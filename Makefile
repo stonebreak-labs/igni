@@ -153,7 +153,7 @@ $(WASM_OUT): src/core/iui_core_unity.c src/backends/wasm/wasm_libc.c src/backend
 	$(CLANG) $(WASM_CFLAGS) -c examples/gallery/gallery_app.c -o $(BUILD_DIR)/wasm_gallery.o
 	$(CLANG) $(WASM_CFLAGS) -c examples/gallery/wasm_entry.c -o $(BUILD_DIR)/wasm_entry.o
 	$(WASM_LD) --no-entry --export-dynamic --allow-undefined --gc-sections --strip-all \
-		--initial-memory=16777216 --max-memory=33554432 \
+		-z stack-size=1048576 --initial-memory=16777216 --max-memory=33554432 \
 		$(BUILD_DIR)/wasm_libc.o $(BUILD_DIR)/wasm_core.o $(BUILD_DIR)/wasm_be.o \
 		$(BUILD_DIR)/wasm_gallery.o $(BUILD_DIR)/wasm_entry.o -o $@
 	@cp shaders/webgpu/ui_sdf.wgsl shaders/webgl2/ui_sdf.vert shaders/webgl2/ui_sdf.frag site/
