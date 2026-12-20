@@ -1,0 +1,9 @@
+build/
+bin/
+*.o
+*.a
+*.so
+*.spv
+*.spv.h
+*.wasm
+.DS_Store

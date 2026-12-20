@@ -1,0 +1,240 @@
+CC       ?= gcc
+PKG_CONF ?= pkg-config
+WAYLAND_SCANNER ?= wayland-scanner
+GLSLC    ?= glslc
+PREFIX   ?= /usr/local
+VERSION  := 0.3.0
+
+BUILD_DIR  := build
+BIN_DIR    := bin
+SHADER_OUT := $(BUILD_DIR)/shaders
+PROTO_OUT  := $(BUILD_DIR)/protocols
+
+OPT ?= -O2 -g
+COMMON_WARN := -std=c11 -Wall -Wextra -Werror -Wshadow -Wstrict-prototypes -Wno-unused-parameter
+
+CORE_CFLAGS := $(COMMON_WARN) $(OPT) -fPIC -Iinclude -Iinclude/igniteui/core $(CFLAGS)
+
+WL_PKGS := wayland-client xkbcommon vulkan freetype2 harfbuzz fontconfig libpng libwebpdecoder
+HOST_CFLAGS := $(COMMON_WARN) $(OPT) -D_POSIX_C_SOURCE=200809L -fPIC \
+               -Iinclude -Iinclude/igniteui -Iinclude/igniteui/core \
+               -Iinclude/igniteui/backends/wayland -Iinclude/igniteui/backends/vulkan \
+               -I$(BUILD_DIR) -I$(PROTO_OUT) \
+               $(shell $(PKG_CONF) --cflags $(WL_PKGS)) $(CFLAGS)
+HOST_LIBS   := $(shell $(PKG_CONF) --libs $(WL_PKGS)) -ljpeg -lpthread -ldl -lm $(LDFLAGS)
+
+WL_PROTO_DIR := $(shell $(PKG_CONF) --variable=pkgdatadir wayland-protocols)
+
+CORE_LIB      := $(BUILD_DIR)/libigniteui_core.a
+FULL_LIB      := $(BUILD_DIR)/libigniteui.a
+PC_FILE       := $(BUILD_DIR)/igniteui.pc
+LINT_BIN      := $(BIN_DIR)/ignite-ui-lint
+VERIFY_BIN    := $(BIN_DIR)/ignite-ui-verify
+
+CORE_HEADERS := \
+	include/igniteui/igniteui.h \
+	include/igniteui/core/clay.h \
+	include/igniteui/core/iui_types.h \
+	include/igniteui/core/iui_draw.h \
+	include/igniteui/core/iui_theme.h \
+	include/igniteui/core/iui_color.h \
+	include/igniteui/core/iui_anim.h \
+	include/igniteui/core/iui_input.h \
+	include/igniteui/core/iui_clay.h \
+	include/igniteui/core/iui_nav.h \
+	include/igniteui/core/iui_tokens.h \
+	include/igniteui/core/iui_widgets.h \
+	include/igniteui/core/iui_containers.h \
+	include/igniteui/core/iui_overlays.h \
+	include/igniteui/core/iui_controls.h \
+	include/igniteui/core/iui_data.h \
+	include/igniteui/core/iui_audit.h
+
+BACKEND_HEADERS := \
+	include/igniteui/backends/wayland/iui_wayland.h \
+	include/igniteui/backends/vulkan/iui_text_atlas.h \
+	include/igniteui/backends/vulkan/iui_icon_atlas.h \
+	include/igniteui/backends/vulkan/iui_image_cache.h \
+	include/igniteui/backends/vulkan/iui_vk.h
+
+ALL_HEADERS := $(CORE_HEADERS) $(BACKEND_HEADERS)
+
+CORE_OBJS := \
+	$(BUILD_DIR)/iui_theme.o \
+	$(BUILD_DIR)/iui_color.o \
+	$(BUILD_DIR)/iui_anim.o \
+	$(BUILD_DIR)/iui_input.o \
+	$(BUILD_DIR)/iui_clay.o \
+	$(BUILD_DIR)/iui_nav.o \
+	$(BUILD_DIR)/iui_tokens.o \
+	$(BUILD_DIR)/iui_widgets.o \
+	$(BUILD_DIR)/iui_containers.o \
+	$(BUILD_DIR)/iui_overlays.o \
+	$(BUILD_DIR)/iui_controls.o \
+	$(BUILD_DIR)/iui_data.o \
+	$(BUILD_DIR)/iui_audit.o
+
+UI_SHADER_HEADERS := \
+	$(SHADER_OUT)/ui_sdf.vert.spv.h \
+	$(SHADER_OUT)/ui_sdf.frag.spv.h \
+	$(SHADER_OUT)/topo_flow.vert.spv.h \
+	$(SHADER_OUT)/topo_flow.frag.spv.h
+
+WL_PROTO_FILES := \
+	$(PROTO_OUT)/xdg-shell-client-protocol.h \
+	$(PROTO_OUT)/xdg-shell-protocol.c \
+	$(PROTO_OUT)/wlr-layer-shell-unstable-v1-client-protocol.h \
+	$(PROTO_OUT)/wlr-layer-shell-unstable-v1-protocol.c \
+	$(PROTO_OUT)/viewporter-client-protocol.h \
+	$(PROTO_OUT)/viewporter-protocol.c \
+	$(PROTO_OUT)/fractional-scale-v1-client-protocol.h \
+	$(PROTO_OUT)/fractional-scale-v1-protocol.c \
+	$(PROTO_OUT)/cursor-shape-v1-client-protocol.h \
+	$(PROTO_OUT)/cursor-shape-v1-protocol.c \
+	$(PROTO_OUT)/text-input-unstable-v3-client-protocol.h \
+	$(PROTO_OUT)/text-input-unstable-v3-protocol.c \
+	$(PROTO_OUT)/tablet-v2-client-protocol.h \
+	$(PROTO_OUT)/tablet-v2-protocol.c
+
+BACKEND_OBJS := \
+	$(BUILD_DIR)/iui_wayland.o \
+	$(BUILD_DIR)/iui_text_atlas.o \
+	$(BUILD_DIR)/iui_icon_atlas.o \
+	$(BUILD_DIR)/iui_image_cache.o \
+	$(BUILD_DIR)/iui_vk.o \
+	$(BUILD_DIR)/iui_proto_xdg.o \
+	$(BUILD_DIR)/iui_proto_layer.o \
+	$(BUILD_DIR)/iui_proto_vp.o \
+	$(BUILD_DIR)/iui_proto_frac.o \
+	$(BUILD_DIR)/iui_proto_cursor.o \
+	$(BUILD_DIR)/iui_proto_text_input.o \
+	$(BUILD_DIR)/iui_proto_tablet.o
+
+.PHONY: all core tools install clean
+
+all: $(CORE_LIB) $(FULL_LIB) $(PC_FILE) tools
+
+core: $(CORE_LIB)
+
+tools: $(LINT_BIN) $(VERIFY_BIN)
+
+$(BUILD_DIR) $(BIN_DIR) $(SHADER_OUT) $(PROTO_OUT):
+	@mkdir -p $@
+
+# ── Embedded SPIR-V UI shaders (pure glslc, zero Python) ────────────────────
+$(SHADER_OUT)/%.spv.h: shaders/% | $(SHADER_OUT)
+	$(GLSLC) -O -mfmt=c $< -o $@
+
+# ── Wayland protocol bindings ───────────────────────────────────────────────
+$(PROTO_OUT)/xdg-shell-client-protocol.h: $(WL_PROTO_DIR)/stable/xdg-shell/xdg-shell.xml | $(PROTO_OUT)
+	$(WAYLAND_SCANNER) client-header $< $@
+$(PROTO_OUT)/xdg-shell-protocol.c: $(WL_PROTO_DIR)/stable/xdg-shell/xdg-shell.xml | $(PROTO_OUT)
+	$(WAYLAND_SCANNER) private-code $< $@
+
+$(PROTO_OUT)/wlr-layer-shell-unstable-v1-client-protocol.h: protocols/wlr-layer-shell-unstable-v1.xml | $(PROTO_OUT)
+	$(WAYLAND_SCANNER) client-header $< $@
+$(PROTO_OUT)/wlr-layer-shell-unstable-v1-protocol.c: protocols/wlr-layer-shell-unstable-v1.xml | $(PROTO_OUT)
+	$(WAYLAND_SCANNER) private-code $< $@
+
+$(PROTO_OUT)/viewporter-client-protocol.h: $(WL_PROTO_DIR)/stable/viewporter/viewporter.xml | $(PROTO_OUT)
+	$(WAYLAND_SCANNER) client-header $< $@
+$(PROTO_OUT)/viewporter-protocol.c: $(WL_PROTO_DIR)/stable/viewporter/viewporter.xml | $(PROTO_OUT)
+	$(WAYLAND_SCANNER) private-code $< $@
+
+$(PROTO_OUT)/fractional-scale-v1-client-protocol.h: $(WL_PROTO_DIR)/staging/fractional-scale/fractional-scale-v1.xml | $(PROTO_OUT)
+	$(WAYLAND_SCANNER) client-header $< $@
+$(PROTO_OUT)/fractional-scale-v1-protocol.c: $(WL_PROTO_DIR)/staging/fractional-scale/fractional-scale-v1.xml | $(PROTO_OUT)
+	$(WAYLAND_SCANNER) private-code $< $@
+
+$(PROTO_OUT)/cursor-shape-v1-client-protocol.h: $(WL_PROTO_DIR)/staging/cursor-shape/cursor-shape-v1.xml | $(PROTO_OUT)
+	$(WAYLAND_SCANNER) client-header $< $@
+$(PROTO_OUT)/cursor-shape-v1-protocol.c: $(WL_PROTO_DIR)/staging/cursor-shape/cursor-shape-v1.xml | $(PROTO_OUT)
+	$(WAYLAND_SCANNER) private-code $< $@
+
+$(PROTO_OUT)/text-input-unstable-v3-client-protocol.h: $(WL_PROTO_DIR)/unstable/text-input/text-input-unstable-v3.xml | $(PROTO_OUT)
+	$(WAYLAND_SCANNER) client-header $< $@
+$(PROTO_OUT)/text-input-unstable-v3-protocol.c: $(WL_PROTO_DIR)/unstable/text-input/text-input-unstable-v3.xml | $(PROTO_OUT)
+	$(WAYLAND_SCANNER) private-code $< $@
+
+$(PROTO_OUT)/tablet-v2-client-protocol.h: $(WL_PROTO_DIR)/stable/tablet/tablet-v2.xml | $(PROTO_OUT)
+	$(WAYLAND_SCANNER) client-header $< $@
+$(PROTO_OUT)/tablet-v2-protocol.c: $(WL_PROTO_DIR)/stable/tablet/tablet-v2.xml | $(PROTO_OUT)
+	$(WAYLAND_SCANNER) private-code $< $@
+
+# ── Pure ISO C11 Core (zero OS/GPU/font/image headers) ──────────────────────
+$(BUILD_DIR)/%.o: src/core/%.c $(CORE_HEADERS) | $(BUILD_DIR)
+	$(CC) $(CORE_CFLAGS) -c $< -o $@
+
+# ── Wayland + Vulkan Backends ───────────────────────────────────────────────
+$(BUILD_DIR)/iui_wayland.o: src/backends/wayland/iui_wayland.c $(ALL_HEADERS) $(WL_PROTO_FILES) | $(BUILD_DIR)
+	$(CC) $(HOST_CFLAGS) -c $< -o $@
+
+$(BUILD_DIR)/iui_text_atlas.o: src/backends/vulkan/iui_text_atlas.c $(ALL_HEADERS) | $(BUILD_DIR)
+	$(CC) $(HOST_CFLAGS) -c $< -o $@
+
+$(BUILD_DIR)/iui_icon_atlas.o: src/backends/vulkan/iui_icon_atlas.c $(ALL_HEADERS) | $(BUILD_DIR)
+	$(CC) $(HOST_CFLAGS) -c $< -o $@
+
+$(BUILD_DIR)/iui_image_cache.o: src/backends/vulkan/iui_image_cache.c $(ALL_HEADERS) | $(BUILD_DIR)
+	$(CC) $(HOST_CFLAGS) -c $< -o $@
+
+$(BUILD_DIR)/iui_vk.o: src/backends/vulkan/iui_vk.c $(ALL_HEADERS) $(UI_SHADER_HEADERS) | $(BUILD_DIR)
+	$(CC) $(HOST_CFLAGS) -c $< -o $@
+
+$(BUILD_DIR)/iui_proto_xdg.o: $(PROTO_OUT)/xdg-shell-protocol.c | $(BUILD_DIR)
+	$(CC) $(HOST_CFLAGS) -c $< -o $@
+$(BUILD_DIR)/iui_proto_layer.o: $(PROTO_OUT)/wlr-layer-shell-unstable-v1-protocol.c | $(BUILD_DIR)
+	$(CC) $(HOST_CFLAGS) -c $< -o $@
+$(BUILD_DIR)/iui_proto_vp.o: $(PROTO_OUT)/viewporter-protocol.c | $(BUILD_DIR)
+	$(CC) $(HOST_CFLAGS) -c $< -o $@
+$(BUILD_DIR)/iui_proto_frac.o: $(PROTO_OUT)/fractional-scale-v1-protocol.c | $(BUILD_DIR)
+	$(CC) $(HOST_CFLAGS) -c $< -o $@
+$(BUILD_DIR)/iui_proto_cursor.o: $(PROTO_OUT)/cursor-shape-v1-protocol.c | $(BUILD_DIR)
+	$(CC) $(HOST_CFLAGS) -c $< -o $@
+$(BUILD_DIR)/iui_proto_text_input.o: $(PROTO_OUT)/text-input-unstable-v3-protocol.c | $(BUILD_DIR)
+	$(CC) $(HOST_CFLAGS) -c $< -o $@
+$(BUILD_DIR)/iui_proto_tablet.o: $(PROTO_OUT)/tablet-v2-protocol.c | $(BUILD_DIR)
+	$(CC) $(HOST_CFLAGS) -c $< -o $@
+
+# ── Static archives & pkg-config ────────────────────────────────────────────
+$(CORE_LIB): $(CORE_OBJS) | $(BUILD_DIR)
+	rm -f $@ && ar rcs $@ $(CORE_OBJS)
+
+$(FULL_LIB): $(CORE_OBJS) $(BACKEND_OBJS) | $(BUILD_DIR)
+	rm -f $@ && ar rcs $@ $(CORE_OBJS) $(BACKEND_OBJS)
+
+$(PC_FILE): Makefile | $(BUILD_DIR)
+	@printf '%s\n' \
+		'prefix=$(PREFIX)' \
+		'exec_prefix=$${prefix}' \
+		'libdir=$${exec_prefix}/lib' \
+		'includedir=$${prefix}/include' \
+		'' \
+		'Name: igniteui' \
+		'Description: Ignite UI — Cross-Platform Pure C11 Clay + SDF UI Framework' \
+		'Version: $(VERSION)' \
+		'Requires.private: $(WL_PKGS)' \
+		'Libs: -L$${libdir} -ligniteui -ljpeg -lpthread -ldl -lm' \
+		'Cflags: -I$${includedir} -I$${includedir}/igniteui -I$${includedir}/igniteui/core' \
+		> $@
+
+# ── Pure-C11 Design-System CLI Tools ────────────────────────────────────────
+$(LINT_BIN): tools/ignite_ui_lint.c | $(BIN_DIR)
+	$(CC) $(COMMON_WARN) $(OPT) -D_POSIX_C_SOURCE=200809L $< -o $@ -lm
+
+$(VERIFY_BIN): tools/ignite_ui_verify.c | $(BIN_DIR)
+	$(CC) $(COMMON_WARN) $(OPT) -D_POSIX_C_SOURCE=200809L $< -o $@
+
+install: all
+	install -Dm644 include/igniteui/igniteui.h "$(DESTDIR)$(PREFIX)/include/igniteui/igniteui.h"
+	for h in include/igniteui/core/*.h; do install -Dm644 "$$h" "$(DESTDIR)$(PREFIX)/include/igniteui/core/$$(basename "$$h")"; done
+	for h in include/igniteui/backends/wayland/*.h; do install -Dm644 "$$h" "$(DESTDIR)$(PREFIX)/include/igniteui/backends/wayland/$$(basename "$$h")"; done
+	for h in include/igniteui/backends/vulkan/*.h; do install -Dm644 "$$h" "$(DESTDIR)$(PREFIX)/include/igniteui/backends/vulkan/$$(basename "$$h")"; done
+	install -Dm644 $(CORE_LIB) "$(DESTDIR)$(PREFIX)/lib/libigniteui_core.a"
+	install -Dm644 $(FULL_LIB) "$(DESTDIR)$(PREFIX)/lib/libigniteui.a"
+	install -Dm644 $(PC_FILE) "$(DESTDIR)$(PREFIX)/lib/pkgconfig/igniteui.pc"
+	install -Dm755 $(LINT_BIN) "$(DESTDIR)$(PREFIX)/bin/ignite-ui-lint"
+	install -Dm755 $(VERIFY_BIN) "$(DESTDIR)$(PREFIX)/bin/ignite-ui-verify"
+
+clean:
+	rm -rf $(BUILD_DIR) $(BIN_DIR)
