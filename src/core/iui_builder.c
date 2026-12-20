@@ -204,16 +204,17 @@ iui_node_t iui_build_card(iui_ctx_t *ctx, const iui_card_t *spec) {
     iui_a11y_set_role(ctx, node, IUI_A11Y_ROLE_REGION);
     if (spec && spec->title) iui_a11y_set_label(ctx, node, spec->title);
 
-    /* Optional card header */
+    /* Optional card header (wraps cleanly at narrow 310px / 20px-font viewports) */
     if (spec && (spec->title || spec->badge)) {
         iui_builder_push(ctx, node);
         iui_node_t hdr = iui_build_row(ctx, &(iui_row_t){
-            .gap = iui_rem(0.5f), .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER, .w = iui_pct(100.0f)
+            .gap = iui_rem(0.5f), .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER,
+            .wrap = true, .w = iui_pct(100.0f)
         });
         iui_builder_push(ctx, hdr);
         if (spec->title) {
             iui_node_t t = iui_build_text(ctx, spec->title, &(iui_text_t){
-                .role = IUI_TYPE_H3, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = false
+                .role = IUI_TYPE_H3, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true
             });
             iui_a11y_set_role(ctx, t, IUI_A11Y_ROLE_HEADING);
             iui_a11y_set_heading_level(ctx, t, 3u);
@@ -258,6 +259,9 @@ iui_node_t iui_build_text(iui_ctx_t *ctx, const char *str, const iui_text_t *spe
         uint32_t idx = 0u;
         if (iui_node_resolve(ctx, node, &idx)) ctx->nodes.content[idx].monospace = true;
     }
+    if (spec && spec->selectable) {
+        iui_node_set_text_selectable(ctx, node, true);
+    }
     iui_node_set_text(ctx, node, str ? str : "");
     return node;
 }
@@ -295,6 +299,16 @@ iui_node_t iui_build_button(iui_ctx_t *ctx, const iui_btn_t *spec) {
         st.bg_kind = IUI_BG_SOLID;
         st.bg_tok  = IUI_TOK_ACCENT;
         fg_tok     = IUI_TOK_ACCENT_ON;
+    } else if (var == IUI_BTN_TINTED) {
+        st.bg_kind    = IUI_BG_SOLID;
+        st.bg_tok     = IUI_TOK_SURFACE_TINTED;
+        st.border_w   = 1.0f;
+        st.border_tok = IUI_TOK_BORDER_STRONG;
+        fg_tok        = IUI_TOK_FG_PRIMARY;
+    } else if (var == IUI_BTN_DANGER) {
+        st.bg_kind = IUI_BG_SOLID;
+        st.bg_tok  = IUI_TOK_DANGER_BG;
+        fg_tok     = IUI_TOK_DANGER_ON;
     } else if (var == IUI_BTN_SURFACE) {
         st.bg_kind    = IUI_BG_SOLID;
         st.bg_tok     = IUI_TOK_SURFACE_ELEVATED;
@@ -410,7 +424,7 @@ iui_node_t iui_build_slider(iui_ctx_t *ctx, const iui_slider_t *spec) {
         iui_build_text(ctx, spec->label, &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY });
     }
     iui_node_t track = iui_build_box(ctx, &(iui_box_t){
-        .layout = { .w = iui_pct(100.0f), .min_h = iui_rem(1.85f), .align_y = IUI_CENTER },
+        .layout = { .w = iui_pct(100.0f), .h = iui_rem(2.15f), .min_h = iui_rem(2.15f), .align_y = IUI_CENTER },
         .style  = { .bg_tok = IUI_TOK_SURFACE_ELEVATED, .border_tok = IUI_TOK_BORDER_SUBTLE,
                     .border_w = 1.0f, .radius_rem = 0.5f },
         .role       = IUI_A11Y_ROLE_SLIDER,

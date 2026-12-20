@@ -149,6 +149,8 @@ iui_ctx_t *iui_ctx_create_with_alloc(iui_alloc_t alloc) {
     iui_async_init_ctx(ctx);
     iui_anim_init_ctx(ctx);
     iui_theme_init_ctx(ctx);
+    iui_doc_init_ctx(ctx);
+    iui_str_buf_init(&ctx->clipboard_buf, alloc);
     return ctx;
 }
 
@@ -179,6 +181,8 @@ void iui_ctx_destroy(iui_ctx_t *ctx) {
         iui_mem_free(&a, ctx->wins.title[i]);
     }
 
+    iui_doc_shutdown_ctx(ctx);
+    iui_str_buf_free(&ctx->clipboard_buf);
     iui_signal_shutdown_ctx(ctx);
     iui_async_shutdown_ctx(ctx);
     iui_anim_shutdown_ctx(ctx);
@@ -953,6 +957,62 @@ void iui_node_set_text_spans(iui_ctx_t *ctx, iui_node_t node, const iui_text_spa
     iui_node_mark_dirty(ctx, node, IUI_DIRTY_PAINT);
 }
 
+void iui_node_set_text_selectable(iui_ctx_t *ctx, iui_node_t node, bool selectable) {
+    uint32_t idx = 0u;
+    if (!iui_node_resolve(ctx, node, &idx)) return;
+    ctx->nodes.content[idx].selectable = selectable;
+    ctx->nodes.style[idx].cursor = selectable ? IUI_CURSOR_TEXT : IUI_CURSOR_INHERIT;
+    if (!selectable) {
+        ctx->nodes.content[idx].sel_anchor = 0u;
+        ctx->nodes.content[idx].sel_cursor = 0u;
+    }
+    iui_node_mark_dirty(ctx, node, IUI_DIRTY_PAINT);
+}
+
+void iui_node_set_text_selection(iui_ctx_t *ctx, iui_node_t node, uint32_t start, uint32_t end) {
+    uint32_t idx = 0u;
+    if (!iui_node_resolve(ctx, node, &idx)) return;
+    iui_node_content_t *c = &ctx->nodes.content[idx];
+    if (start > c->text_len) start = c->text_len;
+    if (end   > c->text_len) end   = c->text_len;
+    if (c->sel_anchor == start && c->sel_cursor == end) return;
+    c->sel_anchor = start;
+    c->sel_cursor = end;
+    if (start != end) ctx->active_text_sel_node = node;
+    iui_node_mark_dirty(ctx, node, IUI_DIRTY_PAINT);
+}
+
+bool iui_node_get_text_selection(const iui_ctx_t *ctx, iui_node_t node, uint32_t *out_lo, uint32_t *out_hi) {
+    uint32_t idx = 0u;
+    if (!iui_node_resolve(ctx, node, &idx)) {
+        if (out_lo) *out_lo = 0u;
+        if (out_hi) *out_hi = 0u;
+        return false;
+    }
+    const iui_node_content_t *c = &ctx->nodes.content[idx];
+    uint32_t a = c->sel_anchor <= c->text_len ? c->sel_anchor : c->text_len;
+    uint32_t b = c->sel_cursor <= c->text_len ? c->sel_cursor : c->text_len;
+    uint32_t lo = a < b ? a : b;
+    uint32_t hi = a < b ? b : a;
+    if (out_lo) *out_lo = lo;
+    if (out_hi) *out_hi = hi;
+    return hi > lo;
+}
+
+bool iui_node_get_selected_text(const iui_ctx_t *ctx, iui_node_t node, iui_str_buf_t *out) {
+    if (!out) return false;
+    uint32_t idx = 0u;
+    if (!iui_node_resolve(ctx, node, &idx)) return false;
+    uint32_t lo = 0u, hi = 0u;
+    if (!iui_node_get_text_selection(ctx, node, &lo, &hi)) {
+        iui_str_buf_clear(out);
+        return false;
+    }
+    const iui_node_content_t *c = &ctx->nodes.content[idx];
+    if (!c->text) return false;
+    return iui_str_buf_set(out, c->text + lo, (size_t)(hi - lo));
+}
+
 void iui_node_set_icon(iui_ctx_t *ctx, iui_node_t node, iui_icon_t icon, float size_rem,
                        iui_color_tok_t fg_tok, iui_rgba_t fg_color) {
     uint32_t idx = 0u;
@@ -996,6 +1056,15 @@ void iui_node_set_vector(iui_ctx_t *ctx, iui_node_t node, const iui_path_cmd_t *
     c->vec_fill     = fill;
     c->vec_stroke   = stroke;
     c->vec_stroke_w = stroke_w;
+    iui_node_mark_dirty(ctx, node, IUI_DIRTY_PAINT);
+}
+
+void iui_node_set_vector_viewbox(iui_ctx_t *ctx, iui_node_t node, float vb_w, float vb_h) {
+    uint32_t idx = 0u;
+    if (!iui_node_resolve(ctx, node, &idx)) return;
+    iui_node_content_t *c = &ctx->nodes.content[idx];
+    c->vec_viewbox_w = vb_w > 0.0f ? vb_w : 0.0f;
+    c->vec_viewbox_h = vb_h > 0.0f ? vb_h : 0.0f;
     iui_node_mark_dirty(ctx, node, IUI_DIRTY_PAINT);
 }
 

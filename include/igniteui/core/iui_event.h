@@ -22,6 +22,7 @@ typedef enum {
     IUI_EV_KEY_DOWN,
     IUI_EV_KEY_UP,
     IUI_EV_TEXT_INPUT,
+    IUI_EV_IME_PREEDIT,
     IUI_EV_FOCUS,
     IUI_EV_BLUR,
     IUI_EV_DRAG_START,
@@ -89,6 +90,8 @@ typedef struct {
     uint32_t       key;
     uint32_t       mods;
     char           text[32];
+    char           ime_preedit[128];
+    uint32_t       ime_cursor;
 
     bool           stop_propagation;
     bool           prevent_default;
@@ -118,6 +121,12 @@ void iui_input_pointer_up(iui_ctx_t *ctx, iui_win_t win, float x, float y, uint8
 void iui_input_wheel(iui_ctx_t *ctx, iui_win_t win, float x, float y, float wx, float wy, uint64_t time_ms);
 void iui_input_key(iui_ctx_t *ctx, iui_win_t win, uint32_t key, uint32_t mods, bool pressed, uint64_t time_ms);
 void iui_input_text(iui_ctx_t *ctx, iui_win_t win, const char *utf8_text, uint64_t time_ms);
+void iui_input_ime_preedit(iui_ctx_t *ctx, iui_win_t win, const char *utf8_preedit,
+                           uint32_t cursor_byte, uint64_t time_ms);
+
+/* Portable clipboard access (routes to backend vtable or core fallback buffer) */
+void iui_clipboard_set(iui_ctx_t *ctx, const char *utf8, size_t len);
+bool iui_clipboard_get(iui_ctx_t *ctx, iui_str_buf_t *out);
 
 /* Direct synthetic event dispatch (Capture -> Target -> Bubble) */
 bool iui_event_dispatch(iui_ctx_t *ctx, iui_ev_t *ev);
@@ -125,8 +134,10 @@ bool iui_event_dispatch(iui_ctx_t *ctx, iui_ev_t *ev);
 /* Pointer capture & hover queries */
 void       iui_pointer_capture(iui_ctx_t *ctx, iui_node_t node);
 void       iui_pointer_release(iui_ctx_t *ctx);
-iui_node_t iui_pointer_captured_node(const iui_ctx_t *ctx);
-iui_node_t iui_hovered_node(const iui_ctx_t *ctx);
+iui_node_t   iui_pointer_captured_node(const iui_ctx_t *ctx);
+iui_node_t   iui_hovered_node(const iui_ctx_t *ctx);
+iui_cursor_t iui_node_effective_cursor(const iui_ctx_t *ctx, iui_node_t node);
+iui_cursor_t iui_effective_cursor(const iui_ctx_t *ctx);
 
 /* Drag-and-drop initiation (usually called inside DRAG_START or POINTER_DOWN handler) */
 void       iui_node_set_draggable(iui_ctx_t *ctx, iui_node_t node, bool draggable,
@@ -138,6 +149,7 @@ void       iui_focus_set(iui_ctx_t *ctx, iui_node_t node);
 void       iui_focus_clear(iui_ctx_t *ctx);
 iui_node_t iui_focus_get(const iui_ctx_t *ctx);
 bool       iui_focus_is_keyboard_mode(const iui_ctx_t *ctx);
+bool       iui_focus_is_text_input(const iui_ctx_t *ctx);
 iui_node_t iui_focus_next(iui_ctx_t *ctx, iui_win_t win);
 iui_node_t iui_focus_prev(iui_ctx_t *ctx, iui_win_t win);
 

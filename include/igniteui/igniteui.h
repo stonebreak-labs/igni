@@ -18,5 +18,7 @@
 #include "core/iui_render_plan.h"
 #include "core/iui_backend.h"
 #include "core/iui_builder.h"
+#include "core/iui_doc.h"
+#include "core/iui_components.h"
 
 #endif /* IGNITE_UI_H */

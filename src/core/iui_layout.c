@@ -299,7 +299,8 @@ static iui_vec2_t iui_measure_node(iui_solve_env_t *env, uint32_t idx, float ava
         if (def_w > mw) def_w = mw;
     }
     float inner_avail_w = def_w > pad_x ? (def_w - pad_x) : 0.0f;
-    float inner_avail_h = def_h > pad_y ? (def_h - pad_y) : 0.0f;
+    bool  h_definite    = (has_h || li->height.unit == IUI_LEN_GROW);
+    float inner_avail_h = (h_definite && def_h > pad_y) ? (def_h - pad_y) : 0.0f;
 
     float out_w = 0.0f, out_h = 0.0f;
 
@@ -311,14 +312,24 @@ static iui_vec2_t iui_measure_node(iui_solve_env_t *env, uint32_t idx, float ava
         float sz = (n->content[idx].icon_size_rem > 0.0f ? n->content[idx].icon_size_rem : 1.15f) * env->rem_px;
         out_w = sz + pad_x;
         out_h = sz + pad_y;
+    } else if ((has_w || li->width.unit == IUI_LEN_GROW) &&
+               (has_h || li->height.unit == IUI_LEN_GROW)) {
+        out_w = has_w ? def_w : avail_w;
+        out_h = has_h ? def_h : avail_h;
     } else if (li->display == IUI_DISPLAY_GRID) {
         iui_grid_track_t eff_cols[IUI_GRID_MAX_TRACKS];
         uint32_t ncol = 1u;
         float gx = iui_len_resolve(li->gap_x, inner_avail_w, env->rem_px, 0.0f);
         float gy = iui_len_resolve(li->gap_y, inner_avail_h, env->rem_px, 0.0f);
         if (li->grid_auto_fit) {
+            uint32_t g_items = 0u;
+            for (uint32_t c = n->first_child[idx]; c != IUI_INVALID_IDX; c = n->next_sib[c]) {
+                if (n->alive[c] && n->layout_in[c].display != IUI_DISPLAY_NONE &&
+                    n->layout_in[c].pos == IUI_POS_RELATIVE) g_items++;
+            }
             float mn = fmaxf(1.0f, iui_track_min_px(li->grid_auto_fit_track, inner_avail_w, env->rem_px));
             ncol = (uint32_t)floorf((inner_avail_w + gx) / (mn + gx));
+            if (g_items > 0u && ncol > g_items) ncol = g_items;
             if (ncol < 1u) ncol = 1u;
             if (ncol > IUI_GRID_MAX_TRACKS) ncol = IUI_GRID_MAX_TRACKS;
             for (uint32_t c = 0; c < ncol; c++) eff_cols[c] = li->grid_auto_fit_track;
@@ -704,8 +715,14 @@ static void iui_layout_grid_children(iui_solve_env_t *env, uint32_t idx,
     iui_grid_track_t eff_cols[IUI_GRID_MAX_TRACKS];
     uint32_t ncol = 1u;
     if (li->grid_auto_fit) {
+        uint32_t g_items = 0u;
+        for (uint32_t c = n->first_child[idx]; c != IUI_INVALID_IDX; c = n->next_sib[c]) {
+            if (n->alive[c] && n->layout_in[c].display != IUI_DISPLAY_NONE &&
+                n->layout_in[c].pos == IUI_POS_RELATIVE) g_items++;
+        }
         float mn = fmaxf(1.0f, iui_track_min_px(li->grid_auto_fit_track, inner_w, env->rem_px));
         ncol = (uint32_t)floorf((inner_w + gx) / (mn + gx));
+        if (g_items > 0u && ncol > g_items) ncol = g_items;
         if (ncol < 1u) ncol = 1u;
         if (ncol > IUI_GRID_MAX_TRACKS) ncol = IUI_GRID_MAX_TRACKS;
         for (uint32_t c = 0; c < ncol; c++) eff_cols[c] = li->grid_auto_fit_track;

@@ -53,11 +53,16 @@ void main() {
 
     vec2 base_xy = q.rect.xy;
     vec2 base_wh = q.rect.zw;
-    float pad = 1.5;
+    vec2 col0 = vec2(q.xform_mat.x, q.xform_mat.z);
+    vec2 col1 = vec2(q.xform_mat.y, q.xform_mat.w);
+    float min_sc = max(min(length(col0), length(col1)), 0.25);
+    bool is_xformed = abs(q.xform_mat.y) > 1e-4 || abs(q.xform_mat.z) > 1e-4 ||
+                      abs(q.xform_mat.x - 1.0) > 1e-4 || abs(q.xform_mat.w - 1.0) > 1e-4;
+    float pad = clamp(2.5 / min_sc, 2.0, 6.0);
 
     if (kind == 1) {
-        /* 1:1 glyph quad: zero extra padding */
-        pad = 0.0;
+        /* Exact 1:1 when axis-aligned; 1px transparent-gutter apron when rotated/scaled */
+        pad = is_xformed ? 1.0 : 0.0;
     } else if (kind == 2) {
         /* Analytical erf shadow: expand quad by 3*sigma + spread */
         float sigma = max(q.uv.z * 0.5, 0.5);
@@ -80,7 +85,8 @@ void main() {
 
     v_local   = local_pos;
     v_size    = base_wh;
-    v_uv      = mix(q.uv.xy, q.uv.zw, c);
+    vec2 uv_t = (kind == 1 && is_xformed) ? (local_pos / max(base_wh, vec2(1.0))) : c;
+    v_uv      = mix(q.uv.xy, q.uv.zw, uv_t);
     v_frag_px = screen_px;
     v_idx     = uint(gl_InstanceIndex);
 }

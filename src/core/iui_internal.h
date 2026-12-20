@@ -20,6 +20,9 @@ typedef struct {
     bool             has_fg_color;
     bool             wrap;
     bool             monospace;
+    bool             selectable;
+    uint32_t         sel_anchor;
+    uint32_t         sel_cursor;
 
     iui_text_span_t *spans;
     uint32_t         span_count;
@@ -39,6 +42,8 @@ typedef struct {
     iui_rgba_t       vec_fill;
     iui_rgba_t       vec_stroke;
     float            vec_stroke_w;
+    float            vec_viewbox_w; /* 0 = 1:1 logical pixels; >0 = scale path to solved rect */
+    float            vec_viewbox_h;
 } iui_node_content_t;
 
 typedef struct {
@@ -302,6 +307,18 @@ typedef struct {
     iui_node_t restore_focus;
 } iui_focus_trap_t;
 
+typedef struct iui_doc_rec iui_doc_rec_t;
+
+typedef struct {
+    iui_doc_rec_t *items;
+    uint32_t       count;
+    uint32_t       cap;
+    uint32_t       alive_count;
+    uint32_t      *free_stack;
+    uint32_t       free_count;
+    uint32_t       free_cap;
+} iui_docs_pool_t;
+
 /* ==================== Master Context Structure ==================== */
 
 struct iui_ctx {
@@ -317,6 +334,7 @@ struct iui_ctx {
     iui_effs_soa_t       effs;
     iui_timers_soa_t     timers;
     iui_anims_soa_t      anims;
+    iui_docs_pool_t      docs;
 
     /* Pooled Cleanups, Context KVs, Event Listeners */
     iui_cleanup_rec_t   *cleanups;
@@ -406,6 +424,10 @@ struct iui_ctx {
     uint32_t             focus_trap_len;
     uint32_t             focus_trap_cap;
 
+    /* Selectable static/rich text drag-highlight state */
+    iui_node_t           active_text_sel_node;
+    bool                 text_sel_dragging;
+
     /* Async & Timers */
     uint64_t             now_ms;
     iui_async_item_t    *async_q;
@@ -440,6 +462,10 @@ struct iui_ctx {
     /* Reusable scratch index stack for iterative traversal */
     uint32_t            *scratch_u32;
     uint32_t             scratch_u32_cap;
+
+    /* Portable fallback clipboard & registered Element Inspector */
+    iui_str_buf_t        clipboard_buf;
+    void                *inspector_ptr;
 };
 
 /* ==================== Internal Cross-Module Helpers ==================== */
@@ -520,6 +546,9 @@ void  iui_a11y_free_node_strings(iui_ctx_t *ctx, uint32_t node_idx);
 void  iui_a11y_shutdown_ctx(iui_ctx_t *ctx);
 
 void  iui_theme_init_ctx(iui_ctx_t *ctx);
+
+void  iui_doc_init_ctx(iui_ctx_t *ctx);
+void  iui_doc_shutdown_ctx(iui_ctx_t *ctx);
 
 char *iui_strdup_alloc(const iui_alloc_t *a, const char *s);
 char *iui_strndup_alloc(const iui_alloc_t *a, const char *s, size_t len);

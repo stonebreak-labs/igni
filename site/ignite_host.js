@@ -8,7 +8,7 @@ const QUAD_BYTES = 256; // 16 x vec4 std430
 const OP_BYTES   = 80;  // 20 x f32/u32
 
 const CURSORS = [
-  "default", "pointer", "text", "move",
+  "default", "default", "pointer", "text", "move",
   "ew-resize", "ns-resize", "grab", "grabbing", "not-allowed"
 ];
 

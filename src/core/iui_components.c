@@ -1,0 +1,4231 @@
+#include "iui_internal.h"
+
+#include <ctype.h>
+#include <math.h>
+#include <stdio.h>
+#include <string.h>
+
+/* ==================== Shared Helpers ==================== */
+
+static iui_color_tok_t tone_fg_tok(iui_tone_t tone) {
+    switch (tone) {
+        case IUI_TONE_ACCENT:  return IUI_TOK_ACCENT_FG;
+        case IUI_TONE_SUCCESS: return IUI_TOK_SUCCESS_FG;
+        case IUI_TONE_WARNING: return IUI_TOK_WARNING_FG;
+        case IUI_TONE_DANGER:  return IUI_TOK_DANGER_FG;
+        case IUI_TONE_MUTED:   return IUI_TOK_FG_SECONDARY;
+        case IUI_TONE_DEFAULT:
+        default:               return IUI_TOK_FG_PRIMARY;
+    }
+}
+
+static iui_rgba_t tone_color_resolved(const iui_tokens_t *tok, iui_tone_t tone) {
+    if (!tok) return iui_rgba(0.22f, 0.74f, 0.97f, 1.0f);
+    switch (tone) {
+        case IUI_TONE_SUCCESS: return tok->success_fg;
+        case IUI_TONE_WARNING: return tok->warning_fg;
+        case IUI_TONE_DANGER:  return tok->danger_fg;
+        case IUI_TONE_MUTED:   return tok->fg_secondary;
+        case IUI_TONE_ACCENT:
+        case IUI_TONE_DEFAULT:
+        default:               return tok->accent;
+    }
+}
+
+static iui_node_t find_win_root_for_node(const iui_ctx_t *ctx, iui_node_t node) {
+    iui_node_t cur = node;
+    while (!iui_node_is_null(cur)) {
+        iui_node_t p = iui_node_parent(ctx, cur);
+        if (iui_node_is_null(p)) return cur;
+        cur = p;
+    }
+    return IUI_NODE_NULL;
+}
+
+static iui_win_t find_win_handle_for_node(const iui_ctx_t *ctx, iui_node_t node) {
+    uint32_t idx = 0u;
+    if (!iui_node_resolve(ctx, node, &idx)) return IUI_WIN_NULL;
+    uint32_t widx = ctx->nodes.window_idx[idx];
+    if (widx >= ctx->wins.count || !ctx->wins.alive[widx]) return IUI_WIN_NULL;
+    iui_win_t w = { iui_handle_make(widx, ctx->wins.generation[widx]) };
+    return w;
+}
+
+static bool node_is_descendant_of(const iui_ctx_t *ctx, iui_node_t node, iui_node_t anc) {
+    iui_node_t cur = node;
+    while (!iui_node_is_null(cur)) {
+        if (iui_node_eq(cur, anc)) return true;
+        cur = iui_node_parent(ctx, cur);
+    }
+    return false;
+}
+
+/* ==================== 1. Icon Button ==================== */
+
+iui_node_t iui_build_icon_button(iui_ctx_t *ctx, const iui_icon_btn_t *spec) {
+    iui_btn_t bs;
+    memset(&bs, 0, sizeof(bs));
+    bs.icon       = spec ? spec->icon : IUI_ICON_NONE;
+    bs.a11y_label = (spec && spec->a11y_label && spec->a11y_label[0]) ? spec->a11y_label : "Action";
+    bs.variant    = spec ? spec->variant : IUI_BTN_SURFACE;
+    bs.disabled   = spec ? spec->disabled : false;
+    bs.on_click   = spec ? spec->on_click : NULL;
+    bs.ud         = spec ? spec->ud : NULL;
+    iui_node_t btn = iui_build_button(ctx, &bs);
+    uint32_t idx = 0u;
+    if (iui_node_resolve(ctx, btn, &idx)) {
+        ctx->nodes.layout_in[idx].pad   = iui_pad_rem(0.45f);
+        ctx->nodes.layout_in[idx].min_w = iui_rem(2.35f);
+        ctx->nodes.layout_in[idx].min_h = iui_rem(2.35f);
+        if (spec && spec->tooltip) iui_a11y_set_description(ctx, btn, spec->tooltip);
+        iui_node_mark_dirty(ctx, btn, IUI_DIRTY_LAYOUT | IUI_DIRTY_PAINT);
+    }
+    return btn;
+}
+
+/* ==================== 2. Semantic Badge ==================== */
+
+iui_node_t iui_build_badge(iui_ctx_t *ctx, const iui_badge_t *spec) {
+    iui_tone_t tone = spec ? spec->tone : IUI_TONE_DEFAULT;
+    iui_node_t pill = iui_build_box(ctx, &(iui_box_t){
+        .layout = { .dir = IUI_DIR_ROW, .align_x = IUI_CENTER, .align_y = IUI_CENTER,
+                    .pad = iui_pad_xy_rem(0.55f, 0.2f) },
+        .style  = { .bg_tok = IUI_TOK_SURFACE_ELEVATED, .border_tok = IUI_TOK_BORDER_SUBTLE,
+                    .border_w = 1.0f, .radius_rem = 0.75f },
+    });
+    if (iui_node_is_null(pill)) return pill;
+    iui_color_tok_t ftok = tone_fg_tok(tone);
+    iui_builder_push(ctx, pill);
+    if (spec && !iui_sig_is_null(spec->text_sig)) {
+        iui_build_text_bind(ctx, spec->text_sig, &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = ftok });
+    } else {
+        iui_build_text(ctx, (spec && spec->text) ? spec->text : "",
+                       &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = ftok });
+    }
+    iui_builder_pop(ctx);
+    ctx->build_last = pill;
+    return pill;
+}
+
+/* ==================== 3. Wrapping Chip Flow ==================== */
+
+typedef struct {
+    iui_alloc_t alloc;
+    iui_sig_t   active_sig;
+    iui_node_t *chips;
+    iui_node_t *lbls;
+    uint32_t    count;
+    void      (*on_select)(iui_ctx_t *ctx, int32_t index, void *ud);
+    void       *ud;
+} iui_chip_rt_t;
+
+typedef struct {
+    iui_alloc_t    alloc;
+    iui_chip_rt_t *rt;
+    int32_t        idx;
+} iui_chip_item_ud_t;
+
+static void iui_chip_cleanup(void *ud) {
+    iui_chip_rt_t *rt = (iui_chip_rt_t *)ud;
+    if (!rt) return;
+    iui_alloc_t a = rt->alloc;
+    iui_mem_free(&a, rt->chips);
+    iui_mem_free(&a, rt->lbls);
+    iui_mem_free(&a, rt);
+}
+
+static void iui_chip_item_free(void *ud) {
+    iui_chip_item_ud_t *ci = (iui_chip_item_ud_t *)ud;
+    if (!ci) return;
+    iui_alloc_t a = ci->alloc;
+    iui_mem_free(&a, ci);
+}
+
+static void iui_chip_sync_effect(iui_ctx_t *ctx, void *ud) {
+    iui_chip_rt_t *rt = (iui_chip_rt_t *)ud;
+    int32_t cur = iui_sig_is_null(rt->active_sig) ? -1 : iui_sig_get_i32(ctx, rt->active_sig);
+    for (uint32_t i = 0u; i < rt->count; i++) {
+        bool sel = ((int32_t)i == cur);
+        iui_node_set_bg_tok(ctx, rt->chips[i], sel ? IUI_TOK_ACCENT : IUI_TOK_SURFACE_ELEVATED);
+        iui_node_set_text_style(ctx, rt->lbls[i], IUI_TYPE_SMALL,
+                                sel ? IUI_TOK_ACCENT_ON : IUI_TOK_FG_PRIMARY, iui_rgba(0, 0, 0, 0), false);
+        iui_a11y_set_states(ctx, rt->chips[i], IUI_A11Y_STATE_PRESSED, sel);
+    }
+}
+
+static void iui_chip_on_click(iui_ev_t *ev, void *ud) {
+    iui_chip_item_ud_t *ci = (iui_chip_item_ud_t *)ud;
+    if (!iui_sig_is_null(ci->rt->active_sig)) {
+        iui_sig_set_i32(ev->ctx, ci->rt->active_sig, ci->idx);
+    }
+    if (ci->rt->on_select) ci->rt->on_select(ev->ctx, ci->idx, ci->rt->ud);
+}
+
+iui_node_t iui_build_chip_flow(iui_ctx_t *ctx, const iui_chip_flow_t *spec) {
+    iui_node_t row = iui_build_row(ctx, &(iui_row_t){
+        .gap = iui_rem(0.45f), .wrap = true, .w = iui_pct(100.0f),
+    });
+    if (!spec || spec->count == 0u || iui_node_is_null(row)) return row;
+
+    iui_chip_rt_t *rt = (iui_chip_rt_t *)iui_mem_calloc(&ctx->alloc, 1u, sizeof(iui_chip_rt_t));
+    if (!rt) return row;
+    rt->alloc      = ctx->alloc;
+    rt->active_sig = spec->active_sig;
+    rt->count      = spec->count;
+    rt->on_select  = spec->on_select;
+    rt->ud         = spec->ud;
+    rt->chips      = (iui_node_t *)iui_mem_calloc(&ctx->alloc, spec->count, sizeof(iui_node_t));
+    rt->lbls       = (iui_node_t *)iui_mem_calloc(&ctx->alloc, spec->count, sizeof(iui_node_t));
+
+    iui_builder_push(ctx, row);
+    for (uint32_t i = 0u; i < spec->count; i++) {
+        const char *lbl = spec->labels[i] ? spec->labels[i] : "Chip";
+        iui_node_t c = iui_build_box(ctx, &(iui_box_t){
+            .layout = { .dir = IUI_DIR_ROW, .align_x = IUI_CENTER, .align_y = IUI_CENTER,
+                        .pad = iui_pad_xy_rem(0.75f, 0.35f), .min_w = iui_rem(2.2f), .min_h = iui_rem(2.15f) },
+            .style  = { .bg_tok = IUI_TOK_SURFACE_ELEVATED, .border_tok = IUI_TOK_BORDER_SUBTLE,
+                        .border_w = 1.0f, .radius_rem = 1.0f },
+            .role   = IUI_A11Y_ROLE_BUTTON, .a11y_label = lbl,
+        });
+        uint32_t cidx = 0u;
+        if (iui_node_resolve(ctx, c, &cidx)) ctx->nodes.style[cidx].cursor = IUI_CURSOR_POINTER;
+        iui_a11y_set_states(ctx, c, IUI_A11Y_STATE_FOCUSABLE, true);
+        iui_builder_push(ctx, c);
+        iui_node_t t = iui_build_text(ctx, lbl, &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_PRIMARY });
+        iui_builder_pop(ctx);
+        rt->chips[i] = c;
+        rt->lbls[i]  = t;
+
+        iui_chip_item_ud_t *ci = (iui_chip_item_ud_t *)iui_mem_calloc(&ctx->alloc, 1u, sizeof(iui_chip_item_ud_t));
+        if (ci) {
+            ci->alloc = ctx->alloc;
+            ci->rt    = rt;
+            ci->idx   = (int32_t)i;
+            iui_on_cleanup(ctx, iui_chip_item_free, ci);
+            iui_node_on(ctx, c, IUI_EV_CLICK, false, iui_chip_on_click, ci);
+        }
+    }
+    iui_builder_pop(ctx);
+
+    iui_on_cleanup(ctx, iui_chip_cleanup, rt);
+    if (!iui_sig_is_null(rt->active_sig)) {
+        iui_effect_create(ctx, iui_chip_sync_effect, rt);
+    }
+    ctx->build_last = row;
+    return row;
+}
+
+/* ==================== 4. Spring Checkbox ==================== */
+
+typedef struct {
+    iui_alloc_t alloc;
+    iui_node_t  root;
+    iui_node_t  box;
+    iui_node_t  check_icon;
+    iui_sig_t   checked;
+    bool        disabled;
+    bool        initialized;
+    bool        last_on;
+    void      (*on_change)(iui_ctx_t *ctx, bool checked, void *ud);
+    void       *ud;
+} iui_cb_rt_t;
+
+static void iui_cb_cleanup(void *ud) {
+    iui_cb_rt_t *rt = (iui_cb_rt_t *)ud;
+    if (!rt) return;
+    iui_alloc_t a = rt->alloc;
+    iui_mem_free(&a, rt);
+}
+
+static void iui_cb_sync(iui_ctx_t *ctx, void *ud) {
+    iui_cb_rt_t *rt = (iui_cb_rt_t *)ud;
+    bool on = !iui_sig_is_null(rt->checked) && iui_sig_get_bool(ctx, rt->checked);
+    iui_node_set_bg_tok(ctx, rt->box, on ? IUI_TOK_ACCENT : IUI_TOK_SURFACE_ELEVATED);
+    iui_a11y_set_states(ctx, rt->root, IUI_A11Y_STATE_CHECKED, on);
+    if (!rt->initialized) {
+        rt->initialized = true;
+        rt->last_on     = on;
+        iui_node_set_opacity(ctx, rt->check_icon, on ? 1.0f : 0.0f);
+        iui_affine2d_t tf = iui_affine_identity();
+        tf.sx = on ? 1.0f : 0.4f;
+        tf.sy = on ? 1.0f : 0.4f;
+        iui_node_set_transform(ctx, rt->check_icon, tf);
+    } else if (on != rt->last_on) {
+        rt->last_on = on;
+        iui_spring_node(ctx, rt->check_icon, IUI_ANIM_PROP_OPACITY, on ? 1.0f : 0.0f, iui_spring_snappy());
+        iui_spring_node(ctx, rt->check_icon, IUI_ANIM_PROP_SX, on ? 1.0f : 0.4f, iui_spring_snappy());
+        iui_spring_node(ctx, rt->check_icon, IUI_ANIM_PROP_SY, on ? 1.0f : 0.4f, iui_spring_snappy());
+    }
+}
+
+static void iui_cb_toggle(iui_ev_t *ev, void *ud) {
+    iui_cb_rt_t *rt = (iui_cb_rt_t *)ud;
+    if (rt->disabled || iui_sig_is_null(rt->checked)) return;
+    bool nxt = !iui_sig_get_bool(ev->ctx, rt->checked);
+    iui_sig_set_bool(ev->ctx, rt->checked, nxt);
+    if (rt->on_change) rt->on_change(ev->ctx, nxt, rt->ud);
+}
+
+iui_node_t iui_build_checkbox(iui_ctx_t *ctx, const iui_checkbox_t *spec) {
+    const char *lbl = (spec && spec->label) ? spec->label : "Checkbox";
+    iui_node_t row = iui_build_box(ctx, &(iui_box_t){
+        .layout = { .dir = IUI_DIR_ROW, .align_y = IUI_CENTER, .gap = iui_rem(0.6f),
+                    .pad = iui_pad_xy_rem(0.35f, 0.25f), .min_w = iui_rem(2.35f), .min_h = iui_rem(2.25f) },
+        .style  = { .opacity = (spec && spec->disabled) ? 0.55f : 1.0f },
+        .role   = IUI_A11Y_ROLE_CHECKBOX, .a11y_label = lbl,
+    });
+    if (iui_node_is_null(row)) return row;
+    uint32_t ridx = 0u;
+    if (iui_node_resolve(ctx, row, &ridx)) {
+        ctx->nodes.style[ridx].cursor = (spec && spec->disabled) ? IUI_CURSOR_NOT_ALLOWED : IUI_CURSOR_POINTER;
+    }
+    iui_a11y_set_states(ctx, row, IUI_A11Y_STATE_FOCUSABLE, !(spec && spec->disabled));
+    if (spec && spec->disabled) iui_a11y_set_states(ctx, row, IUI_A11Y_STATE_DISABLED, true);
+
+    iui_builder_push(ctx, row);
+    iui_node_t box = iui_build_box(ctx, &(iui_box_t){
+        .layout = { .w = iui_rem(1.35f), .h = iui_rem(1.35f), .align_x = IUI_CENTER, .align_y = IUI_CENTER },
+        .style  = { .bg_tok = IUI_TOK_SURFACE_ELEVATED, .border_tok = IUI_TOK_BORDER_STRONG,
+                    .border_w = 1.5f, .radius_rem = 0.3f },
+    });
+    iui_builder_push(ctx, box);
+    iui_node_t ic = iui_build_icon(ctx, IUI_ICON_CHECK, &(iui_icon_spec_t){ .size_rem = 0.9f, .fg_tok = IUI_TOK_ACCENT_ON });
+    iui_builder_pop(ctx);
+
+    iui_builder_push(ctx, iui_build_col(ctx, &(iui_col_t){ .gap = iui_rem(0.1f) }));
+    iui_build_text(ctx, lbl, &(iui_text_t){ .role = IUI_TYPE_BODY, .fg_tok = IUI_TOK_FG_PRIMARY });
+    if (spec && spec->sublabel && spec->sublabel[0]) {
+        iui_build_text(ctx, spec->sublabel, &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true });
+    }
+    iui_builder_pop(ctx);
+    iui_builder_pop(ctx);
+
+    iui_cb_rt_t *rt = (iui_cb_rt_t *)iui_mem_calloc(&ctx->alloc, 1u, sizeof(iui_cb_rt_t));
+    if (rt) {
+        rt->alloc      = ctx->alloc;
+        rt->root       = row;
+        rt->box        = box;
+        rt->check_icon = ic;
+        rt->checked    = spec ? spec->checked : IUI_SIG_NULL;
+        rt->disabled   = spec ? spec->disabled : false;
+        rt->on_change  = spec ? spec->on_change : NULL;
+        rt->ud         = spec ? spec->ud : NULL;
+        iui_on_cleanup(ctx, iui_cb_cleanup, rt);
+        iui_effect_create(ctx, iui_cb_sync, rt);
+        iui_node_on(ctx, row, IUI_EV_CLICK, false, iui_cb_toggle, rt);
+    }
+    ctx->build_last = row;
+    return row;
+}
+
+/* ==================== 5. Spring Toggle Switch ==================== */
+
+typedef struct {
+    iui_alloc_t alloc;
+    iui_node_t  root;
+    iui_node_t  track;
+    iui_node_t  thumb;
+    iui_sig_t   checked;
+    bool        disabled;
+    bool        initialized;
+    bool        last_on;
+    void      (*on_change)(iui_ctx_t *ctx, bool checked, void *ud);
+    void       *ud;
+} iui_sw_rt_t;
+
+static void iui_sw_cleanup(void *ud) {
+    iui_sw_rt_t *rt = (iui_sw_rt_t *)ud;
+    if (!rt) return;
+    iui_alloc_t a = rt->alloc;
+    iui_mem_free(&a, rt);
+}
+
+static void iui_sw_sync(iui_ctx_t *ctx, void *ud) {
+    iui_sw_rt_t *rt = (iui_sw_rt_t *)ud;
+    bool on = !iui_sig_is_null(rt->checked) && iui_sig_get_bool(ctx, rt->checked);
+    (void)iui_sig_get_i32(ctx, iui_theme_signal(ctx));
+    iui_node_set_bg_tok(ctx, rt->track, on ? IUI_TOK_ACCENT : IUI_TOK_SURFACE_ELEVATED);
+    iui_node_set_bg_tok(ctx, rt->thumb, on ? IUI_TOK_ACCENT_ON : IUI_TOK_FG_PRIMARY);
+    iui_a11y_set_states(ctx, rt->root, IUI_A11Y_STATE_CHECKED, on);
+    float slide_px = on ? (ctx->tokens.rem_px * 1.15f) : 0.0f;
+    if (!rt->initialized) {
+        rt->initialized = true;
+        rt->last_on     = on;
+        iui_affine2d_t tf = iui_affine_identity();
+        tf.tx = slide_px;
+        iui_node_set_transform(ctx, rt->thumb, tf);
+    } else if (on != rt->last_on) {
+        rt->last_on = on;
+        /* Paint-only GPU spring translation: 0 layout passes! */
+        iui_spring_node(ctx, rt->thumb, IUI_ANIM_PROP_TX, slide_px, iui_spring_snappy());
+    } else {
+        iui_affine2d_t tf = iui_affine_identity();
+        tf.tx = slide_px;
+        iui_node_set_transform(ctx, rt->thumb, tf);
+    }
+}
+
+static void iui_sw_toggle(iui_ev_t *ev, void *ud) {
+    iui_sw_rt_t *rt = (iui_sw_rt_t *)ud;
+    if (rt->disabled || iui_sig_is_null(rt->checked)) return;
+    bool nxt = !iui_sig_get_bool(ev->ctx, rt->checked);
+    iui_sig_set_bool(ev->ctx, rt->checked, nxt);
+    if (rt->on_change) rt->on_change(ev->ctx, nxt, rt->ud);
+}
+
+iui_node_t iui_build_switch(iui_ctx_t *ctx, const iui_switch_t *spec) {
+    const char *lbl = (spec && spec->label) ? spec->label : "Switch";
+    iui_node_t row = iui_build_box(ctx, &(iui_box_t){
+        .layout = { .dir = IUI_DIR_ROW, .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER,
+                    .gap = iui_rem(0.75f), .pad = iui_pad_xy_rem(0.35f, 0.3f),
+                    .w = iui_pct(100.0f), .min_h = iui_rem(2.35f) },
+        .style  = { .opacity = (spec && spec->disabled) ? 0.55f : 1.0f },
+        .role   = IUI_A11Y_ROLE_SWITCH, .a11y_label = lbl,
+    });
+    if (iui_node_is_null(row)) return row;
+    uint32_t ridx = 0u;
+    if (iui_node_resolve(ctx, row, &ridx)) {
+        ctx->nodes.style[ridx].cursor = (spec && spec->disabled) ? IUI_CURSOR_NOT_ALLOWED : IUI_CURSOR_POINTER;
+    }
+    iui_a11y_set_states(ctx, row, IUI_A11Y_STATE_FOCUSABLE, !(spec && spec->disabled));
+    if (spec && spec->disabled) iui_a11y_set_states(ctx, row, IUI_A11Y_STATE_DISABLED, true);
+
+    iui_builder_push(ctx, row);
+    iui_builder_push(ctx, iui_build_col(ctx, &(iui_col_t){ .gap = iui_rem(0.1f) }));
+    iui_build_text(ctx, lbl, &(iui_text_t){ .role = IUI_TYPE_BODY, .fg_tok = IUI_TOK_FG_PRIMARY });
+    if (spec && spec->sublabel && spec->sublabel[0]) {
+        iui_build_text(ctx, spec->sublabel, &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true });
+    }
+    iui_builder_pop(ctx);
+
+    iui_node_t track = iui_build_box(ctx, &(iui_box_t){
+        .layout = { .dir = IUI_DIR_ROW, .align_y = IUI_CENTER, .pad = iui_pad_rem(0.2f),
+                    .w = iui_rem(2.75f), .h = iui_rem(1.55f) },
+        .style  = { .bg_tok = IUI_TOK_SURFACE_ELEVATED, .border_tok = IUI_TOK_BORDER_STRONG,
+                    .border_w = 1.0f, .radius_rem = 0.8f },
+    });
+    iui_builder_push(ctx, track);
+    iui_node_t thumb = iui_build_box(ctx, &(iui_box_t){
+        .layout = { .w = iui_rem(1.15f), .h = iui_rem(1.15f) },
+        .style  = { .bg_tok = IUI_TOK_FG_PRIMARY, .radius_rem = 0.6f, .elev = IUI_ELEV_1 },
+    });
+    iui_builder_pop(ctx);
+    iui_builder_pop(ctx);
+
+    iui_sw_rt_t *rt = (iui_sw_rt_t *)iui_mem_calloc(&ctx->alloc, 1u, sizeof(iui_sw_rt_t));
+    if (rt) {
+        rt->alloc     = ctx->alloc;
+        rt->root      = row;
+        rt->track     = track;
+        rt->thumb     = thumb;
+        rt->checked   = spec ? spec->checked : IUI_SIG_NULL;
+        rt->disabled  = spec ? spec->disabled : false;
+        rt->on_change = spec ? spec->on_change : NULL;
+        rt->ud        = spec ? spec->ud : NULL;
+        iui_on_cleanup(ctx, iui_sw_cleanup, rt);
+        iui_effect_create(ctx, iui_sw_sync, rt);
+        iui_node_on(ctx, row, IUI_EV_CLICK, false, iui_sw_toggle, rt);
+    }
+    ctx->build_last = row;
+    return row;
+}
+
+/* ==================== 6. Radio Group ==================== */
+
+typedef struct {
+    iui_alloc_t alloc;
+    iui_sig_t   selected;
+    iui_node_t *rows;
+    iui_node_t *dots;
+    uint32_t    count;
+    void      (*on_change)(iui_ctx_t *ctx, int32_t idx, void *ud);
+    void       *ud;
+} iui_radio_rt_t;
+
+typedef struct {
+    iui_alloc_t     alloc;
+    iui_radio_rt_t *rt;
+    int32_t         idx;
+} iui_radio_item_ud_t;
+
+static void iui_radio_cleanup(void *ud) {
+    iui_radio_rt_t *rt = (iui_radio_rt_t *)ud;
+    if (!rt) return;
+    iui_alloc_t a = rt->alloc;
+    iui_mem_free(&a, rt->rows);
+    iui_mem_free(&a, rt->dots);
+    iui_mem_free(&a, rt);
+}
+
+static void iui_radio_item_free(void *ud) {
+    iui_radio_item_ud_t *it = (iui_radio_item_ud_t *)ud;
+    if (!it) return;
+    iui_alloc_t a = it->alloc;
+    iui_mem_free(&a, it);
+}
+
+static void iui_radio_sync(iui_ctx_t *ctx, void *ud) {
+    iui_radio_rt_t *rt = (iui_radio_rt_t *)ud;
+    int32_t sel = iui_sig_is_null(rt->selected) ? 0 : iui_sig_get_i32(ctx, rt->selected);
+    for (uint32_t i = 0u; i < rt->count; i++) {
+        bool on = ((int32_t)i == sel);
+        iui_a11y_set_states(ctx, rt->rows[i], IUI_A11Y_STATE_CHECKED, on);
+        iui_node_set_opacity(ctx, rt->dots[i], on ? 1.0f : 0.0f);
+    }
+}
+
+static void iui_radio_pick(iui_ctx_t *ctx, iui_radio_rt_t *rt, int32_t idx) {
+    if (idx < 0 || (uint32_t)idx >= rt->count) return;
+    if (!iui_sig_is_null(rt->selected)) iui_sig_set_i32(ctx, rt->selected, idx);
+    if (rt->on_change) rt->on_change(ctx, idx, rt->ud);
+}
+
+static void iui_radio_on_click(iui_ev_t *ev, void *ud) {
+    iui_radio_item_ud_t *it = (iui_radio_item_ud_t *)ud;
+    iui_radio_pick(ev->ctx, it->rt, it->idx);
+}
+
+static void iui_radio_on_key(iui_ev_t *ev, void *ud) {
+    iui_radio_item_ud_t *it = (iui_radio_item_ud_t *)ud;
+    if (it->rt->count == 0u) return;
+    int32_t nxt = it->idx;
+    if (ev->key == IUI_KEY_DOWN || ev->key == IUI_KEY_RIGHT) nxt = (it->idx + 1) % (int32_t)it->rt->count;
+    else if (ev->key == IUI_KEY_UP || ev->key == IUI_KEY_LEFT) nxt = (it->idx - 1 + (int32_t)it->rt->count) % (int32_t)it->rt->count;
+    else return;
+    iui_radio_pick(ev->ctx, it->rt, nxt);
+    iui_focus_set(ev->ctx, it->rt->rows[nxt]);
+    ev->prevent_default = true;
+}
+
+iui_node_t iui_build_radio_group(iui_ctx_t *ctx, const iui_radio_group_t *spec) {
+    iui_node_t grp = iui_build_box(ctx, &(iui_box_t){
+        .layout = { .dir = (spec && spec->horizontal) ? IUI_DIR_ROW : IUI_DIR_COL,
+                    .wrap = (spec && spec->horizontal), .gap = iui_rem(0.45f), .w = iui_pct(100.0f) },
+        .role   = IUI_A11Y_ROLE_GROUP,
+        .a11y_label = (spec && spec->a11y_label) ? spec->a11y_label : "Radio group",
+    });
+    if (!spec || spec->count == 0u || iui_node_is_null(grp)) return grp;
+
+    iui_radio_rt_t *rt = (iui_radio_rt_t *)iui_mem_calloc(&ctx->alloc, 1u, sizeof(iui_radio_rt_t));
+    if (!rt) return grp;
+    rt->alloc     = ctx->alloc;
+    rt->selected  = spec->selected;
+    rt->count     = spec->count;
+    rt->on_change = spec->on_change;
+    rt->ud        = spec->ud;
+    rt->rows      = (iui_node_t *)iui_mem_calloc(&ctx->alloc, spec->count, sizeof(iui_node_t));
+    rt->dots      = (iui_node_t *)iui_mem_calloc(&ctx->alloc, spec->count, sizeof(iui_node_t));
+
+    iui_builder_push(ctx, grp);
+    for (uint32_t i = 0u; i < spec->count; i++) {
+        const char *lbl = spec->options[i] ? spec->options[i] : "Option";
+        iui_node_t r = iui_build_box(ctx, &(iui_box_t){
+            .layout = { .dir = IUI_DIR_ROW, .align_y = IUI_CENTER, .gap = iui_rem(0.5f),
+                        .pad = iui_pad_xy_rem(0.4f, 0.25f), .min_w = iui_rem(2.35f), .min_h = iui_rem(2.2f) },
+            .role   = IUI_A11Y_ROLE_RADIO, .a11y_label = lbl,
+        });
+        uint32_t ridx = 0u;
+        if (iui_node_resolve(ctx, r, &ridx)) ctx->nodes.style[ridx].cursor = IUI_CURSOR_POINTER;
+        iui_a11y_set_states(ctx, r, IUI_A11Y_STATE_FOCUSABLE, true);
+        iui_builder_push(ctx, r);
+        iui_node_t ring = iui_build_box(ctx, &(iui_box_t){
+            .layout = { .w = iui_rem(1.25f), .h = iui_rem(1.25f), .align_x = IUI_CENTER, .align_y = IUI_CENTER },
+            .style  = { .bg_tok = IUI_TOK_SURFACE_ELEVATED, .border_tok = IUI_TOK_BORDER_STRONG,
+                        .border_w = 1.5f, .radius_rem = 0.65f },
+        });
+        iui_builder_push(ctx, ring);
+        iui_node_t dot = iui_build_box(ctx, &(iui_box_t){
+            .layout = { .w = iui_rem(0.62f), .h = iui_rem(0.62f) },
+            .style  = { .bg_tok = IUI_TOK_ACCENT, .radius_rem = 0.35f },
+        });
+        iui_builder_pop(ctx);
+        iui_build_text(ctx, lbl, &(iui_text_t){ .role = IUI_TYPE_BODY, .fg_tok = IUI_TOK_FG_PRIMARY });
+        iui_builder_pop(ctx);
+
+        rt->rows[i] = r;
+        rt->dots[i] = dot;
+        iui_radio_item_ud_t *it = (iui_radio_item_ud_t *)iui_mem_calloc(&ctx->alloc, 1u, sizeof(iui_radio_item_ud_t));
+        if (it) {
+            it->alloc = ctx->alloc;
+            it->rt    = rt;
+            it->idx   = (int32_t)i;
+            iui_on_cleanup(ctx, iui_radio_item_free, it);
+            iui_node_on(ctx, r, IUI_EV_CLICK,    false, iui_radio_on_click, it);
+            iui_node_on(ctx, r, IUI_EV_KEY_DOWN, false, iui_radio_on_key,   it);
+        }
+    }
+    iui_builder_pop(ctx);
+
+    iui_on_cleanup(ctx, iui_radio_cleanup, rt);
+    iui_effect_create(ctx, iui_radio_sync, rt);
+    ctx->build_last = grp;
+    return grp;
+}
+
+/* ==================== 7. Vertical Slider ==================== */
+
+typedef struct {
+    iui_alloc_t alloc;
+    iui_node_t  track;
+    iui_node_t  fill;
+    iui_sig_t   val_sig;
+    float       min_v;
+    float       max_v;
+    float       step;
+} iui_sv_rt_t;
+
+static void iui_sv_free(void *ud) {
+    iui_sv_rt_t *s = (iui_sv_rt_t *)ud;
+    if (!s) return;
+    iui_alloc_t a = s->alloc;
+    iui_mem_free(&a, s);
+}
+
+static void iui_sv_sync(iui_ctx_t *ctx, void *ud) {
+    iui_sv_rt_t *s = (iui_sv_rt_t *)ud;
+    float v = iui_sig_get_f32(ctx, s->val_sig);
+    float norm = (s->max_v > s->min_v) ? iui_clampf((v - s->min_v) / (s->max_v - s->min_v), 0.0f, 1.0f) : 0.0f;
+    uint32_t fidx = 0u;
+    if (iui_node_resolve(ctx, s->fill, &fidx)) {
+        ctx->nodes.layout_in[fidx].height = iui_pct(norm * 100.0f);
+        iui_node_mark_dirty(ctx, s->fill, IUI_DIRTY_LAYOUT | IUI_DIRTY_PAINT);
+    }
+    iui_a11y_set_value_range(ctx, s->track, v, s->min_v, s->max_v);
+}
+
+static void iui_sv_apply_y(iui_ev_t *ev, iui_sv_rt_t *s) {
+    iui_rect_t r = iui_node_rect(ev->ctx, s->track);
+    if (r.h <= 1.0f) return;
+    float norm = iui_clampf(1.0f - (ev->y - r.y) / r.h, 0.0f, 1.0f);
+    iui_sig_set_f32(ev->ctx, s->val_sig, s->min_v + norm * (s->max_v - s->min_v));
+}
+
+static void iui_sv_down(iui_ev_t *ev, void *ud) {
+    iui_sv_rt_t *s = (iui_sv_rt_t *)ud;
+    iui_pointer_capture(ev->ctx, s->track);
+    iui_sv_apply_y(ev, s);
+}
+
+static void iui_sv_move(iui_ev_t *ev, void *ud) {
+    iui_sv_rt_t *s = (iui_sv_rt_t *)ud;
+    if (iui_node_eq(iui_pointer_captured_node(ev->ctx), s->track)) iui_sv_apply_y(ev, s);
+}
+
+static void iui_sv_up(iui_ev_t *ev, void *ud) {
+    iui_sv_rt_t *s = (iui_sv_rt_t *)ud;
+    if (iui_node_eq(iui_pointer_captured_node(ev->ctx), s->track)) iui_pointer_release(ev->ctx);
+}
+
+static void iui_sv_key(iui_ev_t *ev, void *ud) {
+    iui_sv_rt_t *s = (iui_sv_rt_t *)ud;
+    float cur = iui_sig_get_f32(ev->ctx, s->val_sig);
+    float nxt = cur;
+    if (ev->key == IUI_KEY_UP || ev->key == IUI_KEY_RIGHT)        nxt = cur + s->step;
+    else if (ev->key == IUI_KEY_DOWN || ev->key == IUI_KEY_LEFT)  nxt = cur - s->step;
+    else if (ev->key == IUI_KEY_HOME)                             nxt = s->min_v;
+    else if (ev->key == IUI_KEY_END)                              nxt = s->max_v;
+    else return;
+    iui_sig_set_f32(ev->ctx, s->val_sig, iui_clampf(nxt, s->min_v, s->max_v));
+    ev->prevent_default = true;
+}
+
+iui_node_t iui_build_slider_v(iui_ctx_t *ctx, const iui_slider_v_t *spec) {
+    iui_node_t col = iui_build_col(ctx, &(iui_col_t){ .gap = iui_rem(0.35f), .align_x = IUI_CENTER });
+    if (iui_node_is_null(col)) return col;
+    iui_builder_push(ctx, col);
+    iui_node_t track = iui_build_box(ctx, &(iui_box_t){
+        .layout = { .dir = IUI_DIR_COL, .align_y = IUI_END,
+                    .w = iui_rem(2.15f), .min_w = iui_rem(2.15f),
+                    .h = (spec && spec->h.unit != IUI_LEN_AUTO) ? spec->h : iui_rem(8.0f),
+                    .min_h = iui_rem(4.0f) },
+        .style  = { .bg_tok = IUI_TOK_SURFACE_ELEVATED, .border_tok = IUI_TOK_BORDER_SUBTLE,
+                    .border_w = 1.0f, .radius_rem = 0.5f },
+        .role   = IUI_A11Y_ROLE_SLIDER,
+        .a11y_label = (spec && spec->label) ? spec->label : "Vertical slider",
+    });
+    uint32_t tidx = 0u;
+    if (iui_node_resolve(ctx, track, &tidx)) ctx->nodes.style[tidx].cursor = IUI_CURSOR_POINTER;
+    iui_a11y_set_states(ctx, track, IUI_A11Y_STATE_FOCUSABLE, true);
+    iui_builder_push(ctx, track);
+    iui_node_t fill = iui_build_box(ctx, &(iui_box_t){
+        .layout = { .w = iui_pct(100.0f), .h = iui_pct(50.0f) },
+        .style  = { .bg_tok = IUI_TOK_ACCENT, .radius_rem = 0.45f },
+    });
+    iui_node_set_pointer_events(ctx, fill, IUI_PE_NONE);
+    iui_builder_pop(ctx);
+    if (spec && spec->label) {
+        iui_build_text(ctx, spec->label, &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY });
+    }
+    iui_builder_pop(ctx);
+
+    if (spec && !iui_sig_is_null(spec->value)) {
+        iui_sv_rt_t *rt = (iui_sv_rt_t *)iui_mem_calloc(&ctx->alloc, 1u, sizeof(iui_sv_rt_t));
+        if (rt) {
+            rt->alloc   = ctx->alloc;
+            rt->track   = track;
+            rt->fill    = fill;
+            rt->val_sig = spec->value;
+            rt->min_v   = spec->min_val;
+            rt->max_v   = spec->max_val > spec->min_val ? spec->max_val : 1.0f;
+            rt->step    = spec->step > 0.0f ? spec->step : (rt->max_v - rt->min_v) * 0.05f;
+            iui_on_cleanup(ctx, iui_sv_free, rt);
+            iui_effect_create(ctx, iui_sv_sync, rt);
+            iui_node_on(ctx, track, IUI_EV_POINTER_DOWN, false, iui_sv_down, rt);
+            iui_node_on(ctx, track, IUI_EV_POINTER_MOVE, false, iui_sv_move, rt);
+            iui_node_on(ctx, track, IUI_EV_POINTER_UP,   false, iui_sv_up,   rt);
+            iui_node_on(ctx, track, IUI_EV_KEY_DOWN,     false, iui_sv_key,  rt);
+        }
+    }
+    ctx->build_last = track;
+    return track;
+}
+
+/* ==================== 8. Tabs & 9. Segmented Control ==================== */
+
+typedef struct {
+    iui_alloc_t alloc;
+    iui_sig_t   active;
+    iui_node_t *btns;
+    iui_node_t *lbls;
+    uint32_t    count;
+    bool        segmented;
+    void      (*on_change)(iui_ctx_t *ctx, int32_t index, void *ud);
+    void       *ud;
+} iui_tabs_rt_t;
+
+typedef struct {
+    iui_alloc_t    alloc;
+    iui_tabs_rt_t *rt;
+    int32_t        idx;
+} iui_tab_item_ud_t;
+
+static void iui_tabs_cleanup(void *ud) {
+    iui_tabs_rt_t *rt = (iui_tabs_rt_t *)ud;
+    if (!rt) return;
+    iui_alloc_t a = rt->alloc;
+    iui_mem_free(&a, rt->btns);
+    iui_mem_free(&a, rt->lbls);
+    iui_mem_free(&a, rt);
+}
+
+static void iui_tab_item_free(void *ud) {
+    iui_tab_item_ud_t *it = (iui_tab_item_ud_t *)ud;
+    if (!it) return;
+    iui_alloc_t a = it->alloc;
+    iui_mem_free(&a, it);
+}
+
+static void iui_tabs_sync(iui_ctx_t *ctx, void *ud) {
+    iui_tabs_rt_t *rt = (iui_tabs_rt_t *)ud;
+    int32_t cur = iui_sig_is_null(rt->active) ? 0 : iui_sig_get_i32(ctx, rt->active);
+    for (uint32_t i = 0u; i < rt->count; i++) {
+        bool sel = ((int32_t)i == cur);
+        iui_a11y_set_states(ctx, rt->btns[i], IUI_A11Y_STATE_SELECTED, sel);
+        if (sel) {
+            iui_node_set_bg_tok(ctx, rt->btns[i], IUI_TOK_ACCENT);
+            iui_node_set_text_style(ctx, rt->lbls[i], IUI_TYPE_SMALL, IUI_TOK_ACCENT_ON, iui_rgba(0, 0, 0, 0), false);
+        } else {
+            iui_node_set_bg_tok(ctx, rt->btns[i], rt->segmented ? IUI_TOK_NONE : IUI_TOK_SURFACE_ELEVATED);
+            iui_node_set_text_style(ctx, rt->lbls[i], IUI_TYPE_SMALL, IUI_TOK_FG_PRIMARY, iui_rgba(0, 0, 0, 0), false);
+        }
+    }
+}
+
+static void iui_tabs_select(iui_ctx_t *ctx, iui_tabs_rt_t *rt, int32_t idx) {
+    if (idx < 0 || (uint32_t)idx >= rt->count) return;
+    if (!iui_sig_is_null(rt->active)) iui_sig_set_i32(ctx, rt->active, idx);
+    if (rt->on_change) rt->on_change(ctx, idx, rt->ud);
+}
+
+static void iui_tab_click(iui_ev_t *ev, void *ud) {
+    iui_tab_item_ud_t *it = (iui_tab_item_ud_t *)ud;
+    iui_tabs_select(ev->ctx, it->rt, it->idx);
+}
+
+static void iui_tab_key(iui_ev_t *ev, void *ud) {
+    iui_tab_item_ud_t *it = (iui_tab_item_ud_t *)ud;
+    if (it->rt->count == 0u) return;
+    int32_t nxt = it->idx;
+    if (ev->key == IUI_KEY_RIGHT)      nxt = (it->idx + 1) % (int32_t)it->rt->count;
+    else if (ev->key == IUI_KEY_LEFT)  nxt = (it->idx - 1 + (int32_t)it->rt->count) % (int32_t)it->rt->count;
+    else if (ev->key == IUI_KEY_HOME)  nxt = 0;
+    else if (ev->key == IUI_KEY_END)   nxt = (int32_t)it->rt->count - 1;
+    else return;
+    iui_tabs_select(ev->ctx, it->rt, nxt);
+    iui_focus_set(ev->ctx, it->rt->btns[nxt]);
+    ev->prevent_default = true;
+}
+
+static iui_node_t build_tabs_impl(iui_ctx_t *ctx, const char *const *labels, uint32_t count,
+                                  iui_sig_t active, const char *a11y_label, bool segmented,
+                                  void (*on_change)(iui_ctx_t *, int32_t, void *), void *ud) {
+    iui_node_t bar = iui_build_box(ctx, &(iui_box_t){
+        .layout = { .dir = IUI_DIR_ROW, .wrap = true, .align_y = IUI_CENTER,
+                    .gap = iui_rem(segmented ? 0.25f : 0.4f),
+                    .pad = segmented ? iui_pad_rem(0.25f) : iui_pad_rem(0.0f) },
+        .style  = { .bg_tok = segmented ? IUI_TOK_SURFACE_ELEVATED : IUI_TOK_NONE,
+                    .border_tok = segmented ? IUI_TOK_BORDER_SUBTLE : IUI_TOK_NONE,
+                    .border_w = segmented ? 1.0f : 0.0f,
+                    .radius_rem = segmented ? 0.65f : 0.0f },
+        .role   = IUI_A11Y_ROLE_TABLIST,
+        .a11y_label = a11y_label ? a11y_label : (segmented ? "Segmented control" : "Tabs"),
+    });
+    if (count == 0u || iui_node_is_null(bar)) return bar;
+
+    iui_tabs_rt_t *rt = (iui_tabs_rt_t *)iui_mem_calloc(&ctx->alloc, 1u, sizeof(iui_tabs_rt_t));
+    if (!rt) return bar;
+    rt->alloc     = ctx->alloc;
+    rt->active    = active;
+    rt->count     = count;
+    rt->segmented = segmented;
+    rt->on_change = on_change;
+    rt->ud        = ud;
+    rt->btns      = (iui_node_t *)iui_mem_calloc(&ctx->alloc, count, sizeof(iui_node_t));
+    rt->lbls      = (iui_node_t *)iui_mem_calloc(&ctx->alloc, count, sizeof(iui_node_t));
+
+    iui_builder_push(ctx, bar);
+    for (uint32_t i = 0u; i < count; i++) {
+        const char *lbl = labels[i] ? labels[i] : "Tab";
+        iui_node_t b = iui_build_box(ctx, &(iui_box_t){
+            .layout = { .dir = IUI_DIR_ROW, .align_x = IUI_CENTER, .align_y = IUI_CENTER,
+                        .pad = iui_pad_xy_rem(0.75f, 0.35f), .min_w = iui_rem(2.35f), .min_h = iui_rem(2.2f) },
+            .style  = { .bg_tok = IUI_TOK_SURFACE_ELEVATED, .border_tok = IUI_TOK_BORDER_SUBTLE,
+                        .border_w = segmented ? 0.0f : 1.0f, .radius_rem = 0.5f },
+            .role   = IUI_A11Y_ROLE_TAB, .a11y_label = lbl,
+        });
+        uint32_t bidx = 0u;
+        if (iui_node_resolve(ctx, b, &bidx)) ctx->nodes.style[bidx].cursor = IUI_CURSOR_POINTER;
+        iui_a11y_set_states(ctx, b, IUI_A11Y_STATE_FOCUSABLE, true);
+        iui_builder_push(ctx, b);
+        iui_node_t t = iui_build_text(ctx, lbl, &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_PRIMARY });
+        iui_builder_pop(ctx);
+
+        rt->btns[i] = b;
+        rt->lbls[i] = t;
+        iui_tab_item_ud_t *it = (iui_tab_item_ud_t *)iui_mem_calloc(&ctx->alloc, 1u, sizeof(iui_tab_item_ud_t));
+        if (it) {
+            it->alloc = ctx->alloc;
+            it->rt    = rt;
+            it->idx   = (int32_t)i;
+            iui_on_cleanup(ctx, iui_tab_item_free, it);
+            iui_node_on(ctx, b, IUI_EV_CLICK,    false, iui_tab_click, it);
+            iui_node_on(ctx, b, IUI_EV_KEY_DOWN, false, iui_tab_key,   it);
+        }
+    }
+    iui_builder_pop(ctx);
+
+    iui_on_cleanup(ctx, iui_tabs_cleanup, rt);
+    iui_effect_create(ctx, iui_tabs_sync, rt);
+    ctx->build_last = bar;
+    return bar;
+}
+
+iui_node_t iui_build_tabs(iui_ctx_t *ctx, const iui_tabs_t *spec) {
+    if (!spec) return IUI_NODE_NULL;
+    return build_tabs_impl(ctx, spec->labels, spec->count, spec->active, spec->a11y_label, false, spec->on_change, spec->ud);
+}
+
+iui_node_t iui_build_segmented(iui_ctx_t *ctx, const iui_segmented_t *spec) {
+    if (!spec) return IUI_NODE_NULL;
+    return build_tabs_impl(ctx, spec->labels, spec->count, spec->active, spec->a11y_label, true, spec->on_change, spec->ud);
+}
+
+/* ==================== 10. Accessible Select Dropdown ==================== */
+
+typedef struct {
+    iui_alloc_t  alloc;
+    iui_ctx_t   *ctx;
+    iui_node_t   trigger;
+    iui_node_t   val_txt;
+    iui_node_t   menu;
+    iui_node_t   win_root;
+    uint32_t     outside_lid;
+    iui_sig_t    selected;
+    iui_sig_t    open_sig;
+    char       **options;
+    iui_node_t  *opt_nodes;
+    iui_node_t  *opt_lbls;
+    uint32_t     count;
+    int32_t      hi_idx;
+    void       (*on_change)(iui_ctx_t *ctx, int32_t idx, void *ud);
+    void        *ud;
+} iui_select_rt_t;
+
+typedef struct {
+    iui_alloc_t      alloc;
+    iui_select_rt_t *rt;
+    int32_t          idx;
+} iui_select_opt_ud_t;
+
+static void iui_select_cleanup(void *ud) {
+    iui_select_rt_t *rt = (iui_select_rt_t *)ud;
+    if (!rt) return;
+    if (rt->outside_lid && iui_node_is_alive(rt->ctx, rt->win_root)) {
+        iui_node_off(rt->ctx, rt->win_root, rt->outside_lid);
+    }
+    if (iui_node_is_alive(rt->ctx, rt->menu)) iui_node_destroy(rt->ctx, rt->menu);
+    iui_alloc_t a = rt->alloc;
+    for (uint32_t i = 0u; i < rt->count; i++) iui_mem_free(&a, rt->options[i]);
+    iui_mem_free(&a, rt->options);
+    iui_mem_free(&a, rt->opt_nodes);
+    iui_mem_free(&a, rt->opt_lbls);
+    iui_mem_free(&a, rt);
+}
+
+static void iui_select_opt_free(void *ud) {
+    iui_select_opt_ud_t *o = (iui_select_opt_ud_t *)ud;
+    if (!o) return;
+    iui_alloc_t a = o->alloc;
+    iui_mem_free(&a, o);
+}
+
+static void iui_select_sync(iui_ctx_t *ctx, void *ud) {
+    iui_select_rt_t *rt = (iui_select_rt_t *)ud;
+    int32_t sel = iui_sig_is_null(rt->selected) ? 0 : iui_sig_get_i32(ctx, rt->selected);
+    bool open   = iui_sig_get_bool(ctx, rt->open_sig);
+    if (sel < 0 || (uint32_t)sel >= rt->count) sel = 0;
+
+    if (rt->count > 0u) iui_node_set_text(ctx, rt->val_txt, rt->options[sel]);
+    iui_a11y_set_states(ctx, rt->trigger, IUI_A11Y_STATE_EXPANDED, open);
+    iui_node_set_display(ctx, rt->menu, open ? IUI_DISPLAY_FLEX : IUI_DISPLAY_NONE);
+
+    int32_t hi = (rt->hi_idx >= 0 && (uint32_t)rt->hi_idx < rt->count) ? rt->hi_idx : sel;
+    for (uint32_t i = 0u; i < rt->count; i++) {
+        bool active = ((int32_t)i == hi);
+        iui_node_set_bg_tok(ctx, rt->opt_nodes[i], active ? IUI_TOK_ACCENT : IUI_TOK_NONE);
+        iui_node_set_text_style(ctx, rt->opt_lbls[i], IUI_TYPE_BODY,
+                                active ? IUI_TOK_ACCENT_ON : IUI_TOK_FG_PRIMARY, iui_rgba(0, 0, 0, 0), false);
+    }
+}
+
+static void iui_select_choose(iui_ctx_t *ctx, iui_select_rt_t *rt, int32_t idx) {
+    if (idx < 0 || (uint32_t)idx >= rt->count) return;
+    rt->hi_idx = idx;
+    if (!iui_sig_is_null(rt->selected)) iui_sig_set_i32(ctx, rt->selected, idx);
+    iui_sig_set_bool(ctx, rt->open_sig, false);
+    iui_focus_set(ctx, rt->trigger);
+    if (rt->on_change) rt->on_change(ctx, idx, rt->ud);
+}
+
+static void iui_select_trig_click(iui_ev_t *ev, void *ud) {
+    iui_select_rt_t *rt = (iui_select_rt_t *)ud;
+    bool nxt = !iui_sig_get_bool(ev->ctx, rt->open_sig);
+    if (nxt) rt->hi_idx = iui_sig_is_null(rt->selected) ? 0 : iui_sig_get_i32(ev->ctx, rt->selected);
+    iui_sig_set_bool(ev->ctx, rt->open_sig, nxt);
+    ev->stop_propagation = true;
+}
+
+static void iui_select_opt_click(iui_ev_t *ev, void *ud) {
+    iui_select_opt_ud_t *o = (iui_select_opt_ud_t *)ud;
+    iui_select_choose(ev->ctx, o->rt, o->idx);
+    ev->stop_propagation = true;
+}
+
+static void iui_select_key(iui_ev_t *ev, void *ud) {
+    iui_select_rt_t *rt = (iui_select_rt_t *)ud;
+    if (rt->count == 0u) return;
+    bool open = iui_sig_get_bool(ev->ctx, rt->open_sig);
+    if (ev->key == IUI_KEY_ESCAPE && open) {
+        iui_sig_set_bool(ev->ctx, rt->open_sig, false);
+        ev->prevent_default = true;
+        return;
+    }
+    if (ev->key == IUI_KEY_DOWN || ev->key == IUI_KEY_UP) {
+        if (!open) {
+            rt->hi_idx = iui_sig_is_null(rt->selected) ? 0 : iui_sig_get_i32(ev->ctx, rt->selected);
+            iui_sig_set_bool(ev->ctx, rt->open_sig, true);
+        } else {
+            int32_t d = (ev->key == IUI_KEY_DOWN) ? 1 : -1;
+            rt->hi_idx = (rt->hi_idx + d + (int32_t)rt->count) % (int32_t)rt->count;
+            iui_select_sync(ev->ctx, rt);
+        }
+        ev->prevent_default = true;
+    } else if ((ev->key == IUI_KEY_ENTER || ev->key == IUI_KEY_SPACE) && open) {
+        iui_select_choose(ev->ctx, rt, rt->hi_idx);
+        ev->prevent_default = true;
+    }
+}
+
+static void iui_select_outside_down(iui_ev_t *ev, void *ud) {
+    iui_select_rt_t *rt = (iui_select_rt_t *)ud;
+    if (!iui_sig_get_bool(ev->ctx, rt->open_sig)) return;
+    if (!node_is_descendant_of(ev->ctx, ev->target, rt->trigger) &&
+        !node_is_descendant_of(ev->ctx, ev->target, rt->menu)) {
+        iui_sig_set_bool(ev->ctx, rt->open_sig, false);
+    }
+}
+
+iui_node_t iui_build_select(iui_ctx_t *ctx, const iui_select_t *spec) {
+    iui_node_t col = iui_build_col(ctx, &(iui_col_t){
+        .gap = iui_rem(0.3f),
+        .w   = (spec && spec->w.unit != IUI_LEN_AUTO) ? spec->w : iui_pct(100.0f),
+    });
+    if (!spec || iui_node_is_null(col)) return col;
+
+    iui_builder_push(ctx, col);
+    if (spec->label && spec->label[0]) {
+        iui_build_text(ctx, spec->label, &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY });
+    }
+    iui_node_t trig = iui_build_box(ctx, &(iui_box_t){
+        .layout = { .dir = IUI_DIR_ROW, .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER,
+                    .gap = iui_rem(0.5f), .pad = iui_pad_xy_rem(0.75f, 0.4f),
+                    .w = iui_pct(100.0f), .min_h = iui_rem(2.35f) },
+        .style  = { .bg_tok = IUI_TOK_SURFACE_ELEVATED, .border_tok = IUI_TOK_BORDER_SUBTLE,
+                    .border_w = 1.0f, .radius_rem = 0.5f },
+        .role   = IUI_A11Y_ROLE_COMBOBOX,
+        .a11y_label = spec->label ? spec->label : "Select option",
+    });
+    uint32_t tidx = 0u;
+    if (iui_node_resolve(ctx, trig, &tidx)) ctx->nodes.style[tidx].cursor = IUI_CURSOR_POINTER;
+    iui_a11y_set_states(ctx, trig, IUI_A11Y_STATE_FOCUSABLE, true);
+    iui_builder_push(ctx, trig);
+    iui_node_t vtxt = iui_build_text(ctx, (spec->count > 0u && spec->options[0]) ? spec->options[0] : "",
+                                     &(iui_text_t){ .role = IUI_TYPE_BODY, .fg_tok = IUI_TOK_FG_PRIMARY });
+    iui_build_icon(ctx, IUI_ICON_CHEVRON_DOWN, &(iui_icon_spec_t){ .size_rem = 0.95f, .fg_tok = IUI_TOK_FG_SECONDARY });
+    iui_builder_pop(ctx);
+    iui_builder_pop(ctx);
+
+    iui_node_t wroot = find_win_root_for_node(ctx, trig);
+    if (iui_node_is_null(wroot)) wroot = col;
+
+    iui_select_rt_t *rt = (iui_select_rt_t *)iui_mem_calloc(&ctx->alloc, 1u, sizeof(iui_select_rt_t));
+    if (!rt) return trig;
+    rt->alloc     = ctx->alloc;
+    rt->ctx       = ctx;
+    rt->trigger   = trig;
+    rt->val_txt   = vtxt;
+    rt->win_root  = wroot;
+    rt->selected  = spec->selected;
+    rt->open_sig  = iui_sig_bool(ctx, false);
+    rt->count     = spec->count;
+    rt->on_change = spec->on_change;
+    rt->ud        = spec->ud;
+    rt->options   = (char **)iui_mem_calloc(&ctx->alloc, spec->count ? spec->count : 1u, sizeof(char *));
+    rt->opt_nodes = (iui_node_t *)iui_mem_calloc(&ctx->alloc, spec->count ? spec->count : 1u, sizeof(iui_node_t));
+    rt->opt_lbls  = (iui_node_t *)iui_mem_calloc(&ctx->alloc, spec->count ? spec->count : 1u, sizeof(iui_node_t));
+
+    /* Mount anchored flip/clamped dropdown directly under window root (never clipped!) */
+    rt->menu = iui_node_create(ctx, IUI_NODE_BOX);
+    iui_node_append(ctx, wroot, rt->menu);
+    {
+        iui_layout_in_t li = iui_layout_in_default();
+        li.display          = IUI_DISPLAY_NONE;
+        li.pos              = IUI_POS_ANCHORED;
+        li.anchor           = trig;
+        li.anchor_side      = IUI_SIDE_BOTTOM;
+        li.anchor_offset_px = 4.0f;
+        li.flip_clamp       = true;
+        li.dir              = IUI_DIR_COL;
+        li.pad              = iui_pad_rem(0.3f);
+        li.gap_y            = iui_rem(0.15f);
+        li.width            = iui_rem(15.0f);
+        li.min_w            = iui_rem(11.0f);
+        li.max_w            = iui_pct(90.0f);
+        iui_node_set_layout(ctx, rt->menu, &li);
+        iui_style_t st = iui_style_default();
+        st.bg_kind          = IUI_BG_SOLID;
+        st.bg_tok           = IUI_TOK_SURFACE_POPOVER;
+        st.border_w         = 1.0f;
+        st.border_tok       = IUI_TOK_BORDER_STRONG;
+        st.radius           = iui_radii_all(ctx->tokens.rad_md);
+        st.elev             = IUI_ELEV_3;
+        st.backdrop_blur_px = 12.0f;
+        st.z_index          = 550;
+        iui_node_set_style(ctx, rt->menu, &st);
+        iui_a11y_set_role(ctx, rt->menu, IUI_A11Y_ROLE_MENU);
+        iui_a11y_set_label(ctx, rt->menu, spec->label ? spec->label : "Options");
+    }
+
+    iui_builder_push(ctx, rt->menu);
+    for (uint32_t i = 0u; i < spec->count; i++) {
+        const char *o = spec->options[i] ? spec->options[i] : "";
+        rt->options[i] = iui_strdup_alloc(&ctx->alloc, o);
+        iui_node_t item = iui_build_box(ctx, &(iui_box_t){
+            .layout = { .dir = IUI_DIR_ROW, .align_y = IUI_CENTER,
+                        .pad = iui_pad_xy_rem(0.65f, 0.35f), .w = iui_pct(100.0f), .min_h = iui_rem(2.2f) },
+            .style  = { .radius_rem = 0.4f },
+            .role   = IUI_A11Y_ROLE_MENUITEM, .a11y_label = o,
+        });
+        uint32_t iidx = 0u;
+        if (iui_node_resolve(ctx, item, &iidx)) ctx->nodes.style[iidx].cursor = IUI_CURSOR_POINTER;
+        iui_builder_push(ctx, item);
+        iui_node_t ot = iui_build_text(ctx, o, &(iui_text_t){ .role = IUI_TYPE_BODY, .fg_tok = IUI_TOK_FG_PRIMARY });
+        iui_builder_pop(ctx);
+        rt->opt_nodes[i] = item;
+        rt->opt_lbls[i]  = ot;
+
+        iui_select_opt_ud_t *ou = (iui_select_opt_ud_t *)iui_mem_calloc(&ctx->alloc, 1u, sizeof(iui_select_opt_ud_t));
+        if (ou) {
+            ou->alloc = ctx->alloc;
+            ou->rt    = rt;
+            ou->idx   = (int32_t)i;
+            iui_on_cleanup(ctx, iui_select_opt_free, ou);
+            iui_node_on(ctx, item, IUI_EV_CLICK, false, iui_select_opt_click, ou);
+        }
+    }
+    iui_builder_pop(ctx);
+
+    rt->outside_lid = iui_node_on(ctx, wroot, IUI_EV_POINTER_DOWN, true, iui_select_outside_down, rt);
+    iui_node_on(ctx, trig, IUI_EV_CLICK,    false, iui_select_trig_click, rt);
+    iui_node_on(ctx, trig, IUI_EV_KEY_DOWN, false, iui_select_key,        rt);
+    iui_on_cleanup(ctx, iui_select_cleanup, rt);
+    iui_effect_create(ctx, iui_select_sync, rt);
+
+    ctx->build_last = trig;
+    return trig;
+}
+
+/* ==================== 11. Progress Bar & Analytical Vector Progress Ring ==================== */
+
+typedef struct {
+    iui_alloc_t alloc;
+    iui_node_t  bar;
+    iui_node_t  fill;
+    iui_sig_t   val_sig;
+    iui_tone_t  tone;
+} iui_pb_rt_t;
+
+static void iui_pb_free(void *ud) {
+    iui_pb_rt_t *rt = (iui_pb_rt_t *)ud;
+    if (!rt) return;
+    iui_alloc_t a = rt->alloc;
+    iui_mem_free(&a, rt);
+}
+
+static void iui_pb_sync(iui_ctx_t *ctx, void *ud) {
+    iui_pb_rt_t *rt = (iui_pb_rt_t *)ud;
+    float v = iui_clampf(iui_sig_get_f32(ctx, rt->val_sig), 0.0f, 1.0f);
+    (void)iui_sig_get_i32(ctx, iui_theme_signal(ctx));
+    uint32_t fidx = 0u;
+    if (iui_node_resolve(ctx, rt->fill, &fidx)) {
+        ctx->nodes.layout_in[fidx].width = iui_pct(v * 100.0f);
+        iui_node_mark_dirty(ctx, rt->fill, IUI_DIRTY_LAYOUT | IUI_DIRTY_PAINT);
+    }
+    iui_node_set_bg_color(ctx, rt->fill, tone_color_resolved(iui_ctx_tokens(ctx), rt->tone));
+    iui_a11y_set_value_range(ctx, rt->bar, v, 0.0f, 1.0f);
+}
+
+iui_node_t iui_build_progress_bar(iui_ctx_t *ctx, const iui_progress_t *spec) {
+    iui_node_t col = iui_build_col(ctx, &(iui_col_t){
+        .gap = iui_rem(0.3f),
+        .w   = (spec && spec->w.unit != IUI_LEN_AUTO) ? spec->w : iui_pct(100.0f),
+    });
+    if (iui_node_is_null(col)) return col;
+    iui_builder_push(ctx, col);
+    if (spec && spec->label) {
+        iui_build_text(ctx, spec->label, &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY });
+    }
+    iui_node_t track = iui_build_box(ctx, &(iui_box_t){
+        .layout = { .w = iui_pct(100.0f), .h = iui_rem(0.6f) },
+        .style  = { .bg_tok = IUI_TOK_SURFACE_ELEVATED, .border_tok = IUI_TOK_BORDER_SUBTLE,
+                    .border_w = 1.0f, .radius_rem = 0.35f },
+        .role   = IUI_A11Y_ROLE_PROGRESSBAR,
+        .a11y_label = (spec && spec->label) ? spec->label : "Progress",
+    });
+    iui_builder_push(ctx, track);
+    iui_node_t fill = iui_build_box(ctx, &(iui_box_t){
+        .layout = { .w = iui_pct(50.0f), .h = iui_pct(100.0f) },
+        .style  = { .bg_tok = IUI_TOK_ACCENT, .radius_rem = 0.35f },
+    });
+    iui_builder_pop(ctx);
+    iui_builder_pop(ctx);
+
+    if (spec && !iui_sig_is_null(spec->value)) {
+        iui_pb_rt_t *rt = (iui_pb_rt_t *)iui_mem_calloc(&ctx->alloc, 1u, sizeof(iui_pb_rt_t));
+        if (rt) {
+            rt->alloc   = ctx->alloc;
+            rt->bar     = track;
+            rt->fill    = fill;
+            rt->val_sig = spec->value;
+            rt->tone    = spec->tone;
+            iui_on_cleanup(ctx, iui_pb_free, rt);
+            iui_effect_create(ctx, iui_pb_sync, rt);
+        }
+    }
+    ctx->build_last = track;
+    return track;
+}
+
+typedef struct {
+    iui_alloc_t alloc;
+    iui_node_t  vec_node;
+    iui_sig_t   val_sig;
+    float       size_rem;
+    float       stroke_px;
+    iui_tone_t  tone;
+} iui_pring_rt_t;
+
+static void iui_pring_free(void *ud) {
+    iui_pring_rt_t *rt = (iui_pring_rt_t *)ud;
+    if (!rt) return;
+    iui_alloc_t a = rt->alloc;
+    iui_mem_free(&a, rt);
+}
+
+static void iui_pring_sync(iui_ctx_t *ctx, void *ud) {
+    iui_pring_rt_t *rt = (iui_pring_rt_t *)ud;
+    float v = iui_clampf(iui_sig_get_f32(ctx, rt->val_sig), 0.0f, 1.0f);
+    (void)iui_sig_get_i32(ctx, iui_theme_signal(ctx));
+    const iui_tokens_t *tok = iui_ctx_tokens(ctx);
+    float sz = rt->size_rem * tok->rem_px;
+    float cx = sz * 0.5f, cy = sz * 0.5f;
+    float r  = fmaxf(4.0f, sz * 0.5f - rt->stroke_px);
+
+    iui_path_t p;
+    iui_path_init(&p, ctx->alloc);
+    uint32_t segs = 28u;
+    float sweep = v * 6.28318530718f;
+    if (sweep < 0.06f) sweep = 0.06f;
+    float a0 = -1.57079632679f; /* 12 o'clock */
+    iui_path_move_to(&p, cx + r * cosf(a0), cy + r * sinf(a0));
+    for (uint32_t i = 1u; i <= segs; i++) {
+        float ang = a0 + sweep * ((float)i / (float)segs);
+        iui_path_line_to(&p, cx + r * cosf(ang), cy + r * sinf(ang));
+    }
+    iui_rgba_t col = tone_color_resolved(tok, rt->tone);
+    iui_node_set_vector(ctx, rt->vec_node, p.cmds, p.count, iui_rgba(0, 0, 0, 0), col, rt->stroke_px);
+    iui_path_free(&p);
+    iui_a11y_set_value_range(ctx, rt->vec_node, v, 0.0f, 1.0f);
+}
+
+iui_node_t iui_build_progress_ring(iui_ctx_t *ctx, const iui_progress_ring_t *spec) {
+    float sz_rem = (spec && spec->size_rem > 0.5f) ? spec->size_rem : 3.5f;
+    float sw     = (spec && spec->stroke_px > 0.5f) ? spec->stroke_px : 4.0f;
+
+    iui_node_t wrap = iui_build_box(ctx, &(iui_box_t){
+        .layout = { .w = iui_rem(sz_rem), .h = iui_rem(sz_rem), .align_x = IUI_CENTER, .align_y = IUI_CENTER },
+        .style  = { .bg_tok = IUI_TOK_SURFACE_ELEVATED, .border_tok = IUI_TOK_BORDER_SUBTLE,
+                    .border_w = 1.0f, .radius_rem = sz_rem * 0.5f },
+    });
+    if (iui_node_is_null(wrap)) return wrap;
+
+    iui_node_t vn = iui_node_create(ctx, IUI_NODE_VECTOR);
+    iui_node_append(ctx, wrap, vn);
+    {
+        iui_layout_in_t li = iui_layout_in_default();
+        li.width  = iui_rem(sz_rem);
+        li.height = iui_rem(sz_rem);
+        iui_node_set_layout(ctx, vn, &li);
+        iui_a11y_set_role(ctx, vn, IUI_A11Y_ROLE_PROGRESSBAR);
+        iui_a11y_set_label(ctx, vn, (spec && spec->label) ? spec->label : "Progress ring");
+    }
+
+    if (spec && !iui_sig_is_null(spec->value)) {
+        iui_pring_rt_t *rt = (iui_pring_rt_t *)iui_mem_calloc(&ctx->alloc, 1u, sizeof(iui_pring_rt_t));
+        if (rt) {
+            rt->alloc     = ctx->alloc;
+            rt->vec_node  = vn;
+            rt->val_sig   = spec->value;
+            rt->size_rem  = sz_rem;
+            rt->stroke_px = sw;
+            rt->tone      = spec->tone;
+            iui_on_cleanup(ctx, iui_pring_free, rt);
+            iui_effect_create(ctx, iui_pring_sync, rt);
+        }
+    }
+    ctx->build_last = vn;
+    return vn;
+}
+
+/* ==================== 12. Accordion ==================== */
+
+typedef struct {
+    iui_alloc_t alloc;
+    iui_node_t  hdr;
+    iui_node_t  chev;
+    iui_node_t  body;
+    iui_sig_t   open;
+} iui_acc_rt_t;
+
+static void iui_acc_free(void *ud) {
+    iui_acc_rt_t *rt = (iui_acc_rt_t *)ud;
+    if (!rt) return;
+    iui_alloc_t a = rt->alloc;
+    iui_mem_free(&a, rt);
+}
+
+static void iui_acc_sync(iui_ctx_t *ctx, void *ud) {
+    iui_acc_rt_t *rt = (iui_acc_rt_t *)ud;
+    bool open = iui_sig_get_bool(ctx, rt->open);
+    iui_node_set_display(ctx, rt->body, open ? IUI_DISPLAY_FLEX : IUI_DISPLAY_NONE);
+    iui_node_set_icon(ctx, rt->chev, open ? IUI_ICON_CHEVRON_DOWN : IUI_ICON_CHEVRON_RIGHT,
+                      0.95f, IUI_TOK_FG_SECONDARY, iui_rgba(0, 0, 0, 0));
+    iui_a11y_set_states(ctx, rt->hdr, IUI_A11Y_STATE_EXPANDED, open);
+}
+
+static void iui_acc_click(iui_ev_t *ev, void *ud) {
+    iui_acc_rt_t *rt = (iui_acc_rt_t *)ud;
+    iui_sig_set_bool(ev->ctx, rt->open, !iui_sig_get_bool(ev->ctx, rt->open));
+}
+
+iui_node_t iui_build_accordion(iui_ctx_t *ctx, const iui_accordion_t *spec) {
+    const char *title = (spec && spec->title) ? spec->title : "Section";
+    iui_node_t card = iui_build_box(ctx, &(iui_box_t){
+        .layout = { .dir = IUI_DIR_COL, .w = iui_pct(100.0f) },
+        .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_BORDER_SUBTLE,
+                    .border_w = 1.0f, .radius_rem = 0.55f },
+    });
+    if (iui_node_is_null(card)) return card;
+
+    iui_builder_push(ctx, card);
+    iui_node_t hdr = iui_build_box(ctx, &(iui_box_t){
+        .layout = { .dir = IUI_DIR_ROW, .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER,
+                    .gap = iui_rem(0.5f), .pad = iui_pad_xy_rem(0.85f, 0.55f),
+                    .w = iui_pct(100.0f), .min_h = iui_rem(2.4f) },
+        .role   = IUI_A11Y_ROLE_BUTTON, .a11y_label = title,
+    });
+    uint32_t hidx = 0u;
+    if (iui_node_resolve(ctx, hdr, &hidx)) ctx->nodes.style[hidx].cursor = IUI_CURSOR_POINTER;
+    iui_a11y_set_states(ctx, hdr, IUI_A11Y_STATE_FOCUSABLE, true);
+
+    iui_builder_push(ctx, hdr);
+    iui_node_t left = iui_build_row(ctx, &(iui_row_t){ .gap = iui_rem(0.45f), .align_y = IUI_CENTER });
+    iui_builder_push(ctx, left);
+    iui_node_t chev = iui_build_icon(ctx, IUI_ICON_CHEVRON_RIGHT, &(iui_icon_spec_t){ .size_rem = 0.95f, .fg_tok = IUI_TOK_FG_SECONDARY });
+    iui_build_text(ctx, title, &(iui_text_t){ .role = IUI_TYPE_H3, .fg_tok = IUI_TOK_FG_PRIMARY });
+    iui_builder_pop(ctx);
+    if (spec && spec->badge) {
+        iui_build_badge(ctx, &(iui_badge_t){ .text = spec->badge, .tone = IUI_TONE_ACCENT });
+    }
+    iui_builder_pop(ctx);
+
+    iui_node_t body = iui_build_box(ctx, &(iui_box_t){
+        .layout = { .dir = IUI_DIR_COL, .pad = iui_pad_trbl_rem(0.2f, 0.85f, 0.85f, 0.85f),
+                    .gap = iui_rem(0.5f), .w = iui_pct(100.0f) },
+    });
+    iui_builder_pop(ctx);
+
+    iui_acc_rt_t *rt = (iui_acc_rt_t *)iui_mem_calloc(&ctx->alloc, 1u, sizeof(iui_acc_rt_t));
+    if (rt) {
+        rt->alloc = ctx->alloc;
+        rt->hdr   = hdr;
+        rt->chev  = chev;
+        rt->body  = body;
+        rt->open  = (spec && !iui_sig_is_null(spec->open)) ? spec->open : iui_sig_bool(ctx, false);
+        iui_on_cleanup(ctx, iui_acc_free, rt);
+        iui_effect_create(ctx, iui_acc_sync, rt);
+        iui_node_on(ctx, hdr, IUI_EV_CLICK, false, iui_acc_click, rt);
+    }
+
+    ctx->build_last = body;
+    return body;
+}
+
+/* ==================== 13. Breadcrumbs ==================== */
+
+typedef struct {
+    iui_alloc_t alloc;
+    uint32_t    idx;
+    void      (*on_click)(iui_ctx_t *ctx, uint32_t idx, void *ud);
+    void       *ud;
+} iui_bc_ud_t;
+
+static void iui_bc_free(void *ud) {
+    iui_bc_ud_t *b = (iui_bc_ud_t *)ud;
+    if (!b) return;
+    iui_alloc_t a = b->alloc;
+    iui_mem_free(&a, b);
+}
+
+static void iui_bc_click(iui_ev_t *ev, void *ud) {
+    iui_bc_ud_t *b = (iui_bc_ud_t *)ud;
+    if (b && b->on_click) b->on_click(ev->ctx, b->idx, b->ud);
+}
+
+iui_node_t iui_build_breadcrumbs(iui_ctx_t *ctx, const iui_breadcrumbs_t *spec) {
+    iui_node_t row = iui_build_row(ctx, &(iui_row_t){ .gap = iui_rem(0.25f), .wrap = true, .align_y = IUI_CENTER });
+    if (!spec || spec->count == 0u || iui_node_is_null(row)) return row;
+    iui_builder_push(ctx, row);
+    for (uint32_t i = 0u; i < spec->count; i++) {
+        if (i > 0u) {
+            iui_build_icon(ctx, IUI_ICON_CHEVRON_RIGHT, &(iui_icon_spec_t){ .size_rem = 0.85f, .fg_tok = IUI_TOK_FG_TERTIARY });
+        }
+        bool is_last = (i + 1u == spec->count);
+        const char *lbl = spec->items[i] ? spec->items[i] : "";
+        if (is_last) {
+            iui_build_text(ctx, lbl, &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_PRIMARY });
+        } else {
+            iui_bc_ud_t *bu = (iui_bc_ud_t *)iui_mem_calloc(&ctx->alloc, 1u, sizeof(iui_bc_ud_t));
+            if (bu) {
+                bu->alloc    = ctx->alloc;
+                bu->idx      = i;
+                bu->on_click = spec->on_click;
+                bu->ud       = spec->ud;
+                iui_on_cleanup(ctx, iui_bc_free, bu);
+            }
+            iui_build_button(ctx, &(iui_btn_t){
+                .label = lbl, .variant = IUI_BTN_GHOST, .on_click = iui_bc_click, .ud = bu,
+            });
+        }
+    }
+    iui_builder_pop(ctx);
+    ctx->build_last = row;
+    return row;
+}
+
+/* ==================== 14. Selectable Syntax-Highlighted Code Block ==================== */
+
+typedef struct {
+    iui_alloc_t alloc;
+    iui_node_t  text_node;
+    char       *code;
+    iui_lang_t  lang;
+} iui_cblk_rt_t;
+
+static void iui_cblk_free(void *ud) {
+    iui_cblk_rt_t *rt = (iui_cblk_rt_t *)ud;
+    if (!rt) return;
+    iui_alloc_t a = rt->alloc;
+    iui_mem_free(&a, rt->code);
+    iui_mem_free(&a, rt);
+}
+
+static void iui_cblk_sync(iui_ctx_t *ctx, void *ud) {
+    iui_cblk_rt_t *rt = (iui_cblk_rt_t *)ud;
+    (void)iui_sig_get_i32(ctx, iui_theme_signal(ctx));
+    if (rt->lang != IUI_LANG_C11 || !rt->code) return;
+    const iui_tokens_t *tok = iui_ctx_tokens(ctx);
+    uint32_t len = (uint32_t)strlen(rt->code);
+    iui_text_span_t spans[256];
+    uint32_t total_sp = 0u;
+    bool in_blk = false;
+    uint32_t pos = 0u;
+    while (pos < len && total_sp < 256u) {
+        uint32_t ls = pos;
+        while (pos < len && rt->code[pos] != '\n') pos++;
+        uint32_t llen = pos - ls;
+        if (llen > 0u) {
+            uint32_t n = iui_syntax_highlight_line(tok, rt->lang, rt->code + ls, llen,
+                                                   in_blk, &in_blk, spans + total_sp, 256u - total_sp);
+            for (uint32_t i = 0u; i < n; i++) spans[total_sp + i].start += ls;
+            total_sp += n;
+        }
+        if (pos < len && rt->code[pos] == '\n') pos++;
+    }
+    iui_node_set_text_spans(ctx, rt->text_node, spans, total_sp);
+}
+
+static void iui_cblk_copy(iui_ev_t *ev, void *ud) {
+    iui_cblk_rt_t *rt = (iui_cblk_rt_t *)ud;
+    if (rt && rt->code) iui_clipboard_set(ev->ctx, rt->code, strlen(rt->code));
+}
+
+iui_node_t iui_build_code_block(iui_ctx_t *ctx, const char *code, iui_lang_t lang, const char *a11y_label) {
+    iui_node_t box = iui_build_box(ctx, &(iui_box_t){
+        .layout = { .dir = IUI_DIR_COL, .pad = iui_pad_rem(0.75f), .gap = iui_rem(0.45f), .w = iui_pct(100.0f) },
+        .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_BORDER_SUBTLE,
+                    .border_w = 1.0f, .radius_rem = 0.55f },
+        .role   = IUI_A11Y_ROLE_REGION, .a11y_label = a11y_label ? a11y_label : "Code snippet",
+    });
+    if (iui_node_is_null(box)) return box;
+
+    iui_cblk_rt_t *rt = (iui_cblk_rt_t *)iui_mem_calloc(&ctx->alloc, 1u, sizeof(iui_cblk_rt_t));
+    if (!rt) return box;
+    rt->alloc = ctx->alloc;
+    rt->code  = iui_strdup_alloc(&ctx->alloc, code ? code : "");
+    rt->lang  = lang;
+
+    iui_builder_push(ctx, box);
+    iui_node_t hdr = iui_build_row(ctx, &(iui_row_t){ .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER, .w = iui_pct(100.0f) });
+    iui_builder_push(ctx, hdr);
+    iui_build_text(ctx, (lang == IUI_LANG_C11) ? "C11" : "TEXT",
+                   &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY });
+    iui_build_button(ctx, &(iui_btn_t){
+        .label = "Copy", .icon = IUI_ICON_COPY, .variant = IUI_BTN_GHOST, .on_click = iui_cblk_copy, .ud = rt,
+    });
+    iui_builder_pop(ctx);
+
+    iui_node_t sc = iui_build_box(ctx, &(iui_box_t){
+        .layout = { .w = iui_pct(100.0f) },
+    });
+    uint32_t sidx = 0u;
+    if (iui_node_resolve(ctx, sc, &sidx)) {
+        ctx->nodes.layout_in[sidx].scroll_x = true;
+        ctx->nodes.layout_in[sidx].clip_overflow = true;
+    }
+    iui_builder_push(ctx, sc);
+    rt->text_node = iui_build_text(ctx, rt->code, &(iui_text_t){
+        .role = IUI_TYPE_CODE, .fg_tok = IUI_TOK_FG_PRIMARY, .monospace = true, .selectable = true,
+    });
+    iui_builder_pop(ctx);
+    iui_builder_pop(ctx);
+
+    iui_on_cleanup(ctx, iui_cblk_free, rt);
+    iui_effect_create(ctx, iui_cblk_sync, rt);
+    ctx->build_last = rt->text_node;
+    return rt->text_node;
+}
+
+/* ==================== 15. Resizable Split Panes (H & V) ==================== */
+
+typedef struct {
+    iui_alloc_t alloc;
+    iui_node_t  container;
+    iui_node_t  pane_a;
+    iui_node_t  handle;
+    iui_node_t  pane_b;
+    iui_sig_t   ratio;
+    bool        vertical;
+    float       def_ratio;
+    float       min_ratio;
+    float       max_ratio;
+} iui_split_rt_t;
+
+static void iui_split_free(void *ud) {
+    iui_split_rt_t *rt = (iui_split_rt_t *)ud;
+    if (!rt) return;
+    iui_alloc_t a = rt->alloc;
+    iui_mem_free(&a, rt);
+}
+
+static void iui_split_sync(iui_ctx_t *ctx, void *ud) {
+    iui_split_rt_t *rt = (iui_split_rt_t *)ud;
+    float r = iui_clampf(iui_sig_get_f32(ctx, rt->ratio), rt->min_ratio, rt->max_ratio);
+    uint32_t aidx = 0u, bidx = 0u;
+    if (iui_node_resolve(ctx, rt->pane_a, &aidx) && iui_node_resolve(ctx, rt->pane_b, &bidx)) {
+        ctx->nodes.layout_in[aidx].flex_grow = r;
+        ctx->nodes.layout_in[bidx].flex_grow = 1.0f - r;
+        if (rt->vertical) {
+            ctx->nodes.layout_in[aidx].height = iui_grow(r);
+            ctx->nodes.layout_in[bidx].height = iui_grow(1.0f - r);
+        } else {
+            ctx->nodes.layout_in[aidx].width = iui_grow(r);
+            ctx->nodes.layout_in[bidx].width = iui_grow(1.0f - r);
+        }
+        iui_node_mark_dirty(ctx, rt->container, IUI_DIRTY_LAYOUT | IUI_DIRTY_PAINT);
+    }
+    iui_a11y_set_value_range(ctx, rt->handle, r, rt->min_ratio, rt->max_ratio);
+}
+
+static void iui_split_apply_ptr(iui_ev_t *ev, iui_split_rt_t *rt) {
+    iui_rect_t cr = iui_node_rect(ev->ctx, rt->container);
+    float span = rt->vertical ? cr.h : cr.w;
+    if (span <= 1.0f) return;
+    float rel = rt->vertical ? (ev->y - cr.y) : (ev->x - cr.x);
+    float r = iui_clampf(rel / span, rt->min_ratio, rt->max_ratio);
+    iui_sig_set_f32(ev->ctx, rt->ratio, r);
+}
+
+static void iui_split_down(iui_ev_t *ev, void *ud) {
+    iui_split_rt_t *rt = (iui_split_rt_t *)ud;
+    if (ev->button != 0u) return;
+    iui_pointer_capture(ev->ctx, rt->handle);
+    iui_split_apply_ptr(ev, rt);
+}
+
+static void iui_split_move(iui_ev_t *ev, void *ud) {
+    iui_split_rt_t *rt = (iui_split_rt_t *)ud;
+    if (iui_node_eq(iui_pointer_captured_node(ev->ctx), rt->handle)) {
+        iui_split_apply_ptr(ev, rt);
+    }
+}
+
+static void iui_split_up(iui_ev_t *ev, void *ud) {
+    iui_split_rt_t *rt = (iui_split_rt_t *)ud;
+    if (iui_node_eq(iui_pointer_captured_node(ev->ctx), rt->handle)) {
+        iui_pointer_release(ev->ctx);
+    }
+}
+
+static void iui_split_dbl(iui_ev_t *ev, void *ud) {
+    iui_split_rt_t *rt = (iui_split_rt_t *)ud;
+    iui_sig_set_f32(ev->ctx, rt->ratio, rt->def_ratio);
+}
+
+static void iui_split_key(iui_ev_t *ev, void *ud) {
+    iui_split_rt_t *rt = (iui_split_rt_t *)ud;
+    float cur = iui_sig_get_f32(ev->ctx, rt->ratio);
+    float nxt = cur;
+    if ((!rt->vertical && ev->key == IUI_KEY_LEFT) || (rt->vertical && ev->key == IUI_KEY_UP))       nxt = cur - 0.05f;
+    else if ((!rt->vertical && ev->key == IUI_KEY_RIGHT) || (rt->vertical && ev->key == IUI_KEY_DOWN)) nxt = cur + 0.05f;
+    else if (ev->key == IUI_KEY_HOME) nxt = rt->min_ratio;
+    else if (ev->key == IUI_KEY_END)  nxt = rt->max_ratio;
+    else if (ev->key == IUI_KEY_ENTER) nxt = rt->def_ratio;
+    else return;
+    iui_sig_set_f32(ev->ctx, rt->ratio, iui_clampf(nxt, rt->min_ratio, rt->max_ratio));
+    ev->prevent_default = true;
+}
+
+iui_split_nodes_t iui_build_split_pane(iui_ctx_t *ctx, const iui_split_pane_t *spec) {
+    iui_split_nodes_t out = { IUI_NODE_NULL, IUI_NODE_NULL, IUI_NODE_NULL, IUI_NODE_NULL };
+    bool vert = spec ? spec->vertical : false;
+    out.container = iui_build_box(ctx, &(iui_box_t){
+        .layout = {
+            .dir  = vert ? IUI_DIR_COL : IUI_DIR_ROW,
+            .fill = spec ? spec->fill : false,
+            .w    = (spec && spec->w.unit != IUI_LEN_AUTO) ? spec->w : iui_pct(100.0f),
+            .h    = (spec && spec->h.unit != IUI_LEN_AUTO) ? spec->h : iui_rem(14.0f),
+        },
+    });
+    if (iui_node_is_null(out.container)) return out;
+
+    iui_builder_push(ctx, out.container);
+    out.pane_a = iui_build_box(ctx, &(iui_box_t){
+        .layout = { .dir = IUI_DIR_COL, .w = vert ? iui_pct(100.0f) : iui_grow(0.5f),
+                    .h = vert ? iui_grow(0.5f) : iui_pct(100.0f) },
+    });
+    /* Sash handle: >= 24px target width/height or 2.15rem? Keep sleek visual rail inside 2.05rem/24px hit sash! */
+    out.handle = iui_build_box(ctx, &(iui_box_t){
+        .layout = { .dir = vert ? IUI_DIR_ROW : IUI_DIR_COL, .align_x = IUI_CENTER, .align_y = IUI_CENTER,
+                    .w = vert ? iui_pct(100.0f) : iui_rem(2.15f),
+                    .h = vert ? iui_rem(2.15f)  : iui_pct(100.0f),
+                    .min_w = iui_rem(2.15f), .min_h = iui_rem(2.15f) },
+        .role   = IUI_A11Y_ROLE_SEPARATOR,
+        .a11y_label = (spec && spec->a11y_label) ? spec->a11y_label : "Split pane divider",
+    });
+    uint32_t hidx = 0u;
+    if (iui_node_resolve(ctx, out.handle, &hidx)) {
+        ctx->nodes.style[hidx].cursor = vert ? IUI_CURSOR_NS_RESIZE : IUI_CURSOR_EW_RESIZE;
+    }
+    iui_a11y_set_states(ctx, out.handle, IUI_A11Y_STATE_FOCUSABLE, true);
+    /* Visual grip rail inside hit sash */
+    iui_builder_push(ctx, out.handle);
+    iui_build_box(ctx, &(iui_box_t){
+        .layout = { .w = vert ? iui_rem(3.0f) : iui_px(3.0f), .h = vert ? iui_px(3.0f) : iui_rem(3.0f) },
+        .style  = { .bg_tok = IUI_TOK_BORDER_STRONG, .radius_rem = 0.2f },
+    });
+    iui_builder_pop(ctx);
+
+    out.pane_b = iui_build_box(ctx, &(iui_box_t){
+        .layout = { .dir = IUI_DIR_COL, .w = vert ? iui_pct(100.0f) : iui_grow(0.5f),
+                    .h = vert ? iui_grow(0.5f) : iui_pct(100.0f) },
+    });
+    iui_builder_pop(ctx);
+
+    /* Ensure panes clip overflow cleanly */
+    uint32_t ai = 0u, bi = 0u;
+    if (iui_node_resolve(ctx, out.pane_a, &ai)) ctx->nodes.layout_in[ai].clip_overflow = true;
+    if (iui_node_resolve(ctx, out.pane_b, &bi)) ctx->nodes.layout_in[bi].clip_overflow = true;
+
+    iui_split_rt_t *rt = (iui_split_rt_t *)iui_mem_calloc(&ctx->alloc, 1u, sizeof(iui_split_rt_t));
+    if (rt) {
+        rt->alloc     = ctx->alloc;
+        rt->container = out.container;
+        rt->pane_a    = out.pane_a;
+        rt->handle    = out.handle;
+        rt->pane_b    = out.pane_b;
+        rt->vertical  = vert;
+        rt->def_ratio = (spec && spec->default_ratio > 0.05f && spec->default_ratio < 0.95f) ? spec->default_ratio : 0.5f;
+        rt->min_ratio = (spec && spec->min_ratio > 0.05f) ? spec->min_ratio : 0.15f;
+        rt->max_ratio = (spec && spec->max_ratio > rt->min_ratio) ? spec->max_ratio : 0.85f;
+        rt->ratio     = (spec && !iui_sig_is_null(spec->ratio)) ? spec->ratio : iui_sig_f32(ctx, rt->def_ratio);
+        iui_on_cleanup(ctx, iui_split_free, rt);
+        iui_effect_create(ctx, iui_split_sync, rt);
+        iui_node_on(ctx, out.handle, IUI_EV_POINTER_DOWN, false, iui_split_down, rt);
+        iui_node_on(ctx, out.handle, IUI_EV_POINTER_MOVE, false, iui_split_move, rt);
+        iui_node_on(ctx, out.handle, IUI_EV_POINTER_UP,   false, iui_split_up,   rt);
+        iui_node_on(ctx, out.handle, IUI_EV_DBLCLICK,     false, iui_split_dbl,  rt);
+        iui_node_on(ctx, out.handle, IUI_EV_KEY_DOWN,     false, iui_split_key,  rt);
+    }
+    ctx->build_last = out.container;
+    return out;
+}
+
+/* ==================== 16. Key-Value Row ==================== */
+
+iui_node_t iui_build_kv_row(iui_ctx_t *ctx, const iui_kv_row_t *spec) {
+    iui_node_t row = iui_build_row(ctx, &(iui_row_t){
+        .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER, .gap = iui_rem(0.75f),
+        .pad = iui_pad_xy_rem(0.25f, 0.25f), .w = iui_pct(100.0f),
+    });
+    if (!spec || iui_node_is_null(row)) return row;
+    iui_builder_push(ctx, row);
+    iui_build_text(ctx, spec->key ? spec->key : "", &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY });
+    iui_text_t vt = { .role = IUI_TYPE_BODY, .fg_tok = tone_fg_tok(spec->tone), .selectable = spec->selectable };
+    if (!iui_sig_is_null(spec->value_sig)) iui_build_text_bind(ctx, spec->value_sig, &vt);
+    else                                   iui_build_text(ctx, spec->value ? spec->value : "", &vt);
+    iui_builder_pop(ctx);
+    ctx->build_last = row;
+    return row;
+}
+
+/* ==================== 17. Selectable / Sortable Data Table ==================== */
+
+typedef struct {
+    iui_alloc_t  alloc;
+    uint32_t     col_count;
+    uint32_t     row_count;
+    char       **cells;
+    uint32_t    *order;
+    iui_node_t  *hdr_btns;
+    iui_node_t  *hdr_icons;
+    iui_node_t  *row_nodes;
+    iui_node_t  *cell_nodes;
+    iui_sig_t    sel_sig;
+    iui_sig_t    sort_col_sig;
+    iui_sig_t    sort_asc_sig;
+    void       (*on_select)(iui_ctx_t *ctx, int32_t orig_row, void *ud);
+    void        *ud;
+} iui_table_rt_t;
+
+typedef struct {
+    iui_alloc_t     alloc;
+    iui_table_rt_t *rt;
+    uint32_t        idx;
+} iui_tbl_ud_t;
+
+static void iui_table_free(void *ud) {
+    iui_table_rt_t *rt = (iui_table_rt_t *)ud;
+    if (!rt) return;
+    iui_alloc_t a = rt->alloc;
+    for (uint32_t i = 0u; i < rt->row_count * rt->col_count; i++) iui_mem_free(&a, rt->cells[i]);
+    iui_mem_free(&a, rt->cells);
+    iui_mem_free(&a, rt->order);
+    iui_mem_free(&a, rt->hdr_btns);
+    iui_mem_free(&a, rt->hdr_icons);
+    iui_mem_free(&a, rt->row_nodes);
+    iui_mem_free(&a, rt->cell_nodes);
+    iui_mem_free(&a, rt);
+}
+
+static void iui_tbl_ud_free(void *ud) {
+    iui_tbl_ud_t *u = (iui_tbl_ud_t *)ud;
+    if (!u) return;
+    iui_alloc_t a = u->alloc;
+    iui_mem_free(&a, u);
+}
+
+static void iui_table_sync(iui_ctx_t *ctx, void *ud) {
+    iui_table_rt_t *rt = (iui_table_rt_t *)ud;
+    int32_t scol = iui_sig_get_i32(ctx, rt->sort_col_sig);
+    bool    sasc = iui_sig_get_bool(ctx, rt->sort_asc_sig);
+    int32_t sel  = iui_sig_get_i32(ctx, rt->sel_sig);
+
+    for (uint32_t r = 0u; r < rt->row_count; r++) rt->order[r] = r;
+    if (scol >= 0 && (uint32_t)scol < rt->col_count) {
+        for (uint32_t i = 1u; i < rt->row_count; i++) {
+            uint32_t key = rt->order[i];
+            const char *ks = rt->cells[key * rt->col_count + (uint32_t)scol];
+            uint32_t j = i;
+            while (j > 0u) {
+                const char *ps = rt->cells[rt->order[j - 1u] * rt->col_count + (uint32_t)scol];
+                int cmp = strcmp(ps ? ps : "", ks ? ks : "");
+                if (sasc ? (cmp <= 0) : (cmp >= 0)) break;
+                rt->order[j] = rt->order[j - 1u];
+                j--;
+            }
+            rt->order[j] = key;
+        }
+    }
+
+    for (uint32_t c = 0u; c < rt->col_count; c++) {
+        if (iui_node_is_alive(ctx, rt->hdr_icons[c])) {
+            bool active = ((int32_t)c == scol);
+            iui_node_set_icon(ctx, rt->hdr_icons[c],
+                              (active && !sasc) ? IUI_ICON_CHEVRON_UP : IUI_ICON_CHEVRON_DOWN,
+                              0.85f, active ? IUI_TOK_ACCENT_FG : IUI_TOK_FG_TERTIARY, iui_rgba(0, 0, 0, 0));
+        }
+    }
+
+    for (uint32_t vr = 0u; vr < rt->row_count; vr++) {
+        uint32_t orig = rt->order[vr];
+        bool is_sel = ((int32_t)orig == sel);
+        iui_node_set_bg_tok(ctx, rt->row_nodes[vr], is_sel ? IUI_TOK_SURFACE_TINTED : IUI_TOK_NONE);
+        iui_a11y_set_states(ctx, rt->row_nodes[vr], IUI_A11Y_STATE_SELECTED, is_sel);
+        for (uint32_t c = 0u; c < rt->col_count; c++) {
+            const char *txt = rt->cells[orig * rt->col_count + c];
+            iui_node_set_text(ctx, rt->cell_nodes[vr * rt->col_count + c], txt ? txt : "");
+        }
+    }
+}
+
+static void iui_table_hdr_click(iui_ev_t *ev, void *ud) {
+    iui_tbl_ud_t *u = (iui_tbl_ud_t *)ud;
+    int32_t cur = iui_sig_get_i32(ev->ctx, u->rt->sort_col_sig);
+    if (cur == (int32_t)u->idx) {
+        iui_sig_set_bool(ev->ctx, u->rt->sort_asc_sig, !iui_sig_get_bool(ev->ctx, u->rt->sort_asc_sig));
+    } else {
+        IUI_BATCH(ev->ctx) {
+            iui_sig_set_i32(ev->ctx, u->rt->sort_col_sig, (int32_t)u->idx);
+            iui_sig_set_bool(ev->ctx, u->rt->sort_asc_sig, true);
+        }
+    }
+}
+
+static void iui_table_row_click(iui_ev_t *ev, void *ud) {
+    iui_tbl_ud_t *u = (iui_tbl_ud_t *)ud;
+    if (u->idx >= u->rt->row_count) return;
+    int32_t orig = (int32_t)u->rt->order[u->idx];
+    iui_sig_set_i32(ev->ctx, u->rt->sel_sig, orig);
+    if (u->rt->on_select) u->rt->on_select(ev->ctx, orig, u->rt->ud);
+}
+
+static void iui_table_row_key(iui_ev_t *ev, void *ud) {
+    iui_tbl_ud_t *u = (iui_tbl_ud_t *)ud;
+    if (u->rt->row_count == 0u) return;
+    int32_t nxt = (int32_t)u->idx;
+    if (ev->key == IUI_KEY_DOWN)      nxt = (nxt + 1 < (int32_t)u->rt->row_count) ? (nxt + 1) : nxt;
+    else if (ev->key == IUI_KEY_UP)   nxt = (nxt > 0) ? (nxt - 1) : 0;
+    else return;
+    int32_t orig = (int32_t)u->rt->order[nxt];
+    iui_sig_set_i32(ev->ctx, u->rt->sel_sig, orig);
+    iui_focus_set(ev->ctx, u->rt->row_nodes[nxt]);
+    if (u->rt->on_select) u->rt->on_select(ev->ctx, orig, u->rt->ud);
+    ev->prevent_default = true;
+}
+
+iui_node_t iui_build_table(iui_ctx_t *ctx, const iui_table_t *spec) {
+    iui_node_t tbl = iui_build_box(ctx, &(iui_box_t){
+        .layout = { .dir = IUI_DIR_COL, .w = iui_pct(100.0f) },
+        .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_BORDER_SUBTLE,
+                    .border_w = 1.0f, .radius_rem = 0.55f },
+        .role   = IUI_A11Y_ROLE_TABLE,
+        .a11y_label = (spec && spec->a11y_label) ? spec->a11y_label : "Data table",
+    });
+    if (!spec || spec->col_count == 0u || iui_node_is_null(tbl)) return tbl;
+
+    iui_table_rt_t *rt = (iui_table_rt_t *)iui_mem_calloc(&ctx->alloc, 1u, sizeof(iui_table_rt_t));
+    if (!rt) return tbl;
+    rt->alloc        = ctx->alloc;
+    rt->col_count    = spec->col_count;
+    rt->row_count    = spec->row_count;
+    rt->sel_sig      = !iui_sig_is_null(spec->selected_row) ? spec->selected_row : iui_sig_i32(ctx, -1);
+    rt->sort_col_sig = !iui_sig_is_null(spec->sort_col)     ? spec->sort_col     : iui_sig_i32(ctx, -1);
+    rt->sort_asc_sig = !iui_sig_is_null(spec->sort_asc)     ? spec->sort_asc     : iui_sig_bool(ctx, true);
+    rt->on_select    = spec->on_select;
+    rt->ud           = spec->ud;
+    rt->hdr_btns     = (iui_node_t *)iui_mem_calloc(&ctx->alloc, spec->col_count, sizeof(iui_node_t));
+    rt->hdr_icons    = (iui_node_t *)iui_mem_calloc(&ctx->alloc, spec->col_count, sizeof(iui_node_t));
+    if (spec->row_count > 0u) {
+        rt->order      = (uint32_t *)iui_mem_calloc(&ctx->alloc, spec->row_count, sizeof(uint32_t));
+        rt->row_nodes  = (iui_node_t *)iui_mem_calloc(&ctx->alloc, spec->row_count, sizeof(iui_node_t));
+        rt->cell_nodes = (iui_node_t *)iui_mem_calloc(&ctx->alloc, spec->row_count * spec->col_count, sizeof(iui_node_t));
+        rt->cells      = (char **)iui_mem_calloc(&ctx->alloc, spec->row_count * spec->col_count, sizeof(char *));
+        for (uint32_t i = 0u; i < spec->row_count * spec->col_count; i++) {
+            rt->cells[i] = iui_strdup_alloc(&ctx->alloc, (spec->cells && spec->cells[i]) ? spec->cells[i] : "");
+        }
+    }
+
+    iui_builder_push(ctx, tbl);
+    /* Header row */
+    iui_node_t hrow = iui_build_box(ctx, &(iui_box_t){
+        .layout = { .dir = IUI_DIR_ROW, .align_y = IUI_CENTER, .w = iui_pct(100.0f),
+                    .pad = iui_pad_xy_rem(0.5f, 0.25f) },
+        .style  = { .bg_tok = IUI_TOK_SURFACE_ELEVATED, .radius_rem = 0.45f },
+        .role   = IUI_A11Y_ROLE_ROW,
+    });
+    iui_builder_push(ctx, hrow);
+    for (uint32_t c = 0u; c < spec->col_count; c++) {
+        float w = spec->cols[c].weight > 0.0f ? spec->cols[c].weight : 1.0f;
+        const char *title = spec->cols[c].title ? spec->cols[c].title : "Col";
+        iui_node_t hc = iui_build_box(ctx, &(iui_box_t){
+            .layout = { .dir = IUI_DIR_ROW, .align_y = IUI_CENTER, .gap = iui_rem(0.25f),
+                        .pad = iui_pad_xy_rem(0.35f, 0.25f), .w = iui_grow(w), .min_h = iui_rem(2.2f) },
+            .role   = spec->cols[c].sortable ? IUI_A11Y_ROLE_BUTTON : IUI_A11Y_ROLE_CELL,
+            .a11y_label = title,
+        });
+        uint32_t hidx = 0u;
+        if (iui_node_resolve(ctx, hc, &hidx)) {
+            ctx->nodes.layout_in[hidx].flex_grow = w;
+            if (spec->cols[c].sortable) ctx->nodes.style[hidx].cursor = IUI_CURSOR_POINTER;
+        }
+        if (spec->cols[c].sortable) iui_a11y_set_states(ctx, hc, IUI_A11Y_STATE_FOCUSABLE, true);
+        iui_builder_push(ctx, hc);
+        iui_build_text(ctx, title, &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY });
+        if (spec->cols[c].sortable) {
+            rt->hdr_icons[c] = iui_build_icon(ctx, IUI_ICON_CHEVRON_DOWN, &(iui_icon_spec_t){
+                .size_rem = 0.85f, .fg_tok = IUI_TOK_FG_TERTIARY,
+            });
+            iui_tbl_ud_t *u = (iui_tbl_ud_t *)iui_mem_calloc(&ctx->alloc, 1u, sizeof(iui_tbl_ud_t));
+            if (u) {
+                u->alloc = ctx->alloc;
+                u->rt    = rt;
+                u->idx   = c;
+                iui_on_cleanup(ctx, iui_tbl_ud_free, u);
+                iui_node_on(ctx, hc, IUI_EV_CLICK, false, iui_table_hdr_click, u);
+            }
+        }
+        iui_builder_pop(ctx);
+        rt->hdr_btns[c] = hc;
+    }
+    iui_builder_pop(ctx);
+
+    /* Data rows */
+    for (uint32_t r = 0u; r < spec->row_count; r++) {
+        iui_node_t dr = iui_build_box(ctx, &(iui_box_t){
+            .layout = { .dir = IUI_DIR_ROW, .align_y = IUI_CENTER, .w = iui_pct(100.0f),
+                        .pad = iui_pad_xy_rem(0.5f, 0.3f), .min_h = iui_rem(2.25f) },
+            .role   = IUI_A11Y_ROLE_ROW,
+        });
+        uint32_t ridx = 0u;
+        if (iui_node_resolve(ctx, dr, &ridx)) ctx->nodes.style[ridx].cursor = IUI_CURSOR_POINTER;
+        iui_a11y_set_states(ctx, dr, IUI_A11Y_STATE_FOCUSABLE, true);
+        iui_builder_push(ctx, dr);
+        for (uint32_t c = 0u; c < spec->col_count; c++) {
+            float w = spec->cols[c].weight > 0.0f ? spec->cols[c].weight : 1.0f;
+            iui_node_t cell = iui_build_box(ctx, &(iui_box_t){
+                .layout = { .dir = IUI_DIR_ROW, .align_y = IUI_CENTER, .pad = iui_pad_xy_rem(0.35f, 0.1f), .w = iui_grow(w) },
+                .role   = IUI_A11Y_ROLE_CELL,
+            });
+            uint32_t cidx = 0u;
+            if (iui_node_resolve(ctx, cell, &cidx)) ctx->nodes.layout_in[cidx].flex_grow = w;
+            iui_builder_push(ctx, cell);
+            rt->cell_nodes[r * spec->col_count + c] = iui_build_text(ctx, "", &(iui_text_t){
+                .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_PRIMARY,
+            });
+            iui_builder_pop(ctx);
+        }
+        iui_builder_pop(ctx);
+        rt->row_nodes[r] = dr;
+
+        iui_tbl_ud_t *u = (iui_tbl_ud_t *)iui_mem_calloc(&ctx->alloc, 1u, sizeof(iui_tbl_ud_t));
+        if (u) {
+            u->alloc = ctx->alloc;
+            u->rt    = rt;
+            u->idx   = r;
+            iui_on_cleanup(ctx, iui_tbl_ud_free, u);
+            iui_node_on(ctx, dr, IUI_EV_CLICK,    false, iui_table_row_click, u);
+            iui_node_on(ctx, dr, IUI_EV_KEY_DOWN, false, iui_table_row_key,   u);
+        }
+    }
+    iui_builder_pop(ctx);
+
+    iui_on_cleanup(ctx, iui_table_free, rt);
+    iui_effect_create(ctx, iui_table_sync, rt);
+    ctx->build_last = tbl;
+    return tbl;
+}
+
+/* ==================== 18. Live Vector Sparkline / Area Chart ==================== */
+
+typedef struct {
+    iui_alloc_t  alloc;
+    iui_node_t   vec_node;
+    const float *samples;
+    uint32_t     count;
+    iui_sig_t    ver_sig;
+    iui_tone_t   tone;
+    bool         area_fill;
+} iui_spark_rt_t;
+
+static void iui_spark_free(void *ud) {
+    iui_spark_rt_t *rt = (iui_spark_rt_t *)ud;
+    if (!rt) return;
+    iui_alloc_t a = rt->alloc;
+    iui_mem_free(&a, rt);
+}
+
+static void iui_spark_sync(iui_ctx_t *ctx, void *ud) {
+    iui_spark_rt_t *rt = (iui_spark_rt_t *)ud;
+    if (!iui_sig_is_null(rt->ver_sig)) (void)iui_sig_get_i32(ctx, rt->ver_sig);
+    (void)iui_sig_get_i32(ctx, iui_theme_signal(ctx));
+    if (!rt->samples || rt->count < 2u) return;
+
+    const iui_tokens_t *tok = iui_ctx_tokens(ctx);
+    const float vb_w = 100.0f;
+    const float vb_h = 100.0f;
+
+    float mn = rt->samples[0], mx = rt->samples[0];
+    for (uint32_t i = 1u; i < rt->count; i++) {
+        if (rt->samples[i] < mn) mn = rt->samples[i];
+        if (rt->samples[i] > mx) mx = rt->samples[i];
+    }
+    if (mx - mn < 1e-4f) { mn -= 1.0f; mx += 1.0f; }
+
+    /* Emit in normalized [0..100] x [0..100] viewBox coords so the sparkline
+     * always fills 100% of its solved container width & height on mount AND resize! */
+    iui_path_t p;
+    iui_path_init(&p, ctx->alloc);
+    const float pad_x = 1.5f;
+    const float pad_y = 8.0f;
+    for (uint32_t i = 0u; i < rt->count; i++) {
+        float t = (float)i / (float)(rt->count - 1u);
+        float norm = (rt->samples[i] - mn) / (mx - mn);
+        float px = pad_x + t * (vb_w - pad_x * 2.0f);
+        float py = (vb_h - pad_y) - norm * (vb_h - pad_y * 2.0f);
+        if (i == 0u) iui_path_move_to(&p, px, py);
+        else         iui_path_line_to(&p, px, py);
+    }
+    if (rt->area_fill) {
+        iui_path_line_to(&p, vb_w - pad_x, vb_h - pad_y);
+        iui_path_line_to(&p, pad_x, vb_h - pad_y);
+        iui_path_close(&p);
+    }
+    iui_rgba_t col  = tone_color_resolved(tok, rt->tone);
+    iui_rgba_t fill = rt->area_fill ? iui_rgba_a(col, tok->is_dark ? 0.22f : 0.16f) : iui_rgba(0, 0, 0, 0);
+    iui_node_set_vector(ctx, rt->vec_node, p.cmds, p.count, fill, col, 2.0f);
+    iui_node_set_vector_viewbox(ctx, rt->vec_node, vb_w, vb_h);
+    iui_path_free(&p);
+}
+
+iui_node_t iui_build_sparkline(iui_ctx_t *ctx, const iui_sparkline_t *spec) {
+    iui_node_t box = iui_build_box(ctx, &(iui_box_t){
+        .layout = {
+            .w = (spec && spec->w.unit != IUI_LEN_AUTO) ? spec->w : iui_pct(100.0f),
+            .h = (spec && spec->h.unit != IUI_LEN_AUTO) ? spec->h : iui_rem(4.0f),
+        },
+        .style  = { .bg_tok = IUI_TOK_SURFACE_ELEVATED, .border_tok = IUI_TOK_BORDER_SUBTLE,
+                    .border_w = 1.0f, .radius_rem = 0.45f },
+        .role   = IUI_A11Y_ROLE_IMAGE,
+        .a11y_label = (spec && spec->a11y_label) ? spec->a11y_label : "Sparkline chart",
+    });
+    if (!spec || iui_node_is_null(box)) return box;
+
+    iui_node_t vn = iui_node_create(ctx, IUI_NODE_VECTOR);
+    iui_node_append(ctx, box, vn);
+    {
+        iui_layout_in_t li = iui_layout_in_default();
+        li.width  = iui_pct(100.0f);
+        li.height = iui_pct(100.0f);
+        iui_node_set_layout(ctx, vn, &li);
+    }
+
+    iui_spark_rt_t *rt = (iui_spark_rt_t *)iui_mem_calloc(&ctx->alloc, 1u, sizeof(iui_spark_rt_t));
+    if (rt) {
+        rt->alloc     = ctx->alloc;
+        rt->vec_node  = vn;
+        rt->samples   = spec->samples;
+        rt->count     = spec->count;
+        rt->ver_sig   = spec->version_sig;
+        rt->tone      = spec->tone;
+        rt->area_fill = spec->area_fill;
+        iui_on_cleanup(ctx, iui_spark_free, rt);
+        iui_effect_create(ctx, iui_spark_sync, rt);
+    }
+    ctx->build_last = vn;
+    return vn;
+}
+
+/* ==================== 19. 100k-Row Virtualized List Wrapper ==================== */
+
+typedef struct {
+    iui_alloc_t         alloc;
+    iui_node_t          scroll_box;
+    iui_virtual_list_t *vl;
+    iui_sig_t           total_sig;
+    iui_sig_t           sel_sig;
+    float               row_h_rem;
+} iui_vlist_wrap_rt_t;
+
+static void iui_vlist_wrap_free(void *ud) {
+    iui_vlist_wrap_rt_t *rt = (iui_vlist_wrap_rt_t *)ud;
+    if (!rt) return;
+    iui_alloc_t a = rt->alloc;
+    iui_mem_free(&a, rt);
+}
+
+static void iui_vlist_key(iui_ev_t *ev, void *ud) {
+    iui_vlist_wrap_rt_t *rt = (iui_vlist_wrap_rt_t *)ud;
+    int32_t tot = iui_sig_get_i32(ev->ctx, rt->total_sig);
+    if (tot <= 0 || iui_sig_is_null(rt->sel_sig)) return;
+    int32_t cur = iui_sig_get_i32(ev->ctx, rt->sel_sig);
+    int32_t nxt = cur;
+    if (ev->key == IUI_KEY_DOWN)           nxt = cur + 1;
+    else if (ev->key == IUI_KEY_UP)        nxt = cur - 1;
+    else if (ev->key == IUI_KEY_PAGE_DOWN) nxt = cur + 10;
+    else if (ev->key == IUI_KEY_PAGE_UP)   nxt = cur - 10;
+    else if (ev->key == IUI_KEY_HOME)      nxt = 0;
+    else if (ev->key == IUI_KEY_END)       nxt = tot - 1;
+    else return;
+    if (nxt < 0) nxt = 0;
+    if (nxt >= tot) nxt = tot - 1;
+    iui_sig_set_i32(ev->ctx, rt->sel_sig, nxt);
+    float row_h = rt->row_h_rem * ev->ctx->tokens.rem_px;
+    float target_y = (float)nxt * row_h;
+    const iui_layout_out_t *lo = iui_node_get_rect_out(ev->ctx, rt->scroll_box);
+    if (lo) {
+        float sy = lo->scroll_y;
+        float vh = lo->rect.h > 1.0f ? lo->rect.h : 200.0f;
+        if (target_y < sy) sy = target_y;
+        else if (target_y + row_h > sy + vh) sy = target_y + row_h - vh;
+        iui_node_set_scroll(ev->ctx, rt->scroll_box, 0.0f, sy);
+        iui_virtual_list_sync(ev->ctx, rt->vl);
+    }
+    ev->prevent_default = true;
+}
+
+iui_vlist_nodes_t iui_build_vlist(iui_ctx_t *ctx, const iui_vlist_t *spec) {
+    iui_vlist_nodes_t out = { IUI_NODE_NULL, NULL };
+    if (!spec) return out;
+    out.scroll_box = iui_build_box(ctx, &(iui_box_t){
+        .layout = {
+            .fill = spec->fill,
+            .w    = (spec->w.unit != IUI_LEN_AUTO) ? spec->w : iui_pct(100.0f),
+            .h    = (spec->h.unit != IUI_LEN_AUTO) ? spec->h : iui_rem(14.0f),
+        },
+        .style = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_BORDER_SUBTLE,
+                   .border_w = 1.0f, .radius_rem = 0.55f },
+        .role  = IUI_A11Y_ROLE_LIST,
+        .a11y_label = spec->a11y_label ? spec->a11y_label : "Virtual list",
+    });
+    if (iui_node_is_null(out.scroll_box)) return out;
+    uint32_t sidx = 0u;
+    if (iui_node_resolve(ctx, out.scroll_box, &sidx)) {
+        ctx->nodes.layout_in[sidx].scroll_y      = true;
+        ctx->nodes.layout_in[sidx].clip_overflow = true;
+    }
+    iui_a11y_set_states(ctx, out.scroll_box, IUI_A11Y_STATE_FOCUSABLE, true);
+
+    float rh = spec->row_height_rem > 0.5f ? spec->row_height_rem : 2.25f;
+    uint32_t ov = spec->overscan ? spec->overscan : 3u;
+    out.vl = iui_virtual_list_create(ctx, out.scroll_box, spec->total_count, rh, ov,
+                                     spec->key_fn, spec->mount_row, spec->ud);
+
+    iui_vlist_wrap_rt_t *rt = (iui_vlist_wrap_rt_t *)iui_mem_calloc(&ctx->alloc, 1u, sizeof(iui_vlist_wrap_rt_t));
+    if (rt) {
+        rt->alloc      = ctx->alloc;
+        rt->scroll_box = out.scroll_box;
+        rt->vl         = out.vl;
+        rt->total_sig  = spec->total_count;
+        rt->sel_sig    = spec->selected_index;
+        rt->row_h_rem  = rh;
+        iui_on_cleanup(ctx, iui_vlist_wrap_free, rt);
+        iui_node_on(ctx, out.scroll_box, IUI_EV_KEY_DOWN, false, iui_vlist_key, rt);
+    }
+    ctx->build_last = out.scroll_box;
+    return out;
+}
+
+/* ==================== 20. Collapsible Virtualized Tree View ==================== */
+
+typedef struct {
+    uint32_t item_idx;
+    uint32_t depth;
+} iui_tree_vis_t;
+
+struct iui_tree_rt {
+    iui_alloc_t         alloc;
+    iui_ctx_t          *ctx;
+    iui_node_t          scroll_box;
+    iui_virtual_list_t *vl;
+    iui_tree_item_t    *items;
+    uint32_t            count;
+    iui_tree_vis_t     *vis;
+    uint32_t            vis_count;
+    iui_sig_t           vis_count_sig;
+    iui_sig_t           sel_id_sig;
+    iui_sig_t           rev_sig;
+    void              (*on_activate)(iui_ctx_t *ctx, uint32_t item_id, void *ud);
+    void              (*on_toggle)(iui_ctx_t *ctx, uint32_t item_id, bool expanded, void *ud);
+    void               *ud;
+};
+
+typedef struct {
+    iui_alloc_t    alloc;
+    iui_tree_rt_t *rt;
+    uint32_t       item_idx;
+} iui_tree_row_ud_t;
+
+static void iui_tree_cleanup(void *ud) {
+    iui_tree_rt_t *rt = (iui_tree_rt_t *)ud;
+    if (!rt) return;
+    iui_alloc_t a = rt->alloc;
+    iui_mem_free(&a, rt->vis);
+    iui_mem_free(&a, rt);
+}
+
+static void iui_tree_row_ud_free(void *ud) {
+    iui_tree_row_ud_t *u = (iui_tree_row_ud_t *)ud;
+    if (!u) return;
+    iui_alloc_t a = u->alloc;
+    iui_mem_free(&a, u);
+}
+
+static void tree_flatten_rec(iui_tree_rt_t *rt, uint32_t parent_id, uint32_t depth) {
+    for (uint32_t i = 0u; i < rt->count; i++) {
+        if (rt->items[i].parent_id != parent_id) continue;
+        rt->vis[rt->vis_count].item_idx = i;
+        rt->vis[rt->vis_count].depth    = depth;
+        rt->vis_count++;
+        if (rt->items[i].has_children && rt->items[i].expanded) {
+            tree_flatten_rec(rt, rt->items[i].id, depth + 1u);
+        }
+    }
+}
+
+static void tree_rebuild_visible(iui_ctx_t *ctx, iui_tree_rt_t *rt) {
+    rt->vis_count = 0u;
+    tree_flatten_rec(rt, 0u, 0u);
+    IUI_BATCH(ctx) {
+        iui_sig_set_i32(ctx, rt->vis_count_sig, (int32_t)rt->vis_count);
+        iui_sig_set_i32(ctx, rt->rev_sig, iui_sig_get_i32(ctx, rt->rev_sig) + 1);
+    }
+    if (rt->vl) iui_virtual_list_sync(ctx, rt->vl);
+}
+
+static uint64_t tree_virt_key(uint32_t index, void *ud) {
+    iui_tree_rt_t *rt = (iui_tree_rt_t *)ud;
+    if (index >= rt->vis_count) return (uint64_t)index;
+    uint32_t ii = rt->vis[index].item_idx;
+    /* Include expanded bit + rev so toggling updates chevron & selection cleanly */
+    uint64_t exp = rt->items[ii].expanded ? 1u : 0u;
+    uint64_t sel = (!iui_sig_is_null(rt->sel_id_sig) &&
+                    (uint32_t)iui_sig_get_i32(rt->ctx, rt->sel_id_sig) == rt->items[ii].id) ? 1u : 0u;
+    return ((uint64_t)rt->items[ii].id << 8) | (exp << 1) | sel;
+}
+
+static void tree_on_chev_click(iui_ev_t *ev, void *ud) {
+    iui_tree_row_ud_t *u = (iui_tree_row_ud_t *)ud;
+    iui_tree_item_t *it = &u->rt->items[u->item_idx];
+    if (it->has_children) {
+        it->expanded = !it->expanded;
+        if (u->rt->on_toggle) u->rt->on_toggle(ev->ctx, it->id, it->expanded, u->rt->ud);
+        tree_rebuild_visible(ev->ctx, u->rt);
+    }
+    ev->stop_propagation = true;
+}
+
+static void tree_on_row_click(iui_ev_t *ev, void *ud) {
+    iui_tree_row_ud_t *u = (iui_tree_row_ud_t *)ud;
+    iui_tree_item_t *it = &u->rt->items[u->item_idx];
+    iui_sig_set_i32(ev->ctx, u->rt->sel_id_sig, (int32_t)it->id);
+    if (it->has_children) {
+        it->expanded = !it->expanded;
+        if (u->rt->on_toggle) u->rt->on_toggle(ev->ctx, it->id, it->expanded, u->rt->ud);
+    } else if (u->rt->on_activate) {
+        u->rt->on_activate(ev->ctx, it->id, u->rt->ud);
+    }
+    tree_rebuild_visible(ev->ctx, u->rt);
+    iui_focus_set(ev->ctx, u->rt->scroll_box);
+}
+
+static void tree_mount_row(iui_ctx_t *ctx, iui_node_t row_container, uint32_t index, uint64_t key, void *ud) {
+    (void)key;
+    iui_tree_rt_t *rt = (iui_tree_rt_t *)ud;
+    if (index >= rt->vis_count) return;
+    uint32_t ii    = rt->vis[index].item_idx;
+    uint32_t depth = rt->vis[index].depth;
+    const iui_tree_item_t *it = &rt->items[ii];
+    bool sel = ((uint32_t)iui_sig_get_i32(ctx, rt->sel_id_sig) == it->id);
+
+    IUI_MOUNT(ctx, row_container) {
+        iui_node_t r = iui_build_box(ctx, &(iui_box_t){
+            .layout = { .dir = IUI_DIR_ROW, .align_y = IUI_CENTER, .gap = iui_rem(0.4f),
+                        .pad = iui_pad_trbl_rem(0.15f, 0.5f, 0.15f, 0.45f + (float)depth * 1.1f),
+                        .w = iui_pct(100.0f), .h = iui_pct(100.0f), .min_h = iui_rem(2.15f) },
+            .style  = { .bg_tok = sel ? IUI_TOK_SURFACE_TINTED : IUI_TOK_NONE, .radius_rem = 0.35f },
+            .role   = IUI_A11Y_ROLE_TREEITEM, .a11y_label = it->label ? it->label : "Item",
+        });
+        uint32_t ridx = 0u;
+        if (iui_node_resolve(ctx, r, &ridx)) ctx->nodes.style[ridx].cursor = IUI_CURSOR_POINTER;
+        iui_a11y_set_states(ctx, r, IUI_A11Y_STATE_SELECTED, sel);
+        if (it->has_children) iui_a11y_set_states(ctx, r, IUI_A11Y_STATE_EXPANDED, it->expanded);
+
+        iui_tree_row_ud_t *ru = (iui_tree_row_ud_t *)iui_mem_calloc(&ctx->alloc, 1u, sizeof(iui_tree_row_ud_t));
+        if (ru) {
+            ru->alloc = ctx->alloc; ru->rt = rt; ru->item_idx = ii;
+            iui_on_cleanup(ctx, iui_tree_row_ud_free, ru);
+            iui_node_on(ctx, r, IUI_EV_CLICK, false, tree_on_row_click, ru);
+        }
+
+        iui_builder_push(ctx, r);
+        if (it->has_children) {
+            iui_node_t ch = iui_build_box(ctx, &(iui_box_t){
+                .layout = { .w = iui_rem(1.3f), .h = iui_rem(1.3f), .align_x = IUI_CENTER, .align_y = IUI_CENTER },
+            });
+            iui_builder_push(ctx, ch);
+            iui_build_icon(ctx, it->expanded ? IUI_ICON_CHEVRON_DOWN : IUI_ICON_CHEVRON_RIGHT,
+                           &(iui_icon_spec_t){ .size_rem = 0.85f, .fg_tok = IUI_TOK_FG_SECONDARY });
+            iui_builder_pop(ctx);
+            if (ru) iui_node_on(ctx, ch, IUI_EV_CLICK, false, tree_on_chev_click, ru);
+        } else {
+            iui_build_box(ctx, &(iui_box_t){ .layout = { .w = iui_rem(1.3f), .h = iui_rem(1.0f) } });
+        }
+        if (it->icon != IUI_ICON_NONE) {
+            iui_build_icon(ctx, it->icon, &(iui_icon_spec_t){
+                .size_rem = 0.95f, .fg_tok = it->has_children ? IUI_TOK_ACCENT_FG : IUI_TOK_FG_SECONDARY,
+            });
+        }
+        iui_build_text(ctx, it->label ? it->label : "", &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_PRIMARY });
+        if (it->badge && it->badge[0]) {
+            iui_build_spacer(ctx);
+            iui_build_badge(ctx, &(iui_badge_t){ .text = it->badge, .tone = IUI_TONE_MUTED });
+        }
+        iui_builder_pop(ctx);
+    }
+}
+
+static void tree_on_key(iui_ev_t *ev, void *ud) {
+    iui_tree_rt_t *rt = (iui_tree_rt_t *)ud;
+    if (rt->vis_count == 0u) return;
+    uint32_t sel_id = (uint32_t)iui_sig_get_i32(ev->ctx, rt->sel_id_sig);
+    int32_t cur_v = -1;
+    for (uint32_t i = 0u; i < rt->vis_count; i++) {
+        if (rt->items[rt->vis[i].item_idx].id == sel_id) { cur_v = (int32_t)i; break; }
+    }
+    if (cur_v < 0) cur_v = 0;
+    uint32_t ii = rt->vis[cur_v].item_idx;
+    iui_tree_item_t *it = &rt->items[ii];
+
+    if (ev->key == IUI_KEY_DOWN) {
+        if (cur_v + 1 < (int32_t)rt->vis_count) {
+            iui_sig_set_i32(ev->ctx, rt->sel_id_sig, (int32_t)rt->items[rt->vis[cur_v + 1].item_idx].id);
+            tree_rebuild_visible(ev->ctx, rt);
+        }
+        ev->prevent_default = true;
+    } else if (ev->key == IUI_KEY_UP) {
+        if (cur_v > 0) {
+            iui_sig_set_i32(ev->ctx, rt->sel_id_sig, (int32_t)rt->items[rt->vis[cur_v - 1].item_idx].id);
+            tree_rebuild_visible(ev->ctx, rt);
+        }
+        ev->prevent_default = true;
+    } else if (ev->key == IUI_KEY_RIGHT) {
+        if (it->has_children && !it->expanded) {
+            it->expanded = true;
+            if (rt->on_toggle) rt->on_toggle(ev->ctx, it->id, true, rt->ud);
+            tree_rebuild_visible(ev->ctx, rt);
+        } else if (cur_v + 1 < (int32_t)rt->vis_count && rt->vis[cur_v + 1].depth > rt->vis[cur_v].depth) {
+            iui_sig_set_i32(ev->ctx, rt->sel_id_sig, (int32_t)rt->items[rt->vis[cur_v + 1].item_idx].id);
+            tree_rebuild_visible(ev->ctx, rt);
+        }
+        ev->prevent_default = true;
+    } else if (ev->key == IUI_KEY_LEFT) {
+        if (it->has_children && it->expanded) {
+            it->expanded = false;
+            if (rt->on_toggle) rt->on_toggle(ev->ctx, it->id, false, rt->ud);
+            tree_rebuild_visible(ev->ctx, rt);
+        } else if (it->parent_id != 0u) {
+            iui_sig_set_i32(ev->ctx, rt->sel_id_sig, (int32_t)it->parent_id);
+            tree_rebuild_visible(ev->ctx, rt);
+        }
+        ev->prevent_default = true;
+    } else if (ev->key == IUI_KEY_ENTER) {
+        if (it->has_children) {
+            it->expanded = !it->expanded;
+            if (rt->on_toggle) rt->on_toggle(ev->ctx, it->id, it->expanded, rt->ud);
+            tree_rebuild_visible(ev->ctx, rt);
+        } else if (rt->on_activate) {
+            rt->on_activate(ev->ctx, it->id, rt->ud);
+        }
+        ev->prevent_default = true;
+    }
+}
+
+iui_node_t iui_build_tree(iui_ctx_t *ctx, const iui_tree_t *spec) {
+    iui_node_t box = iui_build_box(ctx, &(iui_box_t){
+        .layout = {
+            .fill = spec ? spec->fill : false,
+            .w    = (spec && spec->w.unit != IUI_LEN_AUTO) ? spec->w : iui_pct(100.0f),
+            .h    = (spec && spec->h.unit != IUI_LEN_AUTO) ? spec->h : iui_rem(14.0f),
+        },
+        .style = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_BORDER_SUBTLE,
+                   .border_w = 1.0f, .radius_rem = 0.55f },
+        .role  = IUI_A11Y_ROLE_TREE,
+        .a11y_label = (spec && spec->a11y_label) ? spec->a11y_label : "Tree view",
+    });
+    if (!spec || iui_node_is_null(box)) return box;
+    uint32_t bidx = 0u;
+    if (iui_node_resolve(ctx, box, &bidx)) {
+        ctx->nodes.layout_in[bidx].scroll_y      = true;
+        ctx->nodes.layout_in[bidx].clip_overflow = true;
+    }
+    iui_a11y_set_states(ctx, box, IUI_A11Y_STATE_FOCUSABLE, true);
+
+    iui_tree_rt_t *rt = (iui_tree_rt_t *)iui_mem_calloc(&ctx->alloc, 1u, sizeof(iui_tree_rt_t));
+    if (!rt) return box;
+    rt->alloc         = ctx->alloc;
+    rt->ctx           = ctx;
+    rt->scroll_box    = box;
+    rt->items         = spec->items;
+    rt->count         = spec->count;
+    rt->vis           = (iui_tree_vis_t *)iui_mem_calloc(&ctx->alloc, spec->count ? spec->count : 1u, sizeof(iui_tree_vis_t));
+    rt->vis_count_sig = iui_sig_i32(ctx, 0);
+    rt->rev_sig       = iui_sig_i32(ctx, 0);
+    rt->sel_id_sig    = !iui_sig_is_null(spec->selected_id)
+                      ? spec->selected_id : iui_sig_i32(ctx, spec->count > 0u ? (int32_t)spec->items[0].id : 0);
+    rt->on_activate   = spec->on_activate;
+    rt->on_toggle     = spec->on_toggle;
+    rt->ud            = spec->ud;
+
+    float rh = spec->row_height_rem > 0.5f ? spec->row_height_rem : 2.25f;
+    iui_on_cleanup(ctx, iui_tree_cleanup, rt);
+    rt->vl = iui_virtual_list_create(ctx, box, rt->vis_count_sig, rh, 3u, tree_virt_key, tree_mount_row, rt);
+    tree_rebuild_visible(ctx, rt);
+    iui_node_on(ctx, box, IUI_EV_KEY_DOWN, false, tree_on_key, rt);
+
+    ctx->build_last = box;
+    return box;
+}
+
+/* ==================== 21. Drag-and-Drop Reorderable List with Floating Ghost ==================== */
+
+typedef struct {
+    iui_alloc_t  alloc;
+    iui_ctx_t   *ctx;
+    iui_node_t   list_box;
+    iui_node_t   win_root;
+    iui_node_t   ghost;
+    iui_node_t   ghost_lbl;
+    iui_node_t  *rows;
+    iui_node_t  *lbls;
+    const char **items;
+    uint32_t     count;
+    int32_t      drag_from;
+    int32_t      drag_over;
+    void       (*on_reorder)(iui_ctx_t *ctx, uint32_t from_idx, uint32_t to_idx, void *ud);
+    void        *ud;
+} iui_dnd_rt_t;
+
+typedef struct {
+    iui_alloc_t   alloc;
+    iui_dnd_rt_t *rt;
+    uint32_t      slot_idx;
+} iui_dnd_row_ud_t;
+
+static void iui_dnd_cleanup(void *ud) {
+    iui_dnd_rt_t *rt = (iui_dnd_rt_t *)ud;
+    if (!rt) return;
+    if (iui_node_is_alive(rt->ctx, rt->ghost)) iui_node_destroy(rt->ctx, rt->ghost);
+    iui_alloc_t a = rt->alloc;
+    iui_mem_free(&a, rt->rows);
+    iui_mem_free(&a, rt->lbls);
+    iui_mem_free(&a, rt);
+}
+
+static void iui_dnd_ud_free(void *ud) {
+    iui_dnd_row_ud_t *u = (iui_dnd_row_ud_t *)ud;
+    if (!u) return;
+    iui_alloc_t a = u->alloc;
+    iui_mem_free(&a, u);
+}
+
+static void iui_dnd_refresh_labels(iui_ctx_t *ctx, iui_dnd_rt_t *rt) {
+    for (uint32_t i = 0u; i < rt->count; i++) {
+        const char *txt = rt->items[i] ? rt->items[i] : "";
+        iui_node_set_text(ctx, rt->lbls[i], txt);
+        iui_a11y_set_label(ctx, rt->rows[i], txt);
+        bool is_src = ((int32_t)i == rt->drag_from);
+        bool is_dst = (rt->drag_from >= 0 && (int32_t)i == rt->drag_over && rt->drag_over != rt->drag_from);
+        iui_node_set_opacity(ctx, rt->rows[i], is_src ? 0.45f : 1.0f);
+        iui_node_set_bg_tok(ctx, rt->rows[i], is_dst ? IUI_TOK_SURFACE_TINTED : IUI_TOK_SURFACE_ELEVATED);
+    }
+}
+
+static void iui_dnd_on_start(iui_ev_t *ev, void *ud) {
+    iui_dnd_row_ud_t *u = (iui_dnd_row_ud_t *)ud;
+    iui_dnd_rt_t *rt = u->rt;
+    rt->drag_from = (int32_t)u->slot_idx;
+    rt->drag_over = (int32_t)u->slot_idx;
+    iui_node_set_text(ev->ctx, rt->ghost_lbl, rt->items[u->slot_idx] ? rt->items[u->slot_idx] : "");
+    uint32_t gidx = 0u;
+    if (iui_node_resolve(ev->ctx, rt->ghost, &gidx)) {
+        ev->ctx->nodes.layout_in[gidx].display = IUI_DISPLAY_FLEX;
+        ev->ctx->nodes.layout_in[gidx].inset_x = iui_px(ev->x + 10.0f);
+        ev->ctx->nodes.layout_in[gidx].inset_y = iui_px(ev->y - 16.0f);
+        iui_node_mark_dirty(ev->ctx, rt->ghost, IUI_DIRTY_LAYOUT | IUI_DIRTY_PAINT);
+    }
+    iui_dnd_refresh_labels(ev->ctx, rt);
+}
+
+static void iui_dnd_on_move_over(iui_ev_t *ev, void *ud) {
+    iui_dnd_rt_t *rt = (iui_dnd_rt_t *)ud;
+    if (rt->drag_from < 0) return;
+    uint32_t gidx = 0u;
+    if (iui_node_resolve(ev->ctx, rt->ghost, &gidx)) {
+        ev->ctx->nodes.layout_in[gidx].inset_x = iui_px(ev->x + 10.0f);
+        ev->ctx->nodes.layout_in[gidx].inset_y = iui_px(ev->y - 16.0f);
+        iui_node_mark_dirty(ev->ctx, rt->ghost, IUI_DIRTY_LAYOUT | IUI_DIRTY_PAINT);
+    }
+    for (uint32_t i = 0u; i < rt->count; i++) {
+        iui_rect_t r = iui_node_rect(ev->ctx, rt->rows[i]);
+        if (ev->y >= r.y && ev->y <= r.y + r.h) {
+            if (rt->drag_over != (int32_t)i) {
+                rt->drag_over = (int32_t)i;
+                iui_dnd_refresh_labels(ev->ctx, rt);
+            }
+            break;
+        }
+    }
+}
+
+static void iui_dnd_on_drop_row(iui_ev_t *ev, void *ud) {
+    iui_dnd_row_ud_t *u = (iui_dnd_row_ud_t *)ud;
+    u->rt->drag_over = (int32_t)u->slot_idx;
+    ev->drop_accepted = true;
+}
+
+static void iui_dnd_on_end(iui_ev_t *ev, void *ud) {
+    iui_dnd_row_ud_t *u = (iui_dnd_row_ud_t *)ud;
+    iui_dnd_rt_t *rt = u->rt;
+    int32_t from = rt->drag_from;
+    int32_t to   = rt->drag_over;
+    for (uint32_t i = 0u; i < rt->count; i++) {
+        iui_rect_t r = iui_node_rect(ev->ctx, rt->rows[i]);
+        if (ev->y >= r.y && ev->y <= r.y + r.h) {
+            to = (int32_t)i;
+            break;
+        }
+    }
+    rt->drag_from = -1;
+    rt->drag_over = -1;
+    iui_node_set_display(ev->ctx, rt->ghost, IUI_DISPLAY_NONE);
+
+    if (from >= 0 && to >= 0 && from != to &&
+        (uint32_t)from < rt->count && (uint32_t)to < rt->count) {
+        const char *moved = rt->items[from];
+        if (from < to) {
+            for (int32_t i = from; i < to; i++) rt->items[i] = rt->items[i + 1];
+        } else {
+            for (int32_t i = from; i > to; i--) rt->items[i] = rt->items[i - 1];
+        }
+        rt->items[to] = moved;
+        if (rt->on_reorder) rt->on_reorder(ev->ctx, (uint32_t)from, (uint32_t)to, rt->ud);
+    }
+    iui_dnd_refresh_labels(ev->ctx, rt);
+}
+
+iui_node_t iui_build_dnd_list(iui_ctx_t *ctx, const iui_dnd_list_t *spec) {
+    iui_node_t box = iui_build_box(ctx, &(iui_box_t){
+        .layout = { .dir = IUI_DIR_COL, .gap = iui_rem(0.4f),
+                    .w = (spec && spec->w.unit != IUI_LEN_AUTO) ? spec->w : iui_pct(100.0f) },
+        .role   = IUI_A11Y_ROLE_LIST,
+        .a11y_label = (spec && spec->a11y_label) ? spec->a11y_label : "Reorderable list",
+    });
+    if (!spec || spec->count == 0u || iui_node_is_null(box)) return box;
+
+    iui_node_t wroot = find_win_root_for_node(ctx, box);
+    if (iui_node_is_null(wroot)) wroot = box;
+
+    iui_dnd_rt_t *rt = (iui_dnd_rt_t *)iui_mem_calloc(&ctx->alloc, 1u, sizeof(iui_dnd_rt_t));
+    if (!rt) return box;
+    rt->alloc      = ctx->alloc;
+    rt->ctx        = ctx;
+    rt->list_box   = box;
+    rt->win_root   = wroot;
+    rt->items      = spec->items;
+    rt->count      = spec->count;
+    rt->drag_from  = -1;
+    rt->drag_over  = -1;
+    rt->on_reorder = spec->on_reorder;
+    rt->ud         = spec->ud;
+    rt->rows       = (iui_node_t *)iui_mem_calloc(&ctx->alloc, spec->count, sizeof(iui_node_t));
+    rt->lbls       = (iui_node_t *)iui_mem_calloc(&ctx->alloc, spec->count, sizeof(iui_node_t));
+
+    /* Floating ghost card under window root */
+    rt->ghost = iui_node_create(ctx, IUI_NODE_BOX);
+    iui_node_append(ctx, wroot, rt->ghost);
+    {
+        iui_layout_in_t li = iui_layout_in_default();
+        li.display     = IUI_DISPLAY_NONE;
+        li.pos         = IUI_POS_ABSOLUTE;
+        li.dir         = IUI_DIR_ROW;
+        li.align_items = IUI_CENTER;
+        li.gap_x       = iui_rem(0.45f);
+        li.pad         = iui_pad_xy_rem(0.75f, 0.4f);
+        iui_node_set_layout(ctx, rt->ghost, &li);
+        iui_style_t st = iui_style_default();
+        st.bg_kind        = IUI_BG_SOLID;
+        st.bg_tok         = IUI_TOK_ACCENT;
+        st.radius         = iui_radii_all(ctx->tokens.rad_md);
+        st.elev           = IUI_ELEV_3;
+        st.opacity        = 0.90f;
+        st.z_index        = 900;
+        st.pointer_events = IUI_PE_NONE;
+        iui_node_set_style(ctx, rt->ghost, &st);
+    }
+    iui_builder_push(ctx, rt->ghost);
+    iui_build_icon(ctx, IUI_ICON_MENU, &(iui_icon_spec_t){ .size_rem = 0.95f, .fg_tok = IUI_TOK_ACCENT_ON });
+    rt->ghost_lbl = iui_build_text(ctx, "", &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_ACCENT_ON });
+    iui_builder_pop(ctx);
+
+    iui_builder_push(ctx, box);
+    for (uint32_t i = 0u; i < spec->count; i++) {
+        const char *lbl = spec->items[i] ? spec->items[i] : "";
+        iui_node_t r = iui_build_box(ctx, &(iui_box_t){
+            .layout = { .dir = IUI_DIR_ROW, .align_y = IUI_CENTER, .gap = iui_rem(0.55f),
+                        .pad = iui_pad_xy_rem(0.75f, 0.45f), .w = iui_pct(100.0f), .min_h = iui_rem(2.35f) },
+            .style  = { .bg_tok = IUI_TOK_SURFACE_ELEVATED, .border_tok = IUI_TOK_BORDER_SUBTLE,
+                        .border_w = 1.0f, .radius_rem = 0.45f },
+            .role   = IUI_A11Y_ROLE_LISTITEM, .a11y_label = lbl,
+        });
+        uint32_t ridx = 0u;
+        if (iui_node_resolve(ctx, r, &ridx)) ctx->nodes.style[ridx].cursor = IUI_CURSOR_GRAB;
+        iui_a11y_set_states(ctx, r, IUI_A11Y_STATE_FOCUSABLE, true);
+        iui_builder_push(ctx, r);
+        iui_build_icon(ctx, IUI_ICON_MENU, &(iui_icon_spec_t){ .size_rem = 0.95f, .fg_tok = IUI_TOK_FG_SECONDARY });
+        rt->lbls[i] = iui_build_text(ctx, lbl, &(iui_text_t){ .role = IUI_TYPE_BODY, .fg_tok = IUI_TOK_FG_PRIMARY });
+        iui_builder_pop(ctx);
+        rt->rows[i] = r;
+
+        iui_dnd_row_ud_t *ru = (iui_dnd_row_ud_t *)iui_mem_calloc(&ctx->alloc, 1u, sizeof(iui_dnd_row_ud_t));
+        if (ru) {
+            ru->alloc = ctx->alloc; ru->rt = rt; ru->slot_idx = i;
+            iui_on_cleanup(ctx, iui_dnd_ud_free, ru);
+            iui_node_set_draggable(ctx, r, true, 0xD1D10001u, ru);
+            iui_node_on(ctx, r, IUI_EV_DRAG_START, false, iui_dnd_on_start,    ru);
+            iui_node_on(ctx, r, IUI_EV_DROP,       false, iui_dnd_on_drop_row, ru);
+            iui_node_on(ctx, r, IUI_EV_DRAG_END,   false, iui_dnd_on_end,      ru);
+        }
+    }
+    iui_builder_pop(ctx);
+
+    iui_node_on(ctx, wroot, IUI_EV_POINTER_MOVE, true, iui_dnd_on_move_over, rt);
+    iui_on_cleanup(ctx, iui_dnd_cleanup, rt);
+    ctx->build_last = box;
+    return box;
+}
+
+/* ==================== 22. Focus-Trapped Frosted Modal & 23. Side Drawer ==================== */
+
+typedef struct {
+    iui_alloc_t alloc;
+    iui_ctx_t  *ctx;
+    iui_node_t  scrim;
+    iui_node_t  dialog;
+    iui_node_t  win_root;
+    uint32_t    key_lid;
+    iui_sig_t   open;
+    bool        trapped;
+    bool        dismiss_scrim;
+} iui_modal_rt_t;
+
+static void iui_modal_cleanup(void *ud) {
+    iui_modal_rt_t *rt = (iui_modal_rt_t *)ud;
+    if (!rt) return;
+    if (rt->trapped) { iui_focus_trap_pop(rt->ctx); rt->trapped = false; }
+    if (rt->key_lid && iui_node_is_alive(rt->ctx, rt->win_root)) {
+        iui_node_off(rt->ctx, rt->win_root, rt->key_lid);
+    }
+    if (iui_node_is_alive(rt->ctx, rt->scrim)) iui_node_destroy(rt->ctx, rt->scrim);
+    iui_alloc_t a = rt->alloc;
+    iui_mem_free(&a, rt);
+}
+
+static void iui_modal_sync(iui_ctx_t *ctx, void *ud) {
+    iui_modal_rt_t *rt = (iui_modal_rt_t *)ud;
+    bool open = !iui_sig_is_null(rt->open) && iui_sig_get_bool(ctx, rt->open);
+    iui_node_set_display(ctx, rt->scrim, open ? IUI_DISPLAY_FLEX : IUI_DISPLAY_NONE);
+    if (open && !rt->trapped) {
+        iui_focus_trap_push(ctx, rt->dialog, iui_focus_get(ctx));
+        rt->trapped = true;
+        iui_win_t w = find_win_handle_for_node(ctx, rt->win_root);
+        if (!iui_win_is_null(w)) (void)iui_focus_next(ctx, w);
+    } else if (!open && rt->trapped) {
+        rt->trapped = false;
+        iui_focus_trap_pop(ctx);
+    }
+}
+
+static void iui_modal_scrim_down(iui_ev_t *ev, void *ud) {
+    iui_modal_rt_t *rt = (iui_modal_rt_t *)ud;
+    if (rt->dismiss_scrim && iui_node_eq(ev->target, rt->scrim)) {
+        iui_sig_set_bool(ev->ctx, rt->open, false);
+        ev->stop_propagation = true;
+    }
+}
+
+static void iui_modal_close_click(iui_ev_t *ev, void *ud) {
+    iui_modal_rt_t *rt = (iui_modal_rt_t *)ud;
+    iui_sig_set_bool(ev->ctx, rt->open, false);
+}
+
+static void iui_modal_key_cap(iui_ev_t *ev, void *ud) {
+    iui_modal_rt_t *rt = (iui_modal_rt_t *)ud;
+    if (ev->key == IUI_KEY_ESCAPE && rt->trapped &&
+        iui_node_eq(iui_focus_trap_current(ev->ctx), rt->dialog)) {
+        iui_sig_set_bool(ev->ctx, rt->open, false);
+        ev->stop_propagation = true;
+        ev->prevent_default  = true;
+    }
+}
+
+static iui_node_t build_modal_or_drawer(iui_ctx_t *ctx, const char *title, iui_sig_t open_sig,
+                                        iui_len_t width_len, bool is_drawer, bool from_left, bool dismiss_scrim) {
+    iui_node_t par = iui_builder_parent(ctx);
+    iui_node_t wroot = find_win_root_for_node(ctx, par);
+    if (iui_node_is_null(wroot)) wroot = par;
+
+    iui_node_t scrim = iui_node_create(ctx, IUI_NODE_BOX);
+    iui_node_append(ctx, wroot, scrim);
+    {
+        iui_layout_in_t li = iui_layout_in_default();
+        li.display     = IUI_DISPLAY_NONE;
+        li.pos         = IUI_POS_ABSOLUTE;
+        li.inset_x     = iui_px(0.0f);
+        li.inset_y     = iui_px(0.0f);
+        li.width       = iui_pct(100.0f);
+        li.height      = iui_pct(100.0f);
+        li.dir         = IUI_DIR_ROW;
+        li.justify     = is_drawer ? (from_left ? IUI_START : IUI_END) : IUI_CENTER;
+        li.align_items = is_drawer ? IUI_STRETCH : IUI_CENTER;
+        if (!is_drawer) li.pad = iui_pad_rem(1.0f);
+        iui_node_set_layout(ctx, scrim, &li);
+        iui_style_t st = iui_style_default();
+        st.bg_kind = IUI_BG_SOLID;
+        st.bg_tok  = IUI_TOK_SURFACE_SCRIM;
+        st.z_index = 650;
+        iui_node_set_style(ctx, scrim, &st);
+    }
+
+    iui_builder_push(ctx, scrim);
+    iui_node_t dlg = iui_build_box(ctx, &(iui_box_t){
+        .layout = {
+            .dir   = IUI_DIR_COL,
+            .pad   = iui_pad_rem(1.15f),
+            .gap   = iui_rem(0.75f),
+            .w     = is_drawer ? width_len : iui_pct(100.0f),
+            .max_w = is_drawer ? iui_pct(90.0f) : width_len,
+            .h     = is_drawer ? iui_pct(100.0f) : iui_auto(),
+        },
+        .style = {
+            .bg_tok        = IUI_TOK_SURFACE_POPOVER,
+            .border_tok    = IUI_TOK_BORDER_STRONG,
+            .border_w      = 1.0f,
+            .radius_rem    = is_drawer ? 0.0f : 0.75f,
+            .elev          = IUI_ELEV_3,
+            .backdrop_blur = 14.0f,
+        },
+        .role = IUI_A11Y_ROLE_DIALOG,
+        .a11y_label = title ? title : (is_drawer ? "Side drawer" : "Modal dialog"),
+    });
+    iui_a11y_set_states(ctx, dlg, IUI_A11Y_STATE_MODAL, true);
+
+    iui_modal_rt_t *rt = (iui_modal_rt_t *)iui_mem_calloc(&ctx->alloc, 1u, sizeof(iui_modal_rt_t));
+    if (rt) {
+        rt->alloc         = ctx->alloc;
+        rt->ctx           = ctx;
+        rt->scrim         = scrim;
+        rt->dialog        = dlg;
+        rt->win_root      = wroot;
+        rt->open          = open_sig;
+        rt->dismiss_scrim = dismiss_scrim;
+    }
+
+    iui_builder_push(ctx, dlg);
+    iui_node_t hdr = iui_build_row(ctx, &(iui_row_t){
+        .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER, .gap = iui_rem(0.5f), .w = iui_pct(100.0f),
+    });
+    iui_builder_push(ctx, hdr);
+    iui_build_text(ctx, title ? title : "Dialog", &(iui_text_t){ .role = IUI_TYPE_H2, .fg_tok = IUI_TOK_FG_PRIMARY });
+    iui_build_icon_button(ctx, &(iui_icon_btn_t){
+        .icon = IUI_ICON_CLOSE, .a11y_label = "Close dialog", .variant = IUI_BTN_GHOST,
+        .on_click = iui_modal_close_click, .ud = rt,
+    });
+    iui_builder_pop(ctx);
+
+    iui_node_t body = iui_build_col(ctx, &(iui_col_t){ .gap = iui_rem(0.65f), .w = iui_pct(100.0f) });
+    iui_builder_pop(ctx);
+    iui_builder_pop(ctx);
+
+    if (rt) {
+        rt->key_lid = iui_node_on(ctx, wroot, IUI_EV_KEY_DOWN, true, iui_modal_key_cap, rt);
+        iui_node_on(ctx, scrim, IUI_EV_POINTER_DOWN, false, iui_modal_scrim_down, rt);
+        iui_on_cleanup(ctx, iui_modal_cleanup, rt);
+        iui_effect_create(ctx, iui_modal_sync, rt);
+    }
+
+    ctx->build_last = body;
+    return body;
+}
+
+iui_node_t iui_build_modal(iui_ctx_t *ctx, const iui_modal_t *spec) {
+    if (!spec) return IUI_NODE_NULL;
+    iui_len_t mw = (spec->max_w.unit != IUI_LEN_AUTO) ? spec->max_w : iui_rem(28.0f);
+    return build_modal_or_drawer(ctx, spec->title, spec->open, mw, false, false, true);
+}
+
+iui_node_t iui_build_drawer(iui_ctx_t *ctx, const iui_drawer_t *spec) {
+    if (!spec) return IUI_NODE_NULL;
+    iui_len_t w = (spec->width.unit != IUI_LEN_AUTO) ? spec->width : iui_rem(20.0f);
+    return build_modal_or_drawer(ctx, spec->title, spec->open, w, true, spec->from_left, true);
+}
+
+/* ==================== 24. Anchored Popover ==================== */
+
+typedef struct {
+    iui_alloc_t alloc;
+    iui_ctx_t  *ctx;
+    iui_node_t  pop;
+    iui_node_t  anchor;
+    iui_node_t  win_root;
+    uint32_t    down_lid;
+    uint32_t    key_lid;
+    iui_sig_t   open;
+} iui_pop_rt_t;
+
+static void iui_pop_cleanup(void *ud) {
+    iui_pop_rt_t *rt = (iui_pop_rt_t *)ud;
+    if (!rt) return;
+    if (rt->down_lid && iui_node_is_alive(rt->ctx, rt->win_root)) iui_node_off(rt->ctx, rt->win_root, rt->down_lid);
+    if (rt->key_lid  && iui_node_is_alive(rt->ctx, rt->win_root)) iui_node_off(rt->ctx, rt->win_root, rt->key_lid);
+    if (iui_node_is_alive(rt->ctx, rt->pop)) iui_node_destroy(rt->ctx, rt->pop);
+    iui_alloc_t a = rt->alloc;
+    iui_mem_free(&a, rt);
+}
+
+static void iui_pop_sync(iui_ctx_t *ctx, void *ud) {
+    iui_pop_rt_t *rt = (iui_pop_rt_t *)ud;
+    bool open = !iui_sig_is_null(rt->open) && iui_sig_get_bool(ctx, rt->open);
+    iui_node_set_display(ctx, rt->pop, open ? IUI_DISPLAY_FLEX : IUI_DISPLAY_NONE);
+}
+
+static void iui_pop_outside(iui_ev_t *ev, void *ud) {
+    iui_pop_rt_t *rt = (iui_pop_rt_t *)ud;
+    if (!iui_sig_get_bool(ev->ctx, rt->open)) return;
+    if (!node_is_descendant_of(ev->ctx, ev->target, rt->pop) &&
+        !node_is_descendant_of(ev->ctx, ev->target, rt->anchor)) {
+        iui_sig_set_bool(ev->ctx, rt->open, false);
+    }
+}
+
+static void iui_pop_key(iui_ev_t *ev, void *ud) {
+    iui_pop_rt_t *rt = (iui_pop_rt_t *)ud;
+    if (ev->key == IUI_KEY_ESCAPE && iui_sig_get_bool(ev->ctx, rt->open)) {
+        iui_sig_set_bool(ev->ctx, rt->open, false);
+        ev->prevent_default = true;
+    }
+}
+
+iui_node_t iui_build_popover(iui_ctx_t *ctx, const iui_popover_t *spec) {
+    if (!spec) return IUI_NODE_NULL;
+    iui_node_t wroot = find_win_root_for_node(ctx, !iui_node_is_null(spec->anchor) ? spec->anchor : iui_builder_parent(ctx));
+    if (iui_node_is_null(wroot)) return IUI_NODE_NULL;
+
+    iui_node_t pop = iui_node_create(ctx, IUI_NODE_BOX);
+    iui_node_append(ctx, wroot, pop);
+    {
+        iui_layout_in_t li = iui_layout_in_default();
+        li.display          = IUI_DISPLAY_NONE;
+        li.pos              = IUI_POS_ANCHORED;
+        li.anchor           = spec->anchor;
+        li.anchor_side      = spec->side;
+        li.anchor_offset_px = 6.0f;
+        li.flip_clamp       = true;
+        li.dir              = IUI_DIR_COL;
+        li.pad              = iui_pad_rem(0.85f);
+        li.gap_y            = iui_rem(0.5f);
+        li.max_w            = (spec->max_w.unit != IUI_LEN_AUTO) ? spec->max_w : iui_rem(20.0f);
+        iui_node_set_layout(ctx, pop, &li);
+        iui_style_t st = iui_style_default();
+        st.bg_kind          = IUI_BG_SOLID;
+        st.bg_tok           = IUI_TOK_SURFACE_POPOVER;
+        st.border_w         = 1.0f;
+        st.border_tok       = IUI_TOK_BORDER_STRONG;
+        st.radius           = iui_radii_all(ctx->tokens.rad_md);
+        st.elev             = IUI_ELEV_3;
+        st.backdrop_blur_px = 12.0f;
+        st.z_index          = 580;
+        iui_node_set_style(ctx, pop, &st);
+        iui_a11y_set_role(ctx, pop, IUI_A11Y_ROLE_DIALOG);
+        iui_a11y_set_label(ctx, pop, spec->a11y_label ? spec->a11y_label : "Popover");
+    }
+
+    iui_pop_rt_t *rt = (iui_pop_rt_t *)iui_mem_calloc(&ctx->alloc, 1u, sizeof(iui_pop_rt_t));
+    if (rt) {
+        rt->alloc    = ctx->alloc;
+        rt->ctx      = ctx;
+        rt->pop      = pop;
+        rt->anchor   = spec->anchor;
+        rt->win_root = wroot;
+        rt->open     = spec->open;
+        rt->down_lid = iui_node_on(ctx, wroot, IUI_EV_POINTER_DOWN, true, iui_pop_outside, rt);
+        rt->key_lid  = iui_node_on(ctx, wroot, IUI_EV_KEY_DOWN,     true, iui_pop_key,     rt);
+        iui_on_cleanup(ctx, iui_pop_cleanup, rt);
+        iui_effect_create(ctx, iui_pop_sync, rt);
+    }
+    ctx->build_last = pop;
+    return pop;
+}
+
+/* ==================== 25. Cascading Context Menu & Submenus ==================== */
+
+#define IUI_CMENU_MAX_DEPTH 4u
+
+typedef struct {
+    iui_node_t             panel;
+    iui_scope_t            scope;
+    const iui_menu_item_t *items;
+    uint32_t               count;
+    int32_t                active_idx;
+    iui_node_t            *row_nodes;
+} iui_cmenu_lvl_t;
+
+struct iui_context_menu {
+    iui_alloc_t     alloc;
+    iui_ctx_t      *ctx;
+    iui_win_t       win;
+    iui_node_t      win_root;
+    uint32_t        down_lid;
+    uint32_t        key_lid;
+    iui_cmenu_lvl_t lvls[IUI_CMENU_MAX_DEPTH];
+    uint32_t        depth;
+    bool            open;
+};
+
+typedef struct {
+    iui_alloc_t         alloc;
+    iui_context_menu_t *menu;
+    uint32_t            lvl;
+    uint32_t            idx;
+} iui_cmenu_item_ud_t;
+
+static void cmenu_close_from(iui_context_menu_t *m, uint32_t from_lvl) {
+    for (uint32_t l = from_lvl; l < m->depth; l++) {
+        if (!iui_scope_is_null(m->lvls[l].scope)) {
+            iui_scope_dispose(m->ctx, m->lvls[l].scope);
+            m->lvls[l].scope = IUI_SCOPE_NULL;
+        }
+        if (iui_node_is_alive(m->ctx, m->lvls[l].panel)) {
+            iui_node_destroy(m->ctx, m->lvls[l].panel);
+        }
+        iui_mem_free(&m->alloc, m->lvls[l].row_nodes);
+        memset(&m->lvls[l], 0, sizeof(m->lvls[l]));
+    }
+    if (from_lvl < m->depth) m->depth = from_lvl;
+    if (m->depth == 0u) m->open = false;
+}
+
+static void cmenu_item_ud_free(void *ud) {
+    iui_cmenu_item_ud_t *u = (iui_cmenu_item_ud_t *)ud;
+    if (!u) return;
+    iui_alloc_t a = u->alloc;
+    iui_mem_free(&a, u);
+}
+
+static void cmenu_open_level(iui_context_menu_t *m, uint32_t lvl, float x, float y,
+                             iui_node_t anchor_row, const iui_menu_item_t *items, uint32_t count);
+
+static void cmenu_highlight_level(iui_context_menu_t *m, uint32_t lvl, int32_t idx) {
+    if (lvl >= m->depth) return;
+    m->lvls[lvl].active_idx = idx;
+    for (uint32_t i = 0u; i < m->lvls[lvl].count; i++) {
+        if (iui_node_is_alive(m->ctx, m->lvls[lvl].row_nodes[i])) {
+            iui_node_set_bg_tok(m->ctx, m->lvls[lvl].row_nodes[i],
+                                ((int32_t)i == idx) ? IUI_TOK_SURFACE_TINTED : IUI_TOK_NONE);
+        }
+    }
+}
+
+static void cmenu_item_enter(iui_ev_t *ev, void *ud) {
+    (void)ev;
+    iui_cmenu_item_ud_t *u = (iui_cmenu_item_ud_t *)ud;
+    iui_context_menu_t *m = u->menu;
+    if (u->lvl >= m->depth) return;
+    cmenu_highlight_level(m, u->lvl, (int32_t)u->idx);
+    const iui_menu_item_t *it = &m->lvls[u->lvl].items[u->idx];
+    if (it->children && it->child_count > 0u && !it->disabled) {
+        cmenu_open_level(m, u->lvl + 1u, 0.0f, 0.0f, m->lvls[u->lvl].row_nodes[u->idx],
+                         it->children, it->child_count);
+    } else {
+        cmenu_close_from(m, u->lvl + 1u);
+    }
+}
+
+static void cmenu_item_click(iui_ev_t *ev, void *ud) {
+    iui_cmenu_item_ud_t *u = (iui_cmenu_item_ud_t *)ud;
+    iui_context_menu_t *m = u->menu;
+    if (u->lvl >= m->depth) return;
+    const iui_menu_item_t *it = &m->lvls[u->lvl].items[u->idx];
+    if (it->disabled || it->separator) return;
+    if (it->children && it->child_count > 0u) {
+        cmenu_open_level(m, u->lvl + 1u, 0.0f, 0.0f, m->lvls[u->lvl].row_nodes[u->idx],
+                         it->children, it->child_count);
+        ev->stop_propagation = true;
+        return;
+    }
+    void (*fn)(iui_ctx_t *, void *) = it->on_select;
+    void *cb_ud = it->ud;
+    iui_context_menu_close(m);
+    if (fn) fn(ev->ctx, cb_ud);
+    ev->stop_propagation = true;
+}
+
+static void cmenu_open_level(iui_context_menu_t *m, uint32_t lvl, float x, float y,
+                             iui_node_t anchor_row, const iui_menu_item_t *items, uint32_t count) {
+    if (!m || lvl >= IUI_CMENU_MAX_DEPTH || !items || count == 0u) return;
+    cmenu_close_from(m, lvl);
+
+    iui_ctx_t *ctx = m->ctx;
+    iui_scope_t sc = iui_scope_create(ctx, ctx->root_scope);
+    iui_scope_push(ctx, sc);
+
+    iui_node_t panel = iui_node_create(ctx, IUI_NODE_BOX);
+    iui_node_append(ctx, m->win_root, panel);
+    {
+        iui_layout_in_t li = iui_layout_in_default();
+        li.dir   = IUI_DIR_COL;
+        li.pad   = iui_pad_rem(0.35f);
+        li.gap_y = iui_rem(0.15f);
+        li.width = iui_rem(15.5f);
+        li.min_w = iui_rem(12.5f);
+        li.max_w = iui_pct(90.0f);
+        if (!iui_node_is_null(anchor_row)) {
+            li.pos              = IUI_POS_ANCHORED;
+            li.anchor           = anchor_row;
+            li.anchor_side      = (lvl == 0u) ? IUI_SIDE_BOTTOM : IUI_SIDE_RIGHT;
+            li.anchor_offset_px = 4.0f;
+            li.flip_clamp       = true;
+        } else {
+            float ww = 800.0f, wh = 600.0f;
+            iui_win_size(ctx, m->win, &ww, &wh);
+            float est_w = fminf(ctx->tokens.rem_px * 15.5f, ww * 0.90f);
+            float est_h = (float)count * ctx->tokens.rem_px * 2.35f + 16.0f;
+            float px = x, py = y;
+            if (px + est_w > ww - 8.0f) px = fmaxf(8.0f, x - est_w);
+            if (py + est_h > wh - 8.0f) py = fmaxf(8.0f, wh - est_h - 8.0f);
+            li.pos     = IUI_POS_ABSOLUTE;
+            li.inset_x = iui_px(px);
+            li.inset_y = iui_px(py);
+        }
+        iui_node_set_layout(ctx, panel, &li);
+        iui_style_t st = iui_style_default();
+        st.bg_kind          = IUI_BG_SOLID;
+        st.bg_tok           = IUI_TOK_SURFACE_POPOVER;
+        st.border_w         = 1.0f;
+        st.border_tok       = IUI_TOK_BORDER_STRONG;
+        st.radius           = iui_radii_all(ctx->tokens.rad_md);
+        st.elev             = IUI_ELEV_3;
+        st.backdrop_blur_px = 14.0f;
+        st.z_index          = (int16_t)(700 + (int16_t)lvl * 10);
+        iui_node_set_style(ctx, panel, &st);
+        iui_a11y_set_role(ctx, panel, IUI_A11Y_ROLE_MENU);
+        iui_a11y_set_label(ctx, panel, lvl == 0u ? "Context menu" : "Submenu");
+    }
+
+    iui_cmenu_lvl_t *lv = &m->lvls[lvl];
+    lv->panel      = panel;
+    lv->scope      = sc;
+    lv->items      = items;
+    lv->count      = count;
+    lv->active_idx = -1;
+    lv->row_nodes  = (iui_node_t *)iui_mem_calloc(&m->alloc, count, sizeof(iui_node_t));
+
+    IUI_MOUNT(ctx, panel) {
+        for (uint32_t i = 0u; i < count; i++) {
+            const iui_menu_item_t *it = &items[i];
+            if (it->separator) {
+                iui_build_box(ctx, &(iui_box_t){
+                    .layout = { .w = iui_pct(100.0f), .h = iui_px(1.0f), .margin = iui_pad_xy_rem(0.0f, 0.2f) },
+                    .style  = { .bg_tok = IUI_TOK_BORDER_SUBTLE },
+                });
+                continue;
+            }
+            const char *lbl = it->label ? it->label : "Action";
+            iui_node_t row = iui_build_box(ctx, &(iui_box_t){
+                .layout = { .dir = IUI_DIR_ROW, .align_y = IUI_CENTER, .gap = iui_rem(0.5f),
+                            .pad = iui_pad_xy_rem(0.65f, 0.35f), .w = iui_pct(100.0f), .min_h = iui_rem(2.2f) },
+                .style  = { .radius_rem = 0.4f, .opacity = it->disabled ? 0.5f : 1.0f },
+                .role   = IUI_A11Y_ROLE_MENUITEM, .a11y_label = lbl,
+            });
+            uint32_t ridx = 0u;
+            if (iui_node_resolve(ctx, row, &ridx)) {
+                ctx->nodes.style[ridx].cursor = it->disabled ? IUI_CURSOR_NOT_ALLOWED : IUI_CURSOR_POINTER;
+            }
+            if (it->disabled) iui_a11y_set_states(ctx, row, IUI_A11Y_STATE_DISABLED, true);
+
+            iui_builder_push(ctx, row);
+            if (it->icon != IUI_ICON_NONE) {
+                iui_build_icon(ctx, it->icon, &(iui_icon_spec_t){ .size_rem = 0.95f, .fg_tok = IUI_TOK_FG_SECONDARY });
+            }
+            iui_build_text(ctx, lbl, &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_PRIMARY });
+            iui_build_spacer(ctx);
+            if (it->shortcut && it->shortcut[0]) {
+                iui_build_text(ctx, it->shortcut, &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY });
+            }
+            if (it->children && it->child_count > 0u) {
+                iui_build_icon(ctx, IUI_ICON_CHEVRON_RIGHT, &(iui_icon_spec_t){ .size_rem = 0.85f, .fg_tok = IUI_TOK_FG_SECONDARY });
+            }
+            iui_builder_pop(ctx);
+            lv->row_nodes[i] = row;
+
+            iui_cmenu_item_ud_t *iu = (iui_cmenu_item_ud_t *)iui_mem_calloc(&m->alloc, 1u, sizeof(iui_cmenu_item_ud_t));
+            if (iu) {
+                iu->alloc = m->alloc; iu->menu = m; iu->lvl = lvl; iu->idx = i;
+                iui_on_cleanup(ctx, cmenu_item_ud_free, iu);
+                iui_node_on(ctx, row, IUI_EV_POINTER_ENTER, false, cmenu_item_enter, iu);
+                iui_node_on(ctx, row, IUI_EV_CLICK,         false, cmenu_item_click, iu);
+            }
+        }
+    }
+
+    iui_scope_pop(ctx);
+    m->depth = lvl + 1u;
+    m->open  = true;
+}
+
+static void cmenu_outside_down(iui_ev_t *ev, void *ud) {
+    iui_context_menu_t *m = (iui_context_menu_t *)ud;
+    if (!m->open) return;
+    for (uint32_t l = 0u; l < m->depth; l++) {
+        if (node_is_descendant_of(ev->ctx, ev->target, m->lvls[l].panel)) return;
+    }
+    iui_context_menu_close(m);
+}
+
+static void cmenu_key_cap(iui_ev_t *ev, void *ud) {
+    iui_context_menu_t *m = (iui_context_menu_t *)ud;
+    if (!m->open || m->depth == 0u) return;
+    uint32_t lvl = m->depth - 1u;
+    iui_cmenu_lvl_t *lv = &m->lvls[lvl];
+
+    if (ev->key == IUI_KEY_ESCAPE) {
+        if (m->depth > 1u) cmenu_close_from(m, m->depth - 1u);
+        else               iui_context_menu_close(m);
+        ev->stop_propagation = true; ev->prevent_default = true;
+    } else if (ev->key == IUI_KEY_DOWN || ev->key == IUI_KEY_UP) {
+        int32_t d = (ev->key == IUI_KEY_DOWN) ? 1 : -1;
+        int32_t nxt = lv->active_idx;
+        for (uint32_t step = 0u; step < lv->count; step++) {
+            nxt = (nxt + d + (int32_t)lv->count) % (int32_t)lv->count;
+            if (!lv->items[nxt].separator && !lv->items[nxt].disabled) break;
+        }
+        cmenu_highlight_level(m, lvl, nxt);
+        ev->stop_propagation = true; ev->prevent_default = true;
+    } else if (ev->key == IUI_KEY_RIGHT && lv->active_idx >= 0 && (uint32_t)lv->active_idx < lv->count) {
+        const iui_menu_item_t *it = &lv->items[lv->active_idx];
+        if (it->children && it->child_count > 0u) {
+            cmenu_open_level(m, lvl + 1u, 0.0f, 0.0f, lv->row_nodes[lv->active_idx], it->children, it->child_count);
+            if (m->depth > lvl + 1u) cmenu_highlight_level(m, lvl + 1u, 0);
+        }
+        ev->stop_propagation = true; ev->prevent_default = true;
+    } else if (ev->key == IUI_KEY_LEFT && m->depth > 1u) {
+        cmenu_close_from(m, m->depth - 1u);
+        ev->stop_propagation = true; ev->prevent_default = true;
+    } else if (ev->key == IUI_KEY_ENTER && lv->active_idx >= 0 && (uint32_t)lv->active_idx < lv->count) {
+        const iui_menu_item_t *it = &lv->items[lv->active_idx];
+        if (it->children && it->child_count > 0u) {
+            cmenu_open_level(m, lvl + 1u, 0.0f, 0.0f, lv->row_nodes[lv->active_idx], it->children, it->child_count);
+            if (m->depth > lvl + 1u) cmenu_highlight_level(m, lvl + 1u, 0);
+        } else if (!it->disabled && !it->separator) {
+            void (*fn)(iui_ctx_t *, void *) = it->on_select;
+            void *cb_ud = it->ud;
+            iui_context_menu_close(m);
+            if (fn) fn(ev->ctx, cb_ud);
+        }
+        ev->stop_propagation = true; ev->prevent_default = true;
+    }
+}
+
+static void cmenu_cleanup(void *ud) {
+    iui_context_menu_t *m = (iui_context_menu_t *)ud;
+    if (!m) return;
+    cmenu_close_from(m, 0u);
+    if (m->down_lid && iui_node_is_alive(m->ctx, m->win_root)) iui_node_off(m->ctx, m->win_root, m->down_lid);
+    if (m->key_lid  && iui_node_is_alive(m->ctx, m->win_root)) iui_node_off(m->ctx, m->win_root, m->key_lid);
+    iui_alloc_t a = m->alloc;
+    iui_mem_free(&a, m);
+}
+
+iui_context_menu_t *iui_context_menu_create(iui_ctx_t *ctx, iui_win_t win) {
+    if (!ctx) return NULL;
+    iui_node_t wroot = iui_win_root(ctx, win);
+    if (iui_node_is_null(wroot)) return NULL;
+    iui_context_menu_t *m = (iui_context_menu_t *)iui_mem_calloc(&ctx->alloc, 1u, sizeof(iui_context_menu_t));
+    if (!m) return NULL;
+    m->alloc    = ctx->alloc;
+    m->ctx      = ctx;
+    m->win      = win;
+    m->win_root = wroot;
+    m->down_lid = iui_node_on(ctx, wroot, IUI_EV_POINTER_DOWN, true, cmenu_outside_down, m);
+    m->key_lid  = iui_node_on(ctx, wroot, IUI_EV_KEY_DOWN,     true, cmenu_key_cap,      m);
+    iui_on_cleanup(ctx, cmenu_cleanup, m);
+    return m;
+}
+
+void iui_context_menu_open(iui_context_menu_t *menu, float x, float y,
+                           const iui_menu_item_t *items, uint32_t count) {
+    cmenu_open_level(menu, 0u, x, y, IUI_NODE_NULL, items, count);
+}
+
+void iui_context_menu_open_at_node(iui_context_menu_t *menu, iui_node_t anchor,
+                                   const iui_menu_item_t *items, uint32_t count) {
+    cmenu_open_level(menu, 0u, 0.0f, 0.0f, anchor, items, count);
+}
+
+void iui_context_menu_close(iui_context_menu_t *menu) {
+    if (menu) cmenu_close_from(menu, 0u);
+}
+
+bool iui_context_menu_is_open(const iui_context_menu_t *menu) {
+    return menu ? menu->open : false;
+}
+
+/* ==================== 26. Viewport-Clamped Tooltip Manager ==================== */
+
+struct iui_tooltip_mgr {
+    iui_alloc_t alloc;
+    iui_ctx_t  *ctx;
+    iui_node_t  tip_box;
+    iui_node_t  tip_txt;
+    iui_node_t  active_target;
+};
+
+typedef struct {
+    iui_alloc_t        alloc;
+    iui_tooltip_mgr_t *mgr;
+    iui_node_t         target;
+    char              *text;
+} iui_tip_bind_t;
+
+static void tip_mgr_cleanup(void *ud) {
+    iui_tooltip_mgr_t *m = (iui_tooltip_mgr_t *)ud;
+    if (!m) return;
+    if (iui_node_is_alive(m->ctx, m->tip_box)) iui_node_destroy(m->ctx, m->tip_box);
+    iui_alloc_t a = m->alloc;
+    iui_mem_free(&a, m);
+}
+
+static void tip_bind_free(void *ud) {
+    iui_tip_bind_t *b = (iui_tip_bind_t *)ud;
+    if (!b) return;
+    iui_alloc_t a = b->alloc;
+    iui_mem_free(&a, b->text);
+    iui_mem_free(&a, b);
+}
+
+static void tip_show(iui_ev_t *ev, void *ud) {
+    iui_tip_bind_t *b = (iui_tip_bind_t *)ud;
+    iui_tooltip_mgr_t *m = b->mgr;
+    m->active_target = b->target;
+    iui_node_set_text(ev->ctx, m->tip_txt, b->text ? b->text : "");
+    uint32_t tidx = 0u;
+    if (iui_node_resolve(ev->ctx, m->tip_box, &tidx)) {
+        ev->ctx->nodes.layout_in[tidx].anchor  = b->target;
+        ev->ctx->nodes.layout_in[tidx].display = IUI_DISPLAY_FLEX;
+        iui_node_mark_dirty(ev->ctx, m->tip_box, IUI_DIRTY_LAYOUT | IUI_DIRTY_PAINT);
+    }
+}
+
+static void tip_hide(iui_ev_t *ev, void *ud) {
+    iui_tip_bind_t *b = (iui_tip_bind_t *)ud;
+    iui_tooltip_mgr_t *m = b->mgr;
+    if (iui_node_eq(m->active_target, b->target)) {
+        m->active_target = IUI_NODE_NULL;
+        iui_node_set_display(ev->ctx, m->tip_box, IUI_DISPLAY_NONE);
+    }
+}
+
+iui_tooltip_mgr_t *iui_tooltip_mgr_create(iui_ctx_t *ctx, iui_win_t win) {
+    if (!ctx) return NULL;
+    iui_node_t wroot = iui_win_root(ctx, win);
+    if (iui_node_is_null(wroot)) return NULL;
+    iui_tooltip_mgr_t *m = (iui_tooltip_mgr_t *)iui_mem_calloc(&ctx->alloc, 1u, sizeof(iui_tooltip_mgr_t));
+    if (!m) return NULL;
+    m->alloc   = ctx->alloc;
+    m->ctx     = ctx;
+    m->tip_box = iui_node_create(ctx, IUI_NODE_BOX);
+    iui_node_append(ctx, wroot, m->tip_box);
+    {
+        iui_layout_in_t li = iui_layout_in_default();
+        li.display          = IUI_DISPLAY_NONE;
+        li.pos              = IUI_POS_ANCHORED;
+        li.anchor_side      = IUI_SIDE_TOP;
+        li.anchor_offset_px = 6.0f;
+        li.flip_clamp       = true;
+        li.pad              = iui_pad_xy_rem(0.6f, 0.35f);
+        li.max_w            = iui_rem(18.0f);
+        iui_node_set_layout(ctx, m->tip_box, &li);
+        iui_style_t st = iui_style_default();
+        st.bg_kind        = IUI_BG_SOLID;
+        st.bg_tok         = IUI_TOK_SURFACE_POPOVER;
+        st.border_w       = 1.0f;
+        st.border_tok     = IUI_TOK_BORDER_STRONG;
+        st.radius         = iui_radii_all(ctx->tokens.rad_sm);
+        st.elev           = IUI_ELEV_2;
+        st.z_index        = 920;
+        st.pointer_events = IUI_PE_NONE;
+        iui_node_set_style(ctx, m->tip_box, &st);
+        iui_a11y_set_role(ctx, m->tip_box, IUI_A11Y_ROLE_TOOLTIP);
+    }
+    IUI_MOUNT(ctx, m->tip_box) {
+        m->tip_txt = iui_build_text(ctx, "", &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true });
+    }
+    iui_on_cleanup(ctx, tip_mgr_cleanup, m);
+    return m;
+}
+
+void iui_tooltip_attach(iui_tooltip_mgr_t *mgr, iui_node_t target, const char *text) {
+    if (!mgr || !text || !text[0] || !iui_node_is_alive(mgr->ctx, target)) return;
+    iui_tip_bind_t *b = (iui_tip_bind_t *)iui_mem_calloc(&mgr->alloc, 1u, sizeof(iui_tip_bind_t));
+    if (!b) return;
+    b->alloc  = mgr->alloc;
+    b->mgr    = mgr;
+    b->target = target;
+    b->text   = iui_strdup_alloc(&mgr->alloc, text);
+    iui_on_cleanup(mgr->ctx, tip_bind_free, b);
+    iui_node_on(mgr->ctx, target, IUI_EV_POINTER_ENTER, false, tip_show, b);
+    iui_node_on(mgr->ctx, target, IUI_EV_POINTER_LEAVE, false, tip_hide, b);
+    iui_node_on(mgr->ctx, target, IUI_EV_FOCUS,         false, tip_show, b);
+    iui_node_on(mgr->ctx, target, IUI_EV_BLUR,          false, tip_hide, b);
+}
+
+/* ==================== 27. Toast Manager ==================== */
+
+typedef struct {
+    iui_toast_mgr_t *mgr;
+    iui_node_t       card;
+    iui_timer_t      timer;
+    bool             active;
+} iui_toast_item_t;
+
+struct iui_toast_mgr {
+    iui_alloc_t      alloc;
+    iui_ctx_t       *ctx;
+    iui_node_t       stack;
+    iui_toast_item_t items[8];
+    uint32_t         active_count;
+};
+
+static void toast_dismiss(iui_toast_item_t *it) {
+    if (!it || !it->active) return;
+    it->active = false;
+    if (!iui_timer_is_null(it->timer)) {
+        iui_timer_cancel(it->mgr->ctx, it->timer);
+        it->timer = IUI_TIMER_NULL;
+    }
+    if (iui_node_is_alive(it->mgr->ctx, it->card)) {
+        iui_node_destroy(it->mgr->ctx, it->card);
+    }
+    it->card = IUI_NODE_NULL;
+    if (it->mgr->active_count > 0u) it->mgr->active_count--;
+}
+
+static void toast_timer_cb(iui_ctx_t *ctx, void *ud) {
+    (void)ctx;
+    toast_dismiss((iui_toast_item_t *)ud);
+}
+
+static void toast_close_cb(iui_ev_t *ev, void *ud) {
+    (void)ev;
+    toast_dismiss((iui_toast_item_t *)ud);
+}
+
+static void toast_mgr_cleanup(void *ud) {
+    iui_toast_mgr_t *m = (iui_toast_mgr_t *)ud;
+    if (!m) return;
+    for (uint32_t i = 0u; i < 8u; i++) toast_dismiss(&m->items[i]);
+    if (iui_node_is_alive(m->ctx, m->stack)) iui_node_destroy(m->ctx, m->stack);
+    iui_alloc_t a = m->alloc;
+    iui_mem_free(&a, m);
+}
+
+iui_toast_mgr_t *iui_toast_mgr_create(iui_ctx_t *ctx, iui_win_t win) {
+    if (!ctx) return NULL;
+    iui_node_t wroot = iui_win_root(ctx, win);
+    if (iui_node_is_null(wroot)) return NULL;
+    iui_toast_mgr_t *m = (iui_toast_mgr_t *)iui_mem_calloc(&ctx->alloc, 1u, sizeof(iui_toast_mgr_t));
+    if (!m) return NULL;
+    m->alloc = ctx->alloc;
+    m->ctx   = ctx;
+    m->stack = iui_node_create(ctx, IUI_NODE_BOX);
+    iui_node_append(ctx, wroot, m->stack);
+    {
+        iui_layout_in_t li = iui_layout_in_default();
+        li.pos         = IUI_POS_ABSOLUTE;
+        li.inset_x     = iui_px(0.0f);
+        li.inset_y     = iui_px(0.0f);
+        li.width       = iui_pct(100.0f);
+        li.height      = iui_pct(100.0f);
+        li.dir         = IUI_DIR_COL;
+        li.justify     = IUI_END;
+        li.align_items = IUI_END;
+        li.pad         = iui_pad_rem(1.0f);
+        li.gap_y       = iui_rem(0.45f);
+        iui_node_set_layout(ctx, m->stack, &li);
+        iui_style_t st = iui_style_default();
+        st.z_index        = 880;
+        st.pointer_events = IUI_PE_NONE;
+        iui_node_set_style(ctx, m->stack, &st);
+    }
+    iui_on_cleanup(ctx, toast_mgr_cleanup, m);
+    return m;
+}
+
+void iui_toast_push(iui_toast_mgr_t *mgr, const char *message, iui_tone_t tone, uint64_t duration_ms) {
+    if (!mgr || !message || !message[0]) return;
+    int slot = -1;
+    for (int i = 0; i < 8; i++) {
+        if (!mgr->items[i].active) { slot = i; break; }
+    }
+    if (slot < 0) { toast_dismiss(&mgr->items[0]); slot = 0; }
+
+    iui_toast_item_t *it = &mgr->items[slot];
+    it->mgr    = mgr;
+    it->active = true;
+    mgr->active_count++;
+
+    iui_ctx_t *ctx = mgr->ctx;
+    IUI_MOUNT(ctx, mgr->stack) {
+        it->card = iui_build_box(ctx, &(iui_box_t){
+            .layout = { .dir = IUI_DIR_ROW, .align_y = IUI_CENTER, .gap = iui_rem(0.6f),
+                        .pad = iui_pad_xy_rem(0.85f, 0.5f), .max_w = iui_rem(22.0f) },
+            .style  = { .bg_tok = IUI_TOK_SURFACE_POPOVER, .border_tok = IUI_TOK_BORDER_STRONG,
+                        .border_w = 1.0f, .radius_rem = 0.55f, .elev = IUI_ELEV_3,
+                        .backdrop_blur = 10.0f },
+            .role   = IUI_A11Y_ROLE_ALERT, .a11y_label = message,
+        });
+        iui_builder_push(ctx, it->card);
+        iui_build_icon(ctx, (tone == IUI_TONE_DANGER) ? IUI_ICON_ERROR
+                          : (tone == IUI_TONE_WARNING ? IUI_ICON_WARNING : IUI_ICON_INFO),
+                       &(iui_icon_spec_t){ .size_rem = 1.0f, .fg_tok = tone_fg_tok(tone) });
+        iui_build_text(ctx, message, &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true });
+        iui_build_icon_button(ctx, &(iui_icon_btn_t){
+            .icon = IUI_ICON_CLOSE, .a11y_label = "Dismiss notification", .variant = IUI_BTN_GHOST,
+            .on_click = toast_close_cb, .ud = it,
+        });
+        iui_builder_pop(ctx);
+    }
+    if (duration_ms > 0u) {
+        it->timer = iui_timer_after(ctx, duration_ms, toast_timer_cb, it);
+    }
+}
+
+uint32_t iui_toast_active_count(const iui_toast_mgr_t *mgr) {
+    return mgr ? mgr->active_count : 0u;
+}
+
+/* ==================== 28. Fuzzy Command Palette (Ctrl+K / ':') ==================== */
+
+typedef struct {
+    uint32_t           id;
+    char              *category;
+    char              *label;
+    char              *shortcut;
+    iui_palette_cmd_fn fn;
+    void              *ud;
+} iui_pal_cmd_t;
+
+typedef struct {
+    uint32_t cmd_idx;
+    int      score;
+} iui_pal_match_t;
+
+#define IUI_PAL_MAX_ROWS 8u
+
+struct iui_palette {
+    iui_alloc_t      alloc;
+    iui_ctx_t       *ctx;
+    iui_win_t        win;
+    iui_node_t       win_root;
+    iui_node_t       scrim;
+    iui_node_t       card;
+    iui_node_t       input_node;
+    iui_doc_t        query_doc;
+    iui_node_t       row_nodes[IUI_PAL_MAX_ROWS];
+    iui_node_t       row_cats[IUI_PAL_MAX_ROWS];
+    iui_node_t       row_lbls[IUI_PAL_MAX_ROWS];
+    iui_node_t       row_keys[IUI_PAL_MAX_ROWS];
+    uint32_t         key_lid;
+
+    iui_pal_cmd_t   *cmds;
+    uint32_t         cmd_count;
+    uint32_t         cmd_cap;
+    iui_pal_match_t *matches;
+    uint32_t         match_count;
+    uint32_t         match_cap;
+    int32_t          selected;
+    bool             open;
+    bool             trapped;
+};
+
+typedef struct {
+    iui_alloc_t    alloc;
+    iui_palette_t *pal;
+    uint32_t       row;
+} iui_pal_row_ud_t;
+
+static int fuzzy_score(const char *query, const char *cat, const char *lbl) {
+    if (!query || !query[0]) return 100;
+    char hay[256];
+    snprintf(hay, sizeof(hay), "%s %s", cat ? cat : "", lbl ? lbl : "");
+    const char *q = query;
+    const char *h = hay;
+    int score = 0;
+    int streak = 0;
+    while (*q && *h) {
+        if (tolower((unsigned char)*q) == tolower((unsigned char)*h)) {
+            score += 10 + streak * 5;
+            if (h == hay || h[-1] == ' ') score += 12;
+            streak++;
+            q++;
+        } else {
+            streak = 0;
+        }
+        h++;
+    }
+    return *q == '\0' ? score : -1;
+}
+
+static void pal_update_matches(iui_palette_t *p) {
+    iui_str_buf_t qb;
+    iui_str_buf_init(&qb, p->alloc);
+    (void)iui_doc_get_text(p->ctx, p->query_doc, &qb);
+    const char *q = iui_str_buf_cstr(&qb);
+
+    if (p->cmd_count > p->match_cap) {
+        iui_pal_match_t *nm = (iui_pal_match_t *)iui_mem_realloc(&p->alloc, p->matches,
+                                                                 (size_t)p->cmd_count * sizeof(iui_pal_match_t));
+        if (nm) { p->matches = nm; p->match_cap = p->cmd_count; }
+    }
+    p->match_count = 0u;
+    for (uint32_t i = 0u; i < p->cmd_count && p->match_count < p->match_cap; i++) {
+        int sc = fuzzy_score(q, p->cmds[i].category, p->cmds[i].label);
+        if (sc >= 0) {
+            p->matches[p->match_count].cmd_idx = i;
+            p->matches[p->match_count].score   = sc;
+            p->match_count++;
+        }
+    }
+    /* Sort descending by score */
+    for (uint32_t i = 1u; i < p->match_count; i++) {
+        iui_pal_match_t key = p->matches[i];
+        uint32_t j = i;
+        while (j > 0u && p->matches[j - 1u].score < key.score) {
+            p->matches[j] = p->matches[j - 1u];
+            j--;
+        }
+        p->matches[j] = key;
+    }
+    if (p->selected < 0) p->selected = 0;
+    if (p->match_count == 0u) p->selected = 0;
+    else if ((uint32_t)p->selected >= p->match_count) p->selected = (int32_t)p->match_count - 1;
+
+    for (uint32_t r = 0u; r < IUI_PAL_MAX_ROWS; r++) {
+        if (r < p->match_count) {
+            const iui_pal_cmd_t *c = &p->cmds[p->matches[r].cmd_idx];
+            bool sel = ((int32_t)r == p->selected);
+            iui_node_set_display(p->ctx, p->row_nodes[r], IUI_DISPLAY_FLEX);
+            iui_node_set_bg_tok(p->ctx, p->row_nodes[r], sel ? IUI_TOK_ACCENT : IUI_TOK_NONE);
+            iui_node_set_text(p->ctx, p->row_cats[r], c->category ? c->category : "");
+            iui_node_set_text(p->ctx, p->row_lbls[r], c->label ? c->label : "");
+            iui_node_set_text(p->ctx, p->row_keys[r], c->shortcut ? c->shortcut : "");
+            iui_color_tok_t ft = sel ? IUI_TOK_ACCENT_ON : IUI_TOK_FG_PRIMARY;
+            iui_color_tok_t st = sel ? IUI_TOK_ACCENT_ON : IUI_TOK_FG_SECONDARY;
+            iui_node_set_text_style(p->ctx, p->row_cats[r], IUI_TYPE_SMALL, st, iui_rgba(0, 0, 0, 0), false);
+            iui_node_set_text_style(p->ctx, p->row_lbls[r], IUI_TYPE_BODY,  ft, iui_rgba(0, 0, 0, 0), false);
+            iui_node_set_text_style(p->ctx, p->row_keys[r], IUI_TYPE_SMALL, st, iui_rgba(0, 0, 0, 0), false);
+        } else {
+            iui_node_set_display(p->ctx, p->row_nodes[r], IUI_DISPLAY_NONE);
+        }
+    }
+    iui_str_buf_free(&qb);
+}
+
+static void pal_execute_row(iui_palette_t *p, uint32_t row_idx) {
+    if (row_idx >= p->match_count) return;
+    iui_pal_cmd_t c = p->cmds[p->matches[row_idx].cmd_idx];
+    iui_palette_close(p);
+    if (c.fn) c.fn(p->ctx, c.id, c.ud);
+}
+
+static void pal_on_query_change(iui_ctx_t *ctx, iui_doc_t doc, void *ud) {
+    (void)ctx; (void)doc;
+    iui_palette_t *p = (iui_palette_t *)ud;
+    p->selected = 0;
+    pal_update_matches(p);
+}
+
+static void pal_on_submit(iui_ctx_t *ctx, iui_doc_t doc, void *ud) {
+    (void)ctx; (void)doc;
+    iui_palette_t *p = (iui_palette_t *)ud;
+    if (p->match_count > 0u) pal_execute_row(p, (uint32_t)p->selected);
+}
+
+static void pal_row_click(iui_ev_t *ev, void *ud) {
+    (void)ev;
+    iui_pal_row_ud_t *ru = (iui_pal_row_ud_t *)ud;
+    pal_execute_row(ru->pal, ru->row);
+}
+
+static void pal_row_ud_free(void *ud) {
+    iui_pal_row_ud_t *ru = (iui_pal_row_ud_t *)ud;
+    if (!ru) return;
+    iui_alloc_t a = ru->alloc;
+    iui_mem_free(&a, ru);
+}
+
+static void pal_scrim_down(iui_ev_t *ev, void *ud) {
+    iui_palette_t *p = (iui_palette_t *)ud;
+    if (iui_node_eq(ev->target, p->scrim)) iui_palette_close(p);
+}
+
+static void pal_key_cap(iui_ev_t *ev, void *ud) {
+    iui_palette_t *p = (iui_palette_t *)ud;
+    uint32_t ch = (ev->key >= IUI_KEY_CHAR) ? (ev->key - IUI_KEY_CHAR) : 0u;
+    if (ch >= 'A' && ch <= 'Z') ch = ch - 'A' + 'a';
+
+    if ((ev->mods & IUI_MOD_CTRL) != 0u && ch == 'k') {
+        if (p->open) iui_palette_close(p);
+        else         iui_palette_open(p);
+        ev->stop_propagation = true; ev->prevent_default = true;
+        return;
+    }
+    if (!p->open && ch == ':' && (ev->mods & (IUI_MOD_CTRL | IUI_MOD_ALT)) == 0u &&
+        !iui_focus_is_text_input(ev->ctx)) {
+        iui_palette_open(p);
+        ev->stop_propagation = true; ev->prevent_default = true;
+        return;
+    }
+    if (!p->open) return;
+
+    if (ev->key == IUI_KEY_ESCAPE) {
+        iui_palette_close(p);
+        ev->stop_propagation = true; ev->prevent_default = true;
+    } else if (ev->key == IUI_KEY_DOWN && p->match_count > 0u) {
+        p->selected = (p->selected + 1) % (int32_t)p->match_count;
+        pal_update_matches(p);
+        ev->stop_propagation = true; ev->prevent_default = true;
+    } else if (ev->key == IUI_KEY_UP && p->match_count > 0u) {
+        p->selected = (p->selected - 1 + (int32_t)p->match_count) % (int32_t)p->match_count;
+        pal_update_matches(p);
+        ev->stop_propagation = true; ev->prevent_default = true;
+    }
+}
+
+static void pal_cleanup(void *ud) {
+    iui_palette_t *p = (iui_palette_t *)ud;
+    if (!p) return;
+    if (p->trapped) { iui_focus_trap_pop(p->ctx); p->trapped = false; }
+    if (p->key_lid && iui_node_is_alive(p->ctx, p->win_root)) iui_node_off(p->ctx, p->win_root, p->key_lid);
+    if (iui_node_is_alive(p->ctx, p->scrim)) iui_node_destroy(p->ctx, p->scrim);
+    if (!iui_doc_is_null(p->query_doc)) iui_doc_destroy(p->ctx, p->query_doc);
+    iui_alloc_t a = p->alloc;
+    for (uint32_t i = 0u; i < p->cmd_count; i++) {
+        iui_mem_free(&a, p->cmds[i].category);
+        iui_mem_free(&a, p->cmds[i].label);
+        iui_mem_free(&a, p->cmds[i].shortcut);
+    }
+    iui_mem_free(&a, p->cmds);
+    iui_mem_free(&a, p->matches);
+    iui_mem_free(&a, p);
+}
+
+iui_palette_t *iui_palette_create(iui_ctx_t *ctx, iui_win_t win) {
+    if (!ctx) return NULL;
+    iui_node_t wroot = iui_win_root(ctx, win);
+    if (iui_node_is_null(wroot)) return NULL;
+    iui_palette_t *p = (iui_palette_t *)iui_mem_calloc(&ctx->alloc, 1u, sizeof(iui_palette_t));
+    if (!p) return NULL;
+    p->alloc     = ctx->alloc;
+    p->ctx       = ctx;
+    p->win       = win;
+    p->win_root  = wroot;
+    p->query_doc = iui_doc_create(ctx, "");
+
+    p->scrim = iui_node_create(ctx, IUI_NODE_BOX);
+    iui_node_append(ctx, wroot, p->scrim);
+    {
+        iui_layout_in_t li = iui_layout_in_default();
+        li.display     = IUI_DISPLAY_NONE;
+        li.pos         = IUI_POS_ABSOLUTE;
+        li.inset_x     = iui_px(0.0f);
+        li.inset_y     = iui_px(0.0f);
+        li.width       = iui_pct(100.0f);
+        li.height      = iui_pct(100.0f);
+        li.dir         = IUI_DIR_COL;
+        li.align_items = IUI_CENTER;
+        li.pad         = iui_pad_trbl_rem(4.0f, 1.0f, 1.0f, 1.0f);
+        iui_node_set_layout(ctx, p->scrim, &li);
+        iui_style_t st = iui_style_default();
+        st.bg_kind = IUI_BG_SOLID;
+        st.bg_tok  = IUI_TOK_SURFACE_SCRIM;
+        st.z_index = 800;
+        iui_node_set_style(ctx, p->scrim, &st);
+    }
+
+    IUI_MOUNT(ctx, p->scrim) {
+        p->card = iui_build_box(ctx, &(iui_box_t){
+            .layout = { .dir = IUI_DIR_COL, .pad = iui_pad_rem(0.75f), .gap = iui_rem(0.5f),
+                        .w = iui_pct(100.0f), .max_w = iui_rem(32.0f) },
+            .style  = { .bg_tok = IUI_TOK_SURFACE_POPOVER, .border_tok = IUI_TOK_BORDER_STRONG,
+                        .border_w = 1.0f, .radius_rem = 0.75f, .elev = IUI_ELEV_3, .backdrop_blur = 16.0f },
+            .role   = IUI_A11Y_ROLE_DIALOG, .a11y_label = "Command Palette",
+        });
+        iui_a11y_set_states(ctx, p->card, IUI_A11Y_STATE_MODAL, true);
+        iui_builder_push(ctx, p->card);
+        p->input_node = iui_build_textfield(ctx, &(iui_textfield_t){
+            .doc = p->query_doc, .placeholder = "Type a command...", .a11y_label = "Command palette search",
+            .on_change = pal_on_query_change, .on_submit = pal_on_submit, .ud = p,
+        });
+        for (uint32_t r = 0u; r < IUI_PAL_MAX_ROWS; r++) {
+            p->row_nodes[r] = iui_build_box(ctx, &(iui_box_t){
+                .layout = { .dir = IUI_DIR_ROW, .align_y = IUI_CENTER, .gap = iui_rem(0.6f),
+                            .pad = iui_pad_xy_rem(0.65f, 0.35f), .w = iui_pct(100.0f), .min_h = iui_rem(2.25f) },
+                .style  = { .radius_rem = 0.4f },
+                .role   = IUI_A11Y_ROLE_MENUITEM, .a11y_label = "Command",
+            });
+            uint32_t ridx = 0u;
+            if (iui_node_resolve(ctx, p->row_nodes[r], &ridx)) ctx->nodes.style[ridx].cursor = IUI_CURSOR_POINTER;
+            iui_builder_push(ctx, p->row_nodes[r]);
+            p->row_cats[r] = iui_build_text(ctx, "", &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY });
+            p->row_lbls[r] = iui_build_text(ctx, "", &(iui_text_t){ .role = IUI_TYPE_BODY,  .fg_tok = IUI_TOK_FG_PRIMARY });
+            iui_build_spacer(ctx);
+            p->row_keys[r] = iui_build_text(ctx, "", &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY });
+            iui_builder_pop(ctx);
+
+            iui_pal_row_ud_t *ru = (iui_pal_row_ud_t *)iui_mem_calloc(&ctx->alloc, 1u, sizeof(iui_pal_row_ud_t));
+            if (ru) {
+                ru->alloc = ctx->alloc; ru->pal = p; ru->row = r;
+                iui_on_cleanup(ctx, pal_row_ud_free, ru);
+                iui_node_on(ctx, p->row_nodes[r], IUI_EV_CLICK, false, pal_row_click, ru);
+            }
+        }
+        iui_builder_pop(ctx);
+    }
+
+    p->key_lid = iui_node_on(ctx, wroot, IUI_EV_KEY_DOWN, true, pal_key_cap, p);
+    iui_node_on(ctx, p->scrim, IUI_EV_POINTER_DOWN, false, pal_scrim_down, p);
+    iui_on_cleanup(ctx, pal_cleanup, p);
+    return p;
+}
+
+void iui_palette_add_cmd(iui_palette_t *pal, uint32_t id, const char *category,
+                         const char *label, const char *shortcut,
+                         iui_palette_cmd_fn fn, void *ud) {
+    if (!pal || !label) return;
+    if (pal->cmd_count >= pal->cmd_cap) {
+        uint32_t ncap = pal->cmd_cap ? pal->cmd_cap * 2u : 16u;
+        iui_pal_cmd_t *nc = (iui_pal_cmd_t *)iui_mem_realloc(&pal->alloc, pal->cmds, (size_t)ncap * sizeof(iui_pal_cmd_t));
+        if (!nc) return;
+        pal->cmds    = nc;
+        pal->cmd_cap = ncap;
+    }
+    iui_pal_cmd_t *c = &pal->cmds[pal->cmd_count++];
+    c->id       = id;
+    c->category = iui_strdup_alloc(&pal->alloc, category ? category : "Command");
+    c->label    = iui_strdup_alloc(&pal->alloc, label);
+    c->shortcut = iui_strdup_alloc(&pal->alloc, shortcut ? shortcut : "");
+    c->fn       = fn;
+    c->ud       = ud;
+}
+
+void iui_palette_open(iui_palette_t *pal) {
+    if (!pal || pal->open) return;
+    pal->open     = true;
+    pal->selected = 0;
+    iui_doc_set_text(pal->ctx, pal->query_doc, "", 0u);
+    iui_node_set_display(pal->ctx, pal->scrim, IUI_DISPLAY_FLEX);
+    if (!pal->trapped) {
+        iui_focus_trap_push(pal->ctx, pal->card, iui_focus_get(pal->ctx));
+        pal->trapped = true;
+    }
+    iui_focus_set(pal->ctx, pal->input_node);
+    pal_update_matches(pal);
+}
+
+void iui_palette_close(iui_palette_t *pal) {
+    if (!pal || !pal->open) return;
+    pal->open = false;
+    iui_node_set_display(pal->ctx, pal->scrim, IUI_DISPLAY_NONE);
+    if (pal->trapped) {
+        pal->trapped = false;
+        iui_focus_trap_pop(pal->ctx);
+    }
+}
+
+bool iui_palette_is_open(const iui_palette_t *pal) { return pal ? pal->open : false; }
+uint32_t iui_palette_match_count(const iui_palette_t *pal) { return pal ? pal->match_count : 0u; }
+
+void iui_palette_set_query(iui_palette_t *pal, const char *query) {
+    if (!pal) return;
+    const char *q = query ? query : "";
+    iui_doc_set_text(pal->ctx, pal->query_doc, q, strlen(q));
+    pal->selected = 0;
+    pal_update_matches(pal);
+}
+
+/* ==================== 29. Vimium Hint Overlay (f / Ctrl+J) ==================== */
+
+#define IUI_HINTS_MAX 81u
+
+typedef struct {
+    iui_node_t target;
+    iui_node_t badge;
+    char       keys[4];
+} iui_hint_entry_t;
+
+struct iui_hints {
+    iui_alloc_t      alloc;
+    iui_ctx_t       *ctx;
+    iui_win_t        win;
+    iui_node_t       win_root;
+    iui_node_t       layer;
+    uint32_t         key_lid;
+    iui_hint_entry_t entries[IUI_HINTS_MAX];
+    uint32_t         count;
+    char             typed[4];
+    uint32_t         typed_len;
+    bool             open;
+};
+
+static void hints_collect_rec(iui_hints_t *h, uint32_t idx) {
+    const iui_nodes_soa_t *n = &h->ctx->nodes;
+    if (!n->alive[idx] || n->layout_in[idx].display == IUI_DISPLAY_NONE) return;
+    if (n->a11y[idx].states & IUI_A11Y_STATE_HIDDEN) return;
+    iui_node_t nh = iui_node_from_idx(h->ctx, idx);
+    if (iui_node_eq(nh, h->layer)) return;
+
+    if ((n->a11y[idx].states & IUI_A11Y_STATE_FOCUSABLE) &&
+        !(n->a11y[idx].states & IUI_A11Y_STATE_DISABLED) &&
+        h->count < IUI_HINTS_MAX) {
+        iui_rect_t vis = iui_rect_intersect(n->layout_out[idx].rect, n->layout_out[idx].clip_rect);
+        if (vis.w >= 4.0f && vis.h >= 4.0f) {
+            h->entries[h->count++].target = nh;
+        }
+    }
+    for (uint32_t c = n->first_child[idx]; c != IUI_INVALID_IDX; c = n->next_sib[c]) {
+        hints_collect_rec(h, c);
+    }
+}
+
+static void hints_rebuild_badges(iui_hints_t *h) {
+    static const char k_home[] = "asdfghjkl";
+    iui_node_clear_children(h->ctx, h->layer);
+    h->count     = 0u;
+    h->typed[0]  = '\0';
+    h->typed_len = 0u;
+
+    iui_node_t scope = iui_focus_trap_current(h->ctx);
+    if (iui_node_is_null(scope)) scope = h->win_root;
+    uint32_t ridx = 0u;
+    if (iui_node_resolve(h->ctx, scope, &ridx)) hints_collect_rec(h, ridx);
+
+    bool two_char = (h->count > 9u);
+    for (uint32_t i = 0u; i < h->count; i++) {
+        if (!two_char) {
+            h->entries[i].keys[0] = k_home[i % 9u];
+            h->entries[i].keys[1] = '\0';
+        } else {
+            h->entries[i].keys[0] = k_home[(i / 9u) % 9u];
+            h->entries[i].keys[1] = k_home[i % 9u];
+            h->entries[i].keys[2] = '\0';
+        }
+        iui_rect_t tr = iui_node_rect(h->ctx, h->entries[i].target);
+        iui_node_t b = iui_node_create(h->ctx, IUI_NODE_BOX);
+        iui_node_append(h->ctx, h->layer, b);
+        {
+            iui_layout_in_t li = iui_layout_in_default();
+            li.pos     = IUI_POS_ABSOLUTE;
+            li.inset_x = iui_px(fmaxf(2.0f, tr.x));
+            li.inset_y = iui_px(fmaxf(2.0f, tr.y));
+            li.pad     = iui_pad_xy_rem(0.35f, 0.1f);
+            iui_node_set_layout(h->ctx, b, &li);
+            iui_style_t st = iui_style_default();
+            st.bg_kind        = IUI_BG_SOLID;
+            st.bg_tok         = IUI_TOK_ACCENT;
+            st.radius         = iui_radii_all(4.0f);
+            st.elev           = IUI_ELEV_2;
+            st.pointer_events = IUI_PE_NONE;
+            iui_node_set_style(h->ctx, b, &st);
+        }
+        IUI_MOUNT(h->ctx, b) {
+            iui_build_text(h->ctx, h->entries[i].keys, &(iui_text_t){
+                .role = IUI_TYPE_CODE, .fg_tok = IUI_TOK_ACCENT_ON, .monospace = true,
+            });
+        }
+        h->entries[i].badge = b;
+    }
+}
+
+static void hints_key_cap(iui_ev_t *ev, void *ud) {
+    iui_hints_t *h = (iui_hints_t *)ud;
+    uint32_t ch = (ev->key >= IUI_KEY_CHAR) ? (ev->key - IUI_KEY_CHAR) : 0u;
+    if (ch >= 'A' && ch <= 'Z') ch = ch - 'A' + 'a';
+
+    if ((ev->mods & IUI_MOD_CTRL) != 0u && ch == 'j') {
+        iui_hints_toggle(h);
+        ev->stop_propagation = true; ev->prevent_default = true;
+        return;
+    }
+    if (!h->open && ch == 'f' && (ev->mods & (IUI_MOD_CTRL | IUI_MOD_ALT | IUI_MOD_SUPER)) == 0u &&
+        !iui_focus_is_text_input(ev->ctx)) {
+        iui_hints_open(h);
+        ev->stop_propagation = true; ev->prevent_default = true;
+        return;
+    }
+    if (!h->open) return;
+
+    if (ev->key == IUI_KEY_ESCAPE) {
+        iui_hints_close(h);
+        ev->stop_propagation = true; ev->prevent_default = true;
+        return;
+    }
+    if (ev->key == IUI_KEY_BACKSPACE && h->typed_len > 0u) {
+        h->typed[--h->typed_len] = '\0';
+        for (uint32_t i = 0u; i < h->count; i++) {
+            bool match = (strncmp(h->entries[i].keys, h->typed, h->typed_len) == 0);
+            iui_node_set_display(h->ctx, h->entries[i].badge, match ? IUI_DISPLAY_FLEX : IUI_DISPLAY_NONE);
+        }
+        ev->stop_propagation = true; ev->prevent_default = true;
+        return;
+    }
+    if (ch >= 'a' && ch <= 'z' && (ev->mods & (IUI_MOD_CTRL | IUI_MOD_ALT)) == 0u) {
+        if (h->typed_len < 2u) {
+            h->typed[h->typed_len++] = (char)ch;
+            h->typed[h->typed_len]   = '\0';
+        }
+        uint32_t matches = 0u;
+        int32_t  exact   = -1;
+        for (uint32_t i = 0u; i < h->count; i++) {
+            bool pref = (strncmp(h->entries[i].keys, h->typed, h->typed_len) == 0);
+            iui_node_set_display(h->ctx, h->entries[i].badge, pref ? IUI_DISPLAY_FLEX : IUI_DISPLAY_NONE);
+            if (pref) matches++;
+            if (strcmp(h->entries[i].keys, h->typed) == 0) exact = (int32_t)i;
+        }
+        if (exact >= 0) {
+            iui_node_t tgt = h->entries[exact].target;
+            iui_hints_close(h);
+            if (iui_node_is_alive(h->ctx, tgt)) {
+                iui_focus_set(h->ctx, tgt);
+                iui_a11y_info_t info;
+                if (iui_a11y_get_info(h->ctx, tgt, &info) && info.role != IUI_A11Y_ROLE_TEXTBOX) {
+                    iui_ev_t clk;
+                    memset(&clk, 0, sizeof(clk));
+                    clk.win         = h->win;
+                    clk.type        = IUI_EV_CLICK;
+                    clk.target      = tgt;
+                    clk.click_count = 1u;
+                    clk.time_ms     = ev->time_ms;
+                    iui_event_dispatch(h->ctx, &clk);
+                }
+            }
+        } else if (matches == 0u) {
+            iui_hints_close(h);
+        }
+        ev->stop_propagation = true; ev->prevent_default = true;
+    }
+}
+
+static void hints_cleanup(void *ud) {
+    iui_hints_t *h = (iui_hints_t *)ud;
+    if (!h) return;
+    if (h->key_lid && iui_node_is_alive(h->ctx, h->win_root)) iui_node_off(h->ctx, h->win_root, h->key_lid);
+    if (iui_node_is_alive(h->ctx, h->layer)) iui_node_destroy(h->ctx, h->layer);
+    iui_alloc_t a = h->alloc;
+    iui_mem_free(&a, h);
+}
+
+iui_hints_t *iui_hints_create(iui_ctx_t *ctx, iui_win_t win) {
+    if (!ctx) return NULL;
+    iui_node_t wroot = iui_win_root(ctx, win);
+    if (iui_node_is_null(wroot)) return NULL;
+    iui_hints_t *h = (iui_hints_t *)iui_mem_calloc(&ctx->alloc, 1u, sizeof(iui_hints_t));
+    if (!h) return NULL;
+    h->alloc    = ctx->alloc;
+    h->ctx      = ctx;
+    h->win      = win;
+    h->win_root = wroot;
+    h->layer    = iui_node_create(ctx, IUI_NODE_BOX);
+    iui_node_append(ctx, wroot, h->layer);
+    {
+        iui_layout_in_t li = iui_layout_in_default();
+        li.display = IUI_DISPLAY_NONE;
+        li.pos     = IUI_POS_ABSOLUTE;
+        li.inset_x = iui_px(0.0f);
+        li.inset_y = iui_px(0.0f);
+        li.width   = iui_pct(100.0f);
+        li.height  = iui_pct(100.0f);
+        iui_node_set_layout(ctx, h->layer, &li);
+        iui_style_t st = iui_style_default();
+        st.z_index        = 940;
+        st.pointer_events = IUI_PE_NONE;
+        iui_node_set_style(ctx, h->layer, &st);
+    }
+    h->key_lid = iui_node_on(ctx, wroot, IUI_EV_KEY_DOWN, true, hints_key_cap, h);
+    iui_on_cleanup(ctx, hints_cleanup, h);
+    return h;
+}
+
+void iui_hints_open(iui_hints_t *h) {
+    if (!h) return;
+    h->open = true;
+    hints_rebuild_badges(h);
+    iui_node_set_display(h->ctx, h->layer, IUI_DISPLAY_FLEX);
+}
+
+void iui_hints_close(iui_hints_t *h) {
+    if (!h) return;
+    h->open = false;
+    h->typed_len = 0u;
+    h->typed[0]  = '\0';
+    iui_node_set_display(h->ctx, h->layer, IUI_DISPLAY_NONE);
+}
+
+void iui_hints_toggle(iui_hints_t *h) {
+    if (!h) return;
+    if (h->open) iui_hints_close(h);
+    else         iui_hints_open(h);
+}
+
+bool iui_hints_is_open(const iui_hints_t *h) { return h ? h->open : false; }
+uint32_t iui_hints_count(const iui_hints_t *h) { return h ? h->count : 0u; }
+const char *iui_hints_key_for_index(const iui_hints_t *h, uint32_t idx) {
+    return (h && idx < h->count) ? h->entries[idx].keys : "";
+}
+
+/* ==================== 30. Built-In Interactive Element Inspector (Ctrl+Shift+I) ==================== */
+
+struct iui_inspector {
+    iui_alloc_t alloc;
+    iui_ctx_t  *ctx;
+    iui_win_t   win;
+    iui_node_t  win_root;
+    iui_node_t  overlay;
+    iui_node_t  hl_box;
+    iui_node_t  hud_card;
+    iui_node_t  hud_txt;
+    uint32_t    key_lid;
+    uint32_t    move_lid;
+    uint32_t    down_lid;
+    bool        enabled;
+    iui_node_t  hovered;
+    iui_node_t  pinned;
+};
+
+static const char *node_kind_name(iui_node_kind_t k) {
+    switch (k) {
+        case IUI_NODE_BOX:    return "box";
+        case IUI_NODE_TEXT:   return "text";
+        case IUI_NODE_ICON:   return "icon";
+        case IUI_NODE_IMAGE:  return "image";
+        case IUI_NODE_VECTOR: return "vector";
+        case IUI_NODE_CUSTOM: return "custom";
+        default:              return "unknown";
+    }
+}
+
+static void insp_position_hud(iui_inspector_t *in, bool target_in_bottom_left) {
+    if (!in) return;
+    float ww = 800.0f, wh = 600.0f;
+    iui_win_size(in->ctx, in->win, &ww, &wh);
+    const iui_tokens_t *tok = iui_ctx_tokens(in->ctx);
+    float pad = fmaxf(10.0f, tok->rem_px * 0.75f);
+    float est_h = fmaxf(42.0f, tok->rem_px * 2.5f);
+    uint32_t cidx = 0u;
+    if (iui_node_resolve(in->ctx, in->hud_card, &cidx)) {
+        iui_layout_in_t *li = &in->ctx->nodes.layout_in[cidx];
+        li->inset_x = iui_px(pad);
+        li->inset_y = iui_px(target_in_bottom_left ? pad : fmaxf(pad, wh - est_h - pad));
+        li->max_w   = iui_px(fmaxf(180.0f, ww - pad * 2.0f));
+        iui_node_mark_dirty(in->ctx, in->hud_card, IUI_DIRTY_LAYOUT | IUI_DIRTY_PAINT);
+    }
+}
+
+static void insp_update_visual(iui_inspector_t *in) {
+    if (!in || !in->enabled) return;
+    iui_node_t cur = iui_node_is_alive(in->ctx, in->pinned) ? in->pinned : in->hovered;
+    if (!iui_node_is_alive(in->ctx, cur)) {
+        iui_node_set_display(in->ctx, in->hl_box, IUI_DISPLAY_NONE);
+        iui_node_set_text(in->ctx, in->hud_txt, "Inspector Active — Hover or click any element (Ctrl+Shift+I to close)");
+        insp_position_hud(in, false);
+        return;
+    }
+    iui_rect_t r = iui_node_rect(in->ctx, cur);
+    float ww = 800.0f, wh = 600.0f;
+    iui_win_size(in->ctx, in->win, &ww, &wh);
+    bool in_bottom = (r.y + r.h > wh - 76.0f && r.x < ww * 0.75f);
+    insp_position_hud(in, in_bottom);
+    uint32_t hidx = 0u;
+    if (iui_node_resolve(in->ctx, in->hl_box, &hidx)) {
+        iui_layout_in_t *li = &in->ctx->nodes.layout_in[hidx];
+        li->display = IUI_DISPLAY_FLEX;
+        li->inset_x = iui_px(r.x);
+        li->inset_y = iui_px(r.y);
+        li->width   = iui_px(fmaxf(2.0f, r.w));
+        li->height  = iui_px(fmaxf(2.0f, r.h));
+        iui_node_mark_dirty(in->ctx, in->hl_box, IUI_DIRTY_LAYOUT | IUI_DIRTY_PAINT);
+    }
+    iui_a11y_info_t ai;
+    memset(&ai, 0, sizeof(ai));
+    (void)iui_a11y_get_info(in->ctx, cur, &ai);
+    char buf[256];
+    snprintf(buf, sizeof(buf), "%s #%u <%s> role=%s rect=[%.0f,%.0f %.0fx%.0f] \"%s\"",
+             iui_node_eq(cur, in->pinned) ? "[PINNED]" : "[HOVER]",
+             cur.raw, node_kind_name(iui_node_kind(in->ctx, cur)),
+             iui_a11y_role_name(ai.role),
+             (double)r.x, (double)r.y, (double)r.w, (double)r.h,
+             ai.label ? ai.label : "");
+    iui_node_set_text(in->ctx, in->hud_txt, buf);
+}
+
+static void insp_key_cap(iui_ev_t *ev, void *ud) {
+    iui_inspector_t *in = (iui_inspector_t *)ud;
+    uint32_t ch = (ev->key >= IUI_KEY_CHAR) ? (ev->key - IUI_KEY_CHAR) : 0u;
+    if (ch >= 'A' && ch <= 'Z') ch = ch - 'A' + 'a';
+    if ((ev->mods & IUI_MOD_CTRL) != 0u && (ev->mods & IUI_MOD_SHIFT) != 0u && ch == 'i') {
+        iui_inspector_toggle(in);
+        ev->stop_propagation = true; ev->prevent_default = true;
+    } else if (in->enabled && ev->key == IUI_KEY_ESCAPE) {
+        if (!iui_node_is_null(in->pinned)) {
+            in->pinned = IUI_NODE_NULL;
+            insp_update_visual(in);
+        } else {
+            iui_inspector_set_enabled(in, false);
+        }
+        ev->stop_propagation = true; ev->prevent_default = true;
+    }
+}
+
+static void insp_move_cap(iui_ev_t *ev, void *ud) {
+    iui_inspector_t *in = (iui_inspector_t *)ud;
+    if (!in->enabled) return;
+    if (!node_is_descendant_of(ev->ctx, ev->target, in->overlay)) {
+        in->hovered = ev->target;
+        insp_update_visual(in);
+    }
+}
+
+static void insp_down_cap(iui_ev_t *ev, void *ud) {
+    iui_inspector_t *in = (iui_inspector_t *)ud;
+    if (!in->enabled || ev->button != 0u) return;
+    if (!node_is_descendant_of(ev->ctx, ev->target, in->overlay)) {
+        in->pinned  = ev->target;
+        in->hovered = ev->target;
+        insp_update_visual(in);
+        ev->stop_propagation = true;
+        ev->prevent_default  = true;
+    }
+}
+
+static void insp_cleanup(void *ud) {
+    iui_inspector_t *in = (iui_inspector_t *)ud;
+    if (!in) return;
+    if (in->ctx && in->ctx->inspector_ptr == in) in->ctx->inspector_ptr = NULL;
+    if (in->key_lid  && iui_node_is_alive(in->ctx, in->win_root)) iui_node_off(in->ctx, in->win_root, in->key_lid);
+    if (in->move_lid && iui_node_is_alive(in->ctx, in->win_root)) iui_node_off(in->ctx, in->win_root, in->move_lid);
+    if (in->down_lid && iui_node_is_alive(in->ctx, in->win_root)) iui_node_off(in->ctx, in->win_root, in->down_lid);
+    if (iui_node_is_alive(in->ctx, in->overlay)) iui_node_destroy(in->ctx, in->overlay);
+    iui_alloc_t a = in->alloc;
+    iui_mem_free(&a, in);
+}
+
+iui_inspector_t *iui_inspector_create(iui_ctx_t *ctx, iui_win_t win) {
+    if (!ctx) return NULL;
+    iui_node_t wroot = iui_win_root(ctx, win);
+    if (iui_node_is_null(wroot)) return NULL;
+    iui_inspector_t *in = (iui_inspector_t *)iui_mem_calloc(&ctx->alloc, 1u, sizeof(iui_inspector_t));
+    if (!in) return NULL;
+    in->alloc    = ctx->alloc;
+    in->ctx      = ctx;
+    in->win      = win;
+    in->win_root = wroot;
+
+    in->overlay = iui_node_create(ctx, IUI_NODE_BOX);
+    iui_node_append(ctx, wroot, in->overlay);
+    {
+        iui_layout_in_t li = iui_layout_in_default();
+        li.display = IUI_DISPLAY_NONE;
+        li.pos     = IUI_POS_ABSOLUTE;
+        li.inset_x = iui_px(0.0f);
+        li.inset_y = iui_px(0.0f);
+        li.width   = iui_pct(100.0f);
+        li.height  = iui_pct(100.0f);
+        iui_node_set_layout(ctx, in->overlay, &li);
+        iui_style_t st = iui_style_default();
+        st.z_index        = 960;
+        st.pointer_events = IUI_PE_NONE;
+        iui_node_set_style(ctx, in->overlay, &st);
+    }
+
+    /* Highlight box */
+    in->hl_box = iui_node_create(ctx, IUI_NODE_BOX);
+    iui_node_append(ctx, in->overlay, in->hl_box);
+    {
+        iui_layout_in_t li = iui_layout_in_default();
+        li.display = IUI_DISPLAY_NONE;
+        li.pos     = IUI_POS_ABSOLUTE;
+        iui_node_set_layout(ctx, in->hl_box, &li);
+        iui_style_t st = iui_style_default();
+        st.bg_kind        = IUI_BG_SOLID;
+        st.bg_color       = iui_rgba(0.22f, 0.74f, 0.97f, 0.14f);
+        st.border_w       = 2.0f;
+        st.border_tok     = IUI_TOK_ACCENT_FG;
+        st.radius         = iui_radii_all(4.0f);
+        st.pointer_events = IUI_PE_NONE;
+        iui_node_set_style(ctx, in->hl_box, &st);
+    }
+
+    /* Bottom-left HUD pill */
+    in->hud_card = iui_node_create(ctx, IUI_NODE_BOX);
+    iui_node_append(ctx, in->overlay, in->hud_card);
+    {
+        iui_layout_in_t li = iui_layout_in_default();
+        li.pos     = IUI_POS_ABSOLUTE;
+        li.inset_x = iui_rem(0.75f);
+        li.inset_y = iui_rem(0.75f);
+        li.pad     = iui_pad_xy_rem(0.75f, 0.45f);
+        li.max_w   = iui_rem(40.0f);
+        iui_node_set_layout(ctx, in->hud_card, &li);
+        iui_style_t st = iui_style_default();
+        st.bg_kind          = IUI_BG_SOLID;
+        st.bg_tok           = IUI_TOK_SURFACE_POPOVER;
+        st.border_w         = 1.0f;
+        st.border_tok       = IUI_TOK_BORDER_STRONG;
+        st.radius           = iui_radii_all(ctx->tokens.rad_md);
+        st.elev             = IUI_ELEV_3;
+        st.backdrop_blur_px = 12.0f;
+        st.pointer_events   = IUI_PE_NONE;
+        iui_node_set_style(ctx, in->hud_card, &st);
+    }
+    IUI_MOUNT(ctx, in->hud_card) {
+        in->hud_txt = iui_build_text(ctx, "Inspector Active", &(iui_text_t){
+            .role = IUI_TYPE_CODE, .fg_tok = IUI_TOK_FG_PRIMARY, .monospace = true, .wrap = true,
+        });
+        iui_node_set_pointer_events(ctx, in->hud_txt, IUI_PE_NONE);
+    }
+    insp_position_hud(in, false);
+
+    in->key_lid  = iui_node_on(ctx, wroot, IUI_EV_KEY_DOWN,     true, insp_key_cap,  in);
+    in->move_lid = iui_node_on(ctx, wroot, IUI_EV_POINTER_MOVE, true, insp_move_cap, in);
+    in->down_lid = iui_node_on(ctx, wroot, IUI_EV_POINTER_DOWN, true, insp_down_cap, in);
+    ctx->inspector_ptr = in;
+    iui_on_cleanup(ctx, insp_cleanup, in);
+    return in;
+}
+
+void iui_inspector_set_enabled(iui_inspector_t *insp, bool enabled) {
+    if (!insp) return;
+    insp->enabled = enabled;
+    iui_node_set_display(insp->ctx, insp->overlay, enabled ? IUI_DISPLAY_FLEX : IUI_DISPLAY_NONE);
+    if (enabled) insp_update_visual(insp);
+}
+
+void iui_inspector_toggle(iui_inspector_t *insp) {
+    if (insp) iui_inspector_set_enabled(insp, !insp->enabled);
+}
+
+bool iui_inspector_is_enabled(const iui_inspector_t *insp) { return insp ? insp->enabled : false; }
+
+void iui_inspector_pin(iui_inspector_t *insp, iui_node_t node) {
+    if (!insp) return;
+    insp->pinned = node;
+    if (insp->enabled) insp_update_visual(insp);
+}
+
+iui_node_t iui_inspector_pinned(const iui_inspector_t *insp) { return insp ? insp->pinned : IUI_NODE_NULL; }
+iui_node_t iui_inspector_hovered(const iui_inspector_t *insp) { return insp ? insp->hovered : IUI_NODE_NULL; }
+
+iui_inspector_t *iui_ctx_inspector(const iui_ctx_t *ctx) {
+    return ctx ? (iui_inspector_t *)ctx->inspector_ptr : NULL;
+}
+
+bool iui_inspector_dump_json(const iui_ctx_t *ctx, const iui_inspector_t *insp, iui_str_buf_t *out) {
+    if (!ctx || !out) return false;
+    iui_str_buf_clear(out);
+    iui_node_t target = IUI_NODE_NULL;
+    bool enabled = false;
+    bool is_pinned = false;
+    if (insp) {
+        enabled = insp->enabled;
+        if (iui_node_is_alive(ctx, insp->pinned))       { target = insp->pinned; is_pinned = true; }
+        else if (iui_node_is_alive(ctx, insp->hovered)) { target = insp->hovered; }
+    }
+    if (iui_node_is_null(target)) target = iui_hovered_node(ctx);
+    if (iui_node_is_null(target)) target = iui_focus_get(ctx);
+
+    iui_rect_t r = iui_node_rect(ctx, target);
+    iui_a11y_info_t ai;
+    memset(&ai, 0, sizeof(ai));
+    (void)iui_a11y_get_info(ctx, target, &ai);
+    char buf[256];
+    snprintf(buf, sizeof(buf),
+             "{\"ok\":true,\"enabled\":%s,\"pinned\":%s,\"node\":%u,\"kind\":\"%s\",\"role\":\"%s\","
+             "\"rect\":[%.1f,%.1f,%.1f,%.1f],\"label\":\"",
+             enabled ? "true" : "false", is_pinned ? "true" : "false",
+             target.raw, node_kind_name(iui_node_kind(ctx, target)),
+             iui_a11y_role_name(ai.role),
+             (double)r.x, (double)r.y, (double)r.w, (double)r.h);
+    iui_str_buf_append_cstr(out, buf);
+    for (const char *p = ai.label ? ai.label : ""; *p; p++) {
+        if (*p == '"' || *p == '\\') {
+            char esc[2] = { '\\', *p };
+            iui_str_buf_append(out, esc, 2u);
+        } else if (*p == '\n') {
+            iui_str_buf_append_cstr(out, "\\n");
+        } else {
+            iui_str_buf_append(out, p, 1u);
+        }
+    }
+    iui_str_buf_append_cstr(out, "\"}");
+    return true;
+}

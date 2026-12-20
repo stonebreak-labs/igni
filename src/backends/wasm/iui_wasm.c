@@ -329,13 +329,61 @@ static void wasm_sync_a11y(void *ud, const iui_a11y_change_t *changes, uint32_t 
 
 /* ==================== Render Plan Flattener ==================== */
 
+static void wasm_emit_span_segment(uint32_t slot, float fpx, float scale,
+                                   float base_x_phys, float max_x, float line_h_phys,
+                                   bool wrap, iui_rgba_t col, float sd, bool underline,
+                                   const float clip[4], wasm_mat2d_t mat, float op,
+                                   const char *txt, uint32_t s0, uint32_t s1,
+                                   float *pen_x, float *pen_y) {
+    uint32_t p = s0;
+    while (p < s1) {
+        uint32_t nl = p;
+        while (nl < s1 && txt[nl] != '\n') nl++;
+        uint32_t seg_end = nl;
+        if (seg_end > p && txt[seg_end - 1u] == '\r') seg_end--;
+        if (seg_end > p) {
+            float adv = iui_wasm_js_measure_run(slot, fpx, scale, txt + p, seg_end - p) * scale;
+            if (wrap && *pen_x > base_x_phys + 1.0f && *pen_x + adv > max_x + 2.0f) {
+                *pen_x = base_x_phys;
+                *pen_y += line_h_phys;
+            }
+            iui_wasm_js_emit_run(slot, fpx, scale, *pen_x, *pen_y,
+                                 col.r, col.g, col.b, col.a, sd, txt + p, seg_end - p);
+            if (underline && adv > 1.0f) {
+                wasm_gpu_quad_t uq;
+                memset(&uq, 0, sizeof(uq));
+                uq.rect[0] = *pen_x; uq.rect[1] = *pen_y + fpx * 1.12f * scale;
+                uq.rect[2] = adv;    uq.rect[3] = fmaxf(1.0f, roundf(1.25f * scale));
+                uq.fill_rgba[0] = col.r; uq.fill_rgba[1] = col.g; uq.fill_rgba[2] = col.b; uq.fill_rgba[3] = col.a;
+                memcpy(uq.clip_rect, clip, sizeof(uq.clip_rect));
+                uq.params[0] = 0.0f; uq.params[2] = 1.0f;
+                memcpy(uq.xform_mat, g_cur_mat, sizeof(uq.xform_mat));
+                uq.xform_t[0] = mat.tx; uq.xform_t[1] = mat.ty; uq.xform_t[2] = op;
+                wasm_push_quad(&uq);
+            }
+            *pen_x += adv;
+        }
+        if (nl < s1 && txt[nl] == '\n') {
+            *pen_x = base_x_phys;
+            *pen_y += line_h_phys;
+            p = nl + 1u;
+        } else {
+            p = nl;
+        }
+    }
+}
+
 static void wasm_emit_text(const iui_render_plan_t *plan, const iui_render_cmd_t *cmd,
                            float scale, bool is_dark, const float clip[4], wasm_mat2d_t mat, float op) {
     if (!plan->text_arena || cmd->text_len == 0u) return;
     const char *txt = plan->text_arena + cmd->text_offset;
     uint32_t len = cmd->text_len;
     float fpx = cmd->font_px > 1.0f ? cmd->font_px : 14.0f;
-    float line_h_phys = ceilf(fpx * 1.38f) * scale;
+    float line_h_phys = roundf(ceilf(fpx * 1.38f) * scale);
+    bool is_axis_aligned = (fabsf(mat.b) < 1e-4f && fabsf(mat.c) < 1e-4f &&
+                            fabsf(mat.a - 1.0f) < 1e-4f && fabsf(mat.d - 1.0f) < 1e-4f);
+    float base_x_phys = is_axis_aligned ? roundf(cmd->rect.x * scale) : (cmd->rect.x * scale);
+    float base_y_phys = is_axis_aligned ? roundf(cmd->rect.y * scale) : (cmd->rect.y * scale);
     float stem_dark_base = (is_dark && (cmd->color.r * 0.2126f + cmd->color.g * 0.7152f + cmd->color.b * 0.0722f > 0.35f)) ? 1.0f : 0.0f;
 
     memcpy(g_cur_clip, clip, sizeof(g_cur_clip));
@@ -344,20 +392,18 @@ static void wasm_emit_text(const iui_render_plan_t *plan, const iui_render_cmd_t
 
     if (cmd->span_count > 0u && plan->spans) {
         const iui_text_span_t *spans = plan->spans + cmd->span_offset;
-        float pen_x = cmd->rect.x * scale;
-        float pen_y = cmd->rect.y * scale;
-        float max_x = (cmd->rect.x + cmd->rect.w) * scale;
+        float pen_x = base_x_phys;
+        float pen_y = base_y_phys;
+        float max_x = base_x_phys + cmd->rect.w * scale;
         uint32_t cursor = 0u;
+        uint32_t base_slot = wasm_font_slot(cmd->monospace, cmd->font_weight);
         for (uint32_t si = 0u; si <= cmd->span_count; si++) {
             uint32_t gap_end = (si < cmd->span_count) ? spans[si].start : len;
             if (gap_end > len) gap_end = len;
             if (gap_end > cursor) {
-                uint32_t slot = wasm_font_slot(cmd->monospace, cmd->font_weight);
-                float adv = iui_wasm_js_measure_run(slot, fpx, scale, txt + cursor, gap_end - cursor) * scale;
-                iui_wasm_js_emit_run(slot, fpx, scale, pen_x, pen_y,
-                                     cmd->color.r, cmd->color.g, cmd->color.b, cmd->color.a,
-                                     stem_dark_base, txt + cursor, gap_end - cursor);
-                pen_x += adv;
+                wasm_emit_span_segment(base_slot, fpx, scale, base_x_phys, max_x, line_h_phys,
+                                       cmd->wrap, cmd->color, stem_dark_base, false,
+                                       clip, mat, op, txt, cursor, gap_end, &pen_x, &pen_y);
                 cursor = gap_end;
             }
             if (si < cmd->span_count) {
@@ -369,26 +415,9 @@ static void wasm_emit_text(const iui_render_plan_t *plan, const iui_render_cmd_t
                     uint32_t slot = wasm_font_slot(sp->monospace || cmd->monospace, wt);
                     iui_rgba_t sc = (sp->fg_color.a > 1e-4f) ? sp->fg_color : cmd->color;
                     float sd = (is_dark && (sc.r * 0.2126f + sc.g * 0.7152f + sc.b * 0.0722f > 0.35f)) ? 1.0f : 0.0f;
-                    float adv = iui_wasm_js_measure_run(slot, fpx, scale, txt + s0, s1 - s0) * scale;
-                    if (cmd->wrap && pen_x > cmd->rect.x * scale + 1.0f && pen_x + adv > max_x + 2.0f) {
-                        pen_x = cmd->rect.x * scale;
-                        pen_y += line_h_phys;
-                    }
-                    iui_wasm_js_emit_run(slot, fpx, scale, pen_x, pen_y,
-                                         sc.r, sc.g, sc.b, sc.a, sd, txt + s0, s1 - s0);
-                    if (sp->underline && adv > 1.0f) {
-                        wasm_gpu_quad_t uq;
-                        memset(&uq, 0, sizeof(uq));
-                        uq.rect[0] = pen_x; uq.rect[1] = pen_y + fpx * 1.12f * scale;
-                        uq.rect[2] = adv;   uq.rect[3] = fmaxf(1.0f, roundf(1.25f * scale));
-                        uq.fill_rgba[0] = sc.r; uq.fill_rgba[1] = sc.g; uq.fill_rgba[2] = sc.b; uq.fill_rgba[3] = sc.a;
-                        memcpy(uq.clip_rect, clip, sizeof(uq.clip_rect));
-                        uq.params[0] = 0.0f; uq.params[2] = 1.0f;
-                        memcpy(uq.xform_mat, g_cur_mat, sizeof(uq.xform_mat));
-                        uq.xform_t[0] = mat.tx; uq.xform_t[1] = mat.ty; uq.xform_t[2] = op;
-                        wasm_push_quad(&uq);
-                    }
-                    pen_x += adv;
+                    wasm_emit_span_segment(slot, fpx, scale, base_x_phys, max_x, line_h_phys,
+                                           cmd->wrap, sc, sd, sp->underline,
+                                           clip, mat, op, txt, s0, s1, &pen_x, &pen_y);
                     cursor = s1;
                 }
             }
@@ -744,7 +773,7 @@ int iui_wasm_step_frame(double now_ms) {
     (void)iui_async_drain(g_ctx);
     (void)iui_timers_tick(g_ctx, (uint64_t)now_ms);
     bool anim = iui_anim_tick(g_ctx, dt);
-    if (g_app_desc.on_tick) g_app_desc.on_tick(g_ctx, dt, g_app_desc.ud);
+    bool tick_more = g_app_desc.on_tick ? g_app_desc.on_tick(g_ctx, dt, g_app_desc.ud) : false;
 
     iui_frame_begin(g_ctx);
     for (uint32_t i = 0u; i < WASM_MAX_WINS; i++) {
@@ -786,7 +815,7 @@ int iui_wasm_step_frame(double now_ms) {
     g_clear_rgba[1] = tok->surface_base.g;
     g_clear_rgba[2] = tok->surface_base.b;
     g_clear_rgba[3] = 1.0f;
-    return (anim || g_app_desc.on_tick != NULL) ? 1 : 0;
+    return (anim || tick_more) ? 1 : 0;
 }
 
 __attribute__((export_name("iui_wasm_quads_ptr")))       const void *iui_wasm_quads_ptr(void)       { return g_quads; }
@@ -800,8 +829,6 @@ __attribute__((export_name("iui_wasm_ops_count")))       uint32_t    iui_wasm_op
 __attribute__((export_name("iui_wasm_clear_rgba_ptr")))  const float *iui_wasm_clear_rgba_ptr(void) { return g_clear_rgba; }
 __attribute__((export_name("iui_wasm_scratch_ptr")))     char       *iui_wasm_scratch_ptr(void)     { return g_scratch; }
 __attribute__((export_name("iui_wasm_cursor")))          uint32_t    iui_wasm_cursor(void) {
-    if (!g_ctx) return 0u;
-    iui_node_t hov = iui_hovered_node(g_ctx);
-    const iui_style_t *st = iui_node_get_style(g_ctx, hov);
-    return st ? (uint32_t)st->cursor : 0u;
+    if (!g_ctx) return (uint32_t)IUI_CURSOR_DEFAULT;
+    return (uint32_t)iui_effective_cursor(g_ctx);
 }

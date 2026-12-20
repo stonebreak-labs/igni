@@ -136,8 +136,12 @@ void main() {
         return;
     }
 
+    vec4 xform_mat   = fetchField(v_idx, 7);
     float d = sdRoundBox4(p, half_sz, radii);
-    float aa = max(fwidth(d), 0.75);
+    float det = abs(xform_mat.x * xform_mat.w - xform_mat.y * xform_mat.z);
+    float px_local = inversesqrt(max(det, 1e-4));
+    vec2 grad_d = vec2(dFdx(d), dFdy(d));
+    float aa = clamp(length(grad_d), 0.85 * px_local, 1.15 * px_local);
     float outer_cov = clamp(0.5 - d / aa, 0.0, 1.0);
     if (outer_cov <= 0.001) discard;
 

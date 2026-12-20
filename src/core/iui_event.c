@@ -88,8 +88,9 @@ void iui_event_on_node_destroyed(iui_ctx_t *ctx, uint32_t node_idx, iui_node_t h
     if (iui_node_eq(ctx->press_target, handle))      ctx->press_target      = IUI_NODE_NULL;
     if (iui_node_eq(ctx->last_click_target, handle)) ctx->last_click_target = IUI_NODE_NULL;
     if (iui_node_eq(ctx->drag_source, handle))     { ctx->drag_source = IUI_NODE_NULL; ctx->drag_active = false; ctx->drag_candidate = false; }
-    if (iui_node_eq(ctx->drag_over, handle))         ctx->drag_over         = IUI_NODE_NULL;
-    if (iui_node_eq(ctx->focus_node, handle))        ctx->focus_node        = IUI_NODE_NULL;
+    if (iui_node_eq(ctx->drag_over, handle))            ctx->drag_over            = IUI_NODE_NULL;
+    if (iui_node_eq(ctx->focus_node, handle))           ctx->focus_node           = IUI_NODE_NULL;
+    if (iui_node_eq(ctx->active_text_sel_node, handle)) { ctx->active_text_sel_node = IUI_NODE_NULL; ctx->text_sel_dragging = false; }
 
     for (uint32_t i = 0; i < ctx->hover_chain_len; i++) {
         if (iui_node_eq(ctx->hover_chain[i], handle)) ctx->hover_chain[i] = IUI_NODE_NULL;
@@ -394,6 +395,97 @@ static void iui_update_hover(iui_ctx_t *ctx, iui_win_t win, iui_node_t new_hit,
 
 /* ==================== Raw OS Input Entrypoints ==================== */
 
+/* ==================== Selectable Text Drag-Highlight Helpers ==================== */
+
+static float ev_measure_text_px(const iui_ctx_t *ctx, const char *s, size_t len, float fpx, bool mono) {
+    if (!s || len == 0u) return 0.0f;
+    if (ctx && ctx->measure_text) {
+        return ctx->measure_text(s, len, fpx, mono, false, 1e6f, ctx->measure_text_ud).x;
+    }
+    size_t cps = 0u;
+    for (size_t i = 0u; i < len; i++) {
+        if (((uint8_t)s[i] & 0xC0u) != 0x80u) cps++;
+    }
+    return (float)cps * fpx * (mono ? 0.60f : 0.56f);
+}
+
+static uint32_t ev_text_node_hit_offset(const iui_ctx_t *ctx, uint32_t idx, float wx, float wy) {
+    const iui_node_content_t *cn = &ctx->nodes.content[idx];
+    const iui_rect_t r = ctx->nodes.layout_out[idx].rect;
+    if (!cn->text || cn->text_len == 0u) return 0u;
+
+    float fpx = iui_tok_font_px(&ctx->tokens, cn->type_role);
+    bool mono = cn->monospace || (cn->type_role == IUI_TYPE_CODE);
+    float line_h = ceilf(fpx * 1.38f);
+    float max_w = r.w > 1.0f ? r.w : 1e6f;
+    float space_w = ev_measure_text_px(ctx, " ", 1u, fpx, mono);
+    int target_line = (wy > r.y) ? (int)floorf((wy - r.y) / line_h) : 0;
+    if (target_line < 0) target_line = 0;
+
+    uint32_t ls = 0u, le = 0u;
+    int cur_line = 0;
+    uint32_t i = 0u;
+    while (i < cn->text_len) {
+        uint32_t s = i, e = i;
+        if (cn->text[i] == '\n') {
+            s = i; e = i; i++;
+        } else if (!cn->wrap) {
+            while (i < cn->text_len && cn->text[i] != '\n') i++;
+            e = i;
+            if (i < cn->text_len && cn->text[i] == '\n') i++;
+        } else {
+            float cur_w = 0.0f;
+            while (i < cn->text_len && cn->text[i] != '\n') {
+                uint32_t ws = i;
+                while (i < cn->text_len && cn->text[i] != ' ' && cn->text[i] != '\n') i++;
+                uint32_t wl = i - ws;
+                float ww = wl > 0u ? ev_measure_text_px(ctx, cn->text + ws, wl, fpx, mono) : 0.0f;
+                if (cur_w > 0.0f && cur_w + ww > max_w + 1.5f) { i = ws; break; }
+                cur_w += ww;
+                e = i;
+                if (i < cn->text_len && cn->text[i] == ' ') { cur_w += space_w; i++; }
+            }
+            if (i < cn->text_len && cn->text[i] == '\n') i++;
+        }
+        ls = s; le = e;
+        if (cur_line == target_line) break;
+        cur_line++;
+    }
+
+    float lx = wx - r.x;
+    if (lx <= 0.0f) return ls;
+    uint32_t best = ls;
+    float best_d = lx;
+    uint32_t p = ls;
+    while (p < le) {
+        p++;
+        while (p < le && (((uint8_t)cn->text[p] & 0xC0u) == 0x80u)) p++;
+        float w = ev_measure_text_px(ctx, cn->text + ls, (size_t)(p - ls), fpx, mono);
+        float d = fabsf(w - lx);
+        if (d < best_d) { best_d = d; best = p; }
+        if (w > lx + fpx) break;
+    }
+    return best;
+}
+
+static bool ev_is_word_ch(uint8_t b) {
+    return b >= 0x80u || (b >= 'A' && b <= 'Z') || (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9') || b == '_';
+}
+
+static void ev_clear_active_text_sel(iui_ctx_t *ctx) {
+    if (!ctx || iui_node_is_null(ctx->active_text_sel_node)) return;
+    uint32_t idx = 0u;
+    if (iui_node_resolve(ctx, ctx->active_text_sel_node, &idx)) {
+        if (ctx->nodes.content[idx].sel_anchor != 0u || ctx->nodes.content[idx].sel_cursor != 0u) {
+            ctx->nodes.content[idx].sel_anchor = 0u;
+            ctx->nodes.content[idx].sel_cursor = 0u;
+            iui_node_mark_dirty(ctx, ctx->active_text_sel_node, IUI_DIRTY_PAINT);
+        }
+    }
+    ctx->active_text_sel_node = IUI_NODE_NULL;
+    ctx->text_sel_dragging    = false;
+}
+
 void iui_input_pointer_move(iui_ctx_t *ctx, iui_win_t win, float x, float y, uint64_t time_ms) {
     if (!ctx) return;
     iui_vec2_t local = { 0.0f, 0.0f };
@@ -454,6 +546,18 @@ void iui_input_pointer_move(iui_ctx_t *ctx, iui_win_t win, float x, float y, uin
             ov.drag_type    = ctx->drag_type;
             ov.drag_payload = ctx->drag_payload;
             iui_event_dispatch(ctx, &ov);
+        }
+    }
+
+    if (ctx->text_sel_dragging && !iui_node_is_null(ctx->active_text_sel_node)) {
+        uint32_t sidx = 0u;
+        if (iui_node_resolve(ctx, ctx->active_text_sel_node, &sidx)) {
+            uint32_t pos = ev_text_node_hit_offset(ctx, sidx, x, y);
+            if (ctx->nodes.content[sidx].sel_cursor != pos) {
+                ctx->nodes.content[sidx].sel_cursor = pos;
+                /* Paint-only update: ZERO layout passes while dragging text selection! */
+                iui_node_mark_dirty(ctx, ctx->active_text_sel_node, IUI_DIRTY_PAINT);
+            }
         }
     }
 
@@ -520,6 +624,28 @@ void iui_input_pointer_down(iui_ctx_t *ctx, iui_win_t win, float x, float y, uin
     }
     if (!focused_any && !iui_node_is_null(ctx->focus_node)) {
         iui_focus_clear(ctx);
+    }
+
+    /* Selectable text node drag-highlight initiation */
+    if (button == 0u) {
+        uint32_t tidx = 0u;
+        bool is_sel_txt = iui_node_resolve(ctx, target, &tidx) &&
+                          ctx->nodes.kind[tidx] == IUI_NODE_TEXT &&
+                          ctx->nodes.content[tidx].selectable;
+        if (!is_sel_txt) {
+            ev_clear_active_text_sel(ctx);
+        } else {
+            if (!iui_node_eq(ctx->active_text_sel_node, target)) {
+                ev_clear_active_text_sel(ctx);
+            }
+            uint32_t pos = ev_text_node_hit_offset(ctx, tidx, x, y);
+            ctx->nodes.content[tidx].sel_anchor = pos;
+            ctx->nodes.content[tidx].sel_cursor = pos;
+            ctx->active_text_sel_node = target;
+            ctx->text_sel_dragging    = true;
+            iui_pointer_capture(ctx, target);
+            iui_node_mark_dirty(ctx, target, IUI_DIRTY_PAINT);
+        }
     }
 
     if (!iui_node_is_null(target)) {
@@ -591,6 +717,13 @@ void iui_input_pointer_up(iui_ctx_t *ctx, iui_win_t win, float x, float y, uint8
     }
     ctx->drag_candidate = false;
 
+    if (ctx->text_sel_dragging) {
+        ctx->text_sel_dragging = false;
+        if (iui_node_eq(ctx->pointer_capture, ctx->active_text_sel_node)) {
+            ctx->pointer_capture = IUI_NODE_NULL;
+        }
+    }
+
     if (!iui_node_is_null(target)) {
         iui_ev_t up;
         memset(&up, 0, sizeof(up));
@@ -650,11 +783,32 @@ void iui_input_pointer_up(iui_ctx_t *ctx, iui_win_t win, float x, float y, uint8
             iui_event_dispatch(ctx, &clk);
 
             if (ctx->click_streak == 2u) {
+                /* Double-click word selection on selectable text node */
+                uint32_t cidx = 0u;
+                if (iui_node_resolve(ctx, click_target, &cidx) &&
+                    ctx->nodes.kind[cidx] == IUI_NODE_TEXT &&
+                    ctx->nodes.content[cidx].selectable &&
+                    ctx->nodes.content[cidx].text_len > 0u) {
+                    iui_node_content_t *cn = &ctx->nodes.content[cidx];
+                    uint32_t pos = ev_text_node_hit_offset(ctx, cidx, x, y);
+                    if (pos >= cn->text_len) pos = cn->text_len - 1u;
+                    bool w = ev_is_word_ch((uint8_t)cn->text[pos]);
+                    uint32_t lo = pos, hi = pos + 1u;
+                    while (lo > 0u && ev_is_word_ch((uint8_t)cn->text[lo - 1u]) == w && cn->text[lo - 1u] != '\n') lo--;
+                    while (hi < cn->text_len && ev_is_word_ch((uint8_t)cn->text[hi]) == w && cn->text[hi] != '\n') hi++;
+                    iui_node_set_text_selection(ctx, click_target, lo, hi);
+                }
                 clk.type = IUI_EV_DBLCLICK;
                 clk.stop_propagation = false;
                 clk.prevent_default  = false;
                 iui_event_dispatch(ctx, &clk);
             } else if (ctx->click_streak >= 3u) {
+                uint32_t cidx = 0u;
+                if (iui_node_resolve(ctx, click_target, &cidx) &&
+                    ctx->nodes.kind[cidx] == IUI_NODE_TEXT &&
+                    ctx->nodes.content[cidx].selectable) {
+                    iui_node_set_text_selection(ctx, click_target, 0u, ctx->nodes.content[cidx].text_len);
+                }
                 clk.type = IUI_EV_TRIPLECLICK;
                 clk.stop_propagation = false;
                 clk.prevent_default  = false;
@@ -720,17 +874,38 @@ void iui_input_key(iui_ctx_t *ctx, iui_win_t win, uint32_t key, uint32_t mods,
     bool prevented = iui_event_dispatch(ctx, &ev);
 
     if (pressed && !prevented) {
+        if ((mods & IUI_MOD_CTRL) != 0u && iui_node_is_alive(ctx, ctx->active_text_sel_node)) {
+            uint32_t ch = (key >= IUI_KEY_CHAR) ? (key - IUI_KEY_CHAR) : 0u;
+            if (ch >= 'A' && ch <= 'Z') ch = ch - 'A' + 'a';
+            if (ch == 'c') {
+                iui_str_buf_t sb;
+                iui_str_buf_init(&sb, ctx->alloc);
+                if (iui_node_get_selected_text(ctx, ctx->active_text_sel_node, &sb) && sb.len > 0u) {
+                    iui_clipboard_set(ctx, sb.data, sb.len);
+                }
+                iui_str_buf_free(&sb);
+                return;
+            } else if (ch == 'a' && !iui_focus_is_text_input(ctx)) {
+                uint32_t sidx = 0u;
+                if (iui_node_resolve(ctx, ctx->active_text_sel_node, &sidx)) {
+                    iui_node_set_text_selection(ctx, ctx->active_text_sel_node, 0u,
+                                                ctx->nodes.content[sidx].text_len);
+                }
+                return;
+            }
+        }
         if (key == IUI_KEY_TAB) {
             if (mods & IUI_MOD_SHIFT) iui_focus_prev(ctx, win);
             else                      iui_focus_next(ctx, win);
         } else if ((key == IUI_KEY_ENTER || key == IUI_KEY_SPACE) &&
                    iui_node_is_alive(ctx, ctx->focus_node)) {
-            /* Standard WCAG 2.1.1 keyboard activation for focused button/tab/switch */
+            /* Standard WCAG 2.1.1 keyboard activation for focused button/tab/switch/radio/combobox */
             uint32_t fidx = 0u;
             if (iui_node_resolve(ctx, ctx->focus_node, &fidx)) {
                 iui_a11y_role_t role = ctx->nodes.a11y[fidx].role;
                 if (role == IUI_A11Y_ROLE_BUTTON || role == IUI_A11Y_ROLE_TAB ||
                     role == IUI_A11Y_ROLE_SWITCH || role == IUI_A11Y_ROLE_CHECKBOX ||
+                    role == IUI_A11Y_ROLE_RADIO  || role == IUI_A11Y_ROLE_COMBOBOX ||
                     role == IUI_A11Y_ROLE_MENUITEM || role == IUI_A11Y_ROLE_LINK) {
                     iui_ev_t clk;
                     memset(&clk, 0, sizeof(clk));
@@ -765,6 +940,50 @@ void iui_input_text(iui_ctx_t *ctx, iui_win_t win, const char *utf8_text, uint64
     iui_event_dispatch(ctx, &ev);
 }
 
+void iui_input_ime_preedit(iui_ctx_t *ctx, iui_win_t win, const char *utf8_preedit,
+                           uint32_t cursor_byte, uint64_t time_ms) {
+    if (!ctx) return;
+    iui_node_t target = iui_node_is_alive(ctx, ctx->focus_node)
+                      ? ctx->focus_node : iui_win_root(ctx, win);
+    if (iui_node_is_null(target)) return;
+
+    iui_ev_t ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.win        = win;
+    ev.type       = IUI_EV_IME_PREEDIT;
+    ev.target     = target;
+    ev.time_ms    = time_ms;
+    ev.ime_cursor = cursor_byte;
+    if (utf8_preedit && utf8_preedit[0]) {
+        size_t len = strlen(utf8_preedit);
+        if (len >= sizeof(ev.ime_preedit)) len = sizeof(ev.ime_preedit) - 1u;
+        memcpy(ev.ime_preedit, utf8_preedit, len);
+        ev.ime_preedit[len] = '\0';
+    }
+    iui_event_dispatch(ctx, &ev);
+}
+
+void iui_clipboard_set(iui_ctx_t *ctx, const char *utf8, size_t len) {
+    if (!ctx || !utf8) return;
+    iui_str_buf_set(&ctx->clipboard_buf, utf8, len);
+    if (ctx->has_backend && ctx->backend.clipboard_set) {
+        (void)ctx->backend.clipboard_set(ctx->backend.ud, utf8, len);
+    }
+}
+
+bool iui_clipboard_get(iui_ctx_t *ctx, iui_str_buf_t *out) {
+    if (!ctx || !out) return false;
+    if (ctx->has_backend && ctx->backend.clipboard_get) {
+        if (ctx->backend.clipboard_get(ctx->backend.ud, out) && out->len > 0u) {
+            return true;
+        }
+    }
+    if (ctx->clipboard_buf.len > 0u) {
+        return iui_str_buf_set(out, ctx->clipboard_buf.data, ctx->clipboard_buf.len);
+    }
+    return false;
+}
+
 /* ==================== Pointer Capture, Hover & Drag API ==================== */
 
 void iui_pointer_capture(iui_ctx_t *ctx, iui_node_t node) {
@@ -782,6 +1001,28 @@ iui_node_t iui_pointer_captured_node(const iui_ctx_t *ctx) {
 iui_node_t iui_hovered_node(const iui_ctx_t *ctx) {
     if (!ctx || ctx->hover_chain_len == 0u) return IUI_NODE_NULL;
     return ctx->hover_chain[ctx->hover_chain_len - 1u];
+}
+
+iui_cursor_t iui_node_effective_cursor(const iui_ctx_t *ctx, iui_node_t node) {
+    if (!ctx) return IUI_CURSOR_DEFAULT;
+    iui_node_t cur = node;
+    while (!iui_node_is_null(cur)) {
+        uint32_t idx = 0u;
+        if (!iui_node_resolve(ctx, cur, &idx)) break;
+        iui_cursor_t c = ctx->nodes.style[idx].cursor;
+        if (c != IUI_CURSOR_INHERIT) return c;
+        cur = iui_node_parent(ctx, cur);
+    }
+    return IUI_CURSOR_DEFAULT;
+}
+
+iui_cursor_t iui_effective_cursor(const iui_ctx_t *ctx) {
+    if (!ctx) return IUI_CURSOR_DEFAULT;
+    if (ctx->drag_active) return IUI_CURSOR_GRABBING;
+    if (!iui_node_is_null(ctx->pointer_capture) && iui_node_is_alive(ctx, ctx->pointer_capture)) {
+        return iui_node_effective_cursor(ctx, ctx->pointer_capture);
+    }
+    return iui_node_effective_cursor(ctx, iui_hovered_node(ctx));
 }
 
 void iui_node_set_draggable(iui_ctx_t *ctx, iui_node_t node, bool draggable,
@@ -842,6 +1083,13 @@ iui_node_t iui_focus_get(const iui_ctx_t *ctx) {
 
 bool iui_focus_is_keyboard_mode(const iui_ctx_t *ctx) {
     return ctx ? ctx->keyboard_mode : false;
+}
+
+bool iui_focus_is_text_input(const iui_ctx_t *ctx) {
+    if (!ctx) return false;
+    uint32_t idx = 0u;
+    if (!iui_node_resolve(ctx, ctx->focus_node, &idx)) return false;
+    return ctx->nodes.a11y[idx].role == IUI_A11Y_ROLE_TEXTBOX;
 }
 
 static void iui_collect_focusables(const iui_ctx_t *ctx, uint32_t idx,

@@ -36,7 +36,12 @@ typedef enum {
     IUI_A11Y_ROLE_TOOLBAR,
     IUI_A11Y_ROLE_TABLE,
     IUI_A11Y_ROLE_ROW,
-    IUI_A11Y_ROLE_CELL
+    IUI_A11Y_ROLE_CELL,
+    IUI_A11Y_ROLE_TREE,
+    IUI_A11Y_ROLE_TREEITEM,
+    IUI_A11Y_ROLE_COMBOBOX,
+    IUI_A11Y_ROLE_TOOLTIP,
+    IUI_A11Y_ROLE_SEPARATOR
 } iui_a11y_role_t;
 
 /* Semantic state flags */
@@ -129,8 +134,9 @@ bool iui_audit_window(const iui_ctx_t *ctx, iui_win_t win, iui_audit_report_t *r
 const char *iui_audit_code_name(iui_audit_code_t code);
 
 /* Pure-C11 JSON serializers (--audit-json & --dump-tree) */
-bool iui_audit_write_json(const iui_audit_report_t *rep, iui_str_buf_t *out);
-bool iui_a11y_dump_json(const iui_ctx_t *ctx, iui_win_t win, iui_str_buf_t *out);
+bool       iui_audit_write_json(const iui_audit_report_t *rep, iui_str_buf_t *out);
+bool       iui_a11y_dump_json(const iui_ctx_t *ctx, iui_win_t win, iui_str_buf_t *out);
+iui_node_t iui_a11y_find_by_label(const iui_ctx_t *ctx, iui_win_t win, const char *label_substr);
 
 #ifdef __cplusplus
 }

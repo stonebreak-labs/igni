@@ -110,13 +110,16 @@ typedef struct {
     iui_rgba_t      fg_color;
     bool            wrap;
     bool            monospace;
+    bool            selectable;
 } iui_text_t;
 
 typedef enum {
     IUI_BTN_SURFACE = 0,
     IUI_BTN_SOLID,
+    IUI_BTN_TINTED,
     IUI_BTN_GHOST,
-    IUI_BTN_OUTLINE
+    IUI_BTN_OUTLINE,
+    IUI_BTN_DANGER
 } iui_btn_variant_t;
 
 typedef struct {
@@ -191,6 +194,12 @@ void       iui_builder_switch_end(iui_ctx_t *ctx);
     for (iui_ctx_t *_iui_ctx = (iui_builder_mount_begin((ctx), (root)), (ctx)); \
          _iui_ctx != NULL; \
          iui_builder_mount_end(_iui_ctx), _iui_ctx = NULL)
+
+/* Mount children into an existing node inside an active IUI_MOUNT scope (zero -Wshadow) */
+#define IUI_INTO(node) \
+    for (int IUI_PP_CAT(_iui_i_, __LINE__) = (iui_builder_push(_iui_ctx, (node)), 0); \
+         IUI_PP_CAT(_iui_i_, __LINE__) == 0; \
+         iui_builder_pop(_iui_ctx), IUI_PP_CAT(_iui_i_, __LINE__) = 1)
 
 #define IUI_CONTAINER_SCOPE_(fn, ...) \
     for (int IUI_PP_CAT(_iui_c_, __LINE__) = (iui_builder_push(_iui_ctx, (fn)(_iui_ctx, (__VA_ARGS__))), 0); \

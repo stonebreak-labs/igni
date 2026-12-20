@@ -1,69 +1,66 @@
 #include <igniteui/igniteui.h>
-#include <stdio.h>
+#include <igniteui/backends/wayland/iui_wayland.h>
 
 typedef struct {
-    int   count;
-    float energy;
-    bool  turbo;
+    iui_sig_t        count;
+    iui_sig_t        energy;
+    iui_sig_t        turbo;
+    iui_sig_t        status_txt;
+    iui_toast_mgr_t *toasts;
 } hello_state_t;
 
-static void on_init(iui_app_t *app) {
-    iui_palette_add_cmd(&app->palette, 1, "Action", "Increment counter", "+", false);
-    iui_palette_add_cmd(&app->palette, 2, "Theme",  "Toggle Dark / Light", "T", false);
-    iui_palette_add_cmd(&app->palette, 3, "Tools",  "Toggle Element Inspector", "Ctrl+Shift+I", false);
+static void compute_status(iui_ctx_t *ctx, iui_str_buf_t *out, void *ud) {
+    hello_state_t *s = (hello_state_t *)ud;
+    iui_str_fmt(out, "Clicks: %d  |  Energy: %d%%  |  %s",
+                (int)iui_sig_get_i32(ctx, s->count),
+                (int)(iui_sig_get_f32(ctx, s->energy) * 100.0f),
+                iui_sig_get_bool(ctx, s->turbo) ? "144Hz Springs" : "Calm");
 }
 
-static void on_palette(iui_app_t *app, uint32_t cmd) {
-    hello_state_t *st = (hello_state_t *)app->desc.user_data;
-    if (cmd == 1) { st->count++; iui_app_toast(app, "Counter incremented", 1400.0); }
-    else if (cmd == 2) { iui_app_set_dark(app, !app->theme.is_dark); }
-    else if (cmd == 3) { app->ui.inspector.enabled = !app->ui.inspector.enabled; }
+static void on_inc(iui_ev_t *ev, void *ud) {
+    hello_state_t *s = (hello_state_t *)ud;
+    iui_sig_set_i32(ev->ctx, s->count, iui_sig_get_i32(ev->ctx, s->count) + 1);
+    iui_toast_push(s->toasts, "Counter incremented!", IUI_TONE_SUCCESS, 1600u);
 }
 
-static void on_frame(iui_app_t *app, iui_ctx_t *ctx, float w, float h) {
-    hello_state_t *st = (hello_state_t *)app->desc.user_data;
-    const iui_tokens_t *tok = ctx->tok;
-    const iui_theme_t *th = ctx->theme;
-    uint16_t pad = (uint16_t)tok->space_lg;
-    float col_w = fminf(w - tok->space_lg * 2.0f, iui_rem(tok, 34.0f));
+static void on_theme(iui_ev_t *ev, void *ud) {
+    (void)ud;
+    iui_theme_toggle(ev->ctx);
+}
 
-    CLAY(CLAY_ID("HelloRoot"), {
-        .layout = {
-            .sizing = { CLAY_SIZING_FIXED(w), CLAY_SIZING_FIXED(h) },
-            .layoutDirection = CLAY_TOP_TO_BOTTOM,
-            .padding = { pad, pad, pad, pad },
-            .childAlignment = { .x = CLAY_ALIGN_X_CENTER, .y = CLAY_ALIGN_Y_CENTER },
-        },
-        .backgroundColor = iui_clay_color(tok->surface_base),
-    }) {
-        IUI_CARD(ctx, CLAY_ID("HelloCard"), &(iui_card_opts_t){
-            .variant = IUI_CARD_ELEVATED, .tone = IUI_TONE_ACCENT,
-            .title = "IGNITE UI", .badge = "Pure C11 + SDF", .badge_tone = IUI_TONE_ACCENT,
-            .fixed_w_only = true, .width_px = col_w,
+static void mount_hello(iui_ctx_t *ctx, iui_win_t win, void *ud) {
+    hello_state_t *s = (hello_state_t *)ud;
+    s->count      = iui_sig_i32(ctx, 1);
+    s->energy     = iui_sig_f32(ctx, 0.72f);
+    s->turbo      = iui_sig_bool(ctx, true);
+    s->status_txt = iui_memo_str(ctx, compute_status, s);
+    s->toasts     = iui_toast_mgr_create(ctx, win);
+    (void)iui_inspector_create(ctx, win);
+
+    IUI_MOUNT(ctx, iui_win_root(ctx, win)) {
+        IUI_BOX(&(iui_box_t){
+            .layout = { .fill = true, .align_x = IUI_CENTER, .align_y = IUI_CENTER, .pad = iui_pad_rem(1.0f) },
+            .style  = { .bg_tok = IUI_TOK_SURFACE_BASE },
+            .role   = IUI_A11Y_ROLE_REGION, .a11y_label = "Ignite UI Hello App",
         }) {
-            Clay_String msg = iui_fmt(ctx->arena, "Clicks: %d  |  Energy: %d%%",
-                                      st->count, (int)(st->energy * 100.0f));
-            CLAY_TEXT(msg, CLAY_TEXT_CONFIG({
-                .fontId = IUI_FONT_BOLD, .fontSize = th->fs_title,
-                .textColor = iui_clay_color(tok->fg_primary),
-            }));
-            iui_slider_opts_t so = { .min = 0.0f, .max = 1.0f, .label = "Energy", .tone = IUI_TONE_ACCENT };
-            iui_w_slider_h(ctx, CLAY_ID("HelloEnergy"), &st->energy, &so);
-            iui_check_opts_t sw = { .sublabel = "144Hz spring physics enabled", .grow_x = true };
-            iui_w_switch(ctx, CLAY_ID("HelloTurbo"), "Turbo Mode", &st->turbo, &sw);
-            CLAY_AUTO_ID({
-                .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) },
-                            .layoutDirection = CLAY_LEFT_TO_RIGHT, .childGap = (uint16_t)tok->space_sm },
+            IUI_CARD(&(iui_card_t){
+                .title = "Ignite UI v1.0", .badge = "Pure C11 DOD",
+                .max_w = iui_rem(32.0f), .elev = IUI_ELEV_2, .backdrop_blur = 14.0f,
             }) {
-                if (iui_w_button(ctx, CLAY_ID("BtnInc"), NULL, iui_str("Increment"),
-                                 IUI_BTN_SOLID, false, true, "Increment counter")) {
-                    st->count++;
-                    iui_app_toast(app, "Incremented!", 1200.0);
-                }
-                if (iui_w_button(ctx, CLAY_ID("BtnTheme"), NULL,
-                                 iui_str(th->is_dark ? "Light" : "Dark"),
-                                 IUI_BTN_SURFACE, false, false, "Toggle Dark / Light")) {
-                    iui_app_set_dark(app, !th->is_dark);
+                IUI_TEXT_BIND(s->status_txt, &(iui_text_t){ .role = IUI_TYPE_H3, .wrap = true, .selectable = true });
+                IUI_SLIDER(&(iui_slider_t){ .label = "Energy", .value = s->energy });
+                IUI_TOGGLE_SWITCH(&(iui_switch_t){
+                    .label = "Turbo Springs", .sublabel = "144Hz GPU transform animations", .checked = s->turbo,
+                });
+                IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.55f), .wrap = true }) {
+                    IUI_BUTTON(&(iui_btn_t){
+                        .label = "Increment", .icon = IUI_ICON_PLUS,
+                        .variant = IUI_BTN_SOLID, .on_click = on_inc, .ud = s,
+                    });
+                    IUI_BUTTON(&(iui_btn_t){
+                        .label = "Toggle Theme", .icon = IUI_ICON_SUN_MOON,
+                        .variant = IUI_BTN_SURFACE, .on_click = on_theme,
+                    });
                 }
             }
         }
@@ -71,15 +68,14 @@ static void on_frame(iui_app_t *app, iui_ctx_t *ctx, float w, float h) {
 }
 
 int main(int argc, char **argv) {
-    hello_state_t st = { .count = 1, .energy = 0.72f, .turbo = true };
-    iui_app_desc_t desc = {
-        .title = "Ignite UI — Hello App",
-        .app_id = "ignite-ui-hello",
-        .width = 560, .height = 420,
-        .user_data = &st,
-        .on_init = on_init,
-        .on_frame = on_frame,
-        .on_palette_cmd = on_palette,
+    hello_state_t st = { 0 };
+    iui_wl_app_desc_t desc = {
+        .title     = "Ignite UI v1.0 — Hello App",
+        .app_id    = "ignite-ui-hello",
+        .default_w = 560.0f,
+        .default_h = 440.0f,
+        .on_mount  = mount_hello,
+        .ud        = &st,
     };
-    return iui_app_run(&desc, argc, argv);
+    return iui_wl_app_run(&desc, argc, argv);
 }

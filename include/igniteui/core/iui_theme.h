@@ -69,6 +69,8 @@ typedef struct {
     iui_rgba_t success_fg;
     iui_rgba_t warning_fg;
     iui_rgba_t danger_fg;
+    iui_rgba_t danger_bg;
+    iui_rgba_t danger_on;
     iui_rgba_t focus_ring;
 
     /* Spatial rhythm & target tokens (px, derived from rem_px) */

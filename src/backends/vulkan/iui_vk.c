@@ -1057,6 +1057,41 @@ static void vk_emit_shaped_run(iui_vk_t *v, iui_text_atlas_t *atlas,
     if (out_adv_phys) *out_adv_phys = adv;
 }
 
+static void vk_emit_span_segment(iui_vk_t *v, iui_text_atlas_t *atlas, uint16_t slot,
+                                 float fpx, float scale, float base_x_phys, float max_x,
+                                 float line_h_phys, bool wrap, iui_rgba_t col, bool stem_dark,
+                                 bool underline, const float clip[4], vk_mat2d_t mat, float opacity,
+                                 const char *txt, uint32_t s0, uint32_t s1,
+                                 float *pen_x, float *pen_y) {
+    uint32_t p = s0;
+    while (p < s1) {
+        uint32_t nl = p;
+        while (nl < s1 && txt[nl] != '\n') nl++;
+        uint32_t seg_end = nl;
+        if (seg_end > p && txt[seg_end - 1u] == '\r') seg_end--;
+        if (seg_end > p) {
+            float w_est = iui_text_atlas_measure_run(atlas, slot, fpx, scale,
+                                                     txt + p, seg_end - p) * scale;
+            if (wrap && *pen_x > base_x_phys + 1.0f && *pen_x + w_est > max_x + 2.0f) {
+                *pen_x = base_x_phys;
+                *pen_y += line_h_phys;
+            }
+            float adv = 0.0f;
+            vk_emit_shaped_run(v, atlas, slot, fpx, scale, *pen_x, *pen_y,
+                               col, stem_dark, underline, clip, mat, opacity,
+                               txt + p, seg_end - p, &adv);
+            *pen_x += adv;
+        }
+        if (nl < s1 && txt[nl] == '\n') {
+            *pen_x = base_x_phys;
+            *pen_y += line_h_phys;
+            p = nl + 1u;
+        } else {
+            p = nl;
+        }
+    }
+}
+
 static void vk_emit_text_cmd(iui_vk_t *v, const iui_render_plan_t *plan, const iui_render_cmd_t *cmd,
                              float scale, bool is_dark, const float clip[4], vk_mat2d_t mat, float opacity) {
     iui_text_atlas_t *atlas = v->text_atlas;
@@ -1064,30 +1099,32 @@ static void vk_emit_text_cmd(iui_vk_t *v, const iui_render_plan_t *plan, const i
     const char *txt = plan->text_arena + cmd->text_offset;
     uint32_t len = cmd->text_len;
     float fpx = cmd->font_px > 1.0f ? cmd->font_px : 14.0f;
-    float line_h_phys = ceilf(fpx * 1.38f) * scale;
+    float line_h_phys = roundf(ceilf(fpx * 1.38f) * scale);
     float ascent_phys = roundf(fpx * 0.96f * scale);
+    bool is_axis_aligned = (fabsf(mat.b) < 1e-4f && fabsf(mat.c) < 1e-4f &&
+                            fabsf(mat.a - 1.0f) < 1e-4f && fabsf(mat.d - 1.0f) < 1e-4f);
+    float base_x_phys = is_axis_aligned ? roundf(cmd->rect.x * scale) : (cmd->rect.x * scale);
+    float base_y_phys = is_axis_aligned ? roundf(cmd->rect.y * scale) : (cmd->rect.y * scale);
     bool stem_dark = is_dark && (cmd->color.r * 0.2126f + cmd->color.g * 0.7152f + cmd->color.b * 0.0722f > 0.35f);
 
-    /* Multi-span rich text path */
+    /* Multi-span rich text path (splits cleanly on '\n' with zero tofu glyphs) */
     if (cmd->span_count > 0u && plan->spans) {
         const iui_text_span_t *spans = plan->spans + cmd->span_offset;
-        float pen_x = cmd->rect.x * scale;
-        float pen_y = cmd->rect.y * scale + ascent_phys;
-        float max_x = (cmd->rect.x + cmd->rect.w) * scale;
+        float pen_x = base_x_phys;
+        float pen_y = base_y_phys + ascent_phys;
+        float max_x = base_x_phys + cmd->rect.w * scale;
         uint32_t cursor = 0u;
+        uint16_t base_slot = iui_text_atlas_slot(cmd->monospace, cmd->font_weight);
 
         for (uint32_t si = 0u; si <= cmd->span_count; si++) {
             uint32_t gap_end = (si < cmd->span_count) ? spans[si].start : len;
             if (gap_end > len) gap_end = len;
 
-            /* Emit any unstyled text before this span */
+            /* Emit any unstyled text before this span (splitting on '\n') */
             if (gap_end > cursor) {
-                uint16_t base_slot = iui_text_atlas_slot(cmd->monospace, cmd->font_weight);
-                float adv = 0.0f;
-                vk_emit_shaped_run(v, atlas, base_slot, fpx, scale, pen_x, pen_y,
-                                   cmd->color, stem_dark, false, clip, mat, opacity,
-                                   txt + cursor, gap_end - cursor, &adv);
-                pen_x += adv;
+                vk_emit_span_segment(v, atlas, base_slot, fpx, scale, base_x_phys, max_x,
+                                     line_h_phys, cmd->wrap, cmd->color, stem_dark, false,
+                                     clip, mat, opacity, txt, cursor, gap_end, &pen_x, &pen_y);
                 cursor = gap_end;
             }
             if (si < cmd->span_count) {
@@ -1100,16 +1137,9 @@ static void vk_emit_text_cmd(iui_vk_t *v, const iui_render_plan_t *plan, const i
                     uint16_t slot = iui_text_atlas_slot(mono, wt);
                     iui_rgba_t scol = (sp->fg_color.a > 1e-4f) ? sp->fg_color : cmd->color;
                     bool s_dark = is_dark && (scol.r * 0.2126f + scol.g * 0.7152f + scol.b * 0.0722f > 0.35f);
-                    float w_est = iui_text_atlas_measure_run(atlas, slot, fpx, scale, txt + s0, s1 - s0) * scale;
-                    if (cmd->wrap && pen_x > cmd->rect.x * scale + 1.0f && pen_x + w_est > max_x + 2.0f) {
-                        pen_x = cmd->rect.x * scale;
-                        pen_y += line_h_phys;
-                    }
-                    float adv = 0.0f;
-                    vk_emit_shaped_run(v, atlas, slot, fpx, scale, pen_x, pen_y,
-                                       scol, s_dark, sp->underline, clip, mat, opacity,
-                                       txt + s0, s1 - s0, &adv);
-                    pen_x += adv;
+                    vk_emit_span_segment(v, atlas, slot, fpx, scale, base_x_phys, max_x,
+                                         line_h_phys, cmd->wrap, scol, s_dark, sp->underline,
+                                         clip, mat, opacity, txt, s0, s1, &pen_x, &pen_y);
                     cursor = s1;
                 }
             }
@@ -1122,7 +1152,7 @@ static void vk_emit_text_cmd(iui_vk_t *v, const iui_render_plan_t *plan, const i
     float max_w_log = cmd->rect.w > 1.0f ? cmd->rect.w : 1e6f;
     float space_w_log = iui_text_atlas_measure_run(atlas, slot, fpx, scale, " ", 1u);
 
-    float line_y = cmd->rect.y * scale + ascent_phys;
+    float line_y = base_y_phys + ascent_phys;
     size_t i = 0u;
     while (i < len) {
         if (txt[i] == '\n') {
@@ -1133,7 +1163,7 @@ static void vk_emit_text_cmd(iui_vk_t *v, const iui_render_plan_t *plan, const i
         if (!cmd->wrap) {
             size_t ls = i;
             while (i < len && txt[i] != '\n') i++;
-            vk_emit_shaped_run(v, atlas, slot, fpx, scale, cmd->rect.x * scale, line_y,
+            vk_emit_shaped_run(v, atlas, slot, fpx, scale, base_x_phys, line_y,
                                cmd->color, stem_dark, false, clip, mat, opacity,
                                txt + ls, i - ls, NULL);
             if (i < len && txt[i] == '\n') { line_y += line_h_phys; i++; }
@@ -1161,7 +1191,7 @@ static void vk_emit_text_cmd(iui_vk_t *v, const iui_render_plan_t *plan, const i
             }
         }
         if (le > ls) {
-            vk_emit_shaped_run(v, atlas, slot, fpx, scale, cmd->rect.x * scale, line_y,
+            vk_emit_shaped_run(v, atlas, slot, fpx, scale, base_x_phys, line_y,
                                cmd->color, stem_dark, false, clip, mat, opacity,
                                txt + ls, le - ls, NULL);
         }
@@ -1282,8 +1312,20 @@ static void vk_flatten_render_plan(iui_vk_t *v, const iui_render_plan_t *plan,
             case IUI_CMD_RECT: {
                 iui_gpu_quad_t q;
                 memset(&q, 0, sizeof(q));
-                q.rect[0] = c->rect.x * scale; q.rect[1] = c->rect.y * scale;
-                q.rect[2] = c->rect.w * scale; q.rect[3] = c->rect.h * scale;
+                bool is_axis = (fabsf(mat.b) < 1e-4f && fabsf(mat.c) < 1e-4f &&
+                                fabsf(mat.a - 1.0f) < 1e-4f && fabsf(mat.d - 1.0f) < 1e-4f);
+                if (is_axis) {
+                    float rx0 = roundf(c->rect.x * scale);
+                    float ry0 = roundf(c->rect.y * scale);
+                    float rx1 = roundf((c->rect.x + c->rect.w) * scale);
+                    float ry1 = roundf((c->rect.y + c->rect.h) * scale);
+                    q.rect[0] = rx0; q.rect[1] = ry0;
+                    q.rect[2] = fmaxf(1.0f, rx1 - rx0);
+                    q.rect[3] = fmaxf(1.0f, ry1 - ry0);
+                } else {
+                    q.rect[0] = c->rect.x * scale; q.rect[1] = c->rect.y * scale;
+                    q.rect[2] = c->rect.w * scale; q.rect[3] = c->rect.h * scale;
+                }
                 q.fill_rgba[0] = c->color.r; q.fill_rgba[1] = c->color.g;
                 q.fill_rgba[2] = c->color.b; q.fill_rgba[3] = c->color.a;
                 q.border_rgba[0] = c->border_color.r; q.border_rgba[1] = c->border_color.g;
@@ -1292,7 +1334,9 @@ static void vk_flatten_render_plan(iui_vk_t *v, const iui_render_plan_t *plan,
                 q.radii[2] = c->radius.br * scale; q.radii[3] = c->radius.bl * scale;
                 memcpy(q.clip_rect, clip, sizeof(q.clip_rect));
                 q.params[0] = 0.0f; /* kind = rounded rect */
-                q.params[1] = c->border_w * scale;
+                q.params[1] = (is_axis && c->border_w > 0.01f)
+                            ? fmaxf(1.0f, roundf(c->border_w * scale))
+                            : (c->border_w * scale);
                 q.params[2] = (float)c->bg_kind;
                 q.params[3] = c->grad_angle_deg * (3.14159265358979323846f / 180.0f);
                 q.xform_mat[0] = mat.a; q.xform_mat[1] = mat.b; q.xform_mat[2] = mat.c; q.xform_mat[3] = mat.d;

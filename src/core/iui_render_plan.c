@@ -1,5 +1,6 @@
 #include "iui_internal.h"
 
+#include <math.h>
 #include <string.h>
 
 void iui_render_plan_init(iui_render_plan_t *plan, iui_alloc_t alloc) {
@@ -195,12 +196,86 @@ static void iui_compile_node(iui_ctx_t *ctx, uint32_t idx, iui_render_plan_t *pl
 
     /* 5. Leaf Content Primitives */
     if (n->kind[idx] == IUI_NODE_TEXT && cn->text_len > 0u) {
+        float fpx = iui_tok_font_px(&ctx->tokens, cn->type_role);
+        bool mono = cn->monospace || (cn->type_role == IUI_TYPE_CODE);
+
+        /* Emit translucent selection highlight rects behind selectable text (0 layout passes!) */
+        if (cn->sel_anchor != cn->sel_cursor) {
+            uint32_t a = cn->sel_anchor <= cn->text_len ? cn->sel_anchor : cn->text_len;
+            uint32_t b = cn->sel_cursor <= cn->text_len ? cn->sel_cursor : cn->text_len;
+            uint32_t slo = a < b ? a : b;
+            uint32_t shi = a < b ? b : a;
+            float line_h = ceilf(fpx * 1.38f);
+            float max_w = lo->rect.w > 1.0f ? lo->rect.w : 1e6f;
+            float space_w = ctx->measure_text
+                          ? ctx->measure_text(" ", 1u, fpx, mono, false, 1e6f, ctx->measure_text_ud).x
+                          : (fpx * (mono ? 0.60f : 0.56f));
+            iui_rgba_t sel_col = iui_rgba_a(ctx->tokens.accent, ctx->tokens.is_dark ? 0.34f : 0.26f);
+
+            float ly = lo->rect.y;
+            uint32_t i = 0u;
+            while (i < cn->text_len) {
+                uint32_t ls = i, le = i;
+                if (cn->text[i] == '\n') {
+                    i++;
+                } else if (!cn->wrap) {
+                    while (i < cn->text_len && cn->text[i] != '\n') i++;
+                    le = i;
+                    if (i < cn->text_len && cn->text[i] == '\n') i++;
+                } else {
+                    float cur_w = 0.0f;
+                    while (i < cn->text_len && cn->text[i] != '\n') {
+                        uint32_t ws = i;
+                        while (i < cn->text_len && cn->text[i] != ' ' && cn->text[i] != '\n') i++;
+                        uint32_t wl = i - ws;
+                        float ww = 0.0f;
+                        if (wl > 0u) {
+                            ww = ctx->measure_text
+                               ? ctx->measure_text(cn->text + ws, wl, fpx, mono, false, 1e6f, ctx->measure_text_ud).x
+                               : ((float)wl * fpx * (mono ? 0.60f : 0.56f));
+                        }
+                        if (cur_w > 0.0f && cur_w + ww > max_w + 1.5f) { i = ws; break; }
+                        cur_w += ww;
+                        le = i;
+                        if (i < cn->text_len && cn->text[i] == ' ') { cur_w += space_w; i++; }
+                    }
+                    if (i < cn->text_len && cn->text[i] == '\n') i++;
+                }
+
+                if (shi > ls && slo < le) {
+                    uint32_t r0 = slo > ls ? (slo - ls) : 0u;
+                    uint32_t r1 = shi < le ? (shi - ls) : (le - ls);
+                    float x0 = 0.0f, x1 = 0.0f;
+                    if (r0 > 0u) {
+                        x0 = ctx->measure_text
+                           ? ctx->measure_text(cn->text + ls, r0, fpx, mono, false, 1e6f, ctx->measure_text_ud).x
+                           : ((float)r0 * fpx * (mono ? 0.60f : 0.56f));
+                    }
+                    if (r1 > 0u) {
+                        x1 = ctx->measure_text
+                           ? ctx->measure_text(cn->text + ls, r1, fpx, mono, false, 1e6f, ctx->measure_text_ud).x
+                           : ((float)r1 * fpx * (mono ? 0.60f : 0.56f));
+                    }
+                    if (x1 > x0 + 0.5f) {
+                        iui_render_cmd_t *sc = iui_plan_push_cmd(plan, IUI_CMD_RECT, h);
+                        if (sc) {
+                            sc->rect    = (iui_rect_t){ lo->rect.x + x0, ly, x1 - x0, line_h };
+                            sc->radius  = iui_radii_all(3.0f);
+                            sc->bg_kind = IUI_BG_SOLID;
+                            sc->color   = sel_col;
+                        }
+                    }
+                }
+                ly += line_h;
+            }
+        }
+
         iui_render_cmd_t *tc = iui_plan_push_cmd(plan, IUI_CMD_TEXT, h);
         if (tc) {
             tc->rect        = lo->rect;
             tc->color       = (cn->fg_tok != IUI_TOK_NONE)
                             ? iui_tok_color(&ctx->tokens, cn->fg_tok) : cn->fg_color;
-            tc->font_px     = iui_tok_font_px(&ctx->tokens, cn->type_role);
+            tc->font_px     = fpx;
             switch (cn->type_role) {
                 case IUI_TYPE_DISPLAY:
                 case IUI_TYPE_H1:      tc->font_weight = 3u; break; /* Bold 700 */
@@ -208,7 +283,7 @@ static void iui_compile_node(iui_ctx_t *ctx, uint32_t idx, iui_render_plan_t *pl
                 case IUI_TYPE_H3:      tc->font_weight = 1u; break; /* Medium 500 */
                 default:               tc->font_weight = 0u; break; /* Regular 400 */
             }
-            tc->monospace   = cn->monospace || (cn->type_role == IUI_TYPE_CODE);
+            tc->monospace   = mono;
             tc->wrap        = cn->wrap;
             tc->text_offset = iui_plan_copy_text(plan, cn->text, cn->text_len);
             tc->text_len    = cn->text_len;
@@ -256,14 +331,18 @@ static void iui_compile_node(iui_ctx_t *ctx, uint32_t idx, iui_render_plan_t *pl
             vc->path_count     = cn->path_count;
             vc->vec_vtx_offset = plan->vec_mesh.vtx_count;
             vc->vec_idx_offset = plan->vec_mesh.idx_count;
+            float sx = (cn->vec_viewbox_w > 1e-4f && lo->rect.w > 1e-4f)
+                     ? (lo->rect.w / cn->vec_viewbox_w) : 1.0f;
+            float sy = (cn->vec_viewbox_h > 1e-4f && lo->rect.h > 1e-4f)
+                     ? (lo->rect.h / cn->vec_viewbox_h) : 1.0f;
             if (cn->vec_fill.a > 1e-4f) {
                 (void)iui_vec_tessellate_fill(cn->path_cmds, cn->path_count,
-                                              lo->rect.x, lo->rect.y, 1.0f, 1.0f,
+                                              lo->rect.x, lo->rect.y, sx, sy,
                                               cn->vec_fill, 0.9f, &plan->vec_mesh);
             }
             if (cn->vec_stroke.a > 1e-4f && cn->vec_stroke_w > 0.0f) {
                 (void)iui_vec_tessellate_stroke(cn->path_cmds, cn->path_count,
-                                                lo->rect.x, lo->rect.y, 1.0f, 1.0f,
+                                                lo->rect.x, lo->rect.y, sx, sy,
                                                 cn->vec_stroke_w, cn->vec_stroke,
                                                 0.9f, &plan->vec_mesh);
             }

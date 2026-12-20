@@ -37,7 +37,10 @@ CORE_HEADERS := \
 	include/igniteui/core/iui_vector.h \
 	include/igniteui/core/iui_render_plan.h \
 	include/igniteui/core/iui_backend.h \
-	include/igniteui/core/iui_builder.h
+	include/igniteui/core/iui_builder.h \
+	include/igniteui/core/iui_doc.h \
+	include/igniteui/core/iui_components.h \
+	include/igniteui/core/iui_workbench.h
 
 CORE_INTERNAL := src/core/iui_internal.h
 
@@ -53,7 +56,9 @@ CORE_SRCS := \
 	src/core/iui_a11y.c \
 	src/core/iui_vector.c \
 	src/core/iui_render_plan.c \
-	src/core/iui_builder.c
+	src/core/iui_builder.c \
+	src/core/iui_doc.c \
+	src/core/iui_components.c
 
 CORE_OBJS := \
 	$(BUILD_DIR)/iui_types.o \
@@ -67,15 +72,19 @@ CORE_OBJS := \
 	$(BUILD_DIR)/iui_a11y.o \
 	$(BUILD_DIR)/iui_vector.o \
 	$(BUILD_DIR)/iui_render_plan.o \
-	$(BUILD_DIR)/iui_builder.o
+	$(BUILD_DIR)/iui_builder.o \
+	$(BUILD_DIR)/iui_doc.o \
+	$(BUILD_DIR)/iui_components.o
 
 WASM_CORE_CFLAGS := --target=wasm32 -std=c11 -Os -nostdlib -fno-builtin -ffreestanding \
                     -Wall -Wextra -Werror -Wshadow -Wstrict-prototypes \
                     -Isrc/backends/wasm/wasm_libc -Iinclude -Iinclude/igniteui/core
 
-.PHONY: all core core-musl core-wasm test-m1 bench-m1 check-m1 m2 test-m2 wasm-m2 clean
+.PHONY: all core core-musl core-wasm tools examples wasm wasm-m2 wasm-m3 \
+        test-m1 bench-m1 check-m1 m2 test-m2 test-m3 test-m3-unit test-m3-journeys \
+        check clean
 
-all: core
+all: core tools examples
 
 core: $(CORE_LIB)
 
@@ -99,11 +108,17 @@ $(MUSL_CORE_OBJ): src/core/iui_core_unity.c $(CORE_SRCS) $(CORE_HEADERS) $(CORE_
 # ── M1: Freestanding wasm32 Core Build + Link (rust-lld / wasm-ld) ──────────
 core-wasm: $(WASM_CORE_OUT)
 
-$(WASM_CORE_OUT): src/core/iui_core_unity.c $(CORE_SRCS) $(CORE_HEADERS) $(CORE_INTERNAL) \
-                  src/backends/wasm/wasm_libc.c tests/wasm_core_smoke.c | $(BUILD_DIR)
+$(BUILD_DIR)/wasm_libc.o: src/backends/wasm/wasm_libc.c | $(BUILD_DIR)
+	$(CLANG) $(WASM_CORE_CFLAGS) -c $< -o $@
+
+$(BUILD_DIR)/wasm_core_unity.o: src/core/iui_core_unity.c $(CORE_SRCS) $(CORE_HEADERS) $(CORE_INTERNAL) | $(BUILD_DIR)
+	$(CLANG) $(WASM_CORE_CFLAGS) -c $< -o $@
+
+$(BUILD_DIR)/wasm_backend.o: src/backends/wasm/iui_wasm.c include/igniteui/backends/wasm/iui_wasm.h $(CORE_HEADERS) | $(BUILD_DIR)
+	$(CLANG) $(WASM_CORE_CFLAGS) -c $< -o $@
+
+$(WASM_CORE_OUT): $(BUILD_DIR)/wasm_libc.o $(BUILD_DIR)/wasm_core_unity.o tests/wasm_core_smoke.c | $(BUILD_DIR)
 	@test -n "$(WASM_LD)" || { echo "ERROR: wasm-ld / rust-lld not found"; exit 1; }
-	$(CLANG) $(WASM_CORE_CFLAGS) -c src/backends/wasm/wasm_libc.c -o $(BUILD_DIR)/wasm_libc.o
-	$(CLANG) $(WASM_CORE_CFLAGS) -c src/core/iui_core_unity.c -o $(BUILD_DIR)/wasm_core_unity.o
 	$(CLANG) $(WASM_CORE_CFLAGS) -c tests/wasm_core_smoke.c -o $(BUILD_DIR)/wasm_core_smoke.o
 	$(WASM_LD) --no-entry --export-dynamic --allow-undefined --gc-sections --strip-all \
 		-z stack-size=1048576 --initial-memory=16777216 --max-memory=33554432 \
@@ -139,6 +154,8 @@ WL_PKGS := wayland-client xkbcommon vulkan freetype2 harfbuzz fontconfig libpng
 WL_PROTO_DIR := $(shell $(PKG_CONF) --variable=pkgdatadir wayland-protocols 2>/dev/null)
 WL_CFLAGS := $(shell $(PKG_CONF) --cflags $(WL_PKGS) 2>/dev/null)
 WL_LIBS   := $(shell $(PKG_CONF) --libs $(WL_PKGS) 2>/dev/null) -lm
+PNG_CFLAGS := $(shell $(PKG_CONF) --cflags libpng 2>/dev/null)
+PNG_LIBS   := $(shell $(PKG_CONF) --libs libpng 2>/dev/null)
 
 M2_SPV_HEADERS := \
 	$(SHADER_OUT)/ui_sdf.vert.spv.h \
@@ -221,11 +238,56 @@ NATIVE_OBJS := $(BUILD_DIR)/iui_text_atlas.o $(BUILD_DIR)/iui_vk.o $(BUILD_DIR)/
 $(NATIVE_LIB): $(NATIVE_OBJS) | $(BUILD_DIR)
 	rm -f $@ && ar rcs $@ $(NATIVE_OBJS)
 
+# ── M3: Pure-C11 Developer & Agent Tooling ────────────────────────────────────
+TOOL_LINT_BIN      := $(BIN_DIR)/ignite-ui-lint
+TOOL_VERIFY_BIN    := $(BIN_DIR)/ignite-ui-verify
+TOOL_SCHEMA_BIN    := $(BIN_DIR)/ignite-ui-schema
+TOOL_WORKBENCH_BIN := $(BIN_DIR)/ignite-ui-workbench
+TOOL_CTL_BIN       := $(BIN_DIR)/ignite-ui-ctl
+
+tools: $(TOOL_LINT_BIN) $(TOOL_VERIFY_BIN) $(TOOL_SCHEMA_BIN) $(TOOL_WORKBENCH_BIN) $(TOOL_CTL_BIN)
+
+$(TOOL_LINT_BIN): tools/ignite_ui_lint.c | $(BIN_DIR)
+	$(CC) $(STRICT_C11) $(OPT) $< -o $@
+
+$(TOOL_VERIFY_BIN): tools/ignite_ui_verify.c | $(BIN_DIR)
+	$(CC) $(STRICT_C11) $(OPT) $< -o $@
+
+$(TOOL_SCHEMA_BIN): tools/ignite_ui_schema.c | $(BIN_DIR)
+	$(CC) $(STRICT_C11) $(OPT) $< -o $@
+
+$(TOOL_CTL_BIN): tools/ignite_ui_ctl.c | $(BIN_DIR)
+	$(CC) $(STRICT_C11) $(OPT) $(PNG_CFLAGS) $< -o $@ $(PNG_LIBS)
+
+$(TOOL_WORKBENCH_BIN): tools/ignite_ui_workbench.c $(CORE_LIB) $(NATIVE_LIB) $(CORE_HEADERS) | $(BIN_DIR)
+	$(CC) $(NATIVE_CFLAGS) -rdynamic $< \
+		-Wl,--whole-archive $(CORE_LIB) -Wl,--no-whole-archive \
+		$(NATIVE_LIB) -o $@ $(WL_LIBS) -ldl
+
+# ── M2 & M3: Native Examples & Hot-Reload Workbench Module ────────────────────
+HELLO_APP_BIN   := $(BIN_DIR)/ignite-ui-hello
+DEMO_MOD_SO     := $(BUILD_DIR)/demo_mod.so
 M2_SHOWCASE_BIN := $(BIN_DIR)/ignite-m2-showcase
+M3_SHOWCASE_BIN := $(BIN_DIR)/ignite-m3-showcase
 TEST_M2_BIN     := $(BIN_DIR)/test_m2_render
+TEST_M3_BIN     := $(BIN_DIR)/test_m3_components
+TEST_M3_MUSL    := $(BIN_DIR)/test_m3_components_musl
+TEST_M3_ASAN    := $(BIN_DIR)/test_m3_components_asan
+TEST_M3_J_BIN   := $(BIN_DIR)/test_m3_journeys
+
+examples: $(HELLO_APP_BIN) $(DEMO_MOD_SO) $(M2_SHOWCASE_BIN) $(M3_SHOWCASE_BIN)
+
+$(HELLO_APP_BIN): examples/hello_app/main.c $(CORE_LIB) $(NATIVE_LIB) | $(BIN_DIR)
+	$(CC) $(NATIVE_CFLAGS) $< $(NATIVE_LIB) $(CORE_LIB) -o $@ $(WL_LIBS)
+
+$(DEMO_MOD_SO): examples/workbench_demo/demo_mod.c $(CORE_HEADERS) | $(BUILD_DIR)
+	$(CC) $(STRICT_C11) $(OPT) -fPIC -shared -Iinclude -Iinclude/igniteui/core $< -o $@
 
 $(M2_SHOWCASE_BIN): examples/m2_showcase.c examples/m2_showcase_scene.h $(CORE_LIB) $(NATIVE_LIB) | $(BIN_DIR)
 	$(CC) $(NATIVE_CFLAGS) examples/m2_showcase.c $(NATIVE_LIB) $(CORE_LIB) -o $@ $(WL_LIBS)
+
+$(M3_SHOWCASE_BIN): examples/m3_showcase.c examples/m3_showcase_scene.h $(CORE_LIB) $(NATIVE_LIB) | $(BIN_DIR)
+	$(CC) $(NATIVE_CFLAGS) examples/m3_showcase.c $(NATIVE_LIB) $(CORE_LIB) -o $@ $(WL_LIBS)
 
 $(TEST_M2_BIN): tests/test_m2_render.c examples/m2_showcase_scene.h $(CORE_LIB) $(NATIVE_LIB) | $(BIN_DIR)
 	$(CC) $(NATIVE_CFLAGS) tests/test_m2_render.c $(NATIVE_LIB) $(CORE_LIB) -o $@ $(WL_LIBS)
@@ -235,8 +297,39 @@ m2: $(M2_SHOWCASE_BIN)
 test-m2: $(TEST_M2_BIN)
 	./$(TEST_M2_BIN)
 
-# ── M2: Freestanding wasm32 Showcase (WebGPU WGSL + WebGL2 GLSL ES 3.00) ────
+# ── M3: Pure-C11 Unit Tests (gcc, clang, static musl-gcc, ASan+UBSan+LSan) ───
+$(TEST_M3_BIN): tests/test_m3_components.c $(CORE_LIB) $(CORE_HEADERS) | $(BIN_DIR)
+	$(CC) $(STRICT_C11) $(OPT) -Iinclude -Iinclude/igniteui/core $< $(CORE_LIB) -o $@ -lm
+
+$(TEST_M3_MUSL): tests/test_m3_components.c $(MUSL_CORE_OBJ) $(CORE_HEADERS) | $(BIN_DIR)
+	$(MUSL_CC) $(STRICT_C11) -O2 -static -Iinclude -Iinclude/igniteui/core $< $(MUSL_CORE_OBJ) -o $@ -lm
+
+$(TEST_M3_ASAN): tests/test_m3_components.c src/core/iui_core_unity.c $(CORE_SRCS) $(CORE_HEADERS) $(CORE_INTERNAL) | $(BIN_DIR)
+	$(CLANG) $(STRICT_C11) -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer \
+		-Iinclude -Iinclude/igniteui/core tests/test_m3_components.c src/core/iui_core_unity.c -o $@ -lm
+
+$(TEST_M3_J_BIN): tests/test_m3_journeys.c | $(BIN_DIR)
+	$(CC) $(STRICT_C11) $(OPT) $(PNG_CFLAGS) $< -o $@ $(PNG_LIBS) -lm
+
+test-m3-unit:
+	$(MAKE) $(TEST_M3_BIN) CC=gcc
+	./$(TEST_M3_BIN)
+	$(MAKE) clean-core
+	$(MAKE) $(TEST_M3_BIN) CC=clang
+	./$(TEST_M3_BIN)
+	$(MAKE) $(TEST_M3_MUSL)
+	./$(TEST_M3_MUSL)
+	$(MAKE) $(TEST_M3_ASAN)
+	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 ./$(TEST_M3_ASAN)
+
+test-m3-journeys: tools examples $(TEST_M3_J_BIN)
+	./$(TEST_M3_J_BIN)
+
+test-m3: test-m3-unit test-m3-journeys
+
+# ── Freestanding wasm32 Showcases (WebGPU WGSL + WebGL2 GLSL ES 3.00) ────────
 WASM_M2_OUT := site/ignite_m2.wasm
+WASM_M3_OUT := site/ignite_m3.wasm
 
 wasm-m2: $(WASM_M2_OUT)
 	@mkdir -p site/shaders/webgpu site/shaders/webgl2
@@ -244,19 +337,36 @@ wasm-m2: $(WASM_M2_OUT)
 	@cp -f shaders/webgl2/*.vert shaders/webgl2/*.frag site/shaders/webgl2/
 	@ls -lh $(WASM_M2_OUT)
 
-$(WASM_M2_OUT): src/core/iui_core_unity.c $(CORE_SRCS) $(CORE_HEADERS) $(CORE_INTERNAL) \
-                src/backends/wasm/wasm_libc.c src/backends/wasm/iui_wasm.c \
-                include/igniteui/backends/wasm/iui_wasm.h \
+wasm-m3: $(WASM_M3_OUT)
+	@mkdir -p site/shaders/webgpu site/shaders/webgl2
+	@cp -f shaders/webgpu/*.wgsl site/shaders/webgpu/
+	@cp -f shaders/webgl2/*.vert shaders/webgl2/*.frag site/shaders/webgl2/
+	@ls -lh $(WASM_M3_OUT)
+
+wasm: core-wasm wasm-m2 wasm-m3
+
+$(WASM_M2_OUT): $(BUILD_DIR)/wasm_libc.o $(BUILD_DIR)/wasm_core_unity.o $(BUILD_DIR)/wasm_backend.o \
                 examples/m2_showcase.c examples/m2_showcase_scene.h | $(BUILD_DIR)
 	@test -n "$(WASM_LD)" || { echo "ERROR: wasm-ld / rust-lld not found"; exit 1; }
-	$(CLANG) $(WASM_CORE_CFLAGS) -c src/backends/wasm/wasm_libc.c -o $(BUILD_DIR)/wasm_libc.o
-	$(CLANG) $(WASM_CORE_CFLAGS) -c src/core/iui_core_unity.c -o $(BUILD_DIR)/wasm_core_unity.o
-	$(CLANG) $(WASM_CORE_CFLAGS) -c src/backends/wasm/iui_wasm.c -o $(BUILD_DIR)/wasm_backend.o
 	$(CLANG) $(WASM_CORE_CFLAGS) -c examples/m2_showcase.c -o $(BUILD_DIR)/wasm_m2_showcase.o
 	$(WASM_LD) --no-entry --export-dynamic --allow-undefined --gc-sections --strip-all \
 		-z stack-size=1048576 --initial-memory=25165824 --max-memory=67108864 \
 		$(BUILD_DIR)/wasm_libc.o $(BUILD_DIR)/wasm_core_unity.o \
 		$(BUILD_DIR)/wasm_backend.o $(BUILD_DIR)/wasm_m2_showcase.o -o $@
+
+$(WASM_M3_OUT): $(BUILD_DIR)/wasm_libc.o $(BUILD_DIR)/wasm_core_unity.o $(BUILD_DIR)/wasm_backend.o \
+                examples/m3_showcase.c examples/m3_showcase_scene.h | $(BUILD_DIR)
+	@test -n "$(WASM_LD)" || { echo "ERROR: wasm-ld / rust-lld not found"; exit 1; }
+	$(CLANG) $(WASM_CORE_CFLAGS) -c examples/m3_showcase.c -o $(BUILD_DIR)/wasm_m3_showcase.o
+	$(WASM_LD) --no-entry --export-dynamic --allow-undefined --gc-sections --strip-all \
+		-z stack-size=1048576 --initial-memory=25165824 --max-memory=67108864 \
+		$(BUILD_DIR)/wasm_libc.o $(BUILD_DIR)/wasm_core_unity.o \
+		$(BUILD_DIR)/wasm_backend.o $(BUILD_DIR)/wasm_m3_showcase.o -o $@
+
+check: check-m1 test-m2 test-m3 wasm
+
+clean-core:
+	rm -f $(CORE_OBJS) $(CORE_LIB) $(TEST_M3_BIN)
 
 clean:
 	rm -rf $(BUILD_DIR) $(BIN_DIR)

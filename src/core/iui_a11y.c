@@ -158,6 +158,11 @@ const char *iui_a11y_role_name(iui_a11y_role_t role) {
         case IUI_A11Y_ROLE_TABLE:       return "table";
         case IUI_A11Y_ROLE_ROW:         return "row";
         case IUI_A11Y_ROLE_CELL:        return "cell";
+        case IUI_A11Y_ROLE_TREE:        return "tree";
+        case IUI_A11Y_ROLE_TREEITEM:    return "treeitem";
+        case IUI_A11Y_ROLE_COMBOBOX:    return "combobox";
+        case IUI_A11Y_ROLE_TOOLTIP:     return "tooltip";
+        case IUI_A11Y_ROLE_SEPARATOR:   return "separator";
         case IUI_A11Y_ROLE_NONE:
         default:                        return "none";
     }
@@ -227,6 +232,8 @@ static bool iui_role_is_interactive(iui_a11y_role_t role) {
         case IUI_A11Y_ROLE_TAB:
         case IUI_A11Y_ROLE_MENUITEM:
         case IUI_A11Y_ROLE_LINK:
+        case IUI_A11Y_ROLE_COMBOBOX:
+        case IUI_A11Y_ROLE_TREEITEM:
             return true;
         default:
             return false;
@@ -423,4 +430,44 @@ bool iui_a11y_dump_json(const iui_ctx_t *ctx, iui_win_t win, iui_str_buf_t *out)
     iui_str_buf_clear(out);
     iui_a11y_dump_node_rec(ctx, ridx, out);
     return true;
+}
+
+static bool iui_a11y_find_rec(const iui_ctx_t *ctx, uint32_t idx, const char *needle,
+                              bool exact, iui_node_t *out) {
+    const iui_nodes_soa_t *n = &ctx->nodes;
+    if (!n->alive[idx] || n->layout_in[idx].display == IUI_DISPLAY_NONE) return false;
+    if (n->a11y[idx].states & IUI_A11Y_STATE_HIDDEN) return false;
+    const iui_node_a11y_t *a = &n->a11y[idx];
+    const char *lbl = a->label ? a->label : (n->content[idx].text ? n->content[idx].text : NULL);
+    bool match = false;
+    if (lbl && lbl[0]) {
+        match = exact ? (strcmp(lbl, needle) == 0) : (strstr(lbl, needle) != NULL);
+    }
+    if (match && n->layout_out[idx].rect.w > 0.5f && n->layout_out[idx].rect.h > 0.5f) {
+        if (iui_role_is_interactive(a->role) || (a->states & IUI_A11Y_STATE_FOCUSABLE) ||
+            n->ev_head[idx] != IUI_INVALID_IDX) {
+            *out = iui_node_from_idx(ctx, idx);
+            return true;
+        }
+    }
+    /* Visit children in reverse z/DOM order so top overlays (menus, modals, popovers) win! */
+    for (uint32_t c = n->last_child[idx]; c != IUI_INVALID_IDX; c = n->prev_sib[c]) {
+        if (iui_a11y_find_rec(ctx, c, needle, exact, out)) return true;
+    }
+    if (match && n->layout_out[idx].rect.w > 0.5f && n->layout_out[idx].rect.h > 0.5f) {
+        *out = iui_node_from_idx(ctx, idx);
+        return true;
+    }
+    return false;
+}
+
+iui_node_t iui_a11y_find_by_label(const iui_ctx_t *ctx, iui_win_t win, const char *label_substr) {
+    if (!ctx || !label_substr || !label_substr[0]) return IUI_NODE_NULL;
+    uint32_t widx = 0u, ridx = 0u;
+    if (!iui_win_resolve(ctx, win, &widx)) return IUI_NODE_NULL;
+    if (!iui_node_resolve(ctx, ctx->wins.root[widx], &ridx)) return IUI_NODE_NULL;
+    iui_node_t found = IUI_NODE_NULL;
+    if (iui_a11y_find_rec(ctx, ridx, label_substr, true, &found)) return found;
+    if (iui_a11y_find_rec(ctx, ridx, label_substr, false, &found)) return found;
+    return IUI_NODE_NULL;
 }

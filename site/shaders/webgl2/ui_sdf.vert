@@ -40,9 +40,14 @@ void main() {
 
     vec2 base_xy = rect.xy;
     vec2 base_wh = rect.zw;
-    float pad = 1.5;
+    vec2 col0 = vec2(xform_mat.x, xform_mat.z);
+    vec2 col1 = vec2(xform_mat.y, xform_mat.w);
+    float min_sc = max(min(length(col0), length(col1)), 0.25);
+    bool is_xformed = abs(xform_mat.y) > 1e-4 || abs(xform_mat.z) > 1e-4 ||
+                      abs(xform_mat.x - 1.0) > 1e-4 || abs(xform_mat.w - 1.0) > 1e-4;
+    float pad = clamp(2.5 / min_sc, 2.0, 6.0);
     if (kind == 1) {
-        pad = 0.0;
+        pad = is_xformed ? 1.0 : 0.0;
     } else if (kind == 2) {
         float sigma = max(uv.z * 0.5, 0.5);
         float spread = max(uv.w, 0.0);
@@ -63,7 +68,8 @@ void main() {
 
     v_local   = local_pos;
     v_size    = base_wh;
-    v_uv      = mix(uv.xy, uv.zw, c);
+    vec2 uv_t = (kind == 1 && is_xformed) ? (local_pos / max(base_wh, vec2(1.0))) : c;
+    v_uv      = mix(uv.xy, uv.zw, uv_t);
     v_frag_px = screen_px;
     v_idx     = qidx;
 }

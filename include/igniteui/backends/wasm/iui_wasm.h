@@ -17,7 +17,7 @@ extern "C" {
 typedef struct {
     const char *title;
     void (*on_mount)(iui_ctx_t *ctx, iui_win_t primary_win, void *ud);
-    void (*on_tick)(iui_ctx_t *ctx, float dt_sec, void *ud);
+    bool (*on_tick)(iui_ctx_t *ctx, float dt_sec, void *ud);
     void *ud;
 } iui_wasm_app_t;
 

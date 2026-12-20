@@ -1907,6 +1907,15 @@ static void iui_virt_count_effect(iui_ctx_t *ctx, void *ud) {
     iui_virtual_list_sync(ctx, (iui_virtual_list_t *)ud);
 }
 
+static void iui_virt_on_wheel(iui_ev_t *ev, void *ud) {
+    iui_virtual_list_t *vl = (iui_virtual_list_t *)ud;
+    if (!vl) return;
+    if (iui_scroll_by(ev->ctx, vl->scroll_parent, ev->wheel_x, ev->wheel_y)) {
+        iui_virtual_list_sync(ev->ctx, vl);
+        ev->prevent_default = true;
+    }
+}
+
 iui_virtual_list_t *iui_virtual_list_create(iui_ctx_t *ctx, iui_node_t scroll_parent,
                                             iui_sig_t total_count_sig, float row_height_rem,
                                             uint32_t overscan, iui_virt_key_fn key_fn,
@@ -1932,6 +1941,7 @@ iui_virtual_list_t *iui_virtual_list_create(iui_ctx_t *ctx, iui_node_t scroll_pa
 
     iui_on_cleanup(ctx, iui_virt_cleanup, vl);
     iui_effect_create(ctx, iui_virt_count_effect, vl);
+    iui_node_on(ctx, scroll_parent, IUI_EV_WHEEL, false, iui_virt_on_wheel, vl);
     return vl;
 }
 

@@ -34,7 +34,8 @@ typedef enum {
 } iui_display_t;
 
 typedef enum {
-    IUI_DIR_ROW = 0,
+    IUI_DIR_AUTO = 0,
+    IUI_DIR_ROW,
     IUI_DIR_COL,
     IUI_DIR_ROW_REV,
     IUI_DIR_COL_REV
@@ -325,6 +326,10 @@ void        iui_node_set_text_style(iui_ctx_t *ctx, iui_node_t node, iui_type_ro
                                     iui_color_tok_t fg_tok, iui_rgba_t fg_color, bool wrap);
 void        iui_node_set_fg_color(iui_ctx_t *ctx, iui_node_t node, iui_rgba_t color);
 void        iui_node_set_text_spans(iui_ctx_t *ctx, iui_node_t node, const iui_text_span_t *spans, uint32_t count);
+void        iui_node_set_text_selectable(iui_ctx_t *ctx, iui_node_t node, bool selectable);
+void        iui_node_set_text_selection(iui_ctx_t *ctx, iui_node_t node, uint32_t start, uint32_t end);
+bool        iui_node_get_text_selection(const iui_ctx_t *ctx, iui_node_t node, uint32_t *out_lo, uint32_t *out_hi);
+bool        iui_node_get_selected_text(const iui_ctx_t *ctx, iui_node_t node, iui_str_buf_t *out);
 
 void        iui_node_set_icon(iui_ctx_t *ctx, iui_node_t node, iui_icon_t icon, float size_rem,
                               iui_color_tok_t fg_tok, iui_rgba_t fg_color);
@@ -332,6 +337,7 @@ void        iui_node_set_image(iui_ctx_t *ctx, iui_node_t node, uint32_t image_i
                                iui_rgba_t tint, iui_image_fit_t fit, bool explicit_dimmed);
 void        iui_node_set_vector(iui_ctx_t *ctx, iui_node_t node, const iui_path_cmd_t *cmds, uint32_t count,
                                 iui_rgba_t fill, iui_rgba_t stroke, float stroke_w);
+void        iui_node_set_vector_viewbox(iui_ctx_t *ctx, iui_node_t node, float vb_w, float vb_h);
 
 /* CSS Grid track spec parser (e.g. "16rem 1fr", "repeat(auto-fit, minmax(14rem, 1fr))") */
 bool        iui_grid_parse_tracks(const char *spec, iui_grid_track_t *out_tracks, uint8_t *out_count,

@@ -37,10 +37,18 @@ int main(int argc, char **argv) {
     const char *shot_path = NULL;
     bool start_light = false;
     float dpi = 1.0f;
+    float win_w = 1200.0f, win_h = 760.0f;
     for (int i = 1; i < argc; i++) {
-        if (strcmp(argv[i], "--screenshot") == 0 && i + 1 < argc) shot_path = argv[++i];
-        else if (strcmp(argv[i], "--light") == 0) start_light = true;
+        if ((strcmp(argv[i], "--screenshot") == 0 || strcmp(argv[i], "--render-png") == 0) && i + 1 < argc) {
+            shot_path = argv[++i];
+        } else if (strcmp(argv[i], "--light") == 0) start_light = true;
         else if (strcmp(argv[i], "--dpi") == 0 && i + 1 < argc) dpi = (float)atof(argv[++i]);
+        else if (strcmp(argv[i], "--size") == 0 && i + 1 < argc) {
+            int sw = 0, sh = 0;
+            if (sscanf(argv[++i], "%dx%d", &sw, &sh) == 2 && sw >= 100 && sh >= 100) {
+                win_w = (float)sw; win_h = (float)sh;
+            }
+        }
     }
 
     iui_ctx_t *ctx = iui_ctx_create();
@@ -55,7 +63,7 @@ int main(int argc, char **argv) {
     if (start_light) iui_theme_set_dark(ctx, false);
 
     iui_win_t win = iui_win_create(ctx, "Ignite UI v1.0 — M2 Post-FX & Vector Showcase",
-                                   1200.0f, 760.0f, dpi);
+                                   win_w, win_h, dpi);
     m2_showcase_mount(ctx, win, &g_showcase);
 
     if (shot_path) {

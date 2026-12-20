@@ -16,3 +16,5 @@
 #include "iui_vector.c"
 #include "iui_render_plan.c"
 #include "iui_builder.c"
+#include "iui_doc.c"
+#include "iui_components.c"

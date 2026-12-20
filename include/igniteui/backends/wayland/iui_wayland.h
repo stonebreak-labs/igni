@@ -95,6 +95,16 @@ struct iui_wl_backend {
     /* IME (zwp_text_input_v3) */
     struct zwp_text_input_manager_v3      *ti_mgr;
     struct zwp_text_input_v3              *ti;
+    char                                   ime_preedit[128];
+    uint32_t                               ime_preedit_cursor;
+    char                                   ime_commit[128];
+    bool                                   ime_has_preedit;
+    bool                                   ime_has_commit;
+
+    /* Control socket (--ctl-sock) */
+    int                                    ctl_fd;
+    char                                   ctl_sock_path[256];
+    uint64_t                               sim_time_ms;
 
     /* XKB + Event Loop FDs (0% idle CPU poll()) */
     struct xkb_context                    *xkb_ctx;
@@ -125,10 +135,40 @@ struct iui_wl_backend {
     iui_wl_win_t                           wins[IUI_WL_MAX_WINDOWS];
     uint32_t                               win_count;
 
-    /* Optional per-frame animation hook */
-    void (*on_tick)(iui_ctx_t *ctx, float dt_sec, void *ud);
+    /* Optional per-frame animation hook: returns true ONLY if another frame is needed */
+    bool (*on_tick)(iui_ctx_t *ctx, float dt_sec, void *ud);
     void *on_tick_ud;
 };
+
+/* ==================== Standard Agent-Native CLI & App Runner ==================== */
+
+typedef struct {
+    float       width;
+    float       height;
+    float       dpi;
+    float       font_size;      /* 0 = keep desktop discovery */
+    int         dark_override;  /* -1 = default dark, 0 = light, 1 = dark */
+    bool        headless;
+    bool        audit_json;
+    bool        dump_tree;
+    const char *render_png;
+    const char *ctl_sock;
+} iui_wl_cli_t;
+
+typedef struct {
+    const char *title;
+    const char *app_id;
+    float       default_w;
+    float       default_h;
+    void      (*on_mount)(iui_ctx_t *ctx, iui_win_t win, void *ud);
+    bool      (*on_tick)(iui_ctx_t *ctx, float dt_sec, void *ud);
+    void       *ud;
+} iui_wl_app_desc_t;
+
+void iui_wl_cli_init(iui_wl_cli_t *cli, float default_w, float default_h);
+void iui_wl_cli_parse(iui_wl_cli_t *cli, int argc, char **argv);
+bool iui_wl_backend_listen_ctl(iui_wl_backend_t *be, const char *sock_path);
+int  iui_wl_app_run(const iui_wl_app_desc_t *desc, int argc, char **argv);
 
 /* Initialize Wayland+Vulkan (or Headless Vulkan) backend and bind it onto `ctx` */
 bool iui_wl_backend_init(iui_wl_backend_t *be, iui_ctx_t *ctx, bool headless, const char *app_name);

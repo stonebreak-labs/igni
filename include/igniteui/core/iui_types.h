@@ -63,6 +63,7 @@ static inline bool iui_scope_is_null(iui_scope_t h)   { return h.raw == 0u; }
 static inline bool iui_sig_is_null(iui_sig_t h)       { return h.raw == 0u; }
 static inline bool iui_effect_is_null(iui_effect_t h) { return h.raw == 0u; }
 static inline bool iui_win_is_null(iui_win_t h)       { return h.raw == 0u; }
+static inline bool iui_doc_is_null(iui_doc_t h)       { return h.raw == 0u; }
 static inline bool iui_timer_is_null(iui_timer_t h)   { return h.raw == 0u; }
 static inline bool iui_anim_is_null(iui_anim_t h)     { return h.raw == 0u; }
 
@@ -70,6 +71,7 @@ static inline bool iui_node_eq(iui_node_t a, iui_node_t b)   { return a.raw == b
 static inline bool iui_scope_eq(iui_scope_t a, iui_scope_t b){ return a.raw == b.raw; }
 static inline bool iui_sig_eq(iui_sig_t a, iui_sig_t b)      { return a.raw == b.raw; }
 static inline bool iui_win_eq(iui_win_t a, iui_win_t b)      { return a.raw == b.raw; }
+static inline bool iui_doc_eq(iui_doc_t a, iui_doc_t b)      { return a.raw == b.raw; }
 
 /* ==================== Pluggable Allocator ==================== */
 
@@ -278,6 +280,8 @@ typedef enum {
     IUI_TOK_SUCCESS_FG,
     IUI_TOK_WARNING_FG,
     IUI_TOK_DANGER_FG,
+    IUI_TOK_DANGER_BG,
+    IUI_TOK_DANGER_ON,
     IUI_TOK_FOCUS_RING
 } iui_color_tok_t;
 
@@ -289,7 +293,8 @@ typedef enum {
 } iui_elev_t;
 
 typedef enum {
-    IUI_CURSOR_DEFAULT = 0,
+    IUI_CURSOR_INHERIT = 0,
+    IUI_CURSOR_DEFAULT,
     IUI_CURSOR_POINTER,
     IUI_CURSOR_TEXT,
     IUI_CURSOR_MOVE,

@@ -1,6 +1,7 @@
 #define _GNU_SOURCE
 #include <igniteui/igniteui.h>
 #include <igniteui/core/iui_workbench.h>
+#include <igniteui/backends/wayland/iui_wayland.h>
 
 #include <dlfcn.h>
 #include <errno.h>
@@ -9,33 +10,43 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
 /*
- * bin/ignite-ui-workbench — Sub-Second .so Hot-Reload UI Prototype Host
+ * bin/ignite-ui-workbench — Ignite UI v1.0 Sub-Second .so Hot-Reload Host
  *
  * Usage:
  *   ignite-ui-workbench --module build/demo_mod.so [--ctl-sock /tmp/wb.sock]
- *                       [--headless] [--width W] [--height H] [--dark|--light]
- *
- * Watches the target .so mtime every frame (and on Ctrl+R), copies to a
- * unique temp path to bypass dlopen path caching, reloads the vtable in <1 ms,
- * and preserves the module's heap state intact as long as state_size matches.
+ *                       [--headless] [--size WxH] [--font-size N] [--dark|--light]
+ *                       [--audit-json] [--dump-tree] [--render-png PATH]
  */
 
 typedef struct {
-    char                         so_path[512];
-    char                         loaded_copy[512];
-    void                        *dl_handle;
+    char                          so_path[512];
+    char                          loaded_copy[512];
+    void                         *dl_handle;
     const iui_workbench_module_t *mod;
-    void                        *mod_state;
-    uint32_t                     mod_state_size;
-    struct timespec              last_mtime;
-    uint32_t                     reload_gen;
-    double                       last_stat_ms;
-    double                       last_reload_ms;
-    char                         last_err[256];
+    void                         *mod_state;
+    uint32_t                      mod_state_size;
+    struct timespec               last_mtime;
+    uint32_t                      reload_gen;
+    double                        last_reload_ms;
+    char                          last_err[256];
+
+    iui_ctx_t                    *ctx;
+    iui_win_t                     win;
+    iui_node_t                    stage_node;
+    iui_scope_t                   mod_scope;
+    iui_sig_t                     status_sig;
+    iui_inspector_t              *inspector;
 } wb_host_t;
+
+static double wb_now_ms(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (double)ts.tv_sec * 1000.0 + (double)ts.tv_nsec * 1e-6;
+}
 
 static bool copy_file_bytes(const char *src, const char *dst) {
     int in_fd = open(src, O_RDONLY);
@@ -60,11 +71,24 @@ static bool copy_file_bytes(const char *src, const char *dst) {
     return ok;
 }
 
-static bool wb_load_module(wb_host_t *wb, iui_app_t *app, bool is_reload) {
-    double t0 = iui_now_ms();
+static void wb_update_status(wb_host_t *wb) {
+    char buf[256];
+    if (wb->last_err[0]) {
+        snprintf(buf, sizeof(buf), "ERR: %.200s", wb->last_err);
+    } else {
+        snprintf(buf, sizeof(buf), "%s  |  Gen #%u (%.2f ms)",
+                 (wb->mod && wb->mod->title) ? wb->mod->title : "Workbench",
+                 wb->reload_gen, wb->last_reload_ms);
+    }
+    iui_sig_set_str(wb->ctx, wb->status_sig, buf);
+}
+
+static bool wb_load_module(wb_host_t *wb, bool is_reload) {
+    double t0 = wb_now_ms();
     struct stat st;
     if (stat(wb->so_path, &st) != 0 || st.st_size < 1024) {
-        snprintf(wb->last_err, sizeof(wb->last_err), "Waiting for module %.200s", wb->so_path);
+        snprintf(wb->last_err, sizeof(wb->last_err), "Waiting for %.200s", wb->so_path);
+        wb_update_status(wb);
         return false;
     }
 
@@ -73,6 +97,7 @@ static bool wb_load_module(wb_host_t *wb, iui_app_t *app, bool is_reload) {
              (int)getpid(), wb->reload_gen + 1u);
     if (!copy_file_bytes(wb->so_path, copy_path)) {
         snprintf(wb->last_err, sizeof(wb->last_err), "Failed to stage %.200s", wb->so_path);
+        wb_update_status(wb);
         return false;
     }
 
@@ -80,6 +105,7 @@ static bool wb_load_module(wb_host_t *wb, iui_app_t *app, bool is_reload) {
     if (!h) {
         snprintf(wb->last_err, sizeof(wb->last_err), "dlopen: %.180s", dlerror());
         unlink(copy_path);
+        wb_update_status(wb);
         return false;
     }
 
@@ -89,136 +115,160 @@ static bool wb_load_module(wb_host_t *wb, iui_app_t *app, bool is_reload) {
         snprintf(wb->last_err, sizeof(wb->last_err), "Missing symbol iui_workbench_entry");
         dlclose(h);
         unlink(copy_path);
+        wb_update_status(wb);
         return false;
     }
 
     const iui_workbench_module_t *m = entry();
-    if (!m || m->abi_version != IGNITE_UI_ABI_VERSION) {
+    if (!m || m->abi_version != IGNITE_UI_WORKBENCH_ABI_VERSION) {
         snprintf(wb->last_err, sizeof(wb->last_err), "ABI mismatch (got %u, want %u)",
-                 m ? m->abi_version : 0u, IGNITE_UI_ABI_VERSION);
+                 m ? m->abi_version : 0u, IGNITE_UI_WORKBENCH_ABI_VERSION);
         dlclose(h);
         unlink(copy_path);
+        wb_update_status(wb);
         return false;
     }
 
-    /* Swap handles cleanly after new module is verified */
+    /* Dispose old module's owned reactive scope cleanly BEFORE unloading old .so */
+    if (!iui_scope_is_null(wb->mod_scope)) {
+        iui_scope_dispose(wb->ctx, wb->mod_scope);
+        wb->mod_scope = IUI_SCOPE_NULL;
+    }
+    iui_node_clear_children(wb->ctx, wb->stage_node);
+
     if (wb->dl_handle) {
         dlclose(wb->dl_handle);
         if (wb->loaded_copy[0]) unlink(wb->loaded_copy);
     }
+
     wb->dl_handle = h;
     snprintf(wb->loaded_copy, sizeof(wb->loaded_copy), "%s", copy_path);
-    wb->mod = m;
-    wb->last_mtime = st.st_mtim;
+    wb->mod            = m;
+    wb->last_mtime     = st.st_mtim;
     wb->reload_gen++;
-    wb->last_reload_ms = iui_now_ms() - t0;
-    wb->last_err[0] = '\0';
+    wb->last_reload_ms = wb_now_ms() - t0;
+    wb->last_err[0]    = '\0';
 
     bool fresh_state = false;
     if (m->state_size > 0u && m->state_size != wb->mod_state_size) {
         free(wb->mod_state);
-        wb->mod_state = calloc(1, m->state_size);
+        wb->mod_state      = calloc(1u, m->state_size);
         wb->mod_state_size = m->state_size;
-        fresh_state = true;
+        fresh_state        = true;
     }
 
-    if (fresh_state && m->on_init) {
-        m->on_init(app, wb->mod_state);
-    } else if (is_reload && m->on_reload) {
-        m->on_reload(app, wb->mod_state, wb->reload_gen);
-    } else if (!is_reload && m->on_init && m->state_size == 0u) {
-        m->on_init(app, wb->mod_state);
-    }
+    wb->mod_scope = iui_scope_create(wb->ctx, iui_scope_current(wb->ctx));
+    iui_scope_push(wb->ctx, wb->mod_scope);
+    if (fresh_state && m->on_init) m->on_init(wb->ctx, wb->mod_state);
+    if (is_reload && m->on_reload) m->on_reload(wb->ctx, wb->mod_state, wb->reload_gen);
+    if (m->on_mount)               m->on_mount(wb->ctx, wb->stage_node, wb->mod_state);
+    iui_scope_pop(wb->ctx);
 
-    if (is_reload) {
-        char msg[128];
-        snprintf(msg, sizeof(msg), "Hot-reloaded v%u (%.1f ms, state %s)",
-                 wb->reload_gen, wb->last_reload_ms, fresh_state ? "reset" : "preserved");
-        iui_app_toast(app, msg, 1800.0);
-    }
+    wb_update_status(wb);
     return true;
 }
 
-static void wb_check_hot_reload(wb_host_t *wb, iui_app_t *app) {
-    double now = iui_now_ms();
-    if (now - wb->last_stat_ms < 120.0) return;
-    wb->last_stat_ms = now;
+static void wb_poll_timer(iui_ctx_t *ctx, void *ud) {
+    (void)ctx;
+    wb_host_t *wb = (wb_host_t *)ud;
+    if (!wb || !wb->so_path[0]) return;
     struct stat st;
-    if (stat(wb->so_path, &st) == 0) {
-        if (st.st_mtim.tv_sec != wb->last_mtime.tv_sec ||
+    if (stat(wb->so_path, &st) == 0 && st.st_size >= 1024) {
+        if (!wb->mod ||
+            st.st_mtim.tv_sec  != wb->last_mtime.tv_sec ||
             st.st_mtim.tv_nsec != wb->last_mtime.tv_nsec) {
-            wb_load_module(wb, app, true);
+            (void)wb_load_module(wb, wb->mod != NULL);
         }
     }
 }
 
-enum {
-    WB_CMD_RELOAD    = 9001,
-    WB_CMD_INSPECTOR = 9002,
-    WB_CMD_THEME     = 9003,
-};
-
-static void wb_on_init(iui_app_t *app) {
-    wb_host_t *wb = (wb_host_t *)app->desc.user_data;
-    iui_palette_add_cmd(&app->palette, WB_CMD_RELOAD,    "Workbench", "Hot-Reload Module (.so)", "Ctrl+R", false);
-    iui_palette_add_cmd(&app->palette, WB_CMD_INSPECTOR, "DevTools",  "Toggle Element Inspector", "Ctrl+Shift+I", false);
-    iui_palette_add_cmd(&app->palette, WB_CMD_THEME,     "Theme",     "Toggle Dark / Light", "Ctrl+T", false);
-    wb_load_module(wb, app, false);
+static void wb_on_reload_btn(iui_ev_t *ev, void *ud) {
+    (void)ev;
+    (void)wb_load_module((wb_host_t *)ud, true);
 }
 
-static void wb_on_frame(iui_app_t *app, iui_ctx_t *ctx, float w, float h) {
-    wb_host_t *wb = (wb_host_t *)app->desc.user_data;
-    wb_check_hot_reload(wb, app);
+static void wb_on_theme_btn(iui_ev_t *ev, void *ud) {
+    (void)ud;
+    iui_theme_toggle(ev->ctx);
+}
 
-    if (wb->mod && wb->mod->on_frame) {
-        wb->mod->on_frame(app, ctx, wb->mod_state, w, h);
-    } else {
-        const iui_tokens_t *tok = ctx->tok;
-        CLAY(CLAY_ID("WbEmptyRoot"), {
-            .layout = {
-                .sizing = { CLAY_SIZING_FIXED(w), CLAY_SIZING_FIXED(h) },
-                .childAlignment = { .x = CLAY_ALIGN_X_CENTER, .y = CLAY_ALIGN_Y_CENTER },
-            },
-            .backgroundColor = iui_clay_color(tok->surface_base),
+static void wb_on_insp_btn(iui_ev_t *ev, void *ud) {
+    (void)ev;
+    wb_host_t *wb = (wb_host_t *)ud;
+    if (wb->inspector) iui_inspector_toggle(wb->inspector);
+}
+
+static void wb_on_key_cap(iui_ev_t *ev, void *ud) {
+    wb_host_t *wb = (wb_host_t *)ud;
+    uint32_t ch = (ev->key >= IUI_KEY_CHAR) ? (ev->key - IUI_KEY_CHAR) : 0u;
+    if (ch >= 'A' && ch <= 'Z') ch = ch - 'A' + 'a';
+    if ((ev->mods & IUI_MOD_CTRL) != 0u && ch == 'r') {
+        (void)wb_load_module(wb, true);
+        ev->prevent_default = true;
+    }
+}
+
+static void wb_mount(iui_ctx_t *ctx, iui_win_t win, void *ud) {
+    wb_host_t *wb = (wb_host_t *)ud;
+    wb->ctx        = ctx;
+    wb->win        = win;
+    wb->status_sig = iui_sig_str(ctx, "Loading module...");
+    wb->inspector  = iui_inspector_create(ctx, win);
+
+    iui_node_t root = iui_win_root(ctx, win);
+    IUI_MOUNT(ctx, root) {
+        IUI_BOX(&(iui_box_t){
+            .layout = { .fill = true, .dir = IUI_DIR_COL },
+            .style  = { .bg_tok = IUI_TOK_SURFACE_BASE },
+            .role   = IUI_A11Y_ROLE_REGION, .a11y_label = "Ignite UI Workbench",
         }) {
-            iui_w_empty_state(ctx, CLAY_ID("WbErrEmpty"), &(iui_empty_opts_t){
-                .title = "Ignite UI Workbench",
-                .subtitle = wb->last_err[0] ? wb->last_err : "Pass --module <path.so> to launch hot-reload sandbox",
-                .tone = IUI_TONE_WARNING,
+            /* Top Workbench Toolbar */
+            IUI_BOX(&(iui_box_t){
+                .layout = { .dir = IUI_DIR_ROW, .wrap = true, .align_x = IUI_SPACE_BETWEEN,
+                            .align_y = IUI_CENTER, .gap = iui_rem(0.5f),
+                            .pad = iui_pad_xy_rem(0.85f, 0.45f), .w = iui_pct(100.0f) },
+                .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_BORDER_SUBTLE, .border_w = 1.0f },
+                .role   = IUI_A11Y_ROLE_TOOLBAR, .a11y_label = "Workbench toolbar",
+            }) {
+                IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.5f), .align_y = IUI_CENTER }) {
+                    IUI_BADGE(&(iui_badge_t){ .text = "WORKBENCH", .tone = IUI_TONE_ACCENT });
+                    IUI_TEXT_BIND(wb->status_sig, &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_PRIMARY });
+                }
+                IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.4f), .wrap = true }) {
+                    IUI_BUTTON(&(iui_btn_t){
+                        .label = "Reload", .icon = IUI_ICON_ZAP, .variant = IUI_BTN_SOLID,
+                        .on_click = wb_on_reload_btn, .ud = wb,
+                    });
+                    IUI_BUTTON(&(iui_btn_t){
+                        .label = "Inspector", .icon = IUI_ICON_EYE, .variant = IUI_BTN_SURFACE,
+                        .on_click = wb_on_insp_btn, .ud = wb,
+                    });
+                    IUI_BUTTON(&(iui_btn_t){
+                        .label = "Theme", .icon = IUI_ICON_SUN_MOON, .variant = IUI_BTN_GHOST,
+                        .on_click = wb_on_theme_btn,
+                    });
+                }
+            }
+
+            /* Module Mount Stage */
+            wb->stage_node = iui_build_box(ctx, &(iui_box_t){
+                .layout = { .fill = true, .dir = IUI_DIR_COL },
+                .style  = { .bg_tok = IUI_TOK_SURFACE_BASE },
             });
         }
     }
+
+    iui_node_on(ctx, root, IUI_EV_KEY_DOWN, true, wb_on_key_cap, wb);
+    (void)wb_load_module(wb, false);
+    (void)iui_timer_every(ctx, 200u, wb_poll_timer, wb);
 }
 
-static bool wb_on_key(iui_app_t *app, const iui_key_event_t *ev) {
-    wb_host_t *wb = (wb_host_t *)app->desc.user_data;
-    if ((ev->mods & IUI_MOD_CTRL) && ev->key == IUI_KEY_R && !ev->is_repeat) {
-        wb_load_module(wb, app, true);
-        return true;
-    }
-    if ((ev->mods & IUI_MOD_CTRL) && ev->key == IUI_KEY_T && !ev->is_repeat) {
-        iui_app_set_dark(app, !app->theme.is_dark);
-        return true;
-    }
-    if (wb->mod && wb->mod->on_key) {
-        return wb->mod->on_key(app, wb->mod_state, ev);
+static bool wb_tick(iui_ctx_t *ctx, float dt_sec, void *ud) {
+    wb_host_t *wb = (wb_host_t *)ud;
+    if (wb && wb->mod && wb->mod->on_tick) {
+        return wb->mod->on_tick(ctx, dt_sec, wb->mod_state);
     }
     return false;
-}
-
-static void wb_on_palette(iui_app_t *app, uint32_t cmd) {
-    wb_host_t *wb = (wb_host_t *)app->desc.user_data;
-    if (cmd == WB_CMD_RELOAD) wb_load_module(wb, app, true);
-    else if (cmd == WB_CMD_INSPECTOR) app->ui.inspector.enabled = !app->ui.inspector.enabled;
-    else if (cmd == WB_CMD_THEME) iui_app_set_dark(app, !app->theme.is_dark);
-    else if (wb->mod && wb->mod->on_palette_cmd) wb->mod->on_palette_cmd(app, wb->mod_state, cmd);
-}
-
-static void wb_on_destroy(iui_app_t *app) {
-    wb_host_t *wb = (wb_host_t *)app->desc.user_data;
-    if (wb->dl_handle) dlclose(wb->dl_handle);
-    if (wb->loaded_copy[0]) unlink(wb->loaded_copy);
-    free(wb->mod_state);
 }
 
 int main(int argc, char **argv) {
@@ -226,26 +276,32 @@ int main(int argc, char **argv) {
     memset(&wb, 0, sizeof(wb));
 
     for (int i = 1; i < argc; i++) {
-        if ((strcmp(argv[i], "--module") == 0 || strcmp(argv[i], "-m") == 0) && i + 1 < argc) {
+        if (strcmp(argv[i], "--module") == 0 && i + 1 < argc) {
             snprintf(wb.so_path, sizeof(wb.so_path), "%s", argv[++i]);
+        } else if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0) {
+            printf("Usage: ignite-ui-workbench --module <path.so> [--ctl-sock PATH] "
+                   "[--headless] [--size WxH] [--font-size N] [--dark|--light]\n");
+            return 0;
         }
     }
     if (!wb.so_path[0]) {
-        fprintf(stderr, "Usage: %s --module <path.so> [--ctl-sock <path>] [--headless] [--width W] [--height H]\n", argv[0]);
+        fprintf(stderr, "ignite-ui-workbench: --module <path.so> is required\n");
         return 2;
     }
 
-    iui_app_desc_t desc = {
-        .title          = "Ignite UI — Live Workbench",
-        .app_id         = "ignite-ui-workbench",
-        .width          = 1024,
-        .height         = 680,
-        .user_data      = &wb,
-        .on_init        = wb_on_init,
-        .on_frame       = wb_on_frame,
-        .on_key         = wb_on_key,
-        .on_palette_cmd = wb_on_palette,
-        .on_destroy     = wb_on_destroy,
+    iui_wl_app_desc_t desc = {
+        .title     = "Ignite UI v1.0 — Hot-Reload Workbench",
+        .app_id    = "ignite-ui-workbench",
+        .default_w = 960.0f,
+        .default_h = 680.0f,
+        .on_mount  = wb_mount,
+        .on_tick   = wb_tick,
+        .ud        = &wb,
     };
-    return iui_app_run(&desc, argc, argv);
+    int rc = iui_wl_app_run(&desc, argc, argv);
+
+    if (wb.dl_handle) dlclose(wb.dl_handle);
+    if (wb.loaded_copy[0]) unlink(wb.loaded_copy);
+    free(wb.mod_state);
+    return rc;
 }

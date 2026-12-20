@@ -148,10 +148,10 @@ static void m2_on_open_popup(iui_ev_t *ev, void *ud) {
     }
 }
 
-static inline void m2_showcase_tick(iui_ctx_t *ctx, float dt_sec, void *ud) {
+static inline bool m2_showcase_tick(iui_ctx_t *ctx, float dt_sec, void *ud) {
     m2_showcase_t *m = (m2_showcase_t *)ud;
-    if (!ctx || !m || !iui_node_is_alive(ctx, m->spring_badge_node)) return;
-    if (!iui_sig_get_bool(ctx, m->animate_spin)) return;
+    if (!ctx || !m || !iui_node_is_alive(ctx, m->spring_badge_node)) return false;
+    if (!iui_sig_get_bool(ctx, m->animate_spin)) return false;
     m->phase_rad += dt_sec * 0.9f;
     float s = 1.0f + 0.045f * sinf(m->phase_rad * 2.0f);
     iui_affine2d_t tf = {
@@ -162,6 +162,7 @@ static inline void m2_showcase_tick(iui_ctx_t *ctx, float dt_sec, void *ud) {
     };
     /* Paint-only mutation -> ZERO layout passes! */
     iui_node_set_transform(ctx, m->spring_badge_node, tf);
+    return true;
 }
 
 static void m2_sync_glass_effect(iui_ctx_t *ctx, void *ud) {
@@ -239,11 +240,11 @@ static void m2_showcase_mount(iui_ctx_t *ctx, iui_win_t win, m2_showcase_t *m) {
                         IUI_TEXT("Small",     &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY });
                     }
                     IUI_TEXT("iui_sig_t s = iui_sig_i32(ctx, 144);",
-                             &(iui_text_t){ .role = IUI_TYPE_CODE, .fg_tok = IUI_TOK_ACCENT_FG });
+                             &(iui_text_t){ .role = IUI_TYPE_CODE, .fg_tok = IUI_TOK_ACCENT_FG, .selectable = true });
 
                     /* Multi-span rich text run */
                     m->rich_text_node = IUI_TEXT("Linear-light text: bold, monospace, accent.",
-                                                 &(iui_text_t){ .role = IUI_TYPE_BODY, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true });
+                                                 &(iui_text_t){ .role = IUI_TYPE_BODY, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true, .selectable = true });
                     const iui_text_span_t spans[3] = {
                         { .start = 19u, .len = 4u, .bold = true, .fg_tok = IUI_TOK_FG_PRIMARY },
                         { .start = 25u, .len = 9u, .monospace = true, .fg_tok = IUI_TOK_SUCCESS_FG },

@@ -7,17 +7,21 @@
 #include "viewporter-client-protocol.h"
 #include "xdg-shell-client-protocol.h"
 
+#include <ctype.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <linux/input-event-codes.h>
 #include <math.h>
 #include <poll.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/eventfd.h>
 #include <sys/mman.h>
+#include <sys/socket.h>
 #include <sys/timerfd.h>
+#include <sys/un.h>
 #include <time.h>
 #include <unistd.h>
 #include <xkbcommon/xkbcommon.h>
@@ -61,12 +65,23 @@ static uint32_t cursor_to_wp_shape(iui_cursor_t c) {
         case IUI_CURSOR_GRAB:        return WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_GRAB;
         case IUI_CURSOR_GRABBING:    return WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_GRABBING;
         case IUI_CURSOR_NOT_ALLOWED: return WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_NOT_ALLOWED;
+        case IUI_CURSOR_INHERIT:
         case IUI_CURSOR_DEFAULT:
         default:                     return WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_DEFAULT;
     }
 }
 
-static uint32_t evdev_to_iui_key(uint32_t evdev) {
+static void wl_sync_cursor(iui_wl_backend_t *be) {
+    if (!be || !be->cursor_dev || !be->ctx || iui_win_is_null(be->ptr_win)) return;
+    iui_cursor_t cur = iui_effective_cursor(be->ctx);
+    uint32_t want = cursor_to_wp_shape(cur);
+    if (want != be->cur_cursor_shape) {
+        wp_cursor_shape_device_v1_set_shape(be->cursor_dev, be->ptr_enter_serial, want);
+        be->cur_cursor_shape = want;
+    }
+}
+
+static uint32_t evdev_to_iui_key(const iui_wl_backend_t *be, uint32_t evdev) {
     switch (evdev) {
         case KEY_TAB:       return IUI_KEY_TAB;
         case KEY_ENTER:
@@ -89,8 +104,23 @@ static uint32_t evdev_to_iui_key(uint32_t evdev) {
         case KEY_KPMINUS:   return IUI_KEY_MINUS;
         case KEY_0:
         case KEY_KP0:       return IUI_KEY_0;
-        default:            return IUI_KEY_CHAR + evdev;
+        default: break;
     }
+    if (be && be->xkb_state) {
+        xkb_keysym_t sym = xkb_state_key_get_one_sym(be->xkb_state, evdev + 8u);
+        uint32_t cp = xkb_keysym_to_utf32(sym);
+        if (cp >= 0x20u && cp != 0x7Fu) return IUI_KEY_CHAR + cp;
+        /* When Ctrl is held, recover base layout keysym for portable Ctrl+A/C/V/Z/K/J/I chords */
+        if (be->xkb_keymap) {
+            const xkb_keysym_t *syms = NULL;
+            int n = xkb_keymap_key_get_syms_by_level(be->xkb_keymap, evdev + 8u, 0u, 0u, &syms);
+            if (n > 0 && syms) {
+                uint32_t bcp = xkb_keysym_to_utf32(syms[0]);
+                if (bcp >= 0x20u && bcp != 0x7Fu) return IUI_KEY_CHAR + bcp;
+            }
+        }
+    }
+    return IUI_KEY_NONE;
 }
 
 /* ==================== Key Repeat Timer ==================== */
@@ -124,7 +154,7 @@ static void repeat_arm(iui_wl_backend_t *be, uint32_t keycode) {
 static void dispatch_key_to_ctx(iui_wl_backend_t *be, uint32_t keycode, bool pressed) {
     if (!be || !be->ctx) return;
     iui_win_t win = !iui_win_is_null(be->kbd_win) ? be->kbd_win : be->primary_win;
-    uint32_t key = evdev_to_iui_key(keycode);
+    uint32_t key = evdev_to_iui_key(be, keycode);
     uint64_t now = wl_now_ms(be);
 
     /* Built-in runtime zoom shortcuts (Ctrl++, Ctrl+-, Ctrl+0) — resolves ISS-001 */
@@ -168,6 +198,7 @@ static void ptr_enter(void *data, struct wl_pointer *p, uint32_t serial,
     be->ptr_x = (float)wl_fixed_to_double(sx);
     be->ptr_y = (float)wl_fixed_to_double(sy);
     iui_input_pointer_move(be->ctx, w->handle, be->ptr_x, be->ptr_y, wl_now_ms(be));
+    wl_sync_cursor(be);
 }
 
 static void ptr_leave(void *data, struct wl_pointer *p, uint32_t serial, struct wl_surface *surf) {
@@ -184,15 +215,7 @@ static void ptr_motion(void *data, struct wl_pointer *p, uint32_t t, wl_fixed_t 
     be->ptr_y = (float)wl_fixed_to_double(sy);
     if (!iui_win_is_null(be->ptr_win)) {
         iui_input_pointer_move(be->ctx, be->ptr_win, be->ptr_x, be->ptr_y, wl_now_ms(be));
-        if (be->cursor_dev) {
-            iui_node_t hov = iui_hovered_node(be->ctx);
-            const iui_style_t *st = iui_node_get_style(be->ctx, hov);
-            uint32_t want = cursor_to_wp_shape(st ? st->cursor : IUI_CURSOR_DEFAULT);
-            if (want != be->cur_cursor_shape) {
-                wp_cursor_shape_device_v1_set_shape(be->cursor_dev, be->ptr_enter_serial, want);
-                be->cur_cursor_shape = want;
-            }
-        }
+        wl_sync_cursor(be);
     }
 }
 
@@ -211,6 +234,7 @@ static void ptr_button(void *data, struct wl_pointer *p, uint32_t serial, uint32
     } else {
         iui_input_pointer_up(be->ctx, be->ptr_win, be->ptr_x, be->ptr_y, b, now);
     }
+    wl_sync_cursor(be);
 }
 
 static void ptr_axis(void *data, struct wl_pointer *p, uint32_t t, uint32_t axis, wl_fixed_t val) {
@@ -704,6 +728,56 @@ static void wl_vtable_load_system_theme(iui_theme_t *theme, void *ud) {
     }
 }
 
+static void ti_enter(void *data, struct zwp_text_input_v3 *ti, struct wl_surface *surf) {
+    (void)data; (void)surf;
+    zwp_text_input_v3_enable(ti);
+    zwp_text_input_v3_commit(ti);
+}
+static void ti_leave(void *data, struct zwp_text_input_v3 *ti, struct wl_surface *surf) {
+    (void)surf;
+    iui_wl_backend_t *be = (iui_wl_backend_t *)data;
+    be->ime_has_preedit = false;
+    be->ime_has_commit  = false;
+    zwp_text_input_v3_disable(ti);
+    zwp_text_input_v3_commit(ti);
+}
+static void ti_preedit(void *data, struct zwp_text_input_v3 *ti, const char *text, int32_t begin, int32_t end) {
+    (void)ti; (void)end;
+    iui_wl_backend_t *be = (iui_wl_backend_t *)data;
+    snprintf(be->ime_preedit, sizeof(be->ime_preedit), "%s", text ? text : "");
+    be->ime_preedit_cursor = begin > 0 ? (uint32_t)begin : 0u;
+    be->ime_has_preedit = true;
+}
+static void ti_commit(void *data, struct zwp_text_input_v3 *ti, const char *text) {
+    (void)ti;
+    iui_wl_backend_t *be = (iui_wl_backend_t *)data;
+    snprintf(be->ime_commit, sizeof(be->ime_commit), "%s", text ? text : "");
+    be->ime_has_commit = true;
+}
+static void ti_del_surrounding(void *d, struct zwp_text_input_v3 *ti, uint32_t b, uint32_t a) {
+    (void)d; (void)ti; (void)b; (void)a;
+}
+static void ti_done(void *data, struct zwp_text_input_v3 *ti, uint32_t serial) {
+    (void)ti; (void)serial;
+    iui_wl_backend_t *be = (iui_wl_backend_t *)data;
+    if (!be || !be->ctx) return;
+    iui_win_t win = !iui_win_is_null(be->kbd_win) ? be->kbd_win : be->primary_win;
+    uint64_t now = wl_now_ms(be);
+    if (be->ime_has_preedit) {
+        iui_input_ime_preedit(be->ctx, win, be->ime_preedit, be->ime_preedit_cursor, now);
+        be->ime_has_preedit = false;
+    }
+    if (be->ime_has_commit) {
+        iui_input_ime_preedit(be->ctx, win, "", 0u, now);
+        if (be->ime_commit[0]) iui_input_text(be->ctx, win, be->ime_commit, now);
+        be->ime_has_commit = false;
+    }
+}
+static const struct zwp_text_input_v3_listener k_ti_l = {
+    .enter = ti_enter, .leave = ti_leave, .preedit_string = ti_preedit,
+    .commit_string = ti_commit, .delete_surrounding_text = ti_del_surrounding, .done = ti_done,
+};
+
 static void wl_vtable_sync_a11y(void *ud, const iui_a11y_change_t *changes, uint32_t count) {
     (void)ud; (void)changes; (void)count;
 }
@@ -718,8 +792,10 @@ bool iui_wl_backend_init(iui_wl_backend_t *be, iui_ctx_t *ctx, bool headless, co
     be->repeat_fd = -1;
     be->timer_fd  = -1;
     be->wake_fd   = -1;
+    be->ctl_fd    = -1;
     be->start_ms  = wl_now_ms(be);
     be->last_frame_ms = be->start_ms;
+    be->sim_time_ms   = 1000u;
 
     if (!iui_text_atlas_init(&be->atlas)) return false;
 
@@ -739,8 +815,12 @@ bool iui_wl_backend_init(iui_wl_backend_t *be, iui_ctx_t *ctx, bool headless, co
         }
         if (be->ti_mgr && be->seat) {
             be->ti = zwp_text_input_manager_v3_get_text_input(be->ti_mgr, be->seat);
+            if (be->ti) zwp_text_input_v3_add_listener(be->ti, &k_ti_l, be);
         }
         be->repeat_fd = timerfd_create(CLOCK_MONOTONIC, TFD_NONBLOCK | TFD_CLOEXEC);
+        be->timer_fd  = timerfd_create(CLOCK_MONOTONIC, TFD_NONBLOCK | TFD_CLOEXEC);
+        be->wake_fd   = eventfd(0u, EFD_NONBLOCK | EFD_CLOEXEC);
+    } else {
         be->timer_fd  = timerfd_create(CLOCK_MONOTONIC, TFD_NONBLOCK | TFD_CLOEXEC);
         be->wake_fd   = eventfd(0u, EFD_NONBLOCK | EFD_CLOEXEC);
     }
@@ -785,6 +865,8 @@ void iui_wl_backend_destroy(iui_wl_backend_t *be) {
     if (be->repeat_fd >= 0) close(be->repeat_fd);
     if (be->timer_fd  >= 0) close(be->timer_fd);
     if (be->wake_fd   >= 0) close(be->wake_fd);
+    if (be->ctl_fd    >= 0) close(be->ctl_fd);
+    if (be->ctl_sock_path[0]) unlink(be->ctl_sock_path);
     if (be->xkb_state)  xkb_state_unref(be->xkb_state);
     if (be->xkb_keymap) xkb_keymap_unref(be->xkb_keymap);
     if (be->xkb_ctx)    xkb_context_unref(be->xkb_ctx);
@@ -868,15 +950,311 @@ static void arm_core_timerfd(iui_wl_backend_t *be, uint64_t now_ms) {
     (void)timerfd_settime(be->timer_fd, 0, &its, NULL);
 }
 
+/* ==================== Agent-Native Control Socket (--ctl-sock) ==================== */
+
+static volatile sig_atomic_t g_wl_sig_stop = 0;
+static void wl_sig_handler(int sig) { (void)sig; g_wl_sig_stop = 1; }
+
+bool iui_wl_backend_listen_ctl(iui_wl_backend_t *be, const char *sock_path) {
+    if (!be || !sock_path || !sock_path[0]) return false;
+    int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
+    if (fd < 0) return false;
+    struct sockaddr_un addr;
+    memset(&addr, 0, sizeof(addr));
+    addr.sun_family = AF_UNIX;
+    snprintf(addr.sun_path, sizeof(addr.sun_path), "%s", sock_path);
+    unlink(sock_path);
+    if (bind(fd, (struct sockaddr *)&addr, sizeof(addr)) != 0 || listen(fd, 8) != 0) {
+        close(fd);
+        return false;
+    }
+    be->ctl_fd = fd;
+    snprintf(be->ctl_sock_path, sizeof(be->ctl_sock_path), "%s", sock_path);
+    return true;
+}
+
+static void ctl_write_all(int fd, const char *s, size_t len) {
+    size_t off = 0u;
+    while (off < len) {
+        ssize_t n = write(fd, s + off, len - off);
+        if (n <= 0) break;
+        off += (size_t)n;
+    }
+}
+
+static bool parse_key_spec(const char *spec, uint32_t *out_key, uint32_t *out_mods) {
+    if (!spec || !spec[0]) return false;
+    uint32_t mods = 0u;
+    const char *p = spec;
+    for (;;) {
+        if (strncasecmp(p, "Ctrl+", 5) == 0)       { mods |= IUI_MOD_CTRL;  p += 5; }
+        else if (strncasecmp(p, "Shift+", 6) == 0) { mods |= IUI_MOD_SHIFT; p += 6; }
+        else if (strncasecmp(p, "Alt+", 4) == 0)   { mods |= IUI_MOD_ALT;   p += 4; }
+        else if (strncasecmp(p, "Super+", 6) == 0) { mods |= IUI_MOD_SUPER; p += 6; }
+        else break;
+    }
+    uint32_t key = IUI_KEY_NONE;
+    if (strcasecmp(p, "Tab") == 0)                          key = IUI_KEY_TAB;
+    else if (strcasecmp(p, "Enter") == 0 || strcasecmp(p, "Return") == 0) key = IUI_KEY_ENTER;
+    else if (strcasecmp(p, "Escape") == 0 || strcasecmp(p, "Esc") == 0)   key = IUI_KEY_ESCAPE;
+    else if (strcasecmp(p, "Space") == 0)                   key = IUI_KEY_SPACE;
+    else if (strcasecmp(p, "Backspace") == 0)               key = IUI_KEY_BACKSPACE;
+    else if (strcasecmp(p, "Delete") == 0 || strcasecmp(p, "Del") == 0)   key = IUI_KEY_DELETE;
+    else if (strcasecmp(p, "Left") == 0)                    key = IUI_KEY_LEFT;
+    else if (strcasecmp(p, "Right") == 0)                   key = IUI_KEY_RIGHT;
+    else if (strcasecmp(p, "Up") == 0)                      key = IUI_KEY_UP;
+    else if (strcasecmp(p, "Down") == 0)                    key = IUI_KEY_DOWN;
+    else if (strcasecmp(p, "Home") == 0)                    key = IUI_KEY_HOME;
+    else if (strcasecmp(p, "End") == 0)                     key = IUI_KEY_END;
+    else if (strcasecmp(p, "PageUp") == 0)                  key = IUI_KEY_PAGE_UP;
+    else if (strcasecmp(p, "PageDown") == 0)                key = IUI_KEY_PAGE_DOWN;
+    else if (strcmp(p, "+") == 0 || strcasecmp(p, "Plus") == 0)  key = IUI_KEY_PLUS;
+    else if (strcmp(p, "-") == 0 || strcasecmp(p, "Minus") == 0) key = IUI_KEY_MINUS;
+    else if (strlen(p) == 1u) {
+        unsigned char c = (unsigned char)p[0];
+        if (c == '0') key = IUI_KEY_0;
+        else          key = IUI_KEY_CHAR + (uint32_t)c;
+    }
+    if (key == IUI_KEY_NONE) return false;
+    *out_key  = key;
+    *out_mods = mods;
+    return true;
+}
+
+static void ctl_settle_frame(iui_wl_backend_t *be) {
+    if (!be || !be->ctx) return;
+    iui_win_t win = be->primary_win;
+    (void)iui_async_drain(be->ctx);
+    (void)iui_timers_tick(be->ctx, wl_now_ms(be));
+    for (int i = 0; i < 4; i++) {
+        (void)iui_anim_tick(be->ctx, 0.016f);
+        iui_frame_begin(be->ctx);
+        iui_layout_solve(be->ctx, win);
+        iui_frame_end(be->ctx);
+    }
+}
+
+static void wl_handle_ctl_client(iui_wl_backend_t *be, int cfd) {
+    char line[2048];
+    ssize_t n = read(cfd, line, sizeof(line) - 1u);
+    if (n <= 0) { close(cfd); return; }
+    line[n] = '\0';
+    while (n > 0 && (line[n - 1] == '\n' || line[n - 1] == '\r')) line[--n] = '\0';
+
+    iui_ctx_t *ctx = be->ctx;
+    iui_win_t  win = be->primary_win;
+    iui_str_buf_t resp;
+    iui_str_buf_init(&resp, iui_alloc_default());
+
+    if (strcmp(line, "ping") == 0) {
+        iui_str_fmt(&resp, "{\"ok\":true,\"backend\":\"%s\"}\n",
+                    be->headless ? "vulkan-headless" : "wayland-vulkan");
+    } else if (strcmp(line, "state") == 0) {
+        ctl_settle_frame(be);
+        float w = 0.0f, h = 0.0f;
+        iui_win_size(ctx, win, &w, &h);
+        const iui_tokens_t *tok = iui_ctx_tokens(ctx);
+        iui_layout_stats_t ls = iui_layout_stats(ctx);
+        iui_str_fmt(&resp,
+                    "{\"ok\":true,\"w\":%.1f,\"h\":%.1f,\"dark\":%s,\"font_px\":%.1f,"
+                    "\"nodes\":%u,\"focused\":%u,\"cursor\":%u,\"layout_passes\":%llu}\n",
+                    (double)w, (double)h, tok->is_dark ? "true" : "false", (double)tok->rem_px,
+                    iui_node_alive_count(ctx), iui_focus_get(ctx).raw,
+                    (unsigned)iui_effective_cursor(ctx),
+                    (unsigned long long)ls.layout_pass_count);
+    } else if (strcmp(line, "tree") == 0) {
+        ctl_settle_frame(be);
+        iui_a11y_dump_json(ctx, win, &resp);
+        iui_str_buf_append_cstr(&resp, "\n");
+    } else if (strcmp(line, "audit") == 0) {
+        ctl_settle_frame(be);
+        iui_audit_report_t rep;
+        iui_audit_report_init(&rep, iui_alloc_default());
+        (void)iui_audit_window(ctx, win, &rep);
+        iui_audit_write_json(&rep, &resp);
+        iui_str_buf_append_cstr(&resp, "\n");
+        iui_audit_report_free(&rep);
+    } else if (strcmp(line, "inspect") == 0) {
+        ctl_settle_frame(be);
+        iui_inspector_dump_json(ctx, iui_ctx_inspector(ctx), &resp);
+        iui_str_buf_append_cstr(&resp, "\n");
+    } else if (strncmp(line, "hover ", 6) == 0) {
+        float x = 0.0f, y = 0.0f;
+        if (sscanf(line + 6, "%f %f", &x, &y) == 2) {
+            be->sim_time_ms += 25u;
+            iui_input_pointer_move(ctx, win, x, y, be->sim_time_ms);
+            ctl_settle_frame(be);
+            iui_str_fmt(&resp, "{\"ok\":true,\"hovered\":%u,\"cursor\":%u}\n",
+                        iui_hovered_node(ctx).raw, (unsigned)iui_effective_cursor(ctx));
+        } else {
+            iui_str_buf_set_cstr(&resp, "{\"ok\":false,\"error\":\"bad hover args\"}\n");
+        }
+    } else if (strncmp(line, "click ", 6) == 0 || strncmp(line, "rclick ", 7) == 0 ||
+               strncmp(line, "dblclick ", 9) == 0 || strncmp(line, "tripleclick ", 12) == 0) {
+        uint8_t btn = 0u;
+        int clicks = 1;
+        const char *args = line + 6;
+        if (strncmp(line, "rclick ", 7) == 0)      { btn = 2u; args = line + 7; }
+        else if (strncmp(line, "dblclick ", 9) == 0)    { clicks = 2; args = line + 9; }
+        else if (strncmp(line, "tripleclick ", 12) == 0){ clicks = 3; args = line + 12; }
+        float x = 0.0f, y = 0.0f;
+        if (sscanf(args, "%f %f", &x, &y) == 2) {
+            be->sim_time_ms += 450u; /* break prior streak cleanly */
+            for (int c = 0; c < clicks; c++) {
+                be->sim_time_ms += 40u;
+                iui_input_pointer_move(ctx, win, x, y, be->sim_time_ms);
+                iui_input_pointer_down(ctx, win, x, y, btn, be->sim_time_ms);
+                be->sim_time_ms += 20u;
+                iui_input_pointer_up(ctx, win, x, y, btn, be->sim_time_ms);
+            }
+            ctl_settle_frame(be);
+            iui_str_fmt(&resp, "{\"ok\":true,\"focused\":%u}\n", iui_focus_get(ctx).raw);
+        } else {
+            iui_str_buf_set_cstr(&resp, "{\"ok\":false,\"error\":\"bad click args\"}\n");
+        }
+    } else if (strncmp(line, "click-label ", 12) == 0) {
+        ctl_settle_frame(be);
+        iui_node_t tgt = iui_a11y_find_by_label(ctx, win, line + 12);
+        if (!iui_node_is_null(tgt)) {
+            iui_rect_t r = iui_node_rect(ctx, tgt);
+            float cx = r.x + r.w * 0.5f;
+            float cy = r.y + r.h * 0.5f;
+            be->sim_time_ms += 450u;
+            iui_input_pointer_move(ctx, win, cx, cy, be->sim_time_ms);
+            iui_input_pointer_down(ctx, win, cx, cy, 0u, be->sim_time_ms);
+            be->sim_time_ms += 20u;
+            iui_input_pointer_up(ctx, win, cx, cy, 0u, be->sim_time_ms);
+            ctl_settle_frame(be);
+            iui_str_fmt(&resp, "{\"ok\":true,\"node\":%u,\"x\":%.1f,\"y\":%.1f}\n",
+                        tgt.raw, (double)cx, (double)cy);
+        } else {
+            iui_str_buf_set_cstr(&resp, "{\"ok\":false,\"error\":\"label not found\"}\n");
+        }
+    } else if (strncmp(line, "drag ", 5) == 0) {
+        float x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+        int steps = 10;
+        if (sscanf(line + 5, "%f %f %f %f %d", &x0, &y0, &x1, &y1, &steps) >= 4) {
+            if (steps < 2) steps = 2;
+            if (steps > 64) steps = 64;
+            be->sim_time_ms += 450u;
+            iui_input_pointer_move(ctx, win, x0, y0, be->sim_time_ms);
+            iui_input_pointer_down(ctx, win, x0, y0, 0u, be->sim_time_ms);
+            for (int s = 1; s <= steps; s++) {
+                float u = (float)s / (float)steps;
+                be->sim_time_ms += 16u;
+                iui_input_pointer_move(ctx, win, x0 + (x1 - x0) * u, y0 + (y1 - y0) * u, be->sim_time_ms);
+                iui_layout_solve(ctx, win);
+            }
+            be->sim_time_ms += 16u;
+            iui_input_pointer_up(ctx, win, x1, y1, 0u, be->sim_time_ms);
+            ctl_settle_frame(be);
+            iui_str_buf_set_cstr(&resp, "{\"ok\":true}\n");
+        } else {
+            iui_str_buf_set_cstr(&resp, "{\"ok\":false,\"error\":\"bad drag args\"}\n");
+        }
+    } else if (strncmp(line, "scroll ", 7) == 0) {
+        float x = 0, y = 0, dx = 0, dy = 0;
+        if (sscanf(line + 7, "%f %f %f %f", &x, &y, &dx, &dy) == 4) {
+            be->sim_time_ms += 16u;
+            iui_input_pointer_move(ctx, win, x, y, be->sim_time_ms);
+            iui_input_wheel(ctx, win, x, y, dx, dy, be->sim_time_ms);
+            ctl_settle_frame(be);
+            iui_str_buf_set_cstr(&resp, "{\"ok\":true}\n");
+        } else {
+            iui_str_buf_set_cstr(&resp, "{\"ok\":false,\"error\":\"bad scroll args\"}\n");
+        }
+    } else if (strncmp(line, "key ", 4) == 0) {
+        uint32_t k = 0u, m = 0u;
+        if (parse_key_spec(line + 4, &k, &m)) {
+            be->sim_time_ms += 16u;
+            iui_input_key(ctx, win, k, m, true, be->sim_time_ms);
+            be->sim_time_ms += 10u;
+            iui_input_key(ctx, win, k, m, false, be->sim_time_ms);
+            ctl_settle_frame(be);
+            iui_str_fmt(&resp, "{\"ok\":true,\"focused\":%u}\n", iui_focus_get(ctx).raw);
+        } else {
+            iui_str_buf_set_cstr(&resp, "{\"ok\":false,\"error\":\"unknown key\"}\n");
+        }
+    } else if (strncmp(line, "type ", 5) == 0) {
+        const char *txt = line + 5;
+        for (const char *p = txt; *p; p++) {
+            char ch[2] = { *p, '\0' };
+            be->sim_time_ms += 20u;
+            iui_input_text(ctx, win, ch, be->sim_time_ms);
+        }
+        ctl_settle_frame(be);
+        iui_str_buf_set_cstr(&resp, "{\"ok\":true}\n");
+    } else if (strncmp(line, "ime-preedit ", 12) == 0) {
+        be->sim_time_ms += 20u;
+        iui_input_ime_preedit(ctx, win, line + 12, (uint32_t)strlen(line + 12), be->sim_time_ms);
+        ctl_settle_frame(be);
+        iui_str_buf_set_cstr(&resp, "{\"ok\":true}\n");
+    } else if (strncmp(line, "resize ", 7) == 0) {
+        float w = 0, h = 0;
+        if (sscanf(line + 7, "%f %f", &w, &h) == 2 && w >= 100.0f && h >= 100.0f) {
+            iui_win_resize(ctx, win, w, h, iui_win_dpi_scale(ctx, win));
+            ctl_settle_frame(be);
+            iui_str_buf_set_cstr(&resp, "{\"ok\":true}\n");
+        } else {
+            iui_str_buf_set_cstr(&resp, "{\"ok\":false,\"error\":\"bad resize args\"}\n");
+        }
+    } else if (strncmp(line, "theme ", 6) == 0) {
+        const char *m = line + 6;
+        if (strcmp(m, "dark") == 0)       iui_theme_set_dark(ctx, true);
+        else if (strcmp(m, "light") == 0) iui_theme_set_dark(ctx, false);
+        else                              iui_theme_toggle(ctx);
+        ctl_settle_frame(be);
+        iui_str_fmt(&resp, "{\"ok\":true,\"dark\":%s}\n", iui_ctx_tokens(ctx)->is_dark ? "true" : "false");
+    } else if (strncmp(line, "font ", 5) == 0) {
+        float px = (float)atof(line + 5);
+        if (px >= 10.0f && px <= 28.0f) {
+            iui_theme_set_base_font(ctx, px);
+            ctl_settle_frame(be);
+            iui_str_fmt(&resp, "{\"ok\":true,\"font_px\":%.1f}\n", (double)iui_ctx_tokens(ctx)->rem_px);
+        } else {
+            iui_str_buf_set_cstr(&resp, "{\"ok\":false,\"error\":\"font out of 10..28 range\"}\n");
+        }
+    } else if (strncmp(line, "screenshot ", 11) == 0) {
+        ctl_settle_frame(be);
+        bool ok = iui_wl_backend_render_win(be, win, true, line + 11, NULL);
+        iui_str_fmt(&resp, "{\"ok\":%s,\"path\":\"%s\"}\n", ok ? "true" : "false", line + 11);
+    } else if (strcmp(line, "frame-hash") == 0) {
+        ctl_settle_frame(be);
+        uint32_t pw = 0u, ph = 0u;
+        iui_wl_backend_win_phys_size(be, win, &pw, &ph);
+        uint8_t *px = (pw > 0u && ph > 0u) ? (uint8_t *)malloc((size_t)pw * (size_t)ph * 4u) : NULL;
+        bool ok = px && iui_wl_backend_render_win(be, win, true, NULL, px);
+        uint64_t h = ok ? iui_hash_bytes(px, (size_t)pw * (size_t)ph * 4u) : 0u;
+        free(px);
+        iui_str_fmt(&resp, "{\"ok\":%s,\"hash\":\"%016llx\",\"w\":%u,\"h\":%u}\n",
+                    ok ? "true" : "false", (unsigned long long)h, pw, ph);
+    } else if (strcmp(line, "quit") == 0) {
+        be->running = false;
+        iui_str_buf_set_cstr(&resp, "{\"ok\":true}\n");
+    } else {
+        iui_str_buf_set_cstr(&resp, "{\"ok\":false,\"error\":\"unknown command\"}\n");
+    }
+
+    ctl_write_all(cfd, iui_str_buf_cstr(&resp), resp.len);
+    iui_str_buf_free(&resp);
+    close(cfd);
+}
+
 void iui_wl_backend_run(iui_wl_backend_t *be, iui_win_t primary_win) {
-    if (!be || !be->ctx || be->headless || !be->dpy) return;
+    if (!be || !be->ctx) return;
+    if (!be->headless && !be->dpy) return;
+    if (be->headless && be->ctl_fd < 0) return;
+
     be->primary_win = primary_win;
     be->running = true;
+    g_wl_sig_stop = 0;
+    signal(SIGINT, wl_sig_handler);
+    signal(SIGTERM, wl_sig_handler);
 
-    int wl_fd = wl_display_get_fd(be->dpy);
+    int wl_fd = (!be->headless && be->dpy) ? wl_display_get_fd(be->dpy) : -1;
     bool first_frame = true;
 
-    while (be->running && iui_win_is_alive(be->ctx, primary_win)) {
+    while (be->running && !g_wl_sig_stop && iui_win_is_alive(be->ctx, primary_win)) {
         uint64_t now = wl_now_ms(be);
         float dt = (float)(now - be->last_frame_ms) * 0.001f;
         if (dt < 0.0f) dt = 0.0f;
@@ -886,7 +1264,7 @@ void iui_wl_backend_run(iui_wl_backend_t *be, iui_win_t primary_win) {
         (void)iui_async_drain(be->ctx);
         (void)iui_timers_tick(be->ctx, now);
         bool anim_active = iui_anim_tick(be->ctx, dt);
-        if (be->on_tick) be->on_tick(be->ctx, dt, be->on_tick_ud);
+        bool tick_wants  = be->on_tick ? be->on_tick(be->ctx, dt, be->on_tick_ud) : false;
 
         /* Handle closed secondary windows / dismissed popups */
         for (uint32_t i = 0u; i < IUI_WL_MAX_WINDOWS; i++) {
@@ -909,39 +1287,179 @@ void iui_wl_backend_run(iui_wl_backend_t *be, iui_win_t primary_win) {
 
         arm_core_timerfd(be, wl_now_ms(be));
 
-        while (wl_display_prepare_read(be->dpy) != 0) {
-            wl_display_dispatch_pending(be->dpy);
+        if (!be->headless && be->dpy) {
+            while (wl_display_prepare_read(be->dpy) != 0) {
+                wl_display_dispatch_pending(be->dpy);
+            }
+            wl_display_flush(be->dpy);
         }
-        wl_display_flush(be->dpy);
 
-        struct pollfd pfds[4] = {
+        struct pollfd pfds[5] = {
             { .fd = wl_fd,         .events = POLLIN },
             { .fd = be->repeat_fd, .events = POLLIN },
             { .fd = be->timer_fd,  .events = POLLIN },
             { .fd = be->wake_fd,   .events = POLLIN },
+            { .fd = be->ctl_fd,    .events = POLLIN },
         };
-        /* Sleep at 0% idle CPU when no animation is running, else pace smoothly (~144Hz / 7ms) */
-        int timeout_ms = (anim_active || be->on_tick != NULL) ? 7 : -1;
-        int pr = poll(pfds, 4u, timeout_ms);
-        if (pr > 0 && (pfds[0].revents & POLLIN)) {
-            wl_display_read_events(be->dpy);
-            wl_display_dispatch_pending(be->dpy);
-        } else {
-            wl_display_cancel_read(be->dpy);
+        /* Sleep at 0% idle CPU when no animation or active tick is running! */
+        int timeout_ms = (anim_active || tick_wants) ? 7 : -1;
+        int pr = poll(pfds, 5u, timeout_ms);
+        if (!be->headless && be->dpy) {
+            if (pr > 0 && (pfds[0].revents & POLLIN)) {
+                wl_display_read_events(be->dpy);
+                wl_display_dispatch_pending(be->dpy);
+            } else {
+                wl_display_cancel_read(be->dpy);
+            }
         }
-        if (pr > 0 && (pfds[1].revents & POLLIN)) {
+        if (pr > 0 && be->repeat_fd >= 0 && (pfds[1].revents & POLLIN)) {
             uint64_t exp = 0u;
             if (read(be->repeat_fd, &exp, sizeof(exp)) == (ssize_t)sizeof(exp) && be->repeat_active) {
                 dispatch_key_to_ctx(be, be->repeat_keycode, true);
             }
         }
-        if (pr > 0 && (pfds[2].revents & POLLIN)) {
+        if (pr > 0 && be->timer_fd >= 0 && (pfds[2].revents & POLLIN)) {
             uint64_t exp = 0u;
             (void)read(be->timer_fd, &exp, sizeof(exp));
         }
-        if (pr > 0 && (pfds[3].revents & POLLIN)) {
+        if (pr > 0 && be->wake_fd >= 0 && (pfds[3].revents & POLLIN)) {
             uint64_t exp = 0u;
             (void)read(be->wake_fd, &exp, sizeof(exp));
         }
+        if (pr > 0 && be->ctl_fd >= 0 && (pfds[4].revents & POLLIN)) {
+            for (;;) {
+                int cfd = accept(be->ctl_fd, NULL, NULL);
+                if (cfd < 0) break;
+                wl_handle_ctl_client(be, cfd);
+                if (!be->running) break;
+            }
+        }
     }
+}
+
+/* ==================== Standard Agent-Native CLI & App Runner ==================== */
+
+void iui_wl_cli_init(iui_wl_cli_t *cli, float default_w, float default_h) {
+    if (!cli) return;
+    memset(cli, 0, sizeof(*cli));
+    cli->width         = default_w > 100.0f ? default_w : 1040.0f;
+    cli->height        = default_h > 100.0f ? default_h : 700.0f;
+    cli->dpi           = 1.0f;
+    cli->font_size     = 0.0f;
+    cli->dark_override = -1;
+}
+
+void iui_wl_cli_parse(iui_wl_cli_t *cli, int argc, char **argv) {
+    if (!cli || !argv) return;
+    for (int i = 1; i < argc; i++) {
+        if (strcmp(argv[i], "--size") == 0 && i + 1 < argc) {
+            float w = 0.0f, h = 0.0f;
+            if (sscanf(argv[++i], "%fx%f", &w, &h) == 2 && w >= 100.0f && h >= 100.0f) {
+                cli->width = w; cli->height = h;
+            }
+        } else if (strcmp(argv[i], "--width") == 0 && i + 1 < argc) {
+            float w = (float)atof(argv[++i]);
+            if (w >= 100.0f) cli->width = w;
+        } else if (strcmp(argv[i], "--height") == 0 && i + 1 < argc) {
+            float h = (float)atof(argv[++i]);
+            if (h >= 100.0f) cli->height = h;
+        } else if (strcmp(argv[i], "--dpi") == 0 && i + 1 < argc) {
+            float d = (float)atof(argv[++i]);
+            if (d >= 0.5f && d <= 4.0f) cli->dpi = d;
+        } else if (strcmp(argv[i], "--font-size") == 0 && i + 1 < argc) {
+            float f = (float)atof(argv[++i]);
+            if (f >= 10.0f && f <= 28.0f) cli->font_size = f;
+        } else if (strcmp(argv[i], "--dark") == 0) {
+            cli->dark_override = 1;
+        } else if (strcmp(argv[i], "--light") == 0) {
+            cli->dark_override = 0;
+        } else if (strcmp(argv[i], "--theme") == 0 && i + 1 < argc) {
+            const char *t = argv[++i];
+            cli->dark_override = (strcmp(t, "light") == 0) ? 0 : 1;
+        } else if (strcmp(argv[i], "--headless") == 0) {
+            cli->headless = true;
+        } else if (strcmp(argv[i], "--audit-json") == 0) {
+            cli->audit_json = true;
+            cli->headless   = true;
+        } else if (strcmp(argv[i], "--dump-tree") == 0) {
+            cli->dump_tree = true;
+            cli->headless  = true;
+        } else if ((strcmp(argv[i], "--render-png") == 0 || strcmp(argv[i], "--screenshot") == 0) && i + 1 < argc) {
+            cli->render_png = argv[++i];
+            cli->headless   = true;
+        } else if (strcmp(argv[i], "--ctl-sock") == 0 && i + 1 < argc) {
+            cli->ctl_sock = argv[++i];
+        }
+    }
+}
+
+int iui_wl_app_run(const iui_wl_app_desc_t *desc, int argc, char **argv) {
+    if (!desc) return 2;
+    iui_wl_cli_t cli;
+    iui_wl_cli_init(&cli, desc->default_w, desc->default_h);
+    iui_wl_cli_parse(&cli, argc, argv);
+
+    iui_ctx_t *ctx = iui_ctx_create();
+    if (!ctx) return 1;
+
+    iui_wl_backend_t be;
+    if (!iui_wl_backend_init(&be, ctx, cli.headless, desc->app_id ? desc->app_id : "ignite-ui")) {
+        fprintf(stderr, "Failed to initialize Ignite UI backend\n");
+        iui_ctx_destroy(ctx);
+        return 1;
+    }
+
+    if (cli.dark_override == 0) iui_theme_set_dark(ctx, false);
+    else if (cli.dark_override == 1) iui_theme_set_dark(ctx, true);
+    if (cli.font_size >= 10.0f) iui_theme_set_base_font(ctx, cli.font_size);
+
+    iui_win_t win = iui_win_create(ctx, desc->title ? desc->title : "Ignite UI",
+                                   cli.width, cli.height, cli.dpi);
+    be.primary_win = win;
+    be.on_tick     = desc->on_tick;
+    be.on_tick_ud  = desc->ud;
+
+    if (desc->on_mount) desc->on_mount(ctx, win, desc->ud);
+    ctl_settle_frame(&be);
+
+    if (cli.ctl_sock && cli.ctl_sock[0]) {
+        if (!iui_wl_backend_listen_ctl(&be, cli.ctl_sock)) {
+            fprintf(stderr, "Failed to bind --ctl-sock %s\n", cli.ctl_sock);
+            iui_wl_backend_destroy(&be);
+            iui_ctx_destroy(ctx);
+            return 1;
+        }
+    }
+
+    int rc = 0;
+    if (cli.audit_json || cli.dump_tree || (cli.render_png && !cli.ctl_sock)) {
+        if (cli.render_png) {
+            if (!iui_wl_backend_render_win(&be, win, true, cli.render_png, NULL)) rc = 1;
+        }
+        if (cli.dump_tree) {
+            iui_str_buf_t out;
+            iui_str_buf_init(&out, iui_alloc_default());
+            iui_a11y_dump_json(ctx, win, &out);
+            printf("%s\n", iui_str_buf_cstr(&out));
+            iui_str_buf_free(&out);
+        }
+        if (cli.audit_json) {
+            iui_audit_report_t rep;
+            iui_audit_report_init(&rep, iui_alloc_default());
+            bool ok = iui_audit_window(ctx, win, &rep);
+            iui_str_buf_t out;
+            iui_str_buf_init(&out, iui_alloc_default());
+            iui_audit_write_json(&rep, &out);
+            printf("%s\n", iui_str_buf_cstr(&out));
+            iui_str_buf_free(&out);
+            iui_audit_report_free(&rep);
+            if (!ok) rc = 1;
+        }
+    } else {
+        iui_wl_backend_run(&be, win);
+    }
+
+    iui_wl_backend_destroy(&be);
+    iui_ctx_destroy(ctx);
+    return rc;
 }

@@ -52,9 +52,14 @@ fn vs_main(@builtin(vertex_index) vid : u32, @builtin(instance_index) iid : u32)
 
     var base_xy = q.rect.xy;
     let base_wh = q.rect.zw;
-    var pad = 1.5;
+    let col0 = vec2<f32>(q.xform_mat.x, q.xform_mat.z);
+    let col1 = vec2<f32>(q.xform_mat.y, q.xform_mat.w);
+    let min_sc = max(min(length(col0), length(col1)), 0.25);
+    let is_xformed = abs(q.xform_mat.y) > 1e-4 || abs(q.xform_mat.z) > 1e-4 ||
+                     abs(q.xform_mat.x - 1.0) > 1e-4 || abs(q.xform_mat.w - 1.0) > 1e-4;
+    var pad = clamp(2.5 / min_sc, 2.0, 6.0);
     if (kind == 1) {
-        pad = 0.0;
+        pad = select(0.0, 1.0, is_xformed);
     } else if (kind == 2) {
         let sigma = max(q.uv.z * 0.5, 0.5);
         let spread = max(q.uv.w, 0.0);
@@ -76,7 +81,8 @@ fn vs_main(@builtin(vertex_index) vid : u32, @builtin(instance_index) iid : u32)
     out.clip_pos  = vec4<f32>(ndc, 0.0, 1.0);
     out.v_local   = local_pos;
     out.v_size    = base_wh;
-    out.v_uv      = mix(q.uv.xy, q.uv.zw, c);
+    let uv_t      = select(c, local_pos / max(base_wh, vec2<f32>(1.0, 1.0)), kind == 1 && is_xformed);
+    out.v_uv      = mix(q.uv.xy, q.uv.zw, uv_t);
     out.v_frag_px = screen_px;
     out.v_idx     = iid;
     return out;
@@ -154,7 +160,10 @@ fn fs_main(in : VsOut) -> @location(0) vec4<f32> {
     let half_sz = in.v_size * 0.5;
     let p = in.v_local - half_sz;
     let d = sdRoundBox4(p, half_sz, q.radii);
-    let aa = max(fwidth(d), 0.75);
+    let det = abs(q.xform_mat.x * q.xform_mat.w - q.xform_mat.y * q.xform_mat.z);
+    let px_local = inverseSqrt(max(det, 1e-4));
+    let grad_d = vec2<f32>(dpdx(d), dpdy(d));
+    let aa = clamp(length(grad_d), 0.85 * px_local, 1.15 * px_local);
 
     if (in.v_frag_px.x < q.clip_rect.x || in.v_frag_px.y < q.clip_rect.y ||
         in.v_frag_px.x > q.clip_rect.z || in.v_frag_px.y > q.clip_rect.w) {
