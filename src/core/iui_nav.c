@@ -235,7 +235,7 @@ int iui_focus_consume_step_y(iui_focus_t *f, uint32_t elem_id) {
 bool iui_focus_active_is_textfield(const iui_focus_t *f) {
     if (!f || f->focused_id == 0u) return false;
     const iui_focus_item_t *it = iui_focus_find(f, f->focused_id);
-    return it && it->role == IUI_ROLE_TEXTFIELD;
+    return it && (it->role == IUI_ROLE_TEXTFIELD || it->role == IUI_ROLE_TEXTAREA);
 }
 
 static bool advance_focus_role(iui_focus_t *f, int dir, bool filter_role, iui_focus_role_t target_role) {
@@ -282,7 +282,7 @@ bool iui_focus_handle_key(iui_focus_t *f, const iui_key_event_t *ev) {
     const iui_focus_item_t *cur = iui_focus_find(f, f->focused_id);
     if (!cur) return false;
 
-    if (cur->role == IUI_ROLE_TEXTFIELD) {
+    if (cur->role == IUI_ROLE_TEXTFIELD || cur->role == IUI_ROLE_TEXTAREA) {
         return false;
     }
 
@@ -290,7 +290,9 @@ bool iui_focus_handle_key(iui_focus_t *f, const iui_key_event_t *ev) {
         if (cur->role == IUI_ROLE_BUTTON || cur->role == IUI_ROLE_TOGGLE ||
             cur->role == IUI_ROLE_TAB || cur->role == IUI_ROLE_LIST_ROW ||
             cur->role == IUI_ROLE_ACCORDION || cur->role == IUI_ROLE_SELECT ||
-            cur->role == IUI_ROLE_TABLE_ROW) {
+            cur->role == IUI_ROLE_TABLE_ROW || cur->role == IUI_ROLE_CHECKBOX ||
+            cur->role == IUI_ROLE_RADIO || cur->role == IUI_ROLE_SWITCH ||
+            cur->role == IUI_ROLE_TREE_ROW || cur->role == IUI_ROLE_MENU_ITEM) {
             f->pending_activate_id = cur->id;
             return true;
         }
@@ -306,9 +308,25 @@ bool iui_focus_handle_key(iui_focus_t *f, const iui_key_event_t *ev) {
         if (ev->key == IUI_KEY_DOWN)  { f->pending_step_id = cur->id; f->pending_step_y = -1; return true; }
         if (ev->key == IUI_KEY_HOME)  { f->pending_step_id = cur->id; f->pending_step_y = -999; return true; }
         if (ev->key == IUI_KEY_END)   { f->pending_step_id = cur->id; f->pending_step_y =  999; return true; }
-    } else if (cur->role == IUI_ROLE_LIST_ROW || cur->role == IUI_ROLE_TABLE_ROW) {
+    } else if (cur->role == IUI_ROLE_SPLITTER) {
+        if (ev->key == IUI_KEY_LEFT)  { f->pending_step_id = cur->id; f->pending_step_x = -1; return true; }
+        if (ev->key == IUI_KEY_RIGHT) { f->pending_step_id = cur->id; f->pending_step_x =  1; return true; }
+        if (ev->key == IUI_KEY_UP)    { f->pending_step_id = cur->id; f->pending_step_y = -1; return true; }
+        if (ev->key == IUI_KEY_DOWN)  { f->pending_step_id = cur->id; f->pending_step_y =  1; return true; }
+        if (ev->key == IUI_KEY_HOME)  { f->pending_step_id = cur->id; f->pending_step_x = -999; f->pending_step_y = -999; return true; }
+        if (ev->key == IUI_KEY_END)   { f->pending_step_id = cur->id; f->pending_step_x =  999; f->pending_step_y =  999; return true; }
+    } else if (cur->role == IUI_ROLE_TREE_ROW) {
+        if (ev->key == IUI_KEY_UP)    return advance_focus_role(f, -1, true, IUI_ROLE_TREE_ROW);
+        if (ev->key == IUI_KEY_DOWN)  return advance_focus_role(f,  1, true, IUI_ROLE_TREE_ROW);
+        if (ev->key == IUI_KEY_LEFT)  { f->pending_step_id = cur->id; f->pending_step_x = -1; return true; }
+        if (ev->key == IUI_KEY_RIGHT) { f->pending_step_id = cur->id; f->pending_step_x =  1; return true; }
+    } else if (cur->role == IUI_ROLE_LIST_ROW || cur->role == IUI_ROLE_TABLE_ROW ||
+               cur->role == IUI_ROLE_MENU_ITEM) {
         if (ev->key == IUI_KEY_UP)    return advance_focus_role(f, -1, true, cur->role);
         if (ev->key == IUI_KEY_DOWN)  return advance_focus_role(f,  1, true, cur->role);
+    } else if (cur->role == IUI_ROLE_RADIO) {
+        if (ev->key == IUI_KEY_UP || ev->key == IUI_KEY_LEFT)   return advance_focus_role(f, -1, true, IUI_ROLE_RADIO);
+        if (ev->key == IUI_KEY_DOWN || ev->key == IUI_KEY_RIGHT) return advance_focus_role(f,  1, true, IUI_ROLE_RADIO);
     } else if (cur->role == IUI_ROLE_TAB) {
         if (ev->key == IUI_KEY_LEFT)  return advance_focus_role(f, -1, true, IUI_ROLE_TAB);
         if (ev->key == IUI_KEY_RIGHT) return advance_focus_role(f,  1, true, IUI_ROLE_TAB);
@@ -373,7 +391,8 @@ bool iui_hints_open(iui_hints_t *h, const iui_focus_t *f) {
     for (uint32_t i = 0; i < f->item_count && count < IUI_FOCUS_MAX_ITEMS; i++) {
         const iui_focus_item_t *it = &f->items[i];
         if (it->scope != f->active_scope) continue;
-        if (it->role == IUI_ROLE_SLIDER_H || it->role == IUI_ROLE_SLIDER_V) continue;
+        if (it->role == IUI_ROLE_SLIDER_H || it->role == IUI_ROLE_SLIDER_V ||
+            it->role == IUI_ROLE_SPLITTER) continue;
         if (it->w < 12.0f || it->h < 12.0f) continue;
 
         float vx = it->x, vy = it->y, vw = it->w, vh = it->h;

@@ -5,6 +5,7 @@
 #include "iui_clay.h"
 #include "iui_input.h"
 #include "iui_nav.h"
+#include "iui_state.h"
 #include "iui_theme.h"
 #include "iui_types.h"
 
@@ -174,10 +175,19 @@ typedef struct {
 
     /* Fixed-capacity LRU micro-animation table (hover/toggle/accordion/progress damping) */
     iui_ui_anim_slot_t anims[IUI_UI_ANIM_SLOTS];
+
+    /* Retained component hooks, 144Hz spring physics, DnD, context menu & inspector */
+    iui_store_t        store;
+    iui_dnd_t          dnd;
+    iui_menu_state_t   menu;
+    iui_inspector_t    inspector;
+    bool               calm_motion;
 } iui_ui_state_t;
 
 void  iui_ui_state_init(iui_ui_state_t *st);
 float iui_ui_state_anim(iui_ui_state_t *st, uint32_t id, float target, float speed);
+float iui_ui_state_spring(iui_ui_state_t *st, uint32_t id, float target,
+                          float stiffness, float damping);
 void  iui_ui_state_close_popup(iui_ui_state_t *st);
 
 typedef struct {
@@ -211,6 +221,13 @@ typedef struct {
 /* One-call per-frame lifecycle (resets arena/draw/focus/tip/ui in guaranteed safe order) */
 void iui_frame_begin(iui_ctx_t *ctx, float dt);
 bool iui_frame_end(iui_ctx_t *ctx);
+
+/* Ergonomic React/GPUI-style retained component hooks on ctx->ui->store */
+bool    *iui_use_bool(iui_ctx_t *ctx, uint32_t id, bool initial);
+int32_t *iui_use_int(iui_ctx_t *ctx, uint32_t id, int32_t initial);
+float   *iui_use_float(iui_ctx_t *ctx, uint32_t id, float initial);
+float    iui_use_spring(iui_ctx_t *ctx, uint32_t id, float target,
+                        float stiffness, float damping);
 
 void iui_tooltip_reset(iui_tooltip_state_t *tip);
 void iui_tip_set(iui_ctx_t *ctx, const char *title, const char *sub);

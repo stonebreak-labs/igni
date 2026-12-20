@@ -1556,9 +1556,10 @@ static bool iui_vk_render_target(iui_vk_t *v, iui_vk_surf_t *surf,
     vkQueueSubmit(v->queue, 1, &si, v->fence);
     v->fence_pending = true;
 
-    if (use_headless && headless_png_out) {
+    if (use_headless) {
         vkWaitForFences(v->device, 1, &v->fence, VK_TRUE, UINT64_MAX);
         v->fence_pending = false;
+        if (!headless_png_out) return true;
         uint8_t *px = NULL;
         vkMapMemory(v->device, v->readback_mem, 0, (VkDeviceSize)tgt_w * tgt_h * 4, 0, (void **)&px);
         FILE *fp = fopen(headless_png_out, "wb");

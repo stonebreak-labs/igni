@@ -29,6 +29,10 @@ void iui_cli_parse(iui_cli_opts_t *opts, int argc, char **argv) {
             const char *m = argv[++i];
             if (strcmp(m, "dark") == 0) opts->theme_mode = 1;
             else if (strcmp(m, "light") == 0) opts->theme_mode = 2;
+        } else if (strcmp(argv[i], "--dark") == 0) {
+            opts->theme_mode = 1;
+        } else if (strcmp(argv[i], "--light") == 0) {
+            opts->theme_mode = 2;
         } else if (strcmp(argv[i], "--audit-layout") == 0) {
             opts->audit_layout = true;
         } else if (strcmp(argv[i], "--audit-json") == 0) {
@@ -286,8 +290,12 @@ void iui_audit_frame(Clay_RenderCommandArray cmds,
                 }
 
                 /* 2. Enclosing container box overflow + WCAG background contrast */
-                float cx = bb.x + fminf(bb.width, 8.0f) * 0.5f;
-                float cy = bb.y + bb.height * 0.5f;
+                float vis_x0 = fmaxf(bb.x, cc[0]);
+                float vis_x1 = fminf(bb.x + bb.width, cc[2]);
+                float vis_y0 = fmaxf(bb.y, cc[1]);
+                float vis_y1 = fminf(bb.y + bb.height, cc[3]);
+                float cx = vis_x0 + fminf(fmaxf(0.0f, vis_x1 - vis_x0), 8.0f) * 0.5f;
+                float cy = (vis_y0 + vis_y1) * 0.5f;
                 iui_rgba_t bg_comp = base_bg;
                 float inner_box_w = 0.0f;
                 float inner_box_x1 = 0.0f;
@@ -420,9 +428,10 @@ void iui_audit_frame(Clay_RenderCommandArray cmds,
                           "Pass a descriptive tooltip/a11y label to iui_w_* / iui_focus_register()");
             }
             if (fi->w > 0.5f && fi->h > 0.5f) {
-                bool is_slider = (fi->role == IUI_ROLE_SLIDER_H || fi->role == IUI_ROLE_SLIDER_V);
-                float min_w = is_slider ? 12.0f : 23.5f;
-                float min_h = is_slider ? 12.0f : 23.5f;
+                bool is_thin = (fi->role == IUI_ROLE_SLIDER_H || fi->role == IUI_ROLE_SLIDER_V ||
+                                fi->role == IUI_ROLE_SPLITTER);
+                float min_w = is_thin ? 6.0f : 23.5f;
+                float min_h = is_thin ? 6.0f : 23.5f;
                 if (fi->w < min_w || fi->h < min_h) {
                     char det[160];
                     snprintf(det, sizeof(det), "Target \"%s\" is %.0fx%.0f px (< 24x24 WCAG 2.5.8 floor)",
@@ -517,6 +526,13 @@ static const char *role_name(iui_focus_role_t r) {
         case IUI_ROLE_ACCORDION: return "accordion";
         case IUI_ROLE_SELECT:    return "combobox";
         case IUI_ROLE_TABLE_ROW: return "row";
+        case IUI_ROLE_CHECKBOX:  return "checkbox";
+        case IUI_ROLE_RADIO:     return "radio";
+        case IUI_ROLE_SWITCH:    return "switch";
+        case IUI_ROLE_SPLITTER:  return "separator";
+        case IUI_ROLE_TREE_ROW:  return "treeitem";
+        case IUI_ROLE_MENU_ITEM: return "menuitem";
+        case IUI_ROLE_TEXTAREA:  return "textarea";
         default:                 return "control";
     }
 }

@@ -26,9 +26,11 @@ typedef enum {
     IUI_CURSOR_DEFAULT,
     IUI_CURSOR_POINTER,
     IUI_CURSOR_EW_RESIZE,
+    IUI_CURSOR_NS_RESIZE,
     IUI_CURSOR_GRAB,
     IUI_CURSOR_GRABBING,
     IUI_CURSOR_TEXT,
+    IUI_CURSOR_CROSSHAIR,
 } iui_cursor_t;
 
 typedef struct {
@@ -44,8 +46,22 @@ typedef struct {
     float        height;
     iui_cursor_t want_cursor;
     bool         need_redraw;
+    /* Extended pointer edges (context menus & double-click) */
+    bool         ptr_right_down;
+    bool         ptr_right_pressed;
+    bool         ptr_right_released;
+    bool         ptr_double_clicked;
+    double       last_click_ms;
+    float        last_click_x;
+    float        last_click_y;
 } iui_input_state_t;
 
+#if defined(__wasm__)
+extern double iui_wasm_now_ms(void);
+static inline double iui_now_ms(void) {
+    return iui_wasm_now_ms();
+}
+#else
 static inline double iui_now_ms(void) {
     struct timespec ts;
 #if defined(CLOCK_MONOTONIC)
@@ -55,6 +71,7 @@ static inline double iui_now_ms(void) {
 #endif
     return (double)ts.tv_sec * 1000.0 + (double)ts.tv_nsec / 1e6;
 }
+#endif
 
 static inline iui_rgba_t iui_rgba_hex(const char *s, float a) {
     if (!s) {

@@ -30,6 +30,8 @@ FULL_LIB      := $(BUILD_DIR)/libigniteui.a
 PC_FILE       := $(BUILD_DIR)/igniteui.pc
 LINT_BIN      := $(BIN_DIR)/ignite-ui-lint
 VERIFY_BIN    := $(BIN_DIR)/ignite-ui-verify
+HELLO_BIN     := $(BIN_DIR)/ignite-ui-hello
+GALLERY_BIN   := $(BIN_DIR)/ignite-ui-gallery
 
 CORE_HEADERS := \
 	include/igniteui/igniteui.h \
@@ -42,13 +44,16 @@ CORE_HEADERS := \
 	include/igniteui/core/iui_input.h \
 	include/igniteui/core/iui_clay.h \
 	include/igniteui/core/iui_nav.h \
+	include/igniteui/core/iui_state.h \
 	include/igniteui/core/iui_tokens.h \
 	include/igniteui/core/iui_widgets.h \
 	include/igniteui/core/iui_containers.h \
 	include/igniteui/core/iui_overlays.h \
 	include/igniteui/core/iui_controls.h \
 	include/igniteui/core/iui_data.h \
-	include/igniteui/core/iui_audit.h
+	include/igniteui/core/iui_layer3.h \
+	include/igniteui/core/iui_audit.h \
+	include/igniteui/core/iui_app.h
 
 BACKEND_HEADERS := \
 	include/igniteui/backends/wayland/iui_wayland.h \
@@ -66,13 +71,16 @@ CORE_OBJS := \
 	$(BUILD_DIR)/iui_input.o \
 	$(BUILD_DIR)/iui_clay.o \
 	$(BUILD_DIR)/iui_nav.o \
+	$(BUILD_DIR)/iui_state.o \
 	$(BUILD_DIR)/iui_tokens.o \
 	$(BUILD_DIR)/iui_widgets.o \
 	$(BUILD_DIR)/iui_containers.o \
 	$(BUILD_DIR)/iui_overlays.o \
 	$(BUILD_DIR)/iui_controls.o \
 	$(BUILD_DIR)/iui_data.o \
-	$(BUILD_DIR)/iui_audit.o
+	$(BUILD_DIR)/iui_layer3.o \
+	$(BUILD_DIR)/iui_audit.o \
+	$(BUILD_DIR)/iui_app.o
 
 UI_SHADER_HEADERS := \
 	$(SHADER_OUT)/ui_sdf.vert.spv.h \
@@ -98,6 +106,7 @@ WL_PROTO_FILES := \
 
 BACKEND_OBJS := \
 	$(BUILD_DIR)/iui_wayland.o \
+	$(BUILD_DIR)/iui_app_wayland.o \
 	$(BUILD_DIR)/iui_text_atlas.o \
 	$(BUILD_DIR)/iui_icon_atlas.o \
 	$(BUILD_DIR)/iui_image_cache.o \
@@ -110,13 +119,15 @@ BACKEND_OBJS := \
 	$(BUILD_DIR)/iui_proto_text_input.o \
 	$(BUILD_DIR)/iui_proto_tablet.o
 
-.PHONY: all core tools install clean
+.PHONY: all core tools examples install clean
 
 all: $(CORE_LIB) $(FULL_LIB) $(PC_FILE) tools
 
 core: $(CORE_LIB)
 
 tools: $(LINT_BIN) $(VERIFY_BIN)
+
+examples: $(HELLO_BIN) $(GALLERY_BIN)
 
 $(BUILD_DIR) $(BIN_DIR) $(SHADER_OUT) $(PROTO_OUT):
 	@mkdir -p $@
@@ -167,6 +178,9 @@ $(BUILD_DIR)/%.o: src/core/%.c $(CORE_HEADERS) | $(BUILD_DIR)
 
 # ── Wayland + Vulkan Backends ───────────────────────────────────────────────
 $(BUILD_DIR)/iui_wayland.o: src/backends/wayland/iui_wayland.c $(ALL_HEADERS) $(WL_PROTO_FILES) | $(BUILD_DIR)
+	$(CC) $(HOST_CFLAGS) -c $< -o $@
+
+$(BUILD_DIR)/iui_app_wayland.o: src/backends/wayland/iui_app_wayland.c $(ALL_HEADERS) $(WL_PROTO_FILES) | $(BUILD_DIR)
 	$(CC) $(HOST_CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/iui_text_atlas.o: src/backends/vulkan/iui_text_atlas.c $(ALL_HEADERS) | $(BUILD_DIR)
@@ -224,6 +238,12 @@ $(LINT_BIN): tools/ignite_ui_lint.c | $(BIN_DIR)
 
 $(VERIFY_BIN): tools/ignite_ui_verify.c | $(BIN_DIR)
 	$(CC) $(COMMON_WARN) $(OPT) -D_POSIX_C_SOURCE=200809L $< -o $@
+
+$(HELLO_BIN): examples/hello_app/main.c $(FULL_LIB) $(ALL_HEADERS) | $(BIN_DIR)
+	$(CC) $(HOST_CFLAGS) examples/hello_app/main.c $(FULL_LIB) -o $@ $(HOST_LIBS)
+
+$(GALLERY_BIN): examples/gallery/main.c examples/gallery/gallery_app.c examples/gallery/gallery_app.h $(FULL_LIB) $(ALL_HEADERS) | $(BIN_DIR)
+	$(CC) $(HOST_CFLAGS) examples/gallery/main.c examples/gallery/gallery_app.c $(FULL_LIB) -o $@ $(HOST_LIBS)
 
 install: all
 	install -Dm644 include/igniteui/igniteui.h "$(DESTDIR)$(PREFIX)/include/igniteui/igniteui.h"

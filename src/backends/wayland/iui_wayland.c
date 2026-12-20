@@ -45,9 +45,11 @@ uint32_t iui_wl_cursor_to_wp(iui_cursor_t shape) {
         case IUI_CURSOR_DEFAULT:   return WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_DEFAULT;
         case IUI_CURSOR_POINTER:   return WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_POINTER;
         case IUI_CURSOR_EW_RESIZE: return WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_EW_RESIZE;
+        case IUI_CURSOR_NS_RESIZE: return WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_NS_RESIZE;
         case IUI_CURSOR_GRAB:      return WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_GRAB;
         case IUI_CURSOR_GRABBING:  return WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_GRABBING;
         case IUI_CURSOR_TEXT:      return WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_TEXT;
+        case IUI_CURSOR_CROSSHAIR: return WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_CROSSHAIR;
         case IUI_CURSOR_NONE:
         default:                   return 0u;
     }

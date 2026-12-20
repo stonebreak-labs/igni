@@ -544,6 +544,65 @@ void iui_compile_clay_ex(const iui_renderer_t *r, float scale,
                         iui_emit_progress_ring(r, true, scale, cx, cy, sz, thick,
                                                dc->value, -1.5707963f,
                                                dc->tint, dc->border_col, cur_clip);
+                    } else if (dc->kind == IUI_DRAW_CHECKBOX) {
+                        float t = iui_clampf(dc->value, 0.0f, 1.0f);
+                        float sz = bb.width < bb.height ? bb.width : bb.height;
+                        float cx = bb.x + (bb.width - sz) * 0.5f;
+                        float cy = bb.y + (bb.height - sz) * 0.5f;
+                        float rad = dc->radius > 0.0f ? dc->radius : sz * 0.24f;
+                        iui_rgba_t fill = iui_rgba_mix(dc->aux_col, dc->tint, t);
+                        iui_rgba_t brd  = iui_rgba_mix(dc->border_col, dc->tint, t);
+                        iui_emit_rounded_rect(r, true, scale, cx, cy, sz, sz,
+                                              rad, 1.5f, fill, brd, cur_clip);
+                        if (t > 0.08f) {
+                            float sw = fmaxf(1.25f, sz * 0.095f);
+                            iui_rgba_t chk = iui_rgba_a(dc->dimmed ? dc->border_col : iui_wcag_on_color(dc->tint), t);
+                            float p0x = cx + sz * 0.24f, p0y = cy + sz * 0.52f;
+                            float p1x = cx + sz * 0.43f, p1y = cy + sz * 0.71f;
+                            float p2x = cx + sz * 0.77f, p2y = cy + sz * 0.30f;
+                            float t1 = iui_clampf(t * 2.0f, 0.0f, 1.0f);
+                            float m1x = p0x + (p1x - p0x) * t1;
+                            float m1y = p0y + (p1y - p0y) * t1;
+                            iui_emit_polyline_seg(r, true, scale, p0x, p0y, m1x, m1y, sw, 0.0f, false, chk, cur_clip);
+                            if (t > 0.48f) {
+                                float t2 = iui_clampf((t - 0.48f) / 0.52f, 0.0f, 1.0f);
+                                float m2x = p1x + (p2x - p1x) * t2;
+                                float m2y = p1y + (p2y - p1y) * t2;
+                                iui_emit_polyline_seg(r, true, scale, p1x, p1y, m2x, m2y, sw, 0.0f, true, chk, cur_clip);
+                            }
+                        }
+                    } else if (dc->kind == IUI_DRAW_RADIO) {
+                        float t = iui_clampf(dc->value, 0.0f, 1.0f);
+                        float sz = bb.width < bb.height ? bb.width : bb.height;
+                        float cx = bb.x + (bb.width - sz) * 0.5f;
+                        float cy = bb.y + (bb.height - sz) * 0.5f;
+                        iui_rgba_t brd = iui_rgba_mix(dc->border_col, dc->tint, t);
+                        iui_emit_rounded_rect(r, true, scale, cx, cy, sz, sz,
+                                              sz * 0.5f, 1.5f, dc->aux_col, brd, cur_clip);
+                        if (t > 0.05f) {
+                            float dot = sz * (0.48f * t);
+                            float dx = cx + (sz - dot) * 0.5f;
+                            float dy = cy + (sz - dot) * 0.5f;
+                            iui_emit_rounded_rect(r, true, scale, dx, dy, dot, dot,
+                                                  dot * 0.5f, 0.0f, iui_rgba_a(dc->tint, t),
+                                                  (iui_rgba_t){ 0, 0, 0, 0 }, cur_clip);
+                        }
+                    } else if (dc->kind == IUI_DRAW_SWITCH) {
+                        float t = iui_clampf(dc->value, 0.0f, 1.0f);
+                        float h = bb.height;
+                        float w = bb.width;
+                        iui_rgba_t track = iui_rgba_mix(dc->aux_col, dc->tint, t);
+                        iui_rgba_t brd   = iui_rgba_mix(dc->border_col, dc->tint, t * 0.85f);
+                        iui_emit_rounded_rect(r, true, scale, bb.x, bb.y, w, h,
+                                              h * 0.5f, 1.0f, track, brd, cur_clip);
+                        float pad = fmaxf(2.5f, h * 0.14f);
+                        float knob = fmaxf(8.0f, h - pad * 2.0f);
+                        float kx = bb.x + pad + (w - knob - pad * 2.0f) * t;
+                        float ky = bb.y + (h - knob) * 0.5f;
+                        iui_rgba_t knob_col = iui_wcag_on_color(track);
+                        iui_emit_rounded_rect(r, true, scale, kx, ky, knob, knob,
+                                              knob * 0.5f, 0.0f, knob_col,
+                                              (iui_rgba_t){ 0, 0, 0, 0 }, cur_clip);
                     }
                 } else if (custom_fn) {
                     custom_fn(r, rc, cur_clip, scale, custom_ud);

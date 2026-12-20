@@ -33,6 +33,13 @@ typedef enum {
     IUI_ROLE_ACCORDION,
     IUI_ROLE_SELECT,
     IUI_ROLE_TABLE_ROW,
+    IUI_ROLE_CHECKBOX,
+    IUI_ROLE_RADIO,
+    IUI_ROLE_SWITCH,
+    IUI_ROLE_SPLITTER,
+    IUI_ROLE_TREE_ROW,
+    IUI_ROLE_MENU_ITEM,
+    IUI_ROLE_TEXTAREA,
 } iui_focus_role_t;
 
 typedef struct {

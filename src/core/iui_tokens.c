@@ -151,6 +151,18 @@ void iui_ui_state_init(iui_ui_state_t *st) {
     if (!st) return;
     memset(st, 0, sizeof(*st));
     st->popup_highlight = -1;
+    st->menu.sub_open_idx = -1;
+    iui_store_init(&st->store);
+}
+
+float iui_ui_state_spring(iui_ui_state_t *st, uint32_t id, float target,
+                          float stiffness, float damping) {
+    if (!st || id == 0u) return target;
+    bool active = false;
+    float v = iui_store_spring(&st->store, id, target, stiffness, damping,
+                               st->dt, st->frame_seq, st->calm_motion, &active);
+    if (active) st->any_animating = true;
+    return v;
 }
 
 void iui_ui_state_close_popup(iui_ui_state_t *st) {
@@ -213,6 +225,13 @@ void iui_frame_begin(iui_ctx_t *ctx, float dt) {
         if (ctx->in && !ctx->in->ptr_down && ctx->ui->active_drag_id != 0u) {
             ctx->ui->active_drag_id = 0u;
         }
+        ctx->ui->menu.just_opened = false;
+        if (ctx->in) {
+            iui_dnd_frame_begin(&ctx->ui->dnd, ctx->in);
+            if (ctx->ui->dnd.dragging) {
+                ctx->in->want_cursor = IUI_CURSOR_GRABBING;
+            }
+        }
     }
 }
 
@@ -225,8 +244,27 @@ bool iui_frame_end(iui_ctx_t *ctx) {
     if (ctx->ui) {
         if (ctx->ui->scope_depth != 0) ctx->ui->scope_unbalanced = true;
         if (ctx->ui->any_animating) anim = true;
+        iui_dnd_frame_end(&ctx->ui->dnd);
     }
     return anim;
+}
+
+bool *iui_use_bool(iui_ctx_t *ctx, uint32_t id, bool initial) {
+    return (ctx && ctx->ui) ? iui_store_bool(&ctx->ui->store, id, initial) : NULL;
+}
+
+int32_t *iui_use_int(iui_ctx_t *ctx, uint32_t id, int32_t initial) {
+    return (ctx && ctx->ui) ? iui_store_int(&ctx->ui->store, id, initial) : NULL;
+}
+
+float *iui_use_float(iui_ctx_t *ctx, uint32_t id, float initial) {
+    return (ctx && ctx->ui) ? iui_store_float(&ctx->ui->store, id, initial) : NULL;
+}
+
+float iui_use_spring(iui_ctx_t *ctx, uint32_t id, float target,
+                     float stiffness, float damping) {
+    if (!ctx || !ctx->ui) return target;
+    return iui_ui_state_spring(ctx->ui, id, target, stiffness, damping);
 }
 
 void iui_tooltip_reset(iui_tooltip_state_t *tip) {

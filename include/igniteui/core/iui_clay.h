@@ -55,6 +55,9 @@ typedef enum {
     IUI_DRAW_SLIDER_V,
     IUI_DRAW_SPARKLINE,
     IUI_DRAW_PROGRESS_RING,
+    IUI_DRAW_CHECKBOX,
+    IUI_DRAW_RADIO,
+    IUI_DRAW_SWITCH,
 } iui_draw_kind_t;
 
 typedef struct {
