@@ -492,7 +492,7 @@ bool iui_w_tree(iui_ctx_t *ctx, Clay_ElementId id,
             .padding = { 0, gutter, 0, 0 },
             .childGap = 0,
         },
-        .clip = { .vertical = true, .childOffset = Clay_GetScrollOffset() },
+        .clip = { .horizontal = true, .vertical = true, .childOffset = Clay_GetScrollOffset() },
     }) {
         ctx->scroll_id = id.id;
         iui_vlist_spacer(CLAY_IDI_LOCAL("IuiTreeTop", id.id), sl.top_pad_px);
@@ -559,7 +559,7 @@ bool iui_w_tree(iui_ctx_t *ctx, Clay_ElementId id,
                 const char *chev = nd->expandable ? (nd->expanded ? "▾" : "▸") : " ";
                 Clay_String cs = ctx->arena ? iui_dup(ctx->arena, chev) : iui_str(chev);
                 CLAY_AUTO_ID({
-                    .layout = { .sizing = { CLAY_SIZING_FIXED(iui_rem(tok, 0.9f)), CLAY_SIZING_FIT(0) },
+                    .layout = { .sizing = { CLAY_SIZING_FIT(iui_rem(tok, 1.15f)), CLAY_SIZING_FIT(0) },
                                 .childAlignment = { .x = CLAY_ALIGN_X_CENTER } },
                 }) {
                     CLAY_TEXT(cs, IUI_TEXT_LINE(IUI_FONT_REGULAR, th->fs_small, tok->fg_secondary));
@@ -1166,7 +1166,7 @@ void iui_w_textarea(iui_ctx_t *ctx, Clay_ElementId id, iui_textarea_t *ta,
             .padding = { pad, gutter, pad, pad },
             .childGap = 2,
         },
-        .clip = { .vertical = true, .childOffset = Clay_GetScrollOffset() },
+        .clip = { .horizontal = true, .vertical = true, .childOffset = Clay_GetScrollOffset() },
         .backgroundColor = iui_clay_color(bg),
         .cornerRadius = CLAY_CORNER_RADIUS(tok->rad_md),
         .border = { .width = CLAY_BORDER_OUTSIDE(ta->focused ? 2 : 1), .color = iui_clay_color(brd) },

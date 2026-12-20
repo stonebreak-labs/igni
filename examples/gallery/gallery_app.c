@@ -852,7 +852,7 @@ static void gal_on_frame(iui_app_t *app, iui_ctx_t *ctx, float w, float h) {
                     for (int i = 0; i < GAL_SEC_COUNT; i++) {
                         if (iui_w_button(ctx, CLAY_IDI("NavSec", (uint32_t)i), NULL, iui_str(k_sec_names[i]),
                                          (s->active_sec == i) ? IUI_BTN_SOLID : IUI_BTN_GHOST,
-                                         (s->active_sec == i), true, k_sec_names[i])) {
+                                         (s->active_sec == i), true, NULL)) {
                             s->active_sec = i;
                         }
                     }

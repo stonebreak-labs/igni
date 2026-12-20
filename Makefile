@@ -2,6 +2,8 @@ CC       ?= gcc
 PKG_CONF ?= pkg-config
 WAYLAND_SCANNER ?= wayland-scanner
 GLSLC    ?= glslc
+CLANG    ?= clang
+WASM_LD  ?= $(shell command -v wasm-ld || { S=$$(rustc --print sysroot 2>/dev/null); [ -x "$$S/lib/rustlib/x86_64-unknown-linux-gnu/bin/rust-lld" ] && echo "$$S/lib/rustlib/x86_64-unknown-linux-gnu/bin/rust-lld -flavor wasm"; })
 PREFIX   ?= /usr/local
 VERSION  := 0.3.0
 
@@ -36,6 +38,7 @@ CTL_BIN       := $(BIN_DIR)/ignite-ui-ctl
 HELLO_BIN     := $(BIN_DIR)/ignite-ui-hello
 GALLERY_BIN   := $(BIN_DIR)/ignite-ui-gallery
 DEMO_MOD_SO   := $(BUILD_DIR)/demo_mod.so
+TEST_BIN      := $(BIN_DIR)/test_ignite_ui
 
 CORE_HEADERS := \
 	include/igniteui/igniteui.h \
@@ -124,7 +127,7 @@ BACKEND_OBJS := \
 	$(BUILD_DIR)/iui_proto_text_input.o \
 	$(BUILD_DIR)/iui_proto_tablet.o
 
-.PHONY: all core tools examples install clean
+.PHONY: all core tools examples wasm check install clean
 
 all: $(CORE_LIB) $(FULL_LIB) $(PC_FILE) tools
 
@@ -133,6 +136,28 @@ core: $(CORE_LIB)
 tools: $(LINT_BIN) $(VERIFY_BIN) $(SCHEMA_BIN) $(WORKBENCH_BIN) $(CTL_BIN)
 
 examples: $(HELLO_BIN) $(GALLERY_BIN) $(DEMO_MOD_SO)
+
+WASM_OUT := site/ignite_gallery.wasm
+WASM_CFLAGS := --target=wasm32 -std=c11 -Os -nostdlib -fno-builtin -ffreestanding \
+               -Wall -Wextra -Werror -Wshadow -Wno-unused-parameter -Wno-missing-field-initializers \
+               -Isrc/backends/wasm/wasm_libc -Iinclude -Iinclude/igniteui/core
+
+wasm: $(WASM_OUT)
+
+$(WASM_OUT): src/core/iui_core_unity.c src/backends/wasm/wasm_libc.c src/backends/wasm/iui_wasm.c \
+             examples/gallery/gallery_app.c examples/gallery/wasm_entry.c $(CORE_HEADERS) | $(BUILD_DIR)
+	@test -n "$(WASM_LD)" || { echo "ERROR: wasm-ld / rust-lld not found (install lld)"; exit 1; }
+	$(CLANG) $(WASM_CFLAGS) -c src/backends/wasm/wasm_libc.c -o $(BUILD_DIR)/wasm_libc.o
+	$(CLANG) $(WASM_CFLAGS) -c src/core/iui_core_unity.c -o $(BUILD_DIR)/wasm_core.o
+	$(CLANG) $(WASM_CFLAGS) -c src/backends/wasm/iui_wasm.c -o $(BUILD_DIR)/wasm_be.o
+	$(CLANG) $(WASM_CFLAGS) -c examples/gallery/gallery_app.c -o $(BUILD_DIR)/wasm_gallery.o
+	$(CLANG) $(WASM_CFLAGS) -c examples/gallery/wasm_entry.c -o $(BUILD_DIR)/wasm_entry.o
+	$(WASM_LD) --no-entry --export-dynamic --allow-undefined --gc-sections --strip-all \
+		--initial-memory=16777216 --max-memory=33554432 \
+		$(BUILD_DIR)/wasm_libc.o $(BUILD_DIR)/wasm_core.o $(BUILD_DIR)/wasm_be.o \
+		$(BUILD_DIR)/wasm_gallery.o $(BUILD_DIR)/wasm_entry.o -o $@
+	@cp shaders/webgpu/ui_sdf.wgsl shaders/webgl2/ui_sdf.vert shaders/webgl2/ui_sdf.frag site/
+	@ls -lh $@
 
 $(BUILD_DIR) $(BIN_DIR) $(SHADER_OUT) $(PROTO_OUT):
 	@mkdir -p $@
@@ -262,6 +287,21 @@ $(HELLO_BIN): examples/hello_app/main.c $(FULL_LIB) $(ALL_HEADERS) | $(BIN_DIR)
 
 $(GALLERY_BIN): examples/gallery/main.c examples/gallery/gallery_app.c examples/gallery/gallery_app.h $(FULL_LIB) $(ALL_HEADERS) | $(BIN_DIR)
 	$(CC) $(HOST_CFLAGS) examples/gallery/main.c examples/gallery/gallery_app.c $(FULL_LIB) -o $@ $(HOST_LIBS)
+
+$(TEST_BIN): tests/test_ignite_ui.c $(FULL_LIB) $(ALL_HEADERS) | $(BIN_DIR)
+	$(CC) $(HOST_CFLAGS) tests/test_ignite_ui.c $(FULL_LIB) -o $@ $(HOST_LIBS)
+
+check: all examples wasm $(TEST_BIN)
+	./$(LINT_BIN) src/core/iui_*.c examples/hello_app/main.c examples/gallery/gallery_app.c examples/workbench_demo/demo_mod.c
+	@if command -v musl-gcc >/dev/null 2>&1; then \
+		musl-gcc $(COMMON_WARN) -O2 -Iinclude/igniteui/core -c src/core/iui_core_unity.c -o $(BUILD_DIR)/musl_core_unity.o && \
+		echo "musl-gcc core unity: PASS"; \
+	fi
+	./$(TEST_BIN)
+	./$(VERIFY_BIN) --quiet --bin ./$(GALLERY_BIN) --view "gallery:" \
+		--viewports 310x620,450x540,760x620,1040x700,1280x760 --fonts 12,16,20 --themes dark,light --out-dir /tmp/iui_check_gal
+	./$(VERIFY_BIN) --quiet --bin ./$(HELLO_BIN) --view "hello:" \
+		--viewports 310x420,560x420,960x640 --fonts 12,16,20 --themes dark,light --out-dir /tmp/iui_check_hello
 
 install: all
 	install -Dm644 include/igniteui/igniteui.h "$(DESTDIR)$(PREFIX)/include/igniteui/igniteui.h"
