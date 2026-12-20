@@ -30,8 +30,12 @@ FULL_LIB      := $(BUILD_DIR)/libigniteui.a
 PC_FILE       := $(BUILD_DIR)/igniteui.pc
 LINT_BIN      := $(BIN_DIR)/ignite-ui-lint
 VERIFY_BIN    := $(BIN_DIR)/ignite-ui-verify
+SCHEMA_BIN    := $(BIN_DIR)/ignite-ui-schema
+WORKBENCH_BIN := $(BIN_DIR)/ignite-ui-workbench
+CTL_BIN       := $(BIN_DIR)/ignite-ui-ctl
 HELLO_BIN     := $(BIN_DIR)/ignite-ui-hello
 GALLERY_BIN   := $(BIN_DIR)/ignite-ui-gallery
+DEMO_MOD_SO   := $(BUILD_DIR)/demo_mod.so
 
 CORE_HEADERS := \
 	include/igniteui/igniteui.h \
@@ -53,7 +57,8 @@ CORE_HEADERS := \
 	include/igniteui/core/iui_data.h \
 	include/igniteui/core/iui_layer3.h \
 	include/igniteui/core/iui_audit.h \
-	include/igniteui/core/iui_app.h
+	include/igniteui/core/iui_app.h \
+	include/igniteui/core/iui_workbench.h
 
 BACKEND_HEADERS := \
 	include/igniteui/backends/wayland/iui_wayland.h \
@@ -125,9 +130,9 @@ all: $(CORE_LIB) $(FULL_LIB) $(PC_FILE) tools
 
 core: $(CORE_LIB)
 
-tools: $(LINT_BIN) $(VERIFY_BIN)
+tools: $(LINT_BIN) $(VERIFY_BIN) $(SCHEMA_BIN) $(WORKBENCH_BIN) $(CTL_BIN)
 
-examples: $(HELLO_BIN) $(GALLERY_BIN)
+examples: $(HELLO_BIN) $(GALLERY_BIN) $(DEMO_MOD_SO)
 
 $(BUILD_DIR) $(BIN_DIR) $(SHADER_OUT) $(PROTO_OUT):
 	@mkdir -p $@
@@ -239,6 +244,19 @@ $(LINT_BIN): tools/ignite_ui_lint.c | $(BIN_DIR)
 $(VERIFY_BIN): tools/ignite_ui_verify.c | $(BIN_DIR)
 	$(CC) $(COMMON_WARN) $(OPT) -D_POSIX_C_SOURCE=200809L $< -o $@
 
+$(SCHEMA_BIN): tools/ignite_ui_schema.c | $(BIN_DIR)
+	$(CC) $(COMMON_WARN) $(OPT) $< -o $@
+
+$(CTL_BIN): tools/ignite_ui_ctl.c | $(BIN_DIR)
+	$(CC) $(COMMON_WARN) $(OPT) -D_POSIX_C_SOURCE=200809L $< -o $@ -lpng
+
+$(WORKBENCH_BIN): tools/ignite_ui_workbench.c $(FULL_LIB) $(ALL_HEADERS) | $(BIN_DIR)
+	$(CC) $(HOST_CFLAGS) -rdynamic tools/ignite_ui_workbench.c \
+		-Wl,--whole-archive $(FULL_LIB) -Wl,--no-whole-archive -o $@ $(HOST_LIBS)
+
+$(DEMO_MOD_SO): examples/workbench_demo/demo_mod.c $(ALL_HEADERS) | $(BUILD_DIR)
+	$(CC) $(COMMON_WARN) $(OPT) -fPIC -shared -Iinclude $< -o $@ -lm
+
 $(HELLO_BIN): examples/hello_app/main.c $(FULL_LIB) $(ALL_HEADERS) | $(BIN_DIR)
 	$(CC) $(HOST_CFLAGS) examples/hello_app/main.c $(FULL_LIB) -o $@ $(HOST_LIBS)
 
@@ -255,6 +273,9 @@ install: all
 	install -Dm644 $(PC_FILE) "$(DESTDIR)$(PREFIX)/lib/pkgconfig/igniteui.pc"
 	install -Dm755 $(LINT_BIN) "$(DESTDIR)$(PREFIX)/bin/ignite-ui-lint"
 	install -Dm755 $(VERIFY_BIN) "$(DESTDIR)$(PREFIX)/bin/ignite-ui-verify"
+	install -Dm755 $(SCHEMA_BIN) "$(DESTDIR)$(PREFIX)/bin/ignite-ui-schema"
+	install -Dm755 $(WORKBENCH_BIN) "$(DESTDIR)$(PREFIX)/bin/ignite-ui-workbench"
+	install -Dm755 $(CTL_BIN) "$(DESTDIR)$(PREFIX)/bin/ignite-ui-ctl"
 
 clean:
 	rm -rf $(BUILD_DIR) $(BIN_DIR)
