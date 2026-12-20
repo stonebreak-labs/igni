@@ -2,43 +2,74 @@
 #define IGNITE_UI_ANIM_H
 
 #include "iui_types.h"
+#include "iui_scene.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-/*
- * Frame-rate-independent animation clock, critically damped springs,
- * easing curves, and perceptual HSL hue-shift helpers for libigniteui.
- */
+typedef enum {
+    IUI_ANIM_PROP_NONE = 0,
+    IUI_ANIM_PROP_OPACITY,
+    IUI_ANIM_PROP_TX,
+    IUI_ANIM_PROP_TY,
+    IUI_ANIM_PROP_SX,
+    IUI_ANIM_PROP_SY,
+    IUI_ANIM_PROP_ROT_RAD,
+    IUI_ANIM_PROP_BG_COLOR,
+    IUI_ANIM_PROP_SIGNAL_F32,
+    IUI_ANIM_PROP_SIGNAL_RGBA
+} iui_anim_prop_t;
+
+typedef enum {
+    IUI_EASE_LINEAR = 0,
+    IUI_EASE_OUT_CUBIC,
+    IUI_EASE_IN_OUT_CUBIC,
+    IUI_EASE_OUT_EXPO
+} iui_ease_t;
 
 typedef struct {
-    double last_ms;
-    float  dt;       /* Clamped frame delta in seconds [0 .. 0.05] */
-    double elapsed;  /* Total monotonic seconds since start */
-    bool   active;   /* True if any consumer requested another animated frame */
-} iui_anim_clock_t;
+    float stiffness;  /* e.g. 280.0f */
+    float damping;    /* e.g. 26.0f */
+    float mass;       /* e.g. 1.0f */
+    float epsilon;    /* settle threshold, e.g. 0.001f */
+} iui_spring_cfg_t;
 
-typedef struct {
-    float value;
-    float velocity;
-    float target;
-} iui_spring_t;
+static inline iui_spring_cfg_t iui_spring_snappy(void) {
+    iui_spring_cfg_t c = { 340.0f, 30.0f, 1.0f, 0.001f };
+    return c;
+}
 
-void  iui_anim_clock_init(iui_anim_clock_t *clk, double now_ms);
-float iui_anim_clock_step(iui_anim_clock_t *clk, double now_ms);
+static inline iui_spring_cfg_t iui_spring_gentle(void) {
+    iui_spring_cfg_t c = { 180.0f, 24.0f, 1.0f, 0.001f };
+    return c;
+}
 
-/* Frame-rate-independent exponential smoothing (half-life / rate lambda in 1/s) */
-float iui_damp(float current, float target, float lambda, float dt);
+/* Reduced motion (WCAG 2.3.3) */
+void iui_set_calm_motion(iui_ctx_t *ctx, bool enabled);
+bool iui_calm_motion(const iui_ctx_t *ctx);
 
-/* Smooth spring step (stiffness k, damping c); returns true while still settling */
-bool  iui_spring_step(iui_spring_t *s, float stiffness, float damping, float dt, float eps);
+/* Start or retarget a 144Hz spring on a node's paint-only property (0 layout work!) */
+iui_anim_t iui_spring_node(iui_ctx_t *ctx, iui_node_t node, iui_anim_prop_t prop,
+                           float target, iui_spring_cfg_t cfg);
 
-/* Classic cubic ease-out [0..1] -> [0..1] */
-float iui_ease_out_cubic(float t);
+/* Start or retarget a spring driving an f32 signal */
+iui_anim_t iui_spring_sig_f32(iui_ctx_t *ctx, iui_sig_t sig, float target, iui_spring_cfg_t cfg);
 
-/* Harmonious HSL hue-shifted color derived from an album/theme accent */
-iui_rgba_t iui_rgba_shift_hue(iui_rgba_t base, float deg_delta, float light_delta, float alpha);
+/* Start or retarget a timed transition on a node's paint-only float property */
+iui_anim_t iui_transition_node(iui_ctx_t *ctx, iui_node_t node, iui_anim_prop_t prop,
+                               float target, float duration_sec, iui_ease_t ease);
+
+/* Start or retarget a timed color transition on a node's background color (0 layout work!) */
+iui_anim_t iui_transition_bg_color(iui_ctx_t *ctx, iui_node_t node, iui_rgba_t target,
+                                   float duration_sec, iui_ease_t ease);
+
+void       iui_anim_cancel(iui_ctx_t *ctx, iui_anim_t anim);
+bool       iui_anim_is_active(const iui_ctx_t *ctx, iui_anim_t anim);
+uint32_t   iui_anim_active_count(const iui_ctx_t *ctx);
+
+/* Advance all springs/transitions by dt_sec; returns true if any animation remains active */
+bool       iui_anim_tick(iui_ctx_t *ctx, float dt_sec);
 
 #ifdef __cplusplus
 }

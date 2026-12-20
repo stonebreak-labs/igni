@@ -1,65 +1,60 @@
-#include "iui_theme.h"
+#include "iui_internal.h"
 
 #include <math.h>
+#include <string.h>
 
-void iui_theme_recompute_scale(iui_theme_t *t, uint16_t base_px,
-                               uint16_t ov_cap, uint16_t ov_sm, uint16_t ov_body,
-                               uint16_t ov_sub, uint16_t ov_title) {
-    if (!t) return;
-    if (base_px < 10) base_px = 10;
-    if (base_px > 28) base_px = 28;
-    t->base_font_px = base_px;
-    t->font_scale   = (float)base_px / 12.0f;
-    t->fs_caption   = ov_cap   ? ov_cap   : (uint16_t)lroundf((float)base_px * 0.833f);
-    t->fs_small     = ov_sm    ? ov_sm    : (uint16_t)lroundf((float)base_px * 0.917f);
-    t->fs_body      = ov_body  ? ov_body  : base_px;
-    t->fs_heading   = ov_sub   ? ov_sub   : (uint16_t)lroundf((float)base_px * 1.083f);
-    t->fs_title     = ov_title ? ov_title : (uint16_t)lroundf((float)base_px * 1.167f);
-    if (t->fs_caption < 10) t->fs_caption = 10;
-    if (t->fs_small < 11)   t->fs_small = 11;
-}
+/* ==================== Curated Neutral Palettes (Single Source of Truth) ==================== */
 
 void iui_theme_init_defaults(iui_theme_t *t, bool is_dark) {
     if (!t) return;
+    memset(t, 0, sizeof(*t));
     t->is_dark       = is_dark;
-    t->popup_alpha   = 0.28f;
+    t->popup_alpha   = is_dark ? 0.92f : 0.96f;
     t->corner_radius = 8.0f;
-    iui_theme_recompute_scale(t, 12, 0, 0, 0, 0, 0);
+    t->base_font_px  = 14.0f;
+    t->zoom          = 1.0f;
+
     if (is_dark) {
-        t->bg        = iui_rgba_hex("#1c0c28", 1.0f);
-        t->bg_dark   = iui_rgba_hex("#0d0514", 1.0f);
-        t->bg_card   = iui_rgba_hex("#231438", 1.0f);
-        t->fg        = iui_rgba_hex("#dce6ff", 1.0f);
-        t->fg_muted  = iui_rgba_hex("#8b72bd", 1.0f);
-        t->fg_bright = iui_rgba_hex("#f0f4ff", 1.0f);
-        t->accent    = iui_rgba_hex("#00D2F7", 1.0f);
-        t->green     = iui_rgba_hex("#00D974", 1.0f);
-        t->amber     = (iui_rgba_t){ 0.96f, 0.65f, 0.14f, 1.0f };
-        t->crimson   = iui_rgba_hex("#EB3E5E", 1.0f);
-        t->purple    = iui_rgba_hex("#9963ff", 1.0f);
+        /* Obsidian Dark: crisp neutral charcoal/slate surfaces with high-contrast ink */
+        t->bg          = iui_rgba_hex("#0d1016", 1.0f);
+        t->bg_dark     = iui_rgba_hex("#090b10", 1.0f);
+        t->bg_card     = iui_rgba_hex("#151a24", 1.0f);
+        t->bg_elevated = iui_rgba_hex("#1d2432", 1.0f);
+        t->fg          = iui_rgba_hex("#e4eaf5", 1.0f);
+        t->fg_muted    = iui_rgba_hex("#95a2ba", 1.0f);
+        t->fg_bright   = iui_rgba_hex("#f4f7fc", 1.0f);
+        t->accent      = iui_rgba_hex("#38bdf8", 1.0f);
+        t->green       = iui_rgba_hex("#22c55e", 1.0f);
+        t->amber       = iui_rgba_hex("#f59e0b", 1.0f);
+        t->crimson     = iui_rgba_hex("#f43f5e", 1.0f);
+        t->purple      = iui_rgba_hex("#a78bfa", 1.0f);
     } else {
-        t->bg        = iui_rgba_hex("#f2f4f8", 1.0f);
-        t->bg_dark   = iui_rgba_hex("#e4e8f0", 1.0f);
-        t->bg_card   = iui_rgba_hex("#ffffff", 1.0f);
-        t->fg        = iui_rgba_hex("#1c202c", 1.0f);
-        t->fg_muted  = iui_rgba_hex("#5a6275", 1.0f);
-        t->fg_bright = iui_rgba_hex("#0f131c", 1.0f);
-        t->accent    = iui_rgba_hex("#0066cc", 1.0f);
-        t->green     = iui_rgba_hex("#0e8a4a", 1.0f);
-        t->amber     = iui_rgba_hex("#b25900", 1.0f);
-        t->crimson   = iui_rgba_hex("#c92a48", 1.0f);
-        t->purple    = iui_rgba_hex("#6b38cc", 1.0f);
+        /* Alabaster Light: clean daylight porcelain surfaces with crisp charcoal ink */
+        t->bg          = iui_rgba_hex("#f5f7fa", 1.0f);
+        t->bg_dark     = iui_rgba_hex("#e9edf3", 1.0f);
+        t->bg_card     = iui_rgba_hex("#ffffff", 1.0f);
+        t->bg_elevated = iui_rgba_hex("#ffffff", 1.0f);
+        t->fg          = iui_rgba_hex("#18202c", 1.0f);
+        t->fg_muted    = iui_rgba_hex("#526075", 1.0f);
+        t->fg_bright   = iui_rgba_hex("#0e131b", 1.0f);
+        t->accent      = iui_rgba_hex("#0264c8", 1.0f);
+        t->green       = iui_rgba_hex("#0f7a43", 1.0f);
+        t->amber       = iui_rgba_hex("#a85500", 1.0f);
+        t->crimson     = iui_rgba_hex("#c42342", 1.0f);
+        t->purple      = iui_rgba_hex("#6434c9", 1.0f);
     }
 }
 
-void iui_theme_load_with(iui_theme_t *t, bool default_dark,
+void iui_theme_load_with(iui_theme_t *t, bool is_dark,
                          iui_theme_loader_fn loader_or_null, void *ud) {
     if (!t) return;
-    iui_theme_init_defaults(t, default_dark);
-    if (loader_or_null) {
-        loader_or_null(t, ud);
-    }
+    iui_theme_init_defaults(t, is_dark);
+    if (loader_or_null) loader_or_null(t, ud);
+    t->base_font_px = iui_clampf(t->base_font_px, 10.0f, 28.0f);
+    t->zoom         = iui_clampf(t->zoom > 0.0f ? t->zoom : 1.0f, 0.5f, 2.5f);
 }
+
+/* ==================== IEC 61966-2-1 WCAG 2.2 AA+ Contrast Math ==================== */
 
 static float iui_srgb_to_lin(float c) {
     if (c <= 0.0f) return 0.0f;
@@ -76,8 +71,8 @@ float iui_wcag_luma(iui_rgba_t c) {
 float iui_wcag_contrast(iui_rgba_t a, iui_rgba_t b) {
     float la = iui_wcag_luma(a);
     float lb = iui_wcag_luma(b);
-    float hi = (la > lb) ? la : lb;
-    float lo = (la > lb) ? lb : la;
+    float hi = la > lb ? la : lb;
+    float lo = la > lb ? lb : la;
     return (hi + 0.05f) / (lo + 0.05f);
 }
 
@@ -94,9 +89,273 @@ iui_rgba_t iui_wcag_adapt_fg(iui_rgba_t fg, iui_rgba_t bg, const iui_theme_t *th
     iui_rgba_t target = th ? th->fg_bright : iui_wcag_on_color(bg);
     target.a = 1.0f;
     if (min_ratio < 3.0f) min_ratio = 3.0f;
-    for (int i = 0; i < 20 && iui_wcag_contrast(out, bg) < min_ratio; i++) {
+    for (int i = 0; i < 24 && iui_wcag_contrast(out, bg) < min_ratio; i++) {
         out = iui_rgba_mix(out, target, 0.14f);
     }
     out.a = fg.a > 0.01f ? fg.a : 1.0f;
     return out;
 }
+
+iui_rgba_t iui_rgba_over(iui_rgba_t src, iui_rgba_t dst) {
+    float sa = iui_clampf(src.a, 0.0f, 1.0f);
+    float da = iui_clampf(dst.a, 0.0f, 1.0f);
+    float oa = sa + da * (1.0f - sa);
+    if (oa <= 1e-5f) return iui_rgba(0.0f, 0.0f, 0.0f, 0.0f);
+    return iui_rgba(
+        (src.r * sa + dst.r * da * (1.0f - sa)) / oa,
+        (src.g * sa + dst.g * da * (1.0f - sa)) / oa,
+        (src.b * sa + dst.b * da * (1.0f - sa)) / oa,
+        oa
+    );
+}
+
+/* ==================== Deterministic Token Builder ==================== */
+
+void iui_tokens_build(iui_tokens_t *tok, const iui_theme_t *th,
+                      const iui_rgba_t *accent_override_or_null) {
+    if (!tok || !th) return;
+    memset(tok, 0, sizeof(*tok));
+
+    float base = iui_clampf(th->base_font_px > 0.0f ? th->base_font_px : 14.0f, 10.0f, 28.0f);
+    float zoom = iui_clampf(th->zoom > 0.0f ? th->zoom : 1.0f, 0.5f, 2.5f);
+    float rem  = base * zoom;
+
+    tok->is_dark    = th->is_dark;
+    tok->rem_px     = rem;
+    tok->font_scale = rem / 14.0f;
+
+    /* 7-step typographic scale */
+    tok->fs_display = roundf(rem * 2.25f);
+    tok->fs_h1      = roundf(rem * 1.75f);
+    tok->fs_h2      = roundf(rem * 1.375f);
+    tok->fs_h3      = roundf(rem * 1.125f);
+    tok->fs_body    = roundf(rem * 1.00f);
+    tok->fs_small   = fmaxf(10.0f, roundf(rem * 0.875f));
+    tok->fs_code    = fmaxf(10.0f, roundf(rem * 0.9375f));
+
+    iui_rgba_t accent = accent_override_or_null ? *accent_override_or_null : th->accent;
+    accent.a = 1.0f;
+    iui_rgba_t ref_bg = th->is_dark ? th->bg_card : th->bg_card;
+
+    tok->surface_base     = iui_rgba_a(th->bg, 1.0f);
+    tok->surface_card     = th->is_dark ? iui_rgba_a(th->bg_card, 0.92f)
+                                        : iui_rgba_a(th->bg_card, 0.96f);
+    tok->surface_elevated = th->is_dark ? iui_rgba_a(th->bg_elevated, 0.95f)
+                                        : iui_rgba_a(th->bg_elevated, 0.98f);
+    tok->surface_popover  = th->is_dark ? iui_rgba_a(th->bg_elevated, 0.97f)
+                                        : iui_rgba_a(th->bg_card, 0.99f);
+    tok->surface_hover    = iui_rgba_a(th->fg_bright, th->is_dark ? 0.12f : 0.08f);
+    tok->surface_tinted   = iui_rgba_a(iui_rgba_mix(th->bg_card, accent, 0.16f), 0.92f);
+    tok->surface_scrim    = iui_rgba(0.0f, 0.0f, 0.0f, th->is_dark ? 0.58f : 0.42f);
+
+    /* Never dim fg_muted for readable copy — derive hierarchy from fg_bright */
+    tok->fg_primary   = iui_rgba_a(th->fg_bright, 1.0f);
+    tok->fg_secondary = iui_rgba_a(th->fg_bright, 0.84f);
+    tok->fg_tertiary  = iui_rgba_a(th->fg_bright, 0.72f);
+
+    tok->border_subtle = iui_rgba_a(th->fg_bright, th->is_dark ? 0.16f : 0.14f);
+    tok->accent        = accent;
+    tok->accent_fg     = iui_wcag_adapt_fg(accent, ref_bg, th, 5.0f);
+    tok->accent_on     = iui_wcag_on_color(accent);
+    tok->border_strong = iui_rgba_a(tok->accent_fg, 0.55f);
+
+    tok->success_fg = iui_wcag_adapt_fg(th->green, ref_bg, th, 4.8f);
+    tok->warning_fg = iui_wcag_adapt_fg(th->amber, ref_bg, th, 4.8f);
+    tok->danger_fg  = iui_wcag_adapt_fg(th->crimson, ref_bg, th, 4.8f);
+    tok->focus_ring = tok->accent_fg;
+
+    /* Spatial rhythm in px derived strictly from rem_px */
+    tok->space_2xs   = roundf(rem * 0.25f);
+    tok->space_xs    = roundf(rem * 0.375f);
+    tok->space_sm    = roundf(rem * 0.50f);
+    tok->space_md    = roundf(rem * 0.75f);
+    tok->space_lg    = roundf(rem * 1.00f);
+    tok->space_xl    = roundf(rem * 1.50f);
+
+    tok->rad_sm      = iui_clampf(roundf(rem * 0.375f), 4.0f, 8.0f);
+    tok->rad_md      = iui_clampf(roundf(rem * 0.55f),  6.0f, 12.0f);
+    tok->rad_lg      = iui_clampf(roundf(rem * 0.75f),  9.0f, 16.0f);
+    tok->gutter_sb   = iui_clampf(roundf(rem * 0.85f), 12.0f, 18.0f);
+
+    /* WCAG 2.5.8 target size floor >= 24px */
+    tok->btn_sm      = fmaxf(24.0f, roundf(rem * 1.85f));
+    tok->btn_md      = fmaxf(32.0f, roundf(rem * 2.35f));
+    tok->btn_lg      = fmaxf(42.0f, roundf(rem * 2.95f));
+    tok->pill_h      = fmaxf(26.0f, roundf(rem * 2.00f));
+    tok->input_h     = fmaxf(32.0f, roundf(rem * 2.40f));
+    tok->row_sm      = fmaxf(28.0f, roundf(rem * 2.15f));
+    tok->row_md      = fmaxf(36.0f, roundf(rem * 2.75f));
+    tok->max_col_w   = roundf(rem * 42.0f);
+    tok->icon_only_w = roundf(rem * 24.0f);
+}
+
+iui_rgba_t iui_tok_color(const iui_tokens_t *tok, iui_color_tok_t id) {
+    if (!tok) return iui_rgba(0.0f, 0.0f, 0.0f, 0.0f);
+    switch (id) {
+        case IUI_TOK_SURFACE_BASE:     return tok->surface_base;
+        case IUI_TOK_SURFACE_CARD:     return tok->surface_card;
+        case IUI_TOK_SURFACE_ELEVATED: return tok->surface_elevated;
+        case IUI_TOK_SURFACE_POPOVER:  return tok->surface_popover;
+        case IUI_TOK_SURFACE_HOVER:    return tok->surface_hover;
+        case IUI_TOK_SURFACE_TINTED:   return tok->surface_tinted;
+        case IUI_TOK_SURFACE_SCRIM:    return tok->surface_scrim;
+        case IUI_TOK_FG_PRIMARY:       return tok->fg_primary;
+        case IUI_TOK_FG_SECONDARY:     return tok->fg_secondary;
+        case IUI_TOK_FG_TERTIARY:      return tok->fg_tertiary;
+        case IUI_TOK_ACCENT:           return tok->accent;
+        case IUI_TOK_ACCENT_FG:        return tok->accent_fg;
+        case IUI_TOK_ACCENT_ON:        return tok->accent_on;
+        case IUI_TOK_BORDER_SUBTLE:    return tok->border_subtle;
+        case IUI_TOK_BORDER_STRONG:    return tok->border_strong;
+        case IUI_TOK_SUCCESS_FG:       return tok->success_fg;
+        case IUI_TOK_WARNING_FG:       return tok->warning_fg;
+        case IUI_TOK_DANGER_FG:        return tok->danger_fg;
+        case IUI_TOK_FOCUS_RING:       return tok->focus_ring;
+        case IUI_TOK_NONE:
+        default:                       return iui_rgba(0.0f, 0.0f, 0.0f, 0.0f);
+    }
+}
+
+float iui_tok_font_px(const iui_tokens_t *tok, iui_type_role_t role) {
+    if (!tok) return 14.0f;
+    switch (role) {
+        case IUI_TYPE_DISPLAY: return tok->fs_display;
+        case IUI_TYPE_H1:      return tok->fs_h1;
+        case IUI_TYPE_H2:      return tok->fs_h2;
+        case IUI_TYPE_H3:      return tok->fs_h3;
+        case IUI_TYPE_SMALL:   return tok->fs_small;
+        case IUI_TYPE_CODE:    return tok->fs_code;
+        case IUI_TYPE_BODY:
+        default:               return tok->fs_body;
+    }
+}
+
+iui_bp_t iui_breakpoint(const iui_tokens_t *tok, float avail_w) {
+    float rem = (tok && tok->rem_px > 1.0f) ? tok->rem_px : 14.0f;
+    float w_rem = avail_w / rem;
+    if (w_rem < 24.0f) return IUI_BP_XS;
+    if (w_rem < 34.0f) return IUI_BP_SM;
+    if (w_rem < 48.0f) return IUI_BP_MD;
+    if (w_rem < 64.0f) return IUI_BP_LG;
+    return IUI_BP_XL;
+}
+
+float iui_rem_px(const iui_tokens_t *tok, float rem_val) {
+    float rem = (tok && tok->rem_px > 1.0f) ? tok->rem_px : 14.0f;
+    return roundf(rem * rem_val);
+}
+
+float iui_clamp_rem_px(const iui_tokens_t *tok, float min_px, float rem_val, float max_px) {
+    return iui_clampf(iui_rem_px(tok, rem_val), min_px, max_px);
+}
+
+/* ==================== Atomic Between-Frame Reactive Theme Engine ==================== */
+
+static void iui_theme_apply_now(iui_ctx_t *ctx, bool is_dark, float base_font_px,
+                                float zoom, bool layout_dirty) {
+    iui_theme_t fresh;
+    iui_theme_load_with(&fresh, is_dark, ctx->theme_loader, ctx->theme_loader_ud);
+    if (base_font_px > 0.0f) fresh.base_font_px = iui_clampf(base_font_px, 10.0f, 28.0f);
+    if (zoom > 0.0f)         fresh.zoom         = iui_clampf(zoom, 0.5f, 2.5f);
+
+    ctx->theme = fresh;
+    iui_tokens_build(&ctx->tokens, &ctx->theme, NULL);
+
+    /* Mark all window roots dirty: paint-only for dark/light switch, layout+paint for font/zoom */
+    uint8_t mask = layout_dirty ? (uint8_t)(IUI_DIRTY_LAYOUT | IUI_DIRTY_PAINT) : (uint8_t)IUI_DIRTY_PAINT;
+    for (uint32_t i = 0; i < ctx->wins.count; i++) {
+        if (!ctx->wins.alive[i]) continue;
+        iui_node_mark_dirty(ctx, ctx->wins.root[i], mask);
+    }
+
+    if (!iui_sig_is_null(ctx->theme_ver_sig)) {
+        IUI_BATCH(ctx) {
+            iui_sig_set_bool(ctx, ctx->theme_dark_sig, ctx->theme.is_dark);
+            iui_sig_set_i32(ctx, ctx->theme_ver_sig, iui_sig_get_i32(ctx, ctx->theme_ver_sig) + 1);
+        }
+    }
+}
+
+void iui_theme_init_ctx(iui_ctx_t *ctx) {
+    iui_theme_init_defaults(&ctx->theme, true);
+    iui_tokens_build(&ctx->tokens, &ctx->theme, NULL);
+    ctx->pending_dark      = ctx->theme.is_dark;
+    ctx->pending_base_font = ctx->theme.base_font_px;
+    ctx->pending_zoom      = ctx->theme.zoom;
+    ctx->theme_ver_sig     = iui_sig_i32(ctx, 1);
+    ctx->theme_dark_sig    = iui_sig_bool(ctx, true);
+}
+
+static void iui_theme_schedule(iui_ctx_t *ctx, bool is_dark, float base_font,
+                               float zoom, bool layout_dirty) {
+    if (!ctx) return;
+    if (ctx->in_frame) {
+        /* Defer until frame boundary so mid-frame reads stay atomic */
+        ctx->pending_theme_change = true;
+        ctx->pending_theme_layout_dirty = ctx->pending_theme_layout_dirty || layout_dirty;
+        ctx->pending_dark      = is_dark;
+        ctx->pending_base_font = base_font;
+        ctx->pending_zoom      = zoom;
+    } else {
+        iui_theme_apply_now(ctx, is_dark, base_font, zoom, layout_dirty);
+    }
+}
+
+void iui_theme_commit_pending(iui_ctx_t *ctx) {
+    if (!ctx || !ctx->pending_theme_change) return;
+    bool ld   = ctx->pending_theme_layout_dirty;
+    bool dark = ctx->pending_dark;
+    float bf  = ctx->pending_base_font;
+    float zm  = ctx->pending_zoom;
+    ctx->pending_theme_change       = false;
+    ctx->pending_theme_layout_dirty = false;
+    iui_theme_apply_now(ctx, dark, bf, zm, ld);
+}
+
+void iui_theme_toggle(iui_ctx_t *ctx) {
+    if (!ctx) return;
+    bool cur_dark = ctx->pending_theme_change ? ctx->pending_dark : ctx->theme.is_dark;
+    float bf      = ctx->pending_theme_change ? ctx->pending_base_font : ctx->theme.base_font_px;
+    float zm      = ctx->pending_theme_change ? ctx->pending_zoom : ctx->theme.zoom;
+    iui_theme_schedule(ctx, !cur_dark, bf, zm, false);
+}
+
+void iui_theme_set_dark(iui_ctx_t *ctx, bool is_dark) {
+    if (!ctx) return;
+    float bf = ctx->pending_theme_change ? ctx->pending_base_font : ctx->theme.base_font_px;
+    float zm = ctx->pending_theme_change ? ctx->pending_zoom : ctx->theme.zoom;
+    iui_theme_schedule(ctx, is_dark, bf, zm, false);
+}
+
+void iui_theme_set_base_font(iui_ctx_t *ctx, float base_font_px) {
+    if (!ctx) return;
+    bool dark = ctx->pending_theme_change ? ctx->pending_dark : ctx->theme.is_dark;
+    float zm  = ctx->pending_theme_change ? ctx->pending_zoom : ctx->theme.zoom;
+    iui_theme_schedule(ctx, dark, iui_clampf(base_font_px, 10.0f, 28.0f), zm, true);
+}
+
+void iui_theme_set_zoom(iui_ctx_t *ctx, float zoom) {
+    if (!ctx) return;
+    bool dark = ctx->pending_theme_change ? ctx->pending_dark : ctx->theme.is_dark;
+    float bf  = ctx->pending_theme_change ? ctx->pending_base_font : ctx->theme.base_font_px;
+    iui_theme_schedule(ctx, dark, bf, iui_clampf(zoom, 0.5f, 2.5f), true);
+}
+
+void iui_theme_set_loader(iui_ctx_t *ctx, iui_theme_loader_fn loader, void *ud) {
+    if (!ctx) return;
+    ctx->theme_loader    = loader;
+    ctx->theme_loader_ud = ud;
+}
+
+void iui_theme_reload(iui_ctx_t *ctx) {
+    if (!ctx) return;
+    bool dark = ctx->pending_theme_change ? ctx->pending_dark : ctx->theme.is_dark;
+    float bf  = ctx->pending_theme_change ? ctx->pending_base_font : ctx->theme.base_font_px;
+    float zm  = ctx->pending_theme_change ? ctx->pending_zoom : ctx->theme.zoom;
+    iui_theme_schedule(ctx, dark, bf, zm, true);
+}
+
+const iui_theme_t  *iui_ctx_theme(const iui_ctx_t *ctx)  { return ctx ? &ctx->theme : NULL; }
+const iui_tokens_t *iui_ctx_tokens(const iui_ctx_t *ctx) { return ctx ? &ctx->tokens : NULL; }
+iui_sig_t           iui_theme_signal(const iui_ctx_t *ctx) { return ctx ? ctx->theme_ver_sig : IUI_SIG_NULL; }
+iui_sig_t           iui_theme_is_dark_signal(const iui_ctx_t *ctx) { return ctx ? ctx->theme_dark_sig : IUI_SIG_NULL; }

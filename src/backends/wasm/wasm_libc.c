@@ -17,13 +17,33 @@
 static uint8_t g_wasm_heap[WASM_HEAP_SIZE] __attribute__((aligned(16)));
 static size_t  g_wasm_heap_off = 0u;
 
+typedef struct wasm_blk {
+    size_t           size;
+    struct wasm_blk *next_free;
+} wasm_blk_t;
+
+static wasm_blk_t *g_wasm_free_list = NULL;
+
 void *malloc(size_t n) {
     if (n == 0u) n = 16u;
     size_t aligned = (n + 15u) & ~(size_t)15u;
-    if (g_wasm_heap_off + aligned > WASM_HEAP_SIZE) return NULL;
-    void *p = &g_wasm_heap[g_wasm_heap_off];
-    g_wasm_heap_off += aligned;
-    return p;
+    wasm_blk_t **pp = &g_wasm_free_list;
+    while (*pp) {
+        wasm_blk_t *blk = *pp;
+        if (blk->size >= aligned) {
+            *pp = blk->next_free;
+            blk->next_free = NULL;
+            return (void *)(blk + 1);
+        }
+        pp = &blk->next_free;
+    }
+    size_t hdr = (sizeof(wasm_blk_t) + 15u) & ~(size_t)15u;
+    if (g_wasm_heap_off + hdr + aligned > WASM_HEAP_SIZE) return NULL;
+    wasm_blk_t *blk = (wasm_blk_t *)&g_wasm_heap[g_wasm_heap_off];
+    g_wasm_heap_off += hdr + aligned;
+    blk->size = aligned;
+    blk->next_free = NULL;
+    return (void *)(blk + 1);
 }
 
 void *calloc(size_t nmemb, size_t size) {
@@ -33,13 +53,26 @@ void *calloc(size_t nmemb, size_t size) {
     return p;
 }
 
-void *realloc(void *ptr, size_t n) {
-    void *p = malloc(n);
-    if (p && ptr) memcpy(p, ptr, n);
-    return p;
+void free(void *ptr) {
+    if (!ptr) return;
+    wasm_blk_t *blk = ((wasm_blk_t *)ptr) - 1;
+    blk->next_free = g_wasm_free_list;
+    g_wasm_free_list = blk;
 }
 
-void free(void *ptr) { (void)ptr; }
+void *realloc(void *ptr, size_t n) {
+    if (!ptr) return malloc(n);
+    if (n == 0u) { free(ptr); return NULL; }
+    wasm_blk_t *old_blk = ((wasm_blk_t *)ptr) - 1;
+    if (old_blk->size >= n) return ptr;
+    void *p = malloc(n);
+    if (p) {
+        size_t copy_n = old_blk->size < n ? old_blk->size : n;
+        memcpy(p, ptr, copy_n);
+        free(ptr);
+    }
+    return p;
+}
 
 int abs(int x) { return x < 0 ? -x : x; }
 

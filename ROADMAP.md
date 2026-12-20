@@ -11,12 +11,13 @@
 
 ### `v1.0` Milestones
 1. **M0 — Snapshot & Spec *(Done)*:** Tagged `v0.3.0`; committed [docs/architecture-v1.md](docs/architecture-v1.md).
-2. **M1 — DOD Retained Core Engine *(Next)*:**
-   - Growable contiguous SoA scene graph + 32-bit generational handles (`iui_node_t`, `iui_scope_t`, `iui_sig_t`, `iui_effect_t`, `iui_win_t`, `iui_doc_t`).
-   - SolidJS-inspired fine-grained reactivity: mount-once setup components, owned reactive scopes with automatic `on_cleanup`, glitch-free Signals/Memos/Effects/`IUI_BATCH`/`iui_untrack`, direct node property bindings, Scoped Context, and reactive control flow (`IUI_SHOW`, `IUI_SWITCH`/`IUI_MATCH`, `IUI_FOR`).
-   - Owned DOD layout engine replacing Clay (**Flexbox + Flex-Wrap + CSS Grid + Absolute/Floating + Scroll**, dirty-subtree incremental solving, first-class `rem`).
-   - Live-geometry **Capture → Target → Bubble** event router, reactive async/timer runtime, persistent OS accessibility tree, and clean pure-C11 declarative builder API.
-3. **M2 — Full Post-FX & Vector GPU Engine + Native Systems *(Resolves `ISS-001` & `ISS-003`)*:**
+2. **M1 — DOD Retained Core Engine *(Done — Independently Verified)*:**
+   - Growable contiguous SoA scene graph + 32-bit generational handles (`iui_node_t`, `iui_scope_t`, `iui_sig_t`, `iui_effect_t`, `iui_win_t`, `iui_doc_t`), zero legacy Clay dependency, zero OS/POSIX headers.
+   - SolidJS-inspired fine-grained reactivity (`iui_scope_t` + LIFO `on_cleanup`, 3-state diamond-glitch-free Signals/Memos/Effects/`IUI_BATCH`/`IUI_UNTRACK`, direct node property bindings, Scoped Context, `IUI_SHOW`, `IUI_SWITCH`/`IUI_MATCH`, 64-bit keyed `IUI_FOR`, O(visible) `iui_virtual_list`).
+   - Owned DOD layout engine (**Flexbox + Flex-Wrap + CSS Grid with W3C iterative `minmax` freezing + Absolute/Anchored Flip + Scroll**, dirty-subtree incremental cache, first-class `rem`).
+   - Live-geometry **Capture → Target → Bubble** event router (inverse affine transforms, focus traps, DnD), reactive async/timer runtime, persistent OS accessibility tree + WCAG auditor, atomic idempotent theme engine, pure-C11 declarative builder API, and `v1.0` backend ABI + render plan compiler.
+   - *Verified:* `134/134` tests pass on `gcc`, `clang`, static `musl-gcc -static`, freestanding `wasm32` (`56 KB`), and ASan+UBSan+LSan (`0` leaks/UB); 100k-node benchmark proves `0` layout passes (`35.5 ns/update`) on paint-only signal updates, `0.08 ms` (`3` visits) dirty-subtree solve, and `2.72 µs/frame` 100k-row virtual scroll.
+3. **M2 — Full Post-FX & Vector GPU Engine + Native Systems *(Active — Resolves `ISS-001` & `ISS-003`)*:**
    - Desktop system font discovery (proportional UI sans + monospace code font + 7-step type scale + gamma-correct HiDPI text + runtime zoom).
    - Atomic, instant, 100% idempotent Dark/Light theme signal engine (zero hitch, `0.00%` roundtrip pixel-diff).
    - Analytical SDF drop shadows, linear/radial gradients with blue-noise dither, pure-C11 2D vector path + SVG icon engine, multi-pass Kawase backdrop blur, subtree affine transform layers, and multi-window + compositor-aware `xdg_popup` on Wayland — with 100% parity on freestanding WASM (WebGPU WGSL + WebGL2 fallback).

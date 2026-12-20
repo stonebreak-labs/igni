@@ -1,0 +1,1072 @@
+#include <igniteui/igniteui.h>
+
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static int g_pass = 0;
+static int g_fail = 0;
+
+#define CHECK(cond, msg) do { \
+    if (cond) { g_pass++; } \
+    else { g_fail++; fprintf(stderr, "[FAIL] %s:%d: %s\n", __FILE__, __LINE__, (msg)); } \
+} while (0)
+
+#define CHECK_NEAR(a, b, eps, msg) CHECK(fabsf((a) - (b)) <= (eps), (msg))
+
+/* ==================== 1. Generational SoA Scene Graph ==================== */
+
+static void test_scene_generational_soa(void) {
+    iui_ctx_t *ctx = iui_ctx_create();
+    CHECK(ctx != NULL, "ctx created");
+    iui_win_t win = iui_win_create(ctx, "Test", 800.0f, 600.0f, 1.0f);
+    iui_node_t root = iui_win_root(ctx, win);
+    CHECK(iui_node_is_alive(ctx, root), "window root alive");
+
+    /* Grow well past initial 256-node capacity */
+    iui_node_t container = iui_node_create(ctx, IUI_NODE_BOX);
+    iui_node_append(ctx, root, container);
+
+    const uint32_t N = 2000u;
+    iui_node_t *created = (iui_node_t *)malloc(N * sizeof(iui_node_t));
+    for (uint32_t i = 0; i < N; i++) {
+        created[i] = iui_node_create(ctx, IUI_NODE_BOX);
+        iui_node_append(ctx, container, created[i]);
+    }
+    CHECK(iui_node_child_count(ctx, container) == N, "2000 children appended without toy limit");
+    CHECK(iui_node_alive_count(ctx) == N + 2u, "alive count matches root + container + N");
+
+    /* O(k) subtree teardown bumps generations and invalidates stale handles */
+    iui_node_t stale_sample = created[1234];
+    iui_node_destroy(ctx, container);
+    CHECK(!iui_node_is_alive(ctx, container), "destroyed container is dead");
+    CHECK(!iui_node_is_alive(ctx, stale_sample), "destroyed descendant handle is stale/dead");
+    CHECK(iui_node_alive_count(ctx) == 1u, "only window root remains alive after subtree destroy");
+
+    /* Slot reuse bumps generation so old handle still resolves dead */
+    iui_node_t reused = iui_node_create(ctx, IUI_NODE_BOX);
+    CHECK(iui_node_is_alive(ctx, reused), "new node alive in recycled slot");
+    CHECK(!iui_node_is_alive(ctx, stale_sample), "stale handle stays invalid after slot reuse");
+    CHECK(!iui_node_eq(reused, stale_sample), "reused handle has distinct generation");
+
+    free(created);
+    iui_ctx_destroy(ctx);
+}
+
+/* ==================== 2. SolidJS Fine-Grained Signals, Diamond Memos, Scopes & Context ==================== */
+
+typedef struct {
+    iui_sig_t a;
+    iui_sig_t b;
+    iui_sig_t c;
+    iui_sig_t d;
+    int b_runs;
+    int c_runs;
+    int d_runs;
+    int eff_runs;
+    int last_d;
+    int glitch_count;
+} diamond_t;
+
+static int32_t memo_b(iui_ctx_t *ctx, void *ud) {
+    diamond_t *dm = (diamond_t *)ud;
+    dm->b_runs++;
+    return iui_sig_get_i32(ctx, dm->a) * 2;
+}
+
+static int32_t memo_c(iui_ctx_t *ctx, void *ud) {
+    diamond_t *dm = (diamond_t *)ud;
+    dm->c_runs++;
+    return iui_sig_get_i32(ctx, dm->a) + 10;
+}
+
+static int32_t memo_d(iui_ctx_t *ctx, void *ud) {
+    diamond_t *dm = (diamond_t *)ud;
+    dm->d_runs++;
+    int32_t bv = iui_sig_get_i32(ctx, dm->b);
+    int32_t cv = iui_sig_get_i32(ctx, dm->c);
+    int32_t av = iui_sig_get_i32(ctx, dm->a);
+    if (bv != av * 2 || cv != av + 10) dm->glitch_count++;
+    return bv + cv;
+}
+
+static void diamond_eff(iui_ctx_t *ctx, void *ud) {
+    diamond_t *dm = (diamond_t *)ud;
+    dm->eff_runs++;
+    dm->last_d = iui_sig_get_i32(ctx, dm->d);
+}
+
+typedef struct {
+    iui_sig_t src;
+    int       memo_runs;
+    int       eff_runs;
+} eq_test_t;
+
+static bool memo_is_even(iui_ctx_t *ctx, void *ud) {
+    eq_test_t *t = (eq_test_t *)ud;
+    t->memo_runs++;
+    return (iui_sig_get_i32(ctx, t->src) % 2) == 0;
+}
+
+static void eq_eff(iui_ctx_t *ctx, void *ud) {
+    eq_test_t *t = (eq_test_t *)ud;
+    (void)iui_sig_get_bool(ctx, t->src);
+    t->eff_runs++;
+}
+
+typedef struct {
+    int *log;
+    int *pos;
+    int  id;
+} cleanup_log_t;
+
+static void record_cleanup(void *ud) {
+    cleanup_log_t *cl = (cleanup_log_t *)ud;
+    cl->log[(*cl->pos)++] = cl->id;
+}
+
+static void untrack_eff(iui_ctx_t *ctx, void *ud) {
+    iui_sig_t *sigs = (iui_sig_t *)ud;
+    int *runs = (int *)iui_sig_get_ptr(ctx, sigs[2]);
+    (*runs)++;
+    (void)iui_sig_get_i32(ctx, sigs[0]);
+    IUI_UNTRACK(ctx) {
+        (void)iui_sig_get_i32(ctx, sigs[1]);
+    }
+}
+
+static void test_signals_memos_scopes_context(void) {
+    iui_ctx_t *ctx = iui_ctx_create();
+
+    /* Diamond glitch-free test: A -> B, A -> C, (B, C) -> D -> Effect */
+    diamond_t dm;
+    memset(&dm, 0, sizeof(dm));
+    dm.a = iui_sig_i32(ctx, 5);
+    dm.b = iui_memo_i32(ctx, memo_b, &dm);
+    dm.c = iui_memo_i32(ctx, memo_c, &dm);
+    dm.d = iui_memo_i32(ctx, memo_d, &dm);
+    iui_effect_create(ctx, diamond_eff, &dm);
+
+    CHECK(dm.last_d == 25, "initial diamond value = 2*5 + (5+10) = 25");
+    CHECK(dm.d_runs == 1 && dm.eff_runs == 1, "diamond computed once on init");
+    CHECK(dm.glitch_count == 0, "zero diamond glitches on init");
+
+    iui_sig_set_i32(ctx, dm.a, 20);
+    CHECK(dm.last_d == 70, "updated diamond value = 2*20 + (20+10) = 70");
+    CHECK(dm.d_runs == 2 && dm.eff_runs == 2, "diamond D & effect ran EXACTLY ONCE on A write");
+    CHECK(dm.glitch_count == 0, "zero diamond glitches on update");
+
+    /* Equality short-circuiting on source write */
+    iui_sig_set_i32(ctx, dm.a, 20);
+    CHECK(dm.d_runs == 2 && dm.eff_runs == 2, "no-op signal write causes 0 recomputes");
+
+    /* Equality short-circuiting on intermediate memo */
+    eq_test_t eq = { 0 };
+    eq.src = iui_sig_i32(ctx, 2);
+    iui_sig_t even_memo = iui_memo_bool(ctx, memo_is_even, &eq);
+    eq_test_t eq_down = { even_memo, 0, 0 };
+    iui_effect_create(ctx, eq_eff, &eq_down);
+    CHECK(eq_down.eff_runs == 1, "downstream effect ran initially");
+    iui_sig_set_i32(ctx, eq.src, 4); /* still even! */
+    CHECK(eq.memo_runs == 2, "memo recomputed to check");
+    CHECK(eq_down.eff_runs == 1, "downstream effect short-circuited when memo value stayed true");
+    iui_sig_set_i32(ctx, eq.src, 5); /* flipped to odd */
+    CHECK(eq_down.eff_runs == 2, "downstream effect ran when memo flipped to false");
+
+    /* IUI_BATCH coalesces multiple writes into 1 effect run */
+    int runs_before = dm.eff_runs;
+    IUI_BATCH(ctx) {
+        iui_sig_set_i32(ctx, dm.a, 1);
+        iui_sig_set_i32(ctx, dm.a, 2);
+        iui_sig_set_i32(ctx, dm.a, 3);
+    }
+    CHECK(dm.eff_runs == runs_before + 1, "IUI_BATCH coalesced 3 writes into 1 flush");
+    CHECK(dm.last_d == (3 * 2 + 3 + 10), "final batched value accurate");
+
+    /* IUI_UNTRACK prevents dependency subscription */
+    int ut_runs = 0;
+    iui_sig_t ut_sigs[3] = { iui_sig_i32(ctx, 1), iui_sig_i32(ctx, 10), iui_sig_ptr(ctx, &ut_runs) };
+    iui_effect_create(ctx, untrack_eff, ut_sigs);
+    CHECK(ut_runs == 1, "untrack effect initial run");
+    iui_sig_set_i32(ctx, ut_sigs[1], 99);
+    CHECK(ut_runs == 1, "untracked signal write did NOT re-trigger effect");
+    iui_sig_set_i32(ctx, ut_sigs[0], 2);
+    CHECK(ut_runs == 2, "tracked signal write re-triggered effect");
+
+    /* Owned reactive scopes, LIFO cleanup & Scoped Context */
+    int log[4] = { 0 };
+    int pos = 0;
+    cleanup_log_t cl1 = { log, &pos, 1 }, cl2 = { log, &pos, 2 };
+    int root_val = 42, child_val = 99;
+    iui_ctx_key_t k_theme = IUI_CONTEXT_KEY("app_store");
+    iui_provide(ctx, k_theme, &root_val);
+
+    iui_scope_t sc = iui_scope_create(ctx, iui_scope_current(ctx));
+    iui_scope_push(ctx, sc);
+    CHECK(iui_use_context(ctx, k_theme) == &root_val, "context inherits from parent scope");
+    iui_provide(ctx, k_theme, &child_val);
+    CHECK(iui_use_context(ctx, k_theme) == &child_val, "child scope shadows context");
+    iui_on_cleanup(ctx, record_cleanup, &cl1);
+    iui_on_cleanup(ctx, record_cleanup, &cl2);
+    iui_sig_t scoped_sig = iui_sig_i32(ctx, 7);
+    iui_node_t scoped_node = iui_node_create(ctx, IUI_NODE_BOX);
+    iui_scope_pop(ctx);
+
+    CHECK(iui_use_context(ctx, k_theme) == &root_val, "parent context unaffected by child shadow");
+    iui_scope_dispose(ctx, sc);
+    CHECK(pos == 2 && log[0] == 2 && log[1] == 1, "on_cleanup callbacks ran in LIFO order");
+    CHECK(!iui_sig_is_alive(ctx, scoped_sig), "scope-owned signal auto-disposed");
+    CHECK(!iui_node_is_alive(ctx, scoped_node), "scope-owned node auto-destroyed");
+
+    iui_ctx_destroy(ctx);
+}
+
+/* ==================== 3. Control Flow: IUI_SHOW, IUI_SWITCH, Keyed IUI_FOR, 100k Virtual List ==================== */
+
+typedef struct {
+    int then_mounts;
+    int then_cleanups;
+    int else_mounts;
+    int row_mounts;
+    int row_cleanups;
+} cf_counts_t;
+
+static void cf_inc_int(void *ud) { (*(int *)ud)++; }
+
+static void mount_then_branch(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
+    cf_counts_t *c = (cf_counts_t *)ud;
+    c->then_mounts++;
+    iui_on_cleanup(ctx, cf_inc_int, &c->then_cleanups);
+    iui_node_t t = iui_node_create(ctx, IUI_NODE_TEXT);
+    iui_node_set_text(ctx, t, "THEN");
+    iui_node_append(ctx, parent, t);
+}
+
+static void mount_else_branch(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
+    cf_counts_t *c = (cf_counts_t *)ud;
+    c->else_mounts++;
+    iui_node_t t = iui_node_create(ctx, IUI_NODE_TEXT);
+    iui_node_set_text(ctx, t, "ELSE");
+    iui_node_append(ctx, parent, t);
+}
+
+typedef struct {
+    uint64_t keys[16];
+    uint32_t count;
+} key_list_t;
+
+static uint32_t kl_count(const void *p, void *ud) { (void)ud; return p ? ((const key_list_t *)p)->count : 0u; }
+static uint64_t kl_key(const void *p, uint32_t i, void *ud) { (void)ud; return ((const key_list_t *)p)->keys[i]; }
+
+static void kl_mount_row(iui_ctx_t *ctx, iui_node_t parent, uint64_t key, iui_sig_t index_sig, void *ud) {
+    cf_counts_t *c = (cf_counts_t *)ud;
+    (void)index_sig;
+    c->row_mounts++;
+    iui_on_cleanup(ctx, cf_inc_int, &c->row_cleanups);
+    iui_node_set_user_id(ctx, parent, key);
+}
+
+static uint64_t virt_key_fn(uint32_t idx, void *ud) { (void)ud; return (uint64_t)idx + 1000u; }
+static void virt_mount_row(iui_ctx_t *ctx, iui_node_t row, uint32_t idx, uint64_t key, void *ud) {
+    (void)idx; (void)ud;
+    iui_node_set_user_id(ctx, row, key);
+    iui_node_t txt = iui_node_create(ctx, IUI_NODE_TEXT);
+    iui_node_set_text(ctx, txt, "Row");
+    iui_node_append(ctx, row, txt);
+}
+
+static void test_control_flow_and_virtual_list(void) {
+    iui_ctx_t *ctx = iui_ctx_create();
+    iui_win_t win = iui_win_create(ctx, "CF", 800.0f, 400.0f, 1.0f);
+    iui_node_t root = iui_win_root(ctx, win);
+
+    cf_counts_t c = { 0 };
+    iui_sig_t flag = iui_sig_bool(ctx, true);
+    iui_node_t show_host = iui_show(ctx, root, flag, mount_then_branch, mount_else_branch, &c);
+    CHECK(c.then_mounts == 1 && c.else_mounts == 0, "IUI_SHOW mounted then-branch once");
+    CHECK(strcmp(iui_node_get_text(ctx, iui_node_first_child(ctx, show_host)), "THEN") == 0, "THEN child present");
+
+    iui_sig_set_bool(ctx, flag, false);
+    CHECK(c.then_cleanups == 1 && c.else_mounts == 1, "IUI_SHOW disposed then-scope and mounted else");
+    CHECK(strcmp(iui_node_get_text(ctx, iui_node_first_child(ctx, show_host)), "ELSE") == 0, "ELSE child present");
+
+    /* IUI_SWITCH / IUI_MATCH */
+    iui_sig_t tab = iui_sig_i32(ctx, 1);
+    IUI_MOUNT(ctx, root) {
+        IUI_SWITCH(tab) {
+            IUI_MATCH(0, mount_else_branch, &c);
+            IUI_MATCH(1, mount_then_branch, &c);
+            IUI_MATCH_DEFAULT(mount_else_branch, &c);
+        }
+    }
+    CHECK(c.then_mounts == 2, "IUI_SWITCH mounted matching branch 1");
+    iui_sig_set_i32(ctx, tab, 99); /* hits default */
+    CHECK(c.then_cleanups == 2 && c.else_mounts == 2, "IUI_SWITCH swapped cleanly to default");
+
+    /* Keyed 64-bit IUI_FOR reconciler */
+    key_list_t list = { { 10, 20, 30 }, 3 };
+    iui_sig_t list_sig = iui_sig_ptr(ctx, &list);
+    iui_node_t for_host = iui_for(ctx, root, list_sig, kl_count, kl_key, kl_mount_row, &c);
+    CHECK(c.row_mounts == 3 && c.row_cleanups == 0, "IUI_FOR mounted 3 initial rows");
+    iui_node_t orig_20 = iui_node_next_sibling(ctx, iui_node_first_child(ctx, for_host));
+    CHECK(iui_node_user_id(ctx, orig_20) == 20u, "middle row has key 20");
+
+    /* Reorder [30, 20, 40] -> 10 removed, 30 & 20 reused without remount, 40 mounted once! */
+    list.keys[0] = 30; list.keys[1] = 20; list.keys[2] = 40; list.count = 3;
+    iui_sig_notify(ctx, list_sig);
+    CHECK(c.row_mounts == 4, "IUI_FOR mounted ONLY 1 new row (key 40)");
+    CHECK(c.row_cleanups == 1, "IUI_FOR disposed ONLY 1 removed row (key 10)");
+    iui_node_t r0 = iui_node_first_child(ctx, for_host);
+    iui_node_t r1 = iui_node_next_sibling(ctx, r0);
+    iui_node_t r2 = iui_node_next_sibling(ctx, r1);
+    CHECK(iui_node_user_id(ctx, r0) == 30u && iui_node_eq(r1, orig_20) && iui_node_user_id(ctx, r2) == 40u,
+          "IUI_FOR preserved exact node handle for key 20 and reordered [30, 20, 40]");
+
+    /* 100,000-row O(visible) virtualized viewport */
+    iui_node_t scroller = iui_node_create(ctx, IUI_NODE_BOX);
+    iui_layout_in_t sli = iui_layout_in_default();
+    sli.scroll_y = true; sli.clip_overflow = true;
+    sli.width = iui_px(400.0f); sli.height = iui_px(280.0f);
+    iui_node_set_layout(ctx, scroller, &sli);
+    iui_node_append(ctx, root, scroller);
+
+    iui_sig_t tot_rows = iui_sig_i32(ctx, 100000);
+    iui_virtual_list_t *vl = iui_virtual_list_create(ctx, scroller, tot_rows, 2.0f, 2u,
+                                                     virt_key_fn, virt_mount_row, NULL);
+    iui_layout_solve(ctx, win);
+    iui_virtual_list_sync(ctx, vl);
+    uint32_t mounted = iui_virtual_list_mounted_count(vl);
+    CHECK(mounted > 5u && mounted <= 25u, "100k virtual list mounts O(visible) rows only");
+
+    /* Scroll halfway down 100k list */
+    iui_layout_solve(ctx, win);
+    iui_node_set_scroll(ctx, scroller, 0.0f, 50000.0f * 28.0f);
+    iui_virtual_list_sync(ctx, vl);
+    CHECK(iui_virtual_list_first_visible(vl) >= 49995u && iui_virtual_list_first_visible(vl) <= 50005u,
+          "virtual list jumped to row ~50,000 cleanly");
+    CHECK(iui_virtual_list_mounted_count(vl) <= 25u, "mounted count stays O(visible) after jump");
+
+    iui_ctx_destroy(ctx);
+}
+
+/* ==================== 4. Owned DOD Layout Engine (Flex, Wrap, Grid, Anchored, Incremental, 0-Work Paint) ==================== */
+
+static void test_layout_engine(void) {
+    iui_ctx_t *ctx = iui_ctx_create();
+    iui_win_t win = iui_win_create(ctx, "Layout", 600.0f, 400.0f, 1.0f);
+    iui_node_t root = iui_win_root(ctx, win);
+
+    /* A. Multi-line Flex-Wrap */
+    iui_node_t wrap_box = iui_node_create(ctx, IUI_NODE_BOX);
+    iui_layout_in_t wli = iui_layout_in_default();
+    wli.dir = IUI_DIR_ROW; wli.wrap = true;
+    wli.width = iui_px(250.0f); wli.gap_x = iui_px(10.0f); wli.gap_y = iui_px(10.0f);
+    iui_node_set_layout(ctx, wrap_box, &wli);
+    iui_node_append(ctx, root, wrap_box);
+
+    iui_node_t chips[4];
+    for (int i = 0; i < 4; i++) {
+        chips[i] = iui_node_create(ctx, IUI_NODE_BOX);
+        iui_layout_in_t cli = iui_layout_in_default();
+        cli.width = iui_px(100.0f); cli.height = iui_px(30.0f);
+        iui_node_set_layout(ctx, chips[i], &cli);
+        iui_node_append(ctx, wrap_box, chips[i]);
+    }
+
+    /* B. CSS Grid ("16rem 1fr" with gap 14px -> rem=14 => col0=224, col1=600-224-14=362) */
+    iui_node_t grid = iui_node_create(ctx, IUI_NODE_BOX);
+    iui_layout_in_t gli = iui_layout_in_default();
+    gli.display = IUI_DISPLAY_GRID; gli.width = iui_px(600.0f); gli.gap_x = iui_px(14.0f);
+    iui_grid_parse_tracks("16rem 1fr", gli.grid_cols, &gli.grid_col_count,
+                          &gli.grid_auto_fit, &gli.grid_auto_fit_track);
+    iui_node_set_layout(ctx, grid, &gli);
+    iui_node_append(ctx, root, grid);
+
+    iui_node_t g0 = iui_node_create(ctx, IUI_NODE_BOX);
+    iui_node_t g1 = iui_node_create(ctx, IUI_NODE_BOX);
+    iui_layout_in_t c0li = iui_layout_in_default(); c0li.height = iui_px(50.0f);
+    iui_node_set_layout(ctx, g0, &c0li);
+    iui_node_set_layout(ctx, g1, &c0li);
+    iui_node_append(ctx, grid, g0);
+    iui_node_append(ctx, grid, g1);
+
+    /* C. Auto-fit CSS Grid */
+    iui_node_t agrid = iui_node_create(ctx, IUI_NODE_BOX);
+    iui_layout_in_t agli = iui_layout_in_default();
+    agli.display = IUI_DISPLAY_GRID; agli.width = iui_px(600.0f); agli.gap_x = iui_px(10.0f);
+    iui_grid_parse_tracks("repeat(auto-fit, minmax(190px, 1fr))", agli.grid_cols, &agli.grid_col_count,
+                          &agli.grid_auto_fit, &agli.grid_auto_fit_track);
+    iui_node_set_layout(ctx, agrid, &agli);
+    iui_node_append(ctx, root, agrid);
+    iui_node_t ag[3];
+    for (int i = 0; i < 3; i++) {
+        ag[i] = iui_node_create(ctx, IUI_NODE_BOX);
+        iui_node_set_layout(ctx, ag[i], &c0li);
+        iui_node_append(ctx, agrid, ag[i]);
+    }
+
+    /* D. Anchored floating with smart viewport flip (anchor near bottom -> flips to TOP!) */
+    iui_node_t anchor_btn = iui_node_create(ctx, IUI_NODE_BOX);
+    iui_layout_in_t abli = iui_layout_in_default();
+    abli.pos = IUI_POS_ABSOLUTE; abli.inset_x = iui_px(50.0f); abli.inset_y = iui_px(350.0f);
+    abli.width = iui_px(100.0f); abli.height = iui_px(30.0f);
+    iui_node_set_layout(ctx, anchor_btn, &abli);
+    iui_node_append(ctx, root, anchor_btn);
+
+    iui_node_t popover = iui_node_create(ctx, IUI_NODE_BOX);
+    iui_layout_in_t pli = iui_layout_in_default();
+    pli.pos = IUI_POS_ANCHORED; pli.anchor = anchor_btn;
+    pli.anchor_side = IUI_SIDE_BOTTOM; pli.anchor_offset_px = 6.0f; pli.flip_clamp = true;
+    pli.width = iui_px(120.0f); pli.height = iui_px(80.0f);
+    iui_node_set_layout(ctx, popover, &pli);
+    iui_node_append(ctx, root, popover);
+
+    CHECK(iui_layout_solve(ctx, win), "initial layout solved");
+    iui_rect_t c0r = iui_node_rect(ctx, chips[0]);
+    iui_rect_t c2r = iui_node_rect(ctx, chips[2]);
+    CHECK_NEAR(c0r.y, 0.0f, 0.5f, "chip 0 on row 0");
+    CHECK_NEAR(c2r.y, 40.0f, 0.5f, "chip 2 wrapped cleanly to row 1 (30+10)");
+    CHECK_NEAR(c2r.x, 0.0f, 0.5f, "chip 2 starts at x=0 on row 1");
+
+    iui_rect_t g0r = iui_node_rect(ctx, g0);
+    iui_rect_t g1r = iui_node_rect(ctx, g1);
+    CHECK_NEAR(g0r.w, 224.0f, 0.5f, "CSS Grid col 0 = 16rem = 224px");
+    CHECK_NEAR(g1r.w, 362.0f, 0.5f, "CSS Grid col 1 = 1fr = 362px");
+    CHECK_NEAR(g1r.x, 238.0f, 0.5f, "CSS Grid col 1 x = 224 + 14");
+
+    /* 600px with minmax(190px, 1fr) and 10px gap -> floor(610/200) = 3 columns */
+    CHECK_NEAR(iui_node_rect(ctx, ag[2]).y, iui_node_rect(ctx, ag[0]).y, 0.5f,
+               "auto-fit grid fits 3 columns on single row");
+    CHECK_NEAR(iui_node_rect(ctx, ag[0]).w, (600.0f - 20.0f) / 3.0f, 1.0f, "auto-fit tracks divide evenly");
+
+    /* Smart flip: anchor at y=350..380 in 400px window, 80px popover can't fit below -> flips above! */
+    iui_rect_t popr = iui_node_rect(ctx, popover);
+    CHECK(popr.y + popr.h <= 350.0f - 5.0f, "anchored popover smart-flipped from BOTTOM to TOP");
+
+    /* Paint-only signal binding: MUST do 0 layout passes & 0 node visits! */
+    iui_sig_t color_sig = iui_sig_rgba(ctx, iui_rgba(1.0f, 0.0f, 0.0f, 1.0f));
+    iui_sig_t op_sig    = iui_sig_f32(ctx, 1.0f);
+    iui_bind_bg_color(ctx, g0, color_sig);
+    iui_bind_opacity(ctx, g1, op_sig);
+    iui_layout_stats_t before = iui_layout_stats(ctx);
+
+    iui_sig_set_rgba(ctx, color_sig, iui_rgba(0.0f, 1.0f, 0.0f, 1.0f));
+    iui_sig_set_f32(ctx, op_sig, 0.5f);
+    bool ran = iui_layout_solve(ctx, win);
+    iui_layout_stats_t after = iui_layout_stats(ctx);
+    CHECK(!ran, "paint-only signal updates skip layout completely");
+    CHECK(after.layout_pass_count == before.layout_pass_count, "layout_pass_count unchanged on paint-only");
+    CHECK(after.layout_node_visits == 0u, "layout_node_visits == 0 on paint-only");
+
+    /* 5-regime rem breakpoints */
+    const iui_tokens_t *tok = iui_ctx_tokens(ctx);
+    CHECK(iui_breakpoint(tok, 300.0f) == IUI_BP_XS, "300px < 24rem => XS");
+    CHECK(iui_breakpoint(tok, 420.0f) == IUI_BP_SM, "420px => SM");
+    CHECK(iui_breakpoint(tok, 600.0f) == IUI_BP_MD, "600px => MD");
+    CHECK(iui_breakpoint(tok, 800.0f) == IUI_BP_LG, "800px => LG");
+    CHECK(iui_breakpoint(tok, 1280.0f) == IUI_BP_XL, "1280px >= 64rem => XL");
+
+    iui_ctx_destroy(ctx);
+}
+
+/* ==================== 5. Event Router, Inverse 2D Affine Hit-Test, Focus Traps & DnD ==================== */
+
+typedef struct {
+    int seq[16];
+    int len;
+    bool stop_at_parent;
+    int dbl_clicks;
+    int triple_clicks;
+    int enters;
+    int leaves;
+    bool dropped;
+} ev_log_t;
+
+static void on_ev_tag(iui_ev_t *ev, void *ud) {
+    ev_log_t *l = (ev_log_t *)ud;
+    int tag = (int)iui_node_user_id(ev->ctx, ev->current_target) * 10 + (int)ev->phase;
+    if (l->len < 16) l->seq[l->len++] = tag;
+    if (l->stop_at_parent && ev->phase == IUI_PHASE_BUBBLE &&
+        iui_node_user_id(ev->ctx, ev->current_target) == 2u) {
+        ev->stop_propagation = true;
+    }
+}
+
+static void on_dbl(iui_ev_t *ev, void *ud)    { (void)ev; ((ev_log_t *)ud)->dbl_clicks++; }
+static void on_triple(iui_ev_t *ev, void *ud) { (void)ev; ((ev_log_t *)ud)->triple_clicks++; }
+static void on_enter(iui_ev_t *ev, void *ud)  { (void)ev; ((ev_log_t *)ud)->enters++; }
+static void on_leave(iui_ev_t *ev, void *ud)  { (void)ev; ((ev_log_t *)ud)->leaves++; }
+static void on_drop(iui_ev_t *ev, void *ud)   { ev->drop_accepted = true; ((ev_log_t *)ud)->dropped = true; }
+
+static void test_events_affine_focus_dnd(void) {
+    iui_ctx_t *ctx = iui_ctx_create();
+    iui_win_t win = iui_win_create(ctx, "Events", 600.0f, 400.0f, 1.0f);
+    iui_node_t root = iui_win_root(ctx, win);
+    iui_node_set_user_id(ctx, root, 1u);
+
+    iui_node_t parent = iui_node_create(ctx, IUI_NODE_BOX);
+    iui_node_set_user_id(ctx, parent, 2u);
+    iui_layout_in_t pli = iui_layout_in_default();
+    pli.pos = IUI_POS_ABSOLUTE; pli.inset_x = iui_px(20.0f); pli.inset_y = iui_px(20.0f);
+    pli.width = iui_px(200.0f); pli.height = iui_px(200.0f);
+    iui_node_set_layout(ctx, parent, &pli);
+    iui_node_append(ctx, root, parent);
+
+    iui_node_t child = iui_node_create(ctx, IUI_NODE_BOX);
+    iui_node_set_user_id(ctx, child, 3u);
+    iui_layout_in_t cli = iui_layout_in_default();
+    cli.width = iui_px(100.0f); cli.height = iui_px(100.0f);
+    iui_node_set_layout(ctx, child, &cli);
+    iui_node_append(ctx, parent, child);
+
+    /* Z-index overlay sibling on top of child */
+    iui_node_t z_hi = iui_node_create(ctx, IUI_NODE_BOX);
+    iui_layout_in_t zli = iui_layout_in_default();
+    zli.pos = IUI_POS_ABSOLUTE; zli.inset_x = iui_px(0.0f); zli.inset_y = iui_px(0.0f);
+    zli.width = iui_px(40.0f); zli.height = iui_px(40.0f);
+    iui_node_set_layout(ctx, z_hi, &zli);
+    iui_node_set_z_index(ctx, z_hi, 10);
+    iui_node_append(ctx, parent, z_hi);
+
+    /* Transformed node: rect (300, 50, 100, 40) translated (+50, +10) and rotated 90 deg around center (350,70) */
+    iui_node_t xform = iui_node_create(ctx, IUI_NODE_BOX);
+    iui_layout_in_t xli = iui_layout_in_default();
+    xli.pos = IUI_POS_ABSOLUTE; xli.inset_x = iui_px(300.0f); xli.inset_y = iui_px(50.0f);
+    xli.width = iui_px(100.0f); xli.height = iui_px(40.0f);
+    iui_node_set_layout(ctx, xform, &xli);
+    iui_affine2d_t tf = iui_affine_identity();
+    tf.tx = 50.0f; tf.ty = 10.0f; tf.rot_rad = 1.5707963f; /* 90 deg */
+    iui_node_set_transform(ctx, xform, tf);
+    iui_node_append(ctx, root, xform);
+
+    iui_layout_solve(ctx, win);
+
+    /* Hit test z-index vs child */
+    CHECK(iui_node_eq(iui_hit_test(ctx, win, 30.0f, 30.0f, NULL), z_hi), "higher z_index wins hit-test");
+    CHECK(iui_node_eq(iui_hit_test(ctx, win, 80.0f, 80.0f, NULL), child), "child hit outside z_hi");
+
+    /* Inverse 2D affine hit-test: after 90 deg rotation around (350,70) + (50,10), center is (400,80),
+     * rotated box spans x=[380..420], y=[30..130]. Point (400, 120) hits; (350, 70) misses! */
+    CHECK(iui_node_eq(iui_hit_test(ctx, win, 400.0f, 120.0f, NULL), xform), "inverse 2D affine hits rotated box");
+    CHECK(!iui_node_eq(iui_hit_test(ctx, win, 350.0f, 70.0f, NULL), xform), "old un-transformed pos misses");
+
+    /* Capture -> Target -> Bubble order */
+    ev_log_t log = { 0 };
+    iui_node_on(ctx, root,   IUI_EV_CLICK, true,  on_ev_tag, &log);
+    iui_node_on(ctx, parent, IUI_EV_CLICK, true,  on_ev_tag, &log);
+    iui_node_on(ctx, child,  IUI_EV_CLICK, false, on_ev_tag, &log);
+    iui_node_on(ctx, parent, IUI_EV_CLICK, false, on_ev_tag, &log);
+    iui_node_on(ctx, root,   IUI_EV_CLICK, false, on_ev_tag, &log);
+    iui_node_on(ctx, child,  IUI_EV_DBLCLICK, false, on_dbl, &log);
+    iui_node_on(ctx, child,  IUI_EV_TRIPLECLICK, false, on_triple, &log);
+    iui_node_on(ctx, child,  IUI_EV_POINTER_ENTER, false, on_enter, &log);
+    iui_node_on(ctx, child,  IUI_EV_POINTER_LEAVE, false, on_leave, &log);
+
+    iui_input_pointer_down(ctx, win, 80.0f, 80.0f, 0u, 100u);
+    iui_input_pointer_up(ctx, win, 80.0f, 80.0f, 0u, 120u);
+    CHECK(log.len == 5 &&
+          log.seq[0] == 11 && log.seq[1] == 21 && log.seq[2] == 32 &&
+          log.seq[3] == 23 && log.seq[4] == 13,
+          "exact Capture(root,parent) -> Target(child) -> Bubble(parent,root) order");
+    CHECK(log.enters == 1 && log.leaves == 0, "hover enter fired once");
+
+    /* Double & triple click within 400ms */
+    log.len = 0; log.stop_at_parent = true;
+    iui_input_pointer_down(ctx, win, 80.0f, 80.0f, 0u, 200u);
+    iui_input_pointer_up(ctx, win, 80.0f, 80.0f, 0u, 220u);
+    CHECK(log.len == 4 && log.seq[3] == 23, "stop_propagation halted bubble before root");
+    CHECK(log.dbl_clicks == 1, "double click detected");
+
+    iui_input_pointer_down(ctx, win, 80.0f, 80.0f, 0u, 300u);
+    iui_input_pointer_up(ctx, win, 80.0f, 80.0f, 0u, 320u);
+    CHECK(log.triple_clicks == 1, "triple click detected");
+
+    /* Hover leave when moving away */
+    iui_input_pointer_move(ctx, win, 550.0f, 350.0f, 400u);
+    CHECK(log.leaves == 1, "hover leave fired on exit");
+
+    /* Drag and drop from child -> xform */
+    int payload = 777;
+    iui_node_set_draggable(ctx, child, true, 1u, &payload);
+    iui_node_on(ctx, xform, IUI_EV_DROP, false, on_drop, &log);
+    iui_input_pointer_down(ctx, win, 80.0f, 80.0f, 0u, 500u);
+    iui_input_pointer_move(ctx, win, 400.0f, 120.0f, 520u);
+    CHECK(iui_is_dragging(ctx), "drag activated past deadzone");
+    iui_input_pointer_up(ctx, win, 400.0f, 120.0f, 0u, 540u);
+    CHECK(log.dropped && !iui_is_dragging(ctx), "drop delivered to target & drag ended cleanly");
+
+    /* Modal focus trap containment & restore */
+    iui_node_t outside_btn = iui_node_create(ctx, IUI_NODE_BOX);
+    iui_a11y_set_states(ctx, outside_btn, IUI_A11Y_STATE_FOCUSABLE, true);
+    iui_node_append(ctx, root, outside_btn);
+
+    iui_node_t modal = iui_node_create(ctx, IUI_NODE_BOX);
+    iui_node_t mbtn1 = iui_node_create(ctx, IUI_NODE_BOX);
+    iui_node_t mbtn2 = iui_node_create(ctx, IUI_NODE_BOX);
+    iui_a11y_set_states(ctx, mbtn1, IUI_A11Y_STATE_FOCUSABLE, true);
+    iui_a11y_set_states(ctx, mbtn2, IUI_A11Y_STATE_FOCUSABLE, true);
+    iui_node_append(ctx, modal, mbtn1);
+    iui_node_append(ctx, modal, mbtn2);
+    iui_node_append(ctx, root, modal);
+
+    iui_focus_set(ctx, outside_btn);
+    iui_focus_trap_push(ctx, modal, outside_btn);
+    CHECK(iui_node_eq(iui_focus_next(ctx, win), mbtn1), "Tab enters modal btn 1");
+    CHECK(iui_node_eq(iui_focus_next(ctx, win), mbtn2), "Tab moves to modal btn 2");
+    CHECK(iui_node_eq(iui_focus_next(ctx, win), mbtn1), "Tab wraps inside modal trap (never escapes)");
+    iui_focus_trap_pop(ctx);
+    CHECK(iui_node_eq(iui_focus_get(ctx), outside_btn), "Popping modal trap restores previous focus");
+
+    iui_ctx_destroy(ctx);
+}
+
+/* ==================== 6. Theme Idempotency, Springs, Async Timers, A11y & Render Plan ==================== */
+
+static void on_timer_inc(iui_ctx_t *ctx, void *ud) { (void)ctx; (*(int *)ud)++; }
+static void on_wake_inc(void *ud) { (*(int *)ud)++; }
+static void on_async_msg(iui_ctx_t *ctx, void *payload, void *ud) {
+    (void)ctx;
+    *(int *)ud += *(int *)payload;
+}
+
+static void test_theme_anim_async_a11y_render_plan(void) {
+    iui_ctx_t *ctx = iui_ctx_create();
+    iui_win_t win = iui_win_create(ctx, "Flagship", 1024.0f, 700.0f, 1.0f);
+    iui_node_t root = iui_win_root(ctx, win);
+
+    /* Build Example A style declarative UI */
+    iui_sig_t energy = iui_sig_f32(ctx, 0.72f);
+    iui_node_t card_node = IUI_NODE_NULL;
+    IUI_MOUNT(ctx, root) {
+        IUI_BOX(&(iui_box_t){
+            .layout = { .fill = true, .align_x = IUI_CENTER, .align_y = IUI_CENTER, .pad = iui_pad_rem(1.5f) },
+            .style  = { .bg_tok = IUI_TOK_SURFACE_BASE }
+        }) {
+            IUI_CARD(&(iui_card_t){
+                .title = "Ignite UI v1.0", .badge = "Pure C11 DOD",
+                .max_w = iui_rem(32.0f), .elev = IUI_ELEV_2, .backdrop_blur = 16.0f
+            }) {
+                card_node = iui_builder_parent(ctx);
+                IUI_TEXT("Fine-grained signals with zero Clay bloat.", &(iui_text_t){ .role = IUI_TYPE_BODY, .wrap = true });
+                IUI_SLIDER(&(iui_slider_t){ .label = "Energy", .value = energy });
+                IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.75f), .wrap = true }) {
+                    IUI_BUTTON(&(iui_btn_t){ .label = "Increment", .icon = IUI_ICON_PLUS, .variant = IUI_BTN_SOLID });
+                    IUI_BUTTON(&(iui_btn_t){ .label = "Toggle Theme", .icon = IUI_ICON_SUN_MOON, .variant = IUI_BTN_SURFACE });
+                }
+            }
+        }
+    }
+
+    iui_layout_solve(ctx, win);
+
+    /* Atomic between-frame theme toggle + 100% idempotent Dark <-> Light roundtrip */
+    iui_tokens_t dark_snap = *iui_ctx_tokens(ctx);
+    CHECK(iui_wcag_contrast(dark_snap.fg_primary, dark_snap.surface_card) >= 7.0f, "Obsidian Dark AAA primary contrast");
+    CHECK(iui_wcag_contrast(dark_snap.accent_fg,  dark_snap.surface_card) >= 4.5f, "Obsidian Dark AA accent contrast");
+
+    iui_layout_stats_t l_before = iui_layout_stats(ctx);
+    iui_frame_begin(ctx);
+    iui_theme_toggle(ctx);
+    CHECK(iui_ctx_theme(ctx)->is_dark == true, "mid-frame theme toggle stays atomic until frame_end");
+    iui_frame_end(ctx);
+    CHECK(iui_ctx_theme(ctx)->is_dark == false, "theme commits atomically at frame boundary");
+
+    iui_tokens_t light_snap = *iui_ctx_tokens(ctx);
+    CHECK(iui_wcag_contrast(light_snap.fg_primary, light_snap.surface_card) >= 7.0f, "Alabaster Light AAA primary contrast");
+    CHECK(iui_wcag_contrast(light_snap.accent_fg,  light_snap.surface_card) >= 4.5f, "Alabaster Light AA accent contrast");
+
+    for (int i = 0; i < 9; i++) iui_theme_toggle(ctx); /* ends back on Dark */
+    CHECK(memcmp(&dark_snap, iui_ctx_tokens(ctx), sizeof(iui_tokens_t)) == 0,
+          "10x Dark<->Light roundtrip is 100% bit-exact idempotent (zero drift)");
+    CHECK(!iui_layout_solve(ctx, win) && iui_layout_stats(ctx).layout_pass_count == l_before.layout_pass_count,
+          "Dark<->Light theme switches do 0 layout work");
+
+    /* 144Hz GPU-driven springs (paint-only, 0 layout work, growable > 64 slots) */
+    iui_spring_node(ctx, card_node, IUI_ANIM_PROP_TY, 40.0f, iui_spring_snappy());
+    for (int f = 0; f < 300; f++) {
+        if (!iui_anim_tick(ctx, 1.0f / 144.0f)) break;
+    }
+    CHECK(iui_anim_active_count(ctx) == 0u, "144Hz spring settled cleanly");
+    CHECK_NEAR(iui_node_get_style(ctx, card_node)->transform.ty, 40.0f, 0.05f, "spring reached exact target");
+    CHECK(!iui_layout_solve(ctx, win), "spring animation did 0 layout work");
+
+    /* calm_motion snaps immediately */
+    iui_set_calm_motion(ctx, true);
+    iui_spring_node(ctx, card_node, IUI_ANIM_PROP_OPACITY, 0.8f, iui_spring_snappy());
+    CHECK_NEAR(iui_node_get_style(ctx, card_node)->opacity, 0.8f, 0.01f, "calm_motion snapped immediately");
+
+    /* Scope-owned timers & async wake queue */
+    int t_fired = 0, t_cancelled = 0, wakes = 0, async_sum = 0;
+    iui_async_set_hooks(ctx, on_wake_inc, &wakes, NULL, NULL, NULL);
+
+    iui_scope_t tsc = iui_scope_create(ctx, iui_scope_current(ctx));
+    iui_scope_push(ctx, tsc);
+    iui_timer_t doomed = iui_timer_after(ctx, 50u, on_timer_inc, &t_cancelled);
+    iui_scope_pop(ctx);
+    CHECK(iui_timer_is_alive(ctx, doomed), "scoped timer alive");
+    iui_scope_dispose(ctx, tsc);
+    CHECK(!iui_timer_is_alive(ctx, doomed), "scope dispose auto-cancelled timer");
+
+    iui_timer_every(ctx, 100u, on_timer_inc, &t_fired);
+    iui_timers_tick(ctx, 250u);
+    CHECK(t_cancelled == 0 && t_fired == 2, "cancelled timer never fired; repeating timer fired cleanly");
+
+    int p1 = 15, p2 = 27;
+    iui_async_post(ctx, on_async_msg, &p1, &async_sum);
+    iui_async_post(ctx, on_async_msg, &p2, &async_sum);
+    CHECK(wakes == 2 && iui_async_pending_count(ctx) == 2u, "async_post triggered backend wake callback");
+    CHECK(iui_async_drain(ctx) == 2u && async_sum == 42, "async_drain processed queue inside batch");
+
+    /* Persistent A11y incremental change log + WCAG Auditor + JSON output */
+    CHECK(iui_a11y_pending_changes(ctx) > 0u, "a11y incremental change log recorded tree mounts");
+    iui_a11y_change_t chgs[64];
+    uint32_t drained = iui_a11y_drain_changes(ctx, chgs, 64u);
+    CHECK(drained > 0u, "drained a11y changes cleanly");
+
+    iui_audit_report_t rep;
+    iui_audit_report_init(&rep, iui_alloc_default());
+    bool audit_ok = iui_audit_window(ctx, win, &rep);
+    CHECK(audit_ok && rep.count == 0u, "declarative flagship UI passes WCAG 2.2 AA+ runtime audit with 0 issues");
+
+    iui_str_buf_t json;
+    iui_str_buf_init(&json, iui_alloc_default());
+    iui_audit_write_json(&rep, &json);
+    CHECK(strstr(iui_str_buf_cstr(&json), "\"ok\":true") != NULL, "audit JSON serializer outputs ok:true");
+    iui_a11y_dump_json(ctx, win, &json);
+    CHECK(strstr(iui_str_buf_cstr(&json), "\"role\":\"button\"") != NULL, "a11y tree JSON contains button role");
+    iui_str_buf_free(&json);
+    iui_audit_report_free(&rep);
+
+    /* Render plan compiler: shadow + backdrop blur + balanced layers/clips + clean skip */
+    iui_render_plan_t plan;
+    iui_render_plan_init(&plan, iui_alloc_default());
+    CHECK(iui_render_plan_compile(ctx, win, &plan, true), "render plan compiled");
+    int layer_bal = 0, clip_bal = 0, shadows = 0, blurs = 0;
+    for (uint32_t i = 0; i < plan.cmd_count; i++) {
+        if (plan.cmds[i].kind == IUI_CMD_LAYER_PUSH)    layer_bal++;
+        if (plan.cmds[i].kind == IUI_CMD_LAYER_POP)     layer_bal--;
+        if (plan.cmds[i].kind == IUI_CMD_CLIP_PUSH)     clip_bal++;
+        if (plan.cmds[i].kind == IUI_CMD_CLIP_POP)      clip_bal--;
+        if (plan.cmds[i].kind == IUI_CMD_SHADOW)        shadows++;
+        if (plan.cmds[i].kind == IUI_CMD_BACKDROP_BLUR) blurs++;
+    }
+    CHECK(layer_bal == 0 && clip_bal == 0, "render plan layer & clip push/pop strictly balanced");
+    CHECK(shadows >= 1 && blurs >= 1, "render plan emitted SDF shadow & Kawase backdrop blur commands");
+    CHECK(!iui_render_plan_compile(ctx, win, &plan, false), "clean frame skips render plan recompile");
+
+    iui_render_plan_free(&plan);
+    iui_ctx_destroy(ctx);
+}
+
+/* ==================== 7. Regression Tests (M1 Verification Fixes) ==================== */
+
+typedef struct {
+    iui_ctx_t *ctx;
+    iui_win_t  win;
+    iui_sig_t  outer_color;
+    iui_sig_t  outer_val;
+    iui_node_t slider_track;
+    int        outer_eff_runs;
+    int        dying_eff_runs;
+} uaf_reg_t;
+
+static void uaf_early_cleanup(void *ud) {
+    uaf_reg_t *r = (uaf_reg_t *)ud;
+    /* Mutating outer signals inside an earlier cleanup MUST NOT UAF a dying binding or slider! */
+    iui_sig_set_rgba(r->ctx, r->outer_color, iui_rgba(0.1f, 0.9f, 0.2f, 1.0f));
+    iui_sig_set_f32(r->ctx, r->outer_val, 0.95f);
+    /* Synthetic event targeting destroyed slider track must safely no-op */
+    iui_ev_t ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.win    = r->win;
+    ev.type   = IUI_EV_POINTER_DOWN;
+    ev.target = r->slider_track;
+    iui_event_dispatch(r->ctx, &ev);
+}
+
+static void uaf_outer_eff(iui_ctx_t *ctx, void *ud) {
+    uaf_reg_t *r = (uaf_reg_t *)ud;
+    (void)iui_sig_get_rgba(ctx, r->outer_color);
+    (void)iui_sig_get_f32(ctx, r->outer_val);
+    r->outer_eff_runs++;
+}
+
+static void uaf_inner_cleanup(void *ud) {
+    uaf_reg_t *r = (uaf_reg_t *)ud;
+    iui_sig_set_rgba(r->ctx, r->outer_color, iui_rgba(0.8f, 0.2f, 0.5f, 1.0f));
+}
+
+static void uaf_dying_eff(iui_ctx_t *ctx, void *ud) {
+    uaf_reg_t *r = (uaf_reg_t *)ud;
+    (void)iui_sig_get_f32(ctx, r->outer_val);
+    iui_on_cleanup(ctx, uaf_inner_cleanup, r);
+    r->dying_eff_runs++;
+}
+
+static void test_reg_scope_dispose_no_uaf(void) {
+    iui_ctx_t *ctx = iui_ctx_create();
+    iui_win_t win = iui_win_create(ctx, "UAFReg", 400.0f, 300.0f, 1.0f);
+    iui_node_t root = iui_win_root(ctx, win);
+
+    uaf_reg_t r;
+    memset(&r, 0, sizeof(r));
+    r.ctx         = ctx;
+    r.win         = win;
+    r.outer_color = iui_sig_rgba(ctx, iui_rgba(0.2f, 0.2f, 0.2f, 1.0f));
+    r.outer_val   = iui_sig_f32(ctx, 0.25f);
+
+    iui_node_t outer_box = iui_node_create(ctx, IUI_NODE_BOX);
+    iui_node_append(ctx, root, outer_box);
+    iui_effect_create(ctx, uaf_outer_eff, &r);
+    CHECK(r.outer_eff_runs == 1, "reg1: outer effect ran initially");
+
+    iui_scope_t sc = iui_scope_create(ctx, iui_scope_current(ctx));
+    iui_scope_push(ctx, sc);
+    iui_on_cleanup(ctx, uaf_early_cleanup, &r);
+    iui_bind_bg_color(ctx, outer_box, r.outer_color);
+    iui_effect_create(ctx, uaf_dying_eff, &r);
+    IUI_MOUNT(ctx, root) {
+        r.slider_track = IUI_SLIDER(&(iui_slider_t){ .label = "Scoped", .value = r.outer_val });
+    }
+    iui_scope_pop(ctx);
+
+    CHECK(r.dying_eff_runs == 1, "reg1: dying effect ran once before dispose");
+    iui_scope_dispose(ctx, sc);
+    CHECK(!iui_node_is_alive(ctx, r.slider_track), "reg1: slider track destroyed with scope");
+    CHECK(r.dying_eff_runs == 1, "reg1: dying effect NEVER re-ran during scope dispose");
+    CHECK(r.outer_eff_runs == 2, "reg1: surviving outer effect flushed cleanly after dispose");
+
+    /* Subsequent writes to outer signals must not hit any freed binding/slider */
+    iui_sig_set_rgba(ctx, r.outer_color, iui_rgba(1.0f, 1.0f, 0.0f, 1.0f));
+    iui_sig_set_f32(ctx, r.outer_val, 0.5f);
+    CHECK(r.dying_eff_runs == 1, "reg1: disposed effects remain dead after subsequent writes");
+
+    iui_ctx_destroy(ctx);
+}
+
+typedef struct {
+    iui_sig_t src;
+    int      *counter;
+} fanout_ud_t;
+
+static void fanout_eff(iui_ctx_t *ctx, void *ud) {
+    fanout_ud_t *f = (fanout_ud_t *)ud;
+    (void)iui_sig_get_i32(ctx, f->src);
+    (*f->counter)++;
+}
+
+static void test_reg_large_fanout_and_timers(void) {
+    iui_ctx_t *ctx = iui_ctx_create();
+    iui_sig_t src = iui_sig_i32(ctx, 0);
+    int eff_runs = 0;
+    fanout_ud_t fud = { src, &eff_runs };
+
+    const int N_EFF = 1500;
+    for (int i = 0; i < N_EFF; i++) {
+        iui_effect_create(ctx, fanout_eff, &fud);
+    }
+    CHECK(eff_runs == N_EFF, "reg2: all 1500 effects ran on init");
+
+    eff_runs = 0;
+    iui_sig_set_i32(ctx, src, 1);
+    CHECK(eff_runs == N_EFF, "reg2: all 1500 distinct effects ran on first write (0 dropped)");
+
+    eff_runs = 0;
+    iui_sig_set_i32(ctx, src, 2);
+    CHECK(eff_runs == N_EFF, "reg2: all 1500 distinct effects ran on second write (0 wedged)");
+
+    /* 2,500 simultaneous timers (> old 2048 guard) */
+    int timer_fires = 0;
+    const int N_TMR = 2500;
+    for (int i = 0; i < N_TMR; i++) {
+        iui_timer_after(ctx, 10u, on_timer_inc, &timer_fires);
+    }
+    iui_timers_tick(ctx, 20u);
+    CHECK(timer_fires == N_TMR, "reg2: all 2500 simultaneous timers fired without drop");
+    CHECK(iui_timer_active_count(ctx) == 0u, "reg2: all 2500 one-shot timers retired cleanly");
+
+    iui_ctx_destroy(ctx);
+}
+
+static void test_reg_grid_minmax_fr_no_overflow(void) {
+    iui_ctx_t *ctx = iui_ctx_create();
+    iui_win_t win = iui_win_create(ctx, "GridMinMax", 600.0f, 300.0f, 1.0f);
+    iui_node_t root = iui_win_root(ctx, win);
+
+    /* Case A: minmax(200px, 1fr) 1fr inside 300px -> MUST be 200px + 100px = 300px (0 overflow!) */
+    iui_node_t g1 = iui_node_create(ctx, IUI_NODE_BOX);
+    iui_layout_in_t g1li = iui_layout_in_default();
+    g1li.display = IUI_DISPLAY_GRID; g1li.width = iui_px(300.0f);
+    iui_grid_parse_tracks("minmax(200px, 1fr) 1fr", g1li.grid_cols, &g1li.grid_col_count,
+                          &g1li.grid_auto_fit, &g1li.grid_auto_fit_track);
+    iui_node_set_layout(ctx, g1, &g1li);
+    iui_node_append(ctx, root, g1);
+
+    iui_layout_in_t cell_li = iui_layout_in_default();
+    cell_li.height = iui_px(40.0f);
+    iui_node_t a0 = iui_node_create(ctx, IUI_NODE_BOX);
+    iui_node_t a1 = iui_node_create(ctx, IUI_NODE_BOX);
+    iui_node_set_layout(ctx, a0, &cell_li);
+    iui_node_set_layout(ctx, a1, &cell_li);
+    iui_node_append(ctx, g1, a0);
+    iui_node_append(ctx, g1, a1);
+
+    /* Case B: multi-iteration freeze: minmax(200px, 1fr) minmax(150px, 2fr) 1fr inside 400px -> 200 + 150 + 50 */
+    iui_node_t g2 = iui_node_create(ctx, IUI_NODE_BOX);
+    iui_layout_in_t g2li = iui_layout_in_default();
+    g2li.display = IUI_DISPLAY_GRID; g2li.width = iui_px(400.0f);
+    iui_grid_parse_tracks("minmax(200px, 1fr) minmax(150px, 2fr) 1fr", g2li.grid_cols, &g2li.grid_col_count,
+                          &g2li.grid_auto_fit, &g2li.grid_auto_fit_track);
+    iui_node_set_layout(ctx, g2, &g2li);
+    iui_node_append(ctx, root, g2);
+
+    iui_node_t b0 = iui_node_create(ctx, IUI_NODE_BOX);
+    iui_node_t b1 = iui_node_create(ctx, IUI_NODE_BOX);
+    iui_node_t b2 = iui_node_create(ctx, IUI_NODE_BOX);
+    iui_node_set_layout(ctx, b0, &cell_li);
+    iui_node_set_layout(ctx, b1, &cell_li);
+    iui_node_set_layout(ctx, b2, &cell_li);
+    iui_node_append(ctx, g2, b0);
+    iui_node_append(ctx, g2, b1);
+    iui_node_append(ctx, g2, b2);
+
+    iui_layout_solve(ctx, win);
+
+    iui_rect_t ra0 = iui_node_rect(ctx, a0);
+    iui_rect_t ra1 = iui_node_rect(ctx, a1);
+    CHECK_NEAR(ra0.w, 200.0f, 0.5f, "reg3: minmax(200px, 1fr) frozen at 200px");
+    CHECK_NEAR(ra1.w, 100.0f, 0.5f, "reg3: sibling 1fr gets exact remaining 100px (0 overflow)");
+    CHECK_NEAR(ra1.x + ra1.w, 300.0f, 0.5f, "reg3: total grid width equals 300px");
+
+    iui_rect_t rb0 = iui_node_rect(ctx, b0);
+    iui_rect_t rb1 = iui_node_rect(ctx, b1);
+    iui_rect_t rb2 = iui_node_rect(ctx, b2);
+    CHECK_NEAR(rb0.w, 200.0f, 0.5f, "reg3: multi-freeze col0 = 200px");
+    CHECK_NEAR(rb1.w, 150.0f, 0.5f, "reg3: multi-freeze col1 = 150px");
+    CHECK_NEAR(rb2.w,  50.0f, 0.5f, "reg3: multi-freeze col2 = 50px");
+    CHECK_NEAR(rb2.x + rb2.w, 400.0f, 0.5f, "reg3: multi-freeze total width = 400px");
+
+    iui_ctx_destroy(ctx);
+}
+
+typedef struct {
+    uint64_t   keys[8];
+    iui_node_t node_for_100;
+    iui_node_t node_for_200;
+} vreg_t;
+
+static uint64_t vreg_key_fn(uint32_t idx, void *ud) {
+    return ((const vreg_t *)ud)->keys[idx];
+}
+
+static void vreg_mount_row(iui_ctx_t *ctx, iui_node_t row, uint32_t idx, uint64_t key, void *ud) {
+    (void)idx;
+    vreg_t *vr = (vreg_t *)ud;
+    iui_node_set_user_id(ctx, row, key);
+    if (key == 100u) vr->node_for_100 = row;
+    if (key == 200u) vr->node_for_200 = row;
+}
+
+static void test_reg_virtual_list_reorder_dirty(void) {
+    iui_ctx_t *ctx = iui_ctx_create();
+    iui_win_t win = iui_win_create(ctx, "VirtReorder", 400.0f, 300.0f, 1.0f);
+    iui_node_t root = iui_win_root(ctx, win);
+
+    iui_node_t scroller = iui_node_create(ctx, IUI_NODE_BOX);
+    iui_layout_in_t sli = iui_layout_in_default();
+    sli.scroll_y = true; sli.clip_overflow = true;
+    sli.width = iui_px(400.0f); sli.height = iui_px(280.0f);
+    iui_node_set_layout(ctx, scroller, &sli);
+    iui_node_append(ctx, root, scroller);
+
+    vreg_t vr;
+    memset(&vr, 0, sizeof(vr));
+    vr.keys[0] = 100u; vr.keys[1] = 200u; vr.keys[2] = 300u; vr.keys[3] = 400u; vr.keys[4] = 500u;
+
+    iui_sig_t tot = iui_sig_i32(ctx, 5);
+    iui_virtual_list_t *vl = iui_virtual_list_create(ctx, scroller, tot, 2.0f, 1u,
+                                                     vreg_key_fn, vreg_mount_row, &vr);
+    iui_layout_solve(ctx, win);
+    float row_h = 2.0f * iui_ctx_tokens(ctx)->rem_px; /* 28px */
+    CHECK_NEAR(iui_node_rect(ctx, vr.node_for_100).y, 0.0f,  0.5f, "reg4: initial key 100 at y=0");
+    CHECK_NEAR(iui_node_rect(ctx, vr.node_for_200).y, row_h, 0.5f, "reg4: initial key 200 at y=row_h");
+
+    /* Reorder kept keys [200, 100, ...] in place without changing total count */
+    vr.keys[0] = 200u;
+    vr.keys[1] = 100u;
+    iui_virtual_list_sync(ctx, vl);
+    bool ran = iui_layout_solve(ctx, win);
+    CHECK(ran, "reg4: reordering kept virtual rows marks layout dirty so solve runs");
+    CHECK_NEAR(iui_node_rect(ctx, vr.node_for_200).y, 0.0f,  0.5f, "reg4: kept key 200 moved to y=0");
+    CHECK_NEAR(iui_node_rect(ctx, vr.node_for_100).y, row_h, 0.5f, "reg4: kept key 100 moved to y=row_h");
+
+    iui_ctx_destroy(ctx);
+}
+
+static void reparent_ud_free(void *ud) {
+    free(ud);
+}
+
+static void reparent_click_cb(iui_ev_t *ev, void *ud) {
+    (void)ev;
+    *(int *)ud += 1;
+}
+
+static void test_reg_scope_dispose_reparented_nodes(void) {
+    iui_ctx_t *ctx = iui_ctx_create();
+    iui_win_t win = iui_win_create(ctx, "ReparentScope", 400.0f, 300.0f, 1.0f);
+    iui_node_t root = iui_win_root(ctx, win);
+
+    iui_scope_t sc = iui_scope_create(ctx, iui_scope_current(ctx));
+    iui_scope_push(ctx, sc);
+
+    int *heap_ud = (int *)calloc(1u, sizeof(int));
+    iui_on_cleanup(ctx, reparent_ud_free, heap_ud);
+
+    /* Create A, B, C in order so scope intrusive list is C -> B -> A; reparent B under C */
+    iui_node_t nodeA = iui_node_create(ctx, IUI_NODE_BOX);
+    iui_node_on(ctx, nodeA, IUI_EV_CLICK, false, reparent_click_cb, heap_ud);
+    iui_node_t nodeB = iui_node_create(ctx, IUI_NODE_BOX);
+    iui_node_t nodeC = iui_node_create(ctx, IUI_NODE_BOX);
+
+    iui_node_append(ctx, root, nodeA);
+    iui_node_append(ctx, root, nodeC);
+    iui_node_append(ctx, nodeC, nodeB);
+    iui_scope_pop(ctx);
+
+    CHECK(iui_node_alive_count(ctx) == 4u, "reg1b: root + A + B + C alive before dispose");
+    iui_scope_dispose(ctx, sc);
+
+    CHECK(!iui_node_is_alive(ctx, nodeA), "reg1b: nodeA destroyed (scope list not severed)");
+    CHECK(!iui_node_is_alive(ctx, nodeB), "reg1b: nodeB destroyed");
+    CHECK(!iui_node_is_alive(ctx, nodeC), "reg1b: nodeC destroyed");
+    CHECK(iui_node_alive_count(ctx) == 1u, "reg1b: only window root remains alive");
+
+    /* Dispatching to stale nodeA handle must safely no-op (zero UAF on freed heap_ud) */
+    iui_ev_t clk;
+    memset(&clk, 0, sizeof(clk));
+    clk.win    = win;
+    clk.type   = IUI_EV_CLICK;
+    clk.target = nodeA;
+    iui_event_dispatch(ctx, &clk);
+
+    iui_ctx_destroy(ctx);
+}
+
+int main(void) {
+    test_scene_generational_soa();
+    test_signals_memos_scopes_context();
+    test_control_flow_and_virtual_list();
+    test_layout_engine();
+    test_events_affine_focus_dnd();
+    test_theme_anim_async_a11y_render_plan();
+    test_reg_scope_dispose_no_uaf();
+    test_reg_scope_dispose_reparented_nodes();
+    test_reg_large_fanout_and_timers();
+    test_reg_grid_minmax_fr_no_overflow();
+    test_reg_virtual_list_reorder_dirty();
+
+    printf("test_m1_core: %d passed, %d failed\n", g_pass, g_fail);
+    return g_fail == 0 ? 0 : 1;
+}

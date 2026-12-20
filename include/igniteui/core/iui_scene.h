@@ -1,0 +1,344 @@
+#ifndef IGNITE_UI_SCENE_H
+#define IGNITE_UI_SCENE_H
+
+#include "iui_types.h"
+#include "iui_theme.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* ==================== 3-Phase Dirty Flags ==================== */
+#define IUI_DIRTY_NONE          0u
+#define IUI_DIRTY_PAINT         (1u << 0) /* color/opacity/shadow/transform: 0 layout work! */
+#define IUI_DIRTY_LAYOUT        (1u << 1) /* geometry/text/children/sizing changed */
+#define IUI_DIRTY_SUBTREE       (1u << 2) /* descendant needs layout */
+#define IUI_DIRTY_A11Y          (1u << 3) /* semantic a11y metadata changed */
+#define IUI_DIRTY_PAINT_SUBTREE (1u << 4) /* descendant needs paint */
+
+/* ==================== Node Kinds & Enums ==================== */
+
+typedef enum {
+    IUI_NODE_BOX = 0,
+    IUI_NODE_TEXT,
+    IUI_NODE_ICON,
+    IUI_NODE_IMAGE,
+    IUI_NODE_VECTOR,
+    IUI_NODE_CUSTOM
+} iui_node_kind_t;
+
+typedef enum {
+    IUI_DISPLAY_FLEX = 0,
+    IUI_DISPLAY_GRID,
+    IUI_DISPLAY_NONE
+} iui_display_t;
+
+typedef enum {
+    IUI_DIR_ROW = 0,
+    IUI_DIR_COL,
+    IUI_DIR_ROW_REV,
+    IUI_DIR_COL_REV
+} iui_flex_dir_t;
+
+typedef enum {
+    IUI_ALIGN_AUTO = 0,
+    IUI_START,
+    IUI_CENTER,
+    IUI_END,
+    IUI_STRETCH,
+    IUI_SPACE_BETWEEN,
+    IUI_SPACE_AROUND,
+    IUI_SPACE_EVENLY
+} iui_align_t;
+
+typedef enum {
+    IUI_POS_RELATIVE = 0,
+    IUI_POS_ABSOLUTE,
+    IUI_POS_ANCHORED
+} iui_pos_mode_t;
+
+typedef enum {
+    IUI_SIDE_BOTTOM = 0,
+    IUI_SIDE_TOP,
+    IUI_SIDE_LEFT,
+    IUI_SIDE_RIGHT
+} iui_side_t;
+
+typedef enum {
+    IUI_BG_NONE = 0,
+    IUI_BG_SOLID,
+    IUI_BG_LINEAR_GRAD,
+    IUI_BG_RADIAL_GRAD
+} iui_bg_kind_t;
+
+typedef enum {
+    IUI_PE_AUTO = 0,
+    IUI_PE_NONE,
+    IUI_PE_BOX_ONLY
+} iui_pointer_events_t;
+
+typedef enum {
+    IUI_FIT_CONTAIN = 0,
+    IUI_FIT_COVER,
+    IUI_FIT_FILL
+} iui_image_fit_t;
+
+/* ==================== Grid Track & Layout Input ==================== */
+
+#define IUI_GRID_MAX_TRACKS 16u
+
+typedef enum {
+    IUI_TRACK_PX = 0,
+    IUI_TRACK_REM,
+    IUI_TRACK_PCT,
+    IUI_TRACK_FR,
+    IUI_TRACK_AUTO,
+    IUI_TRACK_MINMAX
+} iui_track_kind_t;
+
+typedef struct {
+    iui_track_kind_t kind;
+    float            val;
+    iui_track_kind_t min_kind; /* for MINMAX: PX, REM, PCT */
+    float            min_val;
+    iui_track_kind_t max_kind; /* for MINMAX: PX, REM, PCT, FR */
+    float            max_val;
+} iui_grid_track_t;
+
+typedef struct {
+    iui_display_t  display;
+    iui_flex_dir_t dir;
+    bool           wrap;
+    iui_align_t    justify;
+    iui_align_t    align_items;
+    iui_align_t    align_self;
+    iui_align_t    align_content;
+
+    float          flex_grow;
+    float          flex_shrink;     /* default 1.0f */
+    iui_len_t      flex_basis;
+
+    iui_len_t      width;
+    iui_len_t      height;
+    iui_len_t      min_w;
+    iui_len_t      max_w;
+    iui_len_t      min_h;
+    iui_len_t      max_h;
+
+    iui_edges_t    pad;
+    iui_edges_t    margin;
+    iui_len_t      gap_x;
+    iui_len_t      gap_y;
+
+    /* CSS Grid */
+    uint8_t          grid_col_count;
+    uint8_t          grid_row_count;
+    bool             grid_auto_fit;
+    iui_grid_track_t grid_auto_fit_track;
+    iui_grid_track_t grid_cols[IUI_GRID_MAX_TRACKS];
+    iui_grid_track_t grid_rows[IUI_GRID_MAX_TRACKS];
+    uint8_t          grid_col_start; /* 0 = auto, 1-based */
+    uint8_t          grid_row_start; /* 0 = auto, 1-based */
+    uint8_t          grid_col_span;  /* 0 or 1 = 1 */
+    uint8_t          grid_row_span;  /* 0 or 1 = 1 */
+
+    /* Positioning & Anchored Floating */
+    iui_pos_mode_t pos;
+    iui_len_t      inset_x;
+    iui_len_t      inset_y;
+    iui_node_t     anchor;
+    iui_side_t     anchor_side;
+    iui_align_t    anchor_align;
+    float          anchor_offset_px;
+    bool           flip_clamp;
+
+    /* Scroll & Clip */
+    bool           scroll_x;
+    bool           scroll_y;
+    bool           clip_overflow;
+} iui_layout_in_t;
+
+typedef struct {
+    iui_rect_t rect;
+    iui_rect_t clip_rect;
+    float      content_w;
+    float      content_h;
+    float      scroll_x;
+    float      scroll_y;
+
+    /* Per-node measurement & layout cache */
+    bool       cache_valid;
+    float      cache_avail_w;
+    float      cache_avail_h;
+    float      cache_rem_px;
+    float      cache_out_w;
+    float      cache_out_h;
+    float      cache_min_w;
+    float      cache_max_w;
+} iui_layout_out_t;
+
+/* ==================== Visual Style & Rich Content ==================== */
+
+typedef struct {
+    iui_rgba_t color;
+    float      pos; /* 0.0 .. 1.0 */
+} iui_grad_stop_t;
+
+typedef struct {
+    bool            enabled;
+    float           ox;
+    float           oy;
+    float           blur;
+    float           spread;
+    iui_rgba_t      color;
+} iui_shadow_t;
+
+typedef struct {
+    iui_bg_kind_t        bg_kind;
+    iui_color_tok_t      bg_tok;
+    iui_rgba_t           bg_color;
+    float                grad_angle_deg;
+    uint8_t              grad_stop_count;
+    iui_grad_stop_t      grad_stops[4];
+
+    float                border_w;
+    iui_color_tok_t      border_tok;
+    iui_rgba_t           border_color;
+    iui_radii_t          radius;
+
+    iui_elev_t           elev;
+    iui_shadow_t         shadow;
+
+    float                opacity;           /* 0..1, default 1.0f */
+    bool                 has_transform;
+    iui_affine2d_t       transform;
+    float                backdrop_blur_px;
+
+    int16_t              z_index;
+    iui_pointer_events_t pointer_events;
+    iui_cursor_t         cursor;
+    bool                 focus_ring_enabled;
+} iui_style_t;
+
+typedef struct {
+    uint32_t        start;      /* byte offset into node text */
+    uint32_t        len;        /* byte length */
+    iui_color_tok_t fg_tok;
+    iui_rgba_t      fg_color;
+    bool            bold;
+    bool            italic;
+    bool            underline;
+    bool            monospace;
+} iui_text_span_t;
+
+typedef enum {
+    IUI_PATH_MOVE_TO = 0,
+    IUI_PATH_LINE_TO,
+    IUI_PATH_QUAD_TO,
+    IUI_PATH_CUBIC_TO,
+    IUI_PATH_CLOSE
+} iui_path_op_t;
+
+typedef struct {
+    iui_path_op_t op;
+    float         x0, y0;
+    float         x1, y1;
+    float         x2, y2;
+} iui_path_cmd_t;
+
+/* ==================== Context & Window Lifecycle ==================== */
+
+iui_ctx_t *iui_ctx_create(void);
+iui_ctx_t *iui_ctx_create_with_alloc(iui_alloc_t alloc);
+void       iui_ctx_destroy(iui_ctx_t *ctx);
+
+/* Begin/end frame guard (ensures theme updates commit atomically between frames) */
+void       iui_frame_begin(iui_ctx_t *ctx);
+void       iui_frame_end(iui_ctx_t *ctx);
+
+/* Multi-window / native popup handles */
+iui_win_t  iui_win_create(iui_ctx_t *ctx, const char *title, float w, float h, float dpi_scale);
+iui_win_t  iui_win_create_popup(iui_ctx_t *ctx, iui_win_t parent_win, iui_rect_t anchor_rect,
+                                float w, float h);
+void       iui_win_destroy(iui_ctx_t *ctx, iui_win_t win);
+bool       iui_win_is_alive(const iui_ctx_t *ctx, iui_win_t win);
+void       iui_win_resize(iui_ctx_t *ctx, iui_win_t win, float w, float h, float dpi_scale);
+iui_node_t iui_win_root(const iui_ctx_t *ctx, iui_win_t win);
+void       iui_win_size(const iui_ctx_t *ctx, iui_win_t win, float *out_w, float *out_h);
+float      iui_win_dpi_scale(const iui_ctx_t *ctx, iui_win_t win);
+
+/* ==================== Retained Node CRUD & Tree Operations ==================== */
+
+iui_node_t iui_node_create(iui_ctx_t *ctx, iui_node_kind_t kind);
+bool       iui_node_is_alive(const iui_ctx_t *ctx, iui_node_t node);
+uint32_t   iui_node_alive_count(const iui_ctx_t *ctx);
+
+bool       iui_node_append(iui_ctx_t *ctx, iui_node_t parent, iui_node_t child);
+bool       iui_node_insert_before(iui_ctx_t *ctx, iui_node_t parent, iui_node_t child, iui_node_t before);
+bool       iui_node_remove(iui_ctx_t *ctx, iui_node_t child);
+void       iui_node_clear_children(iui_ctx_t *ctx, iui_node_t parent);
+void       iui_node_destroy(iui_ctx_t *ctx, iui_node_t node);
+
+/* Tree traversal */
+iui_node_t iui_node_parent(const iui_ctx_t *ctx, iui_node_t node);
+iui_node_t iui_node_first_child(const iui_ctx_t *ctx, iui_node_t node);
+iui_node_t iui_node_last_child(const iui_ctx_t *ctx, iui_node_t node);
+iui_node_t iui_node_next_sibling(const iui_ctx_t *ctx, iui_node_t node);
+iui_node_t iui_node_prev_sibling(const iui_ctx_t *ctx, iui_node_t node);
+uint32_t   iui_node_child_count(const iui_ctx_t *ctx, iui_node_t node);
+iui_node_kind_t iui_node_kind(const iui_ctx_t *ctx, iui_node_t node);
+iui_scope_t     iui_node_scope(const iui_ctx_t *ctx, iui_node_t node);
+void            iui_node_set_user_id(iui_ctx_t *ctx, iui_node_t node, uint64_t user_id);
+uint64_t        iui_node_user_id(const iui_ctx_t *ctx, iui_node_t node);
+
+/* Dirty flag management */
+void       iui_node_mark_dirty(iui_ctx_t *ctx, iui_node_t node, uint8_t mask);
+uint8_t    iui_node_dirty_mask(const iui_ctx_t *ctx, iui_node_t node);
+
+/* Layout & Style accessors */
+iui_layout_in_t        iui_layout_in_default(void);
+iui_style_t            iui_style_default(void);
+void                   iui_node_set_layout(iui_ctx_t *ctx, iui_node_t node, const iui_layout_in_t *in);
+const iui_layout_in_t *iui_node_get_layout(const iui_ctx_t *ctx, iui_node_t node);
+const iui_layout_out_t *iui_node_get_rect_out(const iui_ctx_t *ctx, iui_node_t node);
+iui_rect_t             iui_node_rect(const iui_ctx_t *ctx, iui_node_t node);
+
+/* Style setters — visual-only setters mark ONLY IUI_DIRTY_PAINT (0 layout work!) */
+void               iui_node_set_style(iui_ctx_t *ctx, iui_node_t node, const iui_style_t *style);
+const iui_style_t *iui_node_get_style(const iui_ctx_t *ctx, iui_node_t node);
+void               iui_node_set_bg_color(iui_ctx_t *ctx, iui_node_t node, iui_rgba_t color);
+void               iui_node_set_bg_tok(iui_ctx_t *ctx, iui_node_t node, iui_color_tok_t tok);
+void               iui_node_set_opacity(iui_ctx_t *ctx, iui_node_t node, float opacity);
+void               iui_node_set_transform(iui_ctx_t *ctx, iui_node_t node, iui_affine2d_t tf);
+void               iui_node_set_shadow(iui_ctx_t *ctx, iui_node_t node, iui_shadow_t shadow);
+void               iui_node_set_backdrop_blur(iui_ctx_t *ctx, iui_node_t node, float blur_px);
+void               iui_node_set_z_index(iui_ctx_t *ctx, iui_node_t node, int16_t z);
+void               iui_node_set_pointer_events(iui_ctx_t *ctx, iui_node_t node, iui_pointer_events_t pe);
+void               iui_node_set_scroll(iui_ctx_t *ctx, iui_node_t node, float sx, float sy);
+void               iui_node_set_display(iui_ctx_t *ctx, iui_node_t node, iui_display_t display);
+
+/* Text, Icon, Image & Vector Content */
+void        iui_node_set_text(iui_ctx_t *ctx, iui_node_t node, const char *text);
+void        iui_node_set_text_n(iui_ctx_t *ctx, iui_node_t node, const char *text, size_t len);
+const char *iui_node_get_text(const iui_ctx_t *ctx, iui_node_t node);
+void        iui_node_set_text_style(iui_ctx_t *ctx, iui_node_t node, iui_type_role_t role,
+                                    iui_color_tok_t fg_tok, iui_rgba_t fg_color, bool wrap);
+void        iui_node_set_fg_color(iui_ctx_t *ctx, iui_node_t node, iui_rgba_t color);
+void        iui_node_set_text_spans(iui_ctx_t *ctx, iui_node_t node, const iui_text_span_t *spans, uint32_t count);
+
+void        iui_node_set_icon(iui_ctx_t *ctx, iui_node_t node, iui_icon_t icon, float size_rem,
+                              iui_color_tok_t fg_tok, iui_rgba_t fg_color);
+void        iui_node_set_image(iui_ctx_t *ctx, iui_node_t node, uint32_t image_id,
+                               iui_rgba_t tint, iui_image_fit_t fit, bool explicit_dimmed);
+void        iui_node_set_vector(iui_ctx_t *ctx, iui_node_t node, const iui_path_cmd_t *cmds, uint32_t count,
+                                iui_rgba_t fill, iui_rgba_t stroke, float stroke_w);
+
+/* CSS Grid track spec parser (e.g. "16rem 1fr", "repeat(auto-fit, minmax(14rem, 1fr))") */
+bool        iui_grid_parse_tracks(const char *spec, iui_grid_track_t *out_tracks, uint8_t *out_count,
+                                  bool *out_auto_fit, iui_grid_track_t *out_auto_fit_track);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* IGNITE_UI_SCENE_H */

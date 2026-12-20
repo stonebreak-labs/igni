@@ -1,0 +1,106 @@
+#ifndef IGNITE_UI_RENDER_PLAN_H
+#define IGNITE_UI_RENDER_PLAN_H
+
+#include "iui_types.h"
+#include "iui_scene.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef enum {
+    IUI_CMD_RECT = 0,
+    IUI_CMD_SHADOW,
+    IUI_CMD_TEXT,
+    IUI_CMD_ICON,
+    IUI_CMD_IMAGE,
+    IUI_CMD_VECTOR_PATH,
+    IUI_CMD_BACKDROP_BLUR,
+    IUI_CMD_CLIP_PUSH,
+    IUI_CMD_CLIP_POP,
+    IUI_CMD_LAYER_PUSH,
+    IUI_CMD_LAYER_POP
+} iui_cmd_kind_t;
+
+typedef struct {
+    iui_cmd_kind_t kind;
+    iui_node_t     node;
+    iui_rect_t     rect;
+    iui_radii_t    radius;
+    iui_rgba_t     color;
+    iui_rgba_t     border_color;
+    float          border_w;
+    float          opacity;
+
+    /* Gradient (for IUI_CMD_RECT when bg_kind == LINEAR/RADIAL) */
+    iui_bg_kind_t   bg_kind;
+    float           grad_angle_deg;
+    uint8_t         grad_stop_count;
+    iui_grad_stop_t grad_stops[4];
+
+    /* Shadow (for IUI_CMD_SHADOW) */
+    float          shadow_ox;
+    float          shadow_oy;
+    float          shadow_blur;
+    float          shadow_spread;
+
+    /* Blur (for IUI_CMD_BACKDROP_BLUR) */
+    float          blur_px;
+
+    /* Text (for IUI_CMD_TEXT) */
+    uint32_t       text_offset;  /* offset into plan->text_arena */
+    uint32_t       text_len;
+    uint32_t       span_offset;  /* offset into plan->spans */
+    uint32_t       span_count;
+    float          font_px;
+    bool           monospace;
+    bool           wrap;
+
+    /* Icon / Image */
+    uint32_t        asset_id;
+    iui_image_fit_t image_fit;
+
+    /* Vector path (offset into plan->path_cmds) */
+    uint32_t       path_offset;
+    uint32_t       path_count;
+    float          stroke_w;
+
+    /* 2D Affine Layer (for IUI_CMD_LAYER_PUSH) */
+    iui_affine2d_t transform;
+} iui_render_cmd_t;
+
+typedef struct {
+    iui_render_cmd_t *cmds;
+    uint32_t          cmd_count;
+    uint32_t          cmd_cap;
+
+    char             *text_arena;
+    uint32_t          text_len;
+    uint32_t          text_cap;
+
+    iui_text_span_t  *spans;
+    uint32_t          span_count;
+    uint32_t          span_cap;
+
+    iui_path_cmd_t   *path_cmds;
+    uint32_t          path_count;
+    uint32_t          path_cap;
+
+    uint64_t          compile_count;
+    iui_alloc_t       alloc;
+} iui_render_plan_t;
+
+void iui_render_plan_init(iui_render_plan_t *plan, iui_alloc_t alloc);
+void iui_render_plan_free(iui_render_plan_t *plan);
+
+/* Compile retained scene graph for `win` into flat zero-churn draw/layer stream.
+ * Skips recompilation (returns false) if nothing in `win` is paint- or layout-dirty
+ * and `force == false`. Clears paint-dirty flags on compile.
+ */
+bool iui_render_plan_compile(iui_ctx_t *ctx, iui_win_t win, iui_render_plan_t *plan, bool force);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* IGNITE_UI_RENDER_PLAN_H */

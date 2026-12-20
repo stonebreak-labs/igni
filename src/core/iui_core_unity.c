@@ -1,20 +1,17 @@
 /*
- * Single-TU pure ISO C11 unity build of libigniteui core.
- * Ideal for ultra-fast static musl, WebAssembly (wasm32), or embedded builds.
+ * Ignite UI v1.0 — Single-TU Pure ISO C11 Core Unity Build
+ * Zero OS, POSIX, Wayland, Vulkan, font, image, or Clay dependencies.
+ * Compiles cleanly under gcc, clang, static musl-gcc, and freestanding clang --target=wasm32.
  */
+
+#include "iui_types.c"
 #include "iui_theme.c"
-#include "iui_color.c"
+#include "iui_scene.c"
+#include "iui_signal.c"
+#include "iui_layout.c"
+#include "iui_event.c"
 #include "iui_anim.c"
-#include "iui_input.c"
-#include "iui_clay.c"
-#include "iui_nav.c"
-#include "iui_state.c"
-#include "iui_tokens.c"
-#include "iui_widgets.c"
-#include "iui_containers.c"
-#include "iui_overlays.c"
-#include "iui_controls.c"
-#include "iui_data.c"
-#include "iui_layer3.c"
-#include "iui_audit.c"
-#include "iui_app.c"
+#include "iui_async.c"
+#include "iui_a11y.c"
+#include "iui_render_plan.c"
+#include "iui_builder.c"

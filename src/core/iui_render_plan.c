@@ -1,0 +1,312 @@
+#include "iui_internal.h"
+
+#include <string.h>
+
+void iui_render_plan_init(iui_render_plan_t *plan, iui_alloc_t alloc) {
+    if (!plan) return;
+    memset(plan, 0, sizeof(*plan));
+    plan->alloc = alloc.realloc_fn ? alloc : iui_alloc_default();
+}
+
+void iui_render_plan_free(iui_render_plan_t *plan) {
+    if (!plan) return;
+    iui_mem_free(&plan->alloc, plan->cmds);
+    iui_mem_free(&plan->alloc, plan->text_arena);
+    iui_mem_free(&plan->alloc, plan->spans);
+    iui_mem_free(&plan->alloc, plan->path_cmds);
+    plan->cmds       = NULL;
+    plan->text_arena = NULL;
+    plan->spans      = NULL;
+    plan->path_cmds  = NULL;
+    plan->cmd_count  = plan->cmd_cap = 0u;
+    plan->text_len   = plan->text_cap = 0u;
+    plan->span_count = plan->span_cap = 0u;
+    plan->path_count = plan->path_cap = 0u;
+}
+
+static iui_render_cmd_t *iui_plan_push_cmd(iui_render_plan_t *plan, iui_cmd_kind_t kind, iui_node_t node) {
+    if (plan->cmd_count >= plan->cmd_cap) {
+        uint32_t ncap = plan->cmd_cap ? plan->cmd_cap * 2u : 256u;
+        iui_render_cmd_t *nc = (iui_render_cmd_t *)iui_mem_realloc(
+            &plan->alloc, plan->cmds, (size_t)ncap * sizeof(iui_render_cmd_t));
+        if (!nc) return NULL;
+        plan->cmds    = nc;
+        plan->cmd_cap = ncap;
+    }
+    iui_render_cmd_t *cmd = &plan->cmds[plan->cmd_count++];
+    memset(cmd, 0, sizeof(*cmd));
+    cmd->kind    = kind;
+    cmd->node    = node;
+    cmd->opacity = 1.0f;
+    return cmd;
+}
+
+static uint32_t iui_plan_copy_text(iui_render_plan_t *plan, const char *s, uint32_t len) {
+    if (!s || len == 0u) return 0u;
+    if (plan->text_len + len + 1u > plan->text_cap) {
+        uint32_t ncap = plan->text_cap ? plan->text_cap * 2u : 1024u;
+        while (ncap < plan->text_len + len + 1u) ncap *= 2u;
+        char *nt = (char *)iui_mem_realloc(&plan->alloc, plan->text_arena, ncap);
+        if (!nt) return 0u;
+        plan->text_arena = nt;
+        plan->text_cap   = ncap;
+    }
+    uint32_t off = plan->text_len;
+    memcpy(plan->text_arena + off, s, len);
+    plan->text_arena[off + len] = '\0';
+    plan->text_len += len + 1u;
+    return off;
+}
+
+static uint32_t iui_plan_copy_spans(iui_render_plan_t *plan, const iui_text_span_t *spans, uint32_t count) {
+    if (!spans || count == 0u) return 0u;
+    if (plan->span_count + count > plan->span_cap) {
+        uint32_t ncap = plan->span_cap ? plan->span_cap * 2u : 64u;
+        while (ncap < plan->span_count + count) ncap *= 2u;
+        iui_text_span_t *ns = (iui_text_span_t *)iui_mem_realloc(
+            &plan->alloc, plan->spans, (size_t)ncap * sizeof(iui_text_span_t));
+        if (!ns) return 0u;
+        plan->spans    = ns;
+        plan->span_cap = ncap;
+    }
+    uint32_t off = plan->span_count;
+    memcpy(plan->spans + off, spans, (size_t)count * sizeof(iui_text_span_t));
+    plan->span_count += count;
+    return off;
+}
+
+static uint32_t iui_plan_copy_paths(iui_render_plan_t *plan, const iui_path_cmd_t *cmds, uint32_t count) {
+    if (!cmds || count == 0u) return 0u;
+    if (plan->path_count + count > plan->path_cap) {
+        uint32_t ncap = plan->path_cap ? plan->path_cap * 2u : 64u;
+        while (ncap < plan->path_count + count) ncap *= 2u;
+        iui_path_cmd_t *np = (iui_path_cmd_t *)iui_mem_realloc(
+            &plan->alloc, plan->path_cmds, (size_t)ncap * sizeof(iui_path_cmd_t));
+        if (!np) return 0u;
+        plan->path_cmds = np;
+        plan->path_cap  = ncap;
+    }
+    uint32_t off = plan->path_count;
+    memcpy(plan->path_cmds + off, cmds, (size_t)count * sizeof(iui_path_cmd_t));
+    plan->path_count += count;
+    return off;
+}
+
+typedef struct {
+    uint32_t idx;
+    int16_t  z;
+    uint32_t order;
+} iui_paint_child_t;
+
+static void iui_sort_paint_children(iui_paint_child_t *arr, uint32_t n) {
+    /* Ascending z_index, then ascending DOM order (back-to-front) */
+    for (uint32_t i = 1u; i < n; i++) {
+        iui_paint_child_t key = arr[i];
+        uint32_t j = i;
+        while (j > 0u) {
+            iui_paint_child_t prev = arr[j - 1u];
+            bool key_behind = (key.z < prev.z) || (key.z == prev.z && key.order < prev.order);
+            if (!key_behind) break;
+            arr[j] = prev;
+            j--;
+        }
+        arr[j] = key;
+    }
+}
+
+static void iui_compile_node(iui_ctx_t *ctx, uint32_t idx, iui_render_plan_t *plan) {
+    iui_nodes_soa_t *n = &ctx->nodes;
+    if (!n->alive[idx] || n->layout_in[idx].display == IUI_DISPLAY_NONE) return;
+
+    const iui_style_t        *st = &n->style[idx];
+    const iui_layout_in_t    *li = &n->layout_in[idx];
+    const iui_layout_out_t   *lo = &n->layout_out[idx];
+    const iui_node_content_t *cn = &n->content[idx];
+    iui_node_t h = iui_node_from_idx(ctx, idx);
+
+    n->dirty[idx] &= (uint8_t)~(IUI_DIRTY_PAINT | IUI_DIRTY_PAINT_SUBTREE);
+    if (st->opacity <= 0.001f) return;
+
+    /* 1. Optional 2D Affine Transform / Group Opacity Layer */
+    bool push_layer = st->has_transform || st->opacity < 0.999f;
+    if (push_layer) {
+        iui_render_cmd_t *lc = iui_plan_push_cmd(plan, IUI_CMD_LAYER_PUSH, h);
+        if (lc) {
+            lc->rect      = lo->rect;
+            lc->opacity   = st->opacity;
+            lc->transform = st->has_transform ? st->transform : iui_affine_identity();
+        }
+    }
+
+    /* 2. Analytical SDF Box Shadow (from explicit shadow or elevation preset) */
+    iui_shadow_t sh = st->shadow;
+    if (!sh.enabled && st->elev != IUI_ELEV_0) {
+        sh.enabled = true;
+        sh.ox      = 0.0f;
+        sh.oy      = (float)st->elev * 3.0f;
+        sh.blur    = (float)st->elev * 8.0f + 4.0f;
+        sh.spread  = 0.0f;
+        sh.color   = iui_rgba(0.0f, 0.0f, 0.0f, ctx->tokens.is_dark ? 0.42f : 0.16f);
+    }
+    if (sh.enabled && lo->rect.w > 0.0f && lo->rect.h > 0.0f) {
+        iui_render_cmd_t *sc = iui_plan_push_cmd(plan, IUI_CMD_SHADOW, h);
+        if (sc) {
+            sc->rect          = lo->rect;
+            sc->radius        = st->radius;
+            sc->color         = sh.color;
+            sc->shadow_ox     = sh.ox;
+            sc->shadow_oy     = sh.oy;
+            sc->shadow_blur   = sh.blur;
+            sc->shadow_spread = sh.spread;
+        }
+    }
+
+    /* 3. Multi-Pass Kawase Backdrop Blur Region */
+    if (st->backdrop_blur_px > 0.5f && lo->rect.w > 0.0f && lo->rect.h > 0.0f) {
+        iui_render_cmd_t *bc = iui_plan_push_cmd(plan, IUI_CMD_BACKDROP_BLUR, h);
+        if (bc) {
+            bc->rect    = lo->rect;
+            bc->radius  = st->radius;
+            bc->blur_px = st->backdrop_blur_px;
+        }
+    }
+
+    /* 4. SDF Rounded Rect / Linear or Radial Gradient / Border */
+    bool has_bg = (st->bg_kind != IUI_BG_NONE);
+    bool has_bd = (st->border_w > 0.0f);
+    if ((has_bg || has_bd) && lo->rect.w > 0.0f && lo->rect.h > 0.0f) {
+        iui_render_cmd_t *rc = iui_plan_push_cmd(plan, IUI_CMD_RECT, h);
+        if (rc) {
+            rc->rect            = lo->rect;
+            rc->radius          = st->radius;
+            rc->bg_kind         = st->bg_kind;
+            rc->color           = (st->bg_tok != IUI_TOK_NONE)
+                                ? iui_tok_color(&ctx->tokens, st->bg_tok) : st->bg_color;
+            rc->border_w        = st->border_w;
+            rc->border_color    = (st->border_tok != IUI_TOK_NONE)
+                                ? iui_tok_color(&ctx->tokens, st->border_tok) : st->border_color;
+            rc->grad_angle_deg  = st->grad_angle_deg;
+            rc->grad_stop_count = st->grad_stop_count;
+            memcpy(rc->grad_stops, st->grad_stops, sizeof(rc->grad_stops));
+        }
+    }
+
+    /* 5. Leaf Content Primitives */
+    if (n->kind[idx] == IUI_NODE_TEXT && cn->text_len > 0u) {
+        iui_render_cmd_t *tc = iui_plan_push_cmd(plan, IUI_CMD_TEXT, h);
+        if (tc) {
+            tc->rect        = lo->rect;
+            tc->color       = (cn->fg_tok != IUI_TOK_NONE)
+                            ? iui_tok_color(&ctx->tokens, cn->fg_tok) : cn->fg_color;
+            tc->font_px     = iui_tok_font_px(&ctx->tokens, cn->type_role);
+            tc->monospace   = cn->monospace;
+            tc->wrap        = cn->wrap;
+            tc->text_offset = iui_plan_copy_text(plan, cn->text, cn->text_len);
+            tc->text_len    = cn->text_len;
+            if (cn->span_count > 0u) {
+                tc->span_offset = iui_plan_copy_spans(plan, cn->spans, cn->span_count);
+                tc->span_count  = cn->span_count;
+            }
+        }
+    } else if (n->kind[idx] == IUI_NODE_ICON && cn->icon != IUI_ICON_NONE) {
+        iui_render_cmd_t *ic = iui_plan_push_cmd(plan, IUI_CMD_ICON, h);
+        if (ic) {
+            ic->rect     = lo->rect;
+            ic->asset_id = (uint32_t)cn->icon;
+            ic->color    = (cn->fg_tok != IUI_TOK_NONE)
+                         ? iui_tok_color(&ctx->tokens, cn->fg_tok) : cn->fg_color;
+        }
+    } else if (n->kind[idx] == IUI_NODE_IMAGE && cn->image_id != 0u) {
+        iui_render_cmd_t *imc = iui_plan_push_cmd(plan, IUI_CMD_IMAGE, h);
+        if (imc) {
+            imc->rect      = lo->rect;
+            imc->radius    = st->radius;
+            imc->asset_id  = cn->image_id;
+            imc->color     = cn->image_tint;
+            imc->image_fit = cn->image_fit;
+        }
+    } else if (n->kind[idx] == IUI_NODE_VECTOR && cn->path_count > 0u) {
+        iui_render_cmd_t *vc = iui_plan_push_cmd(plan, IUI_CMD_VECTOR_PATH, h);
+        if (vc) {
+            vc->rect         = lo->rect;
+            vc->color        = cn->vec_fill;
+            vc->border_color = cn->vec_stroke;
+            vc->stroke_w     = cn->vec_stroke_w;
+            vc->path_offset  = iui_plan_copy_paths(plan, cn->path_cmds, cn->path_count);
+            vc->path_count   = cn->path_count;
+        }
+    }
+
+    /* 6. Balanced Clip Scissor & Z-Sorted Children */
+    bool push_clip = li->scroll_x || li->scroll_y || li->clip_overflow;
+    if (push_clip) {
+        iui_render_cmd_t *cp = iui_plan_push_cmd(plan, IUI_CMD_CLIP_PUSH, h);
+        if (cp) cp->rect = iui_rect_intersect(lo->clip_rect, lo->rect);
+    }
+
+    if (n->first_child[idx] != IUI_INVALID_IDX) {
+        uint32_t cc = n->child_count[idx];
+        iui_paint_child_t stack_buf[32];
+        iui_paint_child_t *arr = stack_buf;
+        if (cc > 32u) {
+            arr = (iui_paint_child_t *)iui_mem_realloc(&ctx->alloc, NULL, (size_t)cc * sizeof(iui_paint_child_t));
+        }
+        if (arr) {
+            uint32_t k = 0u;
+            for (uint32_t c = n->first_child[idx]; c != IUI_INVALID_IDX && k < cc; c = n->next_sib[c]) {
+                arr[k].idx   = c;
+                arr[k].z     = n->style[c].z_index;
+                arr[k].order = k;
+                k++;
+            }
+            iui_sort_paint_children(arr, k);
+            for (uint32_t i = 0; i < k; i++) {
+                iui_compile_node(ctx, arr[i].idx, plan);
+            }
+            if (arr != stack_buf) iui_mem_free(&ctx->alloc, arr);
+        }
+    }
+
+    if (push_clip) {
+        (void)iui_plan_push_cmd(plan, IUI_CMD_CLIP_POP, h);
+    }
+
+    /* 7. Automatic WCAG 2.4.7 2px Keyboard Focus Ring */
+    if (ctx->keyboard_mode && st->focus_ring_enabled && iui_node_eq(ctx->focus_node, h)) {
+        iui_render_cmd_t *fr = iui_plan_push_cmd(plan, IUI_CMD_RECT, h);
+        if (fr) {
+            fr->rect         = (iui_rect_t){ lo->rect.x - 2.0f, lo->rect.y - 2.0f,
+                                             lo->rect.w + 4.0f, lo->rect.h + 4.0f };
+            fr->radius       = (iui_radii_t){ st->radius.tl + 2.0f, st->radius.tr + 2.0f,
+                                              st->radius.br + 2.0f, st->radius.bl + 2.0f };
+            fr->bg_kind      = IUI_BG_NONE;
+            fr->border_w     = 2.0f;
+            fr->border_color = ctx->tokens.focus_ring;
+        }
+    }
+
+    if (push_layer) {
+        (void)iui_plan_push_cmd(plan, IUI_CMD_LAYER_POP, h);
+    }
+}
+
+bool iui_render_plan_compile(iui_ctx_t *ctx, iui_win_t win, iui_render_plan_t *plan, bool force) {
+    if (!ctx || !plan) return false;
+    uint32_t widx = 0u, ridx = 0u;
+    if (!iui_win_resolve(ctx, win, &widx)) return false;
+    if (!iui_node_resolve(ctx, ctx->wins.root[widx], &ridx)) return false;
+
+    uint8_t d = ctx->nodes.dirty[ridx];
+    if (!force && (d & (IUI_DIRTY_PAINT | IUI_DIRTY_PAINT_SUBTREE | IUI_DIRTY_LAYOUT | IUI_DIRTY_SUBTREE)) == 0u) {
+        return false;
+    }
+
+    plan->cmd_count  = 0u;
+    plan->text_len   = 0u;
+    plan->span_count = 0u;
+    plan->path_count = 0u;
+
+    iui_compile_node(ctx, ridx, plan);
+    plan->compile_count++;
+    return true;
+}
