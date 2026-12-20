@@ -410,11 +410,20 @@ static iui_node_t site_build_code_card(iui_ctx_t *ctx, site_app_t *app,
                     .border_w = 1.0f, .radius_rem = 0.60f },
     });
     iui_builder_push(ctx, hdr);
-    iui_node_t lhs = iui_build_row(ctx, &(iui_row_t){ .gap = iui_rem(0.45f), .align_y = IUI_CENTER });
+    iui_node_t lhs = iui_build_row(ctx, &(iui_row_t){ .gap = iui_rem(0.45f), .align_y = IUI_CENTER, .wrap = true });
     iui_builder_push(ctx, lhs);
     iui_build_icon(ctx, IUI_ICON_CODE, &(iui_icon_spec_t){ .size_rem = 0.95f, .fg_tok = IUI_TOK_ACCENT_FG });
+    iui_node_t fn_sc = iui_build_box(ctx, &(iui_box_t){ .layout = { .max_w = iui_pct(100.0f) } });
+    {
+        iui_layout_in_t fli = *iui_node_get_layout(ctx, fn_sc);
+        fli.scroll_x = true;
+        fli.clip_overflow = true;
+        iui_node_set_layout(ctx, fn_sc, &fli);
+    }
+    iui_builder_push(ctx, fn_sc);
     iui_build_text(ctx, title ? title : "example.c",
                    &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_PRIMARY, .monospace = true });
+    iui_builder_pop(ctx);
     iui_build_badge(ctx, &(iui_badge_t){ .text = "ISO C11", .tone = IUI_TONE_ACCENT });
     iui_builder_pop(ctx);
 

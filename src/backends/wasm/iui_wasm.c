@@ -310,8 +310,9 @@ static uint32_t wasm_font_slot(bool monospace, uint8_t weight) {
     return (monospace ? 4u : 0u) + w;
 }
 
-static iui_vec2_t wasm_measure_text(const char *text, size_t len, float font_px,
-                                    bool monospace, bool wrap, float max_w, void *ud) {
+static iui_vec2_t wasm_measure_text_w(const char *text, size_t len, float font_px,
+                                      bool monospace, uint8_t weight, bool wrap,
+                                      float max_w, void *ud) {
     (void)ud;
     float fpx = font_px > 1.0f ? font_px : 14.0f;
     float line_h = ceilf(fpx * 1.38f);
@@ -319,35 +320,36 @@ static iui_vec2_t wasm_measure_text(const char *text, size_t len, float font_px,
         iui_vec2_t z = { 0.0f, line_h };
         return z;
     }
-    uint8_t est_wt = 0u;
-    if (!monospace) {
-        if (fpx >= 30.0f)      est_wt = 3u;
-        else if (fpx >= 25.0f) est_wt = 2u;
-        else if (fpx >= 21.0f) est_wt = 1u;
-    }
-    uint32_t slot = wasm_font_slot(monospace, est_wt);
+    uint32_t slot = wasm_font_slot(monospace, weight);
     float space_w = iui_wasm_js_measure_run(slot, fpx, g_dpi, " ", 1u);
     float max_line_w = 0.0f, cur_w = 0.0f;
+    bool pending_space = false;
     uint32_t lines = 1u;
     size_t i = 0u;
     while (i < len) {
         if (text[i] == '\n') {
             if (cur_w > max_line_w) max_line_w = cur_w;
-            cur_w = 0.0f; lines++; i++;
+            cur_w = 0.0f; pending_space = false; lines++; i++;
             continue;
         }
-        if (wrap && max_w > fpx * 2.0f) {
+        if (wrap && max_w > fpx * 1.5f) {
+            if (text[i] == ' ') {
+                if (cur_w > 0.0f) pending_space = true;
+                i++;
+                continue;
+            }
             size_t ws = i;
             while (i < len && text[i] != ' ' && text[i] != '\n') i++;
             size_t wl = i - ws;
             float ww = wl > 0u ? iui_wasm_js_measure_run(slot, fpx, g_dpi, text + ws, (uint32_t)wl) : 0.0f;
-            if (cur_w > 0.0f && cur_w + ww > max_w) {
+            float need = cur_w + (pending_space ? space_w : 0.0f) + ww;
+            if (cur_w > 0.0f && need > max_w + 0.25f) {
                 if (cur_w > max_line_w) max_line_w = cur_w;
                 cur_w = ww; lines++;
             } else {
-                cur_w += ww;
+                cur_w = need;
             }
-            if (i < len && text[i] == ' ') { cur_w += space_w; i++; }
+            pending_space = false;
         } else {
             size_t ls = i;
             while (i < len && text[i] != '\n') i++;
@@ -355,8 +357,20 @@ static iui_vec2_t wasm_measure_text(const char *text, size_t len, float font_px,
         }
     }
     if (cur_w > max_line_w) max_line_w = cur_w;
-    iui_vec2_t out = { ceilf(max_line_w + 3.0f), (float)lines * line_h };
+    float out_w = wrap ? ceilf(max_line_w) : ceilf(max_line_w + 1.0f);
+    iui_vec2_t out = { out_w, (float)lines * line_h };
     return out;
+}
+
+static iui_vec2_t wasm_measure_text(const char *text, size_t len, float font_px,
+                                    bool monospace, bool wrap, float max_w, void *ud) {
+    uint8_t est_wt = 0u;
+    if (!monospace) {
+        if (font_px >= 30.0f)      est_wt = 3u;
+        else if (font_px >= 25.0f) est_wt = 2u;
+        else if (font_px >= 21.0f) est_wt = 1u;
+    }
+    return wasm_measure_text_w(text, len, font_px, monospace, est_wt, wrap, max_w, ud);
 }
 
 static void wasm_load_system_theme(iui_theme_t *theme, void *ud) {
@@ -394,26 +408,58 @@ static void wasm_emit_span_segment(uint32_t slot, float fpx, float scale,
         uint32_t seg_end = nl;
         if (seg_end > p && txt[seg_end - 1u] == '\r') seg_end--;
         if (seg_end > p) {
-            float adv = iui_wasm_js_measure_run(slot, fpx, scale, txt + p, seg_end - p) * scale;
-            if (wrap && *pen_x > base_x_phys + 1.0f && *pen_x + adv > max_x + 2.0f) {
-                *pen_x = base_x_phys;
-                *pen_y += line_h_phys;
+            if (!wrap) {
+                float adv = iui_wasm_js_measure_run(slot, fpx, scale, txt + p, seg_end - p) * scale;
+                iui_wasm_js_emit_run(slot, fpx, scale, *pen_x, *pen_y,
+                                     col.r, col.g, col.b, col.a, sd, txt + p, seg_end - p);
+                if (underline && adv > 1.0f) {
+                    wasm_gpu_quad_t uq;
+                    memset(&uq, 0, sizeof(uq));
+                    uq.rect[0] = *pen_x; uq.rect[1] = *pen_y + fpx * 1.12f * scale;
+                    uq.rect[2] = adv;    uq.rect[3] = fmaxf(1.0f, roundf(1.25f * scale));
+                    uq.fill_rgba[0] = col.r; uq.fill_rgba[1] = col.g; uq.fill_rgba[2] = col.b; uq.fill_rgba[3] = col.a;
+                    memcpy(uq.clip_rect, clip, sizeof(uq.clip_rect));
+                    uq.params[0] = 0.0f; uq.params[2] = 1.0f;
+                    memcpy(uq.xform_mat, g_cur_mat, sizeof(uq.xform_mat));
+                    uq.xform_t[0] = mat.tx; uq.xform_t[1] = mat.ty; uq.xform_t[2] = op;
+                    wasm_push_quad(&uq);
+                }
+                *pen_x += adv;
+            } else {
+                uint32_t c = p;
+                while (c < seg_end) {
+                    if (txt[c] == ' ') {
+                        uint32_t sp0 = c;
+                        while (c < seg_end && txt[c] == ' ') c++;
+                        if (*pen_x > base_x_phys + 0.5f) {
+                            *pen_x += iui_wasm_js_measure_run(slot, fpx, scale, txt + sp0, c - sp0) * scale;
+                        }
+                        continue;
+                    }
+                    uint32_t w0 = c;
+                    while (c < seg_end && txt[c] != ' ') c++;
+                    float adv = iui_wasm_js_measure_run(slot, fpx, scale, txt + w0, c - w0) * scale;
+                    if (*pen_x > base_x_phys + 1.0f && *pen_x + adv > max_x + 0.5f * scale) {
+                        *pen_x = base_x_phys;
+                        *pen_y += line_h_phys;
+                    }
+                    iui_wasm_js_emit_run(slot, fpx, scale, *pen_x, *pen_y,
+                                         col.r, col.g, col.b, col.a, sd, txt + w0, c - w0);
+                    if (underline && adv > 1.0f) {
+                        wasm_gpu_quad_t uq;
+                        memset(&uq, 0, sizeof(uq));
+                        uq.rect[0] = *pen_x; uq.rect[1] = *pen_y + fpx * 1.12f * scale;
+                        uq.rect[2] = adv;    uq.rect[3] = fmaxf(1.0f, roundf(1.25f * scale));
+                        uq.fill_rgba[0] = col.r; uq.fill_rgba[1] = col.g; uq.fill_rgba[2] = col.b; uq.fill_rgba[3] = col.a;
+                        memcpy(uq.clip_rect, clip, sizeof(uq.clip_rect));
+                        uq.params[0] = 0.0f; uq.params[2] = 1.0f;
+                        memcpy(uq.xform_mat, g_cur_mat, sizeof(uq.xform_mat));
+                        uq.xform_t[0] = mat.tx; uq.xform_t[1] = mat.ty; uq.xform_t[2] = op;
+                        wasm_push_quad(&uq);
+                    }
+                    *pen_x += adv;
+                }
             }
-            iui_wasm_js_emit_run(slot, fpx, scale, *pen_x, *pen_y,
-                                 col.r, col.g, col.b, col.a, sd, txt + p, seg_end - p);
-            if (underline && adv > 1.0f) {
-                wasm_gpu_quad_t uq;
-                memset(&uq, 0, sizeof(uq));
-                uq.rect[0] = *pen_x; uq.rect[1] = *pen_y + fpx * 1.12f * scale;
-                uq.rect[2] = adv;    uq.rect[3] = fmaxf(1.0f, roundf(1.25f * scale));
-                uq.fill_rgba[0] = col.r; uq.fill_rgba[1] = col.g; uq.fill_rgba[2] = col.b; uq.fill_rgba[3] = col.a;
-                memcpy(uq.clip_rect, clip, sizeof(uq.clip_rect));
-                uq.params[0] = 0.0f; uq.params[2] = 1.0f;
-                memcpy(uq.xform_mat, g_cur_mat, sizeof(uq.xform_mat));
-                uq.xform_t[0] = mat.tx; uq.xform_t[1] = mat.ty; uq.xform_t[2] = op;
-                wasm_push_quad(&uq);
-            }
-            *pen_x += adv;
         }
         if (nl < s1 && txt[nl] == '\n') {
             *pen_x = base_x_phys;
@@ -493,17 +539,25 @@ static void wasm_emit_text(const iui_render_plan_t *plan, const iui_render_cmd_t
             if (i < len && txt[i] == '\n') { line_y += line_h_phys; i++; }
             continue;
         }
+        while (i < len && txt[i] == ' ') i++;
         size_t ls = i, le = i;
         float cur_w = 0.0f;
+        bool pending_space = false;
         while (i < len && txt[i] != '\n') {
+            if (txt[i] == ' ') {
+                if (cur_w > 0.0f) pending_space = true;
+                i++;
+                continue;
+            }
             size_t ws = i;
             while (i < len && txt[i] != ' ' && txt[i] != '\n') i++;
             size_t wl = i - ws;
             float ww = wl > 0u ? iui_wasm_js_measure_run(slot, fpx, scale, txt + ws, (uint32_t)wl) : 0.0f;
-            if (cur_w > 0.0f && cur_w + ww > max_w_log + 1.5f) { i = ws; break; }
-            cur_w += ww;
+            float need = cur_w + (pending_space ? space_w : 0.0f) + ww;
+            if (cur_w > 0.0f && max_w_log > fpx * 1.5f && need > max_w_log + 0.25f) { i = ws; break; }
+            cur_w = need;
             le = i;
-            if (i < len && txt[i] == ' ') { cur_w += space_w; i++; }
+            pending_space = false;
         }
         if (le > ls) {
             iui_wasm_js_emit_run(slot, fpx, scale, cmd->rect.x * scale, line_y,
@@ -718,6 +772,7 @@ int iui_wasm_init(float w, float h, float scale) {
     vt.win_destroy       = wasm_win_destroy;
     vt.win_set_title     = wasm_win_set_title;
     vt.measure_text      = wasm_measure_text;
+    vt.measure_text_w    = wasm_measure_text_w;
     vt.clipboard_get     = wasm_clipboard_get;
     vt.clipboard_set     = wasm_clipboard_set;
     vt.load_system_theme = wasm_load_system_theme;

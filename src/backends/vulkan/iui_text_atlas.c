@@ -488,8 +488,9 @@ float iui_text_atlas_measure_run(iui_text_atlas_t *a, uint16_t font_id, float lo
     return pen / scale;
 }
 
-iui_vec2_t iui_text_atlas_measure_v1(const char *text, size_t len, float font_px,
-                                     bool monospace, bool wrap, float max_w, void *ud) {
+iui_vec2_t iui_text_atlas_measure_v1_w(const char *text, size_t len, float font_px,
+                                       bool monospace, uint8_t weight, bool wrap,
+                                       float max_w, void *ud) {
     iui_text_atlas_t *a = (iui_text_atlas_t *)ud;
     float fpx = font_px > 1.0f ? font_px : 14.0f;
     float line_h = ceilf(fpx * 1.38f);
@@ -498,18 +499,13 @@ iui_vec2_t iui_text_atlas_measure_v1(const char *text, size_t len, float font_px
         return out;
     }
 
-    uint8_t est_wt = 0u;
-    if (!monospace) {
-        if (fpx >= 30.0f)      est_wt = 3u;
-        else if (fpx >= 25.0f) est_wt = 2u;
-        else if (fpx >= 21.0f) est_wt = 1u;
-    }
-    uint16_t slot = iui_text_atlas_slot(monospace, est_wt);
+    uint16_t slot = iui_text_atlas_slot(monospace, weight);
     float sc = a->measure_dpi_scale > 0.5f ? a->measure_dpi_scale : 1.0f;
     float space_w = iui_text_atlas_measure_run(a, slot, fpx, sc, " ", 1u);
 
     float max_line_w = 0.0f;
     float cur_w = 0.0f;
+    bool pending_space = false;
     uint32_t lines = 1u;
 
     size_t i = 0u;
@@ -517,26 +513,30 @@ iui_vec2_t iui_text_atlas_measure_v1(const char *text, size_t len, float font_px
         if (text[i] == '\n') {
             if (cur_w > max_line_w) max_line_w = cur_w;
             cur_w = 0.0f;
+            pending_space = false;
             lines++;
             i++;
             continue;
         }
-        if (wrap && max_w > fpx * 2.0f) {
+        if (wrap && max_w > fpx * 1.5f) {
+            if (text[i] == ' ') {
+                if (cur_w > 0.0f) pending_space = true;
+                i++;
+                continue;
+            }
             size_t ws = i;
             while (i < len && text[i] != ' ' && text[i] != '\n') i++;
             size_t wlen = i - ws;
             float ww = (wlen > 0u) ? iui_text_atlas_measure_run(a, slot, fpx, sc, text + ws, wlen) : 0.0f;
-            if (cur_w > 0.0f && cur_w + ww > max_w) {
+            float need = cur_w + (pending_space ? space_w : 0.0f) + ww;
+            if (cur_w > 0.0f && need > max_w + 0.25f) {
                 if (cur_w > max_line_w) max_line_w = cur_w;
                 cur_w = ww;
                 lines++;
             } else {
-                cur_w += ww;
+                cur_w = need;
             }
-            if (i < len && text[i] == ' ') {
-                cur_w += space_w;
-                i++;
-            }
+            pending_space = false;
         } else {
             size_t ls = i;
             while (i < len && text[i] != '\n') i++;
@@ -545,6 +545,18 @@ iui_vec2_t iui_text_atlas_measure_v1(const char *text, size_t len, float font_px
         }
     }
     if (cur_w > max_line_w) max_line_w = cur_w;
-    iui_vec2_t out = { ceilf(max_line_w + 3.0f), (float)lines * line_h };
+    float out_w = wrap ? ceilf(max_line_w) : ceilf(max_line_w + 1.0f);
+    iui_vec2_t out = { out_w, (float)lines * line_h };
     return out;
+}
+
+iui_vec2_t iui_text_atlas_measure_v1(const char *text, size_t len, float font_px,
+                                     bool monospace, bool wrap, float max_w, void *ud) {
+    uint8_t est_wt = 0u;
+    if (!monospace) {
+        if (font_px >= 30.0f)      est_wt = 3u;
+        else if (font_px >= 25.0f) est_wt = 2u;
+        else if (font_px >= 21.0f) est_wt = 1u;
+    }
+    return iui_text_atlas_measure_v1_w(text, len, font_px, monospace, est_wt, wrap, max_w, ud);
 }

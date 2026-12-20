@@ -34,21 +34,23 @@ static bool iui_scopes_grow(iui_ctx_t *ctx, uint32_t min_cap) {
     IUI_SIG_GROW(a, s->first_eff,     ocap, ncap, uint32_t);
     IUI_SIG_GROW(a, s->first_cleanup, ocap, ncap, uint32_t);
     IUI_SIG_GROW(a, s->first_timer,   ocap, ncap, uint32_t);
-    IUI_SIG_GROW(a, s->first_kv,      ocap, ncap, uint32_t);
-    IUI_SIG_GROW(a, s->first_node,    ocap, ncap, uint32_t);
+    IUI_SIG_GROW(a, s->first_kv,       ocap, ncap, uint32_t);
+    IUI_SIG_GROW(a, s->first_node,     ocap, ncap, uint32_t);
+    IUI_SIG_GROW(a, s->first_listener, ocap, ncap, uint32_t);
     for (uint32_t i = ocap; i < ncap; i++) {
-        s->generation[i]    = 1u;
-        s->parent[i]        = IUI_INVALID_IDX;
-        s->first_child[i]   = IUI_INVALID_IDX;
-        s->last_child[i]    = IUI_INVALID_IDX;
-        s->prev_sib[i]      = IUI_INVALID_IDX;
-        s->next_sib[i]      = IUI_INVALID_IDX;
-        s->first_sig[i]     = IUI_INVALID_IDX;
-        s->first_eff[i]     = IUI_INVALID_IDX;
-        s->first_cleanup[i] = IUI_INVALID_IDX;
-        s->first_timer[i]   = IUI_INVALID_IDX;
-        s->first_kv[i]      = IUI_INVALID_IDX;
-        s->first_node[i]    = IUI_INVALID_IDX;
+        s->generation[i]     = 1u;
+        s->parent[i]         = IUI_INVALID_IDX;
+        s->first_child[i]    = IUI_INVALID_IDX;
+        s->last_child[i]     = IUI_INVALID_IDX;
+        s->prev_sib[i]       = IUI_INVALID_IDX;
+        s->next_sib[i]       = IUI_INVALID_IDX;
+        s->first_sig[i]      = IUI_INVALID_IDX;
+        s->first_eff[i]      = IUI_INVALID_IDX;
+        s->first_cleanup[i]  = IUI_INVALID_IDX;
+        s->first_timer[i]    = IUI_INVALID_IDX;
+        s->first_kv[i]       = IUI_INVALID_IDX;
+        s->first_node[i]     = IUI_INVALID_IDX;
+        s->first_listener[i] = IUI_INVALID_IDX;
     }
     s->cap = ncap;
     return true;
@@ -205,6 +207,7 @@ void iui_signal_shutdown_ctx(iui_ctx_t *ctx) {
     iui_mem_free(a, ctx->scopes.first_timer);
     iui_mem_free(a, ctx->scopes.first_kv);
     iui_mem_free(a, ctx->scopes.first_node);
+    iui_mem_free(a, ctx->scopes.first_listener);
 
     iui_mem_free(a, ctx->sigs.free_stack);
     iui_mem_free(a, ctx->sigs.alive);
@@ -277,8 +280,9 @@ iui_scope_t iui_scope_create(iui_ctx_t *ctx, iui_scope_t parent) {
     s->first_eff[idx]     = IUI_INVALID_IDX;
     s->first_cleanup[idx] = IUI_INVALID_IDX;
     s->first_timer[idx]   = IUI_INVALID_IDX;
-    s->first_kv[idx]      = IUI_INVALID_IDX;
-    s->first_node[idx]    = IUI_INVALID_IDX;
+    s->first_kv[idx]       = IUI_INVALID_IDX;
+    s->first_node[idx]     = IUI_INVALID_IDX;
+    s->first_listener[idx] = IUI_INVALID_IDX;
 
     if (pidx != IUI_INVALID_IDX) {
         uint32_t last = s->last_child[pidx];
@@ -575,8 +579,9 @@ void iui_scope_dispose(iui_ctx_t *ctx, iui_scope_t scope) {
         if (ch_list != stack_ch) iui_mem_free(&ctx->alloc, ch_list);
     }
 
-    /* 2. Cancel scope-owned timers BEFORE freeing heap userdata in cleanups */
+    /* 2. Cancel scope-owned timers & event listeners BEFORE freeing heap userdata in cleanups */
     iui_async_cancel_scope_timers(ctx, sidx);
+    iui_event_cancel_scope_listeners(ctx, sidx);
 
     /* 3. Snapshot & detach effects owned by this scope, then dispose via generational handles */
     {
@@ -1890,7 +1895,8 @@ void iui_virtual_list_sync(iui_ctx_t *ctx, iui_virtual_list_t *vl) {
             li.pos     = IUI_POS_ABSOLUTE;
             li.inset_x = iui_px(0.0f);
             li.inset_y = iui_px((float)row_idx * row_h);
-            li.width   = iui_pct(100.0f);
+            li.width   = ctx->nodes.layout_in[pidx].scroll_x ? iui_auto() : iui_pct(100.0f);
+            li.min_w   = iui_pct(100.0f);
             li.height  = iui_px(row_h);
             iui_node_set_layout(ctx, row, &li);
             iui_node_append(ctx, vl->spacer, row);

@@ -729,6 +729,13 @@ static iui_vec2_t wl_vtable_measure_text(const char *text, size_t len, float fon
     return iui_text_atlas_measure_v1(text, len, font_px, monospace, wrap, max_w, &be->atlas);
 }
 
+static iui_vec2_t wl_vtable_measure_text_w(const char *text, size_t len, float font_px,
+                                           bool monospace, uint8_t weight, bool wrap,
+                                           float max_w, void *ud) {
+    iui_wl_backend_t *be = (iui_wl_backend_t *)ud;
+    return iui_text_atlas_measure_v1_w(text, len, font_px, monospace, weight, wrap, max_w, &be->atlas);
+}
+
 static bool wl_vtable_submit_plan(void *ud, iui_win_t win, const iui_render_plan_t *plan) {
     iui_wl_backend_t *be = (iui_wl_backend_t *)ud;
     iui_wl_win_t *w = find_win_by_handle(be, win);
@@ -898,6 +905,7 @@ bool iui_wl_backend_init(iui_wl_backend_t *be, iui_ctx_t *ctx, bool headless, co
         .win_set_title     = wl_vtable_win_set_title,
         .win_set_size      = wl_vtable_win_set_size,
         .measure_text      = wl_vtable_measure_text,
+        .measure_text_w    = wl_vtable_measure_text_w,
         .submit_render_plan = wl_vtable_submit_plan,
         .present           = wl_vtable_present,
         .clipboard_get     = wl_vtable_clip_get,
@@ -1471,6 +1479,7 @@ int iui_wl_app_run(const iui_wl_app_desc_t *desc, int argc, char **argv) {
 
     iui_win_t win = iui_win_create(ctx, desc->title ? desc->title : "Ignite UI",
                                    cli.width, cli.height, cli.dpi);
+    be.atlas.measure_dpi_scale = cli.dpi;
     be.primary_win = win;
     be.on_tick     = desc->on_tick;
     be.on_tick_ud  = desc->ud;

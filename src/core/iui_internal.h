@@ -66,6 +66,10 @@ typedef struct {
     iui_ev_fn     fn;
     void         *ud;
     uint32_t      next;
+    iui_node_t    node;
+    iui_scope_t   owner_scope;
+    uint32_t      scope_prev;
+    uint32_t      scope_next;
 } iui_ev_listener_t;
 
 /* ==================== SoA Pools ==================== */
@@ -162,6 +166,7 @@ typedef struct {
     uint32_t  *first_timer;
     uint32_t  *first_kv;
     uint32_t  *first_node;
+    uint32_t  *first_listener;
 } iui_scopes_soa_t;
 
 /* Reactive Signals & Memos */
@@ -394,9 +399,10 @@ struct iui_ctx {
     float                pending_zoom;
 
     /* Layout Engine State */
-    iui_measure_text_fn  measure_text;
-    void                *measure_text_ud;
-    iui_layout_stats_t   layout_stats;
+    iui_measure_text_fn   measure_text;
+    iui_measure_text_w_fn measure_text_w;
+    void                 *measure_text_ud;
+    iui_layout_stats_t    layout_stats;
 
     /* Event / Focus / Pointer / Drag State */
     iui_node_t          *hover_chain;
@@ -549,6 +555,7 @@ void  iui_anim_cancel_for_node(iui_ctx_t *ctx, iui_node_t node);
 
 void  iui_event_shutdown_ctx(iui_ctx_t *ctx);
 void  iui_event_on_node_destroyed(iui_ctx_t *ctx, uint32_t node_idx, iui_node_t handle);
+void  iui_event_cancel_scope_listeners(iui_ctx_t *ctx, uint32_t scope_idx);
 
 void  iui_a11y_push_change(iui_ctx_t *ctx, iui_a11y_change_kind_t kind,
                            iui_node_t node, iui_node_t parent,
@@ -557,10 +564,11 @@ void  iui_a11y_free_node_strings(iui_ctx_t *ctx, uint32_t node_idx);
 void  iui_a11y_shutdown_ctx(iui_ctx_t *ctx);
 
 /* Zero-layout-cost scroll offset application, 144Hz smooth scroll tick & scrollbar geometry */
-bool  iui_scroll_apply_offset(iui_ctx_t *ctx, uint32_t idx, float nx, float ny, bool sync_target);
-bool  iui_scroll_tick_all(iui_ctx_t *ctx, float dt_sec);
-bool  iui_sb_compute_geom(const iui_ctx_t *ctx, uint32_t idx, bool horiz,
-                          iui_rect_t *out_track, iui_rect_t *out_thumb);
+bool       iui_scroll_apply_offset(iui_ctx_t *ctx, uint32_t idx, float nx, float ny, bool sync_target);
+bool       iui_scroll_tick_all(iui_ctx_t *ctx, float dt_sec);
+bool       iui_sb_compute_geom(const iui_ctx_t *ctx, uint32_t idx, bool horiz,
+                               iui_rect_t *out_track, iui_rect_t *out_thumb);
+iui_vec2_t iui_layout_measure_text_node(const iui_ctx_t *ctx, uint32_t idx, float max_w);
 
 void  iui_theme_init_ctx(iui_ctx_t *ctx);
 

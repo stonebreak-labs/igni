@@ -256,8 +256,9 @@ void iui_ctx_set_backend(iui_ctx_t *ctx, const iui_backend_vtable_t *backend) {
     }
     ctx->backend     = *backend;
     ctx->has_backend = true;
-    if (backend->measure_text) {
+    if (backend->measure_text || backend->measure_text_w) {
         ctx->measure_text    = backend->measure_text;
+        ctx->measure_text_w  = backend->measure_text_w;
         ctx->measure_text_ud = backend->ud;
     }
     if (backend->wake) {

@@ -1054,6 +1054,201 @@ static void test_reg_scope_dispose_reparented_nodes(void) {
     iui_ctx_destroy(ctx);
 }
 
+/* ==================== 8. M6 Ruthless Overflow Auditor & Scope-Owned Listeners ==================== */
+
+static bool audit_has_code(const iui_audit_report_t *rep, iui_audit_code_t code) {
+    for (uint32_t i = 0u; i < rep->count; i++) {
+        if (rep->issues[i].code == code) return true;
+    }
+    return false;
+}
+
+static void root_scope_move_cb(iui_ev_t *ev, void *ud) {
+    (void)ev;
+    *(int *)ud += 1;
+}
+
+static void test_m6_ruthless_overflow_auditor_and_scope_listeners(void) {
+    /* 1. CHILD_OVERFLOW_X fires when non-floating child exceeds non-scroll_x parent */
+    {
+        iui_ctx_t *ctx = iui_ctx_create();
+        iui_win_t  win = iui_win_create(ctx, "AuditOX", 600.0f, 400.0f, 1.0f);
+        iui_node_t root = iui_win_root(ctx, win);
+
+        iui_node_t par = iui_node_create(ctx, IUI_NODE_BOX);
+        iui_layout_in_t pli = iui_layout_in_default();
+        pli.width = iui_px(200.0f); pli.height = iui_px(100.0f);
+        iui_node_set_layout(ctx, par, &pli);
+        iui_node_append(ctx, root, par);
+
+        iui_node_t ch = iui_node_create(ctx, IUI_NODE_BOX);
+        iui_layout_in_t cli = iui_layout_in_default();
+        cli.width = iui_px(260.0f); cli.height = iui_px(40.0f);
+        iui_node_set_layout(ctx, ch, &cli);
+        iui_node_append(ctx, par, ch);
+
+        iui_layout_solve(ctx, win);
+        iui_audit_report_t rep;
+        iui_audit_report_init(&rep, iui_alloc_default());
+        CHECK(!iui_audit_window(ctx, win, &rep) && audit_has_code(&rep, IUI_AUDIT_CHILD_OVERFLOW_X),
+              "m6: CHILD_OVERFLOW_X fires when flow child exceeds non-scroll_x parent");
+
+        /* Enabling scroll_x on parent makes horizontal overflow valid */
+        pli.scroll_x = true;
+        iui_node_set_layout(ctx, par, &pli);
+        iui_layout_solve(ctx, win);
+        CHECK(iui_audit_window(ctx, win, &rep) && rep.count == 0u,
+              "m6: CHILD_OVERFLOW_X passes cleanly when parent has scroll_x=true");
+
+        iui_audit_report_free(&rep);
+        iui_ctx_destroy(ctx);
+    }
+
+    /* 2. CHILD_OVERFLOW_Y fires when non-floating child exceeds non-scroll_y parent */
+    {
+        iui_ctx_t *ctx = iui_ctx_create();
+        iui_win_t  win = iui_win_create(ctx, "AuditOY", 600.0f, 400.0f, 1.0f);
+        iui_node_t root = iui_win_root(ctx, win);
+
+        iui_node_t par = iui_node_create(ctx, IUI_NODE_BOX);
+        iui_layout_in_t pli = iui_layout_in_default();
+        pli.dir = IUI_DIR_COL; pli.width = iui_px(200.0f); pli.height = iui_px(60.0f);
+        iui_node_set_layout(ctx, par, &pli);
+        iui_node_append(ctx, root, par);
+
+        iui_node_t ch = iui_node_create(ctx, IUI_NODE_BOX);
+        iui_layout_in_t cli = iui_layout_in_default();
+        cli.width = iui_px(180.0f); cli.height = iui_px(120.0f); cli.flex_shrink = 0.0f;
+        iui_node_set_layout(ctx, ch, &cli);
+        iui_node_append(ctx, par, ch);
+
+        iui_layout_solve(ctx, win);
+        iui_audit_report_t rep;
+        iui_audit_report_init(&rep, iui_alloc_default());
+        CHECK(!iui_audit_window(ctx, win, &rep) && audit_has_code(&rep, IUI_AUDIT_CHILD_OVERFLOW_Y),
+              "m6: CHILD_OVERFLOW_Y fires when flow child exceeds non-scroll_y parent");
+
+        /* Floating (ABSOLUTE) child is exempt from flow parent bounds */
+        cli.pos = IUI_POS_ABSOLUTE;
+        iui_node_set_layout(ctx, ch, &cli);
+        iui_layout_solve(ctx, win);
+        CHECK(iui_audit_window(ctx, win, &rep) && rep.count == 0u,
+              "m6: CHILD_OVERFLOW_Y ignores floating IUI_POS_ABSOLUTE children");
+
+        iui_audit_report_free(&rep);
+        iui_ctx_destroy(ctx);
+    }
+
+    /* 3. TEXT_OVERFLOW fires on single-line width overflow AND wrapped height overflow */
+    {
+        iui_ctx_t *ctx = iui_ctx_create();
+        iui_win_t  win = iui_win_create(ctx, "AuditTXT", 600.0f, 400.0f, 1.0f);
+        iui_node_t root = iui_win_root(ctx, win);
+
+        /* 3a: single-line text in too-narrow box */
+        iui_node_t t1 = iui_node_create(ctx, IUI_NODE_TEXT);
+        iui_node_set_text_style(ctx, t1, IUI_TYPE_BODY, IUI_TOK_FG_PRIMARY, iui_rgba(0, 0, 0, 0), false);
+        iui_node_set_text(ctx, t1, "This single-line label is far wider than forty pixels");
+        iui_layout_in_t t1li = iui_layout_in_default();
+        t1li.width = iui_px(40.0f); t1li.height = iui_px(24.0f);
+        iui_node_set_layout(ctx, t1, &t1li);
+        iui_node_append(ctx, root, t1);
+
+        iui_layout_solve(ctx, win);
+        iui_audit_report_t rep;
+        iui_audit_report_init(&rep, iui_alloc_default());
+        CHECK(!iui_audit_window(ctx, win, &rep) && audit_has_code(&rep, IUI_AUDIT_TEXT_OVERFLOW),
+              "m6: TEXT_OVERFLOW fires when single-line text exceeds box width");
+
+        /* 3b: wrapped text in too-short box */
+        iui_node_set_text_style(ctx, t1, IUI_TYPE_BODY, IUI_TOK_FG_PRIMARY, iui_rgba(0, 0, 0, 0), true);
+        t1li.width = iui_px(120.0f); t1li.height = iui_px(18.0f);
+        iui_node_set_layout(ctx, t1, &t1li);
+        iui_layout_solve(ctx, win);
+        CHECK(!iui_audit_window(ctx, win, &rep) && audit_has_code(&rep, IUI_AUDIT_TEXT_OVERFLOW),
+              "m6: TEXT_OVERFLOW fires when wrapped text exceeds box height");
+
+        /* Valid auto-height wrapped text passes cleanly */
+        t1li.width = iui_px(220.0f); t1li.height = iui_auto();
+        iui_node_set_layout(ctx, t1, &t1li);
+        iui_layout_solve(ctx, win);
+        CHECK(iui_audit_window(ctx, win, &rep) && rep.count == 0u,
+              "m6: TEXT_OVERFLOW passes cleanly on properly sized wrapped text");
+
+        iui_audit_report_free(&rep);
+        iui_ctx_destroy(ctx);
+    }
+
+    /* 4. SIBLING_OVERLAP fires when flow siblings overlap > 2px in both X and Y */
+    {
+        iui_ctx_t *ctx = iui_ctx_create();
+        iui_win_t  win = iui_win_create(ctx, "AuditOVL", 600.0f, 400.0f, 1.0f);
+        iui_node_t root = iui_win_root(ctx, win);
+
+        iui_node_t row = iui_node_create(ctx, IUI_NODE_BOX);
+        iui_layout_in_t rli = iui_layout_in_default();
+        rli.dir = IUI_DIR_ROW; rli.width = iui_px(300.0f); rli.height = iui_px(80.0f);
+        iui_node_set_layout(ctx, row, &rli);
+        iui_node_append(ctx, root, row);
+
+        iui_node_t a = iui_node_create(ctx, IUI_NODE_BOX);
+        iui_layout_in_t ali = iui_layout_in_default();
+        ali.width = iui_px(100.0f); ali.height = iui_px(50.0f);
+        iui_node_set_layout(ctx, a, &ali);
+        iui_node_append(ctx, row, a);
+
+        iui_node_t b = iui_node_create(ctx, IUI_NODE_BOX);
+        iui_layout_in_t bli = iui_layout_in_default();
+        bli.width = iui_px(100.0f); bli.height = iui_px(50.0f);
+        bli.margin.left = iui_px(-20.0f); /* deliberate 20px overlap with sibling a */
+        iui_node_set_layout(ctx, b, &bli);
+        iui_node_append(ctx, row, b);
+
+        iui_layout_solve(ctx, win);
+        iui_audit_report_t rep;
+        iui_audit_report_init(&rep, iui_alloc_default());
+        CHECK(!iui_audit_window(ctx, win, &rep) && audit_has_code(&rep, IUI_AUDIT_SIBLING_OVERLAP),
+              "m6: SIBLING_OVERLAP fires when flow siblings overlap > 2px in X and Y");
+
+        /* Fix negative margin -> passes cleanly */
+        bli.margin.left = iui_px(8.0f);
+        iui_node_set_layout(ctx, b, &bli);
+        iui_layout_solve(ctx, win);
+        CHECK(iui_audit_window(ctx, win, &rep) && rep.count == 0u,
+              "m6: SIBLING_OVERLAP passes cleanly on non-overlapping siblings");
+
+        iui_audit_report_free(&rep);
+        iui_ctx_destroy(ctx);
+    }
+
+    /* 5. Scope-owned event listener on win_root auto-unregisters BEFORE cleanup frees userdata */
+    {
+        iui_ctx_t *ctx = iui_ctx_create();
+        iui_win_t  win = iui_win_create(ctx, "ScopeLis", 400.0f, 300.0f, 1.0f);
+        iui_node_t root = iui_win_root(ctx, win);
+        iui_layout_solve(ctx, win);
+
+        iui_scope_t sc = iui_scope_create(ctx, iui_scope_current(ctx));
+        iui_scope_push(ctx, sc);
+        int *heap_hits = (int *)calloc(1u, sizeof(int));
+        iui_on_cleanup(ctx, reparent_ud_free, heap_hits);
+        iui_node_on(ctx, root, IUI_EV_POINTER_MOVE, true, root_scope_move_cb, heap_hits);
+        iui_scope_pop(ctx);
+
+        iui_input_pointer_move(ctx, win, 50.0f, 50.0f, 10u);
+        CHECK(*heap_hits == 1, "m6: win_root listener fires while owning scope is alive");
+
+        /* Dispose scope -> MUST detach win_root listener before freeing heap_hits */
+        iui_scope_dispose(ctx, sc);
+        iui_input_pointer_move(ctx, win, 60.0f, 60.0f, 20u);
+        iui_input_pointer_down(ctx, win, 60.0f, 60.0f, 0u, 30u);
+        iui_input_pointer_up(ctx, win, 60.0f, 60.0f, 0u, 40u);
+        CHECK(true, "m6: pointer events after scope dispose never touch freed win_root listener ud");
+
+        iui_ctx_destroy(ctx);
+    }
+}
+
 int main(void) {
     test_scene_generational_soa();
     test_signals_memos_scopes_context();
@@ -1066,6 +1261,7 @@ int main(void) {
     test_reg_large_fanout_and_timers();
     test_reg_grid_minmax_fr_no_overflow();
     test_reg_virtual_list_reorder_dirty();
+    test_m6_ruthless_overflow_auditor_and_scope_listeners();
 
     printf("test_m1_core: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;

@@ -93,9 +93,12 @@ const iui_atlas_glyph_t *iui_text_atlas_get(iui_text_atlas_t *a, uint16_t font_i
 float iui_text_atlas_measure_run(iui_text_atlas_t *a, uint16_t font_id, float logical_px,
                                  float scale, const char *str, size_t len);
 
-/* v1.0 iui_measure_text_fn implementation (word-wrapping + multi-line HarfBuzz shaping) */
+/* v1.0 text measurers (word-wrapping + multi-line HarfBuzz shaping) */
 iui_vec2_t iui_text_atlas_measure_v1(const char *text, size_t len, float font_px,
                                      bool monospace, bool wrap, float max_w, void *ud);
+iui_vec2_t iui_text_atlas_measure_v1_w(const char *text, size_t len, float font_px,
+                                       bool monospace, uint8_t weight, bool wrap,
+                                       float max_w, void *ud);
 
 #ifdef __cplusplus
 }

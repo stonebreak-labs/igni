@@ -33,7 +33,8 @@ typedef struct iui_backend_vtable {
     void (*win_set_size)(void *ud, iui_win_t win, float w, float h);
 
     /* Text measurement (FreeType/HarfBuzz on Linux, Canvas/FontMetrics on WASM) */
-    iui_measure_text_fn measure_text;
+    iui_measure_text_fn   measure_text;
+    iui_measure_text_w_fn measure_text_w; /* Optional exact-weight measurer (0=400..3=700) */
 
     /* GPU render plan submission & presentation */
     bool (*submit_render_plan)(void *ud, iui_win_t win, const iui_render_plan_t *plan);

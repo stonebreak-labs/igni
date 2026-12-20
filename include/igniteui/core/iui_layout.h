@@ -8,9 +8,12 @@
 extern "C" {
 #endif
 
-/* Pluggable text measurement callback (pure C11 fallback used if unset) */
+/* Pluggable text measurement callbacks (pure C11 fallback used if unset) */
 typedef iui_vec2_t (*iui_measure_text_fn)(const char *text, size_t len, float font_px,
                                           bool monospace, bool wrap, float max_w, void *ud);
+typedef iui_vec2_t (*iui_measure_text_w_fn)(const char *text, size_t len, float font_px,
+                                            bool monospace, uint8_t weight, bool wrap,
+                                            float max_w, void *ud);
 
 typedef struct {
     uint64_t layout_pass_count;  /* increments ONLY when dirty layout work executes */

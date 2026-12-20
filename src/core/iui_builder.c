@@ -336,7 +336,7 @@ iui_node_t iui_build_button(iui_ctx_t *ctx, const iui_btn_t *spec) {
         iui_build_icon(ctx, spec->icon, &(iui_icon_spec_t){ .size_rem = 1.05f, .fg_tok = fg_tok });
     }
     if (spec && spec->label && spec->label[0]) {
-        iui_build_text(ctx, spec->label, &(iui_text_t){ .role = IUI_TYPE_BODY, .fg_tok = fg_tok });
+        iui_build_text(ctx, spec->label, &(iui_text_t){ .role = IUI_TYPE_BODY, .fg_tok = fg_tok, .wrap = true });
     }
     iui_builder_pop(ctx);
 
@@ -473,6 +473,8 @@ iui_node_t iui_build_icon(iui_ctx_t *ctx, iui_icon_t icon, const iui_icon_spec_t
                         ? spec->fg_tok : IUI_TOK_FG_PRIMARY;
     iui_rgba_t col = spec ? spec->fg_color : iui_rgba(0, 0, 0, 0);
     iui_node_set_icon(ctx, node, icon, sz, tok, col);
+    uint32_t iidx = 0u;
+    if (iui_node_resolve(ctx, node, &iidx)) ctx->nodes.layout_in[iidx].flex_shrink = 0.0f;
     return node;
 }
 

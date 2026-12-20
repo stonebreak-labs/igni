@@ -243,11 +243,15 @@ static void m3_vlist_mount_row(iui_ctx_t *ctx, iui_node_t row_container, uint32_
     IUI_MOUNT(ctx, row_container) {
         IUI_BOX(&(iui_box_t){
             .layout = { .dir = IUI_DIR_ROW, .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER,
-                        .pad = iui_pad_xy_rem(0.65f, 0.25f), .w = iui_pct(100.0f), .h = iui_pct(100.0f) },
+                        .gap = iui_rem(0.5f), .pad = iui_pad_xy_rem(0.65f, 0.25f),
+                        .w = iui_auto(), .min_w = iui_pct(100.0f), .h = iui_pct(100.0f) },
             .style  = { .border_tok = IUI_TOK_BORDER_SUBTLE, .border_w = 1.0f },
             .role   = IUI_A11Y_ROLE_LISTITEM, .a11y_label = buf,
         }) {
-            IUI_TEXT(buf, &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_PRIMARY });
+            iui_node_t rt = IUI_TEXT(buf, &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_PRIMARY });
+            iui_layout_in_t rtli = *iui_node_get_layout(ctx, rt);
+            rtli.flex_shrink = 0.0f;
+            iui_node_set_layout(ctx, rt, &rtli);
             IUI_BADGE(&(iui_badge_t){ .text = (index % 2u == 0u) ? "144Hz" : "O(vis)", .tone = IUI_TONE_ACCENT });
         }
     }

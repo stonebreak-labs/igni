@@ -406,13 +406,20 @@ static void test_m4_live_journey(void) {
           "Studio: 100k virtualized telemetry log scrolled smoothly past row #000000");
     proc_res_free(&r);
 
-    /* G. Command Palette (Ctrl+K) route jump back to Home */
+    /* G. Command Palette (Ctrl+K) route jump back to Home + post-Studio hover/click/scroll regression */
     r = ctl_va(sock, "key", "Ctrl+K", NULL, NULL, NULL);
     CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "open Command Palette with Ctrl+K"); proc_res_free(&r);
     r = ctl_va(sock, "type", "Home", NULL, NULL, NULL);
     CHECK(r.rc == 0, "filter Command Palette for Home"); proc_res_free(&r);
     r = ctl_va(sock, "key", "Enter", NULL, NULL, NULL);
     CHECK(r.rc == 0, "execute Command Palette jump to Home"); proc_res_free(&r);
+    /* Exercise live pointer motion + scroll + audit AFTER Studio scope disposal (M6 SIGSEGV regression) */
+    r = ctl_va(sock, "hover", "420", "260", NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "post-Studio pointer motion succeeds (0 UAF/SIGSEGV)"); proc_res_free(&r);
+    r = ctl_va(sock, "hover", "720", "440", NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "second post-Studio pointer motion succeeds"); proc_res_free(&r);
+    r = ctl_va(sock, "scroll", "600", "400", "0", "180");
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "post-Studio wheel scroll succeeds"); proc_res_free(&r);
     r = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
     CHECK(r.rc == 0 && r.out && strstr(r.out, "Native 144Hz GPU UI"),
           "Command Palette navigated cleanly back to Home");
@@ -445,19 +452,43 @@ static void test_m4_verify_and_lint(void) {
         "--bin", "./bin/ignite-ui-site",
         "--view", "home:",
         "--view", "manifesto:--route #/manifesto",
-        "--view", "docs:--route #/docs/reactivity",
         "--view", "benchmarks:--route #/benchmarks",
         "--view", "studio:--route #/studio",
-        "--viewports", "310x620,450x540,760x620,1040x700,1280x760",
+        "--view", "doc_qs:--route #/docs/quick-start",
+        "--view", "doc_arch:--route #/docs/architecture",
+        "--view", "doc_react:--route #/docs/reactivity",
+        "--view", "doc_layout:--route #/docs/layout",
+        "--view", "doc_render:--route #/docs/rendering",
+        "--view", "doc_text:--route #/docs/text-engine",
+        "--view", "doc_comp:--route #/docs/components",
+        "--view", "doc_a11y:--route #/docs/accessibility",
+        "--view", "doc_dev:--route #/docs/backends-devtools",
+        "--viewports", "310x620,450x540,720x900,1040x700,1280x760,1440x900",
         "--fonts", "12,16,20",
         "--themes", "dark,light",
         NULL
     };
     proc_res_t vr = run_exec_capture(v_argv);
-    CHECK(vr.rc == 0 && vr.out && strstr(vr.out, "150/150"),
-          "ignite-ui-verify 150/150 WCAG matrix PASS across all 5 routes on bin/ignite-ui-site");
+    CHECK(vr.rc == 0 && vr.out && strstr(vr.out, "468/468"),
+          "ignite-ui-verify 468/468 ruthless overflow+WCAG matrix PASS across all 13 routes on bin/ignite-ui-site");
     if (vr.rc != 0 && vr.out) fprintf(stderr, "%s\n", vr.out);
     proc_res_free(&vr);
+
+    /* Also audit ignite-m2-showcase across the full 36-case matrix */
+    char *m2_argv[] = {
+        "./bin/ignite-ui-verify",
+        "--bin", "./bin/ignite-m2-showcase",
+        "--view", "m2:",
+        "--viewports", "310x620,450x540,720x900,1040x700,1280x760,1440x900",
+        "--fonts", "12,16,20",
+        "--themes", "dark,light",
+        NULL
+    };
+    proc_res_t m2r = run_exec_capture(m2_argv);
+    CHECK(m2r.rc == 0 && m2r.out && strstr(m2r.out, "36/36"),
+          "ignite-ui-verify 36/36 ruthless overflow+WCAG matrix PASS on bin/ignite-m2-showcase");
+    if (m2r.rc != 0 && m2r.out) fprintf(stderr, "%s\n", m2r.out);
+    proc_res_free(&m2r);
 
     char *l_argv[] = {
         "./bin/ignite-ui-lint",

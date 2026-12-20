@@ -5,6 +5,28 @@
 
 /* ==================== Listener Registration & Teardown ==================== */
 
+static void iui_listener_unlink_scope(iui_ctx_t *ctx, uint32_t lidx) {
+    iui_ev_listener_t *l = &ctx->listeners[lidx];
+    iui_scope_t sc = l->owner_scope;
+    uint32_t prev  = l->scope_prev;
+    uint32_t next  = l->scope_next;
+    l->owner_scope = IUI_SCOPE_NULL;
+    l->scope_prev  = IUI_INVALID_IDX;
+    l->scope_next  = IUI_INVALID_IDX;
+
+    if (prev != IUI_INVALID_IDX) {
+        ctx->listeners[prev].scope_next = next;
+    } else if (sc.raw != 0u) {
+        uint32_t raw_sidx = iui_handle_idx(sc.raw);
+        if (raw_sidx < ctx->scopes.count && ctx->scopes.first_listener[raw_sidx] == lidx) {
+            ctx->scopes.first_listener[raw_sidx] = next;
+        }
+    }
+    if (next != IUI_INVALID_IDX) {
+        ctx->listeners[next].scope_prev = prev;
+    }
+}
+
 uint32_t iui_node_on(iui_ctx_t *ctx, iui_node_t node, iui_ev_type_t type,
                      bool capture, iui_ev_fn fn, void *ud) {
     uint32_t nidx = 0u;
@@ -29,13 +51,28 @@ uint32_t iui_node_on(iui_ctx_t *ctx, iui_node_t node, iui_ev_type_t type,
     if (id == 0u) id = ctx->next_listener_id++;
 
     iui_ev_listener_t *l = &ctx->listeners[lidx];
-    l->alive   = true;
-    l->id      = id;
-    l->type    = type;
-    l->capture = capture;
-    l->fn      = fn;
-    l->ud      = ud;
-    l->next    = IUI_INVALID_IDX;
+    l->alive       = true;
+    l->id          = id;
+    l->type        = type;
+    l->capture     = capture;
+    l->fn          = fn;
+    l->ud          = ud;
+    l->next        = IUI_INVALID_IDX;
+    l->node        = node;
+    l->owner_scope = IUI_SCOPE_NULL;
+    l->scope_prev  = IUI_INVALID_IDX;
+    l->scope_next  = IUI_INVALID_IDX;
+
+    /* Link into active reactive scope so disposing the scope auto-removes even win_root listeners! */
+    iui_scope_t cur_sc = iui_scope_current(ctx);
+    uint32_t sidx = 0u;
+    if (iui_scope_resolve(ctx, cur_sc, &sidx)) {
+        uint32_t head = ctx->scopes.first_listener[sidx];
+        l->owner_scope = cur_sc;
+        l->scope_next  = head;
+        if (head != IUI_INVALID_IDX) ctx->listeners[head].scope_prev = lidx;
+        ctx->scopes.first_listener[sidx] = lidx;
+    }
 
     /* Append to tail to preserve registration order */
     uint32_t *pp = &ctx->nodes.ev_head[nidx];
@@ -45,10 +82,12 @@ uint32_t iui_node_on(iui_ctx_t *ctx, iui_node_t node, iui_ev_type_t type,
 }
 
 static void iui_listener_free_slot(iui_ctx_t *ctx, uint32_t lidx) {
+    iui_listener_unlink_scope(ctx, lidx);
     ctx->listeners[lidx].alive = false;
     ctx->listeners[lidx].fn    = NULL;
     ctx->listeners[lidx].ud    = NULL;
     ctx->listeners[lidx].next  = IUI_INVALID_IDX;
+    ctx->listeners[lidx].node  = IUI_NODE_NULL;
     if (ctx->listener_free_count >= ctx->listener_free_cap) {
         uint32_t ncap = ctx->listener_free_cap ? ctx->listener_free_cap * 2u : 32u;
         uint32_t *nf = (uint32_t *)iui_mem_realloc(&ctx->alloc, ctx->listener_free,
@@ -57,6 +96,26 @@ static void iui_listener_free_slot(iui_ctx_t *ctx, uint32_t lidx) {
     }
     if (ctx->listener_free_count < ctx->listener_free_cap) {
         ctx->listener_free[ctx->listener_free_count++] = lidx;
+    }
+}
+
+void iui_event_cancel_scope_listeners(iui_ctx_t *ctx, uint32_t scope_idx) {
+    if (!ctx || scope_idx >= ctx->scopes.count) return;
+    while (ctx->scopes.first_listener[scope_idx] != IUI_INVALID_IDX) {
+        uint32_t lidx = ctx->scopes.first_listener[scope_idx];
+        iui_node_t target = ctx->listeners[lidx].node;
+        uint32_t nidx = 0u;
+        if (iui_node_resolve(ctx, target, &nidx)) {
+            uint32_t *pp = &ctx->nodes.ev_head[nidx];
+            while (*pp != IUI_INVALID_IDX) {
+                if (*pp == lidx) {
+                    *pp = ctx->listeners[lidx].next;
+                    break;
+                }
+                pp = &ctx->listeners[*pp].next;
+            }
+        }
+        iui_listener_free_slot(ctx, lidx);
     }
 }
 

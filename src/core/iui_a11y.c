@@ -1,5 +1,6 @@
 #include "iui_internal.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -248,18 +249,49 @@ static bool iui_subtree_has_text(const iui_ctx_t *ctx, uint32_t idx) {
     return false;
 }
 
-static void iui_audit_walk(const iui_ctx_t *ctx, uint32_t idx, float win_w,
-                           iui_rgba_t eff_bg, bool inside_scroll_x, iui_audit_report_t *rep) {
+static void iui_audit_node_tag(const iui_ctx_t *ctx, uint32_t idx, char *buf, size_t cap) {
+    const char *s = ctx->nodes.a11y[idx].label;
+    if (!s || !s[0]) s = ctx->nodes.content[idx].text;
+    if (s && s[0]) {
+        size_t n = 0u;
+        while (s[n] && s[n] != '\n' && n + 1u < cap && n < 24u) {
+            buf[n] = (s[n] >= 32 && s[n] < 127) ? s[n] : ' ';
+            n++;
+        }
+        buf[n] = '\0';
+    } else {
+        snprintf(buf, cap, "%s#%u", iui_a11y_role_name(ctx->nodes.a11y[idx].role), idx);
+    }
+}
+
+static bool iui_audit_node_flow_visible(const iui_nodes_soa_t *n, uint32_t idx) {
+    if (!n->alive[idx]) return false;
+    if (n->layout_in[idx].display == IUI_DISPLAY_NONE) return false;
+    if (n->layout_in[idx].pos != IUI_POS_RELATIVE) return false;
+    if (n->a11y[idx].states & IUI_A11Y_STATE_HIDDEN) return false;
+    if (n->style[idx].opacity <= 0.01f) return false;
+    if (n->style[idx].has_transform) return false;
+    const iui_rect_t *r = &n->layout_out[idx].rect;
+    return r->w > 0.5f && r->h > 0.5f;
+}
+
+static void iui_audit_walk(const iui_ctx_t *ctx, uint32_t idx, uint32_t pidx,
+                           float win_w, iui_rgba_t eff_bg,
+                           bool inside_scroll_x, bool inside_scroll_y,
+                           bool inside_transform, iui_audit_report_t *rep) {
     const iui_nodes_soa_t *n = &ctx->nodes;
     if (!n->alive[idx] || n->layout_in[idx].display == IUI_DISPLAY_NONE) return;
     if (n->a11y[idx].states & IUI_A11Y_STATE_HIDDEN) return;
 
     rep->nodes_checked++;
     iui_node_t h = iui_node_from_idx(ctx, idx);
+    const iui_layout_in_t    *li = &n->layout_in[idx];
     const iui_layout_out_t   *lo = &n->layout_out[idx];
     const iui_style_t        *st = &n->style[idx];
     const iui_node_content_t *cn = &n->content[idx];
     const iui_node_a11y_t    *ay = &n->a11y[idx];
+    bool has_xf = inside_transform || st->has_transform;
+    bool visible_box = (st->opacity > 0.01f && lo->rect.w > 0.5f && lo->rect.h > 0.5f);
 
     /* Composite effective opaque background for WCAG contrast checking */
     iui_rgba_t cur_bg = eff_bg;
@@ -282,7 +314,39 @@ static void iui_audit_walk(const iui_ctx_t *ctx, uint32_t idx, float win_w,
                        "Node overflows viewport width");
     }
 
-    /* 2. Text WCAG 2.2 AA contrast (>= 4.5:1 normal, >= 3.0:1 large >= 24px) */
+    /* 2. Child-vs-parent horizontal and vertical overflow checks */
+    if (pidx != IUI_INVALID_IDX && visible_box && li->pos == IUI_POS_RELATIVE && !has_xf) {
+        const iui_layout_in_t  *pli = &n->layout_in[pidx];
+        const iui_layout_out_t *plo = &n->layout_out[pidx];
+        if (!pli->scroll_x && plo->rect.w > 0.5f) {
+            float over_l = plo->rect.x - lo->rect.x;
+            float over_r = (lo->rect.x + lo->rect.w) - (plo->rect.x + plo->rect.w);
+            float over_x = fmaxf(over_l, over_r);
+            if (over_x > 1.5f) {
+                char tag[32], ptag[32], msg[128];
+                iui_audit_node_tag(ctx, idx, tag, sizeof(tag));
+                iui_audit_node_tag(ctx, pidx, ptag, sizeof(ptag));
+                snprintf(msg, sizeof(msg), "Child '%s' overflows parent '%s' X by %.1fpx",
+                         tag, ptag, (double)over_x);
+                iui_audit_push(rep, IUI_AUDIT_CHILD_OVERFLOW_X, h, over_x, 1.5f, msg);
+            }
+        }
+        if (!pli->scroll_y && plo->rect.h > 0.5f) {
+            float over_t = plo->rect.y - lo->rect.y;
+            float over_b = (lo->rect.y + lo->rect.h) - (plo->rect.y + plo->rect.h);
+            float over_y = fmaxf(over_t, over_b);
+            if (over_y > 1.5f) {
+                char tag[32], ptag[32], msg[128];
+                iui_audit_node_tag(ctx, idx, tag, sizeof(tag));
+                iui_audit_node_tag(ctx, pidx, ptag, sizeof(ptag));
+                snprintf(msg, sizeof(msg), "Child '%s' overflows parent '%s' Y by %.1fpx",
+                         tag, ptag, (double)over_y);
+                iui_audit_push(rep, IUI_AUDIT_CHILD_OVERFLOW_Y, h, over_y, 1.5f, msg);
+            }
+        }
+    }
+
+    /* 3. Text WCAG 2.2 AA contrast & text box overflow checks */
     if (n->kind[idx] == IUI_NODE_TEXT && cn->text_len > 0u) {
         iui_rgba_t fg = (cn->fg_tok != IUI_TOK_NONE)
                       ? iui_tok_color(&ctx->tokens, cn->fg_tok) : cn->fg_color;
@@ -295,9 +359,55 @@ static void iui_audit_walk(const iui_ctx_t *ctx, uint32_t idx, float win_w,
             iui_audit_push(rep, IUI_AUDIT_CONTRAST_LOW, h, cr, req,
                            "Text contrast below WCAG 2.2 AA threshold");
         }
+
+        if (visible_box && !has_xf) {
+            float rem_px = ctx->tokens.rem_px > 1.0f ? ctx->tokens.rem_px : 14.0f;
+            float pt = iui_len_resolve(li->pad.top,    lo->rect.h, rem_px, 0.0f);
+            float pr = iui_len_resolve(li->pad.right,  lo->rect.w, rem_px, 0.0f);
+            float pb = iui_len_resolve(li->pad.bottom, lo->rect.h, rem_px, 0.0f);
+            float pl = iui_len_resolve(li->pad.left,   lo->rect.w, rem_px, 0.0f);
+            float box_w = lo->rect.w > (pl + pr) ? (lo->rect.w - pl - pr) : 0.0f;
+            float box_h = lo->rect.h > (pt + pb) ? (lo->rect.h - pt - pb) : 0.0f;
+            char tag[32], msg[128];
+            iui_audit_node_tag(ctx, idx, tag, sizeof(tag));
+
+            if (!cn->wrap) {
+                bool direct_scroll_x = (pidx != IUI_INVALID_IDX && n->layout_in[pidx].scroll_x);
+                bool has_right_sib = false;
+                if (pidx != IUI_INVALID_IDX && !direct_scroll_x &&
+                    (n->layout_in[pidx].dir == IUI_DIR_ROW || n->layout_in[pidx].dir == IUI_DIR_ROW_REV)) {
+                    for (uint32_t s = n->next_sib[idx]; s != IUI_INVALID_IDX; s = n->next_sib[s]) {
+                        if (iui_audit_node_flow_visible(n, s)) { has_right_sib = true; break; }
+                    }
+                }
+                if (!inside_scroll_x || has_right_sib) {
+                    iui_vec2_t ts = iui_layout_measure_text_node(ctx, idx, 1e6f);
+                    if (ts.x > box_w + 2.5f) {
+                        snprintf(msg, sizeof(msg), "Text '%s' width %.1fpx > box %.1fpx",
+                                 tag, (double)ts.x, (double)box_w);
+                        iui_audit_push(rep, IUI_AUDIT_TEXT_OVERFLOW, h, ts.x, box_w, msg);
+                    } else if (!inside_scroll_y && ts.y > box_h + 2.5f) {
+                        snprintf(msg, sizeof(msg), "Text '%s' height %.1fpx > box %.1fpx",
+                                 tag, (double)ts.y, (double)box_h);
+                        iui_audit_push(rep, IUI_AUDIT_TEXT_OVERFLOW, h, ts.y, box_h, msg);
+                    }
+                }
+            } else {
+                iui_vec2_t ts = iui_layout_measure_text_node(ctx, idx, box_w);
+                if (ts.y > box_h + 2.5f) {
+                    snprintf(msg, sizeof(msg), "Wrapped text '%s' height %.1fpx > box %.1fpx",
+                             tag, (double)ts.y, (double)box_h);
+                    iui_audit_push(rep, IUI_AUDIT_TEXT_OVERFLOW, h, ts.y, box_h, msg);
+                } else if (!inside_scroll_x && ts.x > box_w + 2.5f) {
+                    snprintf(msg, sizeof(msg), "Wrapped text '%s' word width %.1fpx > box %.1fpx",
+                             tag, (double)ts.x, (double)box_w);
+                    iui_audit_push(rep, IUI_AUDIT_TEXT_OVERFLOW, h, ts.x, box_w, msg);
+                }
+            }
+        }
     }
 
-    /* 3. Interactive hit target size >= 24x24 px (WCAG 2.5.8) & non-empty accessible label */
+    /* 4. Interactive hit target size >= 24x24 px (WCAG 2.5.8) & non-empty accessible label */
     bool interactive = iui_role_is_interactive(ay->role) ||
                        ((ay->states & IUI_A11Y_STATE_FOCUSABLE) != 0u);
     if (interactive && !(ay->states & IUI_A11Y_STATE_DISABLED)) {
@@ -313,13 +423,13 @@ static void iui_audit_walk(const iui_ctx_t *ctx, uint32_t idx, float win_w,
         }
     }
 
-    /* 4. Unintentionally dimmed artwork check */
+    /* 5. Unintentionally dimmed artwork check */
     if (n->kind[idx] == IUI_NODE_IMAGE && !cn->image_dimmed && cn->image_tint.a < 0.90f) {
         iui_audit_push(rep, IUI_AUDIT_ARTWORK_DIMMED, h, cn->image_tint.a, 0.90f,
                        "Artwork tint alpha < 0.90 without explicit dimmed flag");
     }
 
-    /* 5. Focused element completely clipped out of view */
+    /* 6. Focused element completely clipped out of view */
     if ((ay->states & IUI_A11Y_STATE_FOCUSED) != 0u) {
         iui_rect_t vis = iui_rect_intersect(lo->rect, lo->clip_rect);
         if (vis.w <= 0.0f || vis.h <= 0.0f) {
@@ -328,9 +438,35 @@ static void iui_audit_walk(const iui_ctx_t *ctx, uint32_t idx, float win_w,
         }
     }
 
-    bool next_scroll_x = inside_scroll_x || n->layout_in[idx].scroll_x;
+    /* 7. Sibling overlap check inside flex/grid parents */
+    if (visible_box && !has_xf &&
+        (li->display == IUI_DISPLAY_FLEX || li->display == IUI_DISPLAY_GRID)) {
+        for (uint32_t a = n->first_child[idx]; a != IUI_INVALID_IDX; a = n->next_sib[a]) {
+            if (!iui_audit_node_flow_visible(n, a)) continue;
+            const iui_rect_t ra = n->layout_out[a].rect;
+            for (uint32_t b = n->next_sib[a]; b != IUI_INVALID_IDX; b = n->next_sib[b]) {
+                if (!iui_audit_node_flow_visible(n, b)) continue;
+                const iui_rect_t rb = n->layout_out[b].rect;
+                float ov_x = fminf(ra.x + ra.w, rb.x + rb.w) - fmaxf(ra.x, rb.x);
+                if (ov_x <= 2.0f) continue;
+                float ov_y = fminf(ra.y + ra.h, rb.y + rb.h) - fmaxf(ra.y, rb.y);
+                if (ov_y > 2.0f) {
+                    char ta[32], tb[32], msg[128];
+                    iui_audit_node_tag(ctx, a, ta, sizeof(ta));
+                    iui_audit_node_tag(ctx, b, tb, sizeof(tb));
+                    snprintf(msg, sizeof(msg), "Siblings '%s' & '%s' overlap %.1fx%.1fpx",
+                             ta, tb, (double)ov_x, (double)ov_y);
+                    iui_audit_push(rep, IUI_AUDIT_SIBLING_OVERLAP, iui_node_from_idx(ctx, b),
+                                   fminf(ov_x, ov_y), 2.0f, msg);
+                }
+            }
+        }
+    }
+
+    bool next_scroll_x = inside_scroll_x || li->scroll_x;
+    bool next_scroll_y = inside_scroll_y || li->scroll_y;
     for (uint32_t c = n->first_child[idx]; c != IUI_INVALID_IDX; c = n->next_sib[c]) {
-        iui_audit_walk(ctx, c, win_w, cur_bg, next_scroll_x, rep);
+        iui_audit_walk(ctx, c, idx, win_w, cur_bg, next_scroll_x, next_scroll_y, has_xf, rep);
     }
 }
 
@@ -344,7 +480,7 @@ bool iui_audit_window(const iui_ctx_t *ctx, iui_win_t win, iui_audit_report_t *r
 
     iui_rgba_t base_bg = ctx->tokens.surface_base;
     base_bg.a = 1.0f;
-    iui_audit_walk(ctx, ridx, ctx->wins.w[widx], base_bg, false, rep);
+    iui_audit_walk(ctx, ridx, IUI_INVALID_IDX, ctx->wins.w[widx], base_bg, false, false, false, rep);
     return rep->count == 0u;
 }
 
@@ -356,6 +492,10 @@ const char *iui_audit_code_name(iui_audit_code_t code) {
         case IUI_AUDIT_A11Y_LABEL_EMPTY:  return "A11Y_LABEL_EMPTY";
         case IUI_AUDIT_ARTWORK_DIMMED:    return "ARTWORK_DIMMED";
         case IUI_AUDIT_FOCUS_OUT_OF_VIEW: return "FOCUS_OUT_OF_VIEW";
+        case IUI_AUDIT_CHILD_OVERFLOW_X:  return "CHILD_OVERFLOW_X";
+        case IUI_AUDIT_CHILD_OVERFLOW_Y:  return "CHILD_OVERFLOW_Y";
+        case IUI_AUDIT_TEXT_OVERFLOW:     return "TEXT_OVERFLOW";
+        case IUI_AUDIT_SIBLING_OVERLAP:   return "SIBLING_OVERLAP";
         default:                          return "UNKNOWN";
     }
 }

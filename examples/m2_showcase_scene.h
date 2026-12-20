@@ -198,8 +198,8 @@ static void m2_showcase_mount(iui_ctx_t *ctx, iui_win_t win, m2_showcase_t *m) {
                         IUI_ICON(IUI_ICON_SPARKLES, &(iui_icon_spec_t){ .size_rem = 1.2f, .fg_tok = IUI_TOK_ACCENT_ON });
                     }
                     IUI_COL(&(iui_col_t){ .gap = iui_rem(0.1f) }) {
-                        IUI_TEXT("Ignite UI v1.0", &(iui_text_t){ .role = IUI_TYPE_H2, .fg_tok = IUI_TOK_FG_PRIMARY });
-                        IUI_TEXT_BIND(m->status_txt, &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY });
+                        IUI_TEXT("Ignite UI v1.0", &(iui_text_t){ .role = IUI_TYPE_H2, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true });
+                        IUI_TEXT_BIND(m->status_txt, &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true });
                     }
                 }
 
@@ -219,11 +219,11 @@ static void m2_showcase_mount(iui_ctx_t *ctx, iui_win_t win, m2_showcase_t *m) {
                 }
             }
 
-            /* ── Main Responsive 2x2 CSS Grid ── */
+            /* ── Main Responsive 2x2 CSS Grid inside Scroll Container ── */
+            IUI_SCROLL(&(iui_scroll_t){ .scroll_y = true, .fill = true, .pad = iui_pad_trbl_rem(0.0f, 0.85f, 0.5f, 0.0f) }) {
             IUI_GRID(&(iui_grid_t){
-                .cols = "repeat(auto-fit, minmax(28rem, 1fr))",
+                .cols = "repeat(auto-fit, minmax(22rem, 1fr))",
                 .gap  = iui_rem(0.75f),
-                .fill = true,
             }) {
                 /* 1. System Typography & Multi-Span Rich Text Card */
                 IUI_CARD(&(iui_card_t){
@@ -232,7 +232,7 @@ static void m2_showcase_mount(iui_ctx_t *ctx, iui_win_t win, m2_showcase_t *m) {
                     .elev  = IUI_ELEV_1,
                     .gap   = iui_rem(0.45f),
                 }) {
-                    IUI_TEXT("Display Scale", &(iui_text_t){ .role = IUI_TYPE_DISPLAY, .fg_tok = IUI_TOK_FG_PRIMARY });
+                    IUI_TEXT("Display Scale", &(iui_text_t){ .role = IUI_TYPE_DISPLAY, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true });
                     IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.6f), .wrap = true, .align_y = IUI_CENTER }) {
                         IUI_TEXT("H1 Title",  &(iui_text_t){ .role = IUI_TYPE_H1,    .fg_tok = IUI_TOK_FG_PRIMARY });
                         IUI_TEXT("H2 Head",   &(iui_text_t){ .role = IUI_TYPE_H2,    .fg_tok = IUI_TOK_FG_PRIMARY });
@@ -240,7 +240,7 @@ static void m2_showcase_mount(iui_ctx_t *ctx, iui_win_t win, m2_showcase_t *m) {
                         IUI_TEXT("Small",     &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY });
                     }
                     IUI_TEXT("iui_sig_t s = iui_sig_i32(ctx, 144);",
-                             &(iui_text_t){ .role = IUI_TYPE_CODE, .fg_tok = IUI_TOK_ACCENT_FG, .selectable = true });
+                             &(iui_text_t){ .role = IUI_TYPE_CODE, .fg_tok = IUI_TOK_ACCENT_FG, .wrap = true, .selectable = true });
 
                     /* Multi-span rich text run */
                     m->rich_text_node = IUI_TEXT("Linear-light text: bold, monospace, accent.",
@@ -262,7 +262,7 @@ static void m2_showcase_mount(iui_ctx_t *ctx, iui_win_t win, m2_showcase_t *m) {
                 }) {
                     /* Vivid multi-stop gradient backdrop stage */
                     IUI_BOX(&(iui_box_t){
-                        .layout = { .w = iui_pct(100.0f), .h = iui_rem(8.5f),
+                        .layout = { .w = iui_pct(100.0f), .min_h = iui_rem(8.5f),
                                     .pad = iui_pad_rem(0.75f), .align_x = IUI_CENTER, .align_y = IUI_CENTER },
                     }) {
                         m->blur_stage_node = iui_builder_parent(ctx);
@@ -275,7 +275,7 @@ static void m2_showcase_mount(iui_ctx_t *ctx, iui_win_t win, m2_showcase_t *m) {
                         }) {
                             m->blur_card_node = iui_builder_parent(ctx);
                             IUI_TEXT("Multi-Pass Dual Kawase Blur",
-                                     &(iui_text_t){ .role = IUI_TYPE_H3, .fg_tok = IUI_TOK_FG_PRIMARY });
+                                     &(iui_text_t){ .role = IUI_TYPE_H3, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true });
                             IUI_TEXT("Analytical erf shadow + linear pyramid + blue-noise dither",
                                      &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true });
                         }
@@ -385,6 +385,7 @@ static void m2_showcase_mount(iui_ctx_t *ctx, iui_win_t win, m2_showcase_t *m) {
                         }
                     }
                 }
+            }
             }
         }
     }

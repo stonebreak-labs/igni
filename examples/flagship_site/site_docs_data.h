@@ -200,7 +200,7 @@ static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
         .title        = "Retained Layers 1-3 Component Reference",
         .subtitle     = "28+ production controls, virtual lists, split panes, trees, DnD, modals, drawers, and cascading menus.",
         .badge        = "28+ Widgets",
-        .lead         = "Every component in include/igniteui/core/iui_components.h is built purely on top of the retained SoA scene graph and fine-grained signals. Components mount once, clean up automatically via iui_on_cleanup, and enforce WCAG hit-target minimums (>= 24x24 px) out of the box.",
+        .lead         = "Every component in iui_components.h (under include/igniteui/core/) is built purely on top of the retained SoA scene graph and fine-grained signals. Components mount once, clean up automatically via iui_on_cleanup, and enforce WCAG hit-target minimums (>= 24x24 px) out of the box.",
         .body_a       = "Layer 1 covers buttons, icon buttons, badges, chip flows, spring checkboxes/switches, radios, H/V sliders, tabs, segmented controls, selects, progress bars/rings, accordions, and breadcrumbs. Layer 2 adds resizable split panes, sortable tables, normalized-viewBox vector sparklines, 100k virtual lists, collapsible trees, and drag-and-drop lists.",
         .heading_b    = "Layer 3 Overlays & Escape Hierarchy",
         .body_b       = "Frosted modals with automatic focus traps, side drawers, anchored flip-clamped popovers, cascading context menus, viewport-clamped tooltips, and toast notifications coordinate through a strict Escape dismissal stack.",

@@ -30,9 +30,9 @@
 #include <time.h>
 #include <unistd.h>
 
-#define MAX_VIEWS    32
+#define MAX_VIEWS    64
 #define MAX_ITEMS    16
-#define MAX_CASES    512
+#define MAX_CASES    2048
 #define MAX_ARGS     48
 #define MAX_WORKERS  64
 #define OUT_BUF_CAP  16384

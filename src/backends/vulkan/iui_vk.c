@@ -1172,17 +1172,41 @@ static void vk_emit_span_segment(iui_vk_t *v, iui_text_atlas_t *atlas, uint16_t 
         uint32_t seg_end = nl;
         if (seg_end > p && txt[seg_end - 1u] == '\r') seg_end--;
         if (seg_end > p) {
-            float w_est = iui_text_atlas_measure_run(atlas, slot, fpx, scale,
-                                                     txt + p, seg_end - p) * scale;
-            if (wrap && *pen_x > base_x_phys + 1.0f && *pen_x + w_est > max_x + 2.0f) {
-                *pen_x = base_x_phys;
-                *pen_y += line_h_phys;
+            if (!wrap) {
+                float adv = 0.0f;
+                vk_emit_shaped_run(v, atlas, slot, fpx, scale, *pen_x, *pen_y,
+                                   col, stem_dark, underline, clip, mat, opacity,
+                                   txt + p, seg_end - p, &adv);
+                *pen_x += adv;
+            } else {
+                /* Word-by-word wrapping inside multi-span rich text so long spans wrap cleanly */
+                uint32_t c = p;
+                while (c < seg_end) {
+                    if (txt[c] == ' ') {
+                        uint32_t sp0 = c;
+                        while (c < seg_end && txt[c] == ' ') c++;
+                        if (*pen_x > base_x_phys + 0.5f) {
+                            float sw = iui_text_atlas_measure_run(atlas, slot, fpx, scale,
+                                                                  txt + sp0, c - sp0) * scale;
+                            *pen_x += sw;
+                        }
+                        continue;
+                    }
+                    uint32_t w0 = c;
+                    while (c < seg_end && txt[c] != ' ') c++;
+                    float w_est = iui_text_atlas_measure_run(atlas, slot, fpx, scale,
+                                                             txt + w0, c - w0) * scale;
+                    if (*pen_x > base_x_phys + 1.0f && *pen_x + w_est > max_x + 0.5f * scale) {
+                        *pen_x = base_x_phys;
+                        *pen_y += line_h_phys;
+                    }
+                    float adv = 0.0f;
+                    vk_emit_shaped_run(v, atlas, slot, fpx, scale, *pen_x, *pen_y,
+                                       col, stem_dark, underline, clip, mat, opacity,
+                                       txt + w0, c - w0, &adv);
+                    *pen_x += adv;
+                }
             }
-            float adv = 0.0f;
-            vk_emit_shaped_run(v, atlas, slot, fpx, scale, *pen_x, *pen_y,
-                               col, stem_dark, underline, clip, mat, opacity,
-                               txt + p, seg_end - p, &adv);
-            *pen_x += adv;
         }
         if (nl < s1 && txt[nl] == '\n') {
             *pen_x = base_x_phys;
@@ -1272,25 +1296,30 @@ static void vk_emit_text_cmd(iui_vk_t *v, const iui_render_plan_t *plan, const i
             continue;
         }
 
-        /* Word-wrap into one line slice [ls .. le) */
+        /* Word-wrap into one line slice [ls .. le) matching iui_text_atlas_measure_v1_w 1:1 */
+        while (i < len && txt[i] == ' ') i++;
         size_t ls = i;
         size_t le = i;
         float cur_w = 0.0f;
+        bool pending_space = false;
         while (i < len && txt[i] != '\n') {
+            if (txt[i] == ' ') {
+                if (cur_w > 0.0f) pending_space = true;
+                i++;
+                continue;
+            }
             size_t ws = i;
             while (i < len && txt[i] != ' ' && txt[i] != '\n') i++;
             size_t wlen = i - ws;
             float ww = wlen > 0u ? iui_text_atlas_measure_run(atlas, slot, fpx, scale, txt + ws, wlen) : 0.0f;
-            if (cur_w > 0.0f && cur_w + ww > max_w_log + 1.5f) {
+            float need = cur_w + (pending_space ? space_w_log : 0.0f) + ww;
+            if (cur_w > 0.0f && max_w_log > fpx * 1.5f && need > max_w_log + 0.25f) {
                 i = ws; /* push word to next line */
                 break;
             }
-            cur_w += ww;
+            cur_w = need;
             le = i;
-            if (i < len && txt[i] == ' ') {
-                cur_w += space_w_log;
-                i++;
-            }
+            pending_space = false;
         }
         if (le > ls) {
             vk_emit_shaped_run(v, atlas, slot, fpx, scale, base_x_phys, line_y,

@@ -571,12 +571,128 @@ static void test_all_components_and_overlays(void) {
     iui_ctx_destroy(ctx);
 }
 
+/* ==================== 6. M6 ASan/UBSan Regression: Route Switching Disposes Studio Scope ==================== */
+
+typedef struct {
+    iui_sig_t       split_r;
+    iui_sig_t       sel_opt;
+    iui_sig_t       tree_sel;
+    iui_sig_t       modal_open;
+    iui_sig_t       drawer_open;
+    iui_sig_t       pop_open;
+    iui_doc_t       ed_doc;
+    const char     *dnd_items[4];
+    iui_tree_item_t tree_items[3];
+} m6_studio_reg_t;
+
+static void m6_mount_studio_branch(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
+    m6_studio_reg_t *s = (m6_studio_reg_t *)ud;
+    static const char *const k_opts[2] = { "Vulkan", "WebGPU" };
+    IUI_MOUNT(ctx, parent) {
+        iui_split_nodes_t sp = iui_build_split_pane(ctx, &(iui_split_pane_t){
+            .vertical = false, .ratio = s->split_r, .default_ratio = 0.35f,
+            .fill = true, .w = iui_pct(100.0f),
+        });
+        IUI_INTO(sp.pane_a) {
+            IUI_COL(&(iui_col_t){ .gap = iui_rem(0.4f), .w = iui_pct(100.0f) }) {
+                IUI_TREE(&(iui_tree_t){
+                    .items = s->tree_items, .count = 3u, .selected_id = s->tree_sel, .h = iui_rem(8.0f),
+                });
+                IUI_DND_LIST(&(iui_dnd_list_t){ .items = s->dnd_items, .count = 4u });
+                IUI_SELECT(&(iui_select_t){ .label = "GPU", .options = k_opts, .count = 2u, .selected = s->sel_opt });
+            }
+        }
+        IUI_INTO(sp.pane_b) {
+            IUI_COL(&(iui_col_t){ .gap = iui_rem(0.4f), .fill = true }) {
+                IUI_CODE_EDITOR(&(iui_editor_t){ .doc = s->ed_doc, .lang = IUI_LANG_C11, .h = iui_rem(10.0f) });
+                iui_node_t anchor = IUI_BUTTON(&(iui_btn_t){ .label = "Anchor" });
+                IUI_POPOVER(&(iui_popover_t){ .anchor = anchor, .open = s->pop_open }) {
+                    IUI_TEXT("Pop", &(iui_text_t){ .role = IUI_TYPE_SMALL });
+                }
+                IUI_MODAL(&(iui_modal_t){ .title = "Modal", .open = s->modal_open }) {
+                    IUI_TEXT("Body", &(iui_text_t){ .role = IUI_TYPE_BODY });
+                }
+                IUI_DRAWER(&(iui_drawer_t){ .title = "Drawer", .open = s->drawer_open }) {
+                    IUI_TEXT("Side", &(iui_text_t){ .role = IUI_TYPE_BODY });
+                }
+            }
+        }
+    }
+}
+
+static void m6_mount_home_branch(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
+    (void)ud;
+    IUI_MOUNT(ctx, parent) {
+        IUI_CARD(&(iui_card_t){ .title = "Home View", .badge = "Safe" }) {
+            IUI_TEXT("Switched cleanly away from Studio.", &(iui_text_t){ .role = IUI_TYPE_BODY, .wrap = true });
+        }
+    }
+}
+
+static void test_m6_switch_route_scope_listeners_no_uaf(void) {
+    iui_ctx_t *ctx = iui_ctx_create();
+    iui_win_t  win = iui_win_create(ctx, "M6RouteSwitch", 1040.0f, 700.0f, 1.0f);
+    iui_node_t root = iui_win_root(ctx, win);
+
+    iui_sig_t route = iui_sig_i32(ctx, 1); /* Start on Studio */
+    m6_studio_reg_t st;
+    memset(&st, 0, sizeof(st));
+    st.split_r     = iui_sig_f32(ctx, 0.35f);
+    st.sel_opt     = iui_sig_i32(ctx, 0);
+    st.tree_sel    = iui_sig_i32(ctx, 1);
+    st.modal_open  = iui_sig_bool(ctx, false);
+    st.drawer_open = iui_sig_bool(ctx, false);
+    st.pop_open    = iui_sig_bool(ctx, false);
+    st.ed_doc      = iui_doc_create(ctx, "int main(void) { return 0; }\n");
+    st.dnd_items[0] = "Step 1"; st.dnd_items[1] = "Step 2";
+    st.dnd_items[2] = "Step 3"; st.dnd_items[3] = "Step 4";
+    st.tree_items[0] = (iui_tree_item_t){ .id = 1u, .parent_id = 0u, .label = "src", .has_children = true, .expanded = true };
+    st.tree_items[1] = (iui_tree_item_t){ .id = 2u, .parent_id = 1u, .label = "main.c" };
+    st.tree_items[2] = (iui_tree_item_t){ .id = 3u, .parent_id = 1u, .label = "signals.c" };
+
+    IUI_MOUNT(ctx, root) {
+        IUI_SWITCH(route) {
+            IUI_MATCH(0, m6_mount_home_branch, NULL);
+            IUI_MATCH(1, m6_mount_studio_branch, &st);
+        }
+    }
+
+    iui_layout_solve(ctx, win);
+
+    /* Cycle Studio -> Home -> Studio 4 times, firing pointer/wheel/key events on every transition */
+    for (int cyc = 0; cyc < 4; cyc++) {
+        iui_input_pointer_move(ctx, win, 220.0f, 180.0f, (uint64_t)(cyc * 100 + 10));
+        iui_sig_set_i32(ctx, route, 0); /* Disposes Studio scope (DnD, Split, Tree, Editor, Select, Popover, Modal, Drawer)! */
+        iui_layout_solve(ctx, win);
+
+        /* Must NEVER fire freed iui_dnd_on_move_over or any other disposed win_root listener! */
+        iui_input_pointer_move(ctx, win, 300.0f, 220.0f, (uint64_t)(cyc * 100 + 20));
+        iui_input_pointer_down(ctx, win, 300.0f, 220.0f, 0u, (uint64_t)(cyc * 100 + 30));
+        iui_input_pointer_move(ctx, win, 340.0f, 260.0f, (uint64_t)(cyc * 100 + 40));
+        iui_input_pointer_up(ctx, win, 340.0f, 260.0f, 0u, (uint64_t)(cyc * 100 + 50));
+        iui_input_wheel_ex(ctx, win, 340.0f, 260.0f, 0.0f, 90.0f, false, (uint64_t)(cyc * 100 + 60));
+        iui_input_key(ctx, win, IUI_KEY_ESCAPE, 0u, true, (uint64_t)(cyc * 100 + 70));
+
+        iui_sig_set_i32(ctx, route, 1); /* Remount Studio */
+        iui_layout_solve(ctx, win);
+    }
+
+    iui_sig_set_i32(ctx, route, 0);
+    iui_layout_solve(ctx, win);
+    iui_input_pointer_move(ctx, win, 420.0f, 300.0f, 999u);
+    CHECK(iui_node_alive_count(ctx) > 0u,
+          "m6: repeated Studio <-> Home route switches + pointer/wheel/key events have 0 UAF/crashes");
+
+    iui_ctx_destroy(ctx);
+}
+
 int main(void) {
     test_doc_megabyte_and_lines();
     test_doc_editing_ime_clipboard_undo();
     test_c11_syntax_highlighter();
     test_cursor_inheritance_and_selectable_text();
     test_all_components_and_overlays();
+    test_m6_switch_route_scope_listeners_no_uaf();
 
     printf("test_m3_components: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;

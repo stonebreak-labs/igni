@@ -139,7 +139,8 @@ static void home_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
 
                             iui_node_t h_title = IUI_TEXT(
                                 "Native 144Hz GPU UI. Solid-Grade Reactivity. 61 KB Core.",
-                                &(iui_text_t){ .role = IUI_TYPE_DISPLAY, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true });
+                                &(iui_text_t){ .role = compact ? IUI_TYPE_H1 : IUI_TYPE_DISPLAY,
+                                               .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true });
                             iui_a11y_set_role(ctx, h_title, IUI_A11Y_ROLE_HEADING);
                             iui_a11y_set_heading_level(ctx, h_title, 1u);
 
@@ -327,7 +328,7 @@ static void home_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                         }) {
                             iui_node_t stg = IUI_NODE_NULL, gls = IUI_NODE_NULL;
                             IUI_BOX(&(iui_box_t){
-                                .layout = { .w = iui_pct(100.0f), .h = iui_rem(7.5f),
+                                .layout = { .w = iui_pct(100.0f), .min_h = iui_rem(7.5f),
                                             .pad = iui_pad_rem(0.75f), .align_x = IUI_CENTER, .align_y = IUI_CENTER },
                                 .style  = { .radius_rem = 0.65f },
                             }) {

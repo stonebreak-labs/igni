@@ -88,11 +88,12 @@ static void doc2_for_mount_row(iui_ctx_t *ctx, iui_node_t parent, uint64_t key, 
     IUI_MOUNT(ctx, parent) {
         IUI_BOX(&(iui_box_t){
             .layout = { .dir = IUI_DIR_ROW, .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER,
+                        .wrap = true, .gap = iui_rem(0.45f),
                         .pad = iui_pad_xy_rem(0.75f, 0.40f), .w = iui_pct(100.0f) },
             .style  = { .bg_tok = IUI_TOK_SURFACE_ELEVATED, .border_tok = IUI_TOK_BORDER_SUBTLE,
                         .border_w = 1.0f, .radius_rem = 0.45f },
         }) {
-            IUI_TEXT(lbl, &(iui_text_t){ .role = IUI_TYPE_BODY, .fg_tok = IUI_TOK_FG_PRIMARY });
+            IUI_TEXT(lbl, &(iui_text_t){ .role = IUI_TYPE_BODY, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true });
             IUI_BADGE(&(iui_badge_t){ .text = kbuf, .tone = IUI_TONE_ACCENT });
         }
     }
@@ -299,7 +300,7 @@ static void docs_mount_embedded_demo(iui_ctx_t *ctx, site_app_t *app, uint32_t i
     }) {
         switch (idx) {
             case 0u: /* quick-start */
-                IUI_TEXT_BIND(app->doc0_summary, &(iui_text_t){ .role = IUI_TYPE_H3, .fg_tok = IUI_TOK_FG_PRIMARY });
+                IUI_TEXT_BIND(app->doc0_summary, &(iui_text_t){ .role = IUI_TYPE_H3, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true });
                 IUI_SLIDER(&(iui_slider_t){ .label = "Energy", .value = app->doc0_energy });
                 IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.5f), .wrap = true }) {
                     IUI_BUTTON(&(iui_btn_t){ .label = "Increment (+1)", .icon = IUI_ICON_PLUS,
@@ -383,21 +384,23 @@ static void docs_mount_embedded_demo(iui_ctx_t *ctx, site_app_t *app, uint32_t i
                 IUI_SLIDER(&(iui_slider_t){ .label = "Kawase Blur (px)", .value = app->doc4_blur, .min_val = 0.0f, .max_val = 28.0f, .step = 2.0f });
                 iui_node_t stg = IUI_NODE_NULL, crd = IUI_NODE_NULL;
                 IUI_BOX(&(iui_box_t){
-                    .layout = { .w = iui_pct(100.0f), .h = iui_rem(7.5f), .pad = iui_pad_rem(0.85f),
+                    .layout = { .w = iui_pct(100.0f), .min_h = iui_rem(7.5f),
+                                .pad = iui_pad_rem(compact ? 0.45f : 0.85f),
                                 .align_x = IUI_CENTER, .align_y = IUI_CENTER },
                     .style  = { .radius_rem = 0.65f },
                 }) {
                     stg = iui_builder_parent(ctx);
                     IUI_BOX(&(iui_box_t){
-                        .layout = { .dir = IUI_DIR_ROW, .align_y = IUI_CENTER, .gap = iui_rem(0.65f),
-                                    .pad = iui_pad_xy_rem(1.0f, 0.70f), .w = iui_pct(86.0f) },
+                        .layout = { .dir = IUI_DIR_ROW, .align_y = IUI_CENTER, .gap = iui_rem(0.55f),
+                                    .pad = compact ? iui_pad_xy_rem(0.60f, 0.55f) : iui_pad_xy_rem(1.0f, 0.70f),
+                                    .w = compact ? iui_pct(100.0f) : iui_pct(86.0f) },
                         .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_BORDER_SUBTLE,
                                     .border_w = 1.0f, .radius_rem = 0.55f, .elev = IUI_ELEV_2, .backdrop_blur = 18.0f },
                     }) {
                         crd = iui_builder_parent(ctx);
                         IUI_ICON(IUI_ICON_SPARKLES, &(iui_icon_spec_t){ .size_rem = 1.3f, .fg_tok = IUI_TOK_ACCENT_FG });
-                        IUI_COL(&(iui_col_t){ .gap = iui_rem(0.15f) }) {
-                            IUI_TEXT("Optical Post-FX Surface", &(iui_text_t){ .role = IUI_TYPE_H3, .fg_tok = IUI_TOK_FG_PRIMARY });
+                        IUI_COL(&(iui_col_t){ .gap = iui_rem(0.15f), .w = iui_grow(1.0f) }) {
+                            IUI_TEXT("Optical Post-FX Surface", &(iui_text_t){ .role = IUI_TYPE_H3, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true });
                             IUI_TEXT("4x MSAA + smoothstep SDF + Dual Kawase linear blur",
                                      &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true });
                         }
@@ -419,7 +422,7 @@ static void docs_mount_embedded_demo(iui_ctx_t *ctx, site_app_t *app, uint32_t i
 
             case 5u: /* text-engine */
                 IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.5f), .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER, .wrap = true, .w = iui_pct(100.0f) }) {
-                    IUI_TEXT_BIND(app->doc5_metrics_txt, &(iui_text_t){ .role = IUI_TYPE_CODE, .fg_tok = IUI_TOK_ACCENT_FG });
+                    IUI_TEXT_BIND(app->doc5_metrics_txt, &(iui_text_t){ .role = IUI_TYPE_CODE, .fg_tok = IUI_TOK_ACCENT_FG, .wrap = true });
                     IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.4f), .wrap = true }) {
                         IUI_BUTTON(&(iui_btn_t){ .label = "Undo", .variant = IUI_BTN_SURFACE, .on_click = doc5_on_undo, .ud = app });
                         IUI_BUTTON(&(iui_btn_t){ .label = "Redo", .variant = IUI_BTN_SURFACE, .on_click = doc5_on_redo, .ud = app });
@@ -443,9 +446,11 @@ static void docs_mount_embedded_demo(iui_ctx_t *ctx, site_app_t *app, uint32_t i
                         IUI_TOGGLE_SWITCH(&(iui_switch_t){ .label = "144Hz Smooth Scroll", .checked = app->doc6_sw });
                     }
                     IUI_COL(&(iui_col_t){ .gap = iui_rem(0.55f) }) {
-                        IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.85f), .align_y = IUI_CENTER, .wrap = true }) {
+                        IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.85f), .align_y = IUI_CENTER, .wrap = true, .w = iui_pct(100.0f) }) {
                             IUI_PROGRESS_RING(&(iui_progress_ring_t){ .label = "Health", .value = app->doc6_prog, .tone = IUI_TONE_ACCENT });
-                            IUI_COL(&(iui_col_t){ .gap = iui_rem(0.45f), .fill = true }) {
+                            IUI_BOX(&(iui_box_t){
+                                .layout = { .dir = IUI_DIR_COL, .gap = iui_rem(0.45f), .w = iui_grow(1.0f), .min_w = iui_rem(6.5f) },
+                            }) {
                                 IUI_PROGRESS_BAR(&(iui_progress_t){ .label = "Coverage", .value = app->doc6_prog, .tone = IUI_TONE_SUCCESS, .w = iui_pct(100.0f) });
                                 IUI_SLIDER(&(iui_slider_t){ .label = "Value", .value = app->doc6_prog });
                             }

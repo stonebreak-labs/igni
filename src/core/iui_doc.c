@@ -1833,7 +1833,8 @@ static void iui_ed_ensure_slots(iui_ctx_t *ctx, iui_ed_rt_t *rt, uint32_t want) 
             li.pos     = IUI_POS_ABSOLUTE;
             li.dir     = IUI_DIR_ROW;
             li.align_items = IUI_CENTER;
-            li.width   = iui_pct(100.0f);
+            li.width   = iui_auto();
+            li.min_w   = iui_pct(100.0f);
             li.display = IUI_DISPLAY_NONE;
             iui_node_set_layout(ctx, sl->row_box, &li);
             iui_node_set_pointer_events(ctx, sl->row_box, IUI_PE_NONE);
@@ -1858,11 +1859,19 @@ static void iui_ed_ensure_slots(iui_ctx_t *ctx, iui_ed_rt_t *rt, uint32_t want) 
         iui_node_append(ctx, sl->row_box, sl->gutter_txt);
         iui_node_set_text_style(ctx, sl->gutter_txt, IUI_TYPE_CODE, IUI_TOK_FG_TERTIARY, iui_rgba(0, 0, 0, 0), false);
         iui_node_set_pointer_events(ctx, sl->gutter_txt, IUI_PE_NONE);
+        {
+            uint32_t gidx = 0u;
+            if (iui_node_resolve(ctx, sl->gutter_txt, &gidx)) ctx->nodes.layout_in[gidx].flex_shrink = 0.0f;
+        }
 
         sl->code_txt = iui_node_create(ctx, IUI_NODE_TEXT);
         iui_node_append(ctx, sl->row_box, sl->code_txt);
         iui_node_set_text_style(ctx, sl->code_txt, IUI_TYPE_CODE, IUI_TOK_FG_PRIMARY, iui_rgba(0, 0, 0, 0), false);
         iui_node_set_pointer_events(ctx, sl->code_txt, IUI_PE_NONE);
+        {
+            uint32_t cidx = 0u;
+            if (iui_node_resolve(ctx, sl->code_txt, &cidx)) ctx->nodes.layout_in[cidx].flex_shrink = 0.0f;
+        }
     }
     if (pushed) iui_scope_pop(ctx);
 }
@@ -1960,7 +1969,8 @@ static void iui_ed_sync(iui_ctx_t *ctx, iui_ed_rt_t *rt, bool scroll_to_caret) {
             rli->display = IUI_DISPLAY_FLEX;
             rli->inset_x = iui_px(0.0f);
             rli->inset_y = iui_px(pad_y + (float)line_i * line_h);
-            rli->width   = iui_pct(100.0f);
+            rli->width   = iui_auto();
+            rli->min_w   = iui_pct(100.0f);
             rli->height  = iui_px(line_h);
             iui_node_mark_dirty(ctx, sl->row_box, IUI_DIRTY_LAYOUT | IUI_DIRTY_PAINT);
         }

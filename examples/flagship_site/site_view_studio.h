@@ -175,11 +175,14 @@ static void studio_log_mount_row(iui_ctx_t *ctx, iui_node_t row_container, uint3
         IUI_BOX(&(iui_box_t){
             .layout = { .dir = IUI_DIR_ROW, .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER,
                         .gap = iui_rem(0.5f), .pad = iui_pad_xy_rem(0.65f, 0.20f),
-                        .w = iui_pct(100.0f), .h = iui_pct(100.0f) },
+                        .w = iui_auto(), .min_w = iui_pct(100.0f), .h = iui_pct(100.0f) },
             .style  = { .border_tok = IUI_TOK_BORDER_SUBTLE, .border_w = 1.0f },
             .role   = IUI_A11Y_ROLE_LISTITEM, .a11y_label = line,
         }) {
-            IUI_TEXT(line, &(iui_text_t){ .role = IUI_TYPE_CODE, .fg_tok = IUI_TOK_FG_PRIMARY });
+            iui_node_t lt = IUI_TEXT(line, &(iui_text_t){ .role = IUI_TYPE_CODE, .fg_tok = IUI_TOK_FG_PRIMARY });
+            iui_layout_in_t ltli = *iui_node_get_layout(ctx, lt);
+            ltli.flex_shrink = 0.0f;
+            iui_node_set_layout(ctx, lt, &ltli);
             IUI_BADGE(&(iui_badge_t){ .text = k_tags[k], .tone = tone });
         }
     }
@@ -243,70 +246,122 @@ static void studio_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
     static const char *const k_btabs[2] = { "100k Telemetry Log", "Frame Sparkline" };
 
     IUI_MOUNT(ctx, parent) {
-        IUI_BOX(&(iui_box_t){
-            .layout = { .dir = IUI_DIR_COL, .fill = true, .pad = iui_pad_xy_rem(0.75f, 0.55f), .gap = iui_rem(0.55f) },
-            .role   = IUI_A11Y_ROLE_REGION, .a11y_label = "Ignite Studio Mini-IDE",
-        }) {
-            /* Studio Action Bar */
-            IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.55f), .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER, .wrap = true, .w = iui_pct(100.0f) }) {
-                IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.45f), .align_y = IUI_CENTER, .wrap = true }) {
-                    IUI_ICON(IUI_ICON_TERMINAL, &(iui_icon_spec_t){ .size_rem = 1.1f, .fg_tok = IUI_TOK_ACCENT_FG });
-                    IUI_TEXT("Ignite Studio", &(iui_text_t){ .role = IUI_TYPE_H3, .fg_tok = IUI_TOK_FG_PRIMARY });
-                    IUI_BADGE(&(iui_badge_t){ .text_sig = app->studio_active_file, .tone = IUI_TONE_ACCENT });
-                }
-                IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.40f), .wrap = true }) {
-                    IUI_BUTTON(&(iui_btn_t){
-                        .label = "Run Build", .icon = IUI_ICON_PLAY,
-                        .variant = IUI_BTN_SOLID, .on_click = studio_on_run_build, .ud = app,
-                    });
-                    app->studio_menu_anchor = IUI_BUTTON(&(iui_btn_t){
-                        .label = "Actions", .icon = IUI_ICON_MENU,
-                        .variant = IUI_BTN_SURFACE, .on_click = studio_on_menu_btn, .ud = app,
-                    });
-                    IUI_BUTTON(&(iui_btn_t){
-                        .label = "Palette", .a11y_label = "Open Command Palette",
-                        .icon = IUI_ICON_SEARCH, .variant = IUI_BTN_GHOST,
-                        .on_click = studio_on_palette_btn, .ud = app,
-                    });
-                    IUI_BUTTON(&(iui_btn_t){
-                        .label = "Hints", .a11y_label = "Toggle Vimium Hints",
-                        .icon = IUI_ICON_ZAP, .variant = IUI_BTN_GHOST,
-                        .on_click = studio_on_hints_btn, .ud = app,
-                    });
-                    IUI_BUTTON(&(iui_btn_t){
-                        .label = "Inspect", .a11y_label = "Toggle Element Inspector",
-                        .icon = IUI_ICON_EYE, .variant = IUI_BTN_GHOST,
-                        .on_click = studio_on_inspector_btn, .ud = app,
-                    });
-                }
-            }
-
-            if (compact) {
-                /* Compact mobile/narrow stacking layout: 0 horizontal overflow! */
-                IUI_SCROLL(&(iui_scroll_t){ .scroll_y = true, .fill = true, .pad = iui_pad_trbl_rem(0.25f, 0.75f, 1.0f, 0.0f) }) {
-                    IUI_COL(&(iui_col_t){ .gap = iui_rem(0.75f), .w = iui_pct(100.0f) }) {
-                        IUI_CARD(&(iui_card_t){ .title = "Project Files", .badge = "5 C11", .elev = IUI_ELEV_1 }) {
-                            IUI_TREE(&(iui_tree_t){
-                                .items = app->studio_tree_items, .count = 8u,
-                                .selected_id = app->studio_tree_sel, .h = iui_rem(10.0f),
-                                .w = iui_pct(100.0f), .a11y_label = "Project file tree",
-                                .on_activate = studio_on_tree_activate, .ud = app,
-                            });
+        if (compact) {
+            /* Compact mobile/narrow stacking layout: single unified vertical scroll so
+             * action bar + cards + status bar NEVER starve 310x620 @ 20px font! */
+            IUI_SCROLL(&(iui_scroll_t){
+                .scroll_y = true, .fill = true,
+                .pad = iui_pad_trbl_rem(0.55f, 0.75f, 1.0f, 0.55f),
+            }) {
+                IUI_COL(&(iui_col_t){ .gap = iui_rem(0.65f), .w = iui_pct(100.0f) }) {
+                    IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.45f), .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER, .wrap = true, .w = iui_pct(100.0f) }) {
+                        IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.40f), .align_y = IUI_CENTER, .wrap = true }) {
+                            IUI_ICON(IUI_ICON_TERMINAL, &(iui_icon_spec_t){ .size_rem = 1.05f, .fg_tok = IUI_TOK_ACCENT_FG });
+                            IUI_TEXT("Ignite Studio", &(iui_text_t){ .role = IUI_TYPE_H3, .fg_tok = IUI_TOK_FG_PRIMARY });
+                            IUI_BADGE(&(iui_badge_t){ .text_sig = app->studio_active_file, .tone = IUI_TONE_ACCENT });
                         }
-                        IUI_CARD(&(iui_card_t){ .title = "C11 Editor", .badge = "Gap Buffer", .elev = IUI_ELEV_1 }) {
-                            IUI_CODE_EDITOR(&(iui_editor_t){
-                                .doc = app->studio_doc, .lang = IUI_LANG_C11, .line_numbers = true,
-                                .w = iui_pct(100.0f), .h = iui_rem(13.0f), .a11y_label = "Studio C11 code editor",
+                        IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.35f), .wrap = true }) {
+                            IUI_BUTTON(&(iui_btn_t){
+                                .label = "Run Build", .icon = IUI_ICON_PLAY,
+                                .variant = IUI_BTN_SOLID, .on_click = studio_on_run_build, .ud = app,
                             });
-                        }
-                        IUI_CARD(&(iui_card_t){ .title = "100k Telemetry Log", .badge = "O(visible)", .elev = IUI_ELEV_1 }) {
-                            IUI_BOX(&(iui_box_t){ .layout = { .w = iui_pct(100.0f), .h = iui_rem(10.0f) } }) {
-                                studio_mount_logs_panel(ctx, iui_builder_parent(ctx), app);
-                            }
+                            app->studio_menu_anchor = IUI_BUTTON(&(iui_btn_t){
+                                .label = "Actions", .icon = IUI_ICON_MENU,
+                                .variant = IUI_BTN_SURFACE, .on_click = studio_on_menu_btn, .ud = app,
+                            });
+                            IUI_BUTTON(&(iui_btn_t){
+                                .label = "Palette", .a11y_label = "Open Command Palette",
+                                .icon = IUI_ICON_SEARCH, .variant = IUI_BTN_GHOST,
+                                .on_click = studio_on_palette_btn, .ud = app,
+                            });
+                            IUI_BUTTON(&(iui_btn_t){
+                                .label = "Hints", .a11y_label = "Toggle Vimium Hints",
+                                .icon = IUI_ICON_ZAP, .variant = IUI_BTN_GHOST,
+                                .on_click = studio_on_hints_btn, .ud = app,
+                            });
+                            IUI_BUTTON(&(iui_btn_t){
+                                .label = "Inspect", .a11y_label = "Toggle Element Inspector",
+                                .icon = IUI_ICON_EYE, .variant = IUI_BTN_GHOST,
+                                .on_click = studio_on_inspector_btn, .ud = app,
+                            });
                         }
                     }
+                    IUI_CARD(&(iui_card_t){ .title = "Project Files", .badge = "5 C11", .elev = IUI_ELEV_1 }) {
+                        IUI_TREE(&(iui_tree_t){
+                            .items = app->studio_tree_items, .count = 8u,
+                            .selected_id = app->studio_tree_sel, .h = iui_rem(10.0f),
+                            .w = iui_pct(100.0f), .a11y_label = "Project file tree",
+                            .on_activate = studio_on_tree_activate, .ud = app,
+                        });
+                    }
+                    IUI_CARD(&(iui_card_t){ .title = "C11 Editor", .badge = "Gap Buffer", .elev = IUI_ELEV_1 }) {
+                        IUI_CODE_EDITOR(&(iui_editor_t){
+                            .doc = app->studio_doc, .lang = IUI_LANG_C11, .line_numbers = true,
+                            .w = iui_pct(100.0f), .h = iui_rem(13.0f), .a11y_label = "Studio C11 code editor",
+                        });
+                    }
+                    IUI_CARD(&(iui_card_t){ .title = "100k Telemetry Log", .badge = "O(visible)", .elev = IUI_ELEV_1 }) {
+                        IUI_BOX(&(iui_box_t){ .layout = { .w = iui_pct(100.0f), .h = iui_rem(10.0f) } }) {
+                            studio_mount_logs_panel(ctx, iui_builder_parent(ctx), app);
+                        }
+                    }
+                    IUI_BOX(&(iui_box_t){
+                        .layout = { .dir = IUI_DIR_ROW, .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER,
+                                    .pad = iui_pad_xy_rem(0.75f, 0.35f), .w = iui_pct(100.0f) },
+                        .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_BORDER_SUBTLE,
+                                    .border_w = 1.0f, .radius_rem = 0.45f },
+                    }) {
+                        IUI_TEXT_BIND(app->studio_status_txt,
+                                      &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .monospace = true, .wrap = true });
+                    }
                 }
-            } else {
+            }
+        } else {
+            IUI_BOX(&(iui_box_t){
+                .layout = { .dir = IUI_DIR_COL, .fill = true, .pad = iui_pad_xy_rem(0.75f, 0.55f), .gap = iui_rem(0.55f) },
+                .role   = IUI_A11Y_ROLE_REGION, .a11y_label = "Ignite Studio Mini-IDE",
+            }) {
+                /* Studio Action Bar (flex_shrink = 0 so it never gets squished on short windows) */
+                iui_node_t act_bar = IUI_NODE_NULL;
+                IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.55f), .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER, .wrap = true, .w = iui_pct(100.0f) }) {
+                    act_bar = iui_builder_parent(ctx);
+                    IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.45f), .align_y = IUI_CENTER, .wrap = true }) {
+                        IUI_ICON(IUI_ICON_TERMINAL, &(iui_icon_spec_t){ .size_rem = 1.1f, .fg_tok = IUI_TOK_ACCENT_FG });
+                        IUI_TEXT("Ignite Studio", &(iui_text_t){ .role = IUI_TYPE_H3, .fg_tok = IUI_TOK_FG_PRIMARY });
+                        IUI_BADGE(&(iui_badge_t){ .text_sig = app->studio_active_file, .tone = IUI_TONE_ACCENT });
+                    }
+                    IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.40f), .wrap = true }) {
+                        IUI_BUTTON(&(iui_btn_t){
+                            .label = "Run Build", .icon = IUI_ICON_PLAY,
+                            .variant = IUI_BTN_SOLID, .on_click = studio_on_run_build, .ud = app,
+                        });
+                        app->studio_menu_anchor = IUI_BUTTON(&(iui_btn_t){
+                            .label = "Actions", .icon = IUI_ICON_MENU,
+                            .variant = IUI_BTN_SURFACE, .on_click = studio_on_menu_btn, .ud = app,
+                        });
+                        IUI_BUTTON(&(iui_btn_t){
+                            .label = "Palette", .a11y_label = "Open Command Palette",
+                            .icon = IUI_ICON_SEARCH, .variant = IUI_BTN_GHOST,
+                            .on_click = studio_on_palette_btn, .ud = app,
+                        });
+                        IUI_BUTTON(&(iui_btn_t){
+                            .label = "Hints", .a11y_label = "Toggle Vimium Hints",
+                            .icon = IUI_ICON_ZAP, .variant = IUI_BTN_GHOST,
+                            .on_click = studio_on_hints_btn, .ud = app,
+                        });
+                        IUI_BUTTON(&(iui_btn_t){
+                            .label = "Inspect", .a11y_label = "Toggle Element Inspector",
+                            .icon = IUI_ICON_EYE, .variant = IUI_BTN_GHOST,
+                            .on_click = studio_on_inspector_btn, .ud = app,
+                        });
+                    }
+                }
+                if (!iui_node_is_null(act_bar)) {
+                    iui_layout_in_t ali = *iui_node_get_layout(ctx, act_bar);
+                    ali.flex_shrink = 0.0f;
+                    iui_node_set_layout(ctx, act_bar, &ali);
+                }
+
                 /* Desktop Multi-Pane IDE: Outer H-Split (Sidebar | Right Workspace), Right V-Split (Editor / Telemetry) */
                 iui_split_nodes_t hsp = iui_build_split_pane(ctx, &(iui_split_pane_t){
                     .vertical = false, .ratio = app->studio_h_split,
@@ -314,28 +369,32 @@ static void studio_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                     .fill = true, .w = iui_pct(100.0f), .a11y_label = "Studio sidebar split",
                 });
 
-                /* Left Sidebar: Project Tree + DnD Pipeline Queue */
+                /* Left Sidebar: Scrollable Project Tree + DnD Pipeline Queue (0 crush at 20px font!) */
                 IUI_INTO(hsp.pane_a) {
                     IUI_BOX(&(iui_box_t){
-                        .layout = { .dir = IUI_DIR_COL, .fill = true, .pad = iui_pad_rem(0.65f), .gap = iui_rem(0.65f) },
+                        .layout = { .dir = IUI_DIR_COL, .fill = true, .pad = iui_pad_rem(0.55f) },
                         .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_BORDER_SUBTLE,
                                     .border_w = 1.0f, .radius_rem = 0.60f },
                     }) {
-                        IUI_TEXT("WORKSPACE", &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY });
-                        iui_node_t tr = IUI_TREE(&(iui_tree_t){
-                            .items = app->studio_tree_items, .count = 8u,
-                            .selected_id = app->studio_tree_sel, .fill = true,
-                            .w = iui_pct(100.0f), .a11y_label = "Project file tree",
-                            .on_activate = studio_on_tree_activate, .ud = app,
-                        });
-                        iui_node_on(ctx, tr, IUI_EV_POINTER_DOWN, false, studio_on_right_click, app);
+                        IUI_SCROLL(&(iui_scroll_t){ .scroll_y = true, .fill = true, .pad = iui_pad_trbl_rem(0.10f, 0.55f, 0.25f, 0.05f) }) {
+                            IUI_COL(&(iui_col_t){ .gap = iui_rem(0.60f), .w = iui_pct(100.0f) }) {
+                                IUI_TEXT("WORKSPACE", &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY });
+                                iui_node_t tr = IUI_TREE(&(iui_tree_t){
+                                    .items = app->studio_tree_items, .count = 8u,
+                                    .selected_id = app->studio_tree_sel, .h = iui_rem(11.5f),
+                                    .w = iui_pct(100.0f), .a11y_label = "Project file tree",
+                                    .on_activate = studio_on_tree_activate, .ud = app,
+                                });
+                                iui_node_on(ctx, tr, IUI_EV_POINTER_DOWN, false, studio_on_right_click, app);
 
-                        IUI_TEXT("BUILD PIPELINE (DRAG)", &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY });
-                        IUI_DND_LIST(&(iui_dnd_list_t){
-                            .items = app->studio_pipeline, .count = 4u,
-                            .w = iui_pct(100.0f), .a11y_label = "Build pipeline queue",
-                            .on_reorder = studio_on_dnd_reorder, .ud = app,
-                        });
+                                IUI_TEXT("BUILD PIPELINE (DRAG)", &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY, .wrap = true });
+                                IUI_DND_LIST(&(iui_dnd_list_t){
+                                    .items = app->studio_pipeline, .count = 4u,
+                                    .w = iui_pct(100.0f), .a11y_label = "Build pipeline queue",
+                                    .on_reorder = studio_on_dnd_reorder, .ud = app,
+                                });
+                            }
+                        }
                     }
                 }
 
@@ -375,17 +434,24 @@ static void studio_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                         }
                     }
                 }
-            }
 
-            /* Compact Studio Status Bar */
-            IUI_BOX(&(iui_box_t){
-                .layout = { .dir = IUI_DIR_ROW, .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER,
-                            .pad = iui_pad_xy_rem(0.75f, 0.30f), .w = iui_pct(100.0f) },
-                .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_BORDER_SUBTLE,
-                            .border_w = 1.0f, .radius_rem = 0.45f },
-            }) {
-                IUI_TEXT_BIND(app->studio_status_txt,
-                              &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .monospace = true, .wrap = true });
+                /* Compact Studio Status Bar (flex_shrink = 0 so wrapped status never clips) */
+                iui_node_t st_bar = IUI_NODE_NULL;
+                IUI_BOX(&(iui_box_t){
+                    .layout = { .dir = IUI_DIR_ROW, .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER,
+                                .pad = iui_pad_xy_rem(0.75f, 0.30f), .w = iui_pct(100.0f) },
+                    .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_BORDER_SUBTLE,
+                                .border_w = 1.0f, .radius_rem = 0.45f },
+                }) {
+                    st_bar = iui_builder_parent(ctx);
+                    IUI_TEXT_BIND(app->studio_status_txt,
+                                  &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .monospace = true, .wrap = true });
+                }
+                if (!iui_node_is_null(st_bar)) {
+                    iui_layout_in_t sli = *iui_node_get_layout(ctx, st_bar);
+                    sli.flex_shrink = 0.0f;
+                    iui_node_set_layout(ctx, st_bar, &sli);
+                }
             }
         }
     }

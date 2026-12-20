@@ -94,14 +94,19 @@ iui_node_t iui_build_badge(iui_ctx_t *ctx, const iui_badge_t *spec) {
                     .border_w = 1.0f, .radius_rem = 0.75f },
     });
     if (iui_node_is_null(pill)) return pill;
+    uint32_t pidx = 0u;
+    if (iui_node_resolve(ctx, pill, &pidx)) ctx->nodes.layout_in[pidx].flex_shrink = 0.0f;
     iui_color_tok_t ftok = tone_fg_tok(tone);
     iui_builder_push(ctx, pill);
+    iui_node_t btxt = IUI_NODE_NULL;
     if (spec && !iui_sig_is_null(spec->text_sig)) {
-        iui_build_text_bind(ctx, spec->text_sig, &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = ftok });
+        btxt = iui_build_text_bind(ctx, spec->text_sig, &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = ftok });
     } else {
-        iui_build_text(ctx, (spec && spec->text) ? spec->text : "",
-                       &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = ftok });
+        btxt = iui_build_text(ctx, (spec && spec->text) ? spec->text : "",
+                              &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = ftok });
     }
+    uint32_t btidx = 0u;
+    if (iui_node_resolve(ctx, btxt, &btidx)) ctx->nodes.layout_in[btidx].flex_shrink = 0.0f;
     iui_builder_pop(ctx);
     ctx->build_last = pill;
     return pill;
@@ -288,12 +293,14 @@ iui_node_t iui_build_checkbox(iui_ctx_t *ctx, const iui_checkbox_t *spec) {
         .style  = { .bg_tok = IUI_TOK_SURFACE_ELEVATED, .border_tok = IUI_TOK_BORDER_STRONG,
                     .border_w = 1.5f, .radius_rem = 0.3f },
     });
+    uint32_t bidx_cb = 0u;
+    if (iui_node_resolve(ctx, box, &bidx_cb)) ctx->nodes.layout_in[bidx_cb].flex_shrink = 0.0f;
     iui_builder_push(ctx, box);
     iui_node_t ic = iui_build_icon(ctx, IUI_ICON_CHECK, &(iui_icon_spec_t){ .size_rem = 0.9f, .fg_tok = IUI_TOK_ACCENT_ON });
     iui_builder_pop(ctx);
 
     iui_builder_push(ctx, iui_build_col(ctx, &(iui_col_t){ .gap = iui_rem(0.1f) }));
-    iui_build_text(ctx, lbl, &(iui_text_t){ .role = IUI_TYPE_BODY, .fg_tok = IUI_TOK_FG_PRIMARY });
+    iui_build_text(ctx, lbl, &(iui_text_t){ .role = IUI_TYPE_BODY, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true });
     if (spec && spec->sublabel && spec->sublabel[0]) {
         iui_build_text(ctx, spec->sublabel, &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true });
     }
@@ -391,8 +398,11 @@ iui_node_t iui_build_switch(iui_ctx_t *ctx, const iui_switch_t *spec) {
     if (spec && spec->disabled) iui_a11y_set_states(ctx, row, IUI_A11Y_STATE_DISABLED, true);
 
     iui_builder_push(ctx, row);
-    iui_builder_push(ctx, iui_build_col(ctx, &(iui_col_t){ .gap = iui_rem(0.1f) }));
-    iui_build_text(ctx, lbl, &(iui_text_t){ .role = IUI_TYPE_BODY, .fg_tok = IUI_TOK_FG_PRIMARY });
+    iui_node_t lcol = iui_build_col(ctx, &(iui_col_t){ .gap = iui_rem(0.1f) });
+    uint32_t lcidx = 0u;
+    if (iui_node_resolve(ctx, lcol, &lcidx)) ctx->nodes.layout_in[lcidx].flex_grow = 1.0f;
+    iui_builder_push(ctx, lcol);
+    iui_build_text(ctx, lbl, &(iui_text_t){ .role = IUI_TYPE_BODY, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true });
     if (spec && spec->sublabel && spec->sublabel[0]) {
         iui_build_text(ctx, spec->sublabel, &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true });
     }
@@ -404,6 +414,8 @@ iui_node_t iui_build_switch(iui_ctx_t *ctx, const iui_switch_t *spec) {
         .style  = { .bg_tok = IUI_TOK_SURFACE_ELEVATED, .border_tok = IUI_TOK_BORDER_STRONG,
                     .border_w = 1.0f, .radius_rem = 0.8f },
     });
+    uint32_t tidx_sw = 0u;
+    if (iui_node_resolve(ctx, track, &tidx_sw)) ctx->nodes.layout_in[tidx_sw].flex_shrink = 0.0f;
     iui_builder_push(ctx, track);
     iui_node_t thumb = iui_build_box(ctx, &(iui_box_t){
         .layout = { .w = iui_rem(1.15f), .h = iui_rem(1.15f) },
@@ -1270,7 +1282,7 @@ iui_node_t iui_build_accordion(iui_ctx_t *ctx, const iui_accordion_t *spec) {
     iui_builder_push(ctx, card);
     iui_node_t hdr = iui_build_box(ctx, &(iui_box_t){
         .layout = { .dir = IUI_DIR_ROW, .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER,
-                    .gap = iui_rem(0.5f), .pad = iui_pad_xy_rem(0.85f, 0.55f),
+                    .wrap = true, .gap = iui_rem(0.5f), .pad = iui_pad_xy_rem(0.85f, 0.55f),
                     .w = iui_pct(100.0f), .min_h = iui_rem(2.4f) },
         .role   = IUI_A11Y_ROLE_BUTTON, .a11y_label = title,
     });
@@ -1282,7 +1294,7 @@ iui_node_t iui_build_accordion(iui_ctx_t *ctx, const iui_accordion_t *spec) {
     iui_node_t left = iui_build_row(ctx, &(iui_row_t){ .gap = iui_rem(0.45f), .align_y = IUI_CENTER });
     iui_builder_push(ctx, left);
     iui_node_t chev = iui_build_icon(ctx, IUI_ICON_CHEVRON_RIGHT, &(iui_icon_spec_t){ .size_rem = 0.95f, .fg_tok = IUI_TOK_FG_SECONDARY });
-    iui_build_text(ctx, title, &(iui_text_t){ .role = IUI_TYPE_H3, .fg_tok = IUI_TOK_FG_PRIMARY });
+    iui_build_text(ctx, title, &(iui_text_t){ .role = IUI_TYPE_H3, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true });
     iui_builder_pop(ctx);
     if (spec && spec->badge) {
         iui_build_badge(ctx, &(iui_badge_t){ .text = spec->badge, .tone = IUI_TONE_ACCENT });
@@ -1426,13 +1438,15 @@ iui_node_t iui_build_code_block(iui_ctx_t *ctx, const char *code, iui_lang_t lan
     rt->lang  = lang;
 
     iui_builder_push(ctx, box);
-    iui_node_t hdr = iui_build_row(ctx, &(iui_row_t){ .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER, .w = iui_pct(100.0f) });
+    iui_node_t hdr = iui_build_row(ctx, &(iui_row_t){ .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER, .gap = iui_rem(0.45f), .wrap = true, .w = iui_pct(100.0f) });
     iui_builder_push(ctx, hdr);
     iui_build_text(ctx, (lang == IUI_LANG_C11) ? "C11" : "TEXT",
                    &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY });
-    iui_build_button(ctx, &(iui_btn_t){
+    iui_node_t cbtn = iui_build_button(ctx, &(iui_btn_t){
         .label = "Copy", .icon = IUI_ICON_COPY, .variant = IUI_BTN_GHOST, .on_click = iui_cblk_copy, .ud = rt,
     });
+    uint32_t cbidx = 0u;
+    if (iui_node_resolve(ctx, cbtn, &cbidx)) ctx->nodes.layout_in[cbidx].flex_shrink = 0.0f;
     iui_builder_pop(ctx);
 
     iui_node_t sc = iui_build_box(ctx, &(iui_box_t){
@@ -1626,13 +1640,13 @@ iui_split_nodes_t iui_build_split_pane(iui_ctx_t *ctx, const iui_split_pane_t *s
 
 iui_node_t iui_build_kv_row(iui_ctx_t *ctx, const iui_kv_row_t *spec) {
     iui_node_t row = iui_build_row(ctx, &(iui_row_t){
-        .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER, .gap = iui_rem(0.75f),
-        .pad = iui_pad_xy_rem(0.25f, 0.25f), .w = iui_pct(100.0f),
+        .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER, .gap = iui_rem(0.55f),
+        .wrap = true, .pad = iui_pad_xy_rem(0.25f, 0.25f), .w = iui_pct(100.0f),
     });
     if (!spec || iui_node_is_null(row)) return row;
     iui_builder_push(ctx, row);
-    iui_build_text(ctx, spec->key ? spec->key : "", &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY });
-    iui_text_t vt = { .role = IUI_TYPE_BODY, .fg_tok = tone_fg_tok(spec->tone), .selectable = spec->selectable };
+    iui_build_text(ctx, spec->key ? spec->key : "", &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true });
+    iui_text_t vt = { .role = IUI_TYPE_BODY, .fg_tok = tone_fg_tok(spec->tone), .wrap = true, .selectable = spec->selectable };
     if (!iui_sig_is_null(spec->value_sig)) iui_build_text_bind(ctx, spec->value_sig, &vt);
     else                                   iui_build_text(ctx, spec->value ? spec->value : "", &vt);
     iui_builder_pop(ctx);
@@ -1774,6 +1788,13 @@ iui_node_t iui_build_table(iui_ctx_t *ctx, const iui_table_t *spec) {
         .a11y_label = (spec && spec->a11y_label) ? spec->a11y_label : "Data table",
     });
     if (!spec || spec->col_count == 0u || iui_node_is_null(tbl)) return tbl;
+    {
+        uint32_t tbl_idx = 0u;
+        if (iui_node_resolve(ctx, tbl, &tbl_idx)) {
+            ctx->nodes.layout_in[tbl_idx].scroll_x      = true;
+            ctx->nodes.layout_in[tbl_idx].clip_overflow = true;
+        }
+    }
 
     iui_table_rt_t *rt = (iui_table_rt_t *)iui_mem_calloc(&ctx->alloc, 1u, sizeof(iui_table_rt_t));
     if (!rt) return tbl;
@@ -1798,6 +1819,12 @@ iui_node_t iui_build_table(iui_ctx_t *ctx, const iui_table_t *spec) {
     }
 
     iui_builder_push(ctx, tbl);
+    /* Inner full-width or horizontally-scrollable table canvas so narrow viewports never crush columns */
+    iui_node_t inner = iui_build_box(ctx, &(iui_box_t){
+        .layout = { .dir = IUI_DIR_COL, .w = iui_pct(100.0f),
+                    .min_w = iui_rem((float)spec->col_count * 6.5f) },
+    });
+    iui_builder_push(ctx, inner);
     /* Header row */
     iui_node_t hrow = iui_build_box(ctx, &(iui_box_t){
         .layout = { .dir = IUI_DIR_ROW, .align_y = IUI_CENTER, .w = iui_pct(100.0f),
@@ -1862,7 +1889,7 @@ iui_node_t iui_build_table(iui_ctx_t *ctx, const iui_table_t *spec) {
             if (iui_node_resolve(ctx, cell, &cidx)) ctx->nodes.layout_in[cidx].flex_grow = w;
             iui_builder_push(ctx, cell);
             rt->cell_nodes[r * spec->col_count + c] = iui_build_text(ctx, "", &(iui_text_t){
-                .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_PRIMARY,
+                .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true,
             });
             iui_builder_pop(ctx);
         }
@@ -1879,6 +1906,7 @@ iui_node_t iui_build_table(iui_ctx_t *ctx, const iui_table_t *spec) {
             iui_node_on(ctx, dr, IUI_EV_KEY_DOWN, false, iui_table_row_key,   u);
         }
     }
+    iui_builder_pop(ctx);
     iui_builder_pop(ctx);
 
     iui_on_cleanup(ctx, iui_table_free, rt);
@@ -2053,6 +2081,7 @@ iui_vlist_nodes_t iui_build_vlist(iui_ctx_t *ctx, const iui_vlist_t *spec) {
     if (iui_node_is_null(out.scroll_box)) return out;
     uint32_t sidx = 0u;
     if (iui_node_resolve(ctx, out.scroll_box, &sidx)) {
+        ctx->nodes.layout_in[sidx].scroll_x      = true;
         ctx->nodes.layout_in[sidx].scroll_y      = true;
         ctx->nodes.layout_in[sidx].clip_overflow = true;
     }
@@ -2194,7 +2223,7 @@ static void tree_mount_row(iui_ctx_t *ctx, iui_node_t row_container, uint32_t in
         iui_node_t r = iui_build_box(ctx, &(iui_box_t){
             .layout = { .dir = IUI_DIR_ROW, .align_y = IUI_CENTER, .gap = iui_rem(0.4f),
                         .pad = iui_pad_trbl_rem(0.15f, 0.5f, 0.15f, 0.45f + (float)depth * 1.1f),
-                        .w = iui_pct(100.0f), .h = iui_pct(100.0f), .min_h = iui_rem(2.15f) },
+                        .w = iui_auto(), .min_w = iui_pct(100.0f), .h = iui_pct(100.0f), .min_h = iui_rem(2.15f) },
             .style  = { .bg_tok = sel ? IUI_TOK_SURFACE_TINTED : IUI_TOK_NONE, .radius_rem = 0.35f },
             .role   = IUI_A11Y_ROLE_TREEITEM, .a11y_label = it->label ? it->label : "Item",
         });
@@ -2228,7 +2257,9 @@ static void tree_mount_row(iui_ctx_t *ctx, iui_node_t row_container, uint32_t in
                 .size_rem = 0.95f, .fg_tok = it->has_children ? IUI_TOK_ACCENT_FG : IUI_TOK_FG_SECONDARY,
             });
         }
-        iui_build_text(ctx, it->label ? it->label : "", &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_PRIMARY });
+        iui_node_t tlbl = iui_build_text(ctx, it->label ? it->label : "", &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_PRIMARY });
+        uint32_t tlidx = 0u;
+        if (iui_node_resolve(ctx, tlbl, &tlidx)) ctx->nodes.layout_in[tlidx].flex_shrink = 0.0f;
         if (it->badge && it->badge[0]) {
             iui_build_spacer(ctx);
             iui_build_badge(ctx, &(iui_badge_t){ .text = it->badge, .tone = IUI_TONE_MUTED });
@@ -2309,6 +2340,7 @@ iui_node_t iui_build_tree(iui_ctx_t *ctx, const iui_tree_t *spec) {
     if (!spec || iui_node_is_null(box)) return box;
     uint32_t bidx = 0u;
     if (iui_node_resolve(ctx, box, &bidx)) {
+        ctx->nodes.layout_in[bidx].scroll_x      = true;
         ctx->nodes.layout_in[bidx].scroll_y      = true;
         ctx->nodes.layout_in[bidx].clip_overflow = true;
     }
@@ -2355,6 +2387,7 @@ typedef struct {
     uint32_t     count;
     int32_t      drag_from;
     int32_t      drag_over;
+    uint32_t     move_lid;
     void       (*on_reorder)(iui_ctx_t *ctx, uint32_t from_idx, uint32_t to_idx, void *ud);
     void        *ud;
 } iui_dnd_rt_t;
@@ -2368,6 +2401,7 @@ typedef struct {
 static void iui_dnd_cleanup(void *ud) {
     iui_dnd_rt_t *rt = (iui_dnd_rt_t *)ud;
     if (!rt) return;
+    if (rt->move_lid) iui_node_off(rt->ctx, rt->win_root, rt->move_lid);
     if (iui_node_is_alive(rt->ctx, rt->ghost)) iui_node_destroy(rt->ctx, rt->ghost);
     iui_alloc_t a = rt->alloc;
     iui_mem_free(&a, rt->rows);
@@ -2412,7 +2446,7 @@ static void iui_dnd_on_start(iui_ev_t *ev, void *ud) {
 
 static void iui_dnd_on_move_over(iui_ev_t *ev, void *ud) {
     iui_dnd_rt_t *rt = (iui_dnd_rt_t *)ud;
-    if (rt->drag_from < 0) return;
+    if (!rt || !iui_node_is_alive(ev->ctx, rt->list_box) || rt->drag_from < 0) return;
     uint32_t gidx = 0u;
     if (iui_node_resolve(ev->ctx, rt->ghost, &gidx)) {
         ev->ctx->nodes.layout_in[gidx].inset_x = iui_px(ev->x + 10.0f);
@@ -2536,7 +2570,7 @@ iui_node_t iui_build_dnd_list(iui_ctx_t *ctx, const iui_dnd_list_t *spec) {
         iui_a11y_set_states(ctx, r, IUI_A11Y_STATE_FOCUSABLE, true);
         iui_builder_push(ctx, r);
         iui_build_icon(ctx, IUI_ICON_MENU, &(iui_icon_spec_t){ .size_rem = 0.95f, .fg_tok = IUI_TOK_FG_SECONDARY });
-        rt->lbls[i] = iui_build_text(ctx, lbl, &(iui_text_t){ .role = IUI_TYPE_BODY, .fg_tok = IUI_TOK_FG_PRIMARY });
+        rt->lbls[i] = iui_build_text(ctx, lbl, &(iui_text_t){ .role = IUI_TYPE_BODY, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true });
         iui_builder_pop(ctx);
         rt->rows[i] = r;
 
@@ -2552,7 +2586,7 @@ iui_node_t iui_build_dnd_list(iui_ctx_t *ctx, const iui_dnd_list_t *spec) {
     }
     iui_builder_pop(ctx);
 
-    iui_node_on(ctx, wroot, IUI_EV_POINTER_MOVE, true, iui_dnd_on_move_over, rt);
+    rt->move_lid = iui_node_on(ctx, wroot, IUI_EV_POINTER_MOVE, true, iui_dnd_on_move_over, rt);
     iui_on_cleanup(ctx, iui_dnd_cleanup, rt);
     ctx->build_last = box;
     return box;
