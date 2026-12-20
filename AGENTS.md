@@ -1,5 +1,7 @@
 # Ignite UI (`libigniteui`) — Standalone Cross-Platform C11 UI Framework
 
+> **Docs Map:** Read [ROADMAP.md](ROADMAP.md) for active phase & priorities, [ISSUES.md](ISSUES.md) for open bugs and UX gaps from live review, [DESIGN-SYSTEM.md](DESIGN-SYSTEM.md) for tokens & responsive specs, [BACKEND-GUIDE.md](BACKEND-GUIDE.md) for platform/GPU backends, and [skills/ignite-ui-craft/SKILL.md](skills/ignite-ui-craft/SKILL.md) before any UI work. Chronological history lives in `git log`.
+
 **Ignite UI** is a lean, hardware-first, **OS- & compositor-agnostic** pure-C11 + Clay + analytical SDF Design System and UI framework under the **Ogre Linux Project** — engineered to compete with GPUI, Qt, and React in ergonomics, visual craft, responsiveness, WCAG 2.2 AA+ accessibility, and agent-native verification while shipping tiny native binaries (`0` external runtime VMs) and freestanding WebAssembly builds.
 
 ## Repository Architecture

@@ -36,6 +36,8 @@ python3 -m http.server -d site 8080
 
 ## Documentation
 
+- [ROADMAP.md](ROADMAP.md) — North star, active phase, completed milestones, and upcoming priorities.
+- [ISSUES.md](ISSUES.md) — Active known issues, UX gaps, and polish backlog from live review.
 - [DESIGN-SYSTEM.md](DESIGN-SYSTEM.md) — Semantic tokens, `rem` scale, WCAG contrast math, and responsive 5-regime contract.
 - [BACKEND-GUIDE.md](BACKEND-GUIDE.md) — How to write a new platform or GPU backend (Windows/macOS/SDL/Metal/D3D12/WebGPU).
 - [skills/ignite-ui-craft/SKILL.md](skills/ignite-ui-craft/SKILL.md) — Self-contained AI craft & accessibility engineering gate.
