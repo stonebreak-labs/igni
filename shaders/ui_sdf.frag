@@ -134,21 +134,38 @@ vec4 evalGradient(UiQuad q, float t) {
 
 void main() {
     UiQuad q = quads[v_idx];
-    if (v_frag_px.x < q.clip_rect.x || v_frag_px.y < q.clip_rect.y ||
-        v_frag_px.x > q.clip_rect.z || v_frag_px.y > q.clip_rect.w) {
+    if (v_frag_px.x < q.clip_rect.x - 1.0 || v_frag_px.y < q.clip_rect.y - 1.0 ||
+        v_frag_px.x > q.clip_rect.z + 1.0 || v_frag_px.y > q.clip_rect.w + 1.0) {
+        discard;
+    }
+
+    float clip_mask = 1.0;
+    float max_cr = max(max(q.extra0.x, q.extra0.y), max(q.extra0.z, q.extra0.w));
+    if (max_cr > 0.5) {
+        vec2 c_half = max((q.clip_rect.zw - q.clip_rect.xy) * 0.5, vec2(0.5));
+        vec2 c_pt   = v_frag_px - (q.clip_rect.xy + c_half);
+        float d_clip = sdRoundBox4(c_pt, c_half, q.extra0);
+        clip_mask = smoothstep(0.5, -0.5, d_clip);
+        if (clip_mask <= 0.001) discard;
+    } else if (v_frag_px.x < q.clip_rect.x || v_frag_px.y < q.clip_rect.y ||
+               v_frag_px.x > q.clip_rect.z || v_frag_px.y > q.clip_rect.w) {
         discard;
     }
 
     int kind = int(q.params.x + 0.5);
-    float opacity = clamp(q.xform_t.z, 0.0, 1.0);
+    float opacity = clamp(q.xform_t.z, 0.0, 1.0) * clip_mask;
 
     if (kind == 1) {
-        /* Gamma-correct linear-light FreeType2/HarfBuzz R8 glyph coverage */
+        /* Gamma-correct linear-light FreeType2/HarfBuzz R8 glyph coverage:
+         * Neutralize RGBA16F linear->sRGB fringe bloat on light-on-dark (1.42)
+         * and prevent dark-on-light thin-stem washout (0.78).
+         */
         float cov = texture(u_atlas, v_uv).r;
         if (cov <= 0.002) discard;
-        /* Subtle stem darkening on light-on-dark glyphs for uniform optical stroke weight */
         if (q.xform_t.w > 0.5) {
-            cov = pow(cov, 0.88);
+            cov = pow(cov, 1.42);
+        } else {
+            cov = pow(cov, 0.78);
         }
         float a = cov * q.fill_rgba.a * opacity;
         if (a <= 0.001) discard;
@@ -180,7 +197,7 @@ void main() {
     float px_local = inversesqrt(max(det, 1e-4));
     vec2 grad_d = vec2(dFdxFine(d), dFdyFine(d));
     float aa = clamp(length(grad_d), 0.85 * px_local, 1.15 * px_local);
-    float outer_cov = clamp(0.5 - d / aa, 0.0, 1.0);
+    float outer_cov = smoothstep(0.5 * aa, -0.5 * aa, d);
     if (outer_cov <= 0.001) discard;
 
     if (kind == 3) {
@@ -193,7 +210,7 @@ void main() {
         return;
     }
 
-    /* kind == 0: Rounded Rect (solid, linear gradient, or radial gradient) + analytical border */
+    /* kind == 0: Rounded Rect (solid, linear gradient, or radial gradient) + zero-halo border */
     int bg_kind = int(q.params.z + 0.5);
     vec4 fill_srgb = vec4(0.0);
     if (bg_kind == 1) {
@@ -210,24 +227,24 @@ void main() {
         fill_srgb = evalGradient(q, t);
     }
 
-    vec3 base_lin = srgbToLin(fill_srgb.rgb);
-    float base_a = fill_srgb.a * outer_cov * opacity;
-    vec3 base_pm = base_lin * base_a;
+    vec3 fill_lin = srgbToLin(fill_srgb.rgb);
+    float fill_a  = fill_srgb.a;
+    vec3 comb_pm  = fill_lin * fill_a;
+    float comb_a  = fill_a;
 
     float bw = q.params.y;
     if (bw > 0.01 && q.border_rgba.a > 0.001) {
-        float inner_cov = clamp(0.5 - (d + bw) / aa, 0.0, 1.0);
-        float stroke_cov = clamp(outer_cov - inner_cov, 0.0, 1.0);
-        float bdr_a = q.border_rgba.a * stroke_cov * opacity;
-        vec3 bdr_pm = srgbToLin(q.border_rgba.rgb) * bdr_a;
-
-        vec3 out_pm = bdr_pm + base_pm * (1.0 - bdr_a);
-        float out_a = bdr_a + base_a * (1.0 - bdr_a);
-        if (out_a <= 0.001) discard;
-        o_color = vec4(out_pm, out_a);
-        return;
+        /* Composite straight border over straight fill BEFORE outer silhouette mask -> 0 corner halo! */
+        float inner_cov = smoothstep(0.5 * aa, -0.5 * aa, d + bw);
+        float border_t  = clamp(1.0 - inner_cov, 0.0, 1.0);
+        float b_a       = q.border_rgba.a * border_t;
+        vec3  b_pm      = srgbToLin(q.border_rgba.rgb) * b_a;
+        comb_pm = b_pm + comb_pm * (1.0 - b_a);
+        comb_a  = b_a  + comb_a  * (1.0 - b_a);
     }
 
-    if (base_a <= 0.001) discard;
-    o_color = vec4(base_pm, base_a);
+    float mask = outer_cov * opacity;
+    float out_a = comb_a * mask;
+    if (out_a <= 0.001) discard;
+    o_color = vec4(comb_pm * mask, out_a);
 }

@@ -2130,12 +2130,9 @@ static void iui_ed_on_triple(iui_ev_t *ev, void *ud) {
     iui_doc_select_line_at(ev->ctx, rt->doc, pos);
 }
 
-static void iui_ed_on_wheel(iui_ev_t *ev, void *ud) {
+static void iui_ed_on_scroll(iui_ev_t *ev, void *ud) {
     iui_ed_rt_t *rt = (iui_ed_rt_t *)ud;
-    if (iui_scroll_by(ev->ctx, rt->scroll_box, ev->wheel_x, ev->wheel_y)) {
-        iui_ed_sync(ev->ctx, rt, false);
-        ev->prevent_default = true;
-    }
+    iui_ed_sync(ev->ctx, rt, false);
 }
 
 static void iui_ed_on_key(iui_ev_t *ev, void *ud) {
@@ -2179,7 +2176,8 @@ iui_node_t iui_build_code_editor(iui_ctx_t *ctx, const iui_editor_t *spec) {
         .layout = {
             .fill  = spec ? spec->fill : false,
             .w     = (spec && spec->w.unit != IUI_LEN_AUTO) ? spec->w : iui_pct(100.0f),
-            .h     = (spec && spec->h.unit != IUI_LEN_AUTO) ? spec->h : iui_rem(14.0f),
+            .h     = (spec && spec->h.unit != IUI_LEN_AUTO) ? spec->h
+                   : ((spec && spec->fill) ? iui_grow(1.0f) : iui_rem(14.0f)),
             .min_h = iui_rem(6.0f),
         },
         .style = {
@@ -2267,7 +2265,7 @@ iui_node_t iui_build_code_editor(iui_ctx_t *ctx, const iui_editor_t *spec) {
     iui_node_on(ctx, box, IUI_EV_POINTER_UP,   false, iui_ed_on_up,         rt);
     iui_node_on(ctx, box, IUI_EV_DBLCLICK,     false, iui_ed_on_dbl,        rt);
     iui_node_on(ctx, box, IUI_EV_TRIPLECLICK,  false, iui_ed_on_triple,     rt);
-    iui_node_on(ctx, box, IUI_EV_WHEEL,        false, iui_ed_on_wheel,      rt);
+    iui_node_on(ctx, box, IUI_EV_SCROLL,       false, iui_ed_on_scroll,     rt);
     iui_node_on(ctx, box, IUI_EV_KEY_DOWN,     false, iui_ed_on_key,        rt);
     iui_node_on(ctx, box, IUI_EV_TEXT_INPUT,   false, iui_ed_on_text,       rt);
     iui_node_on(ctx, box, IUI_EV_IME_PREEDIT,  false, iui_ed_on_ime,        rt);

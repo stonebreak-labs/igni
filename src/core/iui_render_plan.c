@@ -146,10 +146,22 @@ static void iui_compile_node(iui_ctx_t *ctx, uint32_t idx, iui_render_plan_t *pl
     if (!sh.enabled && st->elev != IUI_ELEV_0) {
         sh.enabled = true;
         sh.ox      = 0.0f;
-        sh.oy      = (float)st->elev * 3.0f;
-        sh.blur    = (float)st->elev * 8.0f + 4.0f;
-        sh.spread  = 0.0f;
-        sh.color   = iui_rgba(0.0f, 0.0f, 0.0f, ctx->tokens.is_dark ? 0.42f : 0.16f);
+        if (st->elev == IUI_ELEV_1) {
+            sh.oy     = 1.5f;
+            sh.blur   = 6.0f;
+            sh.spread = 0.0f;
+            sh.color  = iui_rgba(0.0f, 0.0f, 0.0f, ctx->tokens.is_dark ? 0.34f : 0.07f);
+        } else if (st->elev == IUI_ELEV_2) {
+            sh.oy     = 4.5f;
+            sh.blur   = 16.0f;
+            sh.spread = 0.0f;
+            sh.color  = iui_rgba(0.0f, 0.0f, 0.0f, ctx->tokens.is_dark ? 0.46f : 0.11f);
+        } else {
+            sh.oy     = 9.0f;
+            sh.blur   = 28.0f;
+            sh.spread = 0.0f;
+            sh.color  = iui_rgba(0.0f, 0.0f, 0.0f, ctx->tokens.is_dark ? 0.58f : 0.16f);
+        }
     }
     if (sh.enabled && lo->rect.w > 0.0f && lo->rect.h > 0.0f) {
         iui_render_cmd_t *sc = iui_plan_push_cmd(plan, IUI_CMD_SHADOW, h);
@@ -354,7 +366,10 @@ static void iui_compile_node(iui_ctx_t *ctx, uint32_t idx, iui_render_plan_t *pl
     bool push_clip = li->scroll_x || li->scroll_y || li->clip_overflow;
     if (push_clip) {
         iui_render_cmd_t *cp = iui_plan_push_cmd(plan, IUI_CMD_CLIP_PUSH, h);
-        if (cp) cp->rect = iui_rect_intersect(lo->clip_rect, lo->rect);
+        if (cp) {
+            cp->rect   = iui_rect_intersect(lo->clip_rect, lo->rect);
+            cp->radius = st->radius;
+        }
     }
 
     if (n->first_child[idx] != IUI_INVALID_IDX) {
@@ -382,6 +397,34 @@ static void iui_compile_node(iui_ctx_t *ctx, uint32_t idx, iui_render_plan_t *pl
 
     if (push_clip) {
         (void)iui_plan_push_cmd(plan, IUI_CMD_CLIP_POP, h);
+    }
+
+    /* 6b. Modern Unobtrusive Pill Scrollbars (Vertical & Horizontal when overflowing) */
+    if (li->scroll_y || li->scroll_x) {
+        for (int axis = 0; axis < 2; axis++) {
+            bool horiz = (axis == 1);
+            iui_rect_t track, thumb;
+            if (!iui_sb_compute_geom(ctx, idx, horiz, &track, &thumb)) continue;
+            bool is_drag  = iui_node_eq(ctx->sb_drag_node, h)  && (ctx->sb_drag_horiz  == horiz);
+            bool is_hover = iui_node_eq(ctx->sb_hover_node, h) && (ctx->sb_hover_horiz == horiz);
+            float pill_t  = (is_drag || is_hover) ? 6.5f : 4.5f;
+            float alpha   = is_drag ? 0.58f : (is_hover ? 0.42f : 0.22f);
+            iui_rect_t pill = thumb;
+            if (horiz) {
+                pill.y = thumb.y + (thumb.h - pill_t) * 0.5f;
+                pill.h = pill_t;
+            } else {
+                pill.x = thumb.x + (thumb.w - pill_t) * 0.5f;
+                pill.w = pill_t;
+            }
+            iui_render_cmd_t *sb = iui_plan_push_cmd(plan, IUI_CMD_RECT, h);
+            if (sb) {
+                sb->rect    = pill;
+                sb->radius  = iui_radii_all(pill_t * 0.5f);
+                sb->bg_kind = IUI_BG_SOLID;
+                sb->color   = iui_rgba_a(ctx->tokens.fg_primary, alpha);
+            }
+        }
     }
 
     /* 7. Automatic WCAG 2.4.7 2px Keyboard Focus Ring */

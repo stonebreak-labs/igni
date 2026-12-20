@@ -124,6 +124,13 @@ struct iui_wl_backend {
     iui_win_t                              kbd_win;
     float                                  ptr_x;
     float                                  ptr_y;
+    float                                  wheel_dx;
+    float                                  wheel_dy;
+    int32_t                                wheel_disc_x;
+    int32_t                                wheel_disc_y;
+    uint32_t                               wheel_source;
+    bool                                   wheel_has_source;
+    bool                                   wheel_has_pending;
     uint32_t                               ptr_enter_serial;
     uint32_t                               cur_cursor_shape;
 

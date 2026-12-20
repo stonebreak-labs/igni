@@ -29,7 +29,8 @@ typedef enum {
     IUI_EV_DRAG_MOVE,
     IUI_EV_DRAG_OVER,
     IUI_EV_DROP,
-    IUI_EV_DRAG_END
+    IUI_EV_DRAG_END,
+    IUI_EV_SCROLL
 } iui_ev_type_t;
 
 typedef enum {
@@ -119,6 +120,8 @@ void iui_input_pointer_move(iui_ctx_t *ctx, iui_win_t win, float x, float y, uin
 void iui_input_pointer_down(iui_ctx_t *ctx, iui_win_t win, float x, float y, uint8_t button, uint64_t time_ms);
 void iui_input_pointer_up(iui_ctx_t *ctx, iui_win_t win, float x, float y, uint8_t button, uint64_t time_ms);
 void iui_input_wheel(iui_ctx_t *ctx, iui_win_t win, float x, float y, float wx, float wy, uint64_t time_ms);
+void iui_input_wheel_ex(iui_ctx_t *ctx, iui_win_t win, float x, float y, float wx, float wy,
+                        bool smooth, uint64_t time_ms);
 void iui_input_key(iui_ctx_t *ctx, iui_win_t win, uint32_t key, uint32_t mods, bool pressed, uint64_t time_ms);
 void iui_input_text(iui_ctx_t *ctx, iui_win_t win, const char *utf8_text, uint64_t time_ms);
 void iui_input_ime_preedit(iui_ctx_t *ctx, iui_win_t win, const char *utf8_preedit,

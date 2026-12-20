@@ -194,9 +194,9 @@ static bool vk_create_buf(iui_vk_t *v, VkDeviceSize sz, VkBufferUsageFlags usage
     return true;
 }
 
-static bool vk_create_img2d(iui_vk_t *v, uint32_t w, uint32_t h, VkFormat fmt,
-                            VkImageUsageFlags usage, VkImage *out_img,
-                            VkDeviceMemory *out_mem, VkImageView *out_view) {
+static bool vk_create_img2d_ms(iui_vk_t *v, uint32_t w, uint32_t h, VkFormat fmt,
+                               VkSampleCountFlagBits samples, VkImageUsageFlags usage,
+                               VkImage *out_img, VkDeviceMemory *out_mem, VkImageView *out_view) {
     VkImageCreateInfo ii = {
         .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
         .imageType = VK_IMAGE_TYPE_2D,
@@ -204,7 +204,7 @@ static bool vk_create_img2d(iui_vk_t *v, uint32_t w, uint32_t h, VkFormat fmt,
         .extent = { w > 0u ? w : 1u, h > 0u ? h : 1u, 1u },
         .mipLevels = 1u,
         .arrayLayers = 1u,
-        .samples = VK_SAMPLE_COUNT_1_BIT,
+        .samples = samples,
         .tiling = VK_IMAGE_TILING_OPTIMAL,
         .usage = usage,
         .sharingMode = VK_SHARING_MODE_EXCLUSIVE,
@@ -231,6 +231,12 @@ static bool vk_create_img2d(iui_vk_t *v, uint32_t w, uint32_t h, VkFormat fmt,
         .subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0u, 1u, 0u, 1u },
     };
     return vkCreateImageView(v->device, &vi, NULL, out_view) == VK_SUCCESS;
+}
+
+static bool vk_create_img2d(iui_vk_t *v, uint32_t w, uint32_t h, VkFormat fmt,
+                            VkImageUsageFlags usage, VkImage *out_img,
+                            VkDeviceMemory *out_mem, VkImageView *out_view) {
+    return vk_create_img2d_ms(v, w, h, fmt, VK_SAMPLE_COUNT_1_BIT, usage, out_img, out_mem, out_view);
 }
 
 static VkShaderModule vk_shader_mod(VkDevice dev, const uint32_t *words, size_t byte_len) {
@@ -302,12 +308,70 @@ static VkRenderPass vk_make_rp(VkDevice dev, VkFormat fmt, VkAttachmentLoadOp lo
     return rp;
 }
 
-static VkFramebuffer vk_make_fb(VkDevice dev, VkRenderPass rp, VkImageView view, uint32_t w, uint32_t h) {
+static VkRenderPass vk_make_rp_msaa(VkDevice dev, VkFormat fmt, VkSampleCountFlagBits samples,
+                                    VkAttachmentLoadOp load_op, VkImageLayout init_l, VkImageLayout final_l) {
+    if (samples == VK_SAMPLE_COUNT_1_BIT) {
+        return vk_make_rp(dev, fmt, load_op, init_l, final_l);
+    }
+    VkAttachmentDescription atts[2] = {
+        {
+            .format = fmt,
+            .samples = samples,
+            .loadOp = load_op,
+            .storeOp = VK_ATTACHMENT_STORE_OP_STORE,
+            .stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE,
+            .stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE,
+            .initialLayout = init_l,
+            .finalLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+        },
+        {
+            .format = fmt,
+            .samples = VK_SAMPLE_COUNT_1_BIT,
+            .loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE,
+            .storeOp = VK_ATTACHMENT_STORE_OP_STORE,
+            .stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE,
+            .stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE,
+            .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED,
+            .finalLayout = final_l,
+        },
+    };
+    VkAttachmentReference col_ref = { 0u, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL };
+    VkAttachmentReference res_ref = { 1u, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL };
+    VkSubpassDescription sub = {
+        .pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS,
+        .colorAttachmentCount = 1u,
+        .pColorAttachments = &col_ref,
+        .pResolveAttachments = &res_ref,
+    };
+    VkSubpassDependency dep = {
+        .srcSubpass = VK_SUBPASS_EXTERNAL,
+        .dstSubpass = 0u,
+        .srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+        .dstStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+        .srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_SHADER_READ_BIT,
+        .dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_SHADER_READ_BIT,
+    };
+    VkRenderPassCreateInfo rpi = {
+        .sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO,
+        .attachmentCount = 2u,
+        .pAttachments = atts,
+        .subpassCount = 1u,
+        .pSubpasses = &sub,
+        .dependencyCount = 1u,
+        .pDependencies = &dep,
+    };
+    VkRenderPass rp = VK_NULL_HANDLE;
+    vkCreateRenderPass(dev, &rpi, NULL, &rp);
+    return rp;
+}
+
+static VkFramebuffer vk_make_fb_views(VkDevice dev, VkRenderPass rp, const VkImageView *views,
+                                      uint32_t view_count, uint32_t w, uint32_t h) {
     VkFramebufferCreateInfo fbi = {
         .sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO,
         .renderPass = rp,
-        .attachmentCount = 1u,
-        .pAttachments = &view,
+        .attachmentCount = view_count,
+        .pAttachments = views,
         .width = w > 0u ? w : 1u,
         .height = h > 0u ? h : 1u,
         .layers = 1u,
@@ -315,6 +379,10 @@ static VkFramebuffer vk_make_fb(VkDevice dev, VkRenderPass rp, VkImageView view,
     VkFramebuffer fb = VK_NULL_HANDLE;
     vkCreateFramebuffer(dev, &fbi, NULL, &fb);
     return fb;
+}
+
+static VkFramebuffer vk_make_fb(VkDevice dev, VkRenderPass rp, VkImageView view, uint32_t w, uint32_t h) {
+    return vk_make_fb_views(dev, rp, &view, 1u, w, h);
 }
 
 /* ==================== Device & Pipeline Initialization ==================== */
@@ -422,12 +490,22 @@ bool iui_vk_init_device(iui_vk_t *v, bool need_wayland_surface, const char *app_
         return false;
     }
 
+    /* Query hardware 4x MSAA support for crisp vector/icon/ring rasterization */
+    {
+        VkPhysicalDeviceProperties pprops;
+        vkGetPhysicalDeviceProperties(v->phys, &pprops);
+        VkSampleCountFlags cnts = pprops.limits.framebufferColorSampleCounts;
+        v->scene_samples = (cnts & VK_SAMPLE_COUNT_4_BIT) ? VK_SAMPLE_COUNT_4_BIT : VK_SAMPLE_COUNT_1_BIT;
+    }
+
     /* Render passes */
     v->swap_fmt        = VK_FORMAT_B8G8R8A8_UNORM;
-    v->rp_scene_clear  = vk_make_rp(v->device, VK_FORMAT_R16G16B16A16_SFLOAT, VK_ATTACHMENT_LOAD_OP_CLEAR,
-                                    VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
-    v->rp_scene_load   = vk_make_rp(v->device, VK_FORMAT_R16G16B16A16_SFLOAT, VK_ATTACHMENT_LOAD_OP_LOAD,
-                                    VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+    v->rp_scene_clear  = vk_make_rp_msaa(v->device, VK_FORMAT_R16G16B16A16_SFLOAT, v->scene_samples,
+                                         VK_ATTACHMENT_LOAD_OP_CLEAR,
+                                         VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+    v->rp_scene_load   = vk_make_rp_msaa(v->device, VK_FORMAT_R16G16B16A16_SFLOAT, v->scene_samples,
+                                         VK_ATTACHMENT_LOAD_OP_LOAD,
+                                         VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
     v->rp_blur         = vk_make_rp(v->device, VK_FORMAT_R16G16B16A16_SFLOAT, VK_ATTACHMENT_LOAD_OP_DONT_CARE,
                                     VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
     v->rp_present_swap = vk_make_rp(v->device, v->swap_fmt, VK_ATTACHMENT_LOAD_OP_DONT_CARE,
@@ -524,9 +602,13 @@ bool iui_vk_init_device(iui_vk_t *v, bool need_wayland_surface, const char *app_
         .frontFace = VK_FRONT_FACE_CLOCKWISE,
         .lineWidth = 1.0f,
     };
-    VkPipelineMultisampleStateCreateInfo ms = {
+    VkPipelineMultisampleStateCreateInfo ms_1x = {
         .sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO,
         .rasterizationSamples = VK_SAMPLE_COUNT_1_BIT,
+    };
+    VkPipelineMultisampleStateCreateInfo ms_scene = {
+        .sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO,
+        .rasterizationSamples = v->scene_samples,
     };
     VkDynamicState dyn_states[2] = { VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR };
     VkPipelineDynamicStateCreateInfo dyn = {
@@ -572,7 +654,7 @@ bool iui_vk_init_device(iui_vk_t *v, bool need_wayland_surface, const char *app_
         .sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO,
         .stageCount = 2u, .pStages = sdf_stages,
         .pVertexInputState = &vi_empty, .pInputAssemblyState = &ia,
-        .pViewportState = &vp_st, .pRasterizationState = &rs, .pMultisampleState = &ms,
+        .pViewportState = &vp_st, .pRasterizationState = &rs, .pMultisampleState = &ms_scene,
         .pColorBlendState = &cb_premul, .pDynamicState = &dyn,
         .layout = v->sdf_pl, .renderPass = v->rp_scene_clear,
     };
@@ -614,6 +696,7 @@ bool iui_vk_init_device(iui_vk_t *v, bool need_wayland_surface, const char *app_
     };
     gpi.pStages = bl_stages;
     gpi.pVertexInputState = &vi_empty;
+    gpi.pMultisampleState = &ms_1x;
     gpi.pColorBlendState = &cb_none;
     gpi.layout = v->blur_pl;
     gpi.renderPass = v->rp_blur;
@@ -660,10 +743,13 @@ void iui_vk_set_text_atlas(iui_vk_t *v, iui_text_atlas_t *atlas) {
 
 static void surf_destroy_postfx(iui_vk_t *v, iui_vk_surf_t *s) {
     if (!v || !v->device || !s) return;
-    if (s->scene_fb)   { vkDestroyFramebuffer(v->device, s->scene_fb, NULL);   s->scene_fb = VK_NULL_HANDLE; }
-    if (s->scene_view) { vkDestroyImageView(v->device, s->scene_view, NULL);   s->scene_view = VK_NULL_HANDLE; }
-    if (s->scene_img)  { vkDestroyImage(v->device, s->scene_img, NULL);        s->scene_img = VK_NULL_HANDLE; }
-    if (s->scene_mem)  { vkFreeMemory(v->device, s->scene_mem, NULL);          s->scene_mem = VK_NULL_HANDLE; }
+    if (s->scene_fb)        { vkDestroyFramebuffer(v->device, s->scene_fb, NULL);        s->scene_fb = VK_NULL_HANDLE; }
+    if (s->scene_msaa_view) { vkDestroyImageView(v->device, s->scene_msaa_view, NULL);   s->scene_msaa_view = VK_NULL_HANDLE; }
+    if (s->scene_msaa_img)  { vkDestroyImage(v->device, s->scene_msaa_img, NULL);        s->scene_msaa_img = VK_NULL_HANDLE; }
+    if (s->scene_msaa_mem)  { vkFreeMemory(v->device, s->scene_msaa_mem, NULL);          s->scene_msaa_mem = VK_NULL_HANDLE; }
+    if (s->scene_view)      { vkDestroyImageView(v->device, s->scene_view, NULL);        s->scene_view = VK_NULL_HANDLE; }
+    if (s->scene_img)       { vkDestroyImage(v->device, s->scene_img, NULL);             s->scene_img = VK_NULL_HANDLE; }
+    if (s->scene_mem)       { vkFreeMemory(v->device, s->scene_mem, NULL);               s->scene_mem = VK_NULL_HANDLE; }
 
     if (s->half_fb)    { vkDestroyFramebuffer(v->device, s->half_fb, NULL);    s->half_fb = VK_NULL_HANDLE; }
     if (s->half_view)  { vkDestroyImageView(v->device, s->half_view, NULL);    s->half_view = VK_NULL_HANDLE; }
@@ -737,7 +823,17 @@ static bool surf_create_postfx(iui_vk_t *v, iui_vk_surf_t *s, uint32_t w, uint32
         return false;
     }
 
-    s->scene_fb   = vk_make_fb(v->device, v->rp_scene_clear, s->scene_view,   s->width,     s->height);
+    if (v->scene_samples > VK_SAMPLE_COUNT_1_BIT) {
+        if (!vk_create_img2d_ms(v, s->width, s->height, VK_FORMAT_R16G16B16A16_SFLOAT,
+                                v->scene_samples, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT,
+                                &s->scene_msaa_img, &s->scene_msaa_mem, &s->scene_msaa_view)) {
+            return false;
+        }
+        VkImageView views[2] = { s->scene_msaa_view, s->scene_view };
+        s->scene_fb = vk_make_fb_views(v->device, v->rp_scene_clear, views, 2u, s->width, s->height);
+    } else {
+        s->scene_fb = vk_make_fb(v->device, v->rp_scene_clear, s->scene_view, s->width, s->height);
+    }
     s->half_fb    = vk_make_fb(v->device, v->rp_blur,        s->half_view,    s->half_w,    s->half_h);
     s->quarter_fb = vk_make_fb(v->device, v->rp_blur,        s->quarter_view, s->quarter_w, s->quarter_h);
 
@@ -980,6 +1076,7 @@ static void vk_push_quad(iui_vk_t *v, const iui_gpu_quad_t *q) {
     if (v->quad_count >= IUI_VK_MAX_QUADS) return;
     uint32_t qi = v->quad_count++;
     v->quad_map[qi] = *q;
+    memcpy(v->quad_map[qi].extra0, v->cur_clip_radii, sizeof(v->cur_clip_radii));
     if (v->op_count > 0u && v->ops[v->op_count - 1u].kind == IUI_VK_OP_QUADS &&
         v->ops[v->op_count - 1u].first + v->ops[v->op_count - 1u].count == qi) {
         v->ops[v->op_count - 1u].count++;
@@ -1005,6 +1102,7 @@ static void vk_emit_shaped_run(iui_vk_t *v, iui_text_atlas_t *atlas,
     uint16_t phys_px = (uint16_t)lroundf(logical_px * scale);
     if (phys_px < 8u) phys_px = 8u;
     if (phys_px > 128u) phys_px = 128u;
+    atlas->measure_dpi_scale = scale;
     iui_text_atlas_set_size(atlas, slot, phys_px);
 
     hb_buffer_clear_contents(atlas->hb_buf);
@@ -1221,9 +1319,12 @@ static void vk_flatten_render_plan(iui_vk_t *v, const iui_render_plan_t *plan,
     }
 
     float clip_stack[32][4];
+    float clip_rad_stack[32][4];
     int   clip_sp = 0;
     clip_stack[0][0] = 0.0f; clip_stack[0][1] = 0.0f;
     clip_stack[0][2] = (float)phys_w; clip_stack[0][3] = (float)phys_h;
+    memset(clip_rad_stack[0], 0, sizeof(clip_rad_stack[0]));
+    memset(v->cur_clip_radii, 0, sizeof(v->cur_clip_radii));
 
     vk_mat2d_t mat_stack[32];
     float      op_stack[32];
@@ -1234,6 +1335,7 @@ static void vk_flatten_render_plan(iui_vk_t *v, const iui_render_plan_t *plan,
     for (uint32_t i = 0u; i < plan->cmd_count; i++) {
         const iui_render_cmd_t *c = &plan->cmds[i];
         const float *clip = clip_stack[clip_sp];
+        memcpy(v->cur_clip_radii, clip_rad_stack[clip_sp], sizeof(v->cur_clip_radii));
         vk_mat2d_t   mat  = mat_stack[lay_sp];
         float        op   = op_stack[lay_sp];
 
@@ -1248,6 +1350,10 @@ static void vk_flatten_render_plan(iui_vk_t *v, const iui_render_plan_t *plan,
                     clip_stack[clip_sp + 1][1] = fmaxf(clip[1], ny0);
                     clip_stack[clip_sp + 1][2] = fminf(clip[2], nx1);
                     clip_stack[clip_sp + 1][3] = fminf(clip[3], ny1);
+                    clip_rad_stack[clip_sp + 1][0] = c->radius.tl * scale;
+                    clip_rad_stack[clip_sp + 1][1] = c->radius.tr * scale;
+                    clip_rad_stack[clip_sp + 1][2] = c->radius.br * scale;
+                    clip_rad_stack[clip_sp + 1][3] = c->radius.bl * scale;
                     clip_sp++;
                 }
                 break;

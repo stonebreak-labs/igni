@@ -4,10 +4,10 @@
 
 ---
 
-## Active Phase: `v1.0` — DOD Retained Scene Graph, Fine-Grained Signals, Full Post-FX & Dogfooded Flagship Experience
+## Active Phase: `v1.0` Complete (M0–M4 Independently Verified) — Ready for Ogreland Migration & Public Launch Review
 
 > **Architecture Specification:** See [docs/architecture-v1.md](docs/architecture-v1.md) for the complete locked blueprint, SoA memory/handle model, Solid-style signal/scope/control-flow design, Post-FX & Vector GPU pipeline, pure-C11 examples, and hard verification gates.
-> **Ogreland Stability Snapshot:** Pre-rewrite `v0.3.0` (Clay-based) is permanently tagged at **`v0.3.0`** for existing Ogreland consumers (`Multicast`, `Sentry Ward`, `Swampbox`, `ogre-bar`). `v1.0` builds cleanly on `main` with zero legacy Clay bloat. *(Strictly local — never `git push` without explicit user approval.)*
+> **Ogreland Stability Snapshot:** Pre-rewrite `v0.3.0` (Clay-based) is permanently tagged at **`v0.3.0`** for existing Ogreland consumers (`Multicast`, `Sentry Ward`, `Swampbox`, `ogre-bar`). `v1.0` is complete locally on `main` with zero legacy Clay bloat. *(Strictly local — never `git push` without explicit user approval.)*
 
 ### `v1.0` Milestones
 1. **M0 — Snapshot & Spec *(Done)*:** Tagged `v0.3.0`; committed [docs/architecture-v1.md](docs/architecture-v1.md).
@@ -29,8 +29,11 @@
    - Live-desktop craft upgrades: inverse-scale rotated-quad AA apron + Euclidean derivative AA + physical-pixel snapping across Vulkan/WGSL/WebGL2, ancestor cursor inheritance (`IUI_CURSOR_INHERIT`) + reliable Wayland `wp_cursor_shape_v1`, multi-line multi-span `\n` rendering, and true `0%` idle CPU `poll()` loop.
    - All pure-C11 DevTools migrated (`ignite-ui-lint`, `ignite-ui-verify`, `ignite-ui-schema`, `ignite-ui-workbench`, `ignite-ui-ctl`) + legacy v0.3.0 Clay leftovers removed cleanly.
    - *Verified:* `12,086/12,086` M3 unit assertions (`gcc`, `clang`, `musl-gcc -static`, ASan+UBSan+LSan `0` leaks/UB), `82/82` live interactive journeys (`0.0000%` theme roundtrip drift, `0` flicker), `30/30` WCAG matrices on `ignite-m3-showcase` & `ignite-ui-hello`, `0` lint findings across `35` files, `238 KB` freestanding `site/ignite_m3.wasm`.
-5. **M4 — 100% Dogfooded Flagship Website, Manifesto & Docs Wiki *(Active — Resolves `ISS-002`)*:**
-   - Full landing page, architectural manifesto, searchable multi-page docs wiki (URL hash routing, copyable syntax-highlighted C11 snippets, live inline interactive demos), and a real flagship mini-IDE / telemetry workbench — rendered 100% inside Ignite UI itself across both freestanding WASM (WebGPU/WebGL2) and native Wayland+Vulkan.
+5. **M4 — 100% Dogfooded Flagship Website, Manifesto, Docs Wiki & Optical/Scroll Craft Overhaul *(Done — Independently Verified; Resolved `ISS-002`)*:**
+   - 100% dogfooded pure-ISO-C11 flagship application (`examples/flagship_site/` → `bin/ignite-ui-site` native Wayland+Vulkan & `320 KB` freestanding `site/ignite_site.wasm` in `site/index.html`) with bidirectional URL hash routing, `document.title` sync, clipboard copy, landing page with live `layout_passes_delta = 0` proof & 5-framework comparison matrix, architectural manifesto with custom 2D vector diagram, searchable 9-page docs wiki with syntax-highlighted copyable C11 snippets & live inline interactive demos, live stress benchmarks, and full multi-pane Studio Mini-IDE (5-file tree, live C11 code editor, 100k virtualized log stream, sparkline, DnD pipeline, cascading menus, `Ctrl+K`/`Ctrl+J`/`Ctrl+Shift+I`).
+   - Live-desktop craft overhaul across Vulkan, WebGPU WGSL, and WebGL2 GLSL ES 3.00: inverted linear-light glyph gamma (`pow 1.42` dark / `pow 0.78` light) + crisp `FT_LOAD_TARGET_NORMAL` hinting, **4× hardware MSAA** (`VK_SAMPLE_COUNT_4_BIT` + resolve) + fine `<= 0.12 px` vector tessellation, anti-aliased rounded-rect clipping (`UiQuad.extra0`) + smooth corners/borders, redesigned neutral **Ignite Carbon** / **Studio Indigo** / **Alabaster Light** / **Warm Paper** theme presets, and zero-layout 144Hz smooth scrolling (`~90 px/notch` mouse wheel, 1:1 touchpad, `Shift+Wheel`, draggable pill scrollbars, 220ms anti-hijack nested latching).
+   - Hardened `site/ignite_host.js` for Linux Chromium ANGLE/Vulkan & SwiftShader (deferred software-backed `GlyphAtlas` dirty-row `ImageData` upload + throwaway WebGPU presentation readback probe with unconditional WebGL2 fallback).
+   - *Verified:* `make check` 100% green (`0` warnings across `gcc`/`clang`/`musl-gcc`/`wasm32`/`ASan+UBSan+LSan`), `62/62` M4 site + scroll + preset journeys (`0.0000%` theme roundtrip drift, `0` flicker), `150/150` WCAG matrix across all 5 routes × 5 viewports × 3 fonts × Dark/Light, `0` lint findings, and live headless Chromium visual verification (`0` console/JS/GLSL/WGSL errors across SwiftShader + ANGLE/Vulkan reload & multi-tab).
 
 ---
 

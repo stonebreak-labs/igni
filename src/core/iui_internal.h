@@ -380,6 +380,8 @@ struct iui_ctx {
     /* Theme & Tokens (Atomic Idempotent Engine) */
     iui_theme_t          theme;
     iui_tokens_t         tokens;
+    iui_theme_preset_t   theme_preset;
+    iui_theme_preset_t   pending_preset;
     iui_theme_loader_fn  theme_loader;
     void                *theme_loader_ud;
     iui_sig_t            theme_ver_sig;
@@ -427,6 +429,15 @@ struct iui_ctx {
     /* Selectable static/rich text drag-highlight state */
     iui_node_t           active_text_sel_node;
     bool                 text_sel_dragging;
+
+    /* Interactive scrollbar hover/drag + anti-scroll-hijack latching */
+    iui_node_t           sb_hover_node;
+    bool                 sb_hover_horiz;
+    iui_node_t           sb_drag_node;
+    bool                 sb_drag_horiz;
+    float                sb_drag_grab_px;
+    iui_node_t           last_wheel_node;
+    uint64_t             last_wheel_ms;
 
     /* Async & Timers */
     uint64_t             now_ms;
@@ -544,6 +555,12 @@ void  iui_a11y_push_change(iui_ctx_t *ctx, iui_a11y_change_kind_t kind,
                            iui_a11y_role_t role, uint32_t states);
 void  iui_a11y_free_node_strings(iui_ctx_t *ctx, uint32_t node_idx);
 void  iui_a11y_shutdown_ctx(iui_ctx_t *ctx);
+
+/* Zero-layout-cost scroll offset application, 144Hz smooth scroll tick & scrollbar geometry */
+bool  iui_scroll_apply_offset(iui_ctx_t *ctx, uint32_t idx, float nx, float ny, bool sync_target);
+bool  iui_scroll_tick_all(iui_ctx_t *ctx, float dt_sec);
+bool  iui_sb_compute_geom(const iui_ctx_t *ctx, uint32_t idx, bool horiz,
+                          iui_rect_t *out_track, iui_rect_t *out_thumb);
 
 void  iui_theme_init_ctx(iui_ctx_t *ctx);
 

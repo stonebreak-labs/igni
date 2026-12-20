@@ -369,7 +369,10 @@ const iui_atlas_glyph_t *iui_text_atlas_get(iui_text_atlas_t *a, uint16_t font_i
             }
             iui_text_atlas_set_size(a, font_id, px_size);
             FT_Face face = a->faces[font_id];
-            if (FT_Load_Glyph(face, glyph_idx, FT_LOAD_RENDER | FT_LOAD_TARGET_LIGHT) != 0) {
+            FT_Int32 load_flags = (a->measure_dpi_scale >= 1.75f)
+                                ? (FT_LOAD_RENDER | FT_LOAD_TARGET_LIGHT)
+                                : (FT_LOAD_RENDER | FT_LOAD_TARGET_NORMAL);
+            if (FT_Load_Glyph(face, glyph_idx, load_flags) != 0) {
                 return NULL;
             }
             FT_GlyphSlot gs = face->glyph;

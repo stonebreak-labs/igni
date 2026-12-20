@@ -700,7 +700,8 @@ static void test_live_m3_journeys(void) {
                     for (uint32_t y = ry0; y < ry1; y++) {
                         for (uint32_t x = rx0; x < rx1; x++) {
                             size_t o = ((size_t)y * iw + x) * 4u;
-                            if ((int)rgba[o + 2] > (int)rgba[o + 0] + 25) accent_px++;
+                            int dr = (int)rgba[o + 0] - (int)rgba[o + 2];
+                            if (dr > 25 || dr < -25) accent_px++;
                         }
                     }
                     CHECK(accent_px > 60u,

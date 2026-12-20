@@ -20,7 +20,7 @@ Tracked issues and product gaps logged during live review before moving into fix
 
 ## `ISS-002` — Website & Docs Experience Is Too Basic (Needs Flagship Pitch, Manifesto & Structured Wiki)
 
-- **Status:** Open
+- **Status:** Resolved in `v1.0` Milestone 4 (100% dogfooded pure-C11 flagship site `examples/flagship_site/` compiling to both native `bin/ignite-ui-site` and freestanding `site/ignite_site.wasm` with bidirectional URL hash routing, editorial Landing + live reactivity proof + comparison matrix, Architectural Manifesto + 2D vector pipeline diagram, 9-page searchable Docs Wiki with copyable C11 snippets & 9 embedded live demos, Live Stress Benchmarks, and Flagship Studio Mini-IDE with 100k virtual logs; verified with 150/150 WCAG matrix, 0 lint findings, and native Vulkan + Chromium WASM checks)
 - **Area:** Web showcase & documentation (`site/`, docs structure, WASM examples)
 - **Reported:** *"The website is pretty underwhelming, seems like a few basic toy examples, not a site that pitches it as a framework that could go toe to toe with the titans. There's not even any documentation, a manifesto, or anything, just some random out of context examples, they aren't even organized in a wiki, it's just way more basic than what I was hoping for."*
 - **Required Outcomes:**

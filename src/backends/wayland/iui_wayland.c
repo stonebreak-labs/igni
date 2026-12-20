@@ -242,15 +242,71 @@ static void ptr_axis(void *data, struct wl_pointer *p, uint32_t t, uint32_t axis
     iui_wl_backend_t *be = (iui_wl_backend_t *)data;
     if (iui_win_is_null(be->ptr_win)) return;
     float v = (float)wl_fixed_to_double(val);
-    float wx = (axis == WL_POINTER_AXIS_HORIZONTAL_SCROLL) ? v : 0.0f;
-    float wy = (axis == WL_POINTER_AXIS_VERTICAL_SCROLL) ? v : 0.0f;
-    iui_input_wheel(be->ctx, be->ptr_win, be->ptr_x, be->ptr_y, wx, wy, wl_now_ms(be));
+    if (axis == WL_POINTER_AXIS_HORIZONTAL_SCROLL) be->wheel_dx += v;
+    else if (axis == WL_POINTER_AXIS_VERTICAL_SCROLL) be->wheel_dy += v;
+    be->wheel_has_pending = true;
 }
 
-static void ptr_frame(void *d, struct wl_pointer *p) { (void)d; (void)p; }
-static void ptr_axis_src(void *d, struct wl_pointer *p, uint32_t s) { (void)d; (void)p; (void)s; }
-static void ptr_axis_stop(void *d, struct wl_pointer *p, uint32_t t, uint32_t a) { (void)d; (void)p; (void)t; (void)a; }
-static void ptr_axis_disc(void *d, struct wl_pointer *p, uint32_t a, int32_t s) { (void)d; (void)p; (void)a; (void)s; }
+static void ptr_axis_src(void *data, struct wl_pointer *p, uint32_t s) {
+    (void)p;
+    iui_wl_backend_t *be = (iui_wl_backend_t *)data;
+    be->wheel_source = s;
+    be->wheel_has_source = true;
+}
+
+static void ptr_axis_stop(void *d, struct wl_pointer *p, uint32_t t, uint32_t a) {
+    (void)d; (void)p; (void)t; (void)a;
+}
+
+static void ptr_axis_disc(void *data, struct wl_pointer *p, uint32_t axis, int32_t steps) {
+    (void)p;
+    iui_wl_backend_t *be = (iui_wl_backend_t *)data;
+    if (axis == WL_POINTER_AXIS_HORIZONTAL_SCROLL) be->wheel_disc_x += steps;
+    else if (axis == WL_POINTER_AXIS_VERTICAL_SCROLL) be->wheel_disc_y += steps;
+    be->wheel_has_pending = true;
+}
+
+static void ptr_frame(void *data, struct wl_pointer *p) {
+    (void)p;
+    iui_wl_backend_t *be = (iui_wl_backend_t *)data;
+    if (!be->wheel_has_pending || iui_win_is_null(be->ptr_win)) return;
+
+    const iui_tokens_t *tok = iui_ctx_tokens(be->ctx);
+    float rem_scale = (tok && tok->rem_px > 1.0f) ? (tok->rem_px / 14.0f) : 1.0f;
+
+    bool is_discrete = (be->wheel_disc_x != 0 || be->wheel_disc_y != 0) ||
+                       (be->wheel_has_source && be->wheel_source == WL_POINTER_AXIS_SOURCE_WHEEL);
+
+    float wx = 0.0f, wy = 0.0f;
+    if (is_discrete) {
+        /* Natural desktop mouse-wheel speed (~90px per notch scaled by rem) + 144Hz smooth easing */
+        wx = (be->wheel_disc_x != 0) ? ((float)be->wheel_disc_x * 90.0f * rem_scale)
+                                     : (be->wheel_dx * 6.0f * rem_scale);
+        wy = (be->wheel_disc_y != 0) ? ((float)be->wheel_disc_y * 90.0f * rem_scale)
+                                     : (be->wheel_dy * 6.0f * rem_scale);
+    } else {
+        /* Touchpad / continuous: 1:1 immediate responsive tracking with zero smoothing lag */
+        wx = be->wheel_dx;
+        wy = be->wheel_dy;
+    }
+
+    /* Shift + vertical wheel maps seamlessly to horizontal scroll */
+    if ((be->mods & IUI_MOD_SHIFT) != 0u && fabsf(wy) > 0.01f && fabsf(wx) < 0.01f) {
+        wx = wy;
+        wy = 0.0f;
+    }
+
+    be->wheel_dx          = 0.0f;
+    be->wheel_dy          = 0.0f;
+    be->wheel_disc_x      = 0;
+    be->wheel_disc_y      = 0;
+    be->wheel_has_source  = false;
+    be->wheel_has_pending = false;
+
+    if (fabsf(wx) > 1e-4f || fabsf(wy) > 1e-4f) {
+        iui_input_wheel_ex(be->ctx, be->ptr_win, be->ptr_x, be->ptr_y, wx, wy, is_discrete, wl_now_ms(be));
+    }
+}
 
 static const struct wl_pointer_listener k_ptr_l = {
     .enter = ptr_enter, .leave = ptr_leave, .motion = ptr_motion, .button = ptr_button,

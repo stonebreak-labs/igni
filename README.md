@@ -1,44 +1,63 @@
-# Ignite UI (`libigniteui`)
+# Ignite UI (`libigniteui`) v1.0
 
-> **Pure ISO C11 + Clay + Analytical SDF Cross-Platform UI Framework** — Ogre Linux Project
+> **Pure ISO C11 Data-Oriented Retained UI Framework** — SolidJS-Inspired Fine-Grained Signals, Owned Flexbox & CSS Grid, 4× MSAA Linear-Light Post-FX GPU Engine — Ogre Linux Project
 
-Ignite UI combines immediate-mode simplicity with retained ergonomics (hooks, 144Hz spring physics, drag-and-drop, focus rings, Vimium hints, fuzzy Command Palette, and an in-app Element Inspector) in a tiny, zero-heap-churn C11 framework that runs identically on **native Linux Wayland + Vulkan SDF** (`~290 KiB`, `0 MiB` idle dGPU VRAM) and **freestanding WebAssembly** (`~280 KiB` `.wasm`, WebGPU WGSL primary with automatic WebGL2 GLSL ES 3.00 fallback).
+Ignite UI `v1.0` delivers GPUI/Qt/SolidJS-class architecture in a lean, hardware-first **pure ISO C11** library (`-std=c11`, zero runtime VM, zero templating DSL, zero codegen outside the C compiler, zero Python in builds or tests). A single pure-`.c` application compiles unchanged to **native Linux Wayland + Vulkan (`144 Hz`, `0 MiB` idle dGPU VRAM, `0%` idle CPU)** and **freestanding WebAssembly (`clang --target=wasm32 -nostdlib` + `rust-lld`, WebGPU WGSL with automatic WebGL2 GLSL ES 3.00 fallback)**.
 
-## Key Highlights
+## Verified Performance & Footprint
 
-- **Write Once, Run Native & Browser (`iui_app_run`):** One 30-line C11 app (`examples/hello_app/main.c`) compiles unchanged to 144Hz Wayland+Vulkan and freestanding `wasm32` (zero Emscripten, zero npm).
-- **Pure ISO C11 Core (`libigniteui_core.a`):** Zero OS, POSIX, GPU, font, image, or HTTP headers. Verified under `gcc`, `clang`, `musl-gcc` single-TU unity build, and freestanding `clang --target=wasm32`.
-- **Layers 0–3 GPUI-Parity Components:**
-  - **Leaf & Containers:** Buttons, Icon Buttons, Wrapping Chip Flow, Artwork, Badges, List Rows, TextField (UTF-8/IME/clipboard), Cards, Safe Scroll Areas, Accordions, Focus-Trapped Modals & Drawers, Progress, Empty States.
-  - **Controls & Data:** Sliders (H/V), Tabs, Segmented Controls, Accessible Select Dropdowns, Key-Value Rows, Responsive Tables, Live Telemetry Sparklines.
-  - **Layer 3 GPUI-Parity:** Spring Checkboxes & Switches, Radio Groups, Resizable Split Panes (H/V, drag + double-click + keyboard), O(visible) Virtualized Lists (10,000+ rows at 144Hz), Collapsible Virtualized Tree Views, Context Menus & Cascading Submenus, Multiline TextArea (16-deep Undo/Redo + line numbers), Drag-and-Drop with floating ghosts, Breadcrumbs, and Popovers.
-- **WCAG 2.2 AA+ Mechanically Enforced:** True CSS `rem` scaling (`10–28 px` / `200%`), linearized IEC luminance contrast (`>= 4.5:1`), logical `Tab` order, double-ring focus indicators, Command Palette (`Ctrl+K`/`:`), Vimium Hints (`f`/`Ctrl+J`), and Built-in Element Inspector (`Ctrl+Shift+I`).
-- **Zero-Python Agent-Native DevTools:**
-  - `bin/ignite-ui-lint` — `<5 ms` static Design System & Clay invariant linter (`0` allowlist).
-  - `bin/ignite-ui-verify` — parallel multi-viewport × font × dark/light runtime WCAG/layout matrix.
-  - `bin/ignite-ui-workbench` — `<1 ms` `.so` hot-reload prototype host preserving live app state.
-  - `bin/ignite-ui-ctl` — Playwright-style live socket driver (`click-label`, `drag`, `key`, `type`, `inspect`, `audit`, `tree`, `screenshot`), PNG pixel-diff, and filmstrip generator.
-  - `bin/ignite-ui-schema` — machine-readable JSON catalog for agents & IDE tooling.
+| Metric | Measured Result |
+| :--- | :--- |
+| **Freestanding Core WASM (`igniteui_core.wasm`)** | `61 KB` (zero Emscripten, zero npm) |
+| **100% Dogfooded Flagship Website + Docs + Studio IDE (`ignite_site.wasm`)** | `~318 KB` freestanding WASM |
+| **Paint-Only Reactive Signal Update (100,000-node tree)** | `35.5 ns/update` · **`0` layout passes** |
+| **Dirty-Subtree Incremental Layout (100,000-node tree)** | `0.08 ms` · `3` nodes visited |
+| **100,000-Row Virtualized Scroll** | `2.72 µs/frame` · `O(visible)` slots · **`0` layout passes** |
+| **Dark ↔ Light Theme Roundtrip Drift** | **`0.0000%`** (`0` drifted pixels) · `0` layout passes |
+| **WCAG 2.2 AA+ Automated Matrix (`ignite-ui-verify`)** | **`150/150`** across all 5 flagship routes × 5 viewports × 3 fonts × Dark/Light |
+
+## Core Architecture
+
+- **100% Pure ISO C11 Core (`include/igniteui/core/` + `src/core/`):** Zero OS, POSIX, Wayland, Vulkan, font, image, or networking headers. Enforced across `gcc`, `clang`, static `musl-gcc -static` single-TU unity builds, ASan+UBSan+LSan, and freestanding `wasm32`.
+- **Growable SoA Retained Scene Graph:** Contiguous Struct-of-Arrays pools indexed by 32-bit generational handles (`20`-bit slot + `12`-bit generation) with deterministic `O(k)` reactive scope teardown (`iui_scope_t` + LIFO `iui_on_cleanup`).
+- **SolidJS-Style Fine-Grained Reactivity:** 3-state diamond-glitch-free Signals, Memos, Effects, `IUI_BATCH`, `IUI_UNTRACK`, direct node property bindings (`IUI_TEXT_BIND`, `iui_bind_*`), Scoped Context, `IUI_SHOW`, `IUI_SWITCH`/`IUI_MATCH`, 64-bit keyed `IUI_FOR`, and `O(visible)` `iui_virtual_list`.
+- **Owned DOD Layout & Zero-Layout Smooth Scrolling:** Flexbox, Flex-Wrap, W3C iterative `minmax()` CSS Grid, Absolute/Anchored Flip clamping, first-class CSS `rem` scaling (`10–28 px` / `200%`), smooth 144Hz wheel damping with `layout_passes_delta == 0`, interactive pill scrollbars, and 220ms anti-scroll-hijack latching.
+- **4× MSAA Linear-Light Optical SDF + Post-FX & 2D Vectors:** Hardware 4× MSAA `RGBA16F` linear compositing with physically calibrated FreeType/HarfBuzz glyph gamma, single-quad analytical `erf` drop shadows, pooled Dual Kawase frosted backdrop blur, anti-aliased rounded clipping, blue-noise dithering, and pure-C11 2D vector paths + 32 built-in icons across Vulkan SPIR-V, WebGPU WGSL, and WebGL2 GLSL ES 3.00.
+- **Real Text Engine & Layers 1–3 Components:** Growable UTF-8 Gap Buffer (`iui_doc_t`), coalesced undo/redo, WCAG-themed C11 syntax highlighting, virtualized code editor, drag-selectable copyable rich text/code blocks, split panes, virtualized 100k lists & trees, DnD reorderable lists, cascading context menus, frosted modals/drawers/popovers, Command Palette (`Ctrl+K`), Vimium Hints (`Ctrl+J`/`f`), and Element Inspector (`Ctrl+Shift+I`).
+- **Flagship Theme Presets:** Neutral Carbon Dark (`Ignite Carbon`), `Studio Indigo`, `Alabaster Light`, and `Warm Paper` — all mechanically verified for WCAG 2.2 AA+ contrast.
+- **Zero-Python Pure-C11 DevTools (`tools/`):** `ignite-ui-lint`, `ignite-ui-verify`, `ignite-ui-schema`, `ignite-ui-workbench` (`.so` hot-reload host), and `ignite-ui-ctl` (live semantic socket driver & PNG pixel-diff).
 
 ## Quick Start
 
 ```bash
-make -j all examples wasm   # Build libigniteui, CLI tools, examples & 280 KiB WASM site
-make check                  # Run full pure-C11 unit, lint, musl, matrix & interactive suite
+# Build core, native Wayland+Vulkan backend, DevTools, examples & freestanding WASM binaries
+make -j all examples wasm
 
-# Try the native component gallery or hot-reload workbench:
-./bin/ignite-ui-gallery
+# Run the complete verification gate (gcc, clang, musl-gcc, ASan/UBSan/LSan, WASM,
+# unit suites, benchmarks, live interactive journeys, 150/150 WCAG matrices & lint)
+make check
+
+# Launch the 100% dogfooded Flagship Website, Manifesto, Docs Wiki & Studio Mini-IDE natively:
+./bin/ignite-ui-site
+
+# Launch directly into a specific route or theme:
+./bin/ignite-ui-site --route '#/docs/reactivity'
+./bin/ignite-ui-site --route '#/studio' --light
+
+# Try the M3 component showcase or live .so hot-reload workbench:
+./bin/ignite-m3-showcase
 ./bin/ignite-ui-workbench --module build/demo_mod.so
 
-# Serve the static interactive WebAssembly docs & gallery site locally:
-python3 -m http.server -d site 8080
+# Serve the freestanding WebAssembly flagship site locally (Node, zero Python):
+npx --yes http-server site -p 8080 -c-1
 ```
 
 ## Documentation
 
-- [ROADMAP.md](ROADMAP.md) — North star, active phase, completed milestones, and upcoming priorities.
-- [ISSUES.md](ISSUES.md) — Active known issues, UX gaps, and polish backlog from live review.
+- [docs/architecture-v1.md](docs/architecture-v1.md) — Locked `v1.0` DOD Retained Scene Graph, Solid-style Signals, Post-FX GPU pipeline, and verification gates.
+- [ROADMAP.md](ROADMAP.md) — North star, completed `v1.0` milestones (`M0`–`M4`), and post-`v1.0` roadmap.
+- [ISSUES.md](ISSUES.md) — Live-review backlog and verified resolutions (`ISS-001`–`ISS-003`).
 - [DESIGN-SYSTEM.md](DESIGN-SYSTEM.md) — Semantic tokens, `rem` scale, WCAG contrast math, and responsive 5-regime contract.
-- [BACKEND-GUIDE.md](BACKEND-GUIDE.md) — How to write a new platform or GPU backend (Windows/macOS/SDL/Metal/D3D12/WebGPU).
-- [skills/ignite-ui-craft/SKILL.md](skills/ignite-ui-craft/SKILL.md) — Self-contained AI craft & accessibility engineering gate.
-- [AGENTS.md](AGENTS.md) — Repository invariants and non-negotiable guardrails.
+- [BACKEND-GUIDE.md](BACKEND-GUIDE.md) — Authoring new platform or GPU backends (macOS Metal, Win32/D3D12, SDL3).
+- [skills/ignite-ui-craft/SKILL.md](skills/ignite-ui-craft/SKILL.md) — Self-contained UI craft & WCAG 2.2 AA+ engineering standard.
+- [AGENTS.md](AGENTS.md) — Repository invariants and non-negotiable isolation guardrails.

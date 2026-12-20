@@ -165,19 +165,34 @@ fn fs_main(in : VsOut) -> @location(0) vec4<f32> {
     let grad_d = vec2<f32>(dpdx(d), dpdy(d));
     let aa = clamp(length(grad_d), 0.85 * px_local, 1.15 * px_local);
 
-    if (in.v_frag_px.x < q.clip_rect.x || in.v_frag_px.y < q.clip_rect.y ||
-        in.v_frag_px.x > q.clip_rect.z || in.v_frag_px.y > q.clip_rect.w) {
+    if (in.v_frag_px.x < q.clip_rect.x - 1.0 || in.v_frag_px.y < q.clip_rect.y - 1.0 ||
+        in.v_frag_px.x > q.clip_rect.z + 1.0 || in.v_frag_px.y > q.clip_rect.w + 1.0) {
+        discard;
+    }
+
+    var clip_mask = 1.0;
+    let max_cr = max(max(q.extra0.x, q.extra0.y), max(q.extra0.z, q.extra0.w));
+    if (max_cr > 0.5) {
+        let c_half = max((q.clip_rect.zw - q.clip_rect.xy) * 0.5, vec2<f32>(0.5, 0.5));
+        let c_pt   = in.v_frag_px - (q.clip_rect.xy + c_half);
+        let d_clip = sdRoundBox4(c_pt, c_half, q.extra0);
+        clip_mask = smoothstep(0.5, -0.5, d_clip);
+        if (clip_mask <= 0.001) { discard; }
+    } else if (in.v_frag_px.x < q.clip_rect.x || in.v_frag_px.y < q.clip_rect.y ||
+               in.v_frag_px.x > q.clip_rect.z || in.v_frag_px.y > q.clip_rect.w) {
         discard;
     }
 
     let kind = i32(q.params.x + 0.5);
-    let opacity = clamp(q.xform_t.z, 0.0, 1.0);
+    let opacity = clamp(q.xform_t.z, 0.0, 1.0) * clip_mask;
 
     if (kind == 1) {
         var cov = atlas_s.a;
         if (cov <= 0.002) { discard; }
         if (q.xform_t.w > 0.5) {
-            cov = pow(cov, 0.88);
+            cov = pow(cov, 1.42);
+        } else {
+            cov = pow(cov, 0.78);
         }
         let a = cov * q.fill_rgba.a * opacity;
         if (a <= 0.001) { discard; }
@@ -198,7 +213,7 @@ fn fs_main(in : VsOut) -> @location(0) vec4<f32> {
         return vec4<f32>(lin * a, a);
     }
 
-    let outer_cov = clamp(0.5 - d / aa, 0.0, 1.0);
+    let outer_cov = smoothstep(0.5 * aa, -0.5 * aa, d);
     if (outer_cov <= 0.001) { discard; }
 
     if (kind == 3) {
@@ -223,22 +238,23 @@ fn fs_main(in : VsOut) -> @location(0) vec4<f32> {
         fill_srgb = evalGradient(q, t);
     }
 
-    let base_lin = srgbToLin(fill_srgb.rgb);
-    let base_a = fill_srgb.a * outer_cov * opacity;
-    let base_pm = base_lin * base_a;
+    let fill_lin = srgbToLin(fill_srgb.rgb);
+    let fill_a   = fill_srgb.a;
+    var comb_pm  = fill_lin * fill_a;
+    var comb_a   = fill_a;
 
     let bw = q.params.y;
     if (bw > 0.01 && q.border_rgba.a > 0.001) {
-        let inner_cov = clamp(0.5 - (d + bw) / aa, 0.0, 1.0);
-        let stroke_cov = clamp(outer_cov - inner_cov, 0.0, 1.0);
-        let bdr_a = q.border_rgba.a * stroke_cov * opacity;
-        let bdr_pm = srgbToLin(q.border_rgba.rgb) * bdr_a;
-        let out_pm = bdr_pm + base_pm * (1.0 - bdr_a);
-        let out_a = bdr_a + base_a * (1.0 - bdr_a);
-        if (out_a <= 0.001) { discard; }
-        return vec4<f32>(out_pm, out_a);
+        let inner_cov = smoothstep(0.5 * aa, -0.5 * aa, d + bw);
+        let border_t  = clamp(1.0 - inner_cov, 0.0, 1.0);
+        let b_a       = q.border_rgba.a * border_t;
+        let b_pm      = srgbToLin(q.border_rgba.rgb) * b_a;
+        comb_pm = b_pm + comb_pm * (1.0 - b_a);
+        comb_a  = b_a  + comb_a  * (1.0 - b_a);
     }
 
-    if (base_a <= 0.001) { discard; }
-    return vec4<f32>(base_pm, base_a);
+    let mask  = outer_cov * opacity;
+    let out_a = comb_a * mask;
+    if (out_a <= 0.001) { discard; }
+    return vec4<f32>(comb_pm * mask, out_a);
 }

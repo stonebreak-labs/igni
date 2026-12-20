@@ -91,6 +91,9 @@ void iui_event_on_node_destroyed(iui_ctx_t *ctx, uint32_t node_idx, iui_node_t h
     if (iui_node_eq(ctx->drag_over, handle))            ctx->drag_over            = IUI_NODE_NULL;
     if (iui_node_eq(ctx->focus_node, handle))           ctx->focus_node           = IUI_NODE_NULL;
     if (iui_node_eq(ctx->active_text_sel_node, handle)) { ctx->active_text_sel_node = IUI_NODE_NULL; ctx->text_sel_dragging = false; }
+    if (iui_node_eq(ctx->sb_hover_node, handle))        ctx->sb_hover_node        = IUI_NODE_NULL;
+    if (iui_node_eq(ctx->sb_drag_node, handle))         ctx->sb_drag_node         = IUI_NODE_NULL;
+    if (iui_node_eq(ctx->last_wheel_node, handle))      ctx->last_wheel_node      = IUI_NODE_NULL;
 
     for (uint32_t i = 0; i < ctx->hover_chain_len; i++) {
         if (iui_node_eq(ctx->hover_chain[i], handle)) ctx->hover_chain[i] = IUI_NODE_NULL;
@@ -486,8 +489,88 @@ static void ev_clear_active_text_sel(iui_ctx_t *ctx) {
     ctx->text_sel_dragging    = false;
 }
 
+static bool iui_sb_hit_ancestor(const iui_ctx_t *ctx, iui_node_t start, float x, float y,
+                                iui_node_t *out_node, bool *out_horiz, bool *out_on_thumb,
+                                iui_rect_t *out_track, iui_rect_t *out_thumb) {
+    iui_node_t cur = start;
+    while (!iui_node_is_null(cur)) {
+        uint32_t idx = 0u;
+        if (iui_node_resolve(ctx, cur, &idx)) {
+            for (int axis = 0; axis < 2; axis++) {
+                bool horiz = (axis == 1);
+                iui_rect_t track, thumb;
+                if (!iui_sb_compute_geom(ctx, idx, horiz, &track, &thumb)) continue;
+                iui_rect_t hit_r = { track.x - 2.0f, track.y - 2.0f, track.w + 4.0f, track.h + 4.0f };
+                if (iui_rect_contains(hit_r, x, y)) {
+                    if (out_node) *out_node = cur;
+                    if (out_horiz) *out_horiz = horiz;
+                    if (out_track) *out_track = track;
+                    if (out_thumb) *out_thumb = thumb;
+                    iui_rect_t thumb_hit = { thumb.x - 2.0f, thumb.y - 2.0f, thumb.w + 4.0f, thumb.h + 4.0f };
+                    if (out_on_thumb) *out_on_thumb = iui_rect_contains(thumb_hit, x, y);
+                    return true;
+                }
+            }
+        }
+        cur = iui_node_parent(ctx, cur);
+    }
+    return false;
+}
+
+static bool iui_node_is_ancestor_or_eq(const iui_ctx_t *ctx, iui_node_t anc, iui_node_t desc) {
+    iui_node_t cur = desc;
+    while (!iui_node_is_null(cur)) {
+        if (iui_node_eq(cur, anc)) return true;
+        cur = iui_node_parent(ctx, cur);
+    }
+    return false;
+}
+
+static bool iui_node_can_scroll_dir(const iui_ctx_t *ctx, iui_node_t node, float wx, float wy) {
+    uint32_t idx = 0u;
+    if (!iui_node_resolve(ctx, node, &idx)) return false;
+    const iui_layout_in_t  *li = &ctx->nodes.layout_in[idx];
+    const iui_layout_out_t *lo = &ctx->nodes.layout_out[idx];
+    float cur_x = lo->scroll_anim_active ? lo->scroll_target_x : lo->scroll_x;
+    float cur_y = lo->scroll_anim_active ? lo->scroll_target_y : lo->scroll_y;
+    float max_x = lo->content_w > lo->rect.w ? (lo->content_w - lo->rect.w) : 0.0f;
+    float max_y = lo->content_h > lo->rect.h ? (lo->content_h - lo->rect.h) : 0.0f;
+    if (li->scroll_y && fabsf(wy) > 1e-4f) {
+        if ((wy > 0.0f && cur_y < max_y - 0.5f) || (wy < 0.0f && cur_y > 0.5f)) return true;
+    }
+    if (li->scroll_x && fabsf(wx) > 1e-4f) {
+        if ((wx > 0.0f && cur_x < max_x - 0.5f) || (wx < 0.0f && cur_x > 0.5f)) return true;
+    }
+    return false;
+}
+
 void iui_input_pointer_move(iui_ctx_t *ctx, iui_win_t win, float x, float y, uint64_t time_ms) {
     if (!ctx) return;
+
+    /* Active scrollbar thumb drag (0 layout passes!) */
+    if (!iui_node_is_null(ctx->sb_drag_node)) {
+        uint32_t sidx = 0u;
+        if (iui_node_resolve(ctx, ctx->sb_drag_node, &sidx)) {
+            iui_rect_t track, thumb;
+            if (iui_sb_compute_geom(ctx, sidx, ctx->sb_drag_horiz, &track, &thumb)) {
+                const iui_layout_out_t *lo = &ctx->nodes.layout_out[sidx];
+                if (ctx->sb_drag_horiz) {
+                    float travel = track.w - thumb.w;
+                    float frac = travel > 1e-3f ? iui_clampf((x - ctx->sb_drag_grab_px - track.x) / travel, 0.0f, 1.0f) : 0.0f;
+                    float max_x = lo->content_w > lo->rect.w ? (lo->content_w - lo->rect.w) : 0.0f;
+                    (void)iui_scroll_apply_offset(ctx, sidx, frac * max_x, lo->scroll_y, true);
+                } else {
+                    float travel = track.h - thumb.h;
+                    float frac = travel > 1e-3f ? iui_clampf((y - ctx->sb_drag_grab_px - track.y) / travel, 0.0f, 1.0f) : 0.0f;
+                    float max_y = lo->content_h > lo->rect.h ? (lo->content_h - lo->rect.h) : 0.0f;
+                    (void)iui_scroll_apply_offset(ctx, sidx, lo->scroll_x, frac * max_y, true);
+                }
+            }
+            return;
+        }
+        ctx->sb_drag_node = IUI_NODE_NULL;
+    }
+
     iui_vec2_t local = { 0.0f, 0.0f };
     iui_node_t target = IUI_NODE_NULL;
 
@@ -498,6 +581,20 @@ void iui_input_pointer_move(iui_ctx_t *ctx, iui_win_t win, float x, float y, uin
         local.y = y - r.y;
     } else {
         target = iui_hit_test(ctx, win, x, y, &local);
+        /* Update scrollbar hover highlight (paint-only) */
+        iui_node_t sbn = IUI_NODE_NULL;
+        bool sbh = false;
+        (void)iui_sb_hit_ancestor(ctx, target, x, y, &sbn, &sbh, NULL, NULL, NULL);
+        if (!iui_node_eq(ctx->sb_hover_node, sbn) || ctx->sb_hover_horiz != sbh) {
+            if (iui_node_is_alive(ctx, ctx->sb_hover_node)) {
+                iui_node_mark_dirty(ctx, ctx->sb_hover_node, IUI_DIRTY_PAINT);
+            }
+            ctx->sb_hover_node  = sbn;
+            ctx->sb_hover_horiz = sbh;
+            if (iui_node_is_alive(ctx, sbn)) {
+                iui_node_mark_dirty(ctx, sbn, IUI_DIRTY_PAINT);
+            }
+        }
     }
 
     iui_update_hover(ctx, win, target, x, y, time_ms);
@@ -584,6 +681,41 @@ void iui_input_pointer_down(iui_ctx_t *ctx, iui_win_t win, float x, float y, uin
     iui_node_t target = iui_hit_test(ctx, win, x, y, &local);
     iui_update_hover(ctx, win, target, x, y, time_ms);
 
+    /* Interactive scrollbar thumb drag or track jump */
+    if (button == 0u) {
+        iui_node_t sbn = IUI_NODE_NULL;
+        bool sbh = false, on_thumb = false;
+        iui_rect_t track, thumb;
+        if (iui_sb_hit_ancestor(ctx, target, x, y, &sbn, &sbh, &on_thumb, &track, &thumb)) {
+            uint32_t sidx = 0u;
+            if (iui_node_resolve(ctx, sbn, &sidx)) {
+                ctx->sb_drag_node  = sbn;
+                ctx->sb_drag_horiz = sbh;
+                iui_pointer_capture(ctx, sbn);
+                if (on_thumb) {
+                    ctx->sb_drag_grab_px = sbh ? (x - thumb.x) : (y - thumb.y);
+                } else {
+                    const iui_layout_out_t *lo = &ctx->nodes.layout_out[sidx];
+                    if (sbh) {
+                        ctx->sb_drag_grab_px = thumb.w * 0.5f;
+                        float travel = track.w - thumb.w;
+                        float frac = travel > 1e-3f ? iui_clampf((x - thumb.w * 0.5f - track.x) / travel, 0.0f, 1.0f) : 0.0f;
+                        float max_x = lo->content_w > lo->rect.w ? (lo->content_w - lo->rect.w) : 0.0f;
+                        (void)iui_scroll_apply_offset(ctx, sidx, frac * max_x, lo->scroll_y, true);
+                    } else {
+                        ctx->sb_drag_grab_px = thumb.h * 0.5f;
+                        float travel = track.h - thumb.h;
+                        float frac = travel > 1e-3f ? iui_clampf((y - thumb.h * 0.5f - track.y) / travel, 0.0f, 1.0f) : 0.0f;
+                        float max_y = lo->content_h > lo->rect.h ? (lo->content_h - lo->rect.h) : 0.0f;
+                        (void)iui_scroll_apply_offset(ctx, sidx, lo->scroll_x, frac * max_y, true);
+                    }
+                }
+                iui_node_mark_dirty(ctx, sbn, IUI_DIRTY_PAINT);
+                return;
+            }
+        }
+    }
+
     ctx->press_target = target;
     ctx->press_button = button;
     ctx->press_x      = x;
@@ -666,6 +798,15 @@ void iui_input_pointer_down(iui_ctx_t *ctx, iui_win_t win, float x, float y, uin
 
 void iui_input_pointer_up(iui_ctx_t *ctx, iui_win_t win, float x, float y, uint8_t button, uint64_t time_ms) {
     if (!ctx) return;
+
+    if (!iui_node_is_null(ctx->sb_drag_node)) {
+        iui_node_t prev = ctx->sb_drag_node;
+        ctx->sb_drag_node = IUI_NODE_NULL;
+        if (iui_node_eq(ctx->pointer_capture, prev)) ctx->pointer_capture = IUI_NODE_NULL;
+        if (iui_node_is_alive(ctx, prev)) iui_node_mark_dirty(ctx, prev, IUI_DIRTY_PAINT);
+        ctx->press_target = IUI_NODE_NULL;
+        return;
+    }
 
     iui_vec2_t local = { 0.0f, 0.0f };
     iui_node_t hit = iui_hit_test(ctx, win, x, y, &local);
@@ -820,12 +961,28 @@ void iui_input_pointer_up(iui_ctx_t *ctx, iui_win_t win, float x, float y, uint8
     ctx->press_target = IUI_NODE_NULL;
 }
 
-void iui_input_wheel(iui_ctx_t *ctx, iui_win_t win, float x, float y,
-                     float wx, float wy, uint64_t time_ms) {
+void iui_input_wheel_ex(iui_ctx_t *ctx, iui_win_t win, float x, float y,
+                        float wx, float wy, bool smooth, uint64_t time_ms) {
     if (!ctx) return;
     iui_vec2_t local = { 0.0f, 0.0f };
     iui_node_t target = iui_hit_test(ctx, win, x, y, &local);
     if (iui_node_is_null(target)) return;
+
+    /* Anti-scroll-hijack latching (220ms window) */
+    if (!iui_node_is_null(ctx->last_wheel_node) &&
+        iui_node_is_alive(ctx, ctx->last_wheel_node) &&
+        time_ms >= ctx->last_wheel_ms &&
+        (time_ms - ctx->last_wheel_ms) <= 220u &&
+        iui_node_is_ancestor_or_eq(ctx, ctx->last_wheel_node, target) &&
+        iui_node_can_scroll_dir(ctx, ctx->last_wheel_node, wx, wy)) {
+        bool moved = smooth
+                   ? iui_scroll_by_smooth(ctx, ctx->last_wheel_node, wx, wy)
+                   : iui_scroll_by(ctx, ctx->last_wheel_node, wx, wy);
+        if (moved) {
+            ctx->last_wheel_ms = time_ms;
+            return;
+        }
+    }
 
     iui_ev_t ev;
     memset(&ev, 0, sizeof(ev));
@@ -845,10 +1002,22 @@ void iui_input_wheel(iui_ctx_t *ctx, iui_win_t win, float x, float y,
     if (!prevented) {
         iui_node_t cur = target;
         while (!iui_node_is_null(cur)) {
-            if (iui_scroll_by(ctx, cur, wx, wy)) break;
+            bool moved = smooth
+                       ? iui_scroll_by_smooth(ctx, cur, wx, wy)
+                       : iui_scroll_by(ctx, cur, wx, wy);
+            if (moved) {
+                ctx->last_wheel_node = cur;
+                ctx->last_wheel_ms   = time_ms;
+                break;
+            }
             cur = iui_node_parent(ctx, cur);
         }
     }
+}
+
+void iui_input_wheel(iui_ctx_t *ctx, iui_win_t win, float x, float y,
+                     float wx, float wy, uint64_t time_ms) {
+    iui_input_wheel_ex(ctx, win, x, y, wx, wy, false, time_ms);
 }
 
 void iui_input_key(iui_ctx_t *ctx, iui_win_t win, uint32_t key, uint32_t mods,

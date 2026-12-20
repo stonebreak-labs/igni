@@ -98,8 +98,17 @@ typedef struct {
 /* Optional host-supplied theme loader callback (zero OS/compositor coupling in core) */
 typedef void (*iui_theme_loader_fn)(iui_theme_t *theme, void *ud);
 
-/* Initialize curated Obsidian Dark or Alabaster Light defaults (zero I/O) */
+/* Curated built-in flagship theme presets */
+typedef enum {
+    IUI_PRESET_IGNITE_CARBON = 0, /* Neutral carbon obsidian + Ignite Ember accent (default dark) */
+    IUI_PRESET_STUDIO_INDIGO,     /* Deep studio graphite + crisp Indigo accent */
+    IUI_PRESET_ALABASTER_LIGHT,   /* Pure daylight porcelain + deep Ember accent (default light) */
+    IUI_PRESET_WARM_PAPER         /* Editorial warm ivory paper + terracotta ink */
+} iui_theme_preset_t;
+
+/* Initialize curated Ignite Carbon (dark) or Alabaster (light) defaults (zero I/O) */
 void iui_theme_init_defaults(iui_theme_t *theme, bool is_dark);
+void iui_theme_init_preset(iui_theme_t *theme, iui_theme_preset_t preset);
 
 /* Load defaults and optionally invoke host loader callback */
 void iui_theme_load_with(iui_theme_t *theme, bool is_dark,
@@ -126,6 +135,8 @@ iui_rgba_t iui_rgba_over(iui_rgba_t src, iui_rgba_t dst);
 /* Atomic reactive theme operations on iui_ctx_t (between-frame commit, 100% idempotent) */
 void                iui_theme_toggle(iui_ctx_t *ctx);
 void                iui_theme_set_dark(iui_ctx_t *ctx, bool is_dark);
+void                iui_theme_apply_preset(iui_ctx_t *ctx, iui_theme_preset_t preset);
+iui_theme_preset_t  iui_theme_get_preset(const iui_ctx_t *ctx);
 void                iui_theme_set_base_font(iui_ctx_t *ctx, float base_font_px);
 void                iui_theme_set_zoom(iui_ctx_t *ctx, float zoom);
 void                iui_theme_set_loader(iui_ctx_t *ctx, iui_theme_loader_fn loader, void *ud);

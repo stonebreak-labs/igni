@@ -445,7 +445,7 @@ static void m3_showcase_mount(iui_ctx_t *ctx, iui_win_t win, m3_showcase_t *s) {
                                 .key_fn = m3_vlist_key, .mount_row = m3_vlist_mount_row, .ud = s,
                             });
                             s->vlist_rt = vl.vl;
-                            iui_node_on(ctx, vl.scroll_box, IUI_EV_WHEEL, false, m3_on_vlist_wheel_sync, s);
+                            iui_node_on(ctx, vl.scroll_box, IUI_EV_SCROLL, false, m3_on_vlist_wheel_sync, s);
                         }
                     }
 

@@ -80,9 +80,9 @@ WASM_CORE_CFLAGS := --target=wasm32 -std=c11 -Os -nostdlib -fno-builtin -ffreest
                     -Wall -Wextra -Werror -Wshadow -Wstrict-prototypes \
                     -Isrc/backends/wasm/wasm_libc -Iinclude -Iinclude/igniteui/core
 
-.PHONY: all core core-musl core-wasm tools examples wasm wasm-m2 wasm-m3 \
+.PHONY: all core core-musl core-wasm tools examples wasm wasm-m2 wasm-m3 wasm-site \
         test-m1 bench-m1 check-m1 m2 test-m2 test-m3 test-m3-unit test-m3-journeys \
-        check clean
+        test-m4 check clean
 
 all: core tools examples
 
@@ -269,13 +269,26 @@ HELLO_APP_BIN   := $(BIN_DIR)/ignite-ui-hello
 DEMO_MOD_SO     := $(BUILD_DIR)/demo_mod.so
 M2_SHOWCASE_BIN := $(BIN_DIR)/ignite-m2-showcase
 M3_SHOWCASE_BIN := $(BIN_DIR)/ignite-m3-showcase
+SITE_APP_BIN    := $(BIN_DIR)/ignite-ui-site
 TEST_M2_BIN     := $(BIN_DIR)/test_m2_render
 TEST_M3_BIN     := $(BIN_DIR)/test_m3_components
 TEST_M3_MUSL    := $(BIN_DIR)/test_m3_components_musl
 TEST_M3_ASAN    := $(BIN_DIR)/test_m3_components_asan
 TEST_M3_J_BIN   := $(BIN_DIR)/test_m3_journeys
+TEST_M4_BIN     := $(BIN_DIR)/test_m4_site
 
-examples: $(HELLO_APP_BIN) $(DEMO_MOD_SO) $(M2_SHOWCASE_BIN) $(M3_SHOWCASE_BIN)
+SITE_SRCS := \
+	examples/flagship_site/main.c \
+	examples/flagship_site/site_state.h \
+	examples/flagship_site/site_docs_data.h \
+	examples/flagship_site/site_view_home.h \
+	examples/flagship_site/site_view_manifesto.h \
+	examples/flagship_site/site_view_docs.h \
+	examples/flagship_site/site_view_benchmarks.h \
+	examples/flagship_site/site_view_studio.h \
+	examples/flagship_site/site_scene.h
+
+examples: $(HELLO_APP_BIN) $(DEMO_MOD_SO) $(M2_SHOWCASE_BIN) $(M3_SHOWCASE_BIN) $(SITE_APP_BIN)
 
 $(HELLO_APP_BIN): examples/hello_app/main.c $(CORE_LIB) $(NATIVE_LIB) | $(BIN_DIR)
 	$(CC) $(NATIVE_CFLAGS) $< $(NATIVE_LIB) $(CORE_LIB) -o $@ $(WL_LIBS)
@@ -288,6 +301,15 @@ $(M2_SHOWCASE_BIN): examples/m2_showcase.c examples/m2_showcase_scene.h $(CORE_L
 
 $(M3_SHOWCASE_BIN): examples/m3_showcase.c examples/m3_showcase_scene.h $(CORE_LIB) $(NATIVE_LIB) | $(BIN_DIR)
 	$(CC) $(NATIVE_CFLAGS) examples/m3_showcase.c $(NATIVE_LIB) $(CORE_LIB) -o $@ $(WL_LIBS)
+
+$(SITE_APP_BIN): $(SITE_SRCS) $(CORE_LIB) $(NATIVE_LIB) | $(BIN_DIR)
+	$(CC) $(NATIVE_CFLAGS) examples/flagship_site/main.c $(NATIVE_LIB) $(CORE_LIB) -o $@ $(WL_LIBS)
+
+$(TEST_M4_BIN): tests/test_m4_site.c $(CORE_LIB) $(CORE_HEADERS) | $(BIN_DIR)
+	$(CC) $(STRICT_C11) $(OPT) -Iinclude -Iinclude/igniteui/core $(PNG_CFLAGS) $< $(CORE_LIB) -o $@ $(PNG_LIBS) -lm
+
+test-m4: tools examples $(TEST_M4_BIN)
+	./$(TEST_M4_BIN)
 
 $(TEST_M2_BIN): tests/test_m2_render.c examples/m2_showcase_scene.h $(CORE_LIB) $(NATIVE_LIB) | $(BIN_DIR)
 	$(CC) $(NATIVE_CFLAGS) tests/test_m2_render.c $(NATIVE_LIB) $(CORE_LIB) -o $@ $(WL_LIBS)
@@ -328,8 +350,9 @@ test-m3-journeys: tools examples $(TEST_M3_J_BIN)
 test-m3: test-m3-unit test-m3-journeys
 
 # ── Freestanding wasm32 Showcases (WebGPU WGSL + WebGL2 GLSL ES 3.00) ────────
-WASM_M2_OUT := site/ignite_m2.wasm
-WASM_M3_OUT := site/ignite_m3.wasm
+WASM_M2_OUT   := site/ignite_m2.wasm
+WASM_M3_OUT   := site/ignite_m3.wasm
+WASM_SITE_OUT := site/ignite_site.wasm
 
 wasm-m2: $(WASM_M2_OUT)
 	@mkdir -p site/shaders/webgpu site/shaders/webgl2
@@ -343,7 +366,13 @@ wasm-m3: $(WASM_M3_OUT)
 	@cp -f shaders/webgl2/*.vert shaders/webgl2/*.frag site/shaders/webgl2/
 	@ls -lh $(WASM_M3_OUT)
 
-wasm: core-wasm wasm-m2 wasm-m3
+wasm-site: $(WASM_SITE_OUT)
+	@mkdir -p site/shaders/webgpu site/shaders/webgl2
+	@cp -f shaders/webgpu/*.wgsl site/shaders/webgpu/
+	@cp -f shaders/webgl2/*.vert shaders/webgl2/*.frag site/shaders/webgl2/
+	@ls -lh $(WASM_SITE_OUT)
+
+wasm: core-wasm wasm-m2 wasm-m3 wasm-site
 
 $(WASM_M2_OUT): $(BUILD_DIR)/wasm_libc.o $(BUILD_DIR)/wasm_core_unity.o $(BUILD_DIR)/wasm_backend.o \
                 examples/m2_showcase.c examples/m2_showcase_scene.h | $(BUILD_DIR)
@@ -363,7 +392,16 @@ $(WASM_M3_OUT): $(BUILD_DIR)/wasm_libc.o $(BUILD_DIR)/wasm_core_unity.o $(BUILD_
 		$(BUILD_DIR)/wasm_libc.o $(BUILD_DIR)/wasm_core_unity.o \
 		$(BUILD_DIR)/wasm_backend.o $(BUILD_DIR)/wasm_m3_showcase.o -o $@
 
-check: check-m1 test-m2 test-m3 wasm
+$(WASM_SITE_OUT): $(BUILD_DIR)/wasm_libc.o $(BUILD_DIR)/wasm_core_unity.o $(BUILD_DIR)/wasm_backend.o \
+                  $(SITE_SRCS) | $(BUILD_DIR)
+	@test -n "$(WASM_LD)" || { echo "ERROR: wasm-ld / rust-lld not found"; exit 1; }
+	$(CLANG) $(WASM_CORE_CFLAGS) -c examples/flagship_site/main.c -o $(BUILD_DIR)/wasm_site.o
+	$(WASM_LD) --no-entry --export-dynamic --allow-undefined --gc-sections --strip-all \
+		-z stack-size=1048576 --initial-memory=33554432 --max-memory=67108864 \
+		$(BUILD_DIR)/wasm_libc.o $(BUILD_DIR)/wasm_core_unity.o \
+		$(BUILD_DIR)/wasm_backend.o $(BUILD_DIR)/wasm_site.o -o $@
+
+check: check-m1 test-m2 test-m3 test-m4 wasm
 
 clean-core:
 	rm -f $(CORE_OBJS) $(CORE_LIB) $(TEST_M3_BIN)

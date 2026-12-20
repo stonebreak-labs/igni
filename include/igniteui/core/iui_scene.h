@@ -166,6 +166,9 @@ typedef struct {
     float      content_h;
     float      scroll_x;
     float      scroll_y;
+    float      scroll_target_x;
+    float      scroll_target_y;
+    bool       scroll_anim_active;
 
     /* Per-node measurement & layout cache */
     bool       cache_valid;

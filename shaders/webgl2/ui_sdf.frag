@@ -93,8 +93,22 @@ vec4 evalGradient(int qidx, float t, float stop_count_f) {
 
 void main() {
     vec4 clip_rect = fetchField(v_idx, 4);
-    if (v_frag_px.x < clip_rect.x || v_frag_px.y < clip_rect.y ||
-        v_frag_px.x > clip_rect.z || v_frag_px.y > clip_rect.w) {
+    if (v_frag_px.x < clip_rect.x - 1.0 || v_frag_px.y < clip_rect.y - 1.0 ||
+        v_frag_px.x > clip_rect.z + 1.0 || v_frag_px.y > clip_rect.w + 1.0) {
+        discard;
+    }
+
+    vec4 clip_radii = fetchField(v_idx, 14);
+    float clip_mask = 1.0;
+    float max_cr = max(max(clip_radii.x, clip_radii.y), max(clip_radii.z, clip_radii.w));
+    if (max_cr > 0.5) {
+        vec2 c_half = max((clip_rect.zw - clip_rect.xy) * 0.5, vec2(0.5));
+        vec2 c_pt   = v_frag_px - (clip_rect.xy + c_half);
+        float d_clip = sdRoundBox4(c_pt, c_half, clip_radii);
+        clip_mask = smoothstep(0.5, -0.5, d_clip);
+        if (clip_mask <= 0.001) discard;
+    } else if (v_frag_px.x < clip_rect.x || v_frag_px.y < clip_rect.y ||
+               v_frag_px.x > clip_rect.z || v_frag_px.y > clip_rect.w) {
         discard;
     }
 
@@ -106,12 +120,15 @@ void main() {
     vec4 xform_t     = fetchField(v_idx, 8);
 
     int kind = int(params.x + 0.5);
-    float opacity = clamp(xform_t.z, 0.0, 1.0);
+    float opacity = clamp(xform_t.z, 0.0, 1.0) * clip_mask;
 
     if (kind == 1) {
         float cov = texture(u_atlas, v_uv).a;
         if (cov <= 0.002) discard;
-        if (xform_t.w > 0.5) cov = pow(cov, 0.88);
+        if (u_linear_rt != 0) {
+            if (xform_t.w > 0.5) cov = pow(cov, 1.42);
+            else                 cov = pow(cov, 0.78);
+        }
         float a = cov * fill_rgba.a * opacity;
         if (a <= 0.001) discard;
         vec3 col = encodeOut(fill_rgba.rgb);
@@ -142,7 +159,7 @@ void main() {
     float px_local = inversesqrt(max(det, 1e-4));
     vec2 grad_d = vec2(dFdx(d), dFdy(d));
     float aa = clamp(length(grad_d), 0.85 * px_local, 1.15 * px_local);
-    float outer_cov = clamp(0.5 - d / aa, 0.0, 1.0);
+    float outer_cov = smoothstep(0.5 * aa, -0.5 * aa, d);
     if (outer_cov <= 0.001) discard;
 
     if (kind == 3) {
@@ -171,23 +188,23 @@ void main() {
         fill_srgb = evalGradient(v_idx, t, xform_t.w);
     }
 
-    vec3 base_c = encodeOut(fill_srgb.rgb);
-    float base_a = fill_srgb.a * outer_cov * opacity;
-    vec3 base_pm = base_c * base_a;
+    vec3 fill_c  = encodeOut(fill_srgb.rgb);
+    float fill_a = fill_srgb.a;
+    vec3 comb_pm = fill_c * fill_a;
+    float comb_a = fill_a;
 
     float bw = params.y;
     if (bw > 0.01 && border_rgba.a > 0.001) {
-        float inner_cov = clamp(0.5 - (d + bw) / aa, 0.0, 1.0);
-        float stroke_cov = clamp(outer_cov - inner_cov, 0.0, 1.0);
-        float bdr_a = border_rgba.a * stroke_cov * opacity;
-        vec3 bdr_pm = encodeOut(border_rgba.rgb) * bdr_a;
-        vec3 out_pm = bdr_pm + base_pm * (1.0 - bdr_a);
-        float out_a = bdr_a + base_a * (1.0 - bdr_a);
-        if (out_a <= 0.001) discard;
-        o_color = vec4(out_pm, out_a);
-        return;
+        float inner_cov = smoothstep(0.5 * aa, -0.5 * aa, d + bw);
+        float border_t  = clamp(1.0 - inner_cov, 0.0, 1.0);
+        float b_a       = border_rgba.a * border_t;
+        vec3  b_pm      = encodeOut(border_rgba.rgb) * b_a;
+        comb_pm = b_pm + comb_pm * (1.0 - b_a);
+        comb_a  = b_a  + comb_a  * (1.0 - b_a);
     }
 
-    if (base_a <= 0.001) discard;
-    o_color = vec4(base_pm, base_a);
+    float mask  = outer_cov * opacity;
+    float out_a = comb_a * mask;
+    if (out_a <= 0.001) discard;
+    o_color = vec4(comb_pm * mask, out_a);
 }

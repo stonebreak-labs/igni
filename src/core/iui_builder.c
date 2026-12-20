@@ -69,8 +69,9 @@ iui_node_t iui_build_box(iui_ctx_t *ctx, const iui_box_t *spec) {
         if (spec->layout.align_x) li.align_items = spec->layout.align_x;
     }
     if (spec->layout.fill) {
-        li.width  = iui_grow(1.0f);
-        li.height = iui_grow(1.0f);
+        li.width     = iui_grow(1.0f);
+        li.height    = iui_grow(1.0f);
+        li.flex_grow = 1.0f;
     }
     if (spec->layout.w.unit != IUI_LEN_AUTO) li.width  = spec->layout.w;
     if (spec->layout.h.unit != IUI_LEN_AUTO) li.height = spec->layout.h;

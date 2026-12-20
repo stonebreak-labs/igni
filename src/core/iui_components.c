@@ -1554,7 +1554,8 @@ iui_split_nodes_t iui_build_split_pane(iui_ctx_t *ctx, const iui_split_pane_t *s
             .dir  = vert ? IUI_DIR_COL : IUI_DIR_ROW,
             .fill = spec ? spec->fill : false,
             .w    = (spec && spec->w.unit != IUI_LEN_AUTO) ? spec->w : iui_pct(100.0f),
-            .h    = (spec && spec->h.unit != IUI_LEN_AUTO) ? spec->h : iui_rem(14.0f),
+            .h    = (spec && spec->h.unit != IUI_LEN_AUTO) ? spec->h
+                  : ((spec && spec->fill) ? iui_grow(1.0f) : iui_rem(14.0f)),
         },
     });
     if (iui_node_is_null(out.container)) return out;
@@ -2041,7 +2042,8 @@ iui_vlist_nodes_t iui_build_vlist(iui_ctx_t *ctx, const iui_vlist_t *spec) {
         .layout = {
             .fill = spec->fill,
             .w    = (spec->w.unit != IUI_LEN_AUTO) ? spec->w : iui_pct(100.0f),
-            .h    = (spec->h.unit != IUI_LEN_AUTO) ? spec->h : iui_rem(14.0f),
+            .h    = (spec->h.unit != IUI_LEN_AUTO) ? spec->h
+                  : (spec->fill ? iui_grow(1.0f) : iui_rem(14.0f)),
         },
         .style = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_BORDER_SUBTLE,
                    .border_w = 1.0f, .radius_rem = 0.55f },
@@ -2296,7 +2298,8 @@ iui_node_t iui_build_tree(iui_ctx_t *ctx, const iui_tree_t *spec) {
         .layout = {
             .fill = spec ? spec->fill : false,
             .w    = (spec && spec->w.unit != IUI_LEN_AUTO) ? spec->w : iui_pct(100.0f),
-            .h    = (spec && spec->h.unit != IUI_LEN_AUTO) ? spec->h : iui_rem(14.0f),
+            .h    = (spec && spec->h.unit != IUI_LEN_AUTO) ? spec->h
+                  : ((spec && spec->fill) ? iui_grow(1.0f) : iui_rem(14.0f)),
         },
         .style = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_BORDER_SUBTLE,
                    .border_w = 1.0f, .radius_rem = 0.55f },

@@ -778,6 +778,8 @@ static void iui_memo_recompute(iui_ctx_t *ctx, uint32_t idx) {
     g->depth[idx] = 1u;
 
     if (!iui_obs_push(ctx, idx)) return;
+    uint32_t saved_untrack = ctx->untrack_depth;
+    ctx->untrack_depth = 0u;
     bool changed = false;
     void *ud = g->memo_ud[idx];
 
@@ -837,6 +839,7 @@ static void iui_memo_recompute(iui_ctx_t *ctx, uint32_t idx) {
             break;
         }
     }
+    ctx->untrack_depth = saved_untrack;
     iui_obs_pop(ctx);
 
     g->state[idx] = IUI_REACT_CLEAN;
@@ -924,7 +927,10 @@ static void iui_eff_run_idx(iui_ctx_t *ctx, uint32_t eidx) {
 
     iui_scope_push(ctx, inner);
     if (iui_obs_push(ctx, IUI_OBS_EFFECT | eidx)) {
+        uint32_t saved_untrack = ctx->untrack_depth;
+        ctx->untrack_depth = 0u;
         if (e->fn[eidx]) e->fn[eidx](ctx, e->ud[eidx]);
+        ctx->untrack_depth = saved_untrack;
         iui_obs_pop(ctx);
     }
     iui_scope_pop(ctx);
@@ -1578,6 +1584,14 @@ iui_node_t iui_switch(iui_ctx_t *ctx, iui_node_t parent, iui_sig_t key_sig,
     if (!ctx) return IUI_NODE_NULL;
     iui_node_t host = iui_node_create(ctx, IUI_NODE_BOX);
     if (iui_node_is_null(host)) return IUI_NODE_NULL;
+    {
+        iui_layout_in_t hli = iui_layout_in_default();
+        hli.dir       = IUI_DIR_COL;
+        hli.width     = iui_pct(100.0f);
+        hli.height    = iui_grow(1.0f);
+        hli.flex_grow = 1.0f;
+        iui_node_set_layout(ctx, host, &hli);
+    }
     if (!iui_node_is_null(parent)) iui_node_append(ctx, parent, host);
 
     iui_switch_state_t *st = (iui_switch_state_t *)iui_mem_calloc(&ctx->alloc, 1u, sizeof(iui_switch_state_t));
@@ -1907,13 +1921,10 @@ static void iui_virt_count_effect(iui_ctx_t *ctx, void *ud) {
     iui_virtual_list_sync(ctx, (iui_virtual_list_t *)ud);
 }
 
-static void iui_virt_on_wheel(iui_ev_t *ev, void *ud) {
+static void iui_virt_on_scroll(iui_ev_t *ev, void *ud) {
     iui_virtual_list_t *vl = (iui_virtual_list_t *)ud;
     if (!vl) return;
-    if (iui_scroll_by(ev->ctx, vl->scroll_parent, ev->wheel_x, ev->wheel_y)) {
-        iui_virtual_list_sync(ev->ctx, vl);
-        ev->prevent_default = true;
-    }
+    iui_virtual_list_sync(ev->ctx, vl);
 }
 
 iui_virtual_list_t *iui_virtual_list_create(iui_ctx_t *ctx, iui_node_t scroll_parent,
@@ -1941,7 +1952,7 @@ iui_virtual_list_t *iui_virtual_list_create(iui_ctx_t *ctx, iui_node_t scroll_pa
 
     iui_on_cleanup(ctx, iui_virt_cleanup, vl);
     iui_effect_create(ctx, iui_virt_count_effect, vl);
-    iui_node_on(ctx, scroll_parent, IUI_EV_WHEEL, false, iui_virt_on_wheel, vl);
+    iui_node_on(ctx, scroll_parent, IUI_EV_SCROLL, false, iui_virt_on_scroll, vl);
     return vl;
 }
 

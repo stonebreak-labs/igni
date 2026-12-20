@@ -861,15 +861,7 @@ void iui_node_set_pointer_events(iui_ctx_t *ctx, iui_node_t node, iui_pointer_ev
 void iui_node_set_scroll(iui_ctx_t *ctx, iui_node_t node, float sx, float sy) {
     uint32_t idx = 0u;
     if (!iui_node_resolve(ctx, node, &idx)) return;
-    iui_layout_out_t *lo = &ctx->nodes.layout_out[idx];
-    float max_x = lo->content_w > lo->rect.w ? (lo->content_w - lo->rect.w) : 0.0f;
-    float max_y = lo->content_h > lo->rect.h ? (lo->content_h - lo->rect.h) : 0.0f;
-    float nx = ctx->nodes.layout_in[idx].scroll_x ? iui_clampf(sx, 0.0f, max_x) : 0.0f;
-    float ny = ctx->nodes.layout_in[idx].scroll_y ? iui_clampf(sy, 0.0f, max_y) : 0.0f;
-    if (fabsf(lo->scroll_x - nx) < 1e-4f && fabsf(lo->scroll_y - ny) < 1e-4f) return;
-    lo->scroll_x = nx;
-    lo->scroll_y = ny;
-    iui_node_mark_dirty(ctx, node, IUI_DIRTY_LAYOUT | IUI_DIRTY_PAINT);
+    (void)iui_scroll_apply_offset(ctx, idx, sx, sy, true);
 }
 
 void iui_node_set_display(iui_ctx_t *ctx, iui_node_t node, iui_display_t display) {

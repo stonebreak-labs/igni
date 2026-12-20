@@ -82,7 +82,11 @@ typedef struct {
     VkBuffer       readback_buf;
     VkDeviceMemory readback_mem;
 
-    /* Pooled linear RGBA16F Post-FX targets (scene + Kawase half/quarter) */
+    /* Pooled linear RGBA16F Post-FX targets (4x MSAA scene -> 1x resolved scene + Kawase half/quarter) */
+    VkImage        scene_msaa_img;
+    VkDeviceMemory scene_msaa_mem;
+    VkImageView    scene_msaa_view;
+
     VkImage        scene_img;
     VkDeviceMemory scene_mem;
     VkImageView    scene_view;
@@ -122,6 +126,7 @@ typedef struct iui_vk {
     VkSemaphore           sem_done;
 
     VkFormat              swap_fmt;
+    VkSampleCountFlagBits scene_samples;
     VkRenderPass          rp_scene_clear;
     VkRenderPass          rp_scene_load;
     VkRenderPass          rp_blur;
@@ -158,6 +163,7 @@ typedef struct iui_vk {
 
     iui_vk_op_t           ops[IUI_VK_MAX_OPS];
     uint32_t              op_count;
+    float                 cur_clip_radii[4];
 
     /* Glyph atlas R8 texture + staging buffer */
     VkImage               atlas_img;

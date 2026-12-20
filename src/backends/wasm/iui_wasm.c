@@ -18,13 +18,16 @@ extern void  iui_wasm_js_a11y_sync(uint32_t kind, uint32_t node_raw, uint32_t ro
                                    uint32_t states, const char *label, uint32_t len);
 
 extern double iui_wasm_js_now_ms(void);
+extern void   iui_wasm_js_clipboard_set(const char *ptr, uint32_t len);
+extern void   iui_wasm_js_set_hash(const char *ptr, uint32_t len);
+extern void   iui_wasm_js_set_title(const char *ptr, uint32_t len);
 
 /* ==================== Shared 256-Byte GPU Quad & Draw Op Stream ==================== */
 
-#define WASM_MAX_QUADS       8192u
+#define WASM_MAX_QUADS       16384u
 #define WASM_MAX_VEC_VERTS   65536u
 #define WASM_MAX_VEC_INDICES 196608u
-#define WASM_MAX_OPS         2048u
+#define WASM_MAX_OPS         4096u
 #define WASM_MAX_WINS        16u
 
 typedef struct {
@@ -93,16 +96,42 @@ static float           g_vp_w = 1280.0f;
 static float           g_vp_h = 800.0f;
 static float           g_dpi  = 1.0f;
 static double          g_last_ms = 0.0;
+static char            g_current_hash[256] = "#/";
+static char            g_clipboard_buf[16384];
+static size_t          g_clipboard_len = 0u;
 
 /* Active transform/clip state during JS glyph callback */
-static float g_cur_clip[4] = { 0.0f, 0.0f, 4096.0f, 4096.0f };
-static float g_cur_mat[4]  = { 1.0f, 0.0f, 0.0f, 1.0f };
-static float g_cur_tx[3]   = { 0.0f, 0.0f, 1.0f };
+static float g_cur_clip[4]       = { 0.0f, 0.0f, 4096.0f, 4096.0f };
+static float g_cur_clip_radii[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+static float g_cur_mat[4]        = { 1.0f, 0.0f, 0.0f, 1.0f };
+static float g_cur_tx[3]         = { 0.0f, 0.0f, 1.0f };
 
 void iui_wasm_register_v1_app(const iui_wasm_app_t *app) {
     if (!app) return;
     g_app_desc = *app;
     g_app_registered = true;
+}
+
+void iui_wasm_set_hash(const char *hash) {
+    if (!hash || !hash[0]) hash = "#/";
+    size_t len = strlen(hash);
+    if (len >= sizeof(g_current_hash)) len = sizeof(g_current_hash) - 1u;
+    memcpy(g_current_hash, hash, len);
+    g_current_hash[len] = '\0';
+    iui_wasm_js_set_hash(g_current_hash, (uint32_t)len);
+}
+
+void iui_wasm_set_title(const char *title) {
+    if (!title) return;
+    iui_wasm_js_set_title(title, (uint32_t)strlen(title));
+}
+
+const char *iui_wasm_initial_hash(void) {
+    return g_current_hash;
+}
+
+double iui_wasm_now_ms_f64(void) {
+    return iui_wasm_js_now_ms();
 }
 
 /* ==================== 2D Affine Helpers ==================== */
@@ -144,6 +173,7 @@ static void wasm_push_quad(const wasm_gpu_quad_t *q) {
     if (g_quad_count >= WASM_MAX_QUADS) return;
     uint32_t qi = g_quad_count++;
     g_quads[qi] = *q;
+    memcpy(g_quads[qi].extra0, g_cur_clip_radii, sizeof(g_cur_clip_radii));
     if (g_op_count > 0u && g_ops[g_op_count - 1u].kind == 0u &&
         g_ops[g_op_count - 1u].first + g_ops[g_op_count - 1u].count == qi) {
         g_ops[g_op_count - 1u].count++;
@@ -251,6 +281,28 @@ static void wasm_win_destroy(void *ud, iui_win_t win) {
     if (!s) return;
     iui_render_plan_free(&s->plan);
     memset(s, 0, sizeof(*s));
+}
+
+static void wasm_win_set_title(void *ud, iui_win_t win, const char *title) {
+    (void)ud; (void)win;
+    if (title) iui_wasm_set_title(title);
+}
+
+static bool wasm_clipboard_set(void *ud, const char *utf8, size_t len) {
+    (void)ud;
+    if (!utf8) len = 0u;
+    size_t n = len < (sizeof(g_clipboard_buf) - 1u) ? len : (sizeof(g_clipboard_buf) - 1u);
+    if (n > 0u) memcpy(g_clipboard_buf, utf8, n);
+    g_clipboard_buf[n] = '\0';
+    g_clipboard_len = n;
+    iui_wasm_js_clipboard_set(g_clipboard_buf, (uint32_t)n);
+    return true;
+}
+
+static bool wasm_clipboard_get(void *ud, iui_str_buf_t *out) {
+    (void)ud;
+    if (!out) return false;
+    return iui_str_buf_set(out, g_clipboard_buf, g_clipboard_len);
 }
 
 static uint32_t wasm_font_slot(bool monospace, uint8_t weight) {
@@ -500,9 +552,12 @@ static void wasm_flatten_win(const wasm_win_slot_t *ws, float phys_w, float phys
     }
 
     float clip_stack[32][4];
+    float clip_rad_stack[32][4];
     int   clip_sp = 0;
     clip_stack[0][0] = 0.0f; clip_stack[0][1] = 0.0f;
     clip_stack[0][2] = phys_w; clip_stack[0][3] = phys_h;
+    memset(clip_rad_stack[0], 0, sizeof(clip_rad_stack[0]));
+    memset(g_cur_clip_radii, 0, sizeof(g_cur_clip_radii));
 
     wasm_mat2d_t mat_stack[32];
     float        op_stack[32];
@@ -513,6 +568,7 @@ static void wasm_flatten_win(const wasm_win_slot_t *ws, float phys_w, float phys
     for (uint32_t i = 0u; i < plan->cmd_count; i++) {
         const iui_render_cmd_t *c = &plan->cmds[i];
         const float *clip = clip_stack[clip_sp];
+        memcpy(g_cur_clip_radii, clip_rad_stack[clip_sp], sizeof(g_cur_clip_radii));
         wasm_mat2d_t mat  = mat_stack[lay_sp];
         float        op   = op_stack[lay_sp];
 
@@ -523,6 +579,10 @@ static void wasm_flatten_win(const wasm_win_slot_t *ws, float phys_w, float phys
                     clip_stack[clip_sp + 1][1] = fmaxf(clip[1], oy_phys + c->rect.y * scale);
                     clip_stack[clip_sp + 1][2] = fminf(clip[2], ox_phys + (c->rect.x + c->rect.w) * scale);
                     clip_stack[clip_sp + 1][3] = fminf(clip[3], oy_phys + (c->rect.y + c->rect.h) * scale);
+                    clip_rad_stack[clip_sp + 1][0] = c->radius.tl * scale;
+                    clip_rad_stack[clip_sp + 1][1] = c->radius.tr * scale;
+                    clip_rad_stack[clip_sp + 1][2] = c->radius.br * scale;
+                    clip_rad_stack[clip_sp + 1][3] = c->radius.bl * scale;
                     clip_sp++;
                 }
                 break;
@@ -656,7 +716,10 @@ int iui_wasm_init(float w, float h, float scale) {
     vt.win_create        = wasm_win_create;
     vt.popup_create      = wasm_popup_create;
     vt.win_destroy       = wasm_win_destroy;
+    vt.win_set_title     = wasm_win_set_title;
     vt.measure_text      = wasm_measure_text;
+    vt.clipboard_get     = wasm_clipboard_get;
+    vt.clipboard_set     = wasm_clipboard_set;
     vt.load_system_theme = wasm_load_system_theme;
     vt.sync_a11y_changes = wasm_sync_a11y;
     iui_ctx_set_backend(g_ctx, &vt);
@@ -723,11 +786,11 @@ void iui_wasm_pointer_button(float x, float y, uint32_t btn, int pressed, double
 }
 
 __attribute__((export_name("iui_wasm_wheel")))
-void iui_wasm_wheel(float x, float y, float dx, float dy, double now_ms) {
+void iui_wasm_wheel(float x, float y, float dx, float dy, int smooth, double now_ms) {
     if (!g_ctx) return;
     float lx = x, ly = y;
     wasm_win_slot_t *w = pick_win_at(x, y, &lx, &ly);
-    if (w) iui_input_wheel(g_ctx, w->handle, lx, ly, dx, dy, (uint64_t)now_ms);
+    if (w) iui_input_wheel_ex(g_ctx, w->handle, lx, ly, dx, dy, smooth != 0, (uint64_t)now_ms);
 }
 
 __attribute__((export_name("iui_wasm_key")))
@@ -760,6 +823,23 @@ void iui_wasm_key(uint32_t key, uint32_t mods, int pressed, const char *txt, uin
 __attribute__((export_name("iui_wasm_toggle_theme")))
 void iui_wasm_toggle_theme(void) {
     if (g_ctx) iui_theme_toggle(g_ctx);
+}
+
+__attribute__((export_name("iui_wasm_on_hash_change")))
+void iui_wasm_on_hash_change(const char *ptr, uint32_t len) {
+    uint32_t n = len < (uint32_t)(sizeof(g_current_hash) - 1u)
+               ? len : (uint32_t)(sizeof(g_current_hash) - 1u);
+    if (ptr && n > 0u) {
+        memcpy(g_current_hash, ptr, n);
+        g_current_hash[n] = '\0';
+    } else {
+        g_current_hash[0] = '#';
+        g_current_hash[1] = '/';
+        g_current_hash[2] = '\0';
+    }
+    if (g_ctx && g_app_desc.on_hash_change) {
+        g_app_desc.on_hash_change(g_ctx, g_current_hash, g_app_desc.ud);
+    }
 }
 
 __attribute__((export_name("iui_wasm_step_frame")))

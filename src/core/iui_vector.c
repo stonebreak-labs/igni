@@ -68,9 +68,9 @@ bool iui_path_arc(iui_path_t *p, float cx, float cy, float r, float a0, float a1
     if (!p || r <= 0.0f) return false;
     float da = a1 - a0;
     if (fabsf(da) < 1e-5f) return true;
-    int segs = (int)ceilf(fabsf(da) / (IUI_VEC_PI * 0.5f));
+    int segs = (int)ceilf(fabsf(da) / (IUI_VEC_PI * 0.25f));
     if (segs < 1) segs = 1;
-    if (segs > 16) segs = 16;
+    if (segs > 32) segs = 32;
 
     float step = da / (float)segs;
     float half = step * 0.5f;
@@ -238,7 +238,7 @@ static bool iui_flatten_quad(iui_poly_t *pl, float x0, float y0,
     float mx = 0.5f * (x0 + x1) - cx;
     float my = 0.5f * (y0 + y1) - cy;
     float d2 = mx * mx + my * my;
-    if (d2 <= 0.12f || depth >= 7) {
+    if (d2 <= 0.014f || depth >= 8) {
         return iui_poly_push(pl, x1, y1);
     }
     float x01 = 0.5f * (x0 + cx), y01 = 0.5f * (y0 + cy);
@@ -256,7 +256,7 @@ static bool iui_flatten_cubic(iui_poly_t *pl, float x0, float y0,
     float d3 = fabsf((x2 - x3) * dy - (y2 - y3) * dx);
     float flat = (d2 + d3) * (d2 + d3);
     float len2 = dx * dx + dy * dy;
-    if ((flat <= 0.08f * (len2 + 1.0f) && depth >= 1) || depth >= 7) {
+    if ((flat <= 0.014f * (len2 + 1.0f) && depth >= 1) || depth >= 8) {
         return iui_poly_push(pl, x3, y3);
     }
     float x01  = 0.5f * (x0 + x1),   y01  = 0.5f * (y0 + y1);

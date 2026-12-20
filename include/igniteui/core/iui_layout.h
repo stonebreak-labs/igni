@@ -33,8 +33,9 @@ void               iui_layout_stats_reset(iui_ctx_t *ctx);
 /* Resolve any iui_len_t into logical pixels given available extent and rem_px */
 float iui_len_resolve(iui_len_t len, float avail_px, float rem_px, float fallback_px);
 
-/* Scroll helper: adjusts scroll offset clamped to [0, max(0, content - viewport)] */
+/* Scroll helpers: zero-layout-cost O(children) translation (0 layout passes!) */
 bool  iui_scroll_by(iui_ctx_t *ctx, iui_node_t node, float dx, float dy);
+bool  iui_scroll_by_smooth(iui_ctx_t *ctx, iui_node_t node, float dx, float dy);
 void  iui_scroll_into_view(iui_ctx_t *ctx, iui_node_t scroll_node, iui_node_t target_node);
 
 #ifdef __cplusplus

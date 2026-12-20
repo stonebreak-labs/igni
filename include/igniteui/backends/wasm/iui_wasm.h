@@ -18,10 +18,15 @@ typedef struct {
     const char *title;
     void (*on_mount)(iui_ctx_t *ctx, iui_win_t primary_win, void *ud);
     bool (*on_tick)(iui_ctx_t *ctx, float dt_sec, void *ud);
+    void (*on_hash_change)(iui_ctx_t *ctx, const char *hash, void *ud);
     void *ud;
 } iui_wasm_app_t;
 
-void iui_wasm_register_v1_app(const iui_wasm_app_t *app);
+void        iui_wasm_register_v1_app(const iui_wasm_app_t *app);
+void        iui_wasm_set_hash(const char *hash);
+void        iui_wasm_set_title(const char *title);
+const char *iui_wasm_initial_hash(void);
+double      iui_wasm_now_ms_f64(void);
 
 /* App defines this entry point when compiled for __wasm__ */
 extern void iui_wasm_app_entry(void);

@@ -307,8 +307,10 @@ static float iui_eval_ease(iui_ease_t ease, float t) {
 }
 
 bool iui_anim_tick(iui_ctx_t *ctx, float dt_sec) {
-    if (!ctx || ctx->anims.active_count == 0u) return false;
-    if (dt_sec <= 0.0f) return ctx->anims.active_count > 0u;
+    if (!ctx) return false;
+    bool scroll_active = iui_scroll_tick_all(ctx, dt_sec);
+    if (ctx->anims.active_count == 0u) return scroll_active;
+    if (dt_sec <= 0.0f) return true;
     if (dt_sec > 0.1f) dt_sec = 0.1f;
 
     iui_anims_soa_t *m = &ctx->anims;
@@ -371,5 +373,5 @@ bool iui_anim_tick(iui_ctx_t *ctx, float dt_sec) {
             if (done) iui_anim_free_idx(ctx, i);
         }
     }
-    return m->active_count > 0u;
+    return m->active_count > 0u || scroll_active;
 }

@@ -56,7 +56,7 @@ class GlyphAtlas {
     this.canvas = document.createElement("canvas");
     this.canvas.width = ATLAS_W;
     this.canvas.height = ATLAS_H;
-    this.ctx = this.canvas.getContext("2d", { willReadFrequently: false });
+    this.ctx = this.canvas.getContext("2d", { willReadFrequently: true });
     this.ctx.clearRect(0, 0, ATLAS_W, ATLAS_H);
     this.penX = 2;
     this.penY = 2;
@@ -119,11 +119,17 @@ class GlyphAtlas {
     this.cache.set(key, g);
     return g;
   }
+
+  getDirtySlice() {
+    const usedH = Math.min(ATLAS_H, Math.max(4, this.penY + this.rowH + 4));
+    const pixels = this.ctx.getImageData(0, 0, ATLAS_W, usedH).data;
+    return { usedH, pixels };
+  }
 }
 
 // ==================== WebGPU Renderer (WGSL Primary, Linear RGBA16F + Kawase Blur) ====================
 
-async function createWebGPURenderer(canvas, baseUrl, atlas) {
+async function createWebGPURenderer(canvas, baseUrl) {
   if (!("gpu" in navigator)) return null;
   let adapter = null;
   try { adapter = await navigator.gpu.requestAdapter(); } catch { return null; }
@@ -132,22 +138,51 @@ async function createWebGPURenderer(canvas, baseUrl, atlas) {
   try { device = await adapter.requestDevice(); } catch { return null; }
   const swapFormat = navigator.gpu.getPreferredCanvasFormat();
 
-  // Probe swapchain backing on a throwaway canvas first so main canvas stays clean for WebGL2 fallback
+  // Probe swapchain backing & actual pixel presentation on a throwaway canvas first
+  // so main canvas stays clean for deterministic WebGL2 fallback if WebGPU fails or presents black.
   const probe = document.createElement("canvas");
   probe.width = 16; probe.height = 16;
   const probeCtx = probe.getContext("webgpu");
   if (!probeCtx) return null;
-  device.pushErrorScope("validation");
+  const safePopScope = async () => {
+    try { return await device.popErrorScope(); } catch { return new Error("webgpu device lost"); }
+  };
   try {
+    device.pushErrorScope("validation");
     probeCtx.configure({ device, format: swapFormat, alphaMode: "premultiplied" });
     const pt = probeCtx.getCurrentTexture();
-    if (!pt || pt.width === 0) { await device.popErrorScope(); return null; }
+    if (!pt || pt.width === 0) { await safePopScope(); return null; }
+    const penc = device.createCommandEncoder();
+    const pp = penc.beginRenderPass({
+      colorAttachments: [{
+        view: pt.createView(),
+        loadOp: "clear",
+        storeOp: "store",
+        clearValue: { r: 0.0, g: 1.0, b: 0.0, a: 1.0 },
+      }],
+    });
+    pp.end();
+    device.queue.submit([penc.finish()]);
+    await device.queue.onSubmittedWorkDone();
   } catch {
-    await device.popErrorScope();
+    await safePopScope();
     return null;
   }
-  const probeErr = await device.popErrorScope();
+  const probeErr = await safePopScope();
   if (probeErr) return null;
+
+  try {
+    const readback = document.createElement("canvas");
+    readback.width = 4; readback.height = 4;
+    const rctx = readback.getContext("2d", { willReadFrequently: true });
+    if (!rctx) return null;
+    rctx.clearRect(0, 0, 4, 4);
+    rctx.drawImage(probe, 0, 0, 4, 4);
+    const px = rctx.getImageData(2, 2, 1, 1).data;
+    if (!(px[1] > 128 && px[3] > 128)) return null;
+  } catch {
+    return null;
+  }
 
   const ctx = canvas.getContext("webgpu");
   if (!ctx) return null;
@@ -185,6 +220,7 @@ async function createWebGPURenderer(canvas, baseUrl, atlas) {
     vertex: { module: sdfMod, entryPoint: "vs_main" },
     fragment: { module: sdfMod, entryPoint: "fs_main", targets: [{ format: sceneFormat, blend: premulBlend }] },
     primitive: { topology: "triangle-list" },
+    multisample: { count: 4 },
   });
 
   const vecPipe = device.createRenderPipeline({
@@ -202,6 +238,7 @@ async function createWebGPURenderer(canvas, baseUrl, atlas) {
     },
     fragment: { module: vecMod, entryPoint: "fs_main", targets: [{ format: sceneFormat, blend: premulBlend }] },
     primitive: { topology: "triangle-list" },
+    multisample: { count: 4 },
   });
 
   const blurPipe = device.createRenderPipeline({
@@ -219,7 +256,7 @@ async function createWebGPURenderer(canvas, baseUrl, atlas) {
   });
 
   const sdfUniBuf  = device.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
-  const quadBuf    = device.createBuffer({ size: 8192 * QUAD_BYTES, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
+  const quadBuf    = device.createBuffer({ size: 16384 * QUAD_BYTES, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
   const vecVtxBuf  = device.createBuffer({ size: 65536 * 24, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
   const vecIdxBuf  = device.createBuffer({ size: 196608 * 4, usage: GPUBufferUsage.INDEX | GPUBufferUsage.COPY_DST });
   const vecUniPool = device.createBuffer({ size: 512 * 256, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
@@ -233,11 +270,12 @@ async function createWebGPURenderer(canvas, baseUrl, atlas) {
   const sampler = device.createSampler({ magFilter: "linear", minFilter: "linear" });
 
   let rtW = 0, rtH = 0;
-  let sceneTex = null, halfTex = null, quarterTex = null;
+  let sceneMsaaTex = null, sceneTex = null, halfTex = null, quarterTex = null;
   let sdfBG = null;
 
   function ensureTargets(w, h) {
     if (rtW === w && rtH === h && sceneTex) return;
+    if (sceneMsaaTex) sceneMsaaTex.destroy();
     if (sceneTex) sceneTex.destroy();
     if (halfTex) halfTex.destroy();
     if (quarterTex) quarterTex.destroy();
@@ -245,9 +283,10 @@ async function createWebGPURenderer(canvas, baseUrl, atlas) {
     const hw = Math.max(1, Math.floor(rtW / 2)), hh = Math.max(1, Math.floor(rtH / 2));
     const qw = Math.max(1, Math.floor(hw / 2)),  qh = Math.max(1, Math.floor(hh / 2));
     const u = GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING;
-    sceneTex   = device.createTexture({ size: [rtW, rtH, 1], format: sceneFormat, usage: u });
-    halfTex    = device.createTexture({ size: [hw, hh, 1],   format: sceneFormat, usage: u });
-    quarterTex = device.createTexture({ size: [qw, qh, 1],   format: sceneFormat, usage: u });
+    sceneMsaaTex = device.createTexture({ size: [rtW, rtH, 1], sampleCount: 4, format: sceneFormat, usage: GPUTextureUsage.RENDER_ATTACHMENT });
+    sceneTex     = device.createTexture({ size: [rtW, rtH, 1], format: sceneFormat, usage: u });
+    halfTex      = device.createTexture({ size: [hw, hh, 1],   format: sceneFormat, usage: u });
+    quarterTex   = device.createTexture({ size: [qw, qh, 1],   format: sceneFormat, usage: u });
     sdfBG = device.createBindGroup({
       layout: sdfPipe.getBindGroupLayout(0),
       entries: [
@@ -262,10 +301,16 @@ async function createWebGPURenderer(canvas, baseUrl, atlas) {
 
   return {
     name: "WebGPU",
-    render(w, h, scale, timeSec, clearRgba, mem, quadPtr, quadCount, vtxPtr, vtxCount, idxPtr, idxCount, opsPtr, opsCount) {
+    render(atlas, w, h, scale, timeSec, clearRgba, mem, quadPtr, quadCount, vtxPtr, vtxCount, idxPtr, idxCount, opsPtr, opsCount) {
       ensureTargets(w, h);
-      if (atlas.dirty) {
-        device.queue.copyExternalImageToTexture({ source: atlas.canvas }, { texture: atlasTex }, [ATLAS_W, ATLAS_H]);
+      if (atlas && atlas.dirty) {
+        const { usedH, pixels } = atlas.getDirtySlice();
+        device.queue.writeTexture(
+          { texture: atlasTex, origin: [0, 0, 0] },
+          pixels,
+          { bytesPerRow: ATLAS_W * 4, rowsPerImage: usedH },
+          [ATLAS_W, usedH, 1]
+        );
         atlas.dirty = false;
       }
       device.queue.writeBuffer(sdfUniBuf, 0, new Float32Array([w, h, scale, timeSec]));
@@ -311,7 +356,8 @@ async function createWebGPURenderer(canvas, baseUrl, atlas) {
 
       let pass = enc.beginRenderPass({
         colorAttachments: [{
-          view: sceneTex.createView(),
+          view: sceneMsaaTex.createView(),
+          resolveTarget: sceneTex.createView(),
           loadOp: "clear",
           storeOp: "store",
           clearValue: { r: srgbToLin(clearRgba[0]), g: srgbToLin(clearRgba[1]), b: srgbToLin(clearRgba[2]), a: 1.0 },
@@ -349,7 +395,7 @@ async function createWebGPURenderer(canvas, baseUrl, atlas) {
           runBlurPass(blurPipe, quarterTex.createView(), halfTex.createView(),    writeBlurSlot(1 / hw, 1 / hh, rad * 1.15, 0));
           runBlurPass(blurPipe, halfTex.createView(),    quarterTex.createView(), writeBlurSlot(1 / qw, 1 / qh, rad * 1.25, 1));
           pass = enc.beginRenderPass({
-            colorAttachments: [{ view: sceneTex.createView(), loadOp: "load", storeOp: "store" }],
+            colorAttachments: [{ view: sceneMsaaTex.createView(), resolveTarget: sceneTex.createView(), loadOp: "load", storeOp: "store" }],
           });
         }
       }
@@ -366,7 +412,7 @@ async function createWebGPURenderer(canvas, baseUrl, atlas) {
 
 // ==================== WebGL2 Fallback Renderer (GLSL ES 3.00, Full Post-FX Parity) ====================
 
-async function createWebGL2Renderer(canvas, baseUrl, atlas) {
+async function createWebGL2Renderer(canvas, baseUrl) {
   const gl = canvas.getContext("webgl2", { alpha: false, antialias: false, premultipliedAlpha: true });
   if (!gl) throw new Error("Neither WebGPU nor WebGL2 is available");
 
@@ -422,8 +468,8 @@ async function createWebGL2Renderer(canvas, baseUrl, atlas) {
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-  const quadTexData = new Float32Array(1024 * 128 * 4);
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, 1024, 128, 0, gl.RGBA, gl.FLOAT, quadTexData);
+  const quadTexData = new Float32Array(1024 * 256 * 4);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, 1024, 256, 0, gl.RGBA, gl.FLOAT, quadTexData);
 
   const atlasTex = gl.createTexture();
   gl.bindTexture(gl.TEXTURE_2D, atlasTex);
@@ -431,10 +477,12 @@ async function createWebGL2Renderer(canvas, baseUrl, atlas) {
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, ATLAS_W, ATLAS_H, 0, gl.RGBA, gl.UNSIGNED_BYTE, atlas.canvas);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, ATLAS_W, ATLAS_H, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
 
   let rtW = 0, rtH = 0;
   let sceneRT = null, halfRT = null, quarterRT = null;
+  let sceneMsaaFbo = null, sceneMsaaRb = null;
+  const maxSamples = gl.getParameter(gl.MAX_SAMPLES) || 0;
 
   function makeRT(w, h) {
     const tex = gl.createTexture();
@@ -460,12 +508,39 @@ async function createWebGL2Renderer(canvas, baseUrl, atlas) {
     for (const r of [sceneRT, halfRT, quarterRT]) {
       if (r) { gl.deleteFramebuffer(r.fbo); gl.deleteTexture(r.tex); }
     }
+    if (sceneMsaaFbo) { gl.deleteFramebuffer(sceneMsaaFbo); sceneMsaaFbo = null; }
+    if (sceneMsaaRb)  { gl.deleteRenderbuffer(sceneMsaaRb); sceneMsaaRb = null; }
     rtW = Math.max(1, w); rtH = Math.max(1, h);
     const hw = Math.max(1, Math.floor(rtW / 2)), hh = Math.max(1, Math.floor(rtH / 2));
     const qw = Math.max(1, Math.floor(hw / 2)),  qh = Math.max(1, Math.floor(hh / 2));
     sceneRT   = makeRT(rtW, rtH);
     halfRT    = makeRT(hw, hh);
     quarterRT = makeRT(qw, qh);
+
+    if (maxSamples >= 4) {
+      const rb = gl.createRenderbuffer();
+      gl.bindRenderbuffer(gl.RENDERBUFFER, rb);
+      gl.renderbufferStorageMultisample(gl.RENDERBUFFER, 4, linearRt ? gl.RGBA16F : gl.RGBA8, rtW, rtH);
+      const mfbo = gl.createFramebuffer();
+      gl.bindFramebuffer(gl.FRAMEBUFFER, mfbo);
+      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, rb);
+      if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE) {
+        sceneMsaaFbo = mfbo;
+        sceneMsaaRb  = rb;
+      } else {
+        gl.deleteFramebuffer(mfbo);
+        gl.deleteRenderbuffer(rb);
+      }
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    }
+  }
+
+  function resolveMsaa() {
+    if (!sceneMsaaFbo) return;
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, sceneMsaaFbo);
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, sceneRT.fbo);
+    gl.blitFramebuffer(0, 0, rtW, rtH, 0, 0, rtW, rtH, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   }
 
   const uSdfVp = gl.getUniformLocation(sdfProg, "u_viewport");
@@ -505,12 +580,13 @@ async function createWebGL2Renderer(canvas, baseUrl, atlas) {
 
   return {
     name: "WebGL2",
-    render(w, h, scale, timeSec, clearRgba, mem, quadPtr, quadCount, vtxPtr, vtxCount, idxPtr, idxCount, opsPtr, opsCount) {
+    render(atlas, w, h, scale, timeSec, clearRgba, mem, quadPtr, quadCount, vtxPtr, vtxCount, idxPtr, idxCount, opsPtr, opsCount) {
       ensureRTs(w, h);
-      if (atlas.dirty) {
+      if (atlas && atlas.dirty) {
+        const { usedH, pixels } = atlas.getDirtySlice();
         gl.activeTexture(gl.TEXTURE1);
         gl.bindTexture(gl.TEXTURE_2D, atlasTex);
-        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, atlas.canvas);
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, ATLAS_W, usedH, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
         atlas.dirty = false;
       }
       if (quadCount > 0) {
@@ -528,7 +604,7 @@ async function createWebGL2Renderer(canvas, baseUrl, atlas) {
         gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint8Array(mem.buffer, idxPtr, idxCount * 4), gl.STREAM_DRAW);
       }
 
-      gl.bindFramebuffer(gl.FRAMEBUFFER, sceneRT.fbo);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, sceneMsaaFbo || sceneRT.fbo);
       gl.viewport(0, 0, w, h);
       gl.clearColor(
         linearRt ? srgbToLin(clearRgba[0]) : clearRgba[0],
@@ -572,11 +648,12 @@ async function createWebGL2Renderer(canvas, baseUrl, atlas) {
           gl.bindVertexArray(vecVao);
           gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_INT, first * 4);
         } else if (kind === 2) {
+          resolveMsaa();
           const rad = Math.min(3.0, Math.max(0.75, blurPx / 10.0));
           runBlur(halfRT.fbo,    halfRT.w,    halfRT.h,    sceneRT.tex,   sceneRT.w,   sceneRT.h,   rad, 0);
           runBlur(quarterRT.fbo, quarterRT.w, quarterRT.h, halfRT.tex,    halfRT.w,    halfRT.h,    rad * 1.15, 0);
           runBlur(halfRT.fbo,    halfRT.w,    halfRT.h,    quarterRT.tex, quarterRT.w, quarterRT.h, rad * 1.25, 1);
-          gl.bindFramebuffer(gl.FRAMEBUFFER, sceneRT.fbo);
+          gl.bindFramebuffer(gl.FRAMEBUFFER, sceneMsaaFbo || sceneRT.fbo);
           gl.viewport(0, 0, w, h);
           gl.enable(gl.BLEND);
           gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
@@ -584,6 +661,7 @@ async function createWebGL2Renderer(canvas, baseUrl, atlas) {
       }
 
       // Final Present pass -> canvas backbuffer
+      resolveMsaa();
       runBlur(null, w, h, sceneRT.tex, sceneRT.w, sceneRT.h, 1.0, 2);
     },
   };
@@ -595,7 +673,6 @@ export async function mountIgniteUI(canvas, opts = {}) {
   const wasmUrl    = opts.wasmUrl    || "./ignite_m2.wasm";
   const shadersUrl = opts.shadersUrl || "./shaders";
   const forceGl2   = new URLSearchParams(location.search).get("renderer") === "webgl2";
-  const atlas      = new GlyphAtlas();
   const dec        = new TextDecoder();
   const enc        = new TextEncoder();
 
@@ -611,11 +688,19 @@ export async function mountIgniteUI(canvas, opts = {}) {
 
   let renderer = null;
   if (!forceGl2) {
-    renderer = await createWebGPURenderer(canvas, shadersUrl, atlas);
+    try {
+      renderer = await createWebGPURenderer(canvas, shadersUrl);
+    } catch {
+      renderer = null;
+    }
   }
   if (!renderer) {
-    renderer = await createWebGL2Renderer(canvas, shadersUrl, atlas);
+    renderer = await createWebGL2Renderer(canvas, shadersUrl);
   }
+
+  // Construct software-backed GlyphAtlas strictly AFTER GPU renderer selection
+  // so no probe or fallback can poison Canvas2D SharedImage state.
+  const atlas = new GlyphAtlas();
 
   let wasm = null;
   let mem  = null;
@@ -628,6 +713,28 @@ export async function mountIgniteUI(canvas, opts = {}) {
       iui_wasm_expf:   Math.exp,
       iui_wasm_powf:   Math.pow,
       iui_wasm_js_now_ms: () => performance.now(),
+      iui_wasm_js_clipboard_set: (ptr, len) => {
+        const str = dec.decode(new Uint8Array(mem.buffer, ptr, len));
+        window.__igniteLastClipboard = str;
+        if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+          navigator.clipboard.writeText(str).catch(() => {});
+        }
+      },
+      iui_wasm_js_set_hash: (ptr, len) => {
+        const next = dec.decode(new Uint8Array(mem.buffer, ptr, len)) || "#/";
+        const cur = window.location.hash || "#/";
+        if (cur !== next) {
+          try {
+            window.history.pushState(null, "", next);
+          } catch {
+            window.location.hash = next;
+          }
+        }
+      },
+      iui_wasm_js_set_title: (ptr, len) => {
+        const t = dec.decode(new Uint8Array(mem.buffer, ptr, len));
+        if (t) document.title = t;
+      },
       iui_wasm_js_measure_run: (slot, logicalPx, scale, ptr, len) => {
         const str = dec.decode(new Uint8Array(mem.buffer, ptr, len));
         return atlas.measureRun(slot, logicalPx, scale, str);
@@ -675,6 +782,14 @@ export async function mountIgniteUI(canvas, opts = {}) {
   canvas.width  = Math.round(logicalW * dpr);
   canvas.height = Math.round(logicalH * dpr);
 
+  if (wasm.iui_wasm_on_hash_change) {
+    const initHash = window.location.hash || "#/";
+    const hb = enc.encode(initHash);
+    const sp = wasm.iui_wasm_scratch_ptr();
+    new Uint8Array(mem.buffer, sp, hb.length).set(hb);
+    wasm.iui_wasm_on_hash_change(sp, hb.length);
+  }
+
   if (!wasm.iui_wasm_init(logicalW, logicalH, dpr)) {
     throw new Error("iui_wasm_init failed");
   }
@@ -689,6 +804,7 @@ export async function mountIgniteUI(canvas, opts = {}) {
     const clearRgba = new Float32Array(mem.buffer, clearPtr, 4);
 
     renderer.render(
+      atlas,
       canvas.width, canvas.height, dpr, (now - startMs) * 0.001, clearRgba, mem,
       wasm.iui_wasm_quads_ptr(),     wasm.iui_wasm_quads_count(),
       wasm.iui_wasm_vec_verts_ptr(), wasm.iui_wasm_vec_verts_count(),
@@ -739,14 +855,28 @@ export async function mountIgniteUI(canvas, opts = {}) {
   canvas.addEventListener("wheel", (ev) => {
     ev.preventDefault();
     const [x, y] = relPos(ev);
-    wasm.iui_wasm_wheel(x, y, ev.deltaX, ev.deltaY, performance.now());
+    let dx = ev.deltaX, dy = ev.deltaY;
+    if (ev.deltaMode === 1) { dx *= 32; dy *= 32; }
+    else if (ev.deltaMode === 2) { dx *= 400; dy *= 400; }
+    if (ev.shiftKey && Math.abs(dy) > 0.01 && Math.abs(dx) < 0.01) {
+      dx = dy; dy = 0;
+    }
+    const smooth = (ev.deltaMode !== 0 || Math.abs(dy) >= 50 || Math.abs(dx) >= 50) ? 1 : 0;
+    wasm.iui_wasm_wheel(x, y, dx, dy, smooth, performance.now());
     schedule();
   }, { passive: false });
+
+  canvas.addEventListener("contextmenu", (ev) => {
+    ev.preventDefault();
+  });
 
   window.addEventListener("keydown", (ev) => {
     const k = mapDomKey(ev);
     const m = domMods(ev);
     if ((m & 2) && (k === 15 || k === 16 || k === 17)) ev.preventDefault();
+    if ((m & 2) && !(m & 1) && (ev.key === "k" || ev.key === "K" || ev.key === "j" || ev.key === "J")) {
+      ev.preventDefault();
+    }
     if (k === 1) ev.preventDefault();
     const scratchPtr = wasm.iui_wasm_scratch_ptr();
     let tlen = 0;
@@ -763,7 +893,24 @@ export async function mountIgniteUI(canvas, opts = {}) {
     schedule();
   });
 
+  const pushHashToWasm = () => {
+    if (!wasm.iui_wasm_on_hash_change) return;
+    const h = window.location.hash || "#/";
+    const hb = enc.encode(h);
+    const sp = wasm.iui_wasm_scratch_ptr();
+    new Uint8Array(mem.buffer, sp, hb.length).set(hb);
+    wasm.iui_wasm_on_hash_change(sp, hb.length);
+    schedule();
+  };
+  window.addEventListener("hashchange", pushHashToWasm);
+  window.addEventListener("popstate", pushHashToWasm);
+
   schedule();
-  window.__ignite = { renderer: renderer.name, wasm, toggleTheme: () => { wasm.iui_wasm_toggle_theme(); schedule(); } };
+  window.__ignite = {
+    renderer: renderer.name,
+    wasm,
+    toggleTheme: () => { wasm.iui_wasm_toggle_theme(); schedule(); },
+    setHash: (h) => { window.location.hash = h; pushHashToWasm(); },
+  };
   return { renderer: renderer.name, wasm };
 }
