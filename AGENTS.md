@@ -1,8 +1,8 @@
 # Ignite UI (`libigniteui`) — Standalone Cross-Platform C11 UI Framework
 
-> **Docs Map:** Read [ROADMAP.md](ROADMAP.md) for active phase & priorities, [ISSUES.md](ISSUES.md) for open bugs and UX gaps from live review, [DESIGN-SYSTEM.md](DESIGN-SYSTEM.md) for tokens & responsive specs, [BACKEND-GUIDE.md](BACKEND-GUIDE.md) for platform/GPU backends, and [skills/ignite-ui-craft/SKILL.md](skills/ignite-ui-craft/SKILL.md) before any UI work. Chronological history lives in `git log`.
+> **Docs Map:** Read [docs/architecture-v1.md](docs/architecture-v1.md) for the locked `v1.0` DOD Retained + Solid-style Signals blueprint, [ROADMAP.md](ROADMAP.md) for active milestones (`M0`–`M4`), [ISSUES.md](ISSUES.md) for live-review gaps, [DESIGN-SYSTEM.md](DESIGN-SYSTEM.md) for tokens & responsive specs, [BACKEND-GUIDE.md](BACKEND-GUIDE.md) for platform/GPU backends, and [skills/ignite-ui-craft/SKILL.md](skills/ignite-ui-craft/SKILL.md) before any UI work. Chronological history lives in `git log`.
 
-**Ignite UI** is a lean, hardware-first, **OS- & compositor-agnostic** pure-C11 + Clay + analytical SDF Design System and UI framework under the **Ogre Linux Project** — engineered to compete with GPUI, Qt, and React in ergonomics, visual craft, responsiveness, WCAG 2.2 AA+ accessibility, and agent-native verification while shipping tiny native binaries (`0` external runtime VMs) and freestanding WebAssembly builds.
+**Ignite UI** is a lean, hardware-first, **OS- & compositor-agnostic** pure ISO C11 Data-Oriented Retained UI Framework with SolidJS-inspired fine-grained reactivity and analytical SDF + Full Post-FX & Vector GPU rendering under the **Ogre Linux Project** — engineered to compete toe-to-toe with GPUI, Qt, React, and SolidJS while shipping tiny static `musl` unity builds (`0` external runtime VMs) and freestanding WebAssembly builds. (`v0.3.0` tag preserves the pre-rewrite Clay snapshot for Ogreland.)
 
 ## Repository Architecture
 
@@ -17,7 +17,8 @@
 ## Non-Negotiable Rules
 
 1. **Zero Host/Compositor Coupling:** Never import compositor internals, distro/shell paths, or HTTP/networking libraries into `ignite-ui`. Use pluggable callbacks (`iui_theme_load_with()`, `iui_image_cache_set_loader()`).
-2. **Pure ISO C11 Core Isolation:** `include/igniteui/core/` and `src/core/` MUST NEVER include OS, Wayland, Vulkan, POSIX, font, or image headers — enforced by `make check` and `musl-gcc` + `wasm32` builds.
-3. **Mandatory Craft Gate:** Read and follow [skills/ignite-ui-craft/SKILL.md](skills/ignite-ui-craft/SKILL.md) before designing, editing, or reviewing any component, example, or showcase UI.
-4. **Mechanical Enforcement (Zero Python, Zero Allowlist):** Express layout dimensions/breakpoints in `rem` (`iui_rem()`, `iui_breakpoint()`, `iui_grid_layout()`), wire `iui_cli_parse()` + `iui_audit_frame()`, and pass `ignite-ui-lint`, `ignite-ui-verify`, and live interactive journeys before signing off.
-5. **Never `git push` without explicit user approval.**
+2. **Pure ISO C11 Core Isolation & Static `musl` Unity Build:** `include/igniteui/core/` and `src/core/` MUST NEVER include OS, Wayland, Vulkan, POSIX, font, or image headers — enforced by `make check`, static `musl-gcc` single-TU unity builds, and freestanding `clang --target=wasm32 -nostdlib`.
+3. **100% Pure `.c` Authoring (Zero Templating / DSL / Codegen):** Never introduce a custom templating syntax, UI DSL, or external code generator outside the C compiler. Restrained ISO C11 macros and designated initializers only.
+4. **Mandatory Craft Gate:** Read and follow [skills/ignite-ui-craft/SKILL.md](skills/ignite-ui-craft/SKILL.md) before designing, editing, or reviewing any component, example, or showcase UI.
+5. **Mechanical Enforcement (Zero Python, Zero Allowlist):** Express layout dimensions/breakpoints in `rem`, wire runtime WCAG/layout auditing, and pass `ignite-ui-lint`, `ignite-ui-verify`, benchmarks, roundtrip pixel-diffs, and live interactive journeys before signing off.
+6. **Never `git push` without explicit user approval.**

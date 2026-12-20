@@ -1,51 +1,56 @@
 # Ignite UI (`libigniteui`) Roadmap
 
-> **North Star:** A lean, hardware-first, pure-ISO-C11 + Clay + analytical SDF UI framework under the **Ogre Linux Project** — engineered to go toe-to-toe with GPUI, Qt, and React in developer ergonomics, 144Hz visual craft, responsive design, WCAG 2.2 AA+ accessibility, and agent-native verification while shipping tiny native binaries (`0` external runtime VMs) and freestanding WebAssembly builds.
+> **North Star:** A lean, hardware-first, **pure ISO C11** SolidJS-inspired Data-Oriented Retained UI Framework under the **Ogre Linux Project** — engineered to go toe-to-toe with **GPUI, Qt, React, and SolidJS** in fine-grained reactivity, 144Hz Full Post-FX & Vector GPU craft, responsive design, WCAG 2.2 AA+ accessibility, and agent-native verification while compiling cleanly as a static `musl` unity build and freestanding `wasm32` binary with **zero templating syntax, zero DSLs, and zero codegen outside the C compiler**.
 
 ---
 
-## Current Phase
+## Active Phase: `v1.0` — DOD Retained Scene Graph, Fine-Grained Signals, Full Post-FX & Dogfooded Flagship Experience
 
-- **Active Focus:** **Phase 2 — Live Review Polish, Native Font/Theme Reliability & Flagship Docs/Website** *(strictly local on this machine — no GitHub push until ready and approved)*
-  - **Phase 1 Foundation (Done Locally):** Standalone repo extraction from `ogreland`, pure ISO C11 core (`gcc`/`clang`/`musl-gcc`/`wasm32`), unified `iui_app` runner, retained hooks + 144Hz springs + Drag-and-Drop, Layer 3 GPUI-parity widgets, `.so` hot-reload Workbench + Playwright-style `ignite-ui-ctl` + `ignite-ui-schema`, freestanding `280 KiB` `wasm32` (WebGPU WGSL + WebGL2 fallback), and full `ogreland` consumer rewire (`40/40` suites green; Multicast & Swampbox live-verified).
-  - **Immediate Priorities (Tracked in [ISSUES.md](ISSUES.md) — Do Not Skip):**
-    1. **`ISS-001` — Default System Font (Family & Size):** Native apps (`ignite-ui-gallery`, `ignite-ui-workbench`, `ignite-ui-hello`) must automatically honor the user's configured system font family and size out of the box (crisp across `1x` and fractional HiDPI monitors, plus runtime zoom controls) instead of starting tiny in hardcoded monospace.
-    2. **`ISS-003` — Live Theme Switching Reliability:** Root-cause and fix runtime lag/hitching, non-idempotent color drift when toggling Dark ↔ Light back and forth, and visual transition glitches across `iui_app` / `iui_theme` / `iui_tokens` — locked down with an automated roundtrip pixel-diff regression test.
-    3. **`ISS-002` — Flagship Website, Manifesto & Documentation Wiki:** Rebuild `site/` from disconnected toy demos into a real framework home capable of standing beside GPUI, Qt, and React:
-       - Compelling **landing page & architectural manifesto** (why C11 + Clay + analytical SDFs, concrete footprint/performance/accessibility comparisons, zero-VM portability, agent-native testing).
-       - **Structured documentation wiki** (Quick Start, Manifesto, Core Architecture, `rem` Responsive Layout, State/Hooks & 144Hz Springs, Optical SDF Styling, Accessibility & Keyboard Nav, Backends & Porting, Workbench & Agent DevTools, and per-widget API reference).
-       - **Contextual live interactive examples** embedded directly inside docs alongside explanations and readable C11 snippets.
+> **Architecture Specification:** See [docs/architecture-v1.md](docs/architecture-v1.md) for the complete locked blueprint, SoA memory/handle model, Solid-style signal/scope/control-flow design, Post-FX & Vector GPU pipeline, pure-C11 examples, and hard verification gates.
+> **Ogreland Stability Snapshot:** Pre-rewrite `v0.3.0` (Clay-based) is permanently tagged at **`v0.3.0`** for existing Ogreland consumers (`Multicast`, `Sentry Ward`, `Swampbox`, `ogre-bar`). `v1.0` builds cleanly on `main` with zero legacy Clay bloat. *(Strictly local — never `git push` without explicit user approval.)*
+
+### `v1.0` Milestones
+1. **M0 — Snapshot & Spec *(Done)*:** Tagged `v0.3.0`; committed [docs/architecture-v1.md](docs/architecture-v1.md).
+2. **M1 — DOD Retained Core Engine *(Next)*:**
+   - Growable contiguous SoA scene graph + 32-bit generational handles (`iui_node_t`, `iui_scope_t`, `iui_sig_t`, `iui_effect_t`, `iui_win_t`, `iui_doc_t`).
+   - SolidJS-inspired fine-grained reactivity: mount-once setup components, owned reactive scopes with automatic `on_cleanup`, glitch-free Signals/Memos/Effects/`IUI_BATCH`/`iui_untrack`, direct node property bindings, Scoped Context, and reactive control flow (`IUI_SHOW`, `IUI_SWITCH`/`IUI_MATCH`, `IUI_FOR`).
+   - Owned DOD layout engine replacing Clay (**Flexbox + Flex-Wrap + CSS Grid + Absolute/Floating + Scroll**, dirty-subtree incremental solving, first-class `rem`).
+   - Live-geometry **Capture → Target → Bubble** event router, reactive async/timer runtime, persistent OS accessibility tree, and clean pure-C11 declarative builder API.
+3. **M2 — Full Post-FX & Vector GPU Engine + Native Systems *(Resolves `ISS-001` & `ISS-003`)*:**
+   - Desktop system font discovery (proportional UI sans + monospace code font + 7-step type scale + gamma-correct HiDPI text + runtime zoom).
+   - Atomic, instant, 100% idempotent Dark/Light theme signal engine (zero hitch, `0.00%` roundtrip pixel-diff).
+   - Analytical SDF drop shadows, linear/radial gradients with blue-noise dither, pure-C11 2D vector path + SVG icon engine, multi-pass Kawase backdrop blur, subtree affine transform layers, and multi-window + compositor-aware `xdg_popup` on Wayland — with 100% parity on freestanding WASM (WebGPU WGSL + WebGL2 fallback).
+4. **M3 — Real Text Engine, Complete Component Library & DevTools:**
+   - Unlimited dynamic gap/piece-table text engine (`iui_doc_t`: mouse drag/word/line selection, IME preedit, rich multi-span styling, pure-C11 syntax highlighter, undo/redo, clipboard).
+   - Full retained Layers 1–3 components (controls, split panes, 100k-row virtualized list & tree, cascading context menus, modals, drawers, popovers, data tables, live charts, Command Palette, Vimium hints, Element Inspector) + upgraded pure-C11 DevTools.
+5. **M4 — 100% Dogfooded Flagship Website, Manifesto & Docs Wiki *(Resolves `ISS-002`)*:**
+   - Full landing page, architectural manifesto, searchable multi-page docs wiki (URL hash routing, copyable syntax-highlighted C11 snippets, live inline interactive demos), and a real flagship mini-IDE / telemetry workbench — rendered 100% inside Ignite UI itself across both freestanding WASM (WebGPU/WebGL2) and native Wayland+Vulkan.
 
 ---
 
-## Completed Phases (High-Level Delta)
+## Completed Phases (v0.x History — Tagged at `v0.3.0`)
 
 | Phase | Status | What Was Built |
 | :--- | :--- | :--- |
-| **Phase 0 — Ogreland Incubation** | Done | Built Layers 0–2 (`rem` scaling, WCAG 2.2 AA+ luminance math, Focus Manager, Vimium hints, Command Palette, Clay safe containers, `--audit-json`/`--dump-tree`, pure-C11 `ignite-ui-lint` & `ignite-ui-verify`), stress-tested in production across Multicast, Sentry Ward, Swampbox, and `ogre-bar`. |
-| **Phase 1A — Standalone Repo Split** | Done | Extracted pure ISO C11 core (`include/igniteui/`, `src/core/`), Wayland+Vulkan backends, embedded SDF shaders, pure-C11 tools, `DESIGN-SYSTEM.md`, and `skills/ignite-ui-craft/SKILL.md` into `/home/ogremagi/Work/ignite-ui` with zero host/compositor coupling. |
-| **Phase 1B — Unified `iui_app` & Layer 3 GPUI Parity** | Done | Shipped cross-platform `iui_app_run()`, retained hooks + 144Hz spring physics + drag-and-drop (`iui_state`), and Layer 3 widgets (spring checkboxes/switches, radio groups, H/V split panes, O(visible) 10k virtualized list, collapsible tree, cascading context menus, multiline `iui_textarea` with undo/redo & line numbers, breadcrumbs, popovers). |
-| **Phase 1C — Live Agent Workbench & DevTools** | Done | Shipped sub-second `.so` hot-reload host (`bin/ignite-ui-workbench` + `Ctrl+Shift+I` Element Inspector), Playwright-style live driver + PNG pixel-diff + filmstrip (`bin/ignite-ui-ctl`), and machine-readable JSON catalog (`bin/ignite-ui-schema`). |
-| **Phase 1D — Freestanding `wasm32` Backend** | Done | Zero-Emscripten `clang --target=wasm32 -nostdlib` backend (`~280 KiB` `.wasm`) with WebGPU (WGSL) primary and automatic WebGL2 (GLSL ES 3.00) fallback, verified in Chromium with live WCAG audit. |
-| **Phase 1E — Ogreland Rewire** | Done | Deleted duplicated `ogreland/src/ui/` and rewired Ogreland (`Multicast`, `Sentry Ward`, `Swampbox`, `ogre-bar`) to consume standalone `ignite-ui` cleanly (`40/40` `ogre-test` suites passing). |
+| **Phase 0 — Ogreland Incubation** | Done | Built Layers 0–2 (`rem` scaling, WCAG 2.2 AA+ luminance math, Focus Manager, Vimium hints, Command Palette, Clay safe containers, `--audit-json`/`--dump-tree`, pure-C11 `ignite-ui-lint` & `ignite-ui-verify`), stress-tested across Multicast, Sentry Ward, Swampbox, and `ogre-bar`. |
+| **Phase 1 — Standalone `v0.3.0` Split & Tooling** | Done (`v0.3.0`) | Extracted pure ISO C11 repo, Wayland+Vulkan & freestanding `wasm32` backends, Layer 3 widgets, `.so` hot-reload Workbench, `ignite-ui-ctl`, `ignite-ui-schema`, and rewired Ogreland cleanly (`40/40` `ogre-test` suites green). Live review surfaced structural immediate-mode ceilings + `ISS-001`–`ISS-003`, motivating the `v1.0` DOD Retained + Fine-Grained Signals architecture. |
 
 ---
 
-## Upcoming Roadmap
+## Upcoming Post-`v1.0` Roadmap
 
-- **Phase 2 — Live Polish & Flagship Experience *(Active)*:** Resolve `ISS-001` (system font family/size), `ISS-003` (zero-lag idempotent theme switching), and `ISS-002` (flagship landing page, manifesto, organized docs wiki, and contextual interactive WASM demos).
-- **Phase 3 — Ecosystem Validation & Packaging:** Power **Steam Island** (first brand-new Ogreland app built directly on standalone `ignite-ui`), extract `swampbox-ui`, and polish `pkg-config` / static & shared install targets.
-- **Phase 4 — Cross-Platform Native Backends:** Add native macOS (Metal + Cocoa), Windows (Vulkan/D3D12 + Win32), and/or portable SDL3 backends following [BACKEND-GUIDE.md](BACKEND-GUIDE.md) without touching `src/core/`.
-- **Phase 5 — Public Launch Readiness:** Versioned C ABI stability guarantees, benchmark suite vs. GPUI/Qt/Electron/React, and public GitHub + GitHub Pages publication *(only after explicit user approval)*.
+- **Ogreland Migration & Steam Island (`v1.1`):** Power **Steam Island** directly on `ignite-ui v1.0` and migrate existing Ogreland apps off `v0.3.0`.
+- **Cross-Platform Native Backends (`v1.2`):** Plug native macOS (Metal + Cocoa), Windows (D3D12/Vulkan + Win32), and/or SDL3 into the `v1.0` backend ABI without touching `src/core/`.
+- **Public Launch Readiness (`v1.3`):** Versioned C ABI guarantees, benchmark suite vs. GPUI/Qt/Electron/React/Solid, and public GitHub + GitHub Pages publication *(only after explicit user approval)*.
 
 ---
 
 ## Reference Docs
 
-- [ISSUES.md](ISSUES.md) — Active open issues, user-reported bugs, and polish backlog from live review.
+- [docs/architecture-v1.md](docs/architecture-v1.md) — Locked `v1.0` DOD Retained Scene Graph, SolidJS-inspired signals, Full Post-FX GPU pipeline, pure-C11 API examples, and M0–M4 acceptance gates.
+- [ISSUES.md](ISSUES.md) — Live-review backlog (`ISS-001` system fonts, `ISS-002` flagship site/docs, `ISS-003` theme switching) targeted for full resolution in `v1.0`.
 - [AGENTS.md](AGENTS.md) — Repository architecture, non-negotiable isolation rules, and verification gates.
 - [DESIGN-SYSTEM.md](DESIGN-SYSTEM.md) — Semantic tokens, `rem` scale, WCAG 2.2 AA+ contrast math, and responsive 5-regime contract.
-- [BACKEND-GUIDE.md](BACKEND-GUIDE.md) — Porting guide for new OS/GPU backends.
+- [BACKEND-GUIDE.md](BACKEND-GUIDE.md) — Backend authoring guide.
 - [skills/ignite-ui-craft/SKILL.md](skills/ignite-ui-craft/SKILL.md) — Self-contained AI craft & accessibility engineering standard.
-- [README.md](README.md) — Quick start and overview.
 - Chronological commit history lives in `git log`.
