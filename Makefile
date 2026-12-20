@@ -226,10 +226,10 @@ NATIVE_CFLAGS := $(STRICT_C11) $(OPT) -fPIC -Iinclude -Iinclude/igniteui/core \
 $(BUILD_DIR)/iui_text_atlas.o: src/backends/vulkan/iui_text_atlas.c include/igniteui/backends/vulkan/iui_text_atlas.h $(CORE_HEADERS) | $(BUILD_DIR)
 	$(CC) $(NATIVE_CFLAGS) -c $< -o $@
 
-$(BUILD_DIR)/iui_vk.o: src/backends/vulkan/iui_vk.c include/igniteui/backends/vulkan/iui_vk.h $(M2_SPV_HEADERS) $(CORE_HEADERS) | $(BUILD_DIR)
+$(BUILD_DIR)/iui_vk.o: src/backends/vulkan/iui_vk.c include/igniteui/backends/vulkan/iui_vk.h include/igniteui/backends/vulkan/iui_text_atlas.h $(M2_SPV_HEADERS) $(CORE_HEADERS) | $(BUILD_DIR)
 	$(CC) $(NATIVE_CFLAGS) -c $< -o $@
 
-$(BUILD_DIR)/iui_wayland.o: src/backends/wayland/iui_wayland.c include/igniteui/backends/wayland/iui_wayland.h $(PROTO_HDRS) $(CORE_HEADERS) | $(BUILD_DIR)
+$(BUILD_DIR)/iui_wayland.o: src/backends/wayland/iui_wayland.c include/igniteui/backends/wayland/iui_wayland.h include/igniteui/backends/vulkan/iui_vk.h include/igniteui/backends/vulkan/iui_text_atlas.h $(PROTO_HDRS) $(CORE_HEADERS) | $(BUILD_DIR)
 	$(CC) $(NATIVE_CFLAGS) -c $< -o $@
 
 NATIVE_LIB := $(BUILD_DIR)/libigniteui_native.a

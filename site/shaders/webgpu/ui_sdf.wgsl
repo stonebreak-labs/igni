@@ -189,14 +189,14 @@ fn fs_main(in : VsOut) -> @location(0) vec4<f32> {
     if (kind == 1) {
         var cov = atlas_s.a;
         if (cov <= 0.002) { discard; }
-        if (q.xform_t.w > 0.5) {
-            cov = pow(cov, 1.42);
-        } else {
-            cov = pow(cov, 0.78);
-        }
+        let lin = srgbToLin(q.fill_rgba.rgb);
+        let fg_luma = dot(lin, vec3<f32>(0.2126, 0.7152, 0.0722));
+        let fg_p = pow(clamp(fg_luma, 0.0, 1.0), 1.0 / 3.0);
+        let cov_dark  = 1.0 - pow(max(1.0 - cov, 0.0), 1.95);
+        let cov_light = pow(cov, 1.48);
+        cov = mix(cov_dark, cov_light, fg_p);
         let a = cov * q.fill_rgba.a * opacity;
         if (a <= 0.001) { discard; }
-        let lin = srgbToLin(q.fill_rgba.rgb);
         return vec4<f32>(lin * a, a);
     }
 

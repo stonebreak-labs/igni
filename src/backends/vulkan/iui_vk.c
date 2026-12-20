@@ -1116,9 +1116,13 @@ static void vk_emit_shaped_run(iui_vk_t *v, iui_text_atlas_t *atlas,
 
     float pen = pen_x_phys;
     for (unsigned int i = 0u; i < count; i++) {
-        const iui_atlas_glyph_t *g = iui_text_atlas_get(atlas, slot, phys_px, info[i].codepoint);
+        float fx = pen + (float)pos[i].x_offset / 64.0f;
+        int32_t qx = (int32_t)floorf(fx * 4.0f + 0.5f);
+        int32_t int_x = (qx >= 0) ? (qx / 4) : -(((-qx) + 3) / 4);
+        uint8_t phase = (uint8_t)(qx - int_x * 4);
+        const iui_atlas_glyph_t *g = iui_text_atlas_get(atlas, slot, phys_px, info[i].codepoint, phase);
         if (g && g->w > 0u && g->h > 0u) {
-            float gx = roundf(pen + (float)pos[i].x_offset / 64.0f) + (float)g->bearing_x;
+            float gx = (float)int_x + (float)g->bearing_x;
             float gy = roundf(baseline_y_phys - (float)pos[i].y_offset / 64.0f) - (float)g->bearing_y;
             iui_gpu_quad_t q;
             memset(&q, 0, sizeof(q));

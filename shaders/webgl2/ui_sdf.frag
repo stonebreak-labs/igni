@@ -125,13 +125,17 @@ void main() {
     if (kind == 1) {
         float cov = texture(u_atlas, v_uv).a;
         if (cov <= 0.002) discard;
+        vec3 lin = srgbToLin(fill_rgba.rgb);
         if (u_linear_rt != 0) {
-            if (xform_t.w > 0.5) cov = pow(cov, 1.42);
-            else                 cov = pow(cov, 0.78);
+            float fg_luma = dot(lin, vec3(0.2126, 0.7152, 0.0722));
+            float fg_p = pow(clamp(fg_luma, 0.0, 1.0), 1.0 / 3.0);
+            float cov_dark  = 1.0 - pow(max(1.0 - cov, 0.0), 1.95);
+            float cov_light = pow(cov, 1.48);
+            cov = mix(cov_dark, cov_light, fg_p);
         }
         float a = cov * fill_rgba.a * opacity;
         if (a <= 0.001) discard;
-        vec3 col = encodeOut(fill_rgba.rgb);
+        vec3 col = (u_linear_rt != 0) ? lin : fill_rgba.rgb;
         o_color = vec4(col * a, a);
         return;
     }

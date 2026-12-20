@@ -3,6 +3,8 @@
 
 #include <ctype.h>
 #include <fontconfig/fontconfig.h>
+#include FT_DRIVER_H
+#include FT_MODULE_H
 #include <hb-ot.h>
 #include <math.h>
 #include <stdio.h>
@@ -248,6 +250,27 @@ bool iui_text_atlas_init_ex(iui_text_atlas_t *a,
 
     if (FT_Init_FreeType(&a->ft) != 0) return false;
 
+    /* Enable FreeType native stem darkening for linear-light RGBA16F grayscale OLED
+     * rendering (autofitter + CFF/Type1/CID). Tuned moderate darkening preserves crisp
+     * thin stems on light backgrounds without bloating light-on-dark strokes. */
+    {
+        FT_Bool no_dark = 0;
+        FT_Int darken_params[8] = {
+             500, 260,
+            1000, 180,
+            1667, 100,
+            2333,   0
+        };
+        (void)FT_Property_Set(a->ft, "autofitter", "no-stem-darkening", &no_dark);
+        (void)FT_Property_Set(a->ft, "autofitter", "darkening-parameters", darken_params);
+        (void)FT_Property_Set(a->ft, "cff", "no-stem-darkening", &no_dark);
+        (void)FT_Property_Set(a->ft, "cff", "darkening-parameters", darken_params);
+        (void)FT_Property_Set(a->ft, "type1", "no-stem-darkening", &no_dark);
+        (void)FT_Property_Set(a->ft, "type1", "darkening-parameters", darken_params);
+        (void)FT_Property_Set(a->ft, "t1cid", "no-stem-darkening", &no_dark);
+        (void)FT_Property_Set(a->ft, "t1cid", "darkening-parameters", darken_params);
+    }
+
     discover_desktop_typography(a->sans_family, sizeof(a->sans_family),
                                 a->mono_family, sizeof(a->mono_family),
                                 &a->desktop_base_font_px);
@@ -330,17 +353,21 @@ void iui_text_atlas_set_size(iui_text_atlas_t *a, uint16_t font_id, uint16_t px_
     }
 }
 
-static uint32_t glyph_hash(uint16_t font_id, uint16_t px_size, uint32_t glyph_idx) {
-    uint32_t h = ((uint32_t)font_id << 25) ^ ((uint32_t)px_size << 16) ^ glyph_idx;
+static uint32_t glyph_hash(uint16_t font_id, uint16_t px_size, uint32_t glyph_idx, uint8_t phase) {
+    uint32_t h = ((uint32_t)font_id << 27) ^ ((uint32_t)px_size << 18) ^
+                 ((uint32_t)(phase & 3u) << 16) ^ glyph_idx;
     h ^= h >> 16;
     h *= 0x7feb352du;
     h ^= h >> 15;
+    h *= 0x846ca68bu;
+    h ^= h >> 16;
     return h & (IUI_ATLAS_MAX_GLYPHS - 1u);
 }
 
 static void atlas_reset_shelf(iui_text_atlas_t *a) {
     memset(a->pixels, 0, (size_t)IUI_ATLAS_W * (size_t)IUI_ATLAS_H);
     memset(a->table, 0, sizeof(a->table));
+    a->glyph_count = 0u;
     a->pen_x = 2;
     a->pen_y = 2;
     a->row_h = 2;
@@ -350,29 +377,42 @@ static void atlas_reset_shelf(iui_text_atlas_t *a) {
 }
 
 const iui_atlas_glyph_t *iui_text_atlas_get(iui_text_atlas_t *a, uint16_t font_id,
-                                            uint16_t px_size, uint32_t glyph_idx) {
+                                            uint16_t px_size, uint32_t glyph_idx,
+                                            uint8_t phase) {
     if (!a) return NULL;
     if (font_id >= IUI_ATLAS_MAX_FONTS) font_id = 0u;
     if (px_size < 8u) px_size = 8u;
     if (px_size > 128u) px_size = 128u;
+    phase &= 3u;
 
     for (int attempt = 0; attempt < 2; attempt++) {
-        uint32_t slot = glyph_hash(font_id, px_size, glyph_idx);
+        uint32_t slot = glyph_hash(font_id, px_size, glyph_idx, phase);
         for (uint32_t probe = 0u; probe < IUI_ATLAS_MAX_GLYPHS; probe++) {
             uint32_t idx = (slot + probe) & (IUI_ATLAS_MAX_GLYPHS - 1u);
             iui_atlas_glyph_t *g = &a->table[idx];
             if (g->used) {
-                if (g->font_id == font_id && g->px_size == px_size && g->glyph_idx == glyph_idx) {
+                if (g->font_id == font_id && g->px_size == px_size &&
+                    g->glyph_idx == glyph_idx && g->phase == phase) {
                     return g;
                 }
                 continue;
             }
+            if (a->glyph_count * 4u >= IUI_ATLAS_MAX_GLYPHS * 3u) {
+                atlas_reset_shelf(a);
+                break; /* retry once on clean shelf */
+            }
             iui_text_atlas_set_size(a, font_id, px_size);
             FT_Face face = a->faces[font_id];
-            FT_Int32 load_flags = (a->measure_dpi_scale >= 1.75f)
-                                ? (FT_LOAD_RENDER | FT_LOAD_TARGET_LIGHT)
-                                : (FT_LOAD_RENDER | FT_LOAD_TARGET_NORMAL);
-            if (FT_Load_Glyph(face, glyph_idx, load_flags) != 0) {
+            /* OLED-ideal vertical-only light auto-hinting across all DPI scales with
+             * 4-phase horizontal fractional positioning (0.00, 0.25, 0.50, 0.75 px). */
+            FT_Vector delta = { (FT_Pos)phase * 16, 0 };
+            FT_Set_Transform(face, NULL, &delta);
+            FT_Error ft_err = FT_Load_Glyph(face, glyph_idx, FT_LOAD_NO_BITMAP | FT_LOAD_TARGET_LIGHT);
+            if (ft_err == 0 && face->glyph->format != FT_GLYPH_FORMAT_BITMAP) {
+                ft_err = FT_Render_Glyph(face->glyph, FT_RENDER_MODE_LIGHT);
+            }
+            FT_Set_Transform(face, NULL, NULL);
+            if (ft_err != 0) {
                 return NULL;
             }
             FT_GlyphSlot gs = face->glyph;
@@ -413,7 +453,9 @@ const iui_atlas_glyph_t *iui_text_atlas_get(iui_text_atlas_t *a, uint16_t font_i
             g->bearing_y = (int16_t)gs->bitmap_top;
             g->w         = (uint16_t)gw;
             g->h         = (uint16_t)gh;
+            g->phase     = phase;
             g->used      = true;
+            a->glyph_count++;
             return g;
         }
     }

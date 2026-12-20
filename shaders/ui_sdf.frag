@@ -156,20 +156,26 @@ void main() {
     float opacity = clamp(q.xform_t.z, 0.0, 1.0) * clip_mask;
 
     if (kind == 1) {
-        /* Gamma-correct linear-light FreeType2/HarfBuzz R8 glyph coverage:
-         * Neutralize RGBA16F linear->sRGB fringe bloat on light-on-dark (1.42)
-         * and prevent dark-on-light thin-stem washout (0.78).
+        /* OLED-ideal grayscale linear-light glyph coverage:
+         * Smooth analytical dual-envelope CIE L* foreground-luminance calibration paired
+         * with FreeType native stem darkening:
+         *   - Dark ink on light (fg_p -> 0): cov_dark = 1 - (1 - cov)^1.95
+         *     (compensates RGBA16F linear->sRGB stem washout with finite slope at cov=0 -> zero halo)
+         *   - Light ink on dark (fg_p -> 1): cov_light = cov^1.48
+         *     (neutralizes linear->sRGB OLED irradiation bloat without roping curves)
+         *   - Continuous CIE L* blend (fg_p = Y^(1/3)) keeps perceived stroke weight
+         *     uniform across white, muted gray, saturated accents, and dark ink.
          */
         float cov = texture(u_atlas, v_uv).r;
         if (cov <= 0.002) discard;
-        if (q.xform_t.w > 0.5) {
-            cov = pow(cov, 1.42);
-        } else {
-            cov = pow(cov, 0.78);
-        }
+        vec3 lin = srgbToLin(q.fill_rgba.rgb);
+        float fg_luma = dot(lin, vec3(0.2126, 0.7152, 0.0722));
+        float fg_p = pow(clamp(fg_luma, 0.0, 1.0), 1.0 / 3.0);
+        float cov_dark  = 1.0 - pow(max(1.0 - cov, 0.0), 1.95);
+        float cov_light = pow(cov, 1.48);
+        cov = mix(cov_dark, cov_light, fg_p);
         float a = cov * q.fill_rgba.a * opacity;
         if (a <= 0.001) discard;
-        vec3 lin = srgbToLin(q.fill_rgba.rgb);
         o_color = vec4(lin * a, a);
         return;
     }

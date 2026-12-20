@@ -1,6 +1,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include "../examples/m2_showcase_scene.h"
 #include <igniteui/backends/wayland/iui_wayland.h>
+#include FT_MODULE_H
 
 #include <math.h>
 #include <stdio.h>
@@ -93,6 +94,314 @@ static void test_vector_engine(void) {
 
     iui_vec_mesh_free(&m);
     iui_path_free(&p);
+}
+
+static bool write_zoom4_crop(const char *path, const uint8_t *rgba, uint32_t img_w, uint32_t img_h,
+                             uint32_t cx, uint32_t cy, uint32_t cw, uint32_t ch) {
+    if (!path || !rgba || cx >= img_w || cy >= img_h) return false;
+    if (cx + cw > img_w) cw = img_w - cx;
+    if (cy + ch > img_h) ch = img_h - cy;
+    uint32_t zw = cw * 4u;
+    uint32_t zh = ch * 4u;
+    uint8_t *out = (uint8_t *)malloc((size_t)zw * (size_t)zh * 4u);
+    if (!out) return false;
+    for (uint32_t y = 0u; y < ch; y++) {
+        for (uint32_t x = 0u; x < cw; x++) {
+            const uint8_t *src = rgba + ((size_t)(cy + y) * (size_t)img_w + (size_t)(cx + x)) * 4u;
+            for (uint32_t dy = 0u; dy < 4u; dy++) {
+                for (uint32_t dx = 0u; dx < 4u; dx++) {
+                    uint8_t *dst = out + ((size_t)(y * 4u + dy) * (size_t)zw + (size_t)(x * 4u + dx)) * 4u;
+                    dst[0] = src[0]; dst[1] = src[1]; dst[2] = src[2]; dst[3] = 255u;
+                }
+            }
+        }
+    }
+    bool ok = iui_vk_write_png(path, out, zw, zh);
+    free(out);
+    return ok;
+}
+
+static double glyph_atlas_centroid_x(const iui_text_atlas_t *a, const iui_atlas_glyph_t *g) {
+    if (!a || !g || g->w == 0u || g->h == 0u) return 0.0;
+    uint32_t ax = (uint32_t)lroundf(g->u0 * (float)IUI_ATLAS_W);
+    uint32_t ay = (uint32_t)lroundf(g->v0 * (float)IUI_ATLAS_H);
+    double sum_w = 0.0, sum_x = 0.0;
+    for (uint32_t r = 0u; r < g->h; r++) {
+        const uint8_t *row = a->pixels + (size_t)(ay + r) * (size_t)IUI_ATLAS_W + (size_t)ax;
+        for (uint32_t c = 0u; c < g->w; c++) {
+            double v = (double)row[c];
+            sum_w += v;
+            sum_x += v * ((double)g->bearing_x + (double)c + 0.5);
+        }
+    }
+    return sum_w > 0.0 ? (sum_x / sum_w) : 0.0;
+}
+
+static bool glyph_bitmaps_equal(const iui_text_atlas_t *a,
+                                const iui_atlas_glyph_t *g0,
+                                const iui_atlas_glyph_t *g1) {
+    if (!a || !g0 || !g1) return false;
+    if (g0->w != g1->w || g0->h != g1->h || g0->bearing_x != g1->bearing_x) return false;
+    uint32_t ax0 = (uint32_t)lroundf(g0->u0 * (float)IUI_ATLAS_W);
+    uint32_t ay0 = (uint32_t)lroundf(g0->v0 * (float)IUI_ATLAS_H);
+    uint32_t ax1 = (uint32_t)lroundf(g1->u0 * (float)IUI_ATLAS_W);
+    uint32_t ay1 = (uint32_t)lroundf(g1->v0 * (float)IUI_ATLAS_H);
+    for (uint32_t r = 0u; r < g0->h; r++) {
+        const uint8_t *r0 = a->pixels + (size_t)(ay0 + r) * (size_t)IUI_ATLAS_W + (size_t)ax0;
+        const uint8_t *r1 = a->pixels + (size_t)(ay1 + r) * (size_t)IUI_ATLAS_W + (size_t)ax1;
+        if (memcmp(r0, r1, g0->w) != 0) return false;
+    }
+    return true;
+}
+
+static void test_oled_4phase_atlas(iui_text_atlas_t *atlas) {
+    FT_Bool no_dark = 1;
+    FT_Error perr = FT_Property_Get(atlas->ft, "autofitter", "no-stem-darkening", &no_dark);
+    CHECK(perr == 0 && no_dark == 0, "FreeType autofitter native stem darkening is enabled");
+
+    FT_Face face = atlas->faces[IUI_ATLAS_SANS_REGULAR];
+    static const uint32_t k_chars[] = { 'i', 'l', 'a', 'e' };
+    for (size_t ci = 0u; ci < sizeof(k_chars) / sizeof(k_chars[0]); ci++) {
+        FT_UInt gidx = FT_Get_Char_Index(face, k_chars[ci]);
+        CHECK(gidx != 0u, "glyph index found for OLED phase test char");
+        const iui_atlas_glyph_t *gs[4];
+        double cx[4];
+        for (uint8_t p = 0u; p < 4u; p++) {
+            gs[p] = iui_text_atlas_get(atlas, IUI_ATLAS_SANS_REGULAR, 14u, gidx, p);
+            CHECK(gs[p] != NULL && gs[p]->phase == p && gs[p]->w > 0u && gs[p]->h > 0u,
+                  "4-phase atlas entry cached with matching phase");
+            cx[p] = glyph_atlas_centroid_x(atlas, gs[p]);
+        }
+        bool all_distinct = true;
+        for (uint8_t p0 = 0u; p0 < 4u; p0++) {
+            for (uint8_t p1 = (uint8_t)(p0 + 1u); p1 < 4u; p1++) {
+                if (glyph_bitmaps_equal(atlas, gs[p0], gs[p1])) all_distinct = false;
+            }
+        }
+        CHECK(all_distinct, "phases 0..3 produce 4 distinct grayscale glyph bitmaps");
+        bool mono_shift = (cx[1] > cx[0] + 0.12 && cx[2] > cx[1] + 0.12 && cx[3] > cx[2] + 0.12);
+        CHECK(mono_shift, "phases 0..3 advance horizontal centroid monotonically by ~0.25 px");
+        printf("[M5 4-Phase '%c' @14px] centroids: p0=%.3f p1=%.3f (+%.3f) p2=%.3f (+%.3f) p3=%.3f (+%.3f)\n",
+               (char)k_chars[ci], cx[0], cx[1], cx[1] - cx[0], cx[2], cx[2] - cx[1], cx[3], cx[3] - cx[2]);
+    }
+}
+
+static iui_rgba_t hex_rgba(uint32_t rgb) {
+    return iui_rgba((float)((rgb >> 16) & 0xffu) / 255.0f,
+                    (float)((rgb >> 8)  & 0xffu) / 255.0f,
+                    (float)(rgb         & 0xffu) / 255.0f, 1.0f);
+}
+
+static double measure_strip_weight(const uint8_t *rgba, uint32_t img_w, uint32_t img_h,
+                                   iui_rect_t r, float scale, iui_rgba_t fg, iui_rgba_t bg,
+                                   uint32_t *out_max_rgb_diff) {
+    uint32_t x0 = (uint32_t)fmaxf(0.0f, floorf(r.x * scale));
+    uint32_t y0 = (uint32_t)fmaxf(0.0f, floorf(r.y * scale));
+    uint32_t x1 = (uint32_t)fminf((float)img_w, ceilf((r.x + r.w) * scale));
+    uint32_t y1 = (uint32_t)fminf((float)img_h, ceilf((r.y + r.h) * scale));
+    if (x1 <= x0 || y1 <= y0) return 0.0;
+
+    double fg_y = 0.2126 * fg.r + 0.7152 * fg.g + 0.0722 * fg.b;
+    double bg_y = 0.2126 * bg.r + 0.7152 * bg.g + 0.0722 * bg.b;
+    double span = fabs(fg_y - bg_y);
+    if (span < 0.05) span = 0.05;
+
+    double total = 0.0;
+    uint32_t max_chroma = 0u;
+    for (uint32_t y = y0; y < y1; y++) {
+        for (uint32_t x = x0; x < x1; x++) {
+            const uint8_t *p = rgba + ((size_t)y * (size_t)img_w + (size_t)x) * 4u;
+            uint32_t drg = (uint32_t)abs((int)p[0] - (int)p[1]);
+            uint32_t dgb = (uint32_t)abs((int)p[1] - (int)p[2]);
+            uint32_t drb = (uint32_t)abs((int)p[0] - (int)p[2]);
+            uint32_t mc = drg > dgb ? drg : dgb;
+            if (drb > mc) mc = drb;
+            if (mc > max_chroma) max_chroma = mc;
+
+            double py = (0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2]) / 255.0;
+            double frac = fabs(py - bg_y) / span;
+            if (frac > 1.0) frac = 1.0;
+            if (frac > 0.02) total += frac;
+        }
+    }
+    if (out_max_rgb_diff) *out_max_rgb_diff = max_chroma;
+    return total / (double)((x1 - x0) * (y1 - y0));
+}
+
+static void test_oled_calibration_strip(iui_wl_backend_t *be, iui_ctx_t *ctx) {
+    iui_win_t cal_win = iui_win_create(ctx, "OLED Calibration Strip", 1200.0f, 820.0f, 1.0f);
+    CHECK(!iui_win_is_null(cal_win), "OLED calibration window created");
+    iui_node_t root = iui_win_root(ctx, cal_win);
+
+    iui_rgba_t bg_dark  = hex_rgba(0x111113u);
+    iui_rgba_t bg_light = hex_rgba(0xf5f5f7u);
+
+    typedef struct { const char *name; uint32_t hex; bool neutral; } swatch_t;
+    static const swatch_t k_dark_sw[] = {
+        { "White #fafafa",  0xfafafau, true  },
+        { "Muted #a1a1aa",  0xa1a1aau, false },
+        { "Ember #f05d2e",  0xf05d2eu, false },
+        { "Emerald #34d399",0x34d399u, false },
+        { "Cyan #38bdf8",   0x38bdf8u, false },
+        { "Indigo #818cf8", 0x818cf8u, false },
+        { "Amber #fbbf24",  0xfbbf24u, false },
+        { "Rose #fb7185",   0xfb7185u, false },
+    };
+    static const swatch_t k_light_sw[] = {
+        { "Ink #100f0f",    0x100f0fu, true  },
+        { "Muted #52525b",  0x52525bu, false },
+        { "Ember #c2410c",  0xc2410cu, false },
+        { "Blue #1d4ed8",   0x1d4ed8u, false },
+    };
+    static const iui_type_role_t k_roles[] = {
+        IUI_TYPE_SMALL, IUI_TYPE_BODY, IUI_TYPE_H3, IUI_TYPE_H2, IUI_TYPE_H1
+    };
+    static const char *k_role_lbl[] = { "12px", "14px", "16px", "19px", "25px" };
+
+    float saved_base_px = iui_ctx_theme(ctx)->base_font_px;
+    iui_theme_set_base_font(ctx, 14.0f);
+
+    iui_node_t dark_nodes[8];
+    iui_node_t light_nodes[4];
+
+    const char *sample = "iliili minim AVATAR Typography 0123456789 Ignite OLED";
+    const char *mono_sample = "if (cov <= 0.002f) return pow(cov, gamma_exp);";
+
+    IUI_MOUNT(ctx, root) {
+        IUI_ROW(&(iui_row_t){ .fill = true, .gap = iui_px(0.0f) }) {
+            /* Left pane: Carbon Dark (#111113) */
+            IUI_BOX(&(iui_box_t){
+                .layout = { .dir = IUI_DIR_COL, .w = iui_px(600.0f), .h = iui_px(820.0f),
+                            .pad = { iui_px(20.0f), iui_px(20.0f), iui_px(20.0f), iui_px(20.0f) },
+                            .gap = iui_px(8.0f) },
+                .style  = { .bg_color = bg_dark },
+            }) {
+                for (size_t i = 0u; i < 8u; i++) {
+                    char line[128];
+                    snprintf(line, sizeof(line), "%-15s %s", k_dark_sw[i].name, sample);
+                    dark_nodes[i] = IUI_TEXT(line, &(iui_text_t){
+                        .role = IUI_TYPE_BODY, .fg_color = hex_rgba(k_dark_sw[i].hex),
+                    });
+                }
+                IUI_TEXT(mono_sample, &(iui_text_t){
+                    .role = IUI_TYPE_BODY, .monospace = true, .fg_color = hex_rgba(0xfafafau),
+                });
+                for (size_t s = 0u; s < 5u; s++) {
+                    char line[96];
+                    snprintf(line, sizeof(line), "%s  iliili minim AVATAR Ignite OLED 0123", k_role_lbl[s]);
+                    IUI_TEXT(line, &(iui_text_t){
+                        .role = k_roles[s], .fg_color = hex_rgba(0xfafafau),
+                    });
+                }
+                IUI_TEXT("14px Ember Accent: iliili minim AVATAR Ignite UI OLED", &(iui_text_t){
+                    .role = IUI_TYPE_BODY, .fg_color = hex_rgba(0xf05d2eu),
+                });
+            }
+
+            /* Right pane: Alabaster Light (#f5f5f7) */
+            IUI_BOX(&(iui_box_t){
+                .layout = { .dir = IUI_DIR_COL, .w = iui_px(600.0f), .h = iui_px(820.0f),
+                            .pad = { iui_px(20.0f), iui_px(20.0f), iui_px(20.0f), iui_px(20.0f) },
+                            .gap = iui_px(8.0f) },
+                .style  = { .bg_color = bg_light },
+            }) {
+                for (size_t i = 0u; i < 4u; i++) {
+                    char line[128];
+                    snprintf(line, sizeof(line), "%-15s %s", k_light_sw[i].name, sample);
+                    light_nodes[i] = IUI_TEXT(line, &(iui_text_t){
+                        .role = IUI_TYPE_BODY, .fg_color = hex_rgba(k_light_sw[i].hex),
+                    });
+                }
+                IUI_TEXT(mono_sample, &(iui_text_t){
+                    .role = IUI_TYPE_BODY, .monospace = true, .fg_color = hex_rgba(0x100f0fu),
+                });
+                for (size_t s = 0u; s < 5u; s++) {
+                    char line[96];
+                    snprintf(line, sizeof(line), "%s  iliili minim AVATAR Ignite OLED 0123", k_role_lbl[s]);
+                    IUI_TEXT(line, &(iui_text_t){
+                        .role = k_roles[s], .fg_color = hex_rgba(0x100f0fu),
+                    });
+                }
+                IUI_TEXT("14px Deep Ember: iliili minim AVATAR Ignite UI OLED", &(iui_text_t){
+                    .role = IUI_TYPE_BODY, .fg_color = hex_rgba(0xc2410cu),
+                });
+            }
+        }
+    }
+
+    /* Render 1.0x (1200x820 — 27" 1440p ~109 PPI QD-OLED) */
+    uint32_t pw1 = 1200u, ph1 = 820u;
+    uint8_t *buf1 = (uint8_t *)malloc((size_t)pw1 * (size_t)ph1 * 4u);
+    CHECK(buf1 != NULL, "alloc 1.0x calibration buffer");
+    CHECK(iui_wl_backend_render_win(be, cal_win, true, "/tmp/iui_m2_shots/m5_oled_cal_1x.png", buf1),
+          "render 1.0x OLED calibration strip");
+
+    /* Quantitative grayscale & stroke-weight uniformity audit at 1.0x */
+    double dark_w[8];
+    uint32_t max_chroma_dark_white = 0u;
+    printf("[M5 OLED 1.0x Dark Weights]");
+    for (size_t i = 0u; i < 8u; i++) {
+        uint32_t mc = 0u;
+        dark_w[i] = measure_strip_weight(buf1, pw1, ph1, iui_node_rect(ctx, dark_nodes[i]),
+                                         1.0f, hex_rgba(k_dark_sw[i].hex), bg_dark, &mc);
+        if (i == 0u) max_chroma_dark_white = mc;
+        printf(" %s=%.4f", k_dark_sw[i].name, dark_w[i]);
+    }
+    printf("\n");
+    CHECK(max_chroma_dark_white <= 2u, "zero RGB subpixel fringing on neutral white-on-dark text (<=2 LSB)");
+    bool dark_uniform = true;
+    for (size_t i = 1u; i < 8u; i++) {
+        double ratio = dark_w[i] / dark_w[0];
+        if (ratio < 0.85 || ratio > 1.15) dark_uniform = false;
+    }
+    CHECK(dark_uniform, "uniform perceived stroke weight across all 8 dark-mode colors (within +/-15% of white)");
+
+    double light_w[4];
+    uint32_t max_chroma_light_ink = 0u;
+    printf("[M5 OLED 1.0x Light Weights]");
+    for (size_t i = 0u; i < 4u; i++) {
+        uint32_t mc = 0u;
+        light_w[i] = measure_strip_weight(buf1, pw1, ph1, iui_node_rect(ctx, light_nodes[i]),
+                                          1.0f, hex_rgba(k_light_sw[i].hex), bg_light, &mc);
+        if (i == 0u) max_chroma_light_ink = mc;
+        printf(" %s=%.4f", k_light_sw[i].name, light_w[i]);
+    }
+    printf("\n");
+    CHECK(max_chroma_light_ink <= 2u, "zero RGB subpixel fringing on neutral dark-on-light text (<=2 LSB)");
+    bool light_uniform = true;
+    for (size_t i = 1u; i < 4u; i++) {
+        double ratio = light_w[i] / light_w[0];
+        if (ratio < 0.85 || ratio > 1.15) light_uniform = false;
+    }
+    CHECK(light_uniform, "uniform perceived stroke weight across all 4 light-mode colors (within +/-15% of #100f0f)");
+    CHECK(light_w[0] > 0.110, "dark-on-light #100f0f stems remain rich and non-washed-out (>0.110)");
+
+    /* Save 4x nearest-neighbor zoomed pixel crops at 1.0x */
+    CHECK(write_zoom4_crop("/tmp/iui_m2_shots/m5_zoom4_dark_colors_1x.png",  buf1, pw1, ph1, 120u,  18u, 280u, 225u),
+          "write 4x zoom crop: 1.0x dark colors");
+    CHECK(write_zoom4_crop("/tmp/iui_m2_shots/m5_zoom4_dark_sizes_1x.png",   buf1, pw1, ph1,  18u, 240u, 320u, 180u),
+          "write 4x zoom crop: 1.0x dark sizes");
+    CHECK(write_zoom4_crop("/tmp/iui_m2_shots/m5_zoom4_light_colors_1x.png", buf1, pw1, ph1, 720u,  18u, 280u, 140u),
+          "write 4x zoom crop: 1.0x light colors");
+    CHECK(write_zoom4_crop("/tmp/iui_m2_shots/m5_zoom4_light_sizes_1x.png",  buf1, pw1, ph1, 618u, 150u, 320u, 180u),
+          "write 4x zoom crop: 1.0x light sizes");
+    free(buf1);
+
+    /* Render 1.25x (1500x1025 — laptop OLED) */
+    iui_win_resize(ctx, cal_win, 1200.0f, 820.0f, 1.25f);
+    uint32_t pw2 = 1500u, ph2 = 1025u;
+    uint8_t *buf2 = (uint8_t *)malloc((size_t)pw2 * (size_t)ph2 * 4u);
+    CHECK(buf2 != NULL, "alloc 1.25x calibration buffer");
+    CHECK(iui_wl_backend_render_win(be, cal_win, true, "/tmp/iui_m2_shots/m5_oled_cal_125x.png", buf2),
+          "render 1.25x OLED calibration strip");
+    CHECK(write_zoom4_crop("/tmp/iui_m2_shots/m5_zoom4_dark_colors_125x.png",  buf2, pw2, ph2, 150u,  22u, 320u, 275u),
+          "write 4x zoom crop: 1.25x dark colors");
+    CHECK(write_zoom4_crop("/tmp/iui_m2_shots/m5_zoom4_light_colors_125x.png", buf2, pw2, ph2, 900u,  22u, 320u, 175u),
+          "write 4x zoom crop: 1.25x light colors");
+    free(buf2);
+
+    iui_win_destroy(ctx, cal_win);
+    iui_theme_set_base_font(ctx, saved_base_px);
 }
 
 int main(void) {
@@ -258,6 +567,10 @@ int main(void) {
     iui_win_destroy(ctx, sc.secondary_win);
     CHECK(!iui_win_is_alive(ctx, sc.popup_win) && !iui_win_is_alive(ctx, sc.secondary_win),
           "secondary window & popup destroyed cleanly");
+
+    /* 6. M5 OLED 4-Phase Fractional Atlas & Luminance Calibration Strip */
+    test_oled_4phase_atlas(&be.atlas);
+    test_oled_calibration_strip(&be, ctx);
 
     free(buf_dark1);
     free(buf_light);

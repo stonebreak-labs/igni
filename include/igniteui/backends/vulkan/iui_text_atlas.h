@@ -16,7 +16,7 @@ extern "C" {
 
 #define IUI_ATLAS_W          2048
 #define IUI_ATLAS_H          2048
-#define IUI_ATLAS_MAX_GLYPHS 8192u
+#define IUI_ATLAS_MAX_GLYPHS 16384u
 #define IUI_ATLAS_MAX_FONTS  8u /* 0..3: proportional sans (400/500/600/700), 4..7: monospace (400/500/600/700) */
 
 typedef enum {
@@ -39,6 +39,7 @@ typedef struct {
     uint16_t w;
     uint16_t h;
     float    u0, v0, u1, v1;
+    uint8_t  phase; /* 0..3 horizontal fractional phase: 0.00, 0.25, 0.50, 0.75 px */
     bool     used;
 } iui_atlas_glyph_t;
 
@@ -64,6 +65,7 @@ typedef struct iui_text_atlas {
     float             desktop_base_font_px;
     bool              sans_is_proportional;
 
+    uint32_t          glyph_count;
     iui_atlas_glyph_t table[IUI_ATLAS_MAX_GLYPHS];
 } iui_text_atlas_t;
 
@@ -84,7 +86,8 @@ static inline uint16_t iui_text_atlas_slot(bool monospace, uint8_t weight) {
 
 void iui_text_atlas_set_size(iui_text_atlas_t *a, uint16_t font_id, uint16_t px_size);
 const iui_atlas_glyph_t *iui_text_atlas_get(iui_text_atlas_t *a, uint16_t font_id,
-                                            uint16_t px_size, uint32_t glyph_idx);
+                                            uint16_t px_size, uint32_t glyph_idx,
+                                            uint8_t phase);
 
 /* Single-run horizontal advance in logical pixels */
 float iui_text_atlas_measure_run(iui_text_atlas_t *a, uint16_t font_id, float logical_px,
