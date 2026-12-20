@@ -1,123 +1,189 @@
 #version 300 es
 precision highp float;
+precision highp int;
 
-// Ignite UI — WebGL2 (GLSL ES 3.00) Analytical SDF Fragment Shader
-// 1:1 optical parity with shaders/ui_sdf.frag (Vulkan) and shaders/webgpu/ui_sdf.wgsl.
+/*
+ * Ignite UI v1.0 — WebGL2 GLSL ES 3.00 Full Post-FX SDF Fragment Shader
+ * 100% mathematical parity with Vulkan GLSL 450 & WebGPU WGSL.
+ */
 
+uniform vec2      u_viewport;
+uniform sampler2D u_quad_tex;
 uniform sampler2D u_atlas;
+uniform sampler2D u_blur;
+uniform int       u_linear_rt; /* 1 = RGBA16F linear target, 0 = RGBA8 sRGB fallback */
 
 in vec2 v_local;
 in vec2 v_size;
 in vec2 v_uv;
-in vec4 v_fill;
-in vec4 v_border;
-in vec4 v_clip;
-in vec4 v_params;
 in vec2 v_frag_px;
-flat in vec4 v_uv_rect;
+flat in int v_idx;
 
 out vec4 o_color;
 
-float sdRoundBox(vec2 p, vec2 b, float r) {
+vec4 fetchField(int qidx, int field) {
+    int tx = (qidx & 63) * 16 + field;
+    int ty = qidx >> 6;
+    return texelFetch(u_quad_tex, ivec2(tx, ty), 0);
+}
+
+vec3 srgbToLin(vec3 c) {
+    vec3 lo = c / 12.92;
+    vec3 hi = pow(max((c + 0.055) / 1.055, vec3(0.0)), vec3(2.4));
+    return mix(hi, lo, lessThanEqual(c, vec3(0.04045)));
+}
+
+vec3 encodeOut(vec3 srgb_col) {
+    return (u_linear_rt != 0) ? srgbToLin(srgb_col) : srgb_col;
+}
+
+float sdRoundBox4(vec2 p, vec2 b, vec4 radii) {
+    vec2 r2 = (p.x > 0.0) ? vec2(radii.y, radii.z) : vec2(radii.x, radii.w);
+    float r = (p.y > 0.0) ? r2.y : r2.x;
+    r = clamp(r, 0.0, min(b.x, b.y));
     vec2 q = abs(p) - b + vec2(r);
     return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r;
 }
 
+vec2 erfVec2(vec2 x) {
+    vec2 s = sign(x);
+    vec2 a = abs(x);
+    vec2 t = 1.0 / (1.0 + 0.3275911 * a);
+    vec2 y = 1.0 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * exp(-a * a);
+    return s * y;
+}
+
+float roundedBoxShadowX(float x, float y, float sigma, float corner, vec2 half_sz) {
+    float delta = min(half_sz.y - corner - abs(y), 0.0);
+    float curved = half_sz.x - corner + sqrt(max(0.0, corner * corner - delta * delta));
+    vec2 integral = 0.5 + 0.5 * erfVec2((vec2(x) + vec2(-curved, curved)) * (0.70710678118 / sigma));
+    return integral.y - integral.x;
+}
+
+float roundedBoxShadow(vec2 half_sz, vec2 pt, float sigma, float corner) {
+    float low = pt.y - half_sz.y;
+    float high = pt.y + half_sz.y;
+    float start = clamp(-3.0 * sigma, low, high);
+    float end = clamp(3.0 * sigma, low, high);
+    if (end <= start + 1e-4) return 0.0;
+    float step_y = (end - start) / 4.0;
+    float y = start + step_y * 0.5;
+    float acc = 0.0;
+    const float inv_sqrt2pi = 0.3989422804014327;
+    for (int i = 0; i < 4; i++) {
+        float w = (inv_sqrt2pi / sigma) * exp(-0.5 * (y * y) / (sigma * sigma)) * step_y;
+        acc += roundedBoxShadowX(pt.x, pt.y - y, sigma, corner, half_sz) * w;
+        y += step_y;
+    }
+    return clamp(acc, 0.0, 1.0);
+}
+
+vec4 evalGradient(int qidx, float t, float stop_count_f) {
+    int n = clamp(int(stop_count_f + 0.5), 2, 4);
+    vec4 s0 = fetchField(qidx, 9);
+    vec4 s1 = fetchField(qidx, 10);
+    vec4 s2 = fetchField(qidx, 11);
+    vec4 s3 = fetchField(qidx, 12);
+    vec4 gp = fetchField(qidx, 13);
+    if (t <= gp.x) return s0;
+    if (n == 2 || t <= gp.y) return mix(s0, s1, clamp((t - gp.x) / max(gp.y - gp.x, 1e-4), 0.0, 1.0));
+    if (n == 3 || t <= gp.z) return mix(s1, s2, clamp((t - gp.y) / max(gp.z - gp.y, 1e-4), 0.0, 1.0));
+    return mix(s2, s3, clamp((t - gp.z) / max(gp.w - gp.z, 1e-4), 0.0, 1.0));
+}
+
 void main() {
-    if (v_frag_px.x < v_clip.x || v_frag_px.y < v_clip.y ||
-        v_frag_px.x > v_clip.z || v_frag_px.y > v_clip.w) {
+    vec4 clip_rect = fetchField(v_idx, 4);
+    if (v_frag_px.x < clip_rect.x || v_frag_px.y < clip_rect.y ||
+        v_frag_px.x > clip_rect.z || v_frag_px.y > clip_rect.w) {
         discard;
     }
 
-    int kind = int(v_params.z + 0.5);
+    vec4 uv_rect     = fetchField(v_idx, 1);
+    vec4 fill_rgba   = fetchField(v_idx, 2);
+    vec4 border_rgba = fetchField(v_idx, 3);
+    vec4 radii       = fetchField(v_idx, 5);
+    vec4 params      = fetchField(v_idx, 6);
+    vec4 xform_t     = fetchField(v_idx, 8);
+
+    int kind = int(params.x + 0.5);
+    float opacity = clamp(xform_t.z, 0.0, 1.0);
 
     if (kind == 1) {
         float cov = texture(u_atlas, v_uv).a;
-        float a = cov * v_fill.a;
-        if (a <= 0.002) discard;
-        o_color = vec4(v_fill.rgb * a, a);
+        if (cov <= 0.002) discard;
+        if (xform_t.w > 0.5) cov = pow(cov, 0.88);
+        float a = cov * fill_rgba.a * opacity;
+        if (a <= 0.001) discard;
+        vec3 col = encodeOut(fill_rgba.rgb);
+        o_color = vec4(col * a, a);
         return;
     }
 
     vec2 half_sz = v_size * 0.5;
     vec2 p = v_local - half_sz;
-    float r = clamp(v_params.x, 0.0, min(half_sz.x, half_sz.y));
-    float bw = v_params.y;
 
-    if (kind == 5) {
-        float thick = max(v_params.x, 1.0);
-        float half_t = thick * 0.5;
-        float ring_r = min(half_sz.x, half_sz.y) - half_t - 0.5;
-        float dist_ring = abs(length(p) - ring_r) - half_t;
-        float track_cov = clamp(0.5 - dist_ring, 0.0, 1.0);
-        float prog = clamp(v_params.y, 0.0, 1.0);
-        float arc_cov = 0.0;
-        if (prog > 0.001) {
-            if (prog >= 0.999) {
-                arc_cov = track_cov;
-            } else {
-                const float TWO_PI = 6.28318530718;
-                float ang = atan(p.y, p.x) - v_params.w;
-                ang = mod(ang, TWO_PI);
-                float sweep = prog * TWO_PI;
-                if (ang <= sweep) arc_cov = track_cov;
-                vec2 cap0 = vec2(cos(v_params.w), sin(v_params.w)) * ring_r;
-                vec2 cap1 = vec2(cos(v_params.w + sweep), sin(v_params.w + sweep)) * ring_r;
-                float c0 = clamp(0.5 - (length(p - cap0) - half_t), 0.0, 1.0);
-                float c1 = clamp(0.5 - (length(p - cap1) - half_t), 0.0, 1.0);
-                arc_cov = max(arc_cov, max(c0, c1));
-            }
-        }
-        float tr_a = v_border.a * track_cov;
-        vec3 tr_pm = v_border.rgb * tr_a;
-        float ar_a = v_fill.a * arc_cov;
-        vec3 ar_pm = v_fill.rgb * ar_a;
-        vec3 out_pm = ar_pm + tr_pm * (1.0 - ar_a);
-        float out_a = ar_a + tr_a * (1.0 - ar_a);
-        if (out_a <= 0.002) discard;
-        o_color = vec4(out_pm, out_a);
+    if (kind == 2) {
+        float sigma = max(uv_rect.z * 0.5, 0.5);
+        float spread = uv_rect.w;
+        vec2 sh_half = max(half_sz + vec2(spread), vec2(0.5));
+        float avg_r = 0.25 * (radii.x + radii.y + radii.z + radii.w);
+        float corner = clamp(avg_r + max(spread, 0.0), 0.0, min(sh_half.x, sh_half.y));
+        float cov = roundedBoxShadow(sh_half, p, sigma, corner);
+        float a = cov * fill_rgba.a * opacity;
+        if (a <= 0.0005) discard;
+        vec3 col = encodeOut(fill_rgba.rgb);
+        o_color = vec4(col * a, a);
         return;
     }
 
-    if (kind == 6) {
-        vec2 pa = v_local - v_uv_rect.xy;
-        vec2 ba = v_uv_rect.zw - v_uv_rect.xy;
-        if (v_params.w > 0.5 && ba.x > 0.25) {
-            if (pa.x < 0.0 || pa.x >= ba.x) discard;
-        }
-        float denom = max(dot(ba, ba), 1e-5);
-        float h = clamp(dot(pa, ba) / denom, 0.0, 1.0);
-        float dist = length(pa - ba * h) - max(v_params.x, 0.5);
-        float glow = max(v_params.y, 0.0);
-        if (dist > glow + 1.5) discard;
-        float core_cov = clamp(0.5 - dist, 0.0, 1.0);
-        float glow_cov = (glow > 0.25) ? exp(-max(dist, 0.0) / max(glow * 0.42, 0.5)) * 0.36 : 0.0;
-        float cov = clamp(max(core_cov, glow_cov), 0.0, 1.0);
-        float a = v_fill.a * cov;
-        if (a <= 0.002) discard;
-        o_color = vec4(v_fill.rgb * a, a);
+    float d = sdRoundBox4(p, half_sz, radii);
+    float aa = max(fwidth(d), 0.75);
+    float outer_cov = clamp(0.5 - d / aa, 0.0, 1.0);
+    if (outer_cov <= 0.001) discard;
+
+    if (kind == 3) {
+        vec2 vp = max(u_viewport, vec2(1.0));
+        vec2 uv_screen = clamp(vec2(v_frag_px.x / vp.x, 1.0 - v_frag_px.y / vp.y), vec2(0.0), vec2(1.0));
+        vec4 blur_c = texture(u_blur, uv_screen);
+        float a = outer_cov * opacity;
+        if (a <= 0.001) discard;
+        o_color = vec4(blur_c.rgb * a, a);
         return;
     }
 
-    float d = sdRoundBox(p, half_sz, r);
-    float outer_cov = clamp(0.5 - d, 0.0, 1.0);
-    if (outer_cov <= 0.002) discard;
+    int bg_kind = int(params.z + 0.5);
+    vec4 fill_srgb = vec4(0.0);
+    if (bg_kind == 1) {
+        fill_srgb = fill_rgba;
+    } else if (bg_kind == 2) {
+        vec2 uv_n = v_local / max(v_size, vec2(1.0));
+        float ang = params.w;
+        vec2 dir = vec2(cos(ang), sin(ang));
+        float t = clamp(dot(uv_n - vec2(0.5), dir) + 0.5, 0.0, 1.0);
+        fill_srgb = evalGradient(v_idx, t, xform_t.w);
+    } else if (bg_kind == 3) {
+        vec2 uv_n = v_local / max(v_size, vec2(1.0));
+        float t = clamp(length((uv_n - vec2(0.5)) * 2.0), 0.0, 1.0);
+        fill_srgb = evalGradient(v_idx, t, xform_t.w);
+    }
 
-    if (bw > 0.01 && v_border.a > 0.002) {
-        float inner_cov = clamp(0.5 - (d + bw), 0.0, 1.0);
-        float stroke_w = clamp(outer_cov - inner_cov, 0.0, 1.0);
-        float bdr_a = v_border.a * stroke_w;
-        vec3 bdr_pm = v_border.rgb * bdr_a;
-        float base_a = v_fill.a * outer_cov;
-        vec3 base_pm = v_fill.rgb * base_a;
+    vec3 base_c = encodeOut(fill_srgb.rgb);
+    float base_a = fill_srgb.a * outer_cov * opacity;
+    vec3 base_pm = base_c * base_a;
+
+    float bw = params.y;
+    if (bw > 0.01 && border_rgba.a > 0.001) {
+        float inner_cov = clamp(0.5 - (d + bw) / aa, 0.0, 1.0);
+        float stroke_cov = clamp(outer_cov - inner_cov, 0.0, 1.0);
+        float bdr_a = border_rgba.a * stroke_cov * opacity;
+        vec3 bdr_pm = encodeOut(border_rgba.rgb) * bdr_a;
         vec3 out_pm = bdr_pm + base_pm * (1.0 - bdr_a);
         float out_a = bdr_a + base_a * (1.0 - bdr_a);
-        if (out_a <= 0.002) discard;
+        if (out_a <= 0.001) discard;
         o_color = vec4(out_pm, out_a);
         return;
     }
 
-    float a = v_fill.a * outer_cov;
-    if (a <= 0.002) discard;
-    o_color = vec4(v_fill.rgb * a, a);
+    if (base_a <= 0.001) discard;
+    o_color = vec4(base_pm, base_a);
 }

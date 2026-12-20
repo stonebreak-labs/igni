@@ -1,226 +1,807 @@
 #include <igniteui/igniteui.h>
 #include <igniteui/backends/wasm/iui_wasm.h>
 
-#include <stdio.h>
+#include <math.h>
 #include <string.h>
 
-/* Imported JS host functions (implemented in site/ignite_host.js) */
-extern void iui_wasm_js_measure_text(uint32_t font_id, float logical_px, float scale,
-                                     const char *ptr, int32_t len,
-                                     float *out_w, float *out_h);
+/* ==================== Imported JS Host Functions (site/ignite_host.js) ==================== */
 
-extern void iui_wasm_js_emit_text(float scale, float lx, float ly, float lw, float lh,
-                                  uint32_t font_id, float logical_px,
-                                  float r, float g, float b, float a,
-                                  float c0, float c1, float c2, float c3,
-                                  const char *ptr, int32_t len);
+extern float iui_wasm_js_measure_run(uint32_t font_slot, float logical_px, float scale,
+                                     const char *ptr, uint32_t len);
 
-extern void iui_wasm_file_bind(FILE *fp, char *buf, size_t cap);
-extern size_t iui_wasm_file_len(const FILE *fp);
+extern void  iui_wasm_js_emit_run(uint32_t font_slot, float logical_px, float scale,
+                                  float x_phys, float y_phys,
+                                  float r, float g, float b, float a, float stem_dark,
+                                  const char *ptr, uint32_t len);
 
-/* Flat std430-identical GPU quad buffer (bg + fg + top merged in exact draw order) */
-#define WASM_MAX_QUADS 8192u
+extern void  iui_wasm_js_a11y_sync(uint32_t kind, uint32_t node_raw, uint32_t role,
+                                   uint32_t states, const char *label, uint32_t len);
 
-static iui_quad_t g_bg_quads[2048];
-static iui_quad_t g_fg_quads[4096];
-static iui_quad_t g_top_quads[2048];
-static iui_quad_t g_merged_quads[WASM_MAX_QUADS];
-static uint32_t   g_bg_count = 0u;
-static uint32_t   g_fg_count = 0u;
-static uint32_t   g_top_count = 0u;
-static uint32_t   g_merged_count = 0u;
-static bool       g_in_top_layer = false;
+extern double iui_wasm_js_now_ms(void);
 
-static float      g_clear_rgba[4] = { 0.06f, 0.07f, 0.09f, 1.0f };
-static char       g_scratch[16384];
-static iui_app_t  g_app;
-static iui_text_measurer_t g_measurer;
-static void (*g_make_desc_fn)(iui_app_desc_t *out) = NULL;
+/* ==================== Shared 256-Byte GPU Quad & Draw Op Stream ==================== */
 
-void iui_wasm_register_app(void (*make_desc_fn)(iui_app_desc_t *out)) {
-    g_make_desc_fn = make_desc_fn;
+#define WASM_MAX_QUADS       8192u
+#define WASM_MAX_VEC_VERTS   65536u
+#define WASM_MAX_VEC_INDICES 196608u
+#define WASM_MAX_OPS         2048u
+#define WASM_MAX_WINS        16u
+
+typedef struct {
+    float rect[4];
+    float uv[4];
+    float fill_rgba[4];
+    float border_rgba[4];
+    float clip_rect[4];
+    float radii[4];
+    float params[4];
+    float xform_mat[4];
+    float xform_t[4];
+    float grad_s0[4];
+    float grad_s1[4];
+    float grad_s2[4];
+    float grad_s3[4];
+    float grad_pos[4];
+    float extra0[4];
+    float extra1[4];
+} wasm_gpu_quad_t;
+
+typedef struct {
+    uint32_t kind;        /* 0 = QUADS, 1 = VECTOR, 2 = BLUR */
+    uint32_t first;
+    uint32_t count;
+    float    blur_px;
+    float    vp_scale_op[4];
+    float    clip_rect[4];
+    float    xform_mat[4];
+    float    xform_t[4];
+} wasm_draw_op_t;
+
+typedef struct {
+    bool              active;
+    bool              is_popup;
+    iui_win_t         handle;
+    iui_win_t         parent_win;
+    iui_rect_t        anchor;
+    float             offset_x;
+    float             offset_y;
+    float             w;
+    float             h;
+    iui_render_plan_t plan;
+} wasm_win_slot_t;
+
+static wasm_gpu_quad_t g_quads[WASM_MAX_QUADS];
+static uint32_t        g_quad_count = 0u;
+
+static iui_vec_vtx_t   g_vec_verts[WASM_MAX_VEC_VERTS];
+static uint32_t        g_vec_vtx_count = 0u;
+static uint32_t        g_vec_indices[WASM_MAX_VEC_INDICES];
+static uint32_t        g_vec_idx_count = 0u;
+
+static wasm_draw_op_t  g_ops[WASM_MAX_OPS];
+static uint32_t        g_op_count = 0u;
+
+static float           g_clear_rgba[4] = { 0.05f, 0.06f, 0.08f, 1.0f };
+static char            g_scratch[4096];
+
+static iui_wasm_app_t  g_app_desc;
+static bool            g_app_registered = false;
+static iui_ctx_t      *g_ctx = NULL;
+static iui_win_t       g_primary_win = { 0u };
+static wasm_win_slot_t g_wins[WASM_MAX_WINS];
+static float           g_vp_w = 1280.0f;
+static float           g_vp_h = 800.0f;
+static float           g_dpi  = 1.0f;
+static double          g_last_ms = 0.0;
+
+/* Active transform/clip state during JS glyph callback */
+static float g_cur_clip[4] = { 0.0f, 0.0f, 4096.0f, 4096.0f };
+static float g_cur_mat[4]  = { 1.0f, 0.0f, 0.0f, 1.0f };
+static float g_cur_tx[3]   = { 0.0f, 0.0f, 1.0f };
+
+void iui_wasm_register_v1_app(const iui_wasm_app_t *app) {
+    if (!app) return;
+    g_app_desc = *app;
+    g_app_registered = true;
 }
 
-static void wasm_measure_cb(void *ud, uint16_t font_id, float logical_px, float scale,
-                            const char *text, int32_t len, float *out_w, float *out_h) {
-    (void)ud;
-    iui_wasm_js_measure_text((uint32_t)font_id, logical_px, scale, text, len, out_w, out_h);
+/* ==================== 2D Affine Helpers ==================== */
+
+typedef struct { float a, b, c, d, tx, ty; } wasm_mat2d_t;
+
+static wasm_mat2d_t wmat_id(float tx, float ty) {
+    wasm_mat2d_t m = { 1.0f, 0.0f, 0.0f, 1.0f, tx, ty };
+    return m;
 }
 
-static void wasm_begin_top_layer(void *ud) {
-    (void)ud;
-    g_in_top_layer = true;
+static wasm_mat2d_t wmat_mul(wasm_mat2d_t p, wasm_mat2d_t q) {
+    wasm_mat2d_t r;
+    r.a  = p.a * q.a + p.b * q.c;
+    r.b  = p.a * q.b + p.b * q.d;
+    r.c  = p.c * q.a + p.d * q.c;
+    r.d  = p.c * q.b + p.d * q.d;
+    r.tx = p.a * q.tx + p.b * q.ty + p.tx;
+    r.ty = p.c * q.tx + p.d * q.ty + p.ty;
+    return r;
 }
 
-static void wasm_push_quad(void *ud, bool fg, const iui_quad_t *q) {
-    (void)ud;
-    if (!q) return;
-    if (g_in_top_layer) {
-        if (g_top_count < 2048u) g_top_quads[g_top_count++] = *q;
-    } else if (fg) {
-        if (g_fg_count < 4096u) g_fg_quads[g_fg_count++] = *q;
-    } else {
-        if (g_bg_count < 2048u) g_bg_quads[g_bg_count++] = *q;
+static wasm_mat2d_t wmat_from_layer(iui_affine2d_t tf, iui_rect_t rect, float scale) {
+    float cx = (rect.x + rect.w * tf.ox) * scale;
+    float cy = (rect.y + rect.h * tf.oy) * scale;
+    float sx = (fabsf(tf.sx) > 1e-5f) ? tf.sx : 1.0f;
+    float sy = (fabsf(tf.sy) > 1e-5f) ? tf.sy : 1.0f;
+    float co = cosf(tf.rot_rad);
+    float si = sinf(tf.rot_rad);
+    wasm_mat2d_t m;
+    m.a  =  co * sx; m.b = -si * sy;
+    m.c  =  si * sx; m.d =  co * sy;
+    m.tx = (cx + tf.tx * scale) - (m.a * cx + m.b * cy);
+    m.ty = (cy + tf.ty * scale) - (m.c * cx + m.d * cy);
+    return m;
+}
+
+static void wasm_push_quad(const wasm_gpu_quad_t *q) {
+    if (g_quad_count >= WASM_MAX_QUADS) return;
+    uint32_t qi = g_quad_count++;
+    g_quads[qi] = *q;
+    if (g_op_count > 0u && g_ops[g_op_count - 1u].kind == 0u &&
+        g_ops[g_op_count - 1u].first + g_ops[g_op_count - 1u].count == qi) {
+        g_ops[g_op_count - 1u].count++;
+    } else if (g_op_count < WASM_MAX_OPS) {
+        wasm_draw_op_t *op = &g_ops[g_op_count++];
+        memset(op, 0, sizeof(*op));
+        op->kind  = 0u;
+        op->first = qi;
+        op->count = 1u;
     }
 }
 
-static void wasm_push_curve(void *ud, bool fg, const iui_flow_curve_t *c) {
-    (void)ud; (void)fg; (void)c;
-}
-
-static void wasm_emit_text(void *ud, float scale,
-                           float lx, float ly, float lw, float lh,
-                           uint16_t font_id, float logical_px, iui_rgba_t col,
-                           const float clip[4], const char *txt, int32_t len) {
-    (void)ud;
-    if (!txt || len <= 0) return;
-    iui_wasm_js_emit_text(scale, lx, ly, lw, lh, (uint32_t)font_id, logical_px,
-                          col.r, col.g, col.b, col.a,
-                          clip[0], clip[1], clip[2], clip[3], txt, len);
-}
-
-/* JS calls back into this export to push each rasterized glyph quad into the active layer */
+/* JS calls back into this export to push each rasterized Canvas2D glyph run quad */
 __attribute__((export_name("iui_wasm_push_glyph_quad")))
 void iui_wasm_push_glyph_quad(float x, float y, float w, float h,
                               float u0, float v0, float u1, float v1,
-                              float r, float g, float b, float a,
-                              float c0, float c1, float c2, float c3) {
-    iui_quad_t q;
+                              float r, float g, float b, float a, float stem_dark) {
+    wasm_gpu_quad_t q;
     memset(&q, 0, sizeof(q));
     q.rect[0] = x; q.rect[1] = y; q.rect[2] = w; q.rect[3] = h;
     q.uv[0] = u0; q.uv[1] = v0; q.uv[2] = u1; q.uv[3] = v1;
     q.fill_rgba[0] = r; q.fill_rgba[1] = g; q.fill_rgba[2] = b; q.fill_rgba[3] = a;
-    q.clip_rect[0] = c0; q.clip_rect[1] = c1; q.clip_rect[2] = c2; q.clip_rect[3] = c3;
-    q.params[2] = 1.0f; /* kind == 1.0: R8/Alpha glyph atlas quad */
-    wasm_push_quad(NULL, true, &q);
+    memcpy(q.clip_rect, g_cur_clip, sizeof(q.clip_rect));
+    q.params[0] = 1.0f; /* kind = glyph */
+    memcpy(q.xform_mat, g_cur_mat, sizeof(q.xform_mat));
+    q.xform_t[0] = g_cur_tx[0]; q.xform_t[1] = g_cur_tx[1]; q.xform_t[2] = g_cur_tx[2];
+    q.xform_t[3] = stem_dark;
+    wasm_push_quad(&q);
 }
 
-/* External app hook compiled alongside iui_wasm.c (e.g. gallery_wasm_entry.c) */
-extern void iui_wasm_app_entry(void);
+/* ==================== Backend Vtable Implementation ==================== */
+
+static wasm_win_slot_t *find_wasm_win(iui_win_t h) {
+    for (uint32_t i = 0u; i < WASM_MAX_WINS; i++) {
+        if (g_wins[i].active && iui_win_eq(g_wins[i].handle, h)) return &g_wins[i];
+    }
+    return NULL;
+}
+
+static uint64_t wasm_now_ms(void *ud) {
+    (void)ud;
+    return (uint64_t)iui_wasm_js_now_ms();
+}
+
+static bool wasm_win_create(void *ud, iui_win_t win, const char *title, float w, float h, float dpi) {
+    (void)ud; (void)title; (void)dpi;
+    for (uint32_t i = 0u; i < WASM_MAX_WINS; i++) {
+        if (!g_wins[i].active) {
+            memset(&g_wins[i], 0, sizeof(g_wins[i]));
+            g_wins[i].active   = true;
+            g_wins[i].is_popup = false;
+            g_wins[i].handle   = win;
+            g_wins[i].w        = w;
+            g_wins[i].h        = h;
+            if (!iui_win_is_null(g_primary_win)) {
+                /* Secondary window opens as a floating viewport portal */
+                g_wins[i].offset_x = floorf((g_vp_w - w) * 0.5f);
+                g_wins[i].offset_y = floorf((g_vp_h - h) * 0.5f);
+                if (g_wins[i].offset_x < 16.0f) g_wins[i].offset_x = 16.0f;
+                if (g_wins[i].offset_y < 16.0f) g_wins[i].offset_y = 16.0f;
+            }
+            iui_render_plan_init(&g_wins[i].plan, iui_alloc_default());
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool wasm_popup_create(void *ud, iui_win_t win, iui_win_t parent_win,
+                              iui_rect_t anchor, float w, float h) {
+    (void)ud;
+    for (uint32_t i = 0u; i < WASM_MAX_WINS; i++) {
+        if (!g_wins[i].active) {
+            memset(&g_wins[i], 0, sizeof(g_wins[i]));
+            g_wins[i].active     = true;
+            g_wins[i].is_popup   = true;
+            g_wins[i].handle     = win;
+            g_wins[i].parent_win = parent_win;
+            g_wins[i].anchor     = anchor;
+            g_wins[i].w          = w;
+            g_wins[i].h          = h;
+
+            /* Viewport-clamped flip/slide popup portal positioning */
+            wasm_win_slot_t *par = find_wasm_win(parent_win);
+            float px = (par ? par->offset_x : 0.0f) + anchor.x;
+            float py = (par ? par->offset_y : 0.0f) + anchor.y + anchor.h + 6.0f;
+            if (py + h > g_vp_h - 8.0f) {
+                py = (par ? par->offset_y : 0.0f) + anchor.y - h - 6.0f;
+            }
+            if (px + w > g_vp_w - 8.0f) px = g_vp_w - w - 8.0f;
+            if (px < 8.0f) px = 8.0f;
+            if (py < 8.0f) py = 8.0f;
+            g_wins[i].offset_x = floorf(px);
+            g_wins[i].offset_y = floorf(py);
+            iui_render_plan_init(&g_wins[i].plan, iui_alloc_default());
+            return true;
+        }
+    }
+    return false;
+}
+
+static void wasm_win_destroy(void *ud, iui_win_t win) {
+    (void)ud;
+    wasm_win_slot_t *s = find_wasm_win(win);
+    if (!s) return;
+    iui_render_plan_free(&s->plan);
+    memset(s, 0, sizeof(*s));
+}
+
+static uint32_t wasm_font_slot(bool monospace, uint8_t weight) {
+    uint32_t w = weight > 3u ? 3u : (uint32_t)weight;
+    return (monospace ? 4u : 0u) + w;
+}
+
+static iui_vec2_t wasm_measure_text(const char *text, size_t len, float font_px,
+                                    bool monospace, bool wrap, float max_w, void *ud) {
+    (void)ud;
+    float fpx = font_px > 1.0f ? font_px : 14.0f;
+    float line_h = ceilf(fpx * 1.38f);
+    if (!text || len == 0u) {
+        iui_vec2_t z = { 0.0f, line_h };
+        return z;
+    }
+    uint8_t est_wt = 0u;
+    if (!monospace) {
+        if (fpx >= 30.0f)      est_wt = 3u;
+        else if (fpx >= 25.0f) est_wt = 2u;
+        else if (fpx >= 21.0f) est_wt = 1u;
+    }
+    uint32_t slot = wasm_font_slot(monospace, est_wt);
+    float space_w = iui_wasm_js_measure_run(slot, fpx, g_dpi, " ", 1u);
+    float max_line_w = 0.0f, cur_w = 0.0f;
+    uint32_t lines = 1u;
+    size_t i = 0u;
+    while (i < len) {
+        if (text[i] == '\n') {
+            if (cur_w > max_line_w) max_line_w = cur_w;
+            cur_w = 0.0f; lines++; i++;
+            continue;
+        }
+        if (wrap && max_w > fpx * 2.0f) {
+            size_t ws = i;
+            while (i < len && text[i] != ' ' && text[i] != '\n') i++;
+            size_t wl = i - ws;
+            float ww = wl > 0u ? iui_wasm_js_measure_run(slot, fpx, g_dpi, text + ws, (uint32_t)wl) : 0.0f;
+            if (cur_w > 0.0f && cur_w + ww > max_w) {
+                if (cur_w > max_line_w) max_line_w = cur_w;
+                cur_w = ww; lines++;
+            } else {
+                cur_w += ww;
+            }
+            if (i < len && text[i] == ' ') { cur_w += space_w; i++; }
+        } else {
+            size_t ls = i;
+            while (i < len && text[i] != '\n') i++;
+            cur_w += iui_wasm_js_measure_run(slot, fpx, g_dpi, text + ls, (uint32_t)(i - ls));
+        }
+    }
+    if (cur_w > max_line_w) max_line_w = cur_w;
+    iui_vec2_t out = { ceilf(max_line_w + 3.0f), (float)lines * line_h };
+    return out;
+}
+
+static void wasm_load_system_theme(iui_theme_t *theme, void *ud) {
+    (void)ud;
+    if (theme) theme->base_font_px = 15.0f; /* matches modern 15px desktop sans baseline */
+}
+
+static void wasm_sync_a11y(void *ud, const iui_a11y_change_t *changes, uint32_t count) {
+    (void)ud;
+    for (uint32_t i = 0u; i < count; i++) {
+        iui_a11y_info_t info;
+        const char *lbl = "";
+        uint32_t llen = 0u;
+        if (g_ctx && iui_a11y_get_info(g_ctx, changes[i].node, &info) && info.label) {
+            lbl = info.label;
+            llen = (uint32_t)strlen(lbl);
+        }
+        iui_wasm_js_a11y_sync((uint32_t)changes[i].kind, changes[i].node.raw,
+                              (uint32_t)changes[i].role, changes[i].states, lbl, llen);
+    }
+}
+
+/* ==================== Render Plan Flattener ==================== */
+
+static void wasm_emit_text(const iui_render_plan_t *plan, const iui_render_cmd_t *cmd,
+                           float scale, bool is_dark, const float clip[4], wasm_mat2d_t mat, float op) {
+    if (!plan->text_arena || cmd->text_len == 0u) return;
+    const char *txt = plan->text_arena + cmd->text_offset;
+    uint32_t len = cmd->text_len;
+    float fpx = cmd->font_px > 1.0f ? cmd->font_px : 14.0f;
+    float line_h_phys = ceilf(fpx * 1.38f) * scale;
+    float stem_dark_base = (is_dark && (cmd->color.r * 0.2126f + cmd->color.g * 0.7152f + cmd->color.b * 0.0722f > 0.35f)) ? 1.0f : 0.0f;
+
+    memcpy(g_cur_clip, clip, sizeof(g_cur_clip));
+    g_cur_mat[0] = mat.a; g_cur_mat[1] = mat.b; g_cur_mat[2] = mat.c; g_cur_mat[3] = mat.d;
+    g_cur_tx[0] = mat.tx; g_cur_tx[1] = mat.ty; g_cur_tx[2] = op;
+
+    if (cmd->span_count > 0u && plan->spans) {
+        const iui_text_span_t *spans = plan->spans + cmd->span_offset;
+        float pen_x = cmd->rect.x * scale;
+        float pen_y = cmd->rect.y * scale;
+        float max_x = (cmd->rect.x + cmd->rect.w) * scale;
+        uint32_t cursor = 0u;
+        for (uint32_t si = 0u; si <= cmd->span_count; si++) {
+            uint32_t gap_end = (si < cmd->span_count) ? spans[si].start : len;
+            if (gap_end > len) gap_end = len;
+            if (gap_end > cursor) {
+                uint32_t slot = wasm_font_slot(cmd->monospace, cmd->font_weight);
+                float adv = iui_wasm_js_measure_run(slot, fpx, scale, txt + cursor, gap_end - cursor) * scale;
+                iui_wasm_js_emit_run(slot, fpx, scale, pen_x, pen_y,
+                                     cmd->color.r, cmd->color.g, cmd->color.b, cmd->color.a,
+                                     stem_dark_base, txt + cursor, gap_end - cursor);
+                pen_x += adv;
+                cursor = gap_end;
+            }
+            if (si < cmd->span_count) {
+                const iui_text_span_t *sp = &spans[si];
+                uint32_t s0 = sp->start < len ? sp->start : len;
+                uint32_t s1 = (s0 + sp->len <= len) ? (s0 + sp->len) : len;
+                if (s1 > s0) {
+                    uint8_t wt = sp->bold ? 3u : cmd->font_weight;
+                    uint32_t slot = wasm_font_slot(sp->monospace || cmd->monospace, wt);
+                    iui_rgba_t sc = (sp->fg_color.a > 1e-4f) ? sp->fg_color : cmd->color;
+                    float sd = (is_dark && (sc.r * 0.2126f + sc.g * 0.7152f + sc.b * 0.0722f > 0.35f)) ? 1.0f : 0.0f;
+                    float adv = iui_wasm_js_measure_run(slot, fpx, scale, txt + s0, s1 - s0) * scale;
+                    if (cmd->wrap && pen_x > cmd->rect.x * scale + 1.0f && pen_x + adv > max_x + 2.0f) {
+                        pen_x = cmd->rect.x * scale;
+                        pen_y += line_h_phys;
+                    }
+                    iui_wasm_js_emit_run(slot, fpx, scale, pen_x, pen_y,
+                                         sc.r, sc.g, sc.b, sc.a, sd, txt + s0, s1 - s0);
+                    if (sp->underline && adv > 1.0f) {
+                        wasm_gpu_quad_t uq;
+                        memset(&uq, 0, sizeof(uq));
+                        uq.rect[0] = pen_x; uq.rect[1] = pen_y + fpx * 1.12f * scale;
+                        uq.rect[2] = adv;   uq.rect[3] = fmaxf(1.0f, roundf(1.25f * scale));
+                        uq.fill_rgba[0] = sc.r; uq.fill_rgba[1] = sc.g; uq.fill_rgba[2] = sc.b; uq.fill_rgba[3] = sc.a;
+                        memcpy(uq.clip_rect, clip, sizeof(uq.clip_rect));
+                        uq.params[0] = 0.0f; uq.params[2] = 1.0f;
+                        memcpy(uq.xform_mat, g_cur_mat, sizeof(uq.xform_mat));
+                        uq.xform_t[0] = mat.tx; uq.xform_t[1] = mat.ty; uq.xform_t[2] = op;
+                        wasm_push_quad(&uq);
+                    }
+                    pen_x += adv;
+                    cursor = s1;
+                }
+            }
+        }
+        return;
+    }
+
+    uint32_t slot = wasm_font_slot(cmd->monospace, cmd->font_weight);
+    float max_w_log = cmd->rect.w > 1.0f ? cmd->rect.w : 1e6f;
+    float space_w = iui_wasm_js_measure_run(slot, fpx, scale, " ", 1u);
+    float line_y = cmd->rect.y * scale;
+    size_t i = 0u;
+    while (i < len) {
+        if (txt[i] == '\n') { line_y += line_h_phys; i++; continue; }
+        if (!cmd->wrap) {
+            size_t ls = i;
+            while (i < len && txt[i] != '\n') i++;
+            iui_wasm_js_emit_run(slot, fpx, scale, cmd->rect.x * scale, line_y,
+                                 cmd->color.r, cmd->color.g, cmd->color.b, cmd->color.a,
+                                 stem_dark_base, txt + ls, (uint32_t)(i - ls));
+            if (i < len && txt[i] == '\n') { line_y += line_h_phys; i++; }
+            continue;
+        }
+        size_t ls = i, le = i;
+        float cur_w = 0.0f;
+        while (i < len && txt[i] != '\n') {
+            size_t ws = i;
+            while (i < len && txt[i] != ' ' && txt[i] != '\n') i++;
+            size_t wl = i - ws;
+            float ww = wl > 0u ? iui_wasm_js_measure_run(slot, fpx, scale, txt + ws, (uint32_t)wl) : 0.0f;
+            if (cur_w > 0.0f && cur_w + ww > max_w_log + 1.5f) { i = ws; break; }
+            cur_w += ww;
+            le = i;
+            if (i < len && txt[i] == ' ') { cur_w += space_w; i++; }
+        }
+        if (le > ls) {
+            iui_wasm_js_emit_run(slot, fpx, scale, cmd->rect.x * scale, line_y,
+                                 cmd->color.r, cmd->color.g, cmd->color.b, cmd->color.a,
+                                 stem_dark_base, txt + ls, (uint32_t)(le - ls));
+        }
+        line_y += line_h_phys;
+        if (i < len && txt[i] == '\n') i++;
+    }
+}
+
+static void wasm_flatten_win(const wasm_win_slot_t *ws, float phys_w, float phys_h, float scale, bool is_dark) {
+    const iui_render_plan_t *plan = &ws->plan;
+    float ox_phys = ws->offset_x * scale;
+    float oy_phys = ws->offset_y * scale;
+
+    /* Copy window's tessellated vectors into shared WASM vector buffer with vertex base offset */
+    uint32_t vtx_base = g_vec_vtx_count;
+    uint32_t idx_base = g_vec_idx_count;
+    if (plan->vec_mesh.vtx_count > 0u && plan->vec_mesh.idx_count > 0u &&
+        vtx_base + plan->vec_mesh.vtx_count <= WASM_MAX_VEC_VERTS &&
+        idx_base + plan->vec_mesh.idx_count <= WASM_MAX_VEC_INDICES) {
+        memcpy(g_vec_verts + vtx_base, plan->vec_mesh.verts,
+               (size_t)plan->vec_mesh.vtx_count * sizeof(iui_vec_vtx_t));
+        for (uint32_t k = 0u; k < plan->vec_mesh.idx_count; k++) {
+            g_vec_indices[idx_base + k] = plan->vec_mesh.indices[k] + vtx_base;
+        }
+        g_vec_vtx_count += plan->vec_mesh.vtx_count;
+        g_vec_idx_count += plan->vec_mesh.idx_count;
+    }
+
+    /* Portal drop shadow for popups & secondary windows */
+    if (!iui_win_eq(ws->handle, g_primary_win)) {
+        wasm_gpu_quad_t sh;
+        memset(&sh, 0, sizeof(sh));
+        sh.rect[0] = 0.0f; sh.rect[1] = 0.0f;
+        sh.rect[2] = ws->w * scale; sh.rect[3] = ws->h * scale;
+        sh.uv[0] = 0.0f; sh.uv[1] = 10.0f * scale; sh.uv[2] = 28.0f * scale; sh.uv[3] = 2.0f * scale;
+        sh.fill_rgba[3] = is_dark ? 0.55f : 0.24f;
+        sh.clip_rect[2] = phys_w; sh.clip_rect[3] = phys_h;
+        sh.radii[0] = sh.radii[1] = sh.radii[2] = sh.radii[3] = 12.0f * scale;
+        sh.params[0] = 2.0f;
+        sh.xform_mat[0] = 1.0f; sh.xform_mat[3] = 1.0f;
+        sh.xform_t[0] = ox_phys; sh.xform_t[1] = oy_phys; sh.xform_t[2] = 1.0f;
+        wasm_push_quad(&sh);
+    }
+
+    float clip_stack[32][4];
+    int   clip_sp = 0;
+    clip_stack[0][0] = 0.0f; clip_stack[0][1] = 0.0f;
+    clip_stack[0][2] = phys_w; clip_stack[0][3] = phys_h;
+
+    wasm_mat2d_t mat_stack[32];
+    float        op_stack[32];
+    int          lay_sp = 0;
+    mat_stack[0] = wmat_id(ox_phys, oy_phys);
+    op_stack[0]  = 1.0f;
+
+    for (uint32_t i = 0u; i < plan->cmd_count; i++) {
+        const iui_render_cmd_t *c = &plan->cmds[i];
+        const float *clip = clip_stack[clip_sp];
+        wasm_mat2d_t mat  = mat_stack[lay_sp];
+        float        op   = op_stack[lay_sp];
+
+        switch (c->kind) {
+            case IUI_CMD_CLIP_PUSH:
+                if (clip_sp + 1 < 32) {
+                    clip_stack[clip_sp + 1][0] = fmaxf(clip[0], ox_phys + c->rect.x * scale);
+                    clip_stack[clip_sp + 1][1] = fmaxf(clip[1], oy_phys + c->rect.y * scale);
+                    clip_stack[clip_sp + 1][2] = fminf(clip[2], ox_phys + (c->rect.x + c->rect.w) * scale);
+                    clip_stack[clip_sp + 1][3] = fminf(clip[3], oy_phys + (c->rect.y + c->rect.h) * scale);
+                    clip_sp++;
+                }
+                break;
+            case IUI_CMD_CLIP_POP:
+                if (clip_sp > 0) clip_sp--;
+                break;
+            case IUI_CMD_LAYER_PUSH:
+                if (lay_sp + 1 < 32) {
+                    wasm_mat2d_t lm = wmat_from_layer(c->transform, c->rect, scale);
+                    mat_stack[lay_sp + 1] = wmat_mul(mat, lm);
+                    op_stack[lay_sp + 1]  = op * c->opacity;
+                    lay_sp++;
+                }
+                break;
+            case IUI_CMD_LAYER_POP:
+                if (lay_sp > 0) lay_sp--;
+                break;
+            case IUI_CMD_BACKDROP_BLUR: {
+                if (g_op_count < WASM_MAX_OPS) {
+                    wasm_draw_op_t *bo = &g_ops[g_op_count++];
+                    memset(bo, 0, sizeof(*bo));
+                    bo->kind    = 2u; /* BLUR */
+                    bo->blur_px = c->blur_px * scale;
+                }
+                wasm_gpu_quad_t q;
+                memset(&q, 0, sizeof(q));
+                q.rect[0] = c->rect.x * scale; q.rect[1] = c->rect.y * scale;
+                q.rect[2] = c->rect.w * scale; q.rect[3] = c->rect.h * scale;
+                q.radii[0] = c->radius.tl * scale; q.radii[1] = c->radius.tr * scale;
+                q.radii[2] = c->radius.br * scale; q.radii[3] = c->radius.bl * scale;
+                memcpy(q.clip_rect, clip, sizeof(q.clip_rect));
+                q.params[0] = 3.0f;
+                q.xform_mat[0] = mat.a; q.xform_mat[1] = mat.b; q.xform_mat[2] = mat.c; q.xform_mat[3] = mat.d;
+                q.xform_t[0] = mat.tx; q.xform_t[1] = mat.ty; q.xform_t[2] = op;
+                wasm_push_quad(&q);
+                break;
+            }
+            case IUI_CMD_SHADOW: {
+                wasm_gpu_quad_t q;
+                memset(&q, 0, sizeof(q));
+                q.rect[0] = c->rect.x * scale; q.rect[1] = c->rect.y * scale;
+                q.rect[2] = c->rect.w * scale; q.rect[3] = c->rect.h * scale;
+                q.uv[0] = c->shadow_ox * scale; q.uv[1] = c->shadow_oy * scale;
+                q.uv[2] = c->shadow_blur * scale; q.uv[3] = c->shadow_spread * scale;
+                q.fill_rgba[0] = c->color.r; q.fill_rgba[1] = c->color.g;
+                q.fill_rgba[2] = c->color.b; q.fill_rgba[3] = c->color.a;
+                q.radii[0] = c->radius.tl * scale; q.radii[1] = c->radius.tr * scale;
+                q.radii[2] = c->radius.br * scale; q.radii[3] = c->radius.bl * scale;
+                memcpy(q.clip_rect, clip, sizeof(q.clip_rect));
+                q.params[0] = 2.0f;
+                q.xform_mat[0] = mat.a; q.xform_mat[1] = mat.b; q.xform_mat[2] = mat.c; q.xform_mat[3] = mat.d;
+                q.xform_t[0] = mat.tx; q.xform_t[1] = mat.ty; q.xform_t[2] = op;
+                wasm_push_quad(&q);
+                break;
+            }
+            case IUI_CMD_RECT: {
+                wasm_gpu_quad_t q;
+                memset(&q, 0, sizeof(q));
+                q.rect[0] = c->rect.x * scale; q.rect[1] = c->rect.y * scale;
+                q.rect[2] = c->rect.w * scale; q.rect[3] = c->rect.h * scale;
+                q.fill_rgba[0] = c->color.r; q.fill_rgba[1] = c->color.g;
+                q.fill_rgba[2] = c->color.b; q.fill_rgba[3] = c->color.a;
+                q.border_rgba[0] = c->border_color.r; q.border_rgba[1] = c->border_color.g;
+                q.border_rgba[2] = c->border_color.b; q.border_rgba[3] = c->border_color.a;
+                q.radii[0] = c->radius.tl * scale; q.radii[1] = c->radius.tr * scale;
+                q.radii[2] = c->radius.br * scale; q.radii[3] = c->radius.bl * scale;
+                memcpy(q.clip_rect, clip, sizeof(q.clip_rect));
+                q.params[0] = 0.0f;
+                q.params[1] = c->border_w * scale;
+                q.params[2] = (float)c->bg_kind;
+                q.params[3] = c->grad_angle_deg * (3.14159265358979323846f / 180.0f);
+                q.xform_mat[0] = mat.a; q.xform_mat[1] = mat.b; q.xform_mat[2] = mat.c; q.xform_mat[3] = mat.d;
+                q.xform_t[0] = mat.tx; q.xform_t[1] = mat.ty; q.xform_t[2] = op;
+                q.xform_t[3] = (float)(c->grad_stop_count >= 2u ? c->grad_stop_count : 2u);
+                if (c->bg_kind == IUI_BG_LINEAR_GRAD || c->bg_kind == IUI_BG_RADIAL_GRAD) {
+                    const iui_grad_stop_t *gs = c->grad_stops;
+                    q.grad_s0[0] = gs[0].color.r; q.grad_s0[1] = gs[0].color.g; q.grad_s0[2] = gs[0].color.b; q.grad_s0[3] = gs[0].color.a;
+                    q.grad_s1[0] = gs[1].color.r; q.grad_s1[1] = gs[1].color.g; q.grad_s1[2] = gs[1].color.b; q.grad_s1[3] = gs[1].color.a;
+                    q.grad_s2[0] = gs[2].color.r; q.grad_s2[1] = gs[2].color.g; q.grad_s2[2] = gs[2].color.b; q.grad_s2[3] = gs[2].color.a;
+                    q.grad_s3[0] = gs[3].color.r; q.grad_s3[1] = gs[3].color.g; q.grad_s3[2] = gs[3].color.b; q.grad_s3[3] = gs[3].color.a;
+                    q.grad_pos[0] = gs[0].pos; q.grad_pos[1] = gs[1].pos; q.grad_pos[2] = gs[2].pos; q.grad_pos[3] = gs[3].pos;
+                }
+                wasm_push_quad(&q);
+                break;
+            }
+            case IUI_CMD_TEXT:
+                wasm_emit_text(plan, c, scale, is_dark, clip, mat, op);
+                break;
+            case IUI_CMD_ICON:
+            case IUI_CMD_VECTOR_PATH:
+                if (c->vec_idx_count > 0u && idx_base + c->vec_idx_offset + c->vec_idx_count <= g_vec_idx_count &&
+                    g_op_count < WASM_MAX_OPS) {
+                    wasm_draw_op_t *vo = &g_ops[g_op_count++];
+                    memset(vo, 0, sizeof(*vo));
+                    vo->kind  = 1u; /* VECTOR */
+                    vo->first = idx_base + c->vec_idx_offset;
+                    vo->count = c->vec_idx_count;
+                    vo->vp_scale_op[0] = phys_w; vo->vp_scale_op[1] = phys_h;
+                    vo->vp_scale_op[2] = scale;  vo->vp_scale_op[3] = op;
+                    memcpy(vo->clip_rect, clip, sizeof(vo->clip_rect));
+                    vo->xform_mat[0] = mat.a; vo->xform_mat[1] = mat.b;
+                    vo->xform_mat[2] = mat.c; vo->xform_mat[3] = mat.d;
+                    vo->xform_t[0]   = mat.tx; vo->xform_t[1] = mat.ty;
+                }
+                break;
+            default:
+                break;
+        }
+    }
+}
+
+/* ==================== WASM Exported Lifecycle & Input API ==================== */
 
 __attribute__((export_name("iui_wasm_init")))
 int iui_wasm_init(float w, float h, float scale) {
+    g_vp_w = w > 1.0f ? w : 1280.0f;
+    g_vp_h = h > 1.0f ? h : 800.0f;
+    g_dpi  = scale > 0.25f ? scale : 1.0f;
+    g_last_ms = iui_wasm_js_now_ms();
+
     iui_wasm_app_entry();
-    if (!g_make_desc_fn) return 0;
-    iui_app_desc_t desc;
-    g_make_desc_fn(&desc);
-    g_measurer.ud = NULL;
-    g_measurer.measure = wasm_measure_cb;
-    return iui_app_core_init(&g_app, &desc, &g_measurer, w, h, scale) ? 1 : 0;
+    if (!g_app_registered) return 0;
+
+    g_ctx = iui_ctx_create();
+    if (!g_ctx) return 0;
+
+    iui_backend_vtable_t vt;
+    memset(&vt, 0, sizeof(vt));
+    vt.name              = "wasm-webgpu-webgl2";
+    vt.now_ms            = wasm_now_ms;
+    vt.win_create        = wasm_win_create;
+    vt.popup_create      = wasm_popup_create;
+    vt.win_destroy       = wasm_win_destroy;
+    vt.measure_text      = wasm_measure_text;
+    vt.load_system_theme = wasm_load_system_theme;
+    vt.sync_a11y_changes = wasm_sync_a11y;
+    iui_ctx_set_backend(g_ctx, &vt);
+
+    g_primary_win = iui_win_create(g_ctx, g_app_desc.title ? g_app_desc.title : "Ignite UI",
+                                   g_vp_w, g_vp_h, g_dpi);
+    if (iui_win_is_null(g_primary_win)) return 0;
+    if (g_app_desc.on_mount) g_app_desc.on_mount(g_ctx, g_primary_win, g_app_desc.ud);
+    return 1;
 }
 
 __attribute__((export_name("iui_wasm_resize")))
 void iui_wasm_resize(float w, float h, float scale) {
-    iui_app_on_resize(&g_app, w, h, scale);
+    g_vp_w = w > 1.0f ? w : 1.0f;
+    g_vp_h = h > 1.0f ? h : 1.0f;
+    g_dpi  = scale > 0.25f ? scale : 1.0f;
+    if (g_ctx && !iui_win_is_null(g_primary_win)) {
+        iui_win_resize(g_ctx, g_primary_win, g_vp_w, g_vp_h, g_dpi);
+        wasm_win_slot_t *ps = find_wasm_win(g_primary_win);
+        if (ps) { ps->w = g_vp_w; ps->h = g_vp_h; }
+    }
+}
+
+static wasm_win_slot_t *pick_win_at(float x, float y, float *lx, float *ly) {
+    /* Hit-test top-most portal (popup or secondary window) before primary */
+    for (int i = (int)WASM_MAX_WINS - 1; i >= 0; i--) {
+        wasm_win_slot_t *s = &g_wins[i];
+        if (!s->active || iui_win_eq(s->handle, g_primary_win)) continue;
+        if (x >= s->offset_x && x <= s->offset_x + s->w &&
+            y >= s->offset_y && y <= s->offset_y + s->h) {
+            *lx = x - s->offset_x; *ly = y - s->offset_y;
+            return s;
+        }
+    }
+    wasm_win_slot_t *p = find_wasm_win(g_primary_win);
+    *lx = x; *ly = y;
+    return p;
 }
 
 __attribute__((export_name("iui_wasm_pointer_move")))
-void iui_wasm_pointer_move(float x, float y) {
-    iui_app_on_pointer_motion(&g_app, x, y);
+void iui_wasm_pointer_move(float x, float y, double now_ms) {
+    if (!g_ctx) return;
+    float lx = x, ly = y;
+    wasm_win_slot_t *w = pick_win_at(x, y, &lx, &ly);
+    if (w) iui_input_pointer_move(g_ctx, w->handle, lx, ly, (uint64_t)now_ms);
 }
 
 __attribute__((export_name("iui_wasm_pointer_button")))
-void iui_wasm_pointer_button(uint32_t btn, int pressed, double now_ms) {
-    iui_app_on_pointer_button(&g_app, btn, pressed != 0, now_ms);
+void iui_wasm_pointer_button(float x, float y, uint32_t btn, int pressed, double now_ms) {
+    if (!g_ctx) return;
+    float lx = x, ly = y;
+    wasm_win_slot_t *w = pick_win_at(x, y, &lx, &ly);
+    /* Clicking outside an open popup dismisses it cleanly (matching xdg_popup grab) */
+    if (pressed && w && iui_win_eq(w->handle, g_primary_win)) {
+        for (uint32_t i = 0u; i < WASM_MAX_WINS; i++) {
+            if (g_wins[i].active && g_wins[i].is_popup) {
+                iui_win_destroy(g_ctx, g_wins[i].handle);
+            }
+        }
+    }
+    if (!w) return;
+    if (pressed) iui_input_pointer_down(g_ctx, w->handle, lx, ly, (uint8_t)btn, (uint64_t)now_ms);
+    else         iui_input_pointer_up(g_ctx, w->handle, lx, ly, (uint8_t)btn, (uint64_t)now_ms);
 }
 
-__attribute__((export_name("iui_wasm_scroll")))
-void iui_wasm_scroll(float dx, float dy) {
-    iui_app_on_scroll(&g_app, dx, dy);
+__attribute__((export_name("iui_wasm_wheel")))
+void iui_wasm_wheel(float x, float y, float dx, float dy, double now_ms) {
+    if (!g_ctx) return;
+    float lx = x, ly = y;
+    wasm_win_slot_t *w = pick_win_at(x, y, &lx, &ly);
+    if (w) iui_input_wheel(g_ctx, w->handle, lx, ly, dx, dy, (uint64_t)now_ms);
 }
 
 __attribute__((export_name("iui_wasm_key")))
-int iui_wasm_key(uint32_t key_id, uint32_t mods, int pressed, int is_repeat,
-                 const char *text_ptr, int text_len, double now_ms) {
-    iui_key_event_t ev;
-    memset(&ev, 0, sizeof(ev));
-    ev.key = (iui_key_t)key_id;
-    ev.mods = mods;
-    ev.pressed = pressed != 0;
-    ev.is_repeat = is_repeat != 0;
-    if (text_ptr && text_len > 0) {
-        if (text_len > 31) text_len = 31;
-        memcpy(ev.text, text_ptr, (size_t)text_len);
-        ev.text_len = text_len;
+void iui_wasm_key(uint32_t key, uint32_t mods, int pressed, const char *txt, uint32_t txt_len, double now_ms) {
+    if (!g_ctx) return;
+    if (pressed && (mods & IUI_MOD_CTRL) != 0u) {
+        const iui_theme_t *th = iui_ctx_theme(g_ctx);
+        float z = th ? th->zoom : 1.0f;
+        if (key == IUI_KEY_PLUS)  { iui_theme_set_zoom(g_ctx, iui_clampf(z + 0.10f, 0.6f, 2.2f)); return; }
+        if (key == IUI_KEY_MINUS) { iui_theme_set_zoom(g_ctx, iui_clampf(z - 0.10f, 0.6f, 2.2f)); return; }
+        if (key == IUI_KEY_0)     { iui_theme_set_zoom(g_ctx, 1.0f); return; }
     }
-    return iui_app_on_key(&g_app, &ev, now_ms) ? 1 : 0;
+    if (pressed && key == IUI_KEY_ESCAPE) {
+        for (uint32_t i = 0u; i < WASM_MAX_WINS; i++) {
+            if (g_wins[i].active && !iui_win_eq(g_wins[i].handle, g_primary_win)) {
+                iui_win_destroy(g_ctx, g_wins[i].handle);
+                return;
+            }
+        }
+    }
+    iui_input_key(g_ctx, g_primary_win, key, mods, pressed != 0, (uint64_t)now_ms);
+    if (pressed && txt && txt_len > 0u) {
+        char buf[32];
+        uint32_t n = txt_len < 31u ? txt_len : 31u;
+        memcpy(buf, txt, n); buf[n] = '\0';
+        iui_input_text(g_ctx, g_primary_win, buf, (uint64_t)now_ms);
+    }
+}
+
+__attribute__((export_name("iui_wasm_toggle_theme")))
+void iui_wasm_toggle_theme(void) {
+    if (g_ctx) iui_theme_toggle(g_ctx);
 }
 
 __attribute__((export_name("iui_wasm_step_frame")))
 int iui_wasm_step_frame(double now_ms) {
-    g_bg_count = 0u;
-    g_fg_count = 0u;
-    g_top_count = 0u;
-    g_in_top_layer = false;
+    if (!g_ctx) return 0;
+    float dt = (float)((now_ms - g_last_ms) * 0.001);
+    if (dt < 0.0f) dt = 0.0f;
+    if (dt > 0.05f) dt = 0.05f;
+    g_last_ms = now_ms;
 
-    uint32_t pw = (uint32_t)(g_app.in.width * g_app.in.scale + 0.5f);
-    uint32_t ph = (uint32_t)(g_app.in.height * g_app.in.scale + 0.5f);
-    iui_renderer_t r = {
-        .ud              = NULL,
-        .width           = pw > 0u ? pw : 1u,
-        .height          = ph > 0u ? ph : 1u,
-        .begin_top_layer = wasm_begin_top_layer,
-        .push_quad       = wasm_push_quad,
-        .push_curve      = wasm_push_curve,
-        .emit_text       = wasm_emit_text,
-    };
+    (void)iui_async_drain(g_ctx);
+    (void)iui_timers_tick(g_ctx, (uint64_t)now_ms);
+    bool anim = iui_anim_tick(g_ctx, dt);
+    if (g_app_desc.on_tick) g_app_desc.on_tick(g_ctx, dt, g_app_desc.ud);
 
-    bool anim = iui_app_step_frame(&g_app, &r, now_ms);
+    iui_frame_begin(g_ctx);
+    for (uint32_t i = 0u; i < WASM_MAX_WINS; i++) {
+        if (!g_wins[i].active) continue;
+        iui_layout_solve(g_ctx, g_wins[i].handle);
+        (void)iui_render_plan_compile(g_ctx, g_wins[i].handle, &g_wins[i].plan, true);
+    }
+    iui_frame_end(g_ctx);
 
-    /* Merge bg -> fg -> top into one contiguous std430 buffer for single instanced GPU draw */
-    uint32_t out_n = 0u;
-    for (uint32_t i = 0; i < g_bg_count && out_n < WASM_MAX_QUADS; i++) g_merged_quads[out_n++] = g_bg_quads[i];
-    for (uint32_t i = 0; i < g_fg_count && out_n < WASM_MAX_QUADS; i++) g_merged_quads[out_n++] = g_fg_quads[i];
-    for (uint32_t i = 0; i < g_top_count && out_n < WASM_MAX_QUADS; i++) g_merged_quads[out_n++] = g_top_quads[i];
-    g_merged_count = out_n;
-    g_app.last_quad_count = out_n;
+    /* Emit incremental A11y changes to browser ARIA bridge */
+    iui_a11y_change_t chgs[64];
+    uint32_t nchg = iui_a11y_drain_changes(g_ctx, chgs, 64u);
+    if (nchg > 0u) wasm_sync_a11y(NULL, chgs, nchg);
 
-    g_clear_rgba[0] = g_app.theme.bg_dark.r;
-    g_clear_rgba[1] = g_app.theme.bg_dark.g;
-    g_clear_rgba[2] = g_app.theme.bg_dark.b;
+    g_quad_count    = 0u;
+    g_vec_vtx_count = 0u;
+    g_vec_idx_count = 0u;
+    g_op_count      = 0u;
+
+    const iui_tokens_t *tok = iui_ctx_tokens(g_ctx);
+    float phys_w = floorf(g_vp_w * g_dpi + 0.5f);
+    float phys_h = floorf(g_vp_h * g_dpi + 0.5f);
+
+    /* Render primary window first, then secondary windows, then popups on top */
+    wasm_win_slot_t *prim = find_wasm_win(g_primary_win);
+    if (prim) wasm_flatten_win(prim, phys_w, phys_h, g_dpi, tok->is_dark);
+    for (uint32_t i = 0u; i < WASM_MAX_WINS; i++) {
+        if (g_wins[i].active && !iui_win_eq(g_wins[i].handle, g_primary_win) && !g_wins[i].is_popup) {
+            wasm_flatten_win(&g_wins[i], phys_w, phys_h, g_dpi, tok->is_dark);
+        }
+    }
+    for (uint32_t i = 0u; i < WASM_MAX_WINS; i++) {
+        if (g_wins[i].active && g_wins[i].is_popup) {
+            wasm_flatten_win(&g_wins[i], phys_w, phys_h, g_dpi, tok->is_dark);
+        }
+    }
+
+    g_clear_rgba[0] = tok->surface_base.r;
+    g_clear_rgba[1] = tok->surface_base.g;
+    g_clear_rgba[2] = tok->surface_base.b;
     g_clear_rgba[3] = 1.0f;
-    return anim ? 1 : 0;
+    return (anim || g_app_desc.on_tick != NULL) ? 1 : 0;
 }
 
-__attribute__((export_name("iui_wasm_quads_ptr")))
-const iui_quad_t *iui_wasm_quads_ptr(void) { return g_merged_quads; }
-
-__attribute__((export_name("iui_wasm_quads_count")))
-uint32_t iui_wasm_quads_count(void) { return g_merged_count; }
-
-__attribute__((export_name("iui_wasm_clear_rgba_ptr")))
-const float *iui_wasm_clear_rgba_ptr(void) { return g_clear_rgba; }
-
-__attribute__((export_name("iui_wasm_cursor")))
-uint32_t iui_wasm_cursor(void) { return (uint32_t)g_app.in.want_cursor; }
-
-__attribute__((export_name("iui_wasm_scratch_ptr")))
-char *iui_wasm_scratch_ptr(void) { return g_scratch; }
-
-__attribute__((export_name("iui_wasm_set_dark")))
-void iui_wasm_set_dark(int is_dark) { iui_app_set_dark(&g_app, is_dark != 0); }
-
-__attribute__((export_name("iui_wasm_set_font")))
-void iui_wasm_set_font(uint32_t px) { iui_app_set_font_size(&g_app, (uint16_t)px); }
-
-__attribute__((export_name("iui_wasm_inspector_json")))
-int iui_wasm_inspector_json(void) {
-    return iui_app_inspector_json(&g_app, g_scratch, sizeof(g_scratch));
-}
-
-__attribute__((export_name("iui_wasm_audit_json")))
-int iui_wasm_audit_json(void) {
-    iui_audit_report_t rep;
-    iui_app_audit_last_frame(&g_app, &rep);
-    iui_wasm_file_bind(stdout, g_scratch, sizeof(g_scratch));
-    iui_audit_print_json(&rep, g_app.in.width, g_app.in.height,
-                         g_app.theme.base_font_px, g_app.theme.is_dark, stdout);
-    return (int)iui_wasm_file_len(stdout);
-}
-
-__attribute__((export_name("iui_wasm_tree_json")))
-int iui_wasm_tree_json(void) {
-    iui_wasm_file_bind(stdout, g_scratch, sizeof(g_scratch));
-    iui_audit_dump_tree_json(&g_app.focus, g_app.in.width, g_app.in.height, stdout);
-    return (int)iui_wasm_file_len(stdout);
+__attribute__((export_name("iui_wasm_quads_ptr")))       const void *iui_wasm_quads_ptr(void)       { return g_quads; }
+__attribute__((export_name("iui_wasm_quads_count")))     uint32_t    iui_wasm_quads_count(void)     { return g_quad_count; }
+__attribute__((export_name("iui_wasm_vec_verts_ptr")))   const void *iui_wasm_vec_verts_ptr(void)   { return g_vec_verts; }
+__attribute__((export_name("iui_wasm_vec_verts_count"))) uint32_t    iui_wasm_vec_verts_count(void) { return g_vec_vtx_count; }
+__attribute__((export_name("iui_wasm_vec_idx_ptr")))     const void *iui_wasm_vec_idx_ptr(void)     { return g_vec_indices; }
+__attribute__((export_name("iui_wasm_vec_idx_count")))   uint32_t    iui_wasm_vec_idx_count(void)   { return g_vec_idx_count; }
+__attribute__((export_name("iui_wasm_ops_ptr")))         const void *iui_wasm_ops_ptr(void)         { return g_ops; }
+__attribute__((export_name("iui_wasm_ops_count")))       uint32_t    iui_wasm_ops_count(void)       { return g_op_count; }
+__attribute__((export_name("iui_wasm_clear_rgba_ptr")))  const float *iui_wasm_clear_rgba_ptr(void) { return g_clear_rgba; }
+__attribute__((export_name("iui_wasm_scratch_ptr")))     char       *iui_wasm_scratch_ptr(void)     { return g_scratch; }
+__attribute__((export_name("iui_wasm_cursor")))          uint32_t    iui_wasm_cursor(void) {
+    if (!g_ctx) return 0u;
+    iui_node_t hov = iui_hovered_node(g_ctx);
+    const iui_style_t *st = iui_node_get_style(g_ctx, hov);
+    return st ? (uint32_t)st->cursor : 0u;
 }

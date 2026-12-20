@@ -13,5 +13,6 @@
 #include "iui_anim.c"
 #include "iui_async.c"
 #include "iui_a11y.c"
+#include "iui_vector.c"
 #include "iui_render_plan.c"
 #include "iui_builder.c"

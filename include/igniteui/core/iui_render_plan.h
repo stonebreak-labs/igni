@@ -3,6 +3,7 @@
 
 #include "iui_types.h"
 #include "iui_scene.h"
+#include "iui_vector.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -53,6 +54,7 @@ typedef struct {
     uint32_t       span_offset;  /* offset into plan->spans */
     uint32_t       span_count;
     float          font_px;
+    uint8_t        font_weight;  /* 0=regular(400), 1=medium(500), 2=semibold(600), 3=bold(700) */
     bool           monospace;
     bool           wrap;
 
@@ -60,10 +62,13 @@ typedef struct {
     uint32_t        asset_id;
     iui_image_fit_t image_fit;
 
-    /* Vector path (offset into plan->path_cmds) */
+    /* Vector path (offset into plan->path_cmds + pre-tessellated triangles in plan->vec_mesh) */
     uint32_t       path_offset;
     uint32_t       path_count;
     float          stroke_w;
+    uint32_t       vec_vtx_offset;
+    uint32_t       vec_idx_offset;
+    uint32_t       vec_idx_count;
 
     /* 2D Affine Layer (for IUI_CMD_LAYER_PUSH) */
     iui_affine2d_t transform;
@@ -85,6 +90,8 @@ typedef struct {
     iui_path_cmd_t   *path_cmds;
     uint32_t          path_count;
     uint32_t          path_cap;
+
+    iui_vec_mesh_t    vec_mesh;
 
     uint64_t          compile_count;
     iui_alloc_t       alloc;

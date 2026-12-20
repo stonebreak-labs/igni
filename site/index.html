@@ -1,55 +1,38 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Ignite UI — Pure C11 + Clay + SDF Cross-Platform Framework</title>
+  <title>Ignite UI v1.0 — M2 Post-FX &amp; Vector Showcase (Freestanding WASM)</title>
   <style>
-    html, body {
-      margin: 0;
-      padding: 0;
-      width: 100%;
-      height: 100%;
-      overflow: hidden;
-      background: #0f1117;
-      font-family: system-ui, -apple-system, sans-serif;
-    }
-    #ignite-canvas {
-      display: block;
-      width: 100vw;
-      height: 100vh;
-      touch-action: none;
-    }
-    #ignite-badge {
-      position: fixed;
-      right: 12px;
-      bottom: 10px;
-      padding: 4px 10px;
-      border-radius: 999px;
-      font-size: 11px;
-      font-weight: 600;
-      letter-spacing: 0.02em;
-      color: #a6e3f5;
-      background: rgba(15, 18, 28, 0.82);
-      border: 1px solid rgba(120, 210, 240, 0.35);
-      pointer-events: none;
-      user-select: none;
-      z-index: 999;
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { width: 100%; height: 100%; overflow: hidden; background: #0d1016; }
+    #ignite-canvas { display: block; width: 100vw; height: 100vh; outline: none; }
+    #ignite-status {
+      position: fixed; right: 12px; bottom: 10px;
+      font: 500 12px/1 system-ui, sans-serif; color: rgba(244,247,252,0.72);
+      background: rgba(13,16,22,0.72); border: 1px solid rgba(255,255,255,0.14);
+      padding: 5px 9px; border-radius: 6px; pointer-events: none;
     }
   </style>
 </head>
 <body>
-  <canvas id="ignite-canvas"></canvas>
-  <div id="ignite-badge">Loading Ignite UI WASM...</div>
+  <canvas id="ignite-canvas" tabindex="0"></canvas>
+  <div id="ignite-status">Booting Ignite UI v1.0 WASM…</div>
   <script type="module">
-    import { bootIgniteUI } from "./ignite_host.js";
-    bootIgniteUI(
-      document.getElementById("ignite-canvas"),
-      document.getElementById("ignite-badge")
-    ).catch((err) => {
+    import { mountIgniteUI } from "./ignite_host.js";
+    const canvas = document.getElementById("ignite-canvas");
+    const status = document.getElementById("ignite-status");
+    try {
+      const app = await mountIgniteUI(canvas, {
+        wasmUrl: "./ignite_m2.wasm",
+        shadersUrl: "./shaders",
+      });
+      status.textContent = `Ignite UI v1.0 · Freestanding WASM · ${app.renderer}`;
+    } catch (err) {
+      status.textContent = `Boot failed: ${err.message}`;
       console.error(err);
-      document.getElementById("ignite-badge").textContent = "Error: " + err.message;
-    });
+    }
   </script>
 </body>
 </html>

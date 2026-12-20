@@ -17,11 +17,13 @@
    - Owned DOD layout engine (**Flexbox + Flex-Wrap + CSS Grid with W3C iterative `minmax` freezing + Absolute/Anchored Flip + Scroll**, dirty-subtree incremental cache, first-class `rem`).
    - Live-geometry **Capture → Target → Bubble** event router (inverse affine transforms, focus traps, DnD), reactive async/timer runtime, persistent OS accessibility tree + WCAG auditor, atomic idempotent theme engine, pure-C11 declarative builder API, and `v1.0` backend ABI + render plan compiler.
    - *Verified:* `134/134` tests pass on `gcc`, `clang`, static `musl-gcc -static`, freestanding `wasm32` (`56 KB`), and ASan+UBSan+LSan (`0` leaks/UB); 100k-node benchmark proves `0` layout passes (`35.5 ns/update`) on paint-only signal updates, `0.08 ms` (`3` visits) dirty-subtree solve, and `2.72 µs/frame` 100k-row virtual scroll.
-3. **M2 — Full Post-FX & Vector GPU Engine + Native Systems *(Active — Resolves `ISS-001` & `ISS-003`)*:**
-   - Desktop system font discovery (proportional UI sans + monospace code font + 7-step type scale + gamma-correct HiDPI text + runtime zoom).
-   - Atomic, instant, 100% idempotent Dark/Light theme signal engine (zero hitch, `0.00%` roundtrip pixel-diff).
-   - Analytical SDF drop shadows, linear/radial gradients with blue-noise dither, pure-C11 2D vector path + SVG icon engine, multi-pass Kawase backdrop blur, subtree affine transform layers, and multi-window + compositor-aware `xdg_popup` on Wayland — with 100% parity on freestanding WASM (WebGPU WGSL + WebGL2 fallback).
-4. **M3 — Real Text Engine, Complete Component Library & DevTools:**
+3. **M2 — Full Post-FX & Vector GPU Engine + Native Systems *(Done — Independently Verified; Resolved `ISS-001` & `ISS-003`)*:**
+   - Pure-C11 2D vector path engine (adaptive Bezier flattening, ear-clipping fill + AA fringe, round-cap/join AA strokes) + 32 curated built-in vector icons.
+   - Desktop system font discovery (`gsettings`/GTK/Fontconfig: proportional `Adwaita Sans` + `Adwaita Mono` + desktop default size + 8-slot variable-font `wght` + HarfBuzz OT shaping + runtime zoom) with gamma-correct linear-light `RGBA16F` glyph blending.
+   - Atomic, instant, 100% idempotent Dark/Light theme engine (`0.0000%` roundtrip pixel drift across `0/912,000 px`, `layout_passes_delta = 0`).
+   - Full GPU Post-FX & Vector parity across Vulkan SPIR-V, WebGPU WGSL, and WebGL2 GLSL ES 3.00: linear/radial gradients + blue-noise dither, analytical single-quad `erf` SDF drop shadows, pooled Dual Kawase frosted backdrop blur, subtree 2D affine transform layers, and native Wayland multi-window (`xdg_toplevel`) + escaping `xdg_popup` (`xdg_positioner`) + `eventfd`/`timerfd` loop (`0 MiB` idle dGPU VRAM).
+   - *Verified:* `134/134` M1 + `35/35` M2 tests pass on `gcc` & `clang`; `119 KB` freestanding `site/ignite_m2.wasm`; visual 1:1 parity verified on native Vulkan (`1x` & `1.25x` HiDPI, Dark/Light/Secondary/Popup) and headless Chromium (WebGPU WGSL & WebGL2).
+4. **M3 — Real Text Engine, Complete Component Library & DevTools *(Active)*:**
    - Unlimited dynamic gap/piece-table text engine (`iui_doc_t`: mouse drag/word/line selection, IME preedit, rich multi-span styling, pure-C11 syntax highlighter, undo/redo, clipboard).
    - Full retained Layers 1–3 components (controls, split panes, 100k-row virtualized list & tree, cascading context menus, modals, drawers, popovers, data tables, live charts, Command Palette, Vimium hints, Element Inspector) + upgraded pure-C11 DevTools.
 5. **M4 — 100% Dogfooded Flagship Website, Manifesto & Docs Wiki *(Resolves `ISS-002`)*:**

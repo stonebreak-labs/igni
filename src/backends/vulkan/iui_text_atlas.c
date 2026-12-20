@@ -1,24 +1,26 @@
 #define _POSIX_C_SOURCE 200809L
 #include "iui_text_atlas.h"
 
+#include <ctype.h>
 #include <fontconfig/fontconfig.h>
+#include <hb-ot.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
+#include <unistd.h>
 
 bool iui_vk_default_cache_dir(char *out, size_t cap) {
-    if (!out || cap == 0) return false;
+    if (!out || cap == 0u) return false;
     const char *xdg = getenv("XDG_CACHE_HOME");
     if (xdg && xdg[0] != '\0') {
         snprintf(out, cap, "%s/ignite-ui", xdg);
         return true;
     }
     const char *home = getenv("HOME");
-    if (!home || home[0] == '\0') {
-        return false;
-    }
+    if (!home || home[0] == '\0') return false;
     char p1[512];
     snprintf(p1, sizeof(p1), "%s/.cache", home);
     (void)mkdir(p1, 0755);
@@ -26,8 +28,163 @@ bool iui_vk_default_cache_dir(char *out, size_t cap) {
     return true;
 }
 
-static bool resolve_font_path(const char *pattern_str, char *out, size_t cap) {
-    FcPattern *pat = FcNameParse((const FcChar8 *)pattern_str);
+/* ==================== Desktop Font & Size Discovery (Resolves ISS-001) ==================== */
+
+/* Parse "Adwaita Sans 11" or "'Inter SemiBold 10.5'" -> family="Adwaita Sans", pt_size=11.0 */
+static bool parse_desktop_font_spec(const char *raw, char *out_family, size_t fam_cap, float *out_pt) {
+    if (!raw || !raw[0]) return false;
+    char buf[256];
+    size_t n = strlen(raw);
+    if (n >= sizeof(buf)) n = sizeof(buf) - 1u;
+    memcpy(buf, raw, n);
+    buf[n] = '\0';
+
+    /* Strip surrounding whitespace and single/double quotes */
+    char *s = buf;
+    while (*s && (isspace((unsigned char)*s) || *s == '\'' || *s == '"')) s++;
+    size_t len = strlen(s);
+    while (len > 0u && (isspace((unsigned char)s[len - 1u]) || s[len - 1u] == '\'' || s[len - 1u] == '"')) {
+        s[--len] = '\0';
+    }
+    if (len == 0u) return false;
+
+    /* Extract trailing numeric point size if present */
+    float pt = 0.0f;
+    char *end = s + len;
+    char *p = end;
+    while (p > s && (isdigit((unsigned char)p[-1]) || p[-1] == '.')) p--;
+    if (p < end && p > s && isspace((unsigned char)p[-1])) {
+        pt = (float)strtod(p, NULL);
+        while (p > s && isspace((unsigned char)p[-1])) p--;
+        *p = '\0';
+    }
+
+    /* Trim trailing style words like "Regular" / "Medium" / "Book" so we get the base family */
+    static const char *k_trim[] = { " Regular", " Book", " Normal", " Medium", " SemiBold", " Bold" };
+    for (size_t i = 0u; i < sizeof(k_trim) / sizeof(k_trim[0]); i++) {
+        size_t sl = strlen(s);
+        size_t tl = strlen(k_trim[i]);
+        if (sl > tl && strcmp(s + sl - tl, k_trim[i]) == 0) {
+            s[sl - tl] = '\0';
+            break;
+        }
+    }
+
+    if (out_family && fam_cap > 0u && s[0] != '\0') {
+        snprintf(out_family, fam_cap, "%s", s);
+    }
+    if (out_pt && pt >= 6.0f && pt <= 32.0f) {
+        *out_pt = pt;
+    }
+    return s[0] != '\0';
+}
+
+/* Direct fork/execvp read of gsettings (zero /bin/sh, zero popen/system) */
+static bool query_gsettings(const char *schema, const char *key, char *out, size_t cap) {
+    if (!out || cap == 0u) return false;
+    out[0] = '\0';
+    int fds[2];
+    if (pipe(fds) != 0) return false;
+
+    pid_t pid = fork();
+    if (pid < 0) {
+        close(fds[0]); close(fds[1]);
+        return false;
+    }
+    if (pid == 0) {
+        close(fds[0]);
+        (void)dup2(fds[1], STDOUT_FILENO);
+        close(fds[1]);
+        /* Silence stderr */
+        FILE *nullf = fopen("/dev/null", "w");
+        if (nullf) { (void)dup2(fileno(nullf), STDERR_FILENO); fclose(nullf); }
+        char *const argv[] = { "gsettings", "get", (char *)schema, (char *)key, NULL };
+        execvp("gsettings", argv);
+        _exit(127);
+    }
+    close(fds[1]);
+    size_t total = 0u;
+    while (total + 1u < cap) {
+        ssize_t r = read(fds[0], out + total, cap - 1u - total);
+        if (r <= 0) break;
+        total += (size_t)r;
+    }
+    out[total] = '\0';
+    close(fds[0]);
+    int st = 0;
+    (void)waitpid(pid, &st, 0);
+    return WIFEXITED(st) && WEXITSTATUS(st) == 0 && total > 0u;
+}
+
+static bool query_gtk_settings_ini(const char *rel_path, char *out, size_t cap) {
+    const char *xdg = getenv("XDG_CONFIG_HOME");
+    const char *home = getenv("HOME");
+    char path[512];
+    if (xdg && xdg[0]) snprintf(path, sizeof(path), "%s/%s", xdg, rel_path);
+    else if (home && home[0]) snprintf(path, sizeof(path), "%s/.config/%s", home, rel_path);
+    else return false;
+
+    FILE *f = fopen(path, "r");
+    if (!f) return false;
+    char line[256];
+    bool found = false;
+    while (fgets(line, sizeof(line), f)) {
+        char *p = line;
+        while (*p && isspace((unsigned char)*p)) p++;
+        if (strncmp(p, "gtk-font-name", 13) == 0) {
+            char *eq = strchr(p, '=');
+            if (eq) {
+                snprintf(out, cap, "%s", eq + 1);
+                found = true;
+                break;
+            }
+        }
+    }
+    fclose(f);
+    return found;
+}
+
+static void discover_desktop_typography(char *sans_fam, size_t sans_cap,
+                                        char *mono_fam, size_t mono_cap,
+                                        float *out_base_px) {
+    snprintf(sans_fam, sans_cap, "%s", "sans-serif");
+    snprintf(mono_fam, mono_cap, "%s", "monospace");
+    float pt_size = 10.5f; /* ~14px fallback */
+    float text_scale = 1.0f;
+
+    char raw[256];
+    bool got_sans = false;
+    if (query_gsettings("org.gnome.desktop.interface", "font-name", raw, sizeof(raw))) {
+        got_sans = parse_desktop_font_spec(raw, sans_fam, sans_cap, &pt_size);
+    }
+    if (!got_sans && query_gtk_settings_ini("gtk-4.0/settings.ini", raw, sizeof(raw))) {
+        got_sans = parse_desktop_font_spec(raw, sans_fam, sans_cap, &pt_size);
+    }
+    if (!got_sans && query_gtk_settings_ini("gtk-3.0/settings.ini", raw, sizeof(raw))) {
+        got_sans = parse_desktop_font_spec(raw, sans_fam, sans_cap, &pt_size);
+    }
+
+    if (query_gsettings("org.gnome.desktop.interface", "monospace-font-name", raw, sizeof(raw))) {
+        float dummy_pt = 0.0f;
+        (void)parse_desktop_font_spec(raw, mono_fam, mono_cap, &dummy_pt);
+    }
+    if (query_gsettings("org.gnome.desktop.interface", "text-scaling-factor", raw, sizeof(raw))) {
+        float ts = (float)strtod(raw, NULL);
+        if (ts >= 0.75f && ts <= 2.5f) text_scale = ts;
+    }
+
+    /* Convert desktop point size (at 96 CSS DPI: px = pt * 96 / 72) * text_scaling_factor */
+    float px = roundf(pt_size * (96.0f / 72.0f) * text_scale);
+    if (px < 12.0f) px = 12.0f;
+    if (px > 28.0f) px = 28.0f;
+    *out_base_px = px;
+}
+
+static bool resolve_fc_font(const char *family, int fc_weight, bool want_mono,
+                            char *out_path, size_t path_cap, bool *out_is_prop) {
+    char pat_str[256];
+    snprintf(pat_str, sizeof(pat_str), "%s:weight=%d", family, fc_weight);
+    FcPattern *pat = FcNameParse((const FcChar8 *)pat_str);
     if (!pat) return false;
     FcConfigSubstitute(NULL, pat, FcMatchPattern);
     FcDefaultSubstitute(pat);
@@ -36,131 +193,110 @@ static bool resolve_font_path(const char *pattern_str, char *out, size_t cap) {
     bool ok = false;
     if (match) {
         FcChar8 *file = NULL;
+        int spacing = FC_PROPORTIONAL;
+        (void)FcPatternGetInteger(match, FC_SPACING, 0, &spacing);
         if (FcPatternGetString(match, FC_FILE, 0, &file) == FcResultMatch && file) {
-            snprintf(out, cap, "%s", (const char *)file);
+            snprintf(out_path, path_cap, "%s", (const char *)file);
+            if (out_is_prop) *out_is_prop = (spacing == FC_PROPORTIONAL);
             ok = true;
         }
         FcPatternDestroy(match);
     }
     FcPatternDestroy(pat);
+
+    /* Fallback to generic sans-serif / monospace if requested family failed */
+    if (!ok) {
+        const char *fb = want_mono ? "monospace" : "sans-serif";
+        if (strcmp(family, fb) != 0) {
+            return resolve_fc_font(fb, fc_weight, want_mono, out_path, path_cap, out_is_prop);
+        }
+    }
     return ok;
 }
 
-static time_t fontconfig_mtime(const char *extra_watch_path) {
-    const char *home = getenv("HOME");
-    char p[512];
-    struct stat st;
-    time_t newest = 0;
-    if (home && home[0] != '\0') {
-        snprintf(p, sizeof(p), "%s/.config/fontconfig/fonts.conf", home);
-        if (stat(p, &st) == 0 && st.st_mtime > newest) {
-            newest = st.st_mtime;
+/* Apply variable font 'wght' axis (e.g. AdwaitaSans-Regular.ttf) for crisp 400/500/600/700 weights */
+static void apply_var_font_weight(FT_Library ft, FT_Face face, float wght_val) {
+    if (!face || !FT_HAS_MULTIPLE_MASTERS(face)) return;
+    FT_MM_Var *mm = NULL;
+    if (FT_Get_MM_Var(face, &mm) != 0 || !mm) return;
+    if (mm->num_axis > 0u && mm->num_axis <= 16u) {
+        FT_Fixed coords[16];
+        for (FT_UInt i = 0u; i < mm->num_axis; i++) {
+            coords[i] = mm->axis[i].def;
+            if (mm->axis[i].tag == FT_MAKE_TAG('w', 'g', 'h', 't')) {
+                FT_Fixed want = (FT_Fixed)(wght_val * 65536.0f);
+                if (want < mm->axis[i].minimum) want = mm->axis[i].minimum;
+                if (want > mm->axis[i].maximum) want = mm->axis[i].maximum;
+                coords[i] = want;
+            }
         }
+        (void)FT_Set_Var_Design_Coordinates(face, mm->num_axis, coords);
     }
-    if (extra_watch_path && extra_watch_path[0] != '\0') {
-        if (stat(extra_watch_path, &st) == 0 && st.st_mtime > newest) {
-            newest = st.st_mtime;
-        }
-    }
-    return newest;
+    FT_Done_MM_Var(ft, mm);
 }
 
-static bool load_cached_fonts(const char *cache_dir, const char *extra_watch_path,
-                              char paths[IUI_ATLAS_MAX_FONTS][512]) {
-    char dir[448], cache_path[512];
-    if (cache_dir && cache_dir[0]) {
-        snprintf(dir, sizeof(dir), "%s", cache_dir);
-    } else if (!iui_vk_default_cache_dir(dir, sizeof(dir))) {
-        return false;
-    }
-    snprintf(cache_path, sizeof(cache_path), "%s/ui-sysfonts.cache", dir);
-    struct stat cst;
-    if (stat(cache_path, &cst) != 0) return false;
-    if (fontconfig_mtime(extra_watch_path) > cst.st_mtime) return false;
-
-    FILE *f = fopen(cache_path, "r");
-    if (!f) return false;
-    for (int i = 0; i < IUI_ATLAS_MAX_FONTS; i++) {
-        if (!fgets(paths[i], 512, f)) {
-            fclose(f);
-            return false;
-        }
-        size_t len = strlen(paths[i]);
-        while (len > 0 && (paths[i][len - 1] == '\n' || paths[i][len - 1] == '\r')) {
-            paths[i][--len] = '\0';
-        }
-        struct stat st;
-        if (len == 0 || stat(paths[i], &st) != 0) {
-            fclose(f);
-            return false;
-        }
-    }
-    fclose(f);
-    return true;
-}
-
-static void save_cached_fonts(const char *cache_dir, char paths[IUI_ATLAS_MAX_FONTS][512]) {
-    char dir[448], cache_path[512];
-    if (cache_dir && cache_dir[0]) {
-        snprintf(dir, sizeof(dir), "%s", cache_dir);
-    } else if (!iui_vk_default_cache_dir(dir, sizeof(dir))) {
-        return;
-    }
-    (void)mkdir(dir, 0755);
-    snprintf(cache_path, sizeof(cache_path), "%s/ui-sysfonts.cache", dir);
-    FILE *f = fopen(cache_path, "w");
-    if (!f) return;
-    for (int i = 0; i < IUI_ATLAS_MAX_FONTS; i++) {
-        fprintf(f, "%s\n", paths[i]);
-    }
-    fclose(f);
-}
+/* ==================== Init / Shutdown ==================== */
 
 bool iui_text_atlas_init_ex(iui_text_atlas_t *a,
                             const char *cache_dir_or_null,
                             const char *extra_watch_path_or_null) {
+    (void)cache_dir_or_null;
+    (void)extra_watch_path_or_null;
     if (!a) return false;
     memset(a, 0, sizeof(*a));
+    a->measure_dpi_scale = 1.0f;
+
     if (FT_Init_FreeType(&a->ft) != 0) return false;
 
-    char paths[IUI_ATLAS_MAX_FONTS][512];
-    memset(paths, 0, sizeof(paths));
+    discover_desktop_typography(a->sans_family, sizeof(a->sans_family),
+                                a->mono_family, sizeof(a->mono_family),
+                                &a->desktop_base_font_px);
 
-    if (!load_cached_fonts(cache_dir_or_null, extra_watch_path_or_null, paths)) {
-        FcInit();
-        const char *pats[IUI_ATLAS_MAX_FONTS] = {
-            "monospace:weight=regular",
-            "monospace:weight=semibold",
-            "monospace:weight=bold",
-            "monospace:weight=medium",
-        };
-        for (int i = 0; i < IUI_ATLAS_MAX_FONTS; i++) {
-            (void)resolve_font_path(pats[i], paths[i], sizeof(paths[i]));
-        }
-        save_cached_fonts(cache_dir_or_null, paths);
+    FcInit();
+    static const int   k_fc_weights[4]  = { FC_WEIGHT_REGULAR, FC_WEIGHT_MEDIUM, FC_WEIGHT_SEMIBOLD, FC_WEIGHT_BOLD };
+    static const float k_var_weights[4] = { 400.0f, 500.0f, 600.0f, 700.0f };
+
+    bool is_prop = true;
+    for (uint32_t w = 0u; w < 4u; w++) {
+        bool p = true;
+        (void)resolve_fc_font(a->sans_family, k_fc_weights[w], false,
+                              a->font_paths[w], sizeof(a->font_paths[w]), &p);
+        if (w == 0u) is_prop = p;
+        (void)resolve_fc_font(a->mono_family, k_fc_weights[w], true,
+                              a->font_paths[4u + w], sizeof(a->font_paths[4u + w]), NULL);
     }
+    a->sans_is_proportional = is_prop;
 
-    for (int i = 0; i < IUI_ATLAS_MAX_FONTS; i++) {
-        if (paths[i][0] == '\0' || FT_New_Face(a->ft, paths[i], 0, &a->faces[i]) != 0) {
-            if (i > 0 && a->faces[0]) {
-                a->faces[i] = a->faces[0];
-            } else {
-                return false;
-            }
+    /* Open independent FT_Face per slot so variable-font wght coordinates stay distinct */
+    for (uint32_t i = 0u; i < IUI_ATLAS_MAX_FONTS; i++) {
+        const char *path = a->font_paths[i];
+        if (path[0] == '\0' && i > 0u) path = a->font_paths[i >= 4u ? 4u : 0u];
+        if (path[0] == '\0' && i >= 4u) path = a->font_paths[0];
+
+        if (path[0] == '\0' || FT_New_Face(a->ft, path, 0, &a->faces[i]) != 0) {
+            return false;
         }
-        FT_Set_Pixel_Sizes(a->faces[i], 0, 14);
-        a->cur_px[i] = 14;
+        apply_var_font_weight(a->ft, a->faces[i], k_var_weights[i & 3u]);
+        FT_Set_Pixel_Sizes(a->faces[i], 0, 15);
+        a->cur_px[i] = 15u;
         a->hb_fonts[i] = hb_ft_font_create_referenced(a->faces[i]);
-        hb_ft_font_set_load_flags(a->hb_fonts[i], FT_LOAD_DEFAULT | FT_LOAD_TARGET_NORMAL);
+        /* Use deterministic OpenType table shaping (zero hb_ft variable-font cache drift) */
+        hb_ot_font_set_funcs(a->hb_fonts[i]);
+        if (FT_HAS_MULTIPLE_MASTERS(a->faces[i])) {
+            hb_variation_t wvar = { HB_TAG('w', 'g', 'h', 't'), k_var_weights[i & 3u] };
+            hb_font_set_variations(a->hb_fonts[i], &wvar, 1u);
+        }
+        hb_font_set_scale(a->hb_fonts[i], 15 * 64, 15 * 64);
     }
-    a->hb_buf = hb_buffer_create();
-    a->pixels = (uint8_t *)calloc((size_t)IUI_ATLAS_W * (size_t)IUI_ATLAS_H, 1u);
-    a->pen_x = 2;
-    a->pen_y = 2;
-    a->row_h = 2;
-    a->dirty = true;
-    a->dirty_y0 = IUI_ATLAS_H;
-    a->dirty_y1 = 0;
+
+    a->hb_buf   = hb_buffer_create();
+    a->pixels   = (uint8_t *)calloc((size_t)IUI_ATLAS_W * (size_t)IUI_ATLAS_H, 1u);
+    a->pen_x    = 2;
+    a->pen_y    = 2;
+    a->row_h    = 2;
+    a->dirty    = true;
+    a->dirty_y0 = 0;
+    a->dirty_y1 = 4;
     return a->pixels != NULL;
 }
 
@@ -171,114 +307,130 @@ bool iui_text_atlas_init(iui_text_atlas_t *a) {
 void iui_text_atlas_destroy(iui_text_atlas_t *a) {
     if (!a) return;
     if (a->hb_buf) hb_buffer_destroy(a->hb_buf);
-    for (int i = 0; i < IUI_ATLAS_MAX_FONTS; i++) {
+    for (uint32_t i = 0u; i < IUI_ATLAS_MAX_FONTS; i++) {
         if (a->hb_fonts[i]) hb_font_destroy(a->hb_fonts[i]);
-    }
-    for (int i = 0; i < IUI_ATLAS_MAX_FONTS; i++) {
-        if (a->faces[i] && (i == 0 || a->faces[i] != a->faces[0])) {
-            FT_Done_Face(a->faces[i]);
-        }
+        if (a->faces[i])    FT_Done_Face(a->faces[i]);
     }
     if (a->ft) FT_Done_FreeType(a->ft);
     free(a->pixels);
     memset(a, 0, sizeof(*a));
 }
 
+/* ==================== Glyph Rasterization & Cache ==================== */
+
 void iui_text_atlas_set_size(iui_text_atlas_t *a, uint16_t font_id, uint16_t px_size) {
     if (!a) return;
-    if (font_id >= IUI_ATLAS_MAX_FONTS) font_id = 0;
-    if (px_size < 8) px_size = 8;
-    if (px_size > 48) px_size = 48;
+    if (font_id >= IUI_ATLAS_MAX_FONTS) font_id = 0u;
+    if (px_size < 8u) px_size = 8u;
+    if (px_size > 128u) px_size = 128u;
     if (a->cur_px[font_id] != px_size) {
         FT_Set_Pixel_Sizes(a->faces[font_id], 0, px_size);
-        hb_ft_font_changed(a->hb_fonts[font_id]);
+        hb_font_set_scale(a->hb_fonts[font_id], (int)px_size * 64, (int)px_size * 64);
         a->cur_px[font_id] = px_size;
     }
 }
 
 static uint32_t glyph_hash(uint16_t font_id, uint16_t px_size, uint32_t glyph_idx) {
-    uint32_t h = ((uint32_t)font_id << 24) ^ ((uint32_t)px_size << 16) ^ glyph_idx;
+    uint32_t h = ((uint32_t)font_id << 25) ^ ((uint32_t)px_size << 16) ^ glyph_idx;
     h ^= h >> 16;
     h *= 0x7feb352du;
     h ^= h >> 15;
     return h & (IUI_ATLAS_MAX_GLYPHS - 1u);
 }
 
+static void atlas_reset_shelf(iui_text_atlas_t *a) {
+    memset(a->pixels, 0, (size_t)IUI_ATLAS_W * (size_t)IUI_ATLAS_H);
+    memset(a->table, 0, sizeof(a->table));
+    a->pen_x = 2;
+    a->pen_y = 2;
+    a->row_h = 2;
+    a->dirty = true;
+    a->dirty_y0 = 0;
+    a->dirty_y1 = IUI_ATLAS_H;
+}
+
 const iui_atlas_glyph_t *iui_text_atlas_get(iui_text_atlas_t *a, uint16_t font_id,
                                             uint16_t px_size, uint32_t glyph_idx) {
     if (!a) return NULL;
-    if (font_id >= IUI_ATLAS_MAX_FONTS) font_id = 0;
-    uint32_t slot = glyph_hash(font_id, px_size, glyph_idx);
-    for (uint32_t probe = 0u; probe < IUI_ATLAS_MAX_GLYPHS; probe++) {
-        uint32_t idx = (slot + probe) & (IUI_ATLAS_MAX_GLYPHS - 1u);
-        iui_atlas_glyph_t *g = &a->table[idx];
-        if (g->used) {
-            if (g->font_id == font_id && g->px_size == px_size && g->glyph_idx == glyph_idx) {
-                return g;
-            }
-            continue;
-        }
-        iui_text_atlas_set_size(a, font_id, px_size);
-        FT_Face face = a->faces[font_id];
-        if (FT_Load_Glyph(face, glyph_idx, FT_LOAD_RENDER | FT_LOAD_TARGET_NORMAL) != 0) {
-            return NULL;
-        }
-        FT_GlyphSlot gs = face->glyph;
-        int gw = (int)gs->bitmap.width;
-        int gh = (int)gs->bitmap.rows;
+    if (font_id >= IUI_ATLAS_MAX_FONTS) font_id = 0u;
+    if (px_size < 8u) px_size = 8u;
+    if (px_size > 128u) px_size = 128u;
 
-        if (gw > 0 && gh > 0) {
-            if (a->pen_x + gw + 2 >= IUI_ATLAS_W) {
-                a->pen_x = 2;
-                a->pen_y += a->row_h + 2;
-                a->row_h = 2;
+    for (int attempt = 0; attempt < 2; attempt++) {
+        uint32_t slot = glyph_hash(font_id, px_size, glyph_idx);
+        for (uint32_t probe = 0u; probe < IUI_ATLAS_MAX_GLYPHS; probe++) {
+            uint32_t idx = (slot + probe) & (IUI_ATLAS_MAX_GLYPHS - 1u);
+            iui_atlas_glyph_t *g = &a->table[idx];
+            if (g->used) {
+                if (g->font_id == font_id && g->px_size == px_size && g->glyph_idx == glyph_idx) {
+                    return g;
+                }
+                continue;
             }
-            if (a->pen_y + gh + 2 >= IUI_ATLAS_H) {
+            iui_text_atlas_set_size(a, font_id, px_size);
+            FT_Face face = a->faces[font_id];
+            if (FT_Load_Glyph(face, glyph_idx, FT_LOAD_RENDER | FT_LOAD_TARGET_LIGHT) != 0) {
                 return NULL;
             }
-            for (int r = 0; r < gh; r++) {
-                memcpy(a->pixels + (size_t)(a->pen_y + r) * IUI_ATLAS_W + (size_t)a->pen_x,
-                       gs->bitmap.buffer + r * gs->bitmap.pitch,
-                       (size_t)gw);
+            FT_GlyphSlot gs = face->glyph;
+            int gw = (int)gs->bitmap.width;
+            int gh = (int)gs->bitmap.rows;
+
+            if (gw > 0 && gh > 0) {
+                if (a->pen_x + gw + 2 >= IUI_ATLAS_W) {
+                    a->pen_x = 2;
+                    a->pen_y += a->row_h + 2;
+                    a->row_h = 2;
+                }
+                if (a->pen_y + gh + 2 >= IUI_ATLAS_H) {
+                    atlas_reset_shelf(a);
+                    break; /* retry once on clean shelf */
+                }
+                for (int r = 0; r < gh; r++) {
+                    memcpy(a->pixels + (size_t)(a->pen_y + r) * (size_t)IUI_ATLAS_W + (size_t)a->pen_x,
+                           gs->bitmap.buffer + r * gs->bitmap.pitch,
+                           (size_t)gw);
+                }
+                g->u0 = (float)a->pen_x / (float)IUI_ATLAS_W;
+                g->v0 = (float)a->pen_y / (float)IUI_ATLAS_H;
+                g->u1 = (float)(a->pen_x + gw) / (float)IUI_ATLAS_W;
+                g->v1 = (float)(a->pen_y + gh) / (float)IUI_ATLAS_H;
+                a->pen_x += gw + 2;
+                if (gh > a->row_h) a->row_h = gh;
+                if (a->pen_y < a->dirty_y0) a->dirty_y0 = a->pen_y;
+                if (a->pen_y + gh > a->dirty_y1) a->dirty_y1 = a->pen_y + gh;
+                a->dirty = true;
+            } else {
+                g->u0 = g->v0 = g->u1 = g->v1 = 0.0f;
             }
-            g->u0 = (float)a->pen_x / (float)IUI_ATLAS_W;
-            g->v0 = (float)a->pen_y / (float)IUI_ATLAS_H;
-            g->u1 = (float)(a->pen_x + gw) / (float)IUI_ATLAS_W;
-            g->v1 = (float)(a->pen_y + gh) / (float)IUI_ATLAS_H;
-            a->pen_x += gw + 2;
-            if (gh > a->row_h) a->row_h = gh;
-            if (a->pen_y < a->dirty_y0) a->dirty_y0 = a->pen_y;
-            if (a->pen_y + gh > a->dirty_y1) a->dirty_y1 = a->pen_y + gh;
-            a->dirty = true;
+            g->font_id   = font_id;
+            g->px_size   = px_size;
+            g->glyph_idx = glyph_idx;
+            g->bearing_x = (int16_t)gs->bitmap_left;
+            g->bearing_y = (int16_t)gs->bitmap_top;
+            g->w         = (uint16_t)gw;
+            g->h         = (uint16_t)gh;
+            g->used      = true;
+            return g;
         }
-        g->font_id   = font_id;
-        g->px_size   = px_size;
-        g->glyph_idx = glyph_idx;
-        g->bearing_x = (int16_t)gs->bitmap_left;
-        g->bearing_y = (int16_t)gs->bitmap_top;
-        g->w         = (uint16_t)gw;
-        g->h         = (uint16_t)gh;
-        g->used      = true;
-        return g;
     }
     return NULL;
 }
 
-void iui_text_atlas_measure(iui_text_atlas_t *a, uint16_t font_id, float logical_px,
-                            float scale, const char *str, int len,
-                            float *out_w_logical, float *out_h_logical) {
-    if (!a) {
-        if (out_w_logical) *out_w_logical = 0.0f;
-        if (out_h_logical) *out_h_logical = 0.0f;
-        return;
-    }
-    if (font_id >= IUI_ATLAS_MAX_FONTS) font_id = 0;
+/* ==================== HarfBuzz Text Measurement (v1.0) ==================== */
+
+float iui_text_atlas_measure_run(iui_text_atlas_t *a, uint16_t font_id, float logical_px,
+                                 float scale, const char *str, size_t len) {
+    if (!a || !str || len == 0u) return 0.0f;
+    if (font_id >= IUI_ATLAS_MAX_FONTS) font_id = 0u;
+    if (scale < 0.5f) scale = 1.0f;
     uint16_t phys_px = (uint16_t)lroundf(logical_px * scale);
-    if (phys_px < 9) phys_px = 9;
+    if (phys_px < 8u) phys_px = 8u;
+    if (phys_px > 128u) phys_px = 128u;
     iui_text_atlas_set_size(a, font_id, phys_px);
 
     hb_buffer_clear_contents(a->hb_buf);
-    hb_buffer_add_utf8(a->hb_buf, str, len, 0, len);
+    hb_buffer_add_utf8(a->hb_buf, str, (int)len, 0, (int)len);
     hb_buffer_guess_segment_properties(a->hb_buf);
     hb_shape(a->hb_fonts[font_id], a->hb_buf, NULL, 0);
 
@@ -288,25 +440,66 @@ void iui_text_atlas_measure(iui_text_atlas_t *a, uint16_t font_id, float logical
     for (unsigned int i = 0; i < count; i++) {
         pen += (float)pos[i].x_advance / 64.0f;
     }
-    if (font_id == IUI_FONT_ICON) {
-        float sz = fmaxf(pen / scale, logical_px * 1.05f);
-        if (out_w_logical) *out_w_logical = sz;
-        if (out_h_logical) *out_h_logical = logical_px * 1.15f;
-        return;
+    return pen / scale;
+}
+
+iui_vec2_t iui_text_atlas_measure_v1(const char *text, size_t len, float font_px,
+                                     bool monospace, bool wrap, float max_w, void *ud) {
+    iui_text_atlas_t *a = (iui_text_atlas_t *)ud;
+    float fpx = font_px > 1.0f ? font_px : 14.0f;
+    float line_h = ceilf(fpx * 1.38f);
+    if (!a || !text || len == 0u) {
+        iui_vec2_t out = { 0.0f, line_h };
+        return out;
     }
-    if (out_w_logical) *out_w_logical = pen / scale;
-    if (out_h_logical) *out_h_logical = logical_px * 1.28f;
-}
 
-static void text_atlas_measure_cb(void *ud, uint16_t font_id, float logical_px, float scale,
-                                  const char *text, int32_t len, float *out_w, float *out_h) {
-    iui_text_atlas_measure((iui_text_atlas_t *)ud, font_id, logical_px, scale,
-                           text, (int)len, out_w, out_h);
-}
+    uint8_t est_wt = 0u;
+    if (!monospace) {
+        if (fpx >= 30.0f)      est_wt = 3u;
+        else if (fpx >= 25.0f) est_wt = 2u;
+        else if (fpx >= 21.0f) est_wt = 1u;
+    }
+    uint16_t slot = iui_text_atlas_slot(monospace, est_wt);
+    float sc = a->measure_dpi_scale > 0.5f ? a->measure_dpi_scale : 1.0f;
+    float space_w = iui_text_atlas_measure_run(a, slot, fpx, sc, " ", 1u);
 
-iui_text_measurer_t iui_text_atlas_measurer(iui_text_atlas_t *a) {
-    return (iui_text_measurer_t){
-        .ud      = a,
-        .measure = a ? text_atlas_measure_cb : NULL,
-    };
+    float max_line_w = 0.0f;
+    float cur_w = 0.0f;
+    uint32_t lines = 1u;
+
+    size_t i = 0u;
+    while (i < len) {
+        if (text[i] == '\n') {
+            if (cur_w > max_line_w) max_line_w = cur_w;
+            cur_w = 0.0f;
+            lines++;
+            i++;
+            continue;
+        }
+        if (wrap && max_w > fpx * 2.0f) {
+            size_t ws = i;
+            while (i < len && text[i] != ' ' && text[i] != '\n') i++;
+            size_t wlen = i - ws;
+            float ww = (wlen > 0u) ? iui_text_atlas_measure_run(a, slot, fpx, sc, text + ws, wlen) : 0.0f;
+            if (cur_w > 0.0f && cur_w + ww > max_w) {
+                if (cur_w > max_line_w) max_line_w = cur_w;
+                cur_w = ww;
+                lines++;
+            } else {
+                cur_w += ww;
+            }
+            if (i < len && text[i] == ' ') {
+                cur_w += space_w;
+                i++;
+            }
+        } else {
+            size_t ls = i;
+            while (i < len && text[i] != '\n') i++;
+            float lw = iui_text_atlas_measure_run(a, slot, fpx, sc, text + ls, i - ls);
+            cur_w += lw;
+        }
+    }
+    if (cur_w > max_line_w) max_line_w = cur_w;
+    iui_vec2_t out = { ceilf(max_line_w + 3.0f), (float)lines * line_h };
+    return out;
 }

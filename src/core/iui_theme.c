@@ -350,9 +350,9 @@ void iui_theme_set_loader(iui_ctx_t *ctx, iui_theme_loader_fn loader, void *ud) 
 void iui_theme_reload(iui_ctx_t *ctx) {
     if (!ctx) return;
     bool dark = ctx->pending_theme_change ? ctx->pending_dark : ctx->theme.is_dark;
-    float bf  = ctx->pending_theme_change ? ctx->pending_base_font : ctx->theme.base_font_px;
     float zm  = ctx->pending_theme_change ? ctx->pending_zoom : ctx->theme.zoom;
-    iui_theme_schedule(ctx, dark, bf, zm, true);
+    /* Pass base_font=0 so theme_loader's discovered system font size is honored */
+    iui_theme_schedule(ctx, dark, 0.0f, zm, true);
 }
 
 const iui_theme_t  *iui_ctx_theme(const iui_ctx_t *ctx)  { return ctx ? &ctx->theme : NULL; }

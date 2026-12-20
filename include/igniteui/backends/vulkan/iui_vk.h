@@ -5,9 +5,8 @@
 #define VK_USE_PLATFORM_WAYLAND_KHR
 #endif
 
-#include "../../core/iui_draw.h"
-#include "iui_icon_atlas.h"
-#include "iui_image_cache.h"
+#include "../../core/iui_types.h"
+#include "../../core/iui_render_plan.h"
 #include "iui_text_atlas.h"
 
 #include <vulkan/vulkan.h>
@@ -16,20 +15,96 @@
 extern "C" {
 #endif
 
-#define IUI_VK_MAX_QUADS       8192u
-#define IUI_VK_MAX_FLOW_CURVES 512u
 #define IUI_VK_MAX_SWAP_IMAGES 4u
-#define IUI_VK_IMG_MIP_LEVELS  5u /* 256 -> 128 -> 64 -> 32 -> 16 per tile */
+#define IUI_VK_MAX_QUADS       16384u
+#define IUI_VK_MAX_VEC_VERTS   131072u
+#define IUI_VK_MAX_VEC_INDICES 393216u
+#define IUI_VK_MAX_OPS         4096u
+
+/* Shared 256-byte (16 x vec4) std430 GPU quad struct — identical across Vulkan, WebGPU & WebGL2 */
+typedef struct {
+    float rect[4];        /* 0: x, y, w, h (physical px before affine) */
+    float uv[4];          /* 1: u0, v0, u1, v1 (or shadow ox, oy, blur_px, spread_px) */
+    float fill_rgba[4];   /* 2: fill / tint straight sRGB RGBA */
+    float border_rgba[4]; /* 3: border straight sRGB RGBA */
+    float clip_rect[4];   /* 4: cx0, cy0, cx1, cy1 (physical screen px) */
+    float radii[4];       /* 5: tl, tr, br, bl (physical px) */
+    float params[4];      /* 6: kind, border_w, bg_kind, grad_angle_rad */
+    float xform_mat[4];   /* 7: 2D affine linear part (a, b, c, d) */
+    float xform_t[4];     /* 8: tx, ty (phys px), opacity, extra (stop_count / stem_dark) */
+    float grad_s0[4];     /* 9: gradient stop 0 RGBA */
+    float grad_s1[4];     /* 10: gradient stop 1 RGBA */
+    float grad_s2[4];     /* 11: gradient stop 2 RGBA */
+    float grad_s3[4];     /* 12: gradient stop 3 RGBA */
+    float grad_pos[4];    /* 13: stop positions p0..p3 */
+    float extra0[4];      /* 14: reserved */
+    float extra1[4];      /* 15: reserved */
+} iui_gpu_quad_t;
 
 typedef struct {
+    float viewport_scale_op[4];
+    float clip_rect[4];
+    float xform_mat[4];
+    float xform_t[4];
+} iui_vk_vec_pc_t;
+
+typedef enum {
+    IUI_VK_OP_QUADS = 0,
+    IUI_VK_OP_VECTOR,
+    IUI_VK_OP_BLUR
+} iui_vk_op_kind_t;
+
+typedef struct {
+    iui_vk_op_kind_t kind;
+    uint32_t         first;
+    uint32_t         count;
+    float            blur_px;
+    iui_vk_vec_pc_t  vec_pc;
+} iui_vk_op_t;
+
+typedef struct {
+    bool           headless;
     VkSurfaceKHR   surface;
     VkSwapchainKHR swapchain;
+    VkFormat       present_fmt;
     uint32_t       width;
     uint32_t       height;
     uint32_t       swap_count;
     VkImage        swap_images[IUI_VK_MAX_SWAP_IMAGES];
     VkImageView    swap_views[IUI_VK_MAX_SWAP_IMAGES];
     VkFramebuffer  swap_fbs[IUI_VK_MAX_SWAP_IMAGES];
+
+    /* Headless RGBA8 offscreen + readback buffer */
+    VkImage        off_img;
+    VkDeviceMemory off_mem;
+    VkImageView    off_view;
+    VkFramebuffer  off_fb;
+    VkBuffer       readback_buf;
+    VkDeviceMemory readback_mem;
+
+    /* Pooled linear RGBA16F Post-FX targets (scene + Kawase half/quarter) */
+    VkImage        scene_img;
+    VkDeviceMemory scene_mem;
+    VkImageView    scene_view;
+    VkFramebuffer  scene_fb;
+
+    uint32_t       half_w, half_h;
+    VkImage        half_img;
+    VkDeviceMemory half_mem;
+    VkImageView    half_view;
+    VkFramebuffer  half_fb;
+
+    uint32_t       quarter_w, quarter_h;
+    VkImage        quarter_img;
+    VkDeviceMemory quarter_mem;
+    VkImageView    quarter_view;
+    VkFramebuffer  quarter_fb;
+
+    /* Per-surface descriptor sets */
+    VkDescriptorSet sdf_ds;
+    VkDescriptorSet blur_scene_ds;
+    VkDescriptorSet blur_half_ds;
+    VkDescriptorSet blur_quarter_ds;
 } iui_vk_surf_t;
 
 typedef struct iui_vk {
@@ -43,127 +118,82 @@ typedef struct iui_vk {
     VkCommandPool         cmd_pool;
     VkCommandBuffer       cmd;
     VkFence               fence;
-    bool                  fence_pending;
     VkSemaphore           sem_avail;
     VkSemaphore           sem_done;
 
-    /* Swapchain (live Wayland) or Offscreen target (headless) */
-    bool                  headless;
-    VkSurfaceKHR          surface;
-    VkSwapchainKHR        swapchain;
-    VkFormat              color_fmt;
-    uint32_t              width;
-    uint32_t              height;
-    uint32_t              swap_count;
-    VkImage               swap_images[IUI_VK_MAX_SWAP_IMAGES];
-    VkImageView           swap_views[IUI_VK_MAX_SWAP_IMAGES];
-    VkFramebuffer         swap_fbs[IUI_VK_MAX_SWAP_IMAGES];
+    VkFormat              swap_fmt;
+    VkRenderPass          rp_scene_clear;
+    VkRenderPass          rp_scene_load;
+    VkRenderPass          rp_blur;
+    VkRenderPass          rp_present_swap;
+    VkRenderPass          rp_present_off;
 
-    VkImage               off_img;
-    VkDeviceMemory        off_mem;
-    VkImageView           off_view;
-    VkFramebuffer         off_fb;
-    VkBuffer              readback_buf;
-    VkDeviceMemory        readback_mem;
-
-    VkRenderPass          render_pass;
     VkDescriptorPool      desc_pool;
-    VkDescriptorSetLayout quad_dsl;
-    VkDescriptorSetLayout curve_dsl;
-    VkDescriptorSet       quad_ds;
-    VkDescriptorSet       curve_ds;
-    VkPipelineLayout      quad_pl;
-    VkPipelineLayout      curve_pl;
-    VkPipeline            quad_pipe;
-    VkPipeline            curve_pipe;
+    VkDescriptorSetLayout sdf_dsl;
+    VkDescriptorSetLayout blur_dsl;
+    VkPipelineLayout      sdf_pl;
+    VkPipelineLayout      vec_pl;
+    VkPipelineLayout      blur_pl;
+    VkPipeline            sdf_pipe;
+    VkPipeline            vec_pipe;
+    VkPipeline            blur_pipe;
+    VkPipeline            present_swap_pipe;
+    VkPipeline            present_off_pipe;
 
-    /* Static mapped SSBOs */
+    /* Mapped SSBO / VBO / IBO */
     VkBuffer              quad_buf;
     VkDeviceMemory        quad_mem;
-    iui_quad_t           *quad_map;
-    uint32_t              bg_quad_count;
-    uint32_t              fg_quad_start;
-    uint32_t              fg_quad_count;
-    uint32_t              top_quad_start;
-    uint32_t              top_quad_count;
-    bool                  in_top_layer;
+    iui_gpu_quad_t       *quad_map;
+    uint32_t              quad_count;
 
-    VkBuffer              curve_buf;
-    VkDeviceMemory        curve_mem;
-    iui_flow_curve_t     *curve_map;
-    uint32_t              bg_curve_count;
-    uint32_t              fg_curve_start;
-    uint32_t              fg_curve_count;
+    VkBuffer              vec_vtx_buf;
+    VkDeviceMemory        vec_vtx_mem;
+    iui_vec_vtx_t        *vec_vtx_map;
+    uint32_t              vec_vtx_count;
+
+    VkBuffer              vec_idx_buf;
+    VkDeviceMemory        vec_idx_mem;
+    uint32_t             *vec_idx_map;
+    uint32_t              vec_idx_count;
+
+    iui_vk_op_t           ops[IUI_VK_MAX_OPS];
+    uint32_t              op_count;
 
     /* Glyph atlas R8 texture + staging buffer */
     VkImage               atlas_img;
     VkDeviceMemory        atlas_mem;
     VkImageView           atlas_view;
-    VkSampler             atlas_sampler;
+    VkSampler             linear_sampler;
     VkBuffer              atlas_stage_buf;
     VkDeviceMemory        atlas_stage_mem;
     uint8_t              *atlas_stage_map;
     bool                  atlas_inited;
     iui_text_atlas_t     *text_atlas;
-
-    /* RGBA8 icon atlas texture + staging buffer */
-    VkImage               icon_img;
-    VkDeviceMemory        icon_mem;
-    VkImageView           icon_view;
-    VkSampler             icon_sampler;
-    VkBuffer              icon_stage_buf;
-    VkDeviceMemory        icon_stage_mem;
-    uint8_t              *icon_stage_map;
-    bool                  icon_inited;
-    iui_icon_atlas_t     *icon_atlas;
-
-    /* Lazy-allocated 2048x1024 premultiplied RGBA8 image LRU atlas */
-    VkImage               art_img;
-    VkDeviceMemory        art_mem;
-    VkImageView           art_view;
-    VkSampler             art_sampler;
-    VkBuffer              art_stage_buf;
-    VkDeviceMemory        art_stage_mem;
-    uint8_t              *art_stage_map;
-    bool                  art_inited;
-    bool                  art_gpu_allocated;
-    iui_image_cache_t    *image_cache;
 } iui_vk_t;
 
-bool iui_vk_init_ex(iui_vk_t *v, struct wl_display *wl_dpy, struct wl_surface *wl_surf,
-                    bool headless, uint32_t w, uint32_t h, const char *app_name);
-bool iui_vk_init(iui_vk_t *v, struct wl_display *wl_dpy, struct wl_surface *wl_surf,
-                 bool headless, uint32_t w, uint32_t h);
-bool iui_vk_init_device(iui_vk_t *v, struct wl_display *wl_dpy, const char *app_name);
+/* Initialize Vulkan device with automatic iGPU-only ICD narrowing (0 MiB idle dGPU VRAM) */
+bool iui_vk_init_device(iui_vk_t *v, bool need_wayland_surface, const char *app_name);
 void iui_vk_destroy(iui_vk_t *v);
 
-bool iui_vk_create_targets(iui_vk_t *v, uint32_t w, uint32_t h);
-bool iui_vk_rebind_surface(iui_vk_t *v, struct wl_display *wl_dpy,
-                           struct wl_surface *wl_surf, uint32_t w, uint32_t h);
-
-bool iui_vk_surf_init(iui_vk_t *v, iui_vk_surf_t *s,
-                      struct wl_display *wl_dpy, struct wl_surface *wl_surf,
-                      uint32_t w, uint32_t h);
-bool iui_vk_surf_resize(iui_vk_t *v, iui_vk_surf_t *s, uint32_t w, uint32_t h);
+/* Create/resize/destroy live Wayland or headless offscreen surface + Kawase blur targets */
+bool iui_vk_surf_init_wayland(iui_vk_t *v, iui_vk_surf_t *s,
+                              struct wl_display *wl_dpy, struct wl_surface *wl_surf,
+                              uint32_t phys_w, uint32_t phys_h);
+bool iui_vk_surf_init_headless(iui_vk_t *v, iui_vk_surf_t *s, uint32_t phys_w, uint32_t phys_h);
+bool iui_vk_surf_resize(iui_vk_t *v, iui_vk_surf_t *s, uint32_t phys_w, uint32_t phys_h);
 void iui_vk_surf_destroy(iui_vk_t *v, iui_vk_surf_t *s);
 
 void iui_vk_set_text_atlas(iui_vk_t *v, iui_text_atlas_t *atlas);
-void iui_vk_set_icon_atlas(iui_vk_t *v, iui_icon_atlas_t *icons);
-bool iui_vk_set_image_cache(iui_vk_t *v, iui_image_cache_t *cache);
 
-void iui_vk_begin_batch(iui_vk_t *v);
-void iui_vk_begin_top_layer(iui_vk_t *v);
-void iui_vk_push_quad(iui_vk_t *v, bool fg, const iui_quad_t *q);
-void iui_vk_push_curve(iui_vk_t *v, bool fg, const iui_flow_curve_t *c);
+/* Render an iui_render_plan_t onto `surf` (live swapchain OR headless offscreen PNG/RGBA8) */
+bool iui_vk_render_plan(iui_vk_t *v, iui_vk_surf_t *surf, const iui_render_plan_t *plan,
+                        float dpi_scale, bool is_dark, float time_sec,
+                        const float clear_srgb[4],
+                        const char *headless_png_out,
+                        uint8_t *out_rgba8_or_null);
 
-/* Portable iui_renderer_t bridge targeting this Vulkan instance + bound text atlas */
-iui_renderer_t iui_vk_renderer(iui_vk_t *v, iui_text_atlas_t *atlas, uint32_t w, uint32_t h);
-
-bool iui_vk_render(iui_vk_t *v, iui_text_atlas_t *atlas, float scale, float time_sec,
-                   const float clear_rgba[4], const char *headless_png_out);
-bool iui_vk_render_surf(iui_vk_t *v, iui_vk_surf_t *surf,
-                        iui_text_atlas_t *atlas, float scale, float time_sec,
-                        const float clear_rgba[4]);
+/* PNG write helper (straight RGBA8 buffer -> PNG file) */
+bool iui_vk_write_png(const char *path, const uint8_t *rgba, uint32_t w, uint32_t h);
 
 #ifdef __cplusplus
 }

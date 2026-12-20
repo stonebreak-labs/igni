@@ -261,6 +261,12 @@ static void iui_audit_walk(const iui_ctx_t *ctx, uint32_t idx, float win_w,
                         ? iui_tok_color(&ctx->tokens, st->bg_tok) : st->bg_color;
         fill.a *= st->opacity;
         if (fill.a > 0.01f) cur_bg = iui_rgba_over(fill, eff_bg);
+    } else if ((st->bg_kind == IUI_BG_LINEAR_GRAD || st->bg_kind == IUI_BG_RADIAL_GRAD) &&
+               st->grad_stop_count >= 2u) {
+        uint8_t last = st->grad_stop_count > 4u ? 3u : (uint8_t)(st->grad_stop_count - 1u);
+        iui_rgba_t fill = iui_rgba_mix(st->grad_stops[0].color, st->grad_stops[last].color, 0.5f);
+        fill.a *= st->opacity;
+        if (fill.a > 0.01f) cur_bg = iui_rgba_over(fill, eff_bg);
     }
 
     /* 1. Horizontal viewport overflow outside horizontal scroll containers */

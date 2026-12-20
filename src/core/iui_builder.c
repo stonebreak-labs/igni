@@ -208,12 +208,12 @@ iui_node_t iui_build_card(iui_ctx_t *ctx, const iui_card_t *spec) {
     if (spec && (spec->title || spec->badge)) {
         iui_builder_push(ctx, node);
         iui_node_t hdr = iui_build_row(ctx, &(iui_row_t){
-            .gap = iui_rem(0.5f), .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER, .fill = true
+            .gap = iui_rem(0.5f), .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER, .w = iui_pct(100.0f)
         });
         iui_builder_push(ctx, hdr);
         if (spec->title) {
             iui_node_t t = iui_build_text(ctx, spec->title, &(iui_text_t){
-                .role = IUI_TYPE_H3, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true
+                .role = IUI_TYPE_H3, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = false
             });
             iui_a11y_set_role(ctx, t, IUI_A11Y_ROLE_HEADING);
             iui_a11y_set_heading_level(ctx, t, 3u);

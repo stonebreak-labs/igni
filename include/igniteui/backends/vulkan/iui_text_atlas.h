@@ -1,10 +1,12 @@
 #ifndef IGNITE_UI_VK_TEXT_ATLAS_H
 #define IGNITE_UI_VK_TEXT_ATLAS_H
 
-#include "../../core/iui_draw.h"
+#include "../../core/iui_types.h"
+#include "../../core/iui_layout.h"
 
 #include <ft2build.h>
 #include FT_FREETYPE_H
+#include FT_MULTIPLE_MASTERS_H
 #include <hb-ft.h>
 #include <hb.h>
 
@@ -14,8 +16,19 @@ extern "C" {
 
 #define IUI_ATLAS_W          2048
 #define IUI_ATLAS_H          2048
-#define IUI_ATLAS_MAX_GLYPHS 4096
-#define IUI_ATLAS_MAX_FONTS  4
+#define IUI_ATLAS_MAX_GLYPHS 8192u
+#define IUI_ATLAS_MAX_FONTS  8u /* 0..3: proportional sans (400/500/600/700), 4..7: monospace (400/500/600/700) */
+
+typedef enum {
+    IUI_ATLAS_SANS_REGULAR  = 0,
+    IUI_ATLAS_SANS_MEDIUM   = 1,
+    IUI_ATLAS_SANS_SEMIBOLD = 2,
+    IUI_ATLAS_SANS_BOLD     = 3,
+    IUI_ATLAS_MONO_REGULAR  = 4,
+    IUI_ATLAS_MONO_MEDIUM   = 5,
+    IUI_ATLAS_MONO_SEMIBOLD = 6,
+    IUI_ATLAS_MONO_BOLD     = 7
+} iui_atlas_font_slot_t;
 
 typedef struct {
     uint16_t font_id;
@@ -42,6 +55,15 @@ typedef struct iui_text_atlas {
     bool              dirty;
     int               dirty_y0;
     int               dirty_y1;
+    float             measure_dpi_scale;
+
+    /* Discovered desktop system typography metadata (resolves ISS-001) */
+    char              sans_family[128];
+    char              mono_family[128];
+    char              font_paths[IUI_ATLAS_MAX_FONTS][512];
+    float             desktop_base_font_px;
+    bool              sans_is_proportional;
+
     iui_atlas_glyph_t table[IUI_ATLAS_MAX_GLYPHS];
 } iui_text_atlas_t;
 
@@ -54,15 +76,23 @@ bool iui_text_atlas_init_ex(iui_text_atlas_t *a,
                             const char *extra_watch_path_or_null);
 void iui_text_atlas_destroy(iui_text_atlas_t *a);
 
+/* Pick atlas slot (0..7) from monospace flag + weight (0=400, 1=500, 2=600, 3=700) */
+static inline uint16_t iui_text_atlas_slot(bool monospace, uint8_t weight) {
+    uint16_t w = weight > 3u ? 3u : (uint16_t)weight;
+    return (uint16_t)((monospace ? 4u : 0u) + w);
+}
+
 void iui_text_atlas_set_size(iui_text_atlas_t *a, uint16_t font_id, uint16_t px_size);
 const iui_atlas_glyph_t *iui_text_atlas_get(iui_text_atlas_t *a, uint16_t font_id,
                                             uint16_t px_size, uint32_t glyph_idx);
-void iui_text_atlas_measure(iui_text_atlas_t *a, uint16_t font_id, float logical_px,
-                            float scale, const char *str, int len,
-                            float *out_w_logical, float *out_h_logical);
 
-/* Return a portable iui_text_measurer_t interface backed by this atlas */
-iui_text_measurer_t iui_text_atlas_measurer(iui_text_atlas_t *a);
+/* Single-run horizontal advance in logical pixels */
+float iui_text_atlas_measure_run(iui_text_atlas_t *a, uint16_t font_id, float logical_px,
+                                 float scale, const char *str, size_t len);
+
+/* v1.0 iui_measure_text_fn implementation (word-wrapping + multi-line HarfBuzz shaping) */
+iui_vec2_t iui_text_atlas_measure_v1(const char *text, size_t len, float font_px,
+                                     bool monospace, bool wrap, float max_w, void *ud);
 
 #ifdef __cplusplus
 }

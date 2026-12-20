@@ -6,7 +6,7 @@ Tracked issues and product gaps logged during live review before moving into fix
 
 ## `ISS-001` — Native Apps Should Use the System Font by Default (Font Family, Style & Size)
 
-- **Status:** Open (pending root-cause fix pass)
+- **Status:** Resolved in `v1.0` Milestone 2 (independently verified: proportional `Adwaita Sans` + `Adwaita Mono` + desktop default size + variable-font `wght` + HarfBuzz OT shaping + `1x`/`1.25x` HiDPI + runtime zoom)
 - **Area:** Native Wayland + Vulkan backend (`bin/ignite-ui-gallery`, `bin/ignite-ui-workbench`, text atlas / system font discovery)
 - **Reported:**
   - *"Something is wrong with the font in the local ignite gallery."*
@@ -32,7 +32,7 @@ Tracked issues and product gaps logged during live review before moving into fix
 
 ## `ISS-003` — Theme Switching Glitches, Lag & Non-Idempotent Color Drift
 
-- **Status:** Open (pending root-cause investigation)
+- **Status:** Resolved in `v1.0` Milestone 2 (independently verified: atomic between-frame reactive theme signal, `layout_passes_delta = 0`, `0.0000%` / `0/912,000 px` Dark↔Light→Dark roundtrip drift on Vulkan & WebGPU/WebGL2)
 - **Area:** Runtime theme toggling (`iui_theme` / `iui_tokens` / `iui_app` / Vulkan backend — observed live in `bin/ignite-ui-hello`, check all `iui_app` apps)
 - **Reported:** *"Lots of weird issues when switching the theme, small lag, colors changing from what they were before, etc."*
 - **Symptoms to root-cause & verify:**

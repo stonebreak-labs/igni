@@ -1,54 +1,69 @@
 #version 300 es
 precision highp float;
+precision highp int;
 
-// Ignite UI — WebGL2 (GLSL ES 3.00) Instanced SDF Vertex Shader
-// Reads the exact 6x vec4 (96-byte) iui_quad_t layout from an RGBA32F data texture.
+/*
+ * Ignite UI v1.0 — WebGL2 GLSL ES 3.00 Instanced Full Post-FX SDF Vertex Shader
+ * Reads 256-byte (16 x vec4) UiQuad records from RGBA32F data texture (1024 x 128).
+ */
 
 uniform vec2 u_viewport;
-uniform highp sampler2D u_quad_tex;
+uniform int  u_base_quad;
+uniform sampler2D u_quad_tex;
 
 out vec2 v_local;
 out vec2 v_size;
 out vec2 v_uv;
-out vec4 v_fill;
-out vec4 v_border;
-out vec4 v_clip;
-out vec4 v_params;
 out vec2 v_frag_px;
-flat out vec4 v_uv_rect;
+flat out int v_idx;
+
+vec4 fetchField(int qidx, int field) {
+    int tx = (qidx & 63) * 16 + field;
+    int ty = qidx >> 6;
+    return texelFetch(u_quad_tex, ivec2(tx, ty), 0);
+}
 
 void main() {
-    const vec2 k_corners[6] = vec2[6](
+    int qidx = u_base_quad + gl_InstanceID;
+    vec4 rect      = fetchField(qidx, 0);
+    vec4 uv        = fetchField(qidx, 1);
+    vec4 params    = fetchField(qidx, 6);
+    vec4 xform_mat = fetchField(qidx, 7);
+    vec4 xform_t   = fetchField(qidx, 8);
+
+    const vec2 corners[6] = vec2[6](
         vec2(0.0, 0.0), vec2(1.0, 0.0), vec2(0.0, 1.0),
-        vec2(1.0, 0.0), vec2(1.0, 1.0), vec2(0.0, 1.0)
+        vec2(0.0, 1.0), vec2(1.0, 0.0), vec2(1.0, 1.0)
     );
-    vec2 c = k_corners[gl_VertexID];
-    int idx = gl_InstanceID;
-    int texel = idx * 6;
-    int tx = texel & 1023;
-    int ty = texel >> 10;
+    vec2 c = corners[gl_VertexID];
+    int kind = int(params.x + 0.5);
 
-    vec4 q_rect   = texelFetch(u_quad_tex, ivec2((tx + 0) & 1023, ty + ((tx + 0) >> 10)), 0);
-    vec4 q_uv     = texelFetch(u_quad_tex, ivec2((tx + 1) & 1023, ty + ((tx + 1) >> 10)), 0);
-    vec4 q_fill   = texelFetch(u_quad_tex, ivec2((tx + 2) & 1023, ty + ((tx + 2) >> 10)), 0);
-    vec4 q_border = texelFetch(u_quad_tex, ivec2((tx + 3) & 1023, ty + ((tx + 3) >> 10)), 0);
-    vec4 q_clip   = texelFetch(u_quad_tex, ivec2((tx + 4) & 1023, ty + ((tx + 4) >> 10)), 0);
-    vec4 q_params = texelFetch(u_quad_tex, ivec2((tx + 5) & 1023, ty + ((tx + 5) >> 10)), 0);
+    vec2 base_xy = rect.xy;
+    vec2 base_wh = rect.zw;
+    float pad = 1.5;
+    if (kind == 1) {
+        pad = 0.0;
+    } else if (kind == 2) {
+        float sigma = max(uv.z * 0.5, 0.5);
+        float spread = max(uv.w, 0.0);
+        pad = ceil(sigma * 3.0) + spread + 2.0;
+        base_xy += uv.xy;
+    }
 
-    vec2 px = q_rect.xy + c * q_rect.zw;
-    vec2 ndc = vec2(
-        (px.x / max(u_viewport.x, 1.0)) * 2.0 - 1.0,
-        1.0 - (px.y / max(u_viewport.y, 1.0)) * 2.0
+    vec2 local_pos = -vec2(pad) + c * (base_wh + vec2(2.0 * pad));
+    vec2 world_unx = base_xy + local_pos;
+    vec2 screen_px = vec2(
+        xform_mat.x * world_unx.x + xform_mat.y * world_unx.y + xform_t.x,
+        xform_mat.z * world_unx.x + xform_mat.w * world_unx.y + xform_t.y
     );
 
+    vec2 vp = max(u_viewport, vec2(1.0));
+    vec2 ndc = vec2((screen_px.x / vp.x) * 2.0 - 1.0, 1.0 - (screen_px.y / vp.y) * 2.0);
     gl_Position = vec4(ndc, 0.0, 1.0);
-    v_local = c * q_rect.zw;
-    v_size = q_rect.zw;
-    v_uv = mix(q_uv.xy, q_uv.zw, c);
-    v_fill = q_fill;
-    v_border = q_border;
-    v_clip = q_clip;
-    v_params = q_params;
-    v_frag_px = px;
-    v_uv_rect = q_uv;
+
+    v_local   = local_pos;
+    v_size    = base_wh;
+    v_uv      = mix(uv.xy, uv.zw, c);
+    v_frag_px = screen_px;
+    v_idx     = qidx;
 }

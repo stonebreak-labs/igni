@@ -6,6 +6,7 @@ void iui_render_plan_init(iui_render_plan_t *plan, iui_alloc_t alloc) {
     if (!plan) return;
     memset(plan, 0, sizeof(*plan));
     plan->alloc = alloc.realloc_fn ? alloc : iui_alloc_default();
+    iui_vec_mesh_init(&plan->vec_mesh, plan->alloc);
 }
 
 void iui_render_plan_free(iui_render_plan_t *plan) {
@@ -14,6 +15,7 @@ void iui_render_plan_free(iui_render_plan_t *plan) {
     iui_mem_free(&plan->alloc, plan->text_arena);
     iui_mem_free(&plan->alloc, plan->spans);
     iui_mem_free(&plan->alloc, plan->path_cmds);
+    iui_vec_mesh_free(&plan->vec_mesh);
     plan->cmds       = NULL;
     plan->text_arena = NULL;
     plan->spans      = NULL;
@@ -199,22 +201,40 @@ static void iui_compile_node(iui_ctx_t *ctx, uint32_t idx, iui_render_plan_t *pl
             tc->color       = (cn->fg_tok != IUI_TOK_NONE)
                             ? iui_tok_color(&ctx->tokens, cn->fg_tok) : cn->fg_color;
             tc->font_px     = iui_tok_font_px(&ctx->tokens, cn->type_role);
-            tc->monospace   = cn->monospace;
+            switch (cn->type_role) {
+                case IUI_TYPE_DISPLAY:
+                case IUI_TYPE_H1:      tc->font_weight = 3u; break; /* Bold 700 */
+                case IUI_TYPE_H2:      tc->font_weight = 2u; break; /* SemiBold 600 */
+                case IUI_TYPE_H3:      tc->font_weight = 1u; break; /* Medium 500 */
+                default:               tc->font_weight = 0u; break; /* Regular 400 */
+            }
+            tc->monospace   = cn->monospace || (cn->type_role == IUI_TYPE_CODE);
             tc->wrap        = cn->wrap;
             tc->text_offset = iui_plan_copy_text(plan, cn->text, cn->text_len);
             tc->text_len    = cn->text_len;
             if (cn->span_count > 0u) {
                 tc->span_offset = iui_plan_copy_spans(plan, cn->spans, cn->span_count);
                 tc->span_count  = cn->span_count;
+                for (uint32_t si = 0u; si < tc->span_count; si++) {
+                    iui_text_span_t *sp = &plan->spans[tc->span_offset + si];
+                    if (sp->fg_tok != IUI_TOK_NONE) {
+                        sp->fg_color = iui_tok_color(&ctx->tokens, sp->fg_tok);
+                    }
+                }
             }
         }
     } else if (n->kind[idx] == IUI_NODE_ICON && cn->icon != IUI_ICON_NONE) {
         iui_render_cmd_t *ic = iui_plan_push_cmd(plan, IUI_CMD_ICON, h);
         if (ic) {
-            ic->rect     = lo->rect;
-            ic->asset_id = (uint32_t)cn->icon;
-            ic->color    = (cn->fg_tok != IUI_TOK_NONE)
-                         ? iui_tok_color(&ctx->tokens, cn->fg_tok) : cn->fg_color;
+            ic->rect           = lo->rect;
+            ic->asset_id       = (uint32_t)cn->icon;
+            ic->color          = (cn->fg_tok != IUI_TOK_NONE)
+                               ? iui_tok_color(&ctx->tokens, cn->fg_tok) : cn->fg_color;
+            ic->vec_vtx_offset = plan->vec_mesh.vtx_count;
+            ic->vec_idx_offset = plan->vec_mesh.idx_count;
+            if (iui_icon_tessellate(cn->icon, lo->rect, ic->color, 0.85f, &plan->vec_mesh)) {
+                ic->vec_idx_count = plan->vec_mesh.idx_count - ic->vec_idx_offset;
+            }
         }
     } else if (n->kind[idx] == IUI_NODE_IMAGE && cn->image_id != 0u) {
         iui_render_cmd_t *imc = iui_plan_push_cmd(plan, IUI_CMD_IMAGE, h);
@@ -228,12 +248,26 @@ static void iui_compile_node(iui_ctx_t *ctx, uint32_t idx, iui_render_plan_t *pl
     } else if (n->kind[idx] == IUI_NODE_VECTOR && cn->path_count > 0u) {
         iui_render_cmd_t *vc = iui_plan_push_cmd(plan, IUI_CMD_VECTOR_PATH, h);
         if (vc) {
-            vc->rect         = lo->rect;
-            vc->color        = cn->vec_fill;
-            vc->border_color = cn->vec_stroke;
-            vc->stroke_w     = cn->vec_stroke_w;
-            vc->path_offset  = iui_plan_copy_paths(plan, cn->path_cmds, cn->path_count);
-            vc->path_count   = cn->path_count;
+            vc->rect           = lo->rect;
+            vc->color          = cn->vec_fill;
+            vc->border_color   = cn->vec_stroke;
+            vc->stroke_w       = cn->vec_stroke_w;
+            vc->path_offset    = iui_plan_copy_paths(plan, cn->path_cmds, cn->path_count);
+            vc->path_count     = cn->path_count;
+            vc->vec_vtx_offset = plan->vec_mesh.vtx_count;
+            vc->vec_idx_offset = plan->vec_mesh.idx_count;
+            if (cn->vec_fill.a > 1e-4f) {
+                (void)iui_vec_tessellate_fill(cn->path_cmds, cn->path_count,
+                                              lo->rect.x, lo->rect.y, 1.0f, 1.0f,
+                                              cn->vec_fill, 0.9f, &plan->vec_mesh);
+            }
+            if (cn->vec_stroke.a > 1e-4f && cn->vec_stroke_w > 0.0f) {
+                (void)iui_vec_tessellate_stroke(cn->path_cmds, cn->path_count,
+                                                lo->rect.x, lo->rect.y, 1.0f, 1.0f,
+                                                cn->vec_stroke_w, cn->vec_stroke,
+                                                0.9f, &plan->vec_mesh);
+            }
+            vc->vec_idx_count = plan->vec_mesh.idx_count - vc->vec_idx_offset;
         }
     }
 
@@ -305,6 +339,7 @@ bool iui_render_plan_compile(iui_ctx_t *ctx, iui_win_t win, iui_render_plan_t *p
     plan->text_len   = 0u;
     plan->span_count = 0u;
     plan->path_count = 0u;
+    iui_vec_mesh_clear(&plan->vec_mesh);
 
     iui_compile_node(ctx, ridx, plan);
     plan->compile_count++;
