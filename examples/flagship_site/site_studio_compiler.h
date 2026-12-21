@@ -1,0 +1,253 @@
+#ifndef IGNITE_FLAGSHIP_SITE_STUDIO_COMPILER_H
+#define IGNITE_FLAGSHIP_SITE_STUDIO_COMPILER_H
+
+#ifndef __wasm__
+
+#include <igniteui/igniteui.h>
+#include <dlfcn.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
+#include <time.h>
+#include <unistd.h>
+
+typedef void (*site_studio_mount_fn)(iui_ctx_t *ctx, iui_node_t root);
+
+typedef struct {
+    bool                 ok;
+    double               compile_ms;
+    uint32_t             binary_bytes;
+    uint32_t             lint_warnings;
+    void                *dl_handle;
+    site_studio_mount_fn mount_fn;
+    char                 diagnostics[4096];
+} site_studio_native_res_t;
+
+static double studio_native_now_ms(void) {
+    struct timespec ts;
+    if (clock_gettime(CLOCK_MONOTONIC, &ts) == 0) {
+        return (double)ts.tv_sec * 1000.0 + (double)ts.tv_nsec * 1e-6;
+    }
+    return 0.0;
+}
+
+static bool studio_file_exists(const char *path) {
+    struct stat st;
+    return path && stat(path, &st) == 0;
+}
+
+static int studio_exec_capture(char *const argv[], char *out, size_t out_cap) {
+    if (out && out_cap > 0u) out[0] = '\0';
+    int pfd[2];
+    if (pipe(pfd) != 0) return -1;
+    pid_t pid = fork();
+    if (pid < 0) {
+        close(pfd[0]);
+        close(pfd[1]);
+        return -1;
+    }
+    if (pid == 0) {
+        (void)dup2(pfd[1], STDOUT_FILENO);
+        (void)dup2(pfd[1], STDERR_FILENO);
+        close(pfd[0]);
+        close(pfd[1]);
+        execvp(argv[0], argv);
+        _exit(127);
+    }
+    close(pfd[1]);
+    size_t len = 0u;
+    for (;;) {
+        char tmp[512];
+        ssize_t n = read(pfd[0], tmp, sizeof(tmp));
+        if (n <= 0) break;
+        if (out && out_cap > 1u && len + 1u < out_cap) {
+            size_t take = (size_t)n;
+            if (len + take >= out_cap) take = out_cap - 1u - len;
+            memcpy(out + len, tmp, take);
+            len += take;
+            out[len] = '\0';
+        }
+    }
+    close(pfd[0]);
+    int st = 0;
+    while (waitpid(pid, &st, 0) < 0 && errno == EINTR) {}
+    return WIFEXITED(st) ? WEXITSTATUS(st) : 128;
+}
+
+static void studio_strip_tmp_path(char *buf, const char *c_path) {
+    if (!buf || !c_path || !c_path[0]) return;
+    size_t plen = strlen(c_path);
+    const char *rep = "studio.c";
+    size_t rlen = strlen(rep);
+    char *p = buf;
+    while ((p = strstr(p, c_path)) != NULL) {
+        size_t tail_len = strlen(p + plen);
+        memmove(p + rlen, p + plen, tail_len + 1u);
+        memcpy(p, rep, rlen);
+        p += rlen;
+    }
+}
+
+static uint32_t studio_parse_lint_summary(const char *json, char *out, size_t cap) {
+    if (!json || !out || cap == 0u) return 0u;
+    out[0] = '\0';
+    uint32_t count = 0u;
+    const char *p = json;
+    size_t pos = 0u;
+    while ((p = strstr(p, "\"line\":")) != NULL) {
+        int line_num = atoi(p + 7);
+        const char *rp = strstr(p, "\"rule\":\"");
+        if (!rp || rp > p + 96) { p += 7; continue; }
+        rp += 8;
+        char rule[48] = "";
+        size_t ri = 0u;
+        while (*rp && *rp != '"' && ri + 1u < sizeof(rule)) rule[ri++] = *rp++;
+        rule[ri] = '\0';
+
+        char msg[160] = "";
+        const char *mp = strstr(rp, "\"message\":\"");
+        if (mp && mp < rp + 128) {
+            mp += 11;
+            size_t mi = 0u;
+            while (*mp && *mp != '"' && mi + 1u < sizeof(msg)) {
+                if (*mp == '\\' && mp[1]) mp++;
+                msg[mi++] = *mp++;
+            }
+            msg[mi] = '\0';
+        }
+        p = rp;
+        count++;
+        if (count <= 4u && pos + 24u < cap) {
+            int nw = snprintf(out + pos, cap - pos, "[lint:%s] studio.c:%d: %s\n",
+                              rule, line_num, msg);
+            if (nw > 0) pos += (size_t)nw;
+        }
+    }
+    return count;
+}
+
+static site_studio_native_res_t site_studio_compile_native(const char *src, size_t src_len, uint32_t gen) {
+    site_studio_native_res_t res;
+    memset(&res, 0, sizeof(res));
+    if (!src || src_len == 0u) {
+        snprintf(res.diagnostics, sizeof(res.diagnostics), "Empty source buffer.");
+        return res;
+    }
+
+    double t0 = studio_native_now_ms();
+    unsigned long pid_u = (unsigned long)getpid();
+    char c_path[128], so_path[128];
+    snprintf(c_path,  sizeof(c_path),  "/tmp/iui_studio_%lu_%u.c",  pid_u, gen);
+    snprintf(so_path, sizeof(so_path), "/tmp/iui_studio_%lu_%u.so", pid_u, gen);
+
+    FILE *fp = fopen(c_path, "wb");
+    if (!fp) {
+        snprintf(res.diagnostics, sizeof(res.diagnostics), "Failed to create %s", c_path);
+        return res;
+    }
+    (void)fwrite(src, 1u, src_len, fp);
+    fclose(fp);
+
+    /* Locate Ignite UI include root cleanly across repo / build / installed PREFIX */
+    const char *inc_root = "include";
+    const char *inc_core = "include/igniteui/core";
+    if (!studio_file_exists("include/igniteui/igniteui.h")) {
+        if (studio_file_exists("../include/igniteui/igniteui.h")) {
+            inc_root = "../include";
+            inc_core = "../include/igniteui/core";
+        } else {
+            inc_root = "/usr/local/include";
+            inc_core = "/usr/local/include/igniteui/core";
+        }
+    }
+    char inc_a[160], inc_b[160];
+    snprintf(inc_a, sizeof(inc_a), "-I%s", inc_root);
+    snprintf(inc_b, sizeof(inc_b), "-I%s", inc_core);
+
+    const char *cc_bin = getenv("CC");
+    if (!cc_bin || !cc_bin[0]) cc_bin = "cc";
+
+    char cc_diag[3072];
+    char *cc_argv[] = {
+        (char *)cc_bin,
+        "-O0", "-shared", "-fPIC", "-std=c11",
+        "-Wall", "-Wextra",
+        inc_a, inc_b,
+        c_path, "-o", so_path, "-lm",
+        NULL
+    };
+    int rc = studio_exec_capture(cc_argv, cc_diag, sizeof(cc_diag));
+    studio_strip_tmp_path(cc_diag, c_path);
+
+    /* Optionally run pure-C11 ignite-ui-lint --json on the snippet (0 /bin/sh!) */
+    char lint_summary[1024];
+    lint_summary[0] = '\0';
+    const char *lint_bin = NULL;
+    if (studio_file_exists("./bin/ignite-ui-lint")) lint_bin = "./bin/ignite-ui-lint";
+    else if (studio_file_exists("../bin/ignite-ui-lint")) lint_bin = "../bin/ignite-ui-lint";
+    if (lint_bin) {
+        char lint_json[2048];
+        char *lint_argv[] = { (char *)lint_bin, "--json", c_path, NULL };
+        (void)studio_exec_capture(lint_argv, lint_json, sizeof(lint_json));
+        res.lint_warnings = studio_parse_lint_summary(lint_json, lint_summary, sizeof(lint_summary));
+    }
+
+    /* Always unlink temp .c immediately so /tmp stays clean even on crash */
+    (void)unlink(c_path);
+
+    res.compile_ms = studio_native_now_ms() - t0;
+    if (res.compile_ms < 0.1) res.compile_ms = 0.1;
+
+    if (rc != 0) {
+        (void)unlink(so_path);
+        snprintf(res.diagnostics, sizeof(res.diagnostics), "%s%s%s",
+                 cc_diag[0] ? cc_diag : "C11 compilation failed.",
+                 (cc_diag[0] && lint_summary[0]) ? "\n" : "",
+                 lint_summary);
+        return res;
+    }
+
+    struct stat so_st;
+    if (stat(so_path, &so_st) == 0 && so_st.st_size > 0) {
+        res.binary_bytes = (uint32_t)so_st.st_size;
+    }
+
+    void *dl = dlopen(so_path, RTLD_NOW | RTLD_LOCAL);
+    /* Safe on Linux/POSIX: open mapping stays alive until dlclose(), zero leftover /tmp files! */
+    (void)unlink(so_path);
+    if (!dl) {
+        const char *derr = dlerror();
+        snprintf(res.diagnostics, sizeof(res.diagnostics), "dlopen failed: %s",
+                 derr ? derr : "unknown error");
+        return res;
+    }
+
+    void *sym = dlsym(dl, "studio_mount");
+    if (!sym) {
+        dlclose(dl);
+        snprintf(res.diagnostics, sizeof(res.diagnostics),
+                 "Missing entry point: void studio_mount(iui_ctx_t *ctx, iui_node_t root)");
+        return res;
+    }
+
+    /* ISO C11 strict function-pointer conversion via memcpy */
+    site_studio_mount_fn fn = NULL;
+    memcpy(&fn, &sym, sizeof(fn));
+
+    res.ok        = true;
+    res.dl_handle = dl;
+    res.mount_fn  = fn;
+    if (cc_diag[0] || lint_summary[0]) {
+        snprintf(res.diagnostics, sizeof(res.diagnostics), "%s%s%s",
+                 cc_diag, (cc_diag[0] && lint_summary[0]) ? "\n" : "", lint_summary);
+    }
+    return res;
+}
+
+#endif /* !__wasm__ */
+
+#endif /* IGNITE_FLAGSHIP_SITE_STUDIO_COMPILER_H */

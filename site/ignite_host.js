@@ -704,9 +704,118 @@ export async function mountIgniteUI(canvas, opts = {}) {
 
   let wasm = null;
   let mem  = null;
+  let studioTableBase = 0;
+  let studioWorker = null;
+  let studioSeq = 0;
+  let scheduleFn = () => {};
+  const studioBaseUrl = opts.studioUrl || new URL("./studio", new URL(wasmUrl, window.location.href)).href.replace(/\/$/, "");
+
+  function sendStudioFinish(ok, compileMs, wasmBytesLen, diagStr) {
+    if (!wasm || !wasm.iui_wasm_studio_finish_remount) return;
+    const sp = wasm.iui_wasm_scratch_ptr();
+    const db = enc.encode((diagStr || "").slice(0, 3800));
+    const n = Math.min(db.length, 3900);
+    if (n > 0) new Uint8Array(mem.buffer, sp, n).set(db.subarray(0, n));
+    wasm.iui_wasm_studio_finish_remount(ok ? 1 : 0, compileMs || 0, wasmBytesLen || 0, sp, n);
+    if (window.__ignite) {
+      window.__ignite.studioLastResult = { ok: !!ok, compileMs: compileMs || 0, wasmBytes: wasmBytesLen || 0, diagnostics: diagStr || "" };
+    }
+    scheduleFn();
+  }
+
+  function buildGuestEnv() {
+    const ge = {
+      memory: mem,
+      __indirect_function_table: wasm.__indirect_function_table,
+      floorf: Math.floor, ceilf: Math.ceil, sqrtf: Math.sqrt, fabsf: Math.abs,
+      fmaxf: Math.max, fminf: Math.min, roundf: Math.round,
+      sinf: Math.sin, cosf: Math.cos, powf: Math.pow, expf: Math.exp, atan2f: Math.atan2,
+      fmodf: (x, y) => (y === 0 ? 0 : x % y),
+      sin: Math.sin, cos: Math.cos, sqrt: Math.sqrt, pow: Math.pow,
+      floor: Math.floor, ceil: Math.ceil, round: Math.round, fabs: Math.abs,
+      exp: Math.exp, log: Math.log, atan2: Math.atan2,
+    };
+    for (const [k, v] of Object.entries(wasm)) {
+      if (typeof v === "function") ge[k] = v;
+    }
+    return ge;
+  }
+
+  function ensureStudioWorker() {
+    if (studioWorker) return studioWorker;
+    studioWorker = new Worker(`${studioBaseUrl}/studio_worker.js`);
+    studioWorker.onmessage = async (ev) => {
+      const msg = ev.data || {};
+      if (msg.type !== "compiled" || msg.id !== studioSeq) return;
+      if (!msg.ok) {
+        sendStudioFinish(false, msg.compileMs, 0, msg.diagnostics || "Compilation failed");
+        return;
+      }
+      try {
+        const infoPtr = wasm.iui_wasm_studio_sandbox_info();
+        const infoView = new Uint32Array(mem.buffer, infoPtr, 4);
+        const ctxPtr = infoView[2];
+
+        const guestBytes = msg.wasmBytes instanceof Uint8Array ? msg.wasmBytes : new Uint8Array(msg.wasmBytes);
+        const mod = await WebAssembly.compile(guestBytes);
+        const guestEnv = buildGuestEnv();
+        const missing = [];
+        for (const imp of WebAssembly.Module.imports(mod)) {
+          if (imp.module !== "env" || guestEnv[imp.name] === undefined) {
+            missing.push(`${imp.module}.${imp.name}`);
+          }
+        }
+        if (missing.length > 0) {
+          sendStudioFinish(false, msg.compileMs, 0, `Undefined symbol(s): ${missing.join(", ")}`);
+          return;
+        }
+
+        const tbl = wasm.__indirect_function_table;
+        if (tbl && msg.maxTableEnd > tbl.length) {
+          tbl.grow(msg.maxTableEnd - tbl.length);
+        }
+
+        const rootRaw = wasm.iui_wasm_studio_prepare_remount();
+        if (!rootRaw) return; // user navigated away from #/studio mid-compile
+
+        const inst = await WebAssembly.instantiate(mod, { env: guestEnv });
+        if (typeof inst.exports.studio_mount !== "function") {
+          sendStudioFinish(false, msg.compileMs, 0, "Missing entry point: void studio_mount(iui_ctx_t *ctx, iui_node_t root)");
+          return;
+        }
+        inst.exports.studio_mount(ctxPtr, rootRaw);
+        sendStudioFinish(true, msg.compileMs, guestBytes.length, msg.diagnostics || "");
+      } catch (err) {
+        sendStudioFinish(false, msg.compileMs, 0, `Runtime error in studio_mount: ${err && err.message ? err.message : String(err)}`);
+      }
+    };
+    studioWorker.onerror = (err) => {
+      sendStudioFinish(false, 0, 0, `Studio worker error: ${err && err.message ? err.message : "unknown"}`);
+    };
+    return studioWorker;
+  }
 
   const imports = {
     env: {
+      iui_studio_compile_run: (srcPtr, srcLen) => {
+        if (!wasm || !wasm.iui_wasm_studio_sandbox_info) return;
+        const source = dec.decode(new Uint8Array(mem.buffer, srcPtr, srcLen));
+        const infoPtr = wasm.iui_wasm_studio_sandbox_info();
+        const infoView = new Uint32Array(mem.buffer, infoPtr, 4);
+        const sandboxBase = infoView[0];
+        const sandboxSize = infoView[1];
+        const id = ++studioSeq;
+        const w = ensureStudioWorker();
+        w.postMessage({
+          id,
+          type: "compile",
+          baseUrl: studioBaseUrl,
+          source,
+          sandboxBase,
+          sandboxSize,
+          tableBase: studioTableBase,
+        });
+      },
       iui_wasm_sinf:   Math.sin,
       iui_wasm_cosf:   Math.cos,
       iui_wasm_atan2f: Math.atan2,
@@ -786,6 +895,7 @@ export async function mountIgniteUI(canvas, opts = {}) {
   const inst = await WebAssembly.instantiate(bytes, imports);
   wasm = inst.instance.exports;
   mem  = wasm.memory;
+  studioTableBase = wasm.__indirect_function_table ? wasm.__indirect_function_table.length : 512;
 
   let dpr = Math.max(1, window.devicePixelRatio || 1);
   let logicalW = Math.max(320, canvas.clientWidth || window.innerWidth);
@@ -831,6 +941,7 @@ export async function mountIgniteUI(canvas, opts = {}) {
   function schedule() {
     if (!rafId) rafId = requestAnimationFrame(renderFrame);
   }
+  scheduleFn = schedule;
 
   window.addEventListener("resize", () => {
     dpr = Math.max(1, window.devicePixelRatio || 1);
@@ -885,6 +996,7 @@ export async function mountIgniteUI(canvas, opts = {}) {
     const k = mapDomKey(ev);
     const m = domMods(ev);
     if ((m & 2) && (k === 15 || k === 16 || k === 17)) ev.preventDefault();
+    if ((m & 2) && k === 2) ev.preventDefault(); // Ctrl+Enter -> Studio Compile & Run
     if ((m & 2) && !(m & 1) && (ev.key === "k" || ev.key === "K" || ev.key === "j" || ev.key === "J")) {
       ev.preventDefault();
     }

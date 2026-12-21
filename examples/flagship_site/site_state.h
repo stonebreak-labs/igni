@@ -247,34 +247,34 @@ typedef struct site_app {
     float               bench_samples[16];
     uint32_t            bench_runs;
 
-    /* Section 6 — Real Live Token, Audit & Causal Trace Developer Studio */
-    iui_sig_t           studio_file_idx;      /* i32 0..SITE_STUDIO_FILE_COUNT-1 */
-    iui_sig_t           studio_tree_sel;      /* i32 item.id */
-    iui_sig_t           studio_h_split;       /* f32 */
-    iui_sig_t           studio_v_split;       /* f32 */
-    iui_sig_t           studio_bottom_tab;    /* i32: 0=Causal Trace, 1=Scene Audit, 2=100k VList */
-    iui_sig_t           studio_font_px;       /* f32: 12..20 px */
-    iui_sig_t           studio_radius_px;     /* f32: 2..14 px */
-    iui_sig_t           studio_wcag_pri;      /* memo str */
-    iui_sig_t           studio_wcag_acc;      /* memo str */
-    iui_sig_t           studio_wcag_btn;      /* memo str */
-    iui_sig_t           studio_trace_summary; /* str */
-    iui_sig_t           studio_trace_text;    /* str */
-    iui_sig_t           studio_audit_badge;   /* str */
-    iui_sig_t           studio_audit_tone;    /* i32 (iui_tone_t) */
-    iui_sig_t           studio_audit_summary; /* str */
-    iui_sig_t           studio_audit_json;    /* str */
-    iui_sig_t           studio_vlist_total;   /* i32: 100000 */
-    iui_sig_t           studio_vlist_sel;     /* i32 */
-    iui_sig_t           studio_vlist_info;    /* str */
-    iui_sig_t           studio_status_txt;    /* memo str */
-    iui_sig_t           studio_active_file;   /* str */
+    /* Section 6 — Real Live In-Browser & Native C11 Compiler Studio */
+    iui_sig_t           studio_template_idx;   /* i32: 0..3 */
+    iui_sig_t           studio_viewport_mode;  /* i32: 0=Full, 1=Tablet(640px), 2=Narrow(310px) */
+    iui_sig_t           studio_zoom_mode;      /* i32: 0=100%, 1=150%, 2=200% */
+    iui_sig_t           studio_h_split;        /* f32: left/right pane ratio */
+    iui_sig_t           studio_compile_badge;  /* str: e.g. "Compiled in 38 ms - 4.3 KB" */
+    iui_sig_t           studio_compile_tone;   /* i32: iui_tone_t */
+    iui_sig_t           studio_diag_badge;     /* str: "0 errors - 0 lint warnings" */
+    iui_sig_t           studio_diag_tone;      /* i32: iui_tone_t */
+    iui_sig_t           studio_diag_text;      /* str: compiler & lint output */
+    iui_sig_t           studio_audit_badge;    /* str: "PASS - 0 issues" / "FAIL - N issues" */
+    iui_sig_t           studio_audit_tone;     /* i32: iui_tone_t */
+    iui_sig_t           studio_audit_summary;  /* str: mounted nodes & layout delta */
+    iui_sig_t           studio_audit_details;  /* str: plain-English WCAG audit findings */
     iui_doc_t           studio_doc;
+    iui_node_t          studio_root_node;
+    iui_node_t          studio_split_node;
     iui_node_t          studio_editor_node;
-    iui_virtual_list_t *studio_vlist_rt;
-    iui_node_t          studio_menu_anchor;
-    iui_tree_item_t     studio_tree_items[7];
-    bool                studio_syncing_theme;
+    iui_node_t          studio_preview_frame;
+    iui_node_t          studio_preview_root;
+    iui_scope_t         studio_host_scope;
+    iui_scope_t         studio_preview_scope;
+    bool                studio_scope_pushed;
+    uint32_t            studio_compile_gen;
+    uint64_t            studio_layout_base;
+    float               studio_prev_zoom;
+    bool                studio_syncing_zoom;
+    void               *studio_dl_handle;
 
     /* Global Overlays & Managers */
     iui_context_menu_t *cmenu;

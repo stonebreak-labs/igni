@@ -22,6 +22,7 @@ extern void     iui_wasm_js_clipboard_set(const char *ptr, uint32_t len);
 extern void     iui_wasm_js_set_hash(const char *ptr, uint32_t len);
 extern void     iui_wasm_js_set_title(const char *ptr, uint32_t len);
 extern uint32_t iui_wasm_js_open_url(const char *ptr, uint32_t len);
+extern void     iui_studio_compile_run(const char *src_ptr, uint32_t src_len);
 
 /* ==================== Shared 256-Byte GPU Quad & Draw Op Stream ==================== */
 
@@ -88,6 +89,14 @@ static uint32_t        g_op_count = 0u;
 static float           g_clear_rgba[4] = { 0.05f, 0.06f, 0.08f, 1.0f };
 static char            g_scratch[4096];
 
+/* 128 KB 16-byte-aligned linear memory sandbox for in-browser Studio guest snippets (.bss = 0 bytes on disk) */
+#define IUI_WASM_STUDIO_SANDBOX_SIZE (128u * 1024u)
+static uint8_t                 g_studio_sandbox_mem[IUI_WASM_STUDIO_SANDBOX_SIZE] __attribute__((aligned(16)));
+static iui_wasm_studio_info_t  g_studio_info;
+static iui_wasm_studio_hooks_t g_studio_hooks;
+static bool                    g_studio_hooks_set = false;
+static char                    g_studio_diag_buf[4096];
+
 static iui_wasm_app_t  g_app_desc;
 static bool            g_app_registered = false;
 static iui_ctx_t      *g_ctx = NULL;
@@ -133,6 +142,59 @@ const char *iui_wasm_initial_hash(void) {
 
 double iui_wasm_now_ms_f64(void) {
     return iui_wasm_js_now_ms();
+}
+
+void iui_wasm_studio_register(const iui_wasm_studio_hooks_t *hooks) {
+    if (!hooks) {
+        memset(&g_studio_hooks, 0, sizeof(g_studio_hooks));
+        g_studio_hooks_set = false;
+        return;
+    }
+    g_studio_hooks = *hooks;
+    g_studio_hooks_set = true;
+}
+
+void iui_wasm_studio_compile_run(const char *src, uint32_t len) {
+    if (!src || len == 0u) return;
+    iui_studio_compile_run(src, len);
+}
+
+__attribute__((export_name("iui_wasm_studio_sandbox_info")))
+const iui_wasm_studio_info_t *iui_wasm_studio_sandbox_info(void) {
+    g_studio_info.sandbox_ptr      = (uint32_t)(uintptr_t)g_studio_sandbox_mem;
+    g_studio_info.sandbox_size     = IUI_WASM_STUDIO_SANDBOX_SIZE;
+    g_studio_info.ctx_ptr          = (uint32_t)(uintptr_t)g_ctx;
+    g_studio_info.preview_root_raw = (g_studio_hooks_set && g_studio_hooks.get_preview_root_raw)
+                                   ? g_studio_hooks.get_preview_root_raw(g_studio_hooks.ud)
+                                   : 0u;
+    return &g_studio_info;
+}
+
+__attribute__((export_name("iui_wasm_studio_prepare_remount")))
+uint32_t iui_wasm_studio_prepare_remount(void) {
+    if (!g_studio_hooks_set || !g_studio_hooks.on_prepare_remount) return 0u;
+    /* Dispose old preview scope first (while old guest static data is intact),
+     * then zero sandbox memory cleanly for the fresh guest instance! */
+    uint32_t root_raw = g_studio_hooks.on_prepare_remount(g_studio_hooks.ud);
+    if (root_raw != 0u) {
+        memset(g_studio_sandbox_mem, 0, sizeof(g_studio_sandbox_mem));
+    }
+    return root_raw;
+}
+
+__attribute__((export_name("iui_wasm_studio_finish_remount")))
+void iui_wasm_studio_finish_remount(int ok, float compile_ms, uint32_t wasm_bytes,
+                                    const char *diag_ptr, uint32_t diag_len) {
+    if (!g_studio_hooks_set || !g_studio_hooks.on_finish_remount) return;
+    uint32_t n = diag_len < (uint32_t)(sizeof(g_studio_diag_buf) - 1u)
+               ? diag_len : (uint32_t)(sizeof(g_studio_diag_buf) - 1u);
+    if (diag_ptr && n > 0u) {
+        memcpy(g_studio_diag_buf, diag_ptr, n);
+        g_studio_diag_buf[n] = '\0';
+    } else {
+        g_studio_diag_buf[0] = '\0';
+    }
+    g_studio_hooks.on_finish_remount(ok, compile_ms, wasm_bytes, g_studio_diag_buf, g_studio_hooks.ud);
 }
 
 /* ==================== 2D Affine Helpers ==================== */

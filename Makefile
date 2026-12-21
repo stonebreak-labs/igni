@@ -94,7 +94,7 @@ WASM_CORE_CFLAGS := --target=wasm32 -std=c11 -Os -nostdlib -fno-builtin -ffreest
                     -Wall -Wextra -Werror -Wshadow -Wstrict-prototypes \
                     -Isrc/backends/wasm/wasm_libc -Iinclude -Iinclude/igniteui/core
 
-.PHONY: all core core-musl core-wasm tools examples release flagship-mod wasm wasm-m2 wasm-m3 wasm-site \
+.PHONY: all core core-musl core-wasm tools examples release flagship-mod wasm wasm-m2 wasm-m3 wasm-site studio-sdk \
         test-m1 bench-m1 check-m1 check-fast check-explore m2 test-m2 test-m3 test-m3-unit test-m3-journeys \
         test-m4 test-m10 pkgconfig install check clean clean-core
 
@@ -379,6 +379,8 @@ SITE_SRCS := \
 	examples/flagship_site/site_state.h \
 	examples/flagship_site/site_docs_data.h \
 	examples/flagship_site/site_components_data.h \
+	examples/flagship_site/site_studio_templates.h \
+	examples/flagship_site/site_studio_compiler.h \
 	examples/flagship_site/site_view_home.h \
 	examples/flagship_site/site_view_manifesto.h \
 	examples/flagship_site/site_view_components.h \
@@ -404,7 +406,7 @@ $(DEMO_MOD_SO): examples/workbench_demo/demo_mod.c $(CORE_HEADERS) | $(BUILD_DIR
 	$(CC) $(STRICT_C11) $(OPT) -fPIC -shared -Iinclude -Iinclude/igniteui/core $< -o $@
 
 $(FLAGSHIP_MOD_SO): examples/flagship_site/flagship_mod.c $(SITE_SRCS) $(CORE_HEADERS) | $(BUILD_DIR)
-	$(CC) $(STRICT_C11) $(OPT) -fPIC -shared -Iinclude -Iinclude/igniteui/core $< -o $@ -lm
+	$(CC) $(STRICT_C11) $(OPT) -fPIC -shared -Iinclude -Iinclude/igniteui/core $< -o $@ -lm -ldl
 
 $(M2_SHOWCASE_BIN): examples/m2_showcase.c examples/m2_showcase_scene.h $(CORE_LIB) $(NATIVE_LIB) | $(BIN_DIR)
 	$(CC) $(NATIVE_CFLAGS) examples/m2_showcase.c $(NATIVE_LIB) $(CORE_LIB) -o $@ $(WL_LIBS)
@@ -413,7 +415,9 @@ $(M3_SHOWCASE_BIN): examples/m3_showcase.c examples/m3_showcase_scene.h $(CORE_L
 	$(CC) $(NATIVE_CFLAGS) examples/m3_showcase.c $(NATIVE_LIB) $(CORE_LIB) -o $@ $(WL_LIBS)
 
 $(SITE_APP_BIN): $(SITE_SRCS) $(CORE_LIB) $(NATIVE_LIB) | $(BIN_DIR)
-	$(CC) $(NATIVE_CFLAGS) examples/flagship_site/main.c $(NATIVE_LIB) $(CORE_LIB) -o $@ $(WL_LIBS)
+	$(CC) $(NATIVE_CFLAGS) -rdynamic examples/flagship_site/main.c \
+		-Wl,--whole-archive $(CORE_LIB) -Wl,--no-whole-archive \
+		$(NATIVE_LIB) -o $@ $(WL_LIBS) -ldl
 
 # ── Size-Optimized LTO Dead-Code-Stripped Native Linux Release Binaries ───────
 REL_DIR        := $(BUILD_DIR)/release
@@ -457,7 +461,7 @@ $(REL_HELLO_BIN): examples/hello_app/main.c $(REL_CORE_OBJ) $(REL_NAT_OBJS) | $(
 	$(CC) $(REL_NAT_FLAGS) $< $(REL_NAT_OBJS) $(REL_CORE_OBJ) $(REL_LDFLAGS) -o $@ $(WL_NO_PNG_LIBS)
 
 $(REL_SITE_BIN): $(SITE_SRCS) $(REL_CORE_OBJ) $(REL_NAT_OBJS) | $(REL_BIN_DIR)
-	$(CC) $(REL_NAT_FLAGS) examples/flagship_site/main.c $(REL_NAT_OBJS) $(REL_CORE_OBJ) $(REL_LDFLAGS) -o $@ $(WL_NO_PNG_LIBS)
+	$(CC) $(REL_NAT_FLAGS) -rdynamic examples/flagship_site/main.c $(REL_NAT_OBJS) $(REL_CORE_OBJ) $(REL_LDFLAGS) -o $@ $(WL_NO_PNG_LIBS) -ldl
 
 $(REL_NOTES_BIN): examples/notes/main.c $(REL_CORE_OBJ) $(REL_NAT_OBJS) | $(REL_BIN_DIR)
 	$(CC) $(REL_NAT_FLAGS) $< $(REL_NAT_OBJS) $(REL_CORE_OBJ) $(REL_LDFLAGS) -o $@ $(WL_NO_PNG_LIBS)
@@ -472,7 +476,7 @@ $(TEST_M4_BIN): tests/test_m4_site.c $(CORE_LIB) $(CORE_HEADERS) | $(BIN_DIR)
 	$(CC) $(STRICT_C11) $(OPT) -Iinclude -Iinclude/igniteui/core $(PNG_CFLAGS) $< $(CORE_LIB) -o $@ $(PNG_LIBS) -lm
 
 $(TEST_SITE_ASAN): tests/test_site_churn_asan.c $(SITE_SRCS) $(ASAN_CORE_OBJ) $(CORE_HEADERS) | $(BIN_DIR)
-	$(CLANG) $(ASAN_CFLAGS) tests/test_site_churn_asan.c $(ASAN_CORE_OBJ) -o $@ -lm
+	$(CLANG) $(ASAN_CFLAGS) -rdynamic tests/test_site_churn_asan.c $(ASAN_CORE_OBJ) -o $@ -lm -ldl
 
 test-m4: tools examples $(TEST_M4_BIN) $(TEST_SITE_ASAN)
 	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 ./$(TEST_SITE_ASAN)
@@ -530,11 +534,28 @@ wasm-m3: $(WASM_M3_OUT)
 	@cp -f shaders/webgl2/*.vert shaders/webgl2/*.frag site/shaders/webgl2/
 	@ls -lh $(WASM_M3_OUT)
 
-wasm-site: $(WASM_SITE_OUT)
+STUDIO_PACK_BIN := $(BIN_DIR)/studio-pack-sdk
+STUDIO_SDK_JSON := site/studio/sdk_headers.json
+STUDIO_INC_HDRS := $(wildcard src/backends/wasm/studio_inc/*.h) src/backends/wasm/studio_inc/sys/types.h
+
+$(STUDIO_PACK_BIN): tools/studio_pack_sdk.c | $(BIN_DIR)
+	$(CC) $(STRICT_C11) $(OPT) $< -o $@
+
+$(STUDIO_SDK_JSON): $(STUDIO_PACK_BIN) $(CORE_HEADERS) $(STUDIO_INC_HDRS)
+	@mkdir -p site/studio
+	./$(STUDIO_PACK_BIN) $@ \
+		usr/include/igniteui/igniteui.h=include/igniteui/igniteui.h \
+		$(foreach f,$(wildcard include/igniteui/core/*.h),usr/include/igniteui/core/$(notdir $(f))=$(f)) \
+		$(foreach f,$(wildcard src/backends/wasm/studio_inc/*.h),usr/include/$(notdir $(f))=$(f)) \
+		usr/include/sys/types.h=src/backends/wasm/studio_inc/sys/types.h
+
+studio-sdk: $(STUDIO_SDK_JSON)
+
+wasm-site: $(WASM_SITE_OUT) $(STUDIO_SDK_JSON)
 	@mkdir -p site/shaders/webgpu site/shaders/webgl2
 	@cp -f shaders/webgpu/*.wgsl site/shaders/webgpu/
 	@cp -f shaders/webgl2/*.vert shaders/webgl2/*.frag site/shaders/webgl2/
-	@ls -lh $(WASM_SITE_OUT)
+	@ls -lh $(WASM_SITE_OUT) $(STUDIO_SDK_JSON) site/studio/cc.wasm
 
 wasm: core-wasm wasm-m2 wasm-m3 wasm-site
 
@@ -560,7 +581,7 @@ $(WASM_SITE_OUT): $(WASM_DIR)/wasm_libc.o $(WASM_DIR)/wasm_core_unity.o $(WASM_D
                   $(SITE_SRCS) | $(WASM_DIR)
 	@test -n "$(WASM_LD)" || { echo "ERROR: wasm-ld / rust-lld not found"; exit 1; }
 	$(CLANG) $(WASM_CORE_CFLAGS) -c examples/flagship_site/main.c -o $(WASM_DIR)/wasm_site.o
-	$(WASM_LD) --no-entry --export-dynamic --allow-undefined --gc-sections --strip-all \
+	$(WASM_LD) --no-entry --export-all --export-table --growable-table --allow-undefined --strip-all \
 		-z stack-size=1048576 --initial-memory=33554432 --max-memory=67108864 \
 		$(WASM_DIR)/wasm_libc.o $(WASM_DIR)/wasm_core_unity.o \
 		$(WASM_DIR)/wasm_backend.o $(WASM_DIR)/wasm_site.o -o $@
