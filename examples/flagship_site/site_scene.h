@@ -91,8 +91,8 @@ static void nav_sync_active_effect(iui_ctx_t *ctx, void *ud) {
             iui_style_t pst = *iui_node_get_style(ctx, app->theme_preset_rows[p]);
             pst.bg_kind    = sel ? IUI_BG_SOLID : IUI_BG_NONE;
             pst.bg_tok     = sel ? IUI_TOK_SURFACE_TINTED : IUI_TOK_NONE;
-            pst.border_w   = sel ? 1.0f : 0.0f;
-            pst.border_tok = sel ? IUI_TOK_BORDER_STRONG : IUI_TOK_NONE;
+            pst.border_w   = 0.0f;
+            pst.border_tok = IUI_TOK_NONE;
             iui_node_set_style(ctx, app->theme_preset_rows[p], &pst);
             iui_a11y_set_states(ctx, app->theme_preset_rows[p], IUI_A11Y_STATE_SELECTED, sel);
         }
@@ -490,8 +490,8 @@ static void site_app_mount_into(iui_ctx_t *ctx, iui_win_t win, iui_node_t mount_
                             .gap = iui_rem(0.30f),
                             .pad = iui_pad_xy_rem(0.48f, 0.34f),
                             .w = iui_pct(100.0f), .no_shrink = true },
-                .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_BORDER_SUBTLE,
-                            .border_w = 1.0f, .elev = IUI_ELEV_1, .backdrop_blur = 22.0f,
+                .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_NONE,
+                            .border_w = 0.0f, .elev = IUI_ELEV_1, .backdrop_blur = 22.0f,
                             .glass_crystal = true, .glass_bevel_px = 8.0f, .z_index = 20 },
                 .role   = IUI_A11Y_ROLE_TOOLBAR, .a11y_label = "Primary Navigation",
             }) {
@@ -507,8 +507,8 @@ static void site_app_mount_into(iui_ctx_t *ctx, iui_win_t win, iui_node_t mount_
                     IUI_BOX(&(iui_box_t){
                         .layout = { .w = iui_rem(1.65f), .h = iui_rem(1.65f), .no_shrink = true,
                                     .align_x = IUI_CENTER, .align_y = IUI_CENTER },
-                        .style  = { .radius_rem = 0.32f, .border_w = 1.0f,
-                                    .border_tok = IUI_TOK_BORDER_SUBTLE },
+                        .style  = { .radius_rem = 0.32f, .border_w = 0.0f,
+                                    .border_tok = IUI_TOK_NONE },
                     }) {
                         iui_node_set_bg_color(ctx, iui_builder_parent(ctx), iui_rgba_hex("#0e1117", 1.0f)); /* iui-lint-ok: official Stonebreak Labs brand crest */
                         site_build_brand_emblem(ctx, 1.45f, false);
@@ -546,6 +546,7 @@ static void site_app_mount_into(iui_ctx_t *ctx, iui_win_t win, iui_node_t mount_
                         sli.min_h       = iui_rem(2.25f);
                         sli.flex_shrink = 0.0f;
                         iui_node_set_layout(ctx, sb, &sli);
+                        site_btn_borderless(ctx, sb);
                         IUI_INTO(sb) {
                             iui_node_t stxt = IUI_TEXT("Search", &(iui_text_t){
                                 .role = IUI_TYPE_BODY, .fg_tok = IUI_TOK_FG_PRIMARY,
@@ -568,6 +569,7 @@ static void site_app_mount_into(iui_ctx_t *ctx, iui_win_t win, iui_node_t mount_
                         tli.min_h       = iui_rem(2.25f);
                         tli.flex_shrink = 0.0f;
                         iui_node_set_layout(ctx, app->theme_picker_anchor, &tli);
+                        site_btn_borderless(ctx, app->theme_picker_anchor);
                         IUI_INTO(app->theme_picker_anchor) {
                             iui_node_t ttxt = IUI_TEXT("Themes", &(iui_text_t){
                                 .role = IUI_TYPE_BODY, .fg_tok = IUI_TOK_FG_PRIMARY,
@@ -596,6 +598,7 @@ static void site_app_mount_into(iui_ctx_t *ctx, iui_win_t win, iui_node_t mount_
                         tbli.min_h       = iui_rem(2.25f);
                         tbli.flex_shrink = 0.0f;
                         iui_node_set_layout(ctx, tb, &tbli);
+                        site_btn_borderless(ctx, tb);
                     }
                     iui_tooltip_attach(app->tooltips, tb, "Switch between Dark and Light themes");
 
@@ -610,6 +613,7 @@ static void site_app_mount_into(iui_ctx_t *ctx, iui_win_t win, iui_node_t mount_
                         zli.min_h       = iui_rem(2.25f);
                         zli.flex_shrink = 0.0f;
                         iui_node_set_layout(ctx, zb, &zli);
+                        site_btn_borderless(ctx, zb);
                     }
                     iui_tooltip_attach(app->tooltips, zb, "Cycle text scale (100% / 125% / 150%)");
                 }

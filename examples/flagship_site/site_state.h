@@ -769,6 +769,15 @@ static iui_node_t site_build_brand_emblem(iui_ctx_t *ctx, float size_rem, bool o
     return host;
 }
 
+/* Strip 4-sided wireframe border on tonal surface buttons (Stonebreak Core borderless chrome) */
+static inline void site_btn_borderless(iui_ctx_t *ctx, iui_node_t btn) {
+    if (!ctx || !iui_node_is_alive(ctx, btn)) return;
+    iui_style_t st = *iui_node_get_style(ctx, btn);
+    st.border_w   = 0.0f;
+    st.border_tok = IUI_TOK_NONE;
+    iui_node_set_style(ctx, btn, &st);
+}
+
 /* Dogfood core IUI_CODE_BLOCK (syntax highlighting, Copy button, toast feedback) */
 static inline iui_node_t site_build_code_card_lang(iui_ctx_t *ctx, site_app_t *app,
                                                    const char *title, const char *code,
