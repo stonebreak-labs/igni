@@ -249,9 +249,11 @@ static void ptr_button(void *data, struct wl_pointer *p, uint32_t serial, uint32
     wl_flush_pending_motion(be);
     be->last_input_serial = serial;
     if (iui_win_is_null(be->ptr_win)) return;
-    uint8_t b = 0u;
-    if (btn == BTN_MIDDLE) b = 1u;
-    else if (btn == BTN_RIGHT) b = 2u;
+    uint8_t b = IUI_MOUSE_LEFT;
+    if (btn == BTN_MIDDLE)                              b = IUI_MOUSE_MIDDLE;
+    else if (btn == BTN_RIGHT)                          b = IUI_MOUSE_RIGHT;
+    else if (btn == BTN_SIDE  || btn == BTN_BACK)       b = IUI_MOUSE_BACK;
+    else if (btn == BTN_EXTRA || btn == BTN_FORWARD)    b = IUI_MOUSE_FORWARD;
     uint64_t now = wl_now_ms(be);
     if (state == WL_POINTER_BUTTON_STATE_PRESSED) {
         iui_input_pointer_down(be->ctx, be->ptr_win, be->ptr_x, be->ptr_y, b, now);
@@ -990,6 +992,11 @@ static void wl_vtable_sync_a11y(void *ud, const iui_a11y_change_t *changes, uint
 /* ==================== Lifecycle & Event Loop ==================== */
 
 bool iui_wl_backend_init(iui_wl_backend_t *be, iui_ctx_t *ctx, bool headless, const char *app_name) {
+    return iui_wl_backend_init_ex(be, ctx, headless, app_name, -1);
+}
+
+bool iui_wl_backend_init_ex(iui_wl_backend_t *be, iui_ctx_t *ctx, bool headless,
+                            const char *app_name, int gpu_tier_override) {
     if (!be || !ctx) return false;
     memset(be, 0, sizeof(*be));
     be->ctx       = ctx;
@@ -1030,11 +1037,20 @@ bool iui_wl_backend_init(iui_wl_backend_t *be, iui_ctx_t *ctx, bool headless, co
         be->wake_fd   = eventfd(0u, EFD_NONBLOCK | EFD_CLOEXEC);
     }
 
-    if (!iui_vk_init_device(&be->vk, !headless, app_name)) {
+    bool prefer_1x = (gpu_tier_override == (int)IUI_GPU_TIER_SOFTWARE);
+    if (!iui_vk_init_device_ex(&be->vk, !headless, app_name, prefer_1x)) {
         iui_wl_backend_destroy(be);
         return false;
     }
     iui_vk_set_text_atlas(&be->vk, &be->atlas);
+
+    /* Detect Vulkan hardware GPU capability tier (or apply explicit --gpu-tier override) */
+    iui_gpu_tier_t resolved_tier = iui_vk_detect_gpu_tier(&be->vk);
+    if (gpu_tier_override >= (int)IUI_GPU_TIER_SOFTWARE && gpu_tier_override <= (int)IUI_GPU_TIER_FULL) {
+        resolved_tier = (iui_gpu_tier_t)gpu_tier_override;
+        be->gpu_tier_locked = true;
+    }
+    iui_ctx_set_gpu_tier(ctx, resolved_tier);
 
     iui_backend_vtable_t vt = {
         .name              = headless ? "vulkan-headless" : "wayland-vulkan",
@@ -1144,8 +1160,21 @@ static bool wl_backend_render_win_ex(iui_wl_backend_t *be, iui_win_t win, bool f
     const iui_tokens_t *tok = iui_ctx_tokens(be->ctx);
     float clear[4] = { tok->surface_base.r, tok->surface_base.g, tok->surface_base.b, 1.0f };
     float t_sec = (float)(wl_now_ms(be) - be->start_ms) * 0.001f;
+    double rt0 = wl_now_ms_f64(be);
     bool ok = iui_vk_render_plan(&be->vk, &w->vk_surf, &w->plan, w->dpi_scale, tok->is_dark, t_sec,
                                  clear, headless_png_out, out_rgba8_or_null);
+    double render_ms = wl_now_ms_f64(be) - rt0;
+    if (ok && !be->headless && !be->gpu_tier_locked && iui_ctx_gpu_tier(be->ctx) == IUI_GPU_TIER_FULL) {
+        if (render_ms > 28.0) {
+            be->slow_frame_streak++;
+            if (be->slow_frame_streak >= 20u) {
+                iui_ctx_set_gpu_tier(be->ctx, IUI_GPU_TIER_LOW_POWER);
+                be->slow_frame_streak = 0u;
+            }
+        } else {
+            be->slow_frame_streak = 0u;
+        }
+    }
     if (w->vk_surf.swapchain_out_of_date) {
         w->needs_resize = true;
     }
@@ -2731,8 +2760,9 @@ void iui_wl_cli_init(iui_wl_cli_t *cli, float default_w, float default_h) {
     cli->width         = default_w > 100.0f ? default_w : 1040.0f;
     cli->height        = default_h > 100.0f ? default_h : 700.0f;
     cli->dpi           = 1.0f;
-    cli->font_size     = 0.0f;
-    cli->dark_override = -1;
+    cli->font_size         = 0.0f;
+    cli->dark_override     = -1;
+    cli->gpu_tier_override = -1;
 }
 
 void iui_wl_cli_parse(iui_wl_cli_t *cli, int argc, char **argv) {
@@ -2767,6 +2797,11 @@ void iui_wl_cli_parse(iui_wl_cli_t *cli, int argc, char **argv) {
         } else if (strcmp(argv[i], "--theme") == 0 && i + 1 < argc) {
             const char *t = argv[++i];
             cli->dark_override = (strcmp(t, "light") == 0) ? 0 : 1;
+        } else if (strcmp(argv[i], "--gpu-tier") == 0 && i + 1 < argc) {
+            const char *g = argv[++i];
+            if (strcmp(g, "software") == 0 || strcmp(g, "sw") == 0)       cli->gpu_tier_override = (int)IUI_GPU_TIER_SOFTWARE;
+            else if (strcmp(g, "low") == 0 || strcmp(g, "low-power") == 0) cli->gpu_tier_override = (int)IUI_GPU_TIER_LOW_POWER;
+            else if (strcmp(g, "full") == 0)                              cli->gpu_tier_override = (int)IUI_GPU_TIER_FULL;
         } else if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0) {
             cli->show_help = true;
         } else if (strcmp(argv[i], "--headless") == 0) {
@@ -2801,6 +2836,7 @@ int iui_wl_app_run(const iui_wl_app_desc_t *desc, int argc, char **argv) {
                "  --dpi SCALE        Display DPI scale factor (0.5..4.0)\n"
                "  --font-size PX     Base font size in px (10..36)\n"
                "  --dark | --light   Force dark or light theme\n"
+               "  --gpu-tier MODE    GPU capability tier: full | low | software\n"
 #ifndef IUI_NO_CTL
                "  --headless         Run headless Vulkan mode\n"
                "  --audit-json       Run WCAG/layout audit and print JSON\n"
@@ -2818,7 +2854,8 @@ int iui_wl_app_run(const iui_wl_app_desc_t *desc, int argc, char **argv) {
     if (!ctx) return 1;
 
     iui_wl_backend_t be;
-    if (!iui_wl_backend_init(&be, ctx, cli.headless, desc->app_id ? desc->app_id : "ignite-ui")) {
+    if (!iui_wl_backend_init_ex(&be, ctx, cli.headless, desc->app_id ? desc->app_id : "ignite-ui",
+                                cli.gpu_tier_override)) {
         fprintf(stderr, "Failed to initialize Ignite UI backend\n");
         iui_ctx_destroy(ctx);
         return 1;

@@ -150,9 +150,11 @@ struct iui_wl_backend {
     uint32_t                               ptr_enter_serial;
     uint32_t                               cur_cursor_shape;
 
-    /* Timing */
+    /* Timing & Runtime GPU Frame-Time Watchdog */
     uint64_t                               start_ms;
     uint64_t                               last_frame_ms;
+    bool                                   gpu_tier_locked;
+    uint32_t                               slow_frame_streak;
 
     /* Managed windows & escaping popups */
     iui_wl_win_t                           wins[IUI_WL_MAX_WINDOWS];
@@ -183,7 +185,8 @@ typedef struct {
     float       dpi;
     float       font_size;      /* 0 = keep desktop discovery */
     float       zoom;           /* 0 = default 1.0f */
-    int         dark_override;  /* -1 = default dark, 0 = light, 1 = dark */
+    int         dark_override;     /* -1 = default dark, 0 = light, 1 = dark */
+    int         gpu_tier_override; /* -1 = auto, 0 = software, 1 = low, 2 = full */
     bool        reduced_motion;
     bool        headless;
     bool        show_help;
@@ -214,6 +217,8 @@ int  iui_wl_app_run(const iui_wl_app_desc_t *desc, int argc, char **argv);
 
 /* Initialize Wayland+Vulkan (or Headless Vulkan) backend and bind it onto `ctx` */
 bool iui_wl_backend_init(iui_wl_backend_t *be, iui_ctx_t *ctx, bool headless, const char *app_name);
+bool iui_wl_backend_init_ex(iui_wl_backend_t *be, iui_ctx_t *ctx, bool headless,
+                            const char *app_name, int gpu_tier_override);
 void iui_wl_backend_destroy(iui_wl_backend_t *be);
 
 /* Register/unregister an extra OS file descriptor in the 0%-idle poll() event loop */

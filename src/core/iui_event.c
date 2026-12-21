@@ -918,6 +918,10 @@ void iui_input_pointer_move(iui_ctx_t *ctx, iui_win_t win, float x, float y, uin
 
 void iui_input_pointer_down(iui_ctx_t *ctx, iui_win_t win, float x, float y, uint8_t button, uint64_t time_ms) {
     if (!ctx) return;
+    if (button == IUI_MOUSE_BACK || button == IUI_MOUSE_FORWARD) {
+        iui_input_nav(ctx, win, button == IUI_MOUSE_FORWARD, time_ms);
+        return;
+    }
     ctx->hover_x       = x;
     ctx->hover_y       = y;
     ctx->has_hover_pos = true;
@@ -1060,6 +1064,7 @@ void iui_input_pointer_down(iui_ctx_t *ctx, iui_win_t win, float x, float y, uin
 
 void iui_input_pointer_up(iui_ctx_t *ctx, iui_win_t win, float x, float y, uint8_t button, uint64_t time_ms) {
     if (!ctx) return;
+    if (button == IUI_MOUSE_BACK || button == IUI_MOUSE_FORWARD) return;
     ctx->hover_x       = x;
     ctx->hover_y       = y;
     ctx->has_hover_pos = true;
@@ -1317,7 +1322,7 @@ void iui_input_key(iui_ctx_t *ctx, iui_win_t win, uint32_t key, uint32_t mods,
     if (!ctx) return;
     ctx->key_entered_kb_mode = false;
     if (pressed && (key == IUI_KEY_TAB || key == IUI_KEY_UP || key == IUI_KEY_DOWN ||
-                    key == IUI_KEY_LEFT || key == IUI_KEY_RIGHT ||
+                    ((key == IUI_KEY_LEFT || key == IUI_KEY_RIGHT) && (mods & IUI_MOD_ALT) == 0u) ||
                     key == IUI_KEY_HOME || key == IUI_KEY_END ||
                     key == IUI_KEY_PAGE_UP || key == IUI_KEY_PAGE_DOWN ||
                     key == IUI_KEY_ESCAPE ||
@@ -1366,6 +1371,12 @@ void iui_input_key(iui_ctx_t *ctx, iui_win_t win, uint32_t key, uint32_t mods,
                 ctx->key_entered_kb_mode = false;
                 return;
             }
+        }
+        if ((mods & IUI_MOD_ALT) != 0u && (mods & (IUI_MOD_CTRL | IUI_MOD_SHIFT | IUI_MOD_SUPER)) == 0u &&
+            (key == IUI_KEY_LEFT || key == IUI_KEY_RIGHT)) {
+            iui_input_nav(ctx, win, key == IUI_KEY_RIGHT, time_ms);
+            ctx->key_entered_kb_mode = false;
+            return;
         }
         if (key == IUI_KEY_TAB) {
             if (mods & IUI_MOD_SHIFT) iui_focus_prev(ctx, win);
@@ -1434,6 +1445,21 @@ void iui_input_ime_preedit(iui_ctx_t *ctx, iui_win_t win, const char *utf8_preed
         memcpy(ev.ime_preedit, utf8_preedit, len);
         ev.ime_preedit[len] = '\0';
     }
+    iui_event_dispatch(ctx, &ev);
+}
+
+void iui_input_nav(iui_ctx_t *ctx, iui_win_t win, bool forward, uint64_t time_ms) {
+    if (!ctx) return;
+    iui_node_t target = iui_node_is_alive(ctx, ctx->focus_node)
+                      ? ctx->focus_node : iui_win_root(ctx, win);
+    if (iui_node_is_null(target)) return;
+
+    iui_ev_t ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.win     = win;
+    ev.type    = forward ? IUI_EV_NAV_FORWARD : IUI_EV_NAV_BACK;
+    ev.target  = target;
+    ev.time_ms = time_ms;
     iui_event_dispatch(ctx, &ev);
 }
 

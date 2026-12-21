@@ -666,13 +666,36 @@ class GlyphAtlas {
   }
 }
 
+function isSoftwareRendererStr(s) {
+  return /swiftshader|llvmpipe|lavapipe|software|microsoft basic render|mesa offscreen/i.test(s || "");
+}
+
+function parseGpuTierParam() {
+  const p = new URLSearchParams(location.search).get("gpu");
+  if (p === "software" || p === "sw") return 0;
+  if (p === "low" || p === "low-power") return 1;
+  if (p === "full") return 2;
+  return null;
+}
+
 // ==================== WebGPU Renderer (WGSL Primary, Linear RGBA16F + Kawase Blur) ====================
 
-async function createWebGPURenderer(canvas, baseUrl, skipProbe = false) {
+async function createWebGPURenderer(canvas, baseUrl, skipProbe = false, gpuTierOverride = null) {
   if (!("gpu" in navigator)) return null;
   let adapter = null;
   try { adapter = await navigator.gpu.requestAdapter(); } catch { return null; }
   if (!adapter) return null;
+  const adapterInfo = adapter.info || {};
+  const isFallbackAdapter = Boolean(
+    adapterInfo.isFallbackAdapter ||
+    adapter.isFallbackAdapter ||
+    isSoftwareRendererStr(adapterInfo.description) ||
+    isSoftwareRendererStr(adapterInfo.architecture) ||
+    isSoftwareRendererStr(adapterInfo.vendor)
+  );
+  const detectedGpuTier = isFallbackAdapter ? 0 : 2;
+  let gpuTier = (gpuTierOverride !== null) ? gpuTierOverride : detectedGpuTier;
+  const sceneSampleCount = (gpuTier >= 2) ? 4 : 1;
   let device = null;
   try { device = await adapter.requestDevice(); } catch { return null; }
   const swapFormat = navigator.gpu.getPreferredCanvasFormat();
@@ -767,7 +790,7 @@ async function createWebGPURenderer(canvas, baseUrl, skipProbe = false) {
     vertex: { module: sdfMod, entryPoint: "vs_main" },
     fragment: { module: sdfMod, entryPoint: "fs_main", targets: [{ format: sceneFormat, blend: premulBlend }] },
     primitive: { topology: "triangle-list" },
-    multisample: { count: 4 },
+    multisample: { count: sceneSampleCount },
   });
 
   const vecPipe = device.createRenderPipeline({
@@ -785,7 +808,7 @@ async function createWebGPURenderer(canvas, baseUrl, skipProbe = false) {
     },
     fragment: { module: vecMod, entryPoint: "fs_main", targets: [{ format: sceneFormat, blend: premulBlend }] },
     primitive: { topology: "triangle-list" },
-    multisample: { count: 4 },
+    multisample: { count: sceneSampleCount },
   });
 
   const blurPipe = device.createRenderPipeline({
@@ -893,7 +916,7 @@ struct IuiShaderOut {
         vertex: { module: mod, entryPoint: "vs_main" },
         fragment: { module: mod, entryPoint: "fs_main", targets: [{ format: sceneFormat, blend: premulBlend }] },
         primitive: { topology: "triangle-list" },
-        multisample: { count: 4 },
+        multisample: { count: sceneSampleCount },
       });
       if (typeof device.popErrorScope === "function") {
         device.popErrorScope().then((gpuErr) => {
@@ -943,11 +966,16 @@ struct IuiShaderOut {
     allocHW = Math.max(1, Math.floor(allocW / 2)); allocHH = Math.max(1, Math.floor(allocH / 2));
     allocQW = Math.max(1, Math.floor(allocHW / 2)); allocQH = Math.max(1, Math.floor(allocHH / 2));
     const u = GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING;
-    sceneMsaaTex = device.createTexture({ size: [allocW, allocH, 1], sampleCount: 4, format: sceneFormat, usage: GPUTextureUsage.RENDER_ATTACHMENT });
+    if (sceneSampleCount > 1) {
+      sceneMsaaTex  = device.createTexture({ size: [allocW, allocH, 1], sampleCount: sceneSampleCount, format: sceneFormat, usage: GPUTextureUsage.RENDER_ATTACHMENT });
+      sceneMsaaView = sceneMsaaTex.createView();
+    } else {
+      sceneMsaaTex  = null;
+      sceneMsaaView = null;
+    }
     sceneTex     = device.createTexture({ size: [allocW, allocH, 1], format: sceneFormat, usage: u });
     halfTex      = device.createTexture({ size: [allocHW, allocHH, 1], format: sceneFormat, usage: u });
     quarterTex   = device.createTexture({ size: [allocQW, allocQH, 1], format: sceneFormat, usage: u });
-    sceneMsaaView = sceneMsaaTex.createView();
     sceneView     = sceneTex.createView();
     halfView      = halfTex.createView();
     quarterView   = quarterTex.createView();
@@ -970,6 +998,9 @@ struct IuiShaderOut {
   return {
     name: "WebGPU",
     maxTexDim,
+    detectedGpuTier,
+    get gpuTier() { return gpuTier; },
+    setGpuTier(t) { gpuTier = t; },
     isGpuBusy() {
       return !deviceLost && inFlight >= 2;
     },
@@ -1055,15 +1086,19 @@ struct IuiShaderOut {
       };
 
       const beginScenePass = (loadOp) => {
-        const p = enc.beginRenderPass({
-          colorAttachments: [{
-            view: sceneMsaaView,
-            resolveTarget: sceneView,
-            loadOp,
-            storeOp: "store",
-            clearValue: { r: srgbToLin(clearRgba[0]), g: srgbToLin(clearRgba[1]), b: srgbToLin(clearRgba[2]), a: 1.0 },
-          }],
-        });
+        const attachment = sceneMsaaView ? {
+          view: sceneMsaaView,
+          resolveTarget: sceneView,
+          loadOp,
+          storeOp: "store",
+          clearValue: { r: srgbToLin(clearRgba[0]), g: srgbToLin(clearRgba[1]), b: srgbToLin(clearRgba[2]), a: 1.0 },
+        } : {
+          view: sceneView,
+          loadOp,
+          storeOp: "store",
+          clearValue: { r: srgbToLin(clearRgba[0]), g: srgbToLin(clearRgba[1]), b: srgbToLin(clearRgba[2]), a: 1.0 },
+        };
+        const p = enc.beginRenderPass({ colorAttachments: [attachment] });
         p.setViewport(0, 0, drawW, drawH, 0, 1);
         p.setScissorRect(0, 0, drawW, drawH);
         return p;
@@ -1095,7 +1130,7 @@ struct IuiShaderOut {
           pass.setVertexBuffer(0, vecVtxBuf);
           pass.setIndexBuffer(vecIdxBuf, "uint32");
           pass.drawIndexed(count, 1, first, 0, 0);
-        } else if (kind === 2 && blurSlot + 3 <= 127) {
+        } else if (kind === 2 && gpuTier >= 2 && blurSlot + 3 <= 127) {
           pass.end();
           const rad = Math.min(3.0, Math.max(0.75, blurPx / 10.0));
           runBlurPass(blurPipe, halfView,    hw, hh, sceneView,   writeBlurSlot(blurSlot++, 1 / allocW,  1 / allocH,  rad,        0, sceneUvX, sceneUvY));
@@ -1142,7 +1177,7 @@ struct IuiShaderOut {
 
 // ==================== WebGL2 Fallback Renderer (GLSL ES 3.00, Full Post-FX Parity) ====================
 
-async function createWebGL2Renderer(canvas, baseUrl, onRestored = null) {
+async function createWebGL2Renderer(canvas, baseUrl, onRestored = null, gpuTierOverride = null) {
   const [sdfVs, sdfFs, vecVs, vecFs, blVs, blFs] = await Promise.all([
     fetch(`${baseUrl}/webgl2/ui_sdf.vert`).then(r => r.text()),
     fetch(`${baseUrl}/webgl2/ui_sdf.frag`).then(r => r.text()),
@@ -1152,7 +1187,35 @@ async function createWebGL2Renderer(canvas, baseUrl, onRestored = null) {
     fetch(`${baseUrl}/webgl2/ui_blur.frag`).then(r => r.text()),
   ]);
 
+  // Probe failIfMajorPerformanceCaveat on a tiny throwaway canvas to detect CPU software WebGL2
+  let majorCaveat = false;
+  try {
+    const probe = document.createElement("canvas");
+    probe.width = 1; probe.height = 1;
+    const pgl = probe.getContext("webgl2", { failIfMajorPerformanceCaveat: true });
+    if (!pgl) {
+      majorCaveat = true;
+    } else {
+      const loseExt = pgl.getExtension("WEBGL_lose_context");
+      if (loseExt) loseExt.loseContext();
+    }
+  } catch {
+    majorCaveat = true;
+  }
+
   const gl = canvas.getContext("webgl2", { alpha: false, antialias: false, premultipliedAlpha: true });
+  let glRendererStr = "";
+  if (gl) {
+    try {
+      const dbg = gl.getExtension("WEBGL_debug_renderer_info");
+      if (dbg) glRendererStr = String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || "");
+      if (!glRendererStr) glRendererStr = String(gl.getParameter(gl.RENDERER) || "");
+    } catch {
+      glRendererStr = "";
+    }
+  }
+  const detectedGpuTier = (majorCaveat || isSoftwareRendererStr(glRendererStr)) ? 0 : 2;
+  let gpuTier = (gpuTierOverride !== null) ? gpuTierOverride : detectedGpuTier;
   if (!gl) throw new Error("Neither WebGPU nor WebGL2 is available");
 
   function link(vsSrc, fsSrc) {
@@ -1253,16 +1316,18 @@ async function createWebGL2Renderer(canvas, baseUrl, onRestored = null) {
     sceneMsaaFbo = null; sceneMsaaRb = null;
     msaaProbed = false;
     msaaSamples = 0;
-    try {
-      const rtFmt = linearRt ? gl.RGBA16F : gl.RGBA8;
-      const supported = gl.getInternalformatParameter(gl.RENDERBUFFER, rtFmt, gl.SAMPLES);
-      if (supported && supported.length > 0) {
-        for (let i = 0; i < supported.length; i++) {
-          if (supported[i] === 4) { msaaSamples = 4; break; }
+    if (gpuTier >= 2) {
+      try {
+        const rtFmt = linearRt ? gl.RGBA16F : gl.RGBA8;
+        const supported = gl.getInternalformatParameter(gl.RENDERBUFFER, rtFmt, gl.SAMPLES);
+        if (supported && supported.length > 0) {
+          for (let i = 0; i < supported.length; i++) {
+            if (supported[i] === 4) { msaaSamples = 4; break; }
+          }
         }
+      } catch {
+        msaaSamples = 0;
       }
-    } catch {
-      msaaSamples = 0;
     }
 
     uSdfVp = gl.getUniformLocation(sdfProg, "u_viewport");
@@ -1475,7 +1540,17 @@ void main() {
 
   return {
     name: "WebGL2",
-    maxTexDim,
+    get maxTexDim() { return maxTexDim; },
+    detectedGpuTier,
+    get gpuTier() { return gpuTier; },
+    setGpuTier(t) {
+      gpuTier = t;
+      if (gpuTier < 2) {
+        msaaSamples = 0;
+        if (sceneMsaaFbo) { gl.deleteFramebuffer(sceneMsaaFbo); sceneMsaaFbo = null; }
+        if (sceneMsaaRb)  { gl.deleteRenderbuffer(sceneMsaaRb); sceneMsaaRb = null; }
+      }
+    },
     isGpuBusy() {
       if (gl.isContextLost() || !resourcesReady) {
         pendingSyncs.length = 0;
@@ -1577,7 +1652,7 @@ void main() {
           gl.uniform1i(uVecLn, linearRt);
           gl.bindVertexArray(vecVao);
           gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_INT, first * 4);
-        } else if (kind === 2) {
+        } else if (kind === 2 && gpuTier >= 2) {
           resolveMsaa(drawW, drawH);
           const rad = Math.min(3.0, Math.max(0.75, blurPx / 10.0));
           runBlur(halfRT.fbo,    hw, hh, sceneRT.tex,   sceneRT.w,   sceneRT.h,   sceneUvX, sceneUvY, rad, 0);
@@ -1621,25 +1696,47 @@ void main() {
 // ==================== Main Ignite UI WASM Bootloader ====================
 
 export async function mountIgniteUI(canvas, opts = {}) {
-  const wasmUrl    = opts.wasmUrl    || "./ignite_site.wasm";
-  const shadersUrl = opts.shadersUrl || "./shaders";
+  const wasmUrl       = opts.wasmUrl    || "./ignite_site.wasm";
+  const shadersUrl    = opts.shadersUrl || "./shaders";
   const rendererParam = new URLSearchParams(location.search).get("renderer");
   const forceGl2      = rendererParam === "webgl2";
   const forceWebGpu   = rendererParam === "webgpu";
+  const gpuTierOverride = parseGpuTierParam();
   const dec           = new TextDecoder();
   const enc           = new TextEncoder();
 
+  canvas.style.touchAction = "none";
+
   // Hidden hierarchical WAI-ARIA accessibility mirror synced from C11 core
+  const hostParent = canvas.closest("main") || canvas.parentElement || document.body;
   let a11yRoot = document.getElementById("iui-a11y-root");
   if (!a11yRoot) {
     a11yRoot = document.createElement("div");
     a11yRoot.id = "iui-a11y-root";
     a11yRoot.className = "iui-a11y-overlay";
     a11yRoot.style.cssText = "position:fixed;left:0;top:0;width:100vw;height:100vh;pointer-events:none;overflow:hidden;margin:0;padding:0;border:0;";
-    const hostParent = canvas.closest("main") || canvas.parentElement || document.body;
     hostParent.appendChild(a11yRoot);
   }
   const a11yBridge = new AriaBridge(canvas, a11yRoot);
+
+  // Visually hidden accessible mobile virtual keyboard proxy (never focused on desktop mice)
+  let vkProxy = document.getElementById("iui-vk-proxy");
+  if (!vkProxy) {
+    vkProxy = document.createElement("textarea");
+    vkProxy.id = "iui-vk-proxy";
+    vkProxy.tabIndex = -1;
+    vkProxy.setAttribute("aria-label", "Mobile text input");
+    vkProxy.setAttribute("autocapitalize", "off");
+    vkProxy.setAttribute("autocorrect", "off");
+    vkProxy.setAttribute("autocomplete", "off");
+    vkProxy.setAttribute("spellcheck", "false");
+    vkProxy.setAttribute("enterkeyhint", "done");
+    vkProxy.style.cssText =
+      "position:fixed;left:0;top:0;width:1px;height:1px;opacity:0;pointer-events:none;" +
+      "border:0;padding:0;margin:0;overflow:hidden;clip-path:inset(50%);font-size:16px;" +
+      "color:#f1f3fa;background:#0b0e13;resize:none;";
+    hostParent.appendChild(vkProxy);
+  }
 
   let atlas = null;
   let scheduleFn = () => {};
@@ -1647,7 +1744,7 @@ export async function mountIgniteUI(canvas, opts = {}) {
   let renderer = null;
   if (!forceGl2) {
     try {
-      renderer = await createWebGPURenderer(canvas, shadersUrl, forceWebGpu);
+      renderer = await createWebGPURenderer(canvas, shadersUrl, forceWebGpu, gpuTierOverride);
     } catch {
       renderer = null;
     }
@@ -1656,8 +1753,11 @@ export async function mountIgniteUI(canvas, opts = {}) {
     renderer = await createWebGL2Renderer(canvas, shadersUrl, () => {
       if (atlas) atlas.markFullDirty();
       scheduleFn();
-    });
+    }, gpuTierOverride);
   }
+  let currentGpuTier = (gpuTierOverride !== null)
+    ? gpuTierOverride
+    : (renderer.detectedGpuTier !== undefined ? renderer.detectedGpuTier : 2);
 
   // Construct software-backed GlyphAtlas strictly AFTER GPU renderer selection
   // so no probe or fallback can poison Canvas2D SharedImage state.
@@ -1900,6 +2000,9 @@ export async function mountIgniteUI(canvas, opts = {}) {
     wasm.iui_wasm_on_hash_change(sp, n);
   }
 
+  if (wasm.iui_wasm_set_gpu_tier) {
+    wasm.iui_wasm_set_gpu_tier(currentGpuTier);
+  }
   if (!wasm.iui_wasm_init(logicalW, logicalH, dpr)) {
     throw new Error("iui_wasm_init failed");
   }
@@ -1912,6 +2015,8 @@ export async function mountIgniteUI(canvas, opts = {}) {
   let allowRtShrink = false;
   let gpuBusyDeferCount = 0;
   let frameCount = 0;
+  let slowFrameStreak = 0;
+  let lastActiveFrameMs = 0;
 
   function renderFrame(now) {
     rafId = 0;
@@ -1977,6 +2082,7 @@ export async function mountIgniteUI(canvas, opts = {}) {
 
     const doShrink = allowRtShrink;
     allowRtShrink = false;
+    const rt0 = performance.now();
     renderer.render(
       atlas,
       canvas.width, canvas.height, dpr, (stepNow - startMs) * 0.001, clearRgba, mem,
@@ -1987,10 +2093,34 @@ export async function mountIgniteUI(canvas, opts = {}) {
       shaderCtx,
       doShrink
     );
+    const renderMs = performance.now() - rt0;
 
     const cur = wasm.iui_wasm_cursor();
     canvas.style.cursor = CURSORS[cur] || "default";
     const wantsFrame = wasm.iui_wasm_wants_frame ? (wasm.iui_wasm_wants_frame() !== 0) : false;
+
+    // Sustained frame-time watchdog: step FULL -> LOW_POWER after ~20 consecutive slow (>28ms) active frames
+    if (gpuTierOverride === null && currentGpuTier === 2) {
+      if (anim || wantsFrame) {
+        const activeGap = lastActiveFrameMs > 0 ? (now - lastActiveFrameMs) : 0;
+        lastActiveFrameMs = now;
+        if ((activeGap > 28.0 && activeGap < 250.0) || renderMs > 28.0) {
+          slowFrameStreak++;
+          if (slowFrameStreak >= 20) {
+            currentGpuTier = 1;
+            slowFrameStreak = 0;
+            if (wasm.iui_wasm_set_gpu_tier) wasm.iui_wasm_set_gpu_tier(1);
+            if (renderer.setGpuTier) renderer.setGpuTier(1);
+            if (window.__ignite) window.__ignite.gpuTier = 1;
+          }
+        } else {
+          slowFrameStreak = 0;
+        }
+      } else {
+        lastActiveFrameMs = 0;
+        slowFrameStreak = 0;
+      }
+    }
     if (anim || wantsFrame) {
       schedule();
     } else if (wasm.iui_wasm_next_timer_ms) {
@@ -2030,24 +2160,297 @@ export async function mountIgniteUI(canvas, opts = {}) {
     return [ev.clientX - r.left, ev.clientY - r.top];
   };
 
+  // ==================== Mobile Touch Scroll, Momentum & Virtual Keyboard Bridge ====================
+  const isCoarsePointer = () => Boolean(window.matchMedia && window.matchMedia("(pointer: coarse)").matches);
+  let lastInputWasTouch = false;
+  let vkComposing = false;
+
+  function sendTextToWasm(text) {
+    if (!text) return;
+    const now = performance.now();
+    const bytes = enc.encode(text);
+    const sp = wasm.iui_wasm_scratch_ptr();
+    if (wasm.iui_wasm_input_text) {
+      let off = 0;
+      while (off < bytes.length) {
+        let chunk = Math.min(3900, bytes.length - off);
+        if (off + chunk < bytes.length) {
+          while (chunk > 1 && (bytes[off + chunk] & 0xC0) === 0x80) chunk--;
+        }
+        new Uint8Array(mem.buffer, sp, chunk).set(bytes.subarray(off, off + chunk));
+        wasm.iui_wasm_input_text(sp, chunk, now);
+        off += chunk;
+      }
+    } else {
+      for (const ch of text) {
+        const b = enc.encode(ch);
+        if (b.length > 0 && b.length <= 31) {
+          new Uint8Array(mem.buffer, sp, b.length).set(b);
+          wasm.iui_wasm_key(0x100 + ch.codePointAt(0), 0, 1, sp, b.length, now);
+          wasm.iui_wasm_key(0x100 + ch.codePointAt(0), 0, 0, 0, 0, now);
+        }
+      }
+    }
+    schedule();
+  }
+
+  function sendSpecialKey(code) {
+    const now = performance.now();
+    wasm.iui_wasm_key(code, 0, 1, 0, 0, now);
+    wasm.iui_wasm_key(code, 0, 0, 0, 0, now);
+    schedule();
+  }
+
+  function syncVirtualKeyboard(allowFocus) {
+    const wantVk = Boolean(wasm.iui_wasm_focus_is_text_input && wasm.iui_wasm_focus_is_text_input() !== 0);
+    if (wantVk && allowFocus && (lastInputWasTouch || isCoarsePointer())) {
+      vkProxy.value = "";
+      if (document.activeElement !== vkProxy) {
+        try { vkProxy.focus({ preventScroll: true }); } catch { vkProxy.focus(); }
+      }
+    } else if (!wantVk && document.activeElement === vkProxy) {
+      vkProxy.blur();
+      try { canvas.focus({ preventScroll: true }); } catch { canvas.focus(); }
+    }
+  }
+
+  vkProxy.addEventListener("compositionstart", () => {
+    vkComposing = true;
+  });
+  vkProxy.addEventListener("compositionend", (ev) => {
+    vkComposing = false;
+    const txt = (ev && typeof ev.data === "string" && ev.data.length > 0) ? ev.data : vkProxy.value;
+    vkProxy.value = "";
+    if (txt) sendTextToWasm(txt);
+  });
+  vkProxy.addEventListener("beforeinput", (ev) => {
+    if (vkComposing || ev.isComposing) return;
+    if (ev.inputType === "deleteContentBackward") {
+      ev.preventDefault();
+      sendSpecialKey(5); // IUI_KEY_BACKSPACE
+    } else if (ev.inputType === "deleteContentForward") {
+      ev.preventDefault();
+      sendSpecialKey(6); // IUI_KEY_DELETE
+    } else if (ev.inputType === "insertLineBreak" || ev.inputType === "insertParagraph") {
+      ev.preventDefault();
+      sendSpecialKey(2); // IUI_KEY_ENTER
+    }
+  });
+  vkProxy.addEventListener("input", (ev) => {
+    if (vkComposing || (ev && ev.isComposing)) return;
+    if (ev && ev.inputType === "deleteContentBackward") {
+      vkProxy.value = "";
+      sendSpecialKey(5);
+      return;
+    }
+    const txt = vkProxy.value || (ev && typeof ev.data === "string" ? ev.data : "");
+    vkProxy.value = "";
+    if (txt) sendTextToWasm(txt);
+  });
+
+  const TAP_SLOP_PX = 8.0;
+  const touchState = {
+    mode: "none", // "none" | "pointer" | "touch"
+    id: -1,
+    startX: 0, startY: 0,
+    lastX: 0, lastY: 0,
+    lastMs: 0,
+    vx: 0, vy: 0,
+    isScrolling: false,
+    momentumRaf: 0,
+    momentumPrevMs: 0,
+  };
+
+  function cancelTouchMomentum() {
+    if (touchState.momentumRaf) {
+      cancelAnimationFrame(touchState.momentumRaf);
+      touchState.momentumRaf = 0;
+    }
+    touchState.vx = 0;
+    touchState.vy = 0;
+  }
+
+  function startTouchMomentum() {
+    cancelTouchMomentum();
+    const speed = Math.hypot(touchState.vx, touchState.vy);
+    if (speed < 0.08) return;
+    let vx = touchState.vx;
+    let vy = touchState.vy;
+    const anchorX = touchState.lastX;
+    const anchorY = touchState.lastY;
+    touchState.momentumPrevMs = performance.now();
+
+    const step = (now) => {
+      touchState.momentumRaf = 0;
+      const dt = Math.min(32, Math.max(1, now - touchState.momentumPrevMs));
+      touchState.momentumPrevMs = now;
+      wasm.iui_wasm_wheel(anchorX, anchorY, vx * dt, vy * dt, 1, now);
+      schedule();
+      const decay = Math.exp(-dt / 260);
+      vx *= decay;
+      vy *= decay;
+      if (Math.hypot(vx, vy) >= 0.04) {
+        touchState.momentumRaf = requestAnimationFrame(step);
+      }
+    };
+    touchState.momentumRaf = requestAnimationFrame(step);
+  }
+
+  function onTouchBegin(x, y, id, mode, now) {
+    lastInputWasTouch = true;
+    cancelTouchMomentum();
+    touchState.mode = mode;
+    touchState.id = id;
+    touchState.startX = touchState.lastX = x;
+    touchState.startY = touchState.lastY = y;
+    touchState.lastMs = now;
+    touchState.vx = 0;
+    touchState.vy = 0;
+    touchState.isScrolling = false;
+    wasm.iui_wasm_pointer_move(x, y, now);
+  }
+
+  function onTouchMove(x, y, now) {
+    if (!touchState.isScrolling) {
+      if (Math.hypot(x - touchState.startX, y - touchState.startY) >= TAP_SLOP_PX) {
+        touchState.isScrolling = true;
+      }
+    }
+    if (touchState.isScrolling) {
+      const stepX = touchState.lastX - x;
+      const stepY = touchState.lastY - y;
+      const dt = Math.max(1, now - touchState.lastMs);
+      touchState.vx = touchState.vx * 0.4 + (stepX / dt) * 0.6;
+      touchState.vy = touchState.vy * 0.4 + (stepY / dt) * 0.6;
+      wasm.iui_wasm_wheel(x, y, stepX, stepY, 1, now);
+      schedule();
+    }
+    touchState.lastX = x;
+    touchState.lastY = y;
+    touchState.lastMs = now;
+  }
+
+  function onTouchEnd(x, y, now, cancelled) {
+    const wasScrolling = touchState.isScrolling;
+    const sinceMove = now - touchState.lastMs;
+    touchState.mode = "none";
+    touchState.id = -1;
+    touchState.isScrolling = false;
+    if (cancelled) return;
+    if (!wasScrolling) {
+      // Clean tap (< 8px drag): dispatch focus/click and open mobile virtual keyboard if textbox focused
+      wasm.iui_wasm_pointer_move(x, y, now);
+      wasm.iui_wasm_pointer_button(x, y, 0, 1, now);
+      wasm.iui_wasm_pointer_button(x, y, 0, 0, now);
+      syncVirtualKeyboard(true);
+      schedule();
+    } else if (sinceMove < 100) {
+      startTouchMomentum();
+    }
+  }
+
   canvas.addEventListener("pointermove", (ev) => {
     const [x, y] = relPos(ev);
+    if (ev.pointerType === "touch") {
+      if (touchState.mode === "pointer" && ev.pointerId === touchState.id) {
+        onTouchMove(x, y, performance.now());
+      }
+      return;
+    }
     wasm.iui_wasm_pointer_move(x, y, performance.now());
     schedule();
   });
   canvas.addEventListener("pointerdown", (ev) => {
-    canvas.focus();
     const [x, y] = relPos(ev);
+    if (ev.pointerType === "touch") {
+      if (touchState.mode === "none") {
+        try { canvas.setPointerCapture(ev.pointerId); } catch {}
+        onTouchBegin(x, y, ev.pointerId, "pointer", performance.now());
+      }
+      return;
+    }
+    lastInputWasTouch = false;
+    if (document.activeElement === vkProxy) vkProxy.blur();
+    canvas.focus();
     wasm.iui_wasm_pointer_button(x, y, ev.button, 1, performance.now());
     schedule();
   });
   window.addEventListener("pointerup", (ev) => {
     const [x, y] = relPos(ev);
+    if (ev.pointerType === "touch") {
+      if (touchState.mode === "pointer" && ev.pointerId === touchState.id) {
+        onTouchEnd(x, y, performance.now(), false);
+      }
+      return;
+    }
     wasm.iui_wasm_pointer_button(x, y, ev.button, 0, performance.now());
     schedule();
   });
+  window.addEventListener("pointercancel", (ev) => {
+    if (ev.pointerType === "touch" && touchState.mode === "pointer" && ev.pointerId === touchState.id) {
+      const [x, y] = relPos(ev);
+      onTouchEnd(x, y, performance.now(), true);
+    }
+  });
+
+  // Prevent synthetic touch-compatibility mousedown from stealing focus away from mobile virtual keyboard proxy
+  canvas.addEventListener("mousedown", (ev) => {
+    if (lastInputWasTouch && document.activeElement === vkProxy) {
+      ev.preventDefault();
+    }
+  });
+
+  // TouchEvent fallback (supports synthetic TouchEvent dispatch & older Safari/WebKit)
+  canvas.addEventListener("touchstart", (ev) => {
+    if (touchState.mode !== "none" || !ev.touches || ev.touches.length !== 1) return;
+    const t = ev.touches[0];
+    const r = canvas.getBoundingClientRect();
+    onTouchBegin(t.clientX - r.left, t.clientY - r.top, t.identifier, "touch", performance.now());
+  }, { passive: true });
+  canvas.addEventListener("touchmove", (ev) => {
+    if (touchState.isScrolling) ev.preventDefault();
+    if (touchState.mode !== "touch") return;
+    for (let i = 0; i < ev.changedTouches.length; i++) {
+      const t = ev.changedTouches[i];
+      if (t.identifier === touchState.id) {
+        const r = canvas.getBoundingClientRect();
+        onTouchMove(t.clientX - r.left, t.clientY - r.top, performance.now());
+        if (touchState.isScrolling) ev.preventDefault();
+        break;
+      }
+    }
+  }, { passive: false });
+  canvas.addEventListener("touchend", (ev) => {
+    if (touchState.mode === "touch") {
+      for (let i = 0; i < ev.changedTouches.length; i++) {
+        const t = ev.changedTouches[i];
+        if (t.identifier === touchState.id) {
+          const r = canvas.getBoundingClientRect();
+          onTouchEnd(t.clientX - r.left, t.clientY - r.top, performance.now(), false);
+          break;
+        }
+      }
+    }
+    // Suppress browser compatibility mousedown/focus on <canvas> whenever vkProxy is active
+    if (document.activeElement === vkProxy) {
+      ev.preventDefault();
+    }
+  }, { passive: false });
+  canvas.addEventListener("touchcancel", (ev) => {
+    if (touchState.mode !== "touch") return;
+    for (let i = 0; i < ev.changedTouches.length; i++) {
+      const t = ev.changedTouches[i];
+      if (t.identifier === touchState.id) {
+        const r = canvas.getBoundingClientRect();
+        onTouchEnd(t.clientX - r.left, t.clientY - r.top, performance.now(), true);
+        break;
+      }
+    }
+  }, { passive: true });
+
   canvas.addEventListener("wheel", (ev) => {
     ev.preventDefault();
+    cancelTouchMomentum();
     const [x, y] = relPos(ev);
     let dx = ev.deltaX, dy = ev.deltaY;
     if (ev.deltaMode === 1) { dx *= 32; dy *= 32; }
@@ -2067,6 +2470,11 @@ export async function mountIgniteUI(canvas, opts = {}) {
   window.addEventListener("keydown", (ev) => {
     const k = mapDomKey(ev);
     const m = domMods(ev);
+    // When mobile virtual keyboard proxy is focused, let beforeinput/input/compositionend own text & Backspace/Enter
+    if (ev.target === vkProxy) {
+      if (vkComposing || ev.isComposing || ev.key === "Unidentified" || ev.keyCode === 229) return;
+      if (!(m & (2 | 4 | 8)) && ((ev.key && ev.key.length === 1) || k === 5 || k === 6 || k === 2)) return;
+    }
     if ((m & 2) && (k === 15 || k === 16 || k === 17)) ev.preventDefault();
     if ((m & 2) && k === 2) ev.preventDefault(); // Ctrl+Enter -> Studio Compile & Run
     if ((m & 2) && !(m & 1) && (ev.key === "k" || ev.key === "K" || ev.key === "j" || ev.key === "J")) {
@@ -2084,6 +2492,7 @@ export async function mountIgniteUI(canvas, opts = {}) {
     schedule();
   });
   window.addEventListener("keyup", (ev) => {
+    if (ev.target === vkProxy && (vkComposing || ev.isComposing || ev.key === "Unidentified" || ev.keyCode === 229)) return;
     wasm.iui_wasm_key(mapDomKey(ev), domMods(ev), 0, 0, 0, performance.now());
     schedule();
   });
@@ -2106,8 +2515,19 @@ export async function mountIgniteUI(canvas, opts = {}) {
     renderer: renderer.name,
     wasm,
     frameCount,
+    gpuTier: currentGpuTier,
+    detectedGpuTier: renderer.detectedGpuTier !== undefined ? renderer.detectedGpuTier : 2,
+    vkProxy,
+    isTextInputFocused: () => Boolean(wasm.iui_wasm_focus_is_text_input && wasm.iui_wasm_focus_is_text_input() !== 0),
+    setGpuTier: (t) => {
+      currentGpuTier = Math.max(0, Math.min(2, t | 0));
+      if (wasm.iui_wasm_set_gpu_tier) wasm.iui_wasm_set_gpu_tier(currentGpuTier);
+      if (renderer.setGpuTier) renderer.setGpuTier(currentGpuTier);
+      window.__ignite.gpuTier = currentGpuTier;
+      schedule();
+    },
     toggleTheme: () => { wasm.iui_wasm_toggle_theme(); schedule(); },
     setHash: (h) => { window.location.hash = h; pushHashToWasm(); },
   };
-  return { renderer: renderer.name, wasm };
+  return { renderer: renderer.name, wasm, gpuTier: currentGpuTier };
 }

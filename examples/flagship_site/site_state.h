@@ -401,6 +401,7 @@ typedef struct site_app {
     iui_node_t          theme_preset_rows[4];
     iui_node_t          theme_preset_checks[4];
     char                initial_route[128];
+    bool                history_applying;
 } site_app_t;
 
 /* ==================== Portable Sub-Millisecond Monotonic Timer ==================== */
@@ -506,8 +507,10 @@ static void site_sync_browser_route(site_app_t *app, site_route_t r,
     if (push_hash) iui_wasm_set_hash(hash);
     iui_wasm_set_title(win_title);
 #else
-    (void)push_hash;
     if (app && app->ctx) {
+        if (push_hash && !app->history_applying) {
+            iui_ctx_history_push(app->ctx, hash);
+        }
         iui_win_set_route(app->ctx, app->win, hash, win_title);
     }
 #endif
@@ -636,7 +639,11 @@ static void site_apply_hash(site_app_t *app, const char *raw_hash) {
         iui_sig_set_i32(app->ctx, app->ex_idx_sig, ex_idx);
         iui_sig_set_i32(app->ctx, app->route_sig, (int32_t)route);
     }
+#ifdef __wasm__
     site_sync_browser_route(app, route, (uint32_t)doc_idx, (uint32_t)comp_idx, (uint32_t)ex_idx, false);
+#else
+    site_sync_browser_route(app, route, (uint32_t)doc_idx, (uint32_t)comp_idx, (uint32_t)ex_idx, !app->history_applying);
+#endif
 }
 
 /* ==================== Shared Flagship UI Primitives ==================== */

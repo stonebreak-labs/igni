@@ -556,6 +556,10 @@ void iui_ctx_destroy(iui_ctx_t *ctx) {
     iui_doc_shutdown_ctx(ctx);
     iui_shader_shutdown_ctx(ctx);
     iui_layout_shutdown_ctx(ctx);
+    if (ctx->history_inited) {
+        iui_history_free(ctx, &ctx->history);
+        ctx->history_inited = false;
+    }
     iui_str_buf_free(&ctx->clipboard_buf);
     iui_signal_shutdown_ctx(ctx);
     iui_async_shutdown_ctx(ctx);
@@ -706,6 +710,144 @@ void iui_win_set_route(iui_ctx_t *ctx, iui_win_t win, const char *hash, const ch
             ctx->backend.win_set_title(ctx->backend.ud, win, title);
         }
     }
+}
+
+/* ==================== Reactive Route History Stack ==================== */
+
+static void iui_history_sync_sigs(iui_ctx_t *ctx, iui_history_t *h) {
+    if (!ctx || !h) return;
+    bool cb = iui_history_can_back(h);
+    bool cf = iui_history_can_forward(h);
+    IUI_BATCH(ctx) {
+        if (!iui_sig_is_null(h->can_back_sig))    iui_sig_set_bool(ctx, h->can_back_sig, cb);
+        if (!iui_sig_is_null(h->can_forward_sig)) iui_sig_set_bool(ctx, h->can_forward_sig, cf);
+    }
+}
+
+void iui_history_init(iui_ctx_t *ctx, iui_history_t *h) {
+    if (!h) return;
+    memset(h, 0, sizeof(*h));
+    h->cursor = -1;
+    if (ctx) {
+        h->can_back_sig    = iui_sig_bool(ctx, false);
+        h->can_forward_sig = iui_sig_bool(ctx, false);
+    }
+}
+
+void iui_history_free(iui_ctx_t *ctx, iui_history_t *h) {
+    if (!h) return;
+    iui_alloc_t a = ctx ? ctx->alloc : iui_alloc_default();
+    for (uint32_t i = 0u; i < h->count && i < IUI_HISTORY_MAX_ENTRIES; i++) {
+        iui_mem_free(&a, h->entries[i]);
+        h->entries[i] = NULL;
+    }
+    h->count  = 0u;
+    h->cursor = -1;
+}
+
+void iui_history_push(iui_ctx_t *ctx, iui_history_t *h, const char *route) {
+    if (!ctx || !h || !route || route[0] == '\0') return;
+    /* Deduplicate consecutive identical routes */
+    if (h->cursor >= 0 && (uint32_t)h->cursor < h->count &&
+        h->entries[h->cursor] && strcmp(h->entries[h->cursor], route) == 0) {
+        return;
+    }
+    /* Truncate forward entries if pushing after navigating back */
+    if (h->cursor + 1 < (int32_t)h->count) {
+        for (uint32_t i = (uint32_t)(h->cursor + 1); i < h->count; i++) {
+            iui_mem_free(&ctx->alloc, h->entries[i]);
+            h->entries[i] = NULL;
+        }
+        h->count = (uint32_t)(h->cursor + 1);
+    }
+    /* Evict oldest entry when capped ring reaches capacity */
+    if (h->count >= IUI_HISTORY_MAX_ENTRIES) {
+        iui_mem_free(&ctx->alloc, h->entries[0]);
+        memmove(&h->entries[0], &h->entries[1],
+                (IUI_HISTORY_MAX_ENTRIES - 1u) * sizeof(h->entries[0]));
+        h->entries[IUI_HISTORY_MAX_ENTRIES - 1u] = NULL;
+        h->count = IUI_HISTORY_MAX_ENTRIES - 1u;
+        if (h->cursor > 0) h->cursor--;
+    }
+    char *copy = iui_strdup_alloc(&ctx->alloc, route);
+    if (!copy) return;
+    h->entries[h->count] = copy;
+    h->cursor            = (int32_t)h->count;
+    h->count++;
+    iui_history_sync_sigs(ctx, h);
+}
+
+const char *iui_history_back(iui_ctx_t *ctx, iui_history_t *h) {
+    if (!ctx || !h || h->cursor <= 0) return NULL;
+    h->cursor--;
+    iui_history_sync_sigs(ctx, h);
+    return h->entries[h->cursor];
+}
+
+const char *iui_history_forward(iui_ctx_t *ctx, iui_history_t *h) {
+    if (!ctx || !h || h->cursor < 0 || (uint32_t)(h->cursor + 1) >= h->count) return NULL;
+    h->cursor++;
+    iui_history_sync_sigs(ctx, h);
+    return h->entries[h->cursor];
+}
+
+const char *iui_history_current(const iui_history_t *h) {
+    if (!h || h->cursor < 0 || (uint32_t)h->cursor >= h->count) return NULL;
+    return h->entries[h->cursor];
+}
+
+bool iui_history_can_back(const iui_history_t *h) {
+    return h != NULL && h->cursor > 0;
+}
+
+bool iui_history_can_forward(const iui_history_t *h) {
+    return h != NULL && h->cursor >= 0 && (uint32_t)(h->cursor + 1) < h->count;
+}
+
+uint32_t iui_history_count(const iui_history_t *h) {
+    return h ? h->count : 0u;
+}
+
+iui_history_t *iui_ctx_history(iui_ctx_t *ctx) {
+    if (!ctx) return NULL;
+    if (!ctx->history_inited) {
+        /* Own context-global history signals in root_scope so child scope disposal never drops them */
+        iui_scope_push(ctx, ctx->root_scope);
+        iui_history_init(ctx, &ctx->history);
+        iui_scope_pop(ctx);
+        ctx->history_inited = true;
+    }
+    return &ctx->history;
+}
+
+void iui_ctx_history_push(iui_ctx_t *ctx, const char *route) {
+    iui_history_t *h = iui_ctx_history(ctx);
+    if (h) iui_history_push(ctx, h, route);
+}
+
+const char *iui_ctx_history_back(iui_ctx_t *ctx) {
+    iui_history_t *h = iui_ctx_history(ctx);
+    return h ? iui_history_back(ctx, h) : NULL;
+}
+
+const char *iui_ctx_history_forward(iui_ctx_t *ctx) {
+    iui_history_t *h = iui_ctx_history(ctx);
+    return h ? iui_history_forward(ctx, h) : NULL;
+}
+
+const char *iui_ctx_history_current(const iui_ctx_t *ctx) {
+    if (!ctx || !ctx->history_inited) return NULL;
+    return iui_history_current(&ctx->history);
+}
+
+iui_sig_t iui_ctx_history_can_back_sig(iui_ctx_t *ctx) {
+    iui_history_t *h = iui_ctx_history(ctx);
+    return h ? h->can_back_sig : IUI_SIG_NULL;
+}
+
+iui_sig_t iui_ctx_history_can_forward_sig(iui_ctx_t *ctx) {
+    iui_history_t *h = iui_ctx_history(ctx);
+    return h ? h->can_forward_sig : IUI_SIG_NULL;
 }
 
 /* ==================== Windows ==================== */

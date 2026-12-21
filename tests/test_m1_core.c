@@ -2799,6 +2799,215 @@ static void test_reg_dpi_change_invalidates_text_cache(void) {
     iui_ctx_destroy(ctx);
 }
 
+typedef struct {
+    int back_hits;
+    int fwd_hits;
+    int click_hits;
+} m12c_nav_ud_t;
+
+static void m12c_on_nav_back(iui_ev_t *ev, void *ud) {
+    (void)ev;
+    ((m12c_nav_ud_t *)ud)->back_hits++;
+}
+
+static void m12c_on_nav_fwd(iui_ev_t *ev, void *ud) {
+    (void)ev;
+    ((m12c_nav_ud_t *)ud)->fwd_hits++;
+}
+
+static void m12c_on_btn_click(iui_ev_t *ev, void *ud) {
+    (void)ev;
+    ((m12c_nav_ud_t *)ud)->click_hits++;
+}
+
+static void test_m12c_route_history_and_nav_events(void) {
+    iui_ctx_t *ctx = iui_ctx_create();
+    iui_sig_t cb_sig = iui_ctx_history_can_back_sig(ctx);
+    iui_sig_t cf_sig = iui_ctx_history_can_forward_sig(ctx);
+
+    CHECK(iui_ctx_history_current(ctx) == NULL, "history: starts empty");
+    CHECK(iui_ctx_history_back(ctx) == NULL && iui_ctx_history_forward(ctx) == NULL,
+          "history: back/forward on empty return NULL");
+    CHECK(!iui_sig_get_bool(ctx, cb_sig) && !iui_sig_get_bool(ctx, cf_sig),
+          "history: can_back/can_forward signals start false");
+
+    /* Push + consecutive dedup */
+    iui_ctx_history_push(ctx, "#/");
+    iui_ctx_history_push(ctx, "#/");
+    CHECK(iui_history_count(iui_ctx_history(ctx)) == 1u &&
+          strcmp(iui_ctx_history_current(ctx), "#/") == 0,
+          "history: consecutive duplicate push is deduplicated");
+    CHECK(!iui_sig_get_bool(ctx, cb_sig) && !iui_sig_get_bool(ctx, cf_sig),
+          "history: 1 entry cannot go back or forward");
+
+    iui_ctx_history_push(ctx, "#/docs");
+    iui_ctx_history_push(ctx, "#/studio");
+    CHECK(iui_history_count(iui_ctx_history(ctx)) == 3u &&
+          strcmp(iui_ctx_history_current(ctx), "#/studio") == 0,
+          "history: push appends distinct routes");
+    CHECK(iui_sig_get_bool(ctx, cb_sig) && !iui_sig_get_bool(ctx, cf_sig),
+          "history: can_back=true, can_forward=false at tip");
+
+    /* Back & forward traversal */
+    const char *r1 = iui_ctx_history_back(ctx);
+    CHECK(r1 && strcmp(r1, "#/docs") == 0, "history: back() steps to #/docs");
+    CHECK(iui_sig_get_bool(ctx, cb_sig) && iui_sig_get_bool(ctx, cf_sig),
+          "history: middle entry has can_back=true and can_forward=true");
+
+    const char *r0 = iui_ctx_history_back(ctx);
+    CHECK(r0 && strcmp(r0, "#/") == 0, "history: second back() steps to #/");
+    CHECK(!iui_sig_get_bool(ctx, cb_sig) && iui_sig_get_bool(ctx, cf_sig),
+          "history: index 0 has can_back=false, can_forward=true");
+    CHECK(iui_ctx_history_back(ctx) == NULL, "history: back() at index 0 returns NULL");
+
+    const char *rf = iui_ctx_history_forward(ctx);
+    CHECK(rf && strcmp(rf, "#/docs") == 0, "history: forward() returns to #/docs");
+
+    /* Push after back truncates forward entries (#/studio dropped cleanly) */
+    iui_ctx_history_push(ctx, "#/components");
+    CHECK(iui_history_count(iui_ctx_history(ctx)) == 3u &&
+          strcmp(iui_ctx_history_current(ctx), "#/components") == 0,
+          "history: push after back truncates forward branch");
+    CHECK(iui_sig_get_bool(ctx, cb_sig) && !iui_sig_get_bool(ctx, cf_sig),
+          "history: forward branch cleared after new push");
+    CHECK(iui_ctx_history_forward(ctx) == NULL, "history: forward() is NULL after truncation");
+
+    /* Capacity wrap past IUI_HISTORY_MAX_ENTRIES (64) */
+    iui_history_t cap_h;
+    iui_history_init(ctx, &cap_h);
+    for (uint32_t i = 0u; i < 80u; i++) {
+        char buf[32];
+        snprintf(buf, sizeof(buf), "#/r%u", i);
+        iui_history_push(ctx, &cap_h, buf);
+    }
+    CHECK(iui_history_count(&cap_h) == IUI_HISTORY_MAX_ENTRIES,
+          "history: capacity caps cleanly at IUI_HISTORY_MAX_ENTRIES (64)");
+    CHECK(strcmp(iui_history_current(&cap_h), "#/r79") == 0,
+          "history: newest entry preserved after capacity wrap");
+    uint32_t steps = 0u;
+    const char *oldest = NULL;
+    while (iui_history_can_back(&cap_h)) {
+        oldest = iui_history_back(ctx, &cap_h);
+        steps++;
+    }
+    CHECK(steps == IUI_HISTORY_MAX_ENTRIES - 1u && oldest && strcmp(oldest, "#/r16") == 0,
+          "history: capacity wrap evicts oldest 16 entries cleanly (oldest = #/r16)");
+    iui_history_free(ctx, &cap_h);
+
+    /* Mouse side buttons (IUI_MOUSE_BACK/FORWARD) & Alt+Left / Alt+Right event dispatch */
+    iui_win_t win = iui_win_create(ctx, "NavWin", 640.0f, 480.0f, 1.0f);
+    iui_node_t root = iui_win_root(ctx, win);
+    m12c_nav_ud_t nu = { 0, 0, 0 };
+    iui_node_t btn = IUI_NODE_NULL;
+    IUI_MOUNT(ctx, root) {
+        btn = IUI_BUTTON(&(iui_btn_t){ .label = "Action", .on_click = m12c_on_btn_click, .ud = &nu });
+    }
+    iui_node_on(ctx, root, IUI_EV_NAV_BACK,    false, m12c_on_nav_back, &nu);
+    iui_node_on(ctx, root, IUI_EV_NAV_FORWARD, false, m12c_on_nav_fwd,  &nu);
+    iui_layout_solve(ctx, win);
+    iui_rect_t br = iui_node_rect(ctx, btn);
+    float bx = br.x + br.w * 0.5f, by = br.y + br.h * 0.5f;
+
+    iui_input_pointer_down(ctx, win, bx, by, IUI_MOUSE_BACK, 10u);
+    iui_input_pointer_up(ctx, win, bx, by, IUI_MOUSE_BACK, 20u);
+    iui_input_pointer_down(ctx, win, bx, by, IUI_MOUSE_FORWARD, 30u);
+    iui_input_pointer_up(ctx, win, bx, by, IUI_MOUSE_FORWARD, 40u);
+    CHECK(nu.back_hits == 1 && nu.fwd_hits == 1 && nu.click_hits == 0,
+          "nav: IUI_MOUSE_BACK/FORWARD dispatch NAV_BACK/NAV_FORWARD without triggering button click");
+
+    iui_input_key(ctx, win, IUI_KEY_LEFT,  IUI_MOD_ALT, true, 50u);
+    iui_input_key(ctx, win, IUI_KEY_RIGHT, IUI_MOD_ALT, true, 60u);
+    CHECK(nu.back_hits == 2 && nu.fwd_hits == 2 && !iui_focus_is_keyboard_mode(ctx),
+          "nav: Alt+Left / Alt+Right dispatch NAV_BACK/NAV_FORWARD cleanly");
+
+    iui_ctx_destroy(ctx);
+}
+
+typedef struct {
+    int fires;
+    int last_tier;
+} m12c_tier_ud_t;
+
+static void m12c_tier_effect(iui_ctx_t *ctx, void *ud) {
+    m12c_tier_ud_t *tu = (m12c_tier_ud_t *)ud;
+    tu->last_tier = iui_sig_get_i32(ctx, iui_gpu_tier_signal(ctx));
+    tu->fires++;
+}
+
+static void test_m12c_gpu_capability_tiering(void) {
+    iui_ctx_t *ctx = iui_ctx_create();
+    CHECK(iui_ctx_gpu_tier(ctx) == IUI_GPU_TIER_FULL, "gpu-tier: defaults to IUI_GPU_TIER_FULL");
+    CHECK(strcmp(iui_gpu_tier_name(IUI_GPU_TIER_SOFTWARE), "software") == 0 &&
+          strcmp(iui_gpu_tier_name(IUI_GPU_TIER_LOW_POWER), "low") == 0 &&
+          strcmp(iui_gpu_tier_name(IUI_GPU_TIER_FULL), "full") == 0,
+          "gpu-tier: tier names match CLI/query labels");
+
+    m12c_tier_ud_t tu = { 0, -1 };
+    (void)iui_effect_create(ctx, m12c_tier_effect, &tu);
+    CHECK(tu.fires == 1 && tu.last_tier == (int)IUI_GPU_TIER_FULL,
+          "gpu-tier: reactive signal initializes at FULL");
+
+    iui_win_t win = iui_win_create(ctx, "GpuTierWin", 640.0f, 480.0f, 1.0f);
+    iui_node_t root = iui_win_root(ctx, win);
+    IUI_MOUNT(ctx, root) {
+        IUI_BOX(&(iui_box_t){
+            .layout = { .w = iui_rem(20.0f), .h = iui_rem(10.0f), .pad = iui_pad_rem(1.0f) },
+            .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .radius_rem = 0.5f,
+                        .backdrop_blur = 20.0f, .glass_crystal = true },
+        }) {
+            IUI_TEXT("Frosted Glass Card", &(iui_text_t){ .role = IUI_TYPE_BODY });
+        }
+    }
+    iui_layout_solve(ctx, win);
+    uint64_t lp_before = iui_layout_stats(ctx).layout_pass_count;
+
+    iui_render_plan_t plan;
+    iui_render_plan_init(&plan, iui_alloc_default());
+
+    /* FULL tier emits IUI_CMD_BACKDROP_BLUR */
+    iui_render_plan_compile(ctx, win, &plan, true);
+    uint32_t blur_full = 0u;
+    for (uint32_t i = 0u; i < plan.cmd_count; i++) {
+        if (plan.cmds[i].kind == IUI_CMD_BACKDROP_BLUR) blur_full++;
+    }
+    CHECK(blur_full == 1u, "gpu-tier: FULL tier emits IUI_CMD_BACKDROP_BLUR for frosted card");
+
+    /* Switching to SOFTWARE is paint-only (0 layout passes!) and skips Kawase blur cleanly */
+    iui_ctx_set_gpu_tier(ctx, IUI_GPU_TIER_SOFTWARE);
+    CHECK(tu.fires == 2 && tu.last_tier == (int)IUI_GPU_TIER_SOFTWARE,
+          "gpu-tier: reactive gpu_tier_signal fires on tier downgrade");
+    CHECK(!iui_layout_solve(ctx, win) && iui_layout_stats(ctx).layout_pass_count == lp_before,
+          "gpu-tier: tier change causes 0 layout passes");
+
+    iui_render_plan_compile(ctx, win, &plan, true);
+    uint32_t blur_sw = 0u, rect_sw = 0u;
+    float max_card_alpha = 0.0f;
+    for (uint32_t i = 0u; i < plan.cmd_count; i++) {
+        if (plan.cmds[i].kind == IUI_CMD_BACKDROP_BLUR) blur_sw++;
+        if (plan.cmds[i].kind == IUI_CMD_RECT && plan.cmds[i].bg_kind == IUI_BG_SOLID) {
+            rect_sw++;
+            if (plan.cmds[i].color.a > max_card_alpha) max_card_alpha = plan.cmds[i].color.a;
+        }
+    }
+    CHECK(blur_sw == 0u && rect_sw >= 1u && max_card_alpha >= 0.89f,
+          "gpu-tier: SOFTWARE tier skips IUI_CMD_BACKDROP_BLUR and emits crisp tonal glass IUI_CMD_RECT");
+
+    /* LOW_POWER tier also skips multi-pass Kawase blur with 0 layout passes */
+    iui_ctx_set_gpu_tier(ctx, IUI_GPU_TIER_LOW_POWER);
+    CHECK(iui_ctx_gpu_tier(ctx) == IUI_GPU_TIER_LOW_POWER && tu.fires == 3,
+          "gpu-tier: LOW_POWER tier updates signal cleanly");
+    iui_render_plan_compile(ctx, win, &plan, true);
+    uint32_t blur_low = 0u;
+    for (uint32_t i = 0u; i < plan.cmd_count; i++) {
+        if (plan.cmds[i].kind == IUI_CMD_BACKDROP_BLUR) blur_low++;
+    }
+    CHECK(blur_low == 0u && iui_layout_stats(ctx).layout_pass_count == lp_before,
+          "gpu-tier: LOW_POWER skips Kawase blur with 0 layout passes");
+
+    iui_render_plan_free(&plan);
+    iui_ctx_destroy(ctx);
+}
+
 int main(void) {
     test_scene_generational_soa();
     test_signals_memos_scopes_context();
@@ -2822,6 +3031,8 @@ int main(void) {
     test_round4_audit_blind_spots_and_font_ceiling();
     test_portal_root_flag_and_anchored_containment();
     test_reg_dpi_change_invalidates_text_cache();
+    test_m12c_route_history_and_nav_events();
+    test_m12c_gpu_capability_tiering();
 
     printf("test_m1_core: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;

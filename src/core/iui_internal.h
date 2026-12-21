@@ -773,8 +773,14 @@ struct iui_ctx {
     iui_lock_fn          unlock_fn;
     void                *lock_ud;
 
-    /* Motion */
+    /* Motion & Runtime GPU Capability Tiering */
     bool                 calm_motion;
+    iui_gpu_tier_t       gpu_tier;
+    iui_sig_t            gpu_tier_sig;
+
+    /* Lazily-initialized Built-in Route History Stack */
+    bool                 history_inited;
+    iui_history_t        history;
 
     /* Persistent A11y Incremental Change Log */
     iui_a11y_change_t   *a11y_changes;

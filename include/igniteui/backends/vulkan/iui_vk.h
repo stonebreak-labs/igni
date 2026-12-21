@@ -210,8 +210,10 @@ typedef struct iui_vk {
 } iui_vk_t;
 
 /* Initialize Vulkan device with automatic iGPU-only ICD narrowing (0 MiB idle dGPU VRAM) */
-bool iui_vk_init_device(iui_vk_t *v, bool need_wayland_surface, const char *app_name);
-void iui_vk_destroy(iui_vk_t *v);
+bool           iui_vk_init_device(iui_vk_t *v, bool need_wayland_surface, const char *app_name);
+bool           iui_vk_init_device_ex(iui_vk_t *v, bool need_wayland_surface, const char *app_name, bool prefer_1x_msaa);
+iui_gpu_tier_t iui_vk_detect_gpu_tier(const iui_vk_t *v);
+void           iui_vk_destroy(iui_vk_t *v);
 
 /* Create/resize/destroy live Wayland or headless offscreen surface + Kawase blur targets */
 bool iui_vk_surf_init_wayland(iui_vk_t *v, iui_vk_surf_t *s,

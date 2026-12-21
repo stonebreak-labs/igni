@@ -308,6 +308,13 @@ typedef enum {
     IUI_ELEV_3
 } iui_elev_t;
 
+/* Runtime GPU capability tier (auto-detected by backend or overridden via CLI/query) */
+typedef enum {
+    IUI_GPU_TIER_SOFTWARE  = 0, /* CPU software renderer (SwiftShader, llvmpipe, Lavapipe, fallback) */
+    IUI_GPU_TIER_LOW_POWER = 1, /* Low-power / struggling iGPU or sustained slow frame times */
+    IUI_GPU_TIER_FULL      = 2  /* Hardware GPU meeting frame budget (default) */
+} iui_gpu_tier_t;
+
 typedef enum {
     IUI_CURSOR_INHERIT = 0,
     IUI_CURSOR_DEFAULT,

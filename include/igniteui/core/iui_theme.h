@@ -154,6 +154,12 @@ const iui_tokens_t *iui_ctx_tokens(const iui_ctx_t *ctx);
 iui_sig_t           iui_theme_signal(const iui_ctx_t *ctx);
 iui_sig_t           iui_theme_is_dark_signal(const iui_ctx_t *ctx);
 
+/* Runtime GPU capability tiering (paint-only reactive signal, 0 layout passes) */
+iui_gpu_tier_t      iui_ctx_gpu_tier(const iui_ctx_t *ctx);
+void                iui_ctx_set_gpu_tier(iui_ctx_t *ctx, iui_gpu_tier_t tier);
+iui_sig_t           iui_gpu_tier_signal(const iui_ctx_t *ctx);
+const char         *iui_gpu_tier_name(iui_gpu_tier_t tier);
+
 #ifdef __cplusplus
 }
 #endif

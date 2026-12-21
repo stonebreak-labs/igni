@@ -126,6 +126,7 @@ static uint32_t        g_a11y_last_wins   = 0u;
 static bool            g_a11y_dirty_pending = false;
 static bool            g_a11y_force_sync    = false;
 static double          g_last_resize_ms     = 0.0;
+static int             g_pending_gpu_tier   = -1;
 
 extern size_t   iui_wasm_heap_used_bytes(void);
 extern size_t   iui_wasm_heap_high_water_bytes(void);
@@ -1268,6 +1269,9 @@ int iui_wasm_init(float w, float h, float scale) {
 
     g_ctx = iui_ctx_create();
     if (!g_ctx) return 0;
+    if (g_pending_gpu_tier >= (int)IUI_GPU_TIER_SOFTWARE && g_pending_gpu_tier <= (int)IUI_GPU_TIER_FULL) {
+        iui_ctx_set_gpu_tier(g_ctx, (iui_gpu_tier_t)g_pending_gpu_tier);
+    }
 
     iui_backend_vtable_t vt;
     memset(&vt, 0, sizeof(vt));
@@ -1401,6 +1405,46 @@ void iui_wasm_key(uint32_t key, uint32_t mods, int pressed, const char *txt, uin
         memcpy(buf, txt, n); buf[n] = '\0';
         iui_input_text(g_ctx, g_primary_win, buf, (uint64_t)now_ms);
     }
+}
+
+__attribute__((export_name("iui_wasm_input_text")))
+void iui_wasm_input_text(const char *txt, uint32_t txt_len, double now_ms) {
+    if (!g_ctx || !txt || txt_len == 0u) return;
+    g_last_resize_ms = 0.0;
+    uint32_t pos = 0u;
+    while (pos < txt_len) {
+        uint32_t chunk = txt_len - pos;
+        if (chunk > 31u) {
+            chunk = 31u;
+            /* Step back to valid UTF-8 lead byte so multi-byte glyphs are never split */
+            while (chunk > 1u && (((uint8_t)txt[pos + chunk] & 0xC0u) == 0x80u)) {
+                chunk--;
+            }
+        }
+        char buf[32];
+        memcpy(buf, txt + pos, chunk);
+        buf[chunk] = '\0';
+        iui_input_text(g_ctx, g_primary_win, buf, (uint64_t)now_ms);
+        pos += chunk;
+    }
+}
+
+__attribute__((export_name("iui_wasm_focus_is_text_input")))
+uint32_t iui_wasm_focus_is_text_input(void) {
+    return (g_ctx && iui_focus_is_text_input(g_ctx)) ? 1u : 0u;
+}
+
+__attribute__((export_name("iui_wasm_set_gpu_tier")))
+void iui_wasm_set_gpu_tier(uint32_t tier) {
+    if (tier > (uint32_t)IUI_GPU_TIER_FULL) tier = (uint32_t)IUI_GPU_TIER_FULL;
+    g_pending_gpu_tier = (int)tier;
+    if (g_ctx) iui_ctx_set_gpu_tier(g_ctx, (iui_gpu_tier_t)tier);
+}
+
+__attribute__((export_name("iui_wasm_get_gpu_tier")))
+uint32_t iui_wasm_get_gpu_tier(void) {
+    if (g_ctx) return (uint32_t)iui_ctx_gpu_tier(g_ctx);
+    return g_pending_gpu_tier >= 0 ? (uint32_t)g_pending_gpu_tier : (uint32_t)IUI_GPU_TIER_FULL;
 }
 
 __attribute__((export_name("iui_wasm_toggle_theme")))

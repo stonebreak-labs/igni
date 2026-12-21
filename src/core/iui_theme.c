@@ -393,6 +393,8 @@ void iui_theme_init_ctx(iui_ctx_t *ctx) {
     ctx->pending_corner_radius = ctx->theme.corner_radius;
     ctx->theme_ver_sig         = iui_sig_i32(ctx, 1);
     ctx->theme_dark_sig        = iui_sig_bool(ctx, true);
+    ctx->gpu_tier              = IUI_GPU_TIER_FULL;
+    ctx->gpu_tier_sig          = iui_sig_i32(ctx, (int32_t)IUI_GPU_TIER_FULL);
 }
 
 static void iui_theme_schedule(iui_ctx_t *ctx, iui_theme_preset_t preset, float base_font,
@@ -509,3 +511,36 @@ const iui_theme_t  *iui_ctx_theme(const iui_ctx_t *ctx)  { return ctx ? &ctx->th
 const iui_tokens_t *iui_ctx_tokens(const iui_ctx_t *ctx) { return ctx ? &ctx->tokens : NULL; }
 iui_sig_t           iui_theme_signal(const iui_ctx_t *ctx) { return ctx ? ctx->theme_ver_sig : IUI_SIG_NULL; }
 iui_sig_t           iui_theme_is_dark_signal(const iui_ctx_t *ctx) { return ctx ? ctx->theme_dark_sig : IUI_SIG_NULL; }
+
+const char *iui_gpu_tier_name(iui_gpu_tier_t tier) {
+    switch (tier) {
+        case IUI_GPU_TIER_SOFTWARE:  return "software";
+        case IUI_GPU_TIER_LOW_POWER: return "low";
+        case IUI_GPU_TIER_FULL:
+        default:                     return "full";
+    }
+}
+
+iui_gpu_tier_t iui_ctx_gpu_tier(const iui_ctx_t *ctx) {
+    return ctx ? ctx->gpu_tier : IUI_GPU_TIER_FULL;
+}
+
+void iui_ctx_set_gpu_tier(iui_ctx_t *ctx, iui_gpu_tier_t tier) {
+    if (!ctx) return;
+    if ((int)tier < (int)IUI_GPU_TIER_SOFTWARE)  tier = IUI_GPU_TIER_SOFTWARE;
+    if ((int)tier > (int)IUI_GPU_TIER_FULL)      tier = IUI_GPU_TIER_FULL;
+    if (ctx->gpu_tier == tier) return;
+    ctx->gpu_tier = tier;
+    /* Paint-only invalidation across all windows (0 layout passes!) */
+    for (uint32_t i = 0u; i < ctx->wins.count; i++) {
+        if (!ctx->wins.alive[i]) continue;
+        iui_node_mark_dirty(ctx, ctx->wins.root[i], (uint8_t)IUI_DIRTY_PAINT);
+    }
+    if (!iui_sig_is_null(ctx->gpu_tier_sig)) {
+        iui_sig_set_i32(ctx, ctx->gpu_tier_sig, (int32_t)tier);
+    }
+}
+
+iui_sig_t iui_gpu_tier_signal(const iui_ctx_t *ctx) {
+    return ctx ? ctx->gpu_tier_sig : IUI_SIG_NULL;
+}

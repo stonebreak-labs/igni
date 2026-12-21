@@ -396,7 +396,45 @@ static VkFramebuffer vk_make_fb(VkDevice dev, VkRenderPass rp, VkImageView view,
 
 /* ==================== Device & Pipeline Initialization ==================== */
 
+static bool vk_str_icontains(const char *hay, const char *needle) {
+    if (!hay || !needle || !needle[0]) return false;
+    size_t nlen = strlen(needle);
+    for (const char *p = hay; *p; p++) {
+        size_t i = 0u;
+        while (i < nlen && p[i] != '\0') {
+            char a = p[i], b = needle[i];
+            if (a >= 'A' && a <= 'Z') a = (char)(a - 'A' + 'a');
+            if (b >= 'A' && b <= 'Z') b = (char)(b - 'A' + 'a');
+            if (a != b) break;
+            i++;
+        }
+        if (i == nlen) return true;
+    }
+    return false;
+}
+
+iui_gpu_tier_t iui_vk_detect_gpu_tier(const iui_vk_t *v) {
+    if (!v) return IUI_GPU_TIER_FULL;
+    if (v->gpu_type == VK_PHYSICAL_DEVICE_TYPE_CPU) return IUI_GPU_TIER_SOFTWARE;
+    if (vk_str_icontains(v->gpu_name, "llvmpipe") ||
+        vk_str_icontains(v->gpu_name, "lavapipe") ||
+        vk_str_icontains(v->gpu_name, "swiftshader") ||
+        vk_str_icontains(v->gpu_name, "software")) {
+        return IUI_GPU_TIER_SOFTWARE;
+    }
+    if (v->gpu_type == VK_PHYSICAL_DEVICE_TYPE_VIRTUAL_GPU) return IUI_GPU_TIER_LOW_POWER;
+    if (v->gpu_type == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU ||
+        v->gpu_type == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU) {
+        return IUI_GPU_TIER_FULL;
+    }
+    return IUI_GPU_TIER_LOW_POWER;
+}
+
 bool iui_vk_init_device(iui_vk_t *v, bool need_wayland_surface, const char *app_name) {
+    return iui_vk_init_device_ex(v, need_wayland_surface, app_name, false);
+}
+
+bool iui_vk_init_device_ex(iui_vk_t *v, bool need_wayland_surface, const char *app_name, bool prefer_1x_msaa) {
     if (!v) return false;
     memset(v, 0, sizeof(*v));
     (void)iui_vk_narrow_igpu_icd();
@@ -501,12 +539,14 @@ bool iui_vk_init_device(iui_vk_t *v, bool need_wayland_surface, const char *app_
     }
     v->frame_idx = 0u;
 
-    /* Query hardware 4x MSAA support for crisp vector/icon/ring rasterization */
+    /* Query hardware 4x MSAA support; drop to crisp 1x fast path on CPU software renderers */
     {
         VkPhysicalDeviceProperties pprops;
         vkGetPhysicalDeviceProperties(v->phys, &pprops);
         VkSampleCountFlags cnts = pprops.limits.framebufferColorSampleCounts;
-        v->scene_samples = (cnts & VK_SAMPLE_COUNT_4_BIT) ? VK_SAMPLE_COUNT_4_BIT : VK_SAMPLE_COUNT_1_BIT;
+        bool use_msaa = !prefer_1x_msaa && (iui_vk_detect_gpu_tier(v) > IUI_GPU_TIER_SOFTWARE);
+        v->scene_samples = (use_msaa && (cnts & VK_SAMPLE_COUNT_4_BIT))
+                         ? VK_SAMPLE_COUNT_4_BIT : VK_SAMPLE_COUNT_1_BIT;
     }
 
     /* Render passes */

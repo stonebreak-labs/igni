@@ -48,6 +48,32 @@ static void nav_on_benchmarks(iui_ev_t *ev, void *ud) { (void)ev; site_navigate(
 static void nav_on_studio(iui_ev_t *ev, void *ud)     { (void)ev; site_navigate((site_app_t *)ud, SITE_ROUTE_STUDIO, -1); }
 static void nav_on_search(iui_ev_t *ev, void *ud)     { (void)ev; iui_palette_open(((site_app_t *)ud)->palette); }
 
+#ifndef __wasm__
+static void site_on_nav_back(iui_ev_t *ev, void *ud) {
+    site_app_t *app = (site_app_t *)ud;
+    if (!ev || !ev->ctx || !app) return;
+    const char *prev = iui_ctx_history_back(ev->ctx);
+    if (prev) {
+        app->history_applying = true;
+        site_apply_hash(app, prev);
+        app->history_applying = false;
+        ev->stop_propagation = true;
+    }
+}
+
+static void site_on_nav_forward(iui_ev_t *ev, void *ud) {
+    site_app_t *app = (site_app_t *)ud;
+    if (!ev || !ev->ctx || !app) return;
+    const char *next = iui_ctx_history_forward(ev->ctx);
+    if (next) {
+        app->history_applying = true;
+        site_apply_hash(app, next);
+        app->history_applying = false;
+        ev->stop_propagation = true;
+    }
+}
+#endif
+
 static void nav_on_theme_toggle(iui_ev_t *ev, void *ud) {
     (void)ud;
     iui_theme_toggle(ev->ctx);
@@ -297,7 +323,7 @@ static void site_app_mount_into(iui_ctx_t *ctx, iui_win_t win, iui_node_t mount_
     app->docs_sidebar_sig   = iui_sig_bool(ctx, true);
     app->theme_popover_open = iui_sig_bool(ctx, false);
     app->bg_shader          = site_stonebreak_bg_register(ctx);
-    app->bg_anim_sig        = iui_sig_bool(ctx, true); /* silky ambient drift; 0% idle CPU when paused or reduced-motion */
+    app->bg_anim_sig        = iui_sig_bool(ctx, (iui_ctx_gpu_tier(ctx) >= IUI_GPU_TIER_FULL) && !iui_theme_reduced_motion(ctx));
     app->bg_sim_sec         = SITE_STONEBREAK_BG_INIT_SEC;
 
     /* Home Inline "Try Pure C11 Live" Playground & Peer Comparison */
@@ -501,7 +527,7 @@ static void site_app_mount_into(iui_ctx_t *ctx, iui_win_t win, iui_node_t mount_
     }
 #else
     else {
-        site_sync_browser_route(app, SITE_ROUTE_HOME, 0u, 0u, 0u, false);
+        site_sync_browser_route(app, SITE_ROUTE_HOME, 0u, 0u, 0u, true);
     }
 #endif
 
@@ -557,6 +583,10 @@ static void site_app_mount_into(iui_ctx_t *ctx, iui_win_t win, iui_node_t mount_
     };
 
     iui_node_t root = !iui_node_is_null(mount_root) ? mount_root : iui_win_root(ctx, win);
+#ifndef __wasm__
+    iui_node_on(ctx, root, IUI_EV_NAV_BACK,    false, site_on_nav_back,    app);
+    iui_node_on(ctx, root, IUI_EV_NAV_FORWARD, false, site_on_nav_forward, app);
+#endif
     IUI_MOUNT(ctx, root) {
         IUI_BOX(&(iui_box_t){
             .layout = { .dir = IUI_DIR_COL, .fill = true },

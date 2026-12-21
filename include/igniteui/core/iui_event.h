@@ -30,7 +30,9 @@ typedef enum {
     IUI_EV_DRAG_OVER,
     IUI_EV_DROP,
     IUI_EV_DRAG_END,
-    IUI_EV_SCROLL
+    IUI_EV_SCROLL,
+    IUI_EV_NAV_BACK,
+    IUI_EV_NAV_FORWARD
 } iui_ev_type_t;
 
 typedef enum {
@@ -67,6 +69,13 @@ typedef enum {
 #define IUI_MOD_CTRL  (1u << 1)
 #define IUI_MOD_ALT   (1u << 2)
 #define IUI_MOD_SUPER (1u << 3)
+
+/* Portable mouse button indices */
+#define IUI_MOUSE_LEFT    0u
+#define IUI_MOUSE_MIDDLE  1u
+#define IUI_MOUSE_RIGHT   2u
+#define IUI_MOUSE_BACK    3u
+#define IUI_MOUSE_FORWARD 4u
 
 typedef struct {
     iui_ctx_t     *ctx;
@@ -126,6 +135,7 @@ void iui_input_key(iui_ctx_t *ctx, iui_win_t win, uint32_t key, uint32_t mods, b
 void iui_input_text(iui_ctx_t *ctx, iui_win_t win, const char *utf8_text, uint64_t time_ms);
 void iui_input_ime_preedit(iui_ctx_t *ctx, iui_win_t win, const char *utf8_preedit,
                            uint32_t cursor_byte, uint64_t time_ms);
+void iui_input_nav(iui_ctx_t *ctx, iui_win_t win, bool forward, uint64_t time_ms);
 
 /* Portable clipboard access (routes to backend vtable or core fallback buffer) */
 void iui_clipboard_set(iui_ctx_t *ctx, const char *utf8, size_t len);
