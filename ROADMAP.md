@@ -81,27 +81,34 @@
 
 1. **M12 — Hot/Cold SoA Split, Hard Performance Budgets & `<10s` Fast Loop *(Done — Independently Verified)*:**
    - Split sparse/cold node fields (`content_pool`, `a11y_pool`, `style_ext_pool`, `layout_ext_pool`, `grid_pool`, `meta_pool`) out of the contiguous 64-byte-aligned `hot_slab` (`iui_layout_hot_t` 64 B, `iui_style_hot_t` 40 B) + `iui_nodes_reserve()`, restoring **`10.90–14.39 ms` 100k-node mounts** (`268.5 B/node`, `25.63 MiB` live, >3× RAM reduction).
-   - Enforced hard TigerStyle CI budgets in `make check` & `make check-fast` (`bench_m1_core --check-budgets`: `10.90 ms < 25 ms` 100k mount, `39.6 ns < 120 ns` paint-only update with `0` layout passes, `0.03 ms / 3` visits dirty-subtree solve, `2.90 µs/frame` 100k virtual scroll; `core-wasm` `83,267 B` / `81.3 KB <= 90 KB`).
+   - Enforced hard TigerStyle CI budgets in `make check` & `make check-fast` (`bench_m1_core --check-budgets`: `< 25 ms` 100k mount, `< 120 ns` paint-only update with `0` layout passes, `<= 8` visits dirty-subtree solve, `< 25 µs/frame` 100k virtual scroll; `core-wasm <= 90 KB`).
    - Separated per-toolchain build directories (`build/gcc/`, `build/clang/`, `build/musl/`, `build/asan/`, `build/wasm/`), shipped parallel `<10s` `make -j check-fast` (`3.88s` clean / `0.34s` warm), true `poll()`-driven multi-file directory watching in `ignite-ui-workbench --watch <dir>` (`0%` idle CPU), pinned Inspector `ctl state` JSON, and live Wayland swapchain PNG readback (`VK_IMAGE_USAGE_TRANSFER_SRC_BIT`).
-   - *Verified:* Full merged suite passes with `0` warnings across all 5 toolchains (`gcc`, `clang`, static `musl-gcc`, `ASan+UBSan+LSan`, freestanding `wasm32`): `199/199` ×4 M1, `97/97` M2, `12,168/12,168` ×4 M3, `82/82` M3 journeys, `5/5` 63-route ASan churn, `196/196` M4/site, `70/70` M10/M12 tools, `0` doctor drift, `0` lint findings across 48 files.
-2. **M13 — Direct-to-Metal GPU Image Pipeline & Native OS File Portals *(Unblocks Steam Island & Ogreland)*:**
+   - **Follow-on Craft, Perf, WCAG & Studio Pass *(Done — Verified Native + Chromium)*:**
+     - **21.5× faster render compile** (`174 µs -> 8.1 µs` via vector tessellation caching & clip culling), **23× faster text shaping** (`549 µs -> 23.9 µs` via 2048-slot HarfBuzz run cache), **`0.20 ms` CPU frame prep**, double-buffered Vulkan frames-in-flight, Wayland pointer coalescing, and global CSS half-leading vertical alignment.
+     - **Focus Architecture & Automatic Text Selection:** Browser-style context-aware focus anchor, keyboard-mode entry repaint, non-modal popover Tab-out, roving tabindex (`IUI_TABS`/`IUI_SEGMENTED`/`IUI_RADIO_GROUP`), `IUI_SHELL_CMD` + built-in shell syntax highlighter, and readable text selectable by default.
+     - **15-Rule Mechanical WCAG 2.2 AA Gate + Zero-Script Stateful Explorer (`ignite-ui-audit --explore`):** Non-text & focus-ring `3:1` contrast, heading/duplicate-label/form hygiene, `FOCUS_OBSCURED`, `TEXT_SELECT_BROKEN`, `prefers-reduced-motion`, `--wcag-200`, and automated click/Tab/overlay exploration gating `make check` (`0` defects across all 4 production apps & 11 site routes).
+     - **Real Live In-Browser & Native C11 Studio (`#/studio`):** Zero-server lazy-loaded `~123 KB` gzipped `xcc` C11-to-WASM compiler (`site/studio/cc.wasm` + Web Worker) sharing memory & function table with `site/ignite_site.wasm` (~160 ms compiles in Chromium) paired with local `cc` -> `.so` compilation (~55 ms native) and live WCAG auditing.
+     - **Stripped `make release` Native Footprint:** `313 KB` Hello Linux, `333 KB` Sysmon, `337 KB` Notes, `717 KB` Full Site (with `-Os -flto -Wl,--gc-sections -s -DIUI_NO_CTL` + `glslc -Os`), apples-to-apples Benchmarks vs. GPUI / Qt 6 / Electron.
+2. **M12b — Heavy-Hitting Examples Showcase & `axe-core` Browser WAI-ARIA Bridge *(In Progress)*:**
+   - Dedicated **`#/examples`** gallery running identically on Native and Browser WASM: **Swampbox** (music player + live EQ), **Multicast** (live 2D vector topology chart + node inspector), **System Monitor**, **Notes**, and **Steam Island** launcher slice.
+   - Hierarchical WAI-ARIA DOM bridge in `site/ignite_host.js` verified to **`0` real `axe-core` violations** across all routes in Headless Chromium.
+3. **M12c — Ruthless Binary Trimming & Zero-Bundler Web Code-Splitting:**
+   - Enable WASM dead-code stripping (`-ffunction-sections -fdata-sections -Wl,--gc-sections`) + `wasm-opt -Os` + Brotli to push minimal Hello Web apps down toward **`~35–45 KB` gzipped** (and core engine `< 25 KB` gzipped).
+   - Ship true **Zero-Bundler WebAssembly Route Code Splitting** (shared-memory + shared-table `.wasm` route chunks, hover-prefetched, `< 1 ms` instantiation — zero Webpack/Vite/`node_modules`, with side-by-side wire-size & cold-start benchmarks vs. modern JS bundlers).
+   - Ship all 10 developer/verification CLIs as portable **static `musl`** single-file executables and push minimal native Wayland+Vulkan Hello even further below `300 KB`.
+4. **M13 — Direct-to-Metal GPU Image Pipeline & Native OS File Portals *(Unblocks Steam Island & Ogreland)*:**
    - Wire `IUI_IMAGE` RGBA8 texture upload + SDF rounded-rect clipping + `contain`/`cover`/`fill` across Vulkan, WebGPU WGSL, and WebGL2 GLSL ES 3.00 (zero heavy image deps in `src/core/`).
    - Add thin native file Open/Save portals (`xdg-desktop-portal` on Linux, `<input type="file">` in WASM) and `wl_data_device` external file-drop events behind `iui_backend_vtable_t`.
-3. **M14 — Zero-Churn Fine-Grained App DX & Reactive Data Tables:**
+5. **M14 — Zero-Churn Fine-Grained App DX & Reactive Data Tables:**
    - Add fine-grained reactive cell/row bindings to `IUI_TABLE` & 100k-row virtualized `IUI_DATA_GRID` (`0` node churn on live updates), add `.icon_sig` to buttons, make `iui_doc_t` scope-owned automatically, and tighten `_Generic` typed-signal widget ergonomics.
-4. **M15 — Pure-C11 Component Library Expansion (35 → 45+ Components, Dead-Code Stripped):**
+6. **M15 — Pure-C11 Component Library Expansion (36 → 45+ Components, Dead-Code Stripped):**
    - **Forms & Inspectors:** `TextArea` (proportional soft-wrap multi-line), searchable `Combobox` (single/multi-select), drag-to-scrub `NumberInput` with unit suffix.
    - **Desktop & IDE Chrome:** `MenuBar` (`File | Edit | View` hover-switch cascading menus), virtualized `DataGrid` (resizable columns), GPU-shaded `ColorPicker` (2D plane + hue + hex + swatches, wired into Studio).
    - **Media, Charts & Feedback:** GPU `Image` + `Avatar`, multi-series `Chart` (axes, gridlines, hover crosshair for `sysmon`), `Alert`, `Skeleton`, `EmptyState`, and `DatePicker`.
-5. **M16 — Direct Native Cross-Platform Backends *(Zero Middleware Bloat)* & Full Mechanical WCAG 2.2 AA Auditor + Screen-Reader Bridges:**
-   - **Full Mechanical WCAG 2.2 AA Build Gate (`iui_audit_window` + `ignite-ui-audit`):**
-     - Automated full-window `Tab`-walk auditor checking 2.1.1 Keyboard reachability, 2.1.2 No Keyboard Trap, 2.4.3 visual Focus Order, and 2.4.11 Focus Not Obscured behind sticky bars or overlays.
-     - Non-text & focus-ring contrast checks (`>= 3:1` for icons, input borders, slider tracks/thumbs, and focus outlines — WCAG 1.4.11 / 2.4.13).
-     - Semantic structure & form hygiene checks: heading-level hierarchy (`1.3.1`), landmark completeness, duplicate ambiguous interactive labels (`2.4.6`), and programmatic input/error associations (`3.3.1` / `3.3.2`).
-     - Full `200%` text scaling (`1.4.4`) in `ignite-ui-verify`, system `prefers-reduced-motion` preference disabling springs/pulse animations (`2.3.3`), and guaranteed single-pointer/keyboard alternatives for all drag interactions (`2.5.7`).
-   - **Real OS Screen-Reader Bridges (`4.1.2` / `4.1.3`):** Optional Linux **AT-SPI2** (D-Bus) bridge draining `iui_a11y_drain_changes()` and full hierarchical WAI-ARIA + `aria-live` + value/checked + focus sync in WASM (`site/ignite_host.js`).
+7. **M16 — Direct Native Cross-Platform Backends *(Zero Middleware Bloat)* & Native OS Screen-Reader Bridges:**
+   - **Native OS Screen-Reader Bridges (`4.1.2` / `4.1.3`):** Optional Linux **AT-SPI2** (D-Bus) bridge draining `iui_a11y_drain_changes()`, plus Windows UIA and macOS NSAccessibility hooks.
    - **Direct Native Cross-Platform Backends:** Direct **Windows** (Win32 + Vulkan/D3D12) and **macOS** (Cocoa + Metal) behind `iui_backend_vtable_t` (zero SDL3/GLFW wrapper tax).
-6. **Ogreland Migration, Steam Island & Public Launch (`v0.2.0+`):**
+8. **Ogreland Migration, Steam Island & Public Launch (`v0.2.0+`):**
    - Power **Steam Island** directly on `ignite-ui`, migrate Ogreland apps off archived `v0.3.0`, publish reproducible peer benchmarks vs. GPUI/Qt/React/SolidJS, and enable public GitHub + GitHub Pages *(only after explicit user approval)*.
 
 ---
