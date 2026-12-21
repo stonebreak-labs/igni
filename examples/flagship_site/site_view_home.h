@@ -1376,7 +1376,7 @@ static void home_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                             IUI_TEXT("UNIFIED CLI", &(iui_text_t){
                                 .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_ACCENT_FG, .monospace = true,
                             });
-                            iui_node_t h2 = IUI_TEXT("One Binary for the Whole Workflow", &(iui_text_t){
+                            iui_node_t h2 = IUI_TEXT("One Binary for Humans & AI Agents", &(iui_text_t){
                                 .role = compact ? IUI_TYPE_H2 : IUI_TYPE_H1,
                                 .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true,
                             });
@@ -1471,6 +1471,12 @@ static void home_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                                 }
                             }
 
+                            {
+                                extern void site_home_mount_igni_agents_(iui_ctx_t *c, site_app_t *a,
+                                                                         iui_node_t p, bool is_compact);
+                                site_home_mount_igni_agents_(ctx, app, iui_builder_parent(ctx), compact);
+                            }
+
                             site_build_code_card_lang(ctx, app, "Quickstart Workflow",
                                 "igni init dashboard my_dash && make -C my_dash\n"
                                 "igni lint --json my_dash/main.c\n"
@@ -1493,6 +1499,363 @@ static void home_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
     /* Zero-latency initial mount via normal compiled C11 (0 KB compiler fetched on #/!) */
     site_studio_mount_native_fn(ctx, app, app->home_play_host_scope,
                                 app->home_play_preview_root, home_play_default_mount);
+}
+
+/* ── Section 6 Helper: Built for AI Coding Agents + 4 Bundled Skills + 9 Monochrome Vector Marks ── */
+
+#define HOME_IGNI_AGENT_COUNT 9u
+
+typedef struct {
+    iui_node_t chips[HOME_IGNI_AGENT_COUNT];
+    iui_node_t vec_a[HOME_IGNI_AGENT_COUNT];
+    iui_node_t vec_b[HOME_IGNI_AGENT_COUNT];
+    iui_sig_t  hovered;
+} home_igni_agents_rt_t;
+
+typedef struct {
+    home_igni_agents_rt_t *rt;
+    int32_t                idx;
+} home_igni_agent_hover_ud_t;
+
+static void home_igni_agent_on_enter_(iui_ev_t *ev, void *ud) {
+    home_igni_agent_hover_ud_t *h = (home_igni_agent_hover_ud_t *)ud;
+    if (!ev || !ev->ctx || !h || !h->rt) return;
+    iui_sig_set_i32(ev->ctx, h->rt->hovered, h->idx);
+}
+
+static void home_igni_agent_on_leave_(iui_ev_t *ev, void *ud) {
+    home_igni_agent_hover_ud_t *h = (home_igni_agent_hover_ud_t *)ud;
+    if (!ev || !ev->ctx || !h || !h->rt) return;
+    if (iui_sig_get_i32(ev->ctx, h->rt->hovered) == h->idx) {
+        iui_sig_set_i32(ev->ctx, h->rt->hovered, -1);
+    }
+}
+
+static void home_igni_paint_agent_mark_(iui_ctx_t *ctx, uint32_t idx,
+                                        iui_node_t va, iui_node_t vb,
+                                        iui_rgba_t ink, float rem_scale) {
+    const iui_rgba_t clear = iui_rgba(0.0f, 0.0f, 0.0f, 0.0f);
+    iui_path_t pa, pb;
+    iui_path_init(&pa, iui_alloc_default());
+    iui_path_init(&pb, iui_alloc_default());
+
+    iui_rgba_t fa = clear, sa = clear;
+    float      swa = 0.0f;
+    iui_rgba_t fb = clear, sb = clear;
+    float      swb = 0.0f;
+
+    switch (idx) {
+        case 0u: {
+            /* 1. Claude Code — crisp 8-ray geometric starburst */
+            const float rc = 8.6f;
+            const float rd = 7.7f * 0.70710678f;
+            iui_path_move_to(&pa, 12.0f - rc, 12.0f); iui_path_line_to(&pa, 12.0f + rc, 12.0f);
+            iui_path_move_to(&pa, 12.0f, 12.0f - rc); iui_path_line_to(&pa, 12.0f, 12.0f + rc);
+            iui_path_move_to(&pa, 12.0f - rd, 12.0f - rd); iui_path_line_to(&pa, 12.0f + rd, 12.0f + rd);
+            iui_path_move_to(&pa, 12.0f + rd, 12.0f - rd); iui_path_line_to(&pa, 12.0f - rd, 12.0f + rd);
+            sa  = ink;
+            swa = 1.90f * rem_scale;
+            iui_path_circle(&pb, 12.0f, 12.0f, 2.0f);
+            fb = ink;
+            break;
+        }
+        case 1u: {
+            /* 2. Codex — crisp 6-lobe hexagonal interlocking knot */
+            const float pi    = 3.14159265f;
+            const float d     = 4.10f;
+            const float r     = 4.45f;
+            const float r_in  = (r - 0.5f * d) / 0.86602540f;
+            const float alpha = 1.09211f; /* acos((d * 0.5f) / r) */
+            for (int k = 0; k < 6; k++) {
+                float a   = (float)k * (pi / 3.0f) - (pi * 0.5f);
+                float cx  = 12.0f + d * cosf(a);
+                float cy  = 12.0f + d * sinf(a);
+                float av  = a + (5.0f * pi / 6.0f);
+                float a0  = a + (2.0f * pi / 3.0f);
+                float a1  = a - ((2.0f * pi / 3.0f) - alpha);
+                float vx  = 12.0f + r_in * cosf(av);
+                float vy  = 12.0f + r_in * sinf(av);
+                float px  = cx + r * cosf(a0);
+                float py  = cy + r * sinf(a0);
+                iui_path_move_to(&pa, vx, vy);
+                iui_path_line_to(&pa, px, py);
+                iui_path_arc(&pa, cx, cy, r, a0, a1, false);
+            }
+            sa  = ink;
+            swa = 1.48f * rem_scale;
+            break;
+        }
+        case 2u: {
+            /* 3. Gemini / Antigravity — crisp 4-point concave diamond star */
+            iui_path_move_to(&pa, 12.0f, 2.8f);
+            iui_path_cubic_to(&pa, 12.0f, 8.2f, 15.8f, 12.0f, 21.2f, 12.0f);
+            iui_path_cubic_to(&pa, 15.8f, 12.0f, 12.0f, 15.8f, 12.0f, 21.2f);
+            iui_path_cubic_to(&pa, 12.0f, 15.8f, 8.2f, 12.0f, 2.8f, 12.0f);
+            iui_path_cubic_to(&pa, 8.2f, 12.0f, 12.0f, 8.2f, 12.0f, 2.8f);
+            iui_path_close(&pa);
+            fa = ink;
+            break;
+        }
+        case 3u: {
+            /* 4. OpenCode — crisp geometric square-bracketed >_ terminal mark */
+            iui_path_move_to(&pa, 6.4f, 4.4f);
+            iui_path_line_to(&pa, 3.4f, 4.4f);
+            iui_path_line_to(&pa, 3.4f, 19.6f);
+            iui_path_line_to(&pa, 6.4f, 19.6f);
+            iui_path_move_to(&pa, 17.6f, 4.4f);
+            iui_path_line_to(&pa, 20.6f, 4.4f);
+            iui_path_line_to(&pa, 20.6f, 19.6f);
+            iui_path_line_to(&pa, 17.6f, 19.6f);
+            iui_path_move_to(&pa, 7.6f, 8.8f);
+            iui_path_line_to(&pa, 11.2f, 12.0f);
+            iui_path_line_to(&pa, 7.6f, 15.2f);
+            iui_path_move_to(&pa, 12.6f, 15.2f);
+            iui_path_line_to(&pa, 16.4f, 15.2f);
+            sa  = ink;
+            swa = 1.75f * rem_scale;
+            break;
+        }
+        case 4u: {
+            /* 5. Cursor — crisp faceted isometric cube / angled cursor prism */
+            iui_path_move_to(&pa, 12.0f, 3.0f);
+            iui_path_line_to(&pa, 19.8f, 7.5f);
+            iui_path_line_to(&pa, 12.0f, 12.0f);
+            iui_path_close(&pa);
+            fa = ink;
+
+            iui_path_move_to(&pb, 12.0f, 3.0f);
+            iui_path_line_to(&pb, 19.8f, 7.5f);
+            iui_path_line_to(&pb, 19.8f, 16.5f);
+            iui_path_line_to(&pb, 12.0f, 21.0f);
+            iui_path_line_to(&pb, 4.2f, 16.5f);
+            iui_path_line_to(&pb, 4.2f, 7.5f);
+            iui_path_close(&pb);
+            iui_path_move_to(&pb, 4.2f, 7.5f);  iui_path_line_to(&pb, 12.0f, 12.0f);
+            iui_path_move_to(&pb, 19.8f, 7.5f); iui_path_line_to(&pb, 12.0f, 12.0f);
+            iui_path_move_to(&pb, 12.0f, 12.0f); iui_path_line_to(&pb, 12.0f, 21.0f);
+            sb  = ink;
+            swb = 1.60f * rem_scale;
+            break;
+        }
+        case 5u: {
+            /* 6. Grok — crisp circle intersected by a bold diagonal slash */
+            iui_path_circle(&pa, 12.0f, 12.0f, 6.5f);
+            sa  = ink;
+            swa = 1.80f * rem_scale;
+            iui_path_move_to(&pb, 4.0f, 20.0f);
+            iui_path_line_to(&pb, 20.0f, 4.0f);
+            sb  = ink;
+            swb = 2.25f * rem_scale;
+            break;
+        }
+        case 6u: {
+            /* 7. GitHub Copilot — crisp rounded visor/goggles silhouette with two eye lenses */
+            iui_path_rounded_rect(&pa, 3.0f, 7.4f, 18.0f, 10.2f, 4.5f);
+            iui_path_move_to(&pa, 7.0f, 7.4f);
+            iui_path_cubic_to(&pa, 7.8f, 4.4f, 16.2f, 4.4f, 17.0f, 7.4f);
+            sa  = ink;
+            swa = 1.72f * rem_scale;
+            iui_path_move_to(&pb, 8.9f, 11.1f);  iui_path_line_to(&pb, 8.9f, 13.9f);
+            iui_path_move_to(&pb, 15.1f, 11.1f); iui_path_line_to(&pb, 15.1f, 13.9f);
+            sb  = ink;
+            swb = 2.20f * rem_scale;
+            break;
+        }
+        case 7u: {
+            /* 8. Amp — crisp sharp geometric lightning bolt */
+            iui_path_move_to(&pa, 13.6f, 2.8f);
+            iui_path_line_to(&pa, 5.0f, 13.3f);
+            iui_path_line_to(&pa, 11.3f, 13.3f);
+            iui_path_line_to(&pa, 10.4f, 21.2f);
+            iui_path_line_to(&pa, 19.0f, 10.7f);
+            iui_path_line_to(&pa, 12.7f, 10.7f);
+            iui_path_close(&pa);
+            fa = ink;
+            break;
+        }
+        case 8u:
+        default: {
+            /* 9. Pi — crisp geometric pi glyph (horizontal bar + two clean stems, subtle right-foot curl) */
+            iui_path_move_to(&pa, 4.4f, 8.0f);
+            iui_path_quad_to(&pa, 5.4f, 6.4f, 7.2f, 6.4f);
+            iui_path_line_to(&pa, 19.4f, 6.4f);
+            iui_path_move_to(&pa, 8.8f, 6.4f);
+            iui_path_line_to(&pa, 8.8f, 15.6f);
+            iui_path_quad_to(&pa, 8.8f, 18.2f, 7.0f, 18.8f);
+            iui_path_move_to(&pa, 15.2f, 6.4f);
+            iui_path_line_to(&pa, 15.2f, 16.0f);
+            iui_path_quad_to(&pa, 15.2f, 18.8f, 17.4f, 18.8f);
+            iui_path_quad_to(&pa, 18.8f, 18.8f, 19.4f, 17.8f);
+            sa  = ink;
+            swa = 1.92f * rem_scale;
+            break;
+        }
+    }
+
+    if (iui_node_is_alive(ctx, va)) {
+        iui_node_set_vector(ctx, va, pa.cmds, pa.count, fa, sa, swa);
+        iui_node_set_vector_viewbox(ctx, va, 24.0f, 24.0f);
+    }
+    if (iui_node_is_alive(ctx, vb)) {
+        iui_node_set_vector(ctx, vb, pb.cmds, pb.count, fb, sb, swb);
+        iui_node_set_vector_viewbox(ctx, vb, 24.0f, 24.0f);
+    }
+
+    iui_path_free(&pa);
+    iui_path_free(&pb);
+}
+
+static void home_igni_agents_sync_(iui_ctx_t *ctx, void *ud) {
+    home_igni_agents_rt_t *rt = (home_igni_agents_rt_t *)ud;
+    (void)iui_sig_get_i32(ctx, iui_theme_signal(ctx));
+    if (!rt) return;
+    int32_t hov = iui_sig_get_i32(ctx, rt->hovered);
+    const iui_tokens_t *tok = iui_ctx_tokens(ctx);
+    if (!tok) return;
+
+    float rem_scale = iui_clampf(tok->rem_px / 16.0f, 0.78f, 1.32f);
+    /* Resolve opaque monochrome ink over chip surface so overlapping strokes never darken junctions */
+    iui_rgba_t rest_bg = iui_rgba_over(tok->surface_card, tok->surface_base);
+    iui_rgba_t hot_bg  = iui_rgba_over(tok->surface_elevated, tok->surface_base);
+    iui_rgba_t ink_rest = iui_rgba_over(tok->fg_secondary, rest_bg);
+    iui_rgba_t ink_hot  = iui_rgba_over(tok->fg_primary, hot_bg);
+    ink_rest.a = 1.0f;
+    ink_hot.a  = 1.0f;
+
+    for (uint32_t i = 0u; i < HOME_IGNI_AGENT_COUNT; i++) {
+        bool hot = (hov == (int32_t)i);
+        if (iui_node_is_alive(ctx, rt->chips[i])) {
+            iui_node_set_bg_tok(ctx, rt->chips[i],
+                                hot ? IUI_TOK_SURFACE_ELEVATED : IUI_TOK_SURFACE_CARD);
+        }
+        iui_rgba_t ink = hot ? ink_hot : ink_rest;
+        home_igni_paint_agent_mark_(ctx, i, rt->vec_a[i], rt->vec_b[i], ink, rem_scale);
+    }
+}
+
+void site_home_mount_igni_agents_(iui_ctx_t *ctx, site_app_t *app, iui_node_t parent, bool compact) {
+    static const char *const k_skills[4] = {
+        "ignite-ui-craft",
+        "ignite-ui-components",
+        "ignite-ui-testing",
+        "ignite-ui-backends",
+    };
+    static const char *const k_agents[HOME_IGNI_AGENT_COUNT] = {
+        "Claude Code",
+        "Codex",
+        "Gemini / Antigravity",
+        "OpenCode",
+        "Cursor",
+        "Grok",
+        "GitHub Copilot",
+        "Amp",
+        "Pi",
+    };
+
+    home_igni_agents_rt_t *rt = (home_igni_agents_rt_t *)iui_scope_calloc(ctx, 1u, sizeof(home_igni_agents_rt_t));
+    if (!rt) return;
+    rt->hovered = iui_sig_i32(ctx, -1);
+
+    IUI_MOUNT(ctx, parent) {
+        IUI_BOX(&(iui_box_t){
+            .layout = { .dir = IUI_DIR_COL, .gap = iui_rem(0.70f),
+                        .pad = iui_pad_xy_rem(compact ? 0.65f : 1.05f, compact ? 0.75f : 0.95f),
+                        .w = iui_pct(100.0f) },
+            .style  = { .bg_tok = IUI_TOK_SURFACE_BASE, .border_tok = IUI_TOK_NONE,
+                        .border_w = 0.0f, .radius_rem = 0.55f },
+            .role   = IUI_A11Y_ROLE_REGION, .a11y_label = "AI coding agents and bundled skills",
+        }) {
+            IUI_COL(&(iui_col_t){ .gap = iui_rem(0.22f), .w = iui_pct(100.0f) }) {
+                IUI_TEXT("Built for AI Coding Agents", &(iui_text_t){
+                    .role = IUI_TYPE_H3, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true,
+                });
+                IUI_TEXT(
+                    "Every igni command returns structured JSON in milliseconds offline and ships with 4 built-in Agent Skills so coding agents write WCAG-clean, zero-overflow UI and verify every pixel without guessing.",
+                    &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true });
+            }
+
+            IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.40f), .wrap = true, .align_y = IUI_CENTER, .w = iui_pct(100.0f) }) {
+                for (uint32_t s = 0u; s < 4u; s++) {
+                    IUI_BOX(&(iui_box_t){
+                        .layout = { .pad = iui_pad_xy_rem(0.48f, 0.22f), .max_w = iui_pct(100.0f),
+                                    .clip_overflow = true },
+                        .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_NONE,
+                                    .border_w = 0.0f, .radius_rem = 0.35f },
+                    }) {
+                        IUI_TEXT(k_skills[s], &(iui_text_t){
+                            .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_ACCENT_FG,
+                            .monospace = true, .overflow = IUI_TEXT_ELLIPSIS,
+                        });
+                    }
+                }
+            }
+
+            IUI_BOX(&(iui_box_t){
+                .layout = { .dir = IUI_DIR_ROW, .gap = iui_rem(0.55f), .wrap = true,
+                            .align_y = IUI_CENTER, .w = iui_pct(100.0f) },
+                .role   = IUI_A11Y_ROLE_GROUP, .a11y_label = "Supported AI coding agents",
+            }) {
+                for (uint32_t i = 0u; i < HOME_IGNI_AGENT_COUNT; i++) {
+                    iui_node_t chip = IUI_NODE_NULL;
+                    IUI_BOX(&(iui_box_t){
+                        .layout = { .w = iui_rem(2.15f), .h = iui_rem(2.15f),
+                                    .min_w = iui_rem(2.15f), .min_h = iui_rem(2.15f),
+                                    .no_shrink = true, .align_x = IUI_CENTER, .align_y = IUI_CENTER },
+                        .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_NONE,
+                                    .border_w = 0.0f, .radius_rem = 0.45f },
+                        .role   = IUI_A11Y_ROLE_IMAGE, .a11y_label = k_agents[i],
+                    }) {
+                        chip = iui_builder_parent(ctx);
+                        IUI_BOX(&(iui_box_t){
+                            .layout = { .w = iui_rem(1.22f), .h = iui_rem(1.22f), .no_shrink = true },
+                        }) {
+                            iui_node_t wrap = iui_builder_parent(ctx);
+                            iui_node_set_pointer_events(ctx, wrap, IUI_PE_NONE);
+
+                            iui_layout_in_t vli = iui_layout_in_default();
+                            vli.pos     = IUI_POS_ABSOLUTE;
+                            vli.inset_x = iui_px(0.0f);
+                            vli.inset_y = iui_px(0.0f);
+                            vli.width   = iui_pct(100.0f);
+                            vli.height  = iui_pct(100.0f);
+
+                            iui_node_t va = iui_node_create(ctx, IUI_NODE_VECTOR);
+                            iui_node_append(ctx, wrap, va);
+                            iui_node_set_layout(ctx, va, &vli);
+                            iui_node_set_pointer_events(ctx, va, IUI_PE_NONE);
+                            rt->vec_a[i] = va;
+
+                            if (i == 0u || i == 4u || i == 5u || i == 6u) {
+                                iui_node_t vb = iui_node_create(ctx, IUI_NODE_VECTOR);
+                                iui_node_append(ctx, wrap, vb);
+                                iui_node_set_layout(ctx, vb, &vli);
+                                iui_node_set_pointer_events(ctx, vb, IUI_PE_NONE);
+                                rt->vec_b[i] = vb;
+                            } else {
+                                rt->vec_b[i] = IUI_NODE_NULL;
+                            }
+                        }
+                    }
+                    rt->chips[i] = chip;
+                    if (!iui_node_is_null(chip)) {
+                        home_igni_agent_hover_ud_t *hud =
+                            (home_igni_agent_hover_ud_t *)iui_scope_calloc(ctx, 1u, sizeof(home_igni_agent_hover_ud_t));
+                        if (hud) {
+                            hud->rt  = rt;
+                            hud->idx = (int32_t)i;
+                            iui_node_on(ctx, chip, IUI_EV_POINTER_ENTER, false, home_igni_agent_on_enter_, hud);
+                            iui_node_on(ctx, chip, IUI_EV_POINTER_LEAVE, false, home_igni_agent_on_leave_, hud);
+                        }
+                        if (app && app->tooltips) {
+                            iui_tooltip_attach(app->tooltips, chip, k_agents[i]);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    (void)iui_effect_create(ctx, home_igni_agents_sync_, rt);
 }
 
 #endif /* IGNITE_FLAGSHIP_SITE_VIEW_HOME_H */
