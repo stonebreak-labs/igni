@@ -2,6 +2,7 @@
 #define IGNITE_FLAGSHIP_SITE_SCENE_H
 
 #include "site_state.h"
+#include "site_nocturne.h"
 #include "site_studio_compiler.h"
 #include "site_docs_data.h"
 #include "site_components_data.h"
@@ -70,7 +71,17 @@ static void nav_sync_active_effect(iui_ctx_t *ctx, void *ud) {
 
     if (iui_node_is_alive(ctx, app->topbar_node)) {
         iui_node_set_bg_color(ctx, app->topbar_node,
-                              iui_rgba_a(tok->surface_card, tok->is_dark ? 0.86f : 0.90f));
+                              iui_rgba_a(tok->surface_card, tok->is_dark ? 0.72f : 0.82f));
+    }
+    if (iui_node_is_alive(ctx, app->topbar_nocturne_node)) {
+        float np[8];
+        site_nocturne_pack_params(ctx, app->nocturne_sim_sec, 1.0f, true, np);
+        iui_shader_canvas_set_params(ctx, app->topbar_nocturne_node, np, 8u);
+    }
+    if (iui_node_is_alive(ctx, app->home_nocturne_node)) {
+        float hp[8];
+        site_nocturne_pack_params(ctx, app->nocturne_sim_sec, 1.0f, false, hp);
+        iui_shader_canvas_set_params(ctx, app->home_nocturne_node, hp, 8u);
     }
 
     iui_theme_preset_t active_pr = iui_theme_get_preset(ctx);
@@ -168,6 +179,9 @@ static void site_app_mount_into(iui_ctx_t *ctx, iui_win_t win, iui_node_t mount_
     app->comp_sidebar_sig   = iui_sig_bool(ctx, true);
     app->docs_sidebar_sig   = iui_sig_bool(ctx, true);
     app->theme_popover_open = iui_sig_bool(ctx, false);
+    app->nocturne_shader    = site_nocturne_register(ctx);
+    app->home_nocturne_anim = iui_sig_bool(ctx, true);
+    app->nocturne_sim_sec   = SITE_NOCTURNE_INIT_SEC;
 
     /* Home Inline "Try Pure C11 Live" Playground & Peer Comparison */
     app->home_play_doc       = iui_doc_create(ctx, k_home_play_default_src);
@@ -427,14 +441,32 @@ static void site_app_mount_into(iui_ctx_t *ctx, iui_win_t win, iui_node_t mount_
             .style  = { .bg_tok = IUI_TOK_SURFACE_BASE },
             .role   = IUI_A11Y_ROLE_REGION, .a11y_label = "Ignite UI Flagship Site",
         }) {
-            /* ── Sticky Single-Row Frosted Top Navigation Bar (adapts live 310px..2560px & 100%..200% zoom) ── */
+            /* ── Live Nocturne Topbar Prism Silk Strip tucked directly behind the Carved Crystal Top Bar ── */
+            app->topbar_nocturne_node = IUI_SHADER_CANVAS(&(iui_shader_canvas_spec_t){
+                .shader     = app->nocturne_shader,
+                .position   = IUI_POS_ABSOLUTE,
+                .inset_left = iui_px(0.0f),
+                .inset_top  = iui_px(0.0f),
+                .w          = iui_pct(100.0f),
+                .h          = iui_rem(2.90f),
+                .z_index    = 1,
+                .decorative = true,
+            });
+            {
+                float tp[8];
+                site_nocturne_pack_params(ctx, app->nocturne_sim_sec, 1.0f, true, tp);
+                iui_shader_canvas_set_params(ctx, app->topbar_nocturne_node, tp, 8u);
+            }
+
+            /* ── Sticky Single-Row Carved Thick-Crystal Glass Top Navigation Bar (adapts live 310px..2560px & 100%..200% zoom) ── */
             IUI_BOX(&(iui_box_t){
                 .layout = { .dir = IUI_DIR_ROW, .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER,
                             .gap = iui_rem(0.30f),
                             .pad = iui_pad_xy_rem(0.48f, 0.34f),
                             .w = iui_pct(100.0f), .no_shrink = true },
                 .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_BORDER_SUBTLE,
-                            .border_w = 1.0f, .elev = IUI_ELEV_1, .backdrop_blur = 16.0f, .z_index = 20 },
+                            .border_w = 1.0f, .elev = IUI_ELEV_1, .backdrop_blur = 22.0f,
+                            .glass_crystal = true, .glass_bevel_px = 8.0f, .z_index = 20 },
                 .role   = IUI_A11Y_ROLE_TOOLBAR, .a11y_label = "Primary Navigation",
             }) {
                 app->topbar_node = iui_builder_parent(ctx);

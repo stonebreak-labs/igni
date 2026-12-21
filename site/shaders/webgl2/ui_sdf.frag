@@ -33,6 +33,13 @@ vec3 srgbToLin(vec3 c) {
     return mix(hi, lo, lessThanEqual(c, vec3(0.04045)));
 }
 
+vec3 linToSrgb(vec3 c) {
+    vec3 cl = clamp(c, vec3(0.0), vec3(1.0));
+    vec3 lo = cl * 12.92;
+    vec3 hi = 1.055 * pow(max(cl, vec3(1e-6)), vec3(1.0 / 2.4)) - 0.055;
+    return mix(hi, lo, lessThanEqual(cl, vec3(0.0031308)));
+}
+
 vec3 encodeOut(vec3 srgb_col) {
     return (u_linear_rt != 0) ? srgbToLin(srgb_col) : srgb_col;
 }
@@ -43,6 +50,18 @@ float sdRoundBox4(vec2 p, vec2 b, vec4 radii) {
     r = clamp(r, 0.0, min(b.x, b.y));
     vec2 q = abs(p) - b + vec2(r);
     return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r;
+}
+
+vec2 sdRoundBox4Grad(vec2 p, vec2 b, vec4 radii) {
+    vec2 r2 = (p.x > 0.0) ? vec2(radii.y, radii.z) : vec2(radii.x, radii.w);
+    float r = clamp((p.y > 0.0) ? r2.y : r2.x, 0.0, min(b.x, b.y));
+    vec2 s = vec2(p.x >= 0.0 ? 1.0 : -1.0, p.y >= 0.0 ? 1.0 : -1.0);
+    vec2 q = abs(p) - b + vec2(r);
+    if (q.x > 0.0 || q.y > 0.0) {
+        vec2 g = max(q, vec2(0.0));
+        return s * (g / max(length(g), 1e-5));
+    }
+    return (q.x > q.y) ? vec2(s.x, 0.0) : vec2(0.0, s.y);
 }
 
 vec2 erfVec2(vec2 x) {
@@ -168,11 +187,78 @@ void main() {
 
     if (kind == 3) {
         vec2 vp = max(u_viewport, vec2(1.0));
-        vec2 uv_screen = clamp(vec2(v_frag_px.x / vp.x, 1.0 - v_frag_px.y / vp.y), vec2(0.0), vec2(1.0));
-        vec4 blur_c = texture(u_blur, uv_screen);
         float a = outer_cov * opacity;
         if (a <= 0.001) discard;
-        o_color = vec4(blur_c.rgb * a, a);
+
+        if (params.z < 0.5) {
+            vec2 uv_screen = clamp(vec2(v_frag_px.x / vp.x, 1.0 - v_frag_px.y / vp.y), vec2(0.0), vec2(1.0));
+            vec4 blur_c = texture(u_blur, uv_screen);
+            o_color = vec4(blur_c.rgb * a, a);
+            return;
+        }
+
+        float dist_in = max(-d, 0.0);
+        float min_half = max(min(half_sz.x, half_sz.y), 1.0);
+        float rad_face = min(max(max(radii.x, radii.y), max(radii.z, radii.w)), min_half);
+        float bevel_w = min(min(params.y, max(rad_face * 0.92, 5.0)), min_half * 0.45);
+        float bevel_t = clamp(1.0 - dist_in / max(bevel_w, 1.0), 0.0, 1.0);
+        float bevel_curve = bevel_t * bevel_t * (3.0 - 2.0 * bevel_t);
+
+        vec2 g_edge = sdRoundBox4Grad(p, half_sz, radii);
+        vec2 g_scr = normalize(vec2(
+            xform_mat.x * g_edge.x + xform_mat.y * g_edge.y,
+            xform_mat.z * g_edge.x + xform_mat.w * g_edge.y
+        ) + vec2(1e-5));
+
+        float refr_px = bevel_w * 1.45 * bevel_curve;
+        float disp_px = bevel_w * 0.42 * bevel_curve;
+        vec2 pr_px = v_frag_px - g_scr * (refr_px - disp_px);
+        vec2 pg_px = v_frag_px - g_scr * refr_px;
+        vec2 pb_px = v_frag_px - g_scr * (refr_px + disp_px);
+        vec2 uv_r = clamp(vec2(pr_px.x / vp.x, 1.0 - pr_px.y / vp.y), vec2(0.0), vec2(1.0));
+        vec2 uv_g = clamp(vec2(pg_px.x / vp.x, 1.0 - pg_px.y / vp.y), vec2(0.0), vec2(1.0));
+        vec2 uv_b = clamp(vec2(pb_px.x / vp.x, 1.0 - pb_px.y / vp.y), vec2(0.0), vec2(1.0));
+        vec3 refr_raw = vec3(texture(u_blur, uv_r).r, texture(u_blur, uv_g).g, texture(u_blur, uv_b).b);
+        vec3 refr_rgb = (u_linear_rt != 0) ? refr_raw : srgbToLin(refr_raw);
+
+        bool is_dark = (params.w > 0.5);
+        vec3 tint_lin = srgbToLin(fill_rgba.rgb);
+        float raw_a = fill_rgba.a;
+        float core_a = (raw_a <= 0.001) ? (is_dark ? 0.58 : 0.72)
+                     : ((raw_a >= 0.995) ? (is_dark ? 0.66 : 0.78) : raw_a);
+        float absorb = 0.55 + 0.85 * bevel_curve;
+
+        vec3 c;
+        if (is_dark) {
+            c = refr_rgb * exp(-absorb * vec3(0.16, 0.11, 0.07));
+            float l_in = dot(c, vec3(0.2126, 0.7152, 0.0722));
+            float nd_ceil = mix(0.11, 0.42, bevel_curve);
+            float nd_r = l_in / max(nd_ceil, 1e-4);
+            float nd_scale = 1.0 / sqrt(1.0 + nd_r * nd_r);
+            c *= mix(1.0, nd_scale, 1.0 - bevel_curve * 0.72);
+            c = mix(c, tint_lin, mix(core_a, core_a * 0.28, bevel_curve));
+        } else {
+            c = refr_rgb * exp(-absorb * vec3(0.05, 0.04, 0.03));
+            c = mix(c, tint_lin, mix(core_a, core_a * 0.34, bevel_curve));
+        }
+
+        float env_luma = dot(refr_rgb, vec3(0.2126, 0.7152, 0.0722));
+        vec3 env_chroma = refr_rgb / max(env_luma, 0.03);
+        vec3 spec_tint = mix(clamp(env_chroma, vec3(0.0), vec3(2.2)), vec3(0.92, 0.96, 1.0), 0.35);
+        float lip_dir = 0.55 + 0.45 * clamp(dot(-g_edge, normalize(vec2(-0.35, -0.94))), -0.4, 1.0);
+        float F = 0.04 + 0.96 * pow(bevel_t, 3.2);
+        c *= mix(1.0, 0.78 + 0.34 * lip_dir, bevel_curve * (is_dark ? 0.55 : 0.22));
+        float fres_gain = is_dark ? (0.010 + 0.32 * env_luma) : (0.008 + 0.18 * env_luma);
+        c += spec_tint * (F * bevel_curve * lip_dir * fres_gain);
+
+        float crisp_lip = exp(-dist_in / 1.1);
+        float lip_gain = is_dark ? (0.012 + 0.34 * env_luma) : (0.010 + 0.20 * env_luma);
+        vec3 lip_tint = (border_rgba.a > 0.5)
+                      ? mix(spec_tint, srgbToLin(border_rgba.rgb), 0.22) : spec_tint;
+        c += lip_tint * (crisp_lip * lip_dir * lip_gain);
+
+        vec3 out_rgb = (u_linear_rt != 0) ? max(c, vec3(0.0)) : linToSrgb(max(c, vec3(0.0)));
+        o_color = vec4(out_rgb * a, a);
         return;
     }
 

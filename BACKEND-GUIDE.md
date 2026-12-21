@@ -68,7 +68,7 @@ If `compiled == false`, nothing in `win` is paint- or layout-dirty — skip GPU 
 | `IUI_CMD_TEXT` | Multi-span rich text (`plan->text_arena`, `plan->spans`) with OLED-safe 4-phase horizontal fractional grayscale glyphs (`0.00..0.75 px`). |
 | `IUI_CMD_ICON` / `IUI_CMD_IMAGE` | Crisp vector/atlas icon or image quad (`image_fit`). |
 | `IUI_CMD_VECTOR_PATH` | Pre-tessellated 2D vector triangles from `plan->vec_mesh` (`<= 0.12 px` flatness tolerance), rendered with 4× MSAA. |
-| `IUI_CMD_BACKDROP_BLUR` | Pooled half/quarter-res Dual Kawase frosted backdrop blur pass clipped to rounded rect. |
+| `IUI_CMD_BACKDROP_BLUR` | Pooled half/quarter-res Dual Kawase frosted backdrop blur pass clipped to rounded rect, with optional **Carved Thick-Crystal Glass** (`.glass_crystal`, `.glass_bevel_px`: inward curved-bevel refraction, RGB dispersion, Beer-Lambert depth absorption, and energy-conserving Fresnel lip). |
 | `IUI_CMD_SHADER` | Custom fragment shader quad (`iui_shader_get_desc`) bound with a locked 512-byte (`32 x vec4`) `std140` UBO (`u_rect_px`, `u_clip_rect`, `u_clip_radii`, `u_radii`, `u_time_dpi`, `u_flags`, `u_theme_bg`, `u_theme_accent`, `u_params[24]`), rendered in 4× MSAA linear `RGBA16F` premultiplied `SRC_OVER` in exact Z-order. |
 | `IUI_CMD_CLIP_PUSH` / `IUI_CMD_CLIP_POP` | Hardware scissor + anti-aliased rounded-rect clip stack. |
 | `IUI_CMD_LAYER_PUSH` / `IUI_CMD_LAYER_POP` | Subtree 2D affine transform (`iui_affine2d_t`) + group opacity compositing. |

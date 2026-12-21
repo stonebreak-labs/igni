@@ -110,6 +110,8 @@ iui_node_t iui_build_box(iui_ctx_t *ctx, const iui_box_t *spec) {
     }
     st.elev             = spec->style.elev;
     st.backdrop_blur_px = spec->style.backdrop_blur;
+    st.glass_crystal    = spec->style.glass_crystal;
+    st.glass_bevel_px   = spec->style.glass_bevel_px;
     if (spec->style.opacity > 0.0f) st.opacity = spec->style.opacity;
     st.z_index          = spec->style.z_index;
     if (spec->layout.cursor != IUI_CURSOR_INHERIT) st.cursor = spec->layout.cursor;
@@ -226,6 +228,8 @@ iui_node_t iui_build_card(iui_ctx_t *ctx, const iui_card_t *spec) {
     st.radius           = iui_radii_all(ctx->tokens.rad_lg);
     st.elev             = spec ? spec->elev : IUI_ELEV_1;
     st.backdrop_blur_px = spec ? spec->backdrop_blur : 0.0f;
+    st.glass_crystal    = spec ? spec->glass_crystal : false;
+    st.glass_bevel_px   = spec ? spec->glass_bevel_px : 0.0f;
     iui_node_set_style(ctx, node, &st);
     iui_a11y_set_role(ctx, node, IUI_A11Y_ROLE_REGION);
     if (spec && spec->title) iui_a11y_set_label(ctx, node, spec->title);

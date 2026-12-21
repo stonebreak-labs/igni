@@ -101,6 +101,18 @@ fn sdRoundBox4(p : vec2<f32>, b : vec2<f32>, radii : vec4<f32>) -> f32 {
     return min(max(q.x, q.y), 0.0) + length(max(q, vec2<f32>(0.0, 0.0))) - r;
 }
 
+fn sdRoundBox4Grad(p : vec2<f32>, b : vec2<f32>, radii : vec4<f32>) -> vec2<f32> {
+    let r2 = select(vec2<f32>(radii.x, radii.w), vec2<f32>(radii.y, radii.z), p.x > 0.0);
+    let r = clamp(select(r2.x, r2.y, p.y > 0.0), 0.0, min(b.x, b.y));
+    let s = vec2<f32>(select(-1.0, 1.0, p.x >= 0.0), select(-1.0, 1.0, p.y >= 0.0));
+    let q = abs(p) - b + vec2<f32>(r, r);
+    if (q.x > 0.0 || q.y > 0.0) {
+        let g = max(q, vec2<f32>(0.0, 0.0));
+        return s * (g / max(length(g), 1e-5));
+    }
+    return select(vec2<f32>(0.0, s.y), vec2<f32>(s.x, 0.0), q.x > q.y);
+}
+
 fn erfVec2(x : vec2<f32>) -> vec2<f32> {
     let s = sign(x);
     let a = abs(x);
@@ -219,7 +231,78 @@ fn fs_main(in : VsOut) -> @location(0) vec4<f32> {
     if (kind == 3) {
         let a = outer_cov * opacity;
         if (a <= 0.001) { discard; }
-        return vec4<f32>(blur_s.rgb * a, a);
+        if (q.params.z < 0.5) {
+            return vec4<f32>(blur_s.rgb * a, a);
+        }
+
+        let vp = max(u_pc.viewport, vec2<f32>(1.0, 1.0));
+        let dist_in = max(-d, 0.0);
+        let min_half = max(min(half_sz.x, half_sz.y), 1.0);
+        let rad_face = min(max(max(q.radii.x, q.radii.y), max(q.radii.z, q.radii.w)), min_half);
+        let bevel_w = min(min(q.params.y, max(rad_face * 0.92, 5.0)), min_half * 0.45);
+        let bevel_t = clamp(1.0 - dist_in / max(bevel_w, 1.0), 0.0, 1.0);
+        let bevel_curve = bevel_t * bevel_t * (3.0 - 2.0 * bevel_t);
+
+        let g_edge = sdRoundBox4Grad(p, half_sz, q.radii);
+        let g_scr = normalize(vec2<f32>(
+            q.xform_mat.x * g_edge.x + q.xform_mat.y * g_edge.y,
+            q.xform_mat.z * g_edge.x + q.xform_mat.w * g_edge.y
+        ) + vec2<f32>(1e-5, 1e-5));
+
+        let refr_px = bevel_w * 1.45 * bevel_curve;
+        let disp_px = bevel_w * 0.42 * bevel_curve;
+        let uv_r = clamp((in.v_frag_px - g_scr * (refr_px - disp_px)) / vp, vec2<f32>(0.0), vec2<f32>(1.0));
+        let uv_g = clamp((in.v_frag_px - g_scr * refr_px) / vp, vec2<f32>(0.0), vec2<f32>(1.0));
+        let uv_b = clamp((in.v_frag_px - g_scr * (refr_px + disp_px)) / vp, vec2<f32>(0.0), vec2<f32>(1.0));
+        let refr_rgb = vec3<f32>(
+            textureSampleLevel(u_blur, u_samp, uv_r, 0.0).r,
+            textureSampleLevel(u_blur, u_samp, uv_g, 0.0).g,
+            textureSampleLevel(u_blur, u_samp, uv_b, 0.0).b
+        );
+
+        let is_dark = q.params.w > 0.5;
+        let tint_lin = srgbToLin(q.fill_rgba.rgb);
+        let raw_a = q.fill_rgba.a;
+        var core_a = raw_a;
+        if (raw_a <= 0.001) {
+            core_a = select(0.72, 0.58, is_dark);
+        } else if (raw_a >= 0.995) {
+            core_a = select(0.78, 0.66, is_dark);
+        }
+        let absorb = 0.55 + 0.85 * bevel_curve;
+
+        var c : vec3<f32>;
+        if (is_dark) {
+            c = refr_rgb * exp(-absorb * vec3<f32>(0.16, 0.11, 0.07));
+            let l_in = dot(c, vec3<f32>(0.2126, 0.7152, 0.0722));
+            let nd_ceil = mix(0.11, 0.42, bevel_curve);
+            let nd_r = l_in / max(nd_ceil, 1e-4);
+            let nd_scale = 1.0 / sqrt(1.0 + nd_r * nd_r);
+            c = c * mix(1.0, nd_scale, 1.0 - bevel_curve * 0.72);
+            c = mix(c, tint_lin, mix(core_a, core_a * 0.28, bevel_curve));
+        } else {
+            c = refr_rgb * exp(-absorb * vec3<f32>(0.05, 0.04, 0.03));
+            c = mix(c, tint_lin, mix(core_a, core_a * 0.34, bevel_curve));
+        }
+
+        let env_luma = dot(refr_rgb, vec3<f32>(0.2126, 0.7152, 0.0722));
+        let env_chroma = refr_rgb / max(env_luma, 0.03);
+        let spec_tint = mix(clamp(env_chroma, vec3<f32>(0.0), vec3<f32>(2.2)), vec3<f32>(0.92, 0.96, 1.0), 0.35);
+        let lip_dir = 0.55 + 0.45 * clamp(dot(-g_edge, normalize(vec2<f32>(-0.35, -0.94))), -0.4, 1.0);
+        let F = 0.04 + 0.96 * pow(bevel_t, 3.2);
+        c = c * mix(1.0, 0.78 + 0.34 * lip_dir, bevel_curve * select(0.22, 0.55, is_dark));
+        let fres_gain = select(0.008 + 0.18 * env_luma, 0.010 + 0.32 * env_luma, is_dark);
+        c = c + spec_tint * (F * bevel_curve * lip_dir * fres_gain);
+
+        let crisp_lip = exp(-dist_in / 1.1);
+        let lip_gain = select(0.010 + 0.20 * env_luma, 0.012 + 0.34 * env_luma, is_dark);
+        var lip_tint = spec_tint;
+        if (q.border_rgba.a > 0.5) {
+            lip_tint = mix(spec_tint, srgbToLin(q.border_rgba.rgb), 0.22);
+        }
+        c = c + lip_tint * (crisp_lip * lip_dir * lip_gain);
+
+        return vec4<f32>(max(c, vec3<f32>(0.0)) * a, a);
     }
 
     let bg_kind = i32(q.params.z + 0.5);

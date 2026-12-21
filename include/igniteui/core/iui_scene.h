@@ -231,6 +231,8 @@ typedef struct {
     bool                 has_transform;
     iui_affine2d_t       transform;
     float                backdrop_blur_px;
+    bool                 glass_crystal;
+    float                glass_bevel_px;
 
     int16_t              z_index;
     iui_pointer_events_t pointer_events;
@@ -354,6 +356,7 @@ void               iui_node_set_opacity(iui_ctx_t *ctx, iui_node_t node, float o
 void               iui_node_set_transform(iui_ctx_t *ctx, iui_node_t node, iui_affine2d_t tf);
 void               iui_node_set_shadow(iui_ctx_t *ctx, iui_node_t node, iui_shadow_t shadow);
 void               iui_node_set_backdrop_blur(iui_ctx_t *ctx, iui_node_t node, float blur_px);
+void               iui_node_set_glass_crystal(iui_ctx_t *ctx, iui_node_t node, bool enabled, float bevel_px);
 void               iui_node_set_z_index(iui_ctx_t *ctx, iui_node_t node, int16_t z);
 void               iui_node_set_pointer_events(iui_ctx_t *ctx, iui_node_t node, iui_pointer_events_t pe);
 void               iui_node_set_scroll(iui_ctx_t *ctx, iui_node_t node, float sx, float sy);

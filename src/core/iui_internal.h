@@ -116,6 +116,8 @@ typedef struct {
     bool            has_transform;
     iui_affine2d_t  transform;
     float           backdrop_blur_px;
+    bool            glass_crystal;
+    float           glass_bevel_px;
     bool            use_paint_frac;
     bool            paint_from_bottom;
     float           paint_w_frac;

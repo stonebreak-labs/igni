@@ -387,6 +387,11 @@ typedef struct site_app {
     /* Top Nav Reactive Highlights & Live Theme Preset Switcher */
     iui_node_t          nav_btns[SITE_NAV_COUNT];
     iui_node_t          topbar_node;
+    iui_node_t          topbar_nocturne_node;
+    iui_shader_t        nocturne_shader;
+    iui_sig_t           home_nocturne_anim;
+    iui_node_t          home_nocturne_node;
+    double              nocturne_sim_sec;
     iui_sig_t           theme_popover_open;
     iui_node_t          theme_picker_anchor;
     iui_node_t          theme_preset_rows[4];
@@ -708,64 +713,6 @@ static inline iui_node_t site_build_code_card(iui_ctx_t *ctx, site_app_t *app,
         if (n >= 3u && strcmp(title + n - 3u, ".sh") == 0) lname = "sh";
     }
     return site_build_code_card_lang(ctx, app, title, code, lname);
-}
-
-/* Reactive themed hero gradient + frosted glass binder (100% atomic Dark/Light!) */
-typedef struct {
-    iui_node_t stage;
-    iui_node_t glass;
-    float      angle_deg;
-    bool       radial;
-} site_glass_stage_rt_t;
-
-static void site_glass_stage_free(void *ud) {
-    site_glass_stage_rt_t *rt = (site_glass_stage_rt_t *)ud;
-    if (!rt) return;
-    iui_alloc_t a = iui_alloc_default();
-    iui_mem_free(&a, rt);
-}
-
-static void site_glass_stage_sync(iui_ctx_t *ctx, void *ud) {
-    site_glass_stage_rt_t *rt = (site_glass_stage_rt_t *)ud;
-    (void)iui_sig_get_i32(ctx, iui_theme_signal(ctx));
-    if (!rt) return;
-    const iui_theme_t  *th  = iui_ctx_theme(ctx);
-    const iui_tokens_t *tok = iui_ctx_tokens(ctx);
-    if (!th || !tok) return;
-
-    if (iui_node_is_alive(ctx, rt->stage)) {
-        iui_style_t st = *iui_node_get_style(ctx, rt->stage);
-        st.bg_kind         = rt->radial ? IUI_BG_RADIAL_GRAD : IUI_BG_LINEAR_GRAD;
-        st.grad_angle_deg  = rt->angle_deg;
-        st.grad_stop_count = 3u;
-        if (th->is_dark) {
-            st.grad_stops[0] = (iui_grad_stop_t){ iui_rgba_mix(th->bg_elevated, th->accent, 0.50f), 0.0f };
-            st.grad_stops[1] = (iui_grad_stop_t){ iui_rgba_mix(th->bg_card,     th->purple, 0.45f), 0.52f };
-            st.grad_stops[2] = (iui_grad_stop_t){ iui_rgba_mix(th->bg,          th->green,  0.28f), 1.0f };
-        } else {
-            st.grad_stops[0] = (iui_grad_stop_t){ iui_rgba_mix(th->bg_card, th->accent, 0.24f), 0.0f };
-            st.grad_stops[1] = (iui_grad_stop_t){ iui_rgba_mix(th->bg_card, th->purple, 0.20f), 0.52f };
-            st.grad_stops[2] = (iui_grad_stop_t){ iui_rgba_mix(th->bg_dark, th->green,  0.14f), 1.0f };
-        }
-        iui_node_set_style(ctx, rt->stage, &st);
-    }
-    if (iui_node_is_alive(ctx, rt->glass)) {
-        float alpha = th->is_dark ? 0.80f : 0.86f;
-        iui_node_set_bg_color(ctx, rt->glass, iui_rgba_a(tok->surface_card, alpha));
-    }
-}
-
-static void site_bind_glass_stage(iui_ctx_t *ctx, iui_node_t stage, iui_node_t glass,
-                                  float angle_deg, bool radial) {
-    iui_alloc_t a = iui_alloc_default();
-    site_glass_stage_rt_t *rt = (site_glass_stage_rt_t *)iui_mem_calloc(&a, 1u, sizeof(site_glass_stage_rt_t));
-    if (!rt) return;
-    rt->stage     = stage;
-    rt->glass     = glass;
-    rt->angle_deg = angle_deg;
-    rt->radial    = radial;
-    iui_on_cleanup(ctx, site_glass_stage_free, rt);
-    iui_effect_create(ctx, site_glass_stage_sync, rt);
 }
 
 #endif /* IGNITE_FLAGSHIP_SITE_STATE_H */

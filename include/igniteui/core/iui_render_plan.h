@@ -48,6 +48,8 @@ typedef struct {
 
     /* Blur (for IUI_CMD_BACKDROP_BLUR) */
     float          blur_px;
+    bool           glass_crystal;
+    float          glass_bevel_px;
 
     /* Text (for IUI_CMD_TEXT) */
     uint32_t       text_offset;  /* offset into plan->text_arena */
