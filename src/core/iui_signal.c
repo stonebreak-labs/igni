@@ -531,6 +531,23 @@ static void iui_sig_destroy_idx(iui_ctx_t *ctx, uint32_t idx) {
     if (g->free_count < g->free_cap) g->free_stack[g->free_count++] = idx;
 }
 
+void iui_sig_dispose(iui_ctx_t *ctx, iui_sig_t sig) {
+    uint32_t idx = 0u;
+    if (!iui_sig_resolve(ctx, sig, &idx)) return;
+    uint32_t sidx = ctx->sigs.owner_scope[idx];
+    if (sidx != IUI_INVALID_IDX && sidx < ctx->scopes.count && ctx->scopes.alive[sidx]) {
+        uint32_t *pp = &ctx->scopes.first_sig[sidx];
+        while (*pp != IUI_INVALID_IDX) {
+            if (*pp == idx) {
+                *pp = ctx->sigs.scope_next[idx];
+                break;
+            }
+            pp = &ctx->sigs.scope_next[*pp];
+        }
+    }
+    iui_sig_destroy_idx(ctx, idx);
+}
+
 static void iui_eff_destroy_idx(iui_ctx_t *ctx, uint32_t idx) {
     iui_effs_soa_t *e = &ctx->effs;
     if (!e->alive[idx]) return;
@@ -828,10 +845,15 @@ static void iui_sig_changed(iui_ctx_t *ctx, uint32_t idx) {
 
 static void iui_memo_recompute(iui_ctx_t *ctx, uint32_t idx) {
     iui_sigs_soa_t *g = &ctx->sigs;
+    if (g->state[idx] == IUI_REACT_COMPUTING) return; /* break cyclic memo evaluation safely */
+    g->state[idx] = IUI_REACT_COMPUTING;
     iui_sig_clear_deps(ctx, idx);
     g->depth[idx] = 1u;
 
-    if (!iui_obs_push(ctx, idx)) return;
+    if (!iui_obs_push(ctx, idx)) {
+        g->state[idx] = IUI_REACT_CLEAN;
+        return;
+    }
     uint32_t saved_untrack = ctx->untrack_depth;
     ctx->untrack_depth = 0u;
     bool changed = false;
@@ -902,9 +924,13 @@ static void iui_memo_recompute(iui_ctx_t *ctx, uint32_t idx) {
 
 void iui_memo_ensure_fresh(iui_ctx_t *ctx, uint32_t idx) {
     iui_sigs_soa_t *g = &ctx->sigs;
-    if (!g->alive[idx] || !g->is_memo[idx] || g->state[idx] == IUI_REACT_CLEAN) return;
+    if (!g->alive[idx] || !g->is_memo[idx] ||
+        g->state[idx] == IUI_REACT_CLEAN || g->state[idx] == IUI_REACT_COMPUTING) {
+        return;
+    }
 
     if (g->state[idx] == IUI_REACT_CHECK) {
+        g->state[idx] = IUI_REACT_COMPUTING;
         bool any_changed = false;
         for (uint32_t i = 0; i < g->deps[idx].count; i++) {
             iui_dep_edge_t edge = g->deps[idx].data[i];
@@ -913,7 +939,8 @@ void iui_memo_ensure_fresh(iui_ctx_t *ctx, uint32_t idx) {
                 any_changed = true;
                 break;
             }
-            if (g->is_memo[dep_idx] && g->state[dep_idx] != IUI_REACT_CLEAN) {
+            if (g->is_memo[dep_idx] && g->state[dep_idx] != IUI_REACT_CLEAN &&
+                g->state[dep_idx] != IUI_REACT_COMPUTING) {
                 iui_memo_ensure_fresh(ctx, dep_idx);
             }
             if (g->version[dep_idx] != edge.seen_ver) {
@@ -2021,10 +2048,15 @@ void iui_virtual_list_sync(iui_ctx_t *ctx, iui_virtual_list_t *vl) {
 
     uint32_t first = 0u, last = 0u;
     if (total > 0u) {
-        uint32_t raw_first = (uint32_t)floorf(scroll_y / row_h);
-        uint32_t raw_last  = (uint32_t)ceilf((scroll_y + view_h) / row_h);
+        float sy_pos    = (isfinite(scroll_y) && scroll_y > 0.0f) ? scroll_y : 0.0f;
+        float rf        = floorf(sy_pos / row_h);
+        float rl        = ceilf((sy_pos + view_h) / row_h);
+        uint32_t raw_first = (isfinite(rf) && rf > 0.0f) ? (rf >= (float)total ? total - 1u : (uint32_t)rf) : 0u;
+        uint32_t raw_last  = (isfinite(rl) && rl > 0.0f) ? (rl >= (float)total ? total - 1u : (uint32_t)rl) : 0u;
         first = raw_first > vl->overscan ? (raw_first - vl->overscan) : 0u;
-        last  = raw_last + vl->overscan;
+        last  = (raw_last <= total - 1u - vl->overscan && total > vl->overscan)
+              ? (raw_last + vl->overscan)
+              : (total - 1u);
         if (last >= total) last = total - 1u;
         if (first > last) first = last;
     }

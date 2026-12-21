@@ -31,19 +31,20 @@ fn hash12(p: vec2<f32>) -> f32 {
   return fract((p3.x + p3.y) * p3.z);
 }
 
-fn grad2(p: vec2<f32>) -> vec2<f32> {
-  let a = hash12(p) * 6.2831853;
-  return vec2<f32>(cos(a), sin(a));
+fn hash22(p: vec2<f32>) -> vec2<f32> {
+  var p3 = fract(vec3<f32>(p.x, p.y, p.x) * vec3<f32>(0.1031, 0.1030, 0.0973));
+  p3 = p3 + vec3<f32>(dot(p3, vec3<f32>(p3.y, p3.z, p3.x) + vec3<f32>(33.33)));
+  return fract((vec2<f32>(p3.x, p3.x) + vec2<f32>(p3.y, p3.z)) * vec2<f32>(p3.z, p3.y)) * 2.0 - vec2<f32>(1.0);
 }
 
 fn gnoise(p: vec2<f32>) -> f32 {
   let i = floor(p);
   let f = p - i;
   let u = f * f * f * (f * (f * 6.0 - vec2<f32>(15.0)) + vec2<f32>(10.0));
-  let n00 = dot(grad2(i + vec2<f32>(0.0, 0.0)), f - vec2<f32>(0.0, 0.0));
-  let n10 = dot(grad2(i + vec2<f32>(1.0, 0.0)), f - vec2<f32>(1.0, 0.0));
-  let n01 = dot(grad2(i + vec2<f32>(0.0, 1.0)), f - vec2<f32>(0.0, 1.0));
-  let n11 = dot(grad2(i + vec2<f32>(1.0, 1.0)), f - vec2<f32>(1.0, 1.0));
+  let n00 = dot(hash22(i + vec2<f32>(0.0, 0.0)), f - vec2<f32>(0.0, 0.0));
+  let n10 = dot(hash22(i + vec2<f32>(1.0, 0.0)), f - vec2<f32>(1.0, 0.0));
+  let n01 = dot(hash22(i + vec2<f32>(0.0, 1.0)), f - vec2<f32>(0.0, 1.0));
+  let n11 = dot(hash22(i + vec2<f32>(1.0, 1.0)), f - vec2<f32>(1.0, 1.0));
   return mix(mix(n00, n10, u.x), mix(n01, n11, u.x), u.y);
 }
 

@@ -581,8 +581,25 @@ class GlyphAtlas {
     this.dirty = true;
     this.dirtyY0 = 0;
     this.dirtyY1 = 4;
+    this.overflowedThisFrame = false;
     this.cache = new Map();
     this.measureCache = new Map();
+  }
+
+  beginFrame() {
+    this.overflowedThisFrame = false;
+    if (this.penY > ATLAS_H - 128) {
+      this.ctx.clearRect(0, 0, ATLAS_W, ATLAS_H);
+      this.cache.clear();
+      this.penX = 2;
+      this.penY = 2;
+      this.rowH = 0;
+      this.dirtyY0 = 0;
+      this.dirtyY1 = ATLAS_H;
+      this.dirty = true;
+      return true;
+    }
+    return false;
   }
 
   measureRun(slot, logicalPx, scale, str) {
@@ -625,6 +642,7 @@ class GlyphAtlas {
       this.rowH = 0;
       this.dirtyY0 = 0;
       this.dirtyY1 = ATLAS_H;
+      this.overflowedThisFrame = true;
     }
 
     const x = this.penX;
@@ -695,7 +713,7 @@ async function createWebGPURenderer(canvas, baseUrl, skipProbe = false, gpuTierO
   );
   const detectedGpuTier = isFallbackAdapter ? 0 : 2;
   let gpuTier = (gpuTierOverride !== null) ? gpuTierOverride : detectedGpuTier;
-  const sceneSampleCount = (gpuTier >= 2) ? 4 : 1;
+  let sceneSampleCount = (gpuTier >= 2) ? 4 : 1;
   let device = null;
   try { device = await adapter.requestDevice(); } catch { return null; }
   const swapFormat = navigator.gpu.getPreferredCanvasFormat();
@@ -785,31 +803,41 @@ async function createWebGPURenderer(canvas, baseUrl, skipProbe = false, gpuTierO
   };
   const sceneFormat = "rgba16float";
 
-  const sdfPipe = device.createRenderPipeline({
-    layout: "auto",
-    vertex: { module: sdfMod, entryPoint: "vs_main" },
-    fragment: { module: sdfMod, entryPoint: "fs_main", targets: [{ format: sceneFormat, blend: premulBlend }] },
-    primitive: { topology: "triangle-list" },
-    multisample: { count: sceneSampleCount },
-  });
+  let sdfPipe = null;
+  let vecPipe = null;
+  const vecBGCache = new Array(512).fill(null);
 
-  const vecPipe = device.createRenderPipeline({
-    layout: "auto",
-    vertex: {
-      module: vecMod,
-      entryPoint: "vs_main",
-      buffers: [{
-        arrayStride: 24,
-        attributes: [
-          { shaderLocation: 0, offset: 0, format: "float32x2" },
-          { shaderLocation: 1, offset: 8, format: "float32x4" },
-        ],
-      }],
-    },
-    fragment: { module: vecMod, entryPoint: "fs_main", targets: [{ format: sceneFormat, blend: premulBlend }] },
-    primitive: { topology: "triangle-list" },
-    multisample: { count: sceneSampleCount },
-  });
+  function buildScenePipelines(samples) {
+    sceneSampleCount = samples;
+    sdfPipe = device.createRenderPipeline({
+      layout: "auto",
+      vertex: { module: sdfMod, entryPoint: "vs_main" },
+      fragment: { module: sdfMod, entryPoint: "fs_main", targets: [{ format: sceneFormat, blend: premulBlend }] },
+      primitive: { topology: "triangle-list" },
+      multisample: { count: sceneSampleCount },
+    });
+
+    vecPipe = device.createRenderPipeline({
+      layout: "auto",
+      vertex: {
+        module: vecMod,
+        entryPoint: "vs_main",
+        buffers: [{
+          arrayStride: 24,
+          attributes: [
+            { shaderLocation: 0, offset: 0, format: "float32x2" },
+            { shaderLocation: 1, offset: 8, format: "float32x4" },
+          ],
+        }],
+      },
+      fragment: { module: vecMod, entryPoint: "fs_main", targets: [{ format: sceneFormat, blend: premulBlend }] },
+      primitive: { topology: "triangle-list" },
+      multisample: { count: sceneSampleCount },
+    });
+    vecBGCache.fill(null);
+  }
+
+  buildScenePipelines(sceneSampleCount);
 
   const blurPipe = device.createRenderPipeline({
     layout: "auto",
@@ -941,6 +969,7 @@ struct IuiShaderOut {
     format: "rgba8unorm",
     usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT,
   });
+  const atlasView = atlasTex.createView();
   const sampler = device.createSampler({ magFilter: "linear", minFilter: "linear" });
 
   const maxTexDim = Math.min(8192, (device.limits && device.limits.maxTextureDimension2D) || 8192);
@@ -949,6 +978,54 @@ struct IuiShaderOut {
   let sceneMsaaTex = null, sceneTex = null, halfTex = null, quarterTex = null;
   let sceneMsaaView = null, sceneView = null, halfView = null, quarterView = null;
   let sdfBG = null;
+  let presentBG = null;
+  const blurBGCache = new Map();
+  const shaderBGCache = new Map();
+
+  function getVecBG(slotIdx) {
+    let bg = vecBGCache[slotIdx];
+    if (!bg) {
+      bg = device.createBindGroup({
+        layout: vecPipe.getBindGroupLayout(0),
+        entries: [{ binding: 0, resource: { buffer: vecUniPool, offset: slotIdx * 256, size: 64 } }],
+      });
+      vecBGCache[slotIdx] = bg;
+    }
+    return bg;
+  }
+
+  function getShaderBG(uboSlot, pcSlot) {
+    const key = (uboSlot << 8) | pcSlot;
+    let bg = shaderBGCache.get(key);
+    if (!bg) {
+      bg = device.createBindGroup({
+        layout: shaderBGL,
+        entries: [
+          { binding: 0, resource: { buffer: shaderUboPool, offset: uboSlot * 512, size: 512 } },
+          { binding: 1, resource: { buffer: shaderPcPool,  offset: pcSlot * 256,  size: 48  } },
+        ],
+      });
+      shaderBGCache.set(key, bg);
+    }
+    return bg;
+  }
+
+  function getBlurBG(slotIdx, srcTag, srcView) {
+    const key = `${slotIdx}:${srcTag}`;
+    let bg = blurBGCache.get(key);
+    if (!bg) {
+      bg = device.createBindGroup({
+        layout: blurPipe.getBindGroupLayout(0),
+        entries: [
+          { binding: 0, resource: { buffer: blurUniPool, offset: slotIdx * 256, size: 32 } },
+          { binding: 1, resource: srcView },
+          { binding: 2, resource: sampler },
+        ],
+      });
+      blurBGCache.set(key, bg);
+    }
+    return bg;
+  }
 
   function ensureTargets(w, h, allowShrink) {
     const cw = Math.max(1, Math.min(maxTexDim, w));
@@ -962,6 +1039,7 @@ struct IuiShaderOut {
     if (sceneTex) sceneTex.destroy();
     if (halfTex) halfTex.destroy();
     if (quarterTex) quarterTex.destroy();
+    blurBGCache.clear();
     allocW = needW; allocH = needH;
     allocHW = Math.max(1, Math.floor(allocW / 2)); allocHH = Math.max(1, Math.floor(allocH / 2));
     allocQW = Math.max(1, Math.floor(allocHW / 2)); allocQH = Math.max(1, Math.floor(allocHH / 2));
@@ -984,9 +1062,17 @@ struct IuiShaderOut {
       entries: [
         { binding: 0, resource: { buffer: sdfUniBuf } },
         { binding: 1, resource: { buffer: quadBuf } },
-        { binding: 2, resource: atlasTex.createView() },
+        { binding: 2, resource: atlasView },
         { binding: 3, resource: halfView },
         { binding: 4, resource: sampler },
+      ],
+    });
+    presentBG = device.createBindGroup({
+      layout: presentPipe.getBindGroupLayout(0),
+      entries: [
+        { binding: 0, resource: { buffer: blurUniPool, offset: 127 * 256, size: 32 } },
+        { binding: 1, resource: sceneView },
+        { binding: 2, resource: sampler },
       ],
     });
   }
@@ -1000,7 +1086,21 @@ struct IuiShaderOut {
     maxTexDim,
     detectedGpuTier,
     get gpuTier() { return gpuTier; },
-    setGpuTier(t) { gpuTier = t; },
+    setGpuTier(t) {
+      gpuTier = t;
+      const wantSamples = (gpuTier >= 2) ? 4 : 1;
+      if (wantSamples !== sceneSampleCount) {
+        buildScenePipelines(wantSamples);
+        shaderPipes.clear();
+        if (sceneMsaaTex) { sceneMsaaTex.destroy(); sceneMsaaTex = null; sceneMsaaView = null; }
+        if (sceneTex) { sceneTex.destroy(); sceneTex = null; }
+        if (halfTex) { halfTex.destroy(); halfTex = null; }
+        if (quarterTex) { quarterTex.destroy(); quarterTex = null; }
+        allocW = 0; allocH = 0;
+        sdfBG = null; presentBG = null;
+        blurBGCache.clear();
+      }
+    },
     isGpuBusy() {
       return !deviceLost && inFlight >= 2;
     },
@@ -1065,15 +1165,7 @@ struct IuiShaderOut {
         return slotIdx * 256;
       };
 
-      const runBlurPass = (pipe, dstView, dstW, dstH, srcView, uOff) => {
-        const bg = device.createBindGroup({
-          layout: pipe.getBindGroupLayout(0),
-          entries: [
-            { binding: 0, resource: { buffer: blurUniPool, offset: uOff, size: 32 } },
-            { binding: 1, resource: srcView },
-            { binding: 2, resource: sampler },
-          ],
-        });
+      const runBlurPass = (pipe, dstView, dstW, dstH, bg) => {
         const bp = enc.beginRenderPass({
           colorAttachments: [{ view: dstView, loadOp: "clear", storeOp: "store", clearValue: { r: 0, g: 0, b: 0, a: 0 } }],
         });
@@ -1085,12 +1177,19 @@ struct IuiShaderOut {
         bp.end();
       };
 
-      const beginScenePass = (loadOp) => {
+      let lastBlurIdx = -1;
+      if (gpuTier >= 2) {
+        for (let i = 0; i < opsCount; i++) {
+          if (opView.getUint32(i * OP_BYTES, true) === 2) lastBlurIdx = i;
+        }
+      }
+
+      const beginScenePass = (loadOp, isFinal) => {
         const attachment = sceneMsaaView ? {
           view: sceneMsaaView,
           resolveTarget: sceneView,
           loadOp,
-          storeOp: "store",
+          storeOp: isFinal ? "discard" : "store",
           clearValue: { r: srgbToLin(clearRgba[0]), g: srgbToLin(clearRgba[1]), b: srgbToLin(clearRgba[2]), a: 1.0 },
         } : {
           view: sceneView,
@@ -1104,7 +1203,8 @@ struct IuiShaderOut {
         return p;
       };
 
-      let pass = beginScenePass("clear");
+      let pass = beginScenePass("clear", lastBlurIdx < 0);
+      let drewSinceBlur = true;
 
       for (let i = 0; i < opsCount; i++) {
         const base = i * OP_BYTES;
@@ -1117,54 +1217,52 @@ struct IuiShaderOut {
           pass.setPipeline(sdfPipe);
           pass.setBindGroup(0, sdfBG);
           pass.draw(6, count, 0, first);
+          drewSinceBlur = true;
         } else if (kind === 1 && count > 0 && first + count <= safeIdx && vecSlot < 512) {
-          const uOff = (vecSlot++) * 256;
+          const curSlot = vecSlot++;
           const pcFloats = new Float32Array(mem.buffer, opsPtr + base + 16, 16);
-          device.queue.writeBuffer(vecUniPool, uOff, pcFloats);
-          const vbg = device.createBindGroup({
-            layout: vecPipe.getBindGroupLayout(0),
-            entries: [{ binding: 0, resource: { buffer: vecUniPool, offset: uOff, size: 64 } }],
-          });
+          device.queue.writeBuffer(vecUniPool, curSlot * 256, pcFloats);
           pass.setPipeline(vecPipe);
-          pass.setBindGroup(0, vbg);
+          pass.setBindGroup(0, getVecBG(curSlot));
           pass.setVertexBuffer(0, vecVtxBuf);
           pass.setIndexBuffer(vecIdxBuf, "uint32");
           pass.drawIndexed(count, 1, first, 0, 0);
+          drewSinceBlur = true;
         } else if (kind === 2 && gpuTier >= 2 && blurSlot + 3 <= 127) {
+          if (!drewSinceBlur) continue;
           pass.end();
           const rad = Math.min(3.0, Math.max(0.75, blurPx / 10.0));
-          runBlurPass(blurPipe, halfView,    hw, hh, sceneView,   writeBlurSlot(blurSlot++, 1 / allocW,  1 / allocH,  rad,        0, sceneUvX, sceneUvY));
-          runBlurPass(blurPipe, quarterView, qw, qh, halfView,    writeBlurSlot(blurSlot++, 1 / allocHW, 1 / allocHH, rad * 1.15, 0, halfUvX,  halfUvY));
-          runBlurPass(blurPipe, halfView,    hw, hh, quarterView, writeBlurSlot(blurSlot++, 1 / allocQW, 1 / allocQH, rad * 1.25, 1, qtrUvX,   qtrUvY));
-          pass = beginScenePass("load");
+          const s0 = blurSlot++, s1 = blurSlot++, s2 = blurSlot++;
+          writeBlurSlot(s0, 1 / allocW,  1 / allocH,  rad,        0, sceneUvX, sceneUvY);
+          writeBlurSlot(s1, 1 / allocHW, 1 / allocHH, rad * 1.15, 0, halfUvX,  halfUvY);
+          writeBlurSlot(s2, 1 / allocQW, 1 / allocQH, rad * 1.25, 1, qtrUvX,   qtrUvY);
+          runBlurPass(blurPipe, halfView,    hw, hh, getBlurBG(s0, "scene",   sceneView));
+          runBlurPass(blurPipe, quarterView, qw, qh, getBlurBG(s1, "half",    halfView));
+          runBlurPass(blurPipe, halfView,    hw, hh, getBlurBG(s2, "quarter", quarterView));
+          pass = beginScenePass("load", i >= lastBlurIdx);
+          drewSinceBlur = false;
         } else if (kind === 3 && count > 0 && first < 128 && shaderSlot < 128) {
           const sp = getShaderPipe(count, shaderCtx);
           if (sp) {
-            const pcOff = (shaderSlot++) * 256;
+            const curShSlot = shaderSlot++;
             const pcBuf = new Float32Array(12);
             const rawOp = new Float32Array(mem.buffer, opsPtr + base + 16, 16);
             pcBuf[0] = rawOp[0]; pcBuf[1] = rawOp[1]; pcBuf[2] = rawOp[2]; pcBuf[3] = rawOp[3];
             pcBuf[4] = rawOp[8]; pcBuf[5] = rawOp[9]; pcBuf[6] = rawOp[10]; pcBuf[7] = rawOp[11];
             pcBuf[8] = rawOp[12]; pcBuf[9] = rawOp[13]; pcBuf[10] = rawOp[14]; pcBuf[11] = rawOp[15];
-            device.queue.writeBuffer(shaderPcPool, pcOff, pcBuf);
-            const sbg = device.createBindGroup({
-              layout: shaderBGL,
-              entries: [
-                { binding: 0, resource: { buffer: shaderUboPool, offset: first * 512, size: 512 } },
-                { binding: 1, resource: { buffer: shaderPcPool,  offset: pcOff,       size: 48  } },
-              ],
-            });
+            device.queue.writeBuffer(shaderPcPool, curShSlot * 256, pcBuf);
             pass.setPipeline(sp);
-            pass.setBindGroup(0, sbg);
+            pass.setBindGroup(0, getShaderBG(first, curShSlot));
             pass.draw(6, 1, 0, 0);
+            drewSinceBlur = true;
           }
         }
       }
       pass.end();
 
       // Single final Present pass (always uses reserved slot 127): linear RGBA16F -> sRGB OETF + Blue-Noise Dither
-      runBlurPass(presentPipe, swapTex.createView(), drawW, drawH, sceneView,
-                  writeBlurSlot(127, 1 / allocW, 1 / allocH, 1.0, 2, sceneUvX, sceneUvY));
+      writeBlurSlot(127, 1 / allocW, 1 / allocH, 1.0, 2, sceneUvX, sceneUvY);
+      runBlurPass(presentPipe, swapTex.createView(), drawW, drawH, presentBG);
 
       device.queue.submit([enc.finish()]);
       inFlight++;
@@ -1621,6 +1719,7 @@ void main() {
       gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
 
       const opView = new DataView(mem.buffer, opsPtr, opsCount * OP_BYTES);
+      let glDrewSinceBlur = true;
       for (let i = 0; i < opsCount; i++) {
         const base = i * OP_BYTES;
         const kind   = opView.getUint32(base + 0, true);
@@ -1642,6 +1741,7 @@ void main() {
           gl.uniform1i(uSdfLn, linearRt);
           gl.bindVertexArray(emptyVao);
           gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, count);
+          glDrewSinceBlur = true;
         } else if (kind === 1 && count > 0) {
           const pc = new Float32Array(mem.buffer, opsPtr + base + 16, 16);
           gl.useProgram(vecProg);
@@ -1652,7 +1752,9 @@ void main() {
           gl.uniform1i(uVecLn, linearRt);
           gl.bindVertexArray(vecVao);
           gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_INT, first * 4);
+          glDrewSinceBlur = true;
         } else if (kind === 2 && gpuTier >= 2) {
+          if (!glDrewSinceBlur) continue;
           resolveMsaa(drawW, drawH);
           const rad = Math.min(3.0, Math.max(0.75, blurPx / 10.0));
           runBlur(halfRT.fbo,    hw, hh, sceneRT.tex,   sceneRT.w,   sceneRT.h,   sceneUvX, sceneUvY, rad, 0);
@@ -1662,6 +1764,7 @@ void main() {
           gl.viewport(0, 0, drawW, drawH);
           gl.enable(gl.BLEND);
           gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+          glDrewSinceBlur = false;
         } else if (kind === 3 && count > 0 && shaderCtx && shaderCtx.uboPtr && first < shaderCtx.uboCount) {
           const sp = getGlShaderProg(count, shaderCtx);
           if (sp) {
@@ -1675,6 +1778,7 @@ void main() {
             if (sp.uLn  !== null) gl.uniform1i(sp.uLn, linearRt);
             gl.bindVertexArray(emptyVao);
             gl.drawArrays(gl.TRIANGLES, 0, 6);
+            glDrewSinceBlur = true;
           }
         }
       }
@@ -2060,7 +2164,15 @@ export async function mountIgniteUI(canvas, opts = {}) {
     frameCount++;
     if (window.__ignite) window.__ignite.frameCount = frameCount;
     const stepNow = Math.max(now, performance.now());
-    const anim = wasm.iui_wasm_step_frame(stepNow);
+    if (atlas.beginFrame() && wasm.iui_wasm_force_redraw) {
+      wasm.iui_wasm_force_redraw();
+    }
+    let anim = wasm.iui_wasm_step_frame(stepNow);
+    if (atlas.overflowedThisFrame && wasm.iui_wasm_force_redraw) {
+      atlas.overflowedThisFrame = false;
+      wasm.iui_wasm_force_redraw();
+      anim = wasm.iui_wasm_step_frame(stepNow) || anim;
+    }
     const clearPtr = wasm.iui_wasm_clear_rgba_ptr();
     const clearRgba = new Float32Array(mem.buffer, clearPtr, 4);
 

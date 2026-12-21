@@ -84,6 +84,7 @@ typedef struct {
     bool           headless;
     bool           swap_transfer_src;
     bool           swapchain_out_of_date;
+    bool           minimized;
     VkSurfaceKHR   surface;
     VkSwapchainKHR swapchain;
     VkFormat       present_fmt;
@@ -150,6 +151,8 @@ typedef struct iui_vk {
     VkSampleCountFlagBits scene_samples;
     VkRenderPass          rp_scene_clear;
     VkRenderPass          rp_scene_load;
+    VkRenderPass          rp_scene_clear_final;
+    VkRenderPass          rp_scene_load_final;
     VkRenderPass          rp_blur;
     VkRenderPass          rp_present_swap;
     VkRenderPass          rp_present_off;

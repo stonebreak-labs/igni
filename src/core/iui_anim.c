@@ -155,9 +155,16 @@ static uint32_t iui_anim_find_or_alloc(iui_ctx_t *ctx, iui_node_t node, iui_sig_
     return idx;
 }
 
+static void iui_sanitize_spring_cfg(iui_spring_cfg_t *c) {
+    if (!isfinite(c->mass) || c->mass <= 1e-4f)           c->mass      = 1.0f;
+    if (!isfinite(c->stiffness) || c->stiffness <= 1e-4f) c->stiffness = 260.0f;
+    if (!isfinite(c->damping) || c->damping <= 1e-4f)     c->damping   = 24.0f;
+    if (!isfinite(c->epsilon) || c->epsilon <= 1e-6f)     c->epsilon   = 0.001f;
+}
+
 iui_anim_t iui_spring_node(iui_ctx_t *ctx, iui_node_t node, iui_anim_prop_t prop,
                            float target, iui_spring_cfg_t cfg) {
-    if (!ctx || !iui_node_is_alive(ctx, node)) return IUI_ANIM_NULL;
+    if (!ctx || !iui_node_is_alive(ctx, node) || !isfinite(target)) return IUI_ANIM_NULL;
     if (ctx->calm_motion) {
         iui_write_node_prop(ctx, node, prop, target);
         return IUI_ANIM_NULL;
@@ -172,20 +179,20 @@ iui_anim_t iui_spring_node(iui_ctx_t *ctx, iui_node_t node, iui_anim_prop_t prop
     m->node[idx]       = node;
     m->sig[idx]        = IUI_SIG_NULL;
     if (!reused) {
-        m->val[idx] = iui_read_node_prop(ctx, node, prop);
+        float cur = iui_read_node_prop(ctx, node, prop);
+        m->val[idx] = isfinite(cur) ? cur : target;
         m->vel[idx] = 0.0f;
     }
     m->target_val[idx] = target;
     m->cfg[idx]        = cfg;
-    if (m->cfg[idx].mass <= 0.0f)    m->cfg[idx].mass = 1.0f;
-    if (m->cfg[idx].epsilon <= 0.0f) m->cfg[idx].epsilon = 0.001f;
+    iui_sanitize_spring_cfg(&m->cfg[idx]);
 
     iui_anim_t h = { iui_handle_make(idx, m->generation[idx]) };
     return h;
 }
 
 iui_anim_t iui_spring_sig_f32(iui_ctx_t *ctx, iui_sig_t sig, float target, iui_spring_cfg_t cfg) {
-    if (!ctx || !iui_sig_is_alive(ctx, sig)) return IUI_ANIM_NULL;
+    if (!ctx || !iui_sig_is_alive(ctx, sig) || !isfinite(target)) return IUI_ANIM_NULL;
     if (ctx->calm_motion) {
         iui_sig_set_f32(ctx, sig, target);
         return IUI_ANIM_NULL;
@@ -201,14 +208,14 @@ iui_anim_t iui_spring_sig_f32(iui_ctx_t *ctx, iui_sig_t sig, float target, iui_s
     m->sig[idx]        = sig;
     if (!reused) {
         iui_untrack_begin(ctx);
-        m->val[idx] = iui_sig_get_f32(ctx, sig);
+        float cur = iui_sig_get_f32(ctx, sig);
         iui_untrack_end(ctx);
+        m->val[idx] = isfinite(cur) ? cur : target;
         m->vel[idx] = 0.0f;
     }
     m->target_val[idx] = target;
     m->cfg[idx]        = cfg;
-    if (m->cfg[idx].mass <= 0.0f)    m->cfg[idx].mass = 1.0f;
-    if (m->cfg[idx].epsilon <= 0.0f) m->cfg[idx].epsilon = 0.001f;
+    iui_sanitize_spring_cfg(&m->cfg[idx]);
 
     iui_anim_t h = { iui_handle_make(idx, m->generation[idx]) };
     return h;
@@ -216,8 +223,8 @@ iui_anim_t iui_spring_sig_f32(iui_ctx_t *ctx, iui_sig_t sig, float target, iui_s
 
 iui_anim_t iui_transition_node(iui_ctx_t *ctx, iui_node_t node, iui_anim_prop_t prop,
                                float target, float duration_sec, iui_ease_t ease) {
-    if (!ctx || !iui_node_is_alive(ctx, node)) return IUI_ANIM_NULL;
-    if (ctx->calm_motion || duration_sec <= 0.001f) {
+    if (!ctx || !iui_node_is_alive(ctx, node) || !isfinite(target)) return IUI_ANIM_NULL;
+    if (ctx->calm_motion || !isfinite(duration_sec) || duration_sec <= 0.001f) {
         iui_write_node_prop(ctx, node, prop, target);
         return IUI_ANIM_NULL;
     }
@@ -343,10 +350,16 @@ bool iui_anim_tick(iui_ctx_t *ctx, float dt_sec) {
                     float f = -cfg.stiffness * (x - tgt) - cfg.damping * v;
                     v += (f / cfg.mass) * h;
                     x += v * h;
+                    if (!isfinite(x) || !isfinite(v)) {
+                        x = isfinite(tgt) ? tgt : 0.0f;
+                        v = 0.0f;
+                        done = true;
+                        break;
+                    }
                     rem -= h;
                 }
-                if (fabsf(x - tgt) <= cfg.epsilon && fabsf(v) <= cfg.epsilon) {
-                    x = tgt;
+                if (done || (fabsf(x - tgt) <= cfg.epsilon && fabsf(v) <= cfg.epsilon)) {
+                    x = isfinite(tgt) ? tgt : 0.0f;
                     v = 0.0f;
                     done = true;
                 }

@@ -70,6 +70,9 @@ typedef struct {
     float    xform_t[4];
 } wasm_draw_op_t;
 
+_Static_assert(sizeof(wasm_gpu_quad_t) == 256u, "wasm_gpu_quad_t must match QUAD_BYTES=256 in site/ignite_host.js");
+_Static_assert(sizeof(wasm_draw_op_t) == 80u, "wasm_draw_op_t must match OP_BYTES=80 in site/ignite_host.js");
+
 typedef struct {
     bool              active;
     bool              is_popup;
@@ -112,7 +115,9 @@ static iui_wasm_app_t  g_app_desc;
 static bool            g_app_registered = false;
 static iui_ctx_t      *g_ctx = NULL;
 static iui_win_t       g_primary_win = { 0u };
+static iui_win_t       g_focused_win = { 0u };
 static wasm_win_slot_t g_wins[WASM_MAX_WINS];
+static bool            g_force_redraw = true;
 static float           g_vp_w = 1280.0f;
 static float           g_vp_h = 800.0f;
 static float           g_dpi  = 1.0f;
@@ -299,6 +304,21 @@ static wasm_win_slot_t *find_wasm_win(iui_win_t h) {
     return NULL;
 }
 
+static iui_win_t wasm_active_input_win(void) {
+    if (!iui_win_is_null(g_focused_win) && find_wasm_win(g_focused_win) != NULL) {
+        return g_focused_win;
+    }
+    return g_primary_win;
+}
+
+static uint32_t wasm_count_active_wins(void) {
+    uint32_t n = 0u;
+    for (uint32_t i = 0u; i < WASM_MAX_WINS; i++) {
+        if (g_wins[i].active) n++;
+    }
+    return n;
+}
+
 static uint64_t wasm_now_ms(void *ud) {
     (void)ud;
     return (uint64_t)iui_wasm_js_now_ms();
@@ -327,6 +347,8 @@ static bool wasm_win_create(void *ud, iui_win_t win, const char *title, float w,
                 if (g_wins[i].offset_y < 16.0f) g_wins[i].offset_y = 16.0f;
             }
             iui_render_plan_init(&g_wins[i].plan, iui_alloc_default());
+            g_focused_win = win;
+            g_force_redraw = true;
             return true;
         }
     }
@@ -360,6 +382,8 @@ static bool wasm_popup_create(void *ud, iui_win_t win, iui_win_t parent_win,
             g_wins[i].offset_x = floorf(px);
             g_wins[i].offset_y = floorf(py);
             iui_render_plan_init(&g_wins[i].plan, iui_alloc_default());
+            g_focused_win = win;
+            g_force_redraw = true;
             return true;
         }
     }
@@ -372,6 +396,16 @@ static void wasm_win_destroy(void *ud, iui_win_t win) {
     if (!s) return;
     iui_render_plan_free(&s->plan);
     memset(s, 0, sizeof(*s));
+    g_force_redraw = true;
+    if (iui_win_eq(g_focused_win, win)) {
+        g_focused_win = g_primary_win;
+        for (int i = (int)WASM_MAX_WINS - 1; i >= 0; i--) {
+            if (g_wins[i].active && !iui_win_eq(g_wins[i].handle, g_primary_win)) {
+                g_focused_win = g_wins[i].handle;
+                break;
+            }
+        }
+    }
 }
 
 static void wasm_win_set_title(void *ud, iui_win_t win, const char *title) {
@@ -928,7 +962,68 @@ static void wasm_emit_text(const iui_render_plan_t *plan, const iui_render_cmd_t
     }
 }
 
-static void wasm_flatten_win(const wasm_win_slot_t *ws, float phys_w, float phys_h, float scale, bool is_dark) {
+typedef struct {
+    float    x0, y0, x1, y1;
+    uint32_t shadow_node_raw;
+} wasm_dirty_rect_t;
+
+typedef struct {
+    bool              has_blur;
+    uint32_t          last_blur_q;
+    wasm_dirty_rect_t rects[64];
+    uint32_t          count;
+    bool              overflow;
+} wasm_blur_dirty_t;
+
+static void wasm_blur_dirty_reset(wasm_blur_dirty_t *bd, uint32_t blur_q) {
+    bd->has_blur    = true;
+    bd->last_blur_q = blur_q;
+    bd->count       = 0u;
+    bd->overflow    = false;
+}
+
+static void wasm_blur_dirty_add(wasm_blur_dirty_t *bd, float x0, float y0, float x1, float y1,
+                                uint32_t shadow_node_raw) {
+    if (!bd->has_blur || bd->overflow) return;
+    if (x1 <= x0 || y1 <= y0) return;
+    if (bd->count < 64u) {
+        wasm_dirty_rect_t *r = &bd->rects[bd->count++];
+        r->x0 = x0; r->y0 = y0; r->x1 = x1; r->y1 = y1;
+        r->shadow_node_raw = shadow_node_raw;
+    } else {
+        bd->overflow = true;
+    }
+}
+
+static bool wasm_blur_dirty_overlaps(const wasm_blur_dirty_t *bd, float x0, float y0,
+                                     float x1, float y1, uint32_t node_raw) {
+    if (!bd->has_blur || bd->overflow) return true;
+    for (uint32_t i = 0u; i < bd->count; i++) {
+        const wasm_dirty_rect_t *r = &bd->rects[i];
+        if (node_raw != 0u && r->shadow_node_raw == node_raw) continue;
+        if (x0 < r->x1 && x1 > r->x0 && y0 < r->y1 && y1 > r->y0) return true;
+    }
+    return false;
+}
+
+static void wasm_mat2d_bounds(wasm_mat2d_t m, float x, float y, float w, float h,
+                              float *ox0, float *oy0, float *ox1, float *oy1) {
+    float xs[4] = { x, x + w, x, x + w };
+    float ys[4] = { y, y, y + h, y + h };
+    float minx = 1e30f, miny = 1e30f, maxx = -1e30f, maxy = -1e30f;
+    for (int k = 0; k < 4; k++) {
+        float px = m.a * xs[k] + m.b * ys[k] + m.tx;
+        float py = m.c * xs[k] + m.d * ys[k] + m.ty;
+        if (px < minx) minx = px;
+        if (py < miny) miny = py;
+        if (px > maxx) maxx = px;
+        if (py > maxy) maxy = py;
+    }
+    *ox0 = minx; *oy0 = miny; *ox1 = maxx; *oy1 = maxy;
+}
+
+static void wasm_flatten_win(const wasm_win_slot_t *ws, float phys_w, float phys_h,
+                             float scale, bool is_dark, wasm_blur_dirty_t *bd) {
     const iui_render_plan_t *plan = &ws->plan;
     float ox_phys = ws->offset_x * scale;
     float oy_phys = ws->offset_y * scale;
@@ -962,6 +1057,7 @@ static void wasm_flatten_win(const wasm_win_slot_t *ws, float phys_w, float phys
         sh.xform_mat[0] = 1.0f; sh.xform_mat[3] = 1.0f;
         sh.xform_t[0] = ox_phys; sh.xform_t[1] = oy_phys; sh.xform_t[2] = 1.0f;
         wasm_push_quad(&sh);
+        if (bd) wasm_blur_dirty_add(bd, 0.0f, 0.0f, phys_w, phys_h, 0u);
     }
 
     float clip_stack[32][4];
@@ -1052,11 +1148,23 @@ static void wasm_flatten_win(const wasm_win_slot_t *ws, float phys_w, float phys
                 if (lay_sp > 0) lay_sp--;
                 break;
             case IUI_CMD_BACKDROP_BLUR: {
-                if (g_op_count < WASM_MAX_OPS) {
+                float b_px = c->blur_px * scale;
+                uint32_t blur_q = (uint32_t)floorf(fmaxf(0.0f, b_px) * 2.0f + 0.5f);
+                float bx0, by0, bx1, by1;
+                wasm_mat2d_bounds(mat, c->rect.x * scale, c->rect.y * scale,
+                                  c->rect.w * scale, c->rect.h * scale, &bx0, &by0, &bx1, &by1);
+                float qx0 = fmaxf(clip[0], bx0);
+                float qy0 = fmaxf(clip[1], by0);
+                float qx1 = fminf(clip[2], bx1);
+                float qy1 = fminf(clip[3], by1);
+                bool need_blur = !bd || !bd->has_blur || bd->last_blur_q != blur_q ||
+                                 wasm_blur_dirty_overlaps(bd, qx0, qy0, qx1, qy1, c->node.raw);
+                if (need_blur && g_op_count < WASM_MAX_OPS) {
                     wasm_draw_op_t *bo = &g_ops[g_op_count++];
                     memset(bo, 0, sizeof(*bo));
                     bo->kind    = 2u; /* BLUR */
-                    bo->blur_px = c->blur_px * scale;
+                    bo->blur_px = b_px;
+                    if (bd) wasm_blur_dirty_reset(bd, blur_q);
                 }
                 wasm_gpu_quad_t q;
                 memset(&q, 0, sizeof(q));
@@ -1076,6 +1184,10 @@ static void wasm_flatten_win(const wasm_win_slot_t *ws, float phys_w, float phys
                 q.xform_mat[0] = mat.a; q.xform_mat[1] = mat.b; q.xform_mat[2] = mat.c; q.xform_mat[3] = mat.d;
                 q.xform_t[0] = mat.tx; q.xform_t[1] = mat.ty; q.xform_t[2] = op;
                 wasm_push_quad(&q);
+                if (bd) {
+                    wasm_blur_dirty_add(bd, fmaxf(clip[0], bx0), fmaxf(clip[1], by0),
+                                        fminf(clip[2], bx1), fminf(clip[3], by1), 0u);
+                }
                 break;
             }
             case IUI_CMD_SHADOW: {
@@ -1146,10 +1258,23 @@ static void wasm_flatten_win(const wasm_win_slot_t *ws, float phys_w, float phys
                     q.grad_pos[0] = gs[0].pos; q.grad_pos[1] = gs[1].pos; q.grad_pos[2] = gs[2].pos; q.grad_pos[3] = gs[3].pos;
                 }
                 wasm_push_quad(&q);
+                if (bd && bd->has_blur) {
+                    float rx0, ry0, rx1, ry1;
+                    wasm_mat2d_bounds(mat, q.rect[0], q.rect[1], q.rect[2], q.rect[3], &rx0, &ry0, &rx1, &ry1);
+                    wasm_blur_dirty_add(bd, fmaxf(clip[0], rx0), fmaxf(clip[1], ry0),
+                                        fminf(clip[2], rx1), fminf(clip[3], ry1), 0u);
+                }
                 break;
             }
             case IUI_CMD_TEXT:
                 wasm_emit_text(plan, c, scale, is_dark, clip, mat, op);
+                if (bd && bd->has_blur) {
+                    float tx0, ty0, tx1, ty1;
+                    wasm_mat2d_bounds(mat, c->rect.x * scale, c->rect.y * scale,
+                                      c->rect.w * scale, c->rect.h * scale, &tx0, &ty0, &tx1, &ty1);
+                    wasm_blur_dirty_add(bd, fmaxf(clip[0], tx0), fmaxf(clip[1], ty0),
+                                        fminf(clip[2], tx1), fminf(clip[3], ty1), 0u);
+                }
                 break;
             case IUI_CMD_ICON:
             case IUI_CMD_VECTOR_PATH:
@@ -1166,6 +1291,13 @@ static void wasm_flatten_win(const wasm_win_slot_t *ws, float phys_w, float phys
                     vo->xform_mat[0] = mat.a; vo->xform_mat[1] = mat.b;
                     vo->xform_mat[2] = mat.c; vo->xform_mat[3] = mat.d;
                     vo->xform_t[0]   = mat.tx; vo->xform_t[1] = mat.ty;
+                    if (bd && bd->has_blur) {
+                        float vx0, vy0, vx1, vy1;
+                        wasm_mat2d_bounds(mat, c->rect.x * scale, c->rect.y * scale,
+                                          c->rect.w * scale, c->rect.h * scale, &vx0, &vy0, &vx1, &vy1);
+                        wasm_blur_dirty_add(bd, fmaxf(clip[0], vx0), fmaxf(clip[1], vy0),
+                                            fminf(clip[2], vx1), fminf(clip[3], vy1), 0u);
+                    }
                 }
                 break;
             case IUI_CMD_SHADER: {
@@ -1225,6 +1357,13 @@ static void wasm_flatten_win(const wasm_win_slot_t *ws, float phys_w, float phys
                     so->xform_mat[2] = mat.c; so->xform_mat[3] = mat.d;
                     so->xform_t[0]   = mat.tx; so->xform_t[1] = mat.ty;
                     so->xform_t[2]   = op * c->opacity;
+                    if (bd && bd->has_blur) {
+                        float shx0, shy0, shx1, shy1;
+                        wasm_mat2d_bounds(mat, c->rect.x * scale, c->rect.y * scale,
+                                          c->rect.w * scale, c->rect.h * scale, &shx0, &shy0, &shx1, &shy1);
+                        wasm_blur_dirty_add(bd, fmaxf(clip[0], shx0), fmaxf(clip[1], shy0),
+                                            fminf(clip[2], shx1), fminf(clip[3], shy1), 0u);
+                    }
                 }
                 break;
             }
@@ -1311,6 +1450,7 @@ void iui_wasm_resize(float w, float h, float scale) {
     g_vp_h = h > 1.0f ? h : 1.0f;
     g_dpi  = scale > 0.25f ? scale : 1.0f;
     g_last_resize_ms = iui_wasm_js_now_ms();
+    g_force_redraw = true;
     if (g_ctx && !iui_win_is_null(g_primary_win)) {
         iui_win_resize(g_ctx, g_primary_win, g_vp_w, g_vp_h, g_dpi);
         wasm_win_slot_t *ps = find_wasm_win(g_primary_win);
@@ -1377,8 +1517,12 @@ void iui_wasm_pointer_button(float x, float y, uint32_t btn, int pressed, double
         }
     }
     if (!w) return;
-    if (pressed) iui_input_pointer_down(g_ctx, w->handle, lx, ly, (uint8_t)btn, (uint64_t)now_ms);
-    else         iui_input_pointer_up(g_ctx, w->handle, lx, ly, (uint8_t)btn, (uint64_t)now_ms);
+    if (pressed) {
+        g_focused_win = w->handle;
+        iui_input_pointer_down(g_ctx, w->handle, lx, ly, (uint8_t)btn, (uint64_t)now_ms);
+    } else {
+        iui_input_pointer_up(g_ctx, w->handle, lx, ly, (uint8_t)btn, (uint64_t)now_ms);
+    }
 }
 
 __attribute__((export_name("iui_wasm_wheel")))
@@ -1400,20 +1544,37 @@ void iui_wasm_key(uint32_t key, uint32_t mods, int pressed, const char *txt, uin
         if (key == IUI_KEY_MINUS) { iui_theme_set_zoom(g_ctx, iui_clampf(z - 0.10f, 0.6f, 2.2f)); return; }
         if (key == IUI_KEY_0)     { iui_theme_set_zoom(g_ctx, 1.0f); return; }
     }
+    iui_win_t target_win = wasm_active_input_win();
+    iui_node_t trap_before  = iui_focus_trap_current(g_ctx);
+    iui_node_t focus_before = iui_focus_get(g_ctx);
+    uint32_t   wins_before  = wasm_count_active_wins();
+
+    /* Always route keys (including Escape) to core FIRST so modals/palettes/menus handle them. */
+    iui_input_key(g_ctx, target_win, key, mods, pressed != 0, (uint64_t)now_ms);
+
     if (pressed && key == IUI_KEY_ESCAPE) {
-        for (uint32_t i = 0u; i < WASM_MAX_WINS; i++) {
-            if (g_wins[i].active && !iui_win_eq(g_wins[i].handle, g_primary_win)) {
-                iui_win_destroy(g_ctx, g_wins[i].handle);
-                return;
+        bool core_handled = !iui_node_eq(trap_before, iui_focus_trap_current(g_ctx)) ||
+                            !iui_node_eq(focus_before, iui_focus_get(g_ctx)) ||
+                            wasm_count_active_wins() < wins_before;
+        if (!core_handled) {
+            /* Dismiss top-most popup first, then secondary window if no popup is open. */
+            for (int pass = 0; pass < 2; pass++) {
+                bool want_popup = (pass == 0);
+                for (int i = (int)WASM_MAX_WINS - 1; i >= 0; i--) {
+                    if (g_wins[i].active && !iui_win_eq(g_wins[i].handle, g_primary_win) &&
+                        g_wins[i].is_popup == want_popup) {
+                        iui_win_destroy(g_ctx, g_wins[i].handle);
+                        return;
+                    }
+                }
             }
         }
     }
-    iui_input_key(g_ctx, g_primary_win, key, mods, pressed != 0, (uint64_t)now_ms);
     if (pressed && txt && txt_len > 0u) {
         char buf[32];
         uint32_t n = txt_len < 31u ? txt_len : 31u;
         memcpy(buf, txt, n); buf[n] = '\0';
-        iui_input_text(g_ctx, g_primary_win, buf, (uint64_t)now_ms);
+        iui_input_text(g_ctx, wasm_active_input_win(), buf, (uint64_t)now_ms);
     }
 }
 
@@ -1421,6 +1582,7 @@ __attribute__((export_name("iui_wasm_input_text")))
 void iui_wasm_input_text(const char *txt, uint32_t txt_len, double now_ms) {
     if (!g_ctx || !txt || txt_len == 0u) return;
     g_last_resize_ms = 0.0;
+    iui_win_t target_win = wasm_active_input_win();
     uint32_t pos = 0u;
     while (pos < txt_len) {
         uint32_t chunk = txt_len - pos;
@@ -1434,7 +1596,7 @@ void iui_wasm_input_text(const char *txt, uint32_t txt_len, double now_ms) {
         char buf[32];
         memcpy(buf, txt + pos, chunk);
         buf[chunk] = '\0';
-        iui_input_text(g_ctx, g_primary_win, buf, (uint64_t)now_ms);
+        iui_input_text(g_ctx, target_win, buf, (uint64_t)now_ms);
         pos += chunk;
     }
 }
@@ -1448,7 +1610,13 @@ __attribute__((export_name("iui_wasm_set_gpu_tier")))
 void iui_wasm_set_gpu_tier(uint32_t tier) {
     if (tier > (uint32_t)IUI_GPU_TIER_FULL) tier = (uint32_t)IUI_GPU_TIER_FULL;
     g_pending_gpu_tier = (int)tier;
+    g_force_redraw = true;
     if (g_ctx) iui_ctx_set_gpu_tier(g_ctx, (iui_gpu_tier_t)tier);
+}
+
+__attribute__((export_name("iui_wasm_force_redraw")))
+void iui_wasm_force_redraw(void) {
+    g_force_redraw = true;
 }
 
 __attribute__((export_name("iui_wasm_get_gpu_tier")))
@@ -1459,6 +1627,7 @@ uint32_t iui_wasm_get_gpu_tier(void) {
 
 __attribute__((export_name("iui_wasm_toggle_theme")))
 void iui_wasm_toggle_theme(void) {
+    g_force_redraw = true;
     if (g_ctx) iui_theme_toggle(g_ctx);
 }
 
@@ -1466,6 +1635,7 @@ __attribute__((export_name("iui_wasm_on_hash_change")))
 void iui_wasm_on_hash_change(const char *ptr, uint32_t len) {
     g_last_resize_ms  = 0.0; /* route navigation syncs ARIA immediately */
     g_a11y_force_sync = true;
+    g_force_redraw    = true;
     uint32_t n = len < (uint32_t)(sizeof(g_current_hash) - 1u)
                ? len : (uint32_t)(sizeof(g_current_hash) - 1u);
     if (ptr && n > 0u) {
@@ -1499,12 +1669,17 @@ int iui_wasm_step_frame(double now_ms) {
 
     iui_frame_begin(g_ctx);
     bool any_layout = false;
+    bool any_compiled = false;
+    bool force = g_force_redraw;
+    g_force_redraw = false;
     uint32_t win_mask = 0u;
     for (uint32_t i = 0u; i < WASM_MAX_WINS; i++) {
         if (!g_wins[i].active) continue;
         win_mask |= (1u << i);
         if (iui_layout_solve(g_ctx, g_wins[i].handle)) any_layout = true;
-        (void)iui_render_plan_compile(g_ctx, g_wins[i].handle, &g_wins[i].plan, true);
+        if (iui_render_plan_compile(g_ctx, g_wins[i].handle, &g_wins[i].plan, force)) {
+            any_compiled = true;
+        }
     }
     iui_frame_end(g_ctx);
 
@@ -1537,34 +1712,39 @@ int iui_wasm_step_frame(double now_ms) {
         g_a11y_last_focus = cur_focus;
     }
 
-    g_quad_count       = 0u;
-    g_vec_vtx_count    = 0u;
-    g_vec_idx_count    = 0u;
-    g_op_count         = 0u;
-    g_shader_ubo_count = 0u;
+    if (any_compiled || force || g_op_count == 0u) {
+        g_quad_count       = 0u;
+        g_vec_vtx_count    = 0u;
+        g_vec_idx_count    = 0u;
+        g_op_count         = 0u;
+        g_shader_ubo_count = 0u;
 
-    const iui_tokens_t *tok = iui_ctx_tokens(g_ctx);
-    float phys_w = floorf(g_vp_w * g_dpi + 0.5f);
-    float phys_h = floorf(g_vp_h * g_dpi + 0.5f);
+        const iui_tokens_t *tok = iui_ctx_tokens(g_ctx);
+        float phys_w = floorf(g_vp_w * g_dpi + 0.5f);
+        float phys_h = floorf(g_vp_h * g_dpi + 0.5f);
 
-    /* Render primary window first, then secondary windows, then popups on top */
-    wasm_win_slot_t *prim = find_wasm_win(g_primary_win);
-    if (prim) wasm_flatten_win(prim, phys_w, phys_h, g_dpi, tok->is_dark);
-    for (uint32_t i = 0u; i < WASM_MAX_WINS; i++) {
-        if (g_wins[i].active && !iui_win_eq(g_wins[i].handle, g_primary_win) && !g_wins[i].is_popup) {
-            wasm_flatten_win(&g_wins[i], phys_w, phys_h, g_dpi, tok->is_dark);
+        wasm_blur_dirty_t bd;
+        memset(&bd, 0, sizeof(bd));
+
+        /* Render primary window first, then secondary windows, then popups on top */
+        wasm_win_slot_t *prim = find_wasm_win(g_primary_win);
+        if (prim) wasm_flatten_win(prim, phys_w, phys_h, g_dpi, tok->is_dark, &bd);
+        for (uint32_t i = 0u; i < WASM_MAX_WINS; i++) {
+            if (g_wins[i].active && !iui_win_eq(g_wins[i].handle, g_primary_win) && !g_wins[i].is_popup) {
+                wasm_flatten_win(&g_wins[i], phys_w, phys_h, g_dpi, tok->is_dark, &bd);
+            }
         }
-    }
-    for (uint32_t i = 0u; i < WASM_MAX_WINS; i++) {
-        if (g_wins[i].active && g_wins[i].is_popup) {
-            wasm_flatten_win(&g_wins[i], phys_w, phys_h, g_dpi, tok->is_dark);
+        for (uint32_t i = 0u; i < WASM_MAX_WINS; i++) {
+            if (g_wins[i].active && g_wins[i].is_popup) {
+                wasm_flatten_win(&g_wins[i], phys_w, phys_h, g_dpi, tok->is_dark, &bd);
+            }
         }
-    }
 
-    g_clear_rgba[0] = tok->surface_base.r;
-    g_clear_rgba[1] = tok->surface_base.g;
-    g_clear_rgba[2] = tok->surface_base.b;
-    g_clear_rgba[3] = 1.0f;
+        g_clear_rgba[0] = tok->surface_base.r;
+        g_clear_rgba[1] = tok->surface_base.g;
+        g_clear_rgba[2] = tok->surface_base.b;
+        g_clear_rgba[3] = 1.0f;
+    }
     return (anim || tick_more || iui_ctx_has_active_frame_cbs(g_ctx)) ? 1 : 0;
 }
 

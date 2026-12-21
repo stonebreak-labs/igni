@@ -503,7 +503,8 @@ static iui_vec2_t iui_measure_node(iui_solve_env_t *env, uint32_t idx, float ava
                     n->layout_hot[c].pos == (uint8_t)IUI_POS_RELATIVE) g_items++;
             }
             float mn = fmaxf(1.0f, iui_track_min_px(gd->grid_auto_fit_track, inner_avail_w, env->rem_px));
-            ncol = (uint32_t)floorf((inner_avail_w + gx) / (mn + gx));
+            float raw_cols = floorf((inner_avail_w + gx) / fmaxf(1.0f, mn + gx));
+            ncol = (isfinite(raw_cols) && raw_cols >= 1.0f) ? (uint32_t)fminf(raw_cols, (float)IUI_GRID_MAX_TRACKS) : 1u;
             if (g_items > 0u && ncol > g_items) ncol = g_items;
             if (ncol < 1u) ncol = 1u;
             if (ncol > IUI_GRID_MAX_TRACKS) ncol = IUI_GRID_MAX_TRACKS;
@@ -1051,7 +1052,8 @@ static void iui_layout_grid_children(iui_solve_env_t *env, uint32_t idx,
                 n->layout_hot[c].pos == (uint8_t)IUI_POS_RELATIVE) g_items++;
         }
         float mn = fmaxf(1.0f, iui_track_min_px(gd->grid_auto_fit_track, inner_w, env->rem_px));
-        ncol = (uint32_t)floorf((inner_w + gx) / (mn + gx));
+        float raw_cols = floorf((inner_w + gx) / fmaxf(1.0f, mn + gx));
+        ncol = (isfinite(raw_cols) && raw_cols >= 1.0f) ? (uint32_t)fminf(raw_cols, (float)IUI_GRID_MAX_TRACKS) : 1u;
         if (g_items > 0u && ncol > g_items) ncol = g_items;
         if (ncol < 1u) ncol = 1u;
         if (ncol > IUI_GRID_MAX_TRACKS) ncol = IUI_GRID_MAX_TRACKS;
@@ -1764,9 +1766,12 @@ bool iui_scroll_apply_offset(iui_ctx_t *ctx, uint32_t idx, float nx, float ny, b
     nx = (li->flags & IUI_LH_SCROLL_X) ? iui_clampf(nx, 0.0f, max_x) : 0.0f;
     ny = (li->flags & IUI_LH_SCROLL_Y) ? iui_clampf(ny, 0.0f, max_y) : 0.0f;
     if (sync_target) {
-        lo->scroll_target_x    = nx;
-        lo->scroll_target_y    = ny;
-        lo->scroll_anim_active = false;
+        lo->scroll_target_x = nx;
+        lo->scroll_target_y = ny;
+        if (lo->scroll_anim_active) {
+            lo->scroll_anim_active = false;
+            if (ctx->active_scroll_anims > 0u) ctx->active_scroll_anims--;
+        }
     }
     float ddx = lo->scroll_x - nx;
     float ddy = lo->scroll_y - ny;
@@ -1829,9 +1834,12 @@ bool iui_scroll_by_smooth(iui_ctx_t *ctx, iui_node_t node, float dx, float dy) {
     if (ctx->calm_motion) {
         return iui_scroll_apply_offset(ctx, idx, tx, ty, true);
     }
-    lo->scroll_target_x    = tx;
-    lo->scroll_target_y    = ty;
-    lo->scroll_anim_active = true;
+    lo->scroll_target_x = tx;
+    lo->scroll_target_y = ty;
+    if (!lo->scroll_anim_active) {
+        lo->scroll_anim_active = true;
+        ctx->active_scroll_anims++;
+    }
     /* Immediate crisp first-frame impulse (28% of delta) so scroll feels instant at 144Hz */
     float ix = lo->scroll_x + (tx - lo->scroll_x) * 0.28f;
     float iy = lo->scroll_y + (ty - lo->scroll_y) * 0.28f;
@@ -1840,12 +1848,12 @@ bool iui_scroll_by_smooth(iui_ctx_t *ctx, iui_node_t node, float dx, float dy) {
 }
 
 bool iui_scroll_tick_all(iui_ctx_t *ctx, float dt_sec) {
-    if (!ctx) return false;
+    if (!ctx || ctx->active_scroll_anims == 0u) return false;
     if (dt_sec <= 0.0f) dt_sec = 1.0f / 144.0f;
     if (dt_sec > 0.05f) dt_sec = 0.05f;
     /* Exponential 144Hz critical damping (tau ~= 55ms -> silky smooth without floaty tail) */
     float alpha = 1.0f - expf(-18.0f * dt_sec);
-    bool any_active = false;
+    uint32_t still_active = 0u;
 
     for (uint32_t i = 0u; i < ctx->nodes.count; i++) {
         if (!ctx->nodes.alive[i]) continue;
@@ -1857,16 +1865,17 @@ bool iui_scroll_tick_all(iui_ctx_t *ctx, float dt_sec) {
         }
         float rem_x = lo->scroll_target_x - lo->scroll_x;
         float rem_y = lo->scroll_target_y - lo->scroll_y;
-        if (fabsf(rem_x) <= 0.35f && fabsf(rem_y) <= 0.35f) {
+        if (!isfinite(rem_x) || !isfinite(rem_y) || (fabsf(rem_x) <= 0.35f && fabsf(rem_y) <= 0.35f)) {
             (void)iui_scroll_apply_offset(ctx, i, lo->scroll_target_x, lo->scroll_target_y, true);
         } else {
             float nx = lo->scroll_x + rem_x * alpha;
             float ny = lo->scroll_y + rem_y * alpha;
             (void)iui_scroll_apply_offset(ctx, i, nx, ny, false);
-            any_active = true;
+            still_active++;
         }
     }
-    return any_active;
+    ctx->active_scroll_anims = still_active;
+    return still_active > 0u;
 }
 
 void iui_scroll_into_view(iui_ctx_t *ctx, iui_node_t scroll_node, iui_node_t target_node) {

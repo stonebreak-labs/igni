@@ -2,16 +2,21 @@
 #include "iui_text_atlas.h"
 
 #include <ctype.h>
+#include <errno.h>
+#include <fcntl.h>
 #include <fontconfig/fontconfig.h>
 #include FT_DRIVER_H
 #include FT_MODULE_H
 #include <hb-ot.h>
 #include <math.h>
+#include <poll.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 
 bool iui_vk_default_cache_dir(char *out, size_t cap) {
@@ -81,12 +86,14 @@ static bool parse_desktop_font_spec(const char *raw, char *out_family, size_t fa
     return s[0] != '\0';
 }
 
-/* Direct fork/execvp read of gsettings (zero /bin/sh, zero popen/system) */
+/* Direct fork/execvp read of gsettings (zero /bin/sh, async-signal-safe child, 250ms timeout) */
 static bool query_gsettings(const char *schema, const char *key, char *out, size_t cap) {
     if (!out || cap == 0u) return false;
     out[0] = '\0';
     int fds[2];
     if (pipe(fds) != 0) return false;
+    (void)fcntl(fds[0], F_SETFD, FD_CLOEXEC);
+    (void)fcntl(fds[1], F_SETFD, FD_CLOEXEC);
 
     pid_t pid = fork();
     if (pid < 0) {
@@ -97,25 +104,52 @@ static bool query_gsettings(const char *schema, const char *key, char *out, size
         close(fds[0]);
         (void)dup2(fds[1], STDOUT_FILENO);
         close(fds[1]);
-        /* Silence stderr */
-        FILE *nullf = fopen("/dev/null", "w");
-        if (nullf) { (void)dup2(fileno(nullf), STDERR_FILENO); fclose(nullf); }
+        /* Async-signal-safe stderr silencing (never fopen() after fork) */
+        int devnull = open("/dev/null", O_WRONLY);
+        if (devnull >= 0) {
+            (void)dup2(devnull, STDERR_FILENO);
+            if (devnull > 2) close(devnull);
+        }
         char *const argv[] = { "gsettings", "get", (char *)schema, (char *)key, NULL };
         execvp("gsettings", argv);
         _exit(127);
     }
     close(fds[1]);
+    struct timespec ts0;
+    clock_gettime(CLOCK_MONOTONIC, &ts0);
+    int64_t deadline_ms = (int64_t)ts0.tv_sec * 1000 + ts0.tv_nsec / 1000000 + 250;
     size_t total = 0u;
+    bool timed_out = false;
     while (total + 1u < cap) {
-        ssize_t r = read(fds[0], out + total, cap - 1u - total);
-        if (r <= 0) break;
-        total += (size_t)r;
+        struct timespec now;
+        clock_gettime(CLOCK_MONOTONIC, &now);
+        int64_t now_ms = (int64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000;
+        int rem_ms = (int)(deadline_ms - now_ms);
+        if (rem_ms <= 0) { timed_out = true; break; }
+        struct pollfd pfd = { .fd = fds[0], .events = POLLIN };
+        int pr = poll(&pfd, 1, rem_ms);
+        if (pr < 0) {
+            if (errno == EINTR) continue;
+            break;
+        }
+        if (pr == 0) { timed_out = true; break; }
+        if (pfd.revents & (POLLIN | POLLHUP)) {
+            ssize_t r = read(fds[0], out + total, cap - 1u - total);
+            if (r < 0 && errno == EINTR) continue;
+            if (r <= 0) break;
+            total += (size_t)r;
+        } else {
+            break;
+        }
     }
     out[total] = '\0';
     close(fds[0]);
+    if (timed_out) {
+        (void)kill(pid, SIGKILL);
+    }
     int st = 0;
-    (void)waitpid(pid, &st, 0);
-    return WIFEXITED(st) && WEXITSTATUS(st) == 0 && total > 0u;
+    while (waitpid(pid, &st, 0) < 0 && errno == EINTR) {}
+    return !timed_out && WIFEXITED(st) && WEXITSTATUS(st) == 0 && total > 0u;
 }
 
 static bool query_gtk_settings_ini(const char *rel_path, char *out, size_t cap) {
@@ -439,10 +473,20 @@ const iui_atlas_glyph_t *iui_text_atlas_get(iui_text_atlas_t *a, uint16_t font_i
                     atlas_reset_shelf(a);
                     break; /* retry once on clean shelf */
                 }
-                for (int r = 0; r < gh; r++) {
-                    memcpy(a->pixels + (size_t)(a->pen_y + r) * (size_t)IUI_ATLAS_W + (size_t)a->pen_x,
-                           gs->bitmap.buffer + r * gs->bitmap.pitch,
-                           (size_t)gw);
+                if (gs->bitmap.buffer) {
+                    int pitch = gs->bitmap.pitch;
+                    size_t stride = (size_t)(pitch >= 0 ? pitch : -pitch);
+                    const uint8_t *src_base = (pitch >= 0)
+                        ? gs->bitmap.buffer
+                        : (gs->bitmap.buffer + (size_t)(gh - 1) * stride);
+                    for (int r = 0; r < gh; r++) {
+                        const uint8_t *src_row = (pitch >= 0)
+                            ? (src_base + (size_t)r * stride)
+                            : (src_base - (size_t)r * stride);
+                        memcpy(a->pixels + (size_t)(a->pen_y + r) * (size_t)IUI_ATLAS_W + (size_t)a->pen_x,
+                               src_row,
+                               (size_t)gw);
+                    }
                 }
                 g->u0 = (float)a->pen_x / (float)IUI_ATLAS_W;
                 g->v0 = (float)a->pen_y / (float)IUI_ATLAS_H;

@@ -6,24 +6,42 @@
 
 /* ==================== Persistent OS Accessibility Tree ==================== */
 
+#define IUI_A11Y_MAX_CHANGES 4096u
+
 void iui_a11y_push_change(iui_ctx_t *ctx, iui_a11y_change_kind_t kind,
                           iui_node_t node, iui_node_t parent,
                           iui_a11y_role_t role, uint32_t states) {
     if (!ctx) return;
     if (ctx->a11y_change_count >= ctx->a11y_change_cap) {
-        uint32_t ncap = ctx->a11y_change_cap ? ctx->a11y_change_cap * 2u : 64u;
-        iui_a11y_change_t *nc = (iui_a11y_change_t *)iui_mem_realloc(
-            &ctx->alloc, ctx->a11y_changes, (size_t)ncap * sizeof(iui_a11y_change_t));
-        if (!nc) return;
-        ctx->a11y_changes    = nc;
-        ctx->a11y_change_cap = ncap;
+        if (ctx->a11y_change_cap < IUI_A11Y_MAX_CHANGES) {
+            uint32_t ncap = ctx->a11y_change_cap ? ctx->a11y_change_cap * 2u : 64u;
+            if (ncap > IUI_A11Y_MAX_CHANGES) ncap = IUI_A11Y_MAX_CHANGES;
+            iui_a11y_change_t *nc = (iui_a11y_change_t *)iui_mem_realloc(
+                &ctx->alloc, NULL, (size_t)ncap * sizeof(iui_a11y_change_t));
+            if (!nc) return;
+            /* Linearize existing ring entries starting at index 0 */
+            for (uint32_t i = 0u; i < ctx->a11y_change_count; i++) {
+                nc[i] = ctx->a11y_changes[(ctx->a11y_change_head + i) % ctx->a11y_change_cap];
+            }
+            iui_mem_free(&ctx->alloc, ctx->a11y_changes);
+            ctx->a11y_changes     = nc;
+            ctx->a11y_change_head = 0u;
+            ctx->a11y_change_cap  = ncap;
+        } else {
+            /* Bounded ring full (e.g. Native Linux without a drainer): overwrite oldest entry in O(1) */
+            ctx->a11y_change_head = (ctx->a11y_change_head + 1u) % ctx->a11y_change_cap;
+            ctx->a11y_change_count--;
+            ctx->a11y_change_overflow = true;
+        }
     }
-    iui_a11y_change_t *c = &ctx->a11y_changes[ctx->a11y_change_count++];
+    uint32_t tail = (ctx->a11y_change_head + ctx->a11y_change_count) % ctx->a11y_change_cap;
+    iui_a11y_change_t *c = &ctx->a11y_changes[tail];
     c->kind   = kind;
     c->node   = node;
     c->parent = parent;
     c->role   = role;
     c->states = states;
+    ctx->a11y_change_count++;
 }
 
 void iui_a11y_free_node_strings(iui_ctx_t *ctx, uint32_t node_idx) {
@@ -39,9 +57,11 @@ void iui_a11y_free_node_strings(iui_ctx_t *ctx, uint32_t node_idx) {
 
 void iui_a11y_shutdown_ctx(iui_ctx_t *ctx) {
     iui_mem_free(&ctx->alloc, ctx->a11y_changes);
-    ctx->a11y_changes      = NULL;
-    ctx->a11y_change_count = 0u;
-    ctx->a11y_change_cap   = 0u;
+    ctx->a11y_changes         = NULL;
+    ctx->a11y_change_head     = 0u;
+    ctx->a11y_change_count    = 0u;
+    ctx->a11y_change_cap      = 0u;
+    ctx->a11y_change_overflow = false;
 }
 
 void iui_a11y_set_role(iui_ctx_t *ctx, iui_node_t node, iui_a11y_role_t role) {
@@ -196,16 +216,24 @@ uint32_t iui_a11y_pending_changes(const iui_ctx_t *ctx) {
 }
 
 uint32_t iui_a11y_drain_changes(iui_ctx_t *ctx, iui_a11y_change_t *out, uint32_t max_count) {
-    if (!ctx || ctx->a11y_change_count == 0u) return 0u;
+    if (!ctx || ctx->a11y_change_count == 0u || ctx->a11y_change_cap == 0u) return 0u;
     uint32_t n = ctx->a11y_change_count;
     if (out && max_count < n) n = max_count;
-    if (out && n > 0u) memcpy(out, ctx->a11y_changes, (size_t)n * sizeof(iui_a11y_change_t));
-    if (n < ctx->a11y_change_count) {
-        memmove(ctx->a11y_changes, ctx->a11y_changes + n,
-                (size_t)(ctx->a11y_change_count - n) * sizeof(iui_a11y_change_t));
-        ctx->a11y_change_count -= n;
-    } else {
-        ctx->a11y_change_count = 0u;
+    if (out && n > 0u) {
+        uint32_t first_chunk = ctx->a11y_change_cap - ctx->a11y_change_head;
+        if (first_chunk > n) first_chunk = n;
+        memcpy(out, ctx->a11y_changes + ctx->a11y_change_head,
+               (size_t)first_chunk * sizeof(iui_a11y_change_t));
+        if (n > first_chunk) {
+            memcpy(out + first_chunk, ctx->a11y_changes,
+                   (size_t)(n - first_chunk) * sizeof(iui_a11y_change_t));
+        }
+    }
+    ctx->a11y_change_head = (ctx->a11y_change_head + n) % ctx->a11y_change_cap;
+    ctx->a11y_change_count -= n;
+    if (ctx->a11y_change_count == 0u) {
+        ctx->a11y_change_head     = 0u;
+        ctx->a11y_change_overflow = false;
     }
     return n;
 }

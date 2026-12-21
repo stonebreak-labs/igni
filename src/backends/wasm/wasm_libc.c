@@ -49,6 +49,14 @@ static size_t             g_wasm_heap_used = 0u;
 static size_t             g_wasm_heap_high = 0u;
 static size_t             g_wasm_heap_cap  = 0u;
 static uint32_t           g_wasm_heap_oom  = 0u;
+static wasm_blk_t        *g_wasm_tail_blk  = NULL;
+static uint8_t           *g_wasm_last_seg_end = NULL;
+
+static inline void wasm_track_tail(wasm_blk_t *blk, uint32_t sz) {
+    if (g_wasm_last_seg_end && ((uint8_t *)blk + sz) == g_wasm_last_seg_end) {
+        g_wasm_tail_blk = blk;
+    }
+}
 
 static inline wasm_free_links_t *wasm_blk_links(wasm_blk_t *blk) {
     return (wasm_free_links_t *)((uint8_t *)blk + WASM_BLK_HDR_SIZE);
@@ -109,10 +117,31 @@ static void wasm_heap_add_segment(uint8_t *base, uint32_t seg_size) {
     if (seg_size <= shift) return;
     uint32_t usable = (seg_size - shift) & WASM_BLK_SIZE_MASK;
     if (usable < WASM_MIN_BLK_SIZE) return;
+
+    /* Coalesce contiguous segments (e.g. consecutive wasm_memory_grow calls) seamlessly. */
+    if (g_wasm_tail_blk != NULL && (uint8_t *)aligned == g_wasm_last_seg_end) {
+        uint32_t tail_sz = g_wasm_tail_blk->size_flags & WASM_BLK_SIZE_MASK;
+        if (!(g_wasm_tail_blk->size_flags & WASM_BLK_USED) &&
+            tail_sz <= 0x7FFFFFF0u - usable) {
+            wasm_fl_remove(g_wasm_tail_blk);
+            uint32_t merged_sz = tail_sz + usable;
+            g_wasm_tail_blk->size_flags = merged_sz | WASM_BLK_LAST;
+            wasm_blk_write_footer(g_wasm_tail_blk, merged_sz);
+            wasm_fl_insert(g_wasm_tail_blk);
+            g_wasm_last_seg_end += usable;
+            g_wasm_heap_cap += usable;
+            return;
+        }
+        /* Tail block is currently allocated: clear its LAST flag so freeing it coalesces forward. */
+        g_wasm_tail_blk->size_flags &= ~WASM_BLK_LAST;
+    }
+
     wasm_blk_t *blk = (wasm_blk_t *)aligned;
     blk->size_flags = usable | WASM_BLK_LAST;
     wasm_blk_write_footer(blk, usable);
     wasm_fl_insert(blk);
+    g_wasm_tail_blk = blk;
+    g_wasm_last_seg_end = (uint8_t *)blk + usable;
     g_wasm_heap_cap += usable;
 }
 
@@ -240,6 +269,7 @@ void *WASM_MALLOC(size_t n) {
             after->size_flags |= WASM_BLK_PREV_FREE;
         }
         wasm_fl_insert(rem);
+        if (is_last) wasm_track_tail(rem, rem_sz);
         blk->size_flags = need | WASM_BLK_USED;
         blk_sz = need;
     } else {
@@ -298,6 +328,8 @@ void WASM_FREE(void *ptr) {
     if (!is_last) {
         wasm_blk_t *after = (wasm_blk_t *)((uint8_t *)blk + sz);
         after->size_flags |= WASM_BLK_PREV_FREE;
+    } else {
+        wasm_track_tail(blk, sz);
     }
     wasm_fl_insert(blk);
 }
@@ -337,6 +369,8 @@ void *WASM_REALLOC(void *ptr, size_t n) {
             if (!rem_last) {
                 wasm_blk_t *after = (wasm_blk_t *)((uint8_t *)rem + rem_sz);
                 after->size_flags |= WASM_BLK_PREV_FREE;
+            } else {
+                wasm_track_tail(rem, rem_sz);
             }
             wasm_fl_insert(rem);
             g_wasm_heap_used -= (cur_sz - need);
@@ -361,6 +395,8 @@ void *WASM_REALLOC(void *ptr, size_t n) {
                     if (!next_last) {
                         wasm_blk_t *after = (wasm_blk_t *)((uint8_t *)rem + rem_sz);
                         after->size_flags |= WASM_BLK_PREV_FREE;
+                    } else {
+                        wasm_track_tail(rem, rem_sz);
                     }
                     wasm_fl_insert(rem);
                     blk->size_flags = need | WASM_BLK_USED | prev_free;
@@ -370,6 +406,8 @@ void *WASM_REALLOC(void *ptr, size_t n) {
                     if (!next_last) {
                         wasm_blk_t *after = (wasm_blk_t *)((uint8_t *)blk + comb_sz);
                         after->size_flags &= ~WASM_BLK_PREV_FREE;
+                    } else {
+                        wasm_track_tail(blk, comb_sz);
                     }
                     g_wasm_heap_used += next_sz;
                 }
@@ -388,6 +426,251 @@ void *WASM_REALLOC(void *ptr, size_t n) {
     }
     return p;
 }
+
+static void wasm_swap_bytes(uint8_t *a, uint8_t *b, size_t size) {
+    uint8_t buf[64];
+    while (size > 0u) {
+        size_t chunk = size < sizeof(buf) ? size : sizeof(buf);
+        memcpy(buf, a, chunk);
+        memcpy(a, b, chunk);
+        memcpy(b, buf, chunk);
+        a += chunk;
+        b += chunk;
+        size -= chunk;
+    }
+}
+
+static void wasm_sift_down(uint8_t *arr, size_t start, size_t end, size_t size,
+                           int (*cmp)(const void *, const void *)) {
+    size_t root = start;
+    for (;;) {
+        size_t child = root * 2u + 1u;
+        if (child > end) break;
+        size_t swap_idx = root;
+        if (cmp(arr + swap_idx * size, arr + child * size) < 0) swap_idx = child;
+        if (child + 1u <= end && cmp(arr + swap_idx * size, arr + (child + 1u) * size) < 0) {
+            swap_idx = child + 1u;
+        }
+        if (swap_idx == root) break;
+        wasm_swap_bytes(arr + root * size, arr + swap_idx * size, size);
+        root = swap_idx;
+    }
+}
+
+static void wasm_qsort_impl(void *base, size_t nmemb, size_t size,
+                            int (*cmp)(const void *, const void *)) {
+    if (!base || !cmp || nmemb < 2u || size == 0u) return;
+    uint8_t *arr = (uint8_t *)base;
+    /* In-place O(N log N) heapsort supporting arbitrary element sizes with O(1) stack. */
+    size_t start = nmemb / 2u;
+    while (start > 0u) {
+        start--;
+        wasm_sift_down(arr, start, nmemb - 1u, size, cmp);
+    }
+    size_t end = nmemb - 1u;
+    while (end > 0u) {
+        wasm_swap_bytes(arr, arr + end * size, size);
+        end--;
+        wasm_sift_down(arr, 0u, end, size, cmp);
+    }
+}
+
+static float wasm_fmodf_impl(float x, float y) {
+    if (__builtin_isnan(x) || __builtin_isnan(y) || __builtin_isinf(x) || y == 0.0f) {
+        return __builtin_nanf("");
+    }
+    if (__builtin_isinf(y)) return x;
+    float q = __builtin_truncf(x / y);
+    if (!__builtin_isfinite(q)) return x;
+    return x - y * q;
+}
+
+static void emit_ch(char *buf, size_t cap, size_t *pos, char c) {
+    if (buf && cap > 0u && *pos + 1u < cap) buf[*pos] = c;
+    (*pos)++;
+}
+
+static void emit_str_n(char *buf, size_t cap, size_t *pos, const char *s,
+                       int width, int prec, bool zero_pad, bool left_align) {
+    if (!s) s = "(null)";
+    size_t sl = strlen(s);
+    if (prec >= 0 && (size_t)prec < sl) sl = (size_t)prec;
+    int pad = width - (int)sl;
+    if (!left_align) {
+        while (pad-- > 0) emit_ch(buf, cap, pos, zero_pad ? '0' : ' ');
+    }
+    for (size_t i = 0; i < sl; i++) emit_ch(buf, cap, pos, s[i]);
+    if (left_align) {
+        while (pad-- > 0) emit_ch(buf, cap, pos, ' ');
+    }
+}
+
+static void emit_uint(char *buf, size_t cap, size_t *pos, unsigned long long v, int base,
+                      bool upper, int width, bool zero_pad, bool neg) {
+    char tmp[32];
+    int n = 0;
+    const char *digs = upper ? "0123456789ABCDEF" : "0123456789abcdef";
+    if (v == 0u) tmp[n++] = '0';
+    else { while (v > 0u && n < 31) { tmp[n++] = digs[v % (unsigned)base]; v /= (unsigned)base; } }
+    int total = n + (neg ? 1 : 0);
+    if (neg && zero_pad) emit_ch(buf, cap, pos, '-');
+    while (total < width) { emit_ch(buf, cap, pos, zero_pad ? '0' : ' '); total++; }
+    if (neg && !zero_pad) emit_ch(buf, cap, pos, '-');
+    while (n > 0) emit_ch(buf, cap, pos, tmp[--n]);
+}
+
+static void emit_double(char *buf, size_t cap, size_t *pos, double v, int width, int prec, bool zero_pad) {
+    if (__builtin_isnan(v)) {
+        emit_str_n(buf, cap, pos, "nan", width, -1, false, false);
+        return;
+    }
+    if (__builtin_isinf(v)) {
+        emit_str_n(buf, cap, pos, v < 0.0 ? "-inf" : "inf", width, -1, false, false);
+        return;
+    }
+    if (prec < 0) prec = 2;
+    if (prec > 6) prec = 6;
+    bool neg = false;
+    if (v < 0.0) { neg = true; v = -v; }
+
+    /* Guard against unsigned long long truncation overflow (WASM i64.trunc trap!) */
+    if (v >= 1.0e12) {
+        int exp10 = 0;
+        double m = v;
+        while (m >= 10.0 && exp10 < 309) { m *= 0.1; exp10++; }
+        double mult = 1.0;
+        for (int i = 0; i < prec; i++) mult *= 10.0;
+        unsigned long long scaled = (unsigned long long)(m * mult + 0.5);
+        unsigned long long imult = (unsigned long long)mult;
+        unsigned long long ipart = scaled / imult;
+        unsigned long long fpart = scaled % imult;
+        if (ipart >= 10ull) { ipart = 1ull; fpart = 0ull; exp10++; }
+        char num[64];
+        size_t np = 0u;
+        emit_uint(num, sizeof(num), &np, ipart, 10, false, 0, false, neg);
+        if (prec > 0) {
+            emit_ch(num, sizeof(num), &np, '.');
+            emit_uint(num, sizeof(num), &np, fpart, 10, false, prec, true, false);
+        }
+        emit_ch(num, sizeof(num), &np, 'e');
+        emit_ch(num, sizeof(num), &np, '+');
+        emit_uint(num, sizeof(num), &np, (unsigned long long)exp10, 10, false, 2, true, false);
+        if (np >= sizeof(num)) np = sizeof(num) - 1u;
+        num[np] = '\0';
+        emit_str_n(buf, cap, pos, num, width, -1, zero_pad, false);
+        return;
+    }
+
+    double mult = 1.0;
+    for (int i = 0; i < prec; i++) mult *= 10.0;
+    unsigned long long imult = (unsigned long long)mult;
+    unsigned long long scaled = (unsigned long long)(v * mult + 0.5);
+    unsigned long long ipart = scaled / imult;
+    unsigned long long fpart = scaled % imult;
+
+    char num[64];
+    size_t np = 0u;
+    emit_uint(num, sizeof(num), &np, ipart, 10, false, 0, false, neg);
+    if (prec > 0) {
+        emit_ch(num, sizeof(num), &np, '.');
+        emit_uint(num, sizeof(num), &np, fpart, 10, false, prec, true, false);
+    }
+    if (np >= sizeof(num)) np = sizeof(num) - 1u;
+    num[np] = '\0';
+    emit_str_n(buf, cap, pos, num, width, -1, zero_pad, false);
+}
+
+static int wasm_vsnprintf_impl(char *buf, size_t cap, const char *fmt, va_list ap) {
+    size_t pos = 0u;
+    for (const char *p = fmt; p && *p; p++) {
+        if (*p != '%') { emit_ch(buf, cap, &pos, *p); continue; }
+        p++;
+        if (!*p) break; /* guard trailing '%' without reading past NUL */
+        if (*p == '%') { emit_ch(buf, cap, &pos, '%'); continue; }
+        bool zero_pad = false;
+        bool left_align = false;
+        while (*p == '-' || *p == '0' || *p == '+' || *p == ' ') {
+            if (*p == '-') left_align = true;
+            else if (*p == '0') zero_pad = true;
+            p++;
+        }
+        if (left_align) zero_pad = false;
+        int width = 0;
+        while (*p >= '0' && *p <= '9') { width = width * 10 + (*p - '0'); p++; }
+        int prec = -1;
+        if (*p == '.') {
+            p++;
+            prec = 0;
+            if (*p == '*') { prec = va_arg(ap, int); p++; }
+            else { while (*p >= '0' && *p <= '9') { prec = prec * 10 + (*p - '0'); p++; } }
+        }
+        int is_long = 0;
+        if (*p == 'z') { p++; }
+        while (*p == 'l') { is_long++; p++; }
+        if (!*p) break; /* guard truncated format specifier at end of string */
+        switch (*p) {
+            case 's': {
+                const char *s = va_arg(ap, const char *);
+                emit_str_n(buf, cap, &pos, s, width, prec, false, left_align);
+                break;
+            }
+            case 'c': {
+                char ch = (char)va_arg(ap, int);
+                emit_ch(buf, cap, &pos, ch);
+                break;
+            }
+            case 'd': case 'i': {
+                long long v = (is_long >= 2) ? va_arg(ap, long long)
+                            : (is_long == 1) ? (long long)va_arg(ap, long)
+                            : (long long)va_arg(ap, int);
+                bool neg = v < 0;
+                /* Avoid signed overflow UB on LLONG_MIN via unsigned negation */
+                unsigned long long uv = neg ? (0ull - (unsigned long long)v) : (unsigned long long)v;
+                emit_uint(buf, cap, &pos, uv, 10, false, width, zero_pad, neg);
+                break;
+            }
+            case 'u': case 'x': case 'X': {
+                unsigned long long uv = (is_long >= 2) ? va_arg(ap, unsigned long long)
+                                      : (is_long == 1) ? (unsigned long long)va_arg(ap, unsigned long)
+                                      : (unsigned long long)va_arg(ap, unsigned int);
+                int base = (*p == 'u') ? 10 : 16;
+                emit_uint(buf, cap, &pos, uv, base, *p == 'X', width, zero_pad, false);
+                break;
+            }
+            case 'f': case 'g': {
+                double d = va_arg(ap, double);
+                emit_double(buf, cap, &pos, d, width, prec, zero_pad);
+                break;
+            }
+            default:
+                emit_ch(buf, cap, &pos, *p);
+                break;
+        }
+    }
+    if (buf && cap > 0u) buf[pos < cap ? pos : cap - 1u] = '\0';
+    return (int)pos;
+}
+
+#ifdef IUI_WASM_ALLOC_UNIT_TEST
+void iui_wasm_test_add_segment(uint8_t *base, uint32_t seg_size) {
+    wasm_heap_ensure_init();
+    wasm_heap_add_segment(base, seg_size);
+}
+void iui_wasm_test_qsort(void *base, size_t nmemb, size_t size,
+                         int (*cmp)(const void *, const void *)) {
+    wasm_qsort_impl(base, nmemb, size, cmp);
+}
+float iui_wasm_test_fmodf(float x, float y) {
+    return wasm_fmodf_impl(x, y);
+}
+int iui_wasm_test_snprintf(char *buf, size_t cap, const char *fmt, ...) {
+    va_list ap;
+    va_start(ap, fmt);
+    int n = wasm_vsnprintf_impl(buf, cap, fmt, ap);
+    va_end(ap);
+    return n;
+}
+#endif
 
 #ifndef IUI_WASM_ALLOC_UNIT_TEST
 
@@ -507,19 +790,7 @@ unsigned long strtoul(const char *s, char **endptr, int base) {
 }
 
 void qsort(void *base, size_t nmemb, size_t size, int (*cmp)(const void *, const void *)) {
-    uint8_t *arr = (uint8_t *)base;
-    uint8_t tmp[256];
-    if (size > sizeof(tmp) || nmemb < 2u) return;
-    /* Insertion sort (tiny, deterministic, used only on small palette/audit arrays) */
-    for (size_t i = 1; i < nmemb; i++) {
-        memcpy(tmp, arr + i * size, size);
-        size_t j = i;
-        while (j > 0 && cmp(arr + (j - 1u) * size, tmp) > 0) {
-            memcpy(arr + j * size, arr + (j - 1u) * size, size);
-            j--;
-        }
-        memcpy(arr + j * size, tmp, size);
-    }
+    wasm_qsort_impl(base, nmemb, size, cmp);
 }
 
 /* ==================== Math Functions (Imported from JS Math / Inline) ==================== */
@@ -530,8 +801,11 @@ extern float  iui_wasm_atan2f(float y, float x);
 extern float  iui_wasm_expf(float x);
 extern float  iui_wasm_powf(float x, float y);
 
-float roundf(float x) { return x >= 0.0f ? floorf(x + 0.5f) : ceilf(x - 0.5f); }
-float fmodf(float x, float y) { return y == 0.0f ? 0.0f : x - y * (float)(int)(x / y); }
+float roundf(float x) {
+    if (__builtin_isnan(x) || __builtin_isinf(x)) return x;
+    return x >= 0.0f ? __builtin_floorf(x + 0.5f) : __builtin_ceilf(x - 0.5f);
+}
+float fmodf(float x, float y) { return wasm_fmodf_impl(x, y); }
 float sinf(float x) { return iui_wasm_sinf(x); }
 float cosf(float x) { return iui_wasm_cosf(x); }
 float atan2f(float y, float x) { return iui_wasm_atan2f(y, x); }
@@ -565,129 +839,8 @@ size_t iui_wasm_file_len(const FILE *fp) {
     return fp ? fp->len : 0u;
 }
 
-static void emit_ch(char *buf, size_t cap, size_t *pos, char c) {
-    if (buf && cap > 0u && *pos + 1u < cap) buf[*pos] = c;
-    (*pos)++;
-}
-
-static void emit_str_n(char *buf, size_t cap, size_t *pos, const char *s,
-                       int width, int prec, bool zero_pad, bool left_align) {
-    if (!s) s = "(null)";
-    size_t sl = strlen(s);
-    if (prec >= 0 && (size_t)prec < sl) sl = (size_t)prec;
-    int pad = width - (int)sl;
-    if (!left_align) {
-        while (pad-- > 0) emit_ch(buf, cap, pos, zero_pad ? '0' : ' ');
-    }
-    for (size_t i = 0; i < sl; i++) emit_ch(buf, cap, pos, s[i]);
-    if (left_align) {
-        while (pad-- > 0) emit_ch(buf, cap, pos, ' ');
-    }
-}
-
-static void emit_uint(char *buf, size_t cap, size_t *pos, unsigned long long v, int base,
-                      bool upper, int width, bool zero_pad, bool neg) {
-    char tmp[32];
-    int n = 0;
-    const char *digs = upper ? "0123456789ABCDEF" : "0123456789abcdef";
-    if (v == 0u) tmp[n++] = '0';
-    else { while (v > 0u && n < 31) { tmp[n++] = digs[v % (unsigned)base]; v /= (unsigned)base; } }
-    int total = n + (neg ? 1 : 0);
-    if (neg && zero_pad) emit_ch(buf, cap, pos, '-');
-    while (total < width) { emit_ch(buf, cap, pos, zero_pad ? '0' : ' '); total++; }
-    if (neg && !zero_pad) emit_ch(buf, cap, pos, '-');
-    while (n > 0) emit_ch(buf, cap, pos, tmp[--n]);
-}
-
-static void emit_double(char *buf, size_t cap, size_t *pos, double v, int width, int prec, bool zero_pad) {
-    if (prec < 0) prec = 2;
-    if (prec > 6) prec = 6;
-    bool neg = false;
-    if (v < 0.0) { neg = true; v = -v; }
-    double mult = 1.0;
-    for (int i = 0; i < prec; i++) mult *= 10.0;
-    unsigned long long scaled = (unsigned long long)(v * mult + 0.5);
-    unsigned long long ipart = (unsigned long long)(scaled / (unsigned long long)mult);
-    unsigned long long fpart = (unsigned long long)(scaled % (unsigned long long)mult);
-
-    char num[64];
-    size_t np = 0u;
-    emit_uint(num, sizeof(num), &np, ipart, 10, false, 0, false, neg);
-    if (prec > 0) {
-        emit_ch(num, sizeof(num), &np, '.');
-        emit_uint(num, sizeof(num), &np, fpart, 10, false, prec, true, false);
-    }
-    if (np >= sizeof(num)) np = sizeof(num) - 1u;
-    num[np] = '\0';
-    emit_str_n(buf, cap, pos, num, width, -1, zero_pad, false);
-}
-
 int vsnprintf(char *buf, size_t cap, const char *fmt, va_list ap) {
-    size_t pos = 0u;
-    for (const char *p = fmt; p && *p; p++) {
-        if (*p != '%') { emit_ch(buf, cap, &pos, *p); continue; }
-        p++;
-        if (*p == '%') { emit_ch(buf, cap, &pos, '%'); continue; }
-        bool zero_pad = false;
-        bool left_align = false;
-        while (*p == '-' || *p == '0' || *p == '+' || *p == ' ') {
-            if (*p == '-') left_align = true;
-            else if (*p == '0') zero_pad = true;
-            p++;
-        }
-        if (left_align) zero_pad = false;
-        int width = 0;
-        while (*p >= '0' && *p <= '9') { width = width * 10 + (*p - '0'); p++; }
-        int prec = -1;
-        if (*p == '.') {
-            p++;
-            prec = 0;
-            if (*p == '*') { prec = va_arg(ap, int); p++; }
-            else { while (*p >= '0' && *p <= '9') { prec = prec * 10 + (*p - '0'); p++; } }
-        }
-        int is_long = 0;
-        if (*p == 'z') { p++; }
-        while (*p == 'l') { is_long++; p++; }
-        switch (*p) {
-            case 's': {
-                const char *s = va_arg(ap, const char *);
-                emit_str_n(buf, cap, &pos, s, width, prec, false, left_align);
-                break;
-            }
-            case 'c': {
-                char ch = (char)va_arg(ap, int);
-                emit_ch(buf, cap, &pos, ch);
-                break;
-            }
-            case 'd': case 'i': {
-                long long v = (is_long >= 2) ? va_arg(ap, long long)
-                            : (is_long == 1) ? (long long)va_arg(ap, long)
-                            : (long long)va_arg(ap, int);
-                bool neg = v < 0;
-                unsigned long long uv = neg ? (unsigned long long)(-v) : (unsigned long long)v;
-                emit_uint(buf, cap, &pos, uv, 10, false, width, zero_pad, neg);
-                break;
-            }
-            case 'u': case 'x': case 'X': {
-                unsigned long long uv = (is_long >= 2) ? va_arg(ap, unsigned long long)
-                                      : (is_long == 1) ? (unsigned long long)va_arg(ap, unsigned long)
-                                      : (unsigned long long)va_arg(ap, unsigned int);
-                int base = (*p == 'u') ? 10 : 16;
-                emit_uint(buf, cap, &pos, uv, base, *p == 'X', width, zero_pad, false);
-                break;
-            }
-            case 'f': case 'g': {
-                double d = va_arg(ap, double);
-                emit_double(buf, cap, &pos, d, width, prec, zero_pad);
-                break;
-            }
-            default:
-                emit_ch(buf, cap, &pos, *p);
-                break;
-        }
-    }
-    if (buf && cap > 0u) buf[pos < cap ? pos : cap - 1u] = '\0';
-    return (int)pos;
+    return wasm_vsnprintf_impl(buf, cap, fmt, ap);
 }
 
 int snprintf(char *buf, size_t cap, const char *fmt, ...) {

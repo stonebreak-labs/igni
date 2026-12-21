@@ -742,6 +742,7 @@ static void test_theme_anim_async_a11y_render_plan(void) {
     CHECK(!iui_timer_is_alive(ctx, doomed), "scope dispose auto-cancelled timer");
 
     iui_timer_every(ctx, 100u, on_timer_inc, &t_fired);
+    iui_timers_tick(ctx, 100u);
     iui_timers_tick(ctx, 250u);
     CHECK(t_cancelled == 0 && t_fired == 2, "cancelled timer never fired; repeating timer fired cleanly");
 
@@ -3008,6 +3009,220 @@ static void test_m12c_gpu_capability_tiering(void) {
     iui_ctx_destroy(ctx);
 }
 
+typedef struct {
+    iui_ctx_t  *ctx;
+    iui_node_t  node;
+    uint32_t    b_id;
+    int         a_calls;
+    int         b_calls;
+    int         c_calls;
+} lane_a_reuse_ud_t;
+
+static void lane_a_cb_c(iui_ev_t *ev, void *ud) {
+    (void)ev;
+    ((lane_a_reuse_ud_t *)ud)->c_calls++;
+}
+
+static void lane_a_cb_b(iui_ev_t *ev, void *ud) {
+    (void)ev;
+    ((lane_a_reuse_ud_t *)ud)->b_calls++;
+}
+
+static void lane_a_cb_a(iui_ev_t *ev, void *ud) {
+    (void)ev;
+    lane_a_reuse_ud_t *u = (lane_a_reuse_ud_t *)ud;
+    u->a_calls++;
+    /* Cancel listener B and immediately allocate listener C, reusing B's slot index! */
+    iui_node_off(u->ctx, u->node, u->b_id);
+    (void)iui_node_on(u->ctx, u->node, IUI_EV_CLICK, false, lane_a_cb_c, u);
+}
+
+static void lane_a_timer_cb(iui_ctx_t *ctx, void *ud) {
+    (void)ctx;
+    (*(int *)ud)++;
+}
+
+typedef struct {
+    iui_sig_t trigger;
+    iui_sig_t a;
+    iui_sig_t b;
+    int       calls_a;
+    int       calls_b;
+} lane_a_cyc_memo_ud_t;
+
+static int32_t lane_a_cyc_memo_a(iui_ctx_t *ctx, void *ud) {
+    lane_a_cyc_memo_ud_t *u = (lane_a_cyc_memo_ud_t *)ud;
+    u->calls_a++;
+    int32_t base = iui_sig_get_i32(ctx, u->trigger);
+    int32_t bv = !iui_sig_is_null(u->b) ? iui_sig_get_i32(ctx, u->b) : 0;
+    return base + bv + 1;
+}
+
+static int32_t lane_a_cyc_memo_b(iui_ctx_t *ctx, void *ud) {
+    lane_a_cyc_memo_ud_t *u = (lane_a_cyc_memo_ud_t *)ud;
+    u->calls_b++;
+    int32_t av = !iui_sig_is_null(u->a) ? iui_sig_get_i32(ctx, u->a) : 0;
+    return av + 1;
+}
+
+static void lane_a_dummy_frame_cb(iui_ctx_t *ctx, double now_ms, double dt_sec, void *ud) {
+    (void)ctx; (void)now_ms; (void)dt_sec;
+    (*(int *)ud)++;
+}
+
+static void test_lane_a_p0_stability_and_perf(void) {
+    /* 1. Bounded ctx->a11y_changes ring buffer (never leaks unboundedly without a drainer) */
+    {
+        iui_ctx_t *ctx = iui_ctx_create();
+        iui_win_t  win = iui_win_create(ctx, "A11yCap", 400.0f, 300.0f, 1.0f);
+        iui_node_t root = iui_win_root(ctx, win);
+        iui_node_t n = iui_node_create(ctx, IUI_NODE_BOX);
+        iui_node_append(ctx, root, n);
+
+        /* Push 10,000 a11y changes without draining */
+        for (int i = 0; i < 10000; i++) {
+            iui_a11y_set_value_range(ctx, n, (float)i, 0.0f, 10000.0f);
+        }
+        uint32_t total_drained = 0u;
+        for (;;) {
+            iui_a11y_change_t buf[256];
+            uint32_t got = iui_a11y_drain_changes(ctx, buf, 256u);
+            if (got == 0u) break;
+            total_drained += got;
+            if (total_drained > 8192u) break;
+        }
+        CHECK(total_drained > 0u && total_drained <= 4096u,
+              "lane-a: a11y_changes stays strictly bounded <= 4096 after 10,000 undrained pushes");
+        iui_ctx_destroy(ctx);
+    }
+
+    /* 2. Listener slot-reuse during dispatch never hijacks a callback */
+    {
+        iui_ctx_t *ctx = iui_ctx_create();
+        iui_win_t  win = iui_win_create(ctx, "ListenerReuse", 400.0f, 300.0f, 1.0f);
+        iui_node_t root = iui_win_root(ctx, win);
+        iui_node_t btn = iui_node_create(ctx, IUI_NODE_BOX);
+        iui_layout_in_t lay = iui_layout_in_default();
+        lay.width = iui_px(100.0f); lay.height = iui_px(40.0f);
+        iui_node_set_layout(ctx, btn, &lay);
+        iui_node_append(ctx, root, btn);
+        iui_layout_solve(ctx, win);
+
+        lane_a_reuse_ud_t u;
+        memset(&u, 0, sizeof(u));
+        u.ctx = ctx;
+        u.node = btn;
+        (void)iui_node_on(ctx, btn, IUI_EV_CLICK, false, lane_a_cb_a, &u);
+        u.b_id = iui_node_on(ctx, btn, IUI_EV_CLICK, false, lane_a_cb_b, &u);
+
+        iui_rect_t r = iui_node_rect(ctx, btn);
+        iui_input_pointer_down(ctx, win, r.x + 10.0f, r.y + 10.0f, 0u, 10u);
+        iui_input_pointer_up(ctx, win, r.x + 10.0f, r.y + 10.0f, 0u, 20u);
+        CHECK(u.a_calls == 1 && u.b_calls == 0 && u.c_calls == 0,
+              "lane-a: cancelled listener slot reused during dispatch does NOT hijack callback");
+        iui_ctx_destroy(ctx);
+    }
+
+    /* 3. Repeating timer after a 10-second now_ms jump fires ONCE (no suspend storm!) */
+    {
+        iui_ctx_t *ctx = iui_ctx_create();
+        int fires = 0;
+        (void)iui_timers_tick(ctx, 1000u);
+        (void)iui_timer_every(ctx, 16u, lane_a_timer_cb, &fires);
+        /* Jump 10 seconds forward (simulating laptop suspend / debugger pause) */
+        uint64_t next_wake = iui_timers_tick(ctx, 11000u);
+        CHECK(fires == 1,
+              "lane-a: repeating 16ms timer fires exactly ONCE after 10s now_ms jump");
+        CHECK(next_wake > 11000u && next_wake <= 11016u,
+              "lane-a: repeating timer advances cleanly past now_ms to next phase");
+        iui_ctx_destroy(ctx);
+    }
+
+    /* 4. iui_win_destroy and iui_doc_destroy leak 0 signals */
+    {
+        iui_ctx_t *ctx = iui_ctx_create();
+        uint32_t sigs_base = iui_sig_alive_count(ctx);
+        for (int i = 0; i < 32; i++) {
+            iui_win_t w = iui_win_create(ctx, "TempWin", 300.0f, 200.0f, 1.0f);
+            iui_sig_t sz_s = iui_win_size_signal(ctx, w);
+            iui_sig_t bp_s = iui_win_bp_signal(ctx, w);
+            (void)sz_s; (void)bp_s;
+            iui_win_destroy(ctx, w);
+        }
+        CHECK(iui_sig_alive_count(ctx) == sigs_base,
+              "lane-a: 32x iui_win_create/destroy leaks 0 signals");
+
+        for (int i = 0; i < 32; i++) {
+            iui_doc_t d = iui_doc_create(ctx, "hello world");
+            iui_doc_destroy(ctx, d);
+        }
+        CHECK(iui_sig_alive_count(ctx) == sigs_base,
+              "lane-a: 32x iui_doc_create/destroy leaks 0 signals");
+        iui_ctx_destroy(ctx);
+    }
+
+    /* 5. Spring with damping <= 0 / NaN target never diverges or spins forever */
+    {
+        iui_ctx_t *ctx = iui_ctx_create();
+        iui_sig_t val_s = iui_sig_f32(ctx, 0.0f);
+        iui_spring_cfg_t bad_cfg = { .stiffness = 200.0f, .damping = -5.0f, .mass = 0.0f, .epsilon = 0.001f };
+        (void)iui_spring_sig_f32(ctx, val_s, 100.0f, bad_cfg);
+        bool settled = false;
+        for (int f = 0; f < 600; f++) {
+            if (!iui_anim_tick(ctx, 0.016f)) { settled = true; break; }
+        }
+        float v = iui_sig_get_f32(ctx, val_s);
+        CHECK(settled && isfinite(v) && fabsf(v - 100.0f) < 1.0f,
+              "lane-a: spring with invalid damping<=0/mass=0 sanitizes and settles cleanly");
+        (void)iui_spring_sig_f32(ctx, val_s, (float)NAN, bad_cfg);
+        CHECK(!iui_anim_tick(ctx, 0.016f),
+              "lane-a: spring ignores NaN target without spinning idle CPU");
+        iui_ctx_destroy(ctx);
+    }
+
+    /* 6. Ancestor cycle guard, NULL+count>0 guards, cyclic memo guard, frame cb idle check */
+    {
+        iui_ctx_t *ctx = iui_ctx_create();
+        iui_win_t  win = iui_win_create(ctx, "Guards", 400.0f, 300.0f, 1.0f);
+        iui_node_t root = iui_win_root(ctx, win);
+        iui_node_t a = iui_node_create(ctx, IUI_NODE_BOX);
+        iui_node_t b = iui_node_create(ctx, IUI_NODE_BOX);
+        CHECK(iui_node_append(ctx, root, a) && iui_node_append(ctx, a, b),
+              "lane-a: normal parent->child append succeeds");
+        CHECK(!iui_node_append(ctx, b, a) && !iui_node_append(ctx, a, a),
+              "lane-a: ancestor cycle and self-append rejected cleanly");
+        iui_node_set_text_spans(ctx, a, NULL, 5u);
+        iui_node_set_vector(ctx, a, NULL, 5u, iui_rgba(1.0f, 1.0f, 1.0f, 1.0f), iui_rgba(0, 0, 0, 0), 0.0f);
+        CHECK(iui_node_is_alive(ctx, a),
+              "lane-a: NULL+count>0 in set_text_spans/set_vector safely ignored without UB");
+
+        lane_a_cyc_memo_ud_t mu;
+        memset(&mu, 0, sizeof(mu));
+        mu.trigger = iui_sig_i32(ctx, 10);
+        mu.a = iui_memo_i32(ctx, lane_a_cyc_memo_a, &mu);
+        mu.b = iui_memo_i32(ctx, lane_a_cyc_memo_b, &mu);
+        int32_t av1 = iui_sig_get_i32(ctx, mu.a);
+        iui_sig_set_i32(ctx, mu.trigger, 20);
+        int32_t av2 = iui_sig_get_i32(ctx, mu.a);
+        CHECK(av1 > 0 && av2 > av1 && mu.calls_a < 16 && mu.calls_b < 16,
+              "lane-a: mutually cyclic memos terminate cleanly without stack overflow");
+
+        CHECK(!iui_ctx_has_active_frame_cbs(ctx),
+              "lane-a: iui_ctx_has_active_frame_cbs() is false at rest");
+        iui_sig_t active_s = iui_sig_bool(ctx, true);
+        int fcb_calls = 0;
+        iui_frame_sub_t fcb = iui_on_frame(ctx, active_s, lane_a_dummy_frame_cb, &fcb_calls);
+        CHECK(iui_ctx_has_active_frame_cbs(ctx),
+              "lane-a: iui_ctx_has_active_frame_cbs() is true while active_sig=true");
+        iui_sig_set_bool(ctx, active_s, false);
+        CHECK(!iui_ctx_has_active_frame_cbs(ctx),
+              "lane-a: iui_ctx_has_active_frame_cbs() is false when active_sig=false");
+        iui_frame_sub_cancel(ctx, fcb);
+
+        iui_ctx_destroy(ctx);
+    }
+}
+
 int main(void) {
     test_scene_generational_soa();
     test_signals_memos_scopes_context();
@@ -3033,6 +3248,7 @@ int main(void) {
     test_reg_dpi_change_invalidates_text_cache();
     test_m12c_route_history_and_nav_events();
     test_m12c_gpu_capability_tiering();
+    test_lane_a_p0_stability_and_perf();
 
     printf("test_m1_core: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;

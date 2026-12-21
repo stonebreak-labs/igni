@@ -216,7 +216,13 @@ uint64_t iui_timers_tick(iui_ctx_t *ctx, uint64_t now_ms) {
             iui_timer_fn fn = t->fn[best_idx];
             void        *ud = t->ud[best_idx];
             if (t->repeating[best_idx]) {
-                t->fire_at_ms[best_idx] = best_ts + t->interval_ms[best_idx];
+                uint64_t iv = t->interval_ms[best_idx] > 0u ? t->interval_ms[best_idx] : 1u;
+                uint64_t next_ts = best_ts + iv;
+                if (next_ts <= ctx->now_ms) {
+                    uint64_t skip = (ctx->now_ms - best_ts) / iv + 1u;
+                    next_ts = best_ts + skip * iv;
+                }
+                t->fire_at_ms[best_idx] = next_ts;
             } else {
                 iui_timer_free_idx(ctx, best_idx);
             }
@@ -287,5 +293,9 @@ uint32_t iui_async_drain(iui_ctx_t *ctx) {
 }
 
 uint32_t iui_async_pending_count(const iui_ctx_t *ctx) {
-    return ctx ? ctx->async_count : 0u;
+    if (!ctx) return 0u;
+    if (ctx->lock_fn) ctx->lock_fn(ctx->lock_ud);
+    uint32_t c = ctx->async_count;
+    if (ctx->unlock_fn) ctx->unlock_fn(ctx->lock_ud);
+    return c;
 }

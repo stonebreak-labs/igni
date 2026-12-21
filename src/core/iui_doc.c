@@ -469,6 +469,9 @@ void iui_doc_destroy(iui_ctx_t *ctx, iui_doc_t doc) {
     uint32_t idx = 0u;
     iui_doc_rec_t *d = iui_doc_resolve(ctx, doc, &idx);
     if (!d) return;
+    iui_sig_t vsig = d->version_sig;
+    d->version_sig = IUI_SIG_NULL;
+    if (!iui_sig_is_null(vsig)) iui_sig_dispose(ctx, vsig);
     uint16_t next_gen = iui_gen_next(d->generation);
     iui_doc_free_record(&ctx->alloc, d);
     d->generation = next_gen;
@@ -1969,18 +1972,20 @@ static void iui_tf_on_key(iui_ev_t *ev, void *ud) {
 static void iui_tf_on_text(iui_ev_t *ev, void *ud) {
     iui_tf_rt_t *rt = (iui_tf_rt_t *)ud;
     if (rt->disabled || !ev->text[0]) return;
-    /* Strip newlines in single-line TextField */
-    char clean[32];
-    uint32_t n = 0u;
-    for (uint32_t i = 0u; ev->text[i] && n + 1u < sizeof(clean); i++) {
-        if (ev->text[i] != '\n' && ev->text[i] != '\r') clean[n++] = ev->text[i];
+    /* Strip newlines in single-line TextField using dynamic iui_str_buf_t (no 31-byte truncation!) */
+    iui_str_buf_t clean;
+    iui_str_buf_init(&clean, ev->ctx->alloc);
+    for (size_t i = 0u; ev->text[i] != '\0'; i++) {
+        if (ev->text[i] != '\n' && ev->text[i] != '\r') {
+            (void)iui_str_buf_append(&clean, &ev->text[i], 1u);
+        }
     }
-    clean[n] = '\0';
-    if (n > 0u) {
-        iui_doc_commit_preedit(ev->ctx, rt->doc, clean, ev->time_ms);
+    if (clean.len > 0u) {
+        iui_doc_commit_preedit(ev->ctx, rt->doc, iui_str_buf_cstr(&clean), ev->time_ms);
         if (rt->on_change) rt->on_change(ev->ctx, rt->doc, rt->ud);
         ev->prevent_default = true;
     }
+    iui_str_buf_free(&clean);
 }
 
 static void iui_tf_on_ime(iui_ev_t *ev, void *ud) {

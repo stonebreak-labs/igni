@@ -8,6 +8,8 @@
 #define IUI_WASM_ALLOC_UNIT_TEST 1
 #include "../src/backends/wasm/wasm_libc.c"
 
+#include <limits.h>
+#include <math.h>
 #include <stdio.h>
 
 static int g_pass = 0;
@@ -37,6 +39,12 @@ static bool check_pattern(const uint8_t *p, size_t n, uint8_t tag) {
         if (p[i] != (uint8_t)(tag ^ (uint8_t)(i * 31u + 7u))) return false;
     }
     return true;
+}
+
+int qsort_big_rec_cmp(const void *a, const void *b) {
+    int32_t ka = *(const int32_t *)a;
+    int32_t kb = *(const int32_t *)b;
+    return (ka > kb) - (ka < kb);
 }
 
 int main(void) {
@@ -173,6 +181,87 @@ int main(void) {
     void *full_reclaim = iui_wasm_test_malloc(WASM_HEAP_SIZE - 128u);
     CHECK(full_reclaim != NULL, "entire 8 MiB arena reclaimed as 1 contiguous block after 15,000 churn cycles");
     iui_wasm_test_free(full_reclaim);
+
+    /* 7. fmodf NaN / Inf / 0 / huge-quotient safety (zero WASM i32.trunc traps) */
+    {
+        float r_nan  = iui_wasm_test_fmodf(NAN, 3.0f);
+        float r_inf  = iui_wasm_test_fmodf(INFINITY, 3.0f);
+        float r_zero = iui_wasm_test_fmodf(5.0f, 0.0f);
+        float r_yinf = iui_wasm_test_fmodf(5.5f, INFINITY);
+        float r_norm = iui_wasm_test_fmodf(7.5f, 2.0f);
+        float r_neg  = iui_wasm_test_fmodf(-7.5f, 2.0f);
+        float r_huge = iui_wasm_test_fmodf(1.0e20f, 3.0f);
+        CHECK(isnan(r_nan) && isnan(r_inf) && isnan(r_zero), "fmodf(NaN/Inf/0) returns NaN without trapping");
+        CHECK(r_yinf == 5.5f, "fmodf(x, Inf) returns x");
+        CHECK(fabsf(r_norm - 1.5f) < 1e-5f && fabsf(r_neg - (-1.5f)) < 1e-5f, "fmodf normal +/- values exact");
+        CHECK(isfinite(r_huge), "fmodf(1e20f, 3.0f) stays finite without i32 overflow trap");
+    }
+
+    /* 8. snprintf NaN / Inf / large double / LLONG_MIN / trailing '%' safety */
+    {
+        char buf[64];
+        iui_wasm_test_snprintf(buf, sizeof(buf), "%f", (double)NAN);
+        CHECK(strcmp(buf, "nan") == 0, "snprintf('%f', NAN) -> 'nan'");
+        iui_wasm_test_snprintf(buf, sizeof(buf), "%f", (double)INFINITY);
+        CHECK(strcmp(buf, "inf") == 0, "snprintf('%f', +INF) -> 'inf'");
+        iui_wasm_test_snprintf(buf, sizeof(buf), "%f", -(double)INFINITY);
+        CHECK(strcmp(buf, "-inf") == 0, "snprintf('%f', -INF) -> '-inf'");
+        iui_wasm_test_snprintf(buf, sizeof(buf), "%.2f", 1.5e20);
+        CHECK(strcmp(buf, "1.50e+20") == 0, "snprintf('%.2f', 1.5e20) avoids i64 truncation trap");
+        iui_wasm_test_snprintf(buf, sizeof(buf), "%lld", (long long)LLONG_MIN);
+        CHECK(strcmp(buf, "-9223372036854775808") == 0, "snprintf('%lld', LLONG_MIN) has zero UB");
+        iui_wasm_test_snprintf(buf, sizeof(buf), "hello %");
+        CHECK(strcmp(buf, "hello ") == 0, "snprintf trailing '%' does not read past NUL");
+        iui_wasm_test_snprintf(buf, sizeof(buf), "x=%0");
+        CHECK(strcmp(buf, "x=") == 0, "snprintf truncated '%0' does not read past NUL");
+    }
+
+    /* 9. In-place O(N log N) qsort on structs strictly larger than 256 bytes */
+    {
+        typedef struct {
+            int32_t key;
+            uint8_t payload[296];
+        } big_rec_t;
+        _Static_assert(sizeof(big_rec_t) == 300u, "big_rec_t must exceed 256 bytes");
+        big_rec_t arr[64];
+        for (int i = 0; i < 64; i++) {
+            arr[i].key = (int32_t)((i * 37 + 13) % 64) - 32;
+            uint8_t tag = (uint8_t)(arr[i].key + 64);
+            for (size_t b = 0u; b < sizeof(arr[i].payload); b++) {
+                arr[i].payload[b] = (uint8_t)(tag ^ (uint8_t)b);
+            }
+        }
+        /* Local comparator via file-scope? No, define simple helper or static inline? Wait: use static func below? */
+        /* Checked via qsort_big_rec_cmp defined at file scope. */
+        extern int qsort_big_rec_cmp(const void *a, const void *b);
+        iui_wasm_test_qsort(arr, 64u, sizeof(big_rec_t), qsort_big_rec_cmp);
+        bool sorted = true;
+        bool intact = true;
+        for (int i = 0; i < 64; i++) {
+            if (i > 0 && arr[i - 1].key > arr[i].key) sorted = false;
+            uint8_t tag = (uint8_t)(arr[i].key + 64);
+            for (size_t b = 0u; b < sizeof(arr[i].payload); b++) {
+                if (arr[i].payload[b] != (uint8_t)(tag ^ (uint8_t)b)) intact = false;
+            }
+        }
+        CHECK(sorted && intact, "qsort sorts 64 x 300B (>256B) structs in-place with 100% intact payload");
+    }
+
+    /* 10. Contiguous wasm_memory_grow segment coalescing (both free tail & allocated-then-freed tail) */
+    {
+        static uint8_t ext_segs[256u * 1024u] __attribute__((aligned(16)));
+        /* Saturate the initial 8 MiB arena so allocations must come from the newly added segments */
+        void *pin_main = iui_wasm_test_malloc(WASM_HEAP_SIZE - 128u);
+        CHECK(pin_main != NULL, "pin initial 8 MiB arena for contiguous segment coalescing test");
+
+        /* Add two adjacent 128 KiB segments: they must coalesce into one 256 KiB free block */
+        iui_wasm_test_add_segment(ext_segs, 128u * 1024u);
+        iui_wasm_test_add_segment(ext_segs + 128u * 1024u, 128u * 1024u);
+        void *span = iui_wasm_test_malloc(200u * 1024u);
+        CHECK(span != NULL, "200 KiB alloc succeeds across two coalesced contiguous 128 KiB segments");
+        iui_wasm_test_free(span);
+        iui_wasm_test_free(pin_main);
+    }
 
     printf("test_wasm_alloc: %d passed, %d failed (high_water=%zu KB / %zu KB)\n",
            g_pass, g_fail, iui_wasm_heap_high_water_bytes() / 1024u, iui_wasm_heap_cap_bytes() / 1024u);

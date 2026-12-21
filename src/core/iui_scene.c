@@ -928,7 +928,9 @@ void iui_win_destroy(iui_ctx_t *ctx, iui_win_t win) {
         ctx->backend.win_destroy(ctx->backend.ud, win);
     }
 
-    iui_scope_t svc_sc = ctx->wins.svc_scope[idx];
+    iui_scope_t svc_sc   = ctx->wins.svc_scope[idx];
+    iui_sig_t   size_sig = ctx->wins.size_sig[idx];
+    iui_sig_t   bp_sig   = ctx->wins.bp_sig[idx];
     ctx->wins.svc_scope[idx]     = IUI_SCOPE_NULL;
     ctx->wins.svc_toasts[idx]    = NULL;
     ctx->wins.svc_tooltips[idx]  = NULL;
@@ -938,6 +940,8 @@ void iui_win_destroy(iui_ctx_t *ctx, iui_win_t win) {
     ctx->wins.svc_inspector[idx] = NULL;
     ctx->wins.size_sig[idx]      = IUI_SIG_NULL;
     ctx->wins.bp_sig[idx]        = IUI_SIG_NULL;
+    if (!iui_sig_is_null(size_sig)) iui_sig_dispose(ctx, size_sig);
+    if (!iui_sig_is_null(bp_sig))   iui_sig_dispose(ctx, bp_sig);
     if (!iui_scope_is_null(svc_sc)) {
         iui_scope_dispose(ctx, svc_sc);
     }
@@ -1338,6 +1342,10 @@ bool iui_node_append(iui_ctx_t *ctx, iui_node_t parent, iui_node_t child) {
     uint32_t pidx = 0u, cidx = 0u;
     if (!iui_node_resolve(ctx, parent, &pidx) || !iui_node_resolve(ctx, child, &cidx)) return false;
     if (pidx == cidx) return false;
+    /* Guard against ancestor cycles (cannot append an ancestor inside its own descendant) */
+    for (uint32_t anc = ctx->nodes.parent[pidx]; anc != IUI_INVALID_IDX; anc = ctx->nodes.parent[anc]) {
+        if (anc == cidx) return false;
+    }
 
     if (ctx->nodes.parent[cidx] != IUI_INVALID_IDX) iui_node_unlink_idx(ctx, cidx);
 
@@ -1371,6 +1379,9 @@ bool iui_node_insert_before(iui_ctx_t *ctx, iui_node_t parent, iui_node_t child,
         !iui_node_resolve(ctx, child, &cidx) ||
         !iui_node_resolve(ctx, before, &bidx)) return false;
     if (pidx == cidx || cidx == bidx || ctx->nodes.parent[bidx] != pidx) return false;
+    for (uint32_t anc = ctx->nodes.parent[pidx]; anc != IUI_INVALID_IDX; anc = ctx->nodes.parent[anc]) {
+        if (anc == cidx) return false;
+    }
 
     if (ctx->nodes.parent[cidx] != IUI_INVALID_IDX) iui_node_unlink_idx(ctx, cidx);
 
@@ -1462,6 +1473,10 @@ void iui_node_destroy(iui_ctx_t *ctx, iui_node_t node) {
         if ((n->layout_hot[idx].flags & IUI_LH_BP_SCOPE) != 0u) {
             n->layout_hot[idx].flags &= (uint8_t)~IUI_LH_BP_SCOPE;
             if (ctx->bp_scope_count > 0u) ctx->bp_scope_count--;
+        }
+        if (n->layout_out[idx].scroll_anim_active) {
+            n->layout_out[idx].scroll_anim_active = false;
+            if (ctx->active_scroll_anims > 0u) ctx->active_scroll_anims--;
         }
         n->layout_hot[idx].flags &= (uint8_t)~IUI_LH_PORTAL_ROOT;
         iui_node_a11y_release(ctx, idx);
@@ -1983,7 +1998,10 @@ void iui_node_set_scroll(iui_ctx_t *ctx, iui_node_t node, float sx, float sy) {
         float ny = (li->flags & IUI_LH_SCROLL_Y) ? fmaxf(0.0f, sy) : 0.0f;
         lo->scroll_target_x    = nx;
         lo->scroll_target_y    = ny;
-        lo->scroll_anim_active = false;
+        if (lo->scroll_anim_active) {
+            lo->scroll_anim_active = false;
+            if (ctx->active_scroll_anims > 0u) ctx->active_scroll_anims--;
+        }
         if (fabsf(lo->scroll_x - nx) > 1e-4f || fabsf(lo->scroll_y - ny) > 1e-4f) {
             lo->scroll_x = nx;
             lo->scroll_y = ny;
@@ -2019,9 +2037,10 @@ static bool iui_node_set_text_buf(iui_ctx_t *ctx, uint32_t idx, const char *text
     if (c->text && c->text_len == (uint32_t)len && (len == 0u || memcmp(c->text, text, len) == 0)) {
         return false;
     }
+    if (len > (size_t)0x3FFFFFFEu) return false;
     if (len + 1u > c->text_cap) {
-        uint32_t ncap = c->text_cap ? c->text_cap : 32u;
-        while ((size_t)ncap < len + 1u) ncap *= 2u;
+        uint32_t ncap = iui_next_cap_u32(c->text_cap, (uint32_t)(len + 1u), 32u, 0x40000000u);
+        if (ncap == 0u) return false;
         char *nb = (char *)iui_mem_realloc(&ctx->alloc, c->text, ncap);
         if (!nb) return false;
         c->text     = nb;
@@ -2165,6 +2184,7 @@ bool iui_node_is_text_truncated(const iui_ctx_t *ctx, iui_node_t node) {
 void iui_node_set_text_spans(iui_ctx_t *ctx, iui_node_t node, const iui_text_span_t *spans, uint32_t count) {
     uint32_t idx = 0u;
     if (!iui_node_resolve(ctx, node, &idx)) return;
+    if (count > 0u && !spans) count = 0u;
     iui_node_content_t *c = iui_node_content_ensure(ctx, idx);
     if (!c) return;
     if (count > c->span_cap) {
@@ -2174,7 +2194,7 @@ void iui_node_set_text_spans(iui_ctx_t *ctx, iui_node_t node, const iui_text_spa
         c->spans    = ns;
         c->span_cap = count;
     }
-    if (count > 0u && spans) memcpy(c->spans, spans, (size_t)count * sizeof(iui_text_span_t));
+    if (count > 0u) memcpy(c->spans, spans, (size_t)count * sizeof(iui_text_span_t));
     c->span_count = count;
     iui_node_mark_dirty(ctx, node, IUI_DIRTY_PAINT);
 }
@@ -2291,6 +2311,7 @@ void iui_node_set_vector(iui_ctx_t *ctx, iui_node_t node, const iui_path_cmd_t *
                          iui_rgba_t fill, iui_rgba_t stroke, float stroke_w) {
     uint32_t idx = 0u;
     if (!iui_node_resolve(ctx, node, &idx)) return;
+    if (count > 0u && !cmds) count = 0u;
     iui_node_content_t *c = iui_node_content_ensure(ctx, idx);
     if (!c) return;
     if (count > c->path_cap) {
@@ -2300,7 +2321,7 @@ void iui_node_set_vector(iui_ctx_t *ctx, iui_node_t node, const iui_path_cmd_t *
         c->path_cmds = np;
         c->path_cap  = count;
     }
-    if (count > 0u && cmds) memcpy(c->path_cmds, cmds, (size_t)count * sizeof(iui_path_cmd_t));
+    if (count > 0u) memcpy(c->path_cmds, cmds, (size_t)count * sizeof(iui_path_cmd_t));
     c->path_count      = count;
     c->vec_fill        = fill;
     c->vec_stroke      = stroke;

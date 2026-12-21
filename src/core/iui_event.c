@@ -242,28 +242,41 @@ static bool iui_hit_test_rec(const iui_ctx_t *ctx, uint32_t idx, iui_vec2_t pt,
 
     if (st->pointer_events != (uint8_t)IUI_PE_BOX_ONLY && (!clips_children || inside_self) &&
         n->first_child[idx] != IUI_INVALID_IDX) {
-        uint32_t cc = n->child_count[idx];
-        iui_z_child_t stack_buf[32];
-        iui_z_child_t *arr = stack_buf;
-        if (cc > 32u) {
-            arr = (iui_z_child_t *)iui_mem_realloc(&ctx->alloc, NULL, (size_t)cc * sizeof(iui_z_child_t));
+        bool any_nonzero_z = false;
+        for (uint32_t c = n->first_child[idx]; c != IUI_INVALID_IDX; c = n->next_sib[c]) {
+            if (n->style_hot[c].z_index != 0) { any_nonzero_z = true; break; }
         }
-        if (arr) {
-            uint32_t k = 0u;
-            for (uint32_t c = n->first_child[idx]; c != IUI_INVALID_IDX && k < cc; c = n->next_sib[c]) {
-                arr[k].idx   = c;
-                arr[k].z     = n->style_hot[c].z_index;
-                arr[k].order = k;
-                k++;
-            }
-            iui_sort_z_children(arr, k);
-            for (uint32_t i = 0; i < k; i++) {
-                if (iui_hit_test_rec(ctx, arr[i].idx, local_pt, exclude_subtree, out_hit, out_local)) {
-                    if (arr != stack_buf) iui_mem_free(&ctx->alloc, arr);
+        if (!any_nonzero_z) {
+            /* Fast path (99% of containers): O(C), 0 allocations — walk reverse DOM order (topmost first) */
+            for (uint32_t c = n->last_child[idx]; c != IUI_INVALID_IDX; c = n->prev_sib[c]) {
+                if (iui_hit_test_rec(ctx, c, local_pt, exclude_subtree, out_hit, out_local)) {
                     return true;
                 }
             }
-            if (arr != stack_buf) iui_mem_free(&ctx->alloc, arr);
+        } else {
+            uint32_t cc = n->child_count[idx];
+            iui_z_child_t stack_buf[32];
+            iui_z_child_t *arr = stack_buf;
+            if (cc > 32u) {
+                arr = (iui_z_child_t *)iui_mem_realloc(&ctx->alloc, NULL, (size_t)cc * sizeof(iui_z_child_t));
+            }
+            if (arr) {
+                uint32_t k = 0u;
+                for (uint32_t c = n->first_child[idx]; c != IUI_INVALID_IDX && k < cc; c = n->next_sib[c]) {
+                    arr[k].idx   = c;
+                    arr[k].z     = n->style_hot[c].z_index;
+                    arr[k].order = k;
+                    k++;
+                }
+                iui_sort_z_children(arr, k);
+                for (uint32_t i = 0; i < k; i++) {
+                    if (iui_hit_test_rec(ctx, arr[i].idx, local_pt, exclude_subtree, out_hit, out_local)) {
+                        if (arr != stack_buf) iui_mem_free(&ctx->alloc, arr);
+                        return true;
+                    }
+                }
+                if (arr != stack_buf) iui_mem_free(&ctx->alloc, arr);
+            }
         }
     }
 
@@ -301,35 +314,45 @@ static bool iui_ev_bubbles(iui_ev_type_t type) {
            type != IUI_EV_FOCUS && type != IUI_EV_BLUR;
 }
 
+typedef struct {
+    uint32_t idx;
+    uint32_t id;
+} iui_ev_snap_t;
+
 static void iui_fire_node_listeners(iui_ctx_t *ctx, uint32_t nidx, iui_ev_t *ev,
                                     bool want_capture, bool both_phases) {
-    /* Snapshot listener pointers/ids for this node so listeners can safely add/remove listeners */
-    uint32_t stack_ids[16];
-    uint32_t *ids = stack_ids;
+    /* Snapshot { index, id } so slot reuse during dispatch can NEVER hijack a callback */
+    iui_ev_snap_t stack_snaps[16];
+    iui_ev_snap_t *snaps = stack_snaps;
     uint32_t cnt = 0u, cap = 16u;
 
     for (uint32_t l = ctx->nodes.ev_head[nidx]; l != IUI_INVALID_IDX; l = ctx->listeners[l].next) {
         if (!ctx->listeners[l].alive || ctx->listeners[l].type != ev->type) continue;
         if (!both_phases && ctx->listeners[l].capture != want_capture) continue;
         if (cnt >= cap) {
-            uint32_t ncap = cap * 2u;
-            uint32_t *ni = (uint32_t *)iui_mem_realloc(&ctx->alloc, ids == stack_ids ? NULL : ids,
-                                                       (size_t)ncap * sizeof(uint32_t));
-            if (!ni) break;
-            if (ids == stack_ids) memcpy(ni, stack_ids, sizeof(stack_ids));
-            ids = ni;
+            uint32_t ncap = iui_next_cap_u32(cap, cnt + 1u, 16u, 1u << 24);
+            if (ncap == 0u) break;
+            iui_ev_snap_t *ns = (iui_ev_snap_t *)iui_mem_realloc(&ctx->alloc, snaps == stack_snaps ? NULL : snaps,
+                                                                (size_t)ncap * sizeof(iui_ev_snap_t));
+            if (!ns) break;
+            if (snaps == stack_snaps) memcpy(ns, stack_snaps, sizeof(stack_snaps));
+            snaps = ns;
             cap = ncap;
         }
-        ids[cnt++] = l;
+        snaps[cnt].idx = l;
+        snaps[cnt].id  = ctx->listeners[l].id;
+        cnt++;
     }
 
     for (uint32_t i = 0; i < cnt; i++) {
-        uint32_t lidx = ids[i];
-        if (!ctx->listeners[lidx].alive || !ctx->listeners[lidx].fn) continue;
+        uint32_t lidx = snaps[i].idx;
+        if (lidx >= ctx->listener_count) continue;
+        if (!ctx->listeners[lidx].alive || ctx->listeners[lidx].id != snaps[i].id ||
+            !ctx->listeners[lidx].fn) continue;
         ctx->listeners[lidx].fn(ev, ctx->listeners[lidx].ud);
     }
 
-    if (ids != stack_ids) iui_mem_free(&ctx->alloc, ids);
+    if (snaps != stack_snaps) iui_mem_free(&ctx->alloc, snaps);
 }
 
 static uint32_t iui_collect_ancestor_chain(const iui_ctx_t *ctx, iui_node_t leaf,

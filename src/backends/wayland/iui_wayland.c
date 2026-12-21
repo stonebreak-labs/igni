@@ -21,6 +21,7 @@
 #include <sys/mman.h>
 #ifndef IUI_NO_CTL
 #include <sys/socket.h>
+#include <sys/time.h>
 #include <sys/un.h>
 #endif
 #include <sys/timerfd.h>
@@ -441,13 +442,75 @@ static void xdg_wm_ping(void *d, struct xdg_wm_base *wm, uint32_t serial) {
 }
 static const struct xdg_wm_base_listener k_xdg_wm_l = { .ping = xdg_wm_ping };
 
-/* Clipboard */
+/* Clipboard & DnD Data Offers (per-offer MIME tracking + zero proxy leaks) */
+typedef struct wl_offer_node {
+    struct wl_data_offer *offer;
+    iui_wl_backend_t     *be;
+    bool                  has_utf8;
+    bool                  has_plain;
+    bool                  is_dnd;
+    struct wl_offer_node *next;
+} wl_offer_node_t;
+
+static wl_offer_node_t *g_wl_offers = NULL;
+
+static wl_offer_node_t *wl_offer_find(struct wl_data_offer *o) {
+    for (wl_offer_node_t *cur = g_wl_offers; cur; cur = cur->next) {
+        if (cur->offer == o) return cur;
+    }
+    return NULL;
+}
+
+static void wl_offer_destroy_tracked(struct wl_data_offer *o) {
+    if (!o) return;
+    wl_offer_node_t **pp = &g_wl_offers;
+    while (*pp) {
+        if ((*pp)->offer == o) {
+            wl_offer_node_t *dead = *pp;
+            *pp = dead->next;
+            free(dead);
+            break;
+        }
+        pp = &(*pp)->next;
+    }
+    wl_data_offer_destroy(o);
+}
+
+static void wl_offers_destroy_dnd_for(iui_wl_backend_t *be, struct wl_data_offer *keep) {
+    wl_offer_node_t **pp = &g_wl_offers;
+    while (*pp) {
+        wl_offer_node_t *cur = *pp;
+        if (cur->be == be && cur->is_dnd && cur->offer != keep) {
+            *pp = cur->next;
+            wl_data_offer_destroy(cur->offer);
+            free(cur);
+        } else {
+            pp = &cur->next;
+        }
+    }
+}
+
+static void wl_offers_destroy_all_for(iui_wl_backend_t *be) {
+    wl_offer_node_t **pp = &g_wl_offers;
+    while (*pp) {
+        wl_offer_node_t *cur = *pp;
+        if (cur->be == be) {
+            *pp = cur->next;
+            wl_data_offer_destroy(cur->offer);
+            free(cur);
+        } else {
+            pp = &cur->next;
+        }
+    }
+    if (be) be->sel_offer = NULL;
+}
+
 static void offer_offer(void *d, struct wl_data_offer *o, const char *mime) {
     (void)o;
-    iui_wl_backend_t *be = (iui_wl_backend_t *)d;
-    if (mime && (strcmp(mime, "text/plain;charset=utf-8") == 0 || strcmp(mime, "text/plain") == 0)) {
-        be->sel_has_utf8 = true;
-    }
+    wl_offer_node_t *st = (wl_offer_node_t *)d;
+    if (!st || !mime) return;
+    if (strcmp(mime, "text/plain;charset=utf-8") == 0) st->has_utf8  = true;
+    else if (strcmp(mime, "text/plain") == 0)          st->has_plain = true;
 }
 static void offer_sa(void *d, struct wl_data_offer *o, uint32_t a) { (void)d; (void)o; (void)a; }
 static void offer_a(void *d, struct wl_data_offer *o, uint32_t a) { (void)d; (void)o; (void)a; }
@@ -455,19 +518,51 @@ static const struct wl_data_offer_listener k_offer_l = { .offer = offer_offer, .
 
 static void ddev_offer(void *d, struct wl_data_device *dd, struct wl_data_offer *o) {
     (void)dd;
-    if (o) wl_data_offer_add_listener(o, &k_offer_l, d);
+    if (!o) return;
+    wl_offer_node_t *st = (wl_offer_node_t *)calloc(1u, sizeof(wl_offer_node_t));
+    if (!st) {
+        wl_data_offer_destroy(o);
+        return;
+    }
+    st->offer = o;
+    st->be    = (iui_wl_backend_t *)d;
+    st->next  = g_wl_offers;
+    g_wl_offers = st;
+    wl_data_offer_add_listener(o, &k_offer_l, st);
 }
-static void ddev_enter(void *d, struct wl_data_device *dd, uint32_t s, struct wl_surface *sf, wl_fixed_t x, wl_fixed_t y, struct wl_data_offer *o) { (void)d; (void)dd; (void)s; (void)sf; (void)x; (void)y; (void)o; }
-static void ddev_leave(void *d, struct wl_data_device *dd) { (void)d; (void)dd; }
+static void ddev_enter(void *d, struct wl_data_device *dd, uint32_t s, struct wl_surface *sf, wl_fixed_t x, wl_fixed_t y, struct wl_data_offer *o) {
+    (void)dd; (void)sf; (void)x; (void)y;
+    iui_wl_backend_t *be = (iui_wl_backend_t *)d;
+    wl_offers_destroy_dnd_for(be, o);
+    if (o) {
+        wl_offer_node_t *st = wl_offer_find(o);
+        if (st) st->is_dnd = true;
+        wl_data_offer_accept(o, s, NULL);
+    }
+}
+static void ddev_leave(void *d, struct wl_data_device *dd) {
+    (void)dd;
+    wl_offers_destroy_dnd_for((iui_wl_backend_t *)d, NULL);
+}
 static void ddev_motion(void *d, struct wl_data_device *dd, uint32_t t, wl_fixed_t x, wl_fixed_t y) { (void)d; (void)dd; (void)t; (void)x; (void)y; }
-static void ddev_drop(void *d, struct wl_data_device *dd) { (void)d; (void)dd; }
+static void ddev_drop(void *d, struct wl_data_device *dd) {
+    (void)dd;
+    wl_offers_destroy_dnd_for((iui_wl_backend_t *)d, NULL);
+}
 static void ddev_sel(void *d, struct wl_data_device *dd, struct wl_data_offer *o) {
     (void)dd;
     iui_wl_backend_t *be = (iui_wl_backend_t *)d;
-    if (be->sel_offer && be->sel_offer != o) wl_data_offer_destroy(be->sel_offer);
+    if (be->sel_offer && be->sel_offer != o) {
+        wl_offer_destroy_tracked(be->sel_offer);
+    }
     be->sel_offer = o;
-    if (!o) be->sel_has_utf8 = false;
-    else    be->clip_override_active = false;
+    if (!o) {
+        be->sel_has_utf8 = false;
+    } else {
+        wl_offer_node_t *st = wl_offer_find(o);
+        be->sel_has_utf8 = st ? (st->has_utf8 || st->has_plain) : false;
+        be->clip_override_active = false;
+    }
 }
 static const struct wl_data_device_listener k_ddev_l = {
     .data_offer = ddev_offer, .enter = ddev_enter, .leave = ddev_leave,
@@ -532,6 +627,7 @@ static void sync_win_surface_scale(iui_wl_win_t *w) {
         w->phys_h = ph;
         w->needs_resize = true;
     }
+    w->vk_surf.minimized = false;
     w->be->atlas.measure_dpi_scale = w->dpi_scale;
     iui_win_resize(w->be->ctx, w->handle, w->logical_w, w->logical_h, w->dpi_scale);
 }
@@ -771,6 +867,16 @@ static void wl_vtable_win_destroy(void *ud, iui_win_t win) {
     iui_wl_backend_t *be = (iui_wl_backend_t *)ud;
     iui_wl_win_t *w = find_win_by_handle(be, win);
     if (!w) return;
+    /* Wayland xdg-shell protocol: destroy child xdg_popups BEFORE destroying their parent xdg_toplevel */
+    for (uint32_t i = 0u; i < IUI_WL_MAX_WINDOWS; i++) {
+        if (be->wins[i].active && be->wins[i].is_popup &&
+            iui_win_eq(be->wins[i].parent_handle, win) &&
+            !iui_win_eq(be->wins[i].handle, win)) {
+            wl_vtable_win_destroy(be, be->wins[i].handle);
+        }
+    }
+    w = find_win_by_handle(be, win);
+    if (!w) return;
     if (w->frame_cb) { wl_callback_destroy(w->frame_cb); w->frame_cb = NULL; }
     iui_vk_surf_destroy(&be->vk, &w->vk_surf);
     iui_render_plan_free(&w->plan);
@@ -853,19 +959,40 @@ static bool wl_vtable_clip_get(void *ud, iui_str_buf_t *out) {
         }
         return false;
     }
-    if (!be->sel_offer || !be->sel_has_utf8) return false;
+    if (!be->sel_offer) return false;
+    wl_offer_node_t *st = wl_offer_find(be->sel_offer);
+    const char *mime = NULL;
+    if (st && st->has_utf8)       mime = "text/plain;charset=utf-8";
+    else if (st && st->has_plain) mime = "text/plain";
+    else if (be->sel_has_utf8)    mime = "text/plain;charset=utf-8";
+    if (!mime) return false;
+
     int fds[2];
     if (pipe(fds) != 0) return false;
-    wl_data_offer_receive(be->sel_offer, "text/plain;charset=utf-8", fds[1]);
+    (void)fcntl(fds[0], F_SETFD, FD_CLOEXEC);
+    (void)fcntl(fds[1], F_SETFD, FD_CLOEXEC);
+    wl_data_offer_receive(be->sel_offer, mime, fds[1]);
     close(fds[1]);
     wl_display_flush(be->dpy);
     iui_str_buf_clear(out);
-    char buf[512];
-    struct pollfd pfd = { .fd = fds[0], .events = POLLIN };
-    while (poll(&pfd, 1, 150) > 0 && (pfd.revents & POLLIN)) {
-        ssize_t n = read(fds[0], buf, sizeof(buf));
+
+    static const size_t k_clip_max_bytes = 16u * 1024u * 1024u;
+    uint64_t deadline = wl_now_ms(be) + 250u;
+    char buf[4096];
+    for (;;) {
+        uint64_t now = wl_now_ms(be);
+        if (now >= deadline || out->len >= k_clip_max_bytes) break;
+        int rem_ms = (int)(deadline - now);
+        struct pollfd pfd = { .fd = fds[0], .events = POLLIN };
+        int pr = poll(&pfd, 1, rem_ms);
+        if (pr < 0 && errno == EINTR) continue;
+        if (pr <= 0 || !(pfd.revents & POLLIN)) break;
+        size_t want = sizeof(buf);
+        if (k_clip_max_bytes - out->len < want) want = k_clip_max_bytes - out->len;
+        ssize_t n = read(fds[0], buf, want);
+        if (n < 0 && errno == EINTR) continue;
         if (n <= 0) break;
-        iui_str_buf_append(out, buf, (size_t)n);
+        if (!iui_str_buf_append(out, buf, (size_t)n)) break;
     }
     close(fds[0]);
     return out->len > 0u;
@@ -893,6 +1020,11 @@ static bool wl_vtable_clip_set(void *ud, const char *utf8, size_t len) {
 static bool wl_vtable_open_url(void *ud, const char *url) {
     iui_wl_backend_t *be = (iui_wl_backend_t *)ud;
     if (!be || !url || !url[0]) return false;
+    /* Strict allowlist: only http:// and https:// schemes with no control/whitespace characters */
+    if (strncmp(url, "https://", 8) != 0 && strncmp(url, "http://", 7) != 0) return false;
+    for (const unsigned char *p = (const unsigned char *)url; *p; p++) {
+        if (*p <= 0x20u || *p == 0x7Fu) return false;
+    }
     if (be->headless) return true; /* safe no-op for CI / headless tests */
 
     char ubuf[2049];
@@ -914,10 +1046,12 @@ static bool wl_vtable_open_url(void *ud, const char *url) {
             if (dn > 2) close(dn);
         }
         char prog[] = "xdg-open";
-        char *argv[3];
+        char sep[]  = "--";
+        char *argv[4];
         argv[0] = prog;
-        argv[1] = ubuf;
-        argv[2] = NULL;
+        argv[1] = sep;
+        argv[2] = ubuf;
+        argv[3] = NULL;
         execvp(prog, argv);
         _exit(127);
     }
@@ -1004,6 +1138,7 @@ bool iui_wl_backend_init(iui_wl_backend_t *be, iui_ctx_t *ctx, bool headless, co
 bool iui_wl_backend_init_ex(iui_wl_backend_t *be, iui_ctx_t *ctx, bool headless,
                             const char *app_name, int gpu_tier_override) {
     if (!be || !ctx) return false;
+    signal(SIGPIPE, SIG_IGN); /* Prevent dropped ctl/clipboard pipes from killing the app */
     memset(be, 0, sizeof(*be));
     be->ctx       = ctx;
     be->headless  = headless;
@@ -1103,7 +1238,7 @@ void iui_wl_backend_destroy(iui_wl_backend_t *be) {
     if (be->xkb_keymap) xkb_keymap_unref(be->xkb_keymap);
     if (be->xkb_ctx)    xkb_context_unref(be->xkb_ctx);
     if (be->copy_src)   wl_data_source_destroy(be->copy_src);
-    if (be->sel_offer)  wl_data_offer_destroy(be->sel_offer);
+    wl_offers_destroy_all_for(be);
     if (be->data_dev)   wl_data_device_destroy(be->data_dev);
     if (be->data_mgr)   wl_data_device_manager_destroy(be->data_mgr);
     if (be->ti)         zwp_text_input_v3_destroy(be->ti);
@@ -1259,7 +1394,8 @@ bool iui_wl_backend_listen_ctl(iui_wl_backend_t *be, const char *sock_path) {
 static void ctl_write_all(int fd, const char *s, size_t len) {
     size_t off = 0u;
     while (off < len) {
-        ssize_t n = write(fd, s + off, len - off);
+        ssize_t n = send(fd, s + off, len - off, MSG_NOSIGNAL);
+        if (n < 0 && errno == EINTR) continue;
         if (n <= 0) break;
         off += (size_t)n;
     }
@@ -1595,11 +1731,25 @@ static bool ctl_tooltip_snapshot(const iui_wl_backend_t *be, bool *vis, const ch
 }
 
 static void wl_handle_ctl_client(iui_wl_backend_t *be, int cfd) {
+    struct timeval tv = { .tv_sec = 0, .tv_usec = 200000 };
+    (void)setsockopt(cfd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+    (void)setsockopt(cfd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+
     char line[4096];
-    ssize_t n = read(cfd, line, sizeof(line) - 1u);
-    if (n <= 0) { close(cfd); return; }
-    line[n] = '\0';
-    while (n > 0 && (line[n - 1] == '\n' || line[n - 1] == '\r')) line[--n] = '\0';
+    size_t total = 0u;
+    while (total + 1u < sizeof(line)) {
+        ssize_t r = recv(cfd, line + total, sizeof(line) - 1u - total, 0);
+        if (r < 0 && errno == EINTR) continue;
+        if (r <= 0) break;
+        total += (size_t)r;
+        if (memchr(line + total - (size_t)r, '\n', (size_t)r) != NULL) break;
+    }
+    if (total == 0u) { close(cfd); return; }
+    line[total] = '\0';
+    char *nl = strchr(line, '\n');
+    if (nl) *nl = '\0';
+    size_t n = strlen(line);
+    while (n > 0u && (line[n - 1u] == '\n' || line[n - 1u] == '\r')) line[--n] = '\0';
 
     iui_ctx_t *ctx = be->ctx;
     iui_win_t  win = be->primary_win;
@@ -2603,7 +2753,7 @@ void iui_wl_backend_run(iui_wl_backend_t *be, iui_win_t primary_win) {
             if (be->wins[i].frame_cb && !presented && be->wins[i].wl_surf) {
                 wl_surface_commit(be->wins[i].wl_surf);
             }
-            if (be->wins[i].needs_resize) any_needs_resize = true;
+            if (be->wins[i].needs_resize && !be->wins[i].vk_surf.minimized) any_needs_resize = true;
         }
         first_frame = false;
 
@@ -2902,8 +3052,8 @@ int iui_wl_app_run(const iui_wl_app_desc_t *desc, int argc, char **argv) {
     if (cli.ctl_sock && cli.ctl_sock[0]) {
         if (!iui_wl_backend_listen_ctl(&be, cli.ctl_sock)) {
             fprintf(stderr, "Failed to bind --ctl-sock %s\n", cli.ctl_sock);
-            iui_wl_backend_destroy(&be);
             iui_ctx_destroy(ctx);
+            iui_wl_backend_destroy(&be);
             return 1;
         }
     }
@@ -2953,8 +3103,9 @@ int iui_wl_app_run(const iui_wl_app_desc_t *desc, int argc, char **argv) {
     iui_wl_backend_run(&be, win);
 #endif
 
-    iui_wl_backend_destroy(&be);
+    /* Destroy core context BEFORE backend so win_destroy callbacks run while Vulkan/Wayland are alive */
     iui_ctx_destroy(ctx);
+    iui_wl_backend_destroy(&be);
     return rc;
 }
 

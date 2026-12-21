@@ -105,24 +105,37 @@ float roundedBoxShadowX(float x, float y, float sigma, float corner, vec2 half_s
     return integral.y - integral.x;
 }
 
-/* Closed-form analytical Gaussian rounded-box shadow (Evan Wallace integral) */
+/* Closed-form analytical Gaussian rounded-box shadow (2-point truncated-Gaussian quadrature) */
 float roundedBoxShadow(vec2 half_sz, vec2 pt, float sigma, float corner) {
+    if (abs(pt.x) - half_sz.x > 2.35 * sigma || abs(pt.y) - half_sz.y > 2.35 * sigma) {
+        return 0.0;
+    }
     float low = pt.y - half_sz.y;
     float high = pt.y + half_sz.y;
     float start = clamp(-3.0 * sigma, low, high);
     float end = clamp(3.0 * sigma, low, high);
     if (end <= start + 1e-4) return 0.0;
 
-    float step_y = (end - start) / 4.0;
-    float y = start + step_y * 0.5;
-    float acc = 0.0;
-    const float inv_sqrt2pi = 0.3989422804014327;
-    for (int i = 0; i < 4; i++) {
-        float w = (inv_sqrt2pi / sigma) * exp(-0.5 * (y * y) / (sigma * sigma)) * step_y;
-        acc += roundedBoxShadowX(pt.x, pt.y - y, sigma, corner, half_sz) * w;
-        y += step_y;
+    float inv_sigma = 1.0 / sigma;
+    vec2 ab = vec2(start, end) * inv_sigma;
+    vec2 erf_ab = erfVec2(ab * 0.70710678118);
+    float total_w = 0.5 * (erf_ab.y - erf_ab.x);
+    if (total_w <= 1e-5) return 0.0;
+
+    float flat_y = half_sz.y - corner;
+    if (abs(pt.y - start) <= flat_y && abs(pt.y - end) <= flat_y) {
+        return clamp(total_w * roundedBoxShadowX(pt.x, 0.0, sigma, corner, half_sz), 0.0, 1.0);
     }
-    return clamp(acc, 0.0, 1.0);
+
+    vec2 phi_ab = 0.3989422804014327 * exp(-0.5 * ab * ab);
+    float mu = (phi_ab.x - phi_ab.y) / total_w;
+    float var = max(0.0, 1.0 + (ab.x * phi_ab.x - ab.y * phi_ab.y) / total_w - mu * mu);
+    float sd = sqrt(var);
+    float y0 = clamp((mu - sd) * sigma, start, end);
+    float y1 = clamp((mu + sd) * sigma, start, end);
+    float s0 = roundedBoxShadowX(pt.x, pt.y - y0, sigma, corner, half_sz);
+    float s1 = roundedBoxShadowX(pt.x, pt.y - y1, sigma, corner, half_sz);
+    return clamp(0.5 * total_w * (s0 + s1), 0.0, 1.0);
 }
 
 vec4 evalGradient(UiQuad q, float t) {

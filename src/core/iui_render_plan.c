@@ -376,7 +376,9 @@ static void iui_compile_node(iui_ctx_t *ctx, uint32_t idx, iui_render_plan_t *pl
 
     if (sh.enabled && eff_rect.w > 0.01f && eff_rect.h > 0.01f) {
         iui_rect_t sh_bounds = { eff_rect.x + sh.ox, eff_rect.y + sh.oy, eff_rect.w, eff_rect.h };
-        float sh_pad = sh.blur * 2.5f + fabsf(sh.spread) + 4.0f;
+        float sh_pad = (st->elev == (uint8_t)IUI_ELEV_1)
+                     ? (sh.blur * 2.0f + fabsf(sh.spread) + 2.0f)
+                     : (sh.blur * 1.85f + fabsf(sh.spread) + 2.0f);
         if (child_xform || iui_rects_overlap_pad(sh_bounds, lo->clip_rect, sh_pad)) {
             iui_render_cmd_t *sc = iui_plan_push_cmd(plan, IUI_CMD_SHADOW, h);
             if (sc) {
@@ -865,25 +867,36 @@ static void iui_compile_node(iui_ctx_t *ctx, uint32_t idx, iui_render_plan_t *pl
     }
 
     if (!clip_empty && n->first_child[idx] != IUI_INVALID_IDX) {
-        uint32_t cc = n->child_count[idx];
-        iui_paint_child_t stack_buf[32];
-        iui_paint_child_t *arr = stack_buf;
-        if (cc > 32u) {
-            arr = (iui_paint_child_t *)iui_mem_realloc(&ctx->alloc, NULL, (size_t)cc * sizeof(iui_paint_child_t));
+        bool any_nonzero_z = false;
+        for (uint32_t c = n->first_child[idx]; c != IUI_INVALID_IDX; c = n->next_sib[c]) {
+            if (n->style_hot[c].z_index != 0) { any_nonzero_z = true; break; }
         }
-        if (arr) {
-            uint32_t k = 0u;
-            for (uint32_t c = n->first_child[idx]; c != IUI_INVALID_IDX && k < cc; c = n->next_sib[c]) {
-                arr[k].idx   = c;
-                arr[k].z     = n->style_hot[c].z_index;
-                arr[k].order = k;
-                k++;
+        if (!any_nonzero_z) {
+            /* Fast path (99% of containers): O(C), 0 allocations — direct forward DOM order */
+            for (uint32_t c = n->first_child[idx]; c != IUI_INVALID_IDX; c = n->next_sib[c]) {
+                iui_compile_node(ctx, c, plan, child_xform);
             }
-            iui_sort_paint_children(arr, k);
-            for (uint32_t i = 0; i < k; i++) {
-                iui_compile_node(ctx, arr[i].idx, plan, child_xform);
+        } else {
+            uint32_t cc = n->child_count[idx];
+            iui_paint_child_t stack_buf[32];
+            iui_paint_child_t *arr = stack_buf;
+            if (cc > 32u) {
+                arr = (iui_paint_child_t *)iui_mem_realloc(&ctx->alloc, NULL, (size_t)cc * sizeof(iui_paint_child_t));
             }
-            if (arr != stack_buf) iui_mem_free(&ctx->alloc, arr);
+            if (arr) {
+                uint32_t k = 0u;
+                for (uint32_t c = n->first_child[idx]; c != IUI_INVALID_IDX && k < cc; c = n->next_sib[c]) {
+                    arr[k].idx   = c;
+                    arr[k].z     = n->style_hot[c].z_index;
+                    arr[k].order = k;
+                    k++;
+                }
+                iui_sort_paint_children(arr, k);
+                for (uint32_t i = 0; i < k; i++) {
+                    iui_compile_node(ctx, arr[i].idx, plan, child_xform);
+                }
+                if (arr != stack_buf) iui_mem_free(&ctx->alloc, arr);
+            }
         }
     }
 

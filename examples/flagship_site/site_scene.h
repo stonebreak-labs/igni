@@ -161,18 +161,43 @@ static void nav_on_zoom_cycle(iui_ev_t *ev, void *ud) {
     }
 }
 
+typedef struct {
+    site_app_t *app;
+    double      last_draw_ms;
+    double      accum_dt;
+} site_bg_frame_rt_t;
+
 static void site_bg_on_frame(iui_ctx_t *ctx, double now_ms, double dt_sec, void *ud) {
-    (void)now_ms;
-    site_app_t *app = (site_app_t *)ud;
-    if (!ctx || !app) return;
+    site_bg_frame_rt_t *rt = (site_bg_frame_rt_t *)ud;
+    if (!ctx || !rt || !rt->app) return;
+    site_app_t *app = rt->app;
     double dt = dt_sec;
     if (dt < 0.0) dt = 0.0;
     if (dt > 0.05) dt = 0.05;
-    app->bg_sim_sec += dt;
+    rt->accum_dt += dt;
+    /* Pace ambient aurora uniform updates cleanly (~30 Hz) so 360 Hz displays never starve input */
+    if (rt->last_draw_ms > 0.0 && now_ms >= rt->last_draw_ms && (now_ms - rt->last_draw_ms) < 32.0) {
+        return;
+    }
+    rt->last_draw_ms = now_ms;
+    app->bg_sim_sec += rt->accum_dt;
+    rt->accum_dt = 0.0;
     if (iui_node_is_alive(ctx, app->bg_canvas_node)) {
         float bp[8];
         site_stonebreak_bg_pack_params(ctx, app->bg_sim_sec, 1.0f, bp);
         iui_shader_canvas_set_params(ctx, app->bg_canvas_node, bp, 8u);
+    }
+}
+
+static void site_bg_tier_guard_effect(iui_ctx_t *ctx, void *ud) {
+    site_app_t *app = (site_app_t *)ud;
+    if (!ctx || !app) return;
+    int32_t tier = iui_sig_get_i32(ctx, iui_gpu_tier_signal(ctx));
+    (void)iui_sig_get_i32(ctx, iui_theme_signal(ctx));
+    if (tier < (int32_t)IUI_GPU_TIER_FULL || iui_theme_reduced_motion(ctx)) {
+        if (iui_sig_get_bool(ctx, app->bg_anim_sig)) {
+            iui_sig_set_bool(ctx, app->bg_anim_sig, false);
+        }
     }
 }
 
@@ -323,8 +348,9 @@ static void site_app_mount_into(iui_ctx_t *ctx, iui_win_t win, iui_node_t mount_
     app->docs_sidebar_sig   = iui_sig_bool(ctx, true);
     app->theme_popover_open = iui_sig_bool(ctx, false);
     app->bg_shader          = site_stonebreak_bg_register(ctx);
-    app->bg_anim_sig        = iui_sig_bool(ctx, (iui_ctx_gpu_tier(ctx) >= IUI_GPU_TIER_FULL) && !iui_theme_reduced_motion(ctx));
+    app->bg_anim_sig        = iui_sig_bool(ctx, false); /* 0% idle CPU/GPU at rest; Hero play pill toggles live flow */
     app->bg_sim_sec         = SITE_STONEBREAK_BG_INIT_SEC;
+    (void)iui_effect_create(ctx, site_bg_tier_guard_effect, app);
 
     /* Home Inline "Try Pure C11 Live" Playground & Peer Comparison */
     app->home_play_doc       = iui_doc_create(ctx, k_home_play_default_src);
@@ -593,7 +619,9 @@ static void site_app_mount_into(iui_ctx_t *ctx, iui_win_t win, iui_node_t mount_
             .style  = { .bg_tok = IUI_TOK_SURFACE_BASE },
             .role   = IUI_A11Y_ROLE_REGION, .a11y_label = "Ignite UI Flagship Site",
         }) {
-            /* ── Whole-Page Stonebreak Atmospheric Ambient GPU Backdrop (0% idle CPU by default!) ── */
+            /* ── Whole-Page Stonebreak Atmospheric Ambient GPU Backdrop (0% idle CPU/GPU at rest!) ── */
+            site_bg_frame_rt_t *bg_rt = (site_bg_frame_rt_t *)iui_scope_calloc(ctx, 1u, sizeof(site_bg_frame_rt_t));
+            if (bg_rt) bg_rt->app = app;
             app->bg_canvas_node = IUI_SHADER_CANVAS(&(iui_shader_canvas_spec_t){
                 .shader      = app->bg_shader,
                 .position    = IUI_POS_ABSOLUTE,
@@ -604,7 +632,7 @@ static void site_app_mount_into(iui_ctx_t *ctx, iui_win_t win, iui_node_t mount_
                 .z_index     = 0,
                 .animate_sig = app->bg_anim_sig,
                 .on_frame    = site_bg_on_frame,
-                .on_frame_ud = app,
+                .on_frame_ud = bg_rt,
                 .decorative  = true,
             });
             {

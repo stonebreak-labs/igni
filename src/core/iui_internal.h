@@ -395,9 +395,10 @@ typedef struct {
 
 /* Reactive Signals & Memos */
 typedef enum {
-    IUI_REACT_CLEAN = 0,
-    IUI_REACT_CHECK = 1,
-    IUI_REACT_DIRTY = 2
+    IUI_REACT_CLEAN     = 0,
+    IUI_REACT_CHECK     = 1,
+    IUI_REACT_DIRTY     = 2,
+    IUI_REACT_COMPUTING = 3
 } iui_react_state_t;
 
 typedef struct {
@@ -714,6 +715,7 @@ struct iui_ctx {
     void                  *measure_text_ud;
     iui_layout_stats_t    layout_stats;
     uint32_t              bp_scope_count;
+    uint32_t              active_scroll_anims;
     iui_layout_obs_pool_t layout_obs;
     bool                  in_layout_obs_notify;
 
@@ -785,10 +787,12 @@ struct iui_ctx {
     bool                 history_inited;
     iui_history_t        history;
 
-    /* Persistent A11y Incremental Change Log */
+    /* Persistent A11y Incremental Change Log (bounded ring buffer, max 4096 entries) */
     iui_a11y_change_t   *a11y_changes;
+    uint32_t             a11y_change_head;
     uint32_t             a11y_change_count;
     uint32_t             a11y_change_cap;
+    bool                 a11y_change_overflow;
 
     /* Builder Stack State */
     iui_node_t          *build_stack;
@@ -1065,7 +1069,24 @@ void  iui_signal_shutdown_ctx(iui_ctx_t *ctx);
 void  iui_signal_register_node(iui_ctx_t *ctx, uint32_t node_idx);
 void  iui_signal_unregister_node(iui_ctx_t *ctx, uint32_t node_idx);
 void  iui_signal_attach_owned_scope(iui_ctx_t *ctx, iui_node_t node, iui_scope_t scope);
+void  iui_sig_dispose(iui_ctx_t *ctx, iui_sig_t sig);
 void  iui_memo_ensure_fresh(iui_ctx_t *ctx, uint32_t idx);
+
+/* Overflow-safe geometric uint32_t capacity doubling */
+static inline uint32_t iui_next_cap_u32(uint32_t cur, uint32_t min_cap, uint32_t initial, uint32_t max_cap) {
+    if (min_cap > max_cap) return 0u;
+    uint32_t ncap = cur ? cur : initial;
+    if (ncap < min_cap) {
+        while (ncap < min_cap) {
+            if (ncap > max_cap / 2u) { ncap = max_cap; break; }
+            ncap *= 2u;
+        }
+    } else if (cur > 0u) {
+        if (cur >= max_cap) return 0u;
+        ncap = (cur > max_cap / 2u) ? max_cap : (cur * 2u);
+    }
+    return (ncap >= min_cap && ncap <= max_cap) ? ncap : 0u;
+}
 
 void  iui_async_init_ctx(iui_ctx_t *ctx);
 void  iui_async_shutdown_ctx(iui_ctx_t *ctx);

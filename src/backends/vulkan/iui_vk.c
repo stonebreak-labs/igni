@@ -178,31 +178,64 @@ static uint32_t vk_find_mem(VkPhysicalDevice phys, uint32_t type_bits, VkMemoryP
 static bool vk_create_buf(iui_vk_t *v, VkDeviceSize sz, VkBufferUsageFlags usage,
                           VkMemoryPropertyFlags props, VkBuffer *out_b, VkDeviceMemory *out_m,
                           void **out_map) {
+    *out_b = VK_NULL_HANDLE;
+    *out_m = VK_NULL_HANDLE;
+    if (out_map) *out_map = NULL;
     VkBufferCreateInfo bi = {
         .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
         .size = sz,
         .usage = usage,
         .sharingMode = VK_SHARING_MODE_EXCLUSIVE,
     };
-    if (vkCreateBuffer(v->device, &bi, NULL, out_b) != VK_SUCCESS) return false;
+    if (vkCreateBuffer(v->device, &bi, NULL, out_b) != VK_SUCCESS) {
+        *out_b = VK_NULL_HANDLE;
+        return false;
+    }
     VkMemoryRequirements mr;
     vkGetBufferMemoryRequirements(v->device, *out_b, &mr);
     uint32_t mt = vk_find_mem(v->phys, mr.memoryTypeBits, props);
-    if (mt == UINT32_MAX) return false;
+    if (mt == UINT32_MAX) {
+        vkDestroyBuffer(v->device, *out_b, NULL);
+        *out_b = VK_NULL_HANDLE;
+        return false;
+    }
     VkMemoryAllocateInfo ai = {
         .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
         .allocationSize = mr.size,
         .memoryTypeIndex = mt,
     };
-    if (vkAllocateMemory(v->device, &ai, NULL, out_m) != VK_SUCCESS) return false;
-    vkBindBufferMemory(v->device, *out_b, *out_m, 0);
-    if (out_map) vkMapMemory(v->device, *out_m, 0, sz, 0, out_map);
+    if (vkAllocateMemory(v->device, &ai, NULL, out_m) != VK_SUCCESS) {
+        vkDestroyBuffer(v->device, *out_b, NULL);
+        *out_b = VK_NULL_HANDLE;
+        *out_m = VK_NULL_HANDLE;
+        return false;
+    }
+    if (vkBindBufferMemory(v->device, *out_b, *out_m, 0) != VK_SUCCESS) {
+        vkDestroyBuffer(v->device, *out_b, NULL);
+        vkFreeMemory(v->device, *out_m, NULL);
+        *out_b = VK_NULL_HANDLE;
+        *out_m = VK_NULL_HANDLE;
+        return false;
+    }
+    if (out_map) {
+        if (vkMapMemory(v->device, *out_m, 0, sz, 0, out_map) != VK_SUCCESS || !*out_map) {
+            vkDestroyBuffer(v->device, *out_b, NULL);
+            vkFreeMemory(v->device, *out_m, NULL);
+            *out_b = VK_NULL_HANDLE;
+            *out_m = VK_NULL_HANDLE;
+            *out_map = NULL;
+            return false;
+        }
+    }
     return true;
 }
 
 static bool vk_create_img2d_ms(iui_vk_t *v, uint32_t w, uint32_t h, VkFormat fmt,
                                VkSampleCountFlagBits samples, VkImageUsageFlags usage,
                                VkImage *out_img, VkDeviceMemory *out_mem, VkImageView *out_view) {
+    *out_img  = VK_NULL_HANDLE;
+    *out_mem  = VK_NULL_HANDLE;
+    *out_view = VK_NULL_HANDLE;
     VkImageCreateInfo ii = {
         .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
         .imageType = VK_IMAGE_TYPE_2D,
@@ -216,19 +249,37 @@ static bool vk_create_img2d_ms(iui_vk_t *v, uint32_t w, uint32_t h, VkFormat fmt
         .sharingMode = VK_SHARING_MODE_EXCLUSIVE,
         .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED,
     };
-    if (vkCreateImage(v->device, &ii, NULL, out_img) != VK_SUCCESS) return false;
+    if (vkCreateImage(v->device, &ii, NULL, out_img) != VK_SUCCESS) {
+        *out_img = VK_NULL_HANDLE;
+        return false;
+    }
     VkMemoryRequirements mr;
     vkGetImageMemoryRequirements(v->device, *out_img, &mr);
     uint32_t mt = vk_find_mem(v->phys, mr.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
     if (mt == UINT32_MAX) mt = vk_find_mem(v->phys, mr.memoryTypeBits, 0u);
-    if (mt == UINT32_MAX) return false;
+    if (mt == UINT32_MAX) {
+        vkDestroyImage(v->device, *out_img, NULL);
+        *out_img = VK_NULL_HANDLE;
+        return false;
+    }
     VkMemoryAllocateInfo ai = {
         .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
         .allocationSize = mr.size,
         .memoryTypeIndex = mt,
     };
-    if (vkAllocateMemory(v->device, &ai, NULL, out_mem) != VK_SUCCESS) return false;
-    vkBindImageMemory(v->device, *out_img, *out_mem, 0);
+    if (vkAllocateMemory(v->device, &ai, NULL, out_mem) != VK_SUCCESS) {
+        vkDestroyImage(v->device, *out_img, NULL);
+        *out_img = VK_NULL_HANDLE;
+        *out_mem = VK_NULL_HANDLE;
+        return false;
+    }
+    if (vkBindImageMemory(v->device, *out_img, *out_mem, 0) != VK_SUCCESS) {
+        vkDestroyImage(v->device, *out_img, NULL);
+        vkFreeMemory(v->device, *out_mem, NULL);
+        *out_img = VK_NULL_HANDLE;
+        *out_mem = VK_NULL_HANDLE;
+        return false;
+    }
     VkImageViewCreateInfo vi = {
         .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
         .image = *out_img,
@@ -236,7 +287,15 @@ static bool vk_create_img2d_ms(iui_vk_t *v, uint32_t w, uint32_t h, VkFormat fmt
         .format = fmt,
         .subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0u, 1u, 0u, 1u },
     };
-    return vkCreateImageView(v->device, &vi, NULL, out_view) == VK_SUCCESS;
+    if (vkCreateImageView(v->device, &vi, NULL, out_view) != VK_SUCCESS) {
+        vkDestroyImage(v->device, *out_img, NULL);
+        vkFreeMemory(v->device, *out_mem, NULL);
+        *out_img  = VK_NULL_HANDLE;
+        *out_mem  = VK_NULL_HANDLE;
+        *out_view = VK_NULL_HANDLE;
+        return false;
+    }
+    return true;
 }
 
 static bool vk_create_img2d(iui_vk_t *v, uint32_t w, uint32_t h, VkFormat fmt,
@@ -318,7 +377,8 @@ static VkRenderPass vk_make_rp(VkDevice dev, VkFormat fmt, VkAttachmentLoadOp lo
 }
 
 static VkRenderPass vk_make_rp_msaa(VkDevice dev, VkFormat fmt, VkSampleCountFlagBits samples,
-                                    VkAttachmentLoadOp load_op, VkImageLayout init_l, VkImageLayout final_l) {
+                                    VkAttachmentLoadOp load_op, VkAttachmentStoreOp msaa_store_op,
+                                    VkImageLayout init_l, VkImageLayout final_l) {
     if (samples == VK_SAMPLE_COUNT_1_BIT) {
         return vk_make_rp(dev, fmt, load_op, init_l, final_l);
     }
@@ -327,7 +387,7 @@ static VkRenderPass vk_make_rp_msaa(VkDevice dev, VkFormat fmt, VkSampleCountFla
             .format = fmt,
             .samples = samples,
             .loadOp = load_op,
-            .storeOp = VK_ATTACHMENT_STORE_OP_STORE,
+            .storeOp = msaa_store_op,
             .stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE,
             .stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE,
             .initialLayout = init_l,
@@ -459,11 +519,11 @@ bool iui_vk_init_device_ex(iui_vk_t *v, bool need_wayland_surface, const char *a
         .enabledExtensionCount = inst_ext_cnt,
         .ppEnabledExtensionNames = inst_ext_cnt ? inst_exts : NULL,
     };
-    if (vkCreateInstance(&ici, NULL, &v->instance) != VK_SUCCESS) return false;
+    if (vkCreateInstance(&ici, NULL, &v->instance) != VK_SUCCESS) goto fail;
 
     uint32_t pd_cnt = 0u;
     vkEnumeratePhysicalDevices(v->instance, &pd_cnt, NULL);
-    if (pd_cnt == 0u) return false;
+    if (pd_cnt == 0u) goto fail;
     VkPhysicalDevice pds[16];
     if (pd_cnt > 16u) pd_cnt = 16u;
     vkEnumeratePhysicalDevices(v->instance, &pd_cnt, pds);
@@ -495,7 +555,7 @@ bool iui_vk_init_device_ex(iui_vk_t *v, bool need_wayland_surface, const char *a
     for (uint32_t i = 0u; i < qf_cnt; i++) {
         if (qfs[i].queueFlags & VK_QUEUE_GRAPHICS_BIT) { v->queue_family = i; break; }
     }
-    if (v->queue_family == UINT32_MAX) return false;
+    if (v->queue_family == UINT32_MAX) goto fail;
 
     float prio = 1.0f;
     VkDeviceQueueCreateInfo qci = {
@@ -512,7 +572,7 @@ bool iui_vk_init_device_ex(iui_vk_t *v, bool need_wayland_surface, const char *a
         .enabledExtensionCount = need_wayland_surface ? 1u : 0u,
         .ppEnabledExtensionNames = need_wayland_surface ? dev_exts : NULL,
     };
-    if (vkCreateDevice(v->phys, &dci, NULL, &v->device) != VK_SUCCESS) return false;
+    if (vkCreateDevice(v->phys, &dci, NULL, &v->device) != VK_SUCCESS) goto fail;
     vkGetDeviceQueue(v->device, v->queue_family, 0u, &v->queue);
 
     VkCommandPoolCreateInfo cpci = {
@@ -520,21 +580,21 @@ bool iui_vk_init_device_ex(iui_vk_t *v, bool need_wayland_surface, const char *a
         .flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT,
         .queueFamilyIndex = v->queue_family,
     };
-    if (vkCreateCommandPool(v->device, &cpci, NULL, &v->cmd_pool) != VK_SUCCESS) return false;
+    if (vkCreateCommandPool(v->device, &cpci, NULL, &v->cmd_pool) != VK_SUCCESS) goto fail;
     VkCommandBufferAllocateInfo cbai = {
         .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
         .commandPool = v->cmd_pool,
         .level = VK_COMMAND_BUFFER_LEVEL_PRIMARY,
         .commandBufferCount = IUI_VK_FRAMES_IN_FLIGHT,
     };
-    if (vkAllocateCommandBuffers(v->device, &cbai, v->cmds) != VK_SUCCESS) return false;
+    if (vkAllocateCommandBuffers(v->device, &cbai, v->cmds) != VK_SUCCESS) goto fail;
 
     VkFenceCreateInfo fci = { .sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO, .flags = VK_FENCE_CREATE_SIGNALED_BIT };
     VkSemaphoreCreateInfo sci = { .sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO };
     for (uint32_t fi = 0u; fi < IUI_VK_FRAMES_IN_FLIGHT; fi++) {
         if (vkCreateFence(v->device, &fci, NULL, &v->fences[fi]) != VK_SUCCESS ||
             vkCreateSemaphore(v->device, &sci, NULL, &v->sem_avail[fi]) != VK_SUCCESS) {
-            return false;
+            goto fail;
         }
     }
     v->frame_idx = 0u;
@@ -549,20 +609,30 @@ bool iui_vk_init_device_ex(iui_vk_t *v, bool need_wayland_surface, const char *a
                          ? VK_SAMPLE_COUNT_4_BIT : VK_SAMPLE_COUNT_1_BIT;
     }
 
-    /* Render passes */
-    v->swap_fmt        = VK_FORMAT_B8G8R8A8_UNORM;
-    v->rp_scene_clear  = vk_make_rp_msaa(v->device, VK_FORMAT_R16G16B16A16_SFLOAT, v->scene_samples,
-                                         VK_ATTACHMENT_LOAD_OP_CLEAR,
+    /* Render passes (final variants drop 52.5-115 MB 4x MSAA store to DDR5 via STORE_OP_DONT_CARE!) */
+    v->swap_fmt             = VK_FORMAT_B8G8R8A8_UNORM;
+    v->rp_scene_clear       = vk_make_rp_msaa(v->device, VK_FORMAT_R16G16B16A16_SFLOAT, v->scene_samples,
+                                              VK_ATTACHMENT_LOAD_OP_CLEAR, VK_ATTACHMENT_STORE_OP_STORE,
+                                              VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+    v->rp_scene_load        = vk_make_rp_msaa(v->device, VK_FORMAT_R16G16B16A16_SFLOAT, v->scene_samples,
+                                              VK_ATTACHMENT_LOAD_OP_LOAD, VK_ATTACHMENT_STORE_OP_STORE,
+                                              VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+    v->rp_scene_clear_final = vk_make_rp_msaa(v->device, VK_FORMAT_R16G16B16A16_SFLOAT, v->scene_samples,
+                                              VK_ATTACHMENT_LOAD_OP_CLEAR, VK_ATTACHMENT_STORE_OP_DONT_CARE,
+                                              VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+    v->rp_scene_load_final  = vk_make_rp_msaa(v->device, VK_FORMAT_R16G16B16A16_SFLOAT, v->scene_samples,
+                                              VK_ATTACHMENT_LOAD_OP_LOAD, VK_ATTACHMENT_STORE_OP_DONT_CARE,
+                                              VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+    v->rp_blur              = vk_make_rp(v->device, VK_FORMAT_R16G16B16A16_SFLOAT, VK_ATTACHMENT_LOAD_OP_DONT_CARE,
                                          VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
-    v->rp_scene_load   = vk_make_rp_msaa(v->device, VK_FORMAT_R16G16B16A16_SFLOAT, v->scene_samples,
-                                         VK_ATTACHMENT_LOAD_OP_LOAD,
-                                         VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
-    v->rp_blur         = vk_make_rp(v->device, VK_FORMAT_R16G16B16A16_SFLOAT, VK_ATTACHMENT_LOAD_OP_DONT_CARE,
-                                    VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
-    v->rp_present_swap = vk_make_rp(v->device, v->swap_fmt, VK_ATTACHMENT_LOAD_OP_DONT_CARE,
-                                    VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
-    v->rp_present_off  = vk_make_rp(v->device, VK_FORMAT_R8G8B8A8_UNORM, VK_ATTACHMENT_LOAD_OP_DONT_CARE,
-                                    VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+    v->rp_present_swap      = vk_make_rp(v->device, v->swap_fmt, VK_ATTACHMENT_LOAD_OP_DONT_CARE,
+                                         VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
+    v->rp_present_off       = vk_make_rp(v->device, VK_FORMAT_R8G8B8A8_UNORM, VK_ATTACHMENT_LOAD_OP_DONT_CARE,
+                                         VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+    if (!v->rp_scene_clear || !v->rp_scene_load || !v->rp_scene_clear_final ||
+        !v->rp_scene_load_final || !v->rp_blur || !v->rp_present_swap || !v->rp_present_off) {
+        goto fail;
+    }
 
     /* Linear clamp sampler */
     VkSamplerCreateInfo smi = {
@@ -573,7 +643,7 @@ bool iui_vk_init_device_ex(iui_vk_t *v, bool need_wayland_surface, const char *a
         .addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
         .addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
     };
-    if (vkCreateSampler(v->device, &smi, NULL, &v->linear_sampler) != VK_SUCCESS) return false;
+    if (vkCreateSampler(v->device, &smi, NULL, &v->linear_sampler) != VK_SUCCESS) goto fail;
 
     /* Descriptor pool (supports up to 32 concurrent windows/popups x 2 frames-in-flight + dynamic shader UBOs) */
     VkDescriptorPoolSize pool_sz[3] = {
@@ -588,7 +658,7 @@ bool iui_vk_init_device_ex(iui_vk_t *v, bool need_wayland_surface, const char *a
         .poolSizeCount = 3u,
         .pPoolSizes = pool_sz,
     };
-    if (vkCreateDescriptorPool(v->device, &dpci, NULL, &v->desc_pool) != VK_SUCCESS) return false;
+    if (vkCreateDescriptorPool(v->device, &dpci, NULL, &v->desc_pool) != VK_SUCCESS) goto fail;
 
     /* SDF descriptor set layout: binding 0 = QuadBuf SSBO, 1 = u_atlas, 2 = u_blur */
     VkDescriptorSetLayoutBinding sdf_b[3] = {
@@ -601,7 +671,7 @@ bool iui_vk_init_device_ex(iui_vk_t *v, bool need_wayland_surface, const char *a
         .bindingCount = 3u,
         .pBindings = sdf_b,
     };
-    if (vkCreateDescriptorSetLayout(v->device, &dsl_sdf, NULL, &v->sdf_dsl) != VK_SUCCESS) return false;
+    if (vkCreateDescriptorSetLayout(v->device, &dsl_sdf, NULL, &v->sdf_dsl) != VK_SUCCESS) goto fail;
 
     /* Blur/present descriptor set layout: binding 0 = u_src */
     VkDescriptorSetLayoutBinding blur_b[1] = {
@@ -612,7 +682,7 @@ bool iui_vk_init_device_ex(iui_vk_t *v, bool need_wayland_surface, const char *a
         .bindingCount = 1u,
         .pBindings = blur_b,
     };
-    if (vkCreateDescriptorSetLayout(v->device, &dsl_blur, NULL, &v->blur_dsl) != VK_SUCCESS) return false;
+    if (vkCreateDescriptorSetLayout(v->device, &dsl_blur, NULL, &v->blur_dsl) != VK_SUCCESS) goto fail;
 
     /* Custom shader descriptor set layout: binding 0 = dynamic 512B std140 UBO */
     VkDescriptorSetLayoutBinding sh_b[1] = {
@@ -624,7 +694,7 @@ bool iui_vk_init_device_ex(iui_vk_t *v, bool need_wayland_surface, const char *a
         .bindingCount = 1u,
         .pBindings = sh_b,
     };
-    if (vkCreateDescriptorSetLayout(v->device, &dsl_sh, NULL, &v->shader_dsl) != VK_SUCCESS) return false;
+    if (vkCreateDescriptorSetLayout(v->device, &dsl_sh, NULL, &v->shader_dsl) != VK_SUCCESS) goto fail;
 
     /* Pipeline layouts */
     VkPushConstantRange sdf_pcr = { VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0u, sizeof(iui_vk_sdf_pc_t) };
@@ -633,14 +703,14 @@ bool iui_vk_init_device_ex(iui_vk_t *v, bool need_wayland_surface, const char *a
         .setLayoutCount = 1u, .pSetLayouts = &v->sdf_dsl,
         .pushConstantRangeCount = 1u, .pPushConstantRanges = &sdf_pcr,
     };
-    if (vkCreatePipelineLayout(v->device, &sdf_pli, NULL, &v->sdf_pl) != VK_SUCCESS) return false;
+    if (vkCreatePipelineLayout(v->device, &sdf_pli, NULL, &v->sdf_pl) != VK_SUCCESS) goto fail;
 
     VkPushConstantRange vec_pcr = { VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0u, sizeof(iui_vk_vec_pc_t) };
     VkPipelineLayoutCreateInfo vec_pli = {
         .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
         .pushConstantRangeCount = 1u, .pPushConstantRanges = &vec_pcr,
     };
-    if (vkCreatePipelineLayout(v->device, &vec_pli, NULL, &v->vec_pl) != VK_SUCCESS) return false;
+    if (vkCreatePipelineLayout(v->device, &vec_pli, NULL, &v->vec_pl) != VK_SUCCESS) goto fail;
 
     VkPushConstantRange blur_pcr = { VK_SHADER_STAGE_FRAGMENT_BIT, 0u, sizeof(iui_vk_blur_pc_t) };
     VkPipelineLayoutCreateInfo blur_pli = {
@@ -648,7 +718,7 @@ bool iui_vk_init_device_ex(iui_vk_t *v, bool need_wayland_surface, const char *a
         .setLayoutCount = 1u, .pSetLayouts = &v->blur_dsl,
         .pushConstantRangeCount = 1u, .pPushConstantRanges = &blur_pcr,
     };
-    if (vkCreatePipelineLayout(v->device, &blur_pli, NULL, &v->blur_pl) != VK_SUCCESS) return false;
+    if (vkCreatePipelineLayout(v->device, &blur_pli, NULL, &v->blur_pl) != VK_SUCCESS) goto fail;
 
     VkPushConstantRange sh_pcr = {
         VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
@@ -659,10 +729,10 @@ bool iui_vk_init_device_ex(iui_vk_t *v, bool need_wayland_surface, const char *a
         .setLayoutCount = 1u, .pSetLayouts = &v->shader_dsl,
         .pushConstantRangeCount = 1u, .pPushConstantRanges = &sh_pcr,
     };
-    if (vkCreatePipelineLayout(v->device, &sh_pli, NULL, &v->shader_pl) != VK_SUCCESS) return false;
+    if (vkCreatePipelineLayout(v->device, &sh_pli, NULL, &v->shader_pl) != VK_SUCCESS) goto fail;
 
     v->shader_vs = vk_shader_mod(v->device, k_ui_shader_vert_spv, sizeof(k_ui_shader_vert_spv));
-    if (!v->shader_vs) return false;
+    if (!v->shader_vs) goto fail;
 
     /* Common fixed-function state */
     VkPipelineInputAssemblyStateCreateInfo ia = {
@@ -736,9 +806,12 @@ bool iui_vk_init_device_ex(iui_vk_t *v, bool need_wayland_surface, const char *a
         .pColorBlendState = &cb_premul, .pDynamicState = &dyn,
         .layout = v->sdf_pl, .renderPass = v->rp_scene_clear,
     };
-    if (vkCreateGraphicsPipelines(v->device, VK_NULL_HANDLE, 1u, &gpi, NULL, &v->sdf_pipe) != VK_SUCCESS) return false;
-    vkDestroyShaderModule(v->device, sdf_vs, NULL);
-    vkDestroyShaderModule(v->device, sdf_fs, NULL);
+    VkResult pipe_res = (sdf_vs && sdf_fs)
+                      ? vkCreateGraphicsPipelines(v->device, VK_NULL_HANDLE, 1u, &gpi, NULL, &v->sdf_pipe)
+                      : VK_ERROR_INITIALIZATION_FAILED;
+    if (sdf_vs) vkDestroyShaderModule(v->device, sdf_vs, NULL);
+    if (sdf_fs) vkDestroyShaderModule(v->device, sdf_fs, NULL);
+    if (pipe_res != VK_SUCCESS) goto fail;
 
     /* 2. Vector Pipeline */
     VkShaderModule vec_vs = vk_shader_mod(v->device, k_ui_vector_vert_spv, sizeof(k_ui_vector_vert_spv));
@@ -761,9 +834,12 @@ bool iui_vk_init_device_ex(iui_vk_t *v, bool need_wayland_surface, const char *a
     gpi.pVertexInputState = &vi_vec;
     gpi.layout = v->vec_pl;
     gpi.renderPass = v->rp_scene_clear;
-    if (vkCreateGraphicsPipelines(v->device, VK_NULL_HANDLE, 1u, &gpi, NULL, &v->vec_pipe) != VK_SUCCESS) return false;
-    vkDestroyShaderModule(v->device, vec_vs, NULL);
-    vkDestroyShaderModule(v->device, vec_fs, NULL);
+    pipe_res = (vec_vs && vec_fs)
+             ? vkCreateGraphicsPipelines(v->device, VK_NULL_HANDLE, 1u, &gpi, NULL, &v->vec_pipe)
+             : VK_ERROR_INITIALIZATION_FAILED;
+    if (vec_vs) vkDestroyShaderModule(v->device, vec_vs, NULL);
+    if (vec_fs) vkDestroyShaderModule(v->device, vec_fs, NULL);
+    if (pipe_res != VK_SUCCESS) goto fail;
 
     /* 3. Blur & Present Pipelines */
     VkShaderModule bl_vs = vk_shader_mod(v->device, k_ui_blur_vert_spv, sizeof(k_ui_blur_vert_spv));
@@ -777,14 +853,22 @@ bool iui_vk_init_device_ex(iui_vk_t *v, bool need_wayland_surface, const char *a
     gpi.pMultisampleState = &ms_1x;
     gpi.pColorBlendState = &cb_none;
     gpi.layout = v->blur_pl;
-    gpi.renderPass = v->rp_blur;
-    if (vkCreateGraphicsPipelines(v->device, VK_NULL_HANDLE, 1u, &gpi, NULL, &v->blur_pipe) != VK_SUCCESS) return false;
-    gpi.renderPass = v->rp_present_swap;
-    if (vkCreateGraphicsPipelines(v->device, VK_NULL_HANDLE, 1u, &gpi, NULL, &v->present_swap_pipe) != VK_SUCCESS) return false;
-    gpi.renderPass = v->rp_present_off;
-    if (vkCreateGraphicsPipelines(v->device, VK_NULL_HANDLE, 1u, &gpi, NULL, &v->present_off_pipe) != VK_SUCCESS) return false;
-    vkDestroyShaderModule(v->device, bl_vs, NULL);
-    vkDestroyShaderModule(v->device, bl_fs, NULL);
+    bool bl_ok = (bl_vs != VK_NULL_HANDLE && bl_fs != VK_NULL_HANDLE);
+    if (bl_ok) {
+        gpi.renderPass = v->rp_blur;
+        if (vkCreateGraphicsPipelines(v->device, VK_NULL_HANDLE, 1u, &gpi, NULL, &v->blur_pipe) != VK_SUCCESS) bl_ok = false;
+    }
+    if (bl_ok) {
+        gpi.renderPass = v->rp_present_swap;
+        if (vkCreateGraphicsPipelines(v->device, VK_NULL_HANDLE, 1u, &gpi, NULL, &v->present_swap_pipe) != VK_SUCCESS) bl_ok = false;
+    }
+    if (bl_ok) {
+        gpi.renderPass = v->rp_present_off;
+        if (vkCreateGraphicsPipelines(v->device, VK_NULL_HANDLE, 1u, &gpi, NULL, &v->present_off_pipe) != VK_SUCCESS) bl_ok = false;
+    }
+    if (bl_vs) vkDestroyShaderModule(v->device, bl_vs, NULL);
+    if (bl_fs) vkDestroyShaderModule(v->device, bl_fs, NULL);
+    if (!bl_ok) goto fail;
 
     /* Double-buffered host-visible SSBO + VBO + IBO + Dynamic Custom Shader UBO */
     VkPhysicalDeviceProperties pdp;
@@ -807,7 +891,7 @@ bool iui_vk_init_device_ex(iui_vk_t *v, bool need_wayland_surface, const char *a
             !vk_create_buf(v, (VkDeviceSize)IUI_VK_MAX_SHADER_DRAWS * (VkDeviceSize)v->shader_ubo_stride,
                            VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, host_vis,
                            &v->shader_ubo_buf[fi], &v->shader_ubo_mem[fi], (void **)&v->shader_ubo_map[fi])) {
-            return false;
+            goto fail;
         }
     }
     {
@@ -818,7 +902,7 @@ bool iui_vk_init_device_ex(iui_vk_t *v, bool need_wayland_surface, const char *a
             .descriptorSetCount = IUI_VK_FRAMES_IN_FLIGHT,
             .pSetLayouts = sh_layouts,
         };
-        if (vkAllocateDescriptorSets(v->device, &sh_ai, v->shader_ds) != VK_SUCCESS) return false;
+        if (vkAllocateDescriptorSets(v->device, &sh_ai, v->shader_ds) != VK_SUCCESS) goto fail;
         VkDescriptorBufferInfo sbi0 = { v->shader_ubo_buf[0], 0u, IUI_SHADER_UBO_BYTES };
         VkDescriptorBufferInfo sbi1 = { v->shader_ubo_buf[1], 0u, IUI_SHADER_UBO_BYTES };
         VkWriteDescriptorSet sw[2] = {
@@ -839,10 +923,14 @@ bool iui_vk_init_device_ex(iui_vk_t *v, bool need_wayland_surface, const char *a
         !vk_create_buf(v, (VkDeviceSize)IUI_ATLAS_W * (VkDeviceSize)IUI_ATLAS_H,
                        VK_BUFFER_USAGE_TRANSFER_SRC_BIT, host_vis,
                        &v->atlas_stage_buf, &v->atlas_stage_mem, (void **)&v->atlas_stage_map)) {
-        return false;
+        goto fail;
     }
     memset(v->atlas_stage_map, 0, (size_t)IUI_ATLAS_W * (size_t)IUI_ATLAS_H);
     return true;
+
+fail:
+    iui_vk_destroy(v);
+    return false;
 }
 
 void iui_vk_set_text_atlas(iui_vk_t *v, iui_text_atlas_t *atlas) {
@@ -979,7 +1067,12 @@ static bool surf_create_postfx(iui_vk_t *v, iui_vk_surf_t *s, uint32_t w, uint32
                    0u, VK_ACCESS_SHADER_READ_BIT, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
     vkEndCommandBuffer(v->cmds[0]);
     VkSubmitInfo si = { .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO, .commandBufferCount = 1u, .pCommandBuffers = &v->cmds[0] };
-    vkQueueSubmit(v->queue, 1u, &si, v->fences[0]);
+    if (vkQueueSubmit(v->queue, 1u, &si, v->fences[0]) != VK_SUCCESS) {
+        vkDestroyFence(v->device, v->fences[0], NULL);
+        VkFenceCreateInfo fci = { .sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO, .flags = VK_FENCE_CREATE_SIGNALED_BIT };
+        (void)vkCreateFence(v->device, &fci, NULL, &v->fences[0]);
+        return false;
+    }
     vkWaitForFences(v->device, 1u, &v->fences[0], VK_TRUE, UINT64_MAX);
 
     return surf_update_descriptors(v, s);
@@ -992,6 +1085,7 @@ bool iui_vk_surf_resize(iui_vk_t *v, iui_vk_surf_t *s, uint32_t w, uint32_t h) {
     vkDeviceWaitIdle(v->device);
 
     if (s->headless) {
+        s->minimized = false;
         return surf_create_postfx(v, s, w, h);
     }
 
@@ -1000,8 +1094,10 @@ bool iui_vk_surf_resize(iui_vk_t *v, iui_vk_surf_t *s, uint32_t w, uint32_t h) {
         return false;
     }
     if (caps.maxImageExtent.width == 0u || caps.maxImageExtent.height == 0u) {
+        s->minimized = true;
         return false;
     }
+    s->minimized = false;
     if (w < caps.minImageExtent.width)  w = caps.minImageExtent.width;
     if (w > caps.maxImageExtent.width)  w = caps.maxImageExtent.width;
     if (h < caps.minImageExtent.height) h = caps.minImageExtent.height;
@@ -1179,9 +1275,11 @@ void iui_vk_destroy(iui_vk_t *v) {
         if (v->shader_dsl)        vkDestroyDescriptorSetLayout(v->device, v->shader_dsl, NULL);
         if (v->desc_pool)         vkDestroyDescriptorPool(v->device, v->desc_pool, NULL);
 
-        if (v->rp_scene_clear)  vkDestroyRenderPass(v->device, v->rp_scene_clear, NULL);
-        if (v->rp_scene_load)   vkDestroyRenderPass(v->device, v->rp_scene_load, NULL);
-        if (v->rp_blur)         vkDestroyRenderPass(v->device, v->rp_blur, NULL);
+        if (v->rp_scene_clear)       vkDestroyRenderPass(v->device, v->rp_scene_clear, NULL);
+        if (v->rp_scene_load)        vkDestroyRenderPass(v->device, v->rp_scene_load, NULL);
+        if (v->rp_scene_clear_final) vkDestroyRenderPass(v->device, v->rp_scene_clear_final, NULL);
+        if (v->rp_scene_load_final)  vkDestroyRenderPass(v->device, v->rp_scene_load_final, NULL);
+        if (v->rp_blur)              vkDestroyRenderPass(v->device, v->rp_blur, NULL);
         if (v->rp_present_swap) vkDestroyRenderPass(v->device, v->rp_present_swap, NULL);
         if (v->rp_present_off)  vkDestroyRenderPass(v->device, v->rp_present_off, NULL);
 
@@ -1774,6 +1872,66 @@ static VkPipeline vk_get_or_create_shader_pipe(iui_vk_t *v, const iui_ctx_t *ctx
     return pipe;
 }
 
+typedef struct {
+    float    x0, y0, x1, y1;
+    uint32_t shadow_node_raw; /* non-zero iff this dirty rect came solely from IUI_CMD_SHADOW of that node */
+} vk_dirty_rect_t;
+
+static void vk_xform_aabb(vk_mat2d_t m, float x, float y, float w, float h,
+                          const float clip[4], float *ox0, float *oy0, float *ox1, float *oy1) {
+    float cx[4] = { x, x + w, x, x + w };
+    float cy[4] = { y, y, y + h, y + h };
+    float x0 = 1e30f, y0 = 1e30f, x1 = -1e30f, y1 = -1e30f;
+    for (int k = 0; k < 4; k++) {
+        float sx = m.a * cx[k] + m.b * cy[k] + m.tx;
+        float sy = m.c * cx[k] + m.d * cy[k] + m.ty;
+        if (sx < x0) x0 = sx;
+        if (sy < y0) y0 = sy;
+        if (sx > x1) x1 = sx;
+        if (sy > y1) y1 = sy;
+    }
+    if (clip) {
+        if (x0 < clip[0]) x0 = clip[0];
+        if (y0 < clip[1]) y0 = clip[1];
+        if (x1 > clip[2]) x1 = clip[2];
+        if (y1 > clip[3]) y1 = clip[3];
+    }
+    *ox0 = x0; *oy0 = y0; *ox1 = x1; *oy1 = y1;
+}
+
+static void vk_record_dirty(vk_dirty_rect_t *rects, uint32_t *count, bool have_blur,
+                            float x0, float y0, float x1, float y1, uint32_t shadow_node_raw) {
+    if (!have_blur || x1 <= x0 || y1 <= y0) return;
+    if (*count > 0u) {
+        vk_dirty_rect_t *last = &rects[*count - 1u];
+        if (last->shadow_node_raw == shadow_node_raw &&
+            x0 < last->x1 && x1 > last->x0 &&
+            y0 < last->y1 && y1 > last->y0) {
+            if (x0 < last->x0) last->x0 = x0;
+            if (y0 < last->y0) last->y0 = y0;
+            if (x1 > last->x1) last->x1 = x1;
+            if (y1 > last->y1) last->y1 = y1;
+            return;
+        }
+    }
+    if (*count < 64u) {
+        rects[*count].x0 = x0;
+        rects[*count].y0 = y0;
+        rects[*count].x1 = x1;
+        rects[*count].y1 = y1;
+        rects[*count].shadow_node_raw = shadow_node_raw;
+        (*count)++;
+    } else {
+        /* Conservative union into slot 0 when dirty list saturates */
+        vk_dirty_rect_t *r0 = &rects[0];
+        if (x0 < r0->x0) r0->x0 = x0;
+        if (y0 < r0->y0) r0->y0 = y0;
+        if (x1 > r0->x1) r0->x1 = x1;
+        if (y1 > r0->y1) r0->y1 = y1;
+        r0->shadow_node_raw = 0u;
+    }
+}
+
 static void vk_flatten_render_plan(iui_vk_t *v, const iui_render_plan_t *plan,
                                    uint32_t phys_w, uint32_t phys_h, float scale, bool is_dark) {
     v->quad_count        = 0u;
@@ -1810,6 +1968,13 @@ static void vk_flatten_render_plan(iui_vk_t *v, const iui_render_plan_t *plan,
     int        lay_sp = 0;
     mat_stack[0] = mat2d_identity();
     op_stack[0]  = 1.0f;
+
+    /* Sibling backdrop-blur coalescing: reuse already-blurred half_img whenever no overlapping
+     * foreground geometry has been drawn since the last Kawase blur pass of matching radius! */
+    bool            have_blur   = false;
+    int32_t         last_blur_q = -1;
+    vk_dirty_rect_t dirty_rects[64];
+    uint32_t        dirty_count = 0u;
 
     for (uint32_t i = 0u; i < plan->cmd_count; i++) {
         const iui_render_cmd_t *c = &plan->cmds[i];
@@ -1889,11 +2054,37 @@ static void vk_flatten_render_plan(iui_vk_t *v, const iui_render_plan_t *plan,
                 break;
 
             case IUI_CMD_BACKDROP_BLUR: {
-                if (v->op_count < IUI_VK_MAX_OPS) {
+                float blur_phys = c->blur_px * scale;
+                int32_t bq = (int32_t)lroundf(blur_phys * 2.0f);
+                float bx0, by0, bx1, by1;
+                vk_xform_aabb(mat, c->rect.x * scale, c->rect.y * scale,
+                              c->rect.w * scale, c->rect.h * scale, clip, &bx0, &by0, &bx1, &by1);
+                bool can_reuse = false;
+                if (have_blur && bq == last_blur_q) {
+                    /* Exact screen-rect overlap check: disjoint sibling cards/bars separated by
+                     * 6-24px gutters share the same Kawase backdrop blur without cross-bleed,
+                     * while overlapping modals/popovers/menus always trigger a fresh blur. */
+                    can_reuse = true;
+                    for (uint32_t di = 0u; di < dirty_count; di++) {
+                        if (dirty_rects[di].shadow_node_raw != 0u &&
+                            dirty_rects[di].shadow_node_raw == c->node.raw) {
+                            continue;
+                        }
+                        if (bx0 < dirty_rects[di].x1 && bx1 > dirty_rects[di].x0 &&
+                            by0 < dirty_rects[di].y1 && by1 > dirty_rects[di].y0) {
+                            can_reuse = false;
+                            break;
+                        }
+                    }
+                }
+                if (!can_reuse && v->op_count < IUI_VK_MAX_OPS) {
                     iui_vk_op_t *bo = &v->ops[v->op_count++];
                     memset(bo, 0, sizeof(*bo));
                     bo->kind    = IUI_VK_OP_BLUR;
-                    bo->blur_px = c->blur_px * scale;
+                    bo->blur_px = blur_phys;
+                    have_blur   = true;
+                    last_blur_q = bq;
+                    dirty_count = 0u;
                 }
                 iui_gpu_quad_t q;
                 memset(&q, 0, sizeof(q));
@@ -1913,6 +2104,7 @@ static void vk_flatten_render_plan(iui_vk_t *v, const iui_render_plan_t *plan,
                 q.xform_mat[0] = mat.a; q.xform_mat[1] = mat.b; q.xform_mat[2] = mat.c; q.xform_mat[3] = mat.d;
                 q.xform_t[0] = mat.tx; q.xform_t[1] = mat.ty; q.xform_t[2] = op;
                 vk_push_quad(v, &q);
+                vk_record_dirty(dirty_rects, &dirty_count, have_blur, bx0, by0, bx1, by1, 0u);
                 break;
             }
 
@@ -1932,6 +2124,7 @@ static void vk_flatten_render_plan(iui_vk_t *v, const iui_render_plan_t *plan,
                 q.xform_mat[0] = mat.a; q.xform_mat[1] = mat.b; q.xform_mat[2] = mat.c; q.xform_mat[3] = mat.d;
                 q.xform_t[0] = mat.tx; q.xform_t[1] = mat.ty; q.xform_t[2] = op;
                 vk_push_quad(v, &q);
+                /* Do not let soft outer shadow aprons invalidate disjoint sibling cards' backdrop blur */
                 break;
             }
 
@@ -1985,11 +2178,22 @@ static void vk_flatten_render_plan(iui_vk_t *v, const iui_render_plan_t *plan,
                     q.grad_pos[0] = gs[0].pos; q.grad_pos[1] = gs[1].pos; q.grad_pos[2] = gs[2].pos; q.grad_pos[3] = gs[3].pos;
                 }
                 vk_push_quad(v, &q);
+                if (have_blur) {
+                    float rx0, ry0, rx1, ry1;
+                    vk_xform_aabb(mat, q.rect[0], q.rect[1], q.rect[2], q.rect[3], clip, &rx0, &ry0, &rx1, &ry1);
+                    vk_record_dirty(dirty_rects, &dirty_count, have_blur, rx0, ry0, rx1, ry1, 0u);
+                }
                 break;
             }
 
             case IUI_CMD_TEXT:
                 vk_emit_text_cmd(v, plan, c, scale, is_dark, clip, mat, op);
+                if (have_blur) {
+                    float tx0, ty0, tx1, ty1;
+                    vk_xform_aabb(mat, c->rect.x * scale, c->rect.y * scale,
+                                  c->rect.w * scale, c->rect.h * scale, clip, &tx0, &ty0, &tx1, &ty1);
+                    vk_record_dirty(dirty_rects, &dirty_count, have_blur, tx0, ty0, tx1, ty1, 0u);
+                }
                 break;
 
             case IUI_CMD_ICON:
@@ -2020,6 +2224,12 @@ static void vk_flatten_render_plan(iui_vk_t *v, const iui_render_plan_t *plan,
                     vo->vec_pc.xform_mat[0] = mat.a; vo->vec_pc.xform_mat[1] = mat.b;
                     vo->vec_pc.xform_mat[2] = mat.c; vo->vec_pc.xform_mat[3] = mat.d;
                     vo->vec_pc.xform_t[0]   = mat.tx; vo->vec_pc.xform_t[1] = mat.ty;
+                    if (have_blur) {
+                        float vx0, vy0, vx1, vy1;
+                        vk_xform_aabb(mat, c->rect.x * scale, c->rect.y * scale,
+                                      c->rect.w * scale, c->rect.h * scale, clip, &vx0, &vy0, &vx1, &vy1);
+                        vk_record_dirty(dirty_rects, &dirty_count, have_blur, vx0, vy0, vx1, vy1, 0u);
+                    }
                 }
                 break;
 
@@ -2083,6 +2293,12 @@ static void vk_flatten_render_plan(iui_vk_t *v, const iui_render_plan_t *plan,
                     so->shader_pc.xform_mat[2] = mat.c; so->shader_pc.xform_mat[3] = mat.d;
                     so->shader_pc.xform_t[0]   = mat.tx; so->shader_pc.xform_t[1] = mat.ty;
                     so->shader_pc.xform_t[2]   = op * c->opacity;
+                    if (have_blur) {
+                        float shx0, shy0, shx1, shy1;
+                        vk_xform_aabb(mat, c->rect.x * scale, c->rect.y * scale,
+                                      c->rect.w * scale, c->rect.h * scale, clip, &shx0, &shy0, &shx1, &shy1);
+                        vk_record_dirty(dirty_rects, &dirty_count, have_blur, shx0, shy0, shx1, shy1, 0u);
+                    }
                 }
                 break;
             }
@@ -2345,9 +2561,14 @@ bool iui_vk_render_plan(iui_vk_t *v, iui_vk_surf_t *s, const iui_render_plan_t *
     VkRect2D   sc = { { 0, 0 }, { s->width, s->height } };
     iui_vk_sdf_pc_t sdf_pc = { { (float)s->width, (float)s->height }, dpi_scale, time_sec };
 
+    uint32_t rem_blurs = 0u;
+    for (uint32_t i = 0u; i < v->op_count; i++) {
+        if (v->ops[i].kind == IUI_VK_OP_BLUR) rem_blurs++;
+    }
+
     VkRenderPassBeginInfo srp = {
         .sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO,
-        .renderPass = v->rp_scene_clear,
+        .renderPass = (rem_blurs == 0u) ? v->rp_scene_clear_final : v->rp_scene_clear,
         .framebuffer = s->scene_fb,
         .renderArea = sc,
         .clearValueCount = 1u,
@@ -2363,9 +2584,10 @@ bool iui_vk_render_plan(iui_vk_t *v, iui_vk_surf_t *s, const iui_render_plan_t *
         if (op->kind == IUI_VK_OP_BLUR) {
             vkCmdEndRenderPass(cmd);
             vk_record_kawase_blur(v, cmd, s, op->blur_px);
+            if (rem_blurs > 0u) rem_blurs--;
             VkRenderPassBeginInfo lrp = {
                 .sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO,
-                .renderPass = v->rp_scene_load,
+                .renderPass = (rem_blurs == 0u) ? v->rp_scene_load_final : v->rp_scene_load,
                 .framebuffer = s->scene_fb,
                 .renderArea = sc,
             };
@@ -2456,10 +2678,16 @@ bool iui_vk_render_plan(iui_vk_t *v, iui_vk_surf_t *s, const iui_render_plan_t *
                        VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT);
     }
 
-    if (vkEndCommandBuffer(cmd) != VK_SUCCESS) return false;
+    if (vkEndCommandBuffer(cmd) != VK_SUCCESS) {
+        if (!s->headless) s->swapchain_out_of_date = true;
+        return false;
+    }
 
     /* Reset fence strictly AFTER command recording succeeds and immediately BEFORE vkQueueSubmit */
-    if (vkResetFences(v->device, 1u, &fence) != VK_SUCCESS) return false;
+    if (vkResetFences(v->device, 1u, &fence) != VK_SUCCESS) {
+        if (!s->headless) s->swapchain_out_of_date = true;
+        return false;
+    }
     v->frame_idx = (fi + 1u) % IUI_VK_FRAMES_IN_FLIGHT;
 
     if (s->headless) {
@@ -2467,7 +2695,13 @@ bool iui_vk_render_plan(iui_vk_t *v, iui_vk_surf_t *s, const iui_render_plan_t *
             .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO,
             .commandBufferCount = 1u, .pCommandBuffers = &cmd,
         };
-        if (vkQueueSubmit(v->queue, 1u, &si, fence) != VK_SUCCESS) return false;
+        if (vkQueueSubmit(v->queue, 1u, &si, fence) != VK_SUCCESS) {
+            /* Recreate fence signaled so subsequent frames never deadlock on an unsignaled fence */
+            vkDestroyFence(v->device, fence, NULL);
+            VkFenceCreateInfo rfci = { .sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO, .flags = VK_FENCE_CREATE_SIGNALED_BIT };
+            (void)vkCreateFence(v->device, &rfci, NULL, &v->fences[fi]);
+            return false;
+        }
         if (want_readback) {
             vkWaitForFences(v->device, 1u, &fence, VK_TRUE, UINT64_MAX);
             void *mapped = NULL;
@@ -2488,7 +2722,13 @@ bool iui_vk_render_plan(iui_vk_t *v, iui_vk_surf_t *s, const iui_render_plan_t *
         .commandBufferCount = 1u, .pCommandBuffers = &cmd,
         .signalSemaphoreCount = 1u, .pSignalSemaphores = &sem_dn,
     };
-    if (vkQueueSubmit(v->queue, 1u, &si, fence) != VK_SUCCESS) return false;
+    if (vkQueueSubmit(v->queue, 1u, &si, fence) != VK_SUCCESS) {
+        vkDestroyFence(v->device, fence, NULL);
+        VkFenceCreateInfo rfci = { .sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO, .flags = VK_FENCE_CREATE_SIGNALED_BIT };
+        (void)vkCreateFence(v->device, &rfci, NULL, &v->fences[fi]);
+        s->swapchain_out_of_date = true;
+        return false;
+    }
 
     VkPresentInfoKHR pi = {
         .sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR,

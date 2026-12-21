@@ -131,21 +131,35 @@ fn roundedBoxShadowX(x : f32, y : f32, sigma : f32, corner : f32, half_sz : vec2
 }
 
 fn roundedBoxShadow(half_sz : vec2<f32>, pt : vec2<f32>, sigma : f32, corner : f32) -> f32 {
+    if (abs(pt.x) - half_sz.x > 2.35 * sigma || abs(pt.y) - half_sz.y > 2.35 * sigma) {
+        return 0.0;
+    }
     let low = pt.y - half_sz.y;
     let high = pt.y + half_sz.y;
     let start = clamp(-3.0 * sigma, low, high);
     let end = clamp(3.0 * sigma, low, high);
     if (end <= start + 1e-4) { return 0.0; }
-    let step_y = (end - start) / 4.0;
-    var y = start + step_y * 0.5;
-    var acc = 0.0;
-    let inv_sqrt2pi = 0.3989422804014327;
-    for (var i = 0; i < 4; i = i + 1) {
-        let w = (inv_sqrt2pi / sigma) * exp(-0.5 * (y * y) / (sigma * sigma)) * step_y;
-        acc = acc + roundedBoxShadowX(pt.x, pt.y - y, sigma, corner, half_sz) * w;
-        y = y + step_y;
+
+    let inv_sigma = 1.0 / sigma;
+    let ab = vec2<f32>(start, end) * inv_sigma;
+    let erf_ab = erfVec2(ab * 0.70710678118);
+    let total_w = 0.5 * (erf_ab.y - erf_ab.x);
+    if (total_w <= 1e-5) { return 0.0; }
+
+    let flat_y = half_sz.y - corner;
+    if (abs(pt.y - start) <= flat_y && abs(pt.y - end) <= flat_y) {
+        return clamp(total_w * roundedBoxShadowX(pt.x, 0.0, sigma, corner, half_sz), 0.0, 1.0);
     }
-    return clamp(acc, 0.0, 1.0);
+
+    let phi_ab = 0.3989422804014327 * exp(-0.5 * ab * ab);
+    let mu = (phi_ab.x - phi_ab.y) / total_w;
+    let v = max(0.0, 1.0 + (ab.x * phi_ab.x - ab.y * phi_ab.y) / total_w - mu * mu);
+    let sd = sqrt(v);
+    let y0 = clamp((mu - sd) * sigma, start, end);
+    let y1 = clamp((mu + sd) * sigma, start, end);
+    let s0 = roundedBoxShadowX(pt.x, pt.y - y0, sigma, corner, half_sz);
+    let s1 = roundedBoxShadowX(pt.x, pt.y - y1, sigma, corner, half_sz);
+    return clamp(0.5 * total_w * (s0 + s1), 0.0, 1.0);
 }
 
 fn evalGradient(q : UiQuad, t : f32) -> vec4<f32> {
