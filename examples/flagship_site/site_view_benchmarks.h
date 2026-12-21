@@ -163,6 +163,31 @@ static void bench_on_vlist_scroll(iui_ev_t *ev, void *ud) {
     iui_sig_set_str(ev->ctx, app->studio_vlist_info, info);
 }
 
+static void bench_mount_footnote(iui_ctx_t *ctx, const char *text, bool on_card) {
+    iui_ctx_t *_iui_ctx = ctx;
+    IUI_BOX(&(iui_box_t){
+        .layout = { .dir = IUI_DIR_ROW, .align_y = IUI_STRETCH, .gap = iui_rem(0.55f),
+                    .pad = iui_pad_xy_rem(0.75f, 0.55f), .w = iui_pct(100.0f) },
+        .style  = { .bg_tok = on_card ? IUI_TOK_SURFACE_BASE : IUI_TOK_SURFACE_CARD,
+                    .border_tok = IUI_TOK_NONE, .border_w = 0.0f, .radius_rem = 0.35f },
+    }) {
+        IUI_BOX(&(iui_box_t){
+            .layout = { .w = iui_px(2.0f), .min_h = iui_rem(1.0f), .no_shrink = true },
+            .style  = { .bg_tok = IUI_TOK_WARNING_FG, .radius_rem = 0.10f },
+        }) {}
+        IUI_TEXT("*", &(iui_text_t){
+            .role = IUI_TYPE_BODY, .fg_tok = IUI_TOK_WARNING_FG, .no_shrink = true,
+        });
+        IUI_BOX(&(iui_box_t){
+            .layout = { .dir = IUI_DIR_COL, .w = iui_grow(1.0f) },
+        }) {
+            IUI_TEXT(text, &(iui_text_t){
+                .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true,
+            });
+        }
+    }
+}
+
 static void bench_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
     site_app_t *app = (site_app_t *)ud;
     float win_w = 1280.0f, win_h = 800.0f;
@@ -311,11 +336,11 @@ static void bench_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                                 }
                             }
                         }
-                        IUI_TEXT(
+                        bench_mount_footnote(ctx,
                             "Why is Browser WebAssembly smaller than Native Linux? The browser supplies the window, WebGPU/WebGL2, and system fonts; "
                             "the Native Linux binary ships complete Wayland protocols, Vulkan GPU renderer, compiled SPIR-V shaders, and FreeType/HarfBuzz font shaping "
                             "inside that single file. (Headless Ignite UI core engine alone: 69 KB raw / 24 KB Brotli WASM.)",
-                            &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true });
+                            true);
                     }
 
                     /* 4. Plain-English Core Benchmark Suite Table (Directly on Canvas — Zero Double-Card Nesting) */
@@ -424,11 +449,11 @@ static void bench_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                                 });
                             }
                         }
-                        IUI_TEXT(
+                        bench_mount_footnote(ctx,
                             "Methodology: igni timings are measured directly on Linux via make bench-tools, cold make -j musl-tools (655-838 ms), "
                             "and the 864-case igni verify suite (0 failures). Typical Stack ranges reflect documented ecosystem norms for "
                             "Playwright + Chromium, ESLint/TypeScript, Vite/Webpack, Storybook, and axe-core rather than a single machine run.",
-                            &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY, .wrap = true });
+                            false);
                     }
 
                     /* 6. Inside the Codebase (Measured Line Counts — Borderless Tonal Table on Canvas) */
@@ -501,9 +526,9 @@ static void bench_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                                 });
                             }
                         }
-                        IUI_TEXT(
+                        bench_mount_footnote(ctx,
                             "Framework + complete unified igni CLI toolchain combined: ~51.5k lines of source (excludes example apps and test suites).",
-                            &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY, .wrap = true });
+                            false);
                     }
                 }
             }
