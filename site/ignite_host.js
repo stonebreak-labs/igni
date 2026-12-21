@@ -735,6 +735,17 @@ export async function mountIgniteUI(canvas, opts = {}) {
         const t = dec.decode(new Uint8Array(mem.buffer, ptr, len));
         if (t) document.title = t;
       },
+      iui_wasm_js_open_url: (ptr, len) => {
+        const url = dec.decode(new Uint8Array(mem.buffer, ptr, len));
+        if (!/^https?:\/\/[^\s"'<>`\\]+$/.test(url)) return 0;
+        window.__igniteLastOpenedUrl = url;
+        try {
+          window.open(url, "_blank", "noopener,noreferrer");
+          return 1;
+        } catch {
+          return 0;
+        }
+      },
       iui_wasm_js_measure_run: (slot, logicalPx, scale, ptr, len) => {
         const str = dec.decode(new Uint8Array(mem.buffer, ptr, len));
         return atlas.measureRun(slot, logicalPx, scale, str);

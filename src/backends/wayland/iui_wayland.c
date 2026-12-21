@@ -22,6 +22,7 @@
 #include <sys/socket.h>
 #include <sys/timerfd.h>
 #include <sys/un.h>
+#include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 #include <xkbcommon/xkbcommon.h>
@@ -815,6 +816,42 @@ static bool wl_vtable_clip_set(void *ud, const char *utf8, size_t len) {
     return true;
 }
 
+static bool wl_vtable_open_url(void *ud, const char *url) {
+    iui_wl_backend_t *be = (iui_wl_backend_t *)ud;
+    if (!be || !url || !url[0]) return false;
+    if (be->headless) return true; /* safe no-op for CI / headless tests */
+
+    char ubuf[2049];
+    size_t ulen = strlen(url);
+    if (ulen == 0u || ulen >= sizeof(ubuf)) return false;
+    memcpy(ubuf, url, ulen + 1u);
+
+    pid_t p1 = fork();
+    if (p1 < 0) return false;
+    if (p1 == 0) {
+        pid_t p2 = fork();
+        if (p2 < 0) _exit(127);
+        if (p2 > 0) _exit(0);
+        int dn = open("/dev/null", O_RDWR);
+        if (dn >= 0) {
+            (void)dup2(dn, STDIN_FILENO);
+            (void)dup2(dn, STDOUT_FILENO);
+            (void)dup2(dn, STDERR_FILENO);
+            if (dn > 2) close(dn);
+        }
+        char prog[] = "xdg-open";
+        char *argv[3];
+        argv[0] = prog;
+        argv[1] = ubuf;
+        argv[2] = NULL;
+        execvp(prog, argv);
+        _exit(127);
+    }
+    int st = 0;
+    while (waitpid(p1, &st, 0) < 0 && errno == EINTR) {}
+    return true;
+}
+
 static void wl_vtable_load_system_theme(iui_theme_t *theme, void *ud) {
     iui_wl_backend_t *be = (iui_wl_backend_t *)ud;
     if (be && theme && be->atlas.desktop_base_font_px >= 10.0f) {
@@ -952,6 +989,7 @@ bool iui_wl_backend_init(iui_wl_backend_t *be, iui_ctx_t *ctx, bool headless, co
         .present           = wl_vtable_present,
         .clipboard_get     = wl_vtable_clip_get,
         .clipboard_set     = wl_vtable_clip_set,
+        .open_url          = wl_vtable_open_url,
         .load_system_theme = wl_vtable_load_system_theme,
         .sync_a11y_changes = wl_vtable_sync_a11y,
     };

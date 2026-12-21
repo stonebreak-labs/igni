@@ -1072,6 +1072,191 @@ static void test_m11f_exact_advance_caret_and_hit_test(void) {
     iui_ctx_destroy(ctx);
 }
 
+typedef struct {
+    int        open_calls;
+    char       last_url[256];
+    int        span_clicks;
+    uint32_t   last_link_id;
+    iui_node_t last_node;
+} span_url_test_ud_t;
+
+static bool test_mock_open_url(void *ud, const char *url) {
+    span_url_test_ud_t *s = (span_url_test_ud_t *)ud;
+    if (!s || !url) return false;
+    s->open_calls++;
+    snprintf(s->last_url, sizeof(s->last_url), "%s", url);
+    return true;
+}
+
+static void test_on_span_click(iui_ctx_t *ctx, iui_node_t node, uint32_t link_id, void *ud) {
+    (void)ctx;
+    span_url_test_ud_t *s = (span_url_test_ud_t *)ud;
+    if (!s) return;
+    s->span_clicks++;
+    s->last_link_id = link_id;
+    s->last_node    = node;
+}
+
+static iui_vec2_t test_span_measure_text(const char *text, size_t len, float font_px,
+                                         bool monospace, bool wrap, float max_w, void *ud) {
+    (void)monospace; (void)wrap; (void)max_w; (void)ud;
+    float line_h = ceilf(font_px * 1.38f);
+    uint32_t lines = 1u;
+    size_t cur = 0u, max_c = 0u;
+    for (size_t i = 0u; text && i < len; i++) {
+        if (text[i] == '\n') {
+            if (cur > max_c) max_c = cur;
+            cur = 0u;
+            lines++;
+        } else {
+            cur++;
+        }
+    }
+    if (cur > max_c) max_c = cur;
+    iui_vec2_t out = { ceilf((float)max_c * 8.2f + 1.0f), (float)lines * line_h };
+    return out;
+}
+
+static float test_span_measure_advance(const char *text, size_t len, float font_px,
+                                       bool monospace, void *ud) {
+    (void)text; (void)font_px; (void)monospace; (void)ud;
+    return (float)len * 8.2f;
+}
+
+static void test_inline_span_links_and_open_url(void) {
+    iui_ctx_t *ctx = iui_ctx_create();
+    span_url_test_ud_t st;
+    memset(&st, 0, sizeof(st));
+
+    iui_backend_vtable_t vt;
+    memset(&vt, 0, sizeof(vt));
+    vt.name            = "span-url-mock";
+    vt.ud              = &st;
+    vt.measure_text    = test_span_measure_text;
+    vt.measure_advance = test_span_measure_advance;
+    vt.open_url        = test_mock_open_url;
+    iui_ctx_set_backend(ctx, &vt);
+
+    /* 1. Strict iui_open_url scheme & character validation */
+    CHECK(iui_open_url(ctx, "https://www.gpui.rs/") && st.open_calls == 1 &&
+          strcmp(st.last_url, "https://www.gpui.rs/") == 0,
+          "open_url: accepts valid https:// URL");
+    CHECK(iui_open_url(ctx, "http://example.com/a?x=1&y=2#sec") && st.open_calls == 2,
+          "open_url: accepts valid http:// URL with query & fragment");
+    CHECK(!iui_open_url(ctx, "javascript:alert(1)") && st.open_calls == 2,
+          "open_url: rejects javascript: scheme");
+    CHECK(!iui_open_url(ctx, "file:///etc/passwd") && st.open_calls == 2,
+          "open_url: rejects file:// scheme");
+    CHECK(!iui_open_url(ctx, "https://example.com/foo\nbar") && st.open_calls == 2,
+          "open_url: rejects newline control characters");
+    CHECK(!iui_open_url(ctx, "https://example.com/foo\"bar") && st.open_calls == 2,
+          "open_url: rejects quote injection characters");
+    CHECK(!iui_open_url(ctx, "https://") && st.open_calls == 2,
+          "open_url: rejects empty host");
+    CHECK(!iui_open_url(ctx, "") && !iui_open_url(ctx, NULL) && st.open_calls == 2,
+          "open_url: rejects empty and NULL URLs");
+
+    /* 2. Inline clickable rich-text spans: hover cursor, click, right-of-line guard & drag-selection */
+    iui_win_t win = iui_win_create(ctx, "SpanLinks", 400.0f, 300.0f, 1.0f);
+    /* Single-line text ending in a link span ("See GPUI [1]") inside wide box (360px) */
+    const char *line_txt = "See GPUI S1";
+    const char *wrap_txt = "First line plain words\nSecond line S9 tail";
+    iui_node_t t1 = IUI_NODE_NULL, t2 = IUI_NODE_NULL;
+
+    IUI_MOUNT(ctx, iui_win_root(ctx, win)) {
+        IUI_COL(&(iui_col_t){ .gap = iui_rem(0.75f), .pad = iui_pad_rem(0.5f), .w = iui_pct(100.0f) }) {
+            t1 = IUI_TEXT(line_txt, &(iui_text_t){
+                .role = IUI_TYPE_BODY, .fg_tok = IUI_TOK_FG_PRIMARY, .selectable = true,
+            });
+            t2 = IUI_TEXT(wrap_txt, &(iui_text_t){
+                .role = IUI_TYPE_BODY, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true, .selectable = true,
+            });
+        }
+    }
+    /* Force t1 box wide enough to test right-of-line blank space */
+    iui_layout_in_t li1 = *iui_node_get_layout(ctx, t1);
+    li1.width = iui_pct(100.0f);
+    iui_node_set_layout(ctx, t1, &li1);
+
+    iui_text_span_t sp1;
+    memset(&sp1, 0, sizeof(sp1));
+    sp1.start     = 9u; /* "S1" at bytes [9..11) */
+    sp1.len       = 2u;
+    sp1.fg_tok    = IUI_TOK_ACCENT_FG;
+    sp1.bold      = true;
+    sp1.underline = true;
+    sp1.link_id   = 7u;
+    iui_node_set_text_spans(ctx, t1, &sp1, 1u);
+    iui_node_set_span_click(ctx, t1, test_on_span_click, &st);
+
+    iui_text_span_t sp2;
+    memset(&sp2, 0, sizeof(sp2));
+    sp2.start     = 35u; /* "S9" on line 2 of wrap_txt (23 + 12 = 35) */
+    sp2.len       = 2u;
+    sp2.fg_tok    = IUI_TOK_ACCENT_FG;
+    sp2.link_id   = 9u;
+    iui_node_set_text_spans(ctx, t2, &sp2, 1u);
+    iui_node_set_span_click(ctx, t2, test_on_span_click, &st);
+
+    iui_layout_solve(ctx, win);
+    iui_rect_t r1 = iui_node_rect(ctx, t1);
+    float prose_x = r1.x + 2.0f * 8.2f;    /* inside "See" */
+    float link_x  = r1.x + 10.0f * 8.2f;   /* center of "S1" [9..11) */
+    float right_x = r1.x + 25.0f * 8.2f;   /* far past end of line (len=11) */
+    float mid_y1  = r1.y + 8.0f;
+
+    /* Hover prose -> IUI_CURSOR_TEXT */
+    iui_input_pointer_move(ctx, win, prose_x, mid_y1, 10u);
+    CHECK(iui_effective_cursor(ctx) == IUI_CURSOR_TEXT,
+          "span_link: hovering surrounding selectable prose keeps IUI_CURSOR_TEXT");
+
+    /* Hover link span -> IUI_CURSOR_POINTER */
+    iui_input_pointer_move(ctx, win, link_x, mid_y1, 20u);
+    CHECK(iui_effective_cursor(ctx) == IUI_CURSOR_POINTER,
+          "span_link: hovering link_id != 0 span switches cursor to IUI_CURSOR_POINTER");
+
+    /* Hover blank space right of line -> restores IUI_CURSOR_TEXT (never matches trailing link) */
+    iui_input_pointer_move(ctx, win, right_x, mid_y1, 30u);
+    CHECK(iui_effective_cursor(ctx) == IUI_CURSOR_TEXT,
+          "span_link: hovering right-of-line blank space does not trigger link cursor");
+
+    /* Click right-of-line blank space -> does NOT fire link callback */
+    iui_input_pointer_down(ctx, win, right_x, mid_y1, 0u, 40u);
+    iui_input_pointer_up(ctx, win, right_x, mid_y1, 0u, 50u);
+    CHECK(st.span_clicks == 0, "span_link: clicking past end of line does not fire span_click_fn");
+
+    /* Click directly on link span -> fires span_click_fn with exact link_id */
+    iui_input_pointer_move(ctx, win, link_x, mid_y1, 100u);
+    iui_input_pointer_down(ctx, win, link_x, mid_y1, 0u, 110u);
+    iui_input_pointer_up(ctx, win, link_x, mid_y1, 0u, 120u);
+    CHECK(st.span_clicks == 1 && st.last_link_id == 7u && iui_node_eq(st.last_node, t1),
+          "span_link: left-clicking link span invokes span_click_fn with exact link_id & node");
+
+    /* Drag-selection starting on link span -> selects text and MUST NOT fire span_click_fn */
+    iui_input_pointer_down(ctx, win, link_x, mid_y1, 0u, 600u);
+    iui_input_pointer_move(ctx, win, prose_x, mid_y1, 620u);
+    iui_input_pointer_up(ctx, win, prose_x, mid_y1, 0u, 640u);
+    uint32_t slo = 0u, shi = 0u;
+    CHECK(iui_node_get_text_selection(ctx, t1, &slo, &shi) && shi > slo && st.span_clicks == 1,
+          "span_link: drag-selecting across link span selects text without firing span_click_fn");
+
+    /* Multi-line text: link on line 2 fires exact link_id == 9 */
+    iui_rect_t r2 = iui_node_rect(ctx, t2);
+    float fpx = iui_tok_font_px(iui_ctx_tokens(ctx), IUI_TYPE_BODY);
+    float line_h = ceilf(fpx * 1.38f);
+    float link2_x = r2.x + 13.0f * 8.2f; /* "Second line " (12 chars) + 1 char inside "S9" */
+    float link2_y = r2.y + line_h + 6.0f;
+    iui_input_pointer_move(ctx, win, link2_x, link2_y, 1100u);
+    CHECK(iui_effective_cursor(ctx) == IUI_CURSOR_POINTER,
+          "span_link: multi-line link span on line 2 resolves IUI_CURSOR_POINTER");
+    iui_input_pointer_down(ctx, win, link2_x, link2_y, 0u, 1110u);
+    iui_input_pointer_up(ctx, win, link2_x, link2_y, 0u, 1120u);
+    CHECK(st.span_clicks == 2 && st.last_link_id == 9u && iui_node_eq(st.last_node, t2),
+          "span_link: clicking line 2 link span fires exact link_id == 9");
+
+    iui_ctx_destroy(ctx);
+}
+
 int main(void) {
     test_doc_megabyte_and_lines();
     test_doc_editing_ime_clipboard_undo();
@@ -1081,6 +1266,7 @@ int main(void) {
     test_m6_switch_route_scope_listeners_no_uaf();
     test_m9_components_and_desktop_polish();
     test_m11f_exact_advance_caret_and_hit_test();
+    test_inline_span_links_and_open_url();
 
     printf("test_m3_components: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;

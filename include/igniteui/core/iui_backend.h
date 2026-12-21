@@ -47,6 +47,9 @@ typedef struct iui_backend_vtable {
     bool (*clipboard_get)(void *ud, iui_str_buf_t *out);
     bool (*clipboard_set)(void *ud, const char *utf8, size_t len);
 
+    /* Open validated external http/https URL in OS browser or new tab */
+    bool (*open_url)(void *ud, const char *url);
+
     /* System font & theme discovery */
     iui_theme_loader_fn load_system_theme;
 

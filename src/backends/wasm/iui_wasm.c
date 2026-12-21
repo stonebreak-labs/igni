@@ -17,10 +17,11 @@ extern void  iui_wasm_js_emit_run(uint32_t font_slot, float logical_px, float sc
 extern void  iui_wasm_js_a11y_sync(uint32_t kind, uint32_t node_raw, uint32_t role,
                                    uint32_t states, const char *label, uint32_t len);
 
-extern double iui_wasm_js_now_ms(void);
-extern void   iui_wasm_js_clipboard_set(const char *ptr, uint32_t len);
-extern void   iui_wasm_js_set_hash(const char *ptr, uint32_t len);
-extern void   iui_wasm_js_set_title(const char *ptr, uint32_t len);
+extern double   iui_wasm_js_now_ms(void);
+extern void     iui_wasm_js_clipboard_set(const char *ptr, uint32_t len);
+extern void     iui_wasm_js_set_hash(const char *ptr, uint32_t len);
+extern void     iui_wasm_js_set_title(const char *ptr, uint32_t len);
+extern uint32_t iui_wasm_js_open_url(const char *ptr, uint32_t len);
 
 /* ==================== Shared 256-Byte GPU Quad & Draw Op Stream ==================== */
 
@@ -314,6 +315,12 @@ static bool wasm_clipboard_get(void *ud, iui_str_buf_t *out) {
     (void)ud;
     if (!out) return false;
     return iui_str_buf_set(out, g_clipboard_buf, g_clipboard_len);
+}
+
+static bool wasm_open_url(void *ud, const char *url) {
+    (void)ud;
+    if (!url || !url[0]) return false;
+    return iui_wasm_js_open_url(url, (uint32_t)strlen(url)) != 0u;
 }
 
 static uint32_t wasm_font_slot(bool monospace, uint8_t weight) {
@@ -878,6 +885,7 @@ int iui_wasm_init(float w, float h, float scale) {
     vt.measure_advance   = wasm_measure_advance;
     vt.clipboard_get     = wasm_clipboard_get;
     vt.clipboard_set     = wasm_clipboard_set;
+    vt.open_url          = wasm_open_url;
     vt.load_system_theme = wasm_load_system_theme;
     vt.sync_a11y_changes = wasm_sync_a11y;
     iui_ctx_set_backend(g_ctx, &vt);

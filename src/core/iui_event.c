@@ -563,6 +563,86 @@ static uint32_t ev_text_node_hit_offset(const iui_ctx_t *ctx, uint32_t idx, floa
     return best;
 }
 
+static uint32_t iui_text_hit_span_link(const iui_ctx_t *ctx, uint32_t idx, float wx, float wy) {
+    const iui_node_content_t *cn = &ctx->nodes.content[idx];
+    const iui_rect_t r = ctx->nodes.layout_out[idx].rect;
+    if (!cn->text || cn->text_len == 0u || !cn->spans || cn->span_count == 0u) return 0u;
+
+    bool any_link = false;
+    for (uint32_t si = 0u; si < cn->span_count; si++) {
+        if (cn->spans[si].link_id != 0u && cn->spans[si].len > 0u) {
+            any_link = true;
+            break;
+        }
+    }
+    if (!any_link) return 0u;
+    if (wy < r.y || wx < r.x - 1.5f || wx > r.x + r.w + 1.5f) return 0u;
+
+    float fpx = iui_tok_font_px(&ctx->tokens, cn->type_role);
+    bool mono = cn->monospace || (cn->type_role == IUI_TYPE_CODE);
+    float line_h = ceilf(fpx * 1.38f);
+    float max_w = r.w > 1.0f ? r.w : 1e6f;
+    float space_w = ev_measure_text_px(ctx, " ", 1u, fpx, mono);
+    int target_line = (int)floorf((wy - r.y) / line_h);
+    if (target_line < 0) return 0u;
+
+    uint32_t ls = 0u, le = 0u;
+    int cur_line = 0;
+    bool found_line = false;
+    uint32_t i = 0u;
+    while (i < cn->text_len) {
+        if (cn->wrap && cur_line > 0) {
+            while (i < cn->text_len && cn->text[i] == ' ') i++;
+        }
+        uint32_t s = i, e = i;
+        if (i >= cn->text_len) break;
+        if (cn->text[i] == '\n') {
+            s = i; e = i; i++;
+        } else if (!cn->wrap) {
+            while (i < cn->text_len && cn->text[i] != '\n') i++;
+            e = i;
+            if (i < cn->text_len && cn->text[i] == '\n') i++;
+        } else {
+            float cur_w = 0.0f;
+            while (i < cn->text_len && cn->text[i] != '\n') {
+                uint32_t ws = i;
+                while (i < cn->text_len && cn->text[i] != ' ' && cn->text[i] != '\n') i++;
+                uint32_t wl = i - ws;
+                float ww = wl > 0u ? ev_measure_text_px(ctx, cn->text + ws, wl, fpx, mono) : 0.0f;
+                if (cur_w > 0.0f && cur_w + ww > max_w + 1.5f) { i = ws; break; }
+                cur_w += ww;
+                e = i;
+                if (i < cn->text_len && cn->text[i] == ' ') { cur_w += space_w; i++; }
+            }
+            if (i < cn->text_len && cn->text[i] == '\n') i++;
+        }
+        if (cur_line == target_line) {
+            ls = s; le = e;
+            found_line = true;
+            break;
+        }
+        cur_line++;
+    }
+    if (!found_line || le <= ls) return 0u;
+
+    float lx = wx - r.x;
+    for (uint32_t si = 0u; si < cn->span_count; si++) {
+        const iui_text_span_t *sp = &cn->spans[si];
+        if (sp->link_id == 0u || sp->len == 0u) continue;
+        uint32_t sp_end = sp->start + sp->len;
+        if (sp_end > cn->text_len) sp_end = cn->text_len;
+        uint32_t a = sp->start > ls ? sp->start : ls;
+        uint32_t b = sp_end < le ? sp_end : le;
+        if (b <= a) continue;
+        float x0 = ev_measure_text_px(ctx, cn->text + ls, (size_t)(a - ls), fpx, mono);
+        float x1 = ev_measure_text_px(ctx, cn->text + ls, (size_t)(b - ls), fpx, mono);
+        if (lx >= x0 - 1.5f && lx <= x1 + 1.5f) {
+            return sp->link_id;
+        }
+    }
+    return 0u;
+}
+
 static bool ev_is_word_ch(uint8_t b) {
     return b >= 0x80u || (b >= 'A' && b <= 'Z') || (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9') || b == '_';
 }
@@ -638,6 +718,9 @@ static bool iui_node_can_scroll_dir(const iui_ctx_t *ctx, iui_node_t node, float
 
 void iui_input_pointer_move(iui_ctx_t *ctx, iui_win_t win, float x, float y, uint64_t time_ms) {
     if (!ctx) return;
+    ctx->hover_x       = x;
+    ctx->hover_y       = y;
+    ctx->has_hover_pos = true;
     if (ctx->keyboard_mode) {
         ctx->keyboard_mode = false;
         if (iui_node_is_alive(ctx, ctx->focus_node)) {
@@ -773,6 +856,9 @@ void iui_input_pointer_move(iui_ctx_t *ctx, iui_win_t win, float x, float y, uin
 
 void iui_input_pointer_down(iui_ctx_t *ctx, iui_win_t win, float x, float y, uint8_t button, uint64_t time_ms) {
     if (!ctx) return;
+    ctx->hover_x       = x;
+    ctx->hover_y       = y;
+    ctx->has_hover_pos = true;
     if (ctx->keyboard_mode) {
         ctx->keyboard_mode = false;
         if (iui_node_is_alive(ctx, ctx->focus_node)) {
@@ -902,6 +988,9 @@ void iui_input_pointer_down(iui_ctx_t *ctx, iui_win_t win, float x, float y, uin
 
 void iui_input_pointer_up(iui_ctx_t *ctx, iui_win_t win, float x, float y, uint8_t button, uint64_t time_ms) {
     if (!ctx) return;
+    ctx->hover_x       = x;
+    ctx->hover_y       = y;
+    ctx->has_hover_pos = true;
 
     if (!iui_node_is_null(ctx->sb_drag_node)) {
         iui_node_t prev = ctx->sb_drag_node;
@@ -1027,6 +1116,24 @@ void iui_input_pointer_up(iui_ctx_t *ctx, iui_win_t win, float x, float y, uint8
             clk.click_count = ctx->click_streak;
             clk.time_ms     = time_ms;
             iui_event_dispatch(ctx, &clk);
+
+            /* Inline rich-text clickable span activation (left-click without drag selection) */
+            if (button == 0u && !clk.prevent_default && ctx->click_streak == 1u) {
+                uint32_t cidx = 0u;
+                if (iui_node_resolve(ctx, click_target, &cidx) &&
+                    ctx->nodes.kind[cidx] == IUI_NODE_TEXT) {
+                    const iui_node_content_t *cn = &ctx->nodes.content[cidx];
+                    bool has_drag_sel = cn->selectable && (cn->sel_anchor != cn->sel_cursor);
+                    if (!has_drag_sel && cn->span_click_fn && cn->span_count > 0u) {
+                        uint32_t lid = iui_text_hit_span_link(ctx, cidx, x, y);
+                        if (lid != 0u && iui_text_hit_span_link(ctx, cidx, ctx->press_x, ctx->press_y) == lid) {
+                            iui_span_click_fn fn = cn->span_click_fn;
+                            void             *ud = cn->span_click_ud;
+                            fn(ctx, click_target, lid, ud);
+                        }
+                    }
+                }
+            }
 
             if (ctx->click_streak == 2u) {
                 /* Double-click word selection on selectable text node */
@@ -1305,7 +1412,17 @@ iui_cursor_t iui_effective_cursor(const iui_ctx_t *ctx) {
     if (!iui_node_is_null(ctx->pointer_capture) && iui_node_is_alive(ctx, ctx->pointer_capture)) {
         return iui_node_effective_cursor(ctx, ctx->pointer_capture);
     }
-    return iui_node_effective_cursor(ctx, iui_hovered_node(ctx));
+    iui_node_t hov = iui_hovered_node(ctx);
+    if (ctx->has_hover_pos && !ctx->text_sel_dragging && !iui_node_is_null(hov)) {
+        uint32_t hidx = 0u;
+        if (iui_node_resolve(ctx, hov, &hidx) &&
+            ctx->nodes.kind[hidx] == IUI_NODE_TEXT &&
+            ctx->nodes.content[hidx].span_count > 0u &&
+            iui_text_hit_span_link(ctx, hidx, ctx->hover_x, ctx->hover_y) != 0u) {
+            return IUI_CURSOR_POINTER;
+        }
+    }
+    return iui_node_effective_cursor(ctx, hov);
 }
 
 void iui_node_set_draggable(iui_ctx_t *ctx, iui_node_t node, bool draggable,

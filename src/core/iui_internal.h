@@ -28,9 +28,11 @@ typedef struct {
     uint32_t            sel_anchor;
     uint32_t            sel_cursor;
 
-    iui_text_span_t *spans;
-    uint32_t         span_count;
-    uint32_t         span_cap;
+    iui_text_span_t  *spans;
+    uint32_t          span_count;
+    uint32_t          span_cap;
+    iui_span_click_fn span_click_fn;
+    void             *span_click_ud;
 
     iui_icon_t       icon;
     float            icon_size_rem;
@@ -421,6 +423,9 @@ struct iui_ctx {
     iui_node_t          *hover_chain;
     uint32_t             hover_chain_len;
     uint32_t             hover_chain_cap;
+    float                hover_x;
+    float                hover_y;
+    bool                 has_hover_pos;
     iui_node_t           pointer_capture;
     iui_node_t           press_target;
     uint8_t              press_button;

@@ -304,6 +304,35 @@ double iui_now_ms_f64(iui_ctx_t *ctx) {
     return (double)ctx->now_ms;
 }
 
+static bool iui_url_is_safe_http(const char *url) {
+    if (!url) return false;
+    size_t scheme_len = 0u;
+    if (strncmp(url, "https://", 8u) == 0)      scheme_len = 8u;
+    else if (strncmp(url, "http://", 7u) == 0)  scheme_len = 7u;
+    else return false;
+
+    size_t len = strlen(url);
+    if (len <= scheme_len || len > 2048u) return false;
+    /* Host must start with a valid non-slash, non-whitespace character */
+    unsigned char h0 = (unsigned char)url[scheme_len];
+    if (h0 <= 0x20u || h0 == '/' || h0 == '?' || h0 == '#') return false;
+
+    for (size_t i = 0u; i < len; i++) {
+        unsigned char c = (unsigned char)url[i];
+        if (c <= 0x20u || c >= 0x7Fu) return false;
+        if (c == '"' || c == '\'' || c == '`' || c == '\\' || c == '<' || c == '>') return false;
+    }
+    return true;
+}
+
+bool iui_open_url(iui_ctx_t *ctx, const char *url) {
+    if (!iui_url_is_safe_http(url)) return false;
+    if (ctx && ctx->has_backend && ctx->backend.open_url) {
+        return ctx->backend.open_url(ctx->backend.ud, url);
+    }
+    return false;
+}
+
 void iui_win_set_route(iui_ctx_t *ctx, iui_win_t win, const char *hash, const char *title) {
     uint32_t idx = 0u;
     if (!iui_win_resolve(ctx, win, &idx)) return;
@@ -1099,6 +1128,13 @@ void iui_node_set_text_spans(iui_ctx_t *ctx, iui_node_t node, const iui_text_spa
     if (count > 0u && spans) memcpy(c->spans, spans, (size_t)count * sizeof(iui_text_span_t));
     c->span_count = count;
     iui_node_mark_dirty(ctx, node, IUI_DIRTY_PAINT);
+}
+
+void iui_node_set_span_click(iui_ctx_t *ctx, iui_node_t node, iui_span_click_fn fn, void *ud) {
+    uint32_t idx = 0u;
+    if (!iui_node_resolve(ctx, node, &idx)) return;
+    ctx->nodes.content[idx].span_click_fn = fn;
+    ctx->nodes.content[idx].span_click_ud = ud;
 }
 
 void iui_node_set_text_selectable(iui_ctx_t *ctx, iui_node_t node, bool selectable) {

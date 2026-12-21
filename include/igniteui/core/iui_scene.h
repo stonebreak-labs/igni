@@ -254,7 +254,10 @@ typedef struct {
     bool            italic;
     bool            underline;
     bool            monospace;
+    uint32_t        link_id;    /* 0 = plain styled text, != 0 = clickable inline link */
 } iui_text_span_t;
+
+typedef void (*iui_span_click_fn)(iui_ctx_t *ctx, iui_node_t node, uint32_t link_id, void *ud);
 
 typedef enum {
     IUI_PATH_MOVE_TO = 0,
@@ -357,6 +360,8 @@ void        iui_node_set_fg_tok(iui_ctx_t *ctx, iui_node_t node, iui_color_tok_t
 void        iui_node_set_text_overflow(iui_ctx_t *ctx, iui_node_t node, iui_text_overflow_t overflow);
 bool        iui_node_is_text_truncated(const iui_ctx_t *ctx, iui_node_t node);
 void        iui_node_set_text_spans(iui_ctx_t *ctx, iui_node_t node, const iui_text_span_t *spans, uint32_t count);
+void        iui_node_set_span_click(iui_ctx_t *ctx, iui_node_t node, iui_span_click_fn fn, void *ud);
+bool        iui_open_url(iui_ctx_t *ctx, const char *url);
 void        iui_node_set_text_selectable(iui_ctx_t *ctx, iui_node_t node, bool selectable);
 void        iui_node_set_text_selection(iui_ctx_t *ctx, iui_node_t node, uint32_t start, uint32_t end);
 bool        iui_node_get_text_selection(const iui_ctx_t *ctx, iui_node_t node, uint32_t *out_lo, uint32_t *out_hi);

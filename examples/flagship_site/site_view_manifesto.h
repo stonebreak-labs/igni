@@ -18,6 +18,59 @@ typedef struct {
 } manifesto_pipe_rt_t;
 
 typedef struct {
+    const char *sym;        /* UTF-8 section symbol citation: "§1" .. "§9" */
+    const char *short_lbl;  /* Concise label for annotated citation pill */
+    const char *title;      /* Full title in Sources Cited */
+    const char *note;       /* Concise engineering note */
+    const char *url;        /* Canonical reference URL */
+} manifesto_ref_t;
+
+static const manifesto_ref_t k_manifesto_refs[9] = {
+    { "\xC2\xA7" "1", "Zed / GPUI", "Zed / GPUI",
+      "GPU-accelerated Rust UI framework proving native rendering beats browser runtimes.",
+      "https://www.gpui.rs/" },
+    { "\xC2\xA7" "2", "SolidJS", "SolidJS",
+      "Fine-grained reactive signals and mount-once components without virtual DOM diffing.",
+      "https://www.solidjs.com/" },
+    { "\xC2\xA7" "3", "Mike Acton — DOD", "Mike Acton — Data-Oriented Design and C++ (CppCon 2014)",
+      "Struct-of-Arrays cache locality and designing around real memory transformations.",
+      "https://www.youtube.com/watch?v=rX0ItVEVjHc" },
+    { "\xC2\xA7" "4", "Handmade Network", "Handmade Network Manifesto",
+      "Hardware respect, explicit memory ownership, and rejecting unnecessary layers.",
+      "https://handmade.network/manifesto" },
+    { "\xC2\xA7" "5", "Evan Wallace — erf", "Evan Wallace — Fast Rounded Rectangle Shadows",
+      "Closed-form analytical erf integral used for Ignite UI's single-quad drop shadows.",
+      "https://madebyevan.com/shaders/fast-rounded-rectangle-shadows/" },
+    { "\xC2\xA7" "6", "FreeType Hinting", "FreeType — Text Rendering & Stem Darkening",
+      "Vertical-only hinting, stem darkening, and grayscale text without OLED RGB fringing.",
+      "https://freetype.org/freetype2/docs/hinting/text-rendering-general.html" },
+    { "\xC2\xA7" "7", "SQLite Testing", "How SQLite Is Tested",
+      "Treating exhaustive automated testing and deterministic fuzzing as core architecture.",
+      "https://sqlite.org/testing.html" },
+    { "\xC2\xA7" "8", "TigerStyle", "TigerBeetle — TigerStyle Engineering Guide",
+      "Strict safety, performance, and simplicity budgets enforced directly in the build.",
+      "https://github.com/tigerbeetle/tigerbeetle/blob/main/docs/TIGER_STYLE.md" },
+    { "\xC2\xA7" "9", "W3C WCAG 2.2", "W3C WCAG 2.2 & Deque axe-core",
+      "Linearized contrast ratios and automated accessibility rules pulled into core.",
+      "https://www.w3.org/TR/WCAG22/" },
+};
+
+typedef struct {
+    site_app_t *app;
+    iui_sig_t   active_ref;      /* i32: -1 = none, 0..8 = highlighted source row */
+    iui_node_t  ref_rows[9];
+    iui_node_t  ref_badges[9];
+    iui_node_t  ref_badge_txts[9];
+    iui_node_t  ref_open_btns[9];
+} manifesto_cite_rt_t;
+
+typedef struct {
+    manifesto_cite_rt_t *crt;
+    iui_node_t           pill;
+    uint32_t             ref_idx;
+} manifesto_cite_pill_ud_t;
+
+typedef struct {
     site_app_t *app;
     const char *label;
     const char *url;
@@ -61,6 +114,26 @@ static void manifesto_on_send_pulse(iui_ev_t *ev, void *ud) {
     manifesto_pipe_trigger_pulse(ev->ctx, rt);
 }
 
+static void manifesto_on_open_source(iui_ev_t *ev, void *ud) {
+    const manifesto_src_ud_t *su = (const manifesto_src_ud_t *)ud;
+    if (!ev || !ev->ctx || !su || !su->url) return;
+    bool opened = iui_open_url(ev->ctx, su->url);
+    if (opened) {
+        if (su->app && su->app->toasts) {
+            char msg[128];
+            snprintf(msg, sizeof(msg), "Opened %s", su->label ? su->label : su->url);
+            iui_toast_push(su->app->toasts, msg, IUI_TONE_SUCCESS, 1900u);
+        }
+    } else {
+        iui_clipboard_set(ev->ctx, su->url, strlen(su->url));
+        if (su->app && su->app->toasts) {
+            char msg[128];
+            snprintf(msg, sizeof(msg), "Copied URL: %s", su->label ? su->label : su->url);
+            iui_toast_push(su->app->toasts, msg, IUI_TONE_ACCENT, 1900u);
+        }
+    }
+}
+
 static void manifesto_on_copy_source(iui_ev_t *ev, void *ud) {
     const manifesto_src_ud_t *su = (const manifesto_src_ud_t *)ud;
     if (!ev || !ev->ctx || !su || !su->url) return;
@@ -70,6 +143,208 @@ static void manifesto_on_copy_source(iui_ev_t *ev, void *ud) {
         snprintf(msg, sizeof(msg), "Copied URL: %s", su->label ? su->label : su->url);
         iui_toast_push(su->app->toasts, msg, IUI_TONE_SUCCESS, 1900u);
     }
+}
+
+static void manifesto_on_cite_enter(iui_ev_t *ev, void *ud) {
+    const manifesto_cite_pill_ud_t *pu = (const manifesto_cite_pill_ud_t *)ud;
+    if (!ev || !ev->ctx || !pu || !iui_node_is_alive(ev->ctx, pu->pill)) return;
+    iui_style_t st = *iui_node_get_style(ev->ctx, pu->pill);
+    st.bg_tok     = IUI_TOK_SURFACE_TINTED;
+    st.border_tok = IUI_TOK_ACCENT;
+    iui_node_set_style(ev->ctx, pu->pill, &st);
+}
+
+static void manifesto_on_cite_leave(iui_ev_t *ev, void *ud) {
+    const manifesto_cite_pill_ud_t *pu = (const manifesto_cite_pill_ud_t *)ud;
+    if (!ev || !ev->ctx || !pu || !iui_node_is_alive(ev->ctx, pu->pill)) return;
+    iui_style_t st = *iui_node_get_style(ev->ctx, pu->pill);
+    st.bg_tok     = IUI_TOK_SURFACE_CARD;
+    st.border_tok = IUI_TOK_BORDER_SUBTLE;
+    iui_node_set_style(ev->ctx, pu->pill, &st);
+}
+
+static void manifesto_jump_to_ref(iui_ctx_t *ctx, manifesto_cite_rt_t *crt, uint32_t ref_idx) {
+    if (!ctx || !crt || ref_idx >= 9u) return;
+    iui_sig_set_i32(ctx, crt->active_ref, (int32_t)ref_idx);
+    iui_node_t target = crt->ref_rows[ref_idx];
+    if (iui_node_is_alive(ctx, target)) {
+        (void)iui_node_scroll_into_view(ctx, target, NULL);
+    }
+    iui_node_t open_btn = crt->ref_open_btns[ref_idx];
+    if (iui_node_is_alive(ctx, open_btn)) {
+        iui_focus_set(ctx, open_btn);
+    }
+    if (crt->app && crt->app->toasts) {
+        char msg[128];
+        snprintf(msg, sizeof(msg), "Jumped to %s — %s",
+                 k_manifesto_refs[ref_idx].sym,
+                 k_manifesto_refs[ref_idx].short_lbl);
+        iui_toast_push(crt->app->toasts, msg, IUI_TONE_ACCENT, 1700u);
+    }
+}
+
+static void manifesto_on_cite_click(iui_ev_t *ev, void *ud) {
+    const manifesto_cite_pill_ud_t *pu = (const manifesto_cite_pill_ud_t *)ud;
+    if (!ev || !ev->ctx || !pu) return;
+    manifesto_jump_to_ref(ev->ctx, pu->crt, pu->ref_idx);
+}
+
+static void manifesto_on_inline_cite_click(iui_ctx_t *ctx, iui_node_t node, uint32_t link_id, void *ud) {
+    (void)node;
+    manifesto_cite_rt_t *crt = (manifesto_cite_rt_t *)ud;
+    if (!ctx || !crt || link_id == 0u || link_id > 9u) return;
+    manifesto_jump_to_ref(ctx, crt, link_id - 1u);
+}
+
+static void manifesto_cite_sync(iui_ctx_t *ctx, void *ud) {
+    manifesto_cite_rt_t *crt = (manifesto_cite_rt_t *)ud;
+    if (!crt) return;
+    (void)iui_sig_get_i32(ctx, iui_theme_signal(ctx));
+    int32_t act = iui_sig_get_i32(ctx, crt->active_ref);
+    for (uint32_t ri = 0u; ri < 9u; ri++) {
+        bool is_act = ((int32_t)ri == act);
+        if (iui_node_is_alive(ctx, crt->ref_rows[ri])) {
+            iui_node_set_bg_tok(ctx, crt->ref_rows[ri],
+                                is_act ? IUI_TOK_SURFACE_TINTED : IUI_TOK_NONE);
+        }
+        if (iui_node_is_alive(ctx, crt->ref_badges[ri])) {
+            iui_style_t bst = *iui_node_get_style(ctx, crt->ref_badges[ri]);
+            bst.bg_tok     = is_act ? IUI_TOK_ACCENT : IUI_TOK_SURFACE_TINTED;
+            bst.border_tok = is_act ? IUI_TOK_ACCENT : IUI_TOK_BORDER_SUBTLE;
+            iui_node_set_style(ctx, crt->ref_badges[ri], &bst);
+        }
+        if (iui_node_is_alive(ctx, crt->ref_badge_txts[ri])) {
+            iui_color_tok_t fg = is_act ? IUI_TOK_ACCENT_ON : IUI_TOK_ACCENT_FG;
+            iui_node_set_text_style(ctx, crt->ref_badge_txts[ri], IUI_TYPE_SMALL,
+                                    fg, iui_rgba(0.0f, 0.0f, 0.0f, 0.0f), false);
+            iui_text_span_t bsp;
+            memset(&bsp, 0, sizeof(bsp));
+            bsp.start  = 0u;
+            bsp.len    = (uint32_t)strlen(k_manifesto_refs[ri].sym);
+            bsp.fg_tok = fg;
+            bsp.bold   = true;
+            iui_node_set_text_spans(ctx, crt->ref_badge_txts[ri], &bsp, 1u);
+        }
+    }
+}
+
+/* Build a wrapped body paragraph and automatically highlight every inline UTF-8
+   "§N" section-symbol citation as a clickable, bold, underlined accent link span. */
+static iui_node_t manifesto_build_cited_text(iui_ctx_t *ctx, manifesto_cite_rt_t *crt, const char *text) {
+    iui_node_t n = iui_build_text(ctx, text, &(iui_text_t){
+        .role       = IUI_TYPE_BODY,
+        .fg_tok     = IUI_TOK_FG_SECONDARY,
+        .wrap       = true,
+        .selectable = true,
+    });
+    if (!text) return n;
+
+    iui_text_span_t spans[16];
+    uint32_t count = 0u;
+    size_t len = strlen(text);
+    for (size_t pos = 0u; pos + 2u < len && count < 16u; ) {
+        if ((unsigned char)text[pos] == 0xC2u && (unsigned char)text[pos + 1u] == 0xA7u &&
+            text[pos + 2u] >= '0' && text[pos + 2u] <= '9') {
+            size_t end = pos + 2u;
+            uint32_t num = 0u;
+            while (end < len && text[end] >= '0' && text[end] <= '9') {
+                num = num * 10u + (uint32_t)(text[end] - '0');
+                end++;
+            }
+            iui_text_span_t sp;
+            memset(&sp, 0, sizeof(sp));
+            sp.start     = (uint32_t)pos;
+            sp.len       = (uint32_t)(end - pos);
+            sp.fg_tok    = IUI_TOK_ACCENT_FG;
+            sp.bold      = true;
+            sp.underline = true;
+            sp.link_id   = (num >= 1u && num <= 9u) ? num : 0u;
+            spans[count++] = sp;
+            pos = end;
+        } else {
+            pos++;
+        }
+    }
+    if (count > 0u) {
+        iui_node_set_text_spans(ctx, n, spans, count);
+        if (crt) {
+            iui_node_set_span_click(ctx, n, manifesto_on_inline_cite_click, crt);
+        }
+    }
+    return n;
+}
+
+/* Build a refined wrapping strip of interactive annotated citation pills
+   ("§1  Zed / GPUI ->") that smoothly jump to & highlight the matching source. */
+static void manifesto_build_cite_strip(iui_ctx_t *ctx, manifesto_cite_rt_t *crt,
+                                       const uint32_t *indices, uint32_t count) {
+    if (!ctx || !crt || !indices || count == 0u) return;
+    iui_node_t row = iui_build_row(ctx, &(iui_row_t){
+        .gap = iui_rem(0.42f), .align_y = IUI_CENTER, .wrap = true, .w = iui_pct(100.0f),
+    });
+    iui_builder_push(ctx, row);
+    for (uint32_t ci = 0u; ci < count; ci++) {
+        uint32_t ridx = indices[ci];
+        if (ridx >= 9u) continue;
+        const manifesto_ref_t *rf = &k_manifesto_refs[ridx];
+
+        char a11y[96];
+        snprintf(a11y, sizeof(a11y), "Jump to citation %s: %s", rf->sym, rf->short_lbl);
+
+        iui_node_t pill = iui_build_box(ctx, &(iui_box_t){
+            .layout = { .dir = IUI_DIR_ROW, .align_y = IUI_CENTER, .gap = iui_rem(0.38f),
+                        .pad = iui_pad_trbl_rem(0.24f, 0.58f, 0.24f, 0.28f),
+                        .min_h = iui_rem(2.05f), .max_w = iui_pct(100.0f),
+                        .cursor = IUI_CURSOR_POINTER },
+            .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_BORDER_SUBTLE,
+                        .border_w = 1.0f, .radius_rem = 1.0f },
+            .role   = IUI_A11Y_ROLE_BUTTON,
+            .a11y_label = a11y,
+        });
+        iui_a11y_set_states(ctx, pill, IUI_A11Y_STATE_FOCUSABLE, true);
+
+        iui_builder_push(ctx, pill);
+        /* Glowing tinted section-symbol badge inside the pill */
+        iui_node_t sym_box = iui_build_box(ctx, &(iui_box_t){
+            .layout = { .dir = IUI_DIR_ROW, .align_x = IUI_CENTER, .align_y = IUI_CENTER,
+                        .pad = iui_pad_xy_rem(0.40f, 0.10f), .no_shrink = true },
+            .style  = { .bg_tok = IUI_TOK_SURFACE_TINTED, .radius_rem = 0.75f },
+        });
+        iui_builder_push(ctx, sym_box);
+        iui_node_t sym_txt = iui_build_text(ctx, rf->sym, &(iui_text_t){
+            .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_ACCENT_FG, .no_shrink = true,
+        });
+        {
+            iui_text_span_t ssp;
+            memset(&ssp, 0, sizeof(ssp));
+            ssp.start  = 0u;
+            ssp.len    = (uint32_t)strlen(rf->sym);
+            ssp.fg_tok = IUI_TOK_ACCENT_FG;
+            ssp.bold   = true;
+            iui_node_set_text_spans(ctx, sym_txt, &ssp, 1u);
+        }
+        iui_builder_pop(ctx);
+
+        (void)iui_build_text(ctx, rf->short_lbl, &(iui_text_t){
+            .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_PRIMARY, .overflow = IUI_TEXT_ELLIPSIS,
+        });
+        (void)iui_build_icon(ctx, IUI_ICON_ARROW_RIGHT, &(iui_icon_spec_t){
+            .size_rem = 0.72f, .fg_tok = IUI_TOK_ACCENT_FG,
+        });
+        iui_builder_pop(ctx);
+
+        manifesto_cite_pill_ud_t *pu = (manifesto_cite_pill_ud_t *)iui_scope_calloc(
+            ctx, 1u, sizeof(manifesto_cite_pill_ud_t));
+        if (pu) {
+            pu->crt     = crt;
+            pu->pill    = pill;
+            pu->ref_idx = ridx;
+            iui_node_on(ctx, pill, IUI_EV_POINTER_ENTER, false, manifesto_on_cite_enter, pu);
+            iui_node_on(ctx, pill, IUI_EV_POINTER_LEAVE, false, manifesto_on_cite_leave, pu);
+            iui_node_on(ctx, pill, IUI_EV_CLICK,         false, manifesto_on_cite_click, pu);
+        }
+    }
+    iui_builder_pop(ctx);
 }
 
 static float manifesto_stage_glow(float pulse, float center, float radius) {
@@ -310,6 +585,12 @@ static void manifesto_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud)
         pipe_rt->pulse_timer = IUI_TIMER_NULL;
     }
 
+    manifesto_cite_rt_t *cite_rt = (manifesto_cite_rt_t *)iui_scope_calloc(ctx, 1u, sizeof(manifesto_cite_rt_t));
+    if (cite_rt) {
+        cite_rt->app        = app;
+        cite_rt->active_ref = iui_sig_i32(ctx, -1);
+    }
+
     IUI_MOUNT(ctx, parent) {
         IUI_SCROLL(&(iui_scroll_t){
             .scroll_y = true, .fill = true,
@@ -332,15 +613,18 @@ static void manifesto_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud)
                         iui_a11y_set_role(ctx, title, IUI_A11Y_ROLE_HEADING);
                         iui_a11y_set_heading_level(ctx, title, 1u);
 
-                        IUI_TEXT(
+                        (void)manifesto_build_cited_text(ctx, cite_rt,
                             "Building a fast desktop app today usually forces a bad trade-off. "
                             "Electron gives you modern layout and reactivity, but ships an entire browser and burns "
                             "hundreds of megabytes of RAM just to draw a small utility. "
                             "Established native toolkits like Qt and GTK pull in decades of accumulated tech debt, "
                             "sprawling dependencies, and layers of legacy bloat before you write your first screen. "
-                            "Even newer Rust GPU frameworks like GPUI [1] — which proved native GPU rendering beats browser "
-                            "wrappers — come with hundreds of Cargo crates, multi-megabyte binaries, and slow rebuild loops.",
-                            &(iui_text_t){ .role = IUI_TYPE_BODY, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true, .selectable = true });
+                            "Even newer Rust GPU frameworks like GPUI \xC2\xA7" "1 — which proved native GPU rendering beats browser "
+                            "wrappers — come with hundreds of Cargo crates, multi-megabyte binaries, and slow rebuild loops.");
+                        {
+                            static const uint32_t k_intro_cites[1] = { 0u };
+                            manifesto_build_cite_strip(ctx, cite_rt, k_intro_cites, 1u);
+                        }
 
                         /* Crisp Pull-Quote Callout with 3px left accent stripe */
                         IUI_BOX(&(iui_box_t){
@@ -501,12 +785,20 @@ static void manifesto_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud)
                         "Where v0.1.0 stands today — and what comes next"
                     };
                     static const char *const k_ch_body[5] = {
-                        "SolidJS [2] proved that you do not need to re-run component trees on every keystroke if you mount views once and wire reactive signals straight to the leaves that depend on them. In C11, that model pairs naturally with Mike Acton's data-oriented Struct-of-Arrays layout [3] and the Handmade ethos of explicit, predictable memory [4]: every node, signal, and scope lives in a flat array addressed by a 32-bit generational handle. When a view closes, its scope frees all child nodes, listeners, timers, and allocations in one sweep — so stale callbacks cannot crash a live window.",
-                        "GPUI [1] and Zed proved that a native GPU-first UI can match browser ergonomics while running far faster than Electron. We respect that work enormously — and GPUI is clearly ahead of Ignite UI today on cross-platform maturity across macOS, Windows, and Linux. Ignite UI takes a different bet in plain ISO C11 because we want zero crate bloat, instant rebuilds, a universal C ABI, and fine-grained leaf signals that skip layout altogether.",
-                        "Every custom UI language or template preprocessor adds friction: extra build steps, opaque errors, and another syntax for both engineers and coding agents to misread. Ignite UI keeps everything in plain ISO C11 using designated initializers and a handful of small macros. On the GPU side, we lean on direct math instead of heavy stacks — Evan Wallace's closed-form analytical Gaussian integral [5] for single-quad rounded shadows, and FreeType stem darkening with pure grayscale rendering [6] so text stays crisp on OLED panels without color fringing.",
-                        "Calling software \"safe\" when it leaks VRAM, clips labels, drops frames, or ships unreadable low-contrast text misses the point. Borrowing from SQLite's testing discipline [7] and TigerBeetle's TigerStyle budgets [8], verification belongs inside the build itself. Tools like axe-core and W3C WCAG 2.2 [9] showed that accessibility can be checked mechanically — so because Ignite UI owns its layout solver and color tokens, the runtime audits any live window in under a millisecond and outputs exact coordinates and contrast ratios as JSON.",
+                        "SolidJS \xC2\xA7" "2 proved that you do not need to re-run component trees on every keystroke if you mount views once and wire reactive signals straight to the leaves that depend on them. In C11, that model pairs naturally with Mike Acton's data-oriented Struct-of-Arrays layout \xC2\xA7" "3 and the Handmade ethos of explicit, predictable memory \xC2\xA7" "4 — every node, signal, and scope lives in a flat array addressed by a 32-bit generational handle. When a view closes, its scope frees all child nodes, listeners, timers, and allocations in one sweep, so stale callbacks cannot crash a live window.",
+                        "GPUI \xC2\xA7" "1 and Zed proved that a native GPU-first UI can match browser ergonomics while running far faster than Electron. We respect that work enormously — and GPUI is clearly ahead of Ignite UI today on cross-platform maturity across macOS, Windows, and Linux. Ignite UI takes a different bet in plain ISO C11 because we want zero crate bloat, instant rebuilds, a universal C ABI, and fine-grained leaf signals that skip layout altogether.",
+                        "Every custom UI language or template preprocessor adds friction: extra build steps, opaque errors, and another syntax for both engineers and coding agents to misread. Ignite UI keeps everything in plain ISO C11 using designated initializers and a handful of small macros. On the GPU side, we lean on direct math instead of heavy stacks — Evan Wallace's closed-form analytical Gaussian integral \xC2\xA7" "5 for single-quad rounded shadows, and FreeType stem darkening with pure grayscale rendering \xC2\xA7" "6 so text stays crisp on OLED panels without color fringing.",
+                        "Calling software \"safe\" when it leaks VRAM, clips labels, drops frames, or ships unreadable low-contrast text misses the point. Borrowing from SQLite's testing discipline \xC2\xA7" "7 and TigerBeetle's TigerStyle budgets \xC2\xA7" "8 — verification belongs inside the build itself. Tools like axe-core and W3C WCAG 2.2 \xC2\xA7" "9 showed that accessibility can be checked mechanically — so because Ignite UI owns its layout solver and color tokens, the runtime audits any live window in under a millisecond and outputs exact coordinates and contrast ratios as JSON.",
                         "v0.1.0 runs natively today on Linux (Wayland + Vulkan) and in browsers (WebGPU with WebGL2 fallback), with 35 components, a growable text editor, and 10 compiled command-line tools. Direct native macOS and Windows backends (zero middleware wrappers), GPU raster images, OS screen-reader bridges, and faster 100k-node mounts are queued directly on the v0.2.0 roadmap."
                     };
+                    static const uint32_t k_ch_cite_ids[5][3] = {
+                        { 1u, 2u, 3u },
+                        { 0u, 0u, 0u },
+                        { 4u, 5u, 0u },
+                        { 6u, 7u, 8u },
+                        { 0u, 0u, 0u },
+                    };
+                    static const uint32_t k_ch_cite_cnt[5] = { 3u, 1u, 2u, 3u, 0u };
 
                     for (int i = 0; i < 5; i++) {
                         IUI_COL(&(iui_col_t){ .gap = iui_rem(0.55f), .w = iui_pct(100.0f) }) {
@@ -518,9 +810,10 @@ static void manifesto_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud)
                             });
                             iui_a11y_set_role(ctx, ch, IUI_A11Y_ROLE_HEADING);
                             iui_a11y_set_heading_level(ctx, ch, 2u);
-                            IUI_TEXT(k_ch_body[i], &(iui_text_t){
-                                .role = IUI_TYPE_BODY, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true, .selectable = true,
-                            });
+                            (void)manifesto_build_cited_text(ctx, cite_rt, k_ch_body[i]);
+                            if (k_ch_cite_cnt[i] > 0u) {
+                                manifesto_build_cite_strip(ctx, cite_rt, k_ch_cite_ids[i], k_ch_cite_cnt[i]);
+                            }
 
                             /* Visual break inside Chapter 02: candid 2-column GPUI vs Ignite UI comparison cards */
                             if (i == 1) {
@@ -660,7 +953,7 @@ static void manifesto_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud)
 
                     manifesto_build_divider(ctx);
 
-                    /* ── 6. NUMBERED CITATIONS & REFERENCES (Directly Matching Inline [1]..[9]) ── */
+                    /* ── 6. SECTION-SYMBOL CITATIONS & REFERENCES (Directly Matching §1..§9) ── */
                     IUI_COL(&(iui_col_t){ .gap = iui_rem(0.65f), .w = iui_pct(100.0f) }) {
                         IUI_TEXT("REFERENCES & CITATIONS", &(iui_text_t){
                             .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_ACCENT_FG, .wrap = true,
@@ -670,43 +963,6 @@ static void manifesto_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud)
                         });
                         iui_a11y_set_role(ctx, pa_h, IUI_A11Y_ROLE_HEADING);
                         iui_a11y_set_heading_level(ctx, pa_h, 2u);
-
-                        typedef struct {
-                            const char *num;
-                            const char *title;
-                            const char *note;
-                            const char *url;
-                        } manifesto_ref_t;
-
-                        static const manifesto_ref_t k_refs[9] = {
-                            { "[1]", "Zed / GPUI",
-                              "GPU-accelerated Rust UI framework proving native rendering beats browser runtimes.",
-                              "https://www.gpui.rs/" },
-                            { "[2]", "SolidJS",
-                              "Fine-grained reactive signals and mount-once components without virtual DOM diffing.",
-                              "https://www.solidjs.com/" },
-                            { "[3]", "Mike Acton — Data-Oriented Design and C++ (CppCon 2014)",
-                              "Struct-of-Arrays cache locality and designing around real memory transformations.",
-                              "https://www.youtube.com/watch?v=rX0ItVEVjHc" },
-                            { "[4]", "Handmade Network Manifesto",
-                              "Hardware respect, explicit memory ownership, and rejecting unnecessary layers.",
-                              "https://handmade.network/manifesto" },
-                            { "[5]", "Evan Wallace — Fast Rounded Rectangle Shadows",
-                              "Closed-form analytical erf integral used for Ignite UI's single-quad drop shadows.",
-                              "https://madebyevan.com/shaders/fast-rounded-rectangle-shadows/" },
-                            { "[6]", "FreeType — Text Rendering & Stem Darkening",
-                              "Vertical-only hinting, stem darkening, and grayscale text without OLED RGB fringing.",
-                              "https://freetype.org/freetype2/docs/hinting/text-rendering-general.html" },
-                            { "[7]", "How SQLite Is Tested",
-                              "Treating exhaustive automated testing and deterministic fuzzing as core architecture.",
-                              "https://sqlite.org/testing.html" },
-                            { "[8]", "TigerBeetle — TigerStyle Engineering Guide",
-                              "Strict safety, performance, and simplicity budgets enforced directly in the build.",
-                              "https://github.com/tigerbeetle/tigerbeetle/blob/main/docs/TIGER_STYLE.md" },
-                            { "[9]", "W3C WCAG 2.2 & Deque axe-core",
-                              "Linearized contrast ratios and automated accessibility rules pulled into core.",
-                              "https://www.w3.org/TR/WCAG22/" },
-                        };
 
                         manifesto_src_ud_t *src_uds = (manifesto_src_ud_t *)iui_scope_calloc(ctx, 9u, sizeof(manifesto_src_ud_t));
 
@@ -720,37 +976,75 @@ static void manifesto_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud)
                                 manifesto_src_ud_t *su = src_uds ? &src_uds[r] : NULL;
                                 if (su) {
                                     su->app   = app;
-                                    su->label = k_refs[r].title;
-                                    su->url   = k_refs[r].url;
+                                    su->label = k_manifesto_refs[r].title;
+                                    su->url   = k_manifesto_refs[r].url;
                                 }
                                 IUI_BOX(&(iui_box_t){
-                                    .layout = { .dir = IUI_DIR_COL, .gap = iui_rem(0.18f),
-                                                .pad = iui_pad_xy_rem(0.90f, 0.60f), .w = iui_pct(100.0f) },
+                                    .layout = { .dir = IUI_DIR_COL, .gap = iui_rem(0.22f),
+                                                .pad = iui_pad_xy_rem(0.90f, 0.65f), .w = iui_pct(100.0f) },
                                 }) {
+                                    if (cite_rt) cite_rt->ref_rows[r] = iui_builder_parent(ctx);
                                     IUI_ROW(&(iui_row_t){ .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER,
                                                           .gap = iui_rem(0.45f), .wrap = true, .w = iui_pct(100.0f) }) {
-                                        IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.45f), .align_y = IUI_CENTER, .wrap = true }) {
-                                            IUI_TEXT(k_refs[r].num, &(iui_text_t){
-                                                .role = IUI_TYPE_CODE, .fg_tok = IUI_TOK_ACCENT_FG, .monospace = true,
-                                            });
-                                            IUI_TEXT(k_refs[r].title, &(iui_text_t){
+                                        IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.50f), .align_y = IUI_CENTER, .wrap = true }) {
+                                            IUI_BOX(&(iui_box_t){
+                                                .layout = { .dir = IUI_DIR_ROW, .align_x = IUI_CENTER, .align_y = IUI_CENTER,
+                                                            .pad = iui_pad_xy_rem(0.45f, 0.16f), .no_shrink = true },
+                                                .style  = { .bg_tok = IUI_TOK_SURFACE_TINTED,
+                                                            .border_tok = IUI_TOK_BORDER_SUBTLE,
+                                                            .border_w = 1.0f, .radius_rem = 0.75f },
+                                            }) {
+                                                if (cite_rt) cite_rt->ref_badges[r] = iui_builder_parent(ctx);
+                                                iui_node_t bt = IUI_TEXT(k_manifesto_refs[r].sym, &(iui_text_t){
+                                                    .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_ACCENT_FG, .no_shrink = true,
+                                                });
+                                                if (cite_rt) cite_rt->ref_badge_txts[r] = bt;
+                                                {
+                                                    iui_text_span_t bsp;
+                                                    memset(&bsp, 0, sizeof(bsp));
+                                                    bsp.start  = 0u;
+                                                    bsp.len    = (uint32_t)strlen(k_manifesto_refs[r].sym);
+                                                    bsp.fg_tok = IUI_TOK_ACCENT_FG;
+                                                    bsp.bold   = true;
+                                                    iui_node_set_text_spans(ctx, bt, &bsp, 1u);
+                                                }
+                                            }
+                                            IUI_TEXT(k_manifesto_refs[r].title, &(iui_text_t){
                                                 .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true,
                                             });
                                         }
-                                        IUI_BUTTON(&(iui_btn_t){
-                                            .label      = "Copy URL",
-                                            .a11y_label = k_refs[r].title,
-                                            .icon       = IUI_ICON_COPY,
-                                            .variant    = IUI_BTN_GHOST,
-                                            .on_click   = manifesto_on_copy_source,
-                                            .ud         = su,
-                                        });
+                                        IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.35f), .align_y = IUI_CENTER }) {
+                                            char open_a11y[128];
+                                            char copy_a11y[128];
+                                            snprintf(open_a11y, sizeof(open_a11y), "Open %s", k_manifesto_refs[r].title);
+                                            snprintf(copy_a11y, sizeof(copy_a11y), "Copy URL for %s", k_manifesto_refs[r].title);
+                                            iui_node_t obtn = IUI_BUTTON(&(iui_btn_t){
+                                                .label      = "Open",
+                                                .a11y_label = open_a11y,
+                                                .icon       = IUI_ICON_ARROW_RIGHT,
+                                                .variant    = IUI_BTN_TINTED,
+                                                .on_click   = manifesto_on_open_source,
+                                                .ud         = su,
+                                            });
+                                            if (cite_rt) cite_rt->ref_open_btns[r] = obtn;
+                                            IUI_ICON_BUTTON(&(iui_icon_btn_t){
+                                                .icon       = IUI_ICON_COPY,
+                                                .a11y_label = copy_a11y,
+                                                .tooltip    = "Copy URL",
+                                                .variant    = IUI_BTN_GHOST,
+                                                .on_click   = manifesto_on_copy_source,
+                                                .ud         = su,
+                                            });
+                                        }
                                     }
-                                    IUI_TEXT(k_refs[r].note, &(iui_text_t){
+                                    IUI_TEXT(k_manifesto_refs[r].note, &(iui_text_t){
                                         .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true,
                                     });
                                 }
                             }
+                        }
+                        if (cite_rt) {
+                            iui_effect_create(ctx, manifesto_cite_sync, cite_rt);
                         }
                     }
 
