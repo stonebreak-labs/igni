@@ -19,17 +19,17 @@
 
 </div>
 
-| ![Ignite UI Music Player with 3D CD wheel, custom IUI_SHADER_CANVAS GPU spectrum visualizer, and frosted Dual Kawase glass](docs/assets/music-visualizer.png) | ![Ignite UI Component Wiki rendered in Stonebreak Core Light mode showing all 38 widgets](docs/assets/components-light.png) |
+| ![Ignite UI Music Player with 5-disc CD wheel, custom IUI_SHADER_CANVAS GPU spectrum visualizer, and frosted Dual Kawase glass](docs/assets/music-visualizer.png) | ![Ignite UI Component Wiki rendered in Stonebreak Core Light mode showing all 38 widgets](docs/assets/components-light.png) |
 | :---: | :---: |
-| **Music Player GPU Shader Visualizer** — 3D CD wheel, `IUI_SHADER_CANVAS` & frosted crystal glass | **38 Components in Stonebreak Light** — interactive playgrounds, keyboard contracts & live search |
+| **Music Player GPU Shader Visualizer** — 5-disc CD wheel, `IUI_SHADER_CANVAS` & frosted crystal glass | **38 Components in Stonebreak Light** — interactive playgrounds, keyboard contracts & live search |
 
-## 🔥 Why Ignite UI
+## ⚡ Why Ignite UI
 
 Modern UI stacks force a false choice between shipping a 150 MB browser runtime for Flexbox and reactive state or fighting heavyweight C++ widget trees and fragile test harnesses. Ignite UI replaces the entire stack with plain `.c` files, zero custom DSLs, zero bundlers, and zero Python:
 
 - **Mount once, update only leaves:** Components mount once into flat Struct-of-Arrays memory with 32-bit generational handles (`268.5 B/node`, `16.7 ms` for 100,000 nodes). Updating a slider, color, progress fill, or theme touches only the affected leaf (`64 ns/update`, **`0` layout passes**).
 - **One `.c` file → native desktop & WebAssembly:** The same application source compiles with zero `#ifdef __wasm__` guards into a **`328 KB`** native Linux Wayland + Vulkan binary or a **`192 KB` raw (`76 KB` Brotli)** freestanding WebAssembly module (`WebGPU` with automatic `WebGL2` fallback).
-- **Hardware GPU craft & OLED-safe typography:** 4-phase grayscale glyph positioning calibrated with a continuous CIE L* luminance curve eliminates OLED subpixel color fringing, backed by 4× MSAA linear-light rendering, curved top specular rims, frosted Dual Kawase crystal glass, analytical shadows, and custom GPU fragment shaders (`IUI_SHADER_CANVAS`).
+- **Hardware GPU craft & OLED-safe typography:** Grayscale subpixel text calibrated in CIE L* eliminates OLED color fringing, backed by 4× MSAA linear-light rendering, frosted crystal glass, analytical shadows, and custom GPU shaders (`IUI_SHADER_CANVAS`).
 - **Built-in WCAG verification & zero-server C11 Studio:** The runtime audits all 15 geometric and WCAG 2.2 AA rules (overflow, clipped text, overlapping siblings, contrast, focus rings, hit targets) in milliseconds — verified at **`0` real `axe-core` violations** across 21 browser routes — paired with the live in-browser C11 Studio above.
 
 ## 🚀 Quick Start (30 Seconds)
@@ -141,7 +141,8 @@ Generated live on Linux x86_64 via `make update-benchmarks` ([site_benchmarks_da
 | **Ignite UI — Headless Core WASM** | **`72 KB` raw (`28 KB` Br)** | Freestanding `wasm32`, no Emscripten, no libc runtime |
 | **Ignite UI — Hello App (WASM / Native)** | **`192 KB` (`76 KB` Br) / `328 KB`** | `105 KB` Br web total incl. `ignite_host.js` + shaders (`29 KB`) |
 | **Ignite UI — Full Site (WASM / Native)** | **`750 KB` (`264 KB` Br) / `932 KB`** | Docs, Component Wiki, Studio & Examples (`293 KB` Br web total) |
-| **Ignite UI — Lazy Studio Compiler / `igni`** | **`88 KB` Br / `278 KB` static** | `cc.wasm` (`120 KB` Br w/ headers) & zero-dep `musl` CLI |
+| **Ignite UI — Lazy Studio C11 Compiler** | **`88 KB` Br (`120 KB` w/ headers)** | Runs `cc.wasm` locally in a Web Worker (`0 KB` until Compile) |
+| **Ignite UI — Static `igni` CLI (`musl`)** | **`278 KB` static** | All 10 dev, audit, workbench & test tools (`0` `.so` deps) |
 | **GPUI (Rust release binary)** | `15–25+ MB` | Static Rust UI framework & dependencies |
 | **Qt 6 (Desktop runtime + QML libs)** | `25+ MB` | Shared Qt Core, Gui, Quick & platform plugins |
 | **Electron (Chromium app bundle)** | `150+ MB` | Bundled Chromium + V8 + Node.js runtime |
