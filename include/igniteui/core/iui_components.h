@@ -7,6 +7,7 @@
 #include "iui_event.h"
 #include "iui_builder.h"
 #include "iui_doc.h"
+#include "iui_shader.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -244,6 +245,38 @@ typedef struct {
 
 iui_node_t iui_build_sparkline(iui_ctx_t *ctx, const iui_sparkline_t *spec);
 
+/* Custom GPU Shader Canvas (Vulkan SPIR-V, WebGPU WGSL, WebGL2 GLSL ES 3.00) */
+typedef struct {
+    iui_shader_t   shader;
+    iui_len_t      w;
+    iui_len_t      h;
+    iui_len_t      min_w;
+    iui_len_t      min_h;
+    float          grow;
+    float          radius;              /* corner radius in px (0 = sharp) */
+    float          radius_rem;          /* optional corner radius in rem */
+    float          opacity;             /* 0..1 (<= 0 defaults to 1.0f) */
+    iui_pos_mode_t position;            /* IUI_POS_RELATIVE (default) or IUI_POS_ABSOLUTE */
+    iui_len_t      inset_top;
+    iui_len_t      inset_right;
+    iui_len_t      inset_bottom;
+    iui_len_t      inset_left;
+    int16_t        z_index;
+    iui_sig_t      animate_sig;         /* optional bool signal gating on_frame */
+    iui_frame_cb_t on_frame;            /* optional display-rate callback */
+    void          *on_frame_ud;
+    const float   *initial_params;
+    uint32_t       initial_param_count;
+    const char    *a11y_label;
+    bool           decorative;          /* true = hidden from a11y + IUI_PE_NONE unless on_click */
+    iui_ev_fn      on_click;
+    void          *on_click_ud;
+    iui_cursor_t   cursor;
+} iui_shader_canvas_spec_t;
+
+iui_node_t iui_build_shader_canvas(iui_ctx_t *ctx, iui_node_t parent,
+                                   const iui_shader_canvas_spec_t *spec);
+
 /* 100k-row Virtualized List wrapper with wheel & keyboard navigation */
 typedef struct {
     iui_sig_t             total_count;
@@ -449,6 +482,8 @@ iui_inspector_t    *iui_win_inspector(iui_ctx_t *ctx, iui_win_t win);
 #define IUI_KV_ROW(...)        iui_build_kv_row(_iui_ctx, (__VA_ARGS__))
 #define IUI_TABLE(...)         iui_build_table(_iui_ctx, (__VA_ARGS__))
 #define IUI_SPARKLINE(...)     iui_build_sparkline(_iui_ctx, (__VA_ARGS__))
+#define IUI_SHADER_CANVAS(...)                 iui_build_shader_canvas(_iui_ctx, iui_builder_parent(_iui_ctx), (__VA_ARGS__))
+#define IUI_SHADER_CANVAS_IN(ctx, parent, ...) iui_build_shader_canvas((ctx), (parent), (__VA_ARGS__))
 #define IUI_VLIST(...)         iui_build_vlist(_iui_ctx, (__VA_ARGS__))
 #define IUI_TREE(...)          iui_build_tree(_iui_ctx, (__VA_ARGS__))
 #define IUI_DND_LIST(...)      iui_build_dnd_list(_iui_ctx, (__VA_ARGS__))

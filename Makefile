@@ -61,6 +61,7 @@ CORE_HEADERS := \
 	include/igniteui/core/iui_backend.h \
 	include/igniteui/core/iui_builder.h \
 	include/igniteui/core/iui_doc.h \
+	include/igniteui/core/iui_shader.h \
 	include/igniteui/core/iui_components.h \
 	include/igniteui/core/iui_trace.h \
 	include/igniteui/core/iui_app.h \
@@ -82,6 +83,7 @@ CORE_SRCS := \
 	src/core/iui_render_plan.c \
 	src/core/iui_builder.c \
 	src/core/iui_doc.c \
+	src/core/iui_shader.c \
 	src/core/iui_components.c \
 	src/core/iui_trace.c
 
@@ -209,7 +211,8 @@ M2_SPV_HEADERS := \
 	$(SHADER_OUT)/ui_vector.vert.spv.h \
 	$(SHADER_OUT)/ui_vector.frag.spv.h \
 	$(SHADER_OUT)/ui_blur.vert.spv.h \
-	$(SHADER_OUT)/ui_blur.frag.spv.h
+	$(SHADER_OUT)/ui_blur.frag.spv.h \
+	$(SHADER_OUT)/ui_shader.vert.spv.h
 
 $(SHADER_OUT)/%.spv.h: shaders/% | $(SHADER_OUT)
 	$(GLSLC) -Os -mfmt=c $< -o $@
@@ -374,9 +377,24 @@ TEST_M3_J_BIN   := $(BIN_DIR)/test_m3_journeys
 TEST_M4_BIN     := $(BIN_DIR)/test_m4_site
 TEST_SITE_ASAN  := $(BIN_DIR)/test_site_churn_asan
 
+EMBED_STR_BIN := $(BIN_DIR)/iui-embed-str
+$(EMBED_STR_BIN): tools/iui_embed_str.c | $(BIN_DIR)
+	$(CC) $(STRICT_C11) $(OPT) $< -o $@
+
+SITE_SHADER_HDRS := \
+	$(SHADER_OUT)/music_viz.frag.spv.h \
+	$(SHADER_OUT)/music_viz_web.h
+
+$(SHADER_OUT)/music_viz.frag.spv.h: examples/flagship_site/shaders/music_viz.frag | $(SHADER_OUT)
+	$(GLSLC) -Os -mfmt=c $< -o $@
+
+$(SHADER_OUT)/music_viz_web.h: $(EMBED_STR_BIN) examples/flagship_site/shaders/music_viz.wgsl examples/flagship_site/shaders/music_viz_webgl2.frag | $(SHADER_OUT)
+	./$(EMBED_STR_BIN) $@ k_music_viz_wgsl examples/flagship_site/shaders/music_viz.wgsl k_music_viz_webgl2 examples/flagship_site/shaders/music_viz_webgl2.frag
+
 SITE_SRCS := \
 	examples/flagship_site/main.c \
 	examples/flagship_site/site_state.h \
+	examples/flagship_site/site_music_viz.h \
 	examples/flagship_site/site_docs_data.h \
 	examples/flagship_site/site_components_data.h \
 	examples/flagship_site/site_studio_templates.h \
@@ -388,7 +406,8 @@ SITE_SRCS := \
 	examples/flagship_site/site_view_docs.h \
 	examples/flagship_site/site_view_benchmarks.h \
 	examples/flagship_site/site_view_studio.h \
-	examples/flagship_site/site_scene.h
+	examples/flagship_site/site_scene.h \
+	$(SITE_SHADER_HDRS)
 
 examples: $(HELLO_APP_BIN) $(SYSMON_APP_BIN) $(NOTES_APP_BIN) $(DEMO_MOD_SO) $(FLAGSHIP_MOD_SO) $(M2_SHOWCASE_BIN) $(M3_SHOWCASE_BIN) $(SITE_APP_BIN)
 
@@ -407,7 +426,7 @@ $(DEMO_MOD_SO): examples/workbench_demo/demo_mod.c $(CORE_HEADERS) | $(BUILD_DIR
 	$(CC) $(STRICT_C11) $(OPT) -fPIC -shared -Iinclude -Iinclude/igniteui/core $< -o $@
 
 $(FLAGSHIP_MOD_SO): examples/flagship_site/flagship_mod.c $(SITE_SRCS) $(CORE_HEADERS) | $(BUILD_DIR)
-	$(CC) $(STRICT_C11) $(OPT) -fPIC -shared -Iinclude -Iinclude/igniteui/core $< -o $@ -lm -ldl
+	$(CC) $(STRICT_C11) $(OPT) -fPIC -shared -Iinclude -Iinclude/igniteui/core -I$(BUILD_DIR) $< -o $@ -lm -ldl
 
 $(M2_SHOWCASE_BIN): examples/m2_showcase.c examples/m2_showcase_scene.h $(CORE_LIB) $(NATIVE_LIB) | $(BIN_DIR)
 	$(CC) $(NATIVE_CFLAGS) examples/m2_showcase.c $(NATIVE_LIB) $(CORE_LIB) -o $@ $(WL_LIBS)
@@ -477,13 +496,13 @@ $(TEST_M4_BIN): tests/test_m4_site.c $(CORE_LIB) $(CORE_HEADERS) | $(BIN_DIR)
 	$(CC) $(STRICT_C11) $(OPT) -Iinclude -Iinclude/igniteui/core $(PNG_CFLAGS) $< $(CORE_LIB) -o $@ $(PNG_LIBS) -lm
 
 $(TEST_SITE_ASAN): tests/test_site_churn_asan.c $(SITE_SRCS) $(ASAN_CORE_OBJ) $(CORE_HEADERS) | $(BIN_DIR)
-	$(CLANG) $(ASAN_CFLAGS) -rdynamic tests/test_site_churn_asan.c $(ASAN_CORE_OBJ) -o $@ -lm -ldl
+	$(CLANG) $(ASAN_CFLAGS) -I$(BUILD_DIR) -rdynamic tests/test_site_churn_asan.c $(ASAN_CORE_OBJ) -o $@ -lm -ldl
 
 test-m4: tools examples $(TEST_M4_BIN) $(TEST_SITE_ASAN)
 	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 ./$(TEST_SITE_ASAN)
 	./$(TEST_M4_BIN)
 
-$(TEST_M2_BIN): tests/test_m2_render.c examples/m2_showcase_scene.h $(CORE_LIB) $(NATIVE_LIB) | $(BIN_DIR)
+$(TEST_M2_BIN): tests/test_m2_render.c examples/m2_showcase_scene.h $(SITE_SHADER_HDRS) $(CORE_LIB) $(NATIVE_LIB) | $(BIN_DIR)
 	$(CC) $(NATIVE_CFLAGS) tests/test_m2_render.c $(NATIVE_LIB) $(CORE_LIB) -o $@ $(WL_LIBS)
 
 m2: $(M2_SHOWCASE_BIN)
@@ -594,7 +613,7 @@ $(WASM_M3_OUT): $(WASM_DIR)/wasm_libc.o $(WASM_DIR)/wasm_core_unity.o $(WASM_DIR
 $(WASM_SITE_OUT): $(WASM_DIR)/wasm_libc.o $(WASM_DIR)/wasm_core_unity.o $(WASM_DIR)/wasm_backend.o \
                   $(SITE_SRCS) | $(WASM_DIR)
 	@test -n "$(WASM_LD)" || { echo "ERROR: wasm-ld / rust-lld not found"; exit 1; }
-	$(CLANG) $(WASM_CORE_CFLAGS) -c examples/flagship_site/main.c -o $(WASM_DIR)/wasm_site.o
+	$(CLANG) $(WASM_CORE_CFLAGS) -I$(BUILD_DIR) -c examples/flagship_site/main.c -o $(WASM_DIR)/wasm_site.o
 	$(WASM_LD) --no-entry --export-all --export-table --growable-table --allow-undefined --strip-all \
 		-z stack-size=1048576 --initial-memory=33554432 --max-memory=67108864 \
 		$(WASM_DIR)/wasm_libc.o $(WASM_DIR)/wasm_core_unity.o \

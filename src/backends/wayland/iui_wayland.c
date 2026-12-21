@@ -710,10 +710,25 @@ static bool wl_vtable_popup_create(void *ud, iui_win_t win, iui_win_t parent_win
     return iui_vk_surf_init_wayland(&be->vk, &slot->vk_surf, be->dpy, slot->wl_surf, slot->phys_w, slot->phys_h);
 }
 
+static void wl_frame_done(void *data, struct wl_callback *cb, uint32_t time_ms) {
+    (void)time_ms;
+    iui_wl_win_t *w = (iui_wl_win_t *)data;
+    if (w && w->frame_cb == cb) {
+        w->frame_cb = NULL;
+        if (w->be) w->be->frame_cb_fired = true;
+    }
+    wl_callback_destroy(cb);
+}
+
+static const struct wl_callback_listener k_frame_cb_listener = {
+    .done = wl_frame_done,
+};
+
 static void wl_vtable_win_destroy(void *ud, iui_win_t win) {
     iui_wl_backend_t *be = (iui_wl_backend_t *)ud;
     iui_wl_win_t *w = find_win_by_handle(be, win);
     if (!w) return;
+    if (w->frame_cb) { wl_callback_destroy(w->frame_cb); w->frame_cb = NULL; }
     iui_vk_surf_destroy(&be->vk, &w->vk_surf);
     iui_render_plan_free(&w->plan);
     if (w->frac_scale) wp_fractional_scale_v1_destroy(w->frac_scale);
@@ -1461,6 +1476,9 @@ static uint32_t ctl_advance_sim(iui_wl_backend_t *be, uint64_t total_ms, uint64_
         (void)iui_async_drain(be->ctx);
         (void)iui_timers_tick(be->ctx, wl_now_ms(be));
         (void)iui_anim_tick(be->ctx, dt_sec);
+        if (iui_ctx_has_active_frame_cbs(be->ctx)) {
+            iui_ctx_tick_frames(be->ctx, (double)be->sim_time_ms);
+        }
         if (be->on_tick) (void)be->on_tick(be->ctx, dt_sec, be->on_tick_ud);
         iui_frame_begin(be->ctx);
         iui_layout_solve(be->ctx, win);
@@ -1532,7 +1550,7 @@ static void wl_handle_ctl_client(iui_wl_backend_t *be, int cfd) {
                     memset(&pi, 0, sizeof(pi));
                     (void)iui_a11y_get_info(ctx, pinned, &pi);
                     static const char *const k_kinds[] = {
-                        "box", "text", "icon", "image", "vector", "custom"
+                        "box", "text", "icon", "image", "vector", "custom", "shader"
                     };
                     iui_node_kind_t pk = iui_node_kind(ctx, pinned);
                     const char *kname = ((unsigned)pk < sizeof(k_kinds) / sizeof(k_kinds[0]))
@@ -2431,6 +2449,24 @@ void iui_wl_backend_run(iui_wl_backend_t *be, iui_win_t primary_win) {
         (void)iui_timers_tick(be->ctx, now);
         bool anim_active = iui_anim_tick(be->ctx, dt);
         bool tick_wants  = be->on_tick ? be->on_tick(be->ctx, dt, be->on_tick_ud) : false;
+        bool frame_cbs_active = (!be->headless) && iui_ctx_has_active_frame_cbs(be->ctx);
+        if (frame_cbs_active) {
+            iui_wl_win_t *pw = find_win_by_handle(be, primary_win);
+            if (be->frame_cb_fired || first_frame || (pw && !pw->frame_cb)) {
+                be->frame_cb_fired = false;
+                iui_ctx_tick_frames(be->ctx, wl_now_ms_f64(be));
+                /* Re-check in case callback toggled active_sig off */
+                frame_cbs_active = iui_ctx_has_active_frame_cbs(be->ctx);
+            }
+        } else if (!be->headless) {
+            be->frame_cb_fired = false;
+            for (uint32_t i = 0u; i < IUI_WL_MAX_WINDOWS; i++) {
+                if (be->wins[i].active && be->wins[i].frame_cb) {
+                    wl_callback_destroy(be->wins[i].frame_cb);
+                    be->wins[i].frame_cb = NULL;
+                }
+            }
+        }
 
         /* Handle closed secondary windows / dismissed popups */
         for (uint32_t i = 0u; i < IUI_WL_MAX_WINDOWS; i++) {
@@ -2444,10 +2480,24 @@ void iui_wl_backend_run(iui_wl_backend_t *be, iui_win_t primary_win) {
         }
         if (!be->running) break;
 
+        /* Arm wl_surface_frame on primary window right before Vulkan presents (144Hz/vblank pacing) */
+        if (frame_cbs_active && !be->headless) {
+            iui_wl_win_t *pw = find_win_by_handle(be, primary_win);
+            if (pw && pw->wl_surf && !pw->frame_cb) {
+                pw->frame_cb = wl_surface_frame(pw->wl_surf);
+                if (pw->frame_cb) {
+                    wl_callback_add_listener(pw->frame_cb, &k_frame_cb_listener, pw);
+                }
+            }
+        }
+
         /* Render every active dirty window & popup */
         for (uint32_t i = 0u; i < IUI_WL_MAX_WINDOWS; i++) {
             if (!be->wins[i].active) continue;
-            (void)iui_wl_backend_render_win(be, be->wins[i].handle, first_frame, NULL, NULL);
+            bool rendered = iui_wl_backend_render_win(be, be->wins[i].handle, first_frame, NULL, NULL);
+            if (!rendered && be->wins[i].frame_cb && be->wins[i].wl_surf && frame_cbs_active) {
+                wl_surface_commit(be->wins[i].wl_surf);
+            }
         }
         first_frame = false;
 

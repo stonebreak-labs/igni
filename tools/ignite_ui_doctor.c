@@ -386,7 +386,8 @@ static void run_drift_checks(const char *root) {
         "iui_trace_set_enabled", "iui_trace_write_json", "iui_backend_vtable_t",
         "iui_render_plan_compile", "iui_audit_window",
         "iui_a11y_check_focus_obscured", "iui_theme_set_reduced_motion",
-        "IUI_AUDIT_NON_TEXT_CONTRAST", "IUI_AUDIT_FOCUS_OBSCURED"
+        "IUI_AUDIT_NON_TEXT_CONTRAST", "IUI_AUDIT_FOCUS_OBSCURED",
+        "IUI_SHADER_CANVAS", "iui_shader_register", "iui_on_frame"
     };
     if (core_hdrs) {
         for (size_t i = 0u; i < sizeof(k_required_core_syms) / sizeof(k_required_core_syms[0]); i++) {
@@ -426,6 +427,7 @@ static void run_drift_checks(const char *root) {
         static const char *const k_schema_must_have[] = {
             "iui_scope_alloc", "IUI_REACTIVE_SLOT", "iui_app_run",
             "IUI_CODE_BLOCK", "IUI_SHELL_CMD", "IUI_SPLIT_PANE", "IUI_VLIST",
+            "IUI_SHADER_CANVAS", "iui_shader_register", "iui_on_frame",
             "IUI_TEXT_ELLIPSIS", "iui_syntax_register_lang",
             "ignite-ui-doc", "ignite-ui-doctor", "ignite-ui-init",
             "ignite-ui-audit", "ignite-ui-learn", "--trace-json",

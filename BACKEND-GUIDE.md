@@ -69,6 +69,7 @@ If `compiled == false`, nothing in `win` is paint- or layout-dirty — skip GPU 
 | `IUI_CMD_ICON` / `IUI_CMD_IMAGE` | Crisp vector/atlas icon or image quad (`image_fit`). |
 | `IUI_CMD_VECTOR_PATH` | Pre-tessellated 2D vector triangles from `plan->vec_mesh` (`<= 0.12 px` flatness tolerance), rendered with 4× MSAA. |
 | `IUI_CMD_BACKDROP_BLUR` | Pooled half/quarter-res Dual Kawase frosted backdrop blur pass clipped to rounded rect. |
+| `IUI_CMD_SHADER` | Custom fragment shader quad (`iui_shader_get_desc`) bound with a locked 512-byte (`32 x vec4`) `std140` UBO (`u_rect_px`, `u_clip_rect`, `u_clip_radii`, `u_radii`, `u_time_dpi`, `u_flags`, `u_theme_bg`, `u_theme_accent`, `u_params[24]`), rendered in 4× MSAA linear `RGBA16F` premultiplied `SRC_OVER` in exact Z-order. |
 | `IUI_CMD_CLIP_PUSH` / `IUI_CMD_CLIP_POP` | Hardware scissor + anti-aliased rounded-rect clip stack. |
 | `IUI_CMD_LAYER_PUSH` / `IUI_CMD_LAYER_POP` | Subtree 2D affine transform (`iui_affine2d_t`) + group opacity compositing. |
 
@@ -76,9 +77,9 @@ If `compiled == false`, nothing in `win` is paint- or layout-dirty — skip GPU 
 1. **Linear-Light `RGBA16F` Offscreen + 4× MSAA:** Composite premultiplied alpha (`ONE, ONE_MINUS_SRC_ALPHA`) in linear light (`VK_FORMAT_R16G16B16A16_SFLOAT` + `VK_SAMPLE_COUNT_4_BIT` resolve on Vulkan) before final sRGB swapchain resolve.
 2. **OLED 4-Phase CIE $L^*$ Typography:** Rasterize grayscale coverage with `FT_LOAD_TARGET_LIGHT` + stem darkening across 4 horizontal phases, snap glyph quads to integer physical pixels, and apply the continuous CIE $L^*$ foreground-luminance curve (`mix(1 - (1 - cov)^1.95, cov^1.48, Y^(1/3))`) across all shader targets.
 3. **Reference Shaders:**
-   - **Vulkan SPIR-V (GLSL 450):** `shaders/ui_sdf.{vert,frag}`, `shaders/ui_vector.{vert,frag}`, `shaders/ui_blur.{vert,frag}`
-   - **WebGPU (WGSL):** `shaders/webgpu/ui_sdf.wgsl`, `ui_vector.wgsl`, `ui_blur.wgsl`
-   - **WebGL2 (GLSL ES 3.00):** `shaders/webgl2/ui_sdf.{vert,frag}`, `ui_vector.{vert,frag}`, `ui_blur.{vert,frag}`
+   - **Vulkan SPIR-V (GLSL 450):** `shaders/ui_sdf.{vert,frag}`, `shaders/ui_vector.{vert,frag}`, `shaders/ui_blur.{vert,frag}`, `shaders/ui_shader.vert` (shared custom-shader VS)
+   - **WebGPU (WGSL):** `shaders/webgpu/ui_sdf.wgsl`, `ui_vector.wgsl`, `ui_blur.wgsl` (plus host `WGSL_SHADER_VS` prefix in `site/ignite_host.js`)
+   - **WebGL2 (GLSL ES 3.00):** `shaders/webgl2/ui_sdf.{vert,frag}`, `ui_vector.{vert,frag}`, `ui_blur.{vert,frag}` (plus host `GLSL_SHADER_VS` prefix in `site/ignite_host.js`)
 
 ---
 
@@ -92,14 +93,16 @@ Forward platform events directly into the retained scene graph (which executes l
 - `iui_input_key(ctx, win, key, mods, pressed, now_ms)`
 - `iui_input_text(ctx, win, utf8, now_ms)` / `iui_input_ime_preedit(ctx, win, utf8, cursor, now_ms)`
 
-Each wake iteration drains async/timer/animation work:
+Each wake iteration drains async/timer/animation and display-rate custom-shader work:
 ```c
 (void)iui_async_drain(ctx);
 (void)iui_timers_tick(ctx, now_ms);
 bool anim_active = iui_anim_tick(ctx, dt_sec);
+bool frame_cbs   = iui_ctx_has_active_frame_cbs(ctx);
+if (frame_cbs) iui_ctx_tick_frames(ctx, now_ms_f64);
 bool tick_wants  = on_tick ? on_tick(ctx, dt_sec, ud) : false;
 ```
-When `!anim_active && !tick_wants`, sleep indefinitely (`poll(..., -1)`) at **0% idle CPU / 0% idle GPU** until the next OS event, `timerfd` deadline (`iui_timers_next_deadline_ms`), or async worker `wake()` pulse.
+When `frame_cbs` is true on a live window, arm compositor vblank pacing (`wl_surface_frame` on Wayland, `requestAnimationFrame` in Browser WASM). When `!anim_active && !tick_wants && !frame_cbs`, cancel any pending frame callback and sleep indefinitely (`poll(..., -1)`) at **0% idle CPU / 0% idle GPU** until the next OS event, `timerfd` deadline (`iui_timers_next_deadline_ms`), or async worker `wake()` pulse. In headless `--ctl-sock` mode, `iui_ctx_tick_frames()` advances deterministically only on `ctl tick <ms>`.
 
 ---
 

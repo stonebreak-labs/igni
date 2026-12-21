@@ -739,6 +739,84 @@ async function createWebGPURenderer(canvas, baseUrl) {
   const vecIdxBuf  = device.createBuffer({ size: 196608 * 4, usage: GPUBufferUsage.INDEX | GPUBufferUsage.COPY_DST });
   const vecUniPool = device.createBuffer({ size: 512 * 256, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
   const blurUniPool = device.createBuffer({ size: 128 * 256, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+  const shaderUboPool = device.createBuffer({ size: 128 * 512, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+  const shaderPcPool  = device.createBuffer({ size: 128 * 256, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+
+  const shaderBGL = device.createBindGroupLayout({
+    entries: [
+      { binding: 0, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, buffer: { type: "uniform" } },
+      { binding: 1, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, buffer: { type: "uniform" } },
+    ],
+  });
+  const shaderPL = device.createPipelineLayout({ bindGroupLayouts: [shaderBGL] });
+  const WGSL_SHADER_VS = `
+struct IuiShaderUbo {
+  u_rect_px:      vec4<f32>,
+  u_clip_rect:    vec4<f32>,
+  u_clip_radii:   vec4<f32>,
+  u_radii:        vec4<f32>,
+  u_time_dpi:     vec4<f32>,
+  u_flags:        vec4<f32>,
+  u_theme_bg:     vec4<f32>,
+  u_theme_accent: vec4<f32>,
+  u_params:       array<vec4<f32>, 24>,
+};
+struct IuiShaderPC {
+  viewport_extra: vec4<f32>,
+  xform_mat:      vec4<f32>,
+  xform_t:        vec4<f32>,
+};
+@group(0) @binding(0) var<uniform> ubo: IuiShaderUbo;
+@group(0) @binding(1) var<uniform> pc:  IuiShaderPC;
+
+struct IuiShaderOut {
+  @builtin(position) pos: vec4<f32>,
+  @location(0) v_uv:        vec2<f32>,
+  @location(1) v_local_px:  vec2<f32>,
+  @location(2) v_screen_px: vec2<f32>,
+};
+
+@vertex fn vs_main(@builtin(vertex_index) vi: u32) -> IuiShaderOut {
+  var corners = array<vec2<f32>, 6>(
+    vec2<f32>(0.0, 0.0), vec2<f32>(1.0, 0.0), vec2<f32>(0.0, 1.0),
+    vec2<f32>(0.0, 1.0), vec2<f32>(1.0, 0.0), vec2<f32>(1.0, 1.0)
+  );
+  let c = corners[vi];
+  let local_px = c * ubo.u_rect_px.zw;
+  let world_px = ubo.u_rect_px.xy + local_px;
+  let screen_px = vec2<f32>(
+    pc.xform_mat.x * world_px.x + pc.xform_mat.y * world_px.y + pc.xform_t.x,
+    pc.xform_mat.z * world_px.x + pc.xform_mat.w * world_px.y + pc.xform_t.y
+  );
+  let vp = max(pc.viewport_extra.xy, vec2<f32>(1.0));
+  let ndc = vec2<f32>((screen_px.x / vp.x) * 2.0 - 1.0, 1.0 - (screen_px.y / vp.y) * 2.0);
+  var out: IuiShaderOut;
+  out.pos = vec4<f32>(ndc, 0.0, 1.0);
+  out.v_uv = c;
+  out.v_local_px = local_px;
+  out.v_screen_px = screen_px;
+  return out;
+}
+`;
+  const shaderPipes = new Map();
+  function getShaderPipe(shaderId, shaderCtx) {
+    if (!shaderCtx || !shaderId) return null;
+    const ver = shaderCtx.getVer(shaderId);
+    const cached = shaderPipes.get(shaderId);
+    if (cached && cached.ver === ver) return cached.pipe;
+    const src = shaderCtx.getWgsl(shaderId);
+    if (!src) return null;
+    const mod = device.createShaderModule({ code: WGSL_SHADER_VS + "\n" + src });
+    const pipe = device.createRenderPipeline({
+      layout: shaderPL,
+      vertex: { module: mod, entryPoint: "vs_main" },
+      fragment: { module: mod, entryPoint: "fs_main", targets: [{ format: sceneFormat, blend: premulBlend }] },
+      primitive: { topology: "triangle-list" },
+      multisample: { count: 4 },
+    });
+    shaderPipes.set(shaderId, { ver, pipe });
+    return pipe;
+  }
 
   const atlasTex = device.createTexture({
     size: [ATLAS_W, ATLAS_H, 1],
@@ -779,7 +857,7 @@ async function createWebGPURenderer(canvas, baseUrl) {
 
   return {
     name: "WebGPU",
-    render(atlas, w, h, scale, timeSec, clearRgba, mem, quadPtr, quadCount, vtxPtr, vtxCount, idxPtr, idxCount, opsPtr, opsCount) {
+    render(atlas, w, h, scale, timeSec, clearRgba, mem, quadPtr, quadCount, vtxPtr, vtxCount, idxPtr, idxCount, opsPtr, opsCount, shaderCtx) {
       ensureTargets(w, h);
       if (atlas && atlas.dirty) {
         const { usedH, pixels } = atlas.getDirtySlice();
@@ -799,6 +877,10 @@ async function createWebGPURenderer(canvas, baseUrl) {
         device.queue.writeBuffer(vecVtxBuf, 0, new Uint8Array(mem.buffer, vtxPtr, vtxCount * 24));
         device.queue.writeBuffer(vecIdxBuf, 0, new Uint8Array(mem.buffer, idxPtr, idxCount * 4));
       }
+      if (shaderCtx && shaderCtx.uboCount > 0 && shaderCtx.uboPtr) {
+        const cnt = Math.min(128, shaderCtx.uboCount);
+        device.queue.writeBuffer(shaderUboPool, 0, new Uint8Array(mem.buffer, shaderCtx.uboPtr, cnt * 512));
+      }
 
       const opView = new DataView(mem.buffer, opsPtr, opsCount * OP_BYTES);
       const enc = device.createCommandEncoder();
@@ -807,6 +889,7 @@ async function createWebGPURenderer(canvas, baseUrl) {
 
       let vecSlot = 0;
       let blurSlot = 0;
+      let shaderSlot = 0;
 
       const writeBlurSlot = (tx, ty, off, mode) => {
         const s = blurSlot++;
@@ -875,6 +958,27 @@ async function createWebGPURenderer(canvas, baseUrl) {
           pass = enc.beginRenderPass({
             colorAttachments: [{ view: sceneMsaaTex.createView(), resolveTarget: sceneTex.createView(), loadOp: "load", storeOp: "store" }],
           });
+        } else if (kind === 3 && count > 0 && first < 128 && shaderSlot < 128) {
+          const sp = getShaderPipe(count, shaderCtx);
+          if (sp) {
+            const pcOff = (shaderSlot++) * 256;
+            const pcBuf = new Float32Array(12);
+            const rawOp = new Float32Array(mem.buffer, opsPtr + base + 16, 16);
+            pcBuf[0] = rawOp[0]; pcBuf[1] = rawOp[1]; pcBuf[2] = rawOp[2]; pcBuf[3] = rawOp[3];
+            pcBuf[4] = rawOp[8]; pcBuf[5] = rawOp[9]; pcBuf[6] = rawOp[10]; pcBuf[7] = rawOp[11];
+            pcBuf[8] = rawOp[12]; pcBuf[9] = rawOp[13]; pcBuf[10] = rawOp[14]; pcBuf[11] = rawOp[15];
+            device.queue.writeBuffer(shaderPcPool, pcOff, pcBuf);
+            const sbg = device.createBindGroup({
+              layout: shaderBGL,
+              entries: [
+                { binding: 0, resource: { buffer: shaderUboPool, offset: first * 512, size: 512 } },
+                { binding: 1, resource: { buffer: shaderPcPool,  offset: pcOff,       size: 48  } },
+              ],
+            });
+            pass.setPipeline(sp);
+            pass.setBindGroup(0, sbg);
+            pass.draw(6, 1, 0, 0);
+          }
         }
       }
       pass.end();
@@ -1040,6 +1144,58 @@ async function createWebGL2Renderer(canvas, baseUrl) {
   const uBlMod = gl.getUniformLocation(blurProg, "u_mode");
   const uBlLn  = gl.getUniformLocation(blurProg, "u_linear_rt");
 
+  const GLSL_SHADER_VS = `#version 300 es
+precision highp float;
+uniform vec4 u_ubo[32];
+uniform vec4 u_vp_extra;
+uniform vec4 u_xform_mat;
+uniform vec4 u_xform_t;
+out vec2 v_uv;
+out vec2 v_local_px;
+out vec2 v_screen_px;
+void main() {
+  const vec2 corners[6] = vec2[6](
+    vec2(0.0, 0.0), vec2(1.0, 0.0), vec2(0.0, 1.0),
+    vec2(0.0, 1.0), vec2(1.0, 0.0), vec2(1.0, 1.0)
+  );
+  vec2 c = corners[gl_VertexID];
+  vec2 local_px = c * u_ubo[0].zw;
+  vec2 world_px = u_ubo[0].xy + local_px;
+  vec2 screen_px = vec2(
+    u_xform_mat.x * world_px.x + u_xform_mat.y * world_px.y + u_xform_t.x,
+    u_xform_mat.z * world_px.x + u_xform_mat.w * world_px.y + u_xform_t.y
+  );
+  vec2 vp = max(u_vp_extra.xy, vec2(1.0));
+  vec2 ndc = vec2((screen_px.x / vp.x) * 2.0 - 1.0, 1.0 - (screen_px.y / vp.y) * 2.0);
+  gl_Position = vec4(ndc, 0.0, 1.0);
+  v_uv = c;
+  v_local_px = local_px;
+  v_screen_px = screen_px;
+}
+`;
+  const glShaderProgs = new Map();
+  function getGlShaderProg(shaderId, shaderCtx) {
+    if (!shaderCtx || !shaderId) return null;
+    const ver = shaderCtx.getVer(shaderId);
+    const cached = glShaderProgs.get(shaderId);
+    if (cached && cached.ver === ver) return cached;
+    const fsSrc = shaderCtx.getGlsl(shaderId);
+    if (!fsSrc) return null;
+    if (cached && cached.prog) gl.deleteProgram(cached.prog);
+    const prog = link(GLSL_SHADER_VS, fsSrc);
+    const entry = {
+      ver,
+      prog,
+      uUbo: gl.getUniformLocation(prog, "u_ubo"),
+      uVp:  gl.getUniformLocation(prog, "u_vp_extra"),
+      uXm:  gl.getUniformLocation(prog, "u_xform_mat"),
+      uXt:  gl.getUniformLocation(prog, "u_xform_t"),
+      uLn:  gl.getUniformLocation(prog, "u_linear_rt"),
+    };
+    glShaderProgs.set(shaderId, entry);
+    return entry;
+  }
+
   function runBlur(dstFbo, dstW, dstH, srcTex, srcW, srcH, offset, mode) {
     gl.bindFramebuffer(gl.FRAMEBUFFER, dstFbo);
     gl.viewport(0, 0, dstW, dstH);
@@ -1058,7 +1214,7 @@ async function createWebGL2Renderer(canvas, baseUrl) {
 
   return {
     name: "WebGL2",
-    render(atlas, w, h, scale, timeSec, clearRgba, mem, quadPtr, quadCount, vtxPtr, vtxCount, idxPtr, idxCount, opsPtr, opsCount) {
+    render(atlas, w, h, scale, timeSec, clearRgba, mem, quadPtr, quadCount, vtxPtr, vtxCount, idxPtr, idxCount, opsPtr, opsCount, shaderCtx) {
       ensureRTs(w, h);
       if (atlas && atlas.dirty) {
         const { usedH, pixels } = atlas.getDirtySlice();
@@ -1135,6 +1291,20 @@ async function createWebGL2Renderer(canvas, baseUrl) {
           gl.viewport(0, 0, w, h);
           gl.enable(gl.BLEND);
           gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+        } else if (kind === 3 && count > 0 && shaderCtx && shaderCtx.uboPtr && first < shaderCtx.uboCount) {
+          const sp = getGlShaderProg(count, shaderCtx);
+          if (sp) {
+            const pc = new Float32Array(mem.buffer, opsPtr + base + 16, 16);
+            const ubo = new Float32Array(mem.buffer, shaderCtx.uboPtr + first * 512, 128);
+            gl.useProgram(sp.prog);
+            if (sp.uUbo !== null) gl.uniform4fv(sp.uUbo, ubo);
+            if (sp.uVp  !== null) gl.uniform4f(sp.uVp, pc[0], pc[1], pc[2], pc[3]);
+            if (sp.uXm  !== null) gl.uniform4f(sp.uXm, pc[8], pc[9], pc[10], pc[11]);
+            if (sp.uXt  !== null) gl.uniform4f(sp.uXt, pc[12], pc[13], pc[14], pc[15]);
+            if (sp.uLn  !== null) gl.uniform1i(sp.uLn, linearRt);
+            gl.bindVertexArray(emptyVao);
+            gl.drawArrays(gl.TRIANGLES, 0, 6);
+          }
         }
       }
 
@@ -1398,18 +1568,36 @@ export async function mountIgniteUI(canvas, opts = {}) {
     const clearPtr = wasm.iui_wasm_clear_rgba_ptr();
     const clearRgba = new Float32Array(mem.buffer, clearPtr, 4);
 
+    const shaderCtx = wasm.iui_wasm_shader_ubo_ptr ? {
+      uboPtr:   wasm.iui_wasm_shader_ubo_ptr(),
+      uboCount: wasm.iui_wasm_shader_ubo_count(),
+      getVer:   (id) => wasm.iui_wasm_shader_ver(id),
+      getWgsl:  (id) => {
+        const p = wasm.iui_wasm_shader_wgsl_ptr(id);
+        const l = wasm.iui_wasm_shader_wgsl_len(id);
+        return (p && l > 0) ? dec.decode(new Uint8Array(mem.buffer, p, l)) : "";
+      },
+      getGlsl:  (id) => {
+        const p = wasm.iui_wasm_shader_glsl_ptr(id);
+        const l = wasm.iui_wasm_shader_glsl_len(id);
+        return (p && l > 0) ? dec.decode(new Uint8Array(mem.buffer, p, l)) : "";
+      },
+    } : null;
+
     renderer.render(
       atlas,
       canvas.width, canvas.height, dpr, (now - startMs) * 0.001, clearRgba, mem,
       wasm.iui_wasm_quads_ptr(),     wasm.iui_wasm_quads_count(),
       wasm.iui_wasm_vec_verts_ptr(), wasm.iui_wasm_vec_verts_count(),
       wasm.iui_wasm_vec_idx_ptr(),   wasm.iui_wasm_vec_idx_count(),
-      wasm.iui_wasm_ops_ptr(),       wasm.iui_wasm_ops_count()
+      wasm.iui_wasm_ops_ptr(),       wasm.iui_wasm_ops_count(),
+      shaderCtx
     );
 
     const cur = wasm.iui_wasm_cursor();
     canvas.style.cursor = CURSORS[cur] || "default";
-    if (anim) schedule();
+    const wantsFrame = wasm.iui_wasm_wants_frame ? (wasm.iui_wasm_wants_frame() !== 0) : false;
+    if (anim || wantsFrame) schedule();
   }
 
   function schedule() {

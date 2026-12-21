@@ -58,6 +58,7 @@ typedef struct {
     struct xdg_popup              *xdg_pop;
     struct wp_viewport            *viewport;
     struct wp_fractional_scale_v1 *frac_scale;
+    struct wl_callback            *frame_cb;
 
     float                          logical_w;
     float                          logical_h;
@@ -73,6 +74,7 @@ struct iui_wl_backend {
     iui_ctx_t                             *ctx;
     bool                                   headless;
     bool                                   running;
+    bool                                   frame_cb_fired;
     iui_win_t                              primary_win;
 
     /* Vulkan + System Typography Atlas */

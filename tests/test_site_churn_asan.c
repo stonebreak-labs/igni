@@ -21,7 +21,7 @@ static int g_fail = 0;
     else { g_fail++; fprintf(stderr, "FAIL [%s:%d]: %s\n", __FILE__, __LINE__, (msg)); } \
 } while (0)
 
-#define SITE_CHURN_ROUTE_COUNT 24
+#define SITE_CHURN_ROUTE_COUNT 25
 
 static const char *const k_all_routes[SITE_CHURN_ROUTE_COUNT] = {
     "#/",
@@ -34,6 +34,7 @@ static const char *const k_all_routes[SITE_CHURN_ROUTE_COUNT] = {
     "#/components/layout-nav",
     "#/components/data-views",
     "#/components/overlays-nav",
+    "#/components/shader-canvas",
     "#/examples",
     "#/examples/topology",
     "#/examples/music-player",
@@ -167,6 +168,7 @@ int main(void) {
     iui_render_plan_free(&plan);
     iui_ctx_destroy(ctx);
 
-    printf("test_site_churn_asan: %d passed, %d failed (72 route mounts/disposals)\n", g_pass, g_fail);
+    printf("test_site_churn_asan: %d passed, %d failed (%d route mounts/disposals)\n",
+           g_pass, g_fail, 3 * SITE_CHURN_ROUTE_COUNT);
     return g_fail == 0 ? 0 : 1;
 }

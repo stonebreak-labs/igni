@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "../examples/m2_showcase_scene.h"
+#include "../examples/flagship_site/site_music_viz.h"
 #include <igniteui/backends/wayland/iui_wayland.h>
 #include FT_MODULE_H
 
@@ -717,6 +718,106 @@ static void test_hidpi_125_caret_precision(iui_wl_backend_t *be, iui_ctx_t *ctx)
     iui_win_destroy(ctx, win);
 }
 
+static void test_custom_gpu_shader_canvas(iui_wl_backend_t *be, iui_ctx_t *ctx) {
+    iui_win_t  swin  = iui_win_create(ctx, "ShaderCanvasGPU", 520.0f, 320.0f, 1.0f);
+    iui_node_t sroot = iui_win_root(ctx, swin);
+    iui_shader_t sh  = site_music_viz_register(ctx);
+    CHECK(!iui_shader_is_null(sh), "gpu_shader: register Swampbox SPIR-V shader");
+
+    site_viz_sim_t sim;
+    site_viz_init_frozen_pose(&sim, 0, 1.0f);
+    float params[IUI_SHADER_MAX_PARAMS];
+    site_viz_pack_params(&sim, 0, true, 0.50f, 1.0f, false, iui_rgba(0, 0, 0, 0), 0.96f, 0.24f, params);
+
+    iui_node_t cv = IUI_NODE_NULL;
+    IUI_MOUNT(ctx, sroot) {
+        IUI_BOX(&(iui_box_t){
+            .layout = { .dir = IUI_DIR_COL, .pad = iui_pad_rem(1.0f), .fill = true },
+            .style  = { .bg_tok = IUI_TOK_SURFACE_BASE },
+        }) {
+            cv = IUI_SHADER_CANVAS(&(iui_shader_canvas_spec_t){
+                .shader              = sh,
+                .w                   = iui_pct(100.0f),
+                .h                   = iui_pct(100.0f),
+                .radius              = 16.0f,
+                .initial_params      = params,
+                .initial_param_count = IUI_SHADER_MAX_PARAMS,
+                .a11y_label          = "GPU Shader Test Stage",
+            });
+        }
+    }
+
+    uint32_t pw = 0u, ph = 0u;
+    CHECK(iui_wl_backend_win_phys_size(be, swin, &pw, &ph) && pw == 520u && ph == 320u,
+          "gpu_shader: offscreen framebuffer is 520x320");
+    size_t bsz = (size_t)pw * (size_t)ph * 4u;
+    uint8_t *b_spec  = (uint8_t *)calloc(1u, bsz);
+    uint8_t *b_wave  = (uint8_t *)calloc(1u, bsz);
+    uint8_t *b_rad   = (uint8_t *)calloc(1u, bsz);
+    uint8_t *b_tick  = (uint8_t *)calloc(1u, bsz);
+    uint8_t *b_light = (uint8_t *)calloc(1u, bsz);
+    uint8_t *b_rt    = (uint8_t *)calloc(1u, bsz);
+
+    CHECK(iui_wl_backend_render_win(be, swin, true, NULL, b_spec), "gpu_shader: render Mode 0 (Spectrum)");
+    uint32_t u_spec = 0u, u_wave = 0u, u_rad = 0u;
+    iui_rect_t cvr = iui_node_rect(ctx, cv);
+    CHECK(region_has_variance(b_spec, pw, ph, cvr, 1.0f, &u_spec) && u_spec > 500u,
+          "gpu_shader: Spectrum renders rich non-blank GPU pixels");
+
+    uint64_t lp0 = iui_layout_stats(ctx).layout_pass_count;
+    site_viz_pack_params(&sim, 1, true, 0.50f, 1.0f, false, iui_rgba(0, 0, 0, 0), 0.96f, 0.24f, params);
+    iui_shader_canvas_set_params(ctx, cv, params, IUI_SHADER_MAX_PARAMS);
+    CHECK(iui_wl_backend_render_win(be, swin, false, NULL, b_wave), "gpu_shader: render Mode 1 (Waveform)");
+    CHECK(iui_layout_stats(ctx).layout_pass_count == lp0, "gpu_shader: Mode switch performs 0 layout passes");
+    CHECK(region_has_variance(b_wave, pw, ph, cvr, 1.0f, &u_wave) && u_wave > 500u,
+          "gpu_shader: Waveform renders rich non-blank GPU pixels");
+
+    site_viz_pack_params(&sim, 2, true, 0.50f, 1.0f, false, iui_rgba(0, 0, 0, 0), 0.96f, 0.24f, params);
+    iui_shader_canvas_set_params(ctx, cv, params, IUI_SHADER_MAX_PARAMS);
+    CHECK(iui_wl_backend_render_win(be, swin, false, NULL, b_rad), "gpu_shader: render Mode 2 (Radial)");
+    CHECK(region_has_variance(b_rad, pw, ph, cvr, 1.0f, &u_rad) && u_rad > 500u,
+          "gpu_shader: Radial renders rich non-blank GPU pixels");
+
+    uint64_t d_sw = 0u, d_wr = 0u, d_sr = 0u;
+    uint64_t npx = (uint64_t)pw * (uint64_t)ph;
+    for (uint64_t p = 0u; p < npx; p++) {
+        if (memcmp(b_spec + p * 4u, b_wave + p * 4u, 4u) != 0) d_sw++;
+        if (memcmp(b_wave + p * 4u, b_rad  + p * 4u, 4u) != 0) d_wr++;
+        if (memcmp(b_spec + p * 4u, b_rad  + p * 4u, 4u) != 0) d_sr++;
+    }
+    CHECK(d_sw > 5000u && d_wr > 5000u && d_sr > 5000u,
+          "gpu_shader: Spectrum, Waveform, and Radial modes render distinct frames");
+
+    site_viz_step(&sim, 0.033, 0, 1.0f, 1.0f);
+    site_viz_step(&sim, 0.033, 0, 1.0f, 1.0f);
+    site_viz_step(&sim, 0.033, 0, 1.0f, 1.0f);
+    site_viz_pack_params(&sim, 2, true, 0.50f, 1.0f, false, iui_rgba(0, 0, 0, 0), 0.96f, 0.24f, params);
+    iui_shader_canvas_set_params(ctx, cv, params, IUI_SHADER_MAX_PARAMS);
+    CHECK(iui_wl_backend_render_win(be, swin, false, NULL, b_tick), "gpu_shader: render animated frame");
+    CHECK(iui_layout_stats(ctx).layout_pass_count == lp0,
+          "gpu_shader: animated uniform update performs 0 layout passes");
+    uint64_t d_anim = 0u;
+    for (uint64_t p = 0u; p < npx; p++) {
+        if (memcmp(b_rad + p * 4u, b_tick + p * 4u, 4u) != 0) d_anim++;
+    }
+    CHECK(d_anim > 1000u, "gpu_shader: physics step visibly animates rendered GPU pixels");
+
+    iui_theme_toggle(ctx);
+    CHECK(iui_wl_backend_render_win(be, swin, false, NULL, b_light), "gpu_shader: render Light mode");
+    iui_theme_toggle(ctx);
+    CHECK(iui_wl_backend_render_win(be, swin, false, NULL, b_rt), "gpu_shader: render Dark roundtrip");
+    uint64_t d_rt = 0u;
+    for (uint64_t p = 0u; p < npx; p++) {
+        if (memcmp(b_tick + p * 4u, b_rt + p * 4u, 4u) != 0) d_rt++;
+    }
+    printf("[GPU Shader Canvas] spec=%u wave=%u rad=%u anim_diff=%llu rt_drift=%llu/%llu px | layout_delta=0\n",
+           u_spec, u_wave, u_rad, (unsigned long long)d_anim, (unsigned long long)d_rt, (unsigned long long)npx);
+    CHECK(d_rt == 0u, "gpu_shader: Dark->Light->Dark roundtrip is 0.0000% bit-identical");
+
+    free(b_spec); free(b_wave); free(b_rad); free(b_tick); free(b_light); free(b_rt);
+    iui_win_destroy(ctx, swin);
+}
+
 int main(void) {
     (void)mkdir("/tmp/iui_m2_shots", 0755);
 
@@ -888,6 +989,9 @@ int main(void) {
     /* 7. Rounded-Clip + Border Corner Geometry & 1.25x HiDPI Caret Width/Alignment Precision */
     test_rounded_clip_border_corner(&be, ctx);
     test_hidpi_125_caret_precision(&be, ctx);
+
+    /* 8. Custom GPU Shader Canvas (Vulkan SPIR-V 3-Mode Visualizer + 0-Layout + 0.0000% Roundtrip) */
+    test_custom_gpu_shader_canvas(&be, ctx);
 
     free(buf_dark1);
     free(buf_light);

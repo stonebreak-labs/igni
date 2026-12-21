@@ -190,6 +190,11 @@ typedef struct {
     iui_rgba_t       vec_cache_fill;
     iui_rgba_t       vec_cache_stroke;
     bool             vec_cache_valid;
+
+    /* Custom GPU Shader Canvas payload (cold, allocated only on IUI_NODE_SHADER) */
+    iui_shader_t     shader;
+    float           *shader_params;
+    uint32_t         shader_param_count;
 } iui_node_content_t;
 
 typedef struct {
@@ -371,6 +376,7 @@ typedef struct {
     uint32_t  *first_kv;
     uint32_t  *first_node;
     uint32_t  *first_listener;
+    uint32_t  *first_frame_sub;
 } iui_scopes_soa_t;
 
 /* Reactive Signals & Memos */
@@ -540,6 +546,53 @@ typedef struct {
     uint32_t       free_cap;
 } iui_docs_pool_t;
 
+/* Custom GPU Shader Registry & Display-Rate Frame Subscriptions */
+typedef struct {
+    bool              alive;
+    uint16_t          generation;
+    uint32_t          version;
+    char             *name;
+    uint32_t         *spirv_words;
+    uint32_t          spirv_word_count;
+    char             *wgsl_src;
+    char             *glsl_es300_src;
+    iui_shader_desc_t desc;
+} iui_shader_rec_t;
+
+typedef struct {
+    iui_shader_rec_t *items;
+    uint32_t          count;
+    uint32_t          cap;
+    uint32_t          alive_count;
+    uint32_t         *free_stack;
+    uint32_t          free_count;
+    uint32_t          free_cap;
+} iui_shaders_pool_t;
+
+typedef struct {
+    bool           alive;
+    uint16_t       generation;
+    uint32_t       owner_scope;
+    uint32_t       scope_next;
+    iui_sig_t      active_sig;
+    iui_frame_cb_t cb;
+    void          *ud;
+} iui_frame_sub_rec_t;
+
+typedef struct {
+    iui_frame_sub_rec_t *items;
+    uint32_t             count;
+    uint32_t             cap;
+    uint32_t             alive_count;
+    uint32_t            *free_stack;
+    uint32_t             free_count;
+    uint32_t             free_cap;
+    double               last_ms;
+    double               time_sec;
+    double               dt_sec;
+    bool                 clock_inited;
+} iui_frame_subs_pool_t;
+
 /* ==================== Master Context Structure ==================== */
 
 struct iui_ctx {
@@ -554,8 +607,10 @@ struct iui_ctx {
     iui_sigs_soa_t       sigs;
     iui_effs_soa_t       effs;
     iui_timers_soa_t     timers;
-    iui_anims_soa_t      anims;
-    iui_docs_pool_t      docs;
+    iui_anims_soa_t       anims;
+    iui_docs_pool_t       docs;
+    iui_shaders_pool_t    shaders;
+    iui_frame_subs_pool_t frame_subs;
 
     /* Pooled Cleanups, Context KVs, Event Listeners */
     iui_cleanup_rec_t   *cleanups;
@@ -977,6 +1032,10 @@ void  iui_theme_init_ctx(iui_ctx_t *ctx);
 
 void  iui_doc_init_ctx(iui_ctx_t *ctx);
 void  iui_doc_shutdown_ctx(iui_ctx_t *ctx);
+
+void  iui_shader_init_ctx(iui_ctx_t *ctx);
+void  iui_shader_shutdown_ctx(iui_ctx_t *ctx);
+void  iui_shader_cancel_scope_frames(iui_ctx_t *ctx, uint32_t scope_idx);
 
 void  iui_trace_record(iui_ctx_t *ctx, iui_trace_kind_t kind, uint32_t handle_raw,
                        uint32_t a, uint32_t b, uint64_t c);

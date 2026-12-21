@@ -2075,6 +2075,146 @@ static void test_focus_architecture_overhaul(void) {
     }
 }
 
+typedef struct {
+    iui_node_t canvas;
+    int        ticks;
+    double     last_dt;
+    int        clicks;
+} test_shader_ud_t;
+
+static void test_shader_frame_cb(iui_ctx_t *ctx, double now_ms, double dt_sec, void *ud) {
+    (void)now_ms;
+    test_shader_ud_t *st = (test_shader_ud_t *)ud;
+    st->ticks++;
+    st->last_dt = dt_sec;
+    float p[8] = { (float)st->ticks, (float)dt_sec, 0.25f, 0.5f, 0.75f, 1.0f, 0.0f, 0.1f };
+    iui_shader_canvas_set_params(ctx, st->canvas, p, 8u);
+}
+
+static void test_shader_click_cb(iui_ev_t *ev, void *ud) {
+    (void)ev;
+    test_shader_ud_t *st = (test_shader_ud_t *)ud;
+    st->clicks++;
+}
+
+static void test_custom_shader_canvas_and_frame_pacing(void) {
+    iui_ctx_t *ctx = iui_ctx_create();
+    iui_win_t  win = iui_win_create(ctx, "ShaderCore", 800.0f, 600.0f, 1.0f);
+    iui_node_t root = iui_win_root(ctx, win);
+
+    /* 1. Shader registry + name deduplication + unregister generational invalidation */
+    static const uint32_t k_fake_spv[4] = { 0x07230203u, 0x00010000u, 0u, 1u };
+    iui_shader_desc_t d1 = {
+        .name = "test.fx",
+        .spirv_words = k_fake_spv,
+        .spirv_word_count = 4u,
+        .wgsl_src = "@fragment fn fs_main() -> @location(0) vec4<f32> { return vec4<f32>(1.0); }",
+        .glsl_es300_src = "void main() { out_color = vec4(1.0); }",
+    };
+    iui_shader_t s1 = iui_shader_register(ctx, &d1);
+    iui_shader_t s2 = iui_shader_register(ctx, &d1);
+    CHECK(!iui_shader_is_null(s1) && iui_shader_is_alive(ctx, s1),
+          "shader: register returns alive generational handle");
+    CHECK(iui_shader_eq(s1, s2),
+          "shader: register deduplicates cleanly by name");
+    CHECK(iui_shader_get_desc(ctx, s1) != NULL && iui_shader_get_desc(ctx, s1)->spirv_word_count == 4u,
+          "shader: get_desc returns copied shader payload");
+
+    uint32_t ver1 = iui_shader_get_version(ctx, s1);
+    d1.wgsl_src = "@fragment fn fs_main() -> @location(0) vec4<f32> { return vec4<f32>(0.5); }";
+    iui_shader_t s3 = iui_shader_register(ctx, &d1);
+    CHECK(iui_shader_eq(s1, s3) && iui_shader_get_version(ctx, s3) > ver1,
+          "shader: hot-reload same name bumps version without leaking slots");
+
+    /* 2. IUI_SHADER_CANVAS mount, paint-only set_params (layout_passes_delta == 0), render plan */
+    iui_sig_t active = iui_sig_bool(ctx, false);
+    iui_scope_t sub_scope = iui_scope_create(ctx, iui_scope_current(ctx));
+    iui_scope_push(ctx, sub_scope);
+    test_shader_ud_t *sud = (test_shader_ud_t *)iui_scope_alloc(ctx, sizeof(test_shader_ud_t));
+    float init_p[4] = { 1.0f, 2.0f, 3.0f, 4.0f };
+    iui_node_t cv = IUI_NODE_NULL;
+    IUI_MOUNT(ctx, root) {
+        cv = IUI_SHADER_CANVAS(&(iui_shader_canvas_spec_t){
+            .shader              = s1,
+            .w                   = iui_px(320.0f),
+            .h                   = iui_px(180.0f),
+            .radius              = 12.0f,
+            .animate_sig         = active,
+            .on_frame            = test_shader_frame_cb,
+            .on_frame_ud         = sud,
+            .initial_params      = init_p,
+            .initial_param_count = 4u,
+            .a11y_label          = "Visualizer Stage",
+            .on_click            = test_shader_click_cb,
+            .on_click_ud         = sud,
+        });
+    }
+    sud->canvas = cv;
+    iui_scope_pop(ctx);
+
+    iui_layout_solve(ctx, win);
+    iui_render_plan_t plan;
+    iui_render_plan_init(&plan, iui_alloc_default());
+    CHECK(iui_render_plan_compile(ctx, win, &plan, true), "shader: render plan compiles");
+    bool saw_shader_cmd = false;
+    for (uint32_t i = 0u; i < plan.cmd_count; i++) {
+        if (plan.cmds[i].kind == IUI_CMD_SHADER && plan.cmds[i].shader_id == s1.raw &&
+            plan.cmds[i].shader_param_count == 4u) {
+            saw_shader_cmd = true;
+            CHECK(fabsf(plan.shader_params[plan.cmds[i].shader_param_offset + 2u] - 3.0f) < 1e-4f,
+                  "shader: initial_params copied into flat render plan arena");
+        }
+    }
+    CHECK(saw_shader_cmd, "shader: IUI_CMD_SHADER emitted in render plan");
+
+    /* 3. Frame pacing gating: inactive signal -> 0% idle; active -> ticks & dt clamped; reduced-motion -> pauses */
+    CHECK(!iui_ctx_has_active_frame_cbs(ctx),
+          "shader: inactive active_sig reports has_active_frame_cbs == false");
+    iui_ctx_tick_frames(ctx, 100.0);
+    CHECK(sud->ticks == 0, "shader: tick_frames does not invoke callback when inactive");
+
+    iui_sig_set_bool(ctx, active, true);
+    CHECK(iui_ctx_has_active_frame_cbs(ctx),
+          "shader: active_sig == true reports has_active_frame_cbs == true");
+
+    uint64_t passes_before = iui_layout_stats(ctx).layout_pass_count;
+    iui_ctx_tick_frames(ctx, 100.0);
+    iui_ctx_tick_frames(ctx, 500.0); /* 400ms jump -> must clamp dt_sec to 0.05 */
+    CHECK(sud->ticks == 2 && fabs(sud->last_dt - 0.05) < 1e-6,
+          "shader: tick_frames invokes active callbacks and clamps dt_sec <= 0.05");
+    iui_layout_solve(ctx, win);
+    CHECK(iui_layout_stats(ctx).layout_pass_count == passes_before,
+          "shader: iui_shader_canvas_set_params causes 0 layout passes (layout_passes_delta == 0)");
+
+    /* Reduced-motion disables active frame callbacks cleanly */
+    iui_theme_set_reduced_motion(ctx, true);
+    CHECK(!iui_ctx_has_active_frame_cbs(ctx),
+          "shader: prefers-reduced-motion gates has_active_frame_cbs to false");
+    iui_ctx_tick_frames(ctx, 516.0);
+    CHECK(sud->ticks == 2, "shader: prefers-reduced-motion suppresses frame ticks");
+    iui_theme_set_reduced_motion(ctx, false);
+
+    /* Click + keyboard Space/Enter trigger interactive shader canvas */
+    iui_rect_t cvr = iui_node_rect(ctx, cv);
+    iui_input_pointer_down(ctx, win, cvr.x + 20.0f, cvr.y + 20.0f, 0u, 10u);
+    iui_input_pointer_up(ctx, win, cvr.x + 20.0f, cvr.y + 20.0f, 0u, 15u);
+    CHECK(sud->clicks == 1, "shader: interactive IUI_SHADER_CANVAS handles pointer click");
+
+    /* 4. Disposing owning scope auto-unsubscribes frame callback (zero UAF on scope_alloc ud!) */
+    iui_scope_dispose(ctx, sub_scope);
+    CHECK(!iui_ctx_has_active_frame_cbs(ctx),
+          "shader: scope disposal auto-cancels owned frame subscriptions");
+    iui_ctx_tick_frames(ctx, 600.0); /* Must not touch freed `sud` under ASan! */
+
+    /* 5. Unregister invalidates generational handle */
+    iui_shader_unregister(ctx, s1);
+    CHECK(!iui_shader_is_alive(ctx, s1) && iui_shader_get_desc(ctx, s1) == NULL,
+          "shader: unregister invalidates handle");
+
+    iui_render_plan_free(&plan);
+    iui_ctx_destroy(ctx);
+}
+
 int main(void) {
     test_scene_generational_soa();
     test_signals_memos_scopes_context();
@@ -2092,6 +2232,7 @@ int main(void) {
     test_reg_live_font_zoom_layout_cache();
     test_m12_hot_cold_reserve_and_recycling();
     test_focus_architecture_overhaul();
+    test_custom_shader_canvas_and_frame_pacing();
 
     printf("test_m1_core: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;

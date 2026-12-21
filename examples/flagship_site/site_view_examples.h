@@ -2,6 +2,7 @@
 #define IGNITE_FLAGSHIP_SITE_VIEW_EXAMPLES_H
 
 #include "site_state.h"
+#include "site_music_viz.h"
 
 /* ==================== Section 3b: Authentic Full-Bleed Desktop App Slices ====================
  * 100% pure ISO C11 — ZERO OS/POSIX headers, ZERO #ifdef __wasm__ UI divergence.
@@ -1324,14 +1325,6 @@ static iui_rgba_t ex_swamp_track_secondary(const iui_theme_t *th, int32_t ti) {
     }
 }
 
-static float ex_swamp_spectrum_bar(int32_t track_idx, uint32_t bar_idx, float phase) {
-    float x   = (float)bar_idx / (float)(EX_SWAMP_VIZ_BARS - 1u);
-    float env = 0.88f - 0.56f * x * x + 0.16f * sinf(x * 3.1415926f);
-    float w1  = 0.50f + 0.30f * sinf((float)bar_idx * 0.42f + (float)track_idx * 1.3f + phase * 2.4f);
-    float w2  = 0.18f * cosf((float)bar_idx * 0.95f - phase * 3.1f + (float)track_idx * 0.7f);
-    return iui_clampf(0.14f + (w1 + w2) * env, 0.10f, 0.96f);
-}
-
 static void ex_swamp_compute_title(iui_ctx_t *ctx, iui_str_buf_t *out, void *ud) {
     site_app_t *app = (site_app_t *)ud;
     int32_t ti = iui_sig_get_i32(ctx, app->ex_swamp_track);
@@ -1378,8 +1371,8 @@ static void ex_swamp_compute_vol_txt(iui_ctx_t *ctx, iui_str_buf_t *out, void *u
 static void ex_swamp_compute_viz_txt(iui_ctx_t *ctx, iui_str_buf_t *out, void *ud) {
     site_app_t *app = (site_app_t *)ud;
     int32_t m = iui_sig_get_i32(ctx, app->ex_swamp_viz_mode);
-    static const char *const k_vnames[3] = { "Bars", "Wave", "Mirror" };
-    iui_str_buf_set_cstr(out, (m >= 0 && m < 3) ? k_vnames[m] : "Bars");
+    static const char *const k_vnames[4] = { "Spectrum", "Waveform", "Radial", "Off" };
+    iui_str_buf_set_cstr(out, (m >= 0 && m < 4) ? k_vnames[m] : "Spectrum");
 }
 
 static void ex_swamp_compute_sleep_txt(iui_ctx_t *ctx, iui_str_buf_t *out, void *ud) {
@@ -1403,49 +1396,10 @@ static void ex_swamp_select_track(iui_ctx_t *ctx, site_app_t *app, int32_t next_
     }
 }
 
-static void ex_swamp_on_timer(iui_ctx_t *ctx, void *ud) {
-    site_app_t *app = (site_app_t *)ud;
-    if (!app || !iui_sig_get_bool(ctx, app->ex_swamp_playing)) {
-        ex_cancel_timer(ctx, &app->ex_swamp_timer);
-        return;
-    }
-    int32_t ti = iui_sig_get_i32(ctx, app->ex_swamp_track);
-    if (ti < 0 || (uint32_t)ti >= EX_SWAMP_TRACK_COUNT) ti = 0;
-    float dur = k_swamp_tracks[ti].dur_sec;
-    float pos = iui_sig_get_f32(ctx, app->ex_swamp_pos_sec) + 0.16f;
-    float ph  = iui_sig_get_f32(ctx, app->ex_swamp_anim_phase) + 0.22f;
-    if (pos >= dur) {
-        if (iui_sig_get_bool(ctx, app->ex_swamp_repeat)) {
-            IUI_BATCH(ctx) {
-                iui_sig_set_f32(ctx, app->ex_swamp_pos_sec, 0.0f);
-                iui_sig_set_f32(ctx, app->ex_swamp_anim_phase, ph);
-            }
-        } else {
-            int32_t nxt = iui_sig_get_bool(ctx, app->ex_swamp_shuffle)
-                ? (ti + 2) % (int32_t)EX_SWAMP_TRACK_COUNT
-                : (ti + 1) % (int32_t)EX_SWAMP_TRACK_COUNT;
-            ex_swamp_select_track(ctx, app, nxt);
-            iui_sig_set_f32(ctx, app->ex_swamp_anim_phase, ph);
-        }
-    } else {
-        IUI_BATCH(ctx) {
-            iui_sig_set_f32(ctx, app->ex_swamp_pos_sec, pos);
-            iui_sig_set_f32(ctx, app->ex_swamp_anim_phase, ph);
-        }
-    }
-}
-
 static void ex_swamp_on_play_toggle(iui_ev_t *ev, void *ud) {
     site_app_t *app = (site_app_t *)ud;
     bool next = !iui_sig_get_bool(ev->ctx, app->ex_swamp_playing);
     iui_sig_set_bool(ev->ctx, app->ex_swamp_playing, next);
-    if (next) {
-        if (iui_timer_is_null(app->ex_swamp_timer)) {
-            app->ex_swamp_timer = iui_timer_every(ev->ctx, 160u, ex_swamp_on_timer, app);
-        }
-    } else {
-        ex_cancel_timer(ev->ctx, &app->ex_swamp_timer);
-    }
 }
 
 static void ex_swamp_on_prev(iui_ev_t *ev, void *ud) {
@@ -1470,10 +1424,10 @@ static void ex_swamp_on_repeat(iui_ev_t *ev, void *ud) {
     iui_sig_set_bool(ev->ctx, app->ex_swamp_repeat, !iui_sig_get_bool(ev->ctx, app->ex_swamp_repeat));
 }
 
-static void ex_swamp_on_cycle_viz(iui_ev_t *ev, void *ud) {
+static void ex_swamp_on_cycle_stage_viz(iui_ev_t *ev, void *ud) {
     site_app_t *app = (site_app_t *)ud;
     int32_t cur = iui_sig_get_i32(ev->ctx, app->ex_swamp_viz_mode);
-    iui_sig_set_i32(ev->ctx, app->ex_swamp_viz_mode, (cur + 1) % 3);
+    iui_sig_set_i32(ev->ctx, app->ex_swamp_viz_mode, (cur >= 3) ? 0 : ((cur + 1) % 3));
 }
 
 static void ex_swamp_on_toggle_coverflow(iui_ev_t *ev, void *ud) {
@@ -1714,24 +1668,122 @@ static void ex_swamp_scrub_key(iui_ev_t *ev, void *ud) {
 }
 
 typedef struct {
-    site_app_t *app;
-    iui_node_t  canvas;
-    iui_node_t  viz_bars[EX_SWAMP_VIZ_BARS];
-    iui_node_t  viz_wave_vec;
-    iui_node_t  art_box, art_l0, art_l1, art_l2;
-    iui_node_t  disc_btns[EX_SWAMP_TRACK_COUNT];
-    iui_node_t  disc_l0[EX_SWAMP_TRACK_COUNT];
-    iui_node_t  disc_l1[EX_SWAMP_TRACK_COUNT];
-    iui_node_t  disc_l2[EX_SWAMP_TRACK_COUNT];
-    iui_node_t  seek_fill, seek_thumb;
-    iui_node_t  vol_fill, vol_thumb, speaker_vec;
-    iui_node_t  play_btn, play_glyph;
-    iui_node_t  shuffle_btn, prev_btn, next_btn, repeat_btn, like_btn, dislike_btn;
-    iui_node_t  viz_btn, cf_btn, quick_btn;
-    iui_node_t  codec_pill, codec_txt, offline_pill, offline_txt;
-    iui_node_t  dock_btns[5];
-    iui_node_t  dock_txts[5];
+    site_app_t     *app;
+    iui_node_t      canvas;
+    iui_shader_t    viz_shader;
+    site_viz_sim_t  sim;
+    int32_t         last_sim_track;
+    float           play_pos_sec;
+    int             last_disp_sec;
+    iui_node_t      ambient_shader;
+    iui_node_t      cd_stage;
+    iui_node_t      showcase_stage;
+    iui_node_t      showcase_shader;
+    iui_node_t      radial_disc, radial_l0, radial_l1, radial_l2;
+    iui_node_t      art_box, art_l0, art_l1, art_l2;
+    iui_node_t      disc_btns[EX_SWAMP_TRACK_COUNT];
+    iui_node_t      disc_l0[EX_SWAMP_TRACK_COUNT];
+    iui_node_t      disc_l1[EX_SWAMP_TRACK_COUNT];
+    iui_node_t      disc_l2[EX_SWAMP_TRACK_COUNT];
+    iui_node_t      seek_fill, seek_thumb;
+    iui_node_t      vol_fill, vol_thumb, speaker_vec;
+    iui_node_t      play_btn, play_glyph;
+    iui_node_t      shuffle_btn, prev_btn, next_btn, repeat_btn, like_btn, dislike_btn;
+    iui_node_t      cf_btn, quick_btn;
+    iui_node_t      codec_pill, codec_txt, offline_pill, offline_txt;
+    iui_node_t      dock_btns[5];
+    iui_node_t      dock_txts[5];
 } ex_swamp_rt_t;
+
+static void ex_swamp_push_shader_uniforms(iui_ctx_t *ctx, ex_swamp_rt_t *rt,
+                                          int32_t ti, int32_t vmode, int32_t stage_mode) {
+    const iui_theme_t *th = iui_ctx_theme(ctx);
+    if (!th || !rt) return;
+    iui_rgba_t acc = ex_swamp_track_accent(th, ti);
+    bool viz_on = (vmode >= 0 && vmode < 3);
+    int  mode_eff = viz_on ? vmode : 0;
+
+    if (iui_node_is_alive(ctx, rt->ambient_shader)) {
+        float amb_alpha = (stage_mode == 1)
+                        ? (th->is_dark ? 0.14f : 0.08f)
+                        : (th->is_dark ? 0.36f : 0.24f);
+        float p[IUI_SHADER_MAX_PARAMS];
+        site_viz_pack_params(&rt->sim, mode_eff, false, 0.42f, 1.0f,
+                             true, acc, amb_alpha, 0.20f, p);
+        iui_shader_canvas_set_params(ctx, rt->ambient_shader, p, IUI_SHADER_MAX_PARAMS);
+        iui_node_set_opacity(ctx, rt->ambient_shader, viz_on ? 1.0f : 0.0f);
+    }
+
+    if (iui_node_is_alive(ctx, rt->showcase_shader)) {
+        float p[IUI_SHADER_MAX_PARAMS];
+        site_viz_pack_params(&rt->sim, mode_eff, true, 0.50f, 1.0f,
+                             true, acc, viz_on ? 0.96f : 0.16f, 0.24f, p);
+        iui_shader_canvas_set_params(ctx, rt->showcase_shader, p, IUI_SHADER_MAX_PARAMS);
+    }
+
+    if (stage_mode == 1 && vmode == 2 && iui_node_is_alive(ctx, rt->radial_disc)) {
+        iui_style_t st = *iui_node_get_style(ctx, rt->radial_disc);
+        st.has_transform     = true;
+        st.transform         = iui_affine_identity();
+        st.transform.rot_rad = rt->sim.radial_angle * 0.55f;
+        iui_node_set_style(ctx, rt->radial_disc, &st);
+    }
+}
+
+static void ex_swamp_on_frame(iui_ctx_t *ctx, double now_ms, double dt_sec, void *ud) {
+    (void)now_ms;
+    ex_swamp_rt_t *rt = (ex_swamp_rt_t *)ud;
+    if (!rt || !rt->app) return;
+    site_app_t *app = rt->app;
+    if (!iui_sig_get_bool(ctx, app->ex_swamp_playing)) return;
+
+    int32_t ti = iui_sig_get_i32(ctx, app->ex_swamp_track);
+    if (ti < 0 || (uint32_t)ti >= EX_SWAMP_TRACK_COUNT) ti = 0;
+    int32_t vmode      = iui_sig_get_i32(ctx, app->ex_swamp_viz_mode);
+    int32_t stage_mode = iui_sig_get_i32(ctx, app->ex_swamp_stage_mode);
+
+    /* Advance Swampbox dt-normalized GPU visualizer physics (0 layout passes!) */
+    site_viz_step(&rt->sim, dt_sec, ti, 1.0f, 1.0f);
+    ex_swamp_push_shader_uniforms(ctx, rt, ti, vmode, stage_mode);
+
+    /* Smooth paint-only playback scrub progression (layout_passes_delta == 0!) */
+    float dur = k_swamp_tracks[ti].dur_sec;
+    rt->play_pos_sec += (float)dt_sec;
+    if (rt->play_pos_sec >= dur) {
+        if (iui_sig_get_bool(ctx, app->ex_swamp_repeat)) {
+            rt->play_pos_sec = 0.0f;
+            rt->last_disp_sec = -1;
+            iui_sig_set_f32(ctx, app->ex_swamp_pos_sec, 0.0f);
+        } else {
+            int32_t nxt = iui_sig_get_bool(ctx, app->ex_swamp_shuffle)
+                ? (ti + 2) % (int32_t)EX_SWAMP_TRACK_COUNT
+                : (ti + 1) % (int32_t)EX_SWAMP_TRACK_COUNT;
+            ex_swamp_select_track(ctx, app, nxt);
+            rt->play_pos_sec  = (nxt == 0) ? 114.0f : 32.0f;
+            rt->last_disp_sec = (int)rt->play_pos_sec;
+        }
+        return;
+    }
+
+    float sfrac = iui_clampf(dur > 0.0f ? rt->play_pos_sec / dur : 0.0f, 0.0f, 1.0f);
+    const iui_theme_t  *th  = iui_ctx_theme(ctx);
+    const iui_tokens_t *tok = iui_ctx_tokens(ctx);
+    if (th && tok) {
+        iui_rgba_t bar_col = iui_wcag_adapt_fg(ex_swamp_track_accent(th, ti), tok->surface_base, th, 3.2f);
+        ex_mc_set_bar_paint(ctx, rt->seek_fill, sfrac, bar_col);
+        if (iui_node_is_alive(ctx, rt->seek_thumb)) {
+            iui_style_t st = *iui_node_get_style(ctx, rt->seek_thumb);
+            st.use_paint_slide = true;
+            st.paint_slide_x   = sfrac;
+            iui_node_set_style(ctx, rt->seek_thumb, &st);
+        }
+    }
+    int disp_sec = (int)rt->play_pos_sec;
+    if (disp_sec != rt->last_disp_sec) {
+        rt->last_disp_sec = disp_sec;
+        iui_sig_set_f32(ctx, app->ex_swamp_pos_sec, rt->play_pos_sec);
+    }
+}
 
 static void ex_swamp_on_root_key(iui_ev_t *ev, void *ud) {
     ex_swamp_rt_t *rt = (ex_swamp_rt_t *)ud;
@@ -1765,9 +1817,18 @@ static void ex_swamp_sync_effect(iui_ctx_t *ctx, void *ud) {
     bool    rep    = iui_sig_get_bool(ctx, app->ex_swamp_repeat);
     int32_t liked  = iui_sig_get_i32(ctx, app->ex_swamp_liked);
     int32_t vmode  = iui_sig_get_i32(ctx, app->ex_swamp_viz_mode);
+    int32_t smode  = iui_sig_get_i32(ctx, app->ex_swamp_stage_mode);
     bool    cf     = iui_sig_get_bool(ctx, app->ex_swamp_coverflow);
     int32_t drw    = iui_sig_get_i32(ctx, app->ex_swamp_drawer);
-    float   phase  = iui_sig_get_f32(ctx, app->ex_swamp_anim_phase);
+
+    if (fabsf(pos - rt->play_pos_sec) > 0.75f || !play) {
+        rt->play_pos_sec  = pos;
+        rt->last_disp_sec = (int)pos;
+    }
+    if (!play && ti != rt->last_sim_track) {
+        rt->last_sim_track = ti;
+        site_viz_init_frozen_pose(&rt->sim, ti, 1.0f);
+    }
 
     const iui_theme_t  *th  = iui_ctx_theme(ctx);
     const iui_tokens_t *tok = iui_ctx_tokens(ctx);
@@ -1792,51 +1853,36 @@ static void ex_swamp_sync_effect(iui_ctx_t *ctx, void *ud) {
         iui_node_set_style(ctx, rt->canvas, &st);
     }
 
-    /* 2. Full-width edge-to-edge translucent spectrum visualizer (Bars / Wave / Mirror) */
-    bool show_bars = (vmode != 1);
-    for (uint32_t b = 0u; b < EX_SWAMP_VIZ_BARS; b++) {
-        if (!iui_node_is_alive(ctx, rt->viz_bars[b])) continue;
-        float t   = (float)b / (float)(EX_SWAMP_VIZ_BARS - 1u);
-        uint32_t bi = (vmode == 2)
-            ? (b < EX_SWAMP_VIZ_BARS / 2u ? (EX_SWAMP_VIZ_BARS / 2u - 1u - b) : (b - EX_SWAMP_VIZ_BARS / 2u)) * 2u
-            : b;
-        float amp = ex_swamp_spectrum_bar(ti, bi % EX_SWAMP_VIZ_BARS, phase);
-        iui_rgba_t col = iui_rgba_mix(acc, sec, t);
-        iui_style_t st = *iui_node_get_style(ctx, rt->viz_bars[b]);
-        st.bg_kind           = IUI_BG_SOLID;
-        st.bg_tok            = IUI_TOK_NONE;
-        st.bg_color          = iui_rgba_a(col, th->is_dark ? 0.24f : 0.14f);
-        st.border_tok        = IUI_TOK_NONE;
-        st.border_color      = iui_rgba_a(col, th->is_dark ? 0.16f : 0.12f);
-        st.border_w          = 1.0f;
-        st.opacity           = show_bars ? 1.0f : 0.0f;
-        st.use_paint_frac    = true;
-        st.paint_from_bottom = true;
-        st.paint_w_frac      = 1.0f;
-        st.paint_h_frac      = amp;
-        iui_node_set_style(ctx, rt->viz_bars[b], &st);
+    /* 2. Real Custom GPU Audio Visualizer (Ambient Backdrop + Showcase Stage + Radial Disc) */
+    if (iui_node_is_alive(ctx, rt->cd_stage)) {
+        iui_layout_in_t li = *iui_node_get_layout(ctx, rt->cd_stage);
+        iui_display_t want = (smode == 0) ? IUI_DISPLAY_FLEX : IUI_DISPLAY_NONE;
+        if (li.display != want) { li.display = want; iui_node_set_layout(ctx, rt->cd_stage, &li); }
     }
-    if (iui_node_is_alive(ctx, rt->viz_wave_vec)) {
-        iui_path_t p;
-        iui_path_init(&p, iui_alloc_default());
-        if (vmode == 1) {
-            iui_path_move_to(&p, 0.0f, 100.0f);
-            for (uint32_t s = 0u; s <= 48u; s++) {
-                float u = (float)s / 48.0f;
-                float x = u * 400.0f;
-                float y = 78.0f - (36.0f * (1.0f - 0.5f * u) *
-                          (0.55f + 0.45f * sinf(u * 12.0f + phase * 2.2f + (float)ti)));
-                iui_path_line_to(&p, x, y);
-            }
-            iui_path_line_to(&p, 400.0f, 100.0f);
-            iui_path_close(&p);
-        }
-        iui_node_set_vector(ctx, rt->viz_wave_vec, p.cmds, p.count,
-                            iui_rgba_a(acc, th->is_dark ? 0.24f : 0.16f),
-                            iui_rgba_a(sec, th->is_dark ? 0.55f : 0.42f), 2.0f);
-        iui_node_set_vector_viewbox(ctx, rt->viz_wave_vec, 400.0f, 100.0f);
-        iui_path_free(&p);
+    if (iui_node_is_alive(ctx, rt->showcase_stage)) {
+        iui_layout_in_t li = *iui_node_get_layout(ctx, rt->showcase_stage);
+        iui_display_t want = (smode == 1) ? IUI_DISPLAY_FLEX : IUI_DISPLAY_NONE;
+        if (li.display != want) { li.display = want; iui_node_set_layout(ctx, rt->showcase_stage, &li); }
     }
+    if (iui_node_is_alive(ctx, rt->radial_disc)) {
+        bool show_rad = (smode == 1 && vmode == 2);
+        iui_layout_in_t li = *iui_node_get_layout(ctx, rt->radial_disc);
+        iui_display_t want = show_rad ? IUI_DISPLAY_FLEX : IUI_DISPLAY_NONE;
+        if (li.display != want) { li.display = want; iui_node_set_layout(ctx, rt->radial_disc, &li); }
+        iui_style_t st = *iui_node_get_style(ctx, rt->radial_disc);
+        st.bg_kind         = IUI_BG_LINEAR_GRAD;
+        st.grad_angle_deg  = 135.0f;
+        st.grad_stop_count = 3u;
+        st.grad_stops[0]   = (iui_grad_stop_t){ iui_rgba_mix(th->bg_card, acc, 0.58f), 0.0f };
+        st.grad_stops[1]   = (iui_grad_stop_t){ iui_rgba_mix(th->bg_dark, sec, 0.36f), 0.58f };
+        st.grad_stops[2]   = (iui_grad_stop_t){ th->bg, 1.0f };
+        st.border_tok      = IUI_TOK_NONE;
+        st.border_color    = iui_rgba_a(tok->fg_primary, th->is_dark ? 0.32f : 0.24f);
+        st.border_w        = 1.5f;
+        iui_node_set_style(ctx, rt->radial_disc, &st);
+        ex_swamp_draw_art_layers(ctx, ti, rt->radial_l0, rt->radial_l1, rt->radial_l2, th);
+    }
+    ex_swamp_push_shader_uniforms(ctx, rt, ti, vmode, smode);
 
     /* 3. Main Floating Album Cover Art & 5-Disc CD Wheel / Cover Flow */
     if (iui_node_is_alive(ctx, rt->art_box)) {
@@ -1965,7 +2011,6 @@ static void ex_swamp_sync_effect(iui_ctx_t *ctx, void *ud) {
     ex_mc_style_chrome_pill(ctx, rt->repeat_btn,  IUI_NODE_NULL, th, tok, acc, rep);
     ex_mc_style_chrome_pill(ctx, rt->like_btn,    IUI_NODE_NULL, th, tok, acc, liked == 1);
     ex_mc_style_chrome_pill(ctx, rt->dislike_btn, IUI_NODE_NULL, th, tok, th->crimson, liked == -1);
-    ex_mc_style_chrome_pill(ctx, rt->viz_btn,     IUI_NODE_NULL, th, tok, acc, true);
     ex_mc_style_chrome_pill(ctx, rt->cf_btn,      IUI_NODE_NULL, th, tok, acc, cf);
     ex_mc_style_chrome_pill(ctx, rt->quick_btn,   IUI_NODE_NULL, th, tok, acc, false);
 
@@ -2302,7 +2347,12 @@ static void ex_mount_swampbox(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
 
     ex_swamp_rt_t *rt = (ex_swamp_rt_t *)iui_scope_calloc(ctx, 1u, sizeof(ex_swamp_rt_t));
     if (!rt) return;
-    rt->app = app;
+    rt->app            = app;
+    rt->viz_shader     = site_music_viz_register(ctx);
+    rt->last_sim_track = iui_sig_get_i32(ctx, app->ex_swamp_track);
+    rt->play_pos_sec   = iui_sig_get_f32(ctx, app->ex_swamp_pos_sec);
+    rt->last_disp_sec  = (int)rt->play_pos_sec;
+    site_viz_init_frozen_pose(&rt->sim, rt->last_sim_track, 1.0f);
 
     IUI_MOUNT(ctx, parent) {
         /* Full-Bleed Atmospheric Swampbox Canvas (zero outer Bootstrap card!) */
@@ -2315,34 +2365,22 @@ static void ex_mount_swampbox(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
             rt->canvas = iui_builder_parent(ctx);
             iui_node_on(ctx, iui_win_root(ctx, app->win), IUI_EV_KEY_DOWN, true, ex_swamp_on_root_key, rt);
 
-            /* ── Layer 1: Full-Width Edge-to-Edge Translucent Spectrum Visualizer Backdrop ── */
-            {
-                iui_node_t viz_layer = iui_build_box(ctx, &(iui_box_t){
-                    .layout = { .dir = IUI_DIR_ROW, .align_y = IUI_END, .gap = iui_rem(0.22f),
-                                .pad = iui_pad_xy_rem(0.35f, 0.0f),
-                                .w = iui_pct(100.0f), .h = iui_pct(54.0f) },
-                });
-                iui_layout_in_t vli = *iui_node_get_layout(ctx, viz_layer);
-                vli.pos     = IUI_POS_ABSOLUTE;
-                vli.inset_x = iui_px(0.0f);
-                vli.inset_y = iui_pct(46.0f);
-                iui_node_set_layout(ctx, viz_layer, &vli);
-                iui_node_set_pointer_events(ctx, viz_layer, IUI_PE_NONE);
+            /* ── Layer 1: Full-Bleed GPU Ambient Audio Visualizer (IUI_SHADER_CANVAS, 0% idle when paused) ── */
+            rt->ambient_shader = IUI_SHADER_CANVAS(&(iui_shader_canvas_spec_t){
+                .shader      = rt->viz_shader,
+                .position    = IUI_POS_ABSOLUTE,
+                .inset_left  = iui_px(0.0f),
+                .inset_top   = iui_px(0.0f),
+                .w           = iui_pct(100.0f),
+                .h           = iui_pct(100.0f),
+                .z_index     = 0,
+                .animate_sig = app->ex_swamp_playing,
+                .on_frame    = ex_swamp_on_frame,
+                .on_frame_ud = rt,
+                .decorative  = true,
+            });
 
-                IUI_INTO(viz_layer) {
-                    for (uint32_t b = 0u; b < EX_SWAMP_VIZ_BARS; b++) {
-                        iui_node_t bar = iui_build_box(ctx, &(iui_box_t){
-                            .layout = { .w = iui_grow(1.0f), .h = iui_pct(100.0f) },
-                            .style  = { .bg_tok = IUI_TOK_ACCENT, .radius_rem = 0.55f },
-                        });
-                        iui_node_set_pointer_events(ctx, bar, IUI_PE_NONE);
-                        rt->viz_bars[b] = bar;
-                    }
-                    rt->viz_wave_vec = ex_mc_add_abs_vec(ctx, viz_layer);
-                }
-            }
-
-            /* ── Layer 2a: Ultra-Slim Pinned Top Bar ── */
+            /* ── Layer 2a: Ultra-Slim Pinned Top Bar (Stage Switcher + GPU Visualizer Mode Selector) ── */
             IUI_ROW(&(iui_row_t){
                 .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER,
                 .w = iui_pct(100.0f), .wrap = true, .gap = iui_rem(0.45f),
@@ -2363,9 +2401,6 @@ static void ex_mount_swampbox(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                     });
                 }
                 IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.38f), .align_y = IUI_CENTER }) {
-                    rt->viz_btn   = ex_swamp_round_icon_btn(ctx, app, IUI_ICON_SLIDERS,
-                                                            "Cycle visualizer mode (Bars, Wave, Mirror)",
-                                                            ex_swamp_on_cycle_viz);
                     rt->cf_btn    = ex_swamp_round_icon_btn(ctx, app, IUI_ICON_LAYERS,
                                                             "Toggle CD Wheel and Cover Flow view",
                                                             ex_swamp_on_toggle_coverflow);
@@ -2375,7 +2410,7 @@ static void ex_mount_swampbox(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                 }
             }
 
-            /* ── Layer 2b: Scrollable Centered Hero Stage (Art, CD Wheel, Scrubber, Transport, Volume) ── */
+            /* ── Layer 2b: Scrollable Centered Hero Stage (Controls, CD Wheel OR GPU Visualizer, Transport) ── */
             IUI_SCROLL(&(iui_scroll_t){
                 .scroll_y = true, .fill = true,
                 .pad = compact ? iui_pad_xy_rem(0.65f, 0.25f) : iui_pad_xy_rem(1.25f, 0.35f),
@@ -2391,49 +2426,111 @@ static void ex_mount_swampbox(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                                     .w = iui_pct(100.0f), .max_w = iui_rem(38.0f),
                                     .pad = iui_pad_xy_rem(0.20f, compact ? 0.20f : 0.55f) },
                     }) {
-                        /* Floating Rounded Album Cover Art */
-                        float art_rem = compact ? 8.2f : 10.8f;
+                        /* Stage & GPU Visualizer Mode Controls (compact-safe inside scrollable hero) */
+                        IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.45f), .align_x = IUI_CENTER, .align_y = IUI_CENTER, .wrap = true }) {
+                            static const char *const k_stage_lbls[2]   = { "CD Wheel", "Visualizer" };
+                            static const char *const k_viz_wide[4]     = { "Spectrum", "Waveform", "Radial", "Off" };
+                            static const char *const k_viz_compact[4]  = { "Spec", "Wave", "Radial", "Off" };
+                            IUI_SEGMENTED(&(iui_segmented_t){
+                                .labels = k_stage_lbls, .count = 2u, .active = app->ex_swamp_stage_mode,
+                                .a11y_label = "Switch player stage between CD Wheel and GPU Visualizer",
+                            });
+                            IUI_SEGMENTED(&(iui_segmented_t){
+                                .labels = compact ? k_viz_compact : k_viz_wide,
+                                .count = 4u, .active = app->ex_swamp_viz_mode,
+                                .a11y_label = "Select GPU visualizer mode (Spectrum, Waveform, Radial, Off)",
+                            });
+                        }
+                        /* Stage Option A: Bespoke Album Cover Art + 5-Disc CD Wheel */
                         IUI_BOX(&(iui_box_t){
-                            .layout = { .w = iui_rem(art_rem), .h = iui_rem(art_rem), .clip_overflow = true },
-                            .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_BORDER_STRONG,
-                                        .border_w = 1.0f, .radius_rem = 0.85f, .elev = IUI_ELEV_3 },
+                            .layout = { .dir = IUI_DIR_COL, .align_x = IUI_CENTER,
+                                        .gap = iui_rem(compact ? 0.58f : 0.74f),
+                                        .w = iui_pct(100.0f) },
                         }) {
-                            rt->art_box = iui_builder_parent(ctx);
-                            rt->art_l0  = ex_mc_add_abs_vec(ctx, rt->art_box);
-                            rt->art_l1  = ex_mc_add_abs_vec(ctx, rt->art_box);
-                            rt->art_l2  = ex_mc_add_abs_vec(ctx, rt->art_box);
+                            rt->cd_stage = iui_builder_parent(ctx);
+                            float art_rem = compact ? 8.2f : 10.8f;
+                            IUI_BOX(&(iui_box_t){
+                                .layout = { .w = iui_rem(art_rem), .h = iui_rem(art_rem), .clip_overflow = true },
+                                .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_BORDER_STRONG,
+                                            .border_w = 1.0f, .radius_rem = 0.85f, .elev = IUI_ELEV_3 },
+                            }) {
+                                rt->art_box = iui_builder_parent(ctx);
+                                rt->art_l0  = ex_mc_add_abs_vec(ctx, rt->art_box);
+                                rt->art_l1  = ex_mc_add_abs_vec(ctx, rt->art_box);
+                                rt->art_l2  = ex_mc_add_abs_vec(ctx, rt->art_box);
+                            }
+
+                            /* Interactive 5-Disc Rotating CD Wheel / Cover Flow Strip (slot 2 = active center!) */
+                            IUI_ROW(&(iui_row_t){ .gap = iui_rem(compact ? 0.42f : 0.62f),
+                                                  .align_x = IUI_CENTER, .align_y = IUI_CENTER, .wrap = true }) {
+                                static const char *const k_slot_a11y[EX_SWAMP_TRACK_COUNT] = {
+                                    "Select previous-2 disc in CD wheel",
+                                    "Select previous disc in CD wheel",
+                                    "Active center disc in CD wheel",
+                                    "Select next disc in CD wheel",
+                                    "Select next-2 disc in CD wheel",
+                                };
+                                for (uint32_t d = 0u; d < EX_SWAMP_TRACK_COUNT; d++) {
+                                    ex_swamp_idx_ud_t *du = (ex_swamp_idx_ud_t *)iui_scope_alloc(ctx, sizeof(ex_swamp_idx_ud_t));
+                                    if (!du) continue;
+                                    du->app = app;
+                                    du->idx = (int32_t)d;
+                                    float drem = (d == 2u) ? 2.95f : ((d == 1u || d == 3u) ? 2.45f : 2.15f);
+                                    iui_node_t db = iui_build_box(ctx, &(iui_box_t){
+                                        .layout = { .w = iui_rem(drem), .h = iui_rem(drem),
+                                                    .clip_overflow = true, .cursor = IUI_CURSOR_POINTER },
+                                        .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_BORDER_STRONG,
+                                                    .border_w = 1.0f, .radius_rem = 1.50f },
+                                        .role   = IUI_A11Y_ROLE_BUTTON, .a11y_label = k_slot_a11y[d],
+                                    });
+                                    rt->disc_btns[d] = db;
+                                    rt->disc_l0[d]   = ex_mc_add_abs_vec(ctx, db);
+                                    rt->disc_l1[d]   = ex_mc_add_abs_vec(ctx, db);
+                                    rt->disc_l2[d]   = ex_mc_add_abs_vec(ctx, db);
+                                    iui_a11y_set_states(ctx, db, IUI_A11Y_STATE_FOCUSABLE, true);
+                                    iui_node_on(ctx, db, IUI_EV_CLICK,    false, ex_swamp_on_wheel_slot_click, du);
+                                    iui_node_on(ctx, db, IUI_EV_KEY_DOWN, false, ex_swamp_on_wheel_slot_key,   du);
+                                }
+                            }
                         }
 
-                        /* Interactive 5-Disc Rotating CD Wheel / Cover Flow Strip (slot 2 = active center!) */
-                        IUI_ROW(&(iui_row_t){ .gap = iui_rem(compact ? 0.42f : 0.62f),
-                                              .align_x = IUI_CENTER, .align_y = IUI_CENTER, .wrap = true }) {
-                            static const char *const k_slot_a11y[EX_SWAMP_TRACK_COUNT] = {
-                                "Select previous-2 disc in CD wheel",
-                                "Select previous disc in CD wheel",
-                                "Active center disc in CD wheel",
-                                "Select next disc in CD wheel",
-                                "Select next-2 disc in CD wheel",
-                            };
-                            for (uint32_t d = 0u; d < EX_SWAMP_TRACK_COUNT; d++) {
-                                ex_swamp_idx_ud_t *du = (ex_swamp_idx_ud_t *)iui_scope_alloc(ctx, sizeof(ex_swamp_idx_ud_t));
-                                if (!du) continue;
-                                du->app = app;
-                                du->idx = (int32_t)d;
-                                float drem = (d == 2u) ? 2.95f : ((d == 1u || d == 3u) ? 2.45f : 2.15f);
-                                iui_node_t db = iui_build_box(ctx, &(iui_box_t){
-                                    .layout = { .w = iui_rem(drem), .h = iui_rem(drem),
-                                                .clip_overflow = true, .cursor = IUI_CURSOR_POINTER },
-                                    .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_BORDER_STRONG,
-                                                .border_w = 1.0f, .radius_rem = 1.50f },
-                                    .role   = IUI_A11Y_ROLE_BUTTON, .a11y_label = k_slot_a11y[d],
-                                });
-                                rt->disc_btns[d] = db;
-                                rt->disc_l0[d]   = ex_mc_add_abs_vec(ctx, db);
-                                rt->disc_l1[d]   = ex_mc_add_abs_vec(ctx, db);
-                                rt->disc_l2[d]   = ex_mc_add_abs_vec(ctx, db);
-                                iui_a11y_set_states(ctx, db, IUI_A11Y_STATE_FOCUSABLE, true);
-                                iui_node_on(ctx, db, IUI_EV_CLICK,    false, ex_swamp_on_wheel_slot_click, du);
-                                iui_node_on(ctx, db, IUI_EV_KEY_DOWN, false, ex_swamp_on_wheel_slot_key,   du);
+                        /* Stage Option B: Swampbox Showcase GPU Visualizer Stage (click to cycle modes!) */
+                        IUI_BOX(&(iui_box_t){
+                            .layout = { .dir = IUI_DIR_COL, .align_x = IUI_CENTER, .align_y = IUI_CENTER,
+                                        .w = iui_pct(100.0f), .max_w = iui_rem(34.0f),
+                                        .h = iui_rem(compact ? 11.5f : 14.2f),
+                                        .clip_overflow = true },
+                            .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_BORDER_STRONG,
+                                        .border_w = 1.0f, .radius_rem = 0.90f, .elev = IUI_ELEV_2,
+                                        .backdrop_blur = 14.0f },
+                        }) {
+                            rt->showcase_stage = iui_builder_parent(ctx);
+                            rt->showcase_shader = IUI_SHADER_CANVAS(&(iui_shader_canvas_spec_t){
+                                .shader      = rt->viz_shader,
+                                .position    = IUI_POS_ABSOLUTE,
+                                .inset_left  = iui_px(0.0f),
+                                .inset_top   = iui_px(0.0f),
+                                .w           = iui_pct(100.0f),
+                                .h           = iui_pct(100.0f),
+                                .radius_rem  = 0.85f,
+                                .a11y_label  = "Showcase GPU Audio Visualizer (click to cycle Spectrum, Waveform, Radial)",
+                                .on_click    = ex_swamp_on_cycle_stage_viz,
+                                .on_click_ud = app,
+                            });
+
+                            /* Centered spinning circular album art inside Radial Celestial Corona */
+                            float disc_rem = compact ? 4.8f : 6.2f;
+                            IUI_BOX(&(iui_box_t){
+                                .layout = { .w = iui_rem(disc_rem), .h = iui_rem(disc_rem),
+                                            .clip_overflow = true },
+                                .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_BORDER_STRONG,
+                                            .border_w = 1.5f, .radius_rem = disc_rem * 0.5f, .elev = IUI_ELEV_3 },
+                            }) {
+                                rt->radial_disc = iui_builder_parent(ctx);
+                                iui_node_set_pointer_events(ctx, rt->radial_disc, IUI_PE_NONE);
+                                rt->radial_l0 = ex_mc_add_abs_vec(ctx, rt->radial_disc);
+                                rt->radial_l1 = ex_mc_add_abs_vec(ctx, rt->radial_disc);
+                                rt->radial_l2 = ex_mc_add_abs_vec(ctx, rt->radial_disc);
                             }
                         }
 
@@ -2655,6 +2752,7 @@ static void ex_init_state(iui_ctx_t *ctx, site_app_t *app) {
     app->ex_swamp_repeat     = iui_sig_bool(ctx, false);
     app->ex_swamp_liked      = iui_sig_i32(ctx, 1);
     app->ex_swamp_viz_mode   = iui_sig_i32(ctx, 0);
+    app->ex_swamp_stage_mode = iui_sig_i32(ctx, 0);
     app->ex_swamp_coverflow  = iui_sig_bool(ctx, false);
     app->ex_swamp_drawer     = iui_sig_i32(ctx, 0);
     app->ex_swamp_eq_bass    = iui_sig_f32(ctx, 2.0f);
