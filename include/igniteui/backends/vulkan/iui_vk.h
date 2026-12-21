@@ -64,6 +64,7 @@ typedef struct {
 
 typedef struct {
     bool           headless;
+    bool           swap_transfer_src;
     VkSurfaceKHR   surface;
     VkSwapchainKHR swapchain;
     VkFormat       present_fmt;

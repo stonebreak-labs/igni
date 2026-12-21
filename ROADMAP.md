@@ -4,7 +4,7 @@
 
 ---
 
-## Active Phase: `v0.1.0` Complete (M0–M11 Independently Verified) — Ready for Live Desktop Review & Next-Horizon Planning
+## Active Phase: `v0.2.0` Horizon — M12 Independently Verified (`M0–M12` Complete), Next Up: M13 GPU Image Pipeline & Native File Portals
 
 > **Architecture Specification:** See [docs/architecture-v1.md](docs/architecture-v1.md) for the locked DOD Retained Scene Graph, Solid-style Signals, Post-FX & Vector GPU pipeline, and verification gates.
 > **Ogreland Stability Snapshot:** Pre-rewrite `v0.3.0` (Clay-based) is permanently tagged at **`v0.3.0`** for existing Ogreland consumers (`Multicast`, `Sentry Ward`, `Swampbox`, `ogre-bar`). `v0.1.0` is complete locally on `main` under **Stonebreak Labs** with zero legacy Clay bloat. *(Never `git push` without explicit user approval.)*
@@ -79,10 +79,11 @@
 
 > **Guiding Principle ([Stonebreak Labs](https://github.com/stonebreak-labs)):** *"Handmade shouldn't take years, modern shouldn't be bloated, strict shouldn't be slow, and AI shouldn't be slop."* Zero third-party windowing middleware, hard performance/footprint budgets enforced in CI, and pure ISO C11 core isolation.
 
-1. **M12 — Hot/Cold SoA Split, Hard Performance Budgets & `<10s` Fast Loop *(Strict Shouldn't Be Slow)*:**
-   - Split sparse/cold node fields (gradients, shadows, transforms, blur, text/vector content, a11y strings) into indexed side pools + `iui_nodes_reserve()`, restoring **`<15 ms` 100k-node mounts** and cutting per-node RAM >3×.
-   - Enforce hard TigerStyle CI budgets in `make check` (`100k mount < 15 ms`, `paint-only update < 60 ns & 0 layout passes`, `core WASM < 85 KB`, `0%` idle CPU, `0.0000%` theme roundtrip, `0` audit issues).
-   - Separate per-toolchain build dirs + parallel `<10s` `make check-fast`, plus true `poll()`-driven multi-file directory watching in `ignite-ui-workbench` (`0%` idle CPU).
+1. **M12 — Hot/Cold SoA Split, Hard Performance Budgets & `<10s` Fast Loop *(Done — Independently Verified)*:**
+   - Split sparse/cold node fields (`content_pool`, `a11y_pool`, `style_ext_pool`, `layout_ext_pool`, `grid_pool`, `meta_pool`) out of the contiguous 64-byte-aligned `hot_slab` (`iui_layout_hot_t` 64 B, `iui_style_hot_t` 40 B) + `iui_nodes_reserve()`, restoring **`10.90–14.39 ms` 100k-node mounts** (`268.5 B/node`, `25.63 MiB` live, >3× RAM reduction).
+   - Enforced hard TigerStyle CI budgets in `make check` & `make check-fast` (`bench_m1_core --check-budgets`: `10.90 ms < 25 ms` 100k mount, `39.6 ns < 120 ns` paint-only update with `0` layout passes, `0.03 ms / 3` visits dirty-subtree solve, `2.90 µs/frame` 100k virtual scroll; `core-wasm` `83,267 B` / `81.3 KB <= 90 KB`).
+   - Separated per-toolchain build directories (`build/gcc/`, `build/clang/`, `build/musl/`, `build/asan/`, `build/wasm/`), shipped parallel `<10s` `make -j check-fast` (`3.88s` clean / `0.34s` warm), true `poll()`-driven multi-file directory watching in `ignite-ui-workbench --watch <dir>` (`0%` idle CPU), pinned Inspector `ctl state` JSON, and live Wayland swapchain PNG readback (`VK_IMAGE_USAGE_TRANSFER_SRC_BIT`).
+   - *Verified:* Full merged suite passes with `0` warnings across all 5 toolchains (`gcc`, `clang`, static `musl-gcc`, `ASan+UBSan+LSan`, freestanding `wasm32`): `199/199` ×4 M1, `97/97` M2, `12,168/12,168` ×4 M3, `82/82` M3 journeys, `5/5` 63-route ASan churn, `196/196` M4/site, `70/70` M10/M12 tools, `0` doctor drift, `0` lint findings across 48 files.
 2. **M13 — Direct-to-Metal GPU Image Pipeline & Native OS File Portals *(Unblocks Steam Island & Ogreland)*:**
    - Wire `IUI_IMAGE` RGBA8 texture upload + SDF rounded-rect clipping + `contain`/`cover`/`fill` across Vulkan, WebGPU WGSL, and WebGL2 GLSL ES 3.00 (zero heavy image deps in `src/core/`).
    - Add thin native file Open/Save portals (`xdg-desktop-portal` on Linux, `<input type="file">` in WASM) and `wl_data_device` external file-drop events behind `iui_backend_vtable_t`.

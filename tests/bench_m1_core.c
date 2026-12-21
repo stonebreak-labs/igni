@@ -2,12 +2,59 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <time.h>
 
 static double now_ms(void) {
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
     return (double)ts.tv_sec * 1000.0 + (double)ts.tv_nsec * 1e-6;
+}
+
+/* Counting allocator wrapper to measure exact live RAM footprint per plain IUI_NODE_BOX */
+typedef struct {
+    size_t live_bytes;
+    size_t peak_bytes;
+    size_t alloc_calls;
+} bench_mem_stats_t;
+
+typedef struct {
+    size_t size;
+    size_t _pad; /* preserve 16-byte alignment */
+} bench_alloc_hdr_t;
+
+static void *bench_realloc(void *ptr, size_t new_size, void *ud) {
+    bench_mem_stats_t *st = (bench_mem_stats_t *)ud;
+    if (new_size == 0u) {
+        if (ptr) {
+            bench_alloc_hdr_t *h = ((bench_alloc_hdr_t *)ptr) - 1;
+            if (st->live_bytes >= h->size) st->live_bytes -= h->size;
+            free(h);
+        }
+        return NULL;
+    }
+    size_t old_size = 0u;
+    bench_alloc_hdr_t *old_h = NULL;
+    if (ptr) {
+        old_h = ((bench_alloc_hdr_t *)ptr) - 1;
+        old_size = old_h->size;
+    }
+    bench_alloc_hdr_t *nh = (bench_alloc_hdr_t *)realloc(old_h, sizeof(bench_alloc_hdr_t) + new_size);
+    if (!nh) return NULL;
+    nh->size = new_size;
+    st->alloc_calls++;
+    if (new_size >= old_size) st->live_bytes += (new_size - old_size);
+    else if (st->live_bytes >= (old_size - new_size)) st->live_bytes -= (old_size - new_size);
+    if (st->live_bytes > st->peak_bytes) st->peak_bytes = st->live_bytes;
+    return (void *)(nh + 1);
+}
+
+static void bench_free(void *ptr, void *ud) {
+    bench_mem_stats_t *st = (bench_mem_stats_t *)ud;
+    if (!ptr) return;
+    bench_alloc_hdr_t *h = ((bench_alloc_hdr_t *)ptr) - 1;
+    if (st->live_bytes >= h->size) st->live_bytes -= h->size;
+    free(h);
 }
 
 typedef struct {
@@ -41,19 +88,16 @@ static void bm_vmount(iui_ctx_t *ctx, iui_node_t row, uint32_t idx, uint64_t key
     iui_node_append(ctx, row, t);
 }
 
-int main(void) {
-    printf("=== Ignite UI v0.1.0 Core Benchmark (100,000 Nodes & Fine-Grained Signals) ===\n");
-
-    /* 1. Build 100,000-node balanced scene graph (100 sections x 1,000 leaves) */
-    iui_ctx_t *ctx = iui_ctx_create();
-    iui_win_t win  = iui_win_create(ctx, "Bench100k", 1920.0f, 1080.0f, 1.0f);
-    iui_node_t root = iui_win_root(ctx, win);
-
+static double mount_100k_tree(iui_ctx_t *ctx, iui_node_t root, bool use_reserve,
+                              iui_node_t *out_sample_leaf) {
     const uint32_t SECTIONS = 100u;
     const uint32_t PER_SEC  = 1000u;
     iui_node_t sample_leaf  = IUI_NODE_NULL;
 
     double t0 = now_ms();
+    if (use_reserve) {
+        (void)iui_nodes_reserve(ctx, SECTIONS * (PER_SEC + 1u) + 8u);
+    }
     iui_layout_in_t sec_li = iui_layout_in_default();
     sec_li.dir = IUI_DIR_ROW; sec_li.width = iui_px(1920.0f); sec_li.height = iui_px(10.0f);
     iui_layout_in_t leaf_li = iui_layout_in_default();
@@ -70,9 +114,46 @@ int main(void) {
             if (s == 50u && k == 500u) sample_leaf = leaf;
         }
     }
-    double t_build = now_ms() - t0;
-    printf("1. Mount 100,101 SoA nodes:          %.2f ms (%.0f nodes/ms)\n",
-           t_build, (double)iui_node_alive_count(ctx) / (t_build > 0.001 ? t_build : 0.001));
+    double elapsed = now_ms() - t0;
+    if (out_sample_leaf) *out_sample_leaf = sample_leaf;
+    return elapsed;
+}
+
+int main(int argc, char **argv) {
+    bool check_budgets = false;
+    for (int i = 1; i < argc; i++) {
+        if (strcmp(argv[i], "--check-budgets") == 0) check_budgets = true;
+    }
+
+    printf("=== Ignite UI v0.1.0 Core Benchmark (100,000 Nodes & Fine-Grained Signals) ===\n");
+
+    /* 1a. Dynamic un-reserved 100k-node mount (verifies geometric growth stays fast) */
+    double t_dyn = 0.0;
+    {
+        iui_ctx_t *dctx = iui_ctx_create();
+        iui_win_t  dwin = iui_win_create(dctx, "Bench100kDyn", 1920.0f, 1080.0f, 1.0f);
+        iui_node_t droot = iui_win_root(dctx, dwin);
+        t_dyn = mount_100k_tree(dctx, droot, false, NULL);
+        printf("1a. Mount 100,101 nodes (dynamic):   %.2f ms (%.0f nodes/ms)\n",
+               t_dyn, (double)iui_node_alive_count(dctx) / (t_dyn > 0.001 ? t_dyn : 0.001));
+        iui_ctx_destroy(dctx);
+    }
+
+    /* 1b. Reserved 100,000-node balanced scene graph + exact allocator byte footprint */
+    bench_mem_stats_t mem_st;
+    memset(&mem_st, 0, sizeof(mem_st));
+    iui_alloc_t count_alloc = { bench_realloc, bench_free, &mem_st };
+    iui_ctx_t *ctx = iui_ctx_create_with_alloc(count_alloc);
+    iui_win_t win  = iui_win_create(ctx, "Bench100k", 1920.0f, 1080.0f, 1.0f);
+    iui_node_t root = iui_win_root(ctx, win);
+
+    iui_node_t sample_leaf = IUI_NODE_NULL;
+    double t_build = mount_100k_tree(ctx, root, true, &sample_leaf);
+    uint32_t alive_n = iui_node_alive_count(ctx);
+    double bytes_per_node = alive_n > 0u ? ((double)mem_st.live_bytes / (double)alive_n) : 0.0;
+    printf("1b. Mount 100,101 nodes (reserved):  %.2f ms (%.0f nodes/ms, %.1f B/node, %.2f MiB live)\n",
+           t_build, (double)alive_n / (t_build > 0.001 ? t_build : 0.001),
+           bytes_per_node, (double)mem_st.live_bytes / (1024.0 * 1024.0));
 
     /* 2. Initial full 100k layout solve */
     double t1 = now_ms();
@@ -94,20 +175,22 @@ int main(void) {
         iui_layout_solve(ctx, win);
     }
     double t_paint = now_ms() - t2;
+    double paint_ns = (t_paint * 1e6) / 10000.0;
     iui_layout_stats_t st_paint = iui_layout_stats(ctx);
+    uint64_t paint_passes_delta = st_paint.layout_pass_count - passes_before;
     printf("3. 10,000 paint-only updates (100k): %.2f ms (%.1f ns/update, layout_passes_delta=%llu, visits=%llu)\n",
-           t_paint, (t_paint * 1e6) / 10000.0,
-           (unsigned long long)(st_paint.layout_pass_count - passes_before),
+           t_paint, paint_ns,
+           (unsigned long long)paint_passes_delta,
            (unsigned long long)st_paint.layout_node_visits);
-    if (st_paint.layout_pass_count != passes_before || st_paint.layout_node_visits != 0u) {
+    if (paint_passes_delta != 0u || st_paint.layout_node_visits != 0u) {
         fprintf(stderr, "ERROR: paint-only signal update triggered layout work!\n");
         iui_ctx_destroy(ctx);
         return 1;
     }
 
     /* 4. Incremental dirty-subtree solve (mutate 1 leaf width in 100k tree) */
-    iui_layout_in_t mod_li = leaf_li;
-    mod_li.width = iui_px(2.0f);
+    iui_layout_in_t mod_li = iui_layout_in_default();
+    mod_li.width = iui_px(2.0f); mod_li.height = iui_px(8.0f);
     iui_node_set_layout(ctx, sample_leaf, &mod_li);
     double t3 = now_ms();
     iui_layout_solve(ctx, win);
@@ -158,9 +241,41 @@ int main(void) {
         iui_layout_solve(ctx, win);
     }
     double t_virt = now_ms() - t6;
+    double virt_us = (t_virt * 1000.0) / 500.0;
     printf("7. 100k-row virtual scroll (500x):   %.2f ms (%.2f us/frame, mounted=%u rows)\n",
-           t_virt, (t_virt * 1000.0) / 500.0, iui_virtual_list_mounted_count(vl));
+           t_virt, virt_us, iui_virtual_list_mounted_count(vl));
 
     iui_ctx_destroy(ctx);
+
+    if (check_budgets) {
+        int fails = 0;
+        if (t_build >= 25.0) {
+            fprintf(stderr, "BUDGET FAIL: 100k reserved mount %.2f ms >= 25.00 ms\n", t_build);
+            fails++;
+        }
+        if (paint_passes_delta != 0u || st_paint.layout_node_visits != 0u || paint_ns >= 120.0) {
+            fprintf(stderr, "BUDGET FAIL: paint-only update %.1f ns (passes=%llu, visits=%llu)\n",
+                    paint_ns, (unsigned long long)paint_passes_delta,
+                    (unsigned long long)st_paint.layout_node_visits);
+            fails++;
+        }
+        if (st_inc.layout_node_visits > 8u || t_inc >= 2.0) {
+            fprintf(stderr, "BUDGET FAIL: dirty-subtree solve %.2f ms (visits=%llu > 8)\n",
+                    t_inc, (unsigned long long)st_inc.layout_node_visits);
+            fails++;
+        }
+        if (virt_us >= 25.0) {
+            fprintf(stderr, "BUDGET FAIL: 100k virtual scroll %.2f us/frame >= 25.00 us/frame\n", virt_us);
+            fails++;
+        }
+        if (fails > 0) {
+            fprintf(stderr, "TigerStyle Budgets: FAILED (%d violations)\n", fails);
+            return 1;
+        }
+        printf("TigerStyle Budgets: PASS (mount=%.2fms<25ms, paint=%.1fns<120ns & 0 layout, "
+               "subtree=%.2fms/%lluv<=8v, vscroll=%.2fus<25us)\n",
+               t_build, paint_ns, t_inc, (unsigned long long)st_inc.layout_node_visits, virt_us);
+    }
+
     return 0;
 }

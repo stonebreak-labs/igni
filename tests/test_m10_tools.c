@@ -954,6 +954,184 @@ static void test_m11c_playwright_ctl_and_live_workbench(void) {
     unlink(p_before); unlink(p_after); unlink(p_node); unlink(p_full); unlink(p_wb);
 }
 
+/* ==================== 13. M12: Zero-Idle Dir-Watching Workbench & Pinned Inspector State ==================== */
+
+static void test_m12_workbench_dir_watch_and_pinned_state(void) {
+    char dir[128], hdr[256], src[256], so[256], sock[128], bcmd[640];
+    int pid_me = (int)getpid();
+    snprintf(dir,  sizeof(dir),  "/tmp/iui_m12_wb_%d", pid_me);
+    snprintf(hdr,  sizeof(hdr),  "%s/sub_banner.h", dir);
+    snprintf(src,  sizeof(src),  "%s/dir_mod.c", dir);
+    snprintf(so,   sizeof(so),   "%s/dir_mod.so", dir);
+    snprintf(sock, sizeof(sock), "/tmp/iui_m12_wb_%d.sock", pid_me);
+    unlink(sock);
+    (void)mkdir(dir, 0700);
+
+    FILE *hf = fopen(hdr, "wb");
+    if (hf) {
+        fputs("#define M12_BANNER_TEXT \"DirWatch V1\"\n", hf);
+        fclose(hf);
+    }
+    FILE *sf = fopen(src, "wb");
+    if (sf) {
+        fputs("#include <igniteui/igniteui.h>\n"
+              "#include <igniteui/core/iui_workbench.h>\n"
+              "#include \"sub_banner.h\"\n"
+              "static void m_mount(iui_ctx_t *ctx, iui_node_t root, void *st) {\n"
+              "    (void)st;\n"
+              "    IUI_MOUNT(ctx, root) {\n"
+              "        IUI_BOX(&(iui_box_t){ .layout = { .dir = IUI_DIR_COL, .pad = iui_pad_rem(1.0f), .gap = iui_rem(0.5f) } }) {\n"
+              "            IUI_BUTTON(&(iui_btn_t){ .label = M12_BANNER_TEXT, .variant = IUI_BTN_SOLID });\n"
+              "        }\n"
+              "    }\n"
+              "}\n"
+              "static const iui_workbench_module_t k_mod = {\n"
+              "    .abi_version = IGNITE_UI_WORKBENCH_ABI_VERSION,\n"
+              "    .title = \"M12 DirWatch\",\n"
+              "    .state_size = 4u,\n"
+              "    .on_mount = m_mount,\n"
+              "};\n"
+              "const iui_workbench_module_t *iui_workbench_entry(void) { return &k_mod; }\n", sf);
+        fclose(sf);
+    }
+
+    char *cc_av[] = {
+        "gcc", "-std=c11", "-O1", "-fPIC", "-shared",
+        "-Iinclude", "-Iinclude/igniteui/core", src, "-o", so, NULL
+    };
+    proc_res_t ccr = run_exec(cc_av);
+    CHECK(ccr.rc == 0 && file_exists(so), "m12: compiled temporary directory-watched workbench module");
+    proc_free(&ccr);
+
+    snprintf(bcmd, sizeof(bcmd),
+             "gcc -std=c11 -O1 -fPIC -shared -Iinclude -Iinclude/igniteui/core %s -o %s",
+             src, so);
+
+    pid_t pid = fork();
+    if (pid == 0) {
+        prctl(PR_SET_PDEATHSIG, SIGTERM);
+        char *wb_av[] = {
+            "./bin/ignite-ui-workbench",
+            "--headless",
+            "--size", "960x640",
+            "--ctl-sock", sock,
+            "--module", so,
+            "--watch", dir,
+            "--build-cmd", bcmd,
+            NULL
+        };
+        execvp(wb_av[0], wb_av);
+        _exit(127);
+    }
+
+    bool ready = false;
+    for (int i = 0; i < 80; i++) {
+        struct stat st;
+        if (stat(sock, &st) == 0) {
+            char *pv[] = { "./bin/ignite-ui-ctl", "--sock", sock, "ping", NULL };
+            proc_res_t pr = run_exec(pv);
+            if (pr.rc == 0 && pr.out && strstr(pr.out, "\"ok\":true")) ready = true;
+            proc_free(&pr);
+            if (ready) break;
+        }
+        sleep_ms(25);
+    }
+    CHECK(ready, "m12: zero-idle directory-watching workbench came online over --ctl-sock");
+
+    if (ready) {
+        /* 1. Verify initial state: watch_count==1, idle_timers==0 (ZERO 150ms polling timer!), reload_gen==1 */
+        {
+            char *sv[] = { "./bin/ignite-ui-ctl", "--sock", sock, "workbench-status", NULL };
+            proc_res_t sr = run_exec(sv);
+            CHECK(sr.rc == 0 && sr.out && is_valid_json(sr.out) &&
+                  strstr(sr.out, "\"watch_count\":1") != NULL &&
+                  strstr(sr.out, "\"idle_timers\":0") != NULL &&
+                  strstr(sr.out, "\"reload_gen\":1") != NULL,
+                  "m12: workbench reports watch_count=1, idle_timers=0 (0% idle CPU) & reload_gen=1");
+            if (sr.rc != 0 || !sr.out || !strstr(sr.out, "\"idle_timers\":0")) {
+                fprintf(stderr, "m12 initial workbench-status: %s\n", sr.out ? sr.out : "(null)");
+            }
+            proc_free(&sr);
+        }
+        {
+            char *av[] = { "./bin/ignite-ui-ctl", "--sock", sock, "assert-visible", "DirWatch V1", NULL };
+            proc_res_t ar = run_exec(av);
+            CHECK(ar.rc == 0 && ar.out && strstr(ar.out, "\"ok\":true") != NULL,
+                  "m12: initial module renders DirWatch V1");
+            proc_free(&ar);
+        }
+
+        /* 2. Edit ONLY the sibling header sub_banner.h -> OS poll(inotify_fd) must auto-rebuild + reload! */
+        FILE *hf2 = fopen(hdr, "wb");
+        if (hf2) {
+            fputs("#define M12_BANNER_TEXT \"DirWatch V2\"\n", hf2);
+            fclose(hf2);
+        }
+
+        bool reloaded = false;
+        bool zero_idle_after = false;
+        for (int i = 0; i < 60; i++) {
+            struct timespec ts = { 0, 50000000L };
+            nanosleep(&ts, NULL);
+            char *sv[] = { "./bin/ignite-ui-ctl", "--sock", sock, "workbench-status", NULL };
+            proc_res_t sr = run_exec(sv);
+            if (sr.rc == 0 && sr.out && strstr(sr.out, "\"reload_gen\":2") != NULL) {
+                reloaded = true;
+                zero_idle_after = (strstr(sr.out, "\"idle_timers\":0") != NULL);
+                proc_free(&sr);
+                break;
+            }
+            proc_free(&sr);
+        }
+        CHECK(reloaded, "m12: editing sibling .h in watched directory auto-rebuilds & hot-reloads to reload_gen=2");
+        CHECK(zero_idle_after, "m12: workbench returns to idle_timers=0 after debounced hot-reload");
+
+        {
+            char *av[] = { "./bin/ignite-ui-ctl", "--sock", sock, "assert-visible", "DirWatch V2", NULL };
+            proc_res_t ar = run_exec(av);
+            CHECK(ar.rc == 0 && ar.out && strstr(ar.out, "\"ok\":true") != NULL,
+                  "m12: hot-reloaded module renders updated header string DirWatch V2");
+            proc_free(&ar);
+        }
+
+        /* 3. Pin an element with Inspector and verify `state` JSON includes `"pinned":{...}` */
+        {
+            char *iv[] = { "./bin/ignite-ui-ctl", "--sock", sock, "click-label", "Inspector", NULL };
+            proc_res_t ir = run_exec(iv);
+            proc_free(&ir);
+
+            char *pv[] = { "./bin/ignite-ui-ctl", "--sock", sock, "click-label", "DirWatch V2", NULL };
+            proc_res_t pr = run_exec(pv);
+            proc_free(&pr);
+
+            char *stv[] = { "./bin/ignite-ui-ctl", "--sock", sock, "state", NULL };
+            proc_res_t str = run_exec(stv);
+            CHECK(str.rc == 0 && str.out && is_valid_json(str.out) &&
+                  strstr(str.out, "\"pinned\":{\"node\":") != NULL &&
+                  strstr(str.out, "\"kind\":") != NULL &&
+                  strstr(str.out, "\"rect\":[") != NULL &&
+                  strstr(str.out, "\"label\":") != NULL,
+                  "m12: ignite-ui-ctl state JSON includes pinned Inspector summary (node/kind/rect/label)");
+            if (!str.out || !strstr(str.out, "\"pinned\":")) {
+                fprintf(stderr, "m12 state output: %s\n", str.out ? str.out : "(null)");
+            }
+            proc_free(&str);
+        }
+
+        char *qv[] = { "./bin/ignite-ui-ctl", "--sock", sock, "quit", NULL };
+        proc_res_t qr = run_exec(qv);
+        proc_free(&qr);
+    }
+
+    kill(pid, SIGTERM);
+    (void)waitpid(pid, NULL, 0);
+    unlink(sock);
+    unlink(hdr);
+    unlink(src);
+    unlink(so);
+    rmdir(dir);
+}
+
 int main(void) {
     printf("=== Ignite UI v0.1.0 M10 CLI Toolchain & SDK Packaging Suite ===\n");
     test_causal_trace();
@@ -968,6 +1146,7 @@ int main(void) {
     test_verify_and_workbench();
     test_sdk_install();
     test_m11c_playwright_ctl_and_live_workbench();
+    test_m12_workbench_dir_watch_and_pinned_state();
 
     printf("=== M10 Result: %d passed, %d failed ===\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;

@@ -8,6 +8,125 @@
 #define IUI_INVALID_IDX  0xFFFFFFFFu
 #define IUI_OBS_EFFECT   0x80000000u  /* high bit tags observer handle as iui_effect_t vs iui_sig_t memo */
 
+/* ==================== Hot/Cold Split Node Payloads ==================== */
+
+#define IUI_LH_WRAP          (1u << 0)
+#define IUI_LH_FLIP_CLAMP    (1u << 1)
+#define IUI_LH_SCROLL_X      (1u << 2)
+#define IUI_LH_SCROLL_Y      (1u << 3)
+#define IUI_LH_CLIP_OVERFLOW (1u << 4)
+#define IUI_LH_AUTO_GUTTER   (1u << 5)
+
+/* Compact cache-hot layout input (EXACTLY 64 bytes — 1 CPU cache line vs ~984 bytes before!) */
+typedef struct {
+    float       width_val;
+    float       height_val;
+    float       flex_grow;
+    float       flex_shrink;     /* default 1.0f */
+    float       gap_x_val;
+    float       gap_y_val;
+    float       pad_t;
+    float       pad_r;
+    float       pad_b;
+    float       pad_l;
+    uint8_t     width_u;         /* iui_len_unit_t */
+    uint8_t     height_u;        /* iui_len_unit_t */
+    uint8_t     gap_x_u;
+    uint8_t     gap_y_u;
+    uint8_t     pad_t_u;
+    uint8_t     pad_r_u;
+    uint8_t     pad_b_u;
+    uint8_t     pad_l_u;
+    uint8_t     display;         /* iui_display_t */
+    uint8_t     dir;             /* iui_flex_dir_t */
+    uint8_t     justify;         /* iui_align_t */
+    uint8_t     align_items;     /* iui_align_t */
+    uint8_t     align_self;      /* iui_align_t */
+    uint8_t     align_content;   /* iui_align_t */
+    uint8_t     pos;             /* iui_pos_mode_t */
+    uint8_t     flags;           /* IUI_LH_* bitmask */
+    uint8_t     grid_col_start;  /* 0 = auto, 1-based */
+    uint8_t     grid_row_start;  /* 0 = auto, 1-based */
+    uint8_t     grid_col_span;   /* 0 or 1 = 1 */
+    uint8_t     grid_row_span;   /* 0 or 1 = 1 */
+    uint8_t     _pad[4];
+} iui_layout_hot_t;
+
+/* Cold layout extensions (allocated ONLY when margin/min/max/flex_basis/inset/anchor/grid used) */
+typedef struct {
+    iui_len_t   flex_basis;
+    iui_len_t   min_w;
+    iui_len_t   max_w;
+    iui_len_t   min_h;
+    iui_len_t   max_h;
+    iui_edges_t margin;
+    iui_len_t   inset_x;
+    iui_len_t   inset_y;
+    iui_node_t  anchor;
+    float       anchor_offset_px;
+    uint8_t     anchor_side;     /* iui_side_t */
+    uint8_t     anchor_align;    /* iui_align_t */
+    uint32_t    grid_pool_idx;   /* IUI_INVALID_IDX unless grid tracks defined */
+} iui_layout_ext_t;
+
+/* Cold CSS Grid track definition pool (allocated ONLY for grid containers) */
+typedef struct {
+    uint8_t          grid_col_count;
+    uint8_t          grid_row_count;
+    bool             grid_auto_fit;
+    iui_grid_track_t grid_auto_fit_track;
+    iui_grid_track_t grid_cols[IUI_GRID_MAX_TRACKS];
+    iui_grid_track_t grid_rows[IUI_GRID_MAX_TRACKS];
+} iui_grid_data_t;
+
+#define IUI_SH_FOCUS_RING    (1u << 0)
+#define IUI_SH_CUSTOM_RADII  (1u << 1)
+#define IUI_SH_BORDER_COLOR  (1u << 2)
+
+/* Compact cache-hot visual style (40 bytes vs 264 bytes before!) */
+typedef struct {
+    iui_rgba_t  bg_color;
+    float       border_w;
+    float       radius_all;         /* uniform radius when !(flags & IUI_SH_CUSTOM_RADII) */
+    float       opacity;            /* 0..1, default 1.0f */
+    int16_t     z_index;
+    uint8_t     bg_kind;            /* iui_bg_kind_t */
+    uint8_t     bg_tok;             /* iui_color_tok_t */
+    uint8_t     border_tok;         /* iui_color_tok_t */
+    uint8_t     elev;               /* iui_elev_t */
+    uint8_t     pointer_events;     /* iui_pointer_events_t */
+    uint8_t     cursor;             /* iui_cursor_t */
+    uint8_t     flags;              /* IUI_SH_* bitmask */
+    uint8_t     _pad;
+} iui_style_hot_t;
+
+/* Cold extended style pool (gradients, shadows, transforms, blur, paint modulation, custom border/radii) */
+typedef struct {
+    iui_rgba_t      border_color;
+    iui_radii_t     radius;
+    float           grad_angle_deg;
+    uint8_t         grad_stop_count;
+    iui_grad_stop_t grad_stops[4];
+    iui_shadow_t    shadow;
+    bool            has_transform;
+    iui_affine2d_t  transform;
+    float           backdrop_blur_px;
+    bool            use_paint_frac;
+    bool            paint_from_bottom;
+    float           paint_w_frac;
+    float           paint_h_frac;
+    bool            use_paint_slide;
+    float           paint_slide_x;
+    float           paint_slide_y;
+} iui_style_ext_t;
+
+/* Cold optional node metadata (user_id, drag_type, drag_payload — 0 B for plain nodes!) */
+typedef struct {
+    uint64_t user_id;
+    uint64_t drag_type;
+    void    *drag_payload;
+} iui_node_meta_t;
+
 /* ==================== Internal Per-Node Auxiliary Records ==================== */
 
 typedef struct {
@@ -88,7 +207,10 @@ typedef struct {
     uint32_t           free_count;
     uint32_t           free_cap;
 
-    /* Topology SoA */
+    /* Single contiguous 64-byte-aligned backing slab for ALL hot SoA arrays (1 alloc vs 27!) */
+    void              *hot_slab;
+
+    /* Topology SoA (sub-slices of hot_slab) */
     uint32_t          *parent;
     uint32_t          *first_child;
     uint32_t          *last_child;
@@ -98,25 +220,72 @@ typedef struct {
     iui_scope_t       *scope;
     uint32_t          *scope_prev;
     uint32_t          *scope_next;
-    iui_scope_t       *owned_scope; /* optional scope destroyed when node is destroyed */
+    iui_scope_t       *owned_scope;
     uint16_t          *generation;
+    uint16_t          *window_idx; /* 0xFFFFu = invalid */
     uint8_t           *alive;
     uint8_t           *dirty;
-    uint32_t          *window_idx;
-    iui_node_kind_t   *kind;
-    uint64_t          *user_id;
-
-    /* Layout / Style / Content / A11y / Event SoA */
-    iui_layout_in_t   *layout_in;
-    iui_layout_out_t  *layout_out;
-    iui_style_t       *style;
-    iui_node_content_t *content;
-    iui_node_a11y_t   *a11y;
-    uint32_t          *ev_head;
+    uint8_t           *kind;       /* iui_node_kind_t */
     uint8_t           *draggable;
-    uint64_t          *drag_type;
-    void             **drag_payload;
+
+    /* Hot Layout / Style SoA (sub-slices of hot_slab) */
+    iui_layout_hot_t  *layout_hot;
+    iui_layout_out_t  *layout_out;
+    iui_style_hot_t   *style_hot;
+
+    /* Sparse Cold Side-Pool Indices (IUI_INVALID_IDX = unallocated; sub-slices of hot_slab) */
+    uint32_t          *ev_head;
+    uint32_t          *content_idx;
+    uint32_t          *a11y_idx;
+    uint32_t          *style_ext_idx;
+    uint32_t          *layout_ext_idx;
+    uint32_t          *meta_idx;
+
+    /* Cold Side Pools with Free-Lists (reclaimed on node destroy -> 0 leaks) */
+    iui_node_content_t *content_pool;
+    uint32_t            content_count;
+    uint32_t            content_cap;
+    uint32_t           *content_free;
+    uint32_t            content_free_count;
+    uint32_t            content_free_cap;
+
+    iui_node_a11y_t    *a11y_pool;
+    uint32_t            a11y_count;
+    uint32_t            a11y_cap;
+    uint32_t           *a11y_free;
+    uint32_t            a11y_free_count;
+    uint32_t            a11y_free_cap;
+
+    iui_style_ext_t    *style_ext_pool;
+    uint32_t            style_ext_count;
+    uint32_t            style_ext_cap;
+    uint32_t           *style_ext_free;
+    uint32_t            style_ext_free_count;
+    uint32_t            style_ext_free_cap;
+
+    iui_layout_ext_t   *layout_ext_pool;
+    uint32_t            layout_ext_count;
+    uint32_t            layout_ext_cap;
+    uint32_t           *layout_ext_free;
+    uint32_t            layout_ext_free_count;
+    uint32_t            layout_ext_free_cap;
+
+    iui_grid_data_t    *grid_pool;
+    uint32_t            grid_count;
+    uint32_t            grid_cap;
+    uint32_t           *grid_free;
+    uint32_t            grid_free_count;
+    uint32_t            grid_free_cap;
+
+    iui_node_meta_t    *meta_pool;
+    uint32_t            meta_count;
+    uint32_t            meta_cap;
+    uint32_t           *meta_free;
+    uint32_t            meta_free_count;
+    uint32_t            meta_free_cap;
 } iui_nodes_soa_t;
+
+#define IUI_INVALID_WIN_IDX 0xFFFFu
 
 typedef struct {
     uint32_t    cap;
@@ -525,6 +694,12 @@ struct iui_ctx {
     uint32_t             trace_head;
     uint32_t             trace_count;
     uint64_t             trace_total;
+
+    /* Scratch ring buffers for API-compatible iui_node_get_layout / iui_node_get_style */
+    iui_layout_in_t      layout_scratch[4];
+    uint8_t              layout_scratch_cursor;
+    iui_style_t          style_scratch[4];
+    uint8_t              style_scratch_cursor;
 };
 
 /* ==================== Internal Cross-Module Helpers ==================== */
@@ -579,6 +754,153 @@ static inline bool iui_eff_resolve(const iui_ctx_t *ctx, iui_effect_t h, uint32_
     if (out_idx) *out_idx = idx;
     return true;
 }
+
+/* ==================== Hot/Cold Side-Pool Accessors ==================== */
+
+static inline const iui_node_content_t *iui_node_content_ro(const iui_ctx_t *ctx, uint32_t idx) {
+    uint32_t cidx = ctx->nodes.content_idx[idx];
+    return (cidx != IUI_INVALID_IDX) ? &ctx->nodes.content_pool[cidx] : NULL;
+}
+
+static inline iui_node_content_t *iui_node_content_mut_if(iui_ctx_t *ctx, uint32_t idx) {
+    uint32_t cidx = ctx->nodes.content_idx[idx];
+    return (cidx != IUI_INVALID_IDX) ? &ctx->nodes.content_pool[cidx] : NULL;
+}
+
+static inline const char *iui_node_text_ro(const iui_ctx_t *ctx, uint32_t idx) {
+    const iui_node_content_t *c = iui_node_content_ro(ctx, idx);
+    return (c && c->text) ? c->text : NULL;
+}
+
+static inline const iui_node_a11y_t *iui_node_a11y_ro(const iui_ctx_t *ctx, uint32_t idx) {
+    uint32_t aidx = ctx->nodes.a11y_idx[idx];
+    return (aidx != IUI_INVALID_IDX) ? &ctx->nodes.a11y_pool[aidx] : NULL;
+}
+
+static inline iui_node_a11y_t *iui_node_a11y_mut_if(iui_ctx_t *ctx, uint32_t idx) {
+    uint32_t aidx = ctx->nodes.a11y_idx[idx];
+    return (aidx != IUI_INVALID_IDX) ? &ctx->nodes.a11y_pool[aidx] : NULL;
+}
+
+static inline iui_a11y_role_t iui_node_a11y_role(const iui_ctx_t *ctx, uint32_t idx) {
+    uint32_t aidx = ctx->nodes.a11y_idx[idx];
+    if (aidx != IUI_INVALID_IDX) return ctx->nodes.a11y_pool[aidx].role;
+    iui_node_kind_t k = ctx->nodes.kind[idx];
+    if (k == IUI_NODE_TEXT)  return IUI_A11Y_ROLE_TEXT;
+    if (k == IUI_NODE_IMAGE) return IUI_A11Y_ROLE_IMAGE;
+    return IUI_A11Y_ROLE_NONE;
+}
+
+static inline uint32_t iui_node_a11y_states(const iui_ctx_t *ctx, uint32_t idx) {
+    uint32_t aidx = ctx->nodes.a11y_idx[idx];
+    return (aidx != IUI_INVALID_IDX) ? ctx->nodes.a11y_pool[aidx].states : 0u;
+}
+
+static inline const char *iui_node_a11y_label_ro(const iui_ctx_t *ctx, uint32_t idx) {
+    uint32_t aidx = ctx->nodes.a11y_idx[idx];
+    return (aidx != IUI_INVALID_IDX) ? ctx->nodes.a11y_pool[aidx].label : NULL;
+}
+
+static inline const iui_style_ext_t *iui_node_style_ext_ro(const iui_ctx_t *ctx, uint32_t idx) {
+    uint32_t sidx = ctx->nodes.style_ext_idx[idx];
+    return (sidx != IUI_INVALID_IDX) ? &ctx->nodes.style_ext_pool[sidx] : NULL;
+}
+
+static inline iui_style_ext_t *iui_node_style_ext_mut_if(iui_ctx_t *ctx, uint32_t idx) {
+    uint32_t sidx = ctx->nodes.style_ext_idx[idx];
+    return (sidx != IUI_INVALID_IDX) ? &ctx->nodes.style_ext_pool[sidx] : NULL;
+}
+
+static inline bool iui_node_has_transform(const iui_ctx_t *ctx, uint32_t idx) {
+    const iui_style_ext_t *ext = iui_node_style_ext_ro(ctx, idx);
+    return ext != NULL && ext->has_transform;
+}
+
+static inline iui_len_t iui_lh_len(float val, uint8_t unit) {
+    iui_len_t l = { (iui_len_unit_t)unit, val, 0.0f, 0u };
+    return l;
+}
+
+static inline void iui_lh_set_w(iui_layout_hot_t *lh, iui_len_t l) {
+    lh->width_val = l.val; lh->width_u = (uint8_t)l.unit;
+}
+
+static inline void iui_lh_set_h(iui_layout_hot_t *lh, iui_len_t l) {
+    lh->height_val = l.val; lh->height_u = (uint8_t)l.unit;
+}
+
+static inline void iui_lh_set_pad(iui_layout_hot_t *lh, iui_edges_t e) {
+    lh->pad_t = e.top.val;    lh->pad_t_u = (uint8_t)e.top.unit;
+    lh->pad_r = e.right.val;  lh->pad_r_u = (uint8_t)e.right.unit;
+    lh->pad_b = e.bottom.val; lh->pad_b_u = (uint8_t)e.bottom.unit;
+    lh->pad_l = e.left.val;   lh->pad_l_u = (uint8_t)e.left.unit;
+}
+
+static inline iui_edges_t iui_lh_pad(const iui_layout_hot_t *lh) {
+    iui_edges_t e = {
+        iui_lh_len(lh->pad_t, lh->pad_t_u),
+        iui_lh_len(lh->pad_r, lh->pad_r_u),
+        iui_lh_len(lh->pad_b, lh->pad_b_u),
+        iui_lh_len(lh->pad_l, lh->pad_l_u),
+    };
+    return e;
+}
+
+static inline iui_len_t iui_lh_width(const iui_layout_hot_t *lh)  { return iui_lh_len(lh->width_val, lh->width_u); }
+static inline iui_len_t iui_lh_height(const iui_layout_hot_t *lh) { return iui_lh_len(lh->height_val, lh->height_u); }
+static inline iui_len_t iui_lh_gap_x(const iui_layout_hot_t *lh)  { return iui_lh_len(lh->gap_x_val, lh->gap_x_u); }
+static inline iui_len_t iui_lh_gap_y(const iui_layout_hot_t *lh)  { return iui_lh_len(lh->gap_y_val, lh->gap_y_u); }
+
+static inline iui_radii_t iui_node_radii(const iui_ctx_t *ctx, uint32_t idx) {
+    const iui_style_hot_t *sh = &ctx->nodes.style_hot[idx];
+    if (sh->flags & IUI_SH_CUSTOM_RADII) {
+        uint32_t sidx = ctx->nodes.style_ext_idx[idx];
+        if (sidx != IUI_INVALID_IDX) return ctx->nodes.style_ext_pool[sidx].radius;
+    }
+    return iui_radii_all(sh->radius_all);
+}
+
+static inline iui_rgba_t iui_node_border_color_raw(const iui_ctx_t *ctx, uint32_t idx) {
+    const iui_style_hot_t *sh = &ctx->nodes.style_hot[idx];
+    if (sh->flags & IUI_SH_BORDER_COLOR) {
+        uint32_t sidx = ctx->nodes.style_ext_idx[idx];
+        if (sidx != IUI_INVALID_IDX) return ctx->nodes.style_ext_pool[sidx].border_color;
+    }
+    return iui_rgba(0.0f, 0.0f, 0.0f, 0.0f);
+}
+
+static inline const iui_layout_ext_t *iui_node_layout_ext_ro(const iui_ctx_t *ctx, uint32_t idx) {
+    uint32_t lidx = ctx->nodes.layout_ext_idx[idx];
+    return (lidx != IUI_INVALID_IDX) ? &ctx->nodes.layout_ext_pool[lidx] : NULL;
+}
+
+static inline iui_layout_ext_t *iui_node_layout_ext_mut_if(iui_ctx_t *ctx, uint32_t idx) {
+    uint32_t lidx = ctx->nodes.layout_ext_idx[idx];
+    return (lidx != IUI_INVALID_IDX) ? &ctx->nodes.layout_ext_pool[lidx] : NULL;
+}
+
+static inline const iui_grid_data_t *iui_node_grid_ro(const iui_ctx_t *ctx, uint32_t idx) {
+    const iui_layout_ext_t *lx = iui_node_layout_ext_ro(ctx, idx);
+    return (lx && lx->grid_pool_idx != IUI_INVALID_IDX) ? &ctx->nodes.grid_pool[lx->grid_pool_idx] : NULL;
+}
+
+static inline const iui_node_meta_t *iui_node_meta_ro(const iui_ctx_t *ctx, uint32_t idx) {
+    uint32_t midx = ctx->nodes.meta_idx[idx];
+    return (midx != IUI_INVALID_IDX) ? &ctx->nodes.meta_pool[midx] : NULL;
+}
+
+iui_node_content_t *iui_node_content_ensure(iui_ctx_t *ctx, uint32_t idx);
+void                iui_node_content_release(iui_ctx_t *ctx, uint32_t idx);
+iui_node_a11y_t    *iui_node_a11y_ensure(iui_ctx_t *ctx, uint32_t idx);
+void                iui_node_a11y_release(iui_ctx_t *ctx, uint32_t idx);
+iui_style_ext_t    *iui_node_style_ext_ensure(iui_ctx_t *ctx, uint32_t idx);
+void                iui_node_style_ext_release(iui_ctx_t *ctx, uint32_t idx);
+iui_layout_ext_t   *iui_node_layout_ext_ensure(iui_ctx_t *ctx, uint32_t idx);
+void                iui_node_layout_ext_release(iui_ctx_t *ctx, uint32_t idx);
+iui_grid_data_t    *iui_node_grid_ensure(iui_ctx_t *ctx, uint32_t idx);
+void                iui_node_grid_release(iui_ctx_t *ctx, uint32_t idx);
+iui_node_meta_t    *iui_node_meta_ensure(iui_ctx_t *ctx, uint32_t idx);
+void                iui_node_meta_release(iui_ctx_t *ctx, uint32_t idx);
 
 /* Internal module init/shutdown/cleanup hooks */
 void  iui_signal_init_ctx(iui_ctx_t *ctx);

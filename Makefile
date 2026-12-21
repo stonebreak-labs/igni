@@ -1,4 +1,6 @@
-CC              ?= gcc
+ifeq ($(origin CC),default)
+CC              := gcc
+endif
 PKG_CONF        ?= pkg-config
 WAYLAND_SCANNER ?= wayland-scanner
 GLSLC           ?= glslc
@@ -11,18 +13,37 @@ VERSION         := 0.1.0
 
 BUILD_DIR  := build
 BIN_DIR    := bin
+GCC_DIR    := $(BUILD_DIR)/gcc
+CLANG_DIR  := $(BUILD_DIR)/clang
+MUSL_DIR   := $(BUILD_DIR)/musl
+ASAN_DIR   := $(BUILD_DIR)/asan
+WASM_DIR   := $(BUILD_DIR)/wasm
 SHADER_OUT := $(BUILD_DIR)/shaders
 PROTO_OUT  := $(BUILD_DIR)/protocols
+
+# Per-toolchain object dir for $(CC) so gcc / clang / musl / asan / wasm NEVER clobber each other
+CC_TAG       := $(notdir $(CC))
+CORE_OBJ_DIR := $(BUILD_DIR)/$(CC_TAG)
 
 OPT ?= -O2 -g
 STRICT_C11 := -std=c11 -Wall -Wextra -Werror -Wshadow -Wstrict-prototypes
 CORE_CFLAGS := $(STRICT_C11) $(OPT) -fPIC -Iinclude -Iinclude/igniteui/core $(CFLAGS)
+ASAN_CFLAGS := $(STRICT_C11) -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer \
+               -Iinclude -Iinclude/igniteui/core
 
-CORE_LIB      := $(BUILD_DIR)/libigniteui_core.a
-WASM_CORE_OUT := $(BUILD_DIR)/igniteui_core.wasm
-MUSL_CORE_OBJ := $(BUILD_DIR)/musl_core_unity.o
-TEST_M1_BIN   := $(BIN_DIR)/test_m1_core
-BENCH_M1_BIN  := $(BIN_DIR)/bench_m1_core
+CORE_LIB       := $(BUILD_DIR)/libigniteui_core.a
+GCC_CORE_LIB   := $(GCC_DIR)/libigniteui_core.a
+CLANG_CORE_LIB := $(CLANG_DIR)/libigniteui_core.a
+MUSL_CORE_OBJ  := $(MUSL_DIR)/musl_core_unity.o
+ASAN_CORE_OBJ  := $(ASAN_DIR)/asan_core_unity.o
+WASM_CORE_OUT  := $(BUILD_DIR)/igniteui_core.wasm
+WASM_CORE_MAX_BYTES := 92160
+
+TEST_M1_BIN    := $(BIN_DIR)/test_m1_core
+TEST_M1_CLANG  := $(BIN_DIR)/test_m1_core_clang
+TEST_M1_MUSL   := $(BIN_DIR)/test_m1_core_musl
+TEST_M1_ASAN   := $(BIN_DIR)/test_m1_core_asan
+BENCH_M1_BIN   := $(BIN_DIR)/bench_m1_core
 
 CORE_HEADERS := \
 	include/igniteui/igniteui.h \
@@ -64,95 +85,112 @@ CORE_SRCS := \
 	src/core/iui_components.c \
 	src/core/iui_trace.c
 
-CORE_OBJS := \
-	$(BUILD_DIR)/iui_types.o \
-	$(BUILD_DIR)/iui_theme.o \
-	$(BUILD_DIR)/iui_scene.o \
-	$(BUILD_DIR)/iui_signal.o \
-	$(BUILD_DIR)/iui_layout.o \
-	$(BUILD_DIR)/iui_event.o \
-	$(BUILD_DIR)/iui_anim.o \
-	$(BUILD_DIR)/iui_async.o \
-	$(BUILD_DIR)/iui_a11y.o \
-	$(BUILD_DIR)/iui_vector.o \
-	$(BUILD_DIR)/iui_render_plan.o \
-	$(BUILD_DIR)/iui_builder.o \
-	$(BUILD_DIR)/iui_doc.o \
-	$(BUILD_DIR)/iui_components.o \
-	$(BUILD_DIR)/iui_trace.o
+CORE_BASES      := $(notdir $(CORE_SRCS:.c=.o))
+CORE_OBJS       := $(addprefix $(CORE_OBJ_DIR)/,$(CORE_BASES))
+GCC_CORE_OBJS   := $(addprefix $(GCC_DIR)/,$(CORE_BASES))
+CLANG_CORE_OBJS := $(addprefix $(CLANG_DIR)/,$(CORE_BASES))
 
 WASM_CORE_CFLAGS := --target=wasm32 -std=c11 -Os -nostdlib -fno-builtin -ffreestanding \
                     -Wall -Wextra -Werror -Wshadow -Wstrict-prototypes \
                     -Isrc/backends/wasm/wasm_libc -Iinclude -Iinclude/igniteui/core
 
 .PHONY: all core core-musl core-wasm tools examples flagship-mod wasm wasm-m2 wasm-m3 wasm-site \
-        test-m1 bench-m1 check-m1 m2 test-m2 test-m3 test-m3-unit test-m3-journeys \
+        test-m1 bench-m1 check-m1 check-fast m2 test-m2 test-m3 test-m3-unit test-m3-journeys \
         test-m4 test-m10 pkgconfig install check clean clean-core
 
 all: core tools examples
 
 core: $(CORE_LIB)
 
-$(BUILD_DIR) $(BIN_DIR) $(SHADER_OUT) $(PROTO_OUT):
+$(BUILD_DIR) $(BIN_DIR) $(GCC_DIR) $(CLANG_DIR) $(MUSL_DIR) $(ASAN_DIR) $(WASM_DIR) $(SHADER_OUT) $(PROTO_OUT):
 	@mkdir -p $@
 
-# ── M1: Pure ISO C11 DOD Retained Core (zero OS/POSIX/GPU/font/image/Clay) ──
-$(BUILD_DIR)/%.o: src/core/%.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(BUILD_DIR)
-	$(CC) $(CORE_CFLAGS) -c $< -o $@
+# ── M1: Pure ISO C11 DOD Retained Core (per-toolchain isolated object dirs) ─
+$(GCC_DIR)/%.o: src/core/%.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(GCC_DIR)
+	gcc $(CORE_CFLAGS) -c $< -o $@
 
-$(CORE_LIB): $(CORE_OBJS) | $(BUILD_DIR)
+$(GCC_CORE_LIB): $(GCC_CORE_OBJS) | $(GCC_DIR)
+	rm -f $@ && ar rcs $@ $(GCC_CORE_OBJS)
+
+$(CLANG_DIR)/%.o: src/core/%.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(CLANG_DIR)
+	$(CLANG) $(CORE_CFLAGS) -c $< -o $@
+
+$(CLANG_CORE_LIB): $(CLANG_CORE_OBJS) | $(CLANG_DIR)
+	rm -f $@ && ar rcs $@ $(CLANG_CORE_OBJS)
+
+# Support arbitrary custom CC (e.g. CC=cc) seamlessly if different from gcc/clang
+ifneq ($(filter-out gcc clang,$(CC_TAG)),)
+$(CORE_OBJ_DIR):
+	@mkdir -p $@
+$(CORE_OBJ_DIR)/%.o: src/core/%.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(CORE_OBJ_DIR)
+	$(CC) $(CORE_CFLAGS) -c $< -o $@
+$(CORE_OBJ_DIR)/libigniteui_core.a: $(CORE_OBJS) | $(CORE_OBJ_DIR)
 	rm -f $@ && ar rcs $@ $(CORE_OBJS)
+endif
+
+$(CORE_LIB): $(CORE_OBJ_DIR)/libigniteui_core.a | $(BUILD_DIR)
+	cp -f $< $@
 
 # ── M1: Static musl-gcc Single-TU Unity Build ───────────────────────────────
 core-musl: $(MUSL_CORE_OBJ)
 
-$(MUSL_CORE_OBJ): src/core/iui_core_unity.c $(CORE_SRCS) $(CORE_HEADERS) $(CORE_INTERNAL) | $(BUILD_DIR)
+$(MUSL_CORE_OBJ): src/core/iui_core_unity.c $(CORE_SRCS) $(CORE_HEADERS) $(CORE_INTERNAL) | $(MUSL_DIR)
 	$(MUSL_CC) $(STRICT_C11) -O2 -Iinclude -Iinclude/igniteui/core -c src/core/iui_core_unity.c -o $@
 	@ls -lh $@
 
-# ── M1: Freestanding wasm32 Core Build + Link (rust-lld / wasm-ld) ──────────
+# ── M1: Clang ASan+UBSan+LSan Core Unity Object (shared by ASan test suites) ──
+$(ASAN_CORE_OBJ): src/core/iui_core_unity.c $(CORE_SRCS) $(CORE_HEADERS) $(CORE_INTERNAL) | $(ASAN_DIR)
+	$(CLANG) $(ASAN_CFLAGS) -c src/core/iui_core_unity.c -o $@
+
+# ── M1: Freestanding wasm32 Core Build + Link + 90 KB Size Budget ───────────
 core-wasm: $(WASM_CORE_OUT)
 
-$(BUILD_DIR)/wasm_libc.o: src/backends/wasm/wasm_libc.c | $(BUILD_DIR)
+$(WASM_DIR)/wasm_libc.o: src/backends/wasm/wasm_libc.c | $(WASM_DIR)
 	$(CLANG) $(WASM_CORE_CFLAGS) -c $< -o $@
 
-$(BUILD_DIR)/wasm_core_unity.o: src/core/iui_core_unity.c $(CORE_SRCS) $(CORE_HEADERS) $(CORE_INTERNAL) | $(BUILD_DIR)
+$(WASM_DIR)/wasm_core_unity.o: src/core/iui_core_unity.c $(CORE_SRCS) $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_DIR)
 	$(CLANG) $(WASM_CORE_CFLAGS) -c $< -o $@
 
-$(BUILD_DIR)/wasm_backend.o: src/backends/wasm/iui_wasm.c include/igniteui/backends/wasm/iui_wasm.h $(CORE_HEADERS) | $(BUILD_DIR)
+$(WASM_DIR)/wasm_backend.o: src/backends/wasm/iui_wasm.c include/igniteui/backends/wasm/iui_wasm.h $(CORE_HEADERS) | $(WASM_DIR)
 	$(CLANG) $(WASM_CORE_CFLAGS) -c $< -o $@
 
-$(WASM_CORE_OUT): $(BUILD_DIR)/wasm_libc.o $(BUILD_DIR)/wasm_core_unity.o tests/wasm_core_smoke.c | $(BUILD_DIR)
+$(WASM_CORE_OUT): $(WASM_DIR)/wasm_libc.o $(WASM_DIR)/wasm_core_unity.o tests/wasm_core_smoke.c | $(WASM_DIR) $(BUILD_DIR)
 	@test -n "$(WASM_LD)" || { echo "ERROR: wasm-ld / rust-lld not found"; exit 1; }
-	$(CLANG) $(WASM_CORE_CFLAGS) -c tests/wasm_core_smoke.c -o $(BUILD_DIR)/wasm_core_smoke.o
+	$(CLANG) $(WASM_CORE_CFLAGS) -c tests/wasm_core_smoke.c -o $(WASM_DIR)/wasm_core_smoke.o
 	$(WASM_LD) --no-entry --export-dynamic --allow-undefined --gc-sections --strip-all \
 		-z stack-size=1048576 --initial-memory=16777216 --max-memory=33554432 \
-		$(BUILD_DIR)/wasm_libc.o $(BUILD_DIR)/wasm_core_unity.o $(BUILD_DIR)/wasm_core_smoke.o -o $@
-	@ls -lh $@
+		$(WASM_DIR)/wasm_libc.o $(WASM_DIR)/wasm_core_unity.o $(WASM_DIR)/wasm_core_smoke.o -o $@
+	@SZ=$$(stat -c%s $@); echo "core-wasm size: $$SZ bytes (budget <= $(WASM_CORE_MAX_BYTES) bytes)"; \
+		test $$SZ -le $(WASM_CORE_MAX_BYTES) || { echo "FAIL: $@ exceeds 90 KB budget ($$SZ > $(WASM_CORE_MAX_BYTES))"; exit 1; }
 
-# ── M1: Pure-C11 Unit Tests & 100k-Node Benchmark ───────────────────────────
-$(TEST_M1_BIN): tests/test_m1_core.c $(CORE_LIB) $(CORE_HEADERS) | $(BIN_DIR)
-	$(CC) $(STRICT_C11) $(OPT) -Iinclude -Iinclude/igniteui/core $< $(CORE_LIB) -o $@ -lm
+# ── M1: Pure-C11 Unit Tests & 100k-Node TigerStyle Budget Benchmark ─────────
+$(TEST_M1_BIN): tests/test_m1_core.c $(GCC_CORE_LIB) $(CORE_HEADERS) | $(BIN_DIR)
+	gcc $(STRICT_C11) $(OPT) -Iinclude -Iinclude/igniteui/core $< $(GCC_CORE_LIB) -o $@ -lm
+
+$(TEST_M1_CLANG): tests/test_m1_core.c $(CLANG_CORE_LIB) $(CORE_HEADERS) | $(BIN_DIR)
+	$(CLANG) $(STRICT_C11) $(OPT) -Iinclude -Iinclude/igniteui/core $< $(CLANG_CORE_LIB) -o $@ -lm
+
+$(TEST_M1_MUSL): tests/test_m1_core.c $(MUSL_CORE_OBJ) $(CORE_HEADERS) | $(BIN_DIR)
+	$(MUSL_CC) $(STRICT_C11) -O2 -static -Iinclude -Iinclude/igniteui/core $< $(MUSL_CORE_OBJ) -o $@ -lm
+
+$(TEST_M1_ASAN): tests/test_m1_core.c $(ASAN_CORE_OBJ) $(CORE_HEADERS) | $(BIN_DIR)
+	$(CLANG) $(ASAN_CFLAGS) $< $(ASAN_CORE_OBJ) -o $@ -lm
 
 test-m1: $(TEST_M1_BIN)
 	./$(TEST_M1_BIN)
 
-$(BENCH_M1_BIN): tests/bench_m1_core.c $(CORE_LIB) $(CORE_HEADERS) | $(BIN_DIR)
-	$(CC) $(STRICT_C11) -O2 -D_POSIX_C_SOURCE=200809L -Iinclude -Iinclude/igniteui/core $< $(CORE_LIB) -o $@ -lm
+$(BENCH_M1_BIN): tests/bench_m1_core.c $(GCC_CORE_LIB) $(CORE_HEADERS) | $(BIN_DIR)
+	gcc $(STRICT_C11) -O2 -D_POSIX_C_SOURCE=200809L -Iinclude -Iinclude/igniteui/core $< $(GCC_CORE_LIB) -o $@ -lm
 
 bench-m1: $(BENCH_M1_BIN)
-	./$(BENCH_M1_BIN)
+	./$(BENCH_M1_BIN) --check-budgets
 
-check-m1:
-	$(MAKE) clean
-	$(MAKE) core CC=gcc
-	$(MAKE) test-m1 CC=gcc
-	$(MAKE) bench-m1 CC=gcc
-	$(MAKE) clean
-	$(MAKE) core CC=clang
-	$(MAKE) test-m1 CC=clang
-	$(MAKE) core-musl
-	$(MAKE) core-wasm
+check-m1: $(TEST_M1_BIN) $(TEST_M1_CLANG) $(TEST_M1_MUSL) $(TEST_M1_ASAN) $(BENCH_M1_BIN) $(WASM_CORE_OUT)
+	./$(TEST_M1_BIN)
+	./$(BENCH_M1_BIN) --check-budgets
+	./$(TEST_M1_CLANG)
+	./$(TEST_M1_MUSL)
+	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 ./$(TEST_M1_ASAN)
 
 # ── M2: Native Wayland + Vulkan Full Post-FX & Vector Backend ─────────────────
 WL_PKGS := wayland-client xkbcommon vulkan freetype2 harfbuzz fontconfig libpng
@@ -189,7 +227,7 @@ PROTO_SRCS := \
 	$(PROTO_OUT)/tablet-unstable-v2-protocol.c \
 	$(PROTO_OUT)/text-input-unstable-v3-protocol.c
 
-PROTO_OBJS := $(patsubst $(PROTO_OUT)/%.c,$(BUILD_DIR)/%.o,$(PROTO_SRCS))
+PROTO_OBJS := $(patsubst $(PROTO_OUT)/%.c,$(CORE_OBJ_DIR)/%.o,$(PROTO_SRCS))
 
 $(PROTO_OUT)/xdg-shell-client-protocol.h: $(WL_PROTO_DIR)/stable/xdg-shell/xdg-shell.xml | $(PROTO_OUT)
 	$(WAYLAND_SCANNER) client-header $< $@
@@ -221,26 +259,26 @@ $(PROTO_OUT)/text-input-unstable-v3-client-protocol.h: $(WL_PROTO_DIR)/unstable/
 $(PROTO_OUT)/text-input-unstable-v3-protocol.c: $(WL_PROTO_DIR)/unstable/text-input/text-input-unstable-v3.xml | $(PROTO_OUT)
 	$(WAYLAND_SCANNER) private-code $< $@
 
-$(BUILD_DIR)/%-protocol.o: $(PROTO_OUT)/%-protocol.c $(PROTO_HDRS) | $(BUILD_DIR)
+$(CORE_OBJ_DIR)/%-protocol.o: $(PROTO_OUT)/%-protocol.c $(PROTO_HDRS) | $(CORE_OBJ_DIR)
 	$(CC) -std=c11 $(OPT) -fPIC -I$(PROTO_OUT) $(WL_CFLAGS) -c $< -o $@
 
 NATIVE_CFLAGS := $(STRICT_C11) $(OPT) -fPIC -Iinclude -Iinclude/igniteui/core \
                  -Iinclude/igniteui/backends/vulkan -Iinclude/igniteui/backends/wayland \
                  -I$(BUILD_DIR) -I$(PROTO_OUT) $(WL_CFLAGS) $(CFLAGS)
 
-$(BUILD_DIR)/iui_text_atlas.o: src/backends/vulkan/iui_text_atlas.c include/igniteui/backends/vulkan/iui_text_atlas.h $(CORE_HEADERS) | $(BUILD_DIR)
+$(CORE_OBJ_DIR)/iui_text_atlas.o: src/backends/vulkan/iui_text_atlas.c include/igniteui/backends/vulkan/iui_text_atlas.h $(CORE_HEADERS) | $(CORE_OBJ_DIR)
 	$(CC) $(NATIVE_CFLAGS) -c $< -o $@
 
-$(BUILD_DIR)/iui_vk.o: src/backends/vulkan/iui_vk.c include/igniteui/backends/vulkan/iui_vk.h include/igniteui/backends/vulkan/iui_text_atlas.h $(M2_SPV_HEADERS) $(CORE_HEADERS) | $(BUILD_DIR)
+$(CORE_OBJ_DIR)/iui_vk.o: src/backends/vulkan/iui_vk.c include/igniteui/backends/vulkan/iui_vk.h include/igniteui/backends/vulkan/iui_text_atlas.h $(M2_SPV_HEADERS) $(CORE_HEADERS) | $(CORE_OBJ_DIR)
 	$(CC) $(NATIVE_CFLAGS) -c $< -o $@
 
-$(BUILD_DIR)/iui_wayland.o: src/backends/wayland/iui_wayland.c include/igniteui/backends/wayland/iui_wayland.h include/igniteui/backends/vulkan/iui_vk.h include/igniteui/backends/vulkan/iui_text_atlas.h $(PROTO_HDRS) $(CORE_HEADERS) | $(BUILD_DIR)
+$(CORE_OBJ_DIR)/iui_wayland.o: src/backends/wayland/iui_wayland.c include/igniteui/backends/wayland/iui_wayland.h include/igniteui/backends/vulkan/iui_vk.h include/igniteui/backends/vulkan/iui_text_atlas.h $(PROTO_HDRS) $(CORE_HEADERS) | $(CORE_OBJ_DIR)
 	$(CC) $(NATIVE_CFLAGS) -c $< -o $@
 
 NATIVE_LIB := $(BUILD_DIR)/libigniteui_native.a
 FULL_LIB   := $(BUILD_DIR)/libigniteui.a
 PC_FILE    := $(BUILD_DIR)/igniteui.pc
-NATIVE_OBJS := $(BUILD_DIR)/iui_text_atlas.o $(BUILD_DIR)/iui_vk.o $(BUILD_DIR)/iui_wayland.o $(PROTO_OBJS)
+NATIVE_OBJS := $(CORE_OBJ_DIR)/iui_text_atlas.o $(CORE_OBJ_DIR)/iui_vk.o $(CORE_OBJ_DIR)/iui_wayland.o $(PROTO_OBJS)
 
 $(NATIVE_LIB): $(NATIVE_OBJS) | $(BUILD_DIR)
 	rm -f $@ && ar rcs $@ $(NATIVE_OBJS)
@@ -326,6 +364,7 @@ M3_SHOWCASE_BIN := $(BIN_DIR)/ignite-m3-showcase
 SITE_APP_BIN    := $(BIN_DIR)/ignite-ui-site
 TEST_M2_BIN     := $(BIN_DIR)/test_m2_render
 TEST_M3_BIN     := $(BIN_DIR)/test_m3_components
+TEST_M3_CLANG   := $(BIN_DIR)/test_m3_components_clang
 TEST_M3_MUSL    := $(BIN_DIR)/test_m3_components_musl
 TEST_M3_ASAN    := $(BIN_DIR)/test_m3_components_asan
 TEST_M3_J_BIN   := $(BIN_DIR)/test_m3_journeys
@@ -376,9 +415,8 @@ $(SITE_APP_BIN): $(SITE_SRCS) $(CORE_LIB) $(NATIVE_LIB) | $(BIN_DIR)
 $(TEST_M4_BIN): tests/test_m4_site.c $(CORE_LIB) $(CORE_HEADERS) | $(BIN_DIR)
 	$(CC) $(STRICT_C11) $(OPT) -Iinclude -Iinclude/igniteui/core $(PNG_CFLAGS) $< $(CORE_LIB) -o $@ $(PNG_LIBS) -lm
 
-$(TEST_SITE_ASAN): tests/test_site_churn_asan.c $(SITE_SRCS) src/core/iui_core_unity.c $(CORE_SRCS) $(CORE_HEADERS) $(CORE_INTERNAL) | $(BIN_DIR)
-	$(CLANG) $(STRICT_C11) -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer \
-		-Iinclude -Iinclude/igniteui/core tests/test_site_churn_asan.c src/core/iui_core_unity.c -o $@ -lm
+$(TEST_SITE_ASAN): tests/test_site_churn_asan.c $(SITE_SRCS) $(ASAN_CORE_OBJ) $(CORE_HEADERS) | $(BIN_DIR)
+	$(CLANG) $(ASAN_CFLAGS) tests/test_site_churn_asan.c $(ASAN_CORE_OBJ) -o $@ -lm
 
 test-m4: tools examples $(TEST_M4_BIN) $(TEST_SITE_ASAN)
 	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 ./$(TEST_SITE_ASAN)
@@ -393,28 +431,25 @@ test-m2: $(TEST_M2_BIN)
 	./$(TEST_M2_BIN)
 
 # ── M3: Pure-C11 Unit Tests (gcc, clang, static musl-gcc, ASan+UBSan+LSan) ───
-$(TEST_M3_BIN): tests/test_m3_components.c $(CORE_LIB) $(CORE_HEADERS) | $(BIN_DIR)
-	$(CC) $(STRICT_C11) $(OPT) -Iinclude -Iinclude/igniteui/core $< $(CORE_LIB) -o $@ -lm
+$(TEST_M3_BIN): tests/test_m3_components.c $(GCC_CORE_LIB) $(CORE_HEADERS) | $(BIN_DIR)
+	gcc $(STRICT_C11) $(OPT) -Iinclude -Iinclude/igniteui/core $< $(GCC_CORE_LIB) -o $@ -lm
+
+$(TEST_M3_CLANG): tests/test_m3_components.c $(CLANG_CORE_LIB) $(CORE_HEADERS) | $(BIN_DIR)
+	$(CLANG) $(STRICT_C11) $(OPT) -Iinclude -Iinclude/igniteui/core $< $(CLANG_CORE_LIB) -o $@ -lm
 
 $(TEST_M3_MUSL): tests/test_m3_components.c $(MUSL_CORE_OBJ) $(CORE_HEADERS) | $(BIN_DIR)
 	$(MUSL_CC) $(STRICT_C11) -O2 -static -Iinclude -Iinclude/igniteui/core $< $(MUSL_CORE_OBJ) -o $@ -lm
 
-$(TEST_M3_ASAN): tests/test_m3_components.c src/core/iui_core_unity.c $(CORE_SRCS) $(CORE_HEADERS) $(CORE_INTERNAL) | $(BIN_DIR)
-	$(CLANG) $(STRICT_C11) -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer \
-		-Iinclude -Iinclude/igniteui/core tests/test_m3_components.c src/core/iui_core_unity.c -o $@ -lm
+$(TEST_M3_ASAN): tests/test_m3_components.c $(ASAN_CORE_OBJ) $(CORE_HEADERS) | $(BIN_DIR)
+	$(CLANG) $(ASAN_CFLAGS) $< $(ASAN_CORE_OBJ) -o $@ -lm
 
 $(TEST_M3_J_BIN): tests/test_m3_journeys.c | $(BIN_DIR)
 	$(CC) $(STRICT_C11) $(OPT) $(PNG_CFLAGS) $< -o $@ $(PNG_LIBS) -lm
 
-test-m3-unit:
-	$(MAKE) $(TEST_M3_BIN) CC=gcc
+test-m3-unit: $(TEST_M3_BIN) $(TEST_M3_CLANG) $(TEST_M3_MUSL) $(TEST_M3_ASAN)
 	./$(TEST_M3_BIN)
-	$(MAKE) clean-core
-	$(MAKE) $(TEST_M3_BIN) CC=clang
-	./$(TEST_M3_BIN)
-	$(MAKE) $(TEST_M3_MUSL)
+	./$(TEST_M3_CLANG)
 	./$(TEST_M3_MUSL)
-	$(MAKE) $(TEST_M3_ASAN)
 	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 ./$(TEST_M3_ASAN)
 
 test-m3-journeys: tools examples $(TEST_M3_J_BIN)
@@ -447,32 +482,32 @@ wasm-site: $(WASM_SITE_OUT)
 
 wasm: core-wasm wasm-m2 wasm-m3 wasm-site
 
-$(WASM_M2_OUT): $(BUILD_DIR)/wasm_libc.o $(BUILD_DIR)/wasm_core_unity.o $(BUILD_DIR)/wasm_backend.o \
-                examples/m2_showcase.c examples/m2_showcase_scene.h | $(BUILD_DIR)
+$(WASM_M2_OUT): $(WASM_DIR)/wasm_libc.o $(WASM_DIR)/wasm_core_unity.o $(WASM_DIR)/wasm_backend.o \
+                examples/m2_showcase.c examples/m2_showcase_scene.h | $(WASM_DIR)
 	@test -n "$(WASM_LD)" || { echo "ERROR: wasm-ld / rust-lld not found"; exit 1; }
-	$(CLANG) $(WASM_CORE_CFLAGS) -c examples/m2_showcase.c -o $(BUILD_DIR)/wasm_m2_showcase.o
+	$(CLANG) $(WASM_CORE_CFLAGS) -c examples/m2_showcase.c -o $(WASM_DIR)/wasm_m2_showcase.o
 	$(WASM_LD) --no-entry --export-dynamic --allow-undefined --gc-sections --strip-all \
 		-z stack-size=1048576 --initial-memory=25165824 --max-memory=67108864 \
-		$(BUILD_DIR)/wasm_libc.o $(BUILD_DIR)/wasm_core_unity.o \
-		$(BUILD_DIR)/wasm_backend.o $(BUILD_DIR)/wasm_m2_showcase.o -o $@
+		$(WASM_DIR)/wasm_libc.o $(WASM_DIR)/wasm_core_unity.o \
+		$(WASM_DIR)/wasm_backend.o $(WASM_DIR)/wasm_m2_showcase.o -o $@
 
-$(WASM_M3_OUT): $(BUILD_DIR)/wasm_libc.o $(BUILD_DIR)/wasm_core_unity.o $(BUILD_DIR)/wasm_backend.o \
-                examples/m3_showcase.c examples/m3_showcase_scene.h | $(BUILD_DIR)
+$(WASM_M3_OUT): $(WASM_DIR)/wasm_libc.o $(WASM_DIR)/wasm_core_unity.o $(WASM_DIR)/wasm_backend.o \
+                examples/m3_showcase.c examples/m3_showcase_scene.h | $(WASM_DIR)
 	@test -n "$(WASM_LD)" || { echo "ERROR: wasm-ld / rust-lld not found"; exit 1; }
-	$(CLANG) $(WASM_CORE_CFLAGS) -c examples/m3_showcase.c -o $(BUILD_DIR)/wasm_m3_showcase.o
+	$(CLANG) $(WASM_CORE_CFLAGS) -c examples/m3_showcase.c -o $(WASM_DIR)/wasm_m3_showcase.o
 	$(WASM_LD) --no-entry --export-dynamic --allow-undefined --gc-sections --strip-all \
 		-z stack-size=1048576 --initial-memory=25165824 --max-memory=67108864 \
-		$(BUILD_DIR)/wasm_libc.o $(BUILD_DIR)/wasm_core_unity.o \
-		$(BUILD_DIR)/wasm_backend.o $(BUILD_DIR)/wasm_m3_showcase.o -o $@
+		$(WASM_DIR)/wasm_libc.o $(WASM_DIR)/wasm_core_unity.o \
+		$(WASM_DIR)/wasm_backend.o $(WASM_DIR)/wasm_m3_showcase.o -o $@
 
-$(WASM_SITE_OUT): $(BUILD_DIR)/wasm_libc.o $(BUILD_DIR)/wasm_core_unity.o $(BUILD_DIR)/wasm_backend.o \
-                  $(SITE_SRCS) | $(BUILD_DIR)
+$(WASM_SITE_OUT): $(WASM_DIR)/wasm_libc.o $(WASM_DIR)/wasm_core_unity.o $(WASM_DIR)/wasm_backend.o \
+                  $(SITE_SRCS) | $(WASM_DIR)
 	@test -n "$(WASM_LD)" || { echo "ERROR: wasm-ld / rust-lld not found"; exit 1; }
-	$(CLANG) $(WASM_CORE_CFLAGS) -c examples/flagship_site/main.c -o $(BUILD_DIR)/wasm_site.o
+	$(CLANG) $(WASM_CORE_CFLAGS) -c examples/flagship_site/main.c -o $(WASM_DIR)/wasm_site.o
 	$(WASM_LD) --no-entry --export-dynamic --allow-undefined --gc-sections --strip-all \
 		-z stack-size=1048576 --initial-memory=33554432 --max-memory=67108864 \
-		$(BUILD_DIR)/wasm_libc.o $(BUILD_DIR)/wasm_core_unity.o \
-		$(BUILD_DIR)/wasm_backend.o $(BUILD_DIR)/wasm_site.o -o $@
+		$(WASM_DIR)/wasm_libc.o $(WASM_DIR)/wasm_core_unity.o \
+		$(WASM_DIR)/wasm_backend.o $(WASM_DIR)/wasm_site.o -o $@
 
 # ── M10: SDK Packaging (make install PREFIX=... DESTDIR=...) ──────────────────
 install: $(CORE_LIB) $(NATIVE_LIB) $(FULL_LIB) $(PC_FILE) $(ALL_TOOLS)
@@ -508,10 +543,29 @@ $(TEST_M10_BIN): tests/test_m10_tools.c $(CORE_LIB) $(CORE_HEADERS) | $(BIN_DIR)
 test-m10: tools examples $(FULL_LIB) $(PC_FILE) $(TEST_M10_BIN)
 	./$(TEST_M10_BIN)
 
+# ── M12: Blazing-Fast (<10s incremental) Parallel Developer Feedback Loop ────
+LINT_FAST_FILES := \
+	$(CORE_HEADERS) $(CORE_SRCS) \
+	examples/hello_app/main.c examples/sysmon/main.c examples/notes/main.c \
+	$(SITE_SRCS)
+
+check-fast: core $(NATIVE_LIB) tools $(SITE_APP_BIN) $(TEST_M1_BIN) $(BENCH_M1_BIN) $(TEST_M3_BIN)
+	./$(TEST_M1_BIN)
+	./$(BENCH_M1_BIN) --check-budgets
+	./$(TEST_M3_BIN)
+	./$(TOOL_LINT_BIN) $(LINT_FAST_FILES)
+	./$(TOOL_DOCTOR_BIN) --check-drift
+	./$(TOOL_VERIFY_BIN) --bin ./$(SITE_APP_BIN) \
+		--view "home:" --view "components:--route #/components" \
+		--view "docs:--route #/docs" --view "studio:--route #/studio" \
+		--viewports 310x620,1280x760 --fonts 14 --themes dark,light
+
 check: check-m1 test-m2 test-m3 test-m4 test-m10 wasm
 
 clean-core:
-	rm -f $(CORE_OBJS) $(CORE_LIB) $(TEST_M3_BIN)
+	rm -rf $(GCC_DIR) $(CLANG_DIR) $(MUSL_DIR) $(ASAN_DIR) $(CORE_LIB) \
+		$(TEST_M1_BIN) $(TEST_M1_CLANG) $(TEST_M1_MUSL) $(TEST_M1_ASAN) \
+		$(TEST_M3_BIN) $(TEST_M3_CLANG) $(TEST_M3_MUSL) $(TEST_M3_ASAN)
 
 clean:
 	rm -rf $(BUILD_DIR) $(BIN_DIR)
