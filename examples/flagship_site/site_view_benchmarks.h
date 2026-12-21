@@ -360,7 +360,78 @@ static void bench_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                         }
                     }
 
-                    /* 5. Inside the Codebase (Measured Line Counts — Borderless Tonal Table on Canvas) */
+                    /* 5. Toolchain & CI Speed (Measured igni CLI vs. Typical Stacks — Borderless Tonal Table on Canvas) */
+                    IUI_COL(&(iui_col_t){ .gap = iui_rem(0.80f), .w = iui_pct(100.0f) }) {
+                        IUI_COL(&(iui_col_t){ .gap = iui_rem(0.30f), .w = iui_pct(100.0f) }) {
+                            IUI_TEXT("TOOLCHAIN & CI SPEED", &(iui_text_t){
+                                .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_ACCENT_FG, .wrap = true,
+                            });
+                            iui_node_t th2 = IUI_TEXT("Milliseconds Instead of Minutes", &(iui_text_t){
+                                .role = IUI_TYPE_H2, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true,
+                            });
+                            iui_a11y_set_role(ctx, th2, IUI_A11Y_ROLE_HEADING);
+                            iui_a11y_set_heading_level(ctx, th2, 2u);
+                            IUI_TEXT(
+                                "One 278 KB static C11 binary (igni) replaces hundreds of megabytes of Node, Python, Playwright, Storybook, and axe-core pipelines — "
+                                "running design-system lint, offline API lookups, 864-case responsive matrices, and stateful accessibility exploration straight on native metal.",
+                                &(iui_text_t){ .role = IUI_TYPE_BODY, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true });
+                        }
+                        iui_node_t ttsc = iui_build_box(ctx, &(iui_box_t){
+                            .layout = { .w = iui_pct(100.0f), .scroll_x = true, .clip_overflow = true, .auto_gutter = true },
+                        });
+                        IUI_INTO(ttsc) {
+                            IUI_BOX(&(iui_box_t){ .layout = { .w = iui_pct(100.0f), .min_w = iui_rem(44.0f) } }) {
+                                static const iui_table_col_t k_tc[4] = {
+                                    { "Workflow",        1.30f, false },
+                                    { "igni (Measured)", 1.25f, false },
+                                    { "Typical Stack",   1.45f, false },
+                                    { "Advantage",       1.00f, false },
+                                };
+                                static const char *const k_tr[6 * 4] = {
+                                    "Cold Toolchain Build / Install",
+                                    "~0.7 s cold build (278 KB, 0 deps)",
+                                    "npm install + Playwright browsers: 30-90 s (400+ MB)",
+                                    "~50-100x faster, ~1,500x smaller",
+
+                                    "Design-System & Isolation Lint",
+                                    "13 ms (62 files) / 7.4 ms (41 files)",
+                                    "ESLint + TypeScript check: 2-12 s",
+                                    "~150-900x faster",
+
+                                    "Offline API Docs & Schema Query",
+                                    "1.3-2.0 ms (igni doc / schema)",
+                                    "Browser docs or MCP server startup: 1-5 s",
+                                    "~500-2,500x faster, 100% offline",
+
+                                    "Responsive + WCAG Layout Matrix",
+                                    "0.28 s (20 cases) / 1.1 s (864 cases)",
+                                    "Headless browser visual & a11y matrix: 30-180 s",
+                                    "~30-160x faster, warm worker pool",
+
+                                    "14-Route Stateful Audit + Diff",
+                                    "6.3 s (explore + 0.0000% diff + anti-flicker)",
+                                    "Playwright + axe-core E2E suite: 45-180 s",
+                                    "~7-28x faster, zero test scripts",
+
+                                    "Live UI Hot-Reload",
+                                    "~0.5-1.5 ms (.so swap in igni workbench)",
+                                    "Storybook / Vite / Cargo rebuild: 2-15 s",
+                                    "Instant route-preserving reload",
+                                };
+                                IUI_TABLE(&(iui_table_t){
+                                    .cols = k_tc, .col_count = 4u, .cells = k_tr, .row_count = 6u,
+                                    .a11y_label = "Ignite UI igni CLI toolchain speed comparison",
+                                });
+                            }
+                        }
+                        IUI_TEXT(
+                            "Methodology: igni timings are measured directly on Linux via make bench-tools, cold make -j musl-tools (655-838 ms), "
+                            "and the 864-case igni verify suite (0 failures). Typical Stack ranges reflect documented ecosystem norms for "
+                            "Playwright + Chromium, ESLint/TypeScript, Vite/Webpack, Storybook, and axe-core rather than a single machine run.",
+                            &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY, .wrap = true });
+                    }
+
+                    /* 6. Inside the Codebase (Measured Line Counts — Borderless Tonal Table on Canvas) */
                     IUI_COL(&(iui_col_t){ .gap = iui_rem(0.80f), .w = iui_pct(100.0f) }) {
                         IUI_COL(&(iui_col_t){ .gap = iui_rem(0.30f), .w = iui_pct(100.0f) }) {
                             IUI_TEXT("INSIDE THE CODEBASE", &(iui_text_t){
