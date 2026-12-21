@@ -67,6 +67,19 @@ float sdRoundBox4(vec2 p, vec2 b, vec4 radii) {
     return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r;
 }
 
+/* Exact per-pixel analytical outward unit gradient of sdRoundBox4 (zero 2x2 quad blockiness) */
+vec2 sdRoundBox4Grad(vec2 p, vec2 b, vec4 radii) {
+    vec2 r2 = (p.x > 0.0) ? vec2(radii.y, radii.z) : vec2(radii.x, radii.w);
+    float r = clamp((p.y > 0.0) ? r2.y : r2.x, 0.0, min(b.x, b.y));
+    vec2 s = vec2(p.x >= 0.0 ? 1.0 : -1.0, p.y >= 0.0 ? 1.0 : -1.0);
+    vec2 q = abs(p) - b + vec2(r);
+    if (q.x > 0.0 || q.y > 0.0) {
+        vec2 g = max(q, vec2(0.0));
+        return s * (g / max(length(g), 1e-5));
+    }
+    return (q.x > q.y) ? vec2(s.x, 0.0) : vec2(0.0, s.y);
+}
+
 /* Abramowitz & Stegun 7.1.26 erf(x), max error < 1.5e-7 */
 vec2 erfVec2(vec2 x) {
     vec2 s = sign(x);
@@ -207,12 +220,84 @@ void main() {
     if (outer_cov <= 0.001) discard;
 
     if (kind == 3) {
-        /* Multi-pass Kawase frosted backdrop blur (already in linear RGBA16F) */
-        vec2 uv_screen = clamp(v_frag_px / max(pc.viewport, vec2(1.0)), vec2(0.0), vec2(1.0));
-        vec4 blur_lin = texture(u_blur, uv_screen);
+        /* Multi-pass Kawase frosted backdrop blur (already in linear RGBA16F)
+         * params.z < 0.5  : flat frosted backdrop blur (100% legacy parity)
+         * params.z >= 0.5 : Carved Thick-Crystal Glass (inward Snell refraction,
+         *                   RGB chromatic dispersion, Beer-Lambert depth tint,
+         *                   energy-conserving Fresnel rim + crisp optical lip) */
+        vec2 vp = max(pc.viewport, vec2(1.0));
         float a = outer_cov * opacity;
         if (a <= 0.001) discard;
-        o_color = vec4(blur_lin.rgb * a, a);
+
+        if (q.params.z < 0.5) {
+            vec2 uv_screen = clamp(v_frag_px / vp, vec2(0.0), vec2(1.0));
+            vec4 blur_lin = texture(u_blur, uv_screen);
+            o_color = vec4(blur_lin.rgb * a, a);
+            return;
+        }
+
+        float dist_in = max(-d, 0.0);
+        float min_half = max(min(half_sz.x, half_sz.y), 1.0);
+        float rad_face = min(max(max(q.radii.x, q.radii.y), max(q.radii.z, q.radii.w)), min_half);
+        float bevel_w = min(q.params.y, max(rad_face * 0.92, 5.0));
+        bevel_w = min(bevel_w, min_half * 0.45);
+        float bevel_t = clamp(1.0 - dist_in / max(bevel_w, 1.0), 0.0, 1.0);
+        float bevel_curve = bevel_t * bevel_t * (3.0 - 2.0 * bevel_t);
+
+        vec2 g_edge = sdRoundBox4Grad(p, half_sz, q.radii);
+        vec2 g_scr = normalize(vec2(
+            q.xform_mat.x * g_edge.x + q.xform_mat.y * g_edge.y,
+            q.xform_mat.z * g_edge.x + q.xform_mat.w * g_edge.y
+        ) + vec2(1e-5));
+
+        /* Inward Snell refraction + subtle R/G/B chromatic dispersion (strictly inward -> 0 outside bleed) */
+        float refr_px = bevel_w * 1.45 * bevel_curve;
+        float disp_px = bevel_w * 0.42 * bevel_curve;
+        vec2 uv_r = clamp((v_frag_px - g_scr * (refr_px - disp_px)) / vp, vec2(0.0), vec2(1.0));
+        vec2 uv_g = clamp((v_frag_px - g_scr * refr_px) / vp, vec2(0.0), vec2(1.0));
+        vec2 uv_b = clamp((v_frag_px - g_scr * (refr_px + disp_px)) / vp, vec2(0.0), vec2(1.0));
+        vec3 refr_rgb = vec3(texture(u_blur, uv_r).r, texture(u_blur, uv_g).g, texture(u_blur, uv_b).b);
+
+        bool is_dark = (q.params.w > 0.5);
+        vec3 tint_lin = srgbToLin(q.fill_rgba.rgb);
+        float raw_a = q.fill_rgba.a;
+        float core_a = (raw_a <= 0.001) ? (is_dark ? 0.58 : 0.72)
+                     : ((raw_a >= 0.995) ? (is_dark ? 0.66 : 0.78) : raw_a);
+        float absorb = 0.55 + 0.85 * bevel_curve;
+
+        vec3 c;
+        if (is_dark) {
+            /* Grounded smoked-crystal Beer-Lambert absorption + interior ND legibility floor */
+            c = refr_rgb * exp(-absorb * vec3(0.16, 0.11, 0.07));
+            float l_in = dot(c, vec3(0.2126, 0.7152, 0.0722));
+            float nd_ceil = mix(0.11, 0.42, bevel_curve);
+            float nd_r = l_in / max(nd_ceil, 1e-4);
+            float nd_scale = 1.0 / sqrt(1.0 + nd_r * nd_r);
+            c *= mix(1.0, nd_scale, 1.0 - bevel_curve * 0.72);
+            c = mix(c, tint_lin, mix(core_a, core_a * 0.28, bevel_curve));
+        } else {
+            /* Airy Frosted Alabaster crystal */
+            c = refr_rgb * exp(-absorb * vec3(0.05, 0.04, 0.03));
+            c = mix(c, tint_lin, mix(core_a, core_a * 0.34, bevel_curve));
+        }
+
+        /* Energy-conserving Fresnel rim + crisp optical outer lip (ZERO fake gray floor!) */
+        float env_luma = dot(refr_rgb, vec3(0.2126, 0.7152, 0.0722));
+        vec3 env_chroma = refr_rgb / max(env_luma, 0.03);
+        vec3 spec_tint = mix(clamp(env_chroma, vec3(0.0), vec3(2.2)), vec3(0.92, 0.96, 1.0), 0.35);
+        float lip_dir = 0.55 + 0.45 * clamp(dot(-g_edge, normalize(vec2(-0.35, -0.94))), -0.4, 1.0);
+        float F = 0.04 + 0.96 * pow(bevel_t, 3.2);
+        c *= mix(1.0, 0.78 + 0.34 * lip_dir, bevel_curve * (is_dark ? 0.55 : 0.22));
+        float fres_gain = is_dark ? (0.010 + 0.32 * env_luma) : (0.008 + 0.18 * env_luma);
+        c += spec_tint * (F * bevel_curve * lip_dir * fres_gain);
+
+        float crisp_lip = exp(-dist_in / 1.1);
+        float lip_gain = is_dark ? (0.012 + 0.34 * env_luma) : (0.010 + 0.20 * env_luma);
+        vec3 lip_tint = (q.border_rgba.a > 0.5)
+                      ? mix(spec_tint, srgbToLin(q.border_rgba.rgb), 0.22) : spec_tint;
+        c += lip_tint * (crisp_lip * lip_dir * lip_gain);
+
+        o_color = vec4(max(c, vec3(0.0)) * a, a);
         return;
     }
 

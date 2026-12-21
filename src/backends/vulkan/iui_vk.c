@@ -1655,8 +1655,15 @@ static void vk_flatten_render_plan(iui_vk_t *v, const iui_render_plan_t *plan,
                 q.rect[2] = c->rect.w * scale; q.rect[3] = c->rect.h * scale;
                 q.radii[0] = c->radius.tl * scale; q.radii[1] = c->radius.tr * scale;
                 q.radii[2] = c->radius.br * scale; q.radii[3] = c->radius.bl * scale;
+                q.fill_rgba[0] = c->color.r; q.fill_rgba[1] = c->color.g;
+                q.fill_rgba[2] = c->color.b; q.fill_rgba[3] = c->color.a;
+                q.border_rgba[0] = c->border_color.r; q.border_rgba[1] = c->border_color.g;
+                q.border_rgba[2] = c->border_color.b; q.border_rgba[3] = c->border_color.a;
                 memcpy(q.clip_rect, clip, sizeof(q.clip_rect));
-                q.params[0] = 3.0f; /* kind = backdrop blur */
+                q.params[0] = 3.0f; /* kind = backdrop blur / carved thick-crystal glass */
+                q.params[1] = c->glass_crystal ? ((c->glass_bevel_px > 0.5f ? c->glass_bevel_px : 7.0f) * scale) : 0.0f;
+                q.params[2] = c->glass_crystal ? 1.0f : 0.0f;
+                q.params[3] = is_dark ? 1.0f : 0.0f;
                 q.xform_mat[0] = mat.a; q.xform_mat[1] = mat.b; q.xform_mat[2] = mat.c; q.xform_mat[3] = mat.d;
                 q.xform_t[0] = mat.tx; q.xform_t[1] = mat.ty; q.xform_t[2] = op;
                 vk_push_quad(v, &q);
@@ -1966,13 +1973,18 @@ bool iui_vk_render_plan(iui_vk_t *v, iui_vk_surf_t *s, const iui_render_plan_t *
     VkSemaphore sem_av  = v->sem_avail[fi];
     VkSemaphore sem_dn  = v->sem_done[fi];
 
-    vkWaitForFences(v->device, 1u, &fence, VK_TRUE, UINT64_MAX);
+    /* Bounded 100 ms waits so closing/unmapping a Wayland window never hangs in drm_syncobj_array_wait_t */
+    const uint64_t wait_ns = UINT64_C(100000000);
+    VkResult fr = vkWaitForFences(v->device, 1u, &fence, VK_TRUE, s->headless ? UINT64_MAX : wait_ns);
+    if (fr != VK_SUCCESS) {
+        return false;
+    }
 
     uint32_t swap_idx = 0u;
     if (!s->headless) {
-        VkResult ar = vkAcquireNextImageKHR(v->device, s->swapchain, UINT64_MAX,
+        VkResult ar = vkAcquireNextImageKHR(v->device, s->swapchain, wait_ns,
                                             sem_av, VK_NULL_HANDLE, &swap_idx);
-        if (ar == VK_ERROR_OUT_OF_DATE_KHR) {
+        if (ar == VK_TIMEOUT || ar == VK_NOT_READY || ar == VK_ERROR_OUT_OF_DATE_KHR) {
             return false;
         }
         if (ar != VK_SUCCESS && ar != VK_SUBOPTIMAL_KHR) return false;
@@ -1999,40 +2011,46 @@ bool iui_vk_render_plan(iui_vk_t *v, iui_vk_surf_t *s, const iui_render_plan_t *
     /* Upload dirty R8 glyph atlas rows if needed (sync other in-flight slot before writing shared staging buf) */
     if (v->text_atlas && (!v->atlas_inited || v->text_atlas->dirty)) {
         uint32_t other_fi = (fi + 1u) % IUI_VK_FRAMES_IN_FLIGHT;
-        vkWaitForFences(v->device, 1u, &v->fences[other_fi], VK_TRUE, UINT64_MAX);
-        int y0 = v->atlas_inited ? v->text_atlas->dirty_y0 : 0;
-        int y1 = v->atlas_inited ? v->text_atlas->dirty_y1 : IUI_ATLAS_H;
-        if (y0 < 0) y0 = 0;
-        if (y1 > IUI_ATLAS_H) y1 = IUI_ATLAS_H;
-        if (y1 <= y0) { y0 = 0; y1 = 4; }
-        size_t row_off = (size_t)y0 * (size_t)IUI_ATLAS_W;
-        size_t bytes = (size_t)(y1 - y0) * (size_t)IUI_ATLAS_W;
-        memcpy(v->atlas_stage_map + row_off, v->text_atlas->pixels + row_off, bytes);
+        VkResult ofr = vkWaitForFences(v->device, 1u, &v->fences[other_fi], VK_TRUE,
+                                       s->headless ? UINT64_MAX : wait_ns);
+        if (ofr == VK_SUCCESS || !v->atlas_inited) {
+            if (ofr != VK_SUCCESS) {
+                vkWaitForFences(v->device, 1u, &v->fences[other_fi], VK_TRUE, UINT64_C(500000000));
+            }
+            int y0 = v->atlas_inited ? v->text_atlas->dirty_y0 : 0;
+            int y1 = v->atlas_inited ? v->text_atlas->dirty_y1 : IUI_ATLAS_H;
+            if (y0 < 0) y0 = 0;
+            if (y1 > IUI_ATLAS_H) y1 = IUI_ATLAS_H;
+            if (y1 <= y0) { y0 = 0; y1 = 4; }
+            size_t row_off = (size_t)y0 * (size_t)IUI_ATLAS_W;
+            size_t bytes = (size_t)(y1 - y0) * (size_t)IUI_ATLAS_W;
+            memcpy(v->atlas_stage_map + row_off, v->text_atlas->pixels + row_off, bytes);
 
-        vk_barrier_img(cmd, v->atlas_img,
-                       v->atlas_inited ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_UNDEFINED,
-                       VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                       v->atlas_inited ? VK_ACCESS_SHADER_READ_BIT : 0u, VK_ACCESS_TRANSFER_WRITE_BIT,
-                       v->atlas_inited ? VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT : VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
-                       VK_PIPELINE_STAGE_TRANSFER_BIT);
-        VkBufferImageCopy bic = {
-            .bufferOffset = row_off,
-            .bufferRowLength = IUI_ATLAS_W,
-            .bufferImageHeight = (uint32_t)(y1 - y0),
-            .imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0u, 0u, 1u },
-            .imageOffset = { 0, y0, 0 },
-            .imageExtent = { IUI_ATLAS_W, (uint32_t)(y1 - y0), 1u },
-        };
-        vkCmdCopyBufferToImage(cmd, v->atlas_stage_buf, v->atlas_img,
-                               VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1u, &bic);
-        vk_barrier_img(cmd, v->atlas_img,
-                       VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-                       VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT,
-                       VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
-        v->atlas_inited = true;
-        v->text_atlas->dirty = false;
-        v->text_atlas->dirty_y0 = IUI_ATLAS_H;
-        v->text_atlas->dirty_y1 = 0;
+            vk_barrier_img(cmd, v->atlas_img,
+                           v->atlas_inited ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_UNDEFINED,
+                           VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                           v->atlas_inited ? VK_ACCESS_SHADER_READ_BIT : 0u, VK_ACCESS_TRANSFER_WRITE_BIT,
+                           v->atlas_inited ? VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT : VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
+                           VK_PIPELINE_STAGE_TRANSFER_BIT);
+            VkBufferImageCopy bic = {
+                .bufferOffset = row_off,
+                .bufferRowLength = IUI_ATLAS_W,
+                .bufferImageHeight = (uint32_t)(y1 - y0),
+                .imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0u, 0u, 1u },
+                .imageOffset = { 0, y0, 0 },
+                .imageExtent = { IUI_ATLAS_W, (uint32_t)(y1 - y0), 1u },
+            };
+            vkCmdCopyBufferToImage(cmd, v->atlas_stage_buf, v->atlas_img,
+                                   VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1u, &bic);
+            vk_barrier_img(cmd, v->atlas_img,
+                           VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                           VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT,
+                           VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+            v->atlas_inited = true;
+            v->text_atlas->dirty = false;
+            v->text_atlas->dirty_y0 = IUI_ATLAS_H;
+            v->text_atlas->dirty_y1 = 0;
+        }
     } else if (!v->atlas_inited) {
         vk_barrier_img(cmd, v->atlas_img, VK_IMAGE_LAYOUT_UNDEFINED,
                        VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
@@ -2209,7 +2227,9 @@ bool iui_vk_render_plan(iui_vk_t *v, iui_vk_surf_t *s, const iui_render_plan_t *
 
     if (want_readback) {
         if (!want_live_readback) return false;
-        vkWaitForFences(v->device, 1u, &fence, VK_TRUE, UINT64_MAX);
+        if (vkWaitForFences(v->device, 1u, &fence, VK_TRUE, UINT64_C(500000000)) != VK_SUCCESS) {
+            return false;
+        }
         void *mapped = NULL;
         VkDeviceSize rsz = (VkDeviceSize)s->width * (VkDeviceSize)s->height * 4u;
         bool cap_ok = false;

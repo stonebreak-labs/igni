@@ -916,8 +916,15 @@ static void wasm_flatten_win(const wasm_win_slot_t *ws, float phys_w, float phys
                 q.rect[2] = c->rect.w * scale; q.rect[3] = c->rect.h * scale;
                 q.radii[0] = c->radius.tl * scale; q.radii[1] = c->radius.tr * scale;
                 q.radii[2] = c->radius.br * scale; q.radii[3] = c->radius.bl * scale;
+                q.fill_rgba[0] = c->color.r; q.fill_rgba[1] = c->color.g;
+                q.fill_rgba[2] = c->color.b; q.fill_rgba[3] = c->color.a;
+                q.border_rgba[0] = c->border_color.r; q.border_rgba[1] = c->border_color.g;
+                q.border_rgba[2] = c->border_color.b; q.border_rgba[3] = c->border_color.a;
                 memcpy(q.clip_rect, clip, sizeof(q.clip_rect));
                 q.params[0] = 3.0f;
+                q.params[1] = c->glass_crystal ? ((c->glass_bevel_px > 0.5f ? c->glass_bevel_px : 7.0f) * scale) : 0.0f;
+                q.params[2] = c->glass_crystal ? 1.0f : 0.0f;
+                q.params[3] = is_dark ? 1.0f : 0.0f;
                 q.xform_mat[0] = mat.a; q.xform_mat[1] = mat.b; q.xform_mat[2] = mat.c; q.xform_mat[3] = mat.d;
                 q.xform_t[0] = mat.tx; q.xform_t[1] = mat.ty; q.xform_t[2] = op;
                 wasm_push_quad(&q);

@@ -1587,7 +1587,8 @@ void iui_node_set_style(iui_ctx_t *ctx, iui_node_t node, const iui_style_t *styl
     bool need_ext = (custom_rad || has_bcol ||
                      style->bg_kind == IUI_BG_LINEAR_GRAD || style->bg_kind == IUI_BG_RADIAL_GRAD ||
                      style->grad_stop_count > 0u || style->shadow.enabled || style->has_transform ||
-                     style->backdrop_blur_px > 0.0f || style->use_paint_frac || style->use_paint_slide);
+                     style->backdrop_blur_px > 0.0f || style->glass_crystal || style->glass_bevel_px > 0.0f ||
+                     style->use_paint_frac || style->use_paint_slide);
     if (need_ext) {
         iui_style_ext_t *ext = iui_node_style_ext_ensure(ctx, idx);
         if (ext) {
@@ -1600,6 +1601,8 @@ void iui_node_set_style(iui_ctx_t *ctx, iui_node_t node, const iui_style_t *styl
             ext->has_transform     = style->has_transform;
             ext->transform         = style->transform;
             ext->backdrop_blur_px  = style->backdrop_blur_px;
+            ext->glass_crystal     = style->glass_crystal;
+            ext->glass_bevel_px    = style->glass_bevel_px;
             ext->use_paint_frac    = style->use_paint_frac;
             ext->paint_from_bottom = style->paint_from_bottom;
             ext->paint_w_frac      = style->paint_w_frac;
@@ -1647,6 +1650,8 @@ const iui_style_t *iui_node_get_style(const iui_ctx_t *ctx, iui_node_t node) {
         out->has_transform     = ext->has_transform;
         out->transform         = ext->transform;
         out->backdrop_blur_px  = ext->backdrop_blur_px;
+        out->glass_crystal     = ext->glass_crystal;
+        out->glass_bevel_px    = ext->glass_bevel_px;
         out->use_paint_frac    = ext->use_paint_frac;
         out->paint_from_bottom = ext->paint_from_bottom;
         out->paint_w_frac      = ext->paint_w_frac;
@@ -1722,6 +1727,26 @@ void iui_node_set_backdrop_blur(iui_ctx_t *ctx, iui_node_t node, float blur_px) 
     } else {
         iui_style_ext_t *ext = iui_node_style_ext_ensure(ctx, idx);
         if (ext) ext->backdrop_blur_px = b;
+    }
+    iui_node_mark_dirty(ctx, node, IUI_DIRTY_PAINT);
+}
+
+void iui_node_set_glass_crystal(iui_ctx_t *ctx, iui_node_t node, bool enabled, float bevel_px) {
+    uint32_t idx = 0u;
+    if (!iui_node_resolve(ctx, node, &idx)) return;
+    float bv = bevel_px > 0.0f ? bevel_px : 0.0f;
+    if (!enabled && bv <= 0.0f) {
+        iui_style_ext_t *ext = iui_node_style_ext_mut_if(ctx, idx);
+        if (ext) {
+            ext->glass_crystal  = false;
+            ext->glass_bevel_px = 0.0f;
+        }
+    } else {
+        iui_style_ext_t *ext = iui_node_style_ext_ensure(ctx, idx);
+        if (ext) {
+            ext->glass_crystal  = enabled;
+            ext->glass_bevel_px = bv;
+        }
     }
     iui_node_mark_dirty(ctx, node, IUI_DIRTY_PAINT);
 }

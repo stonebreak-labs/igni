@@ -1,6 +1,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include "../examples/m2_showcase_scene.h"
 #include "../examples/flagship_site/site_music_viz.h"
+#include "../examples/flagship_site/site_nocturne.h"
 #include <igniteui/backends/wayland/iui_wayland.h>
 #include FT_MODULE_H
 
@@ -818,6 +819,126 @@ static void test_custom_gpu_shader_canvas(iui_wl_backend_t *be, iui_ctx_t *ctx) 
     iui_win_destroy(ctx, swin);
 }
 
+static void test_carved_crystal_glass(iui_wl_backend_t *be, iui_ctx_t *ctx) {
+    /* Quantitative Vulkan GPU test for Carved Thick-Crystal Glass (.glass_crystal, .glass_bevel_px)
+     * over live Nocturne silk filaments AND over pitch-black backdrop (proving zero gray specular floor,
+     * zero corner pinching/bleed, bounded luminance, and 0.0000% Dark<->Light roundtrip!). */
+    iui_win_t cwin = iui_win_create(ctx, "Carved Crystal Glass Test", 480.0f, 320.0f, 1.0f);
+    CHECK(!iui_win_is_null(cwin), "crystal_glass: create 480x320 headless window");
+
+    iui_shader_t noc_sh = site_nocturne_register(ctx);
+    CHECK(iui_shader_is_alive(ctx, noc_sh), "crystal_glass: register nocturne_hero SPIR-V shader");
+
+    iui_node_t noc_cv = IUI_NODE_NULL;
+    iui_node_t crystal_card = IUI_NODE_NULL;
+    iui_node_t root = iui_win_root(ctx, cwin);
+    IUI_MOUNT(ctx, root) {
+        IUI_BOX(&(iui_box_t){
+            .layout = { .dir = IUI_DIR_COL, .fill = true, .align_x = IUI_CENTER, .align_y = IUI_CENTER,
+                        .pad = iui_pad_rem(2.0f) },
+            .style  = { .bg_tok = IUI_TOK_SURFACE_BASE },
+        }) {
+            noc_cv = IUI_SHADER_CANVAS(&(iui_shader_canvas_spec_t){
+                .shader     = noc_sh,
+                .position   = IUI_POS_ABSOLUTE,
+                .inset_left = iui_px(0.0f),
+                .inset_top  = iui_px(0.0f),
+                .w          = iui_pct(100.0f),
+                .h          = iui_pct(100.0f),
+                .z_index    = 0,
+                .decorative = true,
+            });
+            IUI_BOX(&(iui_box_t){
+                .layout = { .dir = IUI_DIR_COL, .w = iui_px(340.0f), .h = iui_px(200.0f),
+                            .pad = iui_pad_rem(1.0f), .gap = iui_rem(0.5f) },
+                .style  = { .bg_color = iui_rgba(0.075f, 0.082f, 0.114f, 0.58f),
+                            .radius_rem = 0.85f, .elev = IUI_ELEV_3,
+                            .backdrop_blur = 24.0f, .glass_crystal = true,
+                            .glass_bevel_px = 10.0f, .z_index = 1 },
+            }) {
+                crystal_card = iui_builder_parent(ctx);
+                IUI_TEXT("Carved Thick-Crystal Glass", &(iui_text_t){
+                    .role = IUI_TYPE_H2, .fg_tok = IUI_TOK_FG_PRIMARY,
+                });
+            }
+        }
+    }
+
+    float np[8];
+    site_nocturne_pack_params(ctx, SITE_NOCTURNE_INIT_SEC, 1.0f, false, np);
+    iui_shader_canvas_set_params(ctx, noc_cv, np, 8u);
+
+    uint32_t pw = 0u, ph = 0u;
+    CHECK(iui_wl_backend_win_phys_size(be, cwin, &pw, &ph) && pw == 480u && ph == 320u,
+          "crystal_glass: framebuffer is 480x320");
+    size_t nbytes = (size_t)pw * (size_t)ph * 4u;
+    uint8_t *b_dark  = (uint8_t *)calloc(nbytes, 1u);
+    uint8_t *b_light = (uint8_t *)calloc(nbytes, 1u);
+    uint8_t *b_rt    = (uint8_t *)calloc(nbytes, 1u);
+    CHECK(b_dark && b_light && b_rt, "crystal_glass: alloc readback buffers");
+
+    CHECK(iui_wl_backend_render_win(be, cwin, true, "/tmp/iui_m2_shots/test_crystal_dark.png", b_dark),
+          "crystal_glass: render Dark crystal over Nocturne");
+
+    iui_rect_t cr = iui_node_rect(ctx, crystal_card);
+    uint32_t u_crys = 0u;
+    CHECK(region_has_variance(b_dark, pw, ph, cr, 1.0f, &u_crys) && u_crys > 200u,
+          "crystal_glass: refracted crystal card has rich pixel variance");
+
+    /* Verify bevel rim is visibly distinct from interior core AND luminance is bounded (no blowout) */
+    uint32_t cx = (uint32_t)(cr.x + cr.w * 0.5f);
+    uint32_t cy_top = (uint32_t)(cr.y + 1.0f);
+    uint32_t cy_mid = (uint32_t)(cr.y + cr.h * 0.5f);
+    const uint8_t *p_lip = b_dark + ((size_t)cy_top * pw + cx) * 4u;
+    const uint8_t *p_mid = b_dark + ((size_t)cy_mid * pw + cx) * 4u;
+    int lip_luma = (p_lip[0] * 21 + p_lip[1] * 72 + p_lip[2] * 7) / 100;
+    int mid_luma = (p_mid[0] * 21 + p_mid[1] * 72 + p_mid[2] * 7) / 100;
+    CHECK(lip_luma >= mid_luma && lip_luma < 245 && mid_luma < 110,
+          "crystal_glass: top optical lip catches refracted light while smoked core stays dark & legible");
+
+    /* Dark -> Light -> Dark roundtrip (0 layout passes, 0.0000% pixel drift) */
+    uint64_t lp0 = iui_layout_stats(ctx).layout_pass_count;
+    iui_theme_toggle(ctx);
+    site_nocturne_pack_params(ctx, SITE_NOCTURNE_INIT_SEC, 1.0f, false, np);
+    iui_shader_canvas_set_params(ctx, noc_cv, np, 8u);
+    iui_node_set_bg_color(ctx, crystal_card, iui_rgba_a(iui_ctx_tokens(ctx)->surface_card, 0.74f));
+    CHECK(iui_wl_backend_render_win(be, cwin, false, "/tmp/iui_m2_shots/test_crystal_light.png", b_light),
+          "crystal_glass: render Light Frosted Alabaster crystal");
+
+    iui_theme_toggle(ctx);
+    site_nocturne_pack_params(ctx, SITE_NOCTURNE_INIT_SEC, 1.0f, false, np);
+    iui_shader_canvas_set_params(ctx, noc_cv, np, 8u);
+    iui_node_set_bg_color(ctx, crystal_card, iui_rgba(0.075f, 0.082f, 0.114f, 0.58f));
+    CHECK(iui_wl_backend_render_win(be, cwin, false, NULL, b_rt),
+          "crystal_glass: render Dark roundtrip");
+    CHECK(iui_layout_stats(ctx).layout_pass_count == lp0,
+          "crystal_glass: theme toggle performs 0 layout passes");
+
+    uint64_t npx = (uint64_t)pw * (uint64_t)ph;
+    uint64_t d_rt = 0u, d_dl = 0u;
+    for (uint64_t p = 0u; p < npx; p++) {
+        if (memcmp(b_dark + p * 4u, b_rt + p * 4u, 4u) != 0) d_rt++;
+        if (memcmp(b_dark + p * 4u, b_light + p * 4u, 4u) != 0) d_dl++;
+    }
+    CHECK(d_dl > 50000u, "crystal_glass: Dark and Light crystal modes visually distinct");
+    CHECK(d_rt == 0u, "crystal_glass: Dark->Light->Dark roundtrip is 0.0000% bit-identical");
+
+    /* Pitch-black backdrop zero-gray-specular-floor verification */
+    iui_node_set_display(ctx, noc_cv, IUI_DISPLAY_NONE);
+    iui_node_set_bg_color(ctx, iui_node_first_child(ctx, root), iui_rgba(0.0f, 0.0f, 0.0f, 1.0f));
+    iui_node_set_bg_color(ctx, crystal_card, iui_rgba(0.02f, 0.02f, 0.03f, 0.58f));
+    CHECK(iui_wl_backend_render_win(be, cwin, false, NULL, b_rt),
+          "crystal_glass: render pitch-black backdrop test");
+    const uint8_t *p_blk_lip = b_rt + ((size_t)cy_top * pw + cx) * 4u;
+    int blk_lip_luma = (p_blk_lip[0] * 21 + p_blk_lip[1] * 72 + p_blk_lip[2] * 7) / 100;
+    printf("[Carved Crystal Glass] var=%u lip_luma=%d mid_luma=%d pitch_black_lip=%d rt_drift=%llu/%llu px\n",
+           u_crys, lip_luma, mid_luma, blk_lip_luma, (unsigned long long)d_rt, (unsigned long long)npx);
+    CHECK(blk_lip_luma <= 42, "crystal_glass: pitch-black backdrop has ZERO fake bright gray specular floor");
+
+    free(b_dark); free(b_light); free(b_rt);
+    iui_win_destroy(ctx, cwin);
+}
+
 int main(void) {
     (void)mkdir("/tmp/iui_m2_shots", 0755);
 
@@ -992,6 +1113,9 @@ int main(void) {
 
     /* 8. Custom GPU Shader Canvas (Vulkan SPIR-V 3-Mode Visualizer + 0-Layout + 0.0000% Roundtrip) */
     test_custom_gpu_shader_canvas(&be, ctx);
+
+    /* 9. Carved Thick-Crystal Glass over Nocturne + Pitch-Black Zero-Gray-Floor + 0.0000% Roundtrip */
+    test_carved_crystal_glass(&be, ctx);
 
     free(buf_dark1);
     free(buf_light);

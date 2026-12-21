@@ -365,12 +365,26 @@ static void iui_compile_node(iui_ctx_t *ctx, uint32_t idx, iui_render_plan_t *pl
     }
 
     /* 3. Multi-Pass Kawase Backdrop Blur Region (skipped when completely outside clip_rect!) */
+    bool crystal_fused_bg = false;
     if (self_vis && stx && stx->backdrop_blur_px > 0.5f && eff_rect.w > 0.01f && eff_rect.h > 0.01f) {
         iui_render_cmd_t *bc = iui_plan_push_cmd(plan, IUI_CMD_BACKDROP_BLUR, h);
         if (bc) {
-            bc->rect    = eff_rect;
-            bc->radius  = eff_rad;
-            bc->blur_px = stx->backdrop_blur_px;
+            bc->rect           = eff_rect;
+            bc->radius         = eff_rad;
+            bc->blur_px        = stx->backdrop_blur_px;
+            bc->glass_crystal  = stx->glass_crystal;
+            bc->glass_bevel_px = stx->glass_bevel_px;
+            if (stx->glass_crystal) {
+                bc->color = (st->bg_tok != (uint8_t)IUI_TOK_NONE)
+                          ? iui_tok_color(&ctx->tokens, (iui_color_tok_t)st->bg_tok)
+                          : ((st->bg_kind == (uint8_t)IUI_BG_SOLID) ? st->bg_color : ctx->tokens.surface_card);
+                bc->border_color = ctx->tokens.accent;
+                if (st->bg_kind == (uint8_t)IUI_BG_SOLID) {
+                    /* Solid tint is physically integrated inside Carved Thick-Crystal Glass core
+                     * so the outer curved bevel & crisp optical lip stay gleaming and un-muffled. */
+                    crystal_fused_bg = true;
+                }
+            }
         }
     }
 
@@ -379,7 +393,7 @@ static void iui_compile_node(iui_ctx_t *ctx, uint32_t idx, iui_render_plan_t *pl
      *    emit fill-only before CLIP_PUSH, inset CLIP_PUSH to the exact inner padding box with inner radii
      *    max(0, r - bw), and emit a border-only pass after CLIP_POP so flush children never overwrite the
      *    parent's rounded border or poke square corners through it. */
-    bool has_bg    = (st->bg_kind != (uint8_t)IUI_BG_NONE);
+    bool has_bg    = (st->bg_kind != (uint8_t)IUI_BG_NONE) && !crystal_fused_bg;
     bool has_bd    = (st->border_w > 0.0f);
     bool split_bd  = push_clip && has_bd && eff_rect.w > 0.01f && eff_rect.h > 0.01f;
     iui_rgba_t bd_col = (st->border_tok != (uint8_t)IUI_TOK_NONE)
@@ -391,9 +405,11 @@ static void iui_compile_node(iui_ctx_t *ctx, uint32_t idx, iui_render_plan_t *pl
         if (rc) {
             rc->rect            = eff_rect;
             rc->radius          = eff_rad;
-            rc->bg_kind         = (iui_bg_kind_t)st->bg_kind;
-            rc->color           = (st->bg_tok != (uint8_t)IUI_TOK_NONE)
-                                ? iui_tok_color(&ctx->tokens, (iui_color_tok_t)st->bg_tok) : st->bg_color;
+            rc->bg_kind         = has_bg ? (iui_bg_kind_t)st->bg_kind : IUI_BG_NONE;
+            rc->color           = has_bg
+                                ? ((st->bg_tok != (uint8_t)IUI_TOK_NONE)
+                                   ? iui_tok_color(&ctx->tokens, (iui_color_tok_t)st->bg_tok) : st->bg_color)
+                                : iui_rgba(0.0f, 0.0f, 0.0f, 0.0f);
             rc->border_w        = split_bd ? 0.0f : st->border_w;
             rc->border_color    = split_bd ? iui_rgba(0.0f, 0.0f, 0.0f, 0.0f) : bd_col;
             if (stx) {

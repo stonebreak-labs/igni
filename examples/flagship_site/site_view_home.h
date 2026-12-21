@@ -2,6 +2,7 @@
 #define IGNITE_FLAGSHIP_SITE_VIEW_HOME_H
 
 #include "site_state.h"
+#include "site_nocturne.h"
 #include "site_studio_compiler.h"
 
 /* ==================== Section 1: Flagship Landing Page (#/) ==================== */
@@ -351,6 +352,70 @@ static void home_unmount_cleanup(void *ud) {
     app->home_play_preview_root = IUI_NODE_NULL;
     app->home_play_status_dot   = IUI_NODE_NULL;
     app->home_play_host_scope   = IUI_SCOPE_NULL;
+    app->home_nocturne_node     = IUI_NODE_NULL;
+}
+
+typedef struct {
+    site_app_t *app;
+    iui_node_t  hero_glass;
+    iui_node_t  motion_btn;
+} home_hero_rt_t;
+
+static void home_nocturne_on_frame(iui_ctx_t *ctx, double now_ms, double dt_sec, void *ud) {
+    (void)now_ms;
+    site_app_t *app = (site_app_t *)ud;
+    if (!ctx || !app) return;
+    double dt = dt_sec;
+    if (dt < 0.0) dt = 0.0;
+    if (dt > 0.05) dt = 0.05;
+    app->nocturne_sim_sec += dt;
+
+    if (iui_node_is_alive(ctx, app->home_nocturne_node)) {
+        float hp[8];
+        site_nocturne_pack_params(ctx, app->nocturne_sim_sec, 1.0f, false, hp);
+        iui_shader_canvas_set_params(ctx, app->home_nocturne_node, hp, 8u);
+    }
+    if (iui_node_is_alive(ctx, app->topbar_nocturne_node)) {
+        float tp[8];
+        site_nocturne_pack_params(ctx, app->nocturne_sim_sec, 1.0f, true, tp);
+        iui_shader_canvas_set_params(ctx, app->topbar_nocturne_node, tp, 8u);
+    }
+}
+
+static void home_nocturne_on_toggle(iui_ev_t *ev, void *ud) {
+    site_app_t *app = (site_app_t *)ud;
+    if (!ev || !ev->ctx || !app) return;
+    bool cur = iui_sig_get_bool(ev->ctx, app->home_nocturne_anim);
+    iui_sig_set_bool(ev->ctx, app->home_nocturne_anim, !cur);
+}
+
+static void home_hero_sync_effect(iui_ctx_t *ctx, void *ud) {
+    home_hero_rt_t *rt = (home_hero_rt_t *)ud;
+    if (!ctx || !rt || !rt->app) return;
+    (void)iui_sig_get_i32(ctx, iui_theme_signal(ctx));
+    bool anim_on = iui_sig_get_bool(ctx, rt->app->home_nocturne_anim);
+    const iui_tokens_t *tok = iui_ctx_tokens(ctx);
+    if (!tok) return;
+
+    if (iui_node_is_alive(ctx, rt->hero_glass)) {
+        iui_node_set_bg_color(ctx, rt->hero_glass,
+                              iui_rgba_a(tok->surface_card, tok->is_dark ? 0.58f : 0.68f));
+    }
+    if (iui_node_is_alive(ctx, rt->app->home_nocturne_node)) {
+        float hp[8];
+        site_nocturne_pack_params(ctx, rt->app->nocturne_sim_sec, 1.0f, false, hp);
+        iui_shader_canvas_set_params(ctx, rt->app->home_nocturne_node, hp, 8u);
+    }
+    if (iui_node_is_alive(ctx, rt->motion_btn)) {
+        bool running = anim_on && !iui_calm_motion(ctx);
+        iui_a11y_set_label(ctx, rt->motion_btn,
+                           running ? "Pause ambient Nocturne motion" : "Play ambient Nocturne motion");
+        iui_node_t ic = iui_node_first_child(ctx, rt->motion_btn);
+        if (iui_node_is_alive(ctx, ic) && iui_node_kind(ctx, ic) == IUI_NODE_ICON) {
+            iui_node_set_icon(ctx, ic, running ? IUI_ICON_PAUSE : IUI_ICON_PLAY,
+                              0.95f, IUI_TOK_FG_PRIMARY, iui_rgba(0, 0, 0, 0));
+        }
+    }
 }
 
 static void home_on_link_enter(iui_ev_t *ev, void *ud) {
@@ -594,28 +659,78 @@ static void home_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                     .layout = { .dir = IUI_DIR_COL, .gap = iui_rem(compact ? 1.25f : 2.1f),
                                 .w = iui_pct(100.0f), .max_w = iui_rem(68.0f) },
                 }) {
-                    /* ── 1. FLAGSHIP HERO STAGE (Take B) ── */
-                    iui_node_t hero_stage = IUI_NODE_NULL;
-                    iui_node_t hero_glass = IUI_NODE_NULL;
+                    /* ── 1. FLAGSHIP NOCTURNE + CARVED THICK-CRYSTAL GLASS HERO STAGE ── */
+                    home_hero_rt_t *hero_rt = (home_hero_rt_t *)iui_scope_calloc(ctx, 1u, sizeof(home_hero_rt_t));
+                    if (hero_rt) hero_rt->app = app;
                     IUI_BOX(&(iui_box_t){
                         .layout = { .dir = IUI_DIR_COL, .w = iui_pct(100.0f),
-                                    .pad = iui_pad_rem(compact ? 0.25f : 0.65f), .align_x = IUI_CENTER },
+                                    .pad = iui_pad_rem(compact ? 0.40f : 1.35f),
+                                    .align_x = IUI_CENTER, .clip_overflow = true },
                         .style  = { .radius_rem = 1.0f, .border_tok = IUI_TOK_BORDER_SUBTLE, .border_w = 1.0f },
                         .role   = IUI_A11Y_ROLE_REGION, .a11y_label = "Ignite UI Hero",
                     }) {
-                        hero_stage = iui_builder_parent(ctx);
+                        /* Layer 0: Live Nocturne calligraphic silk-filament GPU backdrop */
+                        app->home_nocturne_node = IUI_SHADER_CANVAS(&(iui_shader_canvas_spec_t){
+                            .shader      = app->nocturne_shader,
+                            .position    = IUI_POS_ABSOLUTE,
+                            .inset_left  = iui_px(0.0f),
+                            .inset_top   = iui_px(0.0f),
+                            .w           = iui_pct(100.0f),
+                            .h           = iui_pct(100.0f),
+                            .z_index     = 0,
+                            .animate_sig = app->home_nocturne_anim,
+                            .on_frame    = home_nocturne_on_frame,
+                            .on_frame_ud = app,
+                            .decorative  = true,
+                        });
+                        {
+                            float hp[8];
+                            site_nocturne_pack_params(ctx, app->nocturne_sim_sec, 1.0f, false, hp);
+                            iui_shader_canvas_set_params(ctx, app->home_nocturne_node, hp, 8u);
+                        }
+
+                        /* Layer 1: Floating Carved Thick-Crystal Glass Hero Panel */
                         IUI_BOX(&(iui_box_t){
                             .layout = { .dir = IUI_DIR_COL, .w = iui_pct(100.0f),
-                                        .pad = compact ? iui_pad_xy_rem(0.65f, 0.85f)
-                                                       : iui_pad_xy_rem(1.25f, 1.45f),
+                                        .pad = compact ? iui_pad_xy_rem(0.75f, 0.90f)
+                                                       : iui_pad_xy_rem(1.35f, 1.50f),
                                         .gap = iui_rem(compact ? 0.75f : 0.90f) },
-                            .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_BORDER_SUBTLE,
-                                        .border_w = 1.0f, .radius_rem = 0.80f, .elev = IUI_ELEV_3,
-                                        .backdrop_blur = 20.0f },
+                            .style  = { .bg_tok = IUI_TOK_SURFACE_CARD,
+                                        .radius_rem = 0.85f, .elev = IUI_ELEV_3,
+                                        .backdrop_blur = 24.0f, .glass_crystal = true,
+                                        .glass_bevel_px = 10.0f, .z_index = 1 },
                         }) {
-                            hero_glass = iui_builder_parent(ctx);
-                            IUI_TEXT("STONEBREAK LABS  \xC2\xB7  v0.1.0  \xC2\xB7  PURE C11",
-                                     &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_ACCENT_FG, .wrap = true });
+                            if (hero_rt) hero_rt->hero_glass = iui_builder_parent(ctx);
+
+                            IUI_ROW(&(iui_row_t){
+                                .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER,
+                                .gap = iui_rem(0.50f), .wrap = true, .w = iui_pct(100.0f),
+                            }) {
+                                IUI_TEXT("STONEBREAK LABS  \xC2\xB7  v0.1.0  \xC2\xB7  PURE C11",
+                                         &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_ACCENT_FG, .wrap = true });
+
+                                iui_node_t mbtn = IUI_ICON_BUTTON(&(iui_icon_btn_t){
+                                    .icon       = IUI_ICON_PAUSE,
+                                    .a11y_label = "Pause ambient Nocturne motion",
+                                    .tooltip    = "Pause or resume ambient Nocturne backdrop motion (0% idle CPU when paused)",
+                                    .variant    = IUI_BTN_SURFACE,
+                                    .on_click   = home_nocturne_on_toggle,
+                                    .ud         = app,
+                                });
+                                {
+                                    iui_layout_in_t mli = *iui_node_get_layout(ctx, mbtn);
+                                    mli.pad   = iui_pad_rem(0.32f);
+                                    mli.min_w = iui_rem(2.00f);
+                                    mli.min_h = iui_rem(2.00f);
+                                    mli.flex_shrink = 0.0f;
+                                    iui_node_set_layout(ctx, mbtn, &mli);
+                                }
+                                if (hero_rt) hero_rt->motion_btn = mbtn;
+                                if (app->tooltips) {
+                                    iui_tooltip_attach(app->tooltips, mbtn,
+                                                       "Pause or resume ambient Nocturne motion (0% idle CPU when paused)");
+                                }
+                            }
 
                             iui_node_t h_title_lg = IUI_TEXT(
                                 "Native & web UI that compiles in milliseconds and ships in kilobytes.",
@@ -691,7 +806,9 @@ static void home_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                                 &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true, .selectable = true });
                         }
                     }
-                    site_bind_glass_stage(ctx, hero_stage, hero_glass, 32.0f, false);
+                    if (hero_rt) {
+                        iui_effect_create(ctx, home_hero_sync_effect, hero_rt);
+                    }
 
                     /* ── 2. INLINE "TRY PURE C11 LIVE" FINE-GRAINED PLAYGROUND (Mobile-First Symmetric) ── */
                     IUI_CARD(&(iui_card_t){

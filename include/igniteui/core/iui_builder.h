@@ -52,6 +52,8 @@ typedef struct {
     float           radius_rem;
     iui_elev_t      elev;
     float           backdrop_blur;
+    bool            glass_crystal;
+    float           glass_bevel_px;
     float           opacity;     /* 0 = default 1.0f */
     int16_t         z_index;
     iui_sig_t       bg_sig;      /* optional reactive rgba signal -> paint-only (0 layout!) */
@@ -121,6 +123,8 @@ typedef struct {
     iui_len_t   max_w;
     iui_elev_t  elev;
     float       backdrop_blur;
+    bool        glass_crystal;
+    float       glass_bevel_px;
     iui_len_t   gap;
 } iui_card_t;
 
