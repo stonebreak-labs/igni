@@ -110,6 +110,8 @@ iui_node_t iui_build_box(iui_ctx_t *ctx, const iui_box_t *spec) {
         st.radius = iui_radii_all(spec->style.radius_rem * ctx->tokens.rem_px);
     }
     st.elev             = spec->style.elev;
+    st.inner_rim        = spec->style.inner_rim;
+    st.tactile_sheen    = spec->style.tactile_sheen;
     st.backdrop_blur_px = spec->style.backdrop_blur;
     st.glass_crystal    = spec->style.glass_crystal;
     st.glass_bevel_px   = spec->style.glass_bevel_px;
@@ -228,6 +230,8 @@ iui_node_t iui_build_card(iui_ctx_t *ctx, const iui_card_t *spec) {
     st.border_tok       = IUI_TOK_NONE;
     st.radius           = iui_radii_all(ctx->tokens.rad_lg);
     st.elev             = (spec && spec->elev != IUI_ELEV_0) ? spec->elev : IUI_ELEV_1;
+    st.inner_rim        = (spec && spec->inner_rim < 0.0f) ? 0.0f
+                        : ((spec && spec->inner_rim > 0.0f) ? spec->inner_rim : 0.075f);
     st.backdrop_blur_px = spec ? spec->backdrop_blur : 0.0f;
     st.glass_crystal    = spec ? spec->glass_crystal : false;
     st.glass_bevel_px   = spec ? spec->glass_bevel_px : 0.0f;
@@ -398,13 +402,45 @@ typedef struct {
     void             *ud;
 } iui_btn_rt_t;
 
+static void iui_btn_resolve_tactile(iui_btn_variant_t var, bool disabled,
+                                    iui_elev_t *out_elev, float *out_rim, bool *out_sheen) {
+    if (disabled || var == IUI_BTN_GHOST || var == IUI_BTN_OUTLINE) {
+        *out_elev  = IUI_ELEV_0;
+        *out_rim   = 0.0f;
+        *out_sheen = false;
+    } else if (var == IUI_BTN_SURFACE) {
+        *out_elev  = IUI_ELEV_1;
+        *out_rim   = 0.11f;
+        *out_sheen = true;
+    } else if (var == IUI_BTN_TINTED) {
+        *out_elev  = IUI_ELEV_1;
+        *out_rim   = 0.10f;
+        *out_sheen = true;
+    } else {
+        /* IUI_BTN_SOLID / IUI_BTN_DANGER: grounded lift + whisper catch-light */
+        *out_elev  = IUI_ELEV_1;
+        *out_rim   = 0.055f;
+        *out_sheen = true;
+    }
+}
+
 static void iui_btn_sync_disabled(iui_ctx_t *ctx, void *ud) {
     iui_btn_rt_t *rt = (iui_btn_rt_t *)ud;
     bool dis = iui_sig_get_bool(ctx, rt->disabled_sig);
     uint32_t idx = 0u;
     if (iui_node_resolve(ctx, rt->btn, &idx)) {
-        ctx->nodes.style_hot[idx].opacity = dis ? 0.55f : 1.0f;
-        ctx->nodes.style_hot[idx].cursor  = (uint8_t)(dis ? IUI_CURSOR_NOT_ALLOWED : IUI_CURSOR_POINTER);
+        iui_elev_t elev;
+        float rim;
+        bool sheen;
+        iui_btn_resolve_tactile(rt->variant, dis, &elev, &rim, &sheen);
+        ctx->nodes.style_hot[idx].opacity     = dis ? 0.55f : 1.0f;
+        ctx->nodes.style_hot[idx].cursor      = (uint8_t)(dis ? IUI_CURSOR_NOT_ALLOWED : IUI_CURSOR_POINTER);
+        ctx->nodes.style_hot[idx].elev        = (uint8_t)elev;
+        ctx->nodes.style_hot[idx].inner_rim_q = (rim > 0.0f)
+                                              ? (uint8_t)(iui_clampf(rim, 0.0f, 1.0f) * 255.0f + 0.5f)
+                                              : 0u;
+        if (sheen) ctx->nodes.style_hot[idx].flags |= IUI_SH_TACTILE_SHEEN;
+        else       ctx->nodes.style_hot[idx].flags &= (uint8_t)~IUI_SH_TACTILE_SHEEN;
         iui_node_mark_dirty(ctx, rt->btn, IUI_DIRTY_PAINT);
     }
     iui_a11y_set_states(ctx, rt->btn, IUI_A11Y_STATE_DISABLED, dis);
@@ -469,6 +505,7 @@ iui_node_t iui_build_button(iui_ctx_t *ctx, const iui_btn_t *spec) {
 
     iui_color_tok_t fg_tok = IUI_TOK_FG_PRIMARY;
     iui_btn_resolve_visual(var, tone, &st.bg_kind, &st.bg_tok, &st.border_w, &st.border_tok, &fg_tok);
+    iui_btn_resolve_tactile(var, init_disabled, &st.elev, &st.inner_rim, &st.tactile_sheen);
     iui_node_set_style(ctx, node, &st);
 
     iui_a11y_set_role(ctx, node, IUI_A11Y_ROLE_BUTTON);

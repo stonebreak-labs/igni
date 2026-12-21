@@ -89,8 +89,9 @@ typedef struct {
 #define IUI_SH_FOCUS_RING    (1u << 0)
 #define IUI_SH_CUSTOM_RADII  (1u << 1)
 #define IUI_SH_BORDER_COLOR  (1u << 2)
+#define IUI_SH_TACTILE_SHEEN (1u << 3)
 
-/* Compact cache-hot visual style (40 bytes vs 264 bytes before!) */
+/* Compact cache-hot visual style (EXACTLY 40 bytes vs 264 bytes before!) */
 typedef struct {
     iui_rgba_t  bg_color;
     float       border_w;
@@ -104,8 +105,9 @@ typedef struct {
     uint8_t     pointer_events;     /* iui_pointer_events_t */
     uint8_t     cursor;             /* iui_cursor_t */
     uint8_t     flags;              /* IUI_SH_* bitmask */
-    uint8_t     _pad;
+    uint8_t     inner_rim_q;        /* quantized 0..255 -> 0.0..1.0 curved inner top specular rim */
 } iui_style_hot_t;
+_Static_assert(sizeof(iui_style_hot_t) == 40u, "iui_style_hot_t must remain 40 bytes");
 
 /* Cold extended style pool (gradients, shadows, transforms, blur, paint modulation, custom border/radii) */
 typedef struct {

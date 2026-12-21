@@ -324,10 +324,42 @@ fn fs_main(in : VsOut) -> @location(0) vec4<f32> {
         fill_srgb = evalGradient(q, t);
     }
 
+    let rim_srgb_in = q.extra1.x;
+    let sheen_amt   = q.extra1.y;
+    if (fill_srgb.a > 0.001 && abs(sheen_amt) > 0.0001) {
+        let vy = clamp(in.v_local.y / max(in.v_size.y, 1.0), 0.0, 1.0);
+        let sheen_v = (0.5 - vy) * 2.0;
+        fill_srgb = vec4<f32>(
+            clamp(fill_srgb.rgb + vec3<f32>(sheen_v * sheen_amt), vec3<f32>(0.0), vec3<f32>(1.0)),
+            fill_srgb.a
+        );
+    }
+
     let fill_lin = srgbToLin(fill_srgb.rgb);
     let fill_a   = fill_srgb.a;
     var comb_pm  = fill_lin * fill_a;
     var comb_a   = fill_a;
+
+    if (rim_srgb_in > 0.001 && fill_a > 0.001) {
+        let rim_w = max(q.extra1.z, 1.0);
+        let rim_band = smoothstep(-1.75 * rim_w, -0.5 * rim_w, d) * smoothstep(0.5 * aa, -0.35 * aa, d);
+        if (rim_band > 0.001) {
+            let n_out = sdRoundBox4Grad(p, half_sz, q.radii);
+            let top_dir = pow(clamp(-n_out.y, 0.0, 1.0), 1.6);
+            let rim_mask = rim_band * top_dir;
+            if (rim_mask > 0.001) {
+                let base_luma = dot(fill_srgb.rgb, vec3<f32>(0.2126, 0.7152, 0.0722));
+                let light_boost = smoothstep(0.35, 0.85, base_luma);
+                let rim_srgb_a = mix(rim_srgb_in, clamp(rim_srgb_in * 6.5, 0.0, 0.88), light_boost);
+                let rim_target_srgb = mix(fill_srgb.rgb, vec3<f32>(1.0), rim_srgb_a);
+                let rim_lin = srgbToLin(rim_target_srgb);
+                let alpha_lift = (1.0 - fill_a) * (rim_mask * rim_srgb_a);
+                let rim_add_pm = max(rim_lin - fill_lin, vec3<f32>(0.0)) * rim_mask;
+                comb_a  = min(1.0, fill_a + alpha_lift);
+                comb_pm = min(fill_lin * fill_a + rim_add_pm + rim_lin * alpha_lift, vec3<f32>(comb_a));
+            }
+        }
+    }
 
     let bw = q.params.y;
     if (bw > 0.01 && q.border_rgba.a > 0.001) {

@@ -631,7 +631,8 @@ static void home_mount_peer_table(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                     .layout = { .dir = IUI_DIR_COL, .gap = iui_rem(0.35f),
                                 .pad = iui_pad_xy_rem(0.95f, 0.75f), .w = iui_pct(100.0f) },
                     .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_NONE,
-                                .border_w = 0.0f, .radius_rem = 0.65f, .elev = IUI_ELEV_1 },
+                                .border_w = 0.0f, .radius_rem = 0.65f, .elev = IUI_ELEV_1,
+                                .inner_rim = 0.075f },
                 }) {
                     IUI_TEXT(cells[r * 3u + 0u], &(iui_text_t){
                         .role = IUI_TYPE_H3, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true,
@@ -716,6 +717,7 @@ static void home_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                                 .gap = iui_rem(compact ? 1.00f : 1.35f) },
                     .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_NONE,
                                 .border_w = 0.0f, .radius_rem = 1.0f, .elev = IUI_ELEV_2,
+                                .inner_rim = 0.095f,
                                 .backdrop_blur = 28.0f, .glass_crystal = false },
                     .role   = IUI_A11Y_ROLE_REGION, .a11y_label = "Ignite UI Hero",
                 }) {
@@ -729,7 +731,8 @@ static void home_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                                                    : iui_pad_trbl_rem(0.22f, 0.35f, 0.22f, 0.72f),
                                     .max_w = iui_pct(100.0f) },
                         .style  = { .bg_tok = IUI_TOK_SURFACE_ELEVATED, .border_tok = IUI_TOK_NONE,
-                                    .border_w = 0.0f, .radius_rem = 9.0f },
+                                    .border_w = 0.0f, .radius_rem = 9.0f, .elev = IUI_ELEV_1,
+                                    .inner_rim = 0.12f, .tactile_sheen = true },
                     }) {
                         IUI_BOX(&(iui_box_t){
                             .layout = { .w = iui_rem(0.42f), .h = iui_rem(0.42f), .no_shrink = true },
@@ -918,7 +921,8 @@ static void home_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                             IUI_BOX(&(iui_box_t){
                                 .layout = { .dir = IUI_DIR_COL, .w = iui_pct(100.0f), .clip_overflow = true },
                                 .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_NONE,
-                                            .border_w = 0.0f, .radius_rem = 0.75f, .elev = IUI_ELEV_1,
+                                            .border_w = 0.0f, .radius_rem = 0.75f, .elev = IUI_ELEV_2,
+                                            .inner_rim = 0.08f,
                                             .backdrop_blur = 20.0f },
                             }) {
                                 IUI_ROW(&(iui_row_t){
@@ -977,7 +981,8 @@ static void home_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                                 .layout = { .dir = IUI_DIR_COL, .align_y = IUI_SPACE_BETWEEN,
                                             .w = iui_pct(100.0f), .clip_overflow = true },
                                 .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_NONE,
-                                            .border_w = 0.0f, .radius_rem = 0.75f, .elev = IUI_ELEV_1,
+                                            .border_w = 0.0f, .radius_rem = 0.75f, .elev = IUI_ELEV_2,
+                                            .inner_rim = 0.08f,
                                             .backdrop_blur = 20.0f },
                             }) {
                                 IUI_ROW(&(iui_row_t){
@@ -1105,7 +1110,8 @@ static void home_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                                 .layout = { .dir = IUI_DIR_COL, .align_y = IUI_SPACE_BETWEEN,
                                             .gap = iui_rem(0.95f), .pad = iui_pad_rem(1.35f), .w = iui_pct(100.0f) },
                                 .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_NONE,
-                                            .border_w = 0.0f, .radius_rem = 0.75f, .elev = IUI_ELEV_1,
+                                            .border_w = 0.0f, .radius_rem = 0.75f, .elev = IUI_ELEV_2,
+                                            .inner_rim = 0.08f,
                                             .backdrop_blur = 20.0f },
                                 .role   = IUI_A11Y_ROLE_REGION, .a11y_label = "Hardware Topology example",
                             }) {
@@ -1128,7 +1134,8 @@ static void home_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                                     IUI_BOX(&(iui_box_t){
                                         .layout = { .dir = IUI_DIR_ROW, .align_y = IUI_CENTER, .gap = iui_rem(0.40f),
                                                     .pad = iui_pad_xy_rem(0.60f, 0.30f), .max_w = iui_pct(100.0f) },
-                                        .style  = { .bg_tok = IUI_TOK_SURFACE_ELEVATED, .radius_rem = 0.35f },
+                                        .style  = { .bg_tok = IUI_TOK_SURFACE_ELEVATED, .radius_rem = 0.35f,
+                                                    .inner_rim = 0.09f },
                                     }) {
                                         IUI_BOX(&(iui_box_t){
                                             .layout = { .w = iui_rem(0.40f), .h = iui_rem(0.40f), .no_shrink = true },
@@ -1145,7 +1152,8 @@ static void home_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                                     IUI_BOX(&(iui_box_t){
                                         .layout = { .dir = IUI_DIR_ROW, .align_y = IUI_CENTER, .gap = iui_rem(0.40f),
                                                     .pad = iui_pad_xy_rem(0.60f, 0.30f), .max_w = iui_pct(100.0f) },
-                                        .style  = { .bg_tok = IUI_TOK_SURFACE_ELEVATED, .radius_rem = 0.35f },
+                                        .style  = { .bg_tok = IUI_TOK_SURFACE_ELEVATED, .radius_rem = 0.35f,
+                                                    .inner_rim = 0.09f },
                                     }) {
                                         IUI_BOX(&(iui_box_t){
                                             .layout = { .w = iui_rem(0.40f), .h = iui_rem(0.40f), .no_shrink = true },
@@ -1176,7 +1184,8 @@ static void home_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                                 .layout = { .dir = IUI_DIR_COL, .align_y = IUI_SPACE_BETWEEN,
                                             .gap = iui_rem(0.95f), .pad = iui_pad_rem(1.35f), .w = iui_pct(100.0f) },
                                 .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_NONE,
-                                            .border_w = 0.0f, .radius_rem = 0.75f, .elev = IUI_ELEV_1,
+                                            .border_w = 0.0f, .radius_rem = 0.75f, .elev = IUI_ELEV_2,
+                                            .inner_rim = 0.08f,
                                             .backdrop_blur = 20.0f },
                                 .role   = IUI_A11Y_ROLE_REGION, .a11y_label = "Music Player example",
                             }) {
@@ -1289,6 +1298,7 @@ static void home_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                                                 .gap = iui_rem(0.22f) },
                                     .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_NONE,
                                                 .border_w = 0.0f, .radius_rem = 0.60f, .elev = IUI_ELEV_2,
+                                                .inner_rim = 0.09f,
                                                 .backdrop_blur = 20.0f },
                                 }) {
                                     gls = iui_builder_parent(ctx);
@@ -1391,7 +1401,8 @@ static void home_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                             .layout = { .dir = IUI_DIR_COL, .gap = iui_rem(1.05f),
                                         .pad = iui_pad_rem(compact ? 1.0f : 1.35f), .w = iui_pct(100.0f) },
                             .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_NONE,
-                                        .border_w = 0.0f, .radius_rem = 0.75f, .elev = IUI_ELEV_1,
+                                        .border_w = 0.0f, .radius_rem = 0.75f, .elev = IUI_ELEV_2,
+                                        .inner_rim = 0.08f,
                                         .backdrop_blur = 20.0f },
                             .role   = IUI_A11Y_ROLE_REGION, .a11y_label = "Unified igni CLI showcase",
                         }) {

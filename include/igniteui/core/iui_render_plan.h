@@ -33,6 +33,8 @@ typedef struct {
     iui_rgba_t     border_color;
     float          border_w;
     float          opacity;
+    float          inner_rim;
+    float          tactile_sheen;
 
     /* Gradient (for IUI_CMD_RECT when bg_kind == LINEAR/RADIAL) */
     iui_bg_kind_t   bg_kind;

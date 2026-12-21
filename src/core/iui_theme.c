@@ -194,10 +194,10 @@ void iui_tokens_build(iui_tokens_t *tok, const iui_theme_t *th,
     accent.a = 1.0f;
 
     tok->surface_base     = iui_rgba_a(th->bg, 1.0f);
-    tok->surface_card     = th->is_dark ? iui_rgba_a(th->bg_card, 0.78f)
-                                        : iui_rgba_a(th->bg_card, 0.84f);
-    tok->surface_elevated = th->is_dark ? iui_rgba_a(th->bg_elevated, 0.84f)
-                                        : iui_rgba_a(th->bg_elevated, 0.88f);
+    tok->surface_card     = th->is_dark ? iui_rgba_a(th->bg_card, 0.80f)
+                                        : iui_rgba_a(th->bg_card, 0.90f);
+    tok->surface_elevated = th->is_dark ? iui_rgba_a(th->bg_elevated, 0.86f)
+                                        : iui_rgba_a(th->bg_elevated, 0.90f);
     tok->surface_popover  = th->is_dark ? iui_rgba_a(th->bg_elevated, 0.96f)
                                         : iui_rgba_a(th->bg_card, 0.97f);
     tok->surface_hover    = iui_rgba_a(th->fg_bright, th->is_dark ? 0.075f : 0.055f);

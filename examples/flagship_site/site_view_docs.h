@@ -888,7 +888,8 @@ static void docs_mount_sidebar(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                             .max_h = compact ? iui_auto() : iui_rem(39.0f),
                             .pad = iui_pad_xy_rem(0.85f, 0.90f), .gap = iui_rem(0.45f) },
                 .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_NONE,
-                            .border_w = 0.0f, .radius_rem = 0.75f, .elev = IUI_ELEV_1,
+                            .border_w = 0.0f, .radius_rem = 0.75f, .elev = IUI_ELEV_2,
+                            .inner_rim = 0.08f,
                             .backdrop_blur = 20.0f },
                 .role   = IUI_A11Y_ROLE_REGION, .a11y_label = "Documentation Navigation",
             }) {

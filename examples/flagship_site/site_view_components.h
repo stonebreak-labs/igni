@@ -472,7 +472,8 @@ static void cw_overview_catalog_sync(iui_ctx_t *ctx, void *ud) {
                     IUI_BOX(&(iui_box_t){
                         .layout = { .dir = IUI_DIR_COL, .pad = iui_pad_rem(0.85f), .gap = iui_rem(0.45f), .w = iui_pct(100.0f) },
                         .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_NONE,
-                                    .border_w = 0.0f, .radius_rem = 0.55f, .elev = IUI_ELEV_1 },
+                                    .border_w = 0.0f, .radius_rem = 0.55f, .elev = IUI_ELEV_1,
+                                    .inner_rim = 0.075f },
                     }) {
                         IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.40f), .align_y = IUI_CENTER }) {
                             IUI_ICON(it->icon, &(iui_icon_spec_t){ .size_rem = 1.0f, .fg_tok = IUI_TOK_ACCENT_FG });
@@ -671,14 +672,15 @@ static void cw_mount_playground(iui_ctx_t *ctx, site_app_t *app, uint32_t idx, b
                 .cols = compact ? "1fr" : "repeat(auto-fit, minmax(15rem, 1fr))",
                 .gap  = iui_rem(0.85f),
             }) {
-                IUI_CARD(&(iui_card_t){ .title = "All 6 Button Variants", .elev = IUI_ELEV_1, .gap = iui_rem(0.55f) }) {
+                IUI_CARD(&(iui_card_t){ .title = "All Button Variants", .elev = IUI_ELEV_1, .gap = iui_rem(0.55f) }) {
                     IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.45f), .wrap = true }) {
-                        IUI_BUTTON(&(iui_btn_t){ .label = "Solid",   .icon = IUI_ICON_ZAP,  .variant = IUI_BTN_SOLID,   .on_click = cw_btn_on_preview_click, .ud = app });
-                        IUI_BUTTON(&(iui_btn_t){ .label = "Tinted",  .icon = IUI_ICON_PLAY, .variant = IUI_BTN_TINTED,  .on_click = cw_btn_on_preview_click, .ud = app });
-                        IUI_BUTTON(&(iui_btn_t){ .label = "Surface", .variant = IUI_BTN_SURFACE, .on_click = cw_btn_on_preview_click, .ud = app });
-                        IUI_BUTTON(&(iui_btn_t){ .label = "Outline", .variant = IUI_BTN_OUTLINE, .on_click = cw_btn_on_preview_click, .ud = app });
-                        IUI_BUTTON(&(iui_btn_t){ .label = "Ghost",   .variant = IUI_BTN_GHOST,   .on_click = cw_btn_on_preview_click, .ud = app });
-                        IUI_BUTTON(&(iui_btn_t){ .label = "Danger",  .icon = IUI_ICON_CLOSE, .variant = IUI_BTN_DANGER, .on_click = cw_btn_on_preview_click, .ud = app });
+                        IUI_BUTTON(&(iui_btn_t){ .label = "Solid",    .icon = IUI_ICON_ZAP,  .variant = IUI_BTN_SOLID,   .on_click = cw_btn_on_preview_click, .ud = app });
+                        IUI_BUTTON(&(iui_btn_t){ .label = "Tinted",   .icon = IUI_ICON_PLAY, .variant = IUI_BTN_TINTED,  .on_click = cw_btn_on_preview_click, .ud = app });
+                        IUI_BUTTON(&(iui_btn_t){ .label = "Surface",  .variant = IUI_BTN_SURFACE, .on_click = cw_btn_on_preview_click, .ud = app });
+                        IUI_BUTTON(&(iui_btn_t){ .label = "Outline",  .variant = IUI_BTN_OUTLINE, .on_click = cw_btn_on_preview_click, .ud = app });
+                        IUI_BUTTON(&(iui_btn_t){ .label = "Ghost",    .variant = IUI_BTN_GHOST,   .on_click = cw_btn_on_preview_click, .ud = app });
+                        IUI_BUTTON(&(iui_btn_t){ .label = "Danger",   .icon = IUI_ICON_CLOSE, .variant = IUI_BTN_DANGER, .on_click = cw_btn_on_preview_click, .ud = app });
+                        IUI_BUTTON(&(iui_btn_t){ .label = "Disabled", .variant = IUI_BTN_SURFACE, .disabled = true });
                     }
                 }
                 IUI_CARD(&(iui_card_t){ .title = "Icon Buttons & Badges", .elev = IUI_ELEV_1, .gap = iui_rem(0.55f) }) {
@@ -1627,7 +1629,8 @@ static void cw_mount_sidebar(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                             .h = narrow ? iui_auto() : iui_pct(100.0f),
                             .pad = iui_pad_xy_rem(0.85f, 0.90f), .gap = iui_rem(0.45f) },
                 .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_NONE,
-                            .border_w = 0.0f, .radius_rem = 0.75f, .elev = IUI_ELEV_1,
+                            .border_w = 0.0f, .radius_rem = 0.75f, .elev = IUI_ELEV_2,
+                            .inner_rim = 0.08f,
                             .backdrop_blur = 20.0f },
                 .role   = IUI_A11Y_ROLE_REGION, .a11y_label = "Component Wiki Navigation",
             }) {

@@ -328,7 +328,8 @@ static void studio_mount_editor_pane(iui_ctx_t *ctx, site_app_t *app, bool compa
                     .gap = iui_rem(0.36f), .pad = iui_pad_rem(0.55f),
                     .scroll_y = !compact, .auto_gutter = !compact },
         .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_NONE,
-                    .border_w = 0.0f, .radius_rem = 0.75f, .elev = IUI_ELEV_1,
+                    .border_w = 0.0f, .radius_rem = 0.75f, .elev = IUI_ELEV_2,
+                    .inner_rim = 0.08f,
                     .backdrop_blur = 20.0f },
     }) {
         /* Editor Pane Header (Molten Amber indicator + hairline divider) */
@@ -415,7 +416,8 @@ static void studio_mount_preview_pane(iui_ctx_t *ctx, site_app_t *app, bool comp
                     .gap = iui_rem(0.40f), .pad = iui_pad_rem(0.55f),
                     .scroll_y = !compact, .auto_gutter = !compact },
         .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_NONE,
-                    .border_w = 0.0f, .radius_rem = 0.75f, .elev = IUI_ELEV_1,
+                    .border_w = 0.0f, .radius_rem = 0.75f, .elev = IUI_ELEV_2,
+                    .inner_rim = 0.08f,
                     .backdrop_blur = 20.0f },
     }) {
         /* Preview Stage Header (Electric Cyan live dot + hairline divider) */
@@ -675,6 +677,7 @@ static void studio_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                             .pad = iui_pad_xy_rem(0.85f, 0.48f), .w = iui_pct(100.0f), .no_shrink = true },
                 .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_NONE,
                             .border_w = 0.0f, .radius_rem = 0.70f, .elev = IUI_ELEV_1,
+                            .inner_rim = 0.08f,
                             .backdrop_blur = 20.0f },
             }) {
                 IUI_BOX(&(iui_box_t){

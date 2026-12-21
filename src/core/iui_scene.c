@@ -1777,9 +1777,13 @@ void iui_node_set_style(iui_ctx_t *ctx, iui_node_t node, const iui_style_t *styl
     sh->elev           = (uint8_t)style->elev;
     sh->pointer_events = (uint8_t)style->pointer_events;
     sh->cursor         = (uint8_t)style->cursor;
-    sh->flags          = (uint8_t)((style->focus_ring_enabled ? IUI_SH_FOCUS_RING   : 0u) |
-                                   (custom_rad                ? IUI_SH_CUSTOM_RADII : 0u) |
-                                   (has_bcol                  ? IUI_SH_BORDER_COLOR : 0u));
+    sh->flags          = (uint8_t)((style->focus_ring_enabled ? IUI_SH_FOCUS_RING    : 0u) |
+                                   (custom_rad                ? IUI_SH_CUSTOM_RADII  : 0u) |
+                                   (has_bcol                  ? IUI_SH_BORDER_COLOR  : 0u) |
+                                   (style->tactile_sheen      ? IUI_SH_TACTILE_SHEEN : 0u));
+    sh->inner_rim_q    = (style->inner_rim > 0.0f)
+                       ? (uint8_t)(iui_clampf(style->inner_rim, 0.0f, 1.0f) * 255.0f + 0.5f)
+                       : 0u;
 
     bool need_ext = (custom_rad || has_bcol ||
                      style->bg_kind == IUI_BG_LINEAR_GRAD || style->bg_kind == IUI_BG_RADIAL_GRAD ||
@@ -1835,6 +1839,8 @@ const iui_style_t *iui_node_get_style(const iui_ctx_t *ctx, iui_node_t node) {
     out->pointer_events     = (iui_pointer_events_t)sh->pointer_events;
     out->cursor             = (iui_cursor_t)sh->cursor;
     out->focus_ring_enabled = (sh->flags & IUI_SH_FOCUS_RING) != 0u;
+    out->tactile_sheen      = (sh->flags & IUI_SH_TACTILE_SHEEN) != 0u;
+    out->inner_rim          = (float)sh->inner_rim_q / 255.0f;
 
     const iui_style_ext_t *ext = iui_node_style_ext_ro(ctx, idx);
     if (ext) {

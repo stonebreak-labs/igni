@@ -232,6 +232,8 @@ typedef struct {
 
     iui_elev_t           elev;
     iui_shadow_t         shadow;
+    float                inner_rim;         /* 0 = off; >0 = analytical curved 1px inner top specular rim (0..1) */
+    bool                 tactile_sheen;     /* subtle convex vertical studio-light bevel sheen on buttons/pills */
 
     float                opacity;           /* 0..1, default 1.0f */
     bool                 has_transform;

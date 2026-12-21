@@ -52,6 +52,8 @@ typedef struct {
     float           border_w;
     float           radius_rem;
     iui_elev_t      elev;
+    float           inner_rim;   /* 0 = off; >0 = analytical curved 1px inner top specular rim (0..1) */
+    bool            tactile_sheen; /* subtle vertical studio-light bevel sheen */
     float           backdrop_blur;
     bool            glass_crystal;
     float           glass_bevel_px;
@@ -123,6 +125,7 @@ typedef struct {
     iui_tone_t  tone;
     iui_len_t   max_w;
     iui_elev_t  elev;
+    float       inner_rim;       /* 0 = default (0.075f); <0 = explicitly disabled */
     float       backdrop_blur;
     bool        glass_crystal;
     float       glass_bevel_px;

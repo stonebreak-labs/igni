@@ -679,9 +679,12 @@ static void site_app_mount_into(iui_ctx_t *ctx, iui_win_t win, iui_node_t mount_
                         sli.flex_shrink = 0.0f;
                         iui_node_set_layout(ctx, sb, &sli);
                         iui_style_t sst = *iui_node_get_style(ctx, sb);
-                        sst.border_w   = 0.0f;
-                        sst.border_tok = IUI_TOK_NONE;
-                        sst.radius     = iui_radii_all(99.0f);
+                        sst.border_w      = 0.0f;
+                        sst.border_tok    = IUI_TOK_NONE;
+                        sst.radius        = iui_radii_all(99.0f);
+                        sst.inner_rim     = 0.13f;
+                        sst.tactile_sheen = true;
+                        sst.elev          = IUI_ELEV_1;
                         iui_node_set_style(ctx, sb, &sst);
                         IUI_INTO(sb) {
                             iui_node_t shint = IUI_TEXT("Ctrl+K", &(iui_text_t){
@@ -707,9 +710,12 @@ static void site_app_mount_into(iui_ctx_t *ctx, iui_win_t win, iui_node_t mount_
                         tli.flex_shrink = 0.0f;
                         iui_node_set_layout(ctx, app->theme_picker_anchor, &tli);
                         iui_style_t tst = *iui_node_get_style(ctx, app->theme_picker_anchor);
-                        tst.border_w   = 0.0f;
-                        tst.border_tok = IUI_TOK_NONE;
-                        tst.radius     = iui_radii_all(99.0f);
+                        tst.border_w      = 0.0f;
+                        tst.border_tok    = IUI_TOK_NONE;
+                        tst.radius        = iui_radii_all(99.0f);
+                        tst.inner_rim     = 0.13f;
+                        tst.tactile_sheen = true;
+                        tst.elev          = IUI_ELEV_1;
                         iui_node_set_style(ctx, app->theme_picker_anchor, &tst);
                     }
                     if (tbrt) (void)iui_effect_create(ctx, site_topbar_wide_labels_effect, tbrt);
@@ -729,9 +735,12 @@ static void site_app_mount_into(iui_ctx_t *ctx, iui_win_t win, iui_node_t mount_
                         tbli.flex_shrink = 0.0f;
                         iui_node_set_layout(ctx, tb, &tbli);
                         iui_style_t tbst = *iui_node_get_style(ctx, tb);
-                        tbst.border_w   = 0.0f;
-                        tbst.border_tok = IUI_TOK_NONE;
-                        tbst.radius     = iui_radii_all(99.0f);
+                        tbst.border_w      = 0.0f;
+                        tbst.border_tok    = IUI_TOK_NONE;
+                        tbst.radius        = iui_radii_all(99.0f);
+                        tbst.inner_rim     = 0.13f;
+                        tbst.tactile_sheen = true;
+                        tbst.elev          = IUI_ELEV_1;
                         iui_node_set_style(ctx, tb, &tbst);
                     }
                     iui_tooltip_attach(app->tooltips, tb, "Switch between Dark and Light themes");
@@ -749,9 +758,12 @@ static void site_app_mount_into(iui_ctx_t *ctx, iui_win_t win, iui_node_t mount_
                         zli.flex_shrink = 0.0f;
                         iui_node_set_layout(ctx, zb, &zli);
                         iui_style_t zst = *iui_node_get_style(ctx, zb);
-                        zst.border_w   = 0.0f;
-                        zst.border_tok = IUI_TOK_NONE;
-                        zst.radius     = iui_radii_all(99.0f);
+                        zst.border_w      = 0.0f;
+                        zst.border_tok    = IUI_TOK_NONE;
+                        zst.radius        = iui_radii_all(99.0f);
+                        zst.inner_rim     = 0.13f;
+                        zst.tactile_sheen = true;
+                        zst.elev          = IUI_ELEV_1;
                         iui_node_set_style(ctx, zb, &zst);
                     }
                     iui_tooltip_attach(app->tooltips, zb, "Cycle text scale (100% / 125% / 150%)");
@@ -771,9 +783,12 @@ static void site_app_mount_into(iui_ctx_t *ctx, iui_win_t win, iui_node_t mount_
                         ghli.flex_shrink = 0.0f;
                         iui_node_set_layout(ctx, gh, &ghli);
                         iui_style_t ghst = *iui_node_get_style(ctx, gh);
-                        ghst.border_w   = 0.0f;
-                        ghst.border_tok = IUI_TOK_NONE;
-                        ghst.radius     = iui_radii_all(99.0f);
+                        ghst.border_w      = 0.0f;
+                        ghst.border_tok    = IUI_TOK_NONE;
+                        ghst.radius        = iui_radii_all(99.0f);
+                        ghst.inner_rim     = 0.13f;
+                        ghst.tactile_sheen = true;
+                        ghst.elev          = IUI_ELEV_1;
                         iui_node_set_style(ctx, gh, &ghst);
                         IUI_INTO(gh) {
                             iui_node_t gvec = iui_node_create(ctx, IUI_NODE_VECTOR);

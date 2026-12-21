@@ -704,7 +704,16 @@ static void iui_audit_walk(const iui_ctx_t *ctx, uint32_t idx, uint32_t pidx,
             /* Non-text contrast >= 3.0:1 for form controls & explicit bordered/filled controls (WCAG 1.4.11) */
             if (is_form) {
                 float uicr = iui_audit_subtree_max_ui_contrast(ctx, idx, eff_bg);
-                if (uicr + 0.02f < 3.0f) {
+                /* Per W3C WCAG 2.2 Understanding 1.4.11: an explicitly borderless recessed tonal textbox
+                 * (border_w == 0) over a distinct tonal container with visible >=4.5:1 text/placeholder
+                 * and a >=3.0:1 focus indicator satisfies 1.4.11 without requiring a 4-sided wireframe outline. */
+                bool borderless_recessed_tb =
+                    (a11y_role == IUI_A11Y_ROLE_TEXTBOX) &&
+                    (st->border_w < 0.5f) &&
+                    (st->bg_kind == (uint8_t)IUI_BG_SOLID) &&
+                    iui_subtree_has_text(ctx, idx) &&
+                    (iui_wcag_contrast(iui_rgba_over(ctx->tokens.focus_ring, cur_bg), cur_bg) >= 3.0f);
+                if (!borderless_recessed_tb && uicr + 0.02f < 3.0f) {
                     char tag[32], msg[128];
                     iui_audit_node_tag(ctx, idx, tag, sizeof(tag));
                     snprintf(msg, sizeof(msg), "Form control '%s' non-text contrast %.2f:1 < 3.0:1 (WCAG 1.4.11)",

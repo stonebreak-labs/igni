@@ -307,7 +307,24 @@ static void iui_compile_node(iui_ctx_t *ctx, uint32_t idx, iui_render_plan_t *pl
         }
     }
 
-    /* 2. Analytical SDF Box Shadow (from explicit shadow or elevation preset) */
+    /* Check tactile hover/press state once so shadow, inner rim, sheen, and overlay stay in lockstep */
+    bool is_hov = false;
+    bool is_prs = false;
+    bool tactile_node = self_vis && eff_rect.w > 0.0f && eff_rect.h > 0.0f && iui_node_is_tactile(ctx, idx);
+    if (tactile_node) {
+        for (uint32_t hi = 0u; hi < ctx->hover_chain_len; hi++) {
+            if (iui_node_eq(ctx->hover_chain[hi], h)) { is_hov = true; break; }
+        }
+        if (!iui_node_is_null(ctx->press_target) && ctx->press_button == 0u) {
+            iui_node_t pc = ctx->press_target;
+            while (!iui_node_is_null(pc)) {
+                if (iui_node_eq(pc, h)) { is_prs = true; break; }
+                pc = iui_node_parent(ctx, pc);
+            }
+        }
+    }
+
+    /* 2. Analytical SDF Box Shadow (from explicit shadow or Stitch-calibrated elevation preset) */
     iui_shadow_t sh;
     if (stx) {
         sh = stx->shadow;
@@ -317,21 +334,31 @@ static void iui_compile_node(iui_ctx_t *ctx, uint32_t idx, iui_render_plan_t *pl
     if (!sh.enabled && st->elev != (uint8_t)IUI_ELEV_0) {
         sh.enabled = true;
         sh.ox      = 0.0f;
+        /* Cool obsidian shadow tint (#191C21) on Light mode matching Stitch; pure black on Dark */
+        float sr = ctx->tokens.is_dark ? 0.0f : 0.098f;
+        float sg = ctx->tokens.is_dark ? 0.0f : 0.110f;
+        float sb = ctx->tokens.is_dark ? 0.0f : 0.129f;
         if (st->elev == (uint8_t)IUI_ELEV_1) {
-            sh.oy     = 1.5f;
-            sh.blur   = 6.0f;
+            sh.oy     = ctx->tokens.is_dark ? 3.0f : 3.5f;
+            sh.blur   = ctx->tokens.is_dark ? 10.0f : 12.0f;
             sh.spread = 0.0f;
-            sh.color  = iui_rgba(0.0f, 0.0f, 0.0f, ctx->tokens.is_dark ? 0.34f : 0.07f);
+            sh.color  = iui_rgba(sr, sg, sb, ctx->tokens.is_dark ? 0.36f : 0.10f);
         } else if (st->elev == (uint8_t)IUI_ELEV_2) {
-            sh.oy     = 4.5f;
-            sh.blur   = 16.0f;
+            sh.oy     = ctx->tokens.is_dark ? 8.0f : 7.5f;
+            sh.blur   = ctx->tokens.is_dark ? 24.0f : 24.0f;
             sh.spread = 0.0f;
-            sh.color  = iui_rgba(0.0f, 0.0f, 0.0f, ctx->tokens.is_dark ? 0.46f : 0.11f);
+            sh.color  = iui_rgba(sr, sg, sb, ctx->tokens.is_dark ? 0.48f : 0.13f);
         } else {
-            sh.oy     = 9.0f;
-            sh.blur   = 28.0f;
+            sh.oy     = ctx->tokens.is_dark ? 12.0f : 11.0f;
+            sh.blur   = ctx->tokens.is_dark ? 34.0f : 32.0f;
             sh.spread = 0.0f;
-            sh.color  = iui_rgba(0.0f, 0.0f, 0.0f, ctx->tokens.is_dark ? 0.58f : 0.16f);
+            sh.color  = iui_rgba(sr, sg, sb, ctx->tokens.is_dark ? 0.60f : 0.18f);
+        }
+        /* Grounded depression when actively pressed under pointer */
+        if (is_prs && is_hov) {
+            sh.oy      *= 0.45f;
+            sh.blur    *= 0.65f;
+            sh.color.a *= 0.72f;
         }
     }
     /* Effective theme corner-radius scaling (exact identity when theme.corner_radius == 6px) */
@@ -434,6 +461,15 @@ static void iui_compile_node(iui_ctx_t *ctx, uint32_t idx, iui_render_plan_t *pl
             rc->color           = eff_bg_col;
             rc->border_w        = split_bd ? 0.0f : eff_bw;
             rc->border_color    = split_bd ? iui_rgba(0.0f, 0.0f, 0.0f, 0.0f) : bd_col;
+            if (has_bg && st->inner_rim_q > 0u) {
+                float rim = (float)st->inner_rim_q / 255.0f;
+                if (is_prs && is_hov)      rim *= 0.25f;
+                else if (is_hov && !is_prs) rim = iui_clampf(rim * 1.25f, 0.0f, 0.32f);
+                rc->inner_rim = rim;
+            }
+            if (has_bg && (st->flags & IUI_SH_TACTILE_SHEEN)) {
+                rc->tactile_sheen = (is_prs && is_hov) ? -0.014f : 0.016f;
+            }
             if (stx) {
                 rc->grad_angle_deg  = stx->grad_angle_deg;
                 rc->grad_stop_count = stx->grad_stop_count;
@@ -443,19 +479,7 @@ static void iui_compile_node(iui_ctx_t *ctx, uint32_t idx, iui_render_plan_t *pl
     }
 
     /* 4b. Zero-Layout Tactile Hover & Press Micro-States (rendered behind label/children) */
-    if (self_vis && eff_rect.w > 0.0f && eff_rect.h > 0.0f && iui_node_is_tactile(ctx, idx)) {
-        bool is_hov = false;
-        for (uint32_t hi = 0u; hi < ctx->hover_chain_len; hi++) {
-            if (iui_node_eq(ctx->hover_chain[hi], h)) { is_hov = true; break; }
-        }
-        bool is_prs = false;
-        if (!iui_node_is_null(ctx->press_target) && ctx->press_button == 0u) {
-            iui_node_t pc = ctx->press_target;
-            while (!iui_node_is_null(pc)) {
-                if (iui_node_eq(pc, h)) { is_prs = true; break; }
-                pc = iui_node_parent(ctx, pc);
-            }
-        }
+    if (tactile_node) {
         if (is_hov || is_prs) {
             iui_render_cmd_t *mc = iui_plan_push_cmd(plan, IUI_CMD_RECT, h);
             if (mc) {

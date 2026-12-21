@@ -1719,9 +1719,12 @@ static void iui_tf_sync_view(iui_ctx_t *ctx, iui_tf_rt_t *rt) {
     {
         uint32_t bidx = 0u;
         if (iui_node_resolve(ctx, rt->box, &bidx)) {
-            uint8_t want_bd = (uint8_t)(focused ? IUI_TOK_ACCENT_FG : IUI_TOK_BORDER_STRONG);
-            if (ctx->nodes.style_hot[bidx].border_tok != want_bd) {
+            uint8_t want_bd = (uint8_t)(focused ? IUI_TOK_ACCENT_FG : IUI_TOK_NONE);
+            float   want_bw = focused ? 1.5f : 0.0f;
+            if (ctx->nodes.style_hot[bidx].border_tok != want_bd ||
+                fabsf(ctx->nodes.style_hot[bidx].border_w - want_bw) > 0.01f) {
                 ctx->nodes.style_hot[bidx].border_tok = want_bd;
+                ctx->nodes.style_hot[bidx].border_w   = want_bw;
                 iui_node_mark_dirty(ctx, rt->box, IUI_DIRTY_PAINT);
             }
         }
@@ -1969,9 +1972,9 @@ iui_node_t iui_build_textfield(iui_ctx_t *ctx, const iui_textfield_t *spec) {
         },
         .style = {
             .bg_tok = IUI_TOK_SURFACE_BASE,
-            .border_tok = IUI_TOK_BORDER_STRONG,
-            .border_w = 1.0f,
-            .radius_rem = 0.28f,
+            .border_tok = IUI_TOK_NONE,
+            .border_w = 0.0f,
+            .radius_rem = 0.35f,
             .opacity = (spec && spec->disabled) ? 0.55f : 1.0f,
         },
         .role = IUI_A11Y_ROLE_TEXTBOX,
@@ -2294,9 +2297,12 @@ static void iui_ed_sync(iui_ctx_t *ctx, iui_ed_rt_t *rt, bool scroll_to_caret) {
     iui_doc_get_selection(ctx, rt->doc, &sel_lo, &sel_hi);
     bool focused = iui_node_eq(iui_focus_get(ctx), rt->scroll_box);
     {
-        uint8_t want_bd = (uint8_t)(focused ? IUI_TOK_ACCENT_FG : IUI_TOK_BORDER_STRONG);
-        if (ctx->nodes.style_hot[sidx].border_tok != want_bd) {
+        uint8_t want_bd = (uint8_t)(focused ? IUI_TOK_ACCENT_FG : IUI_TOK_NONE);
+        float   want_bw = focused ? 1.5f : 0.0f;
+        if (ctx->nodes.style_hot[sidx].border_tok != want_bd ||
+            fabsf(ctx->nodes.style_hot[sidx].border_w - want_bw) > 0.01f) {
             ctx->nodes.style_hot[sidx].border_tok = want_bd;
+            ctx->nodes.style_hot[sidx].border_w   = want_bw;
             iui_node_mark_dirty(ctx, rt->scroll_box, IUI_DIRTY_PAINT);
         }
     }
@@ -2721,8 +2727,8 @@ iui_node_t iui_build_code_editor(iui_ctx_t *ctx, const iui_editor_t *spec) {
         },
         .style = {
             .bg_tok     = IUI_TOK_SURFACE_BASE,
-            .border_tok = IUI_TOK_BORDER_STRONG,
-            .border_w   = 1.0f,
+            .border_tok = IUI_TOK_NONE,
+            .border_w   = 0.0f,
             .radius_rem = 0.45f,
         },
         .role       = IUI_A11Y_ROLE_TEXTBOX,
