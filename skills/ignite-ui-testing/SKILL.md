@@ -173,6 +173,10 @@ Headless workbench verification works identically with `ignite-ui-ctl run`:
   -- --module build/flagship_site_mod.so
 ```
 
+### 5.1 Mandatory Interactive Coverage Rules (Host Chrome & Caret Alignment)
+- **Exercise every host wrapper control:** When testing host shells like `ignite-ui-workbench`, click and visually verify *every* host toolbar button (`Full`/`XS`/`SM`/`MD`/`LG`, zoom presets, `Reload`, `Inspector`, `Theme`) in addition to the hosted app — never leave host chrome untested.
+- **Zoom-crop text carets & selections via `screenshot-node`:** Whenever testing or modifying text inputs or code editors, use `ignite-ui-ctl` to click/type/arrow-move the caret mid-line, capture a close-up `screenshot-node` crop, and visually verify the caret sits cleanly between characters without overlapping glyph stems.
+
 ---
 
 ## 6. Failure-to-Guardrail Ledger (`ignite-ui-learn`)

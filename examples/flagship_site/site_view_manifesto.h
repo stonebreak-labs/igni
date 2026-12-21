@@ -217,11 +217,13 @@ static void manifesto_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud)
                         iui_a11y_set_heading_level(ctx, title, 1u);
 
                         IUI_TEXT(
-                            "If you want to build a fast desktop application today, you usually hit a frustrating fork in the road. "
+                            "If you want to build a fast desktop application today, you usually choose between three compromises. "
                             "You can ship a full browser engine inside Electron to get Flexbox, CSS Grid, and pleasant reactivity — "
-                            "paying hundreds of megabytes of RAM for a small utility. Or you can reach for a traditional C++ toolkit, "
-                            "inheriting custom preprocessors, templating languages, and pointer-heavy widget trees where closing a panel "
-                            "at the wrong moment leaves a dangling callback behind.",
+                            "paying hundreds of megabytes of RAM for a small utility. You can reach for Qt and C++, inheriting custom "
+                            "preprocessors, templating languages, and pointer-heavy widget trees where closing a panel at the wrong moment "
+                            "leaves a dangling callback behind. Or you can adopt a modern Rust GPU framework like GPUI — which proved "
+                            "native GPU-first UI beats browser runtimes — at the cost of a Rust-only ecosystem, heavier compile times, "
+                            "and Entity/Context handle plumbing.",
                             &(iui_text_t){ .role = IUI_TYPE_BODY, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true, .selectable = true });
 
                         IUI_TEXT(
@@ -348,19 +350,21 @@ static void manifesto_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud)
                     }
 
                     /* ── 3. CORE ENGINEERING ESSAY ── */
-                    static const char *const k_ch_title[4] = {
+                    static const char *const k_ch_title[5] = {
                         "1. Fine-grained signals fit flat C memory naturally",
-                        "2. Plain .c files beat custom UI languages",
-                        "3. Built-in layout and contrast checks help humans and agents alike",
-                        "4. Honest status at v0.1.0"
+                        "2. Why C11 instead of Rust and GPUI?",
+                        "3. Plain .c files beat custom UI languages",
+                        "4. Built-in layout and contrast checks help humans and agents alike",
+                        "5. Honest status at v0.1.0"
                     };
-                    static const char *const k_ch_body[4] = {
+                    static const char *const k_ch_body[5] = {
                         "SolidJS proved that you do not need to re-run component trees on every keystroke if you mount views once and connect reactive signals straight to the leaves that depend on them. In C11, that model gets even cleaner: every node, signal, and scope lives in a flat array addressed by a 32-bit generational handle. When a view closes, its scope frees all child nodes, listeners, timers, and allocations in one sweep — so stale callbacks cannot crash a live window.",
+                        "GPUI and Zed proved that a native GPU-first UI can match browser ergonomics while running far faster than Electron, and GPUI is clearly ahead of Ignite UI today on cross-platform maturity across macOS, Windows, and Linux. Ignite UI makes a different bet in plain ISO C11 for three reasons: first, a direct C ABI with a tiny footprint (76 KB core in freestanding WebAssembly) embeds into C, C++, Zig, Rust, or browser targets without FFI wrappers or multi-megabyte binaries, and compiles in milliseconds for ~0.5 ms shared-library hot-reloading. Second, UI graphs are full of cross-references between focus, signals, overlays, and observers; 32-bit generational handles with scope-owned cleanup keep invalidation safe without Entity<T>/Context<T> borrow-checker plumbing. Third, leaf signals update colors, sliders, opacity, and themes with 0 layout passes instead of re-running view-level render closures on notify().",
                         "Every custom UI language or template preprocessor creates friction: extra build steps, opaque error messages, and another syntax for both engineers and coding agents to misread. Ignite UI keeps everything in plain ISO C11 using designated initializers and a handful of small macros. The compiler checks every field name and type in milliseconds, and the exact same source file builds with gcc, clang, static musl, or freestanding WebAssembly.",
                         "Visual bugs rarely crash a program — clipped labels, overlapping siblings, tiny click targets, and muddy low-contrast text usually slip straight into production unless someone inspects every screen size by hand. Because Ignite UI owns its layout solver and color tokens, the runtime itself can audit any live window in under a millisecond and report exact coordinates and contrast ratios as JSON. That gives both human reviewers and automated coding agents a deterministic feedback loop.",
                         "v0.1.0 is genuinely usable today on Linux (Wayland + Vulkan) and in the browser (WebGPU with WebGL2 fallback), including 35 components, a growable text editor, and 10 command-line tools. Native macOS and Windows backends, richer image decoders, full screen-reader bridges, and a long-term frozen C ABI are still ahead of us — and the backend vtable is designed so those can land without rewriting core."
                     };
-                    for (int i = 0; i < 4; i++) {
+                    for (int i = 0; i < 5; i++) {
                         IUI_COL(&(iui_col_t){ .gap = iui_rem(0.45f), .w = iui_pct(100.0f) }) {
                             iui_node_t ch = IUI_TEXT(k_ch_title[i], &(iui_text_t){
                                 .role = IUI_TYPE_H2, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true,

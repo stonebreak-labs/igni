@@ -14,6 +14,8 @@ typedef iui_vec2_t (*iui_measure_text_fn)(const char *text, size_t len, float fo
 typedef iui_vec2_t (*iui_measure_text_w_fn)(const char *text, size_t len, float font_px,
                                             bool monospace, uint8_t weight, bool wrap,
                                             float max_w, void *ud);
+typedef float      (*iui_measure_advance_fn)(const char *text, size_t len, float font_px,
+                                             bool monospace, void *ud);
 
 typedef struct {
     uint64_t layout_pass_count;  /* increments ONLY when dirty layout work executes */

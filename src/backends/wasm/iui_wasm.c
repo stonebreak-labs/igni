@@ -334,18 +334,18 @@ static iui_vec2_t wasm_measure_text_w(const char *text, size_t len, float font_p
     uint32_t slot = wasm_font_slot(monospace, weight);
     float space_w = iui_wasm_js_measure_run(slot, fpx, g_dpi, " ", 1u);
     float max_line_w = 0.0f, cur_w = 0.0f;
-    bool pending_space = false;
+    uint32_t pending_spaces = 0u;
     uint32_t lines = 1u;
     size_t i = 0u;
     while (i < len) {
         if (text[i] == '\n') {
             if (cur_w > max_line_w) max_line_w = cur_w;
-            cur_w = 0.0f; pending_space = false; lines++; i++;
+            cur_w = 0.0f; pending_spaces = 0u; lines++; i++;
             continue;
         }
         if (wrap && max_w > fpx * 1.5f) {
             if (text[i] == ' ') {
-                if (cur_w > 0.0f) pending_space = true;
+                if (cur_w > 0.0f) pending_spaces++;
                 i++;
                 continue;
             }
@@ -353,14 +353,14 @@ static iui_vec2_t wasm_measure_text_w(const char *text, size_t len, float font_p
             while (i < len && text[i] != ' ' && text[i] != '\n') i++;
             size_t wl = i - ws;
             float ww = wl > 0u ? iui_wasm_js_measure_run(slot, fpx, g_dpi, text + ws, (uint32_t)wl) : 0.0f;
-            float need = cur_w + (pending_space ? space_w : 0.0f) + ww;
+            float need = cur_w + (float)pending_spaces * space_w + ww;
             if (cur_w > 0.0f && need > max_w + 0.25f) {
                 if (cur_w > max_line_w) max_line_w = cur_w;
                 cur_w = ww; lines++;
             } else {
                 cur_w = need;
             }
-            pending_space = false;
+            pending_spaces = 0u;
         } else {
             size_t ls = i;
             while (i < len && text[i] != '\n') i++;
@@ -382,6 +382,14 @@ static iui_vec2_t wasm_measure_text(const char *text, size_t len, float font_px,
         else if (font_px >= 21.0f) est_wt = 1u;
     }
     return wasm_measure_text_w(text, len, font_px, monospace, est_wt, wrap, max_w, ud);
+}
+
+static float wasm_measure_advance(const char *text, size_t len, float font_px,
+                                  bool monospace, void *ud) {
+    (void)ud;
+    if (!text || len == 0u) return 0.0f;
+    float fpx = font_px > 1.0f ? font_px : 14.0f;
+    return iui_wasm_js_measure_run(wasm_font_slot(monospace, 0u), fpx, g_dpi, text, (uint32_t)len);
 }
 
 static void wasm_load_system_theme(iui_theme_t *theme, void *ud) {
@@ -553,10 +561,10 @@ static void wasm_emit_text(const iui_render_plan_t *plan, const iui_render_cmd_t
         while (i < len && txt[i] == ' ') i++;
         size_t ls = i, le = i;
         float cur_w = 0.0f;
-        bool pending_space = false;
+        uint32_t pending_spaces = 0u;
         while (i < len && txt[i] != '\n') {
             if (txt[i] == ' ') {
-                if (cur_w > 0.0f) pending_space = true;
+                if (cur_w > 0.0f) pending_spaces++;
                 i++;
                 continue;
             }
@@ -564,11 +572,11 @@ static void wasm_emit_text(const iui_render_plan_t *plan, const iui_render_cmd_t
             while (i < len && txt[i] != ' ' && txt[i] != '\n') i++;
             size_t wl = i - ws;
             float ww = wl > 0u ? iui_wasm_js_measure_run(slot, fpx, scale, txt + ws, (uint32_t)wl) : 0.0f;
-            float need = cur_w + (pending_space ? space_w : 0.0f) + ww;
+            float need = cur_w + (float)pending_spaces * space_w + ww;
             if (cur_w > 0.0f && max_w_log > fpx * 1.5f && need > max_w_log + 0.25f) { i = ws; break; }
             cur_w = need;
             le = i;
-            pending_space = false;
+            pending_spaces = 0u;
         }
         if (le > ls) {
             iui_wasm_js_emit_run(slot, fpx, scale, cmd->rect.x * scale, line_y,
@@ -811,6 +819,7 @@ int iui_wasm_init(float w, float h, float scale) {
     vt.win_set_route     = wasm_win_set_route;
     vt.measure_text      = wasm_measure_text;
     vt.measure_text_w    = wasm_measure_text_w;
+    vt.measure_advance   = wasm_measure_advance;
     vt.clipboard_get     = wasm_clipboard_get;
     vt.clipboard_set     = wasm_clipboard_set;
     vt.load_system_theme = wasm_load_system_theme;

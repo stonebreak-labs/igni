@@ -746,6 +746,16 @@ static iui_vec2_t wl_vtable_measure_text_w(const char *text, size_t len, float f
     return iui_text_atlas_measure_v1_w(text, len, font_px, monospace, weight, wrap, max_w, &be->atlas);
 }
 
+static float wl_vtable_measure_advance(const char *text, size_t len, float font_px,
+                                       bool monospace, void *ud) {
+    iui_wl_backend_t *be = (iui_wl_backend_t *)ud;
+    if (!be || !text || len == 0u) return 0.0f;
+    float fpx = font_px > 1.0f ? font_px : 14.0f;
+    uint16_t slot = iui_text_atlas_slot(monospace, 0u);
+    float sc = be->atlas.measure_dpi_scale > 0.5f ? be->atlas.measure_dpi_scale : 1.0f;
+    return iui_text_atlas_measure_run(&be->atlas, slot, fpx, sc, text, len);
+}
+
 static bool wl_vtable_submit_plan(void *ud, iui_win_t win, const iui_render_plan_t *plan) {
     iui_wl_backend_t *be = (iui_wl_backend_t *)ud;
     iui_wl_win_t *w = find_win_by_handle(be, win);
@@ -936,6 +946,7 @@ bool iui_wl_backend_init(iui_wl_backend_t *be, iui_ctx_t *ctx, bool headless, co
         .win_set_route     = wl_vtable_win_set_route,
         .measure_text      = wl_vtable_measure_text,
         .measure_text_w    = wl_vtable_measure_text_w,
+        .measure_advance   = wl_vtable_measure_advance,
         .submit_render_plan = wl_vtable_submit_plan,
         .present           = wl_vtable_present,
         .clipboard_get     = wl_vtable_clip_get,

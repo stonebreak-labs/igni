@@ -17,7 +17,7 @@ static iui_vec2_t iui_default_measure_text(const char *text, size_t len, float f
     float adv = fpx * (monospace ? 0.60f : 0.56f);
     float cur_w = 0.0f;
     float max_line_w = 0.0f;
-    bool pending_space = false;
+    uint32_t pending_spaces = 0u;
     uint32_t lines = 1u;
 
     size_t i = 0u;
@@ -25,14 +25,14 @@ static iui_vec2_t iui_default_measure_text(const char *text, size_t len, float f
         if (text[i] == '\n') {
             if (cur_w > max_line_w) max_line_w = cur_w;
             cur_w = 0.0f;
-            pending_space = false;
+            pending_spaces = 0u;
             lines++;
             i++;
             continue;
         }
         if (wrap && max_w > adv * 2.0f) {
             if (text[i] == ' ') {
-                if (cur_w > 0.0f) pending_space = true;
+                if (cur_w > 0.0f) pending_spaces++;
                 i++;
                 continue;
             }
@@ -41,7 +41,7 @@ static iui_vec2_t iui_default_measure_text(const char *text, size_t len, float f
             while (i < len && text[i] != ' ' && text[i] != '\n') i++;
             size_t wlen = i - ws;
             float ww = (float)wlen * adv;
-            float need = cur_w + (pending_space ? adv : 0.0f) + ww;
+            float need = cur_w + (float)pending_spaces * adv + ww;
             if (cur_w > 0.0f && need > max_w + 0.25f) {
                 if (cur_w > max_line_w) max_line_w = cur_w;
                 cur_w = ww;
@@ -49,7 +49,7 @@ static iui_vec2_t iui_default_measure_text(const char *text, size_t len, float f
             } else {
                 cur_w = need;
             }
-            pending_space = false;
+            pending_spaces = 0u;
         } else {
             cur_w += adv;
             i++;
@@ -97,6 +97,23 @@ float iui_measure_str_px_w(const iui_ctx_t *ctx, const char *s, size_t len,
         return ctx->measure_text(s, len, font_px, mono, false, 1e6f, ctx->measure_text_ud).x;
     }
     return iui_default_measure_text(s, len, font_px, mono, false, 1e6f, NULL).x;
+}
+
+float iui_measure_advance_px(const iui_ctx_t *ctx, const char *s, size_t len,
+                             float font_px, bool mono) {
+    if (!s || len == 0u) return 0.0f;
+    if (ctx && ctx->measure_advance) {
+        return ctx->measure_advance(s, len, font_px, mono, ctx->measure_text_ud);
+    }
+    if (ctx && ctx->measure_text) {
+        float w = ctx->measure_text(s, len, font_px, mono, false, 1e6f, ctx->measure_text_ud).x;
+        return w > 1.0f ? (w - 1.0f) : w;
+    }
+    size_t cps = 0u;
+    for (size_t i = 0u; i < len; i++) {
+        if (((uint8_t)s[i] & 0xC0u) != 0x80u) cps++;
+    }
+    return (float)cps * font_px * (mono ? 0.60f : 0.56f);
 }
 
 bool iui_text_node_is_truncated(const iui_ctx_t *ctx, uint32_t idx) {
@@ -1239,6 +1256,8 @@ static void iui_layout_solve_anchored(iui_solve_env_t *env) {
 void iui_layout_set_measurer(iui_ctx_t *ctx, iui_measure_text_fn fn, void *ud) {
     if (!ctx) return;
     ctx->measure_text    = fn;
+    ctx->measure_text_w  = NULL;
+    ctx->measure_advance = NULL;
     ctx->measure_text_ud = ud;
 }
 

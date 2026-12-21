@@ -501,15 +501,7 @@ static void iui_update_hover(iui_ctx_t *ctx, iui_win_t win, iui_node_t new_hit,
 /* ==================== Selectable Text Drag-Highlight Helpers ==================== */
 
 static float ev_measure_text_px(const iui_ctx_t *ctx, const char *s, size_t len, float fpx, bool mono) {
-    if (!s || len == 0u) return 0.0f;
-    if (ctx && ctx->measure_text) {
-        return ctx->measure_text(s, len, fpx, mono, false, 1e6f, ctx->measure_text_ud).x;
-    }
-    size_t cps = 0u;
-    for (size_t i = 0u; i < len; i++) {
-        if (((uint8_t)s[i] & 0xC0u) != 0x80u) cps++;
-    }
-    return (float)cps * fpx * (mono ? 0.60f : 0.56f);
+    return iui_measure_advance_px(ctx, s, len, fpx, mono);
 }
 
 static uint32_t ev_text_node_hit_offset(const iui_ctx_t *ctx, uint32_t idx, float wx, float wy) {

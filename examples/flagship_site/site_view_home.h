@@ -635,7 +635,7 @@ static void home_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                         .gap      = iui_rem(0.85f),
                     }) {
                         IUI_GRID(&(iui_grid_t){
-                            .cols = (bp >= IUI_BP_LG) ? "repeat(2, minmax(16rem, 1fr))" : "1fr",
+                            .cols = "repeat(auto-fit, minmax(22rem, 1fr))",
                             .gap  = iui_rem(0.55f),
                         }) {
                             static const char *const k_cli_cmd[10] = {

@@ -962,6 +962,116 @@ static void test_m9_components_and_desktop_polish(void) {
     }
 }
 
+typedef struct {
+    int adv_calls;
+    int text_calls;
+} m11f_meas_ud_t;
+
+static iui_vec2_t m11f_mock_measure_text(const char *text, size_t len, float font_px,
+                                         bool monospace, bool wrap, float max_w, void *ud) {
+    (void)text; (void)monospace; (void)wrap; (void)max_w;
+    m11f_meas_ud_t *m = (m11f_meas_ud_t *)ud;
+    if (m) m->text_calls++;
+    /* Deliberately mimics Vulkan/WASM layout box padding: ceilf(exact + 1.0f) */
+    float exact = (float)len * 8.2f;
+    iui_vec2_t out = { ceilf(exact + 1.0f), ceilf(font_px * 1.38f) };
+    return out;
+}
+
+static float m11f_mock_measure_advance(const char *text, size_t len, float font_px,
+                                       bool monospace, void *ud) {
+    (void)text; (void)font_px; (void)monospace;
+    m11f_meas_ud_t *m = (m11f_meas_ud_t *)ud;
+    if (m) m->adv_calls++;
+    return (float)len * 8.2f; /* exact unpadded advance */
+}
+
+static void test_m11f_exact_advance_caret_and_hit_test(void) {
+    iui_ctx_t *ctx = iui_ctx_create();
+    m11f_meas_ud_t mud = { 0, 0 };
+    iui_backend_vtable_t vt;
+    memset(&vt, 0, sizeof(vt));
+    vt.name            = "m11f-mock";
+    vt.ud              = &mud;
+    vt.measure_text    = m11f_mock_measure_text;
+    vt.measure_advance = m11f_mock_measure_advance;
+    iui_ctx_set_backend(ctx, &vt);
+
+    iui_win_t win = iui_win_create(ctx, "M11fCaret", 640.0f, 480.0f, 1.0f);
+    iui_doc_t ed_doc = iui_doc_create(ctx, "[x] Pure ISO C11\n[ ] Second line");
+    iui_doc_t tf_doc = iui_doc_create(ctx, "Search notes");
+    iui_node_t ed = IUI_NODE_NULL, tf = IUI_NODE_NULL;
+
+    IUI_MOUNT(ctx, iui_win_root(ctx, win)) {
+        IUI_COL(&(iui_col_t){ .gap = iui_rem(0.75f), .pad = iui_pad_rem(0.5f), .fill = true }) {
+            tf = IUI_TEXTFIELD(&(iui_textfield_t){ .doc = tf_doc, .a11y_label = "Search field" });
+            ed = IUI_CODE_EDITOR(&(iui_editor_t){
+                .doc = ed_doc, .line_numbers = true, .fill = true, .a11y_label = "Checklist editor",
+            });
+        }
+    }
+    iui_layout_solve(ctx, win);
+
+    const iui_tokens_t *tok = iui_ctx_tokens(ctx);
+    float gut_w = ceilf(tok->rem_px * 3.2f);
+    float pad_y = ceilf(tok->rem_px * 0.55f);
+    float pad_x = tok->rem_px * 0.65f;
+
+    /* Focus editor & place cursor at col 4 (right before 'P' in "[x] Pure ISO C11") */
+    iui_focus_set(ctx, ed);
+    iui_doc_set_cursor(ctx, ed_doc, 4u, false);
+    iui_layout_solve(ctx, win);
+
+    CHECK(mud.adv_calls > 0, "m11f: doc_measure_prefix calls exact measure_advance hook");
+
+    iui_node_t spacer = iui_node_first_child(ctx, ed);
+    iui_rect_t spr = iui_node_rect(ctx, spacer);
+    /* spacer children: active_line_box, caret_box, row_box... */
+    iui_node_t active_ln = iui_node_first_child(ctx, spacer);
+    iui_node_t caret_box = iui_node_next_sibling(ctx, active_ln);
+    iui_node_t row0      = iui_node_next_sibling(ctx, caret_box);
+    iui_node_t code_txt  = iui_node_last_child(ctx, row0);
+
+    iui_rect_t cr = iui_node_rect(ctx, caret_box);
+    iui_rect_t ctr = iui_node_rect(ctx, code_txt);
+    float expected_ed_cx = spr.x + roundf(gut_w + 4.0f * 8.2f) - 1.0f;
+    CHECK(fabsf(ctr.x - (spr.x + gut_w)) < 0.01f,
+          "m11f: editor code_txt starts at exact gutter width offset");
+    CHECK(fabsf(cr.x - expected_ed_cx) < 0.01f && fabsf(cr.w - 2.0f) < 0.01f,
+          "m11f: editor caret is centered on exact unpadded character boundary (zero +1px drift)");
+
+    /* Click hit-testing at exact unpadded col 6 (6 * 8.2 = 49.2px) */
+    iui_rect_t edr = iui_node_rect(ctx, ed);
+    float click_x = edr.x + gut_w + 6.0f * 8.2f;
+    float click_y = edr.y + pad_y + 4.0f;
+    iui_input_pointer_down(ctx, win, click_x, click_y, 0u, 100u);
+    iui_input_pointer_up(ctx, win, click_x, click_y, 0u, 110u);
+    CHECK(iui_doc_cursor(ctx, ed_doc) == 6u,
+          "m11f: editor pointer hit-test resolves exact column via unpadded measure_advance");
+
+    /* TextField caret centering & click hit-testing at offset 6 */
+    iui_focus_set(ctx, tf);
+    iui_doc_set_cursor(ctx, tf_doc, 6u, false);
+    iui_layout_solve(ctx, win);
+
+    iui_rect_t tfr = iui_node_rect(ctx, tf);
+    iui_node_t tf_caret = iui_node_last_child(ctx, tf);
+    iui_rect_t tfcr = iui_node_rect(ctx, tf_caret);
+    float expected_tf_cx = tfr.x + roundf(pad_x + 6.0f * 8.2f) - 1.0f;
+    CHECK(fabsf(tfcr.x - expected_tf_cx) < 0.01f && fabsf(tfcr.w - 2.0f) < 0.01f,
+          "m11f: textfield caret is centered on exact unpadded character boundary");
+
+    float tf_click_x = tfr.x + pad_x + 3.0f * 8.2f;
+    iui_input_pointer_down(ctx, win, tf_click_x, tfr.y + tfr.h * 0.5f, 0u, 200u);
+    iui_input_pointer_up(ctx, win, tf_click_x, tfr.y + tfr.h * 0.5f, 0u, 210u);
+    CHECK(iui_doc_cursor(ctx, tf_doc) == 3u,
+          "m11f: textfield pointer hit-test resolves exact offset via unpadded measure_advance");
+
+    iui_doc_destroy(ctx, ed_doc);
+    iui_doc_destroy(ctx, tf_doc);
+    iui_ctx_destroy(ctx);
+}
+
 int main(void) {
     test_doc_megabyte_and_lines();
     test_doc_editing_ime_clipboard_undo();
@@ -970,6 +1080,7 @@ int main(void) {
     test_all_components_and_overlays();
     test_m6_switch_route_scope_listeners_no_uaf();
     test_m9_components_and_desktop_polish();
+    test_m11f_exact_advance_caret_and_hit_test();
 
     printf("test_m3_components: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;

@@ -49,11 +49,15 @@ typedef struct {
 
     iui_ctx_t                    *ctx;
     iui_win_t                     win;
+    iui_node_t                    stage_wrap;
     iui_node_t                    stage_node;
     iui_scope_t                   mod_scope;
     iui_sig_t                     status_sig;
     iui_sig_t                     has_err_sig;
     iui_sig_t                     err_txt_sig;
+    iui_sig_t                     bp_sig;
+    iui_sig_t                     zoom_sig;
+    bool                          syncing_zoom;
     iui_inspector_t              *inspector;
 } wb_host_t;
 
@@ -347,23 +351,74 @@ static void wb_on_insp_btn(iui_ev_t *ev, void *ud) {
     if (wb->inspector) iui_inspector_toggle(wb->inspector);
 }
 
-static void wb_set_bp(wb_host_t *wb, float w, float h) {
-    float dpi = iui_win_dpi_scale(wb->ctx, wb->win);
-    iui_win_resize(wb->ctx, wb->win, w, h, dpi);
+static void wb_on_zoom_change(iui_ctx_t *ctx, int32_t idx, void *ud) {
+    wb_host_t *wb = (wb_host_t *)ud;
+    if (!wb || idx < 0 || idx > 2) return;
+    static const float k_zooms[3] = { 1.0f, 1.25f, 1.50f };
+    wb->syncing_zoom = true;
+    iui_theme_set_zoom(ctx, k_zooms[idx]);
+    wb->syncing_zoom = false;
 }
 
-static void wb_set_dpi(wb_host_t *wb, float dpi) {
-    float w = 960.0f, h = 680.0f;
-    iui_win_size(wb->ctx, wb->win, &w, &h);
-    iui_win_resize(wb->ctx, wb->win, w, h, dpi);
-}
+static void wb_sync_viewport_effect(iui_ctx_t *ctx, void *ud) {
+    wb_host_t *wb = (wb_host_t *)ud;
+    if (!wb || !ctx) return;
+    int32_t bp = iui_sig_get_i32(ctx, wb->bp_sig);
+    (void)iui_sig_get_i32(ctx, iui_theme_signal(ctx));
+    if (bp < 0 || bp > 4) bp = 0;
 
-static void wb_on_bp_xs(iui_ev_t *ev, void *ud) { (void)ev; wb_set_bp((wb_host_t *)ud, 340.0f, 620.0f); }
-static void wb_on_bp_sm(iui_ev_t *ev, void *ud) { (void)ev; wb_set_bp((wb_host_t *)ud, 480.0f, 580.0f); }
-static void wb_on_bp_md(iui_ev_t *ev, void *ud) { (void)ev; wb_set_bp((wb_host_t *)ud, 760.0f, 640.0f); }
-static void wb_on_bp_lg(iui_ev_t *ev, void *ud) { (void)ev; wb_set_bp((wb_host_t *)ud, 1120.0f, 720.0f); }
-static void wb_on_dpi_1x(iui_ev_t *ev, void *ud) { (void)ev; wb_set_dpi((wb_host_t *)ud, 1.0f); }
-static void wb_on_dpi_125(iui_ev_t *ev, void *ud) { (void)ev; wb_set_dpi((wb_host_t *)ud, 1.25f); }
+    const iui_tokens_t *tok = iui_ctx_tokens(ctx);
+    float rem_px = (tok && tok->rem_px > 1.0f) ? tok->rem_px : 15.0f;
+
+    /* Sync zoom segmented pill when the hosted app or Ctrl+/-/0 changes zoom */
+    const iui_theme_t *th = iui_ctx_theme(ctx);
+    if (th && !wb->syncing_zoom) {
+        int32_t zi = 0;
+        if (th->zoom >= 1.38f)      zi = 2;
+        else if (th->zoom >= 1.12f) zi = 1;
+        else                        zi = 0;
+        if (iui_sig_get_i32(ctx, wb->zoom_sig) != zi) {
+            wb->syncing_zoom = true;
+            iui_sig_set_i32(ctx, wb->zoom_sig, zi);
+            wb->syncing_zoom = false;
+        }
+    }
+
+    static const float k_bp_w[5] = { 0.0f, 360.0f, 480.0f, 760.0f, 1120.0f };
+
+    if (iui_node_is_alive(ctx, wb->stage_wrap)) {
+        iui_layout_in_t wli = *iui_node_get_layout(ctx, wb->stage_wrap);
+        wli.pad = (bp > 0) ? iui_pad_xy_rem(0.75f, 0.75f) : iui_pad_rem(0.0f);
+        iui_node_set_layout(ctx, wb->stage_wrap, &wli);
+    }
+
+    if (iui_node_is_alive(ctx, wb->stage_node)) {
+        iui_layout_in_t sli = *iui_node_get_layout(ctx, wb->stage_node);
+        sli.dir           = IUI_DIR_COL;
+        sli.width         = iui_pct(100.0f);
+        sli.max_w         = (bp > 0) ? iui_px(k_bp_w[bp]) /* iui-lint-ok: viewport preview preset */ : iui_auto();
+        sli.height        = iui_grow(1.0f);
+        sli.flex_grow     = 1.0f;
+        sli.clip_overflow = true;
+        iui_node_set_layout(ctx, wb->stage_node, &sli);
+
+        iui_style_t sst = *iui_node_get_style(ctx, wb->stage_node);
+        sst.bg_kind = IUI_BG_SOLID;
+        sst.bg_tok  = IUI_TOK_SURFACE_BASE;
+        if (bp > 0) {
+            sst.border_w   = 1.0f;
+            sst.border_tok = IUI_TOK_BORDER_STRONG;
+            sst.elev       = IUI_ELEV_1;
+            sst.radius     = iui_radii_all(rem_px * 0.55f);
+        } else {
+            sst.border_w   = 0.0f;
+            sst.border_tok = IUI_TOK_NONE;
+            sst.elev       = IUI_ELEV_0;
+            sst.radius     = iui_radii_all(0.0f);
+        }
+        iui_node_set_style(ctx, wb->stage_node, &sst);
+    }
+}
 
 static void wb_on_key_cap(iui_ev_t *ev, void *ud) {
     wb_host_t *wb = (wb_host_t *)ud;
@@ -379,12 +434,18 @@ static void wb_on_key_cap(iui_ev_t *ev, void *ud) {
 
 static void wb_mount(iui_ctx_t *ctx, iui_win_t win, void *ud) {
     wb_host_t *wb = (wb_host_t *)ud;
-    wb->ctx         = ctx;
-    wb->win         = win;
-    wb->status_sig  = iui_sig_str(ctx, "Loading module...");
-    wb->has_err_sig = iui_sig_bool(ctx, false);
-    wb->err_txt_sig = iui_sig_str(ctx, "");
-    wb->inspector   = iui_win_inspector(ctx, win);
+    wb->ctx          = ctx;
+    wb->win          = win;
+    wb->status_sig   = iui_sig_str(ctx, "Loading module...");
+    wb->has_err_sig  = iui_sig_bool(ctx, false);
+    wb->err_txt_sig  = iui_sig_str(ctx, "");
+    wb->bp_sig       = iui_sig_i32(ctx, 0);
+    wb->zoom_sig     = iui_sig_i32(ctx, 0);
+    wb->syncing_zoom = false;
+    wb->inspector    = iui_win_inspector(ctx, win);
+
+    static const char *const k_bp_labels[5]   = { "Full", "XS", "SM", "MD", "LG" };
+    static const char *const k_zoom_labels[3] = { "100%", "125%", "150%" };
 
     iui_node_t root = iui_win_root(ctx, win);
     IUI_MOUNT(ctx, root) {
@@ -393,11 +454,11 @@ static void wb_mount(iui_ctx_t *ctx, iui_win_t win, void *ud) {
             .style  = { .bg_tok = IUI_TOK_SURFACE_BASE },
             .role   = IUI_A11Y_ROLE_REGION, .a11y_label = "Ignite UI Workbench",
         }) {
-            /* Top Workbench Toolbar */
+            /* Top Workbench Toolbar (single crisp row at 1280px; wraps cleanly on narrow windows) */
             IUI_BOX(&(iui_box_t){
                 .layout = { .dir = IUI_DIR_ROW, .wrap = true, .align_x = IUI_SPACE_BETWEEN,
                             .align_y = IUI_CENTER, .gap = iui_rem(0.45f),
-                            .pad = iui_pad_xy_rem(0.75f, 0.45f), .w = iui_pct(100.0f) },
+                            .pad = iui_pad_xy_rem(0.75f, 0.38f), .w = iui_pct(100.0f), .no_shrink = true },
                 .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_BORDER_SUBTLE, .border_w = 1.0f },
                 .role   = IUI_A11Y_ROLE_TOOLBAR, .a11y_label = "Workbench toolbar",
             }) {
@@ -406,12 +467,17 @@ static void wb_mount(iui_ctx_t *ctx, iui_win_t win, void *ud) {
                     IUI_TEXT_BIND(wb->status_sig, &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_PRIMARY });
                 }
                 IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.35f), .wrap = true, .align_y = IUI_CENTER }) {
-                    IUI_BUTTON(&(iui_btn_t){ .label = "XS",    .a11y_label = "Breakpoint XS",    .variant = IUI_BTN_GHOST, .on_click = wb_on_bp_xs, .ud = wb });
-                    IUI_BUTTON(&(iui_btn_t){ .label = "SM",    .a11y_label = "Breakpoint SM",    .variant = IUI_BTN_GHOST, .on_click = wb_on_bp_sm, .ud = wb });
-                    IUI_BUTTON(&(iui_btn_t){ .label = "MD",    .a11y_label = "Breakpoint MD",    .variant = IUI_BTN_GHOST, .on_click = wb_on_bp_md, .ud = wb });
-                    IUI_BUTTON(&(iui_btn_t){ .label = "LG",    .a11y_label = "Breakpoint LG",    .variant = IUI_BTN_GHOST, .on_click = wb_on_bp_lg, .ud = wb });
-                    IUI_BUTTON(&(iui_btn_t){ .label = "1x",    .a11y_label = "DPI 1x",           .variant = IUI_BTN_GHOST, .on_click = wb_on_dpi_1x, .ud = wb });
-                    IUI_BUTTON(&(iui_btn_t){ .label = "1.25x", .a11y_label = "DPI 1.25x",        .variant = IUI_BTN_GHOST, .on_click = wb_on_dpi_125, .ud = wb });
+                    IUI_SEGMENTED(&(iui_segmented_t){
+                        .labels = k_bp_labels, .count = 5u,
+                        .active = wb->bp_sig,
+                        .a11y_label = "Viewport preview width",
+                    });
+                    IUI_SEGMENTED(&(iui_segmented_t){
+                        .labels = k_zoom_labels, .count = 3u,
+                        .active = wb->zoom_sig,
+                        .a11y_label = "Font scale",
+                        .on_change = wb_on_zoom_change, .ud = wb,
+                    });
                     IUI_BUTTON(&(iui_btn_t){ .label = "Reload", .icon = IUI_ICON_ZAP, .variant = IUI_BTN_SOLID, .on_click = wb_on_reload_btn, .ud = wb });
                     IUI_BUTTON(&(iui_btn_t){ .label = "Inspector", .icon = IUI_ICON_EYE, .variant = IUI_BTN_SURFACE, .on_click = wb_on_insp_btn, .ud = wb });
                     IUI_BUTTON(&(iui_btn_t){ .label = "Theme", .icon = IUI_ICON_SUN_MOON, .variant = IUI_BTN_GHOST, .on_click = wb_on_theme_btn });
@@ -430,14 +496,22 @@ static void wb_mount(iui_ctx_t *ctx, iui_win_t win, void *ud) {
                 });
             }
 
-            /* Module Mount Stage */
-            wb->stage_node = iui_build_box(ctx, &(iui_box_t){
-                .layout = { .fill = true, .dir = IUI_DIR_COL },
+            /* Outer Stage Container + Centered Inner Viewport Preview Frame */
+            IUI_BOX(&(iui_box_t){
+                .layout = { .fill = true, .dir = IUI_DIR_COL, .align_x = IUI_CENTER, .clip_overflow = true },
                 .style  = { .bg_tok = IUI_TOK_SURFACE_BASE },
-            });
+            }) {
+                wb->stage_wrap = iui_builder_parent(ctx);
+                wb->stage_node = iui_build_box(ctx, &(iui_box_t){
+                    .layout = { .fill = true, .dir = IUI_DIR_COL,
+                                .w = iui_pct(100.0f), .h = iui_grow(1.0f), .clip_overflow = true },
+                    .style  = { .bg_tok = IUI_TOK_SURFACE_BASE },
+                });
+            }
         }
     }
 
+    (void)iui_effect_create(ctx, wb_sync_viewport_effect, wb);
     iui_node_on(ctx, root, IUI_EV_KEY_DOWN, true, wb_on_key_cap, wb);
     wb_init_inotify(wb);
     (void)wb_load_module(wb, false);

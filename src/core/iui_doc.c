@@ -1370,15 +1370,7 @@ uint32_t iui_syntax_highlight_line(const iui_tokens_t *tok, iui_lang_t lang,
 /* ==================== Shared Text Measurement & Editing Helpers ==================== */
 
 static float doc_measure_prefix(iui_ctx_t *ctx, const char *s, size_t len, float font_px, bool mono) {
-    if (!s || len == 0u) return 0.0f;
-    if (ctx && ctx->measure_text) {
-        return ctx->measure_text(s, len, font_px, mono, false, 1e6f, ctx->measure_text_ud).x;
-    }
-    size_t cps = 0u;
-    for (size_t i = 0u; i < len; i++) {
-        if (!is_utf8_cont((uint8_t)s[i])) cps++;
-    }
-    return (float)cps * font_px * (mono ? 0.60f : 0.56f);
+    return iui_measure_advance_px(ctx, s, len, font_px, mono);
 }
 
 static uint32_t doc_x_to_line_offset(iui_ctx_t *ctx, const char *line, uint32_t line_len,
@@ -1587,13 +1579,15 @@ static void iui_tf_sync_view(iui_ctx_t *ctx, iui_tf_rt_t *rt) {
     uint32_t sidx = 0u;
     if (iui_node_resolve(ctx, rt->sel_node, &sidx)) {
         if (focused && hi > lo) {
-            float x0 = doc_measure_prefix(ctx, txt.data, lo, fpx, rt->monospace);
-            float x1 = doc_measure_prefix(ctx, txt.data, hi, fpx, rt->monospace);
+            float x0  = doc_measure_prefix(ctx, txt.data, lo, fpx, rt->monospace);
+            float x1  = doc_measure_prefix(ctx, txt.data, hi, fpx, rt->monospace);
+            float sx0 = roundf(pad_x + x0);
+            float sx1 = roundf(pad_x + x1);
             iui_layout_in_t *sli = &ctx->nodes.layout_in[sidx];
             sli->display = IUI_DISPLAY_FLEX;
-            sli->inset_x = iui_px(pad_x + x0);
+            sli->inset_x = iui_px(sx0);
             sli->inset_y = iui_px(4.0f);
-            sli->width   = iui_px(fmaxf(4.0f, x1 - x0));
+            sli->width   = iui_px(fmaxf(4.0f, sx1 - sx0));
             sli->height  = iui_px(fmaxf(fpx * 1.25f, tok->rem_px * 1.4f));
             iui_node_mark_dirty(ctx, rt->sel_node, IUI_DIRTY_LAYOUT | IUI_DIRTY_PAINT);
         } else {
@@ -1601,13 +1595,15 @@ static void iui_tf_sync_view(iui_ctx_t *ctx, iui_tf_rt_t *rt) {
         }
     }
 
-    /* Crisp 2px analytical SDF caret bar (never ASCII '|') */
+    /* Crisp 2px analytical SDF caret bar centered on exact character boundary (never ASCII '|') */
     uint32_t cidx = 0u;
     if (iui_node_resolve(ctx, rt->caret_node, &cidx)) {
         if (focused && !rt->disabled) {
+            float bx = roundf(pad_x + caret_x) - 1.0f;
+            if (bx < pad_x - 1.0f) bx = pad_x - 1.0f;
             iui_layout_in_t *cli = &ctx->nodes.layout_in[cidx];
             cli->display = IUI_DISPLAY_FLEX;
-            cli->inset_x = iui_px(pad_x + caret_x);
+            cli->inset_x = iui_px(bx);
             cli->inset_y = iui_px(4.0f);
             cli->width   = iui_px(2.0f);
             cli->height  = iui_px(fmaxf(fpx * 1.25f, tok->rem_px * 1.4f));
@@ -1924,8 +1920,13 @@ static float ed_line_height(const iui_tokens_t *tok) {
 }
 
 static float ed_gutter_width(const iui_tokens_t *tok, bool line_numbers) {
-    if (!line_numbers) return (tok ? tok->rem_px : 14.0f) * 0.55f;
-    return ceilf((tok ? tok->rem_px : 14.0f) * 3.2f);
+    float rem = tok ? tok->rem_px : 14.0f;
+    return ceilf(rem * (line_numbers ? 3.2f : 0.55f));
+}
+
+static float ed_pad_y(const iui_tokens_t *tok) {
+    float rem = tok ? tok->rem_px : 14.0f;
+    return ceilf(rem * 0.55f);
 }
 
 static bool ed_block_comment_before_line(iui_ctx_t *ctx, iui_doc_t doc, uint32_t target_line) {
@@ -2036,7 +2037,7 @@ static void iui_ed_sync(iui_ctx_t *ctx, iui_ed_rt_t *rt, bool scroll_to_caret) {
     float fpx    = tok->fs_code;
     float line_h = ed_line_height(tok);
     float gut_w  = ed_gutter_width(tok, rt->line_numbers);
-    float pad_y  = 6.0f;
+    float pad_y  = ed_pad_y(tok);
 
     uint32_t total_lines = iui_doc_line_count(ctx, rt->doc);
     if (total_lines == 0u) total_lines = 1u;
@@ -2173,11 +2174,13 @@ static void iui_ed_sync(iui_ctx_t *ctx, iui_ed_rt_t *rt, bool scroll_to_caret) {
                 float x0 = doc_measure_prefix(ctx, lb.data, r0, fpx, true);
                 float x1 = doc_measure_prefix(ctx, lb.data, r1, fpx, true);
                 if (sel_hi > le) x1 += fpx * 0.65f; /* include newline highlight */
+                float sx0 = roundf(gut_w + x0);
+                float sx1 = roundf(gut_w + x1);
                 iui_layout_in_t *sli = &ctx->nodes.layout_in[selidx];
                 sli->display = IUI_DISPLAY_FLEX;
-                sli->inset_x = iui_px(gut_w + x0);
+                sli->inset_x = iui_px(sx0);
                 sli->inset_y = iui_px(1.0f);
-                sli->width   = iui_px(fmaxf(6.0f, x1 - x0));
+                sli->width   = iui_px(fmaxf(6.0f, sx1 - sx0));
                 sli->height  = iui_px(line_h - 2.0f);
                 iui_node_mark_dirty(ctx, sl->sel_box, IUI_DIRTY_LAYOUT | IUI_DIRTY_PAINT);
             } else {
@@ -2229,9 +2232,11 @@ static void iui_ed_sync(iui_ctx_t *ctx, iui_ed_rt_t *rt, bool scroll_to_caret) {
             if (pre_len > 0u) {
                 cx += doc_measure_prefix(ctx, pre, pre_cur <= pre_len ? pre_cur : pre_len, fpx, true);
             }
+            float bx = roundf(gut_w + cx) - 1.0f;
+            if (bx < gut_w - 1.0f) bx = gut_w - 1.0f;
             iui_layout_in_t *cli = &ctx->nodes.layout_in[cidx];
             cli->display = IUI_DISPLAY_FLEX;
-            cli->inset_x = iui_px(gut_w + cx);
+            cli->inset_x = iui_px(bx);
             cli->inset_y = iui_px(pad_y + (float)cloc.line * line_h + 1.0f);
             cli->width   = iui_px(2.0f);
             cli->height  = iui_px(line_h - 2.0f);
@@ -2258,7 +2263,7 @@ static uint32_t iui_ed_hit_pos(iui_ctx_t *ctx, iui_ed_rt_t *rt, float wx, float 
     float fpx    = tok->fs_code;
     float line_h = ed_line_height(tok);
     float gut_w  = ed_gutter_width(tok, rt->line_numbers);
-    float pad_y  = 6.0f;
+    float pad_y  = ed_pad_y(tok);
 
     iui_rect_t r = ctx->nodes.layout_out[sidx].rect;
     float sy = ctx->nodes.layout_out[sidx].scroll_y;

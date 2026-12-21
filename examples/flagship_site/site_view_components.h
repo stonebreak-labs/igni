@@ -1292,6 +1292,7 @@ static void cw_sidebar_list_sync(iui_ctx_t *ctx, void *ud) {
                 bli.width   = iui_pct(100.0f);
                 bli.justify = IUI_START;
                 iui_node_set_layout(ctx, b, &bli);
+                iui_a11y_set_states(ctx, b, IUI_A11Y_STATE_SELECTED, (int32_t)i == active);
             }
             if (shown == 0u) {
                 IUI_TEXT("No matching pages", &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY, .wrap = true });

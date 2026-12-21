@@ -897,6 +897,41 @@ static void test_m11c_playwright_ctl_and_live_workbench(void) {
         proc_free(&r);
     }
 
+    /* 4. M11f: Click EVERY Workbench toolbar control (XS/SM/MD/LG/Full, 125%/150%/100%, Reload, Inspector, Theme)
+     *    and assert 0 audit issues + OS window viewport stays [1280,760] (never stretched to 340x620!). */
+    {
+        char *av[] = {
+            "./bin/ignite-ui-ctl", "run",
+            "--bin", "./bin/ignite-ui-workbench",
+            "--size", "1280x760",
+            "--cmd",
+            "click-label \"XS\"; locators interactive; assert-audit; "
+            "click-label \"SM\"; assert-audit; "
+            "click-label \"MD\"; assert-audit; "
+            "click-label \"LG\"; assert-audit; "
+            "click-label \"Full\"; assert-audit; "
+            "click-label \"125%\"; assert-audit; "
+            "click-label \"150%\"; assert-audit; "
+            "click-label \"100%\"; assert-audit; "
+            "click-label \"Reload\"; assert-audit; "
+            "click-label \"Inspector\"; assert-audit; "
+            "click-label \"Inspector\"; "
+            "click-label \"Theme\"; assert-audit; "
+            "click-label \"Theme\"; assert-audit",
+            "--", "--module", "./build/flagship_site_mod.so",
+            NULL
+        };
+        proc_res_t r = run_exec(av);
+        CHECK(r.rc == 0 && r.out &&
+              strstr(r.out, "\"failures\":0") != NULL &&
+              strstr(r.out, "\"viewport\":[1280.0,760.0]") != NULL &&
+              strstr(r.out, "\"viewport\":[340") == NULL &&
+              strstr(r.out, "\"viewport\":[360") == NULL,
+              "m11f: every Workbench toolbar button (XS/SM/MD/LG/Full/125%/150%/100%/Reload/Inspector/Theme) passes with 0 audit issues & preserved [1280,760] viewport");
+        if (r.rc != 0 && r.out) fprintf(stderr, "m11f workbench toolbar output:\n%s\n", r.out);
+        proc_free(&r);
+    }
+
     unlink(p_before); unlink(p_after); unlink(p_node); unlink(p_full); unlink(p_wb);
 }
 

@@ -300,9 +300,7 @@ static void iui_compile_node(iui_ctx_t *ctx, uint32_t idx, iui_render_plan_t *pl
             uint32_t shi = a < b ? b : a;
             float line_h = ceilf(fpx * 1.38f);
             float max_w = lo->rect.w > 1.0f ? lo->rect.w : 1e6f;
-            float space_w = ctx->measure_text
-                          ? ctx->measure_text(" ", 1u, fpx, mono, false, 1e6f, ctx->measure_text_ud).x
-                          : (fpx * (mono ? 0.60f : 0.56f));
+            float space_w = iui_measure_advance_px(ctx, " ", 1u, fpx, mono);
             iui_rgba_t sel_col = iui_rgba_a(ctx->tokens.accent, ctx->tokens.is_dark ? 0.34f : 0.26f);
 
             float ly = lo->rect.y;
@@ -323,9 +321,7 @@ static void iui_compile_node(iui_ctx_t *ctx, uint32_t idx, iui_render_plan_t *pl
                         uint32_t wl = i - ws;
                         float ww = 0.0f;
                         if (wl > 0u) {
-                            ww = ctx->measure_text
-                               ? ctx->measure_text(cn->text + ws, wl, fpx, mono, false, 1e6f, ctx->measure_text_ud).x
-                               : ((float)wl * fpx * (mono ? 0.60f : 0.56f));
+                            ww = iui_measure_advance_px(ctx, cn->text + ws, wl, fpx, mono);
                         }
                         if (cur_w > 0.0f && cur_w + ww > max_w + 1.5f) { i = ws; break; }
                         cur_w += ww;
@@ -340,14 +336,10 @@ static void iui_compile_node(iui_ctx_t *ctx, uint32_t idx, iui_render_plan_t *pl
                     uint32_t r1 = shi < le ? (shi - ls) : (le - ls);
                     float x0 = 0.0f, x1 = 0.0f;
                     if (r0 > 0u) {
-                        x0 = ctx->measure_text
-                           ? ctx->measure_text(cn->text + ls, r0, fpx, mono, false, 1e6f, ctx->measure_text_ud).x
-                           : ((float)r0 * fpx * (mono ? 0.60f : 0.56f));
+                        x0 = iui_measure_advance_px(ctx, cn->text + ls, r0, fpx, mono);
                     }
                     if (r1 > 0u) {
-                        x1 = ctx->measure_text
-                           ? ctx->measure_text(cn->text + ls, r1, fpx, mono, false, 1e6f, ctx->measure_text_ud).x
-                           : ((float)r1 * fpx * (mono ? 0.60f : 0.56f));
+                        x1 = iui_measure_advance_px(ctx, cn->text + ls, r1, fpx, mono);
                     }
                     if (x1 > x0 + 0.5f) {
                         iui_render_cmd_t *sc = iui_plan_push_cmd(plan, IUI_CMD_RECT, h);

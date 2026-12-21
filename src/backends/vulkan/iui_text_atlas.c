@@ -505,7 +505,7 @@ iui_vec2_t iui_text_atlas_measure_v1_w(const char *text, size_t len, float font_
 
     float max_line_w = 0.0f;
     float cur_w = 0.0f;
-    bool pending_space = false;
+    uint32_t pending_spaces = 0u;
     uint32_t lines = 1u;
 
     size_t i = 0u;
@@ -513,14 +513,14 @@ iui_vec2_t iui_text_atlas_measure_v1_w(const char *text, size_t len, float font_
         if (text[i] == '\n') {
             if (cur_w > max_line_w) max_line_w = cur_w;
             cur_w = 0.0f;
-            pending_space = false;
+            pending_spaces = 0u;
             lines++;
             i++;
             continue;
         }
         if (wrap && max_w > fpx * 1.5f) {
             if (text[i] == ' ') {
-                if (cur_w > 0.0f) pending_space = true;
+                if (cur_w > 0.0f) pending_spaces++;
                 i++;
                 continue;
             }
@@ -528,7 +528,7 @@ iui_vec2_t iui_text_atlas_measure_v1_w(const char *text, size_t len, float font_
             while (i < len && text[i] != ' ' && text[i] != '\n') i++;
             size_t wlen = i - ws;
             float ww = (wlen > 0u) ? iui_text_atlas_measure_run(a, slot, fpx, sc, text + ws, wlen) : 0.0f;
-            float need = cur_w + (pending_space ? space_w : 0.0f) + ww;
+            float need = cur_w + (float)pending_spaces * space_w + ww;
             if (cur_w > 0.0f && need > max_w + 0.25f) {
                 if (cur_w > max_line_w) max_line_w = cur_w;
                 cur_w = ww;
@@ -536,7 +536,7 @@ iui_vec2_t iui_text_atlas_measure_v1_w(const char *text, size_t len, float font_
             } else {
                 cur_w = need;
             }
-            pending_space = false;
+            pending_spaces = 0u;
         } else {
             size_t ls = i;
             while (i < len && text[i] != '\n') i++;

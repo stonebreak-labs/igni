@@ -411,9 +411,10 @@ struct iui_ctx {
     float                pending_corner_radius;
 
     /* Layout Engine State */
-    iui_measure_text_fn   measure_text;
-    iui_measure_text_w_fn measure_text_w;
-    void                 *measure_text_ud;
+    iui_measure_text_fn    measure_text;
+    iui_measure_text_w_fn  measure_text_w;
+    iui_measure_advance_fn measure_advance;
+    void                  *measure_text_ud;
     iui_layout_stats_t    layout_stats;
 
     /* Event / Focus / Pointer / Drag State */
@@ -592,6 +593,8 @@ bool       iui_sb_compute_geom(const iui_ctx_t *ctx, uint32_t idx, bool horiz,
 iui_vec2_t iui_layout_measure_text_node(const iui_ctx_t *ctx, uint32_t idx, float max_w);
 float      iui_measure_str_px_w(const iui_ctx_t *ctx, const char *s, size_t len,
                                 float font_px, bool mono, uint8_t weight);
+float      iui_measure_advance_px(const iui_ctx_t *ctx, const char *s, size_t len,
+                                  float font_px, bool mono);
 bool       iui_text_node_is_truncated(const iui_ctx_t *ctx, uint32_t idx);
 void       iui_tooltip_show_for(iui_tooltip_mgr_t *mgr, iui_node_t target, const char *text);
 void       iui_tooltip_hide_for(iui_tooltip_mgr_t *mgr, iui_node_t target);

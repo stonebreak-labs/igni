@@ -1301,10 +1301,10 @@ static void vk_emit_text_cmd(iui_vk_t *v, const iui_render_plan_t *plan, const i
         size_t ls = i;
         size_t le = i;
         float cur_w = 0.0f;
-        bool pending_space = false;
+        uint32_t pending_spaces = 0u;
         while (i < len && txt[i] != '\n') {
             if (txt[i] == ' ') {
-                if (cur_w > 0.0f) pending_space = true;
+                if (cur_w > 0.0f) pending_spaces++;
                 i++;
                 continue;
             }
@@ -1312,14 +1312,14 @@ static void vk_emit_text_cmd(iui_vk_t *v, const iui_render_plan_t *plan, const i
             while (i < len && txt[i] != ' ' && txt[i] != '\n') i++;
             size_t wlen = i - ws;
             float ww = wlen > 0u ? iui_text_atlas_measure_run(atlas, slot, fpx, scale, txt + ws, wlen) : 0.0f;
-            float need = cur_w + (pending_space ? space_w_log : 0.0f) + ww;
+            float need = cur_w + (float)pending_spaces * space_w_log + ww;
             if (cur_w > 0.0f && max_w_log > fpx * 1.5f && need > max_w_log + 0.25f) {
                 i = ws; /* push word to next line */
                 break;
             }
             cur_w = need;
             le = i;
-            pending_space = false;
+            pending_spaces = 0u;
         }
         if (le > ls) {
             vk_emit_shaped_run(v, atlas, slot, fpx, scale, base_x_phys, line_y,

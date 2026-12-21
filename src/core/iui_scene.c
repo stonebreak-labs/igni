@@ -266,14 +266,19 @@ void iui_ctx_set_backend(iui_ctx_t *ctx, const iui_backend_vtable_t *backend) {
     if (!ctx) return;
     if (!backend) {
         memset(&ctx->backend, 0, sizeof(ctx->backend));
-        ctx->has_backend = false;
+        ctx->has_backend     = false;
+        ctx->measure_text    = NULL;
+        ctx->measure_text_w  = NULL;
+        ctx->measure_advance = NULL;
+        ctx->measure_text_ud = NULL;
         return;
     }
     ctx->backend     = *backend;
     ctx->has_backend = true;
-    if (backend->measure_text || backend->measure_text_w) {
+    if (backend->measure_text || backend->measure_text_w || backend->measure_advance) {
         ctx->measure_text    = backend->measure_text;
         ctx->measure_text_w  = backend->measure_text_w;
+        ctx->measure_advance = backend->measure_advance;
         ctx->measure_text_ud = backend->ud;
     }
     if (backend->wake) {

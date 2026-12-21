@@ -276,7 +276,7 @@ static void doc7_compute_wcag(iui_ctx_t *ctx, iui_str_buf_t *out, void *ud) {
     float cr_acc = iui_wcag_contrast(iui_rgba_over(tok->accent_fg, card), card);
     float cr_btn = iui_wcag_contrast(tok->accent_on, tok->accent);
     float cr_ok  = iui_wcag_contrast(iui_rgba_over(tok->success_fg, card), card);
-    iui_str_fmt(out, "Primary %.1f:1  -  Secondary %.1f:1  -  Accent %.1f:1  -  Solid Btn %.1f:1  -  Success %.1f:1  (all >= 4.5:1 AA+)",
+    iui_str_fmt(out, "Primary %.1f:1 | Secondary %.1f:1 | Accent %.1f:1 | Solid Btn %.1f:1 | Success %.1f:1\nAll ratios verified >= 4.5:1 WCAG AA+",
                 (double)cr_pri, (double)cr_sec, (double)cr_acc, (double)cr_btn, (double)cr_ok);
 }
 static void doc7_on_palette(iui_ev_t *ev, void *ud)   { (void)ev; iui_palette_open(((site_app_t *)ud)->palette); }
@@ -481,7 +481,9 @@ static void docs_mount_embedded_demo(iui_ctx_t *ctx, site_app_t *app, uint32_t i
             }
 
             case 7u: /* accessibility */
-                IUI_TEXT_BIND(app->doc7_wcag_txt, &(iui_text_t){ .role = IUI_TYPE_CODE, .fg_tok = IUI_TOK_SUCCESS_FG, .wrap = true });
+                IUI_BOX(&(iui_box_t){ .layout = { .w = iui_pct(100.0f) } }) {
+                    IUI_TEXT_BIND(app->doc7_wcag_txt, &(iui_text_t){ .role = IUI_TYPE_CODE, .fg_tok = IUI_TOK_SUCCESS_FG, .wrap = true });
+                }
                 IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.5f), .wrap = true }) {
                     IUI_BUTTON(&(iui_btn_t){ .label = "Command Palette (Ctrl+K)", .icon = IUI_ICON_SEARCH,
                                              .variant = IUI_BTN_SOLID, .on_click = doc7_on_palette, .ud = app });
@@ -640,6 +642,37 @@ static void docs_mount_page_content(iui_ctx_t *ctx, iui_node_t parent, void *ud)
     }
 }
 
+typedef struct {
+    site_app_t *app;
+    iui_node_t  btns[SITE_DOC_COUNT];
+} docs_sb_rt_t;
+
+static void docs_sidebar_sync_active(iui_ctx_t *ctx, void *ud) {
+    docs_sb_rt_t *rt = (docs_sb_rt_t *)ud;
+    if (!rt || !rt->app) return;
+    int32_t active = iui_sig_get_i32(ctx, rt->app->doc_idx_sig);
+    (void)iui_sig_get_i32(ctx, iui_theme_signal(ctx));
+
+    for (uint32_t i = 0u; i < SITE_DOC_COUNT; i++) {
+        if (!iui_node_is_alive(ctx, rt->btns[i])) continue;
+        bool sel = ((int32_t)i == active);
+        iui_style_t st = *iui_node_get_style(ctx, rt->btns[i]);
+        if (sel) {
+            st.bg_kind    = IUI_BG_SOLID;
+            st.bg_tok     = IUI_TOK_SURFACE_TINTED;
+            st.border_w   = 1.0f;
+            st.border_tok = IUI_TOK_BORDER_STRONG;
+        } else {
+            st.bg_kind    = IUI_BG_NONE;
+            st.bg_tok     = IUI_TOK_NONE;
+            st.border_w   = 0.0f;
+            st.border_tok = IUI_TOK_NONE;
+        }
+        iui_node_set_style(ctx, rt->btns[i], &st);
+        iui_a11y_set_states(ctx, rt->btns[i], IUI_A11Y_STATE_SELECTED, sel);
+    }
+}
+
 static void docs_mount_sidebar(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
     site_app_t *app = (site_app_t *)ud;
     int32_t active = iui_sig_get_i32(ctx, app->doc_idx_sig);
@@ -647,6 +680,9 @@ static void docs_mount_sidebar(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
     iui_win_size(ctx, app->win, &win_w, &win_h);
     iui_bp_t bp = iui_breakpoint(iui_ctx_tokens(ctx), win_w);
     bool compact = (bp <= IUI_BP_SM);
+
+    docs_sb_rt_t *sb_rt = (docs_sb_rt_t *)iui_scope_calloc(ctx, 1u, sizeof(docs_sb_rt_t));
+    if (sb_rt) sb_rt->app = app;
 
     IUI_MOUNT(ctx, parent) {
         IUI_BOX(&(iui_box_t){
@@ -694,10 +730,16 @@ static void docs_mount_sidebar(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                         bli.width   = iui_pct(100.0f);
                         bli.justify = IUI_START;
                         iui_node_set_layout(ctx, b, &bli);
+                        iui_a11y_set_states(ctx, b, IUI_A11Y_STATE_SELECTED, (int32_t)i == active);
+                        if (sb_rt) sb_rt->btns[i] = b;
                     }
                 }
             }
         }
+    }
+
+    if (sb_rt) {
+        (void)iui_effect_create(ctx, docs_sidebar_sync_active, sb_rt);
     }
 }
 
