@@ -63,7 +63,7 @@ If `compiled == false`, nothing in `win` is paint- or layout-dirty — skip GPU 
 ### Flat Render Command Stream (`iui_cmd_kind_t`)
 | Command | GPU Responsibilities |
 | :--- | :--- |
-| `IUI_CMD_RECT` | Analytical SDF rounded rectangle + optional crisp border + solid / linear / radial gradient with 2D Laplacian blue-noise dithering. |
+| `IUI_CMD_RECT` | Analytical SDF rounded rectangle + optional crisp border + analytical curved top inner specular rim (`inner_rim`) + solid / linear / radial gradient with 2D Laplacian blue-noise dithering. |
 | `IUI_CMD_SHADOW` | Single-quad analytical `erf` Gaussian rounded-box drop shadow (`shadow_ox`, `shadow_oy`, `shadow_blur`, `shadow_spread`). |
 | `IUI_CMD_TEXT` | Multi-span rich text (`plan->text_arena`, `plan->spans`) with OLED-safe 4-phase horizontal fractional grayscale glyphs (`0.00..0.75 px`). |
 | `IUI_CMD_ICON` / `IUI_CMD_IMAGE` | Crisp vector/atlas icon or image quad (`image_fit`). |
@@ -106,7 +106,28 @@ When `frame_cbs` is true on a live window, arm compositor vblank pacing (`wl_sur
 
 ---
 
-## 4. Reference Implementations & Agent CLI Contract
+## 4. Runtime GPU Tiering, Native Route History & WebAssembly Mobile Parity
+
+### 4.1 Runtime GPU Capability Tiering (`include/igniteui/core/iui_types.h`, `iui_theme.h`)
+Backends classify the active GPU at initialization and monitor sustained frame times to scale optical passes gracefully across software renderers, low-power iGPUs, and full hardware GPUs:
+- **Tiers (`iui_gpu_tier_t`):**
+  - `IUI_GPU_TIER_SOFTWARE` (`0`) — CPU software adapters (`SwiftShader`, `llvmpipe`, `Lavapipe`, fallback contexts): drops to crisp `1×` MSAA, replaces expensive multi-pass backdrop blur with stepped tonal glass, and pauses ambient shader backdrops at rest (`0%` idle CPU).
+  - `IUI_GPU_TIER_LOW_POWER` (`1`) — Constrained iGPUs or devices tripping the sustained slow-frame watchdog: trims optional blur/ambient passes while preserving full typography, contrast, and interaction speed.
+  - `IUI_GPU_TIER_FULL` (`2`) — Full hardware GPU meeting frame budget (4× MSAA `RGBA16F`, Dual Kawase crystal glass, live `IUI_SHADER_CANVAS`).
+- **Core API:** Call `iui_ctx_set_gpu_tier(ctx, tier)` from the backend on adapter probe or frame-time downgrade; apps and render planning read `iui_ctx_gpu_tier(ctx)`, `iui_gpu_tier_name(tier)`, or subscribe reactively via `iui_gpu_tier_signal(ctx)`.
+
+### 4.2 Native Route History Navigation (`include/igniteui/core/iui_app.h`)
+Ignite UI provides a built-in pure-C11 64-entry route history stack (`iui_history_t`) with reactive `iui_ctx_history_can_back_sig(ctx)` and `iui_ctx_history_can_forward_sig(ctx)` signals:
+- **Core Helpers:** `iui_ctx_history_push()`, `iui_ctx_history_back()`, `iui_ctx_history_forward()`, `iui_ctx_history_current()`.
+- **Platform Input Parity:** Native Linux Wayland wires `Alt+Left`/`Alt+Right` keyboard shortcuts and mouse side buttons (`BTN_SIDE` / `BTN_EXTRA`) directly into route back/forward; WebAssembly unifies seamlessly with browser `window.history` and URL hash routing via `win_set_route()`.
+
+### 4.3 WebAssembly Mobile Touch, Virtual Keyboard & Zero-`glslc` Builds
+- **Touch & Virtual Keyboard (`site/ignite_host.js`):** Enforces `touch-action: none` on the canvas, handles single-finger momentum scroll and tap discrimination cleanly, and bridges focused text inputs to an accessible off-screen `<textarea>` virtual keyboard + IME proxy (`0` `axe-core` violations alongside the WAI-ARIA DOM mirror).
+- **Zero-`glslc` WebAssembly Builds (`make wasm-site` / `make wasm`):** Embedded SPIR-V payloads are backend-guarded so `make wasm-site` and `make wasm` require **only `clang` + `wasm-ld`/`rust-lld`** (zero `glslc`, zero Vulkan SDK, zero Wayland headers, zero Emscripten, zero Node/npm), copying pure-text `shaders/webgpu/*.wgsl` and `shaders/webgl2/*.{vert,frag}` directly into `site/shaders/`.
+
+---
+
+## 5. Reference Implementations & Agent CLI Contract
 
 Every desktop backend should wire the standard agent-native CLI flags (`--size WxH`, `--font-size N`, `--theme dark|light`, `--dpi S`, `--route HASH`, `--headless`, `--audit-json`, `--dump-tree`, `--trace-json`, `--render-png PATH`, `--ctl-sock PATH`) so `igni verify`, `igni audit`, and `igni ctl` work out of the box on every app.
 

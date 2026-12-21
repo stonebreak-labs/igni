@@ -4,8 +4,9 @@ description: >-
   Complete zero-Python pure-C11 agent testing & verification playbook for Ignite UI v0.1.0.
   Covers igni lint, igni verify, igni audit, Playwright-grade igni ctl
   (run, locators, hover-label, move-sweep, drag-label, wait, screenshot-node, screenshot-full,
-  assertions, batch, trace), igni learn, live hot-reload igni workbench collaboration,
-  headless Vulkan PNG checks, and Chromium WASM checks.
+  comments, assertions, batch, trace), igni learn, live hot-reload igni workbench collaboration
+  with Figma-style inline review comments, headless Vulkan 0-LSB roundtrip PNG checks, and
+  Chromium WASM checks.
 ---
 
 # Ignite UI Testing Playbook (`v0.1.0`)
@@ -50,7 +51,7 @@ Enforces all **15 runtime audit rules**: `OVERFLOW_X`, `CHILD_OVERFLOW_X`, `CHIL
 
 Boots any Ignite UI binary headlessly on a temporary `--ctl-sock` and runs:
 1. Full geometric + WCAG audit across requested `--routes`
-2. Atomic `Dark -> Light -> Dark` roundtrip pixel-diff (must equal `0.0000%` drift!)
+2. Atomic `Dark -> Light -> Dark` roundtrip pixel-diff (exact **0-LSB / `0.0000%` drift** across every pixel!)
 3. Consecutive steady-cursor frame-hash anti-flicker check (must equal `0` flicker!)
 4. Optional `--explore` stateful interactive walk and `--screenshots-dir <dir>` PNG export for visual inspection
 
@@ -99,6 +100,11 @@ Automatically spawns the app with `--headless --ctl-sock <tmp>`, waits until `pi
   - `clipboard` / `clipboard-set <text>` — inspect or populate the runtime clipboard buffer for Copy/Paste testing.
   - `route [hash]` — read current route or navigate (`#/manifesto`, `#/studio`, `#/components/sliders`, etc.).
   - `state`, `tree`, `audit`, `inspect`, `trace [on|off|clear]`.
+- **Workbench Inline Visual Review Comments (Human ↔ Agent Collaboration):**
+  - `comments [--open]` — list all (or only unresolved) visual review pins with anchored element metadata (`role`, `label`, `rect`, `route`, `viewport`) as JSON.
+  - `comment-add <x> <y> <text...>` — drop a numbered Figma-style review pin at `(x, y)` anchored to the hosted element.
+  - `comment-resolve <id> [reply...]` — mark review comment `#id` resolved with an optional agent reply.
+  - `comment-reopen <id>` / `comment-delete <id>` / `comment-clear` — reopen, delete, or clear review comments.
 - **100% Human Input Parity:**
   - Pointer & Hover: `hover <x> <y>`, `hover-label <label>`, `move-sweep <x0> <y0> <x1> <y1> <steps> <step_ms>` (interpolated trajectory reporting cursor & tooltip transitions).
   - Clicks & Buttons: `click`, `rclick`, `mclick`, `dblclick`, `tripleclick`, `click-label`, `rclick-label`, `dblclick-label`, `tripleclick-label`, `mouse-down`, `mouse-up`.
@@ -111,7 +117,7 @@ Automatically spawns the app with `--headless --ctl-sock <tmp>`, waits until `pi
   - `screenshot-node <label> <out.png> [pad_px]` — auto-scrolls `<label>` into view and writes a crisp cropped PNG around its bounds.
   - `screenshot-page <out_prefix> [max_folds]` — scrolls top-to-bottom saving `<prefix>_fold0.png`, ... and restores scroll.
   - `screenshot-full <out.png> [--keep-folds] [--max-folds N]` — captures every scroll fold and stitches the non-overlapping scrolled content into one seamless full-page PNG (zero duplicated sticky headers!).
-  - `diff <a.png> <b.png> [--min-pct F] [--max-pct F] [--out diff.png]` and `filmstrip <out.png> <f1.png> ...`.
+  - `diff <a.png> <b.png> [--min-pct F] [--max-pct F] [--out diff.png]` (use `--max-pct 0.0` to assert exact **0-LSB** roundtrip pixel identity!) and `filmstrip <out.png> <f1.png> ...`.
 - **Playwright-Style Assertions (Standalone, `batch`, and `run`):**
   - `assert-visible <label>` / `assert-not-visible <label>`
   - `assert-cursor <label> <default|pointer|text|ew-resize|ns-resize|grab|grabbing|not-allowed>`
@@ -157,12 +163,14 @@ make build/demo_mod.so flagship-mod
   --build-cmd "make flagship-mod" \
   --ctl-sock /tmp/ignite-live.sock --size 1440x900
 
-# 3. In parallel, agents (or scripts) inspect, drive, rebuild & hot-reload that live window!
+# 3. In parallel, agents (or scripts) inspect, read human review pins, hot-reload & resolve!
 ./bin/igni ctl --sock /tmp/ignite-live.sock workbench-status
+./bin/igni ctl --sock /tmp/ignite-live.sock comments --open
 ./bin/igni ctl --sock /tmp/ignite-live.sock route "#/studio"
 ./bin/igni ctl --sock /tmp/ignite-live.sock locators interactive
 ./bin/igni ctl --sock /tmp/ignite-live.sock reload        # Rebuilds & swaps .so in ~1 ms, keeping state/route!
 ./bin/igni ctl --sock /tmp/ignite-live.sock assert-audit
+./bin/igni ctl --sock /tmp/ignite-live.sock comment-resolve 1 "Fixed layout & verified 0 audit issues."
 ./bin/igni ctl --sock /tmp/ignite-live.sock screenshot-full /tmp/live_full.png
 ```
 
@@ -175,7 +183,7 @@ Headless workbench verification works identically with `igni ctl run`:
 
 ### 5.1 Mandatory Interactive Coverage Rules (Host Chrome, Carets & Stateful Exploration)
 - **Automated stateful exploration & mouse↔keyboard handoffs (zero Frame-0 blind spots):** Before any UI sign-off, run automated stateful exploration across every live interactive control, every opened overlay state (popovers, modals, drawers, selects, context menus), and every mouse↔keyboard transition — asserting visible focus-ring transitions on keyboard-mode entry, zero silent `Tab`/`Shift+Tab` stalls or keyboard traps, context-aware `Tab` resumption after clicking non-focusable content, and zero WCAG/layout audit violations inside every reached state. Never treat Frame-0 static matrices or keyboard-only happy paths as sufficient.
-- **Exercise every host wrapper control:** When testing host shells like `igni workbench`, click and visually verify *every* host toolbar button (`Full`/`XS`/`SM`/`MD`/`LG`, zoom presets, `Reload`, `Inspector`, `Theme`) in addition to the hosted app — never leave host chrome untested.
+- **Exercise every host wrapper control:** When testing host shells like `igni workbench`, click and visually verify *every* host toolbar button (`Full`/`XS`/`SM`/`MD`/`LG`, zoom presets `100%`/`125%`/`150%`, `Reload`, `Inspector`, `Comment`, `Pins`, `Theme`) in addition to the hosted app — never leave host chrome untested.
 - **Zoom-crop text carets & selections via `screenshot-node`:** Whenever testing or modifying text inputs or code editors, use `igni ctl` to click/type/arrow-move the caret mid-line, capture a close-up `screenshot-node` crop, and visually verify the caret sits cleanly between characters without overlapping glyph stems.
 
 ---

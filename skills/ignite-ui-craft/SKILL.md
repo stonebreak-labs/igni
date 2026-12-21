@@ -50,6 +50,7 @@ Express **every** layout size, gap, padding, and column cap in CSS `rem` (`iui_r
 | **Wide / Maximized** | `IUI_BP_XL` (`>= 64rem`, e.g. `1280×760+`) | Cap readable prose/cards via `.max_w = iui_rem(32..68)` centered inside full-bleed base surfaces — never stretch forms or paragraphs across 1800px. |
 
 ### Mechanical Layout Rules (Enforced by `igni lint` & `iui_audit_window`)
+- **Declarative Breakpoint Visibility & Responsive Nav:** Use `.show_from_bp = IUI_FROM_BP(bp)`, `.show_until_bp = IUI_UNTIL_BP(bp)`, `.stack_below_bp = IUI_BELOW_BP(bp)`, and `IUI_NAV_MENU` so headers stay single-row from `310px` narrow tiles to ultrawide displays without duplicating trees.
 - **Zero raw-pixel breakpoints:** Never write `avail_w < 540.0f` — use `iui_breakpoint(tok, avail_w)` or `avail_w < iui_rem_px(tok, 42.0f)`.
 - **Zero unscaled fixed layout dimensions:** Never pass `iui_px(N > 6)` for layout sizes (only `<= 6px` hairlines/rings, or add `/* iui-lint-ok: <reason> */` for hardware optical constants).
 - **Zero raw color literals in views:** Always use semantic tokens (`IUI_TOK_SURFACE_BASE`, `IUI_TOK_SURFACE_CARD`, `IUI_TOK_FG_PRIMARY`, `IUI_TOK_FG_SECONDARY`, `IUI_TOK_BORDER_SUBTLE`, `IUI_TOK_ACCENT`) or `iui_tone_t` so all 4 theme presets switch atomically.
@@ -63,7 +64,7 @@ Express **every** layout size, gap, padding, and column cap in CSS `rem` (`iui_r
 ## 3. WCAG 2.2 AA+ Accessibility & Keyboard Operability
 
 1. **Linearized Contrast (WCAG 1.4.3 / 1.4.11):**
-   - Never use `fg_muted` for readable text. Use `IUI_TOK_FG_PRIMARY` (`1.00`), `IUI_TOK_FG_SECONDARY` (`0.80`), and `IUI_TOK_FG_TERTIARY` (`0.68`) — guaranteed `>= 4.5:1` across all 4 built-in presets (`Stonebreak Dark`, `Studio Indigo`, `Stonebreak Light`, `Warm Paper`).
+   - Never use `fg_muted` for readable text. Use `IUI_TOK_FG_PRIMARY` (`1.00`), `IUI_TOK_FG_SECONDARY` (`0.84`), and `IUI_TOK_FG_TERTIARY` (`0.70`) — guaranteed `>= 4.5:1` across all 4 built-in presets (`Stonebreak Dark`, `Studio Indigo`, `Stonebreak Light`, `Warm Paper`).
    - Solid primary controls automatically compute dark/light ink via `iui_wcag_on_color()` (exact linear luminance crossover `L ≈ 0.19`).
 2. **Mandatory Accessible Names & Hit Targets (WCAG 2.5.8 / 4.1.2):**
    - Every `IUI_ICON_BUTTON` MUST specify `.a11y_label = "..."` (enforced by both `igni lint` and `IUI_AUDIT_A11Y_LABEL_EMPTY`).
@@ -72,7 +73,7 @@ Express **every** layout size, gap, padding, and column cap in CSS `rem` (`iui_r
    - Logical `Tab`/`Shift+Tab` order follows visual reading order with crisp `2 px` WCAG focus rings (`IUI_TOK_FOCUS_RING`) shown in keyboard mode and hidden on pointer interaction.
    - `Enter`/`Space` activates buttons, checkboxes, switches, accordions; `Left`/`Right`/`Up`/`Down`/`Home`/`End` steps sliders, tabs, radios, trees, and virtual lists.
    - `Esc` follows strict dismissal hierarchy: Hints/Palette -> Context Menu -> Modal -> Drawer -> Popover. Modals trap `Tab` and restore focus on close.
-   - Built-in universal chords: `Ctrl+K` Command Palette, `Ctrl+J` Vimium Hints, `Ctrl+Shift+I` Element Inspector.
+   - Built-in universal chords: `Ctrl+K` Command Palette, `Ctrl+J` Vimium Hints, `Ctrl+Shift+I` Element Inspector, and `Alt+Left`/`Alt+Right` (plus Wayland mouse side buttons) native route history.
 
 ---
 
@@ -81,7 +82,7 @@ Express **every** layout size, gap, padding, and column cap in CSS `rem` (`iui_r
 Ignite UI `v0.1.0` renders across native Vulkan, WebGPU WGSL, and WebGL2 GLSL ES 3.00 in **linear-light `RGBA16F`** with **4× hardware MSAA**:
 - **OLED-Safe Grayscale Text:** `FT_LOAD_TARGET_LIGHT` vertical-only auto-hinting + FreeType stem darkening + **4-phase fractional horizontal positioning (`0.00, 0.25, 0.50, 0.75 px`)** — zero RGB subpixel fringing on QD-OLED / WOLED panels (`<= 2 LSB`).
 - **Luminance-Calibrated Coverage:** Continuous CIE $L^*$ dual-envelope coverage curve preserves uniform perceived stroke weight across white, `#100f0f`, muted gray, and saturated syntax/accent hues in both Dark and Light themes.
-- **Full Post-FX:** Analytical single-quad `erf` SDF drop shadows (`.elev = IUI_ELEV_1..3`), pooled Dual Kawase frosted backdrop blur (`.backdrop_blur`), blue-noise dithered linear/radial gradients, and `<= 0.12 px` adaptive Bezier 2D vectors.
+- **Full Post-FX & Stonebreak Core Surfaces:** Stepped tonal elevation (`SURFACE_BASE` -> `CARD` -> `ELEVATED` -> `POPOVER`), analytical curved 1 px inner top specular rims (`.inner_rim`), analytical single-quad `erf` SDF drop shadows (`.elev = IUI_ELEV_1..3`), pooled Dual Kawase frosted crystal glass (`.backdrop_blur`, `.glass_crystal`), blue-noise dithered linear/radial gradients, `<= 0.12 px` adaptive Bezier 2D vectors, and custom GPU fragment shaders (`IUI_SHADER_CANVAS`).
 
 ---
 
@@ -108,8 +109,8 @@ Before handing off any UI change, pass **all four** pure-C11 verification gates:
   --viewports 310x620,450x540,760x620,1040x700,1280x760 \
   --fonts 12,16,20 --themes dark,light
 
-# 3. 1-command headless audit + Dark<->Light roundtrip (0.0000%) + anti-flicker
-./bin/igni audit --bin ./bin/<app> --size 1280x760 --json --screenshots-dir /tmp/audit_pngs
+# 3. 1-command headless audit + Dark<->Light roundtrip (0.0000%) + anti-flicker + stateful crawl
+./bin/igni audit --bin ./bin/<app> --size 1280x760 --explore --json --screenshots-dir /tmp/audit_pngs
 
 # 4. Inspect rendered PNGs directly & verify zero drift / full suite
 # When aligning UI to a Stitch/external reference, render and inspect the reference PNGs directly alongside our rendered PNGs before and after building — never work from class-name summaries.

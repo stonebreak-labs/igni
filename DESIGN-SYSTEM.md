@@ -19,12 +19,17 @@
 
 Tokens are deterministically computed from scratch via `iui_tokens_build(&tok, &theme, accent_override_or_null)` across **4 built-in presets** (plus optional host callback `iui_theme_load_with()`):
 
-| Preset Enum | Display Name | Mode | Base | Card | Elevated | Accent |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `IUI_PRESET_STONEBREAK_DARK` *(alias `IUI_PRESET_IGNITE_CARBON`)* | Stonebreak Dark | Dark | `#0b0e13` | `#191c21` | `#272a2f` | `#00a3d9` |
-| `IUI_PRESET_STUDIO_INDIGO` | Studio Indigo | Dark | `#0b0c10` | `#13151d` | `#1b1e29` | `#818cf8` |
-| `IUI_PRESET_STONEBREAK_LIGHT` *(alias `IUI_PRESET_ALABASTER_LIGHT`)* | Stonebreak Light | Light | `#f8f9ff` | `#ffffff` | `#e6e8ef` | `#006689` |
-| `IUI_PRESET_WARM_PAPER` | Warm Paper | Light | `#f5f2eb` | `#fffdf9` | `#ede8de` | `#b43e14` |
+| Preset Enum | Display Name | Mode | Base | Card | Elevated | Electric Cyan | Molten Amber |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `IUI_PRESET_STONEBREAK_DARK` *(alias `IUI_PRESET_IGNITE_CARBON`)* | Stonebreak Dark *(Basalt Obsidian)* | Dark | `#0b0e13` | `#191c21` | `#272a2f` | `#00a3d9` | `#f2a879` |
+| `IUI_PRESET_STUDIO_INDIGO` | Studio Indigo | Dark | `#0b0c10` | `#13151d` | `#1b1e29` | `#818cf8` | `#fbbf24` |
+| `IUI_PRESET_STONEBREAK_LIGHT` *(alias `IUI_PRESET_ALABASTER_LIGHT`)* | Stonebreak Light *(Cool Alabaster)* | Light | `#f8f9ff` | `#ffffff` | `#e6e8ef` | `#006689` | `#b45309` |
+| `IUI_PRESET_WARM_PAPER` | Warm Paper | Light | `#f5f2eb` | `#fffdf9` | `#ede8de` | `#b43e14` | `#a15207` |
+
+**Stonebreak Core Surface Language:**
+- **Stepped Tonal Tiers Over Boxy Borders:** Separate regions by stepping `SURFACE_BASE` -> `SURFACE_CARD` -> `SURFACE_ELEVATED` -> `SURFACE_POPOVER` instead of wrapping every card in 4-sided strokes.
+- **Analytical Curved Top Specular Rims (`.inner_rim`):** Cards and recessed panels catch light with a smooth 1 px analytical curved inner top specular rim (`inner_rim = 0.075f` default on `IUI_CARD`; `< 0` disables) shaded directly in `ui_sdf`.
+- **Crisp Geometry & Frosted Overlays:** `4–8 px` radii on interactive controls, `9999 px` liquid-glass pill tracks on `IUI_SEGMENTED`, Electric Cyan 2 px hairline underlines on `IUI_TABS`/`IUI_NAV_MENU`, and frosted Dual Kawase crystal overlays on modals, drawers, popovers, context menus, and Command Palette.
 
 ### 2.1 Semantic Color Tokens (`iui_color_tok_t`)
 | Token | Role & WCAG Guarantee |
@@ -80,16 +85,20 @@ Every component mounts once inside `IUI_MOUNT(ctx, root)` using C11 designated i
 
 ---
 
-## 5. Mechanical Verification & Unified Pure-C11 CLI (`bin/igni`)
+## 5. Mechanical Verification (15 Audit Rules & Unified `bin/igni`)
+
+Every rendered window can be audited at runtime via `iui_audit_window()` against **15 mechanical geometric & WCAG 2.2 AA rules**:
+- **Geometry & Typography (5):** `OVERFLOW_X`, `CHILD_OVERFLOW_X`, `CHILD_OVERFLOW_Y`, `TEXT_OVERFLOW`, `SIBLING_OVERLAP`
+- **WCAG 2.2 AA & Visual Hygiene (10):** `CONTRAST_LOW`, `HIT_TARGET_SMALL`, `A11Y_LABEL_EMPTY`, `ARTWORK_DIMMED`, `FOCUS_OUT_OF_VIEW`, `NON_TEXT_CONTRAST`, `FOCUS_RING_CONTRAST`, `FOCUS_OBSCURED`, `HEADING_ORDER`, `DUPLICATE_LABEL`
 
 Zero Python, zero allowlists — every design-system law is mechanically verified by **one compiled pure-C11 binary (`bin/igni`, plus `278 KB` static `bin/musl/igni` for CI)** with 10 subcommands:
 1. **`igni lint`:** Multi-line C11 token scanner enforcing `CORE_ISOLATION`, `NO_LEGACY_CLAY`, `RAW_PIXEL_BP`, `RAW_FIXED_PX`, `RAW_COLOR_LIT`, `DIM_FG_MUTED`, `PIPE_CARET`, `SNPRINTF_SELF`, and `ICON_BTN_NO_A11Y` (`--json`).
 2. **`igni verify`:** Parallel multi-core matrix auditor across views × viewports × font sizes × themes (`--json`).
-3. **`igni audit`:** One-command headless multi-route audit + `Dark↔Light` roundtrip pixel-diff (`0.0000%`) + steady-cursor anti-flicker + `--explore` stateful WCAG explorer (`--json`).
-4. **`igni ctl`:** Live Unix socket driver (`click-label`, `key`, `type`, `batch`, `check-flicker`, `roundtrip-theme`, `assert-audit`, `assert-zero-layout`, `trace`) plus offline PNG `diff` and `filmstrip`.
-5. **`igni schema`:** Queryable RFC 8259 JSON catalog (`--component`, `--tokens`, `--cli`, `--audit-rules`, `--compact`).
-6. **`igni doc`:** `<2 ms` terminal reference for guides, all 38 components, and all 4 agent skills (`list`, `show`, `search`, `skills`).
+3. **`igni audit`:** One-command headless multi-route audit + `Dark↔Light` roundtrip pixel-diff (`0.0000%`, 0-LSB drift) + steady-cursor anti-flicker + `--explore` stateful WCAG explorer (`--json`).
+4. **`igni ctl`:** Live Unix socket driver (`locators`, `click-label`, `drag-label`, `key`, `type`, `batch`, `comments`, `comment-add`, `comment-resolve`, `check-flicker`, `roundtrip-theme`, `assert-audit`, `assert-zero-layout`, `trace`) plus offline PNG `diff` and `filmstrip`.
+5. **`igni schema`:** Queryable RFC 8259 JSON catalog (`--component`, `--tokens`, `--cli`, `--audit-rules`, `--compact`) covering all **38** components, **4** presets, and **15** audit rules.
+6. **`igni doc`:** `2.4 ms` terminal reference for guides, all 38 components, and all 4 agent skills (`list`, `show`, `search`, `skills`).
 7. **`igni doctor`:** Local toolchain diagnostics + `--check-drift` verifying zero retired symbols and zero doc/header/schema drift.
 8. **`igni init`:** Pure-`.c` project scaffolder (`<hello|dashboard|editor> <dir>`).
 9. **`igni learn`:** JSONL failure-to-guardrail ledger (`ingest`, `propose`).
-10. **`igni workbench`:** Sub-second `.so` hot-reload host with Linux `inotify` auto-rebuild, inline compiler error banner, breakpoint (`XS/SM/MD/LG`) & DPI (`1x/1.25x`) toggles, and `Ctrl+Shift+I` Inspector.
+10. **`igni workbench`:** Sub-second `.so` hot-reload host with Linux `inotify` auto-rebuild, inline compiler error banner, breakpoint (`XS/SM/MD/LG`) & DPI (`100%/125%/150%`) toggles, DevTools crosshair Element Inspector (`Ctrl+Shift+I`), and Figma-style inline visual review comments (`Comment` / `Pins`).

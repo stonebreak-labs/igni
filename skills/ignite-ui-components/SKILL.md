@@ -1,14 +1,14 @@
 ---
 name: ignite-ui-components
 description: >-
-  Composition playbook for all 37 retained Ignite UI v0.1.0 components, signal
+  Composition playbook for all 38 retained Ignite UI v0.1.0 components, signal
   bindings, scope ownership safety, custom GPU shaders, and WCAG/keyboard contracts.
   Backed directly by igni doc and igni schema.
 ---
 
 # Ignite UI Component Composition Skill (`v0.1.0`)
 
-Ignite UI ships **37 retained pure-C11 components** backed by contiguous SoA pools and 32-bit generational handles. Every component mounts once inside `IUI_MOUNT(ctx, root)` and updates reactively through typed signals with zero parent re-execution.
+Ignite UI ships **38 retained pure-C11 components** backed by contiguous SoA pools and 32-bit generational handles. Every component mounts once inside `IUI_MOUNT(ctx, root)` and updates reactively through typed signals with zero parent re-execution.
 
 Query live options, snippets, and contracts anytime from the terminal:
 ```bash
@@ -19,17 +19,17 @@ Query live options, snippets, and contracts anytime from the terminal:
 
 ---
 
-## 1. Component Map (37 Retained Primitives across 9 Categories)
+## 1. Component Map (38 Retained Primitives across 9 Categories)
 
 | Category | Macros / Builders | Signal / Binding Contract |
 | :--- | :--- | :--- |
-| **Containers & Layout** | `IUI_BOX`, `IUI_ROW`, `IUI_COL`, `IUI_GRID`, `IUI_SCROLL`, `IUI_CARD`, `IUI_ACCORDION`, `IUI_SPLIT_PANE` | Direct `.bg_sig`, `.opacity_sig`, `.visible_sig` (paint-only on color/opacity); `IUI_GRID` accepts CSS tracks (`"16rem 1fr"`, `"repeat(auto-fit, minmax(14rem, 1fr))"`). |
+| **Containers & Layout** | `IUI_BOX`, `IUI_ROW`, `IUI_COL`, `IUI_GRID`, `IUI_SCROLL`, `IUI_CARD`, `IUI_ACCORDION`, `IUI_SPLIT_PANE` | Direct `.bg_sig`, `.opacity_sig`, `.visible_sig` (paint-only on color/opacity); `.inner_rim` analytical curved top specular rim; declarative `.show_from_bp` / `.show_until_bp` / `.stack_below_bp`; `IUI_GRID` accepts CSS tracks (`"16rem 1fr"`, `"repeat(auto-fit, minmax(14rem, 1fr))"`). |
 | **Buttons & Badges** | `IUI_BUTTON`, `IUI_ICON_BUTTON`, `IUI_BADGE` | `IUI_BUTTON` supports `.label_sig`, `.tone_sig`, `.disabled_sig`, 6 variants (`SOLID`, `TINTED`, `SURFACE`, `OUTLINE`, `GHOST`, `DANGER`). `IUI_ICON_BUTTON` **requires** `.a11y_label`. |
 | **Selection Controls** | `IUI_CHECKBOX`, `IUI_TOGGLE_SWITCH`, `IUI_RADIO_GROUP`, `IUI_SEGMENTED`, `IUI_SELECT` | Bind `.checked` (`bool` sig) or `.selected` / `.active` (`i32` sig). All support `Space`/`Enter` + Arrow navigation and WCAG focus rings. |
 | **Sliders & Progress** | `IUI_SLIDER`, `IUI_SLIDER_V`, `IUI_PROGRESS_BAR`, `IUI_PROGRESS_RING` | Bind `.value` (`f32` sig). Pointer-captured drag + Arrow/`Home`/`End` stepping. `IUI_PROGRESS_RING` renders a 4× MSAA 2D vector arc. |
 | **Text & Code** | `IUI_TEXT`, `IUI_TEXT_BIND`, `IUI_TEXTFIELD`, `IUI_CODE_EDITOR`, `IUI_CODE_BLOCK`, `IUI_SHELL_CMD` | Backed by dynamic growable UTF-8 Gap Buffer `iui_doc_t` (no 4 KB cap), IME preedit, clipboard, coalesced Undo/Redo, and pluggable `iui_syntax_register_lang()` (`IUI_LANG_C11`, `IUI_LANG_JSON`, `IUI_LANG_SH`). |
-| **Navigation & Chips** | `IUI_TABS`, `IUI_BREADCRUMBS`, `IUI_CHIP_FLOW` | `IUI_TABS` drives `IUI_SWITCH`/`IUI_MATCH` cleanly. `IUI_CHIP_FLOW` flex-wraps with zero horizontal overflow. |
-| **Data & Virtualization** | `IUI_KV_ROW`, `IUI_TABLE`, `IUI_SPARKLINE`, `IUI_VLIST`, `IUI_TREE`, `IUI_DND_LIST` | `IUI_VLIST` mounts only $O(\text{visible})$ row scopes (100k rows at `2.72 µs/frame`). `IUI_SPARKLINE` updates via `.version_sig` in normalized viewBox vectors. |
+| **Navigation & Chips** | `IUI_NAV_MENU`, `IUI_TABS`, `IUI_BREADCRUMBS`, `IUI_CHIP_FLOW` | `IUI_NAV_MENU` renders borderless inline tabs on wide viewports and collapses automatically to an accessible Hamburger button + frosted menu below `collapse_rem`. `IUI_TABS` drives `IUI_SWITCH`/`IUI_MATCH` cleanly. `IUI_CHIP_FLOW` flex-wraps with zero horizontal overflow. |
+| **Data & Virtualization** | `IUI_KV_ROW`, `IUI_TABLE`, `IUI_SPARKLINE`, `IUI_VLIST`, `IUI_TREE`, `IUI_DND_LIST` | `IUI_VLIST` mounts only $O(\text{visible})$ row scopes (100k rows at `4.45 µs/frame`). `IUI_SPARKLINE` updates via `.version_sig` in normalized viewBox vectors. |
 | **Overlays & Services** | `IUI_MODAL`, `IUI_DRAWER`, `IUI_POPOVER`, `iui_win_menu`, `iui_win_tooltips`, `iui_win_toasts`, `iui_win_palette`, `iui_win_hints`, `iui_win_inspector` | Kawase frosted backdrop blur, analytical `erf` SDF shadows, viewport flip-clamping, modal `Tab` traps, and `Esc` dismissal hierarchy. |
 | **Custom GPU Shaders** | `IUI_SHADER_CANVAS`, `iui_shader_register`, `iui_shader_canvas_set_params`, `iui_on_frame` | 4× MSAA linear `RGBA16F` custom fragment shader across Vulkan SPIR-V, WebGPU WGSL & WebGL2 (`512 B` `std140` UBO, 96 custom floats). Paint-only param updates (`0` layout passes), scope-owned display-rate pacing gated by `.animate_sig` & `prefers-reduced-motion`, sleeping at `0%` idle CPU when paused. |
 
