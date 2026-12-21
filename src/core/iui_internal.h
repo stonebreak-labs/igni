@@ -556,6 +556,7 @@ void  iui_anim_cancel_for_node(iui_ctx_t *ctx, iui_node_t node);
 void  iui_event_shutdown_ctx(iui_ctx_t *ctx);
 void  iui_event_on_node_destroyed(iui_ctx_t *ctx, uint32_t node_idx, iui_node_t handle);
 void  iui_event_cancel_scope_listeners(iui_ctx_t *ctx, uint32_t scope_idx);
+bool  iui_node_is_tactile(const iui_ctx_t *ctx, uint32_t node_idx);
 
 void  iui_a11y_push_change(iui_ctx_t *ctx, iui_a11y_change_kind_t kind,
                            iui_node_t node, iui_node_t parent,

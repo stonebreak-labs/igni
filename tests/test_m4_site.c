@@ -263,6 +263,134 @@ static void test_nested_reactivity_inside_switch(void) {
     iui_ctx_destroy(ctx);
 }
 
+/* ==================== 2c. Pure-C11 RFC 8259 JSON Validator & Schema Catalog Test ==================== */
+
+static void json_skip_ws(const char **p) {
+    while (**p == ' ' || **p == '\t' || **p == '\n' || **p == '\r') (*p)++;
+}
+
+static bool json_parse_val(const char **p, int depth);
+
+static bool json_parse_str(const char **p) {
+    if (**p != '"') return false;
+    (*p)++;
+    while (**p && **p != '"') {
+        if ((unsigned char)**p < 0x20u) return false;
+        if (**p == '\\') {
+            (*p)++;
+            if (!**p) return false;
+        }
+        (*p)++;
+    }
+    if (**p != '"') return false;
+    (*p)++;
+    return true;
+}
+
+static bool json_parse_num(const char **p) {
+    if (**p == '-') (*p)++;
+    if (**p < '0' || **p > '9') return false;
+    while (**p >= '0' && **p <= '9') (*p)++;
+    if (**p == '.') {
+        (*p)++;
+        if (**p < '0' || **p > '9') return false;
+        while (**p >= '0' && **p <= '9') (*p)++;
+    }
+    if (**p == 'e' || **p == 'E') {
+        (*p)++;
+        if (**p == '+' || **p == '-') (*p)++;
+        if (**p < '0' || **p > '9') return false;
+        while (**p >= '0' && **p <= '9') (*p)++;
+    }
+    return true;
+}
+
+static bool json_parse_val(const char **p, int depth) {
+    if (depth > 32) return false;
+    json_skip_ws(p);
+    if (**p == '"') return json_parse_str(p);
+    if (**p == '{') {
+        (*p)++;
+        json_skip_ws(p);
+        if (**p == '}') { (*p)++; return true; }
+        for (;;) {
+            json_skip_ws(p);
+            if (!json_parse_str(p)) return false;
+            json_skip_ws(p);
+            if (**p != ':') return false;
+            (*p)++;
+            if (!json_parse_val(p, depth + 1)) return false;
+            json_skip_ws(p);
+            if (**p == ',') { (*p)++; continue; }
+            if (**p == '}') { (*p)++; return true; }
+            return false;
+        }
+    }
+    if (**p == '[') {
+        (*p)++;
+        json_skip_ws(p);
+        if (**p == ']') { (*p)++; return true; }
+        for (;;) {
+            if (!json_parse_val(p, depth + 1)) return false;
+            json_skip_ws(p);
+            if (**p == ',') { (*p)++; continue; }
+            if (**p == ']') { (*p)++; return true; }
+            return false;
+        }
+    }
+    if (strncmp(*p, "true", 4) == 0)  { *p += 4; return true; }
+    if (strncmp(*p, "false", 5) == 0) { *p += 5; return true; }
+    if (strncmp(*p, "null", 4) == 0)  { *p += 4; return true; }
+    return json_parse_num(p);
+}
+
+static uint32_t count_substr(const char *hay, const char *needle) {
+    if (!hay || !needle || !needle[0]) return 0u;
+    uint32_t n = 0u;
+    size_t nl = strlen(needle);
+    const char *p = hay;
+    while ((p = strstr(p, needle)) != NULL) { n++; p += nl; }
+    return n;
+}
+
+static void test_schema_catalog(void) {
+    char *argv[] = { "./bin/ignite-ui-schema", NULL };
+    proc_res_t sr = run_exec_capture(argv);
+    CHECK(sr.rc == 0 && sr.out && sr.len > 1000u, "bin/ignite-ui-schema exits 0 and emits JSON catalog");
+    if (sr.out) {
+        const char *p = sr.out;
+        bool valid = json_parse_val(&p, 0);
+        json_skip_ws(&p);
+        CHECK(valid && *p == '\0', "ignite-ui-schema output is strictly valid RFC 8259 JSON");
+
+        /* Verify all 35 components in catalog */
+        CHECK(strstr(sr.out, "\"component_count\": 35") != NULL, "schema declares component_count: 35");
+        CHECK(count_substr(sr.out, "\"wiki_slug\":") == 35u, "schema catalog exposes exact 35 retained components");
+
+        /* Verify all 4 curated theme presets */
+        CHECK(strstr(sr.out, "IUI_PRESET_IGNITE_CARBON") != NULL &&
+              strstr(sr.out, "IUI_PRESET_STUDIO_INDIGO") != NULL &&
+              strstr(sr.out, "IUI_PRESET_ALABASTER_LIGHT") != NULL &&
+              strstr(sr.out, "IUI_PRESET_WARM_PAPER") != NULL,
+              "schema exposes all 4 curated theme presets");
+
+        /* Verify all 10 runtime audit rules */
+        CHECK(strstr(sr.out, "\"audit_rule_count\": 10") != NULL &&
+              strstr(sr.out, "\"OVERFLOW_X\"") != NULL &&
+              strstr(sr.out, "\"CHILD_OVERFLOW_X\"") != NULL &&
+              strstr(sr.out, "\"CHILD_OVERFLOW_Y\"") != NULL &&
+              strstr(sr.out, "\"TEXT_OVERFLOW\"") != NULL &&
+              strstr(sr.out, "\"SIBLING_OVERLAP\"") != NULL &&
+              strstr(sr.out, "\"CONTRAST_LOW\"") != NULL &&
+              strstr(sr.out, "\"HIT_TARGET_SMALL\"") != NULL &&
+              strstr(sr.out, "\"A11Y_LABEL_EMPTY\"") != NULL &&
+              strstr(sr.out, "\"ARTWORK_DIMMED\"") != NULL &&
+              strstr(sr.out, "\"FOCUS_OUT_OF_VIEW\"") != NULL,
+              "schema exposes all 10 runtime WCAG + geometric overflow audit rules");
+    }
+    proc_res_free(&sr);
+}
+
 /* ==================== 3. Live Headless Vulkan + Control-Socket M4 Flagship Journey ==================== */
 
 static void test_m4_live_journey(void) {
@@ -352,6 +480,31 @@ static void test_m4_live_journey(void) {
         r = run_exec_capture(diff_argv);
         CHECK(r.rc == 0 && r.out && strstr(r.out, "\"changed_pixels\":0"),
               "Dark->Light->Dark roundtrip pixel-diff = 0.0000% (0 drifted px)");
+        proc_res_free(&r);
+    }
+
+    /* B2. Live Top-Bar 4-Theme Preset Picker Roundtrip (Carbon -> Indigo -> Alabaster -> Paper -> Carbon = 0.0000%!) */
+    static const char *const k_presets_seq[4] = {
+        "Studio Indigo", "Alabaster Light", "Warm Paper", "Ignite Carbon"
+    };
+    for (int pi = 0; pi < 4; pi++) {
+        r = ctl_va(sock, "click-label", "Theme preset picker", NULL, NULL, NULL);
+        CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "open top-bar Theme preset picker");
+        proc_res_free(&r);
+        r = ctl_va(sock, "click-label", k_presets_seq[pi], NULL, NULL, NULL);
+        CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "select curated theme preset from picker");
+        proc_res_free(&r);
+        r = ctl_va(sock, "audit", NULL, NULL, NULL, NULL);
+        CHECK(r.rc == 0 && r.out && strstr(r.out, "\"issue_count\":0"), "0 audit issues after preset switch");
+        proc_res_free(&r);
+    }
+    r = ctl_va(sock, "hover", "10", "10", NULL, NULL); proc_res_free(&r);
+    r = ctl_va(sock, "screenshot", png_dark2, NULL, NULL, NULL); proc_res_free(&r);
+    {
+        char *diff_argv[] = { "./bin/ignite-ui-ctl", "diff", (char *)png_dark1, (char *)png_dark2, "--max-pct", "0.0001", NULL };
+        r = run_exec_capture(diff_argv);
+        CHECK(r.rc == 0 && r.out && strstr(r.out, "\"changed_pixels\":0"),
+              "4-Preset Picker roundtrip (Carbon->Indigo->Alabaster->Paper->Carbon) = 0.0000% drift");
         proc_res_free(&r);
     }
 
@@ -518,6 +671,159 @@ static void test_m4_live_journey(void) {
     unlink(sock); unlink(err_log); unlink(png_dark1); unlink(png_light); unlink(png_dark2);
 }
 
+/* ==================== 3b. All-21-Route Churn + Rapid Pointer/Wheel/Key Fuzz Journey ==================== */
+
+static void fuzz_verify_current_route(const char *sock, const char *route_name) {
+    char msg[160];
+    /* Sweep pointer across topbar, middle & lower canvas */
+    proc_res_t r = ctl_va(sock, "hover", "320", "240", NULL, NULL); proc_res_free(&r);
+    r = ctl_va(sock, "hover", "720", "420", NULL, NULL); proc_res_free(&r);
+    /* Smooth wheel scroll down & back up */
+    r = ctl_va(sock, "scroll", "640", "420", "0", "240"); proc_res_free(&r);
+    r = ctl_va(sock, "scroll", "640", "420", "0", "-240"); proc_res_free(&r);
+    /* Tab + Esc focus/dismiss exercise */
+    r = ctl_va(sock, "key", "Tab", NULL, NULL, NULL); proc_res_free(&r);
+    r = ctl_va(sock, "key", "Escape", NULL, NULL, NULL); proc_res_free(&r);
+    /* Park cursor at neutral corner and verify 0 audit issues + 0 steady-cursor flicker */
+    r = ctl_va(sock, "hover", "10", "10", NULL, NULL); proc_res_free(&r);
+
+    r = ctl_va(sock, "audit", NULL, NULL, NULL, NULL);
+    snprintf(msg, sizeof(msg), "All-21-Route Fuzz [%s]: 0 audit violations", route_name);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"issue_count\":0"), msg);
+    if (!(r.rc == 0 && r.out && strstr(r.out, "\"issue_count\":0")) && r.out) {
+        fprintf(stderr, "  audit detail (%s): %s\n", route_name, r.out);
+    }
+    proc_res_free(&r);
+
+    char fh1[32] = "", fh2[32] = "";
+    r = ctl_va(sock, "frame-hash", NULL, NULL, NULL, NULL);
+    extract_json_str(r.out, "hash", fh1, sizeof(fh1));
+    proc_res_free(&r);
+    r = ctl_va(sock, "frame-hash", NULL, NULL, NULL, NULL);
+    extract_json_str(r.out, "hash", fh2, sizeof(fh2));
+    proc_res_free(&r);
+    snprintf(msg, sizeof(msg), "All-21-Route Fuzz [%s]: 0 steady-cursor flicker", route_name);
+    CHECK(fh1[0] && strcmp(fh1, fh2) == 0, msg);
+}
+
+static void test_m4_all_21_routes_fuzz(void) {
+    const char *sock    = "/tmp/iui_m8_21routes.sock";
+    const char *err_log = "/tmp/iui_m8_21routes_stderr.log";
+    unlink(sock); unlink(err_log);
+
+    pid_t pid = fork();
+    CHECK(pid >= 0, "fork ignite-ui-site for All-21-Route churn fuzz");
+    if (pid < 0) return;
+
+    if (pid == 0) {
+        (void)prctl(PR_SET_PDEATHSIG, SIGTERM);
+        int efd = open(err_log, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+        if (efd >= 0) { (void)dup2(efd, STDERR_FILENO); close(efd); }
+        char *argv[] = {
+            "./bin/ignite-ui-site", "--headless", "--size", "1280x800",
+            "--font-size", "15", "--dark", "--ctl-sock", (char *)sock, NULL
+        };
+        execvp(argv[0], argv);
+        _exit(127);
+    }
+
+    bool ready = false;
+    for (int i = 0; i < 100; i++) {
+        struct stat st;
+        if (stat(sock, &st) == 0) {
+            proc_res_t pr = ctl_va(sock, "ping", NULL, NULL, NULL, NULL);
+            if (pr.rc == 0 && pr.out && strstr(pr.out, "\"ok\":true")) {
+                ready = true;
+                proc_res_free(&pr);
+                break;
+            }
+            proc_res_free(&pr);
+        }
+        sleep_ms(30);
+    }
+    CHECK(ready, "All-21-Route churn server socket ready");
+    if (!ready) { kill(pid, SIGTERM); (void)waitpid(pid, NULL, 0); return; }
+
+    /* 1. Home */
+    fuzz_verify_current_route(sock, "1/21 Home");
+
+    /* 2. Manifesto */
+    proc_res_t r = ctl_va(sock, "click-label", "Manifesto", NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "21-Route: nav Manifesto"); proc_res_free(&r);
+    fuzz_verify_current_route(sock, "2/21 Manifesto");
+
+    /* 3..10. All 8 Component Wiki pages */
+    r = ctl_va(sock, "click-label", "Components", NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "21-Route: nav Components"); proc_res_free(&r);
+    static const char *const k_comp_titles[8] = {
+        "Component Wiki",
+        "Buttons, Icon Buttons & Badges",
+        "Selection Controls",
+        "Sliders & Progress Meters",
+        "Text Inputs & Code Editor",
+        "Layout & Navigation",
+        "Data Views & Virtualization",
+        "Overlays & Universal Navigation",
+    };
+    for (int ci = 0; ci < 8; ci++) {
+        if (ci > 0) {
+            r = ctl_va(sock, "click-label", k_comp_titles[ci], NULL, NULL, NULL);
+            CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "21-Route: nav component page");
+            proc_res_free(&r);
+        }
+        fuzz_verify_current_route(sock, k_comp_titles[ci]);
+    }
+
+    /* 11..19. All 9 Docs Wiki pages */
+    r = ctl_va(sock, "click-label", "Docs", NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "21-Route: nav Docs"); proc_res_free(&r);
+    static const char *const k_doc_titles[9] = {
+        "Quick Start & First Reactive App",
+        "DOD Memory & Generational Handles",
+        "Solid-Style Signals, Memos & Control Flow",
+        "Flexbox, Flex-Wrap, CSS Grid & rem Scaling",
+        "Optical SDF, Shadows, Kawase Blur & 2D Vectors",
+        "Gap-Buffer Text Engine & Syntax Highlighting",
+        "Retained Layers 1-3 Component Reference",
+        "WCAG 2.2 AA+, Keyboard Nav & Inspector",
+        "Backends, Freestanding WASM & Pure-C11 DevTools",
+    };
+    for (int di = 0; di < 9; di++) {
+        if (di > 0) {
+            r = ctl_va(sock, "click-label", k_doc_titles[di], NULL, NULL, NULL);
+            CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "21-Route: nav doc page");
+            proc_res_free(&r);
+        }
+        fuzz_verify_current_route(sock, k_doc_titles[di]);
+    }
+
+    /* 20. Benchmarks */
+    r = ctl_va(sock, "click-label", "Benchmarks", NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "21-Route: nav Benchmarks"); proc_res_free(&r);
+    fuzz_verify_current_route(sock, "20/21 Benchmarks");
+
+    /* 21. Studio */
+    r = ctl_va(sock, "click-label", "Studio", NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "21-Route: nav Studio"); proc_res_free(&r);
+    fuzz_verify_current_route(sock, "21/21 Studio");
+
+    r = ctl_va(sock, "quit", NULL, NULL, NULL, NULL); proc_res_free(&r);
+    int st = 0;
+    (void)waitpid(pid, &st, 0);
+
+    FILE *ef = fopen(err_log, "r");
+    bool has_err = false;
+    if (ef) {
+        char line[512];
+        while (fgets(line, (int)sizeof(line), ef)) {
+            if (strstr(line, "[ERR]") || strstr(line, "[WRN]")) has_err = true;
+        }
+        fclose(ef);
+    }
+    CHECK(!has_err, "0 [ERR]/[WRN] stderr lines across All-21-Route churn fuzz session");
+    unlink(sock); unlink(err_log);
+}
+
 /* ==================== 4. 30-Case WCAG Verify Matrix & Zero-Finding Lint Gate ==================== */
 
 static void test_m4_verify_and_lint(void) {
@@ -608,7 +914,9 @@ int main(void) {
     test_smooth_scroll_and_latching();
     test_theme_presets_wcag();
     test_nested_reactivity_inside_switch();
+    test_schema_catalog();
     test_m4_live_journey();
+    test_m4_all_21_routes_fuzz();
     test_m4_verify_and_lint();
     printf("test_m4_site: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;

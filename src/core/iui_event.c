@@ -392,6 +392,40 @@ bool iui_event_dispatch(iui_ctx_t *ctx, iui_ev_t *ev) {
     return ev->prevent_default;
 }
 
+bool iui_node_is_tactile(const iui_ctx_t *ctx, uint32_t node_idx) {
+    if (!ctx || node_idx >= ctx->nodes.count || !ctx->nodes.alive[node_idx]) return false;
+    const iui_node_a11y_t *a = &ctx->nodes.a11y[node_idx];
+    if (a->states & IUI_A11Y_STATE_DISABLED) return false;
+    switch (a->role) {
+        case IUI_A11Y_ROLE_BUTTON:
+        case IUI_A11Y_ROLE_TAB:
+        case IUI_A11Y_ROLE_MENUITEM:
+        case IUI_A11Y_ROLE_TREEITEM:
+        case IUI_A11Y_ROLE_ROW:
+        case IUI_A11Y_ROLE_COMBOBOX:
+        case IUI_A11Y_ROLE_CHECKBOX:
+        case IUI_A11Y_ROLE_SWITCH:
+        case IUI_A11Y_ROLE_RADIO:
+        case IUI_A11Y_ROLE_SLIDER:
+            return true;
+        default:
+            return false;
+    }
+}
+
+static void iui_mark_tactile_ancestors_paint(iui_ctx_t *ctx, iui_node_t start) {
+    iui_node_t cur = start;
+    while (!iui_node_is_null(cur)) {
+        uint32_t idx = 0u;
+        if (!iui_node_resolve(ctx, cur, &idx)) break;
+        if (iui_node_is_tactile(ctx, idx)) {
+            iui_node_mark_dirty(ctx, cur, IUI_DIRTY_PAINT);
+            break;
+        }
+        cur = iui_node_parent(ctx, cur);
+    }
+}
+
 /* ==================== Hover Enter / Leave Diffing ==================== */
 
 static bool iui_chain_contains(const iui_node_t *chain, uint32_t len, iui_node_t node) {
@@ -414,6 +448,10 @@ static void iui_update_hover(iui_ctx_t *ctx, iui_win_t win, iui_node_t new_hit,
         iui_node_t old_n = ctx->hover_chain[i - 1u];
         if (!iui_node_is_alive(ctx, old_n)) continue;
         if (!iui_chain_contains(new_chain, new_len, old_n)) {
+            uint32_t oidx = 0u;
+            if (iui_node_resolve(ctx, old_n, &oidx) && iui_node_is_tactile(ctx, oidx)) {
+                iui_node_mark_dirty(ctx, old_n, IUI_DIRTY_PAINT);
+            }
             iui_ev_t ev;
             memset(&ev, 0, sizeof(ev));
             ev.win     = win;
@@ -430,6 +468,10 @@ static void iui_update_hover(iui_ctx_t *ctx, iui_win_t win, iui_node_t new_hit,
     for (uint32_t i = 0; i < new_len; i++) {
         iui_node_t nn = new_chain[i];
         if (!iui_chain_contains(ctx->hover_chain, ctx->hover_chain_len, nn)) {
+            uint32_t nidx = 0u;
+            if (iui_node_resolve(ctx, nn, &nidx) && iui_node_is_tactile(ctx, nidx)) {
+                iui_node_mark_dirty(ctx, nn, IUI_DIRTY_PAINT);
+            }
             iui_ev_t ev;
             memset(&ev, 0, sizeof(ev));
             ev.win     = win;
@@ -779,6 +821,7 @@ void iui_input_pointer_down(iui_ctx_t *ctx, iui_win_t win, float x, float y, uin
     ctx->press_button = button;
     ctx->press_x      = x;
     ctx->press_y      = y;
+    if (button == 0u) iui_mark_tactile_ancestors_paint(ctx, target);
 
     /* Check if target or ancestor is draggable */
     ctx->drag_candidate = false;
@@ -912,6 +955,7 @@ void iui_input_pointer_up(iui_ctx_t *ctx, iui_win_t win, float x, float y, uint8
         ctx->drag_candidate = false;
         ctx->drag_source    = IUI_NODE_NULL;
         ctx->drag_over      = IUI_NODE_NULL;
+        iui_mark_tactile_ancestors_paint(ctx, ctx->press_target);
         ctx->press_target   = IUI_NODE_NULL;
         return;
     }
@@ -1017,6 +1061,9 @@ void iui_input_pointer_up(iui_ctx_t *ctx, iui_win_t win, float x, float y, uint8
         }
     }
 
+    if (!iui_node_is_null(ctx->press_target)) {
+        iui_mark_tactile_ancestors_paint(ctx, ctx->press_target);
+    }
     ctx->press_target = IUI_NODE_NULL;
 }
 
@@ -1247,6 +1294,12 @@ iui_cursor_t iui_node_effective_cursor(const iui_ctx_t *ctx, iui_node_t node) {
 iui_cursor_t iui_effective_cursor(const iui_ctx_t *ctx) {
     if (!ctx) return IUI_CURSOR_DEFAULT;
     if (ctx->drag_active) return IUI_CURSOR_GRABBING;
+    if (!iui_node_is_null(ctx->sb_drag_node) && iui_node_is_alive(ctx, ctx->sb_drag_node)) {
+        return IUI_CURSOR_GRABBING;
+    }
+    if (!iui_node_is_null(ctx->sb_hover_node) && iui_node_is_alive(ctx, ctx->sb_hover_node)) {
+        return IUI_CURSOR_POINTER;
+    }
     if (!iui_node_is_null(ctx->pointer_capture) && iui_node_is_alive(ctx, ctx->pointer_capture)) {
         return iui_node_effective_cursor(ctx, ctx->pointer_capture);
     }

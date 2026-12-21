@@ -174,7 +174,7 @@ static void studio_log_mount_row(iui_ctx_t *ctx, iui_node_t row_container, uint3
     IUI_MOUNT(ctx, row_container) {
         IUI_BOX(&(iui_box_t){
             .layout = { .dir = IUI_DIR_ROW, .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER,
-                        .gap = iui_rem(0.5f), .pad = iui_pad_xy_rem(0.65f, 0.20f),
+                        .gap = iui_rem(0.5f), .pad = iui_pad_trbl_rem(0.20f, 1.15f, 0.20f, 0.65f),
                         .w = iui_auto(), .min_w = iui_pct(100.0f), .h = iui_pct(100.0f) },
             .style  = { .border_tok = IUI_TOK_BORDER_SUBTLE, .border_w = 1.0f },
             .role   = IUI_A11Y_ROLE_LISTITEM, .a11y_label = line,
@@ -220,7 +220,7 @@ static void studio_mount_logs_panel(iui_ctx_t *ctx, iui_node_t parent, void *ud)
 static void studio_mount_telemetry_panel(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
     site_app_t *app = (site_app_t *)ud;
     IUI_MOUNT(ctx, parent) {
-        IUI_SCROLL(&(iui_scroll_t){ .scroll_y = true, .fill = true, .pad = iui_pad_rem(0.75f) }) {
+        IUI_SCROLL(&(iui_scroll_t){ .scroll_y = true, .fill = true, .pad = iui_pad_trbl_rem(0.75f, 1.10f, 0.75f, 0.75f) }) {
             IUI_COL(&(iui_col_t){ .gap = iui_rem(0.65f), .w = iui_pct(100.0f) }) {
                 IUI_TEXT("144Hz Frame Time Sparkline (ms)", &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY });
                 IUI_SPARKLINE(&(iui_sparkline_t){
@@ -240,8 +240,10 @@ static void studio_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
     site_app_t *app = (site_app_t *)ud;
     float win_w = 1280.0f, win_h = 800.0f;
     iui_win_size(ctx, app->win, &win_w, &win_h);
-    iui_bp_t bp = iui_breakpoint(iui_ctx_tokens(ctx), win_w);
-    bool compact = (bp <= IUI_BP_MD);
+    const iui_tokens_t *tok = iui_ctx_tokens(ctx);
+    iui_bp_t bp = iui_breakpoint(tok, win_w);
+    /* Gracefully switch to comfortable stacked scrollable layout on narrow OR short/scaled viewports (e.g. 1040x700 @ 20px) */
+    bool compact = (bp <= IUI_BP_MD) || (win_h < iui_rem_px(tok, 42.0f));
 
     static const char *const k_btabs[2] = { "100k Telemetry Log", "Frame Sparkline" };
 
@@ -251,7 +253,7 @@ static void studio_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
              * action bar + cards + status bar NEVER starve 310x620 @ 20px font! */
             IUI_SCROLL(&(iui_scroll_t){
                 .scroll_y = true, .fill = true,
-                .pad = iui_pad_trbl_rem(0.55f, 0.75f, 1.0f, 0.55f),
+                .pad = iui_pad_trbl_rem(0.55f, 1.05f, 1.0f, 0.55f),
             }) {
                 IUI_COL(&(iui_col_t){ .gap = iui_rem(0.65f), .w = iui_pct(100.0f) }) {
                     IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.45f), .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER, .wrap = true, .w = iui_pct(100.0f) }) {
@@ -304,6 +306,19 @@ static void studio_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                         IUI_BOX(&(iui_box_t){ .layout = { .w = iui_pct(100.0f), .h = iui_rem(10.0f) } }) {
                             studio_mount_logs_panel(ctx, iui_builder_parent(ctx), app);
                         }
+                    }
+                    IUI_CARD(&(iui_card_t){ .title = "Frame Time & Build Pipeline", .badge = "144Hz", .elev = IUI_ELEV_1, .gap = iui_rem(0.60f) }) {
+                        IUI_SPARKLINE(&(iui_sparkline_t){
+                            .samples = app->studio_frame_ms, .count = 20u,
+                            .version_sig = app->studio_spark_ver, .tone = IUI_TONE_SUCCESS,
+                            .area_fill = true, .w = iui_pct(100.0f), .h = iui_rem(4.6f),
+                            .a11y_label = "Studio frame time sparkline",
+                        });
+                        IUI_DND_LIST(&(iui_dnd_list_t){
+                            .items = app->studio_pipeline, .count = 4u,
+                            .w = iui_pct(100.0f), .a11y_label = "Build pipeline queue",
+                            .on_reorder = studio_on_dnd_reorder, .ud = app,
+                        });
                     }
                     IUI_BOX(&(iui_box_t){
                         .layout = { .dir = IUI_DIR_ROW, .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER,
@@ -376,7 +391,7 @@ static void studio_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                         .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_BORDER_SUBTLE,
                                     .border_w = 1.0f, .radius_rem = 0.60f },
                     }) {
-                        IUI_SCROLL(&(iui_scroll_t){ .scroll_y = true, .fill = true, .pad = iui_pad_trbl_rem(0.10f, 0.55f, 0.25f, 0.05f) }) {
+                        IUI_SCROLL(&(iui_scroll_t){ .scroll_y = true, .fill = true, .pad = iui_pad_trbl_rem(0.10f, 0.95f, 0.25f, 0.05f) }) {
                             IUI_COL(&(iui_col_t){ .gap = iui_rem(0.60f), .w = iui_pct(100.0f) }) {
                                 IUI_TEXT("WORKSPACE", &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY });
                                 iui_node_t tr = IUI_TREE(&(iui_tree_t){

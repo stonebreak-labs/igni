@@ -206,6 +206,56 @@ static void iui_compile_node(iui_ctx_t *ctx, uint32_t idx, iui_render_plan_t *pl
         }
     }
 
+    /* 4b. Zero-Layout Tactile Hover & Press Micro-States (rendered behind label/children) */
+    if (lo->rect.w > 0.0f && lo->rect.h > 0.0f && iui_node_is_tactile(ctx, idx)) {
+        bool is_hov = false;
+        for (uint32_t hi = 0u; hi < ctx->hover_chain_len; hi++) {
+            if (iui_node_eq(ctx->hover_chain[hi], h)) { is_hov = true; break; }
+        }
+        bool is_prs = false;
+        if (!iui_node_is_null(ctx->press_target) && ctx->press_button == 0u) {
+            iui_node_t pc = ctx->press_target;
+            while (!iui_node_is_null(pc)) {
+                if (iui_node_eq(pc, h)) { is_prs = true; break; }
+                pc = iui_node_parent(ctx, pc);
+            }
+        }
+        if (is_hov || is_prs) {
+            iui_render_cmd_t *mc = iui_plan_push_cmd(plan, IUI_CMD_RECT, h);
+            if (mc) {
+                mc->rect   = lo->rect;
+                mc->radius = (st->radius.tl > 0.1f || st->radius.tr > 0.1f)
+                           ? st->radius : iui_radii_all(ctx->tokens.rad_sm);
+                bool solid_accent = (st->bg_kind == IUI_BG_SOLID) &&
+                                    (st->bg_tok == IUI_TOK_ACCENT || st->bg_tok == IUI_TOK_DANGER_BG);
+                if (n->a11y[idx].role == IUI_A11Y_ROLE_SLIDER) {
+                    mc->bg_kind      = IUI_BG_NONE;
+                    mc->border_w     = 1.0f;
+                    mc->border_color = ctx->tokens.border_strong;
+                } else if (is_prs && is_hov) {
+                    mc->bg_kind = IUI_BG_SOLID;
+                    mc->color   = solid_accent
+                                ? iui_rgba(0.0f, 0.0f, 0.0f, 0.14f)
+                                : iui_rgba_a(ctx->tokens.fg_primary, ctx->tokens.is_dark ? 0.11f : 0.09f);
+                    if (st->border_w > 0.0f) {
+                        mc->border_w     = st->border_w;
+                        mc->border_color = ctx->tokens.border_strong;
+                    }
+                } else if (is_hov) {
+                    mc->bg_kind = IUI_BG_SOLID;
+                    mc->color   = solid_accent
+                                ? iui_rgba(1.0f, 1.0f, 1.0f, 0.10f)
+                                : ctx->tokens.surface_hover;
+                    if (st->border_w > 0.0f && st->border_tok == IUI_TOK_BORDER_SUBTLE) {
+                        mc->border_w     = st->border_w;
+                        mc->border_color = iui_rgba_a(ctx->tokens.fg_primary,
+                                                      ctx->tokens.is_dark ? 0.16f : 0.15f);
+                    }
+                }
+            }
+        }
+    }
+
     /* 5. Leaf Content Primitives */
     if (n->kind[idx] == IUI_NODE_TEXT && cn->text_len > 0u) {
         float fpx = iui_tok_font_px(&ctx->tokens, cn->type_role);

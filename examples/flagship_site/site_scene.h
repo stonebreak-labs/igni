@@ -26,6 +26,26 @@ static void nav_on_theme_toggle(iui_ev_t *ev, void *ud) {
     iui_theme_toggle(ev->ctx);
 }
 
+static void nav_on_theme_picker_toggle(iui_ev_t *ev, void *ud) {
+    site_app_t *app = (site_app_t *)ud;
+    bool cur = iui_sig_get_bool(ev->ctx, app->theme_popover_open);
+    iui_sig_set_bool(ev->ctx, app->theme_popover_open, !cur);
+}
+
+typedef struct {
+    site_app_t        *app;
+    iui_theme_preset_t preset;
+} nav_preset_ud_t;
+
+static nav_preset_ud_t g_nav_preset_uds[4];
+
+static void nav_on_select_preset(iui_ev_t *ev, void *ud) {
+    nav_preset_ud_t *pu = (nav_preset_ud_t *)ud;
+    if (!pu || !pu->app) return;
+    iui_theme_apply_preset(ev->ctx, pu->preset);
+    iui_sig_set_bool(ev->ctx, pu->app->theme_popover_open, false);
+}
+
 static void nav_on_zoom_cycle(iui_ev_t *ev, void *ud) {
     site_app_t *app = (site_app_t *)ud;
     int32_t zi = (iui_sig_get_i32(ev->ctx, app->zoom_idx_sig) + 1) % 3;
@@ -66,6 +86,23 @@ static void nav_sync_active_effect(iui_ctx_t *ctx, void *ud) {
         }
         iui_node_set_style(ctx, app->nav_btns[i], &st);
         iui_a11y_set_states(ctx, app->nav_btns[i], IUI_A11Y_STATE_SELECTED, (int32_t)i == r);
+    }
+
+    iui_theme_preset_t active_pr = iui_theme_get_preset(ctx);
+    for (uint32_t p = 0u; p < 4u; p++) {
+        bool sel = ((uint32_t)active_pr == p);
+        if (iui_node_is_alive(ctx, app->theme_preset_rows[p])) {
+            iui_style_t pst = *iui_node_get_style(ctx, app->theme_preset_rows[p]);
+            pst.bg_kind    = sel ? IUI_BG_SOLID : IUI_BG_NONE;
+            pst.bg_tok     = sel ? IUI_TOK_SURFACE_TINTED : IUI_TOK_NONE;
+            pst.border_w   = sel ? 1.0f : 0.0f;
+            pst.border_tok = sel ? IUI_TOK_BORDER_STRONG : IUI_TOK_NONE;
+            iui_node_set_style(ctx, app->theme_preset_rows[p], &pst);
+            iui_a11y_set_states(ctx, app->theme_preset_rows[p], IUI_A11Y_STATE_SELECTED, sel);
+        }
+        if (iui_node_is_alive(ctx, app->theme_preset_checks[p])) {
+            iui_node_set_opacity(ctx, app->theme_preset_checks[p], sel ? 1.0f : 0.0f);
+        }
     }
 }
 
@@ -126,8 +163,9 @@ static void site_app_mount(iui_ctx_t *ctx, iui_win_t win, site_app_t *app) {
     app->comp_idx_sig     = iui_sig_i32(ctx, 0);
     app->doc_idx_sig      = iui_sig_i32(ctx, 0);
     app->zoom_idx_sig     = iui_sig_i32(ctx, 0);
-    app->comp_sidebar_sig = iui_sig_bool(ctx, true);
-    app->docs_sidebar_sig = iui_sig_bool(ctx, true);
+    app->comp_sidebar_sig   = iui_sig_bool(ctx, true);
+    app->docs_sidebar_sig   = iui_sig_bool(ctx, true);
+    app->theme_popover_open = iui_sig_bool(ctx, false);
 
     /* Home live reactivity proof */
     app->home_clicks      = iui_sig_i32(ctx, 1);
@@ -207,7 +245,7 @@ static void site_app_mount(iui_ctx_t *ctx, iui_win_t win, site_app_t *app) {
     app->cw_dv_vlist_total = iui_sig_i32(ctx, 100000);
     app->cw_dv_vlist_sel   = iui_sig_i32(ctx, 0);
     app->cw_dv_tree_sel    = iui_sig_i32(ctx, 3);
-    app->cw_dv_tree_items[0] = (iui_tree_item_t){ 1u, 0u, "components",    "26",   IUI_ICON_FOLDER, true,  true  };
+    app->cw_dv_tree_items[0] = (iui_tree_item_t){ 1u, 0u, "components",    "35",   IUI_ICON_FOLDER, true,  true  };
     app->cw_dv_tree_items[1] = (iui_tree_item_t){ 2u, 1u, "controls",      "8",    IUI_ICON_FOLDER, true,  true  };
     app->cw_dv_tree_items[2] = (iui_tree_item_t){ 3u, 2u, "button.c",      "WCAG", IUI_ICON_CODE,   false, false };
     app->cw_dv_tree_items[3] = (iui_tree_item_t){ 4u, 2u, "slider.c",      "144Hz",IUI_ICON_CODE,   false, false };
@@ -411,7 +449,7 @@ static void site_app_mount(iui_ctx_t *ctx, iui_win_t win, site_app_t *app) {
                     });
                 }
 
-                /* Utility Cluster: Search (Ctrl+K), Theme Toggle, Font Scale */
+                /* Utility Cluster: Search (Ctrl+K), Theme Preset Picker, Dark/Light Toggle, Font Scale */
                 IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.35f), .align_y = IUI_CENTER, .wrap = true }) {
                     iui_node_t sb = IUI_BUTTON(&(iui_btn_t){
                         .label = "Search", .a11y_label = "Search docs, components and commands (Ctrl+K)",
@@ -420,18 +458,102 @@ static void site_app_mount(iui_ctx_t *ctx, iui_win_t win, site_app_t *app) {
                     });
                     iui_tooltip_attach(app->tooltips, sb, "Fuzzy Search & Commands (Ctrl+K)");
 
+                    app->theme_picker_anchor = IUI_BUTTON(&(iui_btn_t){
+                        .label = "Themes", .a11y_label = "Theme preset picker",
+                        .icon = IUI_ICON_SPARKLES, .variant = IUI_BTN_SURFACE,
+                        .on_click = nav_on_theme_picker_toggle, .ud = app,
+                    });
+                    IUI_INTO(app->theme_picker_anchor) {
+                        IUI_BOX(&(iui_box_t){
+                            .layout = { .w = iui_rem(0.60f), .h = iui_rem(0.60f) },
+                            .style  = { .bg_tok = IUI_TOK_ACCENT, .radius_rem = 0.30f },
+                        }) {}
+                    }
+                    iui_tooltip_attach(app->tooltips, app->theme_picker_anchor,
+                                       "Choose Theme Preset (4 Curated Palettes - 0 Layout Passes)");
+
                     iui_node_t tb = IUI_ICON_BUTTON(&(iui_icon_btn_t){
                         .icon = IUI_ICON_SUN_MOON, .a11y_label = "Toggle Dark or Light theme",
                         .tooltip = "Toggle Dark / Light Theme", .variant = IUI_BTN_SURFACE,
                         .on_click = nav_on_theme_toggle, .ud = app,
                     });
-                    iui_tooltip_attach(app->tooltips, tb, "Switch Ignite Carbon / Alabaster Light");
+                    iui_tooltip_attach(app->tooltips, tb, "Quick Toggle: Ignite Carbon / Alabaster Light");
 
                     iui_node_t zb = IUI_BUTTON(&(iui_btn_t){
                         .label = "Aa", .a11y_label = "Cycle font scale 100% 125% 150%",
                         .variant = IUI_BTN_SURFACE, .on_click = nav_on_zoom_cycle, .ud = app,
                     });
                     iui_tooltip_attach(app->tooltips, zb, "Cycle Font Scale (100% / 125% / 150%)");
+                }
+            }
+
+            /* ── Live Theme Preset Picker Popover (4 Curated Palettes, 0 Layout Passes!) ── */
+            IUI_POPOVER(&(iui_popover_t){
+                .open       = app->theme_popover_open,
+                .anchor     = app->theme_picker_anchor,
+                .side       = IUI_SIDE_BOTTOM,
+                .max_w      = iui_rem(18.5f),
+                .a11y_label = "Theme preset menu",
+            }) {
+                IUI_COL(&(iui_col_t){ .gap = iui_rem(0.30f), .w = iui_pct(100.0f) }) {
+                    IUI_ROW(&(iui_row_t){ .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER, .w = iui_pct(100.0f) }) {
+                        IUI_TEXT("THEME PRESETS", &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY });
+                        IUI_BADGE(&(iui_badge_t){ .text = "0 Layout", .tone = IUI_TONE_ACCENT });
+                    }
+                    static const char *const k_pr_names[4] = {
+                        "Ignite Carbon", "Studio Indigo", "Alabaster Light", "Warm Paper"
+                    };
+                    static const char *const k_pr_descs[4] = {
+                        "Dark - Carbon + Ember", "Dark - Graphite + Indigo",
+                        "Light - Porcelain + Ember", "Light - Ivory + Terracotta"
+                    };
+                    for (uint32_t p = 0u; p < 4u; p++) {
+                        iui_theme_t pth;
+                        iui_theme_init_preset(&pth, (iui_theme_preset_t)p);
+                        g_nav_preset_uds[p].app    = app;
+                        g_nav_preset_uds[p].preset = (iui_theme_preset_t)p;
+
+                        iui_node_t pr_row = iui_build_box(ctx, &(iui_box_t){
+                            .layout = { .dir = IUI_DIR_ROW, .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER,
+                                        .gap = iui_rem(0.55f), .pad = iui_pad_xy_rem(0.55f, 0.40f),
+                                        .w = iui_pct(100.0f), .min_h = iui_rem(2.50f) },
+                            .style  = { .radius_rem = 0.45f },
+                            .role   = IUI_A11Y_ROLE_MENUITEM, .a11y_label = k_pr_names[p],
+                        });
+                        IUI_INTO(pr_row) {
+                            IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.55f), .align_y = IUI_CENTER }) {
+                                /* Single-source-of-truth preview swatch derived from iui_theme_init_preset() */
+                                iui_node_t sw = iui_build_box(ctx, &(iui_box_t){
+                                    .layout = { .w = iui_rem(1.45f), .h = iui_rem(1.45f),
+                                                .align_x = IUI_CENTER, .align_y = IUI_CENTER },
+                                    .style  = { .border_tok = IUI_TOK_BORDER_STRONG, .border_w = 1.0f,
+                                                .radius_rem = 0.40f },
+                                });
+                                iui_node_set_bg_color(ctx, sw, pth.bg_card);
+                                IUI_INTO(sw) {
+                                    iui_node_t dot = iui_build_box(ctx, &(iui_box_t){
+                                        .layout = { .w = iui_rem(0.65f), .h = iui_rem(0.65f) },
+                                        .style  = { .radius_rem = 0.35f },
+                                    });
+                                    iui_node_set_bg_color(ctx, dot, pth.accent);
+                                }
+
+                                IUI_COL(&(iui_col_t){ .gap = iui_rem(0.05f) }) {
+                                    IUI_TEXT(k_pr_names[p], &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_PRIMARY });
+                                    IUI_TEXT(k_pr_descs[p], &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY });
+                                }
+                            }
+                            app->theme_preset_checks[p] = IUI_ICON(IUI_ICON_CHECK, &(iui_icon_spec_t){
+                                .size_rem = 0.95f, .fg_tok = IUI_TOK_ACCENT_FG,
+                            });
+                        }
+                        iui_style_t r_st = *iui_node_get_style(ctx, pr_row);
+                        r_st.cursor = IUI_CURSOR_POINTER;
+                        iui_node_set_style(ctx, pr_row, &r_st);
+                        iui_a11y_set_states(ctx, pr_row, IUI_A11Y_STATE_FOCUSABLE, true);
+                        iui_node_on(ctx, pr_row, IUI_EV_CLICK, false, nav_on_select_preset, &g_nav_preset_uds[p]);
+                        app->theme_preset_rows[p] = pr_row;
+                    }
                 }
             }
 

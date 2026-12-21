@@ -136,7 +136,7 @@ typedef struct site_app {
     /* Section 3 — Dedicated Component Wiki (#/components & #/components/<slug>) */
     iui_doc_t           cw_search_doc;       /* live search filter TextField doc */
     iui_sig_t           cw_search_sig;       /* str: live search query */
-    iui_sig_t           cw_cat_filter;       /* i32: 0=All, 1..6 categories */
+    iui_sig_t           cw_cat_filter;       /* i32: 0=All, 1..7 categories */
 
     /* Component Page 1: Buttons & Badges */
     iui_sig_t           cw_btn_variant;      /* i32: 0..5 */
@@ -270,9 +270,13 @@ typedef struct site_app {
     iui_hints_t        *hints;
     iui_inspector_t    *inspector;
 
-    /* Top Nav Reactive Highlights */
+    /* Top Nav Reactive Highlights & Live Theme Preset Switcher */
     iui_node_t          nav_btns[SITE_NAV_COUNT];
     iui_node_t          topbar_node;
+    iui_sig_t           theme_popover_open;
+    iui_node_t          theme_picker_anchor;
+    iui_node_t          theme_preset_rows[4];
+    iui_node_t          theme_preset_checks[4];
     char                initial_route[128];
 } site_app_t;
 
@@ -616,9 +620,9 @@ static iui_node_t site_build_code_card(iui_ctx_t *ctx, site_app_t *app,
     });
     iui_builder_pop(ctx);
 
-    /* Horizontal scroll container for long code lines (0 overflow at 310px!) */
+    /* Horizontal scroll container for long code lines (0 overflow at 310px + clean bottom scrollbar gutter) */
     iui_node_t sc = iui_build_box(ctx, &(iui_box_t){
-        .layout = { .w = iui_pct(100.0f), .pad = iui_pad_xy_rem(0.90f, 0.75f) },
+        .layout = { .w = iui_pct(100.0f), .pad = iui_pad_trbl_rem(0.75f, 0.90f, 1.10f, 0.90f) },
     });
     iui_layout_in_t sli = *iui_node_get_layout(ctx, sc);
     sli.scroll_x = true;

@@ -276,6 +276,7 @@ TEST_M3_MUSL    := $(BIN_DIR)/test_m3_components_musl
 TEST_M3_ASAN    := $(BIN_DIR)/test_m3_components_asan
 TEST_M3_J_BIN   := $(BIN_DIR)/test_m3_journeys
 TEST_M4_BIN     := $(BIN_DIR)/test_m4_site
+TEST_SITE_ASAN  := $(BIN_DIR)/test_site_churn_asan
 
 SITE_SRCS := \
 	examples/flagship_site/main.c \
@@ -310,7 +311,12 @@ $(SITE_APP_BIN): $(SITE_SRCS) $(CORE_LIB) $(NATIVE_LIB) | $(BIN_DIR)
 $(TEST_M4_BIN): tests/test_m4_site.c $(CORE_LIB) $(CORE_HEADERS) | $(BIN_DIR)
 	$(CC) $(STRICT_C11) $(OPT) -Iinclude -Iinclude/igniteui/core $(PNG_CFLAGS) $< $(CORE_LIB) -o $@ $(PNG_LIBS) -lm
 
-test-m4: tools examples $(TEST_M4_BIN)
+$(TEST_SITE_ASAN): tests/test_site_churn_asan.c $(SITE_SRCS) src/core/iui_core_unity.c $(CORE_SRCS) $(CORE_HEADERS) $(CORE_INTERNAL) | $(BIN_DIR)
+	$(CLANG) $(STRICT_C11) -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer \
+		-Iinclude -Iinclude/igniteui/core tests/test_site_churn_asan.c src/core/iui_core_unity.c -o $@ -lm
+
+test-m4: tools examples $(TEST_M4_BIN) $(TEST_SITE_ASAN)
+	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 ./$(TEST_SITE_ASAN)
 	./$(TEST_M4_BIN)
 
 $(TEST_M2_BIN): tests/test_m2_render.c examples/m2_showcase_scene.h $(CORE_LIB) $(NATIVE_LIB) | $(BIN_DIR)

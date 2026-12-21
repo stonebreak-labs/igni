@@ -431,6 +431,10 @@ iui_node_t iui_build_slider(iui_ctx_t *ctx, const iui_slider_t *spec) {
         .role       = IUI_A11Y_ROLE_SLIDER,
         .a11y_label = (spec && spec->label) ? spec->label : "Slider"
     });
+    {
+        uint32_t tidx = 0u;
+        if (iui_node_resolve(ctx, track, &tidx)) ctx->nodes.style[tidx].cursor = IUI_CURSOR_POINTER;
+    }
     iui_a11y_set_states(ctx, track, IUI_A11Y_STATE_FOCUSABLE, true);
 
     iui_builder_push(ctx, track);

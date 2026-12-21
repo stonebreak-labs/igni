@@ -1110,8 +1110,12 @@ static void iui_pb_sync(iui_ctx_t *ctx, void *ud) {
     (void)iui_sig_get_i32(ctx, iui_theme_signal(ctx));
     uint32_t fidx = 0u;
     if (iui_node_resolve(ctx, rt->fill, &fidx)) {
-        ctx->nodes.layout_in[fidx].width = iui_pct(v * 100.0f);
-        iui_node_mark_dirty(ctx, rt->fill, IUI_DIRTY_LAYOUT | IUI_DIRTY_PAINT);
+        iui_len_t new_w = iui_pct(v * 100.0f);
+        iui_len_t old_w = ctx->nodes.layout_in[fidx].width;
+        if (old_w.unit != new_w.unit || fabsf(old_w.val - new_w.val) > 1e-4f) {
+            ctx->nodes.layout_in[fidx].width = new_w;
+            iui_node_mark_dirty(ctx, rt->fill, IUI_DIRTY_LAYOUT | IUI_DIRTY_PAINT);
+        }
     }
     iui_node_set_bg_color(ctx, rt->fill, tone_color_resolved(iui_ctx_tokens(ctx), rt->tone));
     iui_a11y_set_value_range(ctx, rt->bar, v, 0.0f, 1.0f);
@@ -1450,7 +1454,7 @@ iui_node_t iui_build_code_block(iui_ctx_t *ctx, const char *code, iui_lang_t lan
     iui_builder_pop(ctx);
 
     iui_node_t sc = iui_build_box(ctx, &(iui_box_t){
-        .layout = { .w = iui_pct(100.0f) },
+        .layout = { .w = iui_pct(100.0f), .pad = iui_pad_trbl_rem(0.0f, 0.0f, 0.80f, 0.0f) },
     });
     uint32_t sidx = 0u;
     if (iui_node_resolve(ctx, sc, &sidx)) {
@@ -2222,7 +2226,7 @@ static void tree_mount_row(iui_ctx_t *ctx, iui_node_t row_container, uint32_t in
     IUI_MOUNT(ctx, row_container) {
         iui_node_t r = iui_build_box(ctx, &(iui_box_t){
             .layout = { .dir = IUI_DIR_ROW, .align_y = IUI_CENTER, .gap = iui_rem(0.4f),
-                        .pad = iui_pad_trbl_rem(0.15f, 0.5f, 0.15f, 0.45f + (float)depth * 1.1f),
+                        .pad = iui_pad_trbl_rem(0.15f, 1.10f, 0.15f, 0.45f + (float)depth * 1.1f),
                         .w = iui_auto(), .min_w = iui_pct(100.0f), .h = iui_pct(100.0f), .min_h = iui_rem(2.15f) },
             .style  = { .bg_tok = sel ? IUI_TOK_SURFACE_TINTED : IUI_TOK_NONE, .radius_rem = 0.35f },
             .role   = IUI_A11Y_ROLE_TREEITEM, .a11y_label = it->label ? it->label : "Item",
@@ -3213,6 +3217,11 @@ static void tip_show(iui_ev_t *ev, void *ud) {
     }
 }
 
+static void tip_focus_show(iui_ev_t *ev, void *ud) {
+    if (!ev || !ev->ctx || !ev->ctx->keyboard_mode) return;
+    tip_show(ev, ud);
+}
+
 static void tip_hide(iui_ev_t *ev, void *ud) {
     iui_tip_bind_t *b = (iui_tip_bind_t *)ud;
     iui_tooltip_mgr_t *m = b->mgr;
@@ -3270,10 +3279,12 @@ void iui_tooltip_attach(iui_tooltip_mgr_t *mgr, iui_node_t target, const char *t
     b->target = target;
     b->text   = iui_strdup_alloc(&mgr->alloc, text);
     iui_on_cleanup(mgr->ctx, tip_bind_free, b);
-    iui_node_on(mgr->ctx, target, IUI_EV_POINTER_ENTER, false, tip_show, b);
-    iui_node_on(mgr->ctx, target, IUI_EV_POINTER_LEAVE, false, tip_hide, b);
-    iui_node_on(mgr->ctx, target, IUI_EV_FOCUS,         false, tip_show, b);
-    iui_node_on(mgr->ctx, target, IUI_EV_BLUR,          false, tip_hide, b);
+    iui_node_on(mgr->ctx, target, IUI_EV_POINTER_ENTER, false, tip_show,       b);
+    iui_node_on(mgr->ctx, target, IUI_EV_POINTER_LEAVE, false, tip_hide,       b);
+    iui_node_on(mgr->ctx, target, IUI_EV_POINTER_DOWN,  false, tip_hide,       b);
+    iui_node_on(mgr->ctx, target, IUI_EV_CLICK,         false, tip_hide,       b);
+    iui_node_on(mgr->ctx, target, IUI_EV_FOCUS,         false, tip_focus_show, b);
+    iui_node_on(mgr->ctx, target, IUI_EV_BLUR,          false, tip_hide,       b);
 }
 
 /* ==================== 27. Toast Manager ==================== */

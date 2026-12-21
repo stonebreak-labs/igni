@@ -158,8 +158,8 @@ static void manifesto_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud)
     IUI_MOUNT(ctx, parent) {
         IUI_SCROLL(&(iui_scroll_t){
             .scroll_y = true, .fill = true,
-            .pad = compact ? iui_pad_trbl_rem(0.75f, 0.70f, 1.5f, 0.45f)
-                           : iui_pad_trbl_rem(1.5f, 1.1f, 2.5f, 1.1f),
+            .pad = compact ? iui_pad_trbl_rem(0.75f, 0.95f, 1.5f, 0.45f)
+                           : iui_pad_trbl_rem(1.5f, 1.15f, 2.5f, 1.15f),
         }) {
             IUI_COL(&(iui_col_t){ .gap = iui_rem(1.5f), .align_x = IUI_CENTER, .w = iui_pct(100.0f) }) {
                 IUI_BOX(&(iui_box_t){
@@ -274,7 +274,9 @@ static void manifesto_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud)
                                         .border_w = 1.0f, .radius_rem = 0.50f },
                         }) {
                             IUI_TEXT("LIVE --audit-json OUTPUT", &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY, .wrap = true });
-                            iui_node_t jsc = iui_build_box(ctx, &(iui_box_t){ .layout = { .w = iui_pct(100.0f) } });
+                            iui_node_t jsc = iui_build_box(ctx, &(iui_box_t){
+                                .layout = { .w = iui_pct(100.0f), .pad = iui_pad_trbl_rem(0.0f, 0.0f, 0.75f, 0.0f) },
+                            });
                             iui_layout_in_t jli = *iui_node_get_layout(ctx, jsc);
                             jli.scroll_x = true;
                             jli.clip_overflow = true;

@@ -103,8 +103,8 @@ static void home_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
     IUI_MOUNT(ctx, parent) {
         IUI_SCROLL(&(iui_scroll_t){
             .scroll_y = true, .fill = true,
-            .pad = compact ? iui_pad_trbl_rem(0.55f, 0.65f, 1.5f, 0.35f)
-                           : iui_pad_trbl_rem(1.25f, 1.1f, 2.5f, 1.1f),
+            .pad = compact ? iui_pad_trbl_rem(0.55f, 0.95f, 1.5f, 0.35f)
+                           : iui_pad_trbl_rem(1.25f, 1.15f, 2.5f, 1.15f),
         }) {
             /* Centered editorial canvas (capped at 70rem on ultrawide displays) */
             IUI_COL(&(iui_col_t){ .gap = iui_rem(compact ? 1.1f : 2.0f), .align_x = IUI_CENTER, .w = iui_pct(100.0f) }) {

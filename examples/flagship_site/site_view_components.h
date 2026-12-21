@@ -246,7 +246,7 @@ static void cw_dv_vlist_mount_row(iui_ctx_t *ctx, iui_node_t row_container, uint
     IUI_MOUNT(ctx, row_container) {
         IUI_BOX(&(iui_box_t){
             .layout = { .dir = IUI_DIR_ROW, .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER,
-                        .gap = iui_rem(0.45f), .pad = iui_pad_xy_rem(0.60f, 0.18f),
+                        .gap = iui_rem(0.45f), .pad = iui_pad_trbl_rem(0.18f, 1.15f, 0.18f, 0.60f),
                         .w = iui_auto(), .min_w = iui_pct(100.0f), .h = iui_pct(100.0f) },
             .style  = { .border_tok = IUI_TOK_BORDER_SUBTLE, .border_w = 1.0f },
             .role   = IUI_A11Y_ROLE_LISTITEM, .a11y_label = line,
@@ -801,7 +801,7 @@ static void cw_mount_playground(iui_ctx_t *ctx, site_app_t *app, uint32_t idx, b
                              &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true });
                 }
                 IUI_ACCORDION(&(iui_accordion_t){ .title = "Accordion #2 — Nested Smooth Scroll", .badge = "144Hz", .open = app->cw_ln_acc2 }) {
-                    IUI_SCROLL(&(iui_scroll_t){ .scroll_y = true, .w = iui_pct(100.0f), .h = iui_rem(6.0f), .pad = iui_pad_rem(0.5f) }) {
+                    IUI_SCROLL(&(iui_scroll_t){ .scroll_y = true, .w = iui_pct(100.0f), .h = iui_rem(6.0f), .pad = iui_pad_trbl_rem(0.50f, 1.05f, 0.50f, 0.50f) }) {
                         IUI_COL(&(iui_col_t){ .gap = iui_rem(0.35f), .w = iui_pct(100.0f) }) {
                             for (int k = 1; k <= 8; k++) {
                                 char row_s[64];
@@ -831,12 +831,12 @@ static void cw_mount_playground(iui_ctx_t *ctx, site_app_t *app, uint32_t idx, b
                         .w = iui_pct(100.0f), .h = iui_rem(11.0f), .a11y_label = "Demo vertical split pane",
                     });
                     IUI_INTO(vsp.pane_a) {
-                        IUI_SCROLL(&(iui_scroll_t){ .scroll_y = true, .fill = true, .pad = iui_pad_rem(0.55f) }) {
+                        IUI_SCROLL(&(iui_scroll_t){ .scroll_y = true, .fill = true, .pad = iui_pad_trbl_rem(0.55f, 1.05f, 0.55f, 0.55f) }) {
                             IUI_TEXT("Top Pane (drag divider below)", &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true });
                         }
                     }
                     IUI_INTO(vsp.pane_b) {
-                        IUI_SCROLL(&(iui_scroll_t){ .scroll_y = true, .fill = true, .pad = iui_pad_rem(0.55f) }) {
+                        IUI_SCROLL(&(iui_scroll_t){ .scroll_y = true, .fill = true, .pad = iui_pad_trbl_rem(0.55f, 1.05f, 0.55f, 0.55f) }) {
                             IUI_TEXT("Bottom Pane (double-click handle to reset)", &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true });
                         }
                     }
@@ -1285,7 +1285,7 @@ static void cw_mount_sidebar(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
             IUI_SCROLL(&(iui_scroll_t){
                 .scroll_y = true, .fill = !narrow, .w = iui_pct(100.0f),
                 .h = narrow ? iui_rem(11.0f) : iui_auto(),
-                .pad = iui_pad_trbl_rem(0.20f, 0.55f, 0.25f, 0.0f),
+                .pad = iui_pad_trbl_rem(0.20f, 0.90f, 0.25f, 0.0f),
             }) {
                 iui_node_t list_col = iui_build_col(ctx, &(iui_col_t){ .gap = iui_rem(0.22f), .w = iui_pct(100.0f) });
                 iui_alloc_t a = iui_alloc_default();

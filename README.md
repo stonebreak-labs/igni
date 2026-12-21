@@ -9,7 +9,7 @@ Ignite UI `v1.0` delivers GPUI/Qt/SolidJS-class architecture in a lean, hardware
 | Metric | Measured Result |
 | :--- | :--- |
 | **Freestanding Core WASM (`igniteui_core.wasm`)** | `64 KB` (zero Emscripten, zero npm) |
-| **100% Dogfooded Flagship Website + Component Wiki + Docs + Studio IDE (`ignite_site.wasm`)** | `409 KB` freestanding WASM |
+| **100% Dogfooded Flagship Website + Component Wiki + Docs + Studio IDE (`ignite_site.wasm`)** | `415 KB` freestanding WASM |
 | **Paint-Only Reactive Signal Update (100,000-node tree)** | `35.5 ns/update` · **`0` layout passes** |
 | **Dirty-Subtree Incremental Layout (100,000-node tree)** | `0.08 ms` · `3` nodes visited |
 | **100,000-Row Virtualized Scroll** | `2.72 µs/frame` · `O(visible)` slots · **`0` layout passes** |

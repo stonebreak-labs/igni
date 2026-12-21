@@ -568,7 +568,7 @@ static void docs_mount_page_content(iui_ctx_t *ctx, iui_node_t parent, void *ud)
     IUI_MOUNT(ctx, parent) {
         IUI_SCROLL(&(iui_scroll_t){
             .scroll_y = true, .fill = true,
-            .pad = compact ? iui_pad_trbl_rem(0.75f, 0.70f, 1.5f, 0.45f)
+            .pad = compact ? iui_pad_trbl_rem(0.75f, 0.95f, 1.5f, 0.45f)
                            : iui_pad_trbl_rem(1.35f, 1.15f, 2.5f, 1.15f),
         }) {
             IUI_COL(&(iui_col_t){ .gap = iui_rem(1.25f), .w = iui_pct(100.0f) }) {
@@ -665,7 +665,7 @@ static void docs_mount_sidebar(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
             IUI_TEXT("DOCUMENTATION", &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY });
             IUI_SCROLL(&(iui_scroll_t){ .scroll_y = true, .fill = !compact, .w = iui_pct(100.0f),
                                         .h = compact ? iui_rem(11.0f) : iui_auto(),
-                                        .pad = iui_pad_trbl_rem(0.25f, 0.55f, 0.25f, 0.0f) }) {
+                                        .pad = iui_pad_trbl_rem(0.25f, 0.90f, 0.25f, 0.0f) }) {
                 IUI_COL(&(iui_col_t){ .gap = iui_rem(0.25f), .w = iui_pct(100.0f) }) {
                     static const char *const k_sidebar_labels[SITE_DOC_COUNT] = {
                         "Quick Start",
