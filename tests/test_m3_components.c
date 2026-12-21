@@ -1060,8 +1060,8 @@ static void test_m11f_exact_advance_caret_and_hit_test(void) {
     iui_layout_solve(ctx, win);
 
     const iui_tokens_t *tok = iui_ctx_tokens(ctx);
-    float gut_w = ceilf(tok->rem_px * 3.2f);
-    float pad_y = ceilf(tok->rem_px * 0.55f);
+    float gut_w = ceilf(tok->rem_px * 3.55f);
+    float pad_y = ceilf(tok->rem_px * 0.85f);
     float pad_x = tok->rem_px * 0.65f;
 
     /* Focus editor & place cursor at col 4 (right before 'P' in "[x] Pure ISO C11") */

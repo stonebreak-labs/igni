@@ -1703,7 +1703,7 @@ static void test_round4_ux_regressions(void) {
             "assert-audit; "
             "route #/docs; "
             "resize 360 720; assert-audit; "
-            "resize 1280 820; assert-visible \"Topics\"; assert-audit; "
+            "resize 1280 820; assert-visible \"DOCUMENTATION\"; assert-audit; "
             "route #/studio; "
             "resize 360 720; assert-audit; "
             "resize 1280 820; assert-visible \"studio.c (ISO C11)\"; assert-visible \"Live Preview\"; assert-audit; "

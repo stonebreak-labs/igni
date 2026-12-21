@@ -283,6 +283,7 @@ void main() {
     vec4 extra1 = fetchField(v_idx, 15);
     float rim_srgb_in = extra1.x;
     float sheen_amt   = extra1.y;
+    float light_perim = extra1.w;
     if (fill_srgb.a > 0.001 && abs(sheen_amt) > 0.0001) {
         float vy = clamp(v_local.y / max(v_size.y, 1.0), 0.0, 1.0);
         float sheen_v = (0.5 - vy) * 2.0;
@@ -294,23 +295,48 @@ void main() {
     vec3 comb_pm = fill_c * fill_a;
     float comb_a = fill_a;
 
-    if (rim_srgb_in > 0.001 && fill_a > 0.001) {
+    if ((rim_srgb_in > 0.001 || light_perim > 0.001) && fill_a > 0.001) {
         float rim_w = max(extra1.z, 1.0);
-        float rim_band = smoothstep(-1.75 * rim_w, -0.5 * rim_w, d) * smoothstep(0.5 * aa, -0.35 * aa, d);
-        if (rim_band > 0.001) {
-            vec2 n_out = sdRoundBox4Grad(p, half_sz, radii);
-            float top_dir = pow(clamp(-n_out.y, 0.0, 1.0), 1.6);
-            float rim_mask = rim_band * top_dir;
-            if (rim_mask > 0.001) {
-                float base_luma = dot(fill_srgb.rgb, vec3(0.2126, 0.7152, 0.0722));
-                float light_boost = smoothstep(0.35, 0.85, base_luma);
-                float rim_srgb_a = mix(rim_srgb_in, clamp(rim_srgb_in * 6.5, 0.0, 0.88), light_boost);
-                vec3 rim_target_srgb = mix(fill_srgb.rgb, vec3(1.0), rim_srgb_a);
-                vec3 rim_c = encodeOut(rim_target_srgb);
-                float alpha_lift = (1.0 - fill_a) * (rim_mask * rim_srgb_a);
-                vec3 rim_add_pm = max(rim_c - fill_c, vec3(0.0)) * rim_mask;
-                comb_a  = min(1.0, fill_a + alpha_lift);
-                comb_pm = min(fill_c * fill_a + rim_add_pm + rim_c * alpha_lift, vec3(comb_a));
+        float base_luma = dot(fill_srgb.rgb, vec3(0.2126, 0.7152, 0.0722));
+        if (light_perim > 0.001 && base_luma > 0.45) {
+            float perim_band = smoothstep(-(rim_w + 0.55 * aa), -0.35 * aa, d);
+            if (perim_band > 0.001) {
+                float pa = light_perim * perim_band;
+                vec3 p_c = encodeOut(vec3(0.059, 0.090, 0.165));
+                comb_pm = p_c * pa + comb_pm * (1.0 - pa);
+                comb_a  = pa + comb_a * (1.0 - pa);
+            }
+            if (rim_srgb_in > 0.001) {
+                float d_in = d + rim_w;
+                float gloss_band = smoothstep(-(rim_w + 0.65 * aa), -0.35 * aa, d_in)
+                                 * smoothstep(0.45 * aa, -0.35 * aa, d_in);
+                if (gloss_band > 0.001) {
+                    vec2 n_out = sdRoundBox4Grad(p, half_sz, radii);
+                    float top_dir = pow(clamp(-n_out.y, 0.0, 1.0), 1.5);
+                    float gm = gloss_band * top_dir;
+                    if (gm > 0.001) {
+                        float ga = clamp(rim_srgb_in * 4.8, 0.0, 0.85) * gm;
+                        comb_pm = vec3(1.0) * ga + comb_pm * (1.0 - ga);
+                        comb_a  = ga + comb_a * (1.0 - ga);
+                    }
+                }
+            }
+        } else if (rim_srgb_in > 0.001) {
+            float rim_band = smoothstep(-(rim_w + 0.65 * aa), -0.35 * aa, d);
+            if (rim_band > 0.001) {
+                vec2 n_out = sdRoundBox4Grad(p, half_sz, radii);
+                float top_dir = pow(clamp(-n_out.y, 0.0, 1.0), 1.5);
+                float rim_mask = rim_band * top_dir;
+                if (rim_mask > 0.001) {
+                    float light_boost = smoothstep(0.45, 0.85, base_luma);
+                    float rim_srgb_a = mix(rim_srgb_in, clamp(rim_srgb_in * 4.5, 0.0, 0.55), light_boost);
+                    vec3 rim_target_srgb = mix(fill_srgb.rgb, vec3(1.0), rim_srgb_a);
+                    vec3 rim_c = encodeOut(rim_target_srgb);
+                    float alpha_lift = (1.0 - fill_a) * (rim_mask * rim_srgb_a);
+                    vec3 rim_add_pm = max(rim_c - fill_c, vec3(0.0)) * rim_mask;
+                    comb_a  = min(1.0, fill_a + alpha_lift);
+                    comb_pm = min(fill_c * fill_a + rim_add_pm + rim_c * alpha_lift, vec3(comb_a));
+                }
             }
         }
     }

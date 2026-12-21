@@ -121,15 +121,15 @@ void main() {
     vec2 p_cyan_lo  = vec2(0.24 + 0.15 * sin(tm * 0.44 + 1.3), 0.82 + 0.09 * cos(tm * 0.57));
     vec2 p_amber_lo = vec2(0.66 + 0.15 * cos(tm * 0.51 + 0.8), 0.78 + 0.10 * sin(tm * 0.43));
 
-    vec2 d1 = (uv - p_cyan_hi)  / vec2(0.50, 0.34);
-    vec2 d2 = (uv - p_amber_hi) / vec2(0.40, 0.32);
-    vec2 d3 = (uv - p_cyan_lo)  / vec2(0.46, 0.34);
-    vec2 d4 = (uv - p_amber_lo) / vec2(0.44, 0.32);
+    vec2 d1 = (uv - p_cyan_hi)  / vec2(0.42, 0.28);
+    vec2 d2 = (uv - p_amber_hi) / vec2(0.36, 0.26);
+    vec2 d3 = (uv - p_cyan_lo)  / vec2(0.42, 0.28);
+    vec2 d4 = (uv - p_amber_lo) / vec2(0.40, 0.26);
 
-    float g_cyan_hi  = exp(-dot(d1, d1) * 1.45);
-    float g_amber_hi = exp(-dot(d2, d2) * 1.55);
-    float g_cyan_lo  = exp(-dot(d3, d3) * 1.60);
-    float g_amber_lo = exp(-dot(d4, d4) * 1.65);
+    float g_cyan_hi  = exp(-dot(d1, d1) * 1.85);
+    float g_amber_hi = exp(-dot(d2, d2) * 1.95);
+    float g_cyan_lo  = exp(-dot(d3, d3) * 1.95);
+    float g_amber_lo = exp(-dot(d4, d4) * 2.00);
 
     /* 2. C2 domain-warped flowing silk-aurora ribbons (unmistakably alive, zero strobing) */
     vec2 flow_p = uv * vec2(2.6, 1.9);
@@ -148,21 +148,23 @@ void main() {
 
     vec3 col_lin;
     if (is_light < 0.5) {
-        /* Dark Mode: deep Basalt Obsidian illuminated by orbiting Cyan + Amber pools & flowing silk ribbons */
-        float cyan_e  = g_cyan_hi * 0.115 + g_cyan_lo * 0.032 + (cy_ribbon * 0.072 + cy_ribbon2 * 0.044);
-        float amber_e = g_amber_hi * 0.056 + g_amber_lo * 0.030 + am_ribbon * 0.052;
+        /* Dark Mode: deep OLED Obsidian anchored at #090B0F with soft localized hero aurora */
+        float cyan_e  = g_cyan_hi * 0.036 + g_cyan_lo * 0.008 + (cy_ribbon * 0.020 + cy_ribbon2 * 0.009);
+        float amber_e = g_amber_hi * 0.022 + g_amber_lo * 0.007 + am_ribbon * 0.015;
         col_lin = bg_lin + c_pri * (cyan_e * inten) + c_acc * (amber_e * inten);
         vec2 vc = uv - vec2(0.5);
-        col_lin *= clamp(1.0 - dot(vc, vc) * 0.24, 0.82, 1.0);
-        col_lin = col_lin / (vec3(1.0) + max(col_lin, vec3(0.0)) * 0.20);
+        col_lin *= clamp(1.0 - dot(vc, vc) * 0.28, 0.80, 1.0);
+        col_lin = col_lin / (vec3(1.0) + max(col_lin, vec3(0.0)) * 0.18);
     } else {
-        /* Light Mode: Cool Alabaster with silky luminous Ice Cyan & Warm Peach flowing ribbons */
-        vec3 pri_wash = mix(bg_lin, mix(c_pri, vec3(0.45, 0.84, 0.98), 0.40), 0.34);
-        vec3 acc_wash = mix(bg_lin, mix(c_acc, vec3(0.99, 0.72, 0.50), 0.46), 0.30);
-        float w_pri = clamp((g_cyan_hi * 0.72 + g_cyan_lo * 0.26 + cy_ribbon * 0.48 + cy_ribbon2 * 0.30) * inten, 0.0, 0.94);
-        float w_acc = clamp((g_amber_hi * 0.68 + g_amber_lo * 0.24 + am_ribbon * 0.46) * inten, 0.0, 0.90);
+        /* Light Mode: crisp airy #F4F7FA with luminous pastel Sky Cyan & Warm Peach hero glow */
+        vec3 sky_pastel   = srgb_to_lin(vec3(0.74, 0.92, 0.99));
+        vec3 peach_pastel = srgb_to_lin(vec3(1.00, 0.87, 0.78));
+        vec3 pri_wash = mix(bg_lin, sky_pastel,   0.72);
+        vec3 acc_wash = mix(bg_lin, peach_pastel, 0.68);
+        float w_pri = clamp((g_cyan_hi * 0.72 + g_cyan_lo * 0.14 + cy_ribbon * 0.30 + cy_ribbon2 * 0.12) * inten, 0.0, 0.82);
+        float w_acc = clamp((g_amber_hi * 0.70 + g_amber_lo * 0.12 + am_ribbon * 0.28) * inten, 0.0, 0.78);
         col_lin = mix(bg_lin, pri_wash, w_pri);
-        col_lin = mix(col_lin, acc_wash, w_acc * 0.86);
+        col_lin = mix(col_lin, acc_wash, w_acc * 0.82);
     }
 
     float dither = blue_dither(v_screen_px) * (1.0 / 510.0);

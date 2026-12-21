@@ -231,7 +231,7 @@ iui_node_t iui_build_card(iui_ctx_t *ctx, const iui_card_t *spec) {
     st.radius           = iui_radii_all(ctx->tokens.rad_lg);
     st.elev             = (spec && spec->elev != IUI_ELEV_0) ? spec->elev : IUI_ELEV_1;
     st.inner_rim        = (spec && spec->inner_rim < 0.0f) ? 0.0f
-                        : ((spec && spec->inner_rim > 0.0f) ? spec->inner_rim : 0.075f);
+                        : ((spec && spec->inner_rim > 0.0f) ? spec->inner_rim : 0.145f);
     st.backdrop_blur_px = spec ? spec->backdrop_blur : 0.0f;
     st.glass_crystal    = spec ? spec->glass_crystal : false;
     st.glass_bevel_px   = spec ? spec->glass_bevel_px : 0.0f;
@@ -383,7 +383,7 @@ static void iui_btn_resolve_visual(iui_btn_variant_t var, iui_tone_t tone,
     } else if (var == IUI_BTN_OUTLINE) {
         *out_bg_kind    = IUI_BG_NONE;
         *out_border_w   = 1.0f;
-        *out_border_tok = IUI_TOK_BORDER_STRONG;
+        *out_border_tok = IUI_TOK_BORDER_SUBTLE;
         *out_fg_tok     = iui_btn_tone_fg(tone, IUI_TOK_ACCENT_FG);
     } else {
         *out_bg_kind = IUI_BG_NONE;
@@ -410,16 +410,16 @@ static void iui_btn_resolve_tactile(iui_btn_variant_t var, bool disabled,
         *out_sheen = false;
     } else if (var == IUI_BTN_SURFACE) {
         *out_elev  = IUI_ELEV_1;
-        *out_rim   = 0.11f;
+        *out_rim   = 0.19f;
         *out_sheen = true;
     } else if (var == IUI_BTN_TINTED) {
         *out_elev  = IUI_ELEV_1;
-        *out_rim   = 0.10f;
+        *out_rim   = 0.18f;
         *out_sheen = true;
     } else {
-        /* IUI_BTN_SOLID / IUI_BTN_DANGER: grounded lift + whisper catch-light */
+        /* IUI_BTN_SOLID / IUI_BTN_DANGER: crisp top catch-light + grounded contact shadow */
         *out_elev  = IUI_ELEV_1;
-        *out_rim   = 0.055f;
+        *out_rim   = 0.22f;
         *out_sheen = true;
     }
 }
@@ -603,28 +603,29 @@ static void iui_slider_sync_thumb_visual(iui_ctx_t *ctx, iui_slider_rt_t *s) {
     st.use_paint_slide = true;
     st.paint_slide_x   = s->norm;
     st.paint_slide_y   = 0.0f;
+    st.inner_rim       = 0.24f;
+    st.tactile_sheen   = true;
     if (s->dragging) {
-        st.bg_color      = tok->accent;
-        st.border_color  = tok->is_dark ? tok->fg_primary : tok->surface_card;
-        st.border_w      = 2.5f;
+        st.bg_color      = tok->accent_fg;
+        st.border_color  = tok->is_dark ? iui_rgba_a(tok->fg_primary, 0.70f) : iui_rgba_a(tok->surface_card, 0.90f);
+        st.border_w      = 1.5f;
         st.elev          = IUI_ELEV_2;
         st.transform     = iui_affine_identity();
-        st.transform.sx  = 1.12f;
-        st.transform.sy  = 1.12f;
+        st.transform.sx  = 1.14f;
+        st.transform.sy  = 1.14f;
         st.has_transform = true;
     } else if (s->hovered) {
-        st.bg_color      = tok->is_dark ? tok->fg_primary : tok->surface_card;
-        st.border_color  = tok->accent_fg;
-        st.border_w      = 2.5f;
+        st.bg_color      = tok->accent_fg;
+        st.border_color  = tok->is_dark ? iui_rgba_a(tok->fg_primary, 0.45f) : iui_rgba_a(tok->surface_card, 0.85f);
+        st.border_w      = 1.0f;
         st.elev          = IUI_ELEV_2;
         st.transform     = iui_affine_identity();
-        st.transform.sx  = 1.07f;
-        st.transform.sy  = 1.07f;
+        st.transform.sx  = 1.08f;
+        st.transform.sy  = 1.08f;
         st.has_transform = true;
     } else {
-        st.bg_color      = tok->is_dark ? tok->fg_primary : tok->surface_card;
-        st.border_color  = tok->accent;
-        st.border_w      = 2.0f;
+        st.bg_color      = tok->accent;
+        st.border_w      = 0.0f;
         st.elev          = IUI_ELEV_1;
         st.transform     = iui_affine_identity();
         st.has_transform = false;
@@ -664,7 +665,7 @@ static void iui_slider_sync_fill(iui_ctx_t *ctx, void *ud) {
 static void iui_slider_apply_x(iui_ev_t *ev, iui_slider_rt_t *s) {
     iui_rect_t r = iui_node_rect(ev->ctx, s->track);
     if (r.w <= 1.0f) return;
-    float thumb_r = 0.575f * ev->ctx->tokens.rem_px;
+    float thumb_r = 0.48f * ev->ctx->tokens.rem_px;
     float usable  = r.w - 2.0f * thumb_r;
     float norm;
     if (usable > 4.0f) {
@@ -778,24 +779,24 @@ iui_node_t iui_build_slider(iui_ctx_t *ctx, const iui_slider_t *spec) {
     iui_a11y_set_states(ctx, track, IUI_A11Y_STATE_FOCUSABLE, true);
 
     iui_builder_push(ctx, track);
-    /* 1. Slim pill rail + full-width fill modulated paint-only via use_paint_frac (0 layout passes!) */
+    /* 1. Substantial pill rail + solid cyan fill modulated paint-only via use_paint_frac (0 layout passes!) */
     iui_node_t rail = iui_build_box(ctx, &(iui_box_t){
         .layout = { .dir = IUI_DIR_ROW, .w = iui_pct(100.0f), .h = iui_rem(0.38f),
                     .align_y = IUI_CENTER, .clip_overflow = true },
-        .style  = { .bg_tok = IUI_TOK_SURFACE_ELEVATED, .border_tok = IUI_TOK_BORDER_STRONG,
-                    .border_w = 1.0f, .radius_rem = 0.25f },
+        .style  = { .bg_tok = IUI_TOK_SURFACE_ELEVATED, .border_tok = IUI_TOK_NONE,
+                    .border_w = 0.0f, .radius_rem = 0.25f },
     });
     iui_node_set_pointer_events(ctx, rail, IUI_PE_NONE);
 
     iui_builder_push(ctx, rail);
     iui_node_t fill = iui_build_box(ctx, &(iui_box_t){
         .layout = { .w = iui_pct(100.0f), .h = iui_pct(100.0f) },
-        .style  = { .bg_tok = IUI_TOK_ACCENT, .radius_rem = 0.22f },
+        .style  = { .bg_tok = IUI_TOK_ACCENT, .radius_rem = 0.25f },
     });
     iui_node_set_pointer_events(ctx, fill, IUI_PE_NONE);
     iui_builder_pop(ctx);
 
-    /* 2. Out-of-flow lane with thumb positioned paint-only via paint_slide_x (0 layout passes!) */
+    /* 2. Out-of-flow lane with solid cyan thumb positioned paint-only via paint_slide_x (0 layout passes!) */
     iui_node_t lane = iui_build_box(ctx, &(iui_box_t){
         .layout = { .dir = IUI_DIR_ROW, .w = iui_pct(100.0f), .h = iui_pct(100.0f),
                     .align_x = IUI_START, .align_y = IUI_CENTER },
@@ -816,9 +817,10 @@ iui_node_t iui_build_slider(iui_ctx_t *ctx, const iui_slider_t *spec) {
 
     iui_builder_push(ctx, lane);
     iui_node_t thumb = iui_build_box(ctx, &(iui_box_t){
-        .layout = { .w = iui_rem(1.15f), .h = iui_rem(1.15f), .no_shrink = true },
-        .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_ACCENT,
-                    .border_w = 2.0f, .radius_rem = 0.60f, .elev = IUI_ELEV_1 },
+        .layout = { .w = iui_rem(0.96f), .h = iui_rem(0.96f), .no_shrink = true },
+        .style  = { .bg_tok = IUI_TOK_ACCENT, .border_tok = IUI_TOK_NONE,
+                    .border_w = 0.0f, .radius_rem = 0.50f, .elev = IUI_ELEV_1,
+                    .inner_rim = 0.24f, .tactile_sheen = true },
     });
     iui_node_set_pointer_events(ctx, thumb, IUI_PE_NONE);
     iui_builder_pop(ctx);

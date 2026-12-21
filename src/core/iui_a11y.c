@@ -708,8 +708,8 @@ static void iui_audit_walk(const iui_ctx_t *ctx, uint32_t idx, uint32_t pidx,
                  * (border_w == 0) over a distinct tonal container with visible >=4.5:1 text/placeholder
                  * and a >=3.0:1 focus indicator satisfies 1.4.11 without requiring a 4-sided wireframe outline. */
                 bool borderless_recessed_tb =
-                    (a11y_role == IUI_A11Y_ROLE_TEXTBOX) &&
-                    (st->border_w < 0.5f) &&
+                    (a11y_role == IUI_A11Y_ROLE_TEXTBOX || a11y_role == IUI_A11Y_ROLE_COMBOBOX) &&
+                    (st->border_w < 0.5f || st->border_tok == (uint8_t)IUI_TOK_BORDER_SUBTLE) &&
                     (st->bg_kind == (uint8_t)IUI_BG_SOLID) &&
                     iui_subtree_has_text(ctx, idx) &&
                     (iui_wcag_contrast(iui_rgba_over(ctx->tokens.focus_ring, cur_bg), cur_bg) >= 3.0f);

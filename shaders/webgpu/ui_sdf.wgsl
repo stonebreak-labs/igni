@@ -326,6 +326,7 @@ fn fs_main(in : VsOut) -> @location(0) vec4<f32> {
 
     let rim_srgb_in = q.extra1.x;
     let sheen_amt   = q.extra1.y;
+    let light_perim = q.extra1.w;
     if (fill_srgb.a > 0.001 && abs(sheen_amt) > 0.0001) {
         let vy = clamp(in.v_local.y / max(in.v_size.y, 1.0), 0.0, 1.0);
         let sheen_v = (0.5 - vy) * 2.0;
@@ -340,23 +341,48 @@ fn fs_main(in : VsOut) -> @location(0) vec4<f32> {
     var comb_pm  = fill_lin * fill_a;
     var comb_a   = fill_a;
 
-    if (rim_srgb_in > 0.001 && fill_a > 0.001) {
+    if ((rim_srgb_in > 0.001 || light_perim > 0.001) && fill_a > 0.001) {
         let rim_w = max(q.extra1.z, 1.0);
-        let rim_band = smoothstep(-1.75 * rim_w, -0.5 * rim_w, d) * smoothstep(0.5 * aa, -0.35 * aa, d);
-        if (rim_band > 0.001) {
-            let n_out = sdRoundBox4Grad(p, half_sz, q.radii);
-            let top_dir = pow(clamp(-n_out.y, 0.0, 1.0), 1.6);
-            let rim_mask = rim_band * top_dir;
-            if (rim_mask > 0.001) {
-                let base_luma = dot(fill_srgb.rgb, vec3<f32>(0.2126, 0.7152, 0.0722));
-                let light_boost = smoothstep(0.35, 0.85, base_luma);
-                let rim_srgb_a = mix(rim_srgb_in, clamp(rim_srgb_in * 6.5, 0.0, 0.88), light_boost);
-                let rim_target_srgb = mix(fill_srgb.rgb, vec3<f32>(1.0), rim_srgb_a);
-                let rim_lin = srgbToLin(rim_target_srgb);
-                let alpha_lift = (1.0 - fill_a) * (rim_mask * rim_srgb_a);
-                let rim_add_pm = max(rim_lin - fill_lin, vec3<f32>(0.0)) * rim_mask;
-                comb_a  = min(1.0, fill_a + alpha_lift);
-                comb_pm = min(fill_lin * fill_a + rim_add_pm + rim_lin * alpha_lift, vec3<f32>(comb_a));
+        let base_luma = dot(fill_srgb.rgb, vec3<f32>(0.2126, 0.7152, 0.0722));
+        if (light_perim > 0.001 && base_luma > 0.45) {
+            let perim_band = smoothstep(-(rim_w + 0.55 * aa), -0.35 * aa, d);
+            if (perim_band > 0.001) {
+                let pa = light_perim * perim_band;
+                let p_lin = srgbToLin(vec3<f32>(0.059, 0.090, 0.165));
+                comb_pm = p_lin * pa + comb_pm * (1.0 - pa);
+                comb_a  = pa + comb_a * (1.0 - pa);
+            }
+            if (rim_srgb_in > 0.001) {
+                let d_in = d + rim_w;
+                let gloss_band = smoothstep(-(rim_w + 0.65 * aa), -0.35 * aa, d_in)
+                               * smoothstep(0.45 * aa, -0.35 * aa, d_in);
+                if (gloss_band > 0.001) {
+                    let n_out = sdRoundBox4Grad(p, half_sz, q.radii);
+                    let top_dir = pow(clamp(-n_out.y, 0.0, 1.0), 1.5);
+                    let gm = gloss_band * top_dir;
+                    if (gm > 0.001) {
+                        let ga = clamp(rim_srgb_in * 4.8, 0.0, 0.85) * gm;
+                        comb_pm = vec3<f32>(1.0) * ga + comb_pm * (1.0 - ga);
+                        comb_a  = ga + comb_a * (1.0 - ga);
+                    }
+                }
+            }
+        } else if (rim_srgb_in > 0.001) {
+            let rim_band = smoothstep(-(rim_w + 0.65 * aa), -0.35 * aa, d);
+            if (rim_band > 0.001) {
+                let n_out = sdRoundBox4Grad(p, half_sz, q.radii);
+                let top_dir = pow(clamp(-n_out.y, 0.0, 1.0), 1.5);
+                let rim_mask = rim_band * top_dir;
+                if (rim_mask > 0.001) {
+                    let light_boost = smoothstep(0.45, 0.85, base_luma);
+                    let rim_srgb_a = mix(rim_srgb_in, clamp(rim_srgb_in * 4.5, 0.0, 0.55), light_boost);
+                    let rim_target_srgb = mix(fill_srgb.rgb, vec3<f32>(1.0), rim_srgb_a);
+                    let rim_lin = srgbToLin(rim_target_srgb);
+                    let alpha_lift = (1.0 - fill_a) * (rim_mask * rim_srgb_a);
+                    let rim_add_pm = max(rim_lin - fill_lin, vec3<f32>(0.0)) * rim_mask;
+                    comb_a  = min(1.0, fill_a + alpha_lift);
+                    comb_pm = min(fill_lin * fill_a + rim_add_pm + rim_lin * alpha_lift, vec3<f32>(comb_a));
+                }
             }
         }
     }

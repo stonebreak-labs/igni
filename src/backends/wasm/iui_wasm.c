@@ -1136,7 +1136,7 @@ static void wasm_flatten_win(const wasm_win_slot_t *ws, float phys_w, float phys
                 q.extra1[0]  = c->inner_rim;
                 q.extra1[1]  = c->tactile_sheen;
                 q.extra1[2]  = fmaxf(1.0f, scale);
-                q.extra1[3]  = 0.0f;
+                q.extra1[3]  = c->light_perim;
                 if (c->bg_kind == IUI_BG_LINEAR_GRAD || c->bg_kind == IUI_BG_RADIAL_GRAD) {
                     const iui_grad_stop_t *gs = c->grad_stops;
                     q.grad_s0[0] = gs[0].color.r; q.grad_s0[1] = gs[0].color.g; q.grad_s0[2] = gs[0].color.b; q.grad_s0[3] = gs[0].color.a;

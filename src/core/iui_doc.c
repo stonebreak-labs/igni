@@ -1106,12 +1106,13 @@ static uint32_t iui_syntax_c11_line(const iui_tokens_t *tok,
     iui_rgba_t bg = tok ? tok->surface_card : iui_rgba_hex("#151a24", 1.0f);
     bg.a = 1.0f;
 
-    iui_rgba_t c_kw   = iui_wcag_adapt_fg(dark ? iui_rgba_hex("#c084fc", 1.0f) : iui_rgba_hex("#6d28d9", 1.0f), bg, NULL, 5.0f);
-    iui_rgba_t c_ty   = iui_wcag_adapt_fg(dark ? iui_rgba_hex("#38bdf8", 1.0f) : iui_rgba_hex("#0369a1", 1.0f), bg, NULL, 5.0f);
-    iui_rgba_t c_pp   = iui_wcag_adapt_fg(dark ? iui_rgba_hex("#fb7185", 1.0f) : iui_rgba_hex("#be123c", 1.0f), bg, NULL, 5.0f);
-    iui_rgba_t c_str  = iui_wcag_adapt_fg(dark ? iui_rgba_hex("#4ade80", 1.0f) : iui_rgba_hex("#15803d", 1.0f), bg, NULL, 5.0f);
-    iui_rgba_t c_num  = iui_wcag_adapt_fg(dark ? iui_rgba_hex("#fbbf24", 1.0f) : iui_rgba_hex("#b45309", 1.0f), bg, NULL, 5.0f);
-    iui_rgba_t c_cmt  = iui_wcag_adapt_fg(dark ? iui_rgba_hex("#94a3b8", 1.0f) : iui_rgba_hex("#475569", 1.0f), bg, NULL, 4.8f);
+    /* Calm Stonebreak Core syntax palette (WCAG 2.2 AA+ >= 5.0:1 in Dark & Light) */
+    iui_rgba_t c_kw   = iui_wcag_adapt_fg(dark ? iui_rgba_hex("#e89d72", 1.0f) : iui_rgba_hex("#b45309", 1.0f), bg, NULL, 5.0f);
+    iui_rgba_t c_ty   = iui_wcag_adapt_fg(dark ? iui_rgba_hex("#5cc8f5", 1.0f) : iui_rgba_hex("#0369a1", 1.0f), bg, NULL, 5.0f);
+    iui_rgba_t c_pp   = iui_wcag_adapt_fg(dark ? iui_rgba_hex("#f2a879", 1.0f) : iui_rgba_hex("#b45309", 1.0f), bg, NULL, 5.0f);
+    iui_rgba_t c_str  = iui_wcag_adapt_fg(dark ? iui_rgba_hex("#7dd3fc", 1.0f) : iui_rgba_hex("#0284c7", 1.0f), bg, NULL, 5.0f);
+    iui_rgba_t c_num  = iui_wcag_adapt_fg(dark ? iui_rgba_hex("#f5bc89", 1.0f) : iui_rgba_hex("#9a3412", 1.0f), bg, NULL, 5.0f);
+    iui_rgba_t c_cmt  = iui_wcag_adapt_fg(dark ? iui_rgba_hex("#7a8699", 1.0f) : iui_rgba_hex("#64748b", 1.0f), bg, NULL, 4.8f);
     iui_rgba_t c_punc = tok ? tok->fg_secondary : iui_rgba_hex("#cbd5e1", 1.0f);
 
     uint32_t cnt = 0u;
@@ -1232,10 +1233,10 @@ static uint32_t iui_syntax_json_line(const iui_tokens_t *tok,
     iui_rgba_t bg = tok ? tok->surface_card : iui_rgba_hex("#151a24", 1.0f);
     bg.a = 1.0f;
 
-    iui_rgba_t c_key  = iui_wcag_adapt_fg(dark ? iui_rgba_hex("#38bdf8", 1.0f) : iui_rgba_hex("#0369a1", 1.0f), bg, NULL, 5.0f);
-    iui_rgba_t c_str  = iui_wcag_adapt_fg(dark ? iui_rgba_hex("#4ade80", 1.0f) : iui_rgba_hex("#15803d", 1.0f), bg, NULL, 5.0f);
-    iui_rgba_t c_num  = iui_wcag_adapt_fg(dark ? iui_rgba_hex("#fbbf24", 1.0f) : iui_rgba_hex("#b45309", 1.0f), bg, NULL, 5.0f);
-    iui_rgba_t c_kw   = iui_wcag_adapt_fg(dark ? iui_rgba_hex("#c084fc", 1.0f) : iui_rgba_hex("#6d28d9", 1.0f), bg, NULL, 5.0f);
+    iui_rgba_t c_key  = iui_wcag_adapt_fg(dark ? iui_rgba_hex("#5cc8f5", 1.0f) : iui_rgba_hex("#0369a1", 1.0f), bg, NULL, 5.0f);
+    iui_rgba_t c_str  = iui_wcag_adapt_fg(dark ? iui_rgba_hex("#7dd3fc", 1.0f) : iui_rgba_hex("#0284c7", 1.0f), bg, NULL, 5.0f);
+    iui_rgba_t c_num  = iui_wcag_adapt_fg(dark ? iui_rgba_hex("#f2a879", 1.0f) : iui_rgba_hex("#b45309", 1.0f), bg, NULL, 5.0f);
+    iui_rgba_t c_kw   = iui_wcag_adapt_fg(dark ? iui_rgba_hex("#e89d72", 1.0f) : iui_rgba_hex("#9a3412", 1.0f), bg, NULL, 5.0f);
     iui_rgba_t c_punc = tok ? tok->fg_secondary : iui_rgba_hex("#cbd5e1", 1.0f);
 
     uint32_t cnt = 0u;
@@ -1311,18 +1312,18 @@ static uint32_t iui_syntax_sh_line(const iui_tokens_t *tok,
     bg.a = 1.0f;
 
     iui_rgba_t c_cmd = iui_wcag_adapt_fg(
-        tok ? tok->accent_fg : (dark ? iui_rgba_hex("#fb923c", 1.0f) : iui_rgba_hex("#b93810", 1.0f)),
+        dark ? iui_rgba_hex("#f2a879", 1.0f) : iui_rgba_hex("#b45309", 1.0f),
         bg, NULL, 5.0f);
     iui_rgba_t c_flag = iui_wcag_adapt_fg(
-        dark ? iui_rgba_hex("#38bdf8", 1.0f) : iui_rgba_hex("#0369a1", 1.0f), bg, NULL, 5.0f);
+        dark ? iui_rgba_hex("#5cc8f5", 1.0f) : iui_rgba_hex("#0369a1", 1.0f), bg, NULL, 5.0f);
     iui_rgba_t c_str = iui_wcag_adapt_fg(
-        dark ? iui_rgba_hex("#4ade80", 1.0f) : iui_rgba_hex("#15803d", 1.0f), bg, NULL, 5.0f);
+        dark ? iui_rgba_hex("#7dd3fc", 1.0f) : iui_rgba_hex("#0284c7", 1.0f), bg, NULL, 5.0f);
     iui_rgba_t c_op = iui_wcag_adapt_fg(
-        dark ? iui_rgba_hex("#c084fc", 1.0f) : iui_rgba_hex("#6d28d9", 1.0f), bg, NULL, 5.0f);
+        dark ? iui_rgba_hex("#cbd5e1", 1.0f) : iui_rgba_hex("#334155", 1.0f), bg, NULL, 5.0f);
     iui_rgba_t c_var = iui_wcag_adapt_fg(
-        dark ? iui_rgba_hex("#fbbf24", 1.0f) : iui_rgba_hex("#b45309", 1.0f), bg, NULL, 5.0f);
+        dark ? iui_rgba_hex("#f5bc89", 1.0f) : iui_rgba_hex("#9a3412", 1.0f), bg, NULL, 5.0f);
     iui_rgba_t c_cmt = iui_wcag_adapt_fg(
-        dark ? iui_rgba_hex("#94a3b8", 1.0f) : iui_rgba_hex("#475569", 1.0f), bg, NULL, 4.8f);
+        dark ? iui_rgba_hex("#7a8699", 1.0f) : iui_rgba_hex("#64748b", 1.0f), bg, NULL, 4.8f);
     iui_rgba_t c_prompt = tok ? tok->fg_tertiary : c_cmt;
 
     uint32_t cnt = 0u;
@@ -1719,8 +1720,8 @@ static void iui_tf_sync_view(iui_ctx_t *ctx, iui_tf_rt_t *rt) {
     {
         uint32_t bidx = 0u;
         if (iui_node_resolve(ctx, rt->box, &bidx)) {
-            uint8_t want_bd = (uint8_t)(focused ? IUI_TOK_ACCENT_FG : IUI_TOK_NONE);
-            float   want_bw = focused ? 1.5f : 0.0f;
+            uint8_t want_bd = (uint8_t)(focused ? IUI_TOK_ACCENT_FG : IUI_TOK_BORDER_SUBTLE);
+            float   want_bw = focused ? 1.5f : 1.0f;
             if (ctx->nodes.style_hot[bidx].border_tok != want_bd ||
                 fabsf(ctx->nodes.style_hot[bidx].border_w - want_bw) > 0.01f) {
                 ctx->nodes.style_hot[bidx].border_tok = want_bd;
@@ -1972,8 +1973,8 @@ iui_node_t iui_build_textfield(iui_ctx_t *ctx, const iui_textfield_t *spec) {
         },
         .style = {
             .bg_tok = IUI_TOK_SURFACE_BASE,
-            .border_tok = IUI_TOK_NONE,
-            .border_w = 0.0f,
+            .border_tok = IUI_TOK_BORDER_SUBTLE,
+            .border_w = 1.0f,
             .radius_rem = 0.35f,
             .opacity = (spec && spec->disabled) ? 0.55f : 1.0f,
         },
@@ -2138,12 +2139,12 @@ static float ed_line_height(const iui_tokens_t *tok) {
 
 static float ed_gutter_width(const iui_tokens_t *tok, bool line_numbers) {
     float rem = tok ? tok->rem_px : 14.0f;
-    return ceilf(rem * (line_numbers ? 3.2f : 0.55f));
+    return ceilf(rem * (line_numbers ? 3.55f : 1.05f));
 }
 
 static float ed_pad_y(const iui_tokens_t *tok) {
     float rem = tok ? tok->rem_px : 14.0f;
-    return ceilf(rem * 0.55f);
+    return ceilf(rem * 0.85f);
 }
 
 static bool ed_block_comment_before_line(iui_ctx_t *ctx, iui_doc_t doc, uint32_t target_line) {
@@ -2226,6 +2227,7 @@ static void iui_ed_ensure_slots(iui_ctx_t *ctx, iui_ed_rt_t *rt, uint32_t want) 
         sl->gutter_txt = iui_node_create(ctx, IUI_NODE_TEXT);
         iui_node_append(ctx, sl->row_box, sl->gutter_txt);
         iui_node_set_text_style(ctx, sl->gutter_txt, IUI_TYPE_CODE, IUI_TOK_FG_TERTIARY, iui_rgba(0, 0, 0, 0), false);
+        iui_node_set_text_selectable(ctx, sl->gutter_txt, false);
         iui_node_set_pointer_events(ctx, sl->gutter_txt, IUI_PE_NONE);
         {
             uint32_t gidx = 0u;
@@ -2235,6 +2237,7 @@ static void iui_ed_ensure_slots(iui_ctx_t *ctx, iui_ed_rt_t *rt, uint32_t want) 
         sl->code_txt = iui_node_create(ctx, IUI_NODE_TEXT);
         iui_node_append(ctx, sl->row_box, sl->code_txt);
         iui_node_set_text_style(ctx, sl->code_txt, IUI_TYPE_CODE, IUI_TOK_FG_PRIMARY, iui_rgba(0, 0, 0, 0), false);
+        iui_node_set_text_selectable(ctx, sl->code_txt, false);
         iui_node_set_pointer_events(ctx, sl->code_txt, IUI_PE_NONE);
         {
             uint32_t cidx = 0u;
@@ -2336,25 +2339,28 @@ static void iui_ed_sync(iui_ctx_t *ctx, iui_ed_rt_t *rt, bool scroll_to_caret) {
 
     iui_ed_ensure_slots(ctx, rt, vis_count);
 
-    /* Active-line subtle highlight band */
+    /* Active-line subtle highlight band (only shown while editor is focused) */
     uint32_t alidx = 0u;
     if (iui_node_resolve(ctx, rt->active_line_box, &alidx)) {
         iui_layout_hot_t *ali = &ctx->nodes.layout_hot[alidx];
         iui_layout_ext_t *alx = iui_node_layout_ext_ensure(ctx, alidx);
+        uint8_t want_disp = focused ? (uint8_t)IUI_DISPLAY_FLEX : (uint8_t)IUI_DISPLAY_NONE;
         float want_iy = pad_y + (float)cloc.line * line_h;
-        bool lchg = (ali->display != (uint8_t)IUI_DISPLAY_FLEX) ||
-                    (ali->width_u != (uint8_t)IUI_LEN_PCT) || fabsf(ali->width_val - 100.0f) > 0.5f ||
-                    (ali->height_u != (uint8_t)IUI_LEN_PX) || fabsf(ali->height_val - line_h) > 0.5f ||
-                    (alx && (alx->inset_x.unit != IUI_LEN_PX || fabsf(alx->inset_x.val) > 0.5f ||
-                             alx->inset_y.unit != IUI_LEN_PX || fabsf(alx->inset_y.val - want_iy) > 0.5f));
+        bool lchg = (ali->display != want_disp) ||
+                    (focused && ((ali->width_u != (uint8_t)IUI_LEN_PCT) || fabsf(ali->width_val - 100.0f) > 0.5f ||
+                                 (ali->height_u != (uint8_t)IUI_LEN_PX) || fabsf(ali->height_val - line_h) > 0.5f ||
+                                 (alx && (alx->inset_x.unit != IUI_LEN_PX || fabsf(alx->inset_x.val) > 0.5f ||
+                                          alx->inset_y.unit != IUI_LEN_PX || fabsf(alx->inset_y.val - want_iy) > 0.5f))));
         if (lchg) {
-            ali->display = (uint8_t)IUI_DISPLAY_FLEX;
-            if (alx) {
-                alx->inset_x = iui_px(0.0f);
-                alx->inset_y = iui_px(want_iy);
+            ali->display = want_disp;
+            if (focused) {
+                if (alx) {
+                    alx->inset_x = iui_px(0.0f);
+                    alx->inset_y = iui_px(want_iy);
+                }
+                iui_lh_set_w(ali, iui_pct(100.0f));
+                iui_lh_set_h(ali, iui_px(line_h));
             }
-            iui_lh_set_w(ali, iui_pct(100.0f));
-            iui_lh_set_h(ali, iui_px(line_h));
             iui_node_mark_dirty(ctx, rt->active_line_box, IUI_DIRTY_LAYOUT | IUI_DIRTY_PAINT);
         }
     }
@@ -2784,6 +2790,7 @@ iui_node_t iui_build_code_editor(iui_ctx_t *ctx, const iui_editor_t *spec) {
         iui_style_t st = iui_style_default();
         st.bg_kind        = IUI_BG_SOLID;
         st.bg_tok         = IUI_TOK_SURFACE_HOVER;
+        st.opacity        = 0.42f;
         st.pointer_events = IUI_PE_NONE;
         iui_node_set_style(ctx, rt->active_line_box, &st);
     }

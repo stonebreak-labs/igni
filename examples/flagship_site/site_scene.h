@@ -185,7 +185,7 @@ static void nav_sync_active_effect(iui_ctx_t *ctx, void *ud) {
     if (!tok) return;
 
     if (iui_node_is_alive(ctx, app->topbar_node)) {
-        iui_rgba_t hdr_base = th ? (tok->is_dark ? th->bg_dark : th->bg) : tok->surface_base;
+        iui_rgba_t hdr_base = th ? (tok->is_dark ? th->bg : th->bg_card) : tok->surface_base;
         iui_node_set_bg_color(ctx, app->topbar_node,
                               iui_rgba_a(hdr_base, tok->is_dark ? 0.72f : 0.78f));
     }
@@ -682,7 +682,7 @@ static void site_app_mount_into(iui_ctx_t *ctx, iui_win_t win, iui_node_t mount_
                         sst.border_w      = 0.0f;
                         sst.border_tok    = IUI_TOK_NONE;
                         sst.radius        = iui_radii_all(99.0f);
-                        sst.inner_rim     = 0.13f;
+                        sst.inner_rim     = 0.19f;
                         sst.tactile_sheen = true;
                         sst.elev          = IUI_ELEV_1;
                         iui_node_set_style(ctx, sb, &sst);
@@ -713,7 +713,7 @@ static void site_app_mount_into(iui_ctx_t *ctx, iui_win_t win, iui_node_t mount_
                         tst.border_w      = 0.0f;
                         tst.border_tok    = IUI_TOK_NONE;
                         tst.radius        = iui_radii_all(99.0f);
-                        tst.inner_rim     = 0.13f;
+                        tst.inner_rim     = 0.19f;
                         tst.tactile_sheen = true;
                         tst.elev          = IUI_ELEV_1;
                         iui_node_set_style(ctx, app->theme_picker_anchor, &tst);
@@ -738,7 +738,7 @@ static void site_app_mount_into(iui_ctx_t *ctx, iui_win_t win, iui_node_t mount_
                         tbst.border_w      = 0.0f;
                         tbst.border_tok    = IUI_TOK_NONE;
                         tbst.radius        = iui_radii_all(99.0f);
-                        tbst.inner_rim     = 0.13f;
+                        tbst.inner_rim     = 0.19f;
                         tbst.tactile_sheen = true;
                         tbst.elev          = IUI_ELEV_1;
                         iui_node_set_style(ctx, tb, &tbst);
@@ -761,7 +761,7 @@ static void site_app_mount_into(iui_ctx_t *ctx, iui_win_t win, iui_node_t mount_
                         zst.border_w      = 0.0f;
                         zst.border_tok    = IUI_TOK_NONE;
                         zst.radius        = iui_radii_all(99.0f);
-                        zst.inner_rim     = 0.13f;
+                        zst.inner_rim     = 0.19f;
                         zst.tactile_sheen = true;
                         zst.elev          = IUI_ELEV_1;
                         iui_node_set_style(ctx, zb, &zst);
@@ -786,7 +786,7 @@ static void site_app_mount_into(iui_ctx_t *ctx, iui_win_t win, iui_node_t mount_
                         ghst.border_w      = 0.0f;
                         ghst.border_tok    = IUI_TOK_NONE;
                         ghst.radius        = iui_radii_all(99.0f);
-                        ghst.inner_rim     = 0.13f;
+                        ghst.inner_rim     = 0.19f;
                         ghst.tactile_sheen = true;
                         ghst.elev          = IUI_ELEV_1;
                         iui_node_set_style(ctx, gh, &ghst);

@@ -334,25 +334,25 @@ static void iui_compile_node(iui_ctx_t *ctx, uint32_t idx, iui_render_plan_t *pl
     if (!sh.enabled && st->elev != (uint8_t)IUI_ELEV_0) {
         sh.enabled = true;
         sh.ox      = 0.0f;
-        /* Cool obsidian shadow tint (#191C21) on Light mode matching Stitch; pure black on Dark */
-        float sr = ctx->tokens.is_dark ? 0.0f : 0.098f;
-        float sg = ctx->tokens.is_dark ? 0.0f : 0.110f;
-        float sb = ctx->tokens.is_dark ? 0.0f : 0.129f;
+        /* Cool slate shadow tint (#0F172A) on Light mode matching Stitch; pure black on Dark */
+        float sr = ctx->tokens.is_dark ? 0.0f : 0.059f;
+        float sg = ctx->tokens.is_dark ? 0.0f : 0.090f;
+        float sb = ctx->tokens.is_dark ? 0.0f : 0.165f;
         if (st->elev == (uint8_t)IUI_ELEV_1) {
-            sh.oy     = ctx->tokens.is_dark ? 3.0f : 3.5f;
-            sh.blur   = ctx->tokens.is_dark ? 10.0f : 12.0f;
+            sh.oy     = ctx->tokens.is_dark ? 2.5f : 2.0f;
+            sh.blur   = ctx->tokens.is_dark ? 8.5f : 7.5f;
             sh.spread = 0.0f;
-            sh.color  = iui_rgba(sr, sg, sb, ctx->tokens.is_dark ? 0.36f : 0.10f);
+            sh.color  = iui_rgba(sr, sg, sb, ctx->tokens.is_dark ? 0.46f : 0.12f);
         } else if (st->elev == (uint8_t)IUI_ELEV_2) {
-            sh.oy     = ctx->tokens.is_dark ? 8.0f : 7.5f;
-            sh.blur   = ctx->tokens.is_dark ? 24.0f : 24.0f;
+            sh.oy     = ctx->tokens.is_dark ? 10.0f : 12.0f;
+            sh.blur   = ctx->tokens.is_dark ? 28.0f : 34.0f;
             sh.spread = 0.0f;
-            sh.color  = iui_rgba(sr, sg, sb, ctx->tokens.is_dark ? 0.48f : 0.13f);
+            sh.color  = iui_rgba(sr, sg, sb, ctx->tokens.is_dark ? 0.54f : 0.11f);
         } else {
-            sh.oy     = ctx->tokens.is_dark ? 12.0f : 11.0f;
-            sh.blur   = ctx->tokens.is_dark ? 34.0f : 32.0f;
+            sh.oy     = ctx->tokens.is_dark ? 14.0f : 16.0f;
+            sh.blur   = ctx->tokens.is_dark ? 38.0f : 42.0f;
             sh.spread = 0.0f;
-            sh.color  = iui_rgba(sr, sg, sb, ctx->tokens.is_dark ? 0.60f : 0.18f);
+            sh.color  = iui_rgba(sr, sg, sb, ctx->tokens.is_dark ? 0.64f : 0.17f);
         }
         /* Grounded depression when actively pressed under pointer */
         if (is_prs && is_hov) {
@@ -434,6 +434,11 @@ static void iui_compile_node(iui_ctx_t *ctx, uint32_t idx, iui_render_plan_t *pl
     iui_rgba_t bd_col = (st->border_tok != (uint8_t)IUI_TOK_NONE)
                       ? iui_tok_color(&ctx->tokens, (iui_color_tok_t)st->border_tok)
                       : ((st->border_w > 0.0f) ? iui_node_border_color_raw(ctx, idx) : ctx->tokens.border_subtle);
+    /* Tactile outline buttons using BORDER_SUBTLE get Stitch's refined translucent hairline (~14-15%)
+     * while passive card/table dividers stay whisper-thin (5.5-6.5%). */
+    if (has_bd && tactile_node && st->border_tok == (uint8_t)IUI_TOK_BORDER_SUBTLE) {
+        bd_col = iui_rgba_a(ctx->tokens.fg_primary, ctx->tokens.is_dark ? 0.145f : 0.155f);
+    }
 
     if (self_vis && (has_bg || (has_bd && !split_bd)) && eff_rect.w > 0.01f && eff_rect.h > 0.01f) {
         iui_render_cmd_t *rc = iui_plan_push_cmd(plan, IUI_CMD_RECT, h);
@@ -464,11 +469,17 @@ static void iui_compile_node(iui_ctx_t *ctx, uint32_t idx, iui_render_plan_t *pl
             if (has_bg && st->inner_rim_q > 0u) {
                 float rim = (float)st->inner_rim_q / 255.0f;
                 if (is_prs && is_hov)      rim *= 0.25f;
-                else if (is_hov && !is_prs) rim = iui_clampf(rim * 1.25f, 0.0f, 0.32f);
+                else if (is_hov && !is_prs) rim = iui_clampf(rim * 1.25f, 0.0f, 0.36f);
                 rc->inner_rim = rim;
+                /* Light-mode bright tactile surfaces receive a crisp 1px cool-slate perimeter
+                 * so bright surfaces never dissolve into a white parent card; dark surfaces
+                 * (including Light-mode dark Primary Solid buttons) skip it via base_luma check. */
+                if (!ctx->tokens.is_dark && st->border_w < 0.01f) {
+                    rc->light_perim = (st->flags & IUI_SH_TACTILE_SHEEN) ? 0.12f : 0.07f;
+                }
             }
             if (has_bg && (st->flags & IUI_SH_TACTILE_SHEEN)) {
-                rc->tactile_sheen = (is_prs && is_hov) ? -0.014f : 0.016f;
+                rc->tactile_sheen = (is_prs && is_hov) ? -0.014f : 0.018f;
             }
             if (stx) {
                 rc->grad_angle_deg  = stx->grad_angle_deg;
@@ -877,8 +888,8 @@ static void iui_compile_node(iui_ctx_t *ctx, uint32_t idx, iui_render_plan_t *pl
             if (!iui_sb_compute_geom(ctx, idx, horiz, &track, &thumb)) continue;
             bool is_drag  = iui_node_eq(ctx->sb_drag_node, h)  && (ctx->sb_drag_horiz  == horiz);
             bool is_hover = iui_node_eq(ctx->sb_hover_node, h) && (ctx->sb_hover_horiz == horiz);
-            float pill_t  = (is_drag || is_hover) ? 6.5f : 4.5f;
-            float alpha   = is_drag ? 0.58f : (is_hover ? 0.42f : 0.22f);
+            float pill_t  = (is_drag || is_hover) ? 5.5f : 3.5f;
+            float alpha   = is_drag ? 0.55f : (is_hover ? 0.38f : 0.16f);
             iui_rect_t pill = thumb;
             if (horiz) {
                 pill.y = thumb.y + (thumb.h - pill_t) * 0.5f;

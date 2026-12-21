@@ -140,11 +140,11 @@ iui_node_t iui_build_badge(iui_ctx_t *ctx, const iui_badge_t *spec) {
     }
     iui_node_t pill = iui_build_box(ctx, &(iui_box_t){
         .layout = { .dir = IUI_DIR_ROW, .align_x = IUI_CENTER, .align_y = IUI_CENTER,
-                    .pad = iui_pad_xy_rem(0.45f, 0.16f), .no_shrink = true,
+                    .pad = iui_pad_xy_rem(0.45f, 0.14f), .no_shrink = true,
                     .show_from_bp  = spec ? spec->show_from_bp : IUI_BP_ANY,
                     .show_until_bp = spec ? spec->show_until_bp : IUI_BP_ANY },
         .style  = { .bg_tok = (tone == IUI_TONE_ACCENT) ? IUI_TOK_SURFACE_TINTED : IUI_TOK_SURFACE_ELEVATED,
-                    .border_tok = IUI_TOK_NONE, .border_w = 0.0f, .radius_rem = 0.22f },
+                    .border_tok = IUI_TOK_NONE, .border_w = 0.0f, .radius_rem = 0.45f, .inner_rim = 0.08f },
     });
     if (iui_node_is_null(pill)) return pill;
     iui_color_tok_t ftok = tone_fg_tok(tone);
@@ -709,28 +709,29 @@ static void iui_sv_sync_thumb(iui_ctx_t *ctx, iui_sv_rt_t *s) {
     st.use_paint_slide = true;
     st.paint_slide_x   = 0.0f;
     st.paint_slide_y   = s->norm;
+    st.inner_rim       = 0.24f;
+    st.tactile_sheen   = true;
     if (s->dragging) {
-        st.bg_color      = tok->accent;
-        st.border_color  = tok->is_dark ? tok->fg_primary : tok->surface_card;
-        st.border_w      = 2.5f;
+        st.bg_color      = tok->accent_fg;
+        st.border_color  = tok->is_dark ? iui_rgba_a(tok->fg_primary, 0.70f) : iui_rgba_a(tok->surface_card, 0.90f);
+        st.border_w      = 1.5f;
         st.elev          = IUI_ELEV_2;
         st.transform     = iui_affine_identity();
-        st.transform.sx  = 1.12f;
-        st.transform.sy  = 1.12f;
+        st.transform.sx  = 1.14f;
+        st.transform.sy  = 1.14f;
         st.has_transform = true;
     } else if (s->hovered) {
-        st.bg_color      = tok->is_dark ? tok->fg_primary : tok->surface_card;
-        st.border_color  = tok->accent_fg;
-        st.border_w      = 2.5f;
+        st.bg_color      = tok->accent_fg;
+        st.border_color  = tok->is_dark ? iui_rgba_a(tok->fg_primary, 0.45f) : iui_rgba_a(tok->surface_card, 0.85f);
+        st.border_w      = 1.0f;
         st.elev          = IUI_ELEV_2;
         st.transform     = iui_affine_identity();
-        st.transform.sx  = 1.07f;
-        st.transform.sy  = 1.07f;
+        st.transform.sx  = 1.08f;
+        st.transform.sy  = 1.08f;
         st.has_transform = true;
     } else {
-        st.bg_color      = tok->is_dark ? tok->fg_primary : tok->surface_card;
-        st.border_color  = tok->accent;
-        st.border_w      = 2.0f;
+        st.bg_color      = tok->accent;
+        st.border_w      = 0.0f;
         st.elev          = IUI_ELEV_1;
         st.transform     = iui_affine_identity();
         st.has_transform = false;
@@ -774,7 +775,7 @@ static void iui_sv_sync(iui_ctx_t *ctx, void *ud) {
 static void iui_sv_apply_y(iui_ev_t *ev, iui_sv_rt_t *s) {
     iui_rect_t r = iui_node_rect(ev->ctx, s->track);
     if (r.h <= 1.0f) return;
-    float thumb_r = 0.575f * ev->ctx->tokens.rem_px;
+    float thumb_r = 0.48f * ev->ctx->tokens.rem_px;
     float usable  = r.h - 2.0f * thumb_r;
     float norm;
     if (usable > 4.0f) {
@@ -860,18 +861,18 @@ iui_node_t iui_build_slider_v(iui_ctx_t *ctx, const iui_slider_v_t *spec) {
     iui_a11y_set_states(ctx, track, IUI_A11Y_STATE_FOCUSABLE, true);
     iui_builder_push(ctx, track);
 
-    /* Slim vertical pill rail + full-height fill modulated paint-only via use_paint_frac (0 layout!) */
+    /* Substantial vertical pill rail + solid cyan fill modulated paint-only via use_paint_frac (0 layout!) */
     iui_node_t rail = iui_build_box(ctx, &(iui_box_t){
         .layout = { .dir = IUI_DIR_COL, .align_y = IUI_END, .w = iui_rem(0.38f), .h = iui_pct(100.0f),
                     .clip_overflow = true },
-        .style  = { .bg_tok = IUI_TOK_SURFACE_ELEVATED, .border_tok = IUI_TOK_BORDER_STRONG,
-                    .border_w = 1.0f, .radius_rem = 0.25f },
+        .style  = { .bg_tok = IUI_TOK_SURFACE_ELEVATED, .border_tok = IUI_TOK_NONE,
+                    .border_w = 0.0f, .radius_rem = 0.25f },
     });
     iui_node_set_pointer_events(ctx, rail, IUI_PE_NONE);
     iui_builder_push(ctx, rail);
     iui_node_t fill = iui_build_box(ctx, &(iui_box_t){
         .layout = { .w = iui_pct(100.0f), .h = iui_pct(100.0f) },
-        .style  = { .bg_tok = IUI_TOK_ACCENT, .radius_rem = 0.22f },
+        .style  = { .bg_tok = IUI_TOK_ACCENT, .radius_rem = 0.25f },
     });
     iui_node_set_pointer_events(ctx, fill, IUI_PE_NONE);
     iui_builder_pop(ctx);
@@ -896,9 +897,10 @@ iui_node_t iui_build_slider_v(iui_ctx_t *ctx, const iui_slider_v_t *spec) {
     iui_node_set_pointer_events(ctx, lane, IUI_PE_NONE);
     iui_builder_push(ctx, lane);
     iui_node_t thumb = iui_build_box(ctx, &(iui_box_t){
-        .layout = { .w = iui_rem(1.15f), .h = iui_rem(1.15f), .no_shrink = true },
-        .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_ACCENT,
-                    .border_w = 2.0f, .radius_rem = 0.60f, .elev = IUI_ELEV_1 },
+        .layout = { .w = iui_rem(0.96f), .h = iui_rem(0.96f), .no_shrink = true },
+        .style  = { .bg_tok = IUI_TOK_ACCENT, .border_tok = IUI_TOK_NONE,
+                    .border_w = 0.0f, .radius_rem = 0.50f, .elev = IUI_ELEV_1,
+                    .inner_rim = 0.24f, .tactile_sheen = true },
     });
     iui_node_set_pointer_events(ctx, thumb, IUI_PE_NONE);
     iui_builder_pop(ctx);
@@ -989,7 +991,7 @@ static void iui_tabs_sync(iui_ctx_t *ctx, void *ud) {
                 ctx->nodes.style_hot[bidx].bg_kind     = sel ? (uint8_t)IUI_BG_SOLID : (uint8_t)IUI_BG_NONE;
                 ctx->nodes.style_hot[bidx].bg_tok      = sel ? (uint8_t)IUI_TOK_SURFACE_ELEVATED : (uint8_t)IUI_TOK_NONE;
                 ctx->nodes.style_hot[bidx].elev        = sel ? (uint8_t)IUI_ELEV_1 : (uint8_t)IUI_ELEV_0;
-                ctx->nodes.style_hot[bidx].inner_rim_q = sel ? 28u : 0u;
+                ctx->nodes.style_hot[bidx].inner_rim_q = sel ? 48u : 0u;
                 if (sel) ctx->nodes.style_hot[bidx].flags |= IUI_SH_TACTILE_SHEEN;
                 else     ctx->nodes.style_hot[bidx].flags &= (uint8_t)~IUI_SH_TACTILE_SHEEN;
                 iui_node_mark_dirty(ctx, rt->btns[i], IUI_DIRTY_PAINT);
@@ -1046,11 +1048,11 @@ static iui_node_t build_tabs_impl(iui_ctx_t *ctx, const char *const *labels, uin
                     .max_w = iui_pct(100.0f),
                     .gap = iui_rem(segmented ? 0.18f : 0.25f),
                     .pad = segmented ? iui_pad_rem(0.22f) : iui_pad_rem(0.0f) },
-        .style  = { .bg_tok = segmented ? IUI_TOK_SURFACE_CARD : IUI_TOK_NONE,
+        .style  = { .bg_tok = segmented ? IUI_TOK_SURFACE_BASE : IUI_TOK_NONE,
                     .border_tok = IUI_TOK_NONE,
                     .border_w = 0.0f,
                     .elev = IUI_ELEV_0,
-                    .inner_rim = segmented ? 0.06f : 0.0f,
+                    .inner_rim = 0.0f,
                     .radius_rem = segmented ? 9.0f : 0.0f },
         .role   = IUI_A11Y_ROLE_TABLIST,
         .a11y_label = a11y_label ? a11y_label : (segmented ? "Segmented control" : "Tabs"),
@@ -1226,8 +1228,8 @@ static void iui_select_sync(iui_ctx_t *ctx, void *ud) {
     {
         uint32_t tidx = 0u;
         if (iui_node_resolve(ctx, rt->trigger, &tidx)) {
-            float want_bw   = open ? 1.5f : 0.0f;
-            uint8_t want_bt = (uint8_t)(open ? IUI_TOK_ACCENT_FG : IUI_TOK_NONE);
+            float want_bw   = open ? 1.5f : 1.0f;
+            uint8_t want_bt = (uint8_t)(open ? IUI_TOK_ACCENT_FG : IUI_TOK_BORDER_SUBTLE);
             if (fabsf(ctx->nodes.style_hot[tidx].border_w - want_bw) > 0.01f ||
                 ctx->nodes.style_hot[tidx].border_tok != want_bt) {
                 ctx->nodes.style_hot[tidx].border_w   = want_bw;
@@ -1348,8 +1350,8 @@ iui_node_t iui_build_select(iui_ctx_t *ctx, const iui_select_t *spec) {
         .layout = { .dir = IUI_DIR_ROW, .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER,
                     .gap = iui_rem(0.5f), .pad = iui_pad_xy_rem(0.75f, 0.4f),
                     .w = iui_pct(100.0f), .min_h = iui_rem(2.35f) },
-        .style  = { .bg_tok = IUI_TOK_SURFACE_BASE, .border_tok = IUI_TOK_NONE,
-                    .border_w = 0.0f, .radius_rem = 0.35f, .inner_rim = 0.05f },
+        .style  = { .bg_tok = IUI_TOK_SURFACE_BASE, .border_tok = IUI_TOK_BORDER_SUBTLE,
+                    .border_w = 1.0f, .radius_rem = 0.35f, .inner_rim = 0.0f },
         .role   = IUI_A11Y_ROLE_COMBOBOX,
         .a11y_label = spec->label ? spec->label : "Select option",
     });
@@ -1505,8 +1507,8 @@ iui_node_t iui_build_progress_bar(iui_ctx_t *ctx, const iui_progress_t *spec) {
     }
     iui_node_t track = iui_build_box(ctx, &(iui_box_t){
         .layout = { .w = iui_pct(100.0f), .h = iui_rem(0.6f), .clip_overflow = true },
-        .style  = { .bg_tok = IUI_TOK_SURFACE_ELEVATED, .border_tok = IUI_TOK_BORDER_SUBTLE,
-                    .border_w = 1.0f, .radius_rem = 0.35f },
+        .style  = { .bg_tok = IUI_TOK_SURFACE_ELEVATED, .border_tok = IUI_TOK_NONE,
+                    .border_w = 0.0f, .radius_rem = 0.35f },
         .role   = IUI_A11Y_ROLE_PROGRESSBAR,
         .a11y_label = (spec && spec->label) ? spec->label : "Progress",
     });
@@ -1889,7 +1891,7 @@ static void iui_nav_menu_sync_active(iui_ctx_t *ctx, void *ud) {
             st.border_w      = 0.0f;
             st.border_tok    = IUI_TOK_NONE;
             st.elev          = sel ? IUI_ELEV_1 : IUI_ELEV_0;
-            st.inner_rim     = sel ? 0.11f : 0.0f;
+            st.inner_rim     = sel ? 0.18f : 0.0f;
             st.tactile_sheen = sel;
             iui_node_set_style(ctx, rt->inline_btns[i], &st);
             iui_a11y_set_states(ctx, rt->inline_btns[i], IUI_A11Y_STATE_SELECTED, sel);
@@ -2382,7 +2384,7 @@ iui_node_t iui_build_code_block_spec(iui_ctx_t *ctx, const iui_code_block_t *spe
                     .w = iui_pct(100.0f), .clip_overflow = true },
         .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_NONE,
                     .border_w = 0.0f, .radius_rem = 0.65f, .elev = IUI_ELEV_1,
-                    .inner_rim = 0.075f },
+                    .inner_rim = 0.14f },
         .role   = IUI_A11Y_ROLE_REGION, .a11y_label = a11y,
     });
     if (iui_node_is_null(box)) return box;
@@ -3114,7 +3116,7 @@ iui_node_t iui_build_table(iui_ctx_t *ctx, const iui_table_t *spec) {
         .layout = { .dir = IUI_DIR_COL, .w = iui_pct(100.0f) },
         .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_NONE,
                     .border_w = 0.0f, .radius_rem = 0.70f, .elev = IUI_ELEV_1,
-                    .inner_rim = 0.075f },
+                    .inner_rim = 0.14f },
         .role   = IUI_A11Y_ROLE_TABLE,
         .a11y_label = (spec && spec->a11y_label) ? spec->a11y_label : "Data table",
     });
@@ -5234,23 +5236,30 @@ static void toast_avoid_focus(iui_toast_mgr_t *m) {
     float ww = 800.0f, wh = 600.0f;
     iui_win_size(m->ctx, m->win, &ww, &wh);
     float rem = (m->ctx->tokens.rem_px > 1.0f) ? m->ctx->tokens.rem_px : 16.0f;
-    bool focus_in_br = false;
+    iui_align_t want_just  = IUI_END;
+    iui_align_t want_align = IUI_END;
     iui_node_t fn = iui_focus_get(m->ctx);
     if (!iui_node_is_null(fn) && iui_node_is_alive(m->ctx, fn) &&
         !node_is_descendant_of(m->ctx, fn, m->stack)) {
         iui_rect_t fr = iui_node_rect(m->ctx, fn);
-        float zone_w = fminf(rem * 24.0f, ww * 0.55f);
-        float zone_h = rem * 15.0f;
-        if (fr.w > 0.5f && fr.h > 0.5f &&
-            (fr.x + fr.w) > (ww - zone_w) &&
-            (fr.y + fr.h) > (wh - zone_h)) {
-            focus_in_br = true;
+        float zone_w = fminf(rem * 24.0f, ww * 0.52f);
+        float zone_h = fminf(rem * 12.0f, wh * 0.42f);
+        if (fr.w > 0.5f && fr.h > 0.5f) {
+            bool in_r = (fr.x + fr.w) > (ww - zone_w);
+            bool in_l = fr.x < zone_w;
+            bool in_b = (fr.y + fr.h) > (wh - zone_h);
+            bool in_t = fr.y < (rem * 4.25f + zone_h);
+            if (in_b && in_r) {
+                if (!in_t)      { want_just = IUI_START; want_align = IUI_END;   }
+                else if (!in_l) { want_just = IUI_END;   want_align = IUI_START; }
+                else            { want_just = IUI_START; want_align = IUI_START; }
+            }
         }
     }
     uint32_t sidx = 0u;
     if (!iui_node_resolve(m->ctx, m->stack, &sidx)) return;
-    iui_align_t want_just = focus_in_br ? IUI_START : IUI_END;
-    if (m->ctx->nodes.layout_hot[sidx].justify != (uint8_t)want_just) {
+    if (m->ctx->nodes.layout_hot[sidx].justify != (uint8_t)want_just ||
+        m->ctx->nodes.layout_hot[sidx].align_items != (uint8_t)want_align) {
         iui_layout_in_t li = iui_layout_in_default();
         li.pos         = IUI_POS_ABSOLUTE;
         li.inset_x     = iui_px(0.0f);
@@ -5259,9 +5268,9 @@ static void toast_avoid_focus(iui_toast_mgr_t *m) {
         li.height      = iui_pct(100.0f);
         li.dir         = IUI_DIR_COL;
         li.justify     = want_just;
-        li.align_items = IUI_END;
-        li.pad         = focus_in_br ? iui_pad_trbl_rem(4.25f, 1.0f, 1.0f, 1.0f)
-                                     : iui_pad_rem(1.0f);
+        li.align_items = want_align;
+        li.pad         = (want_just == IUI_START) ? iui_pad_trbl_rem(4.25f, 1.0f, 1.0f, 1.0f)
+                                                  : iui_pad_rem(1.0f);
         li.gap_y       = iui_rem(0.45f);
         iui_node_set_layout(m->ctx, m->stack, &li);
     }
