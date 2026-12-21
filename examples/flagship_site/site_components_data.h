@@ -3,7 +3,7 @@
 
 #include "site_state.h"
 
-/* ==================== Searchable 37-Component Retained Catalog ==================== */
+/* ==================== Searchable 38-Component Retained Catalog ==================== */
 
 static const site_comp_catalog_item_t g_comp_catalog[SITE_COMP_CATALOG_MAX] = {
     /* Controls (Page 1: buttons) */
@@ -27,6 +27,7 @@ static const site_comp_catalog_item_t g_comp_catalog[SITE_COMP_CATALOG_MAX] = {
     { "Code Block",        "Text & Code",   4u, "Selectable", "Drag-selectable syntax-highlighted C11/JSON/Shell block with Copy button.",  IUI_ICON_TERMINAL },
     { "Shell Command",     "Text & Code",   4u, "Copy+Sh",    "Compact terminal strip with shell syntax highlighting and one-click copy.",  IUI_ICON_TERMINAL },
     /* Layout & Navigation (Page 5: layout-nav) */
+    { "Responsive Nav Menu","Layout & Nav", 5u, "Hamburger",  "Single-row inline nav tabs that swap cleanly to an accessible Hamburger menu below collapse_rem.", IUI_ICON_MENU },
     { "Tabs",              "Layout & Nav",  5u, "ARIA Tabs",  "Active-indicator tab bar switching IUI_SWITCH scopes cleanly on selection.",   IUI_ICON_LAYERS },
     { "Breadcrumbs",       "Layout & Nav",  5u, "Path Trail", "Interactive hierarchical path strip with click callbacks per segment.",        IUI_ICON_CHEVRON_RIGHT },
     { "Accordion",         "Layout & Nav",  5u, "Scope-Safe", "Collapsible disclosure panel backed by a bool signal and clean scope swap.",   IUI_ICON_CHEVRON_DOWN },
@@ -93,12 +94,14 @@ static const site_comp_prop_t g_props_text[] = {
 };
 
 static const site_comp_prop_t g_props_layout[] = {
-    { "labels",     "const char *const*","required",        "Array of labels for Tabs or Chip Flow." },
-    { "active",     "iui_sig_t (i32)",   "required",        "Reactive active index for Tabs / Chip Flow." },
-    { "open",       "iui_sig_t (bool)",  "auto-created",    "Reactive disclosure state for IUI_ACCORDION." },
-    { "vertical",   "bool",              "false",           "false = Left/Right split pane; true = Top/Bottom split." },
-    { "ratio",      "iui_sig_t (f32)",   "0.5f",            "Reactive split ratio clamped within [min_ratio..max_ratio]." },
-    { "scroll_y",   "bool",              "true",            "Enables 144Hz smooth scrolling with zero layout passes." },
+    { "items",          "const iui_nav_item_t *","required",      "Navigation entries (label, icon, optional shortcut, on_select) for IUI_NAV_MENU." },
+    { "collapse_rem",   "float",                "0 (uses bp)",    "Exact rem threshold below which IUI_NAV_MENU swaps to Hamburger (e.g. 72.0f)." },
+    { "show_from_bp",   "iui_bp_rule_t",        "IUI_BP_ANY",     "IUI_FROM_BP(bp) / IUI_UNTIL_BP(bp) / IUI_BELOW_BP(bp) declarative responsive rules." },
+    { "labels",         "const char *const*",   "required",       "Array of labels for Tabs or Chip Flow." },
+    { "active",         "iui_sig_t (i32)",      "required",       "Reactive active index for Nav Menu / Tabs / Chip Flow." },
+    { "open",           "iui_sig_t (bool)",     "auto-created",   "Reactive disclosure state for IUI_ACCORDION." },
+    { "ratio",          "iui_sig_t (f32)",      "0.5f",           "Reactive split ratio clamped within [min_ratio..max_ratio]." },
+    { "scroll_y",       "bool",                 "true",           "Enables 144Hz smooth scrolling with zero layout passes." },
 };
 
 static const site_comp_prop_t g_props_data[] = {
@@ -138,9 +141,9 @@ static const site_comp_page_t g_comp_pages[SITE_COMP_COUNT] = {
         .slug         = "overview",
         .category     = "Catalog",
         .title        = "Component Wiki",
-        .short_label  = "Overview (37)",
-        .subtitle     = "37 retained C11 components with interactive playgrounds, copyable examples, API tables, and keyboard/contrast contracts.",
-        .badge        = "37 Retained",
+        .short_label  = "Overview (38)",
+        .subtitle     = "38 retained C11 components with interactive playgrounds, copyable examples, API tables, and keyboard/contrast contracts.",
+        .badge        = "38 Retained",
         .overview     = "Every Ignite UI component mounts once into flat node pools, binds directly to reactive signals, "
                         "removes its own listeners when its scope closes, and enforces readable contrast and keyboard access automatically.",
         .code_title   = "components/overview_mount.c",
@@ -156,7 +159,7 @@ static const site_comp_page_t g_comp_pages[SITE_COMP_COUNT] = {
             "    });\n"
             "}",
         .kb_contract  = "Tab / Shift+Tab traverses all controls in strict visual reading order. Ctrl+K opens Command Palette, Ctrl+J toggles Vimium Hints, and Ctrl+Shift+I toggles the live Element Inspector.",
-        .wcag_contract= "All 37 components satisfy WCAG 2.2 AA+: >= 4.5:1 text contrast (linearized IEC 61966-2-1), >= 24x24 px interactive hit targets, visible 2px keyboard focus rings, and non-empty accessible labels.",
+        .wcag_contract= "All 38 components satisfy WCAG 2.2 AA+: >= 4.5:1 text contrast (linearized IEC 61966-2-1), >= 24x24 px interactive hit targets, visible 2px keyboard focus rings, and non-empty accessible labels.",
         .props        = NULL,
         .prop_count   = 0u,
     },
@@ -280,23 +283,25 @@ static const site_comp_page_t g_comp_pages[SITE_COMP_COUNT] = {
         .category     = "Layout",
         .title        = "Layout & Navigation",
         .short_label  = "Layout & Nav",
-        .subtitle     = "Tabs, Breadcrumbs, Accordions, Wrapping Chip Flow, Resizable H/V Split Panes, and Smooth Scroll Containers.",
+        .subtitle     = "Responsive Hamburger Nav Menu, Declarative Breakpoints, Tabs, Breadcrumbs, Accordions, Chip Flow, Split Panes & Scroll.",
         .badge        = "Flex + Grid",
-        .overview     = "Built directly atop Ignite UI's owned DOD Flexbox, Flex-Wrap, and CSS Grid solver. Every container scales natively "
-                        "in CSS rem units and adapts cleanly from 310px compact tiles to 1440px+ ultrawide workspaces.",
+        .overview     = "Built directly atop Ignite UI's owned DOD Flexbox, Flex-Wrap, and CSS Grid solver. Declarative breakpoint rules "
+                        "(IUI_FROM_BP / IUI_UNTIL_BP / IUI_BELOW_BP) and IUI_NAV_MENU adapt live across 310px..2560px viewports and 100%..200% zoom.",
         .code_title   = "components/layout_nav_example.c",
         .code_snippet =
+            "IUI_NAV_MENU(&(iui_nav_menu_spec_t){\n"
+            "    .items = nav_items, .item_count = 4u, .active_sig = tab_sig,\n"
+            "    .collapse_rem = 58.0f, .show_active_pill = true,\n"
+            "});\n"
+            "IUI_BADGE(&(iui_badge_t){ .text = \"MD+\", .show_from_bp = IUI_FROM_BP(IUI_BP_MD) });\n"
+            "IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.75f), .stack_below_bp = IUI_BELOW_BP(IUI_BP_MD) }) { ... }\n"
             "IUI_TABS(&(iui_tabs_t){ .labels = tabs, .count = 3u, .active = tab_sig });\n"
             "IUI_BREADCRUMBS(&(iui_breadcrumbs_t){ .items = crumbs, .count = 3u, .on_click = on_crumb });\n"
-            "IUI_CHIP_FLOW(&(iui_chip_flow_t){ .labels = tags, .count = 6u, .active_sig = chip_sig });\n"
             "IUI_ACCORDION(&(iui_accordion_t){ .title = \"Details\", .open = acc_sig }) {\n"
             "    IUI_TEXT(\"Scope-owned disclosure body.\", &(iui_text_t){ .wrap = true });\n"
-            "}\n"
-            "iui_split_nodes_t sp = iui_build_split_pane(ctx, &(iui_split_pane_t){\n"
-            "    .vertical = false, .ratio = split_sig, .w = iui_pct(100.0f), .h = iui_rem(10.0f),\n"
-            "});",
-        .kb_contract  = "Left/Right moves between Tabs; Space/Enter toggles Accordion headers; Split Pane divider supports pointer drag and double-click reset to default_ratio.",
-        .wcag_contract= "Wrapping Chip Flow prevents horizontal viewport overflow at 200% zoom; Scroll Containers add dedicated scrollbar gutters and 220ms anti-hijack latching.",
+            "}",
+        .kb_contract  = "IUI_NAV_MENU supports Enter/Space/Down to open Hamburger menu, Up/Down/Home/End inside menu, Escape to close & restore focus, and non-modal Tab-out. Left/Right moves between Tabs.",
+        .wcag_contract= "Breakpoint-hidden nodes are excluded from layout, painting, hit-testing, Tab traversal, and ARIA so zero hidden focus traps can ever exist.",
         .props        = g_props_layout,
         .prop_count   = (uint32_t)(sizeof(g_props_layout) / sizeof(g_props_layout[0])),
     },

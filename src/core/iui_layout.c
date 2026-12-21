@@ -225,12 +225,41 @@ typedef struct {
     float      rem_px;
     float      win_w;
     float      win_h;
+    iui_bp_t   cur_bp;
     uint32_t   visits;
     uint32_t   cache_hits;
     uint32_t  *anchored_list;
     uint32_t   anchored_count;
     uint32_t   anchored_cap;
 } iui_solve_env_t;
+
+static inline bool iui_env_node_hidden(const iui_solve_env_t *env, uint32_t idx) {
+    const iui_layout_hot_t *lh = &env->ctx->nodes.layout_hot[idx];
+    if (lh->display == (uint8_t)IUI_DISPLAY_NONE) return true;
+    if (lh->show_from_bp == 0u && lh->show_until_bp == 0u) return false;
+    return iui_node_bp_hidden_at(lh, env->cur_bp);
+}
+
+static inline void iui_layout_clear_hidden_rect(iui_ctx_t *ctx, uint32_t idx) {
+    iui_layout_out_t *lo = &ctx->nodes.layout_out[idx];
+    lo->rect.x = 0.0f; lo->rect.y = 0.0f;
+    lo->rect.w = 0.0f; lo->rect.h = 0.0f;
+    lo->place_valid   = false;
+    lo->measure_valid = false;
+    ctx->nodes.dirty[idx] &= (uint8_t)~(IUI_DIRTY_LAYOUT | IUI_DIRTY_SUBTREE);
+}
+
+static inline iui_bp_t iui_env_scope_bp(const iui_solve_env_t *env, uint32_t idx) {
+    const iui_layout_hot_t *lh = &env->ctx->nodes.layout_hot[idx];
+    if ((lh->flags & IUI_LH_BP_SCOPE) != 0u) {
+        const iui_layout_ext_t *lx = iui_node_layout_ext_ro(env->ctx, idx);
+        if (lx && lx->bp_scope_w > 0.0f) {
+            float eff_w = lx->bp_scope_w < env->win_w ? lx->bp_scope_w : env->win_w;
+            return iui_breakpoint(&env->ctx->tokens, eff_w);
+        }
+    }
+    return env->cur_bp;
+}
 
 static void iui_env_record_anchored(iui_solve_env_t *env, uint32_t idx) {
     if (env->anchored_count >= env->anchored_cap) {
@@ -260,7 +289,7 @@ static void iui_shift_subtree(iui_ctx_t *ctx, uint32_t idx, float dx, float dy, 
         child_clip = iui_rect_intersect(parent_clip, lo->rect);
     }
     for (uint32_t c = n->first_child[idx]; c != IUI_INVALID_IDX; c = n->next_sib[c]) {
-        if (!n->alive[c] || n->layout_hot[c].display == (uint8_t)IUI_DISPLAY_NONE) continue;
+        if (!n->alive[c] || iui_node_is_display_hidden(ctx, c)) continue;
         iui_shift_subtree(ctx, c, dx, dy, child_clip);
     }
 }
@@ -381,10 +410,13 @@ static iui_vec2_t iui_measure_node(iui_solve_env_t *env, uint32_t idx, float ava
     const iui_layout_hot_t *li = &n->layout_hot[idx];
     iui_layout_out_t *lo = &n->layout_out[idx];
 
-    if (li->display == (uint8_t)IUI_DISPLAY_NONE) {
+    if (iui_env_node_hidden(env, idx)) {
         iui_vec2_t z = { 0.0f, 0.0f };
         return z;
     }
+
+    iui_bp_t prev_bp = env->cur_bp;
+    env->cur_bp = iui_env_scope_bp(env, idx);
 
     /* O(1) measurement cache hit when clean & inputs match */
     if (lo->measure_valid &&
@@ -393,6 +425,7 @@ static iui_vec2_t iui_measure_node(iui_solve_env_t *env, uint32_t idx, float ava
         fabsf(lo->cache_avail_h  - avail_h) < 0.25f &&
         fabsf(lo->measure_rem_px - env->rem_px) < 0.01f) {
         env->cache_hits++;
+        env->cur_bp = prev_bp;
         iui_vec2_t cached = { lo->cache_out_w, lo->cache_out_h };
         return cached;
     }
@@ -443,7 +476,7 @@ static iui_vec2_t iui_measure_node(iui_solve_env_t *env, uint32_t idx, float ava
         if (gd && gd->grid_auto_fit) {
             uint32_t g_items = 0u;
             for (uint32_t c = n->first_child[idx]; c != IUI_INVALID_IDX; c = n->next_sib[c]) {
-                if (n->alive[c] && n->layout_hot[c].display != (uint8_t)IUI_DISPLAY_NONE &&
+                if (n->alive[c] && !iui_env_node_hidden(env, c) &&
                     n->layout_hot[c].pos == (uint8_t)IUI_POS_RELATIVE) g_items++;
             }
             float mn = fmaxf(1.0f, iui_track_min_px(gd->grid_auto_fit_track, inner_avail_w, env->rem_px));
@@ -470,7 +503,7 @@ static iui_vec2_t iui_measure_node(iui_solve_env_t *env, uint32_t idx, float ava
         float row_h = 0.0f, tot_h = 0.0f;
         uint32_t col_i = 0u, rows_n = 0u;
         for (uint32_t c = n->first_child[idx]; c != IUI_INVALID_IDX; c = n->next_sib[c]) {
-            if (!n->alive[c] || n->layout_hot[c].display == (uint8_t)IUI_DISPLAY_NONE) continue;
+            if (!n->alive[c] || iui_env_node_hidden(env, c)) continue;
             if (n->layout_hot[c].pos != (uint8_t)IUI_POS_RELATIVE) continue;
             uint32_t span = n->layout_hot[c].grid_col_span > 1u ? n->layout_hot[c].grid_col_span : 1u;
             if (col_i + span > ncol && col_i > 0u) {
@@ -498,7 +531,8 @@ static iui_vec2_t iui_measure_node(iui_solve_env_t *env, uint32_t idx, float ava
         out_h = tot_h + pad_y;
     } else {
         /* Flex intrinsic measure */
-        bool is_row = (li->dir == IUI_DIR_ROW || li->dir == IUI_DIR_ROW_REV);
+        uint8_t eff_dir = iui_layout_eff_dir(li, env->cur_bp);
+        bool is_row = (eff_dir == (uint8_t)IUI_DIR_ROW || eff_dir == (uint8_t)IUI_DIR_ROW_REV);
         bool wrap   = (li->flags & IUI_LH_WRAP) != 0u;
         float main_gap  = is_row ? iui_val_resolve(li->gap_x_val, li->gap_x_u, inner_avail_w, env->rem_px, 0.0f)
                                  : iui_val_resolve(li->gap_y_val, li->gap_y_u, inner_avail_h, env->rem_px, 0.0f);
@@ -524,7 +558,7 @@ static iui_vec2_t iui_measure_node(iui_solve_env_t *env, uint32_t idx, float ava
 
             uint32_t n_flow = 0u;
             for (uint32_t c = n->first_child[idx]; c != IUI_INVALID_IDX; c = n->next_sib[c]) {
-                if (n->alive[c] && n->layout_hot[c].display != (uint8_t)IUI_DISPLAY_NONE &&
+                if (n->alive[c] && !iui_env_node_hidden(env, c) &&
                     n->layout_hot[c].pos == (uint8_t)IUI_POS_RELATIVE) n_flow++;
             }
             mrow_item_t stack_m[32];
@@ -537,7 +571,7 @@ static iui_vec2_t iui_measure_node(iui_solve_env_t *env, uint32_t idx, float ava
                 float sum_base = (n_flow > 1u) ? main_gap * (float)(n_flow - 1u) : 0.0f;
                 float grow_sum = 0.0f;
                 for (uint32_t c = n->first_child[idx]; c != IUI_INVALID_IDX; c = n->next_sib[c]) {
-                    if (!n->alive[c] || n->layout_hot[c].display == (uint8_t)IUI_DISPLAY_NONE) continue;
+                    if (!n->alive[c] || iui_env_node_hidden(env, c)) continue;
                     if (n->layout_hot[c].pos != (uint8_t)IUI_POS_RELATIVE) continue;
                     const iui_layout_hot_t *cli = &n->layout_hot[c];
                     const iui_layout_ext_t *clx = iui_node_layout_ext_ro(ctx, c);
@@ -605,7 +639,7 @@ static iui_vec2_t iui_measure_node(iui_solve_env_t *env, uint32_t idx, float ava
             }
         } else {
             for (uint32_t c = n->first_child[idx]; c != IUI_INVALID_IDX; c = n->next_sib[c]) {
-                if (!n->alive[c] || n->layout_hot[c].display == (uint8_t)IUI_DISPLAY_NONE) continue;
+                if (!n->alive[c] || iui_env_node_hidden(env, c)) continue;
                 if (n->layout_hot[c].pos != (uint8_t)IUI_POS_RELATIVE) continue;
                 float mt, mr, mb, ml;
                 iui_resolve_margin(iui_node_layout_ext_ro(ctx, c), inner_avail_w, inner_avail_h, env->rem_px, &mt, &mr, &mb, &ml);
@@ -655,6 +689,7 @@ static iui_vec2_t iui_measure_node(iui_solve_env_t *env, uint32_t idx, float ava
     lo->measure_rem_px = env->rem_px;
     lo->cache_out_w    = out_w;
     lo->cache_out_h    = out_h;
+    env->cur_bp = prev_bp;
     iui_vec2_t res = { out_w, out_h };
     return res;
 }
@@ -692,8 +727,9 @@ static void iui_layout_flex_children(iui_solve_env_t *env, uint32_t idx,
     float inner_w = w > (pl + pr) ? (w - pl - pr) : 0.0f;
     float inner_h = h > (pt + pb) ? (h - pt - pb) : 0.0f;
 
-    bool is_row = (li->dir == (uint8_t)IUI_DIR_ROW || li->dir == (uint8_t)IUI_DIR_ROW_REV);
-    bool is_rev = (li->dir == (uint8_t)IUI_DIR_ROW_REV || li->dir == (uint8_t)IUI_DIR_COL_REV);
+    uint8_t eff_dir = iui_layout_eff_dir(li, env->cur_bp);
+    bool is_row = (eff_dir == (uint8_t)IUI_DIR_ROW || eff_dir == (uint8_t)IUI_DIR_ROW_REV);
+    bool is_rev = (eff_dir == (uint8_t)IUI_DIR_ROW_REV || eff_dir == (uint8_t)IUI_DIR_COL_REV);
     bool wrap   = (li->flags & IUI_LH_WRAP) != 0u;
     bool scr_x  = (li->flags & IUI_LH_SCROLL_X) != 0u;
     bool scr_y  = (li->flags & IUI_LH_SCROLL_Y) != 0u;
@@ -707,7 +743,11 @@ static void iui_layout_flex_children(iui_solve_env_t *env, uint32_t idx,
     /* Collect flow children */
     uint32_t n_flow = 0u;
     for (uint32_t c = n->first_child[idx]; c != IUI_INVALID_IDX; c = n->next_sib[c]) {
-        if (!n->alive[c] || n->layout_hot[c].display == (uint8_t)IUI_DISPLAY_NONE) continue;
+        if (!n->alive[c]) continue;
+        if (iui_env_node_hidden(env, c)) {
+            iui_layout_clear_hidden_rect(ctx, c);
+            continue;
+        }
         if (n->layout_hot[c].pos == (uint8_t)IUI_POS_RELATIVE) n_flow++;
     }
 
@@ -722,7 +762,7 @@ static void iui_layout_flex_children(iui_solve_env_t *env, uint32_t idx,
     uint32_t iter = is_rev ? n->last_child[idx] : n->first_child[idx];
     while (iter != IUI_INVALID_IDX) {
         uint32_t next = is_rev ? n->prev_sib[iter] : n->next_sib[iter];
-        if (n->alive[iter] && n->layout_hot[iter].display != (uint8_t)IUI_DISPLAY_NONE &&
+        if (n->alive[iter] && !iui_env_node_hidden(env, iter) &&
             n->layout_hot[iter].pos == (uint8_t)IUI_POS_RELATIVE) {
             const iui_layout_hot_t *cli = &n->layout_hot[iter];
             const iui_layout_ext_t *clx = iui_node_layout_ext_ro(ctx, iter);
@@ -983,7 +1023,7 @@ static void iui_layout_grid_children(iui_solve_env_t *env, uint32_t idx,
     if (gd && gd->grid_auto_fit) {
         uint32_t g_items = 0u;
         for (uint32_t c = n->first_child[idx]; c != IUI_INVALID_IDX; c = n->next_sib[c]) {
-            if (n->alive[c] && n->layout_hot[c].display != (uint8_t)IUI_DISPLAY_NONE &&
+            if (n->alive[c] && !iui_env_node_hidden(env, c) &&
                 n->layout_hot[c].pos == (uint8_t)IUI_POS_RELATIVE) g_items++;
         }
         float mn = fmaxf(1.0f, iui_track_min_px(gd->grid_auto_fit_track, inner_w, env->rem_px));
@@ -1026,8 +1066,12 @@ static void iui_layout_grid_children(iui_solve_env_t *env, uint32_t idx,
 
     uint32_t n_flow = 0u;
     for (uint32_t c = n->first_child[idx]; c != IUI_INVALID_IDX; c = n->next_sib[c]) {
-        if (n->alive[c] && n->layout_hot[c].display != (uint8_t)IUI_DISPLAY_NONE &&
-            n->layout_hot[c].pos == (uint8_t)IUI_POS_RELATIVE) n_flow++;
+        if (!n->alive[c]) continue;
+        if (iui_env_node_hidden(env, c)) {
+            iui_layout_clear_hidden_rect(ctx, c);
+            continue;
+        }
+        if (n->layout_hot[c].pos == (uint8_t)IUI_POS_RELATIVE) n_flow++;
     }
     if (n_flow == 0u) {
         lo->content_w = pl + pr;
@@ -1040,7 +1084,7 @@ static void iui_layout_grid_children(iui_solve_env_t *env, uint32_t idx,
 
     uint32_t cur_col = 0u, cur_row = 0u, max_row = 0u, ci = 0u;
     for (uint32_t c = n->first_child[idx]; c != IUI_INVALID_IDX; c = n->next_sib[c]) {
-        if (!n->alive[c] || n->layout_hot[c].display == (uint8_t)IUI_DISPLAY_NONE) continue;
+        if (!n->alive[c] || iui_env_node_hidden(env, c)) continue;
         if (n->layout_hot[c].pos != (uint8_t)IUI_POS_RELATIVE) continue;
         const iui_layout_hot_t *cli = &n->layout_hot[c];
         uint32_t cspan = cli->grid_col_span > 1u ? cli->grid_col_span : 1u;
@@ -1122,10 +1166,8 @@ static void iui_layout_node(iui_solve_env_t *env, uint32_t idx, float x, float y
     const iui_layout_hot_t *li = &n->layout_hot[idx];
     iui_layout_out_t *lo = &n->layout_out[idx];
 
-    if (li->display == (uint8_t)IUI_DISPLAY_NONE) {
-        lo->rect.w = 0.0f; lo->rect.h = 0.0f;
-        lo->place_valid = false;
-        n->dirty[idx] &= (uint8_t)~(IUI_DIRTY_LAYOUT | IUI_DIRTY_SUBTREE);
+    if (iui_env_node_hidden(env, idx)) {
+        iui_layout_clear_hidden_rect(ctx, idx);
         return;
     }
 
@@ -1145,6 +1187,9 @@ static void iui_layout_node(iui_solve_env_t *env, uint32_t idx, float x, float y
         }
         return;
     }
+
+    iui_bp_t prev_bp = env->cur_bp;
+    env->cur_bp = iui_env_scope_bp(env, idx);
 
     env->visits++;
     lo->rect.x    = x;
@@ -1200,7 +1245,11 @@ static void iui_layout_node(iui_solve_env_t *env, uint32_t idx, float x, float y
 
         /* Position out-of-flow ABSOLUTE children and queue ANCHORED children */
         for (uint32_t c = n->first_child[idx]; c != IUI_INVALID_IDX; c = n->next_sib[c]) {
-            if (!n->alive[c] || n->layout_hot[c].display == (uint8_t)IUI_DISPLAY_NONE) continue;
+            if (!n->alive[c]) continue;
+            if (iui_env_node_hidden(env, c)) {
+                iui_layout_clear_hidden_rect(ctx, c);
+                continue;
+            }
             if (n->layout_hot[c].pos == (uint8_t)IUI_POS_ABSOLUTE) {
                 const iui_layout_hot_t *cli = &n->layout_hot[c];
                 const iui_layout_ext_t *clx = iui_node_layout_ext_ro(ctx, c);
@@ -1235,6 +1284,7 @@ static void iui_layout_node(iui_solve_env_t *env, uint32_t idx, float x, float y
     lo->place_valid  = true;
     lo->place_rem_px = env->rem_px;
     n->dirty[idx] &= (uint8_t)~(IUI_DIRTY_LAYOUT | IUI_DIRTY_SUBTREE);
+    env->cur_bp = prev_bp;
 }
 
 static void iui_layout_solve_anchored(iui_solve_env_t *env) {
@@ -1334,6 +1384,7 @@ bool iui_layout_solve(iui_ctx_t *ctx, iui_win_t win) {
     env.rem_px = ctx->tokens.rem_px > 1.0f ? ctx->tokens.rem_px : 14.0f;
     env.win_w  = ctx->wins.w[widx];
     env.win_h  = ctx->wins.h[widx];
+    env.cur_bp = iui_breakpoint(&ctx->tokens, env.win_w);
 
     iui_rect_t vp = { 0.0f, 0.0f, env.win_w, env.win_h };
     iui_layout_node(&env, ridx, 0.0f, 0.0f, env.win_w, env.win_h, vp);
@@ -1436,7 +1487,7 @@ bool iui_scroll_apply_offset(iui_ctx_t *ctx, uint32_t idx, float nx, float ny, b
     /* Zero-layout-cost O(children) translation: shift children directly, 0 layout passes! */
     iui_rect_t child_clip = iui_rect_intersect(lo->clip_rect, lo->rect);
     for (uint32_t c = ctx->nodes.first_child[idx]; c != IUI_INVALID_IDX; c = ctx->nodes.next_sib[c]) {
-        if (!ctx->nodes.alive[c] || ctx->nodes.layout_hot[c].display == (uint8_t)IUI_DISPLAY_NONE) continue;
+        if (!ctx->nodes.alive[c] || iui_node_is_display_hidden(ctx, c)) continue;
         if (ctx->nodes.layout_hot[c].pos != (uint8_t)IUI_POS_RELATIVE) continue;
         iui_shift_subtree(ctx, c, ddx, ddy, child_clip);
     }
@@ -1584,7 +1635,7 @@ bool iui_node_scroll_into_view(iui_ctx_t *ctx, iui_node_t target_node, float *ou
 static void iui_find_primary_scroll_rec(const iui_ctx_t *ctx, uint32_t idx,
                                         uint32_t *best_idx, float *best_score) {
     const iui_nodes_soa_t *n = &ctx->nodes;
-    if (!n->alive[idx] || n->layout_hot[idx].display == (uint8_t)IUI_DISPLAY_NONE) return;
+    if (!n->alive[idx] || iui_node_is_display_hidden(ctx, idx)) return;
     if (iui_node_a11y_states(ctx, idx) & IUI_A11Y_STATE_HIDDEN) return;
     const iui_layout_hot_t *li = &n->layout_hot[idx];
     const iui_layout_out_t *lo = &n->layout_out[idx];

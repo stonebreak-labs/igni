@@ -2215,6 +2215,137 @@ static void test_custom_shader_canvas_and_frame_pacing(void) {
     iui_ctx_destroy(ctx);
 }
 
+/* ==================== 17. Declarative Breakpoints, Stacking & Subtree Scope ==================== */
+
+static int g_bp_eff_runs = 0;
+static int g_bp_eff_last = -1;
+
+static void bp_watch_effect(iui_ctx_t *ctx, void *ud) {
+    iui_sig_t sig = *(iui_sig_t *)ud;
+    g_bp_eff_last = iui_sig_get_i32(ctx, sig);
+    g_bp_eff_runs++;
+}
+
+static void test_declarative_breakpoints_and_scopes(void) {
+    iui_ctx_t *ctx = iui_ctx_create();
+    /* 14px base font: 1280px = 91.4rem (XL), 560px = 40rem (MD), 310px = 22.1rem (XS) */
+    iui_win_t  win  = iui_win_create(ctx, "Responsive Breakpoints", 1280.0f, 720.0f, 1.0f);
+    iui_node_t root = iui_win_root(ctx, win);
+
+    iui_sig_t bp_sig = iui_win_bp_signal(ctx, win);
+    CHECK(!iui_sig_is_null(bp_sig) && iui_sig_get_i32(ctx, bp_sig) == (int32_t)IUI_BP_XL,
+          "bp: iui_win_bp_signal initialized to IUI_BP_XL at 1280px");
+    CHECK(fabsf(iui_win_width_rem(ctx, win) - (1280.0f / 14.0f)) < 0.2f,
+          "bp: iui_win_width_rem matches win_w / rem_px");
+
+    g_bp_eff_runs = 0;
+    g_bp_eff_last = -1;
+    iui_effect_create(ctx, bp_watch_effect, &bp_sig);
+    CHECK(g_bp_eff_runs == 1 && g_bp_eff_last == (int)IUI_BP_XL,
+          "bp: reactive effect observes initial XL breakpoint");
+
+    iui_node_t btn_always = IUI_NODE_NULL;
+    iui_node_t btn_md_up  = IUI_NODE_NULL;
+    iui_node_t btn_sm_dn  = IUI_NODE_NULL;
+    iui_node_t stack_row  = IUI_NODE_NULL;
+    iui_node_t row_a      = IUI_NODE_NULL;
+    iui_node_t row_b      = IUI_NODE_NULL;
+    iui_node_t stage      = IUI_NODE_NULL;
+    iui_node_t stage_md   = IUI_NODE_NULL;
+
+    IUI_MOUNT(ctx, root) {
+        IUI_COL(&(iui_col_t){ .pad = iui_pad_rem(1.0f), .gap = iui_rem(0.75f), .w = iui_pct(100.0f) }) {
+            IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.5f) }) {
+                btn_always = IUI_BUTTON(&(iui_btn_t){ .label = "Always" });
+                btn_md_up  = IUI_BUTTON(&(iui_btn_t){ .label = "Desktop Only", .show_from_bp = IUI_FROM_BP(IUI_BP_MD) });
+                btn_sm_dn  = IUI_BUTTON(&(iui_btn_t){ .label = "Mobile Only",  .show_until_bp = IUI_UNTIL_BP(IUI_BP_SM) });
+            }
+            IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.5f), .stack_below_bp = IUI_BELOW_BP(IUI_BP_MD) }) {
+                stack_row = iui_builder_parent(ctx);
+                row_a = iui_build_box(ctx, &(iui_box_t){ .layout = { .w = iui_rem(8.0f), .h = iui_rem(2.0f) } });
+                row_b = iui_build_box(ctx, &(iui_box_t){ .layout = { .w = iui_rem(8.0f), .h = iui_rem(2.0f) } });
+            }
+            stage = iui_build_box(ctx, &(iui_box_t){
+                .layout = { .dir = IUI_DIR_COL, .w = iui_pct(100.0f) },
+            });
+            IUI_INTO(stage) {
+                stage_md = IUI_BUTTON(&(iui_btn_t){ .label = "Scoped MD+", .show_from_bp = IUI_FROM_BP(IUI_BP_MD) });
+            }
+        }
+    }
+    (void)stack_row;
+
+    /* 1. At XL (1280px): btn_md_up visible, btn_sm_dn hidden, stack_row horizontal */
+    iui_layout_solve(ctx, win);
+    CHECK(iui_node_is_visible(ctx, btn_md_up) && iui_node_rect(ctx, btn_md_up).w > 10.0f,
+          "bp(XL): show_from_bp(MD) is visible with non-zero rect");
+    CHECK(!iui_node_is_visible(ctx, btn_sm_dn) && iui_node_rect(ctx, btn_sm_dn).w == 0.0f,
+          "bp(XL): show_until_bp(SM) is hidden with zero rect");
+    CHECK(iui_node_rect(ctx, row_b).x > iui_node_rect(ctx, row_a).x + 10.0f &&
+          fabsf(iui_node_rect(ctx, row_b).y - iui_node_rect(ctx, row_a).y) < 1.0f,
+          "bp(XL): stack_below_bp(MD) stays horizontal row");
+
+    /* Focus currently on Desktop Only; resizing to XS (310px) MUST clear focus & swap visibility! */
+    iui_focus_set(ctx, btn_md_up);
+    CHECK(iui_node_eq(iui_focus_get(ctx), btn_md_up), "bp: Desktop Only focused at XL");
+
+    /* 2. Resize to XS (310px = 22.1rem): bp_sig fires, btn_md_up hides, btn_sm_dn shows, row stacks! */
+    iui_win_resize(ctx, win, 310.0f, 620.0f, 1.0f);
+    CHECK(g_bp_eff_runs == 2 && g_bp_eff_last == (int)IUI_BP_XS,
+          "bp(XS): iui_win_bp_signal fired reactively on resize 1280 -> 310");
+    CHECK(iui_node_is_null(iui_focus_get(ctx)),
+          "bp(XS): focus automatically cleared when focused node became breakpoint-hidden");
+    iui_layout_solve(ctx, win);
+    CHECK(!iui_node_is_visible(ctx, btn_md_up) && iui_node_rect(ctx, btn_md_up).w == 0.0f,
+          "bp(XS): show_from_bp(MD) hidden with rect cleared to 0");
+    CHECK(iui_node_is_visible(ctx, btn_sm_dn) && iui_node_rect(ctx, btn_sm_dn).w > 10.0f,
+          "bp(XS): show_until_bp(SM) visible with non-zero rect");
+    CHECK(iui_node_rect(ctx, row_b).y > iui_node_rect(ctx, row_a).y + 10.0f &&
+          fabsf(iui_node_rect(ctx, row_b).x - iui_node_rect(ctx, row_a).x) < 1.0f,
+          "bp(XS): stack_below_bp(MD) flipped ROW -> COL cleanly");
+
+    /* Tab traversal MUST skip hidden btn_md_up completely (0 hidden focus traps!) */
+    iui_focus_set(ctx, btn_always);
+    iui_input_key(ctx, win, IUI_KEY_TAB, 0u, true, 10u);
+    CHECK(iui_node_eq(iui_focus_get(ctx), btn_sm_dn),
+          "bp(XS): Tab skips hidden Desktop Only and lands directly on Mobile Only");
+
+    /* 3. Resize to 600px (42.8rem = MD), then zoom 200% (rem=28px -> 21.4rem = XS)! */
+    iui_win_resize(ctx, win, 600.0f, 620.0f, 1.0f);
+    iui_layout_solve(ctx, win);
+    CHECK(g_bp_eff_last == (int)IUI_BP_MD && iui_node_is_visible(ctx, btn_md_up) &&
+          !iui_node_is_visible(ctx, btn_sm_dn),
+          "bp(MD): 600px at 100% zoom is MD (Desktop Only visible, Mobile Only hidden)");
+
+    iui_theme_set_zoom(ctx, 2.0f);
+    iui_layout_solve(ctx, win);
+    CHECK(g_bp_eff_last == (int)IUI_BP_XS && !iui_node_is_visible(ctx, btn_md_up) &&
+          iui_node_is_visible(ctx, btn_sm_dn),
+          "bp(200% zoom): 600px at 200% zoom drops to XS, hiding MD+ and revealing SM- live");
+    iui_theme_set_zoom(ctx, 1.0f);
+
+    /* 4. Subtree breakpoint scoping (Workbench/Studio preview frame inside 1280px window!) */
+    iui_win_resize(ctx, win, 1280.0f, 720.0f, 1.0f);
+    iui_layout_solve(ctx, win);
+    CHECK(iui_node_is_visible(ctx, btn_md_up) && iui_node_is_visible(ctx, stage_md),
+          "bp_scope: both outer and stage MD+ buttons visible at 1280px Full");
+
+    iui_node_set_bp_scope_width(ctx, stage, 320.0f);
+    iui_layout_solve(ctx, win);
+    CHECK(iui_node_is_visible(ctx, btn_md_up),
+          "bp_scope: outer toolbar outside stage stays XL visible");
+    CHECK(!iui_node_is_visible(ctx, stage_md) && iui_node_rect(ctx, stage_md).w == 0.0f &&
+          iui_node_breakpoint(ctx, stage_md) == IUI_BP_XS,
+          "bp_scope: stage descendant sees XS (320px) and hides MD+ button live");
+
+    iui_node_set_bp_scope_width(ctx, stage, 0.0f);
+    iui_layout_solve(ctx, win);
+    CHECK(iui_node_is_visible(ctx, stage_md) && iui_node_rect(ctx, stage_md).w > 10.0f,
+          "bp_scope: clearing scope (0.0f) restores stage descendant to XL visible");
+
+    iui_ctx_destroy(ctx);
+}
+
 int main(void) {
     test_scene_generational_soa();
     test_signals_memos_scopes_context();
@@ -2233,6 +2364,7 @@ int main(void) {
     test_m12_hot_cold_reserve_and_recycling();
     test_focus_architecture_overhaul();
     test_custom_shader_canvas_and_frame_pacing();
+    test_declarative_breakpoints_and_scopes();
 
     printf("test_m1_core: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;

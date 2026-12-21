@@ -16,6 +16,7 @@
 #define IUI_LH_SCROLL_Y      (1u << 3)
 #define IUI_LH_CLIP_OVERFLOW (1u << 4)
 #define IUI_LH_AUTO_GUTTER   (1u << 5)
+#define IUI_LH_BP_SCOPE      (1u << 6)
 
 /* Compact cache-hot layout input (EXACTLY 64 bytes — 1 CPU cache line vs ~984 bytes before!) */
 typedef struct {
@@ -49,10 +50,13 @@ typedef struct {
     uint8_t     grid_row_start;  /* 0 = auto, 1-based */
     uint8_t     grid_col_span;   /* 0 or 1 = 1 */
     uint8_t     grid_row_span;   /* 0 or 1 = 1 */
-    uint8_t     _pad[4];
+    uint8_t     show_from_bp;    /* 0 = any; 1+bp = show when cur_bp >= bp */
+    uint8_t     show_until_bp;   /* 0 = any; 1+bp = show when cur_bp <= bp */
+    uint8_t     stack_below_bp;  /* 0 = never; 1+bp = flip ROW->COL when cur_bp < bp */
+    uint8_t     _pad;
 } iui_layout_hot_t;
 
-/* Cold layout extensions (allocated ONLY when margin/min/max/flex_basis/inset/anchor/grid used) */
+/* Cold layout extensions (allocated ONLY when margin/min/max/flex_basis/inset/anchor/grid/bp_scope used) */
 typedef struct {
     iui_len_t   flex_basis;
     iui_len_t   min_w;
@@ -64,6 +68,7 @@ typedef struct {
     iui_len_t   inset_y;
     iui_node_t  anchor;
     float       anchor_offset_px;
+    float       bp_scope_w;      /* > 0 = subtree breakpoint width override in px */
     uint8_t     anchor_side;     /* iui_side_t */
     uint8_t     anchor_align;    /* iui_align_t */
     uint32_t    grid_pool_idx;   /* IUI_INVALID_IDX unless grid tracks defined */
@@ -338,6 +343,7 @@ typedef struct {
     void       **svc_hints;
     void       **svc_inspector;
     iui_sig_t   *size_sig;
+    iui_sig_t   *bp_sig;
 } iui_wins_soa_t;
 
 /* Reactive Scopes & Cleanups & Context KVs */
@@ -676,6 +682,7 @@ struct iui_ctx {
     iui_measure_advance_fn measure_advance;
     void                  *measure_text_ud;
     iui_layout_stats_t    layout_stats;
+    uint32_t              bp_scope_count;
 
     /* Event / Focus / Pointer / Drag State */
     iui_node_t          *hover_chain;
@@ -967,6 +974,63 @@ static inline const iui_node_meta_t *iui_node_meta_ro(const iui_ctx_t *ctx, uint
     return (midx != IUI_INVALID_IDX) ? &ctx->nodes.meta_pool[midx] : NULL;
 }
 
+static inline float iui_node_bp_width_idx(const iui_ctx_t *ctx, uint32_t idx) {
+    if (!ctx) return 1280.0f;
+    float w = 1280.0f;
+    uint16_t widx = ctx->nodes.window_idx[idx];
+    if (widx != IUI_INVALID_WIN_IDX && (uint32_t)widx < ctx->wins.count && ctx->wins.alive[widx]) {
+        w = ctx->wins.w[widx];
+    }
+    if (ctx->bp_scope_count > 0u) {
+        uint32_t cur = idx;
+        int guard = 0;
+        while (cur != IUI_INVALID_IDX && guard++ < 128) {
+            if ((ctx->nodes.layout_hot[cur].flags & IUI_LH_BP_SCOPE) != 0u) {
+                const iui_layout_ext_t *lx = iui_node_layout_ext_ro(ctx, cur);
+                if (lx && lx->bp_scope_w > 0.0f) {
+                    return (lx->bp_scope_w < w) ? lx->bp_scope_w : w;
+                }
+            }
+            cur = ctx->nodes.parent[cur];
+        }
+    }
+    return w;
+}
+
+static inline iui_bp_t iui_node_cur_bp(const iui_ctx_t *ctx, uint32_t idx) {
+    if (!ctx) return IUI_BP_XL;
+    return iui_breakpoint(&ctx->tokens, iui_node_bp_width_idx(ctx, idx));
+}
+
+static inline bool iui_node_bp_hidden_at(const iui_layout_hot_t *lh, iui_bp_t cur_bp) {
+    if (!lh) return false;
+    if (lh->show_from_bp > 0u && (uint32_t)cur_bp < (uint32_t)(lh->show_from_bp - 1u)) return true;
+    if (lh->show_until_bp > 0u && (uint32_t)cur_bp > (uint32_t)(lh->show_until_bp - 1u)) return true;
+    return false;
+}
+
+static inline bool iui_node_bp_hidden(const iui_ctx_t *ctx, uint32_t idx) {
+    const iui_layout_hot_t *lh = &ctx->nodes.layout_hot[idx];
+    if (lh->show_from_bp == 0u && lh->show_until_bp == 0u) return false;
+    return iui_node_bp_hidden_at(lh, iui_node_cur_bp(ctx, idx));
+}
+
+static inline bool iui_node_is_display_hidden(const iui_ctx_t *ctx, uint32_t idx) {
+    const iui_layout_hot_t *lh = &ctx->nodes.layout_hot[idx];
+    if (lh->display == (uint8_t)IUI_DISPLAY_NONE) return true;
+    if (lh->show_from_bp == 0u && lh->show_until_bp == 0u) return false;
+    return iui_node_bp_hidden_at(lh, iui_node_cur_bp(ctx, idx));
+}
+
+static inline uint8_t iui_layout_eff_dir(const iui_layout_hot_t *lh, iui_bp_t cur_bp) {
+    uint8_t d = lh->dir;
+    if (lh->stack_below_bp > 0u && (uint32_t)cur_bp < (uint32_t)(lh->stack_below_bp - 1u)) {
+        if (d == (uint8_t)IUI_DIR_ROW)     return (uint8_t)IUI_DIR_COL;
+        if (d == (uint8_t)IUI_DIR_ROW_REV) return (uint8_t)IUI_DIR_COL_REV;
+    }
+    return d;
+}
+
 iui_node_content_t *iui_node_content_ensure(iui_ctx_t *ctx, uint32_t idx);
 void                iui_node_content_release(iui_ctx_t *ctx, uint32_t idx);
 iui_node_a11y_t    *iui_node_a11y_ensure(iui_ctx_t *ctx, uint32_t idx);
@@ -1029,6 +1093,7 @@ void       iui_tooltip_hide_for(iui_tooltip_mgr_t *mgr, iui_node_t target);
 void       iui_ellipsis_wire_tooltip(iui_ctx_t *ctx, iui_node_t node);
 
 void  iui_theme_init_ctx(iui_ctx_t *ctx);
+void  iui_win_sync_breakpoints(iui_ctx_t *ctx);
 
 void  iui_doc_init_ctx(iui_ctx_t *ctx);
 void  iui_doc_shutdown_ctx(iui_ctx_t *ctx);

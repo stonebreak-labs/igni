@@ -920,6 +920,38 @@ static void cw_mount_playground(iui_ctx_t *ctx, site_app_t *app, uint32_t idx, b
             static const char *const k_ltabs[3] = { "Overview", "Constraints", "Scroll" };
             static const char *const k_lbc[4]   = { "Workspace", "src", "core", "iui_layout.c" };
             static const char *const k_lchips[6]= { "Flexbox", "Flex-Wrap", "CSS Grid", "rem Units", "Sticky", "Zero-Overflow" };
+            const iui_nav_item_t demo_nav_items[3] = {
+                { "Overview",    IUI_ICON_LAYERS,   "1", NULL, NULL },
+                { "Constraints", IUI_ICON_SLIDERS,  "2", NULL, NULL },
+                { "Scroll",      IUI_ICON_TERMINAL, "3", NULL, NULL },
+            };
+
+            IUI_CARD(&(iui_card_t){
+                .title    = "Responsive Nav Menu & Declarative Breakpoints",
+                .subtitle = "IUI_NAV_MENU renders inline tabs on wide screens and swaps automatically to an accessible Hamburger popover below collapse_rem.",
+                .elev     = IUI_ELEV_2,
+                .gap      = iui_rem(0.75f),
+            }) {
+                IUI_BOX(&(iui_box_t){
+                    .layout = { .dir = IUI_DIR_ROW, .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER,
+                                .wrap = true, .gap = iui_rem(0.50f), .pad = iui_pad_xy_rem(0.60f, 0.45f), .w = iui_pct(100.0f) },
+                    .style  = { .bg_tok = IUI_TOK_SURFACE_ELEVATED, .border_tok = IUI_TOK_BORDER_SUBTLE,
+                                .border_w = 1.0f, .radius_rem = 0.50f },
+                }) {
+                    IUI_NAV_MENU(&(iui_nav_menu_spec_t){
+                        .items            = demo_nav_items,
+                        .item_count       = 3u,
+                        .active_sig       = app->cw_ln_tab,
+                        .collapse_rem     = 58.0f,
+                        .menu_label       = "Demo navigation menu",
+                        .show_active_pill = true,
+                    });
+                    IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.35f), .align_y = IUI_CENTER }) {
+                        IUI_BADGE(&(iui_badge_t){ .text = "MD+ Visible", .tone = IUI_TONE_ACCENT, .show_from_bp = IUI_FROM_BP(IUI_BP_MD) });
+                        IUI_BADGE(&(iui_badge_t){ .text = "Compact <= SM", .tone = IUI_TONE_SUCCESS, .show_until_bp = IUI_UNTIL_BP(IUI_BP_SM) });
+                    }
+                }
+            }
 
             IUI_CARD(&(iui_card_t){
                 .title    = "Tabs, Breadcrumbs, Chip Flow & Accordions",
@@ -1530,9 +1562,7 @@ static void cw_resize_effect(iui_ctx_t *ctx, void *ud) {
     if (!rt || !rt->app) return;
     (void)iui_sig_get_i32(ctx, iui_win_size_signal(ctx, rt->app->win));
     (void)iui_sig_get_i32(ctx, iui_theme_signal(ctx));
-    float win_w = 1280.0f, win_h = 800.0f;
-    iui_win_size(ctx, rt->app->win, &win_w, &win_h);
-    bool narrow = (iui_breakpoint(iui_ctx_tokens(ctx), win_w) <= IUI_BP_MD);
+    bool narrow = (iui_node_breakpoint(ctx, rt->outer) <= IUI_BP_MD);
     if (narrow == rt->was_narrow) return;
     rt->was_narrow = narrow;
     IUI_UNTRACK(ctx) {
@@ -1554,9 +1584,7 @@ static void cw_resize_effect(iui_ctx_t *ctx, void *ud) {
 
 static void components_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
     site_app_t *app = (site_app_t *)ud;
-    float win_w = 1280.0f, win_h = 800.0f;
-    iui_win_size(ctx, app->win, &win_w, &win_h);
-    iui_bp_t bp = iui_breakpoint(iui_ctx_tokens(ctx), win_w);
+    iui_bp_t bp = iui_node_breakpoint(ctx, parent);
     bool narrow = (bp <= IUI_BP_MD); /* < 48rem stacked responsive layout */
     if (narrow) iui_sig_set_bool(ctx, app->comp_sidebar_sig, false);
 

@@ -50,6 +50,7 @@ All spatial dimensions derive strictly from **`1rem = base_font_px * zoom`** (`1
 - **7-Step Typographic Scale (`iui_type_role_t`):** `IUI_TYPE_DISPLAY`, `IUI_TYPE_H1`, `IUI_TYPE_H2`, `IUI_TYPE_H3`, `IUI_TYPE_BODY`, `IUI_TYPE_SMALL`, `IUI_TYPE_CODE` (paired proportional UI sans + monospace code stack discovered from desktop settings).
 - **Layout Length Constructors (`core/iui_types.h`):** `iui_rem(n)`, `iui_pct(p)`, `iui_grow(w)`, `iui_fit()`, `iui_fr(w)`, `iui_minmax(min, max)`, `iui_px(n)` (hairlines `<= 6 px` only), `iui_pad_rem(n)`, `iui_pad_xy_rem(x, y)`.
 - **Container Breakpoints (`iui_breakpoint(tok, avail_w)`):** `IUI_BP_XS` (`< 24rem`), `IUI_BP_SM` (`< 34rem`), `IUI_BP_MD` (`< 48rem`), `IUI_BP_LG` (`< 64rem`), `IUI_BP_XL` (`>= 64rem`).
+- **Declarative Breakpoint Rules (`core/iui_types.h`, `core/iui_scene.h`):** Set `.show_from_bp = IUI_FROM_BP(bp)`, `.show_until_bp = IUI_UNTIL_BP(bp)`, or `.stack_below_bp = IUI_BELOW_BP(bp)` directly on `iui_layout_in_t` / `IUI_BOX` / `IUI_ROW` / `IUI_COL` / `IUI_BUTTON` / `IUI_ICON_BUTTON` / `IUI_BADGE` / `IUI_TEXT`. Breakpoint-hidden nodes are skipped identically to `IUI_DISPLAY_NONE` by layout, painting, hit-testing, `Tab` focus traversal, ARIA, and WCAG auditing. Subscribe reactively via `iui_win_bp_signal(ctx, win)` / `iui_win_width_rem(ctx, win)`, or scope preview frames via `iui_node_set_bp_scope_width(ctx, node, width_px)`.
 - **Spacing & Target Rhythm:** `space_2xs..space_xl` (`0.25..1.50 rem`), `rad_sm/md/lg`, `gutter_sb`, `btn_sm/md/lg` (`>= 24 px` floor), `pill_h`, `input_h`, `row_sm/md`, `max_col_w`, `icon_only_w`.
 
 ---
@@ -63,7 +64,7 @@ Both native Vulkan (`shaders/*.{vert,frag}`) and browser WebGPU (`shaders/webgpu
 
 ---
 
-## 4. Retained 37-Component Catalog (`core/iui_{builder,doc,shader,components}.h`)
+## 4. Retained 38-Component Catalog (`core/iui_{builder,doc,shader,components}.h`)
 
 Every component mounts once inside `IUI_MOUNT(ctx, root)` using C11 designated initializers (`{0}` always produces valid WCAG defaults) and supports direct reactive signal bindings:
 
@@ -72,7 +73,7 @@ Every component mounts once inside `IUI_MOUNT(ctx, root)` using C11 designated i
 - **Selection Controls (5):** `IUI_CHECKBOX`, `IUI_TOGGLE_SWITCH`, `IUI_RADIO_GROUP`, `IUI_SEGMENTED`, `IUI_SELECT`
 - **Range & Progress (4):** `IUI_SLIDER`, `IUI_SLIDER_V`, `IUI_PROGRESS_BAR`, `IUI_PROGRESS_RING`
 - **Text & Code Engine (4):** `IUI_TEXTFIELD`, `IUI_CODE_EDITOR`, `IUI_CODE_BLOCK`, `IUI_SHELL_CMD` (unlimited UTF-8 gap buffer `iui_doc_t`, IME preedit, clipboard, coalesced undo/redo, pluggable `iui_syntax_register_lang()`)
-- **Navigation & Chips (3):** `IUI_TABS`, `IUI_BREADCRUMBS`, `IUI_CHIP_FLOW`
+- **Navigation & Chips (4):** `IUI_NAV_MENU` (inline tabs on wide screens, automatic accessible Hamburger button + frosted menu below `collapse_rem` / `collapse_below`), `IUI_TABS`, `IUI_BREADCRUMBS`, `IUI_CHIP_FLOW`
 - **Data Views & Virtualization (6):** `IUI_KV_ROW`, `IUI_TABLE`, `IUI_SPARKLINE`, `IUI_VLIST` (100k rows), `IUI_TREE`, `IUI_DND_LIST`
 - **Overlays & Per-Window Services (9):** `IUI_MODAL`, `IUI_DRAWER`, `IUI_POPOVER`, plus lazy `iui_win_menu`, `iui_win_tooltips`, `iui_win_toasts`, `iui_win_palette` (`Ctrl+K`), `iui_win_hints` (`Ctrl+J`), `iui_win_inspector` (`Ctrl+Shift+I`)
 - **Custom GPU Shaders (1):** `IUI_SHADER_CANVAS` (`iui_shader_register`, `iui_shader_canvas_set_params` with `layout_passes_delta == 0`, scope-owned `iui_on_frame` display-rate pacing gated by `animate_sig` & `prefers-reduced-motion`, sleeping at `0%` idle CPU when paused)

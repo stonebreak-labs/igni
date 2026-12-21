@@ -243,13 +243,18 @@ static void studio_on_key_capture(iui_ev_t *ev, void *ud) {
 static void studio_viewport_effect(iui_ctx_t *ctx, void *ud) {
     site_app_t *app = (site_app_t *)ud;
     int32_t mode = iui_sig_get_i32(ctx, app->studio_viewport_mode);
+    (void)iui_sig_get_i32(ctx, iui_theme_signal(ctx));
     if (!iui_node_is_alive(ctx, app->studio_preview_frame)) return;
+    const iui_tokens_t *tok = iui_ctx_tokens(ctx);
+    float rem_px = (tok && tok->rem_px > 1.0f) ? tok->rem_px : 15.0f;
+    float scope_w = 0.0f;
     iui_layout_in_t li = *iui_node_get_layout(ctx, app->studio_preview_frame);
     li.width = iui_pct(100.0f);
-    if (mode == 1)      li.max_w = iui_rem(42.5f); /* ~640px Tablet frame */
-    else if (mode == 2) li.max_w = iui_rem(20.6f); /* ~310px Narrow mobile frame */
-    else                li.max_w = iui_auto();     /* Full available preview width */
+    if (mode == 1)      { li.max_w = iui_rem(42.5f); scope_w = 42.5f * rem_px; } /* ~640px Tablet frame */
+    else if (mode == 2) { li.max_w = iui_rem(20.6f); scope_w = 20.6f * rem_px; } /* ~310px Narrow mobile frame */
+    else                { li.max_w = iui_auto();     scope_w = 0.0f;           } /* Full available preview width */
     iui_node_set_layout(ctx, app->studio_preview_frame, &li);
+    iui_node_set_bp_scope_width(ctx, app->studio_preview_frame, scope_w);
 }
 
 static void studio_zoom_effect(iui_ctx_t *ctx, void *ud) {

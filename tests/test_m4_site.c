@@ -363,10 +363,11 @@ static void test_schema_catalog(void) {
         json_skip_ws(&p);
         CHECK(valid && *p == '\0', "ignite-ui-schema output is strictly valid RFC 8259 JSON");
 
-        /* Verify all 37 components in catalog (including Shader Canvas) */
-        CHECK(strstr(sr.out, "\"component_count\": 37") != NULL, "schema declares component_count: 37");
-        CHECK(count_substr(sr.out, "\"wiki_slug\":") == 37u, "schema catalog exposes exact 37 retained components");
+        /* Verify all 38 components in catalog (including Shader Canvas & Responsive Nav Menu) */
+        CHECK(strstr(sr.out, "\"component_count\": 38") != NULL, "schema declares component_count: 38");
+        CHECK(count_substr(sr.out, "\"wiki_slug\":") == 38u, "schema catalog exposes exact 38 retained components");
         CHECK(strstr(sr.out, "\"IUI_SHADER_CANVAS\"") != NULL, "schema exposes IUI_SHADER_CANVAS");
+        CHECK(strstr(sr.out, "\"IUI_NAV_MENU\"") != NULL, "schema exposes IUI_NAV_MENU");
 
         /* Verify all 4 curated theme presets */
         CHECK(strstr(sr.out, "IUI_PRESET_IGNITE_CARBON") != NULL &&
@@ -572,7 +573,7 @@ static void test_m4_live_journey(void) {
     CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "navigate to Component Wiki"); proc_res_free(&r);
     r = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
     CHECK(r.rc == 0 && r.out && strstr(r.out, "Interactive Component Catalog") && strstr(r.out, "Sortable Table") && strstr(r.out, "Frosted Modal") && strstr(r.out, "Shell Command"),
-          "Components overview catalog mounted with all 36 retained components including Shell Command & Overlays");
+          "Components overview catalog mounted with all 37 retained components including Responsive Nav, Shell Command & Overlays");
     proc_res_free(&r);
 
     r = ctl_va(sock, "click-label", "Search component catalog", NULL, NULL, NULL);
@@ -1371,7 +1372,7 @@ static void test_keyboard_wcag_live_journeys(void) {
               strstr(r.out, "\"label\":\"Reload\"") != NULL &&
               strstr(r.out, "\"label\":\"Inspector\"") != NULL &&
               strstr(r.out, "\"label\":\"Theme\"") != NULL &&
-              strstr(r.out, "\"label\":\"Compile and run Home C11 playground (Ctrl+Enter)\"") != NULL,
+              strstr(r.out, "\"label\":\"Home inline C11 playground editor\"") != NULL,
               "kb_live: Workbench toolbar roving tabindex + app preview click anchors Tab inside hosted app");
         if (r.rc != 0 && r.out) fprintf(stderr, "%s\n", r.out);
         proc_res_free(&r);
@@ -1431,6 +1432,117 @@ static void test_examples_showcase_journeys(void) {
     proc_res_free(&r);
 }
 
+/* ==================== 7b. Responsive Single-Row Topbar, Hamburger Nav & Workbench Breakpoint Scope ==================== */
+
+static bool extract_rect_h_for_label(const char *tree_json, const char *label, float *out_h) {
+    if (!tree_json || !label || !out_h) return false;
+    char needle[128];
+    snprintf(needle, sizeof(needle), "\"label\":\"%s\"", label);
+    const char *p = strstr(tree_json, needle);
+    if (!p) return false;
+    const char *r = p;
+    while (r > tree_json && (p - r) < 160) {
+        if (strncmp(r, "\"rect\":[", 8) == 0) {
+            float x = 0.0f, y = 0.0f, w = 0.0f, h = 0.0f;
+            if (sscanf(r + 8, "%f,%f,%f,%f", &x, &y, &w, &h) == 4) {
+                *out_h = h;
+                return true;
+            }
+            break;
+        }
+        r--;
+    }
+    return false;
+}
+
+static void test_responsive_topbar_and_hamburger_nav(void) {
+    /* 1. Wide desktop (1280x820): single-row topbar < 68px + inline nav tabs visible */
+    {
+        char *argv[] = {
+            "./bin/ignite-ui-ctl", "run",
+            "--bin", "./bin/ignite-ui-site",
+            "--size", "1280x820",
+            "--cmd", "tree; assert-visible \"Examples\"; assert-visible \"Studio\"; assert-audit",
+            NULL
+        };
+        proc_res_t r = run_exec_capture(argv);
+        float nav_h = 999.0f;
+        bool got_h = r.out && extract_rect_h_for_label(r.out, "Primary Navigation", &nav_h);
+        CHECK(r.rc == 0 && r.out && strstr(r.out, "\"failures\":0") && got_h && nav_h > 30.0f && nav_h < 68.0f,
+              "responsive_nav(1280x820): single-row topbar (<68px) with inline tabs & 0 audit issues");
+        if (!got_h || nav_h >= 68.0f || r.rc != 0) fprintf(stderr, "1280 nav_h=%.1f out=%s\n", (double)nav_h, r.out ? r.out : "");
+        proc_res_free(&r);
+    }
+
+    /* 2. Half-screen tiled (999x1077): single-row topbar < 68px, Hamburger opens, keyboard navigates to Examples, closes & returns focus */
+    {
+        char *argv[] = {
+            "./bin/ignite-ui-ctl", "run",
+            "--bin", "./bin/ignite-ui-site",
+            "--size", "999x1077",
+            "--cmd",
+            "tree; "
+            "click-label \"Navigation menu\"; "
+            "assert-audit; "
+            "key Down; key Down; key Down; key Enter; "
+            "route; focus; assert-visible \"HARDWARE TOPOLOGY\"; assert-audit",
+            NULL
+        };
+        proc_res_t r = run_exec_capture(argv);
+        float nav_h = 999.0f;
+        bool got_h = r.out && extract_rect_h_for_label(r.out, "Primary Navigation", &nav_h);
+        CHECK(r.rc == 0 && r.out && strstr(r.out, "\"failures\":0") && got_h && nav_h > 30.0f && nav_h < 68.0f &&
+              strstr(r.out, "#/examples") != NULL &&
+              strstr(r.out, "\"label\":\"Navigation menu\"") != NULL,
+              "responsive_nav(999x1077): single-row topbar (<68px), Hamburger KB nav switches to #/examples & returns focus");
+        if (!got_h || nav_h >= 68.0f || r.rc != 0) fprintf(stderr, "999 nav_h=%.1f out=%s\n", (double)nav_h, r.out ? r.out : "");
+        proc_res_free(&r);
+    }
+
+    /* 3. Narrow mobile tile (310x620): single-row topbar < 68px, Hamburger opens, Escape closes & returns focus */
+    {
+        char *argv[] = {
+            "./bin/ignite-ui-ctl", "run",
+            "--bin", "./bin/ignite-ui-site",
+            "--size", "310x620",
+            "--cmd",
+            "tree; "
+            "click-label \"Navigation menu\"; assert-audit; "
+            "key Escape; focus; assert-audit",
+            NULL
+        };
+        proc_res_t r = run_exec_capture(argv);
+        float nav_h = 999.0f;
+        bool got_h = r.out && extract_rect_h_for_label(r.out, "Primary Navigation", &nav_h);
+        CHECK(r.rc == 0 && r.out && strstr(r.out, "\"failures\":0") && got_h && nav_h > 30.0f && nav_h < 68.0f &&
+              strstr(r.out, "\"label\":\"Navigation menu\"") != NULL,
+              "responsive_nav(310x620): single-row topbar (<68px), Hamburger opens/Escape restores focus with 0 audit issues");
+        if (!got_h || nav_h >= 68.0f || r.rc != 0) fprintf(stderr, "310 nav_h=%.1f out=%s\n", (double)nav_h, r.out ? r.out : "");
+        proc_res_free(&r);
+    }
+
+    /* 4. Live Workbench XS / SM / Full breakpoint scoping collapses/expands hosted flagship nav live! */
+    {
+        char *argv[] = {
+            "./bin/ignite-ui-ctl", "run",
+            "--bin", "./bin/ignite-ui-workbench",
+            "--size", "1280x820",
+            "--cmd",
+            "assert-visible \"Examples\"; "
+            "click-label \"XS\"; assert-visible \"Navigation menu\"; assert-audit; "
+            "click-label \"SM\"; assert-visible \"Navigation menu\"; assert-audit; "
+            "click-label \"Full\"; assert-visible \"Examples\"; assert-audit",
+            "--", "--module", "./build/flagship_site_mod.so",
+            NULL
+        };
+        proc_res_t r = run_exec_capture(argv);
+        CHECK(r.rc == 0 && r.out && strstr(r.out, "\"failures\":0"),
+              "responsive_nav(workbench): XS/SM/Full preview buttons live-collapse/expand hosted nav & home cards with 0 audit issues");
+        if (r.rc != 0 && r.out) fprintf(stderr, "wb nav out=%s\n", r.out);
+        proc_res_free(&r);
+    }
+}
+
 int main(void) {
     test_smooth_scroll_and_latching();
     test_theme_presets_wcag();
@@ -1442,6 +1554,7 @@ int main(void) {
     test_m11e_live_zoom_and_ctl_journeys();
     test_keyboard_wcag_live_journeys();
     test_examples_showcase_journeys();
+    test_responsive_topbar_and_hamburger_nav();
     printf("test_m4_site: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;
 }

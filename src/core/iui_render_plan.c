@@ -244,7 +244,7 @@ static void iui_vec_cache_store(iui_ctx_t *ctx, iui_node_content_t *cn,
 static void iui_compile_node(iui_ctx_t *ctx, uint32_t idx, iui_render_plan_t *plan, bool in_xform) {
     iui_nodes_soa_t *n = &ctx->nodes;
     if (!n->alive[idx]) return;
-    if (n->layout_hot[idx].display == (uint8_t)IUI_DISPLAY_NONE) {
+    if (iui_node_is_display_hidden(ctx, idx)) {
         n->dirty[idx] &= (uint8_t)~(IUI_DIRTY_PAINT | IUI_DIRTY_PAINT_SUBTREE);
         return;
     }

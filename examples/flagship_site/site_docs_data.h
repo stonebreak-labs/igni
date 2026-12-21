@@ -134,8 +134,8 @@ static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
         .badge        = "Layout",
         .lead         = "Ignite UI ships its own zero-dependency layout engine supporting Flexbox, multi-line Flex-Wrap, CSS Grid (px, rem, %, fr, minmax, repeat(auto-fit, ...)), anchored popovers that flip inside screen edges, and scroll containers that reserve space for scrollbars automatically.",
         .body_a       = "Every node caches its last measurement for a given width, height, and font scale. Changing one leaf inside a 100,000-node tree re-measures only its ancestor chain (3 nodes in 0.08 ms) while clean subtrees return immediately.",
-        .heading_b    = "First-Class rem Units & Responsive Breakpoints",
-        .body_b       = "Express sizes in iui_rem() and switch layouts via iui_breakpoint(tok, avail_w). Scaling text from 12 px to 20 px or zooming to 150% re-solves cleanly in a single frame without clipping or horizontal overflow.",
+        .heading_b    = "First-Class rem Units & Declarative Responsive Breakpoints",
+        .body_b       = "Express sizes in iui_rem() and attach .show_from_bp = IUI_FROM_BP(bp), .show_until_bp = IUI_UNTIL_BP(bp), or .stack_below_bp = IUI_BELOW_BP(bp) directly on containers and controls. Subscribe to iui_win_bp_signal(ctx, win) or scope preview containers cleanly — hidden elements leave layout, focus, and ARIA automatically.",
         .code_title   = "layout/responsive_grid.c",
         .code_snippet =
             "IUI_GRID(&(iui_grid_t){\n"
