@@ -348,7 +348,7 @@ static void site_app_mount_into(iui_ctx_t *ctx, iui_win_t win, iui_node_t mount_
     app->docs_sidebar_sig   = iui_sig_bool(ctx, true);
     app->theme_popover_open = iui_sig_bool(ctx, false);
     app->bg_shader          = site_stonebreak_bg_register(ctx);
-    app->bg_anim_sig        = iui_sig_bool(ctx, false); /* 0% idle CPU/GPU at rest; Hero play pill toggles live flow */
+    app->bg_anim_sig        = iui_sig_bool(ctx, true); /* gentle ~30Hz drift on FULL GPU; tier guard auto-pauses on low-power/reduced-motion */
     app->bg_sim_sec         = SITE_STONEBREAK_BG_INIT_SEC;
     (void)iui_effect_create(ctx, site_bg_tier_guard_effect, app);
 
