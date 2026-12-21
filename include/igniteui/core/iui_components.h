@@ -26,14 +26,18 @@ typedef struct {
     bool              disabled;
     iui_ev_fn         on_click;
     void             *ud;
+    iui_bp_rule_t     show_from_bp;
+    iui_bp_rule_t     show_until_bp;
 } iui_icon_btn_t;
 
 typedef struct {
-    const char *text;
-    iui_sig_t   text_sig;  /* optional reactive str signal */
-    iui_sig_t   label_sig; /* optional reactive str signal (ergonomic alias for text_sig) */
-    iui_tone_t  tone;
-    iui_sig_t   tone_sig;  /* optional reactive i32 (iui_tone_t) signal -> paint-only (0 layout!) */
+    const char   *text;
+    iui_sig_t     text_sig;  /* optional reactive str signal */
+    iui_sig_t     label_sig; /* optional reactive str signal (ergonomic alias for text_sig) */
+    iui_tone_t    tone;
+    iui_sig_t     tone_sig;  /* optional reactive i32 (iui_tone_t) signal -> paint-only (0 layout!) */
+    iui_bp_rule_t show_from_bp;
+    iui_bp_rule_t show_until_bp;
 } iui_badge_t;
 
 typedef struct {
@@ -137,6 +141,24 @@ typedef struct {
     void              *ud;
 } iui_breadcrumbs_t;
 
+typedef struct {
+    const char *label;
+    iui_icon_t  icon;
+    const char *shortcut;    /* optional right-aligned hint in dropdown menu */
+    iui_ev_fn   on_select;
+    void       *ud;
+} iui_nav_item_t;
+
+typedef struct {
+    const iui_nav_item_t *items;
+    uint32_t              item_count;
+    iui_sig_t             active_sig;       /* i32 active item index (or IUI_SIG_NULL) */
+    iui_bp_t              collapse_below;   /* collapse to hamburger when cur_bp < collapse_below (default IUI_BP_XL) */
+    float                 collapse_rem;     /* optional exact rem threshold (overrides collapse_below when > 0) */
+    const char           *menu_label;       /* accessible name, default "Navigation menu" */
+    bool                  show_active_pill; /* show active route label beside hamburger icon when space allows */
+} iui_nav_menu_spec_t;
+
 iui_node_t iui_build_icon_button(iui_ctx_t *ctx, const iui_icon_btn_t *spec);
 iui_node_t iui_build_badge(iui_ctx_t *ctx, const iui_badge_t *spec);
 iui_node_t iui_build_chip_flow(iui_ctx_t *ctx, const iui_chip_flow_t *spec);
@@ -151,6 +173,8 @@ iui_node_t iui_build_progress_bar(iui_ctx_t *ctx, const iui_progress_t *spec);
 iui_node_t iui_build_progress_ring(iui_ctx_t *ctx, const iui_progress_ring_t *spec);
 iui_node_t iui_build_accordion(iui_ctx_t *ctx, const iui_accordion_t *spec);
 iui_node_t iui_build_breadcrumbs(iui_ctx_t *ctx, const iui_breadcrumbs_t *spec);
+iui_node_t iui_build_nav_menu(iui_ctx_t *ctx, const iui_nav_menu_spec_t *spec);
+iui_node_t iui_w_nav_menu(iui_ctx_t *ctx, iui_node_t parent, const iui_nav_menu_spec_t *spec);
 typedef struct {
     const char *code;
     iui_lang_t  lang;
@@ -443,6 +467,7 @@ iui_inspector_t    *iui_win_inspector(iui_ctx_t *ctx, iui_win_t win);
 #define IUI_PROGRESS_BAR(...)  iui_build_progress_bar(_iui_ctx, (__VA_ARGS__))
 #define IUI_PROGRESS_RING(...) iui_build_progress_ring(_iui_ctx, (__VA_ARGS__))
 #define IUI_BREADCRUMBS(...)   iui_build_breadcrumbs(_iui_ctx, (__VA_ARGS__))
+#define IUI_NAV_MENU(...)      iui_build_nav_menu(_iui_ctx, (__VA_ARGS__))
 #define IUI_CODE_BLOCK(...)    iui_build_code_block_spec(_iui_ctx, (__VA_ARGS__))
 #define IUI_SHELL_CMD(...)     iui_build_shell_cmd(_iui_ctx, (__VA_ARGS__))
 #define IUI_SPLIT_PANE(...)    iui_build_split_pane(_iui_ctx, (__VA_ARGS__))

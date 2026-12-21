@@ -1771,6 +1771,142 @@ static void test_wcag_explore_fixes(void) {
     iui_ctx_destroy(ctx);
 }
 
+/* ==================== 12. Responsive Navigation / Hamburger Menu (IUI_NAV_MENU) ==================== */
+
+static int g_nav_sel_calls = 0;
+static int g_nav_sel_last  = -1;
+
+static void nav_test_on_select(iui_ev_t *ev, void *ud) {
+    (void)ev;
+    g_nav_sel_calls++;
+    g_nav_sel_last = (int)(intptr_t)ud;
+}
+
+static void test_responsive_nav_menu(void) {
+    iui_ctx_t *ctx = iui_ctx_create();
+    iui_win_t  win = iui_win_create(ctx, "NavMenu Test", 1280.0f, 720.0f, 1.0f);
+    iui_node_t root = iui_win_root(ctx, win);
+
+    iui_sig_t active = iui_sig_i32(ctx, 0);
+    g_nav_sel_calls = 0;
+    g_nav_sel_last  = -1;
+
+    const iui_nav_item_t items[4] = {
+        { "Home",       IUI_ICON_WINDOW,   "1", nav_test_on_select, (void *)(intptr_t)0 },
+        { "Components", IUI_ICON_LAYERS,   "2", nav_test_on_select, (void *)(intptr_t)1 },
+        { "Examples",   IUI_ICON_SPARKLES, "3", nav_test_on_select, (void *)(intptr_t)2 },
+        { "Studio",     IUI_ICON_TERMINAL, "4", nav_test_on_select, (void *)(intptr_t)3 },
+    };
+
+    iui_node_t stage = IUI_NODE_NULL;
+    iui_node_t outside = IUI_NODE_NULL;
+    IUI_MOUNT(ctx, root) {
+        stage = iui_build_box(ctx, &(iui_box_t){
+            .layout = { .dir = IUI_DIR_COL, .fill = true, .pad = iui_pad_rem(0.75f), .gap = iui_rem(1.0f) },
+            .style  = { .bg_tok = IUI_TOK_SURFACE_BASE },
+        });
+        IUI_INTO(stage) {
+            IUI_NAV_MENU(&(iui_nav_menu_spec_t){
+                .items            = items,
+                .item_count       = 4u,
+                .active_sig       = active,
+                .collapse_rem     = 72.0f,
+                .menu_label       = "Main navigation",
+                .show_active_pill = true,
+            });
+            outside = IUI_BUTTON(&(iui_btn_t){ .label = "Outside Target", .variant = IUI_BTN_SURFACE });
+        }
+    }
+
+    /* 1. Wide (1280px = 91.4rem >= 72rem): inline tabs visible, hamburger hidden */
+    iui_layout_solve(ctx, win);
+    iui_node_t inline_ex = iui_a11y_find_focusable_by_label(ctx, win, "Examples", true);
+    iui_node_t trig_wide = iui_a11y_find_focusable_by_label(ctx, win, "Main navigation", true);
+    CHECK(!iui_node_is_null(inline_ex) && iui_node_is_visible(ctx, inline_ex),
+          "nav_menu(wide): inline 'Examples' tab is visible at 1280px");
+    CHECK(iui_node_is_null(trig_wide),
+          "nav_menu(wide): Hamburger trigger is hidden at 1280px");
+
+    /* Clicking inline tab updates active_sig and invokes on_select */
+    iui_rect_t er = iui_node_rect(ctx, inline_ex);
+    iui_input_pointer_down(ctx, win, er.x + er.w * 0.5f, er.y + er.h * 0.5f, 0u, 10u);
+    iui_input_pointer_up(ctx, win, er.x + er.w * 0.5f, er.y + er.h * 0.5f, 0u, 15u);
+    CHECK(iui_sig_get_i32(ctx, active) == 2 && g_nav_sel_calls == 1 && g_nav_sel_last == 2,
+          "nav_menu(wide): clicking inline tab sets active_sig=2 and calls on_select");
+
+    /* 2. Collapse via resize to 900px (64.3rem < 72rem): Hamburger appears, inline tabs hide */
+    iui_win_resize(ctx, win, 900.0f, 720.0f, 1.0f);
+    iui_layout_solve(ctx, win);
+    iui_node_t trig = iui_a11y_find_focusable_by_label(ctx, win, "Main navigation", true);
+    CHECK(!iui_node_is_null(trig) && iui_node_is_visible(ctx, trig) &&
+          iui_node_rect(ctx, trig).w >= 24.0f && iui_node_rect(ctx, trig).h >= 24.0f,
+          "nav_menu(collapsed): Hamburger trigger visible with >=24x24px hit target");
+    CHECK(!iui_node_is_visible(ctx, inline_ex),
+          "nav_menu(collapsed): inline tabs hidden below collapse_rem");
+
+    /* Open Hamburger menu via click, verify menuitem visible & active item focused, navigate Down + Enter -> Studio (3) */
+    iui_rect_t tr = iui_node_rect(ctx, trig);
+    iui_input_pointer_down(ctx, win, tr.x + tr.w * 0.5f, tr.y + tr.h * 0.5f, 0u, 20u);
+    iui_input_pointer_up(ctx, win, tr.x + tr.w * 0.5f, tr.y + tr.h * 0.5f, 0u, 25u);
+    iui_layout_solve(ctx, win);
+
+    iui_audit_report_t rep;
+    iui_audit_report_init(&rep, iui_alloc_default());
+    CHECK(iui_audit_window(ctx, win, &rep) && rep.count == 0u,
+          "nav_menu(open): open Hamburger popover passes full WCAG audit with 0 issues");
+    iui_audit_report_free(&rep);
+
+    iui_node_t mi_studio = iui_a11y_find_focusable_by_label(ctx, win, "Studio", true);
+    CHECK(!iui_node_is_null(mi_studio) && iui_node_is_visible(ctx, mi_studio),
+          "nav_menu(open): 'Studio' menuitem visible in frosted popover");
+
+    iui_input_key(ctx, win, IUI_KEY_DOWN,  0u, true, 30u); /* active=2 (Examples) -> 3 (Studio) */
+    CHECK(iui_node_eq(iui_focus_get(ctx), mi_studio),
+          "nav_menu(open): ArrowDown moves keyboard focus to 'Studio' menuitem");
+    iui_input_key(ctx, win, IUI_KEY_ENTER, 0u, true, 35u);
+    iui_layout_solve(ctx, win);
+    CHECK(iui_sig_get_i32(ctx, active) == 3 && g_nav_sel_calls == 2 && g_nav_sel_last == 3,
+          "nav_menu(open): Enter selects 'Studio' (active=3) and invokes on_select");
+    CHECK(!iui_node_is_visible(ctx, mi_studio) && iui_node_eq(iui_focus_get(ctx), trig),
+          "nav_menu(open): menu closes after selection and restores focus to Hamburger trigger");
+
+    /* 3. Re-open with Enter on trigger, Escape closes and restores focus */
+    iui_input_key(ctx, win, IUI_KEY_ENTER, 0u, true, 40u);
+    iui_layout_solve(ctx, win);
+    CHECK(iui_node_is_visible(ctx, mi_studio), "nav_menu(kb): Enter on trigger re-opens popover");
+    iui_input_key(ctx, win, IUI_KEY_ESCAPE, 0u, true, 45u);
+    iui_layout_solve(ctx, win);
+    CHECK(!iui_node_is_visible(ctx, mi_studio) && iui_node_eq(iui_focus_get(ctx), trig),
+          "nav_menu(kb): Escape closes popover and restores focus to Hamburger trigger");
+
+    /* 4. Click outside closes menu */
+    iui_input_key(ctx, win, IUI_KEY_SPACE, 0u, true, 50u);
+    iui_layout_solve(ctx, win);
+    CHECK(iui_node_is_visible(ctx, mi_studio), "nav_menu: Space opens popover");
+    iui_rect_t orr = iui_node_rect(ctx, outside);
+    iui_input_pointer_down(ctx, win, orr.x + orr.w * 0.5f, orr.y + orr.h * 0.5f, 0u, 55u);
+    iui_input_pointer_up(ctx, win, orr.x + orr.w * 0.5f, orr.y + orr.h * 0.5f, 0u, 60u);
+    iui_layout_solve(ctx, win);
+    CHECK(!iui_node_is_visible(ctx, mi_studio), "nav_menu: clicking outside dismisses popover");
+
+    /* 5. Widening while open auto-closes menu + subtree bp_scope collapses inside 1280px window */
+    iui_input_pointer_down(ctx, win, tr.x + tr.w * 0.5f, tr.y + tr.h * 0.5f, 0u, 65u);
+    iui_input_pointer_up(ctx, win, tr.x + tr.w * 0.5f, tr.y + tr.h * 0.5f, 0u, 70u);
+    iui_layout_solve(ctx, win);
+    CHECK(iui_node_is_visible(ctx, mi_studio), "nav_menu: popover opened before widen");
+    iui_win_resize(ctx, win, 1280.0f, 720.0f, 1.0f);
+    iui_layout_solve(ctx, win);
+    CHECK(!iui_node_is_visible(ctx, mi_studio) && iui_node_is_visible(ctx, inline_ex),
+          "nav_menu: widening past collapse_rem auto-closes menu and restores inline tabs");
+
+    iui_node_set_bp_scope_width(ctx, stage, 340.0f);
+    iui_layout_solve(ctx, win);
+    CHECK(!iui_node_is_visible(ctx, inline_ex) && iui_node_is_visible(ctx, trig),
+          "nav_menu(bp_scope): setting subtree preview width 340px collapses nav menu inside 1280px window");
+
+    iui_ctx_destroy(ctx);
+}
+
 int main(void) {
     test_doc_megabyte_and_lines();
     test_doc_editing_ime_clipboard_undo();
@@ -1784,6 +1920,7 @@ int main(void) {
     test_keyboard_wcag_and_overlay_focus_pass();
     test_shell_highlighter_and_shell_cmd();
     test_wcag_explore_fixes();
+    test_responsive_nav_menu();
 
     printf("test_m3_components: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;

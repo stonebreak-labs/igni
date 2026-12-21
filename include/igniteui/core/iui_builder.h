@@ -39,6 +39,9 @@ typedef struct {
     bool           flex_shrink_set; /* if true, honors flex_shrink even when 0.0f */
     float          flex_shrink;     /* 0 default preserves 1.0f unless no_shrink or flex_shrink_set */
     iui_cursor_t   cursor;
+    iui_bp_rule_t  show_from_bp;    /* IUI_FROM_BP(bp): visible when cur_bp >= bp */
+    iui_bp_rule_t  show_until_bp;   /* IUI_UNTIL_BP(bp): visible when cur_bp <= bp */
+    iui_bp_rule_t  stack_below_bp;  /* IUI_BELOW_BP(bp): switch ROW->COL when cur_bp < bp */
 } iui_box_layout_spec_t;
 
 typedef struct {
@@ -65,24 +68,29 @@ typedef struct {
 } iui_box_t;
 
 typedef struct {
-    iui_len_t   gap;
-    iui_edges_t pad;
-    iui_align_t align_x;
-    iui_align_t align_y;
-    iui_len_t   w;
-    iui_len_t   h;
-    bool        wrap;
-    bool        fill;
+    iui_len_t     gap;
+    iui_edges_t   pad;
+    iui_align_t   align_x;
+    iui_align_t   align_y;
+    iui_len_t     w;
+    iui_len_t     h;
+    bool          wrap;
+    bool          fill;
+    iui_bp_rule_t show_from_bp;
+    iui_bp_rule_t show_until_bp;
+    iui_bp_rule_t stack_below_bp;
 } iui_row_t;
 
 typedef struct {
-    iui_len_t   gap;
-    iui_edges_t pad;
-    iui_align_t align_x;
-    iui_align_t align_y;
-    iui_len_t   w;
-    iui_len_t   h;
-    bool        fill;
+    iui_len_t     gap;
+    iui_edges_t   pad;
+    iui_align_t   align_x;
+    iui_align_t   align_y;
+    iui_len_t     w;
+    iui_len_t     h;
+    bool          fill;
+    iui_bp_rule_t show_from_bp;
+    iui_bp_rule_t show_until_bp;
 } iui_col_t;
 
 typedef struct {
@@ -128,6 +136,8 @@ typedef struct {
     bool                fixed_box;  /* paint-only text updates when new text fits existing box (0 layout!) */
     iui_text_overflow_t overflow;
     iui_sig_t           fg_sig; /* optional reactive rgba signal -> paint-only (0 layout!) */
+    iui_bp_rule_t       show_from_bp;
+    iui_bp_rule_t       show_until_bp;
 } iui_text_t;
 
 typedef enum {
@@ -151,6 +161,8 @@ typedef struct {
     iui_sig_t         tone_sig;     /* optional reactive i32 (iui_tone_t) signal -> paint-only! */
     iui_ev_fn         on_click;
     void             *ud;
+    iui_bp_rule_t     show_from_bp;
+    iui_bp_rule_t     show_until_bp;
 } iui_btn_t;
 
 typedef struct {
@@ -165,6 +177,8 @@ typedef struct {
     float           size_rem;
     iui_color_tok_t fg_tok;
     iui_rgba_t      fg_color;
+    iui_bp_rule_t   show_from_bp;
+    iui_bp_rule_t   show_until_bp;
 } iui_icon_spec_t;
 
 typedef struct {

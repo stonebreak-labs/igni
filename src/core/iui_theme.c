@@ -353,9 +353,12 @@ static void iui_theme_apply_now(iui_ctx_t *ctx, iui_theme_preset_t preset, float
 
     if (!iui_sig_is_null(ctx->theme_ver_sig)) {
         IUI_BATCH(ctx) {
+            if (rem_changed) iui_win_sync_breakpoints(ctx);
             iui_sig_set_bool(ctx, ctx->theme_dark_sig, ctx->theme.is_dark);
             iui_sig_set_i32(ctx, ctx->theme_ver_sig, iui_sig_get_i32(ctx, ctx->theme_ver_sig) + 1);
         }
+    } else if (rem_changed) {
+        iui_win_sync_breakpoints(ctx);
     }
 }
 

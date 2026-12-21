@@ -238,6 +238,15 @@ typedef enum {
     IUI_BP_XL       /* >= 64rem (wide / maximized tile) */
 } iui_bp_t;
 
+/* Declarative breakpoint rule encoding (0 = unset/any; 1..5 = 1 + IUI_BP_XS..IUI_BP_XL).
+ * Zero-initialized designated initializers always mean "always visible, never stack". */
+typedef uint8_t iui_bp_rule_t;
+
+#define IUI_BP_ANY       ((iui_bp_rule_t)0u)
+#define IUI_FROM_BP(bp)  ((iui_bp_rule_t)((uint32_t)(bp) + 1u)) /* visible when cur_bp >= bp */
+#define IUI_UNTIL_BP(bp) ((iui_bp_rule_t)((uint32_t)(bp) + 1u)) /* visible when cur_bp <= bp */
+#define IUI_BELOW_BP(bp) ((iui_bp_rule_t)((uint32_t)(bp) + 1u)) /* stack ROW->COL when cur_bp < bp */
+
 /* ==================== Semantic Design-System Enums ==================== */
 
 typedef enum {

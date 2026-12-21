@@ -26,7 +26,7 @@ typedef struct {
     const char *summary;
 } schema_comp_t;
 
-static const schema_comp_t k_catalog[36] = {
+static const schema_comp_t k_catalog[37] = {
     { "Button",            "IUI_BUTTON",              "Controls",     "buttons",      "button",      "6 semantic variants with WCAG auto-ink, reactive label_sig/tone_sig/disabled_sig & tactile states" },
     { "Icon Button",       "IUI_ICON_BUTTON",         "Controls",     "buttons",      "button",      "Square icon action enforcing WCAG 2.5.8 target sizing and mandatory a11y_label" },
     { "Badge",             "IUI_BADGE",               "Controls",     "buttons",      "text",        "Semantic tone pill supporting static text or reactive label_sig/tone_sig bindings" },
@@ -43,6 +43,7 @@ static const schema_comp_t k_catalog[36] = {
     { "Code Editor",       "IUI_CODE_EDITOR",         "Text & Code",  "text-inputs",  "textbox",     "Virtualized multiline syntax-highlighted editor (C11/JSON/pluggable) with undo/redo" },
     { "Code Block",        "IUI_CODE_BLOCK",          "Text & Code",  "text-inputs",  "region",      "Drag-selectable copyable syntax-highlighted code block with WCAG AA+ tokens" },
     { "Shell Command",     "IUI_SHELL_CMD",           "Text & Code",  "text-inputs",  "region",      "Compact terminal strip with shell syntax highlighting, horizontal scroll & one-click copy" },
+    { "Responsive Nav Menu","IUI_NAV_MENU",           "Layout & Nav", "layout-nav",   "menu",        "Single-row inline nav bar that swaps cleanly to an accessible Hamburger popover below collapse_rem or breakpoint" },
     { "Tabs",              "IUI_TABS",                "Layout & Nav", "layout-nav",   "tablist",     "ARIA tab bar driving IUI_SWITCH scopes cleanly on selection" },
     { "Breadcrumbs",       "IUI_BREADCRUMBS",         "Layout & Nav", "layout-nav",   "region",      "Interactive hierarchical path strip with click callbacks per segment" },
     { "Accordion",         "IUI_ACCORDION",           "Layout & Nav", "layout-nav",   "region",      "Collapsible disclosure panel with scope-owned body disposal" },
@@ -159,6 +160,7 @@ static const char *const k_full_head_parts[] = {
     "    \"positioning\": [\"IUI_POS_RELATIVE\", \"IUI_POS_ABSOLUTE\", \"IUI_POS_ANCHORED\"],\n"
     "    \"units\": [\"iui_rem\", \"iui_px\", \"iui_pct\", \"iui_fr\", \"iui_grow\", \"iui_fit\", \"iui_minmax\"],\n"
     "    \"breakpoints_rem\": {\"XS\": \"<24\", \"SM\": \"24..34\", \"MD\": \"34..48\", \"LG\": \"48..64\", \"XL\": \">=64\"},\n"
+    "    \"breakpoint_rules\": [\"show_from_bp\", \"show_until_bp\", \"stack_below_bp\", \"IUI_FROM_BP\", \"IUI_UNTIL_BP\", \"IUI_BELOW_BP\", \"iui_win_bp_signal\", \"iui_win_width_rem\", \"iui_node_set_bp_scope_width\"],\n"
     "    \"scroll\": \"144Hz smooth damped zero-layout scroll + auto_gutter pill scrollbars + 220ms anti-hijack latch\"\n"
     "  },\n"
     "  \"typography_rendering\": {\n"
@@ -179,10 +181,10 @@ static const char *const k_full_head_parts[] = {
     "    {\"id\": \"IUI_PRESET_ALABASTER_LIGHT\", \"name\": \"Alabaster Light\", \"mode\": \"light\", \"base\": \"#f6f6f8\", \"card\": \"#ffffff\", \"accent\": \"#b93810\", \"description\": \"Pure daylight porcelain surfaces with deep Ember accent\"},\n"
     "    {\"id\": \"IUI_PRESET_WARM_PAPER\", \"name\": \"Warm Paper\", \"mode\": \"light\", \"base\": \"#f5f2eb\", \"card\": \"#fffdf9\", \"accent\": \"#b43e14\", \"description\": \"Editorial warm ivory surfaces with terracotta ink\"}\n"
     "  ],\n"
-    "  \"component_count\": 36,\n"
+    "  \"component_count\": 37,\n"
     "  \"components\": {\n"
     "    \"containers\": [\"IUI_BOX\", \"IUI_ROW\", \"IUI_COL\", \"IUI_GRID\", \"IUI_SCROLL\", \"IUI_CARD\", \"IUI_ACCORDION\", \"IUI_SPLIT_PANE\"],\n"
-    "    \"controls\": [\"IUI_BUTTON\", \"IUI_ICON_BUTTON\", \"IUI_BADGE\", \"IUI_CHIP_FLOW\", \"IUI_CHECKBOX\", \"IUI_TOGGLE_SWITCH\", \"IUI_RADIO_GROUP\", \"IUI_SLIDER\", \"IUI_SLIDER_V\", \"IUI_TABS\", \"IUI_SEGMENTED\", \"IUI_SELECT\", \"IUI_PROGRESS_BAR\", \"IUI_PROGRESS_RING\", \"IUI_BREADCRUMBS\"],\n"
+    "    \"controls\": [\"IUI_BUTTON\", \"IUI_ICON_BUTTON\", \"IUI_BADGE\", \"IUI_CHIP_FLOW\", \"IUI_CHECKBOX\", \"IUI_TOGGLE_SWITCH\", \"IUI_RADIO_GROUP\", \"IUI_SLIDER\", \"IUI_SLIDER_V\", \"IUI_NAV_MENU\", \"IUI_TABS\", \"IUI_SEGMENTED\", \"IUI_SELECT\", \"IUI_PROGRESS_BAR\", \"IUI_PROGRESS_RING\", \"IUI_BREADCRUMBS\"],\n"
     "    \"text\": [\"IUI_TEXTFIELD\", \"IUI_CODE_EDITOR\", \"IUI_CODE_BLOCK\", \"IUI_SHELL_CMD\"],\n"
     "    \"data\": [\"IUI_KV_ROW\", \"IUI_TABLE\", \"IUI_SPARKLINE\", \"IUI_VLIST\", \"IUI_TREE\", \"IUI_DND_LIST\"],\n"
     "    \"overlays_nav\": [\"IUI_MODAL\", \"IUI_DRAWER\", \"IUI_POPOVER\", \"iui_win_menu\", \"iui_win_tooltips\", \"iui_win_toasts\", \"iui_win_palette\", \"iui_win_hints\", \"iui_win_inspector\"]\n"
@@ -303,9 +305,9 @@ int main(int argc, char **argv) {
         return 0;
     }
     if (comp_q) {
-        int matches[36];
+        int matches[37];
         int nm = 0;
-        for (int i = 0; i < 36; i++) {
+        for (int i = 0; i < 37; i++) {
             if (str_icontains(k_catalog[i].name, comp_q) ||
                 str_icontains(k_catalog[i].wiki_slug, comp_q) ||
                 str_icontains(k_catalog[i].macro, comp_q) ||
@@ -330,8 +332,8 @@ int main(int argc, char **argv) {
     for (size_t i = 0u; i < nh; i++) {
         emit_text(k_full_head_parts[i], compact);
     }
-    for (int i = 0; i < 36; i++) {
-        emit_comp_item(&k_catalog[i], (i + 1 < 36), compact);
+    for (int i = 0; i < 37; i++) {
+        emit_comp_item(&k_catalog[i], (i + 1 < 37), compact);
     }
     emit_text(k_full_tail, compact);
     if (compact) putchar('\n');

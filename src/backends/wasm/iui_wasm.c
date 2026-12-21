@@ -512,8 +512,7 @@ static void wasm_walk_a11y_node(iui_node_t node, uint32_t sem_parent_raw,
                                 bool skip_text, uint32_t depth, iui_str_buf_t *lbl_buf) {
     if (!g_ctx || iui_node_is_null(node) || depth >= 64u) return;
 
-    const iui_layout_in_t *li = iui_node_get_layout(g_ctx, node);
-    if (!li || li->display == IUI_DISPLAY_NONE) return;
+    if (!iui_node_is_visible(g_ctx, node)) return;
     const iui_style_t *st = iui_node_get_style(g_ctx, node);
     if (st && st->opacity <= 0.01f) return;
 

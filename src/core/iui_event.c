@@ -218,7 +218,7 @@ static bool iui_hit_test_rec(const iui_ctx_t *ctx, uint32_t idx, iui_vec2_t pt,
                              iui_node_t exclude_subtree, iui_node_t *out_hit,
                              iui_vec2_t *out_local) {
     const iui_nodes_soa_t *n = &ctx->nodes;
-    if (!n->alive[idx] || n->layout_hot[idx].display == (uint8_t)IUI_DISPLAY_NONE) return false;
+    if (!n->alive[idx] || iui_node_is_display_hidden(ctx, idx)) return false;
     iui_node_t h = iui_node_from_idx(ctx, idx);
     if (!iui_node_is_null(exclude_subtree) && iui_node_eq(h, exclude_subtree)) return false;
 
@@ -1558,7 +1558,7 @@ bool iui_node_is_effectively_visible(const iui_ctx_t *ctx, iui_node_t node) {
     while (!iui_node_is_null(cur)) {
         uint32_t idx = 0u;
         if (!iui_node_resolve(ctx, cur, &idx)) return false;
-        if (ctx->nodes.layout_hot[idx].display == (uint8_t)IUI_DISPLAY_NONE) return false;
+        if (iui_node_is_display_hidden(ctx, idx)) return false;
         if ((iui_node_a11y_states(ctx, idx) & IUI_A11Y_STATE_HIDDEN) != 0u) return false;
         if (ctx->nodes.style_hot[idx].opacity <= 0.001f) return false;
         cur = iui_node_parent(ctx, cur);
@@ -1640,7 +1640,7 @@ static void iui_collect_focusables_rec(const iui_ctx_t *ctx, uint32_t idx,
                                        bool respect_roving, bool require_bounds,
                                        iui_node_t **list, uint32_t *count, uint32_t *cap) {
     const iui_nodes_soa_t *n = &ctx->nodes;
-    if (!n->alive[idx] || n->layout_hot[idx].display == (uint8_t)IUI_DISPLAY_NONE) return;
+    if (!n->alive[idx] || iui_node_is_display_hidden(ctx, idx)) return;
     uint32_t st = iui_node_a11y_states(ctx, idx);
     if (st & IUI_A11Y_STATE_HIDDEN) return;
     if (n->style_hot[idx].opacity <= 0.001f) return;
@@ -1713,7 +1713,7 @@ typedef struct {
 
 static void iui_anchor_walk_rec(const iui_ctx_t *ctx, uint32_t idx, iui_anchor_walk_t *w) {
     const iui_nodes_soa_t *n = &ctx->nodes;
-    if (!n->alive[idx] || n->layout_hot[idx].display == (uint8_t)IUI_DISPLAY_NONE) return;
+    if (!n->alive[idx] || iui_node_is_display_hidden(ctx, idx)) return;
     uint32_t st = iui_node_a11y_states(ctx, idx);
     if (st & IUI_A11Y_STATE_HIDDEN) return;
     if (n->style_hot[idx].opacity <= 0.001f) return;

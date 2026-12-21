@@ -163,6 +163,11 @@ typedef struct {
     bool           scroll_y;
     bool           clip_overflow;
     bool           auto_gutter; /* auto-reserve right/bottom gutter when overflowing */
+
+    /* Declarative Responsive Breakpoints (0 = unset/any; use IUI_FROM_BP / IUI_UNTIL_BP / IUI_BELOW_BP) */
+    iui_bp_rule_t  show_from_bp;
+    iui_bp_rule_t  show_until_bp;
+    iui_bp_rule_t  stack_below_bp;
 } iui_layout_in_t;
 
 typedef struct {
@@ -291,6 +296,15 @@ iui_node_t iui_win_root(const iui_ctx_t *ctx, iui_win_t win);
 void       iui_win_size(const iui_ctx_t *ctx, iui_win_t win, float *out_w, float *out_h);
 float      iui_win_dpi_scale(const iui_ctx_t *ctx, iui_win_t win);
 iui_sig_t  iui_win_size_signal(const iui_ctx_t *ctx, iui_win_t win);
+iui_sig_t  iui_win_bp_signal(const iui_ctx_t *ctx, iui_win_t win);
+float      iui_win_width_rem(const iui_ctx_t *ctx, iui_win_t win);
+
+/* Subtree breakpoint scoping & visibility queries (supports preview frames like Workbench/Studio) */
+void       iui_node_set_bp_scope_width(iui_ctx_t *ctx, iui_node_t node, float width_px);
+float      iui_node_bp_width_px(const iui_ctx_t *ctx, iui_node_t node);
+float      iui_node_bp_width_rem(const iui_ctx_t *ctx, iui_node_t node);
+iui_bp_t   iui_node_breakpoint(const iui_ctx_t *ctx, iui_node_t node);
+bool       iui_node_is_visible(const iui_ctx_t *ctx, iui_node_t node);
 
 /* ==================== Retained Node CRUD & Tree Operations ==================== */
 

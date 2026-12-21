@@ -479,7 +479,7 @@ static void wb_sync_viewport_effect(iui_ctx_t *ctx, void *ud) {
         }
     }
 
-    static const float k_bp_w[5] = { 0.0f, 360.0f, 480.0f, 760.0f, 1120.0f };
+    static const float k_bp_rem[5] = { 0.0f, 22.0f, 31.0f, 45.0f, 60.0f };
 
     if (iui_node_is_alive(ctx, wb->stage_wrap)) {
         iui_layout_in_t wli = *iui_node_get_layout(ctx, wb->stage_wrap);
@@ -491,11 +491,12 @@ static void wb_sync_viewport_effect(iui_ctx_t *ctx, void *ud) {
         iui_layout_in_t sli = *iui_node_get_layout(ctx, wb->stage_node);
         sli.dir           = IUI_DIR_COL;
         sli.width         = iui_pct(100.0f);
-        sli.max_w         = (bp > 0) ? iui_px(k_bp_w[bp]) /* iui-lint-ok: viewport preview preset */ : iui_auto();
+        sli.max_w         = (bp > 0) ? iui_rem(k_bp_rem[bp]) : iui_auto();
         sli.height        = iui_grow(1.0f);
         sli.flex_grow     = 1.0f;
         sli.clip_overflow = true;
         iui_node_set_layout(ctx, wb->stage_node, &sli);
+        iui_node_set_bp_scope_width(ctx, wb->stage_node, (bp > 0) ? (k_bp_rem[bp] * rem_px) : 0.0f);
 
         iui_style_t sst = *iui_node_get_style(ctx, wb->stage_node);
         sst.bg_kind = IUI_BG_SOLID;

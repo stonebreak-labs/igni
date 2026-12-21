@@ -81,10 +81,13 @@ iui_node_t iui_build_box(iui_ctx_t *ctx, const iui_box_t *spec) {
     li.max_w = spec->layout.max_w;
     li.min_h = spec->layout.min_h;
     li.max_h = spec->layout.max_h;
-    li.scroll_x      = spec->layout.scroll_x;
-    li.scroll_y      = spec->layout.scroll_y;
-    li.clip_overflow = spec->layout.clip_overflow;
-    li.auto_gutter   = spec->layout.auto_gutter;
+    li.scroll_x       = spec->layout.scroll_x;
+    li.scroll_y       = spec->layout.scroll_y;
+    li.clip_overflow  = spec->layout.clip_overflow;
+    li.auto_gutter    = spec->layout.auto_gutter;
+    li.show_from_bp   = spec->layout.show_from_bp;
+    li.show_until_bp  = spec->layout.show_until_bp;
+    li.stack_below_bp = spec->layout.stack_below_bp;
     if (spec->layout.no_shrink) {
         li.flex_shrink = 0.0f;
     } else if (spec->layout.flex_shrink_set || spec->layout.flex_shrink > 0.0f) {
@@ -137,6 +140,9 @@ iui_node_t iui_build_row(iui_ctx_t *ctx, const iui_row_t *spec) {
         if (spec->fill) { li.width = iui_grow(1.0f); li.flex_grow = 1.0f; }
         if (spec->w.unit != IUI_LEN_AUTO) li.width  = spec->w;
         if (spec->h.unit != IUI_LEN_AUTO) li.height = spec->h;
+        li.show_from_bp   = spec->show_from_bp;
+        li.show_until_bp  = spec->show_until_bp;
+        li.stack_below_bp = spec->stack_below_bp;
     }
     iui_node_set_layout(ctx, node, &li);
     return node;
@@ -155,6 +161,8 @@ iui_node_t iui_build_col(iui_ctx_t *ctx, const iui_col_t *spec) {
         if (spec->fill) { li.width = iui_grow(1.0f); li.height = iui_grow(1.0f); li.flex_grow = 1.0f; }
         if (spec->w.unit != IUI_LEN_AUTO) li.width  = spec->w;
         if (spec->h.unit != IUI_LEN_AUTO) li.height = spec->h;
+        li.show_from_bp  = spec->show_from_bp;
+        li.show_until_bp = spec->show_until_bp;
     }
     iui_node_set_layout(ctx, node, &li);
     return node;
@@ -280,6 +288,10 @@ iui_node_t iui_build_text(iui_ctx_t *ctx, const char *str, const iui_text_t *spe
             if (c) c->monospace = true;
         }
         if (spec && spec->no_shrink) ctx->nodes.layout_hot[idx].flex_shrink = 0.0f;
+        if (spec && (spec->show_from_bp || spec->show_until_bp)) {
+            ctx->nodes.layout_hot[idx].show_from_bp  = spec->show_from_bp;
+            ctx->nodes.layout_hot[idx].show_until_bp = spec->show_until_bp;
+        }
     }
     if (spec && spec->non_selectable) {
         iui_node_set_text_selectable(ctx, node, false);
@@ -434,6 +446,10 @@ iui_node_t iui_build_button(iui_ctx_t *ctx, const iui_btn_t *spec) {
     li.pad         = iui_pad_xy_rem(0.90f, 0.45f);
     li.min_w       = iui_rem(2.35f);
     li.min_h       = iui_rem(2.35f); /* WCAG 2.5.8 >= 24px target size */
+    if (spec) {
+        li.show_from_bp  = spec->show_from_bp;
+        li.show_until_bp = spec->show_until_bp;
+    }
     iui_node_set_layout(ctx, node, &li);
 
     iui_style_t st = iui_style_default();
@@ -798,6 +814,13 @@ iui_node_t iui_build_icon(iui_ctx_t *ctx, iui_icon_t icon, const iui_icon_spec_t
                         ? spec->fg_tok : IUI_TOK_FG_PRIMARY;
     iui_rgba_t col = spec ? spec->fg_color : iui_rgba(0, 0, 0, 0);
     iui_node_set_icon(ctx, node, icon, sz, tok, col);
+    if (spec && (spec->show_from_bp || spec->show_until_bp)) {
+        uint32_t idx = 0u;
+        if (iui_node_resolve(ctx, node, &idx)) {
+            ctx->nodes.layout_hot[idx].show_from_bp  = spec->show_from_bp;
+            ctx->nodes.layout_hot[idx].show_until_bp = spec->show_until_bp;
+        }
+    }
     uint32_t iidx = 0u;
     if (iui_node_resolve(ctx, node, &iidx)) ctx->nodes.layout_hot[iidx].flex_shrink = 0.0f;
     return node;
