@@ -1001,6 +1001,48 @@ static void test_m11c_playwright_ctl_and_live_workbench(void) {
         proc_free(&r);
     }
 
+    /* 4b. Workbench Inspector UX: crosshair cursor, ignore_root toolbar, non-blocking pin, live hover while pinned, Ctrl+Shift+I & Esc sync */
+    {
+        char *av[] = {
+            "./bin/igni", "ctl", "run",
+            "--bin", "./bin/igni", "--subcmd", "workbench",
+            "--size", "1280x760",
+            "--cmd",
+            "click-label \"Inspector\"; "
+            "assert-visible \"Inspecting\"; "
+            "assert-cursor \"Inspecting\" pointer; "
+            "assert-cursor \"Benchmarks\" crosshair; "
+            "click-label \"Benchmarks\"; "
+            "state; "
+            "route; "
+            "assert-cursor \"Explore Examples\" crosshair; "
+            "assert-audit; "
+            "assert-cursor \"Inspecting\" pointer; "
+            "click-label \"Inspecting\"; "
+            "assert-visible --exact \"Inspector\"; "
+            "inspect; "
+            "assert-cursor \"Benchmarks\" pointer; "
+            "key Ctrl+Shift+i; "
+            "assert-visible \"Inspecting\"; "
+            "key Escape; "
+            "assert-visible --exact \"Inspector\"",
+            "--", "--module", "./build/flagship_site_mod.so",
+            NULL
+        };
+        proc_res_t r = run_exec(av);
+        CHECK(r.rc == 0 && r.out &&
+              strstr(r.out, "\"failures\":0") != NULL &&
+              strstr(r.out, "\"pinned\":{\"node\":") != NULL &&
+              strstr(r.out, "\"label\":\"Benchmarks\"}") != NULL &&
+              strstr(r.out, "\"route\":\"#/\"") != NULL &&
+              strstr(r.out, "\"enabled\":false,\"pinned\":false") != NULL,
+              "workbench_inspector_ux: crosshair cursor, toolbar ignore_root, non-blocking pin, live hover, and Ctrl+Shift+I/Esc reactive sync");
+        if (r.rc != 0 || !r.out || !strstr(r.out, "\"enabled\":false,\"pinned\":false")) {
+            fprintf(stderr, "workbench inspector ux output:\n%s\n", r.out ? r.out : "(null)");
+        }
+        proc_free(&r);
+    }
+
     /* 5. focus-label prefers interactive focusable nodes over non-focusable text children, and focus synthesizes labels */
     {
         char *av[] = {

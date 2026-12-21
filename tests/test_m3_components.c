@@ -2319,6 +2319,250 @@ static void test_portal_root_overlay_containment(void) {
     iui_ctx_destroy(ctx);
 }
 
+/* ==================== 17. DevTools Element Inspector UX (Crosshair, Dual Highlight, Ignore Root, Non-Blocking Pin) ==================== */
+
+typedef struct {
+    int  toolbar_clicks;
+    int  app_btn_clicks;
+    int  enabled_changes;
+    bool last_enabled;
+    iui_inspector_t *insp;
+} insp_ux_test_t;
+
+static void insp_ux_on_toolbar(iui_ev_t *ev, void *ud) {
+    (void)ev;
+    insp_ux_test_t *st = (insp_ux_test_t *)ud;
+    st->toolbar_clicks++;
+    if (st->insp) iui_inspector_toggle(st->insp);
+}
+
+static void insp_ux_on_app_btn(iui_ev_t *ev, void *ud) {
+    (void)ev;
+    insp_ux_test_t *st = (insp_ux_test_t *)ud;
+    st->app_btn_clicks++;
+}
+
+static void insp_ux_enabled_eff(iui_ctx_t *ctx, void *ud) {
+    insp_ux_test_t *st = (insp_ux_test_t *)ud;
+    st->last_enabled = iui_sig_get_bool(ctx, iui_inspector_enabled_signal(st->insp));
+    st->enabled_changes++;
+}
+
+static void test_inspector_devtools_ux(void) {
+    iui_ctx_t *ctx = iui_ctx_create();
+    iui_win_t  win = iui_win_create(ctx, "Inspector UX", 1000.0f, 700.0f, 1.0f);
+    iui_node_t root = iui_win_root(ctx, win);
+
+    insp_ux_test_t st;
+    memset(&st, 0, sizeof(st));
+
+    iui_node_t toolbar = IUI_NODE_NULL;
+    iui_node_t tb_insp = IUI_NODE_NULL;
+    iui_node_t btn_a   = IUI_NODE_NULL;
+    iui_node_t btn_b   = IUI_NODE_NULL;
+    iui_node_t prose   = IUI_NODE_NULL;
+
+    IUI_MOUNT(ctx, root) {
+        IUI_BOX(&(iui_box_t){
+            .layout = { .fill = true, .dir = IUI_DIR_COL, .gap = iui_rem(0.75f) },
+            .style  = { .bg_tok = IUI_TOK_SURFACE_BASE },
+        }) {
+            IUI_BOX(&(iui_box_t){
+                .layout = { .dir = IUI_DIR_ROW, .gap = iui_rem(0.5f), .pad = iui_pad_xy_rem(0.75f, 0.45f), .w = iui_pct(100.0f) },
+                .style  = { .bg_tok = IUI_TOK_SURFACE_CARD },
+                .role   = IUI_A11Y_ROLE_TOOLBAR, .a11y_label = "Host toolbar",
+            }) {
+                toolbar = iui_builder_parent(ctx);
+                tb_insp = IUI_BUTTON(&(iui_btn_t){
+                    .label = "Inspector", .variant = IUI_BTN_SURFACE,
+                    .on_click = insp_ux_on_toolbar, .ud = &st,
+                });
+            }
+
+            IUI_BOX(&(iui_box_t){
+                .layout = { .dir = IUI_DIR_COL, .gap = iui_rem(0.75f), .pad = iui_pad_rem(1.0f), .fill = true },
+                .style  = { .bg_tok = IUI_TOK_SURFACE_BASE },
+            }) {
+                IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.75f) }) {
+                    btn_a = IUI_BUTTON(&(iui_btn_t){
+                        .label = "Benchmarks", .variant = IUI_BTN_SOLID,
+                        .on_click = insp_ux_on_app_btn, .ud = &st,
+                    });
+                    btn_b = IUI_BUTTON(&(iui_btn_t){
+                        .label = "Studio", .variant = IUI_BTN_SURFACE,
+                        .on_click = insp_ux_on_app_btn, .ud = &st,
+                    });
+                }
+                prose = IUI_TEXT("Readable documentation paragraph for inspector testing.", &(iui_text_t){
+                    .role = IUI_TYPE_BODY, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true,
+                });
+            }
+        }
+    }
+
+    iui_inspector_t *insp = iui_win_inspector(ctx, win);
+    st.insp = insp;
+    iui_inspector_set_ignore_root(insp, toolbar);
+    (void)iui_effect_create(ctx, insp_ux_enabled_eff, &st);
+    CHECK(st.enabled_changes == 1 && !st.last_enabled, "inspector_ux: enabled_signal starts false");
+
+    iui_layout_solve(ctx, win);
+
+    /* Locate overlay children: pin_box -> hl_box -> hover_tag -> hud_card */
+    iui_node_t overlay = iui_node_last_child(ctx, root);
+    iui_node_t pin_box = iui_node_first_child(ctx, overlay);
+    iui_node_t hl_box  = iui_node_next_sibling(ctx, pin_box);
+    iui_node_t htag    = iui_node_next_sibling(ctx, hl_box);
+    iui_node_t htag_tx = iui_node_first_child(ctx, htag);
+    CHECK(!iui_node_is_null(pin_box) && !iui_node_is_null(hl_box) &&
+          !iui_node_is_null(htag) && !iui_node_is_null(htag_tx),
+          "inspector_ux: overlay retains pin_box, hl_box, hover_tag, and hover_tag_txt");
+
+    iui_rect_t r_tb = iui_node_rect(ctx, tb_insp);
+    iui_rect_t r_a  = iui_node_rect(ctx, btn_a);
+    iui_rect_t r_b  = iui_node_rect(ctx, btn_b);
+    iui_rect_t r_p  = iui_node_rect(ctx, prose);
+
+    /* 1. Normal cursors before enabling Inspector */
+    iui_input_pointer_move(ctx, win, r_a.x + r_a.w * 0.5f, r_a.y + r_a.h * 0.5f, 10u);
+    CHECK(iui_effective_cursor(ctx) == IUI_CURSOR_POINTER, "inspector_ux: button cursor is pointer when disabled");
+    CHECK(strcmp(iui_cursor_name(IUI_CURSOR_CROSSHAIR), "crosshair") == 0, "inspector_ux: crosshair cursor name");
+
+    /* 2. Enable via toolbar click (inside ignore_root): toolbar button fires & does NOT pin itself */
+    iui_input_pointer_move(ctx, win, r_tb.x + r_tb.w * 0.5f, r_tb.y + r_tb.h * 0.5f, 20u);
+    iui_input_pointer_down(ctx, win, r_tb.x + r_tb.w * 0.5f, r_tb.y + r_tb.h * 0.5f, 0u, 25u);
+    iui_input_pointer_up(ctx, win, r_tb.x + r_tb.w * 0.5f, r_tb.y + r_tb.h * 0.5f, 0u, 30u);
+    iui_layout_solve(ctx, win);
+    CHECK(iui_inspector_is_enabled(insp) && st.toolbar_clicks == 1 && st.last_enabled,
+          "inspector_ux: toolbar button click enables Inspector and updates enabled_signal");
+    CHECK(iui_node_is_null(iui_inspector_pinned(insp)) && iui_node_is_null(iui_inspector_hovered(insp)),
+          "inspector_ux: toolbar button is ignored and never pinned or hovered");
+    CHECK(iui_effective_cursor(ctx) == IUI_CURSOR_POINTER,
+          "inspector_ux: cursor over ignored toolbar button remains pointer");
+
+    /* 3. Move over Benchmarks button: crosshair cursor + live hl_box + hover_tag */
+    iui_input_pointer_move(ctx, win, r_a.x + r_a.w * 0.5f, r_a.y + r_a.h * 0.5f, 40u);
+    iui_layout_solve(ctx, win);
+    CHECK(iui_effective_cursor(ctx) == IUI_CURSOR_CROSSHAIR,
+          "inspector_ux: cursor over inspectable button switches to crosshair");
+    CHECK(iui_node_get_layout(ctx, hl_box)->display != IUI_DISPLAY_NONE &&
+          iui_node_get_layout(ctx, htag)->display != IUI_DISPLAY_NONE,
+          "inspector_ux: hovering inspectable node shows hl_box and floating hover_tag");
+    const char *tag_a = iui_node_get_text(ctx, htag_tx);
+    CHECK(tag_a && strstr(tag_a, "Benchmarks") != NULL,
+          "inspector_ux: floating hover_tag shows Benchmarks label & dimensions");
+    iui_rect_t hl_rect_a = iui_node_rect(ctx, hl_box);
+
+    /* 4. Click Benchmarks button: pins it, blocks on_click, shows pin_box */
+    iui_node_t focus_before = iui_focus_get(ctx);
+    iui_input_pointer_down(ctx, win, r_a.x + r_a.w * 0.5f, r_a.y + r_a.h * 0.5f, 0u, 50u);
+    iui_input_pointer_up(ctx, win, r_a.x + r_a.w * 0.5f, r_a.y + r_a.h * 0.5f, 0u, 55u);
+    iui_layout_solve(ctx, win);
+    CHECK(st.app_btn_clicks == 0, "inspector_ux: clicking inspectable button blocks underlying on_click");
+    CHECK(iui_node_eq(iui_focus_get(ctx), focus_before), "inspector_ux: clicking inspectable button does not steal focus");
+    iui_node_t pinned_a = iui_inspector_pinned(insp);
+    CHECK(!iui_node_is_null(pinned_a) && iui_node_get_layout(ctx, pin_box)->display != IUI_DISPLAY_NONE,
+          "inspector_ux: clicking Benchmarks pins it and reveals amber pin_box");
+
+    /* 5. Move to Studio button WHILE Benchmarks is pinned: hl_box & hover_tag STILL move live! */
+    iui_input_pointer_move(ctx, win, r_b.x + r_b.w * 0.5f, r_b.y + r_b.h * 0.5f, 65u);
+    iui_layout_solve(ctx, win);
+    CHECK(iui_node_eq(iui_inspector_pinned(insp), pinned_a),
+          "inspector_ux: moving mouse preserves pinned Benchmarks node");
+    CHECK(iui_node_get_layout(ctx, pin_box)->display != IUI_DISPLAY_NONE &&
+          iui_node_get_layout(ctx, hl_box)->display != IUI_DISPLAY_NONE,
+          "inspector_ux: BOTH amber pin_box and live cyan hl_box are visible simultaneously");
+    iui_rect_t hl_rect_b = iui_node_rect(ctx, hl_box);
+    CHECK(fabsf(hl_rect_b.x - hl_rect_a.x) > 20.0f,
+          "inspector_ux: hl_box moved live from Benchmarks to Studio while Benchmarks stayed pinned");
+    const char *tag_b = iui_node_get_text(ctx, htag_tx);
+    CHECK(tag_b && strstr(tag_b, "Studio") != NULL,
+          "inspector_ux: floating hover_tag updated live to Studio");
+
+    /* 5b. Audit with BOTH pin_box + hl_box + hover_tag + hud_card active must report 0 issues */
+    {
+        iui_audit_report_t rep;
+        iui_audit_report_init(&rep, iui_alloc_default());
+        (void)iui_audit_window(ctx, win, &rep);
+        CHECK(rep.count == 0u, "inspector_ux: dual pin_box + hl_box + hover_tag passes iui_audit_window with 0 issues");
+        iui_audit_report_free(&rep);
+    }
+
+    /* 6. Clicking selectable prose in Inspector mode pins it without starting text selection */
+    iui_input_pointer_move(ctx, win, r_p.x + 20.0f, r_p.y + r_p.h * 0.5f, 75u);
+    CHECK(iui_effective_cursor(ctx) == IUI_CURSOR_CROSSHAIR,
+          "inspector_ux: cursor over selectable prose is crosshair while inspecting");
+    iui_input_pointer_down(ctx, win, r_p.x + 20.0f, r_p.y + r_p.h * 0.5f, 0u, 80u);
+    iui_input_pointer_move(ctx, win, r_p.x + 120.0f, r_p.y + r_p.h * 0.5f, 85u);
+    iui_input_pointer_up(ctx, win, r_p.x + 120.0f, r_p.y + r_p.h * 0.5f, 0u, 90u);
+    uint32_t s0 = 99u, s1 = 99u;
+    iui_node_get_text_selection(ctx, prose, &s0, &s1);
+    CHECK(s0 == s1, "inspector_ux: click-drag on selectable prose does NOT select text while inspecting");
+    CHECK(iui_node_eq(iui_inspector_pinned(insp), prose), "inspector_ux: clicking prose pinned prose node");
+
+    /* 7. Clicking the already-pinned node unpins it */
+    iui_input_pointer_down(ctx, win, r_p.x + 20.0f, r_p.y + r_p.h * 0.5f, 0u, 95u);
+    iui_input_pointer_up(ctx, win, r_p.x + 20.0f, r_p.y + r_p.h * 0.5f, 0u, 100u);
+    CHECK(iui_node_is_null(iui_inspector_pinned(insp)) &&
+          iui_node_get_layout(ctx, pin_box)->display == IUI_DISPLAY_NONE,
+          "inspector_ux: clicking already-pinned node unpins it cleanly");
+
+    /* 8. Re-pin Benchmarks, then hover ignored toolbar & leave window: hl_box/hover_tag hide, pin_box stays */
+    iui_input_pointer_move(ctx, win, r_a.x + r_a.w * 0.5f, r_a.y + r_a.h * 0.5f, 110u);
+    iui_input_pointer_down(ctx, win, r_a.x + r_a.w * 0.5f, r_a.y + r_a.h * 0.5f, 0u, 115u);
+    iui_input_pointer_up(ctx, win, r_a.x + r_a.w * 0.5f, r_a.y + r_a.h * 0.5f, 0u, 120u);
+    CHECK(!iui_node_is_null(iui_inspector_pinned(insp)), "inspector_ux: re-pinned Benchmarks");
+
+    iui_input_pointer_move(ctx, win, r_tb.x + r_tb.w * 0.5f, r_tb.y + r_tb.h * 0.5f, 130u);
+    CHECK(iui_node_get_layout(ctx, hl_box)->display == IUI_DISPLAY_NONE &&
+          iui_node_get_layout(ctx, htag)->display == IUI_DISPLAY_NONE &&
+          iui_node_get_layout(ctx, pin_box)->display != IUI_DISPLAY_NONE,
+          "inspector_ux: hovering ignored toolbar hides hl_box & hover_tag while keeping pin_box");
+
+    iui_input_pointer_move(ctx, win, r_b.x + r_b.w * 0.5f, r_b.y + r_b.h * 0.5f, 135u);
+    CHECK(iui_node_get_layout(ctx, hl_box)->display != IUI_DISPLAY_NONE, "inspector_ux: hl_box returns over Studio");
+    iui_input_pointer_leave(ctx, win, 140u);
+    CHECK(iui_node_get_layout(ctx, hl_box)->display == IUI_DISPLAY_NONE &&
+          iui_node_get_layout(ctx, htag)->display == IUI_DISPLAY_NONE &&
+          iui_node_get_layout(ctx, pin_box)->display != IUI_DISPLAY_NONE,
+          "inspector_ux: pointer_leave hides hl_box & hover_tag while keeping pin_box");
+
+    /* 9. Click ignored toolbar button to toggle OFF: clears pinned/hovered, never resurrects old pin */
+    iui_input_pointer_move(ctx, win, r_tb.x + r_tb.w * 0.5f, r_tb.y + r_tb.h * 0.5f, 150u);
+    iui_input_pointer_down(ctx, win, r_tb.x + r_tb.w * 0.5f, r_tb.y + r_tb.h * 0.5f, 0u, 155u);
+    iui_input_pointer_up(ctx, win, r_tb.x + r_tb.w * 0.5f, r_tb.y + r_tb.h * 0.5f, 0u, 160u);
+    CHECK(!iui_inspector_is_enabled(insp) && !st.last_enabled && st.toolbar_clicks == 2,
+          "inspector_ux: clicking ignored toolbar button toggles Inspector OFF cleanly");
+    CHECK(iui_node_is_null(iui_inspector_pinned(insp)) && iui_node_is_null(iui_inspector_hovered(insp)),
+          "inspector_ux: disabling Inspector clears pinned and hovered handles");
+
+    /* 10. Cursor restored on disable; Ctrl+Shift+I enables with seeded hover; Esc unpins then disables */
+    iui_input_pointer_move(ctx, win, r_p.x + 20.0f, r_p.y + r_p.h * 0.5f, 170u);
+    CHECK(iui_effective_cursor(ctx) == IUI_CURSOR_TEXT,
+          "inspector_ux: prose cursor restored to text after disable");
+    iui_input_key(ctx, win, IUI_KEY_CHAR + 'i', IUI_MOD_CTRL | IUI_MOD_SHIFT, true, 180u);
+    CHECK(iui_inspector_is_enabled(insp) && st.last_enabled &&
+          iui_node_is_null(iui_inspector_pinned(insp)) &&
+          iui_node_eq(iui_inspector_hovered(insp), prose) &&
+          iui_effective_cursor(ctx) == IUI_CURSOR_CROSSHAIR,
+          "inspector_ux: Ctrl+Shift+I re-enables cleanly without stale pin, seeds hovered node, sets crosshair");
+
+    iui_input_pointer_down(ctx, win, r_p.x + 20.0f, r_p.y + r_p.h * 0.5f, 0u, 185u);
+    iui_input_pointer_up(ctx, win, r_p.x + 20.0f, r_p.y + r_p.h * 0.5f, 0u, 190u);
+    CHECK(iui_node_eq(iui_inspector_pinned(insp), prose), "inspector_ux: pinned prose before Esc test");
+
+    iui_input_key(ctx, win, IUI_KEY_ESCAPE, 0u, true, 195u);
+    CHECK(iui_inspector_is_enabled(insp) && iui_node_is_null(iui_inspector_pinned(insp)),
+          "inspector_ux: first Esc clears pin while keeping Inspector active");
+
+    iui_input_key(ctx, win, IUI_KEY_ESCAPE, 0u, true, 200u);
+    CHECK(!iui_inspector_is_enabled(insp) && !st.last_enabled &&
+          iui_effective_cursor(ctx) == IUI_CURSOR_TEXT,
+          "inspector_ux: second Esc disables Inspector, updates enabled_signal, and restores cursor");
+
+    iui_ctx_destroy(ctx);
+}
+
 int main(void) {
     test_doc_megabyte_and_lines();
     test_doc_editing_ime_clipboard_undo();
@@ -2336,6 +2580,7 @@ int main(void) {
     test_tall_code_editor_and_vlist_first_layout();
     test_round4_table_unit_sort_and_palette_ranking();
     test_portal_root_overlay_containment();
+    test_inspector_devtools_ux();
 
     printf("test_m3_components: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;

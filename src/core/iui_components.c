@@ -6076,13 +6076,19 @@ struct iui_inspector {
     iui_ctx_t  *ctx;
     iui_win_t   win;
     iui_node_t  win_root;
+    iui_node_t  ignore_root;
     iui_node_t  overlay;
+    iui_node_t  pin_box;
     iui_node_t  hl_box;
+    iui_node_t  hover_tag;
+    iui_node_t  hover_tag_txt;
     iui_node_t  hud_card;
     iui_node_t  hud_txt;
+    iui_sig_t   enabled_sig;
     uint32_t    key_lid;
     uint32_t    move_lid;
     uint32_t    down_lid;
+    uint32_t    leave_lid;
     bool        enabled;
     bool        ovl_counted;
     iui_node_t  hovered;
@@ -6102,63 +6108,285 @@ static const char *node_kind_name(iui_node_kind_t k) {
     }
 }
 
+static bool insp_is_ignored(const iui_inspector_t *in, iui_node_t target) {
+    if (!in || iui_node_is_null(target)) return true;
+    if (node_is_descendant_of(in->ctx, target, in->overlay)) return true;
+    if (!iui_node_is_null(in->ignore_root) &&
+        iui_node_is_alive(in->ctx, in->ignore_root) &&
+        node_is_descendant_of(in->ctx, target, in->ignore_root)) {
+        return true;
+    }
+    return false;
+}
+
+bool iui_inspector_should_intercept(const iui_ctx_t *ctx, iui_node_t target) {
+    if (!ctx || !ctx->inspector_ptr || iui_node_is_null(target)) return false;
+    const iui_inspector_t *in = (const iui_inspector_t *)ctx->inspector_ptr;
+    if (!in->enabled) return false;
+    if (!node_is_descendant_of(ctx, target, in->win_root)) return false;
+    return !insp_is_ignored(in, target);
+}
+
+static void insp_copy_short_label(const char *src, char *dst, size_t max_chars) {
+    if (!dst || max_chars == 0u) return;
+    dst[0] = '\0';
+    if (!src || !src[0]) return;
+    size_t si = 0u, di = 0u, chars = 0u;
+    while (src[si] && chars < max_chars) {
+        unsigned char c = (unsigned char)src[si];
+        if (c == '\n' || c == '\r' || c == '\t') {
+            dst[di++] = ' ';
+            si++;
+            chars++;
+        } else if (c < 0x80u) {
+            dst[di++] = (char)c;
+            si++;
+            chars++;
+        } else {
+            size_t clen = 1u;
+            if ((c & 0xE0u) == 0xC0u)      clen = 2u;
+            else if ((c & 0xF0u) == 0xE0u) clen = 3u;
+            else if ((c & 0xF8u) == 0xF0u) clen = 4u;
+            bool valid = true;
+            for (size_t k = 1u; k < clen; k++) {
+                if (!src[si + k]) { valid = false; break; }
+            }
+            if (!valid) break;
+            for (size_t k = 0u; k < clen; k++) dst[di++] = src[si++];
+            chars++;
+        }
+    }
+    while (di > 0u && dst[di - 1u] == ' ') di--;
+    if (src[si] != '\0') {
+        dst[di++] = '.'; dst[di++] = '.'; dst[di++] = '.';
+    }
+    dst[di] = '\0';
+}
+
+static void insp_format_hover_tag(const iui_ctx_t *ctx, iui_node_t node, iui_rect_t r,
+                                  char *out, size_t out_cap) {
+    iui_node_kind_t kind = iui_node_kind(ctx, node);
+    const char *kname = node_kind_name(kind);
+    iui_a11y_info_t ai;
+    memset(&ai, 0, sizeof(ai));
+    (void)iui_a11y_get_info(ctx, node, &ai);
+
+    const char *raw_lbl = (ai.label && ai.label[0]) ? ai.label : NULL;
+    if (kind == IUI_NODE_TEXT) {
+        uint32_t tidx = 0u;
+        if (iui_node_resolve(ctx, node, &tidx)) {
+            const iui_node_content_t *cn = iui_node_content_ro(ctx, tidx);
+            if (cn && cn->text && cn->text[0]) raw_lbl = cn->text;
+        }
+    }
+
+    char short_lbl[96];
+    insp_copy_short_label(raw_lbl, short_lbl, 20u);
+
+    if (kind == IUI_NODE_TEXT && short_lbl[0]) {
+        snprintf(out, out_cap, "<%s> \"%s\" \xC2\xB7 %.0f\xC3\x97%.0f",
+                 kname, short_lbl, (double)r.w, (double)r.h);
+    } else if (ai.role != IUI_A11Y_ROLE_NONE && ai.role != IUI_A11Y_ROLE_TEXT) {
+        const char *rname = iui_a11y_role_name(ai.role);
+        if (short_lbl[0]) {
+            snprintf(out, out_cap, "<%s> %s \"%s\" \xC2\xB7 %.0f\xC3\x97%.0f",
+                     kname, rname, short_lbl, (double)r.w, (double)r.h);
+        } else {
+            snprintf(out, out_cap, "<%s> %s \xC2\xB7 %.0f\xC3\x97%.0f",
+                     kname, rname, (double)r.w, (double)r.h);
+        }
+    } else if (short_lbl[0]) {
+        snprintf(out, out_cap, "<%s> \"%s\" \xC2\xB7 %.0f\xC3\x97%.0f",
+                 kname, short_lbl, (double)r.w, (double)r.h);
+    } else {
+        snprintf(out, out_cap, "<%s> \xC2\xB7 %.0f\xC3\x97%.0f",
+                 kname, (double)r.w, (double)r.h);
+    }
+}
+
+static bool insp_place_box(iui_ctx_t *ctx, iui_node_t box, iui_rect_t raw_r, iui_rect_t win_r,
+                           iui_rect_t *out_vis) {
+    iui_rect_t vis = iui_rect_intersect(raw_r, win_r);
+    if (vis.w <= 0.5f || vis.h <= 0.5f) {
+        iui_node_set_display(ctx, box, IUI_DISPLAY_NONE);
+        return false;
+    }
+    uint32_t bidx = 0u;
+    if (iui_node_resolve(ctx, box, &bidx)) {
+        iui_layout_hot_t *li = &ctx->nodes.layout_hot[bidx];
+        iui_layout_ext_t *lx = iui_node_layout_ext_ensure(ctx, bidx);
+        li->display = (uint8_t)IUI_DISPLAY_FLEX;
+        if (lx) {
+            lx->inset_x = iui_px(vis.x);
+            lx->inset_y = iui_px(vis.y);
+        }
+        iui_lh_set_w(li, iui_px(fmaxf(2.0f, vis.w)));
+        iui_lh_set_h(li, iui_px(fmaxf(2.0f, vis.h)));
+        iui_node_mark_dirty(ctx, box, IUI_DIRTY_LAYOUT | IUI_DIRTY_PAINT);
+    }
+    if (out_vis) *out_vis = vis;
+    return true;
+}
+
 static void insp_position_hud(iui_inspector_t *in, bool target_in_bottom_left) {
     if (!in) return;
     float ww = 800.0f, wh = 600.0f;
     iui_win_size(in->ctx, in->win, &ww, &wh);
     const iui_tokens_t *tok = iui_ctx_tokens(in->ctx);
-    float pad = fmaxf(10.0f, tok->rem_px * 0.75f);
-    float est_h = fmaxf(42.0f, tok->rem_px * 2.5f);
+    float rem = (tok && tok->rem_px > 1.0f) ? tok->rem_px : 14.0f;
+    float pad = fmaxf(10.0f, rem * 0.75f);
+    float max_w = fmaxf(160.0f, fminf(rem * 46.0f, ww - pad * 2.0f));
+    float pad_x = rem * 0.75f;
+    float pad_y = rem * 0.45f;
+    float est_h = fmaxf(38.0f, rem * 2.4f);
+    uint32_t tidx = 0u;
+    if (iui_node_resolve(in->ctx, in->hud_txt, &tidx)) {
+        float inner_w = max_w > pad_x * 2.0f + 8.0f ? (max_w - pad_x * 2.0f - 4.0f) : 80.0f;
+        iui_vec2_t ts = iui_layout_measure_text_node(in->ctx, tidx, inner_w);
+        float mh = ceilf(ts.y + pad_y * 2.0f + 4.0f);
+        if (mh > est_h) est_h = mh;
+    }
+
+    float top_y = pad;
+    if (!iui_node_is_null(in->ignore_root) && iui_node_is_alive(in->ctx, in->ignore_root)) {
+        iui_rect_t ir = iui_node_rect(in->ctx, in->ignore_root);
+        if (ir.h > 1.0f && ir.y <= pad + 16.0f && ir.y + ir.h < wh * 0.45f) {
+            top_y = ir.y + ir.h + pad;
+        }
+    }
+    float bot_y = fmaxf(top_y, wh - est_h - pad);
+
     uint32_t cidx = 0u;
     if (iui_node_resolve(in->ctx, in->hud_card, &cidx)) {
         iui_layout_ext_t *lx = iui_node_layout_ext_ensure(in->ctx, cidx);
         if (lx) {
             lx->inset_x = iui_px(pad);
-            lx->inset_y = iui_px(target_in_bottom_left ? pad : fmaxf(pad, wh - est_h - pad));
-            lx->max_w   = iui_px(fmaxf(180.0f, ww - pad * 2.0f));
+            lx->inset_y = iui_px(target_in_bottom_left ? top_y : bot_y);
+            lx->max_w   = iui_px(max_w);
         }
         iui_node_mark_dirty(in->ctx, in->hud_card, IUI_DIRTY_LAYOUT | IUI_DIRTY_PAINT);
     }
 }
 
+static void insp_position_hover_tag(iui_inspector_t *in, iui_rect_t hr, float ww, float wh) {
+    if (!in) return;
+    const iui_tokens_t *tok = iui_ctx_tokens(in->ctx);
+    float rem = (tok && tok->rem_px > 1.0f) ? tok->rem_px : 14.0f;
+    float pad_x = rem * 0.45f;
+    float pad_y = rem * 0.20f;
+    float max_tag_w = fmaxf(80.0f, ww - 8.0f);
+    float tag_w = 140.0f;
+    float tag_h = ceilf(fmaxf(22.0f, rem * 1.4f + pad_y * 2.0f + 2.0f));
+    uint32_t tidx = 0u;
+    if (iui_node_resolve(in->ctx, in->hover_tag_txt, &tidx)) {
+        iui_vec2_t ts = iui_layout_measure_text_node(in->ctx, tidx, max_tag_w);
+        tag_w = fminf(max_tag_w, ceilf(ts.x + pad_x * 2.0f + 6.0f));
+        tag_h = ceilf(fmaxf(22.0f, ts.y + pad_y * 2.0f + 4.0f));
+    }
+
+    float min_top_y = 4.0f;
+    if (!iui_node_is_null(in->ignore_root) && iui_node_is_alive(in->ctx, in->ignore_root)) {
+        iui_rect_t ir = iui_node_rect(in->ctx, in->ignore_root);
+        if (ir.h > 1.0f && ir.y <= 16.0f && ir.y + ir.h < wh * 0.45f) {
+            min_top_y = ir.y + ir.h + 4.0f;
+        }
+    }
+
+    const float gap = 4.0f;
+    float ty = hr.y - tag_h - gap;
+    if (hr.y < 28.0f || ty < min_top_y) {
+        if (hr.y + hr.h + gap + tag_h <= wh - 4.0f) {
+            ty = hr.y + hr.h + gap;
+        } else {
+            ty = fmaxf(min_top_y, hr.y + 4.0f);
+        }
+    }
+    ty = iui_clampf(ty, 4.0f, fmaxf(4.0f, wh - tag_h - 4.0f));
+    float tx = iui_clampf(hr.x, 4.0f, fmaxf(4.0f, ww - tag_w - 4.0f));
+
+    uint32_t gidx = 0u;
+    if (iui_node_resolve(in->ctx, in->hover_tag, &gidx)) {
+        iui_layout_hot_t *li = &in->ctx->nodes.layout_hot[gidx];
+        iui_layout_ext_t *lx = iui_node_layout_ext_ensure(in->ctx, gidx);
+        li->display = (uint8_t)IUI_DISPLAY_FLEX;
+        if (lx) {
+            lx->inset_x = iui_px(tx);
+            lx->inset_y = iui_px(ty);
+            lx->max_w   = iui_px(max_tag_w);
+        }
+        iui_node_mark_dirty(in->ctx, in->hover_tag, IUI_DIRTY_LAYOUT | IUI_DIRTY_PAINT);
+    }
+}
+
 static void insp_update_visual(iui_inspector_t *in) {
     if (!in || !in->enabled) return;
-    iui_node_t cur = iui_node_is_alive(in->ctx, in->pinned) ? in->pinned : in->hovered;
-    if (!iui_node_is_alive(in->ctx, cur)) {
-        iui_node_set_display(in->ctx, in->hl_box, IUI_DISPLAY_NONE);
-        iui_node_set_text(in->ctx, in->hud_txt, "Inspector Active — Hover or click any element (Ctrl+Shift+I to close)");
+
+    float ww = 800.0f, wh = 600.0f;
+    iui_win_size(in->ctx, in->win, &ww, &wh);
+    iui_rect_t win_r = { 0.0f, 0.0f, ww, wh };
+
+    bool has_pin = iui_node_is_alive(in->ctx, in->pinned) && !insp_is_ignored(in, in->pinned);
+    if (!has_pin && !iui_node_is_null(in->pinned)) {
+        in->pinned = IUI_NODE_NULL;
+    }
+    bool has_hov = iui_node_is_alive(in->ctx, in->hovered) && !insp_is_ignored(in, in->hovered);
+    if (!has_hov && !iui_node_is_null(in->hovered)) {
+        in->hovered = IUI_NODE_NULL;
+    }
+
+    /* 1. Pinned element highlight (Molten Amber, independent from live hover) */
+    if (has_pin) {
+        iui_rect_t pr = iui_node_rect(in->ctx, in->pinned);
+        (void)insp_place_box(in->ctx, in->pin_box, pr, win_r, NULL);
+    } else {
+        iui_node_set_display(in->ctx, in->pin_box, IUI_DISPLAY_NONE);
+    }
+
+    /* 2. Live hover highlight + floating dimension/tag badge (Electric Cyan, always live!) */
+    iui_rect_t hov_vis = { 0.0f, 0.0f, 0.0f, 0.0f };
+    bool hov_shown = false;
+    if (has_hov) {
+        iui_rect_t hr = iui_node_rect(in->ctx, in->hovered);
+        hov_shown = insp_place_box(in->ctx, in->hl_box, hr, win_r, &hov_vis);
+        if (hov_shown) {
+            char tag_buf[160];
+            insp_format_hover_tag(in->ctx, in->hovered, hr, tag_buf, sizeof(tag_buf));
+            iui_node_set_text(in->ctx, in->hover_tag_txt, tag_buf);
+            insp_position_hover_tag(in, hov_vis, ww, wh);
+        }
+    }
+    if (!hov_shown) {
+        iui_node_set_display(in->ctx, in->hl_box,    IUI_DISPLAY_NONE);
+        iui_node_set_display(in->ctx, in->hover_tag, IUI_DISPLAY_NONE);
+    }
+
+    /* 3. Bottom HUD summary (pinned takes precedence for inspection readout, else hovered) */
+    iui_node_t cur = has_pin ? in->pinned : (has_hov ? in->hovered : IUI_NODE_NULL);
+    if (iui_node_is_null(cur)) {
+        iui_node_set_text(in->ctx, in->hud_txt,
+                          "Inspector Active \xE2\x80\x94 Hover to inspect, click to pin (Esc to close)");
         insp_position_hud(in, false);
         return;
     }
+
     iui_rect_t r = iui_node_rect(in->ctx, cur);
-    float ww = 800.0f, wh = 600.0f;
-    iui_win_size(in->ctx, in->win, &ww, &wh);
-    bool in_bottom = (r.y + r.h > wh - 76.0f && r.x < ww * 0.75f);
-    insp_position_hud(in, in_bottom);
-    uint32_t hidx = 0u;
-    if (iui_node_resolve(in->ctx, in->hl_box, &hidx)) {
-        iui_layout_hot_t *li = &in->ctx->nodes.layout_hot[hidx];
-        iui_layout_ext_t *lx = iui_node_layout_ext_ensure(in->ctx, hidx);
-        li->display = (uint8_t)IUI_DISPLAY_FLEX;
-        if (lx) {
-            lx->inset_x = iui_px(r.x);
-            lx->inset_y = iui_px(r.y);
-        }
-        iui_lh_set_w(li, iui_px(fmaxf(2.0f, r.w)));
-        iui_lh_set_h(li, iui_px(fmaxf(2.0f, r.h)));
-        iui_node_mark_dirty(in->ctx, in->hl_box, IUI_DIRTY_LAYOUT | IUI_DIRTY_PAINT);
-    }
     iui_a11y_info_t ai;
     memset(&ai, 0, sizeof(ai));
     (void)iui_a11y_get_info(in->ctx, cur, &ai);
     char buf[256];
     snprintf(buf, sizeof(buf), "%s #%u <%s> role=%s rect=[%.0f,%.0f %.0fx%.0f] \"%s\"",
-             iui_node_eq(cur, in->pinned) ? "[PINNED]" : "[HOVER]",
+             has_pin ? "[PINNED]" : "[HOVER]",
              cur.raw, node_kind_name(iui_node_kind(in->ctx, cur)),
              iui_a11y_role_name(ai.role),
              (double)r.x, (double)r.y, (double)r.w, (double)r.h,
              ai.label ? ai.label : "");
     iui_node_set_text(in->ctx, in->hud_txt, buf);
+
+    bool in_bottom = (r.y + r.h > wh - 76.0f && r.x < ww * 0.75f);
+    if (!in_bottom && hov_shown) {
+        in_bottom = (hov_vis.y + hov_vis.h > wh - 76.0f && hov_vis.x < ww * 0.75f);
+    }
+    insp_position_hud(in, in_bottom);
 }
 
 static void insp_key_cap(iui_ev_t *ev, void *ud) {
@@ -6183,22 +6411,39 @@ static void insp_key_cap(iui_ev_t *ev, void *ud) {
 
 static void insp_move_cap(iui_ev_t *ev, void *ud) {
     iui_inspector_t *in = (iui_inspector_t *)ud;
-    if (!in->enabled) return;
-    if (!node_is_descendant_of(ev->ctx, ev->target, in->overlay)) {
+    if (!in || !in->enabled) return;
+    if (!insp_is_ignored(in, ev->target)) {
         in->hovered = ev->target;
+        insp_update_visual(in);
+    } else if (!iui_node_is_null(in->hovered)) {
+        in->hovered = IUI_NODE_NULL;
         insp_update_visual(in);
     }
 }
 
 static void insp_down_cap(iui_ev_t *ev, void *ud) {
     iui_inspector_t *in = (iui_inspector_t *)ud;
-    if (!in->enabled || ev->button != 0u) return;
-    if (!node_is_descendant_of(ev->ctx, ev->target, in->overlay)) {
-        in->pinned  = ev->target;
+    if (!in || !in->enabled || ev->button != 0u) return;
+    if (!insp_is_ignored(in, ev->target)) {
+        if (iui_node_eq(in->pinned, ev->target)) {
+            in->pinned = IUI_NODE_NULL;
+        } else {
+            in->pinned = ev->target;
+        }
         in->hovered = ev->target;
         insp_update_visual(in);
         ev->stop_propagation = true;
         ev->prevent_default  = true;
+    }
+}
+
+static void insp_leave_win(iui_ev_t *ev, void *ud) {
+    (void)ev;
+    iui_inspector_t *in = (iui_inspector_t *)ud;
+    if (!in || !in->enabled) return;
+    if (!iui_node_is_null(in->hovered)) {
+        in->hovered = IUI_NODE_NULL;
+        insp_update_visual(in);
     }
 }
 
@@ -6212,9 +6457,10 @@ static void insp_cleanup(void *ud) {
             if (in->ctx->wins.svc_inspector[i] == in) in->ctx->wins.svc_inspector[i] = NULL;
         }
     }
-    if (in->key_lid  && iui_node_is_alive(in->ctx, in->win_root)) iui_node_off(in->ctx, in->win_root, in->key_lid);
-    if (in->move_lid && iui_node_is_alive(in->ctx, in->win_root)) iui_node_off(in->ctx, in->win_root, in->move_lid);
-    if (in->down_lid && iui_node_is_alive(in->ctx, in->win_root)) iui_node_off(in->ctx, in->win_root, in->down_lid);
+    if (in->key_lid   && iui_node_is_alive(in->ctx, in->win_root)) iui_node_off(in->ctx, in->win_root, in->key_lid);
+    if (in->move_lid  && iui_node_is_alive(in->ctx, in->win_root)) iui_node_off(in->ctx, in->win_root, in->move_lid);
+    if (in->down_lid  && iui_node_is_alive(in->ctx, in->win_root)) iui_node_off(in->ctx, in->win_root, in->down_lid);
+    if (in->leave_lid && iui_node_is_alive(in->ctx, in->win_root)) iui_node_off(in->ctx, in->win_root, in->leave_lid);
     if (iui_node_is_alive(in->ctx, in->overlay)) iui_node_destroy(in->ctx, in->overlay);
     iui_alloc_t a = in->alloc;
     iui_mem_free(&a, in);
@@ -6226,10 +6472,12 @@ iui_inspector_t *iui_inspector_create(iui_ctx_t *ctx, iui_win_t win) {
     if (iui_node_is_null(wroot)) return NULL;
     iui_inspector_t *in = (iui_inspector_t *)iui_mem_calloc(&ctx->alloc, 1u, sizeof(iui_inspector_t));
     if (!in) return NULL;
-    in->alloc    = ctx->alloc;
-    in->ctx      = ctx;
-    in->win      = win;
-    in->win_root = wroot;
+    in->alloc       = ctx->alloc;
+    in->ctx         = ctx;
+    in->win         = win;
+    in->win_root    = wroot;
+    in->ignore_root = IUI_NODE_NULL;
+    in->enabled_sig = iui_sig_bool(ctx, false);
 
     in->overlay = iui_node_create(ctx, IUI_NODE_BOX);
     iui_node_append(ctx, wroot, in->overlay);
@@ -6248,7 +6496,25 @@ iui_inspector_t *iui_inspector_create(iui_ctx_t *ctx, iui_win_t win) {
         iui_node_set_style(ctx, in->overlay, &st);
     }
 
-    /* Highlight box */
+    /* Pinned highlight box (Molten Amber #F2A879) */
+    in->pin_box = iui_node_create(ctx, IUI_NODE_BOX);
+    iui_node_append(ctx, in->overlay, in->pin_box);
+    {
+        iui_layout_in_t li = iui_layout_in_default();
+        li.display = IUI_DISPLAY_NONE;
+        li.pos     = IUI_POS_ABSOLUTE;
+        iui_node_set_layout(ctx, in->pin_box, &li);
+        iui_style_t st = iui_style_default();
+        st.bg_kind        = IUI_BG_SOLID;
+        st.bg_color       = iui_rgba(242.0f / 255.0f, 168.0f / 255.0f, 121.0f / 255.0f, 0.10f);
+        st.border_w       = 2.0f;
+        st.border_color   = iui_rgba(242.0f / 255.0f, 168.0f / 255.0f, 121.0f / 255.0f, 0.96f);
+        st.radius         = iui_radii_all(4.0f);
+        st.pointer_events = IUI_PE_NONE;
+        iui_node_set_style(ctx, in->pin_box, &st);
+    }
+
+    /* Live hover highlight box (Electric Cyan #38BDF8) */
     in->hl_box = iui_node_create(ctx, IUI_NODE_BOX);
     iui_node_append(ctx, in->overlay, in->hl_box);
     {
@@ -6258,12 +6524,39 @@ iui_inspector_t *iui_inspector_create(iui_ctx_t *ctx, iui_win_t win) {
         iui_node_set_layout(ctx, in->hl_box, &li);
         iui_style_t st = iui_style_default();
         st.bg_kind        = IUI_BG_SOLID;
-        st.bg_color       = iui_rgba(0.22f, 0.74f, 0.97f, 0.14f);
+        st.bg_color       = iui_rgba(56.0f / 255.0f, 189.0f / 255.0f, 248.0f / 255.0f, 0.16f);
         st.border_w       = 2.0f;
         st.border_tok     = IUI_TOK_ACCENT_FG;
         st.radius         = iui_radii_all(4.0f);
         st.pointer_events = IUI_PE_NONE;
         iui_node_set_style(ctx, in->hl_box, &st);
+    }
+
+    /* Compact floating hover dimension/tag badge attached to hl_box */
+    in->hover_tag = iui_node_create(ctx, IUI_NODE_BOX);
+    iui_node_append(ctx, in->overlay, in->hover_tag);
+    {
+        iui_layout_in_t li = iui_layout_in_default();
+        li.display = IUI_DISPLAY_NONE;
+        li.pos     = IUI_POS_ABSOLUTE;
+        li.pad     = iui_pad_xy_rem(0.45f, 0.20f);
+        iui_node_set_layout(ctx, in->hover_tag, &li);
+        iui_style_t st = iui_style_default();
+        st.bg_kind        = IUI_BG_SOLID;
+        st.bg_tok         = IUI_TOK_SURFACE_POPOVER;
+        st.border_w       = 1.0f;
+        st.border_tok     = IUI_TOK_ACCENT_FG;
+        st.radius         = iui_radii_all(4.0f);
+        st.elev           = IUI_ELEV_2;
+        st.pointer_events = IUI_PE_NONE;
+        iui_node_set_style(ctx, in->hover_tag, &st);
+    }
+    IUI_MOUNT(ctx, in->hover_tag) {
+        in->hover_tag_txt = iui_build_text(ctx, "", &(iui_text_t){
+            .role = IUI_TYPE_CODE, .fg_tok = IUI_TOK_FG_PRIMARY, .monospace = true,
+            .wrap = false, .overflow = IUI_TEXT_ELLIPSIS, .non_selectable = true,
+        });
+        iui_node_set_pointer_events(ctx, in->hover_tag_txt, IUI_PE_NONE);
     }
 
     /* Bottom-left HUD pill */
@@ -6275,7 +6568,7 @@ iui_inspector_t *iui_inspector_create(iui_ctx_t *ctx, iui_win_t win) {
         li.inset_x = iui_rem(0.75f);
         li.inset_y = iui_rem(0.75f);
         li.pad     = iui_pad_xy_rem(0.75f, 0.45f);
-        li.max_w   = iui_rem(40.0f);
+        li.max_w   = iui_rem(46.0f);
         iui_node_set_layout(ctx, in->hud_card, &li);
         iui_style_t st = iui_style_default();
         st.bg_kind          = IUI_BG_SOLID;
@@ -6290,15 +6583,17 @@ iui_inspector_t *iui_inspector_create(iui_ctx_t *ctx, iui_win_t win) {
     }
     IUI_MOUNT(ctx, in->hud_card) {
         in->hud_txt = iui_build_text(ctx, "Inspector Active", &(iui_text_t){
-            .role = IUI_TYPE_CODE, .fg_tok = IUI_TOK_FG_PRIMARY, .monospace = true, .wrap = true,
+            .role = IUI_TYPE_CODE, .fg_tok = IUI_TOK_FG_PRIMARY, .monospace = true,
+            .wrap = true, .non_selectable = true,
         });
         iui_node_set_pointer_events(ctx, in->hud_txt, IUI_PE_NONE);
     }
     insp_position_hud(in, false);
 
-    in->key_lid  = iui_node_on(ctx, wroot, IUI_EV_KEY_DOWN,     true, insp_key_cap,  in);
-    in->move_lid = iui_node_on(ctx, wroot, IUI_EV_POINTER_MOVE, true, insp_move_cap, in);
-    in->down_lid = iui_node_on(ctx, wroot, IUI_EV_POINTER_DOWN, true, insp_down_cap, in);
+    in->key_lid   = iui_node_on(ctx, wroot, IUI_EV_KEY_DOWN,      true,  insp_key_cap,   in);
+    in->move_lid  = iui_node_on(ctx, wroot, IUI_EV_POINTER_MOVE,  true,  insp_move_cap,  in);
+    in->down_lid  = iui_node_on(ctx, wroot, IUI_EV_POINTER_DOWN,  true,  insp_down_cap,  in);
+    in->leave_lid = iui_node_on(ctx, wroot, IUI_EV_POINTER_LEAVE, false, insp_leave_win, in);
     ctx->inspector_ptr = in;
     iui_on_cleanup(ctx, insp_cleanup, in);
     return in;
@@ -6306,10 +6601,42 @@ iui_inspector_t *iui_inspector_create(iui_ctx_t *ctx, iui_win_t win) {
 
 void iui_inspector_set_enabled(iui_inspector_t *insp, bool enabled) {
     if (!insp) return;
+    if (insp->enabled == enabled) {
+        if (!enabled) {
+            insp->pinned  = IUI_NODE_NULL;
+            insp->hovered = IUI_NODE_NULL;
+            iui_node_set_display(insp->ctx, insp->hl_box,    IUI_DISPLAY_NONE);
+            iui_node_set_display(insp->ctx, insp->pin_box,   IUI_DISPLAY_NONE);
+            iui_node_set_display(insp->ctx, insp->hover_tag, IUI_DISPLAY_NONE);
+            iui_node_set_display(insp->ctx, insp->overlay,   IUI_DISPLAY_NONE);
+        }
+        return;
+    }
     insp->enabled = enabled;
     ovl_set_open(insp->ctx, IUI_OVL_INSPECTOR, &insp->ovl_counted, enabled);
-    iui_node_set_display(insp->ctx, insp->overlay, enabled ? IUI_DISPLAY_FLEX : IUI_DISPLAY_NONE);
-    if (enabled) insp_update_visual(insp);
+    if (!enabled) {
+        insp->pinned  = IUI_NODE_NULL;
+        insp->hovered = IUI_NODE_NULL;
+        iui_node_set_display(insp->ctx, insp->hl_box,    IUI_DISPLAY_NONE);
+        iui_node_set_display(insp->ctx, insp->pin_box,   IUI_DISPLAY_NONE);
+        iui_node_set_display(insp->ctx, insp->hover_tag, IUI_DISPLAY_NONE);
+        iui_node_set_display(insp->ctx, insp->overlay,   IUI_DISPLAY_NONE);
+    } else {
+        insp->pinned = IUI_NODE_NULL;
+        iui_node_t hov = iui_hovered_node(insp->ctx);
+        if (iui_node_is_alive(insp->ctx, hov) &&
+            node_is_descendant_of(insp->ctx, hov, insp->win_root) &&
+            !insp_is_ignored(insp, hov)) {
+            insp->hovered = hov;
+        } else {
+            insp->hovered = IUI_NODE_NULL;
+        }
+        iui_node_set_display(insp->ctx, insp->overlay, IUI_DISPLAY_FLEX);
+        insp_update_visual(insp);
+    }
+    if (!iui_sig_is_null(insp->enabled_sig)) {
+        iui_sig_set_bool(insp->ctx, insp->enabled_sig, enabled);
+    }
 }
 
 void iui_inspector_toggle(iui_inspector_t *insp) {
@@ -6318,9 +6645,30 @@ void iui_inspector_toggle(iui_inspector_t *insp) {
 
 bool iui_inspector_is_enabled(const iui_inspector_t *insp) { return insp ? insp->enabled : false; }
 
+iui_sig_t iui_inspector_enabled_signal(const iui_inspector_t *insp) {
+    return insp ? insp->enabled_sig : IUI_SIG_NULL;
+}
+
+void iui_inspector_set_ignore_root(iui_inspector_t *insp, iui_node_t ignore_root) {
+    if (!insp) return;
+    insp->ignore_root = ignore_root;
+    if (insp->enabled) {
+        bool changed = false;
+        if (!iui_node_is_null(insp->hovered) && insp_is_ignored(insp, insp->hovered)) {
+            insp->hovered = IUI_NODE_NULL;
+            changed = true;
+        }
+        if (!iui_node_is_null(insp->pinned) && insp_is_ignored(insp, insp->pinned)) {
+            insp->pinned = IUI_NODE_NULL;
+            changed = true;
+        }
+        if (changed) insp_update_visual(insp);
+    }
+}
+
 void iui_inspector_pin(iui_inspector_t *insp, iui_node_t node) {
     if (!insp) return;
-    insp->pinned = node;
+    insp->pinned = (!iui_node_is_null(node) && !insp_is_ignored(insp, node)) ? node : IUI_NODE_NULL;
     if (insp->enabled) insp_update_visual(insp);
 }
 

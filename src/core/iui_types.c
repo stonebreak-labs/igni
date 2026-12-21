@@ -233,6 +233,7 @@ const char *iui_cursor_name(iui_cursor_t cursor) {
         case IUI_CURSOR_GRAB:        return "grab";
         case IUI_CURSOR_GRABBING:    return "grabbing";
         case IUI_CURSOR_NOT_ALLOWED: return "not-allowed";
+        case IUI_CURSOR_CROSSHAIR:   return "crosshair";
         case IUI_CURSOR_INHERIT:
         case IUI_CURSOR_DEFAULT:
         default:                     return "default";

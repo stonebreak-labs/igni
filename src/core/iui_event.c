@@ -916,6 +916,18 @@ void iui_input_pointer_move(iui_ctx_t *ctx, iui_win_t win, float x, float y, uin
     }
 }
 
+void iui_input_pointer_leave(iui_ctx_t *ctx, iui_win_t win, uint64_t time_ms) {
+    if (!ctx) return;
+    ctx->has_hover_pos = false;
+    if (!iui_node_is_null(ctx->sb_hover_node)) {
+        if (iui_node_is_alive(ctx, ctx->sb_hover_node)) {
+            iui_node_mark_dirty(ctx, ctx->sb_hover_node, IUI_DIRTY_PAINT);
+        }
+        ctx->sb_hover_node = IUI_NODE_NULL;
+    }
+    iui_update_hover(ctx, win, IUI_NODE_NULL, -1.0f, -1.0f, time_ms);
+}
+
 void iui_input_pointer_down(iui_ctx_t *ctx, iui_win_t win, float x, float y, uint8_t button, uint64_t time_ms) {
     if (!ctx) return;
     if (button == IUI_MOUSE_BACK || button == IUI_MOUSE_FORWARD) {
@@ -973,6 +985,32 @@ void iui_input_pointer_down(iui_ctx_t *ctx, iui_win_t win, float x, float y, uin
                 return;
             }
         }
+    }
+
+    /* When Element Inspector is active over a non-ignored target, intercept left-click cleanly
+     * BEFORE tactile press, drag initiation, focus changes, or prose text selection can start. */
+    ctx->insp_suppressed_press = false;
+    if (button == 0u && iui_inspector_should_intercept(ctx, target)) {
+        ctx->press_target          = IUI_NODE_NULL;
+        ctx->drag_candidate        = false;
+        ctx->drag_active           = false;
+        ctx->drag_source           = IUI_NODE_NULL;
+        ctx->insp_suppressed_press = true;
+        if (!iui_node_is_null(target)) {
+            iui_ev_t ev;
+            memset(&ev, 0, sizeof(ev));
+            ev.win     = win;
+            ev.type    = IUI_EV_POINTER_DOWN;
+            ev.target  = target;
+            ev.x       = x;
+            ev.y       = y;
+            ev.local_x = local.x;
+            ev.local_y = local.y;
+            ev.button  = button;
+            ev.time_ms = time_ms;
+            iui_event_dispatch(ctx, &ev);
+        }
+        return;
     }
 
     ctx->press_target = target;
@@ -1075,6 +1113,12 @@ void iui_input_pointer_up(iui_ctx_t *ctx, iui_win_t win, float x, float y, uint8
         if (iui_node_eq(ctx->pointer_capture, prev)) ctx->pointer_capture = IUI_NODE_NULL;
         if (iui_node_is_alive(ctx, prev)) iui_node_mark_dirty(ctx, prev, IUI_DIRTY_PAINT);
         ctx->press_target = IUI_NODE_NULL;
+        return;
+    }
+
+    if (button == 0u && ctx->insp_suppressed_press) {
+        ctx->insp_suppressed_press = false;
+        ctx->press_target          = IUI_NODE_NULL;
         return;
     }
 
@@ -1527,13 +1571,16 @@ iui_cursor_t iui_effective_cursor(const iui_ctx_t *ctx) {
     if (!iui_node_is_null(ctx->sb_drag_node) && iui_node_is_alive(ctx, ctx->sb_drag_node)) {
         return IUI_CURSOR_GRABBING;
     }
+    iui_node_t hov = iui_hovered_node(ctx);
+    if (iui_inspector_should_intercept(ctx, hov)) {
+        return IUI_CURSOR_CROSSHAIR;
+    }
     if (!iui_node_is_null(ctx->sb_hover_node) && iui_node_is_alive(ctx, ctx->sb_hover_node)) {
         return IUI_CURSOR_POINTER;
     }
     if (!iui_node_is_null(ctx->pointer_capture) && iui_node_is_alive(ctx, ctx->pointer_capture)) {
         return iui_node_effective_cursor(ctx, ctx->pointer_capture);
     }
-    iui_node_t hov = iui_hovered_node(ctx);
     if (ctx->has_hover_pos && !ctx->text_sel_dragging && !iui_node_is_null(hov)) {
         uint32_t hidx = 0u;
         if (iui_node_resolve(ctx, hov, &hidx) &&

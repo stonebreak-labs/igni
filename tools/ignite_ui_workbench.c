@@ -66,6 +66,7 @@ typedef struct {
 
     iui_ctx_t                    *ctx;
     iui_win_t                     win;
+    iui_node_t                    toolbar_node;
     iui_node_t                    stage_wrap;
     iui_node_t                    stage_node;
     iui_scope_t                   mod_scope;
@@ -285,6 +286,13 @@ static bool wb_load_module(wb_host_t *wb, bool is_reload) {
     if (m->on_mount)               m->on_mount(wb->ctx, wb->stage_node, wb->mod_state);
     iui_scope_pop(wb->ctx);
 
+    if (wb->inspector && iui_inspector_is_enabled(wb->inspector)) {
+        iui_node_t pin = iui_inspector_pinned(wb->inspector);
+        if (!iui_node_is_null(pin) && !iui_node_is_alive(wb->ctx, pin)) {
+            iui_inspector_pin(wb->inspector, IUI_NODE_NULL);
+        }
+    }
+
     wb_update_status(wb);
     return true;
 }
@@ -467,9 +475,17 @@ static void wb_sync_insp_visual(iui_ctx_t *ctx, wb_host_t *wb) {
 }
 
 static void wb_on_insp_btn(iui_ev_t *ev, void *ud) {
+    (void)ev;
     wb_host_t *wb = (wb_host_t *)ud;
-    if (wb->inspector) iui_inspector_toggle(wb->inspector);
-    if (ev && ev->ctx) wb_sync_insp_visual(ev->ctx, wb);
+    if (wb && wb->inspector) iui_inspector_toggle(wb->inspector);
+}
+
+static void wb_sync_insp_effect(iui_ctx_t *ctx, void *ud) {
+    wb_host_t *wb = (wb_host_t *)ud;
+    if (!ctx || !wb || !wb->inspector) return;
+    (void)iui_sig_get_bool(ctx, iui_inspector_enabled_signal(wb->inspector));
+    (void)iui_sig_get_i32(ctx, iui_theme_signal(ctx));
+    wb_sync_insp_visual(ctx, wb);
 }
 
 static void wb_on_zoom_change(iui_ctx_t *ctx, int32_t idx, void *ud) {
@@ -540,7 +556,6 @@ static void wb_sync_viewport_effect(iui_ctx_t *ctx, void *ud) {
         }
         iui_node_set_style(ctx, wb->stage_node, &sst);
     }
-    wb_sync_insp_visual(ctx, wb);
 }
 
 static void wb_on_key_cap(iui_ev_t *ev, void *ud) {
@@ -555,16 +570,12 @@ static void wb_on_key_cap(iui_ev_t *ev, void *ud) {
     }
 }
 
-static void wb_on_key_bubble(iui_ev_t *ev, void *ud) {
-    wb_host_t *wb = (wb_host_t *)ud;
-    if (ev && ev->ctx && wb) wb_sync_insp_visual(ev->ctx, wb);
-}
-
 static void wb_mount(iui_ctx_t *ctx, iui_win_t win, void *ud) {
     wb_host_t *wb = (wb_host_t *)ud;
-    wb->ctx          = ctx;
-    wb->win          = win;
-    wb->status_sig   = iui_sig_str(ctx, "Loading module...");
+    wb->ctx            = ctx;
+    wb->win            = win;
+    wb->toolbar_node   = IUI_NODE_NULL;
+    wb->status_sig     = iui_sig_str(ctx, "Loading module...");
     wb->has_err_sig  = iui_sig_bool(ctx, false);
     wb->err_txt_sig  = iui_sig_str(ctx, "");
     wb->bp_sig         = iui_sig_i32(ctx, 0);
@@ -592,6 +603,7 @@ static void wb_mount(iui_ctx_t *ctx, iui_win_t win, void *ud) {
                 .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_BORDER_SUBTLE, .border_w = 1.0f },
                 .role   = IUI_A11Y_ROLE_TOOLBAR, .a11y_label = "Workbench toolbar",
             }) {
+                wb->toolbar_node = iui_builder_parent(ctx);
                 IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.45f), .align_y = IUI_CENTER, .wrap = true }) {
                     IUI_BADGE(&(iui_badge_t){ .text = "WORKBENCH", .tone = IUI_TONE_ACCENT });
                     IUI_TEXT_BIND(wb->status_sig, &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_PRIMARY });
@@ -644,9 +656,13 @@ static void wb_mount(iui_ctx_t *ctx, iui_win_t win, void *ud) {
         }
     }
 
+    if (wb->inspector && !iui_node_is_null(wb->toolbar_node)) {
+        iui_inspector_set_ignore_root(wb->inspector, wb->toolbar_node);
+    }
+
     (void)iui_effect_create(ctx, wb_sync_viewport_effect, wb);
-    iui_node_on(ctx, root, IUI_EV_KEY_DOWN, true,  wb_on_key_cap,    wb);
-    iui_node_on(ctx, root, IUI_EV_KEY_DOWN, false, wb_on_key_bubble, wb);
+    (void)iui_effect_create(ctx, wb_sync_insp_effect,     wb);
+    iui_node_on(ctx, root, IUI_EV_KEY_DOWN, true, wb_on_key_cap, wb);
     wb_init_inotify(wb);
     (void)wb_load_module(wb, false);
 }

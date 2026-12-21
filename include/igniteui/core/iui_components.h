@@ -470,6 +470,8 @@ iui_inspector_t *iui_inspector_create(iui_ctx_t *ctx, iui_win_t win);
 void             iui_inspector_set_enabled(iui_inspector_t *insp, bool enabled);
 void             iui_inspector_toggle(iui_inspector_t *insp);
 bool             iui_inspector_is_enabled(const iui_inspector_t *insp);
+iui_sig_t        iui_inspector_enabled_signal(const iui_inspector_t *insp);
+void             iui_inspector_set_ignore_root(iui_inspector_t *insp, iui_node_t ignore_root);
 void             iui_inspector_pin(iui_inspector_t *insp, iui_node_t node);
 iui_node_t       iui_inspector_pinned(const iui_inspector_t *insp);
 iui_node_t       iui_inspector_hovered(const iui_inspector_t *insp);

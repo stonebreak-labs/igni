@@ -9,7 +9,7 @@ const OP_BYTES   = 80;  // 20 x f32/u32
 
 const CURSORS = [
   "default", "default", "pointer", "text", "move",
-  "ew-resize", "ns-resize", "grab", "grabbing", "not-allowed"
+  "ew-resize", "ns-resize", "grab", "grabbing", "not-allowed", "crosshair"
 ];
 
 const A11Y_ROLES = [
@@ -2359,6 +2359,12 @@ export async function mountIgniteUI(canvas, opts = {}) {
     }
     wasm.iui_wasm_pointer_move(x, y, performance.now());
     schedule();
+  });
+  canvas.addEventListener("pointerleave", () => {
+    if (wasm.iui_wasm_pointer_leave) {
+      wasm.iui_wasm_pointer_leave(performance.now());
+      schedule();
+    }
   });
   canvas.addEventListener("pointerdown", (ev) => {
     const [x, y] = relPos(ev);

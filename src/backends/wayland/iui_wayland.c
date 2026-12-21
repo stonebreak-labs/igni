@@ -77,6 +77,7 @@ static uint32_t cursor_to_wp_shape(iui_cursor_t c) {
         case IUI_CURSOR_GRAB:        return WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_GRAB;
         case IUI_CURSOR_GRABBING:    return WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_GRABBING;
         case IUI_CURSOR_NOT_ALLOWED: return WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_NOT_ALLOWED;
+        case IUI_CURSOR_CROSSHAIR:   return WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_CROSSHAIR;
         case IUI_CURSOR_INHERIT:
         case IUI_CURSOR_DEFAULT:
         default:                     return WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_DEFAULT;
@@ -226,9 +227,13 @@ static void ptr_enter(void *data, struct wl_pointer *p, uint32_t serial,
 static void ptr_leave(void *data, struct wl_pointer *p, uint32_t serial, struct wl_surface *surf) {
     (void)p; (void)serial; (void)surf;
     iui_wl_backend_t *be = (iui_wl_backend_t *)data;
+    iui_win_t prev_win = be->ptr_win;
     be->ptr_motion_pending = false;
     be->ptr_win = IUI_WIN_NULL;
     be->cur_cursor_shape = 0u;
+    if (be->ctx && !iui_win_is_null(prev_win)) {
+        iui_input_pointer_leave(be->ctx, prev_win, wl_now_ms(be));
+    }
 }
 
 static void ptr_motion(void *data, struct wl_pointer *p, uint32_t t, wl_fixed_t sx, wl_fixed_t sy) {
@@ -384,6 +389,7 @@ static void kbd_key(void *data, struct wl_keyboard *k, uint32_t serial, uint32_t
     if (pressed) repeat_arm(be, key);
     else if (be->repeat_active && be->repeat_keycode == key) repeat_disarm(be);
     dispatch_key_to_ctx(be, key, pressed);
+    wl_sync_cursor(be);
 }
 
 static void kbd_mods(void *data, struct wl_keyboard *k, uint32_t serial,
@@ -1228,6 +1234,7 @@ static void ctl_settle_frame(iui_wl_backend_t *be) {
         iui_layout_solve(be->ctx, win);
         iui_frame_end(be->ctx);
     }
+    wl_sync_cursor(be);
 }
 
 #ifndef IUI_NO_CTL

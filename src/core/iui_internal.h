@@ -725,6 +725,7 @@ struct iui_ctx {
     iui_node_t           pointer_capture;
     iui_node_t           press_target;
     uint8_t              press_button;
+    bool                 insp_suppressed_press;
     float                press_x;
     float                press_y;
     iui_node_t           last_click_target;
@@ -1102,6 +1103,7 @@ bool       iui_text_node_is_truncated(const iui_ctx_t *ctx, uint32_t idx);
 void       iui_tooltip_show_for(iui_tooltip_mgr_t *mgr, iui_node_t target, const char *text);
 void       iui_tooltip_hide_for(iui_tooltip_mgr_t *mgr, iui_node_t target);
 void       iui_ellipsis_wire_tooltip(iui_ctx_t *ctx, iui_node_t node);
+bool       iui_inspector_should_intercept(const iui_ctx_t *ctx, iui_node_t target);
 
 void  iui_theme_init_ctx(iui_ctx_t *ctx);
 void  iui_win_sync_breakpoints(iui_ctx_t *ctx);

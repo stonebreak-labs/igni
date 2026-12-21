@@ -325,7 +325,8 @@ typedef enum {
     IUI_CURSOR_NS_RESIZE,
     IUI_CURSOR_GRAB,
     IUI_CURSOR_GRABBING,
-    IUI_CURSOR_NOT_ALLOWED
+    IUI_CURSOR_NOT_ALLOWED,
+    IUI_CURSOR_CROSSHAIR
 } iui_cursor_t;
 
 const char *iui_cursor_name(iui_cursor_t cursor);

@@ -1352,6 +1352,12 @@ void iui_wasm_pointer_move(float x, float y, double now_ms) {
     if (w) iui_input_pointer_move(g_ctx, w->handle, lx, ly, (uint64_t)now_ms);
 }
 
+__attribute__((export_name("iui_wasm_pointer_leave")))
+void iui_wasm_pointer_leave(double now_ms) {
+    if (!g_ctx || iui_win_is_null(g_primary_win)) return;
+    iui_input_pointer_leave(g_ctx, g_primary_win, (uint64_t)now_ms);
+}
+
 __attribute__((export_name("iui_wasm_pointer_button")))
 void iui_wasm_pointer_button(float x, float y, uint32_t btn, int pressed, double now_ms) {
     if (!g_ctx) return;

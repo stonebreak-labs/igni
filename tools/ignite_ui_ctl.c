@@ -1321,7 +1321,7 @@ static void print_help(void) {
         "  igni ctl filmstrip <out.png> <f1.png> [f2.png ...]\n\n"
         "PLAYWRIGHT-STYLE ASSERTIONS (STANDALONE, IN BATCH, OR IN RUN):\n"
         "  assert-visible [--exact] <label> | assert-not-visible [--exact] <label>\n"
-        "  assert-cursor [--exact] <label> <default|pointer|text|ew-resize|ns-resize|grab|grabbing|not-allowed>\n"
+        "  assert-cursor [--exact] <label> <default|pointer|text|ew-resize|ns-resize|grab|grabbing|not-allowed|crosshair>\n"
         "  assert-tooltip-hidden | assert-tooltip-visible [substring]\n"
         "  assert-pixel-changed <a.png> <b.png> [--min-pct 0.05]\n"
         "  assert-audit (fatal) | check-flicker [N] | roundtrip-theme | assert-zero-layout <cmd...>\n\n"

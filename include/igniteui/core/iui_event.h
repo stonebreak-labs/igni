@@ -126,6 +126,7 @@ iui_node_t iui_hit_test(const iui_ctx_t *ctx, iui_win_t win, float x, float y,
 
 /* Dispatch raw OS/backend inputs through Capture -> Target -> Bubble */
 void iui_input_pointer_move(iui_ctx_t *ctx, iui_win_t win, float x, float y, uint64_t time_ms);
+void iui_input_pointer_leave(iui_ctx_t *ctx, iui_win_t win, uint64_t time_ms);
 void iui_input_pointer_down(iui_ctx_t *ctx, iui_win_t win, float x, float y, uint8_t button, uint64_t time_ms);
 void iui_input_pointer_up(iui_ctx_t *ctx, iui_win_t win, float x, float y, uint8_t button, uint64_t time_ms);
 void iui_input_wheel(iui_ctx_t *ctx, iui_win_t win, float x, float y, float wx, float wy, uint64_t time_ms);
