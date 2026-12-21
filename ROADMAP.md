@@ -114,10 +114,11 @@
    - Add thin native file Open/Save portals (`xdg-desktop-portal` on Linux, `<input type="file">` in WASM) and `wl_data_device` external file-drop events behind `iui_backend_vtable_t`.
 7. **M14 — Zero-Churn Fine-Grained App DX & Reactive Data Tables:**
    - Add fine-grained reactive cell/row bindings to `IUI_TABLE` & 100k-row virtualized `IUI_DATA_GRID` (`0` node churn on live updates), add `.icon_sig` to buttons, make `iui_doc_t` scope-owned automatically, and tighten `_Generic` typed-signal widget ergonomics.
-8. **M15 — Pure-C11 Component Library Expansion (38 → 45+ Components, Dead-Code Stripped):**
+8. **M15 — Pure-C11 Component Library Expansion (38 → 48+ Components, Dead-Code Stripped):**
+   - **Async Data & Networking Primitives + Docs (Transport-Agnostic):** Reactive `iui_resource_t` (SolidJS `createResource` style on top of `iui_async_post` — idle/loading/ready/stale-refetch/error states, automatic stale-request cancellation, safe scope cleanup, zero HTTP/TLS deps in core), `Skeleton` (Reduced-Motion-safe), `Spinner` (4× MSAA vector arc), `Alert`, and `EmptyState` (with Retry action), plus a dedicated **"Async Data & Networking"** docs page & live interactive playground showing both native background-thread fetching and WebAssembly `fetch()` adapters.
    - **Forms & Inspectors:** Accessible `FormField` wrapper (label + helper text + live inline validation errors), `TextArea` (proportional soft-wrap multi-line), searchable `Combobox` (single/multi-select), drag-to-scrub `NumberInput` with unit suffix.
    - **Desktop & IDE Chrome:** `MenuBar` (`File | Edit | View` hover-switch cascading menus), virtualized `DataGrid` (resizable columns), GPU-shaded `ColorPicker` (2D plane + hue + hex + swatches, wired into Studio).
-   - **Media, Charts & Feedback:** GPU `Image` + `Avatar`, multi-series `Chart` (axes, gridlines, hover crosshair for `sysmon`), `Alert`, `Skeleton`, `EmptyState`, and `DatePicker`.
+   - **Media & Charts:** GPU `Image` + `Avatar`, multi-series `Chart` (axes, gridlines, hover crosshair for `sysmon`), and `DatePicker`.
 9. **M16 — Direct Native Cross-Platform Backends *(Zero Middleware Bloat)* & Native OS Screen-Reader Bridges:**
    - **Native OS Screen-Reader Bridges (`4.1.2` / `4.1.3`):** Optional Linux **AT-SPI2** (D-Bus) bridge draining `iui_a11y_drain_changes()`, plus Windows UIA and macOS NSAccessibility hooks.
    - **Direct Native Cross-Platform Backends:** Direct **Windows** (Win32 + Vulkan/D3D12) and **macOS** (Cocoa + Metal) behind `iui_backend_vtable_t` (zero SDL3/GLFW wrapper tax).

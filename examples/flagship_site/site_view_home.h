@@ -650,56 +650,51 @@ static void home_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
     IUI_MOUNT(ctx, parent) {
         IUI_SCROLL(&(iui_scroll_t){
             .scroll_y = true, .fill = true,
-            .pad = compact ? iui_pad_trbl_rem(0.55f, 0.95f, 1.5f, 0.35f)
-                           : iui_pad_trbl_rem(1.15f, 1.05f, 2.25f, 1.05f),
+            .pad = iui_pad_trbl_rem(0.0f, 0.0f, compact ? 1.5f : 2.25f, 0.0f),
         }) {
-            /* Centered editorial canvas (capped at 68rem on wide monitors) */
             IUI_COL(&(iui_col_t){ .gap = iui_rem(compact ? 1.25f : 2.1f), .align_x = IUI_CENTER, .w = iui_pct(100.0f) }) {
+                /* ── 1. FULL-BLEED NOCTURNE + CARVED THICK-CRYSTAL GLASS HERO STAGE ── */
+                home_hero_rt_t *hero_rt = (home_hero_rt_t *)iui_scope_calloc(ctx, 1u, sizeof(home_hero_rt_t));
+                if (hero_rt) hero_rt->app = app;
                 IUI_BOX(&(iui_box_t){
-                    .layout = { .dir = IUI_DIR_COL, .gap = iui_rem(compact ? 1.25f : 2.1f),
-                                .w = iui_pct(100.0f), .max_w = iui_rem(68.0f) },
+                    .layout = { .dir = IUI_DIR_COL, .w = iui_pct(100.0f),
+                                .pad = compact ? iui_pad_xy_rem(0.65f, 1.15f)
+                                               : iui_pad_xy_rem(1.50f, 2.35f),
+                                .align_x = IUI_CENTER, .clip_overflow = true },
+                    .style  = { .border_tok = IUI_TOK_BORDER_SUBTLE, .border_w = 1.0f },
+                    .role   = IUI_A11Y_ROLE_REGION, .a11y_label = "Ignite UI Hero",
                 }) {
-                    /* ── 1. FLAGSHIP NOCTURNE + CARVED THICK-CRYSTAL GLASS HERO STAGE ── */
-                    home_hero_rt_t *hero_rt = (home_hero_rt_t *)iui_scope_calloc(ctx, 1u, sizeof(home_hero_rt_t));
-                    if (hero_rt) hero_rt->app = app;
-                    IUI_BOX(&(iui_box_t){
-                        .layout = { .dir = IUI_DIR_COL, .w = iui_pct(100.0f),
-                                    .pad = iui_pad_rem(compact ? 0.40f : 1.35f),
-                                    .align_x = IUI_CENTER, .clip_overflow = true },
-                        .style  = { .radius_rem = 1.0f, .border_tok = IUI_TOK_BORDER_SUBTLE, .border_w = 1.0f },
-                        .role   = IUI_A11Y_ROLE_REGION, .a11y_label = "Ignite UI Hero",
-                    }) {
-                        /* Layer 0: Live Nocturne calligraphic silk-filament GPU backdrop */
-                        app->home_nocturne_node = IUI_SHADER_CANVAS(&(iui_shader_canvas_spec_t){
-                            .shader      = app->nocturne_shader,
-                            .position    = IUI_POS_ABSOLUTE,
-                            .inset_left  = iui_px(0.0f),
-                            .inset_top   = iui_px(0.0f),
-                            .w           = iui_pct(100.0f),
-                            .h           = iui_pct(100.0f),
-                            .z_index     = 0,
-                            .animate_sig = app->home_nocturne_anim,
-                            .on_frame    = home_nocturne_on_frame,
-                            .on_frame_ud = app,
-                            .decorative  = true,
-                        });
-                        {
-                            float hp[8];
-                            site_nocturne_pack_params(ctx, app->nocturne_sim_sec, 1.0f, false, hp);
-                            iui_shader_canvas_set_params(ctx, app->home_nocturne_node, hp, 8u);
-                        }
+                    /* Layer 0: Full-width live Nocturne calligraphic silk-filament GPU backdrop */
+                    app->home_nocturne_node = IUI_SHADER_CANVAS(&(iui_shader_canvas_spec_t){
+                        .shader      = app->nocturne_shader,
+                        .position    = IUI_POS_ABSOLUTE,
+                        .inset_left  = iui_px(0.0f),
+                        .inset_top   = iui_px(0.0f),
+                        .w           = iui_pct(100.0f),
+                        .h           = iui_pct(100.0f),
+                        .z_index     = 0,
+                        .animate_sig = app->home_nocturne_anim,
+                        .on_frame    = home_nocturne_on_frame,
+                        .on_frame_ud = app,
+                        .decorative  = true,
+                    });
+                    {
+                        float hp[8];
+                        site_nocturne_pack_params(ctx, app->nocturne_sim_sec, 1.0f, false, hp);
+                        iui_shader_canvas_set_params(ctx, app->home_nocturne_node, hp, 8u);
+                    }
 
-                        /* Layer 1: Floating Carved Thick-Crystal Glass Hero Panel */
-                        IUI_BOX(&(iui_box_t){
-                            .layout = { .dir = IUI_DIR_COL, .w = iui_pct(100.0f),
-                                        .pad = compact ? iui_pad_xy_rem(0.75f, 0.90f)
-                                                       : iui_pad_xy_rem(1.35f, 1.50f),
-                                        .gap = iui_rem(compact ? 0.75f : 0.90f) },
-                            .style  = { .bg_tok = IUI_TOK_SURFACE_CARD,
-                                        .radius_rem = 0.85f, .elev = IUI_ELEV_3,
-                                        .backdrop_blur = 24.0f, .glass_crystal = true,
-                                        .glass_bevel_px = 10.0f, .z_index = 1 },
-                        }) {
+                    /* Layer 1: Centered Floating Carved Thick-Crystal Glass Hero Panel */
+                    IUI_BOX(&(iui_box_t){
+                        .layout = { .dir = IUI_DIR_COL, .w = iui_pct(100.0f), .max_w = iui_rem(68.0f),
+                                    .pad = compact ? iui_pad_xy_rem(0.75f, 0.90f)
+                                                   : iui_pad_xy_rem(1.50f, 1.65f),
+                                    .gap = iui_rem(compact ? 0.75f : 0.90f) },
+                        .style  = { .bg_tok = IUI_TOK_SURFACE_CARD,
+                                    .radius_rem = 0.85f, .elev = IUI_ELEV_3,
+                                    .backdrop_blur = 24.0f, .glass_crystal = true,
+                                    .glass_bevel_px = 10.0f, .z_index = 1 },
+                    }) {
                             if (hero_rt) hero_rt->hero_glass = iui_builder_parent(ctx);
 
                             IUI_ROW(&(iui_row_t){
@@ -810,6 +805,13 @@ static void home_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                         iui_effect_create(ctx, home_hero_sync_effect, hero_rt);
                     }
 
+                /* Centered editorial body below full-bleed Hero (capped at 68rem on wide monitors) */
+                IUI_BOX(&(iui_box_t){
+                    .layout = { .dir = IUI_DIR_COL, .gap = iui_rem(compact ? 1.25f : 2.1f),
+                                .pad = compact ? iui_pad_xy_rem(0.25f, 0.0f)
+                                               : iui_pad_xy_rem(1.05f, 0.0f),
+                                .w = iui_pct(100.0f), .max_w = iui_rem(68.0f) },
+                }) {
                     /* ── 2. INLINE "TRY PURE C11 LIVE" FINE-GRAINED PLAYGROUND (Mobile-First Symmetric) ── */
                     IUI_CARD(&(iui_card_t){
                         .title    = "Try Pure C11 Live",
