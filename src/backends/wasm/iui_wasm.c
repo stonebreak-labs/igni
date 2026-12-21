@@ -1163,14 +1163,18 @@ void iui_wasm_resize(float w, float h, float scale) {
 }
 
 static wasm_win_slot_t *pick_win_at(float x, float y, float *lx, float *ly) {
-    /* Hit-test top-most portal (popup or secondary window) before primary */
-    for (int i = (int)WASM_MAX_WINS - 1; i >= 0; i--) {
-        wasm_win_slot_t *s = &g_wins[i];
-        if (!s->active || iui_win_eq(s->handle, g_primary_win)) continue;
-        if (x >= s->offset_x && x <= s->offset_x + s->w &&
-            y >= s->offset_y && y <= s->offset_y + s->h) {
-            *lx = x - s->offset_x; *ly = y - s->offset_y;
-            return s;
+    /* Hit-test top-most popups first, then secondary windows, then primary (exact reverse render Z-order) */
+    for (int pass = 0; pass < 2; pass++) {
+        bool want_popup = (pass == 0);
+        for (int i = (int)WASM_MAX_WINS - 1; i >= 0; i--) {
+            wasm_win_slot_t *s = &g_wins[i];
+            if (!s->active || iui_win_eq(s->handle, g_primary_win)) continue;
+            if (s->is_popup != want_popup) continue;
+            if (x >= s->offset_x && x <= s->offset_x + s->w &&
+                y >= s->offset_y && y <= s->offset_y + s->h) {
+                *lx = x - s->offset_x; *ly = y - s->offset_y;
+                return s;
+            }
         }
     }
     wasm_win_slot_t *p = find_wasm_win(g_primary_win);
@@ -1337,8 +1341,14 @@ int iui_wasm_step_frame(double now_ms) {
     g_clear_rgba[1] = tok->surface_base.g;
     g_clear_rgba[2] = tok->surface_base.b;
     g_clear_rgba[3] = 1.0f;
-    return (anim || tick_more || iui_timer_active_count(g_ctx) > 0u ||
-            iui_ctx_has_active_frame_cbs(g_ctx)) ? 1 : 0;
+    return (anim || tick_more || iui_ctx_has_active_frame_cbs(g_ctx)) ? 1 : 0;
+}
+
+__attribute__((export_name("iui_wasm_next_timer_ms")))
+double iui_wasm_next_timer_ms(void) {
+    if (!g_ctx) return -1.0;
+    uint64_t next = iui_timers_next_wake_ms(g_ctx);
+    return (next == UINT64_MAX) ? -1.0 : (double)next;
 }
 
 __attribute__((export_name("iui_wasm_wants_frame")))

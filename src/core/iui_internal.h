@@ -1002,28 +1002,8 @@ static inline const iui_node_meta_t *iui_node_meta_ro(const iui_ctx_t *ctx, uint
     return (midx != IUI_INVALID_IDX) ? &ctx->nodes.meta_pool[midx] : NULL;
 }
 
-static inline float iui_node_bp_width_idx(const iui_ctx_t *ctx, uint32_t idx) {
-    if (!ctx) return 1280.0f;
-    float w = 1280.0f;
-    uint16_t widx = ctx->nodes.window_idx[idx];
-    if (widx != IUI_INVALID_WIN_IDX && (uint32_t)widx < ctx->wins.count && ctx->wins.alive[widx]) {
-        w = ctx->wins.w[widx];
-    }
-    if (ctx->bp_scope_count > 0u) {
-        uint32_t cur = idx;
-        int guard = 0;
-        while (cur != IUI_INVALID_IDX && guard++ < 128) {
-            if ((ctx->nodes.layout_hot[cur].flags & IUI_LH_BP_SCOPE) != 0u) {
-                const iui_layout_ext_t *lx = iui_node_layout_ext_ro(ctx, cur);
-                if (lx && lx->bp_scope_w > 0.0f) {
-                    return (lx->bp_scope_w < w) ? lx->bp_scope_w : w;
-                }
-            }
-            cur = ctx->nodes.parent[cur];
-        }
-    }
-    return w;
-}
+float    iui_node_bp_width_idx(const iui_ctx_t *ctx, uint32_t idx);
+bool     iui_node_is_display_hidden(const iui_ctx_t *ctx, uint32_t idx);
 
 static inline iui_bp_t iui_node_cur_bp(const iui_ctx_t *ctx, uint32_t idx) {
     if (!ctx) return IUI_BP_XL;
@@ -1039,13 +1019,6 @@ static inline bool iui_node_bp_hidden_at(const iui_layout_hot_t *lh, iui_bp_t cu
 
 static inline bool iui_node_bp_hidden(const iui_ctx_t *ctx, uint32_t idx) {
     const iui_layout_hot_t *lh = &ctx->nodes.layout_hot[idx];
-    if (lh->show_from_bp == 0u && lh->show_until_bp == 0u) return false;
-    return iui_node_bp_hidden_at(lh, iui_node_cur_bp(ctx, idx));
-}
-
-static inline bool iui_node_is_display_hidden(const iui_ctx_t *ctx, uint32_t idx) {
-    const iui_layout_hot_t *lh = &ctx->nodes.layout_hot[idx];
-    if (lh->display == (uint8_t)IUI_DISPLAY_NONE) return true;
     if (lh->show_from_bp == 0u && lh->show_until_bp == 0u) return false;
     return iui_node_bp_hidden_at(lh, iui_node_cur_bp(ctx, idx));
 }
@@ -1078,6 +1051,7 @@ void  iui_signal_shutdown_ctx(iui_ctx_t *ctx);
 void  iui_signal_register_node(iui_ctx_t *ctx, uint32_t node_idx);
 void  iui_signal_unregister_node(iui_ctx_t *ctx, uint32_t node_idx);
 void  iui_signal_attach_owned_scope(iui_ctx_t *ctx, iui_node_t node, iui_scope_t scope);
+void  iui_memo_ensure_fresh(iui_ctx_t *ctx, uint32_t idx);
 
 void  iui_async_init_ctx(iui_ctx_t *ctx);
 void  iui_async_shutdown_ctx(iui_ctx_t *ctx);

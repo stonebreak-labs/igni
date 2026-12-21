@@ -77,11 +77,13 @@ typedef struct {
     float              blur_px;
     iui_vk_vec_pc_t    vec_pc;
     iui_vk_shader_pc_t shader_pc;
+    VkPipeline         shader_pipe;
 } iui_vk_op_t;
 
 typedef struct {
     bool           headless;
     bool           swap_transfer_src;
+    bool           swapchain_out_of_date;
     VkSurfaceKHR   surface;
     VkSwapchainKHR swapchain;
     VkFormat       present_fmt;
@@ -91,6 +93,7 @@ typedef struct {
     VkImage        swap_images[IUI_VK_MAX_SWAP_IMAGES];
     VkImageView    swap_views[IUI_VK_MAX_SWAP_IMAGES];
     VkFramebuffer  swap_fbs[IUI_VK_MAX_SWAP_IMAGES];
+    VkSemaphore    sem_done[IUI_VK_MAX_SWAP_IMAGES];
 
     /* Headless RGBA8 offscreen + readback buffer */
     VkImage        off_img;
@@ -141,7 +144,6 @@ typedef struct iui_vk {
     VkCommandBuffer       cmds[IUI_VK_FRAMES_IN_FLIGHT];
     VkFence               fences[IUI_VK_FRAMES_IN_FLIGHT];
     VkSemaphore           sem_avail[IUI_VK_FRAMES_IN_FLIGHT];
-    VkSemaphore           sem_done[IUI_VK_FRAMES_IN_FLIGHT];
     uint32_t              frame_idx;
 
     VkFormat              swap_fmt;

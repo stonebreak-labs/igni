@@ -939,6 +939,83 @@ static void test_carved_crystal_glass(iui_wl_backend_t *be, iui_ctx_t *ctx) {
     iui_win_destroy(ctx, cwin);
 }
 
+static void test_vk_shader_cache_eviction_and_bad_spirv(iui_wl_backend_t *be, iui_ctx_t *ctx) {
+    iui_win_t swin = iui_win_create(ctx, "ShaderChurnTest", 240.0f, 160.0f, 1.0f);
+    CHECK(!iui_win_is_null(swin), "shader_churn: create headless window");
+
+    iui_node_t cv = IUI_NODE_NULL;
+    IUI_MOUNT(ctx, iui_win_root(ctx, swin)) {
+        cv = IUI_SHADER_CANVAS(&(iui_shader_canvas_spec_t){
+            .w = iui_pct(100.0f), .h = iui_pct(100.0f), .decorative = true,
+        });
+    }
+
+    /* Reuse real valid SPIR-V bytecode from the registered Nocturne shader */
+    iui_shader_t ref_sh = site_nocturne_register(ctx);
+    const iui_shader_desc_t *ref_desc = iui_shader_get_desc(ctx, ref_sh);
+    CHECK(ref_desc != NULL && ref_desc->spirv_words != NULL && ref_desc->spirv_word_count > 5u,
+          "shader_churn: valid reference SPIR-V available");
+
+    /* 1. Churn > 64 (80) distinct register -> render -> unregister cycles: cache must evict dead entries */
+    uint32_t ok_renders = 0u;
+    uint32_t max_cache_seen = 0u;
+    for (uint32_t i = 0u; i < 80u; i++) {
+        char sname[64];
+        snprintf(sname, sizeof(sname), "churn.shader.%u", i);
+        iui_shader_t sh = iui_shader_register(ctx, &(iui_shader_desc_t){
+            .name             = sname,
+            .spirv_words      = ref_desc->spirv_words,
+            .spirv_word_count = ref_desc->spirv_word_count,
+        });
+        iui_shader_canvas_set_shader(ctx, cv, sh);
+        if (iui_wl_backend_render_win(be, swin, true, NULL, NULL)) ok_renders++;
+        if (be->vk.shader_cache_count > max_cache_seen) max_cache_seen = be->vk.shader_cache_count;
+        iui_shader_unregister(ctx, sh);
+    }
+    CHECK(ok_renders == 80u, "shader_churn: all 80 (>64) register/render/unregister cycles succeeded");
+    CHECK(max_cache_seen <= IUI_VK_MAX_SHADERS && be->vk.shader_cache_count <= 4u,
+          "shader_churn: dead shaders evicted cleanly without exhausting IUI_VK_MAX_SHADERS");
+
+    /* 2. Malformed SPIR-V failure path: must fail cleanly without leaking cache slots or crashing */
+    uint32_t cache_before_bad = be->vk.shader_cache_count;
+    static const uint32_t k_bad_spv[6] = { 0xDEADBEEFu, 0x12345678u, 0xCAFEBABEu, 1u, 2u, 3u };
+    for (uint32_t i = 0u; i < 16u; i++) {
+        char bname[64];
+        snprintf(bname, sizeof(bname), "bad.spirv.%u", i);
+        iui_shader_t bad_sh = iui_shader_register(ctx, &(iui_shader_desc_t){
+            .name             = bname,
+            .spirv_words      = k_bad_spv,
+            .spirv_word_count = 6u,
+        });
+        iui_shader_canvas_set_shader(ctx, cv, bad_sh);
+        CHECK(iui_wl_backend_render_win(be, swin, true, NULL, NULL),
+              "shader_churn: malformed SPIR-V render recovers cleanly without crashing");
+        iui_shader_unregister(ctx, bad_sh);
+    }
+    CHECK(be->vk.shader_cache_count <= cache_before_bad,
+          "shader_churn: malformed SPIR-V does not leak Vulkan shader cache slots");
+
+    /* 3. Subsequent valid shader still compiles & renders crisp non-blank pixels cleanly */
+    iui_shader_t good_sh = iui_shader_register(ctx, &(iui_shader_desc_t){
+        .name             = "churn.recovery.good",
+        .spirv_words      = ref_desc->spirv_words,
+        .spirv_word_count = ref_desc->spirv_word_count,
+    });
+    float np[8];
+    site_nocturne_pack_params(ctx, SITE_NOCTURNE_INIT_SEC, 1.0f, false, np);
+    iui_shader_canvas_set_shader(ctx, cv, good_sh);
+    iui_shader_canvas_set_params(ctx, cv, np, 8u);
+    uint8_t *px = (uint8_t *)calloc(240u * 160u * 4u, 1u);
+    CHECK(px && iui_wl_backend_render_win(be, swin, true, NULL, px),
+          "shader_churn: valid shader renders cleanly after 80 churn cycles + 16 bad SPIR-V failures");
+    uint32_t uniq = 0u;
+    CHECK(region_has_variance(px, 240u, 160u, iui_node_rect(ctx, cv), 1.0f, &uniq) && uniq > 100u,
+          "shader_churn: recovered valid shader draws rich non-blank GPU output");
+    free(px);
+    iui_shader_unregister(ctx, good_sh);
+    iui_win_destroy(ctx, swin);
+}
+
 int main(void) {
     (void)mkdir("/tmp/iui_m2_shots", 0755);
 
@@ -1116,6 +1193,9 @@ int main(void) {
 
     /* 9. Carved Thick-Crystal Glass over Nocturne + Pitch-Black Zero-Gray-Floor + 0.0000% Roundtrip */
     test_carved_crystal_glass(&be, ctx);
+
+    /* 10. Vulkan Custom Shader >64 Churn Eviction & Malformed SPIR-V Recovery */
+    test_vk_shader_cache_eviction_and_bad_spirv(&be, ctx);
 
     free(buf_dark1);
     free(buf_light);

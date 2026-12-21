@@ -1905,6 +1905,55 @@ static void test_responsive_nav_menu(void) {
           "nav_menu(bp_scope): setting subtree preview width 340px collapses nav menu inside 1280px window");
 
     iui_ctx_destroy(ctx);
+
+    /* 6. Owned label/shortcut copies: stack buffers overwritten with 'X' immediately after mount (ASan UAF proof!) */
+    {
+        iui_ctx_t *octx = iui_ctx_create();
+        iui_win_t  owin = iui_win_create(octx, "NavOwnedLabels", 420.0f, 520.0f, 1.0f);
+        iui_sig_t  oact = iui_sig_i32(octx, 0);
+        iui_node_t nav_host = IUI_NODE_NULL;
+        {
+            char lbl0[32], lbl1[32], lbl2[32], sc1[16];
+            snprintf(lbl0, sizeof(lbl0), "Overview");
+            snprintf(lbl1, sizeof(lbl1), "Benchmarks");
+            snprintf(lbl2, sizeof(lbl2), "Studio");
+            snprintf(sc1,  sizeof(sc1),  "Ctrl+2");
+            iui_nav_item_t oitems[3] = {
+                { .label = lbl0, .icon = IUI_ICON_WINDOW },
+                { .label = lbl1, .icon = IUI_ICON_SPARKLES, .shortcut = sc1 },
+                { .label = lbl2, .icon = IUI_ICON_CODE },
+            };
+            IUI_MOUNT(octx, iui_win_root(octx, owin)) {
+                nav_host = IUI_NAV_MENU(&(iui_nav_menu_spec_t){
+                    .items            = oitems,
+                    .item_count       = 3u,
+                    .active_sig       = oact,
+                    .collapse_rem     = 52.0f,
+                    .show_active_pill = true,
+                    .menu_label       = "Owned Nav",
+                });
+            }
+            /* Clobber caller stack buffers completely before switching active_sig */
+            memset(lbl0, 'X', sizeof(lbl0) - 1u);
+            memset(lbl1, 'X', sizeof(lbl1) - 1u);
+            memset(lbl2, 'X', sizeof(lbl2) - 1u);
+            memset(sc1,  'X', sizeof(sc1)  - 1u);
+        }
+        iui_layout_solve(octx, owin);
+        iui_sig_set_i32(octx, oact, 1);
+        iui_layout_solve(octx, owin);
+
+        /* Trigger button is last child of nav_host; active_pill_txt is 2nd child inside trigger_btn (after menu icon) */
+        iui_node_t trig_btn = iui_node_last_child(octx, nav_host);
+        iui_node_t pill_txt = iui_node_next_sibling(octx, iui_node_first_child(octx, trig_btn));
+        CHECK(strcmp(iui_node_get_text(octx, pill_txt), "Benchmarks") == 0,
+              "nav_menu(owned): active pill reads owned copy 'Benchmarks' after caller stack buffers overwritten with 'X'");
+
+        iui_sig_set_i32(octx, oact, 2);
+        CHECK(strcmp(iui_node_get_text(octx, pill_txt), "Studio") == 0,
+              "nav_menu(owned): switching active_sig reads owned copy 'Studio' with 0 UAF");
+        iui_ctx_destroy(octx);
+    }
 }
 
 /* ==================== 12. Post-Layout Observer, Tall IUI_CODE_EDITOR & IUI_VLIST Viewport Sync ==================== */

@@ -736,7 +736,7 @@ static void iui_compile_node(iui_ctx_t *ctx, uint32_t idx, iui_render_plan_t *pl
         if (shc) {
             shc->rect                = eff_rect;
             shc->radius              = eff_rad;
-            shc->opacity             = st->opacity;
+            shc->opacity             = push_layer ? 1.0f : st->opacity;
             shc->shader_id           = cn->shader.raw;
             shc->shader_param_offset = iui_plan_copy_shader_params(plan, cn->shader_params, cn->shader_param_count);
             shc->shader_param_count  = cn->shader_param_count;

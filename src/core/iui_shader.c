@@ -363,6 +363,10 @@ static bool iui_frame_sub_is_active_ro(const iui_ctx_t *ctx, const iui_frame_sub
     if (iui_sig_is_null(r->active_sig)) return true;
     uint32_t gidx = 0u;
     if (!iui_sig_resolve(ctx, r->active_sig, &gidx)) return false;
+    if (ctx->sigs.is_memo[gidx] && ctx->sigs.state[gidx] != IUI_REACT_CLEAN) {
+        iui_memo_ensure_fresh((iui_ctx_t *)ctx, gidx);
+        if (!iui_sig_resolve(ctx, r->active_sig, &gidx)) return false;
+    }
     if (ctx->sigs.kind[gidx] == IUI_VAL_BOOL) return ctx->sigs.val_bool[gidx] != 0u;
     if (ctx->sigs.kind[gidx] == IUI_VAL_I32)  return ctx->sigs.val_i32[gidx] != 0;
     return true;

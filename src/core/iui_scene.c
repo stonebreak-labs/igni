@@ -841,6 +841,36 @@ static void iui_invalidate_subtree_layout_cache(iui_ctx_t *ctx, uint32_t root_id
     }
 }
 
+float iui_node_bp_width_idx(const iui_ctx_t *ctx, uint32_t idx) {
+    if (!ctx) return 1280.0f;
+    float w = 1280.0f;
+    uint16_t widx = ctx->nodes.window_idx[idx];
+    if (widx != IUI_INVALID_WIN_IDX && (uint32_t)widx < ctx->wins.count && ctx->wins.alive[widx]) {
+        w = ctx->wins.w[widx];
+    }
+    if (ctx->bp_scope_count > 0u) {
+        uint32_t cur = idx;
+        int guard = 0;
+        while (cur != IUI_INVALID_IDX && guard++ < 128) {
+            if ((ctx->nodes.layout_hot[cur].flags & IUI_LH_BP_SCOPE) != 0u) {
+                const iui_layout_ext_t *lx = iui_node_layout_ext_ro(ctx, cur);
+                if (lx && lx->bp_scope_w > 0.0f && lx->bp_scope_w < w) {
+                    w = lx->bp_scope_w;
+                }
+            }
+            cur = ctx->nodes.parent[cur];
+        }
+    }
+    return w;
+}
+
+bool iui_node_is_display_hidden(const iui_ctx_t *ctx, uint32_t idx) {
+    const iui_layout_hot_t *lh = &ctx->nodes.layout_hot[idx];
+    if (lh->display == (uint8_t)IUI_DISPLAY_NONE) return true;
+    if (lh->show_from_bp == 0u && lh->show_until_bp == 0u) return false;
+    return iui_node_bp_hidden_at(lh, iui_node_cur_bp(ctx, idx));
+}
+
 void iui_win_sync_breakpoints(iui_ctx_t *ctx) {
     if (!ctx) return;
     for (uint32_t i = 0u; i < ctx->wins.count; i++) {
@@ -1481,6 +1511,9 @@ void iui_node_set_layout(iui_ctx_t *ctx, iui_node_t node, const iui_layout_in_t 
     } else {
         iui_node_mark_dirty(ctx, node, IUI_DIRTY_LAYOUT | IUI_DIRTY_PAINT);
     }
+    if (!iui_node_is_null(ctx->focus_node) && !iui_node_is_effectively_visible(ctx, ctx->focus_node)) {
+        iui_focus_clear(ctx);
+    }
 }
 
 const iui_layout_in_t *iui_node_get_layout(const iui_ctx_t *ctx, iui_node_t node) {
@@ -1779,6 +1812,10 @@ void iui_node_set_display(iui_ctx_t *ctx, iui_node_t node, iui_display_t display
     if (ctx->nodes.layout_hot[idx].display == (uint8_t)display) return;
     ctx->nodes.layout_hot[idx].display = (uint8_t)display;
     iui_node_mark_dirty(ctx, node, IUI_DIRTY_LAYOUT | IUI_DIRTY_PAINT);
+    if (display == IUI_DISPLAY_NONE && !iui_node_is_null(ctx->focus_node) &&
+        !iui_node_is_effectively_visible(ctx, ctx->focus_node)) {
+        iui_focus_clear(ctx);
+    }
 }
 
 /* ==================== Content Setters ==================== */

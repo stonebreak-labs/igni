@@ -246,6 +246,9 @@ static bool vk_create_img2d(iui_vk_t *v, uint32_t w, uint32_t h, VkFormat fmt,
 }
 
 static VkShaderModule vk_shader_mod(VkDevice dev, const uint32_t *words, size_t byte_len) {
+    if (!words || byte_len < 20u || (byte_len & 3u) != 0u || words[0] != 0x07230203u) {
+        return VK_NULL_HANDLE;
+    }
     VkShaderModuleCreateInfo ci = {
         .sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
         .codeSize = byte_len,
@@ -492,8 +495,7 @@ bool iui_vk_init_device(iui_vk_t *v, bool need_wayland_surface, const char *app_
     VkSemaphoreCreateInfo sci = { .sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO };
     for (uint32_t fi = 0u; fi < IUI_VK_FRAMES_IN_FLIGHT; fi++) {
         if (vkCreateFence(v->device, &fci, NULL, &v->fences[fi]) != VK_SUCCESS ||
-            vkCreateSemaphore(v->device, &sci, NULL, &v->sem_avail[fi]) != VK_SUCCESS ||
-            vkCreateSemaphore(v->device, &sci, NULL, &v->sem_done[fi]) != VK_SUCCESS) {
+            vkCreateSemaphore(v->device, &sci, NULL, &v->sem_avail[fi]) != VK_SUCCESS) {
             return false;
         }
     }
@@ -949,17 +951,35 @@ bool iui_vk_surf_resize(iui_vk_t *v, iui_vk_surf_t *s, uint32_t w, uint32_t h) {
     if (h < 1u) h = 1u;
     vkDeviceWaitIdle(v->device);
 
-    if (!surf_create_postfx(v, s, w, h)) return false;
-    if (s->headless) return true;
-
-    for (uint32_t i = 0u; i < s->swap_count; i++) {
-        if (s->swap_fbs[i])   { vkDestroyFramebuffer(v->device, s->swap_fbs[i], NULL); s->swap_fbs[i] = VK_NULL_HANDLE; }
-        if (s->swap_views[i]) { vkDestroyImageView(v->device, s->swap_views[i], NULL); s->swap_views[i] = VK_NULL_HANDLE; }
+    if (s->headless) {
+        return surf_create_postfx(v, s, w, h);
     }
-    VkSwapchainKHR old_sc = s->swapchain;
 
     VkSurfaceCapabilitiesKHR caps;
-    vkGetPhysicalDeviceSurfaceCapabilitiesKHR(v->phys, s->surface, &caps);
+    if (vkGetPhysicalDeviceSurfaceCapabilitiesKHR(v->phys, s->surface, &caps) != VK_SUCCESS) {
+        return false;
+    }
+    if (caps.maxImageExtent.width == 0u || caps.maxImageExtent.height == 0u) {
+        return false;
+    }
+    if (w < caps.minImageExtent.width)  w = caps.minImageExtent.width;
+    if (w > caps.maxImageExtent.width)  w = caps.maxImageExtent.width;
+    if (h < caps.minImageExtent.height) h = caps.minImageExtent.height;
+    if (h > caps.maxImageExtent.height) h = caps.maxImageExtent.height;
+    if (w < 1u) w = 1u;
+    if (h < 1u) h = 1u;
+
+    if (!surf_create_postfx(v, s, w, h)) return false;
+
+    for (uint32_t i = 0u; i < IUI_VK_MAX_SWAP_IMAGES; i++) {
+        if (s->swap_fbs[i])   { vkDestroyFramebuffer(v->device, s->swap_fbs[i], NULL); s->swap_fbs[i] = VK_NULL_HANDLE; }
+        if (s->swap_views[i]) { vkDestroyImageView(v->device, s->swap_views[i], NULL); s->swap_views[i] = VK_NULL_HANDLE; }
+        if (s->sem_done[i])   { vkDestroySemaphore(v->device, s->sem_done[i], NULL); s->sem_done[i] = VK_NULL_HANDLE; }
+        s->swap_images[i] = VK_NULL_HANDLE;
+    }
+    s->swap_count = 0u;
+    VkSwapchainKHR old_sc = s->swapchain;
+
     uint32_t img_count = caps.minImageCount + 1u;
     if (caps.maxImageCount > 0u && img_count > caps.maxImageCount) img_count = caps.maxImageCount;
     if (img_count > IUI_VK_MAX_SWAP_IMAGES) img_count = IUI_VK_MAX_SWAP_IMAGES;
@@ -1003,13 +1023,25 @@ bool iui_vk_surf_resize(iui_vk_t *v, iui_vk_surf_t *s, uint32_t w, uint32_t h) {
         .clipped = VK_TRUE,
         .oldSwapchain = old_sc,
     };
-    if (vkCreateSwapchainKHR(v->device, &sci, NULL, &s->swapchain) != VK_SUCCESS) return false;
+    VkSwapchainKHR new_sc = VK_NULL_HANDLE;
+    if (vkCreateSwapchainKHR(v->device, &sci, NULL, &new_sc) != VK_SUCCESS) {
+        s->swapchain_out_of_date = true;
+        return false;
+    }
+    s->swapchain = new_sc;
     if (old_sc) vkDestroySwapchainKHR(v->device, old_sc, NULL);
 
-    vkGetSwapchainImagesKHR(v->device, s->swapchain, &s->swap_count, NULL);
-    if (s->swap_count > IUI_VK_MAX_SWAP_IMAGES) s->swap_count = IUI_VK_MAX_SWAP_IMAGES;
-    vkGetSwapchainImagesKHR(v->device, s->swapchain, &s->swap_count, s->swap_images);
+    uint32_t sc_cnt = 0u;
+    vkGetSwapchainImagesKHR(v->device, s->swapchain, &sc_cnt, NULL);
+    if (sc_cnt > IUI_VK_MAX_SWAP_IMAGES) sc_cnt = IUI_VK_MAX_SWAP_IMAGES;
+    if (sc_cnt == 0u) {
+        s->swapchain_out_of_date = true;
+        return false;
+    }
+    vkGetSwapchainImagesKHR(v->device, s->swapchain, &sc_cnt, s->swap_images);
+    s->swap_count = sc_cnt;
 
+    VkSemaphoreCreateInfo sem_ci = { .sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO };
     for (uint32_t i = 0u; i < s->swap_count; i++) {
         VkImageViewCreateInfo vi = {
             .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
@@ -1020,7 +1052,10 @@ bool iui_vk_surf_resize(iui_vk_t *v, iui_vk_surf_t *s, uint32_t w, uint32_t h) {
         };
         if (vkCreateImageView(v->device, &vi, NULL, &s->swap_views[i]) != VK_SUCCESS) return false;
         s->swap_fbs[i] = vk_make_fb(v->device, v->rp_present_swap, s->swap_views[i], w, h);
+        if (!s->swap_fbs[i]) return false;
+        if (vkCreateSemaphore(v->device, &sem_ci, NULL, &s->sem_done[i]) != VK_SUCCESS) return false;
     }
+    s->swapchain_out_of_date = false;
     return true;
 }
 
@@ -1050,9 +1085,10 @@ void iui_vk_surf_destroy(iui_vk_t *v, iui_vk_surf_t *s) {
     if (!v || !v->device || !s) return;
     vkDeviceWaitIdle(v->device);
     surf_destroy_postfx(v, s);
-    for (uint32_t i = 0u; i < s->swap_count; i++) {
+    for (uint32_t i = 0u; i < IUI_VK_MAX_SWAP_IMAGES; i++) {
         if (s->swap_fbs[i])   vkDestroyFramebuffer(v->device, s->swap_fbs[i], NULL);
         if (s->swap_views[i]) vkDestroyImageView(v->device, s->swap_views[i], NULL);
+        if (s->sem_done[i])   vkDestroySemaphore(v->device, s->sem_done[i], NULL);
     }
     if (s->swapchain) vkDestroySwapchainKHR(v->device, s->swapchain, NULL);
     if (s->surface)   vkDestroySurfaceKHR(v->instance, s->surface, NULL);
@@ -1111,7 +1147,6 @@ void iui_vk_destroy(iui_vk_t *v) {
 
         for (uint32_t fi = 0u; fi < IUI_VK_FRAMES_IN_FLIGHT; fi++) {
             if (v->sem_avail[fi]) vkDestroySemaphore(v->device, v->sem_avail[fi], NULL);
-            if (v->sem_done[fi])  vkDestroySemaphore(v->device, v->sem_done[fi], NULL);
             if (v->fences[fi])    vkDestroyFence(v->device, v->fences[fi], NULL);
         }
         if (v->cmd_pool)  vkDestroyCommandPool(v->device, v->cmd_pool, NULL);
@@ -1431,6 +1466,28 @@ static void vk_emit_text_cmd(iui_vk_t *v, const iui_render_plan_t *plan, const i
     }
 }
 
+static void vk_evict_dead_shaders(iui_vk_t *v, const iui_ctx_t *ctx) {
+    if (!v || !ctx || v->shader_cache_count == 0u) return;
+    bool waited = false;
+    uint32_t w = 0u;
+    for (uint32_t i = 0u; i < v->shader_cache_count; i++) {
+        iui_shader_t sid = { v->shaders[i].shader_id };
+        if (!iui_shader_is_alive(ctx, sid)) {
+            if (v->shaders[i].pipeline != VK_NULL_HANDLE) {
+                if (!waited) { vkDeviceWaitIdle(v->device); waited = true; }
+                vkDestroyPipeline(v->device, v->shaders[i].pipeline, NULL);
+            }
+            continue;
+        }
+        if (w != i) v->shaders[w] = v->shaders[i];
+        w++;
+    }
+    for (uint32_t i = w; i < v->shader_cache_count; i++) {
+        memset(&v->shaders[i], 0, sizeof(v->shaders[i]));
+    }
+    v->shader_cache_count = w;
+}
+
 static VkPipeline vk_get_or_create_shader_pipe(iui_vk_t *v, const iui_ctx_t *ctx, uint32_t shader_id) {
     if (!v || !ctx || shader_id == 0u || !v->shader_vs) return VK_NULL_HANDLE;
     iui_shader_t sh = { shader_id };
@@ -1449,18 +1506,24 @@ static VkPipeline vk_get_or_create_shader_pipe(iui_vk_t *v, const iui_ctx_t *ctx
         }
     }
     if (slot < 0) {
+        vk_evict_dead_shaders(v, ctx);
         if (v->shader_cache_count >= IUI_VK_MAX_SHADERS) return VK_NULL_HANDLE;
-        slot = (int)v->shader_cache_count++;
-        memset(&v->shaders[slot], 0, sizeof(v->shaders[slot]));
-    } else if (v->shaders[slot].pipeline != VK_NULL_HANDLE) {
-        vkDeviceWaitIdle(v->device);
-        vkDestroyPipeline(v->device, v->shaders[slot].pipeline, NULL);
-        v->shaders[slot].pipeline = VK_NULL_HANDLE;
     }
 
     VkShaderModule fs = vk_shader_mod(v->device, desc->spirv_words,
                                       (size_t)desc->spirv_word_count * sizeof(uint32_t));
-    if (!fs) return VK_NULL_HANDLE;
+    if (!fs) {
+        if (slot >= 0) {
+            if (v->shaders[slot].pipeline != VK_NULL_HANDLE) {
+                vkDeviceWaitIdle(v->device);
+                vkDestroyPipeline(v->device, v->shaders[slot].pipeline, NULL);
+            }
+            uint32_t last = --v->shader_cache_count;
+            if ((uint32_t)slot < last) v->shaders[slot] = v->shaders[last];
+            memset(&v->shaders[last], 0, sizeof(v->shaders[last]));
+        }
+        return VK_NULL_HANDLE;
+    }
 
     VkPipelineShaderStageCreateInfo stages[2] = {
         { .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
@@ -1521,8 +1584,25 @@ static VkPipeline vk_get_or_create_shader_pipe(iui_vk_t *v, const iui_ctx_t *ctx
     VkPipeline pipe = VK_NULL_HANDLE;
     VkResult res = vkCreateGraphicsPipelines(v->device, VK_NULL_HANDLE, 1u, &gpi, NULL, &pipe);
     vkDestroyShaderModule(v->device, fs, NULL);
-    if (res != VK_SUCCESS) return VK_NULL_HANDLE;
+    if (res != VK_SUCCESS || pipe == VK_NULL_HANDLE) {
+        if (slot >= 0) {
+            if (v->shaders[slot].pipeline != VK_NULL_HANDLE) {
+                vkDeviceWaitIdle(v->device);
+                vkDestroyPipeline(v->device, v->shaders[slot].pipeline, NULL);
+            }
+            uint32_t last = --v->shader_cache_count;
+            if ((uint32_t)slot < last) v->shaders[slot] = v->shaders[last];
+            memset(&v->shaders[last], 0, sizeof(v->shaders[last]));
+        }
+        return VK_NULL_HANDLE;
+    }
 
+    if (slot < 0) {
+        slot = (int)v->shader_cache_count++;
+    } else if (v->shaders[slot].pipeline != VK_NULL_HANDLE) {
+        vkDeviceWaitIdle(v->device);
+        vkDestroyPipeline(v->device, v->shaders[slot].pipeline, NULL);
+    }
     v->shaders[slot].shader_id = shader_id;
     v->shaders[slot].version   = ver;
     v->shaders[slot].pipeline  = pipe;
@@ -1539,11 +1619,12 @@ static void vk_flatten_render_plan(iui_vk_t *v, const iui_render_plan_t *plan,
     if (!plan) return;
 
     /* Copy pre-tessellated vector vertices & indices once into current frame slot */
+    bool vec_vtx_clamped = false;
     if (plan->vec_mesh.vtx_count > 0u && plan->vec_mesh.idx_count > 0u) {
         uint32_t fi = v->frame_idx;
         uint32_t vc = plan->vec_mesh.vtx_count;
         uint32_t ic = plan->vec_mesh.idx_count;
-        if (vc > IUI_VK_MAX_VEC_VERTS) vc = IUI_VK_MAX_VEC_VERTS;
+        if (vc > IUI_VK_MAX_VEC_VERTS) { vc = IUI_VK_MAX_VEC_VERTS; vec_vtx_clamped = true; }
         if (ic > IUI_VK_MAX_VEC_INDICES) ic = IUI_VK_MAX_VEC_INDICES;
         memcpy(v->vec_vtx_map[fi], plan->vec_mesh.verts, (size_t)vc * sizeof(iui_vec_vtx_t));
         memcpy(v->vec_idx_map[fi], plan->vec_mesh.indices, (size_t)ic * sizeof(uint32_t));
@@ -1745,7 +1826,18 @@ static void vk_flatten_render_plan(iui_vk_t *v, const iui_render_plan_t *plan,
             case IUI_CMD_ICON:
             case IUI_CMD_VECTOR_PATH:
                 if (c->vec_idx_count > 0u && c->vec_idx_offset + c->vec_idx_count <= v->vec_idx_count &&
+                    c->vec_vtx_offset < v->vec_vtx_count &&
                     v->op_count < IUI_VK_MAX_OPS) {
+                    bool idx_ok = true;
+                    if (vec_vtx_clamped) {
+                        for (uint32_t vi = 0u; vi < c->vec_idx_count; vi++) {
+                            if (plan->vec_mesh.indices[c->vec_idx_offset + vi] >= v->vec_vtx_count) {
+                                idx_ok = false;
+                                break;
+                            }
+                        }
+                    }
+                    if (!idx_ok) break;
                     iui_vk_op_t *vo = &v->ops[v->op_count++];
                     memset(vo, 0, sizeof(*vo));
                     vo->kind  = IUI_VK_OP_VECTOR;
@@ -1966,12 +2058,17 @@ bool iui_vk_render_plan(iui_vk_t *v, iui_vk_surf_t *s, const iui_render_plan_t *
                         uint8_t *out_rgba8_or_null) {
     if (!v || !v->device || !s || !plan) return false;
     if (dpi_scale < 0.5f) dpi_scale = 1.0f;
+    s->swapchain_out_of_date = false;
+    if (!s->headless && (s->swapchain == VK_NULL_HANDLE || s->swap_count == 0u)) {
+        s->swapchain_out_of_date = true;
+        return false;
+    }
 
     uint32_t fi = v->frame_idx;
     VkCommandBuffer cmd = v->cmds[fi];
     VkFence fence       = v->fences[fi];
     VkSemaphore sem_av  = v->sem_avail[fi];
-    VkSemaphore sem_dn  = v->sem_done[fi];
+    VkSemaphore sem_dn  = VK_NULL_HANDLE;
 
     /* Bounded 100 ms waits so closing/unmapping a Wayland window never hangs in drm_syncobj_array_wait_t */
     const uint64_t wait_ns = UINT64_C(100000000);
@@ -1984,22 +2081,31 @@ bool iui_vk_render_plan(iui_vk_t *v, iui_vk_surf_t *s, const iui_render_plan_t *
     if (!s->headless) {
         VkResult ar = vkAcquireNextImageKHR(v->device, s->swapchain, wait_ns,
                                             sem_av, VK_NULL_HANDLE, &swap_idx);
-        if (ar == VK_TIMEOUT || ar == VK_NOT_READY || ar == VK_ERROR_OUT_OF_DATE_KHR) {
+        if (ar == VK_ERROR_OUT_OF_DATE_KHR) {
+            s->swapchain_out_of_date = true;
             return false;
         }
-        if (ar != VK_SUCCESS && ar != VK_SUBOPTIMAL_KHR) return false;
+        if (ar == VK_TIMEOUT || ar == VK_NOT_READY) {
+            return false;
+        }
+        if (ar == VK_SUBOPTIMAL_KHR) {
+            s->swapchain_out_of_date = true;
+        } else if (ar != VK_SUCCESS) {
+            s->swapchain_out_of_date = true;
+            return false;
+        }
+        if (swap_idx >= s->swap_count) return false;
+        sem_dn = s->sem_done[swap_idx];
     }
-
-    vkResetFences(v->device, 1u, &fence);
 
     /* Flatten render plan into this frame's mapped GPU buffers & op stream */
     vk_flatten_render_plan(v, plan, s->width, s->height, dpi_scale, is_dark);
 
-    /* Pre-warm any custom shader pipelines outside command buffer recording */
+    /* Pre-compile/lookup ALL custom shader pipelines BEFORE command buffer recording / render pass */
     if (v->shader_draw_count > 0u && plan->source_ctx) {
         for (uint32_t i = 0u; i < v->op_count; i++) {
             if (v->ops[i].kind == IUI_VK_OP_SHADER) {
-                (void)vk_get_or_create_shader_pipe(v, plan->source_ctx, v->ops[i].count);
+                v->ops[i].shader_pipe = vk_get_or_create_shader_pipe(v, plan->source_ctx, v->ops[i].count);
             }
         }
     }
@@ -2110,18 +2216,15 @@ bool iui_vk_render_plan(iui_vk_t *v, iui_vk_surf_t *s, const iui_render_plan_t *
             vkCmdPushConstants(cmd, v->vec_pl, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
                                0u, sizeof(op->vec_pc), &op->vec_pc);
             vkCmdDrawIndexed(cmd, op->count, 1u, op->first, 0, 0u);
-        } else if (op->kind == IUI_VK_OP_SHADER && plan->source_ctx) {
-            VkPipeline sp = vk_get_or_create_shader_pipe(v, plan->source_ctx, op->count);
-            if (sp != VK_NULL_HANDLE) {
-                uint32_t dyn_off = op->first * v->shader_ubo_stride;
-                vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, sp);
-                vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, v->shader_pl,
-                                        0u, 1u, &v->shader_ds[fi], 1u, &dyn_off);
-                vkCmdPushConstants(cmd, v->shader_pl,
-                                   VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
-                                   0u, sizeof(op->shader_pc), &op->shader_pc);
-                vkCmdDraw(cmd, 6u, 1u, 0u, 0u);
-            }
+        } else if (op->kind == IUI_VK_OP_SHADER && op->shader_pipe != VK_NULL_HANDLE) {
+            uint32_t dyn_off = op->first * v->shader_ubo_stride;
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, op->shader_pipe);
+            vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, v->shader_pl,
+                                    0u, 1u, &v->shader_ds[fi], 1u, &dyn_off);
+            vkCmdPushConstants(cmd, v->shader_pl,
+                               VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
+                               0u, sizeof(op->shader_pc), &op->shader_pc);
+            vkCmdDraw(cmd, 6u, 1u, 0u, 0u);
         }
     }
     vkCmdEndRenderPass(cmd);
@@ -2186,6 +2289,8 @@ bool iui_vk_render_plan(iui_vk_t *v, iui_vk_surf_t *s, const iui_render_plan_t *
 
     if (vkEndCommandBuffer(cmd) != VK_SUCCESS) return false;
 
+    /* Reset fence strictly AFTER command recording succeeds and immediately BEFORE vkQueueSubmit */
+    if (vkResetFences(v->device, 1u, &fence) != VK_SUCCESS) return false;
     v->frame_idx = (fi + 1u) % IUI_VK_FRAMES_IN_FLIGHT;
 
     if (s->headless) {
@@ -2223,6 +2328,9 @@ bool iui_vk_render_plan(iui_vk_t *v, iui_vk_surf_t *s, const iui_render_plan_t *
         .pImageIndices = &swap_idx,
     };
     VkResult pr = vkQueuePresentKHR(v->queue, &pi);
+    if (pr == VK_ERROR_OUT_OF_DATE_KHR || pr == VK_SUBOPTIMAL_KHR) {
+        s->swapchain_out_of_date = true;
+    }
     bool present_ok = (pr == VK_SUCCESS || pr == VK_SUBOPTIMAL_KHR);
 
     if (want_readback) {

@@ -2346,6 +2346,189 @@ static void test_declarative_breakpoints_and_scopes(void) {
     iui_ctx_destroy(ctx);
 }
 
+static bool test_lazy_frame_memo_fn(iui_ctx_t *ctx, void *ud) {
+    iui_sig_t src = *(iui_sig_t *)ud;
+    return iui_sig_get_bool(ctx, src);
+}
+
+static void test_lazy_frame_cb(iui_ctx_t *ctx, double now_ms, double dt_sec, void *ud) {
+    (void)ctx; (void)now_ms; (void)dt_sec;
+    int *ticks = (int *)ud;
+    (*ticks)++;
+}
+
+static void test_systems_hardening_regressions(void) {
+    /* 1. iui_on_frame driven by a lazy iui_memo_bool flipping false -> true -> false */
+    {
+        iui_ctx_t *ctx = iui_ctx_create();
+        iui_sig_t playing = iui_sig_bool(ctx, false);
+        iui_sig_t lazy_active = iui_memo_bool(ctx, test_lazy_frame_memo_fn, &playing);
+        int ticks = 0;
+        (void)iui_on_frame(ctx, lazy_active, test_lazy_frame_cb, &ticks);
+
+        CHECK(!iui_ctx_has_active_frame_cbs(ctx),
+              "harden(frame_memo): lazy iui_memo_bool initially false -> inactive");
+        iui_ctx_tick_frames(ctx, 16.0);
+        CHECK(ticks == 0, "harden(frame_memo): 0 ticks while lazy memo is false");
+
+        iui_sig_set_bool(ctx, playing, true);
+        CHECK(iui_ctx_has_active_frame_cbs(ctx),
+              "harden(frame_memo): flipping source to true recomputes lazy memo -> active");
+        iui_ctx_tick_frames(ctx, 32.0);
+        CHECK(ticks == 1, "harden(frame_memo): tick invoked once lazy memo flipped true");
+
+        iui_sig_set_bool(ctx, playing, false);
+        CHECK(!iui_ctx_has_active_frame_cbs(ctx),
+              "harden(frame_memo): flipping source back to false recomputes lazy memo -> inactive");
+        iui_ctx_tick_frames(ctx, 48.0);
+        CHECK(ticks == 1, "harden(frame_memo): 0 further ticks once lazy memo flipped false");
+        iui_ctx_destroy(ctx);
+    }
+
+    /* 2. IUI_SHADER_CANVAS with .opacity = 0.5f -> LAYER_PUSH(0.5) + IUI_CMD_SHADER(opacity == 1.0f) */
+    {
+        iui_ctx_t *ctx = iui_ctx_create();
+        iui_win_t  win = iui_win_create(ctx, "ShaderOpacity", 400.0f, 300.0f, 1.0f);
+        static const uint32_t k_spv[5] = { 0x07230203u, 0x00010000u, 0u, 1u, 0u };
+        iui_shader_t sh = iui_shader_register(ctx, &(iui_shader_desc_t){
+            .name = "harden.opacity", .spirv_words = k_spv, .spirv_word_count = 5u,
+        });
+        IUI_MOUNT(ctx, iui_win_root(ctx, win)) {
+            IUI_SHADER_CANVAS(&(iui_shader_canvas_spec_t){
+                .shader = sh, .w = iui_px(200.0f), .h = iui_px(120.0f),
+                .opacity = 0.5f, .decorative = true,
+            });
+        }
+        iui_layout_solve(ctx, win);
+        iui_render_plan_t plan;
+        iui_render_plan_init(&plan, iui_alloc_default());
+        CHECK(iui_render_plan_compile(ctx, win, &plan, true), "harden(shader_op): plan compiles");
+        float layer_op = 1.0f;
+        float shader_cmd_op = -1.0f;
+        float effective_op = -1.0f;
+        for (uint32_t i = 0u; i < plan.cmd_count; i++) {
+            if (plan.cmds[i].kind == IUI_CMD_LAYER_PUSH) layer_op *= plan.cmds[i].opacity;
+            else if (plan.cmds[i].kind == IUI_CMD_LAYER_POP) layer_op = 1.0f;
+            else if (plan.cmds[i].kind == IUI_CMD_SHADER && plan.cmds[i].shader_id == sh.raw) {
+                shader_cmd_op = plan.cmds[i].opacity;
+                effective_op  = layer_op * plan.cmds[i].opacity;
+            }
+        }
+        CHECK(fabsf(shader_cmd_op - 1.0f) < 1e-4f && fabsf(effective_op - 0.5f) < 1e-4f,
+              "harden(shader_op): IUI_CMD_SHADER.opacity == 1.0f under LAYER_PUSH(0.5) -> effective 0.5f (not 0.25f)");
+        iui_render_plan_free(&plan);
+        iui_ctx_destroy(ctx);
+    }
+
+    /* 3. Modal focus-trap close after resize hides restore_focus + display:none focus clearing */
+    {
+        iui_ctx_t *ctx = iui_ctx_create();
+        iui_win_t  win = iui_win_create(ctx, "ModalRestore", 1280.0f, 720.0f, 1.0f);
+        iui_node_t md_btn = IUI_NODE_NULL, modal = IUI_NODE_NULL, m_btn = IUI_NODE_NULL;
+        iui_node_t hide_box = IUI_NODE_NULL, inner_btn = IUI_NODE_NULL;
+        IUI_MOUNT(ctx, iui_win_root(ctx, win)) {
+            IUI_COL(&(iui_col_t){ .gap = iui_rem(0.5f) }) {
+                md_btn = IUI_BUTTON(&(iui_btn_t){ .label = "Desktop Trigger", .show_from_bp = IUI_FROM_BP(IUI_BP_MD) });
+                IUI_BOX(&(iui_box_t){ .layout = { .dir = IUI_DIR_COL } }) {
+                    modal = iui_builder_parent(ctx);
+                    m_btn = IUI_BUTTON(&(iui_btn_t){ .label = "Modal OK" });
+                }
+                IUI_BOX(&(iui_box_t){ .layout = { .dir = IUI_DIR_COL } }) {
+                    hide_box = iui_builder_parent(ctx);
+                    inner_btn = IUI_BUTTON(&(iui_btn_t){ .label = "Inner Control" });
+                }
+            }
+        }
+        iui_layout_solve(ctx, win);
+        iui_focus_set(ctx, md_btn);
+        iui_focus_trap_push(ctx, modal, md_btn);
+        iui_focus_set(ctx, m_btn);
+        CHECK(iui_node_eq(iui_focus_get(ctx), m_btn), "harden(modal): focus inside modal");
+
+        /* Resize to XS so md_btn (restore_focus) becomes breakpoint-hidden before closing modal */
+        iui_win_resize(ctx, win, 310.0f, 620.0f, 1.0f);
+        iui_layout_solve(ctx, win);
+        CHECK(!iui_node_is_visible(ctx, md_btn), "harden(modal): restore_focus hidden at XS");
+
+        iui_focus_trap_pop(ctx);
+        CHECK(iui_node_is_null(iui_focus_get(ctx)),
+              "harden(modal): focus_trap_pop clears focus instead of restoring hidden restore_focus");
+
+        /* Also test real IUI_MODAL close (exercises iui_focus_trap_pop_node(..., true)) */
+        iui_win_resize(ctx, win, 1280.0f, 720.0f, 1.0f);
+        iui_layout_solve(ctx, win);
+        iui_sig_t modal_open = iui_sig_bool(ctx, false);
+        IUI_MOUNT(ctx, iui_win_root(ctx, win)) {
+            IUI_MODAL(&(iui_modal_t){ .open = modal_open, .title = "Confirm", .max_w = iui_rem(22.0f) }) {
+                IUI_BUTTON(&(iui_btn_t){ .label = "Done" });
+            }
+        }
+        iui_layout_solve(ctx, win);
+        iui_focus_set(ctx, md_btn);
+        iui_sig_set_bool(ctx, modal_open, true);
+        iui_layout_solve(ctx, win);
+        iui_win_resize(ctx, win, 310.0f, 620.0f, 1.0f);
+        iui_sig_set_bool(ctx, modal_open, false);
+        CHECK(iui_node_is_null(iui_focus_get(ctx)),
+              "harden(modal): IUI_MODAL close (focus_trap_pop_node) clears focus instead of restoring hidden restore_focus");
+
+        /* display:none on ancestor clears focus inside hidden subtree + zeroes descendant rect */
+        iui_focus_set(ctx, inner_btn);
+        CHECK(iui_node_eq(iui_focus_get(ctx), inner_btn) && iui_node_rect(ctx, inner_btn).w > 1.0f,
+              "harden(display_none): inner_btn focused with non-zero rect before hiding ancestor");
+        iui_node_set_display(ctx, hide_box, IUI_DISPLAY_NONE);
+        CHECK(iui_node_is_null(iui_focus_get(ctx)),
+              "harden(display_none): hiding ancestor via iui_node_set_display(NONE) clears focus immediately");
+        iui_layout_solve(ctx, win);
+        CHECK(iui_node_rect(ctx, inner_btn).w == 0.0f && iui_node_rect(ctx, inner_btn).h == 0.0f,
+              "harden(display_none): hiding ancestor recursively zeroes hidden descendant rect");
+        iui_ctx_destroy(ctx);
+    }
+
+    /* 4. Node with BOTH bp_scope_w and show_from_bp, plus nested bp_scope_w clamp (outer=320, inner=700 -> 320) */
+    {
+        iui_ctx_t *ctx = iui_ctx_create();
+        iui_win_t  win = iui_win_create(ctx, "NestedBpScope", 1280.0f, 720.0f, 1.0f);
+        iui_node_t self_scoped = IUI_NODE_NULL;
+        iui_node_t outer_sc = IUI_NODE_NULL, inner_sc = IUI_NODE_NULL, leaf_md = IUI_NODE_NULL;
+        IUI_MOUNT(ctx, iui_win_root(ctx, win)) {
+            IUI_COL(&(iui_col_t){ .w = iui_pct(100.0f), .gap = iui_rem(0.5f) }) {
+                self_scoped = iui_build_box(ctx, &(iui_box_t){
+                    .layout = { .w = iui_rem(10.0f), .h = iui_rem(3.0f), .show_from_bp = IUI_FROM_BP(IUI_BP_MD) },
+                });
+                outer_sc = iui_build_box(ctx, &(iui_box_t){ .layout = { .dir = IUI_DIR_COL, .w = iui_pct(100.0f) } });
+                IUI_INTO(outer_sc) {
+                    inner_sc = iui_build_box(ctx, &(iui_box_t){ .layout = { .dir = IUI_DIR_COL, .w = iui_pct(100.0f) } });
+                    IUI_INTO(inner_sc) {
+                        leaf_md = IUI_BUTTON(&(iui_btn_t){ .label = "Nested MD+", .show_from_bp = IUI_FROM_BP(IUI_BP_MD) });
+                    }
+                }
+            }
+        }
+        /* Self-scoped node has bp_scope_w = 320 (XS) and show_from_bp = MD -> hidden in BOTH visibility & layout! */
+        iui_node_set_bp_scope_width(ctx, self_scoped, 320.0f);
+        /* Nested scope: outer = 320 (XS), inner = 700 (LG) -> inner MUST stay clamped at 320 (XS)! */
+        iui_node_set_bp_scope_width(ctx, outer_sc, 320.0f);
+        iui_node_set_bp_scope_width(ctx, inner_sc, 700.0f);
+
+        iui_layout_solve(ctx, win);
+        CHECK(!iui_node_is_visible(ctx, self_scoped) && iui_node_rect(ctx, self_scoped).w == 0.0f,
+              "harden(bp_scope): node with both bp_scope_w=320 and show_from_bp=MD is hidden in visibility & layout");
+        CHECK(iui_node_breakpoint(ctx, inner_sc) == IUI_BP_XS &&
+              iui_node_breakpoint(ctx, leaf_md) == IUI_BP_XS &&
+              !iui_node_is_visible(ctx, leaf_md) && iui_node_rect(ctx, leaf_md).w == 0.0f,
+              "harden(bp_scope): nested bp_scope_w (outer=320, inner=700) stays clamped at 320px (XS)");
+
+        /* Widening outer to 800 lets inner=700 take effect (MD/LG -> leaf_md visible) */
+        iui_node_set_bp_scope_width(ctx, outer_sc, 800.0f);
+        iui_layout_solve(ctx, win);
+        CHECK(iui_node_breakpoint(ctx, leaf_md) == IUI_BP_LG &&
+              iui_node_is_visible(ctx, leaf_md) && iui_node_rect(ctx, leaf_md).w > 10.0f,
+              "harden(bp_scope): widening outer=800 clamps nested inner=700 -> LG and reveals leaf_md");
+        iui_ctx_destroy(ctx);
+    }
+}
+
 int main(void) {
     test_scene_generational_soa();
     test_signals_memos_scopes_context();
@@ -2365,6 +2548,7 @@ int main(void) {
     test_focus_architecture_overhaul();
     test_custom_shader_canvas_and_frame_pacing();
     test_declarative_breakpoints_and_scopes();
+    test_systems_hardening_regressions();
 
     printf("test_m1_core: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;

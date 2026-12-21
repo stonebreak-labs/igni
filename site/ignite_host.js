@@ -802,20 +802,46 @@ struct IuiShaderOut {
   function getShaderPipe(shaderId, shaderCtx) {
     if (!shaderCtx || !shaderId) return null;
     const ver = shaderCtx.getVer(shaderId);
+    if (!ver) return null;
     const cached = shaderPipes.get(shaderId);
     if (cached && cached.ver === ver) return cached.pipe;
+    if (shaderPipes.size >= 64) {
+      for (const [k] of shaderPipes) {
+        if (shaderCtx.getVer(k) === 0) shaderPipes.delete(k);
+      }
+      if (shaderPipes.size >= 64) {
+        const oldest = shaderPipes.keys().next().value;
+        if (oldest !== undefined) shaderPipes.delete(oldest);
+      }
+    }
     const src = shaderCtx.getWgsl(shaderId);
     if (!src) return null;
-    const mod = device.createShaderModule({ code: WGSL_SHADER_VS + "\n" + src });
-    const pipe = device.createRenderPipeline({
-      layout: shaderPL,
-      vertex: { module: mod, entryPoint: "vs_main" },
-      fragment: { module: mod, entryPoint: "fs_main", targets: [{ format: sceneFormat, blend: premulBlend }] },
-      primitive: { topology: "triangle-list" },
-      multisample: { count: 4 },
-    });
-    shaderPipes.set(shaderId, { ver, pipe });
-    return pipe;
+    try {
+      if (typeof device.pushErrorScope === "function") device.pushErrorScope("validation");
+      const mod = device.createShaderModule({ code: WGSL_SHADER_VS + "\n" + src });
+      const pipe = device.createRenderPipeline({
+        layout: shaderPL,
+        vertex: { module: mod, entryPoint: "vs_main" },
+        fragment: { module: mod, entryPoint: "fs_main", targets: [{ format: sceneFormat, blend: premulBlend }] },
+        primitive: { topology: "triangle-list" },
+        multisample: { count: 4 },
+      });
+      if (typeof device.popErrorScope === "function") {
+        device.popErrorScope().then((gpuErr) => {
+          if (gpuErr) {
+            console.error("WebGPU custom shader validation error:", gpuErr.message || gpuErr);
+            const cur = shaderPipes.get(shaderId);
+            if (cur && cur.ver === ver) shaderPipes.set(shaderId, { ver, pipe: null });
+          }
+        }).catch(() => {});
+      }
+      shaderPipes.set(shaderId, { ver, pipe });
+      return pipe;
+    } catch (err) {
+      console.error("WebGPU custom shader error:", err);
+      shaderPipes.set(shaderId, { ver, pipe: null });
+      return null;
+    }
   }
 
   const atlasTex = device.createTexture({
@@ -1015,15 +1041,31 @@ async function createWebGL2Renderer(canvas, baseUrl) {
       const s = gl.createShader(type);
       gl.shaderSource(s, src);
       gl.compileShader(s);
-      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+        const log = gl.getShaderInfoLog(s) || "shader compile failed";
+        gl.deleteShader(s);
+        throw new Error(log);
+      }
       return s;
     };
-    const p = gl.createProgram();
-    gl.attachShader(p, compile(gl.VERTEX_SHADER, vsSrc));
-    gl.attachShader(p, compile(gl.FRAGMENT_SHADER, fsSrc));
-    gl.linkProgram(p);
-    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
-    return p;
+    let vs = null, fs = null, p = null;
+    try {
+      vs = compile(gl.VERTEX_SHADER, vsSrc);
+      fs = compile(gl.FRAGMENT_SHADER, fsSrc);
+      p = gl.createProgram();
+      gl.attachShader(p, vs);
+      gl.attachShader(p, fs);
+      gl.linkProgram(p);
+      if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
+        const log = gl.getProgramInfoLog(p) || "program link failed";
+        gl.deleteProgram(p);
+        throw new Error(log);
+      }
+      return p;
+    } finally {
+      if (vs) gl.deleteShader(vs);
+      if (fs) gl.deleteShader(fs);
+    }
   }
 
   const sdfProg  = link(sdfVs, sdfFs);
@@ -1177,23 +1219,46 @@ void main() {
   function getGlShaderProg(shaderId, shaderCtx) {
     if (!shaderCtx || !shaderId) return null;
     const ver = shaderCtx.getVer(shaderId);
+    if (!ver) return null;
     const cached = glShaderProgs.get(shaderId);
-    if (cached && cached.ver === ver) return cached;
+    if (cached && cached.ver === ver) return cached.prog ? cached : null;
+    if (glShaderProgs.size >= 64) {
+      for (const [k, v] of glShaderProgs) {
+        if (shaderCtx.getVer(k) === 0) {
+          if (v && v.prog) gl.deleteProgram(v.prog);
+          glShaderProgs.delete(k);
+        }
+      }
+      if (glShaderProgs.size >= 64) {
+        const oldest = glShaderProgs.keys().next().value;
+        if (oldest !== undefined) {
+          const ov = glShaderProgs.get(oldest);
+          if (ov && ov.prog) gl.deleteProgram(ov.prog);
+          glShaderProgs.delete(oldest);
+        }
+      }
+    }
     const fsSrc = shaderCtx.getGlsl(shaderId);
     if (!fsSrc) return null;
     if (cached && cached.prog) gl.deleteProgram(cached.prog);
-    const prog = link(GLSL_SHADER_VS, fsSrc);
-    const entry = {
-      ver,
-      prog,
-      uUbo: gl.getUniformLocation(prog, "u_ubo"),
-      uVp:  gl.getUniformLocation(prog, "u_vp_extra"),
-      uXm:  gl.getUniformLocation(prog, "u_xform_mat"),
-      uXt:  gl.getUniformLocation(prog, "u_xform_t"),
-      uLn:  gl.getUniformLocation(prog, "u_linear_rt"),
-    };
-    glShaderProgs.set(shaderId, entry);
-    return entry;
+    try {
+      const prog = link(GLSL_SHADER_VS, fsSrc);
+      const entry = {
+        ver,
+        prog,
+        uUbo: gl.getUniformLocation(prog, "u_ubo"),
+        uVp:  gl.getUniformLocation(prog, "u_vp_extra"),
+        uXm:  gl.getUniformLocation(prog, "u_xform_mat"),
+        uXt:  gl.getUniformLocation(prog, "u_xform_t"),
+        uLn:  gl.getUniformLocation(prog, "u_linear_rt"),
+      };
+      glShaderProgs.set(shaderId, entry);
+      return entry;
+    } catch (err) {
+      console.error("WebGL2 custom shader error:", err);
+      glShaderProgs.set(shaderId, { ver, prog: null });
+      return null;
+    }
   }
 
   function runBlur(dstFbo, dstW, dstH, srcTex, srcW, srcH, offset, mode) {
@@ -1402,12 +1467,15 @@ export async function mountIgniteUI(canvas, opts = {}) {
         return;
       }
       try {
+        const guestBytes = msg.wasmBytes instanceof Uint8Array ? msg.wasmBytes : new Uint8Array(msg.wasmBytes);
+        const mod = await WebAssembly.compile(guestBytes);
+        /* Re-verify sequence AFTER async compile so superseded compiles never touch live guest scope */
+        if (msg.id !== studioSeq) return;
+
         const infoPtr = wasm.iui_wasm_studio_sandbox_info();
         const infoView = new Uint32Array(mem.buffer, infoPtr, 4);
         const ctxPtr = infoView[2];
 
-        const guestBytes = msg.wasmBytes instanceof Uint8Array ? msg.wasmBytes : new Uint8Array(msg.wasmBytes);
-        const mod = await WebAssembly.compile(guestBytes);
         const guestEnv = buildGuestEnv();
         const missing = [];
         for (const imp of WebAssembly.Module.imports(mod)) {
@@ -1425,10 +1493,11 @@ export async function mountIgniteUI(canvas, opts = {}) {
           tbl.grow(msg.maxTableEnd - tbl.length);
         }
 
+        /* Synchronous remount with ZERO await while studio_guest_scope is pushed on g_ctx */
         const rootRaw = wasm.iui_wasm_studio_prepare_remount();
         if (!rootRaw) return; // user navigated away from #/studio mid-compile
 
-        const inst = await WebAssembly.instantiate(mod, { env: guestEnv });
+        const inst = new WebAssembly.Instance(mod, { env: guestEnv });
         if (typeof inst.exports.studio_mount !== "function") {
           sendStudioFinish(false, msg.compileMs, 0, "Missing entry point: void studio_mount(iui_ctx_t *ctx, iui_node_t root)");
           return;
@@ -1550,9 +1619,10 @@ export async function mountIgniteUI(canvas, opts = {}) {
   if (wasm.iui_wasm_on_hash_change) {
     const initHash = window.location.hash || "#/";
     const hb = enc.encode(initHash);
+    const n = Math.min(hb.length, 4095);
     const sp = wasm.iui_wasm_scratch_ptr();
-    new Uint8Array(mem.buffer, sp, hb.length).set(hb);
-    wasm.iui_wasm_on_hash_change(sp, hb.length);
+    if (n > 0) new Uint8Array(mem.buffer, sp, n).set(hb.subarray(0, n));
+    wasm.iui_wasm_on_hash_change(sp, n);
   }
 
   if (!wasm.iui_wasm_init(logicalW, logicalH, dpr)) {
@@ -1561,10 +1631,15 @@ export async function mountIgniteUI(canvas, opts = {}) {
 
   const startMs = performance.now();
   let rafId = 0;
+  let timerWakeId = 0;
+  let frameCount = 0;
 
   function renderFrame(now) {
     rafId = 0;
-    const anim = wasm.iui_wasm_step_frame(now);
+    frameCount++;
+    if (window.__ignite) window.__ignite.frameCount = frameCount;
+    const stepNow = Math.max(now, performance.now());
+    const anim = wasm.iui_wasm_step_frame(stepNow);
     const clearPtr = wasm.iui_wasm_clear_rgba_ptr();
     const clearRgba = new Float32Array(mem.buffer, clearPtr, 4);
 
@@ -1586,7 +1661,7 @@ export async function mountIgniteUI(canvas, opts = {}) {
 
     renderer.render(
       atlas,
-      canvas.width, canvas.height, dpr, (now - startMs) * 0.001, clearRgba, mem,
+      canvas.width, canvas.height, dpr, (stepNow - startMs) * 0.001, clearRgba, mem,
       wasm.iui_wasm_quads_ptr(),     wasm.iui_wasm_quads_count(),
       wasm.iui_wasm_vec_verts_ptr(), wasm.iui_wasm_vec_verts_count(),
       wasm.iui_wasm_vec_idx_ptr(),   wasm.iui_wasm_vec_idx_count(),
@@ -1597,10 +1672,26 @@ export async function mountIgniteUI(canvas, opts = {}) {
     const cur = wasm.iui_wasm_cursor();
     canvas.style.cursor = CURSORS[cur] || "default";
     const wantsFrame = wasm.iui_wasm_wants_frame ? (wasm.iui_wasm_wants_frame() !== 0) : false;
-    if (anim || wantsFrame) schedule();
+    if (anim || wantsFrame) {
+      schedule();
+    } else if (wasm.iui_wasm_next_timer_ms) {
+      const nextMs = wasm.iui_wasm_next_timer_ms();
+      if (nextMs >= 0 && Number.isFinite(nextMs)) {
+        const delay = Math.max(1, Math.ceil(nextMs - performance.now()));
+        if (timerWakeId) clearTimeout(timerWakeId);
+        timerWakeId = setTimeout(() => {
+          timerWakeId = 0;
+          schedule();
+        }, delay);
+      }
+    }
   }
 
   function schedule() {
+    if (timerWakeId) {
+      clearTimeout(timerWakeId);
+      timerWakeId = 0;
+    }
     if (!rafId) rafId = requestAnimationFrame(renderFrame);
   }
   scheduleFn = schedule;
@@ -1682,9 +1773,10 @@ export async function mountIgniteUI(canvas, opts = {}) {
     if (!wasm.iui_wasm_on_hash_change) return;
     const h = window.location.hash || "#/";
     const hb = enc.encode(h);
+    const n = Math.min(hb.length, 4095);
     const sp = wasm.iui_wasm_scratch_ptr();
-    new Uint8Array(mem.buffer, sp, hb.length).set(hb);
-    wasm.iui_wasm_on_hash_change(sp, hb.length);
+    if (n > 0) new Uint8Array(mem.buffer, sp, n).set(hb.subarray(0, n));
+    wasm.iui_wasm_on_hash_change(sp, n);
     schedule();
   };
   window.addEventListener("hashchange", pushHashToWasm);
@@ -1694,6 +1786,7 @@ export async function mountIgniteUI(canvas, opts = {}) {
   window.__ignite = {
     renderer: renderer.name,
     wasm,
+    frameCount,
     toggleTheme: () => { wasm.iui_wasm_toggle_theme(); schedule(); },
     setHash: (h) => { window.location.hash = h; pushHashToWasm(); },
   };

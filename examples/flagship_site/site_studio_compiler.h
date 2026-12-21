@@ -125,13 +125,17 @@ static uint32_t studio_parse_lint_summary(const char *json, char *out, size_t ca
         if (count <= 4u && pos + 24u < cap) {
             int nw = snprintf(out + pos, cap - pos, "[lint:%s] studio.c:%d: %s\n",
                               rule, line_num, msg);
-            if (nw > 0) pos += (size_t)nw;
+            if (nw > 0) {
+                if ((size_t)nw >= cap - pos) pos = cap - 1u;
+                else                         pos += (size_t)nw;
+            }
         }
     }
     return count;
 }
 
 static site_studio_native_res_t site_studio_compile_native(const char *src, size_t src_len, uint32_t gen) {
+    (void)gen;
     site_studio_native_res_t res;
     memset(&res, 0, sizeof(res));
     if (!src || src_len == 0u) {
@@ -140,14 +144,27 @@ static site_studio_native_res_t site_studio_compile_native(const char *src, size
     }
 
     double t0 = studio_native_now_ms();
-    unsigned long pid_u = (unsigned long)getpid();
+    char tmp_dir[64] = "/tmp/iui_studio_XXXXXX";
+    if (!mkdtemp(tmp_dir)) {
+        snprintf(res.diagnostics, sizeof(res.diagnostics), "Failed to create private temp directory.");
+        return res;
+    }
     char c_path[128], so_path[128];
-    snprintf(c_path,  sizeof(c_path),  "/tmp/iui_studio_%lu_%u.c",  pid_u, gen);
-    snprintf(so_path, sizeof(so_path), "/tmp/iui_studio_%lu_%u.so", pid_u, gen);
+    snprintf(c_path,  sizeof(c_path),  "%s/studio.c",  tmp_dir);
+    snprintf(so_path, sizeof(so_path), "%s/studio.so", tmp_dir);
 
-    FILE *fp = fopen(c_path, "wb");
-    if (!fp) {
+    int cfd = open(c_path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0600);
+    if (cfd < 0) {
+        (void)rmdir(tmp_dir);
         snprintf(res.diagnostics, sizeof(res.diagnostics), "Failed to create %s", c_path);
+        return res;
+    }
+    FILE *fp = fdopen(cfd, "wb");
+    if (!fp) {
+        close(cfd);
+        (void)unlink(c_path);
+        (void)rmdir(tmp_dir);
+        snprintf(res.diagnostics, sizeof(res.diagnostics), "Failed to open %s", c_path);
         return res;
     }
     (void)fwrite(src, 1u, src_len, fp);
@@ -205,6 +222,7 @@ static site_studio_native_res_t site_studio_compile_native(const char *src, size
 
     if (rc != 0) {
         (void)unlink(so_path);
+        (void)rmdir(tmp_dir);
         snprintf(res.diagnostics, sizeof(res.diagnostics), "%s%s%s",
                  cc_diag[0] ? cc_diag : "C11 compilation failed.",
                  (cc_diag[0] && lint_summary[0]) ? "\n" : "",
@@ -218,8 +236,9 @@ static site_studio_native_res_t site_studio_compile_native(const char *src, size
     }
 
     void *dl = dlopen(so_path, RTLD_NOW | RTLD_LOCAL);
-    /* Safe on Linux/POSIX: open mapping stays alive until dlclose(), zero leftover /tmp files! */
+    /* Safe on Linux/POSIX: open mapping stays alive until dlclose(), zero leftover /tmp files/dirs! */
     (void)unlink(so_path);
+    (void)rmdir(tmp_dir);
     if (!dl) {
         const char *derr = dlerror();
         snprintf(res.diagnostics, sizeof(res.diagnostics), "dlopen failed: %s",
@@ -366,12 +385,24 @@ static void site_studio_wasm_finish_remount(int ok, float compile_ms, uint32_t w
                                             const char *diag, void *ud) {
     site_app_t *app = (site_app_t *)ud;
     if (!app || !app->ctx) return;
+    bool was_remounting = app->studio_guest_scope_pushed;
     if (app->studio_guest_scope_pushed) {
         iui_scope_pop(app->ctx);
         app->studio_guest_scope_pushed = false;
     }
-    if (!ok && iui_scope_is_alive(app->ctx, app->studio_guest_scope) &&
-        site_studio_count_subtree_nodes(app->ctx, app->studio_guest_root) == 0u) {
+    if (!ok && was_remounting) {
+        /* Unwind any builder frames left pushed if guest trapped mid-IUI_MOUNT / IUI_BOX */
+        for (uint32_t g = 0u; g < 64u; g++) {
+            iui_node_t cur = iui_builder_parent(app->ctx);
+            if (iui_node_is_null(cur)) break;
+            if (!iui_node_is_alive(app->ctx, cur) ||
+                site_studio_node_in_subtree(app->ctx, cur, app->studio_guest_root)) {
+                iui_builder_pop(app->ctx);
+            } else {
+                break;
+            }
+        }
+        /* Unconditionally dispose guest scope & partial nodes after a failed remount/trap */
         site_studio_dispose_guest(app->ctx, app);
     }
     if (app->studio_result_cb) {

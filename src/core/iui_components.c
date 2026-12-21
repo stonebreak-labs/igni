@@ -1677,6 +1677,8 @@ struct iui_nav_menu_rt {
     iui_node_t        *menu_rows;
     iui_node_t        *menu_checks;
     iui_nav_item_t    *items;
+    char             **owned_labels;
+    char             **owned_shortcuts;
     iui_nav_item_ud_t *item_uds;
     uint32_t           item_count;
     iui_sig_t          active_sig;
@@ -1716,6 +1718,14 @@ static void iui_nav_menu_cleanup(void *ud) {
         }
     }
     iui_alloc_t a = rt->alloc;
+    if (rt->owned_labels) {
+        for (uint32_t i = 0u; i < rt->item_count; i++) iui_mem_free(&a, rt->owned_labels[i]);
+        iui_mem_free(&a, rt->owned_labels);
+    }
+    if (rt->owned_shortcuts) {
+        for (uint32_t i = 0u; i < rt->item_count; i++) iui_mem_free(&a, rt->owned_shortcuts[i]);
+        iui_mem_free(&a, rt->owned_shortcuts);
+    }
     iui_mem_free(&a, rt->inline_btns);
     iui_mem_free(&a, rt->menu_rows);
     iui_mem_free(&a, rt->menu_checks);
@@ -1970,16 +1980,29 @@ iui_node_t iui_build_nav_menu(iui_ctx_t *ctx, const iui_nav_menu_spec_t *spec) {
     rt->show_active_pill = spec->show_active_pill;
     rt->last_active      = -2;
 
-    rt->items       = (iui_nav_item_t *)iui_mem_calloc(&ctx->alloc, spec->item_count, sizeof(iui_nav_item_t));
-    rt->inline_btns = (iui_node_t *)iui_mem_calloc(&ctx->alloc, spec->item_count, sizeof(iui_node_t));
-    rt->menu_rows   = (iui_node_t *)iui_mem_calloc(&ctx->alloc, spec->item_count, sizeof(iui_node_t));
-    rt->menu_checks = (iui_node_t *)iui_mem_calloc(&ctx->alloc, spec->item_count, sizeof(iui_node_t));
-    rt->item_uds    = (iui_nav_item_ud_t *)iui_mem_calloc(&ctx->alloc, (size_t)spec->item_count * 2u, sizeof(iui_nav_item_ud_t));
-    if (!rt->items || !rt->inline_btns || !rt->menu_rows || !rt->menu_checks || !rt->item_uds) {
+    rt->items           = (iui_nav_item_t *)iui_mem_calloc(&ctx->alloc, spec->item_count, sizeof(iui_nav_item_t));
+    rt->owned_labels    = (char **)iui_mem_calloc(&ctx->alloc, spec->item_count, sizeof(char *));
+    rt->owned_shortcuts = (char **)iui_mem_calloc(&ctx->alloc, spec->item_count, sizeof(char *));
+    rt->inline_btns     = (iui_node_t *)iui_mem_calloc(&ctx->alloc, spec->item_count, sizeof(iui_node_t));
+    rt->menu_rows       = (iui_node_t *)iui_mem_calloc(&ctx->alloc, spec->item_count, sizeof(iui_node_t));
+    rt->menu_checks     = (iui_node_t *)iui_mem_calloc(&ctx->alloc, spec->item_count, sizeof(iui_node_t));
+    rt->item_uds        = (iui_nav_item_ud_t *)iui_mem_calloc(&ctx->alloc, (size_t)spec->item_count * 2u, sizeof(iui_nav_item_ud_t));
+    if (!rt->items || !rt->owned_labels || !rt->owned_shortcuts || !rt->inline_btns ||
+        !rt->menu_rows || !rt->menu_checks || !rt->item_uds) {
         iui_nav_menu_cleanup(rt);
         return host;
     }
     memcpy(rt->items, spec->items, (size_t)spec->item_count * sizeof(iui_nav_item_t));
+    for (uint32_t i = 0u; i < spec->item_count; i++) {
+        if (spec->items[i].label) {
+            rt->owned_labels[i] = iui_strdup_alloc(&ctx->alloc, spec->items[i].label);
+            rt->items[i].label  = rt->owned_labels[i];
+        }
+        if (spec->items[i].shortcut) {
+            rt->owned_shortcuts[i] = iui_strdup_alloc(&ctx->alloc, spec->items[i].shortcut);
+            rt->items[i].shortcut  = rt->owned_shortcuts[i];
+        }
+    }
 
     iui_builder_push(ctx, host);
 
