@@ -27,7 +27,7 @@ jobs:
       - name: Install freestanding wasm32, musl & benchmark toolchain
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends clang lld gcc musl-tools glslc brotli gzip
+          sudo apt-get install -y --no-install-recommends clang lld gcc musl-tools brotli gzip
 
       - name: Run live CI benchmarks & inject site_benchmarks_data.h
         run: |

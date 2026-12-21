@@ -2,6 +2,7 @@
 #define IGNITE_FLAGSHIP_SITE_VIEW_HOME_H
 
 #include "site_state.h"
+#include "site_benchmarks_data.h"
 #include "site_stonebreak_bg.h"
 #include "site_studio_compiler.h"
 
@@ -488,11 +489,11 @@ static void home_mount_peer_table(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
     static const char *const k_peer_names[4] = { "GPUI (Rust)", "Qt 6 (C++)", "React (JS)", "SolidJS (JS)" };
     static const char *const k_rows_gpui[7 * 3] = {
         "Language & footprint",
-        "Pure ISO C11, 304 KB native Linux hello (920 KB full site), 177 KB browser WASM",
+        "Pure ISO C11, " IUI_BENCH_HELLO_LINUX_STR " native Linux hello (" IUI_BENCH_SITE_LINUX_STR " full site), " IUI_BENCH_HELLO_WASM_RAW_STR " browser WASM (+" IUI_BENCH_WEB_SHELL_BR_STR " br host JS & shaders)",
         "Rust native binary (~15-25+ MB stripped release binary)",
 
         "Codebase size",
-        "~41.8k lines of pure C11 & shaders (readable in an afternoon)",
+        IUI_BENCH_LOC_FRAMEWORK_SHORT " lines of pure C11, host JS & shaders (core is " IUI_BENCH_LOC_CORE_STR " lines — readable in a day)",
         "~120k+ lines of Rust inside Zed plus hundreds of Cargo crate dependencies",
 
         "How updates work",
@@ -508,7 +509,7 @@ static void home_mount_peer_table(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
         "macOS, Linux, and Windows native GPU backends",
 
         "Testing & accessibility",
-        "Built-in layout overflow and WCAG contrast auditor plus 10 C11 CLIs",
+        "Built-in layout overflow & " IUI_BENCH_AUDIT_RULE_COUNT_STR "-rule WCAG auditor plus 1 static igni CLI (" IUI_BENCH_TOOL_COUNT_STR " subcommands)",
         "Cargo test harness with platform accessibility bridges",
 
         "Where GPUI is ahead",
@@ -517,11 +518,11 @@ static void home_mount_peer_table(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
     };
     static const char *const k_rows_qt[7 * 3] = {
         "Language & footprint",
-        "Pure ISO C11, 304 KB native Linux hello, 177 KB browser WASM, no code generator",
+        "Pure ISO C11, " IUI_BENCH_HELLO_LINUX_STR " native Linux hello, " IUI_BENCH_HELLO_WASM_RAW_STR " browser WASM, no code generator",
         "C++ with moc preprocessor and QML JavaScript engine (25+ MB runtime)",
 
         "Codebase size",
-        "~41.8k lines of pure C11 & shaders (readable in an afternoon)",
+        IUI_BENCH_LOC_FRAMEWORK_SHORT " lines of pure C11, host JS & shaders (core is " IUI_BENCH_LOC_CORE_STR " lines — readable in a day)",
         "Millions of lines of C++ across qtbase, qtdeclarative, and platform plugins",
 
         "How updates work",
@@ -546,11 +547,11 @@ static void home_mount_peer_table(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
     };
     static const char *const k_rows_react[7 * 3] = {
         "Language & footprint",
-        "Pure ISO C11 compiling to 304 KB native Linux or 177 KB browser WASM",
+        "Pure ISO C11 compiling to " IUI_BENCH_HELLO_LINUX_STR " native Linux or " IUI_BENCH_HELLO_WASM_RAW_STR " browser WASM",
         "JavaScript / TypeScript running inside a browser or Electron (~150 MB)",
 
         "Codebase size",
-        "~41.8k lines of pure C11 & shaders (readable in an afternoon)",
+        IUI_BENCH_LOC_FRAMEWORK_SHORT " lines of pure C11, host JS & shaders (core is " IUI_BENCH_LOC_CORE_STR " lines — readable in a day)",
         "~300k+ lines of JS/Flow across React packages plus a multi-million-line browser/Electron runtime",
 
         "How updates work",
@@ -566,7 +567,7 @@ static void home_mount_peer_table(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
         "Every web browser, plus mobile via React Native and desktop via Electron",
 
         "Testing & accessibility",
-        "Zero-Python native CLIs verify layout, contrast, and pixel roundtrips",
+        "Zero-Python native igni CLI verifies layout, contrast, and pixel roundtrips",
         "Playwright, Jest, and axe-core through Node and browser automation",
 
         "Where React is ahead",
@@ -575,11 +576,11 @@ static void home_mount_peer_table(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
     };
     static const char *const k_rows_solid[7 * 3] = {
         "Language & footprint",
-        "Pure ISO C11 with zero external runtime; compiles native and WASM",
+        "Pure ISO C11 with zero external core runtime; compiles native and WASM",
         "JavaScript / TypeScript (~7 KB runtime) running on the browser DOM",
 
         "Codebase size",
-        "~41.8k lines of pure C11 & shaders (readable in an afternoon)",
+        IUI_BENCH_LOC_FRAMEWORK_SHORT " lines of pure C11, host JS & shaders (core is " IUI_BENCH_LOC_CORE_STR " lines — readable in a day)",
         "Small JS core (~15k lines), delegating layout, text, and GPU rendering to the browser engine",
 
         "How updates work",
@@ -591,7 +592,7 @@ static void home_mount_peer_table(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
         "Browser CSS layout, HTML elements, and standard web styling",
 
         "Where it runs today",
-        "Native Linux desktop (0% idle CPU) and browser WebAssembly",
+        "Native Linux desktop (0% idle CPU at rest) and browser WebAssembly",
         "All web browsers, plus server rendering through SolidStart",
 
         "Testing & accessibility",
@@ -678,11 +679,65 @@ static void home_mount_peer_table(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
     }
 }
 
+typedef struct {
+    site_app_t *app;
+    iui_sig_t   lp_str;
+    bool        base_ready;
+    uint64_t    base;
+} home_play_lp_rt_t;
+
+static void home_play_lp_refresh(iui_ctx_t *ctx, home_play_lp_rt_t *rt, bool in_layout_cb) {
+    if (!ctx || !rt) return;
+    /* iui_node_on_layout fires right before iui_layout_solve increments layout_pass_count */
+    uint64_t cur = iui_layout_stats(ctx).layout_pass_count + (in_layout_cb ? 1u : 0u);
+    if (!rt->base_ready) {
+        rt->base       = cur;
+        rt->base_ready = true;
+    }
+    uint64_t delta = (cur >= rt->base) ? (cur - rt->base) : 0u;
+    char buf[48];
+    snprintf(buf, sizeof(buf), "Layout passes: %llu", (unsigned long long)delta);
+    iui_sig_set_str(ctx, rt->lp_str, buf);
+}
+
+static void home_play_lp_on_ev(iui_ev_t *ev, void *ud) {
+    if (!ev || !ev->ctx) return;
+    home_play_lp_refresh(ev->ctx, (home_play_lp_rt_t *)ud, false);
+}
+
+static void home_play_lp_on_layout(iui_ctx_t *ctx, iui_node_t node, iui_rect_t rect, void *ud) {
+    (void)node;
+    (void)rect;
+    home_play_lp_refresh(ctx, (home_play_lp_rt_t *)ud, true);
+}
+
+static void home_play_lp_on_status(iui_ctx_t *ctx, void *ud) {
+    home_play_lp_rt_t *rt = (home_play_lp_rt_t *)ud;
+    if (!ctx || !rt || !rt->app) return;
+    const char *st = iui_sig_get_str(ctx, rt->app->home_play_status);
+    /* If already compiled (post-layout solve), lock baseline immediately; on mount wait for 1st layout pass */
+    bool post_compile = (st && strncmp(st, "Compiled", 8) == 0);
+    rt->base_ready = post_compile;
+    rt->base       = iui_layout_stats(ctx).layout_pass_count;
+    char buf[48];
+    snprintf(buf, sizeof(buf), "Layout passes: %u", 0u);
+    iui_sig_set_str(ctx, rt->lp_str, buf);
+}
+
 static void home_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
     site_app_t *app = (site_app_t *)ud;
     app->home_layout_base     = iui_layout_stats(ctx).layout_pass_count;
     app->home_play_host_scope = iui_scope_current(ctx);
     iui_on_cleanup(ctx, home_unmount_cleanup, app);
+
+    home_play_lp_rt_t *lp_rt = (home_play_lp_rt_t *)iui_scope_calloc(ctx, 1u, sizeof(home_play_lp_rt_t));
+    if (lp_rt) {
+        char init_lp[48];
+        snprintf(init_lp, sizeof(init_lp), "Layout passes: %u", 0u);
+        lp_rt->app    = app;
+        lp_rt->lp_str = iui_sig_str(ctx, init_lp);
+        lp_rt->base   = app->home_layout_base;
+    }
 
     iui_sig_set_str(ctx, app->home_play_status, "Ready");
     iui_bp_t bp = iui_node_breakpoint(ctx, parent);
@@ -817,8 +872,8 @@ static void home_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                         IUI_TEXT(
                             "What if one tiny C11 library replaced your UI framework, bundler, Electron, Storybook, and Playwright\xE2\x80\x94"
                             "and actually felt faster to build with? Reactive components, Flexbox & Grid, a cohesive design system, "
-                            "hot-reload, live UI automation, and automatic WCAG compliance built in, compiling to native desktop and "
-                            "WebAssembly from the exact same code.",
+                            "hot-reload, live UI automation, and " IUI_BENCH_AUDIT_RULE_COUNT_STR " built-in mechanical WCAG 2.2 AA checks, "
+                            "compiling to native desktop and WebAssembly from the exact same code.",
                             &(iui_text_t){ .role = IUI_TYPE_BODY, .fg_tok = IUI_TOK_FG_SECONDARY,
                                            .wrap = true, .align = IUI_TEXT_CENTER, .selectable = true });
                     }
@@ -891,9 +946,9 @@ static void home_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                             iui_a11y_set_heading_level(ctx, h2, 2u);
 #ifdef __wasm__
                             IUI_TEXT("No cloud sandbox, no node_modules, no 15-second Cargo rebuilds. "
-                                     "This entire GPU-rendered page \xE2\x80\x94 plus a ~90 KB C11-to-WebAssembly compiler \xE2\x80\x94 "
-                                     "ships smaller than a typical React bundle and boots before most sites finish hydrating a spinner. "
-                                     "Edit the C11 below and hit Compile & Run \xE2\x80\x94 zero server, works offline.",
+                                     "This entire GPU-rendered page (" IUI_BENCH_SITE_WASM_BR_STR " Brotli WASM + " IUI_BENCH_WEB_SHELL_BR_STR " host JS & shaders) "
+                                     "\xE2\x80\x94 plus a lazy-loaded ~" IUI_BENCH_STUDIO_TOTAL_BR_STR " Brotli C11-to-WebAssembly compiler (xcc + headers) \xE2\x80\x94 "
+                                     "boots in milliseconds without a server. Edit the C11 below and hit Compile & Run \xE2\x80\x94 works offline.",
                                      &(iui_text_t){ .role = IUI_TYPE_BODY, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true });
 #else
                             IUI_TEXT("No cloud sandbox, no node_modules, no 15-second Cargo rebuilds. "
@@ -1051,10 +1106,12 @@ static void home_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                                         .wrap = true, .gap = iui_rem(0.45f), .w = iui_pct(100.0f),
                                         .pad = iui_pad_xy_rem(1.00f, 0.65f),
                                     }) {
-                                        IUI_TEXT("Layout passes: 0", &(iui_text_t){
-                                            .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY,
-                                            .monospace = true, .wrap = true,
-                                        });
+                                        if (lp_rt) {
+                                            IUI_TEXT_BIND(lp_rt->lp_str, &(iui_text_t){
+                                                .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY,
+                                                .monospace = true, .fixed_box = true,
+                                            });
+                                        }
 #ifdef __wasm__
                                         IUI_TEXT("Local WASM runtime", &(iui_text_t){
                                             .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY,
@@ -1420,7 +1477,7 @@ static void home_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                             iui_a11y_set_role(ctx, h2, IUI_A11Y_ROLE_HEADING);
                             iui_a11y_set_heading_level(ctx, h2, 2u);
                             IUI_TEXT(
-                                "Compiles itself from scratch in under a second into a completely static, zero-dependency 278 KB single binary \xE2\x80\x94 replacing your bundler, Storybook, linter, Playwright, and axe-core with zero Python and zero Node.",
+                                "Compiles itself from scratch in " IUI_BENCH_IGNI_BUILD_S_STR " into a completely static, zero-dependency " IUI_BENCH_IGNI_MUSL_STR " single binary \xE2\x80\x94 replacing your bundler, Storybook, linter, Playwright, and axe-core with zero Python and zero Node.",
                                 &(iui_text_t){ .role = IUI_TYPE_BODY, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true });
                         }
 
@@ -1451,13 +1508,13 @@ static void home_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                                         IUI_TEXT("igni", &(iui_text_t){
                                             .role = IUI_TYPE_H3, .fg_tok = IUI_TOK_FG_PRIMARY, .monospace = true,
                                         });
-                                        IUI_TEXT("10 subcommands in one static, zero-dependency C11 binary", &(iui_text_t){
+                                        IUI_TEXT(IUI_BENCH_TOOL_COUNT_STR " subcommands in one static, zero-dependency C11 binary", &(iui_text_t){
                                             .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true,
                                         });
                                     }
                                 }
                                 IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.40f), .wrap = true, .align_y = IUI_CENTER }) {
-                                    IUI_BADGE(&(iui_badge_t){ .text = "278 KB static", .tone = IUI_TONE_ACCENT });
+                                    IUI_BADGE(&(iui_badge_t){ .text = IUI_BENCH_IGNI_MUSL_STR " static", .tone = IUI_TONE_ACCENT });
                                     IUI_BADGE(&(iui_badge_t){ .text = "0 deps", .tone = IUI_TONE_SUCCESS });
                                     IUI_BADGE(&(iui_badge_t){ .text = "< 1s build", .tone = IUI_TONE_WARNING });
                                 }
@@ -1488,7 +1545,7 @@ static void home_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                                     "Drive live windows over a socket and diff PNGs",
                                     "Read offline API docs, widgets, and skills in <2 ms",
                                     "Verify your toolchain and catch header or doc drift",
-                                    "Export a JSON catalog of all 38 widgets and rules",
+                                    "Export a JSON catalog of all " IUI_BENCH_COMPONENT_COUNT_STR " widgets and " IUI_BENCH_AUDIT_RULE_COUNT_STR " rules",
                                     "Turn failed audits into reusable lint guardrails",
                                 };
                                 for (uint32_t i = 0u; i < 10u; i++) {
@@ -1531,6 +1588,13 @@ static void home_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
 
     if (!iui_node_is_null(play_card_node)) {
         iui_node_on(ctx, play_card_node, IUI_EV_KEY_DOWN, true, home_play_on_key_capture, app);
+    }
+    if (lp_rt && !iui_node_is_null(app->home_play_preview_root)) {
+        iui_node_on_layout(ctx, app->home_play_preview_root, home_play_lp_on_layout, lp_rt);
+        iui_node_on(ctx, app->home_play_preview_root, IUI_EV_CLICK,      false, home_play_lp_on_ev, lp_rt);
+        iui_node_on(ctx, app->home_play_preview_root, IUI_EV_POINTER_UP, false, home_play_lp_on_ev, lp_rt);
+        iui_node_on(ctx, app->home_play_preview_root, IUI_EV_KEY_DOWN,   false, home_play_lp_on_ev, lp_rt);
+        (void)iui_effect_create(ctx, home_play_lp_on_status, lp_rt);
     }
     (void)iui_effect_create(ctx, home_status_dot_sync, app);
 

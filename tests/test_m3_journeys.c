@@ -520,14 +520,63 @@ static void test_live_m3_journeys(void) {
             proc_res_t t1 = ctl1(sock, "tree");
             CHECK(t1.out && strstr(t1.out, "dnd0=Beta Shader") != NULL,
                   "DnD reorder moved Alpha Task and promoted Beta Shader to index 0");
+
+            /* Bottom-to-top reorder: drag Alpha Task (now at bottom) back onto Beta Shader (top) */
+            rect_f_t r_top = {0}, r_bot = {0};
+            bool ft = find_label_rect(t1.out, "Beta Shader", &r_top);
+            bool fb = find_label_rect(t1.out, "Alpha Task", &r_bot);
             proc_res_free(&t1);
+            CHECK(ft && fb && r_bot.y > r_top.y, "locate Alpha Task below Beta Shader for bottom-to-top drag");
+            if (ft && fb) {
+                char bx0[32], by0[32], bx1[32], by1[32];
+                snprintf(bx0, sizeof(bx0), "%.1f", (double)(r_bot.x + r_bot.w * 0.5f));
+                snprintf(by0, sizeof(by0), "%.1f", (double)(r_bot.y + r_bot.h * 0.5f));
+                snprintf(bx1, sizeof(bx1), "%.1f", (double)(r_top.x + r_top.w * 0.5f));
+                snprintf(by1, sizeof(by1), "%.1f", (double)(r_top.y + r_top.h * 0.5f));
+                proc_res_t dbu = ctl5(sock, "drag", bx0, by0, bx1, by1);
+                CHECK(dbu.rc == 0, "drag bottom-to-top Alpha Task back onto Beta Shader");
+                proc_res_free(&dbu);
+
+                proc_res_t t2 = ctl1(sock, "tree");
+                CHECK(t2.out && strstr(t2.out, "dnd0=Alpha Task") != NULL,
+                      "DnD bottom-to-top reorder restored Alpha Task to index 0");
+
+                /* Outside-drop cancel: drag Alpha Task horizontally far outside list (same Y) -> no reorder */
+                rect_f_t r_a = {0};
+                bool fa = find_label_rect(t2.out, "Alpha Task", &r_a);
+                proc_res_free(&t2);
+                if (fa) {
+                    char ox0[32], oy0[32], ox1[32], oy1[32];
+                    snprintf(ox0, sizeof(ox0), "%.1f", (double)(r_a.x + r_a.w * 0.5f));
+                    snprintf(oy0, sizeof(oy0), "%.1f", (double)(r_a.y + r_a.h * 0.5f));
+                    snprintf(ox1, sizeof(ox1), "12.0");
+                    snprintf(oy1, sizeof(oy1), "%.1f", (double)(r_a.y + r_a.h * 0.5f));
+                    proc_res_t dout = ctl5(sock, "drag", ox0, oy0, ox1, oy1);
+                    CHECK(dout.rc == 0, "outside-list horizontal drag completes cleanly");
+                    proc_res_free(&dout);
+                    proc_res_t t3 = ctl1(sock, "tree");
+                    CHECK(t3.out && strstr(t3.out, "dnd0=Alpha Task") != NULL,
+                          "DnD outside-drop cancel preserves item order");
+                    proc_res_free(&t3);
+                }
+
+                /* Keyboard grab + Escape cancel: Space grabs item, Escape cancels, Down does NOT reorder */
+                proc_res_t ck_a = ctl2(sock, "click-label", "Alpha Task"); proc_res_free(&ck_a);
+                proc_res_t sp_k = ctl2(sock, "key", "Space");              proc_res_free(&sp_k);
+                proc_res_t es_k = ctl2(sock, "key", "Escape");             proc_res_free(&es_k);
+                proc_res_t dn_k = ctl2(sock, "key", "Down");               proc_res_free(&dn_k);
+                proc_res_t t4   = ctl1(sock, "tree");
+                CHECK(t4.out && strstr(t4.out, "dnd0=Alpha Task") != NULL,
+                      "DnD Space grab + Escape cancel prevents Down from reordering");
+                proc_res_free(&t4);
+            }
         }
         /* Scroll showcase body back to top */
         sc = ctl5(sock, "scroll", "640", "700", "0", "-480");
         proc_res_free(&sc);
     }
 
-    /* 10. Cascading Context Menu & Submenu */
+    /* 10. Cascading Context Menu, Submenu, Outside-Click Dismiss & Viewport Edge Clamp */
     {
         proc_res_t c = ctl2(sock, "click-label", "Menu");
         CHECK(c.rc == 0, "click-label Menu opens context menu");
@@ -560,9 +609,43 @@ static void test_live_m3_journeys(void) {
         proc_res_t ta = ctl1(sock, "tree");
         CHECK(ta.out && strstr(ta.out, "menu=export_png") != NULL, "submenu activated menu=export_png");
         proc_res_free(&ta);
+
+        /* Outside-click dismiss + narrow viewport edge-flip/clamping */
+        proc_res_t rsz = ctl3(sock, "resize", "460", "320");
+        CHECK(rsz.rc == 0, "resize window to 460x320 to stress Context Menu edge clamping");
+        proc_res_free(&rsz);
+
+        proc_res_t cm2 = ctl2(sock, "click-label", "Menu");
+        CHECK(cm2.rc == 0, "open Context Menu near narrow viewport edge");
+        proc_res_free(&cm2);
+
+        proc_res_t tm2 = ctl1(sock, "tree");
+        rect_f_t r_m1 = {0}, r_m2 = {0};
+        bool has_m1 = find_label_rect(tm2.out, "Copy Buffer", &r_m1);
+        bool has_m2 = find_label_rect(tm2.out, "Toggle Theme", &r_m2);
+        proc_res_free(&tm2);
+        CHECK(has_m1 && has_m2 &&
+              r_m1.x >= -0.5f && r_m1.y >= -0.5f &&
+              (r_m1.x + r_m1.w) <= 460.5f && (r_m2.y + r_m2.h) <= 320.5f,
+              "Context Menu clamps/flips cleanly strictly inside 460x320 viewport bounds");
+
+        /* Click outside the menu at bottom-left corner -> must dismiss menu cleanly */
+        proc_res_t clk_out = ctl3(sock, "click", "8", "312");
+        CHECK(clk_out.rc == 0, "outside click while Context Menu open");
+        proc_res_free(&clk_out);
+
+        proc_res_t tm3 = ctl1(sock, "tree");
+        rect_f_t r_gone = {0};
+        CHECK(!find_label_rect(tm3.out, "Copy Buffer", &r_gone),
+              "outside click dismissed Context Menu cleanly");
+        proc_res_free(&tm3);
+
+        proc_res_t rsz_back = ctl3(sock, "resize", "1280", "960");
+        CHECK(rsz_back.rc == 0, "restore window to 1280x960 after Context Menu edge test");
+        proc_res_free(&rsz_back);
     }
 
-    /* 11. Focus-Trapped Modal + Tab Containment + Escape Focus Restore */
+    /* 11. Focus-Trapped Modal + Multi-Tab Wrap Containment + Escape Exact Opener Focus Restore */
     {
         proc_res_t c = ctl2(sock, "click-label", "Modal");
         CHECK(c.rc == 0, "click-label Modal opens modal");
@@ -572,11 +655,30 @@ static void test_live_m3_journeys(void) {
         CHECK(t1.out && strstr(t1.out, "modal=open") != NULL, "modal telemetry is open");
         proc_res_free(&t1);
 
-        proc_res_t st1 = ctl2(sock, "key", "Tab");
-        uint32_t f_in = 0u;
-        CHECK(st1.rc == 0 && extract_json_u32(st1.out, "focused", &f_in) && f_in != 0u,
-              "Tab inside modal keeps focus non-null");
-        proc_res_free(&st1);
+        /* Multi-Tab cycle: press Tab 5 times -> every focused node MUST stay inside modal & wrap! */
+        uint32_t seen_ids[5] = {0};
+        bool all_inside_modal = true;
+        bool saw_wrap = false;
+        for (int ti = 0; ti < 5; ti++) {
+            proc_res_t tb = ctl2(sock, "key", "Tab");
+            proc_res_free(&tb);
+            proc_res_t ff = ctl1(sock, "focus");
+            uint32_t fid = 0u;
+            char flbl[128] = "";
+            bool ok_f = ff.out && extract_json_u32(ff.out, "id", &fid) && fid != 0u &&
+                        extract_json_str(ff.out, "label", flbl, sizeof(flbl));
+            if (!ok_f ||
+                (strstr(flbl, "Modal") == NULL && strstr(flbl, "Close") == NULL)) {
+                all_inside_modal = false;
+            }
+            seen_ids[ti] = fid;
+            for (int prev = 0; prev < ti; prev++) {
+                if (seen_ids[prev] == fid && fid != 0u) saw_wrap = true;
+            }
+            proc_res_free(&ff);
+        }
+        CHECK(all_inside_modal, "multi-Tab inside modal keeps focus strictly inside modal controls");
+        CHECK(saw_wrap, "multi-Tab inside modal wraps cleanly back to start of modal focus ring");
 
         proc_res_t esc = ctl2(sock, "key", "Escape");
         CHECK(esc.rc == 0, "Escape closes modal");
@@ -585,6 +687,14 @@ static void test_live_m3_journeys(void) {
         proc_res_t t2 = ctl1(sock, "tree");
         CHECK(t2.out && strstr(t2.out, "modal=closed") != NULL, "Escape dismissed modal cleanly");
         proc_res_free(&t2);
+
+        proc_res_t f_rest = ctl1(sock, "focus");
+        char rlbl[128] = "";
+        CHECK(f_rest.rc == 0 && f_rest.out &&
+              extract_json_str(f_rest.out, "label", rlbl, sizeof(rlbl)) &&
+              strcmp(rlbl, "Modal") == 0,
+              "Escape restored focus strictly back to exact 'Modal' opener button");
+        proc_res_free(&f_rest);
     }
 
     /* 11b. Context-Aware Mid-Page Focus Anchor: clicking non-focusable section heading anchors Tab locally */
@@ -620,21 +730,53 @@ static void test_live_m3_journeys(void) {
         proc_res_free(&hk);
     }
 
-    /* 13. Fuzzy Command Palette (Ctrl+K -> filter -> Enter -> executes command) */
+    /* 13. Fuzzy Command Palette: No-Match State, Escape Opener Focus Restore, Down/Up Arrow Nav & Filter */
     {
-        proc_res_t c = ctl2(sock, "key", "Ctrl+k");
+        /* Focus a known opener button ('Pulse'), then open Command Palette via Ctrl+K */
+        proc_res_t c = ctl2(sock, "click-label", "Pulse"); proc_res_free(&c);
+        c = ctl2(sock, "key", "Ctrl+k");
         CHECK(c.rc == 0, "Ctrl+K opens Command Palette");
         proc_res_free(&c);
 
-        c = ctl2(sock, "type", "modal"); proc_res_free(&c);
+        /* Zero-match query state */
+        c = ctl2(sock, "type", "zzzznomatch"); proc_res_free(&c);
+        proc_res_t tnm = ctl1(sock, "tree");
+        CHECK(tnm.out && strstr(tnm.out, "No matching commands") != NULL,
+              "Command Palette displays 'No matching commands' for zero-match query");
+        proc_res_free(&tnm);
+
+        /* Escape closes Palette and restores focus strictly back to opener ('Pulse') */
+        c = ctl2(sock, "key", "Escape"); proc_res_free(&c);
+        proc_res_t f_pal = ctl1(sock, "focus");
+        char plbl[128] = "";
+        CHECK(f_pal.rc == 0 && f_pal.out &&
+              extract_json_str(f_pal.out, "label", plbl, sizeof(plbl)) &&
+              strcmp(plbl, "Pulse") == 0,
+              "Command Palette Escape restores focus strictly back to opener ('Pulse')");
+        proc_res_free(&f_pal);
+
+        /* Re-open via Ctrl+K -> Down, Down, Up navigates to item 1 ('Open Frosted Modal') -> Enter executes! */
+        c = ctl2(sock, "key", "Ctrl+k"); proc_res_free(&c);
+        c = ctl2(sock, "key", "Down");   proc_res_free(&c);
+        c = ctl2(sock, "key", "Down");   proc_res_free(&c);
+        c = ctl2(sock, "key", "Up");     proc_res_free(&c);
         c = ctl2(sock, "key", "Enter");  proc_res_free(&c);
 
         proc_res_t tp = ctl1(sock, "tree");
         CHECK(tp.out && strstr(tp.out, "pal=open_modal") != NULL && strstr(tp.out, "modal=open") != NULL,
-              "Command Palette fuzzy filter + Enter executed Open Frosted Modal");
+              "Command Palette Down/Down/Up arrow navigation + Enter executed Open Frosted Modal");
         proc_res_free(&tp);
 
         c = ctl2(sock, "key", "Escape"); proc_res_free(&c);
+
+        /* Also verify fuzzy filter ('split' -> Reset Split Pane Ratio) */
+        c = ctl2(sock, "key", "Ctrl+k"); proc_res_free(&c);
+        c = ctl2(sock, "type", "split"); proc_res_free(&c);
+        c = ctl2(sock, "key", "Enter");  proc_res_free(&c);
+        proc_res_t tp2 = ctl1(sock, "tree");
+        CHECK(tp2.out && strstr(tp2.out, "pal=reset_split") != NULL,
+              "Command Palette fuzzy filter 'split' + Enter executed Reset Split Pane Ratio");
+        proc_res_free(&tp2);
     }
 
     /* 14. Interactive Element Inspector (Ctrl+Shift+I -> hover/click top-left header & pin -> JSON dump -> close) */

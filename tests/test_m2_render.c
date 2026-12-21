@@ -719,6 +719,166 @@ static void test_hidpi_125_caret_precision(iui_wl_backend_t *be, iui_ctx_t *ctx)
     iui_win_destroy(ctx, win);
 }
 
+static void test_hidpi_scale_render_and_glyphs(iui_wl_backend_t *be, iui_ctx_t *ctx, float scale) {
+    /* Verify fractional 1.5x AND integer 2.0x HiDPI:
+     *  1. Exact physical framebuffer dimensions (480*scale x 160*scale),
+     *  2. Crisp OLED grayscale text with zero RGB fringing (<= 2 LSB) and visible stroke coverage,
+     *  3. Constant caret physical pixel width across 10 consecutive columns & exact glyph boundary alignment,
+     *  4. Bit-identical 0-LSB Dark -> Light -> Dark roundtrip with 0 layout passes. */
+    const float log_w = 480.0f, log_h = 160.0f;
+    uint32_t exp_pw = (uint32_t)lroundf(log_w * scale);
+    uint32_t exp_ph = (uint32_t)lroundf(log_h * scale);
+
+    char wtitle[64];
+    snprintf(wtitle, sizeof(wtitle), "HiDPI %.2fx Pixel & Glyph Test", (double)scale);
+    iui_win_t win = iui_win_create(ctx, wtitle, log_w, log_h, scale);
+    CHECK(!iui_win_is_null(win), "HiDPI 1.5x/2.0x: window created");
+    float saved_dpi = be->atlas.measure_dpi_scale;
+    be->atlas.measure_dpi_scale = scale;
+
+    iui_doc_t  doc      = iui_doc_create(ctx, "abcdefghij0123456789");
+    iui_node_t ed       = IUI_NODE_NULL;
+    iui_node_t txt_node = IUI_NODE_NULL;
+    iui_node_t root     = iui_win_root(ctx, win);
+    iui_rgba_t bg_dark  = hex_rgba(0x111113u);
+    iui_rgba_t fg_white = hex_rgba(0xfafafau);
+
+    IUI_MOUNT(ctx, root) {
+        IUI_BOX(&(iui_box_t){
+            .layout = { .fill = true, .dir = IUI_DIR_COL, .pad = iui_pad_rem(0.5f), .gap = iui_rem(0.35f) },
+            .style  = { .bg_tok = IUI_TOK_SURFACE_BASE },
+        }) {
+            IUI_BOX(&(iui_box_t){
+                .layout = { .w = iui_pct(100.0f), .pad = iui_pad_xy_rem(0.45f, 0.20f) },
+                .style  = { .bg_color = bg_dark, .radius_rem = 0.25f },
+            }) {
+                txt_node = IUI_TEXT("HiDPI OLED Glyph Alignment 0123456789 iliili", &(iui_text_t){
+                    .role = IUI_TYPE_BODY, .fg_color = fg_white,
+                });
+            }
+            ed = IUI_CODE_EDITOR(&(iui_editor_t){
+                .doc = doc, .lang = IUI_LANG_NONE, .line_numbers = true,
+                .h = iui_rem(5.0f),
+            });
+        }
+    }
+    iui_focus_set(ctx, ed);
+
+    uint32_t pw = 0u, ph = 0u;
+    CHECK(iui_wl_backend_win_phys_size(be, win, &pw, &ph) && pw == exp_pw && ph == exp_ph,
+          "HiDPI 1.5x/2.0x: physical framebuffer matches exact scaled dimensions");
+
+    size_t bsz = (size_t)pw * (size_t)ph * 4u;
+    uint8_t *buf     = (uint8_t *)calloc(bsz, 1u);
+    uint8_t *buf_lt  = (uint8_t *)calloc(bsz, 1u);
+    uint8_t *buf_rt  = (uint8_t *)calloc(bsz, 1u);
+    CHECK(buf && buf_lt && buf_rt, "HiDPI 1.5x/2.0x: alloc readback buffers");
+
+    const iui_tokens_t *tok = iui_ctx_tokens(ctx);
+    float adv1_phys = iui_text_atlas_measure_run(&be->atlas, IUI_ATLAS_MONO_REGULAR,
+                                                 tok->fs_code, scale, "a", 1u) * scale;
+
+    uint32_t widths[10];
+    double   centers[10];
+    bool     all_found = true;
+    uint32_t min_w = 999u, max_w = 0u;
+
+    for (uint32_t col = 0u; col < 10u; col++) {
+        iui_doc_set_cursor(ctx, doc, col, false);
+        bool ok = iui_wl_backend_render_win(be, win, true, NULL, buf);
+        if (!ok) { all_found = false; break; }
+
+        iui_rect_t er = iui_node_rect(ctx, ed);
+        uint32_t sy0 = (uint32_t)lroundf((er.y + 10.0f) * scale);
+        uint32_t sy1 = (uint32_t)lroundf((er.y + 22.0f) * scale);
+        uint32_t sx0 = (uint32_t)lroundf((er.x + 12.0f) * scale);
+        uint32_t sx1 = (uint32_t)lroundf((er.x + er.w - 12.0f) * scale);
+        if (sy1 > ph) sy1 = ph;
+        if (sx1 > pw) sx1 = pw;
+
+        uint32_t mid_y = (sy0 + sy1) / 2u;
+        uint32_t c_min_x = pw, c_max_x = 0u;
+        double sum_w = 0.0, sum_x = 0.0;
+        for (uint32_t x = sx0; x < sx1; x++) {
+            const uint8_t *p = buf + ((size_t)mid_y * pw + x) * 4u;
+            int mx = (int)p[0] > (int)p[1] ? ((int)p[0] > (int)p[2] ? (int)p[0] : (int)p[2])
+                                           : ((int)p[1] > (int)p[2] ? (int)p[1] : (int)p[2]);
+            int mn = (int)p[0] < (int)p[1] ? ((int)p[0] < (int)p[2] ? (int)p[0] : (int)p[2])
+                                           : ((int)p[1] < (int)p[2] ? (int)p[1] : (int)p[2]);
+            int chroma = mx - mn;
+            if (mx > 150 && chroma > 55) {
+                if (x < c_min_x) c_min_x = x;
+                if (x > c_max_x) c_max_x = x;
+                sum_w += (double)chroma;
+                sum_x += (double)chroma * ((double)x + 0.5);
+            }
+        }
+        if (c_max_x < c_min_x || sum_w <= 0.0) {
+            all_found = false;
+            widths[col]  = 0u;
+            centers[col] = 0.0;
+        } else {
+            widths[col]  = c_max_x - c_min_x + 1u;
+            centers[col] = sum_x / sum_w;
+            if (widths[col] < min_w) min_w = widths[col];
+            if (widths[col] > max_w) max_w = widths[col];
+        }
+    }
+
+    double max_pos_err = 0.0;
+    if (all_found) {
+        double origin_sum = 0.0;
+        for (uint32_t col = 0u; col < 10u; col++) {
+            origin_sum += centers[col] - (double)col * (double)adv1_phys;
+        }
+        double origin = origin_sum / 10.0;
+        for (uint32_t col = 0u; col < 10u; col++) {
+            double expected = origin + (double)col * (double)adv1_phys;
+            double err = fabs(centers[col] - expected);
+            if (err > max_pos_err) max_pos_err = err;
+        }
+    }
+
+    /* Check rendered OLED grayscale text quality & zero RGB fringing at this HiDPI scale */
+    uint32_t max_chroma_txt = 0u;
+    double txt_weight = measure_strip_weight(buf, pw, ph, iui_node_rect(ctx, txt_node),
+                                             scale, fg_white, bg_dark, &max_chroma_txt);
+    CHECK(txt_weight > 0.05 && max_chroma_txt <= 2u,
+          "HiDPI 1.5x/2.0x: crisp grayscale glyphs rendered with zero RGB subpixel fringing (<= 2 LSB)");
+
+    CHECK(all_found, "HiDPI 1.5x/2.0x: caret rendered visibly across all 10 consecutive columns");
+    CHECK(all_found && min_w == max_w && min_w >= 2u,
+          "HiDPI 1.5x/2.0x: caret keeps constant physical pixel width across all 10 columns");
+    CHECK(all_found && max_pos_err <= 0.55,
+          "HiDPI 1.5x/2.0x: caret center tracks monospace glyph advance within <= 0.55 physical px");
+
+    /* Verify exact 0-LSB Dark -> Light -> Dark roundtrip at this HiDPI scale */
+    uint64_t lp0 = iui_layout_stats(ctx).layout_pass_count;
+    iui_theme_toggle(ctx);
+    CHECK(iui_wl_backend_render_win(be, win, false, NULL, buf_lt), "HiDPI 1.5x/2.0x: render Light");
+    iui_theme_toggle(ctx);
+    CHECK(iui_wl_backend_render_win(be, win, false, NULL, buf_rt), "HiDPI 1.5x/2.0x: render Dark roundtrip");
+    CHECK(iui_layout_stats(ctx).layout_pass_count == lp0, "HiDPI 1.5x/2.0x: theme roundtrip 0 layout passes");
+
+    uint64_t npx = (uint64_t)pw * (uint64_t)ph;
+    uint64_t d_rt = 0u, d_dl = 0u;
+    for (uint64_t p = 0u; p < npx; p++) {
+        if (memcmp(buf + p * 4u, buf_rt + p * 4u, 4u) != 0) d_rt++;
+        if (memcmp(buf + p * 4u, buf_lt + p * 4u, 4u) != 0) d_dl++;
+    }
+    printf("[HiDPI %.2fx] fb=%ux%u txt_w=%.4f max_chroma=%u caret_w=%u..%u max_pos_err=%.3fpx rt_drift=%llu/%llu\n",
+           (double)scale, pw, ph, txt_weight, max_chroma_txt, min_w, max_w, max_pos_err,
+           (unsigned long long)d_rt, (unsigned long long)npx);
+    CHECK(d_dl > npx / 4u, "HiDPI 1.5x/2.0x: Dark and Light themes visually distinct");
+    CHECK(d_rt == 0u, "HiDPI 1.5x/2.0x: Dark->Light->Dark roundtrip is exact 0 LSB bit-identical");
+
+    free(buf);
+    free(buf_lt);
+    free(buf_rt);
+    iui_win_destroy(ctx, win);
+    be->atlas.measure_dpi_scale = saved_dpi;
+}
+
 static void test_custom_gpu_shader_canvas(iui_wl_backend_t *be, iui_ctx_t *ctx) {
     iui_win_t  swin  = iui_win_create(ctx, "ShaderCanvasGPU", 520.0f, 320.0f, 1.0f);
     iui_node_t sroot = iui_win_root(ctx, swin);
@@ -1184,9 +1344,11 @@ int main(void) {
     test_oled_4phase_atlas(&be.atlas);
     test_oled_calibration_strip(&be, ctx);
 
-    /* 7. Rounded-Clip + Border Corner Geometry & 1.25x HiDPI Caret Width/Alignment Precision */
+    /* 7. Rounded-Clip + Border Corner Geometry & 1.25x / 1.5x / 2.0x HiDPI Render & Glyph Precision */
     test_rounded_clip_border_corner(&be, ctx);
     test_hidpi_125_caret_precision(&be, ctx);
+    test_hidpi_scale_render_and_glyphs(&be, ctx, 1.5f);
+    test_hidpi_scale_render_and_glyphs(&be, ctx, 2.0f);
 
     /* 8. Custom GPU Shader Canvas (Vulkan SPIR-V 3-Mode Visualizer + 0-Layout + 0.0000% Roundtrip) */
     test_custom_gpu_shader_canvas(&be, ctx);

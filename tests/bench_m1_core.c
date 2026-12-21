@@ -247,6 +247,116 @@ int main(int argc, char **argv) {
 
     iui_ctx_destroy(ctx);
 
+    /* 8. Realistic Mixed Flex + Flex-Wrap + CSS Grid + Text Dashboard Benchmark */
+    uint32_t mixed_nodes = 0u;
+    double   t_mixed     = 0.0;
+    uint64_t mixed_vis   = 0u;
+    double   rp_us       = 0.0;
+    uint32_t rp_nodes    = 0u;
+    uint32_t rp_cmds     = 0u;
+    {
+        iui_ctx_t *mctx = iui_ctx_create();
+        iui_win_t  mwin = iui_win_create(mctx, "MixedFlexGridBench", 1280.0f, 800.0f, 1.0f);
+        iui_node_t mroot = iui_win_root(mctx, mwin);
+
+        /* Outer CSS Grid: repeat(auto-fit, minmax(14rem, 1fr)) with 1,000 mixed Flex+Wrap+Text cards (~5,002 nodes) */
+        const uint32_t CARDS = 1000u;
+        (void)iui_nodes_reserve(mctx, CARDS * 5u + 16u);
+        IUI_MOUNT(mctx, mroot) {
+            IUI_GRID(&(iui_grid_t){
+                .cols = "repeat(auto-fit, minmax(14rem, 1fr))",
+                .gap  = iui_rem(0.75f),
+            }) {
+                for (uint32_t c = 0u; c < CARDS; c++) {
+                    IUI_BOX(&(iui_box_t){
+                        .layout = { .dir = IUI_DIR_COL, .gap = iui_rem(0.35f),
+                                    .pad = iui_pad_rem(0.75f), .w = iui_pct(100.0f) },
+                        .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .radius_rem = 0.5f,
+                                    .border_tok = IUI_TOK_BORDER_SUBTLE, .border_w = 1.0f },
+                    }) {
+                        IUI_TEXT("Telemetry Node Metric", &(iui_text_t){
+                            .role = IUI_TYPE_H3, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true,
+                        });
+                        IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.35f), .wrap = true, .w = iui_pct(100.0f) }) {
+                            IUI_TEXT("Flex+Wrap", &(iui_text_t){
+                                .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_ACCENT_FG,
+                            });
+                            IUI_TEXT("CSS Grid 1fr", &(iui_text_t){
+                                .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY,
+                            });
+                        }
+                    }
+                }
+            }
+        }
+        mixed_nodes = iui_node_alive_count(mctx);
+        double tm0 = now_ms();
+        iui_layout_solve(mctx, mwin);
+        t_mixed = now_ms() - tm0;
+        mixed_vis = iui_layout_stats(mctx).layout_node_visits;
+        printf("8. Mixed Flex+Grid+Text (%u nodes): %.2f ms (visits=%llu)\n",
+               mixed_nodes, t_mixed, (unsigned long long)mixed_vis);
+        iui_ctx_destroy(mctx);
+    }
+
+    /* 9. Render Plan Compile Benchmark (representative ~250-node dashboard scene, warm cache) */
+    {
+        iui_ctx_t *rctx = iui_ctx_create();
+        iui_win_t  rwin = iui_win_create(rctx, "RenderPlanBench", 1280.0f, 760.0f, 1.0f);
+        iui_node_t rroot = iui_win_root(rctx, rwin);
+
+        IUI_MOUNT(rctx, rroot) {
+            IUI_SCROLL(&(iui_scroll_t){ .scroll_y = true, .fill = true, .pad = iui_pad_rem(1.0f) }) {
+                IUI_GRID(&(iui_grid_t){
+                    .cols = "repeat(auto-fit, minmax(16rem, 1fr))",
+                    .gap  = iui_rem(0.85f),
+                }) {
+                    for (uint32_t c = 0u; c < 48u; c++) {
+                        IUI_BOX(&(iui_box_t){
+                            .layout = { .dir = IUI_DIR_COL, .gap = iui_rem(0.35f),
+                                        .pad = iui_pad_rem(0.85f), .w = iui_pct(100.0f) },
+                            .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .radius_rem = 0.6f,
+                                        .elev = IUI_ELEV_1, .inner_rim = 0.14f },
+                        }) {
+                            IUI_ROW(&(iui_row_t){ .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER,
+                                                  .gap = iui_rem(0.4f), .w = iui_pct(100.0f) }) {
+                                IUI_TEXT("Card Title", &(iui_text_t){
+                                    .role = IUI_TYPE_H3, .fg_tok = IUI_TOK_FG_PRIMARY,
+                                });
+                                IUI_ICON(IUI_ICON_ZAP, &(iui_icon_spec_t){
+                                    .size_rem = 0.9f, .fg_tok = IUI_TOK_ACCENT_FG,
+                                });
+                            }
+                            IUI_TEXT("Linear-light SDF + cached vector tessellation + clip culling.", &(iui_text_t){
+                                .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true,
+                            });
+                        }
+                    }
+                }
+            }
+        }
+        iui_layout_solve(rctx, rwin);
+        rp_nodes = iui_node_alive_count(rctx);
+
+        iui_render_plan_t plan;
+        iui_render_plan_init(&plan, iui_alloc_default());
+        /* Warm up vector tessellation & internal buffers */
+        (void)iui_render_plan_compile(rctx, rwin, &plan, true);
+
+        const uint32_t ITERS = 500u;
+        double tr0 = now_ms();
+        for (uint32_t it = 0u; it < ITERS; it++) {
+            (void)iui_render_plan_compile(rctx, rwin, &plan, true);
+        }
+        double tr_ms = now_ms() - tr0;
+        rp_us   = (tr_ms * 1000.0) / (double)ITERS;
+        rp_cmds = plan.cmd_count;
+        printf("9. Render plan compile (%u nodes):  %.2f us/frame (%u cmds)\n",
+               rp_nodes, rp_us, rp_cmds);
+        iui_render_plan_free(&plan);
+        iui_ctx_destroy(rctx);
+    }
+
     if (check_budgets) {
         int fails = 0;
         if (t_build >= 25.0) {

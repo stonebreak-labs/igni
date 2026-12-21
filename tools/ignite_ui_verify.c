@@ -416,7 +416,6 @@ typedef struct {
     char  cur_route[192];
     char  default_route[192];
     bool  alive;
-    bool  did_dynamic_vp_or_font;
 } warm_worker_t;
 
 typedef enum {
@@ -428,7 +427,6 @@ typedef enum {
 typedef struct {
     pipe_cmd_kind_t kind;
     int             case_idx;
-    bool            dynamic_vp_or_font;
     char            text[640];
 } pipe_cmd_t;
 
@@ -522,7 +520,6 @@ static bool warm_worker_start(warm_worker_t *w, const matrix_case_t *seed) {
     }
 
     w->alive = true;
-    w->did_dynamic_vp_or_font = false;
     snprintf(w->bin, sizeof(w->bin), "%s", seed->bin);
     snprintf(w->base_extra, sizeof(w->base_extra), "%s", seed->base_extra);
     snprintf(w->cur_vp, sizeof(w->cur_vp), "%s", seed->vp);
@@ -584,20 +581,16 @@ static bool warm_worker_run_group(warm_worker_t *w, const work_group_t *grp) {
             pipe_cmd_t *pc = &cmds[ncmds++];
             pc->kind = PCMD_SETUP;
             pc->case_idx = k;
-            pc->dynamic_vp_or_font = true;
             snprintf(pc->text, sizeof(pc->text), "resize %d %d", vw, vh);
             snprintf(w->cur_vp, sizeof(w->cur_vp), "%s", c->vp);
-            w->did_dynamic_vp_or_font = true;
         }
 
         if (strcmp(w->cur_font, c->font) != 0) {
             pipe_cmd_t *pc = &cmds[ncmds++];
             pc->kind = PCMD_SETUP;
             pc->case_idx = k;
-            pc->dynamic_vp_or_font = true;
             snprintf(pc->text, sizeof(pc->text), "font %s", c->font);
             snprintf(w->cur_font, sizeof(w->cur_font), "%s", c->font);
-            w->did_dynamic_vp_or_font = true;
         }
 
         if (g_multi_view || c->has_route_flag) {
@@ -608,7 +601,6 @@ static bool warm_worker_run_group(warm_worker_t *w, const work_group_t *grp) {
                 pipe_cmd_t *pc = &cmds[ncmds++];
                 pc->kind = PCMD_SETUP;
                 pc->case_idx = k;
-                pc->dynamic_vp_or_font = w->did_dynamic_vp_or_font;
                 snprintf(pc->text, sizeof(pc->text), "route \"%s\"", target_r);
                 snprintf(w->cur_route, sizeof(w->cur_route), "%s", target_r);
             }
@@ -618,7 +610,6 @@ static bool warm_worker_run_group(warm_worker_t *w, const work_group_t *grp) {
             pipe_cmd_t *pc = &cmds[ncmds++];
             pc->kind = PCMD_SETUP;
             pc->case_idx = k;
-            pc->dynamic_vp_or_font = w->did_dynamic_vp_or_font;
             snprintf(pc->text, sizeof(pc->text), "theme %s", c->theme);
             snprintf(w->cur_theme, sizeof(w->cur_theme), "%s", c->theme);
         }
@@ -627,7 +618,6 @@ static bool warm_worker_run_group(warm_worker_t *w, const work_group_t *grp) {
             pipe_cmd_t *pc = &cmds[ncmds++];
             pc->kind = PCMD_AUDIT;
             pc->case_idx = k;
-            pc->dynamic_vp_or_font = w->did_dynamic_vp_or_font;
             snprintf(pc->text, sizeof(pc->text), "audit");
         }
 
@@ -635,7 +625,6 @@ static bool warm_worker_run_group(warm_worker_t *w, const work_group_t *grp) {
             pipe_cmd_t *pc = &cmds[ncmds++];
             pc->kind = PCMD_SCREENSHOT;
             pc->case_idx = k;
-            pc->dynamic_vp_or_font = w->did_dynamic_vp_or_font;
             snprintf(pc->text, sizeof(pc->text), "screenshot %s", c->png_path);
         }
     }
@@ -680,10 +669,8 @@ static bool warm_worker_run_group(warm_worker_t *w, const work_group_t *grp) {
                 g_results[ci].ok = true;
                 g_results[ci].rc = 0;
                 done_case[k] = true;
-            } else if (pc->dynamic_vp_or_font) {
-                /* Confirm via one-shot in case app read breakpoints once at mount time */
-                need_one[k] = true;
             } else {
+                /* Never mask live resize/font-zoom audit failures behind cold one-shot retries! */
                 fill_failure(&g_results[ci], 1, resp);
                 done_case[k] = true;
             }

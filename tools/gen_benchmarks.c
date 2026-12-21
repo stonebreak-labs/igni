@@ -351,8 +351,7 @@ static loc_counts_t measure_codebase_loc(void) {
                   + count_dir_lines_rec("src/backends/vulkan",  k_ch_ext, 2u, true);
     loc.wasm_be   = count_dir_lines_rec("src/backends/wasm", k_ch_ext, 2u, true)
                   + count_file_lines("site/ignite_host.js");
-    loc.shaders   = count_dir_lines_rec("shaders", k_sh_ext, 3u, true)
-                  + count_dir_lines_rec("examples/flagship_site/shaders", k_sh_ext, 3u, true);
+    loc.shaders   = count_dir_lines_rec("shaders", k_sh_ext, 3u, true);
     loc.framework = loc.headers + loc.core + loc.native_be + loc.wasm_be + loc.shaders;
     loc.tools     = count_dir_lines_rec("tools", k_ch_ext, 2u, false);
     loc.combined  = loc.framework + loc.tools;
@@ -381,7 +380,27 @@ typedef struct {
     double   audit_explore_s;
     uint64_t loc_framework;
     uint64_t loc_combined;
+    char     hw_stamp[192];
 } baseline_t;
+
+static bool parse_define_str(const char *buf, const char *macro, char *out, size_t cap) {
+    char pat[128];
+    snprintf(pat, sizeof(pat), "#define %s", macro);
+    const char *p = strstr(buf, pat);
+    if (!p) return false;
+    p += strlen(pat);
+    while (*p == ' ' || *p == '\t') p++;
+    if (*p != '"') return false;
+    p++;
+    size_t pos = 0u;
+    while (*p && *p != '"' && *p != '\n' && *p != '\r') {
+        if (*p == '\\' && p[1]) p++;
+        if (pos + 1u < cap) out[pos++] = *p;
+        p++;
+    }
+    if (cap > 0u) out[pos] = '\0';
+    return (*p == '"' && pos > 0u);
+}
 
 static bool parse_define_u64(const char *buf, const char *macro, uint64_t *out) {
     char pat[128];
@@ -449,9 +468,40 @@ static baseline_t load_baseline(const char *path) {
     (void)parse_define_f64(buf, "IUI_BENCH_AUDIT_EXPLORE_S",      &b.audit_explore_s);
     (void)parse_define_u64(buf, "IUI_BENCH_LOC_FRAMEWORK_TOTAL",  &b.loc_framework);
     (void)parse_define_u64(buf, "IUI_BENCH_LOC_COMBINED_TOTAL",   &b.loc_combined);
+    if (!parse_define_str(buf, "IUI_BENCH_HW_STAMP_STR", b.hw_stamp, sizeof(b.hw_stamp))) {
+        (void)parse_define_str(buf, "IUI_BENCH_STAMP_STR", b.hw_stamp, sizeof(b.hw_stamp));
+    }
 
     free(buf);
     return b;
+}
+
+static void measure_dir_transfer(const char *dir, const char *ext,
+                                 uint64_t *out_raw, uint64_t *out_gz, uint64_t *out_br) {
+    uint64_t raw = 0u, gz = 0u, br = 0u;
+    DIR *d = opendir(dir);
+    if (d) {
+        struct dirent *ent;
+        size_t el = strlen(ext);
+        while ((ent = readdir(d)) != NULL) {
+            if (ent->d_name[0] == '.') continue;
+            size_t nl = strlen(ent->d_name);
+            if (nl >= el && strcmp(ent->d_name + nl - el, ext) == 0) {
+                char full[512];
+                snprintf(full, sizeof(full), "%s/%s", dir, ent->d_name);
+                uint64_t sz = 0u;
+                if (file_exists_nonempty(full, &sz)) {
+                    raw += sz;
+                    gz  += measure_compressed_bytes("gzip", full);
+                    br  += measure_compressed_bytes("brotli", full);
+                }
+            }
+        }
+        closedir(d);
+    }
+    if (out_raw) *out_raw = raw;
+    if (out_gz)  *out_gz  = gz;
+    if (out_br)  *out_br  = br;
 }
 
 /* ==================== Core Benchmark (`bench_m1_core`) Runner ==================== */
@@ -470,6 +520,10 @@ typedef struct {
     double   teardown_ms;
     double   vscroll_us;
     uint32_t vscroll_mounted;
+    uint32_t mixed_nodes;
+    double   mixed_layout_ms;
+    uint32_t rp_nodes;
+    double   rp_us;
 } core_bench_t;
 
 static bool run_bench_m1_once(core_bench_t *out) {
@@ -527,6 +581,27 @@ static bool run_bench_m1_once(core_bench_t *out) {
     if (!p || sscanf(p + 1, "%lf ms (%lf us/frame, mounted=%u",
                      &t_virt, &out->vscroll_us, &mounted) < 3) return false;
     out->vscroll_mounted = (uint32_t)mounted;
+
+    p = strstr(buf, "8. Mixed Flex+Grid+Text (");
+    if (p) {
+        unsigned mn = 0u;
+        double mm = 0.0;
+        if (sscanf(p, "8. Mixed Flex+Grid+Text (%u nodes): %lf ms", &mn, &mm) == 2) {
+            out->mixed_nodes     = (uint32_t)mn;
+            out->mixed_layout_ms = mm;
+        }
+    }
+
+    p = strstr(buf, "9. Render plan compile (");
+    if (p) {
+        unsigned rn = 0u;
+        double ru = 0.0;
+        if (sscanf(p, "9. Render plan compile (%u nodes): %lf us/frame", &rn, &ru) == 2) {
+            out->rp_nodes = (uint32_t)rn;
+            out->rp_us    = ru;
+        }
+    }
+
     out->ok = true;
     return true;
 }
@@ -554,6 +629,8 @@ static core_bench_t measure_core_bench(void) {
     med.diamond_ns           = median3(r[0].diamond_ns, r[1].diamond_ns, r[2].diamond_ns);
     med.teardown_ms          = median3(r[0].teardown_ms, r[1].teardown_ms, r[2].teardown_ms);
     med.vscroll_us           = median3(r[0].vscroll_us, r[1].vscroll_us, r[2].vscroll_us);
+    med.mixed_layout_ms      = median3(r[0].mixed_layout_ms, r[1].mixed_layout_ms, r[2].mixed_layout_ms);
+    med.rp_us                = median3(r[0].rp_us, r[1].rp_us, r[2].rp_us);
     med.ok = true;
     return med;
 }
@@ -867,6 +944,27 @@ int main(int argc, char **argv) {
     }
     uint64_t studio_total_br = (cc_br > 0u && sdk_br > 0u) ? (cc_br + sdk_br) : (cc_gz + sdk_gz);
 
+    /* Measure browser host JS + WebGPU shader transfer (included in real browser first-load!) */
+    uint64_t host_js_raw = 0u, host_js_gz = 0u, host_js_br = 0u;
+    if (file_exists_nonempty("site/ignite_host.js", &host_js_raw)) {
+        host_js_gz = measure_compressed_bytes("gzip", "site/ignite_host.js");
+        host_js_br = measure_compressed_bytes("brotli", "site/ignite_host.js");
+    }
+    uint64_t wgsl_raw = 0u, wgsl_gz = 0u, wgsl_br = 0u;
+    measure_dir_transfer("site/shaders/webgpu", ".wgsl", &wgsl_raw, &wgsl_gz, &wgsl_br);
+    if (wgsl_raw == 0u) {
+        measure_dir_transfer("shaders/webgpu", ".wgsl", &wgsl_raw, &wgsl_gz, &wgsl_br);
+    }
+    uint64_t web_shell_raw = host_js_raw + wgsl_raw;
+    uint64_t web_shell_gz  = host_js_gz  + wgsl_gz;
+    uint64_t web_shell_br  = (host_js_br > 0u && wgsl_br > 0u) ? (host_js_br + wgsl_br) : web_shell_gz;
+    uint64_t hello_web_tot_raw = hello_wasm_raw + web_shell_raw;
+    uint64_t hello_web_tot_gz  = hello_wasm_gz  + web_shell_gz;
+    uint64_t hello_web_tot_br  = (hello_wasm_br > 0u ? hello_wasm_br : hello_wasm_gz) + web_shell_br;
+    uint64_t site_web_tot_raw  = site_wasm_raw  + web_shell_raw;
+    uint64_t site_web_tot_gz   = site_wasm_gz   + web_shell_gz;
+    uint64_t site_web_tot_br   = (site_wasm_br  > 0u ? site_wasm_br  : site_wasm_gz)  + web_shell_br;
+
     /* 4. Core Engine Benchmarks (`./bin/bench_m1_core`, median of 3) */
     core_bench_t cb = measure_core_bench();
     if (!cb.ok) {
@@ -911,18 +1009,31 @@ int main(int argc, char **argv) {
         int lrc = 0;
         lint_ms = measure_cmd_median3(lint_av, &lrc);
         if (lrc != 0) {
-            fprintf(stderr, "WARNING: %s lint exited %d during timing\n", igni_bin, lrc);
+            fprintf(stderr, "ERROR: %s lint exited %d during benchmark generation\n", igni_bin, lrc);
+            return 1;
         }
 
         char *doc_av[]    = { (char *)igni_bin, "doc", "list", "--json", NULL };
         char *schema_av[] = { (char *)igni_bin, "schema", "--compact", NULL };
         char *cli_av[]    = { (char *)igni_bin, "schema", "--cli", "--compact", NULL };
-        char *doctor_av[] = { (char *)igni_bin, "doctor", "--check-drift", NULL };
+        char *doctor_av[5];
+        int dk = 0;
+        doctor_av[dk++] = (char *)igni_bin;
+        doctor_av[dk++] = "doctor";
+        doctor_av[dk++] = "--check-drift";
+        if (ci_mode) doctor_av[dk++] = "--skip-native-deps";
+        doctor_av[dk] = NULL;
 
-        int rc_tmp = 0;
-        doc_ms    = measure_cmd_median3(doc_av, &rc_tmp);
-        schema_ms = measure_cmd_median3(schema_av, &rc_tmp);
-        doctor_ms = measure_cmd_median3(doctor_av, &rc_tmp);
+        int rc_doc = 0, rc_schema = 0, rc_doctor = 0;
+        doc_ms    = measure_cmd_median3(doc_av, &rc_doc);
+        schema_ms = measure_cmd_median3(schema_av, &rc_schema);
+        doctor_ms = measure_cmd_median3(doctor_av, &rc_doctor);
+        if (rc_doc != 0 || rc_schema != 0 || rc_doctor != 0) {
+            fprintf(stderr,
+                    "ERROR: igni self-checks failed during benchmark generation (doc=%d, schema=%d, doctor=%d)\n",
+                    rc_doc, rc_schema, rc_doctor);
+            return 1;
+        }
 
         char *sbuf = (char *)malloc(65536u);
         if (sbuf) {
@@ -954,25 +1065,30 @@ int main(int argc, char **argv) {
         double t0 = now_ms();
         int vrc = run_silent(v20_av);
         double vms = now_ms() - t0;
-        if (vrc == 0) {
-            verify_fast_ms    = vms;
-            verify_fast_cases = 20u;
-            gpu_timings_live  = true;
+        if (vrc != 0) {
+            fprintf(stderr, "ERROR: igni verify failed (rc=%d) during benchmark generation\n", vrc);
+            return 1;
         }
+        verify_fast_ms    = vms;
+        verify_fast_cases = 20u;
+        gpu_timings_live  = true;
 
         char *aud_av[] = {
             (char *)igni_bin, "audit", "--bin", "./bin/ignite-ui-site", "--explore",
             "--routes", "/,#/manifesto,#/components,#/components/buttons,#/components/selection,"
-                        "#/components/layout-nav,#/components/data-views,#/components/overlays-nav,"
+                        "#/components/sliders,#/components/text-inputs,#/components/layout-nav,"
+                        "#/components/data-views,#/components/overlays-nav,#/components/shader-canvas,"
                         "#/examples,#/examples/topology,#/examples/music-player,#/docs,#/benchmarks,#/studio",
             "--json", NULL
         };
         double t1 = now_ms();
         int arc = run_silent(aud_av);
         double as = (now_ms() - t1) / 1000.0;
-        if (arc == 0) {
-            audit_explore_s = as;
+        if (arc != 0) {
+            fprintf(stderr, "ERROR: igni audit --explore failed (rc=%d) during benchmark generation\n", arc);
+            return 1;
         }
+        audit_explore_s = as;
     }
 
     /* 6. Format Clean Human-Readable Strings */
@@ -1015,6 +1131,37 @@ int main(int argc, char **argv) {
     fmt_kb(cc_br > 0u ? cc_br : cc_gz, cc_br_s, sizeof(cc_br_s));
     fmt_kb(studio_total_br, studio_tot_br_s, sizeof(studio_tot_br_s));
 
+    char host_js_raw_s[32], host_js_br_s[32], web_shell_raw_s[32], web_shell_gz_s[32], web_shell_br_s[32];
+    char hello_wt_raw_s[32], hello_wt_gz_s[32], hello_wt_br_s[32];
+    char site_wt_raw_s[32],  site_wt_gz_s[32],  site_wt_br_s[32];
+    fmt_kb(host_js_raw, host_js_raw_s, sizeof(host_js_raw_s));
+    fmt_kb(host_js_br > 0u ? host_js_br : host_js_gz, host_js_br_s, sizeof(host_js_br_s));
+    fmt_kb(web_shell_raw, web_shell_raw_s, sizeof(web_shell_raw_s));
+    fmt_kb(web_shell_gz,  web_shell_gz_s,  sizeof(web_shell_gz_s));
+    fmt_kb(web_shell_br,  web_shell_br_s,  sizeof(web_shell_br_s));
+    fmt_kb(hello_web_tot_raw, hello_wt_raw_s, sizeof(hello_wt_raw_s));
+    fmt_kb(hello_web_tot_gz,  hello_wt_gz_s,  sizeof(hello_wt_gz_s));
+    fmt_kb(hello_web_tot_br,  hello_wt_br_s,  sizeof(hello_wt_br_s));
+    fmt_kb(site_web_tot_raw,  site_wt_raw_s,  sizeof(site_wt_raw_s));
+    fmt_kb(site_web_tot_gz,   site_wt_gz_s,   sizeof(site_wt_gz_s));
+    fmt_kb(site_web_tot_br,   site_wt_br_s,   sizeof(site_wt_br_s));
+
+    char ci_stamp[192], hw_stamp[192];
+    snprintf(ci_stamp, sizeof(ci_stamp), "%s (%s, %s)", env_label, git_sha, date_utc);
+    if (native_live && gpu_timings_live) {
+        snprintf(hw_stamp, sizeof(hw_stamp),
+                 "Measured on local Linux x86_64 Wayland+Vulkan (%s, %s)", git_sha, date_utc);
+    } else if (base.hw_stamp[0]) {
+        snprintf(hw_stamp, sizeof(hw_stamp), "%s", base.hw_stamp);
+    } else {
+        snprintf(hw_stamp, sizeof(hw_stamp),
+                 "Carried from prior local Linux x86_64 Wayland+Vulkan baseline (%s, %s)", git_sha, date_utc);
+    }
+
+    char mixed_nodes_s[32], rp_nodes_s[32];
+    fmt_commas(cb.mixed_nodes, mixed_nodes_s, sizeof(mixed_nodes_s));
+    fmt_commas(cb.rp_nodes,    rp_nodes_s,    sizeof(rp_nodes_s));
+
     char loc_hdr_s[32], loc_core_s[32], loc_nat_s[32], loc_wasm_s[32], loc_sh_s[32];
     char loc_fw_s[32], loc_fw_short[32], loc_fw_roundk[32];
     char loc_tools_s[32], loc_comb_s[32], loc_comb_short[32];
@@ -1053,12 +1200,12 @@ int main(int argc, char **argv) {
     if (gpu_timings_live) {
         snprintf(verify_cell, sizeof(verify_cell), "%.2f s (%u cases) / ~1.1 s (864 cases)",
                  verify_fast_ms / 1000.0, verify_fast_cases);
-        snprintf(audit_cell, sizeof(audit_cell), "%.1f s (14 routes + 0.0000%% diff + anti-flicker)",
+        snprintf(audit_cell, sizeof(audit_cell), "%.1f s (17 routes + 0.0000%% diff + anti-flicker)",
                  audit_explore_s);
     } else {
-        snprintf(verify_cell, sizeof(verify_cell), "%.2f s (%u cases, hw-verified) / ~1.1 s (864 cases)",
+        snprintf(verify_cell, sizeof(verify_cell), "%.2f s (%u cases, hw-baseline) / ~1.1 s (864 cases)",
                  verify_fast_ms / 1000.0, verify_fast_cases);
-        snprintf(audit_cell, sizeof(audit_cell), "%.1f s (14 routes + 0.0000%% diff, hw-verified)",
+        snprintf(audit_cell, sizeof(audit_cell), "%.1f s (17 routes + 0.0000%% diff, hw-baseline)",
                  audit_explore_s);
     }
 
@@ -1097,7 +1244,9 @@ int main(int argc, char **argv) {
         "#define IUI_BENCH_ENV_LABEL             \"%s\"\n"
         "#define IUI_BENCH_GIT_SHA               \"%s\"\n"
         "#define IUI_BENCH_DATE_UTC              \"%s\"\n"
-        "#define IUI_BENCH_STAMP_STR             \"%s (%s, %s)\"\n"
+        "#define IUI_BENCH_STAMP_STR             \"%s\"\n"
+        "#define IUI_BENCH_CI_STAMP_STR          \"%s\"\n"
+        "#define IUI_BENCH_HW_STAMP_STR          \"%s\"\n"
         "\n"
         "/* ==================== 2. Binary Footprints (Raw / gzip-9 / Brotli-9) ==================== */\n"
         "#define IUI_BENCH_CORE_WASM_RAW_BYTES   %lluu\n"
@@ -1126,6 +1275,25 @@ int main(int argc, char **argv) {
         "#define IUI_BENCH_SITE_WASM_BR_STR      \"%s\"\n"
         "#define IUI_BENCH_SITE_WASM_FULL_STR    \"%s\"\n"
         "#define IUI_BENCH_SITE_WASM_BR_FULL_STR \"%s\"\n"
+        "\n"
+        "#define IUI_BENCH_HOST_JS_RAW_BYTES     %lluu\n"
+        "#define IUI_BENCH_HOST_JS_BR_BYTES      %lluu\n"
+        "#define IUI_BENCH_HOST_JS_RAW_STR       \"%s\"\n"
+        "#define IUI_BENCH_HOST_JS_BR_STR        \"%s\"\n"
+        "#define IUI_BENCH_WEBGPU_SHADERS_RAW_BYTES %lluu\n"
+        "#define IUI_BENCH_WEBGPU_SHADERS_BR_BYTES  %lluu\n"
+        "#define IUI_BENCH_WEB_SHELL_RAW_BYTES   %lluu\n"
+        "#define IUI_BENCH_WEB_SHELL_GZ_BYTES    %lluu\n"
+        "#define IUI_BENCH_WEB_SHELL_BR_BYTES    %lluu\n"
+        "#define IUI_BENCH_WEB_SHELL_RAW_STR     \"%s\"\n"
+        "#define IUI_BENCH_WEB_SHELL_GZ_STR      \"%s\"\n"
+        "#define IUI_BENCH_WEB_SHELL_BR_STR      \"%s\"\n"
+        "#define IUI_BENCH_HELLO_WEB_TOTAL_RAW_STR \"%s\"\n"
+        "#define IUI_BENCH_HELLO_WEB_TOTAL_GZ_STR  \"%s\"\n"
+        "#define IUI_BENCH_HELLO_WEB_TOTAL_BR_STR  \"%s\"\n"
+        "#define IUI_BENCH_SITE_WEB_TOTAL_RAW_STR  \"%s\"\n"
+        "#define IUI_BENCH_SITE_WEB_TOTAL_GZ_STR   \"%s\"\n"
+        "#define IUI_BENCH_SITE_WEB_TOTAL_BR_STR   \"%s\"\n"
         "\n"
         "#define IUI_BENCH_HELLO_LINUX_BYTES     %lluu\n"
         "#define IUI_BENCH_HELLO_LINUX_STR       \"%s\"\n"
@@ -1162,13 +1330,19 @@ int main(int argc, char **argv) {
         ci_mode ? "make update-benchmarks-ci" : "make update-benchmarks",
         ci_mode ? "ci" : "local",
         env_label, git_sha, date_utc,
-        env_label, git_sha, date_utc,
+        ci_stamp, ci_stamp, hw_stamp,
         (unsigned long long)core_wasm_raw, (unsigned long long)core_wasm_gz, (unsigned long long)core_wasm_br,
         core_raw_s, core_gz_s, core_br_s, core_pair_s, core_paren_s,
         (unsigned long long)hello_wasm_raw, (unsigned long long)hello_wasm_gz, (unsigned long long)hello_wasm_br,
         hello_w_raw_s, hello_w_gz_s, hello_w_br_s, hello_w_full_s, hello_w_br_full_s,
         (unsigned long long)site_wasm_raw, (unsigned long long)site_wasm_gz, (unsigned long long)site_wasm_br,
         site_w_raw_s, site_w_gz_s, site_w_br_s, site_w_full_s, site_w_br_full_s,
+        (unsigned long long)host_js_raw, (unsigned long long)host_js_br, host_js_raw_s, host_js_br_s,
+        (unsigned long long)wgsl_raw, (unsigned long long)wgsl_br,
+        (unsigned long long)web_shell_raw, (unsigned long long)web_shell_gz, (unsigned long long)web_shell_br,
+        web_shell_raw_s, web_shell_gz_s, web_shell_br_s,
+        hello_wt_raw_s, hello_wt_gz_s, hello_wt_br_s,
+        site_wt_raw_s,  site_wt_gz_s,  site_wt_br_s,
         (unsigned long long)hello_linux, hello_lin_s,
         (unsigned long long)site_linux,  site_lin_s,
         native_live ? 1 : 0,
@@ -1202,6 +1376,14 @@ int main(int argc, char **argv) {
         "#define IUI_BENCH_VSCROLL_US            %.2ff\n"
         "#define IUI_BENCH_VSCROLL_US_STR        \"%.2f us/fr\"\n"
         "#define IUI_BENCH_VSCROLL_MOUNTED_STR   \"%u\"\n"
+        "#define IUI_BENCH_MIXED_NODES           %uu\n"
+        "#define IUI_BENCH_MIXED_NODES_STR       \"%s\"\n"
+        "#define IUI_BENCH_MIXED_LAYOUT_MS       %.2ff\n"
+        "#define IUI_BENCH_MIXED_LAYOUT_MS_STR   \"%.2f ms\"\n"
+        "#define IUI_BENCH_RENDER_PLAN_NODES     %uu\n"
+        "#define IUI_BENCH_RENDER_PLAN_NODES_STR \"%s\"\n"
+        "#define IUI_BENCH_RENDER_PLAN_US        %.2ff\n"
+        "#define IUI_BENCH_RENDER_PLAN_US_STR    \"%.1f us\"\n"
         "\n",
         cb.mount_ms, cb.mount_ms,
         cb.mount_ram_mb, cb.mount_ram_mb, cb.mount_bytes_per_node,
@@ -1211,7 +1393,9 @@ int main(int argc, char **argv) {
         cb.paint_ns, cb.paint_ns, cb.paint_layout_delta,
         cb.diamond_ns, cb.diamond_ns,
         cb.teardown_ms, cb.teardown_ms,
-        cb.vscroll_us, cb.vscroll_us, cb.vscroll_mounted);
+        cb.vscroll_us, cb.vscroll_us, cb.vscroll_mounted,
+        cb.mixed_nodes, mixed_nodes_s, cb.mixed_layout_ms, cb.mixed_layout_ms,
+        cb.rp_nodes, rp_nodes_s, cb.rp_us, cb.rp_us);
 
     fprintf(fp,
         "/* ==================== 4. Toolchain & CI Speeds (live igni timings) ==================== */\n"
@@ -1292,29 +1476,32 @@ int main(int argc, char **argv) {
     fprintf(fp,
         "/* ==================== 7. Methodology & Provenance Footnotes ==================== */\n"
         "#define IUI_BENCH_FOOTNOTE_FOOTPRINT \\\n"
-        "    \"Why is Browser WebAssembly smaller than Native Linux? The browser supplies the window, WebGPU and WebGL2, and system fonts; \" \\\n"
-        "    \"the Native Linux binary ships complete Wayland protocols, Vulkan GPU renderer, compiled SPIR-V shaders, and FreeType + HarfBuzz shaping \" \\\n"
-        "    \"inside that single file. (Headless core engine: \" IUI_BENCH_CORE_WASM_PAIR_STR \" WASM; lazy Studio C11 compiler + headers: \" IUI_BENCH_STUDIO_TOTAL_BR_STR \" Brotli.) \" \\\n"
-        "    \"%s\" IUI_BENCH_STAMP_STR \".\"\n"
+        "    \"Native Linux binaries embed Wayland protocol glue, the Vulkan GPU renderer, and SPIR-V shaders while dynamically linking system Wayland, Vulkan, FreeType, and HarfBuzz libraries. \" \\\n"
+        "    \"Browser WebAssembly apps also load ignite_host.js + GPU shaders (\" IUI_BENCH_WEB_SHELL_RAW_STR \" raw / \" IUI_BENCH_WEB_SHELL_BR_STR \" Brotli), bringing full first-load transfer to \" \\\n"
+        "    IUI_BENCH_HELLO_WEB_TOTAL_BR_STR \" Brotli (Hello) or \" IUI_BENCH_SITE_WEB_TOTAL_BR_STR \" Brotli (Full Site). \" \\\n"
+        "    \"Headless core engine: \" IUI_BENCH_CORE_WASM_PAIR_STR \" WASM; lazy Studio C11 compiler (xcc + headers): \" IUI_BENCH_STUDIO_TOTAL_BR_STR \" Brotli. \" \\\n"
+        "    \"%s\"\n"
         "\n"
         "#define IUI_BENCH_FOOTNOTE_CORE \\\n"
-        "    \"Core timings are the median of 3 runs of bench_m1_core (gcc -O2). \" IUI_BENCH_STAMP_STR \".\"\n"
+        "    \"Core timings are the median of 3 runs of bench_m1_core (gcc -O2). \" IUI_BENCH_CI_STAMP_STR \".\"\n"
         "\n"
         "#define IUI_BENCH_FOOTNOTE_TOOLCHAIN \\\n"
-        "    \"Methodology: igni timings are measured live by our pure-C11 generator (cold parallel static musl build, median-of-3 lint, doc, schema, and doctor). \" \\\n"
+        "    \"Methodology: igni CLI timings are measured live (cold parallel static musl build, median-of-3 lint, doc, schema, and doctor). \" \\\n"
         "    \"%s\" \\\n"
-        "    \"Typical Stack ranges reflect documented ecosystem norms for Playwright + Chromium, ESLint, TypeScript, Vite, Storybook, and axe-core. \" \\\n"
-        "    IUI_BENCH_STAMP_STR \".\"\n"
+        "    \"Typical Stack ranges reflect documented ecosystem norms for Playwright + Chromium, ESLint/Stylelint, Vite HMR, Storybook, and Cargo. \" \\\n"
+        "    \"CLI/WASM: \" IUI_BENCH_CI_STAMP_STR \".\"\n"
         "\n"
         "#define IUI_BENCH_FOOTNOTE_CODEBASE \\\n"
-        "    \"Framework + complete unified igni CLI toolchain combined: \" IUI_BENCH_LOC_COMBINED_SHORT \" lines (\" IUI_BENCH_LOC_COMBINED_STR \" exact lines across framework & tools/, excluding example apps and test suites). \" \\\n"
-        "    \"Counted directly in pure C11 with zero external scripts. \" IUI_BENCH_STAMP_STR \".\"\n"
+        "    \"Framework + complete unified igni CLI toolchain combined: \" IUI_BENCH_LOC_COMBINED_SHORT \" lines (\" IUI_BENCH_LOC_COMBINED_STR \" exact lines across include/, src/, framework shaders/, site/ignite_host.js, and tools/ — excluding example apps, example shaders, and test suites). \" \\\n"
+        "    \"Counted directly in pure C11 with zero external scripts. \" IUI_BENCH_CI_STAMP_STR \".\"\n"
         "\n"
         "#endif /* IGNITE_FLAGSHIP_SITE_BENCHMARKS_DATA_H */\n",
-        native_live ? "" : "Native Linux release sizes reflect the latest hardware-verified Wayland + Vulkan build; all WASM & CLI sizes are refreshed live in CI. ",
+        native_live
+            ? "All WASM, CLI, and Native Linux release footprints: \" IUI_BENCH_HW_STAMP_STR \"."
+            : "WASM & CLI footprints: \" IUI_BENCH_CI_STAMP_STR \". Native Linux release sizes carried from baseline: \" IUI_BENCH_HW_STAMP_STR \".",
         gpu_timings_live
-            ? "Responsive verify & stateful 14-route audit rows were timed live against local native Vulkan binaries. "
-            : "GPU-dependent verify and audit rows retain the latest hardware-verified native Vulkan timings on this headless CI runner. ");
+            ? "Responsive verify & stateful 17-route audit rows were timed live on local Wayland+Vulkan (\" IUI_BENCH_HW_STAMP_STR \"). "
+            : "GPU-dependent verify & audit rows were carried from the last local Wayland+Vulkan baseline (\" IUI_BENCH_HW_STAMP_STR \") because this headless CI runner has no Vulkan GPU. ");
 
     if (fclose(fp) != 0) {
         fprintf(stderr, "ERROR: failed closing %s: %s\n", tmp_path, strerror(errno));

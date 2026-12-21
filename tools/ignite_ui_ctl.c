@@ -132,7 +132,8 @@ static bool png_save(const char *path, const img_rgba_t *im) {
 #endif
 }
 
-static bool png_compute_diff(const char *pa, const char *pb, double *out_pct) {
+static bool png_compute_diff(const char *pa, const char *pb, double *out_pct,
+                             uint64_t *out_diff_pixels, int *out_max_delta) {
     img_rgba_t a, b;
     if (!png_load(pa, &a) || !png_load(pb, &b)) {
         free(a.rgba); free(b.rgba);
@@ -144,32 +145,42 @@ static bool png_compute_diff(const char *pa, const char *pb, double *out_pct) {
     }
     uint64_t total = (uint64_t)a.w * a.h;
     uint64_t diff_px = 0u;
+    int max_delta = 0;
     for (uint64_t i = 0u; i < total; i++) {
         size_t o = (size_t)i * 4u;
         int dr = abs((int)a.rgba[o + 0] - (int)b.rgba[o + 0]);
         int dg = abs((int)a.rgba[o + 1] - (int)b.rgba[o + 1]);
         int db = abs((int)a.rgba[o + 2] - (int)b.rgba[o + 2]);
         int da = abs((int)a.rgba[o + 3] - (int)b.rgba[o + 3]);
-        if (dr > 3 || dg > 3 || db > 3 || da > 3) diff_px++;
+        int m = dr;
+        if (dg > m) m = dg;
+        if (db > m) m = db;
+        if (da > m) m = da;
+        if (m > max_delta) max_delta = m;
+        if (m != 0) diff_px++;
     }
     free(a.rgba);
     free(b.rgba);
-    *out_pct = ((double)diff_px * 100.0) / (double)total;
+    if (out_pct)         *out_pct         = ((double)diff_px * 100.0) / (double)total;
+    if (out_diff_pixels) *out_diff_pixels = diff_px;
+    if (out_max_delta)   *out_max_delta   = max_delta;
     return true;
 }
 
 static int cmd_diff(int argc, char **argv) {
     if (argc < 2) {
-        fprintf(stderr, "Usage: igni ctl diff <a.png> <b.png> [--min-pct F] [--max-pct F] [--out diff.png]\n");
+        fprintf(stderr, "Usage: igni ctl diff <a.png> <b.png> [--min-pct F] [--max-pct F] [--tol N] [--out diff.png]\n");
         return 2;
     }
     const char *pa = argv[0];
     const char *pb = argv[1];
     double min_pct = -1.0, max_pct = 101.0;
+    int tol = 0; /* exact 0-LSB default: never silently mask 1..3 LSB drift */
     const char *out_path = NULL;
     for (int i = 2; i < argc; i++) {
         if (strcmp(argv[i], "--min-pct") == 0 && i + 1 < argc) min_pct = atof(argv[++i]);
         else if (strcmp(argv[i], "--max-pct") == 0 && i + 1 < argc) max_pct = atof(argv[++i]);
+        else if (strcmp(argv[i], "--tol") == 0 && i + 1 < argc) { tol = atoi(argv[++i]); if (tol < 0) tol = 0; }
         else if (strcmp(argv[i], "--out") == 0 && i + 1 < argc) out_path = argv[++i];
     }
 
@@ -188,6 +199,7 @@ static int cmd_diff(int argc, char **argv) {
 
     uint64_t total = (uint64_t)a.w * a.h;
     uint64_t diff_px = 0;
+    int max_delta = 0;
     uint32_t min_x = a.w, min_y = a.h, max_x = 0, max_y = 0;
     img_rgba_t diff_img = { a.w, a.h, NULL };
     if (out_path) diff_img.rgba = (uint8_t *)malloc((size_t)total * 4u);
@@ -199,7 +211,12 @@ static int cmd_diff(int argc, char **argv) {
             int dg = abs((int)a.rgba[o + 1] - (int)b.rgba[o + 1]);
             int db = abs((int)a.rgba[o + 2] - (int)b.rgba[o + 2]);
             int da = abs((int)a.rgba[o + 3] - (int)b.rgba[o + 3]);
-            bool ch = (dr > 3 || dg > 3 || db > 3 || da > 3);
+            int m = dr;
+            if (dg > m) m = dg;
+            if (db > m) m = db;
+            if (da > m) m = da;
+            if (m > max_delta) max_delta = m;
+            bool ch = (m > tol);
             if (ch) {
                 diff_px++;
                 if (x < min_x) min_x = x;
@@ -229,9 +246,10 @@ static int cmd_diff(int argc, char **argv) {
 
     double pct = total > 0 ? ((double)diff_px * 100.0 / (double)total) : 0.0;
     bool pass = (pct >= min_pct) && (pct <= max_pct);
-    printf("{\"ok\":%s,\"changed_pixels\":%llu,\"total_pixels\":%llu,\"diff_pct\":%.4f,\"bbox\":[%u,%u,%u,%u]}\n",
+    printf("{\"ok\":%s,\"changed_pixels\":%llu,\"diff_pixels\":%llu,\"max_channel_delta\":%d,\"total_pixels\":%llu,\"diff_pct\":%.4f,\"bbox\":[%u,%u,%u,%u]}\n",
            pass ? "true" : "false",
-           (unsigned long long)diff_px, (unsigned long long)total, pct,
+           (unsigned long long)diff_px, (unsigned long long)diff_px, max_delta,
+           (unsigned long long)total, pct,
            diff_px ? min_x : 0u, diff_px ? min_y : 0u,
            diff_px ? (max_x - min_x + 1u) : 0u, diff_px ? (max_y - min_y + 1u) : 0u);
     return pass ? 0 : 1;
@@ -512,8 +530,12 @@ static int run_roundtrip_theme(const char *sock) {
     free(resp); resp = NULL;
 
     double rt_pct = 100.0, dl_pct = 0.0;
-    if (ok && png_compute_diff(p_d1, p_d2, &rt_pct) && png_compute_diff(p_d1, p_lt, &dl_pct)) {
-        ok = (rt_pct <= 0.0001) && (dl_pct >= 5.0);
+    uint64_t rt_diff_px = 0u;
+    int rt_max_delta = 0;
+    if (ok &&
+        png_compute_diff(p_d1, p_d2, &rt_pct, &rt_diff_px, &rt_max_delta) &&
+        png_compute_diff(p_d1, p_lt, &dl_pct, NULL, NULL)) {
+        ok = (rt_diff_px == 0u && rt_max_delta == 0) && (dl_pct >= 5.0);
     } else {
         ok = false;
     }
@@ -522,8 +544,8 @@ static int run_roundtrip_theme(const char *sock) {
     unlink(p_lt);
     unlink(p_d2);
 
-    printf("{\"ok\":%s,\"roundtrip_pct\":%.4f,\"dark_light_pct\":%.4f}\n",
-           ok ? "true" : "false", rt_pct, dl_pct);
+    printf("{\"ok\":%s,\"roundtrip_pct\":%.4f,\"diff_pixels\":%llu,\"max_channel_delta\":%d,\"dark_light_pct\":%.4f}\n",
+           ok ? "true" : "false", rt_pct, (unsigned long long)rt_diff_px, rt_max_delta, dl_pct);
     return ok ? 0 : 1;
 }
 
@@ -776,13 +798,15 @@ static int run_assert_pixel_changed(const char *args) {
         }
     }
     double pct = 0.0;
-    if (!png_compute_diff(pa, pb, &pct)) {
+    uint64_t diff_px = 0u;
+    int max_delta = 0;
+    if (!png_compute_diff(pa, pb, &pct, &diff_px, &max_delta)) {
         printf("{\"ok\":false,\"assert\":\"pixel-changed\",\"error\":\"failed to load/compare pngs\"}\n");
         return 1;
     }
     bool ok = (pct >= min_pct);
-    printf("{\"ok\":%s,\"assert\":\"pixel-changed\",\"diff_pct\":%.4f,\"min_pct\":%.4f}\n",
-           ok ? "true" : "false", pct, min_pct);
+    printf("{\"ok\":%s,\"assert\":\"pixel-changed\",\"diff_pct\":%.4f,\"diff_pixels\":%llu,\"max_channel_delta\":%d,\"min_pct\":%.4f}\n",
+           ok ? "true" : "false", pct, (unsigned long long)diff_px, max_delta, min_pct);
     return ok ? 0 : 1;
 }
 

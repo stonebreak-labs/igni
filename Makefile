@@ -860,7 +860,7 @@ check-explore-sysmon: $(IGNI_BIN) $(SYSMON_APP_BIN)
 	./$(IGNI_BIN) audit --bin ./$(SYSMON_APP_BIN) --paused --explore --json
 
 check-explore-site: $(IGNI_BIN) $(SITE_APP_BIN)
-	./$(IGNI_BIN) audit --bin ./$(SITE_APP_BIN) --explore --routes "/,#/manifesto,#/components,#/components/buttons,#/components/selection,#/components/layout-nav,#/components/data-views,#/components/overlays-nav,#/examples,#/examples/topology,#/examples/music-player,#/docs,#/benchmarks,#/studio" --json
+	./$(IGNI_BIN) audit --bin ./$(SITE_APP_BIN) --explore --routes "/,#/manifesto,#/components,#/components/buttons,#/components/selection,#/components/sliders,#/components/text-inputs,#/components/layout-nav,#/components/data-views,#/components/overlays-nav,#/components/shader-canvas,#/examples,#/examples/topology,#/examples/music-player,#/docs,#/benchmarks,#/studio" --json
 
 check-explore: check-explore-hello check-explore-notes check-explore-sysmon check-explore-site
 

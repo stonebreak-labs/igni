@@ -198,7 +198,8 @@ static bool find_rust_lld(char *out, size_t cap) {
     return false;
 }
 
-static void run_toolchain_checks(void) {
+static void run_toolchain_checks(bool skip_native_deps) {
+    bool native_req = !skip_native_deps;
     char p[256] = "";
     bool ok;
     ok = find_in_path("gcc", p, sizeof(p));
@@ -211,10 +212,10 @@ static void run_toolchain_checks(void) {
     add_check("musl-gcc", ok, false, ok ? p : "not found (optional static unity build)");
     p[0] = '\0';
     ok = find_in_path("glslc", p, sizeof(p));
-    add_check("glslc", ok, true, ok ? p : "not found");
+    add_check("glslc", ok, native_req, ok ? p : (native_req ? "not found" : "not found (skipped in CI/headless mode)"));
     p[0] = '\0';
     ok = find_in_path("wayland-scanner", p, sizeof(p));
-    add_check("wayland-scanner", ok, true, ok ? p : "not found");
+    add_check("wayland-scanner", ok, native_req, ok ? p : (native_req ? "not found" : "not found (skipped in CI/headless mode)"));
 
     p[0] = '\0';
     bool has_wasm_ld = find_in_path("wasm-ld", p, sizeof(p)) || find_rust_lld(p, sizeof(p));
@@ -232,7 +233,8 @@ static void run_toolchain_checks(void) {
         while (vl > 0u && (ver[vl - 1u] == '\n' || ver[vl - 1u] == '\r')) ver[--vl] = '\0';
         char cname[64];
         snprintf(cname, sizeof(cname), "pkg:%s", k_pkgs[i]);
-        add_check(cname, rc == 0, true, rc == 0 ? ver : "missing pkg-config package");
+        add_check(cname, rc == 0, native_req,
+                  rc == 0 ? ver : (native_req ? "missing pkg-config package" : "missing (skipped in CI/headless mode)"));
     }
 
     const char *wl_dpy = getenv("WAYLAND_DISPLAY");
@@ -241,7 +243,7 @@ static void run_toolchain_checks(void) {
 
     char vk_det[256] = "";
     bool vk_ok = has_vulkan_icd(vk_det, sizeof(vk_det));
-    add_check("vulkan-icd", vk_ok, true, vk_det);
+    add_check("vulkan-icd", vk_ok, native_req, vk_det);
 }
 
 /* ==================== Drift & Retired-Symbol Auditor ==================== */
@@ -467,6 +469,45 @@ static void run_drift_checks(const char *root) {
         free(schema_txt);
     }
 
+    /* Scan flagship site views for stale hardcoded benchmark numbers or retired claims */
+    static const char *const k_site_views[] = {
+        "examples/flagship_site/site_view_home.h",
+        "examples/flagship_site/site_view_manifesto.h",
+        "examples/flagship_site/site_view_benchmarks.h"
+    };
+    static const char *const k_stale_claims[] = {
+        "41,776",
+        "~41.8k",
+        "304 KB native Linux",
+        "10 C11 CLIs",
+        "10 compiled command-line tools",
+        "readable in an afternoon",
+        "read and audit in an afternoon",
+        "automatic WCAG",
+        "\"Layout passes: 0\""
+    };
+    for (size_t si = 0u; si < sizeof(k_site_views) / sizeof(k_site_views[0]); si++) {
+        char spath[512];
+        snprintf(spath, sizeof(spath), "%s/%s", root, k_site_views[si]);
+        FILE *sfp = fopen(spath, "r");
+        if (!sfp) continue;
+        char sline[4096];
+        int slno = 0;
+        while (fgets(sline, (int)sizeof(sline), sfp)) {
+            slno++;
+            for (size_t ci = 0u; ci < sizeof(k_stale_claims) / sizeof(k_stale_claims[0]); ci++) {
+                if (strstr(sline, k_stale_claims[ci]) != NULL) {
+                    char msg[256];
+                    snprintf(msg, sizeof(msg),
+                             "Stale hardcoded stat/claim '%s' (wire to site_benchmarks_data.h or honest wording)",
+                             k_stale_claims[ci]);
+                    add_drift(spath, slno, "STALE_SITE_STAT", msg);
+                }
+            }
+        }
+        fclose(sfp);
+    }
+
     free(core_hdrs);
 }
 
@@ -474,23 +515,27 @@ int igni_cmd_doctor(int argc, char **argv) {
     g_check_count = 0;
     g_drift_count = 0;
     bool check_drift = false;
+    bool skip_native_deps = false;
     bool json = false;
     const char *root = ".";
 
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--check-drift") == 0) {
             check_drift = true;
+        } else if (strcmp(argv[i], "--skip-native-deps") == 0 ||
+                   strcmp(argv[i], "--ci-skip-gpu") == 0) {
+            skip_native_deps = true;
         } else if (strcmp(argv[i], "--json") == 0) {
             json = true;
         } else if (strcmp(argv[i], "--root") == 0 && i + 1 < argc) {
             root = argv[++i];
         } else if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0) {
-            printf("Usage: igni doctor [--check-drift] [--json] [--root <dir>]\n");
+            printf("Usage: igni doctor [--check-drift] [--skip-native-deps|--ci-skip-gpu] [--json] [--root <dir>]\n");
             return 0;
         }
     }
 
-    run_toolchain_checks();
+    run_toolchain_checks(skip_native_deps);
     if (check_drift) run_drift_checks(root);
 
     bool req_ok = true;

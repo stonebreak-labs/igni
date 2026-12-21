@@ -122,6 +122,8 @@ typedef struct {
     int              issue_count;
     bool             roundtrip_ok;
     double           roundtrip_pct;
+    uint64_t         roundtrip_diff_pixels;
+    int              roundtrip_max_delta;
     double           dark_light_pct;
     bool             flicker_ok;
     int              flicker_frames;
@@ -245,7 +247,8 @@ static bool png_load_rgba(const char *path, audit_img_t *out) {
 #endif
 }
 
-static bool png_diff_pct(const char *pa, const char *pb, double *out_pct) {
+static bool png_diff_exact(const char *pa, const char *pb, double *out_pct,
+                           uint64_t *out_diff_pixels, int *out_max_delta) {
     audit_img_t a, b;
     if (!png_load_rgba(pa, &a) || !png_load_rgba(pb, &b)) {
         free(a.rgba); free(b.rgba);
@@ -257,17 +260,25 @@ static bool png_diff_pct(const char *pa, const char *pb, double *out_pct) {
     }
     uint64_t total = (uint64_t)a.w * (uint64_t)a.h;
     uint64_t diff = 0u;
+    int max_delta = 0;
     for (uint64_t i = 0u; i < total; i++) {
         size_t o = (size_t)i * 4u;
         int dr = abs((int)a.rgba[o + 0] - (int)b.rgba[o + 0]);
         int dg = abs((int)a.rgba[o + 1] - (int)b.rgba[o + 1]);
         int db = abs((int)a.rgba[o + 2] - (int)b.rgba[o + 2]);
         int da = abs((int)a.rgba[o + 3] - (int)b.rgba[o + 3]);
-        if (dr > 3 || dg > 3 || db > 3 || da > 3) diff++;
+        int m = dr;
+        if (dg > m) m = dg;
+        if (db > m) m = db;
+        if (da > m) m = da;
+        if (m > max_delta) max_delta = m;
+        if (m != 0) diff++;
     }
     free(a.rgba);
     free(b.rgba);
-    *out_pct = ((double)diff * 100.0) / (double)total;
+    if (out_pct)         *out_pct         = ((double)diff * 100.0) / (double)total;
+    if (out_diff_pixels) *out_diff_pixels = diff;
+    if (out_max_delta)   *out_max_delta   = max_delta;
     return true;
 }
 
@@ -778,6 +789,10 @@ static void restore_clean_route(const char *sock, const char *init_route, bool i
     for (int e = 0; e < 3; e++) {
         focus_snap_t f;
         if (!query_focus(sock, &f) || f.focus_trap_root == 0u) break;
+        (void)ctl_send(sock, "key Escape", resp, sizeof(resp));
+    }
+    /* Dismiss active Element Inspector (global pointer-intercept mode with no focus_trap_root) */
+    if (ctl_send(sock, "inspect", resp, sizeof(resp)) && strstr(resp, "\"enabled\":true") != NULL) {
         (void)ctl_send(sock, "key Escape", resp, sizeof(resp));
     }
     if (has_routing && init_route && init_route[0]) {
@@ -1544,7 +1559,15 @@ static void explore_run_phases(const char *sock, const char *sdir, const char *s
                              str_icontains(L->label, "dark") ||
                              str_icontains(L->label, "light") ||
                              str_icontains(L->label, "preset");
-            if (!same_route || theme_btn || f0.focus_trap_root != 0u) {
+            bool mode_overlay = str_icontains(L->label, "inspector") ||
+                                str_icontains(L->label, "hints");
+            if (mode_overlay) {
+                /* Dismiss global pointer/key-intercepting mode overlays (Inspector / Vimium Hints)
+                 * after their live-state audit completed so subsequent controls aren't intercepted. */
+                char eresp[256];
+                (void)ctl_send(sock, "key Escape", eresp, sizeof(eresp));
+            }
+            if (!same_route || theme_btn || mode_overlay || f0.focus_trap_root != 0u) {
                 need_restore = true;
                 locator_list_free(&after_locs);
             } else {
@@ -1843,9 +1866,10 @@ static void audit_route_on_warm(warm_app_t *app, const audit_cfg_t *cfg,
     free(b_t1); free(b_s1); free(b_t2); free(b_s2); free(b_t3); free(b_s3);
 
     if (rt_cmds &&
-        png_diff_pct(p_d1, p_d2, &res->roundtrip_pct) &&
-        png_diff_pct(p_d1, p_lt, &res->dark_light_pct)) {
-        res->roundtrip_ok = (res->roundtrip_pct <= 0.0001) && (res->dark_light_pct >= 5.0);
+        png_diff_exact(p_d1, p_d2, &res->roundtrip_pct, &res->roundtrip_diff_pixels, &res->roundtrip_max_delta) &&
+        png_diff_exact(p_d1, p_lt, &res->dark_light_pct, NULL, NULL)) {
+        res->roundtrip_ok = (res->roundtrip_diff_pixels == 0u && res->roundtrip_max_delta == 0) &&
+                            (res->dark_light_pct >= 5.0);
     } else {
         res->roundtrip_ok = false;
         if (!res->error[0]) snprintf(res->error, sizeof(res->error), "theme roundtrip screenshot/diff failed");
@@ -2233,6 +2257,7 @@ int igni_cmd_audit(int argc, char **argv) {
     int    total_controls = 0;
     int    total_overlays = 0;
     double max_rt_pct     = 0.0;
+    int    max_rt_delta   = 0;
 
     for (int i = 0; i < nroutes; i++) {
         if (!results[i].ok) all_ok = false;
@@ -2242,6 +2267,7 @@ int igni_cmd_audit(int argc, char **argv) {
         total_controls += results[i].controls_tested;
         total_overlays += results[i].overlays_tested;
         if (results[i].roundtrip_pct > max_rt_pct) max_rt_pct = results[i].roundtrip_pct;
+        if (results[i].roundtrip_max_delta > max_rt_delta) max_rt_delta = results[i].roundtrip_max_delta;
     }
 
     if (json) {
@@ -2249,9 +2275,9 @@ int igni_cmd_audit(int argc, char **argv) {
         json_str(bin_path);
         printf(",\"size\":"); json_str(size_str);
         printf(",\"explore\":%s,\"routes_checked\":%d,\"total_issues\":%d,"
-               "\"max_roundtrip_pct\":%.4f,\"flicker_frames\":%d",
+               "\"max_roundtrip_pct\":%.4f,\"max_channel_delta\":%d,\"flicker_frames\":%d",
                explore_mode ? "true" : "false",
-               nroutes, total_issues, max_rt_pct, total_flicker);
+               nroutes, total_issues, max_rt_pct, max_rt_delta, total_flicker);
         if (explore_mode) {
             printf(",\"controls_tested\":%d,\"overlays_tested\":%d,\"defect_count\":%d",
                    total_controls, total_overlays, total_defects);
@@ -2261,12 +2287,15 @@ int igni_cmd_audit(int argc, char **argv) {
             if (i > 0) putchar(',');
             printf("{\"route\":"); json_str(results[i].route);
             printf(",\"ok\":%s,\"audit_ok\":%s,\"issues\":%d,\"roundtrip_ok\":%s,"
-                   "\"roundtrip_pct\":%.4f,\"dark_light_pct\":%.2f,\"flicker_ok\":%s,\"flicker_frames\":%d",
+                   "\"roundtrip_pct\":%.4f,\"diff_pixels\":%llu,\"max_channel_delta\":%d,"
+                   "\"dark_light_pct\":%.2f,\"flicker_ok\":%s,\"flicker_frames\":%d",
                    results[i].ok ? "true" : "false",
                    results[i].audit_ok ? "true" : "false",
                    results[i].issue_count,
                    results[i].roundtrip_ok ? "true" : "false",
                    results[i].roundtrip_pct,
+                   (unsigned long long)results[i].roundtrip_diff_pixels,
+                   results[i].roundtrip_max_delta,
                    results[i].dark_light_pct,
                    results[i].flicker_ok ? "true" : "false",
                    results[i].flicker_frames);
@@ -2309,10 +2338,11 @@ int igni_cmd_audit(int argc, char **argv) {
     } else {
         for (int i = 0; i < nroutes; i++) {
             if (explore_mode) {
-                printf("  [%s] route=%-24s issues=%d roundtrip=%.4f%% flicker=%d tab=%d ctrls=%d ovl=%d defects=%d%s%s\n",
+                printf("  [%s] route=%-24s issues=%d roundtrip=%.4f%% (max_delta=%d) flicker=%d tab=%d ctrls=%d ovl=%d defects=%d%s%s\n",
                        results[i].ok ? "PASS" : "FAIL",
                        results[i].route, results[i].issue_count,
-                       results[i].roundtrip_pct, results[i].flicker_frames,
+                       results[i].roundtrip_pct, results[i].roundtrip_max_delta,
+                       results[i].flicker_frames,
                        results[i].tab_visited, results[i].controls_tested,
                        results[i].overlays_tested, results[i].defect_count,
                        results[i].error[0] ? " err=" : "",
@@ -2324,23 +2354,24 @@ int igni_cmd_audit(int argc, char **argv) {
                            d->screenshot[0] ? " -> " : "", d->screenshot);
                 }
             } else {
-                printf("  [%s] route=%-18s issues=%d roundtrip=%.4f%% (D<->L=%.1f%%) flicker=%d%s%s\n",
+                printf("  [%s] route=%-18s issues=%d roundtrip=%.4f%% (max_delta=%d, D<->L=%.1f%%) flicker=%d%s%s\n",
                        results[i].ok ? "PASS" : "FAIL",
                        results[i].route, results[i].issue_count,
-                       results[i].roundtrip_pct, results[i].dark_light_pct,
+                       results[i].roundtrip_pct, results[i].roundtrip_max_delta,
+                       results[i].dark_light_pct,
                        results[i].flicker_frames,
                        results[i].error[0] ? " err=" : "",
                        results[i].error);
             }
         }
         if (explore_mode) {
-            printf("igni audit --explore: %s (%d route%s, controls=%d, overlays=%d, defects=%d, max_roundtrip=%.4f%%, flicker=%d)\n",
+            printf("igni audit --explore: %s (%d route%s, controls=%d, overlays=%d, defects=%d, max_roundtrip=%.4f%%, max_delta=%d, flicker=%d)\n",
                    all_ok ? "PASS" : "FAIL", nroutes, nroutes == 1 ? "" : "s",
-                   total_controls, total_overlays, total_defects, max_rt_pct, total_flicker);
+                   total_controls, total_overlays, total_defects, max_rt_pct, max_rt_delta, total_flicker);
         } else {
-            printf("igni audit: %s (%d route%s, issues=%d, max_roundtrip=%.4f%%, flicker=%d)\n",
+            printf("igni audit: %s (%d route%s, issues=%d, max_roundtrip=%.4f%%, max_delta=%d, flicker=%d)\n",
                    all_ok ? "PASS" : "FAIL", nroutes, nroutes == 1 ? "" : "s",
-                   total_issues, max_rt_pct, total_flicker);
+                   total_issues, max_rt_pct, max_rt_delta, total_flicker);
         }
     }
 
