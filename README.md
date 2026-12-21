@@ -71,7 +71,7 @@ make -j all examples
 ### Use `libigniteui` in Your Own C Project
 
 ```bash
-# 1. Install headers, libigniteui.a, igniteui.pc, `igni`, and bundled skills
+# 1. Install headers, libigniteui.a, igniteui.pc, igni, and bundled skills
 make install PREFIX="$HOME/.local"
 
 # 2. Scaffold a standalone pure-C11 app (hello, dashboard, or editor)

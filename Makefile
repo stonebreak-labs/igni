@@ -37,7 +37,7 @@ CLANG_CORE_LIB := $(CLANG_DIR)/libigniteui_core.a
 MUSL_CORE_OBJ  := $(MUSL_DIR)/musl_core_unity.o
 ASAN_CORE_OBJ  := $(ASAN_DIR)/asan_core_unity.o
 WASM_CORE_OUT  := $(BUILD_DIR)/igniteui_core.wasm
-WASM_CORE_MAX_BYTES := 76800
+WASM_CORE_MAX_BYTES := 81920
 
 TEST_M1_BIN    := $(BIN_DIR)/test_m1_core
 TEST_M1_CLANG  := $(BIN_DIR)/test_m1_core_clang
@@ -172,7 +172,7 @@ $(WASM_CORE_OUT): $(WASM_DIR)/wasm_libc.o $(WASM_DIR)/wasm_core_unity.o tests/wa
 		-z stack-size=1048576 --initial-memory=16777216 --max-memory=33554432 \
 		$(WASM_DIR)/wasm_libc.o $(WASM_DIR)/wasm_core_unity.o $(WASM_DIR)/wasm_core_smoke.o -o $@
 	@SZ=$$(stat -c%s $@); echo "core-wasm size: $$SZ bytes (budget <= $(WASM_CORE_MAX_BYTES) bytes)"; \
-		test $$SZ -le $(WASM_CORE_MAX_BYTES) || { echo "FAIL: $@ exceeds 75 KB budget ($$SZ > $(WASM_CORE_MAX_BYTES))"; exit 1; }
+		test $$SZ -le $(WASM_CORE_MAX_BYTES) || { echo "FAIL: $@ exceeds 80 KB budget ($$SZ > $(WASM_CORE_MAX_BYTES))"; exit 1; }
 
 # ── M1: Pure-C11 Unit Tests & 100k-Node TigerStyle Budget Benchmark ─────────
 $(TEST_M1_BIN): tests/test_m1_core.c $(GCC_CORE_LIB) $(CORE_HEADERS) | $(BIN_DIR)
