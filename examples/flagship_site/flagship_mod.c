@@ -2,7 +2,7 @@
  * Ignite UI v0.1.0 — Hot-Reloadable Flagship Website Workbench Module (.so)
  *
  * Run live with human + agent collaboration:
- *   ./bin/ignite-ui-workbench --module build/flagship_site_mod.so \
+ *   ./bin/igni workbench --module build/flagship_site_mod.so \
  *       --watch examples/flagship_site/site_view_home.h \
  *       --build-cmd "make flagship-mod" \
  *       --ctl-sock /tmp/ignite-live.sock --size 1440x900

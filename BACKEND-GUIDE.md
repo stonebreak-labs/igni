@@ -108,7 +108,7 @@ When `frame_cbs` is true on a live window, arm compositor vblank pacing (`wl_sur
 
 ## 4. Reference Implementations & Agent CLI Contract
 
-Every desktop backend should wire the standard agent-native CLI flags (`--size WxH`, `--font-size N`, `--theme dark|light`, `--dpi S`, `--route HASH`, `--headless`, `--audit-json`, `--dump-tree`, `--trace-json`, `--render-png PATH`, `--ctl-sock PATH`) so `ignite-ui-verify`, `ignite-ui-audit`, and `ignite-ui-ctl` work out of the box on every app.
+Every desktop backend should wire the standard agent-native CLI flags (`--size WxH`, `--font-size N`, `--theme dark|light`, `--dpi S`, `--route HASH`, `--headless`, `--audit-json`, `--dump-tree`, `--trace-json`, `--render-png PATH`, `--ctl-sock PATH`) so `igni verify`, `igni audit`, and `igni ctl` work out of the box on every app.
 
 - **Native Linux Wayland + Vulkan:** `src/backends/wayland/iui_wayland.c`, `src/backends/vulkan/iui_vk.c`, `src/backends/vulkan/iui_text_atlas.c`
 - **Freestanding WASM + WebGPU/WebGL2:** `src/backends/wasm/iui_wasm.c`, `src/backends/wasm/wasm_libc.c`, `site/ignite_host.js`

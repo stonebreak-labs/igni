@@ -2807,7 +2807,7 @@ int iui_wl_app_run(const iui_wl_app_desc_t *desc, int argc, char **argv) {
                "  --dump-tree        Dump accessibility tree JSON\n"
                "  --trace-json       Dump causal signal/layout trace JSON\n"
                "  --render-png PATH  Render frame to PNG\n"
-               "  --ctl-sock PATH    Listen for ignite-ui-ctl automation\n"
+               "  --ctl-sock PATH    Listen for `igni ctl` automation\n"
 #endif
                "  -h, --help         Show this help and exit\n",
                prog, (double)cli.width, (double)cli.height);

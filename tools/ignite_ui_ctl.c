@@ -1,4 +1,5 @@
 #define _GNU_SOURCE
+#include "igni_cmds.h"
 #include <ctype.h>
 #include <errno.h>
 #include <math.h>
@@ -21,7 +22,7 @@
 #include <unistd.h>
 
 /*
- * bin/ignite-ui-ctl — Playwright-Grade Pure-C11 Live Driver, Runner, Assertions & Pixel-Diff CLI
+ * igni ctl — Playwright-Grade Pure-C11 Live Driver, Runner, Assertions & Pixel-Diff CLI
  *
  * Zero Python, zero /bin/sh — direct POSIX fork/execvp + PR_SET_PDEATHSIG(SIGKILL) + libpng.
  */
@@ -159,7 +160,7 @@ static bool png_compute_diff(const char *pa, const char *pb, double *out_pct) {
 
 static int cmd_diff(int argc, char **argv) {
     if (argc < 2) {
-        fprintf(stderr, "Usage: ignite-ui-ctl diff <a.png> <b.png> [--min-pct F] [--max-pct F] [--out diff.png]\n");
+        fprintf(stderr, "Usage: igni ctl diff <a.png> <b.png> [--min-pct F] [--max-pct F] [--out diff.png]\n");
         return 2;
     }
     const char *pa = argv[0];
@@ -238,7 +239,7 @@ static int cmd_diff(int argc, char **argv) {
 
 static int cmd_filmstrip(int argc, char **argv) {
     if (argc < 2) {
-        fprintf(stderr, "Usage: ignite-ui-ctl filmstrip <out.png> <f1.png> [f2.png ...]\n");
+        fprintf(stderr, "Usage: igni ctl filmstrip <out.png> <f1.png> [f2.png ...]\n");
         return 2;
     }
     const char *out_path = argv[0];
@@ -1150,6 +1151,7 @@ static int run_cmd_string(const char *sock, const char *cmd_str, int *out_steps,
 
 static int cmd_run(int argc, char **argv) {
     const char *bin = NULL;
+    const char *subcmd = NULL;
     const char *size_str = NULL;
     const char *route_str = NULL;
     const char *theme_str = NULL;
@@ -1162,6 +1164,7 @@ static int cmd_run(int argc, char **argv) {
 
     for (int i = 0; i < argc; i++) {
         if (strcmp(argv[i], "--bin") == 0 && i + 1 < argc) bin = argv[++i];
+        else if (strcmp(argv[i], "--subcmd") == 0 && i + 1 < argc) subcmd = argv[++i];
         else if (strcmp(argv[i], "--size") == 0 && i + 1 < argc) size_str = argv[++i];
         else if (strcmp(argv[i], "--route") == 0 && i + 1 < argc) route_str = argv[++i];
         else if (strcmp(argv[i], "--theme") == 0 && i + 1 < argc) theme_str = argv[++i];
@@ -1179,7 +1182,7 @@ static int cmd_run(int argc, char **argv) {
     }
 
     if (!bin || !bin[0]) {
-        fprintf(stderr, "Usage: ignite-ui-ctl run --bin ./bin/app [--size 1280x760] [--route '#/home'] "
+        fprintf(stderr, "Usage: igni ctl run --bin ./bin/app [--subcmd <cmd>] [--size 1280x760] [--route '#/home'] "
                         "[--theme dark|light] [--font-px 16] [--cmd \"cmd1; cmd2\"] [--batch script.ctl|-]\n");
         return 2;
     }
@@ -1190,7 +1193,14 @@ static int cmd_run(int argc, char **argv) {
 
     char *cargv[128];
     int ca = 0;
+    int extra_start = 0;
     cargv[ca++] = (char *)bin;
+    if (subcmd && subcmd[0]) {
+        cargv[ca++] = (char *)subcmd;
+    } else if (extra_count > 0 && extra_args[0][0] != '-') {
+        cargv[ca++] = (char *)extra_args[0];
+        extra_start = 1;
+    }
     cargv[ca++] = "--headless";
     cargv[ca++] = "--ctl-sock";
     cargv[ca++] = sock;
@@ -1198,7 +1208,7 @@ static int cmd_run(int argc, char **argv) {
     if (route_str && route_str[0]){ cargv[ca++] = "--route";     cargv[ca++] = (char *)route_str; }
     if (theme_str && theme_str[0]){ cargv[ca++] = "--theme";     cargv[ca++] = (char *)theme_str; }
     if (font_px && font_px[0])    { cargv[ca++] = "--font-size"; cargv[ca++] = (char *)font_px; }
-    for (int i = 0; i < extra_count && ca < 126; i++) cargv[ca++] = (char *)extra_args[i];
+    for (int i = extra_start; i < extra_count && ca < 126; i++) cargv[ca++] = (char *)extra_args[i];
     cargv[ca] = NULL;
 
     pid_t pid = fork();
@@ -1278,12 +1288,12 @@ static int cmd_run(int argc, char **argv) {
 
 static void print_help(void) {
     printf(
-        "ignite-ui-ctl — Playwright-Grade Pure-C11 Live Driver, Runner & Visual Verifier\n\n"
+        "igni ctl — Playwright-Grade Pure-C11 Live Driver, Runner & Visual Verifier\n\n"
         "SESSION & ONE-COMMAND HEADLESS RUNNER:\n"
-        "  ignite-ui-ctl run --bin <app> [--size WxH] [--route HASH] [--theme dark|light]\n"
-        "                    [--font-px N] [--cmd \"cmd1; cmd2; ...\"] [--batch file.ctl|-]\n"
-        "  ignite-ui-ctl --sock <path> <command> [args...]   (or env IGNITE_UI_CTL_SOCK)\n"
-        "  ignite-ui-ctl --sock <path> batch <file.ctl|->\n"
+        "  igni ctl run --bin <app> [--subcmd <cmd>] [--size WxH] [--route HASH] [--theme dark|light]\n"
+        "               [--font-px N] [--cmd \"cmd1; cmd2; ...\"] [--batch file.ctl|-]\n"
+        "  igni ctl --sock <path> <command> [args...]   (or env IGNITE_UI_CTL_SOCK)\n"
+        "  igni ctl --sock <path> batch <file.ctl|->\n"
         "  ping | state | route [hash] | resize <w> <h> | theme <dark|light|toggle|preset 0..3>\n"
         "  font <px> | wait <ms> [step_ms] (alias: tick) | quit\n\n"
         "DISCOVERY & LIVE PERCEPTION:\n"
@@ -1307,8 +1317,8 @@ static void print_help(void) {
         "  screenshot <out.png> | screenshot-node [--exact] <label> <out.png> [pad_px]\n"
         "  screenshot-page <prefix> [max_folds] | screenshot-full <out.png> [--keep-folds] [--max-folds N]\n"
         "  frame-hash\n"
-        "  ignite-ui-ctl diff <a.png> <b.png> [--min-pct F] [--max-pct F] [--out diff.png]\n"
-        "  ignite-ui-ctl filmstrip <out.png> <f1.png> [f2.png ...]\n\n"
+        "  igni ctl diff <a.png> <b.png> [--min-pct F] [--max-pct F] [--out diff.png]\n"
+        "  igni ctl filmstrip <out.png> <f1.png> [f2.png ...]\n\n"
         "PLAYWRIGHT-STYLE ASSERTIONS (STANDALONE, IN BATCH, OR IN RUN):\n"
         "  assert-visible [--exact] <label> | assert-not-visible [--exact] <label>\n"
         "  assert-cursor [--exact] <label> <default|pointer|text|ew-resize|ns-resize|grab|grabbing|not-allowed>\n"
@@ -1317,7 +1327,7 @@ static void print_help(void) {
         "  assert-audit (fatal) | check-flicker [N] | roundtrip-theme | assert-zero-layout <cmd...>\n\n"
         "LIVE HOT-RELOAD WORKBENCH COLLABORATION:\n"
         "  workbench-status   Report loaded .so module, reload count, timing & build errors\n"
-        "  reload             Trigger immediate rebuild & hot-reload in ignite-ui-workbench\n"
+        "  reload             Trigger immediate rebuild & hot-reload in `igni workbench`\n"
     );
 }
 
@@ -1330,7 +1340,7 @@ static bool cmd_needs_arg_quoting(const char *cmd) {
            strcmp(cmd, "assert-pixel-changed") == 0;
 }
 
-int main(int argc, char **argv) {
+int igni_cmd_ctl(int argc, char **argv) {
     if (argc < 2 || strcmp(argv[1], "-h") == 0 || strcmp(argv[1], "--help") == 0) {
         print_help();
         return (argc < 2) ? 2 : 0;
@@ -1357,13 +1367,13 @@ int main(int argc, char **argv) {
     }
 
     if (!sock || !sock[0] || argi >= argc) {
-        fprintf(stderr, "Missing --sock <path> or command (run `ignite-ui-ctl --help`)\n");
+        fprintf(stderr, "Missing --sock <path> or command (run `igni ctl --help`)\n");
         return 2;
     }
 
     if (strcmp(argv[argi], "batch") == 0) {
         if (argi + 1 >= argc) {
-            fprintf(stderr, "ignite-ui-ctl batch: missing <file.ctl|->\n");
+            fprintf(stderr, "igni ctl batch: missing <file.ctl|->\n");
             return 2;
         }
         return run_batch(sock, argv[argi + 1]);

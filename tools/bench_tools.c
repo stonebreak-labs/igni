@@ -104,7 +104,7 @@ static bool sock_ping(const char *sock) {
 }
 
 static bench_row_t measure_ctl_roundtrip(double budget_ms) {
-    bench_row_t r = { "ignite-ui-ctl (ping+state)", 0.0, budget_ms, 1, false };
+    bench_row_t r = { "igni ctl (ping+state)", 0.0, budget_ms, 1, false };
     char sock[96];
     snprintf(sock, sizeof(sock), "/tmp/m12c_bench_ctl_%d.sock", (int)getpid());
     unlink(sock);
@@ -136,7 +136,7 @@ static bench_row_t measure_ctl_roundtrip(double budget_ms) {
     }
 
     if (ready) {
-        char *av_state[] = { "./bin/ignite-ui-ctl", "--sock", sock, "state", NULL };
+        char *av_state[] = { "./bin/igni", "ctl", "--sock", sock, "state", NULL };
         double t0 = now_ms();
         int rc = run_silent(av_state);
         r.elapsed_ms = now_ms() - t0;
@@ -144,7 +144,7 @@ static bench_row_t measure_ctl_roundtrip(double budget_ms) {
         r.ok = (rc == 0) && (r.elapsed_ms <= budget_ms);
     }
 
-    char *av_quit[] = { "./bin/ignite-ui-ctl", "--sock", sock, "quit", NULL };
+    char *av_quit[] = { "./bin/igni", "ctl", "--sock", sock, "quit", NULL };
     (void)run_silent(av_quit);
     for (int i = 0; i < 50; i++) {
         int st = 0;
@@ -166,7 +166,7 @@ int main(int argc, char **argv) {
     }
 
     char *lint_argv[] = {
-        "./bin/ignite-ui-lint",
+        "./bin/igni", "lint",
         "include/igniteui/igniteui.h",
         "include/igniteui/core/iui_types.h", "include/igniteui/core/iui_theme.h",
         "include/igniteui/core/iui_scene.h", "include/igniteui/core/iui_signal.h",
@@ -188,11 +188,11 @@ int main(int argc, char **argv) {
         "examples/flagship_site/main.c", "examples/flagship_site/site_scene.h",
         NULL
     };
-    char *schema_argv[] = { "./bin/ignite-ui-schema", "--compact", NULL };
-    char *doc_argv[]    = { "./bin/ignite-ui-doc", "list", "--json", NULL };
-    char *doctor_argv[] = { "./bin/ignite-ui-doctor", "--check-drift", NULL };
+    char *schema_argv[] = { "./bin/igni", "schema", "--compact", NULL };
+    char *doc_argv[]    = { "./bin/igni", "doc", "list", "--json", NULL };
+    char *doctor_argv[] = { "./bin/igni", "doctor", "--check-drift", NULL };
     char *v20_argv[] = {
-        "./bin/ignite-ui-verify", "--bin", "./bin/ignite-ui-site",
+        "./bin/igni", "verify", "--bin", "./bin/ignite-ui-site",
         "--view", "home:", "--view", "components:--route #/components",
         "--view", "examples:--route #/examples",
         "--view", "docs:--route #/docs", "--view", "studio:--route #/studio",
@@ -200,17 +200,17 @@ int main(int argc, char **argv) {
         NULL
     };
     char *v30_argv[] = {
-        "./bin/ignite-ui-verify", "--bin", "./bin/ignite-ui-hello",
+        "./bin/igni", "verify", "--bin", "./bin/ignite-ui-hello",
         "--view", "default:",
         "--viewports", "310x620,450x540,760x620,1040x700,1280x760",
         "--fonts", "12,16,20", "--themes", "dark,light",
         NULL
     };
     char *aud_hello_argv[] = {
-        "./bin/ignite-ui-audit", "--bin", "./bin/ignite-ui-hello", "--explore", "--json", NULL
+        "./bin/igni", "audit", "--bin", "./bin/ignite-ui-hello", "--explore", "--json", NULL
     };
     char *aud_site_argv[] = {
-        "./bin/ignite-ui-audit", "--bin", "./bin/ignite-ui-site", "--explore",
+        "./bin/igni", "audit", "--bin", "./bin/ignite-ui-site", "--explore",
         "--routes", "/,#/manifesto,#/components,#/components/buttons,#/components/selection,"
                     "#/components/layout-nav,#/components/data-views,#/components/overlays-nav,"
                     "#/examples,#/examples/topology,#/examples/music-player,#/docs,#/benchmarks,#/studio",
@@ -219,15 +219,15 @@ int main(int argc, char **argv) {
 
     bench_row_t rows[9];
     int n = 0;
-    rows[n++] = measure_cmd("ignite-ui-lint (41 files)",          lint_argv,      50.0);
-    rows[n++] = measure_cmd("ignite-ui-schema --compact",         schema_argv,    50.0);
-    rows[n++] = measure_cmd("ignite-ui-doc list --json",          doc_argv,       50.0);
-    rows[n++] = measure_cmd("ignite-ui-doctor --check-drift",     doctor_argv,   200.0);
+    rows[n++] = measure_cmd("igni lint (41 files)",              lint_argv,      50.0);
+    rows[n++] = measure_cmd("igni schema --compact",             schema_argv,    50.0);
+    rows[n++] = measure_cmd("igni doc list --json",              doc_argv,       50.0);
+    rows[n++] = measure_cmd("igni doctor --check-drift",         doctor_argv,   200.0);
     rows[n++] = measure_ctl_roundtrip(50.0);
-    rows[n++] = measure_cmd("ignite-ui-verify (20-case site)",    v20_argv,     3000.0);
-    rows[n++] = measure_cmd("ignite-ui-verify (30-case hello)",   v30_argv,     3000.0);
-    rows[n++] = measure_cmd("ignite-ui-audit --explore (hello)",  aud_hello_argv, 4000.0);
-    rows[n++] = measure_cmd("ignite-ui-audit --explore (14 rts)", aud_site_argv, 12000.0);
+    rows[n++] = measure_cmd("igni verify (20-case site)",        v20_argv,     3000.0);
+    rows[n++] = measure_cmd("igni verify (30-case hello)",       v30_argv,     3000.0);
+    rows[n++] = measure_cmd("igni audit --explore (hello)",      aud_hello_argv, 4000.0);
+    rows[n++] = measure_cmd("igni audit --explore (14 routes)",  aud_site_argv, 12000.0);
 
     bool all_ok = true;
     for (int i = 0; i < n; i++) {

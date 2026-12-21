@@ -1,15 +1,18 @@
 /*
- * bin/ignite-ui-doctor — Pure-C11 Toolchain Diagnostics & Zero-Drift Auditor
+ * igni doctor — Pure-C11 Toolchain Diagnostics & Zero-Drift Auditor
  *
  * Checks local C11/Wayland/Vulkan/WASM toolchain availability AND (--check-drift)
- * verifies ZERO retired Clay symbols and ZERO header/doc/skill/schema drift across
- * include/igniteui/core headers, skills SKILL.md files, DESIGN-SYSTEM.md, BACKEND-GUIDE.md,
- * and ignite-ui-schema. Zero Python, zero system()/popen().
+ * verifies ZERO retired Clay symbols, ZERO legacy separate-CLI references, and
+ * ZERO header/doc/skill/schema drift across include/igniteui/core headers,
+ * skills SKILL.md files, DESIGN-SYSTEM.md, BACKEND-GUIDE.md, and `igni schema`.
+ * Zero Python, zero system()/popen().
  *
  * Usage:
- *   ignite-ui-doctor [--check-drift] [--json] [--root <dir>]
+ *   igni doctor [--check-drift] [--json] [--root <dir>]
  */
 #define _POSIX_C_SOURCE 200809L
+
+#include "igni_cmds.h"
 
 #include <ctype.h>
 #include <dirent.h>
@@ -293,6 +296,12 @@ static void scan_file_for_retired_clay(const char *path, bool is_core_header) {
         "<sys/", "<linux/", "<wayland", "<vulkan", "<freetype", "<hb.h>", "<png.h>"
     };
 
+    static const char *const k_retired_cli[] = {
+        "ignite-ui-init", "ignite-ui-lint", "ignite-ui-verify", "ignite-ui-audit",
+        "ignite-ui-ctl", "ignite-ui-workbench", "ignite-ui-doc", "ignite-ui-schema",
+        "ignite-ui-doctor", "ignite-ui-learn"
+    };
+
     char line[4096];
     int lno = 0;
     while (fgets(line, (int)sizeof(line), fp)) {
@@ -302,6 +311,15 @@ static void scan_file_for_retired_clay(const char *path, bool is_core_header) {
                 char msg[256];
                 snprintf(msg, sizeof(msg), "Retired legacy Clay/v0.3 symbol '%s' found", k_retired[i]);
                 add_drift(path, lno, "STALE_CLAY_REF", msg);
+            }
+        }
+        if (!is_core_header) {
+            for (size_t i = 0u; i < sizeof(k_retired_cli) / sizeof(k_retired_cli[0]); i++) {
+                if (strstr(line, k_retired_cli[i]) != NULL) {
+                    char msg[256];
+                    snprintf(msg, sizeof(msg), "Retired legacy CLI '%s' found (use `igni <subcmd>`)", k_retired_cli[i]);
+                    add_drift(path, lno, "STALE_CLI_REF", msg);
+                }
             }
         }
         if (is_core_header && strstr(line, "#include") != NULL) {
@@ -400,14 +418,19 @@ static void run_drift_checks(const char *root) {
         }
     }
 
-    /* Verify ignite-ui-schema consistency against v0.1.0 & core headers */
-    char schema_path[512];
-    snprintf(schema_path, sizeof(schema_path), "%s/bin/ignite-ui-schema", root);
+    /* Verify `igni schema` consistency against v0.1.0 & core headers */
+    char igni_path[512];
+    snprintf(igni_path, sizeof(igni_path), "%s/bin/igni", root);
     char *schema_txt = NULL;
-    if (access(schema_path, X_OK) == 0) {
+    if (access(igni_path, X_OK) != 0) {
+        ssize_t n = readlink("/proc/self/exe", igni_path, sizeof(igni_path) - 1u);
+        if (n > 0) igni_path[n] = '\0';
+        else igni_path[0] = '\0';
+    }
+    if (igni_path[0] && access(igni_path, X_OK) == 0) {
         char *buf = (char *)malloc(131072u);
         if (buf) {
-            char *argv[] = { schema_path, NULL };
+            char *argv[] = { igni_path, "schema", NULL };
             if (run_exec_capture(argv, buf, 131072u) == 0) schema_txt = buf;
             else free(buf);
         }
@@ -419,25 +442,26 @@ static void run_drift_checks(const char *root) {
     }
 
     if (!schema_txt) {
-        add_drift("tools/ignite_ui_schema.c", 0, "SCHEMA_MISSING", "Unable to inspect ignite-ui-schema");
+        add_drift("tools/ignite_ui_schema.c", 0, "SCHEMA_MISSING", "Unable to inspect igni schema");
     } else {
         if (strstr(schema_txt, "0.1.0") == NULL) {
-            add_drift("ignite-ui-schema", 0, "VERSION_DRIFT", "ignite-ui-schema version is not 0.1.0");
+            add_drift("igni schema", 0, "VERSION_DRIFT", "igni schema version is not 0.1.0");
         }
         static const char *const k_schema_must_have[] = {
             "iui_scope_alloc", "IUI_REACTIVE_SLOT", "iui_app_run",
             "IUI_CODE_BLOCK", "IUI_SHELL_CMD", "IUI_SPLIT_PANE", "IUI_VLIST",
             "IUI_SHADER_CANVAS", "iui_shader_register", "iui_on_frame",
             "IUI_TEXT_ELLIPSIS", "iui_syntax_register_lang",
-            "ignite-ui-doc", "ignite-ui-doctor", "ignite-ui-init",
-            "ignite-ui-audit", "ignite-ui-learn", "--trace-json",
+            "igni init", "igni lint", "igni verify", "igni audit", "igni ctl",
+            "igni workbench", "igni doc", "igni schema", "igni doctor", "igni learn",
+            "--trace-json",
             "NON_TEXT_CONTRAST", "FOCUS_OBSCURED", "--reduced-motion"
         };
         for (size_t i = 0u; i < sizeof(k_schema_must_have) / sizeof(k_schema_must_have[0]); i++) {
             if (strstr(schema_txt, k_schema_must_have[i]) == NULL) {
                 char msg[256];
-                snprintf(msg, sizeof(msg), "ignite-ui-schema missing v0.1.0 item '%s'", k_schema_must_have[i]);
-                add_drift("ignite-ui-schema", 0, "SCHEMA_DRIFT", msg);
+                snprintf(msg, sizeof(msg), "igni schema missing v0.1.0 item '%s'", k_schema_must_have[i]);
+                add_drift("igni schema", 0, "SCHEMA_DRIFT", msg);
             }
         }
         free(schema_txt);
@@ -446,7 +470,9 @@ static void run_drift_checks(const char *root) {
     free(core_hdrs);
 }
 
-int main(int argc, char **argv) {
+int igni_cmd_doctor(int argc, char **argv) {
+    g_check_count = 0;
+    g_drift_count = 0;
     bool check_drift = false;
     bool json = false;
     const char *root = ".";
@@ -459,7 +485,7 @@ int main(int argc, char **argv) {
         } else if (strcmp(argv[i], "--root") == 0 && i + 1 < argc) {
             root = argv[++i];
         } else if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0) {
-            printf("Usage: ignite-ui-doctor [--check-drift] [--json] [--root <dir>]\n");
+            printf("Usage: igni doctor [--check-drift] [--json] [--root <dir>]\n");
             return 0;
         }
     }

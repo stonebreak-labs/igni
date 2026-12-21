@@ -201,15 +201,15 @@ static site_studio_native_res_t site_studio_compile_native(const char *src, size
     int rc = studio_exec_capture(cc_argv, cc_diag, sizeof(cc_diag));
     studio_strip_tmp_path(cc_diag, c_path);
 
-    /* Optionally run pure-C11 ignite-ui-lint --json on the snippet (0 /bin/sh!) */
+    /* Optionally run pure-C11 `igni lint --json` on the snippet (0 /bin/sh!) */
     char lint_summary[1024];
     lint_summary[0] = '\0';
-    const char *lint_bin = NULL;
-    if (studio_file_exists("./bin/ignite-ui-lint")) lint_bin = "./bin/ignite-ui-lint";
-    else if (studio_file_exists("../bin/ignite-ui-lint")) lint_bin = "../bin/ignite-ui-lint";
-    if (lint_bin) {
+    const char *igni_bin = NULL;
+    if (studio_file_exists("./bin/igni")) igni_bin = "./bin/igni";
+    else if (studio_file_exists("../bin/igni")) igni_bin = "../bin/igni";
+    if (igni_bin) {
         char lint_json[2048];
-        char *lint_argv[] = { (char *)lint_bin, "--json", c_path, NULL };
+        char *lint_argv[] = { (char *)igni_bin, "lint", "--json", c_path, NULL };
         (void)studio_exec_capture(lint_argv, lint_json, sizeof(lint_json));
         res.lint_warnings = studio_parse_lint_summary(lint_json, lint_summary, sizeof(lint_summary));
     }

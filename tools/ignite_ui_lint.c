@@ -1,5 +1,5 @@
 /*
- * ignite-ui-lint — Standalone Pure-C11 Token-Aware Design-System & Core-Isolation Linter (v0.1.0)
+ * igni lint — Standalone Pure-C11 Token-Aware Design-System & Core-Isolation Linter (v0.1.0)
  *
  * Multi-line ISO C11 lexer/token scanner (zero false positives in comments or strings):
  *   - CORE_ISOLATION:   include/igniteui/core/ and src/core/ must never include OS/POSIX/GPU/font/image headers.
@@ -13,12 +13,14 @@
  *   - ICON_BTN_NO_A11Y: IUI_ICON_BUTTON / iui_build_icon_button compound literal missing .a11y_label.
  *
  * Usage:
- *   ignite-ui-lint [--json] <file1.c> [file2.c ...]
+ *   igni lint [--json] <file1.c> [file2.c ...]
  *
  * Escape hatch (optical/hardware constants only):
  *   Add an inline `iui-lint-ok: <reason>` block comment on the relevant line.
  */
 #define _POSIX_C_SOURCE 200809L
+
+#include "igni_cmds.h"
 
 #include <ctype.h>
 #include <stdbool.h>
@@ -529,7 +531,8 @@ static void print_json_escaped(const char *s) {
     putchar('"');
 }
 
-int main(int argc, char **argv) {
+int igni_cmd_lint(int argc, char **argv) {
+    g_finding_count = 0;
     bool json_mode = false;
     int files_checked = 0;
 
@@ -537,7 +540,7 @@ int main(int argc, char **argv) {
         if (strcmp(argv[i], "--json") == 0) {
             json_mode = true;
         } else if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0) {
-            printf("Usage: ignite-ui-lint [--json] <file1.c> [file2.c ...]\n");
+            printf("Usage: igni lint [--json] <file1.c> [file2.c ...]\n");
             return 0;
         } else {
             lint_file(argv[i]);
@@ -546,7 +549,7 @@ int main(int argc, char **argv) {
     }
 
     if (files_checked == 0) {
-        fprintf(stderr, "ignite-ui-lint: no input files\n");
+        fprintf(stderr, "igni lint: no input files\n");
         return 2;
     }
 
@@ -569,7 +572,7 @@ int main(int argc, char **argv) {
                     g_findings[i].file, g_findings[i].line, g_findings[i].rule,
                     g_findings[i].message, g_findings[i].fix);
         }
-        printf("ignite-ui-lint: %s (%d files, %d findings)\n",
+        printf("igni lint: %s (%d files, %d findings)\n",
                g_finding_count == 0 ? "PASS" : "FAIL", files_checked, g_finding_count);
     }
 

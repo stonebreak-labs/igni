@@ -1,6 +1,6 @@
 # Ignite UI (`libigniteui`) Design System Specification — `v0.1.0`
 
-> **Standalone specification** shipped directly inside `libigniteui` alongside the pure-C11 agent skills suite (`skills/ignite-ui-{craft,testing,components,backends}/SKILL.md`), `bin/ignite-ui-doc`, and `bin/ignite-ui-schema`.
+> **Standalone specification** shipped directly inside `libigniteui` alongside the pure-C11 agent skills suite (`skills/ignite-ui-{craft,testing,components,backends}/SKILL.md`), `igni doc`, and `igni schema`.
 
 **Ignite UI `v0.1.0`** is a standalone, OS- & compositor-agnostic **pure ISO C11 Data-Oriented Retained UI Framework** with SolidJS-inspired fine-grained signals, owned Flexbox/Wrap/CSS Grid layout, OLED-ideal 4-phase CIE $L^*$ typography, linear-light `RGBA16F` + 4× MSAA Post-FX & Vector GPU rendering, strict **Responsive Design 101**, **WCAG 2.2 AA+** accessibility, and zero-Python agent-native verification. *(Note: the pre-rewrite snapshot for legacy Ogreland apps is preserved strictly on the archived `v0.3.0` git tag.)*
 
@@ -80,16 +80,16 @@ Every component mounts once inside `IUI_MOUNT(ctx, root)` using C11 designated i
 
 ---
 
-## 5. Mechanical Verification & Pure-C11 CLI Toolchain (`bin/ignite-ui-*`)
+## 5. Mechanical Verification & Unified Pure-C11 CLI (`bin/igni`)
 
-Zero Python, zero allowlists — every design-system law is mechanically verified by 10 compiled pure-C11 binaries:
-1. **`ignite-ui-lint`:** Multi-line C11 token scanner enforcing `CORE_ISOLATION`, `NO_LEGACY_CLAY`, `RAW_PIXEL_BP`, `RAW_FIXED_PX`, `RAW_COLOR_LIT`, `DIM_FG_MUTED`, `PIPE_CARET`, `SNPRINTF_SELF`, and `ICON_BTN_NO_A11Y` (`--json`).
-2. **`ignite-ui-verify`:** Parallel multi-core matrix auditor across views × viewports × font sizes × themes (`--json`).
-3. **`ignite-ui-audit`:** One-command headless multi-route audit + `Dark↔Light` roundtrip pixel-diff (`0.0000%`) + steady-cursor anti-flicker verification (`--json`).
-4. **`ignite-ui-ctl`:** Live Unix socket driver (`click-label`, `key`, `type`, `batch`, `check-flicker`, `roundtrip-theme`, `assert-audit`, `assert-zero-layout`, `trace`) plus offline PNG `diff` and `filmstrip`.
-5. **`ignite-ui-schema`:** Queryable RFC 8259 JSON catalog (`--component`, `--tokens`, `--cli`, `--audit-rules`, `--compact`).
-6. **`ignite-ui-doc`:** `<2 ms` terminal reference for guides, all 37 components, and all 4 agent skills (`list`, `show`, `search`, `skills`).
-7. **`ignite-ui-doctor`:** Local toolchain diagnostics + `--check-drift` verifying zero retired symbols and zero doc/header/schema drift.
-8. **`ignite-ui-init`:** Pure-`.c` project scaffolder (`--template hello|dashboard|editor`).
-9. **`ignite-ui-learn`:** JSONL failure-to-guardrail ledger (`ingest`, `propose`).
-10. **`ignite-ui-workbench`:** Sub-second `.so` hot-reload host with Linux `inotify` auto-rebuild, inline compiler error banner, breakpoint (`XS/SM/MD/LG`) & DPI (`1x/1.25x`) toggles, and `Ctrl+Shift+I` Inspector.
+Zero Python, zero allowlists — every design-system law is mechanically verified by **one compiled pure-C11 binary (`bin/igni`, plus `278 KB` static `bin/musl/igni` for CI)** with 10 subcommands:
+1. **`igni lint`:** Multi-line C11 token scanner enforcing `CORE_ISOLATION`, `NO_LEGACY_CLAY`, `RAW_PIXEL_BP`, `RAW_FIXED_PX`, `RAW_COLOR_LIT`, `DIM_FG_MUTED`, `PIPE_CARET`, `SNPRINTF_SELF`, and `ICON_BTN_NO_A11Y` (`--json`).
+2. **`igni verify`:** Parallel multi-core matrix auditor across views × viewports × font sizes × themes (`--json`).
+3. **`igni audit`:** One-command headless multi-route audit + `Dark↔Light` roundtrip pixel-diff (`0.0000%`) + steady-cursor anti-flicker + `--explore` stateful WCAG explorer (`--json`).
+4. **`igni ctl`:** Live Unix socket driver (`click-label`, `key`, `type`, `batch`, `check-flicker`, `roundtrip-theme`, `assert-audit`, `assert-zero-layout`, `trace`) plus offline PNG `diff` and `filmstrip`.
+5. **`igni schema`:** Queryable RFC 8259 JSON catalog (`--component`, `--tokens`, `--cli`, `--audit-rules`, `--compact`).
+6. **`igni doc`:** `<2 ms` terminal reference for guides, all 38 components, and all 4 agent skills (`list`, `show`, `search`, `skills`).
+7. **`igni doctor`:** Local toolchain diagnostics + `--check-drift` verifying zero retired symbols and zero doc/header/schema drift.
+8. **`igni init`:** Pure-`.c` project scaffolder (`<hello|dashboard|editor> <dir>`).
+9. **`igni learn`:** JSONL failure-to-guardrail ledger (`ingest`, `propose`).
+10. **`igni workbench`:** Sub-second `.so` hot-reload host with Linux `inotify` auto-rebuild, inline compiler error banner, breakpoint (`XS/SM/MD/LG`) & DPI (`1x/1.25x`) toggles, and `Ctrl+Shift+I` Inspector.

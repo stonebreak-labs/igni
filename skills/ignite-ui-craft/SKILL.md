@@ -49,7 +49,7 @@ Express **every** layout size, gap, padding, and column cap in CSS `rem` (`iui_r
 | **Desktop Window** | `IUI_BP_LG` (`48..64rem`, e.g. `1040×700`) | Multi-column grids (`16rem 1fr`, `repeat(auto-fit, minmax(14rem, 1fr))`) with clear visual hierarchy. |
 | **Wide / Maximized** | `IUI_BP_XL` (`>= 64rem`, e.g. `1280×760+`) | Cap readable prose/cards via `.max_w = iui_rem(32..68)` centered inside full-bleed base surfaces — never stretch forms or paragraphs across 1800px. |
 
-### Mechanical Layout Rules (Enforced by `ignite-ui-lint` & `iui_audit_window`)
+### Mechanical Layout Rules (Enforced by `igni lint` & `iui_audit_window`)
 - **Zero raw-pixel breakpoints:** Never write `avail_w < 540.0f` — use `iui_breakpoint(tok, avail_w)` or `avail_w < iui_rem_px(tok, 42.0f)`.
 - **Zero unscaled fixed layout dimensions:** Never pass `iui_px(N > 6)` for layout sizes (only `<= 6px` hairlines/rings, or add `/* iui-lint-ok: <reason> */` for hardware optical constants).
 - **Zero raw color literals in views:** Always use semantic tokens (`IUI_TOK_SURFACE_BASE`, `IUI_TOK_SURFACE_CARD`, `IUI_TOK_FG_PRIMARY`, `IUI_TOK_FG_SECONDARY`, `IUI_TOK_BORDER_SUBTLE`, `IUI_TOK_ACCENT`) or `iui_tone_t` so all 4 theme presets switch atomically.
@@ -66,7 +66,7 @@ Express **every** layout size, gap, padding, and column cap in CSS `rem` (`iui_r
    - Never use `fg_muted` for readable text. Use `IUI_TOK_FG_PRIMARY` (`1.00`), `IUI_TOK_FG_SECONDARY` (`0.80`), and `IUI_TOK_FG_TERTIARY` (`0.68`) — guaranteed `>= 4.5:1` across all 4 built-in presets (`Stonebreak Dark`, `Studio Indigo`, `Stonebreak Light`, `Warm Paper`).
    - Solid primary controls automatically compute dark/light ink via `iui_wcag_on_color()` (exact linear luminance crossover `L ≈ 0.19`).
 2. **Mandatory Accessible Names & Hit Targets (WCAG 2.5.8 / 4.1.2):**
-   - Every `IUI_ICON_BUTTON` MUST specify `.a11y_label = "..."` (enforced by both `ignite-ui-lint` and `IUI_AUDIT_A11Y_LABEL_EMPTY`).
+   - Every `IUI_ICON_BUTTON` MUST specify `.a11y_label = "..."` (enforced by both `igni lint` and `IUI_AUDIT_A11Y_LABEL_EMPTY`).
    - Every focusable interactive element MUST meet `>= 24×24 px` (`IUI_AUDIT_HIT_TARGET_SMALL`).
 3. **Full Keyboard Navigation (WCAG 2.1.1 / 2.1.2 / 2.4.3 / 2.4.7):**
    - Logical `Tab`/`Shift+Tab` order follows visual reading order with crisp `2 px` WCAG focus rings (`IUI_TOK_FOCUS_RING`) shown in keyboard mode and hidden on pointer interaction.
@@ -101,20 +101,20 @@ Before handing off any UI change, pass **all four** pure-C11 verification gates:
 
 ```bash
 # 1. Static token-aware design-system & core-isolation lint (0 findings)
-./bin/ignite-ui-lint --json <touched_sources.c>
+./bin/igni lint --json <touched_sources.c>
 
 # 2. Parallel ruthless overflow + WCAG matrix (viewports x fonts x dark/light)
-./bin/ignite-ui-verify --json --bin ./bin/<app> --view "default:" \
+./bin/igni verify --json --bin ./bin/<app> --view "default:" \
   --viewports 310x620,450x540,760x620,1040x700,1280x760 \
   --fonts 12,16,20 --themes dark,light
 
 # 3. 1-command headless audit + Dark<->Light roundtrip (0.0000%) + anti-flicker
-./bin/ignite-ui-audit --bin ./bin/<app> --size 1280x760 --json --screenshots-dir /tmp/audit_pngs
+./bin/igni audit --bin ./bin/<app> --size 1280x760 --json --screenshots-dir /tmp/audit_pngs
 
 # 4. Inspect rendered PNGs directly & verify zero drift / full suite
 # When aligning UI to a Stitch/external reference, render and inspect the reference PNGs directly alongside our rendered PNGs before and after building — never work from class-name summaries.
-./bin/ignite-ui-doctor --check-drift --json
+./bin/igni doctor --check-drift --json
 make check
 ```
 
-Consult `./bin/ignite-ui-doc list`, `./bin/ignite-ui-doc show <topic>`, and `./bin/ignite-ui-schema --compact` from the terminal whenever you need authoritative API signatures, props, or examples.
+Consult `./bin/igni doc list`, `./bin/igni doc show <topic>`, and `./bin/igni schema --compact` from the terminal whenever you need authoritative API signatures, props, or examples.

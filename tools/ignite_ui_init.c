@@ -1,14 +1,17 @@
 /*
- * bin/ignite-ui-init — Pure-C11 Project Scaffolder (v0.1.0)
+ * igni init — Pure-C11 Project Scaffolder (v0.1.0)
  *
  * Scaffolds a ready-to-compile pure-.c Ignite UI v0.1.0 project using unified
  * iui_app_run(), iui_scope_alloc(), and C11 _Generic typed signals.
  *
  * Usage:
- *   ignite-ui-init <app-name> [--template hello|dashboard|editor]
- *                  [--out <dir>] [--ignite-dir <path>] [--json]
+ *   igni init <hello|dashboard|editor> <dir> [--ignite-dir <path>] [--json]
+ *   igni init <app-name> [--template hello|dashboard|editor]
+ *             [--out <dir>] [--ignite-dir <path>] [--json]
  */
 #define _POSIX_C_SOURCE 200809L
+
+#include "igni_cmds.h"
 
 #include <ctype.h>
 #include <errno.h>
@@ -423,23 +426,47 @@ static void write_makefile(FILE *fp, const char *app_name, const char *ignite_di
         "\t\t$(IGNITE_DIR)/build/wasm/wasm_backend.o $(APP).wasm.o -o $@\n"
         "\n"
         "lint:\n"
-        "\t$(IGNITE_DIR)/bin/ignite-ui-lint --json main.c\n"
+        "\t$(IGNITE_DIR)/bin/igni lint --json main.c\n"
         "\n"
         "verify: $(APP)\n"
-        "\t$(IGNITE_DIR)/bin/ignite-ui-verify --bin ./$(APP) --view \"default:\" \\\n"
+        "\t$(IGNITE_DIR)/bin/igni verify --bin ./$(APP) --view \"default:\" \\\n"
         "\t\t--viewports 310x620,450x540,760x620,1280x760 --fonts 12,16,20 --themes dark,light\n"
         "\n"
         "audit: $(APP)\n"
-        "\t$(IGNITE_DIR)/bin/ignite-ui-audit --bin ./$(APP) --size 1280x760 --json\n"
+        "\t$(IGNITE_DIR)/bin/igni audit --bin ./$(APP) --size 1280x760 --json\n"
         "\n"
         "clean:\n"
         "\trm -f $(APP) $(APP).wasm $(APP).wasm.o\n",
         app_name, ignite_dir, app_name);
 }
 
-int main(int argc, char **argv) {
-    const char *app_name   = NULL;
+static bool is_known_template(const char *s) {
+    return s && (strcmp(s, "hello") == 0 || strcmp(s, "dashboard") == 0 || strcmp(s, "editor") == 0);
+}
+
+static void derive_app_name_from_dir(const char *dir, const char *fallback, char *out, size_t cap) {
+    char tmp[512];
+    snprintf(tmp, sizeof(tmp), "%s", dir ? dir : "");
+    size_t len = strlen(tmp);
+    while (len > 1u && tmp[len - 1u] == '/') tmp[--len] = '\0';
+    const char *base = strrchr(tmp, '/');
+    base = base ? base + 1 : tmp;
+    size_t pos = 0u;
+    for (const char *p = base; *p && pos + 1u < cap; p++) {
+        if (isalnum((unsigned char)*p) || *p == '_' || *p == '-') out[pos++] = *p;
+        else out[pos++] = '_';
+    }
+    out[pos] = '\0';
+    if (pos == 0u || strcmp(out, ".") == 0 || strcmp(out, "..") == 0) {
+        snprintf(out, cap, "%s", fallback ? fallback : "app");
+    }
+}
+
+int igni_cmd_init(int argc, char **argv) {
+    const char *pos[2]     = { NULL, NULL };
+    int         npos       = 0;
     const char *tmpl       = "hello";
+    bool        tmpl_set   = false;
     const char *out_dir    = NULL;
     const char *ignite_dir = NULL;
     bool        json       = false;
@@ -447,6 +474,7 @@ int main(int argc, char **argv) {
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--template") == 0 && i + 1 < argc) {
             tmpl = argv[++i];
+            tmpl_set = true;
         } else if (strcmp(argv[i], "--out") == 0 && i + 1 < argc) {
             out_dir = argv[++i];
         } else if (strcmp(argv[i], "--ignite-dir") == 0 && i + 1 < argc) {
@@ -454,20 +482,34 @@ int main(int argc, char **argv) {
         } else if (strcmp(argv[i], "--json") == 0) {
             json = true;
         } else if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0) {
-            printf("Usage: ignite-ui-init <app-name> [--template hello|dashboard|editor] "
+            printf("Usage:\n"
+                   "  igni init <hello|dashboard|editor> <dir> [--ignite-dir <path>] [--json]\n"
+                   "  igni init <app-name> [--template hello|dashboard|editor] "
                    "[--out <dir>] [--ignite-dir <path>] [--json]\n");
             return 0;
-        } else if (!app_name && argv[i][0] != '-') {
-            app_name = argv[i];
+        } else if (argv[i][0] != '-' && npos < 2) {
+            pos[npos++] = argv[i];
         }
     }
 
+    char derived_name[128] = "";
+    const char *app_name = NULL;
+    if (npos == 2 && !tmpl_set && is_known_template(pos[0])) {
+        tmpl = pos[0];
+        if (!out_dir) out_dir = pos[1];
+        derive_app_name_from_dir(out_dir, tmpl, derived_name, sizeof(derived_name));
+        app_name = derived_name;
+    } else if (npos >= 1) {
+        app_name = pos[0];
+        if (npos == 2 && !out_dir) out_dir = pos[1];
+    }
+
     if (!app_name || !app_name[0]) {
-        fprintf(stderr, "ignite-ui-init: <app-name> is required\n");
+        fprintf(stderr, "igni init: <hello|dashboard|editor> <dir> or <app-name> is required\n");
         return 2;
     }
-    if (strcmp(tmpl, "hello") != 0 && strcmp(tmpl, "dashboard") != 0 && strcmp(tmpl, "editor") != 0) {
-        fprintf(stderr, "ignite-ui-init: unknown template '%s' (expected hello|dashboard|editor)\n", tmpl);
+    if (!is_known_template(tmpl)) {
+        fprintf(stderr, "igni init: unknown template '%s' (expected hello|dashboard|editor)\n", tmpl);
         return 2;
     }
 
@@ -489,7 +531,7 @@ int main(int argc, char **argv) {
     }
 
     if (!mkdir_p(target_dir)) {
-        fprintf(stderr, "ignite-ui-init: failed to create directory '%s': %s\n",
+        fprintf(stderr, "igni init: failed to create directory '%s': %s\n",
                 target_dir, strerror(errno));
         return 1;
     }
@@ -501,7 +543,7 @@ int main(int argc, char **argv) {
 
     FILE *fm = fopen(main_path, "wb");
     if (!fm) {
-        fprintf(stderr, "ignite-ui-init: failed to open %s\n", main_path);
+        fprintf(stderr, "igni init: failed to open %s\n", main_path);
         return 1;
     }
     if (strcmp(tmpl, "dashboard") == 0)   write_dashboard_main(fm, app_name);
@@ -511,16 +553,16 @@ int main(int argc, char **argv) {
 
     FILE *fmk = fopen(mk_path, "wb");
     if (!fmk) {
-        fprintf(stderr, "ignite-ui-init: failed to open %s\n", mk_path);
+        fprintf(stderr, "igni init: failed to open %s\n", mk_path);
         return 1;
     }
     write_makefile(fmk, app_name, detected_ignite);
     fclose(fmk);
 
-    char gi_content[256];
-    snprintf(gi_content, sizeof(gi_content), "%s\n%s.wasm\n%s.wasm.o\n*.o\n", app_name, app_name, app_name);
+    char gi_content[512];
+    snprintf(gi_content, sizeof(gi_content), "%.120s\n%.120s.wasm\n%.120s.wasm.o\n*.o\n", app_name, app_name, app_name);
     if (!write_text(gi_path, gi_content)) {
-        fprintf(stderr, "ignite-ui-init: failed to write %s\n", gi_path);
+        fprintf(stderr, "igni init: failed to write %s\n", gi_path);
         return 1;
     }
 

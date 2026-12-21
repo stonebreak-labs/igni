@@ -732,7 +732,7 @@ static void docs_mount_page_content(iui_ctx_t *ctx, iui_node_t parent, void *ud)
                     /* Contextual Quick Shell Command Callout on Quick Start & Backends/DevTools */
                     if (idx == 0u) {
                         IUI_SHELL_CMD(&(iui_shell_cmd_t){
-                            .cmd             = "ignite-ui-init hello my_app && make -C my_app",
+                            .cmd             = "igni init hello my_app && make -C my_app",
                             .desc            = "Scaffold and compile a standalone pure-C11 app against the installed SDK.",
                             .show_copy_toast = true,
                         });

@@ -254,21 +254,89 @@ static void test_causal_trace(void) {
     proc_free(&r);
 }
 
-/* ==================== 2. ignite-ui-doc ==================== */
+/* ==================== 0. Unified `igni` Dispatch, Help, Version & Unknown Subcommand ==================== */
+
+static void test_igni_unified_dispatch(void) {
+    {
+        char *av[] = { "./bin/igni", "--version", NULL };
+        proc_res_t r = run_exec(av);
+        CHECK(r.rc == 0 && r.out &&
+              strstr(r.out, "igni 0.1.0 (Ignite UI pure-C11 toolchain") != NULL,
+              "igni --version prints canonical version banner");
+        proc_free(&r);
+    }
+    {
+        char *av[] = { "./bin/igni", "-V", NULL };
+        proc_res_t r = run_exec(av);
+        CHECK(r.rc == 0 && r.out && strstr(r.out, "igni 0.1.0") != NULL,
+              "igni -V prints canonical version banner");
+        proc_free(&r);
+    }
+    {
+        char *av[] = { "./bin/igni", "--help", NULL };
+        proc_res_t r = run_exec(av);
+        CHECK(r.rc == 0 && r.out &&
+              strstr(r.out, "init") != NULL &&
+              strstr(r.out, "lint") != NULL &&
+              strstr(r.out, "verify") != NULL &&
+              strstr(r.out, "audit") != NULL &&
+              strstr(r.out, "ctl") != NULL &&
+              strstr(r.out, "workbench") != NULL &&
+              strstr(r.out, "doc") != NULL &&
+              strstr(r.out, "schema") != NULL &&
+              strstr(r.out, "doctor") != NULL &&
+              strstr(r.out, "learn") != NULL,
+              "igni --help lists all 10 unified subcommands");
+        proc_free(&r);
+    }
+    {
+        char *av[] = { "./bin/igni", "help", "lint", NULL };
+        proc_res_t r = run_exec(av);
+        CHECK(r.rc == 0 && r.out && strstr(r.out, "Usage: igni lint") != NULL,
+              "igni help <subcmd> dispatches subcommand --help");
+        proc_free(&r);
+    }
+    {
+        char *av[] = { "./bin/igni", "nonexistent_subcmd_xyz", NULL };
+        proc_res_t r = run_exec(av);
+        CHECK(r.rc != 0 && r.out && strstr(r.out, "unknown command") != NULL,
+              "igni <unknown> returns non-zero exit code with helpful message");
+        proc_free(&r);
+    }
+    {
+        const char *short_dir = "/tmp/iui_m10_init_shorthand";
+        char *rm_av[] = { "rm", "-rf", (char *)short_dir, NULL };
+        proc_res_t rm1 = run_exec(rm_av);
+        proc_free(&rm1);
+
+        char *av[] = { "./bin/igni", "init", "hello", (char *)short_dir, "--json", NULL };
+        proc_res_t r = run_exec(av);
+        CHECK(r.rc == 0 && r.out && is_valid_json(r.out) &&
+              strstr(r.out, "\"template\":\"hello\"") != NULL &&
+              file_exists("/tmp/iui_m10_init_shorthand/main.c"),
+              "igni init <template> <dir> positional shorthand scaffolds cleanly");
+        proc_free(&r);
+
+        proc_res_t rm2 = run_exec(rm_av);
+        proc_free(&rm2);
+    }
+}
+
+/* ==================== 2. igni doc ==================== */
 
 static void test_doc_cli(void) {
     {
-        char *argv[] = { "./bin/ignite-ui-doc", "list", "--json", NULL };
+        char *argv[] = { "./bin/igni", "doc", "list", "--json", NULL };
         proc_res_t r = run_exec(argv);
         CHECK(r.rc == 0 && r.out && is_valid_json(r.out) &&
               strstr(r.out, "\"quick-start\"") != NULL &&
               strstr(r.out, "\"buttons\"") != NULL &&
               strstr(r.out, "\"ignite-ui-craft\"") != NULL,
-              "ignite-ui-doc list --json emits valid JSON with docs, components & skills");
+              "igni doc list --json emits valid JSON with docs, components & skills");
         proc_free(&r);
     }
     {
-        char *argv[] = { "./bin/ignite-ui-doc", "skills", "--json", NULL };
+        char *argv[] = { "./bin/igni", "doc", "skills", "--json", NULL };
         proc_res_t r = run_exec(argv);
         CHECK(r.rc == 0 && r.out && is_valid_json(r.out) &&
               strstr(r.out, "\"count\":4") != NULL &&
@@ -276,55 +344,55 @@ static void test_doc_cli(void) {
               strstr(r.out, "ignite-ui-testing") != NULL &&
               strstr(r.out, "ignite-ui-components") != NULL &&
               strstr(r.out, "ignite-ui-backends") != NULL,
-              "ignite-ui-doc skills --json discovers all 4 v0.1.0 agent skills");
+              "igni doc skills --json discovers all 4 v0.1.0 agent skills");
         proc_free(&r);
     }
     {
-        char *argv[] = { "./bin/ignite-ui-doc", "show", "buttons", "--json", NULL };
+        char *argv[] = { "./bin/igni", "doc", "show", "buttons", "--json", NULL };
         proc_res_t r = run_exec(argv);
         CHECK(r.rc == 0 && r.out && is_valid_json(r.out) &&
               strstr(r.out, "\"slug\":\"buttons\"") != NULL &&
               strstr(r.out, "\"props\":[") != NULL,
-              "ignite-ui-doc show buttons --json returns component page & props");
+              "igni doc show buttons --json returns component page & props");
         proc_free(&r);
     }
     {
-        char *argv[] = { "./bin/ignite-ui-doc", "show", "Spring Checkbox", "--json", NULL };
+        char *argv[] = { "./bin/igni", "doc", "show", "Spring Checkbox", "--json", NULL };
         proc_res_t r = run_exec(argv);
         CHECK(r.rc == 0 && r.out && is_valid_json(r.out) &&
               strstr(r.out, "\"matched_component\":\"Spring Checkbox\"") != NULL,
-              "ignite-ui-doc show <component name> resolves exact component");
+              "igni doc show <component name> resolves exact component");
         proc_free(&r);
     }
     {
-        char *argv[] = { "./bin/ignite-ui-doc", "show", "ignite-ui-testing", "--json", NULL };
+        char *argv[] = { "./bin/igni", "doc", "show", "ignite-ui-testing", "--json", NULL };
         proc_res_t r = run_exec(argv);
         CHECK(r.rc == 0 && r.out && is_valid_json(r.out) &&
               strstr(r.out, "\"kind\":\"skill\"") != NULL &&
-              strstr(r.out, "ignite-ui-audit") != NULL,
-              "ignite-ui-doc show <skill> returns full skill markdown");
+              strstr(r.out, "igni audit") != NULL,
+              "igni doc show <skill> returns full skill markdown");
         proc_free(&r);
     }
     {
-        char *argv[] = { "./bin/ignite-ui-doc", "search", "slider", "--json", NULL };
+        char *argv[] = { "./bin/igni", "doc", "search", "slider", "--json", NULL };
         proc_res_t r = run_exec(argv);
         CHECK(r.rc == 0 && r.out && is_valid_json(r.out) &&
               strstr(r.out, "Horizontal Slider") != NULL,
-              "ignite-ui-doc search slider --json finds slider components");
+              "igni doc search slider --json finds slider components");
         proc_free(&r);
     }
 }
 
-/* ==================== 3. ignite-ui-doctor ==================== */
+/* ==================== 3. igni doctor ==================== */
 
 static void test_doctor_cli(void) {
-    char *argv[] = { "./bin/ignite-ui-doctor", "--check-drift", "--json", NULL };
+    char *argv[] = { "./bin/igni", "doctor", "--check-drift", "--json", NULL };
     proc_res_t r = run_exec(argv);
     CHECK(r.rc == 0 && r.out && is_valid_json(r.out) &&
           strstr(r.out, "\"ok\":true") != NULL &&
           strstr(r.out, "\"drift_count\":0") != NULL &&
           strstr(r.out, "\"version\":\"0.1.0\"") != NULL,
-          "ignite-ui-doctor --check-drift --json PASS (0 drift, 0 stale Clay refs)");
+          "igni doctor --check-drift --json PASS (0 drift, 0 stale Clay/CLI refs)");
     if (r.rc != 0 && r.out) fprintf(stderr, "doctor output:\n%s\n", r.out);
     proc_free(&r);
 }
@@ -349,7 +417,7 @@ static void test_init_templates(void) {
         proc_free(&rmr);
 
         char *init_argv[] = {
-            "./bin/ignite-ui-init", app_name,
+            "./bin/igni", "init", app_name,
             "--template", (char *)k_tmpls[i],
             "--out", out_dir,
             "--ignite-dir", cwd,
@@ -357,7 +425,7 @@ static void test_init_templates(void) {
         };
         proc_res_t ir = run_exec(init_argv);
         CHECK(ir.rc == 0 && ir.out && is_valid_json(ir.out) && strstr(ir.out, "\"ok\":true") != NULL,
-              "ignite-ui-init scaffolds template cleanly");
+              "igni init scaffolds template cleanly");
         proc_free(&ir);
 
         /* Compile with strict -Wall -Wextra -Werror */
@@ -368,11 +436,11 @@ static void test_init_templates(void) {
         if (mr.rc != 0 && mr.out) fprintf(stderr, "make %s failed:\n%s\n", k_tmpls[i], mr.out);
         proc_free(&mr);
 
-        /* Lint with ignite-ui-lint --json (0 findings!) */
-        char *ln_argv[] = { "./bin/ignite-ui-lint", "--json", main_c, NULL };
+        /* Lint with igni lint --json (0 findings!) */
+        char *ln_argv[] = { "./bin/igni", "lint", "--json", main_c, NULL };
         proc_res_t lr = run_exec(ln_argv);
         CHECK(lr.rc == 0 && lr.out && is_valid_json(lr.out) && strstr(lr.out, "\"ok\":true") != NULL,
-              "scaffolded template passes ignite-ui-lint --json (0 findings)");
+              "scaffolded template passes igni lint --json (0 findings)");
         if (lr.rc != 0 && lr.out) fprintf(stderr, "lint %s failed:\n%s\n", k_tmpls[i], lr.out);
         proc_free(&lr);
 
@@ -398,7 +466,7 @@ static void test_audit_cli(void) {
     proc_free(&rmr);
 
     char *argv[] = {
-        "./bin/ignite-ui-audit",
+        "./bin/igni", "audit",
         "--bin", "./bin/ignite-ui-hello",
         "--size", "1280x760",
         "--json",
@@ -441,20 +509,20 @@ static void test_learn_cli(void) {
         fclose(fp);
     }
 
-    char *ing1[] = { "./bin/ignite-ui-learn", "ingest", (char *)sample_json, "--ledger", (char *)ledger, "--json", NULL };
+    char *ing1[] = { "./bin/igni", "learn", "ingest", (char *)sample_json, "--ledger", (char *)ledger, "--json", NULL };
     proc_res_t r1 = run_exec(ing1);
     CHECK(r1.rc == 0 && r1.out && is_valid_json(r1.out) &&
           strstr(r1.out, "\"added\":2") != NULL && strstr(r1.out, "\"deduped\":0") != NULL,
-          "ignite-ui-learn ingest adds 2 unique findings to JSONL ledger");
+          "igni learn ingest adds 2 unique findings to JSONL ledger");
     proc_free(&r1);
 
     proc_res_t r2 = run_exec(ing1);
     CHECK(r2.rc == 0 && r2.out && is_valid_json(r2.out) &&
           strstr(r2.out, "\"added\":0") != NULL && strstr(r2.out, "\"deduped\":2") != NULL,
-          "ignite-ui-learn ingest deduplicates repeat findings");
+          "igni learn ingest deduplicates repeat findings");
     proc_free(&r2);
 
-    char *prop[] = { "./bin/ignite-ui-learn", "propose", "--ledger", (char *)ledger, "--json", NULL };
+    char *prop[] = { "./bin/igni", "learn", "propose", "--ledger", (char *)ledger, "--json", NULL };
     proc_res_t rp = run_exec(prop);
     CHECK(rp.rc == 0 && rp.out && is_valid_json(rp.out) &&
           strstr(rp.out, "RAW_FIXED_PX") != NULL &&
@@ -496,7 +564,7 @@ static void test_lint_cli(void) {
         fclose(fp);
     }
 
-    char *argv[] = { "./bin/ignite-ui-lint", "--json", (char *)bad_file, NULL };
+    char *argv[] = { "./bin/igni", "lint", "--json", (char *)bad_file, NULL };
     proc_res_t r = run_exec(argv);
     CHECK(r.rc == 1 && r.out && is_valid_json(r.out) &&
           strstr(r.out, "\"ok\":false") != NULL &&
@@ -514,7 +582,7 @@ static void test_lint_cli(void) {
 
     /* Verify repo core + hello_app has 0 findings */
     char *repo_argv[] = {
-        "./bin/ignite-ui-lint", "--json",
+        "./bin/igni", "lint", "--json",
         "src/core/iui_trace.c",
         "include/igniteui/core/iui_trace.h",
         "examples/hello_app/main.c",
@@ -552,7 +620,7 @@ static void test_ctl_cli(void) {
 
     bool ready = false;
     for (int i = 0; i < 200; i++) {
-        char *ping[] = { "./bin/ignite-ui-ctl", "--sock", (char *)sock, "ping", NULL };
+        char *ping[] = { "./bin/igni", "ctl", "--sock", (char *)sock, "ping", NULL };
         proc_res_t pr = run_exec(ping);
         bool ok = (pr.rc == 0 && pr.out && strstr(pr.out, "\"ok\":true") != NULL);
         proc_free(&pr);
@@ -563,38 +631,38 @@ static void test_ctl_cli(void) {
 
     if (ready) {
         {
-            char *av[] = { "./bin/ignite-ui-ctl", "--sock", (char *)sock, "assert-audit", NULL };
+            char *av[] = { "./bin/igni", "ctl", "--sock", (char *)sock, "assert-audit", NULL };
             proc_res_t r = run_exec(av);
             CHECK(r.rc == 0 && r.out && is_valid_json(r.out) && strstr(r.out, "\"ok\":true") != NULL,
-                  "ignite-ui-ctl assert-audit PASS");
+                  "igni ctl assert-audit PASS");
             proc_free(&r);
         }
         {
-            char *av[] = { "./bin/ignite-ui-ctl", "--sock", (char *)sock, "check-flicker", "4", NULL };
+            char *av[] = { "./bin/igni", "ctl", "--sock", (char *)sock, "check-flicker", "4", NULL };
             proc_res_t r = run_exec(av);
             CHECK(r.rc == 0 && r.out && is_valid_json(r.out) && strstr(r.out, "\"flicker_frames\":0") != NULL,
-                  "ignite-ui-ctl check-flicker 4 PASS (0 flicker)");
+                  "igni ctl check-flicker 4 PASS (0 flicker)");
             proc_free(&r);
         }
         {
-            char *av[] = { "./bin/ignite-ui-ctl", "--sock", (char *)sock, "roundtrip-theme", NULL };
+            char *av[] = { "./bin/igni", "ctl", "--sock", (char *)sock, "roundtrip-theme", NULL };
             proc_res_t r = run_exec(av);
             CHECK(r.rc == 0 && r.out && is_valid_json(r.out) && strstr(r.out, "\"roundtrip_pct\":0.0000") != NULL,
-                  "ignite-ui-ctl roundtrip-theme PASS (0.0000% drift)");
+                  "igni ctl roundtrip-theme PASS (0.0000% drift)");
             proc_free(&r);
         }
         {
-            char *av[] = { "./bin/ignite-ui-ctl", "--sock", (char *)sock, "assert-zero-layout", "theme", "toggle", NULL };
+            char *av[] = { "./bin/igni", "ctl", "--sock", (char *)sock, "assert-zero-layout", "theme", "toggle", NULL };
             proc_res_t r = run_exec(av);
             CHECK(r.rc == 0 && r.out && is_valid_json(r.out) && strstr(r.out, "\"delta\":0") != NULL,
-                  "ignite-ui-ctl assert-zero-layout theme toggle PASS (0 layout passes)");
+                  "igni ctl assert-zero-layout theme toggle PASS (0 layout passes)");
             proc_free(&r);
         }
         {
-            char *av[] = { "./bin/ignite-ui-ctl", "--sock", (char *)sock, "trace", NULL };
+            char *av[] = { "./bin/igni", "ctl", "--sock", (char *)sock, "trace", NULL };
             proc_res_t r = run_exec(av);
             CHECK(r.rc == 0 && r.out && is_valid_json(r.out) && strstr(r.out, "\"events\":[") != NULL,
-                  "ignite-ui-ctl trace returns causal trace JSON");
+                  "igni ctl trace returns causal trace JSON");
             proc_free(&r);
         }
         {
@@ -609,15 +677,15 @@ static void test_ctl_cli(void) {
                       "theme dark\n", bf);
                 fclose(bf);
             }
-            char *av[] = { "./bin/ignite-ui-ctl", "--sock", (char *)sock, "batch", (char *)bfile, NULL };
+            char *av[] = { "./bin/igni", "ctl", "--sock", (char *)sock, "batch", (char *)bfile, NULL };
             proc_res_t r = run_exec(av);
             CHECK(r.rc == 0 && r.out && strstr(r.out, "\"batch_steps\":5,\"failures\":0") != NULL,
-                  "ignite-ui-ctl batch runs 5-step journey with 0 failures");
+                  "igni ctl batch runs 5-step journey with 0 failures");
             proc_free(&r);
             unlink(bfile);
         }
 
-        char *qv[] = { "./bin/ignite-ui-ctl", "--sock", (char *)sock, "quit", NULL };
+        char *qv[] = { "./bin/igni", "ctl", "--sock", (char *)sock, "quit", NULL };
         proc_res_t qr = run_exec(qv);
         proc_free(&qr);
     }
@@ -631,46 +699,47 @@ static void test_ctl_cli(void) {
 
 static void test_schema_cli(void) {
     {
-        char *av[] = { "./bin/ignite-ui-schema", "--compact", NULL };
+        char *av[] = { "./bin/igni", "schema", "--compact", NULL };
         proc_res_t r = run_exec(av);
         CHECK(r.rc == 0 && r.out && is_valid_json(r.out) &&
               strstr(r.out, "\"version\":\"0.1.0\"") != NULL &&
               strstr(r.out, "iui_scope_alloc") != NULL &&
-              strstr(r.out, "ignite-ui-doc") != NULL &&
-              strstr(r.out, "ignite-ui-learn") != NULL,
-              "ignite-ui-schema --compact emits valid v0.1.0 JSON with M9/M10 entries");
+              strstr(r.out, "igni doc") != NULL &&
+              strstr(r.out, "igni learn") != NULL,
+              "igni schema --compact emits valid v0.1.0 JSON with M9/M10/igni entries");
         proc_free(&r);
     }
     {
-        char *av[] = { "./bin/ignite-ui-schema", "--component", "buttons", NULL };
+        char *av[] = { "./bin/igni", "schema", "--component", "buttons", NULL };
         proc_res_t r = run_exec(av);
         CHECK(r.rc == 0 && r.out && is_valid_json(r.out) &&
               strstr(r.out, "\"count\": 3") != NULL &&
               strstr(r.out, "IUI_ICON_BUTTON") != NULL,
-              "ignite-ui-schema --component buttons returns filtered valid JSON");
+              "igni schema --component buttons returns filtered valid JSON");
         proc_free(&r);
     }
     {
-        char *av[] = { "./bin/ignite-ui-schema", "--tokens", NULL };
+        char *av[] = { "./bin/igni", "schema", "--tokens", NULL };
         proc_res_t r = run_exec(av);
         CHECK(r.rc == 0 && r.out && is_valid_json(r.out) &&
               strstr(r.out, "IUI_PRESET_STONEBREAK_DARK") != NULL &&
               strstr(r.out, "IUI_PRESET_IGNITE_CARBON") != NULL &&
               strstr(r.out, "IUI_TOK_FOCUS_RING") != NULL,
-              "ignite-ui-schema --tokens returns valid tokens & presets JSON");
+              "igni schema --tokens returns valid tokens & presets JSON");
         proc_free(&r);
     }
     {
-        char *av[] = { "./bin/ignite-ui-schema", "--cli", NULL };
+        char *av[] = { "./bin/igni", "schema", "--cli", NULL };
         proc_res_t r = run_exec(av);
         CHECK(r.rc == 0 && r.out && is_valid_json(r.out) &&
+              strstr(r.out, "\"cli\": \"igni\"") != NULL &&
               strstr(r.out, "\"tool_count\": 10") != NULL &&
               strstr(r.out, "--trace-json") != NULL,
-              "ignite-ui-schema --cli returns all 10 CLI tools & flags");
+              "igni schema --cli returns unified igni CLI + all 10 subcommands & flags");
         proc_free(&r);
     }
     {
-        char *av[] = { "./bin/ignite-ui-schema", "--audit-rules", NULL };
+        char *av[] = { "./bin/igni", "schema", "--audit-rules", NULL };
         proc_res_t r = run_exec(av);
         CHECK(r.rc == 0 && r.out && is_valid_json(r.out) &&
               strstr(r.out, "\"audit_rule_count\": 15") != NULL &&
@@ -680,17 +749,17 @@ static void test_schema_cli(void) {
               strstr(r.out, "FOCUS_OBSCURED") != NULL &&
               strstr(r.out, "HEADING_ORDER") != NULL &&
               strstr(r.out, "DUPLICATE_LABEL") != NULL,
-              "ignite-ui-schema --audit-rules returns all 15 WCAG 2.2 AA & layout audit rules");
+              "igni schema --audit-rules returns all 15 WCAG 2.2 AA & layout audit rules");
         proc_free(&r);
     }
 }
 
-/* ==================== 10. ignite-ui-verify --json & ignite-ui-workbench ==================== */
+/* ==================== 10. igni verify --json & igni workbench ==================== */
 
 static void test_verify_and_workbench(void) {
     {
         char *av[] = {
-            "./bin/ignite-ui-verify", "--json",
+            "./bin/igni", "verify", "--json",
             "--bin", "./bin/ignite-ui-hello",
             "--view", "default:",
             "--viewports", "310x620,1280x760",
@@ -702,12 +771,12 @@ static void test_verify_and_workbench(void) {
         CHECK(r.rc == 0 && r.out && is_valid_json(r.out) &&
               strstr(r.out, "\"ok\":true") != NULL &&
               strstr(r.out, "\"passed\":8,\"total\":8,\"failed\":0") != NULL,
-              "ignite-ui-verify --json 8/8 matrix PASS with valid JSON summary");
+              "igni verify --json 8/8 matrix PASS with valid JSON summary");
         proc_free(&r);
     }
     {
         char *av[] = {
-            "./bin/ignite-ui-workbench",
+            "./bin/igni", "workbench",
             "--module", "./build/demo_mod.so",
             "--watch", "examples/workbench_demo/demo_mod.c",
             "--build-cmd", "make build/demo_mod.so",
@@ -717,7 +786,7 @@ static void test_verify_and_workbench(void) {
         };
         proc_res_t r = run_exec(av);
         CHECK(r.rc == 0 && r.out && is_valid_json(r.out) && strstr(r.out, "\"ok\":true") != NULL,
-              "ignite-ui-workbench with --watch/--build-cmd & breakpoint toolbar passes headless WCAG audit");
+              "igni workbench with --watch/--build-cmd & breakpoint toolbar passes headless WCAG audit");
         if (r.rc != 0 && r.out) fprintf(stderr, "workbench output:\n%s\n", r.out);
         proc_free(&r);
     }
@@ -747,16 +816,7 @@ static void test_sdk_install(void) {
         "/tmp/iui_m10_pkg/usr/local/lib/libigniteui_native.a",
         "/tmp/iui_m10_pkg/usr/local/lib/libigniteui.a",
         "/tmp/iui_m10_pkg/usr/local/lib/pkgconfig/igniteui.pc",
-        "/tmp/iui_m10_pkg/usr/local/bin/ignite-ui-lint",
-        "/tmp/iui_m10_pkg/usr/local/bin/ignite-ui-verify",
-        "/tmp/iui_m10_pkg/usr/local/bin/ignite-ui-schema",
-        "/tmp/iui_m10_pkg/usr/local/bin/ignite-ui-workbench",
-        "/tmp/iui_m10_pkg/usr/local/bin/ignite-ui-ctl",
-        "/tmp/iui_m10_pkg/usr/local/bin/ignite-ui-doc",
-        "/tmp/iui_m10_pkg/usr/local/bin/ignite-ui-doctor",
-        "/tmp/iui_m10_pkg/usr/local/bin/ignite-ui-init",
-        "/tmp/iui_m10_pkg/usr/local/bin/ignite-ui-audit",
-        "/tmp/iui_m10_pkg/usr/local/bin/ignite-ui-learn",
+        "/tmp/iui_m10_pkg/usr/local/bin/igni",
         "/tmp/iui_m10_pkg/usr/local/share/ignite-ui/skills/ignite-ui-craft/SKILL.md",
         "/tmp/iui_m10_pkg/usr/local/share/ignite-ui/skills/ignite-ui-testing/SKILL.md",
         "/tmp/iui_m10_pkg/usr/local/share/ignite-ui/skills/ignite-ui-components/SKILL.md",
@@ -769,7 +829,10 @@ static void test_sdk_install(void) {
             missing++;
         }
     }
-    CHECK(missing == 0, "all headers, 3 static libs, igniteui.pc, 10 CLIs & 4 skills installed cleanly");
+    CHECK(missing == 0, "all headers, 3 static libs, igniteui.pc, unified igni CLI & 4 skills installed cleanly");
+    CHECK(!file_exists("/tmp/iui_m10_pkg/usr/local/bin/ignite-ui-lint") &&
+          !file_exists("/tmp/iui_m10_pkg/usr/local/bin/ignite-ui-verify"),
+          "legacy ignite-ui-* binaries are retired and not installed");
 
     /* Verify igniteui.pc version 0.1.0 */
     FILE *pc = fopen("/tmp/iui_m10_pkg/usr/local/lib/pkgconfig/igniteui.pc", "rb");
@@ -833,7 +896,7 @@ static void test_m11c_playwright_ctl_and_live_workbench(void) {
                  p_before, p_after, p_before, p_after, p_node, p_full);
 
         char *av[] = {
-            "./bin/ignite-ui-ctl", "run",
+            "./bin/igni", "ctl", "run",
             "--bin", "./bin/ignite-ui-site",
             "--size", "1280x760",
             "--cmd", cmd_script,
@@ -865,8 +928,8 @@ static void test_m11c_playwright_ctl_and_live_workbench(void) {
                  "reload; workbench-status; assert-visible \"Clicks: 1\"; screenshot %s",
                  p_wb);
         char *av[] = {
-            "./bin/ignite-ui-ctl", "run",
-            "--bin", "./bin/ignite-ui-workbench",
+            "./bin/igni", "ctl", "run",
+            "--bin", "./bin/igni", "--subcmd", "workbench",
             "--size", "1040x700",
             "--cmd", cmd_wb,
             "--", "--module", "./build/demo_mod.so",
@@ -886,8 +949,8 @@ static void test_m11c_playwright_ctl_and_live_workbench(void) {
     /* 3. Live Hot-Reload Workbench Collaboration: full Flagship Website module (flagship_site_mod.so) */
     {
         char *av[] = {
-            "./bin/ignite-ui-ctl", "run",
-            "--bin", "./bin/ignite-ui-workbench",
+            "./bin/igni", "ctl", "run",
+            "--bin", "./bin/igni", "--subcmd", "workbench",
             "--size", "1280x760",
             "--cmd", "workbench-status; route \"#/studio\"; locators interactive; reload; workbench-status; route; assert-audit",
             "--", "--module", "./build/flagship_site_mod.so",
@@ -907,8 +970,8 @@ static void test_m11c_playwright_ctl_and_live_workbench(void) {
      *    and assert 0 audit issues + OS window viewport stays [1280,760] (never stretched to 340x620!). */
     {
         char *av[] = {
-            "./bin/ignite-ui-ctl", "run",
-            "--bin", "./bin/ignite-ui-workbench",
+            "./bin/igni", "ctl", "run",
+            "--bin", "./bin/igni", "--subcmd", "workbench",
             "--size", "1280x760",
             "--cmd",
             "click-label \"XS\"; locators interactive; assert-audit; "
@@ -941,7 +1004,7 @@ static void test_m11c_playwright_ctl_and_live_workbench(void) {
     /* 5. focus-label prefers interactive focusable nodes over non-focusable text children, and focus synthesizes labels */
     {
         char *av[] = {
-            "./bin/ignite-ui-ctl", "run",
+            "./bin/igni", "ctl", "run",
             "--bin", "./bin/ignite-ui-site",
             "--size", "1280x760",
             "--cmd", "focus-label \"Theme preset picker\"; focus; key Enter; focus; key Escape; focus",
@@ -1017,7 +1080,7 @@ static void test_m12_workbench_dir_watch_and_pinned_state(void) {
     if (pid == 0) {
         prctl(PR_SET_PDEATHSIG, SIGTERM);
         char *wb_av[] = {
-            "./bin/ignite-ui-workbench",
+            "./bin/igni", "workbench",
             "--headless",
             "--size", "960x640",
             "--ctl-sock", sock,
@@ -1034,7 +1097,7 @@ static void test_m12_workbench_dir_watch_and_pinned_state(void) {
     for (int i = 0; i < 80; i++) {
         struct stat st;
         if (stat(sock, &st) == 0) {
-            char *pv[] = { "./bin/ignite-ui-ctl", "--sock", sock, "ping", NULL };
+            char *pv[] = { "./bin/igni", "ctl", "--sock", sock, "ping", NULL };
             proc_res_t pr = run_exec(pv);
             if (pr.rc == 0 && pr.out && strstr(pr.out, "\"ok\":true")) ready = true;
             proc_free(&pr);
@@ -1047,7 +1110,7 @@ static void test_m12_workbench_dir_watch_and_pinned_state(void) {
     if (ready) {
         /* 1. Verify initial state: watch_count==1, idle_timers==0 (ZERO 150ms polling timer!), reload_gen==1 */
         {
-            char *sv[] = { "./bin/ignite-ui-ctl", "--sock", sock, "workbench-status", NULL };
+            char *sv[] = { "./bin/igni", "ctl", "--sock", sock, "workbench-status", NULL };
             proc_res_t sr = run_exec(sv);
             CHECK(sr.rc == 0 && sr.out && is_valid_json(sr.out) &&
                   strstr(sr.out, "\"watch_count\":1") != NULL &&
@@ -1060,7 +1123,7 @@ static void test_m12_workbench_dir_watch_and_pinned_state(void) {
             proc_free(&sr);
         }
         {
-            char *av[] = { "./bin/ignite-ui-ctl", "--sock", sock, "assert-visible", "DirWatch V1", NULL };
+            char *av[] = { "./bin/igni", "ctl", "--sock", sock, "assert-visible", "DirWatch V1", NULL };
             proc_res_t ar = run_exec(av);
             CHECK(ar.rc == 0 && ar.out && strstr(ar.out, "\"ok\":true") != NULL,
                   "m12: initial module renders DirWatch V1");
@@ -1079,7 +1142,7 @@ static void test_m12_workbench_dir_watch_and_pinned_state(void) {
         for (int i = 0; i < 60; i++) {
             struct timespec ts = { 0, 50000000L };
             nanosleep(&ts, NULL);
-            char *sv[] = { "./bin/ignite-ui-ctl", "--sock", sock, "workbench-status", NULL };
+            char *sv[] = { "./bin/igni", "ctl", "--sock", sock, "workbench-status", NULL };
             proc_res_t sr = run_exec(sv);
             if (sr.rc == 0 && sr.out && strstr(sr.out, "\"reload_gen\":2") != NULL) {
                 reloaded = true;
@@ -1093,7 +1156,7 @@ static void test_m12_workbench_dir_watch_and_pinned_state(void) {
         CHECK(zero_idle_after, "m12: workbench returns to idle_timers=0 after debounced hot-reload");
 
         {
-            char *av[] = { "./bin/ignite-ui-ctl", "--sock", sock, "assert-visible", "DirWatch V2", NULL };
+            char *av[] = { "./bin/igni", "ctl", "--sock", sock, "assert-visible", "DirWatch V2", NULL };
             proc_res_t ar = run_exec(av);
             CHECK(ar.rc == 0 && ar.out && strstr(ar.out, "\"ok\":true") != NULL,
                   "m12: hot-reloaded module renders updated header string DirWatch V2");
@@ -1102,15 +1165,15 @@ static void test_m12_workbench_dir_watch_and_pinned_state(void) {
 
         /* 3. Pin an element with Inspector and verify `state` JSON includes `"pinned":{...}` */
         {
-            char *iv[] = { "./bin/ignite-ui-ctl", "--sock", sock, "click-label", "Inspector", NULL };
+            char *iv[] = { "./bin/igni", "ctl", "--sock", sock, "click-label", "Inspector", NULL };
             proc_res_t ir = run_exec(iv);
             proc_free(&ir);
 
-            char *pv[] = { "./bin/ignite-ui-ctl", "--sock", sock, "click-label", "DirWatch V2", NULL };
+            char *pv[] = { "./bin/igni", "ctl", "--sock", sock, "click-label", "DirWatch V2", NULL };
             proc_res_t pr = run_exec(pv);
             proc_free(&pr);
 
-            char *stv[] = { "./bin/ignite-ui-ctl", "--sock", sock, "state", NULL };
+            char *stv[] = { "./bin/igni", "ctl", "--sock", sock, "state", NULL };
             proc_res_t str = run_exec(stv);
             CHECK(str.rc == 0 && str.out && is_valid_json(str.out) &&
                   strstr(str.out, "\"pinned\":{\"node\":") != NULL &&
@@ -1124,7 +1187,7 @@ static void test_m12_workbench_dir_watch_and_pinned_state(void) {
             proc_free(&str);
         }
 
-        char *qv[] = { "./bin/ignite-ui-ctl", "--sock", sock, "quit", NULL };
+        char *qv[] = { "./bin/igni", "ctl", "--sock", sock, "quit", NULL };
         proc_res_t qr = run_exec(qv);
         proc_free(&qr);
     }
@@ -1255,10 +1318,10 @@ static void test_wcag22_mechanical_and_explorer(void) {
         iui_ctx_destroy(ctx);
     }
 
-    /* 2. ignite-ui-verify --wcag-200 (WCAG 1.4.4 200% zoom / 28px) */
+    /* 2. igni verify --wcag-200 (WCAG 1.4.4 200% zoom / 28px) */
     {
         char *av[] = {
-            "./bin/ignite-ui-verify", "--json",
+            "./bin/igni", "verify", "--json",
             "--bin", "./bin/ignite-ui-hello",
             "--view", "default:",
             "--viewports", "1280x760",
@@ -1276,10 +1339,10 @@ static void test_wcag22_mechanical_and_explorer(void) {
         proc_free(&r);
     }
 
-    /* 3. ignite-ui-audit --explore PASSES on clean ignite-ui-hello */
+    /* 3. igni audit --explore PASSES on clean ignite-ui-hello */
     {
         char *av[] = {
-            "./bin/ignite-ui-audit",
+            "./bin/igni", "audit",
             "--bin", "./bin/ignite-ui-hello",
             "--explore", "--json", NULL
         };
@@ -1369,7 +1432,7 @@ static void test_wcag22_mechanical_and_explorer(void) {
 
         if (file_exists(bin)) {
             char *ex_av[] = {
-                "./bin/ignite-ui-audit",
+                "./bin/igni", "audit",
                 "--bin", bin,
                 "--size", "800x600",
                 "--explore", "--json",
@@ -1396,7 +1459,8 @@ static void test_wcag22_mechanical_and_explorer(void) {
 }
 
 int main(void) {
-    printf("=== Ignite UI v0.1.0 M10 CLI Toolchain & SDK Packaging Suite ===\n");
+    printf("=== Ignite UI v0.1.0 M10 Unified `igni` CLI Toolchain & SDK Packaging Suite ===\n");
+    test_igni_unified_dispatch();
     test_causal_trace();
     test_doc_cli();
     test_doctor_cli();

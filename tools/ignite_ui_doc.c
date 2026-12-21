@@ -1,17 +1,19 @@
 /*
- * bin/ignite-ui-doc — <2ms Pure-C11 Terminal Documentation, Component & Skill Reference
+ * igni doc — <2ms Pure-C11 Terminal Documentation, Component & Skill Reference
  *
  * Compiled directly against examples/flagship_site/site_docs_data.h and
  * examples/flagship_site/site_components_data.h (single source of truth)
  * plus live discovery of skills/<name>/SKILL.md.
  *
  * Usage:
- *   ignite-ui-doc list [--json]
- *   ignite-ui-doc show <topic|component|skill> [--json]
- *   ignite-ui-doc search <query> [--json]
- *   ignite-ui-doc skills [--json]
+ *   igni doc list [--json]
+ *   igni doc show <topic|component|skill> [--json]
+ *   igni doc search <query> [--json]
+ *   igni doc skills [--json]
  */
 #define _POSIX_C_SOURCE 200809L
+
+#include "igni_cmds.h"
 
 #include <ctype.h>
 #include <dirent.h>
@@ -263,8 +265,13 @@ static void load_skills(const char *argv0) {
             if (dir_exists(cand)) {
                 snprintf(skills_dir, sizeof(skills_dir), "%.511s", cand);
             } else {
-                snprintf(cand, sizeof(cand), "%.480s/../share/ignite-ui/skills", exe);
-                if (dir_exists(cand)) snprintf(skills_dir, sizeof(skills_dir), "%.511s", cand);
+                snprintf(cand, sizeof(cand), "%.480s/../../skills", exe);
+                if (dir_exists(cand)) {
+                    snprintf(skills_dir, sizeof(skills_dir), "%.511s", cand);
+                } else {
+                    snprintf(cand, sizeof(cand), "%.480s/../share/ignite-ui/skills", exe);
+                    if (dir_exists(cand)) snprintf(skills_dir, sizeof(skills_dir), "%.511s", cand);
+                }
             }
         }
     }
@@ -369,7 +376,7 @@ static int cmd_list(bool json) {
     for (int i = 0; i < g_skill_count; i++) {
         printf("  %-22s  %s\n", g_skills[i].name, g_skills[i].path);
     }
-    printf("\nTip: run `ignite-ui-doc show <slug|component|skill>` or `ignite-ui-doc search <query>`.\n");
+    printf("\nTip: run `igni doc show <slug|component|skill>` or `igni doc search <query>`.\n");
     return 0;
 }
 
@@ -520,7 +527,7 @@ static int cmd_show(const char *topic, bool json) {
         json_str(topic);
         printf("}\n");
     } else {
-        fprintf(stderr, "ignite-ui-doc: topic '%s' not found (run `ignite-ui-doc list`).\n", topic);
+        fprintf(stderr, "igni doc: topic '%s' not found (run `igni doc list`).\n", topic);
     }
     return 1;
 }
@@ -597,7 +604,8 @@ static int cmd_search(const char *query, bool json) {
     return 0;
 }
 
-int main(int argc, char **argv) {
+int igni_cmd_doc(int argc, char **argv) {
+    g_skill_count = 0;
     bool json = false;
     const char *pos[4] = { NULL, NULL, NULL, NULL };
     int npos = 0;
@@ -607,10 +615,10 @@ int main(int argc, char **argv) {
             json = true;
         } else if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0) {
             printf("Usage:\n"
-                   "  ignite-ui-doc list [--json]\n"
-                   "  ignite-ui-doc show <topic|component|skill> [--json]\n"
-                   "  ignite-ui-doc search <query> [--json]\n"
-                   "  ignite-ui-doc skills [--json]\n");
+                   "  igni doc list [--json]\n"
+                   "  igni doc show <topic|component|skill> [--json]\n"
+                   "  igni doc search <query> [--json]\n"
+                   "  igni doc skills [--json]\n");
             return 0;
         } else if (npos < 4) {
             pos[npos++] = argv[i];
@@ -626,20 +634,20 @@ int main(int argc, char **argv) {
         rc = cmd_skills(json);
     } else if (strcmp(pos[0], "show") == 0) {
         if (npos < 2) {
-            fprintf(stderr, "ignite-ui-doc show: missing <topic|component|skill>\n");
+            fprintf(stderr, "igni doc show: missing <topic|component|skill>\n");
             rc = 2;
         } else {
             rc = cmd_show(pos[1], json);
         }
     } else if (strcmp(pos[0], "search") == 0) {
         if (npos < 2) {
-            fprintf(stderr, "ignite-ui-doc search: missing <query>\n");
+            fprintf(stderr, "igni doc search: missing <query>\n");
             rc = 2;
         } else {
             rc = cmd_search(pos[1], json);
         }
     } else {
-        /* Shorthand: `ignite-ui-doc <topic>` == `ignite-ui-doc show <topic>` */
+        /* Shorthand: `igni doc <topic>` == `igni doc show <topic>` */
         rc = cmd_show(pos[0], json);
     }
 

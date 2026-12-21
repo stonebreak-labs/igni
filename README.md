@@ -88,13 +88,13 @@ Ignite UI takes a simpler approach:
 | **100,000-Row Virtualized Scroll** | **`2.72 µs/frame`** · `O(visible)` slots |
 | **Dark ↔ Light & 4-Preset Theme Roundtrip Drift** | **`0.0000%`** (`0` drifted pixels) · `0` layout passes |
 | **Browser `axe-core` WAI-ARIA Bridge (21 Routes)** | **`0` violations** across all 21 routes in Headless Chromium |
-| **Stateful Explorer (`ignite-ui-audit --explore`)** | **`0` defects** across all 4 production apps & 14 explored routes |
+| **Stateful Explorer (`igni audit --explore`)** | **`0` defects** across all 4 production apps & 14 explored routes |
 | **Overflow + WCAG Verification Matrices** | **`864/864`** site · `36/36` sysmon · `36/36` notes · `36/36` M2 · `30/30` M3 · `30/30` hello |
 
 ## Included Applications
 
 ```bash
-# Build core, native backend, all 10 CLIs, examples, and freestanding WASM
+# Build core, native backend, unified `igni` CLI, examples, and freestanding WASM
 make -j all examples wasm
 
 # 1. Interactive Flagship Website, Component Wiki, Docs & Developer Studio
@@ -110,31 +110,33 @@ make -j all examples wasm
 
 # 4. Minimal Hello App & Hot-Reload Workbench
 ./bin/ignite-ui-hello
-./bin/ignite-ui-workbench --module build/demo_mod.so
+./bin/igni workbench --module build/demo_mod.so
 ```
 
-## 10 Compiled Pure-C11 CLIs
+## Unified Pure-C11 CLI (`igni`)
 
-| CLI | Purpose |
+All 10 developer, verification, and agent-native commands ship inside **one single pure-C11 binary (`bin/igni`)**, plus a **278 KB static `musl` binary (`bin/musl/igni`)** with zero `.so` dependencies for CI (`make musl-tools`):
+
+| Command | Purpose |
 | :--- | :--- |
-| `ignite-ui-init <hello\|dashboard\|editor> <dir>` | Scaffold a standalone C11 project with `Makefile` (`pkg-config`) and tests |
-| `ignite-ui-doc [list\|show\|search\|skills]` | Offline terminal docs, 35 component APIs, and engineering guides (`< 2 ms`) |
-| `ignite-ui-learn` | Interactive terminal walkthrough of core `v0.1.0` concepts |
-| `ignite-ui-lint [--json] <files...>` | Static linter checking `rem` sizing, semantic tokens, accessible labels, and core isolation |
-| `ignite-ui-verify [--json] --bin <app> ...` | Parallel overflow, sibling-overlap, text-clipping, and contrast matrix runner |
-| `ignite-ui-audit --bin <app> [--json]` | Headless audit + `0.0000%` Dark↔Light roundtrip + anti-flicker + PNG capture |
-| `ignite-ui-doctor [--check-drift] [--json]` | Toolchain diagnostics and header/doc/skill/schema drift check |
-| `ignite-ui-schema [--compact]` | Machine-readable JSON catalog of all 35 components, 4 palettes, and 10 audit rules |
-| `ignite-ui-ctl run --bin <app> ...` | Playwright-grade live & headless driver (`locators`, `drag-label`, `wait`, `screenshot-full`, assertions, PNG diffs) |
-| `ignite-ui-workbench --module <mod.so>` | Fast `inotify` `.so` hot-reload host with live `--ctl-sock` collaboration (`reload`, `workbench-status`) |
+| `igni init <hello\|dashboard\|editor> <dir>` | Scaffold a standalone C11 project with `Makefile` and verification targets |
+| `igni workbench --module <mod.so>` | Fast `inotify` `.so` hot-reload host with live `--ctl-sock` collaboration (`reload`, `workbench-status`) |
+| `igni lint [--json] <files...>` | Static linter checking `rem` sizing, semantic tokens, accessible labels, and core isolation |
+| `igni verify [--json] --bin <app> ...` | Parallel overflow, sibling-overlap, text-clipping, and contrast matrix runner |
+| `igni audit --bin <app> [--explore] [--json]` | Headless audit + `0.0000%` Dark↔Light roundtrip + anti-flicker + stateful WCAG explorer |
+| `igni ctl run --bin <app> ...` | Playwright-grade live & headless driver (`locators`, `drag-label`, `wait`, `screenshot-full`, assertions, PNG diffs) |
+| `igni doc [list\|show\|search\|skills]` | Offline terminal docs, 38 component APIs, and engineering guides (`< 2 ms`) |
+| `igni doctor [--check-drift] [--json]` | Toolchain diagnostics and header/doc/skill/schema drift check |
+| `igni schema [--compact\|--json]` | Machine-readable JSON catalog of all 38 components, 4 palettes, and 15 audit rules |
+| `igni learn <ingest\|propose>` | Failure-to-guardrail JSONL ledger generating `SKILL.md` and regression test proposals |
 
 ## Live Hot-Reload & Agent Automation Loop
 
-Drive any Ignite UI binary headlessly in one command — with semantic locator discovery, deterministic hover-delay stepping, slider drags, assertions, and stitched full-page PNG capture — or attach `ignite-ui-ctl` to a live hot-reloading Workbench window:
+Drive any Ignite UI binary headlessly in one command — with semantic locator discovery, deterministic hover-delay stepping, slider drags, assertions, and stitched full-page PNG capture — or attach `igni ctl` to a live hot-reloading Workbench window:
 
 ```bash
 # 1. One-command headless verification & full-page visual capture
-./bin/ignite-ui-ctl run --bin ./bin/ignite-ui-site --size 1280x760 --cmd '
+./bin/igni ctl run --bin ./bin/ignite-ui-site --size 1280x760 --cmd '
   assert-audit; assert-cursor "Themes" pointer;
   wait 100; assert-tooltip-hidden; wait 400; assert-tooltip-visible "palettes";
   drag-label "Corner Radius" 0.2 0.85; screenshot-full /tmp/site_full.png
@@ -142,20 +144,20 @@ Drive any Ignite UI binary headlessly in one command — with semantic locator d
 
 # 2. Shared live hot-reload window (human + agent collaborating on one socket)
 make flagship-mod
-./bin/ignite-ui-workbench --module build/flagship_site_mod.so \
+./bin/igni workbench --module build/flagship_site_mod.so \
   --watch examples/flagship_site/site_view_home.h --build-cmd "make flagship-mod" \
   --ctl-sock /tmp/ignite-live.sock --size 1440x900
 
 # Connect from another terminal or coding agent
-./bin/ignite-ui-ctl --sock /tmp/ignite-live.sock locators interactive
-./bin/ignite-ui-ctl --sock /tmp/ignite-live.sock route "#/studio"
-./bin/ignite-ui-ctl --sock /tmp/ignite-live.sock reload
+./bin/igni ctl --sock /tmp/ignite-live.sock locators interactive
+./bin/igni ctl --sock /tmp/ignite-live.sock route "#/studio"
+./bin/igni ctl --sock /tmp/ignite-live.sock reload
 ```
 
 ## Installing & Building External Apps (`pkg-config`)
 
 ```bash
-# Install libigniteui.a, headers, igniteui.pc, all 10 CLIs, and skills
+# Install libigniteui.a, headers, igniteui.pc, unified `igni` CLI, and skills
 make install PREFIX=/usr/local
 
 # Or stage into a local prefix for testing
@@ -164,10 +166,10 @@ export PKG_CONFIG_PATH="$HOME/.local/lib/pkgconfig:$PKG_CONFIG_PATH"
 export PATH="$HOME/.local/bin:$PATH"
 
 # Scaffold and build a standalone app against the installed SDK
-ignite-ui-init dashboard my_app
+igni init dashboard my_app
 make -C my_app
-ignite-ui-lint --json my_app/main.c
-ignite-ui-audit --bin ./my_app/app --size 1280x760 --json
+igni lint --json my_app/main.c
+igni audit --bin ./my_app/my_app --size 1280x760 --json
 ```
 
 Run the complete multi-compiler test suite (`gcc`, `clang`, static `musl-gcc`, ASan+UBSan+LSan, freestanding `wasm32`, unit tests, benchmarks, live interactive journeys, drift checks, and matrices):

@@ -3,7 +3,7 @@
 
 /*
  * Hot-reloadable Ignite UI v0.1.0 Workbench Demo Module (.so).
- * Edit and recompile into build/demo_mod.so while ignite-ui-workbench is running:
+ * Edit and recompile into build/demo_mod.so while `igni workbench` is running:
  * clicks, slider value, and switch state survive every reload intact!
  */
 

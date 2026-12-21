@@ -1345,64 +1345,111 @@ static void home_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                     /* ── 6. DEVELOPER & VERIFICATION CLI TOOLS ── */
                     IUI_COL(&(iui_col_t){ .gap = iui_rem(0.95f), .w = iui_pct(100.0f) }) {
                         IUI_COL(&(iui_col_t){ .gap = iui_rem(0.30f), .w = iui_pct(100.0f) }) {
-                            IUI_TEXT("NATIVE TOOLCHAIN", &(iui_text_t){
+                            IUI_TEXT("UNIFIED CLI", &(iui_text_t){
                                 .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_ACCENT_FG, .monospace = true,
                             });
-                            iui_node_t h2 = IUI_TEXT("Command-Line Tools Built In", &(iui_text_t){
+                            iui_node_t h2 = IUI_TEXT("One Binary for the Whole Workflow", &(iui_text_t){
                                 .role = compact ? IUI_TYPE_H2 : IUI_TYPE_H1,
                                 .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true,
                             });
                             iui_a11y_set_role(ctx, h2, IUI_A11Y_ROLE_HEADING);
                             iui_a11y_set_heading_level(ctx, h2, 2u);
                             IUI_TEXT(
-                                "Every scaffold, doc lookup, layout check, and live test runs as a small compiled C binary — no Python scripts or browser plugins required.",
+                                "One tiny compiled C11 binary replaces your bundler, Storybook, linter, Playwright, and axe-core — zero Python, zero Node, and a 278 KB static musl build for CI.",
                                 &(iui_text_t){ .role = IUI_TYPE_BODY, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true });
                         }
-                        IUI_GRID(&(iui_grid_t){
-                            .cols = "repeat(auto-fit, minmax(22rem, 1fr))",
-                            .gap  = iui_rem(0.60f),
-                        }) {
-                            static const char *const k_cli_cmd[10] = {
-                                "ignite-ui-init hello my_app",
-                                "ignite-ui-doc show IUI_GRID",
-                                "ignite-ui-lint --json src/*.c",
-                                "./bin/ignite-ui-verify --bin ./bin/ignite-ui-hello",
-                                "ignite-ui-audit --bin ./app --json",
-                                "ignite-ui-ctl run --bin ./app",
-                                "ignite-ui-doctor --check-drift",
-                                "ignite-ui-workbench --module mod.so",
-                                "ignite-ui-schema --compact",
-                                "ignite-ui-learn",
-                            };
-                            static const char *const k_cli_desc[10] = {
-                                "Create a starter hello, dashboard, or editor project",
-                                "Read offline API docs and craft guides in <2 ms",
-                                "Catch raw pixel constants, hard-coded colors, and OS leaks",
-                                "Test every screen across sizes, font scales, and themes",
-                                "Check layout, contrast, theme roundtrip, and frame stability",
-                                "Drive a running window over a Unix socket and diff PNGs",
-                                "Verify your compiler toolchain and catch doc/header drift",
-                                "Hot-reload UI modules (.so) as you save in your editor",
-                                "Export a JSON catalog of all 38 widgets and audit rules",
-                                "Turn failed audits into reusable lint guardrails (ingest / propose)",
-                            };
-                            for (uint32_t i = 0u; i < 10u; i++) {
-                                IUI_SHELL_CMD(&(iui_shell_cmd_t){
-                                    .cmd             = k_cli_cmd[i],
-                                    .desc            = k_cli_desc[i],
-                                    .show_copy_toast = true,
-                                });
-                            }
-                        }
 
-                        site_build_code_card_lang(ctx, app, "Quick Verification Loop",
-                            "# Scaffold, build, lint, test across viewports, and audit\n"
-                            "ignite-ui-init dashboard my_dash && make -C my_dash\n"
-                            "ignite-ui-lint --json my_dash/main.c\n"
-                            "ignite-ui-verify --bin ./my_dash/app --view default: \\\n"
-                            "  --viewports 310x620,450x540,760x620,1040x700,1280x760 --fonts 12,16,20 --themes dark,light\n"
-                            "ignite-ui-audit --bin ./my_dash/app --size 1280x760 --json",
-                            "sh");
+                        IUI_BOX(&(iui_box_t){
+                            .layout = { .dir = IUI_DIR_COL, .gap = iui_rem(1.05f),
+                                        .pad = iui_pad_rem(compact ? 1.0f : 1.35f), .w = iui_pct(100.0f) },
+                            .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_NONE,
+                                        .border_w = 0.0f, .radius_rem = 0.75f, .elev = IUI_ELEV_1,
+                                        .backdrop_blur = 20.0f },
+                            .role   = IUI_A11Y_ROLE_REGION, .a11y_label = "Unified igni CLI showcase",
+                        }) {
+                            IUI_ROW(&(iui_row_t){
+                                .w = iui_pct(100.0f), .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER,
+                                .wrap = true, .gap = iui_rem(0.65f),
+                            }) {
+                                IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.65f), .align_y = IUI_CENTER, .wrap = true }) {
+                                    IUI_BOX(&(iui_box_t){
+                                        .layout = { .w = iui_rem(2.15f), .h = iui_rem(2.15f), .no_shrink = true,
+                                                    .align_x = IUI_CENTER, .align_y = IUI_CENTER },
+                                        .style  = { .bg_tok = IUI_TOK_SURFACE_ELEVATED, .radius_rem = 0.45f },
+                                    }) {
+                                        IUI_ICON(IUI_ICON_TERMINAL, &(iui_icon_spec_t){
+                                            .size_rem = 1.05f, .fg_tok = IUI_TOK_ACCENT_FG,
+                                        });
+                                    }
+                                    IUI_COL(&(iui_col_t){ .gap = iui_rem(0.10f) }) {
+                                        IUI_TEXT("igni", &(iui_text_t){
+                                            .role = IUI_TYPE_H3, .fg_tok = IUI_TOK_FG_PRIMARY, .monospace = true,
+                                        });
+                                        IUI_TEXT("10 subcommands in one pure-C11 executable", &(iui_text_t){
+                                            .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true,
+                                        });
+                                    }
+                                }
+                                IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.40f), .wrap = true, .align_y = IUI_CENTER }) {
+                                    IUI_BADGE(&(iui_badge_t){ .text = "278 KB musl", .tone = IUI_TONE_ACCENT });
+                                    IUI_BADGE(&(iui_badge_t){ .text = "JSON-out", .tone = IUI_TONE_SUCCESS });
+                                }
+                            }
+
+                            IUI_GRID(&(iui_grid_t){
+                                .cols = compact ? "1fr" : "1fr 1fr",
+                                .gap  = iui_rem(0.45f),
+                            }) {
+                                static const char *const k_igni_cmd[10] = {
+                                    "igni init",
+                                    "igni workbench",
+                                    "igni lint",
+                                    "igni verify",
+                                    "igni audit",
+                                    "igni ctl",
+                                    "igni doc",
+                                    "igni doctor",
+                                    "igni schema",
+                                    "igni learn",
+                                };
+                                static const char *const k_igni_desc[10] = {
+                                    "Scaffold a hello, dashboard, or editor project",
+                                    "Hot-reload .so modules on save with live Inspector",
+                                    "Catch raw pixels, hard-coded colors, and OS leaks",
+                                    "Test viewports, font scales, and themes in parallel",
+                                    "Explore controls, WCAG rules, flicker, and roundtrip",
+                                    "Drive live windows over a socket and diff PNGs",
+                                    "Read offline API docs, widgets, and skills in <2 ms",
+                                    "Verify your toolchain and catch header or doc drift",
+                                    "Export a JSON catalog of all 38 widgets and rules",
+                                    "Turn failed audits into reusable lint guardrails",
+                                };
+                                for (uint32_t i = 0u; i < 10u; i++) {
+                                    IUI_BOX(&(iui_box_t){
+                                        .layout = { .dir = IUI_DIR_COL, .gap = iui_rem(0.15f),
+                                                    .pad = iui_pad_xy_rem(0.75f, 0.55f), .w = iui_pct(100.0f) },
+                                        .style  = { .bg_tok = IUI_TOK_SURFACE_BASE, .border_tok = IUI_TOK_NONE,
+                                                    .border_w = 0.0f, .radius_rem = 0.45f },
+                                    }) {
+                                        IUI_TEXT(k_igni_cmd[i], &(iui_text_t){
+                                            .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_ACCENT_FG,
+                                            .monospace = true, .wrap = true,
+                                        });
+                                        IUI_TEXT(k_igni_desc[i], &(iui_text_t){
+                                            .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true,
+                                        });
+                                    }
+                                }
+                            }
+
+                            site_build_code_card_lang(ctx, app, "Quickstart Workflow",
+                                "igni init dashboard my_dash && make -C my_dash\n"
+                                "igni lint --json my_dash/main.c\n"
+                                "igni verify --bin ./my_dash/my_dash --view default: \\\n"
+                                "  --viewports 310x620,450x540,760x620,1040x700,1280x760 --fonts 12,16,20 --themes dark,light\n"
+                                "igni audit --bin ./my_dash/my_dash --explore --json",
+                                "sh");
+                        }
                     }
                 }
             }

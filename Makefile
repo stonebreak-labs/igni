@@ -99,7 +99,7 @@ WASM_CORE_CFLAGS := --target=wasm32 -std=c11 -Oz -ffunction-sections -fdata-sect
 WASM_OPT_LDFLAGS := --no-entry --allow-undefined --gc-sections --strip-all \
                     --compress-relocations --merge-data-segments -O2 --lto-O2
 
-.PHONY: all core core-musl core-wasm tools tools-musl bench-tools examples release flagship-mod \
+.PHONY: all core core-musl core-wasm tools musl-tools tools-musl bench-tools examples release flagship-mod \
         wasm wasm-hello wasm-m2 wasm-m3 wasm-site studio-sdk \
         test-m1 bench-m1 check-m1 check-fast check-explore \
         check-explore-hello check-explore-notes check-explore-sysmon check-explore-site \
@@ -314,106 +314,127 @@ $(PC_FILE): Makefile | $(BUILD_DIR)
 
 pkgconfig: $(PC_FILE)
 
-# ── M3 & M10: 10 Pure-C11 Developer & Agent-Native CLI Tools ──────────────────
-TOOL_LINT_BIN      := $(BIN_DIR)/ignite-ui-lint
-TOOL_VERIFY_BIN    := $(BIN_DIR)/ignite-ui-verify
-TOOL_SCHEMA_BIN    := $(BIN_DIR)/ignite-ui-schema
-TOOL_WORKBENCH_BIN := $(BIN_DIR)/ignite-ui-workbench
-TOOL_CTL_BIN       := $(BIN_DIR)/ignite-ui-ctl
-TOOL_DOC_BIN       := $(BIN_DIR)/ignite-ui-doc
-TOOL_DOCTOR_BIN    := $(BIN_DIR)/ignite-ui-doctor
-TOOL_INIT_BIN      := $(BIN_DIR)/ignite-ui-init
-TOOL_AUDIT_BIN     := $(BIN_DIR)/ignite-ui-audit
-TOOL_LEARN_BIN     := $(BIN_DIR)/ignite-ui-learn
+# ── M12c: Unified Pure-C11 `igni` CLI (All 10 Commands in ONE Executable) ────
+IGNI_BIN       := $(BIN_DIR)/igni
+IGNI_OBJ_DIR   := $(CORE_OBJ_DIR)/tools
+IGNI_HDR       := tools/igni_cmds.h
 
-ALL_TOOLS := \
-	$(TOOL_LINT_BIN) $(TOOL_VERIFY_BIN) $(TOOL_SCHEMA_BIN) \
-	$(TOOL_WORKBENCH_BIN) $(TOOL_CTL_BIN) $(TOOL_DOC_BIN) \
-	$(TOOL_DOCTOR_BIN) $(TOOL_INIT_BIN) $(TOOL_AUDIT_BIN) $(TOOL_LEARN_BIN)
+IGNI_OBJS := \
+	$(IGNI_OBJ_DIR)/igni.o \
+	$(IGNI_OBJ_DIR)/ignite_ui_init.o \
+	$(IGNI_OBJ_DIR)/ignite_ui_lint.o \
+	$(IGNI_OBJ_DIR)/ignite_ui_verify.o \
+	$(IGNI_OBJ_DIR)/ignite_ui_audit.o \
+	$(IGNI_OBJ_DIR)/ignite_ui_ctl.o \
+	$(IGNI_OBJ_DIR)/ignite_ui_doc.o \
+	$(IGNI_OBJ_DIR)/ignite_ui_schema.o \
+	$(IGNI_OBJ_DIR)/ignite_ui_doctor.o \
+	$(IGNI_OBJ_DIR)/ignite_ui_learn.o \
+	$(IGNI_OBJ_DIR)/ignite_ui_workbench.o
 
-tools: $(ALL_TOOLS)
+$(IGNI_OBJ_DIR):
+	@mkdir -p $@
 
-$(TOOL_LINT_BIN): tools/ignite_ui_lint.c | $(BIN_DIR)
-	$(CC) $(STRICT_C11) $(OPT) $< -o $@
+$(IGNI_OBJ_DIR)/igni.o: tools/igni.c $(IGNI_HDR) | $(IGNI_OBJ_DIR)
+	$(CC) $(STRICT_C11) $(OPT) -c $< -o $@
 
-$(TOOL_VERIFY_BIN): tools/ignite_ui_verify.c | $(BIN_DIR)
-	$(CC) $(STRICT_C11) $(OPT) -pthread $< -o $@
+$(IGNI_OBJ_DIR)/ignite_ui_init.o: tools/ignite_ui_init.c $(IGNI_HDR) | $(IGNI_OBJ_DIR)
+	$(CC) $(STRICT_C11) $(OPT) -c $< -o $@
 
-$(TOOL_SCHEMA_BIN): tools/ignite_ui_schema.c | $(BIN_DIR)
-	$(CC) $(STRICT_C11) $(OPT) $< -o $@
+$(IGNI_OBJ_DIR)/ignite_ui_lint.o: tools/ignite_ui_lint.c $(IGNI_HDR) | $(IGNI_OBJ_DIR)
+	$(CC) $(STRICT_C11) $(OPT) -c $< -o $@
 
-$(TOOL_CTL_BIN): tools/ignite_ui_ctl.c | $(BIN_DIR)
-	$(CC) $(STRICT_C11) $(OPT) $(PNG_CFLAGS) $< -o $@ $(PNG_LIBS) -lm
+$(IGNI_OBJ_DIR)/ignite_ui_verify.o: tools/ignite_ui_verify.c $(IGNI_HDR) | $(IGNI_OBJ_DIR)
+	$(CC) $(STRICT_C11) $(OPT) -pthread -c $< -o $@
 
-$(TOOL_DOC_BIN): tools/ignite_ui_doc.c examples/flagship_site/site_docs_data.h examples/flagship_site/site_components_data.h $(CORE_HEADERS) | $(BIN_DIR)
-	$(CC) $(STRICT_C11) $(OPT) -Iinclude -Iinclude/igniteui/core $< -o $@
+$(IGNI_OBJ_DIR)/ignite_ui_audit.o: tools/ignite_ui_audit.c $(IGNI_HDR) | $(IGNI_OBJ_DIR)
+	$(CC) $(STRICT_C11) $(OPT) $(PNG_CFLAGS) -c $< -o $@
 
-$(TOOL_DOCTOR_BIN): tools/ignite_ui_doctor.c | $(BIN_DIR)
-	$(CC) $(STRICT_C11) $(OPT) $< -o $@
+$(IGNI_OBJ_DIR)/ignite_ui_ctl.o: tools/ignite_ui_ctl.c $(IGNI_HDR) | $(IGNI_OBJ_DIR)
+	$(CC) $(STRICT_C11) $(OPT) $(PNG_CFLAGS) -c $< -o $@
 
-$(TOOL_INIT_BIN): tools/ignite_ui_init.c | $(BIN_DIR)
-	$(CC) $(STRICT_C11) $(OPT) $< -o $@
+$(IGNI_OBJ_DIR)/ignite_ui_doc.o: tools/ignite_ui_doc.c $(IGNI_HDR) examples/flagship_site/site_docs_data.h examples/flagship_site/site_components_data.h $(CORE_HEADERS) | $(IGNI_OBJ_DIR)
+	$(CC) $(STRICT_C11) $(OPT) -Iinclude -Iinclude/igniteui/core -c $< -o $@
 
-$(TOOL_AUDIT_BIN): tools/ignite_ui_audit.c | $(BIN_DIR)
-	$(CC) $(STRICT_C11) $(OPT) $(PNG_CFLAGS) $< -o $@ $(PNG_LIBS)
+$(IGNI_OBJ_DIR)/ignite_ui_schema.o: tools/ignite_ui_schema.c $(IGNI_HDR) | $(IGNI_OBJ_DIR)
+	$(CC) $(STRICT_C11) $(OPT) -c $< -o $@
 
-$(TOOL_LEARN_BIN): tools/ignite_ui_learn.c | $(BIN_DIR)
-	$(CC) $(STRICT_C11) $(OPT) $< -o $@
+$(IGNI_OBJ_DIR)/ignite_ui_doctor.o: tools/ignite_ui_doctor.c $(IGNI_HDR) | $(IGNI_OBJ_DIR)
+	$(CC) $(STRICT_C11) $(OPT) -c $< -o $@
 
-$(TOOL_WORKBENCH_BIN): tools/ignite_ui_workbench.c $(CORE_LIB) $(NATIVE_LIB) $(CORE_HEADERS) | $(BIN_DIR)
-	$(CC) $(NATIVE_CFLAGS) -rdynamic $< \
+$(IGNI_OBJ_DIR)/ignite_ui_learn.o: tools/ignite_ui_learn.c $(IGNI_HDR) | $(IGNI_OBJ_DIR)
+	$(CC) $(STRICT_C11) $(OPT) -c $< -o $@
+
+$(IGNI_OBJ_DIR)/ignite_ui_workbench.o: tools/ignite_ui_workbench.c $(IGNI_HDR) $(CORE_HEADERS) | $(IGNI_OBJ_DIR)
+	$(CC) $(NATIVE_CFLAGS) -c $< -o $@
+
+$(IGNI_BIN): $(IGNI_OBJS) $(CORE_LIB) $(NATIVE_LIB) | $(BIN_DIR)
+	$(CC) $(NATIVE_CFLAGS) -pthread -rdynamic $(IGNI_OBJS) \
 		-Wl,--whole-archive $(CORE_LIB) -Wl,--no-whole-archive \
 		$(NATIVE_LIB) -o $@ $(WL_LIBS) -ldl
 
-# ── M12c: Portable Static musl Single-File CLI Executables (0 .so deps) ──────
+tools: $(IGNI_BIN)
+
+# ── M12c: Single Portable Static musl `igni` CLI (9 Headless Commands, 0 .so) ─
 MUSL_BIN_DIR      := $(BIN_DIR)/musl
-MUSL_TOOL_CFLAGS  := $(STRICT_C11) -Os -static -ffunction-sections -fdata-sections \
+MUSL_TOOL_OBJ_DIR := $(MUSL_DIR)/tools
+MUSL_IGNI_BIN     := $(MUSL_BIN_DIR)/igni
+MUSL_TOOL_CFLAGS  := $(STRICT_C11) -Os -ffunction-sections -fdata-sections \
                      -fno-asynchronous-unwind-tables -fno-unwind-tables
-MUSL_TOOL_LDFLAGS := -Wl,--gc-sections -s
+MUSL_TOOL_LDFLAGS := -static -pthread -Wl,--gc-sections -s
 
-MUSL_TOOLS := \
-	$(MUSL_BIN_DIR)/ignite-ui-lint \
-	$(MUSL_BIN_DIR)/ignite-ui-verify \
-	$(MUSL_BIN_DIR)/ignite-ui-schema \
-	$(MUSL_BIN_DIR)/ignite-ui-ctl \
-	$(MUSL_BIN_DIR)/ignite-ui-doc \
-	$(MUSL_BIN_DIR)/ignite-ui-doctor \
-	$(MUSL_BIN_DIR)/ignite-ui-init \
-	$(MUSL_BIN_DIR)/ignite-ui-audit \
-	$(MUSL_BIN_DIR)/ignite-ui-learn
+MUSL_IGNI_OBJS := \
+	$(MUSL_TOOL_OBJ_DIR)/igni.o \
+	$(MUSL_TOOL_OBJ_DIR)/ignite_ui_init.o \
+	$(MUSL_TOOL_OBJ_DIR)/ignite_ui_lint.o \
+	$(MUSL_TOOL_OBJ_DIR)/ignite_ui_verify.o \
+	$(MUSL_TOOL_OBJ_DIR)/ignite_ui_audit.o \
+	$(MUSL_TOOL_OBJ_DIR)/ignite_ui_ctl.o \
+	$(MUSL_TOOL_OBJ_DIR)/ignite_ui_doc.o \
+	$(MUSL_TOOL_OBJ_DIR)/ignite_ui_schema.o \
+	$(MUSL_TOOL_OBJ_DIR)/ignite_ui_doctor.o \
+	$(MUSL_TOOL_OBJ_DIR)/ignite_ui_learn.o
 
-$(MUSL_BIN_DIR):
+$(MUSL_BIN_DIR) $(MUSL_TOOL_OBJ_DIR):
 	@mkdir -p $@
 
-$(MUSL_BIN_DIR)/ignite-ui-lint: tools/ignite_ui_lint.c | $(MUSL_BIN_DIR)
-	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) $< $(MUSL_TOOL_LDFLAGS) -o $@
+$(MUSL_TOOL_OBJ_DIR)/igni.o: tools/igni.c $(IGNI_HDR) | $(MUSL_TOOL_OBJ_DIR)
+	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) -DIGNI_HEADLESS_ONLY -c $< -o $@
 
-$(MUSL_BIN_DIR)/ignite-ui-verify: tools/ignite_ui_verify.c | $(MUSL_BIN_DIR)
-	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) -pthread $< $(MUSL_TOOL_LDFLAGS) -o $@
+$(MUSL_TOOL_OBJ_DIR)/ignite_ui_init.o: tools/ignite_ui_init.c $(IGNI_HDR) | $(MUSL_TOOL_OBJ_DIR)
+	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) -c $< -o $@
 
-$(MUSL_BIN_DIR)/ignite-ui-schema: tools/ignite_ui_schema.c | $(MUSL_BIN_DIR)
-	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) $< $(MUSL_TOOL_LDFLAGS) -o $@
+$(MUSL_TOOL_OBJ_DIR)/ignite_ui_lint.o: tools/ignite_ui_lint.c $(IGNI_HDR) | $(MUSL_TOOL_OBJ_DIR)
+	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) -c $< -o $@
 
-$(MUSL_BIN_DIR)/ignite-ui-ctl: tools/ignite_ui_ctl.c tools/iui_minipng.h | $(MUSL_BIN_DIR)
-	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) -DIUI_MINIPNG $< $(MUSL_TOOL_LDFLAGS) -o $@ -lm
+$(MUSL_TOOL_OBJ_DIR)/ignite_ui_verify.o: tools/ignite_ui_verify.c $(IGNI_HDR) | $(MUSL_TOOL_OBJ_DIR)
+	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) -pthread -c $< -o $@
 
-$(MUSL_BIN_DIR)/ignite-ui-doc: tools/ignite_ui_doc.c examples/flagship_site/site_docs_data.h examples/flagship_site/site_components_data.h $(CORE_HEADERS) | $(MUSL_BIN_DIR)
-	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) -Iinclude -Iinclude/igniteui/core $< $(MUSL_TOOL_LDFLAGS) -o $@
+$(MUSL_TOOL_OBJ_DIR)/ignite_ui_audit.o: tools/ignite_ui_audit.c $(IGNI_HDR) tools/iui_minipng.h | $(MUSL_TOOL_OBJ_DIR)
+	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) -DIUI_MINIPNG -c $< -o $@
 
-$(MUSL_BIN_DIR)/ignite-ui-doctor: tools/ignite_ui_doctor.c | $(MUSL_BIN_DIR)
-	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) $< $(MUSL_TOOL_LDFLAGS) -o $@
+$(MUSL_TOOL_OBJ_DIR)/ignite_ui_ctl.o: tools/ignite_ui_ctl.c $(IGNI_HDR) tools/iui_minipng.h | $(MUSL_TOOL_OBJ_DIR)
+	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) -DIUI_MINIPNG -c $< -o $@
 
-$(MUSL_BIN_DIR)/ignite-ui-init: tools/ignite_ui_init.c | $(MUSL_BIN_DIR)
-	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) $< $(MUSL_TOOL_LDFLAGS) -o $@
+$(MUSL_TOOL_OBJ_DIR)/ignite_ui_doc.o: tools/ignite_ui_doc.c $(IGNI_HDR) examples/flagship_site/site_docs_data.h examples/flagship_site/site_components_data.h $(CORE_HEADERS) | $(MUSL_TOOL_OBJ_DIR)
+	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) -Iinclude -Iinclude/igniteui/core -c $< -o $@
 
-$(MUSL_BIN_DIR)/ignite-ui-audit: tools/ignite_ui_audit.c tools/iui_minipng.h | $(MUSL_BIN_DIR)
-	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) -DIUI_MINIPNG $< $(MUSL_TOOL_LDFLAGS) -o $@
+$(MUSL_TOOL_OBJ_DIR)/ignite_ui_schema.o: tools/ignite_ui_schema.c $(IGNI_HDR) | $(MUSL_TOOL_OBJ_DIR)
+	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) -c $< -o $@
 
-$(MUSL_BIN_DIR)/ignite-ui-learn: tools/ignite_ui_learn.c | $(MUSL_BIN_DIR)
-	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) $< $(MUSL_TOOL_LDFLAGS) -o $@
+$(MUSL_TOOL_OBJ_DIR)/ignite_ui_doctor.o: tools/ignite_ui_doctor.c $(IGNI_HDR) | $(MUSL_TOOL_OBJ_DIR)
+	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) -c $< -o $@
 
-tools-musl: $(MUSL_TOOLS)
-	@ls -lh $(MUSL_TOOLS)
+$(MUSL_TOOL_OBJ_DIR)/ignite_ui_learn.o: tools/ignite_ui_learn.c $(IGNI_HDR) | $(MUSL_TOOL_OBJ_DIR)
+	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) -c $< -o $@
+
+$(MUSL_IGNI_BIN): $(MUSL_IGNI_OBJS) | $(MUSL_BIN_DIR)
+	$(MUSL_CC) $(MUSL_IGNI_OBJS) $(MUSL_TOOL_LDFLAGS) -o $@ -lm
+
+musl-tools: $(MUSL_IGNI_BIN)
+	@ls -lh $(MUSL_IGNI_BIN)
+
+tools-musl: musl-tools
 
 # ── M12c: Pure-C11 CLI Latency Benchmark & Budget Gate ───────────────────────
 BENCH_TOOLS_BIN := $(BIN_DIR)/bench_tools
@@ -706,7 +727,7 @@ $(WASM_SITE_OUT): $(WASM_DIR)/wasm_libc.o $(WASM_DIR)/wasm_core_unity.o $(WASM_D
 		$(WASM_DIR)/wasm_backend.o $(WASM_DIR)/wasm_site.o -o $@
 
 # ── M10: SDK Packaging (make install PREFIX=... DESTDIR=...) ──────────────────
-install: $(CORE_LIB) $(NATIVE_LIB) $(FULL_LIB) $(PC_FILE) $(ALL_TOOLS)
+install: $(CORE_LIB) $(NATIVE_LIB) $(FULL_LIB) $(PC_FILE) $(IGNI_BIN)
 	@install -d $(DESTDIR)$(PREFIX)/include/igniteui/core \
 		$(DESTDIR)$(PREFIX)/include/igniteui/backends/vulkan \
 		$(DESTDIR)$(PREFIX)/include/igniteui/backends/wayland \
@@ -724,7 +745,7 @@ install: $(CORE_LIB) $(NATIVE_LIB) $(FULL_LIB) $(PC_FILE) $(ALL_TOOLS)
 	@install -m 644 include/igniteui/backends/wasm/*.h $(DESTDIR)$(PREFIX)/include/igniteui/backends/wasm/
 	@install -m 644 $(CORE_LIB) $(NATIVE_LIB) $(FULL_LIB) $(DESTDIR)$(PREFIX)/lib/
 	@install -m 644 $(PC_FILE) $(DESTDIR)$(PREFIX)/lib/pkgconfig/igniteui.pc
-	@install -m 755 $(ALL_TOOLS) $(DESTDIR)$(PREFIX)/bin/
+	@install -m 755 $(IGNI_BIN) $(DESTDIR)$(PREFIX)/bin/
 	@install -m 644 skills/ignite-ui-craft/SKILL.md $(DESTDIR)$(PREFIX)/share/ignite-ui/skills/ignite-ui-craft/
 	@install -m 644 skills/ignite-ui-testing/SKILL.md $(DESTDIR)$(PREFIX)/share/ignite-ui/skills/ignite-ui-testing/
 	@install -m 644 skills/ignite-ui-components/SKILL.md $(DESTDIR)$(PREFIX)/share/ignite-ui/skills/ignite-ui-components/
@@ -749,25 +770,25 @@ check-fast: core $(NATIVE_LIB) tools $(SITE_APP_BIN) $(TEST_M1_BIN) $(BENCH_M1_B
 	./$(TEST_M1_BIN)
 	./$(BENCH_M1_BIN) --check-budgets
 	./$(TEST_M3_BIN)
-	./$(TOOL_LINT_BIN) $(LINT_FAST_FILES)
-	./$(TOOL_DOCTOR_BIN) --check-drift
-	./$(TOOL_VERIFY_BIN) --bin ./$(SITE_APP_BIN) \
+	./$(IGNI_BIN) lint $(LINT_FAST_FILES)
+	./$(IGNI_BIN) doctor --check-drift
+	./$(IGNI_BIN) verify --bin ./$(SITE_APP_BIN) \
 		--view "home:" --view "components:--route #/components" \
 		--view "examples:--route #/examples" \
 		--view "docs:--route #/docs" --view "studio:--route #/studio" \
 		--viewports 310x620,1280x760 --fonts 14 --themes dark,light
 
-check-explore-hello: $(TOOL_AUDIT_BIN) $(HELLO_APP_BIN)
-	./$(TOOL_AUDIT_BIN) --bin ./$(HELLO_APP_BIN) --explore --json
+check-explore-hello: $(IGNI_BIN) $(HELLO_APP_BIN)
+	./$(IGNI_BIN) audit --bin ./$(HELLO_APP_BIN) --explore --json
 
-check-explore-notes: $(TOOL_AUDIT_BIN) $(NOTES_APP_BIN)
-	./$(TOOL_AUDIT_BIN) --bin ./$(NOTES_APP_BIN) --explore --json
+check-explore-notes: $(IGNI_BIN) $(NOTES_APP_BIN)
+	./$(IGNI_BIN) audit --bin ./$(NOTES_APP_BIN) --explore --json
 
-check-explore-sysmon: $(TOOL_AUDIT_BIN) $(SYSMON_APP_BIN)
-	./$(TOOL_AUDIT_BIN) --bin ./$(SYSMON_APP_BIN) --paused --explore --json
+check-explore-sysmon: $(IGNI_BIN) $(SYSMON_APP_BIN)
+	./$(IGNI_BIN) audit --bin ./$(SYSMON_APP_BIN) --paused --explore --json
 
-check-explore-site: $(TOOL_AUDIT_BIN) $(SITE_APP_BIN)
-	./$(TOOL_AUDIT_BIN) --bin ./$(SITE_APP_BIN) --explore --routes "/,#/manifesto,#/components,#/components/buttons,#/components/selection,#/components/layout-nav,#/components/data-views,#/components/overlays-nav,#/examples,#/examples/topology,#/examples/music-player,#/docs,#/benchmarks,#/studio" --json
+check-explore-site: $(IGNI_BIN) $(SITE_APP_BIN)
+	./$(IGNI_BIN) audit --bin ./$(SITE_APP_BIN) --explore --routes "/,#/manifesto,#/components,#/components/buttons,#/components/selection,#/components/layout-nav,#/components/data-views,#/components/overlays-nav,#/examples,#/examples/topology,#/examples/music-player,#/docs,#/benchmarks,#/studio" --json
 
 check-explore: check-explore-hello check-explore-notes check-explore-sysmon check-explore-site
 
