@@ -112,6 +112,7 @@ Before handing off any UI change, pass **all four** pure-C11 verification gates:
 ./bin/ignite-ui-audit --bin ./bin/<app> --size 1280x760 --json --screenshots-dir /tmp/audit_pngs
 
 # 4. Inspect rendered PNGs directly & verify zero drift / full suite
+# When aligning UI to a Stitch/external reference, render and inspect the reference PNGs directly alongside our rendered PNGs before and after building — never work from class-name summaries.
 ./bin/ignite-ui-doctor --check-drift --json
 make check
 ```
