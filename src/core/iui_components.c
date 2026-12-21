@@ -5245,6 +5245,7 @@ static const char *node_kind_name(iui_node_kind_t k) {
         case IUI_NODE_IMAGE:  return "image";
         case IUI_NODE_VECTOR: return "vector";
         case IUI_NODE_CUSTOM: return "custom";
+        case IUI_NODE_SHADER: return "shader";
         default:              return "unknown";
     }
 }
@@ -5617,4 +5618,102 @@ iui_inspector_t *iui_win_inspector(iui_ctx_t *ctx, iui_win_t win) {
     ctx->build_last = saved_last;
     ctx->wins.svc_inspector[widx] = svc;
     return svc;
+}
+
+/* ==================== Custom GPU Shader Canvas Component ==================== */
+
+typedef struct {
+    iui_ev_fn fn;
+    void     *ud;
+} sc_key_box_t;
+
+static void shader_canvas_key_cb(iui_ev_t *ev, void *ud) {
+    if (!ev || !ud) return;
+    if (ev->key == IUI_KEY_ENTER || ev->key == IUI_KEY_SPACE) {
+        sc_key_box_t *box = (sc_key_box_t *)ud;
+        if (box->fn) {
+            box->fn(ev, box->ud);
+            ev->stop_propagation = true;
+            ev->prevent_default  = true;
+        }
+    }
+}
+
+iui_node_t iui_build_shader_canvas(iui_ctx_t *ctx, iui_node_t parent,
+                                   const iui_shader_canvas_spec_t *spec) {
+    if (!ctx || !spec) return IUI_NODE_NULL;
+    iui_node_t n = iui_node_create(ctx, IUI_NODE_SHADER);
+    if (iui_node_is_null(n)) return IUI_NODE_NULL;
+
+    iui_layout_in_t li = iui_layout_in_default();
+    li.pos       = spec->position;
+    li.width     = spec->w;
+    li.height    = spec->h;
+    li.min_w     = spec->min_w;
+    li.min_h     = spec->min_h;
+    li.flex_grow = spec->grow;
+    if (spec->position == IUI_POS_ABSOLUTE) {
+        li.inset_x = spec->inset_left;
+        li.inset_y = spec->inset_top;
+        if (li.width.unit == IUI_LEN_AUTO) {
+            li.width = iui_pct(100.0f);
+        }
+        if (li.height.unit == IUI_LEN_AUTO) {
+            li.height = iui_pct(100.0f);
+        }
+    }
+    iui_node_set_layout(ctx, n, &li);
+
+    iui_style_t st = iui_style_default();
+    float rad = spec->radius;
+    if (spec->radius_rem > 0.0f) rad = spec->radius_rem * iui_ctx_tokens(ctx)->rem_px;
+    if (rad > 0.0f) st.radius = iui_radii_all(rad);
+    st.opacity = (spec->opacity > 0.0f) ? iui_clampf(spec->opacity, 0.0f, 1.0f) : 1.0f;
+    st.z_index = spec->z_index;
+    if (spec->on_click) {
+        st.cursor = (spec->cursor != IUI_CURSOR_INHERIT) ? spec->cursor : IUI_CURSOR_POINTER;
+    } else if (spec->decorative) {
+        st.pointer_events = IUI_PE_NONE;
+    } else if (spec->cursor != IUI_CURSOR_INHERIT) {
+        st.cursor = spec->cursor;
+    }
+    iui_node_set_style(ctx, n, &st);
+
+    if (!iui_shader_is_null(spec->shader)) {
+        iui_shader_canvas_set_shader(ctx, n, spec->shader);
+    }
+    if (spec->initial_params && spec->initial_param_count > 0u) {
+        iui_shader_canvas_set_params(ctx, n, spec->initial_params, spec->initial_param_count);
+    }
+
+    if (spec->on_click) {
+        iui_a11y_set_role(ctx, n, IUI_A11Y_ROLE_BUTTON);
+        iui_a11y_set_label(ctx, n, (spec->a11y_label && spec->a11y_label[0]) ? spec->a11y_label : "Interactive shader canvas");
+        iui_a11y_set_states(ctx, n, IUI_A11Y_STATE_FOCUSABLE, true);
+        (void)iui_node_on(ctx, n, IUI_EV_CLICK, false, spec->on_click, spec->on_click_ud);
+        sc_key_box_t *kb = (sc_key_box_t *)iui_scope_alloc(ctx, sizeof(sc_key_box_t));
+        if (kb) {
+            kb->fn = spec->on_click;
+            kb->ud = spec->on_click_ud;
+            (void)iui_node_on(ctx, n, IUI_EV_KEY_DOWN, false, shader_canvas_key_cb, kb);
+        }
+    } else if (spec->decorative) {
+        iui_a11y_set_role(ctx, n, IUI_A11Y_ROLE_NONE);
+        iui_a11y_set_states(ctx, n, IUI_A11Y_STATE_HIDDEN, true);
+    } else {
+        iui_a11y_set_role(ctx, n, IUI_A11Y_ROLE_IMAGE);
+        if (spec->a11y_label && spec->a11y_label[0]) {
+            iui_a11y_set_label(ctx, n, spec->a11y_label);
+        }
+    }
+
+    if (spec->on_frame) {
+        (void)iui_on_frame(ctx, spec->animate_sig, spec->on_frame, spec->on_frame_ud);
+    }
+
+    if (!iui_node_is_null(parent)) {
+        iui_node_append(ctx, parent, n);
+    }
+    ctx->build_last = n;
+    return n;
 }

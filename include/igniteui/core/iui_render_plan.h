@@ -17,6 +17,7 @@ typedef enum {
     IUI_CMD_IMAGE,
     IUI_CMD_VECTOR_PATH,
     IUI_CMD_BACKDROP_BLUR,
+    IUI_CMD_SHADER,
     IUI_CMD_CLIP_PUSH,
     IUI_CMD_CLIP_POP,
     IUI_CMD_LAYER_PUSH,
@@ -70,6 +71,13 @@ typedef struct {
     uint32_t       vec_idx_offset;
     uint32_t       vec_idx_count;
 
+    /* Custom GPU Shader (for IUI_CMD_SHADER) */
+    uint32_t       shader_id;
+    uint32_t       shader_param_offset; /* float offset into plan->shader_params */
+    uint32_t       shader_param_count;  /* 0..IUI_SHADER_MAX_PARAMS */
+    float          shader_time_sec;
+    float          shader_dt_sec;
+
     /* 2D Affine Layer (for IUI_CMD_LAYER_PUSH) */
     iui_affine2d_t transform;
 } iui_render_cmd_t;
@@ -92,6 +100,18 @@ typedef struct {
     uint32_t          path_cap;
 
     iui_vec_mesh_t    vec_mesh;
+
+    float            *shader_params;
+    uint32_t          shader_param_count;
+    uint32_t          shader_param_cap;
+
+    const iui_ctx_t  *source_ctx;
+    iui_rgba_t        theme_bg;
+    iui_rgba_t        theme_accent;
+    bool              reduced_motion;
+    bool              has_pointer;
+    float             pointer_x;
+    float             pointer_y;
 
     uint64_t          compile_count;
     iui_alloc_t       alloc;

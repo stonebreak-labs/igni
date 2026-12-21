@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "iui_vk.h"
+#include "../../core/iui_shader.h"
 
 #include <ctype.h>
 #include <dirent.h>
@@ -30,6 +31,9 @@ static const uint32_t k_ui_blur_vert_spv[] =
 ;
 static const uint32_t k_ui_blur_frag_spv[] =
 #include "shaders/ui_blur.frag.spv.h"
+;
+static const uint32_t k_ui_shader_vert_spv[] =
+#include "shaders/ui_shader.vert.spv.h"
 ;
 
 typedef struct {
@@ -529,16 +533,17 @@ bool iui_vk_init_device(iui_vk_t *v, bool need_wayland_surface, const char *app_
     };
     if (vkCreateSampler(v->device, &smi, NULL, &v->linear_sampler) != VK_SUCCESS) return false;
 
-    /* Descriptor pool (supports up to 32 concurrent windows/popups x 2 frames-in-flight) */
-    VkDescriptorPoolSize pool_sz[2] = {
+    /* Descriptor pool (supports up to 32 concurrent windows/popups x 2 frames-in-flight + dynamic shader UBOs) */
+    VkDescriptorPoolSize pool_sz[3] = {
         { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 128u },
         { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 384u },
+        { VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, 16u },
     };
     VkDescriptorPoolCreateInfo dpci = {
         .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,
         .flags = VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT,
-        .maxSets = 384u,
-        .poolSizeCount = 2u,
+        .maxSets = 400u,
+        .poolSizeCount = 3u,
         .pPoolSizes = pool_sz,
     };
     if (vkCreateDescriptorPool(v->device, &dpci, NULL, &v->desc_pool) != VK_SUCCESS) return false;
@@ -567,6 +572,18 @@ bool iui_vk_init_device(iui_vk_t *v, bool need_wayland_surface, const char *app_
     };
     if (vkCreateDescriptorSetLayout(v->device, &dsl_blur, NULL, &v->blur_dsl) != VK_SUCCESS) return false;
 
+    /* Custom shader descriptor set layout: binding 0 = dynamic 512B std140 UBO */
+    VkDescriptorSetLayoutBinding sh_b[1] = {
+        { 0u, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, 1u,
+          VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, NULL },
+    };
+    VkDescriptorSetLayoutCreateInfo dsl_sh = {
+        .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
+        .bindingCount = 1u,
+        .pBindings = sh_b,
+    };
+    if (vkCreateDescriptorSetLayout(v->device, &dsl_sh, NULL, &v->shader_dsl) != VK_SUCCESS) return false;
+
     /* Pipeline layouts */
     VkPushConstantRange sdf_pcr = { VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0u, sizeof(iui_vk_sdf_pc_t) };
     VkPipelineLayoutCreateInfo sdf_pli = {
@@ -590,6 +607,20 @@ bool iui_vk_init_device(iui_vk_t *v, bool need_wayland_surface, const char *app_
         .pushConstantRangeCount = 1u, .pPushConstantRanges = &blur_pcr,
     };
     if (vkCreatePipelineLayout(v->device, &blur_pli, NULL, &v->blur_pl) != VK_SUCCESS) return false;
+
+    VkPushConstantRange sh_pcr = {
+        VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
+        0u, sizeof(iui_vk_shader_pc_t)
+    };
+    VkPipelineLayoutCreateInfo sh_pli = {
+        .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
+        .setLayoutCount = 1u, .pSetLayouts = &v->shader_dsl,
+        .pushConstantRangeCount = 1u, .pPushConstantRanges = &sh_pcr,
+    };
+    if (vkCreatePipelineLayout(v->device, &sh_pli, NULL, &v->shader_pl) != VK_SUCCESS) return false;
+
+    v->shader_vs = vk_shader_mod(v->device, k_ui_shader_vert_spv, sizeof(k_ui_shader_vert_spv));
+    if (!v->shader_vs) return false;
 
     /* Common fixed-function state */
     VkPipelineInputAssemblyStateCreateInfo ia = {
@@ -713,7 +744,13 @@ bool iui_vk_init_device(iui_vk_t *v, bool need_wayland_surface, const char *app_
     vkDestroyShaderModule(v->device, bl_vs, NULL);
     vkDestroyShaderModule(v->device, bl_fs, NULL);
 
-    /* Double-buffered host-visible SSBO + VBO + IBO (CPU recording overlaps GPU execution!) */
+    /* Double-buffered host-visible SSBO + VBO + IBO + Dynamic Custom Shader UBO */
+    VkPhysicalDeviceProperties pdp;
+    vkGetPhysicalDeviceProperties(v->phys, &pdp);
+    uint32_t ubo_align = (uint32_t)pdp.limits.minUniformBufferOffsetAlignment;
+    if (ubo_align < 64u) ubo_align = 64u;
+    v->shader_ubo_stride = ((IUI_SHADER_UBO_BYTES + ubo_align - 1u) / ubo_align) * ubo_align;
+
     VkMemoryPropertyFlags host_vis = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
     for (uint32_t fi = 0u; fi < IUI_VK_FRAMES_IN_FLIGHT; fi++) {
         if (!vk_create_buf(v, (VkDeviceSize)IUI_VK_MAX_QUADS * sizeof(iui_gpu_quad_t),
@@ -724,9 +761,33 @@ bool iui_vk_init_device(iui_vk_t *v, bool need_wayland_surface, const char *app_
                            &v->vec_vtx_buf[fi], &v->vec_vtx_mem[fi], (void **)&v->vec_vtx_map[fi]) ||
             !vk_create_buf(v, (VkDeviceSize)IUI_VK_MAX_VEC_INDICES * sizeof(uint32_t),
                            VK_BUFFER_USAGE_INDEX_BUFFER_BIT, host_vis,
-                           &v->vec_idx_buf[fi], &v->vec_idx_mem[fi], (void **)&v->vec_idx_map[fi])) {
+                           &v->vec_idx_buf[fi], &v->vec_idx_mem[fi], (void **)&v->vec_idx_map[fi]) ||
+            !vk_create_buf(v, (VkDeviceSize)IUI_VK_MAX_SHADER_DRAWS * (VkDeviceSize)v->shader_ubo_stride,
+                           VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, host_vis,
+                           &v->shader_ubo_buf[fi], &v->shader_ubo_mem[fi], (void **)&v->shader_ubo_map[fi])) {
             return false;
         }
+    }
+    {
+        VkDescriptorSetLayout sh_layouts[IUI_VK_FRAMES_IN_FLIGHT] = { v->shader_dsl, v->shader_dsl };
+        VkDescriptorSetAllocateInfo sh_ai = {
+            .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
+            .descriptorPool = v->desc_pool,
+            .descriptorSetCount = IUI_VK_FRAMES_IN_FLIGHT,
+            .pSetLayouts = sh_layouts,
+        };
+        if (vkAllocateDescriptorSets(v->device, &sh_ai, v->shader_ds) != VK_SUCCESS) return false;
+        VkDescriptorBufferInfo sbi0 = { v->shader_ubo_buf[0], 0u, IUI_SHADER_UBO_BYTES };
+        VkDescriptorBufferInfo sbi1 = { v->shader_ubo_buf[1], 0u, IUI_SHADER_UBO_BYTES };
+        VkWriteDescriptorSet sw[2] = {
+            { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = v->shader_ds[0],
+              .dstBinding = 0u, .descriptorCount = 1u,
+              .descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, .pBufferInfo = &sbi0 },
+            { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = v->shader_ds[1],
+              .dstBinding = 0u, .descriptorCount = 1u,
+              .descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, .pBufferInfo = &sbi1 },
+        };
+        vkUpdateDescriptorSets(v->device, 2u, sw, 0u, NULL);
     }
 
     /* R8 glyph atlas texture + staging buffer */
@@ -1014,14 +1075,20 @@ void iui_vk_destroy(iui_vk_t *v) {
         if (v->linear_sampler)  vkDestroySampler(v->device, v->linear_sampler, NULL);
 
         for (uint32_t fi = 0u; fi < IUI_VK_FRAMES_IN_FLIGHT; fi++) {
-            if (v->quad_buf[fi])    vkDestroyBuffer(v->device, v->quad_buf[fi], NULL);
-            if (v->quad_mem[fi])    vkFreeMemory(v->device, v->quad_mem[fi], NULL);
-            if (v->vec_vtx_buf[fi]) vkDestroyBuffer(v->device, v->vec_vtx_buf[fi], NULL);
-            if (v->vec_vtx_mem[fi]) vkFreeMemory(v->device, v->vec_vtx_mem[fi], NULL);
-            if (v->vec_idx_buf[fi]) vkDestroyBuffer(v->device, v->vec_idx_buf[fi], NULL);
-            if (v->vec_idx_mem[fi]) vkFreeMemory(v->device, v->vec_idx_mem[fi], NULL);
+            if (v->quad_buf[fi])       vkDestroyBuffer(v->device, v->quad_buf[fi], NULL);
+            if (v->quad_mem[fi])       vkFreeMemory(v->device, v->quad_mem[fi], NULL);
+            if (v->vec_vtx_buf[fi])    vkDestroyBuffer(v->device, v->vec_vtx_buf[fi], NULL);
+            if (v->vec_vtx_mem[fi])    vkFreeMemory(v->device, v->vec_vtx_mem[fi], NULL);
+            if (v->vec_idx_buf[fi])    vkDestroyBuffer(v->device, v->vec_idx_buf[fi], NULL);
+            if (v->vec_idx_mem[fi])    vkFreeMemory(v->device, v->vec_idx_mem[fi], NULL);
+            if (v->shader_ubo_buf[fi]) vkDestroyBuffer(v->device, v->shader_ubo_buf[fi], NULL);
+            if (v->shader_ubo_mem[fi]) vkFreeMemory(v->device, v->shader_ubo_mem[fi], NULL);
         }
 
+        for (uint32_t si = 0u; si < v->shader_cache_count; si++) {
+            if (v->shaders[si].pipeline) vkDestroyPipeline(v->device, v->shaders[si].pipeline, NULL);
+        }
+        if (v->shader_vs)         vkDestroyShaderModule(v->device, v->shader_vs, NULL);
         if (v->sdf_pipe)          vkDestroyPipeline(v->device, v->sdf_pipe, NULL);
         if (v->vec_pipe)          vkDestroyPipeline(v->device, v->vec_pipe, NULL);
         if (v->blur_pipe)         vkDestroyPipeline(v->device, v->blur_pipe, NULL);
@@ -1030,8 +1097,10 @@ void iui_vk_destroy(iui_vk_t *v) {
         if (v->sdf_pl)            vkDestroyPipelineLayout(v->device, v->sdf_pl, NULL);
         if (v->vec_pl)            vkDestroyPipelineLayout(v->device, v->vec_pl, NULL);
         if (v->blur_pl)           vkDestroyPipelineLayout(v->device, v->blur_pl, NULL);
+        if (v->shader_pl)         vkDestroyPipelineLayout(v->device, v->shader_pl, NULL);
         if (v->sdf_dsl)           vkDestroyDescriptorSetLayout(v->device, v->sdf_dsl, NULL);
         if (v->blur_dsl)          vkDestroyDescriptorSetLayout(v->device, v->blur_dsl, NULL);
+        if (v->shader_dsl)        vkDestroyDescriptorSetLayout(v->device, v->shader_dsl, NULL);
         if (v->desc_pool)         vkDestroyDescriptorPool(v->device, v->desc_pool, NULL);
 
         if (v->rp_scene_clear)  vkDestroyRenderPass(v->device, v->rp_scene_clear, NULL);
@@ -1362,12 +1431,111 @@ static void vk_emit_text_cmd(iui_vk_t *v, const iui_render_plan_t *plan, const i
     }
 }
 
+static VkPipeline vk_get_or_create_shader_pipe(iui_vk_t *v, const iui_ctx_t *ctx, uint32_t shader_id) {
+    if (!v || !ctx || shader_id == 0u || !v->shader_vs) return VK_NULL_HANDLE;
+    iui_shader_t sh = { shader_id };
+    const iui_shader_desc_t *desc = iui_shader_get_desc(ctx, sh);
+    if (!desc || !desc->spirv_words || desc->spirv_word_count == 0u) return VK_NULL_HANDLE;
+    uint32_t ver = iui_shader_get_version(ctx, sh);
+
+    int slot = -1;
+    for (uint32_t i = 0u; i < v->shader_cache_count; i++) {
+        if (v->shaders[i].shader_id == shader_id) {
+            if (v->shaders[i].version == ver && v->shaders[i].pipeline != VK_NULL_HANDLE) {
+                return v->shaders[i].pipeline;
+            }
+            slot = (int)i;
+            break;
+        }
+    }
+    if (slot < 0) {
+        if (v->shader_cache_count >= IUI_VK_MAX_SHADERS) return VK_NULL_HANDLE;
+        slot = (int)v->shader_cache_count++;
+        memset(&v->shaders[slot], 0, sizeof(v->shaders[slot]));
+    } else if (v->shaders[slot].pipeline != VK_NULL_HANDLE) {
+        vkDeviceWaitIdle(v->device);
+        vkDestroyPipeline(v->device, v->shaders[slot].pipeline, NULL);
+        v->shaders[slot].pipeline = VK_NULL_HANDLE;
+    }
+
+    VkShaderModule fs = vk_shader_mod(v->device, desc->spirv_words,
+                                      (size_t)desc->spirv_word_count * sizeof(uint32_t));
+    if (!fs) return VK_NULL_HANDLE;
+
+    VkPipelineShaderStageCreateInfo stages[2] = {
+        { .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
+          .stage = VK_SHADER_STAGE_VERTEX_BIT, .module = v->shader_vs, .pName = "main" },
+        { .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
+          .stage = VK_SHADER_STAGE_FRAGMENT_BIT, .module = fs, .pName = "main" },
+    };
+    VkPipelineVertexInputStateCreateInfo vi = {
+        .sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO,
+    };
+    VkPipelineInputAssemblyStateCreateInfo ia = {
+        .sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO,
+        .topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST,
+    };
+    VkPipelineViewportStateCreateInfo vp_st = {
+        .sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO,
+        .viewportCount = 1u, .scissorCount = 1u,
+    };
+    VkPipelineRasterizationStateCreateInfo rs = {
+        .sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO,
+        .polygonMode = VK_POLYGON_MODE_FILL,
+        .cullMode = VK_CULL_MODE_NONE,
+        .frontFace = VK_FRONT_FACE_CLOCKWISE,
+        .lineWidth = 1.0f,
+    };
+    VkPipelineMultisampleStateCreateInfo ms_scene = {
+        .sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO,
+        .rasterizationSamples = v->scene_samples,
+    };
+    VkDynamicState dyn_states[2] = { VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR };
+    VkPipelineDynamicStateCreateInfo dyn = {
+        .sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO,
+        .dynamicStateCount = 2u, .pDynamicStates = dyn_states,
+    };
+    VkPipelineColorBlendAttachmentState premul = {
+        .blendEnable = VK_TRUE,
+        .srcColorBlendFactor = VK_BLEND_FACTOR_ONE,
+        .dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA,
+        .colorBlendOp = VK_BLEND_OP_ADD,
+        .srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE,
+        .dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA,
+        .alphaBlendOp = VK_BLEND_OP_ADD,
+        .colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
+                          VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT,
+    };
+    VkPipelineColorBlendStateCreateInfo cb = {
+        .sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO,
+        .attachmentCount = 1u, .pAttachments = &premul,
+    };
+    VkGraphicsPipelineCreateInfo gpi = {
+        .sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO,
+        .stageCount = 2u, .pStages = stages,
+        .pVertexInputState = &vi, .pInputAssemblyState = &ia,
+        .pViewportState = &vp_st, .pRasterizationState = &rs,
+        .pMultisampleState = &ms_scene, .pColorBlendState = &cb,
+        .pDynamicState = &dyn, .layout = v->shader_pl, .renderPass = v->rp_scene_clear,
+    };
+    VkPipeline pipe = VK_NULL_HANDLE;
+    VkResult res = vkCreateGraphicsPipelines(v->device, VK_NULL_HANDLE, 1u, &gpi, NULL, &pipe);
+    vkDestroyShaderModule(v->device, fs, NULL);
+    if (res != VK_SUCCESS) return VK_NULL_HANDLE;
+
+    v->shaders[slot].shader_id = shader_id;
+    v->shaders[slot].version   = ver;
+    v->shaders[slot].pipeline  = pipe;
+    return pipe;
+}
+
 static void vk_flatten_render_plan(iui_vk_t *v, const iui_render_plan_t *plan,
                                    uint32_t phys_w, uint32_t phys_h, float scale, bool is_dark) {
-    v->quad_count    = 0u;
-    v->vec_vtx_count = 0u;
-    v->vec_idx_count = 0u;
-    v->op_count      = 0u;
+    v->quad_count        = 0u;
+    v->vec_vtx_count     = 0u;
+    v->vec_idx_count     = 0u;
+    v->shader_draw_count = 0u;
+    v->op_count          = 0u;
     if (!plan) return;
 
     /* Copy pre-tessellated vector vertices & indices once into current frame slot */
@@ -1587,6 +1755,70 @@ static void vk_flatten_render_plan(iui_vk_t *v, const iui_render_plan_t *plan,
                 }
                 break;
 
+            case IUI_CMD_SHADER: {
+                if (c->shader_id != 0u && v->shader_draw_count < IUI_VK_MAX_SHADER_DRAWS &&
+                    v->op_count < IUI_VK_MAX_OPS) {
+                    uint32_t fi   = v->frame_idx;
+                    uint32_t slot = v->shader_draw_count++;
+                    float *ubo = (float *)(v->shader_ubo_map[fi] + (size_t)slot * (size_t)v->shader_ubo_stride);
+                    memset(ubo, 0, IUI_SHADER_UBO_BYTES);
+                    /* 0: u_rect_px */
+                    ubo[0] = c->rect.x * scale; ubo[1] = c->rect.y * scale;
+                    ubo[2] = c->rect.w * scale; ubo[3] = c->rect.h * scale;
+                    /* 1: u_clip_rect */
+                    ubo[4] = clip[0]; ubo[5] = clip[1]; ubo[6] = clip[2]; ubo[7] = clip[3];
+                    /* 2: u_clip_radii */
+                    ubo[8]  = v->cur_clip_radii[0]; ubo[9]  = v->cur_clip_radii[1];
+                    ubo[10] = v->cur_clip_radii[2]; ubo[11] = v->cur_clip_radii[3];
+                    /* 3: u_radii */
+                    ubo[12] = c->radius.tl * scale; ubo[13] = c->radius.tr * scale;
+                    ubo[14] = c->radius.br * scale; ubo[15] = c->radius.bl * scale;
+                    /* 4: u_time_dpi */
+                    ubo[16] = c->shader_time_sec; ubo[17] = c->shader_dt_sec;
+                    ubo[18] = scale;              ubo[19] = is_dark ? 1.0f : 0.0f;
+                    /* 5: u_flags */
+                    float plx = -1.0f, ply = -1.0f;
+                    if (plan->has_pointer && c->rect.w > 0.5f && c->rect.h > 0.5f) {
+                        plx = (plan->pointer_x - c->rect.x) / c->rect.w;
+                        ply = (plan->pointer_y - c->rect.y) / c->rect.h;
+                    }
+                    ubo[20] = op * c->opacity;
+                    ubo[21] = plan->reduced_motion ? 1.0f : 0.0f;
+                    ubo[22] = plx;
+                    ubo[23] = ply;
+                    /* 6: u_theme_bg */
+                    ubo[24] = plan->theme_bg.r; ubo[25] = plan->theme_bg.g;
+                    ubo[26] = plan->theme_bg.b; ubo[27] = plan->theme_bg.a;
+                    /* 7: u_theme_accent */
+                    ubo[28] = plan->theme_accent.r; ubo[29] = plan->theme_accent.g;
+                    ubo[30] = plan->theme_accent.b; ubo[31] = plan->theme_accent.a;
+                    /* 8..31: u_params[24] */
+                    if (c->shader_param_count > 0u && plan->shader_params) {
+                        uint32_t pc = c->shader_param_count;
+                        if (pc > IUI_SHADER_MAX_PARAMS) pc = IUI_SHADER_MAX_PARAMS;
+                        if (c->shader_param_offset + pc <= plan->shader_param_count) {
+                            memcpy(ubo + 32, plan->shader_params + c->shader_param_offset,
+                                   (size_t)pc * sizeof(float));
+                        }
+                    }
+
+                    iui_vk_op_t *so = &v->ops[v->op_count++];
+                    memset(so, 0, sizeof(*so));
+                    so->kind  = IUI_VK_OP_SHADER;
+                    so->first = slot;
+                    so->count = c->shader_id;
+                    so->shader_pc.viewport_extra[0] = (float)phys_w;
+                    so->shader_pc.viewport_extra[1] = (float)phys_h;
+                    so->shader_pc.viewport_extra[2] = scale;
+                    so->shader_pc.viewport_extra[3] = is_dark ? 1.0f : 0.0f;
+                    so->shader_pc.xform_mat[0] = mat.a; so->shader_pc.xform_mat[1] = mat.b;
+                    so->shader_pc.xform_mat[2] = mat.c; so->shader_pc.xform_mat[3] = mat.d;
+                    so->shader_pc.xform_t[0]   = mat.tx; so->shader_pc.xform_t[1] = mat.ty;
+                    so->shader_pc.xform_t[2]   = op * c->opacity;
+                }
+                break;
+            }
+
             case IUI_CMD_IMAGE:
             default:
                 break;
@@ -1751,6 +1983,15 @@ bool iui_vk_render_plan(iui_vk_t *v, iui_vk_surf_t *s, const iui_render_plan_t *
     /* Flatten render plan into this frame's mapped GPU buffers & op stream */
     vk_flatten_render_plan(v, plan, s->width, s->height, dpi_scale, is_dark);
 
+    /* Pre-warm any custom shader pipelines outside command buffer recording */
+    if (v->shader_draw_count > 0u && plan->source_ctx) {
+        for (uint32_t i = 0u; i < v->op_count; i++) {
+            if (v->ops[i].kind == IUI_VK_OP_SHADER) {
+                (void)vk_get_or_create_shader_pipe(v, plan->source_ctx, v->ops[i].count);
+            }
+        }
+    }
+
     vkResetCommandBuffer(cmd, 0u);
     VkCommandBufferBeginInfo cbi = { .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO };
     if (vkBeginCommandBuffer(cmd, &cbi) != VK_SUCCESS) return false;
@@ -1851,6 +2092,18 @@ bool iui_vk_render_plan(iui_vk_t *v, iui_vk_surf_t *s, const iui_render_plan_t *
             vkCmdPushConstants(cmd, v->vec_pl, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
                                0u, sizeof(op->vec_pc), &op->vec_pc);
             vkCmdDrawIndexed(cmd, op->count, 1u, op->first, 0, 0u);
+        } else if (op->kind == IUI_VK_OP_SHADER && plan->source_ctx) {
+            VkPipeline sp = vk_get_or_create_shader_pipe(v, plan->source_ctx, op->count);
+            if (sp != VK_NULL_HANDLE) {
+                uint32_t dyn_off = op->first * v->shader_ubo_stride;
+                vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, sp);
+                vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, v->shader_pl,
+                                        0u, 1u, &v->shader_ds[fi], 1u, &dyn_off);
+                vkCmdPushConstants(cmd, v->shader_pl,
+                                   VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
+                                   0u, sizeof(op->shader_pc), &op->shader_pc);
+                vkCmdDraw(cmd, 6u, 1u, 0u, 0u);
+            }
         }
     }
     vkCmdEndRenderPass(cmd);

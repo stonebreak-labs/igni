@@ -15,6 +15,7 @@
 #include "core/iui_async.h"
 #include "core/iui_a11y.h"
 #include "core/iui_vector.h"
+#include "core/iui_shader.h"
 #include "core/iui_render_plan.h"
 #include "core/iui_backend.h"
 #include "core/iui_builder.h"

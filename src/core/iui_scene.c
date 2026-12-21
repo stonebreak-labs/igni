@@ -221,6 +221,7 @@ void iui_node_content_release(iui_ctx_t *ctx, uint32_t idx) {
     iui_mem_free(&ctx->alloc, c->path_cmds);
     iui_mem_free(&ctx->alloc, c->vec_cache_verts);
     iui_mem_free(&ctx->alloc, c->vec_cache_indices);
+    iui_mem_free(&ctx->alloc, c->shader_params);
     memset(c, 0, sizeof(*c));
     n->content_idx[idx] = IUI_INVALID_IDX;
     (void)iui_u32_free_push(&ctx->alloc, &n->content_free, &n->content_free_count,
@@ -512,6 +513,7 @@ iui_ctx_t *iui_ctx_create_with_alloc(iui_alloc_t alloc) {
     iui_anim_init_ctx(ctx);
     iui_theme_init_ctx(ctx);
     iui_doc_init_ctx(ctx);
+    iui_shader_init_ctx(ctx);
     iui_str_buf_init(&ctx->clipboard_buf, alloc);
     return ctx;
 }
@@ -539,6 +541,7 @@ void iui_ctx_destroy(iui_ctx_t *ctx) {
             iui_mem_free(&a, c->path_cmds);
             iui_mem_free(&a, c->vec_cache_verts);
             iui_mem_free(&a, c->vec_cache_indices);
+            iui_mem_free(&a, c->shader_params);
         }
         if (ctx->nodes.a11y_idx[i] != IUI_INVALID_IDX) {
             iui_a11y_free_node_strings(ctx, i);
@@ -550,6 +553,7 @@ void iui_ctx_destroy(iui_ctx_t *ctx) {
     }
 
     iui_doc_shutdown_ctx(ctx);
+    iui_shader_shutdown_ctx(ctx);
     iui_str_buf_free(&ctx->clipboard_buf);
     iui_signal_shutdown_ctx(ctx);
     iui_async_shutdown_ctx(ctx);

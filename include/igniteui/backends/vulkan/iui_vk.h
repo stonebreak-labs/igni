@@ -20,7 +20,9 @@ extern "C" {
 #define IUI_VK_MAX_QUADS        16384u
 #define IUI_VK_MAX_VEC_VERTS   131072u
 #define IUI_VK_MAX_VEC_INDICES 393216u
-#define IUI_VK_MAX_OPS         4096u
+#define IUI_VK_MAX_OPS          4096u
+#define IUI_VK_MAX_SHADER_DRAWS 128u
+#define IUI_VK_MAX_SHADERS      64u
 
 /* Shared 256-byte (16 x vec4) std430 GPU quad struct — identical across Vulkan, WebGPU & WebGL2 */
 typedef struct {
@@ -49,18 +51,32 @@ typedef struct {
     float xform_t[4];
 } iui_vk_vec_pc_t;
 
+typedef struct {
+    float viewport_extra[4];
+    float xform_mat[4];
+    float xform_t[4];
+} iui_vk_shader_pc_t;
+
+typedef struct {
+    uint32_t   shader_id;
+    uint32_t   version;
+    VkPipeline pipeline;
+} iui_vk_shader_entry_t;
+
 typedef enum {
     IUI_VK_OP_QUADS = 0,
     IUI_VK_OP_VECTOR,
-    IUI_VK_OP_BLUR
+    IUI_VK_OP_BLUR,
+    IUI_VK_OP_SHADER
 } iui_vk_op_kind_t;
 
 typedef struct {
-    iui_vk_op_kind_t kind;
-    uint32_t         first;
-    uint32_t         count;
-    float            blur_px;
-    iui_vk_vec_pc_t  vec_pc;
+    iui_vk_op_kind_t   kind;
+    uint32_t           first;
+    uint32_t           count;
+    float              blur_px;
+    iui_vk_vec_pc_t    vec_pc;
+    iui_vk_shader_pc_t shader_pc;
 } iui_vk_op_t;
 
 typedef struct {
@@ -139,9 +155,20 @@ typedef struct iui_vk {
     VkDescriptorPool      desc_pool;
     VkDescriptorSetLayout sdf_dsl;
     VkDescriptorSetLayout blur_dsl;
+    VkDescriptorSetLayout shader_dsl;
     VkPipelineLayout      sdf_pl;
     VkPipelineLayout      vec_pl;
     VkPipelineLayout      blur_pl;
+    VkPipelineLayout      shader_pl;
+    VkShaderModule        shader_vs;
+    VkDescriptorSet       shader_ds[IUI_VK_FRAMES_IN_FLIGHT];
+    VkBuffer              shader_ubo_buf[IUI_VK_FRAMES_IN_FLIGHT];
+    VkDeviceMemory        shader_ubo_mem[IUI_VK_FRAMES_IN_FLIGHT];
+    uint8_t              *shader_ubo_map[IUI_VK_FRAMES_IN_FLIGHT];
+    uint32_t              shader_ubo_stride;
+    uint32_t              shader_draw_count;
+    iui_vk_shader_entry_t shaders[IUI_VK_MAX_SHADERS];
+    uint32_t              shader_cache_count;
     VkPipeline            sdf_pipe;
     VkPipeline            vec_pipe;
     VkPipeline            blur_pipe;

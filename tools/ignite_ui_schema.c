@@ -26,7 +26,7 @@ typedef struct {
     const char *summary;
 } schema_comp_t;
 
-static const schema_comp_t k_catalog[36] = {
+static const schema_comp_t k_catalog[37] = {
     { "Button",            "IUI_BUTTON",              "Controls",     "buttons",      "button",      "6 semantic variants with WCAG auto-ink, reactive label_sig/tone_sig/disabled_sig & tactile states" },
     { "Icon Button",       "IUI_ICON_BUTTON",         "Controls",     "buttons",      "button",      "Square icon action enforcing WCAG 2.5.8 target sizing and mandatory a11y_label" },
     { "Badge",             "IUI_BADGE",               "Controls",     "buttons",      "text",        "Semantic tone pill supporting static text or reactive label_sig/tone_sig bindings" },
@@ -62,7 +62,8 @@ static const schema_comp_t k_catalog[36] = {
     { "Toast",             "iui_win_toasts",          "Overlays",     "overlays-nav", "alert",       "Auto-dismissing tone-coded notification stack with ALERT role" },
     { "Command Palette",   "iui_win_palette",         "Overlays",     "overlays-nav", "dialog",      "Fuzzy-search Ctrl+K global launcher indexing routes, docs & actions" },
     { "Vimium Hints",      "iui_win_hints",           "Overlays",     "overlays-nav", "region",      "Keyboard-only Ctrl+J interactive hint overlay for mouse-free navigation" },
-    { "Element Inspector", "iui_win_inspector",       "Overlays",     "overlays-nav", "dialog",      "Live Ctrl+Shift+I box-model, layout & WCAG contrast overlay inspector" }
+    { "Element Inspector", "iui_win_inspector",       "Overlays",     "overlays-nav", "dialog",      "Live Ctrl+Shift+I box-model, layout & WCAG contrast overlay inspector" },
+    { "Shader Canvas",     "IUI_SHADER_CANVAS",       "GPU Shaders",  "shader-canvas","image",       "First-class custom fragment shader surface (512B std140 UBO, 4x MSAA RGBA16F, Vulkan SPIR-V / WebGPU WGSL / WebGL2, 0-layout paint updates, display-rate iui_on_frame / 0% idle CPU)" }
 };
 
 static const char *const k_tokens_json =
@@ -179,13 +180,14 @@ static const char *const k_full_head_parts[] = {
     "    {\"id\": \"IUI_PRESET_ALABASTER_LIGHT\", \"name\": \"Alabaster Light\", \"mode\": \"light\", \"base\": \"#f6f6f8\", \"card\": \"#ffffff\", \"accent\": \"#b93810\", \"description\": \"Pure daylight porcelain surfaces with deep Ember accent\"},\n"
     "    {\"id\": \"IUI_PRESET_WARM_PAPER\", \"name\": \"Warm Paper\", \"mode\": \"light\", \"base\": \"#f5f2eb\", \"card\": \"#fffdf9\", \"accent\": \"#b43e14\", \"description\": \"Editorial warm ivory surfaces with terracotta ink\"}\n"
     "  ],\n"
-    "  \"component_count\": 36,\n"
+    "  \"component_count\": 37,\n"
     "  \"components\": {\n"
     "    \"containers\": [\"IUI_BOX\", \"IUI_ROW\", \"IUI_COL\", \"IUI_GRID\", \"IUI_SCROLL\", \"IUI_CARD\", \"IUI_ACCORDION\", \"IUI_SPLIT_PANE\"],\n"
     "    \"controls\": [\"IUI_BUTTON\", \"IUI_ICON_BUTTON\", \"IUI_BADGE\", \"IUI_CHIP_FLOW\", \"IUI_CHECKBOX\", \"IUI_TOGGLE_SWITCH\", \"IUI_RADIO_GROUP\", \"IUI_SLIDER\", \"IUI_SLIDER_V\", \"IUI_TABS\", \"IUI_SEGMENTED\", \"IUI_SELECT\", \"IUI_PROGRESS_BAR\", \"IUI_PROGRESS_RING\", \"IUI_BREADCRUMBS\"],\n"
     "    \"text\": [\"IUI_TEXTFIELD\", \"IUI_CODE_EDITOR\", \"IUI_CODE_BLOCK\", \"IUI_SHELL_CMD\"],\n"
     "    \"data\": [\"IUI_KV_ROW\", \"IUI_TABLE\", \"IUI_SPARKLINE\", \"IUI_VLIST\", \"IUI_TREE\", \"IUI_DND_LIST\"],\n"
-    "    \"overlays_nav\": [\"IUI_MODAL\", \"IUI_DRAWER\", \"IUI_POPOVER\", \"iui_win_menu\", \"iui_win_tooltips\", \"iui_win_toasts\", \"iui_win_palette\", \"iui_win_hints\", \"iui_win_inspector\"]\n"
+    "    \"overlays_nav\": [\"IUI_MODAL\", \"IUI_DRAWER\", \"IUI_POPOVER\", \"iui_win_menu\", \"iui_win_tooltips\", \"iui_win_toasts\", \"iui_win_palette\", \"iui_win_hints\", \"iui_win_inspector\"],\n"
+    "    \"gpu_shaders\": [\"IUI_SHADER_CANVAS\", \"iui_shader_register\", \"iui_shader_canvas_set_params\", \"iui_on_frame\"]\n"
     "  },\n"
     "  \"catalog\": [\n"
 };
@@ -302,10 +304,11 @@ int main(int argc, char **argv) {
         if (compact) putchar('\n');
         return 0;
     }
+    const int n_cat = (int)(sizeof(k_catalog) / sizeof(k_catalog[0]));
     if (comp_q) {
-        int matches[36];
+        int matches[64];
         int nm = 0;
-        for (int i = 0; i < 36; i++) {
+        for (int i = 0; i < n_cat; i++) {
             if (str_icontains(k_catalog[i].name, comp_q) ||
                 str_icontains(k_catalog[i].wiki_slug, comp_q) ||
                 str_icontains(k_catalog[i].macro, comp_q) ||
@@ -330,8 +333,8 @@ int main(int argc, char **argv) {
     for (size_t i = 0u; i < nh; i++) {
         emit_text(k_full_head_parts[i], compact);
     }
-    for (int i = 0; i < 36; i++) {
-        emit_comp_item(&k_catalog[i], (i + 1 < 36), compact);
+    for (int i = 0; i < n_cat; i++) {
+        emit_comp_item(&k_catalog[i], (i + 1 < n_cat), compact);
     }
     emit_text(k_full_tail, compact);
     if (compact) putchar('\n');

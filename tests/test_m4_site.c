@@ -363,9 +363,10 @@ static void test_schema_catalog(void) {
         json_skip_ws(&p);
         CHECK(valid && *p == '\0', "ignite-ui-schema output is strictly valid RFC 8259 JSON");
 
-        /* Verify all 36 components in catalog */
-        CHECK(strstr(sr.out, "\"component_count\": 36") != NULL, "schema declares component_count: 36");
-        CHECK(count_substr(sr.out, "\"wiki_slug\":") == 36u, "schema catalog exposes exact 36 retained components");
+        /* Verify all 37 components in catalog (including Shader Canvas) */
+        CHECK(strstr(sr.out, "\"component_count\": 37") != NULL, "schema declares component_count: 37");
+        CHECK(count_substr(sr.out, "\"wiki_slug\":") == 37u, "schema catalog exposes exact 37 retained components");
+        CHECK(strstr(sr.out, "\"IUI_SHADER_CANVAS\"") != NULL, "schema exposes IUI_SHADER_CANVAS");
 
         /* Verify all 4 curated theme presets */
         CHECK(strstr(sr.out, "IUI_PRESET_IGNITE_CARBON") != NULL &&

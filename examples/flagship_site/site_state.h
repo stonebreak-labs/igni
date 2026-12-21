@@ -25,15 +25,14 @@ typedef enum {
 } site_route_t;
 
 #define SITE_NAV_COUNT         7u
-#define SITE_COMP_COUNT        8u
-#define SITE_COMP_CATALOG_MAX  36u
+#define SITE_COMP_COUNT        9u
+#define SITE_COMP_CATALOG_MAX  37u
 #define SITE_EX_COUNT          2u
 #define SITE_DOC_COUNT         9u
 #define SITE_STUDIO_FILE_COUNT 5u
 
 #define EX_MC_APP_COUNT        5u
 #define EX_SWAMP_TRACK_COUNT   5u
-#define EX_SWAMP_VIZ_BARS      28u
 
 typedef struct {
     const char *slug;
@@ -215,6 +214,13 @@ typedef struct site_app {
     iui_node_t          cw_ov_menu_anchor;
     iui_sig_t           cw_ov_status;        /* str */
 
+    /* Component Page 8: Custom GPU Shader Canvas */
+    iui_sig_t           cw_sh_mode;          /* i32: 0=Spectrum, 1=Waveform, 2=Radial */
+    iui_sig_t           cw_sh_playing;       /* bool: false on mount -> 0% idle */
+    iui_sig_t           cw_sh_intensity;     /* f32: 0.4..1.4 */
+    iui_sig_t           cw_sh_speed;         /* f32: 0.5..2.0 */
+    iui_sig_t           cw_sh_status;        /* str */
+
     /* Section 3b — Real App Examples Showcase (#/examples/multicast & #/examples/swampbox) */
     /* Example 0: Multicast — Dual-GPU & CPU Topology Control Center */
     iui_sig_t           ex_mc_filter;        /* i32: 0=All, 1=Games, 2=Cross-GPU */
@@ -254,7 +260,8 @@ typedef struct site_app {
     iui_sig_t           ex_swamp_shuffle;    /* bool */
     iui_sig_t           ex_swamp_repeat;     /* bool */
     iui_sig_t           ex_swamp_liked;      /* i32: -1=disliked, 0=neutral, 1=liked */
-    iui_sig_t           ex_swamp_viz_mode;   /* i32: 0=Bars, 1=Wave, 2=Mirror */
+    iui_sig_t           ex_swamp_viz_mode;   /* i32: 0=Spectrum, 1=Waveform, 2=Radial, 3=Off */
+    iui_sig_t           ex_swamp_stage_mode; /* i32: 0=CD Wheel, 1=Visualizer Showcase */
     iui_sig_t           ex_swamp_coverflow;  /* bool: false=CD Wheel, true=Cover Flow */
     iui_sig_t           ex_swamp_drawer;     /* i32: 0=None, 1=EQ, 2=Sleep, 3=Output, 4=Queue, 5=Lyrics */
     iui_sig_t           ex_swamp_eq_bass;    /* f32 -12..+12 dB */

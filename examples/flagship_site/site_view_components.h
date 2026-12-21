@@ -2,6 +2,7 @@
 #define IGNITE_FLAGSHIP_SITE_VIEW_COMPONENTS_H
 
 #include "site_state.h"
+#include "site_music_viz.h"
 
 /* ==================== Section 3: Dedicated Component Wiki (#/components/<slug>) ==================== */
 
@@ -415,8 +416,8 @@ static void cw_on_clear_search(iui_ev_t *ev, void *ud) {
 }
 
 /* ── Overview Catalog Grid (Reactive live search + category filter!) ── */
-static const char *const k_cw_cat_labels[8] = {
-    "All", "Controls", "Selection", "Range", "Text & Code", "Layout & Nav", "Data Views", "Overlays"
+static const char *const k_cw_cat_labels[9] = {
+    "All", "Controls", "Selection", "Range", "Text & Code", "Layout & Nav", "Data Views", "Overlays", "GPU Shaders"
 };
 
 static void cw_overview_catalog_sync(iui_ctx_t *ctx, void *ud) {
@@ -449,7 +450,7 @@ static void cw_overview_catalog_sync(iui_ctx_t *ctx, void *ud) {
             }) {
                 for (uint32_t i = 0u; i < count; i++) {
                     const site_comp_catalog_item_t *it = &items[i];
-                    if (cat > 0 && cat < 8 && strcmp(it->category, k_cw_cat_labels[cat]) != 0) continue;
+                    if (cat > 0 && cat < 9 && strcmp(it->category, k_cw_cat_labels[cat]) != 0) continue;
                     if (q && q[0] != '\0') {
                         if (!site_str_icontains(it->name, q) &&
                             !site_str_icontains(it->category, q) &&
@@ -504,15 +505,85 @@ static void cw_overview_catalog_sync(iui_ctx_t *ctx, void *ud) {
     }
 }
 
+/* ── Page 8 (Shader Canvas): Live 3-Mode GPU Shader Callbacks (0 layout passes!) ── */
+typedef struct {
+    site_app_t     *app;
+    iui_node_t      canvas;
+    site_viz_sim_t  sim;
+    uint64_t        layout_base;
+    uint64_t        frames;
+} cw_sh_rt_t;
+
+static void cw_sh_update_status(iui_ctx_t *ctx, cw_sh_rt_t *rt, int32_t mode, bool playing) {
+    static const char *const k_names[3] = { "Spectrum", "Waveform", "Radial" };
+    const char *mname = (mode >= 0 && mode < 3) ? k_names[mode] : "Spectrum";
+    uint64_t lp = iui_layout_stats(ctx).layout_pass_count;
+    uint64_t delta = (lp >= rt->layout_base) ? (lp - rt->layout_base) : 0u;
+    char buf[128];
+    if (playing) {
+        snprintf(buf, sizeof(buf),
+                 "Mode: %s  |  Display-Rate Active (frames=%llu)  |  Layout passes delta: %llu",
+                 mname, (unsigned long long)rt->frames, (unsigned long long)delta);
+    } else {
+        snprintf(buf, sizeof(buf),
+                 "Mode: %s  |  Paused (0%% idle CPU)  |  Layout passes delta: %llu",
+                 mname, (unsigned long long)delta);
+    }
+    iui_sig_set_str(ctx, rt->app->cw_sh_status, buf);
+}
+
+static void cw_sh_push_params(iui_ctx_t *ctx, cw_sh_rt_t *rt) {
+    if (!rt || !iui_node_is_alive(ctx, rt->canvas)) return;
+    int32_t mode = iui_sig_get_i32(ctx, rt->app->cw_sh_mode);
+    float inten  = iui_sig_get_f32(ctx, rt->app->cw_sh_intensity);
+    float params[IUI_SHADER_MAX_PARAMS];
+    site_viz_pack_params(&rt->sim, mode, true, 0.50f, inten,
+                         false, iui_rgba(0, 0, 0, 0), 0.96f, 0.22f, params);
+    iui_shader_canvas_set_params(ctx, rt->canvas, params, IUI_SHADER_MAX_PARAMS);
+}
+
+static void cw_sh_sync_effect(iui_ctx_t *ctx, void *ud) {
+    cw_sh_rt_t *rt = (cw_sh_rt_t *)ud;
+    if (!rt || !rt->app) return;
+    int32_t mode = iui_sig_get_i32(ctx, rt->app->cw_sh_mode);
+    bool playing = iui_sig_get_bool(ctx, rt->app->cw_sh_playing);
+    (void)iui_sig_get_f32(ctx, rt->app->cw_sh_intensity);
+    (void)iui_sig_get_f32(ctx, rt->app->cw_sh_speed);
+    cw_sh_push_params(ctx, rt);
+    IUI_UNTRACK(ctx) {
+        cw_sh_update_status(ctx, rt, mode, playing);
+    }
+}
+
+static void cw_sh_on_frame(iui_ctx_t *ctx, double now_ms, double dt_sec, void *ud) {
+    (void)now_ms;
+    cw_sh_rt_t *rt = (cw_sh_rt_t *)ud;
+    if (!rt || !rt->app || !iui_node_is_alive(ctx, rt->canvas)) return;
+    float inten = iui_sig_get_f32(ctx, rt->app->cw_sh_intensity);
+    float spd   = iui_sig_get_f32(ctx, rt->app->cw_sh_speed);
+    site_viz_step(&rt->sim, dt_sec, 0, inten, spd);
+    rt->frames++;
+    cw_sh_push_params(ctx, rt);
+    if ((rt->frames & 7u) == 1u) {
+        cw_sh_update_status(ctx, rt, iui_sig_get_i32(ctx, rt->app->cw_sh_mode), true);
+    }
+}
+
+static void cw_sh_on_cycle(iui_ev_t *ev, void *ud) {
+    site_app_t *app = (site_app_t *)ud;
+    int32_t cur = iui_sig_get_i32(ev->ctx, app->cw_sh_mode);
+    iui_sig_set_i32(ev->ctx, app->cw_sh_mode, (cur + 1) % 3);
+}
+
 /* ── Mount the Live Interactive Playground for Component Page `idx` ── */
 static void cw_mount_playground(iui_ctx_t *ctx, site_app_t *app, uint32_t idx, bool compact) {
     iui_ctx_t *_iui_ctx = ctx;
 
     switch (idx) {
-        case 0u: { /* overview: Search + Category Filter + 36-Component Visual Catalog Grid */
+        case 0u: { /* overview: Search + Category Filter + 37-Component Visual Catalog Grid */
             IUI_CARD(&(iui_card_t){
                 .title    = "Interactive Component Catalog",
-                .subtitle = "Filter all 36 retained components by keyword or category, then click Inspect for live playgrounds and C11 API docs.",
+                .subtitle = "Filter all 37 retained components by keyword or category, then click Inspect for live playgrounds and C11 API docs.",
                 .elev     = IUI_ELEV_1,
                 .gap      = iui_rem(0.75f),
             }) {
@@ -520,7 +591,7 @@ static void cw_mount_playground(iui_ctx_t *ctx, site_app_t *app, uint32_t idx, b
                     IUI_TEXTFIELD(&(iui_textfield_t){
                         .doc         = app->cw_search_doc,
                         .value_sig   = app->cw_search_sig,
-                        .placeholder = "Filter 36 components...",
+                        .placeholder = "Filter 37 components...",
                         .a11y_label  = "Search component catalog",
                         .w           = compact ? iui_pct(100.0f) : iui_rem(22.0f),
                     });
@@ -532,7 +603,7 @@ static void cw_mount_playground(iui_ctx_t *ctx, site_app_t *app, uint32_t idx, b
                 }
                 IUI_CHIP_FLOW(&(iui_chip_flow_t){
                     .labels     = k_cw_cat_labels,
-                    .count      = 8u,
+                    .count      = 9u,
                     .active_sig = app->cw_cat_filter,
                 });
             }
@@ -1129,6 +1200,92 @@ static void cw_mount_playground(iui_ctx_t *ctx, site_app_t *app, uint32_t idx, b
             }
             break;
         }
+
+        case 8u: { /* shader-canvas: Live 3-Mode Custom GPU Shader Playground */
+            cw_sh_rt_t *srt = (cw_sh_rt_t *)iui_scope_calloc(ctx, 1u, sizeof(cw_sh_rt_t));
+            iui_shader_t sh = site_music_viz_register(ctx);
+            if (srt) {
+                srt->app         = app;
+                srt->layout_base = iui_layout_stats(ctx).layout_pass_count;
+                site_viz_init_frozen_pose(&srt->sim, 0, iui_sig_get_f32(ctx, app->cw_sh_intensity));
+            }
+            static const char *const k_sh_modes[3] = { "Spectrum", "Waveform", "Radial" };
+
+            /* Forward-declared static helpers live just above cw_mount_playground */
+            IUI_CARD(&(iui_card_t){
+                .title    = "Live Custom GPU Shader Playground",
+                .subtitle = "Real 4x MSAA RGBA16F fragment shader running across Vulkan SPIR-V, WebGPU WGSL, and WebGL2. Click the stage to cycle modes; toggle Play for display-rate pacing (0 layout passes).",
+                .elev     = IUI_ELEV_2,
+                .gap      = iui_rem(0.85f),
+            }) {
+                IUI_BOX(&(iui_box_t){
+                    .layout = { .dir = IUI_DIR_COL, .pad = iui_pad_xy_rem(0.85f, 0.55f), .w = iui_pct(100.0f) },
+                    .style  = { .bg_tok = IUI_TOK_SURFACE_ELEVATED, .border_tok = IUI_TOK_BORDER_SUBTLE,
+                                .border_w = 1.0f, .radius_rem = 0.55f },
+                }) {
+                    IUI_TEXT_BIND(app->cw_sh_status, &(iui_text_t){
+                        .role = IUI_TYPE_CODE, .fg_tok = IUI_TOK_SUCCESS_FG, .wrap = true, .fixed_box = true,
+                    });
+                }
+
+                IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.60f), .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER, .wrap = true, .w = iui_pct(100.0f) }) {
+                    IUI_SEGMENTED(&(iui_segmented_t){
+                        .labels = k_sh_modes, .count = 3u, .active = app->cw_sh_mode,
+                        .a11y_label = "Shader Canvas visualizer mode",
+                    });
+                    IUI_TOGGLE_SWITCH(&(iui_switch_t){
+                        .label = "Animate (Display Rate)",
+                        .checked = app->cw_sh_playing,
+                    });
+                }
+
+                /* Live GPU Shader Stage (click or Space/Enter cycles modes!) */
+                IUI_BOX(&(iui_box_t){
+                    .layout = { .w = iui_pct(100.0f), .h = iui_rem(compact ? 11.5f : 14.5f), .clip_overflow = true },
+                    .style  = { .bg_tok = IUI_TOK_SURFACE_BASE, .border_tok = IUI_TOK_BORDER_STRONG,
+                                .border_w = 1.0f, .radius_rem = 0.75f, .elev = IUI_ELEV_1 },
+                }) {
+                    float init_p[IUI_SHADER_MAX_PARAMS];
+                    site_viz_pack_params(srt ? &srt->sim : NULL,
+                                         iui_sig_get_i32(ctx, app->cw_sh_mode), true,
+                                         0.50f, iui_sig_get_f32(ctx, app->cw_sh_intensity),
+                                         false, iui_rgba(0, 0, 0, 0), 0.96f, 0.22f, init_p);
+                    iui_node_t cv = IUI_SHADER_CANVAS(&(iui_shader_canvas_spec_t){
+                        .shader              = sh,
+                        .w                   = iui_pct(100.0f),
+                        .h                   = iui_pct(100.0f),
+                        .radius_rem          = 0.72f,
+                        .animate_sig         = app->cw_sh_playing,
+                        .on_frame            = cw_sh_on_frame,
+                        .on_frame_ud         = srt,
+                        .initial_params      = init_p,
+                        .initial_param_count = IUI_SHADER_MAX_PARAMS,
+                        .a11y_label          = "Live GPU Shader Canvas preview (click to cycle Spectrum, Waveform, Radial)",
+                        .on_click            = cw_sh_on_cycle,
+                        .on_click_ud         = app,
+                    });
+                    if (srt) {
+                        srt->canvas = cv;
+                        (void)iui_effect_create(ctx, cw_sh_sync_effect, srt);
+                    }
+                }
+
+                IUI_GRID(&(iui_grid_t){
+                    .cols = compact ? "1fr" : "1fr 1fr",
+                    .gap  = iui_rem(0.85f),
+                }) {
+                    IUI_SLIDER(&(iui_slider_t){
+                        .label = "Intensity", .value = app->cw_sh_intensity,
+                        .min_val = 0.40f, .max_val = 1.40f, .step = 0.05f,
+                    });
+                    IUI_SLIDER(&(iui_slider_t){
+                        .label = "Playback Speed", .value = app->cw_sh_speed,
+                        .min_val = 0.50f, .max_val = 2.00f, .step = 0.10f,
+                    });
+                }
+            }
+            break;
+        }
     }
 }
 
@@ -1333,7 +1490,7 @@ static void cw_mount_sidebar(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
             .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_BORDER_SUBTLE, .border_w = 1.0f },
             .role   = IUI_A11Y_ROLE_REGION, .a11y_label = "Component Wiki Navigation",
         }) {
-            IUI_TEXT("COMPONENTS (36)", &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY });
+            IUI_TEXT("COMPONENTS (37)", &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY });
             IUI_TEXTFIELD(&(iui_textfield_t){
                 .doc         = app->cw_search_doc,
                 .value_sig   = app->cw_search_sig,

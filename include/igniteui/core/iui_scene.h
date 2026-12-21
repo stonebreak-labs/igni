@@ -24,7 +24,8 @@ typedef enum {
     IUI_NODE_ICON,
     IUI_NODE_IMAGE,
     IUI_NODE_VECTOR,
-    IUI_NODE_CUSTOM
+    IUI_NODE_CUSTOM,
+    IUI_NODE_SHADER
 } iui_node_kind_t;
 
 typedef enum {

@@ -285,6 +285,13 @@ static void site_app_mount_into(iui_ctx_t *ctx, iui_win_t win, iui_node_t mount_
     app->cw_ov_popover = iui_sig_bool(ctx, false);
     app->cw_ov_status  = iui_sig_str(ctx, "Ready - click any overlay trigger below (Escape dismisses active overlay).");
 
+    /* Component Page 8: Custom GPU Shader Canvas */
+    app->cw_sh_mode      = iui_sig_i32(ctx, 0);
+    app->cw_sh_playing   = iui_sig_bool(ctx, false);
+    app->cw_sh_intensity = iui_sig_f32(ctx, 1.0f);
+    app->cw_sh_speed     = iui_sig_f32(ctx, 1.0f);
+    app->cw_sh_status    = iui_sig_str(ctx, "Mode: Spectrum  |  Paused (0% idle CPU)  |  Layout passes delta: 0");
+
     /* Section 3b: Real App Examples Showcase (#/examples/<slug>) */
     ex_init_state(ctx, app);
 
@@ -392,7 +399,7 @@ static void site_app_mount_into(iui_ctx_t *ctx, iui_win_t win, iui_node_t mount_
     iui_palette_clear_cmds(app->palette);
     iui_palette_add_cmd(app->palette, (uint32_t)SITE_ROUTE_HOME,       "Navigate", "Home — Overview",            "#/",           site_on_palette_cmd, app);
     iui_palette_add_cmd(app->palette, (uint32_t)SITE_ROUTE_MANIFESTO,  "Navigate", "Engineering Manifesto",      "#/manifesto",  site_on_palette_cmd, app);
-    iui_palette_add_cmd(app->palette, (uint32_t)SITE_ROUTE_COMPONENTS, "Navigate", "Component Wiki (36)",        "#/components", site_on_palette_cmd, app);
+    iui_palette_add_cmd(app->palette, (uint32_t)SITE_ROUTE_COMPONENTS, "Navigate", "Component Wiki (37)",        "#/components", site_on_palette_cmd, app);
     iui_palette_add_cmd(app->palette, (uint32_t)SITE_ROUTE_EXAMPLES,   "Navigate", "Real App Examples (2)",      "#/examples",   site_on_palette_cmd, app);
     iui_palette_add_cmd(app->palette, (uint32_t)SITE_ROUTE_DOCS,       "Navigate", "Documentation Wiki",         "#/docs",       site_on_palette_cmd, app);
     iui_palette_add_cmd(app->palette, (uint32_t)SITE_ROUTE_BENCHMARKS, "Navigate", "Live Benchmarks & Stress",   "#/benchmarks", site_on_palette_cmd, app);

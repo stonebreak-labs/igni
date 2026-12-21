@@ -3,7 +3,7 @@
 
 #include "site_state.h"
 
-/* ==================== Searchable 36-Component Retained Catalog ==================== */
+/* ==================== Searchable 37-Component Retained Catalog ==================== */
 
 static const site_comp_catalog_item_t g_comp_catalog[SITE_COMP_CATALOG_MAX] = {
     /* Controls (Page 1: buttons) */
@@ -49,6 +49,8 @@ static const site_comp_catalog_item_t g_comp_catalog[SITE_COMP_CATALOG_MAX] = {
     { "Command Palette",   "Overlays",      7u, "Ctrl+K",     "Fuzzy-search global command launcher indexing routes, docs & actions.",        IUI_ICON_SEARCH },
     { "Vimium Hints",      "Overlays",      7u, "Ctrl+J",     "Keyboard-only link/button hint overlay for zero-mouse navigation.",            IUI_ICON_ZAP },
     { "Element Inspector", "Overlays",      7u, "Ctrl+Shift+I","Live interactive box-model, layout & WCAG contrast inspector overlay.",       IUI_ICON_EYE },
+    /* Custom GPU Shaders (Page 8: shader-canvas) */
+    { "Shader Canvas",     "GPU Shaders",   8u, "SPIR-V+WGSL", "First-class custom fragment shader surface (512B UBO, 0-layout, 144Hz/0% idle).", IUI_ICON_SPARKLES },
 };
 
 /* ==================== Per-Page API Options Tables ==================== */
@@ -117,7 +119,18 @@ static const site_comp_prop_t g_props_overlays[] = {
     { "shortcuts",  "global chords",     "built-in",        "Ctrl+K Palette, Ctrl+J Vimium Hints, Ctrl+Shift+I Inspector." },
 };
 
-/* ==================== 8 Dedicated Component Wiki Pages ==================== */
+static const site_comp_prop_t g_props_shader_canvas[] = {
+    { "shader",         "iui_shader_t",   "required",        "Generational handle from iui_shader_register() (SPIR-V, WGSL & GLSL ES 3.00)." },
+    { "w / h",          "iui_len_t",      "auto",            "Canvas dimensions in rem, pct, or px; auto-fills 100% when IUI_POS_ABSOLUTE." },
+    { "radius / _rem",  "float",          "0.0f",            "Rounded-rect SDF corner radius passed to u_radii in physical pixels." },
+    { "position",       "iui_pos_mode_t", "IUI_POS_RELATIVE","Use IUI_POS_ABSOLUTE for full-bleed ambient backdrops behind frosted chrome." },
+    { "animate_sig",    "iui_sig_t",      "IUI_SIG_NULL",    "Bool signal gating display-rate frame ticks (false -> 0% idle CPU)." },
+    { "on_frame",       "iui_frame_cb_t", "NULL",            "Scope-owned display-rate callback (wl_surface_frame / rAF) with clamped dt." },
+    { "initial_params", "const float *",  "NULL",            "Up to 96 custom floats (24 x vec4 u_params) updated paint-only (0 layout)." },
+    { "decorative",     "bool",           "false",           "Marks ambient backdrops IUI_A11Y_STATE_HIDDEN + IUI_PE_NONE; on_click makes button." },
+};
+
+/* ==================== 9 Dedicated Component Wiki Pages ==================== */
 
 static const site_comp_page_t g_comp_pages[SITE_COMP_COUNT] = {
     /* 0: overview */
@@ -125,9 +138,9 @@ static const site_comp_page_t g_comp_pages[SITE_COMP_COUNT] = {
         .slug         = "overview",
         .category     = "Catalog",
         .title        = "Component Wiki",
-        .short_label  = "Overview (36)",
-        .subtitle     = "36 retained C11 components with interactive playgrounds, copyable examples, API tables, and keyboard/contrast contracts.",
-        .badge        = "36 Retained",
+        .short_label  = "Overview (37)",
+        .subtitle     = "37 retained C11 components with interactive playgrounds, copyable examples, API tables, and keyboard/contrast contracts.",
+        .badge        = "37 Retained",
         .overview     = "Every Ignite UI component mounts once into flat node pools, binds directly to reactive signals, "
                         "removes its own listeners when its scope closes, and enforces readable contrast and keyboard access automatically.",
         .code_title   = "components/overview_mount.c",
@@ -143,7 +156,7 @@ static const site_comp_page_t g_comp_pages[SITE_COMP_COUNT] = {
             "    });\n"
             "}",
         .kb_contract  = "Tab / Shift+Tab traverses all controls in strict visual reading order. Ctrl+K opens Command Palette, Ctrl+J toggles Vimium Hints, and Ctrl+Shift+I toggles the live Element Inspector.",
-        .wcag_contract= "All 36 components satisfy WCAG 2.2 AA+: >= 4.5:1 text contrast (linearized IEC 61966-2-1), >= 24x24 px interactive hit targets, visible 2px keyboard focus rings, and non-empty accessible labels.",
+        .wcag_contract= "All 37 components satisfy WCAG 2.2 AA+: >= 4.5:1 text contrast (linearized IEC 61966-2-1), >= 24x24 px interactive hit targets, visible 2px keyboard focus rings, and non-empty accessible labels.",
         .props        = NULL,
         .prop_count   = 0u,
     },
@@ -336,6 +349,44 @@ static const site_comp_page_t g_comp_pages[SITE_COMP_COUNT] = {
         .wcag_contract= "Tooltips and Popovers clamp inside viewport margins automatically; Modals expose IUI_A11Y_ROLE_DIALOG + IUI_A11Y_STATE_MODAL; Toasts expose IUI_A11Y_ROLE_ALERT.",
         .props        = g_props_overlays,
         .prop_count   = (uint32_t)(sizeof(g_props_overlays) / sizeof(g_props_overlays[0])),
+    },
+    /* 8: shader-canvas */
+    {
+        .slug         = "shader-canvas",
+        .category     = "GPU Shaders",
+        .title        = "Shader Canvas (Custom GPU Shaders)",
+        .short_label  = "Shader Canvas",
+        .subtitle     = "First-class custom fragment shaders running in 4x MSAA linear RGBA16F across Vulkan SPIR-V, WebGPU WGSL, and WebGL2 GLSL ES 3.00.",
+        .badge        = "144Hz / 0% Idle",
+        .overview     = "IUI_SHADER_CANVAS mounts any custom fragment shader directly into the retained scene graph in exact Z-order with "
+                        "Dual Kawase glass, rounded-rect clipping, and 2D affine layers. Uniforms use a locked 512-byte std140 block "
+                        "(8 standard vec4s + 24 custom vec4s = 96 floats) updated paint-only via iui_shader_canvas_set_params() with "
+                        "layout_passes_delta == 0. Display-rate pacing via iui_on_frame() arms Wayland wl_surface_frame or Browser rAF "
+                        "only while active_sig is true and prefers-reduced-motion is false, sleeping at 0% idle CPU when paused.",
+        .code_title   = "components/shader_canvas_example.c",
+        .code_snippet =
+            "iui_shader_t sh = iui_shader_register(ctx, &(iui_shader_desc_t){\n"
+            "    .name             = \"app.audio_viz\",\n"
+            "    .spirv_words      = k_viz_spv,\n"
+            "    .spirv_word_count = sizeof(k_viz_spv) / 4u,\n"
+            "    .wgsl_src         = k_viz_wgsl,\n"
+            "    .glsl_es300_src   = k_viz_webgl2,\n"
+            "});\n"
+            "\n"
+            "iui_node_t cv = IUI_SHADER_CANVAS(&(iui_shader_canvas_spec_t){\n"
+            "    .shader      = sh,\n"
+            "    .w           = iui_pct(100.0f), .h = iui_rem(14.0f),\n"
+            "    .radius_rem  = 0.75f,\n"
+            "    .animate_sig = playing_sig,\n"
+            "    .on_frame    = on_viz_frame, .on_frame_ud = viz_state,\n"
+            "    .a11y_label  = \"Live GPU audio visualizer\",\n"
+            "});\n"
+            "/* Inside on_viz_frame: paint-only update (layout_passes_delta == 0!) */\n"
+            "iui_shader_canvas_set_params(ctx, cv, params_96f, 96u);",
+        .kb_contract  = "Decorative canvases (decorative = true) are skipped in Tab order and pointer-transparent (IUI_PE_NONE). Interactive canvases with on_click expose IUI_A11Y_ROLE_BUTTON, focus ring, and Enter/Space activation.",
+        .wcag_contract= "iui_ctx_has_active_frame_cbs() automatically respects prefers-reduced-motion (iui_theme_reduced_motion), pausing display-rate callbacks cleanly. Ambient backdrops must keep foreground text contrast >= 4.5:1 across all Dark and Light presets.",
+        .props        = g_props_shader_canvas,
+        .prop_count   = (uint32_t)(sizeof(g_props_shader_canvas) / sizeof(g_props_shader_canvas[0])),
     },
 };
 

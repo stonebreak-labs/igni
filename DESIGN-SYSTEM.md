@@ -59,11 +59,11 @@ All spatial dimensions derive strictly from **`1rem = base_font_px * zoom`** (`1
 Both native Vulkan (`shaders/*.{vert,frag}`) and browser WebGPU (`shaders/webgpu/*.wgsl`) / WebGL2 (`shaders/webgl2/*.{vert,frag}`) execute the exact same `iui_render_plan_t` command stream:
 - **Linear-Light `RGBA16F` + 4× MSAA:** Hardware multisampling eliminates stair-stepping on rotated quads, rounded borders, and vector curves.
 - **OLED 4-Phase Grayscale Glyphs:** `FT_LOAD_TARGET_LIGHT` vertical hinting + native FreeType stem darkening + 4 fractional horizontal phases (`0.00, 0.25, 0.50, 0.75 px`), shaded with the continuous CIE $L^*$ dual-envelope luminance curve (`<= 2 LSB` zero RGB fringing on OLED subpixels).
-- **Post-FX Primitives:** Analytical single-quad `erf` SDF drop shadows (`.elev = IUI_ELEV_1..3`), pooled Dual Kawase frosted backdrop blur (`.backdrop_blur`), anti-aliased rounded-rect clipping, linear/radial gradients with 2D Laplacian blue-noise dithering, and `<= 0.12 px` 2D vector path tessellation + 32 built-in crisp vector icons.
+- **Post-FX Primitives:** Analytical single-quad `erf` SDF drop shadows (`.elev = IUI_ELEV_1..3`), pooled Dual Kawase frosted backdrop blur (`.backdrop_blur`), anti-aliased rounded-rect clipping, linear/radial gradients with 2D Laplacian blue-noise dithering, `<= 0.12 px` 2D vector path tessellation + 32 built-in crisp vector icons, and first-class **Custom GPU Shaders (`IUI_SHADER_CANVAS`)** using a locked 512-byte (`32 x vec4`) `std140` uniform block across Vulkan SPIR-V, WebGPU WGSL, and WebGL2 GLSL ES 3.00.
 
 ---
 
-## 4. Retained 35-Component Catalog (`core/iui_{builder,doc,components}.h`)
+## 4. Retained 37-Component Catalog (`core/iui_{builder,doc,shader,components}.h`)
 
 Every component mounts once inside `IUI_MOUNT(ctx, root)` using C11 designated initializers (`{0}` always produces valid WCAG defaults) and supports direct reactive signal bindings:
 
@@ -71,10 +71,11 @@ Every component mounts once inside `IUI_MOUNT(ctx, root)` using C11 designated i
 - **Buttons & Feedback (3):** `IUI_BUTTON`, `IUI_ICON_BUTTON`, `IUI_BADGE`
 - **Selection Controls (5):** `IUI_CHECKBOX`, `IUI_TOGGLE_SWITCH`, `IUI_RADIO_GROUP`, `IUI_SEGMENTED`, `IUI_SELECT`
 - **Range & Progress (4):** `IUI_SLIDER`, `IUI_SLIDER_V`, `IUI_PROGRESS_BAR`, `IUI_PROGRESS_RING`
-- **Text & Code Engine (3):** `IUI_TEXTFIELD`, `IUI_CODE_EDITOR`, `IUI_CODE_BLOCK` (unlimited UTF-8 gap buffer `iui_doc_t`, IME preedit, clipboard, coalesced undo/redo, pluggable `iui_syntax_register_lang()`)
+- **Text & Code Engine (4):** `IUI_TEXTFIELD`, `IUI_CODE_EDITOR`, `IUI_CODE_BLOCK`, `IUI_SHELL_CMD` (unlimited UTF-8 gap buffer `iui_doc_t`, IME preedit, clipboard, coalesced undo/redo, pluggable `iui_syntax_register_lang()`)
 - **Navigation & Chips (3):** `IUI_TABS`, `IUI_BREADCRUMBS`, `IUI_CHIP_FLOW`
 - **Data Views & Virtualization (6):** `IUI_KV_ROW`, `IUI_TABLE`, `IUI_SPARKLINE`, `IUI_VLIST` (100k rows), `IUI_TREE`, `IUI_DND_LIST`
 - **Overlays & Per-Window Services (9):** `IUI_MODAL`, `IUI_DRAWER`, `IUI_POPOVER`, plus lazy `iui_win_menu`, `iui_win_tooltips`, `iui_win_toasts`, `iui_win_palette` (`Ctrl+K`), `iui_win_hints` (`Ctrl+J`), `iui_win_inspector` (`Ctrl+Shift+I`)
+- **Custom GPU Shaders (1):** `IUI_SHADER_CANVAS` (`iui_shader_register`, `iui_shader_canvas_set_params` with `layout_passes_delta == 0`, scope-owned `iui_on_frame` display-rate pacing gated by `animate_sig` & `prefers-reduced-motion`, sleeping at `0%` idle CPU when paused)
 
 ---
 
@@ -86,7 +87,7 @@ Zero Python, zero allowlists — every design-system law is mechanically verifie
 3. **`ignite-ui-audit`:** One-command headless multi-route audit + `Dark↔Light` roundtrip pixel-diff (`0.0000%`) + steady-cursor anti-flicker verification (`--json`).
 4. **`ignite-ui-ctl`:** Live Unix socket driver (`click-label`, `key`, `type`, `batch`, `check-flicker`, `roundtrip-theme`, `assert-audit`, `assert-zero-layout`, `trace`) plus offline PNG `diff` and `filmstrip`.
 5. **`ignite-ui-schema`:** Queryable RFC 8259 JSON catalog (`--component`, `--tokens`, `--cli`, `--audit-rules`, `--compact`).
-6. **`ignite-ui-doc`:** `<2 ms` terminal reference for guides, all 35 components, and all 4 agent skills (`list`, `show`, `search`, `skills`).
+6. **`ignite-ui-doc`:** `<2 ms` terminal reference for guides, all 37 components, and all 4 agent skills (`list`, `show`, `search`, `skills`).
 7. **`ignite-ui-doctor`:** Local toolchain diagnostics + `--check-drift` verifying zero retired symbols and zero doc/header/schema drift.
 8. **`ignite-ui-init`:** Pure-`.c` project scaffolder (`--template hello|dashboard|editor`).
 9. **`ignite-ui-learn`:** JSONL failure-to-guardrail ledger (`ingest`, `propose`).

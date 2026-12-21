@@ -35,8 +35,9 @@ extern void     iui_studio_compile_run(const char *src_ptr, uint32_t src_len);
 #define WASM_MAX_QUADS       16384u
 #define WASM_MAX_VEC_VERTS   65536u
 #define WASM_MAX_VEC_INDICES 196608u
-#define WASM_MAX_OPS         4096u
-#define WASM_MAX_WINS        16u
+#define WASM_MAX_OPS          4096u
+#define WASM_MAX_SHADER_DRAWS 128u
+#define WASM_MAX_WINS         16u
 
 typedef struct {
     float rect[4];
@@ -91,6 +92,9 @@ static uint32_t        g_vec_idx_count = 0u;
 
 static wasm_draw_op_t  g_ops[WASM_MAX_OPS];
 static uint32_t        g_op_count = 0u;
+
+static float           g_shader_ubos[WASM_MAX_SHADER_DRAWS * 128u];
+static uint32_t        g_shader_ubo_count = 0u;
 
 static float           g_clear_rgba[4] = { 0.05f, 0.06f, 0.08f, 1.0f };
 static char            g_scratch[4096];
@@ -1006,6 +1010,66 @@ static void wasm_flatten_win(const wasm_win_slot_t *ws, float phys_w, float phys
                     vo->xform_t[0]   = mat.tx; vo->xform_t[1] = mat.ty;
                 }
                 break;
+            case IUI_CMD_SHADER: {
+                if (c->shader_id != 0u && g_shader_ubo_count < WASM_MAX_SHADER_DRAWS &&
+                    g_op_count < WASM_MAX_OPS) {
+                    uint32_t slot = g_shader_ubo_count++;
+                    float *ubo = g_shader_ubos + (size_t)slot * 128u;
+                    memset(ubo, 0, IUI_SHADER_UBO_BYTES);
+                    /* 0: u_rect_px */
+                    ubo[0] = c->rect.x * scale; ubo[1] = c->rect.y * scale;
+                    ubo[2] = c->rect.w * scale; ubo[3] = c->rect.h * scale;
+                    /* 1: u_clip_rect */
+                    ubo[4] = clip[0]; ubo[5] = clip[1]; ubo[6] = clip[2]; ubo[7] = clip[3];
+                    /* 2: u_clip_radii */
+                    ubo[8]  = g_cur_clip_radii[0]; ubo[9]  = g_cur_clip_radii[1];
+                    ubo[10] = g_cur_clip_radii[2]; ubo[11] = g_cur_clip_radii[3];
+                    /* 3: u_radii */
+                    ubo[12] = c->radius.tl * scale; ubo[13] = c->radius.tr * scale;
+                    ubo[14] = c->radius.br * scale; ubo[15] = c->radius.bl * scale;
+                    /* 4: u_time_dpi */
+                    ubo[16] = c->shader_time_sec; ubo[17] = c->shader_dt_sec;
+                    ubo[18] = scale;              ubo[19] = is_dark ? 1.0f : 0.0f;
+                    /* 5: u_flags */
+                    float plx = -1.0f, ply = -1.0f;
+                    if (plan->has_pointer && c->rect.w > 0.5f && c->rect.h > 0.5f) {
+                        plx = (plan->pointer_x - c->rect.x) / c->rect.w;
+                        ply = (plan->pointer_y - c->rect.y) / c->rect.h;
+                    }
+                    ubo[20] = op * c->opacity;
+                    ubo[21] = plan->reduced_motion ? 1.0f : 0.0f;
+                    ubo[22] = plx;
+                    ubo[23] = ply;
+                    /* 6: u_theme_bg */
+                    ubo[24] = plan->theme_bg.r; ubo[25] = plan->theme_bg.g;
+                    ubo[26] = plan->theme_bg.b; ubo[27] = plan->theme_bg.a;
+                    /* 7: u_theme_accent */
+                    ubo[28] = plan->theme_accent.r; ubo[29] = plan->theme_accent.g;
+                    ubo[30] = plan->theme_accent.b; ubo[31] = plan->theme_accent.a;
+                    /* 8..31: u_params[24] */
+                    if (c->shader_param_count > 0u && plan->shader_params) {
+                        uint32_t pc = c->shader_param_count;
+                        if (pc > IUI_SHADER_MAX_PARAMS) pc = IUI_SHADER_MAX_PARAMS;
+                        if (c->shader_param_offset + pc <= plan->shader_param_count) {
+                            memcpy(ubo + 32, plan->shader_params + c->shader_param_offset,
+                                   (size_t)pc * sizeof(float));
+                        }
+                    }
+
+                    wasm_draw_op_t *so = &g_ops[g_op_count++];
+                    memset(so, 0, sizeof(*so));
+                    so->kind  = 3u; /* SHADER */
+                    so->first = slot;
+                    so->count = c->shader_id;
+                    so->vp_scale_op[0] = phys_w; so->vp_scale_op[1] = phys_h;
+                    so->vp_scale_op[2] = scale;  so->vp_scale_op[3] = is_dark ? 1.0f : 0.0f;
+                    so->xform_mat[0] = mat.a; so->xform_mat[1] = mat.b;
+                    so->xform_mat[2] = mat.c; so->xform_mat[3] = mat.d;
+                    so->xform_t[0]   = mat.tx; so->xform_t[1] = mat.ty;
+                    so->xform_t[2]   = op * c->opacity;
+                }
+                break;
+            }
             default:
                 break;
         }
@@ -1202,6 +1266,9 @@ int iui_wasm_step_frame(double now_ms) {
     (void)iui_async_drain(g_ctx);
     (void)iui_timers_tick(g_ctx, (uint64_t)now_ms);
     bool anim = iui_anim_tick(g_ctx, dt);
+    if (iui_ctx_has_active_frame_cbs(g_ctx)) {
+        iui_ctx_tick_frames(g_ctx, now_ms);
+    }
     bool tick_more = g_app_desc.on_tick ? g_app_desc.on_tick(g_ctx, dt, g_app_desc.ud) : false;
 
     iui_frame_begin(g_ctx);
@@ -1236,10 +1303,11 @@ int iui_wasm_step_frame(double now_ms) {
         g_a11y_last_focus = cur_focus;
     }
 
-    g_quad_count    = 0u;
-    g_vec_vtx_count = 0u;
-    g_vec_idx_count = 0u;
-    g_op_count      = 0u;
+    g_quad_count       = 0u;
+    g_vec_vtx_count    = 0u;
+    g_vec_idx_count    = 0u;
+    g_op_count         = 0u;
+    g_shader_ubo_count = 0u;
 
     const iui_tokens_t *tok = iui_ctx_tokens(g_ctx);
     float phys_w = floorf(g_vp_w * g_dpi + 0.5f);
@@ -1263,7 +1331,61 @@ int iui_wasm_step_frame(double now_ms) {
     g_clear_rgba[1] = tok->surface_base.g;
     g_clear_rgba[2] = tok->surface_base.b;
     g_clear_rgba[3] = 1.0f;
-    return (anim || tick_more || iui_timer_active_count(g_ctx) > 0u) ? 1 : 0;
+    return (anim || tick_more || iui_timer_active_count(g_ctx) > 0u ||
+            iui_ctx_has_active_frame_cbs(g_ctx)) ? 1 : 0;
+}
+
+__attribute__((export_name("iui_wasm_wants_frame")))
+int iui_wasm_wants_frame(void) {
+    return (g_ctx && iui_ctx_has_active_frame_cbs(g_ctx)) ? 1 : 0;
+}
+
+__attribute__((export_name("iui_wasm_tick")))
+void iui_wasm_tick(double now_ms) {
+    if (g_ctx && iui_ctx_has_active_frame_cbs(g_ctx)) {
+        iui_ctx_tick_frames(g_ctx, now_ms);
+    }
+}
+
+__attribute__((export_name("iui_wasm_shader_ubo_ptr")))
+const float *iui_wasm_shader_ubo_ptr(void) { return g_shader_ubos; }
+
+__attribute__((export_name("iui_wasm_shader_ubo_count")))
+uint32_t iui_wasm_shader_ubo_count(void) { return g_shader_ubo_count; }
+
+__attribute__((export_name("iui_wasm_shader_ver")))
+uint32_t iui_wasm_shader_ver(uint32_t shader_id) {
+    if (!g_ctx || shader_id == 0u) return 0u;
+    iui_shader_t sh = { shader_id };
+    return iui_shader_get_version(g_ctx, sh);
+}
+
+__attribute__((export_name("iui_wasm_shader_wgsl_ptr")))
+const char *iui_wasm_shader_wgsl_ptr(uint32_t shader_id) {
+    if (!g_ctx || shader_id == 0u) return NULL;
+    iui_shader_t sh = { shader_id };
+    const iui_shader_desc_t *d = iui_shader_get_desc(g_ctx, sh);
+    return (d && d->wgsl_src) ? d->wgsl_src : NULL;
+}
+
+__attribute__((export_name("iui_wasm_shader_wgsl_len")))
+uint32_t iui_wasm_shader_wgsl_len(uint32_t shader_id) {
+    const char *s = iui_wasm_shader_wgsl_ptr(shader_id);
+    return s ? (uint32_t)strlen(s) : 0u;
+}
+
+__attribute__((export_name("iui_wasm_shader_glsl_ptr")))
+const char *iui_wasm_shader_glsl_ptr(uint32_t shader_id) {
+    if (!g_ctx || shader_id == 0u) return NULL;
+    iui_shader_t sh = { shader_id };
+    const iui_shader_desc_t *d = iui_shader_get_desc(g_ctx, sh);
+    return (d && d->glsl_es300_src) ? d->glsl_es300_src : NULL;
+}
+
+__attribute__((export_name("iui_wasm_shader_glsl_len")))
+uint32_t iui_wasm_shader_glsl_len(uint32_t shader_id) {
+    const char *s = iui_wasm_shader_glsl_ptr(shader_id);
+    return s ? (uint32_t)strlen(s) : 0u;
 }
 
 __attribute__((export_name("iui_wasm_quads_ptr")))       const void *iui_wasm_quads_ptr(void)       { return g_quads; }

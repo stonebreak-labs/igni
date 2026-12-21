@@ -27,6 +27,8 @@ typedef struct { uint32_t raw; } iui_win_t;
 typedef struct { uint32_t raw; } iui_doc_t;
 typedef struct { uint32_t raw; } iui_timer_t;
 typedef struct { uint32_t raw; } iui_anim_t;
+typedef struct { uint32_t raw; } iui_shader_t;
+typedef struct { uint32_t raw; } iui_frame_sub_t;
 
 typedef struct iui_ctx iui_ctx_t;
 
@@ -36,8 +38,10 @@ typedef struct iui_ctx iui_ctx_t;
 #define IUI_EFFECT_NULL ((iui_effect_t){ 0u })
 #define IUI_WIN_NULL    ((iui_win_t){ 0u })
 #define IUI_DOC_NULL    ((iui_doc_t){ 0u })
-#define IUI_TIMER_NULL  ((iui_timer_t){ 0u })
-#define IUI_ANIM_NULL   ((iui_anim_t){ 0u })
+#define IUI_TIMER_NULL     ((iui_timer_t){ 0u })
+#define IUI_ANIM_NULL      ((iui_anim_t){ 0u })
+#define IUI_SHADER_NULL    ((iui_shader_t){ 0u })
+#define IUI_FRAME_SUB_NULL ((iui_frame_sub_t){ 0u })
 
 static inline uint32_t iui_handle_make(uint32_t idx, uint16_t gen) {
     uint32_t g = (uint32_t)(gen & IUI_HANDLE_GEN_MASK);
@@ -64,14 +68,17 @@ static inline bool iui_sig_is_null(iui_sig_t h)       { return h.raw == 0u; }
 static inline bool iui_effect_is_null(iui_effect_t h) { return h.raw == 0u; }
 static inline bool iui_win_is_null(iui_win_t h)       { return h.raw == 0u; }
 static inline bool iui_doc_is_null(iui_doc_t h)       { return h.raw == 0u; }
-static inline bool iui_timer_is_null(iui_timer_t h)   { return h.raw == 0u; }
-static inline bool iui_anim_is_null(iui_anim_t h)     { return h.raw == 0u; }
+static inline bool iui_timer_is_null(iui_timer_t h)         { return h.raw == 0u; }
+static inline bool iui_anim_is_null(iui_anim_t h)           { return h.raw == 0u; }
+static inline bool iui_shader_is_null(iui_shader_t h)       { return h.raw == 0u; }
+static inline bool iui_frame_sub_is_null(iui_frame_sub_t h) { return h.raw == 0u; }
 
-static inline bool iui_node_eq(iui_node_t a, iui_node_t b)   { return a.raw == b.raw; }
-static inline bool iui_scope_eq(iui_scope_t a, iui_scope_t b){ return a.raw == b.raw; }
-static inline bool iui_sig_eq(iui_sig_t a, iui_sig_t b)      { return a.raw == b.raw; }
-static inline bool iui_win_eq(iui_win_t a, iui_win_t b)      { return a.raw == b.raw; }
-static inline bool iui_doc_eq(iui_doc_t a, iui_doc_t b)      { return a.raw == b.raw; }
+static inline bool iui_node_eq(iui_node_t a, iui_node_t b)       { return a.raw == b.raw; }
+static inline bool iui_scope_eq(iui_scope_t a, iui_scope_t b)    { return a.raw == b.raw; }
+static inline bool iui_sig_eq(iui_sig_t a, iui_sig_t b)          { return a.raw == b.raw; }
+static inline bool iui_win_eq(iui_win_t a, iui_win_t b)          { return a.raw == b.raw; }
+static inline bool iui_doc_eq(iui_doc_t a, iui_doc_t b)          { return a.raw == b.raw; }
+static inline bool iui_shader_eq(iui_shader_t a, iui_shader_t b) { return a.raw == b.raw; }
 
 /* ==================== Pluggable Allocator ==================== */
 

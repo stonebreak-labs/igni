@@ -16,15 +16,18 @@ void iui_render_plan_free(iui_render_plan_t *plan) {
     iui_mem_free(&plan->alloc, plan->text_arena);
     iui_mem_free(&plan->alloc, plan->spans);
     iui_mem_free(&plan->alloc, plan->path_cmds);
+    iui_mem_free(&plan->alloc, plan->shader_params);
     iui_vec_mesh_free(&plan->vec_mesh);
-    plan->cmds       = NULL;
-    plan->text_arena = NULL;
-    plan->spans      = NULL;
-    plan->path_cmds  = NULL;
-    plan->cmd_count  = plan->cmd_cap = 0u;
-    plan->text_len   = plan->text_cap = 0u;
-    plan->span_count = plan->span_cap = 0u;
-    plan->path_count = plan->path_cap = 0u;
+    plan->cmds               = NULL;
+    plan->text_arena         = NULL;
+    plan->spans              = NULL;
+    plan->path_cmds          = NULL;
+    plan->shader_params      = NULL;
+    plan->cmd_count          = plan->cmd_cap = 0u;
+    plan->text_len           = plan->text_cap = 0u;
+    plan->span_count         = plan->span_cap = 0u;
+    plan->path_count         = plan->path_cap = 0u;
+    plan->shader_param_count = plan->shader_param_cap = 0u;
 }
 
 static iui_render_cmd_t *iui_plan_push_cmd(iui_render_plan_t *plan, iui_cmd_kind_t kind, iui_node_t node) {
@@ -92,6 +95,24 @@ static uint32_t iui_plan_copy_paths(iui_render_plan_t *plan, const iui_path_cmd_
     uint32_t off = plan->path_count;
     memcpy(plan->path_cmds + off, cmds, (size_t)count * sizeof(iui_path_cmd_t));
     plan->path_count += count;
+    return off;
+}
+
+static uint32_t iui_plan_copy_shader_params(iui_render_plan_t *plan, const float *params, uint32_t count) {
+    if (!params || count == 0u) return 0u;
+    if (count > IUI_SHADER_MAX_PARAMS) count = IUI_SHADER_MAX_PARAMS;
+    if (plan->shader_param_count + count > plan->shader_param_cap) {
+        uint32_t ncap = plan->shader_param_cap ? (plan->shader_param_cap * 2u) : 256u;
+        while (ncap < plan->shader_param_count + count) ncap *= 2u;
+        float *np = (float *)iui_mem_realloc(
+            &plan->alloc, plan->shader_params, (size_t)ncap * sizeof(float));
+        if (!np) return 0u;
+        plan->shader_params    = np;
+        plan->shader_param_cap = ncap;
+    }
+    uint32_t off = plan->shader_param_count;
+    memcpy(plan->shader_params + off, params, (size_t)count * sizeof(float));
+    plan->shader_param_count += count;
     return off;
 }
 
@@ -693,6 +714,19 @@ static void iui_compile_node(iui_ctx_t *ctx, uint32_t idx, iui_render_plan_t *pl
             }
             vc->vec_idx_count = plan->vec_mesh.idx_count - vc->vec_idx_offset;
         }
+    } else if (cn && n->kind[idx] == IUI_NODE_SHADER && !iui_shader_is_null(cn->shader) &&
+               self_vis && eff_rect.w > 0.01f && eff_rect.h > 0.01f) {
+        iui_render_cmd_t *shc = iui_plan_push_cmd(plan, IUI_CMD_SHADER, h);
+        if (shc) {
+            shc->rect                = eff_rect;
+            shc->radius              = eff_rad;
+            shc->opacity             = st->opacity;
+            shc->shader_id           = cn->shader.raw;
+            shc->shader_param_offset = iui_plan_copy_shader_params(plan, cn->shader_params, cn->shader_param_count);
+            shc->shader_param_count  = cn->shader_param_count;
+            shc->shader_time_sec     = (float)ctx->frame_subs.time_sec;
+            shc->shader_dt_sec       = (float)ctx->frame_subs.dt_sec;
+        }
     }
 
     /* 6. Balanced Clip Scissor & Z-Sorted Children */
@@ -843,10 +877,18 @@ bool iui_render_plan_compile(iui_ctx_t *ctx, iui_win_t win, iui_render_plan_t *p
         return false;
     }
 
-    plan->cmd_count  = 0u;
-    plan->text_len   = 0u;
-    plan->span_count = 0u;
-    plan->path_count = 0u;
+    plan->cmd_count          = 0u;
+    plan->text_len           = 0u;
+    plan->span_count         = 0u;
+    plan->path_count         = 0u;
+    plan->shader_param_count = 0u;
+    plan->source_ctx         = ctx;
+    plan->theme_bg           = ctx->tokens.surface_base;
+    plan->theme_accent       = ctx->tokens.accent;
+    plan->reduced_motion     = ctx->calm_motion;
+    plan->has_pointer        = ctx->has_hover_pos;
+    plan->pointer_x          = ctx->hover_x;
+    plan->pointer_y          = ctx->hover_y;
     iui_vec_mesh_clear(&plan->vec_mesh);
 
     iui_compile_node(ctx, ridx, plan, false);
