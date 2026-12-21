@@ -7,6 +7,7 @@
 #include "site_view_home.h"
 #include "site_view_manifesto.h"
 #include "site_view_components.h"
+#include "site_view_examples.h"
 #include "site_view_docs.h"
 #include "site_view_benchmarks.h"
 #include "site_view_studio.h"
@@ -16,6 +17,7 @@
 static void nav_on_home(iui_ev_t *ev, void *ud)       { (void)ev; site_navigate((site_app_t *)ud, SITE_ROUTE_HOME, -1); }
 static void nav_on_manifesto(iui_ev_t *ev, void *ud)  { (void)ev; site_navigate((site_app_t *)ud, SITE_ROUTE_MANIFESTO, -1); }
 static void nav_on_components(iui_ev_t *ev, void *ud) { (void)ev; site_navigate_comp((site_app_t *)ud, -1); }
+static void nav_on_examples(iui_ev_t *ev, void *ud)   { (void)ev; site_navigate_example((site_app_t *)ud, -1); }
 static void nav_on_docs(iui_ev_t *ev, void *ud)       { (void)ev; site_navigate((site_app_t *)ud, SITE_ROUTE_DOCS, -1); }
 static void nav_on_benchmarks(iui_ev_t *ev, void *ud) { (void)ev; site_navigate((site_app_t *)ud, SITE_ROUTE_BENCHMARKS, -1); }
 static void nav_on_studio(iui_ev_t *ev, void *ud)     { (void)ev; site_navigate((site_app_t *)ud, SITE_ROUTE_STUDIO, -1); }
@@ -106,12 +108,14 @@ static void nav_sync_active_effect(iui_ctx_t *ctx, void *ud) {
     }
 }
 
-/* Command Palette Dispatcher (6 routes + 8 component wiki pages + 9 docs + 4 theme presets + zoom + devtools) */
+/* Command Palette Dispatcher (7 routes + 5 examples + 8 component wiki pages + 9 docs + 4 theme presets + zoom + devtools) */
 static void site_on_palette_cmd(iui_ctx_t *ctx, uint32_t id, void *ud) {
     site_app_t *app = (site_app_t *)ud;
     if (id < SITE_NAV_COUNT) {
         if (id == (uint32_t)SITE_ROUTE_COMPONENTS) {
             site_navigate_comp(app, 0);
+        } else if (id == (uint32_t)SITE_ROUTE_EXAMPLES) {
+            site_navigate_example(app, 0);
         } else {
             site_navigate(app, (site_route_t)id, -1);
         }
@@ -119,6 +123,8 @@ static void site_on_palette_cmd(iui_ctx_t *ctx, uint32_t id, void *ud) {
         site_navigate(app, SITE_ROUTE_DOCS, (int32_t)(id - 100u));
     } else if (id >= 300u && id < 300u + SITE_COMP_COUNT) {
         site_navigate_comp(app, (int32_t)(id - 300u));
+    } else if (id >= 400u && id < 400u + SITE_EX_COUNT) {
+        site_navigate_example(app, (int32_t)(id - 400u));
     } else if (id == 200u) {
         iui_theme_toggle(ctx);
     } else if (id == 201u) {
@@ -153,6 +159,7 @@ static inline bool site_app_tick(iui_ctx_t *ctx, float dt_sec, void *ud) {
 static void site_app_cleanup_docs(void *ud) {
     site_app_t *app = (site_app_t *)ud;
     if (!app || !app->ctx) return;
+    ex_cleanup_docs(app);
     if (iui_doc_is_alive(app->ctx, app->cw_search_doc)) iui_doc_destroy(app->ctx, app->cw_search_doc);
     if (iui_doc_is_alive(app->ctx, app->cw_tf_doc))     iui_doc_destroy(app->ctx, app->cw_tf_doc);
     if (iui_doc_is_alive(app->ctx, app->cw_ed_doc))     iui_doc_destroy(app->ctx, app->cw_ed_doc);
@@ -169,11 +176,13 @@ static void site_app_mount_into(iui_ctx_t *ctx, iui_win_t win, iui_node_t mount_
     app->win = win;
 
     /* Initialize core navigation & section signals */
-    app->route_sig        = iui_sig_i32(ctx, (int32_t)SITE_ROUTE_HOME);
-    app->comp_idx_sig     = iui_sig_i32(ctx, 0);
-    app->doc_idx_sig      = iui_sig_i32(ctx, 0);
-    app->zoom_idx_sig     = iui_sig_i32(ctx, 0);
+    app->route_sig          = iui_sig_i32(ctx, (int32_t)SITE_ROUTE_HOME);
+    app->comp_idx_sig       = iui_sig_i32(ctx, 0);
+    app->ex_idx_sig         = iui_sig_i32(ctx, 0);
+    app->doc_idx_sig        = iui_sig_i32(ctx, 0);
+    app->zoom_idx_sig       = iui_sig_i32(ctx, 0);
     app->comp_sidebar_sig   = iui_sig_bool(ctx, true);
+    app->ex_sidebar_sig     = iui_sig_bool(ctx, true);
     app->docs_sidebar_sig   = iui_sig_bool(ctx, true);
     app->theme_popover_open = iui_sig_bool(ctx, false);
 
@@ -277,6 +286,9 @@ static void site_app_mount_into(iui_ctx_t *ctx, iui_win_t win, iui_node_t mount_
     app->cw_ov_popover = iui_sig_bool(ctx, false);
     app->cw_ov_status  = iui_sig_str(ctx, "Ready - click any overlay trigger below (Escape dismisses active overlay).");
 
+    /* Section 3b: Real App Examples Showcase (#/examples/<slug>) */
+    ex_init_state(ctx, app);
+
     /* Docs embedded live demos */
     app->doc0_clicks      = iui_sig_i32(ctx, 1);
     app->doc0_energy      = iui_sig_f32(ctx, 0.72f);
@@ -365,7 +377,7 @@ static void site_app_mount_into(iui_ctx_t *ctx, iui_win_t win, iui_node_t mount_
     }
 #else
     else {
-        site_sync_browser_route(app, SITE_ROUTE_HOME, 0u, 0u, false);
+        site_sync_browser_route(app, SITE_ROUTE_HOME, 0u, 0u, 0u, false);
     }
 #endif
 
@@ -377,14 +389,19 @@ static void site_app_mount_into(iui_ctx_t *ctx, iui_win_t win, iui_node_t mount_
     app->hints     = iui_win_hints(ctx, win);
     app->inspector = iui_win_inspector(ctx, win);
 
-    /* Clear any prior commands on hot-reload before indexing routes, components, docs & theme presets */
+    /* Clear any prior commands on hot-reload before indexing routes, examples, components, docs & theme presets */
     iui_palette_clear_cmds(app->palette);
-    iui_palette_add_cmd(app->palette, 0u, "Navigate", "Home — Overview",            "#/",           site_on_palette_cmd, app);
-    iui_palette_add_cmd(app->palette, 1u, "Navigate", "Engineering Manifesto",      "#/manifesto",  site_on_palette_cmd, app);
-    iui_palette_add_cmd(app->palette, 2u, "Navigate", "Component Wiki (35)",        "#/components", site_on_palette_cmd, app);
-    iui_palette_add_cmd(app->palette, 3u, "Navigate", "Documentation Wiki",         "#/docs",       site_on_palette_cmd, app);
-    iui_palette_add_cmd(app->palette, 4u, "Navigate", "Live Benchmarks & Stress",   "#/benchmarks", site_on_palette_cmd, app);
-    iui_palette_add_cmd(app->palette, 5u, "Navigate", "Developer Studio",           "#/studio",     site_on_palette_cmd, app);
+    iui_palette_add_cmd(app->palette, (uint32_t)SITE_ROUTE_HOME,       "Navigate", "Home — Overview",            "#/",           site_on_palette_cmd, app);
+    iui_palette_add_cmd(app->palette, (uint32_t)SITE_ROUTE_MANIFESTO,  "Navigate", "Engineering Manifesto",      "#/manifesto",  site_on_palette_cmd, app);
+    iui_palette_add_cmd(app->palette, (uint32_t)SITE_ROUTE_COMPONENTS, "Navigate", "Component Wiki (36)",        "#/components", site_on_palette_cmd, app);
+    iui_palette_add_cmd(app->palette, (uint32_t)SITE_ROUTE_EXAMPLES,   "Navigate", "Real App Examples (5)",      "#/examples",   site_on_palette_cmd, app);
+    iui_palette_add_cmd(app->palette, (uint32_t)SITE_ROUTE_DOCS,       "Navigate", "Documentation Wiki",         "#/docs",       site_on_palette_cmd, app);
+    iui_palette_add_cmd(app->palette, (uint32_t)SITE_ROUTE_BENCHMARKS, "Navigate", "Live Benchmarks & Stress",   "#/benchmarks", site_on_palette_cmd, app);
+    iui_palette_add_cmd(app->palette, (uint32_t)SITE_ROUTE_STUDIO,     "Navigate", "Developer Studio",           "#/studio",     site_on_palette_cmd, app);
+    for (uint32_t i = 0u; i < SITE_EX_COUNT; i++) {
+        const site_ex_page_t *ep = site_get_ex_page(i);
+        iui_palette_add_cmd(app->palette, 400u + i, "Examples", ep->short_label, ep->slug, site_on_palette_cmd, app);
+    }
     for (uint32_t i = 0u; i < SITE_COMP_COUNT; i++) {
         const site_comp_page_t *cp = site_get_comp_page(i);
         iui_palette_add_cmd(app->palette, 300u + i, "Components", cp->title, cp->slug, site_on_palette_cmd, app);
@@ -443,13 +460,13 @@ static void site_app_mount_into(iui_ctx_t *ctx, iui_win_t win, iui_node_t mount_
                     }
                 }
 
-                /* Section Navigation Tabs (6 top-level routes) */
-                IUI_ROW(&(iui_row_t){ .gap = iui_rem(nav_compact ? 0.12f : 0.16f), .align_y = IUI_CENTER, .wrap = true }) {
+                /* Section Navigation Tabs (7 top-level routes) */
+                IUI_ROW(&(iui_row_t){ .gap = iui_rem(nav_compact ? 0.12f : 0.14f), .align_y = IUI_CENTER, .wrap = true }) {
                     static const char *const k_nav_lbls[SITE_NAV_COUNT] = {
-                        "Home", "Manifesto", "Components", "Docs", "Benchmarks", "Studio"
+                        "Home", "Manifesto", "Components", "Examples", "Docs", "Benchmarks", "Studio"
                     };
                     iui_ev_fn nav_fns[SITE_NAV_COUNT] = {
-                        nav_on_home, nav_on_manifesto, nav_on_components,
+                        nav_on_home, nav_on_manifesto, nav_on_components, nav_on_examples,
                         nav_on_docs, nav_on_benchmarks, nav_on_studio
                     };
                     for (uint32_t ni = 0u; ni < SITE_NAV_COUNT; ni++) {
@@ -457,7 +474,7 @@ static void site_app_mount_into(iui_ctx_t *ctx, iui_win_t win, iui_node_t mount_
                             .label = k_nav_lbls[ni], .variant = IUI_BTN_GHOST, .on_click = nav_fns[ni], .ud = app,
                         });
                         iui_layout_in_t nli = *iui_node_get_layout(ctx, nb);
-                        nli.pad = nav_compact ? iui_pad_xy_rem(0.48f, 0.28f) : iui_pad_xy_rem(0.58f, 0.34f);
+                        nli.pad = nav_compact ? iui_pad_xy_rem(0.45f, 0.28f) : iui_pad_xy_rem(0.52f, 0.34f);
                         iui_node_set_layout(ctx, nb, &nli);
                         app->nav_btns[ni] = nb;
                     }
@@ -604,6 +621,7 @@ static void site_app_mount_into(iui_ctx_t *ctx, iui_win_t win, iui_node_t mount_
                     IUI_MATCH((int32_t)SITE_ROUTE_HOME,       home_mount_section,       app);
                     IUI_MATCH((int32_t)SITE_ROUTE_MANIFESTO,  manifesto_mount_section,  app);
                     IUI_MATCH((int32_t)SITE_ROUTE_COMPONENTS, components_mount_section, app);
+                    IUI_MATCH((int32_t)SITE_ROUTE_EXAMPLES,   examples_mount_section,   app);
                     IUI_MATCH((int32_t)SITE_ROUTE_DOCS,       docs_mount_section,       app);
                     IUI_MATCH((int32_t)SITE_ROUTE_BENCHMARKS, bench_mount_section,      app);
                     IUI_MATCH((int32_t)SITE_ROUTE_STUDIO,     studio_mount_section,     app);

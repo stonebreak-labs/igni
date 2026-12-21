@@ -32,12 +32,16 @@ static void flagship_mod_save_route(flagship_mod_state_t *s, iui_ctx_t *ctx) {
     if (iui_sig_is_alive(ctx, s->app.route_sig)) {
         int32_t r = iui_sig_get_i32(ctx, s->app.route_sig);
         int32_t c = iui_sig_is_alive(ctx, s->app.comp_idx_sig) ? iui_sig_get_i32(ctx, s->app.comp_idx_sig) : 0;
+        int32_t e = iui_sig_is_alive(ctx, s->app.ex_idx_sig)   ? iui_sig_get_i32(ctx, s->app.ex_idx_sig)   : 0;
         int32_t d = iui_sig_is_alive(ctx, s->app.doc_idx_sig)  ? iui_sig_get_i32(ctx, s->app.doc_idx_sig)  : 0;
         if (r == (int32_t)SITE_ROUTE_MANIFESTO) {
             snprintf(s->saved_route, sizeof(s->saved_route), "#/manifesto");
         } else if (r == (int32_t)SITE_ROUTE_COMPONENTS) {
             const site_comp_page_t *cp = site_get_comp_page((uint32_t)(c >= 0 ? c : 0));
             snprintf(s->saved_route, sizeof(s->saved_route), "#/components/%s", cp ? cp->slug : "buttons");
+        } else if (r == (int32_t)SITE_ROUTE_EXAMPLES) {
+            const site_ex_page_t *ep = site_get_ex_page((uint32_t)(e >= 0 ? e : 0));
+            snprintf(s->saved_route, sizeof(s->saved_route), "#/examples/%s", ep ? ep->slug : "swampbox");
         } else if (r == (int32_t)SITE_ROUTE_DOCS) {
             const site_doc_page_t *dp = site_get_doc_page((uint32_t)(d >= 0 ? d : 0));
             snprintf(s->saved_route, sizeof(s->saved_route), "#/docs/%s", dp ? dp->slug : "quick-start");
@@ -63,6 +67,7 @@ static void flagship_mod_route_effect(iui_ctx_t *ctx, void *ud) {
     if (!s) return;
     (void)iui_sig_get_i32(ctx, s->app.route_sig);
     (void)iui_sig_get_i32(ctx, s->app.comp_idx_sig);
+    (void)iui_sig_get_i32(ctx, s->app.ex_idx_sig);
     (void)iui_sig_get_i32(ctx, s->app.doc_idx_sig);
     flagship_mod_save_route(s, ctx);
 }
