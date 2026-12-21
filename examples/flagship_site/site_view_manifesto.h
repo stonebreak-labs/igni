@@ -818,7 +818,7 @@ static void manifesto_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud)
                         "Where v0.1.0 stands today — and what comes next"
                     };
                     static const char *const k_ch_body[7] = {
-                        "Web stacks did not win desktop software because HTML, JavaScript, bundlers, and 150 MB browser runtimes were great engineering — they won because instant URL distribution over the wire beat native installers, and maintaining separate Win32, Cocoa, GTK, and browser codebases cost more than the Electron tax. That moat is collapsing from both ends. You can already see stack collapse and native over the wire happening in the wild: Bun 1.5 \xC2\xA7" "10 compiles JS/TS ahead-of-time straight to native executables (cutting real production tool CPU and memory by ~40%), Figma \xC2\xA7" "11 and Adobe Photoshop on the Web \xC2\xA7" "15 proved C++ engines can ship directly to browsers over WebAssembly + GPU rendering, Phoenix LiveView Native \xC2\xA7" "16 pioneered pushing native UI over sockets instead of WebViews, and native GPU tools like Zed \xC2\xA7" "1 and Ghostty \xC2\xA7" "12 crush Electron on latency and memory. Paired with AI-assisted engineering and WebAssembly turning the browser into a zero-install delivery target for compiled native software, decades of defensive abstraction layers no longer pay for themselves. When one plain C11 codebase renders at 144 Hz on Vulkan and ships as compiled native over the wire in kilobytes of WebAssembly + WebGPU, the multi-layer JS stack in between collapses — and native absorbs everything.",
+                        "Web stacks did not win desktop software because HTML, JavaScript, bundlers, and 150 MB browser runtimes were great engineering — they won because instant URL distribution over the wire beat native installers, and maintaining separate Win32, Cocoa, GTK, and browser codebases cost more than the Electron tax. That moat is now collapsing from both ends:",
                         "SolidJS \xC2\xA7" "2 proved that you do not need to re-run component trees on every keystroke if you mount views once and wire reactive signals straight to the leaves that depend on them. In C11, that model pairs naturally with Mike Acton's data-oriented Struct-of-Arrays layout \xC2\xA7" "3 and the Handmade ethos of explicit, predictable memory \xC2\xA7" "4 — every node, signal, and scope lives in a flat array addressed by a 32-bit generational handle. When a view closes, its scope frees all child nodes, listeners, timers, and allocations in one sweep, so stale callbacks cannot crash a live window.",
                         "GPUI \xC2\xA7" "1 and Zed proved that a native GPU-first UI can match browser ergonomics while running far faster than Electron. We respect that work enormously — and GPUI is clearly ahead of Ignite UI today on cross-platform maturity across macOS, Windows, and Linux. Ignite UI takes a different bet in plain ISO C11 because we want zero crate bloat, instant rebuilds, a universal C ABI, and fine-grained leaf signals that skip layout altogether. Replacing 40 years of UI tech debt in ~40k lines of code: the entire framework — retained core, Wayland + Vulkan backend, freestanding WebAssembly host, and all three GPU shader targets — measures 41,776 lines with zero external core dependencies, small enough for one engineer to read and audit in an afternoon.",
                         "Every custom UI language or template preprocessor adds friction: extra build steps, opaque errors, and another syntax for both engineers and coding agents to misread. Ignite UI keeps everything in plain ISO C11 using designated initializers and a handful of small macros. On the GPU side, we lean on direct math instead of heavy stacks — Evan Wallace's closed-form analytical Gaussian integral \xC2\xA7" "5 for single-quad rounded shadows, and FreeType stem darkening with pure grayscale rendering \xC2\xA7" "6 so text stays crisp on OLED panels without color fringing.",
@@ -848,6 +848,52 @@ static void manifesto_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud)
                             iui_a11y_set_role(ctx, ch, IUI_A11Y_ROLE_HEADING);
                             iui_a11y_set_heading_level(ctx, ch, 2u);
                             (void)manifesto_build_cited_text(ctx, cite_rt, k_ch_body[i]);
+
+                            /* Chapter 01 editorial breakdown: scannable evidence bullets + punchy closer */
+                            if (i == 0) {
+                                static const char *const k_sc_titles[4] = {
+                                    "Ahead-of-time native collapse",
+                                    "Compiled native over the wire",
+                                    "Native clients over sockets",
+                                    "GPU-native desktop craft",
+                                };
+                                static const char *const k_sc_bodies[4] = {
+                                    "Bun 1.5 \xC2\xA7" "10 compiles JS/TS straight to native executables, cutting real production tool CPU and memory by ~40%.",
+                                    "Figma \xC2\xA7" "11 and Adobe Photoshop on the Web \xC2\xA7" "15 proved real C++ desktop engines can ship straight into browser tabs via WebAssembly and GPU rendering.",
+                                    "Phoenix LiveView Native \xC2\xA7" "16 pioneered pushing lightweight UI updates over the wire to real native views instead of sluggish WebViews.",
+                                    "Native GPU-accelerated tools like Zed \xC2\xA7" "1 and Ghostty \xC2\xA7" "12 crush Electron on frame latency, memory, and responsiveness.",
+                                };
+                                IUI_BOX(&(iui_box_t){
+                                    .layout = { .dir = IUI_DIR_COL, .gap = iui_rem(0.55f),
+                                                .pad = iui_pad_xy_rem(0.95f, 0.80f), .w = iui_pct(100.0f) },
+                                    .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_NONE,
+                                                .border_w = 0.0f, .radius_rem = 0.60f, .elev = IUI_ELEV_1 },
+                                }) {
+                                    for (int bi = 0; bi < 4; bi++) {
+                                        IUI_BOX(&(iui_box_t){
+                                            .layout = { .dir = IUI_DIR_ROW, .align_y = IUI_STRETCH,
+                                                        .gap = iui_rem(0.65f), .w = iui_pct(100.0f) },
+                                        }) {
+                                            IUI_BOX(&(iui_box_t){
+                                                .layout = { .w = iui_px(2.0f), .min_h = iui_rem(1.1f), .no_shrink = true },
+                                                .style  = { .bg_tok = (bi == 1) ? IUI_TOK_WARNING_FG : IUI_TOK_ACCENT_FG,
+                                                            .radius_rem = 0.10f },
+                                            }) {}
+                                            IUI_COL(&(iui_col_t){ .gap = iui_rem(0.14f), .w = iui_grow(1.0f) }) {
+                                                IUI_TEXT(k_sc_titles[bi], &(iui_text_t){
+                                                    .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true,
+                                                });
+                                                (void)manifesto_build_cited_text(ctx, cite_rt, k_sc_bodies[bi]);
+                                            }
+                                        }
+                                    }
+                                }
+                                (void)manifesto_build_cited_text(ctx, cite_rt,
+                                    "Paired with AI-assisted engineering and WebAssembly turning the browser into a zero-install delivery target for compiled native software, "
+                                    "decades of defensive abstraction layers no longer pay for themselves. When one plain C11 codebase renders at 144 Hz on Vulkan and ships "
+                                    "as compiled native over the wire in kilobytes of WebAssembly + WebGPU, the multi-layer JS stack in between collapses — and native absorbs everything.");
+                            }
+
                             if (k_ch_cite_cnt[i] > 0u) {
                                 manifesto_build_cite_strip(ctx, cite_rt, k_ch_cite_ids[i], k_ch_cite_cnt[i]);
                             }
