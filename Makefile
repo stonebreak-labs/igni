@@ -450,7 +450,9 @@ SITE_SHADER_HDRS := \
 	$(SHADER_OUT)/music_viz.frag.spv.h \
 	$(SHADER_OUT)/music_viz_web.h \
 	$(SHADER_OUT)/nocturne_hero.frag.spv.h \
-	$(SHADER_OUT)/nocturne_hero_web.h
+	$(SHADER_OUT)/nocturne_hero_web.h \
+	$(SHADER_OUT)/stonebreak_bg.frag.spv.h \
+	$(SHADER_OUT)/stonebreak_bg_web.h
 
 $(SHADER_OUT)/music_viz.frag.spv.h: examples/flagship_site/shaders/music_viz.frag | $(SHADER_OUT)
 	$(GLSLC) -Os -mfmt=c $< -o $@
@@ -464,11 +466,18 @@ $(SHADER_OUT)/nocturne_hero.frag.spv.h: examples/flagship_site/shaders/nocturne_
 $(SHADER_OUT)/nocturne_hero_web.h: $(EMBED_STR_BIN) examples/flagship_site/shaders/nocturne_hero.wgsl examples/flagship_site/shaders/nocturne_hero_webgl2.frag | $(SHADER_OUT)
 	./$(EMBED_STR_BIN) $@ k_nocturne_hero_wgsl examples/flagship_site/shaders/nocturne_hero.wgsl k_nocturne_hero_webgl2 examples/flagship_site/shaders/nocturne_hero_webgl2.frag
 
+$(SHADER_OUT)/stonebreak_bg.frag.spv.h: examples/flagship_site/shaders/stonebreak_bg.frag | $(SHADER_OUT)
+	$(GLSLC) -Os -mfmt=c $< -o $@
+
+$(SHADER_OUT)/stonebreak_bg_web.h: $(EMBED_STR_BIN) examples/flagship_site/shaders/stonebreak_bg.wgsl examples/flagship_site/shaders/stonebreak_bg_webgl2.frag | $(SHADER_OUT)
+	./$(EMBED_STR_BIN) $@ k_stonebreak_bg_wgsl examples/flagship_site/shaders/stonebreak_bg.wgsl k_stonebreak_bg_webgl2 examples/flagship_site/shaders/stonebreak_bg_webgl2.frag
+
 SITE_SRCS := \
 	examples/flagship_site/main.c \
 	examples/flagship_site/site_state.h \
 	examples/flagship_site/site_music_viz.h \
 	examples/flagship_site/site_nocturne.h \
+	examples/flagship_site/site_stonebreak_bg.h \
 	examples/flagship_site/site_docs_data.h \
 	examples/flagship_site/site_components_data.h \
 	examples/flagship_site/site_studio_templates.h \

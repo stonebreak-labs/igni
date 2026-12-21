@@ -1199,7 +1199,7 @@ static void test_keyboard_wcag_live_journeys(void) {
             "--bin", "./bin/ignite-ui-site",
             "--size", "1280x760",
             "--cmd",
-            "focus-label \"Themes\"; "
+            "focus-label \"Theme preset picker\"; "
             "key Enter; focus; key Down; focus; assert-audit; "
             "key Escape; focus; "
             "key Tab; key Tab; key Tab; key Tab; key Tab; key Tab; key Tab; key Tab; "
@@ -1372,7 +1372,7 @@ static void test_keyboard_wcag_live_journeys(void) {
               strstr(r.out, "\"label\":\"Reload\"") != NULL &&
               strstr(r.out, "\"label\":\"Inspector\"") != NULL &&
               strstr(r.out, "\"label\":\"Theme\"") != NULL &&
-              strstr(r.out, "\"label\":\"Home inline C11 playground editor\"") != NULL,
+              strstr(r.out, "\"label\":\"Reset Home C11 playground to default\"") != NULL,
               "kb_live: Workbench toolbar roving tabindex + app preview click anchors Tab inside hosted app");
         if (r.rc != 0 && r.out) fprintf(stderr, "%s\n", r.out);
         proc_res_free(&r);

@@ -651,7 +651,8 @@ static void manifesto_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud)
                             .layout = { .dir = IUI_DIR_ROW, .w = iui_pct(100.0f), .gap = iui_rem(0.95f),
                                         .pad = iui_pad_xy_rem(1.05f, 0.90f), .align_y = IUI_STRETCH },
                             .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_NONE,
-                                        .border_w = 0.0f, .radius_rem = 0.60f, .elev = IUI_ELEV_1 },
+                                        .border_w = 0.0f, .radius_rem = 0.75f, .elev = IUI_ELEV_1,
+                                        .backdrop_blur = 20.0f },
                         }) {
                             IUI_BOX(&(iui_box_t){
                                 .layout = { .w = iui_px(3.0f), .no_shrink = true },
@@ -670,10 +671,11 @@ static void manifesto_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud)
 
                     /* ── 2. ANIMATED INTERACTIVE ARCHITECTURE PIPELINE DIAGRAM ── */
                     IUI_CARD(&(iui_card_t){
-                        .title    = "How an Update Reaches the Screen",
-                        .subtitle = "Toggle modes or send a pulse to watch paint-only changes jump straight over layout at 144 Hz (zero layout passes).",
-                        .elev     = IUI_ELEV_2,
-                        .gap      = iui_rem(0.85f),
+                        .title         = "How an Update Reaches the Screen",
+                        .subtitle      = "Toggle modes or send a pulse to watch paint-only changes jump straight over layout at 144 Hz (zero layout passes).",
+                        .elev          = IUI_ELEV_2,
+                        .backdrop_blur = 20.0f,
+                        .gap           = iui_rem(0.85f),
                     }) {
                         IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.60f), .align_x = IUI_SPACE_BETWEEN,
                                               .align_y = IUI_CENTER, .wrap = true, .w = iui_pct(100.0f) }) {
@@ -1004,7 +1006,8 @@ static void manifesto_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud)
                         IUI_BOX(&(iui_box_t){
                             .layout = { .dir = IUI_DIR_COL, .w = iui_pct(100.0f), .clip_overflow = true },
                             .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_NONE,
-                                        .border_w = 0.0f, .radius_rem = 0.55f, .elev = IUI_ELEV_1 },
+                                        .border_w = 0.0f, .radius_rem = 0.75f, .elev = IUI_ELEV_1,
+                                        .backdrop_blur = 20.0f },
                         }) {
                             for (uint32_t r = 0u; r < MANIFESTO_REF_COUNT; r++) {
                                 if (r > 0u) manifesto_build_divider(ctx);

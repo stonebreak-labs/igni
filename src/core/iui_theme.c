@@ -63,13 +63,13 @@ void iui_theme_init_preset(iui_theme_t *t, iui_theme_preset_t preset) {
             /* Stonebreak Core Light: Cool Alabaster + stepped tonal depth + Deep Cyan + Burnt Amber */
             t->is_dark     = false;
             t->popup_alpha = 0.97f;
-            t->bg          = iui_rgba_hex("#f8f9ff", 1.0f);
-            t->bg_dark     = iui_rgba_hex("#ecedf5", 1.0f);
+            t->bg          = iui_rgba_hex("#f2f3fa", 1.0f);
+            t->bg_dark     = iui_rgba_hex("#e8eaf3", 1.0f);
             t->bg_card     = iui_rgba_hex("#ffffff", 1.0f);
             t->bg_elevated = iui_rgba_hex("#e6e8ef", 1.0f);
             t->fg          = iui_rgba_hex("#191c21", 1.0f);
             t->fg_muted    = iui_rgba_hex("#3e484f", 1.0f);
-            t->fg_bright   = iui_rgba_hex("#0e1116", 1.0f);
+            t->fg_bright   = iui_rgba_hex("#14171c", 1.0f);
             t->accent      = iui_rgba_hex("#006689", 1.0f);
             t->green       = iui_rgba_hex("#157a40", 1.0f);
             t->amber       = iui_rgba_hex("#9f4200", 1.0f);
@@ -84,11 +84,11 @@ void iui_theme_init_preset(iui_theme_t *t, iui_theme_preset_t preset) {
             t->popup_alpha = 0.94f;
             t->bg          = iui_rgba_hex("#0b0e13", 1.0f);
             t->bg_dark     = iui_rgba_hex("#101418", 1.0f);
-            t->bg_card     = iui_rgba_hex("#191c21", 1.0f);
-            t->bg_elevated = iui_rgba_hex("#272a2f", 1.0f);
+            t->bg_card     = iui_rgba_hex("#161a20", 1.0f);
+            t->bg_elevated = iui_rgba_hex("#22262e", 1.0f);
             t->fg          = iui_rgba_hex("#e1e2e9", 1.0f);
             t->fg_muted    = iui_rgba_hex("#87929a", 1.0f);
-            t->fg_bright   = iui_rgba_hex("#f1f3fa", 1.0f);
+            t->fg_bright   = iui_rgba_hex("#e6e8f0", 1.0f);
             t->accent      = iui_rgba_hex("#00a3d9", 1.0f);
             t->green       = iui_rgba_hex("#34d399", 1.0f);
             t->amber       = iui_rgba_hex("#ff6d00", 1.0f);
@@ -194,14 +194,14 @@ void iui_tokens_build(iui_tokens_t *tok, const iui_theme_t *th,
     accent.a = 1.0f;
 
     tok->surface_base     = iui_rgba_a(th->bg, 1.0f);
-    tok->surface_card     = th->is_dark ? iui_rgba_a(th->bg_card, 0.98f)
-                                        : iui_rgba_a(th->bg_card, 0.99f);
-    tok->surface_elevated = th->is_dark ? iui_rgba_a(th->bg_elevated, 0.98f)
-                                        : iui_rgba_a(th->bg_elevated, 0.99f);
-    tok->surface_popover  = th->is_dark ? iui_rgba_a(th->bg_elevated, 0.98f)
-                                        : iui_rgba_a(th->bg_card, 0.99f);
+    tok->surface_card     = th->is_dark ? iui_rgba_a(th->bg_card, 0.78f)
+                                        : iui_rgba_a(th->bg_card, 0.84f);
+    tok->surface_elevated = th->is_dark ? iui_rgba_a(th->bg_elevated, 0.84f)
+                                        : iui_rgba_a(th->bg_elevated, 0.88f);
+    tok->surface_popover  = th->is_dark ? iui_rgba_a(th->bg_elevated, 0.96f)
+                                        : iui_rgba_a(th->bg_card, 0.97f);
     tok->surface_hover    = iui_rgba_a(th->fg_bright, th->is_dark ? 0.075f : 0.055f);
-    tok->surface_tinted   = iui_rgba_a(iui_rgba_mix(th->bg_card, accent, th->is_dark ? 0.13f : 0.09f), 0.96f);
+    tok->surface_tinted   = iui_rgba_a(iui_rgba_mix(th->bg_card, accent, th->is_dark ? 0.14f : 0.10f), 0.90f);
     tok->surface_scrim    = iui_rgba(0.0f, 0.0f, 0.0f, th->is_dark ? 0.58f : 0.36f);
 
     /* Adapt semantic foregrounds against the hardest surface (elevated/tinted) so AA+ holds everywhere */

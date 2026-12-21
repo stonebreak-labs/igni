@@ -152,6 +152,7 @@ typedef struct {
     bool                non_selectable;
     bool                fixed_box;
     iui_text_overflow_t overflow;
+    uint8_t             text_align;
     bool                is_truncated;
     bool                ellipsis_tip_wired;
     uint32_t            sel_anchor;

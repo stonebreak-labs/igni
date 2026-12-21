@@ -90,6 +90,12 @@ typedef enum {
     IUI_TEXT_ELLIPSIS
 } iui_text_overflow_t;
 
+typedef enum {
+    IUI_TEXT_LEFT = 0,
+    IUI_TEXT_CENTER,
+    IUI_TEXT_RIGHT
+} iui_text_align_t;
+
 /* ==================== Grid Track & Layout Input ==================== */
 
 #define IUI_GRID_MAX_TRACKS 16u
@@ -378,6 +384,7 @@ void        iui_node_set_text_style(iui_ctx_t *ctx, iui_node_t node, iui_type_ro
 void        iui_node_set_fg_color(iui_ctx_t *ctx, iui_node_t node, iui_rgba_t color);
 void        iui_node_set_fg_tok(iui_ctx_t *ctx, iui_node_t node, iui_color_tok_t tok);
 void        iui_node_set_text_overflow(iui_ctx_t *ctx, iui_node_t node, iui_text_overflow_t overflow);
+void        iui_node_set_text_align(iui_ctx_t *ctx, iui_node_t node, iui_text_align_t align);
 bool        iui_node_is_text_truncated(const iui_ctx_t *ctx, iui_node_t node);
 void        iui_node_set_text_spans(iui_ctx_t *ctx, iui_node_t node, const iui_text_span_t *spans, uint32_t count);
 void        iui_node_set_span_click(iui_ctx_t *ctx, iui_node_t node, iui_span_click_fn fn, void *ud);

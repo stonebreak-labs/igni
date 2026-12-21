@@ -58,6 +58,7 @@ typedef struct {
     uint32_t       span_count;
     float          font_px;
     uint8_t        font_weight;  /* 0=regular(400), 1=medium(500), 2=semibold(600), 3=bold(700) */
+    uint8_t        text_align;   /* iui_text_align_t: 0=left, 1=center, 2=right */
     bool           monospace;
     bool           wrap;
 

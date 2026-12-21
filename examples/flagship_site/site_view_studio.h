@@ -328,7 +328,8 @@ static void studio_mount_editor_pane(iui_ctx_t *ctx, site_app_t *app, bool compa
                     .gap = iui_rem(0.36f), .pad = iui_pad_rem(0.55f),
                     .scroll_y = !compact, .auto_gutter = !compact },
         .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_NONE,
-                    .border_w = 0.0f, .radius_rem = 0.60f, .elev = IUI_ELEV_1 },
+                    .border_w = 0.0f, .radius_rem = 0.75f, .elev = IUI_ELEV_1,
+                    .backdrop_blur = 20.0f },
     }) {
         /* Editor Pane Header (Molten Amber indicator + hairline divider) */
         IUI_BOX(&(iui_box_t){
@@ -414,7 +415,8 @@ static void studio_mount_preview_pane(iui_ctx_t *ctx, site_app_t *app, bool comp
                     .gap = iui_rem(0.40f), .pad = iui_pad_rem(0.55f),
                     .scroll_y = !compact, .auto_gutter = !compact },
         .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_NONE,
-                    .border_w = 0.0f, .radius_rem = 0.60f, .elev = IUI_ELEV_1 },
+                    .border_w = 0.0f, .radius_rem = 0.75f, .elev = IUI_ELEV_1,
+                    .backdrop_blur = 20.0f },
     }) {
         /* Preview Stage Header (Electric Cyan live dot + hairline divider) */
         IUI_BOX(&(iui_box_t){
@@ -626,7 +628,7 @@ static void studio_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
     IUI_MOUNT(ctx, parent) {
         IUI_BOX(&(iui_box_t){
             .layout = { .dir = IUI_DIR_COL, .fill = true,
-                        .pad = iui_pad_xy_rem(0.85f, 0.50f), .gap = iui_rem(0.45f),
+                        .pad = iui_pad_xy_rem(1.05f, 0.45f), .gap = iui_rem(0.42f),
                         .scroll_y = true, .auto_gutter = true },
             .role   = IUI_A11Y_ROLE_REGION, .a11y_label = "Ignite C11 Studio",
         }) {
@@ -666,13 +668,14 @@ static void studio_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                          &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true });
             }
 
-            /* Persistent Controls Strip (Borderless stepped tonal bar with top specular rim) */
+            /* Persistent Controls Strip (Floating Borderless Frosted Bar) */
             IUI_BOX(&(iui_box_t){
                 .layout = { .dir = IUI_DIR_ROW, .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER,
                             .wrap = true, .gap = iui_rem(0.60f),
-                            .pad = iui_pad_xy_rem(0.75f, 0.42f), .w = iui_pct(100.0f), .no_shrink = true },
+                            .pad = iui_pad_xy_rem(0.85f, 0.48f), .w = iui_pct(100.0f), .no_shrink = true },
                 .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_NONE,
-                            .border_w = 0.0f, .radius_rem = 0.55f, .elev = IUI_ELEV_1 },
+                            .border_w = 0.0f, .radius_rem = 0.70f, .elev = IUI_ELEV_1,
+                            .backdrop_blur = 20.0f },
             }) {
                 IUI_BOX(&(iui_box_t){
                     .layout = { .w = iui_pct(100.0f), .max_w = iui_rem(19.0f) },
