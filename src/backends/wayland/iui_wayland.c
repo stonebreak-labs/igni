@@ -197,6 +197,15 @@ static void dispatch_key_to_ctx(iui_wl_backend_t *be, uint32_t keycode, bool pre
 
 /* ==================== Wayland Input, Clipboard & IME Listeners ==================== */
 
+static void wl_flush_pending_motion(iui_wl_backend_t *be) {
+    if (!be || !be->ptr_motion_pending) return;
+    be->ptr_motion_pending = false;
+    if (!iui_win_is_null(be->ptr_win) && be->ctx) {
+        iui_input_pointer_move(be->ctx, be->ptr_win, be->ptr_x, be->ptr_y, wl_now_ms(be));
+        wl_sync_cursor(be);
+    }
+}
+
 static void ptr_enter(void *data, struct wl_pointer *p, uint32_t serial,
                       struct wl_surface *surf, wl_fixed_t sx, wl_fixed_t sy) {
     (void)p;
@@ -204,6 +213,7 @@ static void ptr_enter(void *data, struct wl_pointer *p, uint32_t serial,
     be->ptr_enter_serial = serial;
     be->last_input_serial = serial;
     be->cur_cursor_shape = 0u;
+    be->ptr_motion_pending = false;
     iui_wl_win_t *w = find_win_by_surface(be, surf);
     if (!w) return;
     be->ptr_win = w->handle;
@@ -216,6 +226,7 @@ static void ptr_enter(void *data, struct wl_pointer *p, uint32_t serial,
 static void ptr_leave(void *data, struct wl_pointer *p, uint32_t serial, struct wl_surface *surf) {
     (void)p; (void)serial; (void)surf;
     iui_wl_backend_t *be = (iui_wl_backend_t *)data;
+    be->ptr_motion_pending = false;
     be->ptr_win = IUI_WIN_NULL;
     be->cur_cursor_shape = 0u;
 }
@@ -226,8 +237,8 @@ static void ptr_motion(void *data, struct wl_pointer *p, uint32_t t, wl_fixed_t 
     be->ptr_x = (float)wl_fixed_to_double(sx);
     be->ptr_y = (float)wl_fixed_to_double(sy);
     if (!iui_win_is_null(be->ptr_win)) {
-        iui_input_pointer_move(be->ctx, be->ptr_win, be->ptr_x, be->ptr_y, wl_now_ms(be));
-        wl_sync_cursor(be);
+        /* Coalesce 1000Hz pointer bursts; flushed before button/wheel/key or end of dispatch batch */
+        be->ptr_motion_pending = true;
     }
 }
 
@@ -235,6 +246,7 @@ static void ptr_button(void *data, struct wl_pointer *p, uint32_t serial, uint32
                        uint32_t btn, uint32_t state) {
     (void)p; (void)t;
     iui_wl_backend_t *be = (iui_wl_backend_t *)data;
+    wl_flush_pending_motion(be);
     be->last_input_serial = serial;
     if (iui_win_is_null(be->ptr_win)) return;
     uint8_t b = 0u;
@@ -282,6 +294,7 @@ static void ptr_frame(void *data, struct wl_pointer *p) {
     (void)p;
     iui_wl_backend_t *be = (iui_wl_backend_t *)data;
     if (!be->wheel_has_pending || iui_win_is_null(be->ptr_win)) return;
+    wl_flush_pending_motion(be);
 
     const iui_tokens_t *tok = iui_ctx_tokens(be->ctx);
     float rem_scale = (tok && tok->rem_px > 1.0f) ? (tok->rem_px / 14.0f) : 1.0f;
@@ -363,6 +376,7 @@ static void kbd_key(void *data, struct wl_keyboard *k, uint32_t serial, uint32_t
                     uint32_t key, uint32_t state) {
     (void)k; (void)t;
     iui_wl_backend_t *be = (iui_wl_backend_t *)data;
+    wl_flush_pending_motion(be);
     be->last_input_serial = serial;
     bool pressed = (state == WL_KEYBOARD_KEY_STATE_PRESSED);
     if (pressed) repeat_arm(be, key);
@@ -2448,6 +2462,7 @@ void iui_wl_backend_run(iui_wl_backend_t *be, iui_win_t primary_win) {
             wl_display_flush(be->dpy);
             if (dispatched) {
                 wl_display_cancel_read(be->dpy);
+                wl_flush_pending_motion(be);
                 continue;
             }
         }
@@ -2476,6 +2491,22 @@ void iui_wl_backend_run(iui_wl_backend_t *be, iui_win_t primary_win) {
             if (pr > 0 && (pfds[0].revents & POLLIN)) {
                 wl_display_read_events(be->dpy);
                 wl_display_dispatch_pending(be->dpy);
+                /* Coalesce any burst Wayland events already queued in socket buffer before presenting */
+                for (int drain = 0; drain < 8; drain++) {
+                    if (wl_display_prepare_read(be->dpy) != 0) {
+                        wl_display_dispatch_pending(be->dpy);
+                        continue;
+                    }
+                    struct pollfd wlp = { .fd = wl_fd, .events = POLLIN, .revents = 0 };
+                    if (poll(&wlp, 1, 0) > 0 && (wlp.revents & POLLIN)) {
+                        wl_display_read_events(be->dpy);
+                        wl_display_dispatch_pending(be->dpy);
+                    } else {
+                        wl_display_cancel_read(be->dpy);
+                        break;
+                    }
+                }
+                wl_flush_pending_motion(be);
             } else {
                 wl_display_cancel_read(be->dpy);
             }

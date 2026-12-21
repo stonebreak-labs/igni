@@ -1751,8 +1751,12 @@ static void iui_tf_sync_view(iui_ctx_t *ctx, iui_tf_rt_t *rt) {
     }
 
     float pad_x = tok->rem_px * 0.65f;
-    float box_w = iui_node_rect(ctx, rt->box).w;
+    iui_rect_t brect = iui_node_rect(ctx, rt->box);
+    float box_w = brect.w;
+    float box_h = brect.h;
     float inner_w = box_w > pad_x * 2.0f ? (box_w - pad_x * 2.0f) : 120.0f;
+    float caret_h = ceilf(fmaxf(fpx * 1.25f, tok->rem_px * 1.35f));
+    float caret_y = (box_h > caret_h + 2.0f) ? floorf((box_h - caret_h) * 0.5f) : 4.0f;
 
     float caret_x = doc_measure_prefix(ctx, txt.data, cur <= txt.len ? cur : txt.len, fpx, rt->monospace);
     if (pre_len > 0u) {
@@ -1763,7 +1767,7 @@ static void iui_tf_sync_view(iui_ctx_t *ctx, iui_tf_rt_t *rt) {
     if (rt->scroll_x < 0.0f)                     rt->scroll_x = 0.0f;
     iui_node_set_scroll(ctx, rt->box, rt->scroll_x, 0.0f);
 
-    /* Selection highlight rect */
+    /* Selection highlight rect (vertically centered with half-leading text) */
     uint32_t sidx = 0u;
     if (iui_node_resolve(ctx, rt->sel_node, &sidx)) {
         if (focused && hi > lo) {
@@ -1776,10 +1780,10 @@ static void iui_tf_sync_view(iui_ctx_t *ctx, iui_tf_rt_t *rt) {
             sli->display = (uint8_t)IUI_DISPLAY_FLEX;
             if (slx) {
                 slx->inset_x = iui_px(sx0);
-                slx->inset_y = iui_px(4.0f);
+                slx->inset_y = iui_px(caret_y);
             }
             iui_lh_set_w(sli, iui_px(fmaxf(4.0f, sx1 - sx0)));
-            iui_lh_set_h(sli, iui_px(fmaxf(fpx * 1.25f, tok->rem_px * 1.4f)));
+            iui_lh_set_h(sli, iui_px(caret_h));
             iui_node_mark_dirty(ctx, rt->sel_node, IUI_DIRTY_LAYOUT | IUI_DIRTY_PAINT);
         } else {
             iui_node_set_display(ctx, rt->sel_node, IUI_DISPLAY_NONE);
@@ -1797,10 +1801,10 @@ static void iui_tf_sync_view(iui_ctx_t *ctx, iui_tf_rt_t *rt) {
             cli->display = (uint8_t)IUI_DISPLAY_FLEX;
             if (clx) {
                 clx->inset_x = iui_px(bx);
-                clx->inset_y = iui_px(4.0f);
+                clx->inset_y = iui_px(caret_y);
             }
             iui_lh_set_w(cli, iui_px(1.6f));
-            iui_lh_set_h(cli, iui_px(fmaxf(fpx * 1.25f, tok->rem_px * 1.4f)));
+            iui_lh_set_h(cli, iui_px(caret_h));
             iui_node_mark_dirty(ctx, rt->caret_node, IUI_DIRTY_LAYOUT | IUI_DIRTY_PAINT);
         } else {
             iui_node_set_display(ctx, rt->caret_node, IUI_DISPLAY_NONE);

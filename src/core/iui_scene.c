@@ -219,6 +219,8 @@ void iui_node_content_release(iui_ctx_t *ctx, uint32_t idx) {
     iui_mem_free(&ctx->alloc, c->text);
     iui_mem_free(&ctx->alloc, c->spans);
     iui_mem_free(&ctx->alloc, c->path_cmds);
+    iui_mem_free(&ctx->alloc, c->vec_cache_verts);
+    iui_mem_free(&ctx->alloc, c->vec_cache_indices);
     memset(c, 0, sizeof(*c));
     n->content_idx[idx] = IUI_INVALID_IDX;
     (void)iui_u32_free_push(&ctx->alloc, &n->content_free, &n->content_free_count,
@@ -535,6 +537,8 @@ void iui_ctx_destroy(iui_ctx_t *ctx) {
             iui_mem_free(&a, c->text);
             iui_mem_free(&a, c->spans);
             iui_mem_free(&a, c->path_cmds);
+            iui_mem_free(&a, c->vec_cache_verts);
+            iui_mem_free(&a, c->vec_cache_indices);
         }
         if (ctx->nodes.a11y_idx[i] != IUI_INVALID_IDX) {
             iui_a11y_free_node_strings(ctx, i);
@@ -1773,9 +1777,10 @@ void iui_node_set_span_click(iui_ctx_t *ctx, iui_node_t node, iui_span_click_fn 
 void iui_node_set_text_selectable(iui_ctx_t *ctx, iui_node_t node, bool selectable) {
     uint32_t idx = 0u;
     if (!iui_node_resolve(ctx, node, &idx)) return;
-    iui_node_content_t *c = selectable ? iui_node_content_ensure(ctx, idx) : iui_node_content_mut_if(ctx, idx);
+    iui_node_content_t *c = iui_node_content_ensure(ctx, idx);
     if (c) {
-        c->selectable = selectable;
+        c->selectable     = selectable;
+        c->non_selectable = !selectable;
         if (!selectable) {
             c->sel_anchor = 0u;
             c->sel_cursor = 0u;
@@ -1848,6 +1853,8 @@ void iui_node_set_icon(iui_ctx_t *ctx, iui_node_t node, iui_icon_t icon, float s
     c->fg_tok        = fg_tok;
     c->fg_color      = fg_color;
     c->has_fg_color  = (fg_tok == IUI_TOK_NONE && fg_color.a > 0.0f);
+    c->vec_path_gen++;
+    c->vec_cache_valid = false;
     iui_node_mark_dirty(ctx, node, size_changed ? (uint8_t)(IUI_DIRTY_LAYOUT | IUI_DIRTY_PAINT)
                                                 : (uint8_t)IUI_DIRTY_PAINT);
 }
@@ -1880,10 +1887,12 @@ void iui_node_set_vector(iui_ctx_t *ctx, iui_node_t node, const iui_path_cmd_t *
         c->path_cap  = count;
     }
     if (count > 0u && cmds) memcpy(c->path_cmds, cmds, (size_t)count * sizeof(iui_path_cmd_t));
-    c->path_count   = count;
-    c->vec_fill     = fill;
-    c->vec_stroke   = stroke;
-    c->vec_stroke_w = stroke_w;
+    c->path_count      = count;
+    c->vec_fill        = fill;
+    c->vec_stroke      = stroke;
+    c->vec_stroke_w    = stroke_w;
+    c->vec_path_gen++;
+    c->vec_cache_valid = false;
     iui_node_mark_dirty(ctx, node, IUI_DIRTY_PAINT);
 }
 
@@ -1892,8 +1901,13 @@ void iui_node_set_vector_viewbox(iui_ctx_t *ctx, iui_node_t node, float vb_w, fl
     if (!iui_node_resolve(ctx, node, &idx)) return;
     iui_node_content_t *c = iui_node_content_ensure(ctx, idx);
     if (!c) return;
-    c->vec_viewbox_w = vb_w > 0.0f ? vb_w : 0.0f;
-    c->vec_viewbox_h = vb_h > 0.0f ? vb_h : 0.0f;
+    float nw = vb_w > 0.0f ? vb_w : 0.0f;
+    float nh = vb_h > 0.0f ? vb_h : 0.0f;
+    if (fabsf(c->vec_viewbox_w - nw) > 1e-4f || fabsf(c->vec_viewbox_h - nh) > 1e-4f) {
+        c->vec_cache_valid = false;
+    }
+    c->vec_viewbox_w = nw;
+    c->vec_viewbox_h = nh;
     iui_node_mark_dirty(ctx, node, IUI_DIRTY_PAINT);
 }
 

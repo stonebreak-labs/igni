@@ -94,7 +94,7 @@ WASM_CORE_CFLAGS := --target=wasm32 -std=c11 -Os -nostdlib -fno-builtin -ffreest
                     -Wall -Wextra -Werror -Wshadow -Wstrict-prototypes \
                     -Isrc/backends/wasm/wasm_libc -Iinclude -Iinclude/igniteui/core
 
-.PHONY: all core core-musl core-wasm tools examples release flagship-mod wasm wasm-m2 wasm-m3 wasm-site \
+.PHONY: all core core-musl core-wasm tools examples release flagship-mod wasm wasm-hello wasm-m2 wasm-m3 wasm-site \
         test-m1 bench-m1 check-m1 check-fast check-explore m2 test-m2 test-m3 test-m3-unit test-m3-journeys \
         test-m4 test-m10 pkgconfig install check clean clean-core
 
@@ -514,9 +514,13 @@ test-m3-journeys: tools examples $(TEST_M3_J_BIN)
 test-m3: test-m3-unit test-m3-journeys
 
 # ── Freestanding wasm32 Showcases (WebGPU WGSL + WebGL2 GLSL ES 3.00) ────────
-WASM_M2_OUT   := site/ignite_m2.wasm
-WASM_M3_OUT   := site/ignite_m3.wasm
-WASM_SITE_OUT := site/ignite_site.wasm
+WASM_HELLO_OUT := site/ignite_hello.wasm
+WASM_M2_OUT    := site/ignite_m2.wasm
+WASM_M3_OUT    := site/ignite_m3.wasm
+WASM_SITE_OUT  := site/ignite_site.wasm
+
+wasm-hello: $(WASM_HELLO_OUT)
+	@ls -lh $(WASM_HELLO_OUT)
 
 wasm-m2: $(WASM_M2_OUT)
 	@mkdir -p site/shaders/webgpu site/shaders/webgl2
@@ -536,7 +540,16 @@ wasm-site: $(WASM_SITE_OUT)
 	@cp -f shaders/webgl2/*.vert shaders/webgl2/*.frag site/shaders/webgl2/
 	@ls -lh $(WASM_SITE_OUT)
 
-wasm: core-wasm wasm-m2 wasm-m3 wasm-site
+wasm: core-wasm wasm-hello wasm-m2 wasm-m3 wasm-site
+
+$(WASM_HELLO_OUT): $(WASM_DIR)/wasm_libc.o $(WASM_DIR)/wasm_core_unity.o $(WASM_DIR)/wasm_backend.o \
+                   examples/hello_app/main.c | $(WASM_DIR)
+	@test -n "$(WASM_LD)" || { echo "ERROR: wasm-ld / rust-lld not found"; exit 1; }
+	$(CLANG) $(WASM_CORE_CFLAGS) -c examples/hello_app/main.c -o $(WASM_DIR)/wasm_hello.o
+	$(WASM_LD) --no-entry --export-dynamic --allow-undefined --gc-sections --strip-all \
+		-z stack-size=1048576 --initial-memory=25165824 --max-memory=67108864 \
+		$(WASM_DIR)/wasm_libc.o $(WASM_DIR)/wasm_core_unity.o \
+		$(WASM_DIR)/wasm_backend.o $(WASM_DIR)/wasm_hello.o -o $@
 
 $(WASM_M2_OUT): $(WASM_DIR)/wasm_libc.o $(WASM_DIR)/wasm_core_unity.o $(WASM_DIR)/wasm_backend.o \
                 examples/m2_showcase.c examples/m2_showcase_scene.h | $(WASM_DIR)

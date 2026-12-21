@@ -664,6 +664,51 @@ static uint32_t iui_text_hit_span_link(const iui_ctx_t *ctx, uint32_t idx, float
     return 0u;
 }
 
+bool iui_node_is_text_selectable(const iui_ctx_t *ctx, uint32_t idx) {
+    if (!ctx || idx >= ctx->nodes.count || !ctx->nodes.alive[idx]) return false;
+    if (ctx->nodes.kind[idx] != IUI_NODE_TEXT) return false;
+    const iui_node_content_t *cn = iui_node_content_ro(ctx, idx);
+    if (!cn || cn->non_selectable || cn->text_len == 0u) return false;
+    if (cn->selectable) return true;
+
+    /* Walk self & ancestors: interactive/tactile controls & tooltips never enter text selection */
+    uint32_t cur = idx;
+    while (cur != IUI_INVALID_IDX && cur < ctx->nodes.count && ctx->nodes.alive[cur]) {
+        if (ctx->nodes.draggable[cur]) return false;
+        const iui_node_a11y_t *a = iui_node_a11y_ro(ctx, cur);
+        if (a) {
+            if (a->states & IUI_A11Y_STATE_FOCUSABLE) return false;
+            switch (a->role) {
+                case IUI_A11Y_ROLE_BUTTON:
+                case IUI_A11Y_ROLE_TAB:
+                case IUI_A11Y_ROLE_CHECKBOX:
+                case IUI_A11Y_ROLE_SWITCH:
+                case IUI_A11Y_ROLE_RADIO:
+                case IUI_A11Y_ROLE_SLIDER:
+                case IUI_A11Y_ROLE_COMBOBOX:
+                case IUI_A11Y_ROLE_MENUITEM:
+                case IUI_A11Y_ROLE_TREEITEM:
+                case IUI_A11Y_ROLE_LINK:
+                case IUI_A11Y_ROLE_ALERT:
+                case IUI_A11Y_ROLE_TOOLTIP:
+                case IUI_A11Y_ROLE_TEXTBOX:
+                case IUI_A11Y_ROLE_MENU:
+                    return false;
+                default:
+                    break;
+            }
+        }
+        iui_cursor_t c = (iui_cursor_t)ctx->nodes.style_hot[cur].cursor;
+        if (cur != idx && (c == IUI_CURSOR_POINTER || c == IUI_CURSOR_GRAB ||
+                           c == IUI_CURSOR_GRABBING || c == IUI_CURSOR_EW_RESIZE ||
+                           c == IUI_CURSOR_NS_RESIZE || c == IUI_CURSOR_MOVE)) {
+            return false;
+        }
+        cur = ctx->nodes.parent[cur];
+    }
+    return true;
+}
+
 static bool ev_is_word_ch(uint8_t b) {
     return b >= 0x80u || (b >= 'A' && b <= 'Z') || (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9') || b == '_';
 }
@@ -974,14 +1019,13 @@ void iui_input_pointer_down(iui_ctx_t *ctx, iui_win_t win, float x, float y, uin
         ctx->focus_anchor_node = target;
     }
 
-    /* Selectable text node drag-highlight initiation */
+    /* Selectable text node drag-highlight initiation (automatic for readable prose!) */
     if (button == 0u) {
         uint32_t tidx = 0u;
         iui_node_content_t *tcn = NULL;
         bool is_sel_txt = iui_node_resolve(ctx, target, &tidx) &&
-                          ctx->nodes.kind[tidx] == IUI_NODE_TEXT &&
-                          (tcn = iui_node_content_mut_if(ctx, tidx)) != NULL &&
-                          tcn->selectable;
+                          iui_node_is_text_selectable(ctx, tidx) &&
+                          (tcn = iui_node_content_mut_if(ctx, tidx)) != NULL;
         if (!is_sel_txt) {
             ev_clear_active_text_sel(ctx);
         } else {
@@ -1152,7 +1196,8 @@ void iui_input_pointer_up(iui_ctx_t *ctx, iui_win_t win, float x, float y, uint8
                     ctx->nodes.kind[cidx] == IUI_NODE_TEXT) {
                     const iui_node_content_t *cn = iui_node_content_ro(ctx, cidx);
                     if (cn) {
-                        bool has_drag_sel = cn->selectable && (cn->sel_anchor != cn->sel_cursor);
+                        bool has_drag_sel = iui_node_is_text_selectable(ctx, cidx) &&
+                                            (cn->sel_anchor != cn->sel_cursor);
                         if (!has_drag_sel && cn->span_click_fn && cn->span_count > 0u) {
                             uint32_t lid = iui_text_hit_span_link(ctx, cidx, x, y);
                             if (lid != 0u && iui_text_hit_span_link(ctx, cidx, ctx->press_x, ctx->press_y) == lid) {
@@ -1166,16 +1211,16 @@ void iui_input_pointer_up(iui_ctx_t *ctx, iui_win_t win, float x, float y, uint8
             }
 
             if (ctx->click_streak == 2u) {
-                /* Double-click word selection on selectable text node */
+                /* Double-click word selection on readable selectable text node */
                 uint32_t cidx = 0u;
                 iui_node_content_t *cn = NULL;
                 if (iui_node_resolve(ctx, click_target, &cidx) &&
-                    ctx->nodes.kind[cidx] == IUI_NODE_TEXT &&
+                    iui_node_is_text_selectable(ctx, cidx) &&
                     (cn = iui_node_content_mut_if(ctx, cidx)) != NULL &&
-                    cn->selectable &&
                     cn->text_len > 0u) {
                     uint32_t pos = ev_text_node_hit_offset(ctx, cidx, x, y);
                     if (pos >= cn->text_len) pos = cn->text_len - 1u;
+                    if (cn->text[pos] == '\n' && pos > 0u) pos--;
                     bool w = ev_is_word_ch((uint8_t)cn->text[pos]);
                     uint32_t lo = pos, hi = pos + 1u;
                     while (lo > 0u && ev_is_word_ch((uint8_t)cn->text[lo - 1u]) == w && cn->text[lo - 1u] != '\n') lo--;
@@ -1190,9 +1235,8 @@ void iui_input_pointer_up(iui_ctx_t *ctx, iui_win_t win, float x, float y, uint8
                 uint32_t cidx = 0u;
                 const iui_node_content_t *cn = NULL;
                 if (iui_node_resolve(ctx, click_target, &cidx) &&
-                    ctx->nodes.kind[cidx] == IUI_NODE_TEXT &&
-                    (cn = iui_node_content_ro(ctx, cidx)) != NULL &&
-                    cn->selectable) {
+                    iui_node_is_text_selectable(ctx, cidx) &&
+                    (cn = iui_node_content_ro(ctx, cidx)) != NULL) {
                     iui_node_set_text_selection(ctx, click_target, 0u, cn->text_len);
                 }
                 clk.type = IUI_EV_TRIPLECLICK;
@@ -1435,12 +1479,17 @@ iui_node_t iui_hovered_node(const iui_ctx_t *ctx) {
 
 iui_cursor_t iui_node_effective_cursor(const iui_ctx_t *ctx, iui_node_t node) {
     if (!ctx) return IUI_CURSOR_DEFAULT;
+    bool first = true;
     iui_node_t cur = node;
     while (!iui_node_is_null(cur)) {
         uint32_t idx = 0u;
         if (!iui_node_resolve(ctx, cur, &idx)) break;
         iui_cursor_t c = (iui_cursor_t)ctx->nodes.style_hot[idx].cursor;
         if (c != IUI_CURSOR_INHERIT) return c;
+        if (first && iui_node_is_text_selectable(ctx, idx)) {
+            return IUI_CURSOR_TEXT;
+        }
+        first = false;
         cur = iui_node_parent(ctx, cur);
     }
     return IUI_CURSOR_DEFAULT;

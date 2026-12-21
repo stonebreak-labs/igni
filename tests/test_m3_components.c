@@ -183,6 +183,9 @@ static void test_cursor_inheritance_and_selectable_text(void) {
 
     iui_node_t btn = IUI_NODE_NULL;
     iui_node_t sel_txt = IUI_NODE_NULL;
+    iui_node_t auto_txt = IUI_NODE_NULL;
+    iui_node_t nonsel_txt = IUI_NODE_NULL;
+    iui_node_t badge = IUI_NODE_NULL;
     iui_node_t code_blk = IUI_NODE_NULL;
 
     IUI_MOUNT(ctx, iui_win_root(ctx, win)) {
@@ -193,6 +196,13 @@ static void test_cursor_inheritance_and_selectable_text(void) {
             sel_txt = IUI_TEXT("Draggable selectable prose in Ignite UI v0.1.0", &(iui_text_t){
                 .role = IUI_TYPE_BODY, .fg_tok = IUI_TOK_FG_PRIMARY, .selectable = true,
             });
+            auto_txt = IUI_TEXT("Automatic readable prose without boilerplate", &(iui_text_t){
+                .role = IUI_TYPE_BODY, .fg_tok = IUI_TOK_FG_PRIMARY,
+            });
+            nonsel_txt = IUI_TEXT("Explicitly non-selectable chrome label", &(iui_text_t){
+                .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .non_selectable = true,
+            });
+            badge = IUI_BADGE(&(iui_badge_t){ .text = "v0.1.0", .tone = IUI_TONE_ACCENT });
             code_blk = iui_build_code_block(ctx, "int answer = 42;", IUI_LANG_C11, "Code block");
         }
     }
@@ -254,6 +264,43 @@ static void test_cursor_inheritance_and_selectable_text(void) {
     }
     CHECK(iui_node_get_selected_text(ctx, code_blk, &copied) && strcmp(iui_str_buf_cstr(&copied), "int answer = 42;") == 0,
           "triple-click selects entire code block");
+
+    /* Automatic readable text selectability (zero .selectable boilerplate!) */
+    iui_rect_t ar = iui_node_rect(ctx, auto_txt);
+    iui_input_pointer_move(ctx, win, ar.x + 16.0f, ar.y + ar.h * 0.5f, 1500u);
+    CHECK(iui_effective_cursor(ctx) == IUI_CURSOR_TEXT, "plain readable IUI_TEXT automatically gets IUI_CURSOR_TEXT");
+    for (int k = 0; k < 2; k++) {
+        iui_input_pointer_down(ctx, win, ar.x + 16.0f, ar.y + ar.h * 0.5f, 0u, 1600u + (uint64_t)k * 50u);
+        iui_input_pointer_up(ctx, win, ar.x + 16.0f, ar.y + ar.h * 0.5f, 0u, 1610u + (uint64_t)k * 50u);
+    }
+    CHECK(iui_node_get_selected_text(ctx, auto_txt, &copied) && strcmp(iui_str_buf_cstr(&copied), "Automatic") == 0,
+          "double-click on default readable text selects word cleanly");
+
+    /* .non_selectable and IUI_BADGE and IUI_BUTTON NEVER enter text selection */
+    iui_rect_t nr = iui_node_rect(ctx, nonsel_txt);
+    iui_input_pointer_move(ctx, win, nr.x + 16.0f, nr.y + nr.h * 0.5f, 2100u);
+    CHECK(iui_effective_cursor(ctx) == IUI_CURSOR_DEFAULT, "non_selectable text keeps IUI_CURSOR_DEFAULT");
+    for (int k = 0; k < 2; k++) {
+        iui_input_pointer_down(ctx, win, nr.x + 16.0f, nr.y + nr.h * 0.5f, 0u, 2200u + (uint64_t)k * 50u);
+        iui_input_pointer_up(ctx, win, nr.x + 16.0f, nr.y + nr.h * 0.5f, 0u, 2210u + (uint64_t)k * 50u);
+    }
+    CHECK(!iui_node_get_selected_text(ctx, nonsel_txt, &copied), "non_selectable text never highlights on double-click");
+
+    iui_node_t badge_txt = iui_node_first_child(ctx, badge);
+    iui_rect_t br = iui_node_rect(ctx, badge_txt);
+    iui_input_pointer_move(ctx, win, br.x + br.w * 0.5f, br.y + br.h * 0.5f, 2700u);
+    CHECK(iui_effective_cursor(ctx) == IUI_CURSOR_DEFAULT, "IUI_BADGE text keeps IUI_CURSOR_DEFAULT");
+    for (int k = 0; k < 2; k++) {
+        iui_input_pointer_down(ctx, win, br.x + br.w * 0.5f, br.y + br.h * 0.5f, 0u, 2800u + (uint64_t)k * 50u);
+        iui_input_pointer_up(ctx, win, br.x + br.w * 0.5f, br.y + br.h * 0.5f, 0u, 2810u + (uint64_t)k * 50u);
+    }
+    CHECK(!iui_node_get_selected_text(ctx, badge_txt, &copied), "IUI_BADGE text never highlights on double-click");
+
+    for (int k = 0; k < 2; k++) {
+        iui_input_pointer_down(ctx, win, tr.x + tr.w * 0.5f, tr.y + tr.h * 0.5f, 0u, 3300u + (uint64_t)k * 50u);
+        iui_input_pointer_up(ctx, win, tr.x + tr.w * 0.5f, tr.y + tr.h * 0.5f, 0u, 3310u + (uint64_t)k * 50u);
+    }
+    CHECK(!iui_node_get_selected_text(ctx, btn_text, &copied), "IUI_BUTTON text never highlights on double-click");
 
     iui_str_buf_free(&copied);
     iui_str_buf_free(&clip);

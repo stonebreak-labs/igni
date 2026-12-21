@@ -552,7 +552,7 @@ static void wasm_emit_text(const iui_render_plan_t *plan, const iui_render_cmd_t
     uint32_t slot = wasm_font_slot(cmd->monospace, cmd->font_weight);
     float max_w_log = cmd->rect.w > 1.0f ? cmd->rect.w : 1e6f;
     float space_w = iui_wasm_js_measure_run(slot, fpx, scale, " ", 1u);
-    float line_y = cmd->rect.y * scale;
+    float line_y = base_y_phys;
     size_t i = 0u;
     while (i < len) {
         if (txt[i] == '\n') { line_y += line_h_phys; i++; continue; }

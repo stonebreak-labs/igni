@@ -140,6 +140,7 @@ typedef struct {
     bool                wrap;
     bool                monospace;
     bool                selectable;
+    bool                non_selectable;
     bool                fixed_box;
     iui_text_overflow_t overflow;
     bool                is_truncated;
@@ -169,6 +170,26 @@ typedef struct {
     float            vec_stroke_w;
     float            vec_viewbox_w; /* 0 = 1:1 logical pixels; >0 = scale path to solved rect */
     float            vec_viewbox_h;
+    uint32_t         vec_path_gen;
+
+    /* Cached tessellated mesh for ICON & VECTOR (translated O(V) on scroll/move, 0 Bezier work!) */
+    iui_vec_vtx_t   *vec_cache_verts;
+    uint32_t        *vec_cache_indices;
+    uint32_t         vec_cache_vtx_count;
+    uint32_t         vec_cache_vtx_cap;
+    uint32_t         vec_cache_idx_count;
+    uint32_t         vec_cache_idx_cap;
+    uint32_t         vec_cache_gen;
+    float            vec_cache_ox;
+    float            vec_cache_oy;
+    float            vec_cache_w;
+    float            vec_cache_h;
+    float            vec_cache_vb_w;
+    float            vec_cache_vb_h;
+    float            vec_cache_stroke_w;
+    iui_rgba_t       vec_cache_fill;
+    iui_rgba_t       vec_cache_stroke;
+    bool             vec_cache_valid;
 } iui_node_content_t;
 
 typedef struct {
@@ -923,6 +944,7 @@ void  iui_event_shutdown_ctx(iui_ctx_t *ctx);
 void  iui_event_on_node_destroyed(iui_ctx_t *ctx, uint32_t node_idx, iui_node_t handle, iui_node_t parent_hint);
 void  iui_event_cancel_scope_listeners(iui_ctx_t *ctx, uint32_t scope_idx);
 bool  iui_node_is_tactile(const iui_ctx_t *ctx, uint32_t node_idx);
+bool  iui_node_is_text_selectable(const iui_ctx_t *ctx, uint32_t idx);
 bool  iui_node_is_effectively_visible(const iui_ctx_t *ctx, iui_node_t node);
 void  iui_focus_enter_keyboard_mode(iui_ctx_t *ctx);
 void  iui_event_collect_focusables(const iui_ctx_t *ctx, uint32_t root_idx, bool respect_roving,

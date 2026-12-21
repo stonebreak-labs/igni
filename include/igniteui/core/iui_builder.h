@@ -123,6 +123,7 @@ typedef struct {
     bool                wrap;
     bool                monospace;
     bool                selectable;
+    bool                non_selectable;
     bool                no_shrink;
     bool                fixed_box;  /* paint-only text updates when new text fits existing box (0 layout!) */
     iui_text_overflow_t overflow;

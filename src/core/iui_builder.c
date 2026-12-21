@@ -245,7 +245,7 @@ iui_node_t iui_build_card(iui_ctx_t *ctx, const iui_card_t *spec) {
             });
             iui_builder_push(ctx, b);
             iui_build_text(ctx, spec->badge, &(iui_text_t){
-                .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_ACCENT_FG
+                .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_ACCENT_FG, .non_selectable = true
             });
             iui_builder_pop(ctx);
         }
@@ -281,7 +281,9 @@ iui_node_t iui_build_text(iui_ctx_t *ctx, const char *str, const iui_text_t *spe
         }
         if (spec && spec->no_shrink) ctx->nodes.layout_hot[idx].flex_shrink = 0.0f;
     }
-    if (spec && spec->selectable) {
+    if (spec && spec->non_selectable) {
+        iui_node_set_text_selectable(ctx, node, false);
+    } else if (spec && spec->selectable) {
         iui_node_set_text_selectable(ctx, node, true);
     }
     if (spec && spec->fixed_box) {

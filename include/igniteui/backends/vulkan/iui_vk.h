@@ -15,8 +15,9 @@
 extern "C" {
 #endif
 
-#define IUI_VK_MAX_SWAP_IMAGES 4u
-#define IUI_VK_MAX_QUADS       16384u
+#define IUI_VK_MAX_SWAP_IMAGES  4u
+#define IUI_VK_FRAMES_IN_FLIGHT 2u
+#define IUI_VK_MAX_QUADS        16384u
 #define IUI_VK_MAX_VEC_VERTS   131072u
 #define IUI_VK_MAX_VEC_INDICES 393216u
 #define IUI_VK_MAX_OPS         4096u
@@ -105,8 +106,8 @@ typedef struct {
     VkImageView    quarter_view;
     VkFramebuffer  quarter_fb;
 
-    /* Per-surface descriptor sets */
-    VkDescriptorSet sdf_ds;
+    /* Per-surface descriptor sets (double-buffered SDF SSBO for 2 frames-in-flight) */
+    VkDescriptorSet sdf_ds[IUI_VK_FRAMES_IN_FLIGHT];
     VkDescriptorSet blur_scene_ds;
     VkDescriptorSet blur_half_ds;
     VkDescriptorSet blur_quarter_ds;
@@ -121,10 +122,11 @@ typedef struct iui_vk {
     uint32_t              queue_family;
     VkQueue               queue;
     VkCommandPool         cmd_pool;
-    VkCommandBuffer       cmd;
-    VkFence               fence;
-    VkSemaphore           sem_avail;
-    VkSemaphore           sem_done;
+    VkCommandBuffer       cmds[IUI_VK_FRAMES_IN_FLIGHT];
+    VkFence               fences[IUI_VK_FRAMES_IN_FLIGHT];
+    VkSemaphore           sem_avail[IUI_VK_FRAMES_IN_FLIGHT];
+    VkSemaphore           sem_done[IUI_VK_FRAMES_IN_FLIGHT];
+    uint32_t              frame_idx;
 
     VkFormat              swap_fmt;
     VkSampleCountFlagBits scene_samples;
@@ -146,20 +148,20 @@ typedef struct iui_vk {
     VkPipeline            present_swap_pipe;
     VkPipeline            present_off_pipe;
 
-    /* Mapped SSBO / VBO / IBO */
-    VkBuffer              quad_buf;
-    VkDeviceMemory        quad_mem;
-    iui_gpu_quad_t       *quad_map;
+    /* Per-frame host-visible mapped SSBO / VBO / IBO (CPU overlaps GPU across 2 frames-in-flight!) */
+    VkBuffer              quad_buf[IUI_VK_FRAMES_IN_FLIGHT];
+    VkDeviceMemory        quad_mem[IUI_VK_FRAMES_IN_FLIGHT];
+    iui_gpu_quad_t       *quad_map[IUI_VK_FRAMES_IN_FLIGHT];
     uint32_t              quad_count;
 
-    VkBuffer              vec_vtx_buf;
-    VkDeviceMemory        vec_vtx_mem;
-    iui_vec_vtx_t        *vec_vtx_map;
+    VkBuffer              vec_vtx_buf[IUI_VK_FRAMES_IN_FLIGHT];
+    VkDeviceMemory        vec_vtx_mem[IUI_VK_FRAMES_IN_FLIGHT];
+    iui_vec_vtx_t        *vec_vtx_map[IUI_VK_FRAMES_IN_FLIGHT];
     uint32_t              vec_vtx_count;
 
-    VkBuffer              vec_idx_buf;
-    VkDeviceMemory        vec_idx_mem;
-    uint32_t             *vec_idx_map;
+    VkBuffer              vec_idx_buf[IUI_VK_FRAMES_IN_FLIGHT];
+    VkDeviceMemory        vec_idx_mem[IUI_VK_FRAMES_IN_FLIGHT];
+    uint32_t             *vec_idx_map[IUI_VK_FRAMES_IN_FLIGHT];
     uint32_t              vec_idx_count;
 
     iui_vk_op_t           ops[IUI_VK_MAX_OPS];

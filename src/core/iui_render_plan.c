@@ -117,7 +117,110 @@ static void iui_sort_paint_children(iui_paint_child_t *arr, uint32_t n) {
     }
 }
 
-static void iui_compile_node(iui_ctx_t *ctx, uint32_t idx, iui_render_plan_t *plan) {
+static bool iui_rgba_eq_exact(iui_rgba_t a, iui_rgba_t b) {
+    return fabsf(a.r - b.r) < 1e-5f && fabsf(a.g - b.g) < 1e-5f &&
+           fabsf(a.b - b.b) < 1e-5f && fabsf(a.a - b.a) < 1e-5f;
+}
+
+static bool iui_rects_overlap_pad(iui_rect_t a, iui_rect_t clip, float pad) {
+    if (clip.w <= 0.0f || clip.h <= 0.0f) return false;
+    return (a.x + a.w + pad > clip.x) && (a.x - pad < clip.x + clip.w) &&
+           (a.y + a.h + pad > clip.y) && (a.y - pad < clip.y + clip.h);
+}
+
+static bool iui_vec_mesh_append_cached(iui_vec_mesh_t *dst,
+                                       const iui_vec_vtx_t *src_v, uint32_t vc,
+                                       const uint32_t *src_i, uint32_t ic,
+                                       float dx, float dy) {
+    if (!dst || vc == 0u || ic == 0u) return false;
+    uint32_t need_v = dst->vtx_count + vc;
+    if (need_v > dst->vtx_cap) {
+        uint32_t ncap = dst->vtx_cap ? dst->vtx_cap * 2u : 256u;
+        while (ncap < need_v) ncap *= 2u;
+        iui_vec_vtx_t *nv = (iui_vec_vtx_t *)iui_mem_realloc(
+            &dst->alloc, dst->verts, (size_t)ncap * sizeof(iui_vec_vtx_t));
+        if (!nv) return false;
+        dst->verts   = nv;
+        dst->vtx_cap = ncap;
+    }
+    uint32_t need_i = dst->idx_count + ic;
+    if (need_i > dst->idx_cap) {
+        uint32_t ncap = dst->idx_cap ? dst->idx_cap * 2u : 512u;
+        while (ncap < need_i) ncap *= 2u;
+        uint32_t *ni = (uint32_t *)iui_mem_realloc(
+            &dst->alloc, dst->indices, (size_t)ncap * sizeof(uint32_t));
+        if (!ni) return false;
+        dst->indices = ni;
+        dst->idx_cap = ncap;
+    }
+    uint32_t base_v = dst->vtx_count;
+    iui_vec_vtx_t *dv = dst->verts + base_v;
+    if (fabsf(dx) < 1e-5f && fabsf(dy) < 1e-5f) {
+        memcpy(dv, src_v, (size_t)vc * sizeof(iui_vec_vtx_t));
+    } else {
+        for (uint32_t i = 0u; i < vc; i++) {
+            dv[i] = src_v[i];
+            dv[i].x += dx;
+            dv[i].y += dy;
+        }
+    }
+    uint32_t *di = dst->indices + dst->idx_count;
+    for (uint32_t i = 0u; i < ic; i++) {
+        di[i] = src_i[i] + base_v;
+    }
+    dst->vtx_count = need_v;
+    dst->idx_count = need_i;
+    return true;
+}
+
+static void iui_vec_cache_store(iui_ctx_t *ctx, iui_node_content_t *cn,
+                                const iui_vec_mesh_t *mesh,
+                                uint32_t v0, uint32_t i0,
+                                iui_rect_t rect, uint32_t gen,
+                                iui_rgba_t fill, iui_rgba_t stroke, float stroke_w,
+                                float vb_w, float vb_h) {
+    uint32_t vc = mesh->vtx_count - v0;
+    uint32_t ic = mesh->idx_count - i0;
+    if (vc == 0u || ic == 0u) {
+        cn->vec_cache_vtx_count = 0u;
+        cn->vec_cache_idx_count = 0u;
+        cn->vec_cache_valid     = false;
+        return;
+    }
+    if (vc > cn->vec_cache_vtx_cap) {
+        iui_vec_vtx_t *nv = (iui_vec_vtx_t *)iui_mem_realloc(
+            &ctx->alloc, cn->vec_cache_verts, (size_t)vc * sizeof(iui_vec_vtx_t));
+        if (!nv) return;
+        cn->vec_cache_verts   = nv;
+        cn->vec_cache_vtx_cap = vc;
+    }
+    if (ic > cn->vec_cache_idx_cap) {
+        uint32_t *ni = (uint32_t *)iui_mem_realloc(
+            &ctx->alloc, cn->vec_cache_indices, (size_t)ic * sizeof(uint32_t));
+        if (!ni) return;
+        cn->vec_cache_indices = ni;
+        cn->vec_cache_idx_cap = ic;
+    }
+    memcpy(cn->vec_cache_verts, mesh->verts + v0, (size_t)vc * sizeof(iui_vec_vtx_t));
+    for (uint32_t k = 0u; k < ic; k++) {
+        cn->vec_cache_indices[k] = mesh->indices[i0 + k] - v0;
+    }
+    cn->vec_cache_vtx_count = vc;
+    cn->vec_cache_idx_count = ic;
+    cn->vec_cache_gen       = gen;
+    cn->vec_cache_ox        = rect.x;
+    cn->vec_cache_oy        = rect.y;
+    cn->vec_cache_w         = rect.w;
+    cn->vec_cache_h         = rect.h;
+    cn->vec_cache_vb_w      = vb_w;
+    cn->vec_cache_vb_h      = vb_h;
+    cn->vec_cache_stroke_w  = stroke_w;
+    cn->vec_cache_fill      = fill;
+    cn->vec_cache_stroke    = stroke;
+    cn->vec_cache_valid     = true;
+}
+
+static void iui_compile_node(iui_ctx_t *ctx, uint32_t idx, iui_render_plan_t *plan, bool in_xform) {
     iui_nodes_soa_t *n = &ctx->nodes;
     if (!n->alive[idx]) return;
     if (n->layout_hot[idx].display == (uint8_t)IUI_DISPLAY_NONE) {
@@ -125,11 +228,11 @@ static void iui_compile_node(iui_ctx_t *ctx, uint32_t idx, iui_render_plan_t *pl
         return;
     }
 
-    const iui_style_hot_t    *st  = &n->style_hot[idx];
-    const iui_style_ext_t    *stx = iui_node_style_ext_ro(ctx, idx);
-    const iui_layout_hot_t   *li  = &n->layout_hot[idx];
-    const iui_layout_out_t   *lo  = &n->layout_out[idx];
-    const iui_node_content_t *cn  = iui_node_content_ro(ctx, idx);
+    const iui_style_hot_t  *st  = &n->style_hot[idx];
+    const iui_style_ext_t  *stx = iui_node_style_ext_ro(ctx, idx);
+    const iui_layout_hot_t *li  = &n->layout_hot[idx];
+    const iui_layout_out_t *lo  = &n->layout_out[idx];
+    iui_node_content_t     *cn  = iui_node_content_mut_if(ctx, idx);
     iui_node_t h = iui_node_from_idx(ctx, idx);
 
     n->dirty[idx] &= (uint8_t)~(IUI_DIRTY_PAINT | IUI_DIRTY_PAINT_SUBTREE);
@@ -160,7 +263,19 @@ static void iui_compile_node(iui_ctx_t *ctx, uint32_t idx, iui_render_plan_t *pl
     }
 
     /* 1. Optional 2D Affine Transform / Group Opacity Layer */
-    bool has_tf     = (stx != NULL && stx->has_transform);
+    bool has_tf       = (stx != NULL && stx->has_transform);
+    bool child_xform  = in_xform || has_tf;
+    bool self_vis     = child_xform || iui_rects_overlap_pad(eff_rect, lo->clip_rect, 4.0f);
+    bool push_clip    = (li->flags & (IUI_LH_SCROLL_X | IUI_LH_SCROLL_Y | IUI_LH_CLIP_OVERFLOW)) != 0u;
+    if (!child_xform && push_clip) {
+        iui_rect_t pre_clipped = iui_rect_intersect(lo->clip_rect, eff_rect);
+        if (pre_clipped.w <= 0.0f || pre_clipped.h <= 0.0f) {
+            /* Entire clipped container & its children are outside viewport/ancestor clip */
+            bool has_sh = (stx && stx->shadow.enabled) || (st->elev != (uint8_t)IUI_ELEV_0);
+            if (!has_sh) return;
+        }
+    }
+
     bool push_layer = has_tf || st->opacity < 0.999f;
     if (push_layer) {
         iui_render_cmd_t *lc = iui_plan_push_cmd(plan, IUI_CMD_LAYER_PUSH, h);
@@ -212,20 +327,24 @@ static void iui_compile_node(iui_ctx_t *ctx, uint32_t idx, iui_render_plan_t *pl
     }
 
     if (sh.enabled && eff_rect.w > 0.01f && eff_rect.h > 0.01f) {
-        iui_render_cmd_t *sc = iui_plan_push_cmd(plan, IUI_CMD_SHADOW, h);
-        if (sc) {
-            sc->rect          = eff_rect;
-            sc->radius        = eff_rad;
-            sc->color         = sh.color;
-            sc->shadow_ox     = sh.ox;
-            sc->shadow_oy     = sh.oy;
-            sc->shadow_blur   = sh.blur;
-            sc->shadow_spread = sh.spread;
+        iui_rect_t sh_bounds = { eff_rect.x + sh.ox, eff_rect.y + sh.oy, eff_rect.w, eff_rect.h };
+        float sh_pad = sh.blur * 2.5f + fabsf(sh.spread) + 4.0f;
+        if (child_xform || iui_rects_overlap_pad(sh_bounds, lo->clip_rect, sh_pad)) {
+            iui_render_cmd_t *sc = iui_plan_push_cmd(plan, IUI_CMD_SHADOW, h);
+            if (sc) {
+                sc->rect          = eff_rect;
+                sc->radius        = eff_rad;
+                sc->color         = sh.color;
+                sc->shadow_ox     = sh.ox;
+                sc->shadow_oy     = sh.oy;
+                sc->shadow_blur   = sh.blur;
+                sc->shadow_spread = sh.spread;
+            }
         }
     }
 
-    /* 3. Multi-Pass Kawase Backdrop Blur Region */
-    if (stx && stx->backdrop_blur_px > 0.5f && eff_rect.w > 0.01f && eff_rect.h > 0.01f) {
+    /* 3. Multi-Pass Kawase Backdrop Blur Region (skipped when completely outside clip_rect!) */
+    if (self_vis && stx && stx->backdrop_blur_px > 0.5f && eff_rect.w > 0.01f && eff_rect.h > 0.01f) {
         iui_render_cmd_t *bc = iui_plan_push_cmd(plan, IUI_CMD_BACKDROP_BLUR, h);
         if (bc) {
             bc->rect    = eff_rect;
@@ -241,13 +360,12 @@ static void iui_compile_node(iui_ctx_t *ctx, uint32_t idx, iui_render_plan_t *pl
      *    parent's rounded border or poke square corners through it. */
     bool has_bg    = (st->bg_kind != (uint8_t)IUI_BG_NONE);
     bool has_bd    = (st->border_w > 0.0f);
-    bool push_clip = (li->flags & (IUI_LH_SCROLL_X | IUI_LH_SCROLL_Y | IUI_LH_CLIP_OVERFLOW)) != 0u;
     bool split_bd  = push_clip && has_bd && eff_rect.w > 0.01f && eff_rect.h > 0.01f;
     iui_rgba_t bd_col = (st->border_tok != (uint8_t)IUI_TOK_NONE)
                       ? iui_tok_color(&ctx->tokens, (iui_color_tok_t)st->border_tok)
                       : iui_node_border_color_raw(ctx, idx);
 
-    if ((has_bg || (has_bd && !split_bd)) && eff_rect.w > 0.01f && eff_rect.h > 0.01f) {
+    if (self_vis && (has_bg || (has_bd && !split_bd)) && eff_rect.w > 0.01f && eff_rect.h > 0.01f) {
         iui_render_cmd_t *rc = iui_plan_push_cmd(plan, IUI_CMD_RECT, h);
         if (rc) {
             rc->rect            = eff_rect;
@@ -266,7 +384,7 @@ static void iui_compile_node(iui_ctx_t *ctx, uint32_t idx, iui_render_plan_t *pl
     }
 
     /* 4b. Zero-Layout Tactile Hover & Press Micro-States (rendered behind label/children) */
-    if (eff_rect.w > 0.0f && eff_rect.h > 0.0f && iui_node_is_tactile(ctx, idx)) {
+    if (self_vis && eff_rect.w > 0.0f && eff_rect.h > 0.0f && iui_node_is_tactile(ctx, idx)) {
         bool is_hov = false;
         for (uint32_t hi = 0u; hi < ctx->hover_chain_len; hi++) {
             if (iui_node_eq(ctx->hover_chain[hi], h)) { is_hov = true; break; }
@@ -320,8 +438,9 @@ static void iui_compile_node(iui_ctx_t *ctx, uint32_t idx, iui_render_plan_t *pl
         }
     }
 
-    /* 5. Leaf Content Primitives */
-    if (cn && n->kind[idx] == IUI_NODE_TEXT && cn->text_len > 0u) {
+    /* 5. Leaf Content Primitives (culled cleanly when completely outside clip_rect) */
+    if (cn && n->kind[idx] == IUI_NODE_TEXT && cn->text_len > 0u &&
+        (child_xform || iui_rects_overlap_pad(lo->rect, lo->clip_rect, 8.0f))) {
         float fpx = iui_tok_font_px(&ctx->tokens, cn->type_role);
         bool mono = cn->monospace || (cn->type_role == IUI_TYPE_CODE);
 
@@ -479,7 +598,7 @@ static void iui_compile_node(iui_ctx_t *ctx, uint32_t idx, iui_render_plan_t *pl
                 }
             }
         }
-    } else if (cn && n->kind[idx] == IUI_NODE_ICON && cn->icon != IUI_ICON_NONE) {
+    } else if (cn && n->kind[idx] == IUI_NODE_ICON && cn->icon != IUI_ICON_NONE && self_vis) {
         iui_render_cmd_t *ic = iui_plan_push_cmd(plan, IUI_CMD_ICON, h);
         if (ic) {
             ic->rect           = lo->rect;
@@ -488,11 +607,32 @@ static void iui_compile_node(iui_ctx_t *ctx, uint32_t idx, iui_render_plan_t *pl
                                ? iui_tok_color(&ctx->tokens, cn->fg_tok) : cn->fg_color;
             ic->vec_vtx_offset = plan->vec_mesh.vtx_count;
             ic->vec_idx_offset = plan->vec_mesh.idx_count;
-            if (iui_icon_tessellate(cn->icon, lo->rect, ic->color, 0.85f, &plan->vec_mesh)) {
-                ic->vec_idx_count = plan->vec_mesh.idx_count - ic->vec_idx_offset;
+            bool hit = cn->vec_cache_valid &&
+                       cn->vec_cache_gen == (uint32_t)cn->icon &&
+                       fabsf(cn->vec_cache_w - lo->rect.w) < 1e-4f &&
+                       fabsf(cn->vec_cache_h - lo->rect.h) < 1e-4f &&
+                       iui_rgba_eq_exact(cn->vec_cache_fill, ic->color);
+            if (hit) {
+                float dx = lo->rect.x - cn->vec_cache_ox;
+                float dy = lo->rect.y - cn->vec_cache_oy;
+                if (iui_vec_mesh_append_cached(&plan->vec_mesh,
+                                               cn->vec_cache_verts, cn->vec_cache_vtx_count,
+                                               cn->vec_cache_indices, cn->vec_cache_idx_count,
+                                               dx, dy)) {
+                    ic->vec_idx_count = plan->vec_mesh.idx_count - ic->vec_idx_offset;
+                }
+            } else {
+                uint32_t v0 = plan->vec_mesh.vtx_count;
+                uint32_t i0 = plan->vec_mesh.idx_count;
+                if (iui_icon_tessellate(cn->icon, lo->rect, ic->color, 0.85f, &plan->vec_mesh)) {
+                    ic->vec_idx_count = plan->vec_mesh.idx_count - ic->vec_idx_offset;
+                    iui_vec_cache_store(ctx, cn, &plan->vec_mesh, v0, i0, lo->rect,
+                                        (uint32_t)cn->icon, ic->color,
+                                        iui_rgba(0.0f, 0.0f, 0.0f, 0.0f), 0.0f, 0.0f, 0.0f);
+                }
             }
         }
-    } else if (cn && n->kind[idx] == IUI_NODE_IMAGE && cn->image_id != 0u) {
+    } else if (cn && n->kind[idx] == IUI_NODE_IMAGE && cn->image_id != 0u && self_vis) {
         iui_render_cmd_t *imc = iui_plan_push_cmd(plan, IUI_CMD_IMAGE, h);
         if (imc) {
             imc->rect      = lo->rect;
@@ -501,7 +641,8 @@ static void iui_compile_node(iui_ctx_t *ctx, uint32_t idx, iui_render_plan_t *pl
             imc->color     = cn->image_tint;
             imc->image_fit = cn->image_fit;
         }
-    } else if (cn && n->kind[idx] == IUI_NODE_VECTOR && cn->path_count > 0u) {
+    } else if (cn && n->kind[idx] == IUI_NODE_VECTOR && cn->path_count > 0u &&
+               (child_xform || iui_rects_overlap_pad(lo->rect, lo->clip_rect, cn->vec_stroke_w + 4.0f))) {
         iui_render_cmd_t *vc = iui_plan_push_cmd(plan, IUI_CMD_VECTOR_PATH, h);
         if (vc) {
             vc->rect           = lo->rect;
@@ -512,54 +653,83 @@ static void iui_compile_node(iui_ctx_t *ctx, uint32_t idx, iui_render_plan_t *pl
             vc->path_count     = cn->path_count;
             vc->vec_vtx_offset = plan->vec_mesh.vtx_count;
             vc->vec_idx_offset = plan->vec_mesh.idx_count;
-            float sx = (cn->vec_viewbox_w > 1e-4f && lo->rect.w > 1e-4f)
-                     ? (lo->rect.w / cn->vec_viewbox_w) : 1.0f;
-            float sy = (cn->vec_viewbox_h > 1e-4f && lo->rect.h > 1e-4f)
-                     ? (lo->rect.h / cn->vec_viewbox_h) : 1.0f;
-            if (cn->vec_fill.a > 1e-4f) {
-                (void)iui_vec_tessellate_fill(cn->path_cmds, cn->path_count,
-                                              lo->rect.x, lo->rect.y, sx, sy,
-                                              cn->vec_fill, 0.9f, &plan->vec_mesh);
-            }
-            if (cn->vec_stroke.a > 1e-4f && cn->vec_stroke_w > 0.0f) {
-                (void)iui_vec_tessellate_stroke(cn->path_cmds, cn->path_count,
-                                                lo->rect.x, lo->rect.y, sx, sy,
-                                                cn->vec_stroke_w, cn->vec_stroke,
-                                                0.9f, &plan->vec_mesh);
+            bool hit = cn->vec_cache_valid &&
+                       cn->vec_cache_gen == cn->vec_path_gen &&
+                       fabsf(cn->vec_cache_w - lo->rect.w) < 1e-4f &&
+                       fabsf(cn->vec_cache_h - lo->rect.h) < 1e-4f &&
+                       fabsf(cn->vec_cache_vb_w - cn->vec_viewbox_w) < 1e-4f &&
+                       fabsf(cn->vec_cache_vb_h - cn->vec_viewbox_h) < 1e-4f &&
+                       fabsf(cn->vec_cache_stroke_w - cn->vec_stroke_w) < 1e-4f &&
+                       iui_rgba_eq_exact(cn->vec_cache_fill, cn->vec_fill) &&
+                       iui_rgba_eq_exact(cn->vec_cache_stroke, cn->vec_stroke);
+            if (hit) {
+                float dx = lo->rect.x - cn->vec_cache_ox;
+                float dy = lo->rect.y - cn->vec_cache_oy;
+                (void)iui_vec_mesh_append_cached(&plan->vec_mesh,
+                                                 cn->vec_cache_verts, cn->vec_cache_vtx_count,
+                                                 cn->vec_cache_indices, cn->vec_cache_idx_count,
+                                                 dx, dy);
+            } else {
+                uint32_t v0 = plan->vec_mesh.vtx_count;
+                uint32_t i0 = plan->vec_mesh.idx_count;
+                float sx = (cn->vec_viewbox_w > 1e-4f && lo->rect.w > 1e-4f)
+                         ? (lo->rect.w / cn->vec_viewbox_w) : 1.0f;
+                float sy = (cn->vec_viewbox_h > 1e-4f && lo->rect.h > 1e-4f)
+                         ? (lo->rect.h / cn->vec_viewbox_h) : 1.0f;
+                if (cn->vec_fill.a > 1e-4f) {
+                    (void)iui_vec_tessellate_fill(cn->path_cmds, cn->path_count,
+                                                  lo->rect.x, lo->rect.y, sx, sy,
+                                                  cn->vec_fill, 0.9f, &plan->vec_mesh);
+                }
+                if (cn->vec_stroke.a > 1e-4f && cn->vec_stroke_w > 0.0f) {
+                    (void)iui_vec_tessellate_stroke(cn->path_cmds, cn->path_count,
+                                                    lo->rect.x, lo->rect.y, sx, sy,
+                                                    cn->vec_stroke_w, cn->vec_stroke,
+                                                    0.9f, &plan->vec_mesh);
+                }
+                iui_vec_cache_store(ctx, cn, &plan->vec_mesh, v0, i0, lo->rect,
+                                    cn->vec_path_gen, cn->vec_fill, cn->vec_stroke,
+                                    cn->vec_stroke_w, cn->vec_viewbox_w, cn->vec_viewbox_h);
             }
             vc->vec_idx_count = plan->vec_mesh.idx_count - vc->vec_idx_offset;
         }
     }
 
     /* 6. Balanced Clip Scissor & Z-Sorted Children */
+    bool clip_empty = false;
+    bool did_clip   = false;
     if (push_clip) {
-        iui_render_cmd_t *cp = iui_plan_push_cmd(plan, IUI_CMD_CLIP_PUSH, h);
-        if (cp) {
-            iui_rect_t  clip_box = eff_rect;
-            iui_radii_t clip_rad = eff_rad;
-            if (split_bd) {
-                float bw = st->border_w;
-                clip_box.x += bw;
-                clip_box.y += bw;
-                clip_box.w  = clip_box.w > 2.0f * bw ? (clip_box.w - 2.0f * bw) : 0.0f;
-                clip_box.h  = clip_box.h > 2.0f * bw ? (clip_box.h - 2.0f * bw) : 0.0f;
-                clip_rad.tl = eff_rad.tl > bw ? (eff_rad.tl - bw) : 0.0f;
-                clip_rad.tr = eff_rad.tr > bw ? (eff_rad.tr - bw) : 0.0f;
-                clip_rad.br = eff_rad.br > bw ? (eff_rad.br - bw) : 0.0f;
-                clip_rad.bl = eff_rad.bl > bw ? (eff_rad.bl - bw) : 0.0f;
-                cp->border_w = bw;
+        iui_rect_t  clip_box = eff_rect;
+        iui_radii_t clip_rad = eff_rad;
+        if (split_bd) {
+            float bw = st->border_w;
+            clip_box.x += bw;
+            clip_box.y += bw;
+            clip_box.w  = clip_box.w > 2.0f * bw ? (clip_box.w - 2.0f * bw) : 0.0f;
+            clip_box.h  = clip_box.h > 2.0f * bw ? (clip_box.h - 2.0f * bw) : 0.0f;
+            clip_rad.tl = eff_rad.tl > bw ? (eff_rad.tl - bw) : 0.0f;
+            clip_rad.tr = eff_rad.tr > bw ? (eff_rad.tr - bw) : 0.0f;
+            clip_rad.br = eff_rad.br > bw ? (eff_rad.br - bw) : 0.0f;
+            clip_rad.bl = eff_rad.bl > bw ? (eff_rad.bl - bw) : 0.0f;
+        }
+        iui_rect_t clipped = iui_rect_intersect(lo->clip_rect, clip_box);
+        clip_empty = (!child_xform && (clipped.w <= 0.0f || clipped.h <= 0.0f));
+        if (!clip_empty) {
+            iui_render_cmd_t *cp = iui_plan_push_cmd(plan, IUI_CMD_CLIP_PUSH, h);
+            if (cp) {
+                did_clip = true;
+                if (split_bd) cp->border_w = st->border_w;
+                if (clipped.x > clip_box.x + 0.5f) { clip_rad.tl = 0.0f; clip_rad.bl = 0.0f; }
+                if (clipped.y > clip_box.y + 0.5f) { clip_rad.tl = 0.0f; clip_rad.tr = 0.0f; }
+                if (clipped.x + clipped.w < clip_box.x + clip_box.w - 0.5f) { clip_rad.tr = 0.0f; clip_rad.br = 0.0f; }
+                if (clipped.y + clipped.h < clip_box.y + clip_box.h - 0.5f) { clip_rad.bl = 0.0f; clip_rad.br = 0.0f; }
+                cp->rect   = clipped;
+                cp->radius = clip_rad;
             }
-            iui_rect_t clipped = iui_rect_intersect(lo->clip_rect, clip_box);
-            if (clipped.x > clip_box.x + 0.5f) { clip_rad.tl = 0.0f; clip_rad.bl = 0.0f; }
-            if (clipped.y > clip_box.y + 0.5f) { clip_rad.tl = 0.0f; clip_rad.tr = 0.0f; }
-            if (clipped.x + clipped.w < clip_box.x + clip_box.w - 0.5f) { clip_rad.tr = 0.0f; clip_rad.br = 0.0f; }
-            if (clipped.y + clipped.h < clip_box.y + clip_box.h - 0.5f) { clip_rad.bl = 0.0f; clip_rad.br = 0.0f; }
-            cp->rect   = clipped;
-            cp->radius = clip_rad;
         }
     }
 
-    if (n->first_child[idx] != IUI_INVALID_IDX) {
+    if (!clip_empty && n->first_child[idx] != IUI_INVALID_IDX) {
         uint32_t cc = n->child_count[idx];
         iui_paint_child_t stack_buf[32];
         iui_paint_child_t *arr = stack_buf;
@@ -576,18 +746,18 @@ static void iui_compile_node(iui_ctx_t *ctx, uint32_t idx, iui_render_plan_t *pl
             }
             iui_sort_paint_children(arr, k);
             for (uint32_t i = 0; i < k; i++) {
-                iui_compile_node(ctx, arr[i].idx, plan);
+                iui_compile_node(ctx, arr[i].idx, plan, child_xform);
             }
             if (arr != stack_buf) iui_mem_free(&ctx->alloc, arr);
         }
     }
 
-    if (push_clip) {
+    if (did_clip) {
         (void)iui_plan_push_cmd(plan, IUI_CMD_CLIP_POP, h);
     }
 
     /* 6b. Modern Unobtrusive Pill Scrollbars (Vertical & Horizontal when overflowing) */
-    if (li->flags & (IUI_LH_SCROLL_Y | IUI_LH_SCROLL_X)) {
+    if (self_vis && (li->flags & (IUI_LH_SCROLL_Y | IUI_LH_SCROLL_X))) {
         for (int axis = 0; axis < 2; axis++) {
             bool horiz = (axis == 1);
             iui_rect_t track, thumb;
@@ -615,7 +785,7 @@ static void iui_compile_node(iui_ctx_t *ctx, uint32_t idx, iui_render_plan_t *pl
     }
 
     /* 6c. Deferred Border-Only Pass for Clipped Containers (drawn cleanly over clipped children) */
-    if (split_bd && bd_col.a > 0.001f) {
+    if (self_vis && split_bd && bd_col.a > 0.001f) {
         iui_render_cmd_t *bc = iui_plan_push_cmd(plan, IUI_CMD_RECT, h);
         if (bc) {
             bc->rect         = eff_rect;
@@ -679,7 +849,7 @@ bool iui_render_plan_compile(iui_ctx_t *ctx, iui_win_t win, iui_render_plan_t *p
     plan->path_count = 0u;
     iui_vec_mesh_clear(&plan->vec_mesh);
 
-    iui_compile_node(ctx, ridx, plan);
+    iui_compile_node(ctx, ridx, plan, false);
     plan->compile_count++;
     if (ctx->trace_enabled) {
         iui_trace_record(ctx, IUI_TRACE_RENDER_COMPILE, win.raw,

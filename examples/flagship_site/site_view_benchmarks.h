@@ -114,6 +114,41 @@ static void bench_on_run_nodes(iui_ev_t *ev, void *ud) {
     }
 }
 
+/* Live 100,000-Row O(visible) Virtualization Playground */
+static uint64_t bench_vlist_key(uint32_t index, void *ud) {
+    (void)ud;
+    return (uint64_t)index + 1u;
+}
+
+static void bench_vlist_mount_row(iui_ctx_t *ctx, iui_node_t row_container, uint32_t index, uint64_t key, void *ud) {
+    (void)key; (void)ud;
+    char line[96];
+    snprintf(line, sizeof(line), "Row #%06u / 100,000  -  Virtual slot mounted only while visible", index);
+    IUI_MOUNT(ctx, row_container) {
+        IUI_BOX(&(iui_box_t){
+            .layout = { .dir = IUI_DIR_ROW, .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER,
+                        .gap = iui_rem(0.5f), .pad = iui_pad_trbl_rem(0.18f, 1.15f, 0.18f, 0.65f),
+                        .w = iui_pct(100.0f), .h = iui_pct(100.0f) },
+            .style  = { .border_tok = IUI_TOK_BORDER_SUBTLE, .border_w = 1.0f },
+            .role   = IUI_A11Y_ROLE_LISTITEM, .a11y_label = line,
+        }) {
+            IUI_TEXT(line, &(iui_text_t){
+                .role = IUI_TYPE_CODE, .fg_tok = IUI_TOK_FG_PRIMARY, .overflow = IUI_TEXT_ELLIPSIS,
+            });
+        }
+    }
+}
+
+static void bench_on_vlist_scroll(iui_ev_t *ev, void *ud) {
+    site_app_t *app = (site_app_t *)ud;
+    if (!app || !app->studio_vlist_rt) return;
+    char info[128];
+    snprintf(info, sizeof(info), "Virtualization live: %u mounted row slots out of 100,000 rows (top row #%06u)",
+             iui_virtual_list_mounted_count(app->studio_vlist_rt),
+             iui_virtual_list_first_visible(app->studio_vlist_rt));
+    iui_sig_set_str(ev->ctx, app->studio_vlist_info, info);
+}
+
 static void bench_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
     site_app_t *app = (site_app_t *)ud;
     float win_w = 1280.0f, win_h = 800.0f;
@@ -140,12 +175,12 @@ static void bench_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                                                  &(iui_text_t){ .role = IUI_TYPE_H1, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true });
                         iui_a11y_set_role(ctx, h1, IUI_A11Y_ROLE_HEADING);
                         iui_a11y_set_heading_level(ctx, h1, 1u);
-                        IUI_TEXT("Every number below comes straight from our C11 benchmark binary and freestanding WebAssembly build — "
-                                 "and you can run live signal and node-pool stress loops in this window right now.",
-                                 &(iui_text_t){ .role = IUI_TYPE_BODY, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true, .selectable = true });
+                        IUI_TEXT("Every number below comes straight from our C11 benchmark binary, stripped native Linux builds, and freestanding WebAssembly builds — "
+                                 "and you can run live signal, node-pool, and 100,000-row scroll stress tests in this window right now.",
+                                 &(iui_text_t){ .role = IUI_TYPE_BODY, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true });
                     }
 
-                    /* Live Interactive Stress Benchmark Card */
+                    /* 1. Live Interactive Stress Benchmark Card */
                     IUI_CARD(&(iui_card_t){
                         .title    = "Live Stress Runner",
                         .subtitle = "Runs real signal flushes and node mount/dispose cycles inside this running app so you can time them on your own machine.",
@@ -178,95 +213,127 @@ static void bench_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                         IUI_SHOW(app->bench_has_data, bench_mount_spark_live, bench_mount_spark_empty, app);
                     }
 
-                    /* Verified M1-M3 Table + Footprint Vector Comparison */
-                    IUI_GRID(&(iui_grid_t){
-                        .cols = "repeat(auto-fit, minmax(22rem, 1fr))",
-                        .gap  = iui_rem(1.0f),
+                    /* 2. Live 100,000-Row Virtual List Stress Playground */
+                    IUI_CARD(&(iui_card_t){
+                        .title    = "100,000-Row Virtual List",
+                        .subtitle = "Scroll smoothly through 100,000 rows while Ignite UI mounts and recycles only the ~15-25 rows currently inside the viewport.",
+                        .elev     = IUI_ELEV_1,
+                        .gap      = iui_rem(0.65f),
                     }) {
-                        IUI_CARD(&(iui_card_t){
-                            .title = "Core Benchmark Suite (gcc -O2)",
-                            .elev  = IUI_ELEV_1,
-                            .gap   = iui_rem(0.65f),
-                        }) {
-                            iui_node_t tsc = iui_build_box(ctx, &(iui_box_t){ .layout = { .w = iui_pct(100.0f) } });
-                            iui_layout_in_t tli = *iui_node_get_layout(ctx, tsc);
-                            tli.scroll_x = true; tli.clip_overflow = true;
-                            iui_node_set_layout(ctx, tsc, &tli);
-                            IUI_INTO(tsc) {
-                                IUI_BOX(&(iui_box_t){ .layout = { .w = iui_pct(100.0f), .min_w = iui_rem(24.0f) } }) {
-                                    static const iui_table_col_t k_mc[3] = {
-                                        { "Benchmark", 1.5f, false },
-                                        { "Measured",  1.0f, false },
-                                        { "Invariant", 1.1f, false },
-                                    };
-                                    static const char *const k_mr[10 * 3] = {
-                                        "100k-Node SoA Mount",          "14.3 ms",   "268.5 B/node, 25.6 MiB",
-                                        "100k-Node Initial Layout",     "4.1 ms",    "Flex + Grid (100k)",
-                                        "Dirty-Subtree 3-Node Solve",   "0.04 ms",   "3 visits / 100k",
-                                        "Paint-Only Signal Flush",      "53.8 ns",   "0 layout passes",
-                                        "100k-Row Virtual Scroll",      "3.8 us/fr", "O(visible) slots",
-                                        "Core Freestanding WASM",       "82 KB",     "Zero Emscripten",
-                                        "Native Linux Hello (release)", "304 KB",    "Wayland + Vulkan LTO",
-                                        "Native Full Site (release)",   "620 KB",    "36 widgets + Studio",
-                                        "Idle Discrete GPU VRAM",       "0 MiB",     "iGPU ICD narrow",
-                                        "Dark<->Light Roundtrip",       "0.0000%",   "0 / 912k px drift",
-                                    };
-                                    IUI_TABLE(&(iui_table_t){
-                                        .cols = k_mc, .col_count = 3u, .cells = k_mr, .row_count = 10u,
-                                        .a11y_label = "Verified benchmark results",
+                        IUI_TEXT_BIND(app->studio_vlist_info, &(iui_text_t){
+                            .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_ACCENT_FG, .wrap = true,
+                        });
+                        iui_vlist_nodes_t vl = iui_build_vlist(ctx, &(iui_vlist_t){
+                            .total_count    = app->studio_vlist_total,
+                            .selected_index = app->studio_vlist_sel,
+                            .row_height_rem = 2.05f,
+                            .overscan       = 4u,
+                            .w              = iui_pct(100.0f),
+                            .h              = iui_rem(14.5f),
+                            .a11y_label     = "100,000-row virtual list stress playground",
+                            .key_fn         = bench_vlist_key,
+                            .mount_row      = bench_vlist_mount_row,
+                            .ud             = app,
+                        });
+                        app->studio_vlist_rt = vl.vl;
+                        if (!iui_node_is_null(vl.scroll_box)) {
+                            iui_node_on(ctx, vl.scroll_box, IUI_EV_SCROLL, false, bench_on_vlist_scroll, app);
+                        }
+                    }
+
+                    /* 3. Apples-to-Apples Complete-App Binary Footprint Comparison */
+                    IUI_CARD(&(iui_card_t){
+                        .title    = "Binary Footprint Comparison (Complete Runnable Apps)",
+                        .subtitle = "Complete, self-contained runnable apps compared apples-to-apples by platform (log scale).",
+                        .elev     = IUI_ELEV_1,
+                        .gap      = iui_rem(0.75f),
+                    }) {
+                        static const char *const k_fp_lbls[7] = {
+                            "Ignite UI Hello App — Browser (WebAssembly)",
+                            "Ignite UI Hello App — Native Linux (Wayland + Vulkan)",
+                            "Ignite UI Full Site (36 widgets + docs) — Browser (WASM)",
+                            "Ignite UI Full Site (36 widgets + docs) — Native Linux",
+                            "GPUI — Native Desktop App (Rust release)",
+                            "Qt 6 — Desktop Runtime + QML Libraries",
+                            "Electron — Chromium App Bundle",
+                        };
+                        static const char *const k_fp_vals[7] = {
+                            "203 KB", "313 KB", "524 KB", "637 KB", "15-25+ MB", "25+ MB", "150+ MB",
+                        };
+                        static const float k_fp_pcts[7] = { 11.0f, 16.0f, 23.0f, 27.0f, 62.0f, 74.0f, 100.0f };
+                        static const iui_color_tok_t k_fp_val_toks[7] = {
+                            IUI_TOK_SUCCESS_FG, IUI_TOK_SUCCESS_FG,
+                            IUI_TOK_ACCENT_FG,  IUI_TOK_ACCENT_FG,
+                            IUI_TOK_FG_PRIMARY, IUI_TOK_FG_PRIMARY, IUI_TOK_FG_SECONDARY,
+                        };
+                        static const iui_color_tok_t k_fp_bar_toks[7] = {
+                            IUI_TOK_SUCCESS_FG, IUI_TOK_SUCCESS_FG,
+                            IUI_TOK_ACCENT,     IUI_TOK_ACCENT,
+                            IUI_TOK_FG_SECONDARY, IUI_TOK_FG_SECONDARY, IUI_TOK_FG_TERTIARY,
+                        };
+                        for (int bi = 0; bi < 7; bi++) {
+                            IUI_COL(&(iui_col_t){ .gap = iui_rem(0.28f), .w = iui_pct(100.0f) }) {
+                                IUI_ROW(&(iui_row_t){ .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER,
+                                                      .gap = iui_rem(0.45f), .wrap = true, .w = iui_pct(100.0f) }) {
+                                    IUI_TEXT(k_fp_lbls[bi], &(iui_text_t){
+                                        .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true,
                                     });
+                                    IUI_TEXT(k_fp_vals[bi], &(iui_text_t){
+                                        .role = IUI_TYPE_CODE, .fg_tok = k_fp_val_toks[bi], .monospace = true, .no_shrink = true,
+                                    });
+                                }
+                                IUI_BOX(&(iui_box_t){
+                                    .layout = { .w = iui_pct(100.0f), .h = iui_rem(0.65f), .clip_overflow = true },
+                                    .style  = { .bg_tok = IUI_TOK_SURFACE_ELEVATED, .border_tok = IUI_TOK_BORDER_SUBTLE,
+                                                .border_w = 1.0f, .radius_rem = 0.35f },
+                                }) {
+                                    IUI_BOX(&(iui_box_t){
+                                        .layout = { .w = iui_pct(k_fp_pcts[bi]), .h = iui_pct(100.0f) },
+                                        .style  = { .bg_tok = k_fp_bar_toks[bi], .radius_rem = 0.30f },
+                                    }) {}
                                 }
                             }
                         }
+                        IUI_TEXT(
+                            "Why is Browser WebAssembly smaller than Native Linux? The browser supplies the window, WebGPU/WebGL2, and system fonts; "
+                            "the Native Linux binary ships complete Wayland protocols, Vulkan GPU renderer, compiled SPIR-V shaders, and FreeType/HarfBuzz font shaping "
+                            "inside that single file. (Headless Ignite UI core engine alone: 82 KB WASM.)",
+                            &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true });
+                    }
 
-                        IUI_CARD(&(iui_card_t){
-                            .title    = "Binary Footprint Comparison",
-                            .subtitle = "Freestanding WASM and stripped Linux Wayland+Vulkan release binaries vs. peer stacks (log scale).",
-                            .elev     = IUI_ELEV_1,
-                            .gap      = iui_rem(0.75f),
-                        }) {
-                            static const char *const k_fp_lbls[6] = {
-                                "Ignite UI Core (wasm32)",
-                                "Ignite UI Native Linux Hello",
-                                "Ignite UI Native Full Site",
-                                "GPUI (Rust Native App)",
-                                "Qt 6 Runtime + QML Libraries",
-                                "Electron / Chromium Bundle",
-                            };
-                            static const char *const k_fp_vals[6] = {
-                                "82 KB", "304 KB", "620 KB", "15-25+ MB", "25+ MB", "150+ MB",
-                            };
-                            static const float k_fp_pcts[6] = { 6.0f, 15.0f, 24.0f, 58.0f, 72.0f, 100.0f };
-                            static const iui_color_tok_t k_fp_val_toks[6] = {
-                                IUI_TOK_SUCCESS_FG, IUI_TOK_SUCCESS_FG, IUI_TOK_ACCENT_FG,
-                                IUI_TOK_FG_PRIMARY, IUI_TOK_FG_PRIMARY, IUI_TOK_FG_SECONDARY,
-                            };
-                            static const iui_color_tok_t k_fp_bar_toks[6] = {
-                                IUI_TOK_SUCCESS_FG, IUI_TOK_SUCCESS_FG, IUI_TOK_ACCENT,
-                                IUI_TOK_FG_SECONDARY, IUI_TOK_FG_SECONDARY, IUI_TOK_FG_TERTIARY,
-                            };
-                            for (int bi = 0; bi < 6; bi++) {
-                                IUI_COL(&(iui_col_t){ .gap = iui_rem(0.28f), .w = iui_pct(100.0f) }) {
-                                    IUI_ROW(&(iui_row_t){ .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER,
-                                                          .gap = iui_rem(0.45f), .wrap = true, .w = iui_pct(100.0f) }) {
-                                        IUI_TEXT(k_fp_lbls[bi], &(iui_text_t){
-                                            .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true,
-                                        });
-                                        IUI_TEXT(k_fp_vals[bi], &(iui_text_t){
-                                            .role = IUI_TYPE_CODE, .fg_tok = k_fp_val_toks[bi], .monospace = true, .no_shrink = true,
-                                        });
-                                    }
-                                    IUI_BOX(&(iui_box_t){
-                                        .layout = { .w = iui_pct(100.0f), .h = iui_rem(0.65f), .clip_overflow = true },
-                                        .style  = { .bg_tok = IUI_TOK_SURFACE_ELEVATED, .border_tok = IUI_TOK_BORDER_SUBTLE,
-                                                    .border_w = 1.0f, .radius_rem = 0.35f },
-                                    }) {
-                                        IUI_BOX(&(iui_box_t){
-                                            .layout = { .w = iui_pct(k_fp_pcts[bi]), .h = iui_pct(100.0f) },
-                                            .style  = { .bg_tok = k_fp_bar_toks[bi], .radius_rem = 0.30f },
-                                        }) {}
-                                    }
-                                }
+                    /* 4. Plain-English Core Benchmark Suite Table */
+                    IUI_CARD(&(iui_card_t){
+                        .title    = "Core Benchmark Suite (gcc -O2)",
+                        .subtitle = "Hard performance budgets enforced automatically on every build.",
+                        .elev     = IUI_ELEV_1,
+                        .gap      = iui_rem(0.65f),
+                    }) {
+                        iui_node_t tsc = iui_build_box(ctx, &(iui_box_t){
+                            .layout = { .w = iui_pct(100.0f), .scroll_x = true, .clip_overflow = true, .auto_gutter = true },
+                        });
+                        IUI_INTO(tsc) {
+                            IUI_BOX(&(iui_box_t){ .layout = { .w = iui_pct(100.0f), .min_w = iui_rem(34.0f) } }) {
+                                static const iui_table_col_t k_mc[3] = {
+                                    { "Benchmark",        1.35f, false },
+                                    { "Measured",         0.75f, false },
+                                    { "What This Proves", 2.00f, false },
+                                };
+                                static const char *const k_mr[10 * 3] = {
+                                    "100,000-Node Scene Mount",    "16.6 ms",      "Builds 100,000 UI nodes in 25.6 MB RAM",
+                                    "100,000-Node Initial Layout", "5.4 ms",       "Solves full Flexbox and CSS Grid geometry from scratch",
+                                    "Single-Branch Layout Update", "0.03 ms",      "Only recalculates the 3 changed nodes out of 100,000",
+                                    "Paint-Only Signal Update",    "57 ns",        "Changing a color, opacity, or slider skips layout completely",
+                                    "100,000-Row Virtual Scroll",  "3.95 us/fr",   "Scrolls 100,000 rows while mounting only ~25 visible rows",
+                                    "Render Plan Compile (Home)",  "8.1 us",       "Cached vectors and culling keep CPU frame prep under 0.01 ms",
+                                    "Hello App (WASM / Linux)",    "203 / 313 KB", "Complete runnable app with zero runtime VM or bundler",
+                                    "Full Site (WASM / Linux)",    "524 / 637 KB", "All 36 widgets, docs wiki, benchmarks, and Studio in one file",
+                                    "Idle Discrete GPU Memory",    "0 MiB",        "Zero discrete GPU memory used while idle on hybrid laptops",
+                                    "Dark <-> Light Roundtrip",    "0.0000%",      "Dark -> Light -> Dark restores every pixel identically",
+                                };
+                                IUI_TABLE(&(iui_table_t){
+                                    .cols = k_mc, .col_count = 3u, .cells = k_mr, .row_count = 10u,
+                                    .a11y_label = "Verified core benchmark results",
+                                });
                             }
                         }
                     }

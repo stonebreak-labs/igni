@@ -312,15 +312,16 @@ bool iui_text_atlas_init_ex(iui_text_atlas_t *a,
         hb_font_set_scale(a->hb_fonts[i], 15 * 64, 15 * 64);
     }
 
-    a->hb_buf   = hb_buffer_create();
-    a->pixels   = (uint8_t *)calloc((size_t)IUI_ATLAS_W * (size_t)IUI_ATLAS_H, 1u);
-    a->pen_x    = 2;
-    a->pen_y    = 2;
-    a->row_h    = 2;
-    a->dirty    = true;
-    a->dirty_y0 = 0;
-    a->dirty_y1 = 4;
-    return a->pixels != NULL;
+    a->hb_buf      = hb_buffer_create();
+    a->pixels      = (uint8_t *)calloc((size_t)IUI_ATLAS_W * (size_t)IUI_ATLAS_H, 1u);
+    a->shape_cache = (iui_shaped_run_t *)calloc(IUI_ATLAS_SHAPE_CACHE_SLOTS, sizeof(iui_shaped_run_t));
+    a->pen_x       = 2;
+    a->pen_y       = 2;
+    a->row_h       = 2;
+    a->dirty       = true;
+    a->dirty_y0    = 0;
+    a->dirty_y1    = 4;
+    return a->pixels != NULL && a->shape_cache != NULL;
 }
 
 bool iui_text_atlas_init(iui_text_atlas_t *a) {
@@ -329,6 +330,15 @@ bool iui_text_atlas_init(iui_text_atlas_t *a) {
 
 void iui_text_atlas_destroy(iui_text_atlas_t *a) {
     if (!a) return;
+    if (a->shape_cache) {
+        for (uint32_t i = 0u; i < IUI_ATLAS_SHAPE_CACHE_SLOTS; i++) {
+            free(a->shape_cache[i].text);
+            free(a->shape_cache[i].glyphs);
+        }
+        free(a->shape_cache);
+    }
+    free(a->shape_scratch.text);
+    free(a->shape_scratch.glyphs);
     if (a->hb_buf) hb_buffer_destroy(a->hb_buf);
     for (uint32_t i = 0u; i < IUI_ATLAS_MAX_FONTS; i++) {
         if (a->hb_fonts[i]) hb_font_destroy(a->hb_fonts[i]);
@@ -462,7 +472,112 @@ const iui_atlas_glyph_t *iui_text_atlas_get(iui_text_atlas_t *a, uint16_t font_i
     return NULL;
 }
 
-/* ==================== HarfBuzz Text Measurement (v1.0) ==================== */
+/* ==================== HarfBuzz Shaped-Run Cache & Measurement (v1.0) ==================== */
+
+static uint64_t shape_run_hash(uint16_t font_id, uint16_t px_size, const char *str, size_t len) {
+    uint64_t h = UINT64_C(14695981039346656037);
+    h ^= (uint64_t)font_id; h *= UINT64_C(1099511628211);
+    h ^= (uint64_t)px_size; h *= UINT64_C(1099511628211);
+    for (size_t i = 0u; i < len; i++) {
+        h ^= (uint8_t)str[i];
+        h *= UINT64_C(1099511628211);
+    }
+    return h;
+}
+
+static bool shape_run_fill(iui_text_atlas_t *a, iui_shaped_run_t *dst,
+                           uint64_t h, uint16_t font_id, uint16_t px_size,
+                           const char *str, size_t len, bool save_text) {
+    iui_text_atlas_set_size(a, font_id, px_size);
+    hb_buffer_clear_contents(a->hb_buf);
+    hb_buffer_add_utf8(a->hb_buf, str, (int)len, 0, (int)len);
+    hb_buffer_guess_segment_properties(a->hb_buf);
+    hb_shape(a->hb_fonts[font_id], a->hb_buf, NULL, 0);
+
+    unsigned int count = 0u;
+    hb_glyph_info_t *info = hb_buffer_get_glyph_infos(a->hb_buf, &count);
+    hb_glyph_position_t *pos = hb_buffer_get_glyph_positions(a->hb_buf, &count);
+
+    if (save_text) {
+        if ((uint32_t)len > dst->text_cap) {
+            uint32_t ncap = (uint32_t)len;
+            if (ncap < 32u) ncap = 32u;
+            char *nt = (char *)realloc(dst->text, ncap);
+            if (!nt) return false;
+            dst->text = nt;
+            dst->text_cap = ncap;
+        }
+        memcpy(dst->text, str, len);
+    }
+
+    if (count > dst->glyph_cap) {
+        uint32_t ncap = count < 16u ? 16u : count;
+        iui_shaped_glyph_t *ng = (iui_shaped_glyph_t *)realloc(dst->glyphs, (size_t)ncap * sizeof(iui_shaped_glyph_t));
+        if (!ng) return false;
+        dst->glyphs = ng;
+        dst->glyph_cap = ncap;
+    }
+
+    float adv = 0.0f;
+    for (unsigned int i = 0u; i < count; i++) {
+        dst->glyphs[i].codepoint = info[i].codepoint;
+        dst->glyphs[i].x_offset  = pos[i].x_offset;
+        dst->glyphs[i].y_offset  = pos[i].y_offset;
+        dst->glyphs[i].x_advance = pos[i].x_advance;
+        adv += (float)pos[i].x_advance / 64.0f;
+    }
+
+    dst->hash           = h;
+    dst->font_id        = font_id;
+    dst->px_size        = px_size;
+    dst->text_len       = (uint32_t)len;
+    dst->glyph_count    = count;
+    dst->total_adv_phys = adv;
+    dst->last_use       = ++a->shape_tick;
+    dst->used           = true;
+    return true;
+}
+
+const iui_shaped_run_t *iui_text_atlas_shape_run(iui_text_atlas_t *a, uint16_t font_id,
+                                                 uint16_t px_size, const char *str, size_t len) {
+    if (!a || !str || len == 0u) return NULL;
+    if (font_id >= IUI_ATLAS_MAX_FONTS) font_id = 0u;
+    if (px_size < 8u) px_size = 8u;
+    if (px_size > 128u) px_size = 128u;
+
+    if (!a->shape_cache || len > IUI_ATLAS_SHAPE_MAX_TEXT) {
+        return shape_run_fill(a, &a->shape_scratch, 0u, font_id, px_size, str, len, false)
+             ? &a->shape_scratch : NULL;
+    }
+
+    uint64_t h = shape_run_hash(font_id, px_size, str, len);
+    uint32_t base = (uint32_t)(h & (IUI_ATLAS_SHAPE_CACHE_SLOTS - 1u)) & ~3u;
+    uint32_t lru_idx = base;
+    uint64_t lru_tick = UINT64_MAX;
+
+    for (uint32_t w = 0u; w < 4u; w++) {
+        uint32_t idx = base + w;
+        iui_shaped_run_t *e = &a->shape_cache[idx];
+        if (e->used) {
+            if (e->hash == h && e->font_id == font_id && e->px_size == px_size &&
+                e->text_len == (uint32_t)len && memcmp(e->text, str, len) == 0) {
+                e->last_use = ++a->shape_tick;
+                return e;
+            }
+            if (e->last_use < lru_tick) {
+                lru_tick = e->last_use;
+                lru_idx  = idx;
+            }
+        } else {
+            lru_idx  = idx;
+            lru_tick = 0u;
+            break;
+        }
+    }
+
+    iui_shaped_run_t *slot = &a->shape_cache[lru_idx];
+    return shape_run_fill(a, slot, h, font_id, px_size, str, len, true) ? slot : NULL;
+}
 
 float iui_text_atlas_measure_run(iui_text_atlas_t *a, uint16_t font_id, float logical_px,
                                  float scale, const char *str, size_t len) {
@@ -472,20 +587,9 @@ float iui_text_atlas_measure_run(iui_text_atlas_t *a, uint16_t font_id, float lo
     uint16_t phys_px = (uint16_t)lroundf(logical_px * scale);
     if (phys_px < 8u) phys_px = 8u;
     if (phys_px > 128u) phys_px = 128u;
-    iui_text_atlas_set_size(a, font_id, phys_px);
 
-    hb_buffer_clear_contents(a->hb_buf);
-    hb_buffer_add_utf8(a->hb_buf, str, (int)len, 0, (int)len);
-    hb_buffer_guess_segment_properties(a->hb_buf);
-    hb_shape(a->hb_fonts[font_id], a->hb_buf, NULL, 0);
-
-    unsigned int count = 0;
-    hb_glyph_position_t *pos = hb_buffer_get_glyph_positions(a->hb_buf, &count);
-    float pen = 0.0f;
-    for (unsigned int i = 0; i < count; i++) {
-        pen += (float)pos[i].x_advance / 64.0f;
-    }
-    return pen / scale;
+    const iui_shaped_run_t *run = iui_text_atlas_shape_run(a, font_id, phys_px, str, len);
+    return run ? (run->total_adv_phys / scale) : 0.0f;
 }
 
 iui_vec2_t iui_text_atlas_measure_v1_w(const char *text, size_t len, float font_px,

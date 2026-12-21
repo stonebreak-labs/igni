@@ -14,10 +14,34 @@
 extern "C" {
 #endif
 
-#define IUI_ATLAS_W          2048
-#define IUI_ATLAS_H          2048
-#define IUI_ATLAS_MAX_GLYPHS 16384u
-#define IUI_ATLAS_MAX_FONTS  8u /* 0..3: proportional sans (400/500/600/700), 4..7: monospace (400/500/600/700) */
+#define IUI_ATLAS_W                 2048
+#define IUI_ATLAS_H                 2048
+#define IUI_ATLAS_MAX_GLYPHS        16384u
+#define IUI_ATLAS_MAX_FONTS         8u /* 0..3: proportional sans (400/500/600/700), 4..7: monospace (400/500/600/700) */
+#define IUI_ATLAS_SHAPE_CACHE_SLOTS 2048u /* 4-way set-associative shaped-run cache (power of 2) */
+#define IUI_ATLAS_SHAPE_MAX_TEXT    256u
+
+typedef struct {
+    uint32_t codepoint;
+    int32_t  x_offset;
+    int32_t  y_offset;
+    int32_t  x_advance;
+} iui_shaped_glyph_t;
+
+typedef struct {
+    uint64_t            hash;
+    uint16_t            font_id;
+    uint16_t            px_size;
+    uint32_t            text_len;
+    uint32_t            text_cap;
+    uint32_t            glyph_count;
+    uint32_t            glyph_cap;
+    float               total_adv_phys;
+    uint64_t            last_use;
+    char               *text;
+    iui_shaped_glyph_t *glyphs;
+    bool                used;
+} iui_shaped_run_t;
 
 typedef enum {
     IUI_ATLAS_SANS_REGULAR  = 0,
@@ -67,6 +91,11 @@ typedef struct iui_text_atlas {
 
     uint32_t          glyph_count;
     iui_atlas_glyph_t table[IUI_ATLAS_MAX_GLYPHS];
+
+    /* HarfBuzz shaped-run cache (skips hb_shape() on unchanged labels/lines!) */
+    iui_shaped_run_t *shape_cache;
+    iui_shaped_run_t  shape_scratch;
+    uint64_t          shape_tick;
 } iui_text_atlas_t;
 
 /* Default cache dir (~/.cache/ignite-ui or $XDG_CACHE_HOME/ignite-ui) */
@@ -88,6 +117,10 @@ void iui_text_atlas_set_size(iui_text_atlas_t *a, uint16_t font_id, uint16_t px_
 const iui_atlas_glyph_t *iui_text_atlas_get(iui_text_atlas_t *a, uint16_t font_id,
                                             uint16_t px_size, uint32_t glyph_idx,
                                             uint8_t phase);
+
+/* Cached HarfBuzz shaped run lookup (O(1) 4-way cache, bit-exact hb_shape() output) */
+const iui_shaped_run_t *iui_text_atlas_shape_run(iui_text_atlas_t *a, uint16_t font_id,
+                                                 uint16_t px_size, const char *str, size_t len);
 
 /* Single-run horizontal advance in logical pixels */
 float iui_text_atlas_measure_run(iui_text_atlas_t *a, uint16_t font_id, float logical_px,

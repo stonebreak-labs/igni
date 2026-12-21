@@ -137,10 +137,13 @@ iui_node_t iui_build_badge(iui_ctx_t *ctx, const iui_badge_t *spec) {
     if (spec && !iui_sig_is_null(spec->label_sig))      lbl_sig = spec->label_sig;
     else if (spec && !iui_sig_is_null(spec->text_sig))  lbl_sig = spec->text_sig;
     if (!iui_sig_is_null(lbl_sig)) {
-        btxt = iui_build_text_bind(ctx, lbl_sig, &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = ftok, .no_shrink = true });
+        btxt = iui_build_text_bind(ctx, lbl_sig, &(iui_text_t){
+            .role = IUI_TYPE_SMALL, .fg_tok = ftok, .no_shrink = true, .non_selectable = true
+        });
     } else {
-        btxt = iui_build_text(ctx, (spec && spec->text) ? spec->text : "",
-                              &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = ftok, .no_shrink = true });
+        btxt = iui_build_text(ctx, (spec && spec->text) ? spec->text : "", &(iui_text_t){
+            .role = IUI_TYPE_SMALL, .fg_tok = ftok, .no_shrink = true, .non_selectable = true
+        });
     }
     iui_builder_pop(ctx);
     if (spec && !iui_sig_is_null(spec->tone_sig)) {
@@ -239,7 +242,9 @@ iui_node_t iui_build_chip_flow(iui_ctx_t *ctx, const iui_chip_flow_t *spec) {
         if (iui_node_resolve(ctx, c, &cidx)) ctx->nodes.style_hot[cidx].cursor = (uint8_t)IUI_CURSOR_POINTER;
         iui_a11y_set_states(ctx, c, IUI_A11Y_STATE_FOCUSABLE, true);
         iui_builder_push(ctx, c);
-        iui_node_t t = iui_build_text(ctx, lbl, &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_PRIMARY });
+        iui_node_t t = iui_build_text(ctx, lbl, &(iui_text_t){
+            .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_PRIMARY, .non_selectable = true
+        });
         iui_builder_pop(ctx);
         rt->chips[i] = c;
         rt->lbls[i]  = t;
@@ -1034,7 +1039,9 @@ static iui_node_t build_tabs_impl(iui_ctx_t *ctx, const char *const *labels, uin
         if (iui_node_resolve(ctx, b, &bidx)) ctx->nodes.style_hot[bidx].cursor = (uint8_t)IUI_CURSOR_POINTER;
         iui_a11y_set_states(ctx, b, IUI_A11Y_STATE_FOCUSABLE, true);
         iui_builder_push(ctx, b);
-        iui_node_t t = iui_build_text(ctx, lbl, &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_PRIMARY });
+        iui_node_t t = iui_build_text(ctx, lbl, &(iui_text_t){
+            .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_PRIMARY, .non_selectable = true
+        });
         iui_builder_pop(ctx);
 
         rt->btns[i] = b;

@@ -137,6 +137,7 @@ struct iui_wl_backend {
     iui_win_t                              kbd_win;
     float                                  ptr_x;
     float                                  ptr_y;
+    bool                                   ptr_motion_pending;
     float                                  wheel_dx;
     float                                  wheel_dy;
     int32_t                                wheel_disc_x;

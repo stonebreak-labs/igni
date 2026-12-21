@@ -363,44 +363,7 @@ static void studio_on_right_click(iui_ev_t *ev, void *ud) {
 
 static void studio_on_inspector_btn(iui_ev_t *ev, void *ud) { (void)ev; iui_inspector_toggle(((site_app_t *)ud)->inspector); }
 
-/* ── Honestly Labeled 100,000-Row O(visible) Virtualization Benchmark ── */
-
-static uint64_t studio_vlist_key(uint32_t index, void *ud) {
-    (void)ud;
-    return (uint64_t)index + 1u;
-}
-
-static void studio_vlist_mount_row(iui_ctx_t *ctx, iui_node_t row_container, uint32_t index, uint64_t key, void *ud) {
-    (void)key; (void)ud;
-    char line[96];
-    snprintf(line, sizeof(line), "Row #%06u / 100,000  -  O(visible) virtualized SoA row slot", index);
-    IUI_MOUNT(ctx, row_container) {
-        IUI_BOX(&(iui_box_t){
-            .layout = { .dir = IUI_DIR_ROW, .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER,
-                        .gap = iui_rem(0.5f), .pad = iui_pad_trbl_rem(0.18f, 1.15f, 0.18f, 0.65f),
-                        .w = iui_auto(), .min_w = iui_pct(100.0f), .h = iui_pct(100.0f) },
-            .style  = { .border_tok = IUI_TOK_BORDER_SUBTLE, .border_w = 1.0f },
-            .role   = IUI_A11Y_ROLE_LISTITEM, .a11y_label = line,
-        }) {
-            iui_node_t lt = IUI_TEXT(line, &(iui_text_t){ .role = IUI_TYPE_CODE, .fg_tok = IUI_TOK_FG_PRIMARY });
-            iui_layout_in_t ltli = *iui_node_get_layout(ctx, lt);
-            ltli.flex_shrink = 0.0f;
-            iui_node_set_layout(ctx, lt, &ltli);
-        }
-    }
-}
-
-static void studio_on_vlist_scroll(iui_ev_t *ev, void *ud) {
-    site_app_t *app = (site_app_t *)ud;
-    if (!app || !app->studio_vlist_rt) return;
-    char info[128];
-    snprintf(info, sizeof(info), "Virtualization benchmark: %u mounted row slots out of 100,000 rows (top #%06u)",
-             iui_virtual_list_mounted_count(app->studio_vlist_rt),
-             iui_virtual_list_first_visible(app->studio_vlist_rt));
-    iui_sig_set_str(ev->ctx, app->studio_vlist_info, info);
-}
-
-/* ── Bottom Tab Panels (0: Causal Trace, 1: Live Audit, 2: 100k VList Bench) ── */
+/* ── Bottom Tab Panels (0: Causal Trace, 1: Live Audit) ── */
 
 static void studio_mount_trace_panel(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
     site_app_t *app = (site_app_t *)ud;
@@ -455,31 +418,6 @@ static void studio_mount_audit_panel(iui_ctx_t *ctx, iui_node_t parent, void *ud
                         .role = IUI_TYPE_CODE, .fg_tok = IUI_TOK_FG_PRIMARY, .monospace = true, .selectable = true,
                     });
                 }
-            }
-        }
-    }
-}
-
-static void studio_mount_vlist_panel(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
-    site_app_t *app = (site_app_t *)ud;
-    IUI_MOUNT(ctx, parent) {
-        IUI_COL(&(iui_col_t){ .gap = iui_rem(0.35f), .fill = true, .w = iui_pct(100.0f) }) {
-            IUI_TEXT_BIND(app->studio_vlist_info, &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true });
-            iui_vlist_nodes_t vl = iui_build_vlist(ctx, &(iui_vlist_t){
-                .total_count    = app->studio_vlist_total,
-                .selected_index = app->studio_vlist_sel,
-                .row_height_rem = 2.0f,
-                .overscan       = 4u,
-                .fill           = true,
-                .w              = iui_pct(100.0f),
-                .a11y_label     = "100,000-row O(visible) virtualization benchmark",
-                .key_fn         = studio_vlist_key,
-                .mount_row      = studio_vlist_mount_row,
-                .ud             = app,
-            });
-            app->studio_vlist_rt = vl.vl;
-            if (!iui_node_is_null(vl.scroll_box)) {
-                iui_node_on(ctx, vl.scroll_box, IUI_EV_SCROLL, false, studio_on_vlist_scroll, app);
             }
         }
     }
@@ -562,7 +500,7 @@ static void studio_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
     (void)iui_effect_create(ctx, studio_font_effect, app);
     (void)iui_effect_create(ctx, studio_radius_effect, app);
 
-    static const char *const k_btabs[3] = { "Causal Trace", "Live Audit", "100k VList Bench" };
+    static const char *const k_btabs[2] = { "Causal Trace", "Live Audit" };
 
     IUI_MOUNT(ctx, parent) {
         if (compact) {
@@ -610,14 +548,13 @@ static void studio_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
 
                     IUI_CARD(&(iui_card_t){ .title = "Live Diagnostics", .elev = IUI_ELEV_1, .gap = iui_rem(0.50f) }) {
                         IUI_TABS(&(iui_tabs_t){
-                            .labels = k_btabs, .count = 3u, .active = app->studio_bottom_tab,
+                            .labels = k_btabs, .count = 2u, .active = app->studio_bottom_tab,
                             .a11y_label = "Studio diagnostic tabs",
                         });
                         IUI_BOX(&(iui_box_t){ .layout = { .dir = IUI_DIR_COL, .w = iui_pct(100.0f), .h = iui_rem(11.0f) } }) {
                             IUI_SWITCH(app->studio_bottom_tab) {
                                 IUI_MATCH(0, studio_mount_trace_panel, app);
                                 IUI_MATCH(1, studio_mount_audit_panel, app);
-                                IUI_MATCH(2, studio_mount_vlist_panel, app);
                                 IUI_MATCH_DEFAULT(studio_mount_trace_panel, app);
                             }
                         }
@@ -727,14 +664,13 @@ static void studio_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                                         .border_w = 1.0f, .radius_rem = 0.60f },
                         }) {
                             IUI_TABS(&(iui_tabs_t){
-                                .labels = k_btabs, .count = 3u, .active = app->studio_bottom_tab,
+                                .labels = k_btabs, .count = 2u, .active = app->studio_bottom_tab,
                                 .a11y_label = "Studio diagnostic tabs",
                             });
                             IUI_BOX(&(iui_box_t){ .layout = { .dir = IUI_DIR_COL, .fill = true, .w = iui_pct(100.0f) } }) {
                                 IUI_SWITCH(app->studio_bottom_tab) {
                                     IUI_MATCH(0, studio_mount_trace_panel, app);
                                     IUI_MATCH(1, studio_mount_audit_panel, app);
-                                    IUI_MATCH(2, studio_mount_vlist_panel, app);
                                     IUI_MATCH_DEFAULT(studio_mount_trace_panel, app);
                                 }
                             }

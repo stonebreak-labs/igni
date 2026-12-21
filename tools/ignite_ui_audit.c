@@ -59,6 +59,7 @@ typedef struct {
     char     role[32];
     char     label[128];
     char     text[128];
+    char     cursor[24];
     float    x, y, w, h;
     bool     in_viewport;
     bool     interactive;
@@ -537,6 +538,7 @@ static void parse_locators_json(const char *js, locator_list_t *out) {
         (void)extract_span_str(obj_s, obj_e, "role", loc.role, sizeof(loc.role));
         (void)extract_span_str(obj_s, obj_e, "label", loc.label, sizeof(loc.label));
         (void)extract_span_str(obj_s, obj_e, "text", loc.text, sizeof(loc.text));
+        (void)extract_span_str(obj_s, obj_e, "cursor", loc.cursor, sizeof(loc.cursor));
         (void)extract_span_rect4(obj_s, obj_e, "rect", &loc.x, &loc.y, &loc.w, &loc.h);
         loc.in_viewport = extract_span_bool(obj_s, obj_e, "in_viewport", false);
         loc.interactive = extract_span_bool(obj_s, obj_e, "interactive", false);
@@ -943,6 +945,68 @@ static void explore_run_phases(const char *sock, const char *sdir, const char *s
                 record_defect(res, sock, sdir, slug, "2.4.3", "CONTEXT_FOCUS_RESET", a->label, st, 3, msg);
             }
             break; /* tested one clean lower/mid non-focusable anchor */
+        }
+    }
+
+    /* ── Phase 3B: Mechanical Readable Text Selection Check ─────────────────── */
+    {
+        restore_clean_route(sock, init_route, baseline_dark, has_routing);
+        int checked_sel = 0;
+        uint32_t tested_ids[2] = { 0u, 0u };
+        for (int pass = 0; pass < 2 && checked_sel < 2; pass++) {
+            /* Pass 0 prefers nodes below sticky header (y >= 64); pass 1 allows y >= 8 */
+            float min_y = (pass == 0) ? 64.0f : 8.0f;
+            for (int i = 0; i < all_locs.count && checked_sel < 2; i++) {
+                const locator_t *t = &all_locs.items[i];
+                if (t->interactive || !t->in_viewport) continue;
+                if (t->id == tested_ids[0] || t->id == tested_ids[1]) continue;
+                if (strcmp(t->role, "text") != 0 && strcmp(t->role, "heading") != 0) continue;
+                if (strcmp(t->cursor, "text") != 0) continue; /* skip non-selectable badges/chips */
+                const char *src_txt = t->text[0] ? t->text : t->label;
+                if (strlen(src_txt) < 8u) continue;
+                if (t->w < 32.0f || t->h < 10.0f) continue;
+
+                float cx = t->x + t->w * 0.5f;
+                float cy = t->y + t->h * 0.5f;
+                if (t->y < min_y || cx < 8.0f || cx > all_locs.vp_w - 8.0f ||
+                    cy < min_y || cy > all_locs.vp_h - 8.0f) {
+                    continue;
+                }
+
+                /* Ensure double-click center does not overlap any interactive node */
+                bool hits_inter = false;
+                for (int j = 0; j < inter0.count; j++) {
+                    const locator_t *it = &inter0.items[j];
+                    if (cx >= it->x - 2.0f && cx <= it->x + it->w + 2.0f &&
+                        cy >= it->y - 2.0f && cy <= it->y + it->h + 2.0f) {
+                        hits_inter = true;
+                        break;
+                    }
+                }
+                if (hits_inter) continue;
+
+                tested_ids[checked_sel++] = t->id;
+                (void)ctl_send(sock, "clipboard-set \"\"", resp, sizeof(resp));
+                char dcmd[96];
+                snprintf(dcmd, sizeof(dcmd), "dblclick %.1f %.1f", (double)cx, (double)cy);
+                (void)ctl_send(sock, dcmd, resp, sizeof(resp));
+                (void)ctl_send(sock, "key Ctrl+C", resp, sizeof(resp));
+                char clip_resp[1024] = "";
+                char copied[512] = "";
+                if (!ctl_send(sock, "clipboard", clip_resp, sizeof(clip_resp)) ||
+                    !extract_json_str(clip_resp, "text", copied, sizeof(copied)) ||
+                    copied[0] == '\0') {
+                    char ctrl[128], s1[128], msg[256];
+                    snprintf(ctrl, sizeof(ctrl), "%.80s (%.24s#%u)", src_txt, t->role, t->id);
+                    snprintf(s1, sizeof(s1), "dblclick %.1f %.1f; key Ctrl+C", (double)cx, (double)cy);
+                    snprintf(msg, sizeof(msg),
+                             "Readable text node '%.64s' failed to highlight/copy on double-click + Ctrl+C (clipboard empty)",
+                             src_txt);
+                    const char *st[] = { rstep0, "clipboard-set \"\"", s1, "clipboard" };
+                    record_defect(res, sock, sdir, slug, "1.4.4", "TEXT_SELECT_BROKEN",
+                                  ctrl, st, 4, msg);
+                }
+            }
         }
     }
     locator_list_free(&all_locs);

@@ -641,6 +641,15 @@ static void test_m4_live_journey(void) {
     CHECK(r.rc == 0 && r.out && strstr(r.out, "Net leak: 0 nodes"),
           "Benchmarks live 1k-node mount/dispose reports 0 leaked nodes");
     proc_res_free(&r);
+    /* Scroll the 100,000-Row Virtual List hosted directly on #/benchmarks */
+    r = ctl_va(sock, "scroll-to-label", "100,000-row virtual list stress playground", NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Benchmarks: scroll 100k virtual list into view"); proc_res_free(&r);
+    r = ctl_va(sock, "scroll-label", "100,000-row virtual list stress playground", "0", "480", NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Benchmarks: wheel-scroll 100k virtual list"); proc_res_free(&r);
+    r = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && !strstr(r.out, "Row #000000"),
+          "Benchmarks: 100k virtual list scrolled smoothly past Row #000000");
+    proc_res_free(&r);
 
     /* F. Navigate to Real Developer Studio + Live Token Workbench + Source Browser + Causal Trace + Live Audit */
     r = ctl_va(sock, "click-label", "Studio", NULL, NULL, NULL);
@@ -662,14 +671,6 @@ static void test_m4_live_journey(void) {
     r = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
     CHECK(r.rc == 0 && r.out && strstr(r.out, "PASS - 0 issues"),
           "Studio: live scene audit reports PASS - 0 issues");
-    proc_res_free(&r);
-
-    r = ctl_va(sock, "click-label", "100k VList Bench", NULL, NULL, NULL);
-    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Studio: switch to 100k VList Bench tab"); proc_res_free(&r);
-    r = ctl_va(sock, "scroll", "700", "640", "0", "360"); proc_res_free(&r);
-    r = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
-    CHECK(r.rc == 0 && r.out && !strstr(r.out, "Row #000000"),
-          "Studio: 100k virtualization benchmark scrolled smoothly past Row #000000");
     proc_res_free(&r);
 
     /* G. Command Palette (Ctrl+K) route jump back to Home + post-Studio hover/click/scroll regression */

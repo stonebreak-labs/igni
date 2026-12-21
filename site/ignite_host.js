@@ -86,7 +86,12 @@ class GlyphAtlas {
     this.ctx.font = fontCss(slot, physPx);
     const tm = this.ctx.measureText(str);
     const w = Math.min(ATLAS_W - 4, Math.max(1, Math.ceil(tm.width) + 4));
-    const h = Math.max(6, Math.ceil(physPx * 1.42));
+    const lineH = Math.max(6, Math.round(Math.ceil(logicalPx * 1.38) * scale));
+    const asc = (tm.fontBoundingBoxAscent > 0) ? tm.fontBoundingBoxAscent : (physPx * 0.78);
+    const desc = (tm.fontBoundingBoxDescent > 0) ? tm.fontBoundingBoxDescent : (physPx * 0.22);
+    const halfLead = Math.max(0, (lineH - (asc + desc)) * 0.5);
+    const baselineOff = Math.round(halfLead) + Math.round(asc);
+    const h = Math.max(lineH, Math.ceil(baselineOff + desc + 2));
 
     if (this.penX + w + 2 > ATLAS_W) {
       this.penX = 2;
@@ -108,7 +113,7 @@ class GlyphAtlas {
 
     this.ctx.fillStyle = "#ffffff";
     this.ctx.textBaseline = "alphabetic";
-    this.ctx.fillText(str, x + 2, y + Math.round(physPx * 1.02));
+    this.ctx.fillText(str, x + 2, y + baselineOff);
     this.dirty = true;
 
     g = {

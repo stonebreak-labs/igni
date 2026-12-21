@@ -480,17 +480,20 @@ bool iui_vk_init_device(iui_vk_t *v, bool need_wayland_surface, const char *app_
         .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
         .commandPool = v->cmd_pool,
         .level = VK_COMMAND_BUFFER_LEVEL_PRIMARY,
-        .commandBufferCount = 1u,
+        .commandBufferCount = IUI_VK_FRAMES_IN_FLIGHT,
     };
-    if (vkAllocateCommandBuffers(v->device, &cbai, &v->cmd) != VK_SUCCESS) return false;
+    if (vkAllocateCommandBuffers(v->device, &cbai, v->cmds) != VK_SUCCESS) return false;
 
     VkFenceCreateInfo fci = { .sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO, .flags = VK_FENCE_CREATE_SIGNALED_BIT };
     VkSemaphoreCreateInfo sci = { .sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO };
-    if (vkCreateFence(v->device, &fci, NULL, &v->fence) != VK_SUCCESS ||
-        vkCreateSemaphore(v->device, &sci, NULL, &v->sem_avail) != VK_SUCCESS ||
-        vkCreateSemaphore(v->device, &sci, NULL, &v->sem_done) != VK_SUCCESS) {
-        return false;
+    for (uint32_t fi = 0u; fi < IUI_VK_FRAMES_IN_FLIGHT; fi++) {
+        if (vkCreateFence(v->device, &fci, NULL, &v->fences[fi]) != VK_SUCCESS ||
+            vkCreateSemaphore(v->device, &sci, NULL, &v->sem_avail[fi]) != VK_SUCCESS ||
+            vkCreateSemaphore(v->device, &sci, NULL, &v->sem_done[fi]) != VK_SUCCESS) {
+            return false;
+        }
     }
+    v->frame_idx = 0u;
 
     /* Query hardware 4x MSAA support for crisp vector/icon/ring rasterization */
     {
@@ -526,15 +529,15 @@ bool iui_vk_init_device(iui_vk_t *v, bool need_wayland_surface, const char *app_
     };
     if (vkCreateSampler(v->device, &smi, NULL, &v->linear_sampler) != VK_SUCCESS) return false;
 
-    /* Descriptor pool (supports up to 32 concurrent windows/popups) */
+    /* Descriptor pool (supports up to 32 concurrent windows/popups x 2 frames-in-flight) */
     VkDescriptorPoolSize pool_sz[2] = {
-        { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 64u },
-        { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 256u },
+        { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 128u },
+        { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 384u },
     };
     VkDescriptorPoolCreateInfo dpci = {
         .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,
         .flags = VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT,
-        .maxSets = 256u,
+        .maxSets = 384u,
         .poolSizeCount = 2u,
         .pPoolSizes = pool_sz,
     };
@@ -710,18 +713,20 @@ bool iui_vk_init_device(iui_vk_t *v, bool need_wayland_surface, const char *app_
     vkDestroyShaderModule(v->device, bl_vs, NULL);
     vkDestroyShaderModule(v->device, bl_fs, NULL);
 
-    /* Host-visible SSBO + VBO + IBO */
+    /* Double-buffered host-visible SSBO + VBO + IBO (CPU recording overlaps GPU execution!) */
     VkMemoryPropertyFlags host_vis = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
-    if (!vk_create_buf(v, (VkDeviceSize)IUI_VK_MAX_QUADS * sizeof(iui_gpu_quad_t),
-                       VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, host_vis,
-                       &v->quad_buf, &v->quad_mem, (void **)&v->quad_map) ||
-        !vk_create_buf(v, (VkDeviceSize)IUI_VK_MAX_VEC_VERTS * sizeof(iui_vec_vtx_t),
-                       VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, host_vis,
-                       &v->vec_vtx_buf, &v->vec_vtx_mem, (void **)&v->vec_vtx_map) ||
-        !vk_create_buf(v, (VkDeviceSize)IUI_VK_MAX_VEC_INDICES * sizeof(uint32_t),
-                       VK_BUFFER_USAGE_INDEX_BUFFER_BIT, host_vis,
-                       &v->vec_idx_buf, &v->vec_idx_mem, (void **)&v->vec_idx_map)) {
-        return false;
+    for (uint32_t fi = 0u; fi < IUI_VK_FRAMES_IN_FLIGHT; fi++) {
+        if (!vk_create_buf(v, (VkDeviceSize)IUI_VK_MAX_QUADS * sizeof(iui_gpu_quad_t),
+                           VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, host_vis,
+                           &v->quad_buf[fi], &v->quad_mem[fi], (void **)&v->quad_map[fi]) ||
+            !vk_create_buf(v, (VkDeviceSize)IUI_VK_MAX_VEC_VERTS * sizeof(iui_vec_vtx_t),
+                           VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, host_vis,
+                           &v->vec_vtx_buf[fi], &v->vec_vtx_mem[fi], (void **)&v->vec_vtx_map[fi]) ||
+            !vk_create_buf(v, (VkDeviceSize)IUI_VK_MAX_VEC_INDICES * sizeof(uint32_t),
+                           VK_BUFFER_USAGE_INDEX_BUFFER_BIT, host_vis,
+                           &v->vec_idx_buf[fi], &v->vec_idx_mem[fi], (void **)&v->vec_idx_map[fi])) {
+            return false;
+        }
     }
 
     /* R8 glyph atlas texture + staging buffer */
@@ -772,37 +777,42 @@ static void surf_destroy_postfx(iui_vk_t *v, iui_vk_surf_t *s) {
 }
 
 static bool surf_update_descriptors(iui_vk_t *v, iui_vk_surf_t *s) {
-    if (!s->sdf_ds) {
-        VkDescriptorSetLayout layouts[4] = { v->sdf_dsl, v->blur_dsl, v->blur_dsl, v->blur_dsl };
-        VkDescriptorSet sets[4];
+    if (!s->sdf_ds[0]) {
+        VkDescriptorSetLayout layouts[5] = { v->sdf_dsl, v->sdf_dsl, v->blur_dsl, v->blur_dsl, v->blur_dsl };
+        VkDescriptorSet sets[5];
         VkDescriptorSetAllocateInfo ai = {
             .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
             .descriptorPool = v->desc_pool,
-            .descriptorSetCount = 4u,
+            .descriptorSetCount = 5u,
             .pSetLayouts = layouts,
         };
         if (vkAllocateDescriptorSets(v->device, &ai, sets) != VK_SUCCESS) return false;
-        s->sdf_ds          = sets[0];
-        s->blur_scene_ds   = sets[1];
-        s->blur_half_ds    = sets[2];
-        s->blur_quarter_ds = sets[3];
+        s->sdf_ds[0]       = sets[0];
+        s->sdf_ds[1]       = sets[1];
+        s->blur_scene_ds   = sets[2];
+        s->blur_half_ds    = sets[3];
+        s->blur_quarter_ds = sets[4];
     }
 
-    VkDescriptorBufferInfo qbi = { v->quad_buf, 0u, VK_WHOLE_SIZE };
+    VkDescriptorBufferInfo qbi0 = { v->quad_buf[0], 0u, VK_WHOLE_SIZE };
+    VkDescriptorBufferInfo qbi1 = { v->quad_buf[1], 0u, VK_WHOLE_SIZE };
     VkDescriptorImageInfo ati = { v->linear_sampler, v->atlas_view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
     VkDescriptorImageInfo hbi = { v->linear_sampler, s->half_view,  VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
     VkDescriptorImageInfo sci = { v->linear_sampler, s->scene_view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
     VkDescriptorImageInfo qti = { v->linear_sampler, s->quarter_view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
 
-    VkWriteDescriptorSet writes[6] = {
-        { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = s->sdf_ds, .dstBinding = 0u, .descriptorCount = 1u, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .pBufferInfo = &qbi },
-        { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = s->sdf_ds, .dstBinding = 1u, .descriptorCount = 1u, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &ati },
-        { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = s->sdf_ds, .dstBinding = 2u, .descriptorCount = 1u, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &hbi },
+    VkWriteDescriptorSet writes[9] = {
+        { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = s->sdf_ds[0], .dstBinding = 0u, .descriptorCount = 1u, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .pBufferInfo = &qbi0 },
+        { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = s->sdf_ds[0], .dstBinding = 1u, .descriptorCount = 1u, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &ati },
+        { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = s->sdf_ds[0], .dstBinding = 2u, .descriptorCount = 1u, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &hbi },
+        { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = s->sdf_ds[1], .dstBinding = 0u, .descriptorCount = 1u, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .pBufferInfo = &qbi1 },
+        { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = s->sdf_ds[1], .dstBinding = 1u, .descriptorCount = 1u, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &ati },
+        { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = s->sdf_ds[1], .dstBinding = 2u, .descriptorCount = 1u, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &hbi },
         { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = s->blur_scene_ds,   .dstBinding = 0u, .descriptorCount = 1u, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &sci },
         { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = s->blur_half_ds,    .dstBinding = 0u, .descriptorCount = 1u, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &hbi },
         { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = s->blur_quarter_ds, .dstBinding = 0u, .descriptorCount = 1u, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &qti },
     };
-    vkUpdateDescriptorSets(v->device, 6u, writes, 0u, NULL);
+    vkUpdateDescriptorSets(v->device, 9u, writes, 0u, NULL);
     return true;
 }
 
@@ -855,19 +865,19 @@ static bool surf_create_postfx(iui_vk_t *v, iui_vk_surf_t *s, uint32_t w, uint32
     }
 
     /* Transition half/quarter once so binding half_view in sdf_ds is valid even before first blur */
-    vkWaitForFences(v->device, 1u, &v->fence, VK_TRUE, UINT64_MAX);
-    vkResetFences(v->device, 1u, &v->fence);
-    vkResetCommandBuffer(v->cmd, 0u);
+    vkWaitForFences(v->device, IUI_VK_FRAMES_IN_FLIGHT, v->fences, VK_TRUE, UINT64_MAX);
+    vkResetFences(v->device, 1u, &v->fences[0]);
+    vkResetCommandBuffer(v->cmds[0], 0u);
     VkCommandBufferBeginInfo bi = { .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO };
-    vkBeginCommandBuffer(v->cmd, &bi);
-    vk_barrier_img(v->cmd, s->half_img, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+    vkBeginCommandBuffer(v->cmds[0], &bi);
+    vk_barrier_img(v->cmds[0], s->half_img, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
                    0u, VK_ACCESS_SHADER_READ_BIT, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
-    vk_barrier_img(v->cmd, s->quarter_img, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+    vk_barrier_img(v->cmds[0], s->quarter_img, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
                    0u, VK_ACCESS_SHADER_READ_BIT, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
-    vkEndCommandBuffer(v->cmd);
-    VkSubmitInfo si = { .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO, .commandBufferCount = 1u, .pCommandBuffers = &v->cmd };
-    vkQueueSubmit(v->queue, 1u, &si, v->fence);
-    vkWaitForFences(v->device, 1u, &v->fence, VK_TRUE, UINT64_MAX);
+    vkEndCommandBuffer(v->cmds[0]);
+    VkSubmitInfo si = { .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO, .commandBufferCount = 1u, .pCommandBuffers = &v->cmds[0] };
+    vkQueueSubmit(v->queue, 1u, &si, v->fences[0]);
+    vkWaitForFences(v->device, 1u, &v->fences[0], VK_TRUE, UINT64_MAX);
 
     return surf_update_descriptors(v, s);
 }
@@ -985,9 +995,9 @@ void iui_vk_surf_destroy(iui_vk_t *v, iui_vk_surf_t *s) {
     }
     if (s->swapchain) vkDestroySwapchainKHR(v->device, s->swapchain, NULL);
     if (s->surface)   vkDestroySurfaceKHR(v->instance, s->surface, NULL);
-    if (s->sdf_ds) {
-        VkDescriptorSet sets[4] = { s->sdf_ds, s->blur_scene_ds, s->blur_half_ds, s->blur_quarter_ds };
-        vkFreeDescriptorSets(v->device, v->desc_pool, 4u, sets);
+    if (s->sdf_ds[0]) {
+        VkDescriptorSet sets[5] = { s->sdf_ds[0], s->sdf_ds[1], s->blur_scene_ds, s->blur_half_ds, s->blur_quarter_ds };
+        vkFreeDescriptorSets(v->device, v->desc_pool, 5u, sets);
     }
     memset(s, 0, sizeof(*s));
 }
@@ -1003,12 +1013,14 @@ void iui_vk_destroy(iui_vk_t *v) {
         if (v->atlas_mem)       vkFreeMemory(v->device, v->atlas_mem, NULL);
         if (v->linear_sampler)  vkDestroySampler(v->device, v->linear_sampler, NULL);
 
-        if (v->quad_buf)    vkDestroyBuffer(v->device, v->quad_buf, NULL);
-        if (v->quad_mem)    vkFreeMemory(v->device, v->quad_mem, NULL);
-        if (v->vec_vtx_buf) vkDestroyBuffer(v->device, v->vec_vtx_buf, NULL);
-        if (v->vec_vtx_mem) vkFreeMemory(v->device, v->vec_vtx_mem, NULL);
-        if (v->vec_idx_buf) vkDestroyBuffer(v->device, v->vec_idx_buf, NULL);
-        if (v->vec_idx_mem) vkFreeMemory(v->device, v->vec_idx_mem, NULL);
+        for (uint32_t fi = 0u; fi < IUI_VK_FRAMES_IN_FLIGHT; fi++) {
+            if (v->quad_buf[fi])    vkDestroyBuffer(v->device, v->quad_buf[fi], NULL);
+            if (v->quad_mem[fi])    vkFreeMemory(v->device, v->quad_mem[fi], NULL);
+            if (v->vec_vtx_buf[fi]) vkDestroyBuffer(v->device, v->vec_vtx_buf[fi], NULL);
+            if (v->vec_vtx_mem[fi]) vkFreeMemory(v->device, v->vec_vtx_mem[fi], NULL);
+            if (v->vec_idx_buf[fi]) vkDestroyBuffer(v->device, v->vec_idx_buf[fi], NULL);
+            if (v->vec_idx_mem[fi]) vkFreeMemory(v->device, v->vec_idx_mem[fi], NULL);
+        }
 
         if (v->sdf_pipe)          vkDestroyPipeline(v->device, v->sdf_pipe, NULL);
         if (v->vec_pipe)          vkDestroyPipeline(v->device, v->vec_pipe, NULL);
@@ -1028,9 +1040,11 @@ void iui_vk_destroy(iui_vk_t *v) {
         if (v->rp_present_swap) vkDestroyRenderPass(v->device, v->rp_present_swap, NULL);
         if (v->rp_present_off)  vkDestroyRenderPass(v->device, v->rp_present_off, NULL);
 
-        if (v->sem_avail) vkDestroySemaphore(v->device, v->sem_avail, NULL);
-        if (v->sem_done)  vkDestroySemaphore(v->device, v->sem_done, NULL);
-        if (v->fence)     vkDestroyFence(v->device, v->fence, NULL);
+        for (uint32_t fi = 0u; fi < IUI_VK_FRAMES_IN_FLIGHT; fi++) {
+            if (v->sem_avail[fi]) vkDestroySemaphore(v->device, v->sem_avail[fi], NULL);
+            if (v->sem_done[fi])  vkDestroySemaphore(v->device, v->sem_done[fi], NULL);
+            if (v->fences[fi])    vkDestroyFence(v->device, v->fences[fi], NULL);
+        }
         if (v->cmd_pool)  vkDestroyCommandPool(v->device, v->cmd_pool, NULL);
         vkDestroyDevice(v->device, NULL);
     }
@@ -1080,9 +1094,10 @@ static vk_mat2d_t mat2d_from_layer(iui_affine2d_t tf, iui_rect_t rect, float sca
 
 static void vk_push_quad(iui_vk_t *v, const iui_gpu_quad_t *q) {
     if (v->quad_count >= IUI_VK_MAX_QUADS) return;
+    uint32_t fi = v->frame_idx;
     uint32_t qi = v->quad_count++;
-    v->quad_map[qi] = *q;
-    memcpy(v->quad_map[qi].extra0, v->cur_clip_radii, sizeof(v->cur_clip_radii));
+    v->quad_map[fi][qi] = *q;
+    memcpy(v->quad_map[fi][qi].extra0, v->cur_clip_radii, sizeof(v->cur_clip_radii));
     if (v->op_count > 0u && v->ops[v->op_count - 1u].kind == IUI_VK_OP_QUADS &&
         v->ops[v->op_count - 1u].first + v->ops[v->op_count - 1u].count == qi) {
         v->ops[v->op_count - 1u].count++;
@@ -1109,27 +1124,24 @@ static void vk_emit_shaped_run(iui_vk_t *v, iui_text_atlas_t *atlas,
     if (phys_px < 8u) phys_px = 8u;
     if (phys_px > 128u) phys_px = 128u;
     atlas->measure_dpi_scale = scale;
-    iui_text_atlas_set_size(atlas, slot, phys_px);
 
-    hb_buffer_clear_contents(atlas->hb_buf);
-    hb_buffer_add_utf8(atlas->hb_buf, str, (int)len, 0, (int)len);
-    hb_buffer_guess_segment_properties(atlas->hb_buf);
-    hb_shape(atlas->hb_fonts[slot], atlas->hb_buf, NULL, 0);
-
-    unsigned int count = 0u;
-    hb_glyph_info_t *info = hb_buffer_get_glyph_infos(atlas->hb_buf, &count);
-    hb_glyph_position_t *pos = hb_buffer_get_glyph_positions(atlas->hb_buf, &count);
+    const iui_shaped_run_t *run = iui_text_atlas_shape_run(atlas, slot, phys_px, str, len);
+    if (!run) {
+        if (out_adv_phys) *out_adv_phys = 0.0f;
+        return;
+    }
 
     float pen = pen_x_phys;
-    for (unsigned int i = 0u; i < count; i++) {
-        float fx = pen + (float)pos[i].x_offset / 64.0f;
+    for (uint32_t i = 0u; i < run->glyph_count; i++) {
+        const iui_shaped_glyph_t *sg = &run->glyphs[i];
+        float fx = pen + (float)sg->x_offset / 64.0f;
         int32_t qx = (int32_t)floorf(fx * 4.0f + 0.5f);
         int32_t int_x = (qx >= 0) ? (qx / 4) : -(((-qx) + 3) / 4);
         uint8_t phase = (uint8_t)(qx - int_x * 4);
-        const iui_atlas_glyph_t *g = iui_text_atlas_get(atlas, slot, phys_px, info[i].codepoint, phase);
+        const iui_atlas_glyph_t *g = iui_text_atlas_get(atlas, slot, phys_px, sg->codepoint, phase);
         if (g && g->w > 0u && g->h > 0u) {
             float gx = (float)int_x + (float)g->bearing_x;
-            float gy = roundf(baseline_y_phys - (float)pos[i].y_offset / 64.0f) - (float)g->bearing_y;
+            float gy = roundf(baseline_y_phys - (float)sg->y_offset / 64.0f) - (float)g->bearing_y;
             iui_gpu_quad_t q;
             memset(&q, 0, sizeof(q));
             q.rect[0] = gx; q.rect[1] = gy; q.rect[2] = (float)g->w; q.rect[3] = (float)g->h;
@@ -1142,7 +1154,7 @@ static void vk_emit_shaped_run(iui_vk_t *v, iui_text_atlas_t *atlas,
             q.xform_t[3] = stem_dark ? 1.0f : 0.0f;
             vk_push_quad(v, &q);
         }
-        pen += (float)pos[i].x_advance / 64.0f;
+        pen += (float)sg->x_advance / 64.0f;
     }
 
     float adv = pen - pen_x_phys;
@@ -1232,7 +1244,21 @@ static void vk_emit_text_cmd(iui_vk_t *v, const iui_render_plan_t *plan, const i
     uint32_t len = cmd->text_len;
     float fpx = cmd->font_px > 1.0f ? cmd->font_px : 14.0f;
     float line_h_phys = roundf(ceilf(fpx * 1.38f) * scale);
-    float ascent_phys = roundf(fpx * 0.96f * scale);
+    uint16_t base_slot = iui_text_atlas_slot(cmd->monospace, cmd->font_weight);
+    uint16_t phys_px = (uint16_t)lroundf(fpx * scale);
+    if (phys_px < 8u) phys_px = 8u;
+    if (phys_px > 128u) phys_px = 128u;
+    iui_text_atlas_set_size(atlas, base_slot, phys_px);
+    FT_Face face = atlas->faces[base_slot];
+    /* Proper CSS half-leading vertical alignment: split extra line-height leading 50/50 top & bottom */
+    float ascent_phys  = (face && face->size && face->size->metrics.ascender > 0)
+                       ? ((float)face->size->metrics.ascender / 64.0f)
+                       : roundf(fpx * 0.78f * scale);
+    float descent_phys = (face && face->size && face->size->metrics.descender < 0)
+                       ? ((float)(-face->size->metrics.descender) / 64.0f)
+                       : roundf(fpx * 0.22f * scale);
+    float half_lead    = fmaxf(0.0f, (line_h_phys - (ascent_phys + descent_phys)) * 0.5f);
+    float baseline_off = roundf(half_lead) + ascent_phys;
     bool is_axis_aligned = (fabsf(mat.b) < 1e-4f && fabsf(mat.c) < 1e-4f &&
                             fabsf(mat.a - 1.0f) < 1e-4f && fabsf(mat.d - 1.0f) < 1e-4f);
     float base_x_phys = cmd->rect.x * scale;
@@ -1243,10 +1269,9 @@ static void vk_emit_text_cmd(iui_vk_t *v, const iui_render_plan_t *plan, const i
     if (cmd->span_count > 0u && plan->spans) {
         const iui_text_span_t *spans = plan->spans + cmd->span_offset;
         float pen_x = base_x_phys;
-        float pen_y = base_y_phys + ascent_phys;
+        float pen_y = base_y_phys + baseline_off;
         float max_x = base_x_phys + cmd->rect.w * scale;
         uint32_t cursor = 0u;
-        uint16_t base_slot = iui_text_atlas_slot(cmd->monospace, cmd->font_weight);
 
         for (uint32_t si = 0u; si <= cmd->span_count; si++) {
             uint32_t gap_end = (si < cmd->span_count) ? spans[si].start : len;
@@ -1280,11 +1305,11 @@ static void vk_emit_text_cmd(iui_vk_t *v, const iui_render_plan_t *plan, const i
     }
 
     /* Plain / word-wrapped multi-line text */
-    uint16_t slot = iui_text_atlas_slot(cmd->monospace, cmd->font_weight);
+    uint16_t slot = base_slot;
     float max_w_log = cmd->rect.w > 1.0f ? cmd->rect.w : 1e6f;
     float space_w_log = iui_text_atlas_measure_run(atlas, slot, fpx, scale, " ", 1u);
 
-    float line_y = base_y_phys + ascent_phys;
+    float line_y = base_y_phys + baseline_off;
     size_t i = 0u;
     while (i < len) {
         if (txt[i] == '\n') {
@@ -1345,14 +1370,15 @@ static void vk_flatten_render_plan(iui_vk_t *v, const iui_render_plan_t *plan,
     v->op_count      = 0u;
     if (!plan) return;
 
-    /* Copy pre-tessellated vector vertices & indices once */
+    /* Copy pre-tessellated vector vertices & indices once into current frame slot */
     if (plan->vec_mesh.vtx_count > 0u && plan->vec_mesh.idx_count > 0u) {
+        uint32_t fi = v->frame_idx;
         uint32_t vc = plan->vec_mesh.vtx_count;
         uint32_t ic = plan->vec_mesh.idx_count;
         if (vc > IUI_VK_MAX_VEC_VERTS) vc = IUI_VK_MAX_VEC_VERTS;
         if (ic > IUI_VK_MAX_VEC_INDICES) ic = IUI_VK_MAX_VEC_INDICES;
-        memcpy(v->vec_vtx_map, plan->vec_mesh.verts, (size_t)vc * sizeof(iui_vec_vtx_t));
-        memcpy(v->vec_idx_map, plan->vec_mesh.indices, (size_t)ic * sizeof(uint32_t));
+        memcpy(v->vec_vtx_map[fi], plan->vec_mesh.verts, (size_t)vc * sizeof(iui_vec_vtx_t));
+        memcpy(v->vec_idx_map[fi], plan->vec_mesh.indices, (size_t)ic * sizeof(uint32_t));
         v->vec_vtx_count = vc;
         v->vec_idx_count = ic;
     }
@@ -1570,8 +1596,7 @@ static void vk_flatten_render_plan(iui_vk_t *v, const iui_render_plan_t *plan,
 
 /* ==================== Dual Kawase Blur Sub-Pass Helper ==================== */
 
-static void vk_record_kawase_blur(iui_vk_t *v, iui_vk_surf_t *s, float blur_px) {
-    VkCommandBuffer cmd = v->cmd;
+static void vk_record_kawase_blur(iui_vk_t *v, VkCommandBuffer cmd, iui_vk_surf_t *s, float blur_px) {
     float radius = iui_clampf(blur_px / 10.0f, 0.75f, 3.0f);
 
     /* 1. scene_img -> SHADER_READ_ONLY */
@@ -1703,28 +1728,37 @@ bool iui_vk_render_plan(iui_vk_t *v, iui_vk_surf_t *s, const iui_render_plan_t *
     if (!v || !v->device || !s || !plan) return false;
     if (dpi_scale < 0.5f) dpi_scale = 1.0f;
 
-    vkWaitForFences(v->device, 1u, &v->fence, VK_TRUE, UINT64_MAX);
-    vkResetFences(v->device, 1u, &v->fence);
+    uint32_t fi = v->frame_idx;
+    VkCommandBuffer cmd = v->cmds[fi];
+    VkFence fence       = v->fences[fi];
+    VkSemaphore sem_av  = v->sem_avail[fi];
+    VkSemaphore sem_dn  = v->sem_done[fi];
+
+    vkWaitForFences(v->device, 1u, &fence, VK_TRUE, UINT64_MAX);
 
     uint32_t swap_idx = 0u;
     if (!s->headless) {
         VkResult ar = vkAcquireNextImageKHR(v->device, s->swapchain, UINT64_MAX,
-                                            v->sem_avail, VK_NULL_HANDLE, &swap_idx);
+                                            sem_av, VK_NULL_HANDLE, &swap_idx);
         if (ar == VK_ERROR_OUT_OF_DATE_KHR) {
             return false;
         }
         if (ar != VK_SUCCESS && ar != VK_SUBOPTIMAL_KHR) return false;
     }
 
-    /* Flatten render plan into mapped GPU buffers & op stream */
+    vkResetFences(v->device, 1u, &fence);
+
+    /* Flatten render plan into this frame's mapped GPU buffers & op stream */
     vk_flatten_render_plan(v, plan, s->width, s->height, dpi_scale, is_dark);
 
-    vkResetCommandBuffer(v->cmd, 0u);
+    vkResetCommandBuffer(cmd, 0u);
     VkCommandBufferBeginInfo cbi = { .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO };
-    if (vkBeginCommandBuffer(v->cmd, &cbi) != VK_SUCCESS) return false;
+    if (vkBeginCommandBuffer(cmd, &cbi) != VK_SUCCESS) return false;
 
-    /* Upload dirty R8 glyph atlas rows if needed */
+    /* Upload dirty R8 glyph atlas rows if needed (sync other in-flight slot before writing shared staging buf) */
     if (v->text_atlas && (!v->atlas_inited || v->text_atlas->dirty)) {
+        uint32_t other_fi = (fi + 1u) % IUI_VK_FRAMES_IN_FLIGHT;
+        vkWaitForFences(v->device, 1u, &v->fences[other_fi], VK_TRUE, UINT64_MAX);
         int y0 = v->atlas_inited ? v->text_atlas->dirty_y0 : 0;
         int y1 = v->atlas_inited ? v->text_atlas->dirty_y1 : IUI_ATLAS_H;
         if (y0 < 0) y0 = 0;
@@ -1734,7 +1768,7 @@ bool iui_vk_render_plan(iui_vk_t *v, iui_vk_surf_t *s, const iui_render_plan_t *
         size_t bytes = (size_t)(y1 - y0) * (size_t)IUI_ATLAS_W;
         memcpy(v->atlas_stage_map + row_off, v->text_atlas->pixels + row_off, bytes);
 
-        vk_barrier_img(v->cmd, v->atlas_img,
+        vk_barrier_img(cmd, v->atlas_img,
                        v->atlas_inited ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_UNDEFINED,
                        VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                        v->atlas_inited ? VK_ACCESS_SHADER_READ_BIT : 0u, VK_ACCESS_TRANSFER_WRITE_BIT,
@@ -1748,9 +1782,9 @@ bool iui_vk_render_plan(iui_vk_t *v, iui_vk_surf_t *s, const iui_render_plan_t *
             .imageOffset = { 0, y0, 0 },
             .imageExtent = { IUI_ATLAS_W, (uint32_t)(y1 - y0), 1u },
         };
-        vkCmdCopyBufferToImage(v->cmd, v->atlas_stage_buf, v->atlas_img,
+        vkCmdCopyBufferToImage(cmd, v->atlas_stage_buf, v->atlas_img,
                                VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1u, &bic);
-        vk_barrier_img(v->cmd, v->atlas_img,
+        vk_barrier_img(cmd, v->atlas_img,
                        VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
                        VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT,
                        VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
@@ -1759,7 +1793,7 @@ bool iui_vk_render_plan(iui_vk_t *v, iui_vk_surf_t *s, const iui_render_plan_t *
         v->text_atlas->dirty_y0 = IUI_ATLAS_H;
         v->text_atlas->dirty_y1 = 0;
     } else if (!v->atlas_inited) {
-        vk_barrier_img(v->cmd, v->atlas_img, VK_IMAGE_LAYOUT_UNDEFINED,
+        vk_barrier_img(cmd, v->atlas_img, VK_IMAGE_LAYOUT_UNDEFINED,
                        VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
                        0u, VK_ACCESS_SHADER_READ_BIT,
                        VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
@@ -1785,44 +1819,44 @@ bool iui_vk_render_plan(iui_vk_t *v, iui_vk_surf_t *s, const iui_render_plan_t *
         .clearValueCount = 1u,
         .pClearValues = &cv,
     };
-    vkCmdBeginRenderPass(v->cmd, &srp, VK_SUBPASS_CONTENTS_INLINE);
-    vkCmdSetViewport(v->cmd, 0u, 1u, &vp);
-    vkCmdSetScissor(v->cmd, 0u, 1u, &sc);
+    vkCmdBeginRenderPass(cmd, &srp, VK_SUBPASS_CONTENTS_INLINE);
+    vkCmdSetViewport(cmd, 0u, 1u, &vp);
+    vkCmdSetScissor(cmd, 0u, 1u, &sc);
 
     VkDeviceSize vb_off = 0u;
     for (uint32_t i = 0u; i < v->op_count; i++) {
         const iui_vk_op_t *op = &v->ops[i];
         if (op->kind == IUI_VK_OP_BLUR) {
-            vkCmdEndRenderPass(v->cmd);
-            vk_record_kawase_blur(v, s, op->blur_px);
+            vkCmdEndRenderPass(cmd);
+            vk_record_kawase_blur(v, cmd, s, op->blur_px);
             VkRenderPassBeginInfo lrp = {
                 .sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO,
                 .renderPass = v->rp_scene_load,
                 .framebuffer = s->scene_fb,
                 .renderArea = sc,
             };
-            vkCmdBeginRenderPass(v->cmd, &lrp, VK_SUBPASS_CONTENTS_INLINE);
-            vkCmdSetViewport(v->cmd, 0u, 1u, &vp);
-            vkCmdSetScissor(v->cmd, 0u, 1u, &sc);
+            vkCmdBeginRenderPass(cmd, &lrp, VK_SUBPASS_CONTENTS_INLINE);
+            vkCmdSetViewport(cmd, 0u, 1u, &vp);
+            vkCmdSetScissor(cmd, 0u, 1u, &sc);
         } else if (op->kind == IUI_VK_OP_QUADS) {
-            vkCmdBindPipeline(v->cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, v->sdf_pipe);
-            vkCmdBindDescriptorSets(v->cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, v->sdf_pl, 0u, 1u, &s->sdf_ds, 0u, NULL);
-            vkCmdPushConstants(v->cmd, v->sdf_pl, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, v->sdf_pipe);
+            vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, v->sdf_pl, 0u, 1u, &s->sdf_ds[fi], 0u, NULL);
+            vkCmdPushConstants(cmd, v->sdf_pl, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
                                0u, sizeof(sdf_pc), &sdf_pc);
-            vkCmdDraw(v->cmd, 6u, op->count, 0u, op->first);
+            vkCmdDraw(cmd, 6u, op->count, 0u, op->first);
         } else if (op->kind == IUI_VK_OP_VECTOR) {
-            vkCmdBindPipeline(v->cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, v->vec_pipe);
-            vkCmdBindVertexBuffers(v->cmd, 0u, 1u, &v->vec_vtx_buf, &vb_off);
-            vkCmdBindIndexBuffer(v->cmd, v->vec_idx_buf, 0u, VK_INDEX_TYPE_UINT32);
-            vkCmdPushConstants(v->cmd, v->vec_pl, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, v->vec_pipe);
+            vkCmdBindVertexBuffers(cmd, 0u, 1u, &v->vec_vtx_buf[fi], &vb_off);
+            vkCmdBindIndexBuffer(cmd, v->vec_idx_buf[fi], 0u, VK_INDEX_TYPE_UINT32);
+            vkCmdPushConstants(cmd, v->vec_pl, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
                                0u, sizeof(op->vec_pc), &op->vec_pc);
-            vkCmdDrawIndexed(v->cmd, op->count, 1u, op->first, 0, 0u);
+            vkCmdDrawIndexed(cmd, op->count, 1u, op->first, 0, 0u);
         }
     }
-    vkCmdEndRenderPass(v->cmd);
+    vkCmdEndRenderPass(cmd);
 
     /* Transition linear scene -> SHADER_READ_ONLY for single Present OETF + Blue-Noise Dither pass */
-    vk_barrier_img(v->cmd, s->scene_img,
+    vk_barrier_img(cmd, s->scene_img,
                    VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
                    VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT,
                    VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
@@ -1833,18 +1867,19 @@ bool iui_vk_render_plan(iui_vk_t *v, iui_vk_surf_t *s, const iui_render_plan_t *
         .framebuffer = s->headless ? s->off_fb : s->swap_fbs[swap_idx],
         .renderArea = sc,
     };
-    vkCmdBeginRenderPass(v->cmd, &prp, VK_SUBPASS_CONTENTS_INLINE);
-    vkCmdSetViewport(v->cmd, 0u, 1u, &vp);
-    vkCmdSetScissor(v->cmd, 0u, 1u, &sc);
-    vkCmdBindPipeline(v->cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
+    vkCmdBeginRenderPass(cmd, &prp, VK_SUBPASS_CONTENTS_INLINE);
+    vkCmdSetViewport(cmd, 0u, 1u, &vp);
+    vkCmdSetScissor(cmd, 0u, 1u, &sc);
+    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
                       s->headless ? v->present_off_pipe : v->present_swap_pipe);
-    vkCmdBindDescriptorSets(v->cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, v->blur_pl, 0u, 1u, &s->blur_scene_ds, 0u, NULL);
+    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, v->blur_pl, 0u, 1u, &s->blur_scene_ds, 0u, NULL);
     iui_vk_blur_pc_t ppc = { { 1.0f / (float)s->width, 1.0f / (float)s->height }, 1.0f, 2 };
-    vkCmdPushConstants(v->cmd, v->blur_pl, VK_SHADER_STAGE_FRAGMENT_BIT, 0u, sizeof(ppc), &ppc);
-    vkCmdDraw(v->cmd, 3u, 1u, 0u, 0u);
-    vkCmdEndRenderPass(v->cmd);
+    vkCmdPushConstants(cmd, v->blur_pl, VK_SHADER_STAGE_FRAGMENT_BIT, 0u, sizeof(ppc), &ppc);
+    vkCmdDraw(cmd, 3u, 1u, 0u, 0u);
+    vkCmdEndRenderPass(cmd);
 
-    bool want_live_readback = (!s->headless && (headless_png_out || out_rgba8_or_null) && s->swap_transfer_src);
+    bool want_readback = (headless_png_out != NULL || out_rgba8_or_null != NULL);
+    bool want_live_readback = (!s->headless && want_readback && s->swap_transfer_src);
     if (want_live_readback && !s->readback_buf) {
         VkDeviceSize rsz = (VkDeviceSize)s->width * (VkDeviceSize)s->height * 4u;
         if (!vk_create_buf(v, rsz, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
@@ -1854,15 +1889,15 @@ bool iui_vk_render_plan(iui_vk_t *v, iui_vk_surf_t *s, const iui_render_plan_t *
         }
     }
 
-    if (s->headless) {
+    if (s->headless && want_readback) {
         VkBufferImageCopy bic = {
             .imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0u, 0u, 1u },
             .imageExtent = { s->width, s->height, 1u },
         };
-        vkCmdCopyImageToBuffer(v->cmd, s->off_img, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+        vkCmdCopyImageToBuffer(cmd, s->off_img, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                                s->readback_buf, 1u, &bic);
     } else if (want_live_readback) {
-        vk_barrier_img(v->cmd, s->swap_images[swap_idx],
+        vk_barrier_img(cmd, s->swap_images[swap_idx],
                        VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                        VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT,
                        VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
@@ -1870,25 +1905,26 @@ bool iui_vk_render_plan(iui_vk_t *v, iui_vk_surf_t *s, const iui_render_plan_t *
             .imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0u, 0u, 1u },
             .imageExtent = { s->width, s->height, 1u },
         };
-        vkCmdCopyImageToBuffer(v->cmd, s->swap_images[swap_idx], VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+        vkCmdCopyImageToBuffer(cmd, s->swap_images[swap_idx], VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                                s->readback_buf, 1u, &bic);
-        vk_barrier_img(v->cmd, s->swap_images[swap_idx],
+        vk_barrier_img(cmd, s->swap_images[swap_idx],
                        VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
                        VK_ACCESS_TRANSFER_READ_BIT, 0u,
                        VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT);
     }
 
-    if (vkEndCommandBuffer(v->cmd) != VK_SUCCESS) return false;
+    if (vkEndCommandBuffer(cmd) != VK_SUCCESS) return false;
+
+    v->frame_idx = (fi + 1u) % IUI_VK_FRAMES_IN_FLIGHT;
 
     if (s->headless) {
         VkSubmitInfo si = {
             .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO,
-            .commandBufferCount = 1u, .pCommandBuffers = &v->cmd,
+            .commandBufferCount = 1u, .pCommandBuffers = &cmd,
         };
-        if (vkQueueSubmit(v->queue, 1u, &si, v->fence) != VK_SUCCESS) return false;
-        vkWaitForFences(v->device, 1u, &v->fence, VK_TRUE, UINT64_MAX);
-
-        if (headless_png_out || out_rgba8_or_null) {
+        if (vkQueueSubmit(v->queue, 1u, &si, fence) != VK_SUCCESS) return false;
+        if (want_readback) {
+            vkWaitForFences(v->device, 1u, &fence, VK_TRUE, UINT64_MAX);
             void *mapped = NULL;
             VkDeviceSize rsz = (VkDeviceSize)s->width * (VkDeviceSize)s->height * 4u;
             if (vkMapMemory(v->device, s->readback_mem, 0u, rsz, 0u, &mapped) == VK_SUCCESS && mapped) {
@@ -1903,24 +1939,24 @@ bool iui_vk_render_plan(iui_vk_t *v, iui_vk_surf_t *s, const iui_render_plan_t *
     VkPipelineStageFlags wait_st = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
     VkSubmitInfo si = {
         .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO,
-        .waitSemaphoreCount = 1u, .pWaitSemaphores = &v->sem_avail, .pWaitDstStageMask = &wait_st,
-        .commandBufferCount = 1u, .pCommandBuffers = &v->cmd,
-        .signalSemaphoreCount = 1u, .pSignalSemaphores = &v->sem_done,
+        .waitSemaphoreCount = 1u, .pWaitSemaphores = &sem_av, .pWaitDstStageMask = &wait_st,
+        .commandBufferCount = 1u, .pCommandBuffers = &cmd,
+        .signalSemaphoreCount = 1u, .pSignalSemaphores = &sem_dn,
     };
-    if (vkQueueSubmit(v->queue, 1u, &si, v->fence) != VK_SUCCESS) return false;
+    if (vkQueueSubmit(v->queue, 1u, &si, fence) != VK_SUCCESS) return false;
 
     VkPresentInfoKHR pi = {
         .sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR,
-        .waitSemaphoreCount = 1u, .pWaitSemaphores = &v->sem_done,
+        .waitSemaphoreCount = 1u, .pWaitSemaphores = &sem_dn,
         .swapchainCount = 1u, .pSwapchains = &s->swapchain,
         .pImageIndices = &swap_idx,
     };
     VkResult pr = vkQueuePresentKHR(v->queue, &pi);
     bool present_ok = (pr == VK_SUCCESS || pr == VK_SUBOPTIMAL_KHR);
 
-    if (headless_png_out || out_rgba8_or_null) {
+    if (want_readback) {
         if (!want_live_readback) return false;
-        vkWaitForFences(v->device, 1u, &v->fence, VK_TRUE, UINT64_MAX);
+        vkWaitForFences(v->device, 1u, &fence, VK_TRUE, UINT64_MAX);
         void *mapped = NULL;
         VkDeviceSize rsz = (VkDeviceSize)s->width * (VkDeviceSize)s->height * 4u;
         bool cap_ok = false;

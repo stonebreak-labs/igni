@@ -762,6 +762,10 @@ static void test_live_m3_journeys(void) {
 
     /* 15. Steady-Cursor Anti-Flicker Watchdog (3 consecutive frame-hash identical) */
     {
+        /* Expire any earlier 1800ms toast timers deterministically so heavy parallel load
+           never catches a toast auto-dismiss mid-hash. */
+        proc_res_t tk = ctl3(sock, "tick", "2000", "100");
+        proc_res_free(&tk);
         char h1[64] = {0}, h2[64] = {0}, h3[64] = {0};
         proc_res_t f1 = ctl1(sock, "frame-hash");
         proc_res_t f2 = ctl1(sock, "frame-hash");
