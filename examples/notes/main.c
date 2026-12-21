@@ -213,11 +213,15 @@ static void do_save_note(iui_ctx_t *ctx, notes_state_t *s) {
     if (s->file_path && s->file_path[0]) {
         FILE *fp = fopen(s->file_path, "wb");
         if (fp) {
-            (void)fwrite(iui_str_buf_cstr(&tmp), 1u, tmp.len, fp);
-            fclose(fp);
-            char msg[128];
-            snprintf(msg, sizeof(msg), "Saved %zu bytes to %s", tmp.len, s->file_path);
-            iui_toast_push(iui_win_toasts(ctx, s->win), msg, IUI_TONE_SUCCESS, 1800u);
+            size_t nw = fwrite(iui_str_buf_cstr(&tmp), 1u, tmp.len, fp);
+            bool ok = (nw == tmp.len) && (fclose(fp) == 0);
+            if (ok) {
+                char msg[128];
+                snprintf(msg, sizeof(msg), "Saved %zu bytes to %s", tmp.len, s->file_path);
+                iui_toast_push(iui_win_toasts(ctx, s->win), msg, IUI_TONE_SUCCESS, 1800u);
+            } else {
+                iui_toast_push(iui_win_toasts(ctx, s->win), "Failed to write file", IUI_TONE_DANGER, 1800u);
+            }
         } else {
             iui_toast_push(iui_win_toasts(ctx, s->win), "Failed to write file", IUI_TONE_DANGER, 1800u);
         }

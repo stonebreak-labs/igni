@@ -167,8 +167,14 @@ static site_studio_native_res_t site_studio_compile_native(const char *src, size
         snprintf(res.diagnostics, sizeof(res.diagnostics), "Failed to open %s", c_path);
         return res;
     }
-    (void)fwrite(src, 1u, src_len, fp);
+    size_t nw = fwrite(src, 1u, src_len, fp);
     fclose(fp);
+    if (nw != src_len) {
+        (void)unlink(c_path);
+        (void)rmdir(tmp_dir);
+        snprintf(res.diagnostics, sizeof(res.diagnostics), "Short write to %s", c_path);
+        return res;
+    }
 
     /* Locate Ignite UI include root cleanly across repo / build / installed PREFIX */
     const char *inc_root = "include";

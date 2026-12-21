@@ -573,7 +573,17 @@ static void dsrc_target(void *d, struct wl_data_source *s, const char *m) { (voi
 static void dsrc_send(void *d, struct wl_data_source *s, const char *m, int32_t fd) {
     (void)s; (void)m;
     iui_wl_backend_t *be = (iui_wl_backend_t *)d;
-    if (be->copy_len > 0u) (void)write(fd, be->copy_buf, be->copy_len);
+    size_t off = 0u;
+    while (off < be->copy_len) {
+        ssize_t nw = write(fd, be->copy_buf + off, be->copy_len - off);
+        if (nw > 0) {
+            off += (size_t)nw;
+        } else if (nw < 0 && errno == EINTR) {
+            continue;
+        } else {
+            break;
+        }
+    }
     close(fd);
 }
 static void dsrc_cancel(void *d, struct wl_data_source *s) {
@@ -689,7 +699,8 @@ static void wl_wake(void *ud) {
     iui_wl_backend_t *be = (iui_wl_backend_t *)ud;
     if (be && be->wake_fd >= 0) {
         uint64_t one = 1u;
-        (void)write(be->wake_fd, &one, sizeof(one));
+        ssize_t nw = write(be->wake_fd, &one, sizeof(one));
+        (void)nw;
     }
 }
 
@@ -2878,11 +2889,13 @@ void iui_wl_backend_run(iui_wl_backend_t *be, iui_win_t primary_win) {
         }
         if (pr > 0 && be->timer_fd >= 0 && (pfds[2].revents & POLLIN)) {
             uint64_t exp = 0u;
-            (void)read(be->timer_fd, &exp, sizeof(exp));
+            ssize_t nr = read(be->timer_fd, &exp, sizeof(exp));
+            (void)nr;
         }
         if (pr > 0 && be->wake_fd >= 0 && (pfds[3].revents & POLLIN)) {
             uint64_t exp = 0u;
-            (void)read(be->wake_fd, &exp, sizeof(exp));
+            ssize_t nr = read(be->wake_fd, &exp, sizeof(exp));
+            (void)nr;
         }
 #ifndef IUI_NO_CTL
         if (pr > 0 && be->ctl_fd >= 0 && (pfds[4].revents & POLLIN)) {
