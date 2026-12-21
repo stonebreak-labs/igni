@@ -1,15 +1,17 @@
 /*
- * bin/ignite-ui-learn — Pure-C11 Failure-to-Guardrail Ledger & Proposal CLI
+ * igni learn — Pure-C11 Failure-to-Guardrail Ledger & Proposal CLI
  *
- * Ingests --json failures from ignite-ui-lint, ignite-ui-verify, and
- * ignite-ui-audit into a deduplicated JSONL ledger, then proposes concrete
+ * Ingests --json failures from `igni lint`, `igni verify`, and
+ * `igni audit` into a deduplicated JSONL ledger, then proposes concrete
  * SKILL.md guardrails and regression tests.
  *
  * Usage:
- *   ignite-ui-learn ingest <json-file|-> [--ledger <path>] [--json]
- *   ignite-ui-learn propose [--ledger <path>] [--json]
+ *   igni learn ingest <json-file|-> [--ledger <path>] [--json]
+ *   igni learn propose [--ledger <path>] [--json]
  */
 #define _POSIX_C_SOURCE 200809L
+
+#include "igni_cmds.h"
 
 #include <ctype.h>
 #include <stdbool.h>
@@ -143,7 +145,7 @@ static int parse_input_failures(const char *txt, learn_rec_t *out, int max_out) 
                 snprintf(out[n].rule, sizeof(out[n].rule), "%s", code);
                 snprintf(out[n].pattern, sizeof(out[n].pattern), "%s", detail[0] ? detail : code);
                 snprintf(out[n].fix, sizeof(out[n].fix),
-                         "Fix runtime %s violation and re-run ignite-ui-audit + ignite-ui-verify.", code);
+                         "Fix runtime %s violation and re-run igni audit + igni verify.", code);
                 out[n].occurrences = 1;
                 n++;
             }
@@ -197,7 +199,7 @@ static int parse_input_failures(const char *txt, learn_rec_t *out, int max_out) 
                     snprintf(out[n].rule, sizeof(out[n].rule), "%s", rule);
                     snprintf(out[n].pattern, sizeof(out[n].pattern), "route %s failed %s", rname, rule);
                     snprintf(out[n].fix, sizeof(out[n].fix),
-                             "Inspect route '%s' with ignite-ui-ctl and enforce atomic theme/zero-flicker invariants.",
+                             "Inspect route '%s' with igni ctl and enforce atomic theme/zero-flicker invariants.",
                              rname);
                     out[n].occurrences = 1;
                     n++;
@@ -247,29 +249,29 @@ static void suggest_skill_and_test(const char *rule,
     if (strcmp(rule, "RAW_FIXED_PX") == 0 || strcmp(rule, "RAW_PIXEL_BP") == 0) {
         *out_skill     = "skills/ignite-ui-craft/SKILL.md";
         *out_guardrail = "Express all layout dimensions in iui_rem()/iui_pct()/iui_grow() and breakpoints via iui_breakpoint() — never raw pixels > 6px.";
-        *out_test      = "Add ignite-ui-verify matrix check at 310x620 @ 20px font + ignite-ui-lint --json gate.";
+        *out_test      = "Add igni verify matrix check at 310x620 @ 20px font + igni lint --json gate.";
     } else if (strcmp(rule, "ICON_BTN_NO_A11Y") == 0 || strcmp(rule, "A11Y_LABEL_EMPTY") == 0) {
         *out_skill     = "skills/ignite-ui-components/SKILL.md";
         *out_guardrail = "Every IUI_ICON_BUTTON and interactive control MUST specify a non-empty .a11y_label.";
-        *out_test      = "Add ignite-ui-lint ICON_BTN_NO_A11Y + headless --audit-json regression check.";
+        *out_test      = "Add igni lint ICON_BTN_NO_A11Y + headless --audit-json regression check.";
     } else if (strcmp(rule, "RAW_COLOR_LIT") == 0 || strcmp(rule, "DIM_FG_MUTED") == 0 ||
                strcmp(rule, "CONTRAST_LOW") == 0 || strcmp(rule, "THEME_ROUNDTRIP_DRIFT") == 0) {
         *out_skill     = "skills/ignite-ui-craft/SKILL.md";
         *out_guardrail = "Use semantic IUI_TOK_* tokens and iui_tone_t only; never hardcode colors or fg_muted on readable text.";
-        *out_test      = "Add ignite-ui-ctl roundtrip-theme (<= 0.0001%) and dark/light --audit-json assertions.";
+        *out_test      = "Add igni ctl roundtrip-theme (<= 0.0001%) and dark/light --audit-json assertions.";
     } else if (strcmp(rule, "STEADY_CURSOR_FLICKER") == 0) {
         *out_skill     = "skills/ignite-ui-testing/SKILL.md";
-        *out_guardrail = "Assert 0 steady-cursor consecutive-frame hash changes via ignite-ui-ctl check-flicker.";
-        *out_test      = "Add ignite-ui-ctl check-flicker 5 to interactive journey suite.";
+        *out_guardrail = "Assert 0 steady-cursor consecutive-frame hash changes via igni ctl check-flicker.";
+        *out_test      = "Add igni ctl check-flicker 5 to interactive journey suite.";
     } else if (strcmp(rule, "OVERFLOW_X") == 0 || strcmp(rule, "CHILD_OVERFLOW_X") == 0 ||
                strcmp(rule, "CHILD_OVERFLOW_Y") == 0 || strcmp(rule, "TEXT_OVERFLOW") == 0 ||
                strcmp(rule, "SIBLING_OVERLAP") == 0) {
         *out_skill     = "skills/ignite-ui-craft/SKILL.md";
         *out_guardrail = "Enable .wrap = true on primary text/rows, .overflow = IUI_TEXT_ELLIPSIS on single-line cells, and .auto_gutter = true on scroll containers.";
-        *out_test      = "Add 310x620 @ 20px viewport case to ignite-ui-verify matrix.";
+        *out_test      = "Add 310x620 @ 20px viewport case to igni verify matrix.";
     } else {
         *out_skill     = "skills/ignite-ui-testing/SKILL.md";
-        *out_guardrail = "Enforce failing rule mechanically via ignite-ui-lint / ignite-ui-audit before handoff.";
+        *out_guardrail = "Enforce failing rule mechanically via igni lint / igni audit before handoff.";
         *out_test      = "Add focused regression test reproducing the captured JSON failure.";
     }
 }
@@ -277,7 +279,7 @@ static void suggest_skill_and_test(const char *rule,
 static int cmd_ingest(const char *input_path, const char *ledger_path, bool json) {
     FILE *in = (strcmp(input_path, "-") == 0) ? stdin : fopen(input_path, "rb");
     if (!in) {
-        fprintf(stderr, "ignite-ui-learn: unable to open '%s'\n", input_path);
+        fprintf(stderr, "igni learn: unable to open '%s'\n", input_path);
         return 1;
     }
     size_t len = 0u;
@@ -296,7 +298,7 @@ static int cmd_ingest(const char *input_path, const char *ledger_path, bool json
     int deduped = 0;
     FILE *out = fopen(ledger_path, "a");
     if (!out) {
-        fprintf(stderr, "ignite-ui-learn: unable to append ledger '%s'\n", ledger_path);
+        fprintf(stderr, "igni learn: unable to append ledger '%s'\n", ledger_path);
         return 1;
     }
 
@@ -325,7 +327,7 @@ static int cmd_ingest(const char *input_path, const char *ledger_path, bool json
         printf(",\"parsed\":%d,\"added\":%d,\"deduped\":%d,\"total_ledger\":%d}\n",
                parsed_n, added, deduped, ex_n);
     } else {
-        printf("ignite-ui-learn ingest: parsed=%d added=%d deduped=%d ledger=%s (total=%d)\n",
+        printf("igni learn ingest: parsed=%d added=%d deduped=%d ledger=%s (total=%d)\n",
                parsed_n, added, deduped, ledger_path, ex_n);
     }
     return 0;
@@ -384,7 +386,7 @@ static int cmd_propose(const char *ledger_path, bool json) {
     return 0;
 }
 
-int main(int argc, char **argv) {
+int igni_cmd_learn(int argc, char **argv) {
     const char *cmd         = NULL;
     const char *input_path  = NULL;
     const char *ledger_path = ".ignite-learn.jsonl";
@@ -397,8 +399,8 @@ int main(int argc, char **argv) {
             json = true;
         } else if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0) {
             printf("Usage:\n"
-                   "  ignite-ui-learn ingest <json-file|-> [--ledger <path>] [--json]\n"
-                   "  ignite-ui-learn propose [--ledger <path>] [--json]\n");
+                   "  igni learn ingest <json-file|-> [--ledger <path>] [--json]\n"
+                   "  igni learn propose [--ledger <path>] [--json]\n");
             return 0;
         } else if (!cmd) {
             cmd = argv[i];
@@ -408,12 +410,12 @@ int main(int argc, char **argv) {
     }
 
     if (!cmd) {
-        fprintf(stderr, "ignite-ui-learn: expected 'ingest' or 'propose'\n");
+        fprintf(stderr, "igni learn: expected 'ingest' or 'propose'\n");
         return 2;
     }
     if (strcmp(cmd, "ingest") == 0) {
         if (!input_path) {
-            fprintf(stderr, "ignite-ui-learn ingest: missing <json-file|->\n");
+            fprintf(stderr, "igni learn ingest: missing <json-file|->\n");
             return 2;
         }
         return cmd_ingest(input_path, ledger_path, json);
@@ -421,6 +423,6 @@ int main(int argc, char **argv) {
     if (strcmp(cmd, "propose") == 0) {
         return cmd_propose(ledger_path, json);
     }
-    fprintf(stderr, "ignite-ui-learn: unknown command '%s'\n", cmd);
+    fprintf(stderr, "igni learn: unknown command '%s'\n", cmd);
     return 2;
 }

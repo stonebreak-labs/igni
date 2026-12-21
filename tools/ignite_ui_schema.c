@@ -1,3 +1,4 @@
+#include "igni_cmds.h"
 #include <ctype.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -5,16 +6,16 @@
 #include <string.h>
 
 /*
- * bin/ignite-ui-schema — Machine-Readable v0.1.0 Queryable JSON Design System & 36-Component Catalog
+ * igni schema — Machine-Readable v0.1.0 Queryable JSON Design System & 38-Component Catalog
  *
  * Emits strict RFC 8259 JSON for AI coding agents, IDEs, and automated tooling.
  *
  * Usage:
- *   ignite-ui-schema [--compact]
- *   ignite-ui-schema --component <name|slug|macro> [--compact]
- *   ignite-ui-schema --tokens [--compact]
- *   ignite-ui-schema --cli [--compact]
- *   ignite-ui-schema --audit-rules [--compact]
+ *   igni schema [--compact|--json]
+ *   igni schema --component <name|slug|macro> [--compact]
+ *   igni schema --tokens [--compact]
+ *   igni schema --cli [--compact]
+ *   igni schema --audit-rules [--compact]
  */
 
 typedef struct {
@@ -116,19 +117,20 @@ static const char *const k_audit_rules_json =
 static const char *const k_cli_json =
     "{\n"
     "  \"version\": \"0.1.0\",\n"
+    "  \"cli\": \"igni\",\n"
     "  \"cli_flags\": [\"--size WxH\", \"--font-size N\", \"--zoom F\", \"--reduced-motion\", \"--dark\", \"--light\", \"--theme dark|light\", \"--dpi S\", \"--route HASH\", \"--headless\", \"--audit-json\", \"--dump-tree\", \"--trace-json\", \"--render-png PATH\", \"--ctl-sock PATH\"],\n"
     "  \"tool_count\": 10,\n"
     "  \"tools\": [\n"
-    "    {\"name\": \"ignite-ui-lint\", \"summary\": \"Token-aware multi-line C11 static design-system & core-isolation linter (--json)\"},\n"
-    "    {\"name\": \"ignite-ui-verify\", \"summary\": \"Parallel multi-core matrix auditor across views x viewports x fonts x themes (--wcag-200, --json)\"},\n"
-    "    {\"name\": \"ignite-ui-schema\", \"summary\": \"Queryable RFC 8259 JSON schema & 36-component catalog (--component, --tokens, --cli, --audit-rules, --compact)\"},\n"
-    "    {\"name\": \"ignite-ui-workbench\", \"summary\": \"Sub-second .so hot-reload host with inotify auto-rebuild, breakpoint/DPI toggles, Inspector & live --ctl-sock collaboration (reload, workbench-status)\"},\n"
-    "    {\"name\": \"ignite-ui-ctl\", \"summary\": \"Playwright-grade pure-C11 live driver & one-command headless runner (run, locators, hover-label, move-sweep, drag-label, wait, screenshot-node, screenshot-full, assertions, trace, PNG diff/filmstrip)\"},\n"
-    "    {\"name\": \"ignite-ui-doc\", \"summary\": \"<2ms terminal reference for docs, all 36 components & all 4 agent skills (list, show, search, skills)\"},\n"
-    "    {\"name\": \"ignite-ui-doctor\", \"summary\": \"Local toolchain diagnostics & --check-drift zero-Clay / zero-drift auditor\"},\n"
-    "    {\"name\": \"ignite-ui-init\", \"summary\": \"Pure-.c project scaffolder (--template hello|dashboard|editor)\"},\n"
-    "    {\"name\": \"ignite-ui-audit\", \"summary\": \"1-command multi-route headless audit + Dark<->Light roundtrip + anti-flicker + --explore zero-script stateful WCAG 2.2 AA UI explorer\"},\n"
-    "    {\"name\": \"ignite-ui-learn\", \"summary\": \"Failure-to-guardrail JSONL ledger (ingest, propose) generating SKILL.md & test proposals\"}\n"
+    "    {\"name\": \"igni init\", \"summary\": \"Pure-.c project scaffolder (<hello|dashboard|editor> <dir>)\"},\n"
+    "    {\"name\": \"igni lint\", \"summary\": \"Token-aware multi-line C11 static design-system & core-isolation linter (--json)\"},\n"
+    "    {\"name\": \"igni verify\", \"summary\": \"Parallel multi-core matrix auditor across views x viewports x fonts x themes (--wcag-200, --json)\"},\n"
+    "    {\"name\": \"igni audit\", \"summary\": \"1-command multi-route headless audit + Dark<->Light roundtrip + anti-flicker + --explore zero-script stateful WCAG 2.2 AA UI explorer\"},\n"
+    "    {\"name\": \"igni ctl\", \"summary\": \"Playwright-grade pure-C11 live driver & one-command headless runner (run, locators, hover-label, move-sweep, drag-label, wait, screenshot-node, screenshot-full, assertions, trace, PNG diff/filmstrip)\"},\n"
+    "    {\"name\": \"igni workbench\", \"summary\": \"Sub-second .so hot-reload host with inotify auto-rebuild, breakpoint/DPI toggles, Inspector & live --ctl-sock collaboration (reload, workbench-status)\"},\n"
+    "    {\"name\": \"igni doc\", \"summary\": \"<2ms terminal reference for docs, all 38 components & all 4 agent skills (list, show, search, skills)\"},\n"
+    "    {\"name\": \"igni schema\", \"summary\": \"Queryable RFC 8259 JSON schema & 38-component catalog (--component, --tokens, --cli, --audit-rules, --compact)\"},\n"
+    "    {\"name\": \"igni doctor\", \"summary\": \"Local toolchain diagnostics & --check-drift zero-Clay / zero-drift auditor\"},\n"
+    "    {\"name\": \"igni learn\", \"summary\": \"Failure-to-guardrail JSONL ledger (ingest, propose) generating SKILL.md & test proposals\"}\n"
     "  ]\n"
     "}\n";
 
@@ -215,8 +217,9 @@ static const char *const k_full_tail =
     "    {\"code\": \"HEADING_ORDER\", \"category\": \"wcag\", \"description\": \"Empty heading text or dramatic heading level skip (WCAG 1.3.1 / 2.4.6)\"},\n"
     "    {\"code\": \"DUPLICATE_LABEL\", \"category\": \"wcag\", \"description\": \"Duplicate identical interactive sibling label in same container without disambiguation (WCAG 2.4.6)\"}\n"
     "  ],\n"
+    "  \"cli\": \"igni\",\n"
     "  \"cli_flags\": [\"--size WxH\", \"--font-size N\", \"--zoom F\", \"--reduced-motion\", \"--dark\", \"--light\", \"--theme dark|light\", \"--dpi S\", \"--route HASH\", \"--headless\", \"--audit-json\", \"--dump-tree\", \"--trace-json\", \"--render-png PATH\", \"--ctl-sock PATH\"],\n"
-    "  \"tools\": [\"ignite-ui-lint\", \"ignite-ui-verify\", \"ignite-ui-schema\", \"ignite-ui-workbench\", \"ignite-ui-ctl\", \"ignite-ui-doc\", \"ignite-ui-doctor\", \"ignite-ui-init\", \"ignite-ui-audit\", \"ignite-ui-learn\"]\n"
+    "  \"tools\": [\"igni init\", \"igni lint\", \"igni verify\", \"igni audit\", \"igni ctl\", \"igni workbench\", \"igni doc\", \"igni schema\", \"igni doctor\", \"igni learn\"]\n"
     "}\n";
 
 static bool str_icontains(const char *hay, const char *needle) {
@@ -266,7 +269,7 @@ static void emit_comp_item(const schema_comp_t *c, bool comma, bool compact) {
     emit_text(buf, compact);
 }
 
-int main(int argc, char **argv) {
+int igni_cmd_schema(int argc, char **argv) {
     bool compact = false;
     bool only_tokens = false;
     bool only_cli = false;
@@ -276,6 +279,8 @@ int main(int argc, char **argv) {
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--compact") == 0) {
             compact = true;
+        } else if (strcmp(argv[i], "--json") == 0) {
+            /* Default output is already strict RFC 8259 JSON */
         } else if (strcmp(argv[i], "--tokens") == 0) {
             only_tokens = true;
         } else if (strcmp(argv[i], "--cli") == 0) {
@@ -285,9 +290,8 @@ int main(int argc, char **argv) {
         } else if (strcmp(argv[i], "--component") == 0 && i + 1 < argc) {
             comp_q = argv[++i];
         } else if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0) {
-            fprintf(stderr,
-                    "Usage: ignite-ui-schema [--compact] [--tokens|--cli|--audit-rules|--component <name>]\n"
-                    "Prints the Ignite UI v0.1.0 machine-readable JSON catalog to stdout.\n");
+            printf("Usage: igni schema [--compact|--json] [--tokens|--cli|--audit-rules|--component <name>]\n"
+                   "Prints the Ignite UI v0.1.0 machine-readable JSON catalog to stdout.\n");
             return 0;
         }
     }

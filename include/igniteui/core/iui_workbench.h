@@ -12,7 +12,7 @@ extern "C" {
  * Ignite UI v1.0 — Sub-Second .so Hot-Reload Workbench Module ABI (Pure ISO C11)
  *
  * Modules export `iui_workbench_entry(void)` returning a static descriptor.
- * When the .so is recompiled, `ignite-ui-workbench` disposes the module's owned
+ * When the .so is recompiled, `igni workbench` disposes the module's owned
  * reactive scope, reloads the .so, preserves `state` intact when `state_size`
  * matches, calls `on_reload`, and remounts cleanly.
  */

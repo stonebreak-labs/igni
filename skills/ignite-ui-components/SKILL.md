@@ -3,7 +3,7 @@ name: ignite-ui-components
 description: >-
   Composition playbook for all 37 retained Ignite UI v0.1.0 components, signal
   bindings, scope ownership safety, custom GPU shaders, and WCAG/keyboard contracts.
-  Backed directly by ignite-ui-doc and ignite-ui-schema.
+  Backed directly by igni doc and igni schema.
 ---
 
 # Ignite UI Component Composition Skill (`v0.1.0`)
@@ -12,9 +12,9 @@ Ignite UI ships **37 retained pure-C11 components** backed by contiguous SoA poo
 
 Query live options, snippets, and contracts anytime from the terminal:
 ```bash
-./bin/ignite-ui-doc list --json
-./bin/ignite-ui-doc show buttons
-./bin/ignite-ui-schema --component buttons
+./bin/igni doc list --json
+./bin/igni doc show buttons
+./bin/igni schema --component buttons
 ```
 
 ---
@@ -60,5 +60,5 @@ IUI_SWITCH(tab.sig) {
 - **Buttons / Icon Buttons:** Visible label or `.a11y_label`, `>= 24×24 px`, `Enter`/`Space` activation.
 - **Inputs / Editors:** Suppress single-key global mnemonics while focused; keep `Esc`, `Tab`, `Ctrl+K`, and editing chords working cleanly.
 - **Tables / Trees / Lists:** Wrap wide tables inside horizontal `IUI_SCROLL` on narrow viewports (`IUI_BP_XS`) so cells never clip or trigger `CHILD_OVERFLOW_X`.
-- **Modals / Drawers / Popovers:** Always bind `.open` to a `bool` signal, allow `Esc` dismissal, and verify zero `FOCUS_OUT_OF_VIEW` issues via `ignite-ui-audit`.
+- **Modals / Drawers / Popovers:** Always bind `.open` to a `bool` signal, allow `Esc` dismissal, and verify zero `FOCUS_OUT_OF_VIEW` issues via `igni audit`.
 - **Shader Canvas (`IUI_SHADER_CANVAS`):** Mark ambient backdrops `.decorative = true` (`IUI_PE_NONE` + hidden from screen readers) and calibrate alpha so foreground text stays `>= 4.5:1` in all Dark & Light presets. Interactive canvases with `.on_click` automatically expose `IUI_A11Y_ROLE_BUTTON`, focus ring, and `Enter`/`Space` activation. Always gate `.on_frame` with `.animate_sig` (`false` when paused -> `0%` idle CPU) and rely on `iui_ctx_has_active_frame_cbs()` for automatic `prefers-reduced-motion` pausing.

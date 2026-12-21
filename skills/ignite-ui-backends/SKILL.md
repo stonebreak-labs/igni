@@ -62,4 +62,4 @@ description: >-
   1. Implement `iui_backend_vtable_t` and `iui_app_run(const iui_app_desc_t *, int, char **)`.
   2. Feed OS events to `iui_input_pointer_*`, `iui_input_wheel`, `iui_input_key`, `iui_input_text`, `iui_input_ime_preedit`, and `iui_win_resize`.
   3. Port the 3 tiny shader pairs (`ui_sdf`, `ui_vector`, `ui_blur`) preserving exact CIE $L^*$ glyph math, `erf` shadows, and rounded-rect AA clipping.
-  4. Verify `0.0000%` Dark↔Light roundtrip pixel-diff and `0` steady-cursor flicker via `ignite-ui-audit`.
+  4. Verify `0.0000%` Dark↔Light roundtrip pixel-diff and `0` steady-cursor flicker via `igni audit`.

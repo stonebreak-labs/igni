@@ -1,5 +1,5 @@
 /*
- * ignite-ui-verify — Standalone Pure-C11 Warm-Worker Parallel Matrix Auditor for libigniteui.
+ * igni verify — Standalone Pure-C11 Warm-Worker Parallel Matrix Auditor for libigniteui.
  *
  * Fans out view x viewport x font-size x theme audit cases across a persistent pool of
  * warm headless `--ctl-sock` workers with AF_UNIX sliding-window command pipelining
@@ -8,7 +8,7 @@
  * binaries that do not expose `--ctl-sock`. Zero Python, PR_SET_PDEATHSIG cleanup.
  *
  * Usage:
- *   ignite-ui-verify --bin ./bin/my-app \
+ *   igni verify --bin ./bin/my-app \
  *     --view "home:" --view "docs:--route #/docs" ... \
  *     --viewports 310x620,760x620 \
  *     --fonts 12,16,20 \
@@ -16,6 +16,8 @@
  *     [--wcag-200] [--out-dir /tmp/pngs] [--jobs N] [--one-shot] [--quiet] [--json]
  */
 #define _POSIX_C_SOURCE 200809L
+
+#include "igni_cmds.h"
 
 #include <ctype.h>
 #include <errno.h>
@@ -846,7 +848,11 @@ static void build_work_groups(int nviews, int max_jobs) {
 
 /* ==================== CLI Entrypoint ==================== */
 
-int main(int argc, char **argv) {
+int igni_cmd_verify(int argc, char **argv) {
+    g_force_oneshot = false;
+    g_ncases = 0;
+    g_ngroups = 0;
+    g_next_group = 0;
     const char *bin_path = NULL;
     const char *vp_csv = "310x620,450x540,760x620,1280x900";
     const char *font_csv = "12,16,20";
@@ -902,7 +908,7 @@ int main(int argc, char **argv) {
         } else if (strcmp(argv[i], "--wcag-200") == 0) {
             wcag_200 = true;
         } else if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0) {
-            printf("Usage: ignite-ui-verify --bin <app> --view \"name:args\" ... "
+            printf("Usage: igni verify --bin <app> --view \"name:args\" ... "
                    "[--viewports ...] [--fonts ...] [--themes ...] [--wcag-200] "
                    "[--out-dir dir] [--jobs N] [--one-shot] [--json]\n");
             return 0;
@@ -910,7 +916,7 @@ int main(int argc, char **argv) {
     }
 
     if (!bin_path || nviews == 0) {
-        fprintf(stderr, "ignite-ui-verify: --bin and at least one --view are required\n");
+        fprintf(stderr, "igni verify: --bin and at least one --view are required\n");
         return 2;
     }
 
@@ -1014,7 +1020,7 @@ int main(int argc, char **argv) {
         }
         printf("]}\n");
     } else if (!quiet || failed > 0) {
-        printf("ignite-ui-verify: %s (%d/%d matrix cases passed, failures=%d, %.0f ms)\n",
+        printf("igni verify: %s (%d/%d matrix cases passed, failures=%d, %.0f ms)\n",
                failed == 0 ? "PASS" : "FAIL", passed, g_ncases, failed, elapsed_ms);
     }
     return failed == 0 ? 0 : 1;

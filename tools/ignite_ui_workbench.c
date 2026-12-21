@@ -1,4 +1,5 @@
 #define _GNU_SOURCE
+#include "igni_cmds.h"
 #include <igniteui/igniteui.h>
 #include <igniteui/core/iui_workbench.h>
 #include <igniteui/backends/wayland/iui_wayland.h>
@@ -18,16 +19,16 @@
 #include <unistd.h>
 
 /*
- * bin/ignite-ui-workbench — Ignite UI v0.1.0 Sub-Second .so Hot-Reload Host
+ * igni workbench — Ignite UI v0.1.0 Sub-Second .so Hot-Reload Host
  *
  * Zero-idle OS poll() inotify file & directory watcher (0% idle CPU, 0 polling timers!).
  *
  * Usage:
- *   ignite-ui-workbench --module build/demo_mod.so
- *                       [--watch <file_or_dir> ... --build-cmd "make build/demo_mod.so"]
- *                       [--ctl-sock /tmp/wb.sock] [--headless]
- *                       [--size WxH] [--font-size N] [--dark|--light]
- *                       [--audit-json] [--dump-tree] [--trace-json] [--render-png PATH]
+ *   igni workbench --module build/demo_mod.so
+ *                  [--watch <file_or_dir> ... --build-cmd "make build/demo_mod.so"]
+ *                  [--ctl-sock /tmp/wb.sock] [--headless]
+ *                  [--size WxH] [--font-size N] [--dark|--light]
+ *                  [--audit-json] [--dump-tree] [--trace-json] [--render-png PATH]
  */
 
 #define WB_MAX_WATCHES 32u
@@ -716,7 +717,7 @@ static bool wb_tick(iui_ctx_t *ctx, float dt_sec, void *ud) {
     return false;
 }
 
-int main(int argc, char **argv) {
+int igni_cmd_workbench(int argc, char **argv) {
     wb_host_t wb;
     memset(&wb, 0, sizeof(wb));
     wb.inotify_fd = -1;
@@ -740,18 +741,18 @@ int main(int argc, char **argv) {
         } else if (strcmp(argv[i], "--live") == 0) {
             live_shorthand = true;
         } else if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0) {
-            printf("Usage: ignite-ui-workbench --module <path.so> [--watch <file_or_dir> ... --build-cmd \"<cmd>\"]\n"
+            printf("Usage: igni workbench --module <path.so> [--watch <file_or_dir> ... --build-cmd \"<cmd>\"]\n"
                    "       [--ctl-sock PATH | --live] [--headless] [--size WxH] [--font-size N] [--dark|--light]\n"
-                   "\nLive collaboration commands over --ctl-sock (via ignite-ui-ctl):\n"
+                   "\nLive collaboration commands over --ctl-sock (via `igni ctl`):\n"
                    "  workbench-status   Report loaded .so module, watch count, idle timers, reload count & errors\n"
                    "  reload             Rebuild (if --build-cmd set) and hot-reload .so in-place\n"
                    "  route [hash]       Read or navigate route inside hot-reloaded module\n"
-                   "  + all standard ignite-ui-ctl discovery, input, visual & assertion commands\n");
+                   "  + all standard `igni ctl` discovery, input, visual & assertion commands\n");
             return 0;
         }
     }
     if (!wb.so_path[0]) {
-        fprintf(stderr, "ignite-ui-workbench: --module <path.so> is required\n");
+        fprintf(stderr, "igni workbench: --module <path.so> is required\n");
         return 2;
     }
     if (live_shorthand && !wb.ctl_sock[0] && eff_argc + 2 < 128) {
@@ -761,7 +762,7 @@ int main(int argc, char **argv) {
     }
     extra_argv[eff_argc] = NULL;
     if (wb.ctl_sock[0]) {
-        fprintf(stderr, "[ignite-ui-workbench] live ctl socket: %s (module: %s)\n",
+        fprintf(stderr, "[igni workbench] live ctl socket: %s (module: %s)\n",
                 wb.ctl_sock, wb.so_path);
     }
 

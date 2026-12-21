@@ -269,7 +269,7 @@ static const site_comp_page_t g_comp_pages[SITE_COMP_COUNT] = {
             "    .copy_button = true, .show_copy_toast = true,\n"
             "});\n"
             "IUI_SHELL_CMD(&(iui_shell_cmd_t){\n"
-            "    .cmd = \"ignite-ui-verify --bin ./app --view default:\",\n"
+            "    .cmd = \"igni verify --bin ./app --view default:\",\n"
             "    .desc = \"Run parallel viewport & WCAG verification matrix.\",\n"
             "});",
         .kb_contract  = "Arrows, Ctrl+Left/Right word jump, Shift+Arrows selection, Home/End, Ctrl+A/C/X/V, Ctrl+Z/Y undo/redo, double-click word & triple-click line select. Single-key app shortcuts auto-suppress while focused.",

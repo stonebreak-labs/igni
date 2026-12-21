@@ -1,8 +1,8 @@
 /*
  * tools/iui_minipng.h — Self-contained Pure ISO C11 PNG RGBA8 Reader & Writer
  *
- * Used by static musl CLI builds (-DIUI_MINIPNG) so ignite-ui-audit and
- * ignite-ui-ctl ship as 100% static single-file executables with 0 .so deps.
+ * Used by static musl CLI builds (-DIUI_MINIPNG) so `bin/musl/igni` (audit & ctl)
+ * ships as a 100% static single-file executable with 0 .so deps.
  * Supports full RFC 1950/1951 DEFLATE inflate (stored, fixed & dynamic Huffman),
  * all 5 PNG scanline filters, 8/16-bit Gray/GrayA/RGB/RGBA/Palette+tRNS.
  */

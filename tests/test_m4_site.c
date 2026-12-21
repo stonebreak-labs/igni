@@ -91,7 +91,8 @@ static proc_res_t ctl_va(const char *sock, const char *c1, const char *c2,
                          const char *c3, const char *c4, const char *c5) {
     char *argv[12];
     int n = 0;
-    argv[n++] = "./bin/ignite-ui-ctl";
+    argv[n++] = "./bin/igni";
+    argv[n++] = "ctl";
     argv[n++] = "--sock";
     argv[n++] = (char *)sock;
     if (c1) argv[n++] = (char *)c1;
@@ -354,9 +355,9 @@ static uint32_t count_substr(const char *hay, const char *needle) {
 }
 
 static void test_schema_catalog(void) {
-    char *argv[] = { "./bin/ignite-ui-schema", NULL };
+    char *argv[] = { "./bin/igni", "schema", NULL };
     proc_res_t sr = run_exec_capture(argv);
-    CHECK(sr.rc == 0 && sr.out && sr.len > 1000u, "bin/ignite-ui-schema exits 0 and emits JSON catalog");
+    CHECK(sr.rc == 0 && sr.out && sr.len > 1000u, "bin/igni schema exits 0 and emits JSON catalog");
     if (sr.out) {
         const char *p = sr.out;
         bool valid = json_parse_val(&p, 0);
@@ -519,7 +520,7 @@ static void test_m4_live_journey(void) {
     CHECK(r.rc == 0, "capture Dark2 PNG"); proc_res_free(&r);
 
     {
-        char *diff_argv[] = { "./bin/ignite-ui-ctl", "diff", (char *)png_dark1, (char *)png_dark2, "--max-pct", "0.0001", NULL };
+        char *diff_argv[] = { "./bin/igni", "ctl", "diff", (char *)png_dark1, (char *)png_dark2, "--max-pct", "0.0001", NULL };
         r = run_exec_capture(diff_argv);
         CHECK(r.rc == 0 && r.out && strstr(r.out, "\"changed_pixels\":0"),
               "Dark->Light->Dark roundtrip pixel-diff = 0.0000% (0 drifted px)");
@@ -544,7 +545,7 @@ static void test_m4_live_journey(void) {
     r = ctl_va(sock, "hover", "10", "10", NULL, NULL); proc_res_free(&r);
     r = ctl_va(sock, "screenshot", png_dark2, NULL, NULL, NULL); proc_res_free(&r);
     {
-        char *diff_argv[] = { "./bin/ignite-ui-ctl", "diff", (char *)png_dark1, (char *)png_dark2, "--max-pct", "0.0001", NULL };
+        char *diff_argv[] = { "./bin/igni", "ctl", "diff", (char *)png_dark1, (char *)png_dark2, "--max-pct", "0.0001", NULL };
         r = run_exec_capture(diff_argv);
         CHECK(r.rc == 0 && r.out && strstr(r.out, "\"changed_pixels\":0"),
               "4-Preset Picker roundtrip (StonebreakDark->Indigo->StonebreakLight->Paper->StonebreakDark) = 0.0000% drift");
@@ -947,7 +948,7 @@ static void test_m4_all_21_routes_fuzz(void) {
 
 static void test_m4_verify_and_lint(void) {
     char *v_argv[] = {
-        "./bin/ignite-ui-verify",
+        "./bin/igni", "verify",
         "--bin", "./bin/ignite-ui-site",
         "--view", "home:",
         "--view", "manifesto:--route #/manifesto",
@@ -986,7 +987,7 @@ static void test_m4_verify_and_lint(void) {
 
     /* Also audit ignite-m2-showcase, ignite-ui-sysmon & ignite-ui-notes across full 36-case matrices */
     char *m2_argv[] = {
-        "./bin/ignite-ui-verify",
+        "./bin/igni", "verify",
         "--bin", "./bin/ignite-m2-showcase",
         "--view", "m2:",
         "--viewports", "310x620,450x540,720x900,1040x700,1280x760,1440x900",
@@ -1001,7 +1002,7 @@ static void test_m4_verify_and_lint(void) {
     proc_res_free(&m2r);
 
     char *sys_argv[] = {
-        "./bin/ignite-ui-verify",
+        "./bin/igni", "verify",
         "--bin", "./bin/ignite-ui-sysmon",
         "--view", "sysmon:",
         "--viewports", "310x620,450x540,720x900,1040x700,1280x760,1440x900",
@@ -1016,7 +1017,7 @@ static void test_m4_verify_and_lint(void) {
     proc_res_free(&sysr);
 
     char *sys_aud_argv[] = {
-        "./bin/ignite-ui-audit",
+        "./bin/igni", "audit",
         "--bin", "./bin/ignite-ui-sysmon",
         "--size", "1100x720",
         "--json",
@@ -1031,7 +1032,7 @@ static void test_m4_verify_and_lint(void) {
     proc_res_free(&sysa);
 
     char *notes_argv[] = {
-        "./bin/ignite-ui-verify",
+        "./bin/igni", "verify",
         "--bin", "./bin/ignite-ui-notes",
         "--view", "notes:",
         "--viewports", "310x620,450x540,720x900,1040x700,1280x760,1440x900",
@@ -1046,7 +1047,7 @@ static void test_m4_verify_and_lint(void) {
     proc_res_free(&notesr);
 
     char *notes_aud_argv[] = {
-        "./bin/ignite-ui-audit",
+        "./bin/igni", "audit",
         "--bin", "./bin/ignite-ui-notes",
         "--size", "1100x720",
         "--json",
@@ -1061,7 +1062,7 @@ static void test_m4_verify_and_lint(void) {
     proc_res_free(&notesa);
 
     char *l_argv[] = {
-        "./bin/ignite-ui-lint",
+        "./bin/igni", "lint",
         "include/igniteui/core/iui_types.h",
         "include/igniteui/core/iui_theme.h",
         "include/igniteui/core/iui_scene.h",
@@ -1103,7 +1104,7 @@ static void test_m11e_live_zoom_and_ctl_journeys(void) {
     /* 1. #/home: boot at 15px, live click Aa (125% -> 150%), assert 0 audit issues at each step */
     {
         char *argv[] = {
-            "./bin/ignite-ui-ctl", "run",
+            "./bin/igni", "ctl", "run",
             "--bin", "./bin/ignite-ui-site",
             "--size", "1280x800", "--font-px", "15", "--route", "#/home",
             "--cmd",
@@ -1125,7 +1126,7 @@ static void test_m11e_live_zoom_and_ctl_journeys(void) {
     /* 2. #/components: boot at 15px, live click Aa (125% -> 150%), assert 0 audit issues */
     {
         char *argv[] = {
-            "./bin/ignite-ui-ctl", "run",
+            "./bin/igni", "ctl", "run",
             "--bin", "./bin/ignite-ui-site",
             "--size", "1280x800", "--font-px", "15", "--route", "#/components",
             "--cmd",
@@ -1146,7 +1147,7 @@ static void test_m11e_live_zoom_and_ctl_journeys(void) {
     /* 3. #/studio: live preview frame (Tablet/Narrow/Full) + 150%/200% zoom stay 0 audit issues */
     {
         char *argv[] = {
-            "./bin/ignite-ui-ctl", "run",
+            "./bin/igni", "ctl", "run",
             "--bin", "./bin/ignite-ui-site",
             "--size", "1280x800", "--font-px", "15", "--route", "#/studio",
             "--cmd",
@@ -1169,7 +1170,7 @@ static void test_m11e_live_zoom_and_ctl_journeys(void) {
     /* 4. ignite-ui-notes: search matches note body text + ctl --exact assertions */
     {
         char *argv[] = {
-            "./bin/ignite-ui-ctl", "run",
+            "./bin/igni", "ctl", "run",
             "--bin", "./bin/ignite-ui-notes",
             "--size", "1100x720",
             "--cmd",
@@ -1195,7 +1196,7 @@ static void test_keyboard_wcag_live_journeys(void) {
     /* 1. Home: Theme Picker Popover keyboard focus + Escape restore + Tab auto-scroll (0 FOCUS_OUT_OF_VIEW) */
     {
         char *argv[] = {
-            "./bin/ignite-ui-ctl", "run",
+            "./bin/igni", "ctl", "run",
             "--bin", "./bin/ignite-ui-site",
             "--size", "1280x760",
             "--cmd",
@@ -1222,7 +1223,7 @@ static void test_keyboard_wcag_live_journeys(void) {
     /* 2. Overlays: Side Drawer 1280px + Stacked Modal/Palette single-Esc + Mobile Modal 360px live resize */
     {
         char *argv[] = {
-            "./bin/ignite-ui-ctl", "run",
+            "./bin/igni", "ctl", "run",
             "--bin", "./bin/ignite-ui-site",
             "--size", "1280x760", "--route", "#/components/overlays-nav",
             "--cmd",
@@ -1245,7 +1246,7 @@ static void test_keyboard_wcag_live_journeys(void) {
     /* 3. Studio: Code Editor Escape exits to next control + 0 audit issues */
     {
         char *argv[] = {
-            "./bin/ignite-ui-ctl", "run",
+            "./bin/igni", "ctl", "run",
             "--bin", "./bin/ignite-ui-site",
             "--size", "1280x760", "--route", "#/studio",
             "--cmd",
@@ -1264,7 +1265,7 @@ static void test_keyboard_wcag_live_journeys(void) {
     /* 4. ignite-ui-notes: sidebar note list keyboard Down/Up/Enter navigation */
     {
         char *argv[] = {
-            "./bin/ignite-ui-ctl", "run",
+            "./bin/igni", "ctl", "run",
             "--bin", "./bin/ignite-ui-notes",
             "--size", "1100x720",
             "--cmd",
@@ -1284,7 +1285,7 @@ static void test_keyboard_wcag_live_journeys(void) {
     /* 5. ignite-ui-sysmon: table row keyboard Enter inspects process + synthesized focus label */
     {
         char *argv[] = {
-            "./bin/ignite-ui-ctl", "run",
+            "./bin/igni", "ctl", "run",
             "--bin", "./bin/ignite-ui-sysmon",
             "--size", "1280x760",
             "--cmd",
@@ -1305,7 +1306,7 @@ static void test_keyboard_wcag_live_journeys(void) {
     /* 6. Overlays: Mouse-click Open Popover -> Tab -> Shift+Tab -> Tab-out -> Escape restore */
     {
         char *argv[] = {
-            "./bin/ignite-ui-ctl", "run",
+            "./bin/igni", "ctl", "run",
             "--bin", "./bin/ignite-ui-site",
             "--size", "1280x760", "--route", "#/components/overlays-nav",
             "--cmd",
@@ -1332,7 +1333,7 @@ static void test_keyboard_wcag_live_journeys(void) {
     /* 7. Home: Clicking mid-page non-focusable heading anchors Tab into that section (not top-left nav!) */
     {
         char *argv[] = {
-            "./bin/ignite-ui-ctl", "run",
+            "./bin/igni", "ctl", "run",
             "--bin", "./bin/ignite-ui-site",
             "--size", "1280x760",
             "--cmd",
@@ -1355,8 +1356,8 @@ static void test_keyboard_wcag_live_journeys(void) {
     /* 8. Workbench: Roving tabindex crosses toolbar in 4 steps & clicking app preview anchors Tab in app */
     {
         char *argv[] = {
-            "./bin/ignite-ui-ctl", "run",
-            "--bin", "./bin/ignite-ui-workbench",
+            "./bin/igni", "ctl", "run",
+            "--bin", "./bin/igni", "--subcmd", "workbench",
             "--size", "1280x760",
             "--cmd",
             "key Tab; focus; key Tab; focus; key Tab; focus; key Tab; focus; key Tab; focus; "
@@ -1382,7 +1383,7 @@ static void test_keyboard_wcag_live_journeys(void) {
 static void test_examples_showcase_journeys(void) {
     /* Interactive E2E across Home teaser -> Hardware Topology (live re-routing) -> Music Player (CD wheel, play, drawers) */
     char *argv[] = {
-        "./bin/ignite-ui-ctl", "run",
+        "./bin/igni", "ctl", "run",
         "--bin", "./bin/ignite-ui-site",
         "--size", "1280x820",
         "--cmd",
@@ -1476,7 +1477,7 @@ static void test_responsive_topbar_and_hamburger_nav(void) {
     /* 1. Wide desktop (1280x820): single-row topbar < 68px + inline nav tabs visible */
     {
         char *argv[] = {
-            "./bin/ignite-ui-ctl", "run",
+            "./bin/igni", "ctl", "run",
             "--bin", "./bin/ignite-ui-site",
             "--size", "1280x820",
             "--cmd", "tree; assert-visible \"Examples\"; assert-visible \"Studio\"; assert-audit",
@@ -1494,7 +1495,7 @@ static void test_responsive_topbar_and_hamburger_nav(void) {
     /* 2a. Half-screen tiled (999x1077 = 66.6rem >= 62rem): single-row topbar < 68px with ALL 7 inline tabs visible! */
     {
         char *argv[] = {
-            "./bin/ignite-ui-ctl", "run",
+            "./bin/igni", "ctl", "run",
             "--bin", "./bin/ignite-ui-site",
             "--size", "999x1077",
             "--cmd", "tree; assert-visible \"Home\"; assert-visible \"Examples\"; assert-visible \"Studio\"; assert-audit",
@@ -1512,7 +1513,7 @@ static void test_responsive_topbar_and_hamburger_nav(void) {
     /* 2b. Tablet (< 62rem, 820x900): single-row topbar < 68px, Hamburger opens, keyboard navigates to Examples, closes & returns focus */
     {
         char *argv[] = {
-            "./bin/ignite-ui-ctl", "run",
+            "./bin/igni", "ctl", "run",
             "--bin", "./bin/ignite-ui-site",
             "--size", "820x900",
             "--cmd",
@@ -1537,7 +1538,7 @@ static void test_responsive_topbar_and_hamburger_nav(void) {
     /* 3. Narrow mobile tile (310x620): single-row topbar < 68px, Hamburger opens, Escape closes & returns focus */
     {
         char *argv[] = {
-            "./bin/ignite-ui-ctl", "run",
+            "./bin/igni", "ctl", "run",
             "--bin", "./bin/ignite-ui-site",
             "--size", "310x620",
             "--cmd",
@@ -1559,8 +1560,8 @@ static void test_responsive_topbar_and_hamburger_nav(void) {
     /* 4. Live Workbench XS / SM / Full breakpoint scoping collapses/expands hosted flagship nav live! */
     {
         char *argv[] = {
-            "./bin/ignite-ui-ctl", "run",
-            "--bin", "./bin/ignite-ui-workbench",
+            "./bin/igni", "ctl", "run",
+            "--bin", "./bin/igni", "--subcmd", "workbench",
             "--size", "1280x820",
             "--cmd",
             "assert-visible \"Examples\"; "
@@ -1584,7 +1585,7 @@ static void test_studio_tall_unclicked_and_topology_responsive(void) {
     /* 1. #/studio at 1280x960 WITHOUT clicking editor: line 25+ must be visible immediately in tree! */
     {
         char *argv[] = {
-            "./bin/ignite-ui-ctl", "run",
+            "./bin/igni", "ctl", "run",
             "--bin", "./bin/ignite-ui-site",
             "--size", "1280x960",
             "--route", "#/studio",
@@ -1605,7 +1606,7 @@ static void test_studio_tall_unclicked_and_topology_responsive(void) {
     /* 2. #/examples/topology at 999x900 (Medium half-screen tiled): keeps 4-col connected graph + Inspector drawer + click-to-inspect! */
     {
         char *argv[] = {
-            "./bin/ignite-ui-ctl", "run",
+            "./bin/igni", "ctl", "run",
             "--bin", "./bin/ignite-ui-site",
             "--size", "999x900",
             "--route", "#/examples/topology",
@@ -1635,7 +1636,7 @@ static void test_studio_tall_unclicked_and_topology_responsive(void) {
     /* 3. #/examples/topology at 640x820 (Tablet), 360x720 (Mobile), and 1280x420 (Short height threshold): NO stray Bezier legend + click-to-inspect! */
     {
         char *argv[] = {
-            "./bin/ignite-ui-ctl", "run",
+            "./bin/igni", "ctl", "run",
             "--bin", "./bin/ignite-ui-site",
             "--size", "640x820",
             "--route", "#/examples/topology",
@@ -1653,7 +1654,7 @@ static void test_studio_tall_unclicked_and_topology_responsive(void) {
     }
     {
         char *argv[] = {
-            "./bin/ignite-ui-ctl", "run",
+            "./bin/igni", "ctl", "run",
             "--bin", "./bin/ignite-ui-site",
             "--size", "360x720",
             "--route", "#/examples/topology",
@@ -1671,7 +1672,7 @@ static void test_studio_tall_unclicked_and_topology_responsive(void) {
     }
     {
         char *argv[] = {
-            "./bin/ignite-ui-ctl", "run",
+            "./bin/igni", "ctl", "run",
             "--bin", "./bin/ignite-ui-site",
             "--size", "1280x420",
             "--route", "#/examples/topology",
@@ -1691,7 +1692,7 @@ static void test_round4_ux_regressions(void) {
     /* 1. Narrow-to-wide (360x720 -> 1280x820) live resize recovery on Components, Docs, Studio, Topology */
     {
         char *argv[] = {
-            "./bin/ignite-ui-ctl", "run",
+            "./bin/igni", "ctl", "run",
             "--bin", "./bin/ignite-ui-site",
             "--size", "360x720",
             "--route", "#/components",
@@ -1721,7 +1722,7 @@ static void test_round4_ux_regressions(void) {
     /* 2. ignite-ui-notes at 360x720: full usable editor width (>= 240px) + collapsible Notes drawer */
     {
         char *argv[] = {
-            "./bin/ignite-ui-ctl", "run",
+            "./bin/igni", "ctl", "run",
             "--bin", "./bin/ignite-ui-notes",
             "--size", "360x720",
             "--cmd",
@@ -1742,7 +1743,7 @@ static void test_round4_ux_regressions(void) {
     /* 3. Music Player at 310x620 AND 1280x820 @ 30px (200% WCAG zoom): zero dock/transport overlap + EQ drawer */
     {
         char *argv[] = {
-            "./bin/ignite-ui-ctl", "run",
+            "./bin/igni", "ctl", "run",
             "--bin", "./bin/ignite-ui-site",
             "--size", "310x620",
             "--route", "#/examples/music-player",
@@ -1757,7 +1758,7 @@ static void test_round4_ux_regressions(void) {
     }
     {
         char *argv[] = {
-            "./bin/ignite-ui-ctl", "run",
+            "./bin/igni", "ctl", "run",
             "--bin", "./bin/ignite-ui-site",
             "--size", "1280x820",
             "--route", "#/examples/music-player",
@@ -1799,7 +1800,7 @@ static proc_res_t wb_ctl_batch(const char *sock, const char *batch) {
         (void)dup2(out_p[1], STDERR_FILENO);
         close(in_p[0]); close(in_p[1]); close(out_p[0]); close(out_p[1]);
         char *argv[] = {
-            "./bin/ignite-ui-ctl", "--sock", (char *)sock, "batch", "-", NULL
+            "./bin/igni", "ctl", "--sock", (char *)sock, "batch", "-", NULL
         };
         execvp(argv[0], argv);
         _exit(127);
@@ -1868,7 +1869,7 @@ static void test_workbench_portal_containment_and_topology_stress(void) {
             if (devnull > 2) close(devnull);
         }
         char *argv[] = {
-            "./bin/ignite-ui-workbench",
+            "./bin/igni", "workbench",
             "--headless",
             "--module", "build/flagship_site_mod.so",
             "--size", "999x1077",

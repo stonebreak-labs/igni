@@ -93,7 +93,8 @@ static proc_res_t ctl_cmd_va(const char *sock, const char *c1, const char *c2,
                              const char *c3, const char *c4, const char *c5, const char *c6) {
     char *argv[12];
     int n = 0;
-    argv[n++] = "./bin/ignite-ui-ctl";
+    argv[n++] = "./bin/igni";
+    argv[n++] = "ctl";
     argv[n++] = "--sock";
     argv[n++] = (char *)sock;
     if (c1) argv[n++] = (char *)c1;
@@ -316,14 +317,14 @@ static void test_live_m3_journeys(void) {
         proc_res_t td = ctl2(sock, "theme", "dark");    CHECK(td.rc == 0, "switch theme dark"); proc_res_free(&td);
         proc_res_t s3 = ctl2(sock, "screenshot", p_d2); CHECK(s3.rc == 0, "screenshot dark2"); proc_res_free(&s3);
 
-        char *diff_rt[] = { "./bin/ignite-ui-ctl", "diff", (char *)p_d1, (char *)p_d2, "--max-pct", "0.0", NULL };
+        char *diff_rt[] = { "./bin/igni", "ctl", "diff", (char *)p_d1, (char *)p_d2, "--max-pct", "0.0", NULL };
         proc_res_t dr = run_exec_capture(diff_rt);
         CHECK(dr.rc == 0 && dr.out && strstr(dr.out, "\"diff_pct\":0.0000") != NULL,
               "Dark->Light->Dark roundtrip pixel-diff is exact 0.0000%");
         if (dr.rc != 0) fprintf(stderr, "roundtrip diff: %s\n", dr.out ? dr.out : "");
         proc_res_free(&dr);
 
-        char *diff_dl[] = { "./bin/ignite-ui-ctl", "diff", (char *)p_d1, (char *)p_lt, "--min-pct", "30.0", NULL };
+        char *diff_dl[] = { "./bin/igni", "ctl", "diff", (char *)p_d1, (char *)p_lt, "--min-pct", "30.0", NULL };
         proc_res_t dl = run_exec_capture(diff_dl);
         CHECK(dl.rc == 0 && dl.out && strstr(dl.out, "\"ok\":true") != NULL,
               "Dark vs Light theme screenshot differs >= 30%");
@@ -807,30 +808,30 @@ static void test_devtools_and_verify_matrices(void) {
     /* 1. Workbench .so hot-reload headless audit */
     {
         char *argv[] = {
-            "./bin/ignite-ui-workbench", "--module", "./build/demo_mod.so",
+            "./bin/igni", "workbench", "--module", "./build/demo_mod.so",
             "--size", "900x640", "--headless", "--audit-json", NULL
         };
         proc_res_t r = run_exec_capture(argv);
         CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true") != NULL,
-              "ignite-ui-workbench loads build/demo_mod.so and passes headless WCAG audit");
+              "igni workbench loads build/demo_mod.so and passes headless WCAG audit");
         if (r.rc != 0) fprintf(stderr, "workbench out: %s\n", r.out ? r.out : "");
         proc_res_free(&r);
     }
 
-    /* 2. ignite-ui-schema JSON catalog */
+    /* 2. igni schema JSON catalog */
     {
-        char *argv[] = { "./bin/ignite-ui-schema", NULL };
+        char *argv[] = { "./bin/igni", "schema", NULL };
         proc_res_t r = run_exec_capture(argv);
         CHECK(r.rc == 0 && r.out && strstr(r.out, "\"version\": \"0.1.0\"") != NULL &&
               strstr(r.out, "IUI_CODE_EDITOR") != NULL,
-              "ignite-ui-schema emits valid v0.1.0 component catalog");
+              "igni schema emits valid v0.1.0 component catalog");
         proc_res_free(&r);
     }
 
-    /* 3. ignite-ui-verify 30-case matrix on ignite-m3-showcase */
+    /* 3. igni verify 30-case matrix on ignite-m3-showcase */
     {
         char *argv[] = {
-            "./bin/ignite-ui-verify",
+            "./bin/igni", "verify",
             "--bin", "./bin/ignite-m3-showcase",
             "--view", "default:",
             "--viewports", "310x620,450x540,760x620,1040x700,1280x760",
@@ -841,14 +842,14 @@ static void test_devtools_and_verify_matrices(void) {
         proc_res_t r = run_exec_capture(argv);
         printf("%s", r.out ? r.out : "");
         CHECK(r.rc == 0 && r.out && strstr(r.out, "30/30 matrix cases passed") != NULL,
-              "ignite-ui-verify 30/30 matrix PASS on ignite-m3-showcase (0 WCAG violations)");
+              "igni verify 30/30 matrix PASS on ignite-m3-showcase (0 WCAG violations)");
         proc_res_free(&r);
     }
 
-    /* 4. ignite-ui-verify 30-case matrix on ignite-ui-hello */
+    /* 4. igni verify 30-case matrix on ignite-ui-hello */
     {
         char *argv[] = {
-            "./bin/ignite-ui-verify",
+            "./bin/igni", "verify",
             "--bin", "./bin/ignite-ui-hello",
             "--view", "default:",
             "--viewports", "310x620,450x540,760x620,1040x700,1280x760",
@@ -859,14 +860,14 @@ static void test_devtools_and_verify_matrices(void) {
         proc_res_t r = run_exec_capture(argv);
         printf("%s", r.out ? r.out : "");
         CHECK(r.rc == 0 && r.out && strstr(r.out, "30/30 matrix cases passed") != NULL,
-              "ignite-ui-verify 30/30 matrix PASS on ignite-ui-hello (0 WCAG violations)");
+              "igni verify 30/30 matrix PASS on ignite-ui-hello (0 WCAG violations)");
         proc_res_free(&r);
     }
 
-    /* 5. ignite-ui-lint static v0.1.0 core-isolation + design-system lint (0 findings) */
+    /* 5. igni lint static v0.1.0 core-isolation + design-system lint (0 findings) */
     {
         char *argv[] = {
-            "./bin/ignite-ui-lint",
+            "./bin/igni", "lint",
             "include/igniteui/igniteui.h",
             "include/igniteui/core/iui_types.h",
             "include/igniteui/core/iui_theme.h",

@@ -1,6 +1,6 @@
 /*
- * bin/ignite-ui-audit — 1-Command Headless Audit + Theme Roundtrip + Anti-Flicker
- *                       + Automated Zero-Script Stateful UI Explorer (--explore)
+ * igni audit — 1-Command Headless Audit + Theme Roundtrip + Anti-Flicker
+ *              + Automated Zero-Script Stateful UI Explorer (--explore)
  *
  * Boots an Ignite UI binary headlessly on a unique PID-scoped temporary --ctl-sock
  * across one or more routes, verifying:
@@ -17,12 +17,14 @@
  *        - Structured JSON defect report + automatic PNG failure screenshots
  *
  * Usage:
- *   ignite-ui-audit --bin ./bin/<app> [--routes /,#/manifesto,...]
- *                   [--size 1280x760] [--font-size N] [--reduced-motion]
- *                   [--explore] [--jobs N] [--json]
- *                   [--screenshots-dir <dir>] [--explore-screenshots <dir>]
+ *   igni audit --bin ./bin/<app> [--routes /,#/manifesto,...]
+ *              [--size 1280x760] [--font-size N] [--reduced-motion]
+ *              [--explore] [--jobs N] [--json]
+ *              [--screenshots-dir <dir>] [--explore-screenshots <dir>]
  */
 #define _POSIX_C_SOURCE 200809L
+
+#include "igni_cmds.h"
 
 #include <ctype.h>
 #include <errno.h>
@@ -2150,7 +2152,7 @@ static int split_routes(const char *csv, char out[][128], int max_n) {
     return n;
 }
 
-int main(int argc, char **argv) {
+int igni_cmd_audit(int argc, char **argv) {
     audit_cfg_t cfg;
     memset(&cfg, 0, sizeof(cfg));
     cfg.size_str = "1280x760";
@@ -2192,16 +2194,16 @@ int main(int argc, char **argv) {
         } else if (strcmp(argv[i], "--json") == 0) {
             json = true;
         } else if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0) {
-            printf("Usage: ignite-ui-audit --bin ./bin/<app> [--routes /,#/manifesto,...]\n"
-                   "                       [--size 1280x760] [--font-size N] [--reduced-motion]\n"
-                   "                       [--paused] [--app-arg ARG] [--explore] [--jobs N] [--json]\n"
-                   "                       [--screenshots-dir <dir>] [--explore-screenshots <dir>]\n");
+            printf("Usage: igni audit --bin ./bin/<app> [--routes /,#/manifesto,...]\n"
+                   "                  [--size 1280x760] [--font-size N] [--reduced-motion]\n"
+                   "                  [--paused] [--app-arg ARG] [--explore] [--jobs N] [--json]\n"
+                   "                  [--screenshots-dir <dir>] [--explore-screenshots <dir>]\n");
             return 0;
         }
     }
 
     if (!cfg.bin_path || !cfg.bin_path[0]) {
-        fprintf(stderr, "ignite-ui-audit: --bin ./bin/<app> is required\n");
+        fprintf(stderr, "igni audit: --bin ./bin/<app> is required\n");
         return 2;
     }
 
@@ -2332,11 +2334,11 @@ int main(int argc, char **argv) {
             }
         }
         if (explore_mode) {
-            printf("ignite-ui-audit --explore: %s (%d route%s, controls=%d, overlays=%d, defects=%d, max_roundtrip=%.4f%%, flicker=%d)\n",
+            printf("igni audit --explore: %s (%d route%s, controls=%d, overlays=%d, defects=%d, max_roundtrip=%.4f%%, flicker=%d)\n",
                    all_ok ? "PASS" : "FAIL", nroutes, nroutes == 1 ? "" : "s",
                    total_controls, total_overlays, total_defects, max_rt_pct, total_flicker);
         } else {
-            printf("ignite-ui-audit: %s (%d route%s, issues=%d, max_roundtrip=%.4f%%, flicker=%d)\n",
+            printf("igni audit: %s (%d route%s, issues=%d, max_roundtrip=%.4f%%, flicker=%d)\n",
                    all_ok ? "PASS" : "FAIL", nroutes, nroutes == 1 ? "" : "s",
                    total_issues, max_rt_pct, total_flicker);
         }

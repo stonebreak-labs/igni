@@ -894,7 +894,7 @@ static void cw_mount_playground(iui_ctx_t *ctx, site_app_t *app, uint32_t idx, b
                 .gap      = iui_rem(0.55f),
             }) {
                 IUI_SHELL_CMD(&(iui_shell_cmd_t){
-                    .cmd             = "ignite-ui-verify --bin ./bin/ignite-ui-site --view default: --fonts 12,16,20",
+                    .cmd             = "igni verify --bin ./bin/ignite-ui-site --view default: --fonts 12,16,20",
                     .desc            = "Click the copy icon on the right to copy the command to your clipboard.",
                     .show_copy_toast = true,
                 });

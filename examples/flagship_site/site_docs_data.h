@@ -269,13 +269,13 @@ static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
         .subtitle     = "Pluggable backends for Linux and WebAssembly, Playwright-grade live control, and shared hot-reload windows.",
         .badge        = "CLI Toolchain",
         .lead         = "Core library files in include/igniteui/core/ and src/core/ contain zero OS, graphics, font, or image headers. Platform backends plug into iui_backend_vtable_t so native Linux (Wayland + Vulkan) and browser WebAssembly share 100% of app logic, layout, and rendering.",
-        .body_a       = "Every developer tool is a compiled C11 binary in bin/ with JSON output and zero Python. Use `ignite-ui-ctl run` to drive any app headlessly in one command: query visible `locators` with rects and cursors, test hover delays with `wait`, drag sliders via `drag-label`, check clipboard and routes, run assertions (`assert-visible`, `assert-cursor`, `assert-tooltip-hidden`, `assert-pixel-changed`), and capture cropped (`screenshot-node`) or full scrolled pages (`screenshot-full`).",
+        .body_a       = "Every developer tool ships inside one compiled C11 binary (`bin/igni`, plus a 278 KB static musl build `bin/musl/igni` for CI) with JSON output and zero Python. Use `igni ctl run` to drive any app headlessly in one command: query visible `locators` with rects and cursors, test hover delays with `wait`, drag sliders via `drag-label`, check clipboard and routes, run assertions (`assert-visible`, `assert-cursor`, `assert-tooltip-hidden`, `assert-pixel-changed`), and capture cropped (`screenshot-node`) or full scrolled pages (`screenshot-full`).",
         .heading_b    = "Shared Live Hot-Reload Workbench for Humans & Agents",
-        .body_b       = "Run `ignite-ui-workbench --module build/flagship_site_mod.so --ctl-sock /tmp/ignite-live.sock` to open one live Wayland window that hot-reloads compiled `.so` views in ~1 ms while keeping your active route and widget state. Both a human at the keyboard and an automated agent over `ignite-ui-ctl` can inspect, navigate, edit, and send `reload` to that exact same live window.",
+        .body_b       = "Run `igni workbench --module build/flagship_site_mod.so --ctl-sock /tmp/ignite-live.sock` to open one live Wayland window that hot-reloads compiled `.so` views in ~1 ms while keeping your active route and widget state. Both a human at the keyboard and an automated agent over `igni ctl` can inspect, navigate, edit, and send `reload` to that exact same live window.",
         .code_title   = "tools/live_automation_loop.sh",
         .code_snippet =
             "# 1. One-command headless Playwright-grade check with full-page capture\n"
-            "ignite-ui-ctl run --bin ./bin/ignite-ui-site --size 1280x760 --cmd '\n"
+            "igni ctl run --bin ./bin/ignite-ui-site --size 1280x760 --cmd '\n"
             "  assert-audit; assert-cursor \"Themes\" pointer;\n"
             "  wait 100; assert-tooltip-hidden; wait 400; assert-tooltip-visible \"palettes\";\n"
             "  drag-label \"Corner Radius\" 0.2 0.85; screenshot-full /tmp/site_full.png\n"
@@ -283,9 +283,9 @@ static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
             "\n"
             "# 2. Shared live hot-reload window (human + agent on one socket)\n"
             "make flagship-mod\n"
-            "ignite-ui-workbench --module build/flagship_site_mod.so --ctl-sock /tmp/live.sock &\n"
-            "ignite-ui-ctl --sock /tmp/live.sock route \"#/studio\"\n"
-            "ignite-ui-ctl --sock /tmp/live.sock reload && ignite-ui-ctl --sock /tmp/live.sock assert-audit",
+            "igni workbench --module build/flagship_site_mod.so --ctl-sock /tmp/live.sock &\n"
+            "igni ctl --sock /tmp/live.sock route \"#/studio\"\n"
+            "igni ctl --sock /tmp/live.sock reload && igni ctl --sock /tmp/live.sock assert-audit",
         .demo_title   = "Platform & Target Reference",
         .demo_caption = "Compare native Linux Wayland + Vulkan, browser WebAssembly, and static musl builds.",
     },
