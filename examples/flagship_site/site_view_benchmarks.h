@@ -265,7 +265,7 @@ static void bench_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                             "Electron — Chromium App Bundle",
                         };
                         static const char *const k_fp_vals[7] = {
-                            "216 KB (83 KB gz)", "313 KB", "843 KB (308 KB gz)", "717 KB", "15-25+ MB", "25+ MB", "150+ MB",
+                            "177 KB (75 KB gz)", "304 KB", "777 KB (300 KB gz)", "920 KB", "15-25+ MB", "25+ MB", "150+ MB",
                         };
                         static const float k_fp_pcts[7] = { 11.0f, 16.0f, 23.0f, 27.0f, 62.0f, 74.0f, 100.0f };
                         static const iui_color_tok_t k_fp_val_toks[7] = {
@@ -304,7 +304,7 @@ static void bench_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                         IUI_TEXT(
                             "Why is Browser WebAssembly smaller than Native Linux? The browser supplies the window, WebGPU/WebGL2, and system fonts; "
                             "the Native Linux binary ships complete Wayland protocols, Vulkan GPU renderer, compiled SPIR-V shaders, and FreeType/HarfBuzz font shaping "
-                            "inside that single file. (Headless Ignite UI core engine alone: 82 KB WASM.)",
+                            "inside that single file. (Headless Ignite UI core engine alone: 69 KB raw / 24 KB Brotli WASM.)",
                             &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true });
                     }
 
@@ -332,8 +332,8 @@ static void bench_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                                     "Paint-Only Signal Update",    "57 ns",        "Changing a color, opacity, or slider skips layout completely",
                                     "100,000-Row Virtual Scroll",  "3.95 us/fr",   "Scrolls 100,000 rows while mounting only ~25 visible rows",
                                     "Render Plan Compile (Home)",  "8.1 us",       "Cached vectors and culling keep CPU frame prep under 0.01 ms",
-                                    "Hello App (WASM / Linux)",    "216 KB (83 KB gz) / 313 KB", "Complete runnable app with zero runtime VM or bundler",
-                                    "Full Site (WASM / Linux)",    "843 KB (308 KB gz) / 717 KB", "All 38 widgets, docs wiki, shaders, benchmarks, and Studio in one file",
+                                    "Hello App (WASM / Linux)",    "177 KB (75 KB gz) / 304 KB", "Complete runnable app with zero runtime VM or bundler",
+                                    "Full Site (WASM / Linux)",    "777 KB (300 KB gz) / 920 KB", "All 38 widgets, docs wiki, shaders, benchmarks, and Studio in one file",
                                     "Idle Discrete GPU Memory",    "0 MiB",        "Zero discrete GPU memory used while idle on hybrid laptops",
                                     "Dark <-> Light Roundtrip",    "0.0000%",      "Dark -> Light -> Dark restores every pixel identically",
                                 };

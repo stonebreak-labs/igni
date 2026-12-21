@@ -471,7 +471,7 @@ static void home_mount_peer_table(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
     static const char *const k_peer_names[4] = { "GPUI", "Qt 6", "React", "SolidJS" };
     static const char *const k_rows_gpui[6 * 3] = {
         "Language & footprint",
-        "Pure ISO C11, 313 KB native Linux hello (637 KB full site), 203 KB browser WASM",
+        "Pure ISO C11, 304 KB native Linux hello (920 KB full site), 177 KB browser WASM",
         "Rust native binary (~15-25+ MB stripped release binary)",
 
         "How updates work",
@@ -496,7 +496,7 @@ static void home_mount_peer_table(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
     };
     static const char *const k_rows_qt[6 * 3] = {
         "Language & footprint",
-        "Pure ISO C11, 313 KB native Linux hello, 203 KB browser WASM, no code generator",
+        "Pure ISO C11, 304 KB native Linux hello, 177 KB browser WASM, no code generator",
         "C++ with moc preprocessor and QML JavaScript engine (25+ MB runtime)",
 
         "How updates work",
@@ -521,7 +521,7 @@ static void home_mount_peer_table(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
     };
     static const char *const k_rows_react[6 * 3] = {
         "Language & footprint",
-        "Pure ISO C11 compiling to 313 KB native Linux or 203 KB browser WASM",
+        "Pure ISO C11 compiling to 304 KB native Linux or 177 KB browser WASM",
         "JavaScript / TypeScript running inside a browser or Electron (~150 MB)",
 
         "How updates work",
@@ -797,7 +797,7 @@ static void home_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                                 .style  = { .bg_tok = IUI_TOK_BORDER_SUBTLE },
                             }) {}
                             IUI_TEXT(
-                                "313 KB Native Linux  \xC2\xB7  Zero-Server In-Browser C11  \xC2\xB7  0 axe-core Violations  \xC2\xB7  0.20 ms Frame Prep",
+                                "304 KB Native Linux  \xC2\xB7  Zero-Server In-Browser C11  \xC2\xB7  0 axe-core Violations  \xC2\xB7  0.20 ms Frame Prep",
                                 &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true, .selectable = true });
                         }
                     }

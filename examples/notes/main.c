@@ -389,7 +389,7 @@ static void mount_sidebar_list(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                 iui_a11y_set_states(ctx, row, IUI_A11Y_STATE_SELECTED, is_sel);
                 iui_node_on(ctx, row, IUI_EV_CLICK,    false, on_pick_note,    pu);
                 iui_node_on(ctx, row, IUI_EV_KEY_DOWN, false, on_note_row_key, pu);
-                if (s->focus_row_idx == (int32_t)i) {
+                if (s->focus_row_idx == (int32_t)i && iui_node_is_visible(ctx, parent)) {
                     s->focus_row_idx = -1;
                     iui_focus_set(ctx, row);
                 }
