@@ -91,6 +91,7 @@ Passing layout and contrast math is necessary, never sufficient. Every UI must e
 - **Tooltips add new information after a real hover delay:** Never attach a tooltip that repeats an already-visible label. Pointer tooltips must wait behind a desktop hover delay (~450 ms) and dismiss on click/leave; only show truncation tooltips when text is actually ellipsized. Verify pointer hover sweeps visually.
 - **Unmistakable interactive affordances:** Every control must look like what it does — sliders need a slim rail, tactile circular thumb, hover/drag state, and clear numeric value (never a flat progress bar); tables need hairline row dividers, generous cell padding, and pointer cursors only on genuinely interactive rows; custom graphics/diagrams must be visually audited for blank shapes, detached labels, or unintended open-path fills.
 - **Substantive writing, never acronym soup:** Real prose is welcome when it says something concrete — explain *why* a design choice matters, *what* problem it solves, and *what* trade-offs it makes in plain engineering English. Cut vapid buzzwords, stacked acronyms (`DOD SoA 4x MSAA RGBA16F CIE L* WCAG 2.2 AA+`), repetitive hype recaps, and synthetic demo labels (`Reactive Gain`, `Signal Energy`). Prefer focused, scannable interactive comparisons over dense multi-column walls.
+- **Authentic real-app showcases:** When showcasing or porting an existing real app, audit and preserve its signature interactions (drag-and-drop, per-node inspector controls, hover highlighting), not just its layout.
 
 ---
 
