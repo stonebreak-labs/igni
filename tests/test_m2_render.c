@@ -428,6 +428,291 @@ static void test_oled_calibration_strip(iui_wl_backend_t *be, iui_ctx_t *ctx) {
     iui_theme_set_base_font(ctx, saved_base_px);
 }
 
+static void test_rounded_clip_border_corner(iui_wl_backend_t *be, iui_ctx_t *ctx) {
+    /* Regression: rounded bordered clipped container with flush bright square child
+     * (+ nested radius=0 clip child + orange box right above it) must:
+     *  1. Keep exterior corner pixels pure background (<= 2 LSB),
+     *  2. Keep all 4 straight edges & 4 rounded corner arcs pure neutral gray (|R-B|<=4, |R-G|<=4),
+     *  3. Preserve circular TL/BL symmetry with zero square child corner poke-through. */
+    iui_win_t win = iui_win_create(ctx, "Corner Clip Test", 240.0f, 240.0f, 1.0f);
+    CHECK(!iui_win_is_null(win), "create 240x240 rounded-clip border test window");
+    iui_node_t root = iui_win_root(ctx, win);
+
+    const iui_rgba_t bg_col     = iui_rgba(0.06f, 0.06f, 0.06f, 1.0f);
+    const iui_rgba_t border_col = iui_rgba(0.55f, 0.55f, 0.55f, 1.0f);
+    const iui_rgba_t orange_col = iui_rgba(1.00f, 0.35f, 0.05f, 1.0f);
+    const iui_rgba_t cyan_col   = iui_rgba(0.05f, 0.85f, 1.00f, 1.0f);
+    const iui_rgba_t red_col    = iui_rgba(1.00f, 0.08f, 0.08f, 1.0f);
+    const iui_rgba_t mag_col    = iui_rgba(1.00f, 0.10f, 0.90f, 1.0f);
+
+    IUI_MOUNT(ctx, root) {
+        IUI_BOX(&(iui_box_t){
+            .layout = { .fill = true, .dir = IUI_DIR_COL },
+            .style  = { .bg_color = bg_col },
+        }) {
+            /* Bright orange box sitting directly above the rounded frame */
+            iui_node_t ob = iui_node_create(ctx, IUI_NODE_BOX);
+            iui_node_append(ctx, iui_builder_parent(ctx), ob);
+            {
+                iui_layout_in_t li = iui_layout_in_default();
+                li.pos = IUI_POS_ABSOLUTE; li.inset_x = iui_px(40.0f); li.inset_y = iui_px(8.0f);
+                li.width = iui_px(160.0f); li.height = iui_px(20.0f);
+                iui_node_set_layout(ctx, ob, &li);
+                iui_style_t st = iui_style_default();
+                st.bg_kind = IUI_BG_SOLID; st.bg_color = orange_col;
+                iui_node_set_style(ctx, ob, &st);
+            }
+
+            /* Rounded bordered clipped container [40, 40, 160, 160], border=1px neutral gray, r=10px */
+            iui_node_t frame = iui_node_create(ctx, IUI_NODE_BOX);
+            iui_node_append(ctx, iui_builder_parent(ctx), frame);
+            {
+                iui_layout_in_t li = iui_layout_in_default();
+                li.pos = IUI_POS_ABSOLUTE; li.inset_x = iui_px(40.0f); li.inset_y = iui_px(40.0f);
+                li.width = iui_px(160.0f); li.height = iui_px(160.0f);
+                li.dir = IUI_DIR_COL; li.clip_overflow = true;
+                iui_node_set_layout(ctx, frame, &li);
+                iui_style_t st = iui_style_default();
+                st.bg_kind = IUI_BG_SOLID; st.bg_color = bg_col;
+                st.border_w = 1.0f; st.border_color = border_col;
+                st.radius = iui_radii_all(10.0f);
+                iui_node_set_style(ctx, frame, &st);
+            }
+
+            /* Top flush square child with bright red border + cyan fill (simulates flush navbar) */
+            iui_node_t top_child = iui_node_create(ctx, IUI_NODE_BOX);
+            iui_node_append(ctx, frame, top_child);
+            {
+                iui_layout_in_t li = iui_layout_in_default();
+                li.width = iui_pct(100.0f); li.height = iui_px(80.0f);
+                iui_node_set_layout(ctx, top_child, &li);
+                iui_style_t st = iui_style_default();
+                st.bg_kind = IUI_BG_SOLID; st.bg_color = cyan_col;
+                st.border_w = 1.0f; st.border_color = red_col;
+                st.radius = iui_radii_all(0.0f);
+                iui_node_set_style(ctx, top_child, &st);
+            }
+
+            /* Bottom nested radius=0 clipped child containing bright magenta square fill */
+            iui_node_t bot_clip = iui_node_create(ctx, IUI_NODE_BOX);
+            iui_node_append(ctx, frame, bot_clip);
+            {
+                iui_layout_in_t li = iui_layout_in_default();
+                li.width = iui_pct(100.0f); li.height = iui_px(80.0f);
+                li.clip_overflow = true;
+                iui_node_set_layout(ctx, bot_clip, &li);
+                iui_style_t st = iui_style_default();
+                st.bg_kind = IUI_BG_SOLID; st.bg_color = mag_col;
+                st.radius = iui_radii_all(0.0f);
+                iui_node_set_style(ctx, bot_clip, &st);
+            }
+        }
+    }
+
+    uint32_t pw = 0u, ph = 0u;
+    CHECK(iui_wl_backend_win_phys_size(be, win, &pw, &ph) && pw == 240u && ph == 240u,
+          "rounded-clip border test window is 240x240");
+    uint8_t *buf = (uint8_t *)calloc((size_t)pw * (size_t)ph * 4u, 1u);
+    CHECK(buf != NULL, "alloc rounded-clip border test buffer");
+    CHECK(iui_wl_backend_render_win(be, win, true, "/tmp/iui_m2_shots/test_rounded_clip_border.png", buf),
+          "render rounded-clip border test PNG");
+    (void)write_zoom4_crop("/tmp/iui_m2_shots/test_rounded_clip_tl_400.png", buf, pw, ph, 34u, 34u, 36u, 36u);
+    (void)write_zoom4_crop("/tmp/iui_m2_shots/test_rounded_clip_bl_400.png", buf, pw, ph, 34u, 170u, 36u, 36u);
+
+    /* Sample background reference at (10, 120) */
+    const uint8_t *bg_ref = buf + ((size_t)120u * pw + 10u) * 4u;
+
+    /* 1. Exterior corner pixels outside the r=10 circular arc MUST remain pure background (<= 2 LSB) */
+    const uint32_t ext_pts[][2] = {
+        { 40u, 40u }, { 41u, 40u }, { 40u, 41u },
+        { 199u, 40u }, { 198u, 40u }, { 199u, 41u },
+        { 40u, 199u }, { 41u, 199u }, { 40u, 198u },
+        { 199u, 199u }, { 198u, 199u }, { 199u, 198u },
+    };
+    int max_ext_err = 0;
+    for (size_t i = 0u; i < sizeof(ext_pts) / sizeof(ext_pts[0]); i++) {
+        const uint8_t *p = buf + ((size_t)ext_pts[i][1] * pw + ext_pts[i][0]) * 4u;
+        for (int ch = 0; ch < 3; ch++) {
+            int d = abs((int)p[ch] - (int)bg_ref[ch]);
+            if (d > max_ext_err) max_ext_err = d;
+        }
+    }
+    CHECK(max_ext_err <= 2, "exterior rounded-corner pixels remain pure background (<= 2 LSB, zero square corner bleed)");
+
+    /* 2. All 4 straight border edges MUST remain pure neutral gray (|R-B| <= 4, |R-G| <= 4, R >= 100) */
+    const uint32_t edge_pts[][2] = {
+        { 120u, 40u }, { 120u, 199u }, { 40u, 70u }, { 199u, 70u }, { 40u, 150u }, { 199u, 150u },
+    };
+    int max_edge_chroma = 0;
+    int min_edge_luma   = 255;
+    for (size_t i = 0u; i < sizeof(edge_pts) / sizeof(edge_pts[0]); i++) {
+        const uint8_t *p = buf + ((size_t)edge_pts[i][1] * pw + edge_pts[i][0]) * 4u;
+        int drb = abs((int)p[0] - (int)p[2]);
+        int drg = abs((int)p[0] - (int)p[1]);
+        if (drb > max_edge_chroma) max_edge_chroma = drb;
+        if (drg > max_edge_chroma) max_edge_chroma = drg;
+        if ((int)p[0] < min_edge_luma) min_edge_luma = (int)p[0];
+    }
+    CHECK(max_edge_chroma <= 4 && min_edge_luma >= 100,
+          "all 4 straight border edges remain continuous neutral gray (zero child overwrite/bleed)");
+
+    /* 3. All 4 outer rounded corner arc pixels (dist = sqrt(7.5^2 + 6.5^2) = 9.92 px on r=10 outer arc,
+     *    outside inner AA band r_in=9) must stay pure neutral gray (|R-B| <= 4, |R-G| <= 4, zero child/orange bleed) */
+    const uint32_t arc_pts[][2] = {
+        { 42u, 43u }, { 43u, 42u },
+        { 197u, 43u }, { 196u, 42u },
+        { 42u, 196u }, { 43u, 197u },
+        { 197u, 196u }, { 196u, 197u },
+    };
+    int max_arc_chroma = 0;
+    int min_arc_luma   = 255;
+    for (size_t i = 0u; i < 8u; i++) {
+        const uint8_t *p = buf + ((size_t)arc_pts[i][1] * pw + arc_pts[i][0]) * 4u;
+        int drb = abs((int)p[0] - (int)p[2]);
+        int drg = abs((int)p[0] - (int)p[1]);
+        if (drb > max_arc_chroma) max_arc_chroma = drb;
+        if (drg > max_arc_chroma) max_arc_chroma = drg;
+        if ((int)p[0] < min_arc_luma) min_arc_luma = (int)p[0];
+    }
+    CHECK(max_arc_chroma <= 4 && min_arc_luma >= 75,
+          "all 4 rounded corner arc pixels stay pure neutral gray (|R-B| <= 4, zero orange/child bleed)");
+
+    /* 4. Circular symmetry between TL and BL corners across the exterior + arc pixels */
+    int max_sym_err = 0;
+    for (uint32_t dy = 0u; dy < 5u; dy++) {
+        for (uint32_t dx = 0u; dx < 5u; dx++) {
+            /* Exclude interior pixels (distance to arc center (50,50) < 9.0) where top is cyan and bottom is magenta */
+            float dist = hypotf(10.0f - ((float)dx + 0.5f), 10.0f - ((float)dy + 0.5f));
+            if (dist < 9.2f) continue;
+            const uint8_t *ptl = buf + ((size_t)(40u + dy) * pw + (40u + dx)) * 4u;
+            const uint8_t *pbl = buf + ((size_t)(199u - dy) * pw + (40u + dx)) * 4u;
+            for (int ch = 0; ch < 3; ch++) {
+                int d = abs((int)ptl[ch] - (int)pbl[ch]);
+                if (d > max_sym_err) max_sym_err = d;
+            }
+        }
+    }
+    CHECK(max_sym_err <= 4, "TL and BL rounded corners have smooth circular symmetry (<= 4 LSB)");
+    printf("[Corner Clip Test] max_ext_err=%d max_edge_chroma=%d min_edge_luma=%d max_arc_chroma=%d min_arc_luma=%d max_sym_err=%d\n",
+           max_ext_err, max_edge_chroma, min_edge_luma, max_arc_chroma, min_arc_luma, max_sym_err);
+
+    free(buf);
+    iui_win_destroy(ctx, win);
+}
+
+static void test_hidpi_125_caret_precision(iui_wl_backend_t *be, iui_ctx_t *ctx) {
+    /* Regression: at fractional 1.25x HiDPI, the editor caret MUST keep 100% identical
+     * physical pixel width across every consecutive column (zero 2px <-> 3px wobble)
+     * and track exact monospace glyph boundaries within <= 0.55 physical px. */
+    iui_win_t win = iui_win_create(ctx, "HiDPI 1.25x Caret Test", 480.0f, 120.0f, 1.25f);
+    CHECK(!iui_win_is_null(win), "create 1.25x HiDPI caret precision test window");
+    be->atlas.measure_dpi_scale = 1.25f;
+
+    iui_doc_t doc = iui_doc_create(ctx, "abcdefghij0123456789");
+    iui_node_t ed = IUI_NODE_NULL;
+    iui_node_t root = iui_win_root(ctx, win);
+    IUI_MOUNT(ctx, root) {
+        IUI_BOX(&(iui_box_t){
+            .layout = { .fill = true, .dir = IUI_DIR_COL, .pad = iui_pad_rem(0.5f) },
+            .style  = { .bg_tok = IUI_TOK_SURFACE_BASE },
+        }) {
+            ed = IUI_CODE_EDITOR(&(iui_editor_t){
+                .doc = doc, .lang = IUI_LANG_NONE, .line_numbers = true,
+                .h = iui_rem(5.0f),
+            });
+        }
+    }
+    iui_focus_set(ctx, ed);
+
+    uint32_t pw = 0u, ph = 0u;
+    CHECK(iui_wl_backend_win_phys_size(be, win, &pw, &ph) && pw == 600u && ph == 150u,
+          "1.25x HiDPI caret test framebuffer is 600x150");
+    uint8_t *buf = (uint8_t *)calloc((size_t)pw * (size_t)ph * 4u, 1u);
+    CHECK(buf != NULL, "alloc 1.25x caret test buffer");
+
+    /* Exact single-character physical advance for Adwaita Mono at 1.25x */
+    const iui_tokens_t *tok = iui_ctx_tokens(ctx);
+    float adv1_phys = iui_text_atlas_measure_run(&be->atlas, IUI_ATLAS_MONO_REGULAR,
+                                                 tok->fs_code, 1.25f, "a", 1u) * 1.25f;
+
+    uint32_t widths[10];
+    double   centers[10];
+    bool     all_found = true;
+    uint32_t min_w = 999u, max_w = 0u;
+
+    for (uint32_t col = 0u; col < 10u; col++) {
+        iui_doc_set_cursor(ctx, doc, col, false);
+        bool ok = iui_wl_backend_render_win(be, win, true, NULL, buf);
+        if (!ok) { all_found = false; break; }
+
+        /* Save 400% zoomed crops for visual inspection on col 3 and col 6 */
+        if (col == 3u) {
+            (void)write_zoom4_crop("/tmp/iui_m2_shots/caret_125x_col3_400.png", buf, pw, ph, 55u, 10u, 150u, 45u);
+        } else if (col == 6u) {
+            (void)write_zoom4_crop("/tmp/iui_m2_shots/caret_125x_col6_400.png", buf, pw, ph, 55u, 10u, 150u, 45u);
+        }
+
+        /* Scan interior of line 0 for vivid orange accent caret pixels (R > 160 && R - B > 70) */
+        iui_rect_t er = iui_node_rect(ctx, ed);
+        uint32_t sy0 = (uint32_t)lroundf((er.y + 10.0f) * 1.25f);
+        uint32_t sy1 = (uint32_t)lroundf((er.y + 22.0f) * 1.25f);
+        uint32_t sx0 = (uint32_t)lroundf((er.x + 12.0f) * 1.25f);
+        uint32_t sx1 = (uint32_t)lroundf((er.x + er.w - 12.0f) * 1.25f);
+        if (sy1 > ph) sy1 = ph;
+        if (sx1 > pw) sx1 = pw;
+
+        /* Pick the middle scanline of the caret for exact horizontal width measurement */
+        uint32_t mid_y = (sy0 + sy1) / 2u;
+        uint32_t c_min_x = pw, c_max_x = 0u;
+        double sum_w = 0.0, sum_x = 0.0;
+        for (uint32_t x = sx0; x < sx1; x++) {
+            const uint8_t *p = buf + ((size_t)mid_y * pw + x) * 4u;
+            int chroma = (int)p[0] - (int)p[2];
+            if (p[0] > 160u && chroma > 70) {
+                if (x < c_min_x) c_min_x = x;
+                if (x > c_max_x) c_max_x = x;
+                sum_w += (double)chroma;
+                sum_x += (double)chroma * ((double)x + 0.5);
+            }
+        }
+        if (c_max_x < c_min_x || sum_w <= 0.0) {
+            all_found = false;
+            widths[col]  = 0u;
+            centers[col] = 0.0;
+        } else {
+            widths[col]  = c_max_x - c_min_x + 1u;
+            centers[col] = sum_x / sum_w;
+            if (widths[col] < min_w) min_w = widths[col];
+            if (widths[col] > max_w) max_w = widths[col];
+        }
+    }
+
+    double max_pos_err = 0.0;
+    if (all_found) {
+        double origin_sum = 0.0;
+        for (uint32_t col = 0u; col < 10u; col++) {
+            origin_sum += centers[col] - (double)col * (double)adv1_phys;
+        }
+        double origin = origin_sum / 10.0;
+        for (uint32_t col = 0u; col < 10u; col++) {
+            double expected = origin + (double)col * (double)adv1_phys;
+            double err = fabs(centers[col] - expected);
+            if (err > max_pos_err) max_pos_err = err;
+        }
+    }
+    printf("[HiDPI 1.25x Caret] adv1_phys=%.3f widths=[%u,%u,%u,%u,%u,%u,%u,%u,%u,%u] max_pos_err=%.3f px\n",
+           adv1_phys, widths[0], widths[1], widths[2], widths[3], widths[4],
+           widths[5], widths[6], widths[7], widths[8], widths[9], max_pos_err);
+    CHECK(all_found, "1.25x HiDPI caret rendered visibly across all 10 consecutive columns");
+    CHECK(all_found && min_w == max_w && min_w == 2u,
+          "1.25x HiDPI caret maintains 100% constant 2px physical width across all 10 columns (zero 2<->3px jump)");
+    CHECK(all_found && max_pos_err <= 0.52,
+          "1.25x HiDPI caret center tracks exact monospace column advance within <= 0.52 physical px");
+
+    free(buf);
+    iui_win_destroy(ctx, win);
+}
+
 int main(void) {
     (void)mkdir("/tmp/iui_m2_shots", 0755);
 
@@ -595,6 +880,10 @@ int main(void) {
     /* 6. M5 OLED 4-Phase Fractional Atlas & Luminance Calibration Strip */
     test_oled_4phase_atlas(&be.atlas);
     test_oled_calibration_strip(&be, ctx);
+
+    /* 7. Rounded-Clip + Border Corner Geometry & 1.25x HiDPI Caret Width/Alignment Precision */
+    test_rounded_clip_border_corner(&be, ctx);
+    test_hidpi_125_caret_precision(&be, ctx);
 
     free(buf_dark1);
     free(buf_light);

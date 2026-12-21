@@ -75,11 +75,27 @@
 
 ---
 
-## Upcoming Post-`v0.1.0` Roadmap
+## Upcoming `v0.2.0` Roadmap (Grounded in Stonebreak Labs Philosophy)
 
-- **Ogreland Migration & Steam Island (`v0.2.0`):** Power **Steam Island** directly on `ignite-ui v0.1.0` and migrate existing Ogreland apps off `v0.3.0`.
-- **Cross-Platform Native Backends & OS Accessibility Bridges (`v0.2.0+`):** Plug native macOS (Metal + Cocoa), Windows (D3D12/Vulkan + Win32), and/or SDL3 + AT-SPI2/ARIA bridges into the backend ABI without touching `src/core/`.
-- **Public Launch Readiness (`v0.3.0+` / `v1.0`):** Versioned C ABI guarantees, automated benchmarks vs. GPUI/Qt/Electron/React/Solid, and public GitHub + GitHub Pages publication *(only after explicit user approval)*.
+> **Guiding Principle ([Stonebreak Labs](https://github.com/stonebreak-labs)):** *"Handmade shouldn't take years, modern shouldn't be bloated, strict shouldn't be slow, and AI shouldn't be slop."* Zero third-party windowing middleware, hard performance/footprint budgets enforced in CI, and pure ISO C11 core isolation.
+
+1. **M12 — Hot/Cold SoA Split, Hard Performance Budgets & `<10s` Fast Loop *(Strict Shouldn't Be Slow)*:**
+   - Split sparse/cold node fields (gradients, shadows, transforms, blur, text/vector content, a11y strings) into indexed side pools + `iui_nodes_reserve()`, restoring **`<15 ms` 100k-node mounts** and cutting per-node RAM >3×.
+   - Enforce hard TigerStyle CI budgets in `make check` (`100k mount < 15 ms`, `paint-only update < 60 ns & 0 layout passes`, `core WASM < 85 KB`, `0%` idle CPU, `0.0000%` theme roundtrip, `0` audit issues).
+   - Separate per-toolchain build dirs + parallel `<10s` `make check-fast`, plus true `poll()`-driven multi-file directory watching in `ignite-ui-workbench` (`0%` idle CPU).
+2. **M13 — Direct-to-Metal GPU Image Pipeline & Native OS File Portals *(Unblocks Steam Island & Ogreland)*:**
+   - Wire `IUI_IMAGE` RGBA8 texture upload + SDF rounded-rect clipping + `contain`/`cover`/`fill` across Vulkan, WebGPU WGSL, and WebGL2 GLSL ES 3.00 (zero heavy image deps in `src/core/`).
+   - Add thin native file Open/Save portals (`xdg-desktop-portal` on Linux, `<input type="file">` in WASM) and `wl_data_device` external file-drop events behind `iui_backend_vtable_t`.
+3. **M14 — Zero-Churn Fine-Grained App DX & Reactive Data Tables:**
+   - Add fine-grained reactive cell/row bindings to `IUI_TABLE` & 100k-row virtualized `IUI_DATA_GRID` (`0` node churn on live updates), add `.icon_sig` to buttons, make `iui_doc_t` scope-owned automatically, and tighten `_Generic` typed-signal widget ergonomics.
+4. **M15 — Pure-C11 Component Library Expansion (35 → 45+ Components, Dead-Code Stripped):**
+   - **Forms & Inspectors:** `TextArea` (proportional soft-wrap multi-line), searchable `Combobox` (single/multi-select), drag-to-scrub `NumberInput` with unit suffix.
+   - **Desktop & IDE Chrome:** `MenuBar` (`File | Edit | View` hover-switch cascading menus), virtualized `DataGrid` (resizable columns), GPU-shaded `ColorPicker` (2D plane + hue + hex + swatches, wired into Studio).
+   - **Media, Charts & Feedback:** GPU `Image` + `Avatar`, multi-series `Chart` (axes, gridlines, hover crosshair for `sysmon`), `Alert`, `Skeleton`, `EmptyState`, and `DatePicker`.
+5. **M16 — Direct Native Cross-Platform Backends *(Zero Middleware Bloat)* & Real OS Screen-Reader Bridges:**
+   - Direct native **Windows** (Win32 + Vulkan/D3D12) and **macOS** (Cocoa + Metal) backends behind `iui_backend_vtable_t` (no SDL3/GLFW wrapper tax), plus optional Linux **AT-SPI2** (D-Bus) and full hierarchical WAI-ARIA + focus sync in WASM.
+6. **Ogreland Migration, Steam Island & Public Launch (`v0.2.0+`):**
+   - Power **Steam Island** directly on `ignite-ui`, migrate Ogreland apps off archived `v0.3.0`, publish reproducible peer benchmarks vs. GPUI/Qt/React/SolidJS, and enable public GitHub + GitHub Pages *(only after explicit user approval)*.
 
 ---
 

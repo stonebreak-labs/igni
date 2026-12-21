@@ -1034,11 +1034,11 @@ static void test_m11f_exact_advance_caret_and_hit_test(void) {
 
     iui_rect_t cr = iui_node_rect(ctx, caret_box);
     iui_rect_t ctr = iui_node_rect(ctx, code_txt);
-    float expected_ed_cx = spr.x + roundf(gut_w + 4.0f * 8.2f) - 1.0f;
+    float expected_ed_center = spr.x + gut_w + 4.0f * 8.2f;
     CHECK(fabsf(ctr.x - (spr.x + gut_w)) < 0.01f,
           "m11f: editor code_txt starts at exact gutter width offset");
-    CHECK(fabsf(cr.x - expected_ed_cx) < 0.01f && fabsf(cr.w - 2.0f) < 0.01f,
-          "m11f: editor caret is centered on exact unpadded character boundary (zero +1px drift)");
+    CHECK(fabsf((cr.x + cr.w * 0.5f) - expected_ed_center) < 0.01f && fabsf(cr.w - 1.6f) < 0.01f,
+          "m11f: editor caret is centered on exact unpadded subpixel character boundary (zero logical roundf wobble)");
 
     /* Click hit-testing at exact unpadded col 6 (6 * 8.2 = 49.2px) */
     iui_rect_t edr = iui_node_rect(ctx, ed);
@@ -1057,9 +1057,9 @@ static void test_m11f_exact_advance_caret_and_hit_test(void) {
     iui_rect_t tfr = iui_node_rect(ctx, tf);
     iui_node_t tf_caret = iui_node_last_child(ctx, tf);
     iui_rect_t tfcr = iui_node_rect(ctx, tf_caret);
-    float expected_tf_cx = tfr.x + roundf(pad_x + 6.0f * 8.2f) - 1.0f;
-    CHECK(fabsf(tfcr.x - expected_tf_cx) < 0.01f && fabsf(tfcr.w - 2.0f) < 0.01f,
-          "m11f: textfield caret is centered on exact unpadded character boundary");
+    float expected_tf_center = tfr.x + pad_x + 6.0f * 8.2f;
+    CHECK(fabsf((tfcr.x + tfcr.w * 0.5f) - expected_tf_center) < 0.01f && fabsf(tfcr.w - 1.6f) < 0.01f,
+          "m11f: textfield caret is centered on exact unpadded subpixel character boundary");
 
     float tf_click_x = tfr.x + pad_x + 3.0f * 8.2f;
     iui_input_pointer_down(ctx, win, tf_click_x, tfr.y + tfr.h * 0.5f, 0u, 200u);

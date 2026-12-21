@@ -507,6 +507,7 @@ static void sync_win_surface_scale(iui_wl_win_t *w) {
         w->phys_h = ph;
         w->needs_resize = true;
     }
+    w->be->atlas.measure_dpi_scale = w->dpi_scale;
     iui_win_resize(w->be->ctx, w->handle, w->logical_w, w->logical_h, w->dpi_scale);
 }
 

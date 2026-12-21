@@ -1229,7 +1229,7 @@ static void vk_emit_text_cmd(iui_vk_t *v, const iui_render_plan_t *plan, const i
     float ascent_phys = roundf(fpx * 0.96f * scale);
     bool is_axis_aligned = (fabsf(mat.b) < 1e-4f && fabsf(mat.c) < 1e-4f &&
                             fabsf(mat.a - 1.0f) < 1e-4f && fabsf(mat.d - 1.0f) < 1e-4f);
-    float base_x_phys = is_axis_aligned ? roundf(cmd->rect.x * scale) : (cmd->rect.x * scale);
+    float base_x_phys = cmd->rect.x * scale;
     float base_y_phys = is_axis_aligned ? roundf(cmd->rect.y * scale) : (cmd->rect.y * scale);
     bool stem_dark = is_dark && (cmd->color.r * 0.2126f + cmd->color.g * 0.7152f + cmd->color.b * 0.0722f > 0.35f);
 
@@ -1375,18 +1375,52 @@ static void vk_flatten_render_plan(iui_vk_t *v, const iui_render_plan_t *plan,
         switch (c->kind) {
             case IUI_CMD_CLIP_PUSH:
                 if (clip_sp + 1 < 32) {
-                    float nx0 = c->rect.x * scale;
-                    float ny0 = c->rect.y * scale;
-                    float nx1 = (c->rect.x + c->rect.w) * scale;
-                    float ny1 = (c->rect.y + c->rect.h) * scale;
-                    clip_stack[clip_sp + 1][0] = fmaxf(clip[0], nx0);
-                    clip_stack[clip_sp + 1][1] = fmaxf(clip[1], ny0);
-                    clip_stack[clip_sp + 1][2] = fminf(clip[2], nx1);
-                    clip_stack[clip_sp + 1][3] = fminf(clip[3], ny1);
-                    clip_rad_stack[clip_sp + 1][0] = c->radius.tl * scale;
-                    clip_rad_stack[clip_sp + 1][1] = c->radius.tr * scale;
-                    clip_rad_stack[clip_sp + 1][2] = c->radius.br * scale;
-                    clip_rad_stack[clip_sp + 1][3] = c->radius.bl * scale;
+                    float nx0, ny0, nx1, ny1;
+                    float nr[4];
+                    if (c->border_w > 0.01f && c->rect.w > 0.0f && c->rect.h > 0.0f) {
+                        float bw = c->border_w;
+                        float bw_phys = fmaxf(1.0f, roundf(bw * scale));
+                        nx0 = roundf((c->rect.x - bw) * scale) + bw_phys;
+                        ny0 = roundf((c->rect.y - bw) * scale) + bw_phys;
+                        nx1 = roundf((c->rect.x + c->rect.w + bw) * scale) - bw_phys;
+                        ny1 = roundf((c->rect.y + c->rect.h + bw) * scale) - bw_phys;
+                        if (nx1 < nx0) nx1 = nx0;
+                        if (ny1 < ny0) ny1 = ny0;
+                        nr[0] = (c->radius.tl > 0.001f) ? fmaxf(0.0f, (c->radius.tl + bw) * scale - bw_phys) : 0.0f;
+                        nr[1] = (c->radius.tr > 0.001f) ? fmaxf(0.0f, (c->radius.tr + bw) * scale - bw_phys) : 0.0f;
+                        nr[2] = (c->radius.br > 0.001f) ? fmaxf(0.0f, (c->radius.br + bw) * scale - bw_phys) : 0.0f;
+                        nr[3] = (c->radius.bl > 0.001f) ? fmaxf(0.0f, (c->radius.bl + bw) * scale - bw_phys) : 0.0f;
+                    } else {
+                        nx0 = roundf(c->rect.x * scale);
+                        ny0 = roundf(c->rect.y * scale);
+                        nx1 = roundf((c->rect.x + c->rect.w) * scale);
+                        ny1 = roundf((c->rect.y + c->rect.h) * scale);
+                        nr[0] = c->radius.tl * scale;
+                        nr[1] = c->radius.tr * scale;
+                        nr[2] = c->radius.br * scale;
+                        nr[3] = c->radius.bl * scale;
+                    }
+                    float ix0 = fmaxf(clip[0], nx0);
+                    float iy0 = fmaxf(clip[1], ny0);
+                    float ix1 = fminf(clip[2], nx1);
+                    float iy1 = fminf(clip[3], ny1);
+                    clip_stack[clip_sp + 1][0] = ix0;
+                    clip_stack[clip_sp + 1][1] = iy0;
+                    clip_stack[clip_sp + 1][2] = ix1;
+                    clip_stack[clip_sp + 1][3] = iy1;
+                    const float *pr = clip_rad_stack[clip_sp];
+                    float r_tl = (ix0 > nx0 + 0.5f || iy0 > ny0 + 0.5f) ? 0.0f : nr[0];
+                    float r_tr = (ix1 < nx1 - 0.5f || iy0 > ny0 + 0.5f) ? 0.0f : nr[1];
+                    float r_br = (ix1 < nx1 - 0.5f || iy1 < ny1 - 0.5f) ? 0.0f : nr[2];
+                    float r_bl = (ix0 > nx0 + 0.5f || iy1 < ny1 - 0.5f) ? 0.0f : nr[3];
+                    if (ix0 <= clip[0] + 1.0f && iy0 <= clip[1] + 1.0f) r_tl = fmaxf(r_tl, pr[0]);
+                    if (ix1 >= clip[2] - 1.0f && iy0 <= clip[1] + 1.0f) r_tr = fmaxf(r_tr, pr[1]);
+                    if (ix1 >= clip[2] - 1.0f && iy1 >= clip[3] - 1.0f) r_br = fmaxf(r_br, pr[2]);
+                    if (ix0 <= clip[0] + 1.0f && iy1 >= clip[3] - 1.0f) r_bl = fmaxf(r_bl, pr[3]);
+                    clip_rad_stack[clip_sp + 1][0] = r_tl;
+                    clip_rad_stack[clip_sp + 1][1] = r_tr;
+                    clip_rad_stack[clip_sp + 1][2] = r_br;
+                    clip_rad_stack[clip_sp + 1][3] = r_bl;
                     clip_sp++;
                 }
                 break;
@@ -1459,8 +1493,12 @@ static void vk_flatten_render_plan(iui_vk_t *v, const iui_render_plan_t *plan,
                     float rx1 = roundf((c->rect.x + c->rect.w) * scale);
                     float ry1 = roundf((c->rect.y + c->rect.h) * scale);
                     q.rect[0] = rx0; q.rect[1] = ry0;
-                    q.rect[2] = fmaxf(1.0f, rx1 - rx0);
-                    q.rect[3] = fmaxf(1.0f, ry1 - ry0);
+                    q.rect[2] = (c->rect.w <= 4.0f)
+                              ? fmaxf(1.0f, roundf(c->rect.w * scale))
+                              : fmaxf(1.0f, rx1 - rx0);
+                    q.rect[3] = (c->rect.h <= 4.0f)
+                              ? fmaxf(1.0f, roundf(c->rect.h * scale))
+                              : fmaxf(1.0f, ry1 - ry0);
                 } else {
                     q.rect[0] = c->rect.x * scale; q.rect[1] = c->rect.y * scale;
                     q.rect[2] = c->rect.w * scale; q.rect[3] = c->rect.h * scale;

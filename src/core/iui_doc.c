@@ -1581,8 +1581,8 @@ static void iui_tf_sync_view(iui_ctx_t *ctx, iui_tf_rt_t *rt) {
         if (focused && hi > lo) {
             float x0  = doc_measure_prefix(ctx, txt.data, lo, fpx, rt->monospace);
             float x1  = doc_measure_prefix(ctx, txt.data, hi, fpx, rt->monospace);
-            float sx0 = roundf(pad_x + x0);
-            float sx1 = roundf(pad_x + x1);
+            float sx0 = pad_x + x0;
+            float sx1 = pad_x + x1;
             iui_layout_in_t *sli = &ctx->nodes.layout_in[sidx];
             sli->display = IUI_DISPLAY_FLEX;
             sli->inset_x = iui_px(sx0);
@@ -1595,17 +1595,17 @@ static void iui_tf_sync_view(iui_ctx_t *ctx, iui_tf_rt_t *rt) {
         }
     }
 
-    /* Crisp 2px analytical SDF caret bar centered on exact character boundary (never ASCII '|') */
+    /* Crisp constant-width analytical SDF caret bar centered on exact character boundary */
     uint32_t cidx = 0u;
     if (iui_node_resolve(ctx, rt->caret_node, &cidx)) {
         if (focused && !rt->disabled) {
-            float bx = roundf(pad_x + caret_x) - 1.0f;
-            if (bx < pad_x - 1.0f) bx = pad_x - 1.0f;
+            float bx = pad_x + caret_x - 0.8f;
+            if (bx < pad_x - 0.8f) bx = pad_x - 0.8f;
             iui_layout_in_t *cli = &ctx->nodes.layout_in[cidx];
             cli->display = IUI_DISPLAY_FLEX;
             cli->inset_x = iui_px(bx);
             cli->inset_y = iui_px(4.0f);
-            cli->width   = iui_px(2.0f);
+            cli->width   = iui_px(1.6f);
             cli->height  = iui_px(fmaxf(fpx * 1.25f, tok->rem_px * 1.4f));
             iui_node_mark_dirty(ctx, rt->caret_node, IUI_DIRTY_LAYOUT | IUI_DIRTY_PAINT);
         } else {
@@ -1843,7 +1843,7 @@ iui_node_t iui_build_textfield(iui_ctx_t *ctx, const iui_textfield_t *spec) {
         iui_style_t cst = iui_style_default();
         cst.bg_kind        = IUI_BG_SOLID;
         cst.bg_tok         = IUI_TOK_ACCENT_FG;
-        cst.radius         = iui_radii_all(1.0f);
+        cst.radius         = iui_radii_all(0.0f);
         cst.z_index        = 5;
         cst.pointer_events = IUI_PE_NONE;
         iui_node_set_style(ctx, rt->caret_node, &cst);
@@ -2174,8 +2174,8 @@ static void iui_ed_sync(iui_ctx_t *ctx, iui_ed_rt_t *rt, bool scroll_to_caret) {
                 float x0 = doc_measure_prefix(ctx, lb.data, r0, fpx, true);
                 float x1 = doc_measure_prefix(ctx, lb.data, r1, fpx, true);
                 if (sel_hi > le) x1 += fpx * 0.65f; /* include newline highlight */
-                float sx0 = roundf(gut_w + x0);
-                float sx1 = roundf(gut_w + x1);
+                float sx0 = gut_w + x0;
+                float sx1 = gut_w + x1;
                 iui_layout_in_t *sli = &ctx->nodes.layout_in[selidx];
                 sli->display = IUI_DISPLAY_FLEX;
                 sli->inset_x = iui_px(sx0);
@@ -2222,7 +2222,7 @@ static void iui_ed_sync(iui_ctx_t *ctx, iui_ed_rt_t *rt, bool scroll_to_caret) {
         }
     }
 
-    /* Crisp 2px SDF caret bar */
+    /* Crisp constant-width SDF caret bar (exact subpixel placement; backend snaps width cleanly) */
     uint32_t cidx = 0u;
     if (iui_node_resolve(ctx, rt->caret_box, &cidx)) {
         if (focused && !rt->read_only) {
@@ -2232,13 +2232,13 @@ static void iui_ed_sync(iui_ctx_t *ctx, iui_ed_rt_t *rt, bool scroll_to_caret) {
             if (pre_len > 0u) {
                 cx += doc_measure_prefix(ctx, pre, pre_cur <= pre_len ? pre_cur : pre_len, fpx, true);
             }
-            float bx = roundf(gut_w + cx) - 1.0f;
-            if (bx < gut_w - 1.0f) bx = gut_w - 1.0f;
+            float bx = gut_w + cx - 0.8f;
+            if (bx < gut_w - 0.8f) bx = gut_w - 0.8f;
             iui_layout_in_t *cli = &ctx->nodes.layout_in[cidx];
             cli->display = IUI_DISPLAY_FLEX;
             cli->inset_x = iui_px(bx);
             cli->inset_y = iui_px(pad_y + (float)cloc.line * line_h + 1.0f);
-            cli->width   = iui_px(2.0f);
+            cli->width   = iui_px(1.6f);
             cli->height  = iui_px(line_h - 2.0f);
             iui_node_mark_dirty(ctx, rt->caret_box, IUI_DIRTY_LAYOUT | IUI_DIRTY_PAINT);
         } else {
@@ -2448,7 +2448,7 @@ iui_node_t iui_build_code_editor(iui_ctx_t *ctx, const iui_editor_t *spec) {
         iui_style_t st = iui_style_default();
         st.bg_kind        = IUI_BG_SOLID;
         st.bg_tok         = IUI_TOK_ACCENT_FG;
-        st.radius         = iui_radii_all(1.0f);
+        st.radius         = iui_radii_all(0.0f);
         st.z_index        = 8;
         st.pointer_events = IUI_PE_NONE;
         iui_node_set_style(ctx, rt->caret_box, &st);

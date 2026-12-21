@@ -221,10 +221,19 @@ static void iui_compile_node(iui_ctx_t *ctx, uint32_t idx, iui_render_plan_t *pl
         }
     }
 
-    /* 4. SDF Rounded Rect / Linear or Radial Gradient / Border */
-    bool has_bg = (st->bg_kind != IUI_BG_NONE);
-    bool has_bd = (st->border_w > 0.0f);
-    if ((has_bg || has_bd) && eff_rect.w > 0.01f && eff_rect.h > 0.01f) {
+    /* 4. SDF Rounded Rect / Linear or Radial Gradient / Border
+     *    When a container clips children AND has a border (CSS overflow:hidden + border + border-radius),
+     *    emit fill-only before CLIP_PUSH, inset CLIP_PUSH to the exact inner padding box with inner radii
+     *    max(0, r - bw), and emit a border-only pass after CLIP_POP so flush children never overwrite the
+     *    parent's rounded border or poke square corners through it. */
+    bool has_bg    = (st->bg_kind != IUI_BG_NONE);
+    bool has_bd    = (st->border_w > 0.0f);
+    bool push_clip = li->scroll_x || li->scroll_y || li->clip_overflow;
+    bool split_bd  = push_clip && has_bd && eff_rect.w > 0.01f && eff_rect.h > 0.01f;
+    iui_rgba_t bd_col = (st->border_tok != IUI_TOK_NONE)
+                      ? iui_tok_color(&ctx->tokens, st->border_tok) : st->border_color;
+
+    if ((has_bg || (has_bd && !split_bd)) && eff_rect.w > 0.01f && eff_rect.h > 0.01f) {
         iui_render_cmd_t *rc = iui_plan_push_cmd(plan, IUI_CMD_RECT, h);
         if (rc) {
             rc->rect            = eff_rect;
@@ -232,9 +241,8 @@ static void iui_compile_node(iui_ctx_t *ctx, uint32_t idx, iui_render_plan_t *pl
             rc->bg_kind         = st->bg_kind;
             rc->color           = (st->bg_tok != IUI_TOK_NONE)
                                 ? iui_tok_color(&ctx->tokens, st->bg_tok) : st->bg_color;
-            rc->border_w        = st->border_w;
-            rc->border_color    = (st->border_tok != IUI_TOK_NONE)
-                                ? iui_tok_color(&ctx->tokens, st->border_tok) : st->border_color;
+            rc->border_w        = split_bd ? 0.0f : st->border_w;
+            rc->border_color    = split_bd ? iui_rgba(0.0f, 0.0f, 0.0f, 0.0f) : bd_col;
             rc->grad_angle_deg  = st->grad_angle_deg;
             rc->grad_stop_count = st->grad_stop_count;
             memcpy(rc->grad_stops, st->grad_stops, sizeof(rc->grad_stops));
@@ -269,8 +277,12 @@ static void iui_compile_node(iui_ctx_t *ctx, uint32_t idx, iui_render_plan_t *pl
                                 ? iui_rgba(0.0f, 0.0f, 0.0f, 0.14f)
                                 : iui_rgba_a(ctx->tokens.fg_primary, ctx->tokens.is_dark ? 0.11f : 0.09f);
                     if (st->border_w > 0.0f) {
-                        mc->border_w     = st->border_w;
-                        mc->border_color = ctx->tokens.border_strong;
+                        if (split_bd) {
+                            bd_col = ctx->tokens.border_strong;
+                        } else {
+                            mc->border_w     = st->border_w;
+                            mc->border_color = ctx->tokens.border_strong;
+                        }
                     }
                 } else if (is_hov) {
                     mc->bg_kind = IUI_BG_SOLID;
@@ -278,9 +290,14 @@ static void iui_compile_node(iui_ctx_t *ctx, uint32_t idx, iui_render_plan_t *pl
                                 ? iui_rgba(1.0f, 1.0f, 1.0f, 0.10f)
                                 : ctx->tokens.surface_hover;
                     if (st->border_w > 0.0f && st->border_tok == IUI_TOK_BORDER_SUBTLE) {
-                        mc->border_w     = st->border_w;
-                        mc->border_color = iui_rgba_a(ctx->tokens.fg_primary,
-                                                      ctx->tokens.is_dark ? 0.16f : 0.15f);
+                        iui_rgba_t hbc = iui_rgba_a(ctx->tokens.fg_primary,
+                                                    ctx->tokens.is_dark ? 0.16f : 0.15f);
+                        if (split_bd) {
+                            bd_col = hbc;
+                        } else {
+                            mc->border_w     = st->border_w;
+                            mc->border_color = hbc;
+                        }
                     }
                 }
             }
@@ -499,12 +516,30 @@ static void iui_compile_node(iui_ctx_t *ctx, uint32_t idx, iui_render_plan_t *pl
     }
 
     /* 6. Balanced Clip Scissor & Z-Sorted Children */
-    bool push_clip = li->scroll_x || li->scroll_y || li->clip_overflow;
     if (push_clip) {
         iui_render_cmd_t *cp = iui_plan_push_cmd(plan, IUI_CMD_CLIP_PUSH, h);
         if (cp) {
-            cp->rect   = iui_rect_intersect(lo->clip_rect, lo->rect);
-            cp->radius = st->radius;
+            iui_rect_t  clip_box = eff_rect;
+            iui_radii_t clip_rad = eff_rad;
+            if (split_bd) {
+                float bw = st->border_w;
+                clip_box.x += bw;
+                clip_box.y += bw;
+                clip_box.w  = clip_box.w > 2.0f * bw ? (clip_box.w - 2.0f * bw) : 0.0f;
+                clip_box.h  = clip_box.h > 2.0f * bw ? (clip_box.h - 2.0f * bw) : 0.0f;
+                clip_rad.tl = eff_rad.tl > bw ? (eff_rad.tl - bw) : 0.0f;
+                clip_rad.tr = eff_rad.tr > bw ? (eff_rad.tr - bw) : 0.0f;
+                clip_rad.br = eff_rad.br > bw ? (eff_rad.br - bw) : 0.0f;
+                clip_rad.bl = eff_rad.bl > bw ? (eff_rad.bl - bw) : 0.0f;
+                cp->border_w = bw;
+            }
+            iui_rect_t clipped = iui_rect_intersect(lo->clip_rect, clip_box);
+            if (clipped.x > clip_box.x + 0.5f) { clip_rad.tl = 0.0f; clip_rad.bl = 0.0f; }
+            if (clipped.y > clip_box.y + 0.5f) { clip_rad.tl = 0.0f; clip_rad.tr = 0.0f; }
+            if (clipped.x + clipped.w < clip_box.x + clip_box.w - 0.5f) { clip_rad.tr = 0.0f; clip_rad.br = 0.0f; }
+            if (clipped.y + clipped.h < clip_box.y + clip_box.h - 0.5f) { clip_rad.bl = 0.0f; clip_rad.br = 0.0f; }
+            cp->rect   = clipped;
+            cp->radius = clip_rad;
         }
     }
 
@@ -560,6 +595,18 @@ static void iui_compile_node(iui_ctx_t *ctx, uint32_t idx, iui_render_plan_t *pl
                 sb->bg_kind = IUI_BG_SOLID;
                 sb->color   = iui_rgba_a(ctx->tokens.fg_primary, alpha);
             }
+        }
+    }
+
+    /* 6c. Deferred Border-Only Pass for Clipped Containers (drawn cleanly over clipped children) */
+    if (split_bd && bd_col.a > 0.001f) {
+        iui_render_cmd_t *bc = iui_plan_push_cmd(plan, IUI_CMD_RECT, h);
+        if (bc) {
+            bc->rect         = eff_rect;
+            bc->radius       = eff_rad;
+            bc->bg_kind      = IUI_BG_NONE;
+            bc->border_w     = st->border_w;
+            bc->border_color = bd_col;
         }
     }
 
