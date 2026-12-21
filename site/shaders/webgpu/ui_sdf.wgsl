@@ -1,9 +1,11 @@
 // Ignite UI v1.0 — WebGPU WGSL Full Post-FX SDF Shader (100% Parity with Vulkan GLSL 450)
 
 struct Uniforms {
-    viewport : vec2<f32>,
-    scale    : f32,
-    time_sec : f32,
+    viewport    : vec2<f32>,
+    blur_uv_max : vec2<f32>,
+    scale       : f32,
+    time_sec    : f32,
+    _pad        : vec2<f32>,
 };
 
 struct UiQuad {
@@ -166,7 +168,8 @@ fn evalGradient(q : UiQuad, t : f32) -> vec4<f32> {
 fn fs_main(in : VsOut) -> @location(0) vec4<f32> {
     let q = quads[in.v_idx];
     let atlas_s = textureSample(u_atlas, u_samp, in.v_uv);
-    let blur_uv = clamp(in.v_frag_px / max(u_pc.viewport, vec2<f32>(1.0, 1.0)), vec2<f32>(0.0), vec2<f32>(1.0));
+    let bmax = max(u_pc.blur_uv_max, vec2<f32>(1e-4, 1e-4));
+    let blur_uv = clamp(in.v_frag_px / max(u_pc.viewport, vec2<f32>(1.0, 1.0)), vec2<f32>(0.0), vec2<f32>(1.0)) * bmax;
     let blur_s = textureSample(u_blur, u_samp, blur_uv);
 
     let half_sz = in.v_size * 0.5;
@@ -251,9 +254,9 @@ fn fs_main(in : VsOut) -> @location(0) vec4<f32> {
 
         let refr_px = bevel_w * 1.45 * bevel_curve;
         let disp_px = bevel_w * 0.42 * bevel_curve;
-        let uv_r = clamp((in.v_frag_px - g_scr * (refr_px - disp_px)) / vp, vec2<f32>(0.0), vec2<f32>(1.0));
-        let uv_g = clamp((in.v_frag_px - g_scr * refr_px) / vp, vec2<f32>(0.0), vec2<f32>(1.0));
-        let uv_b = clamp((in.v_frag_px - g_scr * (refr_px + disp_px)) / vp, vec2<f32>(0.0), vec2<f32>(1.0));
+        let uv_r = clamp((in.v_frag_px - g_scr * (refr_px - disp_px)) / vp, vec2<f32>(0.0), vec2<f32>(1.0)) * bmax;
+        let uv_g = clamp((in.v_frag_px - g_scr * refr_px) / vp, vec2<f32>(0.0), vec2<f32>(1.0)) * bmax;
+        let uv_b = clamp((in.v_frag_px - g_scr * (refr_px + disp_px)) / vp, vec2<f32>(0.0), vec2<f32>(1.0)) * bmax;
         let refr_rgb = vec3<f32>(
             textureSampleLevel(u_blur, u_samp, uv_r, 0.0).r,
             textureSampleLevel(u_blur, u_samp, uv_g, 0.0).g,

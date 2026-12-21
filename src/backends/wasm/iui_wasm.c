@@ -123,6 +123,14 @@ static size_t          g_clipboard_len = 0u;
 static bool            g_a11y_synced_once = false;
 static uint32_t        g_a11y_last_focus  = 0u;
 static uint32_t        g_a11y_last_wins   = 0u;
+static bool            g_a11y_dirty_pending = false;
+static bool            g_a11y_force_sync    = false;
+static double          g_last_resize_ms     = 0.0;
+
+extern size_t   iui_wasm_heap_used_bytes(void);
+extern size_t   iui_wasm_heap_high_water_bytes(void);
+extern size_t   iui_wasm_heap_cap_bytes(void);
+extern uint32_t iui_wasm_heap_oom_count_raw(void);
 
 /* Active transform/clip state during JS glyph callback */
 static float g_cur_clip[4]       = { 0.0f, 0.0f, 4096.0f, 4096.0f };
@@ -1294,10 +1302,21 @@ void iui_wasm_resize(float w, float h, float scale) {
     g_vp_w = w > 1.0f ? w : 1.0f;
     g_vp_h = h > 1.0f ? h : 1.0f;
     g_dpi  = scale > 0.25f ? scale : 1.0f;
+    g_last_resize_ms = iui_wasm_js_now_ms();
     if (g_ctx && !iui_win_is_null(g_primary_win)) {
         iui_win_resize(g_ctx, g_primary_win, g_vp_w, g_vp_h, g_dpi);
         wasm_win_slot_t *ps = find_wasm_win(g_primary_win);
         if (ps) { ps->w = g_vp_w; ps->h = g_vp_h; }
+        /* Keep any floating secondary/popup portals inside the resized viewport */
+        for (uint32_t i = 0u; i < WASM_MAX_WINS; i++) {
+            if (!g_wins[i].active || iui_win_eq(g_wins[i].handle, g_primary_win)) continue;
+            if (g_wins[i].offset_x + g_wins[i].w > g_vp_w - 8.0f) {
+                g_wins[i].offset_x = floorf(fmaxf(8.0f, g_vp_w - g_wins[i].w - 8.0f));
+            }
+            if (g_wins[i].offset_y + g_wins[i].h > g_vp_h - 8.0f) {
+                g_wins[i].offset_y = floorf(fmaxf(8.0f, g_vp_h - g_wins[i].h - 8.0f));
+            }
+        }
     }
 }
 
@@ -1332,6 +1351,7 @@ void iui_wasm_pointer_move(float x, float y, double now_ms) {
 __attribute__((export_name("iui_wasm_pointer_button")))
 void iui_wasm_pointer_button(float x, float y, uint32_t btn, int pressed, double now_ms) {
     if (!g_ctx) return;
+    g_last_resize_ms = 0.0; /* user interaction flushes any deferred resize ARIA sync immediately */
     float lx = x, ly = y;
     wasm_win_slot_t *w = pick_win_at(x, y, &lx, &ly);
     /* Clicking outside an open popup dismisses it cleanly (matching xdg_popup grab) */
@@ -1358,6 +1378,7 @@ void iui_wasm_wheel(float x, float y, float dx, float dy, int smooth, double now
 __attribute__((export_name("iui_wasm_key")))
 void iui_wasm_key(uint32_t key, uint32_t mods, int pressed, const char *txt, uint32_t txt_len, double now_ms) {
     if (!g_ctx) return;
+    g_last_resize_ms = 0.0; /* keyboard interaction flushes any deferred resize ARIA sync immediately */
     if (pressed && (mods & IUI_MOD_CTRL) != 0u) {
         const iui_theme_t *th = iui_ctx_theme(g_ctx);
         float z = th ? th->zoom : 1.0f;
@@ -1389,6 +1410,8 @@ void iui_wasm_toggle_theme(void) {
 
 __attribute__((export_name("iui_wasm_on_hash_change")))
 void iui_wasm_on_hash_change(const char *ptr, uint32_t len) {
+    g_last_resize_ms  = 0.0; /* route navigation syncs ARIA immediately */
+    g_a11y_force_sync = true;
     uint32_t n = len < (uint32_t)(sizeof(g_current_hash) - 1u)
                ? len : (uint32_t)(sizeof(g_current_hash) - 1u);
     if (ptr && n > 0u) {
@@ -1442,11 +1465,19 @@ int iui_wasm_step_frame(double now_ms) {
         }
     }
     uint32_t cur_focus = iui_focus_get(g_ctx).raw;
-    if (!g_a11y_synced_once || any_layout || any_struct_or_val || win_mask != g_a11y_last_wins) {
+    bool must_sync_now = !g_a11y_synced_once || g_a11y_force_sync || (win_mask != g_a11y_last_wins);
+    bool resize_burst  = (g_last_resize_ms > 0.0 && (now_ms - g_last_resize_ms) < 150.0);
+    if (any_layout || any_struct_or_val) {
+        g_a11y_dirty_pending = true;
+    }
+    if (must_sync_now || (g_a11y_dirty_pending && !resize_burst)) {
         wasm_sync_a11y_tree(cur_focus);
-        g_a11y_synced_once = true;
-        g_a11y_last_wins   = win_mask;
-        g_a11y_last_focus  = cur_focus;
+        g_a11y_synced_once   = true;
+        g_a11y_dirty_pending = false;
+        g_a11y_force_sync    = false;
+        g_a11y_last_wins     = win_mask;
+        g_a11y_last_focus    = cur_focus;
+        if (!resize_burst) g_last_resize_ms = 0.0;
     } else if (cur_focus != g_a11y_last_focus) {
         iui_wasm_js_a11y_focus(cur_focus);
         g_a11y_last_focus = cur_focus;
@@ -1487,7 +1518,12 @@ __attribute__((export_name("iui_wasm_next_timer_ms")))
 double iui_wasm_next_timer_ms(void) {
     if (!g_ctx) return -1.0;
     uint64_t next = iui_timers_next_wake_ms(g_ctx);
-    return (next == UINT64_MAX) ? -1.0 : (double)next;
+    double out = (next == UINT64_MAX) ? -1.0 : (double)next;
+    if (g_a11y_dirty_pending && g_last_resize_ms > 0.0) {
+        double a11y_wake = g_last_resize_ms + 160.0;
+        if (out < 0.0 || a11y_wake < out) out = a11y_wake;
+    }
+    return out;
 }
 
 __attribute__((export_name("iui_wasm_wants_frame")))
@@ -1557,3 +1593,7 @@ __attribute__((export_name("iui_wasm_cursor")))          uint32_t    iui_wasm_cu
     if (!g_ctx) return (uint32_t)IUI_CURSOR_DEFAULT;
     return (uint32_t)iui_effective_cursor(g_ctx);
 }
+__attribute__((export_name("iui_wasm_heap_used")))       uint32_t    iui_wasm_heap_used(void)       { return (uint32_t)iui_wasm_heap_used_bytes(); }
+__attribute__((export_name("iui_wasm_heap_high_water"))) uint32_t    iui_wasm_heap_high_water(void) { return (uint32_t)iui_wasm_heap_high_water_bytes(); }
+__attribute__((export_name("iui_wasm_heap_cap")))        uint32_t    iui_wasm_heap_cap(void)        { return (uint32_t)iui_wasm_heap_cap_bytes(); }
+__attribute__((export_name("iui_wasm_heap_oom_count")))  uint32_t    iui_wasm_heap_oom_count(void)  { return iui_wasm_heap_oom_count_raw(); }

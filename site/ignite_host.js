@@ -579,6 +579,8 @@ class GlyphAtlas {
     this.penY = 2;
     this.rowH = 0;
     this.dirty = true;
+    this.dirtyY0 = 0;
+    this.dirtyY1 = 4;
     this.cache = new Map();
     this.measureCache = new Map();
   }
@@ -621,6 +623,8 @@ class GlyphAtlas {
       this.penX = 2;
       this.penY = 2;
       this.rowH = 0;
+      this.dirtyY0 = 0;
+      this.dirtyY1 = ATLAS_H;
     }
 
     const x = this.penX;
@@ -631,6 +635,8 @@ class GlyphAtlas {
     this.ctx.fillStyle = "#ffffff";
     this.ctx.textBaseline = "alphabetic";
     this.ctx.fillText(str, x + 2, y + baselineOff);
+    this.dirtyY0 = Math.min(this.dirtyY0, y);
+    this.dirtyY1 = Math.max(this.dirtyY1, Math.min(ATLAS_H, y + h + 2));
     this.dirty = true;
 
     g = {
@@ -643,15 +649,26 @@ class GlyphAtlas {
   }
 
   getDirtySlice() {
-    const usedH = Math.min(ATLAS_H, Math.max(4, this.penY + this.rowH + 4));
-    const pixels = this.ctx.getImageData(0, 0, ATLAS_W, usedH).data;
-    return { usedH, pixels };
+    const y0 = Math.max(0, Math.min(ATLAS_H - 1, this.dirtyY0));
+    const y1 = Math.max(y0 + 1, Math.min(ATLAS_H, this.dirtyY1));
+    const h = y1 - y0;
+    const pixels = this.ctx.getImageData(0, y0, ATLAS_W, h).data;
+    this.dirtyY0 = ATLAS_H;
+    this.dirtyY1 = 0;
+    this.dirty = false;
+    return { y0, h, pixels };
+  }
+
+  markFullDirty() {
+    this.dirtyY0 = 0;
+    this.dirtyY1 = Math.min(ATLAS_H, Math.max(4, this.penY + this.rowH + 4));
+    this.dirty = true;
   }
 }
 
 // ==================== WebGPU Renderer (WGSL Primary, Linear RGBA16F + Kawase Blur) ====================
 
-async function createWebGPURenderer(canvas, baseUrl) {
+async function createWebGPURenderer(canvas, baseUrl, skipProbe = false) {
   if (!("gpu" in navigator)) return null;
   let adapter = null;
   try { adapter = await navigator.gpu.requestAdapter(); } catch { return null; }
@@ -662,49 +679,57 @@ async function createWebGPURenderer(canvas, baseUrl) {
 
   // Probe swapchain backing & actual pixel presentation on a throwaway canvas first
   // so main canvas stays clean for deterministic WebGL2 fallback if WebGPU fails or presents black.
-  const probe = document.createElement("canvas");
-  probe.width = 16; probe.height = 16;
-  const probeCtx = probe.getContext("webgpu");
-  if (!probeCtx) return null;
-  const safePopScope = async () => {
-    try { return await device.popErrorScope(); } catch { return new Error("webgpu device lost"); }
-  };
-  try {
-    device.pushErrorScope("validation");
-    probeCtx.configure({ device, format: swapFormat, alphaMode: "premultiplied" });
-    const pt = probeCtx.getCurrentTexture();
-    if (!pt || pt.width === 0) { await safePopScope(); return null; }
-    const penc = device.createCommandEncoder();
-    const pp = penc.beginRenderPass({
-      colorAttachments: [{
-        view: pt.createView(),
-        loadOp: "clear",
-        storeOp: "store",
-        clearValue: { r: 0.0, g: 1.0, b: 0.0, a: 1.0 },
-      }],
-    });
-    pp.end();
-    device.queue.submit([penc.finish()]);
-    await device.queue.onSubmittedWorkDone();
-  } catch {
-    await safePopScope();
-    return null;
-  }
-  const probeErr = await safePopScope();
-  if (probeErr) return null;
+  if (!skipProbe) {
+    const probe = document.createElement("canvas");
+    probe.width = 16; probe.height = 16;
+    const probeCtx = probe.getContext("webgpu");
+    if (!probeCtx) return null;
+    const safePopScope = async () => {
+      try { return await device.popErrorScope(); } catch { return new Error("webgpu device lost"); }
+    };
+    try {
+      device.pushErrorScope("validation");
+      probeCtx.configure({ device, format: swapFormat, alphaMode: "premultiplied" });
+      const pt = probeCtx.getCurrentTexture();
+      if (!pt || pt.width === 0) { await safePopScope(); return null; }
+      const penc = device.createCommandEncoder();
+      const pp = penc.beginRenderPass({
+        colorAttachments: [{
+          view: pt.createView(),
+          loadOp: "clear",
+          storeOp: "store",
+          clearValue: { r: 0.0, g: 1.0, b: 0.0, a: 1.0 },
+        }],
+      });
+      pp.end();
+      device.queue.submit([penc.finish()]);
+      await device.queue.onSubmittedWorkDone();
+    } catch {
+      await safePopScope();
+      return null;
+    }
+    const probeErr = await safePopScope();
+    if (probeErr) return null;
 
-  try {
-    const readback = document.createElement("canvas");
-    readback.width = 4; readback.height = 4;
-    const rctx = readback.getContext("2d", { willReadFrequently: true });
-    if (!rctx) return null;
-    rctx.clearRect(0, 0, 4, 4);
-    rctx.drawImage(probe, 0, 0, 4, 4);
-    const px = rctx.getImageData(2, 2, 1, 1).data;
-    if (!(px[1] > 128 && px[3] > 128)) return null;
-  } catch {
-    return null;
+    try {
+      const readback = document.createElement("canvas");
+      readback.width = 4; readback.height = 4;
+      const rctx = readback.getContext("2d", { willReadFrequently: true });
+      if (!rctx) return null;
+      rctx.clearRect(0, 0, 4, 4);
+      rctx.drawImage(probe, 0, 0, 4, 4);
+      const px = rctx.getImageData(2, 2, 1, 1).data;
+      if (!(px[1] > 128 && px[3] > 128)) return null;
+    } catch {
+      return null;
+    }
   }
+
+  let deviceLost = false;
+  device.addEventListener("uncapturederror", (ev) => {
+    console.error("WebGPU uncaptured error:", ev && ev.error ? ev.error.message : ev);
+  });
+  device.lost.then(() => { deviceLost = true; }).catch(() => { deviceLost = true; });
 
   const ctx = canvas.getContext("webgpu");
   if (!ctx) return null;
@@ -777,7 +802,7 @@ async function createWebGPURenderer(canvas, baseUrl) {
     primitive: { topology: "triangle-list" },
   });
 
-  const sdfUniBuf  = device.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+  const sdfUniBuf  = device.createBuffer({ size: 32, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
   const quadBuf    = device.createBuffer({ size: 16384 * QUAD_BYTES, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
   const vecVtxBuf  = device.createBuffer({ size: 65536 * 24, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
   const vecIdxBuf  = device.createBuffer({ size: 196608 * 4, usage: GPUBufferUsage.INDEX | GPUBufferUsage.COPY_DST });
@@ -895,57 +920,100 @@ struct IuiShaderOut {
   });
   const sampler = device.createSampler({ magFilter: "linear", minFilter: "linear" });
 
-  let rtW = 0, rtH = 0;
+  const maxTexDim = Math.min(8192, (device.limits && device.limits.maxTextureDimension2D) || 8192);
+  const RT_QUANT = 256;
+  let allocW = 0, allocH = 0, allocHW = 0, allocHH = 0, allocQW = 0, allocQH = 0;
   let sceneMsaaTex = null, sceneTex = null, halfTex = null, quarterTex = null;
+  let sceneMsaaView = null, sceneView = null, halfView = null, quarterView = null;
   let sdfBG = null;
 
-  function ensureTargets(w, h) {
-    if (rtW === w && rtH === h && sceneTex) return;
+  function ensureTargets(w, h, allowShrink) {
+    const cw = Math.max(1, Math.min(maxTexDim, w));
+    const ch = Math.max(1, Math.min(maxTexDim, h));
+    const needW = Math.min(maxTexDim, Math.max(RT_QUANT, Math.ceil(cw / RT_QUANT) * RT_QUANT));
+    const needH = Math.min(maxTexDim, Math.max(RT_QUANT, Math.ceil(ch / RT_QUANT) * RT_QUANT));
+    const mustGrow = !sceneTex || cw > allocW || ch > allocH;
+    const canShrink = allowShrink && sceneTex && (allocW > needW + RT_QUANT || allocH > needH + RT_QUANT);
+    if (!mustGrow && !canShrink) return;
     if (sceneMsaaTex) sceneMsaaTex.destroy();
     if (sceneTex) sceneTex.destroy();
     if (halfTex) halfTex.destroy();
     if (quarterTex) quarterTex.destroy();
-    rtW = Math.max(1, w); rtH = Math.max(1, h);
-    const hw = Math.max(1, Math.floor(rtW / 2)), hh = Math.max(1, Math.floor(rtH / 2));
-    const qw = Math.max(1, Math.floor(hw / 2)),  qh = Math.max(1, Math.floor(hh / 2));
+    allocW = needW; allocH = needH;
+    allocHW = Math.max(1, Math.floor(allocW / 2)); allocHH = Math.max(1, Math.floor(allocH / 2));
+    allocQW = Math.max(1, Math.floor(allocHW / 2)); allocQH = Math.max(1, Math.floor(allocHH / 2));
     const u = GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING;
-    sceneMsaaTex = device.createTexture({ size: [rtW, rtH, 1], sampleCount: 4, format: sceneFormat, usage: GPUTextureUsage.RENDER_ATTACHMENT });
-    sceneTex     = device.createTexture({ size: [rtW, rtH, 1], format: sceneFormat, usage: u });
-    halfTex      = device.createTexture({ size: [hw, hh, 1],   format: sceneFormat, usage: u });
-    quarterTex   = device.createTexture({ size: [qw, qh, 1],   format: sceneFormat, usage: u });
+    sceneMsaaTex = device.createTexture({ size: [allocW, allocH, 1], sampleCount: 4, format: sceneFormat, usage: GPUTextureUsage.RENDER_ATTACHMENT });
+    sceneTex     = device.createTexture({ size: [allocW, allocH, 1], format: sceneFormat, usage: u });
+    halfTex      = device.createTexture({ size: [allocHW, allocHH, 1], format: sceneFormat, usage: u });
+    quarterTex   = device.createTexture({ size: [allocQW, allocQH, 1], format: sceneFormat, usage: u });
+    sceneMsaaView = sceneMsaaTex.createView();
+    sceneView     = sceneTex.createView();
+    halfView      = halfTex.createView();
+    quarterView   = quarterTex.createView();
     sdfBG = device.createBindGroup({
       layout: sdfPipe.getBindGroupLayout(0),
       entries: [
         { binding: 0, resource: { buffer: sdfUniBuf } },
         { binding: 1, resource: { buffer: quadBuf } },
         { binding: 2, resource: atlasTex.createView() },
-        { binding: 3, resource: halfTex.createView() },
+        { binding: 3, resource: halfView },
         { binding: 4, resource: sampler },
       ],
     });
   }
 
+  const sdfUniArr = new Float32Array(8);
+  const blurUniArr = new Float32Array(8);
+  let inFlight = 0;
+
   return {
     name: "WebGPU",
-    render(atlas, w, h, scale, timeSec, clearRgba, mem, quadPtr, quadCount, vtxPtr, vtxCount, idxPtr, idxCount, opsPtr, opsCount, shaderCtx) {
-      ensureTargets(w, h);
+    maxTexDim,
+    isGpuBusy() {
+      return !deviceLost && inFlight >= 2;
+    },
+    render(atlas, w, h, scale, timeSec, clearRgba, mem, quadPtr, quadCount, vtxPtr, vtxCount, idxPtr, idxCount, opsPtr, opsCount, shaderCtx, allowShrink = false) {
+      if (deviceLost || w < 1 || h < 1) return;
+      let swapTex = null;
+      try { swapTex = ctx.getCurrentTexture(); } catch { return; }
+      if (!swapTex || swapTex.width < 1 || swapTex.height < 1) return;
+
+      const drawW = Math.max(1, Math.min(maxTexDim, w, swapTex.width));
+      const drawH = Math.max(1, Math.min(maxTexDim, h, swapTex.height));
+      ensureTargets(drawW, drawH, allowShrink);
+
       if (atlas && atlas.dirty) {
-        const { usedH, pixels } = atlas.getDirtySlice();
+        const { y0, h: dh, pixels } = atlas.getDirtySlice();
         device.queue.writeTexture(
-          { texture: atlasTex, origin: [0, 0, 0] },
+          { texture: atlasTex, origin: [0, y0, 0] },
           pixels,
-          { bytesPerRow: ATLAS_W * 4, rowsPerImage: usedH },
-          [ATLAS_W, usedH, 1]
+          { bytesPerRow: ATLAS_W * 4, rowsPerImage: dh },
+          [ATLAS_W, dh, 1]
         );
-        atlas.dirty = false;
       }
-      device.queue.writeBuffer(sdfUniBuf, 0, new Float32Array([w, h, scale, timeSec]));
-      if (quadCount > 0) {
-        device.queue.writeBuffer(quadBuf, 0, new Uint8Array(mem.buffer, quadPtr, quadCount * QUAD_BYTES));
+
+      const hw = Math.max(1, Math.floor(drawW / 2)), hh = Math.max(1, Math.floor(drawH / 2));
+      const qw = Math.max(1, Math.floor(hw / 2)),    qh = Math.max(1, Math.floor(hh / 2));
+      const sceneUvX = drawW / allocW, sceneUvY = drawH / allocH;
+      const halfUvX  = hw / allocHW,   halfUvY  = hh / allocHH;
+      const qtrUvX   = qw / allocQW,   qtrUvY   = qh / allocQH;
+
+      sdfUniArr[0] = drawW; sdfUniArr[1] = drawH;
+      sdfUniArr[2] = halfUvX; sdfUniArr[3] = halfUvY;
+      sdfUniArr[4] = scale; sdfUniArr[5] = timeSec;
+      sdfUniArr[6] = 0; sdfUniArr[7] = 0;
+      device.queue.writeBuffer(sdfUniBuf, 0, sdfUniArr);
+
+      const safeQuads = Math.min(16384, quadCount);
+      const safeVtx   = Math.min(65536, vtxCount);
+      const safeIdx   = Math.min(196608, idxCount);
+      if (safeQuads > 0) {
+        device.queue.writeBuffer(quadBuf, 0, new Uint8Array(mem.buffer, quadPtr, safeQuads * QUAD_BYTES));
       }
-      if (vtxCount > 0 && idxCount > 0) {
-        device.queue.writeBuffer(vecVtxBuf, 0, new Uint8Array(mem.buffer, vtxPtr, vtxCount * 24));
-        device.queue.writeBuffer(vecIdxBuf, 0, new Uint8Array(mem.buffer, idxPtr, idxCount * 4));
+      if (safeVtx > 0 && safeIdx > 0) {
+        device.queue.writeBuffer(vecVtxBuf, 0, new Uint8Array(mem.buffer, vtxPtr, safeVtx * 24));
+        device.queue.writeBuffer(vecIdxBuf, 0, new Uint8Array(mem.buffer, idxPtr, safeIdx * 4));
       }
       if (shaderCtx && shaderCtx.uboCount > 0 && shaderCtx.uboPtr) {
         const cnt = Math.min(128, shaderCtx.uboCount);
@@ -954,24 +1022,23 @@ struct IuiShaderOut {
 
       const opView = new DataView(mem.buffer, opsPtr, opsCount * OP_BYTES);
       const enc = device.createCommandEncoder();
-      const hw = Math.max(1, Math.floor(w / 2)), hh = Math.max(1, Math.floor(h / 2));
-      const qw = Math.max(1, Math.floor(hw / 2)), qh = Math.max(1, Math.floor(hh / 2));
 
       let vecSlot = 0;
       let blurSlot = 0;
       let shaderSlot = 0;
 
-      const writeBlurSlot = (tx, ty, off, mode) => {
-        const s = blurSlot++;
-        device.queue.writeBuffer(blurUniPool, s * 256, new Float32Array([tx, ty, off, mode]));
-        return s * 256;
+      const writeBlurSlot = (slotIdx, tx, ty, off, mode, uvx, uvy) => {
+        blurUniArr[0] = tx; blurUniArr[1] = ty; blurUniArr[2] = off; blurUniArr[3] = mode;
+        blurUniArr[4] = uvx; blurUniArr[5] = uvy; blurUniArr[6] = 0; blurUniArr[7] = 0;
+        device.queue.writeBuffer(blurUniPool, slotIdx * 256, blurUniArr);
+        return slotIdx * 256;
       };
 
-      const runBlurPass = (pipe, dstView, srcView, uOff) => {
+      const runBlurPass = (pipe, dstView, dstW, dstH, srcView, uOff) => {
         const bg = device.createBindGroup({
           layout: pipe.getBindGroupLayout(0),
           entries: [
-            { binding: 0, resource: { buffer: blurUniPool, offset: uOff, size: 16 } },
+            { binding: 0, resource: { buffer: blurUniPool, offset: uOff, size: 32 } },
             { binding: 1, resource: srcView },
             { binding: 2, resource: sampler },
           ],
@@ -979,21 +1046,30 @@ struct IuiShaderOut {
         const bp = enc.beginRenderPass({
           colorAttachments: [{ view: dstView, loadOp: "clear", storeOp: "store", clearValue: { r: 0, g: 0, b: 0, a: 0 } }],
         });
+        bp.setViewport(0, 0, dstW, dstH, 0, 1);
+        bp.setScissorRect(0, 0, dstW, dstH);
         bp.setPipeline(pipe);
         bp.setBindGroup(0, bg);
         bp.draw(3, 1, 0, 0);
         bp.end();
       };
 
-      let pass = enc.beginRenderPass({
-        colorAttachments: [{
-          view: sceneMsaaTex.createView(),
-          resolveTarget: sceneTex.createView(),
-          loadOp: "clear",
-          storeOp: "store",
-          clearValue: { r: srgbToLin(clearRgba[0]), g: srgbToLin(clearRgba[1]), b: srgbToLin(clearRgba[2]), a: 1.0 },
-        }],
-      });
+      const beginScenePass = (loadOp) => {
+        const p = enc.beginRenderPass({
+          colorAttachments: [{
+            view: sceneMsaaView,
+            resolveTarget: sceneView,
+            loadOp,
+            storeOp: "store",
+            clearValue: { r: srgbToLin(clearRgba[0]), g: srgbToLin(clearRgba[1]), b: srgbToLin(clearRgba[2]), a: 1.0 },
+          }],
+        });
+        p.setViewport(0, 0, drawW, drawH, 0, 1);
+        p.setScissorRect(0, 0, drawW, drawH);
+        return p;
+      };
+
+      let pass = beginScenePass("clear");
 
       for (let i = 0; i < opsCount; i++) {
         const base = i * OP_BYTES;
@@ -1002,11 +1078,11 @@ struct IuiShaderOut {
         const count = opView.getUint32(base + 8, true);
         const blurPx = opView.getFloat32(base + 12, true);
 
-        if (kind === 0 && count > 0) {
+        if (kind === 0 && count > 0 && first + count <= safeQuads) {
           pass.setPipeline(sdfPipe);
           pass.setBindGroup(0, sdfBG);
           pass.draw(6, count, 0, first);
-        } else if (kind === 1 && count > 0 && vecSlot < 512) {
+        } else if (kind === 1 && count > 0 && first + count <= safeIdx && vecSlot < 512) {
           const uOff = (vecSlot++) * 256;
           const pcFloats = new Float32Array(mem.buffer, opsPtr + base + 16, 16);
           device.queue.writeBuffer(vecUniPool, uOff, pcFloats);
@@ -1019,15 +1095,13 @@ struct IuiShaderOut {
           pass.setVertexBuffer(0, vecVtxBuf);
           pass.setIndexBuffer(vecIdxBuf, "uint32");
           pass.drawIndexed(count, 1, first, 0, 0);
-        } else if (kind === 2 && blurSlot + 3 < 128) {
+        } else if (kind === 2 && blurSlot + 3 <= 127) {
           pass.end();
           const rad = Math.min(3.0, Math.max(0.75, blurPx / 10.0));
-          runBlurPass(blurPipe, halfTex.createView(),    sceneTex.createView(),   writeBlurSlot(1 / w,  1 / h,  rad, 0));
-          runBlurPass(blurPipe, quarterTex.createView(), halfTex.createView(),    writeBlurSlot(1 / hw, 1 / hh, rad * 1.15, 0));
-          runBlurPass(blurPipe, halfTex.createView(),    quarterTex.createView(), writeBlurSlot(1 / qw, 1 / qh, rad * 1.25, 1));
-          pass = enc.beginRenderPass({
-            colorAttachments: [{ view: sceneMsaaTex.createView(), resolveTarget: sceneTex.createView(), loadOp: "load", storeOp: "store" }],
-          });
+          runBlurPass(blurPipe, halfView,    hw, hh, sceneView,   writeBlurSlot(blurSlot++, 1 / allocW,  1 / allocH,  rad,        0, sceneUvX, sceneUvY));
+          runBlurPass(blurPipe, quarterView, qw, qh, halfView,    writeBlurSlot(blurSlot++, 1 / allocHW, 1 / allocHH, rad * 1.15, 0, halfUvX,  halfUvY));
+          runBlurPass(blurPipe, halfView,    hw, hh, quarterView, writeBlurSlot(blurSlot++, 1 / allocQW, 1 / allocQH, rad * 1.25, 1, qtrUvX,   qtrUvY));
+          pass = beginScenePass("load");
         } else if (kind === 3 && count > 0 && first < 128 && shaderSlot < 128) {
           const sp = getShaderPipe(count, shaderCtx);
           if (sp) {
@@ -1053,24 +1127,22 @@ struct IuiShaderOut {
       }
       pass.end();
 
-      // Single final Present pass: linear RGBA16F -> sRGB OETF + 2D Laplacian Blue-Noise Dither
-      runBlurPass(presentPipe, ctx.getCurrentTexture().createView(), sceneTex.createView(),
-                  writeBlurSlot(1 / w, 1 / h, 1.0, 2));
+      // Single final Present pass (always uses reserved slot 127): linear RGBA16F -> sRGB OETF + Blue-Noise Dither
+      runBlurPass(presentPipe, swapTex.createView(), drawW, drawH, sceneView,
+                  writeBlurSlot(127, 1 / allocW, 1 / allocH, 1.0, 2, sceneUvX, sceneUvY));
 
       device.queue.submit([enc.finish()]);
+      inFlight++;
+      device.queue.onSubmittedWorkDone()
+        .then(() => { inFlight = Math.max(0, inFlight - 1); })
+        .catch(() => { inFlight = 0; });
     },
   };
 }
 
 // ==================== WebGL2 Fallback Renderer (GLSL ES 3.00, Full Post-FX Parity) ====================
 
-async function createWebGL2Renderer(canvas, baseUrl) {
-  const gl = canvas.getContext("webgl2", { alpha: false, antialias: false, premultipliedAlpha: true });
-  if (!gl) throw new Error("Neither WebGPU nor WebGL2 is available");
-
-  const useFloat = Boolean(gl.getExtension("EXT_color_buffer_float") || gl.getExtension("EXT_color_buffer_half_float"));
-  const linearRt = useFloat ? 1 : 0;
-
+async function createWebGL2Renderer(canvas, baseUrl, onRestored = null) {
   const [sdfVs, sdfFs, vecVs, vecFs, blVs, blFs] = await Promise.all([
     fetch(`${baseUrl}/webgl2/ui_sdf.vert`).then(r => r.text()),
     fetch(`${baseUrl}/webgl2/ui_sdf.frag`).then(r => r.text()),
@@ -1079,6 +1151,9 @@ async function createWebGL2Renderer(canvas, baseUrl) {
     fetch(`${baseUrl}/webgl2/ui_blur.vert`).then(r => r.text()),
     fetch(`${baseUrl}/webgl2/ui_blur.frag`).then(r => r.text()),
   ]);
+
+  const gl = canvas.getContext("webgl2", { alpha: false, antialias: false, premultipliedAlpha: true });
+  if (!gl) throw new Error("Neither WebGPU nor WebGL2 is available");
 
   function link(vsSrc, fsSrc) {
     const compile = (type, src) => {
@@ -1112,45 +1187,127 @@ async function createWebGL2Renderer(canvas, baseUrl) {
     }
   }
 
-  const sdfProg  = link(sdfVs, sdfFs);
-  const vecProg  = link(vecVs, vecFs);
-  const blurProg = link(blVs, blFs);
-
-  const emptyVao = gl.createVertexArray();
-  const vecVao   = gl.createVertexArray();
-  const vecVbo   = gl.createBuffer();
-  const vecIbo   = gl.createBuffer();
-  gl.bindVertexArray(vecVao);
-  gl.bindBuffer(gl.ARRAY_BUFFER, vecVbo);
-  gl.enableVertexAttribArray(0);
-  gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 24, 0);
-  gl.enableVertexAttribArray(1);
-  gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 24, 8);
-  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, vecIbo);
-  gl.bindVertexArray(null);
-
-  // Quad data texture: 1024 x 128 RGBA32F holds 8192 quads * 16 vec4s
-  const quadTex = gl.createTexture();
-  gl.bindTexture(gl.TEXTURE_2D, quadTex);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  let linearRt = 0;
+  let maxTexDim = 4096;
+  const RT_QUANT = 256;
+  let sdfProg = null, vecProg = null, blurProg = null;
+  let emptyVao = null, vecVao = null, vecVbo = null, vecIbo = null;
+  let quadTex = null, atlasTex = null;
   const quadTexData = new Float32Array(1024 * 256 * 4);
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, 1024, 256, 0, gl.RGBA, gl.FLOAT, quadTexData);
-
-  const atlasTex = gl.createTexture();
-  gl.bindTexture(gl.TEXTURE_2D, atlasTex);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, ATLAS_W, ATLAS_H, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
-
-  let rtW = 0, rtH = 0;
+  let allocW = 0, allocH = 0;
   let sceneRT = null, halfRT = null, quarterRT = null;
   let sceneMsaaFbo = null, sceneMsaaRb = null;
-  const maxSamples = gl.getParameter(gl.MAX_SAMPLES) || 0;
+  let msaaSamples = 0;
+  let msaaProbed = false;
+  let uSdfVp, uSdfBm, uSdfBq, uSdfQt, uSdfAt, uSdfBl, uSdfLn;
+  let uVecVp, uVecXm, uVecXt, uVecCl, uVecLn;
+  let uBlSrc, uBlTs, uBlUm, uBlOff, uBlMod, uBlLn;
+  const glShaderProgs = new Map();
+  const pendingSyncs = [];
+  let resourcesReady = false;
+
+  function initGlResources() {
+    if (gl.isContextLost()) {
+      resourcesReady = false;
+      return false;
+    }
+    const useFloat = Boolean(gl.getExtension("EXT_color_buffer_float") || gl.getExtension("EXT_color_buffer_half_float"));
+    linearRt = useFloat ? 1 : 0;
+    maxTexDim = Math.min(8192, gl.getParameter(gl.MAX_TEXTURE_SIZE) || 4096);
+
+    sdfProg  = link(sdfVs, sdfFs);
+    vecProg  = link(vecVs, vecFs);
+    blurProg = link(blVs, blFs);
+
+    emptyVao = gl.createVertexArray();
+    vecVao   = gl.createVertexArray();
+    vecVbo   = gl.createBuffer();
+    vecIbo   = gl.createBuffer();
+    gl.bindVertexArray(vecVao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, vecVbo);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 24, 0);
+    gl.enableVertexAttribArray(1);
+    gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 24, 8);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, vecIbo);
+    gl.bindVertexArray(null);
+
+    quadTex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, quadTex);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, 1024, 256, 0, gl.RGBA, gl.FLOAT, quadTexData);
+
+    atlasTex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, atlasTex);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, ATLAS_W, ATLAS_H, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+
+    allocW = 0; allocH = 0;
+    sceneRT = null; halfRT = null; quarterRT = null;
+    sceneMsaaFbo = null; sceneMsaaRb = null;
+    msaaProbed = false;
+    msaaSamples = 0;
+    try {
+      const rtFmt = linearRt ? gl.RGBA16F : gl.RGBA8;
+      const supported = gl.getInternalformatParameter(gl.RENDERBUFFER, rtFmt, gl.SAMPLES);
+      if (supported && supported.length > 0) {
+        for (let i = 0; i < supported.length; i++) {
+          if (supported[i] === 4) { msaaSamples = 4; break; }
+        }
+      }
+    } catch {
+      msaaSamples = 0;
+    }
+
+    uSdfVp = gl.getUniformLocation(sdfProg, "u_viewport");
+    uSdfBm = gl.getUniformLocation(sdfProg, "u_blur_uv_max");
+    uSdfBq = gl.getUniformLocation(sdfProg, "u_base_quad");
+    uSdfQt = gl.getUniformLocation(sdfProg, "u_quad_tex");
+    uSdfAt = gl.getUniformLocation(sdfProg, "u_atlas");
+    uSdfBl = gl.getUniformLocation(sdfProg, "u_blur");
+    uSdfLn = gl.getUniformLocation(sdfProg, "u_linear_rt");
+
+    uVecVp = gl.getUniformLocation(vecProg, "u_vp_scale_op");
+    uVecXm = gl.getUniformLocation(vecProg, "u_xform_mat");
+    uVecXt = gl.getUniformLocation(vecProg, "u_xform_t");
+    uVecCl = gl.getUniformLocation(vecProg, "u_clip_rect");
+    uVecLn = gl.getUniformLocation(vecProg, "u_linear_rt");
+
+    uBlSrc = gl.getUniformLocation(blurProg, "u_src");
+    uBlTs  = gl.getUniformLocation(blurProg, "u_texel_size");
+    uBlUm  = gl.getUniformLocation(blurProg, "u_uv_max");
+    uBlOff = gl.getUniformLocation(blurProg, "u_offset");
+    uBlMod = gl.getUniformLocation(blurProg, "u_mode");
+    uBlLn  = gl.getUniformLocation(blurProg, "u_linear_rt");
+
+    glShaderProgs.clear();
+    pendingSyncs.length = 0;
+    resourcesReady = true;
+    return true;
+  }
+
+  canvas.addEventListener("webglcontextlost", (ev) => {
+    ev.preventDefault();
+    resourcesReady = false;
+    pendingSyncs.length = 0;
+  });
+  canvas.addEventListener("webglcontextrestored", () => {
+    try {
+      if (initGlResources() && onRestored) onRestored();
+    } catch (err) {
+      console.error("WebGL2 context restore failed:", err);
+    }
+  });
+
+  if (!gl.isContextLost()) {
+    initGlResources();
+  }
 
   function makeRT(w, h) {
     const tex = gl.createTexture();
@@ -1171,28 +1328,42 @@ async function createWebGL2Renderer(canvas, baseUrl) {
     return { tex, fbo, w, h };
   }
 
-  function ensureRTs(w, h) {
-    if (rtW === w && rtH === h && sceneRT) return;
+  function ensureRTs(w, h, allowShrink) {
+    const cw = Math.max(1, Math.min(maxTexDim, w));
+    const ch = Math.max(1, Math.min(maxTexDim, h));
+    const needW = Math.min(maxTexDim, Math.max(RT_QUANT, Math.ceil(cw / RT_QUANT) * RT_QUANT));
+    const needH = Math.min(maxTexDim, Math.max(RT_QUANT, Math.ceil(ch / RT_QUANT) * RT_QUANT));
+    const mustGrow = !sceneRT || cw > allocW || ch > allocH;
+    const canShrink = allowShrink && sceneRT && (allocW > needW + RT_QUANT || allocH > needH + RT_QUANT);
+    if (!mustGrow && !canShrink) return;
+
     for (const r of [sceneRT, halfRT, quarterRT]) {
       if (r) { gl.deleteFramebuffer(r.fbo); gl.deleteTexture(r.tex); }
     }
     if (sceneMsaaFbo) { gl.deleteFramebuffer(sceneMsaaFbo); sceneMsaaFbo = null; }
     if (sceneMsaaRb)  { gl.deleteRenderbuffer(sceneMsaaRb); sceneMsaaRb = null; }
-    rtW = Math.max(1, w); rtH = Math.max(1, h);
-    const hw = Math.max(1, Math.floor(rtW / 2)), hh = Math.max(1, Math.floor(rtH / 2));
-    const qw = Math.max(1, Math.floor(hw / 2)),  qh = Math.max(1, Math.floor(hh / 2));
-    sceneRT   = makeRT(rtW, rtH);
-    halfRT    = makeRT(hw, hh);
-    quarterRT = makeRT(qw, qh);
 
-    if (maxSamples >= 4) {
+    allocW = needW; allocH = needH;
+    const ahw = Math.max(1, Math.floor(allocW / 2)), ahh = Math.max(1, Math.floor(allocH / 2));
+    const aqw = Math.max(1, Math.floor(ahw / 2)),    aqh = Math.max(1, Math.floor(ahh / 2));
+    sceneRT   = makeRT(allocW, allocH);
+    halfRT    = makeRT(ahw, ahh);
+    quarterRT = makeRT(aqw, aqh);
+
+    if (msaaSamples >= 4) {
       const rb = gl.createRenderbuffer();
       gl.bindRenderbuffer(gl.RENDERBUFFER, rb);
-      gl.renderbufferStorageMultisample(gl.RENDERBUFFER, 4, linearRt ? gl.RGBA16F : gl.RGBA8, rtW, rtH);
+      gl.renderbufferStorageMultisample(gl.RENDERBUFFER, msaaSamples, linearRt ? gl.RGBA16F : gl.RGBA8, allocW, allocH);
       const mfbo = gl.createFramebuffer();
       gl.bindFramebuffer(gl.FRAMEBUFFER, mfbo);
       gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, rb);
-      if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE) {
+      if (!msaaProbed) {
+        msaaProbed = true;
+        if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
+          msaaSamples = 0;
+        }
+      }
+      if (msaaSamples >= 4) {
         sceneMsaaFbo = mfbo;
         sceneMsaaRb  = rb;
       } else {
@@ -1203,32 +1374,13 @@ async function createWebGL2Renderer(canvas, baseUrl) {
     }
   }
 
-  function resolveMsaa() {
+  function resolveMsaa(w, h) {
     if (!sceneMsaaFbo) return;
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, sceneMsaaFbo);
     gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, sceneRT.fbo);
-    gl.blitFramebuffer(0, 0, rtW, rtH, 0, 0, rtW, rtH, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+    gl.blitFramebuffer(0, 0, w, h, 0, 0, w, h, gl.COLOR_BUFFER_BIT, gl.NEAREST);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   }
-
-  const uSdfVp = gl.getUniformLocation(sdfProg, "u_viewport");
-  const uSdfBq = gl.getUniformLocation(sdfProg, "u_base_quad");
-  const uSdfQt = gl.getUniformLocation(sdfProg, "u_quad_tex");
-  const uSdfAt = gl.getUniformLocation(sdfProg, "u_atlas");
-  const uSdfBl = gl.getUniformLocation(sdfProg, "u_blur");
-  const uSdfLn = gl.getUniformLocation(sdfProg, "u_linear_rt");
-
-  const uVecVp = gl.getUniformLocation(vecProg, "u_vp_scale_op");
-  const uVecXm = gl.getUniformLocation(vecProg, "u_xform_mat");
-  const uVecXt = gl.getUniformLocation(vecProg, "u_xform_t");
-  const uVecCl = gl.getUniformLocation(vecProg, "u_clip_rect");
-  const uVecLn = gl.getUniformLocation(vecProg, "u_linear_rt");
-
-  const uBlSrc = gl.getUniformLocation(blurProg, "u_src");
-  const uBlTs  = gl.getUniformLocation(blurProg, "u_texel_size");
-  const uBlOff = gl.getUniformLocation(blurProg, "u_offset");
-  const uBlMod = gl.getUniformLocation(blurProg, "u_mode");
-  const uBlLn  = gl.getUniformLocation(blurProg, "u_linear_rt");
 
   const GLSL_SHADER_VS = `#version 300 es
 precision highp float;
@@ -1259,7 +1411,6 @@ void main() {
   v_screen_px = screen_px;
 }
 `;
-  const glShaderProgs = new Map();
   function getGlShaderProg(shaderId, shaderCtx) {
     if (!shaderCtx || !shaderId) return null;
     const ver = shaderCtx.getVer(shaderId);
@@ -1305,7 +1456,7 @@ void main() {
     }
   }
 
-  function runBlur(dstFbo, dstW, dstH, srcTex, srcW, srcH, offset, mode) {
+  function runBlur(dstFbo, dstW, dstH, srcTex, srcAllocW, srcAllocH, uvMaxX, uvMaxY, offset, mode) {
     gl.bindFramebuffer(gl.FRAMEBUFFER, dstFbo);
     gl.viewport(0, 0, dstW, dstH);
     gl.disable(gl.BLEND);
@@ -1313,7 +1464,8 @@ void main() {
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, srcTex);
     gl.uniform1i(uBlSrc, 0);
-    gl.uniform2f(uBlTs, 1 / srcW, 1 / srcH);
+    gl.uniform2f(uBlTs, 1 / srcAllocW, 1 / srcAllocH);
+    gl.uniform2f(uBlUm, uvMaxX, uvMaxY);
     gl.uniform1f(uBlOff, offset);
     gl.uniform1i(uBlMod, mode);
     gl.uniform1i(uBlLn, linearRt);
@@ -1323,18 +1475,43 @@ void main() {
 
   return {
     name: "WebGL2",
-    render(atlas, w, h, scale, timeSec, clearRgba, mem, quadPtr, quadCount, vtxPtr, vtxCount, idxPtr, idxCount, opsPtr, opsCount, shaderCtx) {
-      ensureRTs(w, h);
+    maxTexDim,
+    isGpuBusy() {
+      if (gl.isContextLost() || !resourcesReady) {
+        pendingSyncs.length = 0;
+        return false;
+      }
+      while (pendingSyncs.length > 0) {
+        const status = gl.getSyncParameter(pendingSyncs[0], gl.SYNC_STATUS);
+        if (status === gl.SIGNALED) {
+          gl.deleteSync(pendingSyncs.shift());
+        } else {
+          break;
+        }
+      }
+      return pendingSyncs.length >= 2;
+    },
+    dropOldestSync() {
+      if (pendingSyncs.length > 0) {
+        gl.deleteSync(pendingSyncs.shift());
+      }
+    },
+    render(atlas, w, h, scale, timeSec, clearRgba, mem, quadPtr, quadCount, vtxPtr, vtxCount, idxPtr, idxCount, opsPtr, opsCount, shaderCtx, allowShrink = false) {
+      if (gl.isContextLost() || !resourcesReady || w < 1 || h < 1) return;
+      const drawW = Math.max(1, Math.min(maxTexDim, w));
+      const drawH = Math.max(1, Math.min(maxTexDim, h));
+      ensureRTs(drawW, drawH, allowShrink);
+
       if (atlas && atlas.dirty) {
-        const { usedH, pixels } = atlas.getDirtySlice();
+        const { y0, h: dh, pixels } = atlas.getDirtySlice();
         gl.activeTexture(gl.TEXTURE1);
         gl.bindTexture(gl.TEXTURE_2D, atlasTex);
-        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, ATLAS_W, usedH, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
-        atlas.dirty = false;
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, y0, ATLAS_W, dh, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
       }
-      if (quadCount > 0) {
-        const src = new Float32Array(mem.buffer, quadPtr, quadCount * 64);
-        const rows = Math.ceil(quadCount / 64);
+      const safeQuads = Math.min(16384, quadCount);
+      if (safeQuads > 0) {
+        const src = new Float32Array(mem.buffer, quadPtr, safeQuads * 64);
+        const rows = Math.ceil(safeQuads / 64);
         quadTexData.set(src, 0);
         gl.activeTexture(gl.TEXTURE0);
         gl.bindTexture(gl.TEXTURE_2D, quadTex);
@@ -1347,8 +1524,16 @@ void main() {
         gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint8Array(mem.buffer, idxPtr, idxCount * 4), gl.STREAM_DRAW);
       }
 
+      const hw = Math.max(1, Math.floor(drawW / 2)), hh = Math.max(1, Math.floor(drawH / 2));
+      const qw = Math.max(1, Math.floor(hw / 2)),    qh = Math.max(1, Math.floor(hh / 2));
+      const sceneUvX = drawW / sceneRT.w, sceneUvY = drawH / sceneRT.h;
+      const halfUvX  = hw / halfRT.w,     halfUvY  = hh / halfRT.h;
+      const qtrUvX   = qw / quarterRT.w,  qtrUvY   = qh / quarterRT.h;
+
       gl.bindFramebuffer(gl.FRAMEBUFFER, sceneMsaaFbo || sceneRT.fbo);
-      gl.viewport(0, 0, w, h);
+      gl.viewport(0, 0, drawW, drawH);
+      gl.enable(gl.SCISSOR_TEST);
+      gl.scissor(0, 0, drawW, drawH);
       gl.clearColor(
         linearRt ? srgbToLin(clearRgba[0]) : clearRgba[0],
         linearRt ? srgbToLin(clearRgba[1]) : clearRgba[1],
@@ -1356,6 +1541,7 @@ void main() {
         1.0
       );
       gl.clear(gl.COLOR_BUFFER_BIT);
+      gl.disable(gl.SCISSOR_TEST);
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
 
@@ -1367,12 +1553,13 @@ void main() {
         const count  = opView.getUint32(base + 8, true);
         const blurPx = opView.getFloat32(base + 12, true);
 
-        if (kind === 0 && count > 0) {
+        if (kind === 0 && count > 0 && first + count <= safeQuads) {
           gl.useProgram(sdfProg);
           gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, quadTex);
           gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, atlasTex);
           gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, halfRT.tex);
-          gl.uniform2f(uSdfVp, w, h);
+          gl.uniform2f(uSdfVp, drawW, drawH);
+          gl.uniform2f(uSdfBm, halfUvX, halfUvY);
           gl.uniform1i(uSdfBq, first);
           gl.uniform1i(uSdfQt, 0);
           gl.uniform1i(uSdfAt, 1);
@@ -1391,13 +1578,13 @@ void main() {
           gl.bindVertexArray(vecVao);
           gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_INT, first * 4);
         } else if (kind === 2) {
-          resolveMsaa();
+          resolveMsaa(drawW, drawH);
           const rad = Math.min(3.0, Math.max(0.75, blurPx / 10.0));
-          runBlur(halfRT.fbo,    halfRT.w,    halfRT.h,    sceneRT.tex,   sceneRT.w,   sceneRT.h,   rad, 0);
-          runBlur(quarterRT.fbo, quarterRT.w, quarterRT.h, halfRT.tex,    halfRT.w,    halfRT.h,    rad * 1.15, 0);
-          runBlur(halfRT.fbo,    halfRT.w,    halfRT.h,    quarterRT.tex, quarterRT.w, quarterRT.h, rad * 1.25, 1);
+          runBlur(halfRT.fbo,    hw, hh, sceneRT.tex,   sceneRT.w,   sceneRT.h,   sceneUvX, sceneUvY, rad, 0);
+          runBlur(quarterRT.fbo, qw, qh, halfRT.tex,    halfRT.w,    halfRT.h,    halfUvX,  halfUvY,  rad * 1.15, 0);
+          runBlur(halfRT.fbo,    hw, hh, quarterRT.tex, quarterRT.w, quarterRT.h, qtrUvX,   qtrUvY,   rad * 1.25, 1);
           gl.bindFramebuffer(gl.FRAMEBUFFER, sceneMsaaFbo || sceneRT.fbo);
-          gl.viewport(0, 0, w, h);
+          gl.viewport(0, 0, drawW, drawH);
           gl.enable(gl.BLEND);
           gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
         } else if (kind === 3 && count > 0 && shaderCtx && shaderCtx.uboPtr && first < shaderCtx.uboCount) {
@@ -1418,8 +1605,15 @@ void main() {
       }
 
       // Final Present pass -> canvas backbuffer
-      resolveMsaa();
-      runBlur(null, w, h, sceneRT.tex, sceneRT.w, sceneRT.h, 1.0, 2);
+      resolveMsaa(drawW, drawH);
+      runBlur(null, drawW, drawH, sceneRT.tex, sceneRT.w, sceneRT.h, sceneUvX, sceneUvY, 1.0, 2);
+      if (pendingSyncs.length < 4) {
+        const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+        if (sync) {
+          gl.flush();
+          pendingSyncs.push(sync);
+        }
+      }
     },
   };
 }
@@ -1429,9 +1623,11 @@ void main() {
 export async function mountIgniteUI(canvas, opts = {}) {
   const wasmUrl    = opts.wasmUrl    || "./ignite_site.wasm";
   const shadersUrl = opts.shadersUrl || "./shaders";
-  const forceGl2   = new URLSearchParams(location.search).get("renderer") === "webgl2";
-  const dec        = new TextDecoder();
-  const enc        = new TextEncoder();
+  const rendererParam = new URLSearchParams(location.search).get("renderer");
+  const forceGl2      = rendererParam === "webgl2";
+  const forceWebGpu   = rendererParam === "webgpu";
+  const dec           = new TextDecoder();
+  const enc           = new TextEncoder();
 
   // Hidden hierarchical WAI-ARIA accessibility mirror synced from C11 core
   let a11yRoot = document.getElementById("iui-a11y-root");
@@ -1445,29 +1641,45 @@ export async function mountIgniteUI(canvas, opts = {}) {
   }
   const a11yBridge = new AriaBridge(canvas, a11yRoot);
 
+  let atlas = null;
+  let scheduleFn = () => {};
+
   let renderer = null;
   if (!forceGl2) {
     try {
-      renderer = await createWebGPURenderer(canvas, shadersUrl);
+      renderer = await createWebGPURenderer(canvas, shadersUrl, forceWebGpu);
     } catch {
       renderer = null;
     }
   }
   if (!renderer) {
-    renderer = await createWebGL2Renderer(canvas, shadersUrl);
+    renderer = await createWebGL2Renderer(canvas, shadersUrl, () => {
+      if (atlas) atlas.markFullDirty();
+      scheduleFn();
+    });
   }
 
   // Construct software-backed GlyphAtlas strictly AFTER GPU renderer selection
   // so no probe or fallback can poison Canvas2D SharedImage state.
-  const atlas = new GlyphAtlas();
+  atlas = new GlyphAtlas();
 
   let wasm = null;
   let mem  = null;
   let studioTableBase = 0;
   let studioWorker = null;
   let studioSeq = 0;
-  let scheduleFn = () => {};
+  let studioBusy = false;
+  let pendingStudioJob = null;
   const studioBaseUrl = opts.studioUrl || new URL("./studio", new URL(wasmUrl, window.location.href)).href.replace(/\/$/, "");
+
+  function flushNextStudioCompile() {
+    if (studioBusy || !pendingStudioJob) return;
+    const job = pendingStudioJob;
+    pendingStudioJob = null;
+    studioBusy = true;
+    const w = ensureStudioWorker();
+    w.postMessage(job);
+  }
 
   function sendStudioFinish(ok, compileMs, wasmBytesLen, diagStr) {
     if (!wasm || !wasm.iui_wasm_studio_finish_remount) return;
@@ -1505,7 +1717,13 @@ export async function mountIgniteUI(canvas, opts = {}) {
     studioWorker = new Worker(`${studioBaseUrl}/studio_worker.js`);
     studioWorker.onmessage = async (ev) => {
       const msg = ev.data || {};
-      if (msg.type !== "compiled" || msg.id !== studioSeq) return;
+      if (msg.type !== "compiled") return;
+      studioBusy = false;
+      if (pendingStudioJob) {
+        flushNextStudioCompile();
+        return;
+      }
+      if (msg.id !== studioSeq) return;
       if (!msg.ok) {
         sendStudioFinish(false, msg.compileMs, 0, msg.diagnostics || "Compilation failed");
         return;
@@ -1553,6 +1771,8 @@ export async function mountIgniteUI(canvas, opts = {}) {
       }
     };
     studioWorker.onerror = (err) => {
+      studioBusy = false;
+      pendingStudioJob = null;
       sendStudioFinish(false, 0, 0, `Studio worker error: ${err && err.message ? err.message : "unknown"}`);
     };
     return studioWorker;
@@ -1568,8 +1788,7 @@ export async function mountIgniteUI(canvas, opts = {}) {
         const sandboxBase = infoView[0];
         const sandboxSize = infoView[1];
         const id = ++studioSeq;
-        const w = ensureStudioWorker();
-        w.postMessage({
+        pendingStudioJob = {
           id,
           type: "compile",
           baseUrl: studioBaseUrl,
@@ -1577,7 +1796,8 @@ export async function mountIgniteUI(canvas, opts = {}) {
           sandboxBase,
           sandboxSize,
           tableBase: studioTableBase,
-        });
+        };
+        flushNextStudioCompile();
       },
       iui_wasm_sinf:   Math.sin,
       iui_wasm_cosf:   Math.cos,
@@ -1654,11 +1874,22 @@ export async function mountIgniteUI(canvas, opts = {}) {
   mem  = wasm.memory;
   studioTableBase = wasm.__indirect_function_table ? wasm.__indirect_function_table.length : 512;
 
-  let dpr = Math.max(1, window.devicePixelRatio || 1);
-  let logicalW = Math.max(320, canvas.clientWidth || window.innerWidth);
-  let logicalH = Math.max(240, canvas.clientHeight || window.innerHeight);
-  canvas.width  = Math.round(logicalW * dpr);
-  canvas.height = Math.round(logicalH * dpr);
+  const maxTexDim = renderer.maxTexDim || 8192;
+  const measureViewport = () => {
+    const r = canvas.getBoundingClientRect();
+    const curDpr = Math.max(1, window.devicePixelRatio || 1);
+    const rawW = Math.round(r.width || canvas.clientWidth || window.innerWidth || 0);
+    const rawH = Math.round(r.height || canvas.clientHeight || window.innerHeight || 0);
+    return { w: rawW, h: rawH, dpr: curDpr };
+  };
+
+  let initVp = measureViewport();
+  let dpr = initVp.dpr;
+  let logicalW = Math.max(1, initVp.w || window.innerWidth || 1280);
+  let logicalH = Math.max(1, initVp.h || window.innerHeight || 800);
+  const clampPhys = (logPx, scale) => Math.max(1, Math.min(maxTexDim, Math.round(logPx * scale)));
+  canvas.width  = clampPhys(logicalW, dpr);
+  canvas.height = clampPhys(logicalH, dpr);
 
   if (wasm.iui_wasm_on_hash_change) {
     const initHash = window.location.hash || "#/";
@@ -1676,10 +1907,51 @@ export async function mountIgniteUI(canvas, opts = {}) {
   const startMs = performance.now();
   let rafId = 0;
   let timerWakeId = 0;
+  let resizeSettleId = 0;
+  let resizeDirty = false;
+  let allowRtShrink = false;
+  let gpuBusyDeferCount = 0;
   let frameCount = 0;
 
   function renderFrame(now) {
     rafId = 0;
+    if (renderer.isGpuBusy && renderer.isGpuBusy()) {
+      if (gpuBusyDeferCount < 8) {
+        gpuBusyDeferCount++;
+        schedule();
+        return;
+      }
+      if (renderer.dropOldestSync) renderer.dropOldestSync();
+    }
+    gpuBusyDeferCount = 0;
+    if (resizeDirty) {
+      resizeDirty = false;
+      const vp = measureViewport();
+      if (vp.w < 1 || vp.h < 1) {
+        return; // Tab hidden / collapsed to 0x0 — skip work cleanly until visible
+      }
+      const nextPhysW = clampPhys(vp.w, vp.dpr);
+      const nextPhysH = clampPhys(vp.h, vp.dpr);
+      const changed = (vp.w !== logicalW || vp.h !== logicalH || Math.abs(vp.dpr - dpr) > 0.001 ||
+                       canvas.width !== nextPhysW || canvas.height !== nextPhysH);
+      if (changed) {
+        logicalW = vp.w;
+        logicalH = vp.h;
+        dpr = vp.dpr;
+        canvas.width  = nextPhysW;
+        canvas.height = nextPhysH;
+        wasm.iui_wasm_resize(logicalW, logicalH, dpr);
+        allowRtShrink = false;
+        if (resizeSettleId) clearTimeout(resizeSettleId);
+        resizeSettleId = setTimeout(() => {
+          resizeSettleId = 0;
+          allowRtShrink = true;
+          schedule();
+        }, 240);
+      }
+    }
+    if (canvas.width < 1 || canvas.height < 1) return;
+
     frameCount++;
     if (window.__ignite) window.__ignite.frameCount = frameCount;
     const stepNow = Math.max(now, performance.now());
@@ -1703,6 +1975,8 @@ export async function mountIgniteUI(canvas, opts = {}) {
       },
     } : null;
 
+    const doShrink = allowRtShrink;
+    allowRtShrink = false;
     renderer.render(
       atlas,
       canvas.width, canvas.height, dpr, (stepNow - startMs) * 0.001, clearRgba, mem,
@@ -1710,7 +1984,8 @@ export async function mountIgniteUI(canvas, opts = {}) {
       wasm.iui_wasm_vec_verts_ptr(), wasm.iui_wasm_vec_verts_count(),
       wasm.iui_wasm_vec_idx_ptr(),   wasm.iui_wasm_vec_idx_count(),
       wasm.iui_wasm_ops_ptr(),       wasm.iui_wasm_ops_count(),
-      shaderCtx
+      shaderCtx,
+      doShrink
     );
 
     const cur = wasm.iui_wasm_cursor();
@@ -1740,15 +2015,15 @@ export async function mountIgniteUI(canvas, opts = {}) {
   }
   scheduleFn = schedule;
 
-  window.addEventListener("resize", () => {
-    dpr = Math.max(1, window.devicePixelRatio || 1);
-    logicalW = Math.max(320, canvas.clientWidth || window.innerWidth);
-    logicalH = Math.max(240, canvas.clientHeight || window.innerHeight);
-    canvas.width  = Math.round(logicalW * dpr);
-    canvas.height = Math.round(logicalH * dpr);
-    wasm.iui_wasm_resize(logicalW, logicalH, dpr);
+  const markResize = () => {
+    resizeDirty = true;
     schedule();
-  });
+  };
+  window.addEventListener("resize", markResize);
+  if (typeof ResizeObserver === "function") {
+    const ro = new ResizeObserver(markResize);
+    ro.observe(canvas);
+  }
 
   const relPos = (ev) => {
     const r = canvas.getBoundingClientRect();

@@ -165,6 +165,33 @@ int main(void) {
     iui_input_pointer_up(ctx, win, 500.0f, 300.0f, 0u, t_ms += 10u);
     CHECK(iui_node_alive_count(ctx) > 0u, "post-Studio scope disposal interaction clean under ASan+UBSan+LSan");
 
+    /* Rapid resize breakpoint-thrashing sweep across major interactive routes (280px..1920px, mixed DPR) */
+    static const char *const k_resize_routes[] = {
+        "#/", "#/examples/topology", "#/examples/music-player",
+        "#/docs/quick-start", "#/components", "#/studio",
+    };
+    static const float k_resize_w[] = { 280.0f, 310.0f, 450.0f, 760.0f, 1040.0f, 1280.0f, 1920.0f, 960.0f, 360.0f };
+    static const float k_resize_h[] = { 560.0f, 620.0f, 480.0f, 620.0f, 700.0f, 800.0f, 1080.0f, 520.0f, 220.0f };
+    static const float k_resize_d[] = { 1.0f, 1.25f, 1.5f, 2.0f };
+    bool resize_ok = true;
+    for (size_t ri = 0u; ri < sizeof(k_resize_routes) / sizeof(k_resize_routes[0]); ri++) {
+        site_apply_hash(&app, k_resize_routes[ri]);
+        for (int step = 0; step < 36; step++) {
+            float rw = k_resize_w[step % 9];
+            float rh = k_resize_h[(step * 5) % 9];
+            float rd = k_resize_d[step % 4];
+            iui_win_resize(ctx, win, rw, rh, rd);
+            iui_layout_solve(ctx, win);
+            (void)iui_render_plan_compile(ctx, win, &plan, (step & 1) == 0);
+            if (plan.cmd_count == 0u) resize_ok = false;
+        }
+        iui_win_resize(ctx, win, 1280.0f, 800.0f, 1.0f);
+        iui_layout_solve(ctx, win);
+        (void)iui_render_plan_compile(ctx, win, &plan, true);
+        if (plan.cmd_count == 0u) resize_ok = false;
+    }
+    CHECK(resize_ok, "216 rapid breakpoint resizes across 6 routes produce valid render plans with 0 leaks/UAF/UB");
+
     iui_render_plan_free(&plan);
     iui_ctx_destroy(ctx);
 

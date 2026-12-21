@@ -43,6 +43,8 @@ TEST_M1_BIN    := $(BIN_DIR)/test_m1_core
 TEST_M1_CLANG  := $(BIN_DIR)/test_m1_core_clang
 TEST_M1_MUSL   := $(BIN_DIR)/test_m1_core_musl
 TEST_M1_ASAN   := $(BIN_DIR)/test_m1_core_asan
+TEST_WASM_ALLOC_BIN  := $(BIN_DIR)/test_wasm_alloc
+TEST_WASM_ALLOC_ASAN := $(BIN_DIR)/test_wasm_alloc_asan
 BENCH_M1_BIN   := $(BIN_DIR)/bench_m1_core
 
 CORE_HEADERS := \
@@ -193,12 +195,20 @@ $(BENCH_M1_BIN): tests/bench_m1_core.c $(GCC_CORE_LIB) $(CORE_HEADERS) | $(BIN_D
 bench-m1: $(BENCH_M1_BIN)
 	./$(BENCH_M1_BIN) --check-budgets
 
-check-m1: $(TEST_M1_BIN) $(TEST_M1_CLANG) $(TEST_M1_MUSL) $(TEST_M1_ASAN) $(BENCH_M1_BIN) $(WASM_CORE_OUT)
+$(TEST_WASM_ALLOC_BIN): tests/test_wasm_alloc.c src/backends/wasm/wasm_libc.c | $(BIN_DIR)
+	gcc $(STRICT_C11) -O2 tests/test_wasm_alloc.c -o $@
+
+$(TEST_WASM_ALLOC_ASAN): tests/test_wasm_alloc.c src/backends/wasm/wasm_libc.c | $(BIN_DIR)
+	$(CLANG) $(ASAN_CFLAGS) tests/test_wasm_alloc.c -o $@
+
+check-m1: $(TEST_M1_BIN) $(TEST_M1_CLANG) $(TEST_M1_MUSL) $(TEST_M1_ASAN) $(TEST_WASM_ALLOC_BIN) $(TEST_WASM_ALLOC_ASAN) $(BENCH_M1_BIN) $(WASM_CORE_OUT)
 	./$(TEST_M1_BIN)
+	./$(TEST_WASM_ALLOC_BIN)
 	./$(BENCH_M1_BIN) --check-budgets
 	./$(TEST_M1_CLANG)
 	./$(TEST_M1_MUSL)
 	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 ./$(TEST_M1_ASAN)
+	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 ./$(TEST_WASM_ALLOC_ASAN)
 
 # ── M2: Native Wayland + Vulkan Full Post-FX & Vector Backend ─────────────────
 WL_PKGS        := wayland-client xkbcommon vulkan freetype2 harfbuzz fontconfig libpng
@@ -745,8 +755,9 @@ LINT_FAST_FILES := \
 	examples/hello_app/main.c examples/sysmon/main.c examples/notes/main.c \
 	$(SITE_SRCS)
 
-check-fast: core $(NATIVE_LIB) tools $(SITE_APP_BIN) $(TEST_M1_BIN) $(BENCH_M1_BIN) $(TEST_M3_BIN)
+check-fast: core $(NATIVE_LIB) tools $(SITE_APP_BIN) $(TEST_M1_BIN) $(TEST_WASM_ALLOC_BIN) $(BENCH_M1_BIN) $(TEST_M3_BIN)
 	./$(TEST_M1_BIN)
+	./$(TEST_WASM_ALLOC_BIN)
 	./$(BENCH_M1_BIN) --check-budgets
 	./$(TEST_M3_BIN)
 	./$(TOOL_LINT_BIN) $(LINT_FAST_FILES)
