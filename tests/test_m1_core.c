@@ -2607,6 +2607,108 @@ static void test_round4_audit_blind_spots_and_font_ceiling(void) {
     iui_ctx_destroy(ctx);
 }
 
+static void test_portal_root_flag_and_anchored_containment(void) {
+    iui_ctx_t *ctx = iui_ctx_create();
+    iui_win_t win = iui_win_create(ctx, "PortalCore", 1000.0f, 700.0f, 1.0f);
+    iui_node_t root = iui_win_root(ctx, win);
+
+    iui_node_t stage = IUI_NODE_NULL;
+    iui_node_t anchor_btn = IUI_NODE_NULL;
+    iui_node_t abs_ovl = IUI_NODE_NULL;
+    iui_node_t anc_ovl = IUI_NODE_NULL;
+
+    IUI_MOUNT(ctx, root) {
+        IUI_BOX(&(iui_box_t){
+            .layout = { .dir = IUI_DIR_COL, .w = iui_px(1000.0f), .h = iui_px(700.0f) },
+        }) {
+            /* Top toolbar occupying y=0..60 */
+            IUI_BOX(&(iui_box_t){ .layout = { .w = iui_pct(100.0f), .h = iui_px(60.0f) } }) {}
+            /* Centered portal root stage: x=250..750, y=60..460 */
+            IUI_BOX(&(iui_box_t){
+                .layout = { .dir = IUI_DIR_ROW, .align_x = IUI_CENTER, .w = iui_pct(100.0f), .h = iui_px(400.0f) },
+            }) {
+                stage = iui_build_box(ctx, &(iui_box_t){
+                    .layout = { .dir = IUI_DIR_COL, .align_x = IUI_END, .align_y = IUI_END,
+                                .w = iui_px(500.0f), .h = iui_px(400.0f),
+                                .clip_overflow = true, .portal_root = true },
+                });
+                IUI_INTO(stage) {
+                    anchor_btn = iui_build_box(ctx, &(iui_box_t){
+                        .layout = { .w = iui_px(80.0f), .h = iui_px(32.0f) },
+                    });
+                }
+            }
+        }
+    }
+
+    CHECK(iui_node_is_portal_root(ctx, stage), "portal: declarative .portal_root = true sets flag");
+    CHECK(!iui_node_is_portal_root(ctx, root), "portal: non-portal node returns false");
+
+    /* iui_node_set_layout MUST preserve IUI_LH_PORTAL_ROOT */
+    iui_layout_in_t sli = *iui_node_get_layout(ctx, stage);
+    iui_node_set_layout(ctx, stage, &sli);
+    CHECK(iui_node_is_portal_root(ctx, stage), "portal: iui_node_set_layout preserves IUI_LH_PORTAL_ROOT");
+
+    /* Toggle off and back on via imperative API */
+    iui_node_set_portal_root(ctx, stage, false);
+    CHECK(!iui_node_is_portal_root(ctx, stage), "portal: iui_node_set_portal_root(false) clears flag");
+    iui_node_set_portal_root(ctx, stage, true);
+    CHECK(iui_node_is_portal_root(ctx, stage), "portal: iui_node_set_portal_root(true) sets flag");
+
+    /* Add ABSOLUTE full-cover overlay child of portal root */
+    abs_ovl = iui_node_create(ctx, IUI_NODE_BOX);
+    iui_node_append(ctx, stage, abs_ovl);
+    {
+        iui_layout_in_t li = iui_layout_in_default();
+        li.pos     = IUI_POS_ABSOLUTE;
+        li.inset_x = iui_px(0.0f);
+        li.inset_y = iui_px(0.0f);
+        li.width   = iui_pct(100.0f);
+        li.height  = iui_pct(100.0f);
+        iui_node_set_layout(ctx, abs_ovl, &li);
+    }
+
+    /* Add ANCHORED overlay child of portal root anchored to bottom-right button (must flip/clamp inside stage!) */
+    anc_ovl = iui_node_create(ctx, IUI_NODE_BOX);
+    iui_node_append(ctx, stage, anc_ovl);
+    {
+        iui_layout_in_t li = iui_layout_in_default();
+        li.pos              = IUI_POS_ANCHORED;
+        li.anchor           = anchor_btn;
+        li.anchor_side      = IUI_SIDE_BOTTOM;
+        li.anchor_offset_px = 6.0f;
+        li.flip_clamp       = true;
+        li.width            = iui_px(220.0f);
+        li.height           = iui_px(120.0f);
+        iui_node_set_layout(ctx, anc_ovl, &li);
+    }
+
+    iui_layout_solve(ctx, win);
+
+    iui_rect_t sr  = iui_node_rect(ctx, stage);
+    iui_rect_t ar  = iui_node_rect(ctx, abs_ovl);
+    iui_rect_t anr = iui_node_rect(ctx, anc_ovl);
+    const iui_layout_out_t *anlo = iui_node_get_rect_out(ctx, anc_ovl);
+
+    CHECK_NEAR(sr.x, 250.0f, 1.0f, "portal: stage centered at x=250");
+    CHECK_NEAR(sr.y, 60.0f,  1.0f, "portal: stage starts below toolbar at y=60");
+    CHECK_NEAR(ar.x, sr.x,   0.5f, "portal: absolute overlay x matches portal root");
+    CHECK_NEAR(ar.y, sr.y,   0.5f, "portal: absolute overlay y matches portal root");
+    CHECK_NEAR(ar.w, sr.w,   0.5f, "portal: absolute overlay w matches portal root");
+    CHECK_NEAR(ar.h, sr.h,   0.5f, "portal: absolute overlay h matches portal root");
+
+    CHECK(anr.x >= sr.x - 0.5f && (anr.x + anr.w) <= (sr.x + sr.w) + 0.5f,
+          "portal: anchored overlay X strictly clamped inside portal root bounds");
+    CHECK(anr.y >= sr.y - 0.5f && (anr.y + anr.h) <= (sr.y + sr.h) + 0.5f,
+          "portal: anchored overlay Y flipped & clamped strictly inside portal root bounds");
+    CHECK(anlo && anlo->clip_rect.x >= sr.x - 0.5f && anlo->clip_rect.y >= sr.y - 0.5f &&
+          (anlo->clip_rect.x + anlo->clip_rect.w) <= (sr.x + sr.w) + 0.5f &&
+          (anlo->clip_rect.y + anlo->clip_rect.h) <= (sr.y + sr.h) + 0.5f,
+          "portal: anchored overlay clip_rect constrained to portal root");
+
+    iui_ctx_destroy(ctx);
+}
+
 int main(void) {
     test_scene_generational_soa();
     test_signals_memos_scopes_context();
@@ -2628,6 +2730,7 @@ int main(void) {
     test_declarative_breakpoints_and_scopes();
     test_systems_hardening_regressions();
     test_round4_audit_blind_spots_and_font_ceiling();
+    test_portal_root_flag_and_anchored_containment();
 
     printf("test_m1_core: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;

@@ -2145,6 +2145,180 @@ static void test_round4_table_unit_sort_and_palette_ranking(void) {
     iui_ctx_destroy(ctx);
 }
 
+static bool rect_inside(iui_rect_t inner, iui_rect_t outer) {
+    return inner.w > 1.0f && inner.h > 1.0f &&
+           inner.x >= outer.x - 0.5f &&
+           inner.y >= outer.y - 0.5f &&
+           (inner.x + inner.w) <= (outer.x + outer.w) + 0.5f &&
+           (inner.y + inner.h) <= (outer.y + outer.h) + 0.5f;
+}
+
+static void test_portal_root_overlay_containment(void) {
+    iui_ctx_t *ctx = iui_ctx_create();
+    iui_win_t win = iui_win_create(ctx, "PortalOverlays", 1000.0f, 700.0f, 1.0f);
+    iui_node_t root = iui_win_root(ctx, win);
+
+    iui_sig_t drw_open   = iui_sig_bool(ctx, false);
+    iui_sig_t mod_open   = iui_sig_bool(ctx, false);
+    iui_sig_t pop_open   = iui_sig_bool(ctx, false);
+    iui_sig_t inner_open = iui_sig_bool(ctx, false);
+
+    iui_node_t outer_stage = IUI_NODE_NULL;
+    iui_node_t inner_stage = IUI_NODE_NULL;
+    iui_node_t trigger_btn = IUI_NODE_NULL;
+    iui_node_t drw_body    = IUI_NODE_NULL;
+    iui_node_t mod_body    = IUI_NODE_NULL;
+    iui_node_t pop_node    = IUI_NODE_NULL;
+    iui_node_t inner_body  = IUI_NODE_NULL;
+
+    IUI_MOUNT(ctx, root) {
+        IUI_BOX(&(iui_box_t){
+            .layout = { .dir = IUI_DIR_COL, .w = iui_px(1000.0f), .h = iui_px(700.0f) },
+        }) {
+            /* Simulated Workbench top toolbar (y=0..80) */
+            IUI_BOX(&(iui_box_t){
+                .layout = { .w = iui_pct(100.0f), .h = iui_px(80.0f) },
+                .style  = { .bg_tok = IUI_TOK_SURFACE_CARD },
+            }) {
+                IUI_TEXT("Toolbar", &(iui_text_t){ .role = IUI_TYPE_BODY, .fg_tok = IUI_TOK_FG_PRIMARY });
+            }
+
+            /* Centered preview container -> outer_stage at x=250..750, y=80..500 */
+            IUI_BOX(&(iui_box_t){
+                .layout = { .dir = IUI_DIR_ROW, .align_x = IUI_CENTER,
+                            .w = iui_pct(100.0f), .h = iui_px(420.0f) },
+            }) {
+                outer_stage = iui_build_box(ctx, &(iui_box_t){
+                    .layout = { .dir = IUI_DIR_COL, .pad = iui_pad_px(20.0f), .gap = iui_px(12.0f),
+                                .w = iui_px(500.0f), .h = iui_px(420.0f),
+                                .clip_overflow = true, .portal_root = true },
+                    .style  = { .bg_tok = IUI_TOK_SURFACE_BASE },
+                    .role   = IUI_A11Y_ROLE_REGION, .a11y_label = "Outer Portal Stage",
+                });
+                IUI_INTO(outer_stage) {
+                    trigger_btn = IUI_BUTTON(&(iui_btn_t){ .label = "Trigger", .variant = IUI_BTN_SOLID });
+
+                    IUI_DRAWER(&(iui_drawer_t){
+                        .title = "Contained Drawer",
+                        .open  = drw_open,
+                        .width = iui_rem(22.0f),
+                    }) {
+                        drw_body = iui_builder_parent(ctx);
+                        IUI_TEXT("Drawer content", &(iui_text_t){ .role = IUI_TYPE_BODY, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true });
+                    }
+
+                    IUI_MODAL(&(iui_modal_t){
+                        .title = "Contained Modal",
+                        .open  = mod_open,
+                        .max_w = iui_rem(24.0f),
+                    }) {
+                        mod_body = iui_builder_parent(ctx);
+                        IUI_TEXT("Modal content", &(iui_text_t){ .role = IUI_TYPE_BODY, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true });
+                    }
+
+                    IUI_POPOVER(&(iui_popover_t){
+                        .anchor     = trigger_btn,
+                        .open       = pop_open,
+                        .side       = IUI_SIDE_RIGHT,
+                        .max_w      = iui_rem(18.0f),
+                        .a11y_label = "Contained Popover",
+                    }) {
+                        pop_node = iui_builder_parent(ctx);
+                        IUI_TEXT("Popover content", &(iui_text_t){ .role = IUI_TYPE_BODY, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true });
+                    }
+
+                    /* Nested inner portal root: must capture its own overlays without leaking to outer_stage */
+                    inner_stage = iui_build_box(ctx, &(iui_box_t){
+                        .layout = { .dir = IUI_DIR_COL, .w = iui_px(320.0f), .h = iui_px(260.0f),
+                                    .clip_overflow = true, .portal_root = true },
+                        .style  = { .bg_tok = IUI_TOK_SURFACE_CARD },
+                        .role   = IUI_A11Y_ROLE_REGION, .a11y_label = "Inner Portal Stage",
+                    });
+                    IUI_INTO(inner_stage) {
+                        IUI_DRAWER(&(iui_drawer_t){
+                            .title = "Nested Drawer",
+                            .open  = inner_open,
+                            .width = iui_rem(16.0f),
+                        }) {
+                            inner_body = iui_builder_parent(ctx);
+                            IUI_TEXT("Nested body", &(iui_text_t){ .role = IUI_TYPE_BODY, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true });
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    iui_layout_solve(ctx, win);
+    iui_rect_t outer_r = iui_node_rect(ctx, outer_stage);
+    iui_rect_t inner_r = iui_node_rect(ctx, inner_stage);
+
+    /* 1. Drawer contained inside outer_stage + Escape closes & restores focus */
+    iui_focus_set(ctx, trigger_btn);
+    iui_sig_set_bool(ctx, drw_open, true);
+    iui_layout_solve(ctx, win);
+    iui_node_t drw_dlg   = iui_node_parent(ctx, drw_body);
+    iui_node_t drw_scrim = iui_node_parent(ctx, drw_dlg);
+    CHECK(iui_node_eq(iui_node_parent(ctx, drw_scrim), outer_stage),
+          "portal: IUI_DRAWER scrim is appended directly to nearest portal root");
+    CHECK(rect_inside(iui_node_rect(ctx, drw_dlg), outer_r),
+          "portal: IUI_DRAWER dialog rect stays strictly inside outer portal root");
+    CHECK(rect_inside(iui_node_rect(ctx, drw_scrim), outer_r),
+          "portal: IUI_DRAWER scrim rect stays strictly inside outer portal root");
+
+    iui_audit_report_t rep;
+    iui_audit_report_init(&rep, iui_alloc_default());
+    (void)iui_audit_window(ctx, win, &rep);
+    CHECK(rep.count == 0u, "portal: open contained IUI_DRAWER produces 0 WCAG/layout audit issues");
+
+    iui_input_key(ctx, win, IUI_KEY_ESCAPE, 0u, true, 100u);
+    CHECK(!iui_sig_get_bool(ctx, drw_open), "portal: Escape closes contained IUI_DRAWER");
+    CHECK(iui_node_eq(iui_focus_get(ctx), trigger_btn), "portal: Escape restores focus to trigger");
+
+    /* 2. Modal contained inside outer_stage + Escape closes */
+    iui_sig_set_bool(ctx, mod_open, true);
+    iui_layout_solve(ctx, win);
+    iui_node_t mod_dlg   = iui_node_parent(ctx, mod_body);
+    iui_node_t mod_scrim = iui_node_parent(ctx, mod_dlg);
+    CHECK(iui_node_eq(iui_node_parent(ctx, mod_scrim), outer_stage),
+          "portal: IUI_MODAL scrim is appended directly to nearest portal root");
+    CHECK(rect_inside(iui_node_rect(ctx, mod_dlg), outer_r),
+          "portal: IUI_MODAL dialog rect stays strictly inside outer portal root");
+    (void)iui_audit_window(ctx, win, &rep);
+    CHECK(rep.count == 0u, "portal: open contained IUI_MODAL produces 0 audit issues");
+    iui_input_key(ctx, win, IUI_KEY_ESCAPE, 0u, true, 120u);
+    CHECK(!iui_sig_get_bool(ctx, mod_open), "portal: Escape closes contained IUI_MODAL");
+
+    /* 3. Popover contained inside outer_stage + Escape closes */
+    iui_sig_set_bool(ctx, pop_open, true);
+    iui_layout_solve(ctx, win);
+    CHECK(iui_node_eq(iui_node_parent(ctx, pop_node), outer_stage),
+          "portal: IUI_POPOVER is appended directly to nearest portal root");
+    CHECK(rect_inside(iui_node_rect(ctx, pop_node), outer_r),
+          "portal: IUI_POPOVER rect stays strictly inside outer portal root");
+    (void)iui_audit_window(ctx, win, &rep);
+    CHECK(rep.count == 0u, "portal: open contained IUI_POPOVER produces 0 audit issues");
+    iui_input_key(ctx, win, IUI_KEY_ESCAPE, 0u, true, 140u);
+    CHECK(!iui_sig_get_bool(ctx, pop_open), "portal: Escape closes contained IUI_POPOVER");
+
+    /* 4. Nested portal root resolves to INNER portal root (not outer_stage) */
+    iui_sig_set_bool(ctx, inner_open, true);
+    iui_layout_solve(ctx, win);
+    iui_node_t inner_dlg   = iui_node_parent(ctx, inner_body);
+    iui_node_t inner_scrim = iui_node_parent(ctx, inner_dlg);
+    CHECK(iui_node_eq(iui_node_parent(ctx, inner_scrim), inner_stage),
+          "portal: nested IUI_DRAWER resolves to nearest enclosing inner portal root");
+    CHECK(rect_inside(iui_node_rect(ctx, inner_dlg), inner_r),
+          "portal: nested IUI_DRAWER dialog rect stays strictly inside inner portal root");
+    (void)iui_audit_window(ctx, win, &rep);
+    CHECK(rep.count == 0u, "portal: nested contained IUI_DRAWER produces 0 audit issues");
+    iui_input_key(ctx, win, IUI_KEY_ESCAPE, 0u, true, 160u);
+    CHECK(!iui_sig_get_bool(ctx, inner_open), "portal: Escape closes nested IUI_DRAWER");
+
+    iui_audit_report_free(&rep);
+    iui_ctx_destroy(ctx);
+}
+
 int main(void) {
     test_doc_megabyte_and_lines();
     test_doc_editing_ime_clipboard_undo();
@@ -2161,6 +2335,7 @@ int main(void) {
     test_responsive_nav_menu();
     test_tall_code_editor_and_vlist_first_layout();
     test_round4_table_unit_sort_and_palette_ranking();
+    test_portal_root_overlay_containment();
 
     printf("test_m3_components: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;

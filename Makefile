@@ -574,7 +574,7 @@ $(TEST_M4_BIN): tests/test_m4_site.c $(CORE_LIB) $(CORE_HEADERS) | $(BIN_DIR)
 $(TEST_SITE_ASAN): tests/test_site_churn_asan.c $(SITE_SRCS) $(ASAN_CORE_OBJ) $(CORE_HEADERS) | $(BIN_DIR)
 	$(CLANG) $(ASAN_CFLAGS) -I$(BUILD_DIR) -rdynamic tests/test_site_churn_asan.c $(ASAN_CORE_OBJ) -o $@ -lm -ldl
 
-test-m4: tools examples $(TEST_M4_BIN) $(TEST_SITE_ASAN)
+test-m4: tools examples flagship-mod $(TEST_M4_BIN) $(TEST_SITE_ASAN)
 	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 ./$(TEST_SITE_ASAN)
 	./$(TEST_M4_BIN)
 

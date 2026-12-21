@@ -162,6 +162,7 @@ static const char *const k_full_head_parts[] = {
     "    \"units\": [\"iui_rem\", \"iui_px\", \"iui_pct\", \"iui_fr\", \"iui_grow\", \"iui_fit\", \"iui_minmax\"],\n"
     "    \"breakpoints_rem\": {\"XS\": \"<24\", \"SM\": \"24..34\", \"MD\": \"34..48\", \"LG\": \"48..64\", \"XL\": \">=64\"},\n"
     "    \"breakpoint_rules\": [\"show_from_bp\", \"show_until_bp\", \"stack_below_bp\", \"IUI_FROM_BP\", \"IUI_UNTIL_BP\", \"IUI_BELOW_BP\", \"iui_win_bp_signal\", \"iui_win_width_rem\", \"iui_node_set_bp_scope_width\"],\n"
+    "    \"portal_containment\": [\"iui_node_set_portal_root\", \"iui_node_is_portal_root\", \"portal_root\"],\n"
     "    \"scroll\": \"144Hz smooth damped zero-layout scroll + auto_gutter pill scrollbars + 220ms anti-hijack latch\"\n"
     "  },\n"
     "  \"typography_rendering\": {\n"

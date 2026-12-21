@@ -1108,7 +1108,10 @@ static void ex_mc_mount_apps_col(iui_ctx_t *ctx, site_app_t *app, ex_mc_ws_t *ws
                 IUI_INTO(card) {
                     IUI_ROW(&(iui_row_t){ .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER,
                                           .gap = iui_rem(0.40f), .w = iui_pct(100.0f) }) {
-                        IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.40f), .align_y = IUI_CENTER }) {
+                        IUI_BOX(&(iui_box_t){
+                            .layout = { .dir = IUI_DIR_ROW, .gap = iui_rem(0.40f), .align_y = IUI_CENTER,
+                                        .w = iui_grow(1.0f), .min_w = iui_px(0.0f) },
+                        }) {
                             IUI_ICON(k_mc_apps[i].icon, &(iui_icon_spec_t){ .size_rem = 0.85f, .fg_tok = IUI_TOK_ACCENT_FG });
                             IUI_TEXT(k_mc_apps[i].name, &(iui_text_t){
                                 .role = IUI_TYPE_BODY, .fg_tok = IUI_TOK_FG_PRIMARY,
@@ -1276,7 +1279,7 @@ static void ex_mc_mount_overview_and_smooth(iui_ctx_t *ctx, site_app_t *app, ex_
         }) {
             /* Top: SYSTEM OVERVIEW + Selected App Routing Inspector */
             IUI_COL(&(iui_col_t){ .gap = iui_rem(0.62f), .w = iui_pct(100.0f) }) {
-                IUI_TEXT("SYSTEM OVERVIEW", &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY });
+                IUI_TEXT("SYSTEM OVERVIEW", &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY, .wrap = true });
 
                 /* Callout 1: Direct Bypass Active */
                 IUI_BOX(&(iui_box_t){
@@ -1344,7 +1347,7 @@ static void ex_mc_mount_overview_and_smooth(iui_ctx_t *ctx, site_app_t *app, ex_
                     }) {
                         ws->insp_app_controls = iui_builder_parent(ctx);
                         IUI_COL(&(iui_col_t){ .gap = iui_rem(0.22f), .w = iui_pct(100.0f) }) {
-                            IUI_TEXT("GPU Affinity", &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY });
+                            IUI_TEXT("GPU Affinity", &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true });
                             IUI_SEGMENTED(&(iui_segmented_t){
                                 .labels = k_gpu_opts, .count = 2u, .active = app->ex_mc_gpu_sel,
                                 .a11y_label = "Assign app GPU affinity",
@@ -1352,7 +1355,7 @@ static void ex_mc_mount_overview_and_smooth(iui_ctx_t *ctx, site_app_t *app, ex_
                             });
                         }
                         IUI_COL(&(iui_col_t){ .gap = iui_rem(0.22f), .w = iui_pct(100.0f) }) {
-                            IUI_TEXT("CPU Core Group", &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY });
+                            IUI_TEXT("CPU Core Group", &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true });
                             IUI_SEGMENTED(&(iui_segmented_t){
                                 .labels = k_ccd_opts, .count = 3u, .active = app->ex_mc_ccd_sel,
                                 .a11y_label = "Assign app CPU core group",
@@ -1365,7 +1368,7 @@ static void ex_mc_mount_overview_and_smooth(iui_ctx_t *ctx, site_app_t *app, ex_
 
             /* Bottom: FRAME SMOOTHNESS */
             IUI_COL(&(iui_col_t){ .gap = iui_rem(0.32f), .w = iui_pct(100.0f) }) {
-                IUI_TEXT("FRAME SMOOTHNESS", &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY });
+                IUI_TEXT("FRAME SMOOTHNESS", &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY, .wrap = true });
                 IUI_TEXT_BIND(app->ex_mc_smooth_stats, &(iui_text_t){
                     .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .monospace = true, .wrap = true,
                 });
@@ -1688,14 +1691,27 @@ static void ex_mc_mount_ws_mobile(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
 }
 
 static int32_t ex_mc_compute_mode(iui_ctx_t *ctx, site_app_t *app, iui_node_t host) {
-    float w_rem = iui_node_is_alive(ctx, host)
+    float bp_w_rem = iui_node_is_alive(ctx, host)
         ? iui_node_bp_width_rem(ctx, host)
         : iui_win_width_rem(ctx, app->win);
     float win_w = 1280.0f, win_h = 800.0f;
     iui_win_size(ctx, app->win, &win_w, &win_h);
     const iui_tokens_t *tok = iui_ctx_tokens(ctx);
     float rem_px = (tok && tok->rem_px > 1.0f) ? tok->rem_px : 15.0f;
-    float h_rem  = win_h / rem_px;
+
+    float w_rem = bp_w_rem;
+    /* Before first layout, reserve ~6.5rem for site navbar + switcher chrome; once laid out, use real workspace rect */
+    float h_rem = fmaxf(1.0f, (win_h - 6.5f * rem_px) / rem_px);
+    if (iui_node_is_alive(ctx, host)) {
+        iui_rect_t hr = iui_node_rect(ctx, host);
+        if (hr.w > 1.0f) {
+            float host_w_rem = hr.w / rem_px;
+            if (host_w_rem < w_rem) w_rem = host_w_rem;
+        }
+        if (hr.h > 1.0f) {
+            h_rem = hr.h / rem_px;
+        }
+    }
 
     /* Proven Multicast dual width+height thresholds:
      * 4-column Bezier schematic requires w >= 58rem AND h >= 29rem; docked rail requires w >= 80rem */
@@ -1705,17 +1721,30 @@ static int32_t ex_mc_compute_mode(iui_ctx_t *ctx, site_app_t *app, iui_node_t ho
     return 3;                                       /* Phone: 1-column stack + floating drawer */
 }
 
+static void ex_mc_sync_mode_now(iui_ctx_t *ctx, ex_mc_rt_t *rt) {
+    if (!ctx || !rt || !rt->app) return;
+    int32_t want = ex_mc_compute_mode(ctx, rt->app, rt->root_box);
+    if (want != iui_sig_get_i32(ctx, rt->mode_sig)) {
+        IUI_BATCH(ctx) {
+            if (want == 0) iui_sig_set_bool(ctx, rt->drawer_open_sig, false);
+            iui_sig_set_i32(ctx, rt->mode_sig, want);
+        }
+    }
+}
+
+static void ex_mc_on_root_layout(iui_ctx_t *ctx, iui_node_t node, iui_rect_t rect, void *ud) {
+    (void)node;
+    (void)rect;
+    ex_mc_sync_mode_now(ctx, (ex_mc_rt_t *)ud);
+}
+
 static void ex_mc_bp_watch_effect(iui_ctx_t *ctx, void *ud) {
     ex_mc_rt_t *rt = (ex_mc_rt_t *)ud;
     if (!rt || !rt->app) return;
     (void)iui_sig_get_i32(ctx, iui_win_size_signal(ctx, rt->app->win));
     (void)iui_sig_get_i32(ctx, iui_win_bp_signal(ctx, rt->app->win));
     (void)iui_sig_get_i32(ctx, iui_theme_signal(ctx));
-    int32_t want = ex_mc_compute_mode(ctx, rt->app, rt->root_box);
-    if (want != iui_sig_get_i32(ctx, rt->mode_sig)) {
-        if (want == 0) iui_sig_set_bool(ctx, rt->drawer_open_sig, false);
-        iui_sig_set_i32(ctx, rt->mode_sig, want);
-    }
+    ex_mc_sync_mode_now(ctx, rt);
 }
 
 static void ex_mount_multicast(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
@@ -1732,13 +1761,15 @@ static void ex_mount_multicast(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
     rt->mode_sig = iui_sig_i32(ctx, init_mode);
 
     IUI_MOUNT(ctx, parent) {
-        /* Full-Bleed Multicast Root Shell (zero outer page card wrapper!) */
+        /* Full-Bleed Multicast Root Shell (portal root contains Inspector drawer strictly inside Topology!) */
         IUI_BOX(&(iui_box_t){
-            .layout = { .dir = IUI_DIR_COL, .fill = true, .w = iui_pct(100.0f), .h = iui_grow(1.0f) },
+            .layout = { .dir = IUI_DIR_COL, .fill = true, .w = iui_pct(100.0f), .h = iui_grow(1.0f),
+                        .clip_overflow = true, .portal_root = true },
             .style  = { .bg_tok = IUI_TOK_SURFACE_BASE },
             .role   = IUI_A11Y_ROLE_REGION, .a11y_label = "Hardware Topology Control Center",
         }) {
             rt->root_box = iui_builder_parent(ctx);
+            iui_node_set_portal_root(ctx, rt->root_box, true);
 
             /* ── Compact Top Chrome Bar ── */
             IUI_BOX(&(iui_box_t){
@@ -1805,6 +1836,7 @@ static void ex_mount_multicast(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
         }
     }
 
+    iui_node_on_layout(ctx, rt->root_box, ex_mc_on_root_layout, rt);
     (void)iui_effect_create(ctx, ex_mc_bp_watch_effect, rt);
     (void)iui_effect_create(ctx, ex_mc_chrome_sync_effect, rt);
 }
@@ -3048,11 +3080,12 @@ static void ex_mount_swampbox(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
         /* Clean 3-Band Flex Column (Top Bar | Scrollable Center Stage | Bottom Utility Dock) — ZERO overlap! */
         IUI_BOX(&(iui_box_t){
             .layout = { .dir = IUI_DIR_COL, .fill = true, .w = iui_pct(100.0f), .h = iui_grow(1.0f),
-                        .clip_overflow = true },
+                        .clip_overflow = true, .portal_root = true },
             .style  = { .bg_tok = IUI_TOK_SURFACE_BASE },
             .role   = IUI_A11Y_ROLE_REGION, .a11y_label = "Full-Bleed Desktop Music Player",
         }) {
             rt->canvas = iui_builder_parent(ctx);
+            iui_node_set_portal_root(ctx, rt->canvas, true);
 
             /* ── Background Layer: Full-Bleed GPU Ambient Audio Visualizer (0% idle when paused) ── */
             rt->ambient_shader = IUI_SHADER_CANVAS(&(iui_shader_canvas_spec_t){

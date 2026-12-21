@@ -35,6 +35,7 @@ typedef struct {
     bool           scroll_y;
     bool           clip_overflow;
     bool           auto_gutter;
+    bool           portal_root;     /* if true, marks node as overlay portal containment boundary */
     bool           no_shrink;       /* if true, flex_shrink = 0.0f */
     bool           flex_shrink_set; /* if true, honors flex_shrink even when 0.0f */
     float          flex_shrink;     /* 0 default preserves 1.0f unless no_shrink or flex_shrink_set */
