@@ -820,10 +820,10 @@ static void manifesto_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud)
                         { 0u, 0u, 0u, 0u },
                         { 4u, 5u, 0u, 0u },
                         { 6u, 7u, 8u, 0u },
-                        { 12u, 13u, 6u, 7u },
+                        { 12u, 13u, 0u, 0u },
                         { 0u, 0u, 0u, 0u },
                     };
-                    static const uint32_t k_ch_cite_cnt[7] = { 4u, 3u, 1u, 2u, 3u, 4u, 0u };
+                    static const uint32_t k_ch_cite_cnt[7] = { 4u, 3u, 1u, 2u, 3u, 2u, 0u };
 
                     for (int i = 0; i < 7; i++) {
                         IUI_COL(&(iui_col_t){ .gap = iui_rem(0.55f), .w = iui_pct(100.0f) }) {
