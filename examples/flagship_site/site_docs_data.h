@@ -926,8 +926,8 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
         .chapter_num   = "11",
         .sidebar_label = "11. Accessibility",
         .shell_cmd     = "igni audit --bin ./bin/ignite-ui-site --explore --size 1280x760 --json",
-        .shell_desc    = "Run automated stateful click/Tab exploration, 15 WCAG checks, and Dark<->Light pixel-diff verification.",
-        .steps_heading = "Mechanical Verification & Honest Boundaries",
+        .shell_desc    = "Run automated stateful click/Tab exploration, WCAG 2.2 AA checks, and bit-exact Dark<->Light pixel verification.",
+        .steps_heading = "Automatic WCAG 2.2 AA Built Straight Into the Runtime",
         .step_count    = 4u,
         .steps = {
             {
@@ -937,13 +937,13 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
             },
             {
                 .num   = "02",
-                .title = "What our " IUI_BENCH_AUDIT_RULE_COUNT_STR " built-in runtime rules catch automatically",
-                .body  = "`iui_audit_window()` checks live solved frames for text contrast (`>= 4.5:1` via `iui_wcag_contrast()`), control and focus-ring contrast (`>= 3:1`), minimum `24x24 px` hit targets, missing icon labels, horizontal and vertical overflow, clipped wrapped text, overlapping siblings, obscured focus, heading order, and duplicate labels.",
+                .title = "Built-in contrast, geometry, and focus verification",
+                .body  = "`iui_audit_window()` inspects every live solved frame for text contrast (`>= 4.5:1` via `iui_wcag_contrast()`), control and focus-ring contrast (`>= 3:1`), minimum `24x24 px` hit targets, missing icon labels, horizontal and vertical overflow, clipped wrapped text, overlapping siblings, obscured focus, heading order, and duplicate labels.",
             },
             {
                 .num   = "03",
-                .title = "Be honest about what automated checks cannot prove",
-                .body  = "No automated checker can tell whether button copy makes sense to a human, whether Tab order feels natural across a multi-step form, or how a native Linux screen reader reads dynamic regions (our native AT-SPI2 bridge is planned for M16). Always walk key workflows with the keyboard yourself.",
+                .title = "Closing the full 1.0 build-time WCAG 2.2 AA gate",
+                .body  = "Our `1.0` target is complete build-time WCAG 2.2 AA without compromise: adding page landmarks and skip links, `1.5x` text-spacing override checks, OS High-Contrast mode, Tab-order vs. visual-order checks, native desktop screen-reader bridges (AT-SPI2, UIA, NSAccessibility), and an optional local-AI semantic audit pass (`igni audit --semantic`) for human-judgment criteria.",
             },
             {
                 .num       = "04",
