@@ -2041,12 +2041,32 @@ static void iui_ed_sync(iui_ctx_t *ctx, iui_ed_rt_t *rt, bool scroll_to_caret) {
     uint32_t total_lines = iui_doc_line_count(ctx, rt->doc);
     if (total_lines == 0u) total_lines = 1u;
 
-    /* Update spacer height to span entire virtualized file */
+    /* Update spacer height & horizontal width so long lines scroll cleanly with auto_gutter */
+    float max_line_w = 0.0f;
+    {
+        iui_str_buf_t scan;
+        iui_str_buf_init(&scan, ctx->alloc);
+        uint32_t scan_n = total_lines < 256u ? total_lines : 256u;
+        for (uint32_t li_s = 0u; li_s < scan_n; li_s++) {
+            if (iui_doc_line_copy(ctx, rt->doc, li_s, &scan) && scan.len > 0u) {
+                float lw = doc_measure_prefix(ctx, scan.data, (uint32_t)scan.len, fpx, true);
+                if (lw > max_line_w) max_line_w = lw;
+            }
+        }
+        iui_str_buf_free(&scan);
+    }
+    float tot_w = gut_w + max_line_w + 20.0f;
     float tot_h = pad_y * 2.0f + (float)total_lines * line_h;
+    iui_len_t want_w = (max_line_w > 1.0f) ? iui_px(tot_w) : iui_pct(100.0f);
     if (ctx->nodes.layout_in[spidx].height.unit != IUI_LEN_PX ||
-        fabsf(ctx->nodes.layout_in[spidx].height.val - tot_h) > 0.5f) {
+        fabsf(ctx->nodes.layout_in[spidx].height.val - tot_h) > 0.5f ||
+        ctx->nodes.layout_in[spidx].width.unit != want_w.unit ||
+        fabsf(ctx->nodes.layout_in[spidx].width.val - want_w.val) > 0.5f ||
+        ctx->nodes.layout_in[spidx].min_w.unit != IUI_LEN_PCT ||
+        fabsf(ctx->nodes.layout_in[spidx].min_w.val - 100.0f) > 0.5f) {
         ctx->nodes.layout_in[spidx].height = iui_px(tot_h);
-        ctx->nodes.layout_in[spidx].width  = iui_pct(100.0f);
+        ctx->nodes.layout_in[spidx].width  = want_w;
+        ctx->nodes.layout_in[spidx].min_w  = iui_pct(100.0f);
         iui_node_mark_dirty(ctx, rt->spacer_box, IUI_DIRTY_LAYOUT | IUI_DIRTY_PAINT);
     }
 
@@ -2068,6 +2088,10 @@ static void iui_ed_sync(iui_ctx_t *ctx, iui_ed_rt_t *rt, bool scroll_to_caret) {
         float max_sy = tot_h > view_h ? (tot_h - view_h) : 0.0f;
         scroll_y = iui_clampf(scroll_y, 0.0f, max_sy);
         ctx->nodes.layout_out[sidx].scroll_y = scroll_y;
+
+        if (cloc.col_bytes == 0u) {
+            ctx->nodes.layout_out[sidx].scroll_x = 0.0f;
+        }
     }
 
     uint32_t first_line = (scroll_y > pad_y) ? (uint32_t)floorf((scroll_y - pad_y) / line_h) : 0u;
@@ -2360,6 +2384,7 @@ iui_node_t iui_build_code_editor(iui_ctx_t *ctx, const iui_editor_t *spec) {
         ctx->nodes.layout_in[bidx].scroll_x      = true;
         ctx->nodes.layout_in[bidx].scroll_y      = true;
         ctx->nodes.layout_in[bidx].clip_overflow = true;
+        ctx->nodes.layout_in[bidx].auto_gutter   = true;
         ctx->nodes.style[bidx].cursor            = IUI_CURSOR_TEXT;
     }
     iui_a11y_set_states(ctx, box, IUI_A11Y_STATE_FOCUSABLE, true);

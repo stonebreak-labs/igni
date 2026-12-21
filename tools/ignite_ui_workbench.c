@@ -33,6 +33,7 @@ typedef struct {
     char                          watch_path[512];
     char                          watch_base[256];
     char                          build_cmd[512];
+    char                          ctl_sock[256];
     int                           inotify_fd;
     int                           inotify_wd;
 
@@ -383,7 +384,7 @@ static void wb_mount(iui_ctx_t *ctx, iui_win_t win, void *ud) {
     wb->status_sig  = iui_sig_str(ctx, "Loading module...");
     wb->has_err_sig = iui_sig_bool(ctx, false);
     wb->err_txt_sig = iui_sig_str(ctx, "");
-    wb->inspector   = iui_inspector_create(ctx, win);
+    wb->inspector   = iui_win_inspector(ctx, win);
 
     iui_node_t root = iui_win_root(ctx, win);
     IUI_MOUNT(ctx, root) {
@@ -443,6 +444,89 @@ static void wb_mount(iui_ctx_t *ctx, iui_win_t win, void *ud) {
     (void)iui_timer_every(ctx, 150u, wb_poll_timer, wb);
 }
 
+static void wb_json_escape(iui_str_buf_t *out, const char *s) {
+    iui_str_buf_append_cstr(out, "\"");
+    for (const unsigned char *p = (const unsigned char *)(s ? s : ""); *p; p++) {
+        if (*p == '"' || *p == '\\') {
+            char e[2] = { '\\', (char)*p };
+            iui_str_buf_append(out, e, 2u);
+        } else if (*p == '\n') {
+            iui_str_buf_append_cstr(out, "\\n");
+        } else if (*p == '\r') {
+            iui_str_buf_append_cstr(out, "\\r");
+        } else if (*p == '\t') {
+            iui_str_buf_append_cstr(out, "\\t");
+        } else if (*p < 0x20u) {
+            char u[8];
+            snprintf(u, sizeof(u), "\\u%04x", (unsigned)*p);
+            iui_str_buf_append_cstr(out, u);
+        } else {
+            char ch = (char)*p;
+            iui_str_buf_append(out, &ch, 1u);
+        }
+    }
+    iui_str_buf_append_cstr(out, "\"");
+}
+
+static bool wb_on_ctl_cmd(iui_ctx_t *ctx, const char *line, iui_str_buf_t *resp, void *ud) {
+    wb_host_t *wb = (wb_host_t *)ud;
+    if (!wb || !line) return false;
+
+    if (strcmp(line, "workbench-status") == 0) {
+        const char *err = wb->build_err[0] ? wb->build_err : wb->last_err;
+        bool has_err = (err && err[0] != '\0');
+        iui_str_buf_set_cstr(resp, "{\"ok\":true,\"module\":");
+        wb_json_escape(resp, wb->so_path);
+        iui_str_buf_append_cstr(resp, ",\"watch\":");
+        wb_json_escape(resp, wb->watch_path);
+        iui_str_buf_append_cstr(resp, ",\"title\":");
+        wb_json_escape(resp, (wb->mod && wb->mod->title) ? wb->mod->title : "");
+        iui_str_buf_append_cstr(resp, ",\"ctl_sock\":");
+        wb_json_escape(resp, wb->ctl_sock);
+        char nums[160];
+        snprintf(nums, sizeof(nums),
+                 ",\"reload_gen\":%u,\"last_reload_ms\":%.3f,\"has_error\":%s,\"error\":",
+                 wb->reload_gen, wb->last_reload_ms, has_err ? "true" : "false");
+        iui_str_buf_append_cstr(resp, nums);
+        wb_json_escape(resp, has_err ? err : "");
+        iui_str_buf_append_cstr(resp, "}\n");
+        return true;
+    }
+
+    if (strcmp(line, "reload") == 0) {
+        bool ok = true;
+        if (wb->build_cmd[0]) ok = wb_run_build_cmd(wb);
+        if (ok) ok = wb_load_module(wb, true);
+        if (ctx && !iui_win_is_null(wb->win)) {
+            iui_frame_begin(ctx);
+            iui_layout_solve(ctx, wb->win);
+            iui_frame_end(ctx);
+        }
+        const char *err = wb->build_err[0] ? wb->build_err : wb->last_err;
+        char head[128];
+        snprintf(head, sizeof(head),
+                 "{\"ok\":%s,\"reload_gen\":%u,\"last_reload_ms\":%.3f,\"title\":",
+                 ok ? "true" : "false", wb->reload_gen, wb->last_reload_ms);
+        iui_str_buf_set_cstr(resp, head);
+        wb_json_escape(resp, (wb->mod && wb->mod->title) ? wb->mod->title : "");
+        if (!ok) {
+            iui_str_buf_append_cstr(resp, ",\"error\":");
+            wb_json_escape(resp, (err && err[0]) ? err : "reload failed");
+        }
+        iui_str_buf_append_cstr(resp, "}\n");
+        return true;
+    }
+
+    return false;
+}
+
+static void wb_on_route(iui_ctx_t *ctx, const char *hash, void *ud) {
+    wb_host_t *wb = (wb_host_t *)ud;
+    if (wb && wb->mod && wb->mod->on_route) {
+        wb->mod->on_route(ctx, hash, wb->mod_state);
+    }
+}
+
 static bool wb_tick(iui_ctx_t *ctx, float dt_sec, void *ud) {
     wb_host_t *wb = (wb_host_t *)ud;
     if (wb && wb->mod && wb->mod->on_tick) {
@@ -457,6 +541,13 @@ int main(int argc, char **argv) {
     wb.inotify_fd = -1;
     wb.inotify_wd = -1;
 
+    char *extra_argv[128];
+    int eff_argc = 0;
+    bool live_shorthand = false;
+    for (int i = 0; i < argc && eff_argc < 124; i++) {
+        extra_argv[eff_argc++] = argv[i];
+    }
+
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--module") == 0 && i + 1 < argc) {
             snprintf(wb.so_path, sizeof(wb.so_path), "%s", argv[++i]);
@@ -464,9 +555,18 @@ int main(int argc, char **argv) {
             snprintf(wb.watch_path, sizeof(wb.watch_path), "%s", argv[++i]);
         } else if (strcmp(argv[i], "--build-cmd") == 0 && i + 1 < argc) {
             snprintf(wb.build_cmd, sizeof(wb.build_cmd), "%s", argv[++i]);
+        } else if (strcmp(argv[i], "--ctl-sock") == 0 && i + 1 < argc) {
+            snprintf(wb.ctl_sock, sizeof(wb.ctl_sock), "%s", argv[++i]);
+        } else if (strcmp(argv[i], "--live") == 0) {
+            live_shorthand = true;
         } else if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0) {
-            printf("Usage: ignite-ui-workbench --module <path.so> [--watch <src.c> --build-cmd \"<cmd>\"] "
-                   "[--ctl-sock PATH] [--headless] [--size WxH] [--font-size N] [--dark|--light]\n");
+            printf("Usage: ignite-ui-workbench --module <path.so> [--watch <src.c> --build-cmd \"<cmd>\"]\n"
+                   "       [--ctl-sock PATH | --live] [--headless] [--size WxH] [--font-size N] [--dark|--light]\n"
+                   "\nLive collaboration commands over --ctl-sock (via ignite-ui-ctl):\n"
+                   "  workbench-status   Report loaded .so module, reload count, timing & build errors\n"
+                   "  reload             Rebuild (if --build-cmd set) and hot-reload .so in-place\n"
+                   "  route [hash]       Read or navigate route inside hot-reloaded module\n"
+                   "  + all standard ignite-ui-ctl discovery, input, visual & assertion commands\n");
             return 0;
         }
     }
@@ -474,17 +574,29 @@ int main(int argc, char **argv) {
         fprintf(stderr, "ignite-ui-workbench: --module <path.so> is required\n");
         return 2;
     }
+    if (live_shorthand && !wb.ctl_sock[0] && eff_argc + 2 < 128) {
+        snprintf(wb.ctl_sock, sizeof(wb.ctl_sock), "/tmp/ignite-workbench.sock");
+        extra_argv[eff_argc++] = "--ctl-sock";
+        extra_argv[eff_argc++] = wb.ctl_sock;
+    }
+    extra_argv[eff_argc] = NULL;
+    if (wb.ctl_sock[0]) {
+        fprintf(stderr, "[ignite-ui-workbench] live ctl socket: %s (module: %s)\n",
+                wb.ctl_sock, wb.so_path);
+    }
 
     iui_wl_app_desc_t desc = {
-        .title     = "Ignite UI v0.1.0 — Hot-Reload Workbench",
-        .app_id    = "ignite-ui-workbench",
-        .default_w = 960.0f,
-        .default_h = 680.0f,
-        .on_mount  = wb_mount,
-        .on_tick   = wb_tick,
-        .ud        = &wb,
+        .title      = "Ignite UI v0.1.0 — Hot-Reload Workbench",
+        .app_id     = "ignite-ui-workbench",
+        .default_w  = 960.0f,
+        .default_h  = 680.0f,
+        .on_mount   = wb_mount,
+        .on_tick    = wb_tick,
+        .on_route   = wb_on_route,
+        .on_ctl_cmd = wb_on_ctl_cmd,
+        .ud         = &wb,
     };
-    int rc = iui_wl_app_run(&desc, argc, argv);
+    int rc = iui_wl_app_run(&desc, eff_argc, extra_argv);
 
     if (wb.inotify_fd >= 0) close(wb.inotify_fd);
     if (wb.dl_handle) dlclose(wb.dl_handle);

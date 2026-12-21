@@ -820,6 +820,7 @@ int iui_wasm_init(float w, float h, float scale) {
     g_primary_win = iui_win_create(g_ctx, g_app_desc.title ? g_app_desc.title : "Ignite UI",
                                    g_vp_w, g_vp_h, g_dpi);
     if (iui_win_is_null(g_primary_win)) return 0;
+    (void)iui_timers_tick(g_ctx, (uint64_t)iui_wasm_now_ms_f64());
     if (g_app_desc.on_mount) g_app_desc.on_mount(g_ctx, g_primary_win, g_app_desc.ud);
     return 1;
 }
@@ -988,7 +989,7 @@ int iui_wasm_step_frame(double now_ms) {
     g_clear_rgba[1] = tok->surface_base.g;
     g_clear_rgba[2] = tok->surface_base.b;
     g_clear_rgba[3] = 1.0f;
-    return (anim || tick_more) ? 1 : 0;
+    return (anim || tick_more || iui_timer_active_count(g_ctx) > 0u) ? 1 : 0;
 }
 
 __attribute__((export_name("iui_wasm_quads_ptr")))       const void *iui_wasm_quads_ptr(void)       { return g_quads; }

@@ -223,6 +223,22 @@ const char *iui_str_buf_cstr(const iui_str_buf_t *b) {
     return (b && b->data) ? b->data : "";
 }
 
+const char *iui_cursor_name(iui_cursor_t cursor) {
+    switch (cursor) {
+        case IUI_CURSOR_POINTER:     return "pointer";
+        case IUI_CURSOR_TEXT:        return "text";
+        case IUI_CURSOR_MOVE:        return "move";
+        case IUI_CURSOR_EW_RESIZE:   return "ew-resize";
+        case IUI_CURSOR_NS_RESIZE:   return "ns-resize";
+        case IUI_CURSOR_GRAB:        return "grab";
+        case IUI_CURSOR_GRABBING:    return "grabbing";
+        case IUI_CURSOR_NOT_ALLOWED: return "not-allowed";
+        case IUI_CURSOR_INHERIT:
+        case IUI_CURSOR_DEFAULT:
+        default:                     return "default";
+    }
+}
+
 /* ==================== FNV-1a 64-bit Hash & Internal Helpers ==================== */
 
 uint64_t iui_hash_bytes(const void *data, size_t len) {

@@ -4,12 +4,12 @@
 
 ---
 
-## Active Phase: `v1.0` Complete (M0–M4 Independently Verified) — Ready for Ogreland Migration & Public Launch Review
+## Active Phase: `v0.1.0` Complete (M0–M11 Independently Verified) — Ready for Live Desktop Review & Next-Horizon Planning
 
-> **Architecture Specification:** See [docs/architecture-v1.md](docs/architecture-v1.md) for the complete locked blueprint, SoA memory/handle model, Solid-style signal/scope/control-flow design, Post-FX & Vector GPU pipeline, pure-C11 examples, and hard verification gates.
-> **Ogreland Stability Snapshot:** Pre-rewrite `v0.3.0` (Clay-based) is permanently tagged at **`v0.3.0`** for existing Ogreland consumers (`Multicast`, `Sentry Ward`, `Swampbox`, `ogre-bar`). `v1.0` is complete locally on `main` with zero legacy Clay bloat. *(Strictly local — never `git push` without explicit user approval.)*
+> **Architecture Specification:** See [docs/architecture-v1.md](docs/architecture-v1.md) for the locked DOD Retained Scene Graph, Solid-style Signals, Post-FX & Vector GPU pipeline, and verification gates.
+> **Ogreland Stability Snapshot:** Pre-rewrite `v0.3.0` (Clay-based) is permanently tagged at **`v0.3.0`** for existing Ogreland consumers (`Multicast`, `Sentry Ward`, `Swampbox`, `ogre-bar`). `v0.1.0` is complete locally on `main` under **Stonebreak Labs** with zero legacy Clay bloat. *(Never `git push` without explicit user approval.)*
 
-### `v1.0` Milestones
+### `v0.1.0` Milestones
 1. **M0 — Snapshot & Spec *(Done)*:** Tagged `v0.3.0`; committed [docs/architecture-v1.md](docs/architecture-v1.md).
 2. **M1 — DOD Retained Core Engine *(Done — Independently Verified)*:**
    - Growable contiguous SoA scene graph + 32-bit generational handles (`iui_node_t`, `iui_scope_t`, `iui_sig_t`, `iui_effect_t`, `iui_win_t`, `iui_doc_t`), zero legacy Clay dependency, zero OS/POSIX headers.
@@ -57,8 +57,12 @@
     - Purged all stale Clay docs & published 4 `v0.1.0` skills (`ignite-ui-craft`, `ignite-ui-testing`, `ignite-ui-components`, `ignite-ui-backends`) + rewritten `DESIGN-SYSTEM.md` & `BACKEND-GUIDE.md` under **Stonebreak Labs**.
     - Shipped all **10 pure-C11 CLIs** (`ignite-ui-doc`, `ignite-ui-doctor --check-drift`, `ignite-ui-init`, `ignite-ui-audit`, `ignite-ui-learn`, token-aware `ignite-ui-lint --json`, batched `ignite-ui-ctl`, queryable `ignite-ui-schema` `0.1.0`, `inotify` `ignite-ui-workbench`, `ignite-ui-verify --json`), causal `--trace-json` ring buffer, and `make install` + `igniteui.pc` SDK packaging.
     - *Verified:* `56/56` M10 tests (scaffolding, compiling, linting & auditing `hello`/`dashboard`/`editor` against installed SDK), `0` doc/schema drift, `0` warnings (`gcc`/`clang`/`musl-gcc`/`wasm32`/`ASan+UBSan+LSan`), `0` stray `Ogre Linux Project` or personal paths.
-12. **M11 — Honest `v0.1.0` Anti-Vibe-Code De-Clutter, Real Live Studio & Everyday Human Apps *(Active — Proposal #6)*:**
-    - Honest `v0.1.0` versioning everywhere, ~70% badge/hype removal, calm Stripe/Zed-grade copy, real live Token/Layout/Audit Studio (zero fake build counters), plus real everyday desktop apps (`examples/sysmon/` Linux `/proc` monitor & `examples/notes/` real file-backed gap-buffer notes editor).
+12. **M11 — Honest `v0.1.0` Craft Overhaul, Real Apps (`sysmon`, `notes`), Playwright-Grade `ignite-ui-ctl` & Live Hot-Reload Workbench *(Done — Round 3 Adversarial QA & Independent Verification PASS)*:**
+    - Honest `v0.1.0` branding across the repo, overhauled `README.md` & `AGENTS.md`, GitHub Pages WASM deployment workflow (`.github/workflows/pages.yml` + `site/.nojekyll` + relative subpath parity verified at `/ignite-ui/#/studio`), and substantive plain-English engineering writing (replacing badge spam and acronym soup).
+    - Core visual & interaction fixes: open vector subpaths never auto-fill (`iui_vector.c`), 450 ms desktop tooltip hover delay + zero redundant sidebar tooltips, tactile paint-only `IUI_SLIDER`/`IUI_SLIDER_V` (slim rail, circular knob, live readout, `layout_passes_delta == 0`, zero pointer focus box), shrink-wrapped `IUI_SEGMENTED`, spacious hairline-divided `IUI_TABLE` with real-only row cursors, single-caret focus handling, fixed-range `[0..100%]` sparklines, horizontal-scrolling `IUI_CODE_BLOCK`/`IUI_CODE_EDITOR`, and split `measure`/`place` `rem_px` layout caches fixing live font-zoom invalidation (plus true `rem` virtual list scaling).
+    - Real Live Token/Audit/Causal-Trace Studio, interactive Manifesto pipeline diagram, live Home card playground + side-by-side peer comparison (`vs. GPUI`/`Qt 6`/`React`/`SolidJS`), plus two everyday native apps (`examples/sysmon/` Linux `/proc` monitor with live process inspector & `examples/notes/` file-backed multi-note editor with full-body search).
+    - Upgraded `ignite-ui-ctl` to full human-parity Playwright-style automation (`run`, `locators`, `tooltip`, `focus`, `scroll-info`, `clipboard`, `route`, `hover-label`, `move-sweep`, `drag-label`, `drag-between`, `scroll-to-label`, `wait`/`tick`, `screenshot-node`, seamless `screenshot-full`, `--exact`, non-fatal `audit`, assertions) and wired live shared hot-reload collaboration into `ignite-ui-workbench --module build/flagship_site_mod.so --live` (`~0.4–0.6 ms` route-preserving `.so` reloads), documented across the Docs Wiki, `ignite-ui-doc`, `skills/ignite-ui-testing/SKILL.md`, and `skills/ignite-ui-craft/SKILL.md`.
+    - *Verified:* Round 3 Independent Adversarial QA `VERDICT: PASS` (`0` P0/P1/P2/tooling defects), `make check` `0` warnings across all 5 toolchains (`191/191` M1, `83/83` M2, `12,118/12,118` ×4 M3, `82/82` M3 journeys, `5/5` 63-route ASan churn, `191/191` M4/M11 live-zoom + `756/756` site + `36/36` sysmon + `36/36` notes matrices, `60/60` M10/M11c tools), `0` drift, `0` lint findings, `0` Chromium WASM errors (`76 KB` core / `457 KB` flagship site).
 
 ---
 
@@ -71,11 +75,11 @@
 
 ---
 
-## Upcoming Post-`v1.0` Roadmap
+## Upcoming Post-`v0.1.0` Roadmap
 
-- **Ogreland Migration & Steam Island (`v1.1`):** Power **Steam Island** directly on `ignite-ui v1.0` and migrate existing Ogreland apps off `v0.3.0`.
-- **Cross-Platform Native Backends (`v1.2`):** Plug native macOS (Metal + Cocoa), Windows (D3D12/Vulkan + Win32), and/or SDL3 into the `v1.0` backend ABI without touching `src/core/`.
-- **Public Launch Readiness (`v1.3`):** Versioned C ABI guarantees, benchmark suite vs. GPUI/Qt/Electron/React/Solid, and public GitHub + GitHub Pages publication *(only after explicit user approval)*.
+- **Ogreland Migration & Steam Island (`v0.2.0`):** Power **Steam Island** directly on `ignite-ui v0.1.0` and migrate existing Ogreland apps off `v0.3.0`.
+- **Cross-Platform Native Backends & OS Accessibility Bridges (`v0.2.0+`):** Plug native macOS (Metal + Cocoa), Windows (D3D12/Vulkan + Win32), and/or SDL3 + AT-SPI2/ARIA bridges into the backend ABI without touching `src/core/`.
+- **Public Launch Readiness (`v0.3.0+` / `v1.0`):** Versioned C ABI guarantees, automated benchmarks vs. GPUI/Qt/Electron/React/Solid, and public GitHub + GitHub Pages publication *(only after explicit user approval)*.
 
 ---
 

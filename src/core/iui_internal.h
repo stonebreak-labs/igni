@@ -21,6 +21,7 @@ typedef struct {
     bool                wrap;
     bool                monospace;
     bool                selectable;
+    bool                fixed_box;
     iui_text_overflow_t overflow;
     bool                is_truncated;
     bool                ellipsis_tip_wired;
@@ -407,6 +408,7 @@ struct iui_ctx {
     bool                 pending_dark;
     float                pending_base_font;
     float                pending_zoom;
+    float                pending_corner_radius;
 
     /* Layout Engine State */
     iui_measure_text_fn   measure_text;

@@ -33,6 +33,7 @@ typedef struct iui_workbench_module {
     void      (*on_mount)(iui_ctx_t *ctx, iui_node_t root, void *state);
     void      (*on_reload)(iui_ctx_t *ctx, void *state, uint32_t reload_gen);
     bool      (*on_tick)(iui_ctx_t *ctx, float dt_sec, void *state);
+    void      (*on_route)(iui_ctx_t *ctx, const char *hash, void *state);
 } iui_workbench_module_t;
 
 typedef const iui_workbench_module_t *(*iui_workbench_entry_fn)(void);

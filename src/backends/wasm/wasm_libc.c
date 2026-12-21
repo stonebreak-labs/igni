@@ -253,13 +253,19 @@ static void emit_ch(char *buf, size_t cap, size_t *pos, char c) {
     (*pos)++;
 }
 
-static void emit_str_n(char *buf, size_t cap, size_t *pos, const char *s, int width, int prec, bool zero_pad) {
+static void emit_str_n(char *buf, size_t cap, size_t *pos, const char *s,
+                       int width, int prec, bool zero_pad, bool left_align) {
     if (!s) s = "(null)";
     size_t sl = strlen(s);
     if (prec >= 0 && (size_t)prec < sl) sl = (size_t)prec;
     int pad = width - (int)sl;
-    while (pad-- > 0) emit_ch(buf, cap, pos, zero_pad ? '0' : ' ');
+    if (!left_align) {
+        while (pad-- > 0) emit_ch(buf, cap, pos, zero_pad ? '0' : ' ');
+    }
     for (size_t i = 0; i < sl; i++) emit_ch(buf, cap, pos, s[i]);
+    if (left_align) {
+        while (pad-- > 0) emit_ch(buf, cap, pos, ' ');
+    }
 }
 
 static void emit_uint(char *buf, size_t cap, size_t *pos, unsigned long long v, int base,
@@ -296,7 +302,7 @@ static void emit_double(char *buf, size_t cap, size_t *pos, double v, int width,
     }
     if (np >= sizeof(num)) np = sizeof(num) - 1u;
     num[np] = '\0';
-    emit_str_n(buf, cap, pos, num, width, -1, zero_pad);
+    emit_str_n(buf, cap, pos, num, width, -1, zero_pad, false);
 }
 
 int vsnprintf(char *buf, size_t cap, const char *fmt, va_list ap) {
@@ -306,7 +312,13 @@ int vsnprintf(char *buf, size_t cap, const char *fmt, va_list ap) {
         p++;
         if (*p == '%') { emit_ch(buf, cap, &pos, '%'); continue; }
         bool zero_pad = false;
-        if (*p == '0') { zero_pad = true; p++; }
+        bool left_align = false;
+        while (*p == '-' || *p == '0' || *p == '+' || *p == ' ') {
+            if (*p == '-') left_align = true;
+            else if (*p == '0') zero_pad = true;
+            p++;
+        }
+        if (left_align) zero_pad = false;
         int width = 0;
         while (*p >= '0' && *p <= '9') { width = width * 10 + (*p - '0'); p++; }
         int prec = -1;
@@ -322,7 +334,7 @@ int vsnprintf(char *buf, size_t cap, const char *fmt, va_list ap) {
         switch (*p) {
             case 's': {
                 const char *s = va_arg(ap, const char *);
-                emit_str_n(buf, cap, &pos, s, width, prec, false);
+                emit_str_n(buf, cap, &pos, s, width, prec, false, left_align);
                 break;
             }
             case 'c': {

@@ -67,6 +67,30 @@ static void test_vector_engine(void) {
                                                2.0f, iui_rgba(1.0f, 1.0f, 1.0f, 1.0f), 1.0f, &m);
     CHECK(ok_stroke && m.idx_count > prev_idx, "AA stroke expansion produces triangles");
 
+    /* Regression: open Bezier arc MUST generate 0 fill triangles, while closed rounded rect fills */
+    {
+        iui_path_t open_arc;
+        iui_path_init(&open_arc, iui_alloc_default());
+        iui_path_move_to(&open_arc, 10.0f, 40.0f);
+        iui_path_quad_to(&open_arc, 60.0f, 4.0f, 110.0f, 40.0f);
+        iui_vec_mesh_clear(&m);
+        bool ok_open_fill = iui_vec_tessellate_fill(open_arc.cmds, open_arc.count, 0.0f, 0.0f, 1.0f, 1.0f,
+                                                    iui_rgba(1.0f, 0.3f, 0.1f, 1.0f), 1.0f, &m);
+        CHECK(ok_open_fill && m.vtx_count == 0u && m.idx_count == 0u,
+              "open Bezier subpath generates 0 fill triangles (never auto-closes)");
+        bool ok_open_stroke = iui_vec_tessellate_stroke(open_arc.cmds, open_arc.count, 0.0f, 0.0f, 1.0f, 1.0f,
+                                                        2.0f, iui_rgba(1.0f, 0.3f, 0.1f, 1.0f), 1.0f, &m);
+        CHECK(ok_open_stroke && m.idx_count > 0u, "open Bezier subpath strokes cleanly");
+
+        iui_path_clear(&open_arc);
+        iui_path_rounded_rect(&open_arc, 8.0f, 8.0f, 64.0f, 36.0f, 8.0f);
+        iui_vec_mesh_clear(&m);
+        bool ok_closed_fill = iui_vec_tessellate_fill(open_arc.cmds, open_arc.count, 0.0f, 0.0f, 1.0f, 1.0f,
+                                                      iui_rgba(0.2f, 0.7f, 1.0f, 1.0f), 1.0f, &m);
+        CHECK(ok_closed_fill && m.idx_count > 0u, "closed rounded rect generates fill triangles");
+        iui_path_free(&open_arc);
+    }
+
     /* Verify every built-in vector icon tessellates cleanly with valid indices */
     static const iui_icon_t all_icons[] = {
         IUI_ICON_PLUS, IUI_ICON_MINUS, IUI_ICON_CLOSE, IUI_ICON_CHECK,

@@ -547,10 +547,12 @@ void iui_node_mark_dirty(iui_ctx_t *ctx, iui_node_t node, uint8_t mask) {
     }
 
     if (mask & IUI_DIRTY_LAYOUT) {
-        n->layout_out[idx].cache_valid = false;
+        n->layout_out[idx].measure_valid = false;
+        n->layout_out[idx].place_valid   = false;
         uint32_t p = n->parent[idx];
         while (p != IUI_INVALID_IDX && n->alive[p]) {
-            n->layout_out[p].cache_valid = false;
+            n->layout_out[p].measure_valid = false;
+            n->layout_out[p].place_valid   = false;
             uint8_t prev = n->dirty[p];
             n->dirty[p] |= (uint8_t)(IUI_DIRTY_SUBTREE | IUI_DIRTY_PAINT_SUBTREE);
             if ((prev & IUI_DIRTY_SUBTREE) && (prev & IUI_DIRTY_PAINT_SUBTREE)) break;
@@ -797,6 +799,15 @@ iui_node_kind_t iui_node_kind(const iui_ctx_t *ctx, iui_node_t node) {
     return ctx->nodes.kind[idx];
 }
 
+iui_win_t iui_node_window(const iui_ctx_t *ctx, iui_node_t node) {
+    uint32_t idx = 0u;
+    if (!iui_node_resolve(ctx, node, &idx)) return IUI_WIN_NULL;
+    uint32_t widx = ctx->nodes.window_idx[idx];
+    if (widx >= ctx->wins.count || !ctx->wins.alive[widx]) return IUI_WIN_NULL;
+    iui_win_t w = { iui_handle_make(widx, ctx->wins.generation[widx]) };
+    return w;
+}
+
 iui_scope_t iui_node_scope(const iui_ctx_t *ctx, iui_node_t node) {
     uint32_t idx = 0u;
     if (!iui_node_resolve(ctx, node, &idx)) return IUI_SCOPE_NULL;
@@ -938,30 +949,71 @@ void iui_node_set_display(iui_ctx_t *ctx, iui_node_t node, iui_display_t display
 
 /* ==================== Content Setters ==================== */
 
-void iui_node_set_text_n(iui_ctx_t *ctx, iui_node_t node, const char *text, size_t len) {
-    uint32_t idx = 0u;
-    if (!iui_node_resolve(ctx, node, &idx)) return;
+static bool iui_node_set_text_buf(iui_ctx_t *ctx, uint32_t idx, const char *text, size_t len) {
     iui_node_content_t *c = &ctx->nodes.content[idx];
     if (!text) len = 0u;
     if (c->text && c->text_len == (uint32_t)len && (len == 0u || memcmp(c->text, text, len) == 0)) {
-        return;
+        return false;
     }
     if (len + 1u > c->text_cap) {
         uint32_t ncap = c->text_cap ? c->text_cap : 32u;
         while ((size_t)ncap < len + 1u) ncap *= 2u;
         char *nb = (char *)iui_mem_realloc(&ctx->alloc, c->text, ncap);
-        if (!nb) return;
+        if (!nb) return false;
         c->text     = nb;
         c->text_cap = ncap;
     }
     if (len > 0u) memcpy(c->text, text, len);
     c->text[len] = '\0';
     c->text_len  = (uint32_t)len;
+    return true;
+}
+
+void iui_node_set_text_n(iui_ctx_t *ctx, iui_node_t node, const char *text, size_t len) {
+    uint32_t idx = 0u;
+    if (!iui_node_resolve(ctx, node, &idx)) return;
+    if (!iui_node_set_text_buf(ctx, idx, text, len)) return;
+
+    const iui_node_content_t *c  = &ctx->nodes.content[idx];
+    const iui_layout_in_t    *li = &ctx->nodes.layout_in[idx];
+    const iui_layout_out_t   *lo = &ctx->nodes.layout_out[idx];
+    float rem_px = ctx->tokens.rem_px > 1.0f ? ctx->tokens.rem_px : 14.0f;
+    if (c->fixed_box && lo->place_valid && fabsf(lo->place_rem_px - rem_px) < 0.01f &&
+        lo->rect.w > 0.5f && lo->rect.h > 0.5f) {
+        float pt = iui_len_resolve(li->pad.top,    lo->rect.h, rem_px, 0.0f);
+        float pr = iui_len_resolve(li->pad.right,  lo->rect.w, rem_px, 0.0f);
+        float pb = iui_len_resolve(li->pad.bottom, lo->rect.h, rem_px, 0.0f);
+        float pl = iui_len_resolve(li->pad.left,   lo->rect.w, rem_px, 0.0f);
+        float box_w = lo->rect.w > (pl + pr) ? (lo->rect.w - pl - pr) : 0.0f;
+        float box_h = lo->rect.h > (pt + pb) ? (lo->rect.h - pt - pb) : 0.0f;
+        iui_vec2_t ts = iui_layout_measure_text_node(ctx, idx, c->wrap ? box_w : 1e6f);
+        if (ts.x <= box_w + 1.5f && ts.y <= box_h + 1.5f) {
+            iui_node_mark_dirty(ctx, node, IUI_DIRTY_PAINT | IUI_DIRTY_A11Y);
+            return;
+        }
+    }
     iui_node_mark_dirty(ctx, node, IUI_DIRTY_LAYOUT | IUI_DIRTY_PAINT | IUI_DIRTY_A11Y);
 }
 
 void iui_node_set_text(iui_ctx_t *ctx, iui_node_t node, const char *text) {
     iui_node_set_text_n(ctx, node, text, text ? strlen(text) : 0u);
+}
+
+void iui_node_set_text_n_paint_only(iui_ctx_t *ctx, iui_node_t node, const char *text, size_t len) {
+    uint32_t idx = 0u;
+    if (!iui_node_resolve(ctx, node, &idx)) return;
+    if (!iui_node_set_text_buf(ctx, idx, text, len)) return;
+    iui_node_mark_dirty(ctx, node, IUI_DIRTY_PAINT | IUI_DIRTY_A11Y);
+}
+
+void iui_node_set_text_paint_only(iui_ctx_t *ctx, iui_node_t node, const char *text) {
+    iui_node_set_text_n_paint_only(ctx, node, text, text ? strlen(text) : 0u);
+}
+
+void iui_node_set_text_fixed_box(iui_ctx_t *ctx, iui_node_t node, bool fixed_box) {
+    uint32_t idx = 0u;
+    if (!iui_node_resolve(ctx, node, &idx)) return;
+    ctx->nodes.content[idx].fixed_box = fixed_box;
 }
 
 const char *iui_node_get_text(const iui_ctx_t *ctx, iui_node_t node) {
@@ -1105,12 +1157,15 @@ void iui_node_set_icon(iui_ctx_t *ctx, iui_node_t node, iui_icon_t icon, float s
     uint32_t idx = 0u;
     if (!iui_node_resolve(ctx, node, &idx)) return;
     iui_node_content_t *c = &ctx->nodes.content[idx];
+    float new_sz = size_rem > 0.0f ? size_rem : 1.15f;
+    bool size_changed = (c->icon_size_rem <= 0.0f) || (fabsf(c->icon_size_rem - new_sz) > 1e-4f);
     c->icon          = icon;
-    c->icon_size_rem = size_rem > 0.0f ? size_rem : 1.15f;
+    c->icon_size_rem = new_sz;
     c->fg_tok        = fg_tok;
     c->fg_color      = fg_color;
     c->has_fg_color  = (fg_tok == IUI_TOK_NONE && fg_color.a > 0.0f);
-    iui_node_mark_dirty(ctx, node, IUI_DIRTY_LAYOUT | IUI_DIRTY_PAINT);
+    iui_node_mark_dirty(ctx, node, size_changed ? (uint8_t)(IUI_DIRTY_LAYOUT | IUI_DIRTY_PAINT)
+                                                : (uint8_t)IUI_DIRTY_PAINT);
 }
 
 void iui_node_set_image(iui_ctx_t *ctx, iui_node_t node, uint32_t image_id,

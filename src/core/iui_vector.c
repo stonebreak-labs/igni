@@ -539,9 +539,11 @@ static bool iui_run_path_tessellation(const iui_path_cmd_t *cmds, uint32_t count
         switch (c->op) {
             case IUI_PATH_MOVE_TO:
                 if (pl.count >= 2u) {
-                    ok = is_stroke
-                       ? iui_tessellate_poly_stroke(&pl, stroke_w, color, aa_px, mesh)
-                       : iui_tessellate_poly_fill(&pl, color, aa_px, mesh);
+                    if (is_stroke) {
+                        ok = iui_tessellate_poly_stroke(&pl, stroke_w, color, aa_px, mesh);
+                    } else if (pl.closed) {
+                        ok = iui_tessellate_poly_fill(&pl, color, aa_px, mesh);
+                    }
                 }
                 pl.count = 0u;
                 pl.closed = false;
@@ -590,9 +592,11 @@ static bool iui_run_path_tessellation(const iui_path_cmd_t *cmds, uint32_t count
     }
 
     if (ok && pl.count >= 2u) {
-        ok = is_stroke
-           ? iui_tessellate_poly_stroke(&pl, stroke_w, color, aa_px, mesh)
-           : iui_tessellate_poly_fill(&pl, color, aa_px, mesh);
+        if (is_stroke) {
+            ok = iui_tessellate_poly_stroke(&pl, stroke_w, color, aa_px, mesh);
+        } else if (pl.closed) {
+            ok = iui_tessellate_poly_fill(&pl, color, aa_px, mesh);
+        }
     }
     iui_poly_free(&pl);
     return ok;

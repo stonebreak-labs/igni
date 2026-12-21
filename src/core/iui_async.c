@@ -120,8 +120,20 @@ static iui_timer_t iui_timer_create_common(iui_ctx_t *ctx, uint64_t delay_ms, bo
         idx = t->count++;
     }
 
+    uint64_t base_ms = ctx->now_ms;
+    if (ctx->backend.now_ms) {
+        uint64_t bnow = ctx->backend.now_ms(ctx->backend.ud);
+        if (bnow > base_ms) { base_ms = bnow; ctx->now_ms = bnow; }
+    } else if (ctx->backend.now_ms_f64) {
+        double bnow_f = ctx->backend.now_ms_f64(ctx->backend.ud);
+        if (bnow_f > 0.0 && (uint64_t)bnow_f > base_ms) {
+            base_ms = (uint64_t)bnow_f;
+            ctx->now_ms = base_ms;
+        }
+    }
+
     t->alive[idx]       = 1u;
-    t->fire_at_ms[idx]  = ctx->now_ms + delay_ms;
+    t->fire_at_ms[idx]  = base_ms + delay_ms;
     t->interval_ms[idx] = delay_ms > 0u ? delay_ms : 1u;
     t->repeating[idx]   = repeating ? 1u : 0u;
     t->fn[idx]          = fn;

@@ -130,12 +130,34 @@ static void iui_compile_node(iui_ctx_t *ctx, uint32_t idx, iui_render_plan_t *pl
     n->dirty[idx] &= (uint8_t)~(IUI_DIRTY_PAINT | IUI_DIRTY_PAINT_SUBTREE);
     if (st->opacity <= 0.001f) return;
 
+    /* Compute paint-only modulated rect (zero-layout slider fills/thumbs & progress bars) */
+    iui_rect_t eff_rect = lo->rect;
+    if (st->use_paint_frac) {
+        float wf = iui_clampf(st->paint_w_frac, 0.0f, 1.0f);
+        float hf = iui_clampf(st->paint_h_frac, 0.0f, 1.0f);
+        float nw = eff_rect.w * wf;
+        float nh = eff_rect.h * hf;
+        if (st->paint_from_bottom) eff_rect.y += (eff_rect.h - nh);
+        eff_rect.w = nw;
+        eff_rect.h = nh;
+    }
+    if (st->use_paint_slide) {
+        uint32_t pidx = n->parent[idx];
+        if (pidx != IUI_INVALID_IDX && n->alive[pidx]) {
+            const iui_rect_t pr = n->layout_out[pidx].rect;
+            float travel_x = pr.w > eff_rect.w ? (pr.w - eff_rect.w) : 0.0f;
+            float travel_y = pr.h > eff_rect.h ? (pr.h - eff_rect.h) : 0.0f;
+            eff_rect.x += iui_clampf(st->paint_slide_x, 0.0f, 1.0f) * travel_x;
+            eff_rect.y -= iui_clampf(st->paint_slide_y, 0.0f, 1.0f) * travel_y;
+        }
+    }
+
     /* 1. Optional 2D Affine Transform / Group Opacity Layer */
     bool push_layer = st->has_transform || st->opacity < 0.999f;
     if (push_layer) {
         iui_render_cmd_t *lc = iui_plan_push_cmd(plan, IUI_CMD_LAYER_PUSH, h);
         if (lc) {
-            lc->rect      = lo->rect;
+            lc->rect      = eff_rect;
             lc->opacity   = st->opacity;
             lc->transform = st->has_transform ? st->transform : iui_affine_identity();
         }
@@ -163,11 +185,24 @@ static void iui_compile_node(iui_ctx_t *ctx, uint32_t idx, iui_render_plan_t *pl
             sh.color  = iui_rgba(0.0f, 0.0f, 0.0f, ctx->tokens.is_dark ? 0.58f : 0.16f);
         }
     }
-    if (sh.enabled && lo->rect.w > 0.0f && lo->rect.h > 0.0f) {
+    /* Effective theme corner-radius scaling (exact identity when theme.corner_radius == 8px) */
+    iui_radii_t eff_rad = st->radius;
+    if (fabsf(ctx->theme.corner_radius - 8.0f) > 0.01f && eff_rect.w > 0.0f && eff_rect.h > 0.0f) {
+        float min_dim = eff_rect.w < eff_rect.h ? eff_rect.w : eff_rect.h;
+        float half_d  = min_dim * 0.5f;
+        float rscale  = ctx->theme.corner_radius / 8.0f;
+        /* Preserve circular/pill shapes (radius >= 45% of min dim); scale rectangular card/control radii */
+        if (eff_rad.tl > 0.1f && eff_rad.tl < half_d * 0.90f) eff_rad.tl = iui_clampf(eff_rad.tl * rscale, 0.0f, half_d);
+        if (eff_rad.tr > 0.1f && eff_rad.tr < half_d * 0.90f) eff_rad.tr = iui_clampf(eff_rad.tr * rscale, 0.0f, half_d);
+        if (eff_rad.br > 0.1f && eff_rad.br < half_d * 0.90f) eff_rad.br = iui_clampf(eff_rad.br * rscale, 0.0f, half_d);
+        if (eff_rad.bl > 0.1f && eff_rad.bl < half_d * 0.90f) eff_rad.bl = iui_clampf(eff_rad.bl * rscale, 0.0f, half_d);
+    }
+
+    if (sh.enabled && eff_rect.w > 0.01f && eff_rect.h > 0.01f) {
         iui_render_cmd_t *sc = iui_plan_push_cmd(plan, IUI_CMD_SHADOW, h);
         if (sc) {
-            sc->rect          = lo->rect;
-            sc->radius        = st->radius;
+            sc->rect          = eff_rect;
+            sc->radius        = eff_rad;
             sc->color         = sh.color;
             sc->shadow_ox     = sh.ox;
             sc->shadow_oy     = sh.oy;
@@ -177,11 +212,11 @@ static void iui_compile_node(iui_ctx_t *ctx, uint32_t idx, iui_render_plan_t *pl
     }
 
     /* 3. Multi-Pass Kawase Backdrop Blur Region */
-    if (st->backdrop_blur_px > 0.5f && lo->rect.w > 0.0f && lo->rect.h > 0.0f) {
+    if (st->backdrop_blur_px > 0.5f && eff_rect.w > 0.01f && eff_rect.h > 0.01f) {
         iui_render_cmd_t *bc = iui_plan_push_cmd(plan, IUI_CMD_BACKDROP_BLUR, h);
         if (bc) {
-            bc->rect    = lo->rect;
-            bc->radius  = st->radius;
+            bc->rect    = eff_rect;
+            bc->radius  = eff_rad;
             bc->blur_px = st->backdrop_blur_px;
         }
     }
@@ -189,11 +224,11 @@ static void iui_compile_node(iui_ctx_t *ctx, uint32_t idx, iui_render_plan_t *pl
     /* 4. SDF Rounded Rect / Linear or Radial Gradient / Border */
     bool has_bg = (st->bg_kind != IUI_BG_NONE);
     bool has_bd = (st->border_w > 0.0f);
-    if ((has_bg || has_bd) && lo->rect.w > 0.0f && lo->rect.h > 0.0f) {
+    if ((has_bg || has_bd) && eff_rect.w > 0.01f && eff_rect.h > 0.01f) {
         iui_render_cmd_t *rc = iui_plan_push_cmd(plan, IUI_CMD_RECT, h);
         if (rc) {
-            rc->rect            = lo->rect;
-            rc->radius          = st->radius;
+            rc->rect            = eff_rect;
+            rc->radius          = eff_rad;
             rc->bg_kind         = st->bg_kind;
             rc->color           = (st->bg_tok != IUI_TOK_NONE)
                                 ? iui_tok_color(&ctx->tokens, st->bg_tok) : st->bg_color;
@@ -207,7 +242,7 @@ static void iui_compile_node(iui_ctx_t *ctx, uint32_t idx, iui_render_plan_t *pl
     }
 
     /* 4b. Zero-Layout Tactile Hover & Press Micro-States (rendered behind label/children) */
-    if (lo->rect.w > 0.0f && lo->rect.h > 0.0f && iui_node_is_tactile(ctx, idx)) {
+    if (eff_rect.w > 0.0f && eff_rect.h > 0.0f && iui_node_is_tactile(ctx, idx)) {
         bool is_hov = false;
         for (uint32_t hi = 0u; hi < ctx->hover_chain_len; hi++) {
             if (iui_node_eq(ctx->hover_chain[hi], h)) { is_hov = true; break; }
@@ -223,16 +258,12 @@ static void iui_compile_node(iui_ctx_t *ctx, uint32_t idx, iui_render_plan_t *pl
         if (is_hov || is_prs) {
             iui_render_cmd_t *mc = iui_plan_push_cmd(plan, IUI_CMD_RECT, h);
             if (mc) {
-                mc->rect   = lo->rect;
-                mc->radius = (st->radius.tl > 0.1f || st->radius.tr > 0.1f)
-                           ? st->radius : iui_radii_all(ctx->tokens.rad_sm);
+                mc->rect   = eff_rect;
+                mc->radius = (eff_rad.tl > 0.1f || eff_rad.tr > 0.1f)
+                           ? eff_rad : iui_radii_all(ctx->tokens.rad_sm);
                 bool solid_accent = (st->bg_kind == IUI_BG_SOLID) &&
                                     (st->bg_tok == IUI_TOK_ACCENT || st->bg_tok == IUI_TOK_DANGER_BG);
-                if (n->a11y[idx].role == IUI_A11Y_ROLE_SLIDER) {
-                    mc->bg_kind      = IUI_BG_NONE;
-                    mc->border_w     = 1.0f;
-                    mc->border_color = ctx->tokens.border_strong;
-                } else if (is_prs && is_hov) {
+                if (is_prs && is_hov) {
                     mc->bg_kind = IUI_BG_SOLID;
                     mc->color   = solid_accent
                                 ? iui_rgba(0.0f, 0.0f, 0.0f, 0.14f)

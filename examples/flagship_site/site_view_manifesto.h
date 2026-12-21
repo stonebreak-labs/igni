@@ -3,55 +3,91 @@
 
 #include "site_state.h"
 
-/* ==================== Section 2: Agent-Native Manifesto (#/manifesto) ==================== */
+/* ==================== Section 2: Engineering Manifesto (#/manifesto) ==================== */
 
 typedef struct {
-    iui_node_t vec_node;
-} manifesto_diag_rt_t;
+    site_app_t *app;
+    iui_node_t  bypass_vec;
+    iui_node_t  bypass_txt;
+    iui_node_t  stage_cards[5];
+    iui_node_t  stage3_sub;
+} manifesto_pipe_rt_t;
 
-static void manifesto_diag_free(void *ud) {
+static void manifesto_pipe_free(void *ud) {
     iui_alloc_t a = iui_alloc_default();
     iui_mem_free(&a, ud);
 }
 
-/* Crisp custom 2D vector pipeline flow diagram rendered natively via iui_path_t */
-static void manifesto_diag_sync(iui_ctx_t *ctx, void *ud) {
-    manifesto_diag_rt_t *rt = (manifesto_diag_rt_t *)ud;
+/* Interactive Architecture Diagram: stroke-only curved bypass arc + 5 real labeled stage cards */
+static void manifesto_pipe_sync(iui_ctx_t *ctx, void *ud) {
+    manifesto_pipe_rt_t *rt = (manifesto_pipe_rt_t *)ud;
     (void)iui_sig_get_i32(ctx, iui_theme_signal(ctx));
-    if (!rt || !iui_node_is_alive(ctx, rt->vec_node)) return;
-
+    int32_t mode = iui_sig_get_i32(ctx, rt->app->man_pipe_mode);
+    bool paint_only = (mode == 0);
     const iui_tokens_t *tok = iui_ctx_tokens(ctx);
-    iui_path_t p;
-    iui_path_init(&p, iui_alloc_default());
+    if (!tok) return;
 
-    /* 5 pipeline nodes + connecting arrows in normalized 604x112 viewBox */
-    static const float bx[5] = { 12.0f, 134.0f, 256.0f, 378.0f, 500.0f };
-    for (int i = 0; i < 5; i++) {
-        iui_path_rounded_rect(&p, bx[i], 28.0f, 92.0f, 64.0f, 10.0f);
-        if (i < 4) {
-            float x0 = bx[i] + 92.0f;
-            float x1 = bx[i + 1];
-            float my = 60.0f;
-            iui_path_move_to(&p, x0 + 3.0f, my);
-            iui_path_line_to(&p, x1 - 4.0f, my);
-            iui_path_move_to(&p, x1 - 10.0f, my - 5.0f);
-            iui_path_line_to(&p, x1 - 4.0f, my);
-            iui_path_line_to(&p, x1 - 10.0f, my + 5.0f);
+    /* 1. Stroke-only curved bypass arc connecting Signal Graph (stage 2) -> Render Plan (stage 4) */
+    if (iui_node_is_alive(ctx, rt->bypass_vec)) {
+        if (paint_only) {
+            iui_path_t p;
+            iui_path_init(&p, iui_alloc_default());
+
+            /* Centers of stage 2 (~30% across) and stage 4 (~70% across) in 600x44 viewBox */
+            iui_path_move_to(&p, 180.0f, 38.0f);
+            iui_path_quad_to(&p, 300.0f, 4.0f, 420.0f, 38.0f);
+            /* Tangent-aligned arrowhead at t=1 (incoming tangent u=(0.962, 0.273)) */
+            iui_path_move_to(&p, 408.9f, 40.6f);
+            iui_path_line_to(&p, 420.0f, 38.0f);
+            iui_path_line_to(&p, 411.9f, 30.0f);
+
+            /* Explicitly transparent fill + open subpaths never auto-fill */
+            iui_node_set_vector(ctx, rt->bypass_vec, p.cmds, p.count,
+                                iui_rgba(0.0f, 0.0f, 0.0f, 0.0f), tok->accent_fg, 2.4f);
+            iui_node_set_vector_viewbox(ctx, rt->bypass_vec, 600.0f, 44.0f);
+            iui_node_set_opacity(ctx, rt->bypass_vec, 1.0f);
+            iui_path_free(&p);
+        } else {
+            /* Hide bypass arc cleanly when Layout-Affecting Change is selected */
+            iui_node_set_opacity(ctx, rt->bypass_vec, 0.0f);
         }
     }
-    /* Paint-only bypass arc from Signal Graph (box 1) directly to Render Plan (box 3) */
-    iui_path_move_to(&p, bx[1] + 46.0f, 28.0f);
-    iui_path_quad_to(&p, bx[2] + 46.0f, 2.0f, bx[3] + 46.0f, 28.0f);
-    /* Bypass arrow head */
-    iui_path_move_to(&p, bx[3] + 41.0f, 21.0f);
-    iui_path_line_to(&p, bx[3] + 46.0f, 28.0f);
-    iui_path_line_to(&p, bx[3] + 51.0f, 21.0f);
 
-    iui_node_set_vector(ctx, rt->vec_node, p.cmds, p.count,
-                        iui_rgba_a(tok->accent, tok->is_dark ? 0.14f : 0.10f),
-                        tok->accent_fg, 1.85f);
-    iui_node_set_vector_viewbox(ctx, rt->vec_node, 604.0f, 112.0f);
-    iui_path_free(&p);
+    if (iui_node_is_alive(ctx, rt->bypass_txt)) {
+        iui_node_set_text(ctx, rt->bypass_txt,
+                          paint_only
+                          ? "Skip layout -> paint only (0 layout passes)"
+                          : "Layout needed -> runs dirty-subtree pass before painting");
+        iui_node_set_text_style(ctx, rt->bypass_txt, IUI_TYPE_SMALL,
+                                paint_only ? IUI_TOK_ACCENT_FG : IUI_TOK_FG_SECONDARY,
+                                iui_rgba(0.0f, 0.0f, 0.0f, 0.0f), true);
+    }
+
+    /* 2. Highlight active stages and dim Stage 3 (Dirty Layout) when Paint-Only is selected */
+    for (int i = 0; i < 5; i++) {
+        if (!iui_node_is_alive(ctx, rt->stage_cards[i])) continue;
+        iui_style_t st = *iui_node_get_style(ctx, rt->stage_cards[i]);
+        if (i == 2) {
+            st.opacity    = paint_only ? 0.62f : 1.0f;
+            st.bg_kind    = IUI_BG_SOLID;
+            st.bg_tok     = paint_only ? IUI_TOK_SURFACE_ELEVATED : IUI_TOK_SURFACE_TINTED;
+            st.border_tok = paint_only ? IUI_TOK_BORDER_SUBTLE : IUI_TOK_ACCENT;
+            st.border_w   = paint_only ? 1.0f : 2.0f;
+        } else {
+            bool is_endpoint = (i == 1 || i == 3) && paint_only;
+            st.opacity    = 1.0f;
+            st.bg_kind    = IUI_BG_SOLID;
+            st.bg_tok     = is_endpoint ? IUI_TOK_SURFACE_TINTED : IUI_TOK_SURFACE_ELEVATED;
+            st.border_tok = is_endpoint ? IUI_TOK_ACCENT : IUI_TOK_BORDER_STRONG;
+            st.border_w   = is_endpoint ? 1.5f : 1.0f;
+        }
+        iui_node_set_style(ctx, rt->stage_cards[i], &st);
+    }
+
+    if (iui_node_is_alive(ctx, rt->stage3_sub)) {
+        iui_node_set_text(ctx, rt->stage3_sub,
+                          paint_only ? "Skipped — 0 passes" : "Re-measures dirty subtree");
+    }
 }
 
 /* ── Live Interactive Self-Audit Handler (Works identically in Vulkan & WASM!) ── */
@@ -60,7 +96,6 @@ static void manifesto_on_run_audit(iui_ev_t *ev, void *ud) {
     iui_ctx_t  *ctx = ev->ctx;
     if (!app || !ctx) return;
 
-    /* Ensure layout rects are 100% current before auditing */
     (void)iui_layout_solve(ctx, app->win);
 
     double t0 = site_now_ms_f64(ctx);
@@ -153,67 +188,201 @@ static void manifesto_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud)
     site_app_t *app = (site_app_t *)ud;
     float win_w = 1280.0f, win_h = 800.0f;
     iui_win_size(ctx, app->win, &win_w, &win_h);
-    bool compact = (iui_breakpoint(iui_ctx_tokens(ctx), win_w) <= IUI_BP_SM);
+    iui_bp_t bp = iui_breakpoint(iui_ctx_tokens(ctx), win_w);
+    bool compact = (bp <= IUI_BP_MD);
+
+    static const char *const k_pipe_modes[2] = { "Paint-Only Signal", "Layout-Affecting Change" };
+    static const char *const k_pipe_modes_sm[2] = { "Paint-Only", "Layout Change" };
 
     IUI_MOUNT(ctx, parent) {
         IUI_SCROLL(&(iui_scroll_t){
             .scroll_y = true, .fill = true,
-            .pad = compact ? iui_pad_trbl_rem(0.75f, 0.95f, 1.5f, 0.45f)
-                           : iui_pad_trbl_rem(1.5f, 1.15f, 2.5f, 1.15f),
+            .pad = (bp <= IUI_BP_SM) ? iui_pad_trbl_rem(0.75f, 0.95f, 1.5f, 0.45f)
+                                     : iui_pad_trbl_rem(1.5f, 1.15f, 2.5f, 1.15f),
         }) {
             IUI_COL(&(iui_col_t){ .gap = iui_rem(1.5f), .align_x = IUI_CENTER, .w = iui_pct(100.0f) }) {
                 IUI_BOX(&(iui_box_t){
-                    .layout = { .dir = IUI_DIR_COL, .gap = iui_rem(1.65f),
+                    .layout = { .dir = IUI_DIR_COL, .gap = iui_rem(1.75f),
                                 .w = iui_pct(100.0f), .max_w = iui_rem(58.0f) },
-                    .role   = IUI_A11Y_ROLE_REGION, .a11y_label = "Ignite UI Agent-Native Manifesto",
+                    .role   = IUI_A11Y_ROLE_REGION, .a11y_label = "Ignite UI Manifesto",
                 }) {
-                    /* ── 1. HEADER & CORE THESIS ── */
+                    /* ── 1. ESSAY HEADER ── */
                     IUI_COL(&(iui_col_t){ .gap = iui_rem(0.65f), .w = iui_pct(100.0f) }) {
-                        IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.45f), .wrap = true }) {
-                            IUI_BADGE(&(iui_badge_t){ .text = "MANIFESTO", .tone = IUI_TONE_ACCENT });
-                            IUI_BADGE(&(iui_badge_t){ .text = "AGENT-NATIVE", .tone = IUI_TONE_SUCCESS });
-                            IUI_BADGE(&(iui_badge_t){ .text = "PURE ISO C11", .tone = IUI_TONE_DEFAULT });
-                        }
+                        IUI_TEXT("MANIFESTO  -  STONEBREAK LABS",
+                                 &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_ACCENT_FG, .wrap = true });
                         iui_node_t title = IUI_TEXT(
-                            "Built for Humans at 144Hz. Built for Coding Agents by Construction.",
+                            "Why We Built a UI Framework in Plain C11",
                             &(iui_text_t){ .role = IUI_TYPE_H1, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true });
                         iui_a11y_set_role(ctx, title, IUI_A11Y_ROLE_HEADING);
                         iui_a11y_set_heading_level(ctx, title, 1u);
 
                         IUI_TEXT(
-                            "Modern UI engineering forces two broken trade-offs: ship a 150 MB Chromium VM to get ergonomic reactivity "
-                            "and CSS Grid, or fight pointer-chasing C++ widget trees and fragile DSLs where both humans and autonomous "
-                            "coding agents ship silent overflows, broken contrast, and dangling callbacks. Ignite UI v1.0 refuses both.",
+                            "If you want to build a fast desktop application today, you usually hit a frustrating fork in the road. "
+                            "You can ship a full browser engine inside Electron to get Flexbox, CSS Grid, and pleasant reactivity — "
+                            "paying hundreds of megabytes of RAM for a small utility. Or you can reach for a traditional C++ toolkit, "
+                            "inheriting custom preprocessors, templating languages, and pointer-heavy widget trees where closing a panel "
+                            "at the wrong moment leaves a dangling callback behind.",
+                            &(iui_text_t){ .role = IUI_TYPE_BODY, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true, .selectable = true });
+
+                        IUI_TEXT(
+                            "Ignite UI exists to test a simpler hypothesis: that modern fine-grained reactivity, clean layout, "
+                            "hardware-accelerated rendering, and automated layout verification belong together in a small, portable C11 library "
+                            "with no virtual machine and no build-time code generator.",
                             &(iui_text_t){ .role = IUI_TYPE_BODY, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true, .selectable = true });
                     }
 
-                    /* ── 2. PULL QUOTE ── */
-                    IUI_BOX(&(iui_box_t){
-                        .layout = { .dir = IUI_DIR_COL, .pad = iui_pad_xy_rem(1.20f, 0.95f),
-                                    .gap = iui_rem(0.40f), .w = iui_pct(100.0f) },
-                        .style  = { .bg_tok = IUI_TOK_SURFACE_TINTED, .border_tok = IUI_TOK_BORDER_STRONG,
-                                    .border_w = 1.0f, .radius_rem = 0.65f },
+                    /* ── 2. INTERACTIVE ARCHITECTURE PIPELINE DIAGRAM ── */
+                    IUI_CARD(&(iui_card_t){
+                        .title    = "How an Update Reaches the Screen",
+                        .subtitle = "Toggle between a paint-only change (like color, opacity, or scroll) and a layout-affecting change (like inserting a row or resizing text).",
+                        .elev     = IUI_ELEV_2,
+                        .gap      = iui_rem(0.85f),
                     }) {
-                        IUI_TEXT(
-                            "\"Components mount once. Signals mutate leaves with zero layout work. And every overflow, "
-                            "contrast failure, or leaked listener is blocked mechanically before a human ever opens a window.\"",
-                            &(iui_text_t){ .role = IUI_TYPE_H3, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true, .selectable = true });
-                        IUI_TEXT("Verified on main: 64 KB core WASM  -  35.5 ns flush  -  756/756 ruthless overflow & WCAG matrix",
-                                 &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_ACCENT_FG, .wrap = true });
+                        IUI_SEGMENTED(&(iui_segmented_t){
+                            .labels = (bp <= IUI_BP_SM) ? k_pipe_modes_sm : k_pipe_modes, .count = 2u,
+                            .active = app->man_pipe_mode,
+                            .a11y_label = "Pipeline update mode",
+                        });
+
+                        iui_node_t bypass_vec = IUI_NODE_NULL;
+                        iui_node_t bypass_txt = IUI_NODE_NULL;
+                        iui_node_t stage_cards[5] = {
+                            IUI_NODE_NULL, IUI_NODE_NULL, IUI_NODE_NULL, IUI_NODE_NULL, IUI_NODE_NULL
+                        };
+                        iui_node_t stage3_sub = IUI_NODE_NULL;
+
+                        /* Bypass status label + clean stroke-only curved bypass arc on desktop */
+                        IUI_COL(&(iui_col_t){ .gap = iui_rem(0.20f), .align_x = IUI_CENTER, .w = iui_pct(100.0f) }) {
+                            bypass_txt = IUI_TEXT("Skip layout -> paint only (0 layout passes)", &(iui_text_t){
+                                .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_ACCENT_FG, .wrap = true,
+                            });
+                            if (!compact) {
+                                bypass_vec = iui_node_create(ctx, IUI_NODE_VECTOR);
+                                iui_node_append(ctx, iui_builder_parent(ctx), bypass_vec);
+                                iui_layout_in_t vli = iui_layout_in_default();
+                                vli.width  = iui_pct(100.0f);
+                                vli.height = iui_rem(2.6f);
+                                iui_node_set_layout(ctx, bypass_vec, &vli);
+                            }
+                        }
+
+                        static const char *const k_stage_titles[5] = {
+                            "1. Input", "2. Signal Graph", "3. Dirty Layout", "4. Render Plan", "5. GPU Frame"
+                        };
+                        static const char *const k_stage_subs[5] = {
+                            "Hit-test & route",
+                            "Notify bound leaves",
+                            "Skipped — 0 passes",
+                            "Pack GPU stream",
+                            "Vulkan / WebGPU",
+                        };
+
+                        if (!compact) {
+                            /* Unified horizontal pipeline with crisp stroke arrows between real labeled cards */
+                            IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.30f), .align_y = IUI_CENTER, .w = iui_pct(100.0f) }) {
+                                for (int i = 0; i < 5; i++) {
+                                    if (i > 0) {
+                                        IUI_ICON(IUI_ICON_ARROW_RIGHT, &(iui_icon_spec_t){
+                                            .size_rem = 0.90f, .fg_tok = IUI_TOK_FG_TERTIARY,
+                                        });
+                                    }
+                                    IUI_BOX(&(iui_box_t){
+                                        .layout = { .dir = IUI_DIR_COL, .pad = iui_pad_xy_rem(0.60f, 0.55f),
+                                                    .gap = iui_rem(0.18f), .w = iui_grow(1.0f), .min_h = iui_rem(4.3f),
+                                                    .align_y = IUI_CENTER },
+                                        .style  = { .bg_tok = IUI_TOK_SURFACE_ELEVATED,
+                                                    .border_tok = IUI_TOK_BORDER_STRONG,
+                                                    .border_w = 1.0f, .radius_rem = 0.50f },
+                                    }) {
+                                        stage_cards[i] = iui_builder_parent(ctx);
+                                        IUI_TEXT(k_stage_titles[i], &(iui_text_t){
+                                            .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true,
+                                        });
+                                        iui_node_t sub = IUI_TEXT(k_stage_subs[i], &(iui_text_t){
+                                            .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true,
+                                        });
+                                        if (i == 2) stage3_sub = sub;
+                                    }
+                                }
+                            }
+                        } else {
+                            /* Clean stacked grid on narrow windows so labels never crowd */
+                            IUI_GRID(&(iui_grid_t){
+                                .cols = (bp <= IUI_BP_SM) ? "1fr" : "repeat(auto-fit, minmax(11rem, 1fr))",
+                                .gap  = iui_rem(0.50f),
+                            }) {
+                                for (int i = 0; i < 5; i++) {
+                                    IUI_BOX(&(iui_box_t){
+                                        .layout = { .dir = IUI_DIR_COL, .pad = iui_pad_xy_rem(0.75f, 0.60f),
+                                                    .gap = iui_rem(0.15f), .w = iui_pct(100.0f) },
+                                        .style  = { .bg_tok = IUI_TOK_SURFACE_ELEVATED,
+                                                    .border_tok = IUI_TOK_BORDER_STRONG,
+                                                    .border_w = 1.0f, .radius_rem = 0.50f },
+                                    }) {
+                                        stage_cards[i] = iui_builder_parent(ctx);
+                                        IUI_TEXT(k_stage_titles[i], &(iui_text_t){
+                                            .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true,
+                                        });
+                                        iui_node_t sub = IUI_TEXT(k_stage_subs[i], &(iui_text_t){
+                                            .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true,
+                                        });
+                                        if (i == 2) stage3_sub = sub;
+                                    }
+                                }
+                            }
+                        }
+
+                        {
+                            iui_alloc_t a = iui_alloc_default();
+                            manifesto_pipe_rt_t *rt = (manifesto_pipe_rt_t *)iui_mem_calloc(&a, 1u, sizeof(manifesto_pipe_rt_t));
+                            if (rt) {
+                                rt->app        = app;
+                                rt->bypass_vec = bypass_vec;
+                                rt->bypass_txt = bypass_txt;
+                                rt->stage3_sub = stage3_sub;
+                                for (int i = 0; i < 5; i++) rt->stage_cards[i] = stage_cards[i];
+                                iui_on_cleanup(ctx, manifesto_pipe_free, rt);
+                                iui_effect_create(ctx, manifesto_pipe_sync, rt);
+                            }
+                        }
                     }
 
-                    /* ── 3. LIVE INTERACTIVE SELF-AUDIT DEMO (Vulkan + WASM!) ── */
+                    /* ── 3. CORE ENGINEERING ESSAY ── */
+                    static const char *const k_ch_title[4] = {
+                        "1. Fine-grained signals fit flat C memory naturally",
+                        "2. Plain .c files beat custom UI languages",
+                        "3. Built-in layout and contrast checks help humans and agents alike",
+                        "4. Honest status at v0.1.0"
+                    };
+                    static const char *const k_ch_body[4] = {
+                        "SolidJS proved that you do not need to re-run component trees on every keystroke if you mount views once and connect reactive signals straight to the leaves that depend on them. In C11, that model gets even cleaner: every node, signal, and scope lives in a flat array addressed by a 32-bit generational handle. When a view closes, its scope frees all child nodes, listeners, timers, and allocations in one sweep — so stale callbacks cannot crash a live window.",
+                        "Every custom UI language or template preprocessor creates friction: extra build steps, opaque error messages, and another syntax for both engineers and coding agents to misread. Ignite UI keeps everything in plain ISO C11 using designated initializers and a handful of small macros. The compiler checks every field name and type in milliseconds, and the exact same source file builds with gcc, clang, static musl, or freestanding WebAssembly.",
+                        "Visual bugs rarely crash a program — clipped labels, overlapping siblings, tiny click targets, and muddy low-contrast text usually slip straight into production unless someone inspects every screen size by hand. Because Ignite UI owns its layout solver and color tokens, the runtime itself can audit any live window in under a millisecond and report exact coordinates and contrast ratios as JSON. That gives both human reviewers and automated coding agents a deterministic feedback loop.",
+                        "v0.1.0 is genuinely usable today on Linux (Wayland + Vulkan) and in the browser (WebGPU with WebGL2 fallback), including 35 components, a growable text editor, and 10 command-line tools. Native macOS and Windows backends, richer image decoders, full screen-reader bridges, and a long-term frozen C ABI are still ahead of us — and the backend vtable is designed so those can land without rewriting core."
+                    };
+                    for (int i = 0; i < 4; i++) {
+                        IUI_COL(&(iui_col_t){ .gap = iui_rem(0.45f), .w = iui_pct(100.0f) }) {
+                            iui_node_t ch = IUI_TEXT(k_ch_title[i], &(iui_text_t){
+                                .role = IUI_TYPE_H2, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true,
+                            });
+                            iui_a11y_set_role(ctx, ch, IUI_A11Y_ROLE_HEADING);
+                            iui_a11y_set_heading_level(ctx, ch, 2u);
+                            IUI_TEXT(k_ch_body[i], &(iui_text_t){
+                                .role = IUI_TYPE_BODY, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true, .selectable = true,
+                            });
+                        }
+                    }
+
+                    /* ── 4. LIVE INTERACTIVE SELF-AUDIT DEMO (Vulkan + WASM!) ── */
                     IUI_CARD(&(iui_card_t){
-                        .title    = "Live Self-Verification: Run the Ruthless WCAG & Overflow Auditor Right Now",
-                        .subtitle = "Executes iui_audit_window(ctx, win, &rep) live on THIS running window (identical in Vulkan & WASM) and serializes the real JSON report.",
-                        .badge    = "Live Auditor",
-                        .tone     = IUI_TONE_SUCCESS,
+                        .title    = "Run the Built-In Auditor on This Window",
+                        .subtitle = "Runs iui_audit_window() right now on the live page you are reading — checking overflow, clipped text, overlapping siblings, hit-target sizes, and contrast.",
                         .elev     = IUI_ELEV_2,
                         .gap      = iui_rem(0.85f),
                     }) {
                         IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.55f), .wrap = true }) {
                             IUI_BUTTON(&(iui_btn_t){
-                                .label = compact ? "Run Live Audit" : "Run Live WCAG & Overflow Audit",
+                                .label = "Run Live Audit",
                                 .a11y_label = "Run Live WCAG & Overflow Audit",
                                 .icon = IUI_ICON_CHECK, .variant = IUI_BTN_SOLID,
                                 .on_click = manifesto_on_run_audit, .ud = app,
@@ -228,9 +397,8 @@ static void manifesto_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud)
                         IUI_TEXT_BIND(app->man_audit_summary,
                                       &(iui_text_t){ .role = IUI_TYPE_CODE, .fg_tok = IUI_TOK_SUCCESS_FG, .wrap = true });
 
-                        /* 6 Reactive Live Audit Metric Cards (3x2 balanced grid on desktop) */
                         IUI_GRID(&(iui_grid_t){
-                            .cols = compact ? "1fr" : "repeat(auto-fit, minmax(14.5rem, 1fr))",
+                            .cols = (bp <= IUI_BP_SM) ? "1fr" : "repeat(auto-fit, minmax(14.5rem, 1fr))",
                             .gap  = iui_rem(0.55f),
                         }) {
                             const iui_sig_t k_sigs[6] = {
@@ -242,12 +410,12 @@ static void manifesto_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud)
                                 app->man_audit_targets,
                             };
                             static const char *const k_lbls[6] = {
-                                "Nodes Audited",
+                                "Nodes Checked",
                                 "Overflow Issues",
-                                "Text Overflows",
-                                "Sibling Overlaps",
-                                "WCAG Contrast Errors",
-                                "Hit-Target Failures",
+                                "Clipped Text",
+                                "Overlapping Siblings",
+                                "Contrast Failures",
+                                "Small Hit Targets",
                             };
                             for (int m = 0; m < 6; m++) {
                                 IUI_BOX(&(iui_box_t){
@@ -266,14 +434,13 @@ static void manifesto_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud)
                             }
                         }
 
-                        /* Live Scrollable JSON Preview */
                         IUI_BOX(&(iui_box_t){
                             .layout = { .dir = IUI_DIR_COL, .w = iui_pct(100.0f),
                                         .pad = iui_pad_xy_rem(0.85f, 0.65f), .gap = iui_rem(0.25f) },
                             .style  = { .bg_tok = IUI_TOK_SURFACE_ELEVATED, .border_tok = IUI_TOK_BORDER_SUBTLE,
                                         .border_w = 1.0f, .radius_rem = 0.50f },
                         }) {
-                            IUI_TEXT("LIVE --audit-json OUTPUT", &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY, .wrap = true });
+                            IUI_TEXT("LIVE AUDIT JSON", &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY, .wrap = true });
                             iui_node_t jsc = iui_build_box(ctx, &(iui_box_t){
                                 .layout = { .w = iui_pct(100.0f), .pad = iui_pad_trbl_rem(0.0f, 0.0f, 0.75f, 0.0f) },
                             });
@@ -289,133 +456,16 @@ static void manifesto_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud)
                         }
                     }
 
-                    /* ── 4. CENTERPIECE PILLAR: AGENT-NATIVE & AI SAFETY BY DEFAULT ── */
-                    IUI_CARD(&(iui_card_t){
-                        .title    = "Centerpiece Pillar: Agent-Native & AI Safety by Default",
-                        .subtitle = "Why existing UI frameworks trip up autonomous coding agents — and how Ignite UI solves every failure mode mechanically.",
-                        .badge    = "AI-Era Architecture",
-                        .tone     = IUI_TONE_ACCENT,
-                        .elev     = IUI_ELEV_2,
-                        .gap      = iui_rem(0.85f),
-                    }) {
-                        IUI_TEXT(
-                            "Autonomous coding agents struggle with mainstream UI stacks for four predictable reasons: custom templating DSLs "
-                            "invite syntax hallucinations, raw pixel dimensions break silently at narrow viewports or 200% zoom, clipped text "
-                            "and overlapping siblings pass build steps unnoticed, and stale event callbacks corrupt memory when routes unmount. "
-                            "Ignite UI replaces hopeful prose prompts with deterministic C11 verification gates:",
-                            &(iui_text_t){ .role = IUI_TYPE_BODY, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true, .selectable = true });
-
-                        IUI_GRID(&(iui_grid_t){
-                            .cols = compact ? "1fr" : "repeat(auto-fit, minmax(22rem, 1fr))",
-                            .gap  = iui_rem(0.75f),
-                        }) {
-                            static const char *const k_ag_titles[4] = {
-                                "1. Strict C11 + Zero-Allowlist Lint",
-                                "2. Scope-Owned Safety by Construction",
-                                "3. Ruthless Geometric & WCAG Auditor",
-                                "4. Closed-Loop Agent Tooling",
-                            };
-                            static const char *const k_ag_badges[4] = {
-                                "ignite-ui-lint", "Zero UAF", "756/756 Matrix", "Schema + Ctl"
-                            };
-                            static const char *const k_ag_bodies[4] = {
-                                "Zero templating DSLs or codegen to hallucinate. Pure ISO C11 designated initializers compile in milliseconds under -Wall -Wextra -Werror, while ignite-ui-lint mechanically blocks raw pixel magic numbers, unscaled breakpoints, raw color literals, and OS header leaks.",
-                                "32-bit generational handles (20-bit slot + 12-bit generation) and scope-owned event listeners (scopes.first_listener[]) cancel every listener before running on_cleanup. An agent literally cannot leak window-root listeners or trigger stale widget use-after-free.",
-                                "Built directly into libigniteui_core: --audit-json detects OVERFLOW_X, CHILD_OVERFLOW_X / Y, TEXT_OVERFLOW, SIBLING_OVERLAP, CONTRAST_LOW, HIT_TARGET_SMALL, and A11Y_LABEL_EMPTY across 756 viewport x font x theme permutations in seconds via ignite-ui-verify.",
-                                "Complete pure-C11 agent feedback loop: ignite-ui-schema emits exact JSON API schemas, ignite-ui-workbench hot-reloads .so UIs in <1 ms, Ctrl+Shift+I inspects live boxes, and ignite-ui-ctl drives clicks/keys/scrolls with 0.0000% pixel-diff and anti-flicker frame hashes.",
-                            };
-                            for (int a = 0; a < 4; a++) {
-                                IUI_BOX(&(iui_box_t){
-                                    .layout = { .dir = IUI_DIR_COL, .pad = iui_pad_rem(0.90f), .gap = iui_rem(0.45f), .w = iui_pct(100.0f) },
-                                    .style  = { .bg_tok = IUI_TOK_SURFACE_ELEVATED, .border_tok = IUI_TOK_BORDER_SUBTLE,
-                                                .border_w = 1.0f, .radius_rem = 0.60f },
-                                }) {
-                                    IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.45f), .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER, .wrap = true, .w = iui_pct(100.0f) }) {
-                                        IUI_TEXT(k_ag_titles[a], &(iui_text_t){ .role = IUI_TYPE_H3, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true });
-                                        IUI_BADGE(&(iui_badge_t){ .text = k_ag_badges[a], .tone = (a == 2) ? IUI_TONE_SUCCESS : IUI_TONE_ACCENT });
-                                    }
-                                    IUI_TEXT(k_ag_bodies[a], &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true, .selectable = true });
-                                }
-                            }
-                        }
-                    }
-
-                    /* ── 5. CUSTOM 2D VECTOR PIPELINE DIAGRAM ── */
-                    IUI_CARD(&(iui_card_t){
-                        .title    = "Three-Phase Reactive & Optical Pipeline",
-                        .subtitle = "Paint-only signals bypass the layout solver completely (top arc), jumping straight to the 256-byte GPU stream.",
-                        .badge    = "2D Vector",
-                        .elev     = IUI_ELEV_1,
-                        .gap      = iui_rem(0.65f),
-                    }) {
-                        iui_node_t vn = iui_node_create(ctx, IUI_NODE_VECTOR);
-                        iui_node_append(ctx, iui_builder_parent(ctx), vn);
-                        iui_layout_in_t vli = iui_layout_in_default();
-                        vli.width  = iui_pct(100.0f);
-                        vli.height = iui_rem(6.5f);
-                        iui_node_set_layout(ctx, vn, &vli);
-                        {
-                            iui_alloc_t a = iui_alloc_default();
-                            manifesto_diag_rt_t *rt = (manifesto_diag_rt_t *)iui_mem_calloc(&a, 1u, sizeof(manifesto_diag_rt_t));
-                            if (rt) {
-                                rt->vec_node = vn;
-                                iui_on_cleanup(ctx, manifesto_diag_free, rt);
-                                iui_effect_create(ctx, manifesto_diag_sync, rt);
-                            }
-                        }
-                        IUI_GRID(&(iui_grid_t){
-                            .cols = compact ? "1fr" : "repeat(auto-fit, minmax(9.5rem, 1fr))",
-                            .gap  = iui_rem(0.45f),
-                        }) {
-                            static const char *const k_stages[5] = {
-                                "1. OS Input", "2. Signal Graph", "3. Dirty Layout", "4. Render Plan", "5. 4x MSAA GPU"
-                            };
-                            static const char *const k_sub[5] = {
-                                "Capture->Bubble", "35ns topological", "0 passes if paint", "256B std430", "Vulkan / WGSL"
-                            };
-                            for (int i = 0; i < 5; i++) {
-                                IUI_BOX(&(iui_box_t){
-                                    .layout = { .dir = IUI_DIR_COL, .pad = iui_pad_xy_rem(0.55f, 0.45f), .gap = iui_rem(0.10f) },
-                                    .style  = { .bg_tok = IUI_TOK_SURFACE_ELEVATED, .border_tok = IUI_TOK_BORDER_SUBTLE,
-                                                .border_w = 1.0f, .radius_rem = 0.45f },
-                                }) {
-                                    IUI_TEXT(k_stages[i], &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true });
-                                    IUI_TEXT(k_sub[i],    &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY, .wrap = true });
-                                }
-                            }
-                        }
-                    }
-
-                    /* ── 6. THREE FOUNDATIONAL SYSTEMS PILLARS ── */
-                    static const char *const k_ch_title[3] = {
-                        "1. Pure ISO C11, Zero Runtime VM (64 KB Core WASM)",
-                        "2. SolidJS-Style Fine-Grained Reactivity Without a DOM",
-                        "3. OLED-Native Hardware-First Optical Craft"
-                    };
-                    static const char *const k_ch_body[3] = {
-                        "This entire site — landing page, manifesto, 35-component wiki, searchable docs, benchmarks, and 100k-row Studio IDE — compiles straight from pure ISO C11 (.c and .h files) under gcc, clang, static musl-gcc single-TU unity builds, and freestanding clang --target=wasm32 -nostdlib (64 KB core). Zero external runtime VMs, zero templating syntax, zero Python in any build or test.",
-                        "Virtual DOM frameworks re-execute component trees on every keystroke; pointer-based widget toolkits risk dangling callbacks whenever a view unmounts. Ignite UI mounts every component once into flat SoA pools indexed by 32-bit generational handles, tracks signals automatically inside glitch-free memos/effects, and updates paint & scroll at 144Hz with 0 layout passes and 0% idle CPU.",
-                        "Subpixel RGB LCD tricks produce ugly red/green color fringing on modern QD-OLED and WOLED monitors. Ignite UI renders pure grayscale 4-phase subpixel-positioned FreeType glyphs with continuous CIE L* luminance calibration — delivering uniform stroke weight across dark and light themes with zero fringing, 4x hardware MSAA vectors, Dual Kawase frosted blur, and 0 MiB idle dGPU VRAM."
-                    };
-                    for (int i = 0; i < 3; i++) {
-                        IUI_COL(&(iui_col_t){ .gap = iui_rem(0.45f), .w = iui_pct(100.0f) }) {
-                            iui_node_t ch = IUI_TEXT(k_ch_title[i], &(iui_text_t){ .role = IUI_TYPE_H2, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true });
-                            iui_a11y_set_role(ctx, ch, IUI_A11Y_ROLE_HEADING);
-                            iui_a11y_set_heading_level(ctx, ch, 2u);
-                            IUI_TEXT(k_ch_body[i], &(iui_text_t){ .role = IUI_TYPE_BODY, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true, .selectable = true });
-                        }
-                    }
-
-                    /* ── 7. COPYABLE PURE-C11 SNIPPET ── */
-                    site_build_code_card(ctx, app, "manifesto/agent_safe_audit.c",
-                        "/* Self-verify any live window in pure ISO C11 (Vulkan OR WASM) */\n"
+                    /* ── 5. COPYABLE CODE EXAMPLE ── */
+                    site_build_code_card(ctx, app, "manifesto/verify_window.c",
+                        "/* Audit any live window in plain C11 (native Vulkan or WebAssembly) */\n"
                         "static bool verify_ui_frame(iui_ctx_t *ctx, iui_win_t win) {\n"
                         "    iui_layout_solve(ctx, win);\n"
                         "    iui_audit_report_t rep;\n"
                         "    iui_audit_report_init(&rep, iui_alloc_default());\n"
                         "    bool clean = iui_audit_window(ctx, win, &rep);\n"
-                        "    /* Checks OVERFLOW_X, CHILD_OVERFLOW_X/Y, TEXT_OVERFLOW,\n"
-                        "       SIBLING_OVERLAP, CONTRAST_LOW & HIT_TARGET_SMALL */\n"
+                        "    /* Checks overflow, clipped text, overlapping siblings,\n"
+                        "       WCAG contrast ratios, and minimum hit-target sizes */\n"
                         "    iui_audit_report_free(&rep);\n"
                         "    return clean;\n"
                         "}");
@@ -434,7 +484,7 @@ static void manifesto_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud)
                             .variant = IUI_BTN_TINTED, .on_click = manifesto_on_go_docs, .ud = app,
                         });
                         IUI_BUTTON(&(iui_btn_t){
-                            .label = compact ? "Benchmarks" : "Verified Benchmarks",
+                            .label = compact ? "Benchmarks" : "Measured Benchmarks",
                             .a11y_label = "View Verified Benchmarks",
                             .icon = IUI_ICON_ZAP,
                             .variant = IUI_BTN_SURFACE, .on_click = manifesto_on_go_bench, .ud = app,

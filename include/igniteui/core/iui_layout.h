@@ -37,9 +37,11 @@ void               iui_layout_stats_reset(iui_ctx_t *ctx);
 float iui_len_resolve(iui_len_t len, float avail_px, float rem_px, float fallback_px);
 
 /* Scroll helpers: zero-layout-cost O(children) translation (0 layout passes!) */
-bool  iui_scroll_by(iui_ctx_t *ctx, iui_node_t node, float dx, float dy);
-bool  iui_scroll_by_smooth(iui_ctx_t *ctx, iui_node_t node, float dx, float dy);
-void  iui_scroll_into_view(iui_ctx_t *ctx, iui_node_t scroll_node, iui_node_t target_node);
+bool       iui_scroll_by(iui_ctx_t *ctx, iui_node_t node, float dx, float dy);
+bool       iui_scroll_by_smooth(iui_ctx_t *ctx, iui_node_t node, float dx, float dy);
+void       iui_scroll_into_view(iui_ctx_t *ctx, iui_node_t scroll_node, iui_node_t target_node);
+bool       iui_node_scroll_into_view(iui_ctx_t *ctx, iui_node_t target_node, float *out_scroll_y);
+iui_node_t iui_find_primary_scroll_y(const iui_ctx_t *ctx, iui_win_t win);
 
 #ifdef __cplusplus
 }

@@ -1921,6 +1921,9 @@ struct iui_virtual_list {
     uint32_t              slot_count;
     uint32_t              first_vis;
     uint32_t              last_vis;
+    bool                  has_synced;
+    int32_t               last_total;
+    float                 last_rem_px;
 };
 
 static void iui_virt_cleanup(void *ud) {
@@ -1947,11 +1950,15 @@ void iui_virtual_list_sync(iui_ctx_t *ctx, iui_virtual_list_t *vl) {
     float rem       = ctx->tokens.rem_px > 1.0f ? ctx->tokens.rem_px : 14.0f;
     float row_h     = fmaxf(1.0f, vl->row_height_rem * rem);
 
-    /* Update spacer total height */
-    float tot_h = (float)total * row_h;
-    if (ctx->nodes.layout_in[sidx].height.unit != IUI_LEN_PX ||
-        fabsf(ctx->nodes.layout_in[sidx].height.val - tot_h) > 0.5f) {
-        ctx->nodes.layout_in[sidx].height = iui_px(tot_h);
+    vl->has_synced  = true;
+    vl->last_total  = raw_tot;
+    vl->last_rem_px = rem;
+
+    /* Update spacer total height in true rem so runtime zoom scales automatically */
+    float tot_rem = (float)total * vl->row_height_rem;
+    if (ctx->nodes.layout_in[sidx].height.unit != IUI_LEN_REM ||
+        fabsf(ctx->nodes.layout_in[sidx].height.val - tot_rem) > 0.01f) {
+        ctx->nodes.layout_in[sidx].height = iui_rem(tot_rem);
         ctx->nodes.layout_in[sidx].width  = iui_pct(100.0f);
         iui_node_mark_dirty(ctx, vl->spacer, IUI_DIRTY_LAYOUT | IUI_DIRTY_PAINT);
     }
@@ -1995,12 +2002,12 @@ void iui_virtual_list_sync(iui_ctx_t *ctx, iui_virtual_list_t *vl) {
             next_slots[wi].index = row_idx;
             uint32_t nidx = 0u;
             if (iui_node_resolve(ctx, next_slots[wi].node, &nidx)) {
-                float new_y = (float)row_idx * row_h;
+                float new_y_rem = (float)row_idx * vl->row_height_rem;
                 iui_layout_in_t *rli = &ctx->nodes.layout_in[nidx];
-                if (rli->inset_y.unit != IUI_LEN_PX || fabsf(rli->inset_y.val - new_y) > 0.01f ||
-                    rli->height.unit != IUI_LEN_PX  || fabsf(rli->height.val - row_h) > 0.01f) {
-                    rli->inset_y = iui_px(new_y);
-                    rli->height  = iui_px(row_h);
+                if (rli->inset_y.unit != IUI_LEN_REM || fabsf(rli->inset_y.val - new_y_rem) > 0.001f ||
+                    rli->height.unit != IUI_LEN_REM  || fabsf(rli->height.val - vl->row_height_rem) > 0.001f) {
+                    rli->inset_y = iui_rem(new_y_rem);
+                    rli->height  = iui_rem(vl->row_height_rem);
                     iui_node_mark_dirty(ctx, next_slots[wi].node, IUI_DIRTY_LAYOUT | IUI_DIRTY_PAINT);
                 }
             }
@@ -2011,10 +2018,10 @@ void iui_virtual_list_sync(iui_ctx_t *ctx, iui_virtual_list_t *vl) {
             iui_layout_in_t li = iui_layout_in_default();
             li.pos     = IUI_POS_ABSOLUTE;
             li.inset_x = iui_px(0.0f);
-            li.inset_y = iui_px((float)row_idx * row_h);
+            li.inset_y = iui_rem((float)row_idx * vl->row_height_rem);
             li.width   = ctx->nodes.layout_in[pidx].scroll_x ? iui_auto() : iui_pct(100.0f);
             li.min_w   = iui_pct(100.0f);
-            li.height  = iui_px(row_h);
+            li.height  = iui_rem(vl->row_height_rem);
             iui_node_set_layout(ctx, row, &li);
             iui_node_append(ctx, vl->spacer, row);
             if (vl->mount_row) vl->mount_row(ctx, row, row_idx, key, vl->ud);
@@ -2041,7 +2048,14 @@ void iui_virtual_list_sync(iui_ctx_t *ctx, iui_virtual_list_t *vl) {
 }
 
 static void iui_virt_count_effect(iui_ctx_t *ctx, void *ud) {
-    iui_virtual_list_sync(ctx, (iui_virtual_list_t *)ud);
+    iui_virtual_list_t *vl = (iui_virtual_list_t *)ud;
+    (void)iui_sig_get_i32(ctx, ctx->theme_ver_sig);
+    int32_t raw_tot = iui_sig_get_i32(ctx, vl->total_count_sig);
+    float rem       = ctx->tokens.rem_px > 1.0f ? ctx->tokens.rem_px : 14.0f;
+    if (vl->has_synced && raw_tot == vl->last_total && fabsf(rem - vl->last_rem_px) < 1e-4f) {
+        return; /* Dark<->Light theme toggle with unchanged rem_px: 0 layout work */
+    }
+    iui_virtual_list_sync(ctx, vl);
 }
 
 static void iui_virt_on_scroll(iui_ev_t *ev, void *ud) {

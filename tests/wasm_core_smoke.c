@@ -14,7 +14,7 @@ uint32_t iui_wasm_core_init(float w, float h) {
     g_cnt = iui_sig_i32(g_ctx, 1);
 
     IUI_MOUNT(g_ctx, iui_win_root(g_ctx, g_win)) {
-        IUI_CARD(&(iui_card_t){ .title = "Ignite UI v1.0", .badge = "WASM32" }) {
+        IUI_CARD(&(iui_card_t){ .title = "Ignite UI v0.1.0", .badge = "WASM32" }) {
             IUI_TEXT("Pure ISO C11 DOD Retained Core", &(iui_text_t){ .role = IUI_TYPE_BODY });
         }
     }

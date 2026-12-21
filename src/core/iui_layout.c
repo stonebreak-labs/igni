@@ -335,11 +335,11 @@ static iui_vec2_t iui_measure_node(iui_solve_env_t *env, uint32_t idx, float ava
     }
 
     /* O(1) measurement cache hit when clean & inputs match */
-    if (lo->cache_valid &&
+    if (lo->measure_valid &&
         !(n->dirty[idx] & (IUI_DIRTY_LAYOUT | IUI_DIRTY_SUBTREE)) &&
-        fabsf(lo->cache_avail_w - avail_w) < 0.25f &&
-        fabsf(lo->cache_avail_h - avail_h) < 0.25f &&
-        fabsf(lo->cache_rem_px  - env->rem_px) < 0.01f) {
+        fabsf(lo->cache_avail_w  - avail_w) < 0.25f &&
+        fabsf(lo->cache_avail_h  - avail_h) < 0.25f &&
+        fabsf(lo->measure_rem_px - env->rem_px) < 0.01f) {
         env->cache_hits++;
         iui_vec2_t cached = { lo->cache_out_w, lo->cache_out_h };
         return cached;
@@ -591,12 +591,12 @@ static iui_vec2_t iui_measure_node(iui_solve_env_t *env, uint32_t idx, float ava
     out_w = iui_clamp_axis(out_w, li->min_w, li->max_w, avail_w, env->rem_px);
     out_h = iui_clamp_axis(out_h, li->min_h, li->max_h, avail_h, env->rem_px);
 
-    lo->cache_valid   = true;
-    lo->cache_avail_w = avail_w;
-    lo->cache_avail_h = avail_h;
-    lo->cache_rem_px  = env->rem_px;
-    lo->cache_out_w   = out_w;
-    lo->cache_out_h   = out_h;
+    lo->measure_valid  = true;
+    lo->cache_avail_w  = avail_w;
+    lo->cache_avail_h  = avail_h;
+    lo->measure_rem_px = env->rem_px;
+    lo->cache_out_w    = out_w;
+    lo->cache_out_h    = out_h;
     iui_vec2_t res = { out_w, out_h };
     return res;
 }
@@ -1060,16 +1060,17 @@ static void iui_layout_node(iui_solve_env_t *env, uint32_t idx, float x, float y
 
     if (li->display == IUI_DISPLAY_NONE) {
         lo->rect.w = 0.0f; lo->rect.h = 0.0f;
+        lo->place_valid = false;
         n->dirty[idx] &= (uint8_t)~(IUI_DIRTY_LAYOUT | IUI_DIRTY_SUBTREE);
         return;
     }
 
-    /* Incremental dirty-subtree skip: if clean & same size, skip entire subtree or shift O(k)! */
+    /* Incremental dirty-subtree skip: if clean & same size & same placement rem_px, skip or shift O(k)! */
     if (!(n->dirty[idx] & (IUI_DIRTY_LAYOUT | IUI_DIRTY_SUBTREE)) &&
-        lo->cache_valid &&
+        lo->place_valid &&
         fabsf(lo->rect.w - w) < 0.25f &&
         fabsf(lo->rect.h - h) < 0.25f &&
-        fabsf(lo->cache_rem_px - env->rem_px) < 0.01f) {
+        fabsf(lo->place_rem_px - env->rem_px) < 0.01f) {
         env->cache_hits++;
         float dx = x - lo->rect.x;
         float dy = y - lo->rect.y;
@@ -1161,8 +1162,8 @@ static void iui_layout_node(iui_solve_env_t *env, uint32_t idx, float x, float y
         n->content[idx].is_truncated = iui_text_node_is_truncated(ctx, idx);
     }
 
-    lo->cache_valid  = true;
-    lo->cache_rem_px = env->rem_px;
+    lo->place_valid  = true;
+    lo->place_rem_px = env->rem_px;
     n->dirty[idx] &= (uint8_t)~(IUI_DIRTY_LAYOUT | IUI_DIRTY_SUBTREE);
 }
 
@@ -1449,4 +1450,76 @@ void iui_scroll_into_view(iui_ctx_t *ctx, iui_node_t scroll_node, iui_node_t tar
     if (tr.y < sr.y) dy = tr.y - sr.y;
     else if (tr.y + tr.h > sr.y + sr.h) dy = (tr.y + tr.h) - (sr.y + sr.h);
     if (fabsf(dy) > 0.5f) iui_scroll_by(ctx, scroll_node, 0.0f, dy);
+}
+
+bool iui_node_scroll_into_view(iui_ctx_t *ctx, iui_node_t target_node, float *out_scroll_y) {
+    uint32_t tidx = 0u;
+    if (!iui_node_resolve(ctx, target_node, &tidx)) return false;
+    float last_sy = 0.0f;
+    uint32_t anc = ctx->nodes.parent[tidx];
+    int guard = 0;
+    while (anc != IUI_INVALID_IDX && guard++ < 128) {
+        const iui_layout_in_t *ali = &ctx->nodes.layout_in[anc];
+        const iui_layout_out_t *alo = &ctx->nodes.layout_out[anc];
+        if (ali->scroll_y || ali->scroll_x) {
+            iui_rect_t sr = alo->rect;
+            iui_rect_t tr = ctx->nodes.layout_out[tidx].rect;
+            float nx = alo->scroll_x;
+            float ny = alo->scroll_y;
+            if (ali->scroll_y && alo->content_h > sr.h + 0.5f) {
+                float margin_top = sr.y + 8.0f;
+                float margin_bot = sr.y + sr.h - 8.0f;
+                if (tr.y < margin_top || (tr.y + tr.h) > margin_bot) {
+                    /* Frame target cleanly in the upper-middle (~35% from top of viewport) */
+                    float desired_y = sr.y + sr.h * 0.35f - tr.h * 0.5f;
+                    if (desired_y < sr.y + 12.0f) desired_y = sr.y + 12.0f;
+                    ny = alo->scroll_y + (tr.y - desired_y);
+                }
+            }
+            if (ali->scroll_x && alo->content_w > sr.w + 0.5f) {
+                if (tr.x < sr.x + 8.0f || (tr.x + tr.w) > sr.x + sr.w - 8.0f) {
+                    float desired_x = sr.x + sr.w * 0.35f - tr.w * 0.5f;
+                    if (desired_x < sr.x + 12.0f) desired_x = sr.x + 12.0f;
+                    nx = alo->scroll_x + (tr.x - desired_x);
+                }
+            }
+            (void)iui_scroll_apply_offset(ctx, anc, nx, ny, true);
+            last_sy = ctx->nodes.layout_out[anc].scroll_y;
+        }
+        anc = ctx->nodes.parent[anc];
+    }
+    if (out_scroll_y) *out_scroll_y = last_sy;
+    return true;
+}
+
+static void iui_find_primary_scroll_rec(const iui_ctx_t *ctx, uint32_t idx,
+                                        uint32_t *best_idx, float *best_score) {
+    const iui_nodes_soa_t *n = &ctx->nodes;
+    if (!n->alive[idx] || n->layout_in[idx].display == IUI_DISPLAY_NONE) return;
+    if (n->a11y[idx].states & IUI_A11Y_STATE_HIDDEN) return;
+    const iui_layout_in_t  *li = &n->layout_in[idx];
+    const iui_layout_out_t *lo = &n->layout_out[idx];
+    if (li->scroll_y && lo->rect.w > 10.0f && lo->rect.h > 10.0f) {
+        float max_y = lo->content_h > lo->rect.h ? (lo->content_h - lo->rect.h) : 0.0f;
+        if (max_y > 1.0f) {
+            float area = lo->rect.w * lo->rect.h;
+            if (area > *best_score) {
+                *best_score = area;
+                *best_idx   = idx;
+            }
+        }
+    }
+    for (uint32_t c = n->first_child[idx]; c != IUI_INVALID_IDX; c = n->next_sib[c]) {
+        iui_find_primary_scroll_rec(ctx, c, best_idx, best_score);
+    }
+}
+
+iui_node_t iui_find_primary_scroll_y(const iui_ctx_t *ctx, iui_win_t win) {
+    uint32_t widx = 0u, ridx = 0u;
+    if (!iui_win_resolve(ctx, win, &widx)) return IUI_NODE_NULL;
+    if (!iui_node_resolve(ctx, ctx->wins.root[widx], &ridx)) return IUI_NODE_NULL;
+    uint32_t best = IUI_INVALID_IDX;
+    float best_score = 0.0f;
+    iui_find_primary_scroll_rec(ctx, ridx, &best, &best_score);
+    return best == IUI_INVALID_IDX ? IUI_NODE_NULL : iui_node_from_idx(ctx, best);
 }

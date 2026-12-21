@@ -71,7 +71,7 @@ static void m2_on_open_secondary(iui_ev_t *ev, void *ud) {
     const iui_tokens_t *tok = iui_ctx_tokens(ev->ctx);
     float sw = iui_rem_px(tok, 30.0f);
     float sh = iui_rem_px(tok, 15.5f);
-    m->secondary_win = iui_win_create(ev->ctx, "Ignite UI v1.0 — Secondary Window", sw, sh, dpi);
+    m->secondary_win = iui_win_create(ev->ctx, "Ignite UI v0.1.0 — Secondary Window", sw, sh, dpi);
     if (iui_win_is_null(m->secondary_win)) return;
 
     iui_node_t root = iui_win_root(ev->ctx, m->secondary_win);
@@ -198,7 +198,7 @@ static void m2_showcase_mount(iui_ctx_t *ctx, iui_win_t win, m2_showcase_t *m) {
                         IUI_ICON(IUI_ICON_SPARKLES, &(iui_icon_spec_t){ .size_rem = 1.2f, .fg_tok = IUI_TOK_ACCENT_ON });
                     }
                     IUI_COL(&(iui_col_t){ .gap = iui_rem(0.1f) }) {
-                        IUI_TEXT("Ignite UI v1.0", &(iui_text_t){ .role = IUI_TYPE_H2, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true });
+                        IUI_TEXT("Ignite UI v0.1.0", &(iui_text_t){ .role = IUI_TYPE_H2, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true });
                         IUI_TEXT_BIND(m->status_txt, &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true });
                     }
                 }

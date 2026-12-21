@@ -1,5 +1,5 @@
 /*
- * Ignite UI v1.0 — M2 Flagship Showcase
+ * Ignite UI v0.1.0 — M2 Showcase
  * Compiles from this single pure-C11 file to BOTH:
  *   1. Native Linux Wayland + Vulkan (`bin/ignite-m2-showcase`)
  *   2. Freestanding WebAssembly WebGPU/WebGL2 (`site/ignite_m2.wasm`)
@@ -19,7 +19,7 @@ static void wasm_mount(iui_ctx_t *ctx, iui_win_t win, void *ud) {
 
 void iui_wasm_app_entry(void) {
     iui_wasm_app_t app = {
-        .title    = "Ignite UI v1.0 — M2 Showcase",
+        .title    = "Ignite UI v0.1.0 — M2 Showcase",
         .on_mount = wasm_mount,
         .on_tick  = m2_showcase_tick,
         .ud       = &g_showcase,
@@ -37,7 +37,7 @@ static void native_mount(iui_ctx_t *ctx, iui_win_t win, void *ud) {
 
 int main(int argc, char **argv) {
     iui_wl_app_desc_t desc = {
-        .title     = "Ignite UI v1.0 — M2 Post-FX & Vector Showcase",
+        .title     = "Ignite UI v0.1.0 — M2 Post-FX & Vector Showcase",
         .app_id    = "ignite-m2-showcase",
         .default_w = 1200.0f,
         .default_h = 760.0f,

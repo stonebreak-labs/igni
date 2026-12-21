@@ -780,6 +780,126 @@ static void test_sdk_install(void) {
     proc_free(&rm2);
 }
 
+/* ==================== 12. M11c: Playwright-Grade ignite-ui-ctl & Live Hot-Reload Workbench ==================== */
+
+static void test_m11c_playwright_ctl_and_live_workbench(void) {
+    const char *p_before = "/tmp/iui_m11c_t_before.png";
+    const char *p_after  = "/tmp/iui_m11c_t_after.png";
+    const char *p_node   = "/tmp/iui_m11c_t_node.png";
+    const char *p_full   = "/tmp/iui_m11c_t_full.png";
+    const char *p_wb     = "/tmp/iui_m11c_t_wb.png";
+    unlink(p_before); unlink(p_after); unlink(p_node); unlink(p_full); unlink(p_wb);
+
+    /* 1. Full Playwright-grade `ignite-ui-ctl run` journey against Flagship Website */
+    {
+        char cmd_script[2048];
+        snprintf(cmd_script, sizeof(cmd_script),
+                 "locators interactive; "
+                 "assert-visible \"Ignite UI\"; "
+                 "assert-not-visible \"NonexistentWidgetXYZ\"; "
+                 "hover-label \"Themes\"; "
+                 "wait 100; "
+                 "assert-tooltip-hidden; "
+                 "wait 400; "
+                 "assert-tooltip-visible \"palettes\"; "
+                 "move-sweep 1100 25 200 25 8 20; "
+                 "assert-cursor \"Themes\" pointer; "
+                 "scroll-info; "
+                 "scroll-to-label \"Corner Radius\"; "
+                 "screenshot %s; "
+                 "drag-label \"Corner Radius\" 0.2 0.85 12; "
+                 "screenshot %s; "
+                 "assert-pixel-changed %s %s --min-pct 0.01; "
+                 "screenshot-node \"Corner Radius\" %s 16; "
+                 "screenshot-full %s; "
+                 "scroll-bottom; "
+                 "scroll-top; "
+                 "clipboard-set \"Ignite C11 Clipboard\"; "
+                 "clipboard; "
+                 "route \"#/studio\"; "
+                 "route; "
+                 "theme preset 2; "
+                 "assert-audit; "
+                 "theme preset 0; "
+                 "focus-label \"Studio\"; "
+                 "focus; "
+                 "assert-audit",
+                 p_before, p_after, p_before, p_after, p_node, p_full);
+
+        char *av[] = {
+            "./bin/ignite-ui-ctl", "run",
+            "--bin", "./bin/ignite-ui-site",
+            "--size", "1280x760",
+            "--cmd", cmd_script,
+            NULL
+        };
+        proc_res_t r = run_exec(av);
+        CHECK(r.rc == 0 && r.out &&
+              strstr(r.out, "\"failures\":0") != NULL &&
+              strstr(r.out, "\"assert\":\"tooltip-hidden\",\"visible\":false") != NULL &&
+              strstr(r.out, "\"assert\":\"tooltip-visible\",\"visible\":true") != NULL &&
+              strstr(r.out, "\"assert\":\"cursor\",\"label\":\"Themes\",\"expected\":\"pointer\",\"actual\":\"pointer\"") != NULL &&
+              strstr(r.out, "\"text\":\"Ignite C11 Clipboard\"") != NULL &&
+              strstr(r.out, "\"route\":\"#/studio\"") != NULL &&
+              strstr(r.out, "\"preset\":2") != NULL,
+              "ignite-ui-ctl run executes full Playwright-grade journey on ignite-ui-site with 0 failures");
+        if (r.rc != 0 && r.out) fprintf(stderr, "m11c site run output:\n%s\n", r.out);
+        proc_free(&r);
+
+        CHECK(file_exists(p_before) && file_exists(p_after) &&
+              file_exists(p_node) && file_exists(p_full),
+              "ignite-ui-ctl screenshot, screenshot-node & stitched screenshot-full write valid PNGs");
+    }
+
+    /* 2. Live Hot-Reload Workbench Collaboration: demo_mod.so */
+    {
+        char cmd_wb[512];
+        snprintf(cmd_wb, sizeof(cmd_wb),
+                 "workbench-status; locators interactive; click-label \"Increment State\"; "
+                 "reload; workbench-status; assert-visible \"Clicks: 1\"; screenshot %s",
+                 p_wb);
+        char *av[] = {
+            "./bin/ignite-ui-ctl", "run",
+            "--bin", "./bin/ignite-ui-workbench",
+            "--size", "1040x700",
+            "--cmd", cmd_wb,
+            "--", "--module", "./build/demo_mod.so",
+            NULL
+        };
+        proc_res_t r = run_exec(av);
+        CHECK(r.rc == 0 && r.out &&
+              strstr(r.out, "\"failures\":0") != NULL &&
+              strstr(r.out, "\"reload_gen\":1") != NULL &&
+              strstr(r.out, "\"reload_gen\":2") != NULL &&
+              file_exists(p_wb),
+              "ignite-ui-workbench --headless demo_mod.so responds to workbench-status, locators, reload (state preserved) & screenshot");
+        if (r.rc != 0 && r.out) fprintf(stderr, "m11c workbench demo output:\n%s\n", r.out);
+        proc_free(&r);
+    }
+
+    /* 3. Live Hot-Reload Workbench Collaboration: full Flagship Website module (flagship_site_mod.so) */
+    {
+        char *av[] = {
+            "./bin/ignite-ui-ctl", "run",
+            "--bin", "./bin/ignite-ui-workbench",
+            "--size", "1280x760",
+            "--cmd", "workbench-status; route \"#/studio\"; locators interactive; reload; workbench-status; route; assert-audit",
+            "--", "--module", "./build/flagship_site_mod.so",
+            NULL
+        };
+        proc_res_t r = run_exec(av);
+        CHECK(r.rc == 0 && r.out &&
+              strstr(r.out, "\"failures\":0") != NULL &&
+              strstr(r.out, "\"reload_gen\":2") != NULL &&
+              strstr(r.out, "\"route\":\"#/studio\"") != NULL,
+              "ignite-ui-workbench --headless flagship_site_mod.so hot-reloads full Flagship Site preserving route & 0 audit issues");
+        if (r.rc != 0 && r.out) fprintf(stderr, "m11c workbench flagship output:\n%s\n", r.out);
+        proc_free(&r);
+    }
+
+    unlink(p_before); unlink(p_after); unlink(p_node); unlink(p_full); unlink(p_wb);
+}
+
 int main(void) {
     printf("=== Ignite UI v0.1.0 M10 CLI Toolchain & SDK Packaging Suite ===\n");
     test_causal_trace();
@@ -793,6 +913,7 @@ int main(void) {
     test_schema_cli();
     test_verify_and_workbench();
     test_sdk_install();
+    test_m11c_playwright_ctl_and_live_workbench();
 
     printf("=== M10 Result: %d passed, %d failed ===\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;

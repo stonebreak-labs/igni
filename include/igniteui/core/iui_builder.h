@@ -124,6 +124,7 @@ typedef struct {
     bool                monospace;
     bool                selectable;
     bool                no_shrink;
+    bool                fixed_box;  /* paint-only text updates when new text fits existing box (0 layout!) */
     iui_text_overflow_t overflow;
     iui_sig_t           fg_sig; /* optional reactive rgba signal -> paint-only (0 layout!) */
 } iui_text_t;

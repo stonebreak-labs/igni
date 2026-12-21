@@ -190,7 +190,7 @@ static void test_cursor_inheritance_and_selectable_text(void) {
             btn = IUI_BUTTON(&(iui_btn_t){
                 .label = "Hover Me", .icon = IUI_ICON_ZAP, .variant = IUI_BTN_SOLID,
             });
-            sel_txt = IUI_TEXT("Draggable selectable prose in Ignite UI v1.0", &(iui_text_t){
+            sel_txt = IUI_TEXT("Draggable selectable prose in Ignite UI v0.1.0", &(iui_text_t){
                 .role = IUI_TYPE_BODY, .fg_tok = IUI_TOK_FG_PRIMARY, .selectable = true,
             });
             code_blk = iui_build_code_block(ctx, "int answer = 42;", IUI_LANG_C11, "Code block");
@@ -346,7 +346,7 @@ static void test_all_components_and_overlays(void) {
             btn_main = IUI_BUTTON(&(iui_btn_t){ .label = "Trigger", .variant = IUI_BTN_SOLID, .on_click = cb_btn_click });
             iui_tooltip_attach(tips, btn_main, "Main trigger");
             IUI_ICON_BUTTON(&(iui_icon_btn_t){ .icon = IUI_ICON_SETTINGS, .a11y_label = "Settings" });
-            IUI_BADGE(&(iui_badge_t){ .text = "v1.0", .tone = IUI_TONE_SUCCESS });
+            IUI_BADGE(&(iui_badge_t){ .text = "v0.1.0", .tone = IUI_TONE_SUCCESS });
             IUI_CHIP_FLOW(&(iui_chip_flow_t){ .labels = k_opts, .count = 3u, .active_sig = chip_sig });
             cb_node  = IUI_CHECKBOX(&(iui_checkbox_t){ .label = "Enable AA", .checked = cb_sig });
             sw_node  = IUI_TOGGLE_SWITCH(&(iui_switch_t){ .label = "Springs", .checked = sw_sig });
@@ -887,16 +887,48 @@ static void test_m9_components_and_desktop_polish(void) {
         CHECK(saw_short_exact, "m9: render plan preserves exact untruncated string when it fits");
         iui_render_plan_free(&plan);
 
-        /* Hovering truncated text automatically reveals full string via iui_win_tooltips */
+        /* Hovering truncated text waits behind the 450ms desktop delay before revealing full string */
+        iui_timers_tick(ctx, 100u);
         iui_input_pointer_move(ctx, win, lr.x + lr.w * 0.5f, lr.y + lr.h * 0.5f, 100u);
         iui_tooltip_mgr_t *tmgr = iui_win_tooltips(ctx, win);
+        CHECK(!iui_tooltip_is_visible(tmgr),
+              "m11b: hovering truncated IUI_TEXT_ELLIPSIS does NOT pop up instantaneously at 0ms");
+        iui_timers_tick(ctx, 400u); /* +300ms < 450ms */
+        CHECK(!iui_tooltip_is_visible(tmgr),
+              "m11b: truncated tooltip stays hidden before 450ms hover dwell");
+        iui_timers_tick(ctx, 600u); /* +500ms >= 450ms */
         CHECK(iui_tooltip_is_visible(tmgr) && strcmp(iui_tooltip_active_text(tmgr), long_str) == 0,
-              "m9: hovering truncated IUI_TEXT_ELLIPSIS shows full untruncated tooltip automatically");
+              "m9: dwelling >= 450ms on truncated IUI_TEXT_ELLIPSIS reveals full untruncated tooltip");
 
         /* Hovering short non-truncated text hides tooltip and does NOT trigger truncation tooltip */
-        iui_input_pointer_move(ctx, win, sr.x + sr.w * 0.5f, sr.y + sr.h * 0.5f, 120u);
+        iui_input_pointer_move(ctx, win, sr.x + sr.w * 0.5f, sr.y + sr.h * 0.5f, 620u);
         CHECK(!iui_tooltip_is_visible(tmgr),
               "m9: moving pointer off truncated text hides automatic tooltip");
+
+        /* Dedicated hover delay + early leave cancellation test on attached tooltip */
+        iui_node_t tip_btn = IUI_NODE_NULL;
+        IUI_MOUNT(ctx, iui_win_root(ctx, win)) {
+            tip_btn = IUI_BUTTON(&(iui_btn_t){ .label = "Info", .variant = IUI_BTN_SURFACE });
+        }
+        iui_tooltip_attach(tmgr, tip_btn, "Extra context hint");
+        iui_layout_solve(ctx, win);
+        iui_rect_t br = iui_node_rect(ctx, tip_btn);
+
+        iui_timers_tick(ctx, 1000u);
+        iui_input_pointer_move(ctx, win, br.x + br.w * 0.5f, br.y + br.h * 0.5f, 1000u);
+        iui_timers_tick(ctx, 1300u); /* 300ms < 450ms */
+        CHECK(!iui_tooltip_is_visible(tmgr), "m11b: brief pointer hover (<450ms) does not pop up attached tooltip");
+        /* Leave before 450ms -> cancels timer cleanly */
+        iui_input_pointer_move(ctx, win, 2.0f, 2.0f, 1320u);
+        iui_timers_tick(ctx, 2000u);
+        CHECK(!iui_tooltip_is_visible(tmgr), "m11b: leaving target before 450ms cancels pending tooltip cleanly");
+        /* Re-enter and dwell >= 450ms -> shows tooltip */
+        iui_input_pointer_move(ctx, win, br.x + br.w * 0.5f, br.y + br.h * 0.5f, 2000u);
+        iui_timers_tick(ctx, 2500u);
+        CHECK(iui_tooltip_is_visible(tmgr) && strcmp(iui_tooltip_active_text(tmgr), "Extra context hint") == 0,
+              "m11b: dwelling >= 450ms displays attached tooltip cleanly");
+        iui_input_pointer_down(ctx, win, br.x + br.w * 0.5f, br.y + br.h * 0.5f, 0u, 2520u);
+        CHECK(!iui_tooltip_is_visible(tmgr), "m11b: clicking dismisses visible tooltip immediately");
 
         iui_ctx_destroy(ctx);
     }

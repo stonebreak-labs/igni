@@ -5,91 +5,311 @@
 
 /* ==================== Section 1: Flagship Landing Page (#/) ==================== */
 
-static void home_compute_derived(iui_ctx_t *ctx, iui_str_buf_t *out, void *ud) {
+static void home_compute_meta(iui_ctx_t *ctx, iui_str_buf_t *out, void *ud) {
     site_app_t *app = (site_app_t *)ud;
-    int32_t c = iui_sig_get_i32(ctx, app->home_clicks);
-    float   g = iui_sig_get_f32(ctx, app->home_gain);
-    bool    gl = iui_sig_get_bool(ctx, app->home_glow);
-    int32_t pct = (int32_t)(g * 100.0f + 0.5f);
-    int32_t power = (int32_t)((float)c * (1.0f + g * 2.0f) + 0.5f);
-    iui_str_fmt(out, "Signal=%d  -  Gain=%d%%  -  Derived Power=%d  -  Glow=%s",
-                (int)c, (int)pct, (int)power, gl ? "ON" : "OFF");
+    float   rad  = iui_sig_get_f32(ctx, app->home_radius);
+    float   op   = iui_sig_get_f32(ctx, app->home_opacity);
+    int32_t elev = iui_sig_get_i32(ctx, app->home_elev);
+    bool    acc  = iui_sig_get_bool(ctx, app->home_accent);
+    static const char *const k_elev_names[3] = { "Flat", "Raised", "Floating" };
+    const char *ename = (elev >= 0 && elev < 3) ? k_elev_names[elev] : "Floating";
+    iui_str_fmt(out, "Radius %.0fpx  -  Opacity %d%%  -  %s",
+                (double)rad, (int)(op * 100.0f + 0.5f), ename);
+    (void)acc;
 }
 
 static void home_compute_proof(iui_ctx_t *ctx, iui_str_buf_t *out, void *ud) {
     site_app_t *app = (site_app_t *)ud;
-    int32_t paints = iui_sig_get_i32(ctx, app->home_paint_ops);
+    int32_t ops = iui_sig_get_i32(ctx, app->home_paint_ops);
     uint64_t lp = iui_layout_stats(ctx).layout_pass_count;
-    uint64_t delta = (lp >= app->home_layout_base) ? (lp - app->home_layout_base) : 0u;
-    iui_str_fmt(out, "Paint-only reactive updates: %d   -   Layout passes delta: %llu",
-                (int)paints, (unsigned long long)delta);
-}
-
-static void home_on_boost(iui_ev_t *ev, void *ud) {
-    site_app_t *app = (site_app_t *)ud;
-    app->home_layout_base = iui_layout_stats(ev->ctx).layout_pass_count;
-    IUI_BATCH(ev->ctx) {
-        iui_sig_set_i32(ev->ctx, app->home_clicks, iui_sig_get_i32(ev->ctx, app->home_clicks) + 1);
-        iui_sig_set_i32(ev->ctx, app->home_paint_ops, iui_sig_get_i32(ev->ctx, app->home_paint_ops) + 1);
-    }
-    if (iui_node_is_alive(ev->ctx, app->home_spring_card)) {
-        app->home_spring_rot = (app->home_spring_rot > 0.0f) ? -0.045f : 0.045f;
-        iui_spring_node(ev->ctx, app->home_spring_card, IUI_ANIM_PROP_ROT_RAD,
-                        app->home_spring_rot, iui_spring_snappy());
-    }
+    uint64_t delta = (ops > 0 && lp >= app->home_layout_base) ? (lp - app->home_layout_base) : 0u;
+    iui_str_fmt(out, "%d property %s  |  %llu layout %s  |  Only the preview card repainted",
+                (int)ops, (ops == 1) ? "write" : "writes",
+                (unsigned long long)delta, (delta == 1u) ? "pass" : "passes");
 }
 
 static void home_on_reset(iui_ev_t *ev, void *ud) {
     site_app_t *app = (site_app_t *)ud;
+    bool will_sync = (fabsf(iui_sig_get_f32(ev->ctx, app->home_radius) - 12.0f) > 1e-4f) ||
+                     (fabsf(iui_sig_get_f32(ev->ctx, app->home_opacity) - 1.0f) > 1e-4f) ||
+                     (iui_sig_get_i32(ev->ctx, app->home_elev) != 2) ||
+                     (!iui_sig_get_bool(ev->ctx, app->home_accent));
+    app->home_resetting   = will_sync;
     app->home_layout_base = iui_layout_stats(ev->ctx).layout_pass_count;
     IUI_BATCH(ev->ctx) {
-        iui_sig_set_i32(ev->ctx, app->home_clicks, 1);
-        iui_sig_set_f32(ev->ctx, app->home_gain, 0.72f);
-        iui_sig_set_bool(ev->ctx, app->home_glow, true);
-        iui_sig_set_i32(ev->ctx, app->home_paint_ops, iui_sig_get_i32(ev->ctx, app->home_paint_ops) + 1);
+        iui_sig_set_f32(ev->ctx, app->home_radius, 12.0f);
+        iui_sig_set_f32(ev->ctx, app->home_opacity, 1.0f);
+        iui_sig_set_i32(ev->ctx, app->home_elev, 2);
+        iui_sig_set_bool(ev->ctx, app->home_accent, true);
+        iui_sig_set_i32(ev->ctx, app->home_paint_ops, 0);
     }
-    if (iui_node_is_alive(ev->ctx, app->home_spring_card)) {
-        app->home_spring_rot = 0.0f;
-        iui_spring_node(ev->ctx, app->home_spring_card, IUI_ANIM_PROP_ROT_RAD,
-                        0.0f, iui_spring_snappy());
-    }
-}
-
-static void home_on_glow_change(iui_ctx_t *ctx, bool checked, void *ud) {
-    (void)checked;
-    site_app_t *app = (site_app_t *)ud;
-    app->home_layout_base = iui_layout_stats(ctx).layout_pass_count;
-    iui_sig_set_i32(ctx, app->home_paint_ops, iui_sig_get_i32(ctx, app->home_paint_ops) + 1);
 }
 
 static void home_on_go_comp(iui_ev_t *ev, void *ud)      { (void)ev; site_navigate_comp((site_app_t *)ud, 0); }
 static void home_on_go_docs(iui_ev_t *ev, void *ud)      { (void)ev; site_navigate((site_app_t *)ud, SITE_ROUTE_DOCS, 0); }
 static void home_on_go_studio(iui_ev_t *ev, void *ud)    { (void)ev; site_navigate((site_app_t *)ud, SITE_ROUTE_STUDIO, -1); }
 static void home_on_go_manifesto(iui_ev_t *ev, void *ud) { (void)ev; site_navigate((site_app_t *)ud, SITE_ROUTE_MANIFESTO, -1); }
-static void home_on_go_bench(iui_ev_t *ev, void *ud)     { (void)ev; site_navigate((site_app_t *)ud, SITE_ROUTE_BENCHMARKS, -1); }
 
 typedef struct {
     site_app_t *app;
-    iui_node_t  meter_card;
-} home_glow_rt_t;
+    iui_node_t  preview_card;
+    iui_node_t  preview_dot;
+    iui_node_t  preview_meta_node;
+    iui_sig_t   badge_tone_sig;
+    bool        initialized;
+    float       last_rad;
+    float       last_op;
+    int32_t     last_elev;
+    bool        last_acc;
+} home_preview_rt_t;
 
-static void home_glow_free(void *ud) {
+static void home_preview_free(void *ud) {
     iui_alloc_t a = iui_alloc_default();
     iui_mem_free(&a, ud);
 }
 
-static void home_glow_sync(iui_ctx_t *ctx, void *ud) {
-    home_glow_rt_t *rt = (home_glow_rt_t *)ud;
+static void home_preview_sync(iui_ctx_t *ctx, void *ud) {
+    home_preview_rt_t *rt = (home_preview_rt_t *)ud;
     (void)iui_sig_get_i32(ctx, iui_theme_signal(ctx));
-    bool  gl = iui_sig_get_bool(ctx, rt->app->home_glow);
-    float g  = iui_sig_get_f32(ctx, rt->app->home_gain);
-    if (!iui_node_is_alive(ctx, rt->meter_card)) return;
+    float   rad  = iui_sig_get_f32(ctx, rt->app->home_radius);
+    float   op   = iui_sig_get_f32(ctx, rt->app->home_opacity);
+    int32_t elev = iui_sig_get_i32(ctx, rt->app->home_elev);
+    bool    acc  = iui_sig_get_bool(ctx, rt->app->home_accent);
+
+    if (!rt->initialized) {
+        rt->initialized = true;
+        rt->last_rad    = rad;
+        rt->last_op     = op;
+        rt->last_elev   = elev;
+        rt->last_acc    = acc;
+    } else {
+        bool changed = (fabsf(rad - rt->last_rad) > 1e-4f) ||
+                       (fabsf(op - rt->last_op) > 1e-4f) ||
+                       (elev != rt->last_elev) || (acc != rt->last_acc);
+        rt->last_rad  = rad;
+        rt->last_op   = op;
+        rt->last_elev = elev;
+        rt->last_acc  = acc;
+        if (rt->app->home_resetting) {
+            rt->app->home_resetting   = false;
+            rt->app->home_layout_base = iui_layout_stats(ctx).layout_pass_count;
+        } else if (changed) {
+            IUI_UNTRACK(ctx) {
+                int32_t cur_ops = iui_sig_get_i32(ctx, rt->app->home_paint_ops);
+                if (cur_ops == 0) {
+                    rt->app->home_layout_base = iui_layout_stats(ctx).layout_pass_count;
+                }
+                iui_sig_set_i32(ctx, rt->app->home_paint_ops, cur_ops + 1);
+            }
+        }
+    }
+
+    if (!iui_node_is_alive(ctx, rt->preview_card)) return;
     const iui_tokens_t *tok = iui_ctx_tokens(ctx);
-    float tint = tok->is_dark ? (0.06f + g * 0.10f) : (0.03f + g * 0.04f);
-    iui_rgba_t bg = gl ? iui_rgba_mix(tok->surface_card, tok->accent, tint)
-                       : tok->surface_card;
-    /* Paint-only bg mutation: 0 layout passes! */
-    iui_node_set_bg_color(ctx, rt->meter_card, bg);
+    if (!tok) return;
+
+    iui_style_t st = *iui_node_get_style(ctx, rt->preview_card);
+    st.radius     = iui_radii_all(rad);
+    st.opacity    = iui_clampf(op, 0.35f, 1.0f);
+    st.elev       = (elev <= 0) ? IUI_ELEV_0 : ((elev == 1) ? IUI_ELEV_1 : IUI_ELEV_3);
+    st.bg_kind    = IUI_BG_SOLID;
+    st.bg_tok     = IUI_TOK_NONE;
+    st.bg_color   = acc ? iui_rgba_mix(tok->surface_card, tok->accent, tok->is_dark ? 0.14f : 0.08f)
+                        : tok->surface_card;
+    st.border_tok = acc ? IUI_TOK_ACCENT : IUI_TOK_BORDER_SUBTLE;
+    st.border_w   = acc ? 2.0f : 1.0f;
+    /* Pure paint-only mutation on the preview card: 0 layout passes! */
+    iui_node_set_style(ctx, rt->preview_card, &st);
+
+    if (iui_node_is_alive(ctx, rt->preview_dot)) {
+        iui_node_set_bg_tok(ctx, rt->preview_dot, acc ? IUI_TOK_ACCENT : IUI_TOK_FG_TERTIARY);
+    }
+    if (iui_node_is_alive(ctx, rt->preview_meta_node)) {
+        iui_node_set_fg_tok(ctx, rt->preview_meta_node, acc ? IUI_TOK_ACCENT_FG : IUI_TOK_FG_SECONDARY);
+    }
+    if (!iui_sig_is_null(rt->badge_tone_sig)) {
+        IUI_UNTRACK(ctx) {
+            iui_sig_set_i32(ctx, rt->badge_tone_sig,
+                            (int32_t)(acc ? IUI_TONE_ACCENT : IUI_TONE_MUTED));
+        }
+    }
+}
+
+/* ── Clean, Spacious 3-Column Interactive Peer Comparison Table ── */
+
+static void home_mount_peer_table(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
+    site_app_t *app = (site_app_t *)ud;
+    int32_t peer = iui_sig_get_i32(ctx, app->home_peer_idx);
+    if (peer < 0 || peer > 3) peer = 0;
+
+    static const char *const k_peer_names[4] = { "GPUI", "Qt 6", "React", "SolidJS" };
+    static const char *const k_rows_gpui[6 * 3] = {
+        "Language & footprint",
+        "Pure ISO C11, zero runtime VM, 74 KB core WebAssembly",
+        "Rust native binary, multi-megabyte compiled output",
+
+        "How updates work",
+        "Mount-once nodes with fine-grained signals; paint updates skip layout",
+        "Entity observers and immediate-style element trees per frame",
+
+        "Layout & styling",
+        "Built-in Flexbox, Flex-Wrap, and CSS Grid sized in rem",
+        "Taffy Flexbox and Grid with Tailwind-style builder chains",
+
+        "Where it runs today",
+        "Linux (Wayland + Vulkan) and browser WebAssembly (WebGPU / WebGL2)",
+        "macOS, Linux, and Windows native GPU backends",
+
+        "Testing & accessibility",
+        "Built-in layout overflow and WCAG contrast auditor plus 10 C11 CLIs",
+        "Cargo test harness with platform accessibility bridges",
+
+        "Where GPUI is ahead",
+        "v0.1.0 is Linux + WASM only so far; macOS and Windows come next",
+        "Ships on macOS and Windows today with Rust's type system and Zed battle-testing",
+    };
+    static const char *const k_rows_qt[6 * 3] = {
+        "Language & footprint",
+        "Pure ISO C11, static musl build, 74 KB core WASM, no code generator",
+        "C++ with moc preprocessor and QML JavaScript engine (25+ MB runtime)",
+
+        "How updates work",
+        "Fine-grained signals wired directly to leaf properties in flat arrays",
+        "QObject signals/slots and QML property bindings on heap objects",
+
+        "Layout & styling",
+        "Owned Flexbox, Flex-Wrap, and CSS Grid with 4 WCAG-checked palettes",
+        "QLayout and Qt Quick anchors, styling via QSS or custom QML themes",
+
+        "Where it runs today",
+        "Linux (Wayland + Vulkan) and browser WebAssembly from one .c file",
+        "Desktop (Linux, macOS, Windows), mobile (iOS, Android), and embedded",
+
+        "Testing & accessibility",
+        "Runtime geometric overflow, overlap, and contrast checks built into core",
+        "QTest, Squish, and mature OS screen-reader integrations",
+
+        "Where Qt 6 is ahead",
+        "Early v0.1.0 focused on lean desktop tools and small web builds",
+        "Decades of widgets, mobile platforms, internationalization, and multimedia",
+    };
+    static const char *const k_rows_react[6 * 3] = {
+        "Language & footprint",
+        "Pure ISO C11 compiling straight to native machine code or 74 KB WASM",
+        "JavaScript / TypeScript running inside a browser or Electron (~150 MB)",
+
+        "How updates work",
+        "Components mount once; signals update only the changed leaf node",
+        "Component functions re-run on state change and reconcile a Virtual DOM",
+
+        "Layout & styling",
+        "Owned Flexbox and CSS Grid in C with single-pass GPU shadows and blur",
+        "Full browser CSS engine, DOM layout, and external CSS toolchains",
+
+        "Where it runs today",
+        "Native Linux Wayland + Vulkan and browser WebAssembly",
+        "Every web browser, plus mobile via React Native and desktop via Electron",
+
+        "Testing & accessibility",
+        "Zero-Python native CLIs verify layout, contrast, and pixel roundtrips",
+        "Playwright, Jest, and axe-core through Node and browser automation",
+
+        "Where React is ahead",
+        "Focused on native-speed apps and self-contained tools in C",
+        "Massive ecosystem, server rendering, rich web APIs, and instant hiring pool",
+    };
+    static const char *const k_rows_solid[6 * 3] = {
+        "Language & footprint",
+        "Pure ISO C11 with zero external runtime; compiles native and WASM",
+        "JavaScript / TypeScript (~7 KB runtime) running on the browser DOM",
+
+        "How updates work",
+        "Same SolidJS mental model: mount once, track signals, flush without glitches",
+        "Fine-grained signals, memos, and effects updating real DOM nodes directly",
+
+        "Layout & styling",
+        "Owned C Flexbox/Grid plus custom Vulkan / WebGPU shaders and 2D vectors",
+        "Browser CSS layout, HTML elements, and standard web styling",
+
+        "Where it runs today",
+        "Native Linux desktop (0% idle CPU) and browser WebAssembly",
+        "All web browsers, plus server rendering through SolidStart",
+
+        "Testing & accessibility",
+        "Built-in geometric overflow, sibling overlap, and WCAG contrast checks",
+        "Native browser accessibility tree plus Playwright / Vitest",
+
+        "Where SolidJS is ahead",
+        "Trades the browser DOM for native GPU rendering and tiny C binaries",
+        "Direct HTML/CSS/ARIA compatibility, JSX ergonomics, and zero WASM boundary",
+    };
+
+    const char *const *cells = k_rows_gpui;
+    if (peer == 1) cells = k_rows_qt;
+    else if (peer == 2) cells = k_rows_react;
+    else if (peer == 3) cells = k_rows_solid;
+
+    iui_table_col_t cols[3] = {
+        { "Area",               0.90f, false },
+        { "Ignite UI v0.1.0",   1.45f, false },
+        { k_peer_names[peer],   1.45f, false },
+    };
+
+    float win_w = 1280.0f, win_h = 800.0f;
+    iui_win_size(ctx, app->win, &win_w, &win_h);
+    bool narrow = (iui_breakpoint(iui_ctx_tokens(ctx), win_w) <= IUI_BP_SM);
+
+    IUI_MOUNT(ctx, parent) {
+        if (narrow) {
+            /* Stacked comparison cards on mobile (< 34rem): zero horizontal clipping or dead gap */
+            IUI_COL(&(iui_col_t){ .gap = iui_rem(0.55f), .w = iui_pct(100.0f) }) {
+                for (uint32_t r = 0u; r < 6u; r++) {
+                    IUI_BOX(&(iui_box_t){
+                        .layout = { .dir = IUI_DIR_COL, .gap = iui_rem(0.35f),
+                                    .pad = iui_pad_xy_rem(0.75f, 0.60f), .w = iui_pct(100.0f) },
+                        .style  = { .bg_tok = IUI_TOK_SURFACE_ELEVATED, .border_tok = IUI_TOK_BORDER_SUBTLE,
+                                    .border_w = 1.0f, .radius_rem = 0.50f },
+                    }) {
+                        IUI_TEXT(cells[r * 3u + 0u], &(iui_text_t){
+                            .role = IUI_TYPE_H3, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true,
+                        });
+                        IUI_COL(&(iui_col_t){ .gap = iui_rem(0.10f), .w = iui_pct(100.0f) }) {
+                            IUI_TEXT("Ignite UI v0.1.0", &(iui_text_t){
+                                .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_ACCENT_FG,
+                            });
+                            IUI_TEXT(cells[r * 3u + 1u], &(iui_text_t){
+                                .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true,
+                            });
+                        }
+                        IUI_COL(&(iui_col_t){ .gap = iui_rem(0.10f), .w = iui_pct(100.0f) }) {
+                            IUI_TEXT(k_peer_names[peer], &(iui_text_t){
+                                .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY,
+                            });
+                            IUI_TEXT(cells[r * 3u + 2u], &(iui_text_t){
+                                .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true,
+                            });
+                        }
+                    }
+                }
+            }
+        } else {
+            IUI_BOX(&(iui_box_t){
+                .layout = { .w = iui_pct(100.0f), .scroll_x = true, .clip_overflow = true, .auto_gutter = true },
+            }) {
+                IUI_BOX(&(iui_box_t){
+                    .layout = { .w = iui_pct(100.0f), .min_w = iui_rem(28.0f) },
+                }) {
+                    IUI_TABLE(&(iui_table_t){
+                        .cols       = cols,
+                        .col_count  = 3u,
+                        .cells      = cells,
+                        .row_count  = 6u,
+                        .a11y_label = "Framework comparison table",
+                    });
+                }
+            }
+        }
+    }
 }
 
 static void home_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
@@ -100,55 +320,56 @@ static void home_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
     iui_bp_t bp = iui_breakpoint(iui_ctx_tokens(ctx), win_w);
     bool compact = (bp <= IUI_BP_SM);
 
+    static const char *const k_elev_opts[3] = { "Flat", "Raised", "Floating" };
+    static const char *const k_peer_opts[4] = { "vs. GPUI", "vs. Qt 6", "vs. React", "vs. SolidJS" };
+
     IUI_MOUNT(ctx, parent) {
         IUI_SCROLL(&(iui_scroll_t){
             .scroll_y = true, .fill = true,
             .pad = compact ? iui_pad_trbl_rem(0.55f, 0.95f, 1.5f, 0.35f)
-                           : iui_pad_trbl_rem(1.25f, 1.15f, 2.5f, 1.15f),
+                           : iui_pad_trbl_rem(1.35f, 1.15f, 2.5f, 1.15f),
         }) {
-            /* Centered editorial canvas (capped at 70rem on ultrawide displays) */
-            IUI_COL(&(iui_col_t){ .gap = iui_rem(compact ? 1.1f : 2.0f), .align_x = IUI_CENTER, .w = iui_pct(100.0f) }) {
+            /* Centered editorial canvas (capped at 68rem on wide monitors) */
+            IUI_COL(&(iui_col_t){ .gap = iui_rem(compact ? 1.25f : 2.1f), .align_x = IUI_CENTER, .w = iui_pct(100.0f) }) {
                 IUI_BOX(&(iui_box_t){
-                    .layout = { .dir = IUI_DIR_COL, .gap = iui_rem(compact ? 1.1f : 2.0f),
-                                .w = iui_pct(100.0f), .max_w = iui_rem(70.0f) },
+                    .layout = { .dir = IUI_DIR_COL, .gap = iui_rem(compact ? 1.25f : 2.1f),
+                                .w = iui_pct(100.0f), .max_w = iui_rem(68.0f) },
                 }) {
-                    /* ── 1. EDITORIAL HERO STAGE (Multi-Stop Gradient + Dual Kawase Frosted Glass) ── */
+                    /* ── 1. CALM HERO STAGE ── */
                     iui_node_t hero_stage = IUI_NODE_NULL;
                     iui_node_t hero_glass = IUI_NODE_NULL;
                     IUI_BOX(&(iui_box_t){
                         .layout = { .dir = IUI_DIR_COL, .w = iui_pct(100.0f),
-                                    .pad = iui_pad_rem(compact ? 0.25f : 1.25f), .align_x = IUI_CENTER },
+                                    .pad = iui_pad_rem(compact ? 0.25f : 1.10f), .align_x = IUI_CENTER },
                         .style  = { .radius_rem = 1.0f, .border_tok = IUI_TOK_BORDER_SUBTLE, .border_w = 1.0f },
                         .role   = IUI_A11Y_ROLE_REGION, .a11y_label = "Ignite UI Hero",
                     }) {
                         hero_stage = iui_builder_parent(ctx);
                         IUI_BOX(&(iui_box_t){
                             .layout = { .dir = IUI_DIR_COL, .w = iui_pct(100.0f),
-                                        .pad = compact ? iui_pad_xy_rem(0.50f, 0.70f)
-                                                       : iui_pad_xy_rem(1.65f, 1.55f),
-                                        .gap = iui_rem(compact ? 0.75f : 1.0f) },
+                                        .pad = compact ? iui_pad_xy_rem(0.65f, 0.85f)
+                                                       : iui_pad_xy_rem(1.85f, 1.75f),
+                                        .gap = iui_rem(compact ? 0.75f : 0.95f) },
                             .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_BORDER_SUBTLE,
                                         .border_w = 1.0f, .radius_rem = 0.80f, .elev = IUI_ELEV_3,
                                         .backdrop_blur = 20.0f },
                         }) {
                             hero_glass = iui_builder_parent(ctx);
-                            IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.50f), .align_y = IUI_CENTER, .wrap = true }) {
-                                IUI_BADGE(&(iui_badge_t){ .text = "IGNITE UI v1.0", .tone = IUI_TONE_ACCENT });
-                                IUI_BADGE(&(iui_badge_t){ .text = "AGENT-NATIVE", .tone = IUI_TONE_SUCCESS });
-                                IUI_BADGE(&(iui_badge_t){ .text = "PURE ISO C11", .tone = IUI_TONE_DEFAULT });
-                            }
+                            IUI_TEXT("STONEBREAK LABS  -  v0.1.0  -  PURE C11",
+                                     &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_ACCENT_FG, .wrap = true });
 
                             iui_node_t h_title = IUI_TEXT(
-                                "Native 144Hz GPU UI. Agent-Safe by Construction. 64 KB Core.",
+                                "Fast native desktop and web UIs, written in plain C.",
                                 &(iui_text_t){ .role = compact ? IUI_TYPE_H1 : IUI_TYPE_DISPLAY,
                                                .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true });
                             iui_a11y_set_role(ctx, h_title, IUI_A11Y_ROLE_HEADING);
                             iui_a11y_set_heading_level(ctx, h_title, 1u);
 
                             IUI_TEXT(
-                                "A Data-Oriented Retained UI Framework in pure ISO C11: SolidJS-style fine-grained signals without a DOM, "
-                                "scope-owned memory safety, OLED-native grayscale CIE L* typography, 4x MSAA Post-FX, and built-in "
-                                "ruthless geometric + WCAG 2.2 AA+ self-auditing across Wayland+Vulkan and freestanding WebAssembly.",
+                                "Ignite UI is a retained UI library written in standard C11 with no runtime virtual machine, "
+                                "no templating language, and no external code generator. You build a view once, wire controls "
+                                "to fine-grained signals, and compile the exact same .c file to native Linux (Wayland + Vulkan) "
+                                "or browser WebAssembly.",
                                 &(iui_text_t){ .role = IUI_TYPE_BODY, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true, .selectable = true });
 
                             /* Primary CTAs */
@@ -158,225 +379,175 @@ static void home_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                                     .variant = IUI_BTN_SOLID, .on_click = home_on_go_comp, .ud = app,
                                 });
                                 IUI_BUTTON(&(iui_btn_t){
-                                    .label = compact ? "Manifesto" : "Agent-Native Manifesto",
-                                    .a11y_label = "Read Agent-Native Manifesto & Live Self-Auditor",
-                                    .icon = IUI_ICON_CHECK,
-                                    .variant = IUI_BTN_TINTED, .on_click = home_on_go_manifesto, .ud = app,
+                                    .label = "Docs & CLI", .a11y_label = "Read documentation and CLI reference",
+                                    .icon = IUI_ICON_ARROW_RIGHT,
+                                    .variant = IUI_BTN_TINTED, .on_click = home_on_go_docs, .ud = app,
                                 });
                                 IUI_BUTTON(&(iui_btn_t){
-                                    .label = "Studio IDE", .icon = IUI_ICON_TERMINAL,
+                                    .label = "Studio", .a11y_label = "Open live Developer Studio",
+                                    .icon = IUI_ICON_TERMINAL,
                                     .variant = IUI_BTN_SURFACE, .on_click = home_on_go_studio, .ud = app,
                                 });
                                 IUI_BUTTON(&(iui_btn_t){
-                                    .label = "Read Docs", .icon = IUI_ICON_ARROW_RIGHT,
-                                    .variant = IUI_BTN_OUTLINE, .on_click = home_on_go_docs, .ud = app,
+                                    .label = "Why C11?", .a11y_label = "Read engineering manifesto",
+                                    .variant = IUI_BTN_GHOST, .on_click = home_on_go_manifesto, .ud = app,
                                 });
-                            }
-
-                            /* 6 Real Verified Proof Metric Tiles */
-                            IUI_GRID(&(iui_grid_t){
-                                .cols = compact ? "1fr" : "repeat(auto-fit, minmax(9.8rem, 1fr))",
-                                .gap  = iui_rem(0.60f),
-                            }) {
-                                static const char *const k_vals[6] = {
-                                    "64 KB", "35 ns", "0 Passes", "0 MiB", "OLED L*", "756/756"
-                                };
-                                static const char *const k_lbls[6] = {
-                                    "Core WASM Binary", "Signal Flush", "Paint-Only Layout",
-                                    "Idle dGPU VRAM", "4-Phase Grayscale", "Overflow & WCAG Gate"
-                                };
-                                for (uint32_t m = 0u; m < 6u; m++) {
-                                    IUI_BOX(&(iui_box_t){
-                                        .layout = { .dir = IUI_DIR_COL, .pad = iui_pad_xy_rem(0.75f, 0.55f),
-                                                    .gap = iui_rem(0.15f) },
-                                        .style  = { .bg_tok = IUI_TOK_SURFACE_ELEVATED,
-                                                    .border_tok = IUI_TOK_BORDER_SUBTLE,
-                                                    .border_w = 1.0f, .radius_rem = 0.55f },
-                                    }) {
-                                        IUI_TEXT(k_vals[m], &(iui_text_t){ .role = IUI_TYPE_H3, .fg_tok = IUI_TOK_ACCENT_FG });
-                                        IUI_TEXT(k_lbls[m], &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true });
-                                    }
-                                }
                             }
                         }
                     }
                     site_bind_glass_stage(ctx, hero_stage, hero_glass, 32.0f, false);
 
-                    /* ── 2. FOUR ARCHITECTURAL PILLARS (Agent-Native Centerpiece!) ── */
-                    IUI_GRID(&(iui_grid_t){
-                        .cols = compact ? "1fr" : "repeat(auto-fit, minmax(15.5rem, 1fr))",
-                        .gap  = iui_rem(0.85f),
+                    /* ── 2. LIVE REACTIVE CARD PLAYGROUND ── */
+                    IUI_CARD(&(iui_card_t){
+                        .title    = "Try Fine-Grained Updates Live",
+                        .subtitle = "Adjust corners, opacity, shadow elevation, or accent highlight. Visual property changes skip layout and repaint only the preview card.",
+                        .elev     = IUI_ELEV_2,
+                        .gap      = iui_rem(1.0f),
                     }) {
-                        static const char *const k_pt[4] = {
-                            "Pure ISO C11, Zero VM",
-                            "Solid-Style Reactivity",
-                            "OLED-Native Optical Craft",
-                            "Agent-Native & AI Safe"
-                        };
-                        static const char *const k_pb[4] = {
-                            "64 KB Core", "0 Layout", "4x MSAA", "756/756 Gate"
-                        };
-                        static const char *const k_pd[4] = {
-                            "Zero runtime VMs, zero templating DSL hallucinations, static musl unity build & freestanding wasm32 in milliseconds.",
-                            "Mount-once components, 32-bit generational handles, scope-owned event listeners preventing UAF, 0 layout on paint & scroll.",
-                            "4-phase subpixel-positioned grayscale FreeType with CIE L* luminance calibration (zero OLED RGB fringing) + Dual Kawase blur.",
-                            "Zero-allowlist ignite-ui-lint, built-in ruthless overflow + WCAG auditor (--audit-json), ignite-ui-schema & semantic ignite-ui-ctl.",
-                        };
-                        for (int p = 0; p < 4; p++) {
-                            IUI_CARD(&(iui_card_t){
-                                .title = k_pt[p],
-                                .badge = k_pb[p],
-                                .tone  = (p == 3) ? IUI_TONE_SUCCESS : IUI_TONE_ACCENT,
-                                .elev  = (p == 3) ? IUI_ELEV_2 : IUI_ELEV_1,
-                                .gap   = iui_rem(0.50f),
-                            }) {
-                                IUI_TEXT(k_pd[p], &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true, .selectable = true });
-                                if (p == 3) {
-                                    IUI_BUTTON(&(iui_btn_t){
-                                        .label = "Run Live Self-Audit", .a11y_label = "Open Manifesto and run live WCAG and overflow audit",
-                                        .icon = IUI_ICON_CHECK, .variant = IUI_BTN_TINTED,
-                                        .on_click = home_on_go_manifesto, .ud = app,
-                                    });
+                        IUI_GRID(&(iui_grid_t){
+                            .cols = compact ? "1fr" : "repeat(auto-fit, minmax(17.5rem, 1fr))",
+                            .gap  = iui_rem(1.15f),
+                        }) {
+                            /* Left: Live Preview Stage */
+                            IUI_COL(&(iui_col_t){ .gap = iui_rem(0.65f), .w = iui_pct(100.0f) }) {
+                                iui_node_t preview_card = IUI_NODE_NULL;
+                                iui_node_t preview_dot  = IUI_NODE_NULL;
+                                iui_node_t preview_meta_node = IUI_NODE_NULL;
+                                iui_sig_t  badge_tone_sig = iui_sig_i32(ctx, (int32_t)IUI_TONE_ACCENT);
+
+                                IUI_BOX(&(iui_box_t){
+                                    .layout = { .dir = IUI_DIR_COL, .align_x = IUI_CENTER, .align_y = IUI_CENTER,
+                                                .pad = iui_pad_rem(compact ? 0.90f : 1.45f),
+                                                .w = iui_pct(100.0f), .min_h = iui_rem(13.5f) },
+                                    .style  = { .bg_tok = IUI_TOK_SURFACE_ELEVATED,
+                                                .border_tok = IUI_TOK_BORDER_SUBTLE,
+                                                .border_w = 1.0f, .radius_rem = 0.70f },
+                                }) {
+                                    IUI_BOX(&(iui_box_t){
+                                        .layout = { .dir = IUI_DIR_COL, .gap = iui_rem(0.65f),
+                                                    .pad = iui_pad_xy_rem(1.15f, 1.0f),
+                                                    .w = iui_pct(100.0f), .max_w = iui_rem(24.0f) },
+                                        .style  = { .bg_tok = IUI_TOK_SURFACE_CARD,
+                                                    .border_tok = IUI_TOK_ACCENT,
+                                                    .border_w = 2.0f, .radius_rem = 0.75f,
+                                                    .elev = IUI_ELEV_3 },
+                                    }) {
+                                        preview_card = iui_builder_parent(ctx);
+
+                                        IUI_ROW(&(iui_row_t){ .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER, .gap = iui_rem(0.5f), .wrap = true, .w = iui_pct(100.0f) }) {
+                                            IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.45f), .align_y = IUI_CENTER }) {
+                                                IUI_BOX(&(iui_box_t){
+                                                    .layout = { .w = iui_rem(0.65f), .h = iui_rem(0.65f), .no_shrink = true },
+                                                    .style  = { .bg_tok = IUI_TOK_ACCENT, .radius_rem = 0.35f },
+                                                }) {
+                                                    preview_dot = iui_builder_parent(ctx);
+                                                }
+                                                IUI_TEXT("Preview Surface", &(iui_text_t){
+                                                    .role = IUI_TYPE_H3, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true,
+                                                });
+                                            }
+                                            IUI_BADGE(&(iui_badge_t){ .text = "144 Hz", .tone_sig = badge_tone_sig });
+                                        }
+
+                                        IUI_TEXT(
+                                            "Mounted once when this page opened. Every slider drag or toggle writes straight to this card's style record.",
+                                            &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true });
+
+                                        preview_meta_node = IUI_TEXT_BIND(app->home_preview_meta, &(iui_text_t){
+                                            .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_ACCENT_FG,
+                                            .wrap = true, .fixed_box = true,
+                                        });
+                                    }
+                                }
+
+                                {
+                                    iui_alloc_t al = iui_alloc_default();
+                                    home_preview_rt_t *prt = (home_preview_rt_t *)iui_mem_calloc(&al, 1u, sizeof(home_preview_rt_t));
+                                    if (prt) {
+                                        prt->app               = app;
+                                        prt->preview_card      = preview_card;
+                                        prt->preview_dot       = preview_dot;
+                                        prt->preview_meta_node = preview_meta_node;
+                                        prt->badge_tone_sig    = badge_tone_sig;
+                                        iui_on_cleanup(ctx, home_preview_free, prt);
+                                        iui_effect_create(ctx, home_preview_sync, prt);
+                                    }
                                 }
                             }
-                        }
-                    }
 
-                    /* ── 3. LIVE INTERACTIVE REACTIVITY PROOF (0 Layout Passes Live!) ── */
-                    IUI_CARD(&(iui_card_t){
-                        .title    = "Live Proof: Fine-Grained Signals with Zero Layout Work",
-                        .subtitle = "Click Boost Signal, flip Glow, or drag Gain. Only the bound leaf updates — watch Layout Passes Delta stay at 0.",
-                        .badge    = "Live Engine",
-                        .elev     = IUI_ELEV_2,
-                        .gap      = iui_rem(0.85f),
-                    }) {
-                        iui_node_t meter_box = IUI_NODE_NULL;
-                        IUI_BOX(&(iui_box_t){
-                            .layout = { .dir = IUI_DIR_COL, .pad = iui_pad_xy_rem(1.0f, 0.85f),
-                                        .gap = iui_rem(0.35f), .w = iui_pct(100.0f) },
-                            .style  = { .bg_tok = IUI_TOK_SURFACE_ELEVATED, .border_tok = IUI_TOK_BORDER_SUBTLE,
-                                        .border_w = 1.0f, .radius_rem = 0.60f },
-                        }) {
-                            meter_box = iui_builder_parent(ctx);
-                            IUI_TEXT_BIND(app->home_derived_txt,
-                                          &(iui_text_t){ .role = IUI_TYPE_H3, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true });
-                            IUI_TEXT_BIND(app->home_proof_txt,
-                                          &(iui_text_t){ .role = IUI_TYPE_CODE, .fg_tok = IUI_TOK_SUCCESS_FG, .wrap = true });
-                        }
-                        {
-                            iui_alloc_t al = iui_alloc_default();
-                            home_glow_rt_t *grt = (home_glow_rt_t *)iui_mem_calloc(&al, 1u, sizeof(home_glow_rt_t));
-                            if (grt) {
-                                grt->app = app;
-                                grt->meter_card = meter_box;
-                                iui_on_cleanup(ctx, home_glow_free, grt);
-                                iui_effect_create(ctx, home_glow_sync, grt);
-                            }
-                        }
-
-                        IUI_GRID(&(iui_grid_t){
-                            .cols = compact ? "1fr" : "repeat(auto-fit, minmax(15rem, 1fr))",
-                            .gap  = iui_rem(0.85f),
-                        }) {
-                            IUI_COL(&(iui_col_t){ .gap = iui_rem(0.65f) }) {
+                            /* Right: Tactile Controls */
+                            IUI_COL(&(iui_col_t){ .gap = iui_rem(0.85f), .w = iui_pct(100.0f) }) {
                                 IUI_SLIDER(&(iui_slider_t){
-                                    .label = "Reactive Gain", .value = app->home_gain,
-                                    .min_val = 0.0f, .max_val = 1.0f, .step = 0.05f,
+                                    .label = "Corner Radius", .value = app->home_radius,
+                                    .min_val = 0.0f, .max_val = 24.0f, .step = 1.0f,
                                 });
-                                IUI_TOGGLE_SWITCH(&(iui_switch_t){
-                                    .label = "Accent Surface Glow",
-                                    .sublabel = "Mutates card color via paint-only signal binding",
-                                    .checked = app->home_glow,
-                                    .on_change = home_on_glow_change, .ud = app,
+                                IUI_SLIDER(&(iui_slider_t){
+                                    .label = "Opacity", .value = app->home_opacity,
+                                    .min_val = 0.35f, .max_val = 1.0f, .step = 0.05f,
                                 });
-                            }
-                            IUI_COL(&(iui_col_t){ .gap = iui_rem(0.65f), .align_y = IUI_CENTER }) {
-                                IUI_PROGRESS_BAR(&(iui_progress_t){
-                                    .label = "Signal Energy", .value = app->home_gain,
-                                    .tone = IUI_TONE_ACCENT, .w = iui_pct(100.0f),
-                                });
-                                IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.55f), .wrap = true }) {
-                                    IUI_BUTTON(&(iui_btn_t){
-                                        .label = "Boost Signal (+1)", .icon = IUI_ICON_ZAP,
-                                        .variant = IUI_BTN_SOLID, .on_click = home_on_boost, .ud = app,
+                                IUI_COL(&(iui_col_t){ .gap = iui_rem(0.30f), .w = iui_pct(100.0f) }) {
+                                    IUI_TEXT("Elevation", &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY });
+                                    IUI_SEGMENTED(&(iui_segmented_t){
+                                        .labels = k_elev_opts, .count = 3u,
+                                        .active = app->home_elev, .a11y_label = "Card elevation",
                                     });
+                                }
+                                IUI_TOGGLE_SWITCH(&(iui_switch_t){
+                                    .label = "Accent Highlight",
+                                    .sublabel = "Tint surface and switch border to the active accent color",
+                                    .checked = app->home_accent,
+                                });
+                                IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.50f), .wrap = true }) {
                                     IUI_BUTTON(&(iui_btn_t){
-                                        .label = "Reset", .icon = IUI_ICON_MINUS,
+                                        .label = "Reset", .a11y_label = "Reset preview card controls",
                                         .variant = IUI_BTN_SURFACE, .on_click = home_on_reset, .ud = app,
                                     });
-                                    IUI_BUTTON(&(iui_btn_t){
-                                        .label = "Stress Bench", .icon = IUI_ICON_PLAY,
-                                        .variant = IUI_BTN_OUTLINE, .on_click = home_on_go_bench, .ud = app,
-                                    });
                                 }
                             }
                         }
-                    }
 
-                    /* ── 4. FRAMEWORK COMPARISON MATRIX (Scroll-X safe on 310px!) ── */
-                    IUI_CARD(&(iui_card_t){
-                        .title    = "How Ignite UI v1.0 Compares",
-                        .subtitle = "Honest architectural comparison against native GPU frameworks and reactive web engines.",
-                        .badge    = "Peer Matrix",
-                        .elev     = IUI_ELEV_1,
-                        .gap      = iui_rem(0.75f),
-                    }) {
-                        iui_node_t tbl_sc = iui_build_box(ctx, &(iui_box_t){
-                            .layout = { .w = iui_pct(100.0f) },
-                        });
-                        iui_layout_in_t tli = *iui_node_get_layout(ctx, tbl_sc);
-                        tli.scroll_x = true;
-                        tli.clip_overflow = true;
-                        iui_node_set_layout(ctx, tbl_sc, &tli);
-
-                        IUI_INTO(tbl_sc) {
-                            IUI_BOX(&(iui_box_t){
-                                .layout = { .w = iui_pct(100.0f), .min_w = iui_rem(48.0f) },
-                            }) {
-                                static const iui_table_col_t k_cols[6] = {
-                                    { "Capability",    1.35f, false },
-                                    { "Ignite UI v1",  1.30f, false },
-                                    { "GPUI",          1.10f, false },
-                                    { "Qt 6",          1.05f, false },
-                                    { "React",         1.05f, false },
-                                    { "SolidJS",       1.05f, false },
-                                };
-                                static const char *const k_cells[8 * 6] = {
-                                    "Language / VM",  "Pure ISO C11 (0 VM)",  "Rust native",          "C++ / QML VM",         "JS/TS + Browser VM",   "JS/TS + Browser VM",
-                                    "Core Footprint", "64 KB freestanding",   "Multi-MB native",      "25+ MB runtime",       "45 KB + Chromium",     "7 KB + Chromium",
-                                    "Reactivity",     "Fine-grained signals", "Entity observers",     "MOC signals/slots",    "Virtual DOM diff",     "Fine-grained signals",
-                                    "Layout Engine",  "Owned Flex/Wrap/Grid", "Taffy Flex/Grid",      "QLayout / Quick",      "Browser CSS",          "Browser CSS",
-                                    "Typography/FX",  "OLED L* + 4x MSAA",    "Metal/Vulkan SDF",     "RHI / SceneGraph",     "Browser compositor",   "Browser compositor",
-                                    "Agent Safety",   "Built-in Lint+Audit",  "Manual tests",         "Manual QTest",         "External Playwright",  "External Playwright",
-                                    "A11y Gate",      "Built-in 756/756 AA+", "OS native bridges",    "Qt Accessibility",     "Manual ARIA/axe",      "Manual ARIA/axe",
-                                    "Authoring",      "100% Pure .c files",   "Rust builder chain",   "QML DSL + moc",        "JSX transpiler",       "JSX compiler",
-                                };
-                                IUI_TABLE(&(iui_table_t){
-                                    .cols       = k_cols,
-                                    .col_count  = 6u,
-                                    .cells      = k_cells,
-                                    .row_count  = 8u,
-                                    .a11y_label = "Framework comparison matrix",
-                                });
-                            }
+                        /* Full-width subtle telemetry footer strip (paint-only fixed_box -> 0 layout passes!) */
+                        IUI_BOX(&(iui_box_t){
+                            .layout = { .dir = IUI_DIR_COL,
+                                        .pad = iui_pad_xy_rem(0.85f, 0.50f), .w = iui_pct(100.0f) },
+                            .style  = { .bg_tok = IUI_TOK_SURFACE_ELEVATED, .border_tok = IUI_TOK_BORDER_SUBTLE,
+                                        .border_w = 1.0f, .radius_rem = 0.45f },
+                        }) {
+                            IUI_TEXT_BIND(app->home_proof_txt, &(iui_text_t){
+                                .role = IUI_TYPE_CODE, .fg_tok = IUI_TOK_FG_SECONDARY,
+                                .wrap = true, .fixed_box = true,
+                            });
                         }
                     }
 
-                    /* ── 5. OPTICAL & POST-FX SHOWCASE STRIP ── */
+                    /* ── 3. HONEST INTERACTIVE PEER COMPARISON (Clean 3-Column Table) ── */
+                    IUI_CARD(&(iui_card_t){
+                        .title    = "How Ignite UI Compares",
+                        .subtitle = "Pick a peer framework to compare language footprint, update model, platform reach, and where each tool is ahead today.",
+                        .elev     = IUI_ELEV_1,
+                        .gap      = iui_rem(0.85f),
+                    }) {
+                        IUI_SEGMENTED(&(iui_segmented_t){
+                            .labels = k_peer_opts, .count = 4u,
+                            .active = app->home_peer_idx,
+                            .a11y_label = "Compare Ignite UI against peer framework",
+                        });
+                        IUI_REACTIVE_SLOT(app->home_peer_idx, home_mount_peer_table, app);
+                    }
+
+                    /* ── 4. THREE CONCRETE CRAFT PILLARS ── */
                     IUI_GRID(&(iui_grid_t){
                         .cols = compact ? "1fr" : "repeat(auto-fit, minmax(18rem, 1fr))",
-                        .gap  = iui_rem(0.85f),
+                        .gap  = iui_rem(0.90f),
                     }) {
-                        /* Card A: Frosted Kawase Blur + Analytical erf Shadow */
                         IUI_CARD(&(iui_card_t){
-                            .title = "Linear-Light Post-FX",
-                            .badge = "4x MSAA",
+                            .title = "Frosted Glass & Shadows",
                             .elev  = IUI_ELEV_1,
                             .gap   = iui_rem(0.65f),
                         }) {
                             iui_node_t stg = IUI_NODE_NULL, gls = IUI_NODE_NULL;
                             IUI_BOX(&(iui_box_t){
-                                .layout = { .w = iui_pct(100.0f), .min_h = iui_rem(7.5f),
+                                .layout = { .w = iui_pct(100.0f), .min_h = iui_rem(7.2f),
                                             .pad = iui_pad_rem(0.75f), .align_x = IUI_CENTER, .align_y = IUI_CENTER },
                                 .style  = { .radius_rem = 0.65f },
                             }) {
@@ -389,19 +560,42 @@ static void home_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                                                 .backdrop_blur = 18.0f },
                                 }) {
                                     gls = iui_builder_parent(ctx);
-                                    IUI_TEXT("Dual Kawase Frosted Glass",
+                                    IUI_TEXT("Layered Surfaces",
                                              &(iui_text_t){ .role = IUI_TYPE_H3, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true });
-                                    IUI_TEXT("Single-quad erf shadow + OLED L* typography",
+                                    IUI_TEXT("Smooth shadows and backdrop blur over live content.",
                                              &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true });
                                 }
                             }
                             site_bind_glass_stage(ctx, stg, gls, 135.0f, true);
+                            IUI_TEXT(
+                                "Single-pass analytical drop shadows and multi-pass Kawase backdrop blur composite in linear light so frosted overlays stay crisp over live scrolling content.",
+                                &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true });
                         }
 
-                        /* Card B: Built-in Crisp 2D Vector Icon Library */
                         IUI_CARD(&(iui_card_t){
-                            .title = "2D Vector Icons",
-                            .badge = "32 Built-In",
+                            .title = "Crisp Text on OLED Displays",
+                            .elev  = IUI_ELEV_1,
+                            .gap   = iui_rem(0.65f),
+                        }) {
+                            IUI_BOX(&(iui_box_t){
+                                .layout = { .dir = IUI_DIR_COL, .pad = iui_pad_xy_rem(0.90f, 0.75f),
+                                            .gap = iui_rem(0.25f), .w = iui_pct(100.0f) },
+                                .style  = { .bg_tok = IUI_TOK_SURFACE_ELEVATED,
+                                            .border_tok = IUI_TOK_BORDER_SUBTLE,
+                                            .border_w = 1.0f, .radius_rem = 0.55f },
+                            }) {
+                                IUI_TEXT("The quick brown fox jumps over 0123456789.",
+                                         &(iui_text_t){ .role = IUI_TYPE_BODY, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true });
+                                IUI_TEXT("iui_set(ctx, state->opacity, 0.85f);",
+                                         &(iui_text_t){ .role = IUI_TYPE_CODE, .fg_tok = IUI_TOK_ACCENT_FG, .monospace = true, .wrap = true });
+                            }
+                            IUI_TEXT(
+                                "Pure grayscale rendering avoids the red and green fringes subpixel text leaves on modern OLED monitors, while matching stroke weight cleanly across dark and light themes.",
+                                &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true });
+                        }
+
+                        IUI_CARD(&(iui_card_t){
+                            .title = "Built-In Vector Icons",
                             .elev  = IUI_ELEV_1,
                             .gap   = iui_rem(0.65f),
                         }) {
@@ -427,37 +621,75 @@ static void home_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                                     }
                                 }
                             }
-                            IUI_TEXT("Ear-clipped Bezier fills + AA round-cap strokes tessellated in pure C11.",
-                                     &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true });
+                            IUI_TEXT(
+                                "32 resolution-independent icons drawn straight from C path commands — no icon font files or sprite sheets to bundle.",
+                                &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true });
                         }
+                    }
 
-                        /* Card C: 144Hz GPU Spring Micro-Interaction */
-                        IUI_CARD(&(iui_card_t){
-                            .title = "144Hz GPU Springs",
-                            .badge = "Affine Layer",
-                            .elev  = IUI_ELEV_1,
-                            .gap   = iui_rem(0.65f),
+                    /* ── 5. DEVELOPER & VERIFICATION CLI TOOLS ── */
+                    IUI_CARD(&(iui_card_t){
+                        .title    = "Command-Line Tools Built In",
+                        .subtitle = "Every scaffold, doc lookup, layout check, and live test runs as a small compiled C binary — no Python scripts or browser plugins required.",
+                        .elev     = IUI_ELEV_1,
+                        .gap      = iui_rem(0.85f),
+                    }) {
+                        IUI_GRID(&(iui_grid_t){
+                            .cols = (bp >= IUI_BP_LG) ? "repeat(2, minmax(16rem, 1fr))" : "1fr",
+                            .gap  = iui_rem(0.55f),
                         }) {
-                            IUI_BOX(&(iui_box_t){
-                                .layout = { .dir = IUI_DIR_ROW, .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER,
-                                            .pad = iui_pad_xy_rem(0.95f, 0.75f), .w = iui_pct(100.0f) },
-                                .style  = { .bg_tok = IUI_TOK_SURFACE_TINTED, .border_tok = IUI_TOK_BORDER_STRONG,
-                                            .border_w = 1.0f, .radius_rem = 0.60f, .elev = IUI_ELEV_2 },
-                            }) {
-                                app->home_spring_card = iui_builder_parent(ctx);
-                                IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.55f), .align_y = IUI_CENTER }) {
-                                    site_build_brand_emblem(ctx, 1.85f, false);
-                                    IUI_COL(&(iui_col_t){ .gap = iui_rem(0.10f) }) {
-                                        IUI_TEXT("Spring Transform", &(iui_text_t){ .role = IUI_TYPE_H3, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true });
-                                        IUI_TEXT("Paint-only GPU matrix", &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true });
-                                    }
+                            static const char *const k_cli_cmd[10] = {
+                                "ignite-ui-init hello my_app",
+                                "ignite-ui-doc show IUI_GRID",
+                                "ignite-ui-lint --json src/*.c",
+                                "ignite-ui-verify --bin ./app ...",
+                                "ignite-ui-audit --bin ./app --json",
+                                "ignite-ui-ctl run --bin ./app",
+                                "ignite-ui-doctor --check-drift",
+                                "ignite-ui-workbench --module mod.so",
+                                "ignite-ui-schema --compact",
+                                "ignite-ui-learn",
+                            };
+                            static const char *const k_cli_desc[10] = {
+                                "Create a starter hello, dashboard, or editor project",
+                                "Read offline API docs and craft guides in <2 ms",
+                                "Catch raw pixel constants, hard-coded colors, and OS leaks",
+                                "Test every screen across sizes, font scales, and themes",
+                                "Check layout, contrast, theme roundtrip, and frame stability",
+                                "Drive a running window over a Unix socket and diff PNGs",
+                                "Verify your compiler toolchain and catch doc/header drift",
+                                "Hot-reload UI modules (.so) as you save in your editor",
+                                "Export a JSON catalog of all 35 widgets and audit rules",
+                                "Turn failed audits into reusable lint guardrails (ingest / propose)",
+                            };
+                            for (uint32_t i = 0u; i < 10u; i++) {
+                                IUI_BOX(&(iui_box_t){
+                                    .layout = { .dir = IUI_DIR_COL,
+                                                .pad = compact ? iui_pad_xy_rem(0.45f, 0.50f) : iui_pad_xy_rem(0.75f, 0.55f),
+                                                .gap = iui_rem(0.22f), .w = iui_pct(100.0f) },
+                                    .style  = { .bg_tok = IUI_TOK_SURFACE_ELEVATED,
+                                                .border_tok = IUI_TOK_BORDER_SUBTLE,
+                                                .border_w = 1.0f, .radius_rem = 0.50f },
+                                }) {
+                                    IUI_TEXT(k_cli_cmd[i], &(iui_text_t){
+                                        .role = compact ? IUI_TYPE_SMALL : IUI_TYPE_CODE,
+                                        .fg_tok = IUI_TOK_ACCENT_FG,
+                                        .monospace = true, .selectable = true, .wrap = true,
+                                    });
+                                    IUI_TEXT(k_cli_desc[i], &(iui_text_t){
+                                        .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true,
+                                    });
                                 }
                             }
-                            IUI_BUTTON(&(iui_btn_t){
-                                .label = "Impulse Spring", .icon = IUI_ICON_SPARKLES,
-                                .variant = IUI_BTN_SURFACE, .on_click = home_on_boost, .ud = app,
-                            });
                         }
+
+                        site_build_code_card(ctx, app, "Quick Verification Loop",
+                            "# Scaffold, build, lint, test across viewports, and audit\n"
+                            "ignite-ui-init dashboard my_dash && make -C my_dash\n"
+                            "ignite-ui-lint --json my_dash/main.c\n"
+                            "ignite-ui-verify --bin ./my_dash/app --view default: \\\n"
+                            "  --viewports 310x620,450x540,760x620,1040x700,1280x760 --fonts 12,16,20 --themes dark,light\n"
+                            "ignite-ui-audit --bin ./my_dash/app --size 1280x760 --json");
                     }
                 }
             }

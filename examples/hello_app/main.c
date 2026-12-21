@@ -89,7 +89,7 @@ static void mount_hello(iui_ctx_t *ctx, iui_win_t win, void *ud) {
             .role   = IUI_A11Y_ROLE_REGION, .a11y_label = "Ignite UI Hello App",
         }) {
             IUI_CARD(&(iui_card_t){
-                .title = "Ignite UI v1.0", .badge = "Pure C11 DOD",
+                .title = "Ignite UI v0.1.0", .badge = "Pure C11",
                 .max_w = iui_rem(32.0f), .elev = IUI_ELEV_2, .backdrop_blur = 14.0f,
             }) {
                 IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.5f), .wrap = true, .align_y = IUI_CENTER }) {
@@ -118,7 +118,7 @@ static void mount_hello(iui_ctx_t *ctx, iui_win_t win, void *ud) {
 
 int main(int argc, char **argv) {
     iui_app_desc_t desc = {
-        .title     = "Ignite UI v1.0 — Hello App",
+        .title     = "Ignite UI v0.1.0 — Hello App",
         .app_id    = "ignite-ui-hello",
         .default_w = 560.0f,
         .default_h = 460.0f,

@@ -222,9 +222,10 @@ void iui_tokens_build(iui_tokens_t *tok, const iui_theme_t *th,
     tok->space_lg    = roundf(rem * 1.00f);
     tok->space_xl    = roundf(rem * 1.50f);
 
-    tok->rad_sm      = iui_clampf(roundf(rem * 0.375f), 4.0f, 8.0f);
-    tok->rad_md      = iui_clampf(roundf(rem * 0.55f),  6.0f, 12.0f);
-    tok->rad_lg      = iui_clampf(roundf(rem * 0.75f),  9.0f, 16.0f);
+    float rscale     = (th->corner_radius > 0.5f) ? (th->corner_radius / 8.0f) : 1.0f;
+    tok->rad_sm      = iui_clampf(roundf(rem * 0.375f * rscale), 1.0f, 16.0f);
+    tok->rad_md      = iui_clampf(roundf(rem * 0.55f  * rscale), 2.0f, 20.0f);
+    tok->rad_lg      = iui_clampf(roundf(rem * 0.75f  * rscale), 2.0f, 24.0f);
     tok->gutter_sb   = iui_clampf(roundf(rem * 0.85f), 12.0f, 18.0f);
 
     /* WCAG 2.5.8 target size floor >= 24px */
@@ -304,19 +305,35 @@ float iui_clamp_rem_px(const iui_tokens_t *tok, float min_px, float rem_val, flo
 /* ==================== Atomic Between-Frame Reactive Theme Engine ==================== */
 
 static void iui_theme_apply_now(iui_ctx_t *ctx, iui_theme_preset_t preset, float base_font_px,
-                                float zoom, bool layout_dirty) {
+                                float zoom, float corner_radius, bool layout_dirty) {
     iui_theme_t fresh;
     iui_theme_init_preset(&fresh, preset);
     if (ctx->theme_loader) ctx->theme_loader(&fresh, ctx->theme_loader_ud);
-    if (base_font_px > 0.0f) fresh.base_font_px = iui_clampf(base_font_px, 10.0f, 28.0f);
-    if (zoom > 0.0f)         fresh.zoom         = iui_clampf(zoom, 0.5f, 2.5f);
+    if (base_font_px > 0.0f)  fresh.base_font_px  = iui_clampf(base_font_px, 10.0f, 28.0f);
+    if (zoom > 0.0f)          fresh.zoom          = iui_clampf(zoom, 0.5f, 2.5f);
+    if (corner_radius > 0.0f) fresh.corner_radius = iui_clampf(corner_radius, 2.0f, 16.0f);
 
+    float old_rem = ctx->tokens.rem_px;
     ctx->theme_preset = preset;
     ctx->theme = fresh;
     iui_tokens_build(&ctx->tokens, &ctx->theme, NULL);
+    bool rem_changed = fabsf(ctx->tokens.rem_px - old_rem) > 1e-4f;
 
-    /* Mark all window roots dirty: paint-only for dark/light switch, layout+paint for font/zoom */
-    uint8_t mask = layout_dirty ? (uint8_t)(IUI_DIRTY_LAYOUT | IUI_DIRTY_PAINT) : (uint8_t)IUI_DIRTY_PAINT;
+    /* Whenever root rem_px actually changes, invalidate per-node measure & place caches across
+     * all live nodes so clean definite-size subtrees always re-solve at the new rem scale.
+     * Dark<->Light / preset / corner-radius toggles leave rem_px unchanged -> 0 layout passes! */
+    if (rem_changed) {
+        for (uint32_t i = 0u; i < ctx->nodes.count; i++) {
+            if (!ctx->nodes.alive[i]) continue;
+            ctx->nodes.layout_out[i].measure_valid = false;
+            ctx->nodes.layout_out[i].place_valid   = false;
+        }
+    }
+
+    /* Mark all window roots dirty: paint-only for dark/light/radius switch, layout+paint for font/zoom */
+    uint8_t mask = rem_changed
+                 ? (uint8_t)(IUI_DIRTY_LAYOUT | IUI_DIRTY_SUBTREE | IUI_DIRTY_PAINT)
+                 : (layout_dirty ? (uint8_t)(IUI_DIRTY_LAYOUT | IUI_DIRTY_PAINT) : (uint8_t)IUI_DIRTY_PAINT);
     for (uint32_t i = 0; i < ctx->wins.count; i++) {
         if (!ctx->wins.alive[i]) continue;
         iui_node_mark_dirty(ctx, ctx->wins.root[i], mask);
@@ -335,27 +352,29 @@ void iui_theme_init_ctx(iui_ctx_t *ctx) {
     ctx->pending_preset = IUI_PRESET_IGNITE_CARBON;
     iui_theme_init_preset(&ctx->theme, IUI_PRESET_IGNITE_CARBON);
     iui_tokens_build(&ctx->tokens, &ctx->theme, NULL);
-    ctx->pending_dark      = ctx->theme.is_dark;
-    ctx->pending_base_font = ctx->theme.base_font_px;
-    ctx->pending_zoom      = ctx->theme.zoom;
-    ctx->theme_ver_sig     = iui_sig_i32(ctx, 1);
-    ctx->theme_dark_sig    = iui_sig_bool(ctx, true);
+    ctx->pending_dark          = ctx->theme.is_dark;
+    ctx->pending_base_font     = ctx->theme.base_font_px;
+    ctx->pending_zoom          = ctx->theme.zoom;
+    ctx->pending_corner_radius = ctx->theme.corner_radius;
+    ctx->theme_ver_sig         = iui_sig_i32(ctx, 1);
+    ctx->theme_dark_sig        = iui_sig_bool(ctx, true);
 }
 
 static void iui_theme_schedule(iui_ctx_t *ctx, iui_theme_preset_t preset, float base_font,
-                               float zoom, bool layout_dirty) {
+                               float zoom, float corner_radius, bool layout_dirty) {
     if (!ctx) return;
     bool is_dark = (preset == IUI_PRESET_IGNITE_CARBON || preset == IUI_PRESET_STUDIO_INDIGO);
     if (ctx->in_frame) {
         /* Defer until frame boundary so mid-frame reads stay atomic */
         ctx->pending_theme_change = true;
         ctx->pending_theme_layout_dirty = ctx->pending_theme_layout_dirty || layout_dirty;
-        ctx->pending_preset    = preset;
-        ctx->pending_dark      = is_dark;
-        ctx->pending_base_font = base_font;
-        ctx->pending_zoom      = zoom;
+        ctx->pending_preset        = preset;
+        ctx->pending_dark          = is_dark;
+        ctx->pending_base_font     = base_font;
+        ctx->pending_zoom          = zoom;
+        ctx->pending_corner_radius = corner_radius;
     } else {
-        iui_theme_apply_now(ctx, preset, base_font, zoom, layout_dirty);
+        iui_theme_apply_now(ctx, preset, base_font, zoom, corner_radius, layout_dirty);
     }
 }
 
@@ -365,9 +384,10 @@ void iui_theme_commit_pending(iui_ctx_t *ctx) {
     iui_theme_preset_t pr = ctx->pending_preset;
     float bf = ctx->pending_base_font;
     float zm = ctx->pending_zoom;
+    float cr = ctx->pending_corner_radius;
     ctx->pending_theme_change       = false;
     ctx->pending_theme_layout_dirty = false;
-    iui_theme_apply_now(ctx, pr, bf, zm, ld);
+    iui_theme_apply_now(ctx, pr, bf, zm, cr, ld);
 }
 
 void iui_theme_toggle(iui_ctx_t *ctx) {
@@ -375,23 +395,26 @@ void iui_theme_toggle(iui_ctx_t *ctx) {
     bool cur_dark = ctx->pending_theme_change ? ctx->pending_dark : ctx->theme.is_dark;
     float bf      = ctx->pending_theme_change ? ctx->pending_base_font : ctx->theme.base_font_px;
     float zm      = ctx->pending_theme_change ? ctx->pending_zoom : ctx->theme.zoom;
+    float cr      = ctx->pending_theme_change ? ctx->pending_corner_radius : ctx->theme.corner_radius;
     iui_theme_preset_t next = cur_dark ? IUI_PRESET_ALABASTER_LIGHT : IUI_PRESET_IGNITE_CARBON;
-    iui_theme_schedule(ctx, next, bf, zm, false);
+    iui_theme_schedule(ctx, next, bf, zm, cr, false);
 }
 
 void iui_theme_set_dark(iui_ctx_t *ctx, bool is_dark) {
     if (!ctx) return;
     float bf = ctx->pending_theme_change ? ctx->pending_base_font : ctx->theme.base_font_px;
     float zm = ctx->pending_theme_change ? ctx->pending_zoom : ctx->theme.zoom;
+    float cr = ctx->pending_theme_change ? ctx->pending_corner_radius : ctx->theme.corner_radius;
     iui_theme_preset_t pr = is_dark ? IUI_PRESET_IGNITE_CARBON : IUI_PRESET_ALABASTER_LIGHT;
-    iui_theme_schedule(ctx, pr, bf, zm, false);
+    iui_theme_schedule(ctx, pr, bf, zm, cr, false);
 }
 
 void iui_theme_apply_preset(iui_ctx_t *ctx, iui_theme_preset_t preset) {
     if (!ctx) return;
     float bf = ctx->pending_theme_change ? ctx->pending_base_font : ctx->theme.base_font_px;
     float zm = ctx->pending_theme_change ? ctx->pending_zoom : ctx->theme.zoom;
-    iui_theme_schedule(ctx, preset, bf, zm, false);
+    float cr = ctx->pending_theme_change ? ctx->pending_corner_radius : ctx->theme.corner_radius;
+    iui_theme_schedule(ctx, preset, bf, zm, cr, false);
 }
 
 iui_theme_preset_t iui_theme_get_preset(const iui_ctx_t *ctx) {
@@ -403,14 +426,24 @@ void iui_theme_set_base_font(iui_ctx_t *ctx, float base_font_px) {
     if (!ctx) return;
     iui_theme_preset_t pr = ctx->pending_theme_change ? ctx->pending_preset : ctx->theme_preset;
     float zm  = ctx->pending_theme_change ? ctx->pending_zoom : ctx->theme.zoom;
-    iui_theme_schedule(ctx, pr, iui_clampf(base_font_px, 10.0f, 28.0f), zm, true);
+    float cr  = ctx->pending_theme_change ? ctx->pending_corner_radius : ctx->theme.corner_radius;
+    iui_theme_schedule(ctx, pr, iui_clampf(base_font_px, 10.0f, 28.0f), zm, cr, true);
 }
 
 void iui_theme_set_zoom(iui_ctx_t *ctx, float zoom) {
     if (!ctx) return;
     iui_theme_preset_t pr = ctx->pending_theme_change ? ctx->pending_preset : ctx->theme_preset;
     float bf  = ctx->pending_theme_change ? ctx->pending_base_font : ctx->theme.base_font_px;
-    iui_theme_schedule(ctx, pr, bf, iui_clampf(zoom, 0.5f, 2.5f), true);
+    float cr  = ctx->pending_theme_change ? ctx->pending_corner_radius : ctx->theme.corner_radius;
+    iui_theme_schedule(ctx, pr, bf, iui_clampf(zoom, 0.5f, 2.5f), cr, true);
+}
+
+void iui_theme_set_corner_radius(iui_ctx_t *ctx, float radius_px) {
+    if (!ctx) return;
+    iui_theme_preset_t pr = ctx->pending_theme_change ? ctx->pending_preset : ctx->theme_preset;
+    float bf  = ctx->pending_theme_change ? ctx->pending_base_font : ctx->theme.base_font_px;
+    float zm  = ctx->pending_theme_change ? ctx->pending_zoom : ctx->theme.zoom;
+    iui_theme_schedule(ctx, pr, bf, zm, iui_clampf(radius_px, 2.0f, 16.0f), false);
 }
 
 void iui_theme_set_loader(iui_ctx_t *ctx, iui_theme_loader_fn loader, void *ud) {
@@ -423,8 +456,9 @@ void iui_theme_reload(iui_ctx_t *ctx) {
     if (!ctx) return;
     iui_theme_preset_t pr = ctx->pending_theme_change ? ctx->pending_preset : ctx->theme_preset;
     float zm  = ctx->pending_theme_change ? ctx->pending_zoom : ctx->theme.zoom;
+    float cr  = ctx->pending_theme_change ? ctx->pending_corner_radius : ctx->theme.corner_radius;
     /* Pass base_font=0 so theme_loader's discovered system font size is honored */
-    iui_theme_schedule(ctx, pr, 0.0f, zm, true);
+    iui_theme_schedule(ctx, pr, 0.0f, zm, cr, true);
 }
 
 const iui_theme_t  *iui_ctx_theme(const iui_ctx_t *ctx)  { return ctx ? &ctx->theme : NULL; }

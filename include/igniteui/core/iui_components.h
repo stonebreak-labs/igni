@@ -224,6 +224,9 @@ typedef struct {
     iui_sig_t    version_sig; /* optional i32 signal to trigger redraw on in-place sample updates */
     iui_tone_t   tone;
     bool         area_fill;
+    bool         fixed_range; /* when true, clamp/scale samples against [range_min, range_max] */
+    float        range_min;
+    float        range_max;
     iui_len_t    w;
     iui_len_t    h;
     const char  *a11y_label;
@@ -353,9 +356,12 @@ bool                iui_context_menu_is_open(const iui_context_menu_t *menu);
 typedef struct iui_tooltip_mgr iui_tooltip_mgr_t;
 
 iui_tooltip_mgr_t *iui_tooltip_mgr_create(iui_ctx_t *ctx, iui_win_t win);
+void               iui_tooltip_mgr_set_delay_ms(iui_tooltip_mgr_t *mgr, uint64_t delay_ms);
 void               iui_tooltip_attach(iui_tooltip_mgr_t *mgr, iui_node_t target, const char *text);
 bool               iui_tooltip_is_visible(const iui_tooltip_mgr_t *mgr);
 const char        *iui_tooltip_active_text(const iui_tooltip_mgr_t *mgr);
+iui_rect_t         iui_tooltip_active_rect(const iui_tooltip_mgr_t *mgr);
+iui_node_t         iui_tooltip_active_target(const iui_tooltip_mgr_t *mgr);
 
 /* Toast Notification Manager */
 typedef struct iui_toast_mgr iui_toast_mgr_t;
@@ -372,6 +378,7 @@ iui_palette_t *iui_palette_create(iui_ctx_t *ctx, iui_win_t win);
 void           iui_palette_add_cmd(iui_palette_t *pal, uint32_t id, const char *category,
                                    const char *label, const char *shortcut,
                                    iui_palette_cmd_fn fn, void *ud);
+void           iui_palette_clear_cmds(iui_palette_t *pal);
 void           iui_palette_open(iui_palette_t *pal);
 void           iui_palette_close(iui_palette_t *pal);
 bool           iui_palette_is_open(const iui_palette_t *pal);
@@ -405,6 +412,7 @@ iui_inspector_t *iui_ctx_inspector(const iui_ctx_t *ctx);
 /* Lazy Per-Window Built-In Services (auto-created on first call, auto-disposed with window) */
 iui_toast_mgr_t    *iui_win_toasts(iui_ctx_t *ctx, iui_win_t win);
 iui_tooltip_mgr_t  *iui_win_tooltips(iui_ctx_t *ctx, iui_win_t win);
+iui_tooltip_mgr_t  *iui_win_tooltips_peek(const iui_ctx_t *ctx, iui_win_t win);
 iui_palette_t      *iui_win_palette(iui_ctx_t *ctx, iui_win_t win);
 iui_context_menu_t *iui_win_menu(iui_ctx_t *ctx, iui_win_t win);
 iui_hints_t        *iui_win_hints(iui_ctx_t *ctx, iui_win_t win);

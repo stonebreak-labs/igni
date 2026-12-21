@@ -2,9 +2,10 @@
 name: ignite-ui-testing
 description: >-
   Complete zero-Python pure-C11 agent testing & verification playbook for Ignite UI v0.1.0.
-  Covers ignite-ui-lint, ignite-ui-verify, ignite-ui-audit, ignite-ui-ctl (batch,
-  check-flicker, roundtrip-theme, assert-audit, assert-zero-layout, trace),
-  ignite-ui-learn, ignite-ui-workbench, headless Vulkan PNG checks, and Chromium WASM checks.
+  Covers ignite-ui-lint, ignite-ui-verify, ignite-ui-audit, Playwright-grade ignite-ui-ctl
+  (run, locators, hover-label, move-sweep, drag-label, wait, screenshot-node, screenshot-full,
+  assertions, batch, trace), ignite-ui-learn, live hot-reload ignite-ui-workbench collaboration,
+  headless Vulkan PNG checks, and Chromium WASM checks.
 ---
 
 # Ignite UI Testing Playbook (`v0.1.0`)
@@ -60,34 +61,80 @@ Boots any Ignite UI binary headlessly on a temporary `--ctl-sock` and runs:
 
 ---
 
-## 4. Playwright-Style Live Socket Driver & Pixel Diffs (`ignite-ui-ctl`)
+## 4. Playwright-Grade Live Driver & One-Command Runner (`ignite-ui-ctl`)
 
-Launch any app with `--headless --ctl-sock /tmp/app.sock --size 1280x760`, then drive real interactions:
+`ignite-ui-ctl` gives coding agents and humans **100% parity with real desktop interaction** — both headlessly in one command (`ignite-ui-ctl run`) and against any running Wayland window (`--sock /tmp/app.sock`).
+
+### 4.1 One-Command Headless Runner (`ignite-ui-ctl run`)
+Automatically spawns the app with `--headless --ctl-sock <tmp>`, waits until `ping` succeeds, runs every command/assertion in order, sends `quit`, and reaps the child with kernel-guaranteed `PR_SET_PDEATHSIG(SIGKILL)` cleanup (zero leaked sockets or zombie processes):
 
 ```bash
-# Single semantic commands
-./bin/ignite-ui-ctl --sock /tmp/app.sock state
-./bin/ignite-ui-ctl --sock /tmp/app.sock tree
-./bin/ignite-ui-ctl --sock /tmp/app.sock click-label "Increment"
-./bin/ignite-ui-ctl --sock /tmp/app.sock key Ctrl+K
-./bin/ignite-ui-ctl --sock /tmp/app.sock screenshot /tmp/after.png
-
-# High-level assertions & causal tracing
-./bin/ignite-ui-ctl --sock /tmp/app.sock assert-audit
-./bin/ignite-ui-ctl --sock /tmp/app.sock check-flicker 5
-./bin/ignite-ui-ctl --sock /tmp/app.sock roundtrip-theme
-./bin/ignite-ui-ctl --sock /tmp/app.sock assert-zero-layout theme toggle
-./bin/ignite-ui-ctl --sock /tmp/app.sock trace
-
-# Batch journey scripts (file or stdin '-')
-./bin/ignite-ui-ctl --sock /tmp/app.sock batch journey.ctl
-
-# Offline pixel-diff & filmstrip generation
-./bin/ignite-ui-ctl diff /tmp/a.png /tmp/b.png --max-pct 0.0001 --out /tmp/diff.png
-./bin/ignite-ui-ctl filmstrip /tmp/strip.png /tmp/f1.png /tmp/f2.png /tmp/f3.png
+./bin/ignite-ui-ctl run --bin ./bin/ignite-ui-site --size 1280x760 --cmd '
+  assert-audit;
+  assert-visible "Ignite UI";
+  assert-cursor "Themes" pointer;
+  wait 100;
+  assert-tooltip-hidden;
+  wait 400;
+  assert-tooltip-visible "palettes";
+  scroll-to-label "Corner Radius";
+  screenshot /tmp/before.png;
+  drag-label "Corner Radius" 0.2 0.85 12;
+  screenshot /tmp/after.png;
+  assert-pixel-changed /tmp/before.png /tmp/after.png --min-pct 0.05;
+  screenshot-node "Corner Radius" /tmp/slider_crop.png 16;
+  screenshot-full /tmp/home_full.png;
+  route "#/studio";
+  assert-audit
+'
 ```
 
-### Causal Signal/Layout Tracing (`--trace-json` & `ctl trace`)
+### 4.2 Complete Command Reference
+
+- **Semantic Discovery & Live Perception (Zero Flying Blind):**
+  - `locators [role|interactive|all]` — structured RFC 8259 JSON of all visible nodes (`id`, `role`, `label`, `text`, `rect`, `in_viewport`, `interactive`, `disabled`, `focused`, `hovered`, `checked`, `value`, `min`, `max`, `cursor`, `truncated`) plus top-level `tooltip`, `viewport`, and `layout_passes`.
+  - `tooltip` — active tooltip `{visible, text, rect, target_id}`.
+  - `focus` — focused node `{id, role, label, rect, keyboard_mode}`.
+  - `scroll-info` — all scrollable containers (`id`, `label`, `rect`, `scroll_x`, `scroll_y`, `max_x`, `max_y`).
+  - `clipboard` / `clipboard-set <text>` — inspect or populate the runtime clipboard buffer for Copy/Paste testing.
+  - `route [hash]` — read current route or navigate (`#/manifesto`, `#/studio`, `#/components/sliders`, etc.).
+  - `state`, `tree`, `audit`, `inspect`, `trace [on|off|clear]`.
+- **100% Human Input Parity:**
+  - Pointer & Hover: `hover <x> <y>`, `hover-label <label>`, `move-sweep <x0> <y0> <x1> <y1> <steps> <step_ms>` (interpolated trajectory reporting cursor & tooltip transitions).
+  - Clicks & Buttons: `click`, `rclick`, `mclick`, `dblclick`, `tripleclick`, `click-label`, `rclick-label`, `dblclick-label`, `tripleclick-label`, `mouse-down`, `mouse-up`.
+  - Drags: `drag <x0> <y0> <x1> <y1> [steps]`, `drag-label <label> <from_frac> <to_frac> [steps]` (returns `value_before`, `value_after`, `layout_passes_delta`), `drag-between <src_label> <dst_label> [steps]`.
+  - Scroll & Focus: `scroll <x> <y> <dx> <dy>`, `scroll-to-label <label>`, `scroll-label <label> <dx> <dy>`, `scroll-top`, `scroll-bottom`, `focus-label <label>`.
+  - Keyboard & Simulation Clock: `key <Ctrl+K|Ctrl+J|Ctrl+Shift+I|Ctrl+C|Ctrl+V|Ctrl+Z|Shift+Tab|...>`, `type <text>`, `ime-preedit <text>`, `wait <ms> [step_ms]` (alias `tick`, deterministically advances timers, 144Hz springs, tooltip hover delays, and smooth scroll).
+  - Viewport & Theme: `resize <w> <h>`, `font <px>`, `theme <dark|light|toggle|preset 0..3>`.
+- **Full-Page & Element Visual Capture (Zero Blind Spots Below the Fold):**
+  - `screenshot <out.png>` — full viewport PNG.
+  - `screenshot-node <label> <out.png> [pad_px]` — auto-scrolls `<label>` into view and writes a crisp cropped PNG around its bounds.
+  - `screenshot-page <out_prefix> [max_folds]` — scrolls top-to-bottom saving `<prefix>_fold0.png`, ... and restores scroll.
+  - `screenshot-full <out.png> [--keep-folds] [--max-folds N]` — captures every scroll fold and stitches the non-overlapping scrolled content into one seamless full-page PNG (zero duplicated sticky headers!).
+  - `diff <a.png> <b.png> [--min-pct F] [--max-pct F] [--out diff.png]` and `filmstrip <out.png> <f1.png> ...`.
+- **Playwright-Style Assertions (Standalone, `batch`, and `run`):**
+  - `assert-visible <label>` / `assert-not-visible <label>`
+  - `assert-cursor <label> <default|pointer|text|ew-resize|ns-resize|grab|grabbing|not-allowed>`
+  - `assert-tooltip-hidden` / `assert-tooltip-visible [substring]`
+  - `assert-pixel-changed <a.png> <b.png> [--min-pct 0.05]`
+  - `assert-audit`, `check-flicker [N]`, `roundtrip-theme`, `assert-zero-layout <cmd...>`.
+
+### 4.3 Hover-Sweep & Tooltip Delay Verification Recipe
+Always verify tooltips do not flash during pointer sweeps and only appear after the ~450 ms desktop hover delay:
+
+```bash
+./bin/ignite-ui-ctl run --bin ./bin/ignite-ui-site --size 1280x760 --cmd '
+  hover-label "Themes";
+  wait 100;
+  assert-tooltip-hidden;
+  wait 400;
+  assert-tooltip-visible "palettes";
+  move-sweep 1100 25 200 25 10 20;
+  assert-tooltip-hidden
+'
+```
+
+### 4.4 Causal Signal/Layout Tracing (`--trace-json` & `ctl trace`)
 Inspect exact `signal_write -> node_dirty -> layout_solve -> render_compile` causality with zero runtime overhead when disabled:
 ```bash
 ./bin/ignite-ui-hello --trace-json --size 800x600
@@ -95,7 +142,40 @@ Inspect exact `signal_write -> node_dirty -> layout_solve -> render_compile` cau
 
 ---
 
-## 5. Failure-to-Guardrail Ledger (`ignite-ui-learn`)
+## 5. Live Hot-Reload Human + Agent Collaboration Loop (`ignite-ui-workbench`)
+
+Humans and coding agents can share **one live hot-reloading Wayland window** (even for the entire Flagship Website via `build/flagship_site_mod.so`!):
+
+```bash
+# 1. Build a hot-reloadable .so module (demo or full Flagship Website)
+make build/demo_mod.so flagship-mod
+
+# 2. Launch the live window with --ctl-sock (or --live for /tmp/ignite-workbench.sock)
+./bin/ignite-ui-workbench \
+  --module build/flagship_site_mod.so \
+  --watch examples/flagship_site/site_view_home.h \
+  --build-cmd "make flagship-mod" \
+  --ctl-sock /tmp/ignite-live.sock --size 1440x900
+
+# 3. In parallel, agents (or scripts) inspect, drive, rebuild & hot-reload that live window!
+./bin/ignite-ui-ctl --sock /tmp/ignite-live.sock workbench-status
+./bin/ignite-ui-ctl --sock /tmp/ignite-live.sock route "#/studio"
+./bin/ignite-ui-ctl --sock /tmp/ignite-live.sock locators interactive
+./bin/ignite-ui-ctl --sock /tmp/ignite-live.sock reload        # Rebuilds & swaps .so in ~1 ms, keeping state/route!
+./bin/ignite-ui-ctl --sock /tmp/ignite-live.sock assert-audit
+./bin/ignite-ui-ctl --sock /tmp/ignite-live.sock screenshot-full /tmp/live_full.png
+```
+
+Headless workbench verification works identically with `ignite-ui-ctl run`:
+```bash
+./bin/ignite-ui-ctl run --bin ./bin/ignite-ui-workbench --size 1280x760 \
+  --cmd 'workbench-status; route "#/studio"; reload; workbench-status; assert-audit' \
+  -- --module build/flagship_site_mod.so
+```
+
+---
+
+## 6. Failure-to-Guardrail Ledger (`ignite-ui-learn`)
 
 Feed JSON failures from `ignite-ui-lint`, `ignite-ui-verify`, or `ignite-ui-audit` into a deduplicated JSONL ledger and generate concrete `SKILL.md` rule & regression test proposals:
 
@@ -106,21 +186,9 @@ Feed JSON failures from `ignite-ui-lint`, `ignite-ui-verify`, or `ignite-ui-audi
 
 ---
 
-## 6. Sub-Second Hot-Reload & Breakpoint Workbench (`ignite-ui-workbench`)
-
-Develop widgets interactively with Linux `inotify` auto-recompile, inline compiler-error banner, `XS`/`SM`/`MD`/`LG` breakpoint buttons, `1x`/`1.25x` DPI toggles, and `Ctrl+Shift+I` Element Inspector:
-
-```bash
-./bin/ignite-ui-workbench --module build/demo_mod.so \
-  --watch examples/workbench_demo/demo_mod.c \
-  --build-cmd "make build/demo_mod.so"
-```
-
----
-
 ## 7. Headless Vulkan, WASM Chromium & Drift Gates
 
 1. **Toolchain & zero-drift check:** `./bin/ignite-ui-doctor --check-drift --json`
 2. **Full C11 CI (`gcc`, `clang`, `musl-gcc -static`, `wasm32`, `ASan+UBSan+LSan`):** `make check`
 3. **Browser WASM verification:** Build `make wasm`, serve `site/`, and verify `0` console/JS/WGSL/GLSL errors across Chromium WebGPU and WebGL2 fallbacks.
-4. **Visual inspection:** Always inspect generated PNGs / filmstrips directly via image viewer or `read_file` before final sign-off.
+4. **Visual inspection:** Capture both viewport and full-page (`screenshot-full`) + cropped control (`screenshot-node`) PNGs and inspect them directly via `read_file` before final sign-off.

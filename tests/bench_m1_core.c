@@ -42,7 +42,7 @@ static void bm_vmount(iui_ctx_t *ctx, iui_node_t row, uint32_t idx, uint64_t key
 }
 
 int main(void) {
-    printf("=== Ignite UI v1.0 M1 Core Benchmark (100,000 Nodes & Fine-Grained Signals) ===\n");
+    printf("=== Ignite UI v0.1.0 Core Benchmark (100,000 Nodes & Fine-Grained Signals) ===\n");
 
     /* 1. Build 100,000-node balanced scene graph (100 sections x 1,000 leaves) */
     iui_ctx_t *ctx = iui_ctx_create();

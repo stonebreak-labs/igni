@@ -406,7 +406,6 @@ bool iui_node_is_tactile(const iui_ctx_t *ctx, uint32_t node_idx) {
         case IUI_A11Y_ROLE_CHECKBOX:
         case IUI_A11Y_ROLE_SWITCH:
         case IUI_A11Y_ROLE_RADIO:
-        case IUI_A11Y_ROLE_SLIDER:
             return true;
         default:
             return false;
@@ -647,6 +646,12 @@ static bool iui_node_can_scroll_dir(const iui_ctx_t *ctx, iui_node_t node, float
 
 void iui_input_pointer_move(iui_ctx_t *ctx, iui_win_t win, float x, float y, uint64_t time_ms) {
     if (!ctx) return;
+    if (ctx->keyboard_mode) {
+        ctx->keyboard_mode = false;
+        if (iui_node_is_alive(ctx, ctx->focus_node)) {
+            iui_node_mark_dirty(ctx, ctx->focus_node, IUI_DIRTY_PAINT);
+        }
+    }
 
     /* Active scrollbar thumb drag (0 layout passes!) */
     if (!iui_node_is_null(ctx->sb_drag_node)) {
@@ -776,7 +781,12 @@ void iui_input_pointer_move(iui_ctx_t *ctx, iui_win_t win, float x, float y, uin
 
 void iui_input_pointer_down(iui_ctx_t *ctx, iui_win_t win, float x, float y, uint8_t button, uint64_t time_ms) {
     if (!ctx) return;
-    ctx->keyboard_mode = false;
+    if (ctx->keyboard_mode) {
+        ctx->keyboard_mode = false;
+        if (iui_node_is_alive(ctx, ctx->focus_node)) {
+            iui_node_mark_dirty(ctx, ctx->focus_node, IUI_DIRTY_PAINT);
+        }
+    }
 
     iui_vec2_t local = { 0.0f, 0.0f };
     iui_node_t target = iui_hit_test(ctx, win, x, y, &local);
@@ -1326,6 +1336,10 @@ void iui_focus_set(iui_ctx_t *ctx, iui_node_t node) {
     if (iui_node_eq(ctx->focus_node, node)) return;
 
     iui_node_t prev = ctx->focus_node;
+    iui_node_t next = iui_node_is_alive(ctx, node) ? node : IUI_NODE_NULL;
+    /* Update focus_node BEFORE dispatching BLUR so blur listeners see iui_focus_get() != prev! */
+    ctx->focus_node = next;
+
     if (iui_node_is_alive(ctx, prev)) {
         iui_a11y_set_states(ctx, prev, IUI_A11Y_STATE_FOCUSED, false);
         iui_node_mark_dirty(ctx, prev, IUI_DIRTY_PAINT);
@@ -1336,20 +1350,19 @@ void iui_focus_set(iui_ctx_t *ctx, iui_node_t node) {
         iui_event_dispatch(ctx, &bl);
     }
 
-    ctx->focus_node = iui_node_is_alive(ctx, node) ? node : IUI_NODE_NULL;
-    if (!iui_node_is_null(ctx->focus_node)) {
+    if (iui_node_eq(ctx->focus_node, next) && !iui_node_is_null(next) && iui_node_is_alive(ctx, next)) {
         uint32_t idx = 0u;
-        iui_node_resolve(ctx, ctx->focus_node, &idx);
-        iui_a11y_set_states(ctx, ctx->focus_node, IUI_A11Y_STATE_FOCUSED, true);
-        iui_a11y_push_change(ctx, IUI_A11Y_CHG_FOCUS, ctx->focus_node,
-                             iui_node_parent(ctx, ctx->focus_node),
+        iui_node_resolve(ctx, next, &idx);
+        iui_a11y_set_states(ctx, next, IUI_A11Y_STATE_FOCUSED, true);
+        iui_a11y_push_change(ctx, IUI_A11Y_CHG_FOCUS, next,
+                             iui_node_parent(ctx, next),
                              ctx->nodes.a11y[idx].role, ctx->nodes.a11y[idx].states);
-        iui_node_mark_dirty(ctx, ctx->focus_node, IUI_DIRTY_PAINT);
+        iui_node_mark_dirty(ctx, next, IUI_DIRTY_PAINT);
 
         iui_ev_t fc;
         memset(&fc, 0, sizeof(fc));
         fc.type   = IUI_EV_FOCUS;
-        fc.target = ctx->focus_node;
+        fc.target = next;
         iui_event_dispatch(ctx, &fc);
     }
 }

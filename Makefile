@@ -85,7 +85,7 @@ WASM_CORE_CFLAGS := --target=wasm32 -std=c11 -Os -nostdlib -fno-builtin -ffreest
                     -Wall -Wextra -Werror -Wshadow -Wstrict-prototypes \
                     -Isrc/backends/wasm/wasm_libc -Iinclude -Iinclude/igniteui/core
 
-.PHONY: all core core-musl core-wasm tools examples wasm wasm-m2 wasm-m3 wasm-site \
+.PHONY: all core core-musl core-wasm tools examples flagship-mod wasm wasm-m2 wasm-m3 wasm-site \
         test-m1 bench-m1 check-m1 m2 test-m2 test-m3 test-m3-unit test-m3-journeys \
         test-m4 test-m10 pkgconfig install check clean clean-core
 
@@ -293,7 +293,7 @@ $(TOOL_SCHEMA_BIN): tools/ignite_ui_schema.c | $(BIN_DIR)
 	$(CC) $(STRICT_C11) $(OPT) $< -o $@
 
 $(TOOL_CTL_BIN): tools/ignite_ui_ctl.c | $(BIN_DIR)
-	$(CC) $(STRICT_C11) $(OPT) $(PNG_CFLAGS) $< -o $@ $(PNG_LIBS)
+	$(CC) $(STRICT_C11) $(OPT) $(PNG_CFLAGS) $< -o $@ $(PNG_LIBS) -lm
 
 $(TOOL_DOC_BIN): tools/ignite_ui_doc.c examples/flagship_site/site_docs_data.h examples/flagship_site/site_components_data.h $(CORE_HEADERS) | $(BIN_DIR)
 	$(CC) $(STRICT_C11) $(OPT) -Iinclude -Iinclude/igniteui/core $< -o $@
@@ -317,7 +317,10 @@ $(TOOL_WORKBENCH_BIN): tools/ignite_ui_workbench.c $(CORE_LIB) $(NATIVE_LIB) $(C
 
 # ── M2 & M3: Native Examples & Hot-Reload Workbench Module ────────────────────
 HELLO_APP_BIN   := $(BIN_DIR)/ignite-ui-hello
+SYSMON_APP_BIN  := $(BIN_DIR)/ignite-ui-sysmon
+NOTES_APP_BIN   := $(BIN_DIR)/ignite-ui-notes
 DEMO_MOD_SO     := $(BUILD_DIR)/demo_mod.so
+FLAGSHIP_MOD_SO := $(BUILD_DIR)/flagship_site_mod.so
 M2_SHOWCASE_BIN := $(BIN_DIR)/ignite-m2-showcase
 M3_SHOWCASE_BIN := $(BIN_DIR)/ignite-m3-showcase
 SITE_APP_BIN    := $(BIN_DIR)/ignite-ui-site
@@ -342,13 +345,24 @@ SITE_SRCS := \
 	examples/flagship_site/site_view_studio.h \
 	examples/flagship_site/site_scene.h
 
-examples: $(HELLO_APP_BIN) $(DEMO_MOD_SO) $(M2_SHOWCASE_BIN) $(M3_SHOWCASE_BIN) $(SITE_APP_BIN)
+examples: $(HELLO_APP_BIN) $(SYSMON_APP_BIN) $(NOTES_APP_BIN) $(DEMO_MOD_SO) $(FLAGSHIP_MOD_SO) $(M2_SHOWCASE_BIN) $(M3_SHOWCASE_BIN) $(SITE_APP_BIN)
+
+flagship-mod: $(FLAGSHIP_MOD_SO)
 
 $(HELLO_APP_BIN): examples/hello_app/main.c $(CORE_LIB) $(NATIVE_LIB) | $(BIN_DIR)
 	$(CC) $(NATIVE_CFLAGS) $< $(NATIVE_LIB) $(CORE_LIB) -o $@ $(WL_LIBS)
 
+$(SYSMON_APP_BIN): examples/sysmon/main.c $(CORE_LIB) $(NATIVE_LIB) | $(BIN_DIR)
+	$(CC) $(NATIVE_CFLAGS) $< $(NATIVE_LIB) $(CORE_LIB) -o $@ $(WL_LIBS)
+
+$(NOTES_APP_BIN): examples/notes/main.c $(CORE_LIB) $(NATIVE_LIB) | $(BIN_DIR)
+	$(CC) $(NATIVE_CFLAGS) $< $(NATIVE_LIB) $(CORE_LIB) -o $@ $(WL_LIBS)
+
 $(DEMO_MOD_SO): examples/workbench_demo/demo_mod.c $(CORE_HEADERS) | $(BUILD_DIR)
 	$(CC) $(STRICT_C11) $(OPT) -fPIC -shared -Iinclude -Iinclude/igniteui/core $< -o $@
+
+$(FLAGSHIP_MOD_SO): examples/flagship_site/flagship_mod.c $(SITE_SRCS) $(CORE_HEADERS) | $(BUILD_DIR)
+	$(CC) $(STRICT_C11) $(OPT) -fPIC -shared -Iinclude -Iinclude/igniteui/core $< -o $@ -lm
 
 $(M2_SHOWCASE_BIN): examples/m2_showcase.c examples/m2_showcase_scene.h $(CORE_LIB) $(NATIVE_LIB) | $(BIN_DIR)
 	$(CC) $(NATIVE_CFLAGS) examples/m2_showcase.c $(NATIVE_LIB) $(CORE_LIB) -o $@ $(WL_LIBS)

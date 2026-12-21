@@ -137,10 +137,15 @@ void iui_audit_report_free(iui_audit_report_t *rep);
 bool iui_audit_window(const iui_ctx_t *ctx, iui_win_t win, iui_audit_report_t *rep);
 const char *iui_audit_code_name(iui_audit_code_t code);
 
-/* Pure-C11 JSON serializers (--audit-json & --dump-tree) */
+/* Pure-C11 JSON serializers (--audit-json, --dump-tree, locators & scroll-info) */
 bool       iui_audit_write_json(const iui_audit_report_t *rep, iui_str_buf_t *out);
 bool       iui_a11y_dump_json(const iui_ctx_t *ctx, iui_win_t win, iui_str_buf_t *out);
+bool       iui_a11y_dump_locators_json(const iui_ctx_t *ctx, iui_win_t win,
+                                       const char *role_filter, uint64_t layout_passes,
+                                       iui_str_buf_t *out);
+bool       iui_a11y_dump_scroll_info_json(const iui_ctx_t *ctx, iui_win_t win, iui_str_buf_t *out);
 iui_node_t iui_a11y_find_by_label(const iui_ctx_t *ctx, iui_win_t win, const char *label_substr);
+iui_node_t iui_a11y_find_by_label_exact(const iui_ctx_t *ctx, iui_win_t win, const char *exact_label);
 
 #ifdef __cplusplus
 }

@@ -276,8 +276,8 @@ static bool iui_audit_node_flow_visible(const iui_nodes_soa_t *n, uint32_t idx) 
 }
 
 static void iui_audit_walk(const iui_ctx_t *ctx, uint32_t idx, uint32_t pidx,
-                           float win_w, iui_rgba_t eff_bg,
-                           bool inside_scroll_x, bool inside_scroll_y,
+                           float win_w, float clip_r_x, iui_rgba_t eff_bg,
+                           bool inside_scroll_x, bool can_scroll_x, bool inside_scroll_y,
                            bool inside_transform, iui_audit_report_t *rep) {
     const iui_nodes_soa_t *n = &ctx->nodes;
     if (!n->alive[idx] || n->layout_in[idx].display == IUI_DISPLAY_NONE) return;
@@ -386,10 +386,25 @@ static void iui_audit_walk(const iui_ctx_t *ctx, uint32_t idx, uint32_t pidx,
                         snprintf(msg, sizeof(msg), "Text '%s' width %.1fpx > box %.1fpx",
                                  tag, (double)ts.x, (double)box_w);
                         iui_audit_push(rep, IUI_AUDIT_TEXT_OVERFLOW, h, ts.x, box_w, msg);
+                    } else if (!can_scroll_x && cn->overflow != IUI_TEXT_ELLIPSIS &&
+                               (lo->rect.x + pl + ts.x) > clip_r_x + 2.5f) {
+                        float avail_clip = clip_r_x > (lo->rect.x + pl) ? (clip_r_x - (lo->rect.x + pl)) : 0.0f;
+                        snprintf(msg, sizeof(msg), "Text '%s' clipped horizontally (%.1fpx > clip %.1fpx without scroll_x)",
+                                 tag, (double)ts.x, (double)avail_clip);
+                        iui_audit_push(rep, IUI_AUDIT_TEXT_OVERFLOW, h, ts.x, avail_clip, msg);
                     } else if (!inside_scroll_y && ts.y > box_h + 2.5f) {
                         snprintf(msg, sizeof(msg), "Text '%s' height %.1fpx > box %.1fpx",
                                  tag, (double)ts.y, (double)box_h);
                         iui_audit_push(rep, IUI_AUDIT_TEXT_OVERFLOW, h, ts.y, box_h, msg);
+                    }
+                } else if (!can_scroll_x && cn->overflow != IUI_TEXT_ELLIPSIS) {
+                    /* Even inside a scroll_x node, flag if content_w failed to exceed rect.w so horizontal scroll is dead */
+                    iui_vec2_t ts = iui_layout_measure_text_node(ctx, idx, 1e6f);
+                    if ((lo->rect.x + pl + ts.x) > clip_r_x + 2.5f) {
+                        float avail_clip = clip_r_x > (lo->rect.x + pl) ? (clip_r_x - (lo->rect.x + pl)) : 0.0f;
+                        snprintf(msg, sizeof(msg), "Text '%s' clipped horizontally (%.1fpx > clip %.1fpx, scroll_x inactive)",
+                                 tag, (double)ts.x, (double)avail_clip);
+                        iui_audit_push(rep, IUI_AUDIT_TEXT_OVERFLOW, h, ts.x, avail_clip, msg);
                     }
                 }
             } else {
@@ -464,9 +479,17 @@ static void iui_audit_walk(const iui_ctx_t *ctx, uint32_t idx, uint32_t pidx,
     }
 
     bool next_scroll_x = inside_scroll_x || li->scroll_x;
+    bool self_can_sx   = li->scroll_x && (lo->content_w > lo->rect.w + 1.0f);
+    bool next_can_sx   = can_scroll_x || self_can_sx;
     bool next_scroll_y = inside_scroll_y || li->scroll_y;
+    float next_clip_r_x = clip_r_x;
+    if ((li->clip_overflow || li->scroll_x || li->scroll_y) && lo->rect.w > 0.5f) {
+        float cr = lo->rect.x + lo->rect.w;
+        if (cr < next_clip_r_x) next_clip_r_x = cr;
+    }
     for (uint32_t c = n->first_child[idx]; c != IUI_INVALID_IDX; c = n->next_sib[c]) {
-        iui_audit_walk(ctx, c, idx, win_w, cur_bg, next_scroll_x, next_scroll_y, has_xf, rep);
+        iui_audit_walk(ctx, c, idx, win_w, next_clip_r_x, cur_bg,
+                       next_scroll_x, next_can_sx, next_scroll_y, has_xf, rep);
     }
 }
 
@@ -480,7 +503,8 @@ bool iui_audit_window(const iui_ctx_t *ctx, iui_win_t win, iui_audit_report_t *r
 
     iui_rgba_t base_bg = ctx->tokens.surface_base;
     base_bg.a = 1.0f;
-    iui_audit_walk(ctx, ridx, IUI_INVALID_IDX, ctx->wins.w[widx], base_bg, false, false, false, rep);
+    iui_audit_walk(ctx, ridx, IUI_INVALID_IDX, ctx->wins.w[widx], ctx->wins.w[widx],
+                   base_bg, false, false, false, false, rep);
     return rep->count == 0u;
 }
 
@@ -504,14 +528,23 @@ const char *iui_audit_code_name(iui_audit_code_t code) {
 
 static void iui_json_append_escaped(iui_str_buf_t *out, const char *s) {
     iui_str_buf_append_cstr(out, "\"");
-    for (const char *p = s ? s : ""; *p; p++) {
+    for (const unsigned char *p = (const unsigned char *)(s ? s : ""); *p; p++) {
         if (*p == '"' || *p == '\\') {
-            char esc[2] = { '\\', *p };
+            char esc[2] = { '\\', (char)*p };
             iui_str_buf_append(out, esc, 2u);
         } else if (*p == '\n') {
             iui_str_buf_append_cstr(out, "\\n");
+        } else if (*p == '\r') {
+            iui_str_buf_append_cstr(out, "\\r");
+        } else if (*p == '\t') {
+            iui_str_buf_append_cstr(out, "\\t");
+        } else if (*p < 0x20u) {
+            char ubuf[8];
+            snprintf(ubuf, sizeof(ubuf), "\\u%04x", (unsigned)*p);
+            iui_str_buf_append_cstr(out, ubuf);
         } else {
-            iui_str_buf_append(out, p, 1u);
+            char ch = (char)*p;
+            iui_str_buf_append(out, &ch, 1u);
         }
     }
     iui_str_buf_append_cstr(out, "\"");
@@ -572,29 +605,65 @@ bool iui_a11y_dump_json(const iui_ctx_t *ctx, iui_win_t win, iui_str_buf_t *out)
     return true;
 }
 
-static bool iui_a11y_find_rec(const iui_ctx_t *ctx, uint32_t idx, const char *needle,
-                              bool exact, iui_node_t *out) {
+static bool iui_str_match_ci(const char *hay, const char *needle) {
+    if (!hay || !needle || !needle[0]) return false;
+    size_t nlen = strlen(needle);
+    for (const char *h = hay; *h; h++) {
+        size_t i = 0u;
+        while (i < nlen && h[i]) {
+            unsigned char ca = (unsigned char)h[i];
+            unsigned char cb = (unsigned char)needle[i];
+            if (ca >= 'A' && ca <= 'Z') ca = (unsigned char)(ca - 'A' + 'a');
+            if (cb >= 'A' && cb <= 'Z') cb = (unsigned char)(cb - 'A' + 'a');
+            if (ca != cb) break;
+            i++;
+        }
+        if (i == nlen) return true;
+    }
+    return false;
+}
+
+static bool iui_node_is_interactive_any(const iui_ctx_t *ctx, uint32_t idx) {
+    const iui_node_a11y_t *a = &ctx->nodes.a11y[idx];
+    return iui_role_is_interactive(a->role) ||
+           ((a->states & IUI_A11Y_STATE_FOCUSABLE) != 0u) ||
+           (ctx->nodes.ev_head[idx] != IUI_INVALID_IDX);
+}
+
+static bool iui_node_matches_needle(const iui_ctx_t *ctx, uint32_t idx,
+                                    const char *needle, int mode) {
+    const char *lbl = ctx->nodes.a11y[idx].label;
+    const char *txt = ctx->nodes.content[idx].text;
+    if (mode == 0) {
+        if (lbl && lbl[0] && strcmp(lbl, needle) == 0) return true;
+        if (txt && txt[0] && strcmp(txt, needle) == 0) return true;
+        return false;
+    }
+    if (mode == 1) {
+        if (lbl && lbl[0] && strstr(lbl, needle) != NULL) return true;
+        if (txt && txt[0] && strstr(txt, needle) != NULL) return true;
+        return false;
+    }
+    if (lbl && lbl[0] && iui_str_match_ci(lbl, needle)) return true;
+    if (txt && txt[0] && iui_str_match_ci(txt, needle)) return true;
+    return false;
+}
+
+static bool iui_a11y_find_pass(const iui_ctx_t *ctx, uint32_t idx, const char *needle,
+                               int mode, bool interactive_only, iui_node_t *out) {
     const iui_nodes_soa_t *n = &ctx->nodes;
     if (!n->alive[idx] || n->layout_in[idx].display == IUI_DISPLAY_NONE) return false;
     if (n->a11y[idx].states & IUI_A11Y_STATE_HIDDEN) return false;
-    const iui_node_a11y_t *a = &n->a11y[idx];
-    const char *lbl = a->label ? a->label : (n->content[idx].text ? n->content[idx].text : NULL);
-    bool match = false;
-    if (lbl && lbl[0]) {
-        match = exact ? (strcmp(lbl, needle) == 0) : (strstr(lbl, needle) != NULL);
-    }
-    if (match && n->layout_out[idx].rect.w > 0.5f && n->layout_out[idx].rect.h > 0.5f) {
-        if (iui_role_is_interactive(a->role) || (a->states & IUI_A11Y_STATE_FOCUSABLE) ||
-            n->ev_head[idx] != IUI_INVALID_IDX) {
-            *out = iui_node_from_idx(ctx, idx);
-            return true;
-        }
-    }
+
+    bool sized = (n->layout_out[idx].rect.w > 0.5f && n->layout_out[idx].rect.h > 0.5f);
+    bool match = sized && iui_node_matches_needle(ctx, idx, needle, mode);
+    bool inter = iui_node_is_interactive_any(ctx, idx);
+
     /* Visit children in reverse z/DOM order so top overlays (menus, modals, popovers) win! */
     for (uint32_t c = n->last_child[idx]; c != IUI_INVALID_IDX; c = n->prev_sib[c]) {
-        if (iui_a11y_find_rec(ctx, c, needle, exact, out)) return true;
+        if (iui_a11y_find_pass(ctx, c, needle, mode, interactive_only, out)) return true;
     }
-    if (match && n->layout_out[idx].rect.w > 0.5f && n->layout_out[idx].rect.h > 0.5f) {
+    if (match && (!interactive_only || inter)) {
         *out = iui_node_from_idx(ctx, idx);
         return true;
     }
@@ -607,7 +676,228 @@ iui_node_t iui_a11y_find_by_label(const iui_ctx_t *ctx, iui_win_t win, const cha
     if (!iui_win_resolve(ctx, win, &widx)) return IUI_NODE_NULL;
     if (!iui_node_resolve(ctx, ctx->wins.root[widx], &ridx)) return IUI_NODE_NULL;
     iui_node_t found = IUI_NODE_NULL;
-    if (iui_a11y_find_rec(ctx, ridx, label_substr, true, &found)) return found;
-    if (iui_a11y_find_rec(ctx, ridx, label_substr, false, &found)) return found;
+    /* Priority: exact interactive -> exact any -> substr interactive -> substr any -> ci interactive -> ci any */
+    for (int mode = 0; mode < 3; mode++) {
+        if (iui_a11y_find_pass(ctx, ridx, label_substr, mode, true, &found)) return found;
+        if (iui_a11y_find_pass(ctx, ridx, label_substr, mode, false, &found)) return found;
+    }
     return IUI_NODE_NULL;
+}
+
+iui_node_t iui_a11y_find_by_label_exact(const iui_ctx_t *ctx, iui_win_t win, const char *exact_label) {
+    if (!ctx || !exact_label || !exact_label[0]) return IUI_NODE_NULL;
+    uint32_t widx = 0u, ridx = 0u;
+    if (!iui_win_resolve(ctx, win, &widx)) return IUI_NODE_NULL;
+    if (!iui_node_resolve(ctx, ctx->wins.root[widx], &ridx)) return IUI_NODE_NULL;
+    iui_node_t found = IUI_NODE_NULL;
+    /* Exact match only: interactive first, then any visible node */
+    if (iui_a11y_find_pass(ctx, ridx, exact_label, 0, true, &found)) return found;
+    if (iui_a11y_find_pass(ctx, ridx, exact_label, 0, false, &found)) return found;
+    return IUI_NODE_NULL;
+}
+
+static bool iui_node_is_hovered_in_chain(const iui_ctx_t *ctx, iui_node_t node) {
+    for (uint32_t i = 0u; i < ctx->hover_chain_len; i++) {
+        if (iui_node_eq(ctx->hover_chain[i], node)) return true;
+    }
+    return false;
+}
+
+static void iui_collect_subtree_text(const iui_ctx_t *ctx, uint32_t idx, iui_str_buf_t *out) {
+    const iui_nodes_soa_t *n = &ctx->nodes;
+    if (!n->alive[idx] || n->layout_in[idx].display == IUI_DISPLAY_NONE) return;
+    if (n->a11y[idx].states & IUI_A11Y_STATE_HIDDEN) return;
+    if (n->content[idx].text && n->content[idx].text_len > 0u) {
+        if (out->len > 0u) iui_str_buf_append_cstr(out, " ");
+        iui_str_buf_append(out, n->content[idx].text, n->content[idx].text_len);
+        return;
+    }
+    for (uint32_t c = n->first_child[idx]; c != IUI_INVALID_IDX; c = n->next_sib[c]) {
+        if (out->len >= 120u) break;
+        iui_collect_subtree_text(ctx, c, out);
+    }
+}
+
+static void iui_locators_walk(const iui_ctx_t *ctx, uint32_t idx, float win_w, float win_h,
+                              const char *role_filter, uint32_t *count, iui_str_buf_t *out) {
+    const iui_nodes_soa_t *n = &ctx->nodes;
+    if (!n->alive[idx] || n->layout_in[idx].display == IUI_DISPLAY_NONE) return;
+    if (n->a11y[idx].states & IUI_A11Y_STATE_HIDDEN) return;
+    if (n->style[idx].opacity <= 0.01f) return;
+
+    const iui_node_a11y_t *a = &n->a11y[idx];
+    const iui_layout_out_t *lo = &n->layout_out[idx];
+    iui_node_t h = iui_node_from_idx(ctx, idx);
+    const char *rname = iui_a11y_role_name(a->role);
+    bool inter = iui_role_is_interactive(a->role) || ((a->states & IUI_A11Y_STATE_FOCUSABLE) != 0u);
+    const char *lbl = a->label ? a->label : "";
+    const char *own_txt = n->content[idx].text ? n->content[idx].text : "";
+
+    bool include = false;
+    if (lo->rect.w > 0.5f && lo->rect.h > 0.5f) {
+        if (role_filter && role_filter[0]) {
+            if (strcmp(role_filter, "interactive") == 0) {
+                include = inter;
+            } else if (strcmp(role_filter, "all") == 0) {
+                include = true;
+            } else {
+                include = (strcmp(rname, role_filter) == 0);
+            }
+        } else {
+            include = inter || lbl[0] != '\0' || own_txt[0] != '\0' ||
+                      (a->role != IUI_A11Y_ROLE_NONE && a->role != IUI_A11Y_ROLE_GROUP);
+        }
+    }
+
+    if (include) {
+        iui_rect_t vp = { 0.0f, 0.0f, win_w, win_h };
+        iui_rect_t vis = iui_rect_intersect(iui_rect_intersect(lo->rect, lo->clip_rect), vp);
+        bool in_vp = (vis.w > 0.5f && vis.h > 0.5f);
+        bool disabled = (a->states & IUI_A11Y_STATE_DISABLED) != 0u;
+        bool focused  = iui_node_eq(ctx->focus_node, h) || ((a->states & IUI_A11Y_STATE_FOCUSED) != 0u);
+        bool hovered  = iui_node_is_hovered_in_chain(ctx, h);
+        bool checked  = (a->states & (IUI_A11Y_STATE_CHECKED | IUI_A11Y_STATE_SELECTED)) != 0u;
+        bool trunc    = iui_text_node_is_truncated(ctx, idx);
+        const char *cname = iui_cursor_name(iui_node_effective_cursor(ctx, h));
+
+        iui_str_buf_t txt_buf;
+        iui_str_buf_init(&txt_buf, ctx->alloc);
+        if (own_txt[0]) {
+            iui_str_buf_set_cstr(&txt_buf, own_txt);
+        } else if (inter) {
+            iui_collect_subtree_text(ctx, idx, &txt_buf);
+        }
+        const char *eff_label = lbl[0] ? lbl : iui_str_buf_cstr(&txt_buf);
+
+        if (*count > 0u) iui_str_buf_append_cstr(out, ",");
+        (*count)++;
+
+        char head[192];
+        snprintf(head, sizeof(head), "{\"id\":%u,\"role\":\"%s\",\"label\":", h.raw, rname);
+        iui_str_buf_append_cstr(out, head);
+        iui_json_append_escaped(out, eff_label);
+        iui_str_buf_append_cstr(out, ",\"text\":");
+        iui_json_append_escaped(out, iui_str_buf_cstr(&txt_buf));
+
+        char tail[320];
+        snprintf(tail, sizeof(tail),
+                 ",\"rect\":[%.1f,%.1f,%.1f,%.1f],\"in_viewport\":%s,\"interactive\":%s,"
+                 "\"disabled\":%s,\"focused\":%s,\"hovered\":%s,\"checked\":%s,"
+                 "\"value\":%.4f,\"min\":%.4f,\"max\":%.4f,\"cursor\":\"%s\",\"truncated\":%s}",
+                 (double)lo->rect.x, (double)lo->rect.y, (double)lo->rect.w, (double)lo->rect.h,
+                 in_vp ? "true" : "false",
+                 inter ? "true" : "false",
+                 disabled ? "true" : "false",
+                 focused ? "true" : "false",
+                 hovered ? "true" : "false",
+                 checked ? "true" : "false",
+                 (double)a->value_num, (double)a->value_min, (double)a->value_max,
+                 cname, trunc ? "true" : "false");
+        iui_str_buf_append_cstr(out, tail);
+        iui_str_buf_free(&txt_buf);
+    }
+
+    for (uint32_t c = n->first_child[idx]; c != IUI_INVALID_IDX; c = n->next_sib[c]) {
+        iui_locators_walk(ctx, c, win_w, win_h, role_filter, count, out);
+    }
+}
+
+bool iui_a11y_dump_locators_json(const iui_ctx_t *ctx, iui_win_t win,
+                                 const char *role_filter, uint64_t layout_passes,
+                                 iui_str_buf_t *out) {
+    if (!ctx || !out) return false;
+    uint32_t widx = 0u, ridx = 0u;
+    if (!iui_win_resolve(ctx, win, &widx)) return false;
+    if (!iui_node_resolve(ctx, ctx->wins.root[widx], &ridx)) return false;
+
+    float win_w = ctx->wins.w[widx];
+    float win_h = ctx->wins.h[widx];
+
+    const iui_tooltip_mgr_t *tmgr = iui_win_tooltips_peek(ctx, win);
+    bool tip_vis = tmgr ? iui_tooltip_is_visible(tmgr) : false;
+    const char *tip_txt = tip_vis ? iui_tooltip_active_text(tmgr) : "";
+    iui_rect_t tip_r = tip_vis ? iui_tooltip_active_rect(tmgr) : (iui_rect_t){ 0.0f, 0.0f, 0.0f, 0.0f };
+    iui_node_t tip_tgt = tip_vis ? iui_tooltip_active_target(tmgr) : IUI_NODE_NULL;
+
+    iui_str_buf_t arr;
+    iui_str_buf_init(&arr, ctx->alloc);
+    uint32_t count = 0u;
+    iui_locators_walk(ctx, ridx, win_w, win_h, role_filter, &count, &arr);
+
+    iui_str_buf_clear(out);
+    char pre[256];
+    snprintf(pre, sizeof(pre),
+             "{\"ok\":true,\"viewport\":[%.1f,%.1f],\"layout_passes\":%llu,"
+             "\"tooltip\":{\"visible\":%s,\"text\":",
+             (double)win_w, (double)win_h, (unsigned long long)layout_passes,
+             tip_vis ? "true" : "false");
+    iui_str_buf_append_cstr(out, pre);
+    iui_json_append_escaped(out, tip_txt);
+
+    char mid[192];
+    snprintf(mid, sizeof(mid),
+             ",\"rect\":[%.1f,%.1f,%.1f,%.1f],\"target_id\":%u},\"count\":%u,\"locators\":[",
+             (double)tip_r.x, (double)tip_r.y, (double)tip_r.w, (double)tip_r.h,
+             tip_tgt.raw, count);
+    iui_str_buf_append_cstr(out, mid);
+    if (arr.len > 0u) iui_str_buf_append(out, arr.data, arr.len);
+    iui_str_buf_append_cstr(out, "]}");
+    iui_str_buf_free(&arr);
+    return true;
+}
+
+static void iui_scroll_info_walk(const iui_ctx_t *ctx, uint32_t idx, uint32_t *count, iui_str_buf_t *out) {
+    const iui_nodes_soa_t *n = &ctx->nodes;
+    if (!n->alive[idx] || n->layout_in[idx].display == IUI_DISPLAY_NONE) return;
+    if (n->a11y[idx].states & IUI_A11Y_STATE_HIDDEN) return;
+
+    const iui_layout_in_t  *li = &n->layout_in[idx];
+    const iui_layout_out_t *lo = &n->layout_out[idx];
+    if ((li->scroll_x || li->scroll_y) && lo->rect.w > 0.5f && lo->rect.h > 0.5f) {
+        float max_x = lo->content_w > lo->rect.w ? (lo->content_w - lo->rect.w) : 0.0f;
+        float max_y = lo->content_h > lo->rect.h ? (lo->content_h - lo->rect.h) : 0.0f;
+        const char *lbl = n->a11y[idx].label ? n->a11y[idx].label : "";
+        if (*count > 0u) iui_str_buf_append_cstr(out, ",");
+        (*count)++;
+
+        char buf[128];
+        snprintf(buf, sizeof(buf), "{\"id\":%u,\"label\":", iui_node_from_idx(ctx, idx).raw);
+        iui_str_buf_append_cstr(out, buf);
+        iui_json_append_escaped(out, lbl);
+
+        char tail[256];
+        snprintf(tail, sizeof(tail),
+                 ",\"rect\":[%.1f,%.1f,%.1f,%.1f],\"scroll_x\":%.1f,\"scroll_y\":%.1f,"
+                 "\"max_x\":%.1f,\"max_y\":%.1f,\"content_w\":%.1f,\"content_h\":%.1f}",
+                 (double)lo->rect.x, (double)lo->rect.y, (double)lo->rect.w, (double)lo->rect.h,
+                 (double)lo->scroll_x, (double)lo->scroll_y,
+                 (double)max_x, (double)max_y,
+                 (double)lo->content_w, (double)lo->content_h);
+        iui_str_buf_append_cstr(out, tail);
+    }
+
+    for (uint32_t c = n->first_child[idx]; c != IUI_INVALID_IDX; c = n->next_sib[c]) {
+        iui_scroll_info_walk(ctx, c, count, out);
+    }
+}
+
+bool iui_a11y_dump_scroll_info_json(const iui_ctx_t *ctx, iui_win_t win, iui_str_buf_t *out) {
+    if (!ctx || !out) return false;
+    uint32_t widx = 0u, ridx = 0u;
+    if (!iui_win_resolve(ctx, win, &widx)) return false;
+    if (!iui_node_resolve(ctx, ctx->wins.root[widx], &ridx)) return false;
+
+    iui_str_buf_t arr;
+    iui_str_buf_init(&arr, ctx->alloc);
+    uint32_t count = 0u;
+    iui_scroll_info_walk(ctx, ridx, &count, &arr);
+
+    iui_str_buf_clear(out);
+    char hdr[64];
+    snprintf(hdr, sizeof(hdr), "{\"ok\":true,\"count\":%u,\"containers\":[", count);
+    iui_str_buf_append_cstr(out, hdr);
+    if (arr.len > 0u) iui_str_buf_append(out, arr.data, arr.len);
+    iui_str_buf_append_cstr(out, "]}");
+    iui_str_buf_free(&arr);
+    return true;
 }

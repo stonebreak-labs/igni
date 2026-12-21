@@ -349,7 +349,7 @@ static void m3_showcase_mount(iui_ctx_t *ctx, iui_win_t win, m3_showcase_t *s) {
             /* ── Sticky Responsive Header Toolbar ── */
             IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.5f), .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER, .wrap = true, .w = iui_pct(100.0f) }) {
                 IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.45f), .align_y = IUI_CENTER, .wrap = true }) {
-                    IUI_BADGE(&(iui_badge_t){ .text = "IGNITE v1.0 M3", .tone = IUI_TONE_ACCENT });
+                    IUI_BADGE(&(iui_badge_t){ .text = "IGNITE v0.1.0", .tone = IUI_TONE_ACCENT });
                     IUI_TEXT("Component & Text Engine Showcase", &(iui_text_t){
                         .role = IUI_TYPE_H3, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true, .selectable = true,
                     });

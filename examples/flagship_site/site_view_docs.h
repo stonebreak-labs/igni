@@ -8,7 +8,7 @@
 /* ── Live Demo 0: Quick Start Counter + Slider ── */
 static void doc0_compute_summary(iui_ctx_t *ctx, iui_str_buf_t *out, void *ud) {
     site_app_t *app = (site_app_t *)ud;
-    iui_str_fmt(out, "Clicks: %d   -   Energy: %d%%",
+    iui_str_fmt(out, "Clicks: %d   -   Opacity: %d%%",
                 (int)iui_sig_get_i32(ctx, app->doc0_clicks),
                 (int)(iui_sig_get_f32(ctx, app->doc0_energy) * 100.0f + 0.5f));
 }
@@ -293,15 +293,13 @@ static void docs_mount_embedded_demo(iui_ctx_t *ctx, site_app_t *app, uint32_t i
     IUI_CARD(&(iui_card_t){
         .title    = pg->demo_title,
         .subtitle = pg->demo_caption,
-        .badge    = "Live Interactive",
-        .tone     = IUI_TONE_ACCENT,
         .elev     = IUI_ELEV_2,
         .gap      = iui_rem(0.75f),
     }) {
         switch (idx) {
             case 0u: /* quick-start */
-                IUI_TEXT_BIND(app->doc0_summary, &(iui_text_t){ .role = IUI_TYPE_H3, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true });
-                IUI_SLIDER(&(iui_slider_t){ .label = "Energy", .value = app->doc0_energy });
+                IUI_TEXT_BIND(app->doc0_summary, &(iui_text_t){ .role = IUI_TYPE_H3, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true, .fixed_box = true });
+                IUI_SLIDER(&(iui_slider_t){ .label = "Opacity", .value = app->doc0_energy });
                 IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.5f), .wrap = true }) {
                     IUI_BUTTON(&(iui_btn_t){ .label = "Increment (+1)", .icon = IUI_ICON_PLUS,
                                              .variant = IUI_BTN_SOLID, .on_click = doc0_on_inc, .ud = app });
@@ -320,7 +318,7 @@ static void docs_mount_embedded_demo(iui_ctx_t *ctx, site_app_t *app, uint32_t i
 
             case 2u: /* reactivity */
                 app->doc2_layout_base = iui_layout_stats(ctx).layout_pass_count;
-                IUI_TEXT_BIND(app->doc2_status_txt, &(iui_text_t){ .role = IUI_TYPE_CODE, .fg_tok = IUI_TOK_SUCCESS_FG, .wrap = true });
+                IUI_TEXT_BIND(app->doc2_status_txt, &(iui_text_t){ .role = IUI_TYPE_CODE, .fg_tok = IUI_TOK_SUCCESS_FG, .wrap = true, .fixed_box = true });
                 IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.45f), .wrap = true }) {
                     IUI_BUTTON(&(iui_btn_t){ .label = "Toggle IUI_SHOW", .variant = IUI_BTN_SURFACE,
                                              .on_click = doc2_on_toggle_show, .ud = app });
@@ -381,7 +379,7 @@ static void docs_mount_embedded_demo(iui_ctx_t *ctx, site_app_t *app, uint32_t i
                     IUI_SEGMENTED(&(iui_segmented_t){ .labels = k_el, .count = 4u, .active = app->doc4_elev, .a11y_label = "Shadow elevation" });
                     IUI_TOGGLE_SWITCH(&(iui_switch_t){ .label = "Radial Gradient", .checked = app->doc4_radial });
                 }
-                IUI_SLIDER(&(iui_slider_t){ .label = "Kawase Blur (px)", .value = app->doc4_blur, .min_val = 0.0f, .max_val = 28.0f, .step = 2.0f });
+                IUI_SLIDER(&(iui_slider_t){ .label = "Backdrop Blur (px)", .value = app->doc4_blur, .min_val = 0.0f, .max_val = 28.0f, .step = 2.0f });
                 iui_node_t stg = IUI_NODE_NULL, crd = IUI_NODE_NULL;
                 IUI_BOX(&(iui_box_t){
                     .layout = { .w = iui_pct(100.0f), .min_h = iui_rem(7.5f),
@@ -400,8 +398,8 @@ static void docs_mount_embedded_demo(iui_ctx_t *ctx, site_app_t *app, uint32_t i
                         crd = iui_builder_parent(ctx);
                         IUI_ICON(IUI_ICON_SPARKLES, &(iui_icon_spec_t){ .size_rem = 1.3f, .fg_tok = IUI_TOK_ACCENT_FG });
                         IUI_COL(&(iui_col_t){ .gap = iui_rem(0.15f), .w = iui_grow(1.0f) }) {
-                            IUI_TEXT("Optical Post-FX Surface", &(iui_text_t){ .role = IUI_TYPE_H3, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true });
-                            IUI_TEXT("4x MSAA + smoothstep SDF + Dual Kawase linear blur",
+                            IUI_TEXT("Layered Surface Preview", &(iui_text_t){ .role = IUI_TYPE_H3, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true });
+                            IUI_TEXT("Smooth drop shadows, rounded clipping, and frosted backdrop blur.",
                                      &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true });
                         }
                     }
@@ -508,7 +506,7 @@ static void docs_mount_embedded_demo(iui_ctx_t *ctx, site_app_t *app, uint32_t i
                         };
                         static const char *const k_br[3 * 4] = {
                             "Linux Wayland+Vulkan", "4x MSAA RGBA16F + Kawase", "FreeType2 + HarfBuzz", "0 MiB dGPU VRAM",
-                            "Freestanding wasm32",  "WebGPU WGSL / WebGL2",     "System UI + Mono",     "64 KB core .wasm",
+                            "Freestanding wasm32",  "WebGPU WGSL / WebGL2",     "System UI + Mono",     "74 KB core .wasm",
                             "Static musl Unity",    "Headless / Pluggable ABI", "Pure ISO C11 core",    "Single static TU",
                         };
                         IUI_TABLE(&(iui_table_t){ .cols = k_bc, .col_count = 4u, .cells = k_br, .row_count = 3u, .a11y_label = "Backend matrix" });
@@ -590,10 +588,7 @@ static void docs_mount_page_content(iui_ctx_t *ctx, iui_node_t parent, void *ud)
 
                     /* Title & Subtitle */
                     IUI_COL(&(iui_col_t){ .gap = iui_rem(0.45f), .w = iui_pct(100.0f) }) {
-                        IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.5f), .align_y = IUI_CENTER, .wrap = true }) {
-                            IUI_BADGE(&(iui_badge_t){ .text = pg->section, .tone = IUI_TONE_DEFAULT });
-                            IUI_BADGE(&(iui_badge_t){ .text = pg->badge,   .tone = IUI_TONE_ACCENT });
-                        }
+                        IUI_TEXT(pg->section, &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_ACCENT_FG, .wrap = true });
                         iui_node_t h1 = IUI_TEXT(pg->title, &(iui_text_t){ .role = IUI_TYPE_H1, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true });
                         iui_a11y_set_role(ctx, h1, IUI_A11Y_ROLE_HEADING);
                         iui_a11y_set_heading_level(ctx, h1, 1u);
@@ -695,7 +690,6 @@ static void docs_mount_sidebar(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                             .variant    = ((int32_t)i == active) ? IUI_BTN_TINTED : IUI_BTN_GHOST,
                             .on_click   = docs_on_select_page, .ud = &g_doc_nav_uds[i],
                         });
-                        if (app->tooltips) iui_tooltip_attach(app->tooltips, b, pg->title);
                         iui_layout_in_t bli = *iui_node_get_layout(ctx, b);
                         bli.width   = iui_pct(100.0f);
                         bli.justify = IUI_START;

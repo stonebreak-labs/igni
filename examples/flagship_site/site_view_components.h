@@ -112,7 +112,7 @@ static void cw_sel_compute_readout(iui_ctx_t *ctx, iui_str_buf_t *out, void *ud)
     if (seg < 0 || seg >= 3) seg = 0;
     if (drp < 0 || drp >= 4) drp = 0;
     uint64_t lp = iui_layout_stats(ctx).layout_pass_count;
-    uint64_t delta = (lp >= app->cw_sel_layout_base) ? (lp - app->cw_sel_layout_base) : 0u;
+    uint64_t delta = (ops > 0 && lp >= app->cw_sel_layout_base) ? (lp - app->cw_sel_layout_base) : 0u;
     iui_str_fmt(out, "Chk=%s | Sw=%s | Radio=%s | Seg=%s | Select=%s | Ops=%d | Layout passes delta: %llu",
                 chk ? "ON" : "OFF", sw ? "ON" : "OFF",
                 k_cw_sel_radios[rad], k_cw_sel_segs[seg], k_cw_sel_opts[drp],
@@ -122,15 +122,17 @@ static void cw_sel_compute_readout(iui_ctx_t *ctx, iui_str_buf_t *out, void *ud)
 static void cw_sel_on_bool(iui_ctx_t *ctx, bool v, void *ud) {
     (void)v;
     site_app_t *app = (site_app_t *)ud;
-    app->cw_sel_layout_base = iui_layout_stats(ctx).layout_pass_count;
-    iui_sig_set_i32(ctx, app->cw_sel_ops, iui_sig_get_i32(ctx, app->cw_sel_ops) + 1);
+    int32_t ops = iui_sig_get_i32(ctx, app->cw_sel_ops);
+    if (ops == 0) app->cw_sel_layout_base = iui_layout_stats(ctx).layout_pass_count;
+    iui_sig_set_i32(ctx, app->cw_sel_ops, ops + 1);
 }
 
 static void cw_sel_on_idx(iui_ctx_t *ctx, int32_t idx, void *ud) {
     (void)idx;
     site_app_t *app = (site_app_t *)ud;
-    app->cw_sel_layout_base = iui_layout_stats(ctx).layout_pass_count;
-    iui_sig_set_i32(ctx, app->cw_sel_ops, iui_sig_get_i32(ctx, app->cw_sel_ops) + 1);
+    int32_t ops = iui_sig_get_i32(ctx, app->cw_sel_ops);
+    if (ops == 0) app->cw_sel_layout_base = iui_layout_stats(ctx).layout_pass_count;
+    iui_sig_set_i32(ctx, app->cw_sel_ops, ops + 1);
 }
 
 /* ── Page 3 (Sliders & Progress): Shared Float Signal ── */
@@ -138,14 +140,54 @@ static void cw_sl_compute_readout(iui_ctx_t *ctx, iui_str_buf_t *out, void *ud) 
     site_app_t *app = (site_app_t *)ud;
     float v = iui_sig_get_f32(ctx, app->cw_sl_val);
     int pct = (int)(v * 100.0f + 0.5f);
-    iui_str_fmt(out, "Shared f32 signal = %.2f (%d%%)  -  H-Slider, V-Slider, Progress Bar & Vector Ring synchronized at 144Hz",
+    iui_str_fmt(out, "Shared f32 signal = %.2f (%d%%)  -  H-Slider, V-Slider, Bar & Ring synced",
                 (double)v, pct);
 }
 
+static void cw_sl_compute_ring_lbl(iui_ctx_t *ctx, iui_str_buf_t *out, void *ud) {
+    site_app_t *app = (site_app_t *)ud;
+    float v = iui_sig_get_f32(ctx, app->cw_sl_val);
+    int pct = (int)(v * 100.0f + 0.5f);
+    iui_str_fmt(out, "Progress Ring — %d%%", pct);
+}
+
+static void cw_sl_set_0(iui_ev_t *ev, void *ud)   { iui_sig_set_f32(ev->ctx, ((site_app_t *)ud)->cw_sl_val, 0.00f); }
 static void cw_sl_set_25(iui_ev_t *ev, void *ud)  { iui_sig_set_f32(ev->ctx, ((site_app_t *)ud)->cw_sl_val, 0.25f); }
 static void cw_sl_set_50(iui_ev_t *ev, void *ud)  { iui_sig_set_f32(ev->ctx, ((site_app_t *)ud)->cw_sl_val, 0.50f); }
 static void cw_sl_set_75(iui_ev_t *ev, void *ud)  { iui_sig_set_f32(ev->ctx, ((site_app_t *)ud)->cw_sl_val, 0.75f); }
 static void cw_sl_set_100(iui_ev_t *ev, void *ud) { iui_sig_set_f32(ev->ctx, ((site_app_t *)ud)->cw_sl_val, 1.00f); }
+
+typedef struct {
+    site_app_t *app;
+    iui_node_t  btns[5];
+    iui_node_t  lbls[5];
+} cw_sl_presets_rt_t;
+
+static void cw_sl_presets_free(void *ud) {
+    iui_alloc_t a = iui_alloc_default();
+    iui_mem_free(&a, ud);
+}
+
+static void cw_sl_presets_sync(iui_ctx_t *ctx, void *ud) {
+    cw_sl_presets_rt_t *rt = (cw_sl_presets_rt_t *)ud;
+    (void)iui_sig_get_i32(ctx, iui_theme_signal(ctx));
+    float v = iui_sig_get_f32(ctx, rt->app->cw_sl_val);
+    static const float k_targets[5] = { 0.00f, 0.25f, 0.50f, 0.75f, 1.00f };
+    for (int i = 0; i < 5; i++) {
+        if (!iui_node_is_alive(ctx, rt->btns[i])) continue;
+        bool active = (fabsf(v - k_targets[i]) <= 0.02f);
+        iui_style_t st = *iui_node_get_style(ctx, rt->btns[i]);
+        st.bg_kind    = IUI_BG_SOLID;
+        st.bg_tok     = active ? IUI_TOK_ACCENT : IUI_TOK_SURFACE_ELEVATED;
+        st.border_w   = active ? 0.0f : 1.0f;
+        st.border_tok = active ? IUI_TOK_NONE : IUI_TOK_BORDER_SUBTLE;
+        iui_node_set_style(ctx, rt->btns[i], &st);
+        if (iui_node_is_alive(ctx, rt->lbls[i])) {
+            iui_node_set_fg_tok(ctx, rt->lbls[i], active ? IUI_TOK_ACCENT_ON : IUI_TOK_FG_PRIMARY);
+        }
+        iui_a11y_set_states(ctx, rt->btns[i], IUI_A11Y_STATE_PRESSED, active);
+    }
+}
 
 /* ── Page 4 (Text Inputs & Code Editor): Live Metrics ── */
 static void cw_tf_compute_stats(iui_ctx_t *ctx, iui_str_buf_t *out, void *ud) {
@@ -425,16 +467,13 @@ static void cw_overview_catalog_sync(iui_ctx_t *ctx, void *ud) {
                         .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_BORDER_SUBTLE,
                                     .border_w = 1.0f, .radius_rem = 0.65f, .elev = IUI_ELEV_1 },
                     }) {
-                        IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.45f), .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER, .wrap = true, .w = iui_pct(100.0f) }) {
-                            IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.40f), .align_y = IUI_CENTER }) {
-                                IUI_ICON(it->icon, &(iui_icon_spec_t){ .size_rem = 1.0f, .fg_tok = IUI_TOK_ACCENT_FG });
-                                IUI_TEXT(it->name, &(iui_text_t){ .role = IUI_TYPE_H3, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true });
-                            }
-                            IUI_BADGE(&(iui_badge_t){ .text = it->badge, .tone = IUI_TONE_ACCENT });
+                        IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.40f), .align_y = IUI_CENTER }) {
+                            IUI_ICON(it->icon, &(iui_icon_spec_t){ .size_rem = 1.0f, .fg_tok = IUI_TOK_ACCENT_FG });
+                            IUI_TEXT(it->name, &(iui_text_t){ .role = IUI_TYPE_H3, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true });
                         }
                         IUI_TEXT(it->summary, &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true });
                         IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.45f), .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER, .wrap = true, .w = iui_pct(100.0f) }) {
-                            IUI_BADGE(&(iui_badge_t){ .text = it->category, .tone = IUI_TONE_DEFAULT });
+                            IUI_TEXT(it->category, &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY });
                             char open_a11y[64];
                             snprintf(open_a11y, sizeof(open_a11y), "Open %s playground", it->name);
                             IUI_BUTTON(&(iui_btn_t){
@@ -474,8 +513,6 @@ static void cw_mount_playground(iui_ctx_t *ctx, site_app_t *app, uint32_t idx, b
             IUI_CARD(&(iui_card_t){
                 .title    = "Interactive Component Catalog",
                 .subtitle = "Filter all 35 retained components by keyword or category, then click Inspect for live playgrounds and C11 API docs.",
-                .badge    = "35 Components",
-                .tone     = IUI_TONE_ACCENT,
                 .elev     = IUI_ELEV_1,
                 .gap      = iui_rem(0.75f),
             }) {
@@ -520,8 +557,6 @@ static void cw_mount_playground(iui_ctx_t *ctx, site_app_t *app, uint32_t idx, b
             IUI_CARD(&(iui_card_t){
                 .title    = "Live Button Playground",
                 .subtitle = "Switch variants, toggle icon or disabled state, and click the live button below.",
-                .badge    = "Interactive",
-                .tone     = IUI_TONE_ACCENT,
                 .elev     = IUI_ELEV_2,
                 .gap      = iui_rem(0.85f),
             }) {
@@ -558,7 +593,7 @@ static void cw_mount_playground(iui_ctx_t *ctx, site_app_t *app, uint32_t idx, b
                 .cols = compact ? "1fr" : "repeat(auto-fit, minmax(15rem, 1fr))",
                 .gap  = iui_rem(0.85f),
             }) {
-                IUI_CARD(&(iui_card_t){ .title = "All 6 Button Variants", .badge = "WCAG Auto-Ink", .elev = IUI_ELEV_1, .gap = iui_rem(0.55f) }) {
+                IUI_CARD(&(iui_card_t){ .title = "All 6 Button Variants", .elev = IUI_ELEV_1, .gap = iui_rem(0.55f) }) {
                     IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.45f), .wrap = true }) {
                         IUI_BUTTON(&(iui_btn_t){ .label = "Solid",   .icon = IUI_ICON_ZAP,  .variant = IUI_BTN_SOLID,   .on_click = cw_btn_on_preview_click, .ud = app });
                         IUI_BUTTON(&(iui_btn_t){ .label = "Tinted",  .icon = IUI_ICON_PLAY, .variant = IUI_BTN_TINTED,  .on_click = cw_btn_on_preview_click, .ud = app });
@@ -568,7 +603,7 @@ static void cw_mount_playground(iui_ctx_t *ctx, site_app_t *app, uint32_t idx, b
                         IUI_BUTTON(&(iui_btn_t){ .label = "Danger",  .icon = IUI_ICON_CLOSE, .variant = IUI_BTN_DANGER, .on_click = cw_btn_on_preview_click, .ud = app });
                     }
                 }
-                IUI_CARD(&(iui_card_t){ .title = "Icon Buttons & Badges", .badge = "6 Tones", .elev = IUI_ELEV_1, .gap = iui_rem(0.55f) }) {
+                IUI_CARD(&(iui_card_t){ .title = "Icon Buttons & Badges", .elev = IUI_ELEV_1, .gap = iui_rem(0.55f) }) {
                     IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.45f), .wrap = true, .align_y = IUI_CENTER }) {
                         iui_node_t ib1 = IUI_ICON_BUTTON(&(iui_icon_btn_t){ .icon = IUI_ICON_SEARCH, .a11y_label = "Search action", .variant = IUI_BTN_SOLID,   .on_click = cw_btn_on_icon_action, .ud = app });
                         iui_node_t ib2 = IUI_ICON_BUTTON(&(iui_icon_btn_t){ .icon = IUI_ICON_COPY,   .a11y_label = "Copy action",   .variant = IUI_BTN_TINTED,  .on_click = cw_btn_on_icon_action, .ud = app });
@@ -599,8 +634,6 @@ static void cw_mount_playground(iui_ctx_t *ctx, site_app_t *app, uint32_t idx, b
             IUI_CARD(&(iui_card_t){
                 .title    = "Selection Controls Playground",
                 .subtitle = "Toggle any switch, checkbox, radio, segment, or select option — watch Layout passes delta remain 0.",
-                .badge    = "Layout Delta: 0",
-                .tone     = IUI_TONE_ACCENT,
                 .elev     = IUI_ELEV_2,
                 .gap      = iui_rem(0.85f),
             }) {
@@ -609,7 +642,9 @@ static void cw_mount_playground(iui_ctx_t *ctx, site_app_t *app, uint32_t idx, b
                     .style  = { .bg_tok = IUI_TOK_SURFACE_ELEVATED, .border_tok = IUI_TOK_BORDER_SUBTLE,
                                 .border_w = 1.0f, .radius_rem = 0.55f },
                 }) {
-                    IUI_TEXT_BIND(app->cw_sel_readout, &(iui_text_t){ .role = IUI_TYPE_CODE, .fg_tok = IUI_TOK_SUCCESS_FG, .wrap = true });
+                    IUI_TEXT_BIND(app->cw_sel_readout, &(iui_text_t){
+                        .role = IUI_TYPE_CODE, .fg_tok = IUI_TOK_SUCCESS_FG, .wrap = true, .fixed_box = true,
+                    });
                 }
 
                 IUI_GRID(&(iui_grid_t){
@@ -652,9 +687,7 @@ static void cw_mount_playground(iui_ctx_t *ctx, site_app_t *app, uint32_t idx, b
         case 3u: { /* sliders */
             IUI_CARD(&(iui_card_t){
                 .title    = "Synchronized Float Signal Playground",
-                .subtitle = "All four controls bind to one single reactive f32 signal (cw_sl_val) for 144Hz lockstep updates.",
-                .badge    = "1 Shared Signal",
-                .tone     = IUI_TONE_ACCENT,
+                .subtitle = "All four controls bind to one single reactive f32 signal for 144Hz lockstep updates.",
                 .elev     = IUI_ELEV_2,
                 .gap      = iui_rem(0.85f),
             }) {
@@ -663,14 +696,31 @@ static void cw_mount_playground(iui_ctx_t *ctx, site_app_t *app, uint32_t idx, b
                     .style  = { .bg_tok = IUI_TOK_SURFACE_ELEVATED, .border_tok = IUI_TOK_BORDER_SUBTLE,
                                 .border_w = 1.0f, .radius_rem = 0.55f },
                 }) {
-                    IUI_TEXT_BIND(app->cw_sl_readout, &(iui_text_t){ .role = IUI_TYPE_CODE, .fg_tok = IUI_TOK_ACCENT_FG, .wrap = true });
+                    IUI_TEXT_BIND(app->cw_sl_readout, &(iui_text_t){
+                        .role = IUI_TYPE_CODE, .fg_tok = IUI_TOK_ACCENT_FG, .wrap = true,
+                    });
                 }
 
-                IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.45f), .wrap = true }) {
-                    IUI_BUTTON(&(iui_btn_t){ .label = "25%",  .a11y_label = "Set shared value to 25 percent",  .variant = IUI_BTN_SURFACE, .on_click = cw_sl_set_25,  .ud = app });
-                    IUI_BUTTON(&(iui_btn_t){ .label = "50%",  .a11y_label = "Set shared value to 50 percent",  .variant = IUI_BTN_SURFACE, .on_click = cw_sl_set_50,  .ud = app });
-                    IUI_BUTTON(&(iui_btn_t){ .label = "75%",  .a11y_label = "Set shared value to 75 percent",  .variant = IUI_BTN_TINTED,  .on_click = cw_sl_set_75,  .ud = app });
-                    IUI_BUTTON(&(iui_btn_t){ .label = "100%", .a11y_label = "Set shared value to 100 percent", .variant = IUI_BTN_SOLID,   .on_click = cw_sl_set_100, .ud = app });
+                {
+                    iui_node_t pbtns[5];
+                    IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.45f), .wrap = true }) {
+                        pbtns[0] = IUI_BUTTON(&(iui_btn_t){ .label = "0%",   .a11y_label = "Set shared value to 0 percent",   .variant = IUI_BTN_SURFACE, .on_click = cw_sl_set_0,   .ud = app });
+                        pbtns[1] = IUI_BUTTON(&(iui_btn_t){ .label = "25%",  .a11y_label = "Set shared value to 25 percent",  .variant = IUI_BTN_SURFACE, .on_click = cw_sl_set_25,  .ud = app });
+                        pbtns[2] = IUI_BUTTON(&(iui_btn_t){ .label = "50%",  .a11y_label = "Set shared value to 50 percent",  .variant = IUI_BTN_SURFACE, .on_click = cw_sl_set_50,  .ud = app });
+                        pbtns[3] = IUI_BUTTON(&(iui_btn_t){ .label = "75%",  .a11y_label = "Set shared value to 75 percent",  .variant = IUI_BTN_SURFACE, .on_click = cw_sl_set_75,  .ud = app });
+                        pbtns[4] = IUI_BUTTON(&(iui_btn_t){ .label = "100%", .a11y_label = "Set shared value to 100 percent", .variant = IUI_BTN_SURFACE, .on_click = cw_sl_set_100, .ud = app });
+                    }
+                    iui_alloc_t a = iui_alloc_default();
+                    cw_sl_presets_rt_t *prt = (cw_sl_presets_rt_t *)iui_mem_calloc(&a, 1u, sizeof(cw_sl_presets_rt_t));
+                    if (prt) {
+                        prt->app = app;
+                        for (int i = 0; i < 5; i++) {
+                            prt->btns[i] = pbtns[i];
+                            prt->lbls[i] = iui_node_first_child(ctx, pbtns[i]);
+                        }
+                        iui_on_cleanup(ctx, cw_sl_presets_free, prt);
+                        iui_effect_create(ctx, cw_sl_presets_sync, prt);
+                    }
                 }
 
                 IUI_GRID(&(iui_grid_t){
@@ -696,10 +746,19 @@ static void cw_mount_playground(iui_ctx_t *ctx, site_app_t *app, uint32_t idx, b
                             .label = "Vertical", .value = app->cw_sl_val,
                             .min_val = 0.0f, .max_val = 1.0f, .step = 0.05f, .h = iui_rem(8.5f),
                         });
-                        IUI_PROGRESS_RING(&(iui_progress_ring_t){
-                            .label = "Vector Ring", .value = app->cw_sl_val,
-                            .size_rem = 4.6f, .stroke_px = 5.0f, .tone = IUI_TONE_ACCENT,
-                        });
+                        IUI_COL(&(iui_col_t){ .gap = iui_rem(0.45f), .align_x = IUI_CENTER }) {
+                            IUI_PROGRESS_RING(&(iui_progress_ring_t){
+                                .label = "Vector Ring", .value = app->cw_sl_val,
+                                .size_rem = 4.6f, .stroke_px = 5.0f, .tone = IUI_TONE_ACCENT,
+                            });
+                            iui_node_t rlbl = IUI_TEXT_BIND(app->cw_sl_ring_lbl, &(iui_text_t){
+                                .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY,
+                                .monospace = true, .fixed_box = true,
+                            });
+                            iui_layout_in_t rli = *iui_node_get_layout(ctx, rlbl);
+                            rli.min_w = iui_rem(10.5f);
+                            iui_node_set_layout(ctx, rlbl, &rli);
+                        }
                     }
                 }
             }
@@ -710,8 +769,6 @@ static void cw_mount_playground(iui_ctx_t *ctx, site_app_t *app, uint32_t idx, b
             IUI_CARD(&(iui_card_t){
                 .title    = "Single-Line TextField (UTF-8 Gap Buffer)",
                 .subtitle = "Click to place the 2px analytical SDF caret, type, select words, or press Clear.",
-                .badge    = "iui_doc_t",
-                .tone     = IUI_TONE_ACCENT,
                 .elev     = IUI_ELEV_2,
                 .gap      = iui_rem(0.65f),
             }) {
@@ -735,7 +792,6 @@ static void cw_mount_playground(iui_ctx_t *ctx, site_app_t *app, uint32_t idx, b
             IUI_CARD(&(iui_card_t){
                 .title    = "Multiline C11 Syntax-Highlighted Code Editor",
                 .subtitle = "Supports double-click word select, triple-click line select, drag select, clipboard, and coalesced Undo/Redo.",
-                .badge    = "IUI_LANG_C11",
                 .elev     = IUI_ELEV_1,
                 .gap      = iui_rem(0.65f),
             }) {
@@ -756,7 +812,6 @@ static void cw_mount_playground(iui_ctx_t *ctx, site_app_t *app, uint32_t idx, b
             IUI_CARD(&(iui_card_t){
                 .title    = "Selectable Copyable Code Block",
                 .subtitle = "Read-only syntax-highlighted block supporting drag selection and Ctrl+C.",
-                .badge    = "Read-Only",
                 .elev     = IUI_ELEV_1,
                 .gap      = iui_rem(0.55f),
             }) {
@@ -785,8 +840,6 @@ static void cw_mount_playground(iui_ctx_t *ctx, site_app_t *app, uint32_t idx, b
             IUI_CARD(&(iui_card_t){
                 .title    = "Tabs, Breadcrumbs, Chip Flow & Accordions",
                 .subtitle = "Click any breadcrumb, tab, wrapping chip, or disclosure header.",
-                .badge    = "Layout & Nav",
-                .tone     = IUI_TONE_ACCENT,
                 .elev     = IUI_ELEV_2,
                 .gap      = iui_rem(0.75f),
             }) {
@@ -816,7 +869,6 @@ static void cw_mount_playground(iui_ctx_t *ctx, site_app_t *app, uint32_t idx, b
             IUI_CARD(&(iui_card_t){
                 .title    = "Resizable Split Panes (Horizontal & Vertical)",
                 .subtitle = "Drag dividers to resize or double-click any handle to snap back to its default ratio.",
-                .badge    = "Draggable",
                 .elev     = IUI_ELEV_1,
                 .gap      = iui_rem(0.65f),
             }) {
@@ -888,13 +940,13 @@ static void cw_mount_playground(iui_ctx_t *ctx, site_app_t *app, uint32_t idx, b
                 .cols = compact ? "1fr" : "repeat(auto-fit, minmax(16rem, 1fr))",
                 .gap  = iui_rem(0.85f),
             }) {
-                IUI_CARD(&(iui_card_t){ .title = "Key-Value Telemetry Rows", .badge = "IUI_KV_ROW", .elev = IUI_ELEV_1, .gap = iui_rem(0.45f) }) {
-                    IUI_KV_ROW(&(iui_kv_row_t){ .key = "Core WASM",        .value = "64 KB freestanding", .tone = IUI_TONE_SUCCESS });
+                IUI_CARD(&(iui_card_t){ .title = "Key-Value Telemetry Rows", .elev = IUI_ELEV_1, .gap = iui_rem(0.45f) }) {
+                    IUI_KV_ROW(&(iui_kv_row_t){ .key = "Core WASM",        .value = "74 KB freestanding", .tone = IUI_TONE_SUCCESS });
                     IUI_KV_ROW(&(iui_kv_row_t){ .key = "Signal Flush",     .value = "35.5 ns / op",       .tone = IUI_TONE_ACCENT });
                     IUI_KV_ROW(&(iui_kv_row_t){ .key = "100k Virtual List",.value = "2.72 us / frame",    .tone = IUI_TONE_DEFAULT });
                     IUI_KV_ROW(&(iui_kv_row_t){ .key = "Idle dGPU VRAM",   .value = "0 MiB",              .tone = IUI_TONE_SUCCESS });
                 }
-                IUI_CARD(&(iui_card_t){ .title = "Vector Sparkline", .badge = "ViewBox 2D", .elev = IUI_ELEV_1, .gap = iui_rem(0.55f) }) {
+                IUI_CARD(&(iui_card_t){ .title = "Vector Sparkline", .elev = IUI_ELEV_1, .gap = iui_rem(0.55f) }) {
                     IUI_SPARKLINE(&(iui_sparkline_t){
                         .samples = app->cw_dv_spark_samples, .count = 16u,
                         .version_sig = app->cw_dv_spark_ver, .tone = IUI_TONE_ACCENT,
@@ -911,7 +963,6 @@ static void cw_mount_playground(iui_ctx_t *ctx, site_app_t *app, uint32_t idx, b
             IUI_CARD(&(iui_card_t){
                 .title    = "Sortable Data Table",
                 .subtitle = "Click any column header to sort ascending/descending; click a row to select.",
-                .badge    = "Sortable",
                 .elev     = IUI_ELEV_1,
                 .gap      = iui_rem(0.60f),
             }) {
@@ -943,7 +994,6 @@ static void cw_mount_playground(iui_ctx_t *ctx, site_app_t *app, uint32_t idx, b
             IUI_CARD(&(iui_card_t){
                 .title    = "100,000-Row Virtualized List",
                 .subtitle = "Scroll freely through 100,000 rows — only visible rows exist in the SoA scene graph.",
-                .badge    = "O(visible)",
                 .elev     = IUI_ELEV_1,
                 .gap      = iui_rem(0.55f),
             }) {
@@ -967,14 +1017,14 @@ static void cw_mount_playground(iui_ctx_t *ctx, site_app_t *app, uint32_t idx, b
                 .cols = compact ? "1fr" : "repeat(auto-fit, minmax(16rem, 1fr))",
                 .gap  = iui_rem(0.85f),
             }) {
-                IUI_CARD(&(iui_card_t){ .title = "Collapsible Tree View", .badge = "IUI_TREE", .elev = IUI_ELEV_1, .gap = iui_rem(0.50f) }) {
+                IUI_CARD(&(iui_card_t){ .title = "Collapsible Tree View", .elev = IUI_ELEV_1, .gap = iui_rem(0.50f) }) {
                     IUI_TREE(&(iui_tree_t){
                         .items = app->cw_dv_tree_items, .count = 7u,
                         .selected_id = app->cw_dv_tree_sel, .h = iui_rem(10.0f),
                         .w = iui_pct(100.0f), .a11y_label = "Component wiki collapsible tree",
                     });
                 }
-                IUI_CARD(&(iui_card_t){ .title = "Drag-and-Drop Reorder List", .badge = "IUI_DND_LIST", .elev = IUI_ELEV_1, .gap = iui_rem(0.50f) }) {
+                IUI_CARD(&(iui_card_t){ .title = "Drag-and-Drop Reorder List", .elev = IUI_ELEV_1, .gap = iui_rem(0.50f) }) {
                     IUI_DND_LIST(&(iui_dnd_list_t){
                         .items = app->cw_dv_dnd_items, .count = 4u,
                         .w = iui_pct(100.0f), .a11y_label = "Drag and drop reorder demo list",
@@ -990,8 +1040,6 @@ static void cw_mount_playground(iui_ctx_t *ctx, site_app_t *app, uint32_t idx, b
             IUI_CARD(&(iui_card_t){
                 .title    = "Live Overlay & Universal Navigation Triggers",
                 .subtitle = "Trigger every frosted overlay, cascading menu, toast, tooltip, and keyboard nav overlay directly below.",
-                .badge    = "9 Overlays",
-                .tone     = IUI_TONE_ACCENT,
                 .elev     = IUI_ELEV_2,
                 .gap      = iui_rem(0.80f),
             }) {
@@ -1104,11 +1152,7 @@ static void cw_mount_page_content(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
 
                     /* Title & Subtitle */
                     IUI_COL(&(iui_col_t){ .gap = iui_rem(0.45f), .w = iui_pct(100.0f) }) {
-                        IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.45f), .align_y = IUI_CENTER, .wrap = true }) {
-                            IUI_BADGE(&(iui_badge_t){ .text = pg->category, .tone = IUI_TONE_DEFAULT });
-                            IUI_BADGE(&(iui_badge_t){ .text = pg->badge,    .tone = IUI_TONE_ACCENT });
-                            IUI_BADGE(&(iui_badge_t){ .text = "WCAG 2.2 AA+", .tone = IUI_TONE_SUCCESS });
-                        }
+                        IUI_TEXT(pg->category, &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_ACCENT_FG, .wrap = true });
                         iui_node_t h1 = IUI_TEXT(pg->title, &(iui_text_t){ .role = IUI_TYPE_H1, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true });
                         iui_a11y_set_role(ctx, h1, IUI_A11Y_ROLE_HEADING);
                         iui_a11y_set_heading_level(ctx, h1, 1u);
@@ -1127,7 +1171,6 @@ static void cw_mount_page_content(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                         IUI_CARD(&(iui_card_t){
                             .title    = "Pure-C11 API Options",
                             .subtitle = "Designated-initializer struct fields — zero magic strings, checked at compile time.",
-                            .badge    = "ISO C11",
                             .elev     = IUI_ELEV_1,
                             .gap      = iui_rem(0.60f),
                         }) {
@@ -1165,10 +1208,10 @@ static void cw_mount_page_content(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                         .cols = compact ? "1fr" : "repeat(auto-fit, minmax(16rem, 1fr))",
                         .gap  = iui_rem(0.85f),
                     }) {
-                        IUI_CARD(&(iui_card_t){ .title = "Keyboard Contract", .badge = "WCAG 2.1.1", .elev = IUI_ELEV_1, .gap = iui_rem(0.45f) }) {
+                        IUI_CARD(&(iui_card_t){ .title = "Keyboard Contract", .elev = IUI_ELEV_1, .gap = iui_rem(0.45f) }) {
                             IUI_TEXT(pg->kb_contract, &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true, .selectable = true });
                         }
-                        IUI_CARD(&(iui_card_t){ .title = "WCAG 2.2 AA+ Contract", .badge = "Verified", .tone = IUI_TONE_SUCCESS, .elev = IUI_ELEV_1, .gap = iui_rem(0.45f) }) {
+                        IUI_CARD(&(iui_card_t){ .title = "WCAG 2.2 AA+ Contract", .elev = IUI_ELEV_1, .gap = iui_rem(0.45f) }) {
                             IUI_TEXT(pg->wcag_contract, &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true, .selectable = true });
                         }
                     }
@@ -1245,7 +1288,6 @@ static void cw_sidebar_list_sync(iui_ctx_t *ctx, void *ud) {
                     .variant    = ((int32_t)i == active) ? IUI_BTN_TINTED : IUI_BTN_GHOST,
                     .on_click   = cw_on_select_page, .ud = &g_cw_nav_uds[i],
                 });
-                if (app->tooltips) iui_tooltip_attach(app->tooltips, b, pg->title);
                 iui_layout_in_t bli = *iui_node_get_layout(ctx, b);
                 bli.width   = iui_pct(100.0f);
                 bli.justify = IUI_START;

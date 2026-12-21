@@ -111,18 +111,20 @@ typedef struct site_app {
     iui_sig_t           comp_sidebar_sig; /* bool: component wiki sidebar expanded */
     iui_sig_t           docs_sidebar_sig; /* bool: docs sidebar expanded */
 
-    /* Section 1 — Home Live Reactivity Proof */
-    iui_sig_t           home_clicks;      /* i32 */
-    iui_sig_t           home_gain;        /* f32 [0..1] */
-    iui_sig_t           home_glow;        /* bool */
-    iui_sig_t           home_paint_ops;   /* i32 paint-only updates */
+    /* Section 1 — Home Live Reactive Card Playground & Peer Comparison */
+    iui_sig_t           home_radius;       /* f32 [0..24] px */
+    iui_sig_t           home_opacity;      /* f32 [0.35..1.0] */
+    iui_sig_t           home_elev;         /* i32: 0=Flat, 1=Raised, 2=Floating */
+    iui_sig_t           home_accent;       /* bool: highlight border & tint */
+    iui_sig_t           home_paint_ops;    /* i32 paint-only property writes */
     uint64_t            home_layout_base;
-    iui_sig_t           home_derived_txt; /* memo str */
-    iui_sig_t           home_proof_txt;   /* memo str */
-    iui_node_t          home_spring_card;
-    float               home_spring_rot;
+    bool                home_resetting;
+    iui_sig_t           home_preview_meta; /* memo str */
+    iui_sig_t           home_proof_txt;    /* memo str */
+    iui_sig_t           home_peer_idx;     /* i32: 0=GPUI, 1=Qt 6, 2=React, 3=SolidJS */
 
-    /* Section 2 — Manifesto Live Self-Auditor State */
+    /* Section 2 — Manifesto Pipeline & Live Self-Auditor State */
+    iui_sig_t           man_pipe_mode;       /* i32: 0=Paint-Only, 1=Layout-Affecting */
     iui_sig_t           man_audit_runs;      /* i32 */
     iui_sig_t           man_audit_nodes;     /* str */
     iui_sig_t           man_audit_overflows; /* str */
@@ -158,6 +160,7 @@ typedef struct site_app {
     /* Component Page 3: Sliders & Progress (1 shared float signal!) */
     iui_sig_t           cw_sl_val;           /* f32 [0..1] */
     iui_sig_t           cw_sl_readout;       /* memo str */
+    iui_sig_t           cw_sl_ring_lbl;      /* memo str */
 
     /* Component Page 4: Text Inputs & Code Editor */
     iui_doc_t           cw_tf_doc;
@@ -240,27 +243,38 @@ typedef struct site_app {
     iui_sig_t           bench_sig_status;
     iui_sig_t           bench_node_status;
     iui_sig_t           bench_spark_ver;
+    iui_sig_t           bench_has_data;
     float               bench_samples[16];
     uint32_t            bench_runs;
 
-    /* Section 6 — Studio Mini-IDE */
-    iui_sig_t           studio_file_idx;     /* i32 0..SITE_STUDIO_FILE_COUNT-1 */
-    iui_sig_t           studio_tree_sel;     /* i32 item.id */
-    iui_sig_t           studio_h_split;      /* f32 */
-    iui_sig_t           studio_v_split;      /* f32 */
-    iui_sig_t           studio_bottom_tab;   /* i32: 0=Logs, 1=Telemetry */
-    iui_sig_t           studio_log_total;    /* i32: 100000 */
-    iui_sig_t           studio_log_sel;      /* i32 */
-    iui_sig_t           studio_spark_ver;    /* i32 */
-    iui_sig_t           studio_status_txt;   /* memo str */
-    iui_sig_t           studio_active_file;  /* str */
+    /* Section 6 — Real Live Token, Audit & Causal Trace Developer Studio */
+    iui_sig_t           studio_file_idx;      /* i32 0..SITE_STUDIO_FILE_COUNT-1 */
+    iui_sig_t           studio_tree_sel;      /* i32 item.id */
+    iui_sig_t           studio_h_split;       /* f32 */
+    iui_sig_t           studio_v_split;       /* f32 */
+    iui_sig_t           studio_bottom_tab;    /* i32: 0=Causal Trace, 1=Scene Audit, 2=100k VList */
+    iui_sig_t           studio_font_px;       /* f32: 12..20 px */
+    iui_sig_t           studio_radius_px;     /* f32: 2..14 px */
+    iui_sig_t           studio_wcag_pri;      /* memo str */
+    iui_sig_t           studio_wcag_acc;      /* memo str */
+    iui_sig_t           studio_wcag_btn;      /* memo str */
+    iui_sig_t           studio_trace_summary; /* str */
+    iui_sig_t           studio_trace_text;    /* str */
+    iui_sig_t           studio_audit_badge;   /* str */
+    iui_sig_t           studio_audit_tone;    /* i32 (iui_tone_t) */
+    iui_sig_t           studio_audit_summary; /* str */
+    iui_sig_t           studio_audit_json;    /* str */
+    iui_sig_t           studio_vlist_total;   /* i32: 100000 */
+    iui_sig_t           studio_vlist_sel;     /* i32 */
+    iui_sig_t           studio_vlist_info;    /* str */
+    iui_sig_t           studio_status_txt;    /* memo str */
+    iui_sig_t           studio_active_file;   /* str */
     iui_doc_t           studio_doc;
+    iui_node_t          studio_editor_node;
     iui_virtual_list_t *studio_vlist_rt;
     iui_node_t          studio_menu_anchor;
-    iui_tree_item_t     studio_tree_items[8];
-    const char         *studio_pipeline[4];
-    float               studio_frame_ms[20];
-    uint32_t            studio_build_count;
+    iui_tree_item_t     studio_tree_items[7];
+    bool                studio_syncing_theme;
 
     /* Global Overlays & Managers */
     iui_context_menu_t *cmenu;
@@ -336,37 +350,37 @@ static void site_sync_browser_route(site_app_t *app, site_route_t r,
     switch (r) {
         case SITE_ROUTE_MANIFESTO:
             snprintf(hash, sizeof(hash), "#/manifesto");
-            snprintf(win_title, sizeof(win_title), "Agent-Native Manifesto — Ignite UI v1.0");
+            snprintf(win_title, sizeof(win_title), "Manifesto — Ignite UI v0.1.0");
             break;
         case SITE_ROUTE_COMPONENTS: {
             const site_comp_page_t *cp = site_get_comp_page(comp_idx);
             if (comp_idx == 0u || !cp) {
                 snprintf(hash, sizeof(hash), "#/components");
-                snprintf(win_title, sizeof(win_title), "Component Wiki — Ignite UI v1.0");
+                snprintf(win_title, sizeof(win_title), "Component Wiki — Ignite UI v0.1.0");
             } else {
                 snprintf(hash, sizeof(hash), "#/components/%s", cp->slug);
-                snprintf(win_title, sizeof(win_title), "%s — Ignite UI v1.0 Components", cp->title);
+                snprintf(win_title, sizeof(win_title), "%s — Ignite UI v0.1.0 Components", cp->title);
             }
             break;
         }
         case SITE_ROUTE_DOCS: {
             const site_doc_page_t *pg = site_get_doc_page(doc_idx);
             snprintf(hash, sizeof(hash), "#/docs/%s", pg ? pg->slug : "quick-start");
-            snprintf(win_title, sizeof(win_title), "%s — Ignite UI v1.0 Docs", pg ? pg->title : "Docs");
+            snprintf(win_title, sizeof(win_title), "%s — Ignite UI v0.1.0 Docs", pg ? pg->title : "Docs");
             break;
         }
         case SITE_ROUTE_BENCHMARKS:
             snprintf(hash, sizeof(hash), "#/benchmarks");
-            snprintf(win_title, sizeof(win_title), "Benchmarks — Ignite UI v1.0");
+            snprintf(win_title, sizeof(win_title), "Benchmarks — Ignite UI v0.1.0");
             break;
         case SITE_ROUTE_STUDIO:
             snprintf(hash, sizeof(hash), "#/studio");
-            snprintf(win_title, sizeof(win_title), "Studio Mini-IDE — Ignite UI v1.0");
+            snprintf(win_title, sizeof(win_title), "Developer Studio — Ignite UI v0.1.0");
             break;
         case SITE_ROUTE_HOME:
         default:
             snprintf(hash, sizeof(hash), "#/");
-            snprintf(win_title, sizeof(win_title), "Ignite UI v1.0 — Pure ISO C11 Agent-Native GPU UI Framework");
+            snprintf(win_title, sizeof(win_title), "Ignite UI v0.1.0 — Native & WebAssembly UI in Plain C11");
             break;
     }
 
@@ -375,9 +389,10 @@ static void site_sync_browser_route(site_app_t *app, site_route_t r,
     if (push_hash) iui_wasm_set_hash(hash);
     iui_wasm_set_title(win_title);
 #else
-    (void)hash; (void)push_hash;
-    const iui_backend_vtable_t *be = app && app->ctx ? iui_ctx_backend(app->ctx) : NULL;
-    if (be && be->win_set_title) be->win_set_title(be->ud, app->win, win_title);
+    (void)push_hash;
+    if (app && app->ctx) {
+        iui_win_set_route(app->ctx, app->win, hash, win_title);
+    }
 #endif
 }
 
@@ -429,10 +444,11 @@ static void site_apply_hash(site_app_t *app, const char *raw_hash) {
         if (*slug == '\0') {
             comp_idx = 0;
         } else {
+            const char *eff_slug = (strcmp(slug, "overlays") == 0) ? "overlays-nav" : slug;
             comp_idx = 0;
             for (uint32_t i = 0u; i < SITE_COMP_COUNT; i++) {
                 const site_comp_page_t *cp = site_get_comp_page(i);
-                if (cp && strcmp(cp->slug, slug) == 0) {
+                if (cp && strcmp(cp->slug, eff_slug) == 0) {
                     comp_idx = (int32_t)i;
                     break;
                 }
@@ -520,126 +536,18 @@ static iui_node_t site_build_brand_emblem(iui_ctx_t *ctx, float size_rem, bool o
     return v;
 }
 
-/* Syntax-highlighted, drag-selectable C11 code card with Copy button + toast feedback */
-typedef struct {
-    site_app_t *app;
-    iui_node_t  text_node;
-    const char *code;
-} site_code_card_rt_t;
-
-static void site_code_card_free(void *ud) {
-    site_code_card_rt_t *rt = (site_code_card_rt_t *)ud;
-    if (!rt) return;
-    iui_alloc_t a = iui_alloc_default();
-    iui_mem_free(&a, rt);
-}
-
-static void site_code_card_sync(iui_ctx_t *ctx, void *ud) {
-    site_code_card_rt_t *rt = (site_code_card_rt_t *)ud;
-    (void)iui_sig_get_i32(ctx, iui_theme_signal(ctx));
-    if (!rt || !rt->code || !iui_node_is_alive(ctx, rt->text_node)) return;
-
-    const iui_tokens_t *tok = iui_ctx_tokens(ctx);
-    iui_text_span_t spans[256];
-    uint32_t total = 0u;
-    bool in_blk = false;
-    uint32_t len = (uint32_t)strlen(rt->code);
-    uint32_t pos = 0u;
-    while (pos < len && total < 256u) {
-        uint32_t ls = pos;
-        while (pos < len && rt->code[pos] != '\n') pos++;
-        uint32_t llen = pos - ls;
-        if (llen > 0u) {
-            uint32_t n = iui_syntax_highlight_line(tok, IUI_LANG_C11, rt->code + ls, llen,
-                                                   in_blk, &in_blk, spans + total, 256u - total);
-            for (uint32_t i = 0u; i < n; i++) spans[total + i].start += ls;
-            total += n;
-        }
-        if (pos < len && rt->code[pos] == '\n') pos++;
-    }
-    iui_node_set_text_spans(ctx, rt->text_node, spans, total);
-}
-
-static void site_code_card_copy(iui_ev_t *ev, void *ud) {
-    site_code_card_rt_t *rt = (site_code_card_rt_t *)ud;
-    if (!rt || !rt->code) return;
-    iui_clipboard_set(ev->ctx, rt->code, strlen(rt->code));
-    if (rt->app && rt->app->toasts) {
-        iui_toast_push(rt->app->toasts, "Copied C11 snippet to clipboard", IUI_TONE_SUCCESS, 2000u);
-    }
-}
-
-static iui_node_t site_build_code_card(iui_ctx_t *ctx, site_app_t *app,
-                                       const char *title, const char *code) {
-    iui_node_t card = iui_build_box(ctx, &(iui_box_t){
-        .layout = { .dir = IUI_DIR_COL, .w = iui_pct(100.0f) },
-        .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_BORDER_SUBTLE,
-                    .border_w = 1.0f, .radius_rem = 0.65f, .elev = IUI_ELEV_1 },
-        .role   = IUI_A11Y_ROLE_REGION,
-        .a11y_label = title ? title : "C11 code example",
+/* Dogfood core IUI_CODE_BLOCK (M9 ergonomics: syntax highlighting, Copy button, toast feedback) */
+static inline iui_node_t site_build_code_card(iui_ctx_t *ctx, site_app_t *app,
+                                              const char *title, const char *code) {
+    (void)app;
+    return iui_build_code_block_spec(ctx, &(iui_code_block_t){
+        .title           = title ? title : "example.c",
+        .code            = code ? code : "",
+        .lang            = IUI_LANG_C11,
+        .a11y_label      = title ? title : "C11 code example",
+        .copy_button     = true,
+        .show_copy_toast = true,
     });
-    if (iui_node_is_null(card)) return card;
-
-    iui_alloc_t a = iui_alloc_default();
-    site_code_card_rt_t *rt = (site_code_card_rt_t *)iui_mem_calloc(&a, 1u, sizeof(site_code_card_rt_t));
-    if (!rt) return card;
-    rt->app  = app;
-    rt->code = code ? code : "";
-
-    iui_builder_push(ctx, card);
-    /* Crisp code card header bar */
-    iui_node_t hdr = iui_build_box(ctx, &(iui_box_t){
-        .layout = { .dir = IUI_DIR_ROW, .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER,
-                    .wrap = true, .gap = iui_rem(0.4f), .pad = iui_pad_xy_rem(0.85f, 0.45f),
-                    .w = iui_pct(100.0f) },
-        .style  = { .bg_tok = IUI_TOK_SURFACE_ELEVATED, .border_tok = IUI_TOK_BORDER_SUBTLE,
-                    .border_w = 1.0f, .radius_rem = 0.60f },
-    });
-    iui_builder_push(ctx, hdr);
-    iui_node_t lhs = iui_build_row(ctx, &(iui_row_t){ .gap = iui_rem(0.45f), .align_y = IUI_CENTER, .wrap = true });
-    iui_builder_push(ctx, lhs);
-    iui_build_icon(ctx, IUI_ICON_CODE, &(iui_icon_spec_t){ .size_rem = 0.95f, .fg_tok = IUI_TOK_ACCENT_FG });
-    iui_node_t fn_sc = iui_build_box(ctx, &(iui_box_t){ .layout = { .max_w = iui_pct(100.0f) } });
-    {
-        iui_layout_in_t fli = *iui_node_get_layout(ctx, fn_sc);
-        fli.scroll_x = true;
-        fli.clip_overflow = true;
-        iui_node_set_layout(ctx, fn_sc, &fli);
-    }
-    iui_builder_push(ctx, fn_sc);
-    iui_build_text(ctx, title ? title : "example.c",
-                   &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_PRIMARY, .monospace = true });
-    iui_builder_pop(ctx);
-    iui_build_badge(ctx, &(iui_badge_t){ .text = "ISO C11", .tone = IUI_TONE_ACCENT });
-    iui_builder_pop(ctx);
-
-    iui_build_button(ctx, &(iui_btn_t){
-        .label = "Copy", .a11y_label = "Copy C11 snippet",
-        .icon = IUI_ICON_COPY, .variant = IUI_BTN_GHOST,
-        .on_click = site_code_card_copy, .ud = rt,
-    });
-    iui_builder_pop(ctx);
-
-    /* Horizontal scroll container for long code lines (0 overflow at 310px + clean bottom scrollbar gutter) */
-    iui_node_t sc = iui_build_box(ctx, &(iui_box_t){
-        .layout = { .w = iui_pct(100.0f), .pad = iui_pad_trbl_rem(0.75f, 0.90f, 1.10f, 0.90f) },
-    });
-    iui_layout_in_t sli = *iui_node_get_layout(ctx, sc);
-    sli.scroll_x = true;
-    sli.clip_overflow = true;
-    iui_node_set_layout(ctx, sc, &sli);
-
-    iui_builder_push(ctx, sc);
-    rt->text_node = iui_build_text(ctx, rt->code, &(iui_text_t){
-        .role = IUI_TYPE_CODE, .fg_tok = IUI_TOK_FG_PRIMARY,
-        .monospace = true, .selectable = true,
-    });
-    iui_builder_pop(ctx);
-    iui_builder_pop(ctx);
-
-    iui_on_cleanup(ctx, site_code_card_free, rt);
-    iui_effect_create(ctx, site_code_card_sync, rt);
-    return card;
 }
 
 /* Reactive themed hero gradient + frosted glass binder (100% atomic Dark/Light!) */

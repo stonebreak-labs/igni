@@ -150,7 +150,17 @@ static inline bool site_app_tick(iui_ctx_t *ctx, float dt_sec, void *ud) {
     return false; /* 0% idle CPU when no spring or smooth-scroll animation is active! */
 }
 
-static void site_app_mount(iui_ctx_t *ctx, iui_win_t win, site_app_t *app) {
+static void site_app_cleanup_docs(void *ud) {
+    site_app_t *app = (site_app_t *)ud;
+    if (!app || !app->ctx) return;
+    if (iui_doc_is_alive(app->ctx, app->cw_search_doc)) iui_doc_destroy(app->ctx, app->cw_search_doc);
+    if (iui_doc_is_alive(app->ctx, app->cw_tf_doc))     iui_doc_destroy(app->ctx, app->cw_tf_doc);
+    if (iui_doc_is_alive(app->ctx, app->cw_ed_doc))     iui_doc_destroy(app->ctx, app->cw_ed_doc);
+    if (iui_doc_is_alive(app->ctx, app->doc5_editor_doc)) iui_doc_destroy(app->ctx, app->doc5_editor_doc);
+    if (iui_doc_is_alive(app->ctx, app->studio_doc))    iui_doc_destroy(app->ctx, app->studio_doc);
+}
+
+static void site_app_mount_into(iui_ctx_t *ctx, iui_win_t win, iui_node_t mount_root, site_app_t *app) {
     char saved_init_route[128];
     snprintf(saved_init_route, sizeof(saved_init_route), "%s", app->initial_route);
     memset(app, 0, sizeof(*app));
@@ -167,15 +177,18 @@ static void site_app_mount(iui_ctx_t *ctx, iui_win_t win, site_app_t *app) {
     app->docs_sidebar_sig   = iui_sig_bool(ctx, true);
     app->theme_popover_open = iui_sig_bool(ctx, false);
 
-    /* Home live reactivity proof */
-    app->home_clicks      = iui_sig_i32(ctx, 1);
-    app->home_gain        = iui_sig_f32(ctx, 0.72f);
-    app->home_glow        = iui_sig_bool(ctx, true);
-    app->home_paint_ops   = iui_sig_i32(ctx, 0);
-    app->home_derived_txt = iui_memo_str(ctx, home_compute_derived, app);
-    app->home_proof_txt   = iui_memo_str(ctx, home_compute_proof, app);
+    /* Home Live Reactive Card Playground & Peer Comparison */
+    app->home_radius       = iui_sig_f32(ctx, 12.0f);
+    app->home_opacity      = iui_sig_f32(ctx, 1.0f);
+    app->home_elev         = iui_sig_i32(ctx, 2);
+    app->home_accent       = iui_sig_bool(ctx, true);
+    app->home_paint_ops    = iui_sig_i32(ctx, 0);
+    app->home_preview_meta = iui_memo_str(ctx, home_compute_meta, app);
+    app->home_proof_txt    = iui_memo_str(ctx, home_compute_proof, app);
+    app->home_peer_idx     = iui_sig_i32(ctx, 0);
 
-    /* Manifesto Live Self-Auditor state (all counters "--" until live iui_audit_window() runs) */
+    /* Manifesto Interactive Pipeline & Live Self-Auditor state */
+    app->man_pipe_mode       = iui_sig_i32(ctx, 0);
     app->man_audit_runs      = iui_sig_i32(ctx, 0);
     app->man_audit_nodes     = iui_sig_str(ctx, "--");
     app->man_audit_overflows = iui_sig_str(ctx, "--");
@@ -183,8 +196,8 @@ static void site_app_mount(iui_ctx_t *ctx, iui_win_t win, site_app_t *app) {
     app->man_audit_overlaps  = iui_sig_str(ctx, "--");
     app->man_audit_contrast  = iui_sig_str(ctx, "--");
     app->man_audit_targets   = iui_sig_str(ctx, "--");
-    app->man_audit_summary   = iui_sig_str(ctx, "Ready - click 'Run Live WCAG & Overflow Audit' to verify this live window.");
-    app->man_audit_json      = iui_sig_str(ctx, "{\"status\":\"ready\",\"hint\":\"Click Run Live WCAG & Overflow Audit above\"}");
+    app->man_audit_summary   = iui_sig_str(ctx, "Click Run Live Audit to inspect every node on this page.");
+    app->man_audit_json      = iui_sig_str(ctx, "{\"status\":\"ready\",\"hint\":\"Click Run Live Audit above\"}");
 
     /* Dedicated Component Wiki (#/components & #/components/<slug>) */
     app->cw_search_doc = iui_doc_create(ctx, "");
@@ -208,12 +221,13 @@ static void site_app_mount(iui_ctx_t *ctx, iui_win_t win, site_app_t *app) {
     app->cw_sel_readout = iui_memo_str(ctx, cw_sel_compute_readout, app);
 
     /* Component Page 3: Sliders & Progress (1 shared float signal) */
-    app->cw_sl_val     = iui_sig_f32(ctx, 0.68f);
-    app->cw_sl_readout = iui_memo_str(ctx, cw_sl_compute_readout, app);
+    app->cw_sl_val      = iui_sig_f32(ctx, 0.68f);
+    app->cw_sl_readout  = iui_memo_str(ctx, cw_sl_compute_readout, app);
+    app->cw_sl_ring_lbl = iui_memo_str(ctx, cw_sl_compute_ring_lbl, app);
 
     /* Component Page 4: Text Inputs & Code Editor */
-    app->cw_tf_doc   = iui_doc_create(ctx, "Ignite UI v1.0 — Pure ISO C11");
-    app->cw_tf_val   = iui_sig_str(ctx, "Ignite UI v1.0 — Pure ISO C11");
+    app->cw_tf_doc   = iui_doc_create(ctx, "Ignite UI v0.1.0 — Pure ISO C11");
+    app->cw_tf_val   = iui_sig_str(ctx, "Ignite UI v0.1.0 — Pure ISO C11");
     app->cw_tf_stats = iui_memo_str(ctx, cw_tf_compute_stats, app);
     app->cw_ed_doc   = iui_doc_create(ctx,
         "/* Live Component Wiki C11 Editor (iui_doc_t) */\n"
@@ -311,45 +325,46 @@ static void site_app_mount(iui_ctx_t *ctx, iui_win_t win, site_app_t *app) {
 
     app->doc7_wcag_txt = iui_memo_str(ctx, doc7_compute_wcag, app);
 
-    /* Benchmarks live runner */
+    /* Benchmarks live runner (starts clean & empty until user clicks a live benchmark) */
     app->bench_sig_status  = iui_sig_str(ctx, "Ready - click 'Run 10,000-Signal Reactive Flush' to benchmark live.");
     app->bench_node_status = iui_sig_str(ctx, "Ready - click 'Mount & Dispose 1,000 Retained Nodes' to measure SoA pools.");
-    app->bench_spark_ver   = iui_sig_i32(ctx, 1);
-    static const float k_bs[16] = { 42, 39, 36, 38, 35, 34, 37, 35, 36, 35, 34, 36, 35, 35, 34, 35 };
-    memcpy(app->bench_samples, k_bs, sizeof(k_bs));
+    app->bench_spark_ver   = iui_sig_i32(ctx, 0);
+    app->bench_has_data    = iui_sig_bool(ctx, false);
+    memset(app->bench_samples, 0, sizeof(app->bench_samples));
 
-    /* Studio Mini-IDE state */
-    app->studio_file_idx    = iui_sig_i32(ctx, 0);
-    app->studio_tree_sel    = iui_sig_i32(ctx, 3);
-    app->studio_h_split     = iui_sig_f32(ctx, 0.24f);
-    app->studio_v_split     = iui_sig_f32(ctx, 0.58f);
-    app->studio_bottom_tab  = iui_sig_i32(ctx, 0);
-    app->studio_log_total   = iui_sig_i32(ctx, 100000);
-    app->studio_log_sel     = iui_sig_i32(ctx, 0);
-    app->studio_spark_ver   = iui_sig_i32(ctx, 1);
-    app->studio_active_file = iui_sig_str(ctx, site_get_studio_file(0u)->path);
-    app->studio_doc         = iui_doc_create(ctx, site_get_studio_file(0u)->source);
-    app->studio_status_txt  = iui_memo_str(ctx, studio_compute_status, app);
+    /* Real Live Token, Audit & Causal Trace Developer Studio */
+    const iui_theme_t *init_th = iui_ctx_theme(ctx);
+    app->studio_file_idx      = iui_sig_i32(ctx, 0);
+    app->studio_tree_sel      = iui_sig_i32(ctx, 2);
+    app->studio_h_split       = iui_sig_f32(ctx, 0.28f);
+    app->studio_v_split       = iui_sig_f32(ctx, 0.56f);
+    app->studio_bottom_tab    = iui_sig_i32(ctx, 0);
+    app->studio_font_px       = iui_sig_f32(ctx, init_th ? init_th->base_font_px : 15.0f);
+    app->studio_radius_px     = iui_sig_f32(ctx, init_th ? init_th->corner_radius : 8.0f);
+    app->studio_wcag_pri      = iui_memo_str(ctx, studio_compute_wcag_pri, app);
+    app->studio_wcag_acc      = iui_memo_str(ctx, studio_compute_wcag_acc, app);
+    app->studio_wcag_btn      = iui_memo_str(ctx, studio_compute_wcag_btn, app);
+    app->studio_trace_summary = iui_sig_str(ctx, "Causal trace active in Studio — click Refresh Trace after interacting.");
+    app->studio_trace_text    = iui_sig_str(ctx, "");
+    app->studio_audit_badge   = iui_sig_str(ctx, "Ready");
+    app->studio_audit_tone    = iui_sig_i32(ctx, (int32_t)IUI_TONE_DEFAULT);
+    app->studio_audit_summary = iui_sig_str(ctx, "Click Run Audit to execute iui_audit_window() live on Studio.");
+    app->studio_audit_json    = iui_sig_str(ctx, "{\"status\":\"ready\"}");
+    app->studio_vlist_total   = iui_sig_i32(ctx, 100000);
+    app->studio_vlist_sel     = iui_sig_i32(ctx, 0);
+    app->studio_vlist_info    = iui_sig_str(ctx, "100,000-row O(visible) virtualization benchmark — scroll to inspect live mounted slot count.");
+    app->studio_active_file   = iui_sig_str(ctx, site_get_studio_file(0u)->path);
+    app->studio_doc           = iui_doc_create(ctx, site_get_studio_file(0u)->source);
+    app->studio_status_txt    = iui_memo_str(ctx, studio_compute_status, app);
 
-    app->studio_tree_items[0] = (iui_tree_item_t){ 1u, 0u, "ignite-ui",     "v1.0", IUI_ICON_FOLDER, true,  true  };
-    app->studio_tree_items[1] = (iui_tree_item_t){ 2u, 1u, "src/core",      "C11",  IUI_ICON_FOLDER, true,  true  };
-    app->studio_tree_items[2] = (iui_tree_item_t){ 3u, 2u, "main.c",        "C11",  IUI_ICON_CODE,   false, false };
-    app->studio_tree_items[3] = (iui_tree_item_t){ 4u, 2u, "signals.c",     "DOD",  IUI_ICON_CODE,   false, false };
-    app->studio_tree_items[4] = (iui_tree_item_t){ 5u, 1u, "render",        "GPU",  IUI_ICON_FOLDER, true,  true  };
-    app->studio_tree_items[5] = (iui_tree_item_t){ 6u, 5u, "grid_layout.c", "Grid", IUI_ICON_CODE,   false, false };
-    app->studio_tree_items[6] = (iui_tree_item_t){ 7u, 5u, "post_fx.c",     "GPU",  IUI_ICON_CODE,   false, false };
-    app->studio_tree_items[7] = (iui_tree_item_t){ 8u, 1u, "Makefile",      "make", IUI_ICON_FILE,   false, false };
+    app->studio_tree_items[0] = (iui_tree_item_t){ 1u, 0u, "examples",           "v0.1.0", IUI_ICON_FOLDER, true,  true  };
+    app->studio_tree_items[1] = (iui_tree_item_t){ 2u, 1u, "hello_app.c",        "C11",    IUI_ICON_CODE,   false, false };
+    app->studio_tree_items[2] = (iui_tree_item_t){ 3u, 1u, "sysmon.c",           "Linux",  IUI_ICON_CODE,   false, false };
+    app->studio_tree_items[3] = (iui_tree_item_t){ 4u, 1u, "notes.c",            "App",    IUI_ICON_CODE,   false, false };
+    app->studio_tree_items[4] = (iui_tree_item_t){ 5u, 1u, "reactive_signals.c", "Signals",IUI_ICON_CODE,   false, false };
+    app->studio_tree_items[5] = (iui_tree_item_t){ 6u, 1u, "Makefile",           "Build",  IUI_ICON_FILE,   false, false };
 
-    app->studio_pipeline[0] = "1. Compile ISO C11 Core";
-    app->studio_pipeline[1] = "2. Link Freestanding WASM";
-    app->studio_pipeline[2] = "3. Verify 756x Matrix";
-    app->studio_pipeline[3] = "4. Vulkan 4x MSAA Diff";
-
-    static const float k_sf[20] = {
-        2.1f, 1.9f, 2.3f, 1.8f, 2.0f, 1.7f, 2.2f, 1.9f, 1.8f, 2.1f,
-        1.7f, 1.9f, 2.0f, 1.6f, 1.8f, 1.7f, 1.9f, 1.6f, 1.8f, 1.7f
-    };
-    memcpy(app->studio_frame_ms, k_sf, sizeof(k_sf));
+    iui_on_cleanup(ctx, site_app_cleanup_docs, app);
 
     /* Apply initial route (CLI --route or browser window.location.hash) before mounting! */
     if (app->initial_route[0]) {
@@ -360,23 +375,28 @@ static void site_app_mount(iui_ctx_t *ctx, iui_win_t win, site_app_t *app) {
         const char *h = iui_wasm_initial_hash();
         if (h && h[0]) site_apply_hash(app, h);
     }
+#else
+    else {
+        site_sync_browser_route(app, SITE_ROUTE_HOME, 0u, 0u, false);
+    }
 #endif
 
-    /* Global Overlays & Managers */
-    app->cmenu     = iui_context_menu_create(ctx, win);
-    app->tooltips  = iui_tooltip_mgr_create(ctx, win);
-    app->toasts    = iui_toast_mgr_create(ctx, win);
-    app->palette   = iui_palette_create(ctx, win);
-    app->hints     = iui_hints_create(ctx, win);
-    app->inspector = iui_inspector_create(ctx, win);
+    /* Lazy Per-Window Services (M9 Ergonomics — shared seamlessly with IUI_CODE_BLOCK copy toasts) */
+    app->cmenu     = iui_win_menu(ctx, win);
+    app->tooltips  = iui_win_tooltips(ctx, win);
+    app->toasts    = iui_win_toasts(ctx, win);
+    app->palette   = iui_win_palette(ctx, win);
+    app->hints     = iui_win_hints(ctx, win);
+    app->inspector = iui_win_inspector(ctx, win);
 
-    /* Index all 6 routes, 8 Component Wiki pages, 9 docs pages, 4 theme presets, zoom & devtools into Command Palette */
-    iui_palette_add_cmd(app->palette, 0u, "Navigate", "Home — Flagship Overview",   "#/",           site_on_palette_cmd, app);
-    iui_palette_add_cmd(app->palette, 1u, "Navigate", "Agent-Native Manifesto",     "#/manifesto",  site_on_palette_cmd, app);
+    /* Clear any prior commands on hot-reload before indexing routes, components, docs & theme presets */
+    iui_palette_clear_cmds(app->palette);
+    iui_palette_add_cmd(app->palette, 0u, "Navigate", "Home — Overview",            "#/",           site_on_palette_cmd, app);
+    iui_palette_add_cmd(app->palette, 1u, "Navigate", "Engineering Manifesto",      "#/manifesto",  site_on_palette_cmd, app);
     iui_palette_add_cmd(app->palette, 2u, "Navigate", "Component Wiki (35)",        "#/components", site_on_palette_cmd, app);
     iui_palette_add_cmd(app->palette, 3u, "Navigate", "Documentation Wiki",         "#/docs",       site_on_palette_cmd, app);
     iui_palette_add_cmd(app->palette, 4u, "Navigate", "Live Benchmarks & Stress",   "#/benchmarks", site_on_palette_cmd, app);
-    iui_palette_add_cmd(app->palette, 5u, "Navigate", "Studio Mini-IDE Workbench",  "#/studio",     site_on_palette_cmd, app);
+    iui_palette_add_cmd(app->palette, 5u, "Navigate", "Developer Studio",           "#/studio",     site_on_palette_cmd, app);
     for (uint32_t i = 0u; i < SITE_COMP_COUNT; i++) {
         const site_comp_page_t *cp = site_get_comp_page(i);
         iui_palette_add_cmd(app->palette, 300u + i, "Components", cp->title, cp->slug, site_on_palette_cmd, app);
@@ -396,18 +416,24 @@ static void site_app_mount(iui_ctx_t *ctx, iui_win_t win, site_app_t *app) {
     iui_palette_add_cmd(app->palette, 220u, "DevTools", "Toggle Vimium Hints",           "Ctrl+J",       site_on_palette_cmd, app);
     iui_palette_add_cmd(app->palette, 221u, "DevTools", "Toggle Element Inspector",      "Ctrl+Shift+I", site_on_palette_cmd, app);
 
-    iui_node_t root = iui_win_root(ctx, win);
+    float init_w = 1280.0f, init_h = 800.0f;
+    iui_win_size(ctx, win, &init_w, &init_h);
+    bool nav_compact = (iui_breakpoint(iui_ctx_tokens(ctx), init_w) <= IUI_BP_SM);
+
+    iui_node_t root = !iui_node_is_null(mount_root) ? mount_root : iui_win_root(ctx, win);
     IUI_MOUNT(ctx, root) {
         IUI_BOX(&(iui_box_t){
             .layout = { .dir = IUI_DIR_COL, .fill = true },
             .style  = { .bg_tok = IUI_TOK_SURFACE_BASE },
             .role   = IUI_A11Y_ROLE_REGION, .a11y_label = "Ignite UI Flagship Site",
         }) {
-            /* ── Sticky Frosted Top Navigation Bar ── */
+            /* ── Sticky Frosted Top Navigation Bar (1 row on desktop even at 18px; compact on mobile) ── */
             IUI_BOX(&(iui_box_t){
                 .layout = { .dir = IUI_DIR_ROW, .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER,
-                            .wrap = true, .gap = iui_rem(0.45f), .pad = iui_pad_xy_rem(0.95f, 0.50f),
-                            .w = iui_pct(100.0f) },
+                            .wrap = true,
+                            .gap = iui_rem(nav_compact ? 0.30f : 0.35f),
+                            .pad = nav_compact ? iui_pad_xy_rem(0.50f, 0.30f) : iui_pad_xy_rem(0.70f, 0.38f),
+                            .w = iui_pct(100.0f), .no_shrink = true },
                 .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_BORDER_SUBTLE,
                             .border_w = 1.0f, .elev = IUI_ELEV_1, .backdrop_blur = 16.0f, .z_index = 20 },
                 .role   = IUI_A11Y_ROLE_TOOLBAR, .a11y_label = "Primary Navigation",
@@ -415,75 +441,103 @@ static void site_app_mount(iui_ctx_t *ctx, iui_win_t win, site_app_t *app) {
                 app->topbar_node = iui_builder_parent(ctx);
 
                 /* Brand Logo + Title */
-                IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.45f), .align_y = IUI_CENTER }) {
+                IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.40f), .align_y = IUI_CENTER }) {
                     IUI_BOX(&(iui_box_t){
-                        .layout = { .w = iui_rem(1.9f), .h = iui_rem(1.9f),
+                        .layout = { .w = iui_rem(1.75f), .h = iui_rem(1.75f),
                                     .align_x = IUI_CENTER, .align_y = IUI_CENTER },
-                        .style  = { .bg_tok = IUI_TOK_ACCENT, .radius_rem = 0.45f },
+                        .style  = { .bg_tok = IUI_TOK_ACCENT, .radius_rem = 0.42f },
                     }) {
-                        site_build_brand_emblem(ctx, 1.15f, true);
+                        site_build_brand_emblem(ctx, 1.05f, true);
                     }
                     IUI_TEXT("Ignite UI", &(iui_text_t){ .role = IUI_TYPE_H3, .fg_tok = IUI_TOK_FG_PRIMARY });
-                    IUI_BADGE(&(iui_badge_t){ .text = "v1.0", .tone = IUI_TONE_ACCENT });
+                    if (!nav_compact) {
+                        IUI_BADGE(&(iui_badge_t){ .text = "v0.1.0", .tone = IUI_TONE_ACCENT });
+                    }
                 }
 
                 /* Section Navigation Tabs (6 top-level routes) */
-                IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.25f), .align_y = IUI_CENTER, .wrap = true }) {
-                    app->nav_btns[0] = IUI_BUTTON(&(iui_btn_t){
-                        .label = "Home", .variant = IUI_BTN_GHOST, .on_click = nav_on_home, .ud = app,
-                    });
-                    app->nav_btns[1] = IUI_BUTTON(&(iui_btn_t){
-                        .label = "Manifesto", .variant = IUI_BTN_GHOST, .on_click = nav_on_manifesto, .ud = app,
-                    });
-                    app->nav_btns[2] = IUI_BUTTON(&(iui_btn_t){
-                        .label = "Components", .variant = IUI_BTN_GHOST, .on_click = nav_on_components, .ud = app,
-                    });
-                    app->nav_btns[3] = IUI_BUTTON(&(iui_btn_t){
-                        .label = "Docs", .variant = IUI_BTN_GHOST, .on_click = nav_on_docs, .ud = app,
-                    });
-                    app->nav_btns[4] = IUI_BUTTON(&(iui_btn_t){
-                        .label = "Benchmarks", .variant = IUI_BTN_GHOST, .on_click = nav_on_benchmarks, .ud = app,
-                    });
-                    app->nav_btns[5] = IUI_BUTTON(&(iui_btn_t){
-                        .label = "Studio", .variant = IUI_BTN_GHOST, .on_click = nav_on_studio, .ud = app,
-                    });
+                IUI_ROW(&(iui_row_t){ .gap = iui_rem(nav_compact ? 0.12f : 0.16f), .align_y = IUI_CENTER, .wrap = true }) {
+                    static const char *const k_nav_lbls[SITE_NAV_COUNT] = {
+                        "Home", "Manifesto", "Components", "Docs", "Benchmarks", "Studio"
+                    };
+                    iui_ev_fn nav_fns[SITE_NAV_COUNT] = {
+                        nav_on_home, nav_on_manifesto, nav_on_components,
+                        nav_on_docs, nav_on_benchmarks, nav_on_studio
+                    };
+                    for (uint32_t ni = 0u; ni < SITE_NAV_COUNT; ni++) {
+                        iui_node_t nb = IUI_BUTTON(&(iui_btn_t){
+                            .label = k_nav_lbls[ni], .variant = IUI_BTN_GHOST, .on_click = nav_fns[ni], .ud = app,
+                        });
+                        iui_layout_in_t nli = *iui_node_get_layout(ctx, nb);
+                        nli.pad = nav_compact ? iui_pad_xy_rem(0.48f, 0.28f) : iui_pad_xy_rem(0.58f, 0.34f);
+                        iui_node_set_layout(ctx, nb, &nli);
+                        app->nav_btns[ni] = nb;
+                    }
                 }
 
                 /* Utility Cluster: Search (Ctrl+K), Theme Preset Picker, Dark/Light Toggle, Font Scale */
-                IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.35f), .align_y = IUI_CENTER, .wrap = true }) {
-                    iui_node_t sb = IUI_BUTTON(&(iui_btn_t){
-                        .label = "Search", .a11y_label = "Search docs, components and commands (Ctrl+K)",
-                        .icon = IUI_ICON_SEARCH, .variant = IUI_BTN_SURFACE,
-                        .on_click = nav_on_search, .ud = app,
-                    });
-                    iui_tooltip_attach(app->tooltips, sb, "Fuzzy Search & Commands (Ctrl+K)");
+                IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.25f), .align_y = IUI_CENTER, .wrap = true }) {
+                    iui_node_t sb = nav_compact
+                        ? IUI_ICON_BUTTON(&(iui_icon_btn_t){
+                              .icon = IUI_ICON_SEARCH,
+                              .a11y_label = "Search docs, components and commands (Ctrl+K)",
+                              .tooltip = "Open Command Palette (Ctrl+K)",
+                              .variant = IUI_BTN_SURFACE, .on_click = nav_on_search, .ud = app,
+                          })
+                        : IUI_BUTTON(&(iui_btn_t){
+                              .label = "Search", .a11y_label = "Search docs, components and commands (Ctrl+K)",
+                              .icon = IUI_ICON_SEARCH, .variant = IUI_BTN_SURFACE,
+                              .on_click = nav_on_search, .ud = app,
+                          });
+                    if (!nav_compact) {
+                        iui_layout_in_t sli = *iui_node_get_layout(ctx, sb);
+                        sli.pad = iui_pad_xy_rem(0.60f, 0.34f);
+                        iui_node_set_layout(ctx, sb, &sli);
+                    }
+                    iui_tooltip_attach(app->tooltips, sb, "Open Command Palette (Ctrl+K)");
 
-                    app->theme_picker_anchor = IUI_BUTTON(&(iui_btn_t){
-                        .label = "Themes", .a11y_label = "Theme preset picker",
-                        .icon = IUI_ICON_SPARKLES, .variant = IUI_BTN_SURFACE,
-                        .on_click = nav_on_theme_picker_toggle, .ud = app,
-                    });
-                    IUI_INTO(app->theme_picker_anchor) {
-                        IUI_BOX(&(iui_box_t){
-                            .layout = { .w = iui_rem(0.60f), .h = iui_rem(0.60f) },
-                            .style  = { .bg_tok = IUI_TOK_ACCENT, .radius_rem = 0.30f },
-                        }) {}
+                    app->theme_picker_anchor = nav_compact
+                        ? IUI_ICON_BUTTON(&(iui_icon_btn_t){
+                              .icon = IUI_ICON_SPARKLES, .a11y_label = "Theme preset picker",
+                              .tooltip = "Switch among 4 built-in color palettes",
+                              .variant = IUI_BTN_SURFACE, .on_click = nav_on_theme_picker_toggle, .ud = app,
+                          })
+                        : IUI_BUTTON(&(iui_btn_t){
+                              .label = "Themes", .a11y_label = "Theme preset picker",
+                              .icon = IUI_ICON_SPARKLES, .variant = IUI_BTN_SURFACE,
+                              .on_click = nav_on_theme_picker_toggle, .ud = app,
+                          });
+                    if (!nav_compact) {
+                        iui_layout_in_t tli = *iui_node_get_layout(ctx, app->theme_picker_anchor);
+                        tli.pad = iui_pad_xy_rem(0.60f, 0.34f);
+                        iui_node_set_layout(ctx, app->theme_picker_anchor, &tli);
+                        IUI_INTO(app->theme_picker_anchor) {
+                            IUI_BOX(&(iui_box_t){
+                                .layout = { .w = iui_rem(0.55f), .h = iui_rem(0.55f) },
+                                .style  = { .bg_tok = IUI_TOK_ACCENT, .radius_rem = 0.28f },
+                            }) {}
+                        }
                     }
                     iui_tooltip_attach(app->tooltips, app->theme_picker_anchor,
-                                       "Choose Theme Preset (4 Curated Palettes - 0 Layout Passes)");
+                                       "Switch among 4 built-in color palettes");
 
                     iui_node_t tb = IUI_ICON_BUTTON(&(iui_icon_btn_t){
                         .icon = IUI_ICON_SUN_MOON, .a11y_label = "Toggle Dark or Light theme",
-                        .tooltip = "Toggle Dark / Light Theme", .variant = IUI_BTN_SURFACE,
+                        .tooltip = "Toggle Dark / Light theme", .variant = IUI_BTN_SURFACE,
                         .on_click = nav_on_theme_toggle, .ud = app,
                     });
-                    iui_tooltip_attach(app->tooltips, tb, "Quick Toggle: Ignite Carbon / Alabaster Light");
+                    iui_tooltip_attach(app->tooltips, tb, "Switch between Dark and Light themes");
 
                     iui_node_t zb = IUI_BUTTON(&(iui_btn_t){
                         .label = "Aa", .a11y_label = "Cycle font scale 100% 125% 150%",
                         .variant = IUI_BTN_SURFACE, .on_click = nav_on_zoom_cycle, .ud = app,
                     });
-                    iui_tooltip_attach(app->tooltips, zb, "Cycle Font Scale (100% / 125% / 150%)");
+                    {
+                        iui_layout_in_t zli = *iui_node_get_layout(ctx, zb);
+                        zli.pad = iui_pad_xy_rem(0.50f, 0.34f);
+                        iui_node_set_layout(ctx, zb, &zli);
+                    }
+                    iui_tooltip_attach(app->tooltips, zb, "Cycle text scale (100% / 125% / 150%)");
                 }
             }
 
@@ -496,10 +550,7 @@ static void site_app_mount(iui_ctx_t *ctx, iui_win_t win, site_app_t *app) {
                 .a11y_label = "Theme preset menu",
             }) {
                 IUI_COL(&(iui_col_t){ .gap = iui_rem(0.30f), .w = iui_pct(100.0f) }) {
-                    IUI_ROW(&(iui_row_t){ .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER, .w = iui_pct(100.0f) }) {
-                        IUI_TEXT("THEME PRESETS", &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY });
-                        IUI_BADGE(&(iui_badge_t){ .text = "0 Layout", .tone = IUI_TONE_ACCENT });
-                    }
+                    IUI_TEXT("THEME PRESETS", &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY });
                     static const char *const k_pr_names[4] = {
                         "Ignite Carbon", "Studio Indigo", "Alabaster Light", "Warm Paper"
                     };
@@ -575,6 +626,10 @@ static void site_app_mount(iui_ctx_t *ctx, iui_win_t win, site_app_t *app) {
     }
 
     (void)iui_effect_create(ctx, nav_sync_active_effect, app);
+}
+
+static inline void site_app_mount(iui_ctx_t *ctx, iui_win_t win, site_app_t *app) {
+    site_app_mount_into(ctx, win, iui_win_root(ctx, win), app);
 }
 
 #endif /* IGNITE_FLAGSHIP_SITE_SCENE_H */

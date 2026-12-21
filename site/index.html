@@ -3,7 +3,8 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Ignite UI v1.0 — Pure ISO C11 DOD Retained UI Framework</title>
+  <title>Ignite UI v0.1.0 — Stonebreak Labs</title>
+  <meta name="description" content="Ignite UI v0.1.0 by Stonebreak Labs — Pure ISO C11 Data-Oriented Retained UI Framework with fine-grained signals, owned Flexbox/Grid layout, and WebGPU/WebGL2 + Vulkan rendering." />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23f05d2e'/%3E%3Cpath d='M16 5L25 18L16 27L7 18Z' fill='none' stroke='%2309090b' stroke-width='2.5' stroke-linejoin='round'/%3E%3C/svg%3E" />
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -21,7 +22,7 @@
 </head>
 <body>
   <canvas id="ignite-canvas" tabindex="0"></canvas>
-  <div id="ignite-status">Booting Ignite UI v1.0 Freestanding WASM…</div>
+  <div id="ignite-status">Loading Ignite UI v0.1.0 (Freestanding WebAssembly)…</div>
   <script type="module">
     import { mountIgniteUI } from "./ignite_host.js";
     const canvas = document.getElementById("ignite-canvas");
@@ -36,7 +37,7 @@
         wasmUrl,
         shadersUrl: "./shaders",
       });
-      status.textContent = `Ignite UI v1.0 · Freestanding WASM · ${app.renderer}`;
+      status.textContent = `Ignite UI v0.1.0 · Freestanding WASM · ${app.renderer}`;
       status.classList.add("ready");
     } catch (err) {
       status.textContent = `Boot failed: ${err.message}`;

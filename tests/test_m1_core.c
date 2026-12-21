@@ -644,7 +644,7 @@ static void test_theme_anim_async_a11y_render_plan(void) {
             .style  = { .bg_tok = IUI_TOK_SURFACE_BASE }
         }) {
             IUI_CARD(&(iui_card_t){
-                .title = "Ignite UI v1.0", .badge = "Pure C11 DOD",
+                .title = "Ignite UI v0.1.0", .badge = "Pure C11 DOD",
                 .max_w = iui_rem(32.0f), .elev = IUI_ELEV_2, .backdrop_blur = 16.0f
             }) {
                 card_node = iui_builder_parent(ctx);
@@ -1530,6 +1530,103 @@ static void test_m9_core_dx_ergonomics(void) {
     }
 }
 
+static uint64_t reg_zoom_vkey(uint32_t idx, void *ud) { (void)ud; return (uint64_t)idx + 1u; }
+static void reg_zoom_vmount(iui_ctx_t *ctx, iui_node_t row, uint32_t idx, uint64_t key, void *ud) {
+    (void)idx; (void)key; (void)ud;
+    IUI_MOUNT(ctx, row) {
+        IUI_BOX(&(iui_box_t){
+            .layout = { .w = iui_pct(100.0f), .h = iui_pct(100.0f), .min_h = iui_rem(1.8f) },
+        }) {
+            IUI_TEXT("Row item", &(iui_text_t){ .role = IUI_TYPE_SMALL });
+        }
+    }
+}
+
+static void test_reg_live_font_zoom_layout_cache(void) {
+    iui_ctx_t *ctx = iui_ctx_create();
+    iui_theme_set_base_font(ctx, 15.0f);
+    iui_theme_set_zoom(ctx, 1.0f);
+    iui_win_t win = iui_win_create(ctx, "ZoomCache", 800.0f, 600.0f, 1.0f);
+    iui_node_t root = iui_win_root(ctx, win);
+
+    iui_sig_t vcount = iui_sig_i32(ctx, 20);
+    iui_node_t rem_box = IUI_NODE_NULL, txt = IUI_NODE_NULL, vscroll = IUI_NODE_NULL;
+    iui_node_t btn_save = IUI_NODE_NULL, btn_save_as = IUI_NODE_NULL;
+
+    IUI_MOUNT(ctx, root) {
+        /* Definite 100%x100% container that previously poisoned cache_rem_px during iui_measure_node */
+        IUI_BOX(&(iui_box_t){
+            .layout = { .dir = IUI_DIR_COL, .align_x = IUI_START, .w = iui_pct(100.0f), .h = iui_pct(100.0f),
+                        .pad = iui_pad_rem(1.0f), .gap = iui_rem(1.0f) },
+        }) {
+            rem_box = iui_build_box(ctx, &(iui_box_t){
+                .layout = { .w = iui_rem(10.0f), .h = iui_rem(4.0f) },
+            });
+            txt = IUI_TEXT("Zoomable body text", &(iui_text_t){ .role = IUI_TYPE_BODY });
+            vscroll = iui_build_box(ctx, &(iui_box_t){
+                .layout = { .w = iui_rem(20.0f), .h = iui_rem(10.0f), .scroll_y = true, .clip_overflow = true },
+            });
+            btn_save    = IUI_BUTTON(&(iui_btn_t){ .label = "Save" });
+            btn_save_as = IUI_BUTTON(&(iui_btn_t){ .label = "Save As Copy" });
+        }
+    }
+    iui_virtual_list_t *vl = iui_virtual_list_create(ctx, vscroll, vcount, 2.0f, 1u, reg_zoom_vkey, reg_zoom_vmount, NULL);
+    (void)vl;
+
+    /* Initial solve at 15px */
+    iui_layout_solve(ctx, win);
+    iui_rect_t r15 = iui_node_rect(ctx, rem_box);
+    iui_rect_t t15 = iui_node_rect(ctx, txt);
+    iui_node_t sp  = iui_node_first_child(ctx, vscroll);
+    iui_node_t r0  = iui_node_first_child(ctx, sp);
+    iui_node_t r1  = iui_node_next_sibling(ctx, r0);
+    CHECK(fabsf(r15.w - 150.0f) < 0.5f && fabsf(r15.h - 60.0f) < 0.5f,
+          "zoom-cache: initial 15px rem_box is 150x60");
+    CHECK(fabsf(iui_node_rect(ctx, r0).h - 30.0f) < 0.5f &&
+          fabsf(iui_node_rect(ctx, r1).y - iui_node_rect(ctx, r0).y - 30.0f) < 0.5f,
+          "zoom-cache: initial 15px virtual list rows are 30px tall");
+
+    /* Dark<->Light theme toggle MUST NOT trigger layout passes */
+    uint64_t lp_before_theme = iui_layout_stats(ctx).layout_pass_count;
+    iui_theme_toggle(ctx);
+    iui_layout_solve(ctx, win);
+    CHECK(iui_layout_stats(ctx).layout_pass_count == lp_before_theme,
+          "zoom-cache: Dark<->Light theme toggle keeps layout_passes_delta == 0");
+
+    /* Live zoom to 20px via iui_theme_set_zoom -> single layout solve must update ALL descendants */
+    iui_theme_set_zoom(ctx, 20.0f / 15.0f);
+    iui_layout_solve(ctx, win);
+    iui_rect_t r20 = iui_node_rect(ctx, rem_box);
+    iui_rect_t t20 = iui_node_rect(ctx, txt);
+    CHECK(fabsf(r20.w - 200.0f) < 0.5f && fabsf(r20.h - 80.0f) < 0.5f,
+          "zoom-cache: live zoom to 20px updates descendant rem_box to 200x80");
+    CHECK(t20.w > t15.w + 10.0f && t20.h > t15.h + 2.0f,
+          "zoom-cache: live zoom to 20px updates descendant text rect");
+    CHECK(fabsf(iui_node_rect(ctx, r0).h - 40.0f) < 0.5f &&
+          fabsf(iui_node_rect(ctx, r1).y - iui_node_rect(ctx, r0).y - 40.0f) < 0.5f,
+          "zoom-cache: live zoom to 20px scales virtual list rows to 40px");
+
+    /* Live base font change to 12px (zoom=1.0) -> single solve updates ALL descendants down */
+    iui_theme_set_zoom(ctx, 1.0f);
+    iui_theme_set_base_font(ctx, 12.0f);
+    iui_layout_solve(ctx, win);
+    iui_rect_t r12 = iui_node_rect(ctx, rem_box);
+    CHECK(fabsf(r12.w - 120.0f) < 0.5f && fabsf(r12.h - 48.0f) < 0.5f,
+          "zoom-cache: live base_font=12px updates descendant rem_box to 120x48");
+    CHECK(fabsf(iui_node_rect(ctx, r0).h - 24.0f) < 0.5f,
+          "zoom-cache: live base_font=12px scales virtual list rows to 24px");
+
+    /* Exact vs substring label lookup regression */
+    CHECK(iui_node_eq(iui_a11y_find_by_label_exact(ctx, win, "Save"), btn_save),
+          "a11y: find_by_label_exact matches exact 'Save'");
+    CHECK(iui_node_is_null(iui_a11y_find_by_label_exact(ctx, win, "Save As")),
+          "a11y: find_by_label_exact rejects substring 'Save As'");
+    CHECK(iui_node_eq(iui_a11y_find_by_label(ctx, win, "Save As"), btn_save_as),
+          "a11y: find_by_label default still matches substring 'Save As'");
+
+    iui_ctx_destroy(ctx);
+}
+
 int main(void) {
     test_scene_generational_soa();
     test_signals_memos_scopes_context();
@@ -1544,6 +1641,7 @@ int main(void) {
     test_reg_virtual_list_reorder_dirty();
     test_m6_ruthless_overflow_auditor_and_scope_listeners();
     test_m9_core_dx_ergonomics();
+    test_reg_live_font_zoom_layout_cache();
 
     printf("test_m1_core: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;

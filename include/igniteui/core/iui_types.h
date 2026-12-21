@@ -305,6 +305,8 @@ typedef enum {
     IUI_CURSOR_NOT_ALLOWED
 } iui_cursor_t;
 
+const char *iui_cursor_name(iui_cursor_t cursor);
+
 typedef enum {
     IUI_ICON_NONE = 0,
     IUI_ICON_PLUS,

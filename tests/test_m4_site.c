@@ -439,18 +439,37 @@ static void test_m4_live_journey(void) {
     CHECK(r.rc == 0 && r.out && strstr(r.out, "\"issue_count\":0"), "Home page has 0 WCAG audit issues");
     proc_res_free(&r);
 
-    /* Scroll down slightly so the Live Reactivity Proof card is in view, then boost signal */
+    /* Scroll down slightly so the Live Reactive Card Playground & Peer Comparison are in view */
     r = ctl_va(sock, "scroll", "640", "400", "0", "320"); proc_res_free(&r);
-    r = ctl_va(sock, "click-label", "Boost Signal (+1)", NULL, NULL, NULL);
-    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Home: click Boost Signal (+1)");
+    r = ctl_va(sock, "click-label", "Raised", NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Home: click Raised elevation preset");
     proc_res_free(&r);
 
     r = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
-    CHECK(r.rc == 0 && r.out && strstr(r.out, "Signal=2"), "Home: derived signal memo updated to Signal=2");
-    CHECK(r.rc == 0 && r.out && strstr(r.out, "Layout passes delta: 0"),
-          "Home: paint-only signal boost proves Layout passes delta: 0");
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "Raised") && strstr(r.out, "1 property write"),
+          "Home: live preview card updated to Raised with 1 property write");
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "0 layout passes"),
+          "Home: paint-only preview update proves 0 layout passes");
     proc_res_free(&r);
-    r = ctl_va(sock, "scroll", "640", "400", "0", "-320"); proc_res_free(&r);
+
+    /* Switch peer comparison tabs cleanly */
+    r = ctl_va(sock, "scroll", "640", "400", "0", "420"); proc_res_free(&r);
+    r = ctl_va(sock, "click-label", "vs. Qt 6", NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Home: switch peer comparison to vs. Qt 6");
+    proc_res_free(&r);
+    r = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "Where Qt 6 is ahead"),
+          "Home: vs. Qt 6 comparison table mounted reactively");
+    proc_res_free(&r);
+    r = ctl_va(sock, "click-label", "vs. SolidJS", NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Home: switch peer comparison to vs. SolidJS");
+    proc_res_free(&r);
+    r = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "Where SolidJS is ahead"),
+          "Home: vs. SolidJS comparison table mounted reactively");
+    proc_res_free(&r);
+    r = ctl_va(sock, "click-label", "vs. GPUI", NULL, NULL, NULL); proc_res_free(&r);
+    r = ctl_va(sock, "scroll", "640", "400", "0", "-740"); proc_res_free(&r);
 
     /* B. Dark -> Light -> Dark 0.0000% Roundtrip Pixel-Diff + 3x Steady Frame-Hash (0 flicker) */
     r = ctl_va(sock, "hover", "10", "10", NULL, NULL); proc_res_free(&r);
@@ -508,13 +527,17 @@ static void test_m4_live_journey(void) {
         proc_res_free(&r);
     }
 
-    /* C. Navigate to Manifesto + Trigger Live Interactive WCAG & Overflow Self-Audit */
+    /* C. Navigate to Manifesto + Toggle Interactive Pipeline + Trigger Live Self-Audit */
     r = ctl_va(sock, "click-label", "Manifesto", NULL, NULL, NULL);
     CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "navigate to Manifesto"); proc_res_free(&r);
+    r = ctl_va(sock, "click-label", "Layout-Affecting Change", NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Manifesto: toggle interactive pipeline mode"); proc_res_free(&r);
+    r = ctl_va(sock, "scroll", "640", "400", "0", "680"); proc_res_free(&r);
     r = ctl_va(sock, "click-label", "Run Live WCAG & Overflow Audit", NULL, NULL, NULL);
     CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Manifesto: click Run Live WCAG & Overflow Audit"); proc_res_free(&r);
     r = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
-    CHECK(r.rc == 0 && r.out && strstr(r.out, "Three-Phase Reactive"), "Manifesto pipeline section mounted");
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "How an Update Reaches the Screen") && strstr(r.out, "Re-measures dirty subtree"),
+          "Manifesto interactive pipeline diagram mounted and toggled cleanly");
     CHECK(r.rc == 0 && r.out && strstr(r.out, "Audit #1 PASS") && strstr(r.out, "0 issues detected"),
           "Manifesto live self-audit reports Audit #1 PASS with 0 issues detected");
     CHECK(r.rc == 0 && r.out && strstr(r.out, "\\\"issue_count\\\":0"),
@@ -614,23 +637,34 @@ static void test_m4_live_journey(void) {
           "Benchmarks live 1k-node mount/dispose reports 0 leaked nodes");
     proc_res_free(&r);
 
-    /* F. Navigate to Studio Mini-IDE + Swap Files in Tree + Verify Active Editor */
+    /* F. Navigate to Real Developer Studio + Live Token Workbench + Source Browser + Causal Trace + Live Audit */
     r = ctl_va(sock, "click-label", "Studio", NULL, NULL, NULL);
-    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "navigate to Studio Mini-IDE"); proc_res_free(&r);
-    r = ctl_va(sock, "click-label", "signals.c", NULL, NULL, NULL);
-    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Studio: click signals.c in file tree"); proc_res_free(&r);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "navigate to Developer Studio"); proc_res_free(&r);
+    r = ctl_va(sock, "click-label", "sysmon.c", NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Studio: click sysmon.c in real example tree"); proc_res_free(&r);
     r = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
-    CHECK(r.rc == 0 && r.out && strstr(r.out, "src/core/signals_demo.c"),
-          "Studio: active file switched cleanly to signals_demo.c");
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "examples/sysmon/main.c"),
+          "Studio: active file switched cleanly to examples/sysmon/main.c");
+    CHECK(r.rc == 0 && r.out &&
+          (strstr(r.out, "signal_write") != NULL || strstr(r.out, "node_dirty") != NULL || strstr(r.out, "layout_solve") != NULL),
+          "Studio: real causal trace stream displays captured signal/dirty/layout events");
     proc_res_free(&r);
 
-    r = ctl_va(sock, "click-label", "Run Build", NULL, NULL, NULL);
-    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Studio: trigger Run Build"); proc_res_free(&r);
-    /* Scroll 100k virtualized telemetry log stream and verify visible rows advance */
+    r = ctl_va(sock, "click-label", "Live Audit", NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Studio: switch to Live Audit tab"); proc_res_free(&r);
+    r = ctl_va(sock, "click-label", "Run live Studio scene audit", NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Studio: run live iui_audit_window()"); proc_res_free(&r);
+    r = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "PASS - 0 issues"),
+          "Studio: live scene audit reports PASS - 0 issues");
+    proc_res_free(&r);
+
+    r = ctl_va(sock, "click-label", "100k VList Bench", NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Studio: switch to 100k VList Bench tab"); proc_res_free(&r);
     r = ctl_va(sock, "scroll", "700", "640", "0", "360"); proc_res_free(&r);
     r = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
-    CHECK(r.rc == 0 && r.out && !strstr(r.out, "[000000]"),
-          "Studio: 100k virtualized telemetry log scrolled smoothly past row #000000");
+    CHECK(r.rc == 0 && r.out && !strstr(r.out, "Row #000000"),
+          "Studio: 100k virtualization benchmark scrolled smoothly past Row #000000");
     proc_res_free(&r);
 
     /* G. Command Palette (Ctrl+K) route jump back to Home + post-Studio hover/click/scroll regression */
@@ -648,7 +682,7 @@ static void test_m4_live_journey(void) {
     r = ctl_va(sock, "scroll", "600", "400", "0", "180");
     CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "post-Studio wheel scroll succeeds"); proc_res_free(&r);
     r = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
-    CHECK(r.rc == 0 && r.out && strstr(r.out, "Native 144Hz GPU UI"),
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "Fast native desktop and web UIs"),
           "Command Palette navigated cleanly back to Home");
     proc_res_free(&r);
 
@@ -779,14 +813,14 @@ static void test_m4_all_21_routes_fuzz(void) {
     CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "21-Route: nav Docs"); proc_res_free(&r);
     static const char *const k_doc_titles[9] = {
         "Quick Start & First Reactive App",
-        "DOD Memory & Generational Handles",
+        "Memory Layout & Generational Handles",
         "Solid-Style Signals, Memos & Control Flow",
         "Flexbox, Flex-Wrap, CSS Grid & rem Scaling",
-        "Optical SDF, Shadows, Kawase Blur & 2D Vectors",
+        "GPU Surfaces, Shadows, Blur & 2D Vectors",
         "Gap-Buffer Text Engine & Syntax Highlighting",
         "Retained Layers 1-3 Component Reference",
-        "WCAG 2.2 AA+, Keyboard Nav & Inspector",
-        "Backends, Freestanding WASM & Pure-C11 DevTools",
+        "Accessibility, Keyboard Nav & Live Auditor",
+        "Backends, Live Automation & Hot-Reload Workbench",
     };
     for (int di = 0; di < 9; di++) {
         if (di > 0) {
@@ -862,7 +896,7 @@ static void test_m4_verify_and_lint(void) {
     if (vr.rc != 0 && vr.out) fprintf(stderr, "%s\n", vr.out);
     proc_res_free(&vr);
 
-    /* Also audit ignite-m2-showcase across the full 36-case matrix */
+    /* Also audit ignite-m2-showcase, ignite-ui-sysmon & ignite-ui-notes across full 36-case matrices */
     char *m2_argv[] = {
         "./bin/ignite-ui-verify",
         "--bin", "./bin/ignite-m2-showcase",
@@ -877,6 +911,66 @@ static void test_m4_verify_and_lint(void) {
           "ignite-ui-verify 36/36 ruthless overflow+WCAG matrix PASS on bin/ignite-m2-showcase");
     if (m2r.rc != 0 && m2r.out) fprintf(stderr, "%s\n", m2r.out);
     proc_res_free(&m2r);
+
+    char *sys_argv[] = {
+        "./bin/ignite-ui-verify",
+        "--bin", "./bin/ignite-ui-sysmon",
+        "--view", "sysmon:",
+        "--viewports", "310x620,450x540,720x900,1040x700,1280x760,1440x900",
+        "--fonts", "12,16,20",
+        "--themes", "dark,light",
+        NULL
+    };
+    proc_res_t sysr = run_exec_capture(sys_argv);
+    CHECK(sysr.rc == 0 && sysr.out && strstr(sysr.out, "36/36"),
+          "ignite-ui-verify 36/36 ruthless overflow+WCAG matrix PASS on bin/ignite-ui-sysmon");
+    if (sysr.rc != 0 && sysr.out) fprintf(stderr, "%s\n", sysr.out);
+    proc_res_free(&sysr);
+
+    char *sys_aud_argv[] = {
+        "./bin/ignite-ui-audit",
+        "--bin", "./bin/ignite-ui-sysmon",
+        "--size", "1100x720",
+        "--json",
+        NULL
+    };
+    proc_res_t sysa = run_exec_capture(sys_aud_argv);
+    CHECK(sysa.rc == 0 && sysa.out && strstr(sysa.out, "\"ok\":true") &&
+          strstr(sysa.out, "\"total_issues\":0") && strstr(sysa.out, "\"max_roundtrip_pct\":0.0000") &&
+          strstr(sysa.out, "\"flicker_frames\":0"),
+          "ignite-ui-audit PASS on bin/ignite-ui-sysmon (0 issues, 0.0000% roundtrip, 0 flicker)");
+    if (sysa.rc != 0 && sysa.out) fprintf(stderr, "%s\n", sysa.out);
+    proc_res_free(&sysa);
+
+    char *notes_argv[] = {
+        "./bin/ignite-ui-verify",
+        "--bin", "./bin/ignite-ui-notes",
+        "--view", "notes:",
+        "--viewports", "310x620,450x540,720x900,1040x700,1280x760,1440x900",
+        "--fonts", "12,16,20",
+        "--themes", "dark,light",
+        NULL
+    };
+    proc_res_t notesr = run_exec_capture(notes_argv);
+    CHECK(notesr.rc == 0 && notesr.out && strstr(notesr.out, "36/36"),
+          "ignite-ui-verify 36/36 ruthless overflow+WCAG matrix PASS on bin/ignite-ui-notes");
+    if (notesr.rc != 0 && notesr.out) fprintf(stderr, "%s\n", notesr.out);
+    proc_res_free(&notesr);
+
+    char *notes_aud_argv[] = {
+        "./bin/ignite-ui-audit",
+        "--bin", "./bin/ignite-ui-notes",
+        "--size", "1100x720",
+        "--json",
+        NULL
+    };
+    proc_res_t notesa = run_exec_capture(notes_aud_argv);
+    CHECK(notesa.rc == 0 && notesa.out && strstr(notesa.out, "\"ok\":true") &&
+          strstr(notesa.out, "\"total_issues\":0") && strstr(notesa.out, "\"max_roundtrip_pct\":0.0000") &&
+          strstr(notesa.out, "\"flicker_frames\":0"),
+          "ignite-ui-audit PASS on bin/ignite-ui-notes (0 issues, 0.0000% roundtrip, 0 flicker)");
+    if (notesa.rc != 0 && notesa.out) fprintf(stderr, "%s\n", notesa.out);
+    proc_res_free(&notesa);
 
     char *l_argv[] = {
         "./bin/ignite-ui-lint",
@@ -901,13 +995,109 @@ static void test_m4_verify_and_lint(void) {
         "examples/flagship_site/site_view_benchmarks.h",
         "examples/flagship_site/site_view_studio.h",
         "examples/flagship_site/site_scene.h",
+        "examples/sysmon/main.c",
+        "examples/notes/main.c",
         NULL
     };
     proc_res_t lr = run_exec_capture(l_argv);
     CHECK(lr.rc == 0 && lr.out && strstr(lr.out, "0 findings"),
-          "ignite-ui-lint PASS (0 findings across core + flagship_site)");
+          "ignite-ui-lint PASS (0 findings across core + flagship_site + sysmon + notes)");
     if (lr.rc != 0 && lr.out) fprintf(stderr, "%s\n", lr.out);
     proc_res_free(&lr);
+}
+
+/* ==================== 5. M11e Live Font-Zoom, Studio Sync, Notes Search & ctl --exact ==================== */
+
+static void test_m11e_live_zoom_and_ctl_journeys(void) {
+    /* 1. #/home: boot at 15px, live click Aa (125% -> 150%), assert 0 audit issues at each step */
+    {
+        char *argv[] = {
+            "./bin/ignite-ui-ctl", "run",
+            "--bin", "./bin/ignite-ui-site",
+            "--size", "1280x800", "--font-px", "15", "--route", "#/home",
+            "--cmd",
+            "assert-audit; "
+            "click-label --exact \"Cycle font scale 100% 125% 150%\"; "
+            "assert-audit; "
+            "click-label --exact \"Cycle font scale 100% 125% 150%\"; "
+            "assert-audit; "
+            "audit",
+            NULL
+        };
+        proc_res_t r = run_exec_capture(argv);
+        CHECK(r.rc == 0 && r.out && strstr(r.out, "\"failures\":0"),
+              "m11e: #/home live Aa zoom 100%->125%->150% passes assert-audit (0 issues)");
+        if (r.rc != 0 && r.out) fprintf(stderr, "%s\n", r.out);
+        proc_res_free(&r);
+    }
+
+    /* 2. #/components: boot at 15px, live click Aa (125% -> 150%), assert 0 audit issues */
+    {
+        char *argv[] = {
+            "./bin/ignite-ui-ctl", "run",
+            "--bin", "./bin/ignite-ui-site",
+            "--size", "1280x800", "--font-px", "15", "--route", "#/components",
+            "--cmd",
+            "assert-audit; "
+            "click-label --exact \"Cycle font scale 100% 125% 150%\"; "
+            "assert-audit; "
+            "click-label --exact \"Cycle font scale 100% 125% 150%\"; "
+            "assert-audit",
+            NULL
+        };
+        proc_res_t r = run_exec_capture(argv);
+        CHECK(r.rc == 0 && r.out && strstr(r.out, "\"failures\":0"),
+              "m11e: #/components live Aa zoom 100%->125%->150% passes assert-audit (0 issues)");
+        if (r.rc != 0 && r.out) fprintf(stderr, "%s\n", r.out);
+        proc_res_free(&r);
+    }
+
+    /* 3. #/studio: live Aa zoom syncs Font Scale slider & footer + dragging Font Scale stays 0 audit issues */
+    {
+        char *argv[] = {
+            "./bin/ignite-ui-ctl", "run",
+            "--bin", "./bin/ignite-ui-site",
+            "--size", "1280x800", "--font-px", "15", "--route", "#/studio",
+            "--cmd",
+            "assert-audit; "
+            "click-label --exact \"Cycle font scale 100% 125% 150%\"; "
+            "assert-audit; assert-visible \"Font 19px\"; "
+            "click-label --exact \"Cycle font scale 100% 125% 150%\"; "
+            "assert-audit; assert-visible \"Font 23px\"; "
+            "drag-label --exact \"Font Scale\" 0.9 0.35; "
+            "assert-audit; assert-visible \"Font 16px\"",
+            NULL
+        };
+        proc_res_t r = run_exec_capture(argv);
+        CHECK(r.rc == 0 && r.out && strstr(r.out, "\"failures\":0"),
+              "m11e: #/studio live Aa zoom + Font Scale slider sync & 0 audit issues (incl. IUI_TREE & Toast)");
+        if (r.rc != 0 && r.out) fprintf(stderr, "%s\n", r.out);
+        proc_res_free(&r);
+    }
+
+    /* 4. ignite-ui-notes: search matches note body text + ctl --exact assertions */
+    {
+        char *argv[] = {
+            "./bin/ignite-ui-ctl", "run",
+            "--bin", "./bin/ignite-ui-notes",
+            "--size", "1100x720",
+            "--cmd",
+            "assert-audit; "
+            "click-label --exact \"New Note\"; "
+            "type \"First line of note\"; "
+            "click-label --exact \"Search notes\"; "
+            "type \"First\"; "
+            "assert-visible --exact \"Note 3\"; "
+            "assert-not-visible --exact \"Checklist\"; "
+            "assert-audit",
+            NULL
+        };
+        proc_res_t r = run_exec_capture(argv);
+        CHECK(r.rc == 0 && r.out && strstr(r.out, "\"failures\":0"),
+              "m11e: ignite-ui-notes search matches body text & ctl --exact works");
+        if (r.rc != 0 && r.out) fprintf(stderr, "%s\n", r.out);
+        proc_res_free(&r);
+    }
 }
 
 int main(void) {
@@ -918,6 +1108,7 @@ int main(void) {
     test_m4_live_journey();
     test_m4_all_21_routes_fuzz();
     test_m4_verify_and_lint();
+    test_m11e_live_zoom_and_ctl_journeys();
     printf("test_m4_site: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;
 }

@@ -1,5 +1,5 @@
 /*
- * Ignite UI v1.0 — 100% Dogfooded Flagship Website, Manifesto, Docs Wiki & Studio Mini-IDE
+ * Ignite UI v0.1.0 — 100% Dogfooded Flagship Website, Component Wiki, Docs & Developer Studio
  *
  * Compiles from this single pure ISO C11 codebase to BOTH:
  *   1. Native Linux Wayland + Vulkan (`bin/ignite-ui-site`)
@@ -26,7 +26,7 @@ static void wasm_hash_change(iui_ctx_t *ctx, const char *hash, void *ud) {
 
 void iui_wasm_app_entry(void) {
     iui_wasm_app_t app = {
-        .title          = "Ignite UI v1.0 — Pure ISO C11 DOD Retained UI Framework",
+        .title          = "Ignite UI v0.1.0 — Pure ISO C11 DOD Retained UI Framework",
         .on_mount       = wasm_mount,
         .on_tick        = site_app_tick,
         .on_hash_change = wasm_hash_change,
@@ -43,6 +43,11 @@ static void native_mount(iui_ctx_t *ctx, iui_win_t win, void *ud) {
     site_app_mount(ctx, win, (site_app_t *)ud);
 }
 
+static void native_route(iui_ctx_t *ctx, const char *hash, void *ud) {
+    (void)ctx;
+    site_apply_hash((site_app_t *)ud, hash);
+}
+
 int main(int argc, char **argv) {
     memset(&g_site_app, 0, sizeof(g_site_app));
     for (int i = 1; i + 1 < argc; i++) {
@@ -52,12 +57,13 @@ int main(int argc, char **argv) {
     }
 
     iui_wl_app_desc_t desc = {
-        .title     = "Ignite UI v1.0 — Pure ISO C11 DOD Retained UI Framework",
+        .title     = "Ignite UI v0.1.0 — Pure ISO C11 DOD Retained UI Framework",
         .app_id    = "ignite-ui-site",
         .default_w = 1440.0f,
         .default_h = 900.0f,
         .on_mount  = native_mount,
         .on_tick   = site_app_tick,
+        .on_route  = native_route,
         .ud        = &g_site_app,
     };
     return iui_wl_app_run(&desc, argc, argv);

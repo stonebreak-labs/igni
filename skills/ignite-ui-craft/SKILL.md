@@ -85,7 +85,16 @@ Ignite UI `v0.1.0` renders across native Vulkan, WebGPU WGSL, and WebGL2 GLSL ES
 
 ---
 
-## 5. Mandatory Agent-Native Verification Loop (Zero Python)
+## 5. Visual Affordance & Meaningful Human Writing Gate
+
+Passing layout and contrast math is necessary, never sufficient. Every UI must earn trust from a real human reader:
+- **Tooltips add new information after a real hover delay:** Never attach a tooltip that repeats an already-visible label. Pointer tooltips must wait behind a desktop hover delay (~450 ms) and dismiss on click/leave; only show truncation tooltips when text is actually ellipsized. Verify pointer hover sweeps visually.
+- **Unmistakable interactive affordances:** Every control must look like what it does — sliders need a slim rail, tactile circular thumb, hover/drag state, and clear numeric value (never a flat progress bar); tables need hairline row dividers, generous cell padding, and pointer cursors only on genuinely interactive rows; custom graphics/diagrams must be visually audited for blank shapes, detached labels, or unintended open-path fills.
+- **Substantive writing, never acronym soup:** Real prose is welcome when it says something concrete — explain *why* a design choice matters, *what* problem it solves, and *what* trade-offs it makes in plain engineering English. Cut vapid buzzwords, stacked acronyms (`DOD SoA 4x MSAA RGBA16F CIE L* WCAG 2.2 AA+`), repetitive hype recaps, and synthetic demo labels (`Reactive Gain`, `Signal Energy`). Prefer focused, scannable interactive comparisons over dense multi-column walls.
+
+---
+
+## 6. Mandatory Agent-Native Verification Loop (Zero Python)
 
 Before handing off any UI change, pass **all four** pure-C11 verification gates:
 

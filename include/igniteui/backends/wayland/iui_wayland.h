@@ -90,6 +90,7 @@ struct iui_wl_backend {
     struct wl_data_source                 *copy_src;
     char                                   copy_buf[IUI_WL_CLIP_CAP];
     size_t                                 copy_len;
+    bool                                   clip_override_active;
     uint32_t                               last_input_serial;
 
     /* IME (zwp_text_input_v3) */
@@ -105,6 +106,8 @@ struct iui_wl_backend {
     int                                    ctl_fd;
     char                                   ctl_sock_path[256];
     uint64_t                               sim_time_ms;
+    uint64_t                               sim_clock_offset_ms;
+    char                                   current_route[256];
 
     /* XKB + Event Loop FDs (0% idle CPU poll()) */
     struct xkb_context                    *xkb_ctx;
@@ -145,6 +148,14 @@ struct iui_wl_backend {
     /* Optional per-frame animation hook: returns true ONLY if another frame is needed */
     bool (*on_tick)(iui_ctx_t *ctx, float dt_sec, void *ud);
     void *on_tick_ud;
+
+    /* Optional route change callback (invoked by --route and ctl `route <hash>`) */
+    void (*on_route)(iui_ctx_t *ctx, const char *hash, void *ud);
+    void *on_route_ud;
+
+    /* Optional custom ctl socket command hook (e.g. workbench `reload`, `workbench-status`) */
+    bool (*on_ctl_cmd)(iui_ctx_t *ctx, const char *line, iui_str_buf_t *resp, void *ud);
+    void *on_ctl_cmd_ud;
 };
 
 /* ==================== Standard Agent-Native CLI & App Runner ==================== */
@@ -170,6 +181,8 @@ typedef struct {
     float       default_h;
     void      (*on_mount)(iui_ctx_t *ctx, iui_win_t win, void *ud);
     bool      (*on_tick)(iui_ctx_t *ctx, float dt_sec, void *ud);
+    void      (*on_route)(iui_ctx_t *ctx, const char *hash, void *ud);
+    bool      (*on_ctl_cmd)(iui_ctx_t *ctx, const char *line, iui_str_buf_t *resp, void *ud);
     void       *ud;
 } iui_wl_app_desc_t;
 

@@ -626,7 +626,7 @@ static void test_live_m3_journeys(void) {
 
         /* Regression: top-left badge/header area MUST hit underlying header, NOT Inspector HUD */
         rect_f_t r_badge = {0};
-        CHECK(find_label_rect(rt.out, "IGNITE v1.0 M3", &r_badge), "locate top-left IGNITE v1.0 M3 badge");
+        CHECK(find_label_rect(rt.out, "IGNITE v0.1.0", &r_badge), "locate top-left IGNITE v0.1.0 badge");
         char bx[32], by[32];
         snprintf(bx, sizeof(bx), "%.1f", (double)(r_badge.x + r_badge.w * 0.5f));
         snprintf(by, sizeof(by), "%.1f", (double)(r_badge.y + r_badge.h * 0.5f));
@@ -635,8 +635,8 @@ static void test_live_m3_journeys(void) {
         proc_res_t ins_top = ctl1(sock, "inspect");
         CHECK(ins_top.rc == 0 && ins_top.out &&
               strstr(ins_top.out, "\"pinned\":true") != NULL &&
-              strstr(ins_top.out, "IGNITE v1.0 M3") != NULL,
-              "Inspector click in top-left header hits IGNITE v1.0 M3 badge (HUD does not intercept)");
+              strstr(ins_top.out, "IGNITE v0.1.0") != NULL,
+              "Inspector click in top-left header hits IGNITE v0.1.0 badge (HUD does not intercept)");
         proc_res_free(&ins_top);
 
         char sx[32], sy[32];
@@ -841,7 +841,7 @@ static void test_devtools_and_verify_matrices(void) {
         proc_res_free(&r);
     }
 
-    /* 5. ignite-ui-lint static v1.0 core-isolation + design-system lint (0 findings) */
+    /* 5. ignite-ui-lint static v0.1.0 core-isolation + design-system lint (0 findings) */
     {
         char *argv[] = {
             "./bin/ignite-ui-lint",

@@ -35,13 +35,48 @@ static void bench_on_run_signals(iui_ev_t *ev, void *ud) {
     iui_sig_set_str(ctx, app->bench_sig_status, msg);
 
     /* Push real measured sample into sparkline ring */
-    for (uint32_t k = 0u; k < 15u; k++) app->bench_samples[k] = app->bench_samples[k + 1u];
-    app->bench_samples[15] = (float)ns_per_op;
+    if (app->bench_runs == 0u) {
+        for (uint32_t k = 0u; k < 16u; k++) app->bench_samples[k] = (float)ns_per_op;
+    } else {
+        for (uint32_t k = 0u; k < 15u; k++) app->bench_samples[k] = app->bench_samples[k + 1u];
+        app->bench_samples[15] = (float)ns_per_op;
+    }
     app->bench_runs++;
-    iui_sig_set_i32(ctx, app->bench_spark_ver, iui_sig_get_i32(ctx, app->bench_spark_ver) + 1);
+    IUI_BATCH(ctx) {
+        iui_sig_set_bool(ctx, app->bench_has_data, true);
+        iui_sig_set_i32(ctx, app->bench_spark_ver, iui_sig_get_i32(ctx, app->bench_spark_ver) + 1);
+    }
 
     if (app->toasts) {
         iui_toast_push(app->toasts, "10,000-signal flush complete (0 layout passes!)", IUI_TONE_SUCCESS, 2000u);
+    }
+}
+
+static void bench_mount_spark_live(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
+    site_app_t *app = (site_app_t *)ud;
+    IUI_MOUNT(ctx, parent) {
+        IUI_SPARKLINE(&(iui_sparkline_t){
+            .samples = app->bench_samples, .count = 16u,
+            .version_sig = app->bench_spark_ver, .tone = IUI_TONE_ACCENT,
+            .area_fill = true, .w = iui_pct(100.0f), .h = iui_rem(5.0f),
+            .a11y_label = "Reactive signal latency sparkline",
+        });
+    }
+}
+
+static void bench_mount_spark_empty(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
+    (void)ud;
+    IUI_MOUNT(ctx, parent) {
+        IUI_BOX(&(iui_box_t){
+            .layout = { .dir = IUI_DIR_ROW, .align_x = IUI_CENTER, .align_y = IUI_CENTER,
+                        .pad = iui_pad_xy_rem(0.85f, 1.15f), .w = iui_pct(100.0f), .min_h = iui_rem(4.2f) },
+            .style  = { .bg_tok = IUI_TOK_SURFACE_ELEVATED, .border_tok = IUI_TOK_BORDER_SUBTLE,
+                        .border_w = 1.0f, .radius_rem = 0.45f },
+        }) {
+            IUI_TEXT("Click a benchmark above to plot real frame timings", &(iui_text_t){
+                .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY, .wrap = true,
+            });
+        }
     }
 }
 
@@ -79,34 +114,6 @@ static void bench_on_run_nodes(iui_ev_t *ev, void *ud) {
     }
 }
 
-typedef struct {
-    iui_node_t vec_node;
-} bench_bars_rt_t;
-
-static void bench_bars_free(void *ud) {
-    iui_alloc_t a = iui_alloc_default();
-    iui_mem_free(&a, ud);
-}
-
-/* Crisp custom 2D vector horizontal bar chart comparing binary footprints */
-static void bench_bars_sync(iui_ctx_t *ctx, void *ud) {
-    bench_bars_rt_t *rt = (bench_bars_rt_t *)ud;
-    (void)iui_sig_get_i32(ctx, iui_theme_signal(ctx));
-    if (!rt || !iui_node_is_alive(ctx, rt->vec_node)) return;
-    const iui_tokens_t *tok = iui_ctx_tokens(ctx);
-    iui_path_t p;
-    iui_path_init(&p, iui_alloc_default());
-    /* Relative log-scale bar widths in 480x96 viewBox */
-    static const float widths[4] = { 28.0f, 92.0f, 240.0f, 456.0f };
-    for (int i = 0; i < 4; i++) {
-        iui_path_rounded_rect(&p, 4.0f, 6.0f + (float)i * 23.0f, widths[i], 15.0f, 5.0f);
-    }
-    iui_node_set_vector(ctx, rt->vec_node, p.cmds, p.count,
-                        iui_rgba_a(tok->accent, 0.32f), tok->accent_fg, 1.6f);
-    iui_node_set_vector_viewbox(ctx, rt->vec_node, 480.0f, 96.0f);
-    iui_path_free(&p);
-}
-
 static void bench_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
     site_app_t *app = (site_app_t *)ud;
     float win_w = 1280.0f, win_h = 800.0f;
@@ -127,25 +134,21 @@ static void bench_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                 }) {
                     /* Header */
                     IUI_COL(&(iui_col_t){ .gap = iui_rem(0.45f), .w = iui_pct(100.0f) }) {
-                        IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.5f), .wrap = true }) {
-                            IUI_BADGE(&(iui_badge_t){ .text = "VERIFIED TELEMETRY", .tone = IUI_TONE_ACCENT });
-                            IUI_BADGE(&(iui_badge_t){ .text = "100,000-NODE SUITE", .tone = IUI_TONE_SUCCESS });
-                        }
-                        iui_node_t h1 = IUI_TEXT("Real Measured Numbers. Run Them Live Right Here.",
+                        IUI_TEXT("BENCHMARKS  -  v0.1.0",
+                                 &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_ACCENT_FG, .wrap = true });
+                        iui_node_t h1 = IUI_TEXT("Measured Performance & Live Stress Runner",
                                                  &(iui_text_t){ .role = IUI_TYPE_H1, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true });
                         iui_a11y_set_role(ctx, h1, IUI_A11Y_ROLE_HEADING);
                         iui_a11y_set_heading_level(ctx, h1, 1u);
-                        IUI_TEXT("Every figure below is measured by bench_m1_core, test_m2_render, and freestanding wasm32 builds — "
-                                 "and you can execute live reactive stress loops inside this exact running binary right now.",
+                        IUI_TEXT("Every number below comes straight from our C11 benchmark binary and freestanding WebAssembly build — "
+                                 "and you can run live signal and node-pool stress loops in this window right now.",
                                  &(iui_text_t){ .role = IUI_TYPE_BODY, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true, .selectable = true });
                     }
 
                     /* Live Interactive Stress Benchmark Card */
                     IUI_CARD(&(iui_card_t){
-                        .title    = "Live Interactive Stress Runner",
-                        .subtitle = "Executes real SoA allocations, reactive signal flushes, and O(k) scope disposal right inside this process.",
-                        .badge    = "Live Runner",
-                        .tone     = IUI_TONE_ACCENT,
+                        .title    = "Live Stress Runner",
+                        .subtitle = "Runs real signal flushes and node mount/dispose cycles inside this running app so you can time them on your own machine.",
                         .elev     = IUI_ELEV_2,
                         .gap      = iui_rem(0.85f),
                     }) {
@@ -172,12 +175,7 @@ static void bench_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                             IUI_TEXT_BIND(app->bench_sig_status,  &(iui_text_t){ .role = IUI_TYPE_CODE, .fg_tok = IUI_TOK_SUCCESS_FG, .wrap = true });
                             IUI_TEXT_BIND(app->bench_node_status, &(iui_text_t){ .role = IUI_TYPE_CODE, .fg_tok = IUI_TOK_ACCENT_FG,  .wrap = true });
                         }
-                        IUI_SPARKLINE(&(iui_sparkline_t){
-                            .samples = app->bench_samples, .count = 16u,
-                            .version_sig = app->bench_spark_ver, .tone = IUI_TONE_ACCENT,
-                            .area_fill = true, .w = iui_pct(100.0f), .h = iui_rem(5.0f),
-                            .a11y_label = "Reactive signal latency sparkline",
-                        });
+                        IUI_SHOW(app->bench_has_data, bench_mount_spark_live, bench_mount_spark_empty, app);
                     }
 
                     /* Verified M1-M3 Table + Footprint Vector Comparison */
@@ -186,8 +184,7 @@ static void bench_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                         .gap  = iui_rem(1.0f),
                     }) {
                         IUI_CARD(&(iui_card_t){
-                            .title = "Verified M1-M3 Benchmark Suite",
-                            .badge = "gcc -O2",
+                            .title = "Core Benchmark Suite (gcc -O2)",
                             .elev  = IUI_ELEV_1,
                             .gap   = iui_rem(0.65f),
                         }) {
@@ -203,13 +200,13 @@ static void bench_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                                         { "Invariant", 1.1f, false },
                                     };
                                     static const char *const k_mr[9 * 3] = {
-                                        "100k-Node SoA Mount",        "3.4 ms",     "Contiguous pools",
-                                        "100k-Node Initial Layout",   "18.2 ms",    "Flex + Grid",
-                                        "Dirty-Subtree 3-Node Solve", "0.08 ms",    "3 visits / 100k",
-                                        "Paint-Only Signal Flush",    "35.5 ns",    "0 layout passes",
-                                        "100k-Row Virtual Scroll",    "2.72 us/fr", "O(visible) slots",
-                                        "Core Freestanding WASM",     "64 KB",      "Zero Emscripten",
-                                        "Full Showcase WASM",         "253 KB",     "WebGPU + WebGL2",
+                                        "100k-Node SoA Mount",        "177.5 ms",   "Contiguous pools",
+                                        "100k-Node Initial Layout",   "22.7 ms",    "Flex + Grid",
+                                        "Dirty-Subtree 3-Node Solve", "0.12 ms",    "3 visits / 100k",
+                                        "Paint-Only Signal Flush",    "54.7 ns",    "0 layout passes",
+                                        "100k-Row Virtual Scroll",    "5.8 us/fr",  "O(visible) slots",
+                                        "Core Freestanding WASM",     "76 KB",      "Zero Emscripten",
+                                        "Full Showcase WASM",         "274 KB",     "WebGPU + WebGL2",
                                         "Idle Discrete GPU VRAM",     "0 MiB",      "iGPU ICD narrow",
                                         "Dark<->Light Roundtrip",     "0.0000%",    "0 / 912k px drift",
                                     };
@@ -224,29 +221,48 @@ static void bench_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                         IUI_CARD(&(iui_card_t){
                             .title    = "Binary Footprint Comparison",
                             .subtitle = "Freestanding Ignite UI Core vs. typical desktop/web UI stacks (log scale).",
-                            .badge    = "64 KB Core",
                             .elev     = IUI_ELEV_1,
-                            .gap      = iui_rem(0.75f),
+                            .gap      = iui_rem(0.85f),
                         }) {
-                            iui_node_t vn = iui_node_create(ctx, IUI_NODE_VECTOR);
-                            iui_node_append(ctx, iui_builder_parent(ctx), vn);
-                            iui_layout_in_t vli = iui_layout_in_default();
-                            vli.width  = iui_pct(100.0f);
-                            vli.height = iui_rem(6.8f);
-                            iui_node_set_layout(ctx, vn, &vli);
-                            {
-                                iui_alloc_t a = iui_alloc_default();
-                                bench_bars_rt_t *rt = (bench_bars_rt_t *)iui_mem_calloc(&a, 1u, sizeof(bench_bars_rt_t));
-                                if (rt) {
-                                    rt->vec_node = vn;
-                                    iui_on_cleanup(ctx, bench_bars_free, rt);
-                                    iui_effect_create(ctx, bench_bars_sync, rt);
+                            static const char *const k_fp_lbls[4] = {
+                                "Ignite UI v0.1.0 Core (wasm32)",
+                                "Ignite UI Full Flagship Site",
+                                "Qt 6 Runtime + QML Libraries",
+                                "Electron / Chromium Bundle",
+                            };
+                            static const char *const k_fp_vals[4] = {
+                                "76 KB", "457 KB", "25+ MB", "150+ MB",
+                            };
+                            static const float k_fp_pcts[4] = { 7.0f, 22.0f, 56.0f, 100.0f };
+                            static const iui_color_tok_t k_fp_val_toks[4] = {
+                                IUI_TOK_SUCCESS_FG, IUI_TOK_ACCENT_FG, IUI_TOK_FG_PRIMARY, IUI_TOK_FG_SECONDARY,
+                            };
+                            static const iui_color_tok_t k_fp_bar_toks[4] = {
+                                IUI_TOK_SUCCESS_FG, IUI_TOK_ACCENT, IUI_TOK_FG_SECONDARY, IUI_TOK_FG_TERTIARY,
+                            };
+                            for (int bi = 0; bi < 4; bi++) {
+                                IUI_COL(&(iui_col_t){ .gap = iui_rem(0.28f), .w = iui_pct(100.0f) }) {
+                                    IUI_ROW(&(iui_row_t){ .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER,
+                                                          .gap = iui_rem(0.45f), .wrap = true, .w = iui_pct(100.0f) }) {
+                                        IUI_TEXT(k_fp_lbls[bi], &(iui_text_t){
+                                            .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true,
+                                        });
+                                        IUI_TEXT(k_fp_vals[bi], &(iui_text_t){
+                                            .role = IUI_TYPE_CODE, .fg_tok = k_fp_val_toks[bi], .monospace = true, .no_shrink = true,
+                                        });
+                                    }
+                                    IUI_BOX(&(iui_box_t){
+                                        .layout = { .w = iui_pct(100.0f), .h = iui_rem(0.65f), .clip_overflow = true },
+                                        .style  = { .bg_tok = IUI_TOK_SURFACE_ELEVATED, .border_tok = IUI_TOK_BORDER_SUBTLE,
+                                                    .border_w = 1.0f, .radius_rem = 0.35f },
+                                    }) {
+                                        IUI_BOX(&(iui_box_t){
+                                            .layout = { .w = iui_pct(k_fp_pcts[bi]), .h = iui_pct(100.0f) },
+                                            .style  = { .bg_tok = k_fp_bar_toks[bi], .radius_rem = 0.30f },
+                                        }) {}
+                                    }
                                 }
                             }
-                            IUI_KV_ROW(&(iui_kv_row_t){ .key = "Ignite UI v1.0 Core (wasm32)",   .value = "64 KB",   .tone = IUI_TONE_SUCCESS });
-                            IUI_KV_ROW(&(iui_kv_row_t){ .key = "Ignite UI Full Flagship Site",   .value = "415 KB",  .tone = IUI_TONE_ACCENT });
-                            IUI_KV_ROW(&(iui_kv_row_t){ .key = "Qt 6 Runtime + QML Libraries",   .value = "25+ MB",  .tone = IUI_TONE_DEFAULT });
-                            IUI_KV_ROW(&(iui_kv_row_t){ .key = "Electron / Chromium Bundle",     .value = "150+ MB", .tone = IUI_TONE_MUTED });
                         }
                     }
                 }

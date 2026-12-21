@@ -178,15 +178,19 @@ typedef struct {
     float      scroll_target_y;
     bool       scroll_anim_active;
 
-    /* Per-node measurement & layout cache */
-    bool       cache_valid;
+    /* Per-node measurement cache (written ONLY by iui_measure_node) */
+    bool       measure_valid;
     float      cache_avail_w;
     float      cache_avail_h;
-    float      cache_rem_px;
+    float      measure_rem_px;
     float      cache_out_w;
     float      cache_out_h;
     float      cache_min_w;
     float      cache_max_w;
+
+    /* Per-node placement cache (written ONLY by iui_layout_node) */
+    bool       place_valid;
+    float      place_rem_px;
 } iui_layout_out_t;
 
 /* ==================== Visual Style & Rich Content ==================== */
@@ -230,6 +234,15 @@ typedef struct {
     iui_pointer_events_t pointer_events;
     iui_cursor_t         cursor;
     bool                 focus_ring_enabled;
+
+    /* Paint-only fractional rect / thumb modulation (0 layout passes, 100% resize-proof) */
+    bool                 use_paint_frac;
+    bool                 paint_from_bottom;
+    float                paint_w_frac;      /* [0..1] width multiplier */
+    float                paint_h_frac;      /* [0..1] height multiplier */
+    bool                 use_paint_slide;
+    float                paint_slide_x;     /* [0..1] horizontal travel inside parent */
+    float                paint_slide_y;     /* [0..1] upward travel inside parent */
 } iui_style_t;
 
 typedef struct {
@@ -300,6 +313,7 @@ iui_node_t iui_node_prev_sibling(const iui_ctx_t *ctx, iui_node_t node);
 uint32_t   iui_node_child_count(const iui_ctx_t *ctx, iui_node_t node);
 iui_node_kind_t iui_node_kind(const iui_ctx_t *ctx, iui_node_t node);
 iui_scope_t     iui_node_scope(const iui_ctx_t *ctx, iui_node_t node);
+iui_win_t       iui_node_window(const iui_ctx_t *ctx, iui_node_t node);
 void            iui_node_set_user_id(iui_ctx_t *ctx, iui_node_t node, uint64_t user_id);
 uint64_t        iui_node_user_id(const iui_ctx_t *ctx, iui_node_t node);
 
@@ -332,6 +346,9 @@ void               iui_node_set_display(iui_ctx_t *ctx, iui_node_t node, iui_dis
 /* Text, Icon, Image & Vector Content */
 void        iui_node_set_text(iui_ctx_t *ctx, iui_node_t node, const char *text);
 void        iui_node_set_text_n(iui_ctx_t *ctx, iui_node_t node, const char *text, size_t len);
+void        iui_node_set_text_paint_only(iui_ctx_t *ctx, iui_node_t node, const char *text);
+void        iui_node_set_text_n_paint_only(iui_ctx_t *ctx, iui_node_t node, const char *text, size_t len);
+void        iui_node_set_text_fixed_box(iui_ctx_t *ctx, iui_node_t node, bool fixed_box);
 const char *iui_node_get_text(const iui_ctx_t *ctx, iui_node_t node);
 void        iui_node_set_text_style(iui_ctx_t *ctx, iui_node_t node, iui_type_role_t role,
                                     iui_color_tok_t fg_tok, iui_rgba_t fg_color, bool wrap);

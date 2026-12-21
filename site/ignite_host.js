@@ -1,4 +1,4 @@
-// Ignite UI v1.0 — Minimal Browser Host for Freestanding WebAssembly
+// Ignite UI v0.1.0 — Minimal Browser Host for Freestanding WebAssembly (Stonebreak Labs)
 // Full Post-FX & Vector parity: WebGPU (WGSL primary) + automatic WebGL2 (GLSL ES 3.00 fallback).
 // Zero npm dependencies; runs the exact same pure-C11 app as native Wayland+Vulkan.
 
@@ -670,7 +670,7 @@ async function createWebGL2Renderer(canvas, baseUrl) {
 // ==================== Main Ignite UI WASM Bootloader ====================
 
 export async function mountIgniteUI(canvas, opts = {}) {
-  const wasmUrl    = opts.wasmUrl    || "./ignite_m2.wasm";
+  const wasmUrl    = opts.wasmUrl    || "./ignite_site.wasm";
   const shadersUrl = opts.shadersUrl || "./shaders";
   const forceGl2   = new URLSearchParams(location.search).get("renderer") === "webgl2";
   const dec        = new TextDecoder();
