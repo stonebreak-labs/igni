@@ -637,15 +637,15 @@ static void test_m4_live_journey(void) {
     /* D. Navigate to Docs Wiki + Switch Doc Pages + Embedded Reactivity Demo */
     r = ctl_va(sock, "click-label", "Docs", NULL, NULL, NULL);
     CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "navigate to Docs Wiki"); proc_res_free(&r);
-    r = ctl_va(sock, "click-label", "Solid-Style Signals, Memos & Control Flow", NULL, NULL, NULL);
-    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "open Reactivity docs page"); proc_res_free(&r);
+    r = ctl_va(sock, "click-label", "Signals, Memos & Effects", NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "open Signals docs page"); proc_res_free(&r);
     /* Scroll the Docs article down so the embedded live demo controls are inside the viewport */
-    r = ctl_va(sock, "scroll", "700", "400", "0", "420"); proc_res_free(&r);
+    r = ctl_va(sock, "scroll", "700", "400", "0", "1800"); proc_res_free(&r);
     r = ctl_va(sock, "click-label", "Paint Pulse (0 Layout)", NULL, NULL, NULL);
-    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "trigger embedded Reactivity demo Paint Pulse"); proc_res_free(&r);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "trigger embedded Signals demo Paint Pulse"); proc_res_free(&r);
     r = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
     CHECK(r.rc == 0 && r.out && strstr(r.out, "Paint pulses: 1") && strstr(r.out, "Layout passes delta: 0"),
-          "Docs embedded Reactivity demo proves Paint pulses: 1 & Layout passes delta: 0");
+          "Docs embedded Signals demo proves Paint pulses: 1 & Layout passes delta: 0");
     proc_res_free(&r);
 
     /* E. Navigate to Benchmarks + Execute Live 10,000-Signal & 1,000-Node Stress Benchmarks */
@@ -894,21 +894,29 @@ static void test_m4_all_21_routes_fuzz(void) {
         fuzz_verify_current_route(sock, k_ex_labels[ei]);
     }
 
-    /* 16..24. All 9 Docs Wiki pages */
+    /* 16..28. All 13 Docs Handbook chapters */
     r = ctl_va(sock, "click-label", "Docs", NULL, NULL, NULL);
     CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "21-Route: nav Docs"); proc_res_free(&r);
-    static const char *const k_doc_titles[9] = {
-        "Quick Start & First Reactive App",
-        "Memory Layout & Generational Handles",
-        "Solid-Style Signals, Memos & Control Flow",
-        "Flexbox, Flex-Wrap, CSS Grid & rem Scaling",
-        "GPU Surfaces, Shadows, Blur & 2D Vectors",
-        "Gap-Buffer Text Engine & Syntax Highlighting",
-        "Retained Layers 1-3 Component Reference",
-        "Accessibility, Keyboard Nav & Live Auditor",
-        "Backends, Live Automation & Hot-Reload Workbench",
+    static const char *const k_doc_titles[13] = {
+        "Quick Start & Your First App",
+        "Mental Model: Mount Once, Never Diff",
+        "Nodes, Handles & Scopes",
+        "Signals, Memos & Effects",
+        "Conditional Views, Lists & Virtualization",
+        "Layout, Flexbox, Grid & rem",
+        "Themes, Surfaces & Custom GPU Shaders",
+        "Text, Forms & Code Editing",
+        "Components, Events & Overlays",
+        "Routing, History & Navigation",
+        "Accessibility & Mechanical Auditing",
+        "Native Linux & WebAssembly Deployment",
+        "The igni CLI, Workbench & AI Agent Workflow",
     };
-    for (int di = 0; di < 9; di++) {
+    for (int di = 0; di < 13; di++) {
+        if (di == 8) {
+            /* Scroll the Docs sidebar down so Chapters 09..13 are cleanly visible */
+            r = ctl_va(sock, "scroll", "140", "400", "0", "600"); proc_res_free(&r);
+        }
         if (di > 0) {
             r = ctl_va(sock, "click-label", k_doc_titles[di], NULL, NULL, NULL);
             CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "21-Route: nav doc page");
@@ -966,22 +974,26 @@ static void test_m4_verify_and_lint(void) {
         "--view", "benchmarks:--route #/benchmarks",
         "--view", "studio:--route #/studio",
         "--view", "doc_qs:--route #/docs/quick-start",
+        "--view", "doc_mm:--route #/docs/mental-model",
         "--view", "doc_arch:--route #/docs/architecture",
-        "--view", "doc_react:--route #/docs/reactivity",
+        "--view", "doc_sig:--route #/docs/signals",
+        "--view", "doc_cf:--route #/docs/control-flow",
         "--view", "doc_layout:--route #/docs/layout",
         "--view", "doc_render:--route #/docs/rendering",
         "--view", "doc_text:--route #/docs/text-engine",
         "--view", "doc_comp:--route #/docs/components",
-        "--view", "doc_a11y:--route #/docs/accessibility",
-        "--view", "doc_dev:--route #/docs/backends-devtools",
+        "--view", "doc_route:--route #/docs/routing",
+        "--view", "doc_wcag:--route #/docs/wcag",
+        "--view", "doc_back:--route #/docs/backends",
+        "--view", "doc_cli:--route #/docs/igni-cli",
         "--viewports", "310x620,450x540,720x900,1040x700,1280x760,1440x900",
         "--fonts", "12,16,20",
         "--themes", "dark,light",
         NULL
     };
     proc_res_t vr = run_exec_capture(v_argv);
-    CHECK(vr.rc == 0 && vr.out && strstr(vr.out, "864/864"),
-          "ignite-ui-verify 864/864 ruthless overflow+WCAG matrix PASS across all 24 routes on bin/ignite-ui-site");
+    CHECK(vr.rc == 0 && vr.out && strstr(vr.out, "1008/1008"),
+          "ignite-ui-verify 1008/1008 ruthless overflow+WCAG matrix PASS across all 28 routes on bin/ignite-ui-site");
     if (vr.rc != 0 && vr.out) fprintf(stderr, "%s\n", vr.out);
     proc_res_free(&vr);
 

@@ -28,7 +28,7 @@ typedef enum {
 #define SITE_COMP_COUNT        9u
 #define SITE_COMP_CATALOG_MAX  38u
 #define SITE_EX_COUNT          2u
-#define SITE_DOC_COUNT         9u
+#define SITE_DOC_COUNT         13u
 #define SITE_STUDIO_FILE_COUNT 5u
 
 #define EX_MC_APP_COUNT        5u
@@ -621,9 +621,13 @@ static void site_apply_hash(site_app_t *app, const char *raw_hash) {
         const char *slug = p + 4;
         while (*slug == '/') slug++;
         if (*slug != '\0') {
+            const char *eff_slug = slug;
+            if (strcmp(slug, "reactivity") == 0)             eff_slug = "signals";
+            else if (strcmp(slug, "accessibility") == 0)     eff_slug = "wcag";
+            else if (strcmp(slug, "backends-devtools") == 0) eff_slug = "backends";
             for (uint32_t i = 0u; i < SITE_DOC_COUNT; i++) {
                 const site_doc_page_t *pg = site_get_doc_page(i);
-                if (pg && strcmp(pg->slug, slug) == 0) {
+                if (pg && strcmp(pg->slug, eff_slug) == 0) {
                     doc_idx = (int32_t)i;
                     break;
                 }
