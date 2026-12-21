@@ -4,6 +4,7 @@ precision highp int;
 
 uniform sampler2D u_src;
 uniform vec2      u_texel_size;
+uniform vec2      u_uv_max;
 uniform float     u_offset;
 uniform int       u_mode;      /* 0=downsample, 1=upsample, 2=present */
 uniform int       u_linear_rt; /* 1=apply linear->sRGB OETF, 0=pass-through + dither */
@@ -35,32 +36,36 @@ float blueNoiseDither(vec2 px) {
 }
 
 void main() {
+    vec2 uv_hi = max(u_uv_max, vec2(1e-4));
+    vec2 uv = v_uv * uv_hi;
+    vec2 uv_lo = min(u_texel_size * 0.5, uv_hi * 0.5);
+    vec2 uv_cl_hi = max(uv_lo, uv_hi - u_texel_size * 0.5);
     vec2 hp = u_texel_size * u_offset;
     if (u_mode == 0) {
-        vec4 sum = texture(u_src, v_uv) * 4.0;
-        sum += texture(u_src, clamp(v_uv + vec2(-hp.x, -hp.y), vec2(0.0), vec2(1.0)));
-        sum += texture(u_src, clamp(v_uv + vec2( hp.x, -hp.y), vec2(0.0), vec2(1.0)));
-        sum += texture(u_src, clamp(v_uv + vec2(-hp.x,  hp.y), vec2(0.0), vec2(1.0)));
-        sum += texture(u_src, clamp(v_uv + vec2( hp.x,  hp.y), vec2(0.0), vec2(1.0)));
+        vec4 sum = texture(u_src, clamp(uv, uv_lo, uv_cl_hi)) * 4.0;
+        sum += texture(u_src, clamp(uv + vec2(-hp.x, -hp.y), uv_lo, uv_cl_hi));
+        sum += texture(u_src, clamp(uv + vec2( hp.x, -hp.y), uv_lo, uv_cl_hi));
+        sum += texture(u_src, clamp(uv + vec2(-hp.x,  hp.y), uv_lo, uv_cl_hi));
+        sum += texture(u_src, clamp(uv + vec2( hp.x,  hp.y), uv_lo, uv_cl_hi));
         o_color = sum * 0.125;
         return;
     }
 
     if (u_mode == 1) {
         vec4 sum = vec4(0.0);
-        sum += texture(u_src, clamp(v_uv + vec2(-hp.x * 2.0, 0.0), vec2(0.0), vec2(1.0)));
-        sum += texture(u_src, clamp(v_uv + vec2( hp.x * 2.0, 0.0), vec2(0.0), vec2(1.0)));
-        sum += texture(u_src, clamp(v_uv + vec2(0.0, -hp.y * 2.0), vec2(0.0), vec2(1.0)));
-        sum += texture(u_src, clamp(v_uv + vec2(0.0,  hp.y * 2.0), vec2(0.0), vec2(1.0)));
-        sum += texture(u_src, clamp(v_uv + vec2(-hp.x, -hp.y), vec2(0.0), vec2(1.0))) * 2.0;
-        sum += texture(u_src, clamp(v_uv + vec2( hp.x, -hp.y), vec2(0.0), vec2(1.0))) * 2.0;
-        sum += texture(u_src, clamp(v_uv + vec2(-hp.x,  hp.y), vec2(0.0), vec2(1.0))) * 2.0;
-        sum += texture(u_src, clamp(v_uv + vec2( hp.x,  hp.y), vec2(0.0), vec2(1.0))) * 2.0;
+        sum += texture(u_src, clamp(uv + vec2(-hp.x * 2.0, 0.0), uv_lo, uv_cl_hi));
+        sum += texture(u_src, clamp(uv + vec2( hp.x * 2.0, 0.0), uv_lo, uv_cl_hi));
+        sum += texture(u_src, clamp(uv + vec2(0.0, -hp.y * 2.0), uv_lo, uv_cl_hi));
+        sum += texture(u_src, clamp(uv + vec2(0.0,  hp.y * 2.0), uv_lo, uv_cl_hi));
+        sum += texture(u_src, clamp(uv + vec2(-hp.x, -hp.y), uv_lo, uv_cl_hi)) * 2.0;
+        sum += texture(u_src, clamp(uv + vec2( hp.x, -hp.y), uv_lo, uv_cl_hi)) * 2.0;
+        sum += texture(u_src, clamp(uv + vec2(-hp.x,  hp.y), uv_lo, uv_cl_hi)) * 2.0;
+        sum += texture(u_src, clamp(uv + vec2( hp.x,  hp.y), uv_lo, uv_cl_hi)) * 2.0;
         o_color = sum / 12.0;
         return;
     }
 
-    vec4 src = texture(u_src, v_uv);
+    vec4 src = texture(u_src, clamp(uv, uv_lo, uv_cl_hi));
     float a = clamp(src.a, 0.0, 1.0);
     if (a <= 1e-5) { o_color = vec4(0.0); return; }
     vec3 straight = src.rgb / a;

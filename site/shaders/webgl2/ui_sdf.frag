@@ -8,6 +8,7 @@ precision highp int;
  */
 
 uniform vec2      u_viewport;
+uniform vec2      u_blur_uv_max;
 uniform sampler2D u_quad_tex;
 uniform sampler2D u_atlas;
 uniform sampler2D u_blur;
@@ -187,11 +188,12 @@ void main() {
 
     if (kind == 3) {
         vec2 vp = max(u_viewport, vec2(1.0));
+        vec2 bmax = max(u_blur_uv_max, vec2(1e-4));
         float a = outer_cov * opacity;
         if (a <= 0.001) discard;
 
         if (params.z < 0.5) {
-            vec2 uv_screen = clamp(vec2(v_frag_px.x / vp.x, 1.0 - v_frag_px.y / vp.y), vec2(0.0), vec2(1.0));
+            vec2 uv_screen = clamp(vec2(v_frag_px.x / vp.x, 1.0 - v_frag_px.y / vp.y), vec2(0.0), vec2(1.0)) * bmax;
             vec4 blur_c = texture(u_blur, uv_screen);
             o_color = vec4(blur_c.rgb * a, a);
             return;
@@ -215,9 +217,9 @@ void main() {
         vec2 pr_px = v_frag_px - g_scr * (refr_px - disp_px);
         vec2 pg_px = v_frag_px - g_scr * refr_px;
         vec2 pb_px = v_frag_px - g_scr * (refr_px + disp_px);
-        vec2 uv_r = clamp(vec2(pr_px.x / vp.x, 1.0 - pr_px.y / vp.y), vec2(0.0), vec2(1.0));
-        vec2 uv_g = clamp(vec2(pg_px.x / vp.x, 1.0 - pg_px.y / vp.y), vec2(0.0), vec2(1.0));
-        vec2 uv_b = clamp(vec2(pb_px.x / vp.x, 1.0 - pb_px.y / vp.y), vec2(0.0), vec2(1.0));
+        vec2 uv_r = clamp(vec2(pr_px.x / vp.x, 1.0 - pr_px.y / vp.y), vec2(0.0), vec2(1.0)) * bmax;
+        vec2 uv_g = clamp(vec2(pg_px.x / vp.x, 1.0 - pg_px.y / vp.y), vec2(0.0), vec2(1.0)) * bmax;
+        vec2 uv_b = clamp(vec2(pb_px.x / vp.x, 1.0 - pb_px.y / vp.y), vec2(0.0), vec2(1.0)) * bmax;
         vec3 refr_raw = vec3(texture(u_blur, uv_r).r, texture(u_blur, uv_g).g, texture(u_blur, uv_b).b);
         vec3 refr_rgb = (u_linear_rt != 0) ? refr_raw : srgbToLin(refr_raw);
 

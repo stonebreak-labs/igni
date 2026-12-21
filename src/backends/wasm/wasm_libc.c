@@ -10,69 +10,386 @@
 
 /*
  * Freestanding minimal libc + math for Ignite UI wasm32 (-nostdlib).
- * Zero Emscripten overhead; static 8 MiB arena allocator (Clay allocates once).
+ * Zero Emscripten overhead; 16-byte-aligned segregated boundary-tag allocator
+ * with splitting, O(1) bidirectional coalescing, in-place realloc, and
+ * seamless wasm_memory_grow fallback within --max-memory.
  */
 
+#ifndef WASM_HEAP_SIZE
 #define WASM_HEAP_SIZE (8u * 1024u * 1024u)
-static uint8_t g_wasm_heap[WASM_HEAP_SIZE] __attribute__((aligned(16)));
-static size_t  g_wasm_heap_off = 0u;
+#endif
 
-typedef struct wasm_blk {
-    size_t           size;
-    struct wasm_blk *next_free;
+#define WASM_BLK_USED       1u
+#define WASM_BLK_PREV_FREE  2u
+#define WASM_BLK_LAST       4u
+#define WASM_BLK_SIZE_MASK (~15u)
+#define WASM_BLK_HDR_SIZE   16u
+#define WASM_FREE_BUCKETS   12u
+
+typedef struct {
+    uint32_t size_flags;
+    uint32_t _pad[3];
 } wasm_blk_t;
 
-static wasm_blk_t *g_wasm_free_list = NULL;
+typedef struct wasm_free_links {
+    struct wasm_free_links *prev;
+    struct wasm_free_links *next;
+} wasm_free_links_t;
 
-void *malloc(size_t n) {
-    if (n == 0u) n = 16u;
-    size_t aligned = (n + 15u) & ~(size_t)15u;
-    wasm_blk_t **pp = &g_wasm_free_list;
-    while (*pp) {
-        wasm_blk_t *blk = *pp;
-        if (blk->size >= aligned) {
-            *pp = blk->next_free;
-            blk->next_free = NULL;
-            return (void *)(blk + 1);
-        }
-        pp = &blk->next_free;
-    }
-    size_t hdr = (sizeof(wasm_blk_t) + 15u) & ~(size_t)15u;
-    if (g_wasm_heap_off + hdr + aligned > WASM_HEAP_SIZE) return NULL;
-    wasm_blk_t *blk = (wasm_blk_t *)&g_wasm_heap[g_wasm_heap_off];
-    g_wasm_heap_off += hdr + aligned;
-    blk->size = aligned;
-    blk->next_free = NULL;
-    return (void *)(blk + 1);
+_Static_assert(sizeof(wasm_blk_t) == WASM_BLK_HDR_SIZE, "wasm_blk_t must be 16 bytes");
+
+#define WASM_MIN_BLK_SIZE \
+    ((uint32_t)((WASM_BLK_HDR_SIZE + sizeof(wasm_free_links_t) + sizeof(uint32_t) + 15u) & ~(size_t)15u))
+
+static uint8_t            g_wasm_heap[WASM_HEAP_SIZE] __attribute__((aligned(16)));
+static bool               g_wasm_heap_inited = false;
+static wasm_free_links_t *g_wasm_buckets[WASM_FREE_BUCKETS];
+static uint32_t           g_wasm_bucket_mask = 0u;
+static size_t             g_wasm_heap_used = 0u;
+static size_t             g_wasm_heap_high = 0u;
+static size_t             g_wasm_heap_cap  = 0u;
+static uint32_t           g_wasm_heap_oom  = 0u;
+
+static inline wasm_free_links_t *wasm_blk_links(wasm_blk_t *blk) {
+    return (wasm_free_links_t *)((uint8_t *)blk + WASM_BLK_HDR_SIZE);
 }
 
-void *calloc(size_t nmemb, size_t size) {
+static inline wasm_blk_t *wasm_links_blk(wasm_free_links_t *ln) {
+    return (wasm_blk_t *)((uint8_t *)ln - WASM_BLK_HDR_SIZE);
+}
+
+static inline void wasm_blk_write_footer(wasm_blk_t *blk, uint32_t sz) {
+    *(uint32_t *)((uint8_t *)blk + sz - sizeof(uint32_t)) = sz;
+}
+
+static inline uint32_t wasm_blk_prev_size(const wasm_blk_t *blk) {
+    return ((const uint32_t *)blk)[-1];
+}
+
+static uint32_t wasm_bucket_for(uint32_t sz) {
+    uint32_t b = 0u;
+    uint32_t cap = 32u;
+    while (b + 1u < WASM_FREE_BUCKETS && sz > cap) {
+        cap <<= 1;
+        b++;
+    }
+    return b;
+}
+
+static void wasm_fl_insert(wasm_blk_t *blk) {
+    uint32_t sz = blk->size_flags & WASM_BLK_SIZE_MASK;
+    uint32_t b = wasm_bucket_for(sz);
+    wasm_free_links_t *ln = wasm_blk_links(blk);
+    wasm_free_links_t *head = g_wasm_buckets[b];
+    ln->prev = NULL;
+    ln->next = head;
+    if (head) head->prev = ln;
+    g_wasm_buckets[b] = ln;
+    g_wasm_bucket_mask |= (1u << b);
+}
+
+static void wasm_fl_remove(wasm_blk_t *blk) {
+    uint32_t sz = blk->size_flags & WASM_BLK_SIZE_MASK;
+    uint32_t b = wasm_bucket_for(sz);
+    wasm_free_links_t *ln = wasm_blk_links(blk);
+    if (ln->prev) ln->prev->next = ln->next;
+    else          g_wasm_buckets[b] = ln->next;
+    if (ln->next) ln->next->prev = ln->prev;
+    ln->prev = NULL;
+    ln->next = NULL;
+    if (!g_wasm_buckets[b]) {
+        g_wasm_bucket_mask &= ~(1u << b);
+    }
+}
+
+static void wasm_heap_add_segment(uint8_t *base, uint32_t seg_size) {
+    uintptr_t addr = (uintptr_t)base;
+    uintptr_t aligned = (addr + 15u) & ~(uintptr_t)15u;
+    uint32_t shift = (uint32_t)(aligned - addr);
+    if (seg_size <= shift) return;
+    uint32_t usable = (seg_size - shift) & WASM_BLK_SIZE_MASK;
+    if (usable < WASM_MIN_BLK_SIZE) return;
+    wasm_blk_t *blk = (wasm_blk_t *)aligned;
+    blk->size_flags = usable | WASM_BLK_LAST;
+    wasm_blk_write_footer(blk, usable);
+    wasm_fl_insert(blk);
+    g_wasm_heap_cap += usable;
+}
+
+static void wasm_heap_ensure_init(void) {
+    if (g_wasm_heap_inited) return;
+    g_wasm_heap_inited = true;
+    wasm_heap_add_segment(g_wasm_heap, WASM_HEAP_SIZE);
+}
+
+static wasm_blk_t *wasm_fl_find_fit(uint32_t need) {
+    uint32_t b = wasm_bucket_for(need);
+    /* Scan target bucket for best fit (capped for small buckets, full scan for top bucket). */
+    wasm_free_links_t *best_ln = NULL;
+    uint32_t best_sz = 0xFFFFFFFFu;
+    uint32_t limit = (b + 1u == WASM_FREE_BUCKETS) ? 0xFFFFFFFFu : 24u;
+    uint32_t steps = 0u;
+    for (wasm_free_links_t *cur = g_wasm_buckets[b]; cur && steps < limit; cur = cur->next, steps++) {
+        uint32_t sz = wasm_links_blk(cur)->size_flags & WASM_BLK_SIZE_MASK;
+        if (sz >= need && sz < best_sz) {
+            best_sz = sz;
+            best_ln = cur;
+            if (sz == need) break;
+        }
+    }
+    if (best_ln) return wasm_links_blk(best_ln);
+
+    /* Any non-empty strictly larger bucket has blocks guaranteed >= need (except top bucket if b == top). */
+    uint32_t higher_mask = g_wasm_bucket_mask & ~((1u << (b + 1u)) - 1u);
+    if (higher_mask != 0u) {
+        uint32_t hb = b + 1u;
+        while (hb < WASM_FREE_BUCKETS && !(higher_mask & (1u << hb))) hb++;
+        if (hb < WASM_FREE_BUCKETS && g_wasm_buckets[hb]) {
+            /* Pick best of first 8 candidates in higher bucket to keep splitting tight. */
+            wasm_free_links_t *hbest = g_wasm_buckets[hb];
+            uint32_t hbest_sz = wasm_links_blk(hbest)->size_flags & WASM_BLK_SIZE_MASK;
+            uint32_t hs = 0u;
+            for (wasm_free_links_t *cur = hbest->next; cur && hs < 8u; cur = cur->next, hs++) {
+                uint32_t sz = wasm_links_blk(cur)->size_flags & WASM_BLK_SIZE_MASK;
+                if (sz >= need && sz < hbest_sz) {
+                    hbest_sz = sz;
+                    hbest = cur;
+                }
+            }
+            return wasm_links_blk(hbest);
+        }
+    }
+    return NULL;
+}
+
+#ifdef __wasm__
+static bool wasm_heap_grow(uint32_t min_bytes) {
+    uint32_t grow_bytes = min_bytes + 65536u;
+    if (grow_bytes < (1024u * 1024u)) grow_bytes = 1024u * 1024u;
+    uint32_t pages = (grow_bytes + 65535u) >> 16;
+    size_t old_pages = __builtin_wasm_memory_grow(0, pages);
+    if (old_pages == (size_t)-1) return false;
+    uint8_t *seg = (uint8_t *)(old_pages << 16);
+    wasm_heap_add_segment(seg, pages << 16);
+    return true;
+}
+#endif
+
+size_t iui_wasm_heap_used_bytes(void) {
+    wasm_heap_ensure_init();
+    return g_wasm_heap_used;
+}
+
+size_t iui_wasm_heap_high_water_bytes(void) {
+    wasm_heap_ensure_init();
+    return g_wasm_heap_high;
+}
+
+size_t iui_wasm_heap_cap_bytes(void) {
+    wasm_heap_ensure_init();
+    return g_wasm_heap_cap;
+}
+
+uint32_t iui_wasm_heap_oom_count_raw(void) {
+    return g_wasm_heap_oom;
+}
+
+#ifdef IUI_WASM_ALLOC_UNIT_TEST
+#define WASM_MALLOC  iui_wasm_test_malloc
+#define WASM_CALLOC  iui_wasm_test_calloc
+#define WASM_FREE    iui_wasm_test_free
+#define WASM_REALLOC iui_wasm_test_realloc
+#else
+#define WASM_MALLOC  malloc
+#define WASM_CALLOC  calloc
+#define WASM_FREE    free
+#define WASM_REALLOC realloc
+#endif
+
+void *WASM_MALLOC(size_t n) {
+    wasm_heap_ensure_init();
+    if (n > (size_t)0x30000000u) {
+        g_wasm_heap_oom++;
+        return NULL;
+    }
+    uint32_t need = (uint32_t)((n + WASM_BLK_HDR_SIZE + 15u) & ~(size_t)15u);
+    if (need < WASM_MIN_BLK_SIZE) need = WASM_MIN_BLK_SIZE;
+
+    wasm_blk_t *blk = wasm_fl_find_fit(need);
+#ifdef __wasm__
+    if (!blk && wasm_heap_grow(need)) {
+        blk = wasm_fl_find_fit(need);
+    }
+#endif
+    if (!blk) {
+        g_wasm_heap_oom++;
+        return NULL;
+    }
+
+    wasm_fl_remove(blk);
+    uint32_t blk_sz = blk->size_flags & WASM_BLK_SIZE_MASK;
+    uint32_t is_last = blk->size_flags & WASM_BLK_LAST;
+
+    if (blk_sz - need >= WASM_MIN_BLK_SIZE) {
+        uint32_t rem_sz = blk_sz - need;
+        wasm_blk_t *rem = (wasm_blk_t *)((uint8_t *)blk + need);
+        rem->size_flags = rem_sz | is_last;
+        wasm_blk_write_footer(rem, rem_sz);
+        if (!is_last) {
+            wasm_blk_t *after = (wasm_blk_t *)((uint8_t *)rem + rem_sz);
+            after->size_flags |= WASM_BLK_PREV_FREE;
+        }
+        wasm_fl_insert(rem);
+        blk->size_flags = need | WASM_BLK_USED;
+        blk_sz = need;
+    } else {
+        blk->size_flags = blk_sz | WASM_BLK_USED | is_last;
+        if (!is_last) {
+            wasm_blk_t *after = (wasm_blk_t *)((uint8_t *)blk + blk_sz);
+            after->size_flags &= ~WASM_BLK_PREV_FREE;
+        }
+    }
+
+    g_wasm_heap_used += blk_sz;
+    if (g_wasm_heap_used > g_wasm_heap_high) g_wasm_heap_high = g_wasm_heap_used;
+    return (void *)((uint8_t *)blk + WASM_BLK_HDR_SIZE);
+}
+
+void *WASM_CALLOC(size_t nmemb, size_t size) {
+    if (nmemb != 0u && size > ((size_t)0x30000000u / nmemb)) {
+        g_wasm_heap_oom++;
+        return NULL;
+    }
     size_t tot = nmemb * size;
-    void *p = malloc(tot);
+    void *p = WASM_MALLOC(tot);
     if (p) memset(p, 0, tot);
     return p;
 }
 
-void free(void *ptr) {
+void WASM_FREE(void *ptr) {
     if (!ptr) return;
-    wasm_blk_t *blk = ((wasm_blk_t *)ptr) - 1;
-    blk->next_free = g_wasm_free_list;
-    g_wasm_free_list = blk;
+    wasm_blk_t *blk = (wasm_blk_t *)((uint8_t *)ptr - WASM_BLK_HDR_SIZE);
+    if (!(blk->size_flags & WASM_BLK_USED)) return; /* guard double-free */
+
+    uint32_t sz        = blk->size_flags & WASM_BLK_SIZE_MASK;
+    uint32_t is_last   = blk->size_flags & WASM_BLK_LAST;
+    uint32_t prev_free = blk->size_flags & WASM_BLK_PREV_FREE;
+    g_wasm_heap_used -= sz;
+
+    if (!is_last) {
+        wasm_blk_t *next = (wasm_blk_t *)((uint8_t *)blk + sz);
+        if (!(next->size_flags & WASM_BLK_USED)) {
+            wasm_fl_remove(next);
+            sz += (next->size_flags & WASM_BLK_SIZE_MASK);
+            is_last = next->size_flags & WASM_BLK_LAST;
+        }
+    }
+
+    if (prev_free) {
+        uint32_t prev_sz = wasm_blk_prev_size(blk);
+        wasm_blk_t *prev = (wasm_blk_t *)((uint8_t *)blk - prev_sz);
+        wasm_fl_remove(prev);
+        blk = prev;
+        sz += prev_sz;
+    }
+
+    blk->size_flags = sz | is_last;
+    wasm_blk_write_footer(blk, sz);
+    if (!is_last) {
+        wasm_blk_t *after = (wasm_blk_t *)((uint8_t *)blk + sz);
+        after->size_flags |= WASM_BLK_PREV_FREE;
+    }
+    wasm_fl_insert(blk);
 }
 
-void *realloc(void *ptr, size_t n) {
-    if (!ptr) return malloc(n);
-    if (n == 0u) { free(ptr); return NULL; }
-    wasm_blk_t *old_blk = ((wasm_blk_t *)ptr) - 1;
-    if (old_blk->size >= n) return ptr;
-    void *p = malloc(n);
+void *WASM_REALLOC(void *ptr, size_t n) {
+    if (!ptr) return WASM_MALLOC(n);
+    if (n == 0u) { WASM_FREE(ptr); return NULL; }
+    if (n > (size_t)0x30000000u) {
+        g_wasm_heap_oom++;
+        return NULL;
+    }
+
+    wasm_blk_t *blk = (wasm_blk_t *)((uint8_t *)ptr - WASM_BLK_HDR_SIZE);
+    uint32_t cur_sz    = blk->size_flags & WASM_BLK_SIZE_MASK;
+    uint32_t is_last   = blk->size_flags & WASM_BLK_LAST;
+    uint32_t prev_free = blk->size_flags & WASM_BLK_PREV_FREE;
+    uint32_t need      = (uint32_t)((n + WASM_BLK_HDR_SIZE + 15u) & ~(size_t)15u);
+    if (need < WASM_MIN_BLK_SIZE) need = WASM_MIN_BLK_SIZE;
+
+    /* Shrink / fit in place, splitting off excess tail if >= WASM_MIN_BLK_SIZE */
+    if (cur_sz >= need) {
+        if (cur_sz - need >= WASM_MIN_BLK_SIZE) {
+            uint32_t rem_sz = cur_sz - need;
+            uint32_t rem_last = is_last;
+            wasm_blk_t *rem = (wasm_blk_t *)((uint8_t *)blk + need);
+            if (!rem_last) {
+                wasm_blk_t *next = (wasm_blk_t *)((uint8_t *)blk + cur_sz);
+                if (!(next->size_flags & WASM_BLK_USED)) {
+                    wasm_fl_remove(next);
+                    rem_sz += (next->size_flags & WASM_BLK_SIZE_MASK);
+                    rem_last = next->size_flags & WASM_BLK_LAST;
+                }
+            }
+            blk->size_flags = need | WASM_BLK_USED | prev_free;
+            rem->size_flags = rem_sz | rem_last;
+            wasm_blk_write_footer(rem, rem_sz);
+            if (!rem_last) {
+                wasm_blk_t *after = (wasm_blk_t *)((uint8_t *)rem + rem_sz);
+                after->size_flags |= WASM_BLK_PREV_FREE;
+            }
+            wasm_fl_insert(rem);
+            g_wasm_heap_used -= (cur_sz - need);
+        }
+        return ptr;
+    }
+
+    /* Expand in place into adjacent free next block if large enough */
+    if (!is_last) {
+        wasm_blk_t *next = (wasm_blk_t *)((uint8_t *)blk + cur_sz);
+        if (!(next->size_flags & WASM_BLK_USED)) {
+            uint32_t next_sz = next->size_flags & WASM_BLK_SIZE_MASK;
+            uint32_t comb_sz = cur_sz + next_sz;
+            if (comb_sz >= need) {
+                wasm_fl_remove(next);
+                uint32_t next_last = next->size_flags & WASM_BLK_LAST;
+                if (comb_sz - need >= WASM_MIN_BLK_SIZE) {
+                    uint32_t rem_sz = comb_sz - need;
+                    wasm_blk_t *rem = (wasm_blk_t *)((uint8_t *)blk + need);
+                    rem->size_flags = rem_sz | next_last;
+                    wasm_blk_write_footer(rem, rem_sz);
+                    if (!next_last) {
+                        wasm_blk_t *after = (wasm_blk_t *)((uint8_t *)rem + rem_sz);
+                        after->size_flags |= WASM_BLK_PREV_FREE;
+                    }
+                    wasm_fl_insert(rem);
+                    blk->size_flags = need | WASM_BLK_USED | prev_free;
+                    g_wasm_heap_used += (need - cur_sz);
+                } else {
+                    blk->size_flags = comb_sz | WASM_BLK_USED | prev_free | next_last;
+                    if (!next_last) {
+                        wasm_blk_t *after = (wasm_blk_t *)((uint8_t *)blk + comb_sz);
+                        after->size_flags &= ~WASM_BLK_PREV_FREE;
+                    }
+                    g_wasm_heap_used += next_sz;
+                }
+                if (g_wasm_heap_used > g_wasm_heap_high) g_wasm_heap_high = g_wasm_heap_used;
+                return ptr;
+            }
+        }
+    }
+
+    /* Fallback: allocate fresh block, copy old payload, free old block */
+    void *p = WASM_MALLOC(n);
     if (p) {
-        size_t copy_n = old_blk->size < n ? old_blk->size : n;
-        memcpy(p, ptr, copy_n);
-        free(ptr);
+        size_t old_payload = (size_t)(cur_sz - WASM_BLK_HDR_SIZE);
+        memcpy(p, ptr, old_payload < n ? old_payload : n);
+        WASM_FREE(ptr);
     }
     return p;
 }
+
+#ifndef IUI_WASM_ALLOC_UNIT_TEST
 
 int abs(int x) { return x < 0 ? -x : x; }
 
@@ -414,3 +731,5 @@ int sscanf(const char *str, const char *fmt, ...) {
     (void)str; (void)fmt;
     return 0;
 }
+
+#endif /* !IUI_WASM_ALLOC_UNIT_TEST */
