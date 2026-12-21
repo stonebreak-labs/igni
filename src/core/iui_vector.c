@@ -917,6 +917,21 @@ bool iui_icon_build_path(iui_icon_t icon, iui_path_t *f, iui_path_t *s, float *o
             }
             return true;
 
+        case IUI_ICON_MESSAGE:
+            if (s) {
+                /* Crisp 24x24 rounded speech bubble with bottom-left pin tail */
+                iui_path_move_to(s, 20.5f, 14.5f);
+                iui_path_quad_to(s, 20.5f, 16.8f, 18.2f, 16.8f);
+                iui_path_line_to(s, 8.2f, 16.8f);
+                iui_path_line_to(s, 3.8f, 20.5f);
+                iui_path_line_to(s, 3.8f, 6.2f);
+                iui_path_quad_to(s, 3.8f, 3.8f, 6.2f, 3.8f);
+                iui_path_line_to(s, 18.2f, 3.8f);
+                iui_path_quad_to(s, 20.5f, 3.8f, 20.5f, 6.2f);
+                iui_path_close(s);
+            }
+            return true;
+
         case IUI_ICON_INFO:
             if (s) {
                 iui_path_circle(s, 12.0f, 12.0f, 8.8f);

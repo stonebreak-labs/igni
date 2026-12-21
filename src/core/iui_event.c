@@ -987,10 +987,13 @@ void iui_input_pointer_down(iui_ctx_t *ctx, iui_win_t win, float x, float y, uin
         }
     }
 
-    /* When Element Inspector is active over a non-ignored target, intercept left-click cleanly
-     * BEFORE tactile press, drag initiation, focus changes, or prose text selection can start. */
+    /* When Element Inspector or a host pointer-intercept mode (e.g. Workbench comment mode)
+     * is active over a non-ignored target, intercept left-click cleanly BEFORE tactile press,
+     * drag initiation, focus changes, or prose text selection can start. */
     ctx->insp_suppressed_press = false;
-    if (button == 0u && iui_inspector_should_intercept(ctx, target)) {
+    bool host_intercept = (button == 0u && ctx->pointer_intercept_fn &&
+                           ctx->pointer_intercept_fn(ctx, target, NULL, ctx->pointer_intercept_ud));
+    if (button == 0u && (iui_inspector_should_intercept(ctx, target) || host_intercept)) {
         ctx->press_target          = IUI_NODE_NULL;
         ctx->drag_candidate        = false;
         ctx->drag_active           = false;
@@ -1575,6 +1578,12 @@ iui_cursor_t iui_effective_cursor(const iui_ctx_t *ctx) {
     if (iui_inspector_should_intercept(ctx, hov)) {
         return IUI_CURSOR_CROSSHAIR;
     }
+    if (ctx->pointer_intercept_fn) {
+        iui_cursor_t ov_cur = IUI_CURSOR_CROSSHAIR;
+        if (ctx->pointer_intercept_fn(ctx, hov, &ov_cur, ctx->pointer_intercept_ud)) {
+            return ov_cur;
+        }
+    }
     if (!iui_node_is_null(ctx->sb_hover_node) && iui_node_is_alive(ctx, ctx->sb_hover_node)) {
         return IUI_CURSOR_POINTER;
     }
@@ -1593,6 +1602,12 @@ iui_cursor_t iui_effective_cursor(const iui_ctx_t *ctx) {
         }
     }
     return iui_node_effective_cursor(ctx, hov);
+}
+
+void iui_ctx_set_pointer_intercept(iui_ctx_t *ctx, iui_pointer_intercept_fn fn, void *ud) {
+    if (!ctx) return;
+    ctx->pointer_intercept_fn = fn;
+    ctx->pointer_intercept_ud = ud;
 }
 
 void iui_node_set_draggable(iui_ctx_t *ctx, iui_node_t node, bool draggable,

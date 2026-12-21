@@ -240,6 +240,8 @@ void iui_tokens_build(iui_tokens_t *tok, const iui_theme_t *th,
 
     tok->success_fg = iui_wcag_adapt_fg(th->green, ref_bg, th, 4.8f);
     tok->warning_fg = iui_wcag_adapt_fg(th->amber, ref_bg, th, 4.8f);
+    tok->warning_bg = iui_rgba_a(th->amber, 1.0f);
+    tok->warning_on = iui_wcag_on_color(tok->warning_bg);
     tok->danger_fg  = iui_wcag_adapt_fg(th->crimson, ref_bg, th, 4.8f);
     tok->danger_bg  = iui_rgba_a(th->crimson, 1.0f);
     tok->danger_on  = iui_wcag_on_color(tok->danger_bg);
@@ -292,6 +294,8 @@ iui_rgba_t iui_tok_color(const iui_tokens_t *tok, iui_color_tok_t id) {
         case IUI_TOK_BORDER_STRONG:    return tok->border_strong;
         case IUI_TOK_SUCCESS_FG:       return tok->success_fg;
         case IUI_TOK_WARNING_FG:       return tok->warning_fg;
+        case IUI_TOK_WARNING_BG:       return tok->warning_bg;
+        case IUI_TOK_WARNING_ON:       return tok->warning_on;
         case IUI_TOK_DANGER_FG:        return tok->danger_fg;
         case IUI_TOK_DANGER_BG:        return tok->danger_bg;
         case IUI_TOK_DANGER_ON:        return tok->danger_on;

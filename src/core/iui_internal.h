@@ -803,9 +803,11 @@ struct iui_ctx {
     uint32_t            *scratch_u32;
     uint32_t             scratch_u32_cap;
 
-    /* Portable fallback clipboard & registered Element Inspector */
-    iui_str_buf_t        clipboard_buf;
-    void                *inspector_ptr;
+    /* Portable fallback clipboard, registered Element Inspector & host pointer intercept */
+    iui_str_buf_t            clipboard_buf;
+    void                    *inspector_ptr;
+    iui_pointer_intercept_fn pointer_intercept_fn;
+    void                    *pointer_intercept_ud;
 
     /* Per-layer active overlay counts for strict single-layer Escape dismissal hierarchy */
     uint16_t             overlay_open[IUI_OVL_COUNT];

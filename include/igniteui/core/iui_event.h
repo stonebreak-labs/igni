@@ -153,6 +153,13 @@ iui_node_t   iui_hovered_node(const iui_ctx_t *ctx);
 iui_cursor_t iui_node_effective_cursor(const iui_ctx_t *ctx, iui_node_t node);
 iui_cursor_t iui_effective_cursor(const iui_ctx_t *ctx);
 
+/* Optional host-level pointer intercept hook (e.g. Workbench visual review comment mode).
+ * Returning true overrides cursor and suppresses underlying tactile press/drag/focus/click
+ * while still dispatching IUI_EV_POINTER_DOWN to capture listeners. */
+typedef bool (*iui_pointer_intercept_fn)(const iui_ctx_t *ctx, iui_node_t target,
+                                         iui_cursor_t *out_cursor, void *ud);
+void iui_ctx_set_pointer_intercept(iui_ctx_t *ctx, iui_pointer_intercept_fn fn, void *ud);
+
 /* Drag-and-drop initiation (usually called inside DRAG_START or POINTER_DOWN handler) */
 void       iui_node_set_draggable(iui_ctx_t *ctx, iui_node_t node, bool draggable,
                                   uint64_t drag_type, void *payload);

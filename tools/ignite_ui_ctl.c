@@ -1325,9 +1325,15 @@ static void print_help(void) {
         "  assert-tooltip-hidden | assert-tooltip-visible [substring]\n"
         "  assert-pixel-changed <a.png> <b.png> [--min-pct 0.05]\n"
         "  assert-audit (fatal) | check-flicker [N] | roundtrip-theme | assert-zero-layout <cmd...>\n\n"
-        "LIVE HOT-RELOAD WORKBENCH COLLABORATION:\n"
-        "  workbench-status   Report loaded .so module, reload count, timing & build errors\n"
-        "  reload             Trigger immediate rebuild & hot-reload in `igni workbench`\n"
+        "LIVE HOT-RELOAD WORKBENCH COLLABORATION & INLINE REVIEW COMMENTS:\n"
+        "  workbench-status                  Report loaded .so module, reload count, timing & build errors\n"
+        "  reload                            Trigger immediate rebuild & hot-reload in `igni workbench`\n"
+        "  comments [--open]                 List visual review comments & element metadata as JSON\n"
+        "  comment-add <x> <y> <text...>     Drop a numbered review pin at (x, y) on the hosted element\n"
+        "  comment-resolve <id> [reply...]   Mark review comment #id resolved with optional agent reply\n"
+        "  comment-reopen <id>               Reopen resolved review comment #id\n"
+        "  comment-delete <id>               Delete review comment #id\n"
+        "  comment-clear                     Clear all review comments\n"
     );
 }
 

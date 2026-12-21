@@ -8,3 +8,4 @@ bin/
 *.wasm
 !site/studio/cc.wasm
 .DS_Store
+.igni-comments.json

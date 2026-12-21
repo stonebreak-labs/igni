@@ -69,6 +69,8 @@ typedef struct {
     iui_rgba_t accent_on;
     iui_rgba_t success_fg;
     iui_rgba_t warning_fg;
+    iui_rgba_t warning_bg;
+    iui_rgba_t warning_on;
     iui_rgba_t danger_fg;
     iui_rgba_t danger_bg;
     iui_rgba_t danger_on;

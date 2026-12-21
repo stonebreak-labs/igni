@@ -1500,6 +1500,148 @@ static void test_wcag22_mechanical_and_explorer(void) {
     }
 }
 
+/* ==================== 12. Workbench Inline Visual Review Comments (Figma-Style Pins + ctl) ==================== */
+
+static void test_m12_workbench_inline_comments(void) {
+    const char *cfile = "/tmp/test_wb_comments.json";
+    unlink(cfile);
+
+    /* Session 1: Comment mode cursor, non-activating click -> Composer -> Enter posts #1,
+     * JSON metadata, route filtering, drawer Jump across routes, ctl comment-resolve + persistence,
+     * and 0 audit issues across Dark & Light (composer, pins+thread, drawer). */
+    {
+        char *av[] = {
+            "./bin/igni", "ctl", "run",
+            "--bin", "./bin/igni",
+            "--subcmd", "workbench",
+            "--size", "1280x760",
+            "--cmd",
+            /* 1. Toggle Comment mode, verify mutual exclusion with Inspector & crosshair/pointer cursors */
+            "click-label \"Inspector\"; "
+            "assert-visible \"Inspecting\"; "
+            "click-label \"Comment\"; "
+            "assert-visible \"Commenting\"; "
+            "assert-not-visible \"Inspecting\"; "
+            "assert-cursor \"Reload\" pointer; "
+            "assert-cursor \"Explore Examples\" crosshair; "
+            /* 2. Click app button -> opens Composer WITHOUT navigating away from #/ */
+            "click-label \"Explore Examples\"; "
+            "assert-visible \"NEW PIN\"; "
+            "route; "
+            "type \"Tighten button padding by 4px\"; "
+            "assert-audit; "
+            "key Enter; "
+            "assert-visible \"Pins (1)\"; "
+            /* 3. Query JSON comments & verify rich target metadata */
+            "comments; "
+            /* 4. Exit comment mode, open pin #1 thread, audit Dark */
+            "click-label \"Commenting\"; "
+            "click-label \"Comment #1:\"; "
+            "assert-visible \"#1 Open\"; "
+            "assert-audit; "
+            /* 5. Switch to #/benchmarks -> pin #1 from #/ must be hidden; drop #2 via ctl comment-add */
+            "route \"#/benchmarks\"; "
+            "assert-not-visible \"Comment #1:\"; "
+            "comment-add 640 240 \"Compare median latency column\"; "
+            "assert-visible \"Pins (2)\"; "
+            /* 6. Open Comments drawer in Light mode, audit 0 issues, and Jump back to #1 on #/ */
+            "theme light; "
+            "click-label \"Pins (2)\"; "
+            "assert-audit; "
+            "click-label \"Jump to comment #1\"; "
+            "route; "
+            "assert-visible \"Comment #1:\"; "
+            /* 7. Resolve #1 live via ctl with agent reply -> badge updates to Pins (1), persisted to JSON */
+            "comment-resolve 1 \"Fixed in Round 2\"; "
+            "assert-visible \"Pins (1)\"; "
+            "comments --open; "
+            "comments",
+            "--", "--module", "./build/flagship_site_mod.so",
+            "--comments-file", (char *)cfile,
+            NULL
+        };
+        proc_res_t r = run_exec(av);
+        CHECK(r.rc == 0 && r.out &&
+              strstr(r.out, "\"failures\":0") != NULL &&
+              strstr(r.out, "\"actual\":\"crosshair\"") != NULL &&
+              strstr(r.out, "\"actual\":\"pointer\"") != NULL,
+              "wb-comments: Comment mode switches cursor to crosshair over app, pointer over toolbar & enforces Inspector mutual exclusion");
+        CHECK(r.out &&
+              strstr(r.out, "\"route\":\"#/\"") != NULL &&
+              strstr(r.out, "\"role\":\"button\"") != NULL &&
+              strstr(r.out, "\"label\":\"Explore Examples\"") != NULL &&
+              strstr(r.out, "\"rect\":[") != NULL &&
+              strstr(r.out, "\"text\":\"Tighten button padding by 4px\"") != NULL,
+              "wb-comments: clicking app element opens Composer without navigating and Enter posts pin #1 with exact route/role/label/rect/text");
+        CHECK(r.out &&
+              strstr(r.out, "\"route\":\"#/benchmarks\"") != NULL &&
+              strstr(r.out, "\"text\":\"Compare median latency column\"") != NULL,
+              "wb-comments: route switch hides other-route pins, comment-add drops pin #2 on #/benchmarks, and drawer Jump navigates back to #/");
+        CHECK(r.out &&
+              strstr(r.out, "\"resolved\":true") != NULL &&
+              strstr(r.out, "\"reply\":\"Fixed in Round 2\"") != NULL &&
+              strstr(r.out, "\"open_count\":1") != NULL,
+              "wb-comments: comment-resolve updates open count badge live, attaches agent reply & passes 0-issue Dark/Light audit");
+        if (r.rc != 0 && r.out) {
+            fprintf(stderr, "wb-comments session 1 output:\n%s\n", r.out);
+        }
+        proc_free(&r);
+    }
+
+    /* Verify persisted JSON file is strictly valid RFC 8259 JSON */
+    CHECK(file_exists(cfile), "wb-comments: --comments-file JSON persisted to disk");
+    {
+        FILE *fp = fopen(cfile, "rb");
+        if (fp) {
+            char buf[8192];
+            size_t n = fread(buf, 1u, sizeof(buf) - 1u, fp);
+            fclose(fp);
+            buf[n] = '\0';
+            CHECK(is_valid_json(buf) &&
+                  strstr(buf, "\"reply\":\"Fixed in Round 2\"") != NULL &&
+                  strstr(buf, "\"resolved\":true") != NULL &&
+                  strstr(buf, "\"Explore Examples\"") != NULL,
+                  "wb-comments: persisted JSON file is valid RFC 8259 JSON with resolved state & agent reply");
+        }
+    }
+
+    /* Session 2: Fresh Workbench restart auto-loads persisted comments, supports reopen/delete/clear */
+    {
+        char *av[] = {
+            "./bin/igni", "ctl", "run",
+            "--bin", "./bin/igni",
+            "--subcmd", "workbench",
+            "--size", "1280x760",
+            "--cmd",
+            "assert-visible \"Pins (1)\"; "
+            "comments; "
+            "comment-reopen 1; "
+            "assert-visible \"Pins (2)\"; "
+            "comment-delete 2; "
+            "assert-visible \"Pins (1)\"; "
+            "comment-clear; "
+            "assert-visible \"Pins (0)\"; "
+            "assert-audit",
+            "--", "--module", "./build/flagship_site_mod.so",
+            "--comments-file", (char *)cfile,
+            NULL
+        };
+        proc_res_t r = run_exec(av);
+        CHECK(r.rc == 0 && r.out &&
+              strstr(r.out, "\"failures\":0") != NULL &&
+              strstr(r.out, "\"reply\":\"Fixed in Round 2\"") != NULL &&
+              strstr(r.out, "\"resolved\":true") != NULL &&
+              strstr(r.out, "\"open_count\":0") != NULL,
+              "wb-comments: fresh Workbench restart auto-loads persisted comments and supports comment-reopen, comment-delete & comment-clear");
+        if (r.rc != 0 && r.out) {
+            fprintf(stderr, "wb-comments session 2 output:\n%s\n", r.out);
+        }
+        proc_free(&r);
+    }
+
+    unlink(cfile);
+}
+
 int main(void) {
     printf("=== Ignite UI v0.1.0 M10 Unified `igni` CLI Toolchain & SDK Packaging Suite ===\n");
     test_igni_unified_dispatch();
@@ -1516,6 +1658,7 @@ int main(void) {
     test_sdk_install();
     test_m11c_playwright_ctl_and_live_workbench();
     test_m12_workbench_dir_watch_and_pinned_state();
+    test_m12_workbench_inline_comments();
     test_wcag22_mechanical_and_explorer();
 
     printf("=== M10 Result: %d passed, %d failed ===\n", g_pass, g_fail);

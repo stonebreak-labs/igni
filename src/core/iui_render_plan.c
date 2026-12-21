@@ -463,7 +463,9 @@ static void iui_compile_node(iui_ctx_t *ctx, uint32_t idx, iui_render_plan_t *pl
                 mc->radius = (eff_rad.tl > 0.1f || eff_rad.tr > 0.1f)
                            ? eff_rad : iui_radii_all(ctx->tokens.rad_sm);
                 bool solid_accent = (st->bg_kind == (uint8_t)IUI_BG_SOLID) &&
-                                    (st->bg_tok == (uint8_t)IUI_TOK_ACCENT || st->bg_tok == (uint8_t)IUI_TOK_DANGER_BG);
+                                    (st->bg_tok == (uint8_t)IUI_TOK_ACCENT ||
+                                     st->bg_tok == (uint8_t)IUI_TOK_WARNING_BG ||
+                                     st->bg_tok == (uint8_t)IUI_TOK_DANGER_BG);
                 bool solid_mono   = (st->bg_kind == (uint8_t)IUI_BG_SOLID) &&
                                     (st->bg_tok == (uint8_t)IUI_TOK_FG_PRIMARY);
                 if (is_prs && is_hov) {
