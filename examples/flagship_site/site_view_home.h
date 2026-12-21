@@ -850,44 +850,96 @@ static void home_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                         }
                     }
 
-                    /* Centered Giant Display Headline (Dual Stonebreak theme-reactive payoff spans) */
+                    /* Centered Giant Display Headline + 3-Beat Stonebreak Payoff Line */
                     IUI_BOX(&(iui_box_t){
                         .layout = { .dir = IUI_DIR_COL, .align_x = IUI_CENTER,
-                                    .w = iui_pct(100.0f), .max_w = iui_rem(48.0f) },
+                                    .gap = iui_rem(compact ? 0.35f : 0.50f),
+                                    .w = iui_pct(100.0f), .max_w = iui_rem(58.0f) },
                     }) {
-                        static const char k_hero_p0[] = "Native & web UI that compiles in ";
-                        static const char k_hero_w1[] = "milliseconds";
-                        static const char k_hero_p1[] = " and ships in ";
-                        static const char k_hero_w2[] = "kilobytes.";
-                        static const char k_hero_full[] =
-                            "Native & web UI that compiles in milliseconds and ships in kilobytes.";
-                        static const iui_text_span_t k_hero_spans[2] = {
-                            { .start  = (uint32_t)(sizeof(k_hero_p0) - 1u),
-                              .len    = (uint32_t)(sizeof(k_hero_w1) - 1u),
-                              .fg_tok = IUI_TOK_ACCENT_FG },
-                            { .start  = (uint32_t)(sizeof(k_hero_p0) - 1u + sizeof(k_hero_w1) - 1u +
-                                                   sizeof(k_hero_p1) - 1u),
-                              .len    = (uint32_t)(sizeof(k_hero_w2) - 1u),
-                              .fg_tok = IUI_TOK_WARNING_FG },
-                        };
+                        static const char k_hero_h1[] = "Zero runtime native & web UI.";
 
                         iui_node_t h_title_lg = IUI_TEXT(
-                            k_hero_full,
+                            k_hero_h1,
                             &(iui_text_t){ .role = IUI_TYPE_DISPLAY, .fg_tok = IUI_TOK_FG_PRIMARY,
                                            .wrap = true, .align = IUI_TEXT_CENTER,
                                            .show_from_bp = IUI_FROM_BP(IUI_BP_MD) });
-                        iui_node_set_text_spans(ctx, h_title_lg, k_hero_spans, 2u);
                         iui_a11y_set_role(ctx, h_title_lg, IUI_A11Y_ROLE_HEADING);
                         iui_a11y_set_heading_level(ctx, h_title_lg, 1u);
 
                         iui_node_t h_title_sm = IUI_TEXT(
-                            k_hero_full,
+                            k_hero_h1,
                             &(iui_text_t){ .role = IUI_TYPE_H1, .fg_tok = IUI_TOK_FG_PRIMARY,
                                            .wrap = true, .align = IUI_TEXT_CENTER,
                                            .show_until_bp = IUI_UNTIL_BP(IUI_BP_SM) });
-                        iui_node_set_text_spans(ctx, h_title_sm, k_hero_spans, 2u);
                         iui_a11y_set_role(ctx, h_title_sm, IUI_A11Y_ROLE_HEADING);
                         iui_a11y_set_heading_level(ctx, h_title_sm, 1u);
+
+                        static const char k_sub_p0[] = "Compiles in ";
+                        static const char k_sub_w1[] = "milliseconds";
+                        static const char k_sub_p1[] = ", updates in ";
+                        static const char k_sub_w2[] = "nanoseconds";
+                        static const char k_sub_p2[] = ", ships ";
+                        static const char k_sub_w3[] = "smaller than a JPEG.";
+                        static const char k_sub_full[] =
+                            "Compiles in milliseconds, updates in nanoseconds, ships smaller than a JPEG.";
+                        static const iui_text_span_t k_sub_spans[3] = {
+                            { .start  = (uint32_t)(sizeof(k_sub_p0) - 1u),
+                              .len    = (uint32_t)(sizeof(k_sub_w1) - 1u),
+                              .fg_tok = IUI_TOK_ACCENT_FG },
+                            { .start  = (uint32_t)(sizeof(k_sub_p0) - 1u + sizeof(k_sub_w1) - 1u +
+                                                   sizeof(k_sub_p1) - 1u),
+                              .len    = (uint32_t)(sizeof(k_sub_w2) - 1u),
+                              .fg_tok = IUI_TOK_ACCENT_FG },
+                            { .start  = (uint32_t)(sizeof(k_sub_p0) - 1u + sizeof(k_sub_w1) - 1u +
+                                                   sizeof(k_sub_p1) - 1u + sizeof(k_sub_w2) - 1u +
+                                                   sizeof(k_sub_p2) - 1u),
+                              .len    = (uint32_t)(sizeof(k_sub_w3) - 1u),
+                              .fg_tok = IUI_TOK_WARNING_FG },
+                        };
+
+                        iui_node_t h_sub_lg = IUI_TEXT(
+                            k_sub_full,
+                            &(iui_text_t){ .role = IUI_TYPE_H2, .fg_tok = IUI_TOK_FG_PRIMARY,
+                                           .wrap = true, .align = IUI_TEXT_CENTER,
+                                           .show_from_bp = IUI_FROM_BP(IUI_BP_MD) });
+                        iui_node_set_text_spans(ctx, h_sub_lg, k_sub_spans, 3u);
+
+                        iui_node_t h_sub_sm = IUI_TEXT(
+                            k_sub_full,
+                            &(iui_text_t){ .role = IUI_TYPE_H3, .fg_tok = IUI_TOK_FG_PRIMARY,
+                                           .wrap = true, .align = IUI_TEXT_CENTER,
+                                           .show_until_bp = IUI_UNTIL_BP(IUI_BP_SM) });
+                        iui_node_set_text_spans(ctx, h_sub_sm, k_sub_spans, 3u);
+                    }
+
+                    /* Live Auto-Generated Proof Metrics Strip (zero drift from site_benchmarks_data.h) */
+                    IUI_ROW(&(iui_row_t){
+                        .gap = iui_rem(0.50f), .wrap = true, .align_x = IUI_CENTER, .align_y = IUI_CENTER,
+                        .w = iui_pct(100.0f),
+                    }) {
+                        static const struct { const char *val; const char *lbl; iui_color_tok_t tok; } k_hero_stats[4] = {
+                            { IUI_BENCH_CORE_WASM_RAW_STR, "core WASM",      IUI_TOK_ACCENT_FG  },
+                            { IUI_BENCH_PAINT_NS_STR,      "signal update",  IUI_TOK_ACCENT_FG  },
+                            { IUI_BENCH_HELLO_LINUX_STR,   "native Linux",   IUI_TOK_WARNING_FG },
+                            { "0",                         "deps & runtime", IUI_TOK_FG_PRIMARY },
+                        };
+                        for (uint32_t si = 0u; si < 4u; si++) {
+                            IUI_BOX(&(iui_box_t){
+                                .layout = { .dir = IUI_DIR_ROW, .align_y = IUI_CENTER,
+                                            .gap = iui_rem(0.35f),
+                                            .pad = iui_pad_xy_rem(0.65f, 0.26f) },
+                                .style  = { .bg_tok = IUI_TOK_SURFACE_ELEVATED, .border_tok = IUI_TOK_NONE,
+                                            .border_w = 0.0f, .radius_rem = 0.45f, .inner_rim = 0.12f },
+                            }) {
+                                IUI_TEXT(k_hero_stats[si].val, &(iui_text_t){
+                                    .role = IUI_TYPE_SMALL, .fg_tok = k_hero_stats[si].tok,
+                                    .monospace = true,
+                                });
+                                IUI_TEXT(k_hero_stats[si].lbl, &(iui_text_t){
+                                    .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY,
+                                });
+                            }
+                        }
                     }
 
                     /* Centered Concise Body Paragraph */

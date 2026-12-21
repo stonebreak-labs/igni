@@ -753,7 +753,7 @@ static void test_m4_live_journey(void) {
     r = ctl_va(sock, "scroll", "600", "400", "0", "180");
     CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "post-Studio wheel scroll succeeds"); proc_res_free(&r);
     r = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
-    CHECK(r.rc == 0 && r.out && strstr(r.out, "Native & web UI that compiles in milliseconds"),
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "Zero runtime native & web UI."),
           "Command Palette navigated cleanly back to Home");
     proc_res_free(&r);
 
