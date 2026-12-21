@@ -1054,12 +1054,150 @@ static void test_devtools_and_verify_matrices(void) {
     }
 }
 
+/* ── Live Workbench Multi-Line IUI_TEXTAREA Composer & Clean Route JSON Journey ── */
+static void test_workbench_textarea_composer_and_route_journey(void) {
+    char sock[128], cfile[128];
+    snprintf(sock, sizeof(sock), "/tmp/iui_wb_ta_%ld.sock", (long)getpid());
+    snprintf(cfile, sizeof(cfile), "/tmp/iui_wb_ta_%ld_comments.json", (long)getpid());
+    unlink(sock);
+    unlink(cfile);
+
+    int err_pipe[2];
+    if (pipe(err_pipe) != 0) { CHECK(false, "wb_ta: pipe"); return; }
+
+    pid_t pid = fork();
+    if (pid == 0) {
+        (void)prctl(PR_SET_PDEATHSIG, SIGTERM);
+        dup2(err_pipe[1], STDERR_FILENO);
+        close(err_pipe[0]); close(err_pipe[1]);
+        char *argv[] = {
+            "./bin/igni", "workbench",
+            "--module", "./build/demo_mod.so",
+            "--comments-file", cfile,
+            "--size", "1040x700",
+            "--headless",
+            "--ctl-sock", sock,
+            NULL
+        };
+        execv(argv[0], argv);
+        _exit(127);
+    }
+    close(err_pipe[1]);
+
+    bool ready = false;
+    for (int i = 0; i < 120; i++) {
+        struct stat st_s;
+        if (stat(sock, &st_s) == 0) {
+            proc_res_t pr = ctl1(sock, "ping");
+            if (pr.rc == 0 && pr.out && strstr(pr.out, "\"ok\":true")) {
+                ready = true;
+                proc_res_free(&pr);
+                break;
+            }
+            proc_res_free(&pr);
+        }
+        sleep_ms(25);
+    }
+    CHECK(ready, "wb_ta: headless workbench ctl socket ready");
+    if (!ready) {
+        kill(pid, SIGTERM);
+        (void)waitpid(pid, NULL, 0);
+        close(err_pipe[0]);
+        unlink(sock);
+        unlink(cfile);
+        return;
+    }
+
+    /* 1. Verify comments --open returns clean ASCII route "#/" (regression for route corruption bug!) */
+    {
+        proc_res_t rc = ctl2(sock, "comments", "--open");
+        CHECK(rc.rc == 0 && rc.out && strstr(rc.out, "\"ok\":true") != NULL &&
+              strstr(rc.out, "\"route\":\"#/\"") != NULL &&
+              strstr(rc.out, "\\u00") == NULL,
+              "wb_ta: comments --open emits clean ASCII route \"#/\" with zero binary corruption");
+        proc_res_free(&rc);
+    }
+
+    /* 2. Toggle Comment mode (Ctrl+Shift+C), click inside stage to open multi-line IUI_TEXTAREA composer */
+    {
+        proc_res_t r1 = ctl2(sock, "key", "Ctrl+Shift+c");
+        CHECK(r1.rc == 0, "wb_ta: Ctrl+Shift+C enables comment mode");
+        proc_res_free(&r1);
+
+        proc_res_t r2 = ctl3(sock, "click", "340", "260");
+        CHECK(r2.rc == 0, "wb_ta: clicking stage opens multi-line IUI_TEXTAREA composer");
+        proc_res_free(&r2);
+
+        /* Verify composer textarea is focused and exposes Review comment note */
+        proc_res_t rf = ctl1(sock, "focus");
+        CHECK(rf.rc == 0 && rf.out && strstr(rf.out, "Review comment note") != NULL,
+              "wb_ta: composer auto-focuses multi-line IUI_TEXTAREA");
+        proc_res_free(&rf);
+
+        /* Type multi-line soft-wrapped note using Shift+Enter newlines (must NOT submit early!) */
+        proc_res_t t1  = ctl2(sock, "type", "First line of detailed multi-line review feedback that wraps cleanly across rows.");
+        proc_res_t nl1 = ctl2(sock, "key", "Shift+Enter");
+        proc_res_t t2  = ctl2(sock, "type", "Second line verifies Shift+Enter newline insertion and vertical scrolling.");
+        proc_res_t nl2 = ctl2(sock, "key", "Shift+Enter");
+        proc_res_t t3  = ctl2(sock, "type", "Third line with Up/Down navigation and selection support.");
+        CHECK(t1.rc == 0 && nl1.rc == 0 && t2.rc == 0 && nl2.rc == 0 && t3.rc == 0,
+              "wb_ta: typed 3 wrapped lines with Shift+Enter newlines inside IUI_TEXTAREA");
+        proc_res_free(&t1); proc_res_free(&nl1); proc_res_free(&t2); proc_res_free(&nl2); proc_res_free(&t3);
+
+        /* Capture Dark & Light PNGs of the live multi-line IUI_TEXTAREA composer for visual inspection */
+        (void)mkdir("/tmp/prose_textarea_verify", 0755);
+        proc_res_t sd = ctl2(sock, "screenshot", "/tmp/prose_textarea_verify/workbench_textarea_dark.png");
+        proc_res_t tl = ctl2(sock, "theme", "light");
+        proc_res_t sl = ctl2(sock, "screenshot", "/tmp/prose_textarea_verify/workbench_textarea_light.png");
+        proc_res_t td = ctl2(sock, "theme", "dark");
+        CHECK(sd.rc == 0 && tl.rc == 0 && sl.rc == 0 && td.rc == 0,
+              "wb_ta: captured live Dark & Light workbench_textarea PNGs");
+        proc_res_free(&sd); proc_res_free(&tl); proc_res_free(&sl); proc_res_free(&td);
+
+        /* Select all -> verify audit clean with active composer + multi-line selection */
+        proc_res_t ra = ctl2(sock, "key", "Ctrl+a");
+        proc_res_t rd = ctl1(sock, "audit");
+        CHECK(ra.rc == 0 && rd.rc == 0 && rd.out && strstr(rd.out, "\"ok\":true") != NULL,
+              "wb_ta: multi-line IUI_TEXTAREA composer with active selection passes WCAG/layout audit");
+        proc_res_free(&ra); proc_res_free(&rd);
+
+        /* Clear selection with End and submit with plain Enter */
+        proc_res_t re1 = ctl2(sock, "key", "End");
+        proc_res_t re2 = ctl2(sock, "key", "Enter");
+        CHECK(re1.rc == 0 && re2.rc == 0, "wb_ta: plain Enter posts multi-line review comment");
+        proc_res_free(&re1); proc_res_free(&re2);
+
+        /* Verify posted comment contains both explicit \n newlines and clean route "#/" */
+        proc_res_t rc = ctl2(sock, "comments", "--open");
+        CHECK(rc.rc == 0 && rc.out &&
+              strstr(rc.out, "\"open_count\":1") != NULL &&
+              strstr(rc.out, "\"route\":\"#/\"") != NULL &&
+              strstr(rc.out, "First line of detailed") != NULL &&
+              strstr(rc.out, "\\nSecond line verifies") != NULL &&
+              strstr(rc.out, "\\nThird line with") != NULL,
+              "wb_ta: posted comment preserves multi-line newlines and clean route \"#/\"");
+        proc_res_free(&rc);
+    }
+
+    proc_res_t rq = ctl1(sock, "quit");
+    CHECK(rq.rc == 0, "wb_ta: quit workbench cleanly");
+    proc_res_free(&rq);
+
+    int st = 0;
+    (void)waitpid(pid, &st, 0);
+    CHECK(WIFEXITED(st) && WEXITSTATUS(st) == 0, "wb_ta: headless workbench exited 0");
+    close(err_pipe[0]);
+    unlink(sock);
+    unlink(cfile);
+}
+
 int main(void) {
     struct timespec t0, t1;
     clock_gettime(CLOCK_MONOTONIC, &t0);
 
     test_rotated_quad_aa_smoothness();
     test_live_m3_journeys();
+    test_workbench_textarea_composer_and_route_journey();
     test_devtools_and_verify_matrices();
 
     clock_gettime(CLOCK_MONOTONIC, &t1);

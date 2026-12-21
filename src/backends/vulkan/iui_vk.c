@@ -1419,63 +1419,50 @@ static void vk_emit_shaped_run(iui_vk_t *v, iui_text_atlas_t *atlas,
     if (out_adv_phys) *out_adv_phys = adv;
 }
 
-static void vk_emit_span_segment(iui_vk_t *v, iui_text_atlas_t *atlas, uint16_t slot,
-                                 float fpx, float scale, float base_x_phys, float max_x,
-                                 float line_h_phys, bool wrap, iui_rgba_t col, bool stem_dark,
-                                 bool underline, const float clip[4], vk_mat2d_t mat, float opacity,
-                                 const char *txt, uint32_t s0, uint32_t s1,
-                                 float *pen_x, float *pen_y) {
-    uint32_t p = s0;
-    while (p < s1) {
-        uint32_t nl = p;
-        while (nl < s1 && txt[nl] != '\n') nl++;
-        uint32_t seg_end = nl;
-        if (seg_end > p && txt[seg_end - 1u] == '\r') seg_end--;
-        if (seg_end > p) {
-            if (!wrap) {
-                float adv = 0.0f;
-                vk_emit_shaped_run(v, atlas, slot, fpx, scale, *pen_x, *pen_y,
-                                   col, stem_dark, underline, clip, mat, opacity,
-                                   txt + p, seg_end - p, &adv);
-                *pen_x += adv;
-            } else {
-                /* Word-by-word wrapping inside multi-span rich text so long spans wrap cleanly */
-                uint32_t c = p;
-                while (c < seg_end) {
-                    if (txt[c] == ' ') {
-                        uint32_t sp0 = c;
-                        while (c < seg_end && txt[c] == ' ') c++;
-                        if (*pen_x > base_x_phys + 0.5f) {
-                            float sw = iui_text_atlas_measure_run(atlas, slot, fpx, scale,
-                                                                  txt + sp0, c - sp0) * scale;
-                            *pen_x += sw;
-                        }
-                        continue;
-                    }
-                    uint32_t w0 = c;
-                    while (c < seg_end && txt[c] != ' ') c++;
-                    float w_est = iui_text_atlas_measure_run(atlas, slot, fpx, scale,
-                                                             txt + w0, c - w0) * scale;
-                    if (*pen_x > base_x_phys + 1.0f && *pen_x + w_est > max_x + 0.5f * scale) {
-                        *pen_x = base_x_phys;
-                        *pen_y += line_h_phys;
-                    }
-                    float adv = 0.0f;
-                    vk_emit_shaped_run(v, atlas, slot, fpx, scale, *pen_x, *pen_y,
-                                       col, stem_dark, underline, clip, mat, opacity,
-                                       txt + w0, c - w0, &adv);
-                    *pen_x += adv;
-                }
-            }
-        }
-        if (nl < s1 && txt[nl] == '\n') {
-            *pen_x = base_x_phys;
-            *pen_y += line_h_phys;
-            p = nl + 1u;
-        } else {
-            p = nl;
-        }
-    }
+typedef struct {
+    iui_rgba_t bg;
+    float      radius_px;
+    float      baseline_off;
+    float      ascent_phys;
+    float      descent_phys;
+} vk_span_pill_t;
+
+static void vk_emit_span_pill_bg(iui_vk_t *v, float pen_x, float adv_phys, float base_x_phys,
+                                 float pen_y, float line_h_phys, float scale,
+                                 const vk_span_pill_t *pill,
+                                 const float clip[4], vk_mat2d_t mat, float opacity) {
+    if (!pill || pill->bg.a <= 0.001f || adv_phys <= 0.5f) return;
+    float pad_x = 2.5f * scale;
+    float pad_y = 1.5f * scale;
+    float line_top = pen_y - pill->baseline_off;
+    float line_bot = line_top + line_h_phys;
+    float py0 = pen_y - pill->ascent_phys - pad_y;
+    float py1 = pen_y + pill->descent_phys + pad_y;
+    if (py0 < line_top + 0.5f * scale) py0 = line_top + 0.5f * scale;
+    if (py1 > line_bot - 0.5f * scale) py1 = line_bot - 0.5f * scale;
+    if (py1 <= py0 + 0.5f) return;
+
+    float px0 = pen_x - pad_x;
+    if (px0 < base_x_phys - 1.0f * scale) px0 = base_x_phys - 1.0f * scale;
+    float px1 = pen_x + adv_phys + pad_x;
+    float pw  = px1 - px0;
+    float ph  = py1 - py0;
+    float rad = (pill->radius_px > 0.0f ? pill->radius_px : 4.0f) * scale;
+    float max_r = 0.5f * (pw < ph ? pw : ph);
+    if (rad > max_r) rad = max_r;
+
+    iui_gpu_quad_t pq;
+    memset(&pq, 0, sizeof(pq));
+    pq.rect[0] = px0; pq.rect[1] = py0; pq.rect[2] = pw; pq.rect[3] = ph;
+    pq.radii[0] = pq.radii[1] = pq.radii[2] = pq.radii[3] = rad;
+    pq.fill_rgba[0] = pill->bg.r; pq.fill_rgba[1] = pill->bg.g;
+    pq.fill_rgba[2] = pill->bg.b; pq.fill_rgba[3] = pill->bg.a;
+    memcpy(pq.clip_rect, clip, sizeof(pq.clip_rect));
+    pq.params[0] = 0.0f; /* rect */
+    pq.params[2] = 1.0f; /* solid */
+    pq.xform_mat[0] = mat.a; pq.xform_mat[1] = mat.b; pq.xform_mat[2] = mat.c; pq.xform_mat[3] = mat.d;
+    pq.xform_t[0] = mat.tx; pq.xform_t[1] = mat.ty; pq.xform_t[2] = opacity;
+    vk_push_quad(v, &pq);
 }
 
 static const iui_text_span_t *vk_span_at(const iui_text_span_t *spans, uint32_t span_count,
@@ -1544,120 +1531,99 @@ static void vk_emit_text_cmd(iui_vk_t *v, const iui_render_plan_t *plan, const i
     float base_y_phys = is_axis_aligned ? roundf(cmd->rect.y * scale) : (cmd->rect.y * scale);
     bool stem_dark = is_dark && (cmd->color.r * 0.2126f + cmd->color.g * 0.7152f + cmd->color.b * 0.0722f > 0.35f);
 
-    /* Multi-span rich text path (splits cleanly on '\n' with zero tofu glyphs) */
+    /* Unified line-by-line multi-span rich text path (1:1 parity with iui_layout.c & iui_event.c) */
     if (cmd->span_count > 0u && plan->spans) {
         const iui_text_span_t *spans = plan->spans + cmd->span_offset;
-        if (cmd->text_align != 0u) {
-            float max_w_phys = cmd->rect.w > 1.0f ? (cmd->rect.w * scale) : 1e6f;
-            float space_w_phys = iui_text_atlas_measure_run(atlas, base_slot, fpx, scale, " ", 1u) * scale;
-            float pen_y = base_y_phys + baseline_off;
-            uint32_t pos = 0u;
-            while (pos < len) {
-                if (txt[pos] == '\n') { pen_y += line_h_phys; pos++; continue; }
-                uint32_t ls = pos;
-                uint32_t le = pos;
-                float line_w_phys = 0.0f;
-                if (!cmd->wrap) {
-                    while (pos < len && txt[pos] != '\n') pos++;
-                    le = pos;
-                    if (le > ls && txt[le - 1u] == '\r') le--;
-                    line_w_phys = vk_measure_spanned_range(atlas, cmd, spans, cmd->span_count,
-                                                           base_slot, fpx, scale, txt, ls, le);
-                } else {
-                    while (pos < len && txt[pos] == ' ') pos++;
-                    ls = pos;
-                    le = pos;
-                    uint32_t pending_sp = 0u;
-                    while (pos < len && txt[pos] != '\n') {
-                        if (txt[pos] == ' ') {
-                            uint32_t sp0 = pos;
-                            while (pos < len && txt[pos] == ' ') pos++;
-                            pending_sp += (pos - sp0);
-                            continue;
-                        }
-                        uint32_t ws = pos;
-                        while (pos < len && txt[pos] != ' ' && txt[pos] != '\n') pos++;
-                        float ww = vk_measure_spanned_range(atlas, cmd, spans, cmd->span_count,
-                                                            base_slot, fpx, scale, txt, ws, pos);
-                        float need = line_w_phys + (float)pending_sp * space_w_phys + ww;
-                        if (line_w_phys > 0.0f && max_w_phys > fpx * scale * 1.5f &&
-                            need > max_w_phys + 0.5f * scale) {
-                            pos = ws;
-                            break;
-                        }
-                        line_w_phys = need;
-                        le = pos;
-                        pending_sp = 0u;
-                    }
-                }
-                if (le > ls) {
-                    float dx_phys = 0.0f;
-                    if (cmd->text_align == (uint8_t)IUI_TEXT_CENTER) {
-                        dx_phys = fmaxf(0.0f, (cmd->rect.w * scale - line_w_phys) * 0.5f);
-                    } else if (cmd->text_align == (uint8_t)IUI_TEXT_RIGHT) {
-                        dx_phys = fmaxf(0.0f, cmd->rect.w * scale - line_w_phys);
-                    }
-                    float pen_x = base_x_phys + dx_phys;
-                    uint32_t p = ls;
-                    while (p < le) {
-                        uint32_t run_end = le;
-                        const iui_text_span_t *sp = vk_span_at(spans, cmd->span_count, p, le, &run_end);
-                        uint16_t rslot = base_slot;
-                        iui_rgba_t rcol = cmd->color;
-                        bool rdark = stem_dark;
-                        bool rul = false;
-                        if (sp) {
-                            uint8_t wt = sp->bold ? 3u : cmd->font_weight;
-                            rslot = iui_text_atlas_slot(sp->monospace || cmd->monospace, wt);
-                            if (sp->fg_color.a > 1e-4f) rcol = sp->fg_color;
-                            rdark = is_dark && (rcol.r * 0.2126f + rcol.g * 0.7152f + rcol.b * 0.0722f > 0.35f);
-                            rul = sp->underline;
-                        }
-                        float adv = 0.0f;
-                        vk_emit_shaped_run(v, atlas, rslot, fpx, scale, pen_x, pen_y,
-                                           rcol, rdark, rul, clip, mat, opacity,
-                                           txt + p, run_end - p, &adv);
-                        pen_x += adv;
-                        p = run_end;
-                    }
-                }
-                pen_y += line_h_phys;
-                if (pos < len && txt[pos] == '\n') pos++;
-            }
-            return;
-        }
-        float pen_x = base_x_phys;
+        float max_w_phys = cmd->rect.w > 1.0f ? (cmd->rect.w * scale) : 1e6f;
         float pen_y = base_y_phys + baseline_off;
-        float max_x = base_x_phys + cmd->rect.w * scale;
-        uint32_t cursor = 0u;
-
-        for (uint32_t si = 0u; si <= cmd->span_count; si++) {
-            uint32_t gap_end = (si < cmd->span_count) ? spans[si].start : len;
-            if (gap_end > len) gap_end = len;
-
-            /* Emit any unstyled text before this span (splitting on '\n') */
-            if (gap_end > cursor) {
-                vk_emit_span_segment(v, atlas, base_slot, fpx, scale, base_x_phys, max_x,
-                                     line_h_phys, cmd->wrap, cmd->color, stem_dark, false,
-                                     clip, mat, opacity, txt, cursor, gap_end, &pen_x, &pen_y);
-                cursor = gap_end;
-            }
-            if (si < cmd->span_count) {
-                const iui_text_span_t *sp = &spans[si];
-                uint32_t s0 = sp->start < len ? sp->start : len;
-                uint32_t s1 = (s0 + sp->len <= len) ? (s0 + sp->len) : len;
-                if (s1 > s0) {
-                    uint8_t wt = sp->bold ? 3u : cmd->font_weight;
-                    bool mono = sp->monospace || cmd->monospace;
-                    uint16_t slot = iui_text_atlas_slot(mono, wt);
-                    iui_rgba_t scol = (sp->fg_color.a > 1e-4f) ? sp->fg_color : cmd->color;
-                    bool s_dark = is_dark && (scol.r * 0.2126f + scol.g * 0.7152f + scol.b * 0.0722f > 0.35f);
-                    vk_emit_span_segment(v, atlas, slot, fpx, scale, base_x_phys, max_x,
-                                         line_h_phys, cmd->wrap, scol, s_dark, sp->underline,
-                                         clip, mat, opacity, txt, s0, s1, &pen_x, &pen_y);
-                    cursor = s1;
+        uint32_t pos = 0u;
+        while (pos < len) {
+            if (txt[pos] == '\n') { pen_y += line_h_phys; pos++; continue; }
+            uint32_t ls = pos;
+            uint32_t le = pos;
+            float line_w_phys = 0.0f;
+            if (!cmd->wrap) {
+                while (pos < len && txt[pos] != '\n') pos++;
+                le = pos;
+                if (le > ls && txt[le - 1u] == '\r') le--;
+                line_w_phys = vk_measure_spanned_range(atlas, cmd, spans, cmd->span_count,
+                                                       base_slot, fpx, scale, txt, ls, le);
+            } else {
+                while (pos < len && txt[pos] == ' ') pos++;
+                ls = pos;
+                le = pos;
+                float pending_sp_w = 0.0f;
+                while (pos < len && txt[pos] != '\n') {
+                    if (txt[pos] == ' ') {
+                        uint32_t sp0 = pos;
+                        while (pos < len && txt[pos] == ' ') pos++;
+                        if (line_w_phys > 0.0f) {
+                            pending_sp_w += vk_measure_spanned_range(
+                                atlas, cmd, spans, cmd->span_count, base_slot, fpx, scale, txt, sp0, pos);
+                        }
+                        continue;
+                    }
+                    uint32_t ws = pos;
+                    while (pos < len && txt[pos] != ' ' && txt[pos] != '\n') pos++;
+                    float ww = vk_measure_spanned_range(atlas, cmd, spans, cmd->span_count,
+                                                        base_slot, fpx, scale, txt, ws, pos);
+                    float need = line_w_phys + pending_sp_w + ww;
+                    if (line_w_phys > 0.0f && max_w_phys > fpx * scale * 1.5f &&
+                        need > max_w_phys + 0.5f * scale) {
+                        pos = ws;
+                        break;
+                    }
+                    line_w_phys = need;
+                    le = pos;
+                    pending_sp_w = 0.0f;
                 }
             }
+            if (le > ls) {
+                float dx_phys = 0.0f;
+                if (cmd->text_align == (uint8_t)IUI_TEXT_CENTER) {
+                    dx_phys = fmaxf(0.0f, (cmd->rect.w * scale - line_w_phys) * 0.5f);
+                } else if (cmd->text_align == (uint8_t)IUI_TEXT_RIGHT) {
+                    dx_phys = fmaxf(0.0f, cmd->rect.w * scale - line_w_phys);
+                }
+                float pen_x = base_x_phys + dx_phys;
+                uint32_t p = ls;
+                while (p < le) {
+                    uint32_t run_end = le;
+                    const iui_text_span_t *sp = vk_span_at(spans, cmd->span_count, p, le, &run_end);
+                    uint16_t rslot = base_slot;
+                    iui_rgba_t rcol = cmd->color;
+                    bool rdark = stem_dark;
+                    bool rul = false;
+                    if (sp) {
+                        uint8_t wt = sp->bold ? 3u : cmd->font_weight;
+                        rslot = iui_text_atlas_slot(sp->monospace || cmd->monospace, wt);
+                        if (sp->fg_color.a > 1e-4f) rcol = sp->fg_color;
+                        rdark = is_dark && (rcol.r * 0.2126f + rcol.g * 0.7152f + rcol.b * 0.0722f > 0.35f);
+                        rul = sp->underline;
+                    }
+                    if (sp && sp->bg_color.a > 0.001f) {
+                        vk_span_pill_t pill = {
+                            .bg           = sp->bg_color,
+                            .radius_px    = sp->bg_radius_px,
+                            .baseline_off = baseline_off,
+                            .ascent_phys  = ascent_phys,
+                            .descent_phys = descent_phys,
+                        };
+                        float adv_est = iui_text_atlas_measure_run(atlas, rslot, fpx, scale,
+                                                                   txt + p, run_end - p) * scale;
+                        vk_emit_span_pill_bg(v, pen_x, adv_est, base_x_phys, pen_y,
+                                             line_h_phys, scale, &pill, clip, mat, opacity);
+                    }
+                    float adv = 0.0f;
+                    vk_emit_shaped_run(v, atlas, rslot, fpx, scale, pen_x, pen_y,
+                                       rcol, rdark, rul, clip, mat, opacity,
+                                       txt + p, run_end - p, &adv);
+                    pen_x += adv;
+                    p = run_end;
+                }
+            }
+            pen_y += line_h_phys;
+            if (pos < len && txt[pos] == '\n') pos++;
         }
         return;
     }

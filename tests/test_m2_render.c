@@ -1176,6 +1176,263 @@ static void test_vk_shader_cache_eviction_and_bad_spirv(iui_wl_backend_t *be, iu
     iui_win_destroy(ctx, swin);
 }
 
+static uint32_t m2_prose_resolve_link(const char *sym, uint32_t len, void *ud) {
+    (void)ud;
+    if ((len == 17u && memcmp(sym, "iui_scope_alloc()", 17u) == 0) ||
+        (len == 10u && memcmp(sym, "on_mount()", 10u) == 0) ||
+        (len == 15u && memcmp(sym, "iui_theme_set()", 15u) == 0) ||
+        (len == 12u && memcmp(sym, "IUI_TEXTAREA", 12u) == 0)) {
+        return 1u;
+    }
+    return 0u;
+}
+
+static void test_inline_code_pill_rendering_and_roundtrip(iui_wl_backend_t *be, iui_ctx_t *ctx) {
+    iui_win_t win = iui_win_create(ctx, "Prose Pills", 780.0f, 380.0f, 1.0f);
+    iui_node_t root = iui_win_root(ctx, win);
+    iui_node_t prose_node = IUI_NODE_NULL;
+
+    IUI_MOUNT(ctx, root) {
+        IUI_BOX(&(iui_box_t){
+            .layout = { .dir = IUI_DIR_COL, .pad = iui_pad_rem(1.75f), .gap = iui_rem(1.0f), .fill = true },
+            .style  = { .bg_tok = IUI_TOK_SURFACE_BASE },
+        }) {
+            IUI_CARD(&(iui_card_t){
+                .title = "Inline Code Chips & Clickable API Links",
+                .subtitle = "Rounded pill quads rendered behind monospace spans across Dark & Light themes.",
+                .elev = IUI_ELEV_1,
+                .gap = iui_rem(0.85f),
+            }) {
+                prose_node = IUI_PROSE(&(iui_prose_t){
+                    .text = "Allocate view state with `iui_scope_alloc()` inside `on_mount()` so every `rem`-scaled widget and `iui_ctx_t` handle cleans up automatically when its scope disposes.",
+                    .resolve_link = m2_prose_resolve_link,
+                });
+                IUI_PROSE(&(iui_prose_t){
+                    .text = "Pair `IUI_TEXTAREA` with `igni ctl comments --open` or toggle presets via `iui_theme_set()` with `0.0000%` roundtrip pixel drift and `0` layout passes.",
+                    .resolve_link = m2_prose_resolve_link,
+                });
+            }
+        }
+    }
+
+    (void)mkdir("/tmp/prose_textarea_verify", 0755);
+    uint32_t pw = 0u, ph = 0u;
+    CHECK(iui_wl_backend_win_phys_size(be, win, &pw, &ph) && pw == 780u && ph == 380u,
+          "prose_pills: Dark framebuffer is 780x380");
+    size_t fb_bytes = (size_t)pw * (size_t)ph * 4u;
+    uint8_t *buf_d1 = (uint8_t *)calloc(1u, fb_bytes);
+    uint8_t *buf_lt = (uint8_t *)calloc(1u, fb_bytes);
+    uint8_t *buf_d2 = (uint8_t *)calloc(1u, fb_bytes);
+
+    iui_theme_set_dark(ctx, true);
+    CHECK(buf_d1 != NULL &&
+          iui_wl_backend_render_win(be, win, true, "/tmp/prose_textarea_verify/prose_pills_dark.png", buf_d1),
+          "prose_pills: render Dark PNG");
+
+    iui_rect_t pr = iui_node_rect(ctx, prose_node);
+    const iui_tokens_t *tok = iui_ctx_tokens(ctx);
+    uint8_t card_r = (uint8_t)lroundf(iui_clampf(tok->surface_card.r, 0.0f, 1.0f) * 255.0f);
+    uint8_t card_g = (uint8_t)lroundf(iui_clampf(tok->surface_card.g, 0.0f, 1.0f) * 255.0f);
+    uint8_t card_b = (uint8_t)lroundf(iui_clampf(tok->surface_card.b, 0.0f, 1.0f) * 255.0f);
+    uint32_t pill_px = 0u;
+    uint32_t x0 = pr.x > 0.0f ? (uint32_t)pr.x : 0u;
+    uint32_t y0 = pr.y > 0.0f ? (uint32_t)pr.y : 0u;
+    uint32_t x1 = (uint32_t)(pr.x + pr.w); if (x1 > pw) x1 = pw;
+    uint32_t y1 = (uint32_t)(pr.y + pr.h); if (y1 > ph) y1 = ph;
+    for (uint32_t y = y0; y < y1; y++) {
+        for (uint32_t x = x0; x < x1; x++) {
+            const uint8_t *px = buf_d1 + ((size_t)y * (size_t)pw + (size_t)x) * 4u;
+            int dr = abs((int)px[0] - (int)card_r);
+            int dg = abs((int)px[1] - (int)card_g);
+            int db = abs((int)px[2] - (int)card_b);
+            if ((dr + dg + db) >= 12 && (int)px[0] < 160 && (int)px[1] < 175) {
+                pill_px++;
+            }
+        }
+    }
+    CHECK(pill_px > 400u, "prose_pills: rounded inline code pill quads render visibly behind monospace spans");
+
+    uint32_t lp0 = iui_layout_pass_count(ctx);
+    iui_theme_set_dark(ctx, false);
+    CHECK(buf_lt != NULL &&
+          iui_wl_backend_render_win(be, win, false, "/tmp/prose_textarea_verify/prose_pills_light.png", buf_lt),
+          "prose_pills: render Light PNG");
+    uint32_t lp1 = iui_layout_pass_count(ctx);
+    iui_theme_set_dark(ctx, true);
+    CHECK(buf_d2 != NULL &&
+          iui_wl_backend_render_win(be, win, false, NULL, buf_d2),
+          "prose_pills: render Dark roundtrip");
+    uint32_t lp2 = iui_layout_pass_count(ctx);
+
+    uint64_t diff_rt = 0u;
+    uint64_t total_px = (uint64_t)pw * (uint64_t)ph;
+    for (uint64_t p = 0u; p < total_px; p++) {
+        if (memcmp(buf_d1 + p * 4u, buf_d2 + p * 4u, 4u) != 0) diff_rt++;
+    }
+    CHECK(lp1 == lp0 && lp2 == lp1, "prose_pills: Dark<->Light toggle uses 0 layout passes");
+    CHECK(diff_rt == 0u, "prose_pills: Dark->Light->Dark roundtrip drift is 0.0000% (0 LSB)");
+
+    iui_audit_report_t rep;
+    iui_audit_report_init(&rep, iui_alloc_default());
+    (void)iui_audit_window(ctx, win, &rep);
+    CHECK(rep.count == 0u, "prose_pills: 0 WCAG/layout audit issues");
+    iui_audit_report_free(&rep);
+
+    free(buf_d1);
+    free(buf_lt);
+    free(buf_d2);
+    iui_win_destroy(ctx, win);
+}
+
+typedef struct {
+    uint32_t last_id;
+    uint32_t hits[8];
+} pin5_click_ud_t;
+
+static uint32_t pin5_resolve_link(const char *sym, uint32_t len, void *ud) {
+    (void)ud;
+    if (len == 10u && memcmp(sym, "on_mount()", 10u) == 0)        return 1u;
+    if (len == 17u && memcmp(sym, "iui_scope_alloc()", 17u) == 0) return 2u;
+    if (len == 14u && memcmp(sym, "iui_tsig_i32()", 14u) == 0)    return 3u;
+    if (len == 14u && memcmp(sym, "iui_tsig_f32()", 14u) == 0)    return 4u;
+    if (len == 9u  && memcmp(sym, "IUI_MOUNT", 9u) == 0)          return 5u;
+    if (len == 9u  && memcmp(sym, "iui_set()", 9u) == 0)          return 6u;
+    return 0u;
+}
+
+static void pin5_on_click(iui_ctx_t *ctx, iui_node_t node, uint32_t link_id, void *ud) {
+    (void)ctx; (void)node;
+    pin5_click_ud_t *st = (pin5_click_ud_t *)ud;
+    st->last_id = link_id;
+    if (link_id < 8u) st->hits[link_id]++;
+}
+
+static void test_pin5_multiline_wrapped_prose_link_clicks(iui_wl_backend_t *be, iui_ctx_t *ctx) {
+    /* Exact 3-line Docs paragraph from live Workbench Pin #5 with real HarfBuzz Sans + Mono fonts! */
+    iui_win_t win = iui_win_create(ctx, "Pin5 Wrapped Links", 640.0f, 280.0f, 1.0f);
+    iui_node_t root = iui_win_root(ctx, win);
+    pin5_click_ud_t ud;
+    memset(&ud, 0, sizeof(ud));
+    iui_node_t pn = IUI_NODE_NULL;
+
+    IUI_MOUNT(ctx, root) {
+        IUI_BOX(&(iui_box_t){
+            .layout = { .dir = IUI_DIR_COL, .pad = iui_pad_rem(1.25f), .w = iui_pct(100.0f), .fill = true },
+            .style  = { .bg_tok = IUI_TOK_SURFACE_BASE },
+        }) {
+            pn = IUI_PROSE(&(iui_prose_t){
+                .text = "Inside `on_mount()`, allocate your app state with `iui_scope_alloc()`, create typed signals like `iui_tsig_i32()` and `iui_tsig_f32()`, and build your widgets inside `IUI_MOUNT`. Those nodes stay alive in memory; later clicks only write to signals via `iui_set()`.",
+                .resolve_link  = pin5_resolve_link,
+                .on_link_click = pin5_on_click,
+                .ud            = &ud,
+            });
+        }
+    }
+
+    CHECK(iui_wl_backend_render_win(be, win, true, NULL, NULL), "pin5: headless Vulkan render succeeds");
+    iui_rect_t pr = iui_node_rect(ctx, pn);
+    const iui_tokens_t *tok = iui_ctx_tokens(ctx);
+    float fpx = tok->fs_body;
+    float line_h = ceilf(fpx * 1.38f);
+    CHECK(pr.h >= line_h * 3.0f - 1.0f,
+          "pin5: wrapped prose with 6 monospace chips reserves >= 3 lines in layout");
+
+    /* Compute each rendered span's exact (x_mid, y_mid) via real HarfBuzz atlas measurement and click it! */
+    iui_render_plan_t plan;
+    iui_render_plan_init(&plan, iui_alloc_default());
+    (void)iui_render_plan_compile(ctx, win, &plan, true);
+    const iui_render_cmd_t *tc = NULL;
+    for (uint32_t i = 0u; i < plan.cmd_count; i++) {
+        if (plan.cmds[i].kind == IUI_CMD_TEXT && iui_node_eq(plan.cmds[i].node, pn)) {
+            tc = &plan.cmds[i];
+            break;
+        }
+    }
+    CHECK(tc != NULL && tc->span_count == 6u, "pin5: render plan contains all 6 API link spans");
+    if (tc && tc->span_count == 6u) {
+        const char *txt = plan.text_arena + tc->text_offset;
+        uint32_t len = tc->text_len;
+        const iui_text_span_t *spans = plan.spans + tc->span_offset;
+        uint16_t base_slot = iui_text_atlas_slot(false, 0u);
+        float space_w = iui_text_atlas_measure_run(&be->atlas, base_slot, fpx, 1.0f, " ", 1u);
+
+        uint32_t pos = 0u, line_idx = 0u;
+        uint64_t ts = 100u;
+        while (pos < len) {
+            while (pos < len && txt[pos] == ' ') pos++;
+            uint32_t ls = pos, le = pos;
+            float lw = 0.0f;
+            uint32_t psp = 0u;
+            while (pos < len && txt[pos] != '\n') {
+                if (txt[pos] == ' ') {
+                    uint32_t s0 = pos;
+                    while (pos < len && txt[pos] == ' ') pos++;
+                    psp += (pos - s0);
+                    continue;
+                }
+                uint32_t ws = pos;
+                while (pos < len && txt[pos] != ' ' && txt[pos] != '\n') pos++;
+                /* Measure word across spans */
+                float ww = 0.0f;
+                uint32_t wp = ws;
+                while (wp < pos) {
+                    uint32_t re = pos;
+                    const iui_text_span_t *sp = NULL;
+                    for (uint32_t si = 0u; si < tc->span_count; si++) {
+                        uint32_t a = spans[si].start, b = a + spans[si].len;
+                        if (wp >= a && wp < b) { sp = &spans[si]; re = b < pos ? b : pos; break; }
+                        if (a > wp && a < re) re = a;
+                    }
+                    uint16_t sl = iui_text_atlas_slot(sp && sp->monospace, (sp && sp->bold) ? 3u : 0u);
+                    ww += iui_text_atlas_measure_run(&be->atlas, sl, fpx, 1.0f, txt + wp, re - wp);
+                    wp = re;
+                }
+                float need = lw + (float)psp * space_w + ww;
+                if (lw > 0.0f && pr.w > fpx * 1.5f && need > pr.w + 0.5f) { pos = ws; break; }
+                lw = need;
+                le = pos;
+                psp = 0u;
+            }
+            /* Walk line runs and click the center of every link span on this line */
+            float px = pr.x;
+            float py = pr.y + ((float)line_idx + 0.5f) * line_h;
+            uint32_t p = ls;
+            while (p < le) {
+                uint32_t re = le;
+                const iui_text_span_t *sp = NULL;
+                for (uint32_t si = 0u; si < tc->span_count; si++) {
+                    uint32_t a = spans[si].start, b = a + spans[si].len;
+                    if (p >= a && p < b) { sp = &spans[si]; re = b < le ? b : le; break; }
+                    if (a > p && a < re) re = a;
+                }
+                uint16_t sl = iui_text_atlas_slot(sp && sp->monospace, (sp && sp->bold) ? 3u : 0u);
+                float adv = iui_text_atlas_measure_run(&be->atlas, sl, fpx, 1.0f, txt + p, re - p);
+                if (sp && sp->link_id != 0u) {
+                    float cx = px + adv * 0.5f;
+                    iui_input_pointer_move(ctx, win, cx, py, ts);
+                    CHECK(iui_effective_cursor(ctx) == IUI_CURSOR_POINTER,
+                          "pin5: hovering wrapped inline link switches cursor to pointer");
+                    iui_input_pointer_down(ctx, win, cx, py, 0u, ts + 5u);
+                    iui_input_pointer_up(ctx, win, cx, py, 0u, ts + 10u);
+                    ts += 30u;
+                }
+                px += adv;
+                p = re;
+            }
+            line_idx++;
+            if (pos < len && txt[pos] == '\n') pos++;
+        }
+        CHECK(line_idx >= 3u, "pin5: paragraph wrapped across >= 3 lines");
+        for (uint32_t lid = 1u; lid <= 6u; lid++) {
+            CHECK(ud.hits[lid] == 1u,
+                  "pin5: clicking rendered center of every wrapped API link (lines 1..3, incl. iui_set()) fires on_link_click");
+        }
+    }
+
+    iui_render_plan_free(&plan);
+    iui_win_destroy(ctx, win);
+}
+
 int main(void) {
     (void)mkdir("/tmp/iui_m2_shots", 0755);
 
@@ -1358,6 +1615,12 @@ int main(void) {
 
     /* 10. Vulkan Custom Shader >64 Churn Eviction & Malformed SPIR-V Recovery */
     test_vk_shader_cache_eviction_and_bad_spirv(&be, ctx);
+
+    /* 11. Rounded Inline Code Pills (IUI_PROSE) Vulkan Pixel & Roundtrip Proof */
+    test_inline_code_pill_rendering_and_roundtrip(&be, ctx);
+
+    /* 12. Pin #5 Regression: Click ALL 6 wrapped inline API links across lines 1..3 with real HarfBuzz fonts */
+    test_pin5_multiline_wrapped_prose_link_clicks(&be, ctx);
 
     free(buf_dark1);
     free(buf_light);

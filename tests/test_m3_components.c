@@ -3178,6 +3178,176 @@ static void test_p0_overlays_craft_and_safety(void) {
     }
 }
 
+typedef struct {
+    int change_count;
+    int submit_count;
+    char last_submit[256];
+} ta_test_ud_t;
+
+static void ta_test_on_change(iui_ctx_t *ctx, iui_doc_t doc, void *ud) {
+    (void)ctx; (void)doc;
+    ta_test_ud_t *st = (ta_test_ud_t *)ud;
+    st->change_count++;
+}
+
+static void ta_test_on_submit(iui_ctx_t *ctx, iui_doc_t doc, void *ud) {
+    ta_test_ud_t *st = (ta_test_ud_t *)ud;
+    st->submit_count++;
+    iui_str_buf_t b;
+    iui_str_buf_init(&b, iui_alloc_default());
+    (void)iui_doc_get_text(ctx, doc, &b);
+    snprintf(st->last_submit, sizeof(st->last_submit), "%s", iui_str_buf_cstr(&b));
+    iui_str_buf_free(&b);
+}
+
+static void test_textarea_multiline_editing_and_lifecycle(void) {
+    iui_ctx_t *ctx = iui_ctx_create();
+    iui_win_t  win = iui_win_create(ctx, "TextArea Suite", 640.0f, 480.0f, 1.0f);
+    iui_node_t root = iui_win_root(ctx, win);
+
+    /* 1. Chat/Composer mode (submit_on_enter=true) inside disposable child scope -> ASan+LSan leak check */
+    {
+        iui_scope_t sc = iui_scope_create(ctx, iui_scope_current(ctx));
+        iui_scope_push(ctx, sc);
+
+        ta_test_ud_t ud;
+        memset(&ud, 0, sizeof(ud));
+        iui_sig_t val_sig = iui_sig_str(ctx, "");
+        iui_node_t ta = IUI_NODE_NULL;
+        iui_node_t ta_std = IUI_NODE_NULL;
+
+        IUI_MOUNT(ctx, root) {
+            IUI_COL(&(iui_col_t){ .pad = iui_pad_rem(1.0f), .gap = iui_rem(0.75f), .w = iui_pct(100.0f) }) {
+                ta = IUI_TEXTAREA(&(iui_textarea_t){
+                    .value_sig       = val_sig,
+                    .placeholder     = "Write a review comment...",
+                    .a11y_label      = "Composer textarea",
+                    .w               = iui_rem(22.0f),
+                    .min_rows        = 3u,
+                    .max_rows        = 5u,
+                    .submit_on_enter = true,
+                    .on_change       = ta_test_on_change,
+                    .on_submit       = ta_test_on_submit,
+                    .ud              = &ud,
+                });
+                ta_std = IUI_TEXTAREA(&(iui_textarea_t){
+                    .placeholder     = "Standard multiline notes...",
+                    .a11y_label      = "Notes textarea",
+                    .w               = iui_rem(22.0f),
+                    .min_rows        = 3u,
+                    .max_rows        = 6u,
+                    .submit_on_enter = false,
+                    .on_submit       = ta_test_on_submit,
+                    .ud              = &ud,
+                });
+            }
+        }
+
+        iui_layout_solve(ctx, win);
+        iui_doc_t doc = iui_node_get_doc(ctx, ta);
+        CHECK(!iui_doc_is_null(doc) && iui_doc_is_alive(ctx, doc),
+              "textarea: auto-creates owned iui_doc_t retrievable via iui_node_get_doc");
+        iui_a11y_info_t ai;
+        memset(&ai, 0, sizeof(ai));
+        CHECK(iui_a11y_get_info(ctx, ta, &ai) && ai.role == IUI_A11Y_ROLE_TEXTBOX,
+              "textarea: exposes IUI_A11Y_ROLE_TEXTBOX");
+
+        /* Focus via pointer click, type line 1, Shift+Enter newline, type line 2 */
+        iui_rect_t tr = iui_node_rect(ctx, ta);
+        iui_input_pointer_down(ctx, win, tr.x + 12.0f, tr.y + 12.0f, 0u, 10u);
+        iui_input_pointer_up(ctx, win, tr.x + 12.0f, tr.y + 12.0f, 0u, 15u);
+        CHECK(iui_node_eq(iui_focus_get(ctx), ta), "textarea: pointer click focuses textarea");
+
+        iui_input_text(ctx, win, "Line one", 20u);
+        iui_input_key(ctx, win, IUI_KEY_ENTER, IUI_MOD_SHIFT, true, 30u);
+        iui_input_text(ctx, win, "Line two", 40u);
+        iui_layout_solve(ctx, win);
+
+        const char *sv = iui_sig_get_str(ctx, val_sig);
+        CHECK(sv && strcmp(sv, "Line one\nLine two") == 0,
+              "textarea: Shift+Enter inserts newline in submit_on_enter mode & syncs value_sig");
+        CHECK(ud.submit_count == 0 && ud.change_count >= 3,
+              "textarea: Shift+Enter does not trigger submit");
+
+        /* Up arrow moves caret from Line two up to Line one; Down returns to Line two */
+        uint32_t cur_l2 = iui_doc_cursor(ctx, doc);
+        iui_input_key(ctx, win, IUI_KEY_UP, 0u, true, 50u);
+        uint32_t cur_l1 = iui_doc_cursor(ctx, doc);
+        CHECK(cur_l1 < cur_l2 && cur_l1 <= 8u, "textarea: Up arrow moves caret onto previous line");
+        iui_input_key(ctx, win, IUI_KEY_DOWN, 0u, true, 60u);
+        CHECK(iui_doc_cursor(ctx, doc) == cur_l2, "textarea: Down arrow restores caret column on next line");
+
+        /* Home / Shift+End selection, Ctrl+C copy, End, Shift+Enter, Ctrl+V paste */
+        iui_input_key(ctx, win, IUI_KEY_HOME, 0u, true, 70u);
+        iui_input_key(ctx, win, IUI_KEY_END, IUI_MOD_SHIFT, true, 80u);
+        CHECK(iui_doc_has_selection(ctx, doc), "textarea: Home + Shift+End selects current line");
+        iui_input_key(ctx, win, IUI_KEY_CHAR + 'c', IUI_MOD_CTRL, true, 90u);
+        iui_input_key(ctx, win, IUI_KEY_END, 0u, true, 100u);
+        iui_input_key(ctx, win, IUI_KEY_ENTER, IUI_MOD_SHIFT, true, 110u);
+        iui_input_key(ctx, win, IUI_KEY_CHAR + 'v', IUI_MOD_CTRL, true, 120u);
+        iui_layout_solve(ctx, win);
+        sv = iui_sig_get_str(ctx, val_sig);
+        CHECK(sv && strcmp(sv, "Line one\nLine two\nLine two") == 0,
+              "textarea: Ctrl+C / Ctrl+V copies and pastes line cleanly");
+
+        /* Undo (Ctrl+Z) & Redo (Ctrl+Y) */
+        iui_input_key(ctx, win, IUI_KEY_CHAR + 'z', IUI_MOD_CTRL, true, 500u);
+        sv = iui_sig_get_str(ctx, val_sig);
+        CHECK(sv && strcmp(sv, "Line one\nLine two\n") == 0, "textarea: Ctrl+Z undoes paste");
+        iui_input_key(ctx, win, IUI_KEY_CHAR + 'y', IUI_MOD_CTRL, true, 520u);
+        sv = iui_sig_get_str(ctx, val_sig);
+        CHECK(sv && strcmp(sv, "Line one\nLine two\nLine two") == 0, "textarea: Ctrl+Y redoes paste");
+
+        /* Plain Enter submits in submit_on_enter mode without mutating text */
+        iui_input_key(ctx, win, IUI_KEY_ENTER, 0u, true, 540u);
+        CHECK(ud.submit_count == 1 && strcmp(ud.last_submit, "Line one\nLine two\nLine two") == 0,
+              "textarea: plain Enter invokes on_submit in submit_on_enter mode");
+
+        /* Soft-wrapping long prose into multiple visual lines & visual Up/Down navigation */
+        const char *long_para = "Soft wrapping splits long engineering feedback cleanly across multiple visual lines so reviewers never scroll horizontally while writing detailed comments.";
+        iui_doc_set_text(ctx, doc, long_para, strlen(long_para));
+        iui_doc_set_cursor(ctx, doc, (uint32_t)strlen(long_para), false);
+        iui_layout_solve(ctx, win);
+        float h_wrapped = iui_node_rect(ctx, ta).h;
+        CHECK(h_wrapped > 70.0f, "textarea: soft-wrapped paragraph expands box cleanly up to max_rows");
+        uint32_t end_pos = iui_doc_cursor(ctx, doc);
+        iui_input_key(ctx, win, IUI_KEY_UP, 0u, true, 600u);
+        uint32_t up_pos = iui_doc_cursor(ctx, doc);
+        CHECK(up_pos < end_pos && up_pos > 0u,
+              "textarea: Up arrow navigates across soft-wrapped visual lines inside a single paragraph");
+
+        /* Standard mode (submit_on_enter=false): Enter inserts '\n', Ctrl+Enter submits */
+        iui_focus_set(ctx, ta_std);
+        iui_input_text(ctx, win, "Alpha", 620u);
+        iui_input_key(ctx, win, IUI_KEY_ENTER, 0u, true, 630u);
+        iui_input_text(ctx, win, "Beta", 640u);
+        iui_doc_t std_doc = iui_node_get_doc(ctx, ta_std);
+        iui_str_buf_t sb;
+        iui_str_buf_init(&sb, iui_alloc_default());
+        (void)iui_doc_get_text(ctx, std_doc, &sb);
+        CHECK(strcmp(iui_str_buf_cstr(&sb), "Alpha\nBeta") == 0 && ud.submit_count == 1,
+              "textarea: standard mode Enter inserts newline without submitting");
+        iui_input_key(ctx, win, IUI_KEY_ENTER, IUI_MOD_CTRL, true, 650u);
+        CHECK(ud.submit_count == 2 && strcmp(ud.last_submit, "Alpha\nBeta") == 0,
+              "textarea: standard mode Ctrl+Enter invokes on_submit");
+        iui_str_buf_free(&sb);
+
+        /* WCAG audit clean */
+        iui_audit_report_t rep;
+        iui_audit_report_init(&rep, iui_alloc_default());
+        (void)iui_audit_window(ctx, win, &rep);
+        CHECK(rep.count == 0u, "textarea: passes iui_audit_window with 0 WCAG/layout issues");
+        iui_audit_report_free(&rep);
+
+        iui_scope_pop(ctx);
+        iui_scope_dispose(ctx, sc);
+        CHECK(!iui_doc_is_alive(ctx, doc) && !iui_doc_is_alive(ctx, std_doc),
+              "textarea: scope disposal destroys owned docs cleanly (0 ASan/LSan leaks)");
+    }
+
+    iui_ctx_destroy(ctx);
+}
+
 int main(void) {
     test_doc_megabyte_and_lines();
     test_doc_editing_ime_clipboard_undo();
@@ -3198,6 +3368,7 @@ int main(void) {
     test_inspector_devtools_ux();
     test_textfield_horizontal_scroll_and_caret();
     test_p0_overlays_craft_and_safety();
+    test_textarea_multiline_editing_and_lifecycle();
 
     printf("test_m3_components: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;

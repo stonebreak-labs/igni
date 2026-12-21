@@ -3223,6 +3223,337 @@ static void test_lane_a_p0_stability_and_perf(void) {
     }
 }
 
+typedef struct {
+    uint32_t clicked_id;
+    int      click_count;
+} prose_test_ud_t;
+
+static uint32_t prose_test_resolve(const char *sym, uint32_t len, void *ud) {
+    (void)ud;
+    if (len == 17u && memcmp(sym, "iui_scope_alloc()", 17u) == 0) return 101u;
+    if (len == 10u && memcmp(sym, "on_mount()", 10u) == 0)        return 102u;
+    return 0u;
+}
+
+static void prose_test_click(iui_ctx_t *ctx, iui_node_t node, uint32_t link_id, void *ud) {
+    (void)ctx; (void)node;
+    prose_test_ud_t *st = (prose_test_ud_t *)ud;
+    st->clicked_id = link_id;
+    st->click_count++;
+}
+
+static iui_vec2_t unweighted_stub_measurer(const char *text, size_t len, float font_px,
+                                           bool monospace, bool wrap, float max_w, void *ud) {
+    (void)text; (void)monospace; (void)wrap; (void)max_w; (void)ud;
+    return (iui_vec2_t){ (float)len * font_px * 0.55f, ceilf(font_px * 1.38f) };
+}
+
+static uint32_t g_seen_weighted_mask = 0u;
+
+static iui_vec2_t weighted_stub_measurer(const char *text, size_t len, float font_px,
+                                         bool monospace, uint8_t weight, bool wrap,
+                                         float max_w, void *ud) {
+    (void)text; (void)monospace; (void)wrap; (void)max_w; (void)ud;
+    if (weight < 8u) g_seen_weighted_mask |= (1u << weight);
+    float scale = 1.0f + 0.04f * (float)weight;
+    return (iui_vec2_t){ ceilf((float)len * font_px * 0.55f * scale), ceilf(font_px * 1.38f) };
+}
+
+static iui_vec2_t wide_mono_measurer(const char *text, size_t len, float font_px,
+                                     bool monospace, uint8_t weight, bool wrap,
+                                     float max_w, void *ud) {
+    (void)weight; (void)ud;
+    /* Simulate real Adwaita Mono (~0.66em) vs Adwaita Sans (~0.48em) width gap */
+    float cw = font_px * (monospace ? 0.66f : 0.48f);
+    float line_h = ceilf(font_px * 1.38f);
+    if (!text || len == 0u) return (iui_vec2_t){ 0.0f, line_h };
+    if (!wrap || max_w <= font_px * 1.5f) {
+        return (iui_vec2_t){ (float)len * cw + 1.0f, line_h };
+    }
+    float max_line_w = 0.0f;
+    float cur_w = 0.0f;
+    uint32_t lines = 1u;
+    size_t i = 0u, pend_sp = 0u;
+    while (i < len) {
+        if (text[i] == '\n') {
+            if (cur_w > max_line_w) max_line_w = cur_w;
+            cur_w = 0.0f; pend_sp = 0u; lines++; i++;
+            continue;
+        }
+        if (text[i] == ' ') {
+            if (cur_w > 0.0f) pend_sp++;
+            i++;
+            continue;
+        }
+        size_t ws = i;
+        while (i < len && text[i] != ' ' && text[i] != '\n') i++;
+        float ww = (float)(i - ws) * cw;
+        float need = cur_w + (float)pend_sp * cw + ww;
+        if (cur_w > 0.0f && need > max_w + 0.5f) {
+            if (cur_w > max_line_w) max_line_w = cur_w;
+            cur_w = ww;
+            lines++;
+        } else {
+            cur_w = need;
+        }
+        pend_sp = 0u;
+    }
+    if (cur_w > max_line_w) max_line_w = cur_w;
+    return (iui_vec2_t){ ceilf(max_line_w), (float)lines * line_h };
+}
+
+static uint32_t pin5_core_resolve(const char *sym, uint32_t len, void *ud) {
+    (void)ud;
+    if (len == 10u && memcmp(sym, "on_mount()", 10u) == 0)        return 1u;
+    if (len == 17u && memcmp(sym, "iui_scope_alloc()", 17u) == 0) return 2u;
+    if (len == 14u && memcmp(sym, "iui_tsig_i32()", 14u) == 0)    return 3u;
+    if (len == 14u && memcmp(sym, "iui_tsig_f32()", 14u) == 0)    return 4u;
+    if (len == 9u  && memcmp(sym, "IUI_MOUNT", 9u) == 0)          return 5u;
+    if (len == 9u  && memcmp(sym, "iui_set()", 9u) == 0)          return 6u;
+    return 0u;
+}
+
+typedef struct {
+    uint32_t hits[8];
+} pin5_core_ud_t;
+
+static void pin5_core_click(iui_ctx_t *ctx, iui_node_t node, uint32_t link_id, void *ud) {
+    (void)ctx; (void)node;
+    pin5_core_ud_t *st = (pin5_core_ud_t *)ud;
+    if (link_id < 8u) st->hits[link_id]++;
+}
+
+static void test_prose_chips_and_weighted_measurer(void) {
+    /* 1. IUI_PROSE backtick stripping, clickable vs neutral chips, & atomic Dark<->Light bg_tok resolution */
+    {
+        iui_ctx_t *ctx = iui_ctx_create();
+        iui_win_t  win = iui_win_create(ctx, "Prose Test", 640.0f, 360.0f, 1.0f);
+        iui_node_t root = iui_win_root(ctx, win);
+        prose_test_ud_t ud = { 0, 0 };
+        iui_node_t pn = IUI_NODE_NULL;
+        iui_node_t esc = IUI_NODE_NULL;
+
+        IUI_MOUNT(ctx, root) {
+            IUI_COL(&(iui_col_t){ .pad = iui_pad_rem(1.0f), .gap = iui_rem(0.75f), .w = iui_pct(100.0f) }) {
+                pn = IUI_PROSE(&(iui_prose_t){
+                    .text = "Call `iui_scope_alloc()` inside `on_mount()` to tie memory to `rem`-scaled views.",
+                    .resolve_link  = prose_test_resolve,
+                    .on_link_click = prose_test_click,
+                    .ud            = &ud,
+                });
+                esc = IUI_PROSE(&(iui_prose_t){
+                    .text = "Escaped ``tick and unmatched `end stay literal.",
+                });
+            }
+        }
+
+        const char *rendered = iui_node_get_text(ctx, pn);
+        CHECK(rendered && strcmp(rendered, "Call iui_scope_alloc() inside on_mount() to tie memory to rem-scaled views.") == 0,
+              "prose: strips raw backticks from displayed text");
+        const char *esc_txt = iui_node_get_text(ctx, esc);
+        CHECK(esc_txt && strcmp(esc_txt, "Escaped `tick and unmatched `end stay literal.") == 0,
+              "prose: handles escaped double backtick and unmatched single backtick cleanly");
+
+        iui_layout_solve(ctx, win);
+        iui_render_plan_t plan_dark, plan_light;
+        iui_render_plan_init(&plan_dark, iui_alloc_default());
+        iui_render_plan_init(&plan_light, iui_alloc_default());
+        (void)iui_render_plan_compile(ctx, win, &plan_dark, true);
+
+        const iui_render_cmd_t *tcmd = NULL;
+        for (uint32_t i = 0u; i < plan_dark.cmd_count; i++) {
+            if (plan_dark.cmds[i].kind == IUI_CMD_TEXT && iui_node_eq(plan_dark.cmds[i].node, pn)) {
+                tcmd = &plan_dark.cmds[i];
+                break;
+            }
+        }
+        CHECK(tcmd != NULL && tcmd->span_count == 3u, "prose: emits 3 inline code spans");
+        if (tcmd && tcmd->span_count == 3u) {
+            const iui_text_span_t *s0 = &plan_dark.spans[tcmd->span_offset + 0u];
+            const iui_text_span_t *s1 = &plan_dark.spans[tcmd->span_offset + 1u];
+            const iui_text_span_t *s2 = &plan_dark.spans[tcmd->span_offset + 2u];
+            CHECK(s0->monospace && s0->link_id == 101u && s0->underline &&
+                  s0->fg_tok == IUI_TOK_ACCENT_FG && s0->bg_tok == IUI_TOK_SURFACE_TINTED && s0->bg_color.a > 0.01f,
+                  "prose: clickable API chip 0 gets accent_fg + surface_tinted + underline + link_id");
+            CHECK(s1->monospace && s1->link_id == 102u && s1->underline &&
+                  s1->bg_tok == IUI_TOK_SURFACE_TINTED && s1->bg_color.a > 0.01f,
+                  "prose: clickable API chip 1 gets link_id=102 + surface_tinted");
+            CHECK(s2->monospace && s2->link_id == 0u && !s2->underline &&
+                  s2->fg_tok == IUI_TOK_FG_PRIMARY && s2->bg_tok == IUI_TOK_SURFACE_ELEVATED && s2->bg_color.a > 0.01f,
+                  "prose: neutral code chip 2 (`rem`) gets fg_primary + surface_elevated without underline");
+
+            iui_rgba_t dark_bg0 = s0->bg_color;
+            iui_rgba_t dark_bg2 = s2->bg_color;
+            uint32_t lp_before = iui_layout_pass_count(ctx);
+            iui_theme_toggle(ctx);
+            iui_frame_begin(ctx);
+            (void)iui_layout_solve(ctx, win);
+            (void)iui_render_plan_compile(ctx, win, &plan_light, true);
+            iui_frame_end(ctx);
+            uint32_t lp_after = iui_layout_pass_count(ctx);
+            CHECK(lp_after == lp_before, "prose: Dark->Light theme toggle resolves pill tokens with 0 layout passes");
+
+            const iui_render_cmd_t *ltcmd = NULL;
+            for (uint32_t i = 0u; i < plan_light.cmd_count; i++) {
+                if (plan_light.cmds[i].kind == IUI_CMD_TEXT && iui_node_eq(plan_light.cmds[i].node, pn)) {
+                    ltcmd = &plan_light.cmds[i];
+                    break;
+                }
+            }
+            CHECK(ltcmd && ltcmd->span_count == 3u &&
+                  !iui_rgba_eq(plan_light.spans[ltcmd->span_offset + 0u].bg_color, dark_bg0) &&
+                  !iui_rgba_eq(plan_light.spans[ltcmd->span_offset + 2u].bg_color, dark_bg2),
+                  "prose: span bg_color resolves atomically to Light theme tokens");
+        }
+
+        iui_render_plan_free(&plan_dark);
+        iui_render_plan_free(&plan_light);
+        iui_ctx_destroy(ctx);
+    }
+
+    /* 2. Unweighted measurer weight-scaling guard & explicit iui_layout_set_measurer_w */
+    {
+        iui_ctx_t *ctx = iui_ctx_create();
+        iui_layout_set_measurer(ctx, unweighted_stub_measurer, NULL);
+        iui_win_t  win = iui_win_create(ctx, "Measurer Test", 800.0f, 400.0f, 1.0f);
+        iui_node_t root = iui_win_root(ctx, win);
+        iui_node_t h1 = IUI_NODE_NULL, body = IUI_NODE_NULL;
+
+        IUI_MOUNT(ctx, root) {
+            IUI_COL(&(iui_col_t){ .align_x = IUI_START }) {
+                h1   = IUI_TEXT("Hardware-First UI", &(iui_text_t){ .role = IUI_TYPE_H1 });
+                body = IUI_TEXT("Hardware-First UI", &(iui_text_t){ .role = IUI_TYPE_BODY });
+            }
+        }
+        iui_layout_solve(ctx, win);
+        const iui_tokens_t *tok = iui_ctx_tokens(ctx);
+        float expected_unweighted_h1 = 17.0f * tok->fs_h1 * 0.55f;
+        float measured_h1 = iui_node_rect(ctx, h1).w;
+        float measured_body = iui_node_rect(ctx, body).w;
+        CHECK(measured_h1 > expected_unweighted_h1 * 1.05f && measured_body > 0.0f,
+              "measurer: legacy unweighted measurer applies bold heading width scaling automatically");
+
+        g_seen_weighted_mask = 0u;
+        iui_layout_set_measurer_w(ctx, weighted_stub_measurer, NULL);
+        iui_layout_solve(ctx, win);
+        CHECK((g_seen_weighted_mask & (1u << 3u)) != 0u && (g_seen_weighted_mask & (1u << 0u)) != 0u,
+              "measurer: iui_layout_set_measurer_w invalidates caches & delivers exact weights (3=H1, 0=BODY)");
+
+        iui_ctx_destroy(ctx);
+    }
+
+    /* 3. Pin #5 Regression (core pure-C11): wide-mono 3-line wrapped prose clicks all 6 links incl. line 3 iui_set() */
+    {
+        iui_ctx_t *ctx = iui_ctx_create();
+        iui_layout_set_measurer_w(ctx, wide_mono_measurer, NULL);
+        iui_win_t win = iui_win_create(ctx, "Pin5 Core", 620.0f, 300.0f, 1.0f);
+        iui_node_t root = iui_win_root(ctx, win);
+        pin5_core_ud_t ud;
+        memset(&ud, 0, sizeof(ud));
+        iui_node_t pn = IUI_NODE_NULL;
+
+        IUI_MOUNT(ctx, root) {
+            IUI_COL(&(iui_col_t){ .pad = iui_pad_rem(1.0f), .w = iui_pct(100.0f) }) {
+                pn = IUI_PROSE(&(iui_prose_t){
+                    .text = "Inside `on_mount()`, allocate your app state with `iui_scope_alloc()`, create typed signals like `iui_tsig_i32()` and `iui_tsig_f32()`, and build your widgets inside `IUI_MOUNT`. Those nodes stay alive in memory; later clicks only write to signals via `iui_set()`.",
+                    .resolve_link  = pin5_core_resolve,
+                    .on_link_click = pin5_core_click,
+                    .ud            = &ud,
+                });
+            }
+        }
+        iui_layout_solve(ctx, win);
+        iui_rect_t pr = iui_node_rect(ctx, pn);
+        float fpx = iui_ctx_tokens(ctx)->fs_body;
+        float line_h = ceilf(fpx * 1.38f);
+        CHECK(pr.h >= line_h * 3.0f - 1.0f, "pin5-core: spanned mono layout reserves >= 3 lines");
+
+        /* Scan every line horizontally in 4px steps, clicking whenever hover cursor becomes POINTER */
+        uint64_t ts = 10u;
+        uint32_t lines_n = (uint32_t)ceilf(pr.h / line_h);
+        for (uint32_t li = 0u; li < lines_n; li++) {
+            float py = pr.y + ((float)li + 0.5f) * line_h;
+            bool in_link = false;
+            for (float px = pr.x + 2.0f; px < pr.x + pr.w - 2.0f; px += 4.0f) {
+                iui_input_pointer_move(ctx, win, px, py, ts);
+                bool is_ptr = (iui_effective_cursor(ctx) == IUI_CURSOR_POINTER);
+                if (is_ptr && !in_link) {
+                    iui_input_pointer_down(ctx, win, px + 6.0f, py, 0u, ts + 2u);
+                    iui_input_pointer_up(ctx, win, px + 6.0f, py, 0u, ts + 4u);
+                    ts += 20u;
+                }
+                in_link = is_ptr;
+            }
+        }
+        for (uint32_t lid = 1u; lid <= 6u; lid++) {
+            CHECK(ud.hits[lid] >= 1u,
+                  "pin5-core: hover+click scan hits every inline API link across lines 1..3 (incl. line 3 iui_set())");
+        }
+        iui_ctx_destroy(ctx);
+    }
+
+    /* 4. Pin #7 Regression (core pure-C11): spanned monospace paragraph wraps accurately taller than
+     *    proportional-only text (incl. multi-word `bool replaying_history`) AND iui_audit_window()
+     *    mechanically flags IUI_AUDIT_TEXT_OVERFLOW if forced into the shorter proportional-only height! */
+    {
+        iui_ctx_t *ctx = iui_ctx_create();
+        iui_layout_set_measurer_w(ctx, wide_mono_measurer, NULL);
+        iui_win_t win = iui_win_create(ctx, "Pin7 Spanned Audit", 500.0f, 400.0f, 1.0f);
+        iui_node_t root = iui_win_root(ctx, win);
+        iui_node_t plain_node = IUI_NODE_NULL;
+        iui_node_t spanned_node = IUI_NODE_NULL;
+
+        IUI_MOUNT(ctx, root) {
+            IUI_COL(&(iui_col_t){ .pad = iui_pad_rem(1.0f), .gap = iui_rem(0.75f), .w = iui_pct(100.0f) }) {
+                plain_node = IUI_TEXT(
+                    "Do not call iui_ctx_history_push() inside your on_route handler when Alt+Left replays history; guard it with bool replaying_history so back navigation never truncates forward history.",
+                    &(iui_text_t){ .wrap = true });
+                spanned_node = IUI_PROSE(&(iui_prose_t){
+                    .text = "Do not call `iui_ctx_history_push()` inside your `on_route` handler when `Alt+Left` replays history; guard it with `bool replaying_history` so back navigation never truncates forward history.",
+                });
+            }
+        }
+        iui_layout_solve(ctx, win);
+        iui_rect_t r_plain   = iui_node_rect(ctx, plain_node);
+        iui_rect_t r_spanned = iui_node_rect(ctx, spanned_node);
+        float line_h = ceilf(iui_ctx_tokens(ctx)->fs_body * 1.38f);
+        CHECK(r_spanned.h >= r_plain.h + line_h - 0.5f,
+              "pin7-core: spanned monospace paragraph reserves >= 1 extra line over proportional-only text");
+
+        /* Auto-sized spanned paragraph passes iui_audit_window() with 0 TEXT_OVERFLOW issues */
+        iui_audit_report_t rep_ok;
+        iui_audit_report_init(&rep_ok, iui_alloc_default());
+        (void)iui_audit_window(ctx, win, &rep_ok);
+        uint32_t text_ov_ok = 0u;
+        for (uint32_t i = 0u; i < rep_ok.count; i++) {
+            if (rep_ok.issues[i].code == IUI_AUDIT_TEXT_OVERFLOW) text_ov_ok++;
+        }
+        CHECK(text_ov_ok == 0u, "pin7-core: properly sized spanned monospace prose has 0 TEXT_OVERFLOW audit issues");
+        iui_audit_report_free(&rep_ok);
+
+        /* Forcing the spanned paragraph into the old proportional-only height MUST trigger TEXT_OVERFLOW */
+        iui_layout_in_t li = *iui_node_get_layout(ctx, spanned_node);
+        li.height = iui_px(r_plain.h);
+        iui_node_set_layout(ctx, spanned_node, &li);
+        iui_layout_solve(ctx, win);
+
+        iui_audit_report_t rep_bad;
+        iui_audit_report_init(&rep_bad, iui_alloc_default());
+        (void)iui_audit_window(ctx, win, &rep_bad);
+        bool caught_text_overflow = false;
+        for (uint32_t i = 0u; i < rep_bad.count; i++) {
+            if (rep_bad.issues[i].code == IUI_AUDIT_TEXT_OVERFLOW &&
+                iui_node_eq(rep_bad.issues[i].node, spanned_node)) {
+                caught_text_overflow = true;
+            }
+        }
+        CHECK(caught_text_overflow,
+              "pin7-core: iui_audit_window() mechanically catches IUI_AUDIT_TEXT_OVERFLOW on under-sized spanned mono prose");
+        iui_audit_report_free(&rep_bad);
+        iui_ctx_destroy(ctx);
+    }
+}
+
 int main(void) {
     test_scene_generational_soa();
     test_signals_memos_scopes_context();
@@ -3249,6 +3580,7 @@ int main(void) {
     test_m12c_route_history_and_nav_events();
     test_m12c_gpu_capability_tiering();
     test_lane_a_p0_stability_and_perf();
+    test_prose_chips_and_weighted_measurer();
 
     printf("test_m1_core: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;

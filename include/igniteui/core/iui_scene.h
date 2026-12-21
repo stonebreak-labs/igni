@@ -258,15 +258,18 @@ typedef struct {
 } iui_style_t;
 
 typedef struct {
-    uint32_t        start;      /* byte offset into node text */
-    uint32_t        len;        /* byte length */
+    uint32_t        start;        /* byte offset into node text */
+    uint32_t        len;          /* byte length */
     iui_color_tok_t fg_tok;
     iui_rgba_t      fg_color;
+    iui_color_tok_t bg_tok;       /* optional pill background token (IUI_TOK_NONE = none) */
+    iui_rgba_t      bg_color;     /* resolved or explicit pill background RGBA */
+    float           bg_radius_px; /* 0 = auto crisp ~4px rounded pill when bg active */
     bool            bold;
     bool            italic;
     bool            underline;
     bool            monospace;
-    uint32_t        link_id;    /* 0 = plain styled text, != 0 = clickable inline link */
+    uint32_t        link_id;      /* 0 = plain styled text, != 0 = clickable inline link */
 } iui_text_span_t;
 
 typedef void (*iui_span_click_fn)(iui_ctx_t *ctx, iui_node_t node, uint32_t link_id, void *ud);

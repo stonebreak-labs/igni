@@ -582,9 +582,19 @@ static bool wb_role_is_interactive_target(iui_a11y_role_t r) {
     }
 }
 
+static bool wb_route_is_valid_ascii(const char *s) {
+    if (!s || !s[0]) return false;
+    size_t n = 0u;
+    for (const unsigned char *p = (const unsigned char *)s; *p; p++) {
+        if (*p < 0x20u || *p >= 0x7Fu) return false;
+        if (++n >= 127u) return false;
+    }
+    return n > 0u;
+}
+
 static void wb_normalize_route(const char *in, char *out, size_t cap) {
     if (!out || cap == 0u) return;
-    if (!in) { snprintf(out, cap, "#/"); return; }
+    if (!wb_route_is_valid_ascii(in)) { snprintf(out, cap, "#/"); return; }
     while (*in && isspace((unsigned char)*in)) in++;
     if (!*in || strcmp(in, "/") == 0 || strcmp(in, "#") == 0 || strcmp(in, "#/") == 0) {
         snprintf(out, cap, "#/");
@@ -604,10 +614,17 @@ static void wb_normalize_route(const char *in, char *out, size_t cap) {
 }
 
 static void wb_current_route(const wb_host_t *wb, char *out, size_t cap) {
-    const char *raw = (wb && wb->be && wb->be->current_route[0])
-                    ? wb->be->current_route
-                    : ((wb && wb->last_route[0]) ? wb->last_route : "#/");
-    wb_normalize_route(raw, out, cap);
+    const char *raw = NULL;
+    if (wb && wb->be && wb_route_is_valid_ascii(wb->be->current_route)) {
+        raw = wb->be->current_route;
+    } else if (wb && wb->ctx) {
+        const char *hr = iui_ctx_history_current(wb->ctx);
+        if (wb_route_is_valid_ascii(hr)) raw = hr;
+    }
+    if (!raw && wb && wb_route_is_valid_ascii(wb->last_route)) {
+        raw = wb->last_route;
+    }
+    wb_normalize_route(raw ? raw : "#/", out, cap);
 }
 
 static bool wb_routes_equal(const char *a, const char *b) {
@@ -1586,7 +1603,7 @@ static void wb_comments_open_composer(wb_host_t *wb, iui_node_t raw_target, floa
         iui_node_set_layout(wb->ctx, wb->draft_pin, &pli);
     }
 
-    wb_position_floating_card(wb, wb->composer_box, x, y, rem * 25.0f, rem * 11.5f);
+    wb_position_floating_card(wb, wb->composer_box, x, y, rem * 25.0f, rem * 14.5f);
     if (iui_node_is_alive(wb->ctx, wb->composer_tf)) {
         iui_focus_set(wb->ctx, wb->composer_tf);
     }
@@ -1652,8 +1669,8 @@ static void wb_navigate_to_route(wb_host_t *wb, const char *route) {
     if (!wb || !wb->ctx || !route) return;
     char norm[128];
     wb_normalize_route(route, norm, sizeof(norm));
-    if (wb->be) {
-        snprintf(wb->be->current_route, sizeof(wb->be->current_route), "%s", norm);
+    if (!iui_win_is_null(wb->win)) {
+        iui_win_set_route(wb->ctx, wb->win, norm, NULL);
     }
     snprintf(wb->last_route, sizeof(wb->last_route), "%s", norm);
     if (wb->mod && wb->mod->on_route) {
@@ -2735,16 +2752,19 @@ static void wb_mount(iui_ctx_t *ctx, iui_win_t win, void *ud) {
                     .role = IUI_TYPE_CODE, .fg_tok = IUI_TOK_FG_SECONDARY, .monospace = true,
                     .overflow = IUI_TEXT_ELLIPSIS, .non_selectable = true,
                 });
-                wb->composer_tf = IUI_TEXTFIELD(&(iui_textfield_t){
-                    .doc         = wb->composer_doc,
-                    .placeholder = "Add a review note... (Enter to post, Esc to cancel)",
-                    .a11y_label  = "Review comment note",
-                    .w           = iui_pct(100.0f),
-                    .on_submit   = wb_composer_on_submit,
-                    .ud          = wb,
+                wb->composer_tf = IUI_TEXTAREA(&(iui_textarea_t){
+                    .doc             = wb->composer_doc,
+                    .placeholder     = "Add a review note...",
+                    .a11y_label      = "Review comment note",
+                    .w               = iui_pct(100.0f),
+                    .min_rows        = 3u,
+                    .max_rows        = 6u,
+                    .submit_on_enter = true,
+                    .on_submit       = wb_composer_on_submit,
+                    .ud              = wb,
                 });
                 IUI_ROW(&(iui_row_t){ .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER, .gap = iui_rem(0.45f), .w = iui_pct(100.0f), .wrap = true }) {
-                    IUI_TEXT("Enter: post \xC2\xB7 Esc: cancel", &(iui_text_t){
+                    IUI_TEXT("Enter: post \xC2\xB7 Shift+Enter: newline \xC2\xB7 Esc: cancel", &(iui_text_t){
                         .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY, .non_selectable = true,
                     });
                     IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.35f), .align_y = IUI_CENTER }) {

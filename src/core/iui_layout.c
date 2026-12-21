@@ -5,8 +5,16 @@
 
 /* ==================== Fallback Pure-C11 Text Measurer ==================== */
 
+static float iui_weight_width_scale(uint8_t weight, bool monospace) {
+    if (monospace || weight == 0u) return 1.0f;
+    if (weight == 1u) return 1.03f; /* Medium 500 (H3) */
+    if (weight == 2u) return 1.06f; /* SemiBold 600 (H2) */
+    return 1.09f;                   /* Bold 700 (H1 / Display) */
+}
+
 static iui_vec2_t iui_default_measure_text(const char *text, size_t len, float font_px,
-                                           bool monospace, bool wrap, float max_w, void *ud) {
+                                           bool monospace, uint8_t weight, bool wrap,
+                                           float max_w, void *ud) {
     (void)ud;
     float fpx = font_px > 1.0f ? font_px : 14.0f;
     float line_h = ceilf(fpx * 1.38f);
@@ -14,7 +22,7 @@ static iui_vec2_t iui_default_measure_text(const char *text, size_t len, float f
         iui_vec2_t z = { 0.0f, line_h };
         return z;
     }
-    float adv = fpx * (monospace ? 0.60f : 0.56f);
+    float adv = fpx * (monospace ? 0.60f : 0.56f) * iui_weight_width_scale(weight, monospace);
     float cur_w = 0.0f;
     float max_line_w = 0.0f;
     uint32_t pending_spaces = 0u;
@@ -70,6 +78,53 @@ static uint8_t iui_type_role_weight(iui_type_role_t role) {
     }
 }
 
+static const iui_text_span_t *iui_layout_span_at(const iui_text_span_t *spans, uint32_t span_count,
+                                                 uint32_t pos, uint32_t limit, uint32_t *out_end) {
+    uint32_t next_start = limit;
+    for (uint32_t si = 0u; si < span_count; si++) {
+        uint32_t s0 = spans[si].start;
+        uint32_t s1 = s0 + spans[si].len;
+        if (s1 <= s0) continue;
+        if (pos >= s0 && pos < s1) {
+            *out_end = (s1 < limit) ? s1 : limit;
+            return &spans[si];
+        }
+        if (s0 > pos && s0 < next_start) next_start = s0;
+    }
+    *out_end = next_start;
+    return NULL;
+}
+
+static float iui_layout_measure_run_exact(const iui_ctx_t *ctx, const char *s, size_t len,
+                                          float fpx, bool mono, uint8_t wt) {
+    if (!s || len == 0u) return 0.0f;
+    if (wt == 0u || mono) {
+        return iui_measure_advance_px(ctx, s, len, fpx, mono);
+    }
+    if (ctx && ctx->measure_text_w) {
+        float w = ctx->measure_text_w(s, len, fpx, mono, wt, false, 1e6f, ctx->measure_text_ud).x;
+        return w > 1.0f ? (w - 1.0f) : w;
+    }
+    return iui_measure_advance_px(ctx, s, len, fpx, mono) * iui_weight_width_scale(wt, mono);
+}
+
+static float iui_layout_measure_spanned_range(const iui_ctx_t *ctx, const char *txt,
+                                              const iui_text_span_t *spans, uint32_t span_count,
+                                              float fpx, bool base_mono, uint8_t base_wt,
+                                              uint32_t r0, uint32_t r1) {
+    float total = 0.0f;
+    uint32_t p = r0;
+    while (p < r1) {
+        uint32_t run_end = r1;
+        const iui_text_span_t *sp = iui_layout_span_at(spans, span_count, p, r1, &run_end);
+        bool rmono = base_mono || (sp != NULL && sp->monospace);
+        uint8_t rwt = (sp != NULL && sp->bold) ? 3u : base_wt;
+        total += iui_layout_measure_run_exact(ctx, txt + p, (size_t)(run_end - p), fpx, rmono, rwt);
+        p = run_end;
+    }
+    return total;
+}
+
 iui_vec2_t iui_layout_measure_text_node(const iui_ctx_t *ctx, uint32_t idx, float max_w) {
     const iui_node_content_t *c = iui_node_content_ro(ctx, idx);
     iui_type_role_t role = c ? c->type_role : IUI_TYPE_BODY;
@@ -79,13 +134,78 @@ iui_vec2_t iui_layout_measure_text_node(const iui_ctx_t *ctx, uint32_t idx, floa
     uint32_t len = c ? c->text_len : 0u;
     float fpx = iui_tok_font_px(&ctx->tokens, role);
     uint8_t wt = iui_type_role_weight(role);
+
+    /* Spanned text (e.g. IUI_PROSE with inline monospace code chips): match Vulkan/WASM/Event
+     * line-by-line spanned word wrapping 1:1 so wrapped height & hitboxes never diverge. */
+    if (c && c->spans && c->span_count > 0u && len > 0u) {
+        float line_h = ceilf(fpx * 1.38f);
+        float max_line_w = 0.0f;
+        uint32_t lines = 0u;
+        uint32_t pos = 0u;
+        while (pos < len) {
+            if (txt[pos] == '\n') {
+                lines++;
+                pos++;
+                continue;
+            }
+            float line_w = 0.0f;
+            if (!wrap) {
+                uint32_t ls = pos;
+                while (pos < len && txt[pos] != '\n') pos++;
+                uint32_t le = pos;
+                if (le > ls && txt[le - 1u] == '\r') le--;
+                line_w = iui_layout_measure_spanned_range(ctx, txt, c->spans, c->span_count,
+                                                          fpx, mono, wt, ls, le);
+            } else {
+                while (pos < len && txt[pos] == ' ') pos++;
+                float pending_sp_w = 0.0f;
+                while (pos < len && txt[pos] != '\n') {
+                    if (txt[pos] == ' ') {
+                        uint32_t sp0 = pos;
+                        while (pos < len && txt[pos] == ' ') pos++;
+                        if (line_w > 0.0f) {
+                            pending_sp_w += iui_layout_measure_spanned_range(
+                                ctx, txt, c->spans, c->span_count, fpx, mono, wt, sp0, pos);
+                        }
+                        continue;
+                    }
+                    uint32_t ws = pos;
+                    while (pos < len && txt[pos] != ' ' && txt[pos] != '\n') pos++;
+                    float ww = iui_layout_measure_spanned_range(ctx, txt, c->spans, c->span_count,
+                                                                fpx, mono, wt, ws, pos);
+                    float need = line_w + pending_sp_w + ww;
+                    if (line_w > 0.0f && max_w > fpx * 1.5f && need > max_w + 0.5f) {
+                        pos = ws;
+                        break;
+                    }
+                    line_w = need;
+                    pending_sp_w = 0.0f;
+                }
+            }
+            if (line_w > max_line_w) max_line_w = line_w;
+            lines++;
+            if (pos < len && txt[pos] == '\n') pos++;
+        }
+        if (lines == 0u) lines = 1u;
+        float out_w = wrap ? ceilf(max_line_w) : ceilf(max_line_w + 1.0f);
+        iui_vec2_t out = { out_w, (float)lines * line_h };
+        return out;
+    }
+
     if (ctx->measure_text_w) {
         return ctx->measure_text_w(txt, len, fpx, mono, wt, wrap, max_w, ctx->measure_text_ud);
     }
     if (ctx->measure_text) {
+        float wscale = iui_weight_width_scale(wt, mono);
+        if (wscale > 1.001f) {
+            float eff_max = (wrap && max_w > fpx * 1.5f) ? (max_w / wscale) : max_w;
+            iui_vec2_t r = ctx->measure_text(txt, len, fpx, mono, wrap, eff_max, ctx->measure_text_ud);
+            r.x = ceilf(r.x * wscale);
+            return r;
+        }
         return ctx->measure_text(txt, len, fpx, mono, wrap, max_w, ctx->measure_text_ud);
     }
-    return iui_default_measure_text(txt, len, fpx, mono, wrap, max_w, NULL);
+    return iui_default_measure_text(txt, len, fpx, mono, wt, wrap, max_w, NULL);
 }
 
 float iui_measure_str_px_w(const iui_ctx_t *ctx, const char *s, size_t len,
@@ -95,9 +215,11 @@ float iui_measure_str_px_w(const iui_ctx_t *ctx, const char *s, size_t len,
         return ctx->measure_text_w(s, len, font_px, mono, weight, false, 1e6f, ctx->measure_text_ud).x;
     }
     if (ctx && ctx->measure_text) {
-        return ctx->measure_text(s, len, font_px, mono, false, 1e6f, ctx->measure_text_ud).x;
+        float wscale = iui_weight_width_scale(weight, mono);
+        float w = ctx->measure_text(s, len, font_px, mono, false, 1e6f, ctx->measure_text_ud).x;
+        return wscale > 1.001f ? ceilf(w * wscale) : w;
     }
-    return iui_default_measure_text(s, len, font_px, mono, false, 1e6f, NULL).x;
+    return iui_default_measure_text(s, len, font_px, mono, weight, false, 1e6f, NULL).x;
 }
 
 float iui_measure_advance_px(const iui_ctx_t *ctx, const char *s, size_t len,
@@ -105,6 +227,10 @@ float iui_measure_advance_px(const iui_ctx_t *ctx, const char *s, size_t len,
     if (!s || len == 0u) return 0.0f;
     if (ctx && ctx->measure_advance) {
         return ctx->measure_advance(s, len, font_px, mono, ctx->measure_text_ud);
+    }
+    if (ctx && ctx->measure_text_w) {
+        float w = ctx->measure_text_w(s, len, font_px, mono, 0u, false, 1e6f, ctx->measure_text_ud).x;
+        return w > 1.0f ? (w - 1.0f) : w;
     }
     if (ctx && ctx->measure_text) {
         float w = ctx->measure_text(s, len, font_px, mono, false, 1e6f, ctx->measure_text_ud).x;
@@ -1630,12 +1756,34 @@ static void iui_layout_notify_observers(iui_ctx_t *ctx, uint32_t widx) {
 
 /* ==================== Public Layout API ==================== */
 
+static void iui_layout_invalidate_text_caches(iui_ctx_t *ctx) {
+    if (!ctx) return;
+    for (uint32_t i = 0u; i < ctx->nodes.count; i++) {
+        if (!ctx->nodes.alive[i]) continue;
+        ctx->nodes.layout_out[i].measure_valid = false;
+        ctx->nodes.layout_out[i].place_valid   = false;
+        if (ctx->nodes.kind[i] == IUI_NODE_TEXT) {
+            iui_node_mark_dirty(ctx, iui_node_from_idx(ctx, i), IUI_DIRTY_LAYOUT);
+        }
+    }
+}
+
+void iui_layout_set_measurer_w(iui_ctx_t *ctx, iui_measure_text_w_fn fn, void *ud) {
+    if (!ctx) return;
+    ctx->measure_text_w  = fn;
+    ctx->measure_text    = NULL;
+    ctx->measure_advance = NULL;
+    ctx->measure_text_ud = ud;
+    iui_layout_invalidate_text_caches(ctx);
+}
+
 void iui_layout_set_measurer(iui_ctx_t *ctx, iui_measure_text_fn fn, void *ud) {
     if (!ctx) return;
     ctx->measure_text    = fn;
     ctx->measure_text_w  = NULL;
     ctx->measure_advance = NULL;
     ctx->measure_text_ud = ud;
+    iui_layout_invalidate_text_caches(ctx);
 }
 
 bool iui_layout_solve(iui_ctx_t *ctx, iui_win_t win) {

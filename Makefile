@@ -376,7 +376,12 @@ $(IGNI_OBJ_DIR)/ignite_ui_doctor.o: tools/ignite_ui_doctor.c $(IGNI_HDR) | $(IGN
 $(IGNI_OBJ_DIR)/ignite_ui_learn.o: tools/ignite_ui_learn.c $(IGNI_HDR) | $(IGNI_OBJ_DIR)
 	$(CC) $(STRICT_C11) $(OPT) -c $< -o $@
 
-$(IGNI_OBJ_DIR)/ignite_ui_workbench.o: tools/ignite_ui_workbench.c $(IGNI_HDR) $(CORE_HEADERS) | $(IGNI_OBJ_DIR)
+NATIVE_HEADERS := \
+	include/igniteui/backends/wayland/iui_wayland.h \
+	include/igniteui/backends/vulkan/iui_vk.h \
+	include/igniteui/backends/vulkan/iui_text_atlas.h
+
+$(IGNI_OBJ_DIR)/ignite_ui_workbench.o: tools/ignite_ui_workbench.c $(IGNI_HDR) $(CORE_HEADERS) $(NATIVE_HEADERS) | $(IGNI_OBJ_DIR)
 	$(CC) $(NATIVE_CFLAGS) -c $< -o $@
 
 $(IGNI_BIN): $(IGNI_OBJS) $(CORE_LIB) $(NATIVE_LIB) | $(BIN_DIR)

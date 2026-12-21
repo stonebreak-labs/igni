@@ -199,6 +199,47 @@ typedef struct {
 
 iui_node_t iui_build_shell_cmd(iui_ctx_t *ctx, const iui_shell_cmd_t *spec);
 
+/* Inline Prose with Backtick Code Chips & Optional Clickable API Links (Zero DSL!) */
+typedef uint32_t (*iui_prose_link_resolve_fn)(const char *sym, uint32_t len, void *ud);
+
+typedef struct {
+    const char               *text;           /* plain UTF-8 text; `code` tokens become rounded pills */
+    iui_type_role_t           role;           /* default IUI_TYPE_BODY (0) */
+    iui_color_tok_t           fg_tok;         /* default IUI_TOK_FG_SECONDARY when IUI_TOK_NONE */
+    bool                      wrap;           /* prose wraps by default; set no_wrap=true to disable */
+    bool                      no_wrap;        /* true = single-line (default false => wraps) */
+    bool                      selectable;     /* prose is selectable by default; set non_selectable=true to disable */
+    bool                      non_selectable; /* true = disable drag selection */
+    iui_text_align_t          align;
+    iui_prose_link_resolve_fn resolve_link;   /* optional: returns non-zero link_id for clickable API chip */
+    iui_span_click_fn         on_link_click;  /* optional: invoked when a clickable chip is clicked */
+    void                     *ud;
+    const char               *a11y_label;
+} iui_prose_t;
+
+iui_node_t iui_build_prose(iui_ctx_t *ctx, const iui_prose_t *spec);
+
+/* Multi-Line Soft-Wrapping TextArea (backed by UTF-8 gap-buffer iui_doc_t) */
+typedef struct {
+    iui_doc_t          doc;             /* optional; auto-created & scope-owned if IUI_DOC_NULL */
+    iui_sig_t          value_sig;       /* optional bidirectional str signal */
+    const char        *placeholder;
+    const char        *a11y_label;
+    iui_len_t          w;               /* default 100% */
+    uint32_t           min_rows;        /* default 3 (line-height rows) */
+    uint32_t           max_rows;        /* default 6 (grows smoothly min_rows..max_rows then scrolls) */
+    bool               monospace;       /* false = proportional body font, true = monospace code font */
+    bool               disabled;
+    bool               read_only;
+    bool               submit_on_enter; /* true: Enter submits & Shift+Enter inserts newline;
+                                           false: Enter inserts newline & Ctrl+Enter submits */
+    iui_text_change_fn on_change;
+    iui_text_change_fn on_submit;
+    void              *ud;
+} iui_textarea_t;
+
+iui_node_t iui_build_textarea(iui_ctx_t *ctx, const iui_textarea_t *spec);
+
 /* -------------------- Data & Layout -------------------- */
 
 typedef struct {
@@ -505,6 +546,8 @@ iui_inspector_t    *iui_win_inspector(iui_ctx_t *ctx, iui_win_t win);
 #define IUI_NAV_MENU(...)      iui_build_nav_menu(_iui_ctx, (__VA_ARGS__))
 #define IUI_CODE_BLOCK(...)    iui_build_code_block_spec(_iui_ctx, (__VA_ARGS__))
 #define IUI_SHELL_CMD(...)     iui_build_shell_cmd(_iui_ctx, (__VA_ARGS__))
+#define IUI_PROSE(...)         iui_build_prose(_iui_ctx, (__VA_ARGS__))
+#define IUI_TEXTAREA(...)      iui_build_textarea(_iui_ctx, (__VA_ARGS__))
 #define IUI_SPLIT_PANE(...)    iui_build_split_pane(_iui_ctx, (__VA_ARGS__))
 #define IUI_KV_ROW(...)        iui_build_kv_row(_iui_ctx, (__VA_ARGS__))
 #define IUI_TABLE(...)         iui_build_table(_iui_ctx, (__VA_ARGS__))

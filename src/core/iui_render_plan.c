@@ -719,6 +719,9 @@ static void iui_compile_node(iui_ctx_t *ctx, uint32_t idx, iui_render_plan_t *pl
                     if (sp->fg_tok != IUI_TOK_NONE) {
                         sp->fg_color = iui_tok_color(&ctx->tokens, sp->fg_tok);
                     }
+                    if (sp->bg_tok != IUI_TOK_NONE) {
+                        sp->bg_color = iui_tok_color(&ctx->tokens, sp->bg_tok);
+                    }
                 }
             }
         }

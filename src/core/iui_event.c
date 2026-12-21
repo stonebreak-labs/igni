@@ -607,6 +607,64 @@ static uint32_t ev_text_node_hit_offset(const iui_ctx_t *ctx, uint32_t idx, floa
     return best;
 }
 
+static const iui_text_span_t *ev_span_at(const iui_text_span_t *spans, uint32_t span_count,
+                                         uint32_t pos, uint32_t limit, uint32_t *out_end) {
+    uint32_t next_start = limit;
+    for (uint32_t si = 0u; si < span_count; si++) {
+        uint32_t s0 = spans[si].start;
+        uint32_t s1 = s0 + spans[si].len;
+        if (s1 <= s0) continue;
+        if (pos >= s0 && pos < s1) {
+            *out_end = (s1 < limit) ? s1 : limit;
+            return &spans[si];
+        }
+        if (s0 > pos && s0 < next_start) next_start = s0;
+    }
+    *out_end = next_start;
+    return NULL;
+}
+
+static uint8_t ev_role_weight(iui_type_role_t role) {
+    switch (role) {
+        case IUI_TYPE_DISPLAY:
+        case IUI_TYPE_H1:      return 3u;
+        case IUI_TYPE_H2:      return 2u;
+        case IUI_TYPE_H3:      return 1u;
+        default:               return 0u;
+    }
+}
+
+static float ev_measure_run_px(const iui_ctx_t *ctx, const char *s, size_t len,
+                               float fpx, bool mono, uint8_t wt) {
+    if (!s || len == 0u) return 0.0f;
+    if (wt == 0u || mono) {
+        return iui_measure_advance_px(ctx, s, len, fpx, mono);
+    }
+    if (ctx && ctx->measure_text_w) {
+        float w = ctx->measure_text_w(s, len, fpx, mono, wt, false, 1e6f, ctx->measure_text_ud).x;
+        return w > 1.0f ? (w - 1.0f) : w;
+    }
+    float wscale = (wt == 1u) ? 1.03f : ((wt == 2u) ? 1.06f : 1.09f);
+    return iui_measure_advance_px(ctx, s, len, fpx, mono) * wscale;
+}
+
+static float ev_measure_spanned_range(const iui_ctx_t *ctx, const char *txt,
+                                      const iui_text_span_t *spans, uint32_t span_count,
+                                      float fpx, bool base_mono, uint8_t base_wt,
+                                      uint32_t r0, uint32_t r1) {
+    float total = 0.0f;
+    uint32_t p = r0;
+    while (p < r1) {
+        uint32_t run_end = r1;
+        const iui_text_span_t *sp = ev_span_at(spans, span_count, p, r1, &run_end);
+        bool rmono = base_mono || (sp != NULL && sp->monospace);
+        uint8_t rwt = (sp != NULL && sp->bold) ? 3u : base_wt;
+        total += ev_measure_run_px(ctx, txt + p, (size_t)(run_end - p), fpx, rmono, rwt);
+        p = run_end;
+    }
+    return total;
+}
+
 static uint32_t iui_text_hit_span_link(const iui_ctx_t *ctx, uint32_t idx, float wx, float wy) {
     const iui_node_content_t *cn = iui_node_content_ro(ctx, idx);
     const iui_rect_t r = ctx->nodes.layout_out[idx].rect;
@@ -620,69 +678,100 @@ static uint32_t iui_text_hit_span_link(const iui_ctx_t *ctx, uint32_t idx, float
         }
     }
     if (!any_link) return 0u;
-    if (wy < r.y || wx < r.x - 1.5f || wx > r.x + r.w + 1.5f) return 0u;
+    if (wy < r.y || wx < r.x - 3.0f || wx > r.x + r.w + 3.0f) return 0u;
 
     float fpx = iui_tok_font_px(&ctx->tokens, cn->type_role);
-    bool mono = cn->monospace || (cn->type_role == IUI_TYPE_CODE);
+    bool base_mono = cn->monospace || (cn->type_role == IUI_TYPE_CODE);
+    uint8_t base_wt = ev_role_weight(cn->type_role);
     float line_h = ceilf(fpx * 1.38f);
     float max_w = r.w > 1.0f ? r.w : 1e6f;
-    float space_w = ev_measure_text_px(ctx, " ", 1u, fpx, mono);
     int target_line = (int)floorf((wy - r.y) / line_h);
     if (target_line < 0) return 0u;
 
+    /* Identical line-by-line spanned word wrapping to iui_layout.c, iui_vk.c, and iui_wasm.c */
     uint32_t ls = 0u, le = 0u;
+    float line_w = 0.0f;
     int cur_line = 0;
     bool found_line = false;
-    uint32_t i = 0u;
-    while (i < cn->text_len) {
-        if (cn->wrap && cur_line > 0) {
-            while (i < cn->text_len && cn->text[i] == ' ') i++;
+    uint32_t pos = 0u;
+    while (pos < cn->text_len) {
+        if (cn->text[pos] == '\n') {
+            if (cur_line == target_line) return 0u;
+            cur_line++;
+            pos++;
+            continue;
         }
-        uint32_t s = i, e = i;
-        if (i >= cn->text_len) break;
-        if (cn->text[i] == '\n') {
-            s = i; e = i; i++;
-        } else if (!cn->wrap) {
-            while (i < cn->text_len && cn->text[i] != '\n') i++;
-            e = i;
-            if (i < cn->text_len && cn->text[i] == '\n') i++;
+        uint32_t s = pos, e = pos;
+        float lw = 0.0f;
+        if (!cn->wrap) {
+            while (pos < cn->text_len && cn->text[pos] != '\n') pos++;
+            e = pos;
+            if (e > s && cn->text[e - 1u] == '\r') e--;
+            lw = ev_measure_spanned_range(ctx, cn->text, cn->spans, cn->span_count,
+                                          fpx, base_mono, base_wt, s, e);
         } else {
-            float cur_w = 0.0f;
-            while (i < cn->text_len && cn->text[i] != '\n') {
-                uint32_t ws = i;
-                while (i < cn->text_len && cn->text[i] != ' ' && cn->text[i] != '\n') i++;
-                uint32_t wl = i - ws;
-                float ww = wl > 0u ? ev_measure_text_px(ctx, cn->text + ws, wl, fpx, mono) : 0.0f;
-                if (cur_w > 0.0f && cur_w + ww > max_w + 1.5f) { i = ws; break; }
-                cur_w += ww;
-                e = i;
-                if (i < cn->text_len && cn->text[i] == ' ') { cur_w += space_w; i++; }
+            while (pos < cn->text_len && cn->text[pos] == ' ') pos++;
+            s = pos;
+            e = pos;
+            float pending_sp_w = 0.0f;
+            while (pos < cn->text_len && cn->text[pos] != '\n') {
+                if (cn->text[pos] == ' ') {
+                    uint32_t sp0 = pos;
+                    while (pos < cn->text_len && cn->text[pos] == ' ') pos++;
+                    if (lw > 0.0f) {
+                        pending_sp_w += ev_measure_spanned_range(
+                            ctx, cn->text, cn->spans, cn->span_count, fpx, base_mono, base_wt, sp0, pos);
+                    }
+                    continue;
+                }
+                uint32_t ws = pos;
+                while (pos < cn->text_len && cn->text[pos] != ' ' && cn->text[pos] != '\n') pos++;
+                float ww = ev_measure_spanned_range(ctx, cn->text, cn->spans, cn->span_count,
+                                                    fpx, base_mono, base_wt, ws, pos);
+                float need = lw + pending_sp_w + ww;
+                if (lw > 0.0f && max_w > fpx * 1.5f && need > max_w + 0.5f) {
+                    pos = ws;
+                    break;
+                }
+                lw = need;
+                e = pos;
+                pending_sp_w = 0.0f;
             }
-            if (i < cn->text_len && cn->text[i] == '\n') i++;
         }
         if (cur_line == target_line) {
-            ls = s; le = e;
+            ls = s; le = e; line_w = lw;
             found_line = true;
             break;
         }
         cur_line++;
+        if (pos < cn->text_len && cn->text[pos] == '\n') pos++;
     }
     if (!found_line || le <= ls) return 0u;
 
-    float lx = wx - r.x;
-    for (uint32_t si = 0u; si < cn->span_count; si++) {
-        const iui_text_span_t *sp = &cn->spans[si];
-        if (sp->link_id == 0u || sp->len == 0u) continue;
-        uint32_t sp_end = sp->start + sp->len;
-        if (sp_end > cn->text_len) sp_end = cn->text_len;
-        uint32_t a = sp->start > ls ? sp->start : ls;
-        uint32_t b = sp_end < le ? sp_end : le;
-        if (b <= a) continue;
-        float x0 = ev_measure_text_px(ctx, cn->text + ls, (size_t)(a - ls), fpx, mono);
-        float x1 = ev_measure_text_px(ctx, cn->text + ls, (size_t)(b - ls), fpx, mono);
-        if (lx >= x0 - 1.5f && lx <= x1 + 1.5f) {
-            return sp->link_id;
+    float dx = 0.0f;
+    if (cn->text_align == (uint8_t)IUI_TEXT_CENTER) {
+        dx = fmaxf(0.0f, (r.w - line_w) * 0.5f);
+    } else if (cn->text_align == (uint8_t)IUI_TEXT_RIGHT) {
+        dx = fmaxf(0.0f, r.w - line_w);
+    }
+
+    float lx = wx - (r.x + dx);
+    float pen_x = 0.0f;
+    uint32_t p = ls;
+    while (p < le) {
+        uint32_t run_end = le;
+        const iui_text_span_t *sp = ev_span_at(cn->spans, cn->span_count, p, le, &run_end);
+        bool rmono = base_mono || (sp != NULL && sp->monospace);
+        uint8_t rwt = (sp != NULL && sp->bold) ? 3u : base_wt;
+        float adv = ev_measure_run_px(ctx, cn->text + p, (size_t)(run_end - p), fpx, rmono, rwt);
+        if (sp && sp->link_id != 0u) {
+            float hit_pad = (sp->bg_tok != IUI_TOK_NONE || sp->bg_color.a > 0.001f) ? 2.5f : 1.5f;
+            if (lx >= pen_x - hit_pad && lx <= pen_x + adv + hit_pad) {
+                return sp->link_id;
+            }
         }
+        pen_x += adv;
+        p = run_end;
     }
     return 0u;
 }

@@ -24,6 +24,12 @@ typedef struct {
     uint64_t cache_hits;         /* clean subtrees / cached measurements skipped in O(1) */
 } iui_layout_stats_t;
 
+/* Install a weight-aware text measurer (preferred — matches HarfBuzz/Canvas weight shaping 1:1). */
+void iui_layout_set_measurer_w(iui_ctx_t *ctx, iui_measure_text_w_fn fn, void *ud);
+
+/* Legacy unweighted measurer wrapper: automatically applies conservative bold/semibold width scaling
+ * for Display/H1/H2/H3 roles so headings cannot silently under-measure vs. weighted renderers.
+ * Prefer iui_layout_set_measurer_w() for exact shaped metrics. */
 void iui_layout_set_measurer(iui_ctx_t *ctx, iui_measure_text_fn fn, void *ud);
 
 /* Solve dirty subtrees for window `win`.
