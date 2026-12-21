@@ -27,7 +27,11 @@
 #include <ctype.h>
 #include <errno.h>
 #include <fcntl.h>
+#ifdef IUI_MINIPNG
+#include "iui_minipng.h"
+#else
 #include <png.h>
+#endif
 #include <poll.h>
 #include <signal.h>
 #include <stdbool.h>
@@ -47,7 +51,8 @@
 #define MAX_ROUTES       32
 #define MAX_DEFECTS      128
 #define MAX_REPRO_STEPS  8
-#define MAX_WORKERS      8
+#define MAX_WORKERS      32
+#define MAX_EXTRA_ARGS   16
 
 typedef struct {
     uint32_t w, h;
@@ -189,6 +194,9 @@ static const char *audit_code_to_wcag_sc(const char *code) {
 
 static bool png_load_rgba(const char *path, audit_img_t *out) {
     memset(out, 0, sizeof(*out));
+#ifdef IUI_MINIPNG
+    return iui_minipng_read_rgba(path, &out->w, &out->h, &out->rgba);
+#else
     FILE *fp = fopen(path, "rb");
     if (!fp) return false;
     png_structp png = png_create_read_struct(PNG_LIBPNG_VER_STRING, NULL, NULL, NULL);
@@ -232,6 +240,7 @@ static bool png_load_rgba(const char *path, audit_img_t *out) {
     png_destroy_read_struct(&png, &info, NULL);
     fclose(fp);
     return true;
+#endif
 }
 
 static bool png_diff_pct(const char *pa, const char *pb, double *out_pct) {
@@ -260,14 +269,16 @@ static bool png_diff_pct(const char *pa, const char *pb, double *out_pct) {
     return true;
 }
 
-/* ==================== Control Socket Client ==================== */
+/* ==================== Control Socket Client (with AF_UNIX Backlog Hold) ==================== */
 
-static char *ctl_send_dyn(const char *sock, const char *cmd, size_t *out_len) {
-    if (out_len) *out_len = 0u;
+static int  g_hold_fd = -1;
+static char g_hold_sock[256] = "";
+
+static int ctl_connect_only(const char *sock) {
     int fd = socket(AF_UNIX, SOCK_STREAM, 0);
-    if (fd < 0) return NULL;
+    if (fd < 0) return -1;
     struct timeval tv;
-    tv.tv_sec  = 5;
+    tv.tv_sec  = 8;
     tv.tv_usec = 0;
     (void)setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
     (void)setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
@@ -278,15 +289,58 @@ static char *ctl_send_dyn(const char *sock, const char *cmd, size_t *out_len) {
     snprintf(addr.sun_path, sizeof(addr.sun_path), "%s", sock);
     if (connect(fd, (struct sockaddr *)&addr, sizeof(addr)) < 0) {
         close(fd);
-        return NULL;
+        return -1;
     }
+    return fd;
+}
+
+static void ctl_hold_end(void) {
+    if (g_hold_fd >= 0) {
+        close(g_hold_fd);
+        g_hold_fd = -1;
+    }
+    g_hold_sock[0] = '\0';
+}
+
+static void ctl_hold_begin(const char *sock) {
+    ctl_hold_end();
+    if (!sock || !sock[0]) return;
+    g_hold_fd = ctl_connect_only(sock);
+    if (g_hold_fd >= 0) {
+        snprintf(g_hold_sock, sizeof(g_hold_sock), "%s", sock);
+    }
+}
+
+static int ctl_open_write(const char *sock, const char *cmd) {
+    int fd = -1;
+    bool using_hold = (g_hold_fd >= 0 && sock && strcmp(g_hold_sock, sock) == 0);
+    if (using_hold) {
+        fd = g_hold_fd;
+        g_hold_fd = -1;
+    } else {
+        fd = ctl_connect_only(sock);
+    }
+    if (fd < 0) return -1;
+
     char line[1024];
     int n = snprintf(line, sizeof(line), "%s\n", cmd);
     if (n <= 0 || write(fd, line, (size_t)n) != (ssize_t)n) {
         close(fd);
-        return NULL;
+        if (using_hold) g_hold_sock[0] = '\0';
+        return -1;
     }
+    if (using_hold) {
+        /* Queue next connection in listen backlog BEFORE server closes `fd`,
+         * keeping server inside its ctl_fd accept() loop with 0 wasted GPU frames! */
+        g_hold_fd = ctl_connect_only(sock);
+        if (g_hold_fd < 0) g_hold_sock[0] = '\0';
+    }
+    return fd;
+}
 
+static char *ctl_read_dyn_close(int fd, size_t *out_len) {
+    if (out_len) *out_len = 0u;
+    if (fd < 0) return NULL;
     size_t cap = 4096u;
     size_t len = 0u;
     char *buf = (char *)malloc(cap);
@@ -301,7 +355,10 @@ static char *ctl_send_dyn(const char *sock, const char *cmd, size_t *out_len) {
             buf = nb;
         }
         ssize_t r = read(fd, buf + len, cap - 1u - len);
-        if (r <= 0) break;
+        if (r <= 0) {
+            if (r < 0 && errno == EINTR) continue;
+            break;
+        }
         len += (size_t)r;
         buf[len] = '\0';
     }
@@ -309,6 +366,15 @@ static char *ctl_send_dyn(const char *sock, const char *cmd, size_t *out_len) {
     if (len == 0u) { free(buf); return NULL; }
     if (out_len) *out_len = len;
     return buf;
+}
+
+static char *ctl_send_dyn(const char *sock, const char *cmd, size_t *out_len) {
+    int fd = ctl_open_write(sock, cmd);
+    if (fd < 0) {
+        if (out_len) *out_len = 0u;
+        return NULL;
+    }
+    return ctl_read_dyn_close(fd, out_len);
 }
 
 static bool ctl_send(const char *sock, const char *cmd, char *resp, size_t resp_cap) {
@@ -590,14 +656,6 @@ static bool query_focus(const char *sock, focus_snap_t *out) {
     return out->ok;
 }
 
-static bool query_audit(const char *sock, audit_snap_t *out) {
-    char *buf = ctl_send_dyn(sock, "audit", NULL);
-    if (!buf) { memset(out, 0, sizeof(*out)); return false; }
-    parse_audit_json(buf, out);
-    free(buf);
-    return true;
-}
-
 static bool query_locators(const char *sock, const char *filter, locator_list_t *out) {
     char cmd[96];
     if (filter && filter[0]) snprintf(cmd, sizeof(cmd), "locators %s", filter);
@@ -742,7 +800,7 @@ static void explore_run_phases(const char *sock, const char *sdir, const char *s
     char rstep0[128];
     snprintf(rstep0, sizeof(rstep0), "route %.115s", res->route);
 
-    /* ── Phase 2: Automated Full Keyboard Walk (Tab & Shift+Tab) ────────────── */
+    /* ── Phase 2: Automated Full Keyboard Walk (Tab & Shift+Tab, Pipelined) ── */
     restore_clean_route(sock, init_route, baseline_dark, has_routing);
     locator_list_t inter0;
     (void)query_locators(sock, "interactive", &inter0);
@@ -762,45 +820,119 @@ static void explore_run_phases(const char *sock, const char *sdir, const char *s
     bool cycle_closed = false;
     bool tab_stalled  = false;
 
+    /* Overlap [key Tab, focus, audit] with next step before draining audit so server
+     * stays inside its ctl_fd accept() loop with 0 intermediate Vulkan renders! */
+    int p_tab = -1, p_foc = -1, p_aud = -1;
+    if (max_steps > 0) {
+        p_tab = ctl_open_write(sock, "key Tab");
+        p_foc = ctl_open_write(sock, "focus");
+        p_aud = ctl_open_write(sock, "audit");
+    }
+
     for (int step = 0; step < max_steps; step++) {
-        (void)ctl_send(sock, "key Tab", resp, sizeof(resp));
+        char *b_tab = ctl_read_dyn_close(p_tab, NULL);
+        free(b_tab);
+        char *b_foc = ctl_read_dyn_close(p_foc, NULL);
+        p_tab = -1; p_foc = -1;
+        if (!b_foc) {
+            free(ctl_read_dyn_close(p_aud, NULL));
+            p_aud = -1;
+            break;
+        }
         focus_snap_t cur_f;
-        if (!query_focus(sock, &cur_f)) break;
+        parse_focus_json(b_foc, &cur_f);
+        free(b_foc);
 
         char ctrl[128];
         snprintf(ctrl, sizeof(ctrl), "%.80s (%.24s#%u)",
                  cur_f.label[0] ? cur_f.label : "<none>",
                  cur_f.role[0] ? cur_f.role : "none", cur_f.id);
 
+        bool will_stop = false;
+        bool stall_none = false;
+        bool stall_same = false;
+        bool is_close   = false;
+        bool is_subloop = false;
+
         if (n_enabled > 0) {
             if (cur_f.id == 0u) {
-                char s1[128], msg[256];
-                snprintf(s1, sizeof(s1), "key Tab (step %d)", step + 1);
-                snprintf(msg, sizeof(msg),
-                         "Tab step %d produced no focused node (id=0) despite %d interactive controls",
-                         step + 1, n_enabled);
-                const char *st[] = { rstep0, s1 };
-                record_defect(res, sock, sdir, slug, "2.1.1", "TAB_SILENT_STALL", ctrl, st, 2, msg);
-                tab_stalled = true;
-                break;
+                stall_none = true;
+                will_stop = true;
+            } else {
+                bool kbd_entered = (!prev_f.keyboard_mode && cur_f.keyboard_mode);
+                if (n_enabled > 1 && cur_f.id == prev_f.id && !kbd_entered) {
+                    stall_same = true;
+                    will_stop = true;
+                }
             }
-            bool kbd_entered = (!prev_f.keyboard_mode && cur_f.keyboard_mode);
-            if (n_enabled > 1 && cur_f.id == prev_f.id && !kbd_entered) {
-                char s1[128], msg[256];
-                snprintf(s1, sizeof(s1), "key Tab (step %d)", step + 1);
-                snprintf(msg, sizeof(msg),
-                         "Tab step %d silently stalled on '%s' (id=%u unchanged, keyboard_mode=%s)",
-                         step + 1, cur_f.label, cur_f.id, cur_f.keyboard_mode ? "true" : "false");
-                const char *st[] = { rstep0, s1 };
-                record_defect(res, sock, sdir, slug, "2.1.1", "TAB_SILENT_STALL", ctrl, st, 2, msg);
-                tab_stalled = true;
-                break;
+        }
+        if (!will_stop) {
+            if (vcount > 0 && cur_f.id == visited[0]) {
+                is_close = true;
+                will_stop = true;
+            } else {
+                int seen_at = -1;
+                for (int j = 0; j < vcount; j++) {
+                    if (visited[j] == cur_f.id) { seen_at = j; break; }
+                }
+                if (seen_at > 0 && !cur_f.is_modal) {
+                    is_subloop = true;
+                    will_stop = true;
+                }
             }
         }
 
-        /* Live audit while focused/scrolled (catches FOCUS_OBSCURED, FOCUS_OUT_OF_VIEW, overflow) */
+        /* Pre-queue next step BEFORE reading p_aud so server keeps draining backlog! */
+        int n_tab = -1, n_foc = -1, n_aud = -1;
+        if (!will_stop && step + 1 < max_steps) {
+            n_tab = ctl_open_write(sock, "key Tab");
+            n_foc = ctl_open_write(sock, "focus");
+            n_aud = ctl_open_write(sock, "audit");
+        }
+
+        char *b_aud = ctl_read_dyn_close(p_aud, NULL);
+        p_aud = -1;
         audit_snap_t aud;
-        if (query_audit(sock, &aud) && !aud.ok) {
+        memset(&aud, 0, sizeof(aud));
+        bool got_aud = (b_aud != NULL);
+        if (b_aud) {
+            parse_audit_json(b_aud, &aud);
+            free(b_aud);
+        }
+
+        if (stall_none) {
+            char s1[128], msg[256];
+            snprintf(s1, sizeof(s1), "key Tab (step %d)", step + 1);
+            snprintf(msg, sizeof(msg),
+                     "Tab step %d produced no focused node (id=0) despite %d interactive controls",
+                     step + 1, n_enabled);
+            const char *st[] = { rstep0, s1 };
+            record_defect(res, sock, sdir, slug, "2.1.1", "TAB_SILENT_STALL", ctrl, st, 2, msg);
+            tab_stalled = true;
+            break;
+        }
+        if (stall_same) {
+            char s1[128], msg[256];
+            snprintf(s1, sizeof(s1), "key Tab (step %d)", step + 1);
+            snprintf(msg, sizeof(msg),
+                     "Tab step %d silently stalled on '%s' (id=%u unchanged, keyboard_mode=%s)",
+                     step + 1, cur_f.label, cur_f.id, cur_f.keyboard_mode ? "true" : "false");
+            const char *st[] = { rstep0, s1 };
+            record_defect(res, sock, sdir, slug, "2.1.1", "TAB_SILENT_STALL", ctrl, st, 2, msg);
+            tab_stalled = true;
+            break;
+        }
+
+        /* Live audit while focused/scrolled (catches FOCUS_OBSCURED, FOCUS_OUT_OF_VIEW, overflow) */
+        if (got_aud && !aud.ok) {
+            /* If we pre-queued next Tab and need an exact screenshot, step back once first */
+            if (n_tab >= 0 && sdir && sdir[0]) {
+                free(ctl_read_dyn_close(n_tab, NULL));
+                free(ctl_read_dyn_close(n_foc, NULL));
+                free(ctl_read_dyn_close(n_aud, NULL));
+                n_tab = n_foc = n_aud = -1;
+                (void)ctl_send(sock, "key Shift+Tab", resp, sizeof(resp));
+            }
             char s1[128], msg[256];
             snprintf(s1, sizeof(s1), "key Tab (x%d -> %.80s)", step + 1, cur_f.label);
             snprintf(msg, sizeof(msg), "Audit failed on focused '%.48s': %.32s (%.120s)",
@@ -809,9 +941,14 @@ static void explore_run_phases(const char *sock, const char *sdir, const char *s
             record_defect(res, sock, sdir, slug, audit_code_to_wcag_sc(aud.first_code),
                           aud.first_code[0] ? aud.first_code : "LIVE_STATE_AUDIT",
                           ctrl, st, 2, msg);
+            if (!will_stop && step + 1 < max_steps && n_tab < 0) {
+                n_tab = ctl_open_write(sock, "key Tab");
+                n_foc = ctl_open_write(sock, "focus");
+                n_aud = ctl_open_write(sock, "audit");
+            }
         }
 
-        if (vcount > 0 && cur_f.id == visited[0]) {
+        if (is_close) {
             cycle_closed = true;
             if (vcount <= 2 && n_enabled >= 4 && !cur_f.is_modal) {
                 char s1[128], msg[256];
@@ -824,12 +961,7 @@ static void explore_run_phases(const char *sock, const char *sdir, const char *s
             }
             break;
         }
-
-        int seen_at = -1;
-        for (int j = 0; j < vcount; j++) {
-            if (visited[j] == cur_f.id) { seen_at = j; break; }
-        }
-        if (seen_at > 0 && !cur_f.is_modal) {
+        if (is_subloop) {
             char s1[128], msg[256];
             snprintf(s1, sizeof(s1), "key Tab (x%d)", step + 1);
             snprintf(msg, sizeof(msg),
@@ -843,7 +975,11 @@ static void explore_run_phases(const char *sock, const char *sdir, const char *s
 
         if (vcount < 512) visited[vcount++] = cur_f.id;
         prev_f = cur_f;
+        p_tab = n_tab; p_foc = n_foc; p_aud = n_aud;
     }
+    if (p_tab >= 0) free(ctl_read_dyn_close(p_tab, NULL));
+    if (p_foc >= 0) free(ctl_read_dyn_close(p_foc, NULL));
+    if (p_aud >= 0) free(ctl_read_dyn_close(p_aud, NULL));
 
     if (n_enabled > 1 && !cycle_closed && !tab_stalled) {
         char s1[128], msg[256];
@@ -856,25 +992,42 @@ static void explore_run_phases(const char *sock, const char *sdir, const char *s
     }
     res->tab_visited = vcount;
 
-    /* Reverse Shift+Tab check */
+    /* Reverse Shift+Tab check (pipelined sliding window of 3 pairs) */
     if (vcount >= 2 && !tab_stalled) {
         focus_snap_t rp;
         (void)query_focus(sock, &rp);
         int rev_n = vcount < 8 ? vcount : 8;
-        for (int r = 0; r < rev_n; r++) {
-            (void)ctl_send(sock, "key Shift+Tab", resp, sizeof(resp));
+        int st_fds[16];
+        int sent_r = 0, recvd_r = 0;
+        bool rev_failed = false;
+        while (recvd_r < rev_n) {
+            while (!rev_failed && sent_r < rev_n && (sent_r - recvd_r) < 3) {
+                st_fds[sent_r * 2 + 0] = ctl_open_write(sock, "key Shift+Tab");
+                st_fds[sent_r * 2 + 1] = ctl_open_write(sock, "focus");
+                sent_r++;
+            }
+            if (recvd_r >= sent_r) break;
+            free(ctl_read_dyn_close(st_fds[recvd_r * 2 + 0], NULL));
+            char *bf = ctl_read_dyn_close(st_fds[recvd_r * 2 + 1], NULL);
+            if (!bf) { recvd_r++; break; }
             focus_snap_t rc;
-            if (!query_focus(sock, &rc)) break;
-            if (rc.id == 0u || rc.id == rp.id) {
+            parse_focus_json(bf, &rc);
+            free(bf);
+            if (!rev_failed && (rc.id == 0u || rc.id == rp.id)) {
                 char ctrl[128], s1[128], msg[256];
                 snprintf(ctrl, sizeof(ctrl), "%.80s (%.24s#%u)", rc.label, rc.role, rc.id);
-                snprintf(s1, sizeof(s1), "key Shift+Tab (step %d)", r + 1);
+                snprintf(s1, sizeof(s1), "key Shift+Tab (step %d)", recvd_r + 1);
                 snprintf(msg, sizeof(msg), "Shift+Tab stalled on '%s' (id=%u)", rc.label, rc.id);
                 const char *st[] = { rstep0, s1 };
                 record_defect(res, sock, sdir, slug, "2.4.3", "SHIFT_TAB_STALL", ctrl, st, 2, msg);
-                break;
+                rev_failed = true;
             }
             rp = rc;
+            recvd_r++;
+        }
+        for (int i = recvd_r; i < sent_r; i++) {
+            free(ctl_read_dyn_close(st_fds[i * 2 + 0], NULL));
+            free(ctl_read_dyn_close(st_fds[i * 2 + 1], NULL));
         }
     }
 
@@ -986,15 +1139,19 @@ static void explore_run_phases(const char *sock, const char *sdir, const char *s
                 if (hits_inter) continue;
 
                 tested_ids[checked_sel++] = t->id;
-                (void)ctl_send(sock, "clipboard-set \"\"", resp, sizeof(resp));
                 char dcmd[96];
                 snprintf(dcmd, sizeof(dcmd), "dblclick %.1f %.1f", (double)cx, (double)cy);
-                (void)ctl_send(sock, dcmd, resp, sizeof(resp));
-                (void)ctl_send(sock, "key Ctrl+C", resp, sizeof(resp));
-                char clip_resp[1024] = "";
+                int f_cs = ctl_open_write(sock, "clipboard-set \"\"");
+                int f_dc = ctl_open_write(sock, dcmd);
+                int f_cc = ctl_open_write(sock, "key Ctrl+C");
+                int f_cb = ctl_open_write(sock, "clipboard");
+                free(ctl_read_dyn_close(f_cs, NULL));
+                free(ctl_read_dyn_close(f_dc, NULL));
+                free(ctl_read_dyn_close(f_cc, NULL));
+                char *clip_dyn = ctl_read_dyn_close(f_cb, NULL);
                 char copied[512] = "";
-                if (!ctl_send(sock, "clipboard", clip_resp, sizeof(clip_resp)) ||
-                    !extract_json_str(clip_resp, "text", copied, sizeof(copied)) ||
+                if (!clip_dyn ||
+                    !extract_json_str(clip_dyn, "text", copied, sizeof(copied)) ||
                     copied[0] == '\0') {
                     char ctrl[128], s1[128], msg[256];
                     snprintf(ctrl, sizeof(ctrl), "%.80s (%.24s#%u)", src_txt, t->role, t->id);
@@ -1006,6 +1163,7 @@ static void explore_run_phases(const char *sock, const char *sdir, const char *s
                     record_defect(res, sock, sdir, slug, "1.4.4", "TEXT_SELECT_BROKEN",
                                   ctrl, st, 4, msg);
                 }
+                free(clip_dyn);
             }
         }
     }
@@ -1016,22 +1174,34 @@ static void explore_run_phases(const char *sock, const char *sdir, const char *s
     locator_list_t targets;
     (void)query_locators(sock, "interactive", &targets);
 
+    locator_list_t cached_locs;
+    memset(&cached_locs, 0, sizeof(cached_locs));
+    bool have_cached_locs = false;
+    bool need_restore = false;
+
     for (int k = 0; k < targets.count; k++) {
         const locator_t *L = &targets.items[k];
         if (control_should_skip(L)) continue;
 
-        restore_clean_route(sock, init_route, baseline_dark, has_routing);
+        if (need_restore) {
+            restore_clean_route(sock, init_route, baseline_dark, has_routing);
+            have_cached_locs = false;
+            need_restore = false;
+        }
 
         locator_list_t before_locs;
-        (void)query_locators(sock, "interactive", &before_locs);
+        if (have_cached_locs) {
+            before_locs = cached_locs;
+            memset(&cached_locs, 0, sizeof(cached_locs));
+            have_cached_locs = false;
+        } else {
+            (void)query_locators(sock, "interactive", &before_locs);
+        }
         uint32_t live_id = locator_find_matching_id(&before_locs, L);
         if (live_id == 0u) {
             locator_list_free(&before_locs);
             continue;
         }
-
-        char before_r[256] = "";
-        (void)query_route(sock, before_r, sizeof(before_r));
 
         char ctrl_name[128];
         snprintf(ctrl_name, sizeof(ctrl_name), "%.80s (%.24s#%u)",
@@ -1041,32 +1211,60 @@ static void explore_run_phases(const char *sock, const char *sdir, const char *s
 
         char ccmd[96];
         snprintf(ccmd, sizeof(ccmd), "click-id %u", live_id);
-        if (!ctl_send(sock, ccmd, resp, sizeof(resp)) || !strstr(resp, "\"ok\":true")) {
+
+        /* Pipeline [click-id, audit, route, focus, locators interactive] in 1 burst! */
+        int f_clk = ctl_open_write(sock, ccmd);
+        int f_aud = ctl_open_write(sock, "audit");
+        int f_rte = ctl_open_write(sock, "route");
+        int f_foc = ctl_open_write(sock, "focus");
+        int f_loc = ctl_open_write(sock, "locators interactive");
+
+        char *b_clk = ctl_read_dyn_close(f_clk, NULL);
+        char *b_aud = ctl_read_dyn_close(f_aud, NULL);
+        char *b_rte = ctl_read_dyn_close(f_rte, NULL);
+        char *b_foc = ctl_read_dyn_close(f_foc, NULL);
+        char *b_loc = ctl_read_dyn_close(f_loc, NULL);
+
+        bool clk_ok = (b_clk != NULL && strstr(b_clk, "\"ok\":true") != NULL);
+        free(b_clk);
+        if (!clk_ok) {
+            free(b_aud); free(b_rte); free(b_foc); free(b_loc);
             locator_list_free(&before_locs);
+            need_restore = true;
             continue;
         }
         res->controls_tested++;
 
         /* Live-state audit right after clicking control */
-        audit_snap_t aud_live;
-        if (query_audit(sock, &aud_live) && !aud_live.ok) {
-            char msg[256];
-            snprintf(msg, sizeof(msg), "Live-state audit failed after clicking '%.48s': %.32s (%.110s)",
-                     L->label, aud_live.first_code, aud_live.first_detail);
-            const char *st[] = { rstep0, click_step, "audit" };
-            record_defect(res, sock, sdir, slug, audit_code_to_wcag_sc(aud_live.first_code),
-                          aud_live.first_code[0] ? aud_live.first_code : "LIVE_STATE_AUDIT",
-                          ctrl_name, st, 3, msg);
+        if (b_aud) {
+            audit_snap_t aud_live;
+            parse_audit_json(b_aud, &aud_live);
+            if (!aud_live.ok) {
+                char msg[256];
+                snprintf(msg, sizeof(msg), "Live-state audit failed after clicking '%.48s': %.32s (%.110s)",
+                         L->label, aud_live.first_code, aud_live.first_detail);
+                const char *st[] = { rstep0, click_step, "audit" };
+                record_defect(res, sock, sdir, slug, audit_code_to_wcag_sc(aud_live.first_code),
+                              aud_live.first_code[0] ? aud_live.first_code : "LIVE_STATE_AUDIT",
+                              ctrl_name, st, 3, msg);
+            }
+            free(b_aud);
         }
 
         char after_r[256] = "";
-        (void)query_route(sock, after_r, sizeof(after_r));
-        bool same_route = (strcmp(before_r, after_r) == 0);
+        if (b_rte) {
+            (void)extract_json_str(b_rte, "route", after_r, sizeof(after_r));
+            free(b_rte);
+        }
+        bool same_route = (!has_routing || strcmp(init_route, after_r) == 0);
 
         focus_snap_t f0;
-        (void)query_focus(sock, &f0);
+        memset(&f0, 0, sizeof(f0));
+        if (b_foc) { parse_focus_json(b_foc, &f0); free(b_foc); }
+
         locator_list_t after_locs;
-        (void)query_locators(sock, "interactive", &after_locs);
+        memset(&after_locs, 0, sizeof(after_locs));
+        if (b_loc) { parse_locators_json(b_loc, &after_locs); free(b_loc); }
 
         /* Collect newly-appeared interactive controls */
         uint32_t new_ids[256];
@@ -1093,17 +1291,23 @@ static void explore_run_phases(const char *sock, const char *sdir, const char *s
             res->overlays_tested++;
             bool is_true_modal = f0.is_modal;
 
-            /* 1. Immediate Mouse-Open -> Tab Handoff Check (catches silent freezes!) */
+            /* 1. Immediate Mouse-Open -> Tab Handoff Check (lazy frame-hash only if !keyboard_mode) */
             char h0[64] = "", h1[64] = "";
-            (void)query_frame_hash(sock, h0, sizeof(h0));
-            (void)ctl_send(sock, "key Tab", resp, sizeof(resp));
+            if (!f0.keyboard_mode) (void)query_frame_hash(sock, h0, sizeof(h0));
+            int ft1 = ctl_open_write(sock, "key Tab");
+            int ff1 = ctl_open_write(sock, "focus");
+            free(ctl_read_dyn_close(ft1, NULL));
+            char *bf1 = ctl_read_dyn_close(ff1, NULL);
             focus_snap_t f1;
-            (void)query_focus(sock, &f1);
-            (void)query_frame_hash(sock, h1, sizeof(h1));
+            memset(&f1, 0, sizeof(f1));
+            if (bf1) { parse_focus_json(bf1, &f1); free(bf1); }
 
             bool moved = (f1.id != 0u && f1.id != f0.id);
-            bool visible_kbd_entry = (!f0.keyboard_mode && f1.keyboard_mode &&
-                                      h0[0] && h1[0] && strcmp(h0, h1) != 0);
+            bool visible_kbd_entry = false;
+            if (!moved && !f0.keyboard_mode && f1.keyboard_mode) {
+                (void)query_frame_hash(sock, h1, sizeof(h1));
+                visible_kbd_entry = (h0[0] && h1[0] && strcmp(h0, h1) != 0);
+            }
             if (!moved && !visible_kbd_entry) {
                 char msg[256];
                 snprintf(msg, sizeof(msg),
@@ -1118,14 +1322,13 @@ static void explore_run_phases(const char *sock, const char *sdir, const char *s
                               ctrl_name, st, 3, msg);
             }
 
-            /* 2. Repeated Tab cycling inside overlay (modal trap vs non-modal trap) */
+            /* 2. Repeated Tab cycling inside overlay (pipelined + zero wasted frame-hashes!) */
             int max_ov_tabs = (new_count > 0 ? new_count : 4) + 3;
             if (max_ov_tabs > 24) max_ov_tabs = 24;
             focus_snap_t fp = f1;
-            char hp[64];
-            snprintf(hp, sizeof(hp), "%s", h1);
             bool escaped_to_bg = false;
             bool ov_stalled    = false;
+            bool visual_nav_ok = false;
 
             /* Check if initial Tab already exited a non-modal overlay (e.g. Select) */
             if (f1.focus_trap_root == 0u && locator_list_has_id(&before_locs, f1.id)) {
@@ -1137,47 +1340,78 @@ static void explore_run_phases(const char *sock, const char *sdir, const char *s
             }
 
             for (int t = 0; t < max_ov_tabs; t++) {
-                /* Check if overlay is still open */
-                locator_list_t cur_locs;
-                (void)query_locators(sock, "interactive", &cur_locs);
-                bool any_new_alive = false;
-                for (int ni = 0; ni < new_count; ni++) {
-                    if (locator_list_has_id(&cur_locs, new_ids[ni])) { any_new_alive = true; break; }
+                /* Check if overlay is still open (only need locators query if focus_trap_root == 0) */
+                if (fp.focus_trap_root == 0u) {
+                    locator_list_t cur_locs;
+                    (void)query_locators(sock, "interactive", &cur_locs);
+                    bool any_new_alive = false;
+                    for (int ni = 0; ni < new_count; ni++) {
+                        if (locator_list_has_id(&cur_locs, new_ids[ni])) { any_new_alive = true; break; }
+                    }
+                    locator_list_free(&cur_locs);
+                    if (!any_new_alive) break;
                 }
-                locator_list_free(&cur_locs);
-                if (fp.focus_trap_root == 0u && !any_new_alive) break;
 
-                (void)ctl_send(sock, "key Tab", resp, sizeof(resp));
+                int f_ot = ctl_open_write(sock, "key Tab");
+                int f_of = ctl_open_write(sock, "focus");
+                int f_oa = ctl_open_write(sock, "audit");
+                free(ctl_read_dyn_close(f_ot, NULL));
+                char *b_of = ctl_read_dyn_close(f_of, NULL);
+                char *b_oa = ctl_read_dyn_close(f_oa, NULL);
+
                 focus_snap_t fc;
-                char hc[64] = "";
-                (void)query_focus(sock, &fc);
-                (void)query_frame_hash(sock, hc, sizeof(hc));
+                memset(&fc, 0, sizeof(fc));
+                if (b_of) { parse_focus_json(b_of, &fc); free(b_of); }
 
-                /* Audit live overlay focus state */
-                audit_snap_t aud_ov;
-                if (query_audit(sock, &aud_ov) && !aud_ov.ok) {
-                    char tstep[64], msg[256];
-                    snprintf(tstep, sizeof(tstep), "key Tab (x%d)", t + 2);
-                    snprintf(msg, sizeof(msg),
-                             "Audit failed while Tabbing inside overlay '%.36s' on '%.32s': %.32s (%.96s)",
-                             L->label, fc.label, aud_ov.first_code, aud_ov.first_detail);
-                    const char *st[] = { rstep0, click_step, tstep, "audit" };
-                    record_defect(res, sock, sdir, slug, audit_code_to_wcag_sc(aud_ov.first_code),
-                                  aud_ov.first_code[0] ? aud_ov.first_code : "LIVE_STATE_AUDIT",
-                                  ctrl_name, st, 4, msg);
+                if (b_oa) {
+                    audit_snap_t aud_ov;
+                    parse_audit_json(b_oa, &aud_ov);
+                    free(b_oa);
+                    if (!aud_ov.ok) {
+                        char tstep[64], msg[256];
+                        snprintf(tstep, sizeof(tstep), "key Tab (x%d)", t + 2);
+                        snprintf(msg, sizeof(msg),
+                                 "Audit failed while Tabbing inside overlay '%.36s' on '%.32s': %.32s (%.96s)",
+                                 L->label, fc.label, aud_ov.first_code, aud_ov.first_detail);
+                        const char *st[] = { rstep0, click_step, tstep, "audit" };
+                        record_defect(res, sock, sdir, slug, audit_code_to_wcag_sc(aud_ov.first_code),
+                                      aud_ov.first_code[0] ? aud_ov.first_code : "LIVE_STATE_AUDIT",
+                                      ctrl_name, st, 4, msg);
+                    }
                 }
 
-                if (new_count > 1 && (fc.id == 0u || (fc.id == fp.id && strcmp(hc, hp) == 0))) {
-                    char tstep[64], msg[256];
-                    snprintf(tstep, sizeof(tstep), "key Tab (x%d)", t + 2);
-                    snprintf(msg, sizeof(msg),
-                             "Overlay opened by '%.48s' stalled on repeated Tab at '%.40s' (id=%u)",
-                             L->label, fc.label, fc.id);
-                    const char *st[] = { rstep0, click_step, tstep };
-                    record_defect(res, sock, sdir, slug, "2.1.2", "OVERLAY_TAB_STALL",
-                                  ctrl_name, st, 3, msg);
-                    ov_stalled = true;
-                    break;
+                bool kbd_flip = (!fp.keyboard_mode && fc.keyboard_mode);
+                if (new_count > 1 && (fc.id == 0u || (fc.id == fp.id && !kbd_flip))) {
+                    bool visual_moved = visual_nav_ok && (fc.id != 0u && fc.id == fp.id);
+                    if (!visual_moved && fc.id != 0u && fc.id == fp.id) {
+                        /* Some overlays (Command Palette, Context Menu) keep focus on a single
+                         * host node while moving active item highlight visually on Tab! */
+                        char hb[64] = "", ha[64] = "";
+                        int fh1 = ctl_open_write(sock, "frame-hash");
+                        int fkt = ctl_open_write(sock, "key Tab");
+                        int fh2 = ctl_open_write(sock, "frame-hash");
+                        char *bh1 = ctl_read_dyn_close(fh1, NULL);
+                        free(ctl_read_dyn_close(fkt, NULL));
+                        char *bh2 = ctl_read_dyn_close(fh2, NULL);
+                        if (bh1) { (void)extract_json_str(bh1, "hash", hb, sizeof(hb)); free(bh1); }
+                        if (bh2) { (void)extract_json_str(bh2, "hash", ha, sizeof(ha)); free(bh2); }
+                        if (hb[0] && ha[0] && strcmp(hb, ha) != 0) {
+                            visual_moved = true;
+                            visual_nav_ok = true;
+                        }
+                    }
+                    if (!visual_moved) {
+                        char tstep[64], msg[256];
+                        snprintf(tstep, sizeof(tstep), "key Tab (x%d)", t + 2);
+                        snprintf(msg, sizeof(msg),
+                                 "Overlay opened by '%.48s' stalled on repeated Tab at '%.40s' (id=%u)",
+                                 L->label, fc.label, fc.id);
+                        const char *st[] = { rstep0, click_step, tstep };
+                        record_defect(res, sock, sdir, slug, "2.1.2", "OVERLAY_TAB_STALL",
+                                      ctrl_name, st, 3, msg);
+                        ov_stalled = true;
+                        break;
+                    }
                 }
 
                 bool in_new = false;
@@ -1200,17 +1434,18 @@ static void explore_run_phases(const char *sock, const char *sdir, const char *s
                     }
                 }
                 fp = fc;
-                snprintf(hp, sizeof(hp), "%s", hc);
             }
 
             /* Check if non-modal overlay permanently trapped Tab */
-            locator_list_t post_tab_locs;
-            (void)query_locators(sock, "interactive", &post_tab_locs);
             bool still_open_post_tab = (fp.focus_trap_root != 0u);
-            for (int ni = 0; ni < new_count && !still_open_post_tab; ni++) {
-                if (locator_list_has_id(&post_tab_locs, new_ids[ni])) still_open_post_tab = true;
+            if (!still_open_post_tab) {
+                locator_list_t post_tab_locs;
+                (void)query_locators(sock, "interactive", &post_tab_locs);
+                for (int ni = 0; ni < new_count && !still_open_post_tab; ni++) {
+                    if (locator_list_has_id(&post_tab_locs, new_ids[ni])) still_open_post_tab = true;
+                }
+                locator_list_free(&post_tab_locs);
             }
-            locator_list_free(&post_tab_locs);
 
             if (!is_true_modal && still_open_post_tab && !escaped_to_bg && !ov_stalled) {
                 char tstep[64], msg[256];
@@ -1225,32 +1460,57 @@ static void explore_run_phases(const char *sock, const char *sdir, const char *s
 
             /* 3. Shift+Tab reverse navigation inside overlay (if still open) */
             if (still_open_post_tab && !ov_stalled) {
-                focus_snap_t sb;
-                char shb[64] = "", sha[64] = "";
-                (void)query_focus(sock, &sb);
-                (void)query_frame_hash(sock, shb, sizeof(shb));
-                (void)ctl_send(sock, "key Shift+Tab", resp, sizeof(resp));
+                focus_snap_t sb = fp;
+                int f_st = ctl_open_write(sock, "key Shift+Tab");
+                int f_sf = ctl_open_write(sock, "focus");
+                free(ctl_read_dyn_close(f_st, NULL));
+                char *b_sf = ctl_read_dyn_close(f_sf, NULL);
                 focus_snap_t sa;
-                (void)query_focus(sock, &sa);
-                (void)query_frame_hash(sock, sha, sizeof(sha));
-                if (new_count > 1 && (sa.id == 0u || (sa.id == sb.id && strcmp(shb, sha) == 0))) {
-                    char msg[256];
-                    snprintf(msg, sizeof(msg),
-                             "Shift+Tab stalled inside overlay opened by '%.48s' on '%.40s'",
-                             L->label, sa.label);
-                    const char *st[] = { rstep0, click_step, "key Shift+Tab" };
-                    record_defect(res, sock, sdir, slug, "2.4.3", "OVERLAY_SHIFT_TAB_STALL",
-                                  ctrl_name, st, 3, msg);
+                memset(&sa, 0, sizeof(sa));
+                if (b_sf) { parse_focus_json(b_sf, &sa); free(b_sf); }
+                bool kbd_flip = (!sb.keyboard_mode && sa.keyboard_mode);
+                if (new_count > 1 && (sa.id == 0u || (sa.id == sb.id && !kbd_flip))) {
+                    bool visual_moved = false;
+                    if (sa.id != 0u && sa.id == sb.id) {
+                        char hb[64] = "", ha[64] = "";
+                        int fh1 = ctl_open_write(sock, "frame-hash");
+                        int fkt = ctl_open_write(sock, "key Shift+Tab");
+                        int fh2 = ctl_open_write(sock, "frame-hash");
+                        char *bh1 = ctl_read_dyn_close(fh1, NULL);
+                        free(ctl_read_dyn_close(fkt, NULL));
+                        char *bh2 = ctl_read_dyn_close(fh2, NULL);
+                        if (bh1) { (void)extract_json_str(bh1, "hash", hb, sizeof(hb)); free(bh1); }
+                        if (bh2) { (void)extract_json_str(bh2, "hash", ha, sizeof(ha)); free(bh2); }
+                        if (hb[0] && ha[0] && strcmp(hb, ha) != 0) visual_moved = true;
+                    }
+                    if (!visual_moved) {
+                        char msg[256];
+                        snprintf(msg, sizeof(msg),
+                                 "Shift+Tab stalled inside overlay opened by '%.48s' on '%.40s'",
+                                 L->label, sa.label);
+                        const char *st[] = { rstep0, click_step, "key Shift+Tab" };
+                        record_defect(res, sock, sdir, slug, "2.4.3", "OVERLAY_SHIFT_TAB_STALL",
+                                      ctrl_name, st, 3, msg);
+                    }
                 }
             }
 
             /* 4. Escape dismissal & focus restoration */
             if (still_open_post_tab) {
-                (void)ctl_send(sock, "key Escape", resp, sizeof(resp));
+                int f_es = ctl_open_write(sock, "key Escape");
+                int f_ef = ctl_open_write(sock, "focus");
+                int f_el = ctl_open_write(sock, "locators interactive");
+                free(ctl_read_dyn_close(f_es, NULL));
+                char *b_ef = ctl_read_dyn_close(f_ef, NULL);
+                char *b_el = ctl_read_dyn_close(f_el, NULL);
+
                 focus_snap_t f_esc;
-                (void)query_focus(sock, &f_esc);
+                memset(&f_esc, 0, sizeof(f_esc));
+                if (b_ef) { parse_focus_json(b_ef, &f_esc); free(b_ef); }
                 locator_list_t esc_locs;
-                (void)query_locators(sock, "interactive", &esc_locs);
+                memset(&esc_locs, 0, sizeof(esc_locs));
+                if (b_el) { parse_locators_json(b_el, &esc_locs); free(b_el); }
+
                 bool still_open_esc = (f_esc.focus_trap_root != 0u);
                 for (int ni = 0; ni < new_count && !still_open_esc; ni++) {
                     if (locator_list_has_id(&esc_locs, new_ids[ni])) still_open_esc = true;
@@ -1275,109 +1535,261 @@ static void explore_run_phases(const char *sock, const char *sdir, const char *s
                                   ctrl_name, st, 3, msg);
                 }
             }
+            need_restore = true;
+            locator_list_free(&after_locs);
+        } else {
+            bool theme_btn = str_icontains(L->label, "theme") ||
+                             str_icontains(L->label, "dark") ||
+                             str_icontains(L->label, "light") ||
+                             str_icontains(L->label, "preset");
+            if (!same_route || theme_btn || f0.focus_trap_root != 0u) {
+                need_restore = true;
+                locator_list_free(&after_locs);
+            } else {
+                /* Reuse after_locs directly as next control's before_locs (saves a roundtrip!) */
+                cached_locs = after_locs;
+                have_cached_locs = true;
+            }
         }
 
-        locator_list_free(&after_locs);
         locator_list_free(&before_locs);
     }
 
+    if (have_cached_locs) locator_list_free(&cached_locs);
     locator_list_free(&targets);
     locator_list_free(&inter0);
 }
 
-/* ==================== Single-Route Audit / Explore Runner ==================== */
+/* ==================== Warm Headless App Pool & Single-Route Runner ==================== */
 
-static void audit_one_route(const char *bin_path, const char *size_str,
-                            const char *font_str, const char *route,
-                            const char *screenshots_dir, bool explore_mode,
-                            bool reduced_motion, int idx, route_result_t *res) {
-    memset(res, 0, sizeof(*res));
-    res->explore_mode = explore_mode;
-    snprintf(res->route, sizeof(res->route), "%.127s", (route && route[0]) ? route : "/");
+typedef struct {
+    const char *bin_path;
+    const char *size_str;
+    const char *font_str;
+    bool        explore_mode;
+    bool        reduced_motion;
+    const char *extra_args[MAX_EXTRA_ARGS];
+    int         extra_argc;
+} audit_cfg_t;
 
-    char sock[256];
-    snprintf(sock, sizeof(sock), "/tmp/iui_%s_%d_%d.sock",
-             explore_mode ? "explore" : "audit", (int)getpid(), idx);
-    unlink(sock);
+typedef struct {
+    pid_t pid;
+    char  sock[256];
+    bool  alive;
+    bool  routing_supported;
+    int   worker_id;
+    char  init_font[16];
+} warm_app_t;
+
+static void warm_app_stop(warm_app_t *app) {
+    ctl_hold_end();
+    if (app->alive && app->pid > 0) {
+        char resp[256];
+        (void)ctl_send(app->sock, "quit", resp, sizeof(resp));
+        bool reaped = false;
+        for (int w = 0; w < 100; w++) {
+            int st = 0;
+            if (waitpid(app->pid, &st, WNOHANG) == app->pid) {
+                reaped = true;
+                break;
+            }
+            sleep_ms(2);
+        }
+        if (!reaped) {
+            kill(app->pid, SIGKILL);
+            (void)waitpid(app->pid, NULL, 0);
+        }
+    }
+    if (app->sock[0]) unlink(app->sock);
+    app->pid   = -1;
+    app->alive = false;
+}
+
+static bool warm_app_boot(warm_app_t *app, const audit_cfg_t *cfg, const char *init_route) {
+    warm_app_stop(app);
+    snprintf(app->sock, sizeof(app->sock), "/tmp/iui_%s_%d_%d.sock",
+             cfg->explore_mode ? "explore" : "audit", (int)getpid(), app->worker_id);
+    unlink(app->sock);
 
     pid_t pid = fork();
-    if (pid < 0) {
-        snprintf(res->error, sizeof(res->error), "fork failed: %s", strerror(errno));
-        return;
-    }
+    if (pid < 0) return false;
     if (pid == 0) {
         (void)prctl(PR_SET_PDEATHSIG, SIGKILL);
-        FILE *devnull = fopen("/dev/null", "wb");
-        if (devnull) {
-            (void)dup2(fileno(devnull), STDOUT_FILENO);
-            (void)dup2(fileno(devnull), STDERR_FILENO);
-            fclose(devnull);
+        int devnull = open("/dev/null", O_WRONLY);
+        if (devnull >= 0) {
+            (void)dup2(devnull, STDOUT_FILENO);
+            (void)dup2(devnull, STDERR_FILENO);
+            close(devnull);
         }
-        char *argv[28];
+        char *argv[48];
         int argc = 0;
-        argv[argc++] = (char *)bin_path;
+        argv[argc++] = (char *)cfg->bin_path;
         argv[argc++] = "--headless";
         argv[argc++] = "--size";
-        argv[argc++] = (char *)size_str;
+        argv[argc++] = (char *)cfg->size_str;
         argv[argc++] = "--ctl-sock";
-        argv[argc++] = sock;
-        if (font_str && font_str[0]) {
+        argv[argc++] = app->sock;
+        if (cfg->font_str && cfg->font_str[0]) {
             argv[argc++] = "--font-size";
-            argv[argc++] = (char *)font_str;
+            argv[argc++] = (char *)cfg->font_str;
         }
-        if (route && route[0]) {
+        if (init_route && init_route[0]) {
             argv[argc++] = "--route";
-            argv[argc++] = (char *)route;
+            argv[argc++] = (char *)init_route;
         }
-        if (reduced_motion) {
+        if (cfg->reduced_motion) {
             argv[argc++] = "--reduced-motion";
+        }
+        for (int e = 0; e < cfg->extra_argc && argc < 46; e++) {
+            argv[argc++] = (char *)cfg->extra_args[e];
         }
         argv[argc] = NULL;
         execvp(argv[0], argv);
         _exit(127);
     }
 
-    char resp[16384];
+    app->pid = pid;
+    char resp[512];
     bool ready = false;
-    for (int attempt = 0; attempt < 250; attempt++) {
-        if (ctl_send(sock, "ping", resp, sizeof(resp)) && strstr(resp, "\"ok\":true")) {
+    for (int attempt = 0; attempt < 750; attempt++) {
+        if (ctl_send(app->sock, "ping", resp, sizeof(resp)) && strstr(resp, "\"ok\":true")) {
             ready = true;
             break;
         }
         int st = 0;
-        if (waitpid(pid, &st, WNOHANG) == pid) break;
-        sleep_ms(20);
+        if (waitpid(pid, &st, WNOHANG) == pid) {
+            app->pid = -1;
+            unlink(app->sock);
+            return false;
+        }
+        sleep_ms(attempt < 250 ? 2 : 10);
     }
 
     if (!ready) {
-        snprintf(res->error, sizeof(res->error), "app did not respond on --ctl-sock");
         kill(pid, SIGKILL);
         (void)waitpid(pid, NULL, 0);
-        unlink(sock);
+        app->pid = -1;
+        unlink(app->sock);
+        return false;
+    }
+
+    app->alive = true;
+    app->routing_supported = false;
+    snprintf(app->init_font, sizeof(app->init_font), "%s",
+             (cfg->font_str && cfg->font_str[0]) ? cfg->font_str : "15");
+    if (!cfg->font_str || !cfg->font_str[0]) {
+        char sresp[2048];
+        if (ctl_send(app->sock, "state", sresp, sizeof(sresp))) {
+            const char *fp = strstr(sresp, "\"font_px\":");
+            if (fp) {
+                float fpx = (float)atof(fp + 10);
+                if (fpx >= 10.0f && fpx <= 28.0f) {
+                    snprintf(app->init_font, sizeof(app->init_font), "%.1f", (double)fpx);
+                }
+            }
+        }
+    }
+    return true;
+}
+
+static bool warm_app_prepare_route(warm_app_t *app, const audit_cfg_t *cfg, const char *route) {
+    if (!app->alive) {
+        return warm_app_boot(app, cfg, route);
+    }
+
+    /* Reset warm headless worker cleanly for the next route!
+     * Dismiss any overlays, reset zoom/preset/font/size, switch route, and
+     * advance simulated timers by 6s (6 steps, ~1ms) to expire any prior toasts/springs. */
+    int vw = 1280, vh = 760;
+    (void)sscanf(cfg->size_str, "%dx%d", &vw, &vh);
+    char rcmd[320], scmd[64], fcmd[64];
+    snprintf(scmd, sizeof(scmd), "resize %d %d", vw, vh);
+    snprintf(fcmd, sizeof(fcmd), "font %s", app->init_font[0] ? app->init_font : "15");
+    const char *target_r = (route && route[0]) ? route : "/";
+    snprintf(rcmd, sizeof(rcmd), "route \"%s\"", target_r);
+
+    /* Burst 1 (6 cmds <= listen(8) backlog): dismiss overlays + reset zoom/preset/font */
+    int f_e1 = ctl_open_write(app->sock, "key Escape");
+    int f_e2 = ctl_open_write(app->sock, "key Escape");
+    int f_e3 = ctl_open_write(app->sock, "key Escape");
+    int f_z0 = ctl_open_write(app->sock, "key Ctrl+0");
+    int f_th = ctl_open_write(app->sock, "theme preset 0");
+    int f_fn = ctl_open_write(app->sock, fcmd);
+
+    free(ctl_read_dyn_close(f_e1, NULL));
+    free(ctl_read_dyn_close(f_e2, NULL));
+    free(ctl_read_dyn_close(f_e3, NULL));
+    free(ctl_read_dyn_close(f_z0, NULL));
+    char *b_th = ctl_read_dyn_close(f_th, NULL);
+    char *b_fn = ctl_read_dyn_close(f_fn, NULL);
+
+    /* Burst 2 (5 cmds): resize + route + expire toasts/springs + reset scroll & hover */
+    int f_sz = ctl_open_write(app->sock, scmd);
+    int f_rt = ctl_open_write(app->sock, rcmd);
+    int f_wt = ctl_open_write(app->sock, "wait 6000 1000");
+    int f_st = ctl_open_write(app->sock, "scroll-top");
+    int f_hv = ctl_open_write(app->sock, "hover 0 0");
+
+    char *b_sz = ctl_read_dyn_close(f_sz, NULL);
+    char *b_rt = ctl_read_dyn_close(f_rt, NULL);
+    free(ctl_read_dyn_close(f_wt, NULL));
+    free(ctl_read_dyn_close(f_st, NULL));
+    free(ctl_read_dyn_close(f_hv, NULL));
+
+    bool ok = (b_th != NULL && b_fn != NULL && b_sz != NULL &&
+               b_rt != NULL && strstr(b_rt, "\"ok\":true") != NULL);
+    free(b_th); free(b_fn); free(b_sz); free(b_rt);
+
+    if (!ok) {
+        /* Target binary doesn't support dynamic `route` or child exited: fresh boot */
+        return warm_app_boot(app, cfg, route);
+    }
+    return true;
+}
+
+static void audit_route_on_warm(warm_app_t *app, const audit_cfg_t *cfg,
+                                const char *route, const char *screenshots_dir,
+                                int idx, route_result_t *res) {
+    memset(res, 0, sizeof(*res));
+    res->explore_mode = cfg->explore_mode;
+    snprintf(res->route, sizeof(res->route), "%.127s", (route && route[0]) ? route : "/");
+
+    if (!warm_app_prepare_route(app, cfg, route)) {
+        snprintf(res->error, sizeof(res->error), "app did not respond on --ctl-sock");
         return;
     }
 
+    const char *sock = app->sock;
+    ctl_hold_begin(sock);
+    char resp[16384];
     char slug[64];
     sanitize_slug(route, slug, sizeof(slug));
 
-    /* Capture initial route & theme */
+    /* Capture initial route & baseline audit in 1 pipelined burst */
     char init_route[256] = "";
-    bool has_routing = query_route(sock, init_route, sizeof(init_route)) && init_route[0] != '\0';
+    int f_r0 = ctl_open_write(sock, "route");
+    int f_a0 = ctl_open_write(sock, "audit");
+    char *b_r0 = ctl_read_dyn_close(f_r0, NULL);
+    char *b_a0 = ctl_read_dyn_close(f_a0, NULL);
+
+    bool has_routing = (b_r0 != NULL && extract_json_str(b_r0, "route", init_route, sizeof(init_route)) &&
+                        init_route[0] != '\0');
+    free(b_r0);
     if (!has_routing && route && route[0]) {
         snprintf(init_route, sizeof(init_route), "%s", route);
     }
-    bool init_dark = true;
-    (void)query_state_dark(sock, &init_dark);
 
     /* 1. Static Baseline Audit */
-    audit_snap_t base_aud;
-    if (query_audit(sock, &base_aud)) {
+    if (b_a0) {
+        audit_snap_t base_aud;
+        parse_audit_json(b_a0, &base_aud);
+        free(b_a0);
         res->audit_ok    = base_aud.ok;
         res->issue_count = base_aud.issue_count;
         if (!base_aud.ok) {
             snprintf(res->audit_snippet, sizeof(res->audit_snippet), "%s: %s",
                      base_aud.first_code, base_aud.first_detail);
-            if (explore_mode) {
+            if (cfg->explore_mode) {
                 char rstep[128];
                 snprintf(rstep, sizeof(rstep), "route %.115s", res->route);
                 const char *st[] = { rstep, "audit" };
@@ -1391,7 +1803,7 @@ static void audit_one_route(const char *bin_path, const char *size_str,
         snprintf(res->error, sizeof(res->error), "audit command failed");
     }
 
-    /* 2. Dark -> Light -> Dark Roundtrip Pixel-Diff */
+    /* 2. Dark -> Light -> Dark Roundtrip Pixel-Diff (pipelined 6-cmd burst!) */
     char p_d1[512], p_lt[512], p_d2[512];
     if (screenshots_dir && screenshots_dir[0]) {
         (void)mkdir(screenshots_dir, 0755);
@@ -1403,17 +1815,30 @@ static void audit_one_route(const char *bin_path, const char *size_str,
     }
     snprintf(p_d2, sizeof(p_d2), "/tmp/iui_audit_%d_%d_d2.png", (int)getpid(), idx);
 
-    char cmd[640];
-    bool rt_cmds = true;
-    rt_cmds = rt_cmds && ctl_send(sock, "theme dark", resp, sizeof(resp));
-    snprintf(cmd, sizeof(cmd), "screenshot %s", p_d1);
-    rt_cmds = rt_cmds && ctl_send(sock, cmd, resp, sizeof(resp)) && strstr(resp, "\"ok\":true");
-    rt_cmds = rt_cmds && ctl_send(sock, "theme light", resp, sizeof(resp));
-    snprintf(cmd, sizeof(cmd), "screenshot %s", p_lt);
-    rt_cmds = rt_cmds && ctl_send(sock, cmd, resp, sizeof(resp)) && strstr(resp, "\"ok\":true");
-    rt_cmds = rt_cmds && ctl_send(sock, "theme dark", resp, sizeof(resp));
-    snprintf(cmd, sizeof(cmd), "screenshot %s", p_d2);
-    rt_cmds = rt_cmds && ctl_send(sock, cmd, resp, sizeof(resp)) && strstr(resp, "\"ok\":true");
+    char cmd_d1[640], cmd_lt[640], cmd_d2[640];
+    snprintf(cmd_d1, sizeof(cmd_d1), "screenshot %s", p_d1);
+    snprintf(cmd_lt, sizeof(cmd_lt), "screenshot %s", p_lt);
+    snprintf(cmd_d2, sizeof(cmd_d2), "screenshot %s", p_d2);
+
+    int f_t1 = ctl_open_write(sock, "theme dark");
+    int f_s1 = ctl_open_write(sock, cmd_d1);
+    int f_t2 = ctl_open_write(sock, "theme light");
+    int f_s2 = ctl_open_write(sock, cmd_lt);
+    int f_t3 = ctl_open_write(sock, "theme dark");
+    int f_s3 = ctl_open_write(sock, cmd_d2);
+
+    char *b_t1 = ctl_read_dyn_close(f_t1, NULL);
+    char *b_s1 = ctl_read_dyn_close(f_s1, NULL);
+    char *b_t2 = ctl_read_dyn_close(f_t2, NULL);
+    char *b_s2 = ctl_read_dyn_close(f_s2, NULL);
+    char *b_t3 = ctl_read_dyn_close(f_t3, NULL);
+    char *b_s3 = ctl_read_dyn_close(f_s3, NULL);
+
+    bool rt_cmds = (b_t1 != NULL) && (b_t2 != NULL) && (b_t3 != NULL) &&
+                   (b_s1 != NULL && strstr(b_s1, "\"ok\":true") != NULL) &&
+                   (b_s2 != NULL && strstr(b_s2, "\"ok\":true") != NULL) &&
+                   (b_s3 != NULL && strstr(b_s3, "\"ok\":true") != NULL);
+    free(b_t1); free(b_s1); free(b_t2); free(b_s2); free(b_t3); free(b_s3);
 
     if (rt_cmds &&
         png_diff_pct(p_d1, p_d2, &res->roundtrip_pct) &&
@@ -1430,53 +1855,50 @@ static void audit_one_route(const char *bin_path, const char *size_str,
         unlink(p_lt);
     }
 
-    /* 3. Steady-Cursor Anti-Flicker Check (4 consecutive frame-hashes) */
-    (void)ctl_send(sock, "hover 120 80", resp, sizeof(resp));
+    /* 3. Steady-Cursor Anti-Flicker Check (pipelined hover + 4 consecutive frame-hashes) */
+    int f_hv = ctl_open_write(sock, "hover 120 80");
+    int f_fh[4];
+    for (int f = 0; f < 4; f++) f_fh[f] = ctl_open_write(sock, "frame-hash");
+    free(ctl_read_dyn_close(f_hv, NULL));
+
     char base_hash[64] = "";
     int flicker = 0;
     bool hash_ok = true;
     for (int f = 0; f < 4; f++) {
+        char *bh = ctl_read_dyn_close(f_fh[f], NULL);
         char h[64] = "";
-        if (!ctl_send(sock, "frame-hash", resp, sizeof(resp)) ||
-            !extract_json_str(resp, "hash", h, sizeof(h))) {
+        if (!bh || !extract_json_str(bh, "hash", h, sizeof(h))) {
             hash_ok = false;
-            break;
+        } else if (f == 0) {
+            snprintf(base_hash, sizeof(base_hash), "%s", h);
+        } else if (strcmp(base_hash, h) != 0) {
+            flicker++;
         }
-        if (f == 0) snprintf(base_hash, sizeof(base_hash), "%s", h);
-        else if (strcmp(base_hash, h) != 0) flicker++;
+        free(bh);
     }
     res->flicker_frames = flicker;
     res->flicker_ok     = hash_ok && (flicker == 0);
 
     /* 4. (--explore) Full Stateful UI Exploration */
-    if (explore_mode && !res->error[0]) {
-        /* Test if app actually supports `route <hash>` before assuming routing */
-        bool routing_supported = false;
-        if (has_routing && init_route[0]) {
+    if (cfg->explore_mode && !res->error[0]) {
+        bool routing_supported = app->routing_supported;
+        if (!routing_supported && has_routing && init_route[0]) {
             char rcmd[320];
             snprintf(rcmd, sizeof(rcmd), "route \"%s\"", init_route);
             if (ctl_send(sock, rcmd, resp, sizeof(resp)) && strstr(resp, "\"ok\":true")) {
                 routing_supported = true;
+                app->routing_supported = true;
             }
         }
         explore_run_phases(sock, screenshots_dir, slug, true, routing_supported, init_route, res);
     }
 
-    (void)ctl_send(sock, "quit", resp, sizeof(resp));
-    for (int w = 0; w < 50; w++) {
-        int st = 0;
-        if (waitpid(pid, &st, WNOHANG) == pid) break;
-        sleep_ms(10);
-    }
-    kill(pid, SIGKILL);
-    (void)waitpid(pid, NULL, 0);
-    unlink(sock);
-
     res->ok = res->audit_ok && res->roundtrip_ok && res->flicker_ok &&
-              (!explore_mode || res->defect_count == 0) && !res->error[0];
+              (!cfg->explore_mode || res->defect_count == 0) && !res->error[0];
+    ctl_hold_end();
 }
 
-/* ==================== Parallel Route Fan-Out ==================== */
+/* ==================== Parallel Warm Worker Pool ==================== */
 
 static double now_sec(void) {
     struct timespec ts;
@@ -1499,27 +1921,36 @@ static bool write_all_fd(int fd, const void *src, size_t n) {
 }
 
 typedef struct {
-    bool   active;
-    int    route_idx;
-    pid_t  pid;
-    int    pfd;
-    size_t bytes_read;
-    double start_sec;
-} route_worker_t;
+    int            route_idx;
+    route_result_t res;
+} route_msg_t;
 
-static void drain_worker_pipe(route_worker_t *w, route_result_t *dst) {
+typedef struct {
+    bool        active;
+    pid_t       pid;
+    int         pfd;
+    size_t      bytes_read;
+    route_msg_t cur_msg;
+    double      last_activity_sec;
+} pool_worker_t;
+
+static void drain_pool_worker(pool_worker_t *w, route_result_t *results, bool *done_flags, int nroutes) {
     if (w->pfd < 0) return;
-    uint8_t *buf = (uint8_t *)dst;
-    size_t total = sizeof(route_result_t);
+    uint8_t *buf = (uint8_t *)&w->cur_msg;
+    size_t total = sizeof(route_msg_t);
     for (;;) {
-        if (w->bytes_read >= total) {
-            close(w->pfd);
-            w->pfd = -1;
-            return;
-        }
         ssize_t r = read(w->pfd, buf + w->bytes_read, total - w->bytes_read);
         if (r > 0) {
             w->bytes_read += (size_t)r;
+            if (w->bytes_read >= total) {
+                int ri = w->cur_msg.route_idx;
+                if (ri >= 0 && ri < nroutes) {
+                    results[ri] = w->cur_msg.res;
+                    done_flags[ri] = true;
+                }
+                w->bytes_read = 0u;
+                w->last_activity_sec = now_sec();
+            }
         } else if (r == 0) {
             close(w->pfd);
             w->pfd = -1;
@@ -1534,82 +1965,109 @@ static void drain_worker_pipe(route_worker_t *w, route_result_t *dst) {
     }
 }
 
-static void run_routes_parallel(const char *bin_path, const char *size_str,
-                                const char *font_str, char routes[][128], int nroutes,
-                                const char *screenshots_dir, bool explore_mode,
-                                bool reduced_motion, int max_jobs, double timeout_sec,
+static void run_routes_parallel(const audit_cfg_t *cfg, char routes[][128], int nroutes,
+                                const char *screenshots_dir, int max_jobs, double timeout_sec,
                                 route_result_t *results) {
     if (nroutes <= 1 || max_jobs <= 1) {
+        warm_app_t app;
+        memset(&app, 0, sizeof(app));
+        app.pid = -1;
+        app.worker_id = 0;
         for (int i = 0; i < nroutes; i++) {
-            audit_one_route(bin_path, size_str, font_str, routes[i],
-                            screenshots_dir, explore_mode, reduced_motion, i, &results[i]);
+            audit_route_on_warm(&app, cfg, routes[i], screenshots_dir, i, &results[i]);
         }
+        warm_app_stop(&app);
         return;
     }
 
     if (max_jobs > MAX_WORKERS) max_jobs = MAX_WORKERS;
     if (max_jobs > nroutes) max_jobs = nroutes;
 
-    route_worker_t workers[MAX_WORKERS];
-    memset(workers, 0, sizeof(workers));
-    for (int i = 0; i < max_jobs; i++) workers[i].pfd = -1;
+    /* Shared atomic 1-byte work-stealing queue across persistent warm workers */
+    int work_pipe[2];
+    if (pipe(work_pipe) != 0) {
+        warm_app_t app;
+        memset(&app, 0, sizeof(app));
+        app.pid = -1;
+        for (int i = 0; i < nroutes; i++) {
+            audit_route_on_warm(&app, cfg, routes[i], screenshots_dir, i, &results[i]);
+        }
+        warm_app_stop(&app);
+        return;
+    }
+    (void)fcntl(work_pipe[0], F_SETFD, FD_CLOEXEC);
+    (void)fcntl(work_pipe[1], F_SETFD, FD_CLOEXEC);
+    for (int i = 0; i < nroutes; i++) {
+        uint8_t idx_b = (uint8_t)i;
+        (void)write_all_fd(work_pipe[1], &idx_b, 1u);
+    }
+    close(work_pipe[1]);
 
-    int next_r = 0;
+    pool_worker_t *workers = (pool_worker_t *)calloc((size_t)max_jobs, sizeof(pool_worker_t));
+    bool done_flags[MAX_ROUTES];
+    memset(done_flags, 0, sizeof(done_flags));
+    if (!workers) {
+        close(work_pipe[0]);
+        return;
+    }
+
     int running = 0;
+    for (int slot = 0; slot < max_jobs; slot++) {
+        workers[slot].pfd = -1;
+        int pfd[2];
+        if (pipe(pfd) != 0) continue;
+        (void)fcntl(pfd[0], F_SETFD, FD_CLOEXEC);
+        (void)fcntl(pfd[1], F_SETFD, FD_CLOEXEC);
+        (void)fcntl(pfd[0], F_SETFL, O_NONBLOCK);
 
-    while (next_r < nroutes || running > 0) {
-        while (running < max_jobs && next_r < nroutes) {
-            int slot = -1;
-            for (int i = 0; i < max_jobs; i++) {
-                if (!workers[i].active) { slot = i; break; }
-            }
-            if (slot < 0) break;
-
-            int pfd[2];
-            if (pipe(pfd) != 0) {
-                audit_one_route(bin_path, size_str, font_str, routes[next_r],
-                                screenshots_dir, explore_mode, reduced_motion, next_r, &results[next_r]);
-                next_r++;
-                continue;
-            }
-            (void)fcntl(pfd[0], F_SETFD, FD_CLOEXEC);
-            (void)fcntl(pfd[1], F_SETFD, FD_CLOEXEC);
-            (void)fcntl(pfd[0], F_SETFL, O_NONBLOCK);
-
-            pid_t pid = fork();
-            if (pid < 0) {
-                close(pfd[0]);
-                close(pfd[1]);
-                audit_one_route(bin_path, size_str, font_str, routes[next_r],
-                                screenshots_dir, explore_mode, reduced_motion, next_r, &results[next_r]);
-                next_r++;
-                continue;
-            }
-            if (pid == 0) {
-                (void)prctl(PR_SET_PDEATHSIG, SIGKILL);
-                close(pfd[0]);
-                route_result_t *r = (route_result_t *)calloc(1u, sizeof(route_result_t));
-                if (r) {
-                    audit_one_route(bin_path, size_str, font_str, routes[next_r],
-                                    screenshots_dir, explore_mode, reduced_motion, next_r, r);
-                    (void)write_all_fd(pfd[1], r, sizeof(*r));
-                    free(r);
-                }
-                close(pfd[1]);
-                _exit(0);
-            }
+        pid_t pid = fork();
+        if (pid < 0) {
+            close(pfd[0]);
             close(pfd[1]);
-            workers[slot].active     = true;
-            workers[slot].route_idx  = next_r;
-            workers[slot].pid        = pid;
-            workers[slot].pfd        = pfd[0];
-            workers[slot].bytes_read = 0u;
-            workers[slot].start_sec  = now_sec();
-            running++;
-            next_r++;
+            continue;
+        }
+        if (pid == 0) {
+            (void)prctl(PR_SET_PDEATHSIG, SIGKILL);
+            close(pfd[0]);
+            warm_app_t app;
+            memset(&app, 0, sizeof(app));
+            app.pid = -1;
+            app.worker_id = slot;
+
+            route_msg_t *msg = (route_msg_t *)calloc(1u, sizeof(route_msg_t));
+            if (msg) {
+                for (;;) {
+                    uint8_t idx_b = 0u;
+                    ssize_t rd = read(work_pipe[0], &idx_b, 1u);
+                    if (rd <= 0) {
+                        if (rd < 0 && errno == EINTR) continue;
+                        break;
+                    }
+                    int ri = (int)idx_b;
+                    if (ri < 0 || ri >= nroutes) continue;
+                    msg->route_idx = ri;
+                    audit_route_on_warm(&app, cfg, routes[ri], screenshots_dir, ri, &msg->res);
+                    (void)write_all_fd(pfd[1], msg, sizeof(*msg));
+                }
+                free(msg);
+            }
+            warm_app_stop(&app);
+            close(work_pipe[0]);
+            close(pfd[1]);
+            _exit(0);
         }
 
-        /* Non-blocking poll() drain prevents 64KB pipe deadlock for large route_result_t */
+        close(pfd[1]);
+        workers[slot].active            = true;
+        workers[slot].pid               = pid;
+        workers[slot].pfd               = pfd[0];
+        workers[slot].bytes_read        = 0u;
+        workers[slot].last_activity_sec = now_sec();
+        running++;
+    }
+    close(work_pipe[0]);
+
+    while (running > 0) {
         struct pollfd pfds[MAX_WORKERS];
         int pmap[MAX_WORKERS];
         int np = 0;
@@ -1623,56 +2081,51 @@ static void run_routes_parallel(const char *bin_path, const char *size_str,
             }
         }
         if (np > 0) {
-            (void)poll(pfds, (nfds_t)np, 50);
+            (void)poll(pfds, (nfds_t)np, 25);
             for (int pi = 0; pi < np; pi++) {
                 if (pfds[pi].revents != 0) {
-                    route_worker_t *w = &workers[pmap[pi]];
-                    drain_worker_pipe(w, &results[w->route_idx]);
+                    drain_pool_worker(&workers[pmap[pi]], results, done_flags, nroutes);
                 }
             }
-        } else if (running > 0) {
-            sleep_ms(10);
+        } else {
+            sleep_ms(5);
         }
 
-        /* Reap completed or timed-out workers */
         double cur_t = now_sec();
         for (int i = 0; i < max_jobs; i++) {
-            route_worker_t *w = &workers[i];
+            pool_worker_t *w = &workers[i];
             if (!w->active) continue;
-            int ri = w->route_idx;
-            if (w->pfd >= 0) drain_worker_pipe(w, &results[ri]);
+            if (w->pfd >= 0) drain_pool_worker(w, results, done_flags, nroutes);
 
             int st = 0;
             pid_t wp = waitpid(w->pid, &st, WNOHANG);
             if (wp == w->pid) {
                 if (w->pfd >= 0) {
-                    drain_worker_pipe(w, &results[ri]);
+                    drain_pool_worker(w, results, done_flags, nroutes);
                     if (w->pfd >= 0) { close(w->pfd); w->pfd = -1; }
-                }
-                if (w->bytes_read != sizeof(route_result_t)) {
-                    memset(&results[ri], 0, sizeof(route_result_t));
-                    snprintf(results[ri].route, sizeof(results[ri].route), "%.127s",
-                             routes[ri][0] ? routes[ri] : "/");
-                    snprintf(results[ri].error, sizeof(results[ri].error),
-                             "worker IPC short read (%zu/%zu bytes)",
-                             w->bytes_read, sizeof(route_result_t));
                 }
                 w->active = false;
                 running--;
-            } else if (timeout_sec > 0.0 && (cur_t - w->start_sec) > timeout_sec) {
+            } else if (timeout_sec > 0.0 && (cur_t - w->last_activity_sec) > timeout_sec) {
                 kill(w->pid, SIGKILL);
                 (void)waitpid(w->pid, NULL, 0);
                 if (w->pfd >= 0) { close(w->pfd); w->pfd = -1; }
-                memset(&results[ri], 0, sizeof(route_result_t));
-                snprintf(results[ri].route, sizeof(results[ri].route), "%.127s",
-                         routes[ri][0] ? routes[ri] : "/");
-                snprintf(results[ri].error, sizeof(results[ri].error),
-                         "route worker timed out after %.0fs", timeout_sec);
                 w->active = false;
                 running--;
             }
         }
     }
+
+    for (int i = 0; i < nroutes; i++) {
+        if (!done_flags[i]) {
+            memset(&results[i], 0, sizeof(route_result_t));
+            snprintf(results[i].route, sizeof(results[i].route), "%.127s",
+                     routes[i][0] ? routes[i] : "/");
+            snprintf(results[i].error, sizeof(results[i].error),
+                     "route worker timed out or exited before completing route");
+        }
+    }
+    free(workers);
 }
 
 /* ==================== CLI Entrypoint ==================== */
@@ -1698,34 +2151,37 @@ static int split_routes(const char *csv, char out[][128], int max_n) {
 }
 
 int main(int argc, char **argv) {
-    const char *bin_path        = NULL;
+    audit_cfg_t cfg;
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.size_str = "1280x760";
+
     const char *routes_csv      = NULL;
-    const char *size_str        = "1280x760";
-    const char *font_str        = NULL;
     const char *screenshots_dir = NULL;
     bool        json            = false;
-    bool        explore_mode    = false;
-    bool        reduced_motion  = false;
     long        ncpu            = sysconf(_SC_NPROCESSORS_ONLN);
-    int         max_jobs        = (ncpu > 0 && ncpu <= 6) ? (int)ncpu : 6;
+    int         max_jobs        = (ncpu > 0 && ncpu <= 16) ? (int)ncpu : 16;
     double      timeout_sec     = 45.0;
 
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--bin") == 0 && i + 1 < argc) {
-            bin_path = argv[++i];
+            cfg.bin_path = argv[++i];
         } else if (strcmp(argv[i], "--routes") == 0 && i + 1 < argc) {
             routes_csv = argv[++i];
         } else if (strcmp(argv[i], "--size") == 0 && i + 1 < argc) {
-            size_str = argv[++i];
+            cfg.size_str = argv[++i];
         } else if (strcmp(argv[i], "--font-size") == 0 && i + 1 < argc) {
-            font_str = argv[++i];
+            cfg.font_str = argv[++i];
         } else if ((strcmp(argv[i], "--screenshots-dir") == 0 ||
                     strcmp(argv[i], "--explore-screenshots") == 0) && i + 1 < argc) {
             screenshots_dir = argv[++i];
         } else if (strcmp(argv[i], "--explore") == 0) {
-            explore_mode = true;
+            cfg.explore_mode = true;
         } else if (strcmp(argv[i], "--reduced-motion") == 0) {
-            reduced_motion = true;
+            cfg.reduced_motion = true;
+        } else if (strcmp(argv[i], "--paused") == 0) {
+            if (cfg.extra_argc < MAX_EXTRA_ARGS) cfg.extra_args[cfg.extra_argc++] = "--paused";
+        } else if (strcmp(argv[i], "--app-arg") == 0 && i + 1 < argc) {
+            if (cfg.extra_argc < MAX_EXTRA_ARGS) cfg.extra_args[cfg.extra_argc++] = argv[++i];
         } else if (strcmp(argv[i], "--jobs") == 0 && i + 1 < argc) {
             max_jobs = atoi(argv[++i]);
             if (max_jobs < 1) max_jobs = 1;
@@ -1738,16 +2194,20 @@ int main(int argc, char **argv) {
         } else if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0) {
             printf("Usage: ignite-ui-audit --bin ./bin/<app> [--routes /,#/manifesto,...]\n"
                    "                       [--size 1280x760] [--font-size N] [--reduced-motion]\n"
-                   "                       [--explore] [--jobs N] [--json]\n"
+                   "                       [--paused] [--app-arg ARG] [--explore] [--jobs N] [--json]\n"
                    "                       [--screenshots-dir <dir>] [--explore-screenshots <dir>]\n");
             return 0;
         }
     }
 
-    if (!bin_path || !bin_path[0]) {
+    if (!cfg.bin_path || !cfg.bin_path[0]) {
         fprintf(stderr, "ignite-ui-audit: --bin ./bin/<app> is required\n");
         return 2;
     }
+
+    const char *bin_path     = cfg.bin_path;
+    const char *size_str     = cfg.size_str;
+    bool        explore_mode = cfg.explore_mode;
 
     char routes[MAX_ROUTES][128];
     int nroutes = 0;
@@ -1762,8 +2222,7 @@ int main(int argc, char **argv) {
     route_result_t *results = (route_result_t *)calloc((size_t)nroutes, sizeof(route_result_t));
     if (!results) return 2;
 
-    run_routes_parallel(bin_path, size_str, font_str, routes, nroutes,
-                        screenshots_dir, explore_mode, reduced_motion, max_jobs, timeout_sec, results);
+    run_routes_parallel(&cfg, routes, nroutes, screenshots_dir, max_jobs, timeout_sec, results);
 
     bool   all_ok         = true;
     int    total_issues   = 0;

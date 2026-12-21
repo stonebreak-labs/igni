@@ -37,7 +37,7 @@ CLANG_CORE_LIB := $(CLANG_DIR)/libigniteui_core.a
 MUSL_CORE_OBJ  := $(MUSL_DIR)/musl_core_unity.o
 ASAN_CORE_OBJ  := $(ASAN_DIR)/asan_core_unity.o
 WASM_CORE_OUT  := $(BUILD_DIR)/igniteui_core.wasm
-WASM_CORE_MAX_BYTES := 92160
+WASM_CORE_MAX_BYTES := 76800
 
 TEST_M1_BIN    := $(BIN_DIR)/test_m1_core
 TEST_M1_CLANG  := $(BIN_DIR)/test_m1_core_clang
@@ -92,12 +92,18 @@ CORE_OBJS       := $(addprefix $(CORE_OBJ_DIR)/,$(CORE_BASES))
 GCC_CORE_OBJS   := $(addprefix $(GCC_DIR)/,$(CORE_BASES))
 CLANG_CORE_OBJS := $(addprefix $(CLANG_DIR)/,$(CORE_BASES))
 
-WASM_CORE_CFLAGS := --target=wasm32 -std=c11 -Os -nostdlib -fno-builtin -ffreestanding \
+WASM_CORE_CFLAGS := --target=wasm32 -std=c11 -Oz -ffunction-sections -fdata-sections -flto \
+                    -fmerge-all-constants -nostdlib -fno-builtin -ffreestanding \
                     -Wall -Wextra -Werror -Wshadow -Wstrict-prototypes \
                     -Isrc/backends/wasm/wasm_libc -Iinclude -Iinclude/igniteui/core
+WASM_OPT_LDFLAGS := --no-entry --allow-undefined --gc-sections --strip-all \
+                    --compress-relocations --merge-data-segments -O2 --lto-O2
 
-.PHONY: all core core-musl core-wasm tools examples release flagship-mod wasm wasm-hello wasm-m2 wasm-m3 wasm-site studio-sdk \
-        test-m1 bench-m1 check-m1 check-fast check-explore m2 test-m2 test-m3 test-m3-unit test-m3-journeys \
+.PHONY: all core core-musl core-wasm tools tools-musl bench-tools examples release flagship-mod \
+        wasm wasm-hello wasm-m2 wasm-m3 wasm-site studio-sdk \
+        test-m1 bench-m1 check-m1 check-fast check-explore \
+        check-explore-hello check-explore-notes check-explore-sysmon check-explore-site \
+        m2 test-m2 test-m3 test-m3-unit test-m3-journeys \
         test-m4 test-m10 pkgconfig install check clean clean-core
 
 all: core tools examples
@@ -159,11 +165,11 @@ $(WASM_DIR)/wasm_backend.o: src/backends/wasm/iui_wasm.c include/igniteui/backen
 $(WASM_CORE_OUT): $(WASM_DIR)/wasm_libc.o $(WASM_DIR)/wasm_core_unity.o tests/wasm_core_smoke.c | $(WASM_DIR) $(BUILD_DIR)
 	@test -n "$(WASM_LD)" || { echo "ERROR: wasm-ld / rust-lld not found"; exit 1; }
 	$(CLANG) $(WASM_CORE_CFLAGS) -c tests/wasm_core_smoke.c -o $(WASM_DIR)/wasm_core_smoke.o
-	$(WASM_LD) --no-entry --export-dynamic --allow-undefined --gc-sections --strip-all \
+	$(WASM_LD) $(WASM_OPT_LDFLAGS) \
 		-z stack-size=1048576 --initial-memory=16777216 --max-memory=33554432 \
 		$(WASM_DIR)/wasm_libc.o $(WASM_DIR)/wasm_core_unity.o $(WASM_DIR)/wasm_core_smoke.o -o $@
 	@SZ=$$(stat -c%s $@); echo "core-wasm size: $$SZ bytes (budget <= $(WASM_CORE_MAX_BYTES) bytes)"; \
-		test $$SZ -le $(WASM_CORE_MAX_BYTES) || { echo "FAIL: $@ exceeds 90 KB budget ($$SZ > $(WASM_CORE_MAX_BYTES))"; exit 1; }
+		test $$SZ -le $(WASM_CORE_MAX_BYTES) || { echo "FAIL: $@ exceeds 75 KB budget ($$SZ > $(WASM_CORE_MAX_BYTES))"; exit 1; }
 
 # ── M1: Pure-C11 Unit Tests & 100k-Node TigerStyle Budget Benchmark ─────────
 $(TEST_M1_BIN): tests/test_m1_core.c $(GCC_CORE_LIB) $(CORE_HEADERS) | $(BIN_DIR)
@@ -331,7 +337,7 @@ $(TOOL_LINT_BIN): tools/ignite_ui_lint.c | $(BIN_DIR)
 	$(CC) $(STRICT_C11) $(OPT) $< -o $@
 
 $(TOOL_VERIFY_BIN): tools/ignite_ui_verify.c | $(BIN_DIR)
-	$(CC) $(STRICT_C11) $(OPT) $< -o $@
+	$(CC) $(STRICT_C11) $(OPT) -pthread $< -o $@
 
 $(TOOL_SCHEMA_BIN): tools/ignite_ui_schema.c | $(BIN_DIR)
 	$(CC) $(STRICT_C11) $(OPT) $< -o $@
@@ -358,6 +364,65 @@ $(TOOL_WORKBENCH_BIN): tools/ignite_ui_workbench.c $(CORE_LIB) $(NATIVE_LIB) $(C
 	$(CC) $(NATIVE_CFLAGS) -rdynamic $< \
 		-Wl,--whole-archive $(CORE_LIB) -Wl,--no-whole-archive \
 		$(NATIVE_LIB) -o $@ $(WL_LIBS) -ldl
+
+# ── M12c: Portable Static musl Single-File CLI Executables (0 .so deps) ──────
+MUSL_BIN_DIR      := $(BIN_DIR)/musl
+MUSL_TOOL_CFLAGS  := $(STRICT_C11) -Os -static -ffunction-sections -fdata-sections \
+                     -fno-asynchronous-unwind-tables -fno-unwind-tables
+MUSL_TOOL_LDFLAGS := -Wl,--gc-sections -s
+
+MUSL_TOOLS := \
+	$(MUSL_BIN_DIR)/ignite-ui-lint \
+	$(MUSL_BIN_DIR)/ignite-ui-verify \
+	$(MUSL_BIN_DIR)/ignite-ui-schema \
+	$(MUSL_BIN_DIR)/ignite-ui-ctl \
+	$(MUSL_BIN_DIR)/ignite-ui-doc \
+	$(MUSL_BIN_DIR)/ignite-ui-doctor \
+	$(MUSL_BIN_DIR)/ignite-ui-init \
+	$(MUSL_BIN_DIR)/ignite-ui-audit \
+	$(MUSL_BIN_DIR)/ignite-ui-learn
+
+$(MUSL_BIN_DIR):
+	@mkdir -p $@
+
+$(MUSL_BIN_DIR)/ignite-ui-lint: tools/ignite_ui_lint.c | $(MUSL_BIN_DIR)
+	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) $< $(MUSL_TOOL_LDFLAGS) -o $@
+
+$(MUSL_BIN_DIR)/ignite-ui-verify: tools/ignite_ui_verify.c | $(MUSL_BIN_DIR)
+	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) -pthread $< $(MUSL_TOOL_LDFLAGS) -o $@
+
+$(MUSL_BIN_DIR)/ignite-ui-schema: tools/ignite_ui_schema.c | $(MUSL_BIN_DIR)
+	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) $< $(MUSL_TOOL_LDFLAGS) -o $@
+
+$(MUSL_BIN_DIR)/ignite-ui-ctl: tools/ignite_ui_ctl.c tools/iui_minipng.h | $(MUSL_BIN_DIR)
+	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) -DIUI_MINIPNG $< $(MUSL_TOOL_LDFLAGS) -o $@ -lm
+
+$(MUSL_BIN_DIR)/ignite-ui-doc: tools/ignite_ui_doc.c examples/flagship_site/site_docs_data.h examples/flagship_site/site_components_data.h $(CORE_HEADERS) | $(MUSL_BIN_DIR)
+	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) -Iinclude -Iinclude/igniteui/core $< $(MUSL_TOOL_LDFLAGS) -o $@
+
+$(MUSL_BIN_DIR)/ignite-ui-doctor: tools/ignite_ui_doctor.c | $(MUSL_BIN_DIR)
+	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) $< $(MUSL_TOOL_LDFLAGS) -o $@
+
+$(MUSL_BIN_DIR)/ignite-ui-init: tools/ignite_ui_init.c | $(MUSL_BIN_DIR)
+	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) $< $(MUSL_TOOL_LDFLAGS) -o $@
+
+$(MUSL_BIN_DIR)/ignite-ui-audit: tools/ignite_ui_audit.c tools/iui_minipng.h | $(MUSL_BIN_DIR)
+	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) -DIUI_MINIPNG $< $(MUSL_TOOL_LDFLAGS) -o $@
+
+$(MUSL_BIN_DIR)/ignite-ui-learn: tools/ignite_ui_learn.c | $(MUSL_BIN_DIR)
+	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) $< $(MUSL_TOOL_LDFLAGS) -o $@
+
+tools-musl: $(MUSL_TOOLS)
+	@ls -lh $(MUSL_TOOLS)
+
+# ── M12c: Pure-C11 CLI Latency Benchmark & Budget Gate ───────────────────────
+BENCH_TOOLS_BIN := $(BIN_DIR)/bench_tools
+
+$(BENCH_TOOLS_BIN): tools/bench_tools.c | $(BIN_DIR)
+	$(CC) $(STRICT_C11) -O2 $< -o $@
+
+bench-tools: tools $(HELLO_APP_BIN) $(SITE_APP_BIN) $(BENCH_TOOLS_BIN)
+	./$(BENCH_TOOLS_BIN)
 
 # ── M2 & M3: Native Examples & Hot-Reload Workbench Module ────────────────────
 HELLO_APP_BIN   := $(BIN_DIR)/ignite-ui-hello
@@ -452,12 +517,14 @@ $(SITE_APP_BIN): $(SITE_SRCS) $(CORE_LIB) $(NATIVE_LIB) | $(BIN_DIR)
 REL_DIR        := $(BUILD_DIR)/release
 REL_BIN_DIR    := $(BIN_DIR)/release
 REL_CORE_FLAGS := $(STRICT_C11) -Os -flto=auto -ffunction-sections -fdata-sections \
+                  -fno-asynchronous-unwind-tables -fno-unwind-tables -fmerge-all-constants -fomit-frame-pointer \
                   -Iinclude -Iinclude/igniteui/core
-REL_NAT_FLAGS  := $(STRICT_C11) -Os -flto=auto -ffunction-sections -fdata-sections -DIUI_NO_CTL \
+REL_NAT_FLAGS  := $(STRICT_C11) -Os -flto=auto -ffunction-sections -fdata-sections \
+                  -fno-asynchronous-unwind-tables -fno-unwind-tables -fmerge-all-constants -fomit-frame-pointer -DIUI_NO_CTL \
                   -Iinclude -Iinclude/igniteui/core \
                   -Iinclude/igniteui/backends/vulkan -Iinclude/igniteui/backends/wayland \
                   -I$(BUILD_DIR) -I$(PROTO_OUT) $(WL_NO_PNG_CFLAGS)
-REL_LDFLAGS    := -Os -flto=auto -Wl,--gc-sections -s
+REL_LDFLAGS    := -Os -flto=auto -Wl,--gc-sections -Wl,--as-needed -Wl,--build-id=none -s
 
 REL_PROTO_OBJS := $(patsubst $(PROTO_OUT)/%.c,$(REL_DIR)/%.o,$(PROTO_SRCS))
 REL_CORE_OBJ   := $(REL_DIR)/iui_core_unity.o
@@ -472,7 +539,7 @@ $(REL_DIR) $(REL_BIN_DIR):
 	@mkdir -p $@
 
 $(REL_DIR)/%-protocol.o: $(PROTO_OUT)/%-protocol.c $(PROTO_HDRS) | $(REL_DIR)
-	$(CC) -std=c11 -Os -flto=auto -ffunction-sections -fdata-sections -I$(PROTO_OUT) $(WL_NO_PNG_CFLAGS) -c $< -o $@
+	$(CC) -std=c11 -Os -flto=auto -ffunction-sections -fdata-sections -fno-asynchronous-unwind-tables -fno-unwind-tables -I$(PROTO_OUT) $(WL_NO_PNG_CFLAGS) -c $< -o $@
 
 $(REL_CORE_OBJ): src/core/iui_core_unity.c $(CORE_SRCS) $(CORE_HEADERS) $(CORE_INTERNAL) | $(REL_DIR)
 	$(CC) $(REL_CORE_FLAGS) -c $< -o $@
@@ -596,7 +663,7 @@ $(WASM_HELLO_OUT): $(WASM_DIR)/wasm_libc.o $(WASM_DIR)/wasm_core_unity.o $(WASM_
                    examples/hello_app/main.c | $(WASM_DIR)
 	@test -n "$(WASM_LD)" || { echo "ERROR: wasm-ld / rust-lld not found"; exit 1; }
 	$(CLANG) $(WASM_CORE_CFLAGS) -c examples/hello_app/main.c -o $(WASM_DIR)/wasm_hello.o
-	$(WASM_LD) --no-entry --export-dynamic --allow-undefined --gc-sections --strip-all \
+	$(WASM_LD) $(WASM_OPT_LDFLAGS) \
 		-z stack-size=1048576 --initial-memory=25165824 --max-memory=67108864 \
 		$(WASM_DIR)/wasm_libc.o $(WASM_DIR)/wasm_core_unity.o \
 		$(WASM_DIR)/wasm_backend.o $(WASM_DIR)/wasm_hello.o -o $@
@@ -605,7 +672,7 @@ $(WASM_M2_OUT): $(WASM_DIR)/wasm_libc.o $(WASM_DIR)/wasm_core_unity.o $(WASM_DIR
                 examples/m2_showcase.c examples/m2_showcase_scene.h | $(WASM_DIR)
 	@test -n "$(WASM_LD)" || { echo "ERROR: wasm-ld / rust-lld not found"; exit 1; }
 	$(CLANG) $(WASM_CORE_CFLAGS) -c examples/m2_showcase.c -o $(WASM_DIR)/wasm_m2_showcase.o
-	$(WASM_LD) --no-entry --export-dynamic --allow-undefined --gc-sections --strip-all \
+	$(WASM_LD) $(WASM_OPT_LDFLAGS) \
 		-z stack-size=1048576 --initial-memory=25165824 --max-memory=67108864 \
 		$(WASM_DIR)/wasm_libc.o $(WASM_DIR)/wasm_core_unity.o \
 		$(WASM_DIR)/wasm_backend.o $(WASM_DIR)/wasm_m2_showcase.o -o $@
@@ -614,7 +681,7 @@ $(WASM_M3_OUT): $(WASM_DIR)/wasm_libc.o $(WASM_DIR)/wasm_core_unity.o $(WASM_DIR
                 examples/m3_showcase.c examples/m3_showcase_scene.h | $(WASM_DIR)
 	@test -n "$(WASM_LD)" || { echo "ERROR: wasm-ld / rust-lld not found"; exit 1; }
 	$(CLANG) $(WASM_CORE_CFLAGS) -c examples/m3_showcase.c -o $(WASM_DIR)/wasm_m3_showcase.o
-	$(WASM_LD) --no-entry --export-dynamic --allow-undefined --gc-sections --strip-all \
+	$(WASM_LD) $(WASM_OPT_LDFLAGS) \
 		-z stack-size=1048576 --initial-memory=25165824 --max-memory=67108864 \
 		$(WASM_DIR)/wasm_libc.o $(WASM_DIR)/wasm_core_unity.o \
 		$(WASM_DIR)/wasm_backend.o $(WASM_DIR)/wasm_m3_showcase.o -o $@
@@ -623,7 +690,8 @@ $(WASM_SITE_OUT): $(WASM_DIR)/wasm_libc.o $(WASM_DIR)/wasm_core_unity.o $(WASM_D
                   $(SITE_SRCS) | $(WASM_DIR)
 	@test -n "$(WASM_LD)" || { echo "ERROR: wasm-ld / rust-lld not found"; exit 1; }
 	$(CLANG) $(WASM_CORE_CFLAGS) -I$(BUILD_DIR) -c examples/flagship_site/main.c -o $(WASM_DIR)/wasm_site.o
-	$(WASM_LD) --no-entry --export-all --export-table --growable-table --allow-undefined --strip-all \
+	$(WASM_LD) --no-entry --export-all --no-gc-sections --export-table --growable-table --allow-undefined \
+		--strip-all --compress-relocations --merge-data-segments -O2 --lto-O2 \
 		-z stack-size=1048576 --initial-memory=33554432 --max-memory=67108864 \
 		$(WASM_DIR)/wasm_libc.o $(WASM_DIR)/wasm_core_unity.o \
 		$(WASM_DIR)/wasm_backend.o $(WASM_DIR)/wasm_site.o -o $@
@@ -680,11 +748,19 @@ check-fast: core $(NATIVE_LIB) tools $(SITE_APP_BIN) $(TEST_M1_BIN) $(BENCH_M1_B
 		--view "docs:--route #/docs" --view "studio:--route #/studio" \
 		--viewports 310x620,1280x760 --fonts 14 --themes dark,light
 
-check-explore: $(TOOL_AUDIT_BIN) $(SITE_APP_BIN) $(HELLO_APP_BIN) $(SYSMON_APP_BIN) $(NOTES_APP_BIN)
+check-explore-hello: $(TOOL_AUDIT_BIN) $(HELLO_APP_BIN)
 	./$(TOOL_AUDIT_BIN) --bin ./$(HELLO_APP_BIN) --explore --json
+
+check-explore-notes: $(TOOL_AUDIT_BIN) $(NOTES_APP_BIN)
 	./$(TOOL_AUDIT_BIN) --bin ./$(NOTES_APP_BIN) --explore --json
-	./$(TOOL_AUDIT_BIN) --bin ./$(SYSMON_APP_BIN) --explore --json
+
+check-explore-sysmon: $(TOOL_AUDIT_BIN) $(SYSMON_APP_BIN)
+	./$(TOOL_AUDIT_BIN) --bin ./$(SYSMON_APP_BIN) --paused --explore --json
+
+check-explore-site: $(TOOL_AUDIT_BIN) $(SITE_APP_BIN)
 	./$(TOOL_AUDIT_BIN) --bin ./$(SITE_APP_BIN) --explore --routes "/,#/manifesto,#/components,#/components/buttons,#/components/selection,#/components/layout-nav,#/components/data-views,#/components/overlays-nav,#/examples,#/examples/topology,#/examples/music-player,#/docs,#/benchmarks,#/studio" --json
+
+check-explore: check-explore-hello check-explore-notes check-explore-sysmon check-explore-site
 
 check: check-m1 test-m2 test-m3 test-m4 test-m10 check-explore wasm
 
