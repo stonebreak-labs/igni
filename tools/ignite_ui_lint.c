@@ -110,7 +110,7 @@ static bool compile_regexes(void) {
                 "iui_rgba(_hex)?[[:space:]]*\\(([^\\)]*)\\)",
                 REG_EXTENDED) != 0) return false;
     if (regcomp(&re_clay,
-                "\\b(CLAY|CLAY_ID|CLAY_TEXT|Clay_Layout|iui_w_button|iui_app_run)\\b|clay\\.h",
+                "\\b(CLAY|CLAY_ID|CLAY_TEXT|Clay_Layout|iui_w_button)\\b|clay\\.h",
                 REG_EXTENDED) != 0) return false;
     if (regcomp(&re_snprintf,
                 "snprintf[[:space:]]*\\([[:space:]]*([A-Za-z_][A-Za-z0-9_]*)[[:space:]]*,",

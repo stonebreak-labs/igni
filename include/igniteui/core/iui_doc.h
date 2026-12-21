@@ -19,7 +19,8 @@ extern "C" {
 
 typedef enum {
     IUI_LANG_NONE = 0,
-    IUI_LANG_C11
+    IUI_LANG_C11,
+    IUI_LANG_JSON
 } iui_lang_t;
 
 typedef struct {
@@ -92,11 +93,25 @@ bool     iui_doc_can_undo(const iui_ctx_t *ctx, iui_doc_t doc);
 bool     iui_doc_can_redo(const iui_ctx_t *ctx, iui_doc_t doc);
 uint32_t iui_doc_undo_depth(const iui_ctx_t *ctx, iui_doc_t doc);
 
-/* Pure-C11 Syntax Highlighter (WCAG 2.2 AA+ token colors for Dark & Light themes) */
+/* Pluggable Pure-C11 Syntax Highlighter (WCAG 2.2 AA+ token colors for Dark & Light themes)
+ * Built-in languages: "c11" (IUI_LANG_C11) and "json" (IUI_LANG_JSON).
+ * Register additional languages cleanly via iui_syntax_register_lang().
+ */
+typedef uint32_t (*iui_syntax_fn)(const iui_tokens_t *tok,
+                                  const char *line, uint32_t len,
+                                  bool in_block_state, bool *out_in_block_state,
+                                  iui_text_span_t *out_spans, uint32_t max_spans,
+                                  void *ud);
+
+bool     iui_syntax_register_lang(const char *name, iui_syntax_fn fn, void *ud);
 uint32_t iui_syntax_highlight_line(const iui_tokens_t *tok, iui_lang_t lang,
                                    const char *line, uint32_t len,
                                    bool in_block_comment, bool *out_in_block_comment,
                                    iui_text_span_t *out_spans, uint32_t max_spans);
+uint32_t iui_syntax_highlight_line_by_name(const iui_tokens_t *tok, const char *lang_name,
+                                           const char *line, uint32_t len,
+                                           bool in_block_state, bool *out_in_block_state,
+                                           iui_text_span_t *out_spans, uint32_t max_spans);
 
 /* ==================== Retained TextField & Code Editor Builders ==================== */
 
@@ -118,6 +133,7 @@ typedef struct {
 typedef struct {
     iui_doc_t          doc;          /* optional; auto-created if IUI_DOC_NULL */
     iui_lang_t         lang;
+    const char        *lang_name;    /* optional registered language name (e.g. "json", "rust") */
     bool               line_numbers;
     bool               read_only;
     const char        *a11y_label;

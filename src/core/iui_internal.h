@@ -18,11 +18,14 @@ typedef struct {
     iui_color_tok_t  fg_tok;
     iui_rgba_t       fg_color;
     bool             has_fg_color;
-    bool             wrap;
-    bool             monospace;
-    bool             selectable;
-    uint32_t         sel_anchor;
-    uint32_t         sel_cursor;
+    bool                wrap;
+    bool                monospace;
+    bool                selectable;
+    iui_text_overflow_t overflow;
+    bool                is_truncated;
+    bool                ellipsis_tip_wired;
+    uint32_t            sel_anchor;
+    uint32_t            sel_cursor;
 
     iui_text_span_t *spans;
     uint32_t         span_count;
@@ -127,8 +130,15 @@ typedef struct {
     iui_rect_t *anchor_rect;
     float      *w;
     float      *h;
-    float      *dpi_scale;
-    char      **title;
+    float       *dpi_scale;
+    char       **title;
+    iui_scope_t *svc_scope;
+    void       **svc_toasts;
+    void       **svc_tooltips;
+    void       **svc_palette;
+    void       **svc_menu;
+    void       **svc_hints;
+    void       **svc_inspector;
 } iui_wins_soa_t;
 
 /* Reactive Scopes & Cleanups & Context KVs */
@@ -570,6 +580,12 @@ bool       iui_scroll_tick_all(iui_ctx_t *ctx, float dt_sec);
 bool       iui_sb_compute_geom(const iui_ctx_t *ctx, uint32_t idx, bool horiz,
                                iui_rect_t *out_track, iui_rect_t *out_thumb);
 iui_vec2_t iui_layout_measure_text_node(const iui_ctx_t *ctx, uint32_t idx, float max_w);
+float      iui_measure_str_px_w(const iui_ctx_t *ctx, const char *s, size_t len,
+                                float font_px, bool mono, uint8_t weight);
+bool       iui_text_node_is_truncated(const iui_ctx_t *ctx, uint32_t idx);
+void       iui_tooltip_show_for(iui_tooltip_mgr_t *mgr, iui_node_t target, const char *text);
+void       iui_tooltip_hide_for(iui_tooltip_mgr_t *mgr, iui_node_t target);
+void       iui_ellipsis_wire_tooltip(iui_ctx_t *ctx, iui_node_t node);
 
 void  iui_theme_init_ctx(iui_ctx_t *ctx);
 

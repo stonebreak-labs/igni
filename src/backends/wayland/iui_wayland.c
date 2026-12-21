@@ -35,6 +35,13 @@ static uint64_t wl_now_ms(void *ud) {
     return (uint64_t)ts.tv_sec * 1000u + (uint64_t)(ts.tv_nsec / 1000000L);
 }
 
+static double wl_now_ms_f64(void *ud) {
+    (void)ud;
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (double)ts.tv_sec * 1000.0 + (double)ts.tv_nsec * 1e-6;
+}
+
 static iui_wl_win_t *find_win_by_handle(iui_wl_backend_t *be, iui_win_t h) {
     if (!be || iui_win_is_null(h)) return NULL;
     for (uint32_t i = 0u; i < IUI_WL_MAX_WINDOWS; i++) {
@@ -841,6 +848,11 @@ static const struct zwp_text_input_v3_listener k_ti_l = {
     .commit_string = ti_commit, .delete_surrounding_text = ti_del_surrounding, .done = ti_done,
 };
 
+static void wl_vtable_win_set_route(void *ud, iui_win_t win, const char *hash, const char *title) {
+    (void)hash;
+    if (title && title[0]) wl_vtable_win_set_title(ud, win, title);
+}
+
 static void wl_vtable_sync_a11y(void *ud, const iui_a11y_change_t *changes, uint32_t count) {
     (void)ud; (void)changes; (void)count;
 }
@@ -898,12 +910,14 @@ bool iui_wl_backend_init(iui_wl_backend_t *be, iui_ctx_t *ctx, bool headless, co
         .name              = headless ? "vulkan-headless" : "wayland-vulkan",
         .ud                = be,
         .now_ms            = wl_now_ms,
+        .now_ms_f64        = wl_now_ms_f64,
         .wake              = wl_wake,
         .win_create        = wl_vtable_win_create,
         .popup_create      = wl_vtable_popup_create,
         .win_destroy       = wl_vtable_win_destroy,
         .win_set_title     = wl_vtable_win_set_title,
         .win_set_size      = wl_vtable_win_set_size,
+        .win_set_route     = wl_vtable_win_set_route,
         .measure_text      = wl_vtable_measure_text,
         .measure_text_w    = wl_vtable_measure_text_w,
         .submit_render_plan = wl_vtable_submit_plan,
@@ -1527,4 +1541,48 @@ int iui_wl_app_run(const iui_wl_app_desc_t *desc, int argc, char **argv) {
     iui_wl_backend_destroy(&be);
     iui_ctx_destroy(ctx);
     return rc;
+}
+
+typedef struct {
+    const iui_app_desc_t *desc;
+    const char           *initial_route;
+} iui_app_wl_wrap_t;
+
+static void iui_app_wl_on_mount(iui_ctx_t *ctx, iui_win_t win, void *ud) {
+    iui_app_wl_wrap_t *w = (iui_app_wl_wrap_t *)ud;
+    if (!w || !w->desc) return;
+    if (w->desc->on_mount) w->desc->on_mount(ctx, win, w->desc->ud);
+    if (w->initial_route && w->desc->on_route) {
+        w->desc->on_route(ctx, w->initial_route, w->desc->ud);
+    }
+}
+
+static bool iui_app_wl_on_tick(iui_ctx_t *ctx, float dt_sec, void *ud) {
+    iui_app_wl_wrap_t *w = (iui_app_wl_wrap_t *)ud;
+    if (w && w->desc && w->desc->on_tick) {
+        return w->desc->on_tick(ctx, dt_sec, w->desc->ud);
+    }
+    return false;
+}
+
+int iui_app_run(const iui_app_desc_t *desc, int argc, char **argv) {
+    if (!desc) return 2;
+    const char *initial_route = NULL;
+    for (int i = 1; i + 1 < argc; i++) {
+        if (strcmp(argv[i], "--route") == 0) initial_route = argv[i + 1];
+    }
+    iui_app_wl_wrap_t wrap = {
+        .desc          = desc,
+        .initial_route = initial_route,
+    };
+    iui_wl_app_desc_t wl_desc = {
+        .title     = desc->title,
+        .app_id    = desc->app_id,
+        .default_w = desc->default_w,
+        .default_h = desc->default_h,
+        .on_mount  = iui_app_wl_on_mount,
+        .on_tick   = desc->on_tick ? iui_app_wl_on_tick : NULL,
+        .ud        = &wrap,
+    };
+    return iui_wl_app_run(&wl_desc, argc, argv);
 }

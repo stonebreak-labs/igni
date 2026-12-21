@@ -19,8 +19,9 @@ typedef struct iui_backend_vtable {
     const char *name;
     void       *ud;
 
-    /* Monotonic clock in milliseconds */
+    /* Monotonic clock in milliseconds (u64 + optional high-precision f64) */
     uint64_t (*now_ms)(void *ud);
+    double   (*now_ms_f64)(void *ud);
 
     /* Wake sleeping event loop from async worker thread */
     void (*wake)(void *ud);
@@ -31,6 +32,7 @@ typedef struct iui_backend_vtable {
     void (*win_destroy)(void *ud, iui_win_t win);
     void (*win_set_title)(void *ud, iui_win_t win, const char *title);
     void (*win_set_size)(void *ud, iui_win_t win, float w, float h);
+    void (*win_set_route)(void *ud, iui_win_t win, const char *hash, const char *title);
 
     /* Text measurement (FreeType/HarfBuzz on Linux, Canvas/FontMetrics on WASM) */
     iui_measure_text_fn   measure_text;
@@ -53,6 +55,10 @@ typedef struct iui_backend_vtable {
 
 void                        iui_ctx_set_backend(iui_ctx_t *ctx, const iui_backend_vtable_t *backend);
 const iui_backend_vtable_t *iui_ctx_backend(const iui_ctx_t *ctx);
+
+/* Cross-platform backend convenience helpers (work seamlessly on Native + WASM) */
+double                      iui_now_ms_f64(iui_ctx_t *ctx);
+void                        iui_win_set_route(iui_ctx_t *ctx, iui_win_t win, const char *hash, const char *title);
 
 #ifdef __cplusplus
 }

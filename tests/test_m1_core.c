@@ -1249,6 +1249,287 @@ static void test_m6_ruthless_overflow_auditor_and_scope_listeners(void) {
     }
 }
 
+/* ==================== 9. M9 Core DX Ergonomics & Layout Polish ==================== */
+
+typedef struct {
+    int   mount_count;
+    int   cleanup_count;
+    int   click_count;
+    int   last_val;
+    iui_sig_i32_t dep;
+} m9_slot_ud_t;
+
+static void m9_slot_inner_cleanup(void *ud) {
+    m9_slot_ud_t *s = (m9_slot_ud_t *)ud;
+    s->cleanup_count++;
+}
+
+static void m9_slot_mount(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
+    m9_slot_ud_t *s = (m9_slot_ud_t *)ud;
+    s->mount_count++;
+    s->last_val = (int)iui_get(ctx, s->dep);
+    int *scoped_buf = (int *)iui_scope_calloc(ctx, 16u, sizeof(int));
+    if (scoped_buf) scoped_buf[0] = s->last_val;
+    iui_on_cleanup(ctx, m9_slot_inner_cleanup, s);
+    IUI_MOUNT(ctx, parent) {
+        IUI_TEXT("Slot child", &(iui_text_t){ .role = IUI_TYPE_BODY });
+    }
+}
+
+static void m9_btn_click_cb(iui_ev_t *ev, void *ud) {
+    (void)ev;
+    int *cnt = (int *)ud;
+    (*cnt)++;
+}
+
+static int32_t m9_double_memo(iui_ctx_t *ctx, void *ud) {
+    iui_sig_i32_t *src = (iui_sig_i32_t *)ud;
+    return iui_get(ctx, *src) * 2;
+}
+
+typedef struct {
+    double fake_ms;
+    char   last_hash[64];
+    char   last_title[64];
+} m9_fake_be_t;
+
+static double m9_be_now_f64(void *ud) {
+    return ((m9_fake_be_t *)ud)->fake_ms;
+}
+
+static void m9_be_set_route(void *ud, iui_win_t win, const char *hash, const char *title) {
+    (void)win;
+    m9_fake_be_t *fb = (m9_fake_be_t *)ud;
+    snprintf(fb->last_hash, sizeof(fb->last_hash), "%s", hash ? hash : "");
+    snprintf(fb->last_title, sizeof(fb->last_title), "%s", title ? title : "");
+}
+
+static void test_m9_core_dx_ergonomics(void) {
+    /* 1. iui_scope_alloc / iui_scope_calloc zero-init & auto-free on scope dispose */
+    {
+        iui_ctx_t *ctx = iui_ctx_create();
+        iui_scope_t sc = iui_scope_create(ctx, iui_scope_current(ctx));
+        iui_scope_push(ctx, sc);
+        uint64_t *arr = (uint64_t *)iui_scope_calloc(ctx, 32u, sizeof(uint64_t));
+        CHECK(arr != NULL, "m9: iui_scope_calloc returns non-NULL");
+        bool all_zero = true;
+        for (uint32_t i = 0u; i < 32u; i++) {
+            if (arr && arr[i] != 0u) all_zero = false;
+        }
+        CHECK(all_zero, "m9: iui_scope_calloc memory is zero-initialized");
+        char *buf = (char *)iui_scope_alloc(ctx, 128u);
+        CHECK(buf != NULL && buf[0] == '\0' && buf[127] == '\0', "m9: iui_scope_alloc zero-initialized");
+        CHECK(iui_scope_alloc(ctx, 0u) == NULL, "m9: iui_scope_alloc(0) returns NULL");
+        iui_scope_pop(ctx);
+        iui_scope_dispose(ctx, sc); /* ASan+LSan verifies 0 leaks */
+        iui_ctx_destroy(ctx);
+    }
+
+    /* 2. Compile-time _Generic typed signals: bool, i32, f32, str, rgba + typed memo */
+    {
+        iui_ctx_t *ctx = iui_ctx_create();
+        iui_sig_bool_t sb = iui_tsig_bool(ctx, false);
+        iui_sig_i32_t  si = iui_tsig_i32(ctx, 7);
+        iui_sig_f32_t  sf = iui_tsig_f32(ctx, 1.5f);
+        iui_sig_str_t  ss = iui_tsig_str(ctx, "hello");
+        iui_sig_rgba_t sc = iui_tsig_rgba(ctx, iui_rgba(0.1f, 0.2f, 0.3f, 1.0f));
+        iui_sig_i32_t  dbl = iui_tmemo_i32(ctx, m9_double_memo, &si);
+
+        CHECK(iui_get(ctx, sb) == false, "m9: _Generic bool get");
+        CHECK(iui_get(ctx, si) == 7 && iui_get(ctx, dbl) == 14, "m9: _Generic i32 + memo get");
+        CHECK(fabsf(iui_get(ctx, sf) - 1.5f) < 1e-4f, "m9: _Generic f32 get");
+        CHECK(strcmp(iui_get(ctx, ss), "hello") == 0, "m9: _Generic str get");
+        CHECK(iui_rgba_eq(iui_get(ctx, sc), iui_rgba(0.1f, 0.2f, 0.3f, 1.0f)), "m9: _Generic rgba get");
+
+        CHECK(iui_set(ctx, sb, true) && iui_get(ctx, sb) == true, "m9: _Generic bool set");
+        CHECK(!iui_set(ctx, sb, true), "m9: _Generic bool equality short-circuit");
+        CHECK(iui_set(ctx, si, 21) && iui_get(ctx, dbl) == 42, "m9: _Generic i32 set updates memo");
+        CHECK(iui_set(ctx, sf, 3.25f) && fabsf(iui_get(ctx, sf) - 3.25f) < 1e-4f, "m9: _Generic f32 set");
+        CHECK(iui_set(ctx, ss, "ignite") && strcmp(iui_get(ctx, ss), "ignite") == 0, "m9: _Generic str set");
+        CHECK(iui_set(ctx, sc, iui_rgba(0.9f, 0.4f, 0.1f, 1.0f)) &&
+              iui_rgba_eq(iui_get(ctx, sc), iui_rgba(0.9f, 0.4f, 0.1f, 1.0f)), "m9: _Generic rgba set");
+
+        iui_ctx_destroy(ctx);
+    }
+
+    /* 3. Direct reactive & layout fields on iui_box_t, iui_text_t, iui_btn_t (0 layout passes on paint-only!) */
+    {
+        iui_ctx_t *ctx = iui_ctx_create();
+        iui_win_t  win = iui_win_create(ctx, "M9Direct", 640.0f, 480.0f, 1.0f);
+        iui_node_t root = iui_win_root(ctx, win);
+
+        iui_sig_rgba_t bg_s  = iui_tsig_rgba(ctx, iui_rgba(0.15f, 0.18f, 0.22f, 1.0f));
+        iui_sig_f32_t  op_s  = iui_tsig_f32(ctx, 1.0f);
+        iui_sig_bool_t vis_s = iui_tsig_bool(ctx, true);
+        iui_sig_rgba_t fg_s  = iui_tsig_rgba(ctx, iui_rgba(0.95f, 0.96f, 0.98f, 1.0f));
+        iui_sig_bool_t dis_s = iui_tsig_bool(ctx, false);
+        iui_sig_str_t  lbl_s = iui_tsig_str(ctx, "Run");
+        iui_sig_i32_t  ton_s = iui_tsig_i32(ctx, (int32_t)IUI_TONE_ACCENT);
+
+        int clicks = 0;
+        iui_node_t def_box = IUI_NODE_NULL, reactive_box = IUI_NODE_NULL, rtxt = IUI_NODE_NULL, rbtn = IUI_NODE_NULL;
+
+        IUI_MOUNT(ctx, root) {
+            def_box = iui_build_box(ctx, &(iui_box_t){ .layout = { .w = iui_rem(8.0f), .h = iui_rem(4.0f) } });
+            reactive_box = iui_build_box(ctx, &(iui_box_t){
+                .layout = { .w = iui_rem(16.0f), .h = iui_rem(10.0f), .scroll_y = true,
+                            .clip_overflow = true, .no_shrink = true, .cursor = IUI_CURSOR_GRAB },
+                .style  = { .bg_sig = bg_s.sig, .opacity_sig = op_s.sig, .visible_sig = vis_s.sig },
+            });
+            IUI_INTO(reactive_box) {
+                rtxt = IUI_TEXT("Reactive FG", &(iui_text_t){ .role = IUI_TYPE_BODY, .fg_sig = fg_s.sig, .no_shrink = true });
+                rbtn = IUI_BUTTON(&(iui_btn_t){
+                    .label_sig = lbl_s.sig, .disabled_sig = dis_s.sig, .tone_sig = ton_s.sig,
+                    .variant = IUI_BTN_SURFACE, .on_click = m9_btn_click_cb, .ud = &clicks,
+                });
+            }
+        }
+
+        CHECK(fabsf(iui_node_get_layout(ctx, def_box)->flex_shrink - 1.0f) < 1e-4f,
+              "m9: {0} box spec preserves default flex_shrink = 1.0f");
+        CHECK(fabsf(iui_node_get_layout(ctx, reactive_box)->flex_shrink - 0.0f) < 1e-4f &&
+              iui_node_get_layout(ctx, reactive_box)->scroll_y &&
+              iui_node_get_layout(ctx, reactive_box)->clip_overflow &&
+              iui_node_get_style(ctx, reactive_box)->cursor == IUI_CURSOR_GRAB,
+              "m9: box layout spec wires scroll_y, clip_overflow, no_shrink, cursor");
+        CHECK(fabsf(iui_node_get_layout(ctx, rtxt)->flex_shrink - 0.0f) < 1e-4f,
+              "m9: text no_shrink sets flex_shrink = 0.0f");
+
+        iui_layout_solve(ctx, win);
+        uint64_t passes_before = iui_layout_stats(ctx).layout_pass_count;
+
+        /* Paint-only signal updates MUST cause ZERO layout passes! */
+        iui_set(ctx, bg_s, iui_rgba(0.25f, 0.30f, 0.40f, 1.0f));
+        iui_set(ctx, op_s, 0.75f);
+        iui_set(ctx, fg_s, iui_rgba(0.90f, 0.80f, 0.20f, 1.0f));
+        iui_set(ctx, ton_s, (int32_t)IUI_TONE_DANGER);
+        iui_set(ctx, dis_s, true);
+        CHECK(!iui_layout_solve(ctx, win), "m9: paint-only bg/opacity/fg/tone/disabled updates skip layout solve");
+        CHECK(iui_layout_stats(ctx).layout_pass_count == passes_before,
+              "m9: layout_passes_delta == 0 on paint-only spec bindings");
+
+        /* Disabled button suppresses clicks; re-enabling restores clicks */
+        iui_rect_t br = iui_node_rect(ctx, rbtn);
+        float bx = br.x + br.w * 0.5f, by = br.y + br.h * 0.5f;
+        iui_input_pointer_down(ctx, win, bx, by, 0u, 10u);
+        iui_input_pointer_up(ctx, win, bx, by, 0u, 20u);
+        CHECK(clicks == 0, "m9: button with disabled_sig=true suppresses on_click");
+
+        iui_set(ctx, dis_s, false);
+        CHECK(iui_layout_stats(ctx).layout_pass_count == passes_before,
+              "m9: re-enabling disabled_sig causes 0 layout passes");
+        iui_input_pointer_down(ctx, win, bx, by, 0u, 30u);
+        iui_input_pointer_up(ctx, win, bx, by, 0u, 40u);
+        CHECK(clicks == 1, "m9: button fires on_click once disabled_sig=false");
+
+        /* label_sig updates button text; visible_sig hides box */
+        iui_set(ctx, lbl_s, "Running...");
+        iui_node_t btxt = iui_node_first_child(ctx, rbtn);
+        CHECK(strcmp(iui_node_get_text(ctx, btxt), "Running...") == 0, "m9: button label_sig updated text");
+        iui_set(ctx, vis_s, false);
+        CHECK(iui_node_get_layout(ctx, reactive_box)->display == IUI_DISPLAY_NONE, "m9: visible_sig=false hides box");
+
+        iui_ctx_destroy(ctx);
+    }
+
+    /* 4. IUI_REACTIVE_SLOT automatic child-scope disposal & remount */
+    {
+        iui_ctx_t *ctx = iui_ctx_create();
+        iui_win_t  win = iui_win_create(ctx, "M9Slot", 400.0f, 300.0f, 1.0f);
+        iui_node_t root = iui_win_root(ctx, win);
+
+        m9_slot_ud_t su;
+        memset(&su, 0, sizeof(su));
+        su.dep = iui_tsig_i32(ctx, 10);
+
+        uint32_t scopes_before = iui_scope_alive_count(ctx);
+        iui_scope_t outer_sc = iui_scope_create(ctx, iui_scope_current(ctx));
+        iui_scope_push(ctx, outer_sc);
+        IUI_MOUNT(ctx, root) {
+            IUI_REACTIVE_SLOT(su.dep.sig, m9_slot_mount, &su);
+        }
+        iui_scope_pop(ctx);
+        CHECK(su.mount_count == 1 && su.cleanup_count == 0 && su.last_val == 10,
+              "m9: IUI_REACTIVE_SLOT mounts initial child scope");
+        uint32_t scopes_mounted = iui_scope_alive_count(ctx);
+        CHECK(scopes_mounted == scopes_before + 3u, "m9: IUI_REACTIVE_SLOT creates exact outer + effect + child scopes");
+
+        for (int v = 11; v <= 15; v++) {
+            iui_set(ctx, su.dep, v);
+        }
+        CHECK(su.mount_count == 6 && su.cleanup_count == 5 && su.last_val == 15,
+              "m9: IUI_REACTIVE_SLOT disposes prior scope & remounts cleanly on every change");
+        CHECK(iui_scope_alive_count(ctx) == scopes_mounted,
+              "m9: IUI_REACTIVE_SLOT leaks 0 child scopes across repeated remounts");
+
+        iui_scope_dispose(ctx, outer_sc);
+        CHECK(su.cleanup_count == 6 && iui_scope_alive_count(ctx) == scopes_before,
+              "m9: IUI_REACTIVE_SLOT disposes final child scope cleanly with 0 leaked scopes");
+        iui_ctx_destroy(ctx);
+    }
+
+    /* 5. Automatic scrollbar gutter reservation on IUI_SCROLL */
+    {
+        iui_ctx_t *ctx = iui_ctx_create();
+        iui_win_t  win = iui_win_create(ctx, "M9Gutter", 400.0f, 300.0f, 1.0f);
+        iui_node_t root = iui_win_root(ctx, win);
+
+        iui_node_t sc_auto = IUI_NODE_NULL, sc_no = IUI_NODE_NULL, sc_short = IUI_NODE_NULL;
+        iui_node_t ch_auto = IUI_NODE_NULL, ch_no = IUI_NODE_NULL;
+
+        IUI_MOUNT(ctx, root) {
+            sc_auto = iui_build_scroll(ctx, &(iui_scroll_t){ .w = iui_px(200.0f), .h = iui_px(100.0f) });
+            IUI_INTO(sc_auto) {
+                ch_auto = iui_build_box(ctx, &(iui_box_t){ .layout = { .w = iui_pct(100.0f), .h = iui_px(300.0f) } });
+            }
+            sc_no = iui_build_scroll(ctx, &(iui_scroll_t){ .w = iui_px(200.0f), .h = iui_px(100.0f), .no_auto_gutter = true });
+            IUI_INTO(sc_no) {
+                ch_no = iui_build_box(ctx, &(iui_box_t){ .layout = { .w = iui_pct(100.0f), .h = iui_px(300.0f) } });
+            }
+            sc_short = iui_build_scroll(ctx, &(iui_scroll_t){ .w = iui_px(200.0f), .h = iui_px(100.0f) });
+            IUI_INTO(sc_short) {
+                iui_build_box(ctx, &(iui_box_t){ .layout = { .w = iui_pct(100.0f), .h = iui_px(40.0f) } });
+            }
+        }
+        iui_layout_solve(ctx, win);
+
+        const iui_layout_out_t *lo_auto  = iui_node_get_rect_out(ctx, sc_auto);
+        const iui_layout_out_t *lo_no    = iui_node_get_rect_out(ctx, sc_no);
+        const iui_layout_out_t *lo_short = iui_node_get_rect_out(ctx, sc_short);
+        CHECK(lo_auto->gutter_r >= 13.5f && iui_node_rect(ctx, ch_auto).w <= 200.0f - 13.5f,
+              "m9: overflowing IUI_SCROLL auto-reserves right gutter >= 14px");
+        CHECK(lo_no->gutter_r < 0.1f && fabsf(iui_node_rect(ctx, ch_no).w - 200.0f) < 0.5f,
+              "m9: IUI_SCROLL with no_auto_gutter=true reserves 0 gutter");
+        CHECK(lo_short->gutter_r < 0.1f,
+              "m9: non-overflowing IUI_SCROLL reserves 0 gutter");
+
+        iui_ctx_destroy(ctx);
+    }
+
+    /* 6. Backend vtable now_ms_f64 & win_set_route */
+    {
+        iui_ctx_t *ctx = iui_ctx_create();
+        m9_fake_be_t fb;
+        memset(&fb, 0, sizeof(fb));
+        fb.fake_ms = 12345.678;
+        iui_backend_vtable_t vt;
+        memset(&vt, 0, sizeof(vt));
+        vt.name          = "m9-test";
+        vt.ud            = &fb;
+        vt.now_ms_f64    = m9_be_now_f64;
+        vt.win_set_route = m9_be_set_route;
+        iui_ctx_set_backend(ctx, &vt);
+
+        iui_win_t win = iui_win_create(ctx, "RouteWin", 400.0f, 300.0f, 1.0f);
+        CHECK(fabs(iui_now_ms_f64(ctx) - 12345.678) < 1e-6, "m9: iui_now_ms_f64 dispatches to backend");
+        iui_win_set_route(ctx, win, "#/docs", "Ignite Docs");
+        CHECK(strcmp(fb.last_hash, "#/docs") == 0 && strcmp(fb.last_title, "Ignite Docs") == 0,
+              "m9: iui_win_set_route dispatches hash + title to backend");
+
+        iui_ctx_destroy(ctx);
+    }
+}
+
 int main(void) {
     test_scene_generational_soa();
     test_signals_memos_scopes_context();
@@ -1262,6 +1543,7 @@ int main(void) {
     test_reg_grid_minmax_fr_no_overflow();
     test_reg_virtual_list_reorder_dirty();
     test_m6_ruthless_overflow_auditor_and_scope_listeners();
+    test_m9_core_dx_ergonomics();
 
     printf("test_m1_core: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;

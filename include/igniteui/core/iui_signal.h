@@ -21,6 +21,10 @@ bool        iui_scope_is_alive(const iui_ctx_t *ctx, iui_scope_t scope);
 uint32_t    iui_scope_alive_count(const iui_ctx_t *ctx);
 void        iui_on_cleanup(iui_ctx_t *ctx, iui_cleanup_fn fn, void *ud);
 
+/* Scope-owned zero-initialized allocations: auto-freed when owning scope disposes */
+void       *iui_scope_alloc(iui_ctx_t *ctx, size_t size);
+void       *iui_scope_calloc(iui_ctx_t *ctx, size_t count, size_t size);
+
 /* ==================== Scoped Context (Zero Globals / Zero Prop Drilling) ==================== */
 
 typedef uint64_t iui_ctx_key_t;
@@ -69,6 +73,62 @@ bool iui_sig_set_ptr(iui_ctx_t *ctx, iui_sig_t sig, void *v);
 /* Force notification for in-place mutated ptr/list backing storage */
 void iui_sig_notify(iui_ctx_t *ctx, iui_sig_t sig);
 
+/* ==================== Compile-Time _Generic Typed Signals (ISO C11) ====================
+ * Distinct zero-overhead wrappers around iui_sig_t enabling compile-time type-checked
+ * iui_get(ctx, s) / iui_set(ctx, s, v) alongside the untyped iui_sig_t API.
+ */
+typedef struct { iui_sig_t sig; } iui_sig_bool_t;
+typedef struct { iui_sig_t sig; } iui_sig_i32_t;
+typedef struct { iui_sig_t sig; } iui_sig_f32_t;
+typedef struct { iui_sig_t sig; } iui_sig_str_t;
+typedef struct { iui_sig_t sig; } iui_sig_rgba_t;
+
+static inline iui_sig_bool_t iui_tsig_bool(iui_ctx_t *ctx, bool initial) {
+    iui_sig_bool_t s = { iui_sig_bool(ctx, initial) }; return s;
+}
+static inline iui_sig_i32_t iui_tsig_i32(iui_ctx_t *ctx, int32_t initial) {
+    iui_sig_i32_t s = { iui_sig_i32(ctx, initial) }; return s;
+}
+static inline iui_sig_f32_t iui_tsig_f32(iui_ctx_t *ctx, float initial) {
+    iui_sig_f32_t s = { iui_sig_f32(ctx, initial) }; return s;
+}
+static inline iui_sig_str_t iui_tsig_str(iui_ctx_t *ctx, const char *initial) {
+    iui_sig_str_t s = { iui_sig_str(ctx, initial) }; return s;
+}
+static inline iui_sig_rgba_t iui_tsig_rgba(iui_ctx_t *ctx, iui_rgba_t initial) {
+    iui_sig_rgba_t s = { iui_sig_rgba(ctx, initial) }; return s;
+}
+
+static inline bool        iui_tsig_get_bool(iui_ctx_t *ctx, iui_sig_bool_t s) { return iui_sig_get_bool(ctx, s.sig); }
+static inline int32_t     iui_tsig_get_i32(iui_ctx_t *ctx, iui_sig_i32_t s)   { return iui_sig_get_i32(ctx, s.sig); }
+static inline float       iui_tsig_get_f32(iui_ctx_t *ctx, iui_sig_f32_t s)   { return iui_sig_get_f32(ctx, s.sig); }
+static inline const char *iui_tsig_get_str(iui_ctx_t *ctx, iui_sig_str_t s)   { return iui_sig_get_str(ctx, s.sig); }
+static inline iui_rgba_t  iui_tsig_get_rgba(iui_ctx_t *ctx, iui_sig_rgba_t s) { return iui_sig_get_rgba(ctx, s.sig); }
+
+static inline bool iui_tsig_set_bool(iui_ctx_t *ctx, iui_sig_bool_t s, bool v)       { return iui_sig_set_bool(ctx, s.sig, v); }
+static inline bool iui_tsig_set_i32(iui_ctx_t *ctx, iui_sig_i32_t s, int32_t v)      { return iui_sig_set_i32(ctx, s.sig, v); }
+static inline bool iui_tsig_set_f32(iui_ctx_t *ctx, iui_sig_f32_t s, float v)        { return iui_sig_set_f32(ctx, s.sig, v); }
+static inline bool iui_tsig_set_str(iui_ctx_t *ctx, iui_sig_str_t s, const char *v)  { return iui_sig_set_str(ctx, s.sig, v); }
+static inline bool iui_tsig_set_rgba(iui_ctx_t *ctx, iui_sig_rgba_t s, iui_rgba_t v) { return iui_sig_set_rgba(ctx, s.sig, v); }
+
+#if !defined(__cplusplus)
+#define iui_get(ctx, s) _Generic((s), \
+    iui_sig_bool_t: iui_tsig_get_bool, \
+    iui_sig_i32_t:  iui_tsig_get_i32,  \
+    iui_sig_f32_t:  iui_tsig_get_f32,  \
+    iui_sig_str_t:  iui_tsig_get_str,  \
+    iui_sig_rgba_t: iui_tsig_get_rgba  \
+)((ctx), (s))
+
+#define iui_set(ctx, s, v) _Generic((s), \
+    iui_sig_bool_t: iui_tsig_set_bool, \
+    iui_sig_i32_t:  iui_tsig_set_i32,  \
+    iui_sig_f32_t:  iui_tsig_set_f32,  \
+    iui_sig_str_t:  iui_tsig_set_str,  \
+    iui_sig_rgba_t: iui_tsig_set_rgba  \
+)((ctx), (s), (v))
+#endif
+
 /* ==================== Glitch-Free Derived Memos ==================== */
 
 typedef bool       (*iui_memo_bool_fn)(iui_ctx_t *ctx, void *ud);
@@ -84,6 +144,22 @@ iui_sig_t iui_memo_f32(iui_ctx_t *ctx, iui_memo_f32_fn fn, void *ud);
 iui_sig_t iui_memo_rgba(iui_ctx_t *ctx, iui_memo_rgba_fn fn, void *ud);
 iui_sig_t iui_memo_str(iui_ctx_t *ctx, iui_memo_str_fn fn, void *ud);
 iui_sig_t iui_memo_ptr(iui_ctx_t *ctx, iui_memo_ptr_fn fn, void *ud);
+
+static inline iui_sig_bool_t iui_tmemo_bool(iui_ctx_t *ctx, iui_memo_bool_fn fn, void *ud) {
+    iui_sig_bool_t s = { iui_memo_bool(ctx, fn, ud) }; return s;
+}
+static inline iui_sig_i32_t iui_tmemo_i32(iui_ctx_t *ctx, iui_memo_i32_fn fn, void *ud) {
+    iui_sig_i32_t s = { iui_memo_i32(ctx, fn, ud) }; return s;
+}
+static inline iui_sig_f32_t iui_tmemo_f32(iui_ctx_t *ctx, iui_memo_f32_fn fn, void *ud) {
+    iui_sig_f32_t s = { iui_memo_f32(ctx, fn, ud) }; return s;
+}
+static inline iui_sig_str_t iui_tmemo_str(iui_ctx_t *ctx, iui_memo_str_fn fn, void *ud) {
+    iui_sig_str_t s = { iui_memo_str(ctx, fn, ud) }; return s;
+}
+static inline iui_sig_rgba_t iui_tmemo_rgba(iui_ctx_t *ctx, iui_memo_rgba_fn fn, void *ud) {
+    iui_sig_rgba_t s = { iui_memo_rgba(ctx, fn, ud) }; return s;
+}
 
 /* ==================== Reactive Effects, Batching & Untracking ==================== */
 
@@ -141,6 +217,10 @@ typedef void     (*iui_mount_row_fn)(iui_ctx_t *ctx, iui_node_t parent, uint64_t
 /* Conditional mount: swaps child scope ONLY when boolean flips */
 iui_node_t iui_show(iui_ctx_t *ctx, iui_node_t parent, iui_sig_t cond_sig,
                     iui_mount_fn mount_then, iui_mount_fn mount_else, void *ud);
+
+/* Reactive slot: cleanly disposes prior child scope & re-mounts whenever dep_sig changes */
+iui_node_t iui_reactive_slot(iui_ctx_t *ctx, iui_node_t parent, iui_sig_t dep_sig,
+                             iui_mount_fn mount_fn, void *ud);
 
 /* Multi-branch switch/match */
 typedef struct {

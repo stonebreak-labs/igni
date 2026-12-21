@@ -1093,12 +1093,13 @@ static void push_syn_span(iui_text_span_t *out, uint32_t *cnt, uint32_t max_span
     sp->monospace = true;
 }
 
-uint32_t iui_syntax_highlight_line(const iui_tokens_t *tok, iui_lang_t lang,
-                                   const char *line, uint32_t len,
-                                   bool in_block_comment, bool *out_in_block_comment,
-                                   iui_text_span_t *out_spans, uint32_t max_spans) {
+static uint32_t iui_syntax_c11_line(const iui_tokens_t *tok,
+                                    const char *line, uint32_t len,
+                                    bool in_block_comment, bool *out_in_block_comment,
+                                    iui_text_span_t *out_spans, uint32_t max_spans, void *ud) {
+    (void)ud;
     if (out_in_block_comment) *out_in_block_comment = in_block_comment;
-    if (lang != IUI_LANG_C11 || !line || len == 0u || !out_spans || max_spans == 0u) return 0u;
+    if (!line || len == 0u || !out_spans || max_spans == 0u) return 0u;
 
     /* WCAG 2.2 AA+ verified syntax token palette derived from active theme */
     bool dark = tok ? tok->is_dark : true;
@@ -1216,6 +1217,154 @@ uint32_t iui_syntax_highlight_line(const iui_tokens_t *tok, iui_lang_t lang,
 
     if (out_in_block_comment) *out_in_block_comment = in_block_comment;
     return cnt;
+}
+
+/* Built-in WCAG 2.2 AA+ JSON Syntax Highlighter */
+static uint32_t iui_syntax_json_line(const iui_tokens_t *tok,
+                                     const char *line, uint32_t len,
+                                     bool in_block_state, bool *out_in_block_state,
+                                     iui_text_span_t *out_spans, uint32_t max_spans, void *ud) {
+    (void)ud;
+    if (out_in_block_state) *out_in_block_state = in_block_state;
+    if (!line || len == 0u || !out_spans || max_spans == 0u) return 0u;
+
+    bool dark = tok ? tok->is_dark : true;
+    iui_rgba_t bg = tok ? tok->surface_card : iui_rgba_hex("#151a24", 1.0f);
+    bg.a = 1.0f;
+
+    iui_rgba_t c_key  = iui_wcag_adapt_fg(dark ? iui_rgba_hex("#38bdf8", 1.0f) : iui_rgba_hex("#0369a1", 1.0f), bg, NULL, 5.0f);
+    iui_rgba_t c_str  = iui_wcag_adapt_fg(dark ? iui_rgba_hex("#4ade80", 1.0f) : iui_rgba_hex("#15803d", 1.0f), bg, NULL, 5.0f);
+    iui_rgba_t c_num  = iui_wcag_adapt_fg(dark ? iui_rgba_hex("#fbbf24", 1.0f) : iui_rgba_hex("#b45309", 1.0f), bg, NULL, 5.0f);
+    iui_rgba_t c_kw   = iui_wcag_adapt_fg(dark ? iui_rgba_hex("#c084fc", 1.0f) : iui_rgba_hex("#6d28d9", 1.0f), bg, NULL, 5.0f);
+    iui_rgba_t c_punc = tok ? tok->fg_secondary : iui_rgba_hex("#cbd5e1", 1.0f);
+
+    uint32_t cnt = 0u;
+    uint32_t i   = 0u;
+    while (i < len && cnt < max_spans) {
+        char ch = line[i];
+        if (ch == ' ' || ch == '\t' || ch == '\r') { i++; continue; }
+
+        if (ch == '"') {
+            uint32_t ss = i++;
+            while (i < len) {
+                if (line[i] == '\\' && i + 1u < len) { i += 2u; continue; }
+                if (line[i] == '"') { i++; break; }
+                i++;
+            }
+            /* Look ahead past whitespace for ':' -> JSON property key */
+            uint32_t la = i;
+            while (la < len && (line[la] == ' ' || line[la] == '\t')) la++;
+            bool is_key = (la < len && line[la] == ':');
+            push_syn_span(out_spans, &cnt, max_spans, ss, i - ss, is_key ? c_key : c_str, is_key, false);
+            continue;
+        }
+
+        if (isdigit((unsigned char)ch) || (ch == '-' && i + 1u < len && isdigit((unsigned char)line[i + 1u]))) {
+            uint32_t ns = i++;
+            while (i < len && (isdigit((unsigned char)line[i]) || line[i] == '.' ||
+                               line[i] == 'e' || line[i] == 'E' || line[i] == '+' || line[i] == '-')) {
+                i++;
+            }
+            push_syn_span(out_spans, &cnt, max_spans, ns, i - ns, c_num, false, false);
+            continue;
+        }
+
+        if (isalpha((unsigned char)ch)) {
+            uint32_t is = i++;
+            while (i < len && isalpha((unsigned char)line[i])) i++;
+            uint32_t ilen = i - is;
+            if ((ilen == 4u && (memcmp(line + is, "true", 4u) == 0 || memcmp(line + is, "null", 4u) == 0)) ||
+                (ilen == 5u && memcmp(line + is, "false", 5u) == 0)) {
+                push_syn_span(out_spans, &cnt, max_spans, is, ilen, c_kw, true, false);
+            }
+            continue;
+        }
+
+        uint32_t ps = i++;
+        while (i < len && (line[i] == '{' || line[i] == '}' || line[i] == '[' ||
+                           line[i] == ']' || line[i] == ':' || line[i] == ',')) {
+            i++;
+        }
+        push_syn_span(out_spans, &cnt, max_spans, ps, i - ps, c_punc, false, false);
+    }
+    return cnt;
+}
+
+#define IUI_SYNTAX_MAX_LANGS 64u
+
+typedef struct {
+    char          name[32];
+    iui_syntax_fn fn;
+    void         *ud;
+} iui_syntax_entry_t;
+
+static iui_syntax_entry_t g_syntax_langs[IUI_SYNTAX_MAX_LANGS];
+static uint32_t           g_syntax_lang_count = 0u;
+
+static bool syn_name_eq_ci(const char *a, const char *b) {
+    if (!a || !b) return false;
+    while (*a && *b) {
+        if (tolower((unsigned char)*a) != tolower((unsigned char)*b)) return false;
+        a++; b++;
+    }
+    return *a == '\0' && *b == '\0';
+}
+
+bool iui_syntax_register_lang(const char *name, iui_syntax_fn fn, void *ud) {
+    if (!name || !name[0] || !fn) return false;
+    for (uint32_t i = 0u; i < g_syntax_lang_count; i++) {
+        if (syn_name_eq_ci(g_syntax_langs[i].name, name)) {
+            g_syntax_langs[i].fn = fn;
+            g_syntax_langs[i].ud = ud;
+            return true;
+        }
+    }
+    if (g_syntax_lang_count >= IUI_SYNTAX_MAX_LANGS) return false;
+    iui_syntax_entry_t *e = &g_syntax_langs[g_syntax_lang_count++];
+    size_t n = strlen(name);
+    if (n >= sizeof(e->name)) n = sizeof(e->name) - 1u;
+    memcpy(e->name, name, n);
+    e->name[n] = '\0';
+    e->fn = fn;
+    e->ud = ud;
+    return true;
+}
+
+uint32_t iui_syntax_highlight_line_by_name(const iui_tokens_t *tok, const char *lang_name,
+                                           const char *line, uint32_t len,
+                                           bool in_block_state, bool *out_in_block_state,
+                                           iui_text_span_t *out_spans, uint32_t max_spans) {
+    if (out_in_block_state) *out_in_block_state = in_block_state;
+    if (!lang_name || !lang_name[0] || !line || len == 0u || !out_spans || max_spans == 0u) return 0u;
+    for (uint32_t i = 0u; i < g_syntax_lang_count; i++) {
+        if (syn_name_eq_ci(g_syntax_langs[i].name, lang_name) && g_syntax_langs[i].fn) {
+            return g_syntax_langs[i].fn(tok, line, len, in_block_state, out_in_block_state,
+                                        out_spans, max_spans, g_syntax_langs[i].ud);
+        }
+    }
+    if (syn_name_eq_ci(lang_name, "c11") || syn_name_eq_ci(lang_name, "c")) {
+        return iui_syntax_c11_line(tok, line, len, in_block_state, out_in_block_state, out_spans, max_spans, NULL);
+    }
+    if (syn_name_eq_ci(lang_name, "json")) {
+        return iui_syntax_json_line(tok, line, len, in_block_state, out_in_block_state, out_spans, max_spans, NULL);
+    }
+    return 0u;
+}
+
+uint32_t iui_syntax_highlight_line(const iui_tokens_t *tok, iui_lang_t lang,
+                                   const char *line, uint32_t len,
+                                   bool in_block_comment, bool *out_in_block_comment,
+                                   iui_text_span_t *out_spans, uint32_t max_spans) {
+    if (out_in_block_comment) *out_in_block_comment = in_block_comment;
+    if (lang == IUI_LANG_C11) {
+        return iui_syntax_highlight_line_by_name(tok, "c11", line, len,
+                                                 in_block_comment, out_in_block_comment, out_spans, max_spans);
+    }
+    if (lang == IUI_LANG_JSON) {
+        return iui_syntax_highlight_line_by_name(tok, "json", line, len,
+                                                 in_block_comment, out_in_block_comment, out_spans, max_spans);
+    }
+    return 0u;
 }
 
 /* ==================== Shared Text Measurement & Editing Helpers ==================== */
@@ -1752,6 +1901,7 @@ typedef struct {
     iui_doc_t          doc;
     bool               owns_doc;
     iui_lang_t         lang;
+    char               lang_name[32];
     bool               line_numbers;
     bool               read_only;
     iui_text_change_fn on_change;
@@ -2031,7 +2181,11 @@ static void iui_ed_sync(iui_ctx_t *ctx, iui_ed_rt_t *rt, bool scroll_to_caret) {
             iui_str_buf_free(&vis);
         } else {
             iui_node_set_text_n(ctx, sl->code_txt, lb.data, lb.len);
-            if (rt->lang == IUI_LANG_C11 && lb.len > 0u) {
+            if (lb.len > 0u && rt->lang_name[0]) {
+                uint32_t scnt = iui_syntax_highlight_line_by_name(tok, rt->lang_name, lb.data, (uint32_t)lb.len,
+                                                                  in_blk, &in_blk, spans, 96u);
+                iui_node_set_text_spans(ctx, sl->code_txt, spans, scnt);
+            } else if (lb.len > 0u && rt->lang != IUI_LANG_NONE) {
                 uint32_t scnt = iui_syntax_highlight_line(tok, rt->lang, lb.data, (uint32_t)lb.len,
                                                           in_blk, &in_blk, spans, 96u);
                 iui_node_set_text_spans(ctx, sl->code_txt, spans, scnt);
@@ -2217,6 +2371,9 @@ iui_node_t iui_build_code_editor(iui_ctx_t *ctx, const iui_editor_t *spec) {
     rt->owner_scope  = iui_scope_current(ctx);
     rt->scroll_box   = box;
     rt->lang         = spec ? spec->lang : IUI_LANG_NONE;
+    if (spec && spec->lang_name && spec->lang_name[0]) {
+        snprintf(rt->lang_name, sizeof(rt->lang_name), "%s", spec->lang_name);
+    }
     rt->line_numbers = spec ? spec->line_numbers : true;
     rt->read_only    = spec ? spec->read_only : false;
     rt->on_change    = spec ? spec->on_change : NULL;

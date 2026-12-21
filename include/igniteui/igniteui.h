@@ -20,5 +20,6 @@
 #include "core/iui_builder.h"
 #include "core/iui_doc.h"
 #include "core/iui_components.h"
+#include "core/iui_app.h"
 
 #endif /* IGNITE_UI_H */

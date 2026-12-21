@@ -686,6 +686,250 @@ static void test_m6_switch_route_scope_listeners_no_uaf(void) {
     iui_ctx_destroy(ctx);
 }
 
+/* ==================== 7. M9 Components, Lazy Services, Ellipsis & Pluggable Syntax ==================== */
+
+static uint32_t m9_custom_toy_syn(const iui_tokens_t *tok,
+                                  const char *line, uint32_t len,
+                                  bool in_block_state, bool *out_in_block_state,
+                                  iui_text_span_t *out_spans, uint32_t max_spans, void *ud) {
+    (void)tok;
+    if (out_in_block_state) *out_in_block_state = in_block_state;
+    int *calls = (int *)ud;
+    if (calls) (*calls)++;
+    if (!line || len == 0u || max_spans == 0u) return 0u;
+    uint32_t cnt = 0u;
+    for (uint32_t i = 0u; i + 2u < len && cnt < max_spans; i++) {
+        if (memcmp(line + i, "let", 3u) == 0) {
+            memset(&out_spans[cnt], 0, sizeof(out_spans[cnt]));
+            out_spans[cnt].start    = i;
+            out_spans[cnt].len      = 3u;
+            out_spans[cnt].fg_tok   = IUI_TOK_ACCENT_FG;
+            out_spans[cnt].bold     = true;
+            out_spans[cnt].monospace = true;
+            cnt++;
+        }
+    }
+    return cnt;
+}
+
+static uint64_t m9_vl_key(uint32_t idx, void *ud) { (void)ud; return (uint64_t)idx + 1u; }
+static void m9_vl_row(iui_ctx_t *ctx, iui_node_t row, uint32_t idx, uint64_t key, void *ud) {
+    (void)key; (void)ud;
+    char buf[32];
+    snprintf(buf, sizeof(buf), "Row %u", idx);
+    IUI_MOUNT(ctx, row) {
+        IUI_TEXT(buf, &(iui_text_t){ .role = IUI_TYPE_SMALL });
+    }
+}
+
+static void test_m9_components_and_desktop_polish(void) {
+    /* 1. Badge .label_sig + paint-only .tone_sig (0 layout passes!) */
+    {
+        iui_ctx_t *ctx = iui_ctx_create();
+        iui_win_t  win = iui_win_create(ctx, "M9Badge", 400.0f, 200.0f, 1.0f);
+        iui_sig_str_t blbl  = iui_tsig_str(ctx, "Online");
+        iui_sig_i32_t btone = iui_tsig_i32(ctx, (int32_t)IUI_TONE_SUCCESS);
+        iui_node_t badge = IUI_NODE_NULL;
+        IUI_MOUNT(ctx, iui_win_root(ctx, win)) {
+            badge = IUI_BADGE(&(iui_badge_t){ .label_sig = blbl.sig, .tone_sig = btone.sig });
+        }
+        iui_layout_solve(ctx, win);
+        uint64_t passes = iui_layout_stats(ctx).layout_pass_count;
+        iui_set(ctx, btone, (int32_t)IUI_TONE_DANGER);
+        CHECK(!iui_layout_solve(ctx, win) && iui_layout_stats(ctx).layout_pass_count == passes,
+              "m9: badge tone_sig update causes 0 layout passes");
+        iui_set(ctx, blbl, "Offline");
+        CHECK(strcmp(iui_node_get_text(ctx, iui_node_first_child(ctx, badge)), "Offline") == 0,
+              "m9: badge label_sig updates text");
+        iui_ctx_destroy(ctx);
+    }
+
+    /* 2. Lazy per-window services (toasts, tooltips, palette, menu, hints, inspector) + auto-disposal */
+    {
+        iui_ctx_t *ctx = iui_ctx_create();
+        iui_win_t w1 = iui_win_create(ctx, "Win1", 600.0f, 400.0f, 1.0f);
+        iui_win_t w2 = iui_win_create(ctx, "Win2", 400.0f, 300.0f, 1.0f);
+
+        iui_toast_mgr_t    *tm1 = iui_win_toasts(ctx, w1);
+        iui_tooltip_mgr_t  *tt1 = iui_win_tooltips(ctx, w1);
+        iui_palette_t      *pl1 = iui_win_palette(ctx, w1);
+        iui_context_menu_t *mn1 = iui_win_menu(ctx, w1);
+        iui_hints_t        *hn1 = iui_win_hints(ctx, w1);
+        iui_inspector_t    *in1 = iui_win_inspector(ctx, w1);
+
+        CHECK(tm1 && tt1 && pl1 && mn1 && hn1 && in1, "m9: all 6 lazy per-window services initialize on demand");
+        CHECK(iui_win_toasts(ctx, w1)    == tm1 &&
+              iui_win_tooltips(ctx, w1)  == tt1 &&
+              iui_win_palette(ctx, w1)   == pl1 &&
+              iui_win_menu(ctx, w1)      == mn1 &&
+              iui_win_hints(ctx, w1)     == hn1 &&
+              iui_win_inspector(ctx, w1) == in1,
+              "m9: lazy per-window services return identical singleton on repeated calls");
+
+        iui_toast_mgr_t *tm2 = iui_win_toasts(ctx, w2);
+        CHECK(tm2 != NULL && tm2 != tm1, "m9: distinct windows get distinct lazy service instances");
+
+        iui_toast_push(tm1, "Hello lazy toast", IUI_TONE_SUCCESS, 2000u);
+        CHECK(iui_toast_active_count(tm1) == 1u, "m9: lazy toast manager pushes active toast");
+
+        /* Destroying w1 disposes all w1 services cleanly without affecting w2 (ASan+LSan checks 0 leaks) */
+        iui_win_destroy(ctx, w1);
+        CHECK(iui_win_toasts(ctx, w1) == NULL, "m9: destroyed window returns NULL for lazy services");
+        iui_toast_push(tm2, "Win2 still alive", IUI_TONE_ACCENT, 2000u);
+        CHECK(iui_toast_active_count(tm2) == 1u, "m9: w2 lazy services unaffected after w1 destroy");
+        iui_ctx_destroy(ctx);
+    }
+
+    /* 3. Complete builder macros: IUI_CODE_BLOCK (.title, .copy_button, .show_copy_toast), IUI_SPLIT_PANE, IUI_VLIST */
+    {
+        iui_ctx_t *ctx = iui_ctx_create();
+        iui_win_t  win = iui_win_create(ctx, "M9Macros", 800.0f, 600.0f, 1.0f);
+        iui_sig_f32_t split_r = iui_tsig_f32(ctx, 0.5f);
+        iui_sig_i32_t vl_cnt  = iui_tsig_i32(ctx, 500);
+        iui_split_nodes_t sp;
+        iui_vlist_nodes_t vl;
+        memset(&sp, 0, sizeof(sp));
+        memset(&vl, 0, sizeof(vl));
+        iui_node_t cb_txt = IUI_NODE_NULL;
+
+        const char *json_snippet = "{\"framework\": \"Ignite UI\", \"version\": 1, \"pure_c11\": true}";
+        IUI_MOUNT(ctx, iui_win_root(ctx, win)) {
+            sp = IUI_SPLIT_PANE(&(iui_split_pane_t){ .ratio = split_r.sig, .fill = true, .a11y_label = "Split" });
+            IUI_INTO(sp.pane_a) {
+                cb_txt = IUI_CODE_BLOCK(&(iui_code_block_t){
+                    .code = json_snippet, .lang = IUI_LANG_JSON, .title = "config.json",
+                    .copy_button = true, .show_copy_toast = true,
+                });
+            }
+            IUI_INTO(sp.pane_b) {
+                vl = IUI_VLIST(&(iui_vlist_t){
+                    .total_count = vl_cnt.sig, .row_height_rem = 2.0f, .fill = true,
+                    .key_fn = m9_vl_key, .mount_row = m9_vl_row, .a11y_label = "Virtual Rows",
+                });
+            }
+        }
+        iui_layout_solve(ctx, win);
+        iui_virtual_list_sync(ctx, vl.vl);
+        CHECK(!iui_node_is_null(sp.container) && !iui_node_is_null(vl.scroll_box) && !iui_node_is_null(cb_txt),
+              "m9: IUI_SPLIT_PANE, IUI_VLIST, and IUI_CODE_BLOCK mount cleanly");
+        CHECK(iui_virtual_list_mounted_count(vl.vl) > 0u && iui_virtual_list_mounted_count(vl.vl) < 50u,
+              "m9: IUI_VLIST mounts O(visible) rows");
+
+        /* Find Copy button inside code block and click -> clipboard + toast */
+        iui_node_t cb_scroll = iui_node_parent(ctx, cb_txt);
+        iui_node_t cb_card   = iui_node_parent(ctx, cb_scroll);
+        iui_node_t cb_hdr    = iui_node_first_child(ctx, cb_card);
+        iui_node_t copy_btn  = iui_node_last_child(ctx, cb_hdr);
+        iui_rect_t cbr = iui_node_rect(ctx, copy_btn);
+        iui_input_pointer_down(ctx, win, cbr.x + cbr.w * 0.5f, cbr.y + cbr.h * 0.5f, 0u, 10u);
+        iui_input_pointer_up(ctx, win, cbr.x + cbr.w * 0.5f, cbr.y + cbr.h * 0.5f, 0u, 20u);
+
+        iui_str_buf_t clip;
+        iui_str_buf_init(&clip, iui_alloc_default());
+        CHECK(iui_clipboard_get(ctx, &clip) && strcmp(iui_str_buf_cstr(&clip), json_snippet) == 0,
+              "m9: IUI_CODE_BLOCK copy button copies snippet to clipboard");
+        CHECK(iui_toast_active_count(iui_win_toasts(ctx, win)) == 1u,
+              "m9: IUI_CODE_BLOCK show_copy_toast pushes confirmation toast via iui_win_toasts");
+        iui_str_buf_free(&clip);
+        iui_ctx_destroy(ctx);
+    }
+
+    /* 4. IUI_TEXT_ELLIPSIS: width clamping, "..." render plan, 0 TEXT_OVERFLOW audit, auto truncation tooltip */
+    {
+        iui_ctx_t *ctx = iui_ctx_create();
+        iui_win_t  win = iui_win_create(ctx, "M9Ellipsis", 400.0f, 300.0f, 1.0f);
+        const char *long_str  = "This is a very long file path /home/ogremagi/Work/ignite-ui/src/core/iui_render_plan.c";
+        const char *short_str = "Short";
+        iui_node_t long_txt = IUI_NODE_NULL, short_txt = IUI_NODE_NULL;
+
+        IUI_MOUNT(ctx, iui_win_root(ctx, win)) {
+            IUI_BOX(&(iui_box_t){
+                .layout = { .w = iui_px(120.0f), .pad = iui_pad_rem(0.5f), .gap = iui_rem(0.4f) },
+                .style  = { .bg_tok = IUI_TOK_SURFACE_CARD },
+            }) {
+                long_txt  = IUI_TEXT(long_str,  &(iui_text_t){ .role = IUI_TYPE_BODY, .overflow = IUI_TEXT_ELLIPSIS });
+                short_txt = IUI_TEXT(short_str, &(iui_text_t){ .role = IUI_TYPE_BODY, .overflow = IUI_TEXT_ELLIPSIS });
+            }
+        }
+        iui_layout_solve(ctx, win);
+
+        iui_rect_t lr = iui_node_rect(ctx, long_txt);
+        iui_rect_t sr = iui_node_rect(ctx, short_txt);
+        CHECK(lr.w <= 120.5f, "m9: IUI_TEXT_ELLIPSIS clamps width to parent box");
+        CHECK(iui_node_is_text_truncated(ctx, long_txt), "m9: long ellipsis text reports truncated=true");
+        CHECK(!iui_node_is_text_truncated(ctx, short_txt), "m9: short ellipsis text reports truncated=false");
+
+        /* Audit must pass with ZERO TEXT_OVERFLOW or CHILD_OVERFLOW_X issues */
+        iui_audit_report_t rep;
+        iui_audit_report_init(&rep, iui_alloc_default());
+        CHECK(iui_audit_window(ctx, win, &rep) && rep.count == 0u,
+              "m9: IUI_TEXT_ELLIPSIS passes iui_audit_window with 0 violations");
+        iui_audit_report_free(&rep);
+
+        /* Render plan must emit "..." ellipsized text for long_txt and exact text for short_txt */
+        iui_render_plan_t plan;
+        iui_render_plan_init(&plan, iui_alloc_default());
+        CHECK(iui_render_plan_compile(ctx, win, &plan, true), "m9: render plan compiles ellipsis text");
+        bool saw_ellipsis = false, saw_short_exact = false;
+        for (uint32_t i = 0u; i < plan.cmd_count; i++) {
+            if (plan.cmds[i].kind != IUI_CMD_TEXT) continue;
+            const char *t = plan.text_arena + plan.cmds[i].text_offset;
+            uint32_t tlen = plan.cmds[i].text_len;
+            if (iui_node_eq(plan.cmds[i].node, long_txt)) {
+                if (tlen >= 3u && tlen < strlen(long_str) && memcmp(t + tlen - 3u, "...", 3u) == 0) {
+                    saw_ellipsis = true;
+                }
+            } else if (iui_node_eq(plan.cmds[i].node, short_txt)) {
+                if (strcmp(t, short_str) == 0) saw_short_exact = true;
+            }
+        }
+        CHECK(saw_ellipsis, "m9: render plan emits UTF-8 ellipsized '...' string for truncated node");
+        CHECK(saw_short_exact, "m9: render plan preserves exact untruncated string when it fits");
+        iui_render_plan_free(&plan);
+
+        /* Hovering truncated text automatically reveals full string via iui_win_tooltips */
+        iui_input_pointer_move(ctx, win, lr.x + lr.w * 0.5f, lr.y + lr.h * 0.5f, 100u);
+        iui_tooltip_mgr_t *tmgr = iui_win_tooltips(ctx, win);
+        CHECK(iui_tooltip_is_visible(tmgr) && strcmp(iui_tooltip_active_text(tmgr), long_str) == 0,
+              "m9: hovering truncated IUI_TEXT_ELLIPSIS shows full untruncated tooltip automatically");
+
+        /* Hovering short non-truncated text hides tooltip and does NOT trigger truncation tooltip */
+        iui_input_pointer_move(ctx, win, sr.x + sr.w * 0.5f, sr.y + sr.h * 0.5f, 120u);
+        CHECK(!iui_tooltip_is_visible(tmgr),
+              "m9: moving pointer off truncated text hides automatic tooltip");
+
+        iui_ctx_destroy(ctx);
+    }
+
+    /* 5. Pluggable syntax highlighter: built-in JSON + custom registered language */
+    {
+        iui_theme_t th;
+        iui_tokens_t tok;
+        iui_theme_init_defaults(&th, true);
+        iui_tokens_build(&tok, &th, NULL);
+
+        const char *jline = "  \"enabled\": true, \"count\": 42, \"label\": \"ignite\"";
+        iui_text_span_t spans[32];
+        bool blk = false;
+        uint32_t jn = iui_syntax_highlight_line(&tok, IUI_LANG_JSON, jline, (uint32_t)strlen(jline),
+                                                false, &blk, spans, 32u);
+        CHECK(jn >= 6u, "m9: built-in IUI_LANG_JSON highlights keys, strings, numbers, keywords, punctuation");
+
+        uint32_t jn2 = iui_syntax_highlight_line_by_name(&tok, "JSON", jline, (uint32_t)strlen(jline),
+                                                         false, &blk, spans, 32u);
+        CHECK(jn2 == jn, "m9: iui_syntax_highlight_line_by_name matches built-in 'json' case-insensitively");
+
+        int toy_calls = 0;
+        CHECK(iui_syntax_register_lang("toy", m9_custom_toy_syn, &toy_calls),
+              "m9: iui_syntax_register_lang registers custom language");
+        const char *tline = "let x = 1; let y = 2;";
+        uint32_t tn = iui_syntax_highlight_line_by_name(&tok, "toy", tline, (uint32_t)strlen(tline),
+                                                        false, &blk, spans, 32u);
+        CHECK(toy_calls == 1 && tn == 2u && spans[0].start == 0u && spans[0].len == 3u,
+              "m9: custom registered syntax highlighter emits expected spans");
+    }
+}
+
 int main(void) {
     test_doc_megabyte_and_lines();
     test_doc_editing_ime_clipboard_undo();
@@ -693,6 +937,7 @@ int main(void) {
     test_cursor_inheritance_and_selectable_text();
     test_all_components_and_overlays();
     test_m6_switch_route_scope_listeners_no_uaf();
+    test_m9_components_and_desktop_polish();
 
     printf("test_m3_components: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;

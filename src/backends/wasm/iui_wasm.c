@@ -218,6 +218,11 @@ static uint64_t wasm_now_ms(void *ud) {
     return (uint64_t)iui_wasm_js_now_ms();
 }
 
+static double wasm_now_ms_f64(void *ud) {
+    (void)ud;
+    return iui_wasm_js_now_ms();
+}
+
 static bool wasm_win_create(void *ud, iui_win_t win, const char *title, float w, float h, float dpi) {
     (void)ud; (void)title; (void)dpi;
     for (uint32_t i = 0u; i < WASM_MAX_WINS; i++) {
@@ -286,6 +291,12 @@ static void wasm_win_destroy(void *ud, iui_win_t win) {
 static void wasm_win_set_title(void *ud, iui_win_t win, const char *title) {
     (void)ud; (void)win;
     if (title) iui_wasm_set_title(title);
+}
+
+static void wasm_win_set_route(void *ud, iui_win_t win, const char *hash, const char *title) {
+    (void)ud; (void)win;
+    if (hash && hash[0]) iui_wasm_set_hash(hash);
+    if (title && title[0]) iui_wasm_set_title(title);
 }
 
 static bool wasm_clipboard_set(void *ud, const char *utf8, size_t len) {
@@ -750,6 +761,25 @@ static void wasm_flatten_win(const wasm_win_slot_t *ws, float phys_w, float phys
 
 /* ==================== WASM Exported Lifecycle & Input API ==================== */
 
+/* Weak hooks so apps may provide EITHER standard main() calling iui_app_run()
+ * (zero #ifdef __wasm__) OR legacy iui_wasm_app_entry(). */
+__attribute__((weak)) void iui_wasm_app_entry(void);
+__attribute__((weak)) int  main(int argc, char **argv);
+
+int iui_app_run(const iui_app_desc_t *desc, int argc, char **argv) {
+    (void)argc; (void)argv;
+    if (!desc) return 2;
+    iui_wasm_app_t app;
+    memset(&app, 0, sizeof(app));
+    app.title          = desc->title;
+    app.on_mount       = desc->on_mount;
+    app.on_tick        = desc->on_tick;
+    app.on_hash_change = desc->on_route;
+    app.ud             = desc->ud;
+    iui_wasm_register_v1_app(&app);
+    return 0;
+}
+
 __attribute__((export_name("iui_wasm_init")))
 int iui_wasm_init(float w, float h, float scale) {
     g_vp_w = w > 1.0f ? w : 1280.0f;
@@ -757,7 +787,13 @@ int iui_wasm_init(float w, float h, float scale) {
     g_dpi  = scale > 0.25f ? scale : 1.0f;
     g_last_ms = iui_wasm_js_now_ms();
 
-    iui_wasm_app_entry();
+    if (!g_app_registered && iui_wasm_app_entry) {
+        iui_wasm_app_entry();
+    }
+    if (!g_app_registered && main) {
+        char *dummy_argv[2] = { (char *)"ignite-ui", NULL };
+        (void)main(1, dummy_argv);
+    }
     if (!g_app_registered) return 0;
 
     g_ctx = iui_ctx_create();
@@ -767,10 +803,12 @@ int iui_wasm_init(float w, float h, float scale) {
     memset(&vt, 0, sizeof(vt));
     vt.name              = "wasm-webgpu-webgl2";
     vt.now_ms            = wasm_now_ms;
+    vt.now_ms_f64        = wasm_now_ms_f64;
     vt.win_create        = wasm_win_create;
     vt.popup_create      = wasm_popup_create;
     vt.win_destroy       = wasm_win_destroy;
     vt.win_set_title     = wasm_win_set_title;
+    vt.win_set_route     = wasm_win_set_route;
     vt.measure_text      = wasm_measure_text;
     vt.measure_text_w    = wasm_measure_text_w;
     vt.clipboard_get     = wasm_clipboard_get;

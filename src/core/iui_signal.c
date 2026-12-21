@@ -354,6 +354,39 @@ void iui_on_cleanup(iui_ctx_t *ctx, iui_cleanup_fn fn, void *ud) {
     ctx->scopes.first_cleanup[sidx] = rec_idx;
 }
 
+typedef union {
+    iui_alloc_t alloc;
+    uint64_t    _align_u64;
+    double      _align_f64;
+    void       *_align_ptr;
+    uint8_t     _pad[32];
+} iui_scope_alloc_hdr_t;
+
+static void iui_scope_alloc_free(void *ud) {
+    iui_scope_alloc_hdr_t *hdr = (iui_scope_alloc_hdr_t *)ud;
+    if (!hdr) return;
+    iui_alloc_t a = hdr->alloc;
+    iui_mem_free(&a, hdr);
+}
+
+void *iui_scope_alloc(iui_ctx_t *ctx, size_t size) {
+    if (!ctx || size == 0u) return NULL;
+    if (!iui_scope_resolve(ctx, iui_scope_current(ctx), NULL)) return NULL;
+    size_t total = sizeof(iui_scope_alloc_hdr_t) + size;
+    if (total < size) return NULL;
+    iui_scope_alloc_hdr_t *hdr = (iui_scope_alloc_hdr_t *)iui_mem_calloc(&ctx->alloc, 1u, total);
+    if (!hdr) return NULL;
+    hdr->alloc = ctx->alloc;
+    iui_on_cleanup(ctx, iui_scope_alloc_free, hdr);
+    return (void *)(hdr + 1);
+}
+
+void *iui_scope_calloc(iui_ctx_t *ctx, size_t count, size_t size) {
+    if (!ctx || count == 0u || size == 0u) return NULL;
+    if (count > ((size_t)-1) / size) return NULL;
+    return iui_scope_alloc(ctx, count * size);
+}
+
 /* ==================== Scoped Context (iui_provide / iui_use_context) ==================== */
 
 void iui_provide(iui_ctx_t *ctx, iui_ctx_key_t key, void *value) {
@@ -1529,6 +1562,83 @@ iui_node_t iui_show(iui_ctx_t *ctx, iui_node_t parent, iui_sig_t cond_sig,
 
     iui_on_cleanup(ctx, iui_show_cleanup, st);
     iui_effect_create(ctx, iui_show_effect, st);
+    return host;
+}
+
+/* ==================== Solid-Style Control Flow: IUI_REACTIVE_SLOT ==================== */
+
+typedef struct {
+    iui_ctx_t   *ctx;
+    iui_node_t   host;
+    iui_sig_t    dep_sig;
+    iui_mount_fn mount_fn;
+    void        *ud;
+    iui_scope_t  child_scope;
+    iui_scope_t  owner_scope;
+} iui_slot_state_t;
+
+static void iui_slot_cleanup(void *ud) {
+    iui_slot_state_t *st = (iui_slot_state_t *)ud;
+    if (!st) return;
+    if (!iui_scope_is_null(st->child_scope)) {
+        iui_scope_dispose(st->ctx, st->child_scope);
+        st->child_scope = IUI_SCOPE_NULL;
+    }
+}
+
+static void iui_sig_track_any(iui_ctx_t *ctx, iui_sig_t sig) {
+    uint32_t idx = 0u;
+    if (!iui_sig_resolve(ctx, sig, &idx)) return;
+    switch (ctx->sigs.kind[idx]) {
+        case IUI_VAL_BOOL: (void)iui_sig_get_bool(ctx, sig); break;
+        case IUI_VAL_I32:  (void)iui_sig_get_i32(ctx, sig);  break;
+        case IUI_VAL_F32:  (void)iui_sig_get_f32(ctx, sig);  break;
+        case IUI_VAL_RGBA: (void)iui_sig_get_rgba(ctx, sig); break;
+        case IUI_VAL_STR:  (void)iui_sig_get_str(ctx, sig);  break;
+        case IUI_VAL_PTR:  (void)iui_sig_get_ptr(ctx, sig);  break;
+    }
+}
+
+static void iui_slot_effect(iui_ctx_t *ctx, void *ud) {
+    iui_slot_state_t *st = (iui_slot_state_t *)ud;
+    iui_sig_track_any(ctx, st->dep_sig);
+
+    iui_untrack_begin(ctx);
+    if (!iui_scope_is_null(st->child_scope)) {
+        iui_scope_dispose(ctx, st->child_scope);
+        st->child_scope = IUI_SCOPE_NULL;
+    }
+    if (iui_node_is_alive(ctx, st->host)) {
+        iui_node_clear_children(ctx, st->host);
+        if (st->mount_fn) {
+            st->child_scope = iui_scope_create(ctx, st->owner_scope);
+            iui_scope_push(ctx, st->child_scope);
+            st->mount_fn(ctx, st->host, st->ud);
+            iui_scope_pop(ctx);
+        }
+    }
+    iui_untrack_end(ctx);
+}
+
+iui_node_t iui_reactive_slot(iui_ctx_t *ctx, iui_node_t parent, iui_sig_t dep_sig,
+                             iui_mount_fn mount_fn, void *ud) {
+    if (!ctx) return IUI_NODE_NULL;
+    iui_node_t host = iui_node_create(ctx, IUI_NODE_BOX);
+    if (iui_node_is_null(host)) return IUI_NODE_NULL;
+    if (!iui_node_is_null(parent)) iui_node_append(ctx, parent, host);
+
+    iui_slot_state_t *st = (iui_slot_state_t *)iui_scope_alloc(ctx, sizeof(iui_slot_state_t));
+    if (!st) return host;
+    st->ctx         = ctx;
+    st->host        = host;
+    st->dep_sig     = dep_sig;
+    st->mount_fn    = mount_fn;
+    st->ud          = ud;
+    st->child_scope = IUI_SCOPE_NULL;
+    st->owner_scope = iui_scope_current(ctx);
+
+    iui_on_cleanup(ctx, iui_slot_cleanup, st);
+    iui_effect_create(ctx, iui_slot_effect, st);
     return host;
 }
 

@@ -382,7 +382,7 @@ static void iui_audit_walk(const iui_ctx_t *ctx, uint32_t idx, uint32_t pidx,
                 }
                 if (!inside_scroll_x || has_right_sib) {
                     iui_vec2_t ts = iui_layout_measure_text_node(ctx, idx, 1e6f);
-                    if (ts.x > box_w + 2.5f) {
+                    if (cn->overflow != IUI_TEXT_ELLIPSIS && ts.x > box_w + 2.5f) {
                         snprintf(msg, sizeof(msg), "Text '%s' width %.1fpx > box %.1fpx",
                                  tag, (double)ts.x, (double)box_w);
                         iui_audit_push(rep, IUI_AUDIT_TEXT_OVERFLOW, h, ts.x, box_w, msg);

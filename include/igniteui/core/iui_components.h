@@ -30,8 +30,10 @@ typedef struct {
 
 typedef struct {
     const char *text;
-    iui_sig_t   text_sig; /* optional reactive str signal */
+    iui_sig_t   text_sig;  /* optional reactive str signal */
+    iui_sig_t   label_sig; /* optional reactive str signal (ergonomic alias for text_sig) */
     iui_tone_t  tone;
+    iui_sig_t   tone_sig;  /* optional reactive i32 (iui_tone_t) signal -> paint-only (0 layout!) */
 } iui_badge_t;
 
 typedef struct {
@@ -149,7 +151,18 @@ iui_node_t iui_build_progress_bar(iui_ctx_t *ctx, const iui_progress_t *spec);
 iui_node_t iui_build_progress_ring(iui_ctx_t *ctx, const iui_progress_ring_t *spec);
 iui_node_t iui_build_accordion(iui_ctx_t *ctx, const iui_accordion_t *spec);
 iui_node_t iui_build_breadcrumbs(iui_ctx_t *ctx, const iui_breadcrumbs_t *spec);
+typedef struct {
+    const char *code;
+    iui_lang_t  lang;
+    const char *lang_name;       /* optional registered language name (e.g. "json", "c11") */
+    const char *title;           /* optional header title (defaults to language name) */
+    const char *a11y_label;
+    bool        copy_button;     /* show Copy button in header */
+    bool        show_copy_toast; /* push confirmation toast via iui_win_toasts() on copy */
+} iui_code_block_t;
+
 iui_node_t iui_build_code_block(iui_ctx_t *ctx, const char *code, iui_lang_t lang, const char *a11y_label);
+iui_node_t iui_build_code_block_spec(iui_ctx_t *ctx, const iui_code_block_t *spec);
 
 /* -------------------- Data & Layout -------------------- */
 
@@ -341,6 +354,8 @@ typedef struct iui_tooltip_mgr iui_tooltip_mgr_t;
 
 iui_tooltip_mgr_t *iui_tooltip_mgr_create(iui_ctx_t *ctx, iui_win_t win);
 void               iui_tooltip_attach(iui_tooltip_mgr_t *mgr, iui_node_t target, const char *text);
+bool               iui_tooltip_is_visible(const iui_tooltip_mgr_t *mgr);
+const char        *iui_tooltip_active_text(const iui_tooltip_mgr_t *mgr);
 
 /* Toast Notification Manager */
 typedef struct iui_toast_mgr iui_toast_mgr_t;
@@ -387,6 +402,14 @@ iui_node_t       iui_inspector_hovered(const iui_inspector_t *insp);
 bool             iui_inspector_dump_json(const iui_ctx_t *ctx, const iui_inspector_t *insp, iui_str_buf_t *out);
 iui_inspector_t *iui_ctx_inspector(const iui_ctx_t *ctx);
 
+/* Lazy Per-Window Built-In Services (auto-created on first call, auto-disposed with window) */
+iui_toast_mgr_t    *iui_win_toasts(iui_ctx_t *ctx, iui_win_t win);
+iui_tooltip_mgr_t  *iui_win_tooltips(iui_ctx_t *ctx, iui_win_t win);
+iui_palette_t      *iui_win_palette(iui_ctx_t *ctx, iui_win_t win);
+iui_context_menu_t *iui_win_menu(iui_ctx_t *ctx, iui_win_t win);
+iui_hints_t        *iui_win_hints(iui_ctx_t *ctx, iui_win_t win);
+iui_inspector_t    *iui_win_inspector(iui_ctx_t *ctx, iui_win_t win);
+
 /* -------------------- Ergonomic Declarative Macros -------------------- */
 
 #define IUI_ICON_BUTTON(...)   iui_build_icon_button(_iui_ctx, (__VA_ARGS__))
@@ -402,9 +425,12 @@ iui_inspector_t *iui_ctx_inspector(const iui_ctx_t *ctx);
 #define IUI_PROGRESS_BAR(...)  iui_build_progress_bar(_iui_ctx, (__VA_ARGS__))
 #define IUI_PROGRESS_RING(...) iui_build_progress_ring(_iui_ctx, (__VA_ARGS__))
 #define IUI_BREADCRUMBS(...)   iui_build_breadcrumbs(_iui_ctx, (__VA_ARGS__))
+#define IUI_CODE_BLOCK(...)    iui_build_code_block_spec(_iui_ctx, (__VA_ARGS__))
+#define IUI_SPLIT_PANE(...)    iui_build_split_pane(_iui_ctx, (__VA_ARGS__))
 #define IUI_KV_ROW(...)        iui_build_kv_row(_iui_ctx, (__VA_ARGS__))
 #define IUI_TABLE(...)         iui_build_table(_iui_ctx, (__VA_ARGS__))
 #define IUI_SPARKLINE(...)     iui_build_sparkline(_iui_ctx, (__VA_ARGS__))
+#define IUI_VLIST(...)         iui_build_vlist(_iui_ctx, (__VA_ARGS__))
 #define IUI_TREE(...)          iui_build_tree(_iui_ctx, (__VA_ARGS__))
 #define IUI_DND_LIST(...)      iui_build_dnd_list(_iui_ctx, (__VA_ARGS__))
 

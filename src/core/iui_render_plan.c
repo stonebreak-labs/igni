@@ -347,13 +347,76 @@ static void iui_compile_node(iui_ctx_t *ctx, uint32_t idx, iui_render_plan_t *pl
             }
             tc->monospace   = mono;
             tc->wrap        = cn->wrap;
-            tc->text_offset = iui_plan_copy_text(plan, cn->text, cn->text_len);
-            tc->text_len    = cn->text_len;
+
+            uint32_t keep_bytes = cn->text_len;
+            bool ellipsized = false;
+            if (cn->overflow == IUI_TEXT_ELLIPSIS && !cn->wrap && lo->rect.w > 0.5f) {
+                float rem_px = ctx->tokens.rem_px > 1.0f ? ctx->tokens.rem_px : 14.0f;
+                float pl = iui_len_resolve(li->pad.left,  lo->rect.w, rem_px, 0.0f);
+                float pr = iui_len_resolve(li->pad.right, lo->rect.w, rem_px, 0.0f);
+                float box_w = lo->rect.w > (pl + pr) ? (lo->rect.w - pl - pr) : 0.0f;
+                uint32_t line_len = 0u;
+                while (line_len < cn->text_len && cn->text[line_len] != '\n') line_len++;
+                float full_w = iui_measure_str_px_w(ctx, cn->text, line_len, fpx, mono, tc->font_weight);
+                if (line_len < cn->text_len || full_w > box_w + 0.5f) {
+                    ellipsized = true;
+                    float dots_w = iui_measure_str_px_w(ctx, "...", 3u, fpx, mono, tc->font_weight);
+                    float budget = box_w > dots_w ? (box_w - dots_w) : 0.0f;
+                    uint32_t lo_b = 0u, hi_b = line_len, best_b = 0u;
+                    while (lo_b <= hi_b) {
+                        uint32_t mid = lo_b + (hi_b - lo_b) / 2u;
+                        uint32_t aligned = mid;
+                        while (aligned > 0u && aligned < line_len &&
+                               (((uint8_t)cn->text[aligned] & 0xC0u) == 0x80u)) {
+                            aligned--;
+                        }
+                        float mw = aligned > 0u
+                                 ? iui_measure_str_px_w(ctx, cn->text, aligned, fpx, mono, tc->font_weight)
+                                 : 0.0f;
+                        if (mw <= budget + 0.1f) {
+                            best_b = aligned;
+                            lo_b = mid + 1u;
+                        } else {
+                            if (mid == 0u) break;
+                            hi_b = mid - 1u;
+                        }
+                    }
+                    keep_bytes = best_b;
+                }
+            }
+
+            if (ellipsized) {
+                uint32_t out_len = keep_bytes + 3u;
+                char stack_el[256];
+                char *el_buf = stack_el;
+                if (out_len + 1u > sizeof(stack_el)) {
+                    el_buf = (char *)iui_mem_realloc(&ctx->alloc, NULL, (size_t)out_len + 1u);
+                }
+                if (el_buf) {
+                    if (keep_bytes > 0u) memcpy(el_buf, cn->text, keep_bytes);
+                    memcpy(el_buf + keep_bytes, "...", 3u);
+                    el_buf[out_len] = '\0';
+                    tc->text_offset = iui_plan_copy_text(plan, el_buf, out_len);
+                    tc->text_len    = out_len;
+                    if (el_buf != stack_el) iui_mem_free(&ctx->alloc, el_buf);
+                } else {
+                    tc->text_offset = iui_plan_copy_text(plan, "...", 3u);
+                    tc->text_len    = 3u;
+                }
+            } else {
+                tc->text_offset = iui_plan_copy_text(plan, cn->text, cn->text_len);
+                tc->text_len    = cn->text_len;
+            }
+
             if (cn->span_count > 0u) {
                 tc->span_offset = iui_plan_copy_spans(plan, cn->spans, cn->span_count);
                 tc->span_count  = cn->span_count;
                 for (uint32_t si = 0u; si < tc->span_count; si++) {
                     iui_text_span_t *sp = &plan->spans[tc->span_offset + si];
+                    if (ellipsized) {
+                        if (sp->start >= keep_bytes) { sp->len = 0u; }
+                        else if (sp->start + sp->len > keep_bytes) { sp->len = keep_bytes - sp->start; }
+                    }
                     if (sp->fg_tok != IUI_TOK_NONE) {
                         sp->fg_color = iui_tok_color(&ctx->tokens, sp->fg_tok);
                     }

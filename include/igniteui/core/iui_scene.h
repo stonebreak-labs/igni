@@ -84,6 +84,11 @@ typedef enum {
     IUI_FIT_FILL
 } iui_image_fit_t;
 
+typedef enum {
+    IUI_TEXT_OVERFLOW_DEFAULT = 0,
+    IUI_TEXT_ELLIPSIS
+} iui_text_overflow_t;
+
 /* ==================== Grid Track & Layout Input ==================== */
 
 #define IUI_GRID_MAX_TRACKS 16u
@@ -157,6 +162,7 @@ typedef struct {
     bool           scroll_x;
     bool           scroll_y;
     bool           clip_overflow;
+    bool           auto_gutter; /* auto-reserve right/bottom gutter when overflowing */
 } iui_layout_in_t;
 
 typedef struct {
@@ -164,6 +170,8 @@ typedef struct {
     iui_rect_t clip_rect;
     float      content_w;
     float      content_h;
+    float      gutter_r;
+    float      gutter_b;
     float      scroll_x;
     float      scroll_y;
     float      scroll_target_x;
@@ -328,6 +336,9 @@ const char *iui_node_get_text(const iui_ctx_t *ctx, iui_node_t node);
 void        iui_node_set_text_style(iui_ctx_t *ctx, iui_node_t node, iui_type_role_t role,
                                     iui_color_tok_t fg_tok, iui_rgba_t fg_color, bool wrap);
 void        iui_node_set_fg_color(iui_ctx_t *ctx, iui_node_t node, iui_rgba_t color);
+void        iui_node_set_fg_tok(iui_ctx_t *ctx, iui_node_t node, iui_color_tok_t tok);
+void        iui_node_set_text_overflow(iui_ctx_t *ctx, iui_node_t node, iui_text_overflow_t overflow);
+bool        iui_node_is_text_truncated(const iui_ctx_t *ctx, iui_node_t node);
 void        iui_node_set_text_spans(iui_ctx_t *ctx, iui_node_t node, const iui_text_span_t *spans, uint32_t count);
 void        iui_node_set_text_selectable(iui_ctx_t *ctx, iui_node_t node, bool selectable);
 void        iui_node_set_text_selection(iui_ctx_t *ctx, iui_node_t node, uint32_t start, uint32_t end);

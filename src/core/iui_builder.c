@@ -79,6 +79,15 @@ iui_node_t iui_build_box(iui_ctx_t *ctx, const iui_box_t *spec) {
     li.max_w = spec->layout.max_w;
     li.min_h = spec->layout.min_h;
     li.max_h = spec->layout.max_h;
+    li.scroll_x      = spec->layout.scroll_x;
+    li.scroll_y      = spec->layout.scroll_y;
+    li.clip_overflow = spec->layout.clip_overflow;
+    li.auto_gutter   = spec->layout.auto_gutter;
+    if (spec->layout.no_shrink) {
+        li.flex_shrink = 0.0f;
+    } else if (spec->layout.flex_shrink_set || spec->layout.flex_shrink > 0.0f) {
+        li.flex_shrink = spec->layout.flex_shrink;
+    }
     iui_node_set_layout(ctx, node, &li);
 
     iui_style_t st = iui_style_default();
@@ -98,7 +107,12 @@ iui_node_t iui_build_box(iui_ctx_t *ctx, const iui_box_t *spec) {
     st.backdrop_blur_px = spec->style.backdrop_blur;
     if (spec->style.opacity > 0.0f) st.opacity = spec->style.opacity;
     st.z_index          = spec->style.z_index;
+    if (spec->layout.cursor != IUI_CURSOR_INHERIT) st.cursor = spec->layout.cursor;
     iui_node_set_style(ctx, node, &st);
+
+    if (!iui_sig_is_null(spec->style.bg_sig))      iui_bind_bg_color(ctx, node, spec->style.bg_sig);
+    if (!iui_sig_is_null(spec->style.opacity_sig)) iui_bind_opacity(ctx, node, spec->style.opacity_sig);
+    if (!iui_sig_is_null(spec->style.visible_sig)) iui_bind_visible(ctx, node, spec->style.visible_sig);
 
     if (spec->role != IUI_A11Y_ROLE_NONE) iui_a11y_set_role(ctx, node, spec->role);
     if (spec->a11y_label)                 iui_a11y_set_label(ctx, node, spec->a11y_label);
@@ -173,8 +187,9 @@ iui_node_t iui_build_scroll(iui_ctx_t *ctx, const iui_scroll_t *spec) {
     li.scroll_y      = spec ? (spec->scroll_y || !spec->scroll_x) : true;
     li.scroll_x      = spec ? spec->scroll_x : false;
     li.clip_overflow = true;
-    /* Dedicated right scrollbar gutter (SKILL.md Responsive Law) */
-    li.pad = spec ? spec->pad : iui_pad_trbl_rem(0.0f, 0.85f, 0.0f, 0.0f);
+    li.auto_gutter   = !(spec && spec->no_auto_gutter);
+    /* Automatic gutter reserves scrollbar space when overflowing; user pad applies cleanly */
+    if (spec) li.pad = spec->pad;
     if (spec && spec->fill) { li.width = iui_grow(1.0f); li.height = iui_grow(1.0f); li.flex_grow = 1.0f; }
     if (spec && spec->w.unit != IUI_LEN_AUTO) li.width  = spec->w;
     if (spec && spec->h.unit != IUI_LEN_AUTO) li.height = spec->h;
@@ -256,12 +271,19 @@ iui_node_t iui_build_text(iui_ctx_t *ctx, const char *str, const iui_text_t *spe
     iui_rgba_t fg_col      = spec ? spec->fg_color : iui_rgba(0, 0, 0, 0);
     bool wrap              = spec ? spec->wrap : false;
     iui_node_set_text_style(ctx, node, role, fg_tok, fg_col, wrap);
-    if (spec && spec->monospace) {
-        uint32_t idx = 0u;
-        if (iui_node_resolve(ctx, node, &idx)) ctx->nodes.content[idx].monospace = true;
+    uint32_t idx = 0u;
+    if (iui_node_resolve(ctx, node, &idx)) {
+        if (spec && spec->monospace) ctx->nodes.content[idx].monospace = true;
+        if (spec && spec->no_shrink) ctx->nodes.layout_in[idx].flex_shrink = 0.0f;
     }
     if (spec && spec->selectable) {
         iui_node_set_text_selectable(ctx, node, true);
+    }
+    if (spec && spec->overflow != IUI_TEXT_OVERFLOW_DEFAULT) {
+        iui_node_set_text_overflow(ctx, node, spec->overflow);
+    }
+    if (spec && !iui_sig_is_null(spec->fg_sig)) {
+        iui_bind_fg_color(ctx, node, spec->fg_sig);
     }
     iui_node_set_text(ctx, node, str ? str : "");
     return node;
@@ -275,11 +297,125 @@ iui_node_t iui_build_text_bind(iui_ctx_t *ctx, iui_sig_t str_sig, const iui_text
     return node;
 }
 
+static iui_color_tok_t iui_btn_tone_fg(iui_tone_t tone, iui_color_tok_t fallback) {
+    switch (tone) {
+        case IUI_TONE_ACCENT:  return IUI_TOK_ACCENT_FG;
+        case IUI_TONE_SUCCESS: return IUI_TOK_SUCCESS_FG;
+        case IUI_TONE_WARNING: return IUI_TOK_WARNING_FG;
+        case IUI_TONE_DANGER:  return IUI_TOK_DANGER_FG;
+        case IUI_TONE_MUTED:   return IUI_TOK_FG_SECONDARY;
+        case IUI_TONE_DEFAULT:
+        default:               return fallback;
+    }
+}
+
+static void iui_btn_resolve_visual(iui_btn_variant_t var, iui_tone_t tone,
+                                   iui_bg_kind_t *out_bg_kind, iui_color_tok_t *out_bg_tok,
+                                   float *out_border_w, iui_color_tok_t *out_border_tok,
+                                   iui_color_tok_t *out_fg_tok) {
+    *out_bg_kind    = IUI_BG_NONE;
+    *out_bg_tok     = IUI_TOK_NONE;
+    *out_border_w   = 0.0f;
+    *out_border_tok = IUI_TOK_NONE;
+    *out_fg_tok     = IUI_TOK_FG_PRIMARY;
+
+    if (var == IUI_BTN_SOLID) {
+        *out_bg_kind = IUI_BG_SOLID;
+        if (tone == IUI_TONE_DANGER) {
+            *out_bg_tok = IUI_TOK_DANGER_BG;
+            *out_fg_tok = IUI_TOK_DANGER_ON;
+        } else {
+            *out_bg_tok = IUI_TOK_ACCENT;
+            *out_fg_tok = IUI_TOK_ACCENT_ON;
+        }
+    } else if (var == IUI_BTN_TINTED) {
+        *out_bg_kind    = IUI_BG_SOLID;
+        *out_bg_tok     = IUI_TOK_SURFACE_TINTED;
+        *out_border_w   = 1.0f;
+        *out_border_tok = IUI_TOK_BORDER_STRONG;
+        *out_fg_tok     = iui_btn_tone_fg(tone, IUI_TOK_FG_PRIMARY);
+    } else if (var == IUI_BTN_DANGER) {
+        *out_bg_kind = IUI_BG_SOLID;
+        *out_bg_tok  = IUI_TOK_DANGER_BG;
+        *out_fg_tok  = IUI_TOK_DANGER_ON;
+    } else if (var == IUI_BTN_SURFACE) {
+        *out_bg_kind    = IUI_BG_SOLID;
+        *out_bg_tok     = IUI_TOK_SURFACE_ELEVATED;
+        *out_border_w   = 1.0f;
+        *out_border_tok = IUI_TOK_BORDER_SUBTLE;
+        *out_fg_tok     = iui_btn_tone_fg(tone, IUI_TOK_FG_PRIMARY);
+    } else if (var == IUI_BTN_OUTLINE) {
+        *out_bg_kind    = IUI_BG_NONE;
+        *out_border_w   = 1.0f;
+        *out_border_tok = IUI_TOK_BORDER_STRONG;
+        *out_fg_tok     = iui_btn_tone_fg(tone, IUI_TOK_ACCENT_FG);
+    } else {
+        *out_bg_kind = IUI_BG_NONE;
+        *out_fg_tok  = iui_btn_tone_fg(tone, IUI_TOK_FG_PRIMARY);
+    }
+}
+
+typedef struct {
+    iui_node_t        btn;
+    iui_node_t        icon_node;
+    iui_node_t        text_node;
+    iui_btn_variant_t variant;
+    iui_sig_t         disabled_sig;
+    iui_sig_t         tone_sig;
+    iui_ev_fn         on_click;
+    void             *ud;
+} iui_btn_rt_t;
+
+static void iui_btn_sync_disabled(iui_ctx_t *ctx, void *ud) {
+    iui_btn_rt_t *rt = (iui_btn_rt_t *)ud;
+    bool dis = iui_sig_get_bool(ctx, rt->disabled_sig);
+    uint32_t idx = 0u;
+    if (iui_node_resolve(ctx, rt->btn, &idx)) {
+        ctx->nodes.style[idx].opacity = dis ? 0.55f : 1.0f;
+        ctx->nodes.style[idx].cursor  = dis ? IUI_CURSOR_NOT_ALLOWED : IUI_CURSOR_POINTER;
+        iui_node_mark_dirty(ctx, rt->btn, IUI_DIRTY_PAINT);
+    }
+    iui_a11y_set_states(ctx, rt->btn, IUI_A11Y_STATE_DISABLED, dis);
+    iui_a11y_set_states(ctx, rt->btn, IUI_A11Y_STATE_FOCUSABLE, !dis);
+}
+
+static void iui_btn_sync_tone(iui_ctx_t *ctx, void *ud) {
+    iui_btn_rt_t *rt = (iui_btn_rt_t *)ud;
+    iui_tone_t tone = (iui_tone_t)iui_sig_get_i32(ctx, rt->tone_sig);
+    iui_bg_kind_t bgk;
+    iui_color_tok_t bgt, bdt, fgt;
+    float bdw;
+    iui_btn_resolve_visual(rt->variant, tone, &bgk, &bgt, &bdw, &bdt, &fgt);
+    uint32_t idx = 0u;
+    if (iui_node_resolve(ctx, rt->btn, &idx)) {
+        ctx->nodes.style[idx].bg_kind    = bgk;
+        ctx->nodes.style[idx].bg_tok     = bgt;
+        ctx->nodes.style[idx].border_w   = bdw;
+        ctx->nodes.style[idx].border_tok = bdt;
+        iui_node_mark_dirty(ctx, rt->btn, IUI_DIRTY_PAINT);
+    }
+    if (!iui_node_is_null(rt->icon_node)) iui_node_set_fg_tok(ctx, rt->icon_node, fgt);
+    if (!iui_node_is_null(rt->text_node)) iui_node_set_fg_tok(ctx, rt->text_node, fgt);
+}
+
+static void iui_btn_guarded_click(iui_ev_t *ev, void *ud) {
+    iui_btn_rt_t *rt = (iui_btn_rt_t *)ud;
+    if (!rt || !rt->on_click) return;
+    if (!iui_sig_is_null(rt->disabled_sig) && iui_sig_get_bool(ev->ctx, rt->disabled_sig)) return;
+    rt->on_click(ev, rt->ud);
+}
+
 iui_node_t iui_build_button(iui_ctx_t *ctx, const iui_btn_t *spec) {
     iui_node_t node = iui_attach_new(ctx, IUI_NODE_BOX);
     if (iui_node_is_null(node)) return node;
 
-    iui_btn_variant_t var = spec ? spec->variant : IUI_BTN_SURFACE;
+    iui_btn_variant_t var  = spec ? spec->variant : IUI_BTN_SURFACE;
+    iui_tone_t        tone = spec ? spec->tone : IUI_TONE_DEFAULT;
+    bool has_dis_sig   = (spec && !iui_sig_is_null(spec->disabled_sig));
+    bool has_label_sig = (spec && !iui_sig_is_null(spec->label_sig));
+    bool has_tone_sig  = (spec && !iui_sig_is_null(spec->tone_sig));
+    bool init_disabled = (spec && spec->disabled) || (has_dis_sig && iui_sig_get_bool(ctx, spec->disabled_sig));
+
     iui_layout_in_t li = iui_layout_in_default();
     li.dir         = IUI_DIR_ROW;
     li.justify     = IUI_CENTER;
@@ -292,55 +428,50 @@ iui_node_t iui_build_button(iui_ctx_t *ctx, const iui_btn_t *spec) {
 
     iui_style_t st = iui_style_default();
     st.radius   = iui_radii_all(ctx->tokens.rad_md);
-    st.cursor   = (spec && spec->disabled) ? IUI_CURSOR_NOT_ALLOWED : IUI_CURSOR_POINTER;
-    st.opacity  = (spec && spec->disabled) ? 0.55f : 1.0f;
+    st.cursor   = init_disabled ? IUI_CURSOR_NOT_ALLOWED : IUI_CURSOR_POINTER;
+    st.opacity  = init_disabled ? 0.55f : 1.0f;
 
     iui_color_tok_t fg_tok = IUI_TOK_FG_PRIMARY;
-    if (var == IUI_BTN_SOLID) {
-        st.bg_kind = IUI_BG_SOLID;
-        st.bg_tok  = IUI_TOK_ACCENT;
-        fg_tok     = IUI_TOK_ACCENT_ON;
-    } else if (var == IUI_BTN_TINTED) {
-        st.bg_kind    = IUI_BG_SOLID;
-        st.bg_tok     = IUI_TOK_SURFACE_TINTED;
-        st.border_w   = 1.0f;
-        st.border_tok = IUI_TOK_BORDER_STRONG;
-        fg_tok        = IUI_TOK_FG_PRIMARY;
-    } else if (var == IUI_BTN_DANGER) {
-        st.bg_kind = IUI_BG_SOLID;
-        st.bg_tok  = IUI_TOK_DANGER_BG;
-        fg_tok     = IUI_TOK_DANGER_ON;
-    } else if (var == IUI_BTN_SURFACE) {
-        st.bg_kind    = IUI_BG_SOLID;
-        st.bg_tok     = IUI_TOK_SURFACE_ELEVATED;
-        st.border_w   = 1.0f;
-        st.border_tok = IUI_TOK_BORDER_SUBTLE;
-    } else if (var == IUI_BTN_OUTLINE) {
-        st.bg_kind    = IUI_BG_NONE;
-        st.border_w   = 1.0f;
-        st.border_tok = IUI_TOK_BORDER_STRONG;
-        fg_tok        = IUI_TOK_ACCENT_FG;
-    } else {
-        st.bg_kind = IUI_BG_NONE;
-    }
+    iui_btn_resolve_visual(var, tone, &st.bg_kind, &st.bg_tok, &st.border_w, &st.border_tok, &fg_tok);
     iui_node_set_style(ctx, node, &st);
 
     iui_a11y_set_role(ctx, node, IUI_A11Y_ROLE_BUTTON);
-    iui_a11y_set_states(ctx, node, IUI_A11Y_STATE_FOCUSABLE, true);
-    if (spec && spec->disabled) iui_a11y_set_states(ctx, node, IUI_A11Y_STATE_DISABLED, true);
+    iui_a11y_set_states(ctx, node, IUI_A11Y_STATE_FOCUSABLE, !init_disabled);
+    if (init_disabled) iui_a11y_set_states(ctx, node, IUI_A11Y_STATE_DISABLED, true);
     if (spec && spec->a11y_label) iui_a11y_set_label(ctx, node, spec->a11y_label);
     else if (spec && spec->label) iui_a11y_set_label(ctx, node, spec->label);
 
+    iui_node_t icon_node = IUI_NODE_NULL;
+    iui_node_t text_node = IUI_NODE_NULL;
     iui_builder_push(ctx, node);
     if (spec && spec->icon != IUI_ICON_NONE) {
-        iui_build_icon(ctx, spec->icon, &(iui_icon_spec_t){ .size_rem = 1.05f, .fg_tok = fg_tok });
+        icon_node = iui_build_icon(ctx, spec->icon, &(iui_icon_spec_t){ .size_rem = 1.05f, .fg_tok = fg_tok });
     }
-    if (spec && spec->label && spec->label[0]) {
-        iui_build_text(ctx, spec->label, &(iui_text_t){ .role = IUI_TYPE_BODY, .fg_tok = fg_tok, .wrap = true });
+    if (has_label_sig) {
+        text_node = iui_build_text_bind(ctx, spec->label_sig, &(iui_text_t){ .role = IUI_TYPE_BODY, .fg_tok = fg_tok, .wrap = true });
+    } else if (spec && spec->label && spec->label[0]) {
+        text_node = iui_build_text(ctx, spec->label, &(iui_text_t){ .role = IUI_TYPE_BODY, .fg_tok = fg_tok, .wrap = true });
     }
     iui_builder_pop(ctx);
 
-    if (spec && spec->on_click && !spec->disabled) {
+    if (has_dis_sig || has_tone_sig) {
+        iui_btn_rt_t *rt = (iui_btn_rt_t *)iui_scope_alloc(ctx, sizeof(iui_btn_rt_t));
+        if (rt) {
+            rt->btn          = node;
+            rt->icon_node    = icon_node;
+            rt->text_node    = text_node;
+            rt->variant      = var;
+            rt->disabled_sig = spec->disabled_sig;
+            rt->tone_sig     = spec->tone_sig;
+            rt->on_click     = spec->on_click;
+            rt->ud           = spec->ud;
+            if (has_dis_sig)  iui_effect_create(ctx, iui_btn_sync_disabled, rt);
+            if (has_tone_sig) iui_effect_create(ctx, iui_btn_sync_tone, rt);
+            if (spec->on_click && !spec->disabled) {
+                iui_node_on(ctx, node, IUI_EV_CLICK, false, iui_btn_guarded_click, rt);
+            }
+        }
+    } else if (spec && spec->on_click && !spec->disabled) {
         iui_node_on(ctx, node, IUI_EV_CLICK, false, spec->on_click, spec->ud);
     }
     ctx->build_last = node;

@@ -87,6 +87,41 @@ iui_vec2_t iui_layout_measure_text_node(const iui_ctx_t *ctx, uint32_t idx, floa
                                     mono, c->wrap, max_w, NULL);
 }
 
+float iui_measure_str_px_w(const iui_ctx_t *ctx, const char *s, size_t len,
+                           float font_px, bool mono, uint8_t weight) {
+    if (!s || len == 0u) return 0.0f;
+    if (ctx && ctx->measure_text_w) {
+        return ctx->measure_text_w(s, len, font_px, mono, weight, false, 1e6f, ctx->measure_text_ud).x;
+    }
+    if (ctx && ctx->measure_text) {
+        return ctx->measure_text(s, len, font_px, mono, false, 1e6f, ctx->measure_text_ud).x;
+    }
+    return iui_default_measure_text(s, len, font_px, mono, false, 1e6f, NULL).x;
+}
+
+bool iui_text_node_is_truncated(const iui_ctx_t *ctx, uint32_t idx) {
+    if (!ctx || idx >= ctx->nodes.count || !ctx->nodes.alive[idx]) return false;
+    if (ctx->nodes.kind[idx] != IUI_NODE_TEXT) return false;
+    const iui_node_content_t *c = &ctx->nodes.content[idx];
+    if (c->overflow != IUI_TEXT_ELLIPSIS || c->wrap || !c->text || c->text_len == 0u) return false;
+    const iui_layout_in_t  *li = &ctx->nodes.layout_in[idx];
+    const iui_layout_out_t *lo = &ctx->nodes.layout_out[idx];
+    if (lo->rect.w <= 0.5f) return false;
+    float rem_px = ctx->tokens.rem_px > 1.0f ? ctx->tokens.rem_px : 14.0f;
+    float pl = iui_len_resolve(li->pad.left,  lo->rect.w, rem_px, 0.0f);
+    float pr = iui_len_resolve(li->pad.right, lo->rect.w, rem_px, 0.0f);
+    float box_w = lo->rect.w > (pl + pr) ? (lo->rect.w - pl - pr) : 0.0f;
+    if (box_w <= 0.5f) return true;
+    uint32_t line_len = 0u;
+    while (line_len < c->text_len && c->text[line_len] != '\n') line_len++;
+    if (line_len < c->text_len) return true;
+    float fpx = iui_tok_font_px(&ctx->tokens, c->type_role);
+    bool mono = c->monospace || (c->type_role == IUI_TYPE_CODE);
+    uint8_t wt = iui_type_role_weight(c->type_role);
+    float full_w = iui_measure_str_px_w(ctx, c->text, line_len, fpx, mono, wt);
+    return full_w > box_w + 0.5f;
+}
+
 static iui_vec2_t iui_measure_node_text(const iui_ctx_t *ctx, uint32_t idx, float max_w) {
     return iui_layout_measure_text_node(ctx, idx, max_w);
 }
@@ -331,6 +366,10 @@ static iui_vec2_t iui_measure_node(iui_solve_env_t *env, uint32_t idx, float ava
 
     if (n->kind[idx] == IUI_NODE_TEXT) {
         iui_vec2_t ts = iui_measure_node_text(ctx, idx, inner_avail_w);
+        if (n->content[idx].overflow == IUI_TEXT_ELLIPSIS && !n->content[idx].wrap &&
+            inner_avail_w > 0.0f && ts.x > inner_avail_w) {
+            ts.x = inner_avail_w;
+        }
         out_w = ts.x + pad_x;
         out_h = ts.y + pad_y;
     } else if (n->kind[idx] == IUI_NODE_ICON) {
@@ -590,6 +629,8 @@ static void iui_layout_flex_children(iui_solve_env_t *env, uint32_t idx,
 
     float pt, pr, pb, pl;
     iui_resolve_edges(li->pad, w, h, env->rem_px, &pt, &pr, &pb, &pl);
+    pr += lo->gutter_r;
+    pb += lo->gutter_b;
     float inner_w = w > (pl + pr) ? (w - pl - pr) : 0.0f;
     float inner_h = h > (pt + pb) ? (h - pt - pb) : 0.0f;
 
@@ -867,6 +908,8 @@ static void iui_layout_grid_children(iui_solve_env_t *env, uint32_t idx,
 
     float pt, pr, pb, pl;
     iui_resolve_edges(li->pad, w, h, env->rem_px, &pt, &pr, &pb, &pl);
+    pr += lo->gutter_r;
+    pb += lo->gutter_b;
     float inner_w = w > (pl + pr) ? (w - pl - pr) : 0.0f;
     float inner_h = h > (pt + pb) ? (h - pt - pb) : 0.0f;
     float gx = iui_len_resolve(li->gap_x, inner_w, env->rem_px, 0.0f);
@@ -1053,12 +1096,33 @@ static void iui_layout_node(iui_solve_env_t *env, uint32_t idx, float x, float y
     /* Clamp scroll before positioning children */
     if (!li->scroll_x) lo->scroll_x = 0.0f;
     if (!li->scroll_y) lo->scroll_y = 0.0f;
+    lo->gutter_r = 0.0f;
+    lo->gutter_b = 0.0f;
 
     if (n->first_child[idx] != IUI_INVALID_IDX) {
         if (li->display == IUI_DISPLAY_GRID) {
             iui_layout_grid_children(env, idx, x, y, w, h, child_clip);
         } else {
             iui_layout_flex_children(env, idx, x, y, w, h, child_clip);
+        }
+
+        /* Automatic scrollbar gutter reservation when overflowing (bounded <= 2 passes) */
+        if (li->auto_gutter && (li->scroll_y || li->scroll_x)) {
+            float pt, pr, pb, pl;
+            iui_resolve_edges(li->pad, w, h, env->rem_px, &pt, &pr, &pb, &pl);
+            float gutter = fmaxf(14.0f, 0.95f * env->rem_px);
+            for (int gp = 0; gp < 2; gp++) {
+                float want_r = (li->scroll_y && lo->content_h > h + 1.0f && pr < gutter) ? (gutter - pr) : 0.0f;
+                float want_b = (li->scroll_x && lo->content_w > w + 1.0f && pb < gutter) ? (gutter - pb) : 0.0f;
+                if (want_r <= lo->gutter_r + 0.25f && want_b <= lo->gutter_b + 0.25f) break;
+                if (want_r > lo->gutter_r) lo->gutter_r = want_r;
+                if (want_b > lo->gutter_b) lo->gutter_b = want_b;
+                if (li->display == IUI_DISPLAY_GRID) {
+                    iui_layout_grid_children(env, idx, x, y, w, h, child_clip);
+                } else {
+                    iui_layout_flex_children(env, idx, x, y, w, h, child_clip);
+                }
+            }
         }
 
         /* Clamp scroll after content size is known */
@@ -1091,6 +1155,10 @@ static void iui_layout_node(iui_solve_env_t *env, uint32_t idx, float x, float y
     } else {
         lo->content_w = w;
         lo->content_h = h;
+    }
+
+    if (n->kind[idx] == IUI_NODE_TEXT && n->content[idx].overflow == IUI_TEXT_ELLIPSIS) {
+        n->content[idx].is_truncated = iui_text_node_is_truncated(ctx, idx);
     }
 
     lo->cache_valid  = true;

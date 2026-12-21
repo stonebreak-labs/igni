@@ -86,8 +86,15 @@ static bool iui_wins_grow(iui_ctx_t *ctx, uint32_t min_cap) {
     IUI_GROW_ARRAY(a, w->anchor_rect, ocap, ncap, iui_rect_t);
     IUI_GROW_ARRAY(a, w->w,           ocap, ncap, float);
     IUI_GROW_ARRAY(a, w->h,           ocap, ncap, float);
-    IUI_GROW_ARRAY(a, w->dpi_scale,   ocap, ncap, float);
-    IUI_GROW_ARRAY(a, w->title,       ocap, ncap, char *);
+    IUI_GROW_ARRAY(a, w->dpi_scale,     ocap, ncap, float);
+    IUI_GROW_ARRAY(a, w->title,         ocap, ncap, char *);
+    IUI_GROW_ARRAY(a, w->svc_scope,     ocap, ncap, iui_scope_t);
+    IUI_GROW_ARRAY(a, w->svc_toasts,    ocap, ncap, void *);
+    IUI_GROW_ARRAY(a, w->svc_tooltips,  ocap, ncap, void *);
+    IUI_GROW_ARRAY(a, w->svc_palette,   ocap, ncap, void *);
+    IUI_GROW_ARRAY(a, w->svc_menu,      ocap, ncap, void *);
+    IUI_GROW_ARRAY(a, w->svc_hints,     ocap, ncap, void *);
+    IUI_GROW_ARRAY(a, w->svc_inspector, ocap, ncap, void *);
     for (uint32_t i = ocap; i < ncap; i++) w->generation[i] = 1u;
     w->cap = ncap;
     return true;
@@ -227,6 +234,13 @@ void iui_ctx_destroy(iui_ctx_t *ctx) {
     iui_mem_free(&a, ctx->wins.h);
     iui_mem_free(&a, ctx->wins.dpi_scale);
     iui_mem_free(&a, ctx->wins.title);
+    iui_mem_free(&a, ctx->wins.svc_scope);
+    iui_mem_free(&a, ctx->wins.svc_toasts);
+    iui_mem_free(&a, ctx->wins.svc_tooltips);
+    iui_mem_free(&a, ctx->wins.svc_palette);
+    iui_mem_free(&a, ctx->wins.svc_menu);
+    iui_mem_free(&a, ctx->wins.svc_hints);
+    iui_mem_free(&a, ctx->wins.svc_inspector);
 
     iui_mem_free(&a, ctx->build_stack);
     iui_mem_free(&a, ctx->sw_cases);
@@ -275,6 +289,32 @@ const iui_backend_vtable_t *iui_ctx_backend(const iui_ctx_t *ctx) {
     return (ctx && ctx->has_backend) ? &ctx->backend : NULL;
 }
 
+double iui_now_ms_f64(iui_ctx_t *ctx) {
+    if (!ctx) return 0.0;
+    if (ctx->has_backend) {
+        if (ctx->backend.now_ms_f64) return ctx->backend.now_ms_f64(ctx->backend.ud);
+        if (ctx->backend.now_ms)     return (double)ctx->backend.now_ms(ctx->backend.ud);
+    }
+    return (double)ctx->now_ms;
+}
+
+void iui_win_set_route(iui_ctx_t *ctx, iui_win_t win, const char *hash, const char *title) {
+    uint32_t idx = 0u;
+    if (!iui_win_resolve(ctx, win, &idx)) return;
+    if (title) {
+        iui_mem_free(&ctx->alloc, ctx->wins.title[idx]);
+        ctx->wins.title[idx] = iui_strdup_alloc(&ctx->alloc, title);
+        iui_a11y_set_label(ctx, ctx->wins.root[idx], title);
+    }
+    if (ctx->has_backend) {
+        if (ctx->backend.win_set_route) {
+            ctx->backend.win_set_route(ctx->backend.ud, win, hash ? hash : "", title ? title : "");
+        } else if (title && ctx->backend.win_set_title) {
+            ctx->backend.win_set_title(ctx->backend.ud, win, title);
+        }
+    }
+}
+
 /* ==================== Windows ==================== */
 
 static iui_win_t iui_win_alloc_common(iui_ctx_t *ctx, const char *title,
@@ -307,8 +347,15 @@ static iui_win_t iui_win_alloc_common(iui_ctx_t *ctx, const char *title,
     ctx->wins.anchor_rect[idx] = anchor_rect;
     ctx->wins.w[idx]           = w > 0.0f ? w : 1.0f;
     ctx->wins.h[idx]           = h > 0.0f ? h : 1.0f;
-    ctx->wins.dpi_scale[idx]   = dpi > 0.0f ? dpi : 1.0f;
-    ctx->wins.title[idx]       = title ? iui_strdup_alloc(&ctx->alloc, title) : NULL;
+    ctx->wins.dpi_scale[idx]     = dpi > 0.0f ? dpi : 1.0f;
+    ctx->wins.title[idx]         = title ? iui_strdup_alloc(&ctx->alloc, title) : NULL;
+    ctx->wins.svc_scope[idx]     = IUI_SCOPE_NULL;
+    ctx->wins.svc_toasts[idx]    = NULL;
+    ctx->wins.svc_tooltips[idx]  = NULL;
+    ctx->wins.svc_palette[idx]   = NULL;
+    ctx->wins.svc_menu[idx]      = NULL;
+    ctx->wins.svc_hints[idx]     = NULL;
+    ctx->wins.svc_inspector[idx] = NULL;
 
     iui_win_t handle = { iui_handle_make(idx, ctx->wins.generation[idx]) };
     if (ctx->has_backend) {
@@ -339,6 +386,18 @@ void iui_win_destroy(iui_ctx_t *ctx, iui_win_t win) {
 
     if (ctx->has_backend && ctx->backend.win_destroy) {
         ctx->backend.win_destroy(ctx->backend.ud, win);
+    }
+
+    iui_scope_t svc_sc = ctx->wins.svc_scope[idx];
+    ctx->wins.svc_scope[idx]     = IUI_SCOPE_NULL;
+    ctx->wins.svc_toasts[idx]    = NULL;
+    ctx->wins.svc_tooltips[idx]  = NULL;
+    ctx->wins.svc_palette[idx]   = NULL;
+    ctx->wins.svc_menu[idx]      = NULL;
+    ctx->wins.svc_hints[idx]     = NULL;
+    ctx->wins.svc_inspector[idx] = NULL;
+    if (!iui_scope_is_null(svc_sc)) {
+        iui_scope_dispose(ctx, svc_sc);
     }
 
     iui_node_t root = ctx->wins.root[idx];
@@ -932,6 +991,37 @@ void iui_node_set_fg_color(iui_ctx_t *ctx, iui_node_t node, iui_rgba_t color) {
     c->fg_color     = color;
     c->has_fg_color = true;
     iui_node_mark_dirty(ctx, node, IUI_DIRTY_PAINT);
+}
+
+void iui_node_set_fg_tok(iui_ctx_t *ctx, iui_node_t node, iui_color_tok_t tok) {
+    uint32_t idx = 0u;
+    if (!iui_node_resolve(ctx, node, &idx)) return;
+    iui_node_content_t *c = &ctx->nodes.content[idx];
+    if (c->fg_tok == tok && !c->has_fg_color) return;
+    c->fg_tok       = tok;
+    c->has_fg_color = false;
+    iui_node_mark_dirty(ctx, node, IUI_DIRTY_PAINT);
+}
+
+void iui_node_set_text_overflow(iui_ctx_t *ctx, iui_node_t node, iui_text_overflow_t overflow) {
+    uint32_t idx = 0u;
+    if (!iui_node_resolve(ctx, node, &idx)) return;
+    iui_node_content_t *c = &ctx->nodes.content[idx];
+    if (c->overflow != overflow) {
+        c->overflow = overflow;
+        if (overflow != IUI_TEXT_ELLIPSIS) c->is_truncated = false;
+        iui_node_mark_dirty(ctx, node, IUI_DIRTY_LAYOUT | IUI_DIRTY_PAINT);
+    }
+    if (overflow == IUI_TEXT_ELLIPSIS && !c->ellipsis_tip_wired) {
+        c->ellipsis_tip_wired = true;
+        iui_ellipsis_wire_tooltip(ctx, node);
+    }
+}
+
+bool iui_node_is_text_truncated(const iui_ctx_t *ctx, iui_node_t node) {
+    uint32_t idx = 0u;
+    if (!iui_node_resolve(ctx, node, &idx)) return false;
+    return iui_text_node_is_truncated(ctx, idx);
 }
 
 void iui_node_set_text_spans(iui_ctx_t *ctx, iui_node_t node, const iui_text_span_t *spans, uint32_t count) {

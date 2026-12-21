@@ -40,6 +40,7 @@ CORE_HEADERS := \
 	include/igniteui/core/iui_builder.h \
 	include/igniteui/core/iui_doc.h \
 	include/igniteui/core/iui_components.h \
+	include/igniteui/core/iui_app.h \
 	include/igniteui/core/iui_workbench.h
 
 CORE_INTERNAL := src/core/iui_internal.h

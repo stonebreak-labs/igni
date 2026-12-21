@@ -27,10 +27,18 @@ typedef struct {
     iui_len_t   max_w;
     iui_len_t   min_h;
     iui_len_t   max_h;
-    iui_len_t   gap;
-    bool        fill;
-    bool        wrap;
+    iui_len_t      gap;
+    bool           fill;
+    bool           wrap;
     iui_flex_dir_t dir;
+    bool           scroll_x;
+    bool           scroll_y;
+    bool           clip_overflow;
+    bool           auto_gutter;
+    bool           no_shrink;       /* if true, flex_shrink = 0.0f */
+    bool           flex_shrink_set; /* if true, honors flex_shrink even when 0.0f */
+    float          flex_shrink;     /* 0 default preserves 1.0f unless no_shrink or flex_shrink_set */
+    iui_cursor_t   cursor;
 } iui_box_layout_spec_t;
 
 typedef struct {
@@ -41,8 +49,11 @@ typedef struct {
     float           radius_rem;
     iui_elev_t      elev;
     float           backdrop_blur;
-    float           opacity; /* 0 = default 1.0f */
+    float           opacity;     /* 0 = default 1.0f */
     int16_t         z_index;
+    iui_sig_t       bg_sig;      /* optional reactive rgba signal -> paint-only (0 layout!) */
+    iui_sig_t       opacity_sig; /* optional reactive f32 signal  -> paint-only (0 layout!) */
+    iui_sig_t       visible_sig; /* optional reactive bool signal -> toggles DISPLAY_NONE */
 } iui_box_style_spec_t;
 
 typedef struct {
@@ -88,6 +99,7 @@ typedef struct {
     bool        scroll_x;
     bool        scroll_y;
     bool        fill;
+    bool        no_auto_gutter; /* false = auto-reserve right/bottom gutter when overflowing */
     iui_len_t   w;
     iui_len_t   h;
     iui_edges_t pad;
@@ -105,12 +117,15 @@ typedef struct {
 } iui_card_t;
 
 typedef struct {
-    iui_type_role_t role;
-    iui_color_tok_t fg_tok;
-    iui_rgba_t      fg_color;
-    bool            wrap;
-    bool            monospace;
-    bool            selectable;
+    iui_type_role_t     role;
+    iui_color_tok_t     fg_tok;
+    iui_rgba_t          fg_color;
+    bool                wrap;
+    bool                monospace;
+    bool                selectable;
+    bool                no_shrink;
+    iui_text_overflow_t overflow;
+    iui_sig_t           fg_sig; /* optional reactive rgba signal -> paint-only (0 layout!) */
 } iui_text_t;
 
 typedef enum {
@@ -129,6 +144,9 @@ typedef struct {
     iui_btn_variant_t variant;
     iui_tone_t        tone;
     bool              disabled;
+    iui_sig_t         disabled_sig; /* optional reactive bool signal -> paint-only (0 layout!) */
+    iui_sig_t         label_sig;    /* optional reactive str signal */
+    iui_sig_t         tone_sig;     /* optional reactive i32 (iui_tone_t) signal -> paint-only! */
     iui_ev_fn         on_click;
     void             *ud;
 } iui_btn_t;
@@ -223,6 +241,9 @@ void       iui_builder_switch_end(iui_ctx_t *ctx);
 
 #define IUI_SHOW(cond_sig, mount_then, mount_else, ud) \
     iui_show(_iui_ctx, iui_builder_parent(_iui_ctx), (cond_sig), (mount_then), (mount_else), (ud))
+
+#define IUI_REACTIVE_SLOT(dep_sig, mount_fn, ud) \
+    iui_reactive_slot(_iui_ctx, iui_builder_parent(_iui_ctx), (dep_sig), (mount_fn), (ud))
 
 #define IUI_SWITCH(key_sig) \
     for (int IUI_PP_CAT(_iui_sw_, __LINE__) = (iui_builder_switch_begin(_iui_ctx, (key_sig)), 0); \
