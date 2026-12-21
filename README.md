@@ -12,7 +12,7 @@ SolidJS-style fine-grained signals, scope-owned memory, Flexbox & CSS Grid, and 
 [![Version](https://img.shields.io/badge/v0.1.0-191c21?style=flat-square)](ROADMAP.md)
 [![License](https://img.shields.io/badge/MIT-2ea043?style=flat-square)](LICENSE)
 
-**[⚡ Live WASM Demo & Studio →](https://stonebreak-labs.github.io/ignite-ui/)** · **[Quick Start](#quick-start)** · **[Benchmarks](#benchmarks)** · **[AI Agent Skills](#ai-agents)** · **[Docs](#architecture-docs)**
+**[⚡ Live WASM Demo & Studio →](https://ignite-ui.dev/)** · **[Quick Start](#quick-start)** · **[Benchmarks](#benchmarks)** · **[AI Agent Skills](#ai-agents)** · **[Docs](#architecture-docs)**
 
 <img src="docs/assets/studio-dark.png" alt="Ignite UI Live C11 Studio showing declarative IUI_MOUNT pure ISO C11 code on the left, live native Display and Renderer Settings preview on the right, and a passing WCAG 2.2 AA audit bar underneath" width="100%" />
 
@@ -219,7 +219,7 @@ Measured on **AMD Ryzen 9 8940HX**, `gcc 16.2.1 -O2`, Linux `x86_64` via `make u
 
 Native Linux binaries dynamically link system Wayland, Vulkan, FreeType, HarfBuzz, Fontconfig, and xkbcommon; WebAssembly builds are freestanding (no Emscripten or libc runtime; browser shell + shaders add `29 KB` Brotli).
 
-See [examples/flagship_site/site_benchmarks_data.h](examples/flagship_site/site_benchmarks_data.h) or the live [`#/benchmarks` view](https://stonebreak-labs.github.io/ignite-ui/#/benchmarks) for full toolkit comparisons (GPUI, Qt 6, Electron) and exact codebase line counts (`~46.9k` framework + `15.4k` CLI lines).
+See [examples/flagship_site/site_benchmarks_data.h](examples/flagship_site/site_benchmarks_data.h) or the live [`#/benchmarks` view](https://ignite-ui.dev/#/benchmarks) for full toolkit comparisons (GPUI, Qt 6, Electron) and exact codebase line counts (`~46.9k` framework + `15.4k` CLI lines).
 
 <a id="architecture-docs"></a>
 ## 🏗️ Architecture & Docs

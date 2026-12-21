@@ -200,7 +200,7 @@ jobs:
           (cd dist/out && sha256sum * > SHA256SUMS.txt)
           cat dist/out/SHA256SUMS.txt
 
-          SITE_URL="${PAGES_URL:-https://stonebreak-labs.github.io/ignite-ui/}"
+          SITE_URL="${PAGES_URL:-https://ignite-ui.dev/}"
           SITE_URL="${SITE_URL%/}"
           DL_BASE="https://github.com/${REPO}/releases/download/${TAG}"
 
