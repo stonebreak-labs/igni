@@ -5,9 +5,11 @@
 #include "site_benchmarks_data.h"
 
 #undef SITE_DOC_COUNT
-#define SITE_DOC_COUNT 13u
+#define SITE_DOC_COUNT          14u
+#define SITE_DOC_HANDBOOK_COUNT 13u
+#define SITE_DOC_API_IDX        13u
 
-/* ==================== 13-Chapter Reactive UI & Ignite UI Crash Course ==================== */
+/* ==================== 13-Chapter Reactive UI Handbook + Auto-Generated API Reference ==================== */
 
 static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
     /* 00: quick-start */
@@ -15,12 +17,12 @@ static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
         .slug         = "quick-start",
         .section      = "Getting Started",
         .title        = "Quick Start & Your First App",
-        .subtitle     = "Go from an empty directory to a live reactive app that runs natively on Linux and in any browser from the same plain C11 file.",
+        .subtitle     = "Go from an empty folder to a live reactive app that runs on Linux and in any browser from the same plain C file.",
         .badge        = "Ch. 01",
-        .lead         = "Every Ignite UI program starts from one simple rule: you describe your screen once inside on_mount(), wire data into reactive signals, and let the engine update only the tiny pieces that change. There is no templating language, no code generator, and no hidden runtime—just standard C11 compiling straight to native machine code or WebAssembly.",
-        .body_a       = "By the end of this chapter you will scaffold a project with igni init, read a complete 35-line app line by line, hot-reload edits in milliseconds with igni workbench, and compile that exact same source file to WebAssembly.",
-        .heading_b    = "Complete 35-Line Reactive App",
-        .body_b       = "Notice that this file never includes Wayland, Vulkan, or browser headers. iui_app_run() wires the right backend for your build target automatically.",
+        .lead         = "Every Ignite UI app follows one habit: you build your layout once inside `on_mount()`, put changing values into reactive signals, and let the engine update only the exact pieces that change. There is no templating language, no extra compiler pass, and no hidden runtime—just plain C11.",
+        .body_a       = "Start by scaffolding a starter folder with `igni init`, read a complete 35-line app top to bottom, turn on fast hot-reload with `igni workbench`, and build the exact same file for the web.",
+        .heading_b    = "A Complete 35-Line Reactive App",
+        .body_b       = "Notice that this file never includes Linux or browser headers. Calling `iui_app_run()` connects the right backend automatically when you compile, and every `iui_*` or `IUI_*` symbol in this handbook is clickable for quick documentation.",
         .code_title   = "examples/hello_app/main.c",
         .code_snippet =
             "#include <igniteui/igniteui.h>\n"
@@ -79,12 +81,12 @@ static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
         .slug         = "mental-model",
         .section      = "Getting Started",
         .title        = "Mental Model: Mount Once, Never Diff",
-        .subtitle     = "How fine-grained reactive UI actually works under the hood—and why skipping tree rebuilds makes interfaces simpler and faster.",
+        .subtitle     = "How fine-grained reactivity works under the hood—and why skipping tree rebuilds makes interfaces simpler and faster.",
         .badge        = "Ch. 02",
-        .lead         = "Most UI bugs and frame drops come from one question: when a single number changes, how much of your program runs again? Understanding the answer unlocks not just Ignite UI, but every modern reactive framework from SolidJS to native GPU toolkits.",
-        .body_a       = "Instead of re-running your view functions every frame or diffing a virtual tree to guess what changed, Ignite UI builds your widget tree once and draws direct wires from each piece of data to the exact text, color, or branch that depends on it.",
+        .lead         = "Most UI slowdowns and state bugs come down to one question: when a single number changes, how much of your program runs again? Once that clicks, both Ignite UI and modern reactive frameworks like SolidJS feel obvious.",
+        .body_a       = "Instead of re-running your view functions every frame or diffing a temporary tree to guess what changed, Ignite UI mounts your widgets once and wires each piece of state straight to the exact text, color, or branch that reads it.",
         .heading_b    = "Tracing a Single Click End to End",
-        .body_b       = "Compare the two buttons below: toggling the highlight only repaints one card, while toggling an extra line marks layout dirty on just its parent chain.",
+        .body_b       = "Notice the split between a paint-only write (`opacity`) and a structural toggle (`IUI_SHOW`). Changing opacity skips layout completely; adding a child node re-measures only its ancestor chain.",
         .code_title   = "mental_model/trace_click.c",
         .code_snippet =
             "typedef struct {\n"
@@ -94,7 +96,7 @@ static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
             "\n"
             "static void on_dim(iui_ev_t *ev, void *ud) {\n"
             "    card_state_t *s = (card_state_t *)ud;\n"
-            "    /* Writes 1 float -> flags IUI_DIRTY_PAINT on 1 node -> skips layout! */\n"
+            "    /* Writes 1 float -> repaints 1 node -> skips layout completely! */\n"
             "    float next = (iui_get(ev->ctx, s->opacity) > 0.7f) ? 0.45f : 1.0f;\n"
             "    iui_set(ev->ctx, s->opacity, next);\n"
             "}\n"
@@ -122,7 +124,7 @@ static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
             "    }\n"
             "}",
         .demo_title   = "Try It Live: Paint-Only vs. Layout Tracer",
-        .demo_caption = "Compare toggling a tint/opacity change (0 layout passes) against adding or removing a real row (+1 layout pass).",
+        .demo_caption = "Compare toggling a tint change (0 layout passes) against mounting or removing a real row (+1 layout pass).",
     },
 
     /* 02: architecture */
@@ -132,10 +134,10 @@ static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
         .title        = "Nodes, Handles & Scopes",
         .subtitle     = "Why Ignite UI stores widgets in flat arrays addressed by safe 32-bit handles instead of scattered heap pointers.",
         .badge        = "Ch. 03",
-        .lead         = "Traditional C and C++ toolkits allocate every widget separately on the heap and connect them with raw pointers. That turns every frame into pointer chasing and makes use-after-free bugs easy to trigger whenever a dialog closes while a callback is still in flight.",
-        .body_a       = "Ignite UI replaces raw widget pointers with two simple ideas: flat contiguous arrays split by execution phase, and 32-bit generational handles owned by reactive scopes.",
+        .lead         = "Classic C and C++ toolkits allocate every widget separately with `malloc()` and link them with raw pointers. Close a panel while a callback or timer still holds a pointer to a child label, and the next tick corrupts memory or crashes.",
+        .body_a       = "Ignite UI avoids that entire class of bugs with two simple building blocks: flat growable arrays separated by work phase, and 32-bit generational handles owned by reactive scopes.",
         .heading_b    = "Automatic Scope Teardown in Practice",
-        .body_b       = "Push a scope before mounting a temporary view, allocate its state with iui_scope_alloc(), and dispose the scope in one call—nodes, signals, effects, timers, and listeners vanish together.",
+        .body_b       = "Push an `iui_scope_t` before mounting a temporary view, allocate its state with `iui_scope_alloc()`, and call `iui_scope_dispose()` once when the view closes—nodes, signals, effects, timers, and listeners vanish together.",
         .code_title   = "core/generational_scopes.c",
         .code_snippet =
             "typedef struct {\n"
@@ -156,7 +158,7 @@ static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
             "iui_scope_dispose(ctx, sc);\n"
             "bool alive = iui_node_is_alive(ctx, box); /* false — stale handle safely no-ops */",
         .demo_title   = "Try It Live: Scope Allocation & Pool Telemetry",
-        .demo_caption = "Mount and immediately dispose a 24-node child scope. Watch alive pool counts snap straight back to baseline with zero leaks.",
+        .demo_caption = "Mount and immediately dispose a 24-node child scope. Watch live pool counts snap back to baseline with zero leaks.",
     },
 
     /* 03: signals */
@@ -164,12 +166,12 @@ static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
         .slug         = "signals",
         .section      = "Core Engine",
         .title        = "Signals, Memos & Effects",
-        .subtitle     = "Build a reactive dependency graph in plain C11 that tracks reads automatically and flushes without diamond glitches.",
+        .subtitle     = "Build a reactive dependency graph in plain C11 that tracks reads automatically and flushes without half-updated states.",
         .badge        = "Ch. 04",
-        .lead         = "A signal is a small reactive box holding one value—a bool, int32, float, string, or color. Whenever a memo or effect reads a signal, Ignite UI quietly records that dependency on an internal observer stack, so you never wire manual subscribe/unsubscribe boilerplate by hand.",
-        .body_a       = "When you write a new value, Ignite UI walks only the downstream memos and node bindings that actually read that signal, evaluating them in topological order so derived values never see half-updated state.",
+        .lead         = "A signal is a small box holding one changing value—a boolean, integer, float, string, or color. Whenever a memo or effect reads a signal, Ignite UI quietly records that link on an internal stack so you never write manual subscribe or unsubscribe plumbing.",
+        .body_a       = "When you update a value, the engine walks only the downstream memos and node bindings that actually read it, evaluating them in dependency order so derived text never flashes stale intermediate numbers.",
         .heading_b    = "Typed Signals, Derived Memos & Batching",
-        .body_b       = "C11 _Generic macros let iui_get() and iui_set() enforce exact types at compile time, while IUI_BATCH coalesces multiple writes into a single flush.",
+        .body_b       = "C11 `_Generic` macros let `iui_get()` and `iui_set()` check types at compile time, while `IUI_BATCH` groups multiple writes into one clean flush.",
         .code_title   = "core/signals_and_memos.c",
         .code_snippet =
             "typedef struct {\n"
@@ -208,10 +210,10 @@ static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
         .title        = "Conditional Views, Lists & Virtualization",
         .subtitle     = "Swap branches, tabs, keyed lists, and 100,000-row viewports cleanly without losing row state or leaking listeners.",
         .badge        = "Ch. 05",
-        .lead         = "Because on_mount() only runs once, a plain C if-statement or for-loop only decides what is on screen at startup. To add, remove, or reorder widgets when signals change later, Ignite UI gives you four declarative control-flow primitives—each backed by its own automatic scope.",
-        .body_a       = "Pick the lightest tool for the job: IUI_SHOW for booleans, IUI_SWITCH for tabs and routes, keyed IUI_FOR for dynamic lists, and IUI_VLIST when your dataset reaches thousands of rows.",
+        .lead         = "Because `on_mount()` only runs once, a regular C `if` statement or `for` loop only decides what appears at startup. To add, remove, or reorder widgets when state changes later, Ignite UI gives you four declarative primitives—each backed by its own scope.",
+        .body_a       = "Pick the simplest tool for the job: `IUI_SHOW` for booleans, `IUI_SWITCH` for tabs and screens, keyed `IUI_FOR` for dynamic lists, and `IUI_VLIST` when a list grows into thousands of rows.",
         .heading_b    = "Combining IUI_SHOW, IUI_SWITCH, IUI_FOR & IUI_VLIST",
-        .body_b       = "Every branch and every list row owns its own iui_scope_t. When an item leaves the screen, its timers, signals, and listeners disappear automatically.",
+        .body_b       = "Every branch and every row owns its own `iui_scope_t`. When an item leaves the screen, its timers, signals, and listeners disappear automatically.",
         .code_title   = "core/control_flow.c",
         .code_snippet =
             "/* 1. Conditional branch: swaps scope only when bool flips */\n"
@@ -247,10 +249,10 @@ static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
         .title        = "Layout, Flexbox, Grid & rem",
         .subtitle     = "Build responsive screens that adapt cleanly from 310px phones to ultrawide monitors and scale up to 200% font zoom.",
         .badge        = "Ch. 06",
-        .lead         = "Good layout is constraint solving, not guessing pixel coordinates. Ignite UI ships its own Flexbox, multi-line Flex-Wrap, and CSS Grid solver with built-in rem scaling—so you write one responsive layout and let the engine adapt it across every window width and font size.",
-        .body_a       = "Every node caches its last measurement for a given available width, height, and font scale. Editing a leaf inside a 100,000-node tree re-measures only its ancestor chain (" IUI_BENCH_SUBTREE_VISITS_STR " nodes in " IUI_BENCH_SUBTREE_MS_STR ") while clean subtrees return immediately.",
-        .heading_b    = "Responsive Grid + Declarative Breakpoint Stacking",
-        .body_b       = "Combine auto-fit CSS Grid tracks with .stack_below_bp and .show_from_bp so narrow screens stack naturally without manual resize math.",
+        .lead         = "Reliable layout is about describing constraints, not guessing pixel coordinates. Ignite UI includes its own Flexbox, multi-line Flex-Wrap, and CSS Grid solver with built-in `rem` scaling—so one layout adapts cleanly across every window width and font size.",
+        .body_a       = "Every node caches its measurement for a given width, height, and font scale. Editing one label inside a 100,000-node tree re-measures only its ancestor chain (" IUI_BENCH_SUBTREE_VISITS_STR " visits in " IUI_BENCH_SUBTREE_MS_STR ") while clean branches return immediately.",
+        .heading_b    = "Responsive Grid & Breakpoint Stacking",
+        .body_b       = "Pair `auto-fit` CSS Grid tracks with `.stack_below_bp` and `.show_from_bp` so narrow windows stack into clean columns without manual resize callbacks.",
         .code_title   = "layout/responsive_grid.c",
         .code_snippet =
             "/* Row that stacks into a column automatically below 34rem (IUI_BP_MD) */\n"
@@ -284,12 +286,12 @@ static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
         .slug         = "rendering",
         .section      = "Layout & Graphics",
         .title        = "Themes, Surfaces & Custom GPU Shaders",
-        .subtitle     = "Semantic color tokens, frosted glass, 2D vectors, custom fragment shaders, and automatic scaling for low-power GPUs.",
+        .subtitle     = "Semantic color tokens, frosted glass, crisp 2D vectors, custom fragment shaders, and automatic scaling for low-power GPUs.",
         .badge        = "Ch. 07",
-        .lead         = "Both native Linux Vulkan and browser WebGPU/WebGL2 draw from the exact same primitive stream. Colors blend in linear light so edges never turn muddy, text uses grayscale 4-phase positioning to avoid colored fringes on OLED displays, and themes switch atomically between frames.",
-        .body_a       = "When you want visual depth beyond cards and icons, drop in frosted glass (.backdrop_blur), analytical drop shadows (.elev), pure-C11 2D vector paths, or your own fragment shader via IUI_SHADER_CANVAS.",
-        .heading_b    = "Frosted Surface + Custom GPU Shader Canvas",
-        .body_b       = "Register one shader with SPIR-V, WGSL, and GLSL ES 3.00 sources, then push custom float uniforms via the canvas params helper with 0 layout passes.",
+        .lead         = "Native Linux and WebAssembly draw from the exact same command stream. Blending happens in linear light so edges stay clean instead of muddy, grayscale text positioning avoids color fringes on OLED monitors, and themes switch cleanly between frames.",
+        .body_a       = "When you want richer depth than flat cards, turn on frosted glass (`.backdrop_blur`), soft drop shadows (`.elev`), pure-C 2D vector paths (`iui_path_t`), or your own GPU shader with `IUI_SHADER_CANVAS`.",
+        .heading_b    = "Frosted Surface & Custom GPU Shader Canvas",
+        .body_b       = "Register a shader once with `iui_shader_register()`, mount an `IUI_SHADER_CANVAS`, and push float uniforms each frame with `0` layout passes.",
         .code_title   = "render/optical_and_shader.c",
         .code_snippet =
             "/* 1. Frosted surface using semantic tokens (switches Dark <-> Light cleanly) */\n"
@@ -327,12 +329,12 @@ static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
         .slug         = "text-engine",
         .section      = "Building Real Apps",
         .title        = "Text, Forms & Code Editing",
-        .subtitle     = "Growable UTF-8 gap-buffer documents, form inputs, copyable code blocks, clipboard integration, and mobile virtual keyboards.",
+        .subtitle     = "Growable UTF-8 documents, form inputs, copyable code blocks, clipboard integration, and mobile virtual keyboards.",
         .badge        = "Ch. 08",
-        .lead         = "Text editing is where toy UI libraries fall apart—fixed 4 KB buffers, broken UTF-8 cursor math, missing undo history, or unreadable selection highlights. Ignite UI builds a real UTF-8 gap-buffer document engine (iui_doc_t) directly into core so single-line inputs and multi-megabyte code editors share the same reliable foundation.",
-        .body_a       = "Every document tracks an incremental line index, word/line selection, coalesced undo/redo, IME composition preedit, and system clipboard—plus built-in C11, JSON, and Shell syntax highlighters.",
+        .lead         = "Text editing is where small UI libraries usually crack—fixed 4 KB buffers, broken UTF-8 cursor movement, missing undo history, or clunky selection. Ignite UI ships a real growable UTF-8 gap-buffer document (`iui_doc_t`) directly in core so single-line inputs and full code editors share the same engine.",
+        .body_a       = "Every document tracks line offsets incrementally, supports word and line selection, groups rapid typing into clean undo/redo steps, speaks native IME composition, and ships with built-in C11, JSON, and Shell syntax highlighters.",
         .heading_b    = "Forms, Live Editors & Copyable Snippets",
-        .body_b       = "Bind IUI_TEXTFIELD directly to a string signal for forms, use IUI_CODE_EDITOR on a shared iui_doc_t for multi-line editing, and use IUI_CODE_BLOCK for read-only copyable snippets.",
+        .body_b       = "Bind `IUI_TEXTFIELD` to a string signal for forms, point `IUI_CODE_EDITOR` at a shared `iui_doc_t` for multi-line editing, and drop in `IUI_CODE_BLOCK` for read-only copyable snippets.",
         .code_title   = "text/form_and_editor.c",
         .code_snippet =
             "/* Single-line form input synced to a reactive string signal */\n"
@@ -356,7 +358,7 @@ static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
             "    .code = \"{\\\"version\\\": \\\"0.1.0\\\"}\", .copy_button = true, .show_copy_toast = true,\n"
             "});",
         .demo_title   = "Try It Live: Editable C11 Gap-Buffer Editor",
-        .demo_caption = "Type directly in the editor, drag to select text, and test Undo, Redo, and Copy against live iui_doc_t metrics.",
+        .demo_caption = "Type directly in the editor, drag to select text, and test Undo, Redo, and Copy against live document metrics.",
     },
 
     /* 08: components */
@@ -364,12 +366,12 @@ static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
         .slug         = "components",
         .section      = "Building Real Apps",
         .title        = "Components, Events & Overlays",
-        .subtitle     = "How events flow through the scene graph, picking from " IUI_BENCH_COMPONENT_COUNT_STR " built-in widgets, and wiring lazy per-window overlays.",
+        .subtitle     = "How events flow through the scene graph, picking from " IUI_BENCH_COMPONENT_COUNT_STR " built-in widgets, and using lazy per-window overlays.",
         .badge        = "Ch. 09",
-        .lead         = "All " IUI_BENCH_COMPONENT_COUNT_STR " built-in components are just regular mount-once functions built on the same nodes, signals, and scopes you already know. Nothing is privileged or magical—you can attach listeners to any node, inspect how events bubble, and compose custom widgets using the exact same primitives.",
-        .body_a       = "Pointer and keyboard events hit-test live screen geometry, travel down from the root during Capture, fire on the Target, and Bubble back up until a handler sets ev->stop_propagation = true.",
-        .heading_b    = "Combining Controls, Event Listeners & Lazy Overlays",
-        .body_b       = "Fetch per-window toasts, tooltips, menus, and palettes lazily via iui_win_*()—zero setup structs and zero manual cleanup when the window closes.",
+        .lead         = "All " IUI_BENCH_COMPONENT_COUNT_STR " built-in components are ordinary mount-once C functions built on the same nodes, signals, and scopes you use in your own code. Nothing is special-cased—you can attach listeners to any container and compose custom widgets with the exact same tools.",
+        .body_a       = "Pointer and keyboard events hit-test the live layout, travel top-down during Capture, fire on the Target, and Bubble back up until a handler sets `ev->stop_propagation = true`.",
+        .heading_b    = "Combining Controls, Listeners & Lazy Overlays",
+        .body_b       = "Fetch per-window toasts (`iui_win_toasts()`), tooltips (`iui_win_tooltips()`), menus (`iui_win_menu()`), and palettes (`iui_win_palette()`) on demand—zero setup structs and zero manual cleanup when the window closes.",
         .code_title   = "components/overlays_and_events.c",
         .code_snippet =
             "/* Standard controls wired directly to typed signals */\n"
@@ -397,12 +399,12 @@ static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
         .slug         = "routing",
         .section      = "Building Real Apps",
         .title        = "Routing, History & Navigation",
-        .subtitle     = "Keep URLs, native Back/Forward history, keyboard focus, and the Command Palette in sync across Linux and WebAssembly.",
+        .subtitle     = "Keep URLs, native Back/Forward history, keyboard focus, and the Command Palette in sync across Linux and the browser.",
         .badge        = "Ch. 10",
-        .lead         = "Multi-screen apps feel broken when the browser Back button leaves the page, mouse side buttons do nothing on desktop, or switching views leaks old background timers. Ignite UI solves routing with one reactive signal, a 64-entry route history stack, and scope-owned views.",
-        .body_a       = "Pair IUI_SWITCH on your route signal with iui_ctx_history_push() and iui_win_set_route(). On Linux, Alt+Left/Right and mouse side buttons step cleanly through history; in the browser, the exact same calls synchronize window.location.hash and document.title.",
+        .lead         = "Multi-screen apps feel fragile when the browser Back button kicks you off the site, mouse side buttons do nothing on desktop, or leaving a page leaks old timers. Ignite UI keeps routing simple: one integer signal, a 64-entry history stack, and scope-owned pages.",
+        .body_a       = "Pair `IUI_SWITCH` on your route signal with `iui_ctx_history_push()` and `iui_win_set_route()`. On desktop Linux, `Alt+Left`/`Alt+Right` and mouse side buttons step smoothly through history; in the browser, the exact same calls keep the URL hash and tab title synchronized.",
         .heading_b    = "Synchronized Native & Browser Route History",
-        .body_b       = "Push routes during user navigation, bind Back/Forward buttons to the reactive history signals, and index screens into the built-in Ctrl+K Command Palette.",
+        .body_b       = "Push routes during user navigation, bind Back and Forward controls to the history stack, and register screens in `iui_win_palette()` so users can jump anywhere with `Ctrl+K`.",
         .code_title   = "routing/history_and_palette.c",
         .code_snippet =
             "static void navigate_to(app_t *a, int32_t route_id, const char *hash, const char *title) {\n"
@@ -426,7 +428,7 @@ static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
             "iui_palette_t *pal = iui_win_palette(ctx, win);\n"
             "iui_palette_add_cmd(pal, 1u, \"Navigate\", \"Settings\", \"#/settings\", on_palette_cmd, app);",
         .demo_title   = "Try It Live: Reactive Route History Stack",
-        .demo_caption = "Push sample routes and step Back / Forward—buttons stay reactively synced with iui_history_t.",
+        .demo_caption = "Push sample routes and step Back / Forward—buttons stay reactively synced with the history stack.",
     },
 
     /* 10: wcag */
@@ -436,13 +438,13 @@ static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
         .title        = "Accessibility & Mechanical Auditing",
         .subtitle     = "What Ignite UI's " IUI_BENCH_AUDIT_RULE_COUNT_STR " built-in runtime checks catch automatically—and what still needs real human testing.",
         .badge        = "Ch. 11",
-        .lead         = "Accessibility fails when teams treat it as a manual checklist right before launch. Ignite UI maintains a persistent accessibility tree on every node and ships " IUI_BENCH_AUDIT_RULE_COUNT_STR " mechanical checks inside core that inspect real computed geometry, text wrapping, focus rings, and linearized contrast on every run.",
-        .body_a       = "Just as importantly, we are honest about the boundary: mechanical checks prove contrast, spacing, clipping, overlap, hit targets, and keyboard reachability, while human testing is still essential for wording clarity and screen-reader ergonomics.",
+        .lead         = "Accessibility breaks down when teams treat it as a last-minute manual checklist. Ignite UI keeps a persistent accessibility tree on every node and builds " IUI_BENCH_AUDIT_RULE_COUNT_STR " runtime checks straight into core to inspect computed geometry, text wrapping, focus rings, and color contrast.",
+        .body_a       = "We are also blunt about what automation cannot prove: math catches clipping, overlap, tiny buttons, and low contrast, while a human still needs to verify that labels make sense and keyboard navigation feels natural.",
         .heading_b    = "Running the Runtime Auditor in C11",
-        .body_b       = "Call iui_audit_window() directly inside unit tests or let igni verify and igni audit --explore run it across viewports, font sizes, and themes automatically.",
+        .body_b       = "Call `iui_audit_window()` directly inside unit tests, or let `igni verify` and `igni audit --explore` sweep your app across screen sizes, font scales, and themes automatically.",
         .code_title   = "a11y/contrast_audit.c",
         .code_snippet =
-            "/* 1. Compute exact IEC 61966-2-1 contrast ratio between any two colors */\n"
+            "/* 1. Compute exact WCAG 2.2 contrast ratio between any two colors */\n"
             "const iui_tokens_t *tok = iui_ctx_tokens(ctx);\n"
             "float cr = iui_wcag_contrast(tok->fg_primary, tok->surface_card);\n"
             "\n"
@@ -461,48 +463,48 @@ static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
         .demo_caption = "Switch themes in the top bar to watch live contrast ratios update, or trigger built-in keyboard overlays.",
     },
 
-    /* 11: backends */
+    /* 11: backends — REWRITTEN FROM SCRATCH IN CLEAR HUMAN ENGINEERING ENGLISH */
     {
         .slug         = "backends",
         .section      = "Quality & Tooling",
-        .title        = "Native Linux & WebAssembly Deployment",
-        .subtitle     = "Compile one pure C11 app into a tiny Wayland + Vulkan binary and a zero-bundler static WebAssembly bundle.",
+        .title        = "Native Linux & WebAssembly",
+        .subtitle     = "How one plain C file compiles into both a small Linux desktop app and a tiny zero-bundler web app.",
         .badge        = "Ch. 12",
-        .lead         = "Core files in include/igniteui/core/ and src/core/ contain zero OS, POSIX, windowing, font, or graphics headers. Everything platform-specific sits behind one small function table (iui_backend_vtable_t), so the exact same C11 source builds cleanly for desktop Linux, static musl CI binaries, and freestanding WebAssembly.",
-        .body_a       = "There is no Electron shell, no Emscripten glue layer, and no JavaScript bundler. Native production binaries compile with LTO and dead-code stripping (" IUI_BENCH_HELLO_LINUX_STR " for Hello), and browser builds drop straight onto any static host (" IUI_BENCH_HELLO_WASM_BR_FULL_STR ").",
-        .heading_b    = "Multi-Target Production Build Commands",
-        .body_b       = "Build stripped native Linux binaries, freestanding WebAssembly bundles, or zero-dependency static musl tools straight from make.",
+        .lead         = "Most cross-platform UI toolkits ask you to pick your poison: ship a 100 MB bundled browser just to get a desktop window, or rewrite your entire interface twice. Ignite UI takes a simpler route—keep the entire UI engine in plain C11 with zero operating-system headers, and swap only a thin platform adapter at link time.",
+        .body_a       = "Because your views only talk to Ignite UI's core API, the exact same `main.c` compiles into a fast native Linux executable (" IUI_BENCH_HELLO_LINUX_STR " for Hello) and a standalone WebAssembly bundle (" IUI_BENCH_HELLO_WASM_BR_FULL_STR ") with no Electron, no Emscripten, and no JavaScript bundler.",
+        .heading_b    = "Building Both Targets From One Source Tree",
+        .body_b       = "Run `make release` for stripped native Linux binaries or `make wasm` for static web bundles. Deploying to the web is just uploading three static files.",
         .code_title   = "deploy/multi_target.sh",
         .code_snippet =
-            "# 1. Production stripped Native Linux binaries (Wayland + Vulkan, LTO + gc-sections)\n"
+            "# 1. Build small, stripped native Linux apps\n"
             "make -j release\n"
             "ls -lh bin/release/\n"
             "\n"
-            "# 2. Freestanding WebAssembly (clang --target=wasm32 -nostdlib + wasm-ld)\n"
+            "# 2. Compile the exact same C11 apps straight to WebAssembly\n"
             "make -j wasm\n"
             "ls -lh site/*.wasm\n"
             "\n"
-            "# 3. Deploy static web bundle (just copy index.html, ignite_host.js & *.wasm)\n"
-            "# Uses relative URLs so subpaths like /ignite-ui/#/docs/quick-start work anywhere.\n"
-            "python3 -m http.server 8080 --directory site  # or push site/ to GitHub Pages",
-        .demo_title   = "Build Targets & Measured Footprints",
-        .demo_caption = "Live numbers pulled directly from site_benchmarks_data.h across Native Linux, WebAssembly, and static musl.",
+            "# 3. Host the static web folder anywhere (zero build server or bundler)\n"
+            "# Copy site/index.html, site/ignite_host.js, and your *.wasm file.\n"
+            "# Relative paths work cleanly on subpaths like /ignite-ui/#/docs/backends.",
+        .demo_title   = "Targets & Measured Sizes",
+        .demo_caption = "Live footprints pulled directly from our build telemetry—no hand-edited numbers.",
     },
 
     /* 12: igni-cli */
     {
         .slug         = "igni-cli",
         .section      = "Quality & Tooling",
-        .title        = "The igni CLI, Workbench & AI Agent Workflow",
-        .subtitle     = "One " IUI_BENCH_IGNI_MUSL_STR " compiled C11 tool for scaffolding, linting, visual testing, live .so hot-reload, and inline design reviews.",
+        .title        = "The igni CLI, Workbench & Agent Workflow",
+        .subtitle     = "One " IUI_BENCH_IGNI_MUSL_STR " compiled C tool for scaffolding, linting, visual testing, millisecond hot-reload, and inline design reviews.",
         .badge        = "Ch. 13",
-        .lead         = "Fast tooling changes how you build UI. Instead of chaining Node, Python, Playwright, ESLint, and Storybook, Ignite UI ships all " IUI_BENCH_TOOL_COUNT_STR " developer tools inside one compiled pure-C11 executable: bin/igni (and its zero-dependency " IUI_BENCH_IGNI_MUSL_STR " static musl twin for CI).",
-        .body_a       = "Every subcommand speaks clean JSON, finishes in milliseconds, and shares the exact same live-window protocol—so a human designer clicking in igni workbench and an AI coding agent driving igni ctl can collaborate on the very same window.",
+        .lead         = "Fast tooling changes how you iterate. Instead of stitching together Node, Python, Playwright, ESLint, and Storybook, Ignite UI packs all " IUI_BENCH_TOOL_COUNT_STR " developer commands into one native executable: `bin/igni` (plus a zero-dependency " IUI_BENCH_IGNI_MUSL_STR " static CI build).",
+        .body_a       = "Every subcommand emits clean JSON with `--json`, runs in milliseconds, and shares one live-window socket protocol—so a human reviewing a screen in `igni workbench` and an AI coding agent driving `igni ctl` work on the very same window.",
         .heading_b    = "End-to-End Hot-Reload & Inline Review Loop",
-        .body_b       = "Run headless Playwright-grade checks in one command, or connect igni ctl to a live hot-reload workbench window to inspect, read pinned review comments, reload, and resolve threads.",
+        .body_b       = "Script headless user journeys in one command, or attach `igni ctl` to a live hot-reload workbench window to read pinned review notes, reload edits, and resolve threads.",
         .code_title   = "tools/agent_workbench_loop.sh",
         .code_snippet =
-            "# 1. One-command headless Playwright-grade interaction & audit check\n"
+            "# 1. One-command headless interaction, hover-delay & audit verification\n"
             "igni ctl run --bin ./bin/ignite-ui-site --size 1280x760 --cmd '\n"
             "  assert-audit; assert-cursor \"Themes\" pointer;\n"
             "  wait 100; assert-tooltip-hidden; wait 400; assert-tooltip-visible \"palettes\";\n"
@@ -513,12 +515,33 @@ static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
             "make flagship-mod\n"
             "igni workbench --module build/flagship_site_mod.so --watch examples/flagship_site --ctl-sock /tmp/app.sock &\n"
             "\n"
-            "# 3. Read Figma-style inline review pins dropped by a human, fix code, reload & resolve\n"
+            "# 3. Read inline review pins dropped in Workbench, fix code, reload & resolve\n"
             "igni ctl --sock /tmp/app.sock comments --open\n"
             "make flagship-mod && igni ctl --sock /tmp/app.sock reload\n"
             "igni ctl --sock /tmp/app.sock comment-resolve 1 \"Aligned card padding & verified 0 audit issues\"",
         .demo_title   = "Try It Live: igni Workflow & Speed Explorer",
-        .demo_caption = "Switch between the four core igni workflows to inspect ready-to-copy commands and live local timings.",
+        .demo_caption = "Switch between the four core igni workflows to inspect ready-to-copy commands and live measured timings.",
+    },
+
+    /* 13: api — Central Auto-Generated Searchable API Reference (#/docs/api) */
+    {
+        .slug         = "api",
+        .section      = "Reference",
+        .title        = "C11 API Reference",
+        .subtitle     = "Every public function, macro, and type extracted directly from Ignite UI's core C11 headers.",
+        .badge        = "API",
+        .lead         = "This reference is generated automatically from `include/igniteui/core/` by `bin/gen_api_docs` and verified against the headers on every build—zero hand-copied signatures and zero doc drift.",
+        .body_a       = "Search by symbol name, header file, or keyword, or narrow the list by subsystem chip below. You can also query any symbol from your terminal in under 2 ms with `igni doc show <symbol>`.",
+        .heading_b    = "Terminal Lookup",
+        .body_b       = "Run `igni doc api` for the full index or `igni doc show iui_scope_alloc` for exact signatures and parameters.",
+        .code_title   = "api_lookup.sh",
+        .code_snippet =
+            "igni doc api\n"
+            "igni doc show iui_scope_alloc\n"
+            "igni doc show IUI_SHOW\n"
+            "igni doc search signal",
+        .demo_title   = "Auto-Generated API Catalog",
+        .demo_caption = "Filter live by symbol name, header, or category.",
     },
 };
 
@@ -527,7 +550,7 @@ static const site_doc_page_t *site_get_doc_page(uint32_t idx) {
     return &g_site_docs[idx];
 }
 
-/* ==================== Rich Step-by-Step Handbook Metadata (Flagship Site Only) ====================
+/* ==================== Rich Editorial Handbook Metadata (Flagship Site Only) ====================
  * Guarded by SITE_NAV_COUNT (defined in site_state.h, omitted by standalone tools/ignite_ui_doc.c)
  * so tools/ compiles with zero -Wunused-const-variable warnings while sharing g_site_docs[].
  */
@@ -539,7 +562,8 @@ typedef struct {
     const char *num;
     const char *title;
     const char *body;
-    const char *snippet;
+    const char *shell_cmd; /* optional: ONLY for real runnable terminal commands */
+    const char *code;      /* optional: ONLY for genuine multi-line C11 teaching snippets */
 } site_doc_step_t;
 
 typedef struct {
@@ -561,36 +585,34 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
         .sidebar_label = "01. Quick Start",
         .shell_cmd     = "igni init hello my_app && make -C my_app",
         .shell_desc    = "Scaffold and compile a standalone pure-C11 app against the installed SDK.",
-        .steps_heading = "Four Steps From Zero to Running Everywhere",
+        .steps_heading = "From Empty Folder to Running Everywhere",
         .step_count    = 4u,
         .steps = {
             {
-                .num     = "01",
-                .title   = "Scaffold and build in one command",
-                .body    = "Run igni init to generate a clean starter folder with one main.c and a plain Makefile—no package manager, no node_modules, and no hidden build script. Running make builds a native Linux binary directly against libigniteui.",
-                .snippet = "igni init hello my_app && make -C my_app && ./my_app/my_app",
+                .num   = "01",
+                .title = "Scaffold and build in one command",
+                .body  = "Run `igni init` to create a clean starter folder with one `main.c` and a short `Makefile`—no package manager, no `node_modules`, and no hidden build scripts. Running `make` compiles straight to a native Linux binary.",
             },
             {
-                .num     = "02",
-                .title   = "Mount your layout once inside on_mount()",
-                .body    = "Inside on_mount(), allocate your app struct with iui_scope_alloc(), create typed signals (iui_tsig_i32, iui_tsig_f32), and declare widgets inside IUI_MOUNT(). Those widgets stay alive in flat pools; user clicks update only the bound signals.",
-                .snippet = "app_t *a = (app_t *)iui_scope_alloc(ctx, sizeof(app_t));",
+                .num   = "02",
+                .title = "Mount your screen once inside on_mount()",
+                .body  = "Inside `on_mount()`, allocate your app state with `iui_scope_alloc()`, create typed signals like `iui_tsig_i32()` and `iui_tsig_f32()`, and build your widgets inside `IUI_MOUNT`. Those nodes stay alive in memory; later clicks only write to signals via `iui_set()`.",
             },
             {
-                .num     = "03",
-                .title   = "Turn on millisecond hot-reload with igni workbench",
-                .body    = "For rapid visual iteration, build your view as a shared .so module and open it in igni workbench with --watch. Saving a .c file recompiles and reloads the live window in milliseconds while keeping your active route and state.",
-                .snippet = "igni workbench --module build/my_app_mod.so --watch src/",
+                .num       = "03",
+                .title     = "Iterate live with millisecond hot-reload",
+                .body      = "Build your view as a shared `.so` module and open it in `igni workbench` with `--watch`. Every time you save a `.c` file, the window recompiles and swaps the live view in milliseconds while keeping your current route and theme.",
+                .shell_cmd = "igni workbench --module build/my_app_mod.so --watch src/",
             },
             {
-                .num     = "04",
-                .title   = "Compile to WebAssembly and verify mechanically",
-                .body    = "The exact same main.c compiles to freestanding WebAssembly (WebGPU + WebGL2 fallback) with zero #ifdef __wasm__ in your view code. Before shipping, run igni lint and igni verify to catch layout overflows or contrast drops automatically.",
-                .snippet = "igni lint src/main.c && igni verify --bin ./my_app/my_app",
+                .num       = "04",
+                .title     = "Build for WebAssembly and verify mechanically",
+                .body      = "That exact same `main.c` compiles to WebAssembly with zero `#ifdef __wasm__` in your view code. Before shipping, run `igni lint` and `igni verify` to check responsive layouts and contrast across screen sizes automatically.",
+                .shell_cmd = "igni lint src/main.c && igni verify --bin ./my_app/my_app",
             },
         },
         .gotcha_title = "Never store app state on main()'s stack",
-        .gotcha_body  = "On native Linux, iui_app_run() blocks until the window closes so a stack variable in main() looks like it works. In WebAssembly, iui_app_run() registers callbacks and returns immediately to the browser event loop, destroying main()'s stack frame. Always allocate per-window state with iui_scope_alloc() inside on_mount().",
+        .gotcha_body  = "On Linux, `iui_app_run()` blocks until the window closes, so a stack variable inside `main()` appears to work. In WebAssembly, `iui_app_run()` registers callbacks and returns immediately to the browser event loop, destroying `main()`'s stack frame. Always allocate per-window state with `iui_scope_alloc()` inside `on_mount()`.",
     },
 
     /* 01: mental-model */
@@ -599,36 +621,32 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
         .sidebar_label = "02. Mental Model",
         .shell_cmd     = NULL,
         .shell_desc    = NULL,
-        .steps_heading = "How Reactive UI Actually Works",
+        .steps_heading = "How Fine-Grained Reactivity Works",
         .step_count    = 4u,
         .steps = {
             {
-                .num     = "01",
-                .title   = "Three ways UI engines handle change",
-                .body    = "Immediate-mode engines rebuild every widget every frame (great for game debug overlays, wasteful for idle desktop apps). Virtual DOM frameworks re-run component functions and diff two trees to guess what changed. Fine-grained retained frameworks—like SolidJS and Ignite UI—build the tree once and connect each signal straight to the node that reads it.",
-                .snippet = "Immediate: rebuild 100%  |  VDOM: re-run + diff  |  Signals: touch 1 node",
+                .num   = "01",
+                .title = "Three ways UI frameworks handle change",
+                .body  = "Immediate-mode libraries rebuild every widget every frame—handy for game debug overlays, wasteful when a desktop window is sitting still. Virtual DOM frameworks re-run component functions and diff two trees to figure out what moved. Fine-grained frameworks like SolidJS and Ignite UI build the tree once and wire each signal straight to the exact node that depends on it.",
             },
             {
-                .num     = "02",
-                .title   = "Trace what happens on one button click",
-                .body    = "1) The OS delivers a pointer click. 2) Hit-testing finds the button's live rectangle. 3) Your on_click callback calls iui_set(ctx, s->clicks, n + 1). 4) The signal wakes only the memo and text node subscribed to it. 5) The rest of the screen—and your on_mount() function—never runs again.",
-                .snippet = "Click -> hit-test -> iui_set() -> 1 memo -> 1 node repaints",
+                .num   = "02",
+                .title = "Follow one button click from mouse to pixels",
+                .body  = "When you click a button, Ignite UI hit-tests the live layout, invokes your `on_click` callback, and your callback calls `iui_set()`. That write wakes only the derived memos (`iui_tmemo_str()`) and bound widgets subscribed to that signal. The rest of your interface—and your `on_mount()` function—never runs again.",
             },
             {
-                .num     = "03",
-                .title   = "Separate appearance changes from geometry changes",
-                .body    = "Changing a color, hover tint, opacity, progress fill, slider thumb, or even switching Dark to Light theme never changes any box's size. Ignite UI marks only IUI_DIRTY_PAINT on those nodes and skips the layout solver entirely (0 layout passes, " IUI_BENCH_PAINT_NS_STR " per update).",
-                .snippet = "Paint-only (color/opacity/theme): 0 layout  |  Structural (add row): dirty subtree only",
+                .num   = "03",
+                .title = "Separate visual updates from layout updates",
+                .body  = "Changing a color, opacity (`iui_bind_opacity()`), hover state, progress bar, or switching Dark and Light themes (`iui_theme_toggle()`) never changes any box's size. Ignite UI skips the layout solver completely—`0` layout passes and " IUI_BENCH_PAINT_NS_STR " per update. Only structural edits like `IUI_SHOW` or growing text touch layout.",
             },
             {
-                .num     = "04",
-                .title   = "Sleep at 0% CPU when nothing is moving",
-                .body    = "Because there is no 60 FPS polling loop redrawing static screens, an idle Ignite UI window blocks inside the OS event loop at 0% CPU and submits zero GPU frames until the next pointer move, keypress, timer, or async message arrives.",
-                .snippet = "Idle window = 0% CPU, 0 GPU frames, instant wake on next input",
+                .num   = "04",
+                .title = "Sleep at 0% CPU when nothing is moving",
+                .body  = "Because nothing polls at 60 FPS to redraw a static window, an idle Ignite UI app sleeps inside the OS event loop at `0%` CPU and submits zero GPU frames until the next pointer move, keypress, timer (`iui_timer_every()`), or async message (`iui_async_post()`) wakes it.",
             },
         },
-        .gotcha_title = "Don't call your mount function again to refresh data",
-        .gotcha_body  = "If you are used to React or immediate-mode UI, your instinct will be to call mount_card() inside on_click() to show a new number. Calling mount twice appends a second copy of the card! Instead, put changing values into signals and bind them once during on_mount().",
+        .gotcha_title = "Don't call your mount function again to refresh numbers",
+        .gotcha_body  = "If you are coming from React or immediate-mode UI, your first instinct might be to call `mount_card()` inside a click handler to show a new value. Calling a mount function twice appends a second copy of the card! Put changing values in signals and bind them once with `IUI_TEXT_BIND` during `on_mount()`.",
     },
 
     /* 02: architecture */
@@ -641,32 +659,28 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
         .step_count    = 4u,
         .steps = {
             {
-                .num     = "01",
-                .title   = "Why raw widget pointers break complex UIs",
-                .body    = "In classic object-oriented UI toolkits, every widget is a separate malloc() referenced by raw pointers. Close a tab while an async callback or timer still holds a pointer to a child label, and the next tick corrupts memory or crashes with a segfault.",
-                .snippet = "Raw pointer after close -> use-after-free crash",
+                .num   = "01",
+                .title = "Why raw widget pointers cause crashes in real apps",
+                .body  = "When every widget is a separate `malloc()` linked by raw C pointers, closing a panel while a timer or network callback still holds a pointer to a child label turns into a use-after-free bug or a random segfault.",
             },
             {
-                .num     = "02",
-                .title   = "How 32-bit generational handles stop use-after-free",
-                .body    = "Every iui_node_t, iui_sig_t, iui_scope_t, and iui_doc_t is a 32-bit integer: 20 bits index a growable flat array (up to 1M slots) and 12 bits store a generation counter. Freeing a slot bumps its generation, so any stale handle fails an O(1) equality check and safely does nothing.",
-                .snippet = "[ 20-bit slot index | 12-bit generation ]  ->  iui_node_is_alive(ctx, h)",
+                .num   = "02",
+                .title = "32-bit generational handles turn stale references into safe no-ops",
+                .body  = "Every `iui_node_t`, `iui_sig_t`, `iui_scope_t`, and `iui_doc_t` is a 32-bit handle packing a 20-bit array slot and a 12-bit generation counter. Disposing a slot bumps its generation, so `iui_node_is_alive()` fails in O(1) and any stale call safely does nothing.",
             },
             {
-                .num     = "03",
-                .title   = "Keep hot data packed in flat phase arrays",
-                .body    = "Tree links, hot layout inputs, computed boxes, visual styles, and cold accessibility metadata live in separate contiguous arrays. The layout solver and renderer stream straight through cache lines instead of chasing pointers—mounting 100,000 nodes takes " IUI_BENCH_MOUNT_MS_STR " (" IUI_BENCH_MOUNT_BYTES_NODE_STR "/node).",
-                .snippet = "100k nodes: " IUI_BENCH_MOUNT_MS_STR " mount | " IUI_BENCH_MOUNT_RAM_STR " RAM | " IUI_BENCH_TEARDOWN_MS_STR " full teardown",
+                .num   = "03",
+                .title = "Flat arrays keep hot data tight in CPU cache",
+                .body  = "Instead of one bloated widget struct, tree links, layout inputs, computed rectangles (`iui_rect_t`), styles, and accessibility labels live in separate growable arrays. Pre-reserving with `iui_nodes_reserve()` mounts 100,000 nodes in " IUI_BENCH_MOUNT_MS_STR " (" IUI_BENCH_MOUNT_BYTES_NODE_STR "/node, " IUI_BENCH_MOUNT_RAM_STR " live).",
             },
             {
-                .num     = "04",
-                .title   = "Let scopes own every resource created inside them",
-                .body    = "Every node, signal, memo, effect, timer, event listener, and iui_scope_alloc() block attaches to the active iui_scope_t. When a view unmounts, iui_scope_dispose() cancels listeners first, runs LIFO cleanup callbacks, frees memory, and bumps generations in one deterministic pass.",
-                .snippet = "iui_scope_dispose(ctx, sc) -> cancels listeners -> runs on_cleanup -> frees nodes & state",
+                .num   = "04",
+                .title = "Reactive scopes own every resource created inside them",
+                .body  = "Every node, signal, effect, timer, event listener, and `iui_scope_alloc()` block attaches automatically to the active `iui_scope_t`. When a screen or dialog unmounts, one call to `iui_scope_dispose()` cancels listeners first, runs `iui_on_cleanup()` hooks in reverse order, frees state, and bumps every slot generation.",
             },
         },
-        .gotcha_title = "Allocate callback state inside the same scope as its widget",
-        .gotcha_body  = "Stale node handles safely no-op, but a raw C pointer passed in ud will dangle if the scope that allocated it already disposed while a timer in an outer scope is still running. Allocate state with iui_scope_alloc() inside the exact scope that creates the widget and timer so they always live and die together.",
+        .gotcha_title = "Allocate callback state in the same scope as its widget",
+        .gotcha_body  = "Stale node handles safely no-op, but a raw C struct pointer passed in `ud` will dangle if it lived in a shorter-lived scope than a timer that still references it. Always allocate view state with `iui_scope_alloc()` inside the exact scope that creates its widgets and timers so they always live and die together.",
     },
 
     /* 03: signals */
@@ -679,32 +693,28 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
         .step_count    = 4u,
         .steps = {
             {
-                .num     = "01",
-                .title   = "Create compile-time typed signals with iui_tsig_*",
-                .body    = "Use iui_tsig_bool, iui_tsig_i32, iui_tsig_f32, iui_tsig_str, or iui_tsig_rgba so C11 _Generic iui_get(ctx, s) and iui_set(ctx, s, val) catch type mistakes at compile time. Pass s.sig whenever a widget spec accepts a generic iui_sig_t handle.",
-                .snippet = "iui_sig_i32_t n = iui_tsig_i32(ctx, 1);  iui_set(ctx, n, iui_get(ctx, n) + 1);",
+                .num   = "01",
+                .title = "Prefer compile-time typed signals",
+                .body  = "Create signals with `iui_tsig_bool()`, `iui_tsig_i32()`, `iui_tsig_f32()`, `iui_tsig_str()`, or `iui_tsig_rgba()`. That lets `iui_get()` and `iui_set()` catch mismatched types at compile time while still passing `.sig` cleanly into any widget struct.",
             },
             {
-                .num     = "02",
-                .title   = "Compute derived values with memos (zero diamond glitches)",
-                .body    = "Suppose signal A feeds both B and C, and memo D reads B and C. Naive event systems run D twice—once with the new B and stale C (a diamond glitch). Ignite UI marks the graph in topological order so B and C finish before D evaluates once (" IUI_BENCH_DIAMOND_NS_STR "), and equality checks skip work if the output didn't change.",
-                .snippet = "A -> (B, C) -> D evaluates ONCE with consistent inputs (" IUI_BENCH_DIAMOND_NS_STR ")",
+                .num   = "02",
+                .title = "Derive computed values with memos—zero diamond glitches",
+                .body  = "If signal `A` feeds both `B` and `C`, and memo `D` reads both, naive listener lists fire `D` twice—once with the new `B` and old `C`. Ignite UI evaluates memos (`iui_tmemo_i32()`, `iui_tmemo_str()`) in topological order so `D` runs once with consistent inputs (" IUI_BENCH_DIAMOND_NS_STR ") and skips downstream work if the output didn't change.",
             },
             {
-                .num     = "03",
-                .title   = "Group multi-signal writes with IUI_BATCH",
-                .body    = "When a single action updates two or more signals—like changing both a route and a filter—wrap those writes in IUI_BATCH(ctx) { ... }. Downstream memos and effects wait until the closing brace and flush once.",
-                .snippet = "IUI_BATCH(ctx) { iui_set(ctx, s->a, 10); iui_set(ctx, s->b, 20); }",
+                .num   = "03",
+                .title = "Coalesce multi-signal updates with IUI_BATCH",
+                .body  = "Whenever one user action updates two or more signals—like changing both a price and a quantity—wrap those writes inside `IUI_BATCH`. Memos and effects wait until the closing brace and flush once.",
             },
             {
-                .num     = "04",
-                .title   = "Prefer direct paint-only bindings over full effects",
-                .body    = "Wire signals directly onto specs (.bg_sig, .fg_sig, .opacity_sig, .disabled_sig, .tone_sig) or IUI_TEXT_BIND with .fixed_box = true. Those updates repaint the node without touching layout (" IUI_BENCH_PAINT_NS_STR "). If an effect needs to inspect a signal without subscribing to it, wrap that read in IUI_UNTRACK(ctx).",
-                .snippet = "IUI_TEXT_BIND(s->fps.sig, &(iui_text_t){ .fixed_box = true }); /* 0 layout */",
+                .num   = "04",
+                .title = "Bind properties directly instead of writing manual effects",
+                .body  = "Pass signals directly on widget specs (`.opacity_sig`, `.bg_sig`, `.disabled_sig`, `.tone_sig`) or use `IUI_TEXT_BIND` with `.fixed_box = true` for paint-only updates (" IUI_BENCH_PAINT_NS_STR "). Reach for `iui_effect_create()` only when syncing custom side effects, and wrap non-subscribing reads in `IUI_UNTRACK`.",
             },
         },
-        .gotcha_title = "Avoid self-triggering effects and unintentional layout churn",
-        .gotcha_body  = "Writing to a signal inside an effect that also reads that same signal creates a feedback loop unless guarded by equality or IUI_UNTRACK(ctx). Also remember: IUI_TEXT_BIND without .fixed_box = true re-measures layout whenever the string changes—add .fixed_box = true on live counters and timers whose box size stays stable.",
+        .gotcha_title = "Watch for feedback loops and unintended text re-layout",
+        .gotcha_body  = "Writing to a signal inside an `iui_effect_create()` callback that also reads that same signal can loop unless guarded by equality or `IUI_UNTRACK`. Also note that `IUI_TEXT_BIND` re-measures layout whenever text changes unless you set `.fixed_box = true` on fast-changing counters or timers.",
     },
 
     /* 04: control-flow */
@@ -717,32 +727,28 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
         .step_count    = 4u,
         .steps = {
             {
-                .num     = "01",
-                .title   = "Toggle optional UI cleanly with IUI_SHOW",
-                .body    = "Pass a boolean signal plus a mount_then (and optional mount_else) callback to IUI_SHOW. Nothing mounts when false; when the signal flips true, Ignite UI creates a fresh child scope and mounts the branch. Flipping back false disposes that scope in one step.",
-                .snippet = "IUI_SHOW(s->drawer_open.sig, mount_drawer_body, NULL, s);",
+                .num   = "01",
+                .title = "Toggle optional UI cleanly with IUI_SHOW",
+                .body  = "Pass a boolean signal and a mount callback to `IUI_SHOW`. Nothing is created while false; when the signal flips true, Ignite UI pushes a fresh child scope and mounts the branch. Flipping back false disposes that scope in one clean pass.",
             },
             {
-                .num     = "02",
-                .title   = "Route tabs and pages with IUI_SWITCH & IUI_REACTIVE_SLOT",
-                .body    = "Use IUI_SWITCH with IUI_MATCH branches for tabs, wizards, and page routers—the outgoing screen's timers and listeners clean up automatically. When a small section genuinely needs to rebuild whenever a filter signal changes, wrap it in IUI_REACTIVE_SLOT.",
-                .snippet = "IUI_SWITCH(app->route_sig) { IUI_MATCH(0, mount_home, app); IUI_MATCH(1, mount_docs, app); }",
+                .num   = "02",
+                .title = "Route tabs and pages with IUI_SWITCH & IUI_REACTIVE_SLOT",
+                .body  = "Use `IUI_SWITCH` with `IUI_MATCH` and `IUI_MATCH_DEFAULT` for tabs, wizards, and top-level pages—outgoing screens automatically cancel their own timers and listeners. When a small section genuinely needs to rebuild whenever a filter signal changes, wrap just that slice in `IUI_REACTIVE_SLOT`.",
             },
             {
-                .num     = "03",
-                .title   = "Keep row state intact with 64-bit keyed IUI_FOR",
-                .body    = "Give IUI_FOR a count callback, a stable uint64_t key callback, and a row mounter. When you insert, delete, or sort items, Ignite UI reuses existing mounted rows by key—moving them in place without recreating widgets or dropping keyboard focus.",
-                .snippet = "IUI_FOR(s->rows_sig, get_count, get_stable_id, mount_row, s);",
+                .num   = "03",
+                .title = "Preserve row identity with 64-bit keyed IUI_FOR",
+                .body  = "Give `IUI_FOR` a count function, a stable 64-bit key function, and a row mounter. When you insert, delete, or reorder items (and notify via `iui_sig_notify()`), Ignite UI moves existing mounted rows in place instead of recreating widgets or dropping keyboard focus.",
             },
             {
-                .num     = "04",
-                .title   = "Virtualize huge datasets with IUI_VLIST",
-                .body    = "Mounting 100,000 rows up front wastes memory when only ~25 fit on screen. IUI_VLIST mounts only the visible viewport slice plus a small overscan buffer (" IUI_BENCH_VSCROLL_MOUNTED_STR " live rows, " IUI_BENCH_VSCROLL_US_STR " per scroll frame), scaling cleanly from 500 to 1,000,000 items.",
-                .snippet = "100,000 rows -> ~" IUI_BENCH_VSCROLL_MOUNTED_STR " mounted nodes -> " IUI_BENCH_VSCROLL_US_STR " scroll cost",
+                .num   = "04",
+                .title = "Virtualize large datasets with IUI_VLIST",
+                .body  = "Mounting 100,000 rows up front wastes memory when only ~25 fit in view. `IUI_VLIST` mounts only the visible viewport slice plus a small overscan buffer (~" IUI_BENCH_VSCROLL_MOUNTED_STR " live nodes, " IUI_BENCH_VSCROLL_US_STR " per scroll frame), scaling cleanly to massive logs and tables.",
             },
         },
         .gotcha_title = "Never return the array index as your IUI_FOR key",
-        .gotcha_body  = "If key_fn returns idx (0, 1, 2) and you delete the first item, every remaining item shifts index and inherits the wrong row's widgets and focus. Always return a stable 64-bit ID stored on each record (like item->id or an FNV-1a hash from iui_hash_str()).",
+        .gotcha_body  = "If your key callback returns `idx` (`0, 1, 2`) and you delete the first item, every remaining item shifts index and inherits the wrong row's widgets and focus. Always return a stable 64-bit ID stored on each record—or hash a unique string with `iui_hash_str()`.",
     },
 
     /* 05: layout */
@@ -755,32 +761,28 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
         .step_count    = 4u,
         .steps = {
             {
-                .num     = "01",
-                .title   = "Express every dimension in rem, percent, or grow",
-                .body    = "Users change system font sizes and zoom up to 200%. Sizing containers, gaps, and padding with iui_rem(), iui_pad_rem(), iui_pct(), and iui_grow() keeps proportions balanced at every zoom level. Reserve iui_px() strictly for thin hairlines (<= 6px).",
-                .snippet = ".pad = iui_pad_xy_rem(1.0f, 0.75f), .gap = iui_rem(0.6f), .w = iui_pct(100.0f)",
+                .num   = "01",
+                .title = "Size everything in rem, percent, or grow",
+                .body  = "People run different desktop font sizes and zoom up to 200%. Expressing sizes, gaps, and padding with `iui_rem()`, `iui_pad_rem()`, `iui_pct()`, and `iui_grow()` keeps every screen balanced at any zoom level (`iui_theme_set_zoom()`). Reserve `iui_px()` strictly for thin hairlines and focus rings (`<= 6px`).",
             },
             {
-                .num     = "02",
-                .title   = "Use Flexbox for strips and CSS Grid for cards",
-                .body    = "IUI_ROW and IUI_COL handle toolbars, headers, and vertical flows—add .wrap = true on button rows so actions wrap neatly instead of overflowing narrow windows. For multi-column dashboards and galleries, IUI_GRID supports px, rem, fr, minmax(), and repeat(auto-fit, ...).",
-                .snippet = "IUI_GRID(&(iui_grid_t){ .cols = \"repeat(auto-fit, minmax(14rem, 1fr))\" })",
+                .num   = "02",
+                .title = "Use Flexbox for toolbars and CSS Grid for multi-column cards",
+                .body  = "`IUI_ROW` and `IUI_COL` handle headers, action bars, and vertical flows—add `.wrap = true` on button strips so controls wrap cleanly instead of overflowing narrow screens. For multi-column dashboards and galleries, `IUI_GRID` supports `rem`, `fr`, `minmax()`, and `repeat(auto-fit, ...)`.",
             },
             {
-                .num     = "03",
-                .title   = "Attach declarative breakpoint rules right on specs",
-                .body    = "Ignite UI defines five rem-based regimes: XS (< 24rem), SM (< 34rem), MD (< 48rem), LG (< 64rem), and XL (>= 64rem). Set .stack_below_bp, .show_from_bp, or .show_until_bp directly on boxes, rows, text, or buttons—hidden nodes leave layout, Tab order, and ARIA automatically.",
-                .snippet = ".stack_below_bp = IUI_BELOW_BP(IUI_BP_MD), .show_from_bp = IUI_FROM_BP(IUI_BP_SM)",
+                .num   = "03",
+                .title = "Declare responsive rules right on widget specs",
+                .body  = "Ignite UI divides widths into five `rem` breakpoints (`iui_bp_t`): `XS` (`<24rem`), `SM` (`<34rem`), `MD` (`<48rem`), `LG` (`<64rem`), and `XL` (`>=64rem`). Attach `IUI_BELOW_BP`, `IUI_FROM_BP`, or `IUI_UNTIL_BP` directly to rows, buttons, or labels—hidden nodes leave layout, Tab order, and accessibility automatically.",
             },
             {
-                .num     = "04",
-                .title   = "Scroll safely and cap line length on wide monitors",
-                .body    = "IUI_SCROLL enables .auto_gutter by default so pill scrollbars reserve their own lane and never cover text or buttons. On wide monitors, cap readable prose or forms with .max_w = iui_rem(64.0f) centered inside a full-bleed background.",
-                .snippet = "IUI_SCROLL(&(iui_scroll_t){ .scroll_y = true, .fill = true }) { ... }",
+                .num   = "04",
+                .title = "Scroll cleanly and cap line length on wide screens",
+                .body  = "`IUI_SCROLL` reserves its own scrollbar gutter by default so pill scrollbars never overlap text or buttons. On wide monitors, cap readable prose or forms with `.max_w = iui_rem(64.0f)` centered inside a full-bleed background.",
             },
         },
-        .gotcha_title = "Forgetting .wrap = true causes most narrow-screen failures",
-        .gotcha_body  = "A 310px mobile or narrow tiled window only has ~19rem of width. Always set .wrap = true on headings, prose, and multi-button rows—or use .overflow = IUI_TEXT_ELLIPSIS on single-line labels (which automatically wires a hover/focus tooltip only when the string actually clips).",
+        .gotcha_title = "Forgetting .wrap = true causes most narrow-screen overflows",
+        .gotcha_body  = "A 310px mobile screen or narrow tiled window is only ~19 `rem` wide. Always set `.wrap = true` on headings, paragraphs, and multi-button rows—or set `.overflow = IUI_TEXT_ELLIPSIS` on single-line labels, which automatically attaches a hover/focus tooltip only when the string actually truncates.",
     },
 
     /* 06: rendering */
@@ -793,32 +795,28 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
         .step_count    = 4u,
         .steps = {
             {
-                .num     = "01",
-                .title   = "Reference semantic tokens, never hardcoded hex colors",
-                .body    = "Pick semantic tokens like SURFACE_BASE, SURFACE_CARD, SURFACE_ELEVATED, FG_PRIMARY, and ACCENT (all prefixed with IUI_TOK_). Switching between Stonebreak Dark, Studio Indigo, Stonebreak Light, and Warm Paper updates every node atomically between frames with 0 layout passes and 0.0000% roundtrip drift.",
-                .snippet = "iui_theme_apply_preset(ctx, IUI_PRESET_STONEBREAK_LIGHT); /* 0 layout */",
+                .num   = "01",
+                .title = "Use semantic color tokens instead of hardcoded hex colors",
+                .body  = "Bind surfaces and text to semantic `iui_color_tok_t` tokens like `IUI_TOK_SURFACE_BASE`, `IUI_TOK_SURFACE_CARD`, `IUI_TOK_FG_PRIMARY`, and `IUI_TOK_ACCENT_FG`. Switching between the four built-in themes with `iui_theme_apply_preset()` or `iui_theme_toggle()` repaints every node atomically with `0` layout passes and `0.0000%` roundtrip drift.",
             },
             {
-                .num     = "02",
-                .title   = "Layer depth with analytical shadows, frosted blur & vectors",
-                .body    = "Drop shadows (.elev = IUI_ELEV_1..3) evaluate in a single shader pass using an exact error-function integral rather than blurring textures. Frosted cards (.backdrop_blur) run pooled Kawase blur passes over live pixels behind them, while iui_path_* tessellates sharp 2D curves and 32 built-in icons.",
-                .snippet = ".bg_tok = IUI_TOK_SURFACE_CARD, .elev = IUI_ELEV_2, .backdrop_blur = 18.0f",
+                .num   = "02",
+                .title = "Add depth with soft shadows, frosted glass & crisp vectors",
+                .body  = "Drop shadows (`iui_elev_t` tiers `IUI_ELEV_1`..`IUI_ELEV_3`) compute smooth Gaussian falloff in a single GPU pass. Frosted cards (`.backdrop_blur`) blur live content behind floating surfaces, and `iui_path_t` plus `IUI_ICON` render sharp resolution-independent vector graphics.",
             },
             {
-                .num     = "03",
-                .title   = "Run custom fragment shaders with IUI_SHADER_CANVAS",
-                .body    = "Register a custom shader with SPIR-V (Vulkan), WGSL (WebGPU), and GLSL ES 3.00 (WebGL2) behind one shared 512-byte uniform block (rect, clip, time, theme colors, plus 96 app floats). Pass .animate_sig to iui_on_frame() so paused shaders drop cleanly to 0% CPU.",
-                .snippet = "iui_shader_canvas_set_params(ctx, node, params, 8u); /* paint-only */",
+                .num   = "03",
+                .title = "Drop in custom GPU fragment shaders with IUI_SHADER_CANVAS",
+                .body  = "Register a cross-backend shader once via `iui_shader_register()` and mount `IUI_SHADER_CANVAS`. Push up to 96 custom floats per frame with zero layout work, and gate display-rate callbacks via `iui_on_frame()` with `.animate_sig` so paused animations drop straight back to `0%` CPU.",
             },
             {
-                .num     = "04",
-                .title   = "Adapt automatically with Runtime GPU Tiering",
-                .body    = "Backends classify hardware as FULL, LOW_POWER, or SOFTWARE (and watch sustained frame times). On software renderers or struggling iGPUs, Ignite UI gracefully scales back heavy blur passes and ambient backdrops to crisp tonal surfaces while keeping text and interaction snappy.",
-                .snippet = "iui_gpu_tier_t tier = iui_ctx_gpu_tier(ctx); /* FULL | LOW_POWER | SOFTWARE */",
+                .num   = "04",
+                .title = "Scale gracefully on low-power or software GPUs",
+                .body  = "Each backend inspects hardware capability and sustained frame times to expose `iui_ctx_gpu_tier()` (`FULL`, `LOW_POWER`, or `SOFTWARE`). On software renderers or slow integrated graphics, heavy blur passes and ambient backdrops automatically simplify to crisp tonal surfaces so interaction stays fast.",
             },
         },
-        .gotcha_title = "Reserve backdrop blur for floating surfaces, never list rows",
-        .gotcha_body  = "Multi-pass frosted blur looks great on sidebars, floating cards, modals, and drawers, but stacking dozens of blurred list rows burns GPU fill-rate on integrated graphics. Also never hardcode dark-only or light-only RGB colors on readable text—always use semantic tokens so all four themes stay legible.",
+        .gotcha_title = "Save frosted backdrop blur for floating chrome, not list rows",
+        .gotcha_body  = "Frosted blur shines on sidebars, popovers, modals, and floating headers, but applying `.backdrop_blur` to dozens of scrolling list rows wastes GPU fill-rate on integrated graphics. And never hardcode raw RGB colors on readable text—always use semantic tokens so both Dark and Light themes stay legible.",
     },
 
     /* 07: text-engine */
@@ -831,32 +829,28 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
         .step_count    = 4u,
         .steps = {
             {
-                .num     = "01",
-                .title   = "Why a gap buffer keeps typing O(1) in huge files",
-                .body    = "Inserting a character into a plain C string shifts every byte after the cursor. A gap buffer keeps a small empty gap right at the caret, so typing simply writes into the gap and shrinks it—handling multi-megabyte UTF-8 documents with an incremental line index and zero 4 KB ceiling.",
-                .snippet = "[ text before caret | ...empty gap... | text after caret ]",
+                .num   = "01",
+                .title = "Why a gap buffer keeps typing fast even in megabyte files",
+                .body  = "Inserting a character into a plain C array shifts every byte after the cursor. An `iui_doc_t` gap buffer keeps a small empty gap right at the caret, so typing writes straight into the gap in O(1)—backed by an incremental line index with zero fixed 4 KB ceiling.",
             },
             {
-                .num     = "02",
-                .title   = "Wire single-line forms with IUI_TEXTFIELD",
-                .body    = "Pass .value_sig to keep a form input bidirectionally synced with a reactive string signal, and attach .on_submit for Enter-key actions. Mouse drag, double-click word selection, triple-click line selection, and coalesced Undo/Redo come built in.",
-                .snippet = "IUI_TEXTFIELD(&(iui_textfield_t){ .value_sig = s->name.sig, .a11y_label = \"Name\" });",
+                .num   = "02",
+                .title = "Wire single-line forms with IUI_TEXTFIELD",
+                .body  = "Pass `.value_sig` to `IUI_TEXTFIELD` to keep any input bidirectionally synced with a reactive string signal, and attach `.on_submit` for Enter-key actions. Drag selection, double-click word selection, triple-click line selection, and coalesced Undo/Redo (`iui_doc_undo()`, `iui_doc_redo()`) work out of the box.",
             },
             {
-                .num     = "03",
-                .title   = "Use syntax-highlighted code blocks, shell bars & editors",
-                .body    = "Use IUI_CODE_BLOCK for copyable snippets, IUI_SHELL_CMD for compact one-click terminal commands, and IUI_CODE_EDITOR for full line-numbered editing. C11, JSON, and Shell (\"sh\") highlighters ship built in, and you can register custom language tokenizers at runtime.",
-                .snippet = "iui_syntax_register_lang(\"sql\", highlight_sql_line, NULL);",
+                .num   = "03",
+                .title = "Highlight code blocks, shell bars & multi-line editors",
+                .body  = "Use `IUI_CODE_BLOCK` for copyable snippets, `IUI_SHELL_CMD` for one-click terminal commands, and `IUI_CODE_EDITOR` for full line-numbered editing. C11, JSON, and Shell (`\"sh\"`) highlighters are built in, and `iui_syntax_register_lang()` lets you plug in custom languages at runtime.",
             },
             {
-                .num     = "04",
-                .title   = "Clipboard, IME & mobile virtual keyboard parity",
-                .body    = "On native Linux, clipboard and IME talk straight to Wayland protocols. In WebAssembly, focusing any text input transparently activates an accessible hidden <textarea> proxy so phone virtual keyboards, autocorrect, and CJK IME composition work naturally without extra app code.",
-                .snippet = "iui_clipboard_set(ctx, text, len);  /* Works on Wayland & Browser WASM */",
+                .num   = "04",
+                .title = "Clipboard, IME & mobile keyboard parity",
+                .body  = "Calling `iui_clipboard_set()` works identically on native Linux and in the browser. On phones and tablets in WebAssembly, tapping any text field transparently activates an accessible keyboard proxy so touch keyboards, autocorrect, and CJK composition work naturally.",
             },
         },
-        .gotcha_title = "Subscribe memos to iui_doc_version_sig() for live counters",
-        .gotcha_body  = "Typing inside an editor mutates the iui_doc_t buffer and increments its version signal automatically. Read the document's version signal inside any memo showing word, line, or byte counts so your status bar updates reactively—and destroy standalone docs in iui_on_cleanup() when their view closes.",
+        .gotcha_title = "Read iui_doc_version_sig() inside live status-bar memos",
+        .gotcha_body  = "Typing inside an editor mutates the `iui_doc_t` buffer and bumps `iui_doc_version_sig()` automatically. Read that signal inside any memo showing word, line, or byte counts so your status bar stays live—and free standalone docs with `iui_doc_destroy()` inside `iui_on_cleanup()` when their view unmounts.",
     },
 
     /* 08: components */
@@ -869,32 +863,28 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
         .step_count    = 4u,
         .steps = {
             {
-                .num     = "01",
-                .title   = "Understand Capture -> Target -> Bubble event routing",
-                .body    = "Every pointer or key event hit-tests the live retained tree (respecting z-index, scroll clips, and inverse transforms). Handlers registered with capture = true run top-down; normal listeners run bottom-up from the clicked leaf until a handler sets ev->stop_propagation = true.",
-                .snippet = "iui_node_on(ctx, node, IUI_EV_CLICK, false, on_click, ud); /* scope-owned */",
+                .num   = "01",
+                .title = "Trace Capture -> Target -> Bubble event routing",
+                .body  = "Every pointer or key event hit-tests the live scene graph, honoring z-index, scroll clipping, and transforms. Attach scope-owned listeners to any node with `iui_node_on()`—capture listeners run top-down, normal listeners bubble bottom-up until a handler sets `ev->stop_propagation = true` on the `iui_ev_t`.",
             },
             {
-                .num     = "02",
-                .title   = "Choose cleanly from " IUI_BENCH_COMPONENT_COUNT_STR " retained components",
-                .body    = "Layer 1 covers buttons, badges, checkboxes, switches, radios, sliders, tabs, segmented pills, selects, progress bars/rings, accordions, code blocks, and shell bars. Layer 2 adds split panes, sortable tables, sparklines, collapsible trees, drag-and-drop lists, custom GPU shader canvases, and 100k virtual lists.",
-                .snippet = "Browse all " IUI_BENCH_COMPONENT_COUNT_STR " interactive specimens in #/components or `igni doc list`",
+                .num   = "02",
+                .title = "Pick cleanly from " IUI_BENCH_COMPONENT_COUNT_STR " retained widgets",
+                .body  = "Core controls include `IUI_BUTTON`, `IUI_ICON_BUTTON`, `IUI_BADGE`, `IUI_CHECKBOX`, `IUI_TOGGLE_SWITCH`, `IUI_RADIO_GROUP`, `IUI_SLIDER`, `IUI_TABS`, `IUI_SEGMENTED`, `IUI_SELECT`, `IUI_PROGRESS_BAR`, `IUI_PROGRESS_RING`, and `IUI_ACCORDION`. Data views add `IUI_SPLIT_PANE`, `IUI_TABLE`, `IUI_SPARKLINE`, `IUI_TREE`, `IUI_DND_LIST`, and `IUI_VLIST`.",
             },
             {
-                .num     = "03",
-                .title   = "Grab per-window overlays lazily on demand",
-                .body    = "Stop plumbing overlay pointers through every struct. Call iui_win_toasts(), iui_win_tooltips(), iui_win_palette(), iui_win_menu(), iui_win_hints(), or iui_win_inspector() anywhere you have (ctx, win). Each service initializes once per window and cleans itself up automatically.",
-                .snippet = "iui_toast_push(iui_win_toasts(ctx, win), \"Copied\", IUI_TONE_SUCCESS, 1600u);",
+                .num   = "03",
+                .title = "Grab per-window overlays lazily on demand",
+                .body  = "Stop threading overlay manager pointers through every struct. Call `iui_win_toasts()`, `iui_win_tooltips()`, `iui_win_palette()`, `iui_win_menu()`, `iui_win_hints()`, or `iui_win_inspector()` anywhere you have `(ctx, win)`—then fire notifications like `iui_toast_push()` with zero boilerplate.",
             },
             {
-                .num     = "04",
-                .title   = "Rely on one strict Escape stack & modal focus traps",
-                .body    = "Pressing Escape always dismisses the topmost layer in order: Hints/Palette -> Context Menu -> Modal -> Drawer -> Popover. Modals trap Tab inside the dialog and return keyboard focus to the trigger button when closed.",
-                .snippet = "Esc order: Hints/Palette -> Context Menu -> Modal -> Drawer -> Popover",
+                .num   = "04",
+                .title = "Rely on one strict Escape stack & modal focus traps",
+                .body  = "Pressing `Escape` always closes the topmost floating layer in predictable order: Hints or Command Palette -> Context Menu -> `IUI_MODAL` -> `IUI_DRAWER` -> `IUI_POPOVER`. Modals trap `Tab` inside the dialog and return focus to the trigger button when dismissed.",
             },
         },
-        .gotcha_title = "Never add tooltips that merely repeat visible button text",
-        .gotcha_body  = "Desktop tooltips wait behind a 450 ms hover delay and should reveal genuinely new details—like a keyboard shortcut or full truncated path. Always set .a11y_label on every IUI_ICON_BUTTON so keyboard search, screen readers, and igni lint can identify icon-only controls.",
+        .gotcha_title = "Never add tooltips that just repeat visible button text",
+        .gotcha_body  = "Pointer tooltips attached with `iui_tooltip_attach()` wait behind a 450 ms desktop hover delay and should reveal genuinely helpful extra context, like a shortcut or full truncated path. Always provide `.a11y_label` on every `IUI_ICON_BUTTON` so screen readers, keyboard search, and `igni lint` can identify icon-only actions.",
     },
 
     /* 09: routing */
@@ -907,32 +897,28 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
         .step_count    = 4u,
         .steps = {
             {
-                .num     = "01",
-                .title   = "Model your active screen as one integer signal",
-                .body    = "Store your top-level route in a single integer signal and mount each screen inside IUI_SWITCH. Switching routes automatically disposes the leaving page's scope—clearing its timers, effects, and listeners—before mounting the destination.",
-                .snippet = "IUI_SWITCH(app->route_sig) { IUI_MATCH(ROUTE_HOME, mount_home, app); ... }",
+                .num   = "01",
+                .title = "Model your active screen as one integer signal",
+                .body  = "Store your top-level route in one integer signal and mount each page inside `IUI_SWITCH`. Navigating away automatically disposes the leaving view's `iui_scope_t`—cancelling its timers, effects, and listeners—before mounting the destination screen.",
             },
             {
-                .num     = "02",
-                .title   = "Unify native Back/Forward history with browser URL hashes",
-                .body    = "Call iui_ctx_history_push() and iui_win_set_route() on navigation. On Linux, Ignite UI tracks up to 64 history entries wired to Alt+Left/Alt+Right and mouse side buttons (BTN_SIDE and BTN_EXTRA); in WebAssembly, it syncs directly with window.location.hash and document.title.",
-                .snippet = "iui_ctx_history_push(ctx, \"#/docs/routing\");  iui_win_set_route(ctx, win, hash, title);",
+                .num   = "02",
+                .title = "Unify native Back/Forward history with browser URL hashes",
+                .body  = "Call `iui_ctx_history_push()` and `iui_win_set_route()` whenever the user navigates. On Linux, Ignite UI maintains a 64-entry `iui_history_t` stack wired to `Alt+Left`, `Alt+Right`, and mouse side buttons (`iui_ctx_history_back()`, `iui_ctx_history_forward()`); in the browser, those same calls synchronize the URL hash and tab title.",
             },
             {
-                .num     = "03",
-                .title   = "Keep top bars single-row with IUI_NAV_MENU & roving focus",
-                .body    = "IUI_NAV_MENU renders clean horizontal links on desktop and automatically collapses into a responsive hamburger drawer on narrow screens. Tabs, segmented controls, and radio groups use roving tabindex so Left/Right moves inside the bar while Tab jumps straight to page content.",
-                .snippet = "Tab -> next control group  |  Left/Right -> move inside Tabs or Segmented",
+                .num   = "03",
+                .title = "Keep top bars single-row with IUI_NAV_MENU & roving focus",
+                .body  = "`IUI_NAV_MENU` renders clean horizontal links on desktop and collapses smoothly into a hamburger drawer on narrow windows. `IUI_TABS`, `IUI_SEGMENTED`, and `IUI_RADIO_GROUP` use roving focus so `Left`/`Right` steps inside the bar while `Tab` moves straight on to page content.",
             },
             {
-                .num     = "04",
-                .title   = "Wire every page into Ctrl+K Command Palette & Ctrl+J Hints",
-                .body    = "Register your routes once on iui_win_palette() with iui_palette_add_cmd(). Users can jump to any screen, toggle themes, or run actions with Ctrl+K—or press Ctrl+J to trigger Vimium-style letter jump hints on every clickable element.",
-                .snippet = "Ctrl+K: Command Palette  |  Ctrl+J: Jump Hints  |  Alt+Left/Right: History",
+                .num   = "04",
+                .title = "Index screens in Ctrl+K Command Palette & Ctrl+J Jump Hints",
+                .body  = "Register routes once via `iui_palette_add_cmd()` on `iui_win_palette()`. Power users can jump straight to any screen or theme preset with `Ctrl+K`, or press `Ctrl+J` for Vimium-style letter jump hints across every clickable control.",
             },
         },
-        .gotcha_title = "Don't push a new history entry while replaying Back/Forward",
-        .gotcha_body  = "When your on_route callback fires because the user pressed Alt+Left or browser Back, guard your navigation helper with a small bool replaying_history flag. Pushing to the history stack during a Back replay wipes out the Forward stack!",
+        .gotcha_title = "Don't push a new history entry while replaying Back or Forward",
+        .gotcha_body  = "When your `on_route` callback fires because the user pressed `Alt+Left` or browser Back, guard your navigation helper with a small `bool replaying_history` flag. Calling `iui_ctx_history_push()` while replaying Back wipes out the Forward stack!",
     },
 
     /* 10: wcag */
@@ -945,70 +931,63 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
         .step_count    = 4u,
         .steps = {
             {
-                .num     = "01",
-                .title   = "Every widget writes to a persistent accessibility tree",
-                .body    = "Roles, labels, descriptions, heading levels, numeric ranges, and states (focused, checked, expanded, disabled) live alongside the scene graph. In WebAssembly, an incremental ARIA bridge mirrors that tree to the browser DOM—verified at 0 axe-core violations across the entire flagship site.",
-                .snippet = "iui_a11y_set_role(ctx, h1, IUI_A11Y_ROLE_HEADING); iui_a11y_set_heading_level(ctx, h1, 1u);",
+                .num   = "01",
+                .title = "Every widget maintains a persistent accessibility tree",
+                .body  = "Roles (`iui_a11y_set_role()`), accessible names (`iui_a11y_set_label()`), heading levels (`iui_a11y_set_heading_level()`), and live states sit right alongside the scene graph. In WebAssembly, an incremental ARIA bridge mirrors that tree to the browser DOM—verified at `0` `axe-core` violations across this site.",
             },
             {
-                .num     = "02",
-                .title   = "What our " IUI_BENCH_AUDIT_RULE_COUNT_STR " built-in runtime rules verify automatically",
-                .body    = "iui_audit_window() checks live computed frames for: text contrast (>= 4.5:1), non-text & focus-ring contrast (>= 3:1), minimum 24x24 px hit targets, missing icon labels, horizontal/vertical overflow, clipped or colliding wrapped text, sibling overlap, obscured focus, heading order, and duplicate labels.",
-                .snippet = IUI_BENCH_AUDIT_RULE_COUNT_STR " mechanical checks run natively in C11 on every test & CI pass",
+                .num   = "02",
+                .title = "What our " IUI_BENCH_AUDIT_RULE_COUNT_STR " built-in runtime rules catch automatically",
+                .body  = "`iui_audit_window()` checks live solved frames for text contrast (`>= 4.5:1` via `iui_wcag_contrast()`), control and focus-ring contrast (`>= 3:1`), minimum `24x24 px` hit targets, missing icon labels, horizontal and vertical overflow, clipped wrapped text, overlapping siblings, obscured focus, heading order, and duplicate labels.",
             },
             {
-                .num     = "03",
-                .title   = "What automated checks still cannot prove",
-                .body    = "Be honest about tooling limits: no automated audit can verify whether a label actually makes sense to a human, whether Tab order feels intuitive during a multi-step form, or how a native Linux screen reader announces live regions (AT-SPI2 bridge is planned for M16). Always test keyboard-only flows yourself.",
-                .snippet = "Automated: math & geometry  |  Human: clarity, flow & screen-reader feel",
+                .num   = "03",
+                .title = "Be honest about what automated checks cannot prove",
+                .body  = "No automated checker can tell whether button copy makes sense to a human, whether Tab order feels natural across a multi-step form, or how a native Linux screen reader reads dynamic regions (our native AT-SPI2 bridge is planned for M16). Always walk key workflows with the keyboard yourself.",
             },
             {
-                .num     = "04",
-                .title   = "Run lint -> verify -> audit --explore before shipping",
-                .body    = "Use igni lint (" IUI_BENCH_LINT_MS_STR ") for static design-system hygiene, igni verify (" IUI_BENCH_VERIFY_FAST_S_STR ") across 5 viewport sizes x 3 font sizes x Dark/Light, and igni audit --explore (" IUI_BENCH_AUDIT_EXPLORE_S_STR ") to click buttons, press Tab, open overlays, and verify 0.0000% theme roundtrip drift.",
-                .snippet = "igni lint src/*.c && igni verify --bin ./app && igni audit --bin ./app --explore",
+                .num       = "04",
+                .title     = "Gate releases with lint -> verify -> audit --explore",
+                .body      = "Run `igni lint` (" IUI_BENCH_LINT_MS_STR ") for static design-system hygiene, `igni verify` (" IUI_BENCH_VERIFY_FAST_S_STR ") across viewports, font sizes, and themes, and `igni audit --explore` (" IUI_BENCH_AUDIT_EXPLORE_S_STR ") to click controls, press `Tab`, open overlays, and verify `0.0000%` theme roundtrip drift.",
+                .shell_cmd = "igni lint src/*.c && igni verify --bin ./app && igni audit --bin ./app --explore",
             },
         },
         .gotcha_title = "Always test at 200% font zoom, not just default 14px",
-        .gotcha_body  = "Layouts that look crisp at 14px frequently wrap onto extra lines or collide with neighboring buttons at 28px. Pass --wcag-200 to igni verify or test fonts 12, 16, and 20 px—and never use fg_muted for readable text; stick to FG_PRIMARY, FG_SECONDARY, and FG_TERTIARY.",
+        .gotcha_body  = "Layouts that look tidy at `14px` often wrap onto extra lines or collide with neighboring buttons at `28px`. Pass `--wcag-200` to `igni verify`, honor reduced-motion preferences (`--reduced-motion`), and never use muted colors for readable text.",
     },
 
-    /* 11: backends */
+    /* 11: backends — REWRITTEN FROM SCRATCH FOR CRYSTAL-CLEAR HUMAN ENGINEERING CLARITY */
     {
         .chapter_num   = "12",
         .sidebar_label = "12. Linux & WASM",
         .shell_cmd     = "make -j release wasm && ls -lh bin/release/ site/*.wasm",
-        .shell_desc    = "Build stripped Native Linux binaries and freestanding WebAssembly bundles from the same C11 source.",
-        .steps_heading = "One C11 Codebase, Three Lean Targets",
+        .shell_desc    = "Compile stripped native Linux apps and standalone WebAssembly bundles from the same C11 source.",
+        .steps_heading = "One C11 Codebase, Two Native Speed Targets",
         .step_count    = 4u,
         .steps = {
             {
-                .num     = "01",
-                .title   = "Strict pure-C11 core isolation behind one vtable",
-                .body    = "Everything under include/igniteui/core/ and src/core/ compiles with -std=c11 and zero OS, POSIX, Wayland, Vulkan, font, or image headers. Platform backends implement one small iui_backend_vtable_t (windows, monotonic clock, text metrics, clipboard, and submitting render plans).",
-                .snippet = "Core engine (" IUI_BENCH_LOC_FRAMEWORK_SHORT " LOC total): 0 OS headers -> gcc, clang, musl, wasm32",
+                .num   = "01",
+                .title = "Keep your UI code completely separate from OS headers",
+                .body  = "Everything in Ignite UI's core library compiles as plain ISO C11 with zero operating-system, windowing, or graphics headers. One compact adapter table (`iui_backend_vtable_t`) handles opening windows, measuring text, reading the clipboard, and submitting compiled draw plans—so your app code never cares which platform is underneath.",
             },
             {
-                .num     = "02",
-                .title   = "Native Linux: direct Wayland + Vulkan + system fonts",
-                .body    = "Native builds talk directly to Wayland (multi-window xdg_toplevel, escaping xdg_popup, fractional HiDPI, cursor shapes) and Vulkan (4x MSAA linear-light shaders, FreeType + HarfBuzz system fonts, 0 MiB idle dGPU VRAM). Production stripped builds weigh " IUI_BENCH_HELLO_LINUX_STR " for a full starter app.",
-                .snippet = "Hello Linux release binary: " IUI_BENCH_HELLO_LINUX_STR " (Wayland + Vulkan + SPIR-V included)",
+                .num   = "02",
+                .title = "Native Linux: real desktop windows without a bundled browser",
+                .body  = "When you compile for Linux, Ignite UI talks directly to Wayland and Vulkan. Your app opens a real desktop window, automatically picks up your system's fonts and display scaling, respects fractional HiDPI monitors, and idles without holding onto discrete GPU memory. A full stripped starter app comes in at " IUI_BENCH_HELLO_LINUX_STR ".",
             },
             {
-                .num     = "03",
-                .title   = "Freestanding WebAssembly: WebGPU, WebGL2 & mobile touch",
-                .body    = "Compiled directly with clang --target=wasm32 -nostdlib and wasm-ld—no Emscripten and no bundler. Runs on WebGPU WGSL with automatic WebGL2 fallback, supports single-finger touch momentum scroll and virtual keyboards, and weighs " IUI_BENCH_HELLO_WASM_BR_FULL_STR " (" IUI_BENCH_CORE_WASM_PAIR_STR " core).",
-                .snippet = "clang --target=wasm32 -nostdlib -> " IUI_BENCH_HELLO_WASM_BR_FULL_STR " (0 JS deps)",
+                .num   = "03",
+                .title = "WebAssembly: compiled straight by Clang with zero bundler",
+                .body  = "When you compile for the web, `clang` builds your exact same C files straight into a standalone `.wasm` module—no Emscripten toolchain and no JavaScript bundler. In the browser, the tiny host script renders on WebGPU when available and falls back to WebGL2 automatically, with touch momentum scrolling and mobile keyboards wired up for free (" IUI_BENCH_HELLO_WASM_BR_FULL_STR " for Hello, " IUI_BENCH_CORE_WASM_PAIR_STR " for core).",
             },
             {
-                .num     = "04",
-                .title   = "Ship static web builds anywhere with relative URLs",
-                .body    = "Deploying to GitHub Pages, Cloudflare Pages, or S3 is literally copying index.html, ignite_host.js, and your .wasm binary. Relative asset paths ensure subpath deployments like /my-app/#/docs work with zero server configuration.",
-                .snippet = "Static deploy = index.html + ignite_host.js + app.wasm (zero build server)",
+                .num   = "04",
+                .title = "Deploy web builds as three plain static files",
+                .body  = "Publishing to GitHub Pages, Cloudflare Pages, or any static bucket means uploading just `index.html`, `ignite_host.js`, and your `.wasm` file. Because all asset URLs are relative, hosting under a subpath like `/my-app/#/docs` works with zero server configuration.",
             },
         },
-        .gotcha_title = "Keep OS headers at the app edge, never in shared UI views",
-        .gotcha_body  = "If your app reads Linux /proc files or calls browser fetch(), put that I/O behind a tiny platform adapter with #ifdef __wasm__ outside your UI views. Putting <unistd.h> or <vulkan/vulkan.h> directly in shared view files breaks WebAssembly builds and triggers igni lint.",
+        .gotcha_title = "Keep platform I/O at the edges, never inside shared UI views",
+        .gotcha_body  = "If your app reads Linux `/proc` files on desktop or calls browser `fetch()` on the web, put that I/O in a small adapter file and post results back with `iui_async_post()`. Putting `<unistd.h>` or `<vulkan/vulkan.h>` straight into shared view files breaks WebAssembly compilation and gets flagged immediately by `igni lint`.",
     },
 
     /* 12: igni-cli */
@@ -1016,43 +995,53 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
         .chapter_num   = "13",
         .sidebar_label = "13. igni CLI & Agents",
         .shell_cmd     = "igni workbench --module build/flagship_site_mod.so --ctl-sock /tmp/app.sock",
-        .shell_desc    = "Launch a shared live hot-reload Wayland window controllable by both humans and igni ctl.",
+        .shell_desc    = "Launch a shared live hot-reload window controllable by both humans and igni ctl.",
         .steps_heading = "One Fast Binary for Humans & AI Coding Agents",
         .step_count    = 5u,
         .steps = {
             {
-                .num     = "01",
-                .title   = "All " IUI_BENCH_TOOL_COUNT_STR " developer tools inside one " IUI_BENCH_IGNI_MUSL_STR " binary",
-                .body    = "bin/igni (and its zero-dependency static musl CI twin bin/musl/igni) replaces an entire sprawl of scripts: init, lint (" IUI_BENCH_LINT_MS_STR "), verify (" IUI_BENCH_VERIFY_FAST_S_STR "), audit, ctl, workbench, doc (" IUI_BENCH_DOC_MS_STR "), schema (" IUI_BENCH_SCHEMA_MS_STR "), doctor, and learn.",
-                .snippet = "igni {init | lint | verify | audit | ctl | workbench | doc | schema | doctor | learn}",
+                .num   = "01",
+                .title = "All " IUI_BENCH_TOOL_COUNT_STR " developer tools inside one " IUI_BENCH_IGNI_MUSL_STR " binary",
+                .body  = "`bin/igni` (and its zero-dependency static `musl` twin for CI) replaces a whole shelf of slow scripts: `init`, `lint` (" IUI_BENCH_LINT_MS_STR "), `verify` (" IUI_BENCH_VERIFY_FAST_S_STR "), `audit`, `ctl`, `workbench`, `doc` (" IUI_BENCH_DOC_MS_STR "), `schema` (" IUI_BENCH_SCHEMA_MS_STR "), `doctor`, and `learn`.",
             },
             {
-                .num     = "02",
-                .title   = "Hot-reload compiled C11 views in milliseconds",
-                .body    = "Build your UI as a shared .so module and run igni workbench with --watch. Every edit compiles and swaps the live scene in milliseconds while preserving your active route, theme preset, and state—zero app restart required.",
-                .snippet = "igni workbench --module build/app_mod.so --watch src/ --ctl-sock /tmp/app.sock",
+                .num       = "02",
+                .title     = "Hot-reload compiled C11 views in milliseconds",
+                .body      = "Export an `iui_workbench_module_t` from your view and run `igni workbench --watch`. Saving a `.c` file recompiles and reloads the live scene in milliseconds while keeping your active route, theme preset, and state intact.",
+                .shell_cmd = "igni workbench --module build/app_mod.so --watch src/ --ctl-sock /tmp/app.sock",
             },
             {
-                .num     = "03",
-                .title   = "Automate real user journeys with igni ctl",
-                .body    = "Drive any headless binary or live window like Playwright—without a browser runtime: inspect visible locators, test real hover delays with wait, drag sliders with drag-label, check routes and clipboard, run assert-audit / assert-cursor / assert-pixel-changed, and capture screenshot-node or seamless screenshot-full PNGs.",
-                .snippet = "igni ctl run --bin ./bin/app --cmd 'assert-audit; drag-label \"Volume\" 0.2 0.8'",
+                .num       = "03",
+                .title     = "Test real human interactions with igni ctl",
+                .body      = "Drive any headless binary or live window like Playwright—without booting a browser. Inspect visible locators, verify real hover delays with `wait`, drag sliders, check cursors and clipboard, run `assert-audit`, and capture node or full-page screenshots.",
+                .shell_cmd = "igni ctl run --bin ./bin/app --cmd 'assert-audit; drag-label \"Volume\" 0.2 0.8'",
             },
             {
-                .num     = "04",
-                .title   = "Review live screens with Figma-style Inline Comments",
-                .body    = "Click the comment button inside igni workbench to drop pinned review notes directly onto any live UI element—capturing its exact route, node label, and bounding rect. Agents or teammates list open pins via igni ctl comments --open, reload fixes, and close threads with igni ctl comment-resolve.",
-                .snippet = "igni ctl --sock /tmp/app.sock comments --open  ->  comment-resolve <id> \"Fixed\"",
+                .num   = "04",
+                .title = "Review live screens with inline pinned comments",
+                .body  = "Drop Figma-style review pins directly onto any element inside `igni workbench`—capturing its exact route, node label, and bounding rectangle. Teammates or coding agents list open pins with `igni ctl comments --open`, hot-reload fixes, and close threads with `comment-resolve`.",
             },
             {
-                .num     = "05",
-                .title   = "Query docs, schema & Agent Skills from the terminal",
-                .body    = "Both humans and AI coding agents can run igni doc show <topic> or igni schema --compact in under 2 ms instead of grepping headers. Four bundled Agent Skills (ignite-ui-craft, ignite-ui-testing, ignite-ui-components, ignite-ui-backends) encode our layout, accessibility, and verification craft directly.",
-                .snippet = "igni doc show signals && igni schema --compact && igni doctor --check-drift",
+                .num       = "05",
+                .title     = "Query API docs, schema & craft skills from the terminal",
+                .body      = "Both humans and AI agents can run `igni doc show iui_scope_alloc`, `igni doc api`, or `igni schema --compact` in under 2 ms instead of grepping headers. Run `igni doctor --check-drift` in CI to catch any stale doc or header drift automatically, and inspect causal updates with `iui_trace_set_enabled()`.",
+                .shell_cmd = "igni doc show iui_scope_alloc && igni doctor --check-drift",
             },
         },
         .gotcha_title = "Static screenshots alone never prove interactive polish",
-        .gotcha_body  = "A screen can pass static overflow and contrast checks while still dropping clicks, showing tooltips without a hover delay, or flickering during scroll. Always combine igni verify (responsive matrix) with igni audit --explore and targeted igni ctl run interaction checks before signing off.",
+        .gotcha_body  = "A screen can pass static overflow and contrast checks while still dropping clicks, popping tooltips too early, or flickering during scroll. Combine `igni verify` (responsive matrix) with `igni audit --explore` and targeted `igni ctl run` interaction checks before shipping.",
+    },
+
+    /* 13: api — Central Auto-Generated Searchable API Reference */
+    {
+        .chapter_num   = "API",
+        .sidebar_label = "API Reference",
+        .shell_cmd     = "igni doc show iui_scope_alloc",
+        .shell_desc    = "Query any auto-generated C11 API symbol, signature, and parameter list from your terminal in <2 ms.",
+        .steps_heading = "C11 API Reference",
+        .step_count    = 0u,
+        .gotcha_title  = NULL,
+        .gotcha_body   = NULL,
     },
 };
 

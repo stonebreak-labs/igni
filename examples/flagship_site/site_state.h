@@ -28,7 +28,7 @@ typedef enum {
 #define SITE_COMP_COUNT        9u
 #define SITE_COMP_CATALOG_MAX  38u
 #define SITE_EX_COUNT          2u
-#define SITE_DOC_COUNT         13u
+#define SITE_DOC_COUNT         14u
 #define SITE_STUDIO_FILE_COUNT 5u
 
 #define EX_MC_APP_COUNT        5u

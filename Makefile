@@ -102,7 +102,7 @@ WASM_OPT_LDFLAGS := --no-entry --allow-undefined --gc-sections --strip-all \
                     --compress-relocations --merge-data-segments -O2 --lto-O2
 
 .PHONY: all core core-musl core-wasm tools musl-tools tools-musl bench-tools \
-        update-benchmarks update-benchmarks-ci examples release flagship-mod \
+        update-api-docs update-benchmarks update-benchmarks-ci examples release flagship-mod \
         wasm wasm-hello wasm-m2 wasm-m3 wasm-site studio-sdk \
         test-m1 bench-m1 check-m1 check-fast check-explore \
         check-explore-hello check-explore-notes check-explore-sysmon check-explore-site \
@@ -364,7 +364,7 @@ $(IGNI_OBJ_DIR)/ignite_ui_audit.o: tools/ignite_ui_audit.c $(IGNI_HDR) | $(IGNI_
 $(IGNI_OBJ_DIR)/ignite_ui_ctl.o: tools/ignite_ui_ctl.c $(IGNI_HDR) | $(IGNI_OBJ_DIR)
 	$(CC) $(STRICT_C11) $(OPT) $(PNG_CFLAGS) -c $< -o $@
 
-$(IGNI_OBJ_DIR)/ignite_ui_doc.o: tools/ignite_ui_doc.c $(IGNI_HDR) examples/flagship_site/site_docs_data.h examples/flagship_site/site_components_data.h $(CORE_HEADERS) | $(IGNI_OBJ_DIR)
+$(IGNI_OBJ_DIR)/ignite_ui_doc.o: tools/ignite_ui_doc.c $(IGNI_HDR) examples/flagship_site/site_docs_data.h examples/flagship_site/site_components_data.h examples/flagship_site/site_api_data.h $(CORE_HEADERS) | $(IGNI_OBJ_DIR)
 	$(CC) $(STRICT_C11) $(OPT) -Iinclude -Iinclude/igniteui/core -c $< -o $@
 
 $(IGNI_OBJ_DIR)/ignite_ui_schema.o: tools/ignite_ui_schema.c $(IGNI_HDR) | $(IGNI_OBJ_DIR)
@@ -427,7 +427,7 @@ $(MUSL_TOOL_OBJ_DIR)/ignite_ui_audit.o: tools/ignite_ui_audit.c $(IGNI_HDR) tool
 $(MUSL_TOOL_OBJ_DIR)/ignite_ui_ctl.o: tools/ignite_ui_ctl.c $(IGNI_HDR) tools/iui_minipng.h | $(MUSL_TOOL_OBJ_DIR)
 	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) -DIUI_MINIPNG -c $< -o $@
 
-$(MUSL_TOOL_OBJ_DIR)/ignite_ui_doc.o: tools/ignite_ui_doc.c $(IGNI_HDR) examples/flagship_site/site_docs_data.h examples/flagship_site/site_components_data.h $(CORE_HEADERS) | $(MUSL_TOOL_OBJ_DIR)
+$(MUSL_TOOL_OBJ_DIR)/ignite_ui_doc.o: tools/ignite_ui_doc.c $(IGNI_HDR) examples/flagship_site/site_docs_data.h examples/flagship_site/site_components_data.h examples/flagship_site/site_api_data.h $(CORE_HEADERS) | $(MUSL_TOOL_OBJ_DIR)
 	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) -Iinclude -Iinclude/igniteui/core -c $< -o $@
 
 $(MUSL_TOOL_OBJ_DIR)/ignite_ui_schema.o: tools/ignite_ui_schema.c $(IGNI_HDR) | $(MUSL_TOOL_OBJ_DIR)
@@ -515,6 +515,7 @@ SITE_SRCS := \
 	examples/flagship_site/site_nocturne.h \
 	examples/flagship_site/site_stonebreak_bg.h \
 	examples/flagship_site/site_docs_data.h \
+	examples/flagship_site/site_api_data.h \
 	examples/flagship_site/site_components_data.h \
 	examples/flagship_site/site_studio_templates.h \
 	examples/flagship_site/site_studio_compiler.h \
@@ -612,6 +613,15 @@ $(REL_SYSMON_BIN): examples/sysmon/main.c $(REL_CORE_OBJ) $(REL_NAT_OBJS) | $(RE
 
 release: $(REL_HELLO_BIN) $(REL_SITE_BIN) $(REL_NOTES_BIN) $(REL_SYSMON_BIN)
 	@ls -lh $(REL_HELLO_BIN) $(REL_SITE_BIN) $(REL_NOTES_BIN) $(REL_SYSMON_BIN)
+
+# ── Pure-C11 Auto-Generated API Reference (`make update-api-docs`) ───────────
+GEN_API_DOCS_BIN := $(BIN_DIR)/gen_api_docs
+
+$(GEN_API_DOCS_BIN): tools/gen_api_docs.c | $(BIN_DIR)
+	$(CC) $(STRICT_C11) -O2 $< -o $@
+
+update-api-docs: $(GEN_API_DOCS_BIN)
+	./$(GEN_API_DOCS_BIN)
 
 # ── Programmatic Benchmark & Telemetry Generator (`make update-benchmarks`) ──
 GEN_BENCH_BIN := $(BIN_DIR)/gen_benchmarks
@@ -828,7 +838,7 @@ TEST_M10_BIN := $(BIN_DIR)/test_m10_tools
 $(TEST_M10_BIN): tests/test_m10_tools.c $(CORE_LIB) $(CORE_HEADERS) | $(BIN_DIR)
 	$(CC) $(STRICT_C11) $(OPT) -Iinclude -Iinclude/igniteui/core $< $(CORE_LIB) -o $@ -lm
 
-test-m10: tools examples $(FULL_LIB) $(PC_FILE) $(GEN_BENCH_BIN) $(TEST_M10_BIN)
+test-m10: tools examples $(FULL_LIB) $(PC_FILE) $(GEN_API_DOCS_BIN) $(GEN_BENCH_BIN) $(TEST_M10_BIN)
 	./$(TEST_M10_BIN)
 
 # ── M12: Blazing-Fast (<10s incremental) Parallel Developer Feedback Loop ────

@@ -507,6 +507,23 @@ static void run_drift_checks(const char *root) {
         fclose(sfp);
     }
 
+    /* Verify auto-generated API docs (site_api_data.h) match core headers when bin/gen_api_docs is built */
+    {
+        char gen_path[512], api_hdr[512];
+        snprintf(gen_path, sizeof(gen_path), "%s/bin/gen_api_docs", root);
+        snprintf(api_hdr, sizeof(api_hdr), "%s/examples/flagship_site/site_api_data.h", root);
+        if (access(api_hdr, R_OK) != 0) {
+            add_drift(api_hdr, 0, "API_DOCS_MISSING", "Missing auto-generated site_api_data.h (run `make update-api-docs`)");
+        } else if (access(gen_path, X_OK) == 0) {
+            char *argv[] = { gen_path, "--root", (char *)root, "--out", api_hdr, "--check", NULL };
+            char obuf[256] = "";
+            if (run_exec_capture(argv, obuf, sizeof(obuf)) != 0) {
+                add_drift(api_hdr, 0, "API_DOCS_DRIFT",
+                          "site_api_data.h is out of date with core headers (run `make update-api-docs`)");
+            }
+        }
+    }
+
     free(core_hdrs);
 }
 

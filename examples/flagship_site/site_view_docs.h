@@ -3,8 +3,497 @@
 
 #include "site_state.h"
 #include "site_benchmarks_data.h"
+#include "site_api_data.h"
 
-/* ==================== Section 3: 13-Chapter Reactive UI Handbook (#/docs/<slug>) ==================== */
+#include <ctype.h>
+
+/* ==================== Section 3: 13-Chapter Reactive UI Handbook & Auto-Generated API Reference ==================== */
+
+/* ── Scope-Owned Docs Runtime (Quick-Doc Popover + Searchable API Reference, Zero Globals) ── */
+#define SITE_API_CAT_COUNT 8u
+
+static const char *const k_site_api_cats[SITE_API_CAT_COUNT] = {
+    "All", "Core & Scene", "Signals", "Layout", "Components", "Text", "Rendering", "App & Events"
+};
+
+typedef struct {
+    site_app_t    *app;
+    iui_ctx_t     *ctx;
+    /* Frosted Quick-Doc API Popover */
+    iui_sig_i32_t  qd_sym_idx;      /* -1 = closed, 0..SITE_API_SYM_COUNT-1 = open */
+    iui_node_t     qd_anchor_node;
+    iui_node_t     qd_card_node;
+    iui_node_t     qd_portal_host;
+    /* Central API Reference (#/docs/api) */
+    iui_doc_t      api_search_doc;
+    iui_sig_str_t  api_query_sig;
+    iui_sig_i32_t  api_cat_sig;     /* 0 = All, 1..7 = category */
+    iui_sig_i32_t  api_filter_rev;
+    bool           api_syncing;
+} docs_rt_t;
+
+static inline iui_ctx_key_t docs_rt_ctx_key(void) {
+    return IUI_CONTEXT_KEY("site_docs_rt");
+}
+
+static void docs_rt_cleanup(void *ud) {
+    docs_rt_t *rt = (docs_rt_t *)ud;
+    if (!rt || !rt->ctx) return;
+    if (iui_doc_is_alive(rt->ctx, rt->api_search_doc)) {
+        iui_doc_destroy(rt->ctx, rt->api_search_doc);
+    }
+    if (iui_node_is_alive(rt->ctx, rt->qd_portal_host)) {
+        iui_node_destroy(rt->ctx, rt->qd_portal_host);
+    }
+}
+
+/* ── Symbol Lookup (Strips Optional Trailing "()" or "(args)" on C Identifiers) ── */
+static int32_t docs_api_find_sym(const char *tok, size_t len) {
+    if (!tok || len == 0u || len >= 96u) return -1;
+    /* Require leading C identifier [A-Za-z_][A-Za-z0-9_]* */
+    if (!(isalpha((unsigned char)tok[0]) || tok[0] == '_')) return -1;
+    size_t id_len = 0u;
+    while (id_len < len && (isalnum((unsigned char)tok[id_len]) || tok[id_len] == '_')) {
+        id_len++;
+    }
+    /* Remainder must be empty or a call suffix "(...)" */
+    if (id_len < len && tok[id_len] != '(') return -1;
+    if (id_len < 4u) return -1;
+
+    for (uint32_t i = 0u; i < SITE_API_SYM_COUNT; i++) {
+        const char *name = k_site_api_syms[i].name;
+        if (strlen(name) == id_len && memcmp(name, tok, id_len) == 0) {
+            return (int32_t)i;
+        }
+    }
+    return -1;
+}
+
+static int32_t docs_find_chapter_by_slug(const char *slug) {
+    if (!slug) return 0;
+    for (uint32_t i = 0u; i < SITE_DOC_COUNT; i++) {
+        const site_doc_page_t *pg = site_get_doc_page(i);
+        if (pg && strcmp(pg->slug, slug) == 0) return (int32_t)i;
+    }
+    return 0;
+}
+
+static const char *docs_api_kind_label(site_api_kind_t k) {
+    switch (k) {
+        case SITE_API_MACRO: return "Macro";
+        case SITE_API_TYPE:  return "Type";
+        default:             return "Function";
+    }
+}
+
+static iui_tone_t docs_api_kind_tone(site_api_kind_t k) {
+    switch (k) {
+        case SITE_API_MACRO: return IUI_TONE_WARNING;
+        case SITE_API_TYPE:  return IUI_TONE_SUCCESS;
+        default:             return IUI_TONE_ACCENT;
+    }
+}
+
+/* ── Theme-Reactive C11 Syntax-Highlighted Signature Block ── */
+typedef struct {
+    iui_node_t  text_node;
+    const char *code;
+} docs_c11_sig_rt_t;
+
+static void docs_c11_sig_sync(iui_ctx_t *ctx, void *ud) {
+    docs_c11_sig_rt_t *rt = (docs_c11_sig_rt_t *)ud;
+    if (!rt || !rt->code || !iui_node_is_alive(ctx, rt->text_node)) return;
+    (void)iui_sig_get_i32(ctx, iui_theme_signal(ctx));
+    const iui_tokens_t *tok = iui_ctx_tokens(ctx);
+    if (!tok) return;
+    iui_text_span_t spans[64];
+    bool in_blk = false;
+    uint32_t len = (uint32_t)strlen(rt->code);
+    uint32_t cnt = iui_syntax_highlight_line(tok, IUI_LANG_C11, rt->code, len,
+                                             false, &in_blk, spans, 64u);
+    iui_node_set_text_spans(ctx, rt->text_node, spans, cnt);
+}
+
+static void docs_mount_c11_sig(iui_ctx_t *ctx, const char *sig) {
+    iui_ctx_t *_iui_ctx = ctx;
+    if (!sig || !sig[0]) return;
+    iui_node_t tnode = IUI_NODE_NULL;
+    IUI_BOX(&(iui_box_t){
+        .layout = { .w = iui_pct(100.0f), .pad = iui_pad_xy_rem(0.75f, 0.52f),
+                    .scroll_x = true, .clip_overflow = true },
+        .style  = { .bg_tok = IUI_TOK_SURFACE_BASE, .border_tok = IUI_TOK_BORDER_SUBTLE,
+                    .border_w = 1.0f, .radius_rem = 0.45f },
+    }) {
+        tnode = IUI_TEXT(sig, &(iui_text_t){
+            .role = IUI_TYPE_CODE, .fg_tok = IUI_TOK_FG_PRIMARY,
+            .monospace = true, .wrap = false, .selectable = true,
+        });
+    }
+    docs_c11_sig_rt_t *srt = (docs_c11_sig_rt_t *)iui_scope_calloc(ctx, 1u, sizeof(docs_c11_sig_rt_t));
+    if (srt && !iui_node_is_null(tnode)) {
+        srt->text_node = tnode;
+        srt->code      = sig;
+        (void)iui_effect_create(ctx, docs_c11_sig_sync, srt);
+    }
+}
+
+/* ── Inline Backtick Prose Helper: Strips `...`, Highlights Code, Makes Known API Symbols Clickable ── */
+static void docs_on_api_span_click(iui_ctx_t *ctx, iui_node_t node, uint32_t link_id, void *ud) {
+    docs_rt_t *drt = (docs_rt_t *)ud;
+    if (!drt || link_id == 0u || link_id > SITE_API_SYM_COUNT) return;
+    drt->qd_anchor_node = node;
+    iui_set(ctx, drt->qd_sym_idx, (int32_t)(link_id - 1u));
+}
+
+static iui_node_t docs_mount_prose(iui_ctx_t *ctx, const char *text,
+                                   iui_type_role_t role, iui_color_tok_t fg_tok) {
+    iui_ctx_t *_iui_ctx = ctx;
+    if (!text) return IUI_NODE_NULL;
+
+    char clean[2048];
+    iui_text_span_t spans[48];
+    uint32_t out_len = 0u;
+    uint32_t sp_cnt  = 0u;
+    bool has_api_link = false;
+
+    const char *p = text;
+    while (*p && out_len + 1u < sizeof(clean)) {
+        if (*p == '`') {
+            const char *close = strchr(p + 1, '`');
+            if (close && close > p + 1) {
+                const char *tok_s = p + 1;
+                size_t tok_len = (size_t)(close - tok_s);
+                uint32_t sp_start = out_len;
+                for (size_t k = 0u; k < tok_len && out_len + 1u < sizeof(clean); k++) {
+                    clean[out_len++] = tok_s[k];
+                }
+                uint32_t sp_len = out_len - sp_start;
+                if (sp_len > 0u && sp_cnt < 48u) {
+                    int32_t sym_idx = docs_api_find_sym(tok_s, tok_len);
+                    iui_text_span_t sp;
+                    memset(&sp, 0, sizeof(sp));
+                    sp.start     = sp_start;
+                    sp.len       = sp_len;
+                    sp.monospace = true;
+                    if (sym_idx >= 0) {
+                        sp.fg_tok    = IUI_TOK_ACCENT_FG;
+                        sp.underline = true;
+                        sp.link_id   = (uint32_t)(sym_idx + 1);
+                        has_api_link = true;
+                    } else {
+                        sp.fg_tok    = IUI_TOK_FG_PRIMARY;
+                        sp.underline = false;
+                        sp.link_id   = 0u;
+                    }
+                    spans[sp_cnt++] = sp;
+                }
+                p = close + 1;
+                continue;
+            }
+        }
+        clean[out_len++] = *p++;
+    }
+    clean[out_len] = '\0';
+
+    iui_node_t tnode = IUI_TEXT(clean, &(iui_text_t){
+        .role = role, .fg_tok = fg_tok, .wrap = true, .selectable = true,
+    });
+    if (!iui_node_is_null(tnode) && sp_cnt > 0u) {
+        iui_node_set_text_spans(ctx, tnode, spans, sp_cnt);
+        if (has_api_link) {
+            docs_rt_t *drt = (docs_rt_t *)iui_use_context(ctx, docs_rt_ctx_key());
+            if (drt) iui_node_set_span_click(ctx, tnode, docs_on_api_span_click, drt);
+        }
+    }
+    return tnode;
+}
+
+/* ── Quick-Doc Frosted Popover Actions & Renderer ── */
+static void docs_qd_on_close(iui_ev_t *ev, void *ud) {
+    docs_rt_t *drt = (docs_rt_t *)ud;
+    if (!drt) return;
+    drt->qd_card_node = IUI_NODE_NULL;
+    iui_set(ev->ctx, drt->qd_sym_idx, -1);
+}
+
+typedef struct {
+    docs_rt_t *drt;
+    int32_t    sym_idx;
+} docs_sym_ud_t;
+
+static void docs_qd_on_switch_sym(iui_ev_t *ev, void *ud) {
+    docs_sym_ud_t *su = (docs_sym_ud_t *)ud;
+    if (!su || !su->drt) return;
+    iui_set(ev->ctx, su->drt->qd_sym_idx, su->sym_idx);
+}
+
+static void docs_qd_on_open_in_api(iui_ev_t *ev, void *ud) {
+    docs_sym_ud_t *su = (docs_sym_ud_t *)ud;
+    if (!su || !su->drt || su->sym_idx < 0 || (uint32_t)su->sym_idx >= SITE_API_SYM_COUNT) return;
+    docs_rt_t *drt = su->drt;
+    const site_api_sym_t *sym = &k_site_api_syms[su->sym_idx];
+    drt->qd_card_node = IUI_NODE_NULL;
+    drt->api_syncing  = true;
+    if (iui_doc_is_alive(ev->ctx, drt->api_search_doc)) {
+        iui_doc_set_text(ev->ctx, drt->api_search_doc, sym->name, strlen(sym->name));
+    }
+    IUI_BATCH(ev->ctx) {
+        iui_set(ev->ctx, drt->qd_sym_idx, -1);
+        iui_set(ev->ctx, drt->api_cat_sig, 0);
+        iui_set(ev->ctx, drt->api_query_sig, sym->name);
+        iui_set(ev->ctx, drt->api_filter_rev, iui_get(ev->ctx, drt->api_filter_rev) + 1);
+    }
+    drt->api_syncing = false;
+    site_navigate(drt->app, SITE_ROUTE_DOCS, (int32_t)SITE_DOC_API_IDX);
+}
+
+static void docs_qd_on_read_chapter(iui_ev_t *ev, void *ud) {
+    docs_sym_ud_t *su = (docs_sym_ud_t *)ud;
+    if (!su || !su->drt || su->sym_idx < 0 || (uint32_t)su->sym_idx >= SITE_API_SYM_COUNT) return;
+    docs_rt_t *drt = su->drt;
+    int32_t ch_idx = docs_find_chapter_by_slug(k_site_api_syms[su->sym_idx].chapter_slug);
+    drt->qd_card_node = IUI_NODE_NULL;
+    iui_set(ev->ctx, drt->qd_sym_idx, -1);
+    site_navigate(drt->app, SITE_ROUTE_DOCS, ch_idx);
+}
+
+static void docs_qd_on_wroot_key(iui_ev_t *ev, void *ud) {
+    docs_rt_t *drt = (docs_rt_t *)ud;
+    if (!ev || !drt || ev->key != IUI_KEY_ESCAPE) return;
+    if (iui_get(ev->ctx, drt->qd_sym_idx) >= 0) {
+        drt->qd_card_node = IUI_NODE_NULL;
+        iui_set(ev->ctx, drt->qd_sym_idx, -1);
+        ev->stop_propagation = true;
+        ev->prevent_default  = true;
+    }
+}
+
+static void docs_qd_on_wroot_down(iui_ev_t *ev, void *ud) {
+    docs_rt_t *drt = (docs_rt_t *)ud;
+    if (!ev || !drt) return;
+    if (iui_get(ev->ctx, drt->qd_sym_idx) < 0) return;
+    if (iui_node_is_alive(ev->ctx, drt->qd_card_node)) {
+        iui_rect_t cr = iui_node_rect(ev->ctx, drt->qd_card_node);
+        if (iui_rect_contains(cr, ev->x, ev->y)) return;
+    }
+    drt->qd_card_node = IUI_NODE_NULL;
+    iui_set(ev->ctx, drt->qd_sym_idx, -1);
+}
+
+static void docs_mount_quickdoc_slot(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
+    docs_rt_t *drt = (docs_rt_t *)ud;
+    if (!drt || !drt->app) return;
+    int32_t sym_idx = iui_get(ctx, drt->qd_sym_idx);
+    if (sym_idx < 0 || (uint32_t)sym_idx >= SITE_API_SYM_COUNT) {
+        drt->qd_card_node = IUI_NODE_NULL;
+        return;
+    }
+
+    const site_api_sym_t *sym = &k_site_api_syms[sym_idx];
+    const iui_tokens_t   *tok = iui_ctx_tokens(ctx);
+    float rem_px = (tok && tok->rem_px > 4.0f) ? tok->rem_px : 15.0f;
+    float win_w = 1280.0f, win_h = 800.0f;
+    iui_win_size(ctx, drt->app->win, &win_w, &win_h);
+
+    float margin_px = rem_px * 0.90f;
+    float top_guard = rem_px * 4.25f;
+    float pop_w_px  = rem_px * 34.0f;
+    if (pop_w_px > win_w - 2.0f * margin_px) pop_w_px = win_w - 2.0f * margin_px;
+    if (pop_w_px < rem_px * 14.0f)           pop_w_px = win_w - 2.0f * margin_px;
+
+    float max_h_px = win_h - top_guard - margin_px;
+    if (max_h_px < rem_px * 12.0f) max_h_px = win_h - 2.0f * margin_px;
+
+    /* Position smartly near the clicked prose paragraph, clamped cleanly inside viewport */
+    float pos_x = (win_w - pop_w_px) * 0.5f;
+    float pos_y = top_guard + rem_px * 0.65f;
+    if (iui_node_is_alive(ctx, drt->qd_anchor_node)) {
+        iui_rect_t ar = iui_node_rect(ctx, drt->qd_anchor_node);
+        if (ar.w > 1.0f && ar.h > 1.0f) {
+            pos_x = ar.x + rem_px * 1.25f;
+            float est_h = rem_px * (sym->param_count > 0u ? 21.0f : 15.0f);
+            if (ar.y + ar.h + rem_px * 0.55f + est_h <= win_h - margin_px) {
+                pos_y = ar.y + ar.h + rem_px * 0.55f;
+            } else if (ar.y - rem_px * 0.55f - est_h >= top_guard) {
+                pos_y = ar.y - rem_px * 0.55f - est_h;
+            } else {
+                pos_y = top_guard + rem_px * 0.5f;
+            }
+        }
+    }
+    if (pos_x + pop_w_px > win_w - margin_px) pos_x = win_w - margin_px - pop_w_px;
+    if (pos_x < margin_px)                    pos_x = margin_px;
+    if (pos_y < top_guard)                    pos_y = top_guard;
+
+    int32_t cur_doc_idx = iui_sig_get_i32(ctx, drt->app->doc_idx_sig);
+    int32_t sym_ch_idx  = docs_find_chapter_by_slug(sym->chapter_slug);
+    bool show_chapter_btn = (sym_ch_idx != cur_doc_idx && sym_ch_idx < (int32_t)SITE_DOC_HANDBOOK_COUNT);
+
+    IUI_MOUNT(ctx, parent) {
+        iui_node_t card = iui_build_box(ctx, &(iui_box_t){
+            .layout = { .dir = IUI_DIR_COL, .gap = iui_rem(0.65f),
+                        .pad = iui_pad_xy_rem(1.05f, 0.90f),
+                        .w = iui_rem(pop_w_px / rem_px),
+                        .max_w = iui_rem(34.0f),
+                        .max_h = iui_rem(max_h_px / rem_px),
+                        .scroll_y = true, .auto_gutter = true, .clip_overflow = true },
+            .style  = { .bg_tok = IUI_TOK_SURFACE_POPOVER,
+                        .border_tok = IUI_TOK_BORDER_SUBTLE, .border_w = 1.0f,
+                        .radius_rem = 0.75f, .elev = IUI_ELEV_3,
+                        .inner_rim = 0.155f, .backdrop_blur = 20.0f,
+                        .z_index = 580 },
+            .role   = IUI_A11Y_ROLE_DIALOG, .a11y_label = "Quick API Documentation",
+        });
+        if (!iui_node_is_null(card)) {
+            iui_layout_in_t li = *iui_node_get_layout(ctx, card);
+            li.pos     = IUI_POS_ABSOLUTE;
+            li.inset_x = iui_rem(pos_x / rem_px);
+            li.inset_y = iui_rem(pos_y / rem_px);
+            iui_node_set_layout(ctx, card, &li);
+            iui_node_set_pointer_events(ctx, card, IUI_PE_AUTO);
+            drt->qd_card_node = card;
+        }
+
+        IUI_INTO(card) {
+            /* 1. Header: Symbol Name + Kind Badge + Header Path + Close Button */
+            IUI_COL(&(iui_col_t){ .gap = iui_rem(0.22f), .w = iui_pct(100.0f) }) {
+                IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.45f), .align_x = IUI_SPACE_BETWEEN,
+                                      .align_y = IUI_CENTER, .w = iui_pct(100.0f) }) {
+                    IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.45f), .align_y = IUI_CENTER,
+                                          .wrap = true, .w = iui_grow(1.0f) }) {
+                        IUI_TEXT(sym->name, &(iui_text_t){
+                            .role = IUI_TYPE_H3, .fg_tok = IUI_TOK_FG_PRIMARY,
+                            .monospace = true, .wrap = true, .selectable = true,
+                        });
+                        IUI_BADGE(&(iui_badge_t){
+                            .text = docs_api_kind_label(sym->kind),
+                            .tone = docs_api_kind_tone(sym->kind),
+                        });
+                    }
+                    IUI_ICON_BUTTON(&(iui_icon_btn_t){
+                        .icon = IUI_ICON_CLOSE, .a11y_label = "Close quick documentation",
+                        .variant = IUI_BTN_GHOST, .on_click = docs_qd_on_close, .ud = drt,
+                    });
+                }
+                IUI_TEXT(sym->header, &(iui_text_t){
+                    .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY,
+                    .monospace = true, .wrap = true, .selectable = true,
+                });
+            }
+
+            /* 2. Exact C11 Signature Block */
+            docs_mount_c11_sig(ctx, sym->signature);
+
+            /* 3. Plain-English Summary */
+            IUI_TEXT(sym->summary, &(iui_text_t){
+                .role = IUI_TYPE_BODY, .fg_tok = IUI_TOK_FG_SECONDARY,
+                .wrap = true, .selectable = true,
+            });
+
+            /* 4. Compact Parameters List */
+            if (sym->param_count > 0u) {
+                IUI_COL(&(iui_col_t){ .gap = iui_rem(0.32f), .w = iui_pct(100.0f) }) {
+                    IUI_TEXT("PARAMETERS", &(iui_text_t){
+                        .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY,
+                        .monospace = true, .non_selectable = true,
+                    });
+                    for (uint8_t pi = 0u; pi < sym->param_count; pi++) {
+                        IUI_COL(&(iui_col_t){ .gap = iui_rem(0.08f), .w = iui_pct(100.0f) }) {
+                            IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.40f), .align_y = IUI_CENTER,
+                                                  .wrap = true, .w = iui_pct(100.0f) }) {
+                                IUI_TEXT(sym->params[pi].name, &(iui_text_t){
+                                    .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_ACCENT_FG,
+                                    .monospace = true, .no_shrink = true,
+                                });
+                                IUI_TEXT(sym->params[pi].type, &(iui_text_t){
+                                    .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY,
+                                    .monospace = true, .wrap = true,
+                                });
+                            }
+                            IUI_TEXT(sym->params[pi].desc, &(iui_text_t){
+                                .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY,
+                                .wrap = true,
+                            });
+                        }
+                    }
+                }
+            }
+
+            /* 5. Related Symbols Chips (Click Switches Popover Live!) */
+            bool any_rel = false;
+            for (int r = 0; r < 3; r++) {
+                if (sym->related[r] >= 0 && (uint32_t)sym->related[r] < SITE_API_SYM_COUNT) {
+                    any_rel = true; break;
+                }
+            }
+            if (any_rel) {
+                IUI_COL(&(iui_col_t){ .gap = iui_rem(0.32f), .w = iui_pct(100.0f) }) {
+                    IUI_TEXT("RELATED", &(iui_text_t){
+                        .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY,
+                        .monospace = true, .non_selectable = true,
+                    });
+                    IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.35f), .wrap = true, .w = iui_pct(100.0f) }) {
+                        for (int r = 0; r < 3; r++) {
+                            int16_t ri = sym->related[r];
+                            if (ri < 0 || (uint32_t)ri >= SITE_API_SYM_COUNT) continue;
+                            docs_sym_ud_t *su = (docs_sym_ud_t *)iui_scope_calloc(ctx, 1u, sizeof(docs_sym_ud_t));
+                            if (!su) continue;
+                            su->drt     = drt;
+                            su->sym_idx = (int32_t)ri;
+                            char r_a11y[96];
+                            snprintf(r_a11y, sizeof(r_a11y), "Inspect related symbol %s", k_site_api_syms[ri].name);
+                            IUI_BUTTON(&(iui_btn_t){
+                                .label = k_site_api_syms[ri].name,
+                                .a11y_label = r_a11y,
+                                .variant = IUI_BTN_SURFACE,
+                                .on_click = docs_qd_on_switch_sym, .ud = su,
+                            });
+                        }
+                    }
+                }
+            }
+
+            /* Hairline separator */
+            IUI_BOX(&(iui_box_t){
+                .layout = { .w = iui_pct(100.0f), .h = iui_px(1.0f), .no_shrink = true },
+                .style  = { .bg_tok = IUI_TOK_BORDER_SUBTLE, .opacity = 0.55f },
+            }) {}
+
+            /* 6. Footer Actions: Open in API Reference + Read Chapter */
+            IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.45f), .align_x = IUI_SPACE_BETWEEN,
+                                  .align_y = IUI_CENTER, .wrap = true, .w = iui_pct(100.0f) }) {
+                docs_sym_ud_t *api_su = (docs_sym_ud_t *)iui_scope_calloc(ctx, 1u, sizeof(docs_sym_ud_t));
+                if (api_su) {
+                    api_su->drt     = drt;
+                    api_su->sym_idx = sym_idx;
+                    IUI_BUTTON(&(iui_btn_t){
+                        .label = "Open in API Reference",
+                        .a11y_label = "Open symbol in API Reference",
+                        .icon = IUI_ICON_ARROW_RIGHT,
+                        .variant = IUI_BTN_TINTED,
+                        .on_click = docs_qd_on_open_in_api, .ud = api_su,
+                    });
+                }
+                if (show_chapter_btn) {
+                    docs_sym_ud_t *ch_su = (docs_sym_ud_t *)iui_scope_calloc(ctx, 1u, sizeof(docs_sym_ud_t));
+                    if (ch_su) {
+                        ch_su->drt     = drt;
+                        ch_su->sym_idx = sym_idx;
+                        IUI_BUTTON(&(iui_btn_t){
+                            .label = "Read Chapter",
+                            .a11y_label = "Read handbook chapter for this symbol",
+                            .icon = IUI_ICON_FILE,
+                            .variant = IUI_BTN_GHOST,
+                            .on_click = docs_qd_on_read_chapter, .ud = ch_su,
+                        });
+                    }
+                }
+            }
+        }
+    }
+}
+
+/* ==================== Embedded Contextual Live Demos (Chapters 01..13) ==================== */
 
 /* ── Live Demo 00 (Ch. 01 Quick Start): Counter + Slider ── */
 static void doc0_compute_summary(iui_ctx_t *ctx, iui_str_buf_t *out, void *ud) {
@@ -499,7 +988,7 @@ static void doc_cli_mount_slot(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
         "Generates a standalone C11 project with zero runtime packages. Static musl igni binary: " IUI_BENCH_IGNI_MUSL_STR ".",
         "Measured live: " IUI_BENCH_LINT_CELL_STR " lint + " IUI_BENCH_VERIFY_CELL_STR " responsive matrix.",
         "Hot-reloads compiled .so views in milliseconds while preserving route, theme, and inline review pins.",
-        "Reads Figma-style pinned review notes dropped in Workbench and verifies 0 audit findings over the live socket.",
+        "Reads pinned review notes dropped in Workbench and verifies 0 audit findings over the live socket.",
     };
     static const char *const k_badges[4] = {
         "0 external deps",
@@ -582,8 +1071,9 @@ static void docs_mount_embedded_demo(iui_ctx_t *ctx, site_app_t *app, uint32_t i
                         IUI_TEXT("Target Node (Mounted Once)", &(iui_text_t){
                             .role = IUI_TYPE_H3, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true,
                         });
-                        IUI_TEXT("Toggle Tint flips only this box's background token (0 layout). Toggle Extra Row swaps an IUI_SHOW child scope.",
-                                 &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true });
+                        docs_mount_prose(ctx,
+                            "Toggle Tint flips only this box's color token (`0` layout). Toggle Extra Row swaps an `IUI_SHOW` child scope.",
+                            IUI_TYPE_SMALL, IUI_TOK_FG_SECONDARY);
                         IUI_SHOW(rt->show_row.sig, doc_mm_mount_extra, NULL, rt);
                     }
                     (void)iui_effect_create(ctx, doc_mm_sync_box, rt);
@@ -758,13 +1248,13 @@ static void docs_mount_embedded_demo(iui_ctx_t *ctx, site_app_t *app, uint32_t i
 
             case 8u: { /* Ch. 09: components */
                 static const char *const k_tb[3] = { "Controls", "Progress", "Overlays" };
-                static const char *const k_op[3] = { "Wayland + Vulkan", "WASM WebGPU", "Static musl" };
+                static const char *const k_op[3] = { "Native Linux", "WebAssembly", "Static musl" };
                 IUI_TABS(&(iui_tabs_t){ .labels = k_tb, .count = 3u, .active = app->doc6_tab, .a11y_label = "Component demo tabs" });
                 IUI_GRID(&(iui_grid_t){ .cols = "repeat(auto-fit, minmax(14rem, 1fr))", .gap = iui_rem(0.75f) }) {
                     IUI_COL(&(iui_col_t){ .gap = iui_rem(0.55f) }) {
-                        IUI_SELECT(&(iui_select_t){ .label = "Backend", .options = k_op, .count = 3u, .selected = app->doc6_sel });
-                        IUI_CHECKBOX(&(iui_checkbox_t){ .label = "4x MSAA Vector AA", .checked = app->doc6_chk });
-                        IUI_TOGGLE_SWITCH(&(iui_switch_t){ .label = "144Hz Smooth Scroll", .checked = app->doc6_sw });
+                        IUI_SELECT(&(iui_select_t){ .label = "Target", .options = k_op, .count = 3u, .selected = app->doc6_sel });
+                        IUI_CHECKBOX(&(iui_checkbox_t){ .label = "Crisp Vector AA", .checked = app->doc6_chk });
+                        IUI_TOGGLE_SWITCH(&(iui_switch_t){ .label = "Smooth Scrolling", .checked = app->doc6_sw });
                     }
                     IUI_COL(&(iui_col_t){ .gap = iui_rem(0.55f) }) {
                         IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.85f), .align_y = IUI_CENTER, .wrap = true, .w = iui_pct(100.0f) }) {
@@ -793,7 +1283,7 @@ static void docs_mount_embedded_demo(iui_ctx_t *ctx, site_app_t *app, uint32_t i
                     IUI_BUTTON(&(iui_btn_t){ .label = "Close Modal", .variant = IUI_BTN_SOLID, .on_click = doc6_on_modal_close, .ud = app });
                 }
                 IUI_DRAWER(&(iui_drawer_t){ .title = "Side Drawer", .open = app->doc6_drawer }) {
-                    IUI_TEXT("Slide-in contextual drawer with Kawase backdrop blur and Escape dismissal.",
+                    IUI_TEXT("Slide-in contextual drawer with frosted backdrop blur and Escape dismissal.",
                              &(iui_text_t){ .role = IUI_TYPE_BODY, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true });
                     IUI_BUTTON(&(iui_btn_t){ .label = "Dismiss Drawer", .variant = IUI_BTN_SURFACE, .on_click = doc6_on_drawer_tog, .ud = app });
                 }
@@ -854,7 +1344,7 @@ static void docs_mount_embedded_demo(iui_ctx_t *ctx, site_app_t *app, uint32_t i
                 }
                 break;
 
-            case 11u: { /* Ch. 12: backends */
+            case 11u: { /* Ch. 12: backends — Clear Plain-English Footprint Table */
                 iui_node_t tsc = iui_build_box(ctx, &(iui_box_t){ .layout = { .w = iui_pct(100.0f) } });
                 iui_layout_in_t tli = *iui_node_get_layout(ctx, tsc);
                 tli.scroll_x = true; tli.clip_overflow = true;
@@ -862,15 +1352,15 @@ static void docs_mount_embedded_demo(iui_ctx_t *ctx, site_app_t *app, uint32_t i
                 IUI_INTO(tsc) {
                     IUI_BOX(&(iui_box_t){ .layout = { .w = iui_pct(100.0f), .min_w = iui_rem(32.0f) } }) {
                         static const iui_table_col_t k_bc[4] = {
-                            { "Target", 1.2f, false }, { "Graphics Pipeline", 1.3f, false },
-                            { "Typography", 1.1f, false }, { "Measured Size", 1.2f, false }
+                            { "Target", 1.15f, false }, { "Graphics & Windows", 1.35f, false },
+                            { "Fonts", 1.05f, false }, { "Measured Size", 1.25f, false }
                         };
                         static const char *const k_br[3 * 4] = {
-                            "Linux Wayland+Vulkan", "4x MSAA Linear + Kawase", "FreeType2 + HarfBuzz", IUI_BENCH_HELLO_LINUX_STR " (Hello release)",
-                            "Freestanding wasm32",  "WebGPU WGSL / WebGL2",    "System UI + Mono",     IUI_BENCH_CORE_WASM_PAREN_STR " core",
-                            "Static musl CLI",      "Headless / Pluggable ABI","Pure ISO C11 core",    IUI_BENCH_IGNI_MUSL_STR " (0 deps)",
+                            "Native Linux",  "Wayland + Vulkan GPU",    "System desktop fonts", IUI_BENCH_HELLO_LINUX_STR " (Hello app)",
+                            "WebAssembly",   "WebGPU + WebGL2 fallback","Browser UI & Mono",    IUI_BENCH_HELLO_WASM_BR_FULL_STR " (Hello)",
+                            "Static CI CLI", "Headless pure C11",       "Zero runtime deps",    IUI_BENCH_IGNI_MUSL_STR " (igni CLI)",
                         };
-                        IUI_TABLE(&(iui_table_t){ .cols = k_bc, .col_count = 4u, .cells = k_br, .row_count = 3u, .a11y_label = "Backend matrix" });
+                        IUI_TABLE(&(iui_table_t){ .cols = k_bc, .col_count = 4u, .cells = k_br, .row_count = 3u, .a11y_label = "Build targets and measured sizes" });
                     }
                 }
                 break;
@@ -894,7 +1384,257 @@ static void docs_mount_embedded_demo(iui_ctx_t *ctx, site_app_t *app, uint32_t i
     }
 }
 
-/* ── Navigation Callbacks for Docs Sidebar, Breadcrumbs & Prev/Next ── */
+/* ==================== Central Searchable API Reference (#/docs/api) ==================== */
+
+static void docs_api_on_search_change(iui_ctx_t *ctx, iui_doc_t doc, void *ud) {
+    docs_rt_t *drt = (docs_rt_t *)ud;
+    if (!drt || drt->api_syncing || !iui_doc_is_alive(ctx, doc)) return;
+    iui_str_buf_t tmp;
+    iui_str_buf_init(&tmp, iui_alloc_default());
+    if (iui_doc_get_text(ctx, doc, &tmp)) {
+        IUI_BATCH(ctx) {
+            iui_set(ctx, drt->api_query_sig, iui_str_buf_cstr(&tmp));
+            iui_set(ctx, drt->api_filter_rev, iui_get(ctx, drt->api_filter_rev) + 1);
+        }
+    }
+    iui_str_buf_free(&tmp);
+}
+
+static void docs_api_on_cat_select(iui_ctx_t *ctx, int32_t idx, void *ud) {
+    docs_rt_t *drt = (docs_rt_t *)ud;
+    if (!drt) return;
+    IUI_BATCH(ctx) {
+        iui_set(ctx, drt->api_cat_sig, idx);
+        iui_set(ctx, drt->api_filter_rev, iui_get(ctx, drt->api_filter_rev) + 1);
+    }
+}
+
+static void docs_api_on_clear(iui_ev_t *ev, void *ud) {
+    docs_rt_t *drt = (docs_rt_t *)ud;
+    if (!drt) return;
+    drt->api_syncing = true;
+    if (iui_doc_is_alive(ev->ctx, drt->api_search_doc)) {
+        iui_doc_set_text(ev->ctx, drt->api_search_doc, "", 0u);
+    }
+    IUI_BATCH(ev->ctx) {
+        iui_set(ev->ctx, drt->api_cat_sig, 0);
+        iui_set(ev->ctx, drt->api_query_sig, "");
+        iui_set(ev->ctx, drt->api_filter_rev, iui_get(ev->ctx, drt->api_filter_rev) + 1);
+    }
+    drt->api_syncing = false;
+}
+
+static void docs_api_on_jump_guide(iui_ev_t *ev, void *ud) {
+    docs_sym_ud_t *su = (docs_sym_ud_t *)ud;
+    if (!su || !su->drt || su->sym_idx < 0 || (uint32_t)su->sym_idx >= SITE_API_SYM_COUNT) return;
+    int32_t ch = docs_find_chapter_by_slug(k_site_api_syms[su->sym_idx].chapter_slug);
+    site_navigate(su->drt->app, SITE_ROUTE_DOCS, ch);
+    (void)ev;
+}
+
+static void docs_api_on_filter_related(iui_ev_t *ev, void *ud) {
+    docs_sym_ud_t *su = (docs_sym_ud_t *)ud;
+    if (!su || !su->drt || su->sym_idx < 0 || (uint32_t)su->sym_idx >= SITE_API_SYM_COUNT) return;
+    docs_rt_t *drt = su->drt;
+    drt->qd_anchor_node = ev->current_target;
+    iui_set(ev->ctx, drt->qd_sym_idx, su->sym_idx);
+}
+
+static bool docs_api_sym_matches(const site_api_sym_t *s, const char *q, int32_t cat_idx) {
+    if (cat_idx > 0 && (uint32_t)cat_idx < SITE_API_CAT_COUNT) {
+        if (strcmp(s->category, k_site_api_cats[cat_idx]) != 0) return false;
+    }
+    if (!q || !q[0]) return true;
+    return site_str_icontains(s->name, q) ||
+           site_str_icontains(s->header, q) ||
+           site_str_icontains(s->category, q) ||
+           site_str_icontains(s->signature, q) ||
+           site_str_icontains(s->summary, q);
+}
+
+static void docs_api_mount_results(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
+    docs_rt_t *drt = (docs_rt_t *)ud;
+    if (!drt) return;
+    (void)iui_get(ctx, drt->api_filter_rev);
+    const char *q = iui_get(ctx, drt->api_query_sig);
+    int32_t cat_idx = iui_get(ctx, drt->api_cat_sig);
+    bool compact = (iui_node_breakpoint(ctx, parent) <= IUI_BP_SM);
+
+    uint32_t match_count = 0u;
+    for (uint32_t i = 0u; i < SITE_API_SYM_COUNT; i++) {
+        if (docs_api_sym_matches(&k_site_api_syms[i], q, cat_idx)) match_count++;
+    }
+
+    char count_buf[96];
+    snprintf(count_buf, sizeof(count_buf), "Showing %u of %u symbols",
+             (unsigned)match_count, (unsigned)SITE_API_SYM_COUNT);
+
+    IUI_MOUNT(ctx, parent) {
+        IUI_COL(&(iui_col_t){ .gap = iui_rem(1.10f), .w = iui_pct(100.0f) }) {
+            IUI_TEXT(count_buf, &(iui_text_t){
+                .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY, .monospace = true,
+            });
+
+            if (match_count == 0u) {
+                IUI_BOX(&(iui_box_t){
+                    .layout = { .dir = IUI_DIR_COL, .gap = iui_rem(0.60f),
+                                .pad = iui_pad_xy_rem(1.15f, 1.00f), .w = iui_pct(100.0f) },
+                    .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .radius_rem = 0.65f, .elev = IUI_ELEV_1 },
+                }) {
+                    IUI_TEXT("No symbols matched your filter.", &(iui_text_t){
+                        .role = IUI_TYPE_H3, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true,
+                    });
+                    IUI_TEXT("Try searching by prefix (iui_scope, IUI_SHOW, iui_doc), header name, or reset the category chip.",
+                             &(iui_text_t){ .role = IUI_TYPE_BODY, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true });
+                    IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.45f) }) {
+                        IUI_BUTTON(&(iui_btn_t){
+                            .label = "Reset Filters", .a11y_label = "Reset API reference filters",
+                            .variant = IUI_BTN_TINTED, .on_click = docs_api_on_clear, .ud = drt,
+                        });
+                    }
+                }
+            } else {
+                /* Group matched symbols by category so layout & audit stay blazing fast and scannable */
+                for (uint32_t ci = 1u; ci < SITE_API_CAT_COUNT; ci++) {
+                    if (cat_idx > 0 && (uint32_t)cat_idx != ci) continue;
+                    const char *cat_name = k_site_api_cats[ci];
+                    uint32_t cat_hits = 0u;
+                    for (uint32_t i = 0u; i < SITE_API_SYM_COUNT; i++) {
+                        if (strcmp(k_site_api_syms[i].category, cat_name) == 0 &&
+                            docs_api_sym_matches(&k_site_api_syms[i], q, cat_idx)) {
+                            cat_hits++;
+                        }
+                    }
+                    if (cat_hits == 0u) continue;
+
+                    IUI_COL(&(iui_col_t){ .gap = iui_rem(0.65f), .w = iui_pct(100.0f) }) {
+                        IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.55f), .align_y = IUI_CENTER,
+                                              .wrap = true, .w = iui_pct(100.0f) }) {
+                            iui_node_t ch = IUI_TEXT(cat_name, &(iui_text_t){
+                                .role = IUI_TYPE_H2, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true,
+                            });
+                            iui_a11y_set_role(ctx, ch, IUI_A11Y_ROLE_HEADING);
+                            iui_a11y_set_heading_level(ctx, ch, 2u);
+                            char ccnt[24];
+                            snprintf(ccnt, sizeof(ccnt), "%u", (unsigned)cat_hits);
+                            IUI_BADGE(&(iui_badge_t){ .text = ccnt, .tone = IUI_TONE_DEFAULT });
+                        }
+
+                        for (uint32_t i = 0u; i < SITE_API_SYM_COUNT; i++) {
+                            const site_api_sym_t *sym = &k_site_api_syms[i];
+                            if (strcmp(sym->category, cat_name) != 0) continue;
+                            if (!docs_api_sym_matches(sym, q, cat_idx)) continue;
+
+                            IUI_BOX(&(iui_box_t){
+                                .layout = { .dir = IUI_DIR_COL, .gap = iui_rem(0.50f),
+                                            .w = iui_pct(100.0f),
+                                            .pad = compact ? iui_pad_xy_rem(0.85f, 0.75f)
+                                                           : iui_pad_xy_rem(1.10f, 0.85f) },
+                                .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_NONE,
+                                            .border_w = 0.0f, .radius_rem = 0.60f,
+                                            .elev = IUI_ELEV_1, .inner_rim = 0.075f },
+                            }) {
+                                /* Card header: Name + Kind badge on line 1, subtle Header path on line 2 */
+                                IUI_COL(&(iui_col_t){ .gap = iui_rem(0.18f), .w = iui_pct(100.0f) }) {
+                                    IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.45f), .align_x = IUI_SPACE_BETWEEN,
+                                                          .align_y = IUI_CENTER, .w = iui_pct(100.0f) }) {
+                                        IUI_BOX(&(iui_box_t){
+                                            .layout = { .w = iui_grow(1.0f), .min_w = iui_px(0.0f) },
+                                        }) {
+                                            IUI_TEXT(sym->name, &(iui_text_t){
+                                                .role = IUI_TYPE_BODY, .fg_tok = IUI_TOK_FG_PRIMARY,
+                                                .monospace = true, .overflow = IUI_TEXT_ELLIPSIS, .selectable = true,
+                                            });
+                                        }
+                                        IUI_BADGE(&(iui_badge_t){
+                                            .text = docs_api_kind_label(sym->kind),
+                                            .tone = docs_api_kind_tone(sym->kind),
+                                        });
+                                    }
+                                    IUI_TEXT(sym->header, &(iui_text_t){
+                                        .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY,
+                                        .monospace = true, .overflow = IUI_TEXT_ELLIPSIS, .selectable = true,
+                                    });
+                                }
+
+                                /* Syntax-highlighted C11 signature */
+                                docs_mount_c11_sig(ctx, sym->signature);
+
+                                /* Summary */
+                                IUI_TEXT(sym->summary, &(iui_text_t){
+                                    .role = IUI_TYPE_BODY, .fg_tok = IUI_TOK_FG_SECONDARY,
+                                    .wrap = true, .selectable = true,
+                                });
+
+                                /* Compact Parameters (single scannable strip when present) */
+                                if (sym->param_count > 0u) {
+                                    IUI_COL(&(iui_col_t){ .gap = iui_rem(0.20f), .w = iui_pct(100.0f) }) {
+                                        for (uint8_t pi = 0u; pi < sym->param_count; pi++) {
+                                            char pline[256];
+                                            snprintf(pline, sizeof(pline), "%s (%s) — %s",
+                                                     sym->params[pi].name, sym->params[pi].type, sym->params[pi].desc);
+                                            iui_node_t pnode = IUI_TEXT(pline, &(iui_text_t){
+                                                .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY,
+                                                .wrap = true, .selectable = true,
+                                            });
+                                            if (!iui_node_is_null(pnode)) {
+                                                iui_text_span_t psp;
+                                                memset(&psp, 0, sizeof(psp));
+                                                psp.start     = 0u;
+                                                psp.len       = (uint32_t)strlen(sym->params[pi].name);
+                                                psp.fg_tok    = IUI_TOK_ACCENT_FG;
+                                                psp.monospace = true;
+                                                iui_node_set_text_spans(ctx, pnode, &psp, 1u);
+                                            }
+                                        }
+                                    }
+                                }
+
+                                /* Footer: Related quick-doc trigger + Jump to Guide link */
+                                IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.45f), .align_x = IUI_SPACE_BETWEEN,
+                                                      .align_y = IUI_CENTER, .wrap = true, .w = iui_pct(100.0f) }) {
+                                    IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.35f), .align_y = IUI_CENTER, .wrap = true }) {
+                                        docs_sym_ud_t *qdu = (docs_sym_ud_t *)iui_scope_calloc(ctx, 1u, sizeof(docs_sym_ud_t));
+                                        if (qdu) {
+                                            qdu->drt     = drt;
+                                            qdu->sym_idx = (int32_t)i;
+                                            char qd_lbl[96];
+                                            snprintf(qd_lbl, sizeof(qd_lbl), "Open quick docs for %s", sym->name);
+                                            IUI_BUTTON(&(iui_btn_t){
+                                                .label = "Quick Doc", .a11y_label = qd_lbl,
+                                                .variant = IUI_BTN_GHOST,
+                                                .on_click = docs_api_on_filter_related, .ud = qdu,
+                                            });
+                                        }
+                                    }
+                                    docs_sym_ud_t *gsu = (docs_sym_ud_t *)iui_scope_calloc(ctx, 1u, sizeof(docs_sym_ud_t));
+                                    if (gsu) {
+                                        gsu->drt     = drt;
+                                        gsu->sym_idx = (int32_t)i;
+                                        int32_t ch_idx = docs_find_chapter_by_slug(sym->chapter_slug);
+                                        const site_doc_guide_t *cg = site_get_doc_guide((uint32_t)ch_idx);
+                                        char j_lbl[128];
+                                        snprintf(j_lbl, sizeof(j_lbl), "Jump to Guide: %s (%s)", cg->sidebar_label, sym->name);
+                                        IUI_BUTTON(&(iui_btn_t){
+                                            .label = "Jump to Guide",
+                                            .a11y_label = j_lbl,
+                                            .icon = IUI_ICON_ARROW_RIGHT,
+                                            .variant = IUI_BTN_GHOST,
+                                            .on_click = docs_api_on_jump_guide, .ud = gsu,
+                                        });
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/* ==================== Docs Navigation, Editorial Handbook Page & Sidebar ==================== */
+
 typedef struct {
     site_app_t *app;
     uint32_t    doc_idx;
@@ -919,6 +1659,10 @@ static void docs_on_next(iui_ev_t *ev, void *ud) {
     int32_t cur = iui_sig_get_i32(app->ctx, app->doc_idx_sig);
     if (cur + 1 < (int32_t)SITE_DOC_COUNT) site_navigate(app, SITE_ROUTE_DOCS, cur + 1);
 }
+static void docs_on_open_api_ref(iui_ev_t *ev, void *ud) {
+    (void)ev;
+    site_navigate((site_app_t *)ud, SITE_ROUTE_DOCS, (int32_t)SITE_DOC_API_IDX);
+}
 static void docs_on_toggle_sidebar(iui_ev_t *ev, void *ud) {
     site_app_t *app = (site_app_t *)ud;
     iui_sig_set_bool(ev->ctx, app->docs_sidebar_sig, !iui_sig_get_bool(ev->ctx, app->docs_sidebar_sig));
@@ -942,17 +1686,13 @@ static void docs_topics_btn_sync(iui_ctx_t *ctx, void *ud) {
     iui_node_set_display(ctx, rt->btn, open ? IUI_DISPLAY_NONE : IUI_DISPLAY_FLEX);
 }
 
-static void docs_mount_page_content(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
-    site_app_t *app = (site_app_t *)ud;
-    int32_t idx_i = iui_sig_get_i32(ctx, app->doc_idx_sig);
-    uint32_t idx = (idx_i >= 0 && (uint32_t)idx_i < SITE_DOC_COUNT) ? (uint32_t)idx_i : 0u;
-    const site_doc_page_t  *pg    = site_get_doc_page(idx);
-    const site_doc_guide_t *guide = site_get_doc_guide(idx);
+static void docs_mount_api_reference_page(iui_ctx_t *ctx, iui_node_t parent, site_app_t *app, docs_rt_t *drt) {
+    const site_doc_page_t *pg = site_get_doc_page(SITE_DOC_API_IDX);
     bool compact = (iui_node_breakpoint(ctx, parent) <= IUI_BP_SM);
     iui_node_t topics_btn = IUI_NODE_NULL;
 
-    char chap_pill[32];
-    snprintf(chap_pill, sizeof(chap_pill), "Chapter %s of %02u", guide->chapter_num, (unsigned)SITE_DOC_COUNT);
+    char sym_pill[48];
+    snprintf(sym_pill, sizeof(sym_pill), "%u public symbols", (unsigned)SITE_API_SYM_COUNT);
 
     IUI_MOUNT(ctx, parent) {
         IUI_SCROLL(&(iui_scroll_t){
@@ -960,18 +1700,19 @@ static void docs_mount_page_content(iui_ctx_t *ctx, iui_node_t parent, void *ud)
             .pad = compact ? iui_pad_trbl_rem(0.75f, 0.55f, 1.5f, 0.55f)
                            : iui_pad_trbl_rem(0.25f, 1.0f, 2.25f, 0.35f),
         }) {
-            IUI_COL(&(iui_col_t){ .gap = iui_rem(1.25f), .align_x = IUI_CENTER, .w = iui_pct(100.0f) }) {
+            IUI_COL(&(iui_col_t){ .gap = iui_rem(1.15f), .align_x = IUI_CENTER, .w = iui_pct(100.0f) }) {
                 IUI_BOX(&(iui_box_t){
-                    .layout = { .dir = IUI_DIR_COL, .gap = iui_rem(1.25f),
+                    .layout = { .dir = IUI_DIR_COL, .gap = iui_rem(1.10f),
                                 .w = iui_pct(100.0f), .max_w = iui_rem(64.0f) },
                     .role   = IUI_A11Y_ROLE_REGION, .a11y_label = pg->title,
                 }) {
-                    /* 1. Breadcrumbs + Chapter Progress + Sidebar Toggle */
-                    IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.55f), .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER, .wrap = true, .w = iui_pct(100.0f) }) {
-                        const char *bc[3] = { "Ignite UI", "Docs", pg->section };
+                    /* Breadcrumbs + Symbol Count + Topics Toggle */
+                    IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.55f), .align_x = IUI_SPACE_BETWEEN,
+                                          .align_y = IUI_CENTER, .wrap = true, .w = iui_pct(100.0f) }) {
+                        const char *bc[3] = { "Ignite UI", "Docs", "Reference" };
                         IUI_BREADCRUMBS(&(iui_breadcrumbs_t){ .items = bc, .count = 3u, .on_click = docs_on_bc_click, .ud = app });
                         IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.5f), .align_y = IUI_CENTER, .wrap = true }) {
-                            IUI_TEXT(chap_pill, &(iui_text_t){
+                            IUI_TEXT(sym_pill, &(iui_text_t){
                                 .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY, .monospace = true,
                             });
                             topics_btn = IUI_BUTTON(&(iui_btn_t){
@@ -982,16 +1723,146 @@ static void docs_mount_page_content(iui_ctx_t *ctx, iui_node_t parent, void *ud)
                         }
                     }
 
-                    /* 2. Chapter Title, Subtitle & Clear Intro */
-                    IUI_COL(&(iui_col_t){ .gap = iui_rem(0.55f), .w = iui_pct(100.0f) }) {
-                        iui_node_t h1 = IUI_TEXT(pg->title, &(iui_text_t){ .role = IUI_TYPE_H1, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true });
+                    /* Title & Intro */
+                    IUI_COL(&(iui_col_t){ .gap = iui_rem(0.50f), .w = iui_pct(100.0f) }) {
+                        iui_node_t h1 = IUI_TEXT(pg->title, &(iui_text_t){
+                            .role = IUI_TYPE_H1, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true,
+                        });
                         iui_a11y_set_role(ctx, h1, IUI_A11Y_ROLE_HEADING);
                         iui_a11y_set_heading_level(ctx, h1, 1u);
-                        IUI_TEXT(pg->subtitle, &(iui_text_t){ .role = IUI_TYPE_BODY, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true, .selectable = true });
-                        IUI_TEXT(pg->lead, &(iui_text_t){ .role = IUI_TYPE_BODY, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true, .selectable = true });
+                        IUI_TEXT(pg->subtitle, &(iui_text_t){
+                            .role = IUI_TYPE_BODY, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true, .selectable = true,
+                        });
+                        docs_mount_prose(ctx, pg->lead, IUI_TYPE_BODY, IUI_TOK_FG_SECONDARY);
                     }
 
-                    /* Optional Quick Shell Command Bar */
+                    /* Terminal lookup bar */
+                    IUI_SHELL_CMD(&(iui_shell_cmd_t){
+                        .cmd             = "igni doc show iui_scope_alloc",
+                        .desc            = "Look up any function, macro, or type from your terminal in under 2 ms.",
+                        .a11y_label      = "Copy igni doc show command",
+                        .show_copy_toast = true,
+                    });
+
+                    /* Live Search Input + Clear Button + Category Chips */
+                    if (drt) {
+                        IUI_COL(&(iui_col_t){ .gap = iui_rem(0.65f), .w = iui_pct(100.0f) }) {
+                            IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.50f), .align_y = IUI_CENTER,
+                                                  .wrap = true, .w = iui_pct(100.0f) }) {
+                                IUI_BOX(&(iui_box_t){
+                                    .layout = { .w = compact ? iui_pct(100.0f) : iui_grow(1.0f),
+                                                .min_w = compact ? iui_auto() : iui_rem(10.0f) },
+                                }) {
+                                    IUI_TEXTFIELD(&(iui_textfield_t){
+                                        .doc         = drt->api_search_doc,
+                                        .placeholder = "Filter by symbol, header, or keyword...",
+                                        .a11y_label  = "Search C11 API reference",
+                                        .w           = iui_pct(100.0f),
+                                        .on_change   = docs_api_on_search_change,
+                                        .ud          = drt,
+                                    });
+                                }
+                                IUI_BUTTON(&(iui_btn_t){
+                                    .label = "Clear", .a11y_label = "Clear API search filter",
+                                    .variant = IUI_BTN_SURFACE,
+                                    .on_click = docs_api_on_clear, .ud = drt,
+                                });
+                            }
+                            IUI_CHIP_FLOW(&(iui_chip_flow_t){
+                                .labels     = k_site_api_cats,
+                                .count      = SITE_API_CAT_COUNT,
+                                .active_sig = drt->api_cat_sig.sig,
+                                .on_select  = docs_api_on_cat_select,
+                                .ud         = drt,
+                            });
+                        }
+
+                        /* Reactive Auto-Generated Symbol Cards */
+                        IUI_REACTIVE_SLOT(drt->api_filter_rev.sig, docs_api_mount_results, drt);
+                    }
+                }
+            }
+        }
+    }
+
+    docs_topics_btn_rt_t *trt = (docs_topics_btn_rt_t *)iui_scope_calloc(ctx, 1u, sizeof(docs_topics_btn_rt_t));
+    if (trt) {
+        trt->app = app;
+        trt->btn = topics_btn;
+        (void)iui_effect_create(ctx, docs_topics_btn_sync, trt);
+    }
+}
+
+static void docs_mount_page_content(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
+    site_app_t *app = (site_app_t *)ud;
+    int32_t idx_i = iui_sig_get_i32(ctx, app->doc_idx_sig);
+    uint32_t idx = (idx_i >= 0 && (uint32_t)idx_i < SITE_DOC_COUNT) ? (uint32_t)idx_i : 0u;
+    docs_rt_t *drt = (docs_rt_t *)iui_use_context(ctx, docs_rt_ctx_key());
+
+    /* Route #/docs/api renders the dedicated searchable API Reference */
+    if (idx == SITE_DOC_API_IDX) {
+        docs_mount_api_reference_page(ctx, parent, app, drt);
+        return;
+    }
+
+    const site_doc_page_t  *pg    = site_get_doc_page(idx);
+    const site_doc_guide_t *guide = site_get_doc_guide(idx);
+    bool compact = (iui_node_breakpoint(ctx, parent) <= IUI_BP_SM);
+    iui_node_t topics_btn = IUI_NODE_NULL;
+
+    char chap_pill[32];
+    snprintf(chap_pill, sizeof(chap_pill), "Chapter %s of %02u",
+             guide->chapter_num, (unsigned)SITE_DOC_HANDBOOK_COUNT);
+
+    IUI_MOUNT(ctx, parent) {
+        IUI_SCROLL(&(iui_scroll_t){
+            .scroll_y = true, .fill = true,
+            .pad = compact ? iui_pad_trbl_rem(0.75f, 0.55f, 1.5f, 0.55f)
+                           : iui_pad_trbl_rem(0.25f, 1.0f, 2.25f, 0.35f),
+        }) {
+            IUI_COL(&(iui_col_t){ .gap = iui_rem(1.35f), .align_x = IUI_CENTER, .w = iui_pct(100.0f) }) {
+                IUI_BOX(&(iui_box_t){
+                    .layout = { .dir = IUI_DIR_COL, .gap = iui_rem(1.35f),
+                                .w = iui_pct(100.0f), .max_w = iui_rem(56.0f) },
+                    .role   = IUI_A11Y_ROLE_REGION, .a11y_label = pg->title,
+                }) {
+                    /* 1. Breadcrumbs + Chapter Progress + API Reference Jump + Sidebar Toggle */
+                    IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.55f), .align_x = IUI_SPACE_BETWEEN,
+                                          .align_y = IUI_CENTER, .wrap = true, .w = iui_pct(100.0f) }) {
+                        const char *bc[3] = { "Ignite UI", "Docs", pg->section };
+                        IUI_BREADCRUMBS(&(iui_breadcrumbs_t){ .items = bc, .count = 3u, .on_click = docs_on_bc_click, .ud = app });
+                        IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.5f), .align_y = IUI_CENTER, .wrap = true }) {
+                            IUI_TEXT(chap_pill, &(iui_text_t){
+                                .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY, .monospace = true,
+                            });
+                            IUI_BUTTON(&(iui_btn_t){
+                                .label = "API Reference", .a11y_label = "Open central C11 API Reference",
+                                .icon = IUI_ICON_CODE, .variant = IUI_BTN_GHOST,
+                                .on_click = docs_on_open_api_ref, .ud = app,
+                                .show_from_bp = IUI_FROM_BP(IUI_BP_MD),
+                            });
+                            topics_btn = IUI_BUTTON(&(iui_btn_t){
+                                .label = "Topics", .a11y_label = "Toggle docs sidebar",
+                                .icon = IUI_ICON_MENU, .variant = IUI_BTN_GHOST,
+                                .on_click = docs_on_toggle_sidebar, .ud = app,
+                            });
+                        }
+                    }
+
+                    /* 2. Chapter Title, Subtitle & Clickable-Symbol Editorial Lead */
+                    IUI_COL(&(iui_col_t){ .gap = iui_rem(0.60f), .w = iui_pct(100.0f) }) {
+                        iui_node_t h1 = IUI_TEXT(pg->title, &(iui_text_t){
+                            .role = IUI_TYPE_H1, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true,
+                        });
+                        iui_a11y_set_role(ctx, h1, IUI_A11Y_ROLE_HEADING);
+                        iui_a11y_set_heading_level(ctx, h1, 1u);
+                        IUI_TEXT(pg->subtitle, &(iui_text_t){
+                            .role = IUI_TYPE_BODY, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true, .selectable = true,
+                        });
+                        docs_mount_prose(ctx, pg->lead, IUI_TYPE_BODY, IUI_TOK_FG_SECONDARY);
+                    }
+
+                    /* Optional Quick Shell Command Bar (ONLY for real starter terminal commands) */
                     if (guide->shell_cmd && guide->shell_cmd[0]) {
                         char cmd_a11y[64];
                         snprintf(cmd_a11y, sizeof(cmd_a11y), "Copy %s command", pg->slug);
@@ -1003,8 +1874,8 @@ static void docs_mount_page_content(iui_ctx_t *ctx, iui_node_t parent, void *ud)
                         });
                     }
 
-                    /* 3. Numbered Step-by-Step Walkthrough */
-                    IUI_COL(&(iui_col_t){ .gap = iui_rem(0.75f), .w = iui_pct(100.0f) }) {
+                    /* 3. Airy Technical-Handbook Editorial Flow (Hairline Dividers, Zero Nested Card Slop!) */
+                    IUI_COL(&(iui_col_t){ .gap = iui_rem(1.10f), .w = iui_pct(100.0f) }) {
                         iui_node_t sh2 = IUI_TEXT(guide->steps_heading, &(iui_text_t){
                             .role = IUI_TYPE_H2, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true,
                         });
@@ -1013,65 +1884,60 @@ static void docs_mount_page_content(iui_ctx_t *ctx, iui_node_t parent, void *ud)
 
                         for (uint32_t si = 0u; si < guide->step_count && si < SITE_DOC_MAX_STEPS; si++) {
                             const site_doc_step_t *st = &guide->steps[si];
-                            IUI_BOX(&(iui_box_t){
-                                .layout = { .dir = IUI_DIR_COL, .gap = iui_rem(0.50f),
-                                            .w = iui_pct(100.0f),
-                                            .pad = compact ? iui_pad_xy_rem(0.85f, 0.75f)
-                                                           : iui_pad_xy_rem(1.10f, 0.90f) },
-                                .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_NONE,
-                                            .border_w = 0.0f, .radius_rem = 0.65f,
-                                            .elev = IUI_ELEV_1, .inner_rim = 0.08f },
-                            }) {
-                                IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.60f), .align_y = IUI_CENTER, .wrap = true, .w = iui_pct(100.0f) }) {
-                                    IUI_BOX(&(iui_box_t){
-                                        .layout = { .pad = iui_pad_xy_rem(0.42f, 0.16f), .no_shrink = true },
-                                        .style  = { .bg_tok = IUI_TOK_SURFACE_TINTED, .radius_rem = 0.32f },
-                                    }) {
-                                        IUI_TEXT(st->num, &(iui_text_t){
-                                            .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_ACCENT_FG,
-                                            .monospace = true, .non_selectable = true,
-                                        });
-                                    }
-                                    IUI_TEXT(st->title, &(iui_text_t){
+                            if (si > 0u) {
+                                IUI_BOX(&(iui_box_t){
+                                    .layout = { .w = iui_pct(100.0f), .h = iui_px(1.0f), .no_shrink = true },
+                                    .style  = { .bg_tok = IUI_TOK_BORDER_SUBTLE, .opacity = 0.42f },
+                                }) {}
+                            }
+                            IUI_COL(&(iui_col_t){ .gap = iui_rem(0.48f), .w = iui_pct(100.0f) }) {
+                                IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.55f), .align_y = IUI_CENTER,
+                                                      .wrap = true, .w = iui_pct(100.0f) }) {
+                                    IUI_TEXT(st->num, &(iui_text_t){
+                                        .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_ACCENT_FG,
+                                        .monospace = true, .no_shrink = true, .non_selectable = true,
+                                    });
+                                    iui_node_t sh3 = IUI_TEXT(st->title, &(iui_text_t){
                                         .role = IUI_TYPE_H3, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true,
                                     });
+                                    iui_a11y_set_role(ctx, sh3, IUI_A11Y_ROLE_HEADING);
+                                    iui_a11y_set_heading_level(ctx, sh3, 3u);
                                 }
-                                IUI_TEXT(st->body, &(iui_text_t){
-                                    .role = IUI_TYPE_BODY, .fg_tok = IUI_TOK_FG_SECONDARY,
-                                    .wrap = true, .selectable = true,
-                                });
-                                if (st->snippet && st->snippet[0]) {
-                                    IUI_BOX(&(iui_box_t){
-                                        .layout = { .pad = iui_pad_xy_rem(0.75f, 0.45f), .w = iui_pct(100.0f),
-                                                    .scroll_x = true, .clip_overflow = true },
-                                        .style  = { .bg_tok = IUI_TOK_SURFACE_ELEVATED, .border_tok = IUI_TOK_NONE,
-                                                    .border_w = 0.0f, .radius_rem = 0.40f },
-                                    }) {
-                                        IUI_TEXT(st->snippet, &(iui_text_t){
-                                            .role = IUI_TYPE_CODE, .fg_tok = IUI_TOK_ACCENT_FG,
-                                            .wrap = false, .selectable = true,
-                                        });
-                                    }
+                                docs_mount_prose(ctx, st->body, IUI_TYPE_BODY, IUI_TOK_FG_SECONDARY);
+                                if (st->shell_cmd && st->shell_cmd[0]) {
+                                    char sa11y[64];
+                                    snprintf(sa11y, sizeof(sa11y), "Copy step %s command", st->num);
+                                    IUI_SHELL_CMD(&(iui_shell_cmd_t){
+                                        .cmd             = st->shell_cmd,
+                                        .a11y_label      = sa11y,
+                                        .show_copy_toast = true,
+                                    });
+                                }
+                                if (st->code && st->code[0]) {
+                                    site_build_code_card(ctx, app, "snippet.c", st->code);
                                 }
                             }
                         }
                     }
 
+                    /* Hairline divider before full example */
+                    IUI_BOX(&(iui_box_t){
+                        .layout = { .w = iui_pct(100.0f), .h = iui_px(1.0f), .no_shrink = true },
+                        .style  = { .bg_tok = IUI_TOK_BORDER_SUBTLE, .opacity = 0.45f },
+                    }) {}
+
                     /* 4. Complete Copyable Pure-C11 Example */
-                    IUI_COL(&(iui_col_t){ .gap = iui_rem(0.55f), .w = iui_pct(100.0f) }) {
+                    IUI_COL(&(iui_col_t){ .gap = iui_rem(0.60f), .w = iui_pct(100.0f) }) {
                         iui_node_t ch2 = IUI_TEXT(pg->heading_b, &(iui_text_t){
                             .role = IUI_TYPE_H2, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true,
                         });
                         iui_a11y_set_role(ctx, ch2, IUI_A11Y_ROLE_HEADING);
                         iui_a11y_set_heading_level(ctx, ch2, 2u);
-                        IUI_TEXT(pg->body_b, &(iui_text_t){
-                            .role = IUI_TYPE_BODY, .fg_tok = IUI_TOK_FG_SECONDARY,
-                            .wrap = true, .selectable = true,
-                        });
+                        docs_mount_prose(ctx, pg->body_b, IUI_TYPE_BODY, IUI_TOK_FG_SECONDARY);
                         site_build_code_card(ctx, app, pg->code_title, pg->code_snippet);
                     }
 
-                    /* 5. Warm-Amber "Watch Out For" Gotcha Callout Strip (zero 4-sided wireframe) */
+                    /* 5. Warm-Amber "Watch Out For" Gotcha Callout Strip */
                     if (guide->gotcha_title && guide->gotcha_body) {
                         IUI_BOX(&(iui_box_t){
                             .layout = { .dir = IUI_DIR_ROW, .align_y = IUI_STRETCH,
@@ -1098,10 +1964,7 @@ static void docs_mount_page_content(iui_ctx_t *ctx, iui_node_t parent, void *ud)
                                 IUI_TEXT(guide->gotcha_title, &(iui_text_t){
                                     .role = IUI_TYPE_H3, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true,
                                 });
-                                IUI_TEXT(guide->gotcha_body, &(iui_text_t){
-                                    .role = IUI_TYPE_BODY, .fg_tok = IUI_TOK_FG_SECONDARY,
-                                    .wrap = true, .selectable = true,
-                                });
+                                docs_mount_prose(ctx, guide->gotcha_body, IUI_TYPE_BODY, IUI_TOK_FG_SECONDARY);
                             }
                         }
                     }
@@ -1110,7 +1973,8 @@ static void docs_mount_page_content(iui_ctx_t *ctx, iui_node_t parent, void *ud)
                     docs_mount_embedded_demo(ctx, app, idx);
 
                     /* 7. Prev / Next Chapter Course Footer */
-                    IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.75f), .align_x = IUI_SPACE_BETWEEN, .wrap = true, .w = iui_pct(100.0f) }) {
+                    IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.75f), .align_x = IUI_SPACE_BETWEEN,
+                                          .wrap = true, .w = iui_pct(100.0f) }) {
                         if (idx > 0u) {
                             const site_doc_guide_t *prev_g = site_get_doc_guide(idx - 1u);
                             IUI_BUTTON(&(iui_btn_t){
@@ -1257,7 +2121,7 @@ static void docs_mount_sidebar(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                     .layout = { .dir = IUI_DIR_ROW, .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER,
                                 .w = iui_pct(100.0f), .no_shrink = true },
                 }) {
-                    IUI_TEXT("HANDBOOK (13)", &(iui_text_t){
+                    IUI_TEXT("HANDBOOK & API", &(iui_text_t){
                         .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY, .monospace = true,
                     });
                     iui_node_t cbtn = IUI_ICON_BUTTON(&(iui_icon_btn_t){
@@ -1292,7 +2156,10 @@ static void docs_mount_sidebar(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                             if (!prev_sec || strcmp(prev_sec, pg->section) != 0) {
                                 prev_sec = pg->section;
                                 IUI_BOX(&(iui_box_t){ .layout = { .pad = iui_pad_trbl_rem(0.55f, 0.2f, 0.14f, 0.35f) } }) {
-                                    IUI_TEXT(pg->section, &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY, .monospace = true, .overflow = IUI_TEXT_ELLIPSIS });
+                                    IUI_TEXT(pg->section, &(iui_text_t){
+                                        .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY,
+                                        .monospace = true, .overflow = IUI_TEXT_ELLIPSIS,
+                                    });
                                 }
                             }
                             bool sel = ((int32_t)i == active);
@@ -1394,6 +2261,40 @@ static void docs_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
     site_app_t *app = (site_app_t *)ud;
     bool compact = (iui_node_breakpoint(ctx, parent) <= IUI_BP_MD);
     iui_sig_set_bool(ctx, app->docs_sidebar_sig, !compact);
+
+    /* Scope-owned Quick-Doc & API Reference runtime shared via Scoped Context */
+    docs_rt_t *drt = (docs_rt_t *)iui_scope_calloc(ctx, 1u, sizeof(docs_rt_t));
+    if (drt) {
+        drt->app            = app;
+        drt->ctx            = ctx;
+        drt->qd_sym_idx     = iui_tsig_i32(ctx, -1);
+        drt->api_search_doc = iui_doc_create(ctx, "");
+        drt->api_query_sig  = iui_tsig_str(ctx, "");
+        drt->api_cat_sig    = iui_tsig_i32(ctx, 0);
+        drt->api_filter_rev = iui_tsig_i32(ctx, 0);
+        iui_on_cleanup(ctx, docs_rt_cleanup, drt);
+        iui_provide(ctx, docs_rt_ctx_key(), drt);
+
+        /* Mount floating Quick-Doc portal layer on window root (auto-cleaned on leave!) */
+        iui_node_t wroot = iui_win_root(ctx, app->win);
+        if (iui_node_is_alive(ctx, wroot)) {
+            iui_node_t portal = iui_node_create(ctx, IUI_NODE_BOX);
+            iui_node_append(ctx, wroot, portal);
+            iui_layout_in_t pli = iui_layout_in_default();
+            pli.pos     = IUI_POS_ABSOLUTE;
+            pli.inset_x = iui_px(0.0f);
+            pli.inset_y = iui_px(0.0f);
+            pli.width   = iui_pct(100.0f);
+            pli.height  = iui_pct(100.0f);
+            iui_node_set_layout(ctx, portal, &pli);
+            iui_node_set_z_index(ctx, portal, 580);
+            iui_node_set_pointer_events(ctx, portal, IUI_PE_NONE);
+            drt->qd_portal_host = portal;
+            (void)iui_reactive_slot(ctx, portal, drt->qd_sym_idx.sig, docs_mount_quickdoc_slot, drt);
+            iui_node_on(ctx, wroot, IUI_EV_KEY_DOWN,     true, docs_qd_on_wroot_key,  drt);
+            iui_node_on(ctx, wroot, IUI_EV_POINTER_DOWN, true, docs_qd_on_wroot_down, drt);
+        }
+    }
 
     iui_node_t outer = IUI_NODE_NULL;
     iui_node_t sb_host = IUI_NODE_NULL;

@@ -894,10 +894,10 @@ static void test_m4_all_21_routes_fuzz(void) {
         fuzz_verify_current_route(sock, k_ex_labels[ei]);
     }
 
-    /* 16..28. All 13 Docs Handbook chapters */
+    /* 16..29. All 13 Docs Handbook chapters + Central C11 API Reference */
     r = ctl_va(sock, "click-label", "Docs", NULL, NULL, NULL);
     CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "21-Route: nav Docs"); proc_res_free(&r);
-    static const char *const k_doc_titles[13] = {
+    static const char *const k_doc_titles[14] = {
         "Quick Start & Your First App",
         "Mental Model: Mount Once, Never Diff",
         "Nodes, Handles & Scopes",
@@ -909,12 +909,13 @@ static void test_m4_all_21_routes_fuzz(void) {
         "Components, Events & Overlays",
         "Routing, History & Navigation",
         "Accessibility & Mechanical Auditing",
-        "Native Linux & WebAssembly Deployment",
-        "The igni CLI, Workbench & AI Agent Workflow",
+        "Native Linux & WebAssembly",
+        "The igni CLI, Workbench & Agent Workflow",
+        "C11 API Reference",
     };
-    for (int di = 0; di < 13; di++) {
-        if (di == 8) {
-            /* Scroll the Docs sidebar down so Chapters 09..13 are cleanly visible */
+    for (int di = 0; di < 14; di++) {
+        if (di == 8 || di == 13) {
+            /* Scroll the Docs sidebar down so Chapters 09..13 & Reference are cleanly visible */
             r = ctl_va(sock, "scroll", "140", "400", "0", "600"); proc_res_free(&r);
         }
         if (di > 0) {
@@ -986,14 +987,15 @@ static void test_m4_verify_and_lint(void) {
         "--view", "doc_wcag:--route #/docs/wcag",
         "--view", "doc_back:--route #/docs/backends",
         "--view", "doc_cli:--route #/docs/igni-cli",
+        "--view", "doc_api:--route #/docs/api",
         "--viewports", "310x620,450x540,720x900,1040x700,1280x760,1440x900",
         "--fonts", "12,16,20",
         "--themes", "dark,light",
         NULL
     };
     proc_res_t vr = run_exec_capture(v_argv);
-    CHECK(vr.rc == 0 && vr.out && strstr(vr.out, "1008/1008"),
-          "ignite-ui-verify 1008/1008 ruthless overflow+WCAG matrix PASS across all 28 routes on bin/ignite-ui-site");
+    CHECK(vr.rc == 0 && vr.out && strstr(vr.out, "1044/1044"),
+          "ignite-ui-verify 1044/1044 ruthless overflow+WCAG matrix PASS across all 29 routes on bin/ignite-ui-site");
     if (vr.rc != 0 && vr.out) fprintf(stderr, "%s\n", vr.out);
     proc_res_free(&vr);
 
@@ -2147,6 +2149,82 @@ static void test_topology_interactive_dnd_and_inspectors(void) {
     }
 }
 
+static void test_docs_quickdoc_and_api_reference(void) {
+    /* 1. Inline backtick API symbol click -> Frosted Quick-Doc popover -> Related symbol switch -> Jump to #/docs/api */
+    {
+        char *argv[] = {
+            "./bin/igni", "ctl", "run",
+            "--bin", "./bin/ignite-ui-site",
+            "--size", "1280x860",
+            "--route", "#/docs/quick-start",
+            "--cmd",
+            "assert-visible \"Quick Start & Your First App\"; "
+            "assert-audit; "
+            /* Click the inline clickable API symbol iui_scope_alloc() inside Step 02 prose */
+            "click 730 580; "
+            "assert-visible \"Quick API Documentation\"; "
+            "assert-visible \"void *iui_scope_alloc(iui_ctx_t *ctx, size_t size)\"; "
+            "assert-visible \"PARAMETERS\"; "
+            "assert-visible \"RELATED\"; "
+            "assert-audit; "
+            /* Switch live to related symbol inside Quick-Doc popover */
+            "click-label \"Inspect related symbol iui_scope_create\"; "
+            "assert-visible \"iui_scope_create\"; "
+            "assert-audit; "
+            /* Jump straight to #/docs/api pre-filtered to that symbol */
+            "click-label \"Open symbol in API Reference\"; "
+            "assert-visible \"C11 API Reference\"; "
+            "assert-visible \"Showing 1 of 188 symbols\"; "
+            "assert-audit; "
+            /* Clear filter -> verify full 188-symbol catalog */
+            "click-label \"Clear API search filter\"; "
+            "assert-visible \"Showing 188 of 188 symbols\"; "
+            "assert-audit; "
+            /* Filter by category chip */
+            "click-label --exact \"Signals\"; "
+            "assert-visible \"iui_scope_alloc\"; "
+            "assert-audit; "
+            /* Filter by live search input + open Quick Doc from API card + Esc dismiss */
+            "click-label \"Search C11 API reference\"; "
+            "type \"IUI_SHOW\"; "
+            "assert-visible \"IUI_SHOW\"; "
+            "click-label \"Open quick docs for IUI_SHOW\"; "
+            "assert-visible \"Quick API Documentation\"; "
+            "assert-audit; "
+            "key Escape; "
+            "assert-audit",
+            NULL
+        };
+        proc_res_t r = run_exec_capture(argv);
+        CHECK(r.rc == 0 && r.out && strstr(r.out, "\"failures\":0"),
+              "docs_quickdoc_api: inline backtick click -> Quick-Doc popover -> related switch -> #/docs/api search/filter/Esc PASS (0 audit issues)");
+        if (r.rc != 0 && r.out) fprintf(stderr, "docs_quickdoc_api out=%s\n", r.out);
+        proc_res_free(&r);
+    }
+
+    /* 2. Rewritten Chapter 12 (Native Linux & WebAssembly) renders cleanly in both Dark & Light with 0 audit issues */
+    {
+        char *argv[] = {
+            "./bin/igni", "ctl", "run",
+            "--bin", "./bin/ignite-ui-site",
+            "--size", "1280x860",
+            "--route", "#/docs/backends",
+            "--cmd",
+            "assert-visible \"Native Linux & WebAssembly\"; "
+            "assert-visible \"iui_backend_vtable_t\"; "
+            "assert-audit; "
+            "theme light; "
+            "assert-audit",
+            NULL
+        };
+        proc_res_t r = run_exec_capture(argv);
+        CHECK(r.rc == 0 && r.out && strstr(r.out, "\"failures\":0"),
+              "docs_backends: rewritten Chapter 12 Native Linux & WebAssembly passes Dark & Light with 0 audit issues");
+        if (r.rc != 0 && r.out) fprintf(stderr, "docs_backends out=%s\n", r.out);
+        proc_res_free(&r);
+    }
+}
+
 int main(void) {
     test_smooth_scroll_and_latching();
     test_theme_presets_wcag();
@@ -2163,6 +2241,7 @@ int main(void) {
     test_round4_ux_regressions();
     test_workbench_portal_containment_and_topology_stress();
     test_topology_interactive_dnd_and_inspectors();
+    test_docs_quickdoc_and_api_reference();
     printf("test_m4_site: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;
 }

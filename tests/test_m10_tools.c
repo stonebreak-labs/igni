@@ -381,6 +381,57 @@ static void test_doc_cli(void) {
               "igni doc search slider --json finds slider components");
         proc_free(&r);
     }
+    {
+        char *argv[] = { "./bin/gen_api_docs", "--check", NULL };
+        proc_res_t r = run_exec(argv);
+        CHECK(r.rc == 0 && r.out && strstr(r.out, "up to date") != NULL,
+              "gen_api_docs --check confirms site_api_data.h matches core headers (0 drift)");
+        if (r.rc != 0 && r.out) fprintf(stderr, "gen_api_docs --check out:\n%s\n", r.out);
+        proc_free(&r);
+    }
+    {
+        char *argv[] = { "./bin/igni", "doc", "api", "--json", NULL };
+        proc_res_t r = run_exec(argv);
+        CHECK(r.rc == 0 && r.out && is_valid_json(r.out) &&
+              strstr(r.out, "\"symbols\":[") != NULL &&
+              strstr(r.out, "\"iui_scope_alloc\"") != NULL &&
+              strstr(r.out, "\"IUI_SHOW\"") != NULL &&
+              strstr(r.out, "\"iui_ctx_t\"") != NULL,
+              "igni doc api --json emits valid auto-generated C11 API catalog");
+        proc_free(&r);
+    }
+    {
+        char *argv[] = { "./bin/igni", "doc", "show", "iui_scope_alloc", "--json", NULL };
+        proc_res_t r = run_exec(argv);
+        CHECK(r.rc == 0 && r.out && is_valid_json(r.out) &&
+              strstr(r.out, "\"kind\":\"api\"") != NULL &&
+              strstr(r.out, "\"name\":\"iui_scope_alloc\"") != NULL &&
+              strstr(r.out, "void *iui_scope_alloc(iui_ctx_t *ctx, size_t size)") != NULL &&
+              strstr(r.out, "<igniteui/core/iui_signal.h>") != NULL &&
+              strstr(r.out, "\"params\":[") != NULL &&
+              strstr(r.out, "\"related\":[") != NULL,
+              "igni doc show iui_scope_alloc --json prints exact C11 signature, header, params & related");
+        proc_free(&r);
+    }
+    {
+        char *argv[] = { "./bin/igni", "doc", "show", "IUI_SHOW", "--json", NULL };
+        proc_res_t r = run_exec(argv);
+        CHECK(r.rc == 0 && r.out && is_valid_json(r.out) &&
+              strstr(r.out, "\"kind\":\"api\"") != NULL &&
+              strstr(r.out, "\"symbol_kind\":\"macro\"") != NULL &&
+              strstr(r.out, "\"name\":\"IUI_SHOW\"") != NULL,
+              "igni doc show IUI_SHOW --json resolves auto-generated C11 control-flow macro");
+        proc_free(&r);
+    }
+    {
+        char *argv[] = { "./bin/igni", "doc", "search", "iui_scope_alloc", "--json", NULL };
+        proc_res_t r = run_exec(argv);
+        CHECK(r.rc == 0 && r.out && is_valid_json(r.out) &&
+              strstr(r.out, "\"kind\":\"api\"") != NULL &&
+              strstr(r.out, "\"iui_scope_alloc\"") != NULL,
+              "igni doc search iui_scope_alloc --json matches API reference symbol");
+        proc_free(&r);
+    }
 }
 
 /* ==================== 3. igni doctor ==================== */

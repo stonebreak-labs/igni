@@ -7,7 +7,8 @@
  *
  * Usage:
  *   igni doc list [--json]
- *   igni doc show <topic|component|skill> [--json]
+ *   igni doc api [--category <cat>] [--json]
+ *   igni doc show <topic|symbol|component|skill> [--json]
  *   igni doc search <query> [--json]
  *   igni doc skills [--json]
  */
@@ -93,7 +94,16 @@ typedef struct {
 } site_studio_file_t;
 
 #include "../examples/flagship_site/site_docs_data.h"
+#include "../examples/flagship_site/site_api_data.h"
 #include "../examples/flagship_site/site_components_data.h"
+
+static const char *api_kind_name(site_api_kind_t k) {
+    switch (k) {
+        case SITE_API_MACRO: return "macro";
+        case SITE_API_TYPE:  return "type";
+        default:             return "function";
+    }
+}
 
 /* ==================== JSON & Case-Insensitive Helpers ==================== */
 
@@ -349,7 +359,7 @@ static int cmd_list(bool json) {
             printf(",\"summary\":"); json_str(cat[i].summary);
             putchar('}');
         }
-        printf("],\"skills\":[");
+        printf("],\"api_symbol_count\":%u,\"skills\":[", (unsigned)SITE_API_SYM_COUNT);
         for (int i = 0; i < g_skill_count; i++) {
             if (i > 0) putchar(',');
             printf("{\"name\":"); json_str(g_skills[i].name);
@@ -372,11 +382,114 @@ static int cmd_list(bool json) {
         const site_comp_page_t *p = site_get_comp_page(i);
         printf("  %-18s  [%s] %s\n", p->slug, p->category, p->title);
     }
+    printf("\nC11 API Reference (%u auto-generated symbols — run `igni doc api`)\n", (unsigned)SITE_API_SYM_COUNT);
     printf("\nAgent Skills (%d):\n", g_skill_count);
     for (int i = 0; i < g_skill_count; i++) {
         printf("  %-22s  %s\n", g_skills[i].name, g_skills[i].path);
     }
-    printf("\nTip: run `igni doc show <slug|component|skill>` or `igni doc search <query>`.\n");
+    printf("\nTip: run `igni doc show <slug|symbol|component|skill>`, `igni doc api`, or `igni doc search <query>`.\n");
+    return 0;
+}
+
+static void print_api_sym(const site_api_sym_t *s, bool json) {
+    if (json) {
+        printf("{\"ok\":true,\"kind\":\"api\",\"symbol_kind\":"); json_str(api_kind_name(s->kind));
+        printf(",\"name\":"); json_str(s->name);
+        printf(",\"category\":"); json_str(s->category);
+        printf(",\"header\":"); json_str(s->header);
+        printf(",\"chapter\":"); json_str(s->chapter_slug);
+        printf(",\"signature\":"); json_str(s->signature);
+        printf(",\"summary\":"); json_str(s->summary);
+        printf(",\"params\":[");
+        for (uint8_t i = 0u; i < s->param_count; i++) {
+            if (i > 0u) putchar(',');
+            printf("{\"name\":"); json_str(s->params[i].name);
+            printf(",\"type\":"); json_str(s->params[i].type);
+            printf(",\"description\":"); json_str(s->params[i].desc);
+            putchar('}');
+        }
+        printf("],\"related\":[");
+        bool first_rel = true;
+        for (int r = 0; r < 3; r++) {
+            int16_t ri = s->related[r];
+            if (ri >= 0 && (uint32_t)ri < SITE_API_SYM_COUNT) {
+                if (!first_rel) putchar(',');
+                json_str(k_site_api_syms[ri].name);
+                first_rel = false;
+            }
+        }
+        printf("]}\n");
+        return;
+    }
+
+    printf("# %s [%s | %s]\n", s->name, api_kind_name(s->kind), s->category);
+    printf("Header:  %s\n", s->header);
+    printf("Guide:   #/docs/%s\n\n", s->chapter_slug);
+    printf("```c\n%s\n```\n\n%s\n", s->signature, s->summary);
+    if (s->param_count > 0u) {
+        printf("\n## Parameters\n");
+        for (uint8_t i = 0u; i < s->param_count; i++) {
+            printf("  %-18s %-24s %s\n",
+                   s->params[i].name, s->params[i].type, s->params[i].desc);
+        }
+    }
+    bool any_rel = false;
+    for (int r = 0; r < 3; r++) {
+        if (s->related[r] >= 0 && (uint32_t)s->related[r] < SITE_API_SYM_COUNT) { any_rel = true; break; }
+    }
+    if (any_rel) {
+        printf("\nRelated:");
+        for (int r = 0; r < 3; r++) {
+            int16_t ri = s->related[r];
+            if (ri >= 0 && (uint32_t)ri < SITE_API_SYM_COUNT) {
+                printf(" %s", k_site_api_syms[ri].name);
+            }
+        }
+        putchar('\n');
+    }
+}
+
+static int cmd_api(const char *cat_filter, bool json) {
+    uint32_t matched = 0u;
+    if (json) {
+        printf("{\"ok\":true,\"version\":\"0.1.0\",\"total\":%u,\"symbols\":[",
+               (unsigned)SITE_API_SYM_COUNT);
+        for (uint32_t i = 0u; i < SITE_API_SYM_COUNT; i++) {
+            const site_api_sym_t *s = &k_site_api_syms[i];
+            if (cat_filter && cat_filter[0] && !str_icontains(s->category, cat_filter)) continue;
+            if (matched > 0u) putchar(',');
+            printf("{\"name\":"); json_str(s->name);
+            printf(",\"kind\":"); json_str(api_kind_name(s->kind));
+            printf(",\"category\":"); json_str(s->category);
+            printf(",\"header\":"); json_str(s->header);
+            printf(",\"chapter\":"); json_str(s->chapter_slug);
+            printf(",\"signature\":"); json_str(s->signature);
+            printf(",\"summary\":"); json_str(s->summary);
+            putchar('}');
+            matched++;
+        }
+        printf("],\"count\":%u}\n", (unsigned)matched);
+        return 0;
+    }
+
+    printf("Ignite UI v0.1.0 C11 API Reference (%u symbols, auto-generated from core headers)\n",
+           (unsigned)SITE_API_SYM_COUNT);
+    const char *prev_cat = NULL;
+    for (uint32_t i = 0u; i < SITE_API_SYM_COUNT; i++) {
+        const site_api_sym_t *s = &k_site_api_syms[i];
+        if (cat_filter && cat_filter[0] && !str_icontains(s->category, cat_filter)) continue;
+        if (!prev_cat || strcmp(prev_cat, s->category) != 0) {
+            prev_cat = s->category;
+            printf("\n[%s]\n", s->category);
+        }
+        printf("  %-28s %-8s %s\n", s->name, api_kind_name(s->kind), s->header);
+        matched++;
+    }
+    if (matched == 0u) {
+        printf("\nNo symbols matched category '%s'.\n", cat_filter ? cat_filter : "");
+    } else {
+        printf("\nTip: run `igni doc show <symbol>` (e.g. `igni doc show iui_scope_alloc`).\n");
+    }
     return 0;
 }
 
@@ -477,6 +590,22 @@ static int cmd_show(const char *topic, bool json) {
         }
     }
 
+    /* 1b. Exact C11 API symbol match (strip optional trailing "()") */
+    {
+        char sym_q[128];
+        snprintf(sym_q, sizeof(sym_q), "%s", topic);
+        size_t slen = strlen(sym_q);
+        if (slen >= 2u && sym_q[slen - 2u] == '(' && sym_q[slen - 1u] == ')') {
+            sym_q[slen - 2u] = '\0';
+        }
+        for (uint32_t i = 0u; i < SITE_API_SYM_COUNT; i++) {
+            if (str_ieq(k_site_api_syms[i].name, sym_q)) {
+                print_api_sym(&k_site_api_syms[i], json);
+                return 0;
+            }
+        }
+    }
+
     /* 2. Exact component page slug */
     for (uint32_t i = 0u; i < SITE_COMP_COUNT; i++) {
         const site_comp_page_t *p = site_get_comp_page(i);
@@ -514,7 +643,13 @@ static int cmd_show(const char *topic, bool json) {
         }
     }
 
-    /* 5. Substring fallback across components & docs */
+    /* 5. Substring fallback across API symbols & components */
+    for (uint32_t i = 0u; i < SITE_API_SYM_COUNT; i++) {
+        if (str_icontains(k_site_api_syms[i].name, topic)) {
+            print_api_sym(&k_site_api_syms[i], json);
+            return 0;
+        }
+    }
     for (uint32_t i = 0u; i < cat_n; i++) {
         if (str_icontains(cat[i].name, topic)) {
             print_comp_page(site_get_comp_page(cat[i].page_idx), &cat[i], json);
@@ -579,6 +714,27 @@ static int cmd_search(const char *query, bool json) {
         }
     }
 
+    for (uint32_t i = 0u; i < SITE_API_SYM_COUNT; i++) {
+        const site_api_sym_t *s = &k_site_api_syms[i];
+        if (str_icontains(s->name, query) || str_icontains(s->category, query) ||
+            str_icontains(s->header, query) || str_icontains(s->signature, query) ||
+            str_icontains(s->summary, query)) {
+            if (json) {
+                if (hits > 0) putchar(',');
+                printf("{\"kind\":\"api\",\"symbol_kind\":"); json_str(api_kind_name(s->kind));
+                printf(",\"id\":"); json_str(s->name);
+                printf(",\"header\":"); json_str(s->header);
+                printf(",\"chapter\":"); json_str(s->chapter_slug);
+                printf(",\"signature\":"); json_str(s->signature);
+                printf(",\"summary\":"); json_str(s->summary);
+                putchar('}');
+            } else {
+                printf("[api]       %-24s  (%s) %s\n", s->name, s->header, s->summary);
+            }
+            hits++;
+        }
+    }
+
     for (int i = 0; i < g_skill_count; i++) {
         if (str_icontains(g_skills[i].name, query) ||
             str_icontains(g_skills[i].description, query) ||
@@ -610,13 +766,17 @@ int igni_cmd_doc(int argc, char **argv) {
     const char *pos[4] = { NULL, NULL, NULL, NULL };
     int npos = 0;
 
+    const char *cat_filter = NULL;
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--json") == 0) {
             json = true;
+        } else if (strcmp(argv[i], "--category") == 0 && i + 1 < argc) {
+            cat_filter = argv[++i];
         } else if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0) {
             printf("Usage:\n"
                    "  igni doc list [--json]\n"
-                   "  igni doc show <topic|component|skill> [--json]\n"
+                   "  igni doc api [--category <cat>] [--json]\n"
+                   "  igni doc show <topic|symbol|component|skill> [--json]\n"
                    "  igni doc search <query> [--json]\n"
                    "  igni doc skills [--json]\n");
             return 0;
@@ -630,6 +790,8 @@ int igni_cmd_doc(int argc, char **argv) {
     int rc = 0;
     if (npos == 0 || strcmp(pos[0], "list") == 0) {
         rc = cmd_list(json);
+    } else if (strcmp(pos[0], "api") == 0) {
+        rc = cmd_api(cat_filter ? cat_filter : (npos >= 2 ? pos[1] : NULL), json);
     } else if (strcmp(pos[0], "skills") == 0) {
         rc = cmd_skills(json);
     } else if (strcmp(pos[0], "show") == 0) {
