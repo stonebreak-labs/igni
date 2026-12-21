@@ -24,14 +24,19 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install freestanding wasm32 toolchain (clang + lld)
+      - name: Install freestanding wasm32, musl & benchmark toolchain
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends clang lld
+          sudo apt-get install -y --no-install-recommends clang lld gcc musl-tools glslc brotli gzip
 
-      - name: Build freestanding ignite_site.wasm & sync shaders
+      - name: Run live CI benchmarks & inject site_benchmarks_data.h
         run: |
-          make WASM_LD=wasm-ld wasm-site
+          make -j$(nproc) WASM_LD=wasm-ld update-benchmarks-ci
+          ./bin/gen_benchmarks --check-loc
+
+      - name: Rebuild freestanding ignite_site.wasm with live CI benchmarks & sync shaders
+        run: |
+          make -j$(nproc) WASM_LD=wasm-ld wasm-site
           test -s site/ignite_site.wasm
           test -f site/.nojekyll
           test -s site/index.html

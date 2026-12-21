@@ -1500,7 +1500,7 @@ static void test_wcag22_mechanical_and_explorer(void) {
     }
 }
 
-/* ==================== 12. Workbench Inline Visual Review Comments (Figma-Style Pins + ctl) ==================== */
+/* ==================== 14. Workbench Inline Visual Review Comments (Figma-Style Pins + ctl) ==================== */
 
 static void test_m12_workbench_inline_comments(void) {
     const char *cfile = "/tmp/test_wb_comments.json";
@@ -1642,6 +1642,29 @@ static void test_m12_workbench_inline_comments(void) {
     unlink(cfile);
 }
 
+/* ==================== 15. Programmatic Benchmark Generator (`gen_benchmarks`) ==================== */
+
+static void test_gen_benchmarks(void) {
+    char *chk_av[] = { "./bin/gen_benchmarks", "--check-loc", NULL };
+    proc_res_t cr = run_exec(chk_av);
+    CHECK(cr.rc == 0 && cr.out && strstr(cr.out, "PASS") != NULL,
+          "gen_benchmarks --check-loc passes (site_benchmarks_data.h LOC within 5% of live tree)");
+    if (cr.rc != 0 && cr.out) fprintf(stderr, "gen_benchmarks --check-loc failed:\n%s\n", cr.out);
+    proc_free(&cr);
+
+    char *ln_av[] = {
+        "./bin/igni", "lint", "--json",
+        "examples/flagship_site/site_benchmarks_data.h",
+        "examples/flagship_site/site_view_benchmarks.h",
+        NULL
+    };
+    proc_res_t lr = run_exec(ln_av);
+    CHECK(lr.rc == 0 && lr.out && is_valid_json(lr.out) && strstr(lr.out, "\"ok\":true") != NULL,
+          "site_benchmarks_data.h & site_view_benchmarks.h pass igni lint --json (0 findings)");
+    if (lr.rc != 0 && lr.out) fprintf(stderr, "benchmarks lint failed:\n%s\n", lr.out);
+    proc_free(&lr);
+}
+
 int main(void) {
     printf("=== Ignite UI v0.1.0 M10 Unified `igni` CLI Toolchain & SDK Packaging Suite ===\n");
     test_igni_unified_dispatch();
@@ -1660,6 +1683,7 @@ int main(void) {
     test_m12_workbench_dir_watch_and_pinned_state();
     test_m12_workbench_inline_comments();
     test_wcag22_mechanical_and_explorer();
+    test_gen_benchmarks();
 
     printf("=== M10 Result: %d passed, %d failed ===\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;

@@ -101,7 +101,8 @@ WASM_CORE_CFLAGS := --target=wasm32 -std=c11 -Oz -ffunction-sections -fdata-sect
 WASM_OPT_LDFLAGS := --no-entry --allow-undefined --gc-sections --strip-all \
                     --compress-relocations --merge-data-segments -O2 --lto-O2
 
-.PHONY: all core core-musl core-wasm tools musl-tools tools-musl bench-tools examples release flagship-mod \
+.PHONY: all core core-musl core-wasm tools musl-tools tools-musl bench-tools \
+        update-benchmarks update-benchmarks-ci examples release flagship-mod \
         wasm wasm-hello wasm-m2 wasm-m3 wasm-site studio-sdk \
         test-m1 bench-m1 check-m1 check-fast check-explore \
         check-explore-hello check-explore-notes check-explore-sysmon check-explore-site \
@@ -518,6 +519,7 @@ SITE_SRCS := \
 	examples/flagship_site/site_view_components.h \
 	examples/flagship_site/site_view_examples.h \
 	examples/flagship_site/site_view_docs.h \
+	examples/flagship_site/site_benchmarks_data.h \
 	examples/flagship_site/site_view_benchmarks.h \
 	examples/flagship_site/site_view_studio.h \
 	examples/flagship_site/site_scene.h \
@@ -607,6 +609,20 @@ $(REL_SYSMON_BIN): examples/sysmon/main.c $(REL_CORE_OBJ) $(REL_NAT_OBJS) | $(RE
 
 release: $(REL_HELLO_BIN) $(REL_SITE_BIN) $(REL_NOTES_BIN) $(REL_SYSMON_BIN)
 	@ls -lh $(REL_HELLO_BIN) $(REL_SITE_BIN) $(REL_NOTES_BIN) $(REL_SYSMON_BIN)
+
+# ── Programmatic Benchmark & Telemetry Generator (`make update-benchmarks`) ──
+GEN_BENCH_BIN := $(BIN_DIR)/gen_benchmarks
+
+$(GEN_BENCH_BIN): tools/gen_benchmarks.c | $(BIN_DIR)
+	$(CC) $(STRICT_C11) -O2 $< -o $@ -lm
+
+update-benchmarks: $(GEN_BENCH_BIN) $(BENCH_M1_BIN) $(IGNI_BIN) $(MUSL_IGNI_BIN) \
+                   core-wasm wasm-hello wasm-site release $(HELLO_APP_BIN) $(SITE_APP_BIN)
+	./$(GEN_BENCH_BIN) --local
+
+update-benchmarks-ci: $(GEN_BENCH_BIN) $(BENCH_M1_BIN) $(MUSL_IGNI_BIN) \
+                      core-wasm wasm-hello wasm-site
+	./$(GEN_BENCH_BIN) --ci
 
 $(TEST_M4_BIN): tests/test_m4_site.c $(CORE_LIB) $(CORE_HEADERS) | $(BIN_DIR)
 	$(CC) $(STRICT_C11) $(OPT) -Iinclude -Iinclude/igniteui/core $(PNG_CFLAGS) $< $(CORE_LIB) -o $@ $(PNG_LIBS) -lm
@@ -767,7 +783,7 @@ TEST_M10_BIN := $(BIN_DIR)/test_m10_tools
 $(TEST_M10_BIN): tests/test_m10_tools.c $(CORE_LIB) $(CORE_HEADERS) | $(BIN_DIR)
 	$(CC) $(STRICT_C11) $(OPT) -Iinclude -Iinclude/igniteui/core $< $(CORE_LIB) -o $@ -lm
 
-test-m10: tools examples $(FULL_LIB) $(PC_FILE) $(TEST_M10_BIN)
+test-m10: tools examples $(FULL_LIB) $(PC_FILE) $(GEN_BENCH_BIN) $(TEST_M10_BIN)
 	./$(TEST_M10_BIN)
 
 # ── M12: Blazing-Fast (<10s incremental) Parallel Developer Feedback Loop ────

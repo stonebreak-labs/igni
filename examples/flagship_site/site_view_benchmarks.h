@@ -2,6 +2,7 @@
 #define IGNITE_FLAGSHIP_SITE_VIEW_BENCHMARKS_H
 
 #include "site_state.h"
+#include "site_benchmarks_data.h"
 
 /* ==================== Section 4: Live Benchmarks (#/benchmarks) ==================== */
 
@@ -163,11 +164,13 @@ static void bench_on_vlist_scroll(iui_ev_t *ev, void *ud) {
     iui_sig_set_str(ev->ctx, app->studio_vlist_info, info);
 }
 
-static void bench_mount_footnote(iui_ctx_t *ctx, const char *text, bool on_card) {
+static void bench_mount_footnote(iui_ctx_t *ctx, const char *text, bool on_card, bool compact) {
     iui_ctx_t *_iui_ctx = ctx;
     IUI_BOX(&(iui_box_t){
-        .layout = { .dir = IUI_DIR_ROW, .align_y = IUI_STRETCH, .gap = iui_rem(0.55f),
-                    .pad = iui_pad_xy_rem(0.75f, 0.55f), .w = iui_pct(100.0f) },
+        .layout = { .dir = IUI_DIR_ROW, .align_y = IUI_STRETCH,
+                    .gap = iui_rem(compact ? 0.35f : 0.55f),
+                    .pad = compact ? iui_pad_xy_rem(0.45f, 0.45f) : iui_pad_xy_rem(0.75f, 0.55f),
+                    .w = iui_pct(100.0f) },
         .style  = { .bg_tok = on_card ? IUI_TOK_SURFACE_BASE : IUI_TOK_SURFACE_CARD,
                     .border_tok = IUI_TOK_NONE, .border_w = 0.0f, .radius_rem = 0.35f },
     }) {
@@ -293,16 +296,28 @@ static void bench_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                         static const char *const k_fp_lbls[7] = {
                             "Ignite UI Hello App — Browser (WebAssembly)",
                             "Ignite UI Hello App — Native Linux (Wayland + Vulkan)",
-                            "Ignite UI Full Site (38 widgets + docs + shaders) — Browser (WASM)",
-                            "Ignite UI Full Site (38 widgets + docs + shaders) — Native Linux",
+                            "Ignite UI Full Site (" IUI_BENCH_COMPONENT_COUNT_STR " widgets + docs + shaders) — Browser (WASM)",
+                            "Ignite UI Full Site (" IUI_BENCH_COMPONENT_COUNT_STR " widgets + docs + shaders) — Native Linux",
                             "GPUI — Native Desktop App (Rust release)",
                             "Qt 6 — Desktop Runtime + QML Libraries",
                             "Electron — Chromium App Bundle",
                         };
                         static const char *const k_fp_vals[7] = {
-                            "177 KB (75 KB gz)", "304 KB", "777 KB (300 KB gz)", "920 KB", "15-25+ MB", "25+ MB", "150+ MB",
+                            IUI_BENCH_HELLO_WASM_FULL_STR,
+                            IUI_BENCH_HELLO_LINUX_STR,
+                            IUI_BENCH_SITE_WASM_FULL_STR,
+                            IUI_BENCH_SITE_LINUX_STR,
+                            "15-25+ MB", "25+ MB", "150+ MB",
                         };
-                        static const float k_fp_pcts[7] = { 11.0f, 16.0f, 23.0f, 27.0f, 62.0f, 74.0f, 100.0f };
+                        static const float k_fp_pcts[7] = {
+                            IUI_BENCH_BAR_HELLO_WASM_PCT,
+                            IUI_BENCH_BAR_HELLO_LINUX_PCT,
+                            IUI_BENCH_BAR_SITE_WASM_PCT,
+                            IUI_BENCH_BAR_SITE_LINUX_PCT,
+                            IUI_BENCH_BAR_GPUI_PCT,
+                            IUI_BENCH_BAR_QT6_PCT,
+                            IUI_BENCH_BAR_ELECTRON_PCT,
+                        };
                         static const iui_color_tok_t k_fp_val_toks[7] = {
                             IUI_TOK_ACCENT_FG,  IUI_TOK_WARNING_FG,
                             IUI_TOK_ACCENT_FG,  IUI_TOK_WARNING_FG,
@@ -336,11 +351,7 @@ static void bench_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                                 }
                             }
                         }
-                        bench_mount_footnote(ctx,
-                            "Why is Browser WebAssembly smaller than Native Linux? The browser supplies the window, WebGPU/WebGL2, and system fonts; "
-                            "the Native Linux binary ships complete Wayland protocols, Vulkan GPU renderer, compiled SPIR-V shaders, and FreeType/HarfBuzz font shaping "
-                            "inside that single file. (Headless Ignite UI core engine alone: 69 KB raw / 24 KB Brotli WASM.)",
-                            true);
+                        bench_mount_footnote(ctx, IUI_BENCH_FOOTNOTE_FOOTPRINT, true, compact);
                     }
 
                     /* 4. Plain-English Core Benchmark Suite Table (Directly on Canvas — Zero Double-Card Nesting) */
@@ -366,16 +377,16 @@ static void bench_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                                     { "What This Proves", 2.00f, false },
                                 };
                                 static const char *const k_mr[10 * 3] = {
-                                    "100,000-Node Scene Mount",    "16.6 ms",      "Builds 100,000 UI nodes in 25.6 MB RAM",
-                                    "100,000-Node Initial Layout", "5.4 ms",       "Solves full Flexbox and CSS Grid geometry from scratch",
-                                    "Single-Branch Layout Update", "0.03 ms",      "Only recalculates the 3 changed nodes out of 100,000",
-                                    "Paint-Only Signal Update",    "57 ns",        "Changing a color, opacity, or slider skips layout completely",
-                                    "100,000-Row Virtual Scroll",  "3.95 us/fr",   "Scrolls 100,000 rows while mounting only ~25 visible rows",
-                                    "Render Plan Compile (Home)",  "8.1 us",       "Cached vectors and culling keep CPU frame prep under 0.01 ms",
-                                    "Hello App (WASM / Linux)",    "177 KB (75 KB gz) / 304 KB", "Complete runnable app with zero runtime VM or bundler",
-                                    "Full Site (WASM / Linux)",    "777 KB (300 KB gz) / 920 KB", "All 38 widgets, docs wiki, shaders, benchmarks, and Studio in one file",
-                                    "Idle Discrete GPU Memory",    "0 MiB",        "Zero discrete GPU memory used while idle on hybrid laptops",
-                                    "Dark <-> Light Roundtrip",    "0.0000%",      "Dark -> Light -> Dark restores every pixel identically",
+                                    "100,000-Node Scene Mount",    IUI_BENCH_MOUNT_MS_STR,   "Builds 100,000 UI nodes in " IUI_BENCH_MOUNT_RAM_STR " RAM (" IUI_BENCH_MOUNT_BYTES_NODE_STR "/node)",
+                                    "100,000-Node Initial Layout", IUI_BENCH_LAYOUT_MS_STR,  "Solves full Flexbox and CSS Grid geometry from scratch",
+                                    "Single-Branch Layout Update", IUI_BENCH_SUBTREE_MS_STR, "Only recalculates the " IUI_BENCH_SUBTREE_VISITS_STR " changed nodes out of 100,000",
+                                    "Paint-Only Signal Update",    IUI_BENCH_PAINT_NS_STR,   "Changing a color, opacity, or slider skips layout completely (0 layout passes)",
+                                    "100,000-Row Virtual Scroll",  IUI_BENCH_VSCROLL_US_STR, "Scrolls 100,000 rows while mounting only ~" IUI_BENCH_VSCROLL_MOUNTED_STR " visible rows",
+                                    "Render Plan Compile (Home)",  "8.1 us",                 "Cached vectors and culling keep CPU frame prep under 0.01 ms",
+                                    "Hello App (WASM / Linux)",    IUI_BENCH_HELLO_PAIR_STR, "Complete runnable app with zero runtime VM or bundler",
+                                    "Full Site (WASM / Linux)",    IUI_BENCH_SITE_PAIR_STR,  "All " IUI_BENCH_COMPONENT_COUNT_STR " widgets, docs wiki, shaders, benchmarks, and Studio in one file",
+                                    "Idle Discrete GPU Memory",    "0 MiB",                  "Zero discrete GPU memory used while idle on hybrid laptops",
+                                    "Dark <-> Light Roundtrip",    "0.0000%",                "Dark -> Light -> Dark restores every pixel identically",
                                 };
                                 IUI_TABLE(&(iui_table_t){
                                     .cols = k_mc, .col_count = 3u, .cells = k_mr, .row_count = 10u,
@@ -383,6 +394,7 @@ static void bench_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                                 });
                             }
                         }
+                        bench_mount_footnote(ctx, IUI_BENCH_FOOTNOTE_CORE, false, compact);
                     }
 
                     /* 5. Toolchain & CI Speed (Measured igni CLI vs. Typical Stacks — Borderless Tonal Table on Canvas) */
@@ -397,7 +409,7 @@ static void bench_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                             iui_a11y_set_role(ctx, th2, IUI_A11Y_ROLE_HEADING);
                             iui_a11y_set_heading_level(ctx, th2, 2u);
                             IUI_TEXT(
-                                "One 278 KB static C11 binary (igni) replaces hundreds of megabytes of Node, Python, Playwright, Storybook, and axe-core pipelines — "
+                                "One " IUI_BENCH_IGNI_MUSL_STR " static C11 binary (igni) replaces hundreds of megabytes of Node, Python, Playwright, Storybook, and axe-core pipelines — "
                                 "running design-system lint, offline API lookups, 864-case responsive matrices, and stateful accessibility exploration straight on native metal.",
                                 &(iui_text_t){ .role = IUI_TYPE_BODY, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true });
                         }
@@ -414,27 +426,27 @@ static void bench_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                                 };
                                 static const char *const k_tr[6 * 4] = {
                                     "Cold Toolchain Build / Install",
-                                    "~0.7 s cold build (278 KB, 0 deps)",
+                                    IUI_BENCH_IGNI_BUILD_CELL_STR,
                                     "npm install + Playwright browsers: 30-90 s (400+ MB)",
                                     "~50-100x faster, ~1,500x smaller",
 
                                     "Design-System & Isolation Lint",
-                                    "13 ms (62 files) / 7.4 ms (41 files)",
+                                    IUI_BENCH_LINT_CELL_STR,
                                     "ESLint + TypeScript check: 2-12 s",
                                     "~150-900x faster",
 
                                     "Offline API Docs & Schema Query",
-                                    "1.3-2.0 ms (igni doc / schema)",
+                                    IUI_BENCH_DOC_SCHEMA_CELL_STR,
                                     "Browser docs or MCP server startup: 1-5 s",
                                     "~500-2,500x faster, 100% offline",
 
                                     "Responsive + WCAG Layout Matrix",
-                                    "0.28 s (20 cases) / 1.1 s (864 cases)",
+                                    IUI_BENCH_VERIFY_CELL_STR,
                                     "Headless browser visual & a11y matrix: 30-180 s",
                                     "~30-160x faster, warm worker pool",
 
                                     "14-Route Stateful Audit + Diff",
-                                    "6.3 s (explore + 0.0000% diff + anti-flicker)",
+                                    IUI_BENCH_AUDIT_CELL_STR,
                                     "Playwright + axe-core E2E suite: 45-180 s",
                                     "~7-28x faster, zero test scripts",
 
@@ -449,11 +461,7 @@ static void bench_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                                 });
                             }
                         }
-                        bench_mount_footnote(ctx,
-                            "Methodology: igni timings are measured directly on Linux via make bench-tools, cold make -j musl-tools (655-838 ms), "
-                            "and the 864-case igni verify suite (0 failures). Typical Stack ranges reflect documented ecosystem norms for "
-                            "Playwright + Chromium, ESLint/TypeScript, Vite/Webpack, Storybook, and axe-core rather than a single machine run.",
-                            false);
+                        bench_mount_footnote(ctx, IUI_BENCH_FOOTNOTE_TOOLCHAIN, false, compact);
                     }
 
                     /* 6. Inside the Codebase (Measured Line Counts — Borderless Tonal Table on Canvas) */
@@ -462,14 +470,14 @@ static void bench_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                             IUI_TEXT("INSIDE THE CODEBASE", &(iui_text_t){
                                 .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_ACCENT_FG, .wrap = true,
                             });
-                            iui_node_t ch2 = IUI_TEXT("Replacing 40 Years of Tech Debt in 40k Lines of Code", &(iui_text_t){
+                            iui_node_t ch2 = IUI_TEXT("Replacing 40 Years of Tech Debt in " IUI_BENCH_LOC_FRAMEWORK_ROUNDK " Lines of Code", &(iui_text_t){
                                 .role = IUI_TYPE_H2, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true,
                             });
                             iui_a11y_set_role(ctx, ch2, IUI_A11Y_ROLE_HEADING);
                             iui_a11y_set_heading_level(ctx, ch2, 2u);
                             IUI_TEXT(
                                 "The complete framework — retained core, native Wayland + Vulkan backend, freestanding WebAssembly host, "
-                                "and all three GPU shader targets — measures 41,776 lines via wc -l with zero external core dependencies, "
+                                "and all three GPU shader targets — measures " IUI_BENCH_LOC_FRAMEWORK_STR " lines with zero external core dependencies, "
                                 "small enough for one engineer to read and audit in an afternoon.",
                                 &(iui_text_t){ .role = IUI_TYPE_BODY, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true });
                         }
@@ -488,37 +496,37 @@ static void bench_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                                     "Public C11 Headers",
                                     "Core scene, signal, layout, text, component, and backend ABI headers (include/igniteui/)",
                                     "0 (ISO C11)",
-                                    "3,911",
+                                    IUI_BENCH_LOC_HEADERS_STR,
 
                                     "Pure ISO C11 Core",
-                                    "Retained scene graph, signals, Flexbox/Grid, events, text editor, 38 components, 2D vectors, WCAG auditor",
+                                    "Retained scene graph, signals, Flexbox/Grid, events, text editor, " IUI_BENCH_COMPONENT_COUNT_STR " components, 2D vectors, WCAG auditor",
                                     "0 (ISO C11)",
-                                    "25,271",
+                                    IUI_BENCH_LOC_CORE_STR,
 
                                     "Native Linux Backend",
                                     "Direct Wayland multi-window & popup client, Vulkan 4x MSAA renderer, FreeType/HarfBuzz text atlas",
                                     "System libs",
-                                    "6,135",
+                                    IUI_BENCH_LOC_NATIVE_STR,
 
                                     "Browser WASM Backend",
                                     "Freestanding wasm32 glue, minimal libc, WebGPU/WebGL2 browser host, and WAI-ARIA bridge",
                                     "0",
-                                    "4,633",
+                                    IUI_BENCH_LOC_WASM_STR,
 
                                     "GPU Shaders (3 Targets)",
                                     "Analytical SDF shadows, Kawase blur, 2D vectors, and custom canvases in GLSL 450, WGSL, and GLSL ES 3.00",
                                     "0",
-                                    "1,826",
+                                    IUI_BENCH_LOC_SHADERS_STR,
 
                                     "Framework Total",
                                     "Complete engine, both native & browser backends, and all three GPU shader targets",
                                     "0 in core",
-                                    "41,776",
+                                    IUI_BENCH_LOC_FRAMEWORK_STR,
 
                                     "igni CLI Toolchain (tools/)",
-                                    "Single unified pure-C11 binary (10 subcommands): init, lint, verify, audit, ctl, workbench, doc, schema, doctor, learn",
-                                    "0 (278 KB static musl)",
-                                    "9,760",
+                                    "Single unified pure-C11 binary (" IUI_BENCH_TOOL_COUNT_STR " subcommands): init, lint, verify, audit, ctl, workbench, doc, schema, doctor, learn",
+                                    "0 (" IUI_BENCH_IGNI_MUSL_STR " static musl)",
+                                    IUI_BENCH_LOC_TOOLS_STR,
                                 };
                                 IUI_TABLE(&(iui_table_t){
                                     .cols = k_cc, .col_count = 4u, .cells = k_cr, .row_count = 7u,
@@ -526,9 +534,7 @@ static void bench_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                                 });
                             }
                         }
-                        bench_mount_footnote(ctx,
-                            "Framework + complete unified igni CLI toolchain combined: ~51.5k lines of source (excludes example apps and test suites).",
-                            false);
+                        bench_mount_footnote(ctx, IUI_BENCH_FOOTNOTE_CODEBASE, false, compact);
                     }
                 }
             }
