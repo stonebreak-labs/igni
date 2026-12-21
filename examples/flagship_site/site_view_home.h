@@ -463,6 +463,24 @@ static void home_on_link_leave(iui_ev_t *ev, void *ud) {
     iui_node_set_style(ev->ctx, ev->current_target, &st);
 }
 
+static void home_on_pill_enter(iui_ev_t *ev, void *ud) {
+    (void)ud;
+    if (!ev || !ev->ctx || !iui_node_is_alive(ev->ctx, ev->current_target)) return;
+    iui_style_t st = *iui_node_get_style(ev->ctx, ev->current_target);
+    st.bg_kind = IUI_BG_SOLID;
+    st.bg_tok  = IUI_TOK_SURFACE_TINTED;
+    iui_node_set_style(ev->ctx, ev->current_target, &st);
+}
+
+static void home_on_pill_leave(iui_ev_t *ev, void *ud) {
+    (void)ud;
+    if (!ev || !ev->ctx || !iui_node_is_alive(ev->ctx, ev->current_target)) return;
+    iui_style_t st = *iui_node_get_style(ev->ctx, ev->current_target);
+    st.bg_kind = IUI_BG_SOLID;
+    st.bg_tok  = IUI_TOK_SURFACE_ELEVATED;
+    iui_node_set_style(ev->ctx, ev->current_target, &st);
+}
+
 static void home_on_go_examples(iui_ev_t *ev, void *ud)  { (void)ev; site_navigate_example((site_app_t *)ud, 0); }
 static void home_on_go_studio(iui_ev_t *ev, void *ud)    { (void)ev; site_navigate((site_app_t *)ud, SITE_ROUTE_STUDIO, -1); }
 static void home_on_go_manifesto(iui_ev_t *ev, void *ud) { (void)ev; site_navigate((site_app_t *)ud, SITE_ROUTE_MANIFESTO, -1); }
@@ -769,8 +787,8 @@ static void home_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                 IUI_BOX(&(iui_box_t){
                     .layout = { .dir = IUI_DIR_COL, .align_x = IUI_CENTER,
                                 .w = iui_pct(100.0f), .max_w = iui_rem(66.0f),
-                                .pad = compact ? iui_pad_xy_rem(1.10f, 1.50f)
-                                               : iui_pad_trbl_rem(2.30f, 3.00f, 2.85f, 3.00f),
+                                .pad = compact ? iui_pad_xy_rem(1.10f, 1.45f)
+                                               : iui_pad_trbl_rem(2.30f, 3.00f, 1.85f, 3.00f),
                                 .gap = iui_rem(compact ? 0.95f : 1.25f) },
                     .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_NONE,
                                 .border_w = 0.0f, .radius_rem = 1.0f, .elev = IUI_ELEV_2,
@@ -923,37 +941,55 @@ static void home_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                         iui_node_on(ctx, why_link, IUI_EV_POINTER_LEAVE, false, home_on_link_leave,   NULL);
                     }
 
-                    /* Subtle Dogfood Proof Line + Interactive Built-In C11 Inspector Trigger */
-                    IUI_ROW(&(iui_row_t){
-                        .gap = iui_rem(0.45f), .wrap = true, .align_x = IUI_CENTER, .align_y = IUI_CENTER,
-                        .w = iui_pct(100.0f),
+                    /* Separated Dogfood Proof Footer + Interactive Built-In C11 Inspector Pill */
+                    IUI_BOX(&(iui_box_t){
+                        .layout = { .dir = IUI_DIR_COL, .align_x = IUI_CENTER,
+                                    .w = iui_pct(100.0f), .max_w = iui_rem(44.0f),
+                                    .pad = iui_pad_trbl_rem(0.45f, 0.0f, 0.0f, 0.0f),
+                                    .gap = iui_rem(0.85f) },
                     }) {
+                        IUI_BOX(&(iui_box_t){
+                            .layout = { .w = iui_pct(100.0f), .h = iui_px(1.0f) },
+                            .style  = { .bg_tok = IUI_TOK_BORDER_SUBTLE, .opacity = 0.70f },
+                        }) {}
+
+                        IUI_ROW(&(iui_row_t){
+                            .gap = iui_rem(0.65f), .wrap = true, .align_x = IUI_CENTER, .align_y = IUI_CENTER,
+                            .w = iui_pct(100.0f),
+                        }) {
 #ifdef __wasm__
-                        IUI_TEXT("This entire site is pure C11 on WebAssembly (0 HTML UI nodes) \xC2\xB7", &(iui_text_t){
-                            .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY, .wrap = true, .align = IUI_TEXT_CENTER,
-                        });
-#else
-                        IUI_TEXT("This entire site is pure C11 on Wayland + Vulkan (0 browser) \xC2\xB7", &(iui_text_t){
-                            .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY, .wrap = true, .align = IUI_TEXT_CENTER,
-                        });
-#endif
-                        iui_node_t insp_link = iui_build_box(ctx, &(iui_box_t){
-                            .layout = { .dir = IUI_DIR_ROW, .align_x = IUI_CENTER, .align_y = IUI_CENTER,
-                                        .pad = iui_pad_xy_rem(0.45f, 0.22f),
-                                        .min_h = iui_rem(1.85f), .cursor = IUI_CURSOR_POINTER },
-                            .style  = { .radius_rem = 0.35f },
-                            .role   = IUI_A11Y_ROLE_BUTTON,
-                            .a11y_label = "Inspect this page with built-in C11 Element Inspector",
-                        });
-                        IUI_INTO(insp_link) {
-                            IUI_TEXT("Inspect this page live \xE2\x86\x92", &(iui_text_t){
-                                .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_ACCENT_FG, .non_selectable = true,
+                            IUI_TEXT("This entire site is pure C11 on WebAssembly (0 HTML UI nodes)", &(iui_text_t){
+                                .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY, .wrap = true, .align = IUI_TEXT_CENTER,
                             });
+#else
+                            IUI_TEXT("This entire site is pure C11 on Wayland + Vulkan (0 browser)", &(iui_text_t){
+                                .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY, .wrap = true, .align = IUI_TEXT_CENTER,
+                            });
+#endif
+                            iui_node_t insp_pill = iui_build_box(ctx, &(iui_box_t){
+                                .layout = { .dir = IUI_DIR_ROW, .align_x = IUI_CENTER, .align_y = IUI_CENTER,
+                                            .gap = iui_rem(0.38f),
+                                            .pad = iui_pad_xy_rem(0.75f, 0.28f),
+                                            .min_h = iui_rem(2.05f), .cursor = IUI_CURSOR_POINTER, .no_shrink = true },
+                                .style  = { .bg_tok = IUI_TOK_SURFACE_ELEVATED, .border_tok = IUI_TOK_NONE,
+                                            .border_w = 0.0f, .radius_rem = 9.0f,
+                                            .inner_rim = 0.14f, .tactile_sheen = true },
+                                .role   = IUI_A11Y_ROLE_BUTTON,
+                                .a11y_label = "Inspect this page with built-in C11 Element Inspector",
+                            });
+                            IUI_INTO(insp_pill) {
+                                IUI_ICON(IUI_ICON_LAYERS, &(iui_icon_spec_t){
+                                    .size_rem = 0.82f, .fg_tok = IUI_TOK_ACCENT_FG,
+                                });
+                                IUI_TEXT("Inspect live", &(iui_text_t){
+                                    .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_PRIMARY, .non_selectable = true,
+                                });
+                            }
+                            iui_a11y_set_states(ctx, insp_pill, IUI_A11Y_STATE_FOCUSABLE, true);
+                            iui_node_on(ctx, insp_pill, IUI_EV_CLICK,         false, home_on_inspect_live, app);
+                            iui_node_on(ctx, insp_pill, IUI_EV_POINTER_ENTER, false, home_on_pill_enter,   NULL);
+                            iui_node_on(ctx, insp_pill, IUI_EV_POINTER_LEAVE, false, home_on_pill_leave,   NULL);
                         }
-                        iui_a11y_set_states(ctx, insp_link, IUI_A11Y_STATE_FOCUSABLE, true);
-                        iui_node_on(ctx, insp_link, IUI_EV_CLICK,         false, home_on_inspect_live, app);
-                        iui_node_on(ctx, insp_link, IUI_EV_POINTER_ENTER, false, home_on_link_enter,   NULL);
-                        iui_node_on(ctx, insp_link, IUI_EV_POINTER_LEAVE, false, home_on_link_leave,   NULL);
                     }
                 }
                 if (hero_rt) {

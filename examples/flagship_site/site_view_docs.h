@@ -180,11 +180,13 @@ static iui_node_t docs_mount_prose(iui_ctx_t *ctx, const char *text,
                     sp.monospace = true;
                     if (sym_idx >= 0) {
                         sp.fg_tok    = IUI_TOK_ACCENT_FG;
+                        sp.bg_tok    = IUI_TOK_SURFACE_TINTED;
                         sp.underline = true;
                         sp.link_id   = (uint32_t)(sym_idx + 1);
                         has_api_link = true;
                     } else {
                         sp.fg_tok    = IUI_TOK_FG_PRIMARY;
+                        sp.bg_tok    = IUI_TOK_SURFACE_ELEVATED;
                         sp.underline = false;
                         sp.link_id   = 0u;
                     }

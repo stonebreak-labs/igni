@@ -148,9 +148,9 @@ int main(int argc, char **argv) {
 Additional repo build targets:
 
 ```bash
-make -j release       # Stripped native Linux binaries (328 KB Hello, 932 KB Site)
+make -j release       # Stripped native Linux binaries (340 KB Hello, 1.2 MB Site)
 make -j wasm          # Freestanding clang --target=wasm32 -nostdlib (no Emscripten, no npm)
-make -j musl-tools    # Static zero-dependency CLI -> bin/musl/igni (278 KB)
+make -j musl-tools    # Static zero-dependency CLI -> bin/musl/igni (382 KB)
 ```
 
 <a id="ai-agents"></a>
@@ -162,7 +162,7 @@ Start by reading the 4 bundled engineering skills in `skills/`:
 - **[ignite-ui-testing](skills/ignite-ui-testing/SKILL.md)** — `igni` CLI workflow, `ctl` driver, Workbench review pins
 - **[ignite-ui-backends](skills/ignite-ui-backends/SKILL.md)** — `iui_backend_vtable_t`, GPU capability tiering, porting
 
-All developer, doc, and verification commands ship inside one `278 KB` static C11 binary (`igni`) with machine-readable `--json` output — no Node, Playwright, or Python required.
+All developer, doc, and verification commands ship inside one `382 KB` static C11 binary (`igni`) with machine-readable `--json` output — no Node, Playwright, or Python required.
 
 ### 3-Step App Workflow
 
@@ -204,22 +204,22 @@ igni ctl --sock /tmp/ignite-workbench.sock comments --open
 <a id="benchmarks"></a>
 ## 📊 Performance & Footprint
 
-Measured on **AMD Ryzen 9 8940HX**, `gcc 16.2.1 -O2`, Linux `x86_64` via `make update-benchmarks` (`9c599f5`).
+Measured on **AMD Ryzen 9 8940HX**, `gcc 16.2.1 -O2`, Linux `x86_64` via `make update-benchmarks` (`9854389`).
 
 | Metric | Measured | Notes |
 | :--- | :---: | :--- |
-| **100,000-Node SoA Mount** | `16.7 ms` | `25.6 MB` live RAM (`268.5 B/node`) |
-| **Paint-Only Signal Update (100k tree)** | `64 ns` | `0` layout passes (`IUI_DIRTY_PAINT` only) |
-| **Dirty-Subtree Layout (100k tree)** | `0.05 ms` | `3` nodes visited via intrinsic measure cache |
-| **100,000-Row Virtualized Scroll** | `4.45 µs/frame` | `O(visible)`, `27` row scopes mounted |
-| **Headless Core WASM** | `72 KB` (`28 KB` Br) | Freestanding `wasm32`, `-nostdlib` |
-| **Hello App (WASM)** | `192 KB` (`76 KB` Br) | `105 KB` Br total incl. `ignite_host.js` + shaders |
-| **Hello App (Native Linux)** | `328 KB` | Stripped Wayland + Vulkan + embedded SPIR-V |
-| **Static `igni` CLI (`musl`)** | `278 KB` | All 10 dev, audit & test tools (`0` `.so` deps) |
+| **100,000-Node SoA Mount** | `10.6 ms` | `25.6 MB` live RAM (`268.5 B/node`) |
+| **Paint-Only Signal Update (100k tree)** | `40 ns` | `0` layout passes (`IUI_DIRTY_PAINT` only) |
+| **Dirty-Subtree Layout (100k tree)** | `0.03 ms` | `3` nodes visited via intrinsic measure cache |
+| **100,000-Row Virtualized Scroll** | `3.21 µs/frame` | `O(visible)`, `27` row scopes mounted |
+| **Headless Core WASM** | `74 KB` (`29 KB` Br) | Freestanding `wasm32`, `-nostdlib` |
+| **Hello App (WASM)** | `199 KB` (`79 KB` Br) | `109 KB` Br total incl. `ignite_host.js` + shaders |
+| **Hello App (Native Linux)** | `340 KB` | Stripped Wayland + Vulkan + embedded SPIR-V |
+| **Static `igni` CLI (`musl`)** | `382 KB` | All 10 dev, audit & test tools (`0` `.so` deps) |
 
 Native Linux binaries dynamically link system Wayland, Vulkan, FreeType, HarfBuzz, Fontconfig, and xkbcommon; WebAssembly builds are freestanding (no Emscripten or libc runtime; browser shell + shaders add `29 KB` Brotli).
 
-See [examples/flagship_site/site_benchmarks_data.h](examples/flagship_site/site_benchmarks_data.h) or the live [`#/benchmarks` view](https://stonebreak-labs.github.io/ignite-ui/#/benchmarks) for full toolkit comparisons (GPUI, Qt 6, Electron) and exact codebase line counts (`~44.2k` framework + `13.6k` CLI lines).
+See [examples/flagship_site/site_benchmarks_data.h](examples/flagship_site/site_benchmarks_data.h) or the live [`#/benchmarks` view](https://stonebreak-labs.github.io/ignite-ui/#/benchmarks) for full toolkit comparisons (GPUI, Qt 6, Electron) and exact codebase line counts (`~46.9k` framework + `15.4k` CLI lines).
 
 <a id="architecture-docs"></a>
 ## 🏗️ Architecture & Docs

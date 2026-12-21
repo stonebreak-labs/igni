@@ -9,67 +9,67 @@
 /* ==================== 1. Provenance & Environment ==================== */
 #define IUI_BENCH_MODE                  "local"
 #define IUI_BENCH_ENV_LABEL             "Measured on Linux x86_64 via make update-benchmarks"
-#define IUI_BENCH_GIT_SHA               "9c599f5"
+#define IUI_BENCH_GIT_SHA               "9854389"
 #define IUI_BENCH_DATE_UTC              "2026-12-21"
-#define IUI_BENCH_STAMP_STR             "Measured on Linux x86_64 via make update-benchmarks (9c599f5, 2026-12-21)"
-#define IUI_BENCH_CI_STAMP_STR          "Measured on Linux x86_64 via make update-benchmarks (9c599f5, 2026-12-21)"
-#define IUI_BENCH_HW_STAMP_STR          "Measured on local Linux x86_64 Wayland+Vulkan (9c599f5, 2026-12-21)"
+#define IUI_BENCH_STAMP_STR             "Measured on Linux x86_64 via make update-benchmarks (9854389, 2026-12-21)"
+#define IUI_BENCH_CI_STAMP_STR          "Measured on Linux x86_64 via make update-benchmarks (9854389, 2026-12-21)"
+#define IUI_BENCH_HW_STAMP_STR          "Measured on local Linux x86_64 Wayland+Vulkan (9854389, 2026-12-21)"
 
 /* ==================== 2. Binary Footprints (Raw / gzip-9 / Brotli-9) ==================== */
-#define IUI_BENCH_CORE_WASM_RAW_BYTES   73601u
-#define IUI_BENCH_CORE_WASM_GZ_BYTES    30582u
-#define IUI_BENCH_CORE_WASM_BR_BYTES    28775u
-#define IUI_BENCH_CORE_WASM_RAW_STR     "72 KB"
-#define IUI_BENCH_CORE_WASM_GZ_STR      "30 KB"
-#define IUI_BENCH_CORE_WASM_BR_STR      "28 KB"
-#define IUI_BENCH_CORE_WASM_PAIR_STR    "72 KB raw / 28 KB Brotli"
-#define IUI_BENCH_CORE_WASM_PAREN_STR   "72 KB raw (28 KB Brotli)"
+#define IUI_BENCH_CORE_WASM_RAW_BYTES   75958u
+#define IUI_BENCH_CORE_WASM_GZ_BYTES    31852u
+#define IUI_BENCH_CORE_WASM_BR_BYTES    30095u
+#define IUI_BENCH_CORE_WASM_RAW_STR     "74 KB"
+#define IUI_BENCH_CORE_WASM_GZ_STR      "31 KB"
+#define IUI_BENCH_CORE_WASM_BR_STR      "29 KB"
+#define IUI_BENCH_CORE_WASM_PAIR_STR    "74 KB raw / 29 KB Brotli"
+#define IUI_BENCH_CORE_WASM_PAREN_STR   "74 KB raw (29 KB Brotli)"
 
-#define IUI_BENCH_HELLO_WASM_RAW_BYTES  196295u
-#define IUI_BENCH_HELLO_WASM_GZ_BYTES   83402u
-#define IUI_BENCH_HELLO_WASM_BR_BYTES   78189u
-#define IUI_BENCH_HELLO_WASM_RAW_STR    "192 KB"
-#define IUI_BENCH_HELLO_WASM_GZ_STR     "81 KB"
-#define IUI_BENCH_HELLO_WASM_BR_STR     "76 KB"
-#define IUI_BENCH_HELLO_WASM_FULL_STR   "192 KB (81 KB gz)"
-#define IUI_BENCH_HELLO_WASM_BR_FULL_STR "192 KB (76 KB br)"
+#define IUI_BENCH_HELLO_WASM_RAW_BYTES  203284u
+#define IUI_BENCH_HELLO_WASM_GZ_BYTES   86780u
+#define IUI_BENCH_HELLO_WASM_BR_BYTES   81226u
+#define IUI_BENCH_HELLO_WASM_RAW_STR    "199 KB"
+#define IUI_BENCH_HELLO_WASM_GZ_STR     "85 KB"
+#define IUI_BENCH_HELLO_WASM_BR_STR     "79 KB"
+#define IUI_BENCH_HELLO_WASM_FULL_STR   "199 KB (85 KB gz)"
+#define IUI_BENCH_HELLO_WASM_BR_FULL_STR "199 KB (79 KB br)"
 
-#define IUI_BENCH_SITE_WASM_RAW_BYTES   768428u
-#define IUI_BENCH_SITE_WASM_GZ_BYTES    300118u
-#define IUI_BENCH_SITE_WASM_BR_BYTES    270189u
-#define IUI_BENCH_SITE_WASM_RAW_STR     "750 KB"
-#define IUI_BENCH_SITE_WASM_GZ_STR      "293 KB"
-#define IUI_BENCH_SITE_WASM_BR_STR      "264 KB"
-#define IUI_BENCH_SITE_WASM_FULL_STR    "750 KB (293 KB gz)"
-#define IUI_BENCH_SITE_WASM_BR_FULL_STR "750 KB (264 KB br)"
+#define IUI_BENCH_SITE_WASM_RAW_BYTES   957671u
+#define IUI_BENCH_SITE_WASM_GZ_BYTES    366577u
+#define IUI_BENCH_SITE_WASM_BR_BYTES    327101u
+#define IUI_BENCH_SITE_WASM_RAW_STR     "935 KB"
+#define IUI_BENCH_SITE_WASM_GZ_STR      "358 KB"
+#define IUI_BENCH_SITE_WASM_BR_STR      "319 KB"
+#define IUI_BENCH_SITE_WASM_FULL_STR    "935 KB (358 KB gz)"
+#define IUI_BENCH_SITE_WASM_BR_FULL_STR "935 KB (319 KB br)"
 
-#define IUI_BENCH_HOST_JS_RAW_BYTES     97824u
-#define IUI_BENCH_HOST_JS_BR_BYTES      23058u
-#define IUI_BENCH_HOST_JS_RAW_STR       "96 KB"
+#define IUI_BENCH_HOST_JS_RAW_BYTES     101174u
+#define IUI_BENCH_HOST_JS_BR_BYTES      23672u
+#define IUI_BENCH_HOST_JS_RAW_STR       "99 KB"
 #define IUI_BENCH_HOST_JS_BR_STR        "23 KB"
-#define IUI_BENCH_WEBGPU_SHADERS_RAW_BYTES 23306u
-#define IUI_BENCH_WEBGPU_SHADERS_BR_BYTES  6398u
-#define IUI_BENCH_WEB_SHELL_RAW_BYTES   121130u
-#define IUI_BENCH_WEB_SHELL_GZ_BYTES    30944u
-#define IUI_BENCH_WEB_SHELL_BR_BYTES    29456u
-#define IUI_BENCH_WEB_SHELL_RAW_STR     "118 KB"
-#define IUI_BENCH_WEB_SHELL_GZ_STR      "30 KB"
+#define IUI_BENCH_WEBGPU_SHADERS_RAW_BYTES 23953u
+#define IUI_BENCH_WEBGPU_SHADERS_BR_BYTES  6532u
+#define IUI_BENCH_WEB_SHELL_RAW_BYTES   125127u
+#define IUI_BENCH_WEB_SHELL_GZ_BYTES    31728u
+#define IUI_BENCH_WEB_SHELL_BR_BYTES    30204u
+#define IUI_BENCH_WEB_SHELL_RAW_STR     "122 KB"
+#define IUI_BENCH_WEB_SHELL_GZ_STR      "31 KB"
 #define IUI_BENCH_WEB_SHELL_BR_STR      "29 KB"
-#define IUI_BENCH_HELLO_WEB_TOTAL_RAW_STR "310 KB"
-#define IUI_BENCH_HELLO_WEB_TOTAL_GZ_STR  "112 KB"
-#define IUI_BENCH_HELLO_WEB_TOTAL_BR_STR  "105 KB"
-#define IUI_BENCH_SITE_WEB_TOTAL_RAW_STR  "869 KB"
-#define IUI_BENCH_SITE_WEB_TOTAL_GZ_STR   "323 KB"
-#define IUI_BENCH_SITE_WEB_TOTAL_BR_STR   "293 KB"
+#define IUI_BENCH_HELLO_WEB_TOTAL_RAW_STR "321 KB"
+#define IUI_BENCH_HELLO_WEB_TOTAL_GZ_STR  "116 KB"
+#define IUI_BENCH_HELLO_WEB_TOTAL_BR_STR  "109 KB"
+#define IUI_BENCH_SITE_WEB_TOTAL_RAW_STR  "1057 KB"
+#define IUI_BENCH_SITE_WEB_TOTAL_GZ_STR   "389 KB"
+#define IUI_BENCH_SITE_WEB_TOTAL_BR_STR   "349 KB"
 
-#define IUI_BENCH_HELLO_LINUX_BYTES     336208u
-#define IUI_BENCH_HELLO_LINUX_STR       "328 KB"
-#define IUI_BENCH_SITE_LINUX_BYTES      954800u
-#define IUI_BENCH_SITE_LINUX_STR        "932 KB"
+#define IUI_BENCH_HELLO_LINUX_BYTES     348528u
+#define IUI_BENCH_HELLO_LINUX_STR       "340 KB"
+#define IUI_BENCH_SITE_LINUX_BYTES      1237456u
+#define IUI_BENCH_SITE_LINUX_STR        "1208 KB"
 #define IUI_BENCH_NATIVE_LIVE           1
 
-#define IUI_BENCH_IGNI_MUSL_BYTES       284608u
-#define IUI_BENCH_IGNI_MUSL_STR         "278 KB"
+#define IUI_BENCH_IGNI_MUSL_BYTES       391104u
+#define IUI_BENCH_IGNI_MUSL_STR         "382 KB"
 
 #define IUI_BENCH_CC_WASM_RAW_BYTES     273127u
 #define IUI_BENCH_CC_WASM_GZ_BYTES      95366u
@@ -77,77 +77,77 @@
 #define IUI_BENCH_CC_WASM_RAW_STR       "267 KB"
 #define IUI_BENCH_CC_WASM_GZ_STR        "93 KB"
 #define IUI_BENCH_CC_WASM_BR_STR        "88 KB"
-#define IUI_BENCH_STUDIO_SDK_RAW_BYTES  153900u
-#define IUI_BENCH_STUDIO_SDK_BR_BYTES   32866u
-#define IUI_BENCH_STUDIO_TOTAL_BR_BYTES 123049u
-#define IUI_BENCH_STUDIO_TOTAL_BR_STR   "120 KB"
+#define IUI_BENCH_STUDIO_SDK_RAW_BYTES  157246u
+#define IUI_BENCH_STUDIO_SDK_BR_BYTES   33730u
+#define IUI_BENCH_STUDIO_TOTAL_BR_BYTES 123913u
+#define IUI_BENCH_STUDIO_TOTAL_BR_STR   "121 KB"
 
 #define IUI_BENCH_HELLO_PAIR_STR        IUI_BENCH_HELLO_WASM_FULL_STR " / " IUI_BENCH_HELLO_LINUX_STR
 #define IUI_BENCH_SITE_PAIR_STR         IUI_BENCH_SITE_WASM_FULL_STR " / " IUI_BENCH_SITE_LINUX_STR
 
 /* Logarithmic footprint bar widths (64 KB floor -> 150 MB Electron reference = 100%) */
-#define IUI_BENCH_BAR_HELLO_WASM_PCT    14.1f
-#define IUI_BENCH_BAR_HELLO_LINUX_PCT   21.0f
-#define IUI_BENCH_BAR_SITE_WASM_PCT     31.6f
-#define IUI_BENCH_BAR_SITE_LINUX_PCT    34.4f
+#define IUI_BENCH_BAR_HELLO_WASM_PCT    14.5f
+#define IUI_BENCH_BAR_HELLO_LINUX_PCT   21.5f
+#define IUI_BENCH_BAR_SITE_WASM_PCT     34.5f
+#define IUI_BENCH_BAR_SITE_LINUX_PCT    37.8f
 #define IUI_BENCH_BAR_GPUI_PCT          74.1f
 #define IUI_BENCH_BAR_QT6_PCT           77.0f
 #define IUI_BENCH_BAR_ELECTRON_PCT      100.0f
 
 /* ==================== 3. Core Engine Benchmarks (bench_m1_core, median of 3) ==================== */
-#define IUI_BENCH_MOUNT_MS              16.69f
-#define IUI_BENCH_MOUNT_MS_STR          "16.7 ms"
+#define IUI_BENCH_MOUNT_MS              10.57f
+#define IUI_BENCH_MOUNT_MS_STR          "10.6 ms"
 #define IUI_BENCH_MOUNT_RAM_MB          25.63f
 #define IUI_BENCH_MOUNT_RAM_STR         "25.6 MB"
 #define IUI_BENCH_MOUNT_BYTES_NODE_STR  "268.5 B"
-#define IUI_BENCH_LAYOUT_MS             5.52f
-#define IUI_BENCH_LAYOUT_MS_STR         "5.5 ms"
-#define IUI_BENCH_SUBTREE_MS            0.05f
-#define IUI_BENCH_SUBTREE_MS_STR        "0.05 ms"
+#define IUI_BENCH_LAYOUT_MS             3.45f
+#define IUI_BENCH_LAYOUT_MS_STR         "3.5 ms"
+#define IUI_BENCH_SUBTREE_MS            0.03f
+#define IUI_BENCH_SUBTREE_MS_STR        "0.03 ms"
 #define IUI_BENCH_SUBTREE_VISITS        3u
 #define IUI_BENCH_SUBTREE_VISITS_STR    "3"
-#define IUI_BENCH_PAINT_NS              64.3f
-#define IUI_BENCH_PAINT_NS_STR          "64 ns"
+#define IUI_BENCH_PAINT_NS              40.0f
+#define IUI_BENCH_PAINT_NS_STR          "40 ns"
 #define IUI_BENCH_PAINT_LAYOUT_DELTA    0u
-#define IUI_BENCH_DIAMOND_NS            110.2f
-#define IUI_BENCH_DIAMOND_NS_STR        "110 ns"
-#define IUI_BENCH_TEARDOWN_MS           3.25f
-#define IUI_BENCH_TEARDOWN_MS_STR       "3.2 ms"
-#define IUI_BENCH_VSCROLL_US            4.45f
-#define IUI_BENCH_VSCROLL_US_STR        "4.45 us/fr"
+#define IUI_BENCH_DIAMOND_NS            75.4f
+#define IUI_BENCH_DIAMOND_NS_STR        "75 ns"
+#define IUI_BENCH_TEARDOWN_MS           1.75f
+#define IUI_BENCH_TEARDOWN_MS_STR       "1.8 ms"
+#define IUI_BENCH_VSCROLL_US            3.21f
+#define IUI_BENCH_VSCROLL_US_STR        "3.21 us/fr"
 #define IUI_BENCH_VSCROLL_MOUNTED_STR   "27"
 #define IUI_BENCH_MIXED_NODES           5002u
 #define IUI_BENCH_MIXED_NODES_STR       "5,002"
-#define IUI_BENCH_MIXED_LAYOUT_MS       0.70f
-#define IUI_BENCH_MIXED_LAYOUT_MS_STR   "0.70 ms"
+#define IUI_BENCH_MIXED_LAYOUT_MS       0.45f
+#define IUI_BENCH_MIXED_LAYOUT_MS_STR   "0.45 ms"
 #define IUI_BENCH_RENDER_PLAN_NODES     243u
 #define IUI_BENCH_RENDER_PLAN_NODES_STR "243"
-#define IUI_BENCH_RENDER_PLAN_US        9.41f
-#define IUI_BENCH_RENDER_PLAN_US_STR    "9.4 us"
+#define IUI_BENCH_RENDER_PLAN_US        6.08f
+#define IUI_BENCH_RENDER_PLAN_US_STR    "6.1 us"
 
 /* ==================== 4. Toolchain & CI Speeds (live igni timings) ==================== */
-#define IUI_BENCH_IGNI_BUILD_S          1.22f
-#define IUI_BENCH_IGNI_BUILD_S_STR      "1.22 s"
-#define IUI_BENCH_IGNI_BUILD_CELL_STR   "1.22 s cold build (278 KB, 0 deps)"
-#define IUI_BENCH_LINT_MS               14.1f
-#define IUI_BENCH_LINT_FILES            59u
-#define IUI_BENCH_LINT_MS_STR           "14 ms"
-#define IUI_BENCH_LINT_FILES_STR        "59"
-#define IUI_BENCH_LINT_CELL_STR         "14 ms (59 files)"
-#define IUI_BENCH_DOC_MS                2.4f
-#define IUI_BENCH_SCHEMA_MS             2.4f
-#define IUI_BENCH_DOC_MS_STR            "2.4 ms"
-#define IUI_BENCH_SCHEMA_MS_STR         "2.4 ms"
-#define IUI_BENCH_DOC_SCHEMA_CELL_STR   "2.4 ms (igni doc / schema)"
-#define IUI_BENCH_DOCTOR_MS             42.2f
-#define IUI_BENCH_DOCTOR_MS_STR         "42 ms"
-#define IUI_BENCH_VERIFY_FAST_MS        328.5f
+#define IUI_BENCH_IGNI_BUILD_S          0.79f
+#define IUI_BENCH_IGNI_BUILD_S_STR      "0.79 s"
+#define IUI_BENCH_IGNI_BUILD_CELL_STR   "0.79 s cold build (382 KB, 0 deps)"
+#define IUI_BENCH_LINT_MS               11.0f
+#define IUI_BENCH_LINT_FILES            60u
+#define IUI_BENCH_LINT_MS_STR           "11 ms"
+#define IUI_BENCH_LINT_FILES_STR        "60"
+#define IUI_BENCH_LINT_CELL_STR         "11 ms (60 files)"
+#define IUI_BENCH_DOC_MS                1.5f
+#define IUI_BENCH_SCHEMA_MS             1.5f
+#define IUI_BENCH_DOC_MS_STR            "1.5 ms"
+#define IUI_BENCH_SCHEMA_MS_STR         "1.5 ms"
+#define IUI_BENCH_DOC_SCHEMA_CELL_STR   "1.5 ms (igni doc / schema)"
+#define IUI_BENCH_DOCTOR_MS             31.8f
+#define IUI_BENCH_DOCTOR_MS_STR         "32 ms"
+#define IUI_BENCH_VERIFY_FAST_MS        181.6f
 #define IUI_BENCH_VERIFY_FAST_CASES     20u
-#define IUI_BENCH_VERIFY_FAST_S_STR     "0.33 s"
-#define IUI_BENCH_VERIFY_CELL_STR       "0.33 s (20 cases) / ~1.1 s (864 cases)"
-#define IUI_BENCH_AUDIT_EXPLORE_S       7.29f
-#define IUI_BENCH_AUDIT_EXPLORE_S_STR   "7.3 s"
-#define IUI_BENCH_AUDIT_CELL_STR        "7.3 s (17 routes + 0.0000% diff + anti-flicker)"
+#define IUI_BENCH_VERIFY_FAST_S_STR     "0.18 s"
+#define IUI_BENCH_VERIFY_CELL_STR       "0.18 s (20 cases) / ~1.1 s (864 cases)"
+#define IUI_BENCH_AUDIT_EXPLORE_S       5.72f
+#define IUI_BENCH_AUDIT_EXPLORE_S_STR   "5.7 s"
+#define IUI_BENCH_AUDIT_CELL_STR        "5.7 s (17 routes + 0.0000% diff + anti-flicker)"
 #define IUI_BENCH_GPU_TIMINGS_LIVE      1
 
 /* ==================== 5. Catalog & Framework Counts (igni schema) ==================== */
@@ -159,25 +159,25 @@
 #define IUI_BENCH_AUDIT_RULE_COUNT_STR  "15"
 
 /* ==================== 6. Exact Codebase Line Counts (Pure-C11 newline counter) ==================== */
-#define IUI_BENCH_LOC_HEADERS           3999u
-#define IUI_BENCH_LOC_HEADERS_STR       "3,999"
-#define IUI_BENCH_LOC_CORE              26245u
-#define IUI_BENCH_LOC_CORE_STR          "26,245"
-#define IUI_BENCH_LOC_NATIVE            6223u
-#define IUI_BENCH_LOC_NATIVE_STR        "6,223"
-#define IUI_BENCH_LOC_WASM              5747u
-#define IUI_BENCH_LOC_WASM_STR          "5,747"
-#define IUI_BENCH_LOC_SHADERS           2012u
-#define IUI_BENCH_LOC_SHADERS_STR       "2,012"
-#define IUI_BENCH_LOC_FRAMEWORK_TOTAL   44226u
-#define IUI_BENCH_LOC_FRAMEWORK_STR     "44,226"
-#define IUI_BENCH_LOC_FRAMEWORK_SHORT   "~44.2k"
-#define IUI_BENCH_LOC_FRAMEWORK_ROUNDK  "~44k"
-#define IUI_BENCH_LOC_TOOLS             13642u
-#define IUI_BENCH_LOC_TOOLS_STR         "13,642"
-#define IUI_BENCH_LOC_COMBINED_TOTAL    57868u
-#define IUI_BENCH_LOC_COMBINED_STR      "57,868"
-#define IUI_BENCH_LOC_COMBINED_SHORT    "~57.9k"
+#define IUI_BENCH_LOC_HEADERS           4054u
+#define IUI_BENCH_LOC_HEADERS_STR       "4,054"
+#define IUI_BENCH_LOC_CORE              28056u
+#define IUI_BENCH_LOC_CORE_STR          "28,056"
+#define IUI_BENCH_LOC_NATIVE            6624u
+#define IUI_BENCH_LOC_NATIVE_STR        "6,624"
+#define IUI_BENCH_LOC_WASM              6127u
+#define IUI_BENCH_LOC_WASM_STR          "6,127"
+#define IUI_BENCH_LOC_SHADERS           2053u
+#define IUI_BENCH_LOC_SHADERS_STR       "2,053"
+#define IUI_BENCH_LOC_FRAMEWORK_TOTAL   46914u
+#define IUI_BENCH_LOC_FRAMEWORK_STR     "46,914"
+#define IUI_BENCH_LOC_FRAMEWORK_SHORT   "~46.9k"
+#define IUI_BENCH_LOC_FRAMEWORK_ROUNDK  "~47k"
+#define IUI_BENCH_LOC_TOOLS             15396u
+#define IUI_BENCH_LOC_TOOLS_STR         "15,396"
+#define IUI_BENCH_LOC_COMBINED_TOTAL    62310u
+#define IUI_BENCH_LOC_COMBINED_STR      "62,310"
+#define IUI_BENCH_LOC_COMBINED_SHORT    "~62.3k"
 
 /* ==================== 7. Methodology & Provenance Footnotes ==================== */
 #define IUI_BENCH_FOOTNOTE_FOOTPRINT \

@@ -200,7 +200,7 @@ static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
         .badge        = "Ch. 04",
         .lead         = "A signal holds one changing value: a boolean, integer, float, string, color, or pointer. Whenever a memo or effect reads a signal, Ignite UI records that dependency on an internal observer stack so you never write manual subscribe or unsubscribe calls.",
         .body_a       = "When a value changes, downstream memos evaluate in topological order so derived values never expose half-updated intermediate state, and equal outputs short-circuit before touching the UI.",
-        .heading_b    = "A Reactive Cart With Memos & IUI_BATCH",
+        .heading_b    = "A Reactive Cart With Memos & `IUI_BATCH`",
         .body_b       = "Watch how `mount_cart()` wires `iui_tmemo_i32()` and `iui_tmemo_str()` straight to `IUI_TEXT_BIND`, while `apply_bundle()` groups two writes inside `IUI_BATCH` so both memos recompute once.",
         .code_title   = "core/signals_and_memos.c",
         .code_snippet =
@@ -254,7 +254,7 @@ static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
         .badge        = "Ch. 05",
         .lead         = "Because `on_mount()` runs once at startup, an ordinary C `if` statement or `for` loop only decides initial structure. To add, swap, or reorder widgets when signals change later, Ignite UI provides five scope-owned structural primitives.",
         .body_a       = "Pick the narrowest tool for the job: `IUI_SHOW` for booleans, `IUI_SWITCH` for tabs and routes, `IUI_REACTIVE_SLOT` for compact remounting slices, keyed `IUI_FOR` for dynamic lists, and `IUI_VLIST` for thousands of rows.",
-        .heading_b    = "Exact Callback Signatures for IUI_FOR & IUI_VLIST",
+        .heading_b    = "Exact Callback Signatures for `IUI_FOR` & `IUI_VLIST`",
         .body_b       = "Notice the difference: `IUI_FOR` passes a reactive `index_sig` to each keyed row so moving a row never remounts it, while `IUI_VLIST` passes `(uint32_t index, uint64_t key)` directly for only the visible viewport slice.",
         .code_title   = "core/control_flow.c",
         .code_snippet =
@@ -269,7 +269,7 @@ static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
             "}\n"
             "static void mount_task_row(iui_ctx_t *ctx, iui_node_t parent,\n"
             "                           uint64_t key, iui_sig_t index_sig, void *ud) {\n"
-            "    (void)key; (void)index_sig;\n"
+            "    (void)index_sig;\n"
             "    task_list_t *list = (task_list_t *)ud;\n"
             "    IUI_MOUNT(ctx, parent) {\n"
             "        IUI_TEXT(find_task_label(list, key), &(iui_text_t){ .wrap = true });\n"
@@ -322,7 +322,6 @@ static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
             "IUI_GRID(&(iui_grid_t){\n"
             "    .cols = \"repeat(auto-fit, minmax(14rem, 1fr))\",\n"
             "    .gap  = iui_rem(0.85f),\n"
-            "    .w    = iui_pct(100.0f),\n"
             "}) {\n"
             "    IUI_CARD(&(iui_card_t){ .title = \"Panel A\", .elev = IUI_ELEV_1 }) {\n"
             "        IUI_TEXT(\"Sizes scale automatically with 1rem.\", &(iui_text_t){ .wrap = true });\n"
@@ -932,7 +931,7 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
             {
                 .num   = "04",
                 .title = "Bound scroll containers and cap line length on wide monitors",
-                .body  = "`IUI_SCROLL` needs a bounded height (an explicit `iui_rem()` height or a `.fill = true` ancestor chain) to compute overflow, and reserves its scrollbar gutter automatically. On wide screens, cap prose width with `.max_w = iui_rem(64.0f)` centered inside a full-bleed base surface.",
+                .body  = "`IUI_SCROLL` needs a bounded height (an explicit `iui_rem()` height or a `.fill = true` ancestor chain) to compute overflow, and reserves its scrollbar gutter automatically. On wide screens, cap prose width via `.max_w` with `iui_rem()` centered inside a full-bleed base surface.",
             },
         },
         .gotcha_title = "Forgetting `.wrap = true` causes most narrow-screen overflows",
