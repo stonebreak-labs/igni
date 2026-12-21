@@ -98,25 +98,29 @@
    - Declarative **`rem` breakpoint visibility & row-to-column stacking** (`show_from_bp`, `show_until_bp`, `stack_below_bp`, reactive `iui_win_bp_signal`) + reusable **`IUI_NAV_MENU`** responsive hamburger navigation component keeping top bars single-row from `310px` to ultrawide.
    - **Carved Thick-Crystal Glass** optical material on Dual Kawase frosted surfaces (inward curved-bevel refraction, dispersion, Beer-Lambert depth tint, energy-conserving Fresnel rim) + live **Nocturne** silk-filament shader backdrop on the Home Hero & top bar.
    - **Bounded Vulkan Swapchain Wait & Window-Close Teardown:** Bound `vkWaitForFences`/`vkAcquireNextImageKHR` waits and tear down cleanly on `xdg_toplevel.close` / unmapped surfaces so closing a native window never lingers in the background.
-4. **M12c — Ruthless Binary Trimming, CLI Toolchain Speedups, Mobile Touch & Zero-Bundler Web Code-Splitting:**
+4. **M12d — Art Direction & Design-System Visual Sweep *(Rip Out Bootstrap / Vibe-Code Tropes)*:**
+   - Dedicated top-to-bottom visual redesign of both the **default Ignite UI Design System** (surface elevation, typography scale/tracking, border restraint, button/control refinement, spacing rhythm) and the **flagship site**, optionally guided by an external design/Figma pass benchmarked against GPUI/Zed, Linear, and Ghostty.
+   - Eliminate card-in-card border stacking, generic rainbow/gradient SaaS boxes, pill/badge clutter, and repetitive boxed containers in favor of crisp architectural hairlines, generous editorial negative space, full-bleed bands, disciplined monochrome + single-accent restraint, and authentic live GPU showcases (Nocturne + carved crystal glass, Hardware Topology, Music Player).
+   - Keep 100% WCAG 2.2 AA+ contrast, 0 `axe-core` violations, and `0.0000%` Dark↔Light roundtrip across the redesigned tokens and components.
+5. **M12c — Ruthless Binary Trimming, CLI Toolchain Speedups, Mobile Touch & Zero-Bundler Web Code-Splitting:**
    - Enable WASM dead-code stripping (`-ffunction-sections -fdata-sections -Wl,--gc-sections`) + `wasm-opt -Os` + Brotli to push minimal Hello Web apps down toward **`~35–45 KB` gzipped** (and core engine `< 25 KB` gzipped).
    - Ship true **Zero-Bundler WebAssembly Route Code Splitting** (shared-memory + shared-table `.wasm` route chunks, hover-prefetched, `< 1 ms` instantiation — zero Webpack/Vite/`node_modules`, with side-by-side wire-size & cold-start benchmarks vs. modern JS bundlers).
    - **CLI Toolchain Performance Audit & Warm-Worker Speedups + Benchmarks Tool-Speed Card:** Profile and accelerate `ignite-ui-verify`, `ignite-ui-audit --explore`, `ignite-ui-ctl`, and `ignite-ui-lint` with persistent warm headless worker pools (eliminating repeated Vulkan/process cold starts), and add a dedicated **Tool-Speed** comparison card on `#/benchmarks` (measured native C11 CLI times vs. Playwright / Storybook / Vite / axe-core).
    - **WebAssembly Mobile Touch & Virtual Keyboard Parity:** Smooth touch-drag momentum scrolling, tap feedback, and mobile on-screen keyboard focus/IME wiring in `site/ignite_host.js` so the web build feels native on phones and tablets.
    - Ship all 10 developer/verification CLIs as portable **static `musl`** single-file executables and push minimal native Wayland+Vulkan Hello even further below `300 KB`.
-5. **M13 — Direct-to-Metal GPU Image Pipeline & Native OS File Portals *(Unblocks Steam Island & Ogreland)*:**
+6. **M13 — Direct-to-Metal GPU Image Pipeline & Native OS File Portals *(Unblocks Steam Island & Ogreland)*:**
    - Wire `IUI_IMAGE` RGBA8 texture upload + SDF rounded-rect clipping + `contain`/`cover`/`fill` across Vulkan, WebGPU WGSL, and WebGL2 GLSL ES 3.00 (zero heavy image deps in `src/core/`).
    - Add thin native file Open/Save portals (`xdg-desktop-portal` on Linux, `<input type="file">` in WASM) and `wl_data_device` external file-drop events behind `iui_backend_vtable_t`.
-6. **M14 — Zero-Churn Fine-Grained App DX & Reactive Data Tables:**
+7. **M14 — Zero-Churn Fine-Grained App DX & Reactive Data Tables:**
    - Add fine-grained reactive cell/row bindings to `IUI_TABLE` & 100k-row virtualized `IUI_DATA_GRID` (`0` node churn on live updates), add `.icon_sig` to buttons, make `iui_doc_t` scope-owned automatically, and tighten `_Generic` typed-signal widget ergonomics.
-7. **M15 — Pure-C11 Component Library Expansion (38 → 45+ Components, Dead-Code Stripped):**
+8. **M15 — Pure-C11 Component Library Expansion (38 → 45+ Components, Dead-Code Stripped):**
    - **Forms & Inspectors:** Accessible `FormField` wrapper (label + helper text + live inline validation errors), `TextArea` (proportional soft-wrap multi-line), searchable `Combobox` (single/multi-select), drag-to-scrub `NumberInput` with unit suffix.
    - **Desktop & IDE Chrome:** `MenuBar` (`File | Edit | View` hover-switch cascading menus), virtualized `DataGrid` (resizable columns), GPU-shaded `ColorPicker` (2D plane + hue + hex + swatches, wired into Studio).
    - **Media, Charts & Feedback:** GPU `Image` + `Avatar`, multi-series `Chart` (axes, gridlines, hover crosshair for `sysmon`), `Alert`, `Skeleton`, `EmptyState`, and `DatePicker`.
-8. **M16 — Direct Native Cross-Platform Backends *(Zero Middleware Bloat)* & Native OS Screen-Reader Bridges:**
+9. **M16 — Direct Native Cross-Platform Backends *(Zero Middleware Bloat)* & Native OS Screen-Reader Bridges:**
    - **Native OS Screen-Reader Bridges (`4.1.2` / `4.1.3`):** Optional Linux **AT-SPI2** (D-Bus) bridge draining `iui_a11y_drain_changes()`, plus Windows UIA and macOS NSAccessibility hooks.
    - **Direct Native Cross-Platform Backends:** Direct **Windows** (Win32 + Vulkan/D3D12) and **macOS** (Cocoa + Metal) behind `iui_backend_vtable_t` (zero SDL3/GLFW wrapper tax).
-9. **Ogreland Migration, Steam Island & Public Launch (`v0.2.0+`):**
+10. **Ogreland Migration, Steam Island & Public Launch (`v0.2.0+`):**
    - Power **Steam Island** directly on `ignite-ui`, migrate Ogreland apps off archived `v0.3.0`, publish reproducible peer benchmarks vs. GPUI/Qt/React/SolidJS, and enable public GitHub + GitHub Pages *(only after explicit user approval)*.
 
 ---
