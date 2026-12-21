@@ -634,18 +634,19 @@ static void test_m4_live_journey(void) {
     r = ctl_va(sock, "click-label", "Close Popover", NULL, NULL, NULL);
     CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Components Overlays: close Anchored Popover"); proc_res_free(&r);
 
-    /* D. Navigate to Docs Wiki + Switch Doc Pages + Embedded Reactivity Demo */
+    /* D. Navigate to Docs Wiki + Switch Doc Pages + Embedded Signals Cart Memo & IUI_BATCH Demo */
     r = ctl_va(sock, "click-label", "Docs", NULL, NULL, NULL);
     CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "navigate to Docs Wiki"); proc_res_free(&r);
     r = ctl_va(sock, "click-label", "Signals, Memos & Effects", NULL, NULL, NULL);
     CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "open Signals docs page"); proc_res_free(&r);
-    /* Scroll the Docs article down so the embedded live demo controls are inside the viewport */
-    r = ctl_va(sock, "scroll", "700", "400", "0", "1800"); proc_res_free(&r);
-    r = ctl_va(sock, "click-label", "Paint Pulse (0 Layout)", NULL, NULL, NULL);
-    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "trigger embedded Signals demo Paint Pulse"); proc_res_free(&r);
+    r = ctl_va(sock, "scroll-to-label", "Apply Bundle (IUI_BATCH)", NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "scroll embedded Signals Cart Memo demo into view"); proc_res_free(&r);
+    r = ctl_va(sock, "click-label", "Apply Bundle (IUI_BATCH)", NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "trigger embedded Signals Cart Memo IUI_BATCH"); proc_res_free(&r);
     r = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
-    CHECK(r.rc == 0 && r.out && strstr(r.out, "Paint pulses: 1") && strstr(r.out, "Layout passes delta: 0"),
-          "Docs embedded Signals demo proves Paint pulses: 1 & Layout passes delta: 0");
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "Subtotal: $60") &&
+          strstr(r.out, "Memo runs: 2") && strstr(r.out, "Layout passes delta: 0"),
+          "Docs embedded Signals demo proves Subtotal: $60, single batched Memo run & Layout passes delta: 0");
     proc_res_free(&r);
 
     /* E. Navigate to Benchmarks + Execute Live 10,000-Signal & 1,000-Node Stress Benchmarks */
@@ -2160,8 +2161,8 @@ static void test_docs_quickdoc_and_api_reference(void) {
             "--cmd",
             "assert-visible \"Quick Start & Your First App\"; "
             "assert-audit; "
-            /* Click the inline clickable API symbol iui_scope_alloc() inside Step 02 prose */
-            "click 730 580; "
+            /* Click the inline clickable API symbol iui_scope_alloc() inside rendered body_a prose */
+            "click 830 284; "
             "assert-visible \"Quick API Documentation\"; "
             "assert-visible \"void *iui_scope_alloc(iui_ctx_t *ctx, size_t size)\"; "
             "assert-visible \"PARAMETERS\"; "
@@ -2174,11 +2175,11 @@ static void test_docs_quickdoc_and_api_reference(void) {
             /* Jump straight to #/docs/api pre-filtered to that symbol */
             "click-label \"Open symbol in API Reference\"; "
             "assert-visible \"C11 API Reference\"; "
-            "assert-visible \"Showing 1 of 188 symbols\"; "
+            "assert-visible \"Showing 1 of 229 symbols\"; "
             "assert-audit; "
-            /* Clear filter -> verify full 188-symbol catalog */
+            /* Clear filter -> verify full 229-symbol catalog */
             "click-label \"Clear API search filter\"; "
-            "assert-visible \"Showing 188 of 188 symbols\"; "
+            "assert-visible \"Showing 229 of 229 symbols\"; "
             "assert-audit; "
             /* Filter by category chip */
             "click-label --exact \"Signals\"; "
@@ -2221,6 +2222,35 @@ static void test_docs_quickdoc_and_api_reference(void) {
         CHECK(r.rc == 0 && r.out && strstr(r.out, "\"failures\":0"),
               "docs_backends: rewritten Chapter 12 Native Linux & WebAssembly passes Dark & Light with 0 audit issues");
         if (r.rc != 0 && r.out) fprintf(stderr, "docs_backends out=%s\n", r.out);
+        proc_res_free(&r);
+    }
+
+    /* 3. Chapter 09 (Components) live IUI_TABS demo switches panels cleanly via IUI_SWITCH */
+    {
+        char *argv[] = {
+            "./bin/igni", "ctl", "run",
+            "--bin", "./bin/ignite-ui-site",
+            "--size", "1280x860",
+            "--route", "#/docs/components",
+            "--cmd",
+            "scroll-to-label \"Controls\"; "
+            "assert-visible \"Crisp Vector AA\"; "
+            "click-label --exact \"Progress\"; "
+            "assert-visible \"Shared Signal Value\"; "
+            "assert-audit; "
+            "click-label --exact \"Overlays\"; "
+            "assert-visible \"Open Modal\"; "
+            "click-label \"Open Modal\"; "
+            "assert-visible \"Close Modal\"; "
+            "assert-audit; "
+            "click-label \"Close Modal\"; "
+            "assert-audit",
+            NULL
+        };
+        proc_res_t r = run_exec_capture(argv);
+        CHECK(r.rc == 0 && r.out && strstr(r.out, "\"failures\":0"),
+              "docs_components_tabs: Ch. 09 live IUI_TABS switches Controls -> Progress -> Overlays + Modal cleanly (0 audit issues)");
+        if (r.rc != 0 && r.out) fprintf(stderr, "docs_components_tabs out=%s\n", r.out);
         proc_res_free(&r);
     }
 }

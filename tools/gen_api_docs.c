@@ -98,14 +98,48 @@ static const curated_meta_t k_curated[] = {
       "Five rem-based responsive viewport breakpoints: XS (<24rem), SM (<34rem), MD (<48rem), LG (<64rem), and XL (>=64rem)." },
     { "iui_color_tok_t", "Rendering", "rendering",
       "Semantic color token ID resolved atomically across Dark and Light themes without hardcoded hex colors." },
+    { "IUI_TOK_SURFACE_BASE", "Rendering", "rendering",
+      "Primary window background semantic color token resolved atomically for Dark and Light themes." },
+    { "IUI_TOK_SURFACE_CARD", "Rendering", "rendering",
+      "Elevated card surface semantic color token stepped cleanly above IUI_TOK_SURFACE_BASE." },
+    { "IUI_TOK_FG_PRIMARY", "Rendering", "rendering",
+      "Primary high-contrast foreground text token (>= 10:1 WCAG AAA on base and card surfaces)." },
+    { "IUI_TOK_ACCENT_FG", "Rendering", "rendering",
+      "Accent text and icon token tuned for >= 4.5:1 WCAG AA readability across all 4 presets." },
     { "iui_elev_t", "Rendering", "rendering",
       "Four analytical SDF shadow elevation tiers (IUI_ELEV_0 through IUI_ELEV_3) rendered in a single GPU pass." },
+    { "IUI_ELEV_1", "Rendering", "rendering",
+      "Subtle analytical SDF elevation shadow for inline cards and panels." },
+    { "IUI_ELEV_2", "Rendering", "rendering",
+      "Medium analytical SDF elevation shadow for floating surfaces and hero cards." },
+    { "IUI_ELEV_3", "Rendering", "rendering",
+      "Deep analytical SDF elevation shadow for popovers, modals, and drawers." },
+    { "IUI_TEXT_ELLIPSIS", "Layout", "layout",
+      "Single-line text overflow mode that clips with an ellipsis and auto-attaches a truncation tooltip." },
+    { "IUI_BP_XS", "Layout", "layout",
+      "Narrow tile breakpoint (< 24rem, e.g. 310px phone or compact sidebar)." },
+    { "IUI_BP_SM", "Layout", "layout",
+      "Compact popout breakpoint (24rem to 34rem)." },
+    { "IUI_BP_MD", "Layout", "layout",
+      "Half-screen and tablet breakpoint (34rem to 48rem)." },
+    { "IUI_BP_LG", "Layout", "layout",
+      "Standard desktop window breakpoint (48rem to 64rem)." },
+    { "IUI_BP_XL", "Layout", "layout",
+      "Wide and maximized viewport breakpoint (>= 64rem)." },
     { "iui_text_span_t", "Text", "text-engine",
       "Inline rich-text styling run specifying byte range, color token, bold, italic, underline, or monospace flags, and optional clickable link_id." },
     { "iui_str_buf_t", NULL, "signals",
       "Growable heap-backed UTF-8 string buffer used by string memos, JSON serializers, and document exports." },
+    { "iui_str_buf_cstr", NULL, "wcag",
+      "Returns a guaranteed non-NULL null-terminated C string view into an iui_str_buf_t." },
     { "iui_gpu_tier_t", "Rendering", "rendering",
-      "Runtime GPU capability tier (SOFTWARE, LOW_POWER, FULL) used to scale frosted blur and ambient shaders gracefully." },
+      "Runtime GPU capability tier (FULL, LOW_POWER, or SOFTWARE) used to scale blur and ambient shaders." },
+    { "IUI_GPU_TIER_FULL", "Rendering", "rendering",
+      "Hardware GPU tier meeting frame budget with full 4x MSAA, Dual Kawase blur, and ambient shaders." },
+    { "IUI_GPU_TIER_LOW_POWER", "Rendering", "rendering",
+      "Constrained integrated GPU tier that simplifies blur passes and pauses ambient backdrops at rest." },
+    { "IUI_GPU_TIER_SOFTWARE", "Rendering", "rendering",
+      "CPU software renderer tier (llvmpipe, SwiftShader, Lavapipe) using 1x MSAA and tonal glass without blur thrash." },
 
     { "iui_ctx_create", NULL, "architecture",
       "Allocates and initializes a new Ignite UI context with default allocator, root scope, and Stonebreak Dark tokens." },
@@ -178,11 +212,19 @@ static const curated_meta_t k_curated[] = {
       "Allocates a zero-initialized array owned by the active scope; auto-freed on scope disposal." },
     { "iui_on_cleanup", "Signals", "architecture",
       "Registers a LIFO destructor callback on the active scope to release external handles or documents on unmount." },
-    { "iui_provide", "Signals", "signals",
+    { "IUI_CONTEXT_KEY", "Signals", "architecture",
+      "Hashes a literal string into a 64-bit iui_ctx_key_t for iui_provide() and iui_use_context()." },
+    { "iui_provide", "Signals", "architecture",
       "Binds a pointer to a 64-bit key on the active scope so descendants can retrieve it without globals or prop-drilling." },
-    { "iui_use_context", "Signals", "signals",
+    { "iui_use_context", "Signals", "architecture",
       "Walks active ancestor scopes to look up a value registered with iui_provide()." },
     { "iui_sig_ptr", "Signals", "control-flow", "Creates an untyped pointer signal (often paired with iui_sig_notify() for keyed lists)." },
+    { "iui_sig_get_bool", "Signals", "signals", "Reads an untyped bool iui_sig_t directly (for signals returned by core APIs rather than iui_tsig_*)." },
+    { "iui_sig_get_i32",  "Signals", "signals", "Reads an untyped int32 iui_sig_t directly (required for iui_doc_version_sig(), iui_theme_signal(), etc.)." },
+    { "iui_sig_get_f32",  "Signals", "signals", "Reads an untyped float iui_sig_t directly and subscribes the active observer." },
+    { "iui_sig_get_str",  "Signals", "signals", "Reads an untyped UTF-8 string iui_sig_t directly and subscribes the active observer." },
+    { "iui_sig_get_ptr",  "Signals", "control-flow", "Reads an untyped pointer iui_sig_t directly and subscribes the active observer." },
+    { "iui_sig_set_i32",  "Signals", "signals", "Writes a new int32 value to an untyped iui_sig_t with equality short-circuiting." },
     { "iui_sig_notify", "Signals", "control-flow", "Forces downstream observers of an in-place mutated pointer/list signal to re-run." },
     { "iui_tsig_bool", "Signals", "signals", "Creates a compile-time typed bool signal usable with iui_get() and iui_set()." },
     { "iui_tsig_i32",  "Signals", "signals", "Creates a compile-time typed int32 signal usable with iui_get() and iui_set()." },
@@ -269,6 +311,9 @@ static const curated_meta_t k_curated[] = {
 
     /* ---- Text Engine ---- */
     { "iui_lang_t",       "Text", "text-engine", "Built-in syntax highlighting language ID: None, C11, JSON, or Shell." },
+    { "IUI_LANG_C11",     "Text", "text-engine", "Built-in ISO C11 syntax highlighter enum value for IUI_CODE_EDITOR and IUI_CODE_BLOCK." },
+    { "IUI_LANG_JSON",    "Text", "text-engine", "Built-in JSON syntax highlighter enum value for IUI_CODE_EDITOR and IUI_CODE_BLOCK." },
+    { "IUI_LANG_SH",      "Text", "text-engine", "Built-in POSIX shell syntax highlighter enum value for IUI_SHELL_CMD and code blocks." },
     { "IUI_TEXTFIELD",    "Text", "text-engine", "Single-line form input bidirectionally synced to a string signal with drag/word selection, clipboard, and IME." },
     { "IUI_CODE_EDITOR",  "Text", "text-engine", "Virtualized multi-line gap-buffer code editor with line numbers, syntax highlighting, and coalesced Undo/Redo." },
     { "IUI_CODE_BLOCK",   "Text", "text-engine", "Read-only syntax-highlighted code viewer with optional Copy button and confirmation toast." },
@@ -276,13 +321,19 @@ static const curated_meta_t k_curated[] = {
 
     { "iui_doc_create",      "Text", "text-engine", "Creates a growable UTF-8 gap-buffer document initialized with optional UTF-8 text." },
     { "iui_doc_destroy",     "Text", "text-engine", "Destroys a document handle, freeing its gap buffer, line index, and undo history." },
-    { "iui_doc_version_sig", "Text", "text-engine", "Returns an i32 signal incremented on every edit, cursor move, or selection change—ideal for live counters." },
+    { "iui_doc_get_text",    "Text", "text-engine", "Copies the full UTF-8 contents of an iui_doc_t into a growable iui_str_buf_t." },
+    { "iui_doc_version_sig", "Text", "text-engine", "Returns an untyped i32 iui_sig_t incremented on every edit, cursor move, or selection change (read via iui_sig_get_i32())." },
     { "iui_doc_undo",        "Text", "text-engine", "Reverts the last coalesced edit group in the document's undo stack." },
     { "iui_doc_redo",        "Text", "text-engine", "Re-applies the last undone edit group." },
     { "iui_syntax_register_lang", "Text", "text-engine", "Registers a custom pure-C11 syntax highlighter callback by language name at runtime." },
 
     /* ---- Rendering, Themes & Shaders ---- */
     { "iui_theme_t",        "Rendering", "rendering", "Single source-of-truth base palette, font size, zoom, and radius registers." },
+    { "iui_theme_preset_t", "Rendering", "rendering", "Built-in curated palette presets: Stonebreak Dark, Studio Indigo, Stonebreak Light, and Warm Paper." },
+    { "IUI_PRESET_STONEBREAK_DARK",  "Rendering", "rendering", "Default dark preset: Basalt Obsidian surfaces with Electric Cyan and Molten Amber accents." },
+    { "IUI_PRESET_STUDIO_INDIGO",    "Rendering", "rendering", "Optional dark studio graphite preset paired with crisp Indigo accents." },
+    { "IUI_PRESET_STONEBREAK_LIGHT", "Rendering", "rendering", "Default light preset: Cool Alabaster surfaces with Deep Cyan and Burnt Amber accents." },
+    { "IUI_PRESET_WARM_PAPER",       "Rendering", "rendering", "Optional editorial warm ivory paper preset with high-contrast terracotta ink." },
     { "iui_tokens_t",       "Rendering", "rendering", "Deterministically computed WCAG 2.2 AA+ semantic colors, 7-step type sizes, and spatial tokens." },
     { "iui_path_t",         "Rendering", "rendering", "Growable pure-C11 2D vector path builder supporting lines, quadratics, cubics, arcs, and shapes." },
     { "iui_shader_desc_t",  "Rendering", "rendering", "Cross-backend fragment shader bundle pairing Vulkan SPIR-V words, WebGPU WGSL, and WebGL2 GLSL ES 3.00." },
@@ -292,7 +343,8 @@ static const curated_meta_t k_curated[] = {
     { "iui_theme_apply_preset", "Rendering", "rendering", "Applies one of the 4 built-in theme presets atomically with 0 layout passes." },
     { "iui_theme_set_zoom",     "Rendering", "layout",    "Sets the runtime font zoom multiplier (e.g. 1.0x, 1.25x, 1.5x, 2.0x)." },
     { "iui_theme_set_reduced_motion", "Rendering", "wcag", "Enables or disables prefers-reduced-motion mode, snapping springs and pausing ambient shaders." },
-    { "iui_theme_load_with",    "Rendering", "backends",  "Initializes theme defaults and optionally runs a pluggable host callback to import OS colors." },
+    { "iui_theme_reduced_motion",     "Rendering", "wcag", "Returns true when prefers-reduced-motion is active so custom motion can snap cleanly." },
+    { "iui_theme_load_with",    "Rendering", "rendering", "Initializes theme defaults and optionally runs a pluggable host callback to import OS colors." },
     { "iui_ctx_tokens",         "Rendering", "rendering", "Returns the read-only active semantic iui_tokens_t table for the context." },
     { "iui_theme_signal",       "Rendering", "rendering", "Returns a reactive i32 revision signal bumped on every theme, preset, or font-scale change." },
     { "iui_breakpoint",         "Layout",    "layout",    "Classifies an available pixel width into XS, SM, MD, LG, or XL strictly in rem." },
@@ -313,16 +365,23 @@ static const curated_meta_t k_curated[] = {
     { "iui_audit_report_t", "App & Events", "wcag",     "Report container collecting geometric overflow, overlap, hit-target, and WCAG contrast audit issues." },
     { "iui_backend_vtable_t", "App & Events", "backends", "Compact platform adapter function table decoupling pure C11 core from Linux Wayland+Vulkan and WebAssembly." },
     { "iui_workbench_module_t", "App & Events", "igni-cli", "Hot-reloadable .so module descriptor exported by views running inside igni workbench." },
+    { "iui_workbench_entry_fn", "App & Events", "igni-cli", "Function pointer signature for the module entry exported by hot-reloadable .so views." },
+    { "IUI_WORKBENCH_EXPORT",   "App & Events", "igni-cli", "Marks iui_workbench_entry() with default ELF symbol visibility for igni workbench .so hot-reload." },
+    { "IUI_EV_NAV_BACK",        "App & Events", "routing",  "Navigation back event dispatched on Linux Alt+Left or Wayland mouse side Back button." },
+    { "IUI_EV_NAV_FORWARD",     "App & Events", "routing",  "Navigation forward event dispatched on Linux Alt+Right or Wayland mouse side Forward button." },
 
     { "iui_app_run",        "App & Events", "quick-start", "Unified cross-platform entry point wiring Wayland+Vulkan on Linux or WebGPU/WebGL2 in WebAssembly with zero #ifdefs." },
     { "iui_ctx_history_push",    "App & Events", "routing", "Pushes a route onto the context's built-in history stack for Alt+Left/Right and mouse side buttons." },
     { "iui_ctx_history_back",    "App & Events", "routing", "Steps backward in the context's built-in route history stack." },
     { "iui_ctx_history_forward", "App & Events", "routing", "Steps forward in the context's built-in route history stack." },
+    { "iui_ctx_history_can_back_sig",    "App & Events", "routing", "Returns an untyped bool signal that is true whenever history can step backward." },
+    { "iui_ctx_history_can_forward_sig", "App & Events", "routing", "Returns an untyped bool signal that is true whenever history can step forward." },
     { "iui_win_set_route",  "App & Events", "routing",     "Synchronizes the active route hash and window/document title across native desktop and browser." },
     { "iui_node_on",        "App & Events", "components",  "Registers a scope-owned Capture or Bubble event listener on a node (auto-cancelled on scope dispose)." },
     { "iui_clipboard_set",  "App & Events", "text-engine", "Copies UTF-8 text to the OS clipboard on Wayland or browser clipboard in WebAssembly." },
     { "iui_focus_set",      "App & Events", "wcag",        "Moves keyboard focus to a focusable node and fires blur/focus events cleanly." },
-    { "iui_timer_every",    "App & Events", "signals",     "Schedules a scope-owned repeating timer automatically cancelled when its scope disposes." },
+    { "iui_timer_after",    "App & Events", "components",  "Schedules a scope-owned one-shot timer automatically cancelled when its scope disposes." },
+    { "iui_timer_every",    "App & Events", "components",  "Schedules a scope-owned repeating timer automatically cancelled when its scope disposes." },
     { "iui_async_post",     "App & Events", "backends",    "Posts a background worker completion safely to the UI thread and wakes the sleeping event loop." },
     { "iui_a11y_set_role",  "App & Events", "wcag",        "Assigns a semantic accessibility role (heading, button, dialog, region, etc.) to a node." },
     { "iui_a11y_set_label", "App & Events", "wcag",        "Sets the accessible name read by screen readers, igni ctl locators, and WCAG audits." },
@@ -478,6 +537,7 @@ static const char *param_desc_for(const char *pname, const char *ptype) {
     if (strcmp(pname, "line") == 0)         return "Single line of source text to tokenize.";
     if (strcmp(pname, "lang") == 0)         return "Built-in language enum (IUI_LANG_C11, JSON, SH).";
     if (strcmp(pname, "name") == 0)         return "Language or identifier name string.";
+    if (strcmp(pname, "name_str") == 0)     return "Unique string literal hashed to a 64-bit context key.";
     if (strcmp(pname, "label") == 0)        return "Human-readable accessible label string.";
     if (strcmp(pname, "title") == 0)        return "Window or document title string.";
     if (strcmp(pname, "hash") == 0 || strcmp(pname, "route") == 0) return "URL hash route string (e.g. \"#/docs/api\").";
@@ -873,10 +933,31 @@ static void parse_header_file(const char *full_path, const char *hdr_file) {
                 p++;
             }
             size_t tlen = (size_t)(p - start);
-            /* Find trailing identifier before ';' */
+            /* Find trailing identifier before ';' (or function-pointer typedef `(*name)(...)`) */
             const char *end = p - 1;
             while (end > start && (*end == ';' || isspace((unsigned char)*end))) end--;
-            if (end > start && (isalnum((unsigned char)*end) || *end == '_')) {
+            if (end > start && *end == ')') {
+                const char *fp = strstr(start, "(*");
+                if (fp && fp < end) {
+                    const char *ns = fp + 2;
+                    while (ns < end && isspace((unsigned char)*ns)) ns++;
+                    const char *ne = ns;
+                    while (ne < end && (isalnum((unsigned char)*ne) || *ne == '_')) ne++;
+                    size_t nlen = (size_t)(ne - ns);
+                    if (nlen > 0u && nlen < MAX_NAME_LEN) {
+                        char tname[MAX_NAME_LEN];
+                        memcpy(tname, ns, nlen);
+                        tname[nlen] = '\0';
+                        char raw_fp[MAX_SIG_LEN];
+                        size_t cp = tlen < sizeof(raw_fp) - 1u ? tlen : sizeof(raw_fp) - 1u;
+                        memcpy(raw_fp, start, cp);
+                        raw_fp[cp] = '\0';
+                        char sig[MAX_SIG_LEN];
+                        collapse_ws(raw_fp, sig, sizeof(sig));
+                        register_symbol(tname, KIND_TYPE, hdr_file, sig, NULL, pending_comment);
+                    }
+                }
+            } else if (end > start && (isalnum((unsigned char)*end) || *end == '_')) {
                 const char *ne = end + 1;
                 while (end > start && (isalnum((unsigned char)end[-1]) || end[-1] == '_')) end--;
                 size_t nlen = (size_t)(ne - end);
@@ -910,6 +991,56 @@ static void parse_header_file(const char *full_path, const char *hdr_file) {
                         snprintf(sig, sizeof(sig), "typedef ... %s;", tname);
                     }
                     register_symbol(tname, KIND_TYPE, hdr_file, sig, NULL, pending_comment);
+
+                    /* Also scan curated enum constants inside `typedef enum { ... } tname;` */
+                    if (strstr(start, "enum") && strstr(start, "enum") < start + 16) {
+                        const char *lb = (const char *)memchr(start, '{', tlen);
+                        const char *rb = lb ? (const char *)memchr(lb, '}', (size_t)(end - lb)) : NULL;
+                        if (lb && rb && rb > lb) {
+                            const char *ep = lb + 1;
+                            while (ep < rb) {
+                                while (ep < rb && (isspace((unsigned char)*ep) || *ep == ',')) ep++;
+                                if (ep >= rb) break;
+                                if (ep + 1 < rb && ep[0] == '/' && ep[1] == '*') {
+                                    const char *ce = strstr(ep + 2, "*/");
+                                    ep = (ce && ce < rb) ? (ce + 2) : rb;
+                                    continue;
+                                }
+                                if (ep + 1 < rb && ep[0] == '/' && ep[1] == '/') {
+                                    const char *nl = strchr(ep + 2, '\n');
+                                    ep = (nl && nl < rb) ? (nl + 1) : rb;
+                                    continue;
+                                }
+                                if (isalpha((unsigned char)*ep) || *ep == '_') {
+                                    const char *ens = ep;
+                                    while (ep < rb && (isalnum((unsigned char)*ep) || *ep == '_')) ep++;
+                                    size_t elen = (size_t)(ep - ens);
+                                    if (elen > 0u && elen < MAX_NAME_LEN) {
+                                        char ename[MAX_NAME_LEN];
+                                        memcpy(ename, ens, elen);
+                                        ename[elen] = '\0';
+                                        char esig[MAX_SIG_LEN];
+                                        snprintf(esig, sizeof(esig), "enum %s { ..., %s, ... };", tname, ename);
+                                        register_symbol(ename, KIND_TYPE, hdr_file, esig, NULL, NULL);
+                                    }
+                                    /* Skip optional `= expr` up to next comma or closing brace */
+                                    while (ep < rb && *ep != ',') {
+                                        if (ep + 1 < rb && ep[0] == '/' && ep[1] == '*') {
+                                            const char *ce = strstr(ep + 2, "*/");
+                                            ep = (ce && ce < rb) ? (ce + 2) : rb;
+                                        } else if (ep + 1 < rb && ep[0] == '/' && ep[1] == '/') {
+                                            const char *nl = strchr(ep + 2, '\n');
+                                            ep = (nl && nl < rb) ? (nl + 1) : rb;
+                                        } else {
+                                            ep++;
+                                        }
+                                    }
+                                } else {
+                                    ep++;
+                                }
+                            }
+                        }
+                    }
                 }
             }
             pending_comment[0] = '\0';
