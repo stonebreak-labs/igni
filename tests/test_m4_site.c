@@ -526,9 +526,9 @@ static void test_m4_live_journey(void) {
         proc_res_free(&r);
     }
 
-    /* B2. Live Top-Bar 4-Theme Preset Picker Roundtrip (Indigo -> Carbon -> Alabaster -> Paper -> Indigo = 0.0000%!) */
+    /* B2. Live Top-Bar 4-Theme Preset Picker Roundtrip (Stonebreak Dark -> Indigo -> Stonebreak Light -> Paper -> Stonebreak Dark = 0.0000%!) */
     static const char *const k_presets_seq[4] = {
-        "Ignite Carbon", "Alabaster Light", "Warm Paper", "Studio Indigo"
+        "Studio Indigo", "Stonebreak Light", "Warm Paper", "Stonebreak Dark"
     };
     for (int pi = 0; pi < 4; pi++) {
         r = ctl_va(sock, "click-label", "Theme preset picker", NULL, NULL, NULL);
@@ -547,7 +547,7 @@ static void test_m4_live_journey(void) {
         char *diff_argv[] = { "./bin/ignite-ui-ctl", "diff", (char *)png_dark1, (char *)png_dark2, "--max-pct", "0.0001", NULL };
         r = run_exec_capture(diff_argv);
         CHECK(r.rc == 0 && r.out && strstr(r.out, "\"changed_pixels\":0"),
-              "4-Preset Picker roundtrip (Indigo->Carbon->Alabaster->Paper->Indigo) = 0.0000% drift");
+              "4-Preset Picker roundtrip (StonebreakDark->Indigo->StonebreakLight->Paper->StonebreakDark) = 0.0000% drift");
         proc_res_free(&r);
     }
 
@@ -1210,7 +1210,7 @@ static void test_keyboard_wcag_live_journeys(void) {
         proc_res_t r = run_exec_capture(argv);
         CHECK(r.rc == 0 && r.out &&
               strstr(r.out, "\"failures\":0") != NULL &&
-              strstr(r.out, "\"label\":\"Ignite Carbon\"") != NULL &&
+              strstr(r.out, "\"label\":\"Stonebreak Dark\"") != NULL &&
               strstr(r.out, "\"label\":\"Studio Indigo\"") != NULL &&
               strstr(r.out, "\"label\":\"Theme preset picker\"") != NULL &&
               strstr(r.out, "\"scroll_y\":0.0,\"max_x\":0.0,\"max_y\":16") == NULL,

@@ -120,6 +120,7 @@ iui_node_t iui_build_icon_button(iui_ctx_t *ctx, const iui_icon_btn_t *spec) {
 /* ==================== 2. Semantic Badge ==================== */
 
 typedef struct {
+    iui_node_t pill_node;
     iui_node_t text_node;
     iui_sig_t  tone_sig;
 } iui_badge_rt_t;
@@ -127,6 +128,8 @@ typedef struct {
 static void iui_badge_sync_tone(iui_ctx_t *ctx, void *ud) {
     iui_badge_rt_t *rt = (iui_badge_rt_t *)ud;
     iui_tone_t tone = (iui_tone_t)iui_sig_get_i32(ctx, rt->tone_sig);
+    iui_node_set_bg_tok(ctx, rt->pill_node,
+                        (tone == IUI_TONE_ACCENT) ? IUI_TOK_SURFACE_TINTED : IUI_TOK_SURFACE_ELEVATED);
     iui_node_set_fg_tok(ctx, rt->text_node, tone_fg_tok(tone));
 }
 
@@ -137,11 +140,11 @@ iui_node_t iui_build_badge(iui_ctx_t *ctx, const iui_badge_t *spec) {
     }
     iui_node_t pill = iui_build_box(ctx, &(iui_box_t){
         .layout = { .dir = IUI_DIR_ROW, .align_x = IUI_CENTER, .align_y = IUI_CENTER,
-                    .pad = iui_pad_xy_rem(0.55f, 0.2f), .no_shrink = true,
+                    .pad = iui_pad_xy_rem(0.45f, 0.16f), .no_shrink = true,
                     .show_from_bp  = spec ? spec->show_from_bp : IUI_BP_ANY,
                     .show_until_bp = spec ? spec->show_until_bp : IUI_BP_ANY },
-        .style  = { .bg_tok = IUI_TOK_SURFACE_ELEVATED, .border_tok = IUI_TOK_BORDER_SUBTLE,
-                    .border_w = 1.0f, .radius_rem = 0.75f },
+        .style  = { .bg_tok = (tone == IUI_TONE_ACCENT) ? IUI_TOK_SURFACE_TINTED : IUI_TOK_SURFACE_ELEVATED,
+                    .border_tok = IUI_TOK_NONE, .border_w = 0.0f, .radius_rem = 0.22f },
     });
     if (iui_node_is_null(pill)) return pill;
     iui_color_tok_t ftok = tone_fg_tok(tone);
@@ -163,6 +166,7 @@ iui_node_t iui_build_badge(iui_ctx_t *ctx, const iui_badge_t *spec) {
     if (spec && !iui_sig_is_null(spec->tone_sig)) {
         iui_badge_rt_t *rt = (iui_badge_rt_t *)iui_scope_alloc(ctx, sizeof(iui_badge_rt_t));
         if (rt) {
+            rt->pill_node = pill;
             rt->text_node = btxt;
             rt->tone_sig  = spec->tone_sig;
             iui_effect_create(ctx, iui_badge_sync_tone, rt);
@@ -929,6 +933,7 @@ typedef struct {
     int32_t     local_active;
     iui_node_t *btns;
     iui_node_t *lbls;
+    iui_node_t *bars;
     uint32_t    count;
     bool        segmented;
     void      (*on_change)(iui_ctx_t *ctx, int32_t index, void *ud);
@@ -947,6 +952,7 @@ static void iui_tabs_cleanup(void *ud) {
     iui_alloc_t a = rt->alloc;
     iui_mem_free(&a, rt->btns);
     iui_mem_free(&a, rt->lbls);
+    iui_mem_free(&a, rt->bars);
     iui_mem_free(&a, rt);
 }
 
@@ -966,12 +972,27 @@ static void iui_tabs_sync(iui_ctx_t *ctx, void *ud) {
         bool is_stop = ((int32_t)i == tab_stop);
         iui_a11y_set_states(ctx, rt->btns[i], IUI_A11Y_STATE_SELECTED, sel);
         iui_a11y_set_states(ctx, rt->btns[i], IUI_A11Y_STATE_ROVING_SKIP, !is_stop);
-        if (sel) {
-            iui_node_set_bg_tok(ctx, rt->btns[i], IUI_TOK_ACCENT);
-            iui_node_set_text_style(ctx, rt->lbls[i], IUI_TYPE_SMALL, IUI_TOK_ACCENT_ON, iui_rgba(0, 0, 0, 0), false);
+        if (rt->segmented) {
+            /* Stonebreak Liquid-Glass Pill Switcher: stepped tonal active pill */
+            uint32_t bidx = 0u;
+            if (iui_node_resolve(ctx, rt->btns[i], &bidx)) {
+                ctx->nodes.style_hot[bidx].bg_kind = sel ? (uint8_t)IUI_BG_SOLID : (uint8_t)IUI_BG_NONE;
+                ctx->nodes.style_hot[bidx].bg_tok  = sel ? (uint8_t)IUI_TOK_SURFACE_ELEVATED : (uint8_t)IUI_TOK_NONE;
+                ctx->nodes.style_hot[bidx].elev    = sel ? (uint8_t)IUI_ELEV_1 : (uint8_t)IUI_ELEV_0;
+                iui_node_mark_dirty(ctx, rt->btns[i], IUI_DIRTY_PAINT);
+            }
+            iui_node_set_text_style(ctx, rt->lbls[i], IUI_TYPE_SMALL,
+                                    sel ? IUI_TOK_FG_PRIMARY : IUI_TOK_FG_SECONDARY,
+                                    iui_rgba(0, 0, 0, 0), false);
         } else {
-            iui_node_set_bg_tok(ctx, rt->btns[i], rt->segmented ? IUI_TOK_NONE : IUI_TOK_SURFACE_ELEVATED);
-            iui_node_set_text_style(ctx, rt->lbls[i], IUI_TYPE_SMALL, IUI_TOK_FG_PRIMARY, iui_rgba(0, 0, 0, 0), false);
+            /* Stonebreak Hairline-Underline Tabs: clean transparent tab + 2px cyan indicator */
+            iui_node_set_bg_tok(ctx, rt->btns[i], IUI_TOK_NONE);
+            iui_node_set_text_style(ctx, rt->lbls[i], IUI_TYPE_SMALL,
+                                    sel ? IUI_TOK_FG_PRIMARY : IUI_TOK_FG_SECONDARY,
+                                    iui_rgba(0, 0, 0, 0), false);
+            if (rt->bars && iui_node_is_alive(ctx, rt->bars[i])) {
+                iui_node_set_opacity(ctx, rt->bars[i], sel ? 1.0f : 0.0f);
+            }
         }
     }
 }
@@ -1008,14 +1029,14 @@ static iui_node_t build_tabs_impl(iui_ctx_t *ctx, const char *const *labels, uin
                                   void (*on_change)(iui_ctx_t *, int32_t, void *), void *ud) {
     iui_node_t bar = iui_build_box(ctx, &(iui_box_t){
         .layout = { .dir = IUI_DIR_ROW, .wrap = true, .align_y = IUI_CENTER,
-                    .w = segmented ? iui_auto() : iui_auto(),
+                    .w = iui_auto(),
                     .max_w = iui_pct(100.0f),
-                    .gap = iui_rem(segmented ? 0.25f : 0.4f),
-                    .pad = segmented ? iui_pad_rem(0.25f) : iui_pad_rem(0.0f) },
-        .style  = { .bg_tok = segmented ? IUI_TOK_SURFACE_ELEVATED : IUI_TOK_NONE,
+                    .gap = iui_rem(segmented ? 0.18f : 0.25f),
+                    .pad = segmented ? iui_pad_rem(0.22f) : iui_pad_rem(0.0f) },
+        .style  = { .bg_tok = segmented ? IUI_TOK_SURFACE_CARD : IUI_TOK_NONE,
                     .border_tok = segmented ? IUI_TOK_BORDER_SUBTLE : IUI_TOK_NONE,
                     .border_w = segmented ? 1.0f : 0.0f,
-                    .radius_rem = segmented ? 0.65f : 0.0f },
+                    .radius_rem = segmented ? 9.0f : 0.0f },
         .role   = IUI_A11Y_ROLE_TABLIST,
         .a11y_label = a11y_label ? a11y_label : (segmented ? "Segmented control" : "Tabs"),
     });
@@ -1023,7 +1044,7 @@ static iui_node_t build_tabs_impl(iui_ctx_t *ctx, const char *const *labels, uin
     if (segmented) {
         uint32_t bar_idx = 0u;
         if (iui_node_resolve(ctx, bar, &bar_idx)) {
-            /* Shrink-wrap tightly around buttons even inside a stretching IUI_COL */
+            /* Shrink-wrap tightly around pill buttons even inside a stretching IUI_COL */
             ctx->nodes.layout_hot[bar_idx].align_self = (uint8_t)IUI_START;
         }
     }
@@ -1038,25 +1059,61 @@ static iui_node_t build_tabs_impl(iui_ctx_t *ctx, const char *const *labels, uin
     rt->ud        = ud;
     rt->btns      = (iui_node_t *)iui_mem_calloc(&ctx->alloc, count, sizeof(iui_node_t));
     rt->lbls      = (iui_node_t *)iui_mem_calloc(&ctx->alloc, count, sizeof(iui_node_t));
+    if (!segmented) {
+        rt->bars  = (iui_node_t *)iui_mem_calloc(&ctx->alloc, count, sizeof(iui_node_t));
+    }
 
     iui_builder_push(ctx, bar);
     for (uint32_t i = 0u; i < count; i++) {
         const char *lbl = labels[i] ? labels[i] : "Tab";
-        iui_node_t b = iui_build_box(ctx, &(iui_box_t){
-            .layout = { .dir = IUI_DIR_ROW, .align_x = IUI_CENTER, .align_y = IUI_CENTER,
-                        .pad = iui_pad_xy_rem(0.75f, 0.35f), .min_w = iui_rem(2.35f), .min_h = iui_rem(2.2f) },
-            .style  = { .bg_tok = IUI_TOK_SURFACE_ELEVATED, .border_tok = IUI_TOK_BORDER_SUBTLE,
-                        .border_w = segmented ? 0.0f : 1.0f, .radius_rem = 0.5f },
-            .role   = IUI_A11Y_ROLE_TAB, .a11y_label = lbl,
-        });
-        uint32_t bidx = 0u;
-        if (iui_node_resolve(ctx, b, &bidx)) ctx->nodes.style_hot[bidx].cursor = (uint8_t)IUI_CURSOR_POINTER;
-        iui_a11y_set_states(ctx, b, IUI_A11Y_STATE_FOCUSABLE, true);
-        iui_builder_push(ctx, b);
-        iui_node_t t = iui_build_text(ctx, lbl, &(iui_text_t){
-            .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_PRIMARY, .non_selectable = true
-        });
-        iui_builder_pop(ctx);
+        iui_node_t b;
+        iui_node_t t;
+        if (segmented) {
+            b = iui_build_box(ctx, &(iui_box_t){
+                .layout = { .dir = IUI_DIR_ROW, .align_x = IUI_CENTER, .align_y = IUI_CENTER,
+                            .pad = iui_pad_xy_rem(0.80f, 0.32f), .min_w = iui_rem(2.35f), .min_h = iui_rem(2.15f) },
+                .style  = { .bg_tok = IUI_TOK_NONE, .border_tok = IUI_TOK_NONE,
+                            .border_w = 0.0f, .radius_rem = 9.0f },
+                .role   = IUI_A11Y_ROLE_TAB, .a11y_label = lbl,
+            });
+            uint32_t bidx = 0u;
+            if (iui_node_resolve(ctx, b, &bidx)) ctx->nodes.style_hot[bidx].cursor = (uint8_t)IUI_CURSOR_POINTER;
+            iui_a11y_set_states(ctx, b, IUI_A11Y_STATE_FOCUSABLE, true);
+            iui_builder_push(ctx, b);
+            t = iui_build_text(ctx, lbl, &(iui_text_t){
+                .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .non_selectable = true
+            });
+            iui_builder_pop(ctx);
+        } else {
+            /* Hairline-underline tab: transparent hoverable column with 2px cyan active bar */
+            b = iui_build_box(ctx, &(iui_box_t){
+                .layout = { .dir = IUI_DIR_COL, .align_x = IUI_STRETCH, .align_y = IUI_END,
+                            .min_w = iui_rem(2.35f), .min_h = iui_rem(2.25f) },
+                .style  = { .bg_tok = IUI_TOK_NONE, .border_tok = IUI_TOK_NONE,
+                            .border_w = 0.0f, .radius_rem = 0.28f },
+                .role   = IUI_A11Y_ROLE_TAB, .a11y_label = lbl,
+            });
+            uint32_t bidx = 0u;
+            if (iui_node_resolve(ctx, b, &bidx)) ctx->nodes.style_hot[bidx].cursor = (uint8_t)IUI_CURSOR_POINTER;
+            iui_a11y_set_states(ctx, b, IUI_A11Y_STATE_FOCUSABLE, true);
+            iui_builder_push(ctx, b);
+            iui_node_t lrow = iui_build_box(ctx, &(iui_box_t){
+                .layout = { .dir = IUI_DIR_ROW, .align_x = IUI_CENTER, .align_y = IUI_CENTER,
+                            .pad = iui_pad_xy_rem(0.75f, 0.40f), .h = iui_grow(1.0f) },
+            });
+            iui_builder_push(ctx, lrow);
+            t = iui_build_text(ctx, lbl, &(iui_text_t){
+                .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .non_selectable = true
+            });
+            iui_builder_pop(ctx);
+            iui_node_t ind = iui_build_box(ctx, &(iui_box_t){
+                .layout = { .w = iui_auto(), .h = iui_px(2.0f) },
+                .style  = { .bg_tok = IUI_TOK_ACCENT, .radius_rem = 0.08f, .opacity = 0.0f },
+            });
+            iui_node_set_pointer_events(ctx, ind, IUI_PE_NONE);
+            if (rt->bars) rt->bars[i] = ind;
+            iui_builder_pop(ctx);
+        }
 
         rt->btns[i] = b;
         rt->lbls[i] = t;
@@ -2258,8 +2315,8 @@ iui_node_t iui_build_code_block_spec(iui_ctx_t *ctx, const iui_code_block_t *spe
 
     iui_node_t box = iui_build_box(ctx, &(iui_box_t){
         .layout = { .dir = IUI_DIR_COL, .pad = iui_pad_trbl_rem(0.70f, 0.75f, 0.35f, 0.75f), .gap = iui_rem(0.45f), .w = iui_pct(100.0f) },
-        .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_BORDER_SUBTLE,
-                    .border_w = 1.0f, .radius_rem = 0.55f },
+        .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_NONE,
+                    .border_w = 0.0f, .radius_rem = 0.45f, .elev = IUI_ELEV_1 },
         .role   = IUI_A11Y_ROLE_REGION, .a11y_label = a11y,
     });
     if (iui_node_is_null(box)) return box;
@@ -2415,8 +2472,8 @@ iui_node_t iui_build_shell_cmd(iui_ctx_t *ctx, const iui_shell_cmd_t *spec) {
         outer = iui_build_box(ctx, &(iui_box_t){
             .layout = { .dir = IUI_DIR_COL, .gap = iui_rem(0.38f),
                         .pad = iui_pad_xy_rem(0.60f, 0.52f), .w = iui_pct(100.0f) },
-            .style  = { .bg_tok = IUI_TOK_SURFACE_ELEVATED, .border_tok = IUI_TOK_BORDER_SUBTLE,
-                        .border_w = 1.0f, .radius_rem = 0.55f },
+            .style  = { .bg_tok = IUI_TOK_SURFACE_ELEVATED, .border_tok = IUI_TOK_NONE,
+                        .border_w = 0.0f, .radius_rem = 0.45f },
         });
         if (iui_node_is_null(outer)) {
             iui_shell_cmd_free(rt);
@@ -2428,8 +2485,8 @@ iui_node_t iui_build_shell_cmd(iui_ctx_t *ctx, const iui_shell_cmd_t *spec) {
     iui_node_t bar = iui_build_box(ctx, &(iui_box_t){
         .layout = { .dir = IUI_DIR_ROW, .align_y = IUI_CENTER, .gap = iui_rem(0.40f),
                     .pad = iui_pad_trbl_rem(0.10f, 0.22f, 0.10f, 0.60f), .w = iui_pct(100.0f) },
-        .style  = { .bg_tok = IUI_TOK_SURFACE_BASE, .border_tok = IUI_TOK_BORDER_SUBTLE,
-                    .border_w = 1.0f, .radius_rem = 0.45f },
+        .style  = { .bg_tok = IUI_TOK_SURFACE_BASE, .border_tok = IUI_TOK_NONE,
+                    .border_w = 0.0f, .radius_rem = 0.28f },
         .role   = IUI_A11Y_ROLE_REGION, .a11y_label = cmd[0] ? cmd : "Shell command",
     });
     if (iui_node_is_null(bar)) {
@@ -2977,8 +3034,8 @@ static void iui_table_row_key(iui_ev_t *ev, void *ud) {
 iui_node_t iui_build_table(iui_ctx_t *ctx, const iui_table_t *spec) {
     iui_node_t tbl = iui_build_box(ctx, &(iui_box_t){
         .layout = { .dir = IUI_DIR_COL, .w = iui_pct(100.0f) },
-        .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_BORDER_SUBTLE,
-                    .border_w = 1.0f, .radius_rem = 0.60f },
+        .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_NONE,
+                    .border_w = 0.0f, .radius_rem = 0.45f, .elev = IUI_ELEV_1 },
         .role   = IUI_A11Y_ROLE_TABLE,
         .a11y_label = (spec && spec->a11y_label) ? spec->a11y_label : "Data table",
     });
@@ -3072,11 +3129,11 @@ iui_node_t iui_build_table(iui_ctx_t *ctx, const iui_table_t *spec) {
     }
     iui_builder_pop(ctx);
 
-    /* Crisp 1px header divider */
+    /* Subtle 1px horizontal hairline header divider (zero heavy gridlines) */
     {
         iui_node_t hdiv = iui_build_box(ctx, &(iui_box_t){
             .layout = { .w = iui_pct(100.0f), .h = iui_px(1.0f) },
-            .style  = { .bg_tok = IUI_TOK_BORDER_STRONG },
+            .style  = { .bg_tok = IUI_TOK_BORDER_SUBTLE },
         });
         iui_node_set_pointer_events(ctx, hdiv, IUI_PE_NONE);
     }

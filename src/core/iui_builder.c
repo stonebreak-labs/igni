@@ -224,10 +224,10 @@ iui_node_t iui_build_card(iui_ctx_t *ctx, const iui_card_t *spec) {
     st.bg_kind          = IUI_BG_SOLID;
     st.bg_tok           = (spec && spec->tone == IUI_TONE_ACCENT)
                         ? IUI_TOK_SURFACE_TINTED : IUI_TOK_SURFACE_CARD;
-    st.border_w         = 1.0f;
-    st.border_tok       = IUI_TOK_BORDER_SUBTLE;
-    st.radius           = iui_radii_all(ctx->tokens.rad_lg);
-    st.elev             = spec ? spec->elev : IUI_ELEV_1;
+    st.border_w         = 0.0f;
+    st.border_tok       = IUI_TOK_NONE;
+    st.radius           = iui_radii_all(ctx->tokens.rad_md);
+    st.elev             = (spec && spec->elev != IUI_ELEV_0) ? spec->elev : IUI_ELEV_1;
     st.backdrop_blur_px = spec ? spec->backdrop_blur : 0.0f;
     st.glass_crystal    = spec ? spec->glass_crystal : false;
     st.glass_bevel_px   = spec ? spec->glass_bevel_px : 0.0f;
@@ -252,9 +252,9 @@ iui_node_t iui_build_card(iui_ctx_t *ctx, const iui_card_t *spec) {
         }
         if (spec->badge) {
             iui_node_t b = iui_build_box(ctx, &(iui_box_t){
-                .layout = { .pad = iui_pad_xy_rem(0.5f, 0.2f), .align_x = IUI_CENTER, .align_y = IUI_CENTER },
-                .style  = { .bg_tok = IUI_TOK_SURFACE_TINTED, .border_tok = IUI_TOK_BORDER_STRONG,
-                            .border_w = 1.0f, .radius_rem = 0.5f }
+                .layout = { .pad = iui_pad_xy_rem(0.45f, 0.16f), .align_x = IUI_CENTER, .align_y = IUI_CENTER },
+                .style  = { .bg_tok = IUI_TOK_SURFACE_TINTED, .border_tok = IUI_TOK_NONE,
+                            .border_w = 0.0f, .radius_rem = 0.22f }
             });
             iui_builder_push(ctx, b);
             iui_build_text(ctx, spec->badge, &(iui_text_t){
@@ -358,9 +358,9 @@ static void iui_btn_resolve_visual(iui_btn_variant_t var, iui_tone_t tone,
     } else if (var == IUI_BTN_TINTED) {
         *out_bg_kind    = IUI_BG_SOLID;
         *out_bg_tok     = IUI_TOK_SURFACE_TINTED;
-        *out_border_w   = 1.0f;
-        *out_border_tok = IUI_TOK_BORDER_STRONG;
-        *out_fg_tok     = iui_btn_tone_fg(tone, IUI_TOK_FG_PRIMARY);
+        *out_border_w   = 0.0f;
+        *out_border_tok = IUI_TOK_NONE;
+        *out_fg_tok     = iui_btn_tone_fg(tone, IUI_TOK_ACCENT_FG);
     } else if (var == IUI_BTN_DANGER) {
         *out_bg_kind = IUI_BG_SOLID;
         *out_bg_tok  = IUI_TOK_DANGER_BG;
@@ -458,7 +458,7 @@ iui_node_t iui_build_button(iui_ctx_t *ctx, const iui_btn_t *spec) {
     iui_node_set_layout(ctx, node, &li);
 
     iui_style_t st = iui_style_default();
-    st.radius   = iui_radii_all(ctx->tokens.rad_md);
+    st.radius   = iui_radii_all(ctx->tokens.rad_sm);
     st.cursor   = init_disabled ? IUI_CURSOR_NOT_ALLOWED : IUI_CURSOR_POINTER;
     st.opacity  = init_disabled ? 0.55f : 1.0f;
 

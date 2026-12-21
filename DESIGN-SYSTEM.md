@@ -19,12 +19,12 @@
 
 Tokens are deterministically computed from scratch via `iui_tokens_build(&tok, &theme, accent_override_or_null)` across **4 built-in presets** (plus optional host callback `iui_theme_load_with()`):
 
-| Preset Enum | Display Name | Mode | Base | Card | Accent |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| `IUI_PRESET_IGNITE_CARBON` | Ignite Carbon | Dark | `#09090b` | `#131318` | `#f05d2e` |
-| `IUI_PRESET_STUDIO_INDIGO` | Studio Indigo | Dark | `#0b0c10` | `#13151d` | `#818cf8` |
-| `IUI_PRESET_ALABASTER_LIGHT` | Alabaster Light | Light | `#f6f6f8` | `#ffffff` | `#b93810` |
-| `IUI_PRESET_WARM_PAPER` | Warm Paper | Light | `#f5f2eb` | `#fffdf9` | `#b43e14` |
+| Preset Enum | Display Name | Mode | Base | Card | Elevated | Accent |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `IUI_PRESET_STONEBREAK_DARK` *(alias `IUI_PRESET_IGNITE_CARBON`)* | Stonebreak Dark | Dark | `#0b0e13` | `#191c21` | `#272a2f` | `#00a3d9` |
+| `IUI_PRESET_STUDIO_INDIGO` | Studio Indigo | Dark | `#0b0c10` | `#13151d` | `#1b1e29` | `#818cf8` |
+| `IUI_PRESET_STONEBREAK_LIGHT` *(alias `IUI_PRESET_ALABASTER_LIGHT`)* | Stonebreak Light | Light | `#f8f9ff` | `#ffffff` | `#e6e8ef` | `#006689` |
+| `IUI_PRESET_WARM_PAPER` | Warm Paper | Light | `#f5f2eb` | `#fffdf9` | `#ede8de` | `#b43e14` |
 
 ### 2.1 Semantic Color Tokens (`iui_color_tok_t`)
 | Token | Role & WCAG Guarantee |

@@ -83,10 +83,10 @@ static const char *const k_tokens_json =
     "  \"tones\": [\"IUI_TONE_DEFAULT\", \"IUI_TONE_ACCENT\", \"IUI_TONE_SUCCESS\", \"IUI_TONE_WARNING\", \"IUI_TONE_DANGER\", \"IUI_TONE_MUTED\"],\n"
     "  \"breakpoints_rem\": {\"XS\": \"<24\", \"SM\": \"24..34\", \"MD\": \"34..48\", \"LG\": \"48..64\", \"XL\": \">=64\"},\n"
     "  \"theme_presets\": [\n"
-    "    {\"id\": \"IUI_PRESET_IGNITE_CARBON\", \"name\": \"Ignite Carbon\", \"mode\": \"dark\", \"base\": \"#09090b\", \"card\": \"#131318\", \"accent\": \"#f05d2e\", \"description\": \"True neutral carbon obsidian with Ignite Ember accent\"},\n"
-    "    {\"id\": \"IUI_PRESET_STUDIO_INDIGO\", \"name\": \"Studio Indigo\", \"mode\": \"dark\", \"base\": \"#0b0c10\", \"card\": \"#13151d\", \"accent\": \"#818cf8\", \"description\": \"Refined cool graphite with crisp Indigo accent\"},\n"
-    "    {\"id\": \"IUI_PRESET_ALABASTER_LIGHT\", \"name\": \"Alabaster Light\", \"mode\": \"light\", \"base\": \"#f6f6f8\", \"card\": \"#ffffff\", \"accent\": \"#b93810\", \"description\": \"Pure daylight porcelain surfaces with deep Ember accent\"},\n"
-    "    {\"id\": \"IUI_PRESET_WARM_PAPER\", \"name\": \"Warm Paper\", \"mode\": \"light\", \"base\": \"#f5f2eb\", \"card\": \"#fffdf9\", \"accent\": \"#b43e14\", \"description\": \"Editorial warm ivory surfaces with terracotta ink\"}\n"
+    "    {\"id\": \"IUI_PRESET_STONEBREAK_DARK\", \"alias\": \"IUI_PRESET_IGNITE_CARBON\", \"name\": \"Stonebreak Dark\", \"mode\": \"dark\", \"base\": \"#0b0e13\", \"card\": \"#191c21\", \"elevated\": \"#272a2f\", \"accent\": \"#00a3d9\", \"description\": \"Basalt Obsidian with Electric Cyan & Molten Amber accents (default dark)\"},\n"
+    "    {\"id\": \"IUI_PRESET_STUDIO_INDIGO\", \"name\": \"Studio Indigo\", \"mode\": \"dark\", \"base\": \"#0b0c10\", \"card\": \"#13151d\", \"elevated\": \"#1b1e29\", \"accent\": \"#818cf8\", \"description\": \"Refined cool graphite with crisp Indigo accent\"},\n"
+    "    {\"id\": \"IUI_PRESET_STONEBREAK_LIGHT\", \"alias\": \"IUI_PRESET_ALABASTER_LIGHT\", \"name\": \"Stonebreak Light\", \"mode\": \"light\", \"base\": \"#f8f9ff\", \"card\": \"#ffffff\", \"elevated\": \"#e6e8ef\", \"accent\": \"#006689\", \"description\": \"Cool Alabaster surfaces with Deep Cyan & Burnt Amber accents (default light)\"},\n"
+    "    {\"id\": \"IUI_PRESET_WARM_PAPER\", \"name\": \"Warm Paper\", \"mode\": \"light\", \"base\": \"#f5f2eb\", \"card\": \"#fffdf9\", \"elevated\": \"#ede8de\", \"accent\": \"#b43e14\", \"description\": \"Editorial warm ivory surfaces with terracotta ink\"}\n"
     "  ]\n"
     "}\n";
 
@@ -178,10 +178,10 @@ static const char *const k_full_head_parts[] = {
     "  },\n",
 
     "  \"theme_presets\": [\n"
-    "    {\"id\": \"IUI_PRESET_IGNITE_CARBON\", \"name\": \"Ignite Carbon\", \"mode\": \"dark\", \"base\": \"#09090b\", \"card\": \"#131318\", \"accent\": \"#f05d2e\", \"description\": \"True neutral carbon obsidian with Ignite Ember accent\"},\n"
-    "    {\"id\": \"IUI_PRESET_STUDIO_INDIGO\", \"name\": \"Studio Indigo\", \"mode\": \"dark\", \"base\": \"#0b0c10\", \"card\": \"#13151d\", \"accent\": \"#818cf8\", \"description\": \"Refined cool graphite with crisp Indigo accent\"},\n"
-    "    {\"id\": \"IUI_PRESET_ALABASTER_LIGHT\", \"name\": \"Alabaster Light\", \"mode\": \"light\", \"base\": \"#f6f6f8\", \"card\": \"#ffffff\", \"accent\": \"#b93810\", \"description\": \"Pure daylight porcelain surfaces with deep Ember accent\"},\n"
-    "    {\"id\": \"IUI_PRESET_WARM_PAPER\", \"name\": \"Warm Paper\", \"mode\": \"light\", \"base\": \"#f5f2eb\", \"card\": \"#fffdf9\", \"accent\": \"#b43e14\", \"description\": \"Editorial warm ivory surfaces with terracotta ink\"}\n"
+    "    {\"id\": \"IUI_PRESET_STONEBREAK_DARK\", \"alias\": \"IUI_PRESET_IGNITE_CARBON\", \"name\": \"Stonebreak Dark\", \"mode\": \"dark\", \"base\": \"#0b0e13\", \"card\": \"#191c21\", \"elevated\": \"#272a2f\", \"accent\": \"#00a3d9\", \"description\": \"Basalt Obsidian with Electric Cyan & Molten Amber accents (default dark)\"},\n"
+    "    {\"id\": \"IUI_PRESET_STUDIO_INDIGO\", \"name\": \"Studio Indigo\", \"mode\": \"dark\", \"base\": \"#0b0c10\", \"card\": \"#13151d\", \"elevated\": \"#1b1e29\", \"accent\": \"#818cf8\", \"description\": \"Refined cool graphite with crisp Indigo accent\"},\n"
+    "    {\"id\": \"IUI_PRESET_STONEBREAK_LIGHT\", \"alias\": \"IUI_PRESET_ALABASTER_LIGHT\", \"name\": \"Stonebreak Light\", \"mode\": \"light\", \"base\": \"#f8f9ff\", \"card\": \"#ffffff\", \"elevated\": \"#e6e8ef\", \"accent\": \"#006689\", \"description\": \"Cool Alabaster surfaces with Deep Cyan & Burnt Amber accents (default light)\"},\n"
+    "    {\"id\": \"IUI_PRESET_WARM_PAPER\", \"name\": \"Warm Paper\", \"mode\": \"light\", \"base\": \"#f5f2eb\", \"card\": \"#fffdf9\", \"elevated\": \"#ede8de\", \"accent\": \"#b43e14\", \"description\": \"Editorial warm ivory surfaces with terracotta ink\"}\n"
     "  ],\n"
     "  \"component_count\": 38,\n"
     "  \"components\": {\n"

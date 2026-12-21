@@ -8,8 +8,9 @@ extern "C" {
 #endif
 
 /* ==================== Single Source-of-Truth Theme Palette ====================
- * Curated neutral Obsidian Dark & Alabaster Light palettes + pluggable host loader.
- * Tokens are always computed deterministically from scratch (100% idempotent).
+ * Stonebreak Core Dark & Light default palettes + optional Studio Indigo & Warm Paper
+ * presets + pluggable host loader. Tokens are always computed deterministically from
+ * scratch (100% idempotent, 0.0000% roundtrip drift).
  */
 typedef struct {
     bool       is_dark;
@@ -100,15 +101,18 @@ typedef void (*iui_theme_loader_fn)(iui_theme_t *theme, void *ud);
 
 /* Curated built-in flagship theme presets */
 typedef enum {
-    IUI_PRESET_IGNITE_CARBON = 0, /* Neutral carbon obsidian + Ignite Ember accent (default dark) */
-    IUI_PRESET_STUDIO_INDIGO,     /* Deep studio graphite + crisp Indigo accent */
-    IUI_PRESET_ALABASTER_LIGHT,   /* Pure daylight porcelain + deep Ember accent (default light) */
-    IUI_PRESET_WARM_PAPER         /* Editorial warm ivory paper + terracotta ink */
+    IUI_PRESET_STONEBREAK_DARK  = 0, /* Basalt Obsidian + Electric Cyan + Molten Amber (default dark) */
+    IUI_PRESET_IGNITE_CARBON    = 0, /* Source-compatible alias for IUI_PRESET_STONEBREAK_DARK */
+    IUI_PRESET_STUDIO_INDIGO    = 1, /* Deep studio graphite + crisp Indigo accent */
+    IUI_PRESET_STONEBREAK_LIGHT = 2, /* Cool Alabaster + Deep Cyan + Burnt Amber (default light) */
+    IUI_PRESET_ALABASTER_LIGHT  = 2, /* Source-compatible alias for IUI_PRESET_STONEBREAK_LIGHT */
+    IUI_PRESET_WARM_PAPER       = 3  /* Editorial warm ivory paper + terracotta ink */
 } iui_theme_preset_t;
 
-/* Initialize curated Ignite Carbon (dark) or Alabaster (light) defaults (zero I/O) */
-void iui_theme_init_defaults(iui_theme_t *theme, bool is_dark);
-void iui_theme_init_preset(iui_theme_t *theme, iui_theme_preset_t preset);
+/* Initialize Stonebreak Core Dark or Light defaults (zero I/O) */
+void        iui_theme_init_defaults(iui_theme_t *theme, bool is_dark);
+void        iui_theme_init_preset(iui_theme_t *theme, iui_theme_preset_t preset);
+const char *iui_theme_preset_name(iui_theme_preset_t preset);
 
 /* Load defaults and optionally invoke host loader callback */
 void iui_theme_load_with(iui_theme_t *theme, bool is_dark,

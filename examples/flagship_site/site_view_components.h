@@ -99,7 +99,7 @@ static void cw_btn_preview_sync(iui_ctx_t *ctx, void *ud) {
 /* ── Page 2 (Selection Controls): Live Zero-Layout Readout ── */
 static const char *const k_cw_sel_radios[3] = { "Wayland + Vulkan", "WASM WebGPU", "Static musl" };
 static const char *const k_cw_sel_segs[3]   = { "OLED Gray", "4x MSAA", "Kawase" };
-static const char *const k_cw_sel_opts[4]   = { "Ignite Carbon", "Studio Indigo", "Alabaster Light", "Warm Paper" };
+static const char *const k_cw_sel_opts[4]   = { "Stonebreak Dark", "Studio Indigo", "Stonebreak Light", "Warm Paper" };
 
 static void cw_sel_compute_readout(iui_ctx_t *ctx, iui_str_buf_t *out, void *ud) {
     site_app_t *app = (site_app_t *)ud;
