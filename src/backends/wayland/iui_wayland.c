@@ -602,6 +602,8 @@ static iui_wl_win_t *alloc_win_slot(iui_wl_backend_t *be) {
     return NULL;
 }
 
+static void wl_vtable_win_destroy(void *ud, iui_win_t win);
+
 static bool wl_vtable_win_create(void *ud, iui_win_t win, const char *title, float w, float h, float dpi) {
     iui_wl_backend_t *be = (iui_wl_backend_t *)ud;
     iui_wl_win_t *slot = alloc_win_slot(be);
@@ -618,14 +620,24 @@ static bool wl_vtable_win_create(void *ud, iui_win_t win, const char *title, flo
 
     if (be->headless) {
         slot->configured = true;
-        return iui_vk_surf_init_headless(&be->vk, &slot->vk_surf, slot->phys_w, slot->phys_h);
+        if (!iui_vk_surf_init_headless(&be->vk, &slot->vk_surf, slot->phys_w, slot->phys_h)) {
+            wl_vtable_win_destroy(be, win);
+            return false;
+        }
+        return true;
     }
 
-    if (!be->comp || !be->xdg_base) return false;
+    if (!be->comp || !be->xdg_base) {
+        wl_vtable_win_destroy(be, win);
+        return false;
+    }
     slot->wl_surf = wl_compositor_create_surface(be->comp);
+    if (!slot->wl_surf) { wl_vtable_win_destroy(be, win); return false; }
     slot->xdg_surf = xdg_wm_base_get_xdg_surface(be->xdg_base, slot->wl_surf);
+    if (!slot->xdg_surf) { wl_vtable_win_destroy(be, win); return false; }
     xdg_surface_add_listener(slot->xdg_surf, &k_xdg_surf_l, slot);
     slot->xdg_top = xdg_surface_get_toplevel(slot->xdg_surf);
+    if (!slot->xdg_top) { wl_vtable_win_destroy(be, win); return false; }
     xdg_toplevel_add_listener(slot->xdg_top, &k_xdg_top_l, slot);
     xdg_toplevel_set_title(slot->xdg_top, (title && title[0]) ? title : "Ignite UI");
     xdg_toplevel_set_app_id(slot->xdg_top, "ignite-ui");
@@ -633,18 +645,24 @@ static bool wl_vtable_win_create(void *ud, iui_win_t win, const char *title, flo
 
     if (be->viewporter) {
         slot->viewport = wp_viewporter_get_viewport(be->viewporter, slot->wl_surf);
-        wp_viewport_set_destination(slot->viewport, (int32_t)lroundf(slot->logical_w), (int32_t)lroundf(slot->logical_h));
+        if (slot->viewport) {
+            wp_viewport_set_destination(slot->viewport, (int32_t)lroundf(slot->logical_w), (int32_t)lroundf(slot->logical_h));
+        }
     }
     if (be->frac_mgr) {
         slot->frac_scale = wp_fractional_scale_manager_v1_get_fractional_scale(be->frac_mgr, slot->wl_surf);
-        wp_fractional_scale_v1_add_listener(slot->frac_scale, &k_frac_l, slot);
+        if (slot->frac_scale) wp_fractional_scale_v1_add_listener(slot->frac_scale, &k_frac_l, slot);
     }
 
     wl_surface_commit(slot->wl_surf);
     wl_display_roundtrip(be->dpy);
     sync_win_surface_scale(slot);
     slot->needs_resize = false;
-    return iui_vk_surf_init_wayland(&be->vk, &slot->vk_surf, be->dpy, slot->wl_surf, slot->phys_w, slot->phys_h);
+    if (!iui_vk_surf_init_wayland(&be->vk, &slot->vk_surf, be->dpy, slot->wl_surf, slot->phys_w, slot->phys_h)) {
+        wl_vtable_win_destroy(be, win);
+        return false;
+    }
+    return true;
 }
 
 static bool wl_vtable_popup_create(void *ud, iui_win_t win, iui_win_t parent_win,
@@ -666,11 +684,19 @@ static bool wl_vtable_popup_create(void *ud, iui_win_t win, iui_win_t parent_win
 
     if (be->headless) {
         slot->configured = true;
-        return iui_vk_surf_init_headless(&be->vk, &slot->vk_surf, slot->phys_w, slot->phys_h);
+        if (!iui_vk_surf_init_headless(&be->vk, &slot->vk_surf, slot->phys_w, slot->phys_h)) {
+            wl_vtable_win_destroy(be, win);
+            return false;
+        }
+        return true;
     }
 
-    if (!be->comp || !be->xdg_base || !parent || !parent->xdg_surf) return false;
+    if (!be->comp || !be->xdg_base || !parent || !parent->xdg_surf) {
+        wl_vtable_win_destroy(be, win);
+        return false;
+    }
     struct xdg_positioner *pos = xdg_wm_base_create_positioner(be->xdg_base);
+    if (!pos) { wl_vtable_win_destroy(be, win); return false; }
     xdg_positioner_set_size(pos, (int32_t)lroundf(slot->logical_w), (int32_t)lroundf(slot->logical_h));
     int32_t aw = (int32_t)lroundf(anchor.w); if (aw < 1) aw = 1;
     int32_t ah = (int32_t)lroundf(anchor.h); if (ah < 1) ah = 1;
@@ -685,29 +711,38 @@ static bool wl_vtable_popup_create(void *ud, iui_win_t win, iui_win_t parent_win
         XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_FLIP_Y);
 
     slot->wl_surf = wl_compositor_create_surface(be->comp);
+    if (!slot->wl_surf) { xdg_positioner_destroy(pos); wl_vtable_win_destroy(be, win); return false; }
     slot->xdg_surf = xdg_wm_base_get_xdg_surface(be->xdg_base, slot->wl_surf);
+    if (!slot->xdg_surf) { xdg_positioner_destroy(pos); wl_vtable_win_destroy(be, win); return false; }
     xdg_surface_add_listener(slot->xdg_surf, &k_xdg_surf_l, slot);
     slot->xdg_pop = xdg_surface_get_popup(slot->xdg_surf, parent->xdg_surf, pos);
-    xdg_popup_add_listener(slot->xdg_pop, &k_xdg_pop_l, slot);
     xdg_positioner_destroy(pos);
+    if (!slot->xdg_pop) { wl_vtable_win_destroy(be, win); return false; }
+    xdg_popup_add_listener(slot->xdg_pop, &k_xdg_pop_l, slot);
 
     if (be->seat && be->last_input_serial != 0u) {
         xdg_popup_grab(slot->xdg_pop, be->seat, be->last_input_serial);
     }
     if (be->viewporter) {
         slot->viewport = wp_viewporter_get_viewport(be->viewporter, slot->wl_surf);
-        wp_viewport_set_destination(slot->viewport, (int32_t)lroundf(slot->logical_w), (int32_t)lroundf(slot->logical_h));
+        if (slot->viewport) {
+            wp_viewport_set_destination(slot->viewport, (int32_t)lroundf(slot->logical_w), (int32_t)lroundf(slot->logical_h));
+        }
     }
     if (be->frac_mgr) {
         slot->frac_scale = wp_fractional_scale_manager_v1_get_fractional_scale(be->frac_mgr, slot->wl_surf);
-        wp_fractional_scale_v1_add_listener(slot->frac_scale, &k_frac_l, slot);
+        if (slot->frac_scale) wp_fractional_scale_v1_add_listener(slot->frac_scale, &k_frac_l, slot);
     }
 
     wl_surface_commit(slot->wl_surf);
     wl_display_roundtrip(be->dpy);
     sync_win_surface_scale(slot);
     slot->needs_resize = false;
-    return iui_vk_surf_init_wayland(&be->vk, &slot->vk_surf, be->dpy, slot->wl_surf, slot->phys_w, slot->phys_h);
+    if (!iui_vk_surf_init_wayland(&be->vk, &slot->vk_surf, be->dpy, slot->wl_surf, slot->phys_w, slot->phys_h)) {
+        wl_vtable_win_destroy(be, win);
+        return false;
+    }
+    return true;
 }
 
 static void wl_frame_done(void *data, struct wl_callback *cb, uint32_t time_ms) {
@@ -1065,8 +1100,10 @@ void iui_wl_backend_destroy(iui_wl_backend_t *be) {
     memset(be, 0, sizeof(*be));
 }
 
-bool iui_wl_backend_render_win(iui_wl_backend_t *be, iui_win_t win, bool force_compile,
-                               const char *headless_png_out, uint8_t *out_rgba8_or_null) {
+static bool wl_backend_render_win_ex(iui_wl_backend_t *be, iui_win_t win, bool force_compile,
+                                     const char *headless_png_out, uint8_t *out_rgba8_or_null,
+                                     bool *out_presented) {
+    if (out_presented) *out_presented = false;
     if (!be || !be->ctx) return false;
     iui_wl_win_t *w = find_win_by_handle(be, win);
     if (!w || !w->configured) return false;
@@ -1081,7 +1118,10 @@ bool iui_wl_backend_render_win(iui_wl_backend_t *be, iui_win_t win, bool force_c
         w->logical_w = lw; w->logical_h = lh; w->dpi_scale = dpi;
         w->phys_w = pw; w->phys_h = ph;
         w->needs_resize = false;
-        if (!iui_vk_surf_resize(&be->vk, &w->vk_surf, pw, ph)) return false;
+        if (!iui_vk_surf_resize(&be->vk, &w->vk_surf, pw, ph)) {
+            w->needs_resize = true;
+            return false;
+        }
         force_compile = true;
     }
 
@@ -1096,8 +1136,18 @@ bool iui_wl_backend_render_win(iui_wl_backend_t *be, iui_win_t win, bool force_c
     const iui_tokens_t *tok = iui_ctx_tokens(be->ctx);
     float clear[4] = { tok->surface_base.r, tok->surface_base.g, tok->surface_base.b, 1.0f };
     float t_sec = (float)(wl_now_ms(be) - be->start_ms) * 0.001f;
-    return iui_vk_render_plan(&be->vk, &w->vk_surf, &w->plan, w->dpi_scale, tok->is_dark, t_sec,
-                              clear, headless_png_out, out_rgba8_or_null);
+    bool ok = iui_vk_render_plan(&be->vk, &w->vk_surf, &w->plan, w->dpi_scale, tok->is_dark, t_sec,
+                                 clear, headless_png_out, out_rgba8_or_null);
+    if (w->vk_surf.swapchain_out_of_date) {
+        w->needs_resize = true;
+    }
+    if (ok && out_presented) *out_presented = true;
+    return ok;
+}
+
+bool iui_wl_backend_render_win(iui_wl_backend_t *be, iui_win_t win, bool force_compile,
+                               const char *headless_png_out, uint8_t *out_rgba8_or_null) {
+    return wl_backend_render_win_ex(be, win, force_compile, headless_png_out, out_rgba8_or_null, NULL);
 }
 
 bool iui_wl_backend_win_phys_size(const iui_wl_backend_t *be, iui_win_t win,
@@ -2492,24 +2542,45 @@ void iui_wl_backend_run(iui_wl_backend_t *be, iui_win_t primary_win) {
         }
 
         /* Render every active dirty window & popup */
+        bool any_needs_resize = false;
         for (uint32_t i = 0u; i < IUI_WL_MAX_WINDOWS; i++) {
             if (!be->wins[i].active) continue;
-            bool rendered = iui_wl_backend_render_win(be, be->wins[i].handle, first_frame, NULL, NULL);
-            if (!rendered && be->wins[i].frame_cb && be->wins[i].wl_surf && frame_cbs_active) {
+            bool presented = false;
+            (void)wl_backend_render_win_ex(be, be->wins[i].handle, first_frame, NULL, NULL, &presented);
+            /* Always commit double-buffered wl_surface_frame if Vulkan did not present (clean skip or error) */
+            if (be->wins[i].frame_cb && !presented && be->wins[i].wl_surf) {
                 wl_surface_commit(be->wins[i].wl_surf);
             }
+            if (be->wins[i].needs_resize) any_needs_resize = true;
         }
         first_frame = false;
 
         arm_core_timerfd(be, wl_now_ms(be));
 
+        bool wl_need_pollout = false;
         if (!be->headless && be->dpy) {
+            if (wl_display_get_error(be->dpy) != 0) {
+                be->running = false;
+                break;
+            }
             bool dispatched = false;
             while (wl_display_prepare_read(be->dpy) != 0) {
-                wl_display_dispatch_pending(be->dpy);
+                if (wl_display_dispatch_pending(be->dpy) < 0) {
+                    be->running = false;
+                    break;
+                }
                 dispatched = true;
             }
-            wl_display_flush(be->dpy);
+            if (!be->running) break;
+            if (wl_display_flush(be->dpy) < 0) {
+                if (errno == EAGAIN) {
+                    wl_need_pollout = true;
+                } else {
+                    wl_display_cancel_read(be->dpy);
+                    be->running = false;
+                    break;
+                }
+            }
             if (dispatched) {
                 wl_display_cancel_read(be->dpy);
                 wl_flush_pending_motion(be);
@@ -2518,7 +2589,11 @@ void iui_wl_backend_run(iui_wl_backend_t *be, iui_win_t primary_win) {
         }
 
         struct pollfd pfds[5u + IUI_WL_MAX_EXTRA_FDS];
-        pfds[0] = (struct pollfd){ .fd = wl_fd,         .events = POLLIN, .revents = 0 };
+        pfds[0] = (struct pollfd){
+            .fd = wl_fd,
+            .events = (short)(POLLIN | (wl_need_pollout ? POLLOUT : 0)),
+            .revents = 0,
+        };
         pfds[1] = (struct pollfd){ .fd = be->repeat_fd, .events = POLLIN, .revents = 0 };
         pfds[2] = (struct pollfd){ .fd = be->timer_fd,  .events = POLLIN, .revents = 0 };
         pfds[3] = (struct pollfd){ .fd = be->wake_fd,   .events = POLLIN, .revents = 0 };
@@ -2534,31 +2609,63 @@ void iui_wl_backend_run(iui_wl_backend_t *be, iui_win_t primary_win) {
                 .revents = 0,
             };
         }
-        /* Sleep at 0% idle CPU when no animation or active tick is running! */
-        int timeout_ms = (anim_active || tick_wants) ? 7 : -1;
+        /* Sleep at 0% idle CPU when no animation, active tick, or pending swapchain recovery is running! */
+        int timeout_ms = (anim_active || tick_wants || any_needs_resize) ? 7 : -1;
         int pr = poll(pfds, 5u + n_extra, timeout_ms);
         if (!be->headless && be->dpy) {
+            if (pr > 0 && (pfds[0].revents & (POLLHUP | POLLERR | POLLNVAL))) {
+                wl_display_cancel_read(be->dpy);
+                be->running = false;
+                break;
+            }
             if (pr > 0 && (pfds[0].revents & POLLIN)) {
-                wl_display_read_events(be->dpy);
-                wl_display_dispatch_pending(be->dpy);
+                if (wl_display_read_events(be->dpy) < 0 ||
+                    wl_display_dispatch_pending(be->dpy) < 0 ||
+                    wl_display_get_error(be->dpy) != 0) {
+                    be->running = false;
+                    break;
+                }
                 /* Coalesce any burst Wayland events already queued in socket buffer before presenting */
                 for (int drain = 0; drain < 8; drain++) {
                     if (wl_display_prepare_read(be->dpy) != 0) {
-                        wl_display_dispatch_pending(be->dpy);
+                        if (wl_display_dispatch_pending(be->dpy) < 0) {
+                            be->running = false;
+                            break;
+                        }
                         continue;
                     }
                     struct pollfd wlp = { .fd = wl_fd, .events = POLLIN, .revents = 0 };
-                    if (poll(&wlp, 1, 0) > 0 && (wlp.revents & POLLIN)) {
-                        wl_display_read_events(be->dpy);
-                        wl_display_dispatch_pending(be->dpy);
+                    int wpr = poll(&wlp, 1, 0);
+                    if (wpr > 0 && (wlp.revents & (POLLHUP | POLLERR | POLLNVAL))) {
+                        wl_display_cancel_read(be->dpy);
+                        be->running = false;
+                        break;
+                    }
+                    if (wpr > 0 && (wlp.revents & POLLIN)) {
+                        if (wl_display_read_events(be->dpy) < 0 ||
+                            wl_display_dispatch_pending(be->dpy) < 0) {
+                            be->running = false;
+                            break;
+                        }
                     } else {
                         wl_display_cancel_read(be->dpy);
                         break;
                     }
                 }
+                if (!be->running) break;
                 wl_flush_pending_motion(be);
             } else {
                 wl_display_cancel_read(be->dpy);
+            }
+            if (pr > 0 && (pfds[0].revents & POLLOUT)) {
+                if (wl_display_flush(be->dpy) < 0 && errno != EAGAIN) {
+                    be->running = false;
+                    break;
+                }
+            }
+            if (wl_display_get_error(be->dpy) != 0) {
+                be->running = false;
+                break;
             }
         }
         if (pr > 0 && be->repeat_fd >= 0 && (pfds[1].revents & POLLIN)) {

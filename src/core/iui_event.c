@@ -1907,7 +1907,8 @@ void iui_focus_trap_push(iui_ctx_t *ctx, iui_node_t modal_root, iui_node_t resto
 void iui_focus_trap_pop(iui_ctx_t *ctx) {
     if (!ctx || ctx->focus_trap_len == 0u) return;
     iui_focus_trap_t popped = ctx->focus_traps[--ctx->focus_trap_len];
-    if (iui_node_is_alive(ctx, popped.restore_focus)) {
+    if (iui_node_is_alive(ctx, popped.restore_focus) &&
+        iui_node_is_effectively_visible(ctx, popped.restore_focus)) {
         iui_focus_set(ctx, popped.restore_focus);
     } else {
         iui_focus_clear(ctx);
@@ -1933,13 +1934,15 @@ void iui_focus_trap_pop_node(iui_ctx_t *ctx, iui_node_t modal_root, bool restore
     if (!was_top) {
         /* Transfer restore_focus upward if the entry above pointed inside the closed modal */
         if (found < ctx->focus_trap_len &&
-            !iui_node_is_alive(ctx, ctx->focus_traps[found].restore_focus)) {
+            (!iui_node_is_alive(ctx, ctx->focus_traps[found].restore_focus) ||
+             !iui_node_is_effectively_visible(ctx, ctx->focus_traps[found].restore_focus))) {
             ctx->focus_traps[found].restore_focus = popped.restore_focus;
         }
         return;
     }
     if (restore) {
-        if (iui_node_is_alive(ctx, popped.restore_focus)) {
+        if (iui_node_is_alive(ctx, popped.restore_focus) &&
+            iui_node_is_effectively_visible(ctx, popped.restore_focus)) {
             iui_focus_set(ctx, popped.restore_focus);
         } else {
             iui_focus_clear(ctx);

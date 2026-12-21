@@ -90,12 +90,19 @@ async function ensureBooted(baseUrl) {
         sdkDirs.add(acc);
       }
     }
-  })();
+  })().catch((err) => {
+    bootPromise = null;
+    throw err;
+  });
   return bootPromise;
 }
 
-// Parse compiled guest WASM binary to verify all active data segments stay inside
-// the host's dedicated sandbox region and count indirect table slots needed.
+// Parse compiled guest WASM binary to verify:
+//  - active data segments (SEC_DATA) stay inside [sandboxBase, sandboxBase + sandboxSize]
+//  - zero-initialized .bss end via linker __heap_base probe (SEC_EXPORT + SEC_CODE) stays in sandbox
+//  - mutable i32 globals (including __stack_pointer in SEC_GLOBAL) stay in sandbox
+//  - no unexpected own linear memory (SEC_MEMORY) or oversized memory import (SEC_IMPORT)
+//  - indirect table slots needed (SEC_ELEM)
 function inspectGuestWasm(bytes) {
   let pos = 8; // skip \0asm + version
   const len = bytes.length;
@@ -120,18 +127,91 @@ function inspectGuestWasm(bytes) {
     if (shift < 32 && (b & 0x40)) v |= (~0 << shift);
     return v;
   };
+  const readStr = () => {
+    const slen = readUleb();
+    const s = dec.decode(bytes.subarray(pos, pos + slen));
+    pos += slen;
+    return s;
+  };
 
   let minDataAddr = 0xffffffff;
   let maxDataEnd = 0;
   let maxTableEnd = 0;
+  let numImpFuncs = 0;
+  let heapEndFuncIdx = -1;
+  let heapEnd = 0;
+  let hasOwnMemory = false;
+  let memMinPages = 0;
+  const mutI32Globals = [];
+  const allI32Globals = [];
 
   while (pos < len) {
     const secId = bytes[pos++];
     const secSize = readUleb();
     const secEnd = pos + secSize;
-    if (secId === 9) { // SEC_ELEM
+    if (secId === 2) { // SEC_IMPORT
       const count = readUleb();
-      for (let i = 0; i < count; i++) {
+      for (let i = 0; i < count && pos < secEnd; i++) {
+        readStr(); // module
+        readStr(); // name
+        const kind = bytes[pos++];
+        if (kind === 0) {
+          readUleb(); // type idx
+          numImpFuncs++;
+        } else if (kind === 1) { // table
+          pos++; // elemtype
+          const fl = bytes[pos++];
+          readUleb();
+          if (fl & 1) readUleb();
+        } else if (kind === 2) { // memory
+          const fl = bytes[pos++];
+          const mn = readUleb();
+          if (fl & 1) readUleb();
+          if (mn > memMinPages) memMinPages = mn;
+        } else if (kind === 3) { // global
+          pos += 2; // valtype + mut
+        }
+      }
+    } else if (secId === 5) { // SEC_MEMORY
+      const count = readUleb();
+      if (count > 0) hasOwnMemory = true;
+      for (let i = 0; i < count && pos < secEnd; i++) {
+        const fl = bytes[pos++];
+        const mn = readUleb();
+        if (fl & 1) readUleb();
+        if (mn > memMinPages) memMinPages = mn;
+      }
+    } else if (secId === 6) { // SEC_GLOBAL
+      const count = readUleb();
+      for (let i = 0; i < count && pos < secEnd; i++) {
+        const valType = bytes[pos++];
+        const mut = bytes[pos++];
+        const op = bytes[pos++];
+        let initVal = null;
+        if (op === 0x41) initVal = readSleb() >>> 0;
+        else if (op === 0x42) readSleb();
+        else if (op === 0x43) pos += 4;
+        else if (op === 0x44) pos += 8;
+        while (pos < secEnd && bytes[pos] !== 0x0b) pos++;
+        if (pos < secEnd) pos++; // OP_END
+        if (valType === 0x7f && initVal !== null) {
+          allI32Globals.push({ mut: mut !== 0, val: initVal });
+          if (mut !== 0) mutI32Globals.push(initVal);
+        }
+      }
+    } else if (secId === 7) { // SEC_EXPORT
+      const count = readUleb();
+      for (let i = 0; i < count && pos < secEnd; i++) {
+        const name = readStr();
+        const kind = bytes[pos++];
+        const idx = readUleb();
+        if (kind === 0 && name === "__iui_studio_heap_end") {
+          heapEndFuncIdx = idx;
+        }
+      }
+    } else if (secId === 9) { // SEC_ELEM
+      const count = readUleb();
+      for (let i = 0; i < count && pos < secEnd; i++) {
         const flags = readUleb();
         if (flags === 0) {
           const op = bytes[pos++];
@@ -144,9 +224,23 @@ function inspectGuestWasm(bytes) {
           if (offset + nElems > maxTableEnd) maxTableEnd = offset + nElems;
         }
       }
+    } else if (secId === 10 && heapEndFuncIdx >= 0) { // SEC_CODE
+      const count = readUleb();
+      for (let i = 0; i < count && pos < secEnd; i++) {
+        const bodySize = readUleb();
+        const bodyEnd = pos + bodySize;
+        if (numImpFuncs + i === heapEndFuncIdx) {
+          const nLocals = readUleb();
+          if (nLocals === 0 && pos < bodyEnd && bytes[pos] === 0x41) {
+            pos++;
+            heapEnd = readSleb() >>> 0;
+          }
+        }
+        pos = bodyEnd;
+      }
     } else if (secId === 11) { // SEC_DATA
       const count = readUleb();
-      for (let i = 0; i < count; i++) {
+      for (let i = 0; i < count && pos < secEnd; i++) {
         const flags = readUleb();
         if (flags === 0) {
           const op = bytes[pos++];
@@ -164,13 +258,19 @@ function inspectGuestWasm(bytes) {
     }
     pos = secEnd;
   }
-  return { minDataAddr, maxDataEnd, maxTableEnd };
+  return { minDataAddr, maxDataEnd, maxTableEnd, heapEnd, hasOwnMemory, memMinPages, mutI32Globals, allI32Globals };
 }
 
 function compileC11({ source, sandboxBase, sandboxSize, tableBase }) {
   const t0 = performance.now();
   const rwFiles = new Map();
   rwFiles.set("tmp/snippet.c", new MemFile(enc.encode(source)));
+  // Linker __heap_base probe captures exact stack + .data + zero-initialized .bss end
+  // without executing guest code (statically decoded from SEC_CODE in inspectGuestWasm).
+  rwFiles.set("tmp/__iui_bounds.c", new MemFile(enc.encode(
+    "extern unsigned char __heap_base[];\n" +
+    "unsigned int __iui_studio_heap_end(void) { return (unsigned int)(unsigned long)__heap_base; }\n"
+  )));
 
   const getFile = (np) => {
     if (rwFiles.has(np)) return rwFiles.get(np);
@@ -198,8 +298,10 @@ function compileC11({ source, sandboxBase, sandboxSize, tableBase }) {
     `--stack-size=${stackTop}`,
     "--entry-point=",
     "-e", "studio_mount",
+    "-e", "__iui_studio_heap_end",
     "-o", "/tmp/out.wasm",
     "/tmp/snippet.c",
+    "/tmp/__iui_bounds.c",
   ];
 
   const openFds = new Map();
@@ -420,11 +522,30 @@ function compileC11({ source, sandboxBase, sandboxSize, tableBase }) {
   const wasmBytes = outFile.toBytes();
   const info = inspectGuestWasm(wasmBytes);
   const sandboxEnd = (sandboxBase + sandboxSize) >>> 0;
-  if (info.maxDataEnd > sandboxEnd || (info.minDataAddr !== 0xffffffff && info.minDataAddr < sandboxBase)) {
+  if (info.hasOwnMemory) {
     return {
       ok: false,
       compileMs,
-      diagnostics: `Static data (${info.maxDataEnd - sandboxBase} B) exceeds Studio 128 KB sandbox buffer`,
+      diagnostics: "Guest module unexpectedly defines its own linear memory outside Studio sandbox",
+    };
+  }
+  for (const sp of info.mutI32Globals) {
+    if (sp <= sandboxBase || sp > sandboxEnd) {
+      return {
+        ok: false,
+        compileMs,
+        diagnostics: `Guest stack pointer (0x${sp.toString(16)}) outside Studio sandbox [0x${sandboxBase.toString(16)}, 0x${sandboxEnd.toString(16)})`,
+      };
+    }
+  }
+  const effectiveEnd = Math.max(info.maxDataEnd, info.heapEnd);
+  if (info.heapEnd === 0 || info.heapEnd < sandboxBase || effectiveEnd > sandboxEnd ||
+      (info.minDataAddr !== 0xffffffff && info.minDataAddr < sandboxBase)) {
+    const usedBytes = Math.max(0, effectiveEnd - sandboxBase);
+    return {
+      ok: false,
+      compileMs,
+      diagnostics: `Static data + .bss (${usedBytes} B) exceeds Studio ${Math.floor(sandboxSize / 1024)} KB sandbox buffer`,
     };
   }
 

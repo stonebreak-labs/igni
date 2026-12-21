@@ -225,6 +225,7 @@ typedef struct {
     float      rem_px;
     float      win_w;
     float      win_h;
+    float      cur_bp_w;
     iui_bp_t   cur_bp;
     uint32_t   visits;
     uint32_t   cache_hits;
@@ -233,32 +234,49 @@ typedef struct {
     uint32_t   anchored_cap;
 } iui_solve_env_t;
 
-static inline bool iui_env_node_hidden(const iui_solve_env_t *env, uint32_t idx) {
+static float iui_env_scope_w(const iui_solve_env_t *env, uint32_t idx) {
+    float eff_w = env->cur_bp_w;
+    const iui_layout_hot_t *lh = &env->ctx->nodes.layout_hot[idx];
+    if ((lh->flags & IUI_LH_BP_SCOPE) != 0u) {
+        const iui_layout_ext_t *lx = iui_node_layout_ext_ro(env->ctx, idx);
+        if (lx && lx->bp_scope_w > 0.0f && lx->bp_scope_w < eff_w) {
+            eff_w = lx->bp_scope_w;
+        }
+    }
+    return eff_w;
+}
+
+static bool iui_env_node_hidden(const iui_solve_env_t *env, uint32_t idx) {
     const iui_layout_hot_t *lh = &env->ctx->nodes.layout_hot[idx];
     if (lh->display == (uint8_t)IUI_DISPLAY_NONE) return true;
     if (lh->show_from_bp == 0u && lh->show_until_bp == 0u) return false;
-    return iui_node_bp_hidden_at(lh, env->cur_bp);
+    iui_bp_t eff_bp = env->cur_bp;
+    if ((lh->flags & IUI_LH_BP_SCOPE) != 0u) {
+        float eff_w = iui_env_scope_w(env, idx);
+        if (eff_w != env->cur_bp_w) {
+            eff_bp = iui_breakpoint(&env->ctx->tokens, eff_w);
+        }
+    }
+    return iui_node_bp_hidden_at(lh, eff_bp);
 }
 
-static inline void iui_layout_clear_hidden_rect(iui_ctx_t *ctx, uint32_t idx) {
-    iui_layout_out_t *lo = &ctx->nodes.layout_out[idx];
+static void iui_layout_clear_hidden_rect(iui_ctx_t *ctx, uint32_t idx) {
+    iui_nodes_soa_t *n = &ctx->nodes;
+    iui_layout_out_t *lo = &n->layout_out[idx];
+    if (!lo->place_valid && !lo->measure_valid &&
+        lo->rect.x == 0.0f && lo->rect.y == 0.0f &&
+        lo->rect.w == 0.0f && lo->rect.h == 0.0f &&
+        (n->dirty[idx] & (IUI_DIRTY_LAYOUT | IUI_DIRTY_SUBTREE)) == 0u) {
+        return;
+    }
     lo->rect.x = 0.0f; lo->rect.y = 0.0f;
     lo->rect.w = 0.0f; lo->rect.h = 0.0f;
     lo->place_valid   = false;
     lo->measure_valid = false;
-    ctx->nodes.dirty[idx] &= (uint8_t)~(IUI_DIRTY_LAYOUT | IUI_DIRTY_SUBTREE);
-}
-
-static inline iui_bp_t iui_env_scope_bp(const iui_solve_env_t *env, uint32_t idx) {
-    const iui_layout_hot_t *lh = &env->ctx->nodes.layout_hot[idx];
-    if ((lh->flags & IUI_LH_BP_SCOPE) != 0u) {
-        const iui_layout_ext_t *lx = iui_node_layout_ext_ro(env->ctx, idx);
-        if (lx && lx->bp_scope_w > 0.0f) {
-            float eff_w = lx->bp_scope_w < env->win_w ? lx->bp_scope_w : env->win_w;
-            return iui_breakpoint(&env->ctx->tokens, eff_w);
-        }
+    n->dirty[idx] &= (uint8_t)~(IUI_DIRTY_LAYOUT | IUI_DIRTY_SUBTREE);
+    for (uint32_t c = n->first_child[idx]; c != IUI_INVALID_IDX; c = n->next_sib[c]) {
+        if (n->alive[c]) iui_layout_clear_hidden_rect(ctx, c);
     }
-    return env->cur_bp;
 }
 
 static void iui_env_record_anchored(iui_solve_env_t *env, uint32_t idx) {
@@ -415,8 +433,12 @@ static iui_vec2_t iui_measure_node(iui_solve_env_t *env, uint32_t idx, float ava
         return z;
     }
 
-    iui_bp_t prev_bp = env->cur_bp;
-    env->cur_bp = iui_env_scope_bp(env, idx);
+    float    prev_bp_w = env->cur_bp_w;
+    iui_bp_t prev_bp   = env->cur_bp;
+    env->cur_bp_w = iui_env_scope_w(env, idx);
+    env->cur_bp   = (env->cur_bp_w != prev_bp_w)
+                  ? iui_breakpoint(&ctx->tokens, env->cur_bp_w)
+                  : prev_bp;
 
     /* O(1) measurement cache hit when clean & inputs match */
     if (lo->measure_valid &&
@@ -425,7 +447,8 @@ static iui_vec2_t iui_measure_node(iui_solve_env_t *env, uint32_t idx, float ava
         fabsf(lo->cache_avail_h  - avail_h) < 0.25f &&
         fabsf(lo->measure_rem_px - env->rem_px) < 0.01f) {
         env->cache_hits++;
-        env->cur_bp = prev_bp;
+        env->cur_bp_w = prev_bp_w;
+        env->cur_bp   = prev_bp;
         iui_vec2_t cached = { lo->cache_out_w, lo->cache_out_h };
         return cached;
     }
@@ -689,7 +712,8 @@ static iui_vec2_t iui_measure_node(iui_solve_env_t *env, uint32_t idx, float ava
     lo->measure_rem_px = env->rem_px;
     lo->cache_out_w    = out_w;
     lo->cache_out_h    = out_h;
-    env->cur_bp = prev_bp;
+    env->cur_bp_w = prev_bp_w;
+    env->cur_bp   = prev_bp;
     iui_vec2_t res = { out_w, out_h };
     return res;
 }
@@ -1188,8 +1212,12 @@ static void iui_layout_node(iui_solve_env_t *env, uint32_t idx, float x, float y
         return;
     }
 
-    iui_bp_t prev_bp = env->cur_bp;
-    env->cur_bp = iui_env_scope_bp(env, idx);
+    float    prev_bp_w = env->cur_bp_w;
+    iui_bp_t prev_bp   = env->cur_bp;
+    env->cur_bp_w = iui_env_scope_w(env, idx);
+    env->cur_bp   = (env->cur_bp_w != prev_bp_w)
+                  ? iui_breakpoint(&ctx->tokens, env->cur_bp_w)
+                  : prev_bp;
 
     env->visits++;
     lo->rect.x    = x;
@@ -1284,7 +1312,8 @@ static void iui_layout_node(iui_solve_env_t *env, uint32_t idx, float x, float y
     lo->place_valid  = true;
     lo->place_rem_px = env->rem_px;
     n->dirty[idx] &= (uint8_t)~(IUI_DIRTY_LAYOUT | IUI_DIRTY_SUBTREE);
-    env->cur_bp = prev_bp;
+    env->cur_bp_w = prev_bp_w;
+    env->cur_bp   = prev_bp;
 }
 
 static void iui_layout_solve_anchored(iui_solve_env_t *env) {
@@ -1296,6 +1325,12 @@ static void iui_layout_solve_anchored(iui_solve_env_t *env) {
     for (uint32_t i = 0; i < env->anchored_count; i++) {
         uint32_t idx = env->anchored_list[i];
         if (!n->alive[idx]) continue;
+        float    prev_bp_w = env->cur_bp_w;
+        iui_bp_t prev_bp   = env->cur_bp;
+        if (ctx->bp_scope_count > 0u) {
+            env->cur_bp_w = iui_node_bp_width_idx(ctx, idx);
+            env->cur_bp   = iui_breakpoint(&ctx->tokens, env->cur_bp_w);
+        }
         const iui_layout_hot_t *li = &n->layout_hot[idx];
         const iui_layout_ext_t *lx = iui_node_layout_ext_ro(ctx, idx);
         uint32_t aidx = 0u;
@@ -1354,6 +1389,8 @@ static void iui_layout_solve_anchored(iui_solve_env_t *env) {
 
         n->dirty[idx] |= IUI_DIRTY_LAYOUT;
         iui_layout_node(env, idx, px, py, w, h, vp);
+        env->cur_bp_w = prev_bp_w;
+        env->cur_bp   = prev_bp;
     }
 }
 
@@ -1563,11 +1600,12 @@ bool iui_layout_solve(iui_ctx_t *ctx, iui_win_t win) {
 
     iui_solve_env_t env;
     memset(&env, 0, sizeof(env));
-    env.ctx    = ctx;
-    env.rem_px = ctx->tokens.rem_px > 1.0f ? ctx->tokens.rem_px : 14.0f;
-    env.win_w  = ctx->wins.w[widx];
-    env.win_h  = ctx->wins.h[widx];
-    env.cur_bp = iui_breakpoint(&ctx->tokens, env.win_w);
+    env.ctx      = ctx;
+    env.rem_px   = ctx->tokens.rem_px > 1.0f ? ctx->tokens.rem_px : 14.0f;
+    env.win_w    = ctx->wins.w[widx];
+    env.win_h    = ctx->wins.h[widx];
+    env.cur_bp_w = env.win_w;
+    env.cur_bp   = iui_breakpoint(&ctx->tokens, env.win_w);
 
     iui_rect_t vp = { 0.0f, 0.0f, env.win_w, env.win_h };
     iui_layout_node(&env, ridx, 0.0f, 0.0f, env.win_w, env.win_h, vp);

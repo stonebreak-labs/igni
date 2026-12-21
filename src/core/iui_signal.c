@@ -767,7 +767,6 @@ void iui_scope_dispose(iui_ctx_t *ctx, iui_scope_t scope) {
 
 /* ==================== Push-Pull Glitch-Free Reactive Propagation ==================== */
 
-static void iui_memo_ensure_fresh(iui_ctx_t *ctx, uint32_t idx);
 
 static void iui_track_read(iui_ctx_t *ctx, uint32_t sig_idx) {
     if (ctx->untrack_depth > 0u || ctx->obs_stack_len == 0u) return;
@@ -901,7 +900,7 @@ static void iui_memo_recompute(iui_ctx_t *ctx, uint32_t idx) {
     if (changed) g->version[idx]++;
 }
 
-static void iui_memo_ensure_fresh(iui_ctx_t *ctx, uint32_t idx) {
+void iui_memo_ensure_fresh(iui_ctx_t *ctx, uint32_t idx) {
     iui_sigs_soa_t *g = &ctx->sigs;
     if (!g->alive[idx] || !g->is_memo[idx] || g->state[idx] == IUI_REACT_CLEAN) return;
 
