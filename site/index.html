@@ -26,6 +26,12 @@
   </style>
 </head>
 <body>
+  <!--
+    Ignite UI v0.1.0 (Stonebreak Labs)
+    Yes — this entire website is rendered by pure ISO C11 compiled to freestanding
+    WebAssembly (0 HTML UI nodes, 0 JS frameworks, 0 bundlers) onto the single <canvas> below.
+    Press Ctrl+Shift+I inside the page to inspect the live C11 scene graph, or Ctrl+K for Command Palette.
+  -->
   <main id="ignite-main" aria-label="Ignite UI Application">
     <canvas id="ignite-canvas" tabindex="0" role="application" aria-label="Ignite UI interactive canvas" aria-owns="iui-a11y-root"></canvas>
     <div id="iui-a11y-root" class="iui-a11y-overlay"></div>
@@ -48,6 +54,11 @@
       });
       status.textContent = `Ignite UI v0.1.0 · Freestanding WASM · ${app.renderer}`;
       status.classList.add("ready");
+      console.info(
+        `%cIgnite UI v0.1.0%c — This entire site is pure ISO C11 compiled to freestanding WebAssembly (${app.renderer}, 0 HTML UI nodes). Press Ctrl+Shift+I to inspect the live C11 scene graph or Ctrl+K for Command Palette.`,
+        "color:#38bdf8;font-weight:700",
+        "color:inherit"
+      );
     } catch (err) {
       status.textContent = `Boot failed: ${err.message}`;
       console.error(err);

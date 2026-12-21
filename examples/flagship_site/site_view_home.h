@@ -467,6 +467,14 @@ static void home_on_go_examples(iui_ev_t *ev, void *ud)  { (void)ev; site_naviga
 static void home_on_go_studio(iui_ev_t *ev, void *ud)    { (void)ev; site_navigate((site_app_t *)ud, SITE_ROUTE_STUDIO, -1); }
 static void home_on_go_manifesto(iui_ev_t *ev, void *ud) { (void)ev; site_navigate((site_app_t *)ud, SITE_ROUTE_MANIFESTO, -1); }
 
+static void home_on_inspect_live(iui_ev_t *ev, void *ud) {
+    site_app_t *app = (site_app_t *)ud;
+    if (!ev || !ev->ctx || !app) return;
+    iui_inspector_t *insp = iui_win_inspector(ev->ctx, app->win);
+    if (!insp) return;
+    iui_inspector_toggle(insp);
+}
+
 typedef struct {
     site_app_t *app;
     int32_t     ex_idx;
@@ -913,6 +921,39 @@ static void home_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                         iui_node_on(ctx, why_link, IUI_EV_CLICK,         false, home_on_go_manifesto, app);
                         iui_node_on(ctx, why_link, IUI_EV_POINTER_ENTER, false, home_on_link_enter,   NULL);
                         iui_node_on(ctx, why_link, IUI_EV_POINTER_LEAVE, false, home_on_link_leave,   NULL);
+                    }
+
+                    /* Subtle Dogfood Proof Line + Interactive Built-In C11 Inspector Trigger */
+                    IUI_ROW(&(iui_row_t){
+                        .gap = iui_rem(0.45f), .wrap = true, .align_x = IUI_CENTER, .align_y = IUI_CENTER,
+                        .w = iui_pct(100.0f),
+                    }) {
+#ifdef __wasm__
+                        IUI_TEXT("This entire site is pure C11 on WebAssembly (0 HTML UI nodes) \xC2\xB7", &(iui_text_t){
+                            .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY, .wrap = true, .align = IUI_TEXT_CENTER,
+                        });
+#else
+                        IUI_TEXT("This entire site is pure C11 on Wayland + Vulkan (0 browser) \xC2\xB7", &(iui_text_t){
+                            .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY, .wrap = true, .align = IUI_TEXT_CENTER,
+                        });
+#endif
+                        iui_node_t insp_link = iui_build_box(ctx, &(iui_box_t){
+                            .layout = { .dir = IUI_DIR_ROW, .align_x = IUI_CENTER, .align_y = IUI_CENTER,
+                                        .pad = iui_pad_xy_rem(0.45f, 0.22f),
+                                        .min_h = iui_rem(1.85f), .cursor = IUI_CURSOR_POINTER },
+                            .style  = { .radius_rem = 0.35f },
+                            .role   = IUI_A11Y_ROLE_BUTTON,
+                            .a11y_label = "Inspect this page with built-in C11 Element Inspector",
+                        });
+                        IUI_INTO(insp_link) {
+                            IUI_TEXT("Inspect this page live \xE2\x86\x92", &(iui_text_t){
+                                .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_ACCENT_FG, .non_selectable = true,
+                            });
+                        }
+                        iui_a11y_set_states(ctx, insp_link, IUI_A11Y_STATE_FOCUSABLE, true);
+                        iui_node_on(ctx, insp_link, IUI_EV_CLICK,         false, home_on_inspect_live, app);
+                        iui_node_on(ctx, insp_link, IUI_EV_POINTER_ENTER, false, home_on_link_enter,   NULL);
+                        iui_node_on(ctx, insp_link, IUI_EV_POINTER_LEAVE, false, home_on_link_leave,   NULL);
                     }
                 }
                 if (hero_rt) {
