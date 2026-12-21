@@ -226,7 +226,7 @@ iui_node_t iui_build_card(iui_ctx_t *ctx, const iui_card_t *spec) {
                         ? IUI_TOK_SURFACE_TINTED : IUI_TOK_SURFACE_CARD;
     st.border_w         = 0.0f;
     st.border_tok       = IUI_TOK_NONE;
-    st.radius           = iui_radii_all(ctx->tokens.rad_md);
+    st.radius           = iui_radii_all(ctx->tokens.rad_lg);
     st.elev             = (spec && spec->elev != IUI_ELEV_0) ? spec->elev : IUI_ELEV_1;
     st.backdrop_blur_px = spec ? spec->backdrop_blur : 0.0f;
     st.glass_crystal    = spec ? spec->glass_crystal : false;
@@ -309,6 +309,9 @@ iui_node_t iui_build_text(iui_ctx_t *ctx, const char *str, const iui_text_t *spe
     if (spec && spec->overflow != IUI_TEXT_OVERFLOW_DEFAULT) {
         iui_node_set_text_overflow(ctx, node, spec->overflow);
     }
+    if (spec && spec->align != IUI_TEXT_LEFT) {
+        iui_node_set_text_align(ctx, node, spec->align);
+    }
     if (spec && !iui_sig_is_null(spec->fg_sig)) {
         iui_bind_fg_color(ctx, node, spec->fg_sig);
     }
@@ -352,8 +355,9 @@ static void iui_btn_resolve_visual(iui_btn_variant_t var, iui_tone_t tone,
             *out_bg_tok = IUI_TOK_DANGER_BG;
             *out_fg_tok = IUI_TOK_DANGER_ON;
         } else {
-            *out_bg_tok = IUI_TOK_ACCENT;
-            *out_fg_tok = IUI_TOK_ACCENT_ON;
+            /* Stonebreak Core Monochrome High-Contrast Primary Action */
+            *out_bg_tok = IUI_TOK_FG_PRIMARY;
+            *out_fg_tok = IUI_TOK_SURFACE_BASE;
         }
     } else if (var == IUI_BTN_TINTED) {
         *out_bg_kind    = IUI_BG_SOLID;
@@ -366,10 +370,11 @@ static void iui_btn_resolve_visual(iui_btn_variant_t var, iui_tone_t tone,
         *out_bg_tok  = IUI_TOK_DANGER_BG;
         *out_fg_tok  = IUI_TOK_DANGER_ON;
     } else if (var == IUI_BTN_SURFACE) {
+        /* Stonebreak Core Quiet Borderless Stepped Tonal Button */
         *out_bg_kind    = IUI_BG_SOLID;
         *out_bg_tok     = IUI_TOK_SURFACE_ELEVATED;
-        *out_border_w   = 1.0f;
-        *out_border_tok = IUI_TOK_BORDER_SUBTLE;
+        *out_border_w   = 0.0f;
+        *out_border_tok = IUI_TOK_NONE;
         *out_fg_tok     = iui_btn_tone_fg(tone, IUI_TOK_FG_PRIMARY);
     } else if (var == IUI_BTN_OUTLINE) {
         *out_bg_kind    = IUI_BG_NONE;

@@ -803,13 +803,13 @@ static void test_m11c_playwright_ctl_and_live_workbench(void) {
                  "locators interactive; "
                  "assert-visible \"Ignite UI\"; "
                  "assert-not-visible \"NonexistentWidgetXYZ\"; "
-                 "hover-label \"Themes\"; "
+                 "hover-label \"Theme preset picker\"; "
                  "wait 100; "
                  "assert-tooltip-hidden; "
                  "wait 400; "
                  "assert-tooltip-visible \"palettes\"; "
                  "move-sweep 1100 25 200 25 8 20; "
-                 "assert-cursor \"Themes\" pointer; "
+                 "assert-cursor \"Theme preset picker\" pointer; "
                  "scroll-info; "
                  "scroll-to-label \"Target Load\"; "
                  "screenshot %s; "
@@ -844,7 +844,7 @@ static void test_m11c_playwright_ctl_and_live_workbench(void) {
               strstr(r.out, "\"failures\":0") != NULL &&
               strstr(r.out, "\"assert\":\"tooltip-hidden\",\"visible\":false") != NULL &&
               strstr(r.out, "\"assert\":\"tooltip-visible\",\"visible\":true") != NULL &&
-              strstr(r.out, "\"assert\":\"cursor\",\"label\":\"Themes\",\"expected\":\"pointer\",\"actual\":\"pointer\"") != NULL &&
+              strstr(r.out, "\"assert\":\"cursor\",\"label\":\"Theme preset picker\",\"expected\":\"pointer\",\"actual\":\"pointer\"") != NULL &&
               strstr(r.out, "\"text\":\"Ignite C11 Clipboard\"") != NULL &&
               strstr(r.out, "\"route\":\"#/studio\"") != NULL &&
               strstr(r.out, "\"preset\":2") != NULL,
@@ -944,7 +944,7 @@ static void test_m11c_playwright_ctl_and_live_workbench(void) {
             "./bin/ignite-ui-ctl", "run",
             "--bin", "./bin/ignite-ui-site",
             "--size", "1280x760",
-            "--cmd", "focus-label \"Themes\"; focus; key Enter; focus; key Escape; focus",
+            "--cmd", "focus-label \"Theme preset picker\"; focus; key Enter; focus; key Escape; focus",
             NULL
         };
         proc_res_t r = run_exec(av);

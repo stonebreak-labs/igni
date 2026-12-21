@@ -196,10 +196,11 @@ static void bench_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
 
                     /* 1. Live Interactive Stress Benchmark Card */
                     IUI_CARD(&(iui_card_t){
-                        .title    = "Live Stress Runner",
-                        .subtitle = "Runs real signal flushes and node mount/dispose cycles inside this running app so you can time them on your own machine.",
-                        .elev     = IUI_ELEV_2,
-                        .gap      = iui_rem(0.85f),
+                        .title         = "Live Stress Runner",
+                        .subtitle      = "Runs real signal flushes and node mount/dispose cycles inside this running app so you can time them on your own machine.",
+                        .elev          = IUI_ELEV_2,
+                        .backdrop_blur = 20.0f,
+                        .gap           = iui_rem(0.85f),
                     }) {
                         IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.60f), .wrap = true }) {
                             IUI_BUTTON(&(iui_btn_t){
@@ -229,10 +230,11 @@ static void bench_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
 
                     /* 2. Live 100,000-Row Virtual List Stress Playground */
                     IUI_CARD(&(iui_card_t){
-                        .title    = "100,000-Row Virtual List",
-                        .subtitle = "Scroll smoothly through 100,000 rows while Ignite UI mounts and recycles only the ~15-25 rows currently inside the viewport.",
-                        .elev     = IUI_ELEV_1,
-                        .gap      = iui_rem(0.65f),
+                        .title         = "100,000-Row Virtual List",
+                        .subtitle      = "Scroll smoothly through 100,000 rows while Ignite UI mounts and recycles only the ~15-25 rows currently inside the viewport.",
+                        .elev          = IUI_ELEV_1,
+                        .backdrop_blur = 18.0f,
+                        .gap           = iui_rem(0.65f),
                     }) {
                         IUI_TEXT_BIND(app->studio_vlist_info, &(iui_text_t){
                             .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_ACCENT_FG, .wrap = true,
@@ -257,10 +259,11 @@ static void bench_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
 
                     /* 3. Apples-to-Apples Complete-App Binary Footprint Comparison */
                     IUI_CARD(&(iui_card_t){
-                        .title    = "Binary Footprint Comparison (Complete Runnable Apps)",
-                        .subtitle = "Complete, self-contained runnable apps compared apples-to-apples by platform (log scale).",
-                        .elev     = IUI_ELEV_1,
-                        .gap      = iui_rem(0.75f),
+                        .title         = "Binary Footprint Comparison (Complete Runnable Apps)",
+                        .subtitle      = "Complete, self-contained runnable apps compared apples-to-apples by platform (log scale).",
+                        .elev          = IUI_ELEV_1,
+                        .backdrop_blur = 18.0f,
+                        .gap           = iui_rem(0.75f),
                     }) {
                         static const char *const k_fp_lbls[7] = {
                             "Ignite UI Hello App — Browser (WebAssembly)",

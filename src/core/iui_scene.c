@@ -1958,6 +1958,18 @@ void iui_node_set_fg_tok(iui_ctx_t *ctx, iui_node_t node, iui_color_tok_t tok) {
     iui_node_mark_dirty(ctx, node, IUI_DIRTY_PAINT);
 }
 
+void iui_node_set_text_align(iui_ctx_t *ctx, iui_node_t node, iui_text_align_t align) {
+    uint32_t idx = 0u;
+    if (!iui_node_resolve(ctx, node, &idx)) return;
+    iui_node_content_t *c = iui_node_content_ensure(ctx, idx);
+    if (!c) return;
+    uint8_t a = (uint8_t)align;
+    if (c->text_align != a) {
+        c->text_align = a;
+        iui_node_mark_dirty(ctx, node, IUI_DIRTY_PAINT);
+    }
+}
+
 void iui_node_set_text_overflow(iui_ctx_t *ctx, iui_node_t node, iui_text_overflow_t overflow) {
     uint32_t idx = 0u;
     if (!iui_node_resolve(ctx, node, &idx)) return;

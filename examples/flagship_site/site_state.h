@@ -388,14 +388,13 @@ typedef struct site_app {
     iui_hints_t        *hints;
     iui_inspector_t    *inspector;
 
-    /* Top Nav Reactive Highlights & Live Theme Preset Switcher */
+    /* Top Nav Reactive Highlights, Whole-Page Atmospheric Backdrop & Live Theme Preset Switcher */
     iui_node_t          nav_btns[SITE_NAV_COUNT];
     iui_node_t          topbar_node;
-    iui_node_t          topbar_nocturne_node;
-    iui_shader_t        nocturne_shader;
-    iui_sig_t           home_nocturne_anim;
-    iui_node_t          home_nocturne_node;
-    double              nocturne_sim_sec;
+    iui_shader_t        bg_shader;
+    iui_node_t          bg_canvas_node;
+    iui_sig_t           bg_anim_sig;
+    double              bg_sim_sec;
     iui_sig_t           theme_popover_open;
     iui_node_t          theme_picker_anchor;
     iui_node_t          theme_preset_rows[4];

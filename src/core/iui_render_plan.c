@@ -418,28 +418,6 @@ static void iui_compile_node(iui_ctx_t *ctx, uint32_t idx, iui_render_plan_t *pl
                 memcpy(rc->grad_stops, stx->grad_stops, sizeof(rc->grad_stops));
             }
         }
-        /* Stonebreak Core: razor-thin 1px top-edge specular rim on borderless tonal cards (skip pills) */
-        if (has_bg && !has_bd && !crystal_fused_bg &&
-            eff_rad.tl <= 18.0f && eff_rad.tr <= 18.0f &&
-            (st->bg_tok == (uint8_t)IUI_TOK_SURFACE_CARD ||
-             st->bg_tok == (uint8_t)IUI_TOK_SURFACE_TINTED) &&
-            (st->elev != (uint8_t)IUI_ELEV_0 || (stx && stx->shadow.enabled)) &&
-            eff_rect.w >= 32.0f && eff_rect.h >= 24.0f) {
-            float inset_l = fminf(eff_rad.tl * 0.85f, eff_rect.w * 0.25f);
-            float inset_r = fminf(eff_rad.tr * 0.85f, eff_rect.w * 0.25f);
-            float rim_w   = eff_rect.w - inset_l - inset_r;
-            if (rim_w > 2.0f) {
-                iui_render_cmd_t *rim = iui_plan_push_cmd(plan, IUI_CMD_RECT, h);
-                if (rim) {
-                    rim->rect    = (iui_rect_t){ eff_rect.x + inset_l, eff_rect.y, rim_w, 1.0f };
-                    rim->radius  = iui_radii_all(0.0f);
-                    rim->bg_kind = IUI_BG_SOLID;
-                    rim->color   = ctx->tokens.is_dark
-                                 ? iui_rgba(1.0f, 1.0f, 1.0f, 0.08f)
-                                 : iui_rgba(0.098f, 0.110f, 0.129f, 0.08f);
-                }
-            }
-        }
     }
 
     /* 4b. Zero-Layout Tactile Hover & Press Micro-States (rendered behind label/children) */
@@ -464,11 +442,15 @@ static void iui_compile_node(iui_ctx_t *ctx, uint32_t idx, iui_render_plan_t *pl
                            ? eff_rad : iui_radii_all(ctx->tokens.rad_sm);
                 bool solid_accent = (st->bg_kind == (uint8_t)IUI_BG_SOLID) &&
                                     (st->bg_tok == (uint8_t)IUI_TOK_ACCENT || st->bg_tok == (uint8_t)IUI_TOK_DANGER_BG);
+                bool solid_mono   = (st->bg_kind == (uint8_t)IUI_BG_SOLID) &&
+                                    (st->bg_tok == (uint8_t)IUI_TOK_FG_PRIMARY);
                 if (is_prs && is_hov) {
                     mc->bg_kind = IUI_BG_SOLID;
-                    mc->color   = solid_accent
-                                ? iui_rgba(0.0f, 0.0f, 0.0f, 0.14f)
-                                : iui_rgba_a(ctx->tokens.fg_primary, ctx->tokens.is_dark ? 0.11f : 0.09f);
+                    mc->color   = solid_mono
+                                ? iui_rgba_a(ctx->tokens.surface_base, 0.18f)
+                                : (solid_accent
+                                   ? iui_rgba(0.0f, 0.0f, 0.0f, 0.14f)
+                                   : iui_rgba_a(ctx->tokens.fg_primary, ctx->tokens.is_dark ? 0.11f : 0.09f));
                     if (st->border_w > 0.0f) {
                         if (split_bd) {
                             bd_col = ctx->tokens.border_strong;
@@ -479,9 +461,11 @@ static void iui_compile_node(iui_ctx_t *ctx, uint32_t idx, iui_render_plan_t *pl
                     }
                 } else if (is_hov) {
                     mc->bg_kind = IUI_BG_SOLID;
-                    mc->color   = solid_accent
-                                ? iui_rgba(1.0f, 1.0f, 1.0f, 0.10f)
-                                : ctx->tokens.surface_hover;
+                    mc->color   = solid_mono
+                                ? iui_rgba_a(ctx->tokens.surface_base, 0.09f)
+                                : (solid_accent
+                                   ? iui_rgba(1.0f, 1.0f, 1.0f, 0.10f)
+                                   : ctx->tokens.surface_hover);
                     if (st->border_w > 0.0f && st->border_tok == (uint8_t)IUI_TOK_BORDER_SUBTLE) {
                         iui_rgba_t hbc = iui_rgba_a(ctx->tokens.fg_primary,
                                                     ctx->tokens.is_dark ? 0.16f : 0.15f);
@@ -545,7 +529,15 @@ static void iui_compile_node(iui_ctx_t *ctx, uint32_t idx, iui_render_plan_t *pl
                 if (shi > ls && slo < le) {
                     uint32_t r0 = slo > ls ? (slo - ls) : 0u;
                     uint32_t r1 = shi < le ? (shi - ls) : (le - ls);
-                    float x0 = 0.0f, x1 = 0.0f;
+                    float x0 = 0.0f, x1 = 0.0f, align_dx = 0.0f;
+                    if (cn->text_align != 0u && le > ls) {
+                        float lw = iui_measure_advance_px(ctx, cn->text + ls, le - ls, fpx, mono);
+                        if (cn->text_align == (uint8_t)IUI_TEXT_CENTER) {
+                            align_dx = fmaxf(0.0f, (lo->rect.w - lw) * 0.5f);
+                        } else if (cn->text_align == (uint8_t)IUI_TEXT_RIGHT) {
+                            align_dx = fmaxf(0.0f, lo->rect.w - lw);
+                        }
+                    }
                     if (r0 > 0u) {
                         x0 = iui_measure_advance_px(ctx, cn->text + ls, r0, fpx, mono);
                     }
@@ -555,7 +547,7 @@ static void iui_compile_node(iui_ctx_t *ctx, uint32_t idx, iui_render_plan_t *pl
                     if (x1 > x0 + 0.5f) {
                         iui_render_cmd_t *sc = iui_plan_push_cmd(plan, IUI_CMD_RECT, h);
                         if (sc) {
-                            sc->rect    = (iui_rect_t){ lo->rect.x + x0, ly, x1 - x0, line_h };
+                            sc->rect    = (iui_rect_t){ lo->rect.x + align_dx + x0, ly, x1 - x0, line_h };
                             sc->radius  = iui_radii_all(3.0f);
                             sc->bg_kind = IUI_BG_SOLID;
                             sc->color   = sel_col;
@@ -579,6 +571,7 @@ static void iui_compile_node(iui_ctx_t *ctx, uint32_t idx, iui_render_plan_t *pl
                 case IUI_TYPE_H3:      tc->font_weight = 1u; break; /* Medium 500 */
                 default:               tc->font_weight = 0u; break; /* Regular 400 */
             }
+            tc->text_align  = cn->text_align;
             tc->monospace   = mono;
             tc->wrap        = cn->wrap;
 

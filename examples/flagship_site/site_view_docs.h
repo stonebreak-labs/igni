@@ -301,10 +301,9 @@ static void doc4_fx_sync(iui_ctx_t *ctx, void *ud) {
         cs.backdrop_blur_px = blur;
         cs.bg_kind          = IUI_BG_SOLID;
         cs.bg_tok           = IUI_TOK_NONE;
-        cs.bg_color         = iui_rgba_a(tok->surface_base, th->is_dark ? 0.58f : 0.64f);
+        cs.bg_color         = iui_rgba_a(tok->surface_card, th->is_dark ? 0.62f : 0.76f);
         cs.border_tok       = IUI_TOK_NONE;
-        cs.border_color     = iui_rgba_a(tok->fg_primary, th->is_dark ? 0.26f : 0.20f);
-        cs.border_w         = 1.25f;
+        cs.border_w         = 0.0f;
         iui_node_set_style(ctx, rt->card, &cs);
     }
     if (iui_node_is_alive(ctx, rt->status_txt)) {
@@ -368,7 +367,7 @@ static void doc7_compute_wcag(iui_ctx_t *ctx, iui_str_buf_t *out, void *ud) {
     float cr_pri = iui_wcag_contrast(iui_rgba_over(tok->fg_primary, card), card);
     float cr_sec = iui_wcag_contrast(iui_rgba_over(tok->fg_secondary, card), card);
     float cr_acc = iui_wcag_contrast(iui_rgba_over(tok->accent_fg, card), card);
-    float cr_btn = iui_wcag_contrast(tok->accent_on, tok->accent);
+    float cr_btn = iui_wcag_contrast(tok->surface_base, tok->fg_primary);
     float cr_ok  = iui_wcag_contrast(iui_rgba_over(tok->success_fg, card), card);
     iui_str_fmt(out, "Primary %.1f:1 | Secondary %.1f:1 | Accent %.1f:1 | Solid Btn %.1f:1 | Success %.1f:1\nAll ratios verified >= 4.5:1 WCAG AA+",
                 (double)cr_pri, (double)cr_sec, (double)cr_acc, (double)cr_btn, (double)cr_ok);
@@ -385,10 +384,11 @@ static void docs_mount_embedded_demo(iui_ctx_t *ctx, site_app_t *app, uint32_t i
     iui_win_size(ctx, app->win, &win_w, &win_h);
     bool compact = (iui_breakpoint(iui_ctx_tokens(ctx), win_w) <= IUI_BP_SM);
     IUI_CARD(&(iui_card_t){
-        .title    = pg->demo_title,
-        .subtitle = pg->demo_caption,
-        .elev     = IUI_ELEV_2,
-        .gap      = iui_rem(0.75f),
+        .title         = pg->demo_title,
+        .subtitle      = pg->demo_caption,
+        .elev          = IUI_ELEV_2,
+        .backdrop_blur = 20.0f,
+        .gap           = iui_rem(0.75f),
     }) {
         switch (idx) {
             case 0u: /* quick-start */
@@ -515,8 +515,8 @@ static void docs_mount_embedded_demo(iui_ctx_t *ctx, site_app_t *app, uint32_t i
                                     .pad = narrow_stage ? iui_pad_xy_rem(0.75f, 0.70f) : iui_pad_xy_rem(1.25f, 1.00f),
                                     .w = narrow_stage ? iui_pct(100.0f) : iui_pct(74.0f),
                                     .max_w = iui_rem(32.0f) },
-                        .style  = { .bg_tok = IUI_TOK_SURFACE_BASE, .border_tok = IUI_TOK_BORDER_STRONG,
-                                    .border_w = 1.25f, .radius_rem = 0.65f, .elev = IUI_ELEV_2, .backdrop_blur = 18.0f },
+                        .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_NONE,
+                                    .border_w = 0.0f, .radius_rem = 0.70f, .elev = IUI_ELEV_2, .backdrop_blur = 18.0f },
                     }) {
                         crd = iui_builder_parent(ctx);
                         IUI_ICON(IUI_ICON_SPARKLES, &(iui_icon_spec_t){ .size_rem = 1.45f, .fg_tok = IUI_TOK_ACCENT_FG });
@@ -693,8 +693,8 @@ static void docs_mount_page_content(iui_ctx_t *ctx, iui_node_t parent, void *ud)
     IUI_MOUNT(ctx, parent) {
         IUI_SCROLL(&(iui_scroll_t){
             .scroll_y = true, .fill = true,
-            .pad = compact ? iui_pad_trbl_rem(0.75f, 0.45f, 1.5f, 0.45f)
-                           : iui_pad_trbl_rem(1.05f, 1.0f, 2.0f, 0.85f),
+            .pad = compact ? iui_pad_trbl_rem(0.75f, 0.55f, 1.5f, 0.55f)
+                           : iui_pad_trbl_rem(0.25f, 1.0f, 2.25f, 0.35f),
         }) {
             IUI_COL(&(iui_col_t){ .gap = iui_rem(1.25f), .align_x = IUI_CENTER, .w = iui_pct(100.0f) }) {
                 IUI_BOX(&(iui_box_t){
@@ -787,6 +787,7 @@ typedef struct {
     iui_node_t  btns[SITE_DOC_COUNT];
     iui_node_t  lbls[SITE_DOC_COUNT];
     iui_node_t  bars[SITE_DOC_COUNT];
+    iui_node_t  chevs[SITE_DOC_COUNT];
 } docs_sb_rt_t;
 
 static void docs_on_select_page_key(iui_ev_t *ev, void *ud) {
@@ -813,10 +814,13 @@ static void docs_sidebar_sync_active(iui_ctx_t *ctx, void *ud) {
         iui_node_set_style(ctx, rt->btns[i], &st);
         iui_a11y_set_states(ctx, rt->btns[i], IUI_A11Y_STATE_SELECTED, sel);
         if (iui_node_is_alive(ctx, rt->lbls[i])) {
-            iui_node_set_fg_tok(ctx, rt->lbls[i], sel ? IUI_TOK_ACCENT_FG : IUI_TOK_FG_SECONDARY);
+            iui_node_set_fg_tok(ctx, rt->lbls[i], sel ? IUI_TOK_FG_PRIMARY : IUI_TOK_FG_SECONDARY);
         }
         if (iui_node_is_alive(ctx, rt->bars[i])) {
             iui_node_set_opacity(ctx, rt->bars[i], sel ? 1.0f : 0.0f);
+        }
+        if (iui_node_is_alive(ctx, rt->chevs[i])) {
+            iui_node_set_opacity(ctx, rt->chevs[i], sel ? 1.0f : 0.0f);
         }
     }
 }
@@ -825,7 +829,6 @@ typedef struct {
     site_app_t *app;
     iui_node_t  sb_wrap;
     iui_node_t  sb_box;
-    iui_node_t  sb_div;
     iui_node_t  sb_scroll;
 } docs_sb_bp_rt_t;
 
@@ -838,22 +841,17 @@ static void docs_sb_bp_effect(iui_ctx_t *ctx, void *ud) {
     bool compact = (iui_node_breakpoint(ctx, rt->sb_box) <= IUI_BP_MD);
     if (iui_node_is_alive(ctx, rt->sb_wrap)) {
         iui_layout_in_t wli = *iui_node_get_layout(ctx, rt->sb_wrap);
-        wli.dir    = compact ? IUI_DIR_COL : IUI_DIR_ROW;
+        wli.dir    = IUI_DIR_COL;
         wli.width  = compact ? iui_pct(100.0f) : iui_auto();
         wli.height = compact ? iui_auto() : iui_pct(100.0f);
         iui_node_set_layout(ctx, rt->sb_wrap, &wli);
     }
     if (iui_node_is_alive(ctx, rt->sb_box)) {
         iui_layout_in_t li = *iui_node_get_layout(ctx, rt->sb_box);
-        li.width  = compact ? iui_pct(100.0f) : iui_rem(16.0f);
+        li.width  = compact ? iui_pct(100.0f) : iui_rem(15.5f);
         li.height = compact ? iui_auto() : iui_pct(100.0f);
+        li.max_h  = compact ? iui_auto() : iui_rem(39.0f);
         iui_node_set_layout(ctx, rt->sb_box, &li);
-    }
-    if (iui_node_is_alive(ctx, rt->sb_div)) {
-        iui_layout_in_t dli = *iui_node_get_layout(ctx, rt->sb_div);
-        dli.width  = compact ? iui_pct(100.0f) : iui_px(1.0f);
-        dli.height = compact ? iui_px(1.0f) : iui_pct(100.0f);
-        iui_node_set_layout(ctx, rt->sb_div, &dli);
     }
     if (iui_node_is_alive(ctx, rt->sb_scroll)) {
         iui_layout_in_t sli = *iui_node_get_layout(ctx, rt->sb_scroll);
@@ -869,7 +867,6 @@ static void docs_mount_sidebar(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
     bool compact = (iui_node_breakpoint(ctx, parent) <= IUI_BP_MD);
     iui_node_t sb_wrap = IUI_NODE_NULL;
     iui_node_t sb_box = IUI_NODE_NULL;
-    iui_node_t sb_div = IUI_NODE_NULL;
     iui_node_t sb_scroll = IUI_NODE_NULL;
 
     docs_sb_rt_t *sb_rt = (docs_sb_rt_t *)iui_scope_calloc(ctx, 1u, sizeof(docs_sb_rt_t));
@@ -877,26 +874,48 @@ static void docs_mount_sidebar(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
 
     IUI_MOUNT(ctx, parent) {
         IUI_BOX(&(iui_box_t){
-            .layout = { .dir = compact ? IUI_DIR_COL : IUI_DIR_ROW,
+            .layout = { .dir = IUI_DIR_COL,
                         .w = compact ? iui_pct(100.0f) : iui_auto(),
-                        .h = compact ? iui_auto() : iui_pct(100.0f) },
+                        .h = compact ? iui_auto() : iui_pct(100.0f),
+                        .pad = compact ? iui_pad_xy_rem(0.55f, 0.55f) : iui_pad_rem(0.0f) },
         }) {
             sb_wrap = iui_builder_parent(ctx);
+            /* Floating Frosted Rounded Card Sidebar (1:1 docs_wiki.png — zero wall-to-wall slab, zero borders!) */
             IUI_BOX(&(iui_box_t){
                 .layout = { .dir = IUI_DIR_COL,
-                            .w = compact ? iui_pct(100.0f) : iui_rem(16.0f),
+                            .w = compact ? iui_pct(100.0f) : iui_rem(15.5f),
                             .h = compact ? iui_auto() : iui_pct(100.0f),
-                            .pad = iui_pad_xy_rem(0.75f, 0.85f), .gap = iui_rem(0.35f) },
-                .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_NONE, .border_w = 0.0f },
+                            .max_h = compact ? iui_auto() : iui_rem(39.0f),
+                            .pad = iui_pad_xy_rem(0.85f, 0.90f), .gap = iui_rem(0.45f) },
+                .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_NONE,
+                            .border_w = 0.0f, .radius_rem = 0.75f, .elev = IUI_ELEV_1,
+                            .backdrop_blur = 20.0f },
                 .role   = IUI_A11Y_ROLE_REGION, .a11y_label = "Documentation Navigation",
             }) {
                 sb_box = iui_builder_parent(ctx);
-                IUI_TEXT("DOCUMENTATION", &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY });
+                IUI_BOX(&(iui_box_t){
+                    .layout = { .dir = IUI_DIR_ROW, .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER,
+                                .w = iui_pct(100.0f), .no_shrink = true },
+                }) {
+                    IUI_TEXT("DOCUMENTATION", &(iui_text_t){
+                        .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY, .monospace = true,
+                    });
+                    iui_node_t cbtn = IUI_ICON_BUTTON(&(iui_icon_btn_t){
+                        .icon = IUI_ICON_CHEVRON_LEFT, .a11y_label = "Collapse documentation sidebar",
+                        .variant = IUI_BTN_GHOST, .on_click = docs_on_toggle_sidebar, .ud = app,
+                    });
+                    iui_layout_in_t cli = *iui_node_get_layout(ctx, cbtn);
+                    cli.pad   = iui_pad_rem(0.24f);
+                    cli.min_w = iui_rem(2.05f);
+                    cli.min_h = iui_rem(2.05f);
+                    cli.flex_shrink = 0.0f;
+                    iui_node_set_layout(ctx, cbtn, &cli);
+                }
                 IUI_SCROLL(&(iui_scroll_t){ .scroll_y = true, .fill = !compact, .w = iui_pct(100.0f),
                                             .h = compact ? iui_rem(11.0f) : iui_grow(1.0f),
-                                            .pad = iui_pad_trbl_rem(0.25f, 0.90f, 0.25f, 0.0f) }) {
+                                            .pad = iui_pad_trbl_rem(0.15f, 0.35f, 0.20f, 0.0f) }) {
                     sb_scroll = iui_builder_parent(ctx);
-                    IUI_COL(&(iui_col_t){ .gap = iui_rem(0.20f), .w = iui_pct(100.0f) }) {
+                    IUI_COL(&(iui_col_t){ .gap = iui_rem(0.18f), .w = iui_pct(100.0f) }) {
                         static const char *const k_sidebar_labels[SITE_DOC_COUNT] = {
                             "Quick Start",
                             "DOD Memory & Handles",
@@ -915,39 +934,48 @@ static void docs_mount_sidebar(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                             g_doc_nav_uds[i].doc_idx = i;
                             if (!prev_sec || strcmp(prev_sec, pg->section) != 0) {
                                 prev_sec = pg->section;
-                                IUI_BOX(&(iui_box_t){ .layout = { .pad = iui_pad_trbl_rem(0.55f, 0.2f, 0.15f, 0.35f) } }) {
+                                IUI_BOX(&(iui_box_t){ .layout = { .pad = iui_pad_trbl_rem(0.50f, 0.2f, 0.12f, 0.35f) } }) {
                                     IUI_TEXT(pg->section, &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_ACCENT_FG });
                                 }
                             }
                             bool sel = ((int32_t)i == active);
                             iui_node_t b = iui_build_box(ctx, &(iui_box_t){
-                                .layout = { .dir = IUI_DIR_ROW, .align_y = IUI_CENTER, .gap = iui_rem(0.45f),
-                                            .pad = iui_pad_trbl_rem(0.36f, 0.60f, 0.36f, 0.30f),
-                                            .w = iui_pct(100.0f), .min_h = iui_rem(2.20f),
+                                .layout = { .dir = IUI_DIR_ROW, .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER,
+                                            .gap = iui_rem(0.35f),
+                                            .pad = iui_pad_trbl_rem(0.36f, 0.50f, 0.36f, 0.28f),
+                                            .w = iui_pct(100.0f), .min_h = iui_rem(2.15f),
                                             .cursor = IUI_CURSOR_POINTER },
                                 .style  = { .bg_tok = sel ? IUI_TOK_SURFACE_TINTED : IUI_TOK_NONE,
                                             .border_tok = IUI_TOK_NONE, .border_w = 0.0f,
-                                            .radius_rem = 0.32f },
+                                            .radius_rem = 0.38f },
                                 .role   = IUI_A11Y_ROLE_BUTTON, .a11y_label = pg->title,
                             });
                             iui_a11y_set_states(ctx, b, IUI_A11Y_STATE_FOCUSABLE, true);
                             iui_a11y_set_states(ctx, b, IUI_A11Y_STATE_SELECTED, sel);
                             IUI_INTO(b) {
-                                iui_node_t bar = iui_build_box(ctx, &(iui_box_t){
-                                    .layout = { .w = iui_px(2.0f), .h = iui_rem(1.10f), .no_shrink = true },
-                                    .style  = { .bg_tok = IUI_TOK_ACCENT, .radius_rem = 0.10f,
-                                                .opacity = sel ? 1.0f : 0.0f },
-                                });
-                                iui_node_set_pointer_events(ctx, bar, IUI_PE_NONE);
-                                iui_node_t lbl = IUI_TEXT(k_sidebar_labels[i], &(iui_text_t){
-                                    .role = IUI_TYPE_SMALL,
-                                    .fg_tok = sel ? IUI_TOK_ACCENT_FG : IUI_TOK_FG_SECONDARY,
-                                    .overflow = IUI_TEXT_ELLIPSIS, .non_selectable = true,
-                                });
-                                if (sb_rt) {
-                                    sb_rt->bars[i] = bar;
-                                    sb_rt->lbls[i] = lbl;
+                                IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.42f), .align_y = IUI_CENTER, .w = iui_grow(1.0f) }) {
+                                    iui_node_t bar = iui_build_box(ctx, &(iui_box_t){
+                                        .layout = { .w = iui_px(2.0f), .h = iui_rem(1.10f), .no_shrink = true },
+                                        .style  = { .bg_tok = IUI_TOK_ACCENT, .radius_rem = 0.10f,
+                                                    .opacity = sel ? 1.0f : 0.0f },
+                                    });
+                                    iui_node_set_pointer_events(ctx, bar, IUI_PE_NONE);
+                                    iui_node_t lbl = IUI_TEXT(k_sidebar_labels[i], &(iui_text_t){
+                                        .role = IUI_TYPE_SMALL,
+                                        .fg_tok = sel ? IUI_TOK_FG_PRIMARY : IUI_TOK_FG_SECONDARY,
+                                        .overflow = IUI_TEXT_ELLIPSIS, .non_selectable = true,
+                                    });
+                                    if (sb_rt) {
+                                        sb_rt->bars[i] = bar;
+                                        sb_rt->lbls[i] = lbl;
+                                    }
                                 }
+                                iui_node_t chv = IUI_ICON(IUI_ICON_CHEVRON_RIGHT, &(iui_icon_spec_t){
+                                    .size_rem = 0.80f, .fg_tok = IUI_TOK_ACCENT_FG,
+                                });
+                                iui_node_set_opacity(ctx, chv, sel ? 1.0f : 0.0f);
+                                iui_node_set_pointer_events(ctx, chv, IUI_PE_NONE);
+                                if (sb_rt) sb_rt->chevs[i] = chv;
                             }
                             iui_node_on(ctx, b, IUI_EV_CLICK,    false, docs_on_select_page,     &g_doc_nav_uds[i]);
                             iui_node_on(ctx, b, IUI_EV_KEY_DOWN, false, docs_on_select_page_key, &g_doc_nav_uds[i]);
@@ -956,12 +984,6 @@ static void docs_mount_sidebar(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                     }
                 }
             }
-            /* Single subtle hairline separating sidebar from reading canvas */
-            sb_div = iui_build_box(ctx, &(iui_box_t){
-                .layout = { .w = compact ? iui_pct(100.0f) : iui_px(1.0f),
-                            .h = compact ? iui_px(1.0f) : iui_pct(100.0f), .no_shrink = true },
-                .style  = { .bg_tok = IUI_TOK_BORDER_SUBTLE },
-            });
         }
     }
 
@@ -973,7 +995,6 @@ static void docs_mount_sidebar(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
         bprt->app       = app;
         bprt->sb_wrap   = sb_wrap;
         bprt->sb_box    = sb_box;
-        bprt->sb_div    = sb_div;
         bprt->sb_scroll = sb_scroll;
         (void)iui_effect_create(ctx, docs_sb_bp_effect, bprt);
     }
@@ -998,7 +1019,9 @@ static void docs_resize_effect(iui_ctx_t *ctx, void *ud) {
     IUI_UNTRACK(ctx) {
         if (iui_node_is_alive(ctx, rt->outer)) {
             iui_layout_in_t oli = *iui_node_get_layout(ctx, rt->outer);
-            oli.dir = compact ? IUI_DIR_COL : IUI_DIR_ROW;
+            oli.dir   = compact ? IUI_DIR_COL : IUI_DIR_ROW;
+            oli.pad   = compact ? iui_pad_rem(0.0f) : iui_pad_trbl_rem(1.35f, 1.75f, 1.25f, 1.75f);
+            oli.gap_x = compact ? iui_rem(0.0f) : iui_rem(1.75f);
             iui_node_set_layout(ctx, rt->outer, &oli);
         }
         if (iui_node_is_alive(ctx, rt->sb_host)) {
@@ -1020,7 +1043,10 @@ static void docs_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
     iui_node_t sb_host = IUI_NODE_NULL;
     IUI_MOUNT(ctx, parent) {
         outer = iui_build_box(ctx, &(iui_box_t){
-            .layout = { .dir = compact ? IUI_DIR_COL : IUI_DIR_ROW, .fill = true, .w = iui_pct(100.0f), .h = iui_pct(100.0f) },
+            .layout = { .dir = compact ? IUI_DIR_COL : IUI_DIR_ROW, .fill = true,
+                        .w = iui_pct(100.0f), .h = iui_pct(100.0f),
+                        .pad = compact ? iui_pad_rem(0.0f) : iui_pad_trbl_rem(1.35f, 1.75f, 1.25f, 1.75f),
+                        .gap = compact ? iui_rem(0.0f) : iui_rem(1.75f) },
         });
         IUI_INTO(outer) {
             sb_host = IUI_SHOW(app->docs_sidebar_sig, docs_mount_sidebar, NULL, app);

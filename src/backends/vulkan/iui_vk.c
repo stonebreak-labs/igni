@@ -1340,6 +1340,43 @@ static void vk_emit_span_segment(iui_vk_t *v, iui_text_atlas_t *atlas, uint16_t 
     }
 }
 
+static const iui_text_span_t *vk_span_at(const iui_text_span_t *spans, uint32_t span_count,
+                                         uint32_t pos, uint32_t limit, uint32_t *out_end) {
+    uint32_t next_start = limit;
+    for (uint32_t si = 0u; si < span_count; si++) {
+        uint32_t s0 = spans[si].start;
+        uint32_t s1 = s0 + spans[si].len;
+        if (s1 <= s0) continue;
+        if (pos >= s0 && pos < s1) {
+            *out_end = (s1 < limit) ? s1 : limit;
+            return &spans[si];
+        }
+        if (s0 > pos && s0 < next_start) next_start = s0;
+    }
+    *out_end = next_start;
+    return NULL;
+}
+
+static float vk_measure_spanned_range(iui_text_atlas_t *atlas, const iui_render_cmd_t *cmd,
+                                      const iui_text_span_t *spans, uint32_t span_count,
+                                      uint16_t base_slot, float fpx, float scale,
+                                      const char *txt, uint32_t r0, uint32_t r1) {
+    float total = 0.0f;
+    uint32_t p = r0;
+    while (p < r1) {
+        uint32_t run_end = r1;
+        const iui_text_span_t *sp = vk_span_at(spans, span_count, p, r1, &run_end);
+        uint16_t slot = base_slot;
+        if (sp) {
+            uint8_t wt = sp->bold ? 3u : cmd->font_weight;
+            slot = iui_text_atlas_slot(sp->monospace || cmd->monospace, wt);
+        }
+        total += iui_text_atlas_measure_run(atlas, slot, fpx, scale, txt + p, run_end - p) * scale;
+        p = run_end;
+    }
+    return total;
+}
+
 static void vk_emit_text_cmd(iui_vk_t *v, const iui_render_plan_t *plan, const iui_render_cmd_t *cmd,
                              float scale, bool is_dark, const float clip[4], vk_mat2d_t mat, float opacity) {
     iui_text_atlas_t *atlas = v->text_atlas;
@@ -1372,6 +1409,85 @@ static void vk_emit_text_cmd(iui_vk_t *v, const iui_render_plan_t *plan, const i
     /* Multi-span rich text path (splits cleanly on '\n' with zero tofu glyphs) */
     if (cmd->span_count > 0u && plan->spans) {
         const iui_text_span_t *spans = plan->spans + cmd->span_offset;
+        if (cmd->text_align != 0u) {
+            float max_w_phys = cmd->rect.w > 1.0f ? (cmd->rect.w * scale) : 1e6f;
+            float space_w_phys = iui_text_atlas_measure_run(atlas, base_slot, fpx, scale, " ", 1u) * scale;
+            float pen_y = base_y_phys + baseline_off;
+            uint32_t pos = 0u;
+            while (pos < len) {
+                if (txt[pos] == '\n') { pen_y += line_h_phys; pos++; continue; }
+                uint32_t ls = pos;
+                uint32_t le = pos;
+                float line_w_phys = 0.0f;
+                if (!cmd->wrap) {
+                    while (pos < len && txt[pos] != '\n') pos++;
+                    le = pos;
+                    if (le > ls && txt[le - 1u] == '\r') le--;
+                    line_w_phys = vk_measure_spanned_range(atlas, cmd, spans, cmd->span_count,
+                                                           base_slot, fpx, scale, txt, ls, le);
+                } else {
+                    while (pos < len && txt[pos] == ' ') pos++;
+                    ls = pos;
+                    le = pos;
+                    uint32_t pending_sp = 0u;
+                    while (pos < len && txt[pos] != '\n') {
+                        if (txt[pos] == ' ') {
+                            uint32_t sp0 = pos;
+                            while (pos < len && txt[pos] == ' ') pos++;
+                            pending_sp += (pos - sp0);
+                            continue;
+                        }
+                        uint32_t ws = pos;
+                        while (pos < len && txt[pos] != ' ' && txt[pos] != '\n') pos++;
+                        float ww = vk_measure_spanned_range(atlas, cmd, spans, cmd->span_count,
+                                                            base_slot, fpx, scale, txt, ws, pos);
+                        float need = line_w_phys + (float)pending_sp * space_w_phys + ww;
+                        if (line_w_phys > 0.0f && max_w_phys > fpx * scale * 1.5f &&
+                            need > max_w_phys + 0.5f * scale) {
+                            pos = ws;
+                            break;
+                        }
+                        line_w_phys = need;
+                        le = pos;
+                        pending_sp = 0u;
+                    }
+                }
+                if (le > ls) {
+                    float dx_phys = 0.0f;
+                    if (cmd->text_align == (uint8_t)IUI_TEXT_CENTER) {
+                        dx_phys = fmaxf(0.0f, (cmd->rect.w * scale - line_w_phys) * 0.5f);
+                    } else if (cmd->text_align == (uint8_t)IUI_TEXT_RIGHT) {
+                        dx_phys = fmaxf(0.0f, cmd->rect.w * scale - line_w_phys);
+                    }
+                    float pen_x = base_x_phys + dx_phys;
+                    uint32_t p = ls;
+                    while (p < le) {
+                        uint32_t run_end = le;
+                        const iui_text_span_t *sp = vk_span_at(spans, cmd->span_count, p, le, &run_end);
+                        uint16_t rslot = base_slot;
+                        iui_rgba_t rcol = cmd->color;
+                        bool rdark = stem_dark;
+                        bool rul = false;
+                        if (sp) {
+                            uint8_t wt = sp->bold ? 3u : cmd->font_weight;
+                            rslot = iui_text_atlas_slot(sp->monospace || cmd->monospace, wt);
+                            if (sp->fg_color.a > 1e-4f) rcol = sp->fg_color;
+                            rdark = is_dark && (rcol.r * 0.2126f + rcol.g * 0.7152f + rcol.b * 0.0722f > 0.35f);
+                            rul = sp->underline;
+                        }
+                        float adv = 0.0f;
+                        vk_emit_shaped_run(v, atlas, rslot, fpx, scale, pen_x, pen_y,
+                                           rcol, rdark, rul, clip, mat, opacity,
+                                           txt + p, run_end - p, &adv);
+                        pen_x += adv;
+                        p = run_end;
+                    }
+                }
+                pen_y += line_h_phys;
+                if (pos < len && txt[pos] == '\n') pos++;
+            }
+            return;
+        }
         float pen_x = base_x_phys;
         float pen_y = base_y_phys + baseline_off;
         float max_x = base_x_phys + cmd->rect.w * scale;
@@ -1424,7 +1540,13 @@ static void vk_emit_text_cmd(iui_vk_t *v, const iui_render_plan_t *plan, const i
         if (!cmd->wrap) {
             size_t ls = i;
             while (i < len && txt[i] != '\n') i++;
-            vk_emit_shaped_run(v, atlas, slot, fpx, scale, base_x_phys, line_y,
+            float dx = 0.0f;
+            if (cmd->text_align != 0u && i > ls) {
+                float lw = iui_text_atlas_measure_run(atlas, slot, fpx, scale, txt + ls, i - ls);
+                if (cmd->text_align == (uint8_t)IUI_TEXT_CENTER) dx = fmaxf(0.0f, (cmd->rect.w - lw) * 0.5f);
+                else if (cmd->text_align == (uint8_t)IUI_TEXT_RIGHT) dx = fmaxf(0.0f, cmd->rect.w - lw);
+            }
+            vk_emit_shaped_run(v, atlas, slot, fpx, scale, base_x_phys + dx * scale, line_y,
                                cmd->color, stem_dark, false, clip, mat, opacity,
                                txt + ls, i - ls, NULL);
             if (i < len && txt[i] == '\n') { line_y += line_h_phys; i++; }
@@ -1457,7 +1579,10 @@ static void vk_emit_text_cmd(iui_vk_t *v, const iui_render_plan_t *plan, const i
             pending_spaces = 0u;
         }
         if (le > ls) {
-            vk_emit_shaped_run(v, atlas, slot, fpx, scale, base_x_phys, line_y,
+            float dx = 0.0f;
+            if (cmd->text_align == (uint8_t)IUI_TEXT_CENTER) dx = fmaxf(0.0f, (cmd->rect.w - cur_w) * 0.5f);
+            else if (cmd->text_align == (uint8_t)IUI_TEXT_RIGHT) dx = fmaxf(0.0f, cmd->rect.w - cur_w);
+            vk_emit_shaped_run(v, atlas, slot, fpx, scale, base_x_phys + dx * scale, line_y,
                                cmd->color, stem_dark, false, clip, mat, opacity,
                                txt + ls, le - ls, NULL);
         }

@@ -2,7 +2,7 @@
 #define IGNITE_FLAGSHIP_SITE_SCENE_H
 
 #include "site_state.h"
-#include "site_nocturne.h"
+#include "site_stonebreak_bg.h"
 #include "site_studio_compiler.h"
 #include "site_docs_data.h"
 #include "site_components_data.h"
@@ -62,26 +62,38 @@ static void nav_on_zoom_cycle(iui_ev_t *ev, void *ud) {
     }
 }
 
+static void site_bg_on_frame(iui_ctx_t *ctx, double now_ms, double dt_sec, void *ud) {
+    (void)now_ms;
+    site_app_t *app = (site_app_t *)ud;
+    if (!ctx || !app) return;
+    double dt = dt_sec;
+    if (dt < 0.0) dt = 0.0;
+    if (dt > 0.05) dt = 0.05;
+    app->bg_sim_sec += dt;
+    if (iui_node_is_alive(ctx, app->bg_canvas_node)) {
+        float bp[8];
+        site_stonebreak_bg_pack_params(ctx, app->bg_sim_sec, 1.0f, bp);
+        iui_shader_canvas_set_params(ctx, app->bg_canvas_node, bp, 8u);
+    }
+}
+
 static void nav_sync_active_effect(iui_ctx_t *ctx, void *ud) {
     site_app_t *app = (site_app_t *)ud;
     (void)iui_sig_get_i32(ctx, app->route_sig);
     (void)iui_sig_get_i32(ctx, iui_theme_signal(ctx));
     const iui_tokens_t *tok = iui_ctx_tokens(ctx);
+    const iui_theme_t  *th  = iui_ctx_theme(ctx);
     if (!tok) return;
 
     if (iui_node_is_alive(ctx, app->topbar_node)) {
+        iui_rgba_t hdr_base = th ? (tok->is_dark ? th->bg_dark : th->bg) : tok->surface_base;
         iui_node_set_bg_color(ctx, app->topbar_node,
-                              iui_rgba_a(tok->surface_card, tok->is_dark ? 0.72f : 0.82f));
+                              iui_rgba_a(hdr_base, tok->is_dark ? 0.72f : 0.78f));
     }
-    if (iui_node_is_alive(ctx, app->topbar_nocturne_node)) {
-        float np[8];
-        site_nocturne_pack_params(ctx, app->nocturne_sim_sec, 1.0f, true, np);
-        iui_shader_canvas_set_params(ctx, app->topbar_nocturne_node, np, 8u);
-    }
-    if (iui_node_is_alive(ctx, app->home_nocturne_node)) {
-        float hp[8];
-        site_nocturne_pack_params(ctx, app->nocturne_sim_sec, 1.0f, false, hp);
-        iui_shader_canvas_set_params(ctx, app->home_nocturne_node, hp, 8u);
+    if (iui_node_is_alive(ctx, app->bg_canvas_node)) {
+        float bp[8];
+        site_stonebreak_bg_pack_params(ctx, app->bg_sim_sec, 1.0f, bp);
+        iui_shader_canvas_set_params(ctx, app->bg_canvas_node, bp, 8u);
     }
 
     iui_theme_preset_t active_pr = iui_theme_get_preset(ctx);
@@ -166,9 +178,7 @@ typedef struct {
     site_app_t *app;
     iui_node_t  topbar;
     iui_node_t  ver_badge;
-    iui_node_t  search_lbl;
-    iui_node_t  themes_lbl;
-    iui_node_t  themes_dot;
+    iui_node_t  search_hint;
 } site_topbar_lbl_rt_t;
 
 static void site_topbar_wide_labels_effect(iui_ctx_t *ctx, void *ud) {
@@ -177,11 +187,18 @@ static void site_topbar_wide_labels_effect(iui_ctx_t *ctx, void *ud) {
     (void)iui_sig_get_i32(ctx, iui_win_size_signal(ctx, rt->app->win));
     (void)iui_sig_get_i32(ctx, iui_theme_signal(ctx));
     float w_rem = iui_node_bp_width_rem(ctx, rt->topbar);
-    iui_display_t d = (w_rem + 1e-3f >= 74.0f) ? IUI_DISPLAY_FLEX : IUI_DISPLAY_NONE;
-    if (iui_node_is_alive(ctx, rt->ver_badge))  iui_node_set_display(ctx, rt->ver_badge,  d);
-    if (iui_node_is_alive(ctx, rt->search_lbl)) iui_node_set_display(ctx, rt->search_lbl, d);
-    if (iui_node_is_alive(ctx, rt->themes_lbl)) iui_node_set_display(ctx, rt->themes_lbl, d);
-    if (iui_node_is_alive(ctx, rt->themes_dot)) iui_node_set_display(ctx, rt->themes_dot, d);
+    iui_display_t d_ver = (w_rem + 1e-3f >= 52.0f) ? IUI_DISPLAY_FLEX : IUI_DISPLAY_NONE;
+    iui_display_t d_kbd = (w_rem + 1e-3f >= 68.0f) ? IUI_DISPLAY_FLEX : IUI_DISPLAY_NONE;
+    if (iui_node_is_alive(ctx, rt->ver_badge))   iui_node_set_display(ctx, rt->ver_badge,   d_ver);
+    if (iui_node_is_alive(ctx, rt->search_hint)) iui_node_set_display(ctx, rt->search_hint, d_kbd);
+    iui_layout_in_t tli = *iui_node_get_layout(ctx, rt->topbar);
+    float want_px = (w_rem + 1e-3f >= 48.0f) ? 1.10f : 0.42f;
+    float want_gx = (w_rem + 1e-3f >= 48.0f) ? 0.40f : 0.22f;
+    if (fabsf(tli.pad.left.val - want_px) > 1e-3f || fabsf(tli.gap_x.val - want_gx) > 1e-3f) {
+        tli.pad   = iui_pad_xy_rem(want_px, 0.36f);
+        tli.gap_x = iui_rem(want_gx);
+        iui_node_set_layout(ctx, rt->topbar, &tli);
+    }
 }
 
 static void site_app_mount_into(iui_ctx_t *ctx, iui_win_t win, iui_node_t mount_root, site_app_t *app) {
@@ -201,13 +218,13 @@ static void site_app_mount_into(iui_ctx_t *ctx, iui_win_t win, iui_node_t mount_
     app->comp_sidebar_sig   = iui_sig_bool(ctx, true);
     app->docs_sidebar_sig   = iui_sig_bool(ctx, true);
     app->theme_popover_open = iui_sig_bool(ctx, false);
-    app->nocturne_shader    = site_nocturne_register(ctx);
-    app->home_nocturne_anim = iui_sig_bool(ctx, true);
-    app->nocturne_sim_sec   = SITE_NOCTURNE_INIT_SEC;
+    app->bg_shader          = site_stonebreak_bg_register(ctx);
+    app->bg_anim_sig        = iui_sig_bool(ctx, true); /* silky ambient drift; 0% idle CPU when paused or reduced-motion */
+    app->bg_sim_sec         = SITE_STONEBREAK_BG_INIT_SEC;
 
     /* Home Inline "Try Pure C11 Live" Playground & Peer Comparison */
     app->home_play_doc       = iui_doc_create(ctx, k_home_play_default_src);
-    app->home_play_status    = iui_sig_str(ctx, "Ready \xC2\xB7 C11 compiler loads on demand");
+    app->home_play_status    = iui_sig_str(ctx, "Ready");
     app->home_play_tone      = iui_sig_i32(ctx, (int32_t)IUI_TONE_ACCENT);
     app->home_play_telemetry = iui_sig_str(ctx, "WCAG 2.2 AA");
     app->home_play_has_err   = iui_sig_bool(ctx, false);
@@ -467,62 +484,58 @@ static void site_app_mount_into(iui_ctx_t *ctx, iui_win_t win, iui_node_t mount_
             .style  = { .bg_tok = IUI_TOK_SURFACE_BASE },
             .role   = IUI_A11Y_ROLE_REGION, .a11y_label = "Ignite UI Flagship Site",
         }) {
-            /* ── Live Nocturne Topbar Prism Silk Strip tucked directly behind the Carved Crystal Top Bar ── */
-            app->topbar_nocturne_node = IUI_SHADER_CANVAS(&(iui_shader_canvas_spec_t){
-                .shader     = app->nocturne_shader,
-                .position   = IUI_POS_ABSOLUTE,
-                .inset_left = iui_px(0.0f),
-                .inset_top  = iui_px(0.0f),
-                .w          = iui_pct(100.0f),
-                .h          = iui_rem(2.90f),
-                .z_index    = 1,
-                .decorative = true,
+            /* ── Whole-Page Stonebreak Atmospheric Ambient GPU Backdrop (0% idle CPU by default!) ── */
+            app->bg_canvas_node = IUI_SHADER_CANVAS(&(iui_shader_canvas_spec_t){
+                .shader      = app->bg_shader,
+                .position    = IUI_POS_ABSOLUTE,
+                .inset_left  = iui_px(0.0f),
+                .inset_top   = iui_px(0.0f),
+                .w           = iui_pct(100.0f),
+                .h           = iui_pct(100.0f),
+                .z_index     = 0,
+                .animate_sig = app->bg_anim_sig,
+                .on_frame    = site_bg_on_frame,
+                .on_frame_ud = app,
+                .decorative  = true,
             });
             {
-                float tp[8];
-                site_nocturne_pack_params(ctx, app->nocturne_sim_sec, 1.0f, true, tp);
-                iui_shader_canvas_set_params(ctx, app->topbar_nocturne_node, tp, 8u);
+                float bp[8];
+                site_stonebreak_bg_pack_params(ctx, app->bg_sim_sec, 1.0f, bp);
+                iui_shader_canvas_set_params(ctx, app->bg_canvas_node, bp, 8u);
             }
 
-            /* ── Sticky Single-Row Carved Thick-Crystal Glass Top Navigation Bar (adapts live 310px..2560px & 100%..200% zoom) ── */
+            /* ── Ultra-Clean Frosted Translucent Header (1:1 Stonebreak Core Stitch) ── */
             IUI_BOX(&(iui_box_t){
                 .layout = { .dir = IUI_DIR_ROW, .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER,
-                            .gap = iui_rem(0.30f),
-                            .pad = iui_pad_xy_rem(0.48f, 0.34f),
+                            .gap = iui_rem(0.22f),
+                            .pad = iui_pad_xy_rem(0.42f, 0.36f),
                             .w = iui_pct(100.0f), .no_shrink = true },
-                .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_NONE,
-                            .border_w = 0.0f, .elev = IUI_ELEV_1, .backdrop_blur = 22.0f,
-                            .glass_crystal = true, .glass_bevel_px = 8.0f, .z_index = 20 },
+                .style  = { .bg_tok = IUI_TOK_NONE, .border_tok = IUI_TOK_NONE,
+                            .border_w = 0.0f, .elev = IUI_ELEV_0, .backdrop_blur = 20.0f,
+                            .glass_crystal = false, .z_index = 20 },
                 .role   = IUI_A11Y_ROLE_TOOLBAR, .a11y_label = "Primary Navigation",
             }) {
                 app->topbar_node = iui_builder_parent(ctx);
                 site_topbar_lbl_rt_t *tbrt = (site_topbar_lbl_rt_t *)iui_scope_calloc(ctx, 1u, sizeof(site_topbar_lbl_rt_t));
                 if (tbrt) { tbrt->app = app; tbrt->topbar = app->topbar_node; }
 
-                /* Official Stonebreak Labs Vector Crest + Title + Wide-Viewport Version Badge (>= 74rem) */
+                /* Left: Unboxed Stonebreak Crest + Semibold Ignite UI + Quiet Cyan Monospace v0.1.0 */
                 IUI_BOX(&(iui_box_t){
-                    .layout = { .dir = IUI_DIR_ROW, .gap = iui_rem(0.40f), .align_y = IUI_CENTER },
+                    .layout = { .dir = IUI_DIR_ROW, .gap = iui_rem(0.45f), .align_y = IUI_CENTER },
                     .role   = IUI_A11Y_ROLE_GROUP, .a11y_label = "Stonebreak Labs Ignite UI",
                 }) {
-                    IUI_BOX(&(iui_box_t){
-                        .layout = { .w = iui_rem(1.65f), .h = iui_rem(1.65f), .no_shrink = true,
-                                    .align_x = IUI_CENTER, .align_y = IUI_CENTER },
-                        .style  = { .radius_rem = 0.32f, .border_w = 0.0f,
-                                    .border_tok = IUI_TOK_NONE },
-                    }) {
-                        iui_node_set_bg_color(ctx, iui_builder_parent(ctx), iui_rgba_hex("#0e1117", 1.0f)); /* iui-lint-ok: official Stonebreak Labs brand crest */
-                        site_build_brand_emblem(ctx, 1.45f, false);
-                    }
+                    site_build_brand_emblem(ctx, 1.55f, false);
                     IUI_TEXT("Ignite UI", &(iui_text_t){
                         .role = IUI_TYPE_H3, .fg_tok = IUI_TOK_FG_PRIMARY, .no_shrink = true, .non_selectable = true,
                     });
-                    iui_node_t vb = IUI_BADGE(&(iui_badge_t){
-                        .text = "v0.1.0", .tone = IUI_TONE_ACCENT,
+                    iui_node_t vb = IUI_TEXT("v0.1.0", &(iui_text_t){
+                        .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_ACCENT_FG,
+                        .monospace = true, .no_shrink = true, .non_selectable = true,
                     });
                     if (tbrt) tbrt->ver_badge = vb;
                 }
 
-                /* Responsive Navigation: Inline 7-tab strip >= 62rem, Hamburger Menu < 62rem */
+                /* Center: Clean Quiet Rounded Tonal Pill Nav Menu */
                 IUI_NAV_MENU(&(iui_nav_menu_spec_t){
                     .items            = nav_items,
                     .item_count       = SITE_NAV_COUNT,
@@ -532,8 +545,8 @@ static void site_app_mount_into(iui_ctx_t *ctx, iui_win_t win, iui_node_t mount_
                     .show_active_pill = true,
                 });
 
-                /* Utility Cluster: Adaptive Labels (>= 74rem text, 62..74rem compact icons — 1 single row at 310px..2560px) */
-                IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.22f), .align_y = IUI_CENTER }) {
+                /* Right: Ultra-Minimal Translucent Glass Utility Pills (Zero 4-sided borders!) */
+                IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.32f), .align_y = IUI_CENTER }) {
                     iui_node_t sb = IUI_BUTTON(&(iui_btn_t){
                         .icon = IUI_ICON_SEARCH,
                         .a11y_label = "Search docs, components and commands (Ctrl+K)",
@@ -541,46 +554,45 @@ static void site_app_mount_into(iui_ctx_t *ctx, iui_win_t win, iui_node_t mount_
                     });
                     {
                         iui_layout_in_t sli = *iui_node_get_layout(ctx, sb);
-                        sli.pad         = iui_pad_xy_rem(0.48f, 0.34f);
-                        sli.min_w       = iui_rem(2.25f);
-                        sli.min_h       = iui_rem(2.25f);
+                        sli.pad         = iui_pad_xy_rem(0.55f, 0.30f);
+                        sli.gap_x       = iui_rem(0.32f);
+                        sli.min_w       = iui_rem(2.15f);
+                        sli.min_h       = iui_rem(2.15f);
                         sli.flex_shrink = 0.0f;
                         iui_node_set_layout(ctx, sb, &sli);
-                        site_btn_borderless(ctx, sb);
+                        iui_style_t sst = *iui_node_get_style(ctx, sb);
+                        sst.border_w   = 0.0f;
+                        sst.border_tok = IUI_TOK_NONE;
+                        sst.radius     = iui_radii_all(99.0f);
+                        iui_node_set_style(ctx, sb, &sst);
                         IUI_INTO(sb) {
-                            iui_node_t stxt = IUI_TEXT("Search", &(iui_text_t){
-                                .role = IUI_TYPE_BODY, .fg_tok = IUI_TOK_FG_PRIMARY,
-                                .non_selectable = true, .no_shrink = true,
+                            iui_node_t shint = IUI_TEXT("Ctrl+K", &(iui_text_t){
+                                .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY,
+                                .monospace = true, .non_selectable = true, .no_shrink = true,
                             });
-                            if (tbrt) tbrt->search_lbl = stxt;
+                            if (tbrt) tbrt->search_hint = shint;
                         }
                     }
                     iui_tooltip_attach(app->tooltips, sb, "Open Command Palette (Ctrl+K)");
 
-                    app->theme_picker_anchor = IUI_BUTTON(&(iui_btn_t){
+                    app->theme_picker_anchor = IUI_ICON_BUTTON(&(iui_icon_btn_t){
                         .icon = IUI_ICON_SPARKLES, .a11y_label = "Theme preset picker",
+                        .tooltip = "Switch among 4 built-in color palettes",
                         .variant = IUI_BTN_SURFACE, .on_click = nav_on_theme_picker_toggle, .ud = app,
                         .show_from_bp = IUI_FROM_BP(IUI_BP_MD),
                     });
                     {
                         iui_layout_in_t tli = *iui_node_get_layout(ctx, app->theme_picker_anchor);
-                        tli.pad         = iui_pad_xy_rem(0.48f, 0.34f);
-                        tli.min_w       = iui_rem(2.25f);
-                        tli.min_h       = iui_rem(2.25f);
+                        tli.pad         = iui_pad_rem(0.36f);
+                        tli.min_w       = iui_rem(2.15f);
+                        tli.min_h       = iui_rem(2.15f);
                         tli.flex_shrink = 0.0f;
                         iui_node_set_layout(ctx, app->theme_picker_anchor, &tli);
-                        site_btn_borderless(ctx, app->theme_picker_anchor);
-                        IUI_INTO(app->theme_picker_anchor) {
-                            iui_node_t ttxt = IUI_TEXT("Themes", &(iui_text_t){
-                                .role = IUI_TYPE_BODY, .fg_tok = IUI_TOK_FG_PRIMARY,
-                                .non_selectable = true, .no_shrink = true,
-                            });
-                            iui_node_t tdot = iui_build_box(ctx, &(iui_box_t){
-                                .layout = { .w = iui_rem(0.55f), .h = iui_rem(0.55f), .no_shrink = true },
-                                .style  = { .bg_tok = IUI_TOK_ACCENT, .radius_rem = 0.28f },
-                            });
-                            if (tbrt) { tbrt->themes_lbl = ttxt; tbrt->themes_dot = tdot; }
-                        }
+                        iui_style_t tst = *iui_node_get_style(ctx, app->theme_picker_anchor);
+                        tst.border_w   = 0.0f;
+                        tst.border_tok = IUI_TOK_NONE;
+                        tst.radius     = iui_radii_all(99.0f);
+                        iui_node_set_style(ctx, app->theme_picker_anchor, &tst);
                     }
                     if (tbrt) (void)iui_effect_create(ctx, site_topbar_wide_labels_effect, tbrt);
                     iui_tooltip_attach(app->tooltips, app->theme_picker_anchor,
@@ -593,12 +605,16 @@ static void site_app_mount_into(iui_ctx_t *ctx, iui_win_t win, iui_node_t mount_
                     });
                     {
                         iui_layout_in_t tbli = *iui_node_get_layout(ctx, tb);
-                        tbli.pad         = iui_pad_rem(0.42f);
-                        tbli.min_w       = iui_rem(2.25f);
-                        tbli.min_h       = iui_rem(2.25f);
+                        tbli.pad         = iui_pad_rem(0.36f);
+                        tbli.min_w       = iui_rem(2.15f);
+                        tbli.min_h       = iui_rem(2.15f);
                         tbli.flex_shrink = 0.0f;
                         iui_node_set_layout(ctx, tb, &tbli);
-                        site_btn_borderless(ctx, tb);
+                        iui_style_t tbst = *iui_node_get_style(ctx, tb);
+                        tbst.border_w   = 0.0f;
+                        tbst.border_tok = IUI_TOK_NONE;
+                        tbst.radius     = iui_radii_all(99.0f);
+                        iui_node_set_style(ctx, tb, &tbst);
                     }
                     iui_tooltip_attach(app->tooltips, tb, "Switch between Dark and Light themes");
 
@@ -609,15 +625,26 @@ static void site_app_mount_into(iui_ctx_t *ctx, iui_win_t win, iui_node_t mount_
                     });
                     {
                         iui_layout_in_t zli = *iui_node_get_layout(ctx, zb);
-                        zli.pad         = iui_pad_xy_rem(0.48f, 0.34f);
-                        zli.min_h       = iui_rem(2.25f);
+                        zli.pad         = iui_pad_xy_rem(0.45f, 0.30f);
+                        zli.min_w       = iui_rem(2.15f);
+                        zli.min_h       = iui_rem(2.15f);
                         zli.flex_shrink = 0.0f;
                         iui_node_set_layout(ctx, zb, &zli);
-                        site_btn_borderless(ctx, zb);
+                        iui_style_t zst = *iui_node_get_style(ctx, zb);
+                        zst.border_w   = 0.0f;
+                        zst.border_tok = IUI_TOK_NONE;
+                        zst.radius     = iui_radii_all(99.0f);
+                        iui_node_set_style(ctx, zb, &zst);
                     }
                     iui_tooltip_attach(app->tooltips, zb, "Cycle text scale (100% / 125% / 150%)");
                 }
             }
+
+            /* Single whisper-quiet 1px bottom hairline beneath the frosted header */
+            IUI_BOX(&(iui_box_t){
+                .layout = { .w = iui_pct(100.0f), .h = iui_px(1.0f), .no_shrink = true },
+                .style  = { .bg_tok = IUI_TOK_BORDER_SUBTLE, .z_index = 20 },
+            }) {}
 
             /* ── Live Theme Preset Picker Popover (4 Curated Palettes, 0 Layout Passes!) ── */
             IUI_POPOVER(&(iui_popover_t){
@@ -684,9 +711,10 @@ static void site_app_mount_into(iui_ctx_t *ctx, iui_win_t win, iui_node_t mount_
                 }
             }
 
-            /* ── Main Routed Content Viewport (Solid-Style IUI_SWITCH — 1 Scope Per Route) ── */
+            /* ── Main Routed Content Viewport (Transparent over Whole-Page Ambient Backdrop) ── */
             IUI_BOX(&(iui_box_t){
                 .layout = { .dir = IUI_DIR_COL, .fill = true, .w = iui_pct(100.0f), .h = iui_grow(1.0f) },
+                .style  = { .bg_tok = IUI_TOK_NONE, .z_index = 2 },
             }) {
                 IUI_SWITCH(app->route_sig) {
                     IUI_MATCH((int32_t)SITE_ROUTE_HOME,       home_mount_section,       app);

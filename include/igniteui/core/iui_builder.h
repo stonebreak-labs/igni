@@ -140,6 +140,7 @@ typedef struct {
     bool                no_shrink;
     bool                fixed_box;  /* paint-only text updates when new text fits existing box (0 layout!) */
     iui_text_overflow_t overflow;
+    iui_text_align_t    align;
     iui_sig_t           fg_sig; /* optional reactive rgba signal -> paint-only (0 layout!) */
     iui_bp_rule_t       show_from_bp;
     iui_bp_rule_t       show_until_bp;
