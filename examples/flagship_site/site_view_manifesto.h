@@ -25,7 +25,7 @@ typedef struct {
     const char *url;        /* Canonical reference URL */
 } manifesto_ref_t;
 
-#define MANIFESTO_REF_COUNT 14u
+#define MANIFESTO_REF_COUNT 16u
 
 static const manifesto_ref_t k_manifesto_refs[MANIFESTO_REF_COUNT] = {
     { "\xC2\xA7" "1", "Zed / GPUI", "Zed / GPUI",
@@ -70,6 +70,12 @@ static const manifesto_ref_t k_manifesto_refs[MANIFESTO_REF_COUNT] = {
     { "\xC2\xA7" "14", "Anthropic — Agent SDK", "Anthropic — Building Agents with the Claude Agent SDK",
       "Why giving AI agents a terminal and native CLIs beats brittle GUI wrappers or custom API plumbing.",
       "https://www.anthropic.com/engineering/building-agents-with-the-claude-agent-sdk" },
+    { "\xC2\xA7" "15", "Photoshop on Web", "Chrome & Adobe — Photoshop's Journey to the Web (web.dev)",
+      "Compiling Adobe's native C++ engine directly to WebAssembly — proving real native software can ship over HTTP in a browser tab.",
+      "https://web.dev/case-studies/ps-on-the-web" },
+    { "\xC2\xA7" "16", "LiveView Native", "DockYard — Phoenix LiveView Native",
+      "Pioneered the 'native over the wire' framing — replacing WebViews with lightweight updates driven directly to native clients.",
+      "https://native.live/" },
 };
 
 typedef struct {
@@ -812,7 +818,7 @@ static void manifesto_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud)
                         "Where v0.1.0 stands today — and what comes next"
                     };
                     static const char *const k_ch_body[7] = {
-                        "Web stacks did not win desktop software because HTML, JavaScript, bundlers, and 150 MB browser runtimes were great engineering — they won because building native UI across platforms used to be brutally expensive. Maintaining separate Win32, Cocoa, GTK, and browser codebases cost more than the Electron tax. That moat is collapsing from both ends. You can already see stack collapse happening in the wild: Bun 1.5 \xC2\xA7" "10 compiles JS/TS ahead-of-time straight to native executables (cutting real production tool CPU and memory by ~40%), Figma \xC2\xA7" "11 bypassed the browser DOM with a C++ WebAssembly + GPU engine for 3x faster loads, and native GPU tools like Zed \xC2\xA7" "1 and Ghostty \xC2\xA7" "12 crush Electron on latency and memory. Paired with AI-assisted engineering and WebAssembly turning the browser into just another native compilation target, decades of defensive abstraction layers no longer pay for themselves. When one plain C11 codebase renders at 144 Hz on Vulkan and compiles down to a 69 KB WebAssembly core (24 KB Brotli) in any browser tab, the multi-layer JS stack in between collapses — and native absorbs everything.",
+                        "Web stacks did not win desktop software because HTML, JavaScript, bundlers, and 150 MB browser runtimes were great engineering — they won because instant URL distribution over the wire beat native installers, and maintaining separate Win32, Cocoa, GTK, and browser codebases cost more than the Electron tax. That moat is collapsing from both ends. You can already see stack collapse and native over the wire happening in the wild: Bun 1.5 \xC2\xA7" "10 compiles JS/TS ahead-of-time straight to native executables (cutting real production tool CPU and memory by ~40%), Figma \xC2\xA7" "11 and Adobe Photoshop on the Web \xC2\xA7" "15 proved C++ engines can ship directly to browsers over WebAssembly + GPU rendering, Phoenix LiveView Native \xC2\xA7" "16 pioneered pushing native UI over sockets instead of WebViews, and native GPU tools like Zed \xC2\xA7" "1 and Ghostty \xC2\xA7" "12 crush Electron on latency and memory. Paired with AI-assisted engineering and WebAssembly turning the browser into a zero-install delivery target for compiled native software, decades of defensive abstraction layers no longer pay for themselves. When one plain C11 codebase renders at 144 Hz on Vulkan and ships as compiled native over the wire in kilobytes of WebAssembly + WebGPU, the multi-layer JS stack in between collapses — and native absorbs everything.",
                         "SolidJS \xC2\xA7" "2 proved that you do not need to re-run component trees on every keystroke if you mount views once and wire reactive signals straight to the leaves that depend on them. In C11, that model pairs naturally with Mike Acton's data-oriented Struct-of-Arrays layout \xC2\xA7" "3 and the Handmade ethos of explicit, predictable memory \xC2\xA7" "4 — every node, signal, and scope lives in a flat array addressed by a 32-bit generational handle. When a view closes, its scope frees all child nodes, listeners, timers, and allocations in one sweep, so stale callbacks cannot crash a live window.",
                         "GPUI \xC2\xA7" "1 and Zed proved that a native GPU-first UI can match browser ergonomics while running far faster than Electron. We respect that work enormously — and GPUI is clearly ahead of Ignite UI today on cross-platform maturity across macOS, Windows, and Linux. Ignite UI takes a different bet in plain ISO C11 because we want zero crate bloat, instant rebuilds, a universal C ABI, and fine-grained leaf signals that skip layout altogether. Replacing 40 years of UI tech debt in ~40k lines of code: the entire framework — retained core, Wayland + Vulkan backend, freestanding WebAssembly host, and all three GPU shader targets — measures 41,776 lines with zero external core dependencies, small enough for one engineer to read and audit in an afternoon.",
                         "Every custom UI language or template preprocessor adds friction: extra build steps, opaque errors, and another syntax for both engineers and coding agents to misread. Ignite UI keeps everything in plain ISO C11 using designated initializers and a handful of small macros. On the GPU side, we lean on direct math instead of heavy stacks — Evan Wallace's closed-form analytical Gaussian integral \xC2\xA7" "5 for single-quad rounded shadows, and FreeType stem darkening with pure grayscale rendering \xC2\xA7" "6 so text stays crisp on OLED panels without color fringing.",
@@ -820,16 +826,16 @@ static void manifesto_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud)
                         "AI coding agents struggle with UI mostly because existing toolchains starve them of fast, structured feedback — slow Playwright scripts, brittle GUI clicking, and massive context-bloating tool schemas turn every tweak into guesswork. As both Armin Ronacher \xC2\xA7" "13 and Anthropic's agent engineering team \xC2\xA7" "14 have documented, composable command-line tools are the most reliable, token-efficient interface for agents: text-in, JSON-out, self-describing via --help, and directly scriptable. Ignite UI consolidates its entire zero-Python C11 toolchain into one single executable, igni (10 subcommands; 278 KB static musl build for CI), wired straight into the scene graph: token-aware linting in 7 ms (igni lint), 864-case viewport/font/theme verification in under a second (igni verify), stateful multi-route exploration and pixel-roundtrip auditing in ~5 seconds (igni audit), machine-readable docs and JSON schemas drift-checked in 26 ms (igni doc, igni schema, igni doctor), Playwright-grade live window driving over a 1 ms local socket (igni ctl), and sub-millisecond hot-reload in igni workbench. Humans and agents share the exact same closed, deterministic feedback loop from the terminal.",
                         "v0.1.0 runs natively today on Linux (Wayland + Vulkan) and in browsers (WebGPU with WebGL2 fallback), with 38 components, a growable text editor, and 10 compiled command-line tools. Direct native macOS and Windows backends (zero middleware wrappers), GPU raster images, OS screen-reader bridges, and zero-bundler WebAssembly route splitting are queued directly on the v0.2.0 roadmap."
                     };
-                    static const uint32_t k_ch_cite_ids[7][4] = {
-                        { 9u, 10u, 0u, 11u },
-                        { 1u, 2u, 3u, 0u },
-                        { 0u, 0u, 0u, 0u },
-                        { 4u, 5u, 0u, 0u },
-                        { 6u, 7u, 8u, 0u },
-                        { 12u, 13u, 0u, 0u },
-                        { 0u, 0u, 0u, 0u },
+                    static const uint32_t k_ch_cite_ids[7][6] = {
+                        { 9u, 10u, 14u, 15u, 0u, 11u },
+                        { 1u, 2u, 3u, 0u, 0u, 0u },
+                        { 0u, 0u, 0u, 0u, 0u, 0u },
+                        { 4u, 5u, 0u, 0u, 0u, 0u },
+                        { 6u, 7u, 8u, 0u, 0u, 0u },
+                        { 12u, 13u, 0u, 0u, 0u, 0u },
+                        { 0u, 0u, 0u, 0u, 0u, 0u },
                     };
-                    static const uint32_t k_ch_cite_cnt[7] = { 4u, 3u, 1u, 2u, 3u, 2u, 0u };
+                    static const uint32_t k_ch_cite_cnt[7] = { 6u, 3u, 1u, 2u, 3u, 2u, 0u };
 
                     for (int i = 0; i < 7; i++) {
                         IUI_COL(&(iui_col_t){ .gap = iui_rem(0.55f), .w = iui_pct(100.0f) }) {
