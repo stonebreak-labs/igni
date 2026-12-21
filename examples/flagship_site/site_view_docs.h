@@ -24,6 +24,9 @@ typedef struct {
     iui_node_t     qd_anchor_node;
     iui_node_t     qd_card_node;
     iui_node_t     qd_portal_host;
+    float          qd_click_x;
+    float          qd_click_y;
+    bool           qd_has_click;
     /* Central API Reference (#/docs/api) */
     iui_doc_t      api_search_doc;
     iui_sig_str_t  api_query_sig;
@@ -271,11 +274,15 @@ static void docs_qd_on_wroot_key(iui_ev_t *ev, void *ud) {
 static void docs_qd_on_wroot_down(iui_ev_t *ev, void *ud) {
     docs_rt_t *drt = (docs_rt_t *)ud;
     if (!ev || !drt) return;
-    if (iui_get(ev->ctx, drt->qd_sym_idx) < 0) return;
-    if (iui_node_is_alive(ev->ctx, drt->qd_card_node)) {
+    if (iui_get(ev->ctx, drt->qd_sym_idx) >= 0 && iui_node_is_alive(ev->ctx, drt->qd_card_node)) {
         iui_rect_t cr = iui_node_rect(ev->ctx, drt->qd_card_node);
         if (iui_rect_contains(cr, ev->x, ev->y)) return;
     }
+    /* Capture exact click coordinates so Quick-Doc anchors directly to the clicked symbol, not paragraph bottom */
+    drt->qd_click_x   = ev->x;
+    drt->qd_click_y   = ev->y;
+    drt->qd_has_click = true;
+    if (iui_get(ev->ctx, drt->qd_sym_idx) < 0) return;
     drt->qd_card_node = IUI_NODE_NULL;
     iui_set(ev->ctx, drt->qd_sym_idx, -1);
 }
@@ -304,14 +311,25 @@ static void docs_mount_quickdoc_slot(iui_ctx_t *ctx, iui_node_t parent, void *ud
     float max_h_px = win_h - top_guard - margin_px;
     if (max_h_px < rem_px * 12.0f) max_h_px = win_h - 2.0f * margin_px;
 
-    /* Position smartly near the clicked prose paragraph, clamped cleanly inside viewport */
+    /* Anchor tightly to the exact clicked symbol coordinates (flipping above if near bottom edge) */
     float pos_x = (win_w - pop_w_px) * 0.5f;
     float pos_y = top_guard + rem_px * 0.65f;
-    if (iui_node_is_alive(ctx, drt->qd_anchor_node)) {
+    float est_h = rem_px * (sym->param_count > 0u ? 20.5f : 15.0f);
+    if (est_h > max_h_px) est_h = max_h_px;
+    if (drt->qd_has_click) {
+        float gap_px = rem_px * 0.90f;
+        pos_x = drt->qd_click_x - pop_w_px * 0.25f;
+        if (drt->qd_click_y + gap_px + est_h <= win_h - margin_px) {
+            pos_y = drt->qd_click_y + gap_px;
+        } else if (drt->qd_click_y - gap_px - est_h >= top_guard) {
+            pos_y = drt->qd_click_y - gap_px - est_h;
+        } else {
+            pos_y = fmaxf(top_guard, win_h - margin_px - est_h);
+        }
+    } else if (iui_node_is_alive(ctx, drt->qd_anchor_node)) {
         iui_rect_t ar = iui_node_rect(ctx, drt->qd_anchor_node);
         if (ar.w > 1.0f && ar.h > 1.0f) {
             pos_x = ar.x + rem_px * 1.25f;
-            float est_h = rem_px * (sym->param_count > 0u ? 21.0f : 15.0f);
             if (ar.y + ar.h + rem_px * 0.55f + est_h <= win_h - margin_px) {
                 pos_y = ar.y + ar.h + rem_px * 0.55f;
             } else if (ar.y - rem_px * 0.55f - est_h >= top_guard) {
@@ -323,6 +341,7 @@ static void docs_mount_quickdoc_slot(iui_ctx_t *ctx, iui_node_t parent, void *ud
     }
     if (pos_x + pop_w_px > win_w - margin_px) pos_x = win_w - margin_px - pop_w_px;
     if (pos_x < margin_px)                    pos_x = margin_px;
+    if (pos_y + est_h > win_h - margin_px)    pos_y = win_h - margin_px - est_h;
     if (pos_y < top_guard)                    pos_y = top_guard;
 
     int32_t cur_doc_idx = iui_sig_get_i32(ctx, drt->app->doc_idx_sig);
