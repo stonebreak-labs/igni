@@ -5,6 +5,103 @@
 
 /* ==================== Section 1: Flagship Landing Page (#/) ==================== */
 
+typedef struct {
+    iui_node_t stage;
+    iui_node_t vec_grid;
+    iui_node_t vec_accent;
+    iui_node_t vec_chroma;
+    iui_node_t glass;
+} home_glass_demo_rt_t;
+
+static void home_glass_demo_sync(iui_ctx_t *ctx, void *ud) {
+    home_glass_demo_rt_t *rt = (home_glass_demo_rt_t *)ud;
+    (void)iui_sig_get_i32(ctx, iui_theme_signal(ctx));
+    if (!rt) return;
+    const iui_theme_t  *th  = iui_ctx_theme(ctx);
+    const iui_tokens_t *tok = iui_ctx_tokens(ctx);
+    if (!th || !tok) return;
+
+    /* 1. Crisp diagonal grid + horizontal reference bars behind the frosted glass */
+    if (iui_node_is_alive(ctx, rt->vec_grid)) {
+        iui_path_t p;
+        iui_path_init(&p, iui_alloc_default());
+        for (int s = -2; s <= 10; s++) {
+            float x0 = (float)s * 36.0f;
+            iui_path_move_to(&p, x0, 180.0f);
+            iui_path_line_to(&p, x0 + 100.0f, 0.0f);
+        }
+        iui_path_move_to(&p, 0.0f, 54.0f);  iui_path_line_to(&p, 360.0f, 54.0f);
+        iui_path_move_to(&p, 0.0f, 126.0f); iui_path_line_to(&p, 360.0f, 126.0f);
+        iui_node_set_vector(ctx, rt->vec_grid, p.cmds, p.count,
+                            iui_rgba(0.0f, 0.0f, 0.0f, 0.0f),
+                            iui_rgba_a(tok->fg_primary, th->is_dark ? 0.24f : 0.20f), 1.6f);
+        iui_node_set_vector_viewbox(ctx, rt->vec_grid, 360.0f, 180.0f);
+        iui_path_free(&p);
+    }
+
+    /* 2. Bold accent orb, diamond, and vertical pill crossing directly behind the glass card */
+    if (iui_node_is_alive(ctx, rt->vec_accent)) {
+        iui_path_t p;
+        iui_path_init(&p, iui_alloc_default());
+        iui_path_circle(&p, 82.0f, 84.0f, 44.0f);
+        iui_path_move_to(&p, 182.0f, 22.0f);
+        iui_path_line_to(&p, 232.0f, 90.0f);
+        iui_path_line_to(&p, 182.0f, 158.0f);
+        iui_path_line_to(&p, 132.0f, 90.0f);
+        iui_path_close(&p);
+        iui_path_rounded_rect(&p, 256.0f, 14.0f, 18.0f, 152.0f, 9.0f);
+        iui_node_set_vector(ctx, rt->vec_accent, p.cmds, p.count,
+                            iui_rgba_a(th->accent, th->is_dark ? 0.88f : 0.72f),
+                            iui_rgba_a(tok->fg_primary, th->is_dark ? 0.60f : 0.38f), 2.0f);
+        iui_node_set_vector_viewbox(ctx, rt->vec_accent, 360.0f, 180.0f);
+        iui_path_free(&p);
+    }
+
+    /* 3. Contrasting emerald & amber shapes straddling the glass perimeter */
+    if (iui_node_is_alive(ctx, rt->vec_chroma)) {
+        iui_path_t p;
+        iui_path_init(&p, iui_alloc_default());
+        iui_path_circle(&p, 294.0f, 102.0f, 38.0f);
+        iui_path_rounded_rect(&p, 38.0f, 114.0f, 128.0f, 18.0f, 9.0f);
+        iui_path_circle(&p, 38.0f, 36.0f, 16.0f);
+        iui_path_rounded_rect(&p, 294.0f, 20.0f, 46.0f, 30.0f, 8.0f);
+        iui_node_set_vector(ctx, rt->vec_chroma, p.cmds, p.count,
+                            iui_rgba_a(th->green, th->is_dark ? 0.84f : 0.68f),
+                            iui_rgba_a(th->amber, th->is_dark ? 0.92f : 0.80f), 2.2f);
+        iui_node_set_vector_viewbox(ctx, rt->vec_chroma, 360.0f, 180.0f);
+        iui_path_free(&p);
+    }
+
+    if (iui_node_is_alive(ctx, rt->stage)) {
+        iui_style_t st = *iui_node_get_style(ctx, rt->stage);
+        st.bg_kind         = IUI_BG_RADIAL_GRAD;
+        st.grad_angle_deg  = 135.0f;
+        st.grad_stop_count = 3u;
+        st.grad_stops[0]   = (iui_grad_stop_t){
+            iui_rgba_mix(th->bg_card, th->accent, th->is_dark ? 0.66f : 0.32f), 0.0f
+        };
+        st.grad_stops[1]   = (iui_grad_stop_t){
+            iui_rgba_mix(th->bg_card, th->purple, th->is_dark ? 0.40f : 0.18f), 0.56f
+        };
+        st.grad_stops[2]   = (iui_grad_stop_t){
+            iui_rgba_mix(tok->surface_base, th->bg_card, th->is_dark ? 0.35f : 0.72f), 1.0f
+        };
+        iui_node_set_style(ctx, rt->stage, &st);
+    }
+    if (iui_node_is_alive(ctx, rt->glass)) {
+        iui_style_t cs = *iui_node_get_style(ctx, rt->glass);
+        cs.bg_kind          = IUI_BG_SOLID;
+        cs.bg_tok           = IUI_TOK_NONE;
+        cs.bg_color         = iui_rgba_a(tok->surface_base, th->is_dark ? 0.56f : 0.62f);
+        cs.border_tok       = IUI_TOK_NONE;
+        cs.border_color     = iui_rgba_a(tok->fg_primary, th->is_dark ? 0.26f : 0.20f);
+        cs.border_w         = 1.25f;
+        cs.elev             = IUI_ELEV_3;
+        cs.backdrop_blur_px = 20.0f;
+        iui_node_set_style(ctx, rt->glass, &cs);
+    }
+}
+
 static void home_compute_meta(iui_ctx_t *ctx, iui_str_buf_t *out, void *ud) {
     site_app_t *app = (site_app_t *)ud;
     float   rad  = iui_sig_get_f32(ctx, app->home_radius);
@@ -546,27 +643,65 @@ static void home_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                             .gap   = iui_rem(0.65f),
                         }) {
                             iui_node_t stg = IUI_NODE_NULL, gls = IUI_NODE_NULL;
+                            iui_node_t vgrid = IUI_NODE_NULL, vacc = IUI_NODE_NULL, vchr = IUI_NODE_NULL;
                             IUI_BOX(&(iui_box_t){
-                                .layout = { .w = iui_pct(100.0f), .min_h = iui_rem(7.2f),
-                                            .pad = iui_pad_rem(0.75f), .align_x = IUI_CENTER, .align_y = IUI_CENTER },
-                                .style  = { .radius_rem = 0.65f },
+                                .layout = { .w = iui_pct(100.0f), .min_h = iui_rem(10.5f),
+                                            .pad = iui_pad_xy_rem(1.05f, 1.40f),
+                                            .align_x = IUI_CENTER, .align_y = IUI_CENTER,
+                                            .clip_overflow = true },
+                                .style  = { .border_tok = IUI_TOK_BORDER_SUBTLE, .border_w = 1.0f, .radius_rem = 0.65f },
                             }) {
                                 stg = iui_builder_parent(ctx);
+
+                                iui_layout_in_t vli = iui_layout_in_default();
+                                vli.pos     = IUI_POS_ABSOLUTE;
+                                vli.inset_x = iui_px(0.0f);
+                                vli.inset_y = iui_px(0.0f);
+                                vli.width   = iui_pct(100.0f);
+                                vli.height  = iui_pct(100.0f);
+
+                                vgrid = iui_node_create(ctx, IUI_NODE_VECTOR);
+                                iui_node_append(ctx, stg, vgrid);
+                                iui_node_set_layout(ctx, vgrid, &vli);
+                                iui_node_set_pointer_events(ctx, vgrid, IUI_PE_NONE);
+
+                                vacc = iui_node_create(ctx, IUI_NODE_VECTOR);
+                                iui_node_append(ctx, stg, vacc);
+                                iui_node_set_layout(ctx, vacc, &vli);
+                                iui_node_set_pointer_events(ctx, vacc, IUI_PE_NONE);
+
+                                vchr = iui_node_create(ctx, IUI_NODE_VECTOR);
+                                iui_node_append(ctx, stg, vchr);
+                                iui_node_set_layout(ctx, vchr, &vli);
+                                iui_node_set_pointer_events(ctx, vchr, IUI_PE_NONE);
+
                                 IUI_BOX(&(iui_box_t){
-                                    .layout = { .w = iui_pct(90.0f), .pad = iui_pad_xy_rem(0.85f, 0.55f),
-                                                .gap = iui_rem(0.20f) },
-                                    .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_BORDER_SUBTLE,
-                                                .border_w = 1.0f, .radius_rem = 0.55f, .elev = IUI_ELEV_3,
-                                                .backdrop_blur = 18.0f },
+                                    .layout = { .dir = IUI_DIR_COL, .w = iui_pct(86.0f),
+                                                .pad = iui_pad_xy_rem(0.95f, 0.72f),
+                                                .gap = iui_rem(0.22f) },
+                                    .style  = { .bg_tok = IUI_TOK_SURFACE_BASE, .border_tok = IUI_TOK_BORDER_STRONG,
+                                                .border_w = 1.25f, .radius_rem = 0.60f, .elev = IUI_ELEV_3,
+                                                .backdrop_blur = 20.0f },
                                 }) {
                                     gls = iui_builder_parent(ctx);
                                     IUI_TEXT("Layered Surfaces",
                                              &(iui_text_t){ .role = IUI_TYPE_H3, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true });
-                                    IUI_TEXT("Smooth shadows and backdrop blur over live content.",
+                                    IUI_TEXT("Kawase backdrop blur & analytical drop shadows over crisp geometry.",
                                              &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true });
                                 }
                             }
-                            site_bind_glass_stage(ctx, stg, gls, 135.0f, true);
+                            {
+                                home_glass_demo_rt_t *grt = (home_glass_demo_rt_t *)iui_scope_calloc(
+                                    ctx, 1u, sizeof(home_glass_demo_rt_t));
+                                if (grt) {
+                                    grt->stage      = stg;
+                                    grt->vec_grid   = vgrid;
+                                    grt->vec_accent = vacc;
+                                    grt->vec_chroma = vchr;
+                                    grt->glass      = gls;
+                                    iui_effect_create(ctx, home_glass_demo_sync, grt);
+                                }
+                            }
                             IUI_TEXT(
                                 "Single-pass analytical drop shadows and multi-pass Kawase backdrop blur composite in linear light so frosted overlays stay crisp over live scrolling content.",
                                 &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true });

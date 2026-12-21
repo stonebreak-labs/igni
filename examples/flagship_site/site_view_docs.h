@@ -183,13 +183,76 @@ static void doc3_grid_sync(iui_ctx_t *ctx, void *ud) {
 typedef struct {
     site_app_t *app;
     iui_node_t  stage;
+    iui_node_t  vec_grid;
+    iui_node_t  vec_accent;
+    iui_node_t  vec_chroma;
     iui_node_t  card;
+    iui_node_t  status_txt;
 } doc4_fx_rt_t;
 
-static void doc4_fx_free(void *ud) {
-    iui_alloc_t a = iui_alloc_default();
-    iui_mem_free(&a, ud);
+static void doc4_fx_build_vectors(iui_ctx_t *ctx, doc4_fx_rt_t *rt,
+                                  const iui_theme_t *th, const iui_tokens_t *tok) {
+    /* 1. High-frequency crisp diagonal lines & crosshair grid crossing right behind the glass card */
+    if (iui_node_is_alive(ctx, rt->vec_grid)) {
+        iui_path_t p;
+        iui_path_init(&p, iui_alloc_default());
+        for (int s = -2; s <= 14; s++) {
+            float x0 = (float)s * 44.0f;
+            iui_path_move_to(&p, x0, 240.0f);
+            iui_path_line_to(&p, x0 + 140.0f, 0.0f);
+        }
+        /* Crisp horizontal optical reference bars crossing behind the card */
+        iui_path_move_to(&p, 0.0f, 62.0f);  iui_path_line_to(&p, 600.0f, 62.0f);
+        iui_path_move_to(&p, 0.0f, 120.0f); iui_path_line_to(&p, 600.0f, 120.0f);
+        iui_path_move_to(&p, 0.0f, 178.0f); iui_path_line_to(&p, 600.0f, 178.0f);
+        iui_node_set_vector(ctx, rt->vec_grid, p.cmds, p.count,
+                            iui_rgba(0.0f, 0.0f, 0.0f, 0.0f),
+                            iui_rgba_a(tok->fg_primary, th->is_dark ? 0.24f : 0.20f), 1.8f);
+        iui_node_set_vector_viewbox(ctx, rt->vec_grid, 600.0f, 240.0f);
+        iui_path_free(&p);
+    }
+
+    /* 2. Bold accent-colored geometric primitives spanning behind the left & center of the glass card */
+    if (iui_node_is_alive(ctx, rt->vec_accent)) {
+        iui_path_t p;
+        iui_path_init(&p, iui_alloc_default());
+        /* Large crisp orb straddling the glass card's left edge */
+        iui_path_circle(&p, 155.0f, 112.0f, 62.0f);
+        /* Sharp rotated diamond centered directly behind the frosted card */
+        iui_path_move_to(&p, 300.0f, 34.0f);
+        iui_path_line_to(&p, 372.0f, 120.0f);
+        iui_path_line_to(&p, 300.0f, 206.0f);
+        iui_path_line_to(&p, 228.0f, 120.0f);
+        iui_path_close(&p);
+        /* Crisp vertical pill bar crossing top-to-bottom under the card */
+        iui_path_rounded_rect(&p, 420.0f, 18.0f, 24.0f, 204.0f, 12.0f);
+        iui_node_set_vector(ctx, rt->vec_accent, p.cmds, p.count,
+                            iui_rgba_a(th->accent, th->is_dark ? 0.88f : 0.72f),
+                            iui_rgba_a(tok->fg_primary, th->is_dark ? 0.65f : 0.40f), 2.2f);
+        iui_node_set_vector_viewbox(ctx, rt->vec_accent, 600.0f, 240.0f);
+        iui_path_free(&p);
+    }
+
+    /* 3. Contrasting emerald & amber shapes straddling the right & lower edges for dramatic bokeh contrast */
+    if (iui_node_is_alive(ctx, rt->vec_chroma)) {
+        iui_path_t p;
+        iui_path_init(&p, iui_alloc_default());
+        /* Vibrant circle crossing the card's right edge */
+        iui_path_circle(&p, 468.0f, 134.0f, 52.0f);
+        /* Crisp rounded horizontal bar piercing straight through the glass card */
+        iui_path_rounded_rect(&p, 74.0f, 146.0f, 206.0f, 22.0f, 11.0f);
+        /* Upper-right square accent */
+        iui_path_rounded_rect(&p, 488.0f, 28.0f, 68.0f, 42.0f, 10.0f);
+        /* Small bright top-left disc */
+        iui_path_circle(&p, 64.0f, 52.0f, 22.0f);
+        iui_node_set_vector(ctx, rt->vec_chroma, p.cmds, p.count,
+                            iui_rgba_a(th->green, th->is_dark ? 0.84f : 0.68f),
+                            iui_rgba_a(th->amber, th->is_dark ? 0.92f : 0.80f), 2.5f);
+        iui_node_set_vector_viewbox(ctx, rt->vec_chroma, 600.0f, 240.0f);
+        iui_path_free(&p);
+    }
 }
+
 static void doc4_fx_sync(iui_ctx_t *ctx, void *ud) {
     doc4_fx_rt_t *rt = (doc4_fx_rt_t *)ud;
     (void)iui_sig_get_i32(ctx, iui_theme_signal(ctx));
@@ -200,24 +263,55 @@ static void doc4_fx_sync(iui_ctx_t *ctx, void *ud) {
     const iui_tokens_t *tok = iui_ctx_tokens(ctx);
     if (!th || !tok) return;
 
+    doc4_fx_build_vectors(ctx, rt, th, tok);
+
     if (iui_node_is_alive(ctx, rt->stage)) {
         iui_style_t st = *iui_node_get_style(ctx, rt->stage);
         st.bg_kind         = rad ? IUI_BG_RADIAL_GRAD : IUI_BG_LINEAR_GRAD;
-        st.grad_angle_deg  = 40.0f;
+        st.grad_angle_deg  = 130.0f;
         st.grad_stop_count = 3u;
-        st.grad_stops[0]   = (iui_grad_stop_t){ iui_rgba_mix(th->bg_card, th->accent, th->is_dark ? 0.55f : 0.25f), 0.0f };
-        st.grad_stops[1]   = (iui_grad_stop_t){ iui_rgba_mix(th->bg_card, th->purple, th->is_dark ? 0.50f : 0.22f), 0.5f };
-        st.grad_stops[2]   = (iui_grad_stop_t){ iui_rgba_mix(th->bg_card, th->green,  th->is_dark ? 0.35f : 0.16f), 1.0f };
+        if (rad) {
+            /* Luminous central spotlight behind the floating glass card fading to deep vignette corners */
+            st.grad_stops[0] = (iui_grad_stop_t){
+                iui_rgba_mix(th->bg_card, th->accent, th->is_dark ? 0.68f : 0.34f), 0.0f
+            };
+            st.grad_stops[1] = (iui_grad_stop_t){
+                iui_rgba_mix(th->bg_card, th->purple, th->is_dark ? 0.42f : 0.20f), 0.55f
+            };
+            st.grad_stops[2] = (iui_grad_stop_t){
+                iui_rgba_mix(tok->surface_base, th->bg_card, th->is_dark ? 0.35f : 0.70f), 1.0f
+            };
+        } else {
+            /* Crisp diagonal studio sweep bright enough for Elev 0..3 shadows to bloom unmistakably */
+            st.grad_stops[0] = (iui_grad_stop_t){
+                iui_rgba_mix(th->bg_card, th->accent, th->is_dark ? 0.52f : 0.28f), 0.0f
+            };
+            st.grad_stops[1] = (iui_grad_stop_t){
+                iui_rgba_mix(th->bg_card, tok->fg_primary, th->is_dark ? 0.14f : 0.03f), 0.50f
+            };
+            st.grad_stops[2] = (iui_grad_stop_t){
+                iui_rgba_mix(th->bg_card, th->green, th->is_dark ? 0.44f : 0.24f), 1.0f
+            };
+        }
         iui_node_set_style(ctx, rt->stage, &st);
     }
     if (iui_node_is_alive(ctx, rt->card)) {
         iui_style_t cs = *iui_node_get_style(ctx, rt->card);
-        cs.elev = (iui_elev_t)iui_clampf((float)elev, 0.0f, 3.0f);
+        cs.elev             = (iui_elev_t)iui_clampf((float)elev, 0.0f, 3.0f);
         cs.backdrop_blur_px = blur;
-        cs.bg_kind  = IUI_BG_SOLID;
-        cs.bg_tok   = IUI_TOK_NONE;
-        cs.bg_color = iui_rgba_a(tok->surface_card, th->is_dark ? 0.78f : 0.84f);
+        cs.bg_kind          = IUI_BG_SOLID;
+        cs.bg_tok           = IUI_TOK_NONE;
+        cs.bg_color         = iui_rgba_a(tok->surface_base, th->is_dark ? 0.58f : 0.64f);
+        cs.border_tok       = IUI_TOK_NONE;
+        cs.border_color     = iui_rgba_a(tok->fg_primary, th->is_dark ? 0.26f : 0.20f);
+        cs.border_w         = 1.25f;
         iui_node_set_style(ctx, rt->card, &cs);
+    }
+    if (iui_node_is_alive(ctx, rt->status_txt)) {
+        char buf[96];
+        snprintf(buf, sizeof(buf), "Elev %d  |  Blur %.0f px  |  %s  |  0 layout",
+                 (int)elev, (double)blur, rad ? "Radial" : "Linear");
+        iui_node_set_text_paint_only(ctx, rt->status_txt, buf);
     }
 }
 
@@ -379,39 +473,71 @@ static void docs_mount_embedded_demo(iui_ctx_t *ctx, site_app_t *app, uint32_t i
                     IUI_SEGMENTED(&(iui_segmented_t){ .labels = k_el, .count = 4u, .active = app->doc4_elev, .a11y_label = "Shadow elevation" });
                     IUI_TOGGLE_SWITCH(&(iui_switch_t){ .label = "Radial Gradient", .checked = app->doc4_radial });
                 }
-                IUI_SLIDER(&(iui_slider_t){ .label = "Backdrop Blur (px)", .value = app->doc4_blur, .min_val = 0.0f, .max_val = 28.0f, .step = 2.0f });
-                iui_node_t stg = IUI_NODE_NULL, crd = IUI_NODE_NULL;
+                IUI_SLIDER(&(iui_slider_t){ .label = "Backdrop Blur (px)", .value = app->doc4_blur, .min_val = 0.0f, .max_val = 32.0f, .step = 2.0f });
+                iui_node_t stg = IUI_NODE_NULL, crd = IUI_NODE_NULL, stxt = IUI_NODE_NULL;
+                iui_node_t vgrid = IUI_NODE_NULL, vacc = IUI_NODE_NULL, vchr = IUI_NODE_NULL;
                 IUI_BOX(&(iui_box_t){
-                    .layout = { .w = iui_pct(100.0f), .min_h = iui_rem(7.5f),
-                                .pad = iui_pad_rem(compact ? 0.45f : 0.85f),
-                                .align_x = IUI_CENTER, .align_y = IUI_CENTER },
-                    .style  = { .radius_rem = 0.65f },
+                    .layout = { .w = iui_pct(100.0f), .min_h = iui_rem(14.0f),
+                                .pad = compact ? iui_pad_xy_rem(0.75f, 1.35f) : iui_pad_xy_rem(2.0f, 2.25f),
+                                .align_x = IUI_CENTER, .align_y = IUI_CENTER,
+                                .clip_overflow = true },
+                    .style  = { .border_tok = IUI_TOK_BORDER_SUBTLE, .border_w = 1.0f, .radius_rem = 0.70f },
                 }) {
                     stg = iui_builder_parent(ctx);
+
+                    /* Three crisp full-bleed vector backdrop planes directly behind the glass card */
+                    iui_layout_in_t vli = iui_layout_in_default();
+                    vli.pos     = IUI_POS_ABSOLUTE;
+                    vli.inset_x = iui_px(0.0f);
+                    vli.inset_y = iui_px(0.0f);
+                    vli.width   = iui_pct(100.0f);
+                    vli.height  = iui_pct(100.0f);
+
+                    vgrid = iui_node_create(ctx, IUI_NODE_VECTOR);
+                    iui_node_append(ctx, stg, vgrid);
+                    iui_node_set_layout(ctx, vgrid, &vli);
+                    iui_node_set_pointer_events(ctx, vgrid, IUI_PE_NONE);
+
+                    vacc = iui_node_create(ctx, IUI_NODE_VECTOR);
+                    iui_node_append(ctx, stg, vacc);
+                    iui_node_set_layout(ctx, vacc, &vli);
+                    iui_node_set_pointer_events(ctx, vacc, IUI_PE_NONE);
+
+                    vchr = iui_node_create(ctx, IUI_NODE_VECTOR);
+                    iui_node_append(ctx, stg, vchr);
+                    iui_node_set_layout(ctx, vchr, &vli);
+                    iui_node_set_pointer_events(ctx, vchr, IUI_PE_NONE);
+
+                    /* Translucent frosted glass card floating above the crisp geometric backdrop */
                     IUI_BOX(&(iui_box_t){
-                        .layout = { .dir = IUI_DIR_ROW, .align_y = IUI_CENTER, .gap = iui_rem(0.55f),
-                                    .pad = compact ? iui_pad_xy_rem(0.60f, 0.55f) : iui_pad_xy_rem(1.0f, 0.70f),
-                                    .w = compact ? iui_pct(100.0f) : iui_pct(86.0f) },
-                        .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_BORDER_SUBTLE,
-                                    .border_w = 1.0f, .radius_rem = 0.55f, .elev = IUI_ELEV_2, .backdrop_blur = 18.0f },
+                        .layout = { .dir = IUI_DIR_ROW, .align_y = IUI_CENTER, .gap = iui_rem(0.65f),
+                                    .pad = compact ? iui_pad_xy_rem(0.75f, 0.70f) : iui_pad_xy_rem(1.25f, 1.00f),
+                                    .w = compact ? iui_pct(100.0f) : iui_pct(74.0f),
+                                    .max_w = iui_rem(32.0f) },
+                        .style  = { .bg_tok = IUI_TOK_SURFACE_BASE, .border_tok = IUI_TOK_BORDER_STRONG,
+                                    .border_w = 1.25f, .radius_rem = 0.65f, .elev = IUI_ELEV_2, .backdrop_blur = 18.0f },
                     }) {
                         crd = iui_builder_parent(ctx);
-                        IUI_ICON(IUI_ICON_SPARKLES, &(iui_icon_spec_t){ .size_rem = 1.3f, .fg_tok = IUI_TOK_ACCENT_FG });
-                        IUI_COL(&(iui_col_t){ .gap = iui_rem(0.15f), .w = iui_grow(1.0f) }) {
+                        IUI_ICON(IUI_ICON_SPARKLES, &(iui_icon_spec_t){ .size_rem = 1.45f, .fg_tok = IUI_TOK_ACCENT_FG });
+                        IUI_COL(&(iui_col_t){ .gap = iui_rem(0.22f), .w = iui_grow(1.0f) }) {
                             IUI_TEXT("Layered Surface Preview", &(iui_text_t){ .role = IUI_TYPE_H3, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true });
-                            IUI_TEXT("Smooth drop shadows, rounded clipping, and frosted backdrop blur.",
+                            IUI_TEXT("Watch the crisp geometric shapes behind this card melt into frosted bokeh as blur increases.",
                                      &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true });
+                            stxt = IUI_TEXT("Elev 2  |  Blur 18 px  |  Linear  |  0 layout",
+                                            &(iui_text_t){ .role = IUI_TYPE_CODE, .fg_tok = IUI_TOK_ACCENT_FG, .wrap = true });
                         }
                     }
                 }
                 {
-                    iui_alloc_t a = iui_alloc_default();
-                    doc4_fx_rt_t *rt = (doc4_fx_rt_t *)iui_mem_calloc(&a, 1u, sizeof(doc4_fx_rt_t));
+                    doc4_fx_rt_t *rt = (doc4_fx_rt_t *)iui_scope_calloc(ctx, 1u, sizeof(doc4_fx_rt_t));
                     if (rt) {
-                        rt->app = app;
-                        rt->stage = stg;
-                        rt->card  = crd;
-                        iui_on_cleanup(ctx, doc4_fx_free, rt);
+                        rt->app        = app;
+                        rt->stage      = stg;
+                        rt->vec_grid   = vgrid;
+                        rt->vec_accent = vacc;
+                        rt->vec_chroma = vchr;
+                        rt->card       = crd;
+                        rt->status_txt = stxt;
                         iui_effect_create(ctx, doc4_fx_sync, rt);
                     }
                 }
