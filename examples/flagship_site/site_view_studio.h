@@ -634,7 +634,11 @@ static void studio_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                                               .align_y = IUI_CENTER, .wrap = true, .w = iui_pct(100.0f) }) {
                             IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.45f), .align_y = IUI_CENTER, .wrap = true }) {
                                 IUI_ICON(IUI_ICON_TERMINAL, &(iui_icon_spec_t){ .size_rem = 1.15f, .fg_tok = IUI_TOK_ACCENT_FG });
-                                IUI_TEXT("Ignite Studio", &(iui_text_t){ .role = IUI_TYPE_H2, .fg_tok = IUI_TOK_FG_PRIMARY });
+                                {
+                                    iui_node_t sh1 = IUI_TEXT("Ignite Studio", &(iui_text_t){ .role = IUI_TYPE_H2, .fg_tok = IUI_TOK_FG_PRIMARY });
+                                    iui_a11y_set_role(ctx, sh1, IUI_A11Y_ROLE_HEADING);
+                                    iui_a11y_set_heading_level(ctx, sh1, 1u);
+                                }
                                 IUI_BADGE(&(iui_badge_t){ .label_sig = app->studio_compile_badge, .tone_sig = app->studio_compile_tone });
                             }
                             IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.40f), .wrap = true }) {
@@ -700,7 +704,11 @@ static void studio_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                                           .align_y = IUI_CENTER, .wrap = true, .w = iui_pct(100.0f) }) {
                         IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.50f), .align_y = IUI_CENTER, .wrap = true }) {
                             IUI_ICON(IUI_ICON_TERMINAL, &(iui_icon_spec_t){ .size_rem = 1.20f, .fg_tok = IUI_TOK_ACCENT_FG });
-                            IUI_TEXT("Ignite Studio", &(iui_text_t){ .role = IUI_TYPE_H2, .fg_tok = IUI_TOK_FG_PRIMARY });
+                            {
+                                iui_node_t sh1 = IUI_TEXT("Ignite Studio", &(iui_text_t){ .role = IUI_TYPE_H2, .fg_tok = IUI_TOK_FG_PRIMARY });
+                                iui_a11y_set_role(ctx, sh1, IUI_A11Y_ROLE_HEADING);
+                                iui_a11y_set_heading_level(ctx, sh1, 1u);
+                            }
                             IUI_BADGE(&(iui_badge_t){ .label_sig = app->studio_compile_badge, .tone_sig = app->studio_compile_tone });
                         }
                         IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.45f), .wrap = true }) {

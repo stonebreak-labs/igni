@@ -14,8 +14,14 @@ extern void  iui_wasm_js_emit_run(uint32_t font_slot, float logical_px, float sc
                                   float r, float g, float b, float a, float stem_dark,
                                   const char *ptr, uint32_t len);
 
-extern void  iui_wasm_js_a11y_sync(uint32_t kind, uint32_t node_raw, uint32_t role,
-                                   uint32_t states, const char *label, uint32_t len);
+extern void  iui_wasm_js_a11y_begin(uint32_t focused_raw);
+extern void  iui_wasm_js_a11y_node(uint32_t node_raw, uint32_t parent_raw,
+                                   uint32_t role, uint32_t states, uint32_t heading_level,
+                                   float val_now, float val_min, float val_max,
+                                   const char *label, uint32_t label_len,
+                                   const char *val_str, uint32_t val_str_len);
+extern void  iui_wasm_js_a11y_end(void);
+extern void  iui_wasm_js_a11y_focus(uint32_t focused_raw);
 
 extern double   iui_wasm_js_now_ms(void);
 extern void     iui_wasm_js_clipboard_set(const char *ptr, uint32_t len);
@@ -109,6 +115,9 @@ static double          g_last_ms = 0.0;
 static char            g_current_hash[256] = "#/";
 static char            g_clipboard_buf[16384];
 static size_t          g_clipboard_len = 0u;
+static bool            g_a11y_synced_once = false;
+static uint32_t        g_a11y_last_focus  = 0u;
+static uint32_t        g_a11y_last_wins   = 0u;
 
 /* Active transform/clip state during JS glyph callback */
 static float g_cur_clip[4]       = { 0.0f, 0.0f, 4096.0f, 4096.0f };
@@ -466,19 +475,130 @@ static void wasm_load_system_theme(iui_theme_t *theme, void *ud) {
     if (theme) theme->base_font_px = 15.0f; /* matches modern 15px desktop sans baseline */
 }
 
-static void wasm_sync_a11y(void *ud, const iui_a11y_change_t *changes, uint32_t count) {
-    (void)ud;
-    for (uint32_t i = 0u; i < count; i++) {
-        iui_a11y_info_t info;
+static bool wasm_a11y_skips_child_text(iui_a11y_role_t role) {
+    switch (role) {
+        case IUI_A11Y_ROLE_HEADING:
+        case IUI_A11Y_ROLE_BUTTON:
+        case IUI_A11Y_ROLE_CHECKBOX:
+        case IUI_A11Y_ROLE_SWITCH:
+        case IUI_A11Y_ROLE_RADIO:
+        case IUI_A11Y_ROLE_SLIDER:
+        case IUI_A11Y_ROLE_TEXTBOX:
+        case IUI_A11Y_ROLE_TAB:
+        case IUI_A11Y_ROLE_MENUITEM:
+        case IUI_A11Y_ROLE_PROGRESSBAR:
+        case IUI_A11Y_ROLE_IMAGE:
+        case IUI_A11Y_ROLE_LINK:
+        case IUI_A11Y_ROLE_COMBOBOX:
+        case IUI_A11Y_ROLE_SEPARATOR:
+        case IUI_A11Y_ROLE_CELL:
+        case IUI_A11Y_ROLE_TOOLTIP:
+        case IUI_A11Y_ROLE_ALERT:
+            return true;
+        default:
+            return false;
+    }
+}
+
+static bool wasm_str_has_non_ws(const char *s) {
+    if (!s) return false;
+    for (const unsigned char *p = (const unsigned char *)s; *p; p++) {
+        if (*p != ' ' && *p != '\t' && *p != '\n' && *p != '\r') return true;
+    }
+    return false;
+}
+
+static void wasm_walk_a11y_node(iui_node_t node, uint32_t sem_parent_raw,
+                                bool skip_text, uint32_t depth, iui_str_buf_t *lbl_buf) {
+    if (!g_ctx || iui_node_is_null(node) || depth >= 64u) return;
+
+    const iui_layout_in_t *li = iui_node_get_layout(g_ctx, node);
+    if (!li || li->display == IUI_DISPLAY_NONE) return;
+    const iui_style_t *st = iui_node_get_style(g_ctx, node);
+    if (st && st->opacity <= 0.01f) return;
+
+    iui_a11y_info_t info;
+    if (!iui_a11y_get_info(g_ctx, node, &info)) return;
+    if ((info.states & IUI_A11Y_STATE_HIDDEN) != 0u) return;
+
+    if (depth > 0u) {
+        iui_rect_t rc = iui_node_rect(g_ctx, node);
+        if (rc.w <= 0.5f || rc.h <= 0.5f) return;
+    }
+
+    uint32_t next_parent_raw = sem_parent_raw;
+    bool next_skip_text = skip_text;
+
+    if (info.role == IUI_A11Y_ROLE_TEXT) {
+        if (!skip_text && wasm_str_has_non_ws(info.label)) {
+            uint32_t llen = (uint32_t)strlen(info.label);
+            iui_wasm_js_a11y_node(node.raw, sem_parent_raw, (uint32_t)info.role,
+                                  info.states, 0u, 0.0f, 0.0f, 0.0f,
+                                  info.label, llen, "", 0u);
+        }
+        return;
+    }
+
+    if (info.role != IUI_A11Y_ROLE_NONE && info.role != IUI_A11Y_ROLE_WINDOW) {
         const char *lbl = "";
         uint32_t llen = 0u;
-        if (g_ctx && iui_a11y_get_info(g_ctx, changes[i].node, &info) && info.label) {
-            lbl = info.label;
+        if (wasm_str_has_non_ws(info.label)) {
+            lbl  = info.label;
             llen = (uint32_t)strlen(lbl);
+        } else if (iui_a11y_effective_label(g_ctx, node, lbl_buf) && lbl_buf->data && lbl_buf->len > 0u) {
+            lbl  = lbl_buf->data;
+            llen = (uint32_t)lbl_buf->len;
         }
-        iui_wasm_js_a11y_sync((uint32_t)changes[i].kind, changes[i].node.raw,
-                              (uint32_t)changes[i].role, changes[i].states, lbl, llen);
+
+        const char *vstr = (info.value_str && info.value_str[0]) ? info.value_str : "";
+        uint32_t vlen = vstr[0] ? (uint32_t)strlen(vstr) : 0u;
+
+        iui_wasm_js_a11y_node(node.raw, sem_parent_raw, (uint32_t)info.role,
+                              info.states, (uint32_t)info.heading_level,
+                              info.value_num, info.value_min, info.value_max,
+                              lbl, llen, vstr, vlen);
+
+        next_parent_raw = node.raw;
+        if (wasm_a11y_skips_child_text(info.role)) {
+            next_skip_text = true;
+        }
     }
+
+    for (iui_node_t c = iui_node_first_child(g_ctx, node);
+         !iui_node_is_null(c);
+         c = iui_node_next_sibling(g_ctx, c)) {
+        wasm_walk_a11y_node(c, next_parent_raw, next_skip_text, depth + 1u, lbl_buf);
+    }
+}
+
+static void wasm_sync_a11y_tree(uint32_t focused_raw) {
+    if (!g_ctx) return;
+    iui_str_buf_t lbl_buf;
+    iui_str_buf_init(&lbl_buf, iui_alloc_default());
+    iui_wasm_js_a11y_begin(focused_raw);
+
+    wasm_win_slot_t *prim = find_wasm_win(g_primary_win);
+    if (prim) {
+        wasm_walk_a11y_node(iui_win_root(g_ctx, prim->handle), 0u, false, 0u, &lbl_buf);
+    }
+    for (uint32_t i = 0u; i < WASM_MAX_WINS; i++) {
+        if (g_wins[i].active && !iui_win_eq(g_wins[i].handle, g_primary_win) && !g_wins[i].is_popup) {
+            wasm_walk_a11y_node(iui_win_root(g_ctx, g_wins[i].handle), 0u, false, 0u, &lbl_buf);
+        }
+    }
+    for (uint32_t i = 0u; i < WASM_MAX_WINS; i++) {
+        if (g_wins[i].active && g_wins[i].is_popup) {
+            wasm_walk_a11y_node(iui_win_root(g_ctx, g_wins[i].handle), 0u, false, 0u, &lbl_buf);
+        }
+    }
+
+    iui_wasm_js_a11y_end();
+    iui_str_buf_free(&lbl_buf);
+}
+
+static void wasm_sync_a11y(void *ud, const iui_a11y_change_t *changes, uint32_t count) {
+    (void)ud; (void)changes; (void)count;
+    if (g_ctx) wasm_sync_a11y_tree(iui_focus_get(g_ctx).raw);
 }
 
 /* ==================== Render Plan Flattener ==================== */
@@ -1085,17 +1205,36 @@ int iui_wasm_step_frame(double now_ms) {
     bool tick_more = g_app_desc.on_tick ? g_app_desc.on_tick(g_ctx, dt, g_app_desc.ud) : false;
 
     iui_frame_begin(g_ctx);
+    bool any_layout = false;
+    uint32_t win_mask = 0u;
     for (uint32_t i = 0u; i < WASM_MAX_WINS; i++) {
         if (!g_wins[i].active) continue;
-        iui_layout_solve(g_ctx, g_wins[i].handle);
+        win_mask |= (1u << i);
+        if (iui_layout_solve(g_ctx, g_wins[i].handle)) any_layout = true;
         (void)iui_render_plan_compile(g_ctx, g_wins[i].handle, &g_wins[i].plan, true);
     }
     iui_frame_end(g_ctx);
 
-    /* Emit incremental A11y changes to browser ARIA bridge */
-    iui_a11y_change_t chgs[64];
-    uint32_t nchg = iui_a11y_drain_changes(g_ctx, chgs, 64u);
-    if (nchg > 0u) wasm_sync_a11y(NULL, chgs, nchg);
+    /* Drain ALL pending A11y changes (no 64-item stall!) and sync hierarchical browser ARIA tree */
+    bool any_struct_or_val = false;
+    for (;;) {
+        iui_a11y_change_t chgs[64];
+        uint32_t nchg = iui_a11y_drain_changes(g_ctx, chgs, 64u);
+        if (nchg == 0u) break;
+        for (uint32_t i = 0u; i < nchg; i++) {
+            if (chgs[i].kind != IUI_A11Y_CHG_FOCUS) any_struct_or_val = true;
+        }
+    }
+    uint32_t cur_focus = iui_focus_get(g_ctx).raw;
+    if (!g_a11y_synced_once || any_layout || any_struct_or_val || win_mask != g_a11y_last_wins) {
+        wasm_sync_a11y_tree(cur_focus);
+        g_a11y_synced_once = true;
+        g_a11y_last_wins   = win_mask;
+        g_a11y_last_focus  = cur_focus;
+    } else if (cur_focus != g_a11y_last_focus) {
+        iui_wasm_js_a11y_focus(cur_focus);
+        g_a11y_last_focus = cur_focus;
+    }
 
     g_quad_count    = 0u;
     g_vec_vtx_count = 0u;

@@ -13,11 +13,484 @@ const CURSORS = [
 ];
 
 const A11Y_ROLES = [
-  "", "region", "group", "region", "heading", "paragraph", "button",
-  "checkbox", "switch", "radio", "slider", "textbox", "tablist", "tab",
-  "tabpanel", "list", "listitem", "menu", "menuitem", "dialog", "alert",
-  "progressbar", "img", "link", "toolbar", "table", "row", "cell"
+  "",            // 0 NONE
+  "",            // 1 WINDOW (wrapped by <main>)
+  "group",       // 2 GROUP
+  "region",      // 3 REGION
+  "heading",     // 4 HEADING
+  "text",        // 5 TEXT (plain <span>, never role="paragraph" + aria-label)
+  "button",      // 6 BUTTON
+  "checkbox",    // 7 CHECKBOX
+  "switch",      // 8 SWITCH
+  "radio",       // 9 RADIO
+  "slider",      // 10 SLIDER
+  "textbox",     // 11 TEXTBOX
+  "tablist",     // 12 TABLIST
+  "tab",         // 13 TAB
+  "tabpanel",    // 14 TABPANEL
+  "list",        // 15 LIST
+  "listitem",    // 16 LISTITEM
+  "menu",        // 17 MENU
+  "menuitem",    // 18 MENUITEM
+  "dialog",      // 19 DIALOG
+  "alert",       // 20 ALERT
+  "progressbar", // 21 PROGRESSBAR
+  "img",         // 22 IMAGE
+  "link",        // 23 LINK
+  "toolbar",     // 24 TOOLBAR
+  "table",       // 25 TABLE
+  "row",         // 26 ROW
+  "cell",        // 27 CELL
+  "tree",        // 28 TREE
+  "treeitem",    // 29 TREEITEM
+  "combobox",    // 30 COMBOBOX
+  "tooltip",     // 31 TOOLTIP
+  "separator",   // 32 SEPARATOR
 ];
+
+const A11Y_STATE_FOCUSABLE = 1 << 0;
+const A11Y_STATE_DISABLED  = 1 << 2;
+const A11Y_STATE_CHECKED   = 1 << 3;
+const A11Y_STATE_EXPANDED  = 1 << 4;
+const A11Y_STATE_SELECTED  = 1 << 5;
+const A11Y_STATE_MODAL     = 1 << 6;
+const A11Y_STATE_PRESSED   = 1 << 8;
+
+const A11Y_INTERACTIVE = new Set([
+  "button", "checkbox", "switch", "radio", "slider", "textbox",
+  "tab", "menuitem", "link", "treeitem", "combobox",
+]);
+
+const A11Y_DISABLED_ALLOWED = new Set([
+  "button", "checkbox", "switch", "radio", "slider", "textbox",
+  "tab", "menuitem", "link", "treeitem", "combobox",
+  "group", "radiogroup", "tablist", "menu", "toolbar", "tree", "grid", "listbox",
+]);
+
+class AriaBridge {
+  constructor(canvas, rootEl) {
+    this.canvas = canvas;
+    this.root = rootEl;
+    this.staged = [];
+    this.stagedById = new Map();
+    this.liveIds = new Set();
+    this.pendingFocus = 0;
+    this.synthSeq = 1;
+  }
+
+  begin(focusedRaw) {
+    this.staged.length = 0;
+    this.stagedById.clear();
+    this.pendingFocus = focusedRaw >>> 0;
+    this.synthSeq = 1;
+  }
+
+  pushNode(nodeRaw, parentRaw, roleIdx, states, headingLevel, valNow, valMin, valMax, label, valStr) {
+    const id = nodeRaw >>> 0;
+    const parentId = parentRaw >>> 0;
+    const role = A11Y_ROLES[roleIdx] || "";
+    const n = {
+      id,
+      parentId,
+      role,
+      states: states >>> 0,
+      headingLevel: headingLevel >>> 0,
+      effectiveHeadingLevel: 0,
+      valNow,
+      valMin,
+      valMax,
+      label: (label || "").trim(),
+      valStr: (valStr || "").trim(),
+      children: [],
+    };
+    this.staged.push(n);
+    this.stagedById.set(id, n);
+  }
+
+  _makeSynth(role, label, children) {
+    return {
+      id: 0,
+      synthId: this.synthSeq++,
+      parentId: 0,
+      role,
+      states: 0,
+      headingLevel: 0,
+      effectiveHeadingLevel: 0,
+      valNow: 0,
+      valMin: 0,
+      valMax: 0,
+      label: label || "",
+      valStr: "",
+      children: children || [],
+    };
+  }
+
+  _normalizeChildren(list, parentRole, inInteractive) {
+    const out = [];
+    for (const node of list) {
+      let r = node.role;
+
+      // Upgrade group containing radio children to radiogroup
+      if (r === "group" && node.children.some(c => c.role === "radio")) {
+        r = "radiogroup";
+      }
+
+      // Enforce required ARIA parent roles
+      if (r === "tab" && parentRole !== "tablist") {
+        r = node.label ? "button" : "";
+      } else if (r === "menuitem" && parentRole !== "menu" && parentRole !== "menubar") {
+        // Keep as menuitem temporarily if sibling menuitems will be grouped below, else demote
+        if (parentRole !== "__menu_group__") {
+          r = node.label ? "button" : "";
+        }
+      } else if (r === "listitem" && parentRole !== "list") {
+        r = "";
+      } else if (r === "treeitem" && parentRole !== "tree" && parentRole !== "group") {
+        r = (node.label && (node.states & A11Y_STATE_FOCUSABLE)) ? "button" : "";
+      } else if (r === "row" && parentRole !== "table") {
+        r = "";
+      } else if ((r === "cell" || r === "columnheader") && parentRole !== "row") {
+        r = "";
+      }
+
+      // Require non-empty accessible names on roles that mandate them
+      if (r === "heading" && !node.label) {
+        r = "";
+      } else if ((r === "button" || r === "link" || r === "menuitem" || r === "tab" || r === "treeitem") && !node.label) {
+        r = "";
+      } else if (r === "img" && !node.label) {
+        r = "";
+      } else if ((r === "alert" || r === "tooltip") && !node.label) {
+        r = "";
+      } else if (r === "dialog" && !node.label) {
+        node.label = "Dialog";
+      } else if ((r === "checkbox" || r === "switch" || r === "radio" || r === "slider" || r === "textbox" || r === "combobox" || r === "progressbar") && !node.label) {
+        if (node.states & A11Y_STATE_FOCUSABLE) {
+          node.label = r[0].toUpperCase() + r.slice(1);
+        } else {
+          r = "";
+        }
+      }
+
+      node.role = r;
+
+      // Normalize children recursively first
+      const childInInteractive = inInteractive || A11Y_INTERACTIVE.has(r);
+      let normKids = [];
+      if (node.children.length > 0) {
+        // If a dialog/region/group directly contains menuitem children (e.g. Command Palette / Theme Popover),
+        // group those menuitems inside a semantic role="menu" wrapper!
+        const hasDirectMenuItems = (r === "dialog" || r === "region" || r === "group" || r === "") &&
+          node.children.some(c => c.role === "menuitem");
+        if (hasDirectMenuItems) {
+          const menuItems = [];
+          const others = [];
+          for (const ch of node.children) {
+            if (ch.role === "menuitem") menuItems.push(ch);
+            else others.push(ch);
+          }
+          normKids = this._normalizeChildren(others, r, childInInteractive);
+          const normMenuItems = this._normalizeChildren(menuItems, "menu", false).filter(c => c.role === "menuitem");
+          if (normMenuItems.length > 0) {
+            normKids.push(this._makeSynth("menu", node.label ? `${node.label} options` : "Options", normMenuItems));
+          }
+        } else {
+          normKids = this._normalizeChildren(node.children, r, childInInteractive);
+        }
+      }
+
+      // Hoist nested interactive descendants out of interactive parents (avoids axe nested-interactive)
+      const hoistedAfter = [];
+      if (A11Y_INTERACTIVE.has(r)) {
+        const kept = [];
+        for (const ch of normKids) {
+          if (A11Y_INTERACTIVE.has(ch.role)) hoistedAfter.push(ch);
+          else kept.push(ch);
+        }
+        normKids = kept;
+      }
+
+      // Enforce required ARIA children on composite/table/list/menu/tree/tablist containers
+      if (r === "row") {
+        const rowCells = [];
+        for (const ch of normKids) {
+          if (ch.role === "cell" || ch.role === "columnheader" || ch.role === "rowheader") {
+            rowCells.push(ch);
+          } else if (ch.role === "button") {
+            rowCells.push(this._makeSynth("columnheader", "", [ch]));
+          } else if (ch.role === "text" || ch.label || ch.children.length > 0) {
+            rowCells.push(this._makeSynth("cell", "", [ch]));
+          }
+        }
+        normKids = rowCells;
+        if (normKids.length === 0) node.role = "";
+      } else if (r === "table") {
+        const rows = [];
+        for (const ch of normKids) {
+          if (ch.role === "row") rows.push(ch);
+          else hoistedAfter.push(ch);
+        }
+        normKids = rows;
+        if (rows.length === 0) node.role = "group";
+      } else if (r === "tablist") {
+        const tabs = [];
+        for (const ch of normKids) {
+          if (ch.role === "tab") tabs.push(ch);
+          else hoistedAfter.push(ch);
+        }
+        normKids = tabs;
+        if (tabs.length === 0) node.role = "group";
+      } else if (r === "list") {
+        const items = [];
+        for (const ch of normKids) {
+          if (ch.role === "listitem") items.push(ch);
+          else hoistedAfter.push(ch);
+        }
+        normKids = items;
+        if (items.length === 0) node.role = "group";
+      } else if (r === "menu") {
+        const items = [];
+        for (const ch of normKids) {
+          if (ch.role === "menuitem" || ch.role === "separator" || ch.role === "group") items.push(ch);
+          else hoistedAfter.push(ch);
+        }
+        normKids = items;
+        if (!items.some(c => c.role === "menuitem")) node.role = "group";
+      } else if (r === "tree") {
+        const items = [];
+        for (const ch of normKids) {
+          if (ch.role === "treeitem" || ch.role === "group") items.push(ch);
+          else hoistedAfter.push(ch);
+        }
+        normKids = items;
+        if (!items.some(c => c.role === "treeitem")) node.role = "group";
+      }
+
+      node.children = normKids;
+
+      // Drop pure empty containers with no role and no children and no label
+      if (node.role === "" && node.children.length === 0 && !node.label) {
+        for (const h of hoistedAfter) out.push(h);
+        continue;
+      }
+      // Flatten anonymous pass-through wrappers (role === "" with children)
+      if (node.role === "" && node.children.length > 0 && !node.label) {
+        for (const c of node.children) out.push(c);
+        for (const h of hoistedAfter) out.push(h);
+        continue;
+      }
+
+      out.push(node);
+      for (const h of hoistedAfter) out.push(h);
+    }
+    return out;
+  }
+
+  _buildDomNode(node, ctx) {
+    const r = node.role;
+
+    // Plain text leaf (never role="paragraph" + aria-label!)
+    if (r === "text" || (r === "" && node.children.length === 0)) {
+      if (!node.label) return null;
+      const span = document.createElement("span");
+      if (node.id) {
+        span.id = `iui-node-${node.id}`;
+        this.liveIds.add(node.id);
+      }
+      span.textContent = node.label;
+      return span;
+    }
+
+    const el = document.createElement("div");
+    if (node.id) {
+      el.id = `iui-node-${node.id}`;
+      this.liveIds.add(node.id);
+    }
+
+    let finalRole = r;
+
+    // Landmark uniqueness: unnamed or duplicate region/toolbar -> group
+    if (finalRole === "region") {
+      const key = node.label.toLowerCase();
+      if (!key || ctx.seenRegions.has(key)) {
+        finalRole = "group";
+      } else {
+        ctx.seenRegions.add(key);
+      }
+    } else if (finalRole === "toolbar") {
+      const lbl = node.label || "Toolbar";
+      const key = lbl.toLowerCase();
+      if (ctx.seenToolbars.has(key)) {
+        finalRole = "group";
+      } else {
+        ctx.seenToolbars.add(key);
+        node.label = lbl;
+      }
+    }
+
+    // Alert -> status/polite live region
+    if (finalRole === "alert") {
+      el.setAttribute("role", "status");
+      el.setAttribute("aria-live", "polite");
+      el.textContent = node.label;
+      return el;
+    }
+
+    if (finalRole) {
+      el.setAttribute("role", finalRole);
+    }
+
+    // Heading: aria-level (1..6) + textContent
+    if (finalRole === "heading") {
+      el.setAttribute("aria-level", String(node.effectiveHeadingLevel || 2));
+      el.textContent = node.label;
+      return el;
+    }
+
+    // Role-specific required ARIA attributes
+    if (finalRole === "checkbox" || finalRole === "switch" || finalRole === "radio") {
+      const checked = (node.states & (A11Y_STATE_CHECKED | A11Y_STATE_SELECTED)) !== 0;
+      el.setAttribute("aria-checked", checked ? "true" : "false");
+    } else if (finalRole === "tab") {
+      const selected = (node.states & A11Y_STATE_SELECTED) !== 0;
+      el.setAttribute("aria-selected", selected ? "true" : "false");
+    } else if (finalRole === "slider" || finalRole === "progressbar") {
+      const mn = Number.isFinite(node.valMin) ? node.valMin : 0;
+      const mx = (Number.isFinite(node.valMax) && node.valMax > mn) ? node.valMax : (mn + 100);
+      const nw = Number.isFinite(node.valNow) ? Math.min(mx, Math.max(mn, node.valNow)) : mn;
+      el.setAttribute("aria-valuemin", String(Math.round(mn * 100) / 100));
+      el.setAttribute("aria-valuemax", String(Math.round(mx * 100) / 100));
+      el.setAttribute("aria-valuenow", String(Math.round(nw * 100) / 100));
+    } else if (finalRole === "combobox") {
+      const expanded = (node.states & A11Y_STATE_EXPANDED) !== 0;
+      el.setAttribute("aria-expanded", expanded ? "true" : "false");
+      const lbId = `iui-cb-list-${node.id || node.synthId}`;
+      el.setAttribute("aria-controls", lbId);
+      const lb = document.createElement("div");
+      lb.id = lbId;
+      lb.setAttribute("role", "listbox");
+      lb.setAttribute("aria-label", `${node.label || "Select"} options`);
+      lb.hidden = true;
+      ctx.auxElements.push(lb);
+    } else if (finalRole === "dialog") {
+      if (node.states & A11Y_STATE_MODAL) {
+        el.setAttribute("aria-modal", "true");
+      }
+    } else if (finalRole === "button") {
+      if (node.states & A11Y_STATE_PRESSED) {
+        el.setAttribute("aria-pressed", "true");
+      }
+    }
+
+    if ((node.states & A11Y_STATE_DISABLED) && A11Y_DISABLED_ALLOWED.has(finalRole)) {
+      el.setAttribute("aria-disabled", "true");
+    }
+
+    // Accessible name vs child content
+    const hasKids = node.children.length > 0;
+    if (finalRole === "cell" || finalRole === "columnheader" || finalRole === "listitem") {
+      if (hasKids) {
+        for (const ch of node.children) {
+          const domCh = this._buildDomNode(ch, ctx);
+          if (domCh) el.appendChild(domCh);
+        }
+      } else if (node.label) {
+        el.textContent = node.label;
+      }
+      return el;
+    }
+
+    if (node.label && finalRole) {
+      el.setAttribute("aria-label", node.label);
+    }
+    if (finalRole === "textbox" && node.valStr && !hasKids) {
+      el.textContent = node.valStr;
+    }
+
+    for (const ch of node.children) {
+      const domCh = this._buildDomNode(ch, ctx);
+      if (domCh) el.appendChild(domCh);
+    }
+    return el;
+  }
+
+  end() {
+    const roots = [];
+    for (const n of this.staged) {
+      if (n.parentId && this.stagedById.has(n.parentId)) {
+        this.stagedById.get(n.parentId).children.push(n);
+      } else {
+        roots.push(n);
+      }
+    }
+
+    const tree = this._normalizeChildren(roots, "", false);
+
+    // Compute heading order in document order (never skip > +1, ensure H1 present)
+    let anyExplicitH1 = false;
+    const scanH1 = (nodes) => {
+      for (const n of nodes) {
+        if (n.role === "heading" && n.headingLevel === 1) anyExplicitH1 = true;
+        if (n.children.length > 0) scanH1(n.children);
+      }
+    };
+    scanH1(tree);
+
+    let lastLevel = 0;
+    let hasH1 = false;
+    const assignHeadings = (nodes) => {
+      for (const n of nodes) {
+        if (n.role === "heading") {
+          let lvl = n.headingLevel >= 1 && n.headingLevel <= 6 ? n.headingLevel : 2;
+          if (lastLevel === 0 && !anyExplicitH1) {
+            lvl = 1;
+          } else if (lastLevel > 0 && lvl > lastLevel + 1) {
+            lvl = lastLevel + 1;
+          }
+          n.effectiveHeadingLevel = lvl;
+          lastLevel = lvl;
+          if (lvl === 1) hasH1 = true;
+        }
+        if (n.children.length > 0) assignHeadings(n.children);
+      }
+    };
+    assignHeadings(tree);
+
+    this.liveIds.clear();
+    const frag = document.createDocumentFragment();
+    if (!hasH1) {
+      const h1 = document.createElement("h1");
+      h1.id = "iui-page-h1";
+      h1.textContent = document.title || "Ignite UI";
+      frag.appendChild(h1);
+    }
+
+    const ctx = {
+      seenRegions: new Set(),
+      seenToolbars: new Set(),
+      auxElements: [],
+    };
+    for (const r of tree) {
+      const dom = this._buildDomNode(r, ctx);
+      if (dom) frag.appendChild(dom);
+    }
+    for (const aux of ctx.auxElements) {
+      frag.appendChild(aux);
+    }
+
+    this.root.replaceChildren(frag);
+    this.setFocus(this.pendingFocus);
+  }
+
+  setFocus(focusedRaw) {
+    const id = focusedRaw >>> 0;
+    if (id !== 0 && this.liveIds.has(id)) {
+      this.canvas.setAttribute("aria-activedescendant", `iui-node-${id}`);
+    } else {
+      this.canvas.removeAttribute("aria-activedescendant");
+    }
+  }
+}
 
 const KEY_MAP = {
   Tab: 1, Enter: 2, Escape: 3, " ": 4, Backspace: 5, Delete: 6,
@@ -681,15 +1154,17 @@ export async function mountIgniteUI(canvas, opts = {}) {
   const dec        = new TextDecoder();
   const enc        = new TextEncoder();
 
-  // Hidden ARIA accessibility mirror synced incrementally from C11 core
+  // Hidden hierarchical WAI-ARIA accessibility mirror synced from C11 core
   let a11yRoot = document.getElementById("iui-a11y-root");
   if (!a11yRoot) {
     a11yRoot = document.createElement("div");
     a11yRoot.id = "iui-a11y-root";
-    a11yRoot.style.cssText = "position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;";
-    document.body.appendChild(a11yRoot);
+    a11yRoot.className = "iui-sr-only";
+    a11yRoot.style.cssText = "position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);clip-path:inset(50%);white-space:nowrap;border:0;";
+    const hostParent = canvas.closest("main") || canvas.parentElement || document.body;
+    hostParent.appendChild(a11yRoot);
   }
-  const a11yNodes = new Map();
+  const a11yBridge = new AriaBridge(canvas, a11yRoot);
 
   let renderer = null;
   if (!forceGl2) {
@@ -872,25 +1347,19 @@ export async function mountIgniteUI(canvas, opts = {}) {
           run.u0, run.v0, run.u1, run.v1, r, g, b, a, stemDark
         );
       },
-      iui_wasm_js_a11y_sync: (kind, nodeRaw, role, states, labelPtr, labelLen) => {
-        if (kind === 2) {
-          const el = a11yNodes.get(nodeRaw);
-          if (el) { el.remove(); a11yNodes.delete(nodeRaw); }
-          return;
-        }
-        let el = a11yNodes.get(nodeRaw);
-        if (!el) {
-          el = document.createElement("div");
-          a11yRoot.appendChild(el);
-          a11yNodes.set(nodeRaw, el);
-        }
-        const rName = A11Y_ROLES[role] || "";
-        if (rName) el.setAttribute("role", rName);
-        if (labelLen > 0) {
-          el.setAttribute("aria-label", dec.decode(new Uint8Array(mem.buffer, labelPtr, labelLen)));
-        }
-        if (states & (1 << 2)) el.setAttribute("aria-disabled", "true");
-        else el.removeAttribute("aria-disabled");
+      iui_wasm_js_a11y_begin: (focusedRaw) => {
+        a11yBridge.begin(focusedRaw);
+      },
+      iui_wasm_js_a11y_node: (nodeRaw, parentRaw, role, states, headingLevel, valNow, valMin, valMax, labelPtr, labelLen, valStrPtr, valStrLen) => {
+        const label = labelLen > 0 ? dec.decode(new Uint8Array(mem.buffer, labelPtr, labelLen)) : "";
+        const valStr = valStrLen > 0 ? dec.decode(new Uint8Array(mem.buffer, valStrPtr, valStrLen)) : "";
+        a11yBridge.pushNode(nodeRaw, parentRaw, role, states, headingLevel, valNow, valMin, valMax, label, valStr);
+      },
+      iui_wasm_js_a11y_end: () => {
+        a11yBridge.end();
+      },
+      iui_wasm_js_a11y_focus: (focusedRaw) => {
+        a11yBridge.setFocus(focusedRaw);
       },
     },
   };

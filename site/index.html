@@ -9,20 +9,29 @@
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html, body { width: 100%; height: 100%; overflow: hidden; background: #09090b; }
+    #ignite-main { position: relative; width: 100%; height: 100%; }
     #ignite-canvas { display: block; width: 100vw; height: 100vh; outline: none; }
+    .iui-sr-only {
+      position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+      overflow: hidden; clip: rect(0, 0, 0, 0); clip-path: inset(50%);
+      white-space: nowrap; border: 0;
+    }
     #ignite-status {
       position: fixed; right: 12px; bottom: 10px;
-      font: 500 12px/1 system-ui, sans-serif; color: rgba(244,247,252,0.78);
-      background: rgba(13,16,22,0.82); border: 1px solid rgba(255,255,255,0.14);
+      font: 500 12px/1 system-ui, sans-serif; color: #f4f7fc;
+      background: #0d1016; border: 1px solid rgba(255,255,255,0.22);
       padding: 6px 10px; border-radius: 6px; pointer-events: none;
       transition: opacity 0.25s ease;
     }
-    #ignite-status.ready { opacity: 0; }
+    #ignite-status.ready { opacity: 0; visibility: hidden; }
   </style>
 </head>
 <body>
-  <canvas id="ignite-canvas" tabindex="0"></canvas>
-  <div id="ignite-status">Loading Ignite UI v0.1.0 (Freestanding WebAssembly)…</div>
+  <main id="ignite-main" aria-label="Ignite UI Application">
+    <canvas id="ignite-canvas" tabindex="0" role="application" aria-label="Ignite UI interactive canvas" aria-owns="iui-a11y-root"></canvas>
+    <div id="iui-a11y-root" class="iui-sr-only"></div>
+    <div id="ignite-status" role="status" aria-live="polite">Loading Ignite UI v0.1.0 (Freestanding WebAssembly)…</div>
+  </main>
   <script type="module">
     import { mountIgniteUI } from "./ignite_host.js";
     const canvas = document.getElementById("ignite-canvas");

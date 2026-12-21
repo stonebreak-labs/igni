@@ -122,14 +122,18 @@ void iui_a11y_set_heading_level(iui_ctx_t *ctx, iui_node_t node, uint8_t level) 
     uint32_t idx = 0u;
     if (!iui_node_resolve(ctx, node, &idx)) return;
     iui_node_a11y_t *a = iui_node_a11y_ensure(ctx, idx);
-    if (a) a->heading_level = level;
+    if (!a || a->heading_level == level) return;
+    a->heading_level = level;
+    ctx->nodes.dirty[idx] |= IUI_DIRTY_A11Y;
+    iui_a11y_push_change(ctx, IUI_A11Y_CHG_UPDATED, node, iui_node_parent(ctx, node), a->role, a->states);
 }
 
 bool iui_a11y_get_info(const iui_ctx_t *ctx, iui_node_t node, iui_a11y_info_t *out) {
     uint32_t idx = 0u;
     if (!out || !iui_node_resolve(ctx, node, &idx)) return false;
     const iui_node_a11y_t *a = iui_node_a11y_ro(ctx, idx);
-    const char *txt = iui_node_text_ro(ctx, idx);
+    const iui_node_content_t *cn = iui_node_content_ro(ctx, idx);
+    const char *txt = (cn && cn->text) ? cn->text : NULL;
     out->role          = iui_node_a11y_role(ctx, idx);
     out->states        = a ? a->states : 0u;
     out->label         = (a && a->label) ? a->label : (txt ? txt : "");
@@ -138,7 +142,13 @@ bool iui_a11y_get_info(const iui_ctx_t *ctx, iui_node_t node, iui_a11y_info_t *o
     out->value_num     = a ? a->value_num : 0.0f;
     out->value_min     = a ? a->value_min : 0.0f;
     out->value_max     = a ? a->value_max : 0.0f;
-    out->heading_level = a ? a->heading_level : 0u;
+    uint8_t hlevel     = a ? a->heading_level : 0u;
+    if (out->role == IUI_A11Y_ROLE_HEADING && hlevel == 0u && cn) {
+        if (cn->type_role == IUI_TYPE_DISPLAY || cn->type_role == IUI_TYPE_H1) hlevel = 1u;
+        else if (cn->type_role == IUI_TYPE_H2) hlevel = 2u;
+        else if (cn->type_role == IUI_TYPE_H3) hlevel = 3u;
+    }
+    out->heading_level = hlevel;
     return true;
 }
 
