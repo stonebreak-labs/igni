@@ -2071,7 +2071,7 @@ iui_node_t iui_build_textfield(iui_ctx_t *ctx, const iui_textfield_t *spec) {
 
 /* ==================== Virtualized Multiline Code Editor ==================== */
 
-#define IUI_ED_MAX_SLOTS 64u
+#define IUI_ED_MAX_SLOTS 128u
 
 typedef struct {
     iui_node_t row_box;
@@ -2101,6 +2101,7 @@ typedef struct {
     bool               has_synced;
     int32_t            last_doc_ver;
     float              last_fs_code;
+    float              last_view_h;
     uint32_t           last_first_line;
     uint32_t           last_vis_count;
     iui_text_change_fn on_change;
@@ -2282,7 +2283,8 @@ static void iui_ed_sync(iui_ctx_t *ctx, iui_ed_rt_t *rt, bool scroll_to_caret) {
     iui_doc_get_selection(ctx, rt->doc, &sel_lo, &sel_hi);
     bool focused = iui_node_eq(iui_focus_get(ctx), rt->scroll_box);
 
-    float view_h = ctx->nodes.layout_out[sidx].rect.h;
+    float raw_view_h = ctx->nodes.layout_out[sidx].rect.h;
+    float view_h = raw_view_h;
     if (view_h < line_h * 4.0f) view_h = line_h * 16.0f;
     float scroll_y = ctx->nodes.layout_out[sidx].scroll_y;
 
@@ -2496,6 +2498,7 @@ static void iui_ed_sync(iui_ctx_t *ctx, iui_ed_rt_t *rt, bool scroll_to_caret) {
     rt->has_synced      = true;
     rt->last_doc_ver    = iui_sig_get_i32(ctx, iui_doc_version_sig(ctx, rt->doc));
     rt->last_fs_code    = fpx;
+    rt->last_view_h     = raw_view_h;
     rt->last_first_line = first_line;
     rt->last_vis_count  = vis_count;
 
@@ -2620,6 +2623,16 @@ static void iui_ed_on_triple(iui_ev_t *ev, void *ud) {
 static void iui_ed_on_scroll(iui_ev_t *ev, void *ud) {
     iui_ed_rt_t *rt = (iui_ed_rt_t *)ud;
     iui_ed_sync(ev->ctx, rt, false);
+}
+
+static void iui_ed_on_layout(iui_ctx_t *ctx, iui_node_t node, iui_rect_t rect, void *ud) {
+    (void)node;
+    iui_ed_rt_t *rt = (iui_ed_rt_t *)ud;
+    if (!ctx || !rt || rect.h <= 0.0f) return;
+    float line_h = ed_line_height(iui_ctx_tokens(ctx));
+    if (fabsf(rect.h - rt->last_view_h) > line_h * 0.5f) {
+        iui_ed_sync(ctx, rt, false);
+    }
 }
 
 static void iui_ed_on_key(iui_ev_t *ev, void *ud) {
@@ -2781,6 +2794,7 @@ iui_node_t iui_build_code_editor(iui_ctx_t *ctx, const iui_editor_t *spec) {
     iui_node_on(ctx, box, IUI_EV_IME_PREEDIT,  false, iui_ed_on_ime,        rt);
     iui_node_on(ctx, box, IUI_EV_FOCUS,        false, iui_ed_on_focus_blur, rt);
     iui_node_on(ctx, box, IUI_EV_BLUR,         false, iui_ed_on_focus_blur, rt);
+    iui_node_on_layout(ctx, box, iui_ed_on_layout, rt);
 
     ctx->build_last = box;
     return box;

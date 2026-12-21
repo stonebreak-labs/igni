@@ -1357,6 +1357,189 @@ static void iui_layout_solve_anchored(iui_solve_env_t *env) {
     }
 }
 
+/* ==================== Scope-Owned Post-Layout Geometry Observers ==================== */
+
+static void iui_layout_obs_release_idx(iui_ctx_t *ctx, uint32_t idx) {
+    iui_layout_obs_pool_t *p = &ctx->layout_obs;
+    if (idx >= p->count) return;
+    iui_layout_obs_rec_t *r = &p->items[idx];
+    if (!r->alive) return;
+
+    uint32_t sidx = r->owner_scope;
+    if (sidx != IUI_INVALID_IDX && sidx < ctx->scopes.count) {
+        uint32_t *pp = &ctx->scopes.first_layout_obs[sidx];
+        while (*pp != IUI_INVALID_IDX) {
+            if (*pp == idx) {
+                *pp = r->scope_next;
+                break;
+            }
+            pp = &p->items[*pp].scope_next;
+        }
+    }
+
+    r->alive       = false;
+    r->generation  = iui_gen_next(r->generation);
+    r->owner_scope = IUI_INVALID_IDX;
+    r->scope_next  = IUI_INVALID_IDX;
+    r->node        = IUI_NODE_NULL;
+    r->cb          = NULL;
+    r->ud          = NULL;
+    r->has_fired   = false;
+    if (p->alive_count > 0u) p->alive_count--;
+
+    if (p->free_count >= p->free_cap) {
+        uint32_t ncap = p->free_cap ? (p->free_cap * 2u) : 16u;
+        uint32_t *nf = (uint32_t *)iui_mem_realloc(
+            &ctx->alloc, p->free_stack, (size_t)ncap * sizeof(uint32_t));
+        if (nf) { p->free_stack = nf; p->free_cap = ncap; }
+    }
+    if (p->free_count < p->free_cap) p->free_stack[p->free_count++] = idx;
+}
+
+void iui_node_on_layout(iui_ctx_t *ctx, iui_node_t node, iui_layout_cb_t cb, void *ud) {
+    if (!ctx || !cb || !iui_node_is_alive(ctx, node)) return;
+    uint32_t sidx = IUI_INVALID_IDX;
+    if (!iui_scope_resolve(ctx, iui_scope_current(ctx), &sidx)) sidx = IUI_INVALID_IDX;
+
+    iui_layout_obs_pool_t *p = &ctx->layout_obs;
+    uint32_t idx = 0u;
+    if (p->free_count > 0u) {
+        idx = p->free_stack[--p->free_count];
+    } else {
+        if (p->count >= p->cap) {
+            uint32_t ncap = p->cap ? (p->cap * 2u) : 16u;
+            if (ncap > IUI_HANDLE_MAX_SLOTS) return;
+            iui_layout_obs_rec_t *ni = (iui_layout_obs_rec_t *)iui_mem_realloc(
+                &ctx->alloc, p->items, (size_t)ncap * sizeof(iui_layout_obs_rec_t));
+            if (!ni) return;
+            memset(ni + p->cap, 0, (size_t)(ncap - p->cap) * sizeof(iui_layout_obs_rec_t));
+            for (uint32_t k = p->cap; k < ncap; k++) {
+                ni[k].generation  = 1u;
+                ni[k].owner_scope = IUI_INVALID_IDX;
+                ni[k].scope_next  = IUI_INVALID_IDX;
+            }
+            p->items = ni;
+            p->cap   = ncap;
+        }
+        idx = p->count++;
+    }
+
+    iui_layout_obs_rec_t *r = &p->items[idx];
+    uint16_t gen = r->generation ? r->generation : 1u;
+    r->alive       = true;
+    r->generation  = gen;
+    r->owner_scope = sidx;
+    r->scope_next  = (sidx != IUI_INVALID_IDX) ? ctx->scopes.first_layout_obs[sidx] : IUI_INVALID_IDX;
+    r->node        = node;
+    r->cb          = cb;
+    r->ud          = ud;
+    r->last_rect   = (iui_rect_t){ 0.0f, 0.0f, 0.0f, 0.0f };
+    r->has_fired   = false;
+    if (sidx != IUI_INVALID_IDX) ctx->scopes.first_layout_obs[sidx] = idx;
+    p->alive_count++;
+}
+
+void iui_layout_cancel_scope_obs(iui_ctx_t *ctx, uint32_t scope_idx) {
+    if (!ctx || scope_idx >= ctx->scopes.count) return;
+    uint32_t cur = ctx->scopes.first_layout_obs[scope_idx];
+    ctx->scopes.first_layout_obs[scope_idx] = IUI_INVALID_IDX;
+    while (cur != IUI_INVALID_IDX) {
+        uint32_t next = ctx->layout_obs.items[cur].scope_next;
+        ctx->layout_obs.items[cur].owner_scope = IUI_INVALID_IDX;
+        ctx->layout_obs.items[cur].scope_next  = IUI_INVALID_IDX;
+        iui_layout_obs_release_idx(ctx, cur);
+        cur = next;
+    }
+}
+
+void iui_layout_cancel_node_obs(iui_ctx_t *ctx, iui_node_t node) {
+    if (!ctx || ctx->layout_obs.alive_count == 0u || iui_node_is_null(node)) return;
+    iui_layout_obs_pool_t *p = &ctx->layout_obs;
+    for (uint32_t i = 0u; i < p->count; i++) {
+        if (p->items[i].alive && iui_node_eq(p->items[i].node, node)) {
+            iui_layout_obs_release_idx(ctx, i);
+            if (p->alive_count == 0u) break;
+        }
+    }
+}
+
+void iui_layout_shutdown_ctx(iui_ctx_t *ctx) {
+    if (!ctx) return;
+    iui_mem_free(&ctx->alloc, ctx->layout_obs.items);
+    iui_mem_free(&ctx->alloc, ctx->layout_obs.free_stack);
+    memset(&ctx->layout_obs, 0, sizeof(ctx->layout_obs));
+    ctx->in_layout_obs_notify = false;
+}
+
+typedef struct {
+    uint32_t idx;
+    uint16_t gen;
+} iui_layout_obs_snap_t;
+
+static void iui_layout_notify_observers(iui_ctx_t *ctx, uint32_t widx) {
+    iui_layout_obs_pool_t *p = &ctx->layout_obs;
+    if (p->alive_count == 0u) return;
+
+    iui_layout_obs_snap_t stack_snap[64];
+    iui_layout_obs_snap_t *snap = stack_snap;
+    uint32_t snap_cnt = 0u, snap_cap = 64u;
+
+    for (uint32_t i = 0u; i < p->count; i++) {
+        if (!p->items[i].alive) continue;
+        uint32_t nidx = 0u;
+        if (!iui_node_resolve(ctx, p->items[i].node, &nidx)) continue;
+        if (ctx->nodes.window_idx[nidx] != (uint16_t)widx) continue;
+        if (snap_cnt >= snap_cap) {
+            uint32_t ncap = snap_cap * 2u;
+            iui_layout_obs_snap_t *ns = (iui_layout_obs_snap_t *)iui_mem_realloc(
+                &ctx->alloc, snap == stack_snap ? NULL : snap,
+                (size_t)ncap * sizeof(iui_layout_obs_snap_t));
+            if (!ns) break;
+            if (snap == stack_snap) memcpy(ns, stack_snap, sizeof(stack_snap));
+            snap     = ns;
+            snap_cap = ncap;
+        }
+        snap[snap_cnt].idx = i;
+        snap[snap_cnt].gen = p->items[i].generation;
+        snap_cnt++;
+    }
+
+    for (uint32_t s = 0u; s < snap_cnt; s++) {
+        uint32_t oi = snap[s].idx;
+        if (oi >= p->count) continue;
+        iui_layout_obs_rec_t *r = &p->items[oi];
+        if (!r->alive || r->generation != snap[s].gen || !r->cb) continue;
+
+        uint32_t nidx = 0u;
+        if (!iui_node_resolve(ctx, r->node, &nidx)) {
+            iui_layout_obs_release_idx(ctx, oi);
+            continue;
+        }
+        if (ctx->nodes.window_idx[nidx] != (uint16_t)widx) continue;
+
+        iui_rect_t cur = ctx->nodes.layout_out[nidx].rect;
+        bool fire = false;
+        if (!r->has_fired) {
+            fire = (cur.w > 0.0f || cur.h > 0.0f);
+        } else {
+            fire = (fabsf(cur.x - r->last_rect.x) > 0.5f ||
+                    fabsf(cur.y - r->last_rect.y) > 0.5f ||
+                    fabsf(cur.w - r->last_rect.w) > 0.5f ||
+                    fabsf(cur.h - r->last_rect.h) > 0.5f);
+        }
+        if (!fire) continue;
+
+        r->last_rect = cur;
+        r->has_fired = true;
+        iui_node_t      nd = r->node;
+        iui_layout_cb_t cb = r->cb;
+        void           *ud = r->ud;
+        cb(ctx, nd, cur, ud);
+    }
+
+    if (snap != stack_snap) iui_mem_free(&ctx->alloc, snap);
+}
+
 /* ==================== Public Layout API ==================== */
 
 void iui_layout_set_measurer(iui_ctx_t *ctx, iui_measure_text_fn fn, void *ud) {
@@ -1389,6 +1572,22 @@ bool iui_layout_solve(iui_ctx_t *ctx, iui_win_t win) {
     iui_rect_t vp = { 0.0f, 0.0f, env.win_w, env.win_h };
     iui_layout_node(&env, ridx, 0.0f, 0.0f, env.win_w, env.win_h, vp);
     if (env.anchored_count > 0u) iui_layout_solve_anchored(&env);
+
+    /* Fire scope-owned post-layout observers whose geometry changed; allow at most
+     * ONE bounded convergence re-solve so virtualized editors/lists populate frame 1. */
+    if (!ctx->in_layout_obs_notify && ctx->layout_obs.alive_count > 0u) {
+        ctx->in_layout_obs_notify = true;
+        iui_layout_notify_observers(ctx, widx);
+        if (iui_win_resolve(ctx, win, &widx) &&
+            iui_node_resolve(ctx, ctx->wins.root[widx], &ridx) &&
+            (ctx->nodes.dirty[ridx] & (IUI_DIRTY_LAYOUT | IUI_DIRTY_SUBTREE))) {
+            env.anchored_count = 0u;
+            iui_layout_node(&env, ridx, 0.0f, 0.0f, env.win_w, env.win_h, vp);
+            if (env.anchored_count > 0u) iui_layout_solve_anchored(&env);
+            iui_layout_notify_observers(ctx, widx);
+        }
+        ctx->in_layout_obs_notify = false;
+    }
 
     iui_mem_free(&ctx->alloc, env.anchored_list);
 

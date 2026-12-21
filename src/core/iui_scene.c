@@ -555,6 +555,7 @@ void iui_ctx_destroy(iui_ctx_t *ctx) {
 
     iui_doc_shutdown_ctx(ctx);
     iui_shader_shutdown_ctx(ctx);
+    iui_layout_shutdown_ctx(ctx);
     iui_str_buf_free(&ctx->clipboard_buf);
     iui_signal_shutdown_ctx(ctx);
     iui_async_shutdown_ctx(ctx);
@@ -1262,6 +1263,7 @@ void iui_node_destroy(iui_ctx_t *ctx, iui_node_t node) {
         iui_signal_unregister_node(ctx, idx);
         iui_event_on_node_destroyed(ctx, idx, h, par_h);
         iui_anim_cancel_for_node(ctx, h);
+        iui_layout_cancel_node_obs(ctx, h);
 
         if (role != IUI_A11Y_ROLE_NONE) {
             iui_a11y_push_change(ctx, IUI_A11Y_CHG_REMOVED, h, par_h, role, 0u);

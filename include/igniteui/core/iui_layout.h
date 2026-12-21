@@ -31,6 +31,14 @@ void iui_layout_set_measurer(iui_ctx_t *ctx, iui_measure_text_fn fn, void *ud);
  */
 bool iui_layout_solve(iui_ctx_t *ctx, iui_win_t win);
 
+/* Scope-owned post-layout geometry observer callback.
+ * Fires at the end of iui_layout_solve() whenever `node`'s solved rect (x, y, w, h)
+ * changes by > 0.5px (or on its first non-empty layout solve). Automatically cleaned up
+ * on owner scope disposal and on `node` destruction.
+ */
+typedef void (*iui_layout_cb_t)(iui_ctx_t *ctx, iui_node_t node, iui_rect_t rect, void *ud);
+void iui_node_on_layout(iui_ctx_t *ctx, iui_node_t node, iui_layout_cb_t cb, void *ud);
+
 /* Query deterministic layout instrumentation counters */
 iui_layout_stats_t iui_layout_stats(const iui_ctx_t *ctx);
 uint32_t           iui_layout_pass_count(const iui_ctx_t *ctx);
