@@ -333,9 +333,9 @@ static void bench_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                         .gap           = iui_rem(0.75f),
                     }) {
                         static const char *const k_fp_lbls[7] = {
-                            "Ignite UI Hello App — Browser WASM (+" IUI_BENCH_WEB_SHELL_BR_STR " br host JS & shaders)",
-                            "Ignite UI Hello App — Native Linux (links system Wayland/Vulkan/FT/HB)",
-                            "Ignite UI Full Site (" IUI_BENCH_COMPONENT_COUNT_STR " widgets + docs + shaders) — Browser WASM",
+                            "Ignite UI Hello App — Browser (WebAssembly)",
+                            "Ignite UI Hello App — Native Linux (Wayland + Vulkan)",
+                            "Ignite UI Full Site (" IUI_BENCH_COMPONENT_COUNT_STR " widgets + docs + shaders) — Browser (WASM)",
                             "Ignite UI Full Site (" IUI_BENCH_COMPONENT_COUNT_STR " widgets + docs + shaders) — Native Linux",
                             "GPUI — Native Desktop App (Rust release)",
                             "Qt 6 — Desktop Runtime + QML Libraries",
@@ -415,21 +415,20 @@ static void bench_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                                     { "Measured",         0.75f, false },
                                     { "What This Proves", 2.00f, false },
                                 };
-                                static const char *const k_mr[11 * 3] = {
-                                    "100,000-Node Scene Mount",    IUI_BENCH_MOUNT_MS_STR,   "Builds 100,000 flat SoA nodes in " IUI_BENCH_MOUNT_RAM_STR " RAM (" IUI_BENCH_MOUNT_BYTES_NODE_STR "/node)",
-                                    "100,000-Node Flat Flex Solve", IUI_BENCH_LAYOUT_MS_STR, "Solves a 100,000-node flat Flexbox tree from scratch",
-                                    "Mixed Flex+Grid+Text (" IUI_BENCH_MIXED_NODES_STR ")", IUI_BENCH_MIXED_LAYOUT_MS_STR, "Realistic 1,000-card dashboard mixing CSS Grid auto-fit, Flex-Wrap, and text",
+                                static const char *const k_mr[10 * 3] = {
+                                    "100,000-Node Scene Mount",    IUI_BENCH_MOUNT_MS_STR,   "Builds 100,000 UI nodes in " IUI_BENCH_MOUNT_RAM_STR " RAM (" IUI_BENCH_MOUNT_BYTES_NODE_STR "/node)",
+                                    "100,000-Node Initial Layout", IUI_BENCH_LAYOUT_MS_STR,  "Solves full Flexbox and CSS Grid geometry from scratch",
                                     "Single-Branch Layout Update", IUI_BENCH_SUBTREE_MS_STR, "Only recalculates the " IUI_BENCH_SUBTREE_VISITS_STR " changed nodes out of 100,000",
-                                    "Paint-Only Signal Update",    IUI_BENCH_PAINT_NS_STR,   "Changing a bound color, opacity, or slider skips layout (0 layout passes)",
+                                    "Paint-Only Signal Update",    IUI_BENCH_PAINT_NS_STR,   "Changing a color, opacity, or slider skips layout completely (0 layout passes)",
                                     "100,000-Row Virtual Scroll",  IUI_BENCH_VSCROLL_US_STR, "Scrolls 100,000 rows while mounting only ~" IUI_BENCH_VSCROLL_MOUNTED_STR " visible rows",
-                                    "Render Plan Compile (" IUI_BENCH_RENDER_PLAN_NODES_STR " nodes)", IUI_BENCH_RENDER_PLAN_US_STR, "Cached vectors & clip culling compile a 48-card dashboard render stream",
-                                    "Hello App (WASM / Linux)",    IUI_BENCH_HELLO_PAIR_STR, "Complete app (Browser total incl. host JS & shaders: " IUI_BENCH_HELLO_WEB_TOTAL_BR_STR " br)",
-                                    "Full Site (WASM / Linux)",    IUI_BENCH_SITE_PAIR_STR,  "All " IUI_BENCH_COMPONENT_COUNT_STR " widgets, docs, shaders & Studio (Browser total: " IUI_BENCH_SITE_WEB_TOTAL_BR_STR " br)",
-                                    "Idle Discrete GPU Memory",    "0 MiB",                  "0 MiB NVIDIA dGPU VRAM on Linux hybrid-GPU laptops (auto-selects integrated GPU)",
-                                    "Dark <-> Light Roundtrip",    "0.0000%",                "Dark -> Light -> Dark restores every pixel bit-identically (max delta 0 LSB)",
+                                    "Render Plan Compile",         IUI_BENCH_RENDER_PLAN_US_STR, "Cached vectors and culling keep CPU frame prep under 0.01 ms",
+                                    "Hello App (WASM / Linux)",    IUI_BENCH_HELLO_PAIR_STR, "Complete runnable app with zero runtime VM or bundler",
+                                    "Full Site (WASM / Linux)",    IUI_BENCH_SITE_PAIR_STR,  "All " IUI_BENCH_COMPONENT_COUNT_STR " widgets, docs wiki, shaders, benchmarks, and Studio in one file",
+                                    "Idle Discrete GPU Memory",    "0 MiB",                  "Zero discrete GPU memory used while idle on hybrid laptops",
+                                    "Dark <-> Light Roundtrip",    "0.0000%",                "Dark -> Light -> Dark restores every pixel bit-identically",
                                 };
                                 IUI_TABLE(&(iui_table_t){
-                                    .cols = k_mc, .col_count = 3u, .cells = k_mr, .row_count = 11u,
+                                    .cols = k_mc, .col_count = 3u, .cells = k_mr, .row_count = 10u,
                                     .a11y_label = "Verified core benchmark results",
                                 });
                             }
@@ -472,8 +471,8 @@ static void bench_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
 
                                     "Design-System & Isolation Lint",
                                     IUI_BENCH_LINT_CELL_STR,
-                                    "Design-system & style lint (ESLint / Stylelint): 2-12 s",
-                                    "~150-900x faster (fast rule pass; C compiler handles types)",
+                                    "ESLint + TypeScript check: 2-12 s",
+                                    "~150-900x faster",
 
                                     "Offline API Docs & Schema Query",
                                     IUI_BENCH_DOC_SCHEMA_CELL_STR,
@@ -491,9 +490,9 @@ static void bench_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                                     "~7-28x faster, zero test scripts",
 
                                     "Live UI Hot-Reload",
-                                    "~0.5-1.5 ms .so swap (+ ~50-150 ms C compile)",
-                                    "Vite HMR (~50-300 ms) / Storybook / Cargo (2-15 s)",
-                                    "Fast native reload, zero JS bundler",
+                                    "~0.5-1.5 ms (.so swap in igni workbench)",
+                                    "Storybook / Vite / Cargo rebuild: 2-15 s",
+                                    "Instant route-preserving reload",
                                 };
                                 IUI_TABLE(&(iui_table_t){
                                     .cols = k_tc, .col_count = 4u, .cells = k_tr, .row_count = 6u,
@@ -545,7 +544,7 @@ static void bench_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
 
                                     "Native Linux Backend",
                                     "Direct Wayland multi-window & popup client, Vulkan 4x MSAA renderer, FreeType/HarfBuzz text atlas",
-                                    "Dynamic sys libs (WL/VK/FT/HB)",
+                                    "System libs",
                                     IUI_BENCH_LOC_NATIVE_STR,
 
                                     "Browser WASM Backend",

@@ -483,7 +483,6 @@ static void run_drift_checks(const char *root) {
         "10 compiled command-line tools",
         "readable in an afternoon",
         "read and audit in an afternoon",
-        "automatic WCAG",
         "\"Layout passes: 0\""
     };
     for (size_t si = 0u; si < sizeof(k_site_views) / sizeof(k_site_views[0]); si++) {

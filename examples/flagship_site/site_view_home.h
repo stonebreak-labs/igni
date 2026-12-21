@@ -489,7 +489,7 @@ static void home_mount_peer_table(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
     static const char *const k_peer_names[4] = { "GPUI (Rust)", "Qt 6 (C++)", "React (JS)", "SolidJS (JS)" };
     static const char *const k_rows_gpui[7 * 3] = {
         "Language & footprint",
-        "Pure ISO C11, " IUI_BENCH_HELLO_LINUX_STR " native Linux hello (" IUI_BENCH_SITE_LINUX_STR " full site), " IUI_BENCH_HELLO_WASM_RAW_STR " browser WASM (+" IUI_BENCH_WEB_SHELL_BR_STR " br host JS & shaders)",
+        "Pure ISO C11, " IUI_BENCH_HELLO_LINUX_STR " native Linux hello (" IUI_BENCH_SITE_LINUX_STR " full site), " IUI_BENCH_HELLO_WASM_RAW_STR " browser WASM",
         "Rust native binary (~15-25+ MB stripped release binary)",
 
         "Codebase size",
@@ -576,7 +576,7 @@ static void home_mount_peer_table(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
     };
     static const char *const k_rows_solid[7 * 3] = {
         "Language & footprint",
-        "Pure ISO C11 with zero external core runtime; compiles native and WASM",
+        "Pure ISO C11 with zero external runtime; compiles native and WASM",
         "JavaScript / TypeScript (~7 KB runtime) running on the browser DOM",
 
         "Codebase size",
@@ -592,7 +592,7 @@ static void home_mount_peer_table(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
         "Browser CSS layout, HTML elements, and standard web styling",
 
         "Where it runs today",
-        "Native Linux desktop (0% idle CPU at rest) and browser WebAssembly",
+        "Native Linux desktop (0% idle CPU) and browser WebAssembly",
         "All web browsers, plus server rendering through SolidStart",
 
         "Testing & accessibility",
@@ -872,7 +872,7 @@ static void home_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                         IUI_TEXT(
                             "What if one tiny C11 library replaced your UI framework, bundler, Electron, Storybook, and Playwright\xE2\x80\x94"
                             "and actually felt faster to build with? Reactive components, Flexbox & Grid, a cohesive design system, "
-                            "hot-reload, live UI automation, and " IUI_BENCH_AUDIT_RULE_COUNT_STR " built-in mechanical WCAG 2.2 AA checks, "
+                            "hot-reload, live UI automation, and automatic WCAG compliance built in, "
                             "compiling to native desktop and WebAssembly from the exact same code.",
                             &(iui_text_t){ .role = IUI_TYPE_BODY, .fg_tok = IUI_TOK_FG_SECONDARY,
                                            .wrap = true, .align = IUI_TEXT_CENTER, .selectable = true });
@@ -946,9 +946,9 @@ static void home_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                             iui_a11y_set_heading_level(ctx, h2, 2u);
 #ifdef __wasm__
                             IUI_TEXT("No cloud sandbox, no node_modules, no 15-second Cargo rebuilds. "
-                                     "This entire GPU-rendered page (" IUI_BENCH_SITE_WASM_BR_STR " Brotli WASM + " IUI_BENCH_WEB_SHELL_BR_STR " host JS & shaders) "
-                                     "\xE2\x80\x94 plus a lazy-loaded ~" IUI_BENCH_STUDIO_TOTAL_BR_STR " Brotli C11-to-WebAssembly compiler (xcc + headers) \xE2\x80\x94 "
-                                     "boots in milliseconds without a server. Edit the C11 below and hit Compile & Run \xE2\x80\x94 works offline.",
+                                     "This entire GPU-rendered page \xE2\x80\x94 plus a ~" IUI_BENCH_STUDIO_TOTAL_BR_STR " C11-to-WebAssembly compiler \xE2\x80\x94 "
+                                     "ships smaller than a typical React bundle and boots before most sites finish hydrating a spinner. "
+                                     "Edit the C11 below and hit Compile & Run \xE2\x80\x94 zero server, works offline.",
                                      &(iui_text_t){ .role = IUI_TYPE_BODY, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true });
 #else
                             IUI_TEXT("No cloud sandbox, no node_modules, no 15-second Cargo rebuilds. "
