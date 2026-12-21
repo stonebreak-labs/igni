@@ -140,6 +140,8 @@ iui_theme_preset_t  iui_theme_get_preset(const iui_ctx_t *ctx);
 void                iui_theme_set_base_font(iui_ctx_t *ctx, float base_font_px);
 void                iui_theme_set_zoom(iui_ctx_t *ctx, float zoom);
 void                iui_theme_set_corner_radius(iui_ctx_t *ctx, float radius_px);
+void                iui_theme_set_reduced_motion(iui_ctx_t *ctx, bool enabled);
+bool                iui_theme_reduced_motion(const iui_ctx_t *ctx);
 void                iui_theme_set_loader(iui_ctx_t *ctx, iui_theme_loader_fn loader, void *ud);
 void                iui_theme_reload(iui_ctx_t *ctx);
 void                iui_theme_commit_pending(iui_ctx_t *ctx);

@@ -95,7 +95,7 @@ WASM_CORE_CFLAGS := --target=wasm32 -std=c11 -Os -nostdlib -fno-builtin -ffreest
                     -Isrc/backends/wasm/wasm_libc -Iinclude -Iinclude/igniteui/core
 
 .PHONY: all core core-musl core-wasm tools examples release flagship-mod wasm wasm-m2 wasm-m3 wasm-site \
-        test-m1 bench-m1 check-m1 check-fast m2 test-m2 test-m3 test-m3-unit test-m3-journeys \
+        test-m1 bench-m1 check-m1 check-fast check-explore m2 test-m2 test-m3 test-m3-unit test-m3-journeys \
         test-m4 test-m10 pkgconfig install check clean clean-core
 
 all: core tools examples
@@ -616,7 +616,13 @@ check-fast: core $(NATIVE_LIB) tools $(SITE_APP_BIN) $(TEST_M1_BIN) $(BENCH_M1_B
 		--view "docs:--route #/docs" --view "studio:--route #/studio" \
 		--viewports 310x620,1280x760 --fonts 14 --themes dark,light
 
-check: check-m1 test-m2 test-m3 test-m4 test-m10 wasm
+check-explore: $(TOOL_AUDIT_BIN) $(SITE_APP_BIN) $(HELLO_APP_BIN) $(SYSMON_APP_BIN) $(NOTES_APP_BIN)
+	./$(TOOL_AUDIT_BIN) --bin ./$(HELLO_APP_BIN) --explore --json
+	./$(TOOL_AUDIT_BIN) --bin ./$(NOTES_APP_BIN) --explore --json
+	./$(TOOL_AUDIT_BIN) --bin ./$(SYSMON_APP_BIN) --explore --json
+	./$(TOOL_AUDIT_BIN) --bin ./$(SITE_APP_BIN) --explore --routes "/,#/manifesto,#/components,#/components/buttons,#/components/selection,#/components/layout-nav,#/components/data-views,#/components/overlays-nav,#/docs,#/benchmarks,#/studio" --json
+
+check: check-m1 test-m2 test-m3 test-m4 test-m10 check-explore wasm
 
 clean-core:
 	rm -rf $(GCC_DIR) $(CLANG_DIR) $(MUSL_DIR) $(ASAN_DIR) $(CORE_LIB) \

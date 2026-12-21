@@ -1576,10 +1576,17 @@ static void wl_handle_ctl_client(iui_wl_backend_t *be, int cfd) {
                     f.raw, alive ? iui_a11y_role_name(info.role) : "none");
         ctl_json_append_escaped(&resp, alive ? iui_str_buf_cstr(&flbl) : "");
         iui_str_buf_free(&flbl);
-        char tail[160];
-        snprintf(tail, sizeof(tail), ",\"rect\":[%.1f,%.1f,%.1f,%.1f],\"keyboard_mode\":%s}\n",
+        iui_node_t trap = iui_focus_trap_current(ctx);
+        iui_a11y_info_t tinfo;
+        memset(&tinfo, 0, sizeof(tinfo));
+        bool is_modal = !iui_node_is_null(trap) && iui_a11y_get_info(ctx, trap, &tinfo) &&
+                        ((tinfo.states & IUI_A11Y_STATE_MODAL) != 0u);
+        char tail[224];
+        snprintf(tail, sizeof(tail),
+                 ",\"rect\":[%.1f,%.1f,%.1f,%.1f],\"keyboard_mode\":%s,\"focus_trap_root\":%u,\"is_modal\":%s}\n",
                  (double)r.x, (double)r.y, (double)r.w, (double)r.h,
-                 iui_focus_is_keyboard_mode(ctx) ? "true" : "false");
+                 iui_focus_is_keyboard_mode(ctx) ? "true" : "false",
+                 trap.raw, is_modal ? "true" : "false");
         iui_str_buf_append_cstr(&resp, tail);
     } else if (strcmp(line, "scroll-info") == 0) {
         ctl_settle_frame(be);
@@ -1799,6 +1806,31 @@ static void wl_handle_ctl_client(iui_wl_backend_t *be, int cfd) {
             iui_str_fmt(&resp, "{\"ok\":true,\"focused\":%u}\n", iui_focus_get(ctx).raw);
         } else {
             iui_str_buf_set_cstr(&resp, "{\"ok\":false,\"error\":\"bad click args\"}\n");
+        }
+    } else if (strncmp(line, "click-id ", 9) == 0) {
+        ctl_settle_frame(be);
+        unsigned long raw_id = 0ul;
+        if (sscanf(line + 9, "%lu", &raw_id) == 1 && raw_id != 0ul) {
+            iui_node_t tgt = { (uint32_t)raw_id };
+            if (iui_node_is_alive(ctx, tgt)) {
+                (void)iui_node_scroll_into_view(ctx, tgt, NULL);
+                ctl_settle_frame(be);
+                iui_rect_t r = iui_node_rect(ctx, tgt);
+                float cx = r.x + r.w * 0.5f;
+                float cy = r.y + r.h * 0.5f;
+                be->sim_time_ms += 490u;
+                iui_input_pointer_move(ctx, win, cx, cy, be->sim_time_ms);
+                iui_input_pointer_down(ctx, win, cx, cy, 0u, be->sim_time_ms);
+                be->sim_time_ms += 20u;
+                iui_input_pointer_up(ctx, win, cx, cy, 0u, be->sim_time_ms);
+                ctl_settle_frame(be);
+                iui_str_fmt(&resp, "{\"ok\":true,\"id\":%u,\"x\":%.1f,\"y\":%.1f,\"focused\":%u}\n",
+                            tgt.raw, (double)cx, (double)cy, iui_focus_get(ctx).raw);
+            } else {
+                iui_str_buf_set_cstr(&resp, "{\"ok\":false,\"error\":\"node id not alive\"}\n");
+            }
+        } else {
+            iui_str_buf_set_cstr(&resp, "{\"ok\":false,\"error\":\"bad click-id args\"}\n");
         }
     } else if (strncmp(line, "click-label ", 12) == 0 || strncmp(line, "rclick-label ", 13) == 0 ||
                strncmp(line, "dblclick-label ", 15) == 0 || strncmp(line, "tripleclick-label ", 18) == 0) {
@@ -2519,6 +2551,11 @@ void iui_wl_cli_parse(iui_wl_cli_t *cli, int argc, char **argv) {
         } else if (strcmp(argv[i], "--font-size") == 0 && i + 1 < argc) {
             float f = (float)atof(argv[++i]);
             if (f >= 10.0f && f <= 28.0f) cli->font_size = f;
+        } else if (strcmp(argv[i], "--zoom") == 0 && i + 1 < argc) {
+            float z = (float)atof(argv[++i]);
+            if (z >= 0.5f && z <= 2.5f) cli->zoom = z;
+        } else if (strcmp(argv[i], "--reduced-motion") == 0) {
+            cli->reduced_motion = true;
         } else if (strcmp(argv[i], "--dark") == 0) {
             cli->dark_override = 1;
         } else if (strcmp(argv[i], "--light") == 0) {
@@ -2586,6 +2623,8 @@ int iui_wl_app_run(const iui_wl_app_desc_t *desc, int argc, char **argv) {
     if (cli.dark_override == 0) iui_theme_set_dark(ctx, false);
     else if (cli.dark_override == 1) iui_theme_set_dark(ctx, true);
     if (cli.font_size >= 10.0f) iui_theme_set_base_font(ctx, cli.font_size);
+    if (cli.zoom >= 0.5f) iui_theme_set_zoom(ctx, cli.zoom);
+    if (cli.reduced_motion) iui_theme_set_reduced_motion(ctx, true);
 
     iui_win_t win = iui_win_create(ctx, desc->title ? desc->title : "Ignite UI",
                                    cli.width, cli.height, cli.dpi);

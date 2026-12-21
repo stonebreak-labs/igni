@@ -1584,6 +1584,33 @@ static bool doc_handle_key_chord(iui_ctx_t *ctx, iui_doc_t doc, const iui_ev_t *
             if (iui_doc_redo(ctx, doc) && out_mutated) *out_mutated = true;
             return true;
         }
+        if (multiline && !read_only && ch == ']') {
+            uint32_t cur = iui_doc_cursor(ctx, doc);
+            iui_doc_loc_t loc = iui_doc_pos_to_loc(ctx, doc, cur);
+            uint32_t ls = 0u, le = 0u;
+            if (iui_doc_line_range(ctx, doc, loc.line, &ls, &le)) {
+                if (iui_doc_insert(ctx, doc, ls, "    ", 4u, ev->time_ms) && out_mutated) *out_mutated = true;
+            }
+            return true;
+        }
+        if (multiline && !read_only && ch == '[') {
+            uint32_t cur = iui_doc_cursor(ctx, doc);
+            iui_doc_loc_t loc = iui_doc_pos_to_loc(ctx, doc, cur);
+            uint32_t ls = 0u, le = 0u;
+            if (iui_doc_line_range(ctx, doc, loc.line, &ls, &le) && le > ls) {
+                char lead[5];
+                uint32_t max_rm = (le - ls) < 4u ? (le - ls) : 4u;
+                uint32_t got = iui_doc_copy_range(ctx, doc, ls, max_rm, lead, sizeof(lead));
+                uint32_t rm = 0u;
+                if (got > 0u && lead[0] == '\t') {
+                    rm = 1u;
+                } else {
+                    while (rm < got && lead[rm] == ' ') rm++;
+                }
+                if (rm > 0u && iui_doc_delete(ctx, doc, ls, rm, ev->time_ms) && out_mutated) *out_mutated = true;
+            }
+            return true;
+        }
     }
 
     switch (k) {
@@ -1928,7 +1955,7 @@ iui_node_t iui_build_textfield(iui_ctx_t *ctx, const iui_textfield_t *spec) {
         },
         .style = {
             .bg_tok = IUI_TOK_SURFACE_ELEVATED,
-            .border_tok = IUI_TOK_BORDER_SUBTLE,
+            .border_tok = IUI_TOK_BORDER_STRONG,
             .border_w = 1.0f,
             .radius_rem = 0.5f,
             .opacity = (spec && spec->disabled) ? 0.55f : 1.0f,
@@ -2576,7 +2603,7 @@ iui_node_t iui_build_code_editor(iui_ctx_t *ctx, const iui_editor_t *spec) {
         },
         .style = {
             .bg_tok     = IUI_TOK_SURFACE_CARD,
-            .border_tok = IUI_TOK_BORDER_SUBTLE,
+            .border_tok = IUI_TOK_BORDER_STRONG,
             .border_w   = 1.0f,
             .radius_rem = 0.55f,
         },
@@ -2591,22 +2618,23 @@ iui_node_t iui_build_code_editor(iui_ctx_t *ctx, const iui_editor_t *spec) {
         ctx->nodes.style_hot[bidx].cursor         = (uint8_t)IUI_CURSOR_TEXT;
     }
     iui_a11y_set_states(ctx, box, IUI_A11Y_STATE_FOCUSABLE, true);
-    iui_a11y_set_description(ctx, box, "Press Escape to exit editor to next control, Ctrl+M to toggle Tab focus");
+    iui_a11y_set_description(ctx, box, "Tab moves focus (Ctrl+M toggles Tab indent, Ctrl+]/Ctrl+[ indents/outdents, Escape exits)");
 
     iui_ed_rt_t *rt = (iui_ed_rt_t *)iui_mem_calloc(&ctx->alloc, 1u, sizeof(iui_ed_rt_t));
     if (!rt) return box;
-    rt->alloc        = ctx->alloc;
-    rt->ctx          = ctx;
-    rt->owner_scope  = iui_scope_current(ctx);
-    rt->scroll_box   = box;
-    rt->lang         = spec ? spec->lang : IUI_LANG_NONE;
+    rt->alloc           = ctx->alloc;
+    rt->ctx             = ctx;
+    rt->owner_scope     = iui_scope_current(ctx);
+    rt->scroll_box      = box;
+    rt->lang            = spec ? spec->lang : IUI_LANG_NONE;
     if (spec && spec->lang_name && spec->lang_name[0]) {
         snprintf(rt->lang_name, sizeof(rt->lang_name), "%s", spec->lang_name);
     }
-    rt->line_numbers = spec ? spec->line_numbers : true;
-    rt->read_only    = spec ? spec->read_only : false;
-    rt->on_change    = spec ? spec->on_change : NULL;
-    rt->ud           = spec ? spec->ud : NULL;
+    rt->line_numbers    = spec ? spec->line_numbers : true;
+    rt->read_only       = spec ? spec->read_only : false;
+    rt->tab_moves_focus = true; /* WCAG 2.1.2 No Keyboard Trap: Tab/Shift+Tab move focus by default; Ctrl+M toggles Tab indent */
+    rt->on_change       = spec ? spec->on_change : NULL;
+    rt->ud              = spec ? spec->ud : NULL;
 
     if (spec && !iui_doc_is_null(spec->doc)) {
         rt->doc      = spec->doc;

@@ -46,6 +46,9 @@ typedef struct {
     uint32_t       shown_rows;
     int32_t        selected_pid;
     iui_node_t     pause_icon_node;
+    iui_node_t     table_node;
+    int32_t        focused_row_idx;
+    bool           restore_table_focus;
 
     /* Compile-time type-safe M9 signals */
     iui_sig_bool_t paused;
@@ -286,7 +289,55 @@ static void on_select_proc(iui_ctx_t *ctx, int32_t orig_row, void *ud) {
     update_proc_inspector(ctx, s);
 }
 
+static int32_t sysmon_find_focused_row(iui_ctx_t *ctx, iui_node_t table_node, iui_node_t focus) {
+    if (iui_node_is_null(table_node) || iui_node_is_null(focus) ||
+        !iui_node_is_alive(ctx, table_node) || !iui_node_is_alive(ctx, focus)) {
+        return -1;
+    }
+    iui_node_t inner = iui_node_first_child(ctx, table_node);
+    if (iui_node_is_null(inner)) return -1;
+    int32_t row_idx = -1;
+    for (iui_node_t c = iui_node_first_child(ctx, inner);
+         !iui_node_is_null(c);
+         c = iui_node_next_sibling(ctx, c)) {
+        iui_a11y_info_t info;
+        if (!iui_a11y_get_info(ctx, c, &info)) continue;
+        if (info.role != IUI_A11Y_ROLE_ROW) continue;
+        if ((info.states & IUI_A11Y_STATE_FOCUSABLE) == 0u) continue;
+        row_idx++;
+        if (iui_node_eq(c, focus)) return row_idx;
+    }
+    return -1;
+}
+
+static iui_node_t sysmon_get_table_row_node(iui_ctx_t *ctx, iui_node_t table_node, int32_t target_idx) {
+    if (target_idx < 0 || iui_node_is_null(table_node) || !iui_node_is_alive(ctx, table_node)) {
+        return IUI_NODE_NULL;
+    }
+    iui_node_t inner = iui_node_first_child(ctx, table_node);
+    if (iui_node_is_null(inner)) return IUI_NODE_NULL;
+    int32_t row_idx = -1;
+    for (iui_node_t c = iui_node_first_child(ctx, inner);
+         !iui_node_is_null(c);
+         c = iui_node_next_sibling(ctx, c)) {
+        iui_a11y_info_t info;
+        if (!iui_a11y_get_info(ctx, c, &info)) continue;
+        if (info.role != IUI_A11Y_ROLE_ROW) continue;
+        if ((info.states & IUI_A11Y_STATE_FOCUSABLE) == 0u) continue;
+        row_idx++;
+        if (row_idx == target_idx) return c;
+    }
+    return IUI_NODE_NULL;
+}
+
 static void rebuild_process_cells(iui_ctx_t *ctx, sysmon_state_t *s) {
+    /* Preserve active keyboard/pointer focus across 1s /proc table remounts */
+    int32_t frow = sysmon_find_focused_row(ctx, s->table_node, iui_focus_get(ctx));
+    if (frow >= 0) {
+        s->focused_row_idx     = frow;
+        s->restore_table_focus = true;
+    }
+
     const char *q = iui_get(ctx, s->filter_str);
     g_sort_mode = iui_get(ctx, s->sort_mode);
     if (s->proc_count > 1u) {
@@ -407,7 +458,7 @@ static void mount_proc_table(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                 .layout = { .w = iui_pct(100.0f), .scroll_x = true, .clip_overflow = true },
             }) {
                 IUI_BOX(&(iui_box_t){ .layout = { .w = iui_pct(100.0f), .min_w = iui_rem(30.0f) } }) {
-                    IUI_TABLE(&(iui_table_t){
+                    s->table_node = IUI_TABLE(&(iui_table_t){
                         .cols         = k_cols,
                         .col_count    = 5u,
                         .cells        = s->cell_ptrs,
@@ -417,6 +468,15 @@ static void mount_proc_table(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                         .ud           = s,
                         .a11y_label   = "Live Linux process list",
                     });
+                    if (s->restore_table_focus) {
+                        s->restore_table_focus = false;
+                        int32_t idx = s->focused_row_idx;
+                        if (idx >= (int32_t)s->shown_rows) idx = (int32_t)s->shown_rows - 1;
+                        iui_node_t rnode = sysmon_get_table_row_node(ctx, s->table_node, idx);
+                        if (!iui_node_is_null(rnode)) {
+                            iui_focus_set(ctx, rnode);
+                        }
+                    }
                 }
             }
         }

@@ -1621,6 +1621,109 @@ static void test_shell_highlighter_and_shell_cmd(void) {
     iui_ctx_destroy(ctx);
 }
 
+static uint32_t g_pal_tab_last_id = 0u;
+static void cb_pal_tab_cmd(iui_ctx_t *ctx, uint32_t id, void *ud) {
+    (void)ctx; (void)ud;
+    g_pal_tab_last_id = id;
+}
+
+static void test_wcag_explore_fixes(void) {
+    iui_ctx_t *ctx = iui_ctx_create();
+    iui_win_t  win = iui_win_create(ctx, "ExploreFixes", 1024.0f, 640.0f, 1.0f);
+    iui_sig_t  cb_sig = iui_sig_bool(ctx, true);
+    iui_doc_t  ed_doc = iui_doc_create(ctx, "int x = 1;\n");
+    iui_node_t cb_node = IUI_NODE_NULL, ed_node = IUI_NODE_NULL, after_btn = IUI_NODE_NULL;
+
+    IUI_MOUNT(ctx, iui_win_root(ctx, win)) {
+        IUI_COL(&(iui_col_t){ .pad = iui_pad_rem(1.0f), .gap = iui_rem(0.75f), .w = iui_pct(100.0f) }) {
+            cb_node   = IUI_CHECKBOX(&(iui_checkbox_t){ .label = "Spring Checkbox", .checked = cb_sig });
+            ed_node   = IUI_CODE_EDITOR(&(iui_editor_t){ .doc = ed_doc, .lang = IUI_LANG_C11, .h = iui_rem(8.0f), .a11y_label = "Sample editor" });
+            after_btn = IUI_BUTTON(&(iui_btn_t){ .label = "After Editor", .variant = IUI_BTN_SOLID });
+        }
+    }
+    iui_layout_solve(ctx, win);
+
+    /* 1. Spring Checkbox uncheck immediately hides check icon -> 0 NON_TEXT_CONTRAST */
+    iui_focus_set(ctx, cb_node);
+    iui_input_key(ctx, win, IUI_KEY_SPACE, 0u, true, 10u);
+    CHECK(!iui_sig_get_bool(ctx, cb_sig), "explore_fix: Spring Checkbox toggled off");
+    iui_layout_solve(ctx, win);
+    iui_audit_report_t rep;
+    iui_audit_report_init(&rep, iui_alloc_default());
+    CHECK(iui_audit_window(ctx, win, &rep) && rep.count == 0u,
+          "explore_fix: unchecked Spring Checkbox passes audit with 0 NON_TEXT_CONTRAST");
+    iui_audit_report_free(&rep);
+
+    /* 2. Code Editor defaults to tab_moves_focus=true (WCAG 2.1.2), Ctrl+]/Ctrl+[ indent/outdent, Ctrl+M toggles Tab indent */
+    iui_focus_set(ctx, ed_node);
+    iui_input_key(ctx, win, IUI_KEY_TAB, 0u, true, 20u);
+    CHECK(iui_node_eq(iui_focus_get(ctx), after_btn),
+          "explore_fix: Code Editor Tab moves focus out by default (WCAG 2.1.2 No Keyboard Trap)");
+    iui_focus_set(ctx, ed_node);
+    iui_doc_set_cursor(ctx, ed_doc, 0u, false);
+    iui_input_key(ctx, win, IUI_KEY_CHAR + ']', IUI_MOD_CTRL, true, 30u);
+    iui_str_buf_t txt;
+    iui_str_buf_init(&txt, iui_alloc_default());
+    (void)iui_doc_get_text(ctx, ed_doc, &txt);
+    CHECK(strncmp(iui_str_buf_cstr(&txt), "    int x = 1;", 14u) == 0,
+          "explore_fix: Code Editor Ctrl+] indents current line by 4 spaces");
+    iui_input_key(ctx, win, IUI_KEY_CHAR + '[', IUI_MOD_CTRL, true, 40u);
+    (void)iui_doc_get_text(ctx, ed_doc, &txt);
+    CHECK(strncmp(iui_str_buf_cstr(&txt), "int x = 1;", 10u) == 0,
+          "explore_fix: Code Editor Ctrl+[ outdents current line cleanly");
+    iui_input_key(ctx, win, IUI_KEY_CHAR + 'm', IUI_MOD_CTRL, true, 50u);
+    iui_input_key(ctx, win, IUI_KEY_TAB, 0u, true, 60u);
+    (void)iui_doc_get_text(ctx, ed_doc, &txt);
+    CHECK(iui_node_eq(iui_focus_get(ctx), ed_node) &&
+          strncmp(iui_str_buf_cstr(&txt), "    int x = 1;", 14u) == 0,
+          "explore_fix: Code Editor Ctrl+M toggles Tab-inserts-spaces mode cleanly");
+    iui_str_buf_free(&txt);
+
+    /* 3. Command Palette Tab / Shift+Tab cycles results + sliding window beyond 8 commands */
+    iui_palette_t *pal = iui_win_palette(ctx, win);
+    for (uint32_t i = 1u; i <= 10u; i++) {
+        char lbl[32];
+        snprintf(lbl, sizeof(lbl), "Command Item %u", i);
+        iui_palette_add_cmd(pal, i, "Nav", lbl, "", cb_pal_tab_cmd, NULL);
+    }
+    g_pal_tab_last_id = 0u;
+    iui_palette_open(pal);
+    for (int t = 0; t < 9; t++) {
+        iui_input_key(ctx, win, IUI_KEY_TAB, 0u, true, (uint64_t)(100 + t * 5));
+    }
+    iui_input_key(ctx, win, IUI_KEY_TAB, IUI_MOD_SHIFT, true, 160u); /* back to index 8 (id=9) */
+    iui_input_key(ctx, win, IUI_KEY_ENTER, 0u, true, 170u);
+    CHECK(!iui_palette_is_open(pal) && g_pal_tab_last_id == 9u,
+          "explore_fix: Command Palette Tab/Shift+Tab cycles & scrolls past 8 rows to command #9");
+
+    /* 4. Toast Manager caps simultaneous visible toasts at 3 (evicting oldest) */
+    iui_toast_mgr_t *tm = iui_win_toasts(ctx, win);
+    for (int i = 0; i < 6; i++) {
+        char msg[48];
+        snprintf(msg, sizeof(msg), "Toast notification #%d", i + 1);
+        iui_toast_push(tm, msg, IUI_TONE_ACCENT, 5000u);
+    }
+    CHECK(iui_toast_active_count(tm) == 3u,
+          "explore_fix: Toast manager caps simultaneous visible toasts at 3");
+
+    /* 5. Cascading Context Menu auto-sizes width for long label + shortcut with 0 TEXT_OVERFLOW */
+    static const iui_menu_item_t k_wide_menu[2] = {
+        { .label = "Copy Component API", .icon = IUI_ICON_COPY, .shortcut = "Ctrl+C" },
+        { .label = "Inspect Render Plan", .icon = IUI_ICON_CODE, .shortcut = "Ctrl+Shift+I" },
+    };
+    iui_context_menu_t *cm = iui_win_menu(ctx, win);
+    iui_context_menu_open(cm, 120.0f, 120.0f, k_wide_menu, 2u);
+    iui_layout_solve(ctx, win);
+    iui_audit_report_init(&rep, iui_alloc_default());
+    CHECK(iui_audit_window(ctx, win, &rep) && rep.count == 0u,
+          "explore_fix: Context Menu sizes generously for 'Copy Component API' + 'Ctrl+C' (0 TEXT_OVERFLOW)");
+    iui_audit_report_free(&rep);
+    iui_context_menu_close(cm);
+
+    iui_doc_destroy(ctx, ed_doc);
+    iui_ctx_destroy(ctx);
+}
+
 int main(void) {
     test_doc_megabyte_and_lines();
     test_doc_editing_ime_clipboard_undo();
@@ -1633,6 +1736,7 @@ int main(void) {
     test_inline_span_links_and_open_url();
     test_keyboard_wcag_and_overlay_focus_pass();
     test_shell_highlighter_and_shell_cmd();
+    test_wcag_explore_fixes();
 
     printf("test_m3_components: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;

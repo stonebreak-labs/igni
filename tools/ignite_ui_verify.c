@@ -238,6 +238,7 @@ int main(int argc, char **argv) {
     const char *out_dir = "";
     bool quiet = false;
     bool json_mode = false;
+    bool wcag_200 = false;
     long ncpu = sysconf(_SC_NPROCESSORS_ONLN);
     int max_jobs = (ncpu > 0 && ncpu <= MAX_WORKERS) ? (int)ncpu : 16;
 
@@ -279,9 +280,11 @@ int main(int argc, char **argv) {
             quiet = true;
         } else if (strcmp(argv[i], "--json") == 0) {
             json_mode = true;
+        } else if (strcmp(argv[i], "--wcag-200") == 0) {
+            wcag_200 = true;
         } else if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0) {
             printf("Usage: ignite-ui-verify --bin <app> --view \"name:args\" ... "
-                   "[--viewports ...] [--fonts ...] [--themes ...] [--out-dir dir] [--jobs N] [--json]\n");
+                   "[--viewports ...] [--fonts ...] [--themes ...] [--wcag-200] [--out-dir dir] [--jobs N] [--json]\n");
             return 0;
         }
     }
@@ -294,6 +297,15 @@ int main(int argc, char **argv) {
     char vps[MAX_ITEMS][32], fonts[MAX_ITEMS][32], themes[MAX_ITEMS][32];
     int nvps = split_csv(vp_csv, vps, MAX_ITEMS);
     int nfonts = split_csv(font_csv, fonts, MAX_ITEMS);
+    if (wcag_200) {
+        bool has_28 = false;
+        for (int f = 0; f < nfonts; f++) {
+            if (strcmp(fonts[f], "28") == 0) { has_28 = true; break; }
+        }
+        if (!has_28 && nfonts < MAX_ITEMS) {
+            snprintf(fonts[nfonts++], 32u, "28");
+        }
+    }
     int nthemes = split_csv(theme_csv, themes, MAX_ITEMS);
 
     if (out_dir[0]) (void)mkdir(out_dir, 0755);

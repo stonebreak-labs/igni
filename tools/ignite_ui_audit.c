@@ -1,23 +1,34 @@
 /*
- * bin/ignite-ui-audit — 1-Command Headless Audit + Theme Roundtrip + Anti-Flicker CLI
+ * bin/ignite-ui-audit — 1-Command Headless Audit + Theme Roundtrip + Anti-Flicker
+ *                       + Automated Zero-Script Stateful UI Explorer (--explore)
  *
- * Boots an Ignite UI binary headlessly on a temporary --ctl-sock across one or
- * more routes, verifying:
- *   1. Runtime geometric overflow + WCAG 2.2 AA+ audit (0 issues)
+ * Boots an Ignite UI binary headlessly on a unique PID-scoped temporary --ctl-sock
+ * across one or more routes, verifying:
+ *   1. Runtime geometric overflow + mechanical WCAG 2.2 AA audit (0 issues)
  *   2. Atomic Dark -> Light -> Dark roundtrip pixel-diff (0.0000% drift)
  *   3. Steady-cursor consecutive frame-hash anti-flicker (0 flicker frames)
- *   4. Optional --screenshots-dir PNG export for visual inspection
+ *   4. (--explore) Parallel zero-script stateful UI exploration:
+ *        - Full Tab & Shift+Tab keyboard walk (no silent stalls, no traps, live audit)
+ *        - Context-aware Tab resumption after clicking non-focusable content
+ *        - Exhaustive click-every-control live-state audit
+ *        - Mouse-open -> keyboard handoff on every modal/drawer/popover/select/menu
+ *          (visible focus-ring / movement check, modal vs non-modal Tab cycling,
+ *           Shift+Tab, Escape dismissal & focus restoration)
+ *        - Structured JSON defect report + automatic PNG failure screenshots
  *
  * Usage:
- *   ignite-ui-audit --bin ./bin/<app> [--routes /,/manifesto,...]
- *                   [--size 1280x760] [--font-size N] [--json]
- *                   [--screenshots-dir <dir>]
+ *   ignite-ui-audit --bin ./bin/<app> [--routes /,#/manifesto,...]
+ *                   [--size 1280x760] [--font-size N] [--reduced-motion]
+ *                   [--explore] [--jobs N] [--json]
+ *                   [--screenshots-dir <dir>] [--explore-screenshots <dir>]
  */
 #define _POSIX_C_SOURCE 200809L
 
 #include <ctype.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <png.h>
+#include <poll.h>
 #include <signal.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -27,12 +38,16 @@
 #include <sys/prctl.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/time.h>
 #include <sys/un.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 
-#define MAX_ROUTES 32
+#define MAX_ROUTES       32
+#define MAX_DEFECTS      128
+#define MAX_REPRO_STEPS  8
+#define MAX_WORKERS      8
 
 typedef struct {
     uint32_t w, h;
@@ -40,18 +55,79 @@ typedef struct {
 } audit_img_t;
 
 typedef struct {
-    char   route[128];
-    bool   ok;
-    bool   audit_ok;
-    int    issue_count;
-    bool   roundtrip_ok;
-    double roundtrip_pct;
-    double dark_light_pct;
-    bool   flicker_ok;
-    int    flicker_frames;
-    char   error[256];
-    char   audit_snippet[512];
+    uint32_t id;
+    char     role[32];
+    char     label[128];
+    char     text[128];
+    float    x, y, w, h;
+    bool     in_viewport;
+    bool     interactive;
+    bool     disabled;
+    bool     focused;
+    bool     hovered;
+    bool     checked;
+    int      ordinal;
+} locator_t;
+
+typedef struct {
+    locator_t *items;
+    int        count;
+    int        cap;
+    float      vp_w;
+    float      vp_h;
+} locator_list_t;
+
+typedef struct {
+    bool     ok;
+    uint32_t id;
+    char     role[32];
+    char     label[128];
+    float    x, y, w, h;
+    bool     keyboard_mode;
+    uint32_t focus_trap_root;
+    bool     is_modal;
+} focus_snap_t;
+
+typedef struct {
+    bool     ok;
+    int      issue_count;
+    char     first_code[64];
+    uint32_t first_node;
+    char     first_detail[200];
+} audit_snap_t;
+
+typedef struct {
+    char route[128];
+    char wcag_sc[32];
+    char rule[64];
+    char control[128];
+    char repro_steps[MAX_REPRO_STEPS][128];
+    int  repro_count;
+    char message[256];
+    char screenshot[320];
+} explore_defect_t;
+
+typedef struct {
+    char             route[128];
+    bool             ok;
+    bool             audit_ok;
+    int              issue_count;
+    bool             roundtrip_ok;
+    double           roundtrip_pct;
+    double           dark_light_pct;
+    bool             flicker_ok;
+    int              flicker_frames;
+    bool             explore_mode;
+    int              tab_visited;
+    int              controls_tested;
+    int              overlays_tested;
+    int              defect_count;
+    explore_defect_t defects[MAX_DEFECTS];
+    char             error[256];
+    char             audit_snippet[512];
 } route_result_t;
+
+/* ==================== JSON & Utility Helpers ==================== */
 
 static void json_str(const char *s) {
     putchar('"');
@@ -74,6 +150,41 @@ static void sleep_ms(int ms) {
     ts.tv_nsec = (long)(ms % 1000) * 1000000L;
     (void)nanosleep(&ts, NULL);
 }
+
+static bool str_icontains(const char *hay, const char *needle) {
+    if (!hay || !needle || !needle[0]) return false;
+    size_t nl = strlen(needle);
+    for (const char *p = hay; *p; p++) {
+        size_t i = 0u;
+        while (i < nl && p[i] &&
+               tolower((unsigned char)p[i]) == tolower((unsigned char)needle[i])) {
+            i++;
+        }
+        if (i == nl) return true;
+    }
+    return false;
+}
+
+static const char *audit_code_to_wcag_sc(const char *code) {
+    if (!code || !code[0]) return "1.4.10";
+    if (strcmp(code, "CONTRAST_LOW") == 0)        return "1.4.3";
+    if (strcmp(code, "NON_TEXT_CONTRAST") == 0)   return "1.4.11";
+    if (strcmp(code, "FOCUS_RING_CONTRAST") == 0) return "2.4.13";
+    if (strcmp(code, "FOCUS_OBSCURED") == 0)      return "2.4.11";
+    if (strcmp(code, "FOCUS_OUT_OF_VIEW") == 0)   return "2.4.11";
+    if (strcmp(code, "HIT_TARGET_SMALL") == 0)    return "2.5.8";
+    if (strcmp(code, "A11Y_LABEL_EMPTY") == 0)    return "4.1.2";
+    if (strcmp(code, "HEADING_ORDER") == 0)       return "1.3.1";
+    if (strcmp(code, "DUPLICATE_LABEL") == 0)     return "2.4.6";
+    if (strcmp(code, "OVERFLOW_X") == 0)          return "1.4.10";
+    if (strcmp(code, "CHILD_OVERFLOW_X") == 0)    return "1.4.10";
+    if (strcmp(code, "CHILD_OVERFLOW_Y") == 0)    return "1.4.10";
+    if (strcmp(code, "TEXT_OVERFLOW") == 0)       return "1.4.4";
+    if (strcmp(code, "SIBLING_OVERLAP") == 0)     return "1.4.10";
+    return "2.1.1";
+}
+
+/* ==================== PNG Loading & Pixel-Diff ==================== */
 
 static bool png_load_rgba(const char *path, audit_img_t *out) {
     memset(out, 0, sizeof(*out));
@@ -148,65 +259,378 @@ static bool png_diff_pct(const char *pa, const char *pb, double *out_pct) {
     return true;
 }
 
-static bool ctl_send(const char *sock, const char *cmd, char *resp, size_t resp_cap) {
-    if (resp && resp_cap > 0u) resp[0] = '\0';
+/* ==================== Control Socket Client ==================== */
+
+static char *ctl_send_dyn(const char *sock, const char *cmd, size_t *out_len) {
+    if (out_len) *out_len = 0u;
     int fd = socket(AF_UNIX, SOCK_STREAM, 0);
-    if (fd < 0) return false;
+    if (fd < 0) return NULL;
+    struct timeval tv;
+    tv.tv_sec  = 5;
+    tv.tv_usec = 0;
+    (void)setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+    (void)setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+
     struct sockaddr_un addr;
     memset(&addr, 0, sizeof(addr));
     addr.sun_family = AF_UNIX;
     snprintf(addr.sun_path, sizeof(addr.sun_path), "%s", sock);
     if (connect(fd, (struct sockaddr *)&addr, sizeof(addr)) < 0) {
         close(fd);
-        return false;
+        return NULL;
     }
     char line[1024];
     int n = snprintf(line, sizeof(line), "%s\n", cmd);
     if (n <= 0 || write(fd, line, (size_t)n) != (ssize_t)n) {
         close(fd);
-        return false;
+        return NULL;
     }
+
+    size_t cap = 4096u;
     size_t len = 0u;
+    char *buf = (char *)malloc(cap);
+    if (!buf) { close(fd); return NULL; }
+    buf[0] = '\0';
+
     for (;;) {
-        char tmp[1024];
-        ssize_t r = read(fd, tmp, sizeof(tmp));
-        if (r <= 0) break;
-        if (resp && resp_cap > 1u && len + 1u < resp_cap) {
-            size_t cp = (size_t)r;
-            if (cp > resp_cap - 1u - len) cp = resp_cap - 1u - len;
-            memcpy(resp + len, tmp, cp);
-            len += cp;
-            resp[len] = '\0';
+        if (len + 2048u >= cap) {
+            cap *= 2u;
+            char *nb = (char *)realloc(buf, cap);
+            if (!nb) break;
+            buf = nb;
         }
+        ssize_t r = read(fd, buf + len, cap - 1u - len);
+        if (r <= 0) break;
+        len += (size_t)r;
+        buf[len] = '\0';
     }
     close(fd);
-    return len > 0u;
+    if (len == 0u) { free(buf); return NULL; }
+    if (out_len) *out_len = len;
+    return buf;
 }
 
-static bool extract_json_str(const char *json, const char *key, char *out, size_t cap) {
-    char pat[64];
-    snprintf(pat, sizeof(pat), "\"%s\":\"", key);
-    const char *p = strstr(json, pat);
-    if (!p) return false;
-    p += strlen(pat);
-    const char *e = strchr(p, '"');
-    if (!e) return false;
-    size_t len = (size_t)(e - p);
-    if (len >= cap) len = cap - 1u;
-    memcpy(out, p, len);
-    out[len] = '\0';
+static bool ctl_send(const char *sock, const char *cmd, char *resp, size_t resp_cap) {
+    if (resp && resp_cap > 0u) resp[0] = '\0';
+    size_t len = 0u;
+    char *buf = ctl_send_dyn(sock, cmd, &len);
+    if (!buf) return false;
+    if (resp && resp_cap > 1u) {
+        size_t cp = len < resp_cap - 1u ? len : resp_cap - 1u;
+        memcpy(resp, buf, cp);
+        resp[cp] = '\0';
+    }
+    free(buf);
     return true;
 }
 
-static int extract_json_int(const char *json, const char *key, int fallback) {
-    char pat[64];
-    snprintf(pat, sizeof(pat), "\"%s\":", key);
-    const char *p = strstr(json, pat);
-    if (!p) return fallback;
-    p += strlen(pat);
-    while (*p && isspace((unsigned char)*p)) p++;
-    return atoi(p);
+/* ==================== Lightweight JSON Extractors ==================== */
+
+static const char *json_skip_string(const char *p) {
+    if (!p || *p != '"') return p;
+    p++;
+    while (*p && *p != '"') {
+        if (*p == '\\' && p[1]) p += 2;
+        else p++;
+    }
+    return (*p == '"') ? (p + 1) : p;
 }
+
+static bool json_parse_string(const char *p, char *out, size_t cap, const char **end_out) {
+    if (out && cap > 0u) out[0] = '\0';
+    if (!p || *p != '"') return false;
+    p++;
+    size_t pos = 0u;
+    while (*p && *p != '"') {
+        char ch = *p++;
+        if (ch == '\\' && *p) {
+            char e = *p++;
+            if (e == 'n') ch = '\n';
+            else if (e == 'r') ch = '\r';
+            else if (e == 't') ch = '\t';
+            else ch = e;
+        }
+        if (out && pos + 1u < cap) out[pos++] = ch;
+    }
+    if (out && cap > 0u) out[pos] = '\0';
+    if (*p == '"') p++;
+    if (end_out) *end_out = p;
+    return true;
+}
+
+static const char *json_find_key_in_span(const char *start, const char *end, const char *key) {
+    size_t klen = strlen(key);
+    int depth = 0;
+    const char *p = start;
+    while (p < end && *p) {
+        if (*p == '"') {
+            if (depth == 0) {
+                const char *ks = p + 1;
+                const char *ke = json_skip_string(p);
+                if ((size_t)(ke - p) == klen + 2u && strncmp(ks, key, klen) == 0) {
+                    const char *q = ke;
+                    while (q < end && isspace((unsigned char)*q)) q++;
+                    if (q < end && *q == ':') {
+                        q++;
+                        while (q < end && isspace((unsigned char)*q)) q++;
+                        return q;
+                    }
+                }
+                p = ke;
+                continue;
+            }
+            p = json_skip_string(p);
+            continue;
+        }
+        if (*p == '{' || *p == '[') depth++;
+        else if (*p == '}' || *p == ']') {
+            if (depth == 0) break;
+            depth--;
+        }
+        p++;
+    }
+    return NULL;
+}
+
+static bool extract_span_str(const char *start, const char *end, const char *key, char *out, size_t cap) {
+    const char *v = json_find_key_in_span(start, end, key);
+    if (!v || *v != '"') return false;
+    return json_parse_string(v, out, cap, NULL);
+}
+
+static bool extract_span_bool(const char *start, const char *end, const char *key, bool fallback) {
+    const char *v = json_find_key_in_span(start, end, key);
+    if (!v) return fallback;
+    if (strncmp(v, "true", 4) == 0) return true;
+    if (strncmp(v, "false", 5) == 0) return false;
+    return fallback;
+}
+
+static uint32_t extract_span_u32(const char *start, const char *end, const char *key, uint32_t fallback) {
+    const char *v = json_find_key_in_span(start, end, key);
+    if (!v) return fallback;
+    return (uint32_t)strtoul(v, NULL, 10);
+}
+
+static int extract_span_int(const char *start, const char *end, const char *key, int fallback) {
+    const char *v = json_find_key_in_span(start, end, key);
+    if (!v) return fallback;
+    return atoi(v);
+}
+
+static bool extract_span_rect4(const char *start, const char *end, const char *key,
+                               float *x, float *y, float *w, float *h) {
+    const char *v = json_find_key_in_span(start, end, key);
+    if (!v || *v != '[') return false;
+    float a = 0, b = 0, c = 0, d = 0;
+    if (sscanf(v + 1, "%f , %f , %f , %f", &a, &b, &c, &d) == 4) {
+        if (x) *x = a;
+        if (y) *y = b;
+        if (w) *w = c;
+        if (h) *h = d;
+        return true;
+    }
+    return false;
+}
+
+static bool extract_json_str(const char *json, const char *key, char *out, size_t cap) {
+    const char *s = strchr(json, '{');
+    if (!s) return false;
+    return extract_span_str(s + 1, json + strlen(json), key, out, cap);
+}
+
+static void parse_focus_json(const char *js, focus_snap_t *out) {
+    memset(out, 0, sizeof(*out));
+    if (!js) return;
+    const char *s = strchr(js, '{');
+    if (!s) return;
+    const char *e = js + strlen(js);
+    out->ok              = extract_span_bool(s + 1, e, "ok", false);
+    out->id              = extract_span_u32(s + 1, e, "id", 0u);
+    (void)extract_span_str(s + 1, e, "role", out->role, sizeof(out->role));
+    (void)extract_span_str(s + 1, e, "label", out->label, sizeof(out->label));
+    (void)extract_span_rect4(s + 1, e, "rect", &out->x, &out->y, &out->w, &out->h);
+    out->keyboard_mode   = extract_span_bool(s + 1, e, "keyboard_mode", false);
+    out->focus_trap_root = extract_span_u32(s + 1, e, "focus_trap_root", 0u);
+    out->is_modal        = extract_span_bool(s + 1, e, "is_modal", false);
+}
+
+static void parse_audit_json(const char *js, audit_snap_t *out) {
+    memset(out, 0, sizeof(*out));
+    if (!js) return;
+    const char *s = strchr(js, '{');
+    if (!s) return;
+    const char *e = js + strlen(js);
+    out->ok          = extract_span_bool(s + 1, e, "ok", false);
+    out->issue_count = extract_span_int(s + 1, e, "issue_count", out->ok ? 0 : 1);
+    const char *arr  = json_find_key_in_span(s + 1, e, "issues");
+    if (arr && *arr == '[') {
+        const char *obj = strchr(arr, '{');
+        if (obj && obj < e) {
+            const char *oe = obj + 1;
+            int depth = 1;
+            while (oe < e && depth > 0) {
+                if (*oe == '"') { oe = json_skip_string(oe); continue; }
+                if (*oe == '{') depth++;
+                else if (*oe == '}') depth--;
+                oe++;
+            }
+            (void)extract_span_str(obj + 1, oe, "code", out->first_code, sizeof(out->first_code));
+            out->first_node = extract_span_u32(obj + 1, oe, "node", 0u);
+            (void)extract_span_str(obj + 1, oe, "detail", out->first_detail, sizeof(out->first_detail));
+        }
+    }
+}
+
+static void locator_list_free(locator_list_t *l) {
+    free(l->items);
+    l->items = NULL;
+    l->count = 0;
+    l->cap   = 0;
+}
+
+static bool locator_list_push(locator_list_t *l, const locator_t *it) {
+    if (l->count >= l->cap) {
+        int ncap = l->cap ? l->cap * 2 : 64;
+        locator_t *ni = (locator_t *)realloc(l->items, (size_t)ncap * sizeof(locator_t));
+        if (!ni) return false;
+        l->items = ni;
+        l->cap   = ncap;
+    }
+    l->items[l->count++] = *it;
+    return true;
+}
+
+static void parse_locators_json(const char *js, locator_list_t *out) {
+    memset(out, 0, sizeof(*out));
+    if (!js) return;
+    const char *s = strchr(js, '{');
+    if (!s) return;
+    const char *e = js + strlen(js);
+
+    const char *vp = json_find_key_in_span(s + 1, e, "viewport");
+    if (vp && *vp == '[') {
+        (void)sscanf(vp + 1, "%f , %f", &out->vp_w, &out->vp_h);
+    }
+
+    const char *arr = json_find_key_in_span(s + 1, e, "locators");
+    if (!arr || *arr != '[') return;
+    const char *p = arr + 1;
+    while (p < e && *p) {
+        while (p < e && (isspace((unsigned char)*p) || *p == ',')) p++;
+        if (p >= e || *p == ']') break;
+        if (*p != '{') break;
+        const char *obj_s = p + 1;
+        const char *q = obj_s;
+        int depth = 1;
+        while (q < e && depth > 0) {
+            if (*q == '"') { q = json_skip_string(q); continue; }
+            if (*q == '{') depth++;
+            else if (*q == '}') depth--;
+            q++;
+        }
+        const char *obj_e = (depth == 0) ? (q - 1) : q;
+
+        locator_t loc;
+        memset(&loc, 0, sizeof(loc));
+        loc.id          = extract_span_u32(obj_s, obj_e, "id", 0u);
+        (void)extract_span_str(obj_s, obj_e, "role", loc.role, sizeof(loc.role));
+        (void)extract_span_str(obj_s, obj_e, "label", loc.label, sizeof(loc.label));
+        (void)extract_span_str(obj_s, obj_e, "text", loc.text, sizeof(loc.text));
+        (void)extract_span_rect4(obj_s, obj_e, "rect", &loc.x, &loc.y, &loc.w, &loc.h);
+        loc.in_viewport = extract_span_bool(obj_s, obj_e, "in_viewport", false);
+        loc.interactive = extract_span_bool(obj_s, obj_e, "interactive", false);
+        loc.disabled    = extract_span_bool(obj_s, obj_e, "disabled", false);
+        loc.focused     = extract_span_bool(obj_s, obj_e, "focused", false);
+        loc.hovered     = extract_span_bool(obj_s, obj_e, "hovered", false);
+        loc.checked     = extract_span_bool(obj_s, obj_e, "checked", false);
+
+        int ord = 0;
+        for (int i = 0; i < out->count; i++) {
+            if (strcmp(out->items[i].role, loc.role) == 0 &&
+                strcmp(out->items[i].label, loc.label) == 0) {
+                ord++;
+            }
+        }
+        loc.ordinal = ord;
+        (void)locator_list_push(out, &loc);
+        p = q;
+    }
+}
+
+static bool locator_list_has_id(const locator_list_t *l, uint32_t id) {
+    if (id == 0u) return false;
+    for (int i = 0; i < l->count; i++) {
+        if (l->items[i].id == id) return true;
+    }
+    return false;
+}
+
+static uint32_t locator_find_matching_id(const locator_list_t *cur, const locator_t *orig) {
+    if (locator_list_has_id(cur, orig->id)) return orig->id;
+    int seen = 0;
+    for (int i = 0; i < cur->count; i++) {
+        if (cur->items[i].disabled) continue;
+        if (strcmp(cur->items[i].role, orig->role) == 0 &&
+            strcmp(cur->items[i].label, orig->label) == 0) {
+            if (seen == orig->ordinal) return cur->items[i].id;
+            seen++;
+        }
+    }
+    return 0u;
+}
+
+static bool query_focus(const char *sock, focus_snap_t *out) {
+    char *buf = ctl_send_dyn(sock, "focus", NULL);
+    if (!buf) { memset(out, 0, sizeof(*out)); return false; }
+    parse_focus_json(buf, out);
+    free(buf);
+    return out->ok;
+}
+
+static bool query_audit(const char *sock, audit_snap_t *out) {
+    char *buf = ctl_send_dyn(sock, "audit", NULL);
+    if (!buf) { memset(out, 0, sizeof(*out)); return false; }
+    parse_audit_json(buf, out);
+    free(buf);
+    return true;
+}
+
+static bool query_locators(const char *sock, const char *filter, locator_list_t *out) {
+    char cmd[96];
+    if (filter && filter[0]) snprintf(cmd, sizeof(cmd), "locators %s", filter);
+    else snprintf(cmd, sizeof(cmd), "locators");
+    char *buf = ctl_send_dyn(sock, cmd, NULL);
+    if (!buf) { memset(out, 0, sizeof(*out)); return false; }
+    parse_locators_json(buf, out);
+    free(buf);
+    return true;
+}
+
+static bool query_frame_hash(const char *sock, char *out, size_t cap) {
+    if (out && cap > 0u) out[0] = '\0';
+    char resp[512];
+    if (!ctl_send(sock, "frame-hash", resp, sizeof(resp))) return false;
+    return extract_json_str(resp, "hash", out, cap);
+}
+
+static bool query_route(const char *sock, char *out, size_t cap) {
+    if (out && cap > 0u) out[0] = '\0';
+    char resp[512];
+    if (!ctl_send(sock, "route", resp, sizeof(resp))) return false;
+    return extract_json_str(resp, "route", out, cap);
+}
+
+static bool query_state_dark(const char *sock, bool *out_dark) {
+    char resp[2048];
+    if (!ctl_send(sock, "state", resp, sizeof(resp))) return false;
+    const char *s = strchr(resp, '{');
+    if (!s) return false;
+    *out_dark = extract_span_bool(s + 1, resp + strlen(resp), "dark", true);
+    return true;
+}
+
+/* ==================== Defect Recording & Failure Filmstrips ==================== */
 
 static void sanitize_slug(const char *route, char *out, size_t cap) {
     if (!route || !route[0] || strcmp(route, "/") == 0) {
@@ -222,14 +646,594 @@ static void sanitize_slug(const char *route, char *out, size_t cap) {
     else out[pos] = '\0';
 }
 
+static void record_defect(route_result_t *res, const char *sock, const char *sdir,
+                          const char *slug, const char *wcag_sc, const char *rule,
+                          const char *control, const char *const *steps, int nsteps,
+                          const char *message) {
+    if (!res || res->defect_count >= MAX_DEFECTS) return;
+    /* Deduplicate exact (rule, control, message) on same route */
+    for (int i = 0; i < res->defect_count; i++) {
+        if (strcmp(res->defects[i].rule, rule ? rule : "") == 0 &&
+            strcmp(res->defects[i].control, control ? control : "") == 0 &&
+            strcmp(res->defects[i].message, message ? message : "") == 0) {
+            return;
+        }
+    }
+    explore_defect_t *d = &res->defects[res->defect_count++];
+    memset(d, 0, sizeof(*d));
+    memcpy(d->route, res->route, sizeof(d->route));
+    d->route[sizeof(d->route) - 1u] = '\0';
+    snprintf(d->wcag_sc, sizeof(d->wcag_sc), "%.31s", wcag_sc ? wcag_sc : "2.1.1");
+    snprintf(d->rule, sizeof(d->rule), "%.63s", rule ? rule : "EXPLORE_FAIL");
+    snprintf(d->control, sizeof(d->control), "%.127s", control ? control : "<route>");
+    snprintf(d->message, sizeof(d->message), "%.255s", message ? message : "");
+    d->repro_count = 0;
+    for (int i = 0; i < nsteps && i < MAX_REPRO_STEPS; i++) {
+        if (steps[i] && steps[i][0]) {
+            snprintf(d->repro_steps[d->repro_count++], 128u, "%.127s", steps[i]);
+        }
+    }
+    if (sdir && sdir[0] && sock && sock[0]) {
+        (void)mkdir(sdir, 0755);
+        char rslug[32];
+        sanitize_slug(rule, rslug, sizeof(rslug));
+        snprintf(d->screenshot, sizeof(d->screenshot), "%.200s/%.40s_d%02d_%.24s.png",
+                 sdir, slug, res->defect_count, rslug);
+        char cmd[512], resp[512];
+        snprintf(cmd, sizeof(cmd), "screenshot %s", d->screenshot);
+        if (!ctl_send(sock, cmd, resp, sizeof(resp)) || !strstr(resp, "\"ok\":true")) {
+            d->screenshot[0] = '\0';
+        }
+    }
+}
+
+/* ==================== Stateful UI Explorer Phases ==================== */
+
+static bool control_should_skip(const locator_t *loc) {
+    if (loc->disabled) return true;
+    /* Skip destructive app-exit buttons only */
+    if (loc->label[0]) {
+        if (strcmp(loc->label, "Quit") == 0 || strcmp(loc->label, "Exit") == 0 ||
+            strcmp(loc->label, "Close Window") == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool label_hints_overlay(const char *lbl) {
+    if (!lbl || !lbl[0]) return false;
+    return str_icontains(lbl, "modal") || str_icontains(lbl, "drawer") ||
+           str_icontains(lbl, "popover") || str_icontains(lbl, "menu") ||
+           str_icontains(lbl, "palette") || str_icontains(lbl, "hints") ||
+           str_icontains(lbl, "inspector") || str_icontains(lbl, "themes") ||
+           str_icontains(lbl, "theme") || str_icontains(lbl, "dialog") ||
+           str_icontains(lbl, "preset");
+}
+
+static void restore_clean_route(const char *sock, const char *init_route, bool init_dark, bool has_routing) {
+    char resp[512];
+    for (int e = 0; e < 3; e++) {
+        focus_snap_t f;
+        if (!query_focus(sock, &f) || f.focus_trap_root == 0u) break;
+        (void)ctl_send(sock, "key Escape", resp, sizeof(resp));
+    }
+    if (has_routing && init_route && init_route[0]) {
+        char cur_r[256] = "";
+        if (query_route(sock, cur_r, sizeof(cur_r)) && strcmp(cur_r, init_route) != 0) {
+            char cmd[320];
+            snprintf(cmd, sizeof(cmd), "route \"%s\"", init_route);
+            (void)ctl_send(sock, cmd, resp, sizeof(resp));
+        }
+    }
+    bool cur_dark = init_dark;
+    if (query_state_dark(sock, &cur_dark) && cur_dark != init_dark) {
+        (void)ctl_send(sock, init_dark ? "theme dark" : "theme light", resp, sizeof(resp));
+    }
+    (void)ctl_send(sock, "scroll-top", resp, sizeof(resp));
+}
+
+static void explore_run_phases(const char *sock, const char *sdir, const char *slug,
+                               bool baseline_dark, bool has_routing, const char *init_route,
+                               route_result_t *res) {
+    char resp[1024];
+    char rstep0[128];
+    snprintf(rstep0, sizeof(rstep0), "route %.115s", res->route);
+
+    /* ── Phase 2: Automated Full Keyboard Walk (Tab & Shift+Tab) ────────────── */
+    restore_clean_route(sock, init_route, baseline_dark, has_routing);
+    locator_list_t inter0;
+    (void)query_locators(sock, "interactive", &inter0);
+    int n_enabled = 0;
+    for (int i = 0; i < inter0.count; i++) {
+        if (!inter0.items[i].disabled) n_enabled++;
+    }
+
+    focus_snap_t prev_f;
+    (void)query_focus(sock, &prev_f);
+    int max_steps = n_enabled + 8;
+    if (max_steps < 64) max_steps = 64;
+    if (max_steps > 256) max_steps = 256;
+
+    uint32_t visited[512];
+    int vcount = 0;
+    bool cycle_closed = false;
+    bool tab_stalled  = false;
+
+    for (int step = 0; step < max_steps; step++) {
+        (void)ctl_send(sock, "key Tab", resp, sizeof(resp));
+        focus_snap_t cur_f;
+        if (!query_focus(sock, &cur_f)) break;
+
+        char ctrl[128];
+        snprintf(ctrl, sizeof(ctrl), "%.80s (%.24s#%u)",
+                 cur_f.label[0] ? cur_f.label : "<none>",
+                 cur_f.role[0] ? cur_f.role : "none", cur_f.id);
+
+        if (n_enabled > 0) {
+            if (cur_f.id == 0u) {
+                char s1[128], msg[256];
+                snprintf(s1, sizeof(s1), "key Tab (step %d)", step + 1);
+                snprintf(msg, sizeof(msg),
+                         "Tab step %d produced no focused node (id=0) despite %d interactive controls",
+                         step + 1, n_enabled);
+                const char *st[] = { rstep0, s1 };
+                record_defect(res, sock, sdir, slug, "2.1.1", "TAB_SILENT_STALL", ctrl, st, 2, msg);
+                tab_stalled = true;
+                break;
+            }
+            bool kbd_entered = (!prev_f.keyboard_mode && cur_f.keyboard_mode);
+            if (n_enabled > 1 && cur_f.id == prev_f.id && !kbd_entered) {
+                char s1[128], msg[256];
+                snprintf(s1, sizeof(s1), "key Tab (step %d)", step + 1);
+                snprintf(msg, sizeof(msg),
+                         "Tab step %d silently stalled on '%s' (id=%u unchanged, keyboard_mode=%s)",
+                         step + 1, cur_f.label, cur_f.id, cur_f.keyboard_mode ? "true" : "false");
+                const char *st[] = { rstep0, s1 };
+                record_defect(res, sock, sdir, slug, "2.1.1", "TAB_SILENT_STALL", ctrl, st, 2, msg);
+                tab_stalled = true;
+                break;
+            }
+        }
+
+        /* Live audit while focused/scrolled (catches FOCUS_OBSCURED, FOCUS_OUT_OF_VIEW, overflow) */
+        audit_snap_t aud;
+        if (query_audit(sock, &aud) && !aud.ok) {
+            char s1[128], msg[256];
+            snprintf(s1, sizeof(s1), "key Tab (x%d -> %.80s)", step + 1, cur_f.label);
+            snprintf(msg, sizeof(msg), "Audit failed on focused '%.48s': %.32s (%.120s)",
+                     cur_f.label, aud.first_code, aud.first_detail);
+            const char *st[] = { rstep0, s1 };
+            record_defect(res, sock, sdir, slug, audit_code_to_wcag_sc(aud.first_code),
+                          aud.first_code[0] ? aud.first_code : "LIVE_STATE_AUDIT",
+                          ctrl, st, 2, msg);
+        }
+
+        if (vcount > 0 && cur_f.id == visited[0]) {
+            cycle_closed = true;
+            if (vcount <= 2 && n_enabled >= 4 && !cur_f.is_modal) {
+                char s1[128], msg[256];
+                snprintf(s1, sizeof(s1), "key Tab (x%d)", step + 1);
+                snprintf(msg, sizeof(msg),
+                         "Keyboard trap: Tab cycled over only %d node(s) while %d visible focusables exist outside a modal",
+                         vcount, n_enabled);
+                const char *st[] = { rstep0, s1 };
+                record_defect(res, sock, sdir, slug, "2.1.2", "KEYBOARD_TRAP", ctrl, st, 2, msg);
+            }
+            break;
+        }
+
+        int seen_at = -1;
+        for (int j = 0; j < vcount; j++) {
+            if (visited[j] == cur_f.id) { seen_at = j; break; }
+        }
+        if (seen_at > 0 && !cur_f.is_modal) {
+            char s1[128], msg[256];
+            snprintf(s1, sizeof(s1), "key Tab (x%d)", step + 1);
+            snprintf(msg, sizeof(msg),
+                     "Keyboard trap: Tab entered a sub-loop at '%s' (visited %d of %d) without closing full cycle",
+                     cur_f.label, vcount, n_enabled);
+            const char *st[] = { rstep0, s1 };
+            record_defect(res, sock, sdir, slug, "2.1.2", "KEYBOARD_TRAP", ctrl, st, 2, msg);
+            tab_stalled = true;
+            break;
+        }
+
+        if (vcount < 512) visited[vcount++] = cur_f.id;
+        prev_f = cur_f;
+    }
+
+    if (n_enabled > 1 && !cycle_closed && !tab_stalled) {
+        char s1[128], msg[256];
+        snprintf(s1, sizeof(s1), "key Tab (x%d)", max_steps);
+        snprintf(msg, sizeof(msg),
+                 "Tab walk did not close cycle within %d steps (visited=%d, interactive=%d)",
+                 max_steps, vcount, n_enabled);
+        const char *st[] = { rstep0, s1 };
+        record_defect(res, sock, sdir, slug, "2.1.2", "KEYBOARD_TRAP", "<route>", st, 2, msg);
+    }
+    res->tab_visited = vcount;
+
+    /* Reverse Shift+Tab check */
+    if (vcount >= 2 && !tab_stalled) {
+        focus_snap_t rp;
+        (void)query_focus(sock, &rp);
+        int rev_n = vcount < 8 ? vcount : 8;
+        for (int r = 0; r < rev_n; r++) {
+            (void)ctl_send(sock, "key Shift+Tab", resp, sizeof(resp));
+            focus_snap_t rc;
+            if (!query_focus(sock, &rc)) break;
+            if (rc.id == 0u || rc.id == rp.id) {
+                char ctrl[128], s1[128], msg[256];
+                snprintf(ctrl, sizeof(ctrl), "%.80s (%.24s#%u)", rc.label, rc.role, rc.id);
+                snprintf(s1, sizeof(s1), "key Shift+Tab (step %d)", r + 1);
+                snprintf(msg, sizeof(msg), "Shift+Tab stalled on '%s' (id=%u)", rc.label, rc.id);
+                const char *st[] = { rstep0, s1 };
+                record_defect(res, sock, sdir, slug, "2.4.3", "SHIFT_TAB_STALL", ctrl, st, 2, msg);
+                break;
+            }
+            rp = rc;
+        }
+    }
+
+    /* ── Phase 3: Context-Aware Focus Anchor Check (WCAG 2.4.3) ─────────────── */
+    restore_clean_route(sock, init_route, baseline_dark, has_routing);
+    locator_list_t all_locs;
+    (void)query_locators(sock, "all", &all_locs);
+    uint32_t first_foc_id = (vcount > 0) ? visited[0] : (inter0.count > 0 ? inter0.items[0].id : 0u);
+
+    if (first_foc_id != 0u && all_locs.vp_h > 100.0f) {
+        for (int i = 0; i < all_locs.count; i++) {
+            const locator_t *a = &all_locs.items[i];
+            if (a->interactive || !a->in_viewport) continue;
+            if (a->w < 40.0f || a->h < 12.0f) continue;
+            if (a->y < all_locs.vp_h * 0.28f || a->y + a->h > all_locs.vp_h - 12.0f) continue;
+            if (strcmp(a->role, "text") != 0 && strcmp(a->role, "heading") != 0) continue;
+
+            float cx = a->x + a->w * 0.5f;
+            float cy = a->y + a->h * 0.5f;
+
+            /* Ensure click point does not land inside any interactive node */
+            bool hits_inter = false;
+            for (int j = 0; j < inter0.count; j++) {
+                const locator_t *it = &inter0.items[j];
+                if (cx >= it->x - 2.0f && cx <= it->x + it->w + 2.0f &&
+                    cy >= it->y - 2.0f && cy <= it->y + it->h + 2.0f) {
+                    hits_inter = true;
+                    break;
+                }
+            }
+            if (hits_inter) continue;
+
+            /* Ensure there is at least one visible enabled focusable AFTER this anchor */
+            bool has_after = false;
+            for (int j = 0; j < inter0.count; j++) {
+                const locator_t *it = &inter0.items[j];
+                if (!it->disabled && it->id != first_foc_id && it->y >= a->y - 4.0f) {
+                    has_after = true;
+                    break;
+                }
+            }
+            if (!has_after) continue;
+
+            char ccmd[96];
+            snprintf(ccmd, sizeof(ccmd), "click %.1f %.1f", (double)cx, (double)cy);
+            (void)ctl_send(sock, ccmd, resp, sizeof(resp));
+            focus_snap_t f_clk;
+            (void)query_focus(sock, &f_clk);
+            if (f_clk.id != 0u) continue; /* accidentally hit a focusable ancestor */
+
+            (void)ctl_send(sock, "key Tab", resp, sizeof(resp));
+            focus_snap_t f_tab;
+            (void)query_focus(sock, &f_tab);
+            if (f_tab.id == 0u) {
+                char s1[128], msg[256];
+                snprintf(s1, sizeof(s1), "click %.0f %.0f ('%.48s'); key Tab", (double)cx, (double)cy, a->label);
+                snprintf(msg, sizeof(msg), "Tab after clicking non-focusable '%s' failed to focus any control", a->label);
+                const char *st[] = { rstep0, s1 };
+                record_defect(res, sock, sdir, slug, "2.1.1", "TAB_SILENT_STALL", a->label, st, 2, msg);
+            } else if (f_tab.id == first_foc_id && f_tab.y + 80.0f < a->y) {
+                char s1[128], s2[128], msg[256];
+                snprintf(s1, sizeof(s1), "click %.0f %.0f ('%.48s')", (double)cx, (double)cy, a->label);
+                snprintf(s2, sizeof(s2), "key Tab -> focused '%.48s' at y=%.0f", f_tab.label, (double)f_tab.y);
+                snprintf(msg, sizeof(msg),
+                         "Clicking non-focusable '%.48s' (y=%.0f) then Tab unconditionally snapped back to top element #0 '%.48s' (y=%.0f)",
+                         a->label, (double)a->y, f_tab.label, (double)f_tab.y);
+                const char *st[] = { rstep0, s1, s2 };
+                record_defect(res, sock, sdir, slug, "2.4.3", "CONTEXT_FOCUS_RESET", a->label, st, 3, msg);
+            }
+            break; /* tested one clean lower/mid non-focusable anchor */
+        }
+    }
+    locator_list_free(&all_locs);
+
+    /* ── Phase 4: Exhaustive Click-Every-Control & Mouse->Keyboard Handoffs ── */
+    restore_clean_route(sock, init_route, baseline_dark, has_routing);
+    locator_list_t targets;
+    (void)query_locators(sock, "interactive", &targets);
+
+    for (int k = 0; k < targets.count; k++) {
+        const locator_t *L = &targets.items[k];
+        if (control_should_skip(L)) continue;
+
+        restore_clean_route(sock, init_route, baseline_dark, has_routing);
+
+        locator_list_t before_locs;
+        (void)query_locators(sock, "interactive", &before_locs);
+        uint32_t live_id = locator_find_matching_id(&before_locs, L);
+        if (live_id == 0u) {
+            locator_list_free(&before_locs);
+            continue;
+        }
+
+        char before_r[256] = "";
+        (void)query_route(sock, before_r, sizeof(before_r));
+
+        char ctrl_name[128];
+        snprintf(ctrl_name, sizeof(ctrl_name), "%.80s (%.24s#%u)",
+                 L->label[0] ? L->label : "<unlabeled>", L->role, live_id);
+        char click_step[128];
+        snprintf(click_step, sizeof(click_step), "click-id %u ('%.60s')", live_id, L->label);
+
+        char ccmd[96];
+        snprintf(ccmd, sizeof(ccmd), "click-id %u", live_id);
+        if (!ctl_send(sock, ccmd, resp, sizeof(resp)) || !strstr(resp, "\"ok\":true")) {
+            locator_list_free(&before_locs);
+            continue;
+        }
+        res->controls_tested++;
+
+        /* Live-state audit right after clicking control */
+        audit_snap_t aud_live;
+        if (query_audit(sock, &aud_live) && !aud_live.ok) {
+            char msg[256];
+            snprintf(msg, sizeof(msg), "Live-state audit failed after clicking '%.48s': %.32s (%.110s)",
+                     L->label, aud_live.first_code, aud_live.first_detail);
+            const char *st[] = { rstep0, click_step, "audit" };
+            record_defect(res, sock, sdir, slug, audit_code_to_wcag_sc(aud_live.first_code),
+                          aud_live.first_code[0] ? aud_live.first_code : "LIVE_STATE_AUDIT",
+                          ctrl_name, st, 3, msg);
+        }
+
+        char after_r[256] = "";
+        (void)query_route(sock, after_r, sizeof(after_r));
+        bool same_route = (strcmp(before_r, after_r) == 0);
+
+        focus_snap_t f0;
+        (void)query_focus(sock, &f0);
+        locator_list_t after_locs;
+        (void)query_locators(sock, "interactive", &after_locs);
+
+        /* Collect newly-appeared interactive controls */
+        uint32_t new_ids[256];
+        int new_count = 0;
+        bool has_new_overlay_role = false;
+        for (int i = 0; i < after_locs.count; i++) {
+            const locator_t *al = &after_locs.items[i];
+            if (al->disabled) continue;
+            if (!locator_list_has_id(&before_locs, al->id)) {
+                if (new_count < 256) new_ids[new_count++] = al->id;
+                if (strcmp(al->role, "dialog") == 0 || strcmp(al->role, "menu") == 0 ||
+                    strcmp(al->role, "menuitem") == 0) {
+                    has_new_overlay_role = true;
+                }
+            }
+        }
+
+        bool is_overlay = (f0.focus_trap_root != 0u) ||
+                          (same_route && (has_new_overlay_role ||
+                                          (strcmp(L->role, "combobox") == 0 && new_count > 0) ||
+                                          (label_hints_overlay(L->label) && new_count > 0)));
+
+        if (is_overlay) {
+            res->overlays_tested++;
+            bool is_true_modal = f0.is_modal;
+
+            /* 1. Immediate Mouse-Open -> Tab Handoff Check (catches silent freezes!) */
+            char h0[64] = "", h1[64] = "";
+            (void)query_frame_hash(sock, h0, sizeof(h0));
+            (void)ctl_send(sock, "key Tab", resp, sizeof(resp));
+            focus_snap_t f1;
+            (void)query_focus(sock, &f1);
+            (void)query_frame_hash(sock, h1, sizeof(h1));
+
+            bool moved = (f1.id != 0u && f1.id != f0.id);
+            bool visible_kbd_entry = (!f0.keyboard_mode && f1.keyboard_mode &&
+                                      h0[0] && h1[0] && strcmp(h0, h1) != 0);
+            if (!moved && !visible_kbd_entry) {
+                char msg[256];
+                snprintf(msg, sizeof(msg),
+                         "Mouse-open -> Tab handoff stalled on overlay opened by '%.48s': "
+                         "focus stayed on id=%u ('%.40s'), kbd %s->%s, frame_changed=%s",
+                         L->label, f1.id, f1.label,
+                         f0.keyboard_mode ? "true" : "false",
+                         f1.keyboard_mode ? "true" : "false",
+                         (h0[0] && h1[0] && strcmp(h0, h1) != 0) ? "true" : "false");
+                const char *st[] = { rstep0, click_step, "key Tab" };
+                record_defect(res, sock, sdir, slug, "2.1.1", "OVERLAY_TAB_STALL",
+                              ctrl_name, st, 3, msg);
+            }
+
+            /* 2. Repeated Tab cycling inside overlay (modal trap vs non-modal trap) */
+            int max_ov_tabs = (new_count > 0 ? new_count : 4) + 3;
+            if (max_ov_tabs > 24) max_ov_tabs = 24;
+            focus_snap_t fp = f1;
+            char hp[64];
+            snprintf(hp, sizeof(hp), "%s", h1);
+            bool escaped_to_bg = false;
+            bool ov_stalled    = false;
+
+            /* Check if initial Tab already exited a non-modal overlay (e.g. Select) */
+            if (f1.focus_trap_root == 0u && locator_list_has_id(&before_locs, f1.id)) {
+                bool in_new = false;
+                for (int ni = 0; ni < new_count; ni++) {
+                    if (new_ids[ni] == f1.id) { in_new = true; break; }
+                }
+                if (!in_new) escaped_to_bg = true;
+            }
+
+            for (int t = 0; t < max_ov_tabs; t++) {
+                /* Check if overlay is still open */
+                locator_list_t cur_locs;
+                (void)query_locators(sock, "interactive", &cur_locs);
+                bool any_new_alive = false;
+                for (int ni = 0; ni < new_count; ni++) {
+                    if (locator_list_has_id(&cur_locs, new_ids[ni])) { any_new_alive = true; break; }
+                }
+                locator_list_free(&cur_locs);
+                if (fp.focus_trap_root == 0u && !any_new_alive) break;
+
+                (void)ctl_send(sock, "key Tab", resp, sizeof(resp));
+                focus_snap_t fc;
+                char hc[64] = "";
+                (void)query_focus(sock, &fc);
+                (void)query_frame_hash(sock, hc, sizeof(hc));
+
+                /* Audit live overlay focus state */
+                audit_snap_t aud_ov;
+                if (query_audit(sock, &aud_ov) && !aud_ov.ok) {
+                    char tstep[64], msg[256];
+                    snprintf(tstep, sizeof(tstep), "key Tab (x%d)", t + 2);
+                    snprintf(msg, sizeof(msg),
+                             "Audit failed while Tabbing inside overlay '%.36s' on '%.32s': %.32s (%.96s)",
+                             L->label, fc.label, aud_ov.first_code, aud_ov.first_detail);
+                    const char *st[] = { rstep0, click_step, tstep, "audit" };
+                    record_defect(res, sock, sdir, slug, audit_code_to_wcag_sc(aud_ov.first_code),
+                                  aud_ov.first_code[0] ? aud_ov.first_code : "LIVE_STATE_AUDIT",
+                                  ctrl_name, st, 4, msg);
+                }
+
+                if (new_count > 1 && (fc.id == 0u || (fc.id == fp.id && strcmp(hc, hp) == 0))) {
+                    char tstep[64], msg[256];
+                    snprintf(tstep, sizeof(tstep), "key Tab (x%d)", t + 2);
+                    snprintf(msg, sizeof(msg),
+                             "Overlay opened by '%.48s' stalled on repeated Tab at '%.40s' (id=%u)",
+                             L->label, fc.label, fc.id);
+                    const char *st[] = { rstep0, click_step, tstep };
+                    record_defect(res, sock, sdir, slug, "2.1.2", "OVERLAY_TAB_STALL",
+                                  ctrl_name, st, 3, msg);
+                    ov_stalled = true;
+                    break;
+                }
+
+                bool in_new = false;
+                for (int ni = 0; ni < new_count; ni++) {
+                    if (new_ids[ni] == fc.id) { in_new = true; break; }
+                }
+                if (!in_new && locator_list_has_id(&before_locs, fc.id)) {
+                    if (is_true_modal) {
+                        char tstep[64], msg[256];
+                        snprintf(tstep, sizeof(tstep), "key Tab (x%d)", t + 2);
+                        snprintf(msg, sizeof(msg),
+                                 "True modal opened by '%.48s' leaked Tab focus to background control '%.48s'",
+                                 L->label, fc.label);
+                        const char *st[] = { rstep0, click_step, tstep };
+                        record_defect(res, sock, sdir, slug, "2.4.3", "MODAL_TRAP_LEAK",
+                                      ctrl_name, st, 3, msg);
+                        break;
+                    } else {
+                        escaped_to_bg = true;
+                    }
+                }
+                fp = fc;
+                snprintf(hp, sizeof(hp), "%s", hc);
+            }
+
+            /* Check if non-modal overlay permanently trapped Tab */
+            locator_list_t post_tab_locs;
+            (void)query_locators(sock, "interactive", &post_tab_locs);
+            bool still_open_post_tab = (fp.focus_trap_root != 0u);
+            for (int ni = 0; ni < new_count && !still_open_post_tab; ni++) {
+                if (locator_list_has_id(&post_tab_locs, new_ids[ni])) still_open_post_tab = true;
+            }
+            locator_list_free(&post_tab_locs);
+
+            if (!is_true_modal && still_open_post_tab && !escaped_to_bg && !ov_stalled) {
+                char tstep[64], msg[256];
+                snprintf(tstep, sizeof(tstep), "key Tab (x%d)", max_ov_tabs + 1);
+                snprintf(msg, sizeof(msg),
+                         "Non-modal overlay opened by '%.48s' permanently traps Tab across %d presses (trap_root=%u)",
+                         L->label, max_ov_tabs + 1, fp.focus_trap_root);
+                const char *st[] = { rstep0, click_step, tstep };
+                record_defect(res, sock, sdir, slug, "2.1.2", "OVERLAY_NONMODAL_TRAP",
+                              ctrl_name, st, 3, msg);
+            }
+
+            /* 3. Shift+Tab reverse navigation inside overlay (if still open) */
+            if (still_open_post_tab && !ov_stalled) {
+                focus_snap_t sb;
+                char shb[64] = "", sha[64] = "";
+                (void)query_focus(sock, &sb);
+                (void)query_frame_hash(sock, shb, sizeof(shb));
+                (void)ctl_send(sock, "key Shift+Tab", resp, sizeof(resp));
+                focus_snap_t sa;
+                (void)query_focus(sock, &sa);
+                (void)query_frame_hash(sock, sha, sizeof(sha));
+                if (new_count > 1 && (sa.id == 0u || (sa.id == sb.id && strcmp(shb, sha) == 0))) {
+                    char msg[256];
+                    snprintf(msg, sizeof(msg),
+                             "Shift+Tab stalled inside overlay opened by '%.48s' on '%.40s'",
+                             L->label, sa.label);
+                    const char *st[] = { rstep0, click_step, "key Shift+Tab" };
+                    record_defect(res, sock, sdir, slug, "2.4.3", "OVERLAY_SHIFT_TAB_STALL",
+                                  ctrl_name, st, 3, msg);
+                }
+            }
+
+            /* 4. Escape dismissal & focus restoration */
+            if (still_open_post_tab) {
+                (void)ctl_send(sock, "key Escape", resp, sizeof(resp));
+                focus_snap_t f_esc;
+                (void)query_focus(sock, &f_esc);
+                locator_list_t esc_locs;
+                (void)query_locators(sock, "interactive", &esc_locs);
+                bool still_open_esc = (f_esc.focus_trap_root != 0u);
+                for (int ni = 0; ni < new_count && !still_open_esc; ni++) {
+                    if (locator_list_has_id(&esc_locs, new_ids[ni])) still_open_esc = true;
+                }
+                locator_list_free(&esc_locs);
+
+                if (still_open_esc) {
+                    char msg[256];
+                    snprintf(msg, sizeof(msg),
+                             "Pressing Escape failed to close overlay opened by '%.48s' (trap_root=%u)",
+                             L->label, f_esc.focus_trap_root);
+                    const char *st[] = { rstep0, click_step, "key Escape" };
+                    record_defect(res, sock, sdir, slug, "2.1.2", "OVERLAY_ESCAPE_FAIL",
+                                  ctrl_name, st, 3, msg);
+                } else if (f_esc.id == 0u) {
+                    char msg[256];
+                    snprintf(msg, sizeof(msg),
+                             "Closing overlay '%.48s' with Escape lost focus (focus_id=0) instead of restoring to a live control",
+                             L->label);
+                    const char *st[] = { rstep0, click_step, "key Escape" };
+                    record_defect(res, sock, sdir, slug, "2.4.3", "OVERLAY_FOCUS_LOST",
+                                  ctrl_name, st, 3, msg);
+                }
+            }
+        }
+
+        locator_list_free(&after_locs);
+        locator_list_free(&before_locs);
+    }
+
+    locator_list_free(&targets);
+    locator_list_free(&inter0);
+}
+
+/* ==================== Single-Route Audit / Explore Runner ==================== */
+
 static void audit_one_route(const char *bin_path, const char *size_str,
                             const char *font_str, const char *route,
-                            const char *screenshots_dir, int idx, route_result_t *res) {
+                            const char *screenshots_dir, bool explore_mode,
+                            bool reduced_motion, int idx, route_result_t *res) {
     memset(res, 0, sizeof(*res));
+    res->explore_mode = explore_mode;
     snprintf(res->route, sizeof(res->route), "%.127s", (route && route[0]) ? route : "/");
 
     char sock[256];
-    snprintf(sock, sizeof(sock), "/tmp/iui_audit_%d_%d.sock", (int)getpid(), idx);
+    snprintf(sock, sizeof(sock), "/tmp/iui_%s_%d_%d.sock",
+             explore_mode ? "explore" : "audit", (int)getpid(), idx);
     unlink(sock);
 
     pid_t pid = fork();
@@ -238,14 +1242,14 @@ static void audit_one_route(const char *bin_path, const char *size_str,
         return;
     }
     if (pid == 0) {
-        (void)prctl(PR_SET_PDEATHSIG, SIGTERM);
+        (void)prctl(PR_SET_PDEATHSIG, SIGKILL);
         FILE *devnull = fopen("/dev/null", "wb");
         if (devnull) {
             (void)dup2(fileno(devnull), STDOUT_FILENO);
             (void)dup2(fileno(devnull), STDERR_FILENO);
             fclose(devnull);
         }
-        char *argv[24];
+        char *argv[28];
         int argc = 0;
         argv[argc++] = (char *)bin_path;
         argv[argc++] = "--headless";
@@ -260,6 +1264,9 @@ static void audit_one_route(const char *bin_path, const char *size_str,
         if (route && route[0]) {
             argv[argc++] = "--route";
             argv[argc++] = (char *)route;
+        }
+        if (reduced_motion) {
+            argv[argc++] = "--reduced-motion";
         }
         argv[argc] = NULL;
         execvp(argv[0], argv);
@@ -280,27 +1287,47 @@ static void audit_one_route(const char *bin_path, const char *size_str,
 
     if (!ready) {
         snprintf(res->error, sizeof(res->error), "app did not respond on --ctl-sock");
-        kill(pid, SIGTERM);
+        kill(pid, SIGKILL);
         (void)waitpid(pid, NULL, 0);
         unlink(sock);
         return;
     }
 
-    /* 1. Runtime Audit */
-    if (ctl_send(sock, "audit", resp, sizeof(resp))) {
-        res->audit_ok    = (strstr(resp, "\"ok\":true") != NULL || strstr(resp, "\"ok\": true") != NULL);
-        res->issue_count = extract_json_int(resp, "issue_count", res->audit_ok ? 0 : 1);
-        if (!res->audit_ok) {
-            snprintf(res->audit_snippet, sizeof(res->audit_snippet), "%.500s", resp);
+    char slug[64];
+    sanitize_slug(route, slug, sizeof(slug));
+
+    /* Capture initial route & theme */
+    char init_route[256] = "";
+    bool has_routing = query_route(sock, init_route, sizeof(init_route)) && init_route[0] != '\0';
+    if (!has_routing && route && route[0]) {
+        snprintf(init_route, sizeof(init_route), "%s", route);
+    }
+    bool init_dark = true;
+    (void)query_state_dark(sock, &init_dark);
+
+    /* 1. Static Baseline Audit */
+    audit_snap_t base_aud;
+    if (query_audit(sock, &base_aud)) {
+        res->audit_ok    = base_aud.ok;
+        res->issue_count = base_aud.issue_count;
+        if (!base_aud.ok) {
+            snprintf(res->audit_snippet, sizeof(res->audit_snippet), "%s: %s",
+                     base_aud.first_code, base_aud.first_detail);
+            if (explore_mode) {
+                char rstep[128];
+                snprintf(rstep, sizeof(rstep), "route %.115s", res->route);
+                const char *st[] = { rstep, "audit" };
+                record_defect(res, sock, screenshots_dir, slug,
+                              audit_code_to_wcag_sc(base_aud.first_code),
+                              base_aud.first_code[0] ? base_aud.first_code : "BASELINE_AUDIT",
+                              "<route>", st, 2, base_aud.first_detail);
+            }
         }
     } else {
         snprintf(res->error, sizeof(res->error), "audit command failed");
     }
 
     /* 2. Dark -> Light -> Dark Roundtrip Pixel-Diff */
-    char slug[64];
-    sanitize_slug(route, slug, sizeof(slug));
-
     char p_d1[512], p_lt[512], p_d2[512];
     if (screenshots_dir && screenshots_dir[0]) {
         (void)mkdir(screenshots_dir, 0755);
@@ -357,18 +1384,234 @@ static void audit_one_route(const char *bin_path, const char *size_str,
     res->flicker_frames = flicker;
     res->flicker_ok     = hash_ok && (flicker == 0);
 
+    /* 4. (--explore) Full Stateful UI Exploration */
+    if (explore_mode && !res->error[0]) {
+        /* Test if app actually supports `route <hash>` before assuming routing */
+        bool routing_supported = false;
+        if (has_routing && init_route[0]) {
+            char rcmd[320];
+            snprintf(rcmd, sizeof(rcmd), "route \"%s\"", init_route);
+            if (ctl_send(sock, rcmd, resp, sizeof(resp)) && strstr(resp, "\"ok\":true")) {
+                routing_supported = true;
+            }
+        }
+        explore_run_phases(sock, screenshots_dir, slug, true, routing_supported, init_route, res);
+    }
+
     (void)ctl_send(sock, "quit", resp, sizeof(resp));
     for (int w = 0; w < 50; w++) {
         int st = 0;
         if (waitpid(pid, &st, WNOHANG) == pid) break;
         sleep_ms(10);
     }
-    kill(pid, SIGTERM);
+    kill(pid, SIGKILL);
     (void)waitpid(pid, NULL, 0);
     unlink(sock);
 
-    res->ok = res->audit_ok && res->roundtrip_ok && res->flicker_ok && !res->error[0];
+    res->ok = res->audit_ok && res->roundtrip_ok && res->flicker_ok &&
+              (!explore_mode || res->defect_count == 0) && !res->error[0];
 }
+
+/* ==================== Parallel Route Fan-Out ==================== */
+
+static double now_sec(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (double)ts.tv_sec + (double)ts.tv_nsec * 1e-9;
+}
+
+static bool write_all_fd(int fd, const void *src, size_t n) {
+    const uint8_t *p = (const uint8_t *)src;
+    size_t sent = 0u;
+    while (sent < n) {
+        ssize_t w = write(fd, p + sent, n - sent);
+        if (w <= 0) {
+            if (w < 0 && errno == EINTR) continue;
+            return false;
+        }
+        sent += (size_t)w;
+    }
+    return true;
+}
+
+typedef struct {
+    bool   active;
+    int    route_idx;
+    pid_t  pid;
+    int    pfd;
+    size_t bytes_read;
+    double start_sec;
+} route_worker_t;
+
+static void drain_worker_pipe(route_worker_t *w, route_result_t *dst) {
+    if (w->pfd < 0) return;
+    uint8_t *buf = (uint8_t *)dst;
+    size_t total = sizeof(route_result_t);
+    for (;;) {
+        if (w->bytes_read >= total) {
+            close(w->pfd);
+            w->pfd = -1;
+            return;
+        }
+        ssize_t r = read(w->pfd, buf + w->bytes_read, total - w->bytes_read);
+        if (r > 0) {
+            w->bytes_read += (size_t)r;
+        } else if (r == 0) {
+            close(w->pfd);
+            w->pfd = -1;
+            return;
+        } else {
+            if (errno == EINTR) continue;
+            if (errno == EAGAIN || errno == EWOULDBLOCK) return;
+            close(w->pfd);
+            w->pfd = -1;
+            return;
+        }
+    }
+}
+
+static void run_routes_parallel(const char *bin_path, const char *size_str,
+                                const char *font_str, char routes[][128], int nroutes,
+                                const char *screenshots_dir, bool explore_mode,
+                                bool reduced_motion, int max_jobs, double timeout_sec,
+                                route_result_t *results) {
+    if (nroutes <= 1 || max_jobs <= 1) {
+        for (int i = 0; i < nroutes; i++) {
+            audit_one_route(bin_path, size_str, font_str, routes[i],
+                            screenshots_dir, explore_mode, reduced_motion, i, &results[i]);
+        }
+        return;
+    }
+
+    if (max_jobs > MAX_WORKERS) max_jobs = MAX_WORKERS;
+    if (max_jobs > nroutes) max_jobs = nroutes;
+
+    route_worker_t workers[MAX_WORKERS];
+    memset(workers, 0, sizeof(workers));
+    for (int i = 0; i < max_jobs; i++) workers[i].pfd = -1;
+
+    int next_r = 0;
+    int running = 0;
+
+    while (next_r < nroutes || running > 0) {
+        while (running < max_jobs && next_r < nroutes) {
+            int slot = -1;
+            for (int i = 0; i < max_jobs; i++) {
+                if (!workers[i].active) { slot = i; break; }
+            }
+            if (slot < 0) break;
+
+            int pfd[2];
+            if (pipe(pfd) != 0) {
+                audit_one_route(bin_path, size_str, font_str, routes[next_r],
+                                screenshots_dir, explore_mode, reduced_motion, next_r, &results[next_r]);
+                next_r++;
+                continue;
+            }
+            (void)fcntl(pfd[0], F_SETFD, FD_CLOEXEC);
+            (void)fcntl(pfd[1], F_SETFD, FD_CLOEXEC);
+            (void)fcntl(pfd[0], F_SETFL, O_NONBLOCK);
+
+            pid_t pid = fork();
+            if (pid < 0) {
+                close(pfd[0]);
+                close(pfd[1]);
+                audit_one_route(bin_path, size_str, font_str, routes[next_r],
+                                screenshots_dir, explore_mode, reduced_motion, next_r, &results[next_r]);
+                next_r++;
+                continue;
+            }
+            if (pid == 0) {
+                (void)prctl(PR_SET_PDEATHSIG, SIGKILL);
+                close(pfd[0]);
+                route_result_t *r = (route_result_t *)calloc(1u, sizeof(route_result_t));
+                if (r) {
+                    audit_one_route(bin_path, size_str, font_str, routes[next_r],
+                                    screenshots_dir, explore_mode, reduced_motion, next_r, r);
+                    (void)write_all_fd(pfd[1], r, sizeof(*r));
+                    free(r);
+                }
+                close(pfd[1]);
+                _exit(0);
+            }
+            close(pfd[1]);
+            workers[slot].active     = true;
+            workers[slot].route_idx  = next_r;
+            workers[slot].pid        = pid;
+            workers[slot].pfd        = pfd[0];
+            workers[slot].bytes_read = 0u;
+            workers[slot].start_sec  = now_sec();
+            running++;
+            next_r++;
+        }
+
+        /* Non-blocking poll() drain prevents 64KB pipe deadlock for large route_result_t */
+        struct pollfd pfds[MAX_WORKERS];
+        int pmap[MAX_WORKERS];
+        int np = 0;
+        for (int i = 0; i < max_jobs; i++) {
+            if (workers[i].active && workers[i].pfd >= 0) {
+                pfds[np].fd      = workers[i].pfd;
+                pfds[np].events  = POLLIN | POLLHUP | POLLERR;
+                pfds[np].revents = 0;
+                pmap[np] = i;
+                np++;
+            }
+        }
+        if (np > 0) {
+            (void)poll(pfds, (nfds_t)np, 50);
+            for (int pi = 0; pi < np; pi++) {
+                if (pfds[pi].revents != 0) {
+                    route_worker_t *w = &workers[pmap[pi]];
+                    drain_worker_pipe(w, &results[w->route_idx]);
+                }
+            }
+        } else if (running > 0) {
+            sleep_ms(10);
+        }
+
+        /* Reap completed or timed-out workers */
+        double cur_t = now_sec();
+        for (int i = 0; i < max_jobs; i++) {
+            route_worker_t *w = &workers[i];
+            if (!w->active) continue;
+            int ri = w->route_idx;
+            if (w->pfd >= 0) drain_worker_pipe(w, &results[ri]);
+
+            int st = 0;
+            pid_t wp = waitpid(w->pid, &st, WNOHANG);
+            if (wp == w->pid) {
+                if (w->pfd >= 0) {
+                    drain_worker_pipe(w, &results[ri]);
+                    if (w->pfd >= 0) { close(w->pfd); w->pfd = -1; }
+                }
+                if (w->bytes_read != sizeof(route_result_t)) {
+                    memset(&results[ri], 0, sizeof(route_result_t));
+                    snprintf(results[ri].route, sizeof(results[ri].route), "%.127s",
+                             routes[ri][0] ? routes[ri] : "/");
+                    snprintf(results[ri].error, sizeof(results[ri].error),
+                             "worker IPC short read (%zu/%zu bytes)",
+                             w->bytes_read, sizeof(route_result_t));
+                }
+                w->active = false;
+                running--;
+            } else if (timeout_sec > 0.0 && (cur_t - w->start_sec) > timeout_sec) {
+                kill(w->pid, SIGKILL);
+                (void)waitpid(w->pid, NULL, 0);
+                if (w->pfd >= 0) { close(w->pfd); w->pfd = -1; }
+                memset(&results[ri], 0, sizeof(route_result_t));
+                snprintf(results[ri].route, sizeof(results[ri].route), "%.127s",
+                         routes[ri][0] ? routes[ri] : "/");
+                snprintf(results[ri].error, sizeof(results[ri].error),
+                         "route worker timed out after %.0fs", timeout_sec);
+                w->active = false;
+                running--;
+            }
+        }
+    }
+}
+
+/* ==================== CLI Entrypoint ==================== */
 
 static int split_routes(const char *csv, char out[][128], int max_n) {
     int n = 0;
@@ -397,6 +1640,11 @@ int main(int argc, char **argv) {
     const char *font_str        = NULL;
     const char *screenshots_dir = NULL;
     bool        json            = false;
+    bool        explore_mode    = false;
+    bool        reduced_motion  = false;
+    long        ncpu            = sysconf(_SC_NPROCESSORS_ONLN);
+    int         max_jobs        = (ncpu > 0 && ncpu <= 6) ? (int)ncpu : 6;
+    double      timeout_sec     = 45.0;
 
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--bin") == 0 && i + 1 < argc) {
@@ -407,13 +1655,27 @@ int main(int argc, char **argv) {
             size_str = argv[++i];
         } else if (strcmp(argv[i], "--font-size") == 0 && i + 1 < argc) {
             font_str = argv[++i];
-        } else if (strcmp(argv[i], "--screenshots-dir") == 0 && i + 1 < argc) {
+        } else if ((strcmp(argv[i], "--screenshots-dir") == 0 ||
+                    strcmp(argv[i], "--explore-screenshots") == 0) && i + 1 < argc) {
             screenshots_dir = argv[++i];
+        } else if (strcmp(argv[i], "--explore") == 0) {
+            explore_mode = true;
+        } else if (strcmp(argv[i], "--reduced-motion") == 0) {
+            reduced_motion = true;
+        } else if (strcmp(argv[i], "--jobs") == 0 && i + 1 < argc) {
+            max_jobs = atoi(argv[++i]);
+            if (max_jobs < 1) max_jobs = 1;
+            if (max_jobs > MAX_WORKERS) max_jobs = MAX_WORKERS;
+        } else if (strcmp(argv[i], "--timeout") == 0 && i + 1 < argc) {
+            timeout_sec = atof(argv[++i]);
+            if (timeout_sec < 5.0) timeout_sec = 5.0;
         } else if (strcmp(argv[i], "--json") == 0) {
             json = true;
         } else if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0) {
-            printf("Usage: ignite-ui-audit --bin ./bin/<app> [--routes /,/manifesto,...] "
-                   "[--size 1280x760] [--font-size N] [--json] [--screenshots-dir <dir>]\n");
+            printf("Usage: ignite-ui-audit --bin ./bin/<app> [--routes /,#/manifesto,...]\n"
+                   "                       [--size 1280x760] [--font-size N] [--reduced-motion]\n"
+                   "                       [--explore] [--jobs N] [--json]\n"
+                   "                       [--screenshots-dir <dir>] [--explore-screenshots <dir>]\n");
             return 0;
         }
     }
@@ -433,17 +1695,27 @@ int main(int argc, char **argv) {
         nroutes = 1;
     }
 
-    route_result_t results[MAX_ROUTES];
-    bool   all_ok        = true;
-    int    total_issues  = 0;
-    int    total_flicker = 0;
-    double max_rt_pct    = 0.0;
+    route_result_t *results = (route_result_t *)calloc((size_t)nroutes, sizeof(route_result_t));
+    if (!results) return 2;
+
+    run_routes_parallel(bin_path, size_str, font_str, routes, nroutes,
+                        screenshots_dir, explore_mode, reduced_motion, max_jobs, timeout_sec, results);
+
+    bool   all_ok         = true;
+    int    total_issues   = 0;
+    int    total_flicker  = 0;
+    int    total_defects  = 0;
+    int    total_controls = 0;
+    int    total_overlays = 0;
+    double max_rt_pct     = 0.0;
 
     for (int i = 0; i < nroutes; i++) {
-        audit_one_route(bin_path, size_str, font_str, routes[i], screenshots_dir, i, &results[i]);
         if (!results[i].ok) all_ok = false;
-        total_issues  += results[i].issue_count;
-        total_flicker += results[i].flicker_frames;
+        total_issues   += results[i].issue_count;
+        total_flicker  += results[i].flicker_frames;
+        total_defects  += results[i].defect_count;
+        total_controls += results[i].controls_tested;
+        total_overlays += results[i].overlays_tested;
         if (results[i].roundtrip_pct > max_rt_pct) max_rt_pct = results[i].roundtrip_pct;
     }
 
@@ -451,8 +1723,15 @@ int main(int argc, char **argv) {
         printf("{\"ok\":%s,\"bin\":", all_ok ? "true" : "false");
         json_str(bin_path);
         printf(",\"size\":"); json_str(size_str);
-        printf(",\"routes_checked\":%d,\"total_issues\":%d,\"max_roundtrip_pct\":%.4f,\"flicker_frames\":%d,\"routes\":[",
+        printf(",\"explore\":%s,\"routes_checked\":%d,\"total_issues\":%d,"
+               "\"max_roundtrip_pct\":%.4f,\"flicker_frames\":%d",
+               explore_mode ? "true" : "false",
                nroutes, total_issues, max_rt_pct, total_flicker);
+        if (explore_mode) {
+            printf(",\"controls_tested\":%d,\"overlays_tested\":%d,\"defect_count\":%d",
+                   total_controls, total_overlays, total_defects);
+        }
+        printf(",\"routes\":[");
         for (int i = 0; i < nroutes; i++) {
             if (i > 0) putchar(',');
             printf("{\"route\":"); json_str(results[i].route);
@@ -466,26 +1745,80 @@ int main(int argc, char **argv) {
                    results[i].dark_light_pct,
                    results[i].flicker_ok ? "true" : "false",
                    results[i].flicker_frames);
+            if (explore_mode) {
+                printf(",\"tab_visited\":%d,\"controls_tested\":%d,\"overlays_tested\":%d,\"defect_count\":%d",
+                       results[i].tab_visited, results[i].controls_tested,
+                       results[i].overlays_tested, results[i].defect_count);
+            }
             if (results[i].error[0]) {
                 printf(",\"error\":"); json_str(results[i].error);
             }
             putchar('}');
         }
-        printf("]}\n");
+        printf("]");
+        if (explore_mode) {
+            printf(",\"defects\":[");
+            bool first_d = true;
+            for (int i = 0; i < nroutes; i++) {
+                for (int j = 0; j < results[i].defect_count; j++) {
+                    const explore_defect_t *d = &results[i].defects[j];
+                    if (!first_d) putchar(',');
+                    first_d = false;
+                    printf("{\"route\":"); json_str(d->route);
+                    printf(",\"wcag_sc\":"); json_str(d->wcag_sc);
+                    printf(",\"rule\":"); json_str(d->rule);
+                    printf(",\"control\":"); json_str(d->control);
+                    printf(",\"repro_steps\":[");
+                    for (int s = 0; s < d->repro_count; s++) {
+                        if (s > 0) putchar(',');
+                        json_str(d->repro_steps[s]);
+                    }
+                    printf("],\"message\":"); json_str(d->message);
+                    printf(",\"screenshot\":"); json_str(d->screenshot);
+                    putchar('}');
+                }
+            }
+            printf("]");
+        }
+        printf("}\n");
     } else {
         for (int i = 0; i < nroutes; i++) {
-            printf("  [%s] route=%-18s issues=%d roundtrip=%.4f%% (D<->L=%.1f%%) flicker=%d%s%s\n",
-                   results[i].ok ? "PASS" : "FAIL",
-                   results[i].route, results[i].issue_count,
-                   results[i].roundtrip_pct, results[i].dark_light_pct,
-                   results[i].flicker_frames,
-                   results[i].error[0] ? " err=" : "",
-                   results[i].error);
+            if (explore_mode) {
+                printf("  [%s] route=%-24s issues=%d roundtrip=%.4f%% flicker=%d tab=%d ctrls=%d ovl=%d defects=%d%s%s\n",
+                       results[i].ok ? "PASS" : "FAIL",
+                       results[i].route, results[i].issue_count,
+                       results[i].roundtrip_pct, results[i].flicker_frames,
+                       results[i].tab_visited, results[i].controls_tested,
+                       results[i].overlays_tested, results[i].defect_count,
+                       results[i].error[0] ? " err=" : "",
+                       results[i].error);
+                for (int j = 0; j < results[i].defect_count; j++) {
+                    const explore_defect_t *d = &results[i].defects[j];
+                    printf("      * [WCAG %s | %s] %s: %s%s%s\n",
+                           d->wcag_sc, d->rule, d->control, d->message,
+                           d->screenshot[0] ? " -> " : "", d->screenshot);
+                }
+            } else {
+                printf("  [%s] route=%-18s issues=%d roundtrip=%.4f%% (D<->L=%.1f%%) flicker=%d%s%s\n",
+                       results[i].ok ? "PASS" : "FAIL",
+                       results[i].route, results[i].issue_count,
+                       results[i].roundtrip_pct, results[i].dark_light_pct,
+                       results[i].flicker_frames,
+                       results[i].error[0] ? " err=" : "",
+                       results[i].error);
+            }
         }
-        printf("ignite-ui-audit: %s (%d route%s, issues=%d, max_roundtrip=%.4f%%, flicker=%d)\n",
-               all_ok ? "PASS" : "FAIL", nroutes, nroutes == 1 ? "" : "s",
-               total_issues, max_rt_pct, total_flicker);
+        if (explore_mode) {
+            printf("ignite-ui-audit --explore: %s (%d route%s, controls=%d, overlays=%d, defects=%d, max_roundtrip=%.4f%%, flicker=%d)\n",
+                   all_ok ? "PASS" : "FAIL", nroutes, nroutes == 1 ? "" : "s",
+                   total_controls, total_overlays, total_defects, max_rt_pct, total_flicker);
+        } else {
+            printf("ignite-ui-audit: %s (%d route%s, issues=%d, max_roundtrip=%.4f%%, flicker=%d)\n",
+                   all_ok ? "PASS" : "FAIL", nroutes, nroutes == 1 ? "" : "s",
+                   total_issues, max_rt_pct, total_flicker);
+        }
     }
 
+    free(results);
     return all_ok ? 0 : 1;
 }

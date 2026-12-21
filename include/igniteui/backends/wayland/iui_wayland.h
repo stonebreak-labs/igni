@@ -179,7 +179,9 @@ typedef struct {
     float       height;
     float       dpi;
     float       font_size;      /* 0 = keep desktop discovery */
+    float       zoom;           /* 0 = default 1.0f */
     int         dark_override;  /* -1 = default dark, 0 = light, 1 = dark */
+    bool        reduced_motion;
     bool        headless;
     bool        show_help;
     bool        audit_json;
