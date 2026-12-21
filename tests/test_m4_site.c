@@ -676,8 +676,8 @@ static void test_m4_live_journey(void) {
     CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "navigate to Ignite C11 Studio"); proc_res_free(&r);
     r = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
     CHECK(r.rc == 0 && r.out && strstr(r.out, "Live Signal Counter") && strstr(r.out, "Clicks: 3") &&
-          strstr(r.out, "PASS - 0 issues"),
-          "Studio: default Counter & Signals template auto-compiles & mounts with PASS - 0 issues");
+          strstr(r.out, "PASS \xC2\xB7 0 issues"),
+          "Studio: default Counter & Signals template auto-compiles & mounts with PASS · 0 issues");
     proc_res_free(&r);
 
     r = ctl_va(sock, "click-label", "Add +1", NULL, NULL, NULL);
@@ -692,7 +692,7 @@ static void test_m4_live_journey(void) {
     r = ctl_va(sock, "click-label", "Settings Card", NULL, NULL, NULL);
     CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Studio: select Settings Card template"); proc_res_free(&r);
     r = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
-    CHECK(r.rc == 0 && r.out && strstr(r.out, "Display & Renderer Settings") && strstr(r.out, "PASS - 0 issues"),
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "Display & Renderer Settings") && strstr(r.out, "PASS \xC2\xB7 0 issues"),
           "Studio: Settings Card template compiles & passes live WCAG audit");
     proc_res_free(&r);
 
@@ -715,7 +715,7 @@ static void test_m4_live_journey(void) {
     r = ctl_va(sock, "click-label", "Run live WCAG audit on preview", NULL, NULL, NULL);
     CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Studio: run live WCAG audit on buggy preview"); proc_res_free(&r);
     r = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
-    CHECK(r.rc == 0 && r.out && strstr(r.out, "FAIL -") &&
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "FAIL \xC2\xB7") &&
           strstr(r.out, "CONTRAST_LOW") && strstr(r.out, "HIT_TARGET_SMALL"),
           "Studio: live WCAG auditor catches CONTRAST_LOW & HIT_TARGET_SMALL in Intentional WCAG Bug");
     proc_res_free(&r);
@@ -734,8 +734,8 @@ static void test_m4_live_journey(void) {
     r = ctl_va(sock, "click-label", "Starter Template", NULL, NULL, NULL); proc_res_free(&r);
     r = ctl_va(sock, "click-label", "Counter & Signals", NULL, NULL, NULL); proc_res_free(&r);
     r = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
-    CHECK(r.rc == 0 && r.out && strstr(r.out, "PASS - 0 issues") && strstr(r.out, "0 err - 0 lint"),
-          "Studio: switching back to Counter & Signals restores clean build and PASS - 0 issues");
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "PASS \xC2\xB7 0 issues") && strstr(r.out, "0 err \xC2\xB7 0 lint"),
+          "Studio: switching back to Counter & Signals restores clean build and PASS · 0 issues");
     proc_res_free(&r);
     /* G. Command Palette (Ctrl+K) route jump back to Home + post-Studio hover/click/scroll regression */
     r = ctl_va(sock, "key", "Ctrl+K", NULL, NULL, NULL);

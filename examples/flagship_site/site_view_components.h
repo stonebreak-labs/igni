@@ -30,7 +30,7 @@ static void cw_btn_compute_status(iui_ctx_t *ctx, iui_str_buf_t *out, void *ud) 
     bool dis = iui_sig_get_bool(ctx, app->cw_btn_disabled);
     bool ico = iui_sig_get_bool(ctx, app->cw_btn_icon);
     int32_t c = iui_sig_get_i32(ctx, app->cw_btn_clicks);
-    iui_str_fmt(out, "Variant: %s  -  Icon: %s  -  Disabled: %s  -  Activations: %d",
+    iui_str_fmt(out, "Variant: %s  \xC2\xB7  Icon: %s  \xC2\xB7  Disabled: %s  \xC2\xB7  Activations: %d",
                 k_cw_btn_variants[vi], ico ? "ON" : "OFF", dis ? "YES" : "NO", (int)c);
 }
 
@@ -65,6 +65,14 @@ static void cw_slot_free(void *ud) {
     if (!rt) return;
     iui_alloc_t a = iui_alloc_default();
     iui_mem_free(&a, rt);
+}
+
+static void cw_recessed_bg_sync(iui_ctx_t *ctx, void *ud) {
+    iui_node_t *host = (iui_node_t *)ud;
+    (void)iui_sig_get_i32(ctx, iui_theme_signal(ctx));
+    if (!host || !iui_node_is_alive(ctx, *host)) return;
+    const iui_theme_t *th = iui_ctx_theme(ctx);
+    if (th) iui_node_set_bg_color(ctx, *host, iui_rgba_a(th->bg_dark, 1.0f));
 }
 
 static void cw_btn_preview_sync(iui_ctx_t *ctx, void *ud) {
@@ -389,6 +397,7 @@ static void cw_on_select_page(iui_ev_t *ev, void *ud) {
     cw_nav_ud_t *d = (cw_nav_ud_t *)ud;
     site_navigate_comp(d->app, (int32_t)d->page_idx);
 }
+static void cw_on_select_page_key(iui_ev_t *ev, void *ud);
 static void cw_on_prev(iui_ev_t *ev, void *ud) {
     (void)ev;
     site_app_t *app = (site_app_t *)ud;
@@ -469,36 +478,32 @@ static void cw_overview_catalog_sync(iui_ctx_t *ctx, void *ud) {
                     g_cw_nav_uds[it->page_idx].app = app;
                     g_cw_nav_uds[it->page_idx].page_idx = it->page_idx;
 
-                    IUI_BOX(&(iui_box_t){
-                        .layout = { .dir = IUI_DIR_COL, .pad = iui_pad_rem(0.90f), .gap = iui_rem(0.45f), .w = iui_pct(100.0f) },
+                    char open_a11y[64];
+                    snprintf(open_a11y, sizeof(open_a11y), "Open %s playground", it->name);
+                    iui_node_t ccard = iui_build_box(ctx, &(iui_box_t){
+                        .layout = { .dir = IUI_DIR_COL, .align_y = IUI_SPACE_BETWEEN,
+                                    .pad = iui_pad_rem(0.95f), .gap = iui_rem(0.50f),
+                                    .w = iui_pct(100.0f), .cursor = IUI_CURSOR_POINTER },
                         .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_NONE,
                                     .border_w = 0.0f, .radius_rem = 0.60f, .elev = IUI_ELEV_1,
                                     .inner_rim = 0.145f },
-                    }) {
-                        IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.40f), .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER, .w = iui_pct(100.0f) }) {
-                            IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.40f), .align_y = IUI_CENTER }) {
-                                IUI_ICON(it->icon, &(iui_icon_spec_t){ .size_rem = 1.0f, .fg_tok = IUI_TOK_ACCENT_FG });
-                                IUI_TEXT(it->name, &(iui_text_t){ .role = IUI_TYPE_H3, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true });
+                        .role   = IUI_A11Y_ROLE_BUTTON, .a11y_label = open_a11y,
+                    });
+                    iui_a11y_set_states(ctx, ccard, IUI_A11Y_STATE_FOCUSABLE, true);
+                    iui_node_on(ctx, ccard, IUI_EV_CLICK,    false, cw_on_select_page,     &g_cw_nav_uds[it->page_idx]);
+                    iui_node_on(ctx, ccard, IUI_EV_KEY_DOWN, false, cw_on_select_page_key, &g_cw_nav_uds[it->page_idx]);
+                    IUI_INTO(ccard) {
+                        IUI_COL(&(iui_col_t){ .gap = iui_rem(0.40f), .w = iui_pct(100.0f) }) {
+                            IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.40f), .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER, .w = iui_pct(100.0f) }) {
+                                IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.40f), .align_y = IUI_CENTER }) {
+                                    IUI_ICON(it->icon, &(iui_icon_spec_t){ .size_rem = 1.0f, .fg_tok = IUI_TOK_ACCENT_FG });
+                                    IUI_TEXT(it->name, &(iui_text_t){ .role = IUI_TYPE_H3, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true, .non_selectable = true });
+                                }
+                                IUI_ICON(IUI_ICON_EXTERNAL_LINK, &(iui_icon_spec_t){ .size_rem = 0.80f, .fg_tok = IUI_TOK_FG_TERTIARY });
                             }
-                            IUI_ICON(IUI_ICON_EXTERNAL_LINK, &(iui_icon_spec_t){ .size_rem = 0.80f, .fg_tok = IUI_TOK_FG_TERTIARY });
+                            IUI_TEXT(it->summary, &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true, .non_selectable = true });
                         }
-                        IUI_TEXT(it->summary, &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true });
-                        IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.45f), .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER, .wrap = true, .w = iui_pct(100.0f) }) {
-                            IUI_TEXT(it->category, &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY });
-                            char open_a11y[64];
-                            snprintf(open_a11y, sizeof(open_a11y), "Open %s playground", it->name);
-                            iui_node_t ibtn = IUI_BUTTON(&(iui_btn_t){
-                                .label = "Inspect", .a11y_label = open_a11y,
-                                .icon = IUI_ICON_ARROW_RIGHT, .variant = IUI_BTN_GHOST,
-                                .on_click = cw_on_select_page, .ud = &g_cw_nav_uds[it->page_idx],
-                            });
-                            {
-                                iui_layout_in_t ili = *iui_node_get_layout(ctx, ibtn);
-                                ili.pad   = iui_pad_xy_rem(0.50f, 0.22f);
-                                ili.min_h = iui_rem(2.05f);
-                                iui_node_set_layout(ctx, ibtn, &ili);
-                            }
-                        }
+                        IUI_TEXT(it->category, &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY, .non_selectable = true });
                     }
                 }
             }
@@ -664,6 +669,11 @@ static void cw_mount_playground(iui_ctx_t *ctx, site_app_t *app, uint32_t idx, b
                                 .border_w = 0.0f, .radius_rem = 0.50f },
                 }) {
                     iui_node_t prev_host = iui_builder_parent(ctx);
+                    iui_node_t *bg_ud = (iui_node_t *)iui_scope_alloc(ctx, sizeof(iui_node_t));
+                    if (bg_ud) {
+                        *bg_ud = prev_host;
+                        iui_effect_create(ctx, cw_recessed_bg_sync, bg_ud);
+                    }
                     iui_alloc_t a = iui_alloc_default();
                     cw_slot_rt_t *rt = (cw_slot_rt_t *)iui_mem_calloc(&a, 1u, sizeof(cw_slot_rt_t));
                     if (rt) {
@@ -705,7 +715,7 @@ static void cw_mount_playground(iui_ctx_t *ctx, site_app_t *app, uint32_t idx, b
                             iui_tooltip_attach(app->tooltips, ib4, "Outline Icon Button");
                         }
                     }
-                    IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.40f), .wrap = true }) {
+                    IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.22f), .wrap = true }) {
                         IUI_BADGE(&(iui_badge_t){ .text = "DEFAULT", .tone = IUI_TONE_DEFAULT });
                         IUI_BADGE(&(iui_badge_t){ .text = "ACCENT",  .tone = IUI_TONE_ACCENT });
                         IUI_BADGE(&(iui_badge_t){ .text = "SUCCESS", .tone = IUI_TONE_SUCCESS });
@@ -1670,9 +1680,13 @@ static void cw_mount_sidebar(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                         .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY, .monospace = true,
                     });
                     iui_node_t cbtn = IUI_ICON_BUTTON(&(iui_icon_btn_t){
-                        .icon = IUI_ICON_MENU, .a11y_label = "Collapse component wiki sidebar",
+                        .icon = IUI_ICON_CHEVRON_LEFT, .a11y_label = "Collapse component wiki sidebar",
                         .variant = IUI_BTN_GHOST, .on_click = cw_on_toggle_sidebar, .ud = app,
                     });
+                    iui_node_t cic = iui_node_first_child(ctx, cbtn);
+                    if (iui_node_is_alive(ctx, cic)) {
+                        iui_node_set_icon(ctx, cic, IUI_ICON_CHEVRON_LEFT, 0.85f, IUI_TOK_FG_TERTIARY, iui_rgba(0, 0, 0, 0));
+                    }
                     iui_layout_in_t cli = *iui_node_get_layout(ctx, cbtn);
                     cli.pad   = iui_pad_rem(0.24f);
                     cli.min_w = iui_rem(2.05f);

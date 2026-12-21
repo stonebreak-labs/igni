@@ -148,9 +148,9 @@ void main() {
 
     vec3 col_lin;
     if (is_light < 0.5) {
-        /* Dark Mode: deep OLED Obsidian anchored at #090B0F with soft localized hero aurora */
-        float cyan_e  = g_cyan_hi * 0.036 + g_cyan_lo * 0.008 + (cy_ribbon * 0.020 + cy_ribbon2 * 0.009);
-        float amber_e = g_amber_hi * 0.022 + g_amber_lo * 0.007 + am_ribbon * 0.015;
+        /* Dark Mode: deep OLED Obsidian anchored at #090B0F with luminous localized hero aurora */
+        float cyan_e  = g_cyan_hi * 0.054 + g_cyan_lo * 0.008 + (cy_ribbon * 0.025 + cy_ribbon2 * 0.009);
+        float amber_e = g_amber_hi * 0.034 + g_amber_lo * 0.007 + am_ribbon * 0.020;
         col_lin = bg_lin + c_pri * (cyan_e * inten) + c_acc * (amber_e * inten);
         vec2 vc = uv - vec2(0.5);
         col_lin *= clamp(1.0 - dot(vc, vc) * 0.28, 0.80, 1.0);

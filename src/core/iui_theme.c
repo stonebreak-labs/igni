@@ -83,7 +83,7 @@ void iui_theme_init_preset(iui_theme_t *t, iui_theme_preset_t preset) {
             t->is_dark     = true;
             t->popup_alpha = 0.94f;
             t->bg          = iui_rgba_hex("#090b0f", 1.0f);
-            t->bg_dark     = iui_rgba_hex("#0c0f14", 1.0f);
+            t->bg_dark     = iui_rgba_hex("#0d1117", 1.0f);
             t->bg_card     = iui_rgba_hex("#13171f", 1.0f);
             t->bg_elevated = iui_rgba_hex("#1f242e", 1.0f);
             t->fg          = iui_rgba_hex("#e1e2e9", 1.0f);
@@ -182,7 +182,7 @@ void iui_tokens_build(iui_tokens_t *tok, const iui_theme_t *th,
     tok->font_scale = rem / 14.0f;
 
     /* 7-step typographic scale */
-    tok->fs_display = roundf(rem * 2.65f);
+    tok->fs_display = roundf(rem * 2.78f);
     tok->fs_h1      = roundf(rem * 1.85f);
     tok->fs_h2      = roundf(rem * 1.375f);
     tok->fs_h3      = roundf(rem * 1.125f);
@@ -219,8 +219,8 @@ void iui_tokens_build(iui_tokens_t *tok, const iui_theme_t *th,
     tok->fg_secondary = iui_rgba_a(th->fg_bright, th->is_dark ? 0.82f : 0.84f);
     tok->fg_tertiary  = iui_rgba_a(th->fg_bright, th->is_dark ? 0.68f : 0.66f);
 
-    /* Whisper-quiet hairlines & disciplined neutral slate control boundaries (WCAG 1.4.11 >= 3.0:1) */
-    tok->border_subtle = iui_rgba_a(th->fg_bright, th->is_dark ? 0.055f : 0.065f);
+    /* Whisper-quiet hairlines calibrated for RGBA16F linear-light compositing (~7% sRGB Dark / ~7% Light) */
+    tok->border_subtle = iui_rgba_a(th->fg_bright, th->is_dark ? 0.022f : 0.072f);
     tok->accent        = accent;
     tok->accent_fg     = iui_wcag_adapt_fg(accent, ref_bg, th, th->is_dark ? 6.0f : 5.0f);
     tok->accent_on     = iui_wcag_on_color(accent);

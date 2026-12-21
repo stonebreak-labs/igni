@@ -920,9 +920,13 @@ static void docs_mount_sidebar(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                         .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY, .monospace = true,
                     });
                     iui_node_t cbtn = IUI_ICON_BUTTON(&(iui_icon_btn_t){
-                        .icon = IUI_ICON_MENU, .a11y_label = "Collapse documentation sidebar",
+                        .icon = IUI_ICON_CHEVRON_LEFT, .a11y_label = "Collapse documentation sidebar",
                         .variant = IUI_BTN_GHOST, .on_click = docs_on_toggle_sidebar, .ud = app,
                     });
+                    iui_node_t cic = iui_node_first_child(ctx, cbtn);
+                    if (iui_node_is_alive(ctx, cic)) {
+                        iui_node_set_icon(ctx, cic, IUI_ICON_CHEVRON_LEFT, 0.85f, IUI_TOK_FG_TERTIARY, iui_rgba(0, 0, 0, 0));
+                    }
                     iui_layout_in_t cli = *iui_node_get_layout(ctx, cbtn);
                     cli.pad   = iui_pad_rem(0.24f);
                     cli.min_w = iui_rem(2.05f);

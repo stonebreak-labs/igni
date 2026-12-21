@@ -2115,6 +2115,7 @@ typedef struct {
     bool               has_synced;
     int32_t            last_doc_ver;
     float              last_fs_code;
+    float              last_view_w;
     float              last_view_h;
     uint32_t           last_first_line;
     uint32_t           last_vis_count;
@@ -2277,9 +2278,13 @@ static void iui_ed_sync(iui_ctx_t *ctx, iui_ed_rt_t *rt, bool scroll_to_caret) {
         iui_str_buf_free(&scan);
     }
     float sb_pad = fmaxf(16.0f, tok->gutter_sb + 4.0f);
-    float tot_w = gut_w + max_line_w + 20.0f + sb_pad;
+    float raw_view_w = ctx->nodes.layout_out[sidx].rect.w;
+    float content_w_needed = gut_w + max_line_w + 16.0f;
+    bool needs_hscroll = (max_line_w > 1.0f) &&
+                         (raw_view_w > 1.0f ? (content_w_needed > raw_view_w - sb_pad) : true);
+    float tot_w = content_w_needed + sb_pad;
     float tot_h = pad_y * 2.0f + (float)total_lines * line_h + sb_pad;
-    iui_len_t want_w = (max_line_w > 1.0f) ? iui_px(tot_w) : iui_pct(100.0f);
+    iui_len_t want_w = needs_hscroll ? iui_px(tot_w) : iui_pct(100.0f);
     const iui_layout_ext_t *splx_ro = iui_node_layout_ext_ro(ctx, spidx);
     if (ctx->nodes.layout_hot[spidx].height_u != (uint8_t)IUI_LEN_PX ||
         fabsf(ctx->nodes.layout_hot[spidx].height_val - tot_h) > 0.5f ||
@@ -2529,6 +2534,7 @@ static void iui_ed_sync(iui_ctx_t *ctx, iui_ed_rt_t *rt, bool scroll_to_caret) {
     rt->has_synced      = true;
     rt->last_doc_ver    = iui_sig_get_i32(ctx, iui_doc_version_sig(ctx, rt->doc));
     rt->last_fs_code    = fpx;
+    rt->last_view_w     = raw_view_w;
     rt->last_view_h     = raw_view_h;
     rt->last_first_line = first_line;
     rt->last_vis_count  = vis_count;
@@ -2661,7 +2667,8 @@ static void iui_ed_on_layout(iui_ctx_t *ctx, iui_node_t node, iui_rect_t rect, v
     iui_ed_rt_t *rt = (iui_ed_rt_t *)ud;
     if (!ctx || !rt || rect.h <= 0.0f) return;
     float line_h = ed_line_height(iui_ctx_tokens(ctx));
-    if (fabsf(rect.h - rt->last_view_h) > line_h * 0.5f) {
+    if (fabsf(rect.h - rt->last_view_h) > line_h * 0.5f ||
+        fabsf(rect.w - rt->last_view_w) > 8.0f) {
         iui_ed_sync(ctx, rt, false);
     }
 }

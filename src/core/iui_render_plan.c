@@ -434,11 +434,20 @@ static void iui_compile_node(iui_ctx_t *ctx, uint32_t idx, iui_render_plan_t *pl
     iui_rgba_t bd_col = (st->border_tok != (uint8_t)IUI_TOK_NONE)
                       ? iui_tok_color(&ctx->tokens, (iui_color_tok_t)st->border_tok)
                       : ((st->border_w > 0.0f) ? iui_node_border_color_raw(ctx, idx) : ctx->tokens.border_subtle);
-    /* Tactile outline buttons using BORDER_SUBTLE get Stitch's refined translucent hairline (~14-15%)
-     * while passive card/table dividers stay whisper-thin (5.5-6.5%). */
-    if (has_bd && tactile_node && st->border_tok == (uint8_t)IUI_TOK_BORDER_SUBTLE) {
-        bd_col = iui_rgba_a(ctx->tokens.fg_primary, ctx->tokens.is_dark ? 0.145f : 0.155f);
+    /* Tactile outline buttons (IUI_BTN_OUTLINE) using BORDER_SUBTLE get a refined translucent hairline
+     * (~13% sRGB Dark / ~14.5% Light), while recessed inputs/selects & dividers stay whisper-thin (~6.5%). */
+    const iui_node_a11y_t *a11y_ro = iui_node_a11y_ro(ctx, idx);
+    bool is_outline_btn = has_bd && tactile_node && a11y_ro &&
+                          (a11y_ro->role == (uint8_t)IUI_A11Y_ROLE_BUTTON) &&
+                          (st->border_tok == (uint8_t)IUI_TOK_BORDER_SUBTLE);
+    if (is_outline_btn) {
+        /* Linear-light calibrated translucent hairline (~13% sRGB Dark / ~14.5% Light) */
+        bd_col = iui_rgba_a(ctx->tokens.fg_primary, ctx->tokens.is_dark ? 0.048f : 0.145f);
     }
+    bool is_recessed_ctrl = has_bg && a11y_ro &&
+                            (a11y_ro->role == (uint8_t)IUI_A11Y_ROLE_TEXTBOX ||
+                             a11y_ro->role == (uint8_t)IUI_A11Y_ROLE_COMBOBOX) &&
+                            (st->bg_tok == (uint8_t)IUI_TOK_SURFACE_BASE);
 
     if (self_vis && (has_bg || (has_bd && !split_bd)) && eff_rect.w > 0.01f && eff_rect.h > 0.01f) {
         iui_render_cmd_t *rc = iui_plan_push_cmd(plan, IUI_CMD_RECT, h);
@@ -463,7 +472,9 @@ static void iui_compile_node(iui_ctx_t *ctx, uint32_t idx, iui_render_plan_t *pl
             rc->rect            = eff_rect;
             rc->radius          = eff_rad;
             rc->bg_kind         = has_bg ? eff_bg_kind : IUI_BG_NONE;
-            rc->color           = eff_bg_col;
+            rc->color           = (has_bg && is_recessed_ctrl)
+                                ? iui_rgba_a(ctx->theme.bg_dark, 1.0f)
+                                : eff_bg_col;
             rc->border_w        = split_bd ? 0.0f : eff_bw;
             rc->border_color    = split_bd ? iui_rgba(0.0f, 0.0f, 0.0f, 0.0f) : bd_col;
             if (has_bg && st->inner_rim_q > 0u) {
@@ -527,7 +538,7 @@ static void iui_compile_node(iui_ctx_t *ctx, uint32_t idx, iui_render_plan_t *pl
                                    : ctx->tokens.surface_hover);
                     if (st->border_w > 0.0f && st->border_tok == (uint8_t)IUI_TOK_BORDER_SUBTLE) {
                         iui_rgba_t hbc = iui_rgba_a(ctx->tokens.fg_primary,
-                                                    ctx->tokens.is_dark ? 0.16f : 0.15f);
+                                                    ctx->tokens.is_dark ? 0.085f : 0.16f);
                         if (split_bd) {
                             bd_col = hbc;
                         } else {

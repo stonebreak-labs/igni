@@ -75,9 +75,9 @@ static void studio_run_preview_audit(iui_ctx_t *ctx, site_app_t *app, bool push_
 
     char badge[48], summary[160];
     if (preview_issues == 0u) {
-        snprintf(badge, sizeof(badge), "PASS - 0 issues");
+        snprintf(badge, sizeof(badge), "PASS \xC2\xB7 0 issues");
     } else {
-        snprintf(badge, sizeof(badge), "FAIL - %u %s", preview_issues, preview_issues == 1u ? "issue" : "issues");
+        snprintf(badge, sizeof(badge), "FAIL \xC2\xB7 %u %s", preview_issues, preview_issues == 1u ? "issue" : "issues");
     }
     snprintf(summary, sizeof(summary), "Nodes mounted: %u  |  Layout passes since mount: %llu",
              preview_nodes, (unsigned long long)lp_delta);
@@ -112,11 +112,11 @@ static void studio_on_compile_result(iui_ctx_t *ctx, site_app_t *app, bool ok,
     double kb = (double)bin_bytes / 1024.0;
 
     if (ok) {
-        snprintf(cbadge, sizeof(cbadge), "%.0f ms - %.1f KB", compile_ms, kb);
+        snprintf(cbadge, sizeof(cbadge), "%.0f ms \xC2\xB7 %.1f KB", compile_ms, kb);
         if (lint_warnings > 0u) {
-            snprintf(dbadge, sizeof(dbadge), "0 err - %u lint", lint_warnings);
+            snprintf(dbadge, sizeof(dbadge), "0 err \xC2\xB7 %u lint", lint_warnings);
         } else {
-            snprintf(dbadge, sizeof(dbadge), "0 err - 0 lint");
+            snprintf(dbadge, sizeof(dbadge), "0 err \xC2\xB7 0 lint");
         }
         IUI_BATCH(ctx) {
             iui_sig_set_str(ctx, app->studio_compile_badge, cbadge);
@@ -126,7 +126,7 @@ static void studio_on_compile_result(iui_ctx_t *ctx, site_app_t *app, bool ok,
                             (int32_t)(lint_warnings > 0u ? IUI_TONE_WARNING : IUI_TONE_SUCCESS));
             iui_sig_set_str(ctx, app->studio_diag_text,
                             (diag && diag[0]) ? diag
-                            : "Clean build - 0 compiler errors, 0 lint warnings.");
+                            : "Clean build \xC2\xB7 0 compiler errors, 0 lint warnings.");
         }
         /* Solve layout once for the freshly mounted preview, then record baseline for 0-layout proof! */
         (void)iui_layout_solve(ctx, app->win);
@@ -345,6 +345,7 @@ static void studio_mount_editor_pane(iui_ctx_t *ctx, site_app_t *app, bool compa
                         .style  = { .bg_tok = IUI_TOK_WARNING_FG, .radius_rem = 0.25f },
                     }) {}
                     IUI_TEXT("studio.c (ISO C11)", &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_PRIMARY, .monospace = true, .wrap = true });
+                    IUI_BADGE(&(iui_badge_t){ .label_sig = app->studio_compile_badge, .tone_sig = app->studio_compile_tone });
                 }
                 IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.25f), .wrap = true }) {
                     iui_node_t rbtn = IUI_BUTTON(&(iui_btn_t){
@@ -457,9 +458,9 @@ static void studio_mount_preview_pane(iui_ctx_t *ctx, site_app_t *app, bool comp
                     IUI_TEXT("Live Preview", &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_PRIMARY, .monospace = true, .wrap = true });
                 }
 #ifdef __wasm__
-                IUI_BADGE(&(iui_badge_t){ .text = "Browser WASM - 144 Hz", .tone = IUI_TONE_ACCENT });
+                IUI_BADGE(&(iui_badge_t){ .text = "Browser WASM \xC2\xB7 144 Hz", .tone = IUI_TONE_ACCENT });
 #else
-                IUI_BADGE(&(iui_badge_t){ .text = "Native .so - 144 Hz", .tone = IUI_TONE_ACCENT });
+                IUI_BADGE(&(iui_badge_t){ .text = "Native .so \xC2\xB7 144 Hz", .tone = IUI_TONE_ACCENT });
 #endif
             }
             IUI_BOX(&(iui_box_t){
@@ -681,7 +682,6 @@ static void studio_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                         iui_a11y_set_role(ctx, sh1, IUI_A11Y_ROLE_HEADING);
                         iui_a11y_set_heading_level(ctx, sh1, 1u);
                     }
-                    IUI_BADGE(&(iui_badge_t){ .label_sig = app->studio_compile_badge, .tone_sig = app->studio_compile_tone });
                     IUI_BOX(&(iui_box_t){
                         .layout = { .w = iui_rem(12.6f), .max_w = iui_pct(100.0f) },
                     }) {

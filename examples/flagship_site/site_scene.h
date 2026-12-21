@@ -508,7 +508,7 @@ static void site_app_mount_into(iui_ctx_t *ctx, iui_win_t win, iui_node_t mount_
     app->studio_diag_badge    = iui_sig_str(ctx, "0 errors - 0 lint warnings");
     app->studio_diag_tone     = iui_sig_i32(ctx, (int32_t)IUI_TONE_SUCCESS);
     app->studio_diag_text     = iui_sig_str(ctx, "Click Compile & Run (Ctrl+Enter) to compile studio.c live.");
-    app->studio_audit_badge   = iui_sig_str(ctx, "PASS - 0 issues");
+    app->studio_audit_badge   = iui_sig_str(ctx, "PASS \xC2\xB7 0 issues");
     app->studio_audit_tone    = iui_sig_i32(ctx, (int32_t)IUI_TONE_SUCCESS);
     app->studio_audit_summary = iui_sig_str(ctx, "Nodes mounted: 0  |  Layout passes since mount: 0");
     app->studio_audit_details = iui_sig_str(ctx, "Click Run WCAG Audit to inspect the live compiled preview.");

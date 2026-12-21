@@ -1952,8 +1952,8 @@ static void iui_virt_apply_selection_paint(iui_ctx_t *ctx, iui_virtual_list_t *v
         iui_style_hot_t *sh = &ctx->nodes.style_hot[nidx];
         uint8_t want_bg   = (uint8_t)(active ? IUI_BG_SOLID : IUI_BG_NONE);
         uint8_t want_tok  = (uint8_t)(active ? IUI_TOK_SURFACE_TINTED : IUI_TOK_NONE);
-        float   want_bw   = active ? 1.5f : 0.0f;
-        uint8_t want_btok = (uint8_t)(active ? IUI_TOK_ACCENT : IUI_TOK_NONE);
+        float   want_bw   = 0.0f;
+        uint8_t want_btok = (uint8_t)IUI_TOK_NONE;
         if (sh->bg_kind != want_bg || sh->bg_tok != want_tok ||
             fabsf(sh->border_w - want_bw) > 0.01f || sh->border_tok != want_btok) {
             sh->bg_kind    = want_bg;

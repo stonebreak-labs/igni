@@ -416,8 +416,13 @@ static void iui_btn_resolve_tactile(iui_btn_variant_t var, bool disabled,
         *out_elev  = IUI_ELEV_1;
         *out_rim   = 0.18f;
         *out_sheen = true;
+    } else if (var == IUI_BTN_DANGER) {
+        /* Danger solid action: crisp curved top specular rim + grounded contact shadow */
+        *out_elev  = IUI_ELEV_1;
+        *out_rim   = 0.26f;
+        *out_sheen = true;
     } else {
-        /* IUI_BTN_SOLID / IUI_BTN_DANGER: crisp top catch-light + grounded contact shadow */
+        /* IUI_BTN_SOLID: crisp top catch-light + grounded contact shadow */
         *out_elev  = IUI_ELEV_1;
         *out_rim   = 0.22f;
         *out_sheen = true;
