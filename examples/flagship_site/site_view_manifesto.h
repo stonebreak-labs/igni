@@ -25,7 +25,9 @@ typedef struct {
     const char *url;        /* Canonical reference URL */
 } manifesto_ref_t;
 
-static const manifesto_ref_t k_manifesto_refs[9] = {
+#define MANIFESTO_REF_COUNT 12u
+
+static const manifesto_ref_t k_manifesto_refs[MANIFESTO_REF_COUNT] = {
     { "\xC2\xA7" "1", "Zed / GPUI", "Zed / GPUI",
       "GPU-accelerated Rust UI framework proving native rendering beats browser runtimes.",
       "https://www.gpui.rs/" },
@@ -53,15 +55,24 @@ static const manifesto_ref_t k_manifesto_refs[9] = {
     { "\xC2\xA7" "9", "W3C WCAG 2.2", "W3C WCAG 2.2 & Deque axe-core",
       "Linearized contrast ratios and automated accessibility rules pulled into core.",
       "https://www.w3.org/TR/WCAG22/" },
+    { "\xC2\xA7" "10", "Bun 1.5 AOT", "Bun 1.5 — Native Ahead-of-Time Compilation",
+      "Compiling JS/TS ahead-of-time to native machine code (cutting production tool CPU & memory ~40%) — an early sign of stack collapse.",
+      "https://bun.sh/blog/bun-v1.5" },
+    { "\xC2\xA7" "11", "Figma WASM", "Figma — WebAssembly Cut Figma's Load Time by 3x",
+      "Bypassing the browser DOM with a C++ engine compiled to WebAssembly and GPU rendering.",
+      "https://www.figma.com/blog/webassembly-cut-figmas-load-time-by-3x/" },
+    { "\xC2\xA7" "12", "Ghostty", "Ghostty — Fast, Native, GPU-Accelerated Terminal",
+      "Shared systems-language core (libghostty) proving native GPU apps beat web wrappers on latency and craft.",
+      "https://ghostty.org/" },
 };
 
 typedef struct {
     site_app_t *app;
-    iui_sig_t   active_ref;      /* i32: -1 = none, 0..8 = highlighted source row */
-    iui_node_t  ref_rows[9];
-    iui_node_t  ref_badges[9];
-    iui_node_t  ref_badge_txts[9];
-    iui_node_t  ref_open_btns[9];
+    iui_sig_t   active_ref;      /* i32: -1 = none, 0..11 = highlighted source row */
+    iui_node_t  ref_rows[MANIFESTO_REF_COUNT];
+    iui_node_t  ref_badges[MANIFESTO_REF_COUNT];
+    iui_node_t  ref_badge_txts[MANIFESTO_REF_COUNT];
+    iui_node_t  ref_open_btns[MANIFESTO_REF_COUNT];
 } manifesto_cite_rt_t;
 
 typedef struct {
@@ -164,7 +175,7 @@ static void manifesto_on_cite_leave(iui_ev_t *ev, void *ud) {
 }
 
 static void manifesto_jump_to_ref(iui_ctx_t *ctx, manifesto_cite_rt_t *crt, uint32_t ref_idx) {
-    if (!ctx || !crt || ref_idx >= 9u) return;
+    if (!ctx || !crt || ref_idx >= MANIFESTO_REF_COUNT) return;
     iui_sig_set_i32(ctx, crt->active_ref, (int32_t)ref_idx);
     iui_node_t target = crt->ref_rows[ref_idx];
     if (iui_node_is_alive(ctx, target)) {
@@ -192,7 +203,7 @@ static void manifesto_on_cite_click(iui_ev_t *ev, void *ud) {
 static void manifesto_on_inline_cite_click(iui_ctx_t *ctx, iui_node_t node, uint32_t link_id, void *ud) {
     (void)node;
     manifesto_cite_rt_t *crt = (manifesto_cite_rt_t *)ud;
-    if (!ctx || !crt || link_id == 0u || link_id > 9u) return;
+    if (!ctx || !crt || link_id == 0u || link_id > MANIFESTO_REF_COUNT) return;
     manifesto_jump_to_ref(ctx, crt, link_id - 1u);
 }
 
@@ -201,7 +212,7 @@ static void manifesto_cite_sync(iui_ctx_t *ctx, void *ud) {
     if (!crt) return;
     (void)iui_sig_get_i32(ctx, iui_theme_signal(ctx));
     int32_t act = iui_sig_get_i32(ctx, crt->active_ref);
-    for (uint32_t ri = 0u; ri < 9u; ri++) {
+    for (uint32_t ri = 0u; ri < MANIFESTO_REF_COUNT; ri++) {
         bool is_act = ((int32_t)ri == act);
         if (iui_node_is_alive(ctx, crt->ref_rows[ri])) {
             iui_node_set_bg_tok(ctx, crt->ref_rows[ri],
@@ -258,7 +269,7 @@ static iui_node_t manifesto_build_cited_text(iui_ctx_t *ctx, manifesto_cite_rt_t
             sp.fg_tok    = IUI_TOK_ACCENT_FG;
             sp.bold      = true;
             sp.underline = true;
-            sp.link_id   = (num >= 1u && num <= 9u) ? num : 0u;
+            sp.link_id   = (num >= 1u && num <= MANIFESTO_REF_COUNT) ? num : 0u;
             spans[count++] = sp;
             pos = end;
         } else {
@@ -285,7 +296,7 @@ static void manifesto_build_cite_strip(iui_ctx_t *ctx, manifesto_cite_rt_t *crt,
     iui_builder_push(ctx, row);
     for (uint32_t ci = 0u; ci < count; ci++) {
         uint32_t ridx = indices[ci];
-        if (ridx >= 9u) continue;
+        if (ridx >= MANIFESTO_REF_COUNT) continue;
         const manifesto_ref_t *rf = &k_manifesto_refs[ridx];
 
         char a11y[96];
@@ -770,37 +781,41 @@ static void manifesto_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud)
                     manifesto_build_divider(ctx);
 
                     /* ── 3. CORE ENGINEERING ESSAY (Clean Numbered Editorial Rhythm) ── */
-                    static const char *const k_ch_eyebrow[5] = {
-                        "01  -  REACTIVITY & MEMORY",
-                        "02  -  C11 VS. RUST & GPUI",
-                        "03  -  PLAIN .C OVER UI LANGUAGES",
-                        "04  -  BUILT-IN VERIFICATION",
-                        "05  -  HONEST v0.1.0 STATUS",
+                    static const char *const k_ch_eyebrow[6] = {
+                        "01  -  STACK COLLAPSE & WHY NATIVE WINS",
+                        "02  -  REACTIVITY & MEMORY",
+                        "03  -  C11 VS. RUST & GPUI",
+                        "04  -  PLAIN .C OVER UI LANGUAGES",
+                        "05  -  BUILT-IN VERIFICATION",
+                        "06  -  HONEST v0.1.0 STATUS",
                     };
-                    static const char *const k_ch_title[5] = {
+                    static const char *const k_ch_title[6] = {
+                        "Native is going to eat the stack again",
                         "Fine-grained signals fit flat C memory naturally",
                         "Why C11 instead of Rust and GPUI?",
                         "Plain .c files beat custom UI languages",
                         "The build should catch visual bugs before users do",
                         "Where v0.1.0 stands today — and what comes next"
                     };
-                    static const char *const k_ch_body[5] = {
+                    static const char *const k_ch_body[6] = {
+                        "Web stacks did not win desktop software because HTML, JavaScript, bundlers, and 150 MB browser runtimes were great engineering — they won because building native UI across platforms used to be brutally expensive. Maintaining separate Win32, Cocoa, GTK, and browser codebases cost more than the Electron tax. That moat is collapsing from both ends. You can already see stack collapse happening in the wild: Bun 1.5 \xC2\xA7" "10 compiles JS/TS ahead-of-time straight to native executables (cutting real production tool CPU and memory by ~40%), Figma \xC2\xA7" "11 bypassed the browser DOM with a C++ WebAssembly + GPU engine for 3x faster loads, and native GPU tools like Zed \xC2\xA7" "1 and Ghostty \xC2\xA7" "12 crush Electron on latency and memory. Paired with AI-assisted engineering and WebAssembly turning the browser into just another native compilation target, decades of defensive abstraction layers no longer pay for themselves. When one plain C11 codebase renders at 144 Hz on Vulkan and compiles down to a 69 KB WebAssembly core (24 KB Brotli) in any browser tab, the multi-layer JS stack in between collapses — and native absorbs everything.",
                         "SolidJS \xC2\xA7" "2 proved that you do not need to re-run component trees on every keystroke if you mount views once and wire reactive signals straight to the leaves that depend on them. In C11, that model pairs naturally with Mike Acton's data-oriented Struct-of-Arrays layout \xC2\xA7" "3 and the Handmade ethos of explicit, predictable memory \xC2\xA7" "4 — every node, signal, and scope lives in a flat array addressed by a 32-bit generational handle. When a view closes, its scope frees all child nodes, listeners, timers, and allocations in one sweep, so stale callbacks cannot crash a live window.",
                         "GPUI \xC2\xA7" "1 and Zed proved that a native GPU-first UI can match browser ergonomics while running far faster than Electron. We respect that work enormously — and GPUI is clearly ahead of Ignite UI today on cross-platform maturity across macOS, Windows, and Linux. Ignite UI takes a different bet in plain ISO C11 because we want zero crate bloat, instant rebuilds, a universal C ABI, and fine-grained leaf signals that skip layout altogether.",
                         "Every custom UI language or template preprocessor adds friction: extra build steps, opaque errors, and another syntax for both engineers and coding agents to misread. Ignite UI keeps everything in plain ISO C11 using designated initializers and a handful of small macros. On the GPU side, we lean on direct math instead of heavy stacks — Evan Wallace's closed-form analytical Gaussian integral \xC2\xA7" "5 for single-quad rounded shadows, and FreeType stem darkening with pure grayscale rendering \xC2\xA7" "6 so text stays crisp on OLED panels without color fringing.",
                         "Calling software \"safe\" when it leaks VRAM, clips labels, drops frames, or ships unreadable low-contrast text misses the point. Borrowing from SQLite's testing discipline \xC2\xA7" "7 and TigerBeetle's TigerStyle budgets \xC2\xA7" "8 — verification belongs inside the build itself. Tools like axe-core and W3C WCAG 2.2 \xC2\xA7" "9 showed that accessibility can be checked mechanically — so because Ignite UI owns its layout solver and color tokens, the runtime audits any live window in under a millisecond and outputs exact coordinates and contrast ratios as JSON.",
-                        "v0.1.0 runs natively today on Linux (Wayland + Vulkan) and in browsers (WebGPU with WebGL2 fallback), with 38 components, a growable text editor, and 10 compiled command-line tools. Direct native macOS and Windows backends (zero middleware wrappers), GPU raster images, OS screen-reader bridges, and faster 100k-node mounts are queued directly on the v0.2.0 roadmap."
+                        "v0.1.0 runs natively today on Linux (Wayland + Vulkan) and in browsers (WebGPU with WebGL2 fallback), with 38 components, a growable text editor, and 10 compiled command-line tools. Direct native macOS and Windows backends (zero middleware wrappers), GPU raster images, OS screen-reader bridges, and zero-bundler WebAssembly route splitting are queued directly on the v0.2.0 roadmap."
                     };
-                    static const uint32_t k_ch_cite_ids[5][3] = {
-                        { 1u, 2u, 3u },
-                        { 0u, 0u, 0u },
-                        { 4u, 5u, 0u },
-                        { 6u, 7u, 8u },
-                        { 0u, 0u, 0u },
+                    static const uint32_t k_ch_cite_ids[6][4] = {
+                        { 9u, 10u, 0u, 11u },
+                        { 1u, 2u, 3u, 0u },
+                        { 0u, 0u, 0u, 0u },
+                        { 4u, 5u, 0u, 0u },
+                        { 6u, 7u, 8u, 0u },
+                        { 0u, 0u, 0u, 0u },
                     };
-                    static const uint32_t k_ch_cite_cnt[5] = { 3u, 1u, 2u, 3u, 0u };
+                    static const uint32_t k_ch_cite_cnt[6] = { 4u, 3u, 1u, 2u, 3u, 0u };
 
-                    for (int i = 0; i < 5; i++) {
+                    for (int i = 0; i < 6; i++) {
                         IUI_COL(&(iui_col_t){ .gap = iui_rem(0.55f), .w = iui_pct(100.0f) }) {
                             IUI_TEXT(k_ch_eyebrow[i], &(iui_text_t){
                                 .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_ACCENT_FG, .wrap = true,
@@ -815,8 +830,8 @@ static void manifesto_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud)
                                 manifesto_build_cite_strip(ctx, cite_rt, k_ch_cite_ids[i], k_ch_cite_cnt[i]);
                             }
 
-                            /* Visual break inside Chapter 02: candid 2-column GPUI vs Ignite UI comparison cards */
-                            if (i == 1) {
+                            /* Visual break inside Chapter 03: candid 2-column GPUI vs Ignite UI comparison cards */
+                            if (i == 2) {
                                 IUI_GRID(&(iui_grid_t){
                                     .cols = (bp <= IUI_BP_SM) ? "1fr" : "repeat(auto-fit, minmax(21rem, 1fr))",
                                     .gap  = iui_rem(0.75f),
@@ -844,7 +859,7 @@ static void manifesto_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud)
                                             .role = IUI_TYPE_H3, .fg_tok = IUI_TOK_ACCENT_FG, .wrap = true,
                                         });
                                         IUI_TEXT(
-                                            "81 KB freestanding WebAssembly core, ~0.5 ms shared-library hot-reloading, direct C ABI for any language, and 0-layout leaf signals.",
+                                            "69 KB freestanding WebAssembly core (24 KB Brotli), ~0.5 ms shared-library hot-reloading, direct C ABI for any language, and 0-layout leaf signals.",
                                             &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true });
                                     }
                                 }
@@ -953,7 +968,7 @@ static void manifesto_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud)
 
                     manifesto_build_divider(ctx);
 
-                    /* ── 6. SECTION-SYMBOL CITATIONS & REFERENCES (Directly Matching §1..§9) ── */
+                    /* ── 6. SECTION-SYMBOL CITATIONS & REFERENCES (Directly Matching §1..§12) ── */
                     IUI_COL(&(iui_col_t){ .gap = iui_rem(0.65f), .w = iui_pct(100.0f) }) {
                         IUI_TEXT("REFERENCES & CITATIONS", &(iui_text_t){
                             .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_ACCENT_FG, .wrap = true,
@@ -964,14 +979,14 @@ static void manifesto_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud)
                         iui_a11y_set_role(ctx, pa_h, IUI_A11Y_ROLE_HEADING);
                         iui_a11y_set_heading_level(ctx, pa_h, 2u);
 
-                        manifesto_src_ud_t *src_uds = (manifesto_src_ud_t *)iui_scope_calloc(ctx, 9u, sizeof(manifesto_src_ud_t));
+                        manifesto_src_ud_t *src_uds = (manifesto_src_ud_t *)iui_scope_calloc(ctx, MANIFESTO_REF_COUNT, sizeof(manifesto_src_ud_t));
 
                         IUI_BOX(&(iui_box_t){
                             .layout = { .dir = IUI_DIR_COL, .w = iui_pct(100.0f) },
                             .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_BORDER_SUBTLE,
                                         .border_w = 1.0f, .radius_rem = 0.55f },
                         }) {
-                            for (uint32_t r = 0u; r < 9u; r++) {
+                            for (uint32_t r = 0u; r < MANIFESTO_REF_COUNT; r++) {
                                 if (r > 0u) manifesto_build_divider(ctx);
                                 manifesto_src_ud_t *su = src_uds ? &src_uds[r] : NULL;
                                 if (su) {
