@@ -338,7 +338,7 @@ static void manifesto_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud)
                             "hundreds of megabytes of RAM just to draw a small utility. "
                             "Established native toolkits like Qt and GTK pull in decades of accumulated tech debt, "
                             "sprawling dependencies, and layers of legacy bloat before you write your first screen. "
-                            "Even newer Rust GPU frameworks like GPUI — which proved native GPU rendering beats browser "
+                            "Even newer Rust GPU frameworks like GPUI [1] — which proved native GPU rendering beats browser "
                             "wrappers — come with hundreds of Cargo crates, multi-megabyte binaries, and slow rebuild loops.",
                             &(iui_text_t){ .role = IUI_TYPE_BODY, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true, .selectable = true });
 
@@ -501,10 +501,10 @@ static void manifesto_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud)
                         "Where v0.1.0 stands today — and what comes next"
                     };
                     static const char *const k_ch_body[5] = {
-                        "SolidJS proved that you do not need to re-run component trees on every keystroke if you mount views once and wire reactive signals straight to the leaves that depend on them. In C11, that model gets even cleaner: every node, signal, and scope lives in a flat array addressed by a 32-bit generational handle. When a view closes, its scope frees all child nodes, listeners, timers, and allocations in one sweep — so stale callbacks cannot crash a live window.",
-                        "GPUI and Zed proved that a native GPU-first UI can match browser ergonomics while running far faster than Electron. We respect that work enormously — and GPUI is clearly ahead of Ignite UI today on cross-platform maturity across macOS, Windows, and Linux. Ignite UI takes a different bet in plain ISO C11 because we want zero crate bloat, instant rebuilds, a universal C ABI, and fine-grained leaf signals that skip layout altogether.",
-                        "Every custom UI language or template preprocessor adds friction: extra build steps, opaque errors, and another syntax for both engineers and coding agents to misread. Ignite UI keeps everything in plain ISO C11 using designated initializers and a handful of small macros. The compiler checks every field in milliseconds, and the exact same source file compiles with gcc, clang, static musl, or freestanding WebAssembly.",
-                        "Calling software \"safe\" when it leaks VRAM, clips labels, drops frames, or ships unreadable low-contrast text misses the point. Because Ignite UI owns its layout solver and color tokens, the runtime audits any live window in under a millisecond and outputs exact coordinates and contrast ratios as JSON — giving both human reviewers and automated coding agents a deterministic feedback loop.",
+                        "SolidJS [2] proved that you do not need to re-run component trees on every keystroke if you mount views once and wire reactive signals straight to the leaves that depend on them. In C11, that model pairs naturally with Mike Acton's data-oriented Struct-of-Arrays layout [3] and the Handmade ethos of explicit, predictable memory [4]: every node, signal, and scope lives in a flat array addressed by a 32-bit generational handle. When a view closes, its scope frees all child nodes, listeners, timers, and allocations in one sweep — so stale callbacks cannot crash a live window.",
+                        "GPUI [1] and Zed proved that a native GPU-first UI can match browser ergonomics while running far faster than Electron. We respect that work enormously — and GPUI is clearly ahead of Ignite UI today on cross-platform maturity across macOS, Windows, and Linux. Ignite UI takes a different bet in plain ISO C11 because we want zero crate bloat, instant rebuilds, a universal C ABI, and fine-grained leaf signals that skip layout altogether.",
+                        "Every custom UI language or template preprocessor adds friction: extra build steps, opaque errors, and another syntax for both engineers and coding agents to misread. Ignite UI keeps everything in plain ISO C11 using designated initializers and a handful of small macros. On the GPU side, we lean on direct math instead of heavy stacks — Evan Wallace's closed-form analytical Gaussian integral [5] for single-quad rounded shadows, and FreeType stem darkening with pure grayscale rendering [6] so text stays crisp on OLED panels without color fringing.",
+                        "Calling software \"safe\" when it leaks VRAM, clips labels, drops frames, or ships unreadable low-contrast text misses the point. Borrowing from SQLite's testing discipline [7] and TigerBeetle's TigerStyle budgets [8], verification belongs inside the build itself. Tools like axe-core and W3C WCAG 2.2 [9] showed that accessibility can be checked mechanically — so because Ignite UI owns its layout solver and color tokens, the runtime audits any live window in under a millisecond and outputs exact coordinates and contrast ratios as JSON.",
                         "v0.1.0 runs natively today on Linux (Wayland + Vulkan) and in browsers (WebGPU with WebGL2 fallback), with 35 components, a growable text editor, and 10 compiled command-line tools. Direct native macOS and Windows backends (zero middleware wrappers), GPU raster images, OS screen-reader bridges, and faster 100k-node mounts are queued directly on the v0.2.0 roadmap."
                     };
 
@@ -660,142 +660,95 @@ static void manifesto_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud)
 
                     manifesto_build_divider(ctx);
 
-                    /* ── 6. PRIOR ART, INFLUENCES & SOURCES ── */
-                    IUI_COL(&(iui_col_t){ .gap = iui_rem(0.75f), .w = iui_pct(100.0f) }) {
-                        IUI_TEXT("PRIOR ART & SOURCES", &(iui_text_t){
+                    /* ── 6. NUMBERED CITATIONS & REFERENCES (Directly Matching Inline [1]..[9]) ── */
+                    IUI_COL(&(iui_col_t){ .gap = iui_rem(0.65f), .w = iui_pct(100.0f) }) {
+                        IUI_TEXT("REFERENCES & CITATIONS", &(iui_text_t){
                             .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_ACCENT_FG, .wrap = true,
                         });
-                        iui_node_t pa_h = IUI_TEXT("Influences & Further Reading", &(iui_text_t){
+                        iui_node_t pa_h = IUI_TEXT("Sources Cited in This Essay", &(iui_text_t){
                             .role = IUI_TYPE_H2, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true,
                         });
                         iui_a11y_set_role(ctx, pa_h, IUI_A11Y_ROLE_HEADING);
                         iui_a11y_set_heading_level(ctx, pa_h, 2u);
-                        IUI_TEXT(
-                            "Every software camp got at least one thing right. Ignite UI stands on ideas from handmade systems, "
-                            "fine-grained web reactivity, industrial testing, and linear-light graphics. Click any reference to copy its URL.",
-                            &(iui_text_t){ .role = IUI_TYPE_BODY, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true, .selectable = true });
 
                         typedef struct {
-                            const char *group;
-                            const char *name[3];
-                            const char *note[3];
-                            const char *url[3];
-                            uint32_t    count;
-                        } manifesto_src_group_t;
+                            const char *num;
+                            const char *title;
+                            const char *note;
+                            const char *url;
+                        } manifesto_ref_t;
 
-                        static const manifesto_src_group_t k_groups[4] = {
-                            {
-                                .group = "Handmade & Data-Oriented Design",
-                                .name  = { "Handmade Network Manifesto", "Mike Acton — Data-Oriented Design", "" },
-                                .note  = {
-                                    "Hardware respect, explicit memory, and rejecting unnecessary abstraction.",
-                                    "Struct-of-Arrays cache locality and designing around real data transformations.",
-                                    ""
-                                },
-                                .url   = {
-                                    "https://handmade.network/manifesto",
-                                    "https://www.youtube.com/watch?v=rX0ItVEVjHc",
-                                    ""
-                                },
-                                .count = 2u,
-                            },
-                            {
-                                .group = "Fine-Grained Reactivity & GPU UI",
-                                .name  = { "SolidJS", "Zed & GPUI", "" },
-                                .note  = {
-                                    "Mount-once components and glitch-free signal graphs without a virtual DOM.",
-                                    "Proof that native GPU-accelerated UI beats browser runtimes for desktop tools.",
-                                    ""
-                                },
-                                .url   = {
-                                    "https://www.solidjs.com/",
-                                    "https://www.gpui.rs/",
-                                    ""
-                                },
-                                .count = 2u,
-                            },
-                            {
-                                .group = "Strictness, Testing & Accessibility",
-                                .name  = { "How SQLite Is Tested", "TigerBeetle TigerStyle", "W3C WCAG 2.2 & axe-core" },
-                                .note  = {
-                                    "Treating verification and deterministic fuzzing as core architecture.",
-                                    "Hard performance, memory, and safety budgets enforced directly in the build.",
-                                    "Proving accessibility can be automated — and belongs inside the runtime itself."
-                                },
-                                .url   = {
-                                    "https://sqlite.org/testing.html",
-                                    "https://github.com/tigerbeetle/tigerbeetle/blob/main/docs/TIGER_STYLE.md",
-                                    "https://www.w3.org/TR/WCAG22/"
-                                },
-                                .count = 3u,
-                            },
-                            {
-                                .group = "Linear-Light Optics & OLED Text",
-                                .name  = { "Evan Wallace — Rounded Box Shadows", "FreeType Stem Darkening & Hinting", "" },
-                                .note  = {
-                                    "Closed-form analytical erf integrals for crisp single-quad GPU drop shadows.",
-                                    "Vertical-only hinting, stem darkening, and grayscale rendering without OLED fringing.",
-                                    ""
-                                },
-                                .url   = {
-                                    "https://madebyevan.com/shaders/fast-rounded-rectangle-shadows/",
-                                    "https://freetype.org/freetype2/docs/hinting/text-rendering-general.html",
-                                    ""
-                                },
-                                .count = 2u,
-                            },
+                        static const manifesto_ref_t k_refs[9] = {
+                            { "[1]", "Zed / GPUI",
+                              "GPU-accelerated Rust UI framework proving native rendering beats browser runtimes.",
+                              "https://www.gpui.rs/" },
+                            { "[2]", "SolidJS",
+                              "Fine-grained reactive signals and mount-once components without virtual DOM diffing.",
+                              "https://www.solidjs.com/" },
+                            { "[3]", "Mike Acton — Data-Oriented Design and C++ (CppCon 2014)",
+                              "Struct-of-Arrays cache locality and designing around real memory transformations.",
+                              "https://www.youtube.com/watch?v=rX0ItVEVjHc" },
+                            { "[4]", "Handmade Network Manifesto",
+                              "Hardware respect, explicit memory ownership, and rejecting unnecessary layers.",
+                              "https://handmade.network/manifesto" },
+                            { "[5]", "Evan Wallace — Fast Rounded Rectangle Shadows",
+                              "Closed-form analytical erf integral used for Ignite UI's single-quad drop shadows.",
+                              "https://madebyevan.com/shaders/fast-rounded-rectangle-shadows/" },
+                            { "[6]", "FreeType — Text Rendering & Stem Darkening",
+                              "Vertical-only hinting, stem darkening, and grayscale text without OLED RGB fringing.",
+                              "https://freetype.org/freetype2/docs/hinting/text-rendering-general.html" },
+                            { "[7]", "How SQLite Is Tested",
+                              "Treating exhaustive automated testing and deterministic fuzzing as core architecture.",
+                              "https://sqlite.org/testing.html" },
+                            { "[8]", "TigerBeetle — TigerStyle Engineering Guide",
+                              "Strict safety, performance, and simplicity budgets enforced directly in the build.",
+                              "https://github.com/tigerbeetle/tigerbeetle/blob/main/docs/TIGER_STYLE.md" },
+                            { "[9]", "W3C WCAG 2.2 & Deque axe-core",
+                              "Linearized contrast ratios and automated accessibility rules pulled into core.",
+                              "https://www.w3.org/TR/WCAG22/" },
                         };
 
-                        manifesto_src_ud_t *src_uds = (manifesto_src_ud_t *)iui_scope_calloc(ctx, 12u, sizeof(manifesto_src_ud_t));
-                        uint32_t ud_i = 0u;
+                        manifesto_src_ud_t *src_uds = (manifesto_src_ud_t *)iui_scope_calloc(ctx, 9u, sizeof(manifesto_src_ud_t));
 
-                        IUI_GRID(&(iui_grid_t){
-                            .cols = (bp <= IUI_BP_SM) ? "1fr" : "repeat(auto-fit, minmax(22rem, 1fr))",
-                            .gap  = iui_rem(0.75f),
+                        IUI_BOX(&(iui_box_t){
+                            .layout = { .dir = IUI_DIR_COL, .w = iui_pct(100.0f) },
+                            .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_BORDER_SUBTLE,
+                                        .border_w = 1.0f, .radius_rem = 0.55f },
                         }) {
-                            for (uint32_t g = 0u; g < 4u; g++) {
+                            for (uint32_t r = 0u; r < 9u; r++) {
+                                if (r > 0u) manifesto_build_divider(ctx);
+                                manifesto_src_ud_t *su = src_uds ? &src_uds[r] : NULL;
+                                if (su) {
+                                    su->app   = app;
+                                    su->label = k_refs[r].title;
+                                    su->url   = k_refs[r].url;
+                                }
                                 IUI_BOX(&(iui_box_t){
-                                    .layout = { .dir = IUI_DIR_COL, .pad = iui_pad_xy_rem(0.95f, 0.85f),
-                                                .gap = iui_rem(0.55f), .w = iui_pct(100.0f) },
-                                    .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_BORDER_SUBTLE,
-                                                .border_w = 1.0f, .radius_rem = 0.55f, .elev = IUI_ELEV_1 },
+                                    .layout = { .dir = IUI_DIR_COL, .gap = iui_rem(0.18f),
+                                                .pad = iui_pad_xy_rem(0.90f, 0.60f), .w = iui_pct(100.0f) },
                                 }) {
-                                    IUI_TEXT(k_groups[g].group, &(iui_text_t){
-                                        .role = IUI_TYPE_H3, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true,
-                                    });
-                                    for (uint32_t s = 0u; s < k_groups[g].count; s++) {
-                                        manifesto_src_ud_t *su = (src_uds && ud_i < 12u) ? &src_uds[ud_i++] : NULL;
-                                        if (su) {
-                                            su->app   = app;
-                                            su->label = k_groups[g].name[s];
-                                            su->url   = k_groups[g].url[s];
-                                        }
-                                        IUI_BOX(&(iui_box_t){
-                                            .layout = { .dir = IUI_DIR_COL, .gap = iui_rem(0.20f),
-                                                        .pad = iui_pad_xy_rem(0.65f, 0.50f), .w = iui_pct(100.0f) },
-                                            .style  = { .bg_tok = IUI_TOK_SURFACE_ELEVATED,
-                                                        .border_tok = IUI_TOK_BORDER_SUBTLE,
-                                                        .border_w = 1.0f, .radius_rem = 0.45f },
-                                        }) {
-                                            IUI_ROW(&(iui_row_t){ .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER,
-                                                                  .gap = iui_rem(0.40f), .wrap = true, .w = iui_pct(100.0f) }) {
-                                                IUI_TEXT(k_groups[g].name[s], &(iui_text_t){
-                                                    .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true,
-                                                });
-                                                IUI_BUTTON(&(iui_btn_t){
-                                                    .label      = "Copy URL",
-                                                    .a11y_label = k_groups[g].name[s],
-                                                    .icon       = IUI_ICON_COPY,
-                                                    .variant    = IUI_BTN_GHOST,
-                                                    .on_click   = manifesto_on_copy_source,
-                                                    .ud         = su,
-                                                });
-                                            }
-                                            IUI_TEXT(k_groups[g].note[s], &(iui_text_t){
-                                                .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true,
+                                    IUI_ROW(&(iui_row_t){ .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER,
+                                                          .gap = iui_rem(0.45f), .wrap = true, .w = iui_pct(100.0f) }) {
+                                        IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.45f), .align_y = IUI_CENTER, .wrap = true }) {
+                                            IUI_TEXT(k_refs[r].num, &(iui_text_t){
+                                                .role = IUI_TYPE_CODE, .fg_tok = IUI_TOK_ACCENT_FG, .monospace = true,
+                                            });
+                                            IUI_TEXT(k_refs[r].title, &(iui_text_t){
+                                                .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true,
                                             });
                                         }
+                                        IUI_BUTTON(&(iui_btn_t){
+                                            .label      = "Copy URL",
+                                            .a11y_label = k_refs[r].title,
+                                            .icon       = IUI_ICON_COPY,
+                                            .variant    = IUI_BTN_GHOST,
+                                            .on_click   = manifesto_on_copy_source,
+                                            .ud         = su,
+                                        });
                                     }
+                                    IUI_TEXT(k_refs[r].note, &(iui_text_t){
+                                        .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true,
+                                    });
                                 }
                             }
                         }
