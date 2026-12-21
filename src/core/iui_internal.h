@@ -385,6 +385,7 @@ typedef struct {
     uint32_t  *first_node;
     uint32_t  *first_listener;
     uint32_t  *first_frame_sub;
+    uint32_t  *first_layout_obs;
 } iui_scopes_soa_t;
 
 /* Reactive Signals & Memos */
@@ -601,6 +602,29 @@ typedef struct {
     bool                 clock_inited;
 } iui_frame_subs_pool_t;
 
+/* Scope-Owned Post-Layout Geometry Observers */
+typedef struct {
+    bool            alive;
+    uint16_t        generation;
+    uint32_t        owner_scope;
+    uint32_t        scope_next;
+    iui_node_t      node;
+    iui_layout_cb_t cb;
+    void           *ud;
+    iui_rect_t      last_rect;
+    bool            has_fired;
+} iui_layout_obs_rec_t;
+
+typedef struct {
+    iui_layout_obs_rec_t *items;
+    uint32_t              count;
+    uint32_t              cap;
+    uint32_t              alive_count;
+    uint32_t             *free_stack;
+    uint32_t              free_count;
+    uint32_t              free_cap;
+} iui_layout_obs_pool_t;
+
 /* ==================== Master Context Structure ==================== */
 
 struct iui_ctx {
@@ -685,6 +709,8 @@ struct iui_ctx {
     void                  *measure_text_ud;
     iui_layout_stats_t    layout_stats;
     uint32_t              bp_scope_count;
+    iui_layout_obs_pool_t layout_obs;
+    bool                  in_layout_obs_notify;
 
     /* Event / Focus / Pointer / Drag State */
     iui_node_t          *hover_chain;
@@ -1103,6 +1129,10 @@ void  iui_doc_shutdown_ctx(iui_ctx_t *ctx);
 void  iui_shader_init_ctx(iui_ctx_t *ctx);
 void  iui_shader_shutdown_ctx(iui_ctx_t *ctx);
 void  iui_shader_cancel_scope_frames(iui_ctx_t *ctx, uint32_t scope_idx);
+
+void  iui_layout_cancel_scope_obs(iui_ctx_t *ctx, uint32_t scope_idx);
+void  iui_layout_cancel_node_obs(iui_ctx_t *ctx, iui_node_t node);
+void  iui_layout_shutdown_ctx(iui_ctx_t *ctx);
 
 void  iui_trace_record(iui_ctx_t *ctx, iui_trace_kind_t kind, uint32_t handle_raw,
                        uint32_t a, uint32_t b, uint64_t c);

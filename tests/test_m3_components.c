@@ -1907,6 +1907,113 @@ static void test_responsive_nav_menu(void) {
     iui_ctx_destroy(ctx);
 }
 
+/* ==================== 12. Post-Layout Observer, Tall IUI_CODE_EDITOR & IUI_VLIST Viewport Sync ==================== */
+
+static void test_vlist_mount_row_simple(iui_ctx_t *ctx, iui_node_t row_box, uint32_t index, uint64_t key, void *ud) {
+    (void)key;
+    (void)ud;
+    char buf[32];
+    snprintf(buf, sizeof(buf), "Row #%u", index);
+    IUI_MOUNT(ctx, row_box) {
+        IUI_TEXT(buf, &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_PRIMARY });
+    }
+}
+
+static void test_layout_obs_cb(iui_ctx_t *ctx, iui_node_t node, iui_rect_t rect, void *ud) {
+    (void)ctx;
+    (void)node;
+    (void)rect;
+    int *cnt = (int *)ud;
+    (*cnt)++;
+}
+
+static uint32_t count_visible_editor_slots(const iui_ctx_t *ctx, iui_node_t ed_box) {
+    iui_node_t spacer = iui_node_first_child(ctx, ed_box);
+    if (iui_node_is_null(spacer)) return 0u;
+    uint32_t count = 0u;
+    for (iui_node_t c = iui_node_first_child(ctx, spacer); !iui_node_is_null(c); c = iui_node_next_sibling(ctx, c)) {
+        /* Line row boxes have child_count >= 3 (sel_box, gutter_txt, code_txt) */
+        if (iui_node_child_count(ctx, c) < 3u) continue;
+        if (!iui_node_is_visible(ctx, c)) continue;
+        iui_rect_t r = iui_node_rect(ctx, c);
+        if (r.h > 1.0f) count++;
+    }
+    return count;
+}
+
+static void test_tall_code_editor_and_vlist_first_layout(void) {
+    iui_ctx_t *ctx = iui_ctx_create();
+    iui_win_t win = iui_win_create(ctx, "Tall Editor & VList Viewport", 1000.0f, 750.0f, 1.0f);
+
+    /* Build a 65-line C11 document */
+    char doc_buf[4096];
+    size_t pos = 0u;
+    for (uint32_t i = 1u; i <= 65u; i++) {
+        pos += (size_t)snprintf(doc_buf + pos, sizeof(doc_buf) - pos,
+                                "int line_%02u = %u; /* viewport sync check */\n", i, i);
+    }
+    iui_doc_t doc = iui_doc_create(ctx, doc_buf);
+
+    iui_node_t ed_box = IUI_NODE_NULL;
+    IUI_MOUNT(ctx, iui_win_root(ctx, win)) {
+        IUI_BOX(&(iui_box_t){ .layout = { .dir = IUI_DIR_COL, .fill = true, .w = iui_pct(100.0f), .h = iui_grow(1.0f) } }) {
+            ed_box = IUI_CODE_EDITOR(&(iui_editor_t){
+                .doc = doc, .lang = IUI_LANG_C11, .line_numbers = true, .fill = true,
+                .a11y_label = "Tall test code editor",
+            });
+        }
+    }
+
+    /* Solve layout ONCE without clicking — frame 1 must populate > 30 visible lines immediately! */
+    CHECK(iui_layout_solve(ctx, win), "tall editor: initial layout solve ran");
+    uint32_t slots_750 = count_visible_editor_slots(ctx, ed_box);
+    CHECK(slots_750 > 30u, "tall editor(750px): > 30 line slots populated on frame 1 without clicking");
+
+    /* Steady frame must perform ZERO layout passes */
+    uint64_t lp_steady = iui_layout_stats(ctx).layout_pass_count;
+    CHECK(!iui_layout_solve(ctx, win) && iui_layout_stats(ctx).layout_pass_count == lp_steady,
+          "tall editor: steady frame executes 0 layout passes");
+
+    /* Resize window taller to 1050px without clicking — even more lines must populate automatically! */
+    iui_win_resize(ctx, win, 1000.0f, 1050.0f, 1.0f);
+    CHECK(iui_layout_solve(ctx, win), "tall editor(1050px): resize solve ran");
+    uint32_t slots_1050 = count_visible_editor_slots(ctx, ed_box);
+    CHECK(slots_1050 > slots_750 && slots_1050 > 45u,
+          "tall editor(1050px): resizing taller automatically populates additional lines without clicking");
+
+    /* Verify IUI_VLIST also populates > 25 rows on frame 1 in a 900px tall container without scrolling */
+    iui_win_t vwin = iui_win_create(ctx, "Tall VList Viewport", 600.0f, 900.0f, 1.0f);
+    iui_sig_t vtotal = iui_sig_i32(ctx, 200);
+    iui_virtual_list_t *vl = NULL;
+    IUI_MOUNT(ctx, iui_win_root(ctx, vwin)) {
+        iui_node_t sc = iui_build_scroll(ctx, &(iui_scroll_t){ .scroll_y = true, .fill = true });
+        vl = iui_virtual_list_create(ctx, sc, vtotal, 1.8f, 2u, NULL, test_vlist_mount_row_simple, NULL);
+    }
+    CHECK(vl != NULL, "tall vlist: created");
+    CHECK(iui_layout_solve(ctx, vwin), "tall vlist: initial layout solve ran");
+    uint32_t vcnt_900 = iui_virtual_list_mounted_count(vl);
+    CHECK(vcnt_900 > 25u, "tall vlist(900px): > 25 rows mounted immediately on frame 1 without scrolling");
+
+    /* Verify iui_node_on_layout scope disposal cleanup (zero UAF / zero stale callbacks) */
+    int obs_fires = 0;
+    iui_scope_t sc_obs = iui_scope_create(ctx, iui_scope_current(ctx));
+    iui_scope_push(ctx, sc_obs);
+    iui_node_on_layout(ctx, ed_box, test_layout_obs_cb, &obs_fires);
+    iui_scope_pop(ctx);
+
+    iui_win_resize(ctx, win, 1000.0f, 900.0f, 1.0f);
+    (void)iui_layout_solve(ctx, win);
+    CHECK(obs_fires == 1, "iui_node_on_layout: fired once on resize while scope alive");
+
+    iui_scope_dispose(ctx, sc_obs);
+    iui_win_resize(ctx, win, 1000.0f, 820.0f, 1.0f);
+    (void)iui_layout_solve(ctx, win);
+    CHECK(obs_fires == 1, "iui_node_on_layout: cancelled automatically on scope disposal (0 stale fires)");
+
+    iui_doc_destroy(ctx, doc);
+    iui_ctx_destroy(ctx);
+}
+
 int main(void) {
     test_doc_megabyte_and_lines();
     test_doc_editing_ime_clipboard_undo();
@@ -1921,6 +2028,7 @@ int main(void) {
     test_shell_highlighter_and_shell_cmd();
     test_wcag_explore_fixes();
     test_responsive_nav_menu();
+    test_tall_code_editor_and_vlist_first_layout();
 
     printf("test_m3_components: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;

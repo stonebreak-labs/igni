@@ -38,6 +38,7 @@ static bool iui_scopes_grow(iui_ctx_t *ctx, uint32_t min_cap) {
     IUI_SIG_GROW(a, s->first_node,      ocap, ncap, uint32_t);
     IUI_SIG_GROW(a, s->first_listener,  ocap, ncap, uint32_t);
     IUI_SIG_GROW(a, s->first_frame_sub, ocap, ncap, uint32_t);
+    IUI_SIG_GROW(a, s->first_layout_obs, ocap, ncap, uint32_t);
     for (uint32_t i = ocap; i < ncap; i++) {
         s->generation[i]      = 1u;
         s->parent[i]          = IUI_INVALID_IDX;
@@ -53,6 +54,7 @@ static bool iui_scopes_grow(iui_ctx_t *ctx, uint32_t min_cap) {
         s->first_node[i]      = IUI_INVALID_IDX;
         s->first_listener[i]  = IUI_INVALID_IDX;
         s->first_frame_sub[i] = IUI_INVALID_IDX;
+        s->first_layout_obs[i] = IUI_INVALID_IDX;
     }
     s->cap = ncap;
     return true;
@@ -211,6 +213,7 @@ void iui_signal_shutdown_ctx(iui_ctx_t *ctx) {
     iui_mem_free(a, ctx->scopes.first_node);
     iui_mem_free(a, ctx->scopes.first_listener);
     iui_mem_free(a, ctx->scopes.first_frame_sub);
+    iui_mem_free(a, ctx->scopes.first_layout_obs);
 
     iui_mem_free(a, ctx->sigs.free_stack);
     iui_mem_free(a, ctx->sigs.alive);
@@ -287,6 +290,7 @@ iui_scope_t iui_scope_create(iui_ctx_t *ctx, iui_scope_t parent) {
     s->first_node[idx]      = IUI_INVALID_IDX;
     s->first_listener[idx]  = IUI_INVALID_IDX;
     s->first_frame_sub[idx] = IUI_INVALID_IDX;
+    s->first_layout_obs[idx] = IUI_INVALID_IDX;
 
     if (pidx != IUI_INVALID_IDX) {
         uint32_t last = s->last_child[pidx];
@@ -616,9 +620,10 @@ void iui_scope_dispose(iui_ctx_t *ctx, iui_scope_t scope) {
         if (ch_list != stack_ch) iui_mem_free(&ctx->alloc, ch_list);
     }
 
-    /* 2. Cancel scope-owned timers, frame subs & event listeners BEFORE freeing heap userdata in cleanups */
+    /* 2. Cancel scope-owned timers, frame subs, layout observers & event listeners BEFORE freeing heap userdata in cleanups */
     iui_async_cancel_scope_timers(ctx, sidx);
     iui_shader_cancel_scope_frames(ctx, sidx);
+    iui_layout_cancel_scope_obs(ctx, sidx);
     iui_event_cancel_scope_listeners(ctx, sidx);
 
     /* 3. Snapshot & detach effects owned by this scope, then dispose via generational handles */
@@ -1933,6 +1938,7 @@ struct iui_virtual_list {
     bool                  has_synced;
     int32_t               last_total;
     float                 last_rem_px;
+    float                 last_view_h;
     bool                  has_sel;
     int32_t               sel_idx;
 };
@@ -2008,9 +2014,11 @@ void iui_virtual_list_sync(iui_ctx_t *ctx, iui_virtual_list_t *vl) {
         iui_node_mark_dirty(ctx, vl->spacer, IUI_DIRTY_LAYOUT | IUI_DIRTY_PAINT);
     }
 
-    float scroll_y = ctx->nodes.layout_out[pidx].scroll_y;
-    float view_h   = ctx->nodes.layout_out[pidx].rect.h;
+    float scroll_y   = ctx->nodes.layout_out[pidx].scroll_y;
+    float raw_view_h = ctx->nodes.layout_out[pidx].rect.h;
+    float view_h     = raw_view_h;
     if (view_h <= 0.0f) view_h = 400.0f;
+    vl->last_view_h = raw_view_h;
 
     uint32_t first = 0u, last = 0u;
     if (total > 0u) {
@@ -2111,6 +2119,17 @@ static void iui_virt_on_scroll(iui_ev_t *ev, void *ud) {
     iui_virtual_list_sync(ev->ctx, vl);
 }
 
+static void iui_virt_on_layout(iui_ctx_t *ctx, iui_node_t node, iui_rect_t rect, void *ud) {
+    (void)node;
+    iui_virtual_list_t *vl = (iui_virtual_list_t *)ud;
+    if (!ctx || !vl || rect.h <= 0.0f) return;
+    float rem   = ctx->tokens.rem_px > 1.0f ? ctx->tokens.rem_px : 14.0f;
+    float row_h = fmaxf(1.0f, vl->row_height_rem * rem);
+    if (fabsf(rect.h - vl->last_view_h) > row_h * 0.5f) {
+        iui_virtual_list_sync(ctx, vl);
+    }
+}
+
 iui_virtual_list_t *iui_virtual_list_create(iui_ctx_t *ctx, iui_node_t scroll_parent,
                                             iui_sig_t total_count_sig, float row_height_rem,
                                             uint32_t overscan, iui_virt_key_fn key_fn,
@@ -2137,6 +2156,7 @@ iui_virtual_list_t *iui_virtual_list_create(iui_ctx_t *ctx, iui_node_t scroll_pa
     iui_on_cleanup(ctx, iui_virt_cleanup, vl);
     iui_effect_create(ctx, iui_virt_count_effect, vl);
     iui_node_on(ctx, scroll_parent, IUI_EV_SCROLL, false, iui_virt_on_scroll, vl);
+    iui_node_on_layout(ctx, scroll_parent, iui_virt_on_layout, vl);
     return vl;
 }
 

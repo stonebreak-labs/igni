@@ -1543,6 +1543,93 @@ static void test_responsive_topbar_and_hamburger_nav(void) {
     }
 }
 
+/* ==================== 7c. Tall Unclicked Studio Editor & Responsive Hardware Topology ==================== */
+
+static void test_studio_tall_unclicked_and_topology_responsive(void) {
+    /* 1. #/studio at 1280x960 WITHOUT clicking editor: line 25+ must be visible immediately in tree! */
+    {
+        char *argv[] = {
+            "./bin/ignite-ui-ctl", "run",
+            "--bin", "./bin/ignite-ui-site",
+            "--size", "1280x960",
+            "--route", "#/studio",
+            "--cmd", "tree; assert-audit",
+            NULL
+        };
+        proc_res_t r = run_exec_capture(argv);
+        bool has_line26 = r.out && (strstr(r.out, "on_toggle_details") != NULL || strstr(r.out, "  26 ") != NULL);
+        bool has_line32 = r.out && (strstr(r.out, "fmt_summary") != NULL || strstr(r.out, "  32 ") != NULL);
+        CHECK(r.rc == 0 && r.out && strstr(r.out, "\"failures\":0") && has_line26 && has_line32,
+              "studio(1280x960 unclicked): lines 26+ & 32+ rendered immediately on frame 1 without clicking");
+        if (!has_line26 || !has_line32 || r.rc != 0) {
+            fprintf(stderr, "studio tall unclicked failed: rc=%d has26=%d has32=%d\n", r.rc, has_line26, has_line32);
+        }
+        proc_res_free(&r);
+    }
+
+    /* 2. #/examples/topology at 999x900 (Medium half-screen tiled): keeps 4-col connected graph + Inspector drawer! */
+    {
+        char *argv[] = {
+            "./bin/ignite-ui-ctl", "run",
+            "--bin", "./bin/ignite-ui-site",
+            "--size", "999x900",
+            "--route", "#/examples/topology",
+            "--cmd",
+            "assert-visible \"HARDWARE TOPOLOGY\"; "
+            "assert-visible \"Game / Direct Bypass\"; "
+            "assert-visible \"Toggle Hardware Inspector drawer\"; "
+            "assert-visible \"Edit Routing\"; "
+            "assert-audit; "
+            "click-label \"Toggle Hardware Inspector drawer\"; "
+            "assert-visible \"Hardware Inspector\"; "
+            "assert-visible \"APP ROUTING\"; "
+            "assert-audit; "
+            "key Escape; "
+            "assert-audit",
+            NULL
+        };
+        proc_res_t r = run_exec_capture(argv);
+        CHECK(r.rc == 0 && r.out && strstr(r.out, "\"failures\":0"),
+              "topology(999x900 medium): keeps full-width 4-col graph + toggleable Hardware Inspector drawer with 0 audit issues");
+        if (r.rc != 0 && r.out) fprintf(stderr, "topo 999 out=%s\n", r.out);
+        proc_res_free(&r);
+    }
+
+    /* 3. #/examples/topology at 640x820 (Tablet) & 360x720 (Mobile): inline App Routing, NO stray Bezier legend! */
+    {
+        char *argv[] = {
+            "./bin/ignite-ui-ctl", "run",
+            "--bin", "./bin/ignite-ui-site",
+            "--size", "640x820",
+            "--route", "#/examples/topology",
+            "--cmd", "tree; scroll-to-label \"APP ROUTING\"; assert-visible \"APP ROUTING\"; assert-audit",
+            NULL
+        };
+        proc_res_t r = run_exec_capture(argv);
+        CHECK(r.rc == 0 && r.out && strstr(r.out, "\"failures\":0") &&
+              strstr(r.out, "Cross-GPU Offload") == NULL,
+              "topology(640x820 tablet): inline App Routing, zero stray Bezier ribbon legend & 0 audit issues");
+        if (r.rc != 0 && r.out) fprintf(stderr, "topo 640 out=%s\n", r.out);
+        proc_res_free(&r);
+    }
+    {
+        char *argv[] = {
+            "./bin/ignite-ui-ctl", "run",
+            "--bin", "./bin/ignite-ui-site",
+            "--size", "360x720",
+            "--route", "#/examples/topology",
+            "--cmd", "tree; scroll-to-label \"APP ROUTING\"; assert-visible \"APP ROUTING\"; assert-audit",
+            NULL
+        };
+        proc_res_t r = run_exec_capture(argv);
+        CHECK(r.rc == 0 && r.out && strstr(r.out, "\"failures\":0") &&
+              strstr(r.out, "Cross-GPU Offload") == NULL,
+              "topology(360x720 mobile): clean 1-col stack, zero stray Bezier ribbon legend & 0 audit issues");
+        if (r.rc != 0 && r.out) fprintf(stderr, "topo 360 out=%s\n", r.out);
+        proc_res_free(&r);
+    }
+}
+
 int main(void) {
     test_smooth_scroll_and_latching();
     test_theme_presets_wcag();
@@ -1555,6 +1642,7 @@ int main(void) {
     test_keyboard_wcag_live_journeys();
     test_examples_showcase_journeys();
     test_responsive_topbar_and_hamburger_nav();
+    test_studio_tall_unclicked_and_topology_responsive();
     printf("test_m4_site: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;
 }
