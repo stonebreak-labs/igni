@@ -463,7 +463,7 @@ static void test_m4_live_journey(void) {
     CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Home: click Compile & Run on inline C11 playground");
     proc_res_free(&r);
     r = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
-    CHECK(r.rc == 0 && r.out && strstr(r.out, "Compiled in ") && strstr(r.out, "WCAG)") == NULL,
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "Compiled ") && strstr(r.out, " ms") && strstr(r.out, "WCAG)") == NULL,
           "Home: inline Compile & Run succeeded cleanly with 0 WCAG issues");
     proc_res_free(&r);
     r = ctl_va(sock, "click-label", "Pulse +1", NULL, NULL, NULL);
