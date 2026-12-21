@@ -331,38 +331,26 @@ static void site_app_mount_into(iui_ctx_t *ctx, iui_win_t win, iui_node_t mount_
     app->bench_spark_ver   = iui_sig_i32(ctx, 0);
     app->bench_has_data    = iui_sig_bool(ctx, false);
     memset(app->bench_samples, 0, sizeof(app->bench_samples));
+    app->studio_vlist_total = iui_sig_i32(ctx, 100000);
+    app->studio_vlist_sel   = iui_sig_i32(ctx, 0);
+    app->studio_vlist_info  = iui_sig_str(ctx, "100,000-row virtual list - scroll to see live mounted slot count.");
 
-    /* Real Live Token, Audit & Causal Trace Developer Studio */
-    const iui_theme_t *init_th = iui_ctx_theme(ctx);
-    app->studio_file_idx      = iui_sig_i32(ctx, 0);
-    app->studio_tree_sel      = iui_sig_i32(ctx, 2);
-    app->studio_h_split       = iui_sig_f32(ctx, 0.28f);
-    app->studio_v_split       = iui_sig_f32(ctx, 0.56f);
-    app->studio_bottom_tab    = iui_sig_i32(ctx, 0);
-    app->studio_font_px       = iui_sig_f32(ctx, init_th ? init_th->base_font_px : 15.0f);
-    app->studio_radius_px     = iui_sig_f32(ctx, init_th ? init_th->corner_radius : 8.0f);
-    app->studio_wcag_pri      = iui_memo_str(ctx, studio_compute_wcag_pri, app);
-    app->studio_wcag_acc      = iui_memo_str(ctx, studio_compute_wcag_acc, app);
-    app->studio_wcag_btn      = iui_memo_str(ctx, studio_compute_wcag_btn, app);
-    app->studio_trace_summary = iui_sig_str(ctx, "Causal trace active in Studio — click Refresh Trace after interacting.");
-    app->studio_trace_text    = iui_sig_str(ctx, "");
-    app->studio_audit_badge   = iui_sig_str(ctx, "Ready");
-    app->studio_audit_tone    = iui_sig_i32(ctx, (int32_t)IUI_TONE_DEFAULT);
-    app->studio_audit_summary = iui_sig_str(ctx, "Click Run Audit to execute iui_audit_window() live on Studio.");
-    app->studio_audit_json    = iui_sig_str(ctx, "{\"status\":\"ready\"}");
-    app->studio_vlist_total   = iui_sig_i32(ctx, 100000);
-    app->studio_vlist_sel     = iui_sig_i32(ctx, 0);
-    app->studio_vlist_info    = iui_sig_str(ctx, "100,000-row O(visible) virtualization benchmark — scroll to inspect live mounted slot count.");
-    app->studio_active_file   = iui_sig_str(ctx, site_get_studio_file(0u)->path);
-    app->studio_doc           = iui_doc_create(ctx, site_get_studio_file(0u)->source);
-    app->studio_status_txt    = iui_memo_str(ctx, studio_compute_status, app);
-
-    app->studio_tree_items[0] = (iui_tree_item_t){ 1u, 0u, "examples",           "v0.1.0", IUI_ICON_FOLDER, true,  true  };
-    app->studio_tree_items[1] = (iui_tree_item_t){ 2u, 1u, "hello_app.c",        "C11",    IUI_ICON_CODE,   false, false };
-    app->studio_tree_items[2] = (iui_tree_item_t){ 3u, 1u, "sysmon.c",           "Linux",  IUI_ICON_CODE,   false, false };
-    app->studio_tree_items[3] = (iui_tree_item_t){ 4u, 1u, "notes.c",            "App",    IUI_ICON_CODE,   false, false };
-    app->studio_tree_items[4] = (iui_tree_item_t){ 5u, 1u, "reactive_signals.c", "Signals",IUI_ICON_CODE,   false, false };
-    app->studio_tree_items[5] = (iui_tree_item_t){ 6u, 1u, "Makefile",           "Build",  IUI_ICON_FILE,   false, false };
+    /* Real Live In-Browser & Native C11 Compiler Studio */
+    (void)site_get_studio_file;
+    app->studio_template_idx  = iui_sig_i32(ctx, 0);
+    app->studio_viewport_mode = iui_sig_i32(ctx, 0);
+    app->studio_zoom_mode     = iui_sig_i32(ctx, 0);
+    app->studio_h_split       = iui_sig_f32(ctx, 0.50f);
+    app->studio_compile_badge = iui_sig_str(ctx, "Ready");
+    app->studio_compile_tone  = iui_sig_i32(ctx, (int32_t)IUI_TONE_DEFAULT);
+    app->studio_diag_badge    = iui_sig_str(ctx, "0 errors - 0 lint warnings");
+    app->studio_diag_tone     = iui_sig_i32(ctx, (int32_t)IUI_TONE_SUCCESS);
+    app->studio_diag_text     = iui_sig_str(ctx, "Click Compile & Run (Ctrl+Enter) to compile studio.c live.");
+    app->studio_audit_badge   = iui_sig_str(ctx, "PASS - 0 issues");
+    app->studio_audit_tone    = iui_sig_i32(ctx, (int32_t)IUI_TONE_SUCCESS);
+    app->studio_audit_summary = iui_sig_str(ctx, "Nodes mounted: 0  |  Layout passes since mount: 0");
+    app->studio_audit_details = iui_sig_str(ctx, "Click Run WCAG Audit to inspect the live compiled preview.");
+    app->studio_doc           = iui_doc_create(ctx, site_get_studio_template(0u)->source);
 
     iui_on_cleanup(ctx, site_app_cleanup_docs, app);
 

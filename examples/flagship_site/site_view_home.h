@@ -481,7 +481,7 @@ static void home_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                                     .variant = IUI_BTN_TINTED, .on_click = home_on_go_docs, .ud = app,
                                 });
                                 IUI_BUTTON(&(iui_btn_t){
-                                    .label = "Studio", .a11y_label = "Open live Developer Studio",
+                                    .label = "Live C11 Studio", .a11y_label = "Open live in-browser and native C11 Compiler Studio",
                                     .icon = IUI_ICON_TERMINAL,
                                     .variant = IUI_BTN_SURFACE, .on_click = home_on_go_studio, .ud = app,
                                 });

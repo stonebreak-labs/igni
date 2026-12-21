@@ -651,28 +651,72 @@ static void test_m4_live_journey(void) {
           "Benchmarks: 100k virtual list scrolled smoothly past Row #000000");
     proc_res_free(&r);
 
-    /* F. Navigate to Real Developer Studio + Live Token Workbench + Source Browser + Causal Trace + Live Audit */
+    /* F. Navigate to Real Live C11 Studio + Compile/Run All 4 Templates + Syntax Error + Live WCAG Bug Audit */
     r = ctl_va(sock, "click-label", "Studio", NULL, NULL, NULL);
-    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "navigate to Developer Studio"); proc_res_free(&r);
-    r = ctl_va(sock, "click-label", "sysmon.c", NULL, NULL, NULL);
-    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Studio: click sysmon.c in real example tree"); proc_res_free(&r);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "navigate to Ignite C11 Studio"); proc_res_free(&r);
     r = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
-    CHECK(r.rc == 0 && r.out && strstr(r.out, "examples/sysmon/main.c"),
-          "Studio: active file switched cleanly to examples/sysmon/main.c");
-    CHECK(r.rc == 0 && r.out &&
-          (strstr(r.out, "signal_write") != NULL || strstr(r.out, "node_dirty") != NULL || strstr(r.out, "layout_solve") != NULL),
-          "Studio: real causal trace stream displays captured signal/dirty/layout events");
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "Live Signal Counter") && strstr(r.out, "Clicks: 3") &&
+          strstr(r.out, "PASS - 0 issues"),
+          "Studio: default Counter & Signals template auto-compiles & mounts with PASS - 0 issues");
     proc_res_free(&r);
 
-    r = ctl_va(sock, "click-label", "Live Audit", NULL, NULL, NULL);
-    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Studio: switch to Live Audit tab"); proc_res_free(&r);
-    r = ctl_va(sock, "click-label", "Run live Studio scene audit", NULL, NULL, NULL);
-    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Studio: run live iui_audit_window()"); proc_res_free(&r);
+    r = ctl_va(sock, "click-label", "Add +1", NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Studio: click live compiled Add +1 button"); proc_res_free(&r);
     r = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
-    CHECK(r.rc == 0 && r.out && strstr(r.out, "PASS - 0 issues"),
-          "Studio: live scene audit reports PASS - 0 issues");
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "Clicks: 4"),
+          "Studio: live compiled widget responds to clicks (Clicks: 3 -> Clicks: 4)");
     proc_res_free(&r);
 
+    /* Switch to Template 2 (Settings Card) & Template 3 (Vector & Card) */
+    r = ctl_va(sock, "click-label", "Starter Template", NULL, NULL, NULL); proc_res_free(&r);
+    r = ctl_va(sock, "click-label", "Settings Card", NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Studio: select Settings Card template"); proc_res_free(&r);
+    r = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "Display & Renderer Settings") && strstr(r.out, "PASS - 0 issues"),
+          "Studio: Settings Card template compiles & passes live WCAG audit");
+    proc_res_free(&r);
+
+    r = ctl_va(sock, "click-label", "Starter Template", NULL, NULL, NULL); proc_res_free(&r);
+    r = ctl_va(sock, "click-label", "Vector & Card", NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Studio: select Vector & Card template"); proc_res_free(&r);
+    r = ctl_va(sock, "click-label", "Cycle Accent", NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Studio: interact with compiled Vector & Card widget"); proc_res_free(&r);
+    r = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "2D Bezier Vector Emblem") && strstr(r.out, "Token: Success"),
+          "Studio: Vector & Card template renders Bezier emblem & responds to Cycle Accent");
+    proc_res_free(&r);
+
+    /* Intentional WCAG Bug template: compile -> audit catches violations -> switch back -> 0 issues */
+    r = ctl_va(sock, "click-label", "Starter Template", NULL, NULL, NULL); proc_res_free(&r);
+    r = ctl_va(sock, "click-label", "WCAG Bug Demo", NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Studio: load Intentional WCAG Bug template"); proc_res_free(&r);
+    r = ctl_va(sock, "click-label", "Compile and run C11 code (Ctrl+Enter)", NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Studio: compile Intentional WCAG Bug template"); proc_res_free(&r);
+    r = ctl_va(sock, "click-label", "Run live WCAG audit on preview", NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Studio: run live WCAG audit on buggy preview"); proc_res_free(&r);
+    r = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "FAIL -") &&
+          strstr(r.out, "CONTRAST_LOW") && strstr(r.out, "HIT_TARGET_SMALL"),
+          "Studio: live WCAG auditor catches CONTRAST_LOW & HIT_TARGET_SMALL in Intentional WCAG Bug");
+    proc_res_free(&r);
+
+    /* Intentional syntax error recovery: type broken C11 -> Compile & Run -> inline error shown without crash */
+    r = ctl_va(sock, "click-label", "Studio C11 code editor", NULL, NULL, NULL); proc_res_free(&r);
+    r = ctl_va(sock, "type", "!!!BROKEN_SYNTAX", NULL, NULL, NULL); proc_res_free(&r);
+    r = ctl_va(sock, "click-label", "Compile and run C11 code (Ctrl+Enter)", NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Studio: compile broken C11 safely without crashing"); proc_res_free(&r);
+    r = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "Compiler error") && strstr(r.out, "studio.c:"),
+          "Studio: broken C11 displays exact inline studio.c compiler error");
+    proc_res_free(&r);
+
+    /* Switch back to clean Counter & Signals template -> 0 issues */
+    r = ctl_va(sock, "click-label", "Starter Template", NULL, NULL, NULL); proc_res_free(&r);
+    r = ctl_va(sock, "click-label", "Counter & Signals", NULL, NULL, NULL); proc_res_free(&r);
+    r = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "PASS - 0 issues") && strstr(r.out, "0 err - 0 lint"),
+          "Studio: switching back to Counter & Signals restores clean build and PASS - 0 issues");
+    proc_res_free(&r);
     /* G. Command Palette (Ctrl+K) route jump back to Home + post-Studio hover/click/scroll regression */
     r = ctl_va(sock, "key", "Ctrl+K", NULL, NULL, NULL);
     CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "open Command Palette with Ctrl+K"); proc_res_free(&r);
@@ -999,6 +1043,8 @@ static void test_m4_verify_and_lint(void) {
         "examples/flagship_site/site_view_components.h",
         "examples/flagship_site/site_view_docs.h",
         "examples/flagship_site/site_view_benchmarks.h",
+        "examples/flagship_site/site_studio_templates.h",
+        "examples/flagship_site/site_studio_compiler.h",
         "examples/flagship_site/site_view_studio.h",
         "examples/flagship_site/site_scene.h",
         "examples/sysmon/main.c",
@@ -1058,7 +1104,7 @@ static void test_m11e_live_zoom_and_ctl_journeys(void) {
         proc_res_free(&r);
     }
 
-    /* 3. #/studio: live Aa zoom syncs Font Scale slider & footer + dragging Font Scale stays 0 audit issues */
+    /* 3. #/studio: live preview frame (Tablet/Narrow/Full) + 150%/200% zoom stay 0 audit issues */
     {
         char *argv[] = {
             "./bin/ignite-ui-ctl", "run",
@@ -1066,17 +1112,17 @@ static void test_m11e_live_zoom_and_ctl_journeys(void) {
             "--size", "1280x800", "--font-px", "15", "--route", "#/studio",
             "--cmd",
             "assert-audit; "
-            "click-label --exact \"Cycle font scale 100% 125% 150%\"; "
-            "assert-audit; assert-visible \"Font 19px\"; "
-            "click-label --exact \"Cycle font scale 100% 125% 150%\"; "
-            "assert-audit; assert-visible \"Font 23px\"; "
-            "drag-label --exact \"Font Scale\" 0.9 0.35; "
-            "assert-audit; assert-visible \"Font 16px\"",
+            "click-label --exact \"Tablet (640px)\"; assert-audit; "
+            "click-label --exact \"Narrow (310px)\"; assert-audit; "
+            "click-label --exact \"Full\"; assert-audit; "
+            "click-label --exact \"150%\"; assert-audit; "
+            "click-label --exact \"200%\"; assert-audit; "
+            "click-label --exact \"100%\"; assert-audit",
             NULL
         };
         proc_res_t r = run_exec_capture(argv);
         CHECK(r.rc == 0 && r.out && strstr(r.out, "\"failures\":0"),
-              "m11e: #/studio live Aa zoom + Font Scale slider sync & 0 audit issues (incl. IUI_TREE & Toast)");
+              "m11e: #/studio live Preview Frame (Full/Tablet/Narrow) + Text Zoom (100%/150%/200%) pass 0 audit issues");
         if (r.rc != 0 && r.out) fprintf(stderr, "%s\n", r.out);
         proc_res_free(&r);
     }
@@ -1170,7 +1216,7 @@ static void test_keyboard_wcag_live_journeys(void) {
         proc_res_t r = run_exec_capture(argv);
         CHECK(r.rc == 0 && r.out &&
               strstr(r.out, "\"failures\":0") != NULL &&
-              strstr(r.out, "\"label\":\"Studio editor diagnostics split\"") != NULL,
+              strstr(r.out, "\"label\":\"Studio editor preview split\"") != NULL,
               "kb_live: Studio CodeEditor Escape steps out to next focusable control with 0 audit issues");
         if (r.rc != 0 && r.out) fprintf(stderr, "%s\n", r.out);
         proc_res_free(&r);

@@ -6,4 +6,5 @@ bin/
 *.spv
 *.spv.h
 *.wasm
+!site/studio/cc.wasm
 .DS_Store
