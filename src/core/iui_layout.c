@@ -1288,11 +1288,17 @@ static void iui_layout_node(iui_solve_env_t *env, uint32_t idx, float x, float y
                          ? iui_val_resolve(cli->width_val, cli->width_u, w, env->rem_px, cs.x) : cs.x;
                 float ch = iui_unit_is_definite(cli->height_u)
                          ? iui_val_resolve(cli->height_val, cli->height_u, h, env->rem_px, cs.y) : cs.y;
-                iui_layout_node(env, c, x + ix - lo->scroll_x, y + iy - lo->scroll_y, cw, ch, child_clip);
-                float abs_r = ix + fmaxf(cw, n->layout_out[c].content_w);
-                float abs_b = iy + fmaxf(ch, n->layout_out[c].content_h);
-                if (abs_r > lo->content_w) lo->content_w = abs_r;
-                if (abs_b > lo->content_h) lo->content_h = abs_b;
+                bool is_portal_root = (li->flags & IUI_LH_PORTAL_ROOT) != 0u;
+                iui_rect_t abs_clip = is_portal_root ? iui_rect_intersect(clip, lo->rect) : child_clip;
+                float abs_x = is_portal_root ? (x + ix) : (x + ix - lo->scroll_x);
+                float abs_y = is_portal_root ? (y + iy) : (y + iy - lo->scroll_y);
+                iui_layout_node(env, c, abs_x, abs_y, cw, ch, abs_clip);
+                if (!is_portal_root) {
+                    float abs_r = ix + fmaxf(cw, n->layout_out[c].content_w);
+                    float abs_b = iy + fmaxf(ch, n->layout_out[c].content_h);
+                    if (abs_r > lo->content_w) lo->content_w = abs_r;
+                    if (abs_b > lo->content_h) lo->content_h = abs_b;
+                }
             } else if (n->layout_hot[c].pos == (uint8_t)IUI_POS_ANCHORED) {
                 iui_env_record_anchored(env, c);
             }
@@ -1339,27 +1345,51 @@ static void iui_layout_solve_anchored(iui_solve_env_t *env) {
             arect = n->layout_out[aidx].rect;
         }
 
-        iui_vec2_t ms = iui_measure_node(env, idx, env->win_w - margin * 2.0f, env->win_h - margin * 2.0f);
-        float w = iui_clamp_axis_ext(ms.x, lx, true,  env->win_w, env->rem_px);
-        float h = iui_clamp_axis_ext(ms.y, lx, false, env->win_h, env->rem_px);
+        iui_rect_t bounds  = vp;
+        iui_rect_t clip_vp = vp;
+        bool in_portal = false;
+        uint32_t par = n->parent[idx];
+        if (par != IUI_INVALID_IDX && n->alive[par] &&
+            (n->layout_hot[par].flags & IUI_LH_PORTAL_ROOT) != 0u) {
+            iui_rect_t pr = n->layout_out[par].rect;
+            if (pr.w >= 1.0f && pr.h >= 1.0f) {
+                bounds    = pr;
+                clip_vp   = iui_rect_intersect(n->layout_out[par].clip_rect, pr);
+                in_portal = true;
+            }
+        }
+
+        float avail_w = fmaxf(1.0f, bounds.w - margin * 2.0f);
+        float avail_h = fmaxf(1.0f, bounds.h - margin * 2.0f);
+        iui_vec2_t ms = iui_measure_node(env, idx, avail_w, avail_h);
+        float w = iui_clamp_axis_ext(ms.x, lx, true,  bounds.w, env->rem_px);
+        float h = iui_clamp_axis_ext(ms.y, lx, false, bounds.h, env->rem_px);
         float off = lx ? lx->anchor_offset_px : 0.0f;
         iui_side_t side = lx ? (iui_side_t)lx->anchor_side : IUI_SIDE_BOTTOM;
         uint8_t a_align = lx ? lx->anchor_align : (uint8_t)IUI_START;
         bool flip_clamp = (li->flags & IUI_LH_FLIP_CLAMP) != 0u;
+        if (in_portal && flip_clamp) {
+            if (w > avail_w) w = avail_w;
+            if (h > avail_h) h = avail_h;
+        }
 
-        /* Smart viewport flip if requested */
+        /* Smart portal/viewport flip if requested */
+        float bx0 = bounds.x;
+        float by0 = bounds.y;
+        float bx1 = bounds.x + bounds.w;
+        float by1 = bounds.y + bounds.h;
         if (flip_clamp) {
-            if (side == IUI_SIDE_BOTTOM && (arect.y + arect.h + off + h > env->win_h - margin) &&
-                (arect.y - off - h >= margin)) {
+            if (side == IUI_SIDE_BOTTOM && (arect.y + arect.h + off + h > by1 - margin) &&
+                (arect.y - off - h >= by0 + margin)) {
                 side = IUI_SIDE_TOP;
-            } else if (side == IUI_SIDE_TOP && (arect.y - off - h < margin) &&
-                       (arect.y + arect.h + off + h <= env->win_h - margin)) {
+            } else if (side == IUI_SIDE_TOP && (arect.y - off - h < by0 + margin) &&
+                       (arect.y + arect.h + off + h <= by1 - margin)) {
                 side = IUI_SIDE_BOTTOM;
-            } else if (side == IUI_SIDE_RIGHT && (arect.x + arect.w + off + w > env->win_w - margin) &&
-                       (arect.x - off - w >= margin)) {
+            } else if (side == IUI_SIDE_RIGHT && (arect.x + arect.w + off + w > bx1 - margin) &&
+                       (arect.x - off - w >= bx0 + margin)) {
                 side = IUI_SIDE_LEFT;
-            } else if (side == IUI_SIDE_LEFT && (arect.x - off - w < margin) &&
-                       (arect.x + arect.w + off + w <= env->win_w - margin)) {
+            } else if (side == IUI_SIDE_LEFT && (arect.x - off - w < bx0 + margin) &&
+                       (arect.x + arect.w + off + w <= bx1 - margin)) {
                 side = IUI_SIDE_RIGHT;
             }
         }
@@ -1381,14 +1411,16 @@ static void iui_layout_solve_anchored(iui_solve_env_t *env) {
         }
 
         if (flip_clamp) {
-            float max_x = env->win_w - w - margin;
-            float max_y = env->win_h - h - margin;
-            px = iui_clampf(px, margin, max_x > margin ? max_x : margin);
-            py = iui_clampf(py, margin, max_y > margin ? max_y : margin);
+            float min_x = bx0 + margin;
+            float min_y = by0 + margin;
+            float max_x = bx1 - w - margin;
+            float max_y = by1 - h - margin;
+            px = iui_clampf(px, min_x, max_x > min_x ? max_x : min_x);
+            py = iui_clampf(py, min_y, max_y > min_y ? max_y : min_y);
         }
 
         n->dirty[idx] |= IUI_DIRTY_LAYOUT;
-        iui_layout_node(env, idx, px, py, w, h, vp);
+        iui_layout_node(env, idx, px, py, w, h, clip_vp);
         env->cur_bp_w = prev_bp_w;
         env->cur_bp   = prev_bp;
     }

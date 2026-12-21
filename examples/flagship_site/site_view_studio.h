@@ -249,7 +249,8 @@ static void studio_viewport_effect(iui_ctx_t *ctx, void *ud) {
     float rem_px = (tok && tok->rem_px > 1.0f) ? tok->rem_px : 15.0f;
     float scope_w = 0.0f;
     iui_layout_in_t li = *iui_node_get_layout(ctx, app->studio_preview_frame);
-    li.width = iui_pct(100.0f);
+    li.width         = iui_pct(100.0f);
+    li.clip_overflow = true;
     if (mode == 1)      { li.max_w = iui_rem(42.5f); scope_w = 42.5f * rem_px; } /* ~640px Tablet frame */
     else if (mode == 2) { li.max_w = iui_rem(20.6f); scope_w = 20.6f * rem_px; } /* ~310px Narrow mobile frame */
     else                { li.max_w = iui_auto();     scope_w = 0.0f;           } /* Full available preview width */
@@ -427,11 +428,13 @@ static void studio_mount_preview_pane(iui_ctx_t *ctx, site_app_t *app, bool comp
         }) {
             app->studio_preview_frame = iui_build_box(ctx, &(iui_box_t){
                 .layout = { .dir = IUI_DIR_COL, .w = iui_pct(100.0f),
-                            .pad = iui_pad_rem(0.65f), .gap = iui_rem(0.50f) },
+                            .pad = iui_pad_rem(0.65f), .gap = iui_rem(0.50f),
+                            .clip_overflow = true, .portal_root = true },
                 .style  = { .bg_tok = IUI_TOK_SURFACE_BASE, .border_tok = IUI_TOK_BORDER_STRONG,
                             .border_w = 1.0f, .radius_rem = 0.55f },
                 .role   = IUI_A11Y_ROLE_REGION, .a11y_label = "Compiled C11 preview stage",
             });
+            iui_node_set_portal_root(ctx, app->studio_preview_frame, true);
             app->studio_preview_root = app->studio_preview_frame;
         }
 

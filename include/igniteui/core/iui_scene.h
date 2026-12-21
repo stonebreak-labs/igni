@@ -309,6 +309,10 @@ float      iui_node_bp_width_rem(const iui_ctx_t *ctx, iui_node_t node);
 iui_bp_t   iui_node_breakpoint(const iui_ctx_t *ctx, iui_node_t node);
 bool       iui_node_is_visible(const iui_ctx_t *ctx, iui_node_t node);
 
+/* Overlay portal containment boundary (drawers/modals/popovers/selects stay inside nearest portal root) */
+void       iui_node_set_portal_root(iui_ctx_t *ctx, iui_node_t node, bool enabled);
+bool       iui_node_is_portal_root(const iui_ctx_t *ctx, iui_node_t node);
+
 /* ==================== Retained Node CRUD & Tree Operations ==================== */
 
 bool       iui_nodes_reserve(iui_ctx_t *ctx, uint32_t capacity);

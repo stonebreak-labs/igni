@@ -908,10 +908,12 @@ static void home_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                                 app->home_play_preview_root = iui_build_box(ctx, &(iui_box_t){
                                     .layout = { .dir = IUI_DIR_COL, .w = iui_pct(100.0f),
                                                 .align_x = IUI_START, .align_y = IUI_START,
-                                                .gap = iui_rem(0.50f), .h = iui_grow(1.0f) },
+                                                .gap = iui_rem(0.50f), .h = iui_grow(1.0f),
+                                                .clip_overflow = true, .portal_root = true },
                                     .role   = IUI_A11Y_ROLE_REGION,
                                     .a11y_label = "Home live C11 preview",
                                 });
+                                iui_node_set_portal_root(ctx, app->home_play_preview_root, true);
                             }
                         }
 

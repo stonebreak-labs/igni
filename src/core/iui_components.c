@@ -42,6 +42,16 @@ static iui_node_t find_win_root_for_node(const iui_ctx_t *ctx, iui_node_t node) 
     return IUI_NODE_NULL;
 }
 
+static iui_node_t find_portal_root_for_node(const iui_ctx_t *ctx, iui_node_t node) {
+    iui_node_t cur = node;
+    uint32_t guard = 0u;
+    while (!iui_node_is_null(cur) && guard++ < 256u) {
+        if (iui_node_is_portal_root(ctx, cur)) return cur;
+        cur = iui_node_parent(ctx, cur);
+    }
+    return find_win_root_for_node(ctx, node);
+}
+
 static iui_win_t find_win_handle_for_node(const iui_ctx_t *ctx, iui_node_t node) {
     uint32_t idx = 0u;
     if (!iui_node_resolve(ctx, node, &idx)) return IUI_WIN_NULL;
@@ -1270,6 +1280,8 @@ iui_node_t iui_build_select(iui_ctx_t *ctx, const iui_select_t *spec) {
 
     iui_node_t wroot = find_win_root_for_node(ctx, trig);
     if (iui_node_is_null(wroot)) wroot = col;
+    iui_node_t proot = find_portal_root_for_node(ctx, trig);
+    if (iui_node_is_null(proot)) proot = wroot;
 
     iui_select_rt_t *rt = (iui_select_rt_t *)iui_mem_calloc(&ctx->alloc, 1u, sizeof(iui_select_rt_t));
     if (!rt) return trig;
@@ -1287,9 +1299,9 @@ iui_node_t iui_build_select(iui_ctx_t *ctx, const iui_select_t *spec) {
     rt->opt_nodes = (iui_node_t *)iui_mem_calloc(&ctx->alloc, spec->count ? spec->count : 1u, sizeof(iui_node_t));
     rt->opt_lbls  = (iui_node_t *)iui_mem_calloc(&ctx->alloc, spec->count ? spec->count : 1u, sizeof(iui_node_t));
 
-    /* Mount anchored flip/clamped dropdown directly under window root (never clipped!) */
+    /* Mount anchored flip/clamped dropdown under nearest portal root (or window root) */
     rt->menu = iui_node_create(ctx, IUI_NODE_BOX);
-    iui_node_append(ctx, wroot, rt->menu);
+    iui_node_append(ctx, proot, rt->menu);
     {
         iui_layout_in_t li = iui_layout_in_default();
         li.display          = IUI_DISPLAY_NONE;
@@ -1961,6 +1973,8 @@ iui_node_t iui_build_nav_menu(iui_ctx_t *ctx, const iui_nav_menu_spec_t *spec) {
     if (!spec || !spec->items || spec->item_count == 0u || iui_node_is_null(host)) return host;
 
     iui_node_t wroot = find_win_root_for_node(ctx, host);
+    iui_node_t proot = find_portal_root_for_node(ctx, host);
+    if (iui_node_is_null(proot)) proot = wroot;
     iui_win_t  win   = find_win_handle_for_node(ctx, host);
     const char *mlbl = (spec->menu_label && spec->menu_label[0]) ? spec->menu_label : "Navigation menu";
 
@@ -2069,9 +2083,9 @@ iui_node_t iui_build_nav_menu(iui_ctx_t *ctx, const iui_nav_menu_spec_t *spec) {
     iui_builder_pop(ctx);
 
     /* 3. Frosted dropdown navigation menu anchored cleanly below trigger_btn */
-    if (!iui_node_is_null(wroot)) {
+    if (!iui_node_is_null(proot)) {
         rt->popup = iui_node_create(ctx, IUI_NODE_BOX);
-        iui_node_append(ctx, wroot, rt->popup);
+        iui_node_append(ctx, proot, rt->popup);
         {
             iui_layout_in_t pli = iui_layout_in_default();
             pli.display          = IUI_DISPLAY_NONE;
@@ -3750,8 +3764,9 @@ static void iui_dnd_on_start(iui_ev_t *ev, void *ud) {
         ev->ctx->nodes.layout_hot[gidx].display = (uint8_t)IUI_DISPLAY_FLEX;
         iui_layout_ext_t *glx = iui_node_layout_ext_ensure(ev->ctx, gidx);
         if (glx) {
-            glx->inset_x = iui_px(ev->x + 10.0f);
-            glx->inset_y = iui_px(ev->y - 16.0f);
+            iui_rect_t pr = iui_node_rect(ev->ctx, iui_node_parent(ev->ctx, rt->ghost));
+            glx->inset_x = iui_px(ev->x - pr.x + 10.0f);
+            glx->inset_y = iui_px(ev->y - pr.y - 16.0f);
         }
         iui_node_mark_dirty(ev->ctx, rt->ghost, IUI_DIRTY_LAYOUT | IUI_DIRTY_PAINT);
     }
@@ -3765,8 +3780,9 @@ static void iui_dnd_on_move_over(iui_ev_t *ev, void *ud) {
     if (iui_node_resolve(ev->ctx, rt->ghost, &gidx)) {
         iui_layout_ext_t *glx = iui_node_layout_ext_ensure(ev->ctx, gidx);
         if (glx) {
-            glx->inset_x = iui_px(ev->x + 10.0f);
-            glx->inset_y = iui_px(ev->y - 16.0f);
+            iui_rect_t pr = iui_node_rect(ev->ctx, iui_node_parent(ev->ctx, rt->ghost));
+            glx->inset_x = iui_px(ev->x - pr.x + 10.0f);
+            glx->inset_y = iui_px(ev->y - pr.y - 16.0f);
         }
         iui_node_mark_dirty(ev->ctx, rt->ghost, IUI_DIRTY_LAYOUT | IUI_DIRTY_PAINT);
     }
@@ -3829,6 +3845,8 @@ iui_node_t iui_build_dnd_list(iui_ctx_t *ctx, const iui_dnd_list_t *spec) {
 
     iui_node_t wroot = find_win_root_for_node(ctx, box);
     if (iui_node_is_null(wroot)) wroot = box;
+    iui_node_t proot = find_portal_root_for_node(ctx, box);
+    if (iui_node_is_null(proot)) proot = wroot;
 
     iui_dnd_rt_t *rt = (iui_dnd_rt_t *)iui_mem_calloc(&ctx->alloc, 1u, sizeof(iui_dnd_rt_t));
     if (!rt) return box;
@@ -3846,9 +3864,9 @@ iui_node_t iui_build_dnd_list(iui_ctx_t *ctx, const iui_dnd_list_t *spec) {
     rt->rows       = (iui_node_t *)iui_mem_calloc(&ctx->alloc, spec->count, sizeof(iui_node_t));
     rt->lbls       = (iui_node_t *)iui_mem_calloc(&ctx->alloc, spec->count, sizeof(iui_node_t));
 
-    /* Floating ghost card under window root */
+    /* Floating ghost card under nearest portal root (or window root) */
     rt->ghost = iui_node_create(ctx, IUI_NODE_BOX);
-    iui_node_append(ctx, wroot, rt->ghost);
+    iui_node_append(ctx, proot, rt->ghost);
     {
         iui_layout_in_t li = iui_layout_in_default();
         li.display     = IUI_DISPLAY_NONE;
@@ -3987,9 +4005,11 @@ static iui_node_t build_modal_or_drawer(iui_ctx_t *ctx, const char *title, iui_s
     iui_node_t par = iui_builder_parent(ctx);
     iui_node_t wroot = find_win_root_for_node(ctx, par);
     if (iui_node_is_null(wroot)) wroot = par;
+    iui_node_t proot = find_portal_root_for_node(ctx, par);
+    if (iui_node_is_null(proot)) proot = wroot;
 
     iui_node_t scrim = iui_node_create(ctx, IUI_NODE_BOX);
-    iui_node_append(ctx, wroot, scrim);
+    iui_node_append(ctx, proot, scrim);
     {
         iui_layout_in_t li = iui_layout_in_default();
         li.display     = IUI_DISPLAY_NONE;
@@ -4303,11 +4323,14 @@ static void iui_pop_key(iui_ev_t *ev, void *ud) {
 
 iui_node_t iui_build_popover(iui_ctx_t *ctx, const iui_popover_t *spec) {
     if (!spec) return IUI_NODE_NULL;
-    iui_node_t wroot = find_win_root_for_node(ctx, !iui_node_is_null(spec->anchor) ? spec->anchor : iui_builder_parent(ctx));
+    iui_node_t ref   = !iui_node_is_null(spec->anchor) ? spec->anchor : iui_builder_parent(ctx);
+    iui_node_t wroot = find_win_root_for_node(ctx, ref);
     if (iui_node_is_null(wroot)) return IUI_NODE_NULL;
+    iui_node_t proot = find_portal_root_for_node(ctx, ref);
+    if (iui_node_is_null(proot)) proot = wroot;
 
     iui_node_t pop = iui_node_create(ctx, IUI_NODE_BOX);
-    iui_node_append(ctx, wroot, pop);
+    iui_node_append(ctx, proot, pop);
     {
         iui_layout_in_t li = iui_layout_in_default();
         li.display          = IUI_DISPLAY_NONE;

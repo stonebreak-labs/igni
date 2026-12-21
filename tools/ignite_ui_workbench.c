@@ -600,10 +600,12 @@ static void wb_mount(iui_ctx_t *ctx, iui_win_t win, void *ud) {
                 wb->stage_wrap = iui_builder_parent(ctx);
                 wb->stage_node = iui_build_box(ctx, &(iui_box_t){
                     .layout = { .fill = true, .dir = IUI_DIR_COL,
-                                .w = iui_pct(100.0f), .h = iui_grow(1.0f), .clip_overflow = true },
+                                .w = iui_pct(100.0f), .h = iui_grow(1.0f),
+                                .clip_overflow = true, .portal_root = true },
                     .style  = { .bg_tok = IUI_TOK_SURFACE_BASE },
                     .role   = IUI_A11Y_ROLE_REGION, .a11y_label = "Hosted application preview",
                 });
+                iui_node_set_portal_root(ctx, wb->stage_node, true);
             }
         }
     }

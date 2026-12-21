@@ -1011,6 +1011,23 @@ bool iui_node_is_visible(const iui_ctx_t *ctx, iui_node_t node) {
     return iui_node_is_effectively_visible(ctx, node);
 }
 
+void iui_node_set_portal_root(iui_ctx_t *ctx, iui_node_t node, bool enabled) {
+    uint32_t idx = 0u;
+    if (!iui_node_resolve(ctx, node, &idx)) return;
+    bool had = (ctx->nodes.layout_hot[idx].flags & IUI_LH_PORTAL_ROOT) != 0u;
+    if (enabled) ctx->nodes.layout_hot[idx].flags |= IUI_LH_PORTAL_ROOT;
+    else         ctx->nodes.layout_hot[idx].flags &= (uint8_t)~IUI_LH_PORTAL_ROOT;
+    if (had != enabled) {
+        iui_node_mark_dirty(ctx, node, IUI_DIRTY_LAYOUT | IUI_DIRTY_SUBTREE | IUI_DIRTY_PAINT);
+    }
+}
+
+bool iui_node_is_portal_root(const iui_ctx_t *ctx, iui_node_t node) {
+    uint32_t idx = 0u;
+    if (!iui_node_resolve(ctx, node, &idx)) return false;
+    return (ctx->nodes.layout_hot[idx].flags & IUI_LH_PORTAL_ROOT) != 0u;
+}
+
 iui_node_t iui_win_root(const iui_ctx_t *ctx, iui_win_t win) {
     uint32_t idx = 0u;
     if (!iui_win_resolve(ctx, win, &idx)) return IUI_NODE_NULL;
@@ -1302,6 +1319,7 @@ void iui_node_destroy(iui_ctx_t *ctx, iui_node_t node) {
             n->layout_hot[idx].flags &= (uint8_t)~IUI_LH_BP_SCOPE;
             if (ctx->bp_scope_count > 0u) ctx->bp_scope_count--;
         }
+        n->layout_hot[idx].flags &= (uint8_t)~IUI_LH_PORTAL_ROOT;
         iui_node_a11y_release(ctx, idx);
         iui_node_content_release(ctx, idx);
         iui_node_style_ext_release(ctx, idx);
@@ -1444,8 +1462,8 @@ void iui_node_set_layout(iui_ctx_t *ctx, iui_node_t node, const iui_layout_in_t 
     lh->align_self     = (uint8_t)in->align_self;
     lh->align_content  = (uint8_t)in->align_content;
     lh->pos            = (uint8_t)in->pos;
-    uint8_t keep_bp_scope = (uint8_t)(lh->flags & IUI_LH_BP_SCOPE);
-    lh->flags          = (uint8_t)(keep_bp_scope |
+    uint8_t keep_flags = (uint8_t)(lh->flags & (IUI_LH_BP_SCOPE | IUI_LH_PORTAL_ROOT));
+    lh->flags          = (uint8_t)(keep_flags |
                                    (in->wrap          ? IUI_LH_WRAP          : 0u) |
                                    (in->flip_clamp    ? IUI_LH_FLIP_CLAMP    : 0u) |
                                    (in->scroll_x      ? IUI_LH_SCROLL_X      : 0u) |
@@ -1462,7 +1480,7 @@ void iui_node_set_layout(iui_ctx_t *ctx, iui_node_t node, const iui_layout_in_t 
 
     bool need_grid = (in->display == IUI_DISPLAY_GRID || in->grid_col_count > 0u ||
                       in->grid_row_count > 0u || in->grid_auto_fit);
-    bool need_ext  = need_grid || (keep_bp_scope != 0u) ||
+    bool need_ext  = need_grid || ((keep_flags & IUI_LH_BP_SCOPE) != 0u) ||
                      in->flex_basis.unit != IUI_LEN_AUTO ||
                      in->min_w.unit != IUI_LEN_AUTO || in->max_w.unit != IUI_LEN_AUTO ||
                      in->min_h.unit != IUI_LEN_AUTO || in->max_h.unit != IUI_LEN_AUTO ||

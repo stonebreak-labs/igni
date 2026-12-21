@@ -17,6 +17,7 @@
 #define IUI_LH_CLIP_OVERFLOW (1u << 4)
 #define IUI_LH_AUTO_GUTTER   (1u << 5)
 #define IUI_LH_BP_SCOPE      (1u << 6)
+#define IUI_LH_PORTAL_ROOT   (1u << 7)
 
 /* Compact cache-hot layout input (EXACTLY 64 bytes — 1 CPU cache line vs ~984 bytes before!) */
 typedef struct {
@@ -55,6 +56,7 @@ typedef struct {
     uint8_t     stack_below_bp;  /* 0 = never; 1+bp = flip ROW->COL when cur_bp < bp */
     uint8_t     _pad;
 } iui_layout_hot_t;
+_Static_assert(sizeof(iui_layout_hot_t) == 64u, "iui_layout_hot_t must remain 64 bytes (1 cache line)");
 
 /* Cold layout extensions (allocated ONLY when margin/min/max/flex_basis/inset/anchor/grid/bp_scope used) */
 typedef struct {

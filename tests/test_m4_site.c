@@ -1436,26 +1436,36 @@ static void test_examples_showcase_journeys(void) {
 
 /* ==================== 7b. Responsive Single-Row Topbar, Hamburger Nav & Workbench Breakpoint Scope ==================== */
 
-static bool extract_rect_wh_for_label(const char *tree_json, const char *label, float *out_w, float *out_h) {
+static bool extract_rect_xywh_for_label(const char *tree_json, const char *label,
+                                        float *out_x, float *out_y, float *out_w, float *out_h) {
     if (!tree_json || !label) return false;
     char needle[128];
     snprintf(needle, sizeof(needle), "\"label\":\"%s\"", label);
-    const char *p = strstr(tree_json, needle);
-    if (!p) return false;
-    const char *r = p;
-    while (r > tree_json && (p - r) < 160) {
-        if (strncmp(r, "\"rect\":[", 8) == 0) {
-            float x = 0.0f, y = 0.0f, w = 0.0f, h = 0.0f;
-            if (sscanf(r + 8, "%f,%f,%f,%f", &x, &y, &w, &h) == 4) {
-                if (out_w) *out_w = w;
-                if (out_h) *out_h = h;
-                return true;
+    const char *scan = tree_json;
+    while ((scan = strstr(scan, needle)) != NULL) {
+        const char *r = scan;
+        while (r > tree_json && (scan - r) < 160) {
+            if (strncmp(r, "\"rect\":[", 8) == 0) {
+                float x = 0.0f, y = 0.0f, w = 0.0f, h = 0.0f;
+                if (sscanf(r + 8, "%f,%f,%f,%f", &x, &y, &w, &h) == 4) {
+                    if (out_x) *out_x = x;
+                    if (out_y) *out_y = y;
+                    if (out_w) *out_w = w;
+                    if (out_h) *out_h = h;
+                    return true;
+                }
+                break;
             }
-            break;
+            if (*r == '\n') break;
+            r--;
         }
-        r--;
+        scan += strlen(needle);
     }
     return false;
+}
+
+static bool extract_rect_wh_for_label(const char *tree_json, const char *label, float *out_w, float *out_h) {
+    return extract_rect_xywh_for_label(tree_json, label, NULL, NULL, out_w, out_h);
 }
 
 static bool extract_rect_h_for_label(const char *tree_json, const char *label, float *out_h) {
@@ -1764,6 +1774,251 @@ static void test_round4_ux_regressions(void) {
     }
 }
 
+static bool rect_strictly_inside(float ix, float iy, float iw, float ih,
+                                 float ox, float oy, float ow, float oh) {
+    return iw > 20.0f && ih > 20.0f &&
+           ix >= ox - 0.75f && iy >= oy - 0.75f &&
+           (ix + iw) <= (ox + ow) + 0.75f &&
+           (iy + ih) <= (oy + oh) + 0.75f;
+}
+
+static proc_res_t wb_ctl_batch(const char *sock, const char *batch) {
+    proc_res_t res = { -1, NULL, 0 };
+    int in_p[2], out_p[2];
+    if (pipe(in_p) != 0) return res;
+    if (pipe(out_p) != 0) { close(in_p[0]); close(in_p[1]); return res; }
+    pid_t pid = fork();
+    if (pid < 0) {
+        close(in_p[0]); close(in_p[1]); close(out_p[0]); close(out_p[1]);
+        return res;
+    }
+    if (pid == 0) {
+        (void)prctl(PR_SET_PDEATHSIG, SIGTERM);
+        (void)dup2(in_p[0], STDIN_FILENO);
+        (void)dup2(out_p[1], STDOUT_FILENO);
+        (void)dup2(out_p[1], STDERR_FILENO);
+        close(in_p[0]); close(in_p[1]); close(out_p[0]); close(out_p[1]);
+        char *argv[] = {
+            "./bin/ignite-ui-ctl", "--sock", (char *)sock, "batch", "-", NULL
+        };
+        execvp(argv[0], argv);
+        _exit(127);
+    }
+    close(in_p[0]);
+    close(out_p[1]);
+
+    /* Convert ';' separators into newlines for `batch -` */
+    if (batch) {
+        size_t blen = strlen(batch);
+        char *buf = (char *)malloc(blen + 2u);
+        if (buf) {
+            for (size_t i = 0u; i < blen; i++) {
+                buf[i] = (batch[i] == ';') ? '\n' : batch[i];
+            }
+            buf[blen] = '\n';
+            size_t off = 0u;
+            while (off < blen + 1u) {
+                ssize_t w = write(in_p[1], buf + off, (blen + 1u) - off);
+                if (w <= 0) break;
+                off += (size_t)w;
+            }
+            free(buf);
+        }
+    }
+    close(in_p[1]);
+
+    size_t cap = 4096u, len = 0u;
+    char *out = (char *)malloc(cap);
+    if (out) {
+        for (;;) {
+            if (len + 1024u > cap) {
+                cap *= 2u;
+                char *nb = (char *)realloc(out, cap);
+                if (!nb) break;
+                out = nb;
+            }
+            ssize_t r = read(out_p[0], out + len, cap - len - 1u);
+            if (r <= 0) break;
+            len += (size_t)r;
+        }
+        out[len] = '\0';
+    }
+    close(out_p[0]);
+
+    int st = 0;
+    (void)waitpid(pid, &st, 0);
+    res.rc  = WIFEXITED(st) ? WEXITSTATUS(st) : 128;
+    res.out = out;
+    res.len = len;
+    return res;
+}
+
+static void test_workbench_portal_containment_and_topology_stress(void) {
+    char sock_path[128];
+    snprintf(sock_path, sizeof(sock_path), "/tmp/iui_test_wb_portal_%d.sock", (int)getpid());
+    unlink(sock_path);
+
+    pid_t wb_pid = fork();
+    if (wb_pid == 0) {
+        (void)prctl(PR_SET_PDEATHSIG, SIGTERM);
+        int devnull = open("/dev/null", O_RDWR);
+        if (devnull >= 0) {
+            (void)dup2(devnull, STDOUT_FILENO);
+            (void)dup2(devnull, STDERR_FILENO);
+            if (devnull > 2) close(devnull);
+        }
+        char *argv[] = {
+            "./bin/ignite-ui-workbench",
+            "--headless",
+            "--module", "build/flagship_site_mod.so",
+            "--size", "999x1077",
+            "--ctl-sock", sock_path,
+            NULL
+        };
+        execvp(argv[0], argv);
+        _exit(127);
+    }
+    CHECK(wb_pid > 0, "wb_portal: launched headless ignite-ui-workbench on isolated ctl sock");
+    if (wb_pid <= 0) return;
+
+    /* Wait for ctl socket to come online (up to 5s) */
+    bool sock_ready = false;
+    for (int i = 0; i < 500; i++) {
+        struct stat st;
+        if (stat(sock_path, &st) == 0) {
+            proc_res_t ping = wb_ctl_batch(sock_path, "state");
+            bool ok = (ping.rc == 0 && ping.out && strstr(ping.out, "\"ok\":true") != NULL);
+            proc_res_free(&ping);
+            if (ok) { sock_ready = true; break; }
+        }
+        struct timespec ts = { 0, 10000000L };
+        nanosleep(&ts, NULL);
+    }
+    CHECK(sock_ready, "wb_portal: workbench ctl socket became responsive");
+
+    if (sock_ready) {
+        /* 1. Navigate to #/examples/topology */
+        {
+            proc_res_t r = wb_ctl_batch(sock_path, "route #/examples/topology; assert-audit");
+            CHECK(r.rc == 0 && r.out && strstr(r.out, "\"failures\":0") != NULL,
+                  "wb_portal: navigated to #/examples/topology inside Workbench with 0 audit issues");
+            if (r.rc != 0 && r.out) fprintf(stderr, "wb_portal nav out=%s\n", r.out);
+            proc_res_free(&r);
+        }
+
+        /* 2. Open Inspector drawer across Full / LG / MD / SM / XS and assert strict portal containment */
+        static const char *const k_presets[5] = { "Full", "LG", "MD", "SM", "XS" };
+        for (int pi = 0; pi < 5; pi++) {
+            char cmd[512];
+            snprintf(cmd, sizeof(cmd),
+                     "click-label --exact \"%s\"; "
+                     "click-label \"Toggle Hardware Inspector drawer\"; "
+                     "assert-visible --exact \"Hardware Inspector\"; "
+                     "assert-audit; "
+                     "tree",
+                     k_presets[pi]);
+            proc_res_t r = wb_ctl_batch(sock_path, cmd);
+            float tbx = 0, tby = 0, tbw = 0, tbh = 0;
+            float stx = 0, sty = 0, stw = 0, sth = 0;
+            float tpx = 0, tpy = 0, tpw = 0, tph = 0;
+            float dlx = 0, dly = 0, dlw = 0, dlh = 0;
+            bool got_all = r.out &&
+                extract_rect_xywh_for_label(r.out, "Workbench toolbar", &tbx, &tby, &tbw, &tbh) &&
+                extract_rect_xywh_for_label(r.out, "Hosted application preview", &stx, &sty, &stw, &sth) &&
+                extract_rect_xywh_for_label(r.out, "Hardware Topology Control Center", &tpx, &tpy, &tpw, &tph) &&
+                extract_rect_xywh_for_label(r.out, "Hardware Inspector", &dlx, &dly, &dlw, &dlh);
+            bool below_tb = got_all && (dly >= (tby + tbh) - 0.75f);
+            bool in_stage = got_all && rect_strictly_inside(dlx, dly, dlw, dlh, stx, sty, stw, sth);
+            bool in_topo  = got_all && rect_strictly_inside(dlx, dly, dlw, dlh, tpx, tpy, tpw, tph);
+            bool audit_ok = (r.rc == 0 && r.out && strstr(r.out, "\"failures\":0") != NULL);
+
+            char msg[192];
+            snprintf(msg, sizeof(msg),
+                     "wb_portal(%s): Inspector drawer strictly inside stage & Topology below toolbar with 0 audit issues",
+                     k_presets[pi]);
+            CHECK(audit_ok && got_all && below_tb && in_stage && in_topo, msg);
+            if (!(audit_ok && got_all && below_tb && in_stage && in_topo)) {
+                fprintf(stderr, "wb_portal(%s) FAIL: rc=%d got=%d below_tb=%d in_stage=%d in_topo=%d\n"
+                                "  tb=[%.1f,%.1f,%.1f,%.1f] stage=[%.1f,%.1f,%.1f,%.1f] topo=[%.1f,%.1f,%.1f,%.1f] dlg=[%.1f,%.1f,%.1f,%.1f]\n",
+                        k_presets[pi], r.rc, got_all, below_tb, in_stage, in_topo,
+                        (double)tbx, (double)tby, (double)tbw, (double)tbh,
+                        (double)stx, (double)sty, (double)stw, (double)sth,
+                        (double)tpx, (double)tpy, (double)tpw, (double)tph,
+                        (double)dlx, (double)dly, (double)dlw, (double)dlh);
+            }
+            proc_res_free(&r);
+
+            /* Close via Escape on every preset, plus verify scrim click dismissal on Full */
+            if (pi == 0 && got_all) {
+                char scmd[256];
+                snprintf(scmd, sizeof(scmd),
+                         "click %.0f %.0f; assert-not-visible --exact \"Hardware Inspector\"; assert-audit",
+                         (double)(tpx + 14.0f), (double)(tpy + tph * 0.5f));
+                proc_res_t sr = wb_ctl_batch(sock_path, scmd);
+                CHECK(sr.rc == 0 && sr.out && strstr(sr.out, "\"failures\":0") != NULL,
+                      "wb_portal(Full): clicking scrim dismisses contained Inspector drawer cleanly");
+                if (sr.rc != 0 && sr.out) fprintf(stderr, "wb_portal scrim out=%s\n", sr.out);
+                proc_res_free(&sr);
+            } else {
+                proc_res_t er = wb_ctl_batch(sock_path, "key Escape; assert-not-visible --exact \"Hardware Inspector\"; assert-audit");
+                snprintf(msg, sizeof(msg), "wb_portal(%s): Escape closes contained Inspector drawer cleanly", k_presets[pi]);
+                CHECK(er.rc == 0 && er.out && strstr(er.out, "\"failures\":0") != NULL, msg);
+                if (er.rc != 0 && er.out) fprintf(stderr, "wb_portal esc(%s) out=%s\n", k_presets[pi], er.out);
+                proc_res_free(&er);
+            }
+        }
+
+        /* 3. Interactive Topology stress inside Workbench: click all hardware cards, app card, filters, Direct Bypass, Reset */
+        {
+            const char *stress_cmd =
+                "click-label --exact \"Full\"; "
+                "click-label \"Inspect Core Group 1 CPU domain\"; assert-visible \"Hardware Inspector\"; assert-audit; key Escape; "
+                "click-label \"Inspect Core Group 2 CPU domain\"; assert-visible \"Hardware Inspector\"; assert-audit; key Escape; "
+                "click-label \"Inspect System RAM usage\"; assert-visible \"Hardware Inspector\"; assert-audit; key Escape; "
+                "click-label \"Inspect RTX 5060 Gaming GPU\"; assert-visible \"Hardware Inspector\"; assert-audit; key Escape; "
+                "click-label \"Inspect Radeon 610M Integrated GPU\"; assert-visible \"Hardware Inspector\"; assert-audit; key Escape; "
+                "click-label \"Inspect DISP-EXT-1 External Monitor\"; assert-visible \"Hardware Inspector\"; assert-audit; key Escape; "
+                "click-label \"Inspect DISP-INT-1 Internal Display\"; assert-visible \"Hardware Inspector\"; assert-audit; key Escape; "
+                "click-label \"Select Zen Browser for GPU and CPU routing\"; assert-visible \"Hardware Inspector\"; "
+                "click-label --exact \"Gaming GPU\"; assert-audit; key Escape; "
+                "click-label --exact \"Games\"; assert-audit; "
+                "click-label --exact \"Cross-GPU\"; assert-audit; "
+                "click-label --exact \"All\"; assert-audit; "
+                "click-label \"Toggle Direct Bypass scanout mode\"; assert-audit; "
+                "click-label \"Reset all GPU and CPU topology assignments\"; assert-audit";
+            proc_res_t r = wb_ctl_batch(sock_path, stress_cmd);
+            CHECK(r.rc == 0 && r.out && strstr(r.out, "\"failures\":0") != NULL,
+                  "wb_portal: clicking all 7 hardware cards + Zen Browser + GPU affinity + Games/Cross-GPU/All + Direct Bypass + Reset passes 0 audit issues");
+            if (r.rc != 0 && r.out) fprintf(stderr, "wb_portal stress out=%s\n", r.out);
+            proc_res_free(&r);
+        }
+
+        /* 4. XS (drawer open) -> resize 1440x900 + Full (Wide docked rail): auto-closes drawer, 0 stale traps/scrims */
+        {
+            const char *xs_to_wide =
+                "click-label --exact \"XS\"; "
+                "click-label \"Toggle Hardware Inspector drawer\"; "
+                "assert-visible \"Hardware Inspector\"; assert-audit; "
+                "resize 1440 900; "
+                "click-label --exact \"Full\"; "
+                "assert-not-visible --exact \"Hardware Inspector\"; "
+                "assert-visible \"SYSTEM OVERVIEW\"; "
+                "assert-visible \"Game / Direct Bypass\"; "
+                "assert-audit";
+            proc_res_t r = wb_ctl_batch(sock_path, xs_to_wide);
+            CHECK(r.rc == 0 && r.out && strstr(r.out, "\"failures\":0") != NULL,
+                  "wb_portal: XS (open drawer) -> 1440x900 Full switches cleanly to Wide 4-col + docked rail with 0 audit issues");
+            if (r.rc != 0 && r.out) fprintf(stderr, "wb_portal xs->wide out=%s\n", r.out);
+            proc_res_free(&r);
+        }
+    }
+
+    kill(wb_pid, SIGTERM);
+    int wst = 0;
+    (void)waitpid(wb_pid, &wst, 0);
+    unlink(sock_path);
+}
+
 int main(void) {
     test_smooth_scroll_and_latching();
     test_theme_presets_wcag();
@@ -1778,6 +2033,7 @@ int main(void) {
     test_responsive_topbar_and_hamburger_nav();
     test_studio_tall_unclicked_and_topology_responsive();
     test_round4_ux_regressions();
+    test_workbench_portal_containment_and_topology_stress();
     printf("test_m4_site: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;
 }

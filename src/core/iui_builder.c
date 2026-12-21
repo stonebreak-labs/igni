@@ -94,6 +94,7 @@ iui_node_t iui_build_box(iui_ctx_t *ctx, const iui_box_t *spec) {
         li.flex_shrink = spec->layout.flex_shrink;
     }
     iui_node_set_layout(ctx, node, &li);
+    if (spec->layout.portal_root) iui_node_set_portal_root(ctx, node, true);
 
     iui_style_t st = iui_style_default();
     if (spec->style.bg_tok != IUI_TOK_NONE) {
