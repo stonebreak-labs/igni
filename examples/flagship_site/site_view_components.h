@@ -1345,6 +1345,40 @@ static void cw_mount_sidebar(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
     }
 }
 
+typedef struct {
+    site_app_t *app;
+    iui_node_t  outer;
+    iui_node_t  sb_host;
+    bool        was_narrow;
+} cw_resize_rt_t;
+
+static void cw_resize_effect(iui_ctx_t *ctx, void *ud) {
+    cw_resize_rt_t *rt = (cw_resize_rt_t *)ud;
+    if (!rt || !rt->app) return;
+    (void)iui_sig_get_i32(ctx, iui_win_size_signal(ctx, rt->app->win));
+    (void)iui_sig_get_i32(ctx, iui_theme_signal(ctx));
+    float win_w = 1280.0f, win_h = 800.0f;
+    iui_win_size(ctx, rt->app->win, &win_w, &win_h);
+    bool narrow = (iui_breakpoint(iui_ctx_tokens(ctx), win_w) <= IUI_BP_MD);
+    if (narrow == rt->was_narrow) return;
+    rt->was_narrow = narrow;
+    IUI_UNTRACK(ctx) {
+        if (iui_node_is_alive(ctx, rt->outer)) {
+            iui_layout_in_t oli = *iui_node_get_layout(ctx, rt->outer);
+            oli.dir = narrow ? IUI_DIR_COL : IUI_DIR_ROW;
+            iui_node_set_layout(ctx, rt->outer, &oli);
+        }
+        if (iui_node_is_alive(ctx, rt->sb_host)) {
+            iui_layout_in_t sli = *iui_node_get_layout(ctx, rt->sb_host);
+            sli.height = narrow ? iui_auto() : iui_pct(100.0f);
+            iui_node_set_layout(ctx, rt->sb_host, &sli);
+        }
+        if (narrow) {
+            iui_sig_set_bool(ctx, rt->app->comp_sidebar_sig, false);
+        }
+    }
+}
+
 static void components_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
     site_app_t *app = (site_app_t *)ud;
     float win_w = 1280.0f, win_h = 800.0f;
@@ -1353,12 +1387,15 @@ static void components_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud
     bool narrow = (bp <= IUI_BP_MD); /* < 48rem stacked responsive layout */
     if (narrow) iui_sig_set_bool(ctx, app->comp_sidebar_sig, false);
 
+    iui_node_t outer = IUI_NODE_NULL;
+    iui_node_t sb_host = IUI_NODE_NULL;
     IUI_MOUNT(ctx, parent) {
-        IUI_BOX(&(iui_box_t){
+        outer = iui_build_box(ctx, &(iui_box_t){
             .layout = { .dir = narrow ? IUI_DIR_COL : IUI_DIR_ROW, .fill = true,
                         .w = iui_pct(100.0f), .h = iui_pct(100.0f) },
-        }) {
-            iui_node_t sb_host = IUI_SHOW(app->comp_sidebar_sig, cw_mount_sidebar, NULL, app);
+        });
+        IUI_INTO(outer) {
+            sb_host = IUI_SHOW(app->comp_sidebar_sig, cw_mount_sidebar, NULL, app);
             if (!narrow && !iui_node_is_null(sb_host)) {
                 iui_layout_in_t sli = *iui_node_get_layout(ctx, sb_host);
                 sli.height = iui_pct(100.0f);
@@ -1375,6 +1412,14 @@ static void components_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud
                 }
             }
         }
+    }
+    cw_resize_rt_t *rrt = (cw_resize_rt_t *)iui_scope_calloc(ctx, 1u, sizeof(cw_resize_rt_t));
+    if (rrt) {
+        rrt->app        = app;
+        rrt->outer      = outer;
+        rrt->sb_host    = sb_host;
+        rrt->was_narrow = narrow;
+        (void)iui_effect_create(ctx, cw_resize_effect, rrt);
     }
 }
 

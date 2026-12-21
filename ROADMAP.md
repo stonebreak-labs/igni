@@ -92,8 +92,14 @@
    - **Forms & Inspectors:** `TextArea` (proportional soft-wrap multi-line), searchable `Combobox` (single/multi-select), drag-to-scrub `NumberInput` with unit suffix.
    - **Desktop & IDE Chrome:** `MenuBar` (`File | Edit | View` hover-switch cascading menus), virtualized `DataGrid` (resizable columns), GPU-shaded `ColorPicker` (2D plane + hue + hex + swatches, wired into Studio).
    - **Media, Charts & Feedback:** GPU `Image` + `Avatar`, multi-series `Chart` (axes, gridlines, hover crosshair for `sysmon`), `Alert`, `Skeleton`, `EmptyState`, and `DatePicker`.
-5. **M16 — Direct Native Cross-Platform Backends *(Zero Middleware Bloat)* & Real OS Screen-Reader Bridges:**
-   - Direct native **Windows** (Win32 + Vulkan/D3D12) and **macOS** (Cocoa + Metal) backends behind `iui_backend_vtable_t` (no SDL3/GLFW wrapper tax), plus optional Linux **AT-SPI2** (D-Bus) and full hierarchical WAI-ARIA + focus sync in WASM.
+5. **M16 — Direct Native Cross-Platform Backends *(Zero Middleware Bloat)* & Full Mechanical WCAG 2.2 AA Auditor + Screen-Reader Bridges:**
+   - **Full Mechanical WCAG 2.2 AA Build Gate (`iui_audit_window` + `ignite-ui-audit`):**
+     - Automated full-window `Tab`-walk auditor checking 2.1.1 Keyboard reachability, 2.1.2 No Keyboard Trap, 2.4.3 visual Focus Order, and 2.4.11 Focus Not Obscured behind sticky bars or overlays.
+     - Non-text & focus-ring contrast checks (`>= 3:1` for icons, input borders, slider tracks/thumbs, and focus outlines — WCAG 1.4.11 / 2.4.13).
+     - Semantic structure & form hygiene checks: heading-level hierarchy (`1.3.1`), landmark completeness, duplicate ambiguous interactive labels (`2.4.6`), and programmatic input/error associations (`3.3.1` / `3.3.2`).
+     - Full `200%` text scaling (`1.4.4`) in `ignite-ui-verify`, system `prefers-reduced-motion` preference disabling springs/pulse animations (`2.3.3`), and guaranteed single-pointer/keyboard alternatives for all drag interactions (`2.5.7`).
+   - **Real OS Screen-Reader Bridges (`4.1.2` / `4.1.3`):** Optional Linux **AT-SPI2** (D-Bus) bridge draining `iui_a11y_drain_changes()` and full hierarchical WAI-ARIA + `aria-live` + value/checked + focus sync in WASM (`site/ignite_host.js`).
+   - **Direct Native Cross-Platform Backends:** Direct **Windows** (Win32 + Vulkan/D3D12) and **macOS** (Cocoa + Metal) behind `iui_backend_vtable_t` (zero SDL3/GLFW wrapper tax).
 6. **Ogreland Migration, Steam Island & Public Launch (`v0.2.0+`):**
    - Power **Steam Island** directly on `ignite-ui`, migrate Ogreland apps off archived `v0.3.0`, publish reproducible peer benchmarks vs. GPUI/Qt/React/SolidJS, and enable public GitHub + GitHub Pages *(only after explicit user approval)*.
 

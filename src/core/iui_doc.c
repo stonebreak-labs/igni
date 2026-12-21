@@ -1900,6 +1900,7 @@ typedef struct {
     char               lang_name[32];
     bool               line_numbers;
     bool               read_only;
+    bool               tab_moves_focus;
     iui_text_change_fn on_change;
     void              *ud;
 } iui_ed_rt_t;
@@ -2331,9 +2332,29 @@ static void iui_ed_on_scroll(iui_ev_t *ev, void *ud) {
 static void iui_ed_on_key(iui_ev_t *ev, void *ud) {
     iui_ed_rt_t *rt = (iui_ed_rt_t *)ud;
     if (ev->key == IUI_KEY_ESCAPE) {
-        iui_doc_clear_preedit(ev->ctx, rt->doc);
-        iui_focus_clear(ev->ctx);
+        const char *pre = iui_doc_preedit(ev->ctx, rt->doc, NULL);
+        if (pre && pre[0] != '\0') {
+            iui_doc_clear_preedit(ev->ctx, rt->doc);
+            ev->prevent_default = true;
+            return;
+        }
+        /* WCAG 2.1.2 No Keyboard Trap: Esc cleanly exits editor to next (or prev with Shift) focusable control */
+        ev->ctx->keyboard_mode = true;
+        if (ev->mods & IUI_MOD_SHIFT) (void)iui_focus_prev(ev->ctx, ev->win);
+        else                          (void)iui_focus_next(ev->ctx, ev->win);
         ev->prevent_default = true;
+        return;
+    }
+    if ((ev->mods & IUI_MOD_CTRL) != 0u && ev->key >= IUI_KEY_CHAR) {
+        uint32_t ch = ev->key - IUI_KEY_CHAR;
+        if (ch == 'm' || ch == 'M') {
+            rt->tab_moves_focus = !rt->tab_moves_focus;
+            ev->prevent_default = true;
+            return;
+        }
+    }
+    if (ev->key == IUI_KEY_TAB && rt->tab_moves_focus) {
+        /* Allow default Tab focus navigation when Tab-moves-focus mode is toggled via Ctrl+M */
         return;
     }
     bool mutated = false;
@@ -2393,6 +2414,7 @@ iui_node_t iui_build_code_editor(iui_ctx_t *ctx, const iui_editor_t *spec) {
         ctx->nodes.style[bidx].cursor            = IUI_CURSOR_TEXT;
     }
     iui_a11y_set_states(ctx, box, IUI_A11Y_STATE_FOCUSABLE, true);
+    iui_a11y_set_description(ctx, box, "Press Escape to exit editor to next control, Ctrl+M to toggle Tab focus");
 
     iui_ed_rt_t *rt = (iui_ed_rt_t *)iui_mem_calloc(&ctx->alloc, 1u, sizeof(iui_ed_rt_t));
     if (!rt) return box;

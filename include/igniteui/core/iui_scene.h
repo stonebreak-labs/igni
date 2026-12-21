@@ -294,6 +294,7 @@ void       iui_win_resize(iui_ctx_t *ctx, iui_win_t win, float w, float h, float
 iui_node_t iui_win_root(const iui_ctx_t *ctx, iui_win_t win);
 void       iui_win_size(const iui_ctx_t *ctx, iui_win_t win, float *out_w, float *out_h);
 float      iui_win_dpi_scale(const iui_ctx_t *ctx, iui_win_t win);
+iui_sig_t  iui_win_size_signal(const iui_ctx_t *ctx, iui_win_t win);
 
 /* ==================== Retained Node CRUD & Tree Operations ==================== */
 

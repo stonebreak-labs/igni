@@ -155,6 +155,7 @@ bool       iui_focus_is_keyboard_mode(const iui_ctx_t *ctx);
 bool       iui_focus_is_text_input(const iui_ctx_t *ctx);
 iui_node_t iui_focus_next(iui_ctx_t *ctx, iui_win_t win);
 iui_node_t iui_focus_prev(iui_ctx_t *ctx, iui_win_t win);
+iui_node_t iui_focus_first_in(iui_ctx_t *ctx, iui_node_t root);
 
 void       iui_focus_trap_push(iui_ctx_t *ctx, iui_node_t modal_root, iui_node_t restore_focus);
 void       iui_focus_trap_pop(iui_ctx_t *ctx);

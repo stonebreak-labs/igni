@@ -1239,7 +1239,10 @@ void iui_input_key(iui_ctx_t *ctx, iui_win_t win, uint32_t key, uint32_t mods,
                    bool pressed, uint64_t time_ms) {
     if (!ctx) return;
     if (pressed && (key == IUI_KEY_TAB || key == IUI_KEY_UP || key == IUI_KEY_DOWN ||
-                    key == IUI_KEY_LEFT || key == IUI_KEY_RIGHT)) {
+                    key == IUI_KEY_LEFT || key == IUI_KEY_RIGHT ||
+                    key == IUI_KEY_HOME || key == IUI_KEY_END ||
+                    key == IUI_KEY_PAGE_UP || key == IUI_KEY_PAGE_DOWN ||
+                    ((key == IUI_KEY_ENTER || key == IUI_KEY_SPACE) && !iui_focus_is_text_input(ctx)))) {
         ctx->keyboard_mode = true;
     }
 
@@ -1466,6 +1469,9 @@ void iui_focus_set(iui_ctx_t *ctx, iui_node_t node) {
         iui_a11y_push_change(ctx, IUI_A11Y_CHG_FOCUS, next,
                              iui_node_parent(ctx, next),
                              ctx->nodes.a11y[idx].role, ctx->nodes.a11y[idx].states);
+        if (ctx->keyboard_mode) {
+            (void)iui_node_scroll_into_view(ctx, next, NULL);
+        }
         iui_node_mark_dirty(ctx, next, IUI_DIRTY_PAINT);
 
         iui_ev_t fc;
@@ -1554,6 +1560,21 @@ static iui_node_t iui_focus_step(iui_ctx_t *ctx, iui_win_t win, int dir) {
 iui_node_t iui_focus_next(iui_ctx_t *ctx, iui_win_t win) { return iui_focus_step(ctx, win, +1); }
 iui_node_t iui_focus_prev(iui_ctx_t *ctx, iui_win_t win) { return iui_focus_step(ctx, win, -1); }
 
+iui_node_t iui_focus_first_in(iui_ctx_t *ctx, iui_node_t root) {
+    if (!ctx) return IUI_NODE_NULL;
+    uint32_t ridx = 0u;
+    if (!iui_node_resolve(ctx, root, &ridx)) return IUI_NODE_NULL;
+    iui_node_t *list = NULL;
+    uint32_t count = 0u, cap = 0u;
+    iui_collect_focusables(ctx, ridx, &list, &count, &cap);
+    iui_node_t first = (count > 0u) ? list[0] : IUI_NODE_NULL;
+    iui_mem_free(&ctx->alloc, list);
+    if (!iui_node_is_null(first)) {
+        iui_focus_set(ctx, first);
+    }
+    return first;
+}
+
 void iui_focus_trap_push(iui_ctx_t *ctx, iui_node_t modal_root, iui_node_t restore_focus) {
     if (!ctx || !iui_node_is_alive(ctx, modal_root)) return;
     if (ctx->focus_trap_len >= ctx->focus_trap_cap) {
@@ -1577,6 +1598,39 @@ void iui_focus_trap_pop(iui_ctx_t *ctx) {
         iui_focus_set(ctx, popped.restore_focus);
     } else {
         iui_focus_clear(ctx);
+    }
+}
+
+void iui_focus_trap_pop_node(iui_ctx_t *ctx, iui_node_t modal_root, bool restore) {
+    if (!ctx || ctx->focus_trap_len == 0u) return;
+    uint32_t found = ctx->focus_trap_len;
+    for (uint32_t i = ctx->focus_trap_len; i > 0u; i--) {
+        if (iui_node_eq(ctx->focus_traps[i - 1u].modal_root, modal_root)) {
+            found = i - 1u;
+            break;
+        }
+    }
+    if (found == ctx->focus_trap_len) return;
+    iui_focus_trap_t popped = ctx->focus_traps[found];
+    bool was_top = (found + 1u == ctx->focus_trap_len);
+    for (uint32_t i = found; i + 1u < ctx->focus_trap_len; i++) {
+        ctx->focus_traps[i] = ctx->focus_traps[i + 1u];
+    }
+    ctx->focus_trap_len--;
+    if (!was_top) {
+        /* Transfer restore_focus upward if the entry above pointed inside the closed modal */
+        if (found < ctx->focus_trap_len &&
+            !iui_node_is_alive(ctx, ctx->focus_traps[found].restore_focus)) {
+            ctx->focus_traps[found].restore_focus = popped.restore_focus;
+        }
+        return;
+    }
+    if (restore) {
+        if (iui_node_is_alive(ctx, popped.restore_focus)) {
+            iui_focus_set(ctx, popped.restore_focus);
+        } else {
+            iui_focus_clear(ctx);
+        }
     }
 }
 

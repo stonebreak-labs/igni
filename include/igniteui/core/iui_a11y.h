@@ -146,6 +146,8 @@ bool       iui_a11y_dump_locators_json(const iui_ctx_t *ctx, iui_win_t win,
 bool       iui_a11y_dump_scroll_info_json(const iui_ctx_t *ctx, iui_win_t win, iui_str_buf_t *out);
 iui_node_t iui_a11y_find_by_label(const iui_ctx_t *ctx, iui_win_t win, const char *label_substr);
 iui_node_t iui_a11y_find_by_label_exact(const iui_ctx_t *ctx, iui_win_t win, const char *exact_label);
+iui_node_t iui_a11y_find_focusable_by_label(const iui_ctx_t *ctx, iui_win_t win, const char *label, bool exact);
+bool       iui_a11y_effective_label(const iui_ctx_t *ctx, iui_node_t node, iui_str_buf_t *out);
 
 #ifdef __cplusplus
 }

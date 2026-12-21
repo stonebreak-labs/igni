@@ -1257,6 +1257,268 @@ static void test_inline_span_links_and_open_url(void) {
     iui_ctx_destroy(ctx);
 }
 
+static int g_kb_tbl_last = -1;
+static int g_kb_tbl_calls = 0;
+static void kb_on_table_select(iui_ctx_t *ctx, int32_t row, void *ud) {
+    (void)ctx; (void)ud;
+    g_kb_tbl_last = row;
+    g_kb_tbl_calls++;
+}
+
+static uint32_t g_kb_dnd_from = 99u, g_kb_dnd_to = 99u;
+static int g_kb_dnd_calls = 0;
+static void kb_on_dnd_reorder(iui_ctx_t *ctx, uint32_t from, uint32_t to, void *ud) {
+    (void)ctx; (void)ud;
+    g_kb_dnd_from = from;
+    g_kb_dnd_to   = to;
+    g_kb_dnd_calls++;
+}
+
+static void test_keyboard_wcag_and_overlay_focus_pass(void) {
+    iui_ctx_t *ctx = iui_ctx_create();
+    iui_win_t  win = iui_win_create(ctx, "KB WCAG Audit", 1024.0f, 520.0f, 1.0f);
+    iui_node_t root = iui_win_root(ctx, win);
+
+    iui_sig_t pop_open    = iui_sig_bool(ctx, false);
+    iui_sig_t modal_open  = iui_sig_bool(ctx, false);
+    iui_sig_t drawer_open = iui_sig_bool(ctx, false);
+    iui_sig_t sel_idx     = iui_sig_i32(ctx, 1);
+    iui_sig_t tbl_sel     = iui_sig_i32(ctx, -1);
+    iui_doc_t ed_doc      = iui_doc_create(ctx, "int main(void) {\n    return 0;\n}\n");
+
+    iui_palette_t      *pal   = iui_win_palette(ctx, win);
+    iui_context_menu_t *cmenu = iui_win_menu(ctx, win);
+    iui_hints_t        *hints = iui_win_hints(ctx, win);
+    iui_palette_add_cmd(pal, 1u, "Test", "Run Action", "R", NULL, NULL);
+
+    static const char *const k_sel_opts[4] = { "Alpha", "Beta", "Gamma", "Delta" };
+    static const iui_table_col_t k_tcols[2] = { { "PID", 1.0f, false }, { "Name", 1.5f, false } };
+    static const char *const k_tcells[4] = { "1042", "ignite-wm", "2099", "vk-worker" };
+    const char *dnd_items[3] = { "Stage A", "Stage B", "Stage C" };
+
+    iui_node_t scroll_node = IUI_NODE_NULL;
+    iui_node_t bg_btn      = IUI_NODE_NULL;
+    iui_node_t pop_trig    = IUI_NODE_NULL;
+    iui_node_t pop_item0   = IUI_NODE_NULL;
+    iui_node_t pop_item1   = IUI_NODE_NULL;
+    iui_node_t sel_trig    = IUI_NODE_NULL;
+    iui_node_t ed_node     = IUI_NODE_NULL;
+    iui_node_t after_ed    = IUI_NODE_NULL;
+    iui_node_t tbl_node    = IUI_NODE_NULL;
+    iui_node_t dnd_node    = IUI_NODE_NULL;
+    iui_node_t far_btn     = IUI_NODE_NULL;
+
+    IUI_MOUNT(ctx, root) {
+        scroll_node = iui_build_scroll(ctx, &(iui_scroll_t){ .scroll_y = true, .fill = true, .pad = iui_pad_rem(1.0f) });
+        IUI_INTO(scroll_node) {
+            IUI_COL(&(iui_col_t){ .gap = iui_rem(0.75f), .w = iui_pct(100.0f) }) {
+                bg_btn   = IUI_BUTTON(&(iui_btn_t){ .label = "Background Button", .variant = IUI_BTN_SURFACE });
+                pop_trig = IUI_BUTTON(&(iui_btn_t){ .label = "Open Popover", .variant = IUI_BTN_SURFACE });
+                sel_trig = IUI_SELECT(&(iui_select_t){
+                    .label = "Backend", .options = k_sel_opts, .count = 4u, .selected = sel_idx,
+                });
+                ed_node  = IUI_CODE_EDITOR(&(iui_editor_t){
+                    .doc = ed_doc, .lang = IUI_LANG_C11, .h = iui_rem(6.0f), .a11y_label = "Test editor",
+                });
+                after_ed = IUI_BUTTON(&(iui_btn_t){ .label = "After Editor", .variant = IUI_BTN_SURFACE });
+
+                g_kb_tbl_last = -1; g_kb_tbl_calls = 0;
+                tbl_node = IUI_TABLE(&(iui_table_t){
+                    .cols = k_tcols, .col_count = 2u, .cells = k_tcells, .row_count = 2u,
+                    .selected_row = tbl_sel, .on_select = kb_on_table_select, .a11y_label = "Process table",
+                });
+
+                g_kb_dnd_from = 99u; g_kb_dnd_to = 99u; g_kb_dnd_calls = 0;
+                dnd_node = IUI_DND_LIST(&(iui_dnd_list_t){
+                    .items = dnd_items, .count = 3u, .on_reorder = kb_on_dnd_reorder, .a11y_label = "Pipeline",
+                });
+
+                /* Tall spacer so far_btn sits well below the 520px viewport */
+                IUI_BOX(&(iui_box_t){ .layout = { .w = iui_pct(100.0f), .h = iui_rem(42.0f) } }) {}
+                far_btn = IUI_BUTTON(&(iui_btn_t){ .label = "Bottom Action", .variant = IUI_BTN_SOLID });
+            }
+        }
+
+        IUI_POPOVER(&(iui_popover_t){ .anchor = pop_trig, .open = pop_open, .a11y_label = "Test Popover" }) {
+            pop_item0 = IUI_BUTTON(&(iui_btn_t){ .label = "Preset One", .variant = IUI_BTN_GHOST });
+            pop_item1 = IUI_BUTTON(&(iui_btn_t){ .label = "Preset Two", .variant = IUI_BTN_GHOST });
+        }
+        IUI_MODAL(&(iui_modal_t){ .title = "Focus-Trapped Frosted Modal", .open = modal_open }) {
+            IUI_TEXT("Modal body text.", &(iui_text_t){ .role = IUI_TYPE_BODY, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true });
+            IUI_BUTTON(&(iui_btn_t){ .label = "Confirm", .variant = IUI_BTN_SOLID });
+        }
+        IUI_DRAWER(&(iui_drawer_t){ .title = "Slide-In Frosted Drawer", .open = drawer_open }) {
+            IUI_TEXT("Drawer body text.", &(iui_text_t){ .role = IUI_TYPE_BODY, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true });
+            IUI_BUTTON(&(iui_btn_t){ .label = "Done", .variant = IUI_BTN_SURFACE });
+        }
+    }
+    iui_layout_solve(ctx, win);
+
+    /* 1. Popover: auto-focuses first child, Down/Up & Tab stay trapped, Escape restores focus to trigger */
+    iui_focus_set(ctx, pop_trig);
+    iui_sig_set_bool(ctx, pop_open, true);
+    iui_layout_solve(ctx, win);
+    CHECK(iui_node_eq(iui_focus_get(ctx), pop_item0), "kb_wcag: Popover open auto-focuses first focusable child");
+    iui_input_key(ctx, win, IUI_KEY_DOWN, 0u, true, 10u);
+    CHECK(iui_node_eq(iui_focus_get(ctx), pop_item1), "kb_wcag: Popover Down moves to next child");
+    iui_input_key(ctx, win, IUI_KEY_TAB, 0u, true, 20u);
+    CHECK(iui_node_eq(iui_focus_get(ctx), pop_item0), "kb_wcag: Popover Tab cycles inside popover (never leaks to background)");
+    iui_input_key(ctx, win, IUI_KEY_ESCAPE, 0u, true, 30u);
+    CHECK(!iui_sig_get_bool(ctx, pop_open) && iui_node_eq(iui_focus_get(ctx), pop_trig),
+          "kb_wcag: Popover Escape closes and restores focus to trigger");
+
+    /* 2. Select: Home/End jump, Tab closes dropdown before moving focus, Escape closes & restores */
+    iui_focus_set(ctx, sel_trig);
+    iui_input_key(ctx, win, IUI_KEY_DOWN, 0u, true, 40u); /* opens */
+    iui_input_key(ctx, win, IUI_KEY_END,  0u, true, 50u); /* jumps to index 3 (Delta) */
+    iui_input_key(ctx, win, IUI_KEY_ENTER, 0u, true, 60u);
+    CHECK(iui_sig_get_i32(ctx, sel_idx) == 3, "kb_wcag: Select End + Enter selects last option (3)");
+    iui_input_key(ctx, win, IUI_KEY_HOME, 0u, true, 70u); /* opens & jumps to 0 (Alpha) */
+    iui_input_key(ctx, win, IUI_KEY_ENTER, 0u, true, 80u);
+    CHECK(iui_sig_get_i32(ctx, sel_idx) == 0, "kb_wcag: Select Home + Enter selects first option (0)");
+    iui_input_key(ctx, win, IUI_KEY_DOWN, 0u, true, 90u); /* opens */
+    iui_input_key(ctx, win, IUI_KEY_TAB,  0u, true, 100u); /* closes dropdown cleanly before Tab moves focus */
+    iui_layout_solve(ctx, win);
+    CHECK(!iui_node_eq(iui_focus_get(ctx), sel_trig) &&
+          iui_node_is_null(iui_a11y_find_by_label_exact(ctx, win, "Delta")),
+          "kb_wcag: Select Tab closes dropdown cleanly before moving focus (no orphaned menu)");
+
+    /* 3. Context Menu: visible accent highlight + Tab trapped + Escape restores prev_focus */
+    static const iui_menu_item_t k_sub[1] = { { .label = "Sub Item" } };
+    static const iui_menu_item_t k_cm[2]  = {
+        { .label = "First Action" },
+        { .label = "More", .children = k_sub, .child_count = 1u },
+    };
+    iui_focus_set(ctx, bg_btn);
+    iui_context_menu_open(cmenu, 80.0f, 80.0f, k_cm, 2u);
+    iui_layout_solve(ctx, win);
+    iui_input_key(ctx, win, IUI_KEY_DOWN, 0u, true, 110u);
+    iui_node_t cm_row0 = iui_a11y_find_by_label_exact(ctx, win, "First Action");
+    const iui_style_t *cm_st = iui_node_get_style(ctx, cm_row0);
+    CHECK(cm_st && cm_st->bg_tok == IUI_TOK_SURFACE_TINTED &&
+          cm_st->border_tok == IUI_TOK_ACCENT && cm_st->border_w >= 1.0f,
+          "kb_wcag: Context Menu active item renders unmistakable tinted + accent-border highlight");
+    iui_input_key(ctx, win, IUI_KEY_TAB, 0u, true, 120u); /* trapped inside menu, moves highlight to More */
+    CHECK(iui_node_eq(iui_focus_get(ctx), bg_btn) && iui_context_menu_is_open(cmenu),
+          "kb_wcag: Context Menu traps Tab without leaking focus behind menu");
+    iui_input_key(ctx, win, IUI_KEY_RIGHT, 0u, true, 130u); /* opens submenu & highlights Sub Item */
+    iui_layout_solve(ctx, win);
+    iui_node_t cm_sub0 = iui_a11y_find_by_label_exact(ctx, win, "Sub Item");
+    const iui_style_t *sub_st = iui_node_get_style(ctx, cm_sub0);
+    CHECK(sub_st && sub_st->bg_tok == IUI_TOK_SURFACE_TINTED && sub_st->border_tok == IUI_TOK_ACCENT,
+          "kb_wcag: Context Menu submenu active item renders visible highlight");
+    iui_input_key(ctx, win, IUI_KEY_ESCAPE, 0u, true, 140u); /* closes submenu only */
+    CHECK(iui_context_menu_is_open(cmenu), "kb_wcag: Context Menu first Escape closes submenu only");
+    iui_input_key(ctx, win, IUI_KEY_ESCAPE, 0u, true, 150u); /* closes root menu & restores focus */
+    CHECK(!iui_context_menu_is_open(cmenu) && iui_node_eq(iui_focus_get(ctx), bg_btn),
+          "kb_wcag: Context Menu second Escape closes menu and restores prev_focus");
+
+    /* 4. Strict Single-Layer Escape Hierarchy: Modal + Command Palette + Hints */
+    iui_focus_set(ctx, bg_btn);
+    iui_sig_set_bool(ctx, modal_open, true);
+    iui_layout_solve(ctx, win);
+    iui_node_t modal_focus = iui_focus_get(ctx);
+    iui_palette_open(pal);
+    iui_hints_open(hints);
+    CHECK(iui_hints_is_open(hints) && iui_palette_is_open(pal) && iui_sig_get_bool(ctx, modal_open),
+          "kb_wcag: stacked Hints + Palette + Modal all open");
+    iui_input_key(ctx, win, IUI_KEY_ESCAPE, 0u, true, 160u);
+    CHECK(!iui_hints_is_open(hints) && iui_palette_is_open(pal) && iui_sig_get_bool(ctx, modal_open),
+          "kb_wcag: Escape #1 closes ONLY Hints");
+    iui_input_key(ctx, win, IUI_KEY_ESCAPE, 0u, true, 170u);
+    CHECK(!iui_palette_is_open(pal) && iui_sig_get_bool(ctx, modal_open) &&
+          iui_node_eq(iui_focus_get(ctx), modal_focus),
+          "kb_wcag: Escape #2 closes ONLY Command Palette and restores Modal focus");
+    iui_input_key(ctx, win, IUI_KEY_ESCAPE, 0u, true, 180u);
+    CHECK(!iui_sig_get_bool(ctx, modal_open) && iui_node_eq(iui_focus_get(ctx), bg_btn),
+          "kb_wcag: Escape #3 closes Modal and restores original trigger focus");
+
+    /* 5. Drawer (1024px) & Mobile Modal (360px) header wrapping: 0 audit issues */
+    iui_sig_set_bool(ctx, drawer_open, true);
+    iui_layout_solve(ctx, win);
+    iui_audit_report_t rep;
+    iui_audit_report_init(&rep, iui_alloc_default());
+    CHECK(iui_audit_window(ctx, win, &rep) && rep.count == 0u,
+          "kb_wcag: Slide-In Frosted Drawer passes audit with 0 title/[x] collision issues");
+    iui_sig_set_bool(ctx, drawer_open, false);
+
+    iui_win_resize(ctx, win, 360.0f, 720.0f, 1.0f);
+    iui_sig_set_bool(ctx, modal_open, true);
+    iui_layout_solve(ctx, win);
+    iui_audit_report_free(&rep);
+    iui_audit_report_init(&rep, iui_alloc_default());
+    CHECK(iui_audit_window(ctx, win, &rep) && rep.count == 0u,
+          "kb_wcag: Mobile 360x720 Focus-Trapped Frosted Modal passes audit with 0 title/[x] collision issues");
+    iui_sig_set_bool(ctx, modal_open, false);
+    iui_win_resize(ctx, win, 1024.0f, 520.0f, 1.0f);
+    iui_layout_solve(ctx, win);
+
+    /* 6. Code Editor WCAG 2.1.2 No-Keyboard-Trap: Escape exits to next focusable control */
+    iui_focus_set(ctx, ed_node);
+    iui_input_key(ctx, win, IUI_KEY_ESCAPE, 0u, true, 190u);
+    CHECK(iui_node_eq(iui_focus_get(ctx), after_ed) && iui_focus_is_keyboard_mode(ctx),
+          "kb_wcag: CodeEditor Escape cleanly steps out to next focusable control (0 keyboard trap)");
+
+    /* 7. Table row Enter/Space selection + synthesized a11y_label + unclipped inset focus ring */
+    iui_node_t tbl_row0 = iui_a11y_find_focusable_by_label(ctx, win, "1042 ignite-wm", true);
+    CHECK(!iui_node_is_null(tbl_row0), "kb_wcag: Table row synthesizes concise a11y_label from first 2 cells");
+    iui_focus_set(ctx, tbl_row0);
+    iui_input_key(ctx, win, IUI_KEY_ENTER, 0u, true, 200u);
+    CHECK(g_kb_tbl_calls == 1 && g_kb_tbl_last == 0 && iui_sig_get_i32(ctx, tbl_sel) == 0,
+          "kb_wcag: Table row responds to Enter and invokes on_select");
+    iui_input_key(ctx, win, IUI_KEY_SPACE, 0u, true, 210u);
+    CHECK(g_kb_tbl_calls == 2 && g_kb_tbl_last == 0,
+          "kb_wcag: Table row responds to Space and invokes on_select");
+    (void)tbl_node;
+
+    /* 8. DnD List keyboard reordering (Alt+Down and Space+Up+Space) */
+    iui_node_t dnd_row0 = iui_node_first_child(ctx, dnd_node);
+    iui_focus_set(ctx, dnd_row0);
+    iui_input_key(ctx, win, IUI_KEY_DOWN, IUI_MOD_ALT, true, 220u);
+    CHECK(g_kb_dnd_calls == 1 && g_kb_dnd_from == 0u && g_kb_dnd_to == 1u &&
+          strcmp(dnd_items[0], "Stage B") == 0 && strcmp(dnd_items[1], "Stage A") == 0 &&
+          iui_node_eq(iui_focus_get(ctx), iui_node_next_sibling(ctx, dnd_row0)),
+          "kb_wcag: DnD list Alt+Down reorders item and keeps focus on moved row");
+    iui_input_key(ctx, win, IUI_KEY_SPACE, 0u, true, 230u); /* grab */
+    iui_input_key(ctx, win, IUI_KEY_UP,    0u, true, 240u); /* move up */
+    iui_input_key(ctx, win, IUI_KEY_SPACE, 0u, true, 250u); /* drop */
+    CHECK(g_kb_dnd_calls == 2 && g_kb_dnd_from == 1u && g_kb_dnd_to == 0u &&
+          strcmp(dnd_items[0], "Stage A") == 0 &&
+          iui_node_eq(iui_focus_get(ctx), dnd_row0),
+          "kb_wcag: DnD list Space+Up+Space reorders back and keeps focus on moved row");
+
+    /* 9. Auto Scroll-Into-View on Keyboard Focus (scroll_y > 0, 0 FOCUS_OUT_OF_VIEW) */
+    iui_node_set_scroll(ctx, scroll_node, 0.0f, 0.0f);
+    iui_focus_set(ctx, dnd_row0);
+    for (int step = 0; step < 8 && !iui_node_eq(iui_focus_get(ctx), far_btn); step++) {
+        iui_input_key(ctx, win, IUI_KEY_TAB, 0u, true, (uint64_t)(260 + step * 10));
+    }
+    iui_layout_solve(ctx, win);
+    const iui_layout_out_t *slo = iui_node_get_rect_out(ctx, scroll_node);
+    float sy = slo ? slo->scroll_y : 0.0f;
+    iui_audit_report_free(&rep);
+    iui_audit_report_init(&rep, iui_alloc_default());
+    CHECK(iui_node_eq(iui_focus_get(ctx), far_btn) && sy > 50.0f &&
+          iui_audit_window(ctx, win, &rep) && rep.count == 0u,
+          "kb_wcag: Tab to off-screen button auto-scrolls container (scroll_y > 0) with 0 FOCUS_OUT_OF_VIEW");
+    iui_audit_report_free(&rep);
+
+    /* 10. Vimium Hints preserves keyboard_mode == true after keyboard activation */
+    iui_input_pointer_move(ctx, win, 10.0f, 10.0f, 400u); /* clears keyboard_mode */
+    CHECK(!iui_focus_is_keyboard_mode(ctx), "kb_wcag: pointer move clears keyboard_mode");
+    iui_input_key(ctx, win, IUI_KEY_CHAR + 'j', IUI_MOD_CTRL, true, 410u);
+    CHECK(iui_hints_is_open(hints) && iui_hints_count(hints) > 0u, "kb_wcag: Ctrl+J opens hints");
+    const char *hk = iui_hints_key_for_index(hints, 0u);
+    for (size_t k = 0u; hk && hk[k]; k++) {
+        iui_input_key(ctx, win, IUI_KEY_CHAR + (uint32_t)(unsigned char)hk[k], 0u, true, (uint64_t)(420u + k * 10u));
+    }
+    CHECK(!iui_hints_is_open(hints) && iui_focus_is_keyboard_mode(ctx),
+          "kb_wcag: Vimium Hints keyboard activation preserves keyboard_mode == true");
+
+    iui_doc_destroy(ctx, ed_doc);
+    iui_ctx_destroy(ctx);
+}
+
 int main(void) {
     test_doc_megabyte_and_lines();
     test_doc_editing_ime_clipboard_undo();
@@ -1267,6 +1529,7 @@ int main(void) {
     test_m9_components_and_desktop_polish();
     test_m11f_exact_advance_caret_and_hit_test();
     test_inline_span_links_and_open_url();
+    test_keyboard_wcag_and_overlay_focus_pass();
 
     printf("test_m3_components: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;

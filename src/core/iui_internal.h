@@ -142,6 +142,7 @@ typedef struct {
     void       **svc_menu;
     void       **svc_hints;
     void       **svc_inspector;
+    iui_sig_t   *size_sig;
 } iui_wins_soa_t;
 
 /* Reactive Scopes & Cleanups & Context KVs */
@@ -325,6 +326,18 @@ typedef struct {
     iui_node_t restore_focus;
 } iui_focus_trap_t;
 
+typedef enum {
+    IUI_OVL_HINTS = 0,
+    IUI_OVL_INSPECTOR = 1,
+    IUI_OVL_PALETTE = 2,
+    IUI_OVL_MENU = 3,
+    IUI_OVL_SELECT = 4,
+    IUI_OVL_MODAL = 5,
+    IUI_OVL_DRAWER = 6,
+    IUI_OVL_POPOVER = 7,
+    IUI_OVL_COUNT = 8
+} iui_overlay_layer_t;
+
 typedef struct iui_doc_rec iui_doc_rec_t;
 
 typedef struct {
@@ -502,6 +515,9 @@ struct iui_ctx {
     iui_str_buf_t        clipboard_buf;
     void                *inspector_ptr;
 
+    /* Per-layer active overlay counts for strict single-layer Escape dismissal hierarchy */
+    uint16_t             overlay_open[IUI_OVL_COUNT];
+
     /* Optional causal trace ring buffer (0 overhead when disabled) */
     bool                 trace_enabled;
     iui_trace_ev_t      *trace_ring;
@@ -583,6 +599,8 @@ void  iui_event_shutdown_ctx(iui_ctx_t *ctx);
 void  iui_event_on_node_destroyed(iui_ctx_t *ctx, uint32_t node_idx, iui_node_t handle);
 void  iui_event_cancel_scope_listeners(iui_ctx_t *ctx, uint32_t scope_idx);
 bool  iui_node_is_tactile(const iui_ctx_t *ctx, uint32_t node_idx);
+void  iui_focus_trap_pop_node(iui_ctx_t *ctx, iui_node_t modal_root, bool restore);
+void  iui_virtual_list_set_selected(iui_ctx_t *ctx, iui_virtual_list_t *vl, int32_t sel_idx);
 
 void  iui_a11y_push_change(iui_ctx_t *ctx, iui_a11y_change_kind_t kind,
                            iui_node_t node, iui_node_t parent,

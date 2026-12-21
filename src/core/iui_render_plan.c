@@ -610,14 +610,31 @@ static void iui_compile_node(iui_ctx_t *ctx, uint32_t idx, iui_render_plan_t *pl
         }
     }
 
-    /* 7. Automatic WCAG 2.4.7 2px Keyboard Focus Ring */
+    /* 7. Automatic WCAG 2.4.7 2px Keyboard Focus Ring (inset when outset would clip) */
     if (ctx->keyboard_mode && st->focus_ring_enabled && iui_node_eq(ctx->focus_node, h)) {
         iui_render_cmd_t *fr = iui_plan_push_cmd(plan, IUI_CMD_RECT, h);
         if (fr) {
-            fr->rect         = (iui_rect_t){ lo->rect.x - 2.0f, lo->rect.y - 2.0f,
-                                             lo->rect.w + 4.0f, lo->rect.h + 4.0f };
-            fr->radius       = (iui_radii_t){ st->radius.tl + 2.0f, st->radius.tr + 2.0f,
-                                              st->radius.br + 2.0f, st->radius.bl + 2.0f };
+            bool outset_clipped =
+                (lo->rect.x - 2.0f < lo->clip_rect.x - 0.25f) ||
+                (lo->rect.y - 2.0f < lo->clip_rect.y - 0.25f) ||
+                (lo->rect.x + lo->rect.w + 2.0f > lo->clip_rect.x + lo->clip_rect.w + 0.25f) ||
+                (lo->rect.y + lo->rect.h + 2.0f > lo->clip_rect.y + lo->clip_rect.h + 0.25f);
+            if (outset_clipped) {
+                float ins = (lo->rect.w > 8.0f && lo->rect.h > 8.0f) ? 1.0f : 0.0f;
+                fr->rect   = (iui_rect_t){ lo->rect.x + ins, lo->rect.y + ins,
+                                           lo->rect.w - 2.0f * ins, lo->rect.h - 2.0f * ins };
+                fr->radius = (iui_radii_t){
+                    st->radius.tl > ins ? (st->radius.tl - ins) : 0.0f,
+                    st->radius.tr > ins ? (st->radius.tr - ins) : 0.0f,
+                    st->radius.br > ins ? (st->radius.br - ins) : 0.0f,
+                    st->radius.bl > ins ? (st->radius.bl - ins) : 0.0f,
+                };
+            } else {
+                fr->rect   = (iui_rect_t){ lo->rect.x - 2.0f, lo->rect.y - 2.0f,
+                                           lo->rect.w + 4.0f, lo->rect.h + 4.0f };
+                fr->radius = (iui_radii_t){ st->radius.tl + 2.0f, st->radius.tr + 2.0f,
+                                            st->radius.br + 2.0f, st->radius.bl + 2.0f };
+            }
             fr->bg_kind      = IUI_BG_NONE;
             fr->border_w     = 2.0f;
             fr->border_color = ctx->tokens.focus_ring;

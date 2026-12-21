@@ -1483,12 +1483,17 @@ bool iui_node_scroll_into_view(iui_ctx_t *ctx, iui_node_t target_node, float *ou
         if (ali->scroll_y || ali->scroll_x) {
             iui_rect_t sr = alo->rect;
             iui_rect_t tr = ctx->nodes.layout_out[tidx].rect;
+            if (sr.w <= 0.5f || sr.h <= 0.5f || (tr.w <= 0.5f && tr.h <= 0.5f)) {
+                anc = ctx->nodes.parent[anc];
+                continue;
+            }
             float nx = alo->scroll_x;
             float ny = alo->scroll_y;
             if (ali->scroll_y && alo->content_h > sr.h + 0.5f) {
                 float margin_top = sr.y + 8.0f;
                 float margin_bot = sr.y + sr.h - 8.0f;
-                if (tr.y < margin_top || (tr.y + tr.h) > margin_bot) {
+                bool spans_vp = (tr.y <= margin_top && (tr.y + tr.h) >= margin_bot);
+                if (!spans_vp && (tr.y < margin_top || (tr.y + tr.h) > margin_bot)) {
                     /* Frame target cleanly in the upper-middle (~35% from top of viewport) */
                     float desired_y = sr.y + sr.h * 0.35f - tr.h * 0.5f;
                     if (desired_y < sr.y + 12.0f) desired_y = sr.y + 12.0f;
@@ -1496,7 +1501,8 @@ bool iui_node_scroll_into_view(iui_ctx_t *ctx, iui_node_t target_node, float *ou
                 }
             }
             if (ali->scroll_x && alo->content_w > sr.w + 0.5f) {
-                if (tr.x < sr.x + 8.0f || (tr.x + tr.w) > sr.x + sr.w - 8.0f) {
+                bool spans_vp_x = (tr.x <= sr.x + 8.0f && (tr.x + tr.w) >= sr.x + sr.w - 8.0f);
+                if (!spans_vp_x && (tr.x < sr.x + 8.0f || (tr.x + tr.w) > sr.x + sr.w - 8.0f)) {
                     float desired_x = sr.x + sr.w * 0.35f - tr.w * 0.5f;
                     if (desired_x < sr.x + 12.0f) desired_x = sr.x + 12.0f;
                     nx = alo->scroll_x + (tr.x - desired_x);

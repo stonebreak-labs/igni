@@ -932,6 +932,25 @@ static void test_m11c_playwright_ctl_and_live_workbench(void) {
         proc_free(&r);
     }
 
+    /* 5. focus-label prefers interactive focusable nodes over non-focusable text children, and focus synthesizes labels */
+    {
+        char *av[] = {
+            "./bin/ignite-ui-ctl", "run",
+            "--bin", "./bin/ignite-ui-site",
+            "--size", "1280x760",
+            "--cmd", "focus-label \"Themes\"; focus; key Enter; focus; key Escape; focus",
+            NULL
+        };
+        proc_res_t r = run_exec(av);
+        CHECK(r.rc == 0 && r.out &&
+              strstr(r.out, "\"failures\":0") != NULL &&
+              strstr(r.out, "\"role\":\"button\",\"label\":\"Theme preset picker\"") != NULL &&
+              strstr(r.out, "\"role\":\"menuitem\",\"label\":\"Ignite Carbon\"") != NULL,
+              "ctl focus-label resolves focusable button ('Themes' -> Theme preset picker) and focus reports synthesized labels");
+        if (r.rc != 0 && r.out) fprintf(stderr, "ctl focus-label output:\n%s\n", r.out);
+        proc_free(&r);
+    }
+
     unlink(p_before); unlink(p_after); unlink(p_node); unlink(p_full); unlink(p_wb);
 }
 

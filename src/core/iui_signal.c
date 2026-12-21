@@ -1924,7 +1924,43 @@ struct iui_virtual_list {
     bool                  has_synced;
     int32_t               last_total;
     float                 last_rem_px;
+    bool                  has_sel;
+    int32_t               sel_idx;
 };
+
+static void iui_virt_apply_selection_paint(iui_ctx_t *ctx, iui_virtual_list_t *vl) {
+    if (!ctx || !vl || !vl->has_sel) return;
+    for (uint32_t i = 0u; i < vl->slot_count; i++) {
+        iui_node_t row = vl->slots[i].node;
+        uint32_t nidx = 0u;
+        if (!iui_node_resolve(ctx, row, &nidx)) continue;
+        bool active = (vl->sel_idx >= 0 && vl->slots[i].index == (uint32_t)vl->sel_idx);
+        iui_style_t st = ctx->nodes.style[nidx];
+        iui_bg_kind_t want_bg = active ? IUI_BG_SOLID : IUI_BG_NONE;
+        iui_color_tok_t want_tok = active ? IUI_TOK_SURFACE_TINTED : IUI_TOK_NONE;
+        float want_bw = active ? 1.5f : 0.0f;
+        iui_color_tok_t want_btok = active ? IUI_TOK_ACCENT : IUI_TOK_NONE;
+        if (st.bg_kind != want_bg || st.bg_tok != want_tok ||
+            fabsf(st.border_w - want_bw) > 0.01f || st.border_tok != want_btok) {
+            st.bg_kind    = want_bg;
+            st.bg_tok     = want_tok;
+            st.border_w   = want_bw;
+            st.border_tok = want_btok;
+            iui_node_set_style(ctx, row, &st);
+        }
+        uint32_t fc = ctx->nodes.first_child[nidx];
+        if (fc != IUI_INVALID_IDX) {
+            iui_a11y_set_states(ctx, iui_node_from_idx(ctx, fc), IUI_A11Y_STATE_SELECTED, active);
+        }
+    }
+}
+
+void iui_virtual_list_set_selected(iui_ctx_t *ctx, iui_virtual_list_t *vl, int32_t sel_idx) {
+    if (!ctx || !vl) return;
+    vl->has_sel = true;
+    vl->sel_idx = sel_idx;
+    iui_virt_apply_selection_paint(ctx, vl);
+}
 
 static void iui_virt_cleanup(void *ud) {
     iui_virtual_list_t *vl = (iui_virtual_list_t *)ud;
@@ -2044,6 +2080,7 @@ void iui_virtual_list_sync(iui_ctx_t *ctx, iui_virtual_list_t *vl) {
     iui_mem_free(&vl->alloc, vl->slots);
     vl->slots      = next_slots;
     vl->slot_count = want_n;
+    iui_virt_apply_selection_paint(ctx, vl);
     iui_untrack_end(ctx);
 }
 

@@ -696,6 +696,94 @@ iui_node_t iui_a11y_find_by_label_exact(const iui_ctx_t *ctx, iui_win_t win, con
     return IUI_NODE_NULL;
 }
 
+static void iui_collect_subtree_text(const iui_ctx_t *ctx, uint32_t idx, iui_str_buf_t *out);
+
+static bool iui_node_matches_needle_sub(const iui_ctx_t *ctx, uint32_t idx,
+                                        const char *needle, int mode) {
+    if (iui_node_matches_needle(ctx, idx, needle, mode)) return true;
+    iui_str_buf_t sb;
+    iui_str_buf_init(&sb, ctx->alloc);
+    iui_collect_subtree_text(ctx, idx, &sb);
+    const char *st = iui_str_buf_cstr(&sb);
+    bool ok = false;
+    if (st && st[0]) {
+        if (mode == 0)      ok = (strcmp(st, needle) == 0);
+        else if (mode == 1) ok = (strstr(st, needle) != NULL);
+        else                ok = iui_str_match_ci(st, needle);
+    }
+    iui_str_buf_free(&sb);
+    return ok;
+}
+
+static bool iui_a11y_find_focusable_pass(const iui_ctx_t *ctx, uint32_t idx, const char *needle,
+                                         int mode, bool include_subtree, iui_node_t *out) {
+    const iui_nodes_soa_t *n = &ctx->nodes;
+    if (!n->alive[idx] || n->layout_in[idx].display == IUI_DISPLAY_NONE) return false;
+    if (n->a11y[idx].states & IUI_A11Y_STATE_HIDDEN) return false;
+
+    for (uint32_t c = n->last_child[idx]; c != IUI_INVALID_IDX; c = n->prev_sib[c]) {
+        if (iui_a11y_find_focusable_pass(ctx, c, needle, mode, include_subtree, out)) return true;
+    }
+    bool sized = (n->layout_out[idx].rect.w > 0.5f && n->layout_out[idx].rect.h > 0.5f);
+    bool focusable = ((n->a11y[idx].states & IUI_A11Y_STATE_FOCUSABLE) != 0u) &&
+                     ((n->a11y[idx].states & IUI_A11Y_STATE_DISABLED) == 0u);
+    bool matched = include_subtree ? iui_node_matches_needle_sub(ctx, idx, needle, mode)
+                                   : iui_node_matches_needle(ctx, idx, needle, mode);
+    if (sized && focusable && matched) {
+        *out = iui_node_from_idx(ctx, idx);
+        return true;
+    }
+    return false;
+}
+
+iui_node_t iui_a11y_find_focusable_by_label(const iui_ctx_t *ctx, iui_win_t win,
+                                            const char *label, bool exact) {
+    if (!ctx || !label || !label[0]) return IUI_NODE_NULL;
+    uint32_t widx = 0u, ridx = 0u;
+    if (!iui_win_resolve(ctx, win, &widx)) return IUI_NODE_NULL;
+    if (!iui_node_resolve(ctx, ctx->wins.root[widx], &ridx)) return IUI_NODE_NULL;
+
+    iui_node_t found = IUI_NODE_NULL;
+    int max_mode = exact ? 1 : 3;
+    for (int mode = 0; mode < max_mode; mode++) {
+        if (iui_a11y_find_focusable_pass(ctx, ridx, label, mode, false, &found)) return found;
+        if (iui_a11y_find_focusable_pass(ctx, ridx, label, mode, true,  &found)) return found;
+    }
+    /* Fallback: find matching node and walk up to nearest focusable ancestor */
+    iui_node_t raw = exact ? iui_a11y_find_by_label_exact(ctx, win, label)
+                           : iui_a11y_find_by_label(ctx, win, label);
+    iui_node_t cur = raw;
+    while (!iui_node_is_null(cur)) {
+        uint32_t cidx = 0u;
+        if (iui_node_resolve(ctx, cur, &cidx) &&
+            (ctx->nodes.a11y[cidx].states & IUI_A11Y_STATE_FOCUSABLE) &&
+            !(ctx->nodes.a11y[cidx].states & IUI_A11Y_STATE_DISABLED)) {
+            return cur;
+        }
+        cur = iui_node_parent(ctx, cur);
+    }
+    return raw;
+}
+
+bool iui_a11y_effective_label(const iui_ctx_t *ctx, iui_node_t node, iui_str_buf_t *out) {
+    if (!ctx || !out) return false;
+    iui_str_buf_clear(out);
+    uint32_t idx = 0u;
+    if (!iui_node_resolve(ctx, node, &idx)) return false;
+    const char *lbl = ctx->nodes.a11y[idx].label;
+    if (lbl && lbl[0]) {
+        iui_str_buf_set_cstr(out, lbl);
+        return true;
+    }
+    const char *txt = ctx->nodes.content[idx].text;
+    if (txt && txt[0]) {
+        iui_str_buf_set(out, txt, ctx->nodes.content[idx].text_len);
+        return true;
+    }
+    iui_collect_subtree_text(ctx, idx, out);
+    return out->len > 0u;
+}
+
 static bool iui_node_is_hovered_in_chain(const iui_ctx_t *ctx, iui_node_t node) {
     for (uint32_t i = 0u; i < ctx->hover_chain_len; i++) {
         if (iui_node_eq(ctx->hover_chain[i], node)) return true;

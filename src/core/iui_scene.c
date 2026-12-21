@@ -95,6 +95,7 @@ static bool iui_wins_grow(iui_ctx_t *ctx, uint32_t min_cap) {
     IUI_GROW_ARRAY(a, w->svc_menu,      ocap, ncap, void *);
     IUI_GROW_ARRAY(a, w->svc_hints,     ocap, ncap, void *);
     IUI_GROW_ARRAY(a, w->svc_inspector, ocap, ncap, void *);
+    IUI_GROW_ARRAY(a, w->size_sig,      ocap, ncap, iui_sig_t);
     for (uint32_t i = ocap; i < ncap; i++) w->generation[i] = 1u;
     w->cap = ncap;
     return true;
@@ -242,6 +243,7 @@ void iui_ctx_destroy(iui_ctx_t *ctx) {
     iui_mem_free(&a, ctx->wins.svc_menu);
     iui_mem_free(&a, ctx->wins.svc_hints);
     iui_mem_free(&a, ctx->wins.svc_inspector);
+    iui_mem_free(&a, ctx->wins.size_sig);
 
     iui_mem_free(&a, ctx->build_stack);
     iui_mem_free(&a, ctx->sw_cases);
@@ -391,6 +393,9 @@ static iui_win_t iui_win_alloc_common(iui_ctx_t *ctx, const char *title,
     ctx->wins.svc_menu[idx]      = NULL;
     ctx->wins.svc_hints[idx]     = NULL;
     ctx->wins.svc_inspector[idx] = NULL;
+    iui_scope_push(ctx, ctx->root_scope);
+    ctx->wins.size_sig[idx]      = iui_sig_i32(ctx, 1);
+    iui_scope_pop(ctx);
 
     iui_win_t handle = { iui_handle_make(idx, ctx->wins.generation[idx]) };
     if (ctx->has_backend) {
@@ -431,6 +436,7 @@ void iui_win_destroy(iui_ctx_t *ctx, iui_win_t win) {
     ctx->wins.svc_menu[idx]      = NULL;
     ctx->wins.svc_hints[idx]     = NULL;
     ctx->wins.svc_inspector[idx] = NULL;
+    ctx->wins.size_sig[idx]      = IUI_SIG_NULL;
     if (!iui_scope_is_null(svc_sc)) {
         iui_scope_dispose(ctx, svc_sc);
     }
@@ -462,6 +468,8 @@ bool iui_win_is_alive(const iui_ctx_t *ctx, iui_win_t win) {
 void iui_win_resize(iui_ctx_t *ctx, iui_win_t win, float w, float h, float dpi_scale) {
     uint32_t idx = 0u;
     if (!iui_win_resolve(ctx, win, &idx)) return;
+    float old_w = ctx->wins.w[idx];
+    float old_h = ctx->wins.h[idx];
     if (w > 0.0f) ctx->wins.w[idx] = w;
     if (h > 0.0f) ctx->wins.h[idx] = h;
     if (dpi_scale > 0.0f) ctx->wins.dpi_scale[idx] = dpi_scale;
@@ -471,6 +479,17 @@ void iui_win_resize(iui_ctx_t *ctx, iui_win_t win, float w, float h, float dpi_s
         ctx->nodes.layout_in[ridx].height = iui_px(ctx->wins.h[idx]);
         iui_node_mark_dirty(ctx, ctx->wins.root[idx], IUI_DIRTY_LAYOUT | IUI_DIRTY_PAINT);
     }
+    if ((fabsf(ctx->wins.w[idx] - old_w) > 0.5f || fabsf(ctx->wins.h[idx] - old_h) > 0.5f) &&
+        !iui_sig_is_null(ctx->wins.size_sig[idx])) {
+        iui_sig_set_i32(ctx, ctx->wins.size_sig[idx],
+                        iui_sig_get_i32(ctx, ctx->wins.size_sig[idx]) + 1);
+    }
+}
+
+iui_sig_t iui_win_size_signal(const iui_ctx_t *ctx, iui_win_t win) {
+    uint32_t idx = 0u;
+    if (!iui_win_resolve(ctx, win, &idx)) return IUI_SIG_NULL;
+    return ctx->wins.size_sig[idx];
 }
 
 iui_node_t iui_win_root(const iui_ctx_t *ctx, iui_win_t win) {

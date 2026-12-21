@@ -492,11 +492,25 @@ static void studio_mount_token_workbench(iui_ctx_t *ctx, site_app_t *app, bool s
     if (show_heading) {
         IUI_TEXT("THEME & TOKEN WORKBENCH", &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY, .wrap = true });
     }
-    IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.30f), .wrap = true, .w = iui_pct(100.0f) }) {
-        IUI_BUTTON(&(iui_btn_t){ .label = "Carbon",    .a11y_label = "Preset Ignite Carbon",    .variant = IUI_BTN_SURFACE, .on_click = studio_on_preset_carbon,    .ud = app });
-        IUI_BUTTON(&(iui_btn_t){ .label = "Indigo",    .a11y_label = "Preset Studio Indigo",    .variant = IUI_BTN_SURFACE, .on_click = studio_on_preset_indigo,    .ud = app });
-        IUI_BUTTON(&(iui_btn_t){ .label = "Alabaster", .a11y_label = "Preset Alabaster Light",  .variant = IUI_BTN_SURFACE, .on_click = studio_on_preset_alabaster, .ud = app });
-        IUI_BUTTON(&(iui_btn_t){ .label = "Paper",     .a11y_label = "Preset Warm Paper",       .variant = IUI_BTN_SURFACE, .on_click = studio_on_preset_paper,     .ud = app });
+    IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.25f), .wrap = true, .w = iui_pct(100.0f) }) {
+        static const char *const k_plbl[4] = { "Carbon", "Indigo", "Alabaster", "Paper" };
+        static const char *const k_pa11y[4] = {
+            "Preset Ignite Carbon", "Preset Studio Indigo",
+            "Preset Alabaster Light", "Preset Warm Paper"
+        };
+        static const iui_ev_fn k_pfns[4] = {
+            studio_on_preset_carbon, studio_on_preset_indigo,
+            studio_on_preset_alabaster, studio_on_preset_paper
+        };
+        for (uint32_t pi = 0u; pi < 4u; pi++) {
+            iui_node_t pb = IUI_BUTTON(&(iui_btn_t){
+                .label = k_plbl[pi], .a11y_label = k_pa11y[pi],
+                .variant = IUI_BTN_SURFACE, .on_click = k_pfns[pi], .ud = app,
+            });
+            iui_layout_in_t pli = *iui_node_get_layout(ctx, pb);
+            pli.pad = iui_pad_xy_rem(0.45f, 0.28f);
+            iui_node_set_layout(ctx, pb, &pli);
+        }
     }
     IUI_SLIDER(&(iui_slider_t){
         .label = "Font Scale", .value = app->studio_font_px,
@@ -506,9 +520,11 @@ static void studio_mount_token_workbench(iui_ctx_t *ctx, site_app_t *app, bool s
         .label = "Corner Radius", .value = app->studio_radius_px,
         .min_val = 2.0f, .max_val = 14.0f, .step = 1.0f,
     });
-    IUI_KV_ROW(&(iui_kv_row_t){ .key = "Primary Ink",  .value_sig = app->studio_wcag_pri, .tone = IUI_TONE_SUCCESS });
-    IUI_KV_ROW(&(iui_kv_row_t){ .key = "Accent Ink",   .value_sig = app->studio_wcag_acc, .tone = IUI_TONE_ACCENT });
-    IUI_KV_ROW(&(iui_kv_row_t){ .key = "Solid Button", .value_sig = app->studio_wcag_btn, .tone = IUI_TONE_DEFAULT });
+    IUI_COL(&(iui_col_t){ .gap = iui_rem(0.20f), .w = iui_pct(100.0f) }) {
+        IUI_KV_ROW(&(iui_kv_row_t){ .key = "Primary Ink",  .value_sig = app->studio_wcag_pri, .tone = IUI_TONE_SUCCESS });
+        IUI_KV_ROW(&(iui_kv_row_t){ .key = "Accent Ink",   .value_sig = app->studio_wcag_acc, .tone = IUI_TONE_ACCENT });
+        IUI_KV_ROW(&(iui_kv_row_t){ .key = "Solid Button", .value_sig = app->studio_wcag_btn, .tone = IUI_TONE_DEFAULT });
+    }
     IUI_BUTTON(&(iui_btn_t){
         .label = "Reset Tokens", .a11y_label = "Reset font scale and corner radius to defaults",
         .variant = IUI_BTN_GHOST, .on_click = studio_on_reset_tokens, .ud = app,
@@ -574,7 +590,7 @@ static void studio_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                     IUI_CARD(&(iui_card_t){ .title = "v0.1.0 C11 Examples", .elev = IUI_ELEV_1 }) {
                         IUI_TREE(&(iui_tree_t){
                             .items = app->studio_tree_items, .count = 6u,
-                            .selected_id = app->studio_tree_sel, .h = iui_rem(9.5f),
+                            .selected_id = app->studio_tree_sel, .h = iui_rem(15.5f),
                             .w = iui_pct(100.0f), .a11y_label = "Example source browser",
                             .on_activate = studio_on_tree_activate, .ud = app,
                         });
@@ -670,14 +686,15 @@ static void studio_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                         .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_BORDER_SUBTLE,
                                     .border_w = 1.0f, .radius_rem = 0.60f },
                     }) {
-                        IUI_SCROLL(&(iui_scroll_t){ .scroll_y = true, .fill = true, .pad = iui_pad_trbl_rem(0.10f, 0.35f, 0.55f, 0.05f) }) {
-                            IUI_COL(&(iui_col_t){ .gap = iui_rem(0.55f), .w = iui_pct(100.0f) }) {
+                        IUI_SCROLL(&(iui_scroll_t){ .scroll_y = true, .fill = true, .pad = iui_pad_trbl_rem(0.05f, 0.35f, 0.35f, 0.05f) }) {
+                            IUI_COL(&(iui_col_t){ .gap = iui_rem(0.40f), .w = iui_pct(100.0f) }) {
                                 studio_mount_token_workbench(ctx, app, true);
 
                                 IUI_TEXT("v0.1.0 EXAMPLES", &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY });
                                 iui_node_t tr = IUI_TREE(&(iui_tree_t){
                                     .items = app->studio_tree_items, .count = 6u,
-                                    .selected_id = app->studio_tree_sel, .h = iui_rem(14.5f),
+                                    .selected_id = app->studio_tree_sel, .h = iui_rem(14.0f),
+                                    .row_height_rem = 2.15f,
                                     .w = iui_pct(100.0f), .a11y_label = "Example source browser",
                                     .on_activate = studio_on_tree_activate, .ud = app,
                                 });

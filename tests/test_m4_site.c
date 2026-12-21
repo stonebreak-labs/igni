@@ -1100,6 +1100,118 @@ static void test_m11e_live_zoom_and_ctl_journeys(void) {
     }
 }
 
+static void test_keyboard_wcag_live_journeys(void) {
+    /* 1. Home: Theme Picker Popover keyboard focus + Escape restore + Tab auto-scroll (0 FOCUS_OUT_OF_VIEW) */
+    {
+        char *argv[] = {
+            "./bin/ignite-ui-ctl", "run",
+            "--bin", "./bin/ignite-ui-site",
+            "--size", "1280x760",
+            "--cmd",
+            "focus-label \"Themes\"; "
+            "key Enter; focus; key Down; focus; assert-audit; "
+            "key Escape; focus; "
+            "key Tab; key Tab; key Tab; key Tab; key Tab; key Tab; key Tab; key Tab; "
+            "key Tab; key Tab; key Tab; key Tab; key Tab; key Tab; key Tab; "
+            "scroll-info; assert-audit",
+            NULL
+        };
+        proc_res_t r = run_exec_capture(argv);
+        CHECK(r.rc == 0 && r.out &&
+              strstr(r.out, "\"failures\":0") != NULL &&
+              strstr(r.out, "\"label\":\"Ignite Carbon\"") != NULL &&
+              strstr(r.out, "\"label\":\"Studio Indigo\"") != NULL &&
+              strstr(r.out, "\"label\":\"Theme preset picker\"") != NULL &&
+              strstr(r.out, "\"scroll_y\":0.0,\"max_x\":0.0,\"max_y\":16") == NULL,
+              "kb_live: Home Theme Popover focus/Escape restore + Tab auto-scroll (scroll_y > 0, 0 audit issues)");
+        if (r.rc != 0 && r.out) fprintf(stderr, "%s\n", r.out);
+        proc_res_free(&r);
+    }
+
+    /* 2. Overlays: Side Drawer 1280px + Stacked Modal/Palette single-Esc + Mobile Modal 360px live resize */
+    {
+        char *argv[] = {
+            "./bin/ignite-ui-ctl", "run",
+            "--bin", "./bin/ignite-ui-site",
+            "--size", "1280x760", "--route", "#/components/overlays-nav",
+            "--cmd",
+            "focus-label \"Side Drawer\"; key Enter; assert-audit; key Escape; focus; "
+            "focus-label \"Open Modal\"; key Enter; key Ctrl+K; key Escape; focus; "
+            "resize 360 720; assert-audit; key Escape; focus; assert-audit",
+            NULL
+        };
+        proc_res_t r = run_exec_capture(argv);
+        CHECK(r.rc == 0 && r.out &&
+              strstr(r.out, "\"failures\":0") != NULL &&
+              strstr(r.out, "\"label\":\"Toggle Side Drawer\"") != NULL &&
+              strstr(r.out, "\"label\":\"Close dialog\"") != NULL &&
+              strstr(r.out, "\"label\":\"Open Frosted Modal\"") != NULL,
+              "kb_live: Drawer 1280px, stacked Modal+Palette single-Escape, and live 360px Mobile Modal pass with 0 audit issues");
+        if (r.rc != 0 && r.out) fprintf(stderr, "%s\n", r.out);
+        proc_res_free(&r);
+    }
+
+    /* 3. Studio: Code Editor Escape exits to next control + 0 audit issues */
+    {
+        char *argv[] = {
+            "./bin/ignite-ui-ctl", "run",
+            "--bin", "./bin/ignite-ui-site",
+            "--size", "1280x760", "--route", "#/studio",
+            "--cmd",
+            "focus-label \"Studio C11 code editor\"; key Escape; focus; assert-audit",
+            NULL
+        };
+        proc_res_t r = run_exec_capture(argv);
+        CHECK(r.rc == 0 && r.out &&
+              strstr(r.out, "\"failures\":0") != NULL &&
+              strstr(r.out, "\"label\":\"Studio editor diagnostics split\"") != NULL,
+              "kb_live: Studio CodeEditor Escape steps out to next focusable control with 0 audit issues");
+        if (r.rc != 0 && r.out) fprintf(stderr, "%s\n", r.out);
+        proc_res_free(&r);
+    }
+
+    /* 4. ignite-ui-notes: sidebar note list keyboard Down/Up/Enter navigation */
+    {
+        char *argv[] = {
+            "./bin/ignite-ui-ctl", "run",
+            "--bin", "./bin/ignite-ui-notes",
+            "--size", "1100x720",
+            "--cmd",
+            "focus-label \"Quick Scratchpad\"; focus; key Down; focus; key Up; focus; key Enter; assert-audit",
+            NULL
+        };
+        proc_res_t r = run_exec_capture(argv);
+        CHECK(r.rc == 0 && r.out &&
+              strstr(r.out, "\"failures\":0") != NULL &&
+              strstr(r.out, "\"role\":\"listitem\",\"label\":\"Checklist\"") != NULL &&
+              strstr(r.out, "\"role\":\"listitem\",\"label\":\"Quick Scratchpad\"") != NULL,
+              "kb_live: ignite-ui-notes sidebar supports keyboard Down/Up/Enter selection");
+        if (r.rc != 0 && r.out) fprintf(stderr, "%s\n", r.out);
+        proc_res_free(&r);
+    }
+
+    /* 5. ignite-ui-sysmon: table row keyboard Enter inspects process + synthesized focus label */
+    {
+        char *argv[] = {
+            "./bin/ignite-ui-ctl", "run",
+            "--bin", "./bin/ignite-ui-sysmon",
+            "--size", "1280x760",
+            "--cmd",
+            "key Tab; key Tab; key Tab; key Tab; key Tab; key Tab; key Tab; key Tab; key Tab; "
+            "focus; key Enter; assert-audit",
+            NULL
+        };
+        proc_res_t r = run_exec_capture(argv);
+        CHECK(r.rc == 0 && r.out &&
+              strstr(r.out, "\"failures\":0") != NULL &&
+              strstr(r.out, "\"role\":\"row\"") != NULL &&
+              strstr(r.out, "\"label\":\"\"") == NULL,
+              "kb_live: ignite-ui-sysmon table row responds to Enter with non-empty synthesized focus label");
+        if (r.rc != 0 && r.out) fprintf(stderr, "%s\n", r.out);
+        proc_res_free(&r);
+    }
+}
+
 int main(void) {
     test_smooth_scroll_and_latching();
     test_theme_presets_wcag();
@@ -1109,6 +1221,7 @@ int main(void) {
     test_m4_all_21_routes_fuzz();
     test_m4_verify_and_lint();
     test_m11e_live_zoom_and_ctl_journeys();
+    test_keyboard_wcag_live_journeys();
     printf("test_m4_site: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;
 }

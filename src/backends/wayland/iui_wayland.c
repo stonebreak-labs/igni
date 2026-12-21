@@ -1540,9 +1540,13 @@ static void wl_handle_ctl_client(iui_wl_backend_t *be, int cfd) {
         memset(&info, 0, sizeof(info));
         bool alive = iui_a11y_get_info(ctx, f, &info);
         iui_rect_t r = alive ? iui_node_rect(ctx, f) : (iui_rect_t){ 0.0f, 0.0f, 0.0f, 0.0f };
+        iui_str_buf_t flbl;
+        iui_str_buf_init(&flbl, iui_alloc_default());
+        if (alive) (void)iui_a11y_effective_label(ctx, f, &flbl);
         iui_str_fmt(&resp, "{\"ok\":true,\"id\":%u,\"role\":\"%s\",\"label\":",
                     f.raw, alive ? iui_a11y_role_name(info.role) : "none");
-        ctl_json_append_escaped(&resp, alive ? info.label : "");
+        ctl_json_append_escaped(&resp, alive ? iui_str_buf_cstr(&flbl) : "");
+        iui_str_buf_free(&flbl);
         char tail[160];
         snprintf(tail, sizeof(tail), ",\"rect\":[%.1f,%.1f,%.1f,%.1f],\"keyboard_mode\":%s}\n",
                  (double)r.x, (double)r.y, (double)r.w, (double)r.h,
@@ -2007,17 +2011,18 @@ static void wl_handle_ctl_client(iui_wl_backend_t *be, int cfd) {
         bool exact = false;
         ctl_strip_exact_flag(line + 12, clean, sizeof(clean), &exact);
         ctl_unquote_copy(clean, lbl, sizeof(lbl));
-        iui_node_t tgt = ctl_find_label(ctx, win, lbl, exact);
+        iui_node_t tgt = iui_a11y_find_focusable_by_label(ctx, win, lbl, exact);
         if (!iui_node_is_null(tgt)) {
             (void)iui_node_scroll_into_view(ctx, tgt, NULL);
             iui_focus_set(ctx, tgt);
             ctl_settle_frame(be);
             iui_rect_t r = iui_node_rect(ctx, tgt);
-            iui_a11y_info_t info;
-            memset(&info, 0, sizeof(info));
-            (void)iui_a11y_get_info(ctx, tgt, &info);
+            iui_str_buf_t flbl;
+            iui_str_buf_init(&flbl, iui_alloc_default());
+            (void)iui_a11y_effective_label(ctx, tgt, &flbl);
             iui_str_fmt(&resp, "{\"ok\":true,\"id\":%u,\"label\":", tgt.raw);
-            ctl_json_append_escaped(&resp, info.label ? info.label : "");
+            ctl_json_append_escaped(&resp, iui_str_buf_cstr(&flbl));
+            iui_str_buf_free(&flbl);
             char tail[128];
             snprintf(tail, sizeof(tail), ",\"rect\":[%.1f,%.1f,%.1f,%.1f]}\n",
                      (double)r.x, (double)r.y, (double)r.w, (double)r.h);

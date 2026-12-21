@@ -40,6 +40,7 @@ typedef struct {
     iui_doc_t      search_doc;
     iui_node_t     active_editor_node;
     bool           focus_editor_next;
+    int32_t        focus_row_idx;
 } notes_state_t;
 
 typedef struct {
@@ -252,11 +253,57 @@ static void on_redo_btn(iui_ev_t *ev, void *ud) {
     int32_t idx = iui_get(ev->ctx, s->active_idx);
     if (idx >= 0 && (uint32_t)idx < s->count) (void)iui_doc_redo(ev->ctx, s->items[idx].body_doc);
 }
+static bool note_matches_query(iui_ctx_t *ctx, const note_item_t *it, const char *q);
+
 static void on_pick_note(iui_ev_t *ev, void *ud) {
     note_pick_ud_t *pu = (note_pick_ud_t *)ud;
+    pu->st->focus_row_idx = pu->idx;
     IUI_BATCH(ev->ctx) {
         iui_set(ev->ctx, pu->st->active_idx, pu->idx);
         iui_set(ev->ctx, pu->st->list_ver, iui_get(ev->ctx, pu->st->list_ver) + 1);
+    }
+}
+
+static void on_note_row_key(iui_ev_t *ev, void *ud) {
+    note_pick_ud_t *pu = (note_pick_ud_t *)ud;
+    notes_state_t *s = pu->st;
+    if (!s || s->count == 0u) return;
+
+    if (ev->key == IUI_KEY_ENTER || ev->key == IUI_KEY_SPACE) {
+        s->focus_row_idx = pu->idx;
+        IUI_BATCH(ev->ctx) {
+            iui_set(ev->ctx, s->active_idx, pu->idx);
+            iui_set(ev->ctx, s->list_ver, iui_get(ev->ctx, s->list_ver) + 1);
+        }
+        ev->prevent_default = true;
+        return;
+    }
+
+    if (ev->key == IUI_KEY_DOWN || ev->key == IUI_KEY_UP ||
+        ev->key == IUI_KEY_HOME || ev->key == IUI_KEY_END) {
+        const char *q = iui_get(ev->ctx, s->search_str);
+        int32_t vis[NOTES_MAX];
+        uint32_t vn = 0u;
+        int32_t cur_pos = -1;
+        for (uint32_t i = 0u; i < s->count; i++) {
+            if (q && q[0] && !note_matches_query(ev->ctx, &s->items[i], q)) continue;
+            if ((int32_t)i == pu->idx) cur_pos = (int32_t)vn;
+            vis[vn++] = (int32_t)i;
+        }
+        if (vn == 0u) return;
+        int32_t nxt_pos = cur_pos < 0 ? 0 : cur_pos;
+        if (ev->key == IUI_KEY_DOWN && nxt_pos + 1 < (int32_t)vn) nxt_pos++;
+        else if (ev->key == IUI_KEY_UP && nxt_pos > 0) nxt_pos--;
+        else if (ev->key == IUI_KEY_HOME) nxt_pos = 0;
+        else if (ev->key == IUI_KEY_END)  nxt_pos = (int32_t)vn - 1;
+
+        int32_t target_idx = vis[nxt_pos];
+        s->focus_row_idx = target_idx;
+        IUI_BATCH(ev->ctx) {
+            iui_set(ev->ctx, s->active_idx, target_idx);
+            iui_set(ev->ctx, s->list_ver, iui_get(ev->ctx, s->list_ver) + 1);
+        }
+        ev->prevent_default = true;
     }
 }
 static void on_search_effect(iui_ctx_t *ctx, void *ud) {
@@ -323,7 +370,12 @@ static void mount_sidebar_list(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                 }
                 iui_a11y_set_states(ctx, row, IUI_A11Y_STATE_FOCUSABLE, true);
                 iui_a11y_set_states(ctx, row, IUI_A11Y_STATE_SELECTED, is_sel);
-                iui_node_on(ctx, row, IUI_EV_CLICK, false, on_pick_note, pu);
+                iui_node_on(ctx, row, IUI_EV_CLICK,    false, on_pick_note,    pu);
+                iui_node_on(ctx, row, IUI_EV_KEY_DOWN, false, on_note_row_key, pu);
+                if (s->focus_row_idx == (int32_t)i) {
+                    s->focus_row_idx = -1;
+                    iui_focus_set(ctx, row);
+                }
             }
             if (shown == 0u) {
                 IUI_TEXT("No matching notes.", &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY, .wrap = true });
@@ -378,8 +430,9 @@ static void mount_notes(iui_ctx_t *ctx, iui_win_t win, void *ud) {
     (void)ud;
     notes_state_t *s = (notes_state_t *)iui_scope_alloc(ctx, sizeof(notes_state_t));
     if (!s) return;
-    s->win        = win;
-    s->file_path  = g_cli_file_path;
+    s->win           = win;
+    s->file_path     = g_cli_file_path;
+    s->focus_row_idx = -1;
     s->active_idx = iui_tsig_i32(ctx, 0);
     s->list_ver   = iui_tsig_i32(ctx, 1);
     s->search_doc = iui_doc_create(ctx, "");
