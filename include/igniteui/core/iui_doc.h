@@ -20,7 +20,8 @@ extern "C" {
 typedef enum {
     IUI_LANG_NONE = 0,
     IUI_LANG_C11,
-    IUI_LANG_JSON
+    IUI_LANG_JSON,
+    IUI_LANG_SH
 } iui_lang_t;
 
 typedef struct {
@@ -94,7 +95,8 @@ bool     iui_doc_can_redo(const iui_ctx_t *ctx, iui_doc_t doc);
 uint32_t iui_doc_undo_depth(const iui_ctx_t *ctx, iui_doc_t doc);
 
 /* Pluggable Pure-C11 Syntax Highlighter (WCAG 2.2 AA+ token colors for Dark & Light themes)
- * Built-in languages: "c11" (IUI_LANG_C11) and "json" (IUI_LANG_JSON).
+ * Built-in languages: "c11" (IUI_LANG_C11), "json" (IUI_LANG_JSON),
+ * and "sh" / "bash" / "shell" / "zsh" (IUI_LANG_SH).
  * Register additional languages cleanly via iui_syntax_register_lang().
  */
 typedef uint32_t (*iui_syntax_fn)(const iui_tokens_t *tok,

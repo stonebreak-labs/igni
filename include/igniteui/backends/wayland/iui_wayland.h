@@ -181,6 +181,7 @@ typedef struct {
     float       font_size;      /* 0 = keep desktop discovery */
     int         dark_override;  /* -1 = default dark, 0 = light, 1 = dark */
     bool        headless;
+    bool        show_help;
     bool        audit_json;
     bool        dump_tree;
     bool        trace_json;

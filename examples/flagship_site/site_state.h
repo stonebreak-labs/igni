@@ -25,7 +25,7 @@ typedef enum {
 
 #define SITE_NAV_COUNT         6u
 #define SITE_COMP_COUNT        8u
-#define SITE_COMP_CATALOG_MAX  35u
+#define SITE_COMP_CATALOG_MAX  36u
 #define SITE_DOC_COUNT         9u
 #define SITE_STUDIO_FILE_COUNT 5u
 
@@ -536,18 +536,31 @@ static iui_node_t site_build_brand_emblem(iui_ctx_t *ctx, float size_rem, bool o
     return v;
 }
 
-/* Dogfood core IUI_CODE_BLOCK (M9 ergonomics: syntax highlighting, Copy button, toast feedback) */
-static inline iui_node_t site_build_code_card(iui_ctx_t *ctx, site_app_t *app,
-                                              const char *title, const char *code) {
+/* Dogfood core IUI_CODE_BLOCK (syntax highlighting, Copy button, toast feedback) */
+static inline iui_node_t site_build_code_card_lang(iui_ctx_t *ctx, site_app_t *app,
+                                                   const char *title, const char *code,
+                                                   const char *lang_name) {
     (void)app;
+    bool is_sh = (lang_name && lang_name[0] != '\0' && strcmp(lang_name, "sh") == 0);
     return iui_build_code_block_spec(ctx, &(iui_code_block_t){
-        .title           = title ? title : "example.c",
+        .title           = title ? title : (is_sh ? "commands.sh" : "example.c"),
         .code            = code ? code : "",
-        .lang            = IUI_LANG_C11,
-        .a11y_label      = title ? title : "C11 code example",
+        .lang            = (lang_name && lang_name[0]) ? IUI_LANG_NONE : IUI_LANG_C11,
+        .lang_name       = (lang_name && lang_name[0]) ? lang_name : NULL,
+        .a11y_label      = title ? title : (is_sh ? "Shell command example" : "C11 code example"),
         .copy_button     = true,
         .show_copy_toast = true,
     });
+}
+
+static inline iui_node_t site_build_code_card(iui_ctx_t *ctx, site_app_t *app,
+                                              const char *title, const char *code) {
+    const char *lname = NULL;
+    if (title) {
+        size_t n = strlen(title);
+        if (n >= 3u && strcmp(title + n - 3u, ".sh") == 0) lname = "sh";
+    }
+    return site_build_code_card_lang(ctx, app, title, code, lname);
 }
 
 /* Reactive themed hero gradient + frosted glass binder (100% atomic Dark/Light!) */

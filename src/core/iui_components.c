@@ -1715,7 +1715,8 @@ iui_node_t iui_build_code_block_spec(iui_ctx_t *ctx, const iui_code_block_t *spe
     const char *hdr_title = (spec && spec->title && spec->title[0]) ? spec->title
                           : (lname ? lname
                           : (lang == IUI_LANG_C11 ? "C11"
-                          : (lang == IUI_LANG_JSON ? "JSON" : "TEXT")));
+                          : (lang == IUI_LANG_JSON ? "JSON"
+                          : (lang == IUI_LANG_SH ? "SH" : "TEXT"))));
 
     iui_builder_push(ctx, box);
     iui_node_t hdr = iui_build_row(ctx, &(iui_row_t){ .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER, .gap = iui_rem(0.45f), .wrap = true, .w = iui_pct(100.0f) });
@@ -1754,6 +1755,188 @@ iui_node_t iui_build_code_block(iui_ctx_t *ctx, const char *code, iui_lang_t lan
     spec.a11y_label  = a11y_label;
     spec.copy_button = true;
     return iui_build_code_block_spec(ctx, &spec);
+}
+
+/* ==================== 14b. Shell Command Terminal Bar (IUI_SHELL_CMD) ==================== */
+
+typedef struct {
+    iui_alloc_t alloc;
+    iui_ctx_t  *ctx;
+    iui_scope_t owner_scope;
+    iui_node_t  text_node;
+    iui_node_t  copy_icon;
+    iui_timer_t reset_timer;
+    char       *cmd;
+    bool        show_copy_toast;
+} iui_shell_cmd_rt_t;
+
+static void iui_shell_cmd_free(void *ud) {
+    iui_shell_cmd_rt_t *rt = (iui_shell_cmd_rt_t *)ud;
+    if (!rt) return;
+    if (rt->ctx && !iui_timer_is_null(rt->reset_timer)) {
+        iui_timer_cancel(rt->ctx, rt->reset_timer);
+        rt->reset_timer = IUI_TIMER_NULL;
+    }
+    iui_alloc_t a = rt->alloc;
+    iui_mem_free(&a, rt->cmd);
+    iui_mem_free(&a, rt);
+}
+
+static void iui_shell_cmd_sync(iui_ctx_t *ctx, void *ud) {
+    iui_shell_cmd_rt_t *rt = (iui_shell_cmd_rt_t *)ud;
+    (void)iui_sig_get_i32(ctx, iui_theme_signal(ctx));
+    if (!rt || !rt->cmd || !iui_node_is_alive(ctx, rt->text_node)) return;
+    const iui_tokens_t *tok = iui_ctx_tokens(ctx);
+    uint32_t len = (uint32_t)strlen(rt->cmd);
+    if (len == 0u) return;
+    iui_text_span_t spans[96];
+    uint32_t n = iui_syntax_highlight_line_by_name(tok, "sh", rt->cmd, len, false, NULL, spans, 96u);
+    iui_node_set_text_spans(ctx, rt->text_node, spans, n);
+}
+
+static void iui_shell_cmd_reset_icon(iui_ctx_t *ctx, void *ud) {
+    iui_shell_cmd_rt_t *rt = (iui_shell_cmd_rt_t *)ud;
+    if (!rt) return;
+    rt->reset_timer = IUI_TIMER_NULL;
+    if (iui_node_is_alive(ctx, rt->copy_icon)) {
+        iui_node_set_icon(ctx, rt->copy_icon, IUI_ICON_COPY, 0.95f,
+                          IUI_TOK_FG_SECONDARY, iui_rgba(0.0f, 0.0f, 0.0f, 0.0f));
+    }
+}
+
+static void iui_shell_cmd_on_copy(iui_ev_t *ev, void *ud) {
+    iui_shell_cmd_rt_t *rt = (iui_shell_cmd_rt_t *)ud;
+    if (!ev || !ev->ctx || !rt || !rt->cmd) return;
+    iui_clipboard_set(ev->ctx, rt->cmd, strlen(rt->cmd));
+    if (iui_node_is_alive(ev->ctx, rt->copy_icon)) {
+        iui_node_set_icon(ev->ctx, rt->copy_icon, IUI_ICON_CHECK, 0.95f,
+                          IUI_TOK_SUCCESS_FG, iui_rgba(0.0f, 0.0f, 0.0f, 0.0f));
+    }
+    if (!iui_timer_is_null(rt->reset_timer)) {
+        iui_timer_cancel(ev->ctx, rt->reset_timer);
+        rt->reset_timer = IUI_TIMER_NULL;
+    }
+    bool pushed = false;
+    if (iui_scope_is_alive(ev->ctx, rt->owner_scope)) {
+        iui_scope_push(ev->ctx, rt->owner_scope);
+        pushed = true;
+    }
+    rt->reset_timer = iui_timer_after(ev->ctx, 1600u, iui_shell_cmd_reset_icon, rt);
+    if (pushed) iui_scope_pop(ev->ctx);
+
+    if (rt->show_copy_toast) {
+        iui_win_t w = !iui_win_is_null(ev->win) ? ev->win : find_win_handle_for_node(ev->ctx, rt->text_node);
+        iui_toast_mgr_t *tm = iui_win_toasts(ev->ctx, w);
+        if (tm) iui_toast_push(tm, "Command copied to clipboard", IUI_TONE_SUCCESS, 1600u);
+    }
+}
+
+iui_node_t iui_build_shell_cmd(iui_ctx_t *ctx, const iui_shell_cmd_t *spec) {
+    const char *cmd    = (spec && spec->cmd) ? spec->cmd : "";
+    const char *desc   = (spec && spec->desc && spec->desc[0]) ? spec->desc : NULL;
+    const char *prompt = (spec && spec->prompt && spec->prompt[0]) ? spec->prompt : "$";
+
+    char default_copy_a11y[128];
+    snprintf(default_copy_a11y, sizeof(default_copy_a11y), "Copy command: %.100s", cmd);
+    const char *copy_a11y = (spec && spec->a11y_label && spec->a11y_label[0])
+                          ? spec->a11y_label : default_copy_a11y;
+
+    iui_shell_cmd_rt_t *rt = (iui_shell_cmd_rt_t *)iui_mem_calloc(&ctx->alloc, 1u, sizeof(iui_shell_cmd_rt_t));
+    if (!rt) return IUI_NODE_NULL;
+    rt->alloc           = ctx->alloc;
+    rt->ctx             = ctx;
+    rt->owner_scope     = iui_scope_current(ctx);
+    rt->cmd             = iui_strdup_alloc(&ctx->alloc, cmd);
+    rt->show_copy_toast = spec ? spec->show_copy_toast : false;
+
+    iui_node_t outer = IUI_NODE_NULL;
+    if (desc) {
+        outer = iui_build_box(ctx, &(iui_box_t){
+            .layout = { .dir = IUI_DIR_COL, .gap = iui_rem(0.38f),
+                        .pad = iui_pad_xy_rem(0.60f, 0.52f), .w = iui_pct(100.0f) },
+            .style  = { .bg_tok = IUI_TOK_SURFACE_ELEVATED, .border_tok = IUI_TOK_BORDER_SUBTLE,
+                        .border_w = 1.0f, .radius_rem = 0.55f },
+        });
+        if (iui_node_is_null(outer)) {
+            iui_shell_cmd_free(rt);
+            return IUI_NODE_NULL;
+        }
+        iui_builder_push(ctx, outer);
+    }
+
+    iui_node_t bar = iui_build_box(ctx, &(iui_box_t){
+        .layout = { .dir = IUI_DIR_ROW, .align_y = IUI_CENTER, .gap = iui_rem(0.40f),
+                    .pad = iui_pad_trbl_rem(0.10f, 0.22f, 0.10f, 0.60f), .w = iui_pct(100.0f) },
+        .style  = { .bg_tok = IUI_TOK_SURFACE_BASE, .border_tok = IUI_TOK_BORDER_SUBTLE,
+                    .border_w = 1.0f, .radius_rem = 0.45f },
+        .role   = IUI_A11Y_ROLE_REGION, .a11y_label = cmd[0] ? cmd : "Shell command",
+    });
+    if (iui_node_is_null(bar)) {
+        if (desc) iui_builder_pop(ctx);
+        iui_shell_cmd_free(rt);
+        return IUI_NODE_NULL;
+    }
+
+    iui_builder_push(ctx, bar);
+
+    iui_node_t p_node = iui_build_text(ctx, prompt, &(iui_text_t){
+        .role = IUI_TYPE_CODE, .fg_tok = IUI_TOK_FG_TERTIARY,
+        .monospace = true, .no_shrink = true,
+    });
+    iui_node_set_pointer_events(ctx, p_node, IUI_PE_NONE);
+
+    iui_node_t sc = iui_build_box(ctx, &(iui_box_t){
+        .layout = { .w = iui_grow(1.0f), .min_w = iui_px(0.0f),
+                    .pad = iui_pad_xy_rem(0.0f, 0.62f),
+                    .scroll_x = true, .clip_overflow = true },
+    });
+    iui_builder_push(ctx, sc);
+    rt->text_node = iui_build_text(ctx, rt->cmd ? rt->cmd : "", &(iui_text_t){
+        .role = IUI_TYPE_CODE, .fg_tok = IUI_TOK_FG_PRIMARY,
+        .monospace = true, .selectable = true, .no_shrink = true,
+    });
+    iui_builder_pop(ctx);
+
+    iui_node_t cbtn = iui_build_button(ctx, &(iui_btn_t){
+        .a11y_label = copy_a11y,
+        .variant    = IUI_BTN_GHOST,
+        .on_click   = iui_shell_cmd_on_copy,
+        .ud         = rt,
+    });
+    if (!iui_node_is_null(cbtn)) {
+        uint32_t cbidx = 0u;
+        if (iui_node_resolve(ctx, cbtn, &cbidx)) {
+            ctx->nodes.layout_hot[cbidx].flex_shrink = 0.0f;
+            iui_lh_set_pad(&ctx->nodes.layout_hot[cbidx], iui_pad_rem(0.32f));
+            iui_layout_ext_t *clx = iui_node_layout_ext_ensure(ctx, cbidx);
+            if (clx) {
+                clx->min_w = iui_rem(2.15f);
+                clx->min_h = iui_rem(2.15f);
+            }
+        }
+        iui_builder_push(ctx, cbtn);
+        rt->copy_icon = iui_build_icon(ctx, IUI_ICON_COPY, &(iui_icon_spec_t){
+            .size_rem = 0.95f, .fg_tok = IUI_TOK_FG_SECONDARY,
+        });
+        iui_node_set_pointer_events(ctx, rt->copy_icon, IUI_PE_NONE);
+        iui_builder_pop(ctx);
+    }
+
+    iui_builder_pop(ctx); /* bar */
+
+    if (desc) {
+        iui_build_text(ctx, desc, &(iui_text_t){
+            .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true,
+        });
+        iui_builder_pop(ctx); /* outer */
+    }
+
+    iui_on_cleanup(ctx, iui_shell_cmd_free, rt);
+    iui_effect_create(ctx, iui_shell_cmd_sync, rt);
+
+    iui_node_t root_ret = desc ? outer : bar;
+    ctx->build_last = root_ret;
+    return root_ret;
 }
 
 /* ==================== 15. Resizable Split Panes (H & V) ==================== */

@@ -19,9 +19,11 @@
 #include <string.h>
 #include <sys/eventfd.h>
 #include <sys/mman.h>
+#ifndef IUI_NO_CTL
 #include <sys/socket.h>
-#include <sys/timerfd.h>
 #include <sys/un.h>
+#endif
+#include <sys/timerfd.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
@@ -1099,6 +1101,20 @@ static void arm_core_timerfd(iui_wl_backend_t *be, uint64_t now_ms) {
 static volatile sig_atomic_t g_wl_sig_stop = 0;
 static void wl_sig_handler(int sig) { (void)sig; g_wl_sig_stop = 1; }
 
+static void ctl_settle_frame(iui_wl_backend_t *be) {
+    if (!be || !be->ctx) return;
+    iui_win_t win = be->primary_win;
+    (void)iui_async_drain(be->ctx);
+    (void)iui_timers_tick(be->ctx, wl_now_ms(be));
+    for (int i = 0; i < 4; i++) {
+        (void)iui_anim_tick(be->ctx, 0.016f);
+        iui_frame_begin(be->ctx);
+        iui_layout_solve(be->ctx, win);
+        iui_frame_end(be->ctx);
+    }
+}
+
+#ifndef IUI_NO_CTL
 bool iui_wl_backend_listen_ctl(iui_wl_backend_t *be, const char *sock_path) {
     if (!be || !sock_path || !sock_path[0]) return false;
     int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
@@ -1413,19 +1429,6 @@ static bool parse_key_spec(const char *spec, uint32_t *out_key, uint32_t *out_mo
     *out_key  = key;
     *out_mods = mods;
     return true;
-}
-
-static void ctl_settle_frame(iui_wl_backend_t *be) {
-    if (!be || !be->ctx) return;
-    iui_win_t win = be->primary_win;
-    (void)iui_async_drain(be->ctx);
-    (void)iui_timers_tick(be->ctx, wl_now_ms(be));
-    for (int i = 0; i < 4; i++) {
-        (void)iui_anim_tick(be->ctx, 0.016f);
-        iui_frame_begin(be->ctx);
-        iui_layout_solve(be->ctx, win);
-        iui_frame_end(be->ctx);
-    }
 }
 
 static uint32_t ctl_advance_sim(iui_wl_backend_t *be, uint64_t total_ms, uint64_t step_ms) {
@@ -2317,6 +2320,12 @@ static void wl_handle_ctl_client(iui_wl_backend_t *be, int cfd) {
     iui_str_buf_free(&resp);
     close(cfd);
 }
+#else
+bool iui_wl_backend_listen_ctl(iui_wl_backend_t *be, const char *sock_path) {
+    (void)be; (void)sock_path;
+    return false;
+}
+#endif
 
 bool iui_wl_backend_add_fd(iui_wl_backend_t *be, int fd, short events, iui_wl_fd_fn fn, void *ud) {
     if (!be || fd < 0 || !fn) return false;
@@ -2399,10 +2408,16 @@ void iui_wl_backend_run(iui_wl_backend_t *be, iui_win_t primary_win) {
         arm_core_timerfd(be, wl_now_ms(be));
 
         if (!be->headless && be->dpy) {
+            bool dispatched = false;
             while (wl_display_prepare_read(be->dpy) != 0) {
                 wl_display_dispatch_pending(be->dpy);
+                dispatched = true;
             }
             wl_display_flush(be->dpy);
+            if (dispatched) {
+                wl_display_cancel_read(be->dpy);
+                continue;
+            }
         }
 
         struct pollfd pfds[5u + IUI_WL_MAX_EXTRA_FDS];
@@ -2447,6 +2462,7 @@ void iui_wl_backend_run(iui_wl_backend_t *be, iui_win_t primary_win) {
             uint64_t exp = 0u;
             (void)read(be->wake_fd, &exp, sizeof(exp));
         }
+#ifndef IUI_NO_CTL
         if (pr > 0 && be->ctl_fd >= 0 && (pfds[4].revents & POLLIN)) {
             for (;;) {
                 int cfd = accept(be->ctl_fd, NULL, NULL);
@@ -2455,6 +2471,7 @@ void iui_wl_backend_run(iui_wl_backend_t *be, iui_win_t primary_win) {
                 if (!be->running) break;
             }
         }
+#endif
         if (pr > 0) {
             bool synced_time = false;
             for (uint32_t i = 0u; i < n_extra; i++) {
@@ -2509,6 +2526,8 @@ void iui_wl_cli_parse(iui_wl_cli_t *cli, int argc, char **argv) {
         } else if (strcmp(argv[i], "--theme") == 0 && i + 1 < argc) {
             const char *t = argv[++i];
             cli->dark_override = (strcmp(t, "light") == 0) ? 0 : 1;
+        } else if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0) {
+            cli->show_help = true;
         } else if (strcmp(argv[i], "--headless") == 0) {
             cli->headless = true;
         } else if (strcmp(argv[i], "--audit-json") == 0) {
@@ -2534,6 +2553,25 @@ int iui_wl_app_run(const iui_wl_app_desc_t *desc, int argc, char **argv) {
     iui_wl_cli_t cli;
     iui_wl_cli_init(&cli, desc->default_w, desc->default_h);
     iui_wl_cli_parse(&cli, argc, argv);
+    if (cli.show_help) {
+        const char *prog = (argc > 0 && argv && argv[0]) ? argv[0] : (desc->app_id ? desc->app_id : "ignite-ui");
+        printf("Usage: %s [options]\n"
+               "  --size WxH         Initial window size (default %.0fx%.0f)\n"
+               "  --dpi SCALE        Display DPI scale factor (0.5..4.0)\n"
+               "  --font-size PX     Base font size in px (10..28)\n"
+               "  --dark | --light   Force dark or light theme\n"
+#ifndef IUI_NO_CTL
+               "  --headless         Run headless Vulkan mode\n"
+               "  --audit-json       Run WCAG/layout audit and print JSON\n"
+               "  --dump-tree        Dump accessibility tree JSON\n"
+               "  --trace-json       Dump causal signal/layout trace JSON\n"
+               "  --render-png PATH  Render frame to PNG\n"
+               "  --ctl-sock PATH    Listen for ignite-ui-ctl automation\n"
+#endif
+               "  -h, --help         Show this help and exit\n",
+               prog, (double)cli.width, (double)cli.height);
+        return 0;
+    }
 
     iui_ctx_t *ctx = iui_ctx_create();
     if (!ctx) return 1;
@@ -2560,9 +2598,11 @@ int iui_wl_app_run(const iui_wl_app_desc_t *desc, int argc, char **argv) {
     be.on_ctl_cmd    = desc->on_ctl_cmd;
     be.on_ctl_cmd_ud = desc->ud;
 
+#ifndef IUI_NO_CTL
     if (cli.trace_json || (cli.ctl_sock && cli.ctl_sock[0])) {
         iui_trace_set_enabled(ctx, true);
     }
+#endif
 
     /* Seed monotonic timer clock before on_mount so scope-owned timers start from now_ms, not 0 */
     (void)iui_timers_tick(ctx, wl_now_ms(&be));
@@ -2571,6 +2611,7 @@ int iui_wl_app_run(const iui_wl_app_desc_t *desc, int argc, char **argv) {
     if (desc->on_backend_ready) desc->on_backend_ready(&be, ctx, win, desc->ud);
     ctl_settle_frame(&be);
 
+#ifndef IUI_NO_CTL
     if (cli.ctl_sock && cli.ctl_sock[0]) {
         if (!iui_wl_backend_listen_ctl(&be, cli.ctl_sock)) {
             fprintf(stderr, "Failed to bind --ctl-sock %s\n", cli.ctl_sock);
@@ -2620,6 +2661,10 @@ int iui_wl_app_run(const iui_wl_app_desc_t *desc, int argc, char **argv) {
     } else {
         iui_wl_backend_run(&be, win);
     }
+#else
+    int rc = 0;
+    iui_wl_backend_run(&be, win);
+#endif
 
     iui_wl_backend_destroy(&be);
     iui_ctx_destroy(ctx);

@@ -30,7 +30,7 @@
 
 #define IGNITE_FLAGSHIP_SITE_STATE_H
 #define SITE_COMP_COUNT        8u
-#define SITE_COMP_CATALOG_MAX  35u
+#define SITE_COMP_CATALOG_MAX  36u
 #define SITE_DOC_COUNT         9u
 #define SITE_STUDIO_FILE_COUNT 5u
 

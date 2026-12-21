@@ -164,6 +164,16 @@ typedef struct {
 iui_node_t iui_build_code_block(iui_ctx_t *ctx, const char *code, iui_lang_t lang, const char *a11y_label);
 iui_node_t iui_build_code_block_spec(iui_ctx_t *ctx, const iui_code_block_t *spec);
 
+typedef struct {
+    const char *cmd;             /* shell command text (syntax-highlighted as "sh" & copied on click) */
+    const char *desc;            /* optional concise description tucked below the terminal bar */
+    const char *prompt;          /* optional prompt prefix (default "$") */
+    const char *a11y_label;      /* optional accessible label for copy button */
+    bool        show_copy_toast; /* optional toast confirmation via iui_win_toasts() */
+} iui_shell_cmd_t;
+
+iui_node_t iui_build_shell_cmd(iui_ctx_t *ctx, const iui_shell_cmd_t *spec);
+
 /* -------------------- Data & Layout -------------------- */
 
 typedef struct {
@@ -434,6 +444,7 @@ iui_inspector_t    *iui_win_inspector(iui_ctx_t *ctx, iui_win_t win);
 #define IUI_PROGRESS_RING(...) iui_build_progress_ring(_iui_ctx, (__VA_ARGS__))
 #define IUI_BREADCRUMBS(...)   iui_build_breadcrumbs(_iui_ctx, (__VA_ARGS__))
 #define IUI_CODE_BLOCK(...)    iui_build_code_block_spec(_iui_ctx, (__VA_ARGS__))
+#define IUI_SHELL_CMD(...)     iui_build_shell_cmd(_iui_ctx, (__VA_ARGS__))
 #define IUI_SPLIT_PANE(...)    iui_build_split_pane(_iui_ctx, (__VA_ARGS__))
 #define IUI_KV_ROW(...)        iui_build_kv_row(_iui_ctx, (__VA_ARGS__))
 #define IUI_TABLE(...)         iui_build_table(_iui_ctx, (__VA_ARGS__))

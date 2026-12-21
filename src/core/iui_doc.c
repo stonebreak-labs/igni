@@ -1290,6 +1290,159 @@ static uint32_t iui_syntax_json_line(const iui_tokens_t *tok,
     return cnt;
 }
 
+/* Built-in WCAG 2.2 AA+ Shell / Bash Syntax Highlighter ("sh", "bash", "shell", "zsh") */
+static bool sh_is_op_char(char ch) {
+    return ch == '&' || ch == '|' || ch == ';' || ch == '>' || ch == '<' ||
+           ch == '\\' || ch == '=';
+}
+
+static uint32_t iui_syntax_sh_line(const iui_tokens_t *tok,
+                                   const char *line, uint32_t len,
+                                   bool in_block_state, bool *out_in_block_state,
+                                   iui_text_span_t *out_spans, uint32_t max_spans, void *ud) {
+    (void)ud;
+    if (out_in_block_state) *out_in_block_state = in_block_state;
+    if (!line || len == 0u || !out_spans || max_spans == 0u) return 0u;
+
+    /* Adapt against the tighter surface so contrast stays >= 4.8:1 on BOTH surface_base & surface_card */
+    bool dark = tok ? tok->is_dark : true;
+    iui_rgba_t bg = tok ? (dark ? tok->surface_card : tok->surface_base)
+                        : iui_rgba_hex("#151a24", 1.0f);
+    bg.a = 1.0f;
+
+    iui_rgba_t c_cmd = iui_wcag_adapt_fg(
+        tok ? tok->accent_fg : (dark ? iui_rgba_hex("#fb923c", 1.0f) : iui_rgba_hex("#b93810", 1.0f)),
+        bg, NULL, 5.0f);
+    iui_rgba_t c_flag = iui_wcag_adapt_fg(
+        dark ? iui_rgba_hex("#38bdf8", 1.0f) : iui_rgba_hex("#0369a1", 1.0f), bg, NULL, 5.0f);
+    iui_rgba_t c_str = iui_wcag_adapt_fg(
+        dark ? iui_rgba_hex("#4ade80", 1.0f) : iui_rgba_hex("#15803d", 1.0f), bg, NULL, 5.0f);
+    iui_rgba_t c_op = iui_wcag_adapt_fg(
+        dark ? iui_rgba_hex("#c084fc", 1.0f) : iui_rgba_hex("#6d28d9", 1.0f), bg, NULL, 5.0f);
+    iui_rgba_t c_var = iui_wcag_adapt_fg(
+        dark ? iui_rgba_hex("#fbbf24", 1.0f) : iui_rgba_hex("#b45309", 1.0f), bg, NULL, 5.0f);
+    iui_rgba_t c_cmt = iui_wcag_adapt_fg(
+        dark ? iui_rgba_hex("#94a3b8", 1.0f) : iui_rgba_hex("#475569", 1.0f), bg, NULL, 4.8f);
+    iui_rgba_t c_prompt = tok ? tok->fg_tertiary : c_cmt;
+
+    uint32_t cnt = 0u;
+    uint32_t i   = 0u;
+
+    /* Continue open multi-line single-quoted string from previous line */
+    if (in_block_state) {
+        uint32_t ss = 0u;
+        while (i < len && line[i] != '\'') i++;
+        if (i < len && line[i] == '\'') {
+            i++;
+            in_block_state = false;
+        }
+        push_syn_span(out_spans, &cnt, max_spans, ss, i - ss, c_str, false, false);
+    }
+
+    bool expect_cmd = !in_block_state;
+
+    /* Leading shell prompt '$' followed by whitespace */
+    if (!in_block_state) {
+        uint32_t nb = i;
+        while (nb < len && (line[nb] == ' ' || line[nb] == '\t')) nb++;
+        if (nb < len && line[nb] == '$' &&
+            (nb + 1u == len || line[nb + 1u] == ' ' || line[nb + 1u] == '\t')) {
+            push_syn_span(out_spans, &cnt, max_spans, nb, 1u, c_prompt, false, false);
+            i = nb + 1u;
+        }
+    }
+
+    while (i < len && cnt < max_spans) {
+        char ch = line[i];
+        if (ch == ' ' || ch == '\t' || ch == '\r') { i++; continue; }
+
+        /* Comment (# at start of token / line) */
+        if (ch == '#') {
+            push_syn_span(out_spans, &cnt, max_spans, i, len - i, c_cmt, false, true);
+            break;
+        }
+
+        /* Double-quoted or single-quoted string */
+        if (ch == '"' || ch == '\'') {
+            uint32_t ss = i++;
+            bool closed = false;
+            while (i < len) {
+                if (ch == '"' && line[i] == '\\' && i + 1u < len) { i += 2u; continue; }
+                if (line[i] == ch) { i++; closed = true; break; }
+                i++;
+            }
+            if (!closed && ch == '\'') in_block_state = true;
+            push_syn_span(out_spans, &cnt, max_spans, ss, i - ss, c_str, false, false);
+            expect_cmd = false;
+            continue;
+        }
+
+        /* Variable expansion ($VAR, ${VAR}) */
+        if (ch == '$' && i + 1u < len &&
+            (isalpha((unsigned char)line[i + 1u]) || line[i + 1u] == '_' || line[i + 1u] == '{')) {
+            uint32_t vs = i++;
+            if (line[i] == '{') {
+                while (i < len && line[i] != '}') i++;
+                if (i < len) i++;
+            } else {
+                while (i < len && (isalnum((unsigned char)line[i]) || line[i] == '_')) i++;
+            }
+            push_syn_span(out_spans, &cnt, max_spans, vs, i - vs, c_var, false, false);
+            expect_cmd = false;
+            continue;
+        }
+
+        /* Shell operators (&&, ||, |, ;, >>, >, <, \, &, =) */
+        if (sh_is_op_char(ch)) {
+            uint32_t os = i;
+            bool next_is_cmd = false;
+            if ((ch == '&' || ch == '|') && i + 1u < len && line[i + 1u] == ch) {
+                i += 2u;
+                next_is_cmd = true;
+            } else if ((ch == '>' || ch == '<') && i + 1u < len && line[i + 1u] == ch) {
+                i += 2u;
+            } else {
+                i++;
+                if (ch == '|' || ch == ';') next_is_cmd = true;
+            }
+            push_syn_span(out_spans, &cnt, max_spans, os, i - os, c_op, false, false);
+            if (next_is_cmd) expect_cmd = true;
+            continue;
+        }
+
+        /* Command-line flags (--foo, -j, -C) */
+        if (ch == '-' && i + 1u < len && line[i + 1u] != ' ' && line[i + 1u] != '\t') {
+            uint32_t fs = i++;
+            while (i < len && line[i] != ' ' && line[i] != '\t' && line[i] != '\r' &&
+                   !sh_is_op_char(line[i]) && line[i] != '"' && line[i] != '\'') {
+                i++;
+            }
+            push_syn_span(out_spans, &cnt, max_spans, fs, i - fs, c_flag, false, false);
+            expect_cmd = false;
+            continue;
+        }
+
+        /* Regular word (binary/command name, env assignment, or argument) */
+        uint32_t ws = i;
+        while (i < len && line[i] != ' ' && line[i] != '\t' && line[i] != '\r' &&
+               !sh_is_op_char(line[i]) && line[i] != '"' && line[i] != '\'') {
+            i++;
+        }
+        if (i == ws) { i++; continue; }
+
+        if (i < len && line[i] == '=' && expect_cmd) {
+            /* Environment variable prefix: VAR=value cmd */
+            push_syn_span(out_spans, &cnt, max_spans, ws, i - ws, c_var, false, false);
+        } else if (expect_cmd) {
+            push_syn_span(out_spans, &cnt, max_spans, ws, i - ws, c_cmd, true, false);
+            expect_cmd = false;
+        }
+    }
+
+    if (out_in_block_state) *out_in_block_state = in_block_state;
+    return cnt;
+}
+
 #define IUI_SYNTAX_MAX_LANGS 64u
 
 typedef struct {
@@ -1348,6 +1501,10 @@ uint32_t iui_syntax_highlight_line_by_name(const iui_tokens_t *tok, const char *
     if (syn_name_eq_ci(lang_name, "json")) {
         return iui_syntax_json_line(tok, line, len, in_block_state, out_in_block_state, out_spans, max_spans, NULL);
     }
+    if (syn_name_eq_ci(lang_name, "sh") || syn_name_eq_ci(lang_name, "bash") ||
+        syn_name_eq_ci(lang_name, "shell") || syn_name_eq_ci(lang_name, "zsh")) {
+        return iui_syntax_sh_line(tok, line, len, in_block_state, out_in_block_state, out_spans, max_spans, NULL);
+    }
     return 0u;
 }
 
@@ -1362,6 +1519,10 @@ uint32_t iui_syntax_highlight_line(const iui_tokens_t *tok, iui_lang_t lang,
     }
     if (lang == IUI_LANG_JSON) {
         return iui_syntax_highlight_line_by_name(tok, "json", line, len,
+                                                 in_block_comment, out_in_block_comment, out_spans, max_spans);
+    }
+    if (lang == IUI_LANG_SH) {
+        return iui_syntax_highlight_line_by_name(tok, "sh", line, len,
                                                  in_block_comment, out_in_block_comment, out_spans, max_spans);
     }
     return 0u;

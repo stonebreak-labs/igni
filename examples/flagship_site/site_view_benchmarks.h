@@ -199,19 +199,20 @@ static void bench_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                                         { "Measured",  1.0f, false },
                                         { "Invariant", 1.1f, false },
                                     };
-                                    static const char *const k_mr[9 * 3] = {
-                                        "100k-Node SoA Mount",        "177.5 ms",   "Contiguous pools",
-                                        "100k-Node Initial Layout",   "22.7 ms",    "Flex + Grid",
-                                        "Dirty-Subtree 3-Node Solve", "0.12 ms",    "3 visits / 100k",
-                                        "Paint-Only Signal Flush",    "54.7 ns",    "0 layout passes",
-                                        "100k-Row Virtual Scroll",    "5.8 us/fr",  "O(visible) slots",
-                                        "Core Freestanding WASM",     "81 KB",      "Zero Emscripten",
-                                        "Full Showcase WASM",         "274 KB",     "WebGPU + WebGL2",
-                                        "Idle Discrete GPU VRAM",     "0 MiB",      "iGPU ICD narrow",
-                                        "Dark<->Light Roundtrip",     "0.0000%",    "0 / 912k px drift",
+                                    static const char *const k_mr[10 * 3] = {
+                                        "100k-Node SoA Mount",          "14.3 ms",   "268.5 B/node, 25.6 MiB",
+                                        "100k-Node Initial Layout",     "4.1 ms",    "Flex + Grid (100k)",
+                                        "Dirty-Subtree 3-Node Solve",   "0.04 ms",   "3 visits / 100k",
+                                        "Paint-Only Signal Flush",      "53.8 ns",   "0 layout passes",
+                                        "100k-Row Virtual Scroll",      "3.8 us/fr", "O(visible) slots",
+                                        "Core Freestanding WASM",       "82 KB",     "Zero Emscripten",
+                                        "Native Linux Hello (release)", "304 KB",    "Wayland + Vulkan LTO",
+                                        "Native Full Site (release)",   "620 KB",    "36 widgets + Studio",
+                                        "Idle Discrete GPU VRAM",       "0 MiB",     "iGPU ICD narrow",
+                                        "Dark<->Light Roundtrip",       "0.0000%",   "0 / 912k px drift",
                                     };
                                     IUI_TABLE(&(iui_table_t){
-                                        .cols = k_mc, .col_count = 3u, .cells = k_mr, .row_count = 9u,
+                                        .cols = k_mc, .col_count = 3u, .cells = k_mr, .row_count = 10u,
                                         .a11y_label = "Verified benchmark results",
                                     });
                                 }
@@ -220,27 +221,31 @@ static void bench_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
 
                         IUI_CARD(&(iui_card_t){
                             .title    = "Binary Footprint Comparison",
-                            .subtitle = "Freestanding Ignite UI Core vs. typical desktop/web UI stacks (log scale).",
+                            .subtitle = "Freestanding WASM and stripped Linux Wayland+Vulkan release binaries vs. peer stacks (log scale).",
                             .elev     = IUI_ELEV_1,
-                            .gap      = iui_rem(0.85f),
+                            .gap      = iui_rem(0.75f),
                         }) {
-                            static const char *const k_fp_lbls[4] = {
-                                "Ignite UI v0.1.0 Core (wasm32)",
-                                "Ignite UI Full Flagship Site",
+                            static const char *const k_fp_lbls[6] = {
+                                "Ignite UI Core (wasm32)",
+                                "Ignite UI Native Linux Hello",
+                                "Ignite UI Native Full Site",
+                                "GPUI (Rust Native App)",
                                 "Qt 6 Runtime + QML Libraries",
                                 "Electron / Chromium Bundle",
                             };
-                            static const char *const k_fp_vals[4] = {
-                                "81 KB", "457 KB", "25+ MB", "150+ MB",
+                            static const char *const k_fp_vals[6] = {
+                                "82 KB", "304 KB", "620 KB", "15-25+ MB", "25+ MB", "150+ MB",
                             };
-                            static const float k_fp_pcts[4] = { 7.0f, 22.0f, 56.0f, 100.0f };
-                            static const iui_color_tok_t k_fp_val_toks[4] = {
-                                IUI_TOK_SUCCESS_FG, IUI_TOK_ACCENT_FG, IUI_TOK_FG_PRIMARY, IUI_TOK_FG_SECONDARY,
+                            static const float k_fp_pcts[6] = { 6.0f, 15.0f, 24.0f, 58.0f, 72.0f, 100.0f };
+                            static const iui_color_tok_t k_fp_val_toks[6] = {
+                                IUI_TOK_SUCCESS_FG, IUI_TOK_SUCCESS_FG, IUI_TOK_ACCENT_FG,
+                                IUI_TOK_FG_PRIMARY, IUI_TOK_FG_PRIMARY, IUI_TOK_FG_SECONDARY,
                             };
-                            static const iui_color_tok_t k_fp_bar_toks[4] = {
-                                IUI_TOK_SUCCESS_FG, IUI_TOK_ACCENT, IUI_TOK_FG_SECONDARY, IUI_TOK_FG_TERTIARY,
+                            static const iui_color_tok_t k_fp_bar_toks[6] = {
+                                IUI_TOK_SUCCESS_FG, IUI_TOK_SUCCESS_FG, IUI_TOK_ACCENT,
+                                IUI_TOK_FG_SECONDARY, IUI_TOK_FG_SECONDARY, IUI_TOK_FG_TERTIARY,
                             };
-                            for (int bi = 0; bi < 4; bi++) {
+                            for (int bi = 0; bi < 6; bi++) {
                                 IUI_COL(&(iui_col_t){ .gap = iui_rem(0.28f), .w = iui_pct(100.0f) }) {
                                     IUI_ROW(&(iui_row_t){ .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER,
                                                           .gap = iui_rem(0.45f), .wrap = true, .w = iui_pct(100.0f) }) {

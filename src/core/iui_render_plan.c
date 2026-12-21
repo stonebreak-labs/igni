@@ -119,7 +119,11 @@ static void iui_sort_paint_children(iui_paint_child_t *arr, uint32_t n) {
 
 static void iui_compile_node(iui_ctx_t *ctx, uint32_t idx, iui_render_plan_t *plan) {
     iui_nodes_soa_t *n = &ctx->nodes;
-    if (!n->alive[idx] || n->layout_hot[idx].display == (uint8_t)IUI_DISPLAY_NONE) return;
+    if (!n->alive[idx]) return;
+    if (n->layout_hot[idx].display == (uint8_t)IUI_DISPLAY_NONE) {
+        n->dirty[idx] &= (uint8_t)~(IUI_DIRTY_PAINT | IUI_DIRTY_PAINT_SUBTREE);
+        return;
+    }
 
     const iui_style_hot_t    *st  = &n->style_hot[idx];
     const iui_style_ext_t    *stx = iui_node_style_ext_ro(ctx, idx);

@@ -5,7 +5,7 @@
 #include <string.h>
 
 /*
- * bin/ignite-ui-schema — Machine-Readable v0.1.0 Queryable JSON Design System & 35-Component Catalog
+ * bin/ignite-ui-schema — Machine-Readable v0.1.0 Queryable JSON Design System & 36-Component Catalog
  *
  * Emits strict RFC 8259 JSON for AI coding agents, IDEs, and automated tooling.
  *
@@ -26,7 +26,7 @@ typedef struct {
     const char *summary;
 } schema_comp_t;
 
-static const schema_comp_t k_catalog[35] = {
+static const schema_comp_t k_catalog[36] = {
     { "Button",            "IUI_BUTTON",              "Controls",     "buttons",      "button",      "6 semantic variants with WCAG auto-ink, reactive label_sig/tone_sig/disabled_sig & tactile states" },
     { "Icon Button",       "IUI_ICON_BUTTON",         "Controls",     "buttons",      "button",      "Square icon action enforcing WCAG 2.5.8 target sizing and mandatory a11y_label" },
     { "Badge",             "IUI_BADGE",               "Controls",     "buttons",      "text",        "Semantic tone pill supporting static text or reactive label_sig/tone_sig bindings" },
@@ -42,6 +42,7 @@ static const schema_comp_t k_catalog[35] = {
     { "TextField",         "IUI_TEXTFIELD",           "Text & Code",  "text-inputs",  "textbox",     "Single-line UTF-8 gap-buffer input with 2px SDF caret, IME & clipboard" },
     { "Code Editor",       "IUI_CODE_EDITOR",         "Text & Code",  "text-inputs",  "textbox",     "Virtualized multiline syntax-highlighted editor (C11/JSON/pluggable) with undo/redo" },
     { "Code Block",        "IUI_CODE_BLOCK",          "Text & Code",  "text-inputs",  "region",      "Drag-selectable copyable syntax-highlighted code block with WCAG AA+ tokens" },
+    { "Shell Command",     "IUI_SHELL_CMD",           "Text & Code",  "text-inputs",  "region",      "Compact terminal strip with shell syntax highlighting, horizontal scroll & one-click copy" },
     { "Tabs",              "IUI_TABS",                "Layout & Nav", "layout-nav",   "tablist",     "ARIA tab bar driving IUI_SWITCH scopes cleanly on selection" },
     { "Breadcrumbs",       "IUI_BREADCRUMBS",         "Layout & Nav", "layout-nav",   "region",      "Interactive hierarchical path strip with click callbacks per segment" },
     { "Accordion",         "IUI_ACCORDION",           "Layout & Nav", "layout-nav",   "region",      "Collapsible disclosure panel with scope-owned body disposal" },
@@ -113,10 +114,10 @@ static const char *const k_cli_json =
     "  \"tools\": [\n"
     "    {\"name\": \"ignite-ui-lint\", \"summary\": \"Token-aware multi-line C11 static design-system & core-isolation linter (--json)\"},\n"
     "    {\"name\": \"ignite-ui-verify\", \"summary\": \"Parallel multi-core matrix auditor across views x viewports x fonts x themes (--json)\"},\n"
-    "    {\"name\": \"ignite-ui-schema\", \"summary\": \"Queryable RFC 8259 JSON schema & 35-component catalog (--component, --tokens, --cli, --audit-rules, --compact)\"},\n"
+    "    {\"name\": \"ignite-ui-schema\", \"summary\": \"Queryable RFC 8259 JSON schema & 36-component catalog (--component, --tokens, --cli, --audit-rules, --compact)\"},\n"
     "    {\"name\": \"ignite-ui-workbench\", \"summary\": \"Sub-second .so hot-reload host with inotify auto-rebuild, breakpoint/DPI toggles, Inspector & live --ctl-sock collaboration (reload, workbench-status)\"},\n"
     "    {\"name\": \"ignite-ui-ctl\", \"summary\": \"Playwright-grade pure-C11 live driver & one-command headless runner (run, locators, hover-label, move-sweep, drag-label, wait, screenshot-node, screenshot-full, assertions, trace, PNG diff/filmstrip)\"},\n"
-    "    {\"name\": \"ignite-ui-doc\", \"summary\": \"<2ms terminal reference for docs, all 35 components & all 4 agent skills (list, show, search, skills)\"},\n"
+    "    {\"name\": \"ignite-ui-doc\", \"summary\": \"<2ms terminal reference for docs, all 36 components & all 4 agent skills (list, show, search, skills)\"},\n"
     "    {\"name\": \"ignite-ui-doctor\", \"summary\": \"Local toolchain diagnostics & --check-drift zero-Clay / zero-drift auditor\"},\n"
     "    {\"name\": \"ignite-ui-init\", \"summary\": \"Pure-.c project scaffolder (--template hello|dashboard|editor)\"},\n"
     "    {\"name\": \"ignite-ui-audit\", \"summary\": \"1-command multi-route headless audit + Dark<->Light roundtrip + anti-flicker verifier\"},\n"
@@ -139,7 +140,7 @@ static const char *const k_full_head_parts[] = {
     "    \"typed_signals\": [\"iui_tsig_bool\", \"iui_tsig_i32\", \"iui_tsig_f32\", \"iui_tsig_str\", \"iui_tsig_rgba\", \"iui_tmemo_*\", \"iui_get\", \"iui_set\"],\n"
     "    \"reactive_slots\": [\"IUI_REACTIVE_SLOT\", \"IUI_SHOW\", \"IUI_SWITCH\", \"IUI_MATCH\", \"IUI_FOR\"],\n"
     "    \"lazy_window_services\": [\"iui_win_toasts\", \"iui_win_tooltips\", \"iui_win_palette\", \"iui_win_menu\", \"iui_win_hints\", \"iui_win_inspector\"],\n"
-    "    \"layout_text_polish\": [\"IUI_TEXT_ELLIPSIS\", \"auto_gutter\", \"IUI_CODE_BLOCK\", \"IUI_SPLIT_PANE\", \"IUI_VLIST\", \"iui_syntax_register_lang\", \"IUI_LANG_JSON\"],\n"
+    "    \"layout_text_polish\": [\"IUI_TEXT_ELLIPSIS\", \"auto_gutter\", \"IUI_CODE_BLOCK\", \"IUI_SHELL_CMD\", \"IUI_SPLIT_PANE\", \"IUI_VLIST\", \"iui_syntax_register_lang\", \"IUI_LANG_JSON\", \"IUI_LANG_SH\"],\n"
     "    \"causal_trace\": [\"iui_trace_set_enabled\", \"iui_trace_clear\", \"iui_trace_write_json\", \"--trace-json\"]\n"
     "  },\n"
     "  \"reactivity\": {\n"
@@ -163,8 +164,8 @@ static const char *const k_full_head_parts[] = {
     "  },\n"
     "  \"text_engine\": {\n"
     "    \"storage\": \"Dynamic growable UTF-8 gap buffer + incremental line-offset index\",\n"
-    "    \"features\": [\"utf8_nav\", \"word_line_selection\", \"ime_preedit\", \"clipboard\", \"coalesced_undo_redo\", \"c11_syntax_highlighter\", \"json_syntax_highlighter\", \"iui_syntax_register_lang\", \"selectable_static_text\", \"IUI_TEXT_ELLIPSIS\"],\n"
-    "    \"widgets\": [\"IUI_TEXTFIELD\", \"IUI_CODE_EDITOR\", \"IUI_CODE_BLOCK\"]\n"
+    "    \"features\": [\"utf8_nav\", \"word_line_selection\", \"ime_preedit\", \"clipboard\", \"coalesced_undo_redo\", \"c11_syntax_highlighter\", \"json_syntax_highlighter\", \"sh_syntax_highlighter\", \"iui_syntax_register_lang\", \"selectable_static_text\", \"IUI_TEXT_ELLIPSIS\"],\n"
+    "    \"widgets\": [\"IUI_TEXTFIELD\", \"IUI_CODE_EDITOR\", \"IUI_CODE_BLOCK\", \"IUI_SHELL_CMD\"]\n"
     "  },\n",
 
     "  \"theme_presets\": [\n"
@@ -173,11 +174,11 @@ static const char *const k_full_head_parts[] = {
     "    {\"id\": \"IUI_PRESET_ALABASTER_LIGHT\", \"name\": \"Alabaster Light\", \"mode\": \"light\", \"base\": \"#f6f6f8\", \"card\": \"#ffffff\", \"accent\": \"#b93810\", \"description\": \"Pure daylight porcelain surfaces with deep Ember accent\"},\n"
     "    {\"id\": \"IUI_PRESET_WARM_PAPER\", \"name\": \"Warm Paper\", \"mode\": \"light\", \"base\": \"#f5f2eb\", \"card\": \"#fffdf9\", \"accent\": \"#b43e14\", \"description\": \"Editorial warm ivory surfaces with terracotta ink\"}\n"
     "  ],\n"
-    "  \"component_count\": 35,\n"
+    "  \"component_count\": 36,\n"
     "  \"components\": {\n"
     "    \"containers\": [\"IUI_BOX\", \"IUI_ROW\", \"IUI_COL\", \"IUI_GRID\", \"IUI_SCROLL\", \"IUI_CARD\", \"IUI_ACCORDION\", \"IUI_SPLIT_PANE\"],\n"
     "    \"controls\": [\"IUI_BUTTON\", \"IUI_ICON_BUTTON\", \"IUI_BADGE\", \"IUI_CHIP_FLOW\", \"IUI_CHECKBOX\", \"IUI_TOGGLE_SWITCH\", \"IUI_RADIO_GROUP\", \"IUI_SLIDER\", \"IUI_SLIDER_V\", \"IUI_TABS\", \"IUI_SEGMENTED\", \"IUI_SELECT\", \"IUI_PROGRESS_BAR\", \"IUI_PROGRESS_RING\", \"IUI_BREADCRUMBS\"],\n"
-    "    \"text\": [\"IUI_TEXTFIELD\", \"IUI_CODE_EDITOR\", \"IUI_CODE_BLOCK\"],\n"
+    "    \"text\": [\"IUI_TEXTFIELD\", \"IUI_CODE_EDITOR\", \"IUI_CODE_BLOCK\", \"IUI_SHELL_CMD\"],\n"
     "    \"data\": [\"IUI_KV_ROW\", \"IUI_TABLE\", \"IUI_SPARKLINE\", \"IUI_VLIST\", \"IUI_TREE\", \"IUI_DND_LIST\"],\n"
     "    \"overlays_nav\": [\"IUI_MODAL\", \"IUI_DRAWER\", \"IUI_POPOVER\", \"iui_win_menu\", \"iui_win_tooltips\", \"iui_win_toasts\", \"iui_win_palette\", \"iui_win_hints\", \"iui_win_inspector\"]\n"
     "  },\n"
@@ -292,9 +293,9 @@ int main(int argc, char **argv) {
         return 0;
     }
     if (comp_q) {
-        int matches[35];
+        int matches[36];
         int nm = 0;
-        for (int i = 0; i < 35; i++) {
+        for (int i = 0; i < 36; i++) {
             if (str_icontains(k_catalog[i].name, comp_q) ||
                 str_icontains(k_catalog[i].wiki_slug, comp_q) ||
                 str_icontains(k_catalog[i].macro, comp_q) ||
@@ -319,8 +320,8 @@ int main(int argc, char **argv) {
     for (size_t i = 0u; i < nh; i++) {
         emit_text(k_full_head_parts[i], compact);
     }
-    for (int i = 0; i < 35; i++) {
-        emit_comp_item(&k_catalog[i], (i + 1 < 35), compact);
+    for (int i = 0; i < 36; i++) {
+        emit_comp_item(&k_catalog[i], (i + 1 < 36), compact);
     }
     emit_text(k_full_tail, compact);
     if (compact) putchar('\n');

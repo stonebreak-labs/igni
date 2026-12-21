@@ -363,9 +363,9 @@ static void test_schema_catalog(void) {
         json_skip_ws(&p);
         CHECK(valid && *p == '\0', "ignite-ui-schema output is strictly valid RFC 8259 JSON");
 
-        /* Verify all 35 components in catalog */
-        CHECK(strstr(sr.out, "\"component_count\": 35") != NULL, "schema declares component_count: 35");
-        CHECK(count_substr(sr.out, "\"wiki_slug\":") == 35u, "schema catalog exposes exact 35 retained components");
+        /* Verify all 36 components in catalog */
+        CHECK(strstr(sr.out, "\"component_count\": 36") != NULL, "schema declares component_count: 36");
+        CHECK(count_substr(sr.out, "\"wiki_slug\":") == 36u, "schema catalog exposes exact 36 retained components");
 
         /* Verify all 4 curated theme presets */
         CHECK(strstr(sr.out, "IUI_PRESET_IGNITE_CARBON") != NULL &&
@@ -548,8 +548,8 @@ static void test_m4_live_journey(void) {
     r = ctl_va(sock, "click-label", "Components", NULL, NULL, NULL);
     CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "navigate to Component Wiki"); proc_res_free(&r);
     r = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
-    CHECK(r.rc == 0 && r.out && strstr(r.out, "Interactive Component Catalog") && strstr(r.out, "Sortable Table") && strstr(r.out, "Frosted Modal"),
-          "Components overview catalog mounted with all 35 retained components including Overlays");
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "Interactive Component Catalog") && strstr(r.out, "Sortable Table") && strstr(r.out, "Frosted Modal") && strstr(r.out, "Shell Command"),
+          "Components overview catalog mounted with all 36 retained components including Shell Command & Overlays");
     proc_res_free(&r);
 
     r = ctl_va(sock, "click-label", "Search component catalog", NULL, NULL, NULL);

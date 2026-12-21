@@ -3,7 +3,7 @@
 
 #include "site_state.h"
 
-/* ==================== Searchable 35-Component Retained Catalog ==================== */
+/* ==================== Searchable 36-Component Retained Catalog ==================== */
 
 static const site_comp_catalog_item_t g_comp_catalog[SITE_COMP_CATALOG_MAX] = {
     /* Controls (Page 1: buttons) */
@@ -24,7 +24,8 @@ static const site_comp_catalog_item_t g_comp_catalog[SITE_COMP_CATALOG_MAX] = {
     /* Text Inputs (Page 4: text-inputs) */
     { "TextField",         "Text & Code",   4u, "Gap Buffer", "Single-line UTF-8 input with 2px analytical SDF caret, IME & clipboard.",      IUI_ICON_SEARCH },
     { "Code Editor",       "Text & Code",   4u, "C11 Syntax", "Virtualized multiline gap-buffer editor with line numbers and undo/redo.",     IUI_ICON_CODE },
-    { "Code Block",        "Text & Code",   4u, "Selectable", "Drag-selectable syntax-highlighted C11 block with WCAG AA+ token contrast.",   IUI_ICON_TERMINAL },
+    { "Code Block",        "Text & Code",   4u, "Selectable", "Drag-selectable syntax-highlighted C11/JSON/Shell block with Copy button.",  IUI_ICON_TERMINAL },
+    { "Shell Command",     "Text & Code",   4u, "Copy+Sh",    "Compact terminal strip with shell syntax highlighting and one-click copy.",  IUI_ICON_TERMINAL },
     /* Layout & Navigation (Page 5: layout-nav) */
     { "Tabs",              "Layout & Nav",  5u, "ARIA Tabs",  "Active-indicator tab bar switching IUI_SWITCH scopes cleanly on selection.",   IUI_ICON_LAYERS },
     { "Breadcrumbs",       "Layout & Nav",  5u, "Path Trail", "Interactive hierarchical path strip with click callbacks per segment.",        IUI_ICON_CHEVRON_RIGHT },
@@ -124,9 +125,9 @@ static const site_comp_page_t g_comp_pages[SITE_COMP_COUNT] = {
         .slug         = "overview",
         .category     = "Catalog",
         .title        = "Component Wiki",
-        .short_label  = "Overview (35)",
-        .subtitle     = "35 retained C11 components with interactive playgrounds, copyable examples, API tables, and keyboard/contrast contracts.",
-        .badge        = "35 Retained",
+        .short_label  = "Overview (36)",
+        .subtitle     = "36 retained C11 components with interactive playgrounds, copyable examples, API tables, and keyboard/contrast contracts.",
+        .badge        = "36 Retained",
         .overview     = "Every Ignite UI component mounts once into flat node pools, binds directly to reactive signals, "
                         "removes its own listeners when its scope closes, and enforces readable contrast and keyboard access automatically.",
         .code_title   = "components/overview_mount.c",
@@ -142,7 +143,7 @@ static const site_comp_page_t g_comp_pages[SITE_COMP_COUNT] = {
             "    });\n"
             "}",
         .kb_contract  = "Tab / Shift+Tab traverses all controls in strict visual reading order. Ctrl+K opens Command Palette, Ctrl+J toggles Vimium Hints, and Ctrl+Shift+I toggles the live Element Inspector.",
-        .wcag_contract= "All 35 components satisfy WCAG 2.2 AA+: >= 4.5:1 text contrast (linearized IEC 61966-2-1), >= 24x24 px interactive hit targets, visible 2px keyboard focus rings, and non-empty accessible labels.",
+        .wcag_contract= "All 36 components satisfy WCAG 2.2 AA+: >= 4.5:1 text contrast (linearized IEC 61966-2-1), >= 24x24 px interactive hit targets, visible 2px keyboard focus rings, and non-empty accessible labels.",
         .props        = NULL,
         .prop_count   = 0u,
     },
@@ -250,6 +251,10 @@ static const site_comp_page_t g_comp_pages[SITE_COMP_COUNT] = {
             "IUI_CODE_BLOCK(&(iui_code_block_t){\n"
             "    .title = \"snippet.c\", .code = src, .lang = IUI_LANG_C11,\n"
             "    .copy_button = true, .show_copy_toast = true,\n"
+            "});\n"
+            "IUI_SHELL_CMD(&(iui_shell_cmd_t){\n"
+            "    .cmd = \"ignite-ui-verify --bin ./app --view default:\",\n"
+            "    .desc = \"Run parallel viewport & WCAG verification matrix.\",\n"
             "});",
         .kb_contract  = "Arrows, Ctrl+Left/Right word jump, Shift+Arrows selection, Home/End, Ctrl+A/C/X/V, Ctrl+Z/Y undo/redo, double-click word & triple-click line select. Single-key app shortcuts auto-suppress while focused.",
         .wcag_contract= "All C11 syntax token colors are calibrated per theme to >= 4.5:1 contrast. Crisp 2px SDF caret renders on physical pixel boundaries with zero color fringing.",

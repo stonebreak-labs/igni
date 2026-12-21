@@ -509,10 +509,10 @@ static void cw_mount_playground(iui_ctx_t *ctx, site_app_t *app, uint32_t idx, b
     iui_ctx_t *_iui_ctx = ctx;
 
     switch (idx) {
-        case 0u: { /* overview: Search + Category Filter + 35-Component Visual Catalog Grid */
+        case 0u: { /* overview: Search + Category Filter + 36-Component Visual Catalog Grid */
             IUI_CARD(&(iui_card_t){
                 .title    = "Interactive Component Catalog",
-                .subtitle = "Filter all 35 retained components by keyword or category, then click Inspect for live playgrounds and C11 API docs.",
+                .subtitle = "Filter all 36 retained components by keyword or category, then click Inspect for live playgrounds and C11 API docs.",
                 .elev     = IUI_ELEV_1,
                 .gap      = iui_rem(0.75f),
             }) {
@@ -520,7 +520,7 @@ static void cw_mount_playground(iui_ctx_t *ctx, site_app_t *app, uint32_t idx, b
                     IUI_TEXTFIELD(&(iui_textfield_t){
                         .doc         = app->cw_search_doc,
                         .value_sig   = app->cw_search_sig,
-                        .placeholder = "Filter 35 components...",
+                        .placeholder = "Filter 36 components...",
                         .a11y_label  = "Search component catalog",
                         .w           = compact ? iui_pct(100.0f) : iui_rem(22.0f),
                     });
@@ -806,6 +806,19 @@ static void cw_mount_playground(iui_ctx_t *ctx, site_app_t *app, uint32_t idx, b
                 IUI_CODE_EDITOR(&(iui_editor_t){
                     .doc = app->cw_ed_doc, .lang = IUI_LANG_C11, .line_numbers = true,
                     .w = iui_pct(100.0f), .h = iui_rem(11.0f), .a11y_label = "Component wiki C11 code editor",
+                });
+            }
+
+            IUI_CARD(&(iui_card_t){
+                .title    = "Shell Command Bar (IUI_SHELL_CMD)",
+                .subtitle = "Compact terminal strip with built-in shell syntax highlighting, horizontal scroll, and one-click copy feedback.",
+                .elev     = IUI_ELEV_1,
+                .gap      = iui_rem(0.55f),
+            }) {
+                IUI_SHELL_CMD(&(iui_shell_cmd_t){
+                    .cmd             = "ignite-ui-verify --bin ./bin/ignite-ui-site --view default: --fonts 12,16,20",
+                    .desc            = "Click the copy icon on the right to copy the command to your clipboard.",
+                    .show_copy_toast = true,
                 });
             }
 
@@ -1320,7 +1333,7 @@ static void cw_mount_sidebar(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
             .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_BORDER_SUBTLE, .border_w = 1.0f },
             .role   = IUI_A11Y_ROLE_REGION, .a11y_label = "Component Wiki Navigation",
         }) {
-            IUI_TEXT("COMPONENTS (35)", &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY });
+            IUI_TEXT("COMPONENTS (36)", &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY });
             IUI_TEXTFIELD(&(iui_textfield_t){
                 .doc         = app->cw_search_doc,
                 .value_sig   = app->cw_search_sig,

@@ -4,7 +4,9 @@
 #include <ctype.h>
 #include <dirent.h>
 #include <math.h>
+#ifndef IUI_NO_CTL
 #include <png.h>
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1653,6 +1655,7 @@ static void vk_record_kawase_blur(iui_vk_t *v, iui_vk_surf_t *s, float blur_px) 
 
 /* ==================== PNG Writer ==================== */
 
+#ifndef IUI_NO_CTL
 bool iui_vk_write_png(const char *path, const uint8_t *rgba, uint32_t w, uint32_t h) {
     if (!path || !rgba || w == 0u || h == 0u) return false;
     FILE *fp = fopen(path, "wb");
@@ -1683,6 +1686,12 @@ bool iui_vk_write_png(const char *path, const uint8_t *rgba, uint32_t w, uint32_
     fclose(fp);
     return true;
 }
+#else
+bool iui_vk_write_png(const char *path, const uint8_t *rgba, uint32_t w, uint32_t h) {
+    (void)path; (void)rgba; (void)w; (void)h;
+    return false;
+}
+#endif
 
 /* ==================== Frame Submission & Presentation ==================== */
 

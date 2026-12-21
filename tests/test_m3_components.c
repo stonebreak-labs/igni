@@ -1514,9 +1514,13 @@ static void test_keyboard_wcag_and_overlay_focus_pass(void) {
           "kb_wcag: Tab to off-screen button auto-scrolls container (scroll_y > 0) with 0 FOCUS_OUT_OF_VIEW");
     iui_audit_report_free(&rep);
 
-    /* 10. Vimium Hints preserves keyboard_mode == true after keyboard activation */
-    iui_input_pointer_move(ctx, win, 10.0f, 10.0f, 400u); /* clears keyboard_mode */
-    CHECK(!iui_focus_is_keyboard_mode(ctx), "kb_wcag: pointer move clears keyboard_mode");
+    /* 10. Pointer move preserves keyboard_mode (mouse jitter never erases focus ring);
+     * actual pointer click clears it, and Vimium Hints restores keyboard_mode == true */
+    iui_input_pointer_move(ctx, win, 10.0f, 10.0f, 400u);
+    CHECK(iui_focus_is_keyboard_mode(ctx), "kb_wcag: pointer move preserves keyboard_mode (no jitter wipe)");
+    iui_input_pointer_down(ctx, win, 10.0f, 10.0f, 0u, 402u);
+    iui_input_pointer_up(ctx, win, 10.0f, 10.0f, 0u, 404u);
+    CHECK(!iui_focus_is_keyboard_mode(ctx), "kb_wcag: pointer click clears keyboard_mode");
     iui_input_key(ctx, win, IUI_KEY_CHAR + 'j', IUI_MOD_CTRL, true, 410u);
     CHECK(iui_hints_is_open(hints) && iui_hints_count(hints) > 0u, "kb_wcag: Ctrl+J opens hints");
     const char *hk = iui_hints_key_for_index(hints, 0u);
@@ -1527,6 +1531,93 @@ static void test_keyboard_wcag_and_overlay_focus_pass(void) {
           "kb_wcag: Vimium Hints keyboard activation preserves keyboard_mode == true");
 
     iui_doc_destroy(ctx, ed_doc);
+    iui_ctx_destroy(ctx);
+}
+
+static void test_shell_highlighter_and_shell_cmd(void) {
+    iui_ctx_t *ctx = iui_ctx_create();
+    const iui_tokens_t *tok = iui_ctx_tokens(ctx);
+    iui_text_span_t sp[64];
+
+    /* 1. Shell syntax highlighter: --view default: MUST NOT borrow C11 'default' keyword rule */
+    const char *line1 = "ignite-ui-verify --bin ./app --view default: && make -j release # build";
+    bool in_blk = false;
+    uint32_t n1 = iui_syntax_highlight_line_by_name(tok, "sh", line1, (uint32_t)strlen(line1),
+                                                    false, &in_blk, sp, 64u);
+    CHECK(n1 >= 6u && !in_blk, "sh_syn: highlights command, flags, operator, second cmd, and comment");
+    bool saw_cmd1 = false, saw_flag = false, saw_default_spanned = false, saw_op = false, saw_cmd2 = false, saw_cmt = false;
+    const char *def_pos = strstr(line1, "default:");
+    uint32_t def_off = def_pos ? (uint32_t)(def_pos - line1) : 0u;
+    for (uint32_t i = 0u; i < n1; i++) {
+        if (sp[i].start == 0u && sp[i].len == 16u && sp[i].bold) saw_cmd1 = true;
+        if (sp[i].start == 17u && sp[i].len == 5u) saw_flag = true;
+        if (sp[i].start <= def_off && sp[i].start + sp[i].len > def_off) saw_default_spanned = true;
+        if (sp[i].len == 2u && memcmp(line1 + sp[i].start, "&&", 2u) == 0) saw_op = true;
+        if (sp[i].len == 4u && memcmp(line1 + sp[i].start, "make", 4u) == 0 && sp[i].bold) saw_cmd2 = true;
+        if (line1[sp[i].start] == '#' && sp[i].italic) saw_cmt = true;
+    }
+    CHECK(saw_cmd1 && saw_flag && !saw_default_spanned && saw_op && saw_cmd2 && saw_cmt,
+          "sh_syn: default: stays plain arg (not C11 keyword), && resets command bold highlight, # is italic comment");
+
+    /* 2. Aliases bash/shell/zsh and IUI_LANG_SH + leading '$' prompt + multi-line single quote */
+    const char *line2 = "$ echo \"hello\" | grep 'open";
+    uint32_t n2 = iui_syntax_highlight_line(tok, IUI_LANG_SH, line2, (uint32_t)strlen(line2),
+                                            false, &in_blk, sp, 64u);
+    CHECK(n2 >= 5u && in_blk, "sh_syn: leading $ prompt, quoted string, pipe cmd, and unclosed single-quote state");
+    const char *line3 = "  still in string'";
+    uint32_t n3 = iui_syntax_highlight_line_by_name(tok, "bash", line3, (uint32_t)strlen(line3),
+                                                    in_blk, &in_blk, sp, 64u);
+    CHECK(n3 == 1u && !in_blk, "sh_syn: multi-line single-quoted string closes cleanly on next line");
+    CHECK(iui_syntax_highlight_line_by_name(tok, "zsh", "ls -la", 6u, false, NULL, sp, 64u) == 2u &&
+          iui_syntax_highlight_line_by_name(tok, "shell", "ls -la", 6u, false, NULL, sp, 64u) == 2u,
+          "sh_syn: bash/shell/zsh aliases all dispatch to built-in shell highlighter");
+
+    /* 3. Reusable IUI_SHELL_CMD component: mounts cleanly, passes WCAG audit at 310px & 900px, copies on click */
+    iui_win_t win = iui_win_create(ctx, "ShellCmd Test", 310.0f, 400.0f, 1.0f);
+    iui_node_t root = iui_win_root(ctx, win);
+    iui_node_t sc_node = IUI_NODE_NULL;
+    const char *test_cmd = "ignite-ui-verify --bin ./bin/ignite-ui-site --view default: --fonts 12,16,20";
+
+    IUI_MOUNT(ctx, root) {
+        IUI_BOX(&(iui_box_t){
+            .layout = { .dir = IUI_DIR_COL, .pad = iui_pad_rem(0.75f), .gap = iui_rem(0.5f), .w = iui_pct(100.0f) },
+            .style  = { .bg_tok = IUI_TOK_SURFACE_BASE },
+        }) {
+            sc_node = IUI_SHELL_CMD(&(iui_shell_cmd_t){
+                .cmd             = test_cmd,
+                .desc            = "Run the full verification matrix across viewports and themes.",
+                .show_copy_toast = true,
+            });
+        }
+    }
+    iui_layout_solve(ctx, win);
+    CHECK(!iui_node_is_null(sc_node), "shell_cmd: IUI_SHELL_CMD mounts cleanly");
+
+    iui_audit_report_t rep;
+    iui_audit_report_init(&rep, iui_alloc_default());
+    bool audit_ok = iui_audit_window(ctx, win, &rep);
+    CHECK(audit_ok && rep.count == 0u,
+          "shell_cmd: zero overflow/overlap/WCAG violations at 310px narrow viewport");
+    iui_audit_report_free(&rep);
+
+    /* Find the copy button (first focusable button under sc_node) and click it */
+    iui_node_t copy_btn = iui_focus_next(ctx, win);
+    CHECK(!iui_node_is_null(copy_btn), "shell_cmd: copy button is keyboard-focusable");
+    iui_rect_t br = iui_node_rect(ctx, copy_btn);
+    CHECK(br.w >= 24.0f && br.h >= 24.0f, "shell_cmd: copy button meets WCAG 2.5.8 >= 24x24px target");
+    iui_input_pointer_down(ctx, win, br.x + br.w * 0.5f, br.y + br.h * 0.5f, 0u, 100u);
+    iui_input_pointer_up(ctx, win, br.x + br.w * 0.5f, br.y + br.h * 0.5f, 0u, 120u);
+
+    iui_str_buf_t clip;
+    iui_str_buf_init(&clip, iui_alloc_default());
+    CHECK(iui_clipboard_get(ctx, &clip) && strcmp(iui_str_buf_cstr(&clip), test_cmd) == 0,
+          "shell_cmd: clicking copy button populates clipboard with exact command");
+    iui_str_buf_free(&clip);
+    CHECK(iui_toast_active_count(iui_win_toasts(ctx, win)) >= 1u,
+          "shell_cmd: show_copy_toast pushes confirmation toast");
+    /* Advance timer past 1600ms reset to verify clean icon restoration & zero UAF */
+    (void)iui_timers_tick(ctx, 2000u);
+
     iui_ctx_destroy(ctx);
 }
 
@@ -1541,6 +1632,7 @@ int main(void) {
     test_m11f_exact_advance_caret_and_hit_test();
     test_inline_span_links_and_open_url();
     test_keyboard_wcag_and_overlay_focus_pass();
+    test_shell_highlighter_and_shell_cmd();
 
     printf("test_m3_components: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;

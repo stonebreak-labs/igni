@@ -379,7 +379,7 @@ static void run_drift_checks(const char *root) {
     /* Verify key v0.1.0 APIs documented in skills/docs actually exist in core headers */
     static const char *const k_required_core_syms[] = {
         "IUI_MOUNT", "IUI_BOX", "IUI_GRID", "IUI_CARD", "IUI_BUTTON", "IUI_ICON_BUTTON",
-        "IUI_CODE_BLOCK", "IUI_SPLIT_PANE", "IUI_VLIST", "IUI_REACTIVE_SLOT",
+        "IUI_CODE_BLOCK", "IUI_SHELL_CMD", "IUI_SPLIT_PANE", "IUI_VLIST", "IUI_REACTIVE_SLOT",
         "iui_scope_alloc", "iui_tsig_i32", "iui_get", "iui_set", "iui_app_run",
         "iui_win_toasts", "iui_win_palette", "iui_win_inspector",
         "IUI_TEXT_ELLIPSIS", "auto_gutter", "iui_syntax_register_lang",
@@ -423,7 +423,7 @@ static void run_drift_checks(const char *root) {
         }
         static const char *const k_schema_must_have[] = {
             "iui_scope_alloc", "IUI_REACTIVE_SLOT", "iui_app_run",
-            "IUI_CODE_BLOCK", "IUI_SPLIT_PANE", "IUI_VLIST",
+            "IUI_CODE_BLOCK", "IUI_SHELL_CMD", "IUI_SPLIT_PANE", "IUI_VLIST",
             "IUI_TEXT_ELLIPSIS", "iui_syntax_register_lang",
             "ignite-ui-doc", "ignite-ui-doctor", "ignite-ui-init",
             "ignite-ui-audit", "ignite-ui-learn", "--trace-json"

@@ -242,8 +242,8 @@ static void home_mount_peer_table(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
     static const char *const k_peer_names[4] = { "GPUI", "Qt 6", "React", "SolidJS" };
     static const char *const k_rows_gpui[6 * 3] = {
         "Language & footprint",
-        "Pure ISO C11, zero runtime VM, 81 KB core WebAssembly",
-        "Rust native binary, multi-megabyte compiled output",
+        "Pure ISO C11, 304 KB native Linux binary (620 KB full site), 82 KB core WASM",
+        "Rust native binary (~15-25+ MB stripped release binary)",
 
         "How updates work",
         "Mount-once nodes with fine-grained signals; paint updates skip layout",
@@ -267,7 +267,7 @@ static void home_mount_peer_table(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
     };
     static const char *const k_rows_qt[6 * 3] = {
         "Language & footprint",
-        "Pure ISO C11, static musl build, 81 KB core WASM, no code generator",
+        "Pure ISO C11, 304 KB native Linux binary, 82 KB core WASM, no code generator",
         "C++ with moc preprocessor and QML JavaScript engine (25+ MB runtime)",
 
         "How updates work",
@@ -292,7 +292,7 @@ static void home_mount_peer_table(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
     };
     static const char *const k_rows_react[6 * 3] = {
         "Language & footprint",
-        "Pure ISO C11 compiling straight to native machine code or 81 KB WASM",
+        "Pure ISO C11 compiling to 304 KB native Linux or 82 KB core WASM",
         "JavaScript / TypeScript running inside a browser or Electron (~150 MB)",
 
         "How updates work",
@@ -794,37 +794,26 @@ static void home_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                                 "Drive a running window over a Unix socket and diff PNGs",
                                 "Verify your compiler toolchain and catch doc/header drift",
                                 "Hot-reload UI modules (.so) as you save in your editor",
-                                "Export a JSON catalog of all 35 widgets and audit rules",
+                                "Export a JSON catalog of all 36 widgets and audit rules",
                                 "Turn failed audits into reusable lint guardrails (ingest / propose)",
                             };
                             for (uint32_t i = 0u; i < 10u; i++) {
-                                IUI_BOX(&(iui_box_t){
-                                    .layout = { .dir = IUI_DIR_COL,
-                                                .pad = compact ? iui_pad_xy_rem(0.45f, 0.50f) : iui_pad_xy_rem(0.75f, 0.55f),
-                                                .gap = iui_rem(0.22f), .w = iui_pct(100.0f) },
-                                    .style  = { .bg_tok = IUI_TOK_SURFACE_ELEVATED,
-                                                .border_tok = IUI_TOK_BORDER_SUBTLE,
-                                                .border_w = 1.0f, .radius_rem = 0.50f },
-                                }) {
-                                    IUI_TEXT(k_cli_cmd[i], &(iui_text_t){
-                                        .role = compact ? IUI_TYPE_SMALL : IUI_TYPE_CODE,
-                                        .fg_tok = IUI_TOK_ACCENT_FG,
-                                        .monospace = true, .selectable = true, .wrap = true,
-                                    });
-                                    IUI_TEXT(k_cli_desc[i], &(iui_text_t){
-                                        .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true,
-                                    });
-                                }
+                                IUI_SHELL_CMD(&(iui_shell_cmd_t){
+                                    .cmd             = k_cli_cmd[i],
+                                    .desc            = k_cli_desc[i],
+                                    .show_copy_toast = true,
+                                });
                             }
                         }
 
-                        site_build_code_card(ctx, app, "Quick Verification Loop",
+                        site_build_code_card_lang(ctx, app, "Quick Verification Loop",
                             "# Scaffold, build, lint, test across viewports, and audit\n"
                             "ignite-ui-init dashboard my_dash && make -C my_dash\n"
                             "ignite-ui-lint --json my_dash/main.c\n"
                             "ignite-ui-verify --bin ./my_dash/app --view default: \\\n"
                             "  --viewports 310x620,450x540,760x620,1040x700,1280x760 --fonts 12,16,20 --themes dark,light\n"
-                            "ignite-ui-audit --bin ./my_dash/app --size 1280x760 --json");
+                            "ignite-ui-audit --bin ./my_dash/app --size 1280x760 --json",
+                            "sh");
                     }
                 }
             }

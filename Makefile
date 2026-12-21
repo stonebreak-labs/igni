@@ -94,7 +94,7 @@ WASM_CORE_CFLAGS := --target=wasm32 -std=c11 -Os -nostdlib -fno-builtin -ffreest
                     -Wall -Wextra -Werror -Wshadow -Wstrict-prototypes \
                     -Isrc/backends/wasm/wasm_libc -Iinclude -Iinclude/igniteui/core
 
-.PHONY: all core core-musl core-wasm tools examples flagship-mod wasm wasm-m2 wasm-m3 wasm-site \
+.PHONY: all core core-musl core-wasm tools examples release flagship-mod wasm wasm-m2 wasm-m3 wasm-site \
         test-m1 bench-m1 check-m1 check-fast m2 test-m2 test-m3 test-m3-unit test-m3-journeys \
         test-m4 test-m10 pkgconfig install check clean clean-core
 
@@ -193,12 +193,15 @@ check-m1: $(TEST_M1_BIN) $(TEST_M1_CLANG) $(TEST_M1_MUSL) $(TEST_M1_ASAN) $(BENC
 	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 ./$(TEST_M1_ASAN)
 
 # ── M2: Native Wayland + Vulkan Full Post-FX & Vector Backend ─────────────────
-WL_PKGS := wayland-client xkbcommon vulkan freetype2 harfbuzz fontconfig libpng
-WL_PROTO_DIR := $(shell $(PKG_CONF) --variable=pkgdatadir wayland-protocols 2>/dev/null)
-WL_CFLAGS := $(shell $(PKG_CONF) --cflags $(WL_PKGS) 2>/dev/null)
-WL_LIBS   := $(shell $(PKG_CONF) --libs $(WL_PKGS) 2>/dev/null) -lm
-PNG_CFLAGS := $(shell $(PKG_CONF) --cflags libpng 2>/dev/null)
-PNG_LIBS   := $(shell $(PKG_CONF) --libs libpng 2>/dev/null)
+WL_PKGS        := wayland-client xkbcommon vulkan freetype2 harfbuzz fontconfig libpng
+WL_PKGS_NO_PNG := wayland-client xkbcommon vulkan freetype2 harfbuzz fontconfig
+WL_PROTO_DIR   := $(shell $(PKG_CONF) --variable=pkgdatadir wayland-protocols 2>/dev/null)
+WL_CFLAGS      := $(shell $(PKG_CONF) --cflags $(WL_PKGS) 2>/dev/null)
+WL_LIBS        := $(shell $(PKG_CONF) --libs $(WL_PKGS) 2>/dev/null) -lm
+WL_NO_PNG_CFLAGS := $(shell $(PKG_CONF) --cflags $(WL_PKGS_NO_PNG) 2>/dev/null)
+WL_NO_PNG_LIBS   := $(shell $(PKG_CONF) --libs $(WL_PKGS_NO_PNG) 2>/dev/null) -lm
+PNG_CFLAGS     := $(shell $(PKG_CONF) --cflags libpng 2>/dev/null)
+PNG_LIBS       := $(shell $(PKG_CONF) --libs libpng 2>/dev/null)
 
 M2_SPV_HEADERS := \
 	$(SHADER_OUT)/ui_sdf.vert.spv.h \
@@ -209,7 +212,7 @@ M2_SPV_HEADERS := \
 	$(SHADER_OUT)/ui_blur.frag.spv.h
 
 $(SHADER_OUT)/%.spv.h: shaders/% | $(SHADER_OUT)
-	$(GLSLC) -O -mfmt=c $< -o $@
+	$(GLSLC) -Os -mfmt=c $< -o $@
 
 PROTO_HDRS := \
 	$(PROTO_OUT)/xdg-shell-client-protocol.h \
@@ -411,6 +414,59 @@ $(M3_SHOWCASE_BIN): examples/m3_showcase.c examples/m3_showcase_scene.h $(CORE_L
 
 $(SITE_APP_BIN): $(SITE_SRCS) $(CORE_LIB) $(NATIVE_LIB) | $(BIN_DIR)
 	$(CC) $(NATIVE_CFLAGS) examples/flagship_site/main.c $(NATIVE_LIB) $(CORE_LIB) -o $@ $(WL_LIBS)
+
+# ── Size-Optimized LTO Dead-Code-Stripped Native Linux Release Binaries ───────
+REL_DIR        := $(BUILD_DIR)/release
+REL_BIN_DIR    := $(BIN_DIR)/release
+REL_CORE_FLAGS := $(STRICT_C11) -Os -flto=auto -ffunction-sections -fdata-sections \
+                  -Iinclude -Iinclude/igniteui/core
+REL_NAT_FLAGS  := $(STRICT_C11) -Os -flto=auto -ffunction-sections -fdata-sections -DIUI_NO_CTL \
+                  -Iinclude -Iinclude/igniteui/core \
+                  -Iinclude/igniteui/backends/vulkan -Iinclude/igniteui/backends/wayland \
+                  -I$(BUILD_DIR) -I$(PROTO_OUT) $(WL_NO_PNG_CFLAGS)
+REL_LDFLAGS    := -Os -flto=auto -Wl,--gc-sections -s
+
+REL_PROTO_OBJS := $(patsubst $(PROTO_OUT)/%.c,$(REL_DIR)/%.o,$(PROTO_SRCS))
+REL_CORE_OBJ   := $(REL_DIR)/iui_core_unity.o
+REL_NAT_OBJS   := $(REL_DIR)/iui_text_atlas.o $(REL_DIR)/iui_vk.o $(REL_DIR)/iui_wayland.o $(REL_PROTO_OBJS)
+
+REL_HELLO_BIN  := $(REL_BIN_DIR)/ignite-ui-hello
+REL_SITE_BIN   := $(REL_BIN_DIR)/ignite-ui-site
+REL_NOTES_BIN  := $(REL_BIN_DIR)/ignite-ui-notes
+REL_SYSMON_BIN := $(REL_BIN_DIR)/ignite-ui-sysmon
+
+$(REL_DIR) $(REL_BIN_DIR):
+	@mkdir -p $@
+
+$(REL_DIR)/%-protocol.o: $(PROTO_OUT)/%-protocol.c $(PROTO_HDRS) | $(REL_DIR)
+	$(CC) -std=c11 -Os -flto=auto -ffunction-sections -fdata-sections -I$(PROTO_OUT) $(WL_NO_PNG_CFLAGS) -c $< -o $@
+
+$(REL_CORE_OBJ): src/core/iui_core_unity.c $(CORE_SRCS) $(CORE_HEADERS) $(CORE_INTERNAL) | $(REL_DIR)
+	$(CC) $(REL_CORE_FLAGS) -c $< -o $@
+
+$(REL_DIR)/iui_text_atlas.o: src/backends/vulkan/iui_text_atlas.c include/igniteui/backends/vulkan/iui_text_atlas.h $(CORE_HEADERS) | $(REL_DIR)
+	$(CC) $(REL_NAT_FLAGS) -c $< -o $@
+
+$(REL_DIR)/iui_vk.o: src/backends/vulkan/iui_vk.c include/igniteui/backends/vulkan/iui_vk.h include/igniteui/backends/vulkan/iui_text_atlas.h $(M2_SPV_HEADERS) $(CORE_HEADERS) | $(REL_DIR)
+	$(CC) $(REL_NAT_FLAGS) -c $< -o $@
+
+$(REL_DIR)/iui_wayland.o: src/backends/wayland/iui_wayland.c include/igniteui/backends/wayland/iui_wayland.h include/igniteui/backends/vulkan/iui_vk.h include/igniteui/backends/vulkan/iui_text_atlas.h $(PROTO_HDRS) $(CORE_HEADERS) | $(REL_DIR)
+	$(CC) $(REL_NAT_FLAGS) -c $< -o $@
+
+$(REL_HELLO_BIN): examples/hello_app/main.c $(REL_CORE_OBJ) $(REL_NAT_OBJS) | $(REL_BIN_DIR)
+	$(CC) $(REL_NAT_FLAGS) $< $(REL_NAT_OBJS) $(REL_CORE_OBJ) $(REL_LDFLAGS) -o $@ $(WL_NO_PNG_LIBS)
+
+$(REL_SITE_BIN): $(SITE_SRCS) $(REL_CORE_OBJ) $(REL_NAT_OBJS) | $(REL_BIN_DIR)
+	$(CC) $(REL_NAT_FLAGS) examples/flagship_site/main.c $(REL_NAT_OBJS) $(REL_CORE_OBJ) $(REL_LDFLAGS) -o $@ $(WL_NO_PNG_LIBS)
+
+$(REL_NOTES_BIN): examples/notes/main.c $(REL_CORE_OBJ) $(REL_NAT_OBJS) | $(REL_BIN_DIR)
+	$(CC) $(REL_NAT_FLAGS) $< $(REL_NAT_OBJS) $(REL_CORE_OBJ) $(REL_LDFLAGS) -o $@ $(WL_NO_PNG_LIBS)
+
+$(REL_SYSMON_BIN): examples/sysmon/main.c $(REL_CORE_OBJ) $(REL_NAT_OBJS) | $(REL_BIN_DIR)
+	$(CC) $(REL_NAT_FLAGS) $< $(REL_NAT_OBJS) $(REL_CORE_OBJ) $(REL_LDFLAGS) -o $@ $(WL_NO_PNG_LIBS)
+
+release: $(REL_HELLO_BIN) $(REL_SITE_BIN) $(REL_NOTES_BIN) $(REL_SYSMON_BIN)
+	@ls -lh $(REL_HELLO_BIN) $(REL_SITE_BIN) $(REL_NOTES_BIN) $(REL_SYSMON_BIN)
 
 $(TEST_M4_BIN): tests/test_m4_site.c $(CORE_LIB) $(CORE_HEADERS) | $(BIN_DIR)
 	$(CC) $(STRICT_C11) $(OPT) -Iinclude -Iinclude/igniteui/core $(PNG_CFLAGS) $< $(CORE_LIB) -o $@ $(PNG_LIBS) -lm

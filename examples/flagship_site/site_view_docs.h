@@ -728,8 +728,23 @@ static void docs_mount_page_content(iui_ctx_t *ctx, iui_node_t parent, void *ud)
                     IUI_TEXT(pg->lead,   &(iui_text_t){ .role = IUI_TYPE_BODY, .fg_tok = IUI_TOK_FG_PRIMARY,   .wrap = true, .selectable = true });
                     IUI_TEXT(pg->body_a, &(iui_text_t){ .role = IUI_TYPE_BODY, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true, .selectable = true });
 
-                    /* Syntax-Highlighted Copyable C11 Code Card */
+                    /* Syntax-Highlighted Copyable Code Card (auto-detects .sh -> Shell highlighter) */
                     site_build_code_card(ctx, app, pg->code_title, pg->code_snippet);
+
+                    /* Contextual Quick Shell Command Callout on Quick Start & Backends/DevTools */
+                    if (idx == 0u) {
+                        IUI_SHELL_CMD(&(iui_shell_cmd_t){
+                            .cmd             = "ignite-ui-init hello my_app && make -C my_app",
+                            .desc            = "Scaffold and compile a standalone pure-C11 app against the installed SDK.",
+                            .show_copy_toast = true,
+                        });
+                    } else if (idx == 8u) {
+                        IUI_SHELL_CMD(&(iui_shell_cmd_t){
+                            .cmd             = "make -j release && ls -lh bin/release/",
+                            .desc            = "Build LTO + dead-code-stripped production Wayland+Vulkan binaries without dev server or libpng.",
+                            .show_copy_toast = true,
+                        });
+                    }
 
                     /* Prose Section B */
                     IUI_COL(&(iui_col_t){ .gap = iui_rem(0.4f), .w = iui_pct(100.0f) }) {

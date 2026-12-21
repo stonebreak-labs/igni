@@ -958,10 +958,10 @@ void iui_node_mark_dirty(iui_ctx_t *ctx, iui_node_t node, uint8_t mask) {
             p = n->parent[p];
         }
     } else if (mask & IUI_DIRTY_PAINT) {
-        /* Paint-only propagation: NEVER touches IUI_DIRTY_LAYOUT or IUI_DIRTY_SUBTREE! */
+        /* Paint-only propagation: NEVER touches IUI_DIRTY_LAYOUT or IUI_DIRTY_SUBTREE!
+         * Propagate all the way to root so stale bits on hidden subtrees can never drop repaints. */
         uint32_t p = n->parent[idx];
         while (p != IUI_INVALID_IDX && n->alive[p]) {
-            if (n->dirty[p] & IUI_DIRTY_PAINT_SUBTREE) break;
             n->dirty[p] |= (uint8_t)IUI_DIRTY_PAINT_SUBTREE;
             p = n->parent[p];
         }

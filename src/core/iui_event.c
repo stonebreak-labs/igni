@@ -743,12 +743,6 @@ void iui_input_pointer_move(iui_ctx_t *ctx, iui_win_t win, float x, float y, uin
     ctx->hover_x       = x;
     ctx->hover_y       = y;
     ctx->has_hover_pos = true;
-    if (ctx->keyboard_mode) {
-        ctx->keyboard_mode = false;
-        if (iui_node_is_alive(ctx, ctx->focus_node)) {
-            iui_node_mark_dirty(ctx, ctx->focus_node, IUI_DIRTY_PAINT);
-        }
-    }
 
     /* Active scrollbar thumb drag (0 layout passes!) */
     if (!iui_node_is_null(ctx->sb_drag_node)) {
