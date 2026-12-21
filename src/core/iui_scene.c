@@ -1971,6 +1971,26 @@ void iui_node_set_pointer_events(iui_ctx_t *ctx, iui_node_t node, iui_pointer_ev
 void iui_node_set_scroll(iui_ctx_t *ctx, iui_node_t node, float sx, float sy) {
     uint32_t idx = 0u;
     if (!iui_node_resolve(ctx, node, &idx)) return;
+    const iui_layout_hot_t *li = &ctx->nodes.layout_hot[idx];
+    iui_layout_out_t *lo = &ctx->nodes.layout_out[idx];
+    bool pending_layout =
+        ((ctx->nodes.dirty[idx] & (IUI_DIRTY_LAYOUT | IUI_DIRTY_SUBTREE)) != 0u) ||
+        !lo->place_valid;
+    if (pending_layout) {
+        /* Avoid clamping against stale pre-layout content_w/content_h; iui_layout_node
+         * will place children at this offset and clamp against freshly measured content. */
+        float nx = (li->flags & IUI_LH_SCROLL_X) ? fmaxf(0.0f, sx) : 0.0f;
+        float ny = (li->flags & IUI_LH_SCROLL_Y) ? fmaxf(0.0f, sy) : 0.0f;
+        lo->scroll_target_x    = nx;
+        lo->scroll_target_y    = ny;
+        lo->scroll_anim_active = false;
+        if (fabsf(lo->scroll_x - nx) > 1e-4f || fabsf(lo->scroll_y - ny) > 1e-4f) {
+            lo->scroll_x = nx;
+            lo->scroll_y = ny;
+            iui_node_mark_dirty(ctx, node, IUI_DIRTY_LAYOUT | IUI_DIRTY_PAINT);
+        }
+        return;
+    }
     (void)iui_scroll_apply_offset(ctx, idx, sx, sy, true);
 }
 

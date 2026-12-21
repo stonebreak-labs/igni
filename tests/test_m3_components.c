@@ -2563,6 +2563,288 @@ static void test_inspector_devtools_ux(void) {
     iui_ctx_destroy(ctx);
 }
 
+/* ==================== TextField Horizontal Scroll, Caret & Hit-Test Regression ==================== */
+
+static float tf_scroll_prop_char_w(char c, float font_px) {
+    float s = font_px / 14.0f;
+    switch (c) {
+        case 'i': case 'l': case 'I': case '!': case '.': case ',': case ':': case ';':
+            return 4.1f * s;
+        case ' ': case 't': case 'f': case 'r': case 'j':
+            return 5.2f * s;
+        case 'W': case 'M': case 'm': case 'w':
+            return 12.6f * s;
+        default:
+            return (c >= 'A' && c <= 'Z') ? (9.4f * s) : (7.8f * s);
+    }
+}
+
+static float tf_scroll_mock_measure_adv(const char *text, size_t len, float font_px,
+                                        bool monospace, void *ud) {
+    (void)ud;
+    if (!text || len == 0u) return 0.0f;
+    float fpx = font_px > 1.0f ? font_px : 14.0f;
+    if (monospace) {
+        return (float)len * (fpx * 0.60f);
+    }
+    float w = 0.0f;
+    for (size_t i = 0u; i < len; i++) {
+        w += tf_scroll_prop_char_w(text[i], fpx);
+    }
+    return w;
+}
+
+static iui_vec2_t tf_scroll_mock_measure_text(const char *text, size_t len, float font_px,
+                                              bool monospace, bool wrap, float max_w, void *ud) {
+    (void)wrap; (void)max_w;
+    float fpx = font_px > 1.0f ? font_px : 14.0f;
+    float adv = tf_scroll_mock_measure_adv(text, len, fpx, monospace, ud);
+    iui_vec2_t out = { adv > 0.0f ? ceilf(adv + 1.0f) : 0.0f, ceilf(fpx * 1.38f) };
+    return out;
+}
+
+static void test_textfield_horizontal_scroll_and_caret(void) {
+    const char *sentence =
+        "Wide WWW & narrow iii text scrolling smoothly past the right edge of a 220px TextField!";
+    size_t slen = strlen(sentence);
+
+    for (int mode = 0; mode < 2; mode++) {
+        bool mono = (mode == 1);
+        iui_ctx_t *ctx = iui_ctx_create();
+        iui_backend_vtable_t vt;
+        memset(&vt, 0, sizeof(vt));
+        vt.name            = "tf-scroll-mock";
+        vt.measure_text    = tf_scroll_mock_measure_text;
+        vt.measure_advance = tf_scroll_mock_measure_adv;
+        iui_ctx_set_backend(ctx, &vt);
+
+        iui_win_t win = iui_win_create(ctx, "TFScroll", 480.0f, 320.0f, 1.0f);
+        iui_doc_t doc = iui_doc_create(ctx, "");
+        iui_node_t tf = IUI_NODE_NULL;
+
+        IUI_MOUNT(ctx, iui_win_root(ctx, win)) {
+            IUI_COL(&(iui_col_t){ .pad = iui_pad_rem(1.0f), .gap = iui_rem(0.5f) }) {
+                tf = IUI_TEXTFIELD(&(iui_textfield_t){
+                    .doc        = doc,
+                    .monospace  = mono,
+                    .w          = iui_rem(15.72f), /* ~220px at 14px rem */
+                    .a11y_label = mono ? "Mono narrow input" : "Prop narrow input",
+                });
+            }
+        }
+        iui_layout_solve(ctx, win);
+
+        const iui_tokens_t *tok = iui_ctx_tokens(ctx);
+        float fpx   = mono ? tok->fs_code : tok->fs_body;
+        float pad_x = tok->rem_px * 0.65f;
+        iui_rect_t box_r = iui_node_rect(ctx, tf);
+        float inner_w = box_r.w - 2.0f * pad_x;
+        CHECK(box_r.w > 200.0f && box_r.w < 240.0f,
+              "tf_scroll: narrow textfield width is ~220px");
+
+        iui_node_t sel_node   = iui_node_first_child(ctx, tf);
+        iui_node_t text_node  = iui_node_next_sibling(ctx, sel_node);
+        iui_node_t caret_node = iui_node_last_child(ctx, tf);
+
+        iui_focus_set(ctx, tf);
+        iui_layout_solve(ctx, win);
+
+        /* 1. Type 80+ chars one keystroke at a time: assert ZERO 1-frame scroll lag & caret inside bounds */
+        bool all_caret_in_bounds = true;
+        bool all_caret_aligned   = true;
+        bool all_scroll_synced   = true;
+        bool scroll_advanced     = false;
+        float prev_sx = 0.0f;
+
+        for (size_t i = 0u; i < slen; i++) {
+            char ch_buf[2] = { sentence[i], '\0' };
+            iui_input_text(ctx, win, ch_buf, (uint64_t)(100u + i * 16u));
+            iui_layout_solve(ctx, win);
+
+            const iui_layout_out_t *lo = iui_node_get_rect_out(ctx, tf);
+            iui_rect_t tr = iui_node_rect(ctx, text_node);
+            iui_rect_t cr = iui_node_rect(ctx, caret_node);
+            float text_end_w = tf_scroll_mock_measure_adv(sentence, i + 1u, fpx, mono, NULL);
+
+            if (text_end_w + 3.0f > inner_w) {
+                float expected_sx = text_end_w + 3.0f - inner_w;
+                if (lo->scroll_x > prev_sx + 0.1f) scroll_advanced = true;
+                if (fabsf(lo->scroll_x - expected_sx) > 1.5f) all_scroll_synced = false;
+            }
+            prev_sx = lo->scroll_x;
+
+            if (cr.x < box_r.x + pad_x - 2.0f || cr.x > box_r.x + box_r.w - pad_x + 4.0f) {
+                all_caret_in_bounds = false;
+            }
+            float caret_center = cr.x + cr.w * 0.5f;
+            if (fabsf(caret_center - (tr.x + text_end_w)) > 2.5f) {
+                all_caret_aligned = false;
+            }
+        }
+        CHECK(scroll_advanced,     "tf_scroll: lo->scroll_x advances while typing past right edge");
+        CHECK(all_scroll_synced,   "tf_scroll: lo->scroll_x has ZERO 1-frame lag on every single keystroke");
+        CHECK(all_caret_in_bounds, "tf_scroll: caret stays strictly inside inner box on every keystroke");
+        CHECK(all_caret_aligned,   "tf_scroll: caret aligns right at end of rendered text on every keystroke");
+
+        float end_sx = iui_node_get_rect_out(ctx, tf)->scroll_x;
+        CHECK(end_sx > 200.0f, "tf_scroll: scrolled well past 200px after 87 chars");
+
+        /* 2. Home scrolls cleanly back to scroll_x == 0, End returns to end with caret visible */
+        iui_input_key(ctx, win, IUI_KEY_HOME, 0u, true, 5000u);
+        iui_layout_solve(ctx, win);
+        CHECK(fabsf(iui_node_get_rect_out(ctx, tf)->scroll_x) < 0.01f,
+              "tf_scroll: Home scrolls cleanly back to scroll_x == 0");
+        {
+            iui_rect_t cr = iui_node_rect(ctx, caret_node);
+            CHECK(fabsf((cr.x + cr.w * 0.5f) - (box_r.x + pad_x)) < 1.0f,
+                  "tf_scroll: Home places caret cleanly at start of inner box");
+        }
+
+        iui_input_key(ctx, win, IUI_KEY_END, 0u, true, 5020u);
+        iui_layout_solve(ctx, win);
+        {
+            const iui_layout_out_t *lo = iui_node_get_rect_out(ctx, tf);
+            iui_rect_t tr = iui_node_rect(ctx, text_node);
+            iui_rect_t cr = iui_node_rect(ctx, caret_node);
+            float full_w = tf_scroll_mock_measure_adv(sentence, slen, fpx, mono, NULL);
+            CHECK(fabsf(lo->scroll_x - end_sx) < 0.5f,
+                  "tf_scroll: End restores exact right-edge scroll offset");
+            CHECK(cr.x >= box_r.x + pad_x - 2.0f && cr.x <= box_r.x + box_r.w - pad_x + 4.0f,
+                  "tf_scroll: End keeps caret strictly inside visible inner box");
+            CHECK(fabsf((cr.x + cr.w * 0.5f) - (tr.x + full_w)) <= 1.0f,
+                  "tf_scroll: End caret aligns with end of rendered text");
+        }
+
+        /* 3. Clicking inside scrolled TextField (including bottom half where scrollbar used to hijack!) */
+        {
+            float sx = iui_node_get_rect_out(ctx, tf)->scroll_x;
+            size_t target_idx = slen - 12u;
+            float target_adv  = tf_scroll_mock_measure_adv(sentence, target_idx, fpx, mono, NULL);
+            float click_x     = box_r.x + pad_x + target_adv - sx;
+            float click_y     = box_r.y + box_r.h - 5.0f; /* near bottom edge */
+            iui_input_pointer_down(ctx, win, click_x, click_y, 0u, 5100u);
+            iui_input_pointer_up(ctx, win, click_x, click_y, 0u, 5110u);
+            iui_layout_solve(ctx, win);
+            CHECK(iui_doc_cursor(ctx, doc) == (uint32_t)target_idx,
+                  "tf_scroll: click inside horizontally scrolled textfield (even near bottom edge) lands on exact char");
+            iui_rect_t tr = iui_node_rect(ctx, text_node);
+            iui_rect_t cr = iui_node_rect(ctx, caret_node);
+            CHECK(fabsf((cr.x + cr.w * 0.5f) - (tr.x + target_adv)) <= 1.0f,
+                  "tf_scroll: caret aligns with clicked character boundary while scrolled");
+        }
+
+        /* 4. Zero-layout scroll (iui_scroll_by) shifts caret & selection in lockstep with text! */
+        {
+            uint32_t cur = iui_doc_cursor(ctx, doc);
+            float cur_adv = tf_scroll_mock_measure_adv(sentence, cur, fpx, mono, NULL);
+            uint32_t lp_before = iui_layout_pass_count(ctx);
+            bool moved = iui_scroll_by(ctx, tf, -30.0f, 0.0f);
+            CHECK(moved && iui_layout_pass_count(ctx) == lp_before,
+                  "tf_scroll: iui_scroll_by scrolls with 0 layout passes");
+            iui_rect_t tr = iui_node_rect(ctx, text_node);
+            iui_rect_t cr = iui_node_rect(ctx, caret_node);
+            CHECK(fabsf((cr.x + cr.w * 0.5f) - (tr.x + cur_adv)) <= 1.0f,
+                  "tf_scroll: zero-layout scroll keeps absolute caret locked to exact glyph boundary");
+        }
+
+        /* 5. Shift+Left selection rect aligns cleanly while scrolled */
+        iui_input_key(ctx, win, IUI_KEY_END, 0u, true, 5200u);
+        for (int k = 0; k < 6; k++) {
+            iui_input_key(ctx, win, IUI_KEY_LEFT, IUI_MOD_SHIFT, true, (uint64_t)(5210u + k * 10u));
+        }
+        iui_layout_solve(ctx, win);
+        {
+            iui_rect_t tr = iui_node_rect(ctx, text_node);
+            iui_rect_t sr = iui_node_rect(ctx, sel_node);
+            float x0 = tf_scroll_mock_measure_adv(sentence, slen - 6u, fpx, mono, NULL);
+            float x1 = tf_scroll_mock_measure_adv(sentence, slen,      fpx, mono, NULL);
+            CHECK(fabsf(sr.x - (tr.x + x0)) <= 1.0f && fabsf(sr.w - (x1 - x0)) <= 1.0f,
+                  "tf_scroll: Shift+Left selection rect aligns cleanly with scrolled text");
+        }
+
+        /* 6. Repeated Backspace from End smoothly pulls scroll_x back to 0 without stranding text or detaching caret */
+        iui_input_key(ctx, win, IUI_KEY_END, 0u, true, 5400u);
+        iui_layout_solve(ctx, win);
+        bool all_bs_aligned = true;
+        bool all_bs_visible = true;
+        bool bs_pulled_back = false;
+        float bs_prev_sx = iui_node_get_rect_out(ctx, tf)->scroll_x;
+        for (size_t d = 0u; d < slen; d++) {
+            iui_input_key(ctx, win, IUI_KEY_BACKSPACE, 0u, true, (uint64_t)(5500u + d * 10u));
+            iui_layout_solve(ctx, win);
+            const iui_layout_out_t *lo = iui_node_get_rect_out(ctx, tf);
+            iui_rect_t tr = iui_node_rect(ctx, text_node);
+            iui_rect_t cr = iui_node_rect(ctx, caret_node);
+            size_t rem = slen - 1u - d;
+            float rem_w = tf_scroll_mock_measure_adv(sentence, rem, fpx, mono, NULL);
+            if (lo->scroll_x < bs_prev_sx - 0.1f) bs_pulled_back = true;
+            bs_prev_sx = lo->scroll_x;
+            if (cr.x < box_r.x + pad_x - 2.0f || cr.x > box_r.x + box_r.w - pad_x + 4.0f) {
+                all_bs_visible = false;
+            }
+            if (fabsf((cr.x + cr.w * 0.5f) - (tr.x + rem_w)) > 2.5f) {
+                all_bs_aligned = false;
+            }
+        }
+        CHECK(bs_pulled_back, "tf_scroll: Backspace smoothly pulls scroll_x back rightward");
+        CHECK(all_bs_visible, "tf_scroll: caret stays inside inner box on every Backspace");
+        CHECK(all_bs_aligned, "tf_scroll: caret stays locked to text end on every Backspace (zero clamp-shift detach)");
+        CHECK(fabsf(iui_node_get_rect_out(ctx, tf)->scroll_x) < 0.01f,
+              "tf_scroll: deleting all text restores scroll_x == 0");
+
+        iui_doc_destroy(ctx, doc);
+        iui_ctx_destroy(ctx);
+    }
+
+    /* 7. Hidden-to-visible composer TextField (like Workbench Comment Composer) syncs caret_y & scroll_x on frame 1 */
+    {
+        iui_ctx_t *ctx = iui_ctx_create();
+        iui_backend_vtable_t vt;
+        memset(&vt, 0, sizeof(vt));
+        vt.name            = "tf-composer-mock";
+        vt.measure_text    = tf_scroll_mock_measure_text;
+        vt.measure_advance = tf_scroll_mock_measure_adv;
+        iui_ctx_set_backend(ctx, &vt);
+
+        iui_win_t win = iui_win_create(ctx, "Composer", 480.0f, 320.0f, 1.0f);
+        iui_doc_t doc = iui_doc_create(ctx, "");
+        iui_node_t host = IUI_NODE_NULL, tf = IUI_NODE_NULL;
+        IUI_MOUNT(ctx, iui_win_root(ctx, win)) {
+            IUI_BOX(&(iui_box_t){
+                .layout = { .dir = IUI_DIR_COL, .w = iui_rem(16.0f), .pad = iui_pad_rem(0.5f) },
+            }) {
+                host = iui_builder_parent(ctx);
+                tf = IUI_TEXTFIELD(&(iui_textfield_t){
+                    .doc = doc, .w = iui_pct(100.0f), .a11y_label = "Composer note",
+                });
+            }
+        }
+        iui_node_set_display(ctx, host, IUI_DISPLAY_NONE);
+        iui_layout_solve(ctx, win);
+
+        /* Reveal composer, focus immediately, and set long text BEFORE layout runs (exact Workbench flow) */
+        iui_node_set_display(ctx, host, IUI_DISPLAY_FLEX);
+        iui_focus_set(ctx, tf);
+        iui_doc_set_text(ctx, doc, sentence, slen);
+        iui_doc_set_cursor(ctx, doc, (uint32_t)slen, false);
+        iui_layout_solve(ctx, win);
+
+        iui_rect_t tfr = iui_node_rect(ctx, tf);
+        iui_node_t caret_node = iui_node_last_child(ctx, tf);
+        iui_rect_t cr = iui_node_rect(ctx, caret_node);
+        const iui_layout_out_t *lo = iui_node_get_rect_out(ctx, tf);
+        CHECK(lo->scroll_x > 100.0f,
+              "tf_scroll: hidden-to-visible composer TextField scrolls immediately via on_layout on frame 1");
+        CHECK(fabsf((cr.y + cr.h * 0.5f) - (tfr.y + tfr.h * 0.5f)) <= 2.0f,
+              "tf_scroll: hidden-to-visible composer TextField vertically centers caret on frame 1");
+        CHECK(cr.x >= tfr.x && cr.x <= tfr.x + tfr.w,
+              "tf_scroll: hidden-to-visible composer TextField keeps caret inside visible box on frame 1");
+
+        iui_doc_destroy(ctx, doc);
+        iui_ctx_destroy(ctx);
+    }
+}
+
 int main(void) {
     test_doc_megabyte_and_lines();
     test_doc_editing_ime_clipboard_undo();
@@ -2581,6 +2863,7 @@ int main(void) {
     test_round4_table_unit_sort_and_palette_ranking();
     test_portal_root_overlay_containment();
     test_inspector_devtools_ux();
+    test_textfield_horizontal_scroll_and_caret();
 
     printf("test_m3_components: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;

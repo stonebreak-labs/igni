@@ -51,7 +51,7 @@ static iui_vec2_t iui_default_measure_text(const char *text, size_t len, float f
             }
             pending_spaces = 0u;
         } else {
-            cur_w += adv;
+            if (((uint8_t)text[i] & 0xC0u) != 0x80u) cur_w += adv;
             i++;
         }
     }
@@ -1265,11 +1265,28 @@ static void iui_layout_node(iui_solve_env_t *env, uint32_t idx, float x, float y
             }
         }
 
-        /* Clamp scroll after content size is known */
+        /* Clamp scroll after content size is known and shift already-placed flow children */
         float max_sx = lo->content_w > w ? (lo->content_w - w) : 0.0f;
         float max_sy = lo->content_h > h ? (lo->content_h - h) : 0.0f;
+        float prev_sx = lo->scroll_x;
+        float prev_sy = lo->scroll_y;
         if (lo->scroll_x > max_sx) lo->scroll_x = max_sx;
         if (lo->scroll_y > max_sy) lo->scroll_y = max_sy;
+        if (lo->scroll_x < 0.0f)   lo->scroll_x = 0.0f;
+        if (lo->scroll_y < 0.0f)   lo->scroll_y = 0.0f;
+        if (!lo->scroll_anim_active) {
+            lo->scroll_target_x = lo->scroll_x;
+            lo->scroll_target_y = lo->scroll_y;
+        }
+        float clamp_dx = prev_sx - lo->scroll_x;
+        float clamp_dy = prev_sy - lo->scroll_y;
+        if (fabsf(clamp_dx) > 1e-4f || fabsf(clamp_dy) > 1e-4f) {
+            for (uint32_t c = n->first_child[idx]; c != IUI_INVALID_IDX; c = n->next_sib[c]) {
+                if (!n->alive[c] || iui_env_node_hidden(env, c)) continue;
+                if (n->layout_hot[c].pos != (uint8_t)IUI_POS_RELATIVE) continue;
+                iui_shift_subtree(ctx, c, clamp_dx, clamp_dy, child_clip);
+            }
+        }
 
         /* Position out-of-flow ABSOLUTE children and queue ANCHORED children */
         for (uint32_t c = n->first_child[idx]; c != IUI_INVALID_IDX; c = n->next_sib[c]) {
@@ -1694,6 +1711,11 @@ bool iui_sb_compute_geom(const iui_ctx_t *ctx, uint32_t idx, bool horiz,
         if (!(li->flags & IUI_LH_SCROLL_X) || lo->content_w <= lo->rect.w + 1.0f || lo->rect.w < 24.0f || lo->rect.h < 16.0f) {
             return false;
         }
+        /* Single-line text inputs pan smoothly with the caret/drag instead of overlaying a scrollbar pill */
+        if (!(li->flags & IUI_LH_SCROLL_Y) &&
+            iui_node_a11y_role(ctx, idx) == IUI_A11Y_ROLE_TEXTBOX) {
+            return false;
+        }
         bool has_v = (li->flags & IUI_LH_SCROLL_Y) && lo->content_h > lo->rect.h + 1.0f;
         float pad = 3.0f;
         float bar_h = 10.0f;
@@ -1753,12 +1775,16 @@ bool iui_scroll_apply_offset(iui_ctx_t *ctx, uint32_t idx, float nx, float ny, b
     lo->scroll_x = nx;
     lo->scroll_y = ny;
 
-    /* Zero-layout-cost O(children) translation: shift children directly, 0 layout passes! */
+    /* Zero-layout-cost O(children) translation: shift flow & non-portal absolute children directly! */
+    bool is_portal_root = (li->flags & IUI_LH_PORTAL_ROOT) != 0u;
     iui_rect_t child_clip = iui_rect_intersect(lo->clip_rect, lo->rect);
     for (uint32_t c = ctx->nodes.first_child[idx]; c != IUI_INVALID_IDX; c = ctx->nodes.next_sib[c]) {
         if (!ctx->nodes.alive[c] || iui_node_is_display_hidden(ctx, c)) continue;
-        if (ctx->nodes.layout_hot[c].pos != (uint8_t)IUI_POS_RELATIVE) continue;
-        iui_shift_subtree(ctx, c, ddx, ddy, child_clip);
+        uint8_t cpos = ctx->nodes.layout_hot[c].pos;
+        if (cpos == (uint8_t)IUI_POS_RELATIVE ||
+            (cpos == (uint8_t)IUI_POS_ABSOLUTE && !is_portal_root)) {
+            iui_shift_subtree(ctx, c, ddx, ddy, child_clip);
+        }
     }
 
     iui_node_t h = iui_node_from_idx(ctx, idx);

@@ -1684,6 +1684,7 @@ typedef struct {
     bool               monospace;
     bool               disabled;
     bool               syncing_sig;
+    bool               in_layout_sync;
     float              scroll_x;
     iui_text_change_fn on_change;
     iui_text_change_fn on_submit;
@@ -1731,7 +1732,9 @@ static void iui_tf_sync_view(iui_ctx_t *ctx, iui_tf_rt_t *rt) {
         }
     }
 
-    /* Render placeholder when empty and no preedit */
+    /* Render placeholder when empty and no preedit; also measure total_w & caret_x on exact rendered string */
+    float total_w = 0.0f;
+    float caret_x = 0.0f;
     if (txt.len == 0u && pre_len == 0u) {
         const char *ph = rt->placeholder ? rt->placeholder : "";
         iui_node_set_text_style(ctx, rt->text_node, rt->monospace ? IUI_TYPE_CODE : IUI_TYPE_BODY,
@@ -1756,30 +1759,55 @@ static void iui_tf_sync_view(iui_ctx_t *ctx, iui_tf_rt_t *rt) {
         sp.underline = true;
         sp.monospace = rt->monospace;
         iui_node_set_text_spans(ctx, rt->text_node, &sp, 1u);
+        uint32_t pre_adv = pre_cur <= pre_len ? pre_cur : (uint32_t)pre_len;
+        total_w = doc_measure_prefix(ctx, vis.data, vis.len, fpx, rt->monospace);
+        caret_x = doc_measure_prefix(ctx, vis.data, ins + pre_adv, fpx, rt->monospace);
         iui_str_buf_free(&vis);
     } else {
         iui_node_set_text_style(ctx, rt->text_node, rt->monospace ? IUI_TYPE_CODE : IUI_TYPE_BODY,
                                 IUI_TOK_FG_PRIMARY, iui_rgba(0, 0, 0, 0), false);
         iui_node_set_text_n(ctx, rt->text_node, txt.data, txt.len);
         iui_node_set_text_spans(ctx, rt->text_node, NULL, 0u);
+        total_w = doc_measure_prefix(ctx, txt.data, txt.len, fpx, rt->monospace);
+        caret_x = (cur >= txt.len)
+                ? total_w
+                : doc_measure_prefix(ctx, txt.data, cur, fpx, rt->monospace);
     }
 
     float pad_x = tok->rem_px * 0.65f;
     iui_rect_t brect = iui_node_rect(ctx, rt->box);
     float box_w = brect.w;
     float box_h = brect.h;
-    float inner_w = box_w > pad_x * 2.0f ? (box_w - pad_x * 2.0f) : 120.0f;
     float caret_h = ceilf(fmaxf(fpx * 1.25f, tok->rem_px * 1.35f));
     float caret_y = (box_h > caret_h + 2.0f) ? floorf((box_h - caret_h) * 0.5f) : 4.0f;
 
-    float caret_x = doc_measure_prefix(ctx, txt.data, cur <= txt.len ? cur : txt.len, fpx, rt->monospace);
-    if (pre_len > 0u) {
-        caret_x += doc_measure_prefix(ctx, pre, pre_cur <= pre_len ? pre_cur : pre_len, fpx, rt->monospace);
+    float sx = rt->scroll_x;
+    {
+        uint32_t bidx = 0u;
+        if (iui_node_resolve(ctx, rt->box, &bidx)) {
+            sx = ctx->nodes.layout_out[bidx].scroll_x;
+        }
     }
-    if (caret_x - rt->scroll_x > inner_w - 6.0f) rt->scroll_x = caret_x - (inner_w - 6.0f);
-    if (caret_x - rt->scroll_x < 0.0f)           rt->scroll_x = caret_x;
-    if (rt->scroll_x < 0.0f)                     rt->scroll_x = 0.0f;
-    iui_node_set_scroll(ctx, rt->box, rt->scroll_x, 0.0f);
+    if (box_w > pad_x * 2.0f + 4.0f) {
+        float inner_w     = box_w - pad_x * 2.0f;
+        float caret_guard = 3.0f;
+        float max_scroll  = total_w + caret_guard - inner_w;
+        if (max_scroll < 0.0f) max_scroll = 0.0f;
+        if (sx > max_scroll) sx = max_scroll;
+        if (caret_x - sx > inner_w - caret_guard) {
+            sx = caret_x - (inner_w - caret_guard);
+        }
+        if (caret_x - sx < 0.0f) {
+            float peek = fminf(24.0f, inner_w * 0.2f);
+            sx = caret_x > peek ? (caret_x - peek) : 0.0f;
+        }
+        if (sx > max_scroll) sx = max_scroll;
+        if (sx < 0.0f)       sx = 0.0f;
+    } else {
+        sx = 0.0f;
+    }
+    rt->scroll_x = sx;
+    iui_node_set_scroll(ctx, rt->box, sx, 0.0f);
 
     /* Selection highlight rect (vertically centered with half-leading text) */
     uint32_t sidx = 0u;
@@ -1862,7 +1890,12 @@ static uint32_t iui_tf_hit_pos(iui_ctx_t *ctx, iui_tf_rt_t *rt, float world_x) {
     float fpx = rt->monospace ? tok->fs_code : tok->fs_body;
     iui_rect_t r = iui_node_rect(ctx, rt->box);
     float pad_x = tok->rem_px * 0.65f;
-    float lx = (world_x - r.x) + rt->scroll_x - pad_x;
+    float sx = rt->scroll_x;
+    uint32_t bidx = 0u;
+    if (iui_node_resolve(ctx, rt->box, &bidx)) {
+        sx = ctx->nodes.layout_out[bidx].scroll_x;
+    }
+    float lx = (world_x - r.x) + sx - pad_x;
     iui_str_buf_t txt;
     iui_str_buf_init(&txt, ctx->alloc);
     (void)iui_doc_get_text(ctx, rt->doc, &txt);
@@ -1963,6 +1996,15 @@ static void iui_tf_on_focus_blur(iui_ev_t *ev, void *ud) {
     iui_tf_sync_view(ev->ctx, rt);
 }
 
+static void iui_tf_on_layout(iui_ctx_t *ctx, iui_node_t node, iui_rect_t rect, void *ud) {
+    (void)node; (void)rect;
+    iui_tf_rt_t *rt = (iui_tf_rt_t *)ud;
+    if (!rt || rt->in_layout_sync) return;
+    rt->in_layout_sync = true;
+    iui_tf_sync_view(ctx, rt);
+    rt->in_layout_sync = false;
+}
+
 iui_node_t iui_build_textfield(iui_ctx_t *ctx, const iui_textfield_t *spec) {
     iui_node_t box = iui_build_box(ctx, &(iui_box_t){
         .layout = {
@@ -2042,6 +2084,13 @@ iui_node_t iui_build_textfield(iui_ctx_t *ctx, const iui_textfield_t *spec) {
         .monospace = rt->monospace,
     });
     iui_node_set_pointer_events(ctx, rt->text_node, IUI_PE_NONE);
+    {
+        uint32_t tidx = 0u;
+        if (iui_node_resolve(ctx, rt->text_node, &tidx)) {
+            iui_layout_ext_t *tlx = iui_node_layout_ext_ensure(ctx, tidx);
+            if (tlx) tlx->margin.right = iui_px(4.0f);
+        }
+    }
 
     /* Crisp 2px SDF caret bar */
     rt->caret_node = iui_node_create(ctx, IUI_NODE_BOX);
@@ -2078,6 +2127,7 @@ iui_node_t iui_build_textfield(iui_ctx_t *ctx, const iui_textfield_t *spec) {
     iui_node_on(ctx, box, IUI_EV_IME_PREEDIT,  false, iui_tf_on_ime,        rt);
     iui_node_on(ctx, box, IUI_EV_FOCUS,        false, iui_tf_on_focus_blur, rt);
     iui_node_on(ctx, box, IUI_EV_BLUR,         false, iui_tf_on_focus_blur, rt);
+    iui_node_on_layout(ctx, box, iui_tf_on_layout, rt);
 
     ctx->build_last = box;
     return box;
