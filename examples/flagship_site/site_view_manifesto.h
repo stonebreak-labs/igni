@@ -781,41 +781,45 @@ static void manifesto_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud)
                     manifesto_build_divider(ctx);
 
                     /* ── 3. CORE ENGINEERING ESSAY (Clean Numbered Editorial Rhythm) ── */
-                    static const char *const k_ch_eyebrow[6] = {
+                    static const char *const k_ch_eyebrow[7] = {
                         "01  -  STACK COLLAPSE & WHY NATIVE WINS",
                         "02  -  REACTIVITY & MEMORY",
                         "03  -  C11 VS. RUST & GPUI",
                         "04  -  PLAIN .C OVER UI LANGUAGES",
                         "05  -  BUILT-IN VERIFICATION",
-                        "06  -  HONEST v0.1.0 STATUS",
+                        "06  -  AGENT-NATIVE CLI TOOLING",
+                        "07  -  HONEST v0.1.0 STATUS",
                     };
-                    static const char *const k_ch_title[6] = {
+                    static const char *const k_ch_title[7] = {
                         "Native is going to eat the stack again",
                         "Fine-grained signals fit flat C memory naturally",
                         "Why C11 instead of Rust and GPUI?",
                         "Plain .c files beat custom UI languages",
                         "The build should catch visual bugs before users do",
+                        "Built for humans and AI agents from the terminal up",
                         "Where v0.1.0 stands today — and what comes next"
                     };
-                    static const char *const k_ch_body[6] = {
+                    static const char *const k_ch_body[7] = {
                         "Web stacks did not win desktop software because HTML, JavaScript, bundlers, and 150 MB browser runtimes were great engineering — they won because building native UI across platforms used to be brutally expensive. Maintaining separate Win32, Cocoa, GTK, and browser codebases cost more than the Electron tax. That moat is collapsing from both ends. You can already see stack collapse happening in the wild: Bun 1.5 \xC2\xA7" "10 compiles JS/TS ahead-of-time straight to native executables (cutting real production tool CPU and memory by ~40%), Figma \xC2\xA7" "11 bypassed the browser DOM with a C++ WebAssembly + GPU engine for 3x faster loads, and native GPU tools like Zed \xC2\xA7" "1 and Ghostty \xC2\xA7" "12 crush Electron on latency and memory. Paired with AI-assisted engineering and WebAssembly turning the browser into just another native compilation target, decades of defensive abstraction layers no longer pay for themselves. When one plain C11 codebase renders at 144 Hz on Vulkan and compiles down to a 69 KB WebAssembly core (24 KB Brotli) in any browser tab, the multi-layer JS stack in between collapses — and native absorbs everything.",
                         "SolidJS \xC2\xA7" "2 proved that you do not need to re-run component trees on every keystroke if you mount views once and wire reactive signals straight to the leaves that depend on them. In C11, that model pairs naturally with Mike Acton's data-oriented Struct-of-Arrays layout \xC2\xA7" "3 and the Handmade ethos of explicit, predictable memory \xC2\xA7" "4 — every node, signal, and scope lives in a flat array addressed by a 32-bit generational handle. When a view closes, its scope frees all child nodes, listeners, timers, and allocations in one sweep, so stale callbacks cannot crash a live window.",
                         "GPUI \xC2\xA7" "1 and Zed proved that a native GPU-first UI can match browser ergonomics while running far faster than Electron. We respect that work enormously — and GPUI is clearly ahead of Ignite UI today on cross-platform maturity across macOS, Windows, and Linux. Ignite UI takes a different bet in plain ISO C11 because we want zero crate bloat, instant rebuilds, a universal C ABI, and fine-grained leaf signals that skip layout altogether.",
                         "Every custom UI language or template preprocessor adds friction: extra build steps, opaque errors, and another syntax for both engineers and coding agents to misread. Ignite UI keeps everything in plain ISO C11 using designated initializers and a handful of small macros. On the GPU side, we lean on direct math instead of heavy stacks — Evan Wallace's closed-form analytical Gaussian integral \xC2\xA7" "5 for single-quad rounded shadows, and FreeType stem darkening with pure grayscale rendering \xC2\xA7" "6 so text stays crisp on OLED panels without color fringing.",
                         "Calling software \"safe\" when it leaks VRAM, clips labels, drops frames, or ships unreadable low-contrast text misses the point. Borrowing from SQLite's testing discipline \xC2\xA7" "7 and TigerBeetle's TigerStyle budgets \xC2\xA7" "8 — verification belongs inside the build itself. Tools like axe-core and W3C WCAG 2.2 \xC2\xA7" "9 showed that accessibility can be checked mechanically — so because Ignite UI owns its layout solver and color tokens, the runtime audits any live window in under a millisecond and outputs exact coordinates and contrast ratios as JSON.",
+                        "AI coding agents struggle with UI mostly because existing toolchains starve them of fast, structured feedback — slow Playwright scripts, flaky browser drivers, and stale docs turn every tweak into guesswork. Ignite UI ships 10 compiled, zero-Python C11 CLIs (58-114 KB static binaries) wired straight into the scene graph: token-aware linting in 7 ms, 864-case viewport/font/theme verification in under a second, stateful multi-route exploration and pixel-roundtrip auditing in ~5 seconds, machine-readable docs and JSON schemas drift-checked in 26 ms, Playwright-grade live window driving over a 1 ms local socket, and sub-millisecond hot-reload in the Workbench. Humans and agents share the exact same closed, deterministic feedback loop from the terminal.",
                         "v0.1.0 runs natively today on Linux (Wayland + Vulkan) and in browsers (WebGPU with WebGL2 fallback), with 38 components, a growable text editor, and 10 compiled command-line tools. Direct native macOS and Windows backends (zero middleware wrappers), GPU raster images, OS screen-reader bridges, and zero-bundler WebAssembly route splitting are queued directly on the v0.2.0 roadmap."
                     };
-                    static const uint32_t k_ch_cite_ids[6][4] = {
+                    static const uint32_t k_ch_cite_ids[7][4] = {
                         { 9u, 10u, 0u, 11u },
                         { 1u, 2u, 3u, 0u },
                         { 0u, 0u, 0u, 0u },
                         { 4u, 5u, 0u, 0u },
                         { 6u, 7u, 8u, 0u },
+                        { 6u, 7u, 0u, 0u },
                         { 0u, 0u, 0u, 0u },
                     };
-                    static const uint32_t k_ch_cite_cnt[6] = { 4u, 3u, 1u, 2u, 3u, 0u };
+                    static const uint32_t k_ch_cite_cnt[7] = { 4u, 3u, 1u, 2u, 3u, 2u, 0u };
 
-                    for (int i = 0; i < 6; i++) {
+                    for (int i = 0; i < 7; i++) {
                         IUI_COL(&(iui_col_t){ .gap = iui_rem(0.55f), .w = iui_pct(100.0f) }) {
                             IUI_TEXT(k_ch_eyebrow[i], &(iui_text_t){
                                 .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_ACCENT_FG, .wrap = true,
