@@ -122,6 +122,8 @@ static void ex_path_dashed_bezier(iui_path_t *p, float x0, float y0, float x1, f
  * APP 0: MULTICAST — HARDWARE TOPOLOGY CONTROL CENTER (#/examples & #/examples/multicast)
  * ============================================================================================ */
 
+#define EX_MC_DRAG_APP_TYPE 0x4D434150ULL
+
 typedef struct {
     const char *name;
     const char *mem_str;
@@ -140,9 +142,133 @@ static const ex_mc_app_info_t k_mc_apps[EX_MC_APP_COUNT] = {
     { "Steam",                  "142 MiB",  142.0f,  5.0f, IUI_ICON_LAYERS,   false, false },
 };
 
-static bool ex_mc_app_is_direct_bypass(const site_app_t *app, iui_ctx_t *ctx, uint32_t i) {
+typedef struct ex_mc_ws ex_mc_ws_t;
+
+typedef struct {
+    site_app_t *app;
+    iui_node_t  root_box;
+    iui_sig_t   mode_sig;        /* i32: 0=Wide (>=80rem & h>=29rem), 1=Medium (>=58rem & h>=29rem), 2=Tablet (>=34rem or short), 3=Mobile (<34rem) */
+    iui_sig_t   drawer_open_sig; /* bool: Undocked Hardware Inspector floating drawer open */
+    iui_node_t  pill_bypass, pill_bypass_txt;
+    iui_node_t  pill_inspector, pill_inspector_txt;
+    iui_node_t  pill_reset, pill_reset_txt;
+
+    /* Floating zero-layout Drag Pill (z_index = 900, IUI_PE_NONE, transform + opacity only) */
+    iui_node_t  drag_pill;
+    iui_node_t  drag_pill_title;
+    iui_node_t  drag_pill_hint;
+
+    /* Multicast Per-Node Interactive State (scope-owned, zero globals) */
+    bool        app_game_mode[EX_MC_APP_COUNT];
+    bool        app_post_fx[EX_MC_APP_COUNT];
+    bool        app_remember_rule[EX_MC_APP_COUNT];
+    iui_sig_t   app_game_mode_sig; /* bool: mirrors selected app's Game Mode */
+    iui_sig_t   app_post_fx_sig;   /* bool: mirrors selected app's Post-FX */
+    iui_sig_t   app_remember_sig;  /* bool: mirrors selected app's Remember Rule */
+
+    /* GPU Inspector controls */
+    iui_sig_t   gpu_policy_sig;    /* i32: 0=Balanced, 1=dGPU Only, 2=APU Eco */
+    iui_sig_t   mem_saver_sig;     /* f32: 50..95 threshold % */
+    iui_sig_t   mem_saver_txt;     /* str: live numeric readout */
+    iui_sig_t   mem_warn_lbl;      /* str: Headroom OK / VRAM Over Limit */
+    iui_sig_t   mem_warn_tone;     /* i32: IUI_TONE_SUCCESS / IUI_TONE_WARNING */
+
+    /* Monitor Inspector controls (0=DISP-EXT-1, 1=DISP-INT-1) */
+    int32_t     mon_scale[2];      /* 0=100%, 1=125%, 2=150% */
+    bool        mon_vrr[2];        /* true=VRR On, false=VRR Off */
+    iui_sig_t   mon_scale_sig;     /* i32: mirrors selected monitor's scale */
+    iui_sig_t   mon_vrr_sig;       /* bool: mirrors selected monitor's VRR */
+
+    /* System RAM live telemetry */
+    iui_sig_t   ram_pct_txt;       /* str: e.g. "37%" */
+    iui_sig_t   ram_sub_txt;       /* str: e.g. "11.8 / 32.0 GB DDR5" */
+    iui_sig_t   ram_frac;          /* f32: 0..1 */
+
+    /* Inspector panel reactive slot key (changes only on node kind/hw switch or CCD/RAM list change) */
+    iui_sig_t   insp_slot_sig;     /* i32 */
+    int32_t     insp_last_kind;
+    int32_t     insp_last_hw;
+    int32_t     insp_list_ver;
+
+    /* Live pointer to currently mounted workspace (cleared automatically on workspace scope cleanup) */
+    ex_mc_ws_t *active_ws;
+} ex_mc_rt_t;
+
+typedef struct {
+    ex_mc_rt_t *rt;
+    site_app_t *app;
+    int32_t     kind; /* 0=App, 1=CPU, 2=RAM, 3=GPU, 4=Monitor */
+    int32_t     idx;
+} ex_mc_select_ud_t;
+
+typedef struct {
+    ex_mc_ws_t *ws;
+    uint32_t    app_idx;
+} ex_mc_app_dnd_ud_t;
+
+typedef struct {
+    ex_mc_ws_t *ws;
+    int32_t     drop_kind;  /* 1=GPU (0=RTX, 1=Radeon), 2=CCD (0=CCD 0, 1=CCD 1) */
+    int32_t     target_idx; /* 0 or 1 */
+} ex_mc_drop_ud_t;
+
+typedef struct {
+    ex_mc_rt_t *rt;
+    uint32_t    app_idx;
+    int32_t     dst_ccd;
+} ex_mc_migrate_ud_t;
+
+struct ex_mc_ws {
+    ex_mc_rt_t *rt;
+    site_app_t *app;
+    bool        has_ribbons;
+
+    /* Live paint-only hover & drag interaction state (0 layout passes!) */
+    int32_t     hover_kind;       /* -1=none, 0=App, 1=CPU, 2=RAM, 3=GPU, 4=Monitor */
+    int32_t     hover_idx;
+    int32_t     drag_app_idx;     /* -1=not dragging, 0..4=dragging app */
+    int32_t     drag_over_target; /* -1=none, 0=RTX, 1=Radeon, 2=CCD 0, 3=CCD 1 */
+
+    iui_node_t  card_ccd1, card_ccd2, card_ram;
+    iui_node_t  card_rtx, card_apu;
+    iui_node_t  card_ext, card_int;
+    iui_node_t  app_cards[EX_MC_APP_COUNT];
+    iui_node_t  app_tag_status[EX_MC_APP_COUNT];
+    iui_node_t  app_tag_status_txt[EX_MC_APP_COUNT];
+    iui_node_t  app_tag_gpu[EX_MC_APP_COUNT];
+    iui_node_t  app_tag_gpu_txt[EX_MC_APP_COUNT];
+    iui_node_t  app_tag_ccd[EX_MC_APP_COUNT];
+    iui_node_t  app_tag_ccd_txt[EX_MC_APP_COUNT];
+    iui_node_t  app_tag_flags[EX_MC_APP_COUNT];
+    iui_node_t  app_tag_flags_txt[EX_MC_APP_COUNT];
+    iui_node_t  bar_ccd1, bar_ccd2, bar_ram, bar_rtx, bar_apu;
+    iui_node_t  mon_bypass_pill, mon_bypass_txt;
+    iui_node_t  mon_ext_vrr_pill, mon_ext_vrr_txt;
+    iui_node_t  mon_ext_scale_pill, mon_ext_scale_txt;
+    iui_node_t  mon_int_scale_pill, mon_int_scale_txt;
+    iui_node_t  mon_int_vrr_pill, mon_int_vrr_txt;
+    iui_node_t  ov_bypass_box, ov_bypass_title;
+    iui_node_t  ov_saving_box, ov_saving_title;
+    iui_node_t  chan_cpu, chan_gpu, chan_mon;
+    /* Dim + Spotlighted Bezier ribbon layers (paint-only hover focus!) */
+    iui_node_t  rib_cpu_dim, rib_cpu_hi;
+    iui_node_t  rib_gpu_cr_dim, rib_gpu_gr_dim, rib_gpu_cy_dim, rib_gpu_am_dim;
+    iui_node_t  rib_gpu_cr_hi,  rib_gpu_gr_hi,  rib_gpu_cy_hi,  rib_gpu_am_hi;
+    iui_node_t  rib_mon_dgpu_dim, rib_mon_apu_dim, rib_mon_cross_dim;
+    iui_node_t  rib_mon_dgpu_hi,  rib_mon_apu_hi,  rib_mon_cross_hi;
+    iui_node_t  smooth_wave;
+    iui_node_t  leg_dot_bypass, leg_dot_dgpu, leg_dot_apu, leg_dot_cross;
+    iui_node_t  sum_bypass_dot;
+};
+
+static bool ex_mc_app_is_game(const ex_mc_rt_t *rt, uint32_t i) {
     if (i >= EX_MC_APP_COUNT) return false;
-    return k_mc_apps[i].is_game &&
+    return rt ? rt->app_game_mode[i] : k_mc_apps[i].is_game;
+}
+
+static bool ex_mc_app_is_direct_bypass(const ex_mc_rt_t *rt, const site_app_t *app, iui_ctx_t *ctx, uint32_t i) {
+    if (i >= EX_MC_APP_COUNT) return false;
+    return ex_mc_app_is_game(rt, i) &&
            app->ex_mc_app_gpu[i] == 0 &&
            iui_sig_get_bool(ctx, app->ex_mc_direct_bypass);
 }
@@ -154,40 +280,107 @@ static bool ex_mc_app_is_cross_gpu(const site_app_t *app, uint32_t i) {
            (!k_mc_apps[i].on_ext_mon && app->ex_mc_app_gpu[i] == 0);
 }
 
-static bool ex_mc_app_visible_in_filter(const site_app_t *app, int32_t filter, uint32_t i) {
-    if (filter == 1) return k_mc_apps[i].is_game;
+static bool ex_mc_app_visible_in_filter(const ex_mc_rt_t *rt, const site_app_t *app, int32_t filter, uint32_t i) {
+    if (filter == 1) return ex_mc_app_is_game(rt, i);
     if (filter == 2) return ex_mc_app_is_cross_gpu(app, i);
     return true;
 }
 
-static void ex_mc_recompute_signals(iui_ctx_t *ctx, site_app_t *app) {
+static float ex_mc_app_live_vram_mib(const ex_mc_rt_t *rt, uint32_t i) {
+    if (i >= EX_MC_APP_COUNT) return 0.0f;
+    float mib = k_mc_apps[i].vram_mib;
+    if (rt && rt->app_post_fx[i]) mib += 48.0f;
+    if (rt && rt->app_game_mode[i] && !k_mc_apps[i].is_game) mib += 128.0f;
+    return mib;
+}
+
+static float ex_mc_app_live_ram_mib(const ex_mc_rt_t *rt, uint32_t i) {
+    if (i >= EX_MC_APP_COUNT) return 0.0f;
+    float base = k_mc_apps[i].vram_mib * (k_mc_apps[i].is_game ? 1.65f : 4.20f);
+    if (rt && rt->app_post_fx[i]) base += 96.0f;
+    if (rt && rt->app_game_mode[i] && !k_mc_apps[i].is_game) base += 180.0f;
+    return base;
+}
+
+static const char *ex_mc_scale_str(int32_t sidx) {
+    if (sidx == 1) return "125%";
+    if (sidx == 2) return "150%";
+    return "100%";
+}
+
+static void ex_mc_sync_mem_saver(iui_ctx_t *ctx, ex_mc_rt_t *rt) {
+    if (!ctx || !rt || !rt->app) return;
+    site_app_t *app = rt->app;
+    float thresh = iui_clampf(iui_sig_get_f32(ctx, rt->mem_saver_sig), 50.0f, 95.0f);
+    int32_t sel_kind = iui_sig_get_i32(ctx, app->ex_mc_sel_kind);
+    int32_t hw_idx   = iui_sig_get_i32(ctx, app->ex_mc_sel_hw_idx);
+    bool is_apu = (sel_kind == 3 && hw_idx == 1);
+    float frac  = is_apu ? iui_sig_get_f32(ctx, app->ex_mc_apu_frac)
+                         : iui_sig_get_f32(ctx, app->ex_mc_rtx_frac);
+    float vram_pct = frac * 100.0f;
+    bool over = (vram_pct >= thresh);
+
+    char b_txt[64];
+    snprintf(b_txt, sizeof(b_txt), "Limit %.0f%% \xC2\xB7 VRAM %.0f%%",
+             (double)thresh, (double)vram_pct);
+    IUI_BATCH(ctx) {
+        iui_sig_set_str(ctx, rt->mem_saver_txt, b_txt);
+        iui_sig_set_str(ctx, rt->mem_warn_lbl, over ? "VRAM Over Limit" : "Headroom OK");
+        iui_sig_set_i32(ctx, rt->mem_warn_tone, over ? (int32_t)IUI_TONE_WARNING : (int32_t)IUI_TONE_SUCCESS);
+    }
+}
+
+static void ex_mc_bump_insp_slot_if_needed(iui_ctx_t *ctx, ex_mc_rt_t *rt, bool force_list) {
+    if (!ctx || !rt || !rt->app) return;
+    int32_t sel_kind = iui_sig_get_i32(ctx, rt->app->ex_mc_sel_kind);
+    int32_t hw_idx   = (sel_kind == 0) ? 0 : iui_sig_get_i32(ctx, rt->app->ex_mc_sel_hw_idx);
+    if (force_list) rt->insp_list_ver++;
+    if (sel_kind != rt->insp_last_kind || hw_idx != rt->insp_last_hw || force_list) {
+        rt->insp_last_kind = sel_kind;
+        rt->insp_last_hw   = hw_idx;
+        int32_t key = (rt->insp_list_ver << 6) | ((sel_kind & 0x7) << 3) | (hw_idx & 0x7);
+        iui_sig_set_i32(ctx, rt->insp_slot_sig, key);
+    }
+}
+
+static void ex_mc_recompute_signals(iui_ctx_t *ctx, ex_mc_rt_t *rt, bool force_insp_list) {
+    if (!ctx || !rt || !rt->app) return;
+    site_app_t *app = rt->app;
+
     bool    db  = iui_sig_get_bool(ctx, app->ex_mc_direct_bypass);
     int32_t flt = iui_sig_get_i32(ctx, app->ex_mc_filter);
     int32_t sel = iui_sig_get_i32(ctx, app->ex_mc_selected);
     if (sel < 0 || (uint32_t)sel >= EX_MC_APP_COUNT) sel = 0;
     int32_t sel_kind = iui_sig_get_i32(ctx, app->ex_mc_sel_kind);
     int32_t hw_idx   = iui_sig_get_i32(ctx, app->ex_mc_sel_hw_idx);
+    int32_t policy   = iui_sig_get_i32(ctx, rt->gpu_policy_sig);
 
-    float rtx_mib = 615.0f;
+    float rtx_mib = (policy == 1) ? 2180.0f : 615.0f;
     float apu_mib = 104.0f;
+    float ram_mib = 6840.0f;
     float ccd1_pct = 12.0f;
     float ccd2_pct = 1.0f;
+    uint32_t rtx_apps = 0u, apu_apps = 0u;
     uint32_t saving_dgpu = 0u;
     uint32_t visible_cnt = 0u;
     bool any_bypass = false;
 
     for (uint32_t i = 0u; i < EX_MC_APP_COUNT; i++) {
-        if (ex_mc_app_visible_in_filter(app, flt, i)) visible_cnt++;
+        float app_vram = ex_mc_app_live_vram_mib(rt, i);
+        ram_mib += ex_mc_app_live_ram_mib(rt, i);
+        if (ex_mc_app_visible_in_filter(rt, app, flt, i)) visible_cnt++;
         if (app->ex_mc_app_gpu[i] == 0) {
-            rtx_mib += k_mc_apps[i].vram_mib;
+            rtx_mib += app_vram;
+            rtx_apps++;
         } else {
-            apu_mib += k_mc_apps[i].vram_mib * 0.55f;
+            apu_mib += app_vram * 0.55f;
+            apu_apps++;
             if (k_mc_apps[i].on_ext_mon) saving_dgpu++;
         }
         if (app->ex_mc_app_ccd[i] == 0) ccd1_pct += k_mc_apps[i].cpu_load_pct;
         else if (app->ex_mc_app_ccd[i] == 1) ccd2_pct += k_mc_apps[i].cpu_load_pct;
         else { ccd1_pct += k_mc_apps[i].cpu_load_pct * 0.4f; ccd2_pct += k_mc_apps[i].cpu_load_pct * 0.6f; }
-        if (ex_mc_app_is_direct_bypass(app, ctx, i)) any_bypass = true;
+        if (ex_mc_app_is_direct_bypass(rt, app, ctx, i)) any_bypass = true;
     }
 
     if (rtx_mib > 7980.0f) rtx_mib = 7980.0f;
@@ -196,14 +389,16 @@ static void ex_mc_recompute_signals(iui_ctx_t *ctx, site_app_t *app) {
     ccd2_pct = iui_clampf(ccd2_pct, 4.0f, 98.0f);
 
     float rtx_gib = rtx_mib / 1024.0f;
+    float ram_gb  = iui_clampf(ram_mib / 1024.0f, 4.0f, 31.2f);
+    float ram_f   = iui_clampf(ram_gb / 32.0f, 0.10f, 0.98f);
     int   rtx_w   = (int)(12.0f + (rtx_mib / 8192.0f) * 86.0f + (db ? 0.0f : 4.0f));
-    int   rtx_u   = (int)iui_clampf((rtx_mib / 8192.0f) * 180.0f, 8.0f, 99.0f);
+    int   rtx_u   = (int)iui_clampf((rtx_mib / 8192.0f) * 165.0f, 8.0f, 99.0f);
     int   apu_w   = (int)(3.0f + (apu_mib / 512.0f) * 4.0f);
     int   apu_u   = (int)iui_clampf((apu_mib / 512.0f) * 26.0f, 4.0f, 88.0f);
 
     char b_db[40], b_open[24], b_sav_t[48], b_sav_d[96];
-    char b_rtx_v[40], b_rtx_s[40], b_apu_v[40], b_apu_s[40];
-    char b_c1[16], b_c2[16], b_sm[48];
+    char b_rtx_v[40], b_rtx_s[48], b_apu_v[40], b_apu_s[48];
+    char b_c1[16], b_c2[16], b_sm[64], b_ram_p[16], b_ram_s[40];
 
     snprintf(b_db, sizeof(b_db), "Direct Bypass: %s", db ? "On" : "Off");
     snprintf(b_open, sizeof(b_open), "%u open", visible_cnt);
@@ -214,82 +409,68 @@ static void ex_mc_recompute_signals(iui_ctx_t *ctx, site_app_t *app) {
                  ? "Running on integrated graphics to keep gaming memory free and fans quiet."
                  : "All external-monitor apps are on the gaming GPU. Move desktop apps to save VRAM.");
     snprintf(b_rtx_v, sizeof(b_rtx_v), "%.1f / 8.0 GiB", (double)rtx_gib);
-    snprintf(b_rtx_s, sizeof(b_rtx_s), "%d W \xC2\xB7 %d%%", rtx_w, rtx_u);
+    snprintf(b_rtx_s, sizeof(b_rtx_s), "%u %s \xC2\xB7 %d W \xC2\xB7 %d%%",
+             rtx_apps, rtx_apps == 1u ? "app" : "apps", rtx_w, rtx_u);
     snprintf(b_apu_v, sizeof(b_apu_v), "%.0f / 512 MiB", (double)apu_mib);
-    snprintf(b_apu_s, sizeof(b_apu_s), "%d W \xC2\xB7 %d%%", apu_w, apu_u);
+    snprintf(b_apu_s, sizeof(b_apu_s), "%u %s \xC2\xB7 %d W \xC2\xB7 %d%%",
+             apu_apps, apu_apps == 1u ? "app" : "apps", apu_w, apu_u);
     snprintf(b_c1, sizeof(b_c1), "%.0f%%", (double)ccd1_pct);
     snprintf(b_c2, sizeof(b_c2), "%.0f%%", (double)ccd2_pct);
+    snprintf(b_ram_p, sizeof(b_ram_p), "%.0f%%", (double)(ram_f * 100.0f));
+    snprintf(b_ram_s, sizeof(b_ram_s), "%.1f / 32.0 GB DDR5", (double)ram_gb);
     snprintf(b_sm, sizeof(b_sm), "DISP-EXT-1 \xC2\xB7 144 FPS \xC2\xB7 %s",
              any_bypass ? "6.9ms" : "7.4ms");
+
     char b_kicker[40], b_iname[64], b_im[96], b_ibody[256];
     if (sel_kind == 1) {
-        /* CPU Core Group */
         int ci = (hw_idx == 1) ? 1 : 0;
         snprintf(b_kicker, sizeof(b_kicker), "PROCESSOR CORE GROUP");
-        snprintf(b_iname, sizeof(b_iname), "Core Group %d", ci + 1);
+        snprintf(b_iname, sizeof(b_iname), "Core Group %d (CCD %d)", ci + 1, ci);
         snprintf(b_im, sizeof(b_im), "%s \xC2\xB7 %.0f%% load \xC2\xB7 32 MiB L3",
                  ci == 0 ? "Cores 0-7 / 16-23" : "Cores 8-15 / 24-31",
                  (double)(ci == 0 ? ccd1_pct : ccd2_pct));
-        char pinned[160] = "";
-        size_t poff = 0u;
-        for (uint32_t i = 0u; i < EX_MC_APP_COUNT; i++) {
-            if (app->ex_mc_app_ccd[i] == ci && poff + 4u < sizeof(pinned)) {
-                int w = snprintf(pinned + poff, sizeof(pinned) - poff, "%s%s",
-                                 poff > 0u ? ", " : "", k_mc_apps[i].name);
-                if (w > 0) poff += (size_t)w < sizeof(pinned) - poff ? (size_t)w : sizeof(pinned) - poff - 1u;
-            }
-        }
-        snprintf(b_ibody, sizeof(b_ibody), "Shared L3 cache domain. Pinned apps: %s.",
-                 pinned[0] ? pinned : "None (Auto scheduler)");
-    } else if (sel_kind == 2) {
-        /* System RAM */
-        snprintf(b_kicker, sizeof(b_kicker), "SYSTEM MEMORY");
-        snprintf(b_iname, sizeof(b_iname), "System RAM");
-        snprintf(b_im, sizeof(b_im), "6.1 / 14.7 GiB (42%%) \xC2\xB7 Swap 0 MiB");
         snprintf(b_ibody, sizeof(b_ibody),
-                 "Unified main memory shared with Radeon 610M integrated graphics. Top consumers: Counter-Strike: Source (1.8 GiB), Zen Browser (188 MiB), Steam (142 MiB).");
+                 "Shared 32 MiB L3 cache domain. Drag any app onto CCD %d or migrate pinned workloads below.",
+                 ci);
+    } else if (sel_kind == 2) {
+        snprintf(b_kicker, sizeof(b_kicker), "SYSTEM MEMORY");
+        snprintf(b_iname, sizeof(b_iname), "32 GB DDR5");
+        snprintf(b_im, sizeof(b_im), "%.1f / 32.0 GB (%.0f%%) \xC2\xB7 Swap 0 MiB",
+                 (double)ram_gb, (double)(ram_f * 100.0f));
+        snprintf(b_ibody, sizeof(b_ibody),
+                 "Unified main memory shared with Radeon 610M integrated graphics. Click any app below to inspect routing.");
     } else if (sel_kind == 3) {
-        /* Graphics Card */
         int gi = (hw_idx == 1) ? 1 : 0;
         snprintf(b_kicker, sizeof(b_kicker), "GRAPHICS CARD");
         snprintf(b_iname, sizeof(b_iname), "%s", gi == 0 ? "NVIDIA RTX 5060" : "AMD Radeon 610M");
         snprintf(b_im, sizeof(b_im), "VRAM %s \xC2\xB7 %s",
                  gi == 0 ? b_rtx_v : b_apu_v, gi == 0 ? b_rtx_s : b_apu_s);
-        char assigned[160] = "";
-        size_t aoff = 0u;
-        for (uint32_t i = 0u; i < EX_MC_APP_COUNT; i++) {
-            if (app->ex_mc_app_gpu[i] == gi && aoff + 4u < sizeof(assigned)) {
-                int w = snprintf(assigned + aoff, sizeof(assigned) - aoff, "%s%s",
-                                 aoff > 0u ? ", " : "", k_mc_apps[i].name);
-                if (w > 0) aoff += (size_t)w < sizeof(assigned) - aoff ? (size_t)w : sizeof(assigned) - aoff - 1u;
-            }
-        }
-        snprintf(b_ibody, sizeof(b_ibody), "%s Assigned apps: %s.",
-                 gi == 0 ? "Discrete gaming GPU wired to DISP-EXT-1."
-                         : "Integrated APU wired to DISP-INT-1; offloads desktop apps to save dGPU VRAM.",
-                 assigned[0] ? assigned : "None");
+        snprintf(b_ibody, sizeof(b_ibody), "%s",
+                 gi == 0 ? "Discrete gaming GPU wired to DISP-EXT-1. Drop apps on this card or tune policy below."
+                         : "Integrated APU wired to DISP-INT-1; offloads desktop apps to keep RTX 5060 VRAM free.");
     } else if (sel_kind == 4) {
-        /* Monitor */
         int mi = (hw_idx == 1) ? 1 : 0;
         snprintf(b_kicker, sizeof(b_kicker), "DISPLAY OUTPUT");
         snprintf(b_iname, sizeof(b_iname), "%s", mi == 0 ? "DISP-EXT-1" : "DISP-INT-1");
-        snprintf(b_im, sizeof(b_im), "%s",
-                 mi == 0 ? "2560x1440 \xC2\xB7 144 Hz \xC2\xB7 VRR Enabled"
-                         : "2560x1600 \xC2\xB7 165 Hz \xC2\xB7 1.25x HiDPI");
+        snprintf(b_im, sizeof(b_im), "%s \xC2\xB7 %s \xC2\xB7 %s",
+                 mi == 0 ? "2560x1440 \xC2\xB7 144 Hz" : "2560x1600 \xC2\xB7 165 Hz",
+                 ex_mc_scale_str(rt->mon_scale[mi]),
+                 rt->mon_vrr[mi] ? "VRR On" : "VRR Off");
         snprintf(b_ibody, sizeof(b_ibody), "%s",
                  mi == 0
                      ? (any_bypass ? "Wired to RTX 5060. Zero-copy Direct Bypass scanout is active for lowest frame latency."
                                    : "Wired to RTX 5060. Running through linear composited output.")
                      : "Wired to Radeon 610M integrated graphics. Runs desktop apps at 0 MiB discrete GPU VRAM.");
     } else {
-        /* Open App */
         snprintf(b_kicker, sizeof(b_kicker), "APP ROUTING");
         snprintf(b_iname, sizeof(b_iname), "%s", k_mc_apps[sel].name);
         snprintf(b_im, sizeof(b_im), "%s \xC2\xB7 %s",
                  k_mc_apps[sel].mem_str,
                  k_mc_apps[sel].on_ext_mon ? "DISP-EXT-1" : "DISP-INT-1");
-        snprintf(b_ibody, sizeof(b_ibody), "Choose GPU and CPU core group affinity below.");
+        snprintf(b_ibody, sizeof(b_ibody), "Drag cards onto any GPU or CCD, or adjust affinity and switches below.");
     }
+
+    int32_t mon_i = (sel_kind == 4 && hw_idx == 1) ? 1 : 0;
 
     app->ex_mc_syncing = true;
     IUI_BATCH(ctx) {
@@ -300,7 +481,7 @@ static void ex_mc_recompute_signals(iui_ctx_t *ctx, site_app_t *app) {
         iui_sig_set_str(ctx, app->ex_mc_bypass_desc,
                         any_bypass
                             ? "Your fullscreen game is talking straight to the monitor for lowest lag."
-                            : "Enable Direct Bypass and assign the game to Gaming GPU for zero-copy scanout.");
+                            : "Enable Direct Bypass and assign a Game Mode app to RTX 5060 for zero-copy scanout.");
         iui_sig_set_str(ctx, app->ex_mc_saving_title, b_sav_t);
         iui_sig_set_str(ctx, app->ex_mc_saving_desc, b_sav_d);
         iui_sig_set_str(ctx, app->ex_mc_insp_kicker, b_kicker);
@@ -313,6 +494,9 @@ static void ex_mc_recompute_signals(iui_ctx_t *ctx, site_app_t *app) {
         iui_sig_set_str(ctx, app->ex_mc_apu_stats, b_apu_s);
         iui_sig_set_str(ctx, app->ex_mc_ccd1_pct, b_c1);
         iui_sig_set_str(ctx, app->ex_mc_ccd2_pct, b_c2);
+        iui_sig_set_str(ctx, rt->ram_pct_txt, b_ram_p);
+        iui_sig_set_str(ctx, rt->ram_sub_txt, b_ram_s);
+        iui_sig_set_f32(ctx, rt->ram_frac, ram_f);
         iui_sig_set_str(ctx, app->ex_mc_smooth_stats, b_sm);
         iui_sig_set_f32(ctx, app->ex_mc_rtx_frac, iui_clampf(rtx_mib / 8192.0f, 0.04f, 1.0f));
         iui_sig_set_f32(ctx, app->ex_mc_apu_frac, iui_clampf(apu_mib / 512.0f, 0.08f, 1.0f));
@@ -320,85 +504,190 @@ static void ex_mc_recompute_signals(iui_ctx_t *ctx, site_app_t *app) {
         iui_sig_set_f32(ctx, app->ex_mc_ccd2_frac, ccd2_pct / 100.0f);
         iui_sig_set_i32(ctx, app->ex_mc_gpu_sel, app->ex_mc_app_gpu[sel]);
         iui_sig_set_i32(ctx, app->ex_mc_ccd_sel, app->ex_mc_app_ccd[sel]);
+        iui_sig_set_bool(ctx, rt->app_game_mode_sig, rt->app_game_mode[sel]);
+        iui_sig_set_bool(ctx, rt->app_post_fx_sig, rt->app_post_fx[sel]);
+        iui_sig_set_bool(ctx, rt->app_remember_sig, rt->app_remember_rule[sel]);
+        iui_sig_set_i32(ctx, rt->mon_scale_sig, rt->mon_scale[mon_i]);
+        iui_sig_set_bool(ctx, rt->mon_vrr_sig, rt->mon_vrr[mon_i]);
         iui_sig_set_i32(ctx, app->ex_mc_rev, iui_sig_get_i32(ctx, app->ex_mc_rev) + 1);
     }
     app->ex_mc_syncing = false;
+    ex_mc_sync_mem_saver(ctx, rt);
+    ex_mc_bump_insp_slot_if_needed(ctx, rt, force_insp_list);
+}
+
+static void ex_mc_push_toast(iui_ctx_t *ctx, site_app_t *app, const char *msg, iui_tone_t tone) {
+    if (!ctx || !app || !msg) return;
+    iui_toast_mgr_t *tm = iui_win_toasts(ctx, app->win);
+    if (tm) iui_toast_push(tm, msg, tone, 2200u);
 }
 
 static void ex_mc_on_toggle_bypass(iui_ev_t *ev, void *ud) {
-    site_app_t *app = (site_app_t *)ud;
-    bool cur = iui_sig_get_bool(ev->ctx, app->ex_mc_direct_bypass);
-    iui_sig_set_bool(ev->ctx, app->ex_mc_direct_bypass, !cur);
-    ex_mc_recompute_signals(ev->ctx, app);
+    ex_mc_rt_t *rt = (ex_mc_rt_t *)ud;
+    if (!rt || !rt->app) return;
+    bool cur = iui_sig_get_bool(ev->ctx, rt->app->ex_mc_direct_bypass);
+    iui_sig_set_bool(ev->ctx, rt->app->ex_mc_direct_bypass, !cur);
+    ex_mc_recompute_signals(ev->ctx, rt, false);
+}
+
+static void ex_mc_on_bypass_switch(iui_ctx_t *ctx, bool checked, void *ud) {
+    ex_mc_rt_t *rt = (ex_mc_rt_t *)ud;
+    if (!rt || !rt->app || rt->app->ex_mc_syncing) return;
+    iui_sig_set_bool(ctx, rt->app->ex_mc_direct_bypass, checked);
+    ex_mc_recompute_signals(ctx, rt, false);
 }
 
 static void ex_mc_on_reset_topology(iui_ev_t *ev, void *ud) {
-    site_app_t *app = (site_app_t *)ud;
+    ex_mc_rt_t *rt = (ex_mc_rt_t *)ud;
+    if (!rt || !rt->app) return;
+    site_app_t *app = rt->app;
     app->ex_mc_app_gpu[0] = 0; app->ex_mc_app_ccd[0] = 0;
     app->ex_mc_app_gpu[1] = 1; app->ex_mc_app_ccd[1] = 1;
     app->ex_mc_app_gpu[2] = 1; app->ex_mc_app_ccd[2] = 1;
     app->ex_mc_app_gpu[3] = 1; app->ex_mc_app_ccd[3] = 1;
     app->ex_mc_app_gpu[4] = 1; app->ex_mc_app_ccd[4] = 2;
+    for (uint32_t i = 0u; i < EX_MC_APP_COUNT; i++) {
+        rt->app_game_mode[i]     = k_mc_apps[i].is_game;
+        rt->app_post_fx[i]       = (i == 0u || i == 1u);
+        rt->app_remember_rule[i] = (i == 0u || i == 1u);
+    }
+    rt->mon_scale[0] = 0; rt->mon_vrr[0] = true;
+    rt->mon_scale[1] = 1; rt->mon_vrr[1] = false;
     IUI_BATCH(ev->ctx) {
         iui_sig_set_bool(ev->ctx, app->ex_mc_direct_bypass, true);
         iui_sig_set_i32(ev->ctx, app->ex_mc_filter, 0);
         iui_sig_set_i32(ev->ctx, app->ex_mc_selected, 0);
         iui_sig_set_i32(ev->ctx, app->ex_mc_sel_kind, 0);
         iui_sig_set_i32(ev->ctx, app->ex_mc_sel_hw_idx, 0);
+        iui_sig_set_i32(ev->ctx, rt->gpu_policy_sig, 0);
+        iui_sig_set_f32(ev->ctx, rt->mem_saver_sig, 75.0f);
     }
-    ex_mc_recompute_signals(ev->ctx, app);
+    ex_mc_recompute_signals(ev->ctx, rt, true);
+    ex_mc_push_toast(ev->ctx, app, "Topology routing reset to defaults", IUI_TONE_ACCENT);
 }
 
 static void ex_mc_on_filter_change(iui_ctx_t *ctx, int32_t idx, void *ud) {
     (void)idx;
-    ex_mc_recompute_signals(ctx, (site_app_t *)ud);
+    ex_mc_recompute_signals(ctx, (ex_mc_rt_t *)ud, false);
 }
 
 static void ex_mc_on_gpu_change(iui_ctx_t *ctx, int32_t idx, void *ud) {
-    site_app_t *app = (site_app_t *)ud;
-    if (!app || app->ex_mc_syncing) return;
-    int32_t sel = iui_sig_get_i32(ctx, app->ex_mc_selected);
+    ex_mc_rt_t *rt = (ex_mc_rt_t *)ud;
+    if (!rt || !rt->app || rt->app->ex_mc_syncing) return;
+    int32_t sel = iui_sig_get_i32(ctx, rt->app->ex_mc_selected);
     if (sel < 0 || (uint32_t)sel >= EX_MC_APP_COUNT) return;
-    app->ex_mc_app_gpu[sel] = (idx == 0) ? 0 : 1;
-    ex_mc_recompute_signals(ctx, app);
+    rt->app->ex_mc_app_gpu[sel] = (idx == 0) ? 0 : 1;
+    ex_mc_recompute_signals(ctx, rt, false);
 }
 
 static void ex_mc_on_ccd_change(iui_ctx_t *ctx, int32_t idx, void *ud) {
-    site_app_t *app = (site_app_t *)ud;
-    if (!app || app->ex_mc_syncing) return;
-    int32_t sel = iui_sig_get_i32(ctx, app->ex_mc_selected);
+    ex_mc_rt_t *rt = (ex_mc_rt_t *)ud;
+    if (!rt || !rt->app || rt->app->ex_mc_syncing) return;
+    int32_t sel = iui_sig_get_i32(ctx, rt->app->ex_mc_selected);
     if (sel < 0 || (uint32_t)sel >= EX_MC_APP_COUNT) return;
     if (idx < 0 || idx > 2) idx = 2;
-    app->ex_mc_app_ccd[sel] = idx;
-    ex_mc_recompute_signals(ctx, app);
+    rt->app->ex_mc_app_ccd[sel] = idx;
+    ex_mc_recompute_signals(ctx, rt, false);
 }
 
-typedef struct {
-    site_app_t *app;
-    iui_node_t  root_box;
-    iui_sig_t   mode_sig;        /* i32: 0=Wide (>=80rem & h>=29rem), 1=Medium (>=58rem & h>=29rem), 2=Tablet (>=34rem or short), 3=Mobile (<34rem) */
-    iui_sig_t   drawer_open_sig; /* bool: Undocked Hardware Inspector floating drawer open */
-    iui_node_t  pill_bypass, pill_bypass_txt;
-    iui_node_t  pill_inspector, pill_inspector_txt;
-    iui_node_t  pill_reset, pill_reset_txt;
-} ex_mc_rt_t;
+static void ex_mc_on_app_game_mode(iui_ctx_t *ctx, bool checked, void *ud) {
+    ex_mc_rt_t *rt = (ex_mc_rt_t *)ud;
+    if (!rt || !rt->app || rt->app->ex_mc_syncing) return;
+    int32_t sel = iui_sig_get_i32(ctx, rt->app->ex_mc_selected);
+    if (sel < 0 || (uint32_t)sel >= EX_MC_APP_COUNT) return;
+    rt->app_game_mode[sel] = checked;
+    ex_mc_recompute_signals(ctx, rt, false);
+}
 
-typedef struct {
-    ex_mc_rt_t *rt;
-    site_app_t *app;
-    int32_t     kind; /* 0=App, 1=CPU, 2=RAM, 3=GPU, 4=Monitor */
-    int32_t     idx;
-} ex_mc_select_ud_t;
+static void ex_mc_on_app_post_fx(iui_ctx_t *ctx, bool checked, void *ud) {
+    ex_mc_rt_t *rt = (ex_mc_rt_t *)ud;
+    if (!rt || !rt->app || rt->app->ex_mc_syncing) return;
+    int32_t sel = iui_sig_get_i32(ctx, rt->app->ex_mc_selected);
+    if (sel < 0 || (uint32_t)sel >= EX_MC_APP_COUNT) return;
+    rt->app_post_fx[sel] = checked;
+    ex_mc_recompute_signals(ctx, rt, false);
+}
+
+static void ex_mc_on_app_remember(iui_ctx_t *ctx, bool checked, void *ud) {
+    ex_mc_rt_t *rt = (ex_mc_rt_t *)ud;
+    if (!rt || !rt->app || rt->app->ex_mc_syncing) return;
+    int32_t sel = iui_sig_get_i32(ctx, rt->app->ex_mc_selected);
+    if (sel < 0 || (uint32_t)sel >= EX_MC_APP_COUNT) return;
+    rt->app_remember_rule[sel] = checked;
+    ex_mc_recompute_signals(ctx, rt, false);
+}
+
+static void ex_mc_on_gpu_policy(iui_ctx_t *ctx, int32_t idx, void *ud) {
+    ex_mc_rt_t *rt = (ex_mc_rt_t *)ud;
+    if (!rt || !rt->app || rt->app->ex_mc_syncing) return;
+    site_app_t *app = rt->app;
+    for (uint32_t i = 0u; i < EX_MC_APP_COUNT; i++) {
+        if (idx == 0) {
+            /* Balanced: Game Mode apps on RTX 5060, desktop apps on Radeon 610M */
+            app->ex_mc_app_gpu[i] = ex_mc_app_is_game(rt, i) ? 0 : 1;
+        } else if (idx == 1) {
+            /* dGPU Only: all eligible apps onto RTX 5060 */
+            app->ex_mc_app_gpu[i] = 0;
+        } else {
+            /* APU Eco: offload all apps onto Radeon 610M to keep dGPU idle */
+            app->ex_mc_app_gpu[i] = 1;
+        }
+    }
+    ex_mc_recompute_signals(ctx, rt, false);
+    const char *pname = (idx == 1) ? "dGPU Only (RTX 5060)"
+                                   : (idx == 2 ? "APU Eco (Radeon 610M)" : "Balanced");
+    char msg[96];
+    snprintf(msg, sizeof(msg), "Desktop policy -> %s", pname);
+    ex_mc_push_toast(ctx, app, msg, idx == 1 ? IUI_TONE_WARNING : IUI_TONE_SUCCESS);
+}
+
+static void ex_mc_on_mon_scale(iui_ctx_t *ctx, int32_t idx, void *ud) {
+    ex_mc_rt_t *rt = (ex_mc_rt_t *)ud;
+    if (!rt || !rt->app || rt->app->ex_mc_syncing) return;
+    int32_t mi = (iui_sig_get_i32(ctx, rt->app->ex_mc_sel_hw_idx) == 1) ? 1 : 0;
+    if (idx < 0 || idx > 2) idx = 0;
+    rt->mon_scale[mi] = idx;
+    ex_mc_recompute_signals(ctx, rt, false);
+}
+
+static void ex_mc_on_mon_vrr(iui_ctx_t *ctx, bool checked, void *ud) {
+    ex_mc_rt_t *rt = (ex_mc_rt_t *)ud;
+    if (!rt || !rt->app || rt->app->ex_mc_syncing) return;
+    int32_t mi = (iui_sig_get_i32(ctx, rt->app->ex_mc_sel_hw_idx) == 1) ? 1 : 0;
+    rt->mon_vrr[mi] = checked;
+    ex_mc_recompute_signals(ctx, rt, false);
+}
+
+static void ex_mc_on_migrate_ccd(iui_ev_t *ev, void *ud) {
+    ex_mc_migrate_ud_t *mu = (ex_mc_migrate_ud_t *)ud;
+    if (!mu || !mu->rt || !mu->rt->app || mu->app_idx >= EX_MC_APP_COUNT) return;
+    mu->rt->app->ex_mc_app_ccd[mu->app_idx] = mu->dst_ccd;
+    ex_mc_recompute_signals(ev->ctx, mu->rt, true);
+    char msg[96];
+    snprintf(msg, sizeof(msg), "Migrated %s -> CCD %d", k_mc_apps[mu->app_idx].name, mu->dst_ccd);
+    ex_mc_push_toast(ev->ctx, mu->rt->app, msg, IUI_TONE_ACCENT);
+}
+
+static void ex_mc_mem_saver_effect(iui_ctx_t *ctx, void *ud) {
+    ex_mc_rt_t *rt = (ex_mc_rt_t *)ud;
+    if (!rt || !rt->app) return;
+    (void)iui_sig_get_f32(ctx, rt->mem_saver_sig);
+    (void)iui_sig_get_f32(ctx, rt->app->ex_mc_rtx_frac);
+    (void)iui_sig_get_f32(ctx, rt->app->ex_mc_apu_frac);
+    (void)iui_sig_get_i32(ctx, rt->app->ex_mc_sel_kind);
+    (void)iui_sig_get_i32(ctx, rt->app->ex_mc_sel_hw_idx);
+    ex_mc_sync_mem_saver(ctx, rt);
+}
 
 static void ex_mc_apply_selection(iui_ctx_t *ctx, ex_mc_select_ud_t *su) {
-    if (!su || !su->app) return;
+    if (!su || !su->app || !su->rt) return;
     IUI_BATCH(ctx) {
         iui_sig_set_i32(ctx, su->app->ex_mc_sel_kind, su->kind);
         if (su->kind == 0) iui_sig_set_i32(ctx, su->app->ex_mc_selected, su->idx);
         else               iui_sig_set_i32(ctx, su->app->ex_mc_sel_hw_idx, su->idx);
     }
-    ex_mc_recompute_signals(ctx, su->app);
-    if (su->rt && iui_sig_get_i32(ctx, su->rt->mode_sig) != 0) {
+    ex_mc_recompute_signals(ctx, su->rt, false);
+    if (iui_sig_get_i32(ctx, su->rt->mode_sig) != 0) {
         iui_sig_set_bool(ctx, su->rt->drawer_open_sig, true);
     }
 }
@@ -413,35 +702,6 @@ static void ex_mc_on_node_key(iui_ev_t *ev, void *ud) {
         ev->prevent_default = true;
     }
 }
-
-typedef struct {
-    ex_mc_rt_t *rt;
-    site_app_t *app;
-    bool        has_ribbons;
-    iui_node_t  card_ccd1, card_ccd2, card_ram;
-    iui_node_t  card_rtx, card_apu;
-    iui_node_t  card_ext, card_int;
-    iui_node_t  insp_app_controls;
-    iui_node_t  insp_hw_detail;
-    iui_node_t  app_cards[EX_MC_APP_COUNT];
-    iui_node_t  app_tag_status[EX_MC_APP_COUNT];
-    iui_node_t  app_tag_status_txt[EX_MC_APP_COUNT];
-    iui_node_t  app_tag_gpu[EX_MC_APP_COUNT];
-    iui_node_t  app_tag_gpu_txt[EX_MC_APP_COUNT];
-    iui_node_t  app_tag_ccd[EX_MC_APP_COUNT];
-    iui_node_t  app_tag_ccd_txt[EX_MC_APP_COUNT];
-    iui_node_t  bar_ccd1, bar_ccd2, bar_ram, bar_rtx, bar_apu;
-    iui_node_t  mon_bypass_pill, mon_bypass_txt;
-    iui_node_t  ov_bypass_box, ov_bypass_title;
-    iui_node_t  ov_saving_box, ov_saving_title;
-    iui_node_t  chan_cpu, chan_gpu, chan_mon;
-    iui_node_t  rib_cpu_purple;
-    iui_node_t  rib_gpu_crimson, rib_gpu_green, rib_gpu_cyan, rib_gpu_amber;
-    iui_node_t  rib_mon_dgpu, rib_mon_apu, rib_mon_cross;
-    iui_node_t  smooth_wave;
-    iui_node_t  leg_dot_bypass, leg_dot_dgpu, leg_dot_apu, leg_dot_cross;
-    iui_node_t  sum_bypass_dot;
-} ex_mc_ws_t;
 
 static void ex_mc_on_toggle_inspector(iui_ev_t *ev, void *ud) {
     ex_mc_rt_t *rt = (ex_mc_rt_t *)ud;
@@ -527,9 +787,21 @@ static float ex_mc_card_center_y(const iui_ctx_t *ctx, iui_node_t card, iui_rect
     return chan.h * fallback_frac;
 }
 
+/* Determine whether an app's ribbons are spotlighted given the hovered or dragged node */
+static bool ex_mc_app_is_spotlighted(const site_app_t *app, int32_t fkind, int32_t fidx, uint32_t app_i) {
+    if (fkind < 0) return true;
+    if (fkind == 0) return (int32_t)app_i == fidx;
+    if (fkind == 1) return app->ex_mc_app_ccd[app_i] == fidx;
+    if (fkind == 2) return app->ex_mc_app_gpu[app_i] == 1;
+    if (fkind == 3) return app->ex_mc_app_gpu[app_i] == fidx;
+    if (fkind == 4) return k_mc_apps[app_i].on_ext_mon == (fidx == 0);
+    return false;
+}
+
 static void ex_mc_sync_ribbons(iui_ctx_t *ctx, ex_mc_ws_t *ws) {
-    if (!ctx || !ws || !ws->app || !ws->has_ribbons) return;
+    if (!ctx || !ws || !ws->app || !ws->rt || !ws->has_ribbons) return;
     site_app_t *app = ws->app;
+    ex_mc_rt_t *rt  = ws->rt;
     const iui_theme_t  *th  = iui_ctx_theme(ctx);
     const iui_tokens_t *tok = iui_ctx_tokens(ctx);
     if (!th || !tok) return;
@@ -541,117 +813,166 @@ static void ex_mc_sync_ribbons(iui_ctx_t *ctx, ex_mc_ws_t *ws) {
     iui_rgba_t c_amber   = th->amber;
     iui_rgba_t c_purple  = th->purple;
 
+    int32_t fkind = -1, fidx = -1;
+    if (ws->drag_app_idx >= 0) {
+        fkind = 0;
+        fidx  = ws->drag_app_idx;
+    } else if (ws->hover_kind >= 0) {
+        fkind = ws->hover_kind;
+        fidx  = ws->hover_idx;
+    }
+    bool spotlight = (fkind >= 0);
+
     bool any_bypass    = false;
     bool any_cross_ext = false;
     bool any_cross_int = false;
     uint32_t vis_slots[EX_MC_APP_COUNT];
     uint32_t vis_count = 0u;
     for (uint32_t i = 0u; i < EX_MC_APP_COUNT; i++) {
-        bool vis     = ex_mc_app_visible_in_filter(app, flt, i);
+        bool vis     = ex_mc_app_visible_in_filter(rt, app, flt, i);
         bool on_dgpu = (app->ex_mc_app_gpu[i] == 0);
-        if (ex_mc_app_is_direct_bypass(app, ctx, i)) any_bypass = true;
-        if (k_mc_apps[i].on_ext_mon && !on_dgpu)     any_cross_ext = true;
-        if (!k_mc_apps[i].on_ext_mon && on_dgpu)     any_cross_int = true;
+        if (ex_mc_app_is_direct_bypass(rt, app, ctx, i)) any_bypass = true;
+        if (k_mc_apps[i].on_ext_mon && !on_dgpu)         any_cross_ext = true;
+        if (!k_mc_apps[i].on_ext_mon && on_dgpu)         any_cross_int = true;
         if (vis) vis_slots[vis_count++] = i;
     }
 
-    float port_r = 2.0f;
-    float alpha  = th->is_dark ? 0.80f : 0.86f;
-    float dot_a  = th->is_dark ? 0.96f : 0.95f;
+    float port_r_hi  = spotlight ? 2.65f : 2.00f;
+    float port_r_dim = 1.60f;
+    float dim_a      = 0.22f;
+    float hi_a       = spotlight ? 1.00f : (th->is_dark ? 0.80f : 0.86f);
+    float hi_dot_a   = spotlight ? 1.00f : (th->is_dark ? 0.96f : 0.95f);
+    float sw_boost   = spotlight ? 0.85f : 0.0f;
 
-    /* Channel 1: Processor & Memory -> Open Apps (exact post-layout card centers!) */
-    if (iui_node_is_alive(ctx, ws->chan_cpu) && iui_node_is_alive(ctx, ws->rib_cpu_purple)) {
+    /* Channel 1: Processor & Memory -> Open Apps */
+    if (iui_node_is_alive(ctx, ws->chan_cpu) && iui_node_is_alive(ctx, ws->rib_cpu_hi)) {
         iui_rect_t ch = iui_node_rect(ctx, ws->chan_cpu);
         if (ch.w > 4.0f && ch.h > 4.0f) {
             float x0 = 3.5f;
             float x1 = ch.w - 3.5f;
             float y_ccd1 = ex_mc_card_center_y(ctx, ws->card_ccd1, ch, 0.34f);
             float y_ccd2 = ex_mc_card_center_y(ctx, ws->card_ccd2, ch, 0.56f);
-            bool used_ccd1 = false, used_ccd2 = false;
-            iui_path_t p;
-            iui_path_init(&p, iui_alloc_default());
+            bool used_ccd1_hi = false, used_ccd2_hi = false;
+            bool used_ccd1_dm = false, used_ccd2_dm = false;
+            iui_path_t p_dm, p_hi;
+            iui_path_init(&p_dm, iui_alloc_default());
+            iui_path_init(&p_hi, iui_alloc_default());
             for (uint32_t s = 0u; s < vis_count; s++) {
                 uint32_t idx = vis_slots[s];
                 int32_t ccd = app->ex_mc_app_ccd[idx];
                 if (ccd == 0 || ccd == 1) {
                     float y0 = (ccd == 0) ? y_ccd1 : y_ccd2;
                     float y1 = ex_mc_card_center_y(ctx, ws->app_cards[idx], ch, 0.50f);
-                    ex_path_bezier_ribbon(&p, x0, y0, x1, y1);
-                    ex_path_port_dot(&p, x1, y1, port_r);
-                    if (ccd == 0) used_ccd1 = true;
-                    else          used_ccd2 = true;
+                    bool hi = ex_mc_app_is_spotlighted(app, fkind, fidx, idx);
+                    iui_path_t *dst = hi ? &p_hi : &p_dm;
+                    ex_path_bezier_ribbon(dst, x0, y0, x1, y1);
+                    ex_path_port_dot(dst, x1, y1, hi ? port_r_hi : port_r_dim);
+                    if (ccd == 0) { if (hi) used_ccd1_hi = true; else used_ccd1_dm = true; }
+                    else          { if (hi) used_ccd2_hi = true; else used_ccd2_dm = true; }
                 }
             }
-            if (used_ccd1) ex_path_port_dot(&p, x0, y_ccd1, port_r);
-            if (used_ccd2) ex_path_port_dot(&p, x0, y_ccd2, port_r);
-            iui_node_set_vector(ctx, ws->rib_cpu_purple, p.cmds, p.count,
-                                iui_rgba_a(c_purple, dot_a),
-                                iui_rgba_a(c_purple, th->is_dark ? 0.72f : 0.80f), 1.80f);
-            iui_node_set_vector_viewbox(ctx, ws->rib_cpu_purple, ch.w, ch.h);
-            iui_path_free(&p);
+            if (used_ccd1_dm) ex_path_port_dot(&p_dm, x0, y_ccd1, port_r_dim);
+            if (used_ccd2_dm) ex_path_port_dot(&p_dm, x0, y_ccd2, port_r_dim);
+            if (used_ccd1_hi) ex_path_port_dot(&p_hi, x0, y_ccd1, port_r_hi);
+            if (used_ccd2_hi) ex_path_port_dot(&p_hi, x0, y_ccd2, port_r_hi);
+
+            iui_node_set_vector(ctx, ws->rib_cpu_dim, p_dm.cmds, p_dm.count,
+                                iui_rgba_a(c_purple, dim_a), iui_rgba_a(c_purple, dim_a), 1.50f);
+            iui_node_set_vector_viewbox(ctx, ws->rib_cpu_dim, ch.w, ch.h);
+            iui_node_set_vector(ctx, ws->rib_cpu_hi, p_hi.cmds, p_hi.count,
+                                iui_rgba_a(c_purple, hi_dot_a),
+                                iui_rgba_a(c_purple, spotlight ? 1.0f : (th->is_dark ? 0.72f : 0.80f)),
+                                1.85f + sw_boost);
+            iui_node_set_vector_viewbox(ctx, ws->rib_cpu_hi, ch.w, ch.h);
+            iui_path_free(&p_dm);
+            iui_path_free(&p_hi);
         }
     }
 
-    /* Channel 2: Open Apps -> Graphics (exact post-layout card centers!) */
-    if (iui_node_is_alive(ctx, ws->chan_gpu) && iui_node_is_alive(ctx, ws->rib_gpu_crimson)) {
+    /* Channel 2: Open Apps -> Graphics */
+    if (iui_node_is_alive(ctx, ws->chan_gpu) && iui_node_is_alive(ctx, ws->rib_gpu_cr_hi)) {
         iui_rect_t ch = iui_node_rect(ctx, ws->chan_gpu);
         if (ch.w > 4.0f && ch.h > 4.0f) {
             float x0 = 3.5f;
             float x1 = ch.w - 3.5f;
             float y_rtx = ex_mc_card_center_y(ctx, ws->card_rtx, ch, 0.36f);
             float y_apu = ex_mc_card_center_y(ctx, ws->card_apu, ch, 0.64f);
-            iui_path_t p_cr, p_gr, p_cy, p_am;
-            iui_path_init(&p_cr, iui_alloc_default());
-            iui_path_init(&p_gr, iui_alloc_default());
-            iui_path_init(&p_cy, iui_alloc_default());
-            iui_path_init(&p_am, iui_alloc_default());
-            bool rtx_cr = false, rtx_gr = false, rtx_am = false;
-            bool apu_cy = false, apu_am = false;
+            iui_path_t cr_dm, gr_dm, cy_dm, am_dm;
+            iui_path_t cr_hi, gr_hi, cy_hi, am_hi;
+            iui_path_init(&cr_dm, iui_alloc_default()); iui_path_init(&gr_dm, iui_alloc_default());
+            iui_path_init(&cy_dm, iui_alloc_default()); iui_path_init(&am_dm, iui_alloc_default());
+            iui_path_init(&cr_hi, iui_alloc_default()); iui_path_init(&gr_hi, iui_alloc_default());
+            iui_path_init(&cy_hi, iui_alloc_default()); iui_path_init(&am_hi, iui_alloc_default());
+            bool d_rtx_cr = false, d_rtx_gr = false, d_rtx_am = false, d_apu_cy = false, d_apu_am = false;
+            bool h_rtx_cr = false, h_rtx_gr = false, h_rtx_am = false, h_apu_cy = false, h_apu_am = false;
 
             for (uint32_t s = 0u; s < vis_count; s++) {
                 uint32_t idx = vis_slots[s];
                 float y0 = ex_mc_card_center_y(ctx, ws->app_cards[idx], ch, 0.50f);
                 bool on_dgpu = (app->ex_mc_app_gpu[idx] == 0);
                 float y1 = on_dgpu ? y_rtx : y_apu;
-                if (ex_mc_app_is_direct_bypass(app, ctx, idx)) {
-                    ex_path_bezier_ribbon(&p_cr, x0, y0, x1, y1);
-                    ex_path_port_dot(&p_cr, x0, y0, port_r);
-                    rtx_cr = true;
+                bool hi = ex_mc_app_is_spotlighted(app, fkind, fidx, idx);
+                float pr = hi ? port_r_hi : port_r_dim;
+
+                if (ex_mc_app_is_direct_bypass(rt, app, ctx, idx)) {
+                    iui_path_t *p = hi ? &cr_hi : &cr_dm;
+                    ex_path_bezier_ribbon(p, x0, y0, x1, y1);
+                    ex_path_port_dot(p, x0, y0, pr);
+                    if (hi) h_rtx_cr = true; else d_rtx_cr = true;
                 } else if (ex_mc_app_is_cross_gpu(app, idx)) {
-                    ex_path_bezier_ribbon(&p_am, x0, y0, x1, y1);
-                    ex_path_port_dot(&p_am, x0, y0, port_r);
-                    if (on_dgpu) rtx_am = true;
-                    else         apu_am = true;
+                    iui_path_t *p = hi ? &am_hi : &am_dm;
+                    ex_path_bezier_ribbon(p, x0, y0, x1, y1);
+                    ex_path_port_dot(p, x0, y0, pr);
+                    if (on_dgpu) { if (hi) h_rtx_am = true; else d_rtx_am = true; }
+                    else         { if (hi) h_apu_am = true; else d_apu_am = true; }
                 } else if (on_dgpu) {
-                    ex_path_bezier_ribbon(&p_gr, x0, y0, x1, y1);
-                    ex_path_port_dot(&p_gr, x0, y0, port_r);
-                    rtx_gr = true;
+                    iui_path_t *p = hi ? &gr_hi : &gr_dm;
+                    ex_path_bezier_ribbon(p, x0, y0, x1, y1);
+                    ex_path_port_dot(p, x0, y0, pr);
+                    if (hi) h_rtx_gr = true; else d_rtx_gr = true;
                 } else {
-                    ex_path_bezier_ribbon(&p_cy, x0, y0, x1, y1);
-                    ex_path_port_dot(&p_cy, x0, y0, port_r);
-                    apu_cy = true;
+                    iui_path_t *p = hi ? &cy_hi : &cy_dm;
+                    ex_path_bezier_ribbon(p, x0, y0, x1, y1);
+                    ex_path_port_dot(p, x0, y0, pr);
+                    if (hi) h_apu_cy = true; else d_apu_cy = true;
                 }
             }
-            if (rtx_cr) ex_path_port_dot(&p_cr, x1, y_rtx, port_r);
-            if (rtx_gr) ex_path_port_dot(&p_gr, x1, y_rtx, port_r);
-            if (rtx_am) ex_path_port_dot(&p_am, x1, y_rtx, port_r);
-            if (apu_cy) ex_path_port_dot(&p_cy, x1, y_apu, port_r);
-            if (apu_am) ex_path_port_dot(&p_am, x1, y_apu, port_r);
+            if (d_rtx_cr) ex_path_port_dot(&cr_dm, x1, y_rtx, port_r_dim);
+            if (d_rtx_gr) ex_path_port_dot(&gr_dm, x1, y_rtx, port_r_dim);
+            if (d_rtx_am) ex_path_port_dot(&am_dm, x1, y_rtx, port_r_dim);
+            if (d_apu_cy) ex_path_port_dot(&cy_dm, x1, y_apu, port_r_dim);
+            if (d_apu_am) ex_path_port_dot(&am_dm, x1, y_apu, port_r_dim);
+            if (h_rtx_cr) ex_path_port_dot(&cr_hi, x1, y_rtx, port_r_hi);
+            if (h_rtx_gr) ex_path_port_dot(&gr_hi, x1, y_rtx, port_r_hi);
+            if (h_rtx_am) ex_path_port_dot(&am_hi, x1, y_rtx, port_r_hi);
+            if (h_apu_cy) ex_path_port_dot(&cy_hi, x1, y_apu, port_r_hi);
+            if (h_apu_am) ex_path_port_dot(&am_hi, x1, y_apu, port_r_hi);
 
-            iui_node_set_vector(ctx, ws->rib_gpu_crimson, p_cr.cmds, p_cr.count, iui_rgba_a(c_crimson, dot_a), iui_rgba_a(c_crimson, alpha), 2.15f);
-            iui_node_set_vector_viewbox(ctx, ws->rib_gpu_crimson, ch.w, ch.h);
-            iui_node_set_vector(ctx, ws->rib_gpu_green,   p_gr.cmds, p_gr.count, iui_rgba_a(c_green, dot_a),   iui_rgba_a(c_green, alpha),   1.95f);
-            iui_node_set_vector_viewbox(ctx, ws->rib_gpu_green, ch.w, ch.h);
-            iui_node_set_vector(ctx, ws->rib_gpu_cyan,    p_cy.cmds, p_cy.count, iui_rgba_a(c_cyan, dot_a),    iui_rgba_a(c_cyan, alpha),    1.90f);
-            iui_node_set_vector_viewbox(ctx, ws->rib_gpu_cyan, ch.w, ch.h);
-            iui_node_set_vector(ctx, ws->rib_gpu_amber,   p_am.cmds, p_am.count, iui_rgba_a(c_amber, dot_a),   iui_rgba_a(c_amber, alpha),   1.90f);
-            iui_node_set_vector_viewbox(ctx, ws->rib_gpu_amber, ch.w, ch.h);
-            iui_path_free(&p_cr); iui_path_free(&p_gr); iui_path_free(&p_cy); iui_path_free(&p_am);
+            iui_node_set_vector(ctx, ws->rib_gpu_cr_dim, cr_dm.cmds, cr_dm.count, iui_rgba_a(c_crimson, dim_a), iui_rgba_a(c_crimson, dim_a), 1.55f);
+            iui_node_set_vector_viewbox(ctx, ws->rib_gpu_cr_dim, ch.w, ch.h);
+            iui_node_set_vector(ctx, ws->rib_gpu_gr_dim, gr_dm.cmds, gr_dm.count, iui_rgba_a(c_green,   dim_a), iui_rgba_a(c_green,   dim_a), 1.50f);
+            iui_node_set_vector_viewbox(ctx, ws->rib_gpu_gr_dim, ch.w, ch.h);
+            iui_node_set_vector(ctx, ws->rib_gpu_cy_dim, cy_dm.cmds, cy_dm.count, iui_rgba_a(c_cyan,    dim_a), iui_rgba_a(c_cyan,    dim_a), 1.50f);
+            iui_node_set_vector_viewbox(ctx, ws->rib_gpu_cy_dim, ch.w, ch.h);
+            iui_node_set_vector(ctx, ws->rib_gpu_am_dim, am_dm.cmds, am_dm.count, iui_rgba_a(c_amber,   dim_a), iui_rgba_a(c_amber,   dim_a), 1.50f);
+            iui_node_set_vector_viewbox(ctx, ws->rib_gpu_am_dim, ch.w, ch.h);
+
+            iui_node_set_vector(ctx, ws->rib_gpu_cr_hi, cr_hi.cmds, cr_hi.count, iui_rgba_a(c_crimson, hi_dot_a), iui_rgba_a(c_crimson, hi_a), 2.15f + sw_boost);
+            iui_node_set_vector_viewbox(ctx, ws->rib_gpu_cr_hi, ch.w, ch.h);
+            iui_node_set_vector(ctx, ws->rib_gpu_gr_hi, gr_hi.cmds, gr_hi.count, iui_rgba_a(c_green,   hi_dot_a), iui_rgba_a(c_green,   hi_a), 1.95f + sw_boost);
+            iui_node_set_vector_viewbox(ctx, ws->rib_gpu_gr_hi, ch.w, ch.h);
+            iui_node_set_vector(ctx, ws->rib_gpu_cy_hi, cy_hi.cmds, cy_hi.count, iui_rgba_a(c_cyan,    hi_dot_a), iui_rgba_a(c_cyan,    hi_a), 1.90f + sw_boost);
+            iui_node_set_vector_viewbox(ctx, ws->rib_gpu_cy_hi, ch.w, ch.h);
+            iui_node_set_vector(ctx, ws->rib_gpu_am_hi, am_hi.cmds, am_hi.count, iui_rgba_a(c_amber,   hi_dot_a), iui_rgba_a(c_amber,   hi_a), 1.90f + sw_boost);
+            iui_node_set_vector_viewbox(ctx, ws->rib_gpu_am_hi, ch.w, ch.h);
+
+            iui_path_free(&cr_dm); iui_path_free(&gr_dm); iui_path_free(&cy_dm); iui_path_free(&am_dm);
+            iui_path_free(&cr_hi); iui_path_free(&gr_hi); iui_path_free(&cy_hi); iui_path_free(&am_hi);
         }
     }
 
-    /* Channel 3: Graphics -> Monitors (solid native scanout + dashed cross-GPU offload!) */
-    if (iui_node_is_alive(ctx, ws->chan_mon) && iui_node_is_alive(ctx, ws->rib_mon_dgpu)) {
+    /* Channel 3: Graphics -> Monitors */
+    if (iui_node_is_alive(ctx, ws->chan_mon) && iui_node_is_alive(ctx, ws->rib_mon_dgpu_hi)) {
         iui_rect_t ch = iui_node_rect(ctx, ws->chan_mon);
         if (ch.w > 4.0f && ch.h > 4.0f) {
             float x0 = 3.5f;
@@ -661,43 +982,358 @@ static void ex_mc_sync_ribbons(iui_ctx_t *ctx, ex_mc_ws_t *ws) {
             float y_ext = ex_mc_card_center_y(ctx, ws->card_ext, ch, 0.36f);
             float y_int = ex_mc_card_center_y(ctx, ws->card_int, ch, 0.64f);
 
-            iui_path_t p_d, p_a, p_x;
-            iui_path_init(&p_d, iui_alloc_default());
-            iui_path_init(&p_a, iui_alloc_default());
-            iui_path_init(&p_x, iui_alloc_default());
+            bool hi_dgpu = !spotlight, hi_apu = !spotlight;
+            bool hi_xext = !spotlight, hi_xint = !spotlight;
+            if (spotlight) {
+                if (fkind == 3) {
+                    hi_dgpu = (fidx == 0);
+                    hi_apu  = (fidx == 1);
+                    hi_xext = (fidx == 1);
+                    hi_xint = (fidx == 0);
+                } else if (fkind == 4) {
+                    hi_dgpu = (fidx == 0);
+                    hi_apu  = (fidx == 1);
+                    hi_xext = (fidx == 0);
+                    hi_xint = (fidx == 1);
+                } else if (fkind == 2) {
+                    hi_apu  = true;
+                    hi_xext = any_cross_ext;
+                } else {
+                    for (uint32_t s = 0u; s < vis_count; s++) {
+                        uint32_t idx = vis_slots[s];
+                        if (!ex_mc_app_is_spotlighted(app, fkind, fidx, idx)) continue;
+                        bool on_dgpu = (app->ex_mc_app_gpu[idx] == 0);
+                        if (k_mc_apps[idx].on_ext_mon) {
+                            hi_dgpu = true;
+                            if (!on_dgpu) hi_xext = true;
+                        } else {
+                            hi_apu = true;
+                            if (on_dgpu) hi_xint = true;
+                        }
+                    }
+                }
+            }
 
-            ex_path_bezier_ribbon(&p_d, x0, y_rtx, x1, y_ext);
-            ex_path_port_dot(&p_d, x0, y_rtx, port_r);
-            ex_path_port_dot(&p_d, x1, y_ext, port_r);
+            iui_path_t d_dm, a_dm, x_dm, d_hi, a_hi, x_hi;
+            iui_path_init(&d_dm, iui_alloc_default()); iui_path_init(&a_dm, iui_alloc_default()); iui_path_init(&x_dm, iui_alloc_default());
+            iui_path_init(&d_hi, iui_alloc_default()); iui_path_init(&a_hi, iui_alloc_default()); iui_path_init(&x_hi, iui_alloc_default());
 
-            ex_path_bezier_ribbon(&p_a, x0, y_apu, x1, y_int);
-            ex_path_port_dot(&p_a, x0, y_apu, port_r);
-            ex_path_port_dot(&p_a, x1, y_int, port_r);
-
+            {
+                iui_path_t *p = hi_dgpu ? &d_hi : &d_dm;
+                float pr = hi_dgpu ? port_r_hi : port_r_dim;
+                ex_path_bezier_ribbon(p, x0, y_rtx, x1, y_ext);
+                ex_path_port_dot(p, x0, y_rtx, pr);
+                ex_path_port_dot(p, x1, y_ext, pr);
+            }
+            {
+                iui_path_t *p = hi_apu ? &a_hi : &a_dm;
+                float pr = hi_apu ? port_r_hi : port_r_dim;
+                ex_path_bezier_ribbon(p, x0, y_apu, x1, y_int);
+                ex_path_port_dot(p, x0, y_apu, pr);
+                ex_path_port_dot(p, x1, y_int, pr);
+            }
             if (any_cross_ext) {
+                iui_path_t *p = hi_xext ? &x_hi : &x_dm;
+                float pr = (hi_xext ? port_r_hi : port_r_dim) * 0.90f;
                 float cy0 = iui_clampf(y_apu - 9.0f, 6.0f, ch.h - 6.0f);
                 float cy1 = iui_clampf(y_ext + 10.0f, 6.0f, ch.h - 6.0f);
-                ex_path_dashed_bezier(&p_x, x0, cy0, x1, cy1, 14u);
-                ex_path_port_dot(&p_x, x0, cy0, port_r * 0.90f);
-                ex_path_port_dot(&p_x, x1, cy1, port_r * 0.90f);
+                ex_path_dashed_bezier(p, x0, cy0, x1, cy1, 14u);
+                ex_path_port_dot(p, x0, cy0, pr);
+                ex_path_port_dot(p, x1, cy1, pr);
             }
             if (any_cross_int) {
+                iui_path_t *p = hi_xint ? &x_hi : &x_dm;
+                float pr = (hi_xint ? port_r_hi : port_r_dim) * 0.90f;
                 float cy0 = iui_clampf(y_rtx + 9.0f, 6.0f, ch.h - 6.0f);
                 float cy1 = iui_clampf(y_int - 10.0f, 6.0f, ch.h - 6.0f);
-                ex_path_dashed_bezier(&p_x, x0, cy0, x1, cy1, 14u);
-                ex_path_port_dot(&p_x, x0, cy0, port_r * 0.90f);
-                ex_path_port_dot(&p_x, x1, cy1, port_r * 0.90f);
+                ex_path_dashed_bezier(p, x0, cy0, x1, cy1, 14u);
+                ex_path_port_dot(p, x0, cy0, pr);
+                ex_path_port_dot(p, x1, cy1, pr);
             }
 
             iui_rgba_t dgpu_col = any_bypass ? c_crimson : c_green;
-            iui_node_set_vector(ctx, ws->rib_mon_dgpu,  p_d.cmds, p_d.count, iui_rgba_a(dgpu_col, dot_a), iui_rgba_a(dgpu_col, 0.86f), 2.25f);
-            iui_node_set_vector_viewbox(ctx, ws->rib_mon_dgpu, ch.w, ch.h);
-            iui_node_set_vector(ctx, ws->rib_mon_apu,   p_a.cmds, p_a.count, iui_rgba_a(c_cyan, dot_a),   iui_rgba_a(c_cyan, 0.86f),   2.05f);
-            iui_node_set_vector_viewbox(ctx, ws->rib_mon_apu, ch.w, ch.h);
-            iui_node_set_vector(ctx, ws->rib_mon_cross, p_x.cmds, p_x.count, iui_rgba_a(c_amber, dot_a),  iui_rgba_a(c_amber, 0.86f),  1.85f);
-            iui_node_set_vector_viewbox(ctx, ws->rib_mon_cross, ch.w, ch.h);
-            iui_path_free(&p_d); iui_path_free(&p_a); iui_path_free(&p_x);
+            float mon_hi_a = spotlight ? 1.00f : 0.86f;
+            iui_node_set_vector(ctx, ws->rib_mon_dgpu_dim,  d_dm.cmds, d_dm.count, iui_rgba_a(dgpu_col, dim_a), iui_rgba_a(dgpu_col, dim_a), 1.55f);
+            iui_node_set_vector_viewbox(ctx, ws->rib_mon_dgpu_dim, ch.w, ch.h);
+            iui_node_set_vector(ctx, ws->rib_mon_apu_dim,   a_dm.cmds, a_dm.count, iui_rgba_a(c_cyan,   dim_a), iui_rgba_a(c_cyan,   dim_a), 1.50f);
+            iui_node_set_vector_viewbox(ctx, ws->rib_mon_apu_dim, ch.w, ch.h);
+            iui_node_set_vector(ctx, ws->rib_mon_cross_dim, x_dm.cmds, x_dm.count, iui_rgba_a(c_amber,  dim_a), iui_rgba_a(c_amber,  dim_a), 1.45f);
+            iui_node_set_vector_viewbox(ctx, ws->rib_mon_cross_dim, ch.w, ch.h);
+
+            iui_node_set_vector(ctx, ws->rib_mon_dgpu_hi,  d_hi.cmds, d_hi.count, iui_rgba_a(dgpu_col, hi_dot_a), iui_rgba_a(dgpu_col, mon_hi_a), 2.25f + sw_boost);
+            iui_node_set_vector_viewbox(ctx, ws->rib_mon_dgpu_hi, ch.w, ch.h);
+            iui_node_set_vector(ctx, ws->rib_mon_apu_hi,   a_hi.cmds, a_hi.count, iui_rgba_a(c_cyan,   hi_dot_a), iui_rgba_a(c_cyan,   mon_hi_a), 2.05f + sw_boost);
+            iui_node_set_vector_viewbox(ctx, ws->rib_mon_apu_hi, ch.w, ch.h);
+            iui_node_set_vector(ctx, ws->rib_mon_cross_hi, x_hi.cmds, x_hi.count, iui_rgba_a(c_amber,  hi_dot_a), iui_rgba_a(c_amber,  mon_hi_a), 1.85f + sw_boost);
+            iui_node_set_vector_viewbox(ctx, ws->rib_mon_cross_hi, ch.w, ch.h);
+
+            iui_path_free(&d_dm); iui_path_free(&a_dm); iui_path_free(&x_dm);
+            iui_path_free(&d_hi); iui_path_free(&a_hi); iui_path_free(&x_hi);
         }
+    }
+}
+
+/* Paint-only card selection, drop-zone glow, and dragged-source dimming (0 layout passes!) */
+static void ex_mc_sync_card_visuals(iui_ctx_t *ctx, ex_mc_ws_t *ws) {
+    if (!ctx || !ws || !ws->app) return;
+    site_app_t *app = ws->app;
+    const iui_theme_t  *th  = iui_ctx_theme(ctx);
+    const iui_tokens_t *tok = iui_ctx_tokens(ctx);
+    if (!th || !tok) return;
+
+    int32_t sel      = iui_sig_get_i32(ctx, app->ex_mc_selected);
+    int32_t sel_kind = iui_sig_get_i32(ctx, app->ex_mc_sel_kind);
+    int32_t hw_idx   = iui_sig_get_i32(ctx, app->ex_mc_sel_hw_idx);
+    bool dragging    = (ws->drag_app_idx >= 0);
+
+    iui_rgba_t c_cyan   = ex_col_cyan(th);
+    iui_rgba_t c_green  = th->green;
+    iui_rgba_t c_amber  = th->amber;
+    iui_rgba_t c_purple = th->purple;
+
+    iui_node_t hw_cards[7] = {
+        ws->card_ccd1, ws->card_ccd2, ws->card_ram,
+        ws->card_rtx,  ws->card_apu,  ws->card_ext, ws->card_int
+    };
+    int32_t hw_kinds[7] = { 1, 1, 2, 3, 3, 4, 4 };
+    int32_t hw_idxs[7]  = { 0, 1, 0, 0, 1, 0, 1 };
+    /* Drop target id: 0=RTX, 1=Radeon, 2=CCD 0, 3=CCD 1, -1=not a drop target */
+    int32_t drop_ids[7] = { 2, 3, -1, 0, 1, -1, -1 };
+    iui_rgba_t hw_cols[7] = { c_purple, c_purple, c_cyan, c_green, c_cyan, c_green, c_cyan };
+
+    for (int hi = 0; hi < 7; hi++) {
+        if (!iui_node_is_alive(ctx, hw_cards[hi])) continue;
+        bool hsel = (sel_kind == hw_kinds[hi] && hw_idx == hw_idxs[hi]);
+        int32_t did = drop_ids[hi];
+        bool is_drop_zone   = dragging && (did >= 0);
+        bool is_drop_active = is_drop_zone && (ws->drag_over_target == did);
+
+        iui_style_t st = *iui_node_get_style(ctx, hw_cards[hi]);
+        st.bg_kind    = IUI_BG_SOLID;
+        st.bg_tok     = IUI_TOK_NONE;
+        st.border_tok = IUI_TOK_NONE;
+
+        if (is_drop_zone) {
+            /* Unmistakable glowing cyan (GPU) / amber (CCD) drop-zone highlight — 100% paint-only! */
+            iui_rgba_t dcol = (did <= 1) ? c_cyan : c_amber;
+            float mix_amt = is_drop_active ? (tok->is_dark ? 0.28f : 0.19f)
+                                           : (tok->is_dark ? 0.14f : 0.09f);
+            st.bg_color     = iui_rgba_mix(tok->surface_card, dcol, mix_amt);
+            st.border_color = iui_wcag_adapt_fg(dcol, tok->surface_base, th, 4.6f);
+            st.border_w     = is_drop_active ? 2.5f : 2.0f;
+            st.shadow.enabled = true;
+            st.shadow.ox      = 0.0f;
+            st.shadow.oy      = 0.0f;
+            st.shadow.blur    = is_drop_active ? 16.0f : 8.0f;
+            st.shadow.spread  = is_drop_active ? 2.0f  : 0.5f;
+            st.shadow.color   = iui_rgba_a(dcol, is_drop_active ? 0.42f : 0.22f);
+        } else {
+            st.bg_color = hsel
+                ? iui_rgba_mix(tok->surface_card, hw_cols[hi], tok->is_dark ? 0.16f : 0.10f)
+                : tok->surface_card;
+            st.border_color = hsel
+                ? iui_wcag_adapt_fg(hw_cols[hi], tok->surface_base, th, 4.5f)
+                : iui_wcag_adapt_fg(tok->border_strong, tok->surface_base, th, 3.6f);
+            st.border_w       = hsel ? 2.0f : 1.0f;
+            st.shadow.enabled = false;
+        }
+        iui_node_set_style(ctx, hw_cards[hi], &st);
+        iui_a11y_set_states(ctx, hw_cards[hi], IUI_A11Y_STATE_SELECTED, hsel);
+    }
+
+    for (uint32_t i = 0u; i < EX_MC_APP_COUNT; i++) {
+        if (!iui_node_is_alive(ctx, ws->app_cards[i])) continue;
+        bool is_sel     = (sel_kind == 0 && (int32_t)i == sel);
+        bool is_dragged = (ws->drag_app_idx == (int32_t)i);
+        iui_style_t st = *iui_node_get_style(ctx, ws->app_cards[i]);
+        st.opacity      = is_dragged ? 0.52f : 1.0f;
+        st.bg_kind      = IUI_BG_SOLID;
+        st.bg_tok       = IUI_TOK_NONE;
+        st.bg_color     = is_sel
+            ? iui_rgba_mix(tok->surface_card, tok->accent, tok->is_dark ? 0.14f : 0.08f)
+            : tok->surface_card;
+        st.border_tok   = IUI_TOK_NONE;
+        st.border_color = is_sel
+            ? iui_wcag_adapt_fg(tok->accent, tok->surface_base, th, 4.5f)
+            : iui_wcag_adapt_fg(tok->border_strong, tok->surface_base, th, 3.6f);
+        st.border_w     = is_sel ? 2.0f : 1.0f;
+        iui_node_set_style(ctx, ws->app_cards[i], &st);
+        iui_a11y_set_states(ctx, ws->app_cards[i], IUI_A11Y_STATE_SELECTED, is_sel);
+    }
+}
+
+static int32_t ex_mc_hit_drop_target(const iui_ctx_t *ctx, const ex_mc_ws_t *ws, float x, float y) {
+    if (!ctx || !ws) return -1;
+    iui_node_t targets[4] = { ws->card_rtx, ws->card_apu, ws->card_ccd1, ws->card_ccd2 };
+    for (int i = 0; i < 4; i++) {
+        if (!iui_node_is_alive(ctx, targets[i])) continue;
+        iui_rect_t r = iui_node_rect(ctx, targets[i]);
+        if (r.w > 1.0f && r.h > 1.0f && x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+static const char *ex_mc_drop_hint_str(int32_t target_id) {
+    switch (target_id) {
+        case 0:  return "Drop -> RTX 5060";
+        case 1:  return "Drop -> Radeon 610M";
+        case 2:  return "Drop -> CCD 0 (Group 1)";
+        case 3:  return "Drop -> CCD 1 (Group 2)";
+        default: return "Drag to GPU or CCD";
+    }
+}
+
+static void ex_mc_update_drag_pill_pos(iui_ctx_t *ctx, ex_mc_rt_t *rt, float px, float py, int32_t target_id) {
+    if (!ctx || !rt || !iui_node_is_alive(ctx, rt->drag_pill) || !iui_node_is_alive(ctx, rt->root_box)) return;
+    iui_rect_t rr = iui_node_rect(ctx, rt->root_box);
+    iui_rect_t pr = iui_node_rect(ctx, rt->drag_pill);
+    float max_x = fmaxf(4.0f, rr.w - pr.w - 4.0f);
+    float max_y = fmaxf(4.0f, rr.h - pr.h - 4.0f);
+    float tx = iui_clampf((px - rr.x) + 14.0f, 4.0f, max_x);
+    float ty = iui_clampf((py - rr.y) - 18.0f, 4.0f, max_y);
+    iui_affine2d_t tf = iui_affine_identity();
+    tf.tx = tx;
+    tf.ty = ty;
+    iui_node_set_transform(ctx, rt->drag_pill, tf);
+    if (iui_node_is_alive(ctx, rt->drag_pill_hint)) {
+        iui_node_set_text_paint_only(ctx, rt->drag_pill_hint, ex_mc_drop_hint_str(target_id));
+    }
+}
+
+static void ex_mc_apply_app_drop(iui_ctx_t *ctx, ex_mc_ws_t *ws, int32_t app_idx, int32_t target_id) {
+    if (!ctx || !ws || !ws->app || !ws->rt) return;
+    if (app_idx < 0 || (uint32_t)app_idx >= EX_MC_APP_COUNT) return;
+    if (target_id < 0 || target_id > 3) return;
+    site_app_t *app = ws->app;
+    ex_mc_rt_t *rt  = ws->rt;
+    char msg[112];
+    if (target_id == 0 || target_id == 1) {
+        app->ex_mc_app_gpu[app_idx] = target_id;
+        snprintf(msg, sizeof(msg), "Routed %s -> %s",
+                 k_mc_apps[app_idx].name, target_id == 0 ? "RTX 5060" : "Radeon 610M");
+        ex_mc_recompute_signals(ctx, rt, false);
+        ex_mc_push_toast(ctx, app, msg, target_id == 0 ? IUI_TONE_SUCCESS : IUI_TONE_ACCENT);
+    } else {
+        int32_t ccd = target_id - 2;
+        app->ex_mc_app_ccd[app_idx] = ccd;
+        snprintf(msg, sizeof(msg), "Pinned %s -> CCD %d", k_mc_apps[app_idx].name, ccd);
+        bool refresh_ccd = (iui_sig_get_i32(ctx, app->ex_mc_sel_kind) == 1);
+        ex_mc_recompute_signals(ctx, rt, refresh_ccd);
+        ex_mc_push_toast(ctx, app, msg, IUI_TONE_ACCENT);
+    }
+}
+
+static void ex_mc_on_app_drag_start(iui_ev_t *ev, void *ud) {
+    ex_mc_app_dnd_ud_t *du = (ex_mc_app_dnd_ud_t *)ud;
+    if (!du || !du->ws || !du->ws->rt) return;
+    ex_mc_ws_t *ws = du->ws;
+    ex_mc_rt_t *rt = ws->rt;
+    ws->drag_app_idx     = (int32_t)du->app_idx;
+    ws->drag_over_target = ex_mc_hit_drop_target(ev->ctx, ws, ev->x, ev->y);
+    if (iui_node_is_alive(ev->ctx, rt->drag_pill_title)) {
+        iui_node_set_text_paint_only(ev->ctx, rt->drag_pill_title, k_mc_apps[du->app_idx].name);
+    }
+    ex_mc_update_drag_pill_pos(ev->ctx, rt, ev->x, ev->y, ws->drag_over_target);
+    if (iui_node_is_alive(ev->ctx, rt->drag_pill)) {
+        iui_node_set_opacity(ev->ctx, rt->drag_pill, 0.96f);
+    }
+    ex_mc_sync_card_visuals(ev->ctx, ws);
+    ex_mc_sync_ribbons(ev->ctx, ws);
+}
+
+static void ex_mc_on_drag_pointer_move(iui_ev_t *ev, void *ud) {
+    ex_mc_ws_t *ws = (ex_mc_ws_t *)ud;
+    if (!ws || !ws->rt || ws->drag_app_idx < 0) return;
+    int32_t over = ex_mc_hit_drop_target(ev->ctx, ws, ev->x, ev->y);
+    ex_mc_update_drag_pill_pos(ev->ctx, ws->rt, ev->x, ev->y, over);
+    if (over != ws->drag_over_target) {
+        ws->drag_over_target = over;
+        ex_mc_sync_card_visuals(ev->ctx, ws);
+    }
+}
+
+static void ex_mc_on_drop_target_over(iui_ev_t *ev, void *ud) {
+    ex_mc_drop_ud_t *du = (ex_mc_drop_ud_t *)ud;
+    if (!du || !du->ws || ev->drag_type != EX_MC_DRAG_APP_TYPE) return;
+    int32_t tid = (du->drop_kind == 1) ? du->target_idx : (2 + du->target_idx);
+    if (du->ws->drag_over_target != tid) {
+        du->ws->drag_over_target = tid;
+        ex_mc_sync_card_visuals(ev->ctx, du->ws);
+    }
+    ex_mc_update_drag_pill_pos(ev->ctx, du->ws->rt, ev->x, ev->y, tid);
+}
+
+static void ex_mc_on_drop_target_drop(iui_ev_t *ev, void *ud) {
+    ex_mc_drop_ud_t *du = (ex_mc_drop_ud_t *)ud;
+    if (!du || !du->ws || ev->drag_type != EX_MC_DRAG_APP_TYPE) return;
+    int32_t app_idx = du->ws->drag_app_idx;
+    if (app_idx < 0 && ev->drag_payload) {
+        ex_mc_app_dnd_ud_t *src = (ex_mc_app_dnd_ud_t *)ev->drag_payload;
+        app_idx = (int32_t)src->app_idx;
+    }
+    int32_t tid = (du->drop_kind == 1) ? du->target_idx : (2 + du->target_idx);
+    ex_mc_apply_app_drop(ev->ctx, du->ws, app_idx, tid);
+    ev->drop_accepted = true;
+}
+
+static void ex_mc_hide_drag_pill(iui_ctx_t *ctx, ex_mc_rt_t *rt) {
+    if (!ctx || !rt || !iui_node_is_alive(ctx, rt->drag_pill)) return;
+    iui_node_set_opacity(ctx, rt->drag_pill, 0.0f);
+    iui_affine2d_t off = iui_affine_identity();
+    off.tx = -9999.0f;
+    off.ty = -9999.0f;
+    iui_node_set_transform(ctx, rt->drag_pill, off);
+}
+
+static void ex_mc_on_app_drag_end(iui_ev_t *ev, void *ud) {
+    ex_mc_app_dnd_ud_t *du = (ex_mc_app_dnd_ud_t *)ud;
+    if (!du || !du->ws || !du->ws->rt) return;
+    ex_mc_ws_t *ws = du->ws;
+    ex_mc_rt_t *rt = ws->rt;
+    int32_t app_idx = ws->drag_app_idx;
+    if (!ev->drop_accepted && app_idx >= 0) {
+        int32_t hit = ex_mc_hit_drop_target(ev->ctx, ws, ev->x, ev->y);
+        if (hit >= 0) {
+            ex_mc_apply_app_drop(ev->ctx, ws, app_idx, hit);
+        }
+    }
+    ws->drag_app_idx     = -1;
+    ws->drag_over_target = -1;
+    ex_mc_hide_drag_pill(ev->ctx, rt);
+    ex_mc_sync_card_visuals(ev->ctx, ws);
+    ex_mc_sync_ribbons(ev->ctx, ws);
+}
+
+static void ex_mc_on_card_enter(iui_ev_t *ev, void *ud) {
+    ex_mc_select_ud_t *su = (ex_mc_select_ud_t *)ud;
+    if (!su || !su->rt || !su->rt->active_ws) return;
+    ex_mc_ws_t *ws = su->rt->active_ws;
+    if (ws->hover_kind != su->kind || ws->hover_idx != su->idx) {
+        ws->hover_kind = su->kind;
+        ws->hover_idx  = su->idx;
+        ex_mc_sync_ribbons(ev->ctx, ws);
+    }
+}
+
+static void ex_mc_on_card_leave(iui_ev_t *ev, void *ud) {
+    ex_mc_select_ud_t *su = (ex_mc_select_ud_t *)ud;
+    if (!su || !su->rt || !su->rt->active_ws) return;
+    ex_mc_ws_t *ws = su->rt->active_ws;
+    if (ws->hover_kind == su->kind && ws->hover_idx == su->idx) {
+        ws->hover_kind = -1;
+        ws->hover_idx  = -1;
+        ex_mc_sync_ribbons(ev->ctx, ws);
+    }
+}
+
+static void ex_mc_ws_cleanup(void *ud) {
+    ex_mc_ws_t *ws = (ex_mc_ws_t *)ud;
+    if (!ws || !ws->rt) return;
+    if (ws->rt->active_ws == ws) ws->rt->active_ws = NULL;
+    if (ws->rt->app && ws->rt->app->ctx) {
+        ex_mc_hide_drag_pill(ws->rt->app->ctx, ws->rt);
     }
 }
 
@@ -733,20 +1369,22 @@ static void ex_mc_chrome_sync_effect(iui_ctx_t *ctx, void *ud) {
 
 static void ex_mc_ws_sync_effect(iui_ctx_t *ctx, void *ud) {
     ex_mc_ws_t *ws = (ex_mc_ws_t *)ud;
-    if (!ws || !ws->app) return;
+    if (!ws || !ws->app || !ws->rt) return;
     site_app_t *app = ws->app;
+    ex_mc_rt_t *rt  = ws->rt;
 
     (void)iui_sig_get_i32(ctx, iui_theme_signal(ctx));
     (void)iui_sig_get_i32(ctx, app->ex_mc_rev);
-    int32_t sel      = iui_sig_get_i32(ctx, app->ex_mc_selected);
-    int32_t sel_kind = iui_sig_get_i32(ctx, app->ex_mc_sel_kind);
-    int32_t hw_idx   = iui_sig_get_i32(ctx, app->ex_mc_sel_hw_idx);
+    (void)iui_sig_get_i32(ctx, app->ex_mc_selected);
+    (void)iui_sig_get_i32(ctx, app->ex_mc_sel_kind);
+    (void)iui_sig_get_i32(ctx, app->ex_mc_sel_hw_idx);
     int32_t flt      = iui_sig_get_i32(ctx, app->ex_mc_filter);
     (void)iui_sig_get_bool(ctx, app->ex_mc_direct_bypass);
     float f_rtx  = iui_sig_get_f32(ctx, app->ex_mc_rtx_frac);
     float f_apu  = iui_sig_get_f32(ctx, app->ex_mc_apu_frac);
     float f_ccd1 = iui_sig_get_f32(ctx, app->ex_mc_ccd1_frac);
     float f_ccd2 = iui_sig_get_f32(ctx, app->ex_mc_ccd2_frac);
+    float f_ram  = iui_sig_get_f32(ctx, rt->ram_frac);
 
     const iui_theme_t  *th  = iui_ctx_theme(ctx);
     const iui_tokens_t *tok = iui_ctx_tokens(ctx);
@@ -761,50 +1399,18 @@ static void ex_mc_ws_sync_effect(iui_ctx_t *ctx, void *ud) {
     /* 1. Progress bars (paint-only!) */
     ex_mc_set_bar_paint(ctx, ws->bar_ccd1, f_ccd1, c_purple);
     ex_mc_set_bar_paint(ctx, ws->bar_ccd2, f_ccd2, c_purple);
-    ex_mc_set_bar_paint(ctx, ws->bar_ram,  0.42f,  c_cyan);
+    ex_mc_set_bar_paint(ctx, ws->bar_ram,  f_ram,  c_cyan);
     ex_mc_set_bar_paint(ctx, ws->bar_rtx,  f_rtx,  c_green);
     ex_mc_set_bar_paint(ctx, ws->bar_apu,  f_apu,  c_cyan);
 
-    /* 1b. Hardware Card Active Selection Styling & Inspector Detail Switch */
-    {
-        iui_node_t hw_cards[7] = {
-            ws->card_ccd1, ws->card_ccd2, ws->card_ram,
-            ws->card_rtx,  ws->card_apu,  ws->card_ext, ws->card_int
-        };
-        int32_t hw_kinds[7] = { 1, 1, 2, 3, 3, 4, 4 };
-        int32_t hw_idxs[7]  = { 0, 1, 0, 0, 1, 0, 1 };
-        iui_rgba_t hw_cols[7] = { c_purple, c_purple, c_cyan, c_green, c_cyan, c_green, c_cyan };
-        for (int hi = 0; hi < 7; hi++) {
-            if (!iui_node_is_alive(ctx, hw_cards[hi])) continue;
-            bool hsel = (sel_kind == hw_kinds[hi] && hw_idx == hw_idxs[hi]);
-            iui_style_t st = *iui_node_get_style(ctx, hw_cards[hi]);
-            st.bg_kind      = IUI_BG_SOLID;
-            st.bg_tok       = IUI_TOK_NONE;
-            st.bg_color     = hsel
-                ? iui_rgba_mix(tok->surface_card, hw_cols[hi], tok->is_dark ? 0.16f : 0.10f)
-                : tok->surface_card;
-            st.border_tok   = IUI_TOK_NONE;
-            st.border_color = hsel
-                ? iui_wcag_adapt_fg(hw_cols[hi], tok->surface_base, th, 4.5f)
-                : iui_wcag_adapt_fg(tok->border_strong, tok->surface_base, th, 3.6f);
-            st.border_w     = hsel ? 2.0f : 1.0f;
-            iui_node_set_style(ctx, hw_cards[hi], &st);
-            iui_a11y_set_states(ctx, hw_cards[hi], IUI_A11Y_STATE_SELECTED, hsel);
-        }
-        if (iui_node_is_alive(ctx, ws->insp_app_controls)) {
-            iui_node_set_display(ctx, ws->insp_app_controls, (sel_kind == 0) ? IUI_DISPLAY_FLEX : IUI_DISPLAY_NONE);
-        }
-        if (iui_node_is_alive(ctx, ws->insp_hw_detail)) {
-            iui_node_set_display(ctx, ws->insp_hw_detail, (sel_kind != 0) ? IUI_DISPLAY_FLEX : IUI_DISPLAY_NONE);
-        }
-    }
+    /* 1b. Hardware & App card selection + drag drop-zone styling (paint-only!) */
+    ex_mc_sync_card_visuals(ctx, ws);
 
-    /* 2. App cards, visibility filter & paint-only status/GPU/CCD tags */
+    /* 2. App cards visibility filter & status/GPU/CCD/flags badges */
     bool any_bypass = false;
     for (uint32_t i = 0u; i < EX_MC_APP_COUNT; i++) {
-        bool vis     = ex_mc_app_visible_in_filter(app, flt, i);
-        bool is_sel  = (sel_kind == 0 && (int32_t)i == sel);
-        bool bypass  = ex_mc_app_is_direct_bypass(app, ctx, i);
+        bool vis     = ex_mc_app_visible_in_filter(rt, app, flt, i);
+        bool bypass  = ex_mc_app_is_direct_bypass(rt, app, ctx, i);
         bool cross   = ex_mc_app_is_cross_gpu(app, i);
         bool on_dgpu = (app->ex_mc_app_gpu[i] == 0);
         int32_t ccd  = app->ex_mc_app_ccd[i];
@@ -818,19 +1424,6 @@ static void ex_mc_ws_sync_effect(iui_ctx_t *ctx, void *ud) {
                 li.display = want_disp;
                 iui_node_set_layout(ctx, ws->app_cards[i], &li);
             }
-            iui_style_t st = *iui_node_get_style(ctx, ws->app_cards[i]);
-            st.bg_kind      = IUI_BG_SOLID;
-            st.bg_tok       = IUI_TOK_NONE;
-            st.bg_color     = is_sel
-                ? iui_rgba_mix(tok->surface_card, tok->accent, tok->is_dark ? 0.14f : 0.08f)
-                : tok->surface_card;
-            st.border_tok   = IUI_TOK_NONE;
-            st.border_color = is_sel
-                ? iui_wcag_adapt_fg(tok->accent, tok->surface_base, th, 4.5f)
-                : iui_wcag_adapt_fg(tok->border_strong, tok->surface_base, th, 3.6f);
-            st.border_w     = is_sel ? 2.0f : 1.0f;
-            iui_node_set_style(ctx, ws->app_cards[i], &st);
-            iui_a11y_set_states(ctx, ws->app_cards[i], IUI_A11Y_STATE_SELECTED, is_sel);
         }
 
         if (bypass) {
@@ -846,17 +1439,49 @@ static void ex_mc_ws_sync_effect(iui_ctx_t *ctx, void *ud) {
 
         ex_mc_style_tag(ctx, ws->app_tag_gpu[i], ws->app_tag_gpu_txt[i],
                         th, tok, on_dgpu ? c_green : c_cyan,
-                        on_dgpu ? "Gaming GPU" : "Integrated", true);
+                        on_dgpu ? "RTX 5060" : "Radeon 610M", true);
 
         ex_mc_style_tag(ctx, ws->app_tag_ccd[i], ws->app_tag_ccd_txt[i],
                         th, tok, ccd < 2 ? c_purple : tok->fg_tertiary,
-                        ccd == 0 ? "Group 1" : (ccd == 1 ? "Group 2" : "Auto"), true);
+                        ccd == 0 ? "CCD 0" : (ccd == 1 ? "CCD 1" : "Auto"), true);
+
+        if (iui_node_is_alive(ctx, ws->app_tag_flags[i])) {
+            bool gm = rt->app_game_mode[i];
+            bool fx = rt->app_post_fx[i];
+            bool rm = rt->app_remember_rule[i];
+            bool any_flag = gm || fx || rm;
+            iui_layout_in_t fli = *iui_node_get_layout(ctx, ws->app_tag_flags[i]);
+            iui_display_t wd = any_flag ? IUI_DISPLAY_FLEX : IUI_DISPLAY_NONE;
+            if (fli.display != wd) {
+                fli.display = wd;
+                iui_node_set_layout(ctx, ws->app_tag_flags[i], &fli);
+            }
+            if (any_flag) {
+                char fb[36] = "";
+                size_t fo = 0u;
+                if (gm) { fo += (size_t)snprintf(fb + fo, sizeof(fb) - fo, "Game"); }
+                if (fx) { fo += (size_t)snprintf(fb + fo, sizeof(fb) - fo, "%sFX", fo ? " \xC2\xB7 " : ""); }
+                if (rm) { (void)snprintf(fb + fo, sizeof(fb) - fo, "%sRule", fo ? " \xC2\xB7 " : ""); }
+                ex_mc_style_tag(ctx, ws->app_tag_flags[i], ws->app_tag_flags_txt[i],
+                                th, tok, gm ? c_crimson : (fx ? tok->accent : c_amber), fb, true);
+            }
+        }
     }
 
-    /* 3. Monitor Direct Bypass badge & Right Overview Callouts */
+    /* 3. Monitor Live Scale / VRR / Direct Bypass badges & Right Overview Callouts */
     ex_mc_style_tag(ctx, ws->mon_bypass_pill, ws->mon_bypass_txt,
                     th, tok, any_bypass ? c_crimson : tok->fg_tertiary,
                     any_bypass ? "Direct Bypass" : "Composited", true);
+    ex_mc_style_tag(ctx, ws->mon_ext_vrr_pill, ws->mon_ext_vrr_txt,
+                    th, tok, rt->mon_vrr[0] ? c_green : tok->fg_tertiary,
+                    rt->mon_vrr[0] ? "VRR On" : "VRR Off", true);
+    ex_mc_style_tag(ctx, ws->mon_ext_scale_pill, ws->mon_ext_scale_txt,
+                    th, tok, c_cyan, ex_mc_scale_str(rt->mon_scale[0]), true);
+    ex_mc_style_tag(ctx, ws->mon_int_scale_pill, ws->mon_int_scale_txt,
+                    th, tok, c_cyan, ex_mc_scale_str(rt->mon_scale[1]), true);
+    ex_mc_style_tag(ctx, ws->mon_int_vrr_pill, ws->mon_int_vrr_txt,
+                    th, tok, rt->mon_vrr[1] ? c_green : tok->fg_tertiary,
+                    rt->mon_vrr[1] ? "VRR On" : "VRR Off", true);
 
     if (iui_node_is_alive(ctx, ws->ov_bypass_box)) {
         iui_rgba_t tint = any_bypass ? c_green : c_amber;
@@ -968,7 +1593,8 @@ static iui_node_t ex_mc_mount_bar(iui_ctx_t *ctx) {
     return fill;
 }
 
-static void ex_mc_mount_tag_pill(iui_ctx_t *ctx, const char *init_lbl, iui_node_t *out_box, iui_node_t *out_txt) {
+static void ex_mc_mount_tag_pill(iui_ctx_t *ctx, const char *init_lbl, bool fixed_box,
+                                 iui_node_t *out_box, iui_node_t *out_txt) {
     IUI_MOUNT(ctx, iui_builder_parent(ctx)) {
         IUI_BOX(&(iui_box_t){
             .layout = { .pad = iui_pad_xy_rem(0.42f, 0.14f), .align_y = IUI_CENTER },
@@ -977,7 +1603,7 @@ static void ex_mc_mount_tag_pill(iui_ctx_t *ctx, const char *init_lbl, iui_node_
         }) {
             *out_box = iui_builder_parent(ctx);
             *out_txt = IUI_TEXT(init_lbl, &(iui_text_t){
-                .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_PRIMARY, .fixed_box = true, .non_selectable = true,
+                .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_PRIMARY, .fixed_box = fixed_box, .non_selectable = true,
             });
         }
     }
@@ -992,13 +1618,38 @@ static void ex_mc_wire_card(iui_ctx_t *ctx, ex_mc_ws_t *ws, iui_node_t card, int
     su->kind = kind;
     su->idx  = idx;
     iui_a11y_set_states(ctx, card, IUI_A11Y_STATE_FOCUSABLE, true);
-    iui_node_on(ctx, card, IUI_EV_CLICK,    false, ex_mc_on_node_click, su);
-    iui_node_on(ctx, card, IUI_EV_KEY_DOWN, false, ex_mc_on_node_key,   su);
+    iui_node_on(ctx, card, IUI_EV_CLICK,         false, ex_mc_on_node_click, su);
+    iui_node_on(ctx, card, IUI_EV_KEY_DOWN,      false, ex_mc_on_node_key,   su);
+    iui_node_on(ctx, card, IUI_EV_POINTER_ENTER, false, ex_mc_on_card_enter, su);
+    iui_node_on(ctx, card, IUI_EV_POINTER_LEAVE, false, ex_mc_on_card_leave, su);
+}
+
+static void ex_mc_wire_drop_target(iui_ctx_t *ctx, ex_mc_ws_t *ws, iui_node_t card, int32_t drop_kind, int32_t target_idx) {
+    if (iui_node_is_null(card) || !ws) return;
+    ex_mc_drop_ud_t *du = (ex_mc_drop_ud_t *)iui_scope_alloc(ctx, sizeof(ex_mc_drop_ud_t));
+    if (!du) return;
+    du->ws         = ws;
+    du->drop_kind  = drop_kind;
+    du->target_idx = target_idx;
+    iui_node_on(ctx, card, IUI_EV_DRAG_OVER, false, ex_mc_on_drop_target_over, du);
+    iui_node_on(ctx, card, IUI_EV_DROP,      false, ex_mc_on_drop_target_drop, du);
+}
+
+static void ex_mc_wire_draggable_app(iui_ctx_t *ctx, ex_mc_ws_t *ws, iui_node_t card, uint32_t app_idx) {
+    if (iui_node_is_null(card) || !ws) return;
+    ex_mc_app_dnd_ud_t *du = (ex_mc_app_dnd_ud_t *)iui_scope_alloc(ctx, sizeof(ex_mc_app_dnd_ud_t));
+    if (!du) return;
+    du->ws      = ws;
+    du->app_idx = app_idx;
+    iui_node_set_draggable(ctx, card, true, EX_MC_DRAG_APP_TYPE, du);
+    iui_node_on(ctx, card, IUI_EV_DRAG_START, false, ex_mc_on_app_drag_start, du);
+    iui_node_on(ctx, card, IUI_EV_DRAG_END,   false, ex_mc_on_app_drag_end,   du);
 }
 
 static void ex_mc_mount_proc_cards(iui_ctx_t *ctx, site_app_t *app, ex_mc_ws_t *ws) {
+    ex_mc_rt_t *rt = ws->rt;
     IUI_MOUNT(ctx, iui_builder_parent(ctx)) {
-        /* Core Group 1 */
+        /* Core Group 1 (CCD 0 — valid drag drop zone!) */
         IUI_BOX(&(iui_box_t){
             .layout = { .dir = IUI_DIR_COL, .gap = iui_rem(0.36f), .pad = iui_pad_xy_rem(0.72f, 0.62f),
                         .w = iui_pct(100.0f), .no_shrink = true, .cursor = IUI_CURSOR_POINTER },
@@ -1012,11 +1663,12 @@ static void ex_mc_mount_proc_cards(iui_ctx_t *ctx, site_app_t *app, ex_mc_ws_t *
                 IUI_TEXT_BIND(app->ex_mc_ccd1_pct, &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_ACCENT_FG, .monospace = true, .fixed_box = true, .no_shrink = true, .non_selectable = true });
             }
             ws->bar_ccd1 = ex_mc_mount_bar(ctx);
-            IUI_TEXT("Cores 0-7 \xC2\xB7 16-23", &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY, .wrap = true, .non_selectable = true });
+            IUI_TEXT("CCD 0 \xC2\xB7 Cores 0-7 \xC2\xB7 16-23", &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY, .wrap = true, .non_selectable = true });
         }
         ex_mc_wire_card(ctx, ws, ws->card_ccd1, 1, 0);
+        ex_mc_wire_drop_target(ctx, ws, ws->card_ccd1, 2, 0);
 
-        /* Core Group 2 */
+        /* Core Group 2 (CCD 1 — valid drag drop zone!) */
         IUI_BOX(&(iui_box_t){
             .layout = { .dir = IUI_DIR_COL, .gap = iui_rem(0.36f), .pad = iui_pad_xy_rem(0.72f, 0.62f),
                         .w = iui_pct(100.0f), .no_shrink = true, .cursor = IUI_CURSOR_POINTER },
@@ -1030,11 +1682,12 @@ static void ex_mc_mount_proc_cards(iui_ctx_t *ctx, site_app_t *app, ex_mc_ws_t *
                 IUI_TEXT_BIND(app->ex_mc_ccd2_pct, &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_ACCENT_FG, .monospace = true, .fixed_box = true, .no_shrink = true, .non_selectable = true });
             }
             ws->bar_ccd2 = ex_mc_mount_bar(ctx);
-            IUI_TEXT("Cores 8-15 \xC2\xB7 24-31", &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY, .wrap = true, .non_selectable = true });
+            IUI_TEXT("CCD 1 \xC2\xB7 Cores 8-15 \xC2\xB7 24-31", &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY, .wrap = true, .non_selectable = true });
         }
         ex_mc_wire_card(ctx, ws, ws->card_ccd2, 1, 1);
+        ex_mc_wire_drop_target(ctx, ws, ws->card_ccd2, 2, 1);
 
-        /* System RAM */
+        /* System RAM (32 GB DDR5) */
         IUI_BOX(&(iui_box_t){
             .layout = { .dir = IUI_DIR_COL, .gap = iui_rem(0.36f), .pad = iui_pad_xy_rem(0.72f, 0.62f),
                         .w = iui_pct(100.0f), .no_shrink = true, .cursor = IUI_CURSOR_POINTER },
@@ -1045,10 +1698,10 @@ static void ex_mc_mount_proc_cards(iui_ctx_t *ctx, site_app_t *app, ex_mc_ws_t *
             ws->card_ram = iui_builder_parent(ctx);
             IUI_ROW(&(iui_row_t){ .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER, .gap = iui_rem(0.30f), .w = iui_pct(100.0f) }) {
                 IUI_TEXT("System RAM", &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_PRIMARY, .overflow = IUI_TEXT_ELLIPSIS, .non_selectable = true });
-                IUI_TEXT("42%", &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .monospace = true, .no_shrink = true, .non_selectable = true });
+                IUI_TEXT_BIND(rt->ram_pct_txt, &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .monospace = true, .fixed_box = true, .no_shrink = true, .non_selectable = true });
             }
             ws->bar_ram = ex_mc_mount_bar(ctx);
-            IUI_TEXT("6.1 / 14.7 GiB \xC2\xB7 Shared APU", &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY, .monospace = true, .wrap = true, .non_selectable = true });
+            IUI_TEXT_BIND(rt->ram_sub_txt, &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY, .monospace = true, .wrap = true, .non_selectable = true });
         }
         ex_mc_wire_card(ctx, ws, ws->card_ram, 2, 0);
     }
@@ -1091,7 +1744,7 @@ static void ex_mc_mount_apps_col(iui_ctx_t *ctx, site_app_t *app, ex_mc_ws_t *ws
             IUI_SEGMENTED(&(iui_segmented_t){
                 .labels = k_filters, .count = 3u, .active = app->ex_mc_filter,
                 .a11y_label = "Filter open applications",
-                .on_change = ex_mc_on_filter_change, .ud = app,
+                .on_change = ex_mc_on_filter_change, .ud = ws->rt,
             });
             for (uint32_t i = 0u; i < EX_MC_APP_COUNT; i++) {
                 char a11y[96];
@@ -1100,7 +1753,7 @@ static void ex_mc_mount_apps_col(iui_ctx_t *ctx, site_app_t *app, ex_mc_ws_t *ws
                 iui_node_t card = iui_build_box(ctx, &(iui_box_t){
                     .layout = { .dir = IUI_DIR_COL, .gap = iui_rem(0.38f),
                                 .pad = iui_pad_xy_rem(0.75f, 0.58f), .w = iui_pct(100.0f),
-                                .min_h = iui_rem(4.0f), .cursor = IUI_CURSOR_POINTER },
+                                .min_h = iui_rem(4.0f), .cursor = IUI_CURSOR_GRAB },
                     .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_BORDER_SUBTLE,
                                 .border_w = 1.0f, .radius_rem = 0.50f },
                     .role   = IUI_A11Y_ROLE_BUTTON, .a11y_label = a11y,
@@ -1124,12 +1777,14 @@ static void ex_mc_mount_apps_col(iui_ctx_t *ctx, site_app_t *app, ex_mc_ws_t *ws
                         });
                     }
                     IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.32f), .wrap = true, .align_y = IUI_CENTER }) {
-                        ex_mc_mount_tag_pill(ctx, "Direct Bypass", &ws->app_tag_status[i], &ws->app_tag_status_txt[i]);
-                        ex_mc_mount_tag_pill(ctx, "Gaming GPU",    &ws->app_tag_gpu[i],    &ws->app_tag_gpu_txt[i]);
-                        ex_mc_mount_tag_pill(ctx, "Group 1",       &ws->app_tag_ccd[i],    &ws->app_tag_ccd_txt[i]);
+                        ex_mc_mount_tag_pill(ctx, "Direct Bypass", true,  &ws->app_tag_status[i], &ws->app_tag_status_txt[i]);
+                        ex_mc_mount_tag_pill(ctx, "Radeon 610M",   true,  &ws->app_tag_gpu[i],    &ws->app_tag_gpu_txt[i]);
+                        ex_mc_mount_tag_pill(ctx, "CCD 0",         true,  &ws->app_tag_ccd[i],    &ws->app_tag_ccd_txt[i]);
+                        ex_mc_mount_tag_pill(ctx, "Game",          false, &ws->app_tag_flags[i],  &ws->app_tag_flags_txt[i]);
                     }
                 }
                 ex_mc_wire_card(ctx, ws, card, 0, (int32_t)i);
+                ex_mc_wire_draggable_app(ctx, ws, card, i);
                 ws->app_cards[i] = card;
             }
         }
@@ -1138,7 +1793,7 @@ static void ex_mc_mount_apps_col(iui_ctx_t *ctx, site_app_t *app, ex_mc_ws_t *ws
 
 static void ex_mc_mount_gpu_cards(iui_ctx_t *ctx, site_app_t *app, ex_mc_ws_t *ws) {
     IUI_MOUNT(ctx, iui_builder_parent(ctx)) {
-        /* RTX 5060 */
+        /* RTX 5060 (valid drag drop zone!) */
         IUI_BOX(&(iui_box_t){
             .layout = { .dir = IUI_DIR_COL, .gap = iui_rem(0.42f), .pad = iui_pad_xy_rem(0.76f, 0.68f),
                         .w = iui_pct(100.0f), .cursor = IUI_CURSOR_POINTER },
@@ -1156,14 +1811,12 @@ static void ex_mc_mount_gpu_cards(iui_ctx_t *ctx, site_app_t *app, ex_mc_ws_t *w
                 IUI_TEXT_BIND(app->ex_mc_rtx_vram, &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_PRIMARY, .monospace = true, .fixed_box = true, .no_shrink = true, .non_selectable = true });
             }
             ws->bar_rtx = ex_mc_mount_bar(ctx);
-            IUI_ROW(&(iui_row_t){ .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER, .gap = iui_rem(0.25f), .wrap = true, .w = iui_pct(100.0f) }) {
-                IUI_TEXT("Power \xC2\xB7 Load", &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY, .non_selectable = true });
-                IUI_TEXT_BIND(app->ex_mc_rtx_stats, &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .monospace = true, .fixed_box = true, .no_shrink = true, .non_selectable = true });
-            }
+            IUI_TEXT_BIND(app->ex_mc_rtx_stats, &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .monospace = true, .wrap = true, .non_selectable = true });
         }
         ex_mc_wire_card(ctx, ws, ws->card_rtx, 3, 0);
+        ex_mc_wire_drop_target(ctx, ws, ws->card_rtx, 1, 0);
 
-        /* Radeon 610M */
+        /* Radeon 610M (valid drag drop zone!) */
         IUI_BOX(&(iui_box_t){
             .layout = { .dir = IUI_DIR_COL, .gap = iui_rem(0.42f), .pad = iui_pad_xy_rem(0.76f, 0.68f),
                         .w = iui_pct(100.0f), .cursor = IUI_CURSOR_POINTER },
@@ -1181,12 +1834,10 @@ static void ex_mc_mount_gpu_cards(iui_ctx_t *ctx, site_app_t *app, ex_mc_ws_t *w
                 IUI_TEXT_BIND(app->ex_mc_apu_vram, &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_PRIMARY, .monospace = true, .fixed_box = true, .no_shrink = true, .non_selectable = true });
             }
             ws->bar_apu = ex_mc_mount_bar(ctx);
-            IUI_ROW(&(iui_row_t){ .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER, .gap = iui_rem(0.25f), .wrap = true, .w = iui_pct(100.0f) }) {
-                IUI_TEXT("Power \xC2\xB7 Load", &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY, .non_selectable = true });
-                IUI_TEXT_BIND(app->ex_mc_apu_stats, &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .monospace = true, .fixed_box = true, .no_shrink = true, .non_selectable = true });
-            }
+            IUI_TEXT_BIND(app->ex_mc_apu_stats, &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .monospace = true, .wrap = true, .non_selectable = true });
         }
         ex_mc_wire_card(ctx, ws, ws->card_apu, 3, 1);
+        ex_mc_wire_drop_target(ctx, ws, ws->card_apu, 1, 1);
     }
 }
 
@@ -1223,8 +1874,9 @@ static void ex_mc_mount_monitor_cards(iui_ctx_t *ctx, ex_mc_ws_t *ws) {
             IUI_TEXT("DISP-EXT-1", &(iui_text_t){ .role = IUI_TYPE_BODY, .fg_tok = IUI_TOK_FG_PRIMARY, .non_selectable = true });
             IUI_TEXT("2560\xC3\x97" "1440 \xC2\xB7 144 Hz", &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY, .monospace = true, .wrap = true, .non_selectable = true });
             IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.30f), .wrap = true, .align_y = IUI_CENTER }) {
-                IUI_BADGE(&(iui_badge_t){ .text = "VRR", .tone = IUI_TONE_SUCCESS });
-                ex_mc_mount_tag_pill(ctx, "Direct Bypass", &ws->mon_bypass_pill, &ws->mon_bypass_txt);
+                ex_mc_mount_tag_pill(ctx, "VRR On",        false, &ws->mon_ext_vrr_pill,   &ws->mon_ext_vrr_txt);
+                ex_mc_mount_tag_pill(ctx, "100%",          false, &ws->mon_ext_scale_pill, &ws->mon_ext_scale_txt);
+                ex_mc_mount_tag_pill(ctx, "Direct Bypass", true,  &ws->mon_bypass_pill,    &ws->mon_bypass_txt);
             }
         }
         ex_mc_wire_card(ctx, ws, ws->card_ext, 4, 0);
@@ -1240,8 +1892,9 @@ static void ex_mc_mount_monitor_cards(iui_ctx_t *ctx, ex_mc_ws_t *ws) {
             ws->card_int = iui_builder_parent(ctx);
             IUI_TEXT("DISP-INT-1", &(iui_text_t){ .role = IUI_TYPE_BODY, .fg_tok = IUI_TOK_FG_PRIMARY, .non_selectable = true });
             IUI_TEXT("2560\xC3\x97" "1600 \xC2\xB7 165 Hz", &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY, .monospace = true, .wrap = true, .non_selectable = true });
-            IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.30f), .wrap = true }) {
-                IUI_BADGE(&(iui_badge_t){ .text = "1.25x", .tone = IUI_TONE_ACCENT });
+            IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.30f), .wrap = true, .align_y = IUI_CENTER }) {
+                ex_mc_mount_tag_pill(ctx, "125%",   false, &ws->mon_int_scale_pill, &ws->mon_int_scale_txt);
+                ex_mc_mount_tag_pill(ctx, "VRR Off", false, &ws->mon_int_vrr_pill,  &ws->mon_int_vrr_txt);
             }
         }
         ex_mc_wire_card(ctx, ws, ws->card_int, 4, 1);
@@ -1267,9 +1920,264 @@ static void ex_mc_mount_monitors_col(iui_ctx_t *ctx, ex_mc_ws_t *ws, bool stretc
     }
 }
 
+/* Reactive Per-Node Inspector Panel (5 full interactive node views!) */
+static void ex_mc_mount_inspector_slot(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
+    ex_mc_rt_t *rt = (ex_mc_rt_t *)ud;
+    if (!rt || !rt->app) return;
+    site_app_t *app = rt->app;
+    int32_t sel_kind = iui_sig_get_i32(ctx, app->ex_mc_sel_kind);
+    int32_t hw_idx   = iui_sig_get_i32(ctx, app->ex_mc_sel_hw_idx);
+
+    IUI_MOUNT(ctx, parent) {
+        if (sel_kind == 3) {
+            /* 1. GPU Node Inspector (RTX 5060 / Radeon 610M) */
+            static const char *const k_policies[3] = { "Balanced", "dGPU Only", "APU Eco" };
+            int gi = (hw_idx == 1) ? 1 : 0;
+            IUI_COL(&(iui_col_t){ .gap = iui_rem(0.55f), .w = iui_pct(100.0f) }) {
+                IUI_TEXT_BIND(app->ex_mc_insp_body, &(iui_text_t){
+                    .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true,
+                });
+                IUI_COL(&(iui_col_t){ .gap = iui_rem(0.24f), .w = iui_pct(100.0f) }) {
+                    IUI_TEXT("Desktop Policy", &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true });
+                    IUI_SEGMENTED(&(iui_segmented_t){
+                        .labels = k_policies, .count = 3u, .active = rt->gpu_policy_sig,
+                        .a11y_label = "Desktop GPU routing policy",
+                        .on_change = ex_mc_on_gpu_policy, .ud = rt,
+                    });
+                }
+                IUI_COL(&(iui_col_t){ .gap = iui_rem(0.28f), .w = iui_pct(100.0f) }) {
+                    IUI_SLIDER(&(iui_slider_t){
+                        .label = "Auto Memory Saver",
+                        .value = rt->mem_saver_sig,
+                        .min_val = 50.0f, .max_val = 95.0f, .step = 5.0f,
+                    });
+                    IUI_ROW(&(iui_row_t){ .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER,
+                                          .gap = iui_rem(0.35f), .wrap = true, .w = iui_pct(100.0f) }) {
+                        IUI_TEXT_BIND(rt->mem_saver_txt, &(iui_text_t){
+                            .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .monospace = true, .fixed_box = true,
+                        });
+                        IUI_BADGE(&(iui_badge_t){
+                            .label_sig = rt->mem_warn_lbl,
+                            .tone_sig  = rt->mem_warn_tone,
+                        });
+                    }
+                }
+                if (gi == 0) {
+                    IUI_TOGGLE_SWITCH(&(iui_switch_t){
+                        .label     = "Direct Bypass",
+                        .sublabel  = "Zero-copy DISP-EXT-1 scanout",
+                        .checked   = app->ex_mc_direct_bypass,
+                        .on_change = ex_mc_on_bypass_switch,
+                        .ud        = rt,
+                    });
+                }
+            }
+        } else if (sel_kind == 4) {
+            /* 2. Monitor Node Inspector (DISP-EXT-1 / DISP-INT-1) */
+            static const char *const k_scales[3] = { "100%", "125%", "150%" };
+            IUI_COL(&(iui_col_t){ .gap = iui_rem(0.55f), .w = iui_pct(100.0f) }) {
+                IUI_TEXT_BIND(app->ex_mc_insp_body, &(iui_text_t){
+                    .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true,
+                });
+                IUI_COL(&(iui_col_t){ .gap = iui_rem(0.24f), .w = iui_pct(100.0f) }) {
+                    IUI_TEXT("Display Scale", &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true });
+                    IUI_SEGMENTED(&(iui_segmented_t){
+                        .labels = k_scales, .count = 3u, .active = rt->mon_scale_sig,
+                        .a11y_label = "Display scaling factor",
+                        .on_change = ex_mc_on_mon_scale, .ud = rt,
+                    });
+                }
+                IUI_TOGGLE_SWITCH(&(iui_switch_t){
+                    .label     = "VRR / Adaptive Sync",
+                    .sublabel  = "Sync panel refresh to frame pacing",
+                    .checked   = rt->mon_vrr_sig,
+                    .on_change = ex_mc_on_mon_vrr,
+                    .ud        = rt,
+                });
+            }
+        } else if (sel_kind == 2) {
+            /* 3. RAM Node Inspector (32 GB DDR5 — live sorted Top Memory Consumers!) */
+            uint32_t order[EX_MC_APP_COUNT];
+            float    mibs[EX_MC_APP_COUNT];
+            for (uint32_t i = 0u; i < EX_MC_APP_COUNT; i++) {
+                order[i] = i;
+                mibs[i]  = ex_mc_app_live_ram_mib(rt, i);
+            }
+            for (uint32_t i = 1u; i < EX_MC_APP_COUNT; i++) {
+                uint32_t k = order[i];
+                float km = mibs[k];
+                uint32_t j = i;
+                while (j > 0u && mibs[order[j - 1u]] < km) {
+                    order[j] = order[j - 1u];
+                    j--;
+                }
+                order[j] = k;
+            }
+            float max_mib = mibs[order[0]] > 1.0f ? mibs[order[0]] : 1.0f;
+
+            IUI_COL(&(iui_col_t){ .gap = iui_rem(0.45f), .w = iui_pct(100.0f) }) {
+                IUI_TEXT_BIND(app->ex_mc_insp_body, &(iui_text_t){
+                    .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true,
+                });
+                IUI_TEXT("Top Memory Consumers", &(iui_text_t){
+                    .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY, .wrap = true,
+                });
+                for (uint32_t r = 0u; r < EX_MC_APP_COUNT; r++) {
+                    uint32_t ai = order[r];
+                    float frac = iui_clampf(mibs[ai] / max_mib, 0.08f, 1.0f);
+                    char mem_lbl[24], a11y[96];
+                    if (mibs[ai] >= 1024.0f) {
+                        snprintf(mem_lbl, sizeof(mem_lbl), "%.2f GiB", (double)(mibs[ai] / 1024.0f));
+                    } else {
+                        snprintf(mem_lbl, sizeof(mem_lbl), "%.0f MiB", (double)mibs[ai]);
+                    }
+                    snprintf(a11y, sizeof(a11y), "Inspect %s memory details", k_mc_apps[ai].name);
+
+                    iui_node_t row = iui_build_box(ctx, &(iui_box_t){
+                        .layout = { .dir = IUI_DIR_COL, .gap = iui_rem(0.24f),
+                                    .pad = iui_pad_xy_rem(0.55f, 0.42f),
+                                    .w = iui_pct(100.0f), .min_h = iui_rem(2.50f),
+                                    .cursor = IUI_CURSOR_POINTER },
+                        .style  = { .bg_tok = IUI_TOK_SURFACE_ELEVATED, .border_tok = IUI_TOK_BORDER_SUBTLE,
+                                    .border_w = 1.0f, .radius_rem = 0.40f },
+                        .role   = IUI_A11Y_ROLE_BUTTON, .a11y_label = a11y,
+                    });
+                    IUI_INTO(row) {
+                        IUI_ROW(&(iui_row_t){ .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER,
+                                              .gap = iui_rem(0.35f), .w = iui_pct(100.0f) }) {
+                            IUI_TEXT(k_mc_apps[ai].name, &(iui_text_t){
+                                .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_PRIMARY,
+                                .overflow = IUI_TEXT_ELLIPSIS, .non_selectable = true,
+                            });
+                            IUI_TEXT(mem_lbl, &(iui_text_t){
+                                .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_ACCENT_FG,
+                                .monospace = true, .no_shrink = true, .non_selectable = true,
+                            });
+                        }
+                        iui_node_t bar = ex_mc_mount_bar(ctx);
+                        if (iui_node_is_alive(ctx, bar)) {
+                            iui_style_t bst = *iui_node_get_style(ctx, bar);
+                            bst.bg_kind        = IUI_BG_SOLID;
+                            bst.bg_tok         = (app->ex_mc_app_gpu[ai] == 0) ? IUI_TOK_SUCCESS_FG : IUI_TOK_ACCENT;
+                            bst.use_paint_frac = true;
+                            bst.paint_w_frac   = frac;
+                            bst.paint_h_frac   = 1.0f;
+                            iui_node_set_style(ctx, bar, &bst);
+                        }
+                    }
+                    ex_mc_select_ud_t *su = (ex_mc_select_ud_t *)iui_scope_alloc(ctx, sizeof(ex_mc_select_ud_t));
+                    if (su) {
+                        su->rt = rt; su->app = app; su->kind = 0; su->idx = (int32_t)ai;
+                        iui_a11y_set_states(ctx, row, IUI_A11Y_STATE_FOCUSABLE, true);
+                        iui_node_on(ctx, row, IUI_EV_CLICK,    false, ex_mc_on_node_click, su);
+                        iui_node_on(ctx, row, IUI_EV_KEY_DOWN, false, ex_mc_on_node_key,   su);
+                    }
+                }
+            }
+        } else if (sel_kind == 1) {
+            /* 4. CPU Core Group Inspector (CCD 0 / CCD 1 — pinned apps + 1-click migrate!) */
+            int32_t ci  = (hw_idx == 1) ? 1 : 0;
+            int32_t dst = 1 - ci;
+            char btn_lbl[24];
+            snprintf(btn_lbl, sizeof(btn_lbl), "Move to CCD %d", dst);
+
+            IUI_COL(&(iui_col_t){ .gap = iui_rem(0.45f), .w = iui_pct(100.0f) }) {
+                IUI_TEXT_BIND(app->ex_mc_insp_body, &(iui_text_t){
+                    .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true,
+                });
+                IUI_TEXT("Pinned Workloads", &(iui_text_t){
+                    .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY, .wrap = true,
+                });
+                uint32_t pinned_cnt = 0u;
+                for (uint32_t i = 0u; i < EX_MC_APP_COUNT; i++) {
+                    if (app->ex_mc_app_ccd[i] != ci) continue;
+                    pinned_cnt++;
+                    char load_lbl[16], a11y[96];
+                    snprintf(load_lbl, sizeof(load_lbl), "%.0f%% CPU", (double)k_mc_apps[i].cpu_load_pct);
+                    snprintf(a11y, sizeof(a11y), "Move %s to CCD %d", k_mc_apps[i].name, dst);
+                    ex_mc_migrate_ud_t *mu = (ex_mc_migrate_ud_t *)iui_scope_alloc(ctx, sizeof(ex_mc_migrate_ud_t));
+                    if (mu) { mu->rt = rt; mu->app_idx = i; mu->dst_ccd = dst; }
+
+                    IUI_BOX(&(iui_box_t){
+                        .layout = { .dir = IUI_DIR_COL, .gap = iui_rem(0.32f),
+                                    .pad = iui_pad_xy_rem(0.55f, 0.45f), .w = iui_pct(100.0f) },
+                        .style  = { .bg_tok = IUI_TOK_SURFACE_ELEVATED, .border_tok = IUI_TOK_BORDER_SUBTLE,
+                                    .border_w = 1.0f, .radius_rem = 0.42f },
+                    }) {
+                        IUI_ROW(&(iui_row_t){ .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER,
+                                              .gap = iui_rem(0.30f), .w = iui_pct(100.0f) }) {
+                            IUI_TEXT(k_mc_apps[i].name, &(iui_text_t){
+                                .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_PRIMARY,
+                                .overflow = IUI_TEXT_ELLIPSIS, .non_selectable = true,
+                            });
+                            IUI_TEXT(load_lbl, &(iui_text_t){
+                                .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY,
+                                .monospace = true, .no_shrink = true, .non_selectable = true,
+                            });
+                        }
+                        IUI_BUTTON(&(iui_btn_t){
+                            .label      = btn_lbl,
+                            .a11y_label = a11y,
+                            .variant    = IUI_BTN_TINTED,
+                            .on_click   = ex_mc_on_migrate_ccd,
+                            .ud         = mu,
+                        });
+                    }
+                }
+                if (pinned_cnt == 0u) {
+                    IUI_TEXT("No apps pinned to this CCD. Drag any app card onto this Core Group to pin it.", &(iui_text_t){
+                        .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY, .wrap = true,
+                    });
+                }
+            }
+        } else {
+            /* 5. App Node Inspector (GPU Target, CPU Affinity, Game Mode, Post-FX, Remember Rule) */
+            static const char *const k_gpu_opts[2] = { "RTX 5060", "Radeon 610M" };
+            static const char *const k_ccd_opts[3] = { "CCD 0", "CCD 1", "Auto" };
+            IUI_COL(&(iui_col_t){ .gap = iui_rem(0.50f), .w = iui_pct(100.0f) }) {
+                IUI_COL(&(iui_col_t){ .gap = iui_rem(0.22f), .w = iui_pct(100.0f) }) {
+                    IUI_TEXT("GPU Target", &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true });
+                    IUI_SEGMENTED(&(iui_segmented_t){
+                        .labels = k_gpu_opts, .count = 2u, .active = app->ex_mc_gpu_sel,
+                        .a11y_label = "Assign app GPU target",
+                        .on_change = ex_mc_on_gpu_change, .ud = rt,
+                    });
+                }
+                IUI_COL(&(iui_col_t){ .gap = iui_rem(0.22f), .w = iui_pct(100.0f) }) {
+                    IUI_TEXT("CPU Affinity", &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true });
+                    IUI_SEGMENTED(&(iui_segmented_t){
+                        .labels = k_ccd_opts, .count = 3u, .active = app->ex_mc_ccd_sel,
+                        .a11y_label = "Assign app CPU affinity",
+                        .on_change = ex_mc_on_ccd_change, .ud = rt,
+                    });
+                }
+                IUI_TOGGLE_SWITCH(&(iui_switch_t){
+                    .label     = "Game Mode",
+                    .sublabel  = "Direct Bypass & low-latency pacing",
+                    .checked   = rt->app_game_mode_sig,
+                    .on_change = ex_mc_on_app_game_mode,
+                    .ud        = rt,
+                });
+                IUI_TOGGLE_SWITCH(&(iui_switch_t){
+                    .label     = "Post-FX",
+                    .sublabel  = "Linear-light shader pass (+48 MiB)",
+                    .checked   = rt->app_post_fx_sig,
+                    .on_change = ex_mc_on_app_post_fx,
+                    .ud        = rt,
+                });
+                IUI_TOGGLE_SWITCH(&(iui_switch_t){
+                    .label     = "Remember Rule",
+                    .sublabel  = "Persist GPU & CCD rule on launch",
+                    .checked   = rt->app_remember_sig,
+                    .on_change = ex_mc_on_app_remember,
+                    .ud        = rt,
+                });
+            }
+        }
+    }
+}
+
 static void ex_mc_mount_overview_and_smooth(iui_ctx_t *ctx, site_app_t *app, ex_mc_ws_t *ws, bool docked_rail) {
-    static const char *const k_gpu_opts[2] = { "Gaming GPU", "Integrated" };
-    static const char *const k_ccd_opts[3] = { "Group 1", "Group 2", "Auto" };
     (void)docked_rail;
 
     IUI_MOUNT(ctx, iui_builder_parent(ctx)) {
@@ -1277,7 +2185,7 @@ static void ex_mc_mount_overview_and_smooth(iui_ctx_t *ctx, site_app_t *app, ex_
             .layout = { .dir = IUI_DIR_COL, .align_y = IUI_START,
                         .gap = iui_rem(0.90f), .w = iui_pct(100.0f) },
         }) {
-            /* Top: SYSTEM OVERVIEW + Selected App Routing Inspector */
+            /* Top: SYSTEM OVERVIEW + Selected Per-Node Inspector */
             IUI_COL(&(iui_col_t){ .gap = iui_rem(0.62f), .w = iui_pct(100.0f) }) {
                 IUI_TEXT("SYSTEM OVERVIEW", &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY, .wrap = true });
 
@@ -1313,7 +2221,7 @@ static void ex_mc_mount_overview_and_smooth(iui_ctx_t *ctx, site_app_t *app, ex_
                     });
                 }
 
-                /* Live Hardware & App Routing Inspector */
+                /* Live Hardware & App Routing Inspector (per-node reactive controls!) */
                 IUI_BOX(&(iui_box_t){
                     .layout = { .dir = IUI_DIR_COL, .gap = iui_rem(0.50f), .pad = iui_pad_xy_rem(0.75f, 0.68f),
                                 .w = iui_pct(100.0f), .no_shrink = true },
@@ -1331,38 +2239,7 @@ static void ex_mc_mount_overview_and_smooth(iui_ctx_t *ctx, site_app_t *app, ex_
                         .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .monospace = true, .wrap = true,
                     });
 
-                    /* Hardware node details (shown when inspecting CPU / RAM / GPU / Monitor) */
-                    IUI_BOX(&(iui_box_t){
-                        .layout = { .dir = IUI_DIR_COL, .gap = iui_rem(0.35f), .w = iui_pct(100.0f) },
-                    }) {
-                        ws->insp_hw_detail = iui_builder_parent(ctx);
-                        IUI_TEXT_BIND(app->ex_mc_insp_body, &(iui_text_t){
-                            .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true,
-                        });
-                    }
-
-                    /* App routing controls (shown when inspecting an Open App) */
-                    IUI_BOX(&(iui_box_t){
-                        .layout = { .dir = IUI_DIR_COL, .gap = iui_rem(0.45f), .w = iui_pct(100.0f) },
-                    }) {
-                        ws->insp_app_controls = iui_builder_parent(ctx);
-                        IUI_COL(&(iui_col_t){ .gap = iui_rem(0.22f), .w = iui_pct(100.0f) }) {
-                            IUI_TEXT("GPU Affinity", &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true });
-                            IUI_SEGMENTED(&(iui_segmented_t){
-                                .labels = k_gpu_opts, .count = 2u, .active = app->ex_mc_gpu_sel,
-                                .a11y_label = "Assign app GPU affinity",
-                                .on_change = ex_mc_on_gpu_change, .ud = app,
-                            });
-                        }
-                        IUI_COL(&(iui_col_t){ .gap = iui_rem(0.22f), .w = iui_pct(100.0f) }) {
-                            IUI_TEXT("CPU Core Group", &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true });
-                            IUI_SEGMENTED(&(iui_segmented_t){
-                                .labels = k_ccd_opts, .count = 3u, .active = app->ex_mc_ccd_sel,
-                                .a11y_label = "Assign app CPU core group",
-                                .on_change = ex_mc_on_ccd_change, .ud = app,
-                            });
-                        }
-                    }
+                    IUI_REACTIVE_SLOT(ws->rt->insp_slot_sig, ex_mc_mount_inspector_slot, ws->rt);
                 }
             }
 
@@ -1456,33 +2333,41 @@ static void ex_mc_mount_4col_graph(iui_ctx_t *ctx, site_app_t *app, ex_mc_ws_t *
             /* Col 1: Processor & Memory */
             ex_mc_mount_proc_col(ctx, app, ws, true, false);
 
-            /* Channel 1: CPU -> Apps Purple Bezier Ribbons */
+            /* Channel 1: CPU -> Apps Purple Bezier Ribbons (dim layer + spotlight hi layer) */
             IUI_BOX(&(iui_box_t){ .layout = { .w = iui_pct(100.0f), .h = iui_pct(100.0f) } }) {
-                ws->chan_cpu       = iui_builder_parent(ctx);
-                ws->rib_cpu_purple = ex_mc_add_abs_vec(ctx, ws->chan_cpu);
+                ws->chan_cpu    = iui_builder_parent(ctx);
+                ws->rib_cpu_dim = ex_mc_add_abs_vec(ctx, ws->chan_cpu);
+                ws->rib_cpu_hi  = ex_mc_add_abs_vec(ctx, ws->chan_cpu);
             }
 
             /* Col 2: Open Apps */
             ex_mc_mount_apps_col(ctx, app, ws, true);
 
-            /* Channel 2: Apps -> Graphics Multi-Color Bezier Ribbons */
+            /* Channel 2: Apps -> Graphics Multi-Color Bezier Ribbons (dim layers beneath spotlight hi layers) */
             IUI_BOX(&(iui_box_t){ .layout = { .w = iui_pct(100.0f), .h = iui_pct(100.0f) } }) {
-                ws->chan_gpu        = iui_builder_parent(ctx);
-                ws->rib_gpu_cyan    = ex_mc_add_abs_vec(ctx, ws->chan_gpu);
-                ws->rib_gpu_amber   = ex_mc_add_abs_vec(ctx, ws->chan_gpu);
-                ws->rib_gpu_green   = ex_mc_add_abs_vec(ctx, ws->chan_gpu);
-                ws->rib_gpu_crimson = ex_mc_add_abs_vec(ctx, ws->chan_gpu);
+                ws->chan_gpu       = iui_builder_parent(ctx);
+                ws->rib_gpu_cy_dim = ex_mc_add_abs_vec(ctx, ws->chan_gpu);
+                ws->rib_gpu_am_dim = ex_mc_add_abs_vec(ctx, ws->chan_gpu);
+                ws->rib_gpu_gr_dim = ex_mc_add_abs_vec(ctx, ws->chan_gpu);
+                ws->rib_gpu_cr_dim = ex_mc_add_abs_vec(ctx, ws->chan_gpu);
+                ws->rib_gpu_cy_hi  = ex_mc_add_abs_vec(ctx, ws->chan_gpu);
+                ws->rib_gpu_am_hi  = ex_mc_add_abs_vec(ctx, ws->chan_gpu);
+                ws->rib_gpu_gr_hi  = ex_mc_add_abs_vec(ctx, ws->chan_gpu);
+                ws->rib_gpu_cr_hi  = ex_mc_add_abs_vec(ctx, ws->chan_gpu);
             }
 
             /* Col 3: Graphics */
             ex_mc_mount_gpu_col(ctx, app, ws, true, false);
 
-            /* Channel 3: Graphics -> Monitors Solid & Dashed Bezier Ribbons */
+            /* Channel 3: Graphics -> Monitors Solid & Dashed Bezier Ribbons (dim + hi layers) */
             IUI_BOX(&(iui_box_t){ .layout = { .w = iui_pct(100.0f), .h = iui_pct(100.0f) } }) {
-                ws->chan_mon      = iui_builder_parent(ctx);
-                ws->rib_mon_cross = ex_mc_add_abs_vec(ctx, ws->chan_mon);
-                ws->rib_mon_apu   = ex_mc_add_abs_vec(ctx, ws->chan_mon);
-                ws->rib_mon_dgpu  = ex_mc_add_abs_vec(ctx, ws->chan_mon);
+                ws->chan_mon          = iui_builder_parent(ctx);
+                ws->rib_mon_cross_dim = ex_mc_add_abs_vec(ctx, ws->chan_mon);
+                ws->rib_mon_apu_dim   = ex_mc_add_abs_vec(ctx, ws->chan_mon);
+                ws->rib_mon_dgpu_dim  = ex_mc_add_abs_vec(ctx, ws->chan_mon);
+                ws->rib_mon_cross_hi  = ex_mc_add_abs_vec(ctx, ws->chan_mon);
+                ws->rib_mon_apu_hi    = ex_mc_add_abs_vec(ctx, ws->chan_mon);
+                ws->rib_mon_dgpu_hi   = ex_mc_add_abs_vec(ctx, ws->chan_mon);
             }
 
             /* Col 4: Monitors */
@@ -1505,13 +2390,30 @@ static void ex_mc_mount_4col_graph(iui_ctx_t *ctx, site_app_t *app, ex_mc_ws_t *
     }
 }
 
+static ex_mc_ws_t *ex_mc_ws_init(iui_ctx_t *ctx, ex_mc_rt_t *rt) {
+    ex_mc_ws_t *ws = (ex_mc_ws_t *)iui_scope_calloc(ctx, 1u, sizeof(ex_mc_ws_t));
+    if (!ws) return NULL;
+    ws->rt               = rt;
+    ws->app              = rt->app;
+    ws->hover_kind       = -1;
+    ws->hover_idx        = -1;
+    ws->drag_app_idx     = -1;
+    ws->drag_over_target = -1;
+    rt->active_ws        = ws;
+    iui_on_cleanup(ctx, ex_mc_ws_cleanup, ws);
+    /* Scope-owned capture listener moves floating drag pill smoothly with 0 layout passes! */
+    iui_node_t wroot = iui_win_root(ctx, rt->app->win);
+    if (!iui_node_is_null(wroot)) {
+        iui_node_on(ctx, wroot, IUI_EV_POINTER_MOVE, true, ex_mc_on_drag_pointer_move, ws);
+    }
+    return ws;
+}
+
 static void ex_mc_mount_ws_wide(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
     ex_mc_rt_t *rt = (ex_mc_rt_t *)ud;
     site_app_t *app = rt->app;
-    ex_mc_ws_t *ws = (ex_mc_ws_t *)iui_scope_calloc(ctx, 1u, sizeof(ex_mc_ws_t));
+    ex_mc_ws_t *ws = ex_mc_ws_init(ctx, rt);
     if (!ws) return;
-    ws->rt  = rt;
-    ws->app = app;
 
     IUI_MOUNT(ctx, parent) {
         IUI_BOX(&(iui_box_t){
@@ -1529,9 +2431,9 @@ static void ex_mc_mount_ws_wide(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                 ex_mc_mount_legend(ctx, ws);
             }
 
-            /* Docked Right Rail: SYSTEM OVERVIEW + App Routing Inspector + FRAME SMOOTHNESS */
+            /* Docked Right Rail: SYSTEM OVERVIEW + Interactive Per-Node Inspector + FRAME SMOOTHNESS */
             IUI_BOX(&(iui_box_t){
-                .layout = { .dir = IUI_DIR_COL, .w = iui_rem(17.5f), .h = iui_pct(100.0f),
+                .layout = { .dir = IUI_DIR_COL, .w = iui_rem(18.5f), .h = iui_pct(100.0f),
                             .pad = iui_pad_xy_rem(0.85f, 0.78f),
                             .no_shrink = true, .scroll_y = true, .auto_gutter = true },
                 .style  = { .bg_tok = IUI_TOK_SURFACE_BASE, .border_tok = IUI_TOK_BORDER_SUBTLE,
@@ -1547,10 +2449,8 @@ static void ex_mc_mount_ws_wide(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
 static void ex_mc_mount_ws_medium(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
     ex_mc_rt_t *rt = (ex_mc_rt_t *)ud;
     site_app_t *app = rt->app;
-    ex_mc_ws_t *ws = (ex_mc_ws_t *)iui_scope_calloc(ctx, 1u, sizeof(ex_mc_ws_t));
+    ex_mc_ws_t *ws = ex_mc_ws_init(ctx, rt);
     if (!ws) return;
-    ws->rt  = rt;
-    ws->app = app;
 
     IUI_MOUNT(ctx, parent) {
         /* Full-Width 4-Column Connected Bezier Graph + Legend + 1-Line Summary Bar */
@@ -1616,7 +2516,7 @@ static void ex_mc_mount_ws_medium(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
         IUI_DRAWER(&(iui_drawer_t){
             .title = "Hardware Inspector",
             .open  = rt->drawer_open_sig,
-            .width = iui_rem(20.0f),
+            .width = iui_rem(21.0f),
         }) {
             ex_mc_mount_overview_and_smooth(ctx, app, ws, true);
         }
@@ -1627,10 +2527,8 @@ static void ex_mc_mount_ws_medium(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
 static void ex_mc_mount_ws_tablet(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
     ex_mc_rt_t *rt = (ex_mc_rt_t *)ud;
     site_app_t *app = rt->app;
-    ex_mc_ws_t *ws = (ex_mc_ws_t *)iui_scope_calloc(ctx, 1u, sizeof(ex_mc_ws_t));
+    ex_mc_ws_t *ws = ex_mc_ws_init(ctx, rt);
     if (!ws) return;
-    ws->rt          = rt;
-    ws->app         = app;
     ws->has_ribbons = false;
 
     IUI_MOUNT(ctx, parent) {
@@ -1649,7 +2547,7 @@ static void ex_mc_mount_ws_tablet(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
         IUI_DRAWER(&(iui_drawer_t){
             .title = "Hardware Inspector",
             .open  = rt->drawer_open_sig,
-            .width = iui_rem(20.5f),
+            .width = iui_rem(21.0f),
         }) {
             ex_mc_mount_overview_and_smooth(ctx, app, ws, true);
         }
@@ -1660,10 +2558,8 @@ static void ex_mc_mount_ws_tablet(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
 static void ex_mc_mount_ws_mobile(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
     ex_mc_rt_t *rt = (ex_mc_rt_t *)ud;
     site_app_t *app = rt->app;
-    ex_mc_ws_t *ws = (ex_mc_ws_t *)iui_scope_calloc(ctx, 1u, sizeof(ex_mc_ws_t));
+    ex_mc_ws_t *ws = ex_mc_ws_init(ctx, rt);
     if (!ws) return;
-    ws->rt          = rt;
-    ws->app         = app;
     ws->has_ribbons = false;
 
     IUI_MOUNT(ctx, parent) {
@@ -1750,18 +2646,47 @@ static void ex_mc_bp_watch_effect(iui_ctx_t *ctx, void *ud) {
 static void ex_mount_multicast(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
     site_app_t *app = (site_app_t *)ud;
     ex_cleanup_all_timers(app);
-    ex_mc_recompute_signals(ctx, app);
 
     ex_mc_rt_t *rt = (ex_mc_rt_t *)iui_scope_calloc(ctx, 1u, sizeof(ex_mc_rt_t));
     if (!rt) return;
     rt->app             = app;
     rt->drawer_open_sig = iui_sig_bool(ctx, false);
 
+    for (uint32_t i = 0u; i < EX_MC_APP_COUNT; i++) {
+        rt->app_game_mode[i]     = k_mc_apps[i].is_game;
+        rt->app_post_fx[i]       = (i == 0u || i == 1u);
+        rt->app_remember_rule[i] = (i == 0u || i == 1u);
+    }
+    rt->app_game_mode_sig = iui_sig_bool(ctx, rt->app_game_mode[0]);
+    rt->app_post_fx_sig   = iui_sig_bool(ctx, rt->app_post_fx[0]);
+    rt->app_remember_sig  = iui_sig_bool(ctx, rt->app_remember_rule[0]);
+
+    rt->gpu_policy_sig = iui_sig_i32(ctx, 0);
+    rt->mem_saver_sig  = iui_sig_f32(ctx, 75.0f);
+    rt->mem_saver_txt  = iui_sig_str(ctx, "Limit 75% \xC2\xB7 VRAM 30%");
+    rt->mem_warn_lbl   = iui_sig_str(ctx, "Headroom OK");
+    rt->mem_warn_tone  = iui_sig_i32(ctx, (int32_t)IUI_TONE_SUCCESS);
+
+    rt->mon_scale[0] = 0; rt->mon_vrr[0] = true;
+    rt->mon_scale[1] = 1; rt->mon_vrr[1] = false;
+    rt->mon_scale_sig = iui_sig_i32(ctx, 0);
+    rt->mon_vrr_sig   = iui_sig_bool(ctx, true);
+
+    rt->ram_pct_txt = iui_sig_str(ctx, "37%");
+    rt->ram_sub_txt = iui_sig_str(ctx, "11.8 / 32.0 GB DDR5");
+    rt->ram_frac    = iui_sig_f32(ctx, 0.37f);
+
+    rt->insp_last_kind = -1;
+    rt->insp_last_hw   = -1;
+    rt->insp_slot_sig  = iui_sig_i32(ctx, 0);
+
+    ex_mc_recompute_signals(ctx, rt, true);
+
     int32_t init_mode = ex_mc_compute_mode(ctx, app, parent);
     rt->mode_sig = iui_sig_i32(ctx, init_mode);
 
     IUI_MOUNT(ctx, parent) {
-        /* Full-Bleed Multicast Root Shell (portal root contains Inspector drawer strictly inside Topology!) */
+        /* Full-Bleed Multicast Root Shell (portal root contains Inspector drawer & Drag Pill strictly inside Topology!) */
         IUI_BOX(&(iui_box_t){
             .layout = { .dir = IUI_DIR_COL, .fill = true, .w = iui_pct(100.0f), .h = iui_grow(1.0f),
                         .clip_overflow = true, .portal_root = true },
@@ -1804,7 +2729,7 @@ static void ex_mount_multicast(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                                 .show_from_bp = IUI_FROM_BP(IUI_BP_MD),
                             });
                         }
-                        IUI_TEXT("AMD Ryzen 9 8940HX \xC2\xB7 32 threads \xC2\xB7 6.1 / 14.7 GiB RAM", &(iui_text_t){
+                        IUI_TEXT("AMD Ryzen 9 8940HX \xC2\xB7 32 threads \xC2\xB7 32 GB DDR5 \xC2\xB7 Drag apps to GPU or CCD", &(iui_text_t){
                             .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY, .monospace = true, .wrap = true,
                             .show_from_bp = IUI_FROM_BP(IUI_BP_LG),
                         });
@@ -1813,14 +2738,14 @@ static void ex_mount_multicast(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
 
                 /* Right: Hardware Scanout Toggle, Medium-Mode Inspector Drawer Toggle & Reset */
                 IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.40f), .wrap = true, .align_y = IUI_CENTER }) {
-                    rt->pill_bypass = ex_mc_mount_chrome_pill(ctx, app, IUI_ICON_ZAP, NULL,
+                    rt->pill_bypass = ex_mc_mount_chrome_pill(ctx, rt, IUI_ICON_ZAP, NULL,
                                                               app->ex_mc_bypass_pill,
                                                               "Toggle Direct Bypass scanout mode",
                                                               ex_mc_on_toggle_bypass, &rt->pill_bypass_txt);
                     rt->pill_inspector = ex_mc_mount_chrome_pill(ctx, rt, IUI_ICON_INFO, "Inspector", IUI_SIG_NULL,
                                                                  "Toggle Hardware Inspector drawer",
                                                                  ex_mc_on_toggle_inspector, &rt->pill_inspector_txt);
-                    rt->pill_reset  = ex_mc_mount_chrome_pill(ctx, app, IUI_ICON_SLIDERS, "Reset Routing", IUI_SIG_NULL,
+                    rt->pill_reset  = ex_mc_mount_chrome_pill(ctx, rt, IUI_ICON_SLIDERS, "Reset Routing", IUI_SIG_NULL,
                                                               "Reset all GPU and CPU topology assignments",
                                                               ex_mc_on_reset_topology, &rt->pill_reset_txt);
                 }
@@ -1833,12 +2758,66 @@ static void ex_mount_multicast(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                 IUI_MATCH(2, ex_mc_mount_ws_tablet, rt);
                 IUI_MATCH(3, ex_mc_mount_ws_mobile, rt);
             }
+
+            /* ── Zero-Layout Floating Drag Pill (z_index = 900, IUI_PE_NONE, transform + opacity only!) ── */
+            {
+                iui_node_t pill = iui_node_create(ctx, IUI_NODE_BOX);
+                iui_node_append(ctx, rt->root_box, pill);
+                iui_layout_in_t pli = iui_layout_in_default();
+                pli.pos           = IUI_POS_ABSOLUTE;
+                pli.inset_x       = iui_px(0.0f);
+                pli.inset_y       = iui_px(0.0f);
+                pli.dir           = IUI_DIR_ROW;
+                pli.align_items   = IUI_CENTER;
+                pli.gap_x         = iui_rem(0.45f);
+                pli.pad           = iui_pad_xy_rem(0.75f, 0.42f);
+                pli.width         = iui_rem(14.8f);
+                pli.max_w         = iui_pct(90.0f);
+                pli.clip_overflow = true;
+                iui_node_set_layout(ctx, pill, &pli);
+
+                iui_style_t pst = iui_style_default();
+                pst.bg_kind        = IUI_BG_SOLID;
+                pst.bg_tok         = IUI_TOK_SURFACE_ELEVATED;
+                pst.border_tok     = IUI_TOK_ACCENT;
+                pst.border_w       = 1.5f;
+                pst.radius         = iui_radii_all(8.0f);
+                pst.elev           = IUI_ELEV_3;
+                pst.opacity        = 0.0f;
+                pst.z_index        = 900;
+                pst.pointer_events = IUI_PE_NONE;
+                pst.has_transform  = true;
+                pst.transform      = iui_affine_identity();
+                pst.transform.tx   = -9999.0f;
+                pst.transform.ty   = -9999.0f;
+                iui_node_set_style(ctx, pill, &pst);
+                rt->drag_pill = pill;
+
+                IUI_INTO(pill) {
+                    iui_node_t pic = IUI_ICON(IUI_ICON_LAYERS, &(iui_icon_spec_t){ .size_rem = 0.90f, .fg_tok = IUI_TOK_ACCENT_FG });
+                    iui_node_set_pointer_events(ctx, pic, IUI_PE_NONE);
+                    IUI_COL(&(iui_col_t){ .gap = iui_rem(0.05f), .w = iui_grow(1.0f) }) {
+                        iui_node_set_pointer_events(ctx, iui_builder_parent(ctx), IUI_PE_NONE);
+                        rt->drag_pill_title = IUI_TEXT("Dragging App", &(iui_text_t){
+                            .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_PRIMARY,
+                            .overflow = IUI_TEXT_ELLIPSIS, .fixed_box = true, .non_selectable = true,
+                        });
+                        rt->drag_pill_hint = IUI_TEXT("Drag to GPU or CCD", &(iui_text_t){
+                            .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_ACCENT_FG,
+                            .overflow = IUI_TEXT_ELLIPSIS, .fixed_box = true, .non_selectable = true,
+                        });
+                        iui_node_set_pointer_events(ctx, rt->drag_pill_title, IUI_PE_NONE);
+                        iui_node_set_pointer_events(ctx, rt->drag_pill_hint,  IUI_PE_NONE);
+                    }
+                }
+            }
         }
     }
 
     iui_node_on_layout(ctx, rt->root_box, ex_mc_on_root_layout, rt);
     (void)iui_effect_create(ctx, ex_mc_bp_watch_effect, rt);
     (void)iui_effect_create(ctx, ex_mc_chrome_sync_effect, rt);
+    (void)iui_effect_create(ctx, ex_mc_mem_saver_effect, rt);
 }
 
 /* ============================================================================================

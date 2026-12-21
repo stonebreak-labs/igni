@@ -1398,9 +1398,9 @@ static void test_examples_showcase_journeys(void) {
         "click-label \"Toggle Direct Bypass scanout mode\"; "
         "assert-visible \"Direct Bypass Active\"; "
         "click-label \"Select Zen Browser for GPU and CPU routing\"; "
-        "click-label --exact \"Gaming GPU\"; "
+        "click-label --exact \"RTX 5060\"; "
         "assert-visible \"1 App Saving Gaming GPU\"; "
-        "click-label --exact \"Integrated\"; "
+        "click-label --exact \"Radeon 610M\"; "
         "assert-visible \"2 Apps Saving Gaming GPU\"; "
         "assert-audit; "
         "route \"#/examples/music-player\"; "
@@ -1982,7 +1982,7 @@ static void test_workbench_portal_containment_and_topology_stress(void) {
                 "click-label \"Inspect DISP-EXT-1 External Monitor\"; assert-visible \"Hardware Inspector\"; assert-audit; key Escape; "
                 "click-label \"Inspect DISP-INT-1 Internal Display\"; assert-visible \"Hardware Inspector\"; assert-audit; key Escape; "
                 "click-label \"Select Zen Browser for GPU and CPU routing\"; assert-visible \"Hardware Inspector\"; "
-                "click-label --exact \"Gaming GPU\"; assert-audit; key Escape; "
+                "click-label --exact \"RTX 5060\"; assert-audit; key Escape; "
                 "click-label --exact \"Games\"; assert-audit; "
                 "click-label --exact \"Cross-GPU\"; assert-audit; "
                 "click-label --exact \"All\"; assert-audit; "
@@ -2021,6 +2021,120 @@ static void test_workbench_portal_containment_and_topology_stress(void) {
     unlink(sock_path);
 }
 
+static void test_topology_interactive_dnd_and_inspectors(void) {
+    /* 1. Real DnD App-to-GPU & App-to-CCD routing + Zero-Layout Hover Ribbon Spotlighting (Wide 1280x820) */
+    {
+        const char *p_idle  = "/tmp/iui_topo_hover_idle.png";
+        const char *p_hover = "/tmp/iui_topo_hover_rtx.png";
+        unlink(p_idle);
+        unlink(p_hover);
+
+        char *argv[] = {
+            "./bin/igni", "ctl", "run",
+            "--bin", "./bin/ignite-ui-site",
+            "--size", "1280x820",
+            "--route", "#/examples/topology",
+            "--cmd",
+            /* Verify initial state + zero-layout hover ribbon spotlighting with real pixel change */
+            "assert-visible \"HARDWARE TOPOLOGY\"; "
+            "assert-visible \"2 Apps Saving Gaming GPU\"; "
+            "assert-visible \"1 app\"; "
+            "hover 10 10; "
+            "screenshot /tmp/iui_topo_hover_idle.png; "
+            "assert-zero-layout hover-label \"Inspect RTX 5060 Gaming GPU\"; "
+            "screenshot /tmp/iui_topo_hover_rtx.png; "
+            "assert-pixel-changed /tmp/iui_topo_hover_idle.png /tmp/iui_topo_hover_rtx.png --min-pct 0.02; "
+            "assert-zero-layout hover-label \"Select Zen Browser for GPU and CPU routing\"; "
+            "assert-zero-layout hover 10 10; "
+            "assert-audit; "
+            /* Real Drag-and-Drop: Zen Browser -> RTX 5060 GPU drop zone */
+            "drag-between \"Select Zen Browser for GPU and CPU routing\" \"Inspect RTX 5060 Gaming GPU\" 12; "
+            "assert-visible \"1 App Saving Gaming GPU\"; "
+            "assert-visible \"2 apps\"; "
+            "assert-audit; "
+            /* Real Drag-and-Drop: Counter-Strike: Source -> Core Group 2 (CCD 1) drop zone */
+            "drag-between \"Select Counter-Strike: Source for GPU and CPU routing\" \"Inspect Core Group 2 CPU domain\" 12; "
+            "assert-audit; "
+            /* Reset back to defaults */
+            "click-label \"Reset all GPU and CPU topology assignments\"; "
+            "assert-visible \"2 Apps Saving Gaming GPU\"; "
+            "assert-audit",
+            NULL
+        };
+        proc_res_t r = run_exec_capture(argv);
+        CHECK(r.rc == 0 && r.out && strstr(r.out, "\"failures\":0"),
+              "topology_dnd: drag-and-drop app-to-GPU/CCD routing + zero-layout hover ribbon spotlighting pass with 0 audit issues");
+        if (r.rc != 0 && r.out) fprintf(stderr, "topology_dnd out=%s\n", r.out);
+        proc_res_free(&r);
+        unlink(p_idle);
+        unlink(p_hover);
+    }
+
+    /* 2. All 5 Interactive Per-Node Inspector Controls (GPU, Monitor, RAM, CPU CCD, App) in Floating Drawer (999x900) */
+    {
+        char *argv[] = {
+            "./bin/igni", "ctl", "run",
+            "--bin", "./bin/ignite-ui-site",
+            "--size", "999x900",
+            "--route", "#/examples/topology",
+            "--cmd",
+            /* GPU Inspector (RTX 5060): Desktop Policy + Auto Memory Saver slider + Direct Bypass switch */
+            "click-label \"Inspect RTX 5060 Gaming GPU\"; "
+            "assert-visible \"Hardware Inspector\"; "
+            "assert-visible \"Desktop Policy\"; "
+            "assert-visible \"Auto Memory Saver\"; "
+            "click-label --exact \"dGPU Only\"; "
+            "assert-visible \"0 Apps Saving Gaming GPU\"; "
+            "drag-label \"Auto Memory Saver\" 0.55 0.05 10; "
+            "assert-visible \"VRAM Over Limit\"; "
+            "click-label \"Direct Bypass\"; "
+            "assert-visible \"Composited Output\"; "
+            "click-label --exact \"Balanced\"; "
+            "assert-audit; "
+            "key Escape; "
+            /* Monitor Inspector (DISP-EXT-1): Display Scale + VRR / Adaptive Sync */
+            "click-label \"Inspect DISP-EXT-1 External Monitor\"; "
+            "assert-visible \"Display Scale\"; "
+            "click-label --exact \"125%\"; "
+            "click-label \"VRR / Adaptive Sync\"; "
+            "assert-visible \"VRR Off\"; "
+            "assert-audit; "
+            "key Escape; "
+            /* RAM Inspector (32 GB DDR5): Top Memory Consumers + quick click-to-inspect */
+            "click-label \"Inspect System RAM usage\"; "
+            "assert-visible \"32 GB DDR5\"; "
+            "assert-visible \"Top Memory Consumers\"; "
+            "assert-audit; "
+            "click-label \"Inspect Discord memory details\"; "
+            "assert-visible \"GPU Target\"; "
+            "assert-visible \"Game Mode\"; "
+            "assert-audit; "
+            /* App Node Inspector (Discord): GPU Target, CPU Affinity, Game Mode, Post-FX, Remember Rule */
+            "click-label --exact \"RTX 5060\"; "
+            "click-label --exact \"CCD 0\"; "
+            "click-label \"Game Mode\"; "
+            "click-label \"Post-FX\"; "
+            "click-label \"Remember Rule\"; "
+            "assert-audit; "
+            "key Escape; "
+            /* CPU Core Group Inspector (Core Group 1 / CCD 0): 1-click Move to CCD 1 migration */
+            "click-label \"Inspect Core Group 1 CPU domain\"; "
+            "assert-visible \"Pinned Workloads\"; "
+            "click-label \"Move Counter-Strike: Source to CCD 1\"; "
+            "assert-audit; "
+            "key Escape; "
+            "click-label \"Reset all GPU and CPU topology assignments\"; "
+            "assert-audit",
+            NULL
+        };
+        proc_res_t r = run_exec_capture(argv);
+        CHECK(r.rc == 0 && r.out && strstr(r.out, "\"failures\":0"),
+              "topology_inspectors: all 5 per-node interactive inspectors (GPU/Monitor/RAM/CCD/App) pass with 0 audit issues");
+        if (r.rc != 0 && r.out) fprintf(stderr, "topology_inspectors out=%s\n", r.out);
+        proc_res_free(&r);
+    }
+}
+
 int main(void) {
     test_smooth_scroll_and_latching();
     test_theme_presets_wcag();
@@ -2036,6 +2150,7 @@ int main(void) {
     test_studio_tall_unclicked_and_topology_responsive();
     test_round4_ux_regressions();
     test_workbench_portal_containment_and_topology_stress();
+    test_topology_interactive_dnd_and_inspectors();
     printf("test_m4_site: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;
 }
