@@ -89,7 +89,7 @@ void iui_theme_init_preset(iui_theme_t *t, iui_theme_preset_t preset) {
 }
 
 void iui_theme_init_defaults(iui_theme_t *t, bool is_dark) {
-    iui_theme_init_preset(t, is_dark ? IUI_PRESET_IGNITE_CARBON : IUI_PRESET_ALABASTER_LIGHT);
+    iui_theme_init_preset(t, is_dark ? IUI_PRESET_STUDIO_INDIGO : IUI_PRESET_ALABASTER_LIGHT);
 }
 
 void iui_theme_load_with(iui_theme_t *t, bool is_dark,
@@ -348,9 +348,9 @@ static void iui_theme_apply_now(iui_ctx_t *ctx, iui_theme_preset_t preset, float
 }
 
 void iui_theme_init_ctx(iui_ctx_t *ctx) {
-    ctx->theme_preset   = IUI_PRESET_IGNITE_CARBON;
-    ctx->pending_preset = IUI_PRESET_IGNITE_CARBON;
-    iui_theme_init_preset(&ctx->theme, IUI_PRESET_IGNITE_CARBON);
+    ctx->theme_preset   = IUI_PRESET_STUDIO_INDIGO;
+    ctx->pending_preset = IUI_PRESET_STUDIO_INDIGO;
+    iui_theme_init_preset(&ctx->theme, IUI_PRESET_STUDIO_INDIGO);
     iui_tokens_build(&ctx->tokens, &ctx->theme, NULL);
     ctx->pending_dark          = ctx->theme.is_dark;
     ctx->pending_base_font     = ctx->theme.base_font_px;
@@ -396,7 +396,7 @@ void iui_theme_toggle(iui_ctx_t *ctx) {
     float bf      = ctx->pending_theme_change ? ctx->pending_base_font : ctx->theme.base_font_px;
     float zm      = ctx->pending_theme_change ? ctx->pending_zoom : ctx->theme.zoom;
     float cr      = ctx->pending_theme_change ? ctx->pending_corner_radius : ctx->theme.corner_radius;
-    iui_theme_preset_t next = cur_dark ? IUI_PRESET_ALABASTER_LIGHT : IUI_PRESET_IGNITE_CARBON;
+    iui_theme_preset_t next = cur_dark ? IUI_PRESET_ALABASTER_LIGHT : IUI_PRESET_STUDIO_INDIGO;
     iui_theme_schedule(ctx, next, bf, zm, cr, false);
 }
 
@@ -405,7 +405,7 @@ void iui_theme_set_dark(iui_ctx_t *ctx, bool is_dark) {
     float bf = ctx->pending_theme_change ? ctx->pending_base_font : ctx->theme.base_font_px;
     float zm = ctx->pending_theme_change ? ctx->pending_zoom : ctx->theme.zoom;
     float cr = ctx->pending_theme_change ? ctx->pending_corner_radius : ctx->theme.corner_radius;
-    iui_theme_preset_t pr = is_dark ? IUI_PRESET_IGNITE_CARBON : IUI_PRESET_ALABASTER_LIGHT;
+    iui_theme_preset_t pr = is_dark ? IUI_PRESET_STUDIO_INDIGO : IUI_PRESET_ALABASTER_LIGHT;
     iui_theme_schedule(ctx, pr, bf, zm, cr, false);
 }
 
@@ -418,7 +418,7 @@ void iui_theme_apply_preset(iui_ctx_t *ctx, iui_theme_preset_t preset) {
 }
 
 iui_theme_preset_t iui_theme_get_preset(const iui_ctx_t *ctx) {
-    if (!ctx) return IUI_PRESET_IGNITE_CARBON;
+    if (!ctx) return IUI_PRESET_STUDIO_INDIGO;
     return ctx->pending_theme_change ? ctx->pending_preset : ctx->theme_preset;
 }
 

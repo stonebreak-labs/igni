@@ -667,8 +667,12 @@ static void test_hidpi_125_caret_precision(iui_wl_backend_t *be, iui_ctx_t *ctx)
         double sum_w = 0.0, sum_x = 0.0;
         for (uint32_t x = sx0; x < sx1; x++) {
             const uint8_t *p = buf + ((size_t)mid_y * pw + x) * 4u;
-            int chroma = (int)p[0] - (int)p[2];
-            if (p[0] > 160u && chroma > 70) {
+            int mx = (int)p[0] > (int)p[1] ? ((int)p[0] > (int)p[2] ? (int)p[0] : (int)p[2])
+                                           : ((int)p[1] > (int)p[2] ? (int)p[1] : (int)p[2]);
+            int mn = (int)p[0] < (int)p[1] ? ((int)p[0] < (int)p[2] ? (int)p[0] : (int)p[2])
+                                           : ((int)p[1] < (int)p[2] ? (int)p[1] : (int)p[2]);
+            int chroma = mx - mn;
+            if (mx > 150 && chroma > 55) {
                 if (x < c_min_x) c_min_x = x;
                 if (x > c_max_x) c_max_x = x;
                 sum_w += (double)chroma;

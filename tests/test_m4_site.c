@@ -502,9 +502,9 @@ static void test_m4_live_journey(void) {
         proc_res_free(&r);
     }
 
-    /* B2. Live Top-Bar 4-Theme Preset Picker Roundtrip (Carbon -> Indigo -> Alabaster -> Paper -> Carbon = 0.0000%!) */
+    /* B2. Live Top-Bar 4-Theme Preset Picker Roundtrip (Indigo -> Carbon -> Alabaster -> Paper -> Indigo = 0.0000%!) */
     static const char *const k_presets_seq[4] = {
-        "Studio Indigo", "Alabaster Light", "Warm Paper", "Ignite Carbon"
+        "Ignite Carbon", "Alabaster Light", "Warm Paper", "Studio Indigo"
     };
     for (int pi = 0; pi < 4; pi++) {
         r = ctl_va(sock, "click-label", "Theme preset picker", NULL, NULL, NULL);
@@ -523,7 +523,7 @@ static void test_m4_live_journey(void) {
         char *diff_argv[] = { "./bin/ignite-ui-ctl", "diff", (char *)png_dark1, (char *)png_dark2, "--max-pct", "0.0001", NULL };
         r = run_exec_capture(diff_argv);
         CHECK(r.rc == 0 && r.out && strstr(r.out, "\"changed_pixels\":0"),
-              "4-Preset Picker roundtrip (Carbon->Indigo->Alabaster->Paper->Carbon) = 0.0000% drift");
+              "4-Preset Picker roundtrip (Indigo->Carbon->Alabaster->Paper->Indigo) = 0.0000% drift");
         proc_res_free(&r);
     }
 
@@ -532,7 +532,7 @@ static void test_m4_live_journey(void) {
     CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "navigate to Manifesto"); proc_res_free(&r);
     r = ctl_va(sock, "click-label", "Layout-Affecting Change", NULL, NULL, NULL);
     CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Manifesto: toggle interactive pipeline mode"); proc_res_free(&r);
-    r = ctl_va(sock, "scroll", "640", "400", "0", "680"); proc_res_free(&r);
+    r = ctl_va(sock, "scroll-to-label", "Run Live WCAG & Overflow Audit", NULL, NULL, NULL); proc_res_free(&r);
     r = ctl_va(sock, "click-label", "Run Live WCAG & Overflow Audit", NULL, NULL, NULL);
     CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Manifesto: click Run Live WCAG & Overflow Audit"); proc_res_free(&r);
     r = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
