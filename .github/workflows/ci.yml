@@ -1,0 +1,72 @@
+name: CI
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  core-and-wasm:
+    name: Pure-C11 Core, Sanitizers, CLI & WASM
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install C11, musl & freestanding wasm32 toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            gcc clang lld musl-tools brotli gzip
+
+      - name: Core unit tests, sanitizers, budgets & musl CLI
+        run: |
+          make -j$(nproc) WASM_LD=wasm-ld check-m1 test-m3-unit musl-tools bin/gen_api_docs
+
+      - name: Static lint, API docs sync & drift checks
+        run: |
+          ./bin/musl/igni lint src/core/*.c include/igniteui/core/*.h examples/flagship_site/*.h
+          ./bin/gen_api_docs --check
+          ./bin/musl/igni doctor --check-drift --skip-native-deps
+
+      - name: Freestanding WebAssembly builds (Hello & Full Site)
+        run: |
+          make -j$(nproc) WASM_LD=wasm-ld wasm-hello wasm-site
+          test -s site/ignite_hello.wasm
+          test -s site/ignite_site.wasm
+          ls -lh build/igniteui_core.wasm site/ignite_hello.wasm site/ignite_site.wasm
+
+  native-linux:
+    name: Native Linux (Wayland + Vulkan) Build & Packaging
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Wayland, Vulkan, FreeType, HarfBuzz & glslc dev packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config \
+            libwayland-dev libwayland-bin wayland-protocols \
+            libvulkan-dev glslc libxkbcommon-dev \
+            libfreetype-dev libharfbuzz-dev libfontconfig-dev libpng-dev
+
+      - name: Compile native library, demos, tools & stripped release binaries
+        run: |
+          make -j$(nproc) all examples tools release
+
+      - name: Smoke-test SDK install & pkg-config standalone compile
+        run: |
+          make install PREFIX="$PWD/build/ci-sdk"
+          PKG_CONFIG_PATH="$PWD/build/ci-sdk/lib/pkgconfig" \
+            gcc -std=c11 -Wall -Wextra -Werror examples/hello_app/main.c \
+            $(PKG_CONFIG_PATH="$PWD/build/ci-sdk/lib/pkgconfig" pkg-config --static --cflags --libs igniteui) \
+            -o build/ci_hello_sdk
+          test -x build/ci_hello_sdk

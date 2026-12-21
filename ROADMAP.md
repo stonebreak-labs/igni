@@ -7,7 +7,7 @@
 ## Active Phase: `v0.2.0` Horizon — M12 & M12b Independently Verified (`M0–M12b` Complete), Next Up: M12c Ruthless Binary Trimming, CLI Speedups & Zero-Bundler Web Code-Splitting
 
 > **Architecture Specification:** See [docs/architecture-v1.md](docs/architecture-v1.md) for the locked DOD Retained Scene Graph, Solid-style Signals, Post-FX & Vector GPU pipeline, and verification gates.
-> **Ogreland Stability Snapshot:** Pre-rewrite `v0.3.0` (Clay-based) is permanently tagged at **`v0.3.0`** for existing Ogreland consumers (`Multicast`, `Sentry Ward`, `Swampbox`, `ogre-bar`). `v0.1.0` is complete locally on `main` under **Stonebreak Labs** with zero legacy Clay bloat. *(Never `git push` without explicit user approval.)*
+> **Ogreland Stability Snapshot:** Pre-rewrite Clay `v0.3.0` is permanently archived at **`legacy-clay-v0.3.0`** for existing Ogreland consumers (`Multicast`, `Sentry Ward`, `Swampbox`, `ogre-bar`), keeping the `v0.1.0+` SemVer tag namespace clean for the rewritten framework under **Stonebreak Labs**. *(Never `git push` without explicit user approval.)*
 
 ### `v0.1.0` Milestones
 1. **M0 — Snapshot & Spec *(Done)*:** Tagged `v0.3.0`; committed [docs/architecture-v1.md](docs/architecture-v1.md).
@@ -66,7 +66,7 @@
 
 ---
 
-## Completed Phases (v0.x History — Tagged at `v0.3.0`)
+## Completed Phases (v0.x History — Archived at `legacy-clay-v0.3.0`)
 
 | Phase | Status | What Was Built |
 | :--- | :--- | :--- |
