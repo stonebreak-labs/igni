@@ -205,7 +205,7 @@ static void bench_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                                         "Dirty-Subtree 3-Node Solve", "0.12 ms",    "3 visits / 100k",
                                         "Paint-Only Signal Flush",    "54.7 ns",    "0 layout passes",
                                         "100k-Row Virtual Scroll",    "5.8 us/fr",  "O(visible) slots",
-                                        "Core Freestanding WASM",     "76 KB",      "Zero Emscripten",
+                                        "Core Freestanding WASM",     "81 KB",      "Zero Emscripten",
                                         "Full Showcase WASM",         "274 KB",     "WebGPU + WebGL2",
                                         "Idle Discrete GPU VRAM",     "0 MiB",      "iGPU ICD narrow",
                                         "Dark<->Light Roundtrip",     "0.0000%",    "0 / 912k px drift",
@@ -231,7 +231,7 @@ static void bench_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                                 "Electron / Chromium Bundle",
                             };
                             static const char *const k_fp_vals[4] = {
-                                "76 KB", "457 KB", "25+ MB", "150+ MB",
+                                "81 KB", "457 KB", "25+ MB", "150+ MB",
                             };
                             static const float k_fp_pcts[4] = { 7.0f, 22.0f, 56.0f, 100.0f };
                             static const iui_color_tok_t k_fp_val_toks[4] = {

@@ -45,16 +45,17 @@ typedef enum {
 } iui_a11y_role_t;
 
 /* Semantic state flags */
-#define IUI_A11Y_STATE_NONE      0u
-#define IUI_A11Y_STATE_FOCUSABLE (1u << 0)
-#define IUI_A11Y_STATE_FOCUSED   (1u << 1)
-#define IUI_A11Y_STATE_DISABLED  (1u << 2)
-#define IUI_A11Y_STATE_CHECKED   (1u << 3)
-#define IUI_A11Y_STATE_EXPANDED  (1u << 4)
-#define IUI_A11Y_STATE_SELECTED  (1u << 5)
-#define IUI_A11Y_STATE_MODAL     (1u << 6)
-#define IUI_A11Y_STATE_HIDDEN    (1u << 7)
-#define IUI_A11Y_STATE_PRESSED   (1u << 8)
+#define IUI_A11Y_STATE_NONE        0u
+#define IUI_A11Y_STATE_FOCUSABLE   (1u << 0)
+#define IUI_A11Y_STATE_FOCUSED     (1u << 1)
+#define IUI_A11Y_STATE_DISABLED    (1u << 2)
+#define IUI_A11Y_STATE_CHECKED     (1u << 3)
+#define IUI_A11Y_STATE_EXPANDED    (1u << 4)
+#define IUI_A11Y_STATE_SELECTED    (1u << 5)
+#define IUI_A11Y_STATE_MODAL       (1u << 6)
+#define IUI_A11Y_STATE_HIDDEN      (1u << 7)
+#define IUI_A11Y_STATE_PRESSED     (1u << 8)
+#define IUI_A11Y_STATE_ROVING_SKIP (1u << 9)
 
 typedef struct {
     iui_a11y_role_t role;

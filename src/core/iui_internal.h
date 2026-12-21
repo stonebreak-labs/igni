@@ -627,7 +627,9 @@ struct iui_ctx {
     void                *drag_payload;
 
     iui_node_t           focus_node;
+    iui_node_t           focus_anchor_node;
     bool                 keyboard_mode;
+    bool                 key_entered_kb_mode;
     iui_focus_trap_t    *focus_traps;
     uint32_t             focus_trap_len;
     uint32_t             focus_trap_cap;
@@ -918,9 +920,13 @@ void  iui_anim_shutdown_ctx(iui_ctx_t *ctx);
 void  iui_anim_cancel_for_node(iui_ctx_t *ctx, iui_node_t node);
 
 void  iui_event_shutdown_ctx(iui_ctx_t *ctx);
-void  iui_event_on_node_destroyed(iui_ctx_t *ctx, uint32_t node_idx, iui_node_t handle);
+void  iui_event_on_node_destroyed(iui_ctx_t *ctx, uint32_t node_idx, iui_node_t handle, iui_node_t parent_hint);
 void  iui_event_cancel_scope_listeners(iui_ctx_t *ctx, uint32_t scope_idx);
 bool  iui_node_is_tactile(const iui_ctx_t *ctx, uint32_t node_idx);
+bool  iui_node_is_effectively_visible(const iui_ctx_t *ctx, iui_node_t node);
+void  iui_focus_enter_keyboard_mode(iui_ctx_t *ctx);
+void  iui_event_collect_focusables(const iui_ctx_t *ctx, uint32_t root_idx, bool respect_roving,
+                                   iui_node_t **list, uint32_t *count, uint32_t *cap);
 void  iui_focus_trap_pop_node(iui_ctx_t *ctx, iui_node_t modal_root, bool restore);
 void  iui_virtual_list_set_selected(iui_ctx_t *ctx, iui_virtual_list_t *vl, int32_t sel_idx);
 

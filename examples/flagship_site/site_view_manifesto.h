@@ -844,7 +844,7 @@ static void manifesto_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud)
                                             .role = IUI_TYPE_H3, .fg_tok = IUI_TOK_ACCENT_FG, .wrap = true,
                                         });
                                         IUI_TEXT(
-                                            "76 KB freestanding WebAssembly core, ~0.5 ms shared-library hot-reloading, direct C ABI for any language, and 0-layout leaf signals.",
+                                            "81 KB freestanding WebAssembly core, ~0.5 ms shared-library hot-reloading, direct C ABI for any language, and 0-layout leaf signals.",
                                             &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true });
                                     }
                                 }

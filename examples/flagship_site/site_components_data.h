@@ -294,7 +294,7 @@ static const site_comp_page_t g_comp_pages[SITE_COMP_COUNT] = {
                         "(2.72 us/frame scroll), while Sparklines render crisp normalized-viewBox 2D vectors and Tables sort live in pure C11.",
         .code_title   = "components/data_views_example.c",
         .code_snippet =
-            "IUI_KV_ROW(&(iui_kv_row_t){ .key = \"Core WASM\", .value = \"74 KB\", .tone = IUI_TONE_SUCCESS });\n"
+            "IUI_KV_ROW(&(iui_kv_row_t){ .key = \"Core WASM\", .value = \"81 KB\", .tone = IUI_TONE_SUCCESS });\n"
             "IUI_TABLE(&(iui_table_t){\n"
             "    .cols = cols, .col_count = 3u, .cells = cells, .row_count = 4u,\n"
             "    .sort_col = sort_sig, .sort_asc = asc_sig, .selected_row = sel_sig,\n"

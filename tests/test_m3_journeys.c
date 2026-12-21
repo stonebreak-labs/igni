@@ -586,6 +586,24 @@ static void test_live_m3_journeys(void) {
         proc_res_free(&t2);
     }
 
+    /* 11b. Context-Aware Mid-Page Focus Anchor: clicking non-focusable section heading anchors Tab locally */
+    {
+        proc_res_t f_top = ctl2(sock, "key", "Tab");
+        proc_res_free(&f_top);
+        /* Click non-focusable heading below top bar, then press Tab */
+        proc_res_t clk_mid = ctl2(sock, "click-label", "Sortable Table");
+        proc_res_free(&clk_mid);
+        proc_res_t tab_mid = ctl2(sock, "key", "Tab");
+        proc_res_free(&tab_mid);
+        proc_res_t foc = ctl1(sock, "focus");
+        CHECK(foc.rc == 0 && foc.out &&
+              strstr(foc.out, "\"keyboard_mode\":true") != NULL &&
+              strstr(foc.out, "\"id\":0") == NULL &&
+              strstr(foc.out, "\"label\":\"Open Modal\"") == NULL,
+              "mid-page non-focusable heading click anchors Tab locally instead of snapping to top-left");
+        proc_res_free(&foc);
+    }
+
     /* 12. Vimium Hints (Ctrl+J -> hint key -> close) */
     {
         proc_res_t c = ctl2(sock, "key", "Ctrl+j");

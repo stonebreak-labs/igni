@@ -79,28 +79,6 @@ static bool ovl_higher_open(const iui_ctx_t *ctx, iui_overlay_layer_t my_layer) 
     return false;
 }
 
-static void comp_collect_focusables(const iui_ctx_t *ctx, uint32_t idx,
-                                    iui_node_t **list, uint32_t *count, uint32_t *cap) {
-    const iui_nodes_soa_t *n = &ctx->nodes;
-    if (!n->alive[idx] || n->layout_hot[idx].display == (uint8_t)IUI_DISPLAY_NONE) return;
-    uint32_t ast = iui_node_a11y_states(ctx, idx);
-    if (ast & IUI_A11Y_STATE_HIDDEN) return;
-    if ((ast & IUI_A11Y_STATE_FOCUSABLE) && !(ast & IUI_A11Y_STATE_DISABLED)) {
-        if (*count >= *cap) {
-            uint32_t ncap = *cap ? (*cap * 2u) : 16u;
-            iui_node_t *nl = (iui_node_t *)iui_mem_realloc(&ctx->alloc, *list,
-                                                           (size_t)ncap * sizeof(iui_node_t));
-            if (!nl) return;
-            *list = nl;
-            *cap  = ncap;
-        }
-        (*list)[(*count)++] = iui_node_from_idx(ctx, idx);
-    }
-    for (uint32_t c = n->first_child[idx]; c != IUI_INVALID_IDX; c = n->next_sib[c]) {
-        comp_collect_focusables(ctx, c, list, count, cap);
-    }
-}
-
 /* ==================== 1. Icon Button ==================== */
 
 iui_node_t iui_build_icon_button(iui_ctx_t *ctx, const iui_icon_btn_t *spec) {
@@ -512,6 +490,7 @@ iui_node_t iui_build_switch(iui_ctx_t *ctx, const iui_switch_t *spec) {
 typedef struct {
     iui_alloc_t alloc;
     iui_sig_t   selected;
+    int32_t     local_selected;
     iui_node_t *rows;
     iui_node_t *dots;
     uint32_t    count;
@@ -543,17 +522,22 @@ static void iui_radio_item_free(void *ud) {
 
 static void iui_radio_sync(iui_ctx_t *ctx, void *ud) {
     iui_radio_rt_t *rt = (iui_radio_rt_t *)ud;
-    int32_t sel = iui_sig_is_null(rt->selected) ? 0 : iui_sig_get_i32(ctx, rt->selected);
+    int32_t sel = iui_sig_is_null(rt->selected) ? rt->local_selected : iui_sig_get_i32(ctx, rt->selected);
+    int32_t tab_stop = (sel >= 0 && (uint32_t)sel < rt->count) ? sel : 0;
     for (uint32_t i = 0u; i < rt->count; i++) {
-        bool on = ((int32_t)i == sel);
+        bool on      = ((int32_t)i == sel);
+        bool is_stop = ((int32_t)i == tab_stop);
         iui_a11y_set_states(ctx, rt->rows[i], IUI_A11Y_STATE_CHECKED, on);
+        iui_a11y_set_states(ctx, rt->rows[i], IUI_A11Y_STATE_ROVING_SKIP, !is_stop);
         iui_node_set_opacity(ctx, rt->dots[i], on ? 1.0f : 0.0f);
     }
 }
 
 static void iui_radio_pick(iui_ctx_t *ctx, iui_radio_rt_t *rt, int32_t idx) {
     if (idx < 0 || (uint32_t)idx >= rt->count) return;
+    rt->local_selected = idx;
     if (!iui_sig_is_null(rt->selected)) iui_sig_set_i32(ctx, rt->selected, idx);
+    else iui_radio_sync(ctx, rt);
     if (rt->on_change) rt->on_change(ctx, idx, rt->ud);
 }
 
@@ -568,6 +552,8 @@ static void iui_radio_on_key(iui_ev_t *ev, void *ud) {
     int32_t nxt = it->idx;
     if (ev->key == IUI_KEY_DOWN || ev->key == IUI_KEY_RIGHT) nxt = (it->idx + 1) % (int32_t)it->rt->count;
     else if (ev->key == IUI_KEY_UP || ev->key == IUI_KEY_LEFT) nxt = (it->idx - 1 + (int32_t)it->rt->count) % (int32_t)it->rt->count;
+    else if (ev->key == IUI_KEY_HOME) nxt = 0;
+    else if (ev->key == IUI_KEY_END)  nxt = (int32_t)it->rt->count - 1;
     else return;
     iui_radio_pick(ev->ctx, it->rt, nxt);
     iui_focus_set(ev->ctx, it->rt->rows[nxt]);
@@ -908,6 +894,7 @@ iui_node_t iui_build_slider_v(iui_ctx_t *ctx, const iui_slider_v_t *spec) {
 typedef struct {
     iui_alloc_t alloc;
     iui_sig_t   active;
+    int32_t     local_active;
     iui_node_t *btns;
     iui_node_t *lbls;
     uint32_t    count;
@@ -940,10 +927,13 @@ static void iui_tab_item_free(void *ud) {
 
 static void iui_tabs_sync(iui_ctx_t *ctx, void *ud) {
     iui_tabs_rt_t *rt = (iui_tabs_rt_t *)ud;
-    int32_t cur = iui_sig_is_null(rt->active) ? 0 : iui_sig_get_i32(ctx, rt->active);
+    int32_t cur = iui_sig_is_null(rt->active) ? rt->local_active : iui_sig_get_i32(ctx, rt->active);
+    int32_t tab_stop = (cur >= 0 && (uint32_t)cur < rt->count) ? cur : 0;
     for (uint32_t i = 0u; i < rt->count; i++) {
-        bool sel = ((int32_t)i == cur);
+        bool sel     = ((int32_t)i == cur);
+        bool is_stop = ((int32_t)i == tab_stop);
         iui_a11y_set_states(ctx, rt->btns[i], IUI_A11Y_STATE_SELECTED, sel);
+        iui_a11y_set_states(ctx, rt->btns[i], IUI_A11Y_STATE_ROVING_SKIP, !is_stop);
         if (sel) {
             iui_node_set_bg_tok(ctx, rt->btns[i], IUI_TOK_ACCENT);
             iui_node_set_text_style(ctx, rt->lbls[i], IUI_TYPE_SMALL, IUI_TOK_ACCENT_ON, iui_rgba(0, 0, 0, 0), false);
@@ -956,7 +946,9 @@ static void iui_tabs_sync(iui_ctx_t *ctx, void *ud) {
 
 static void iui_tabs_select(iui_ctx_t *ctx, iui_tabs_rt_t *rt, int32_t idx) {
     if (idx < 0 || (uint32_t)idx >= rt->count) return;
+    rt->local_active = idx;
     if (!iui_sig_is_null(rt->active)) iui_sig_set_i32(ctx, rt->active, idx);
+    else iui_tabs_sync(ctx, rt);
     if (rt->on_change) rt->on_change(ctx, idx, rt->ud);
 }
 
@@ -1201,12 +1193,14 @@ static void iui_select_key_cap(iui_ev_t *ev, void *ud) {
     if (!iui_sig_get_bool(ev->ctx, rt->open_sig)) return;
     if (ovl_higher_open(ev->ctx, IUI_OVL_SELECT)) return;
     if (ev->key == IUI_KEY_ESCAPE) {
+        iui_focus_enter_keyboard_mode(ev->ctx);
         iui_sig_set_bool(ev->ctx, rt->open_sig, false);
         if (iui_node_is_alive(ev->ctx, rt->trigger)) iui_focus_set(ev->ctx, rt->trigger);
         ev->stop_propagation = true;
         ev->prevent_default  = true;
     } else if (ev->key == IUI_KEY_TAB) {
         /* Close dropdown cleanly BEFORE Tab moves focus away (never leave an orphaned popup!) */
+        iui_node_set_display(ev->ctx, rt->menu, IUI_DISPLAY_NONE);
         iui_sig_set_bool(ev->ctx, rt->open_sig, false);
     }
 }
@@ -3141,6 +3135,7 @@ static void iui_modal_key_cap(iui_ev_t *ev, void *ud) {
     if (ev->key == IUI_KEY_ESCAPE && rt->trapped &&
         !ovl_higher_open(ev->ctx, IUI_OVL_MODAL) &&
         iui_node_eq(iui_focus_trap_current(ev->ctx), rt->dialog)) {
+        iui_focus_enter_keyboard_mode(ev->ctx);
         iui_sig_set_bool(ev->ctx, rt->open, false);
         ev->stop_propagation = true;
         ev->prevent_default  = true;
@@ -3274,7 +3269,7 @@ typedef struct {
     uint32_t    down_lid;
     uint32_t    key_lid;
     iui_sig_t   open;
-    bool        trapped;
+    bool        is_open;
     bool        ovl_counted;
     bool        skip_restore_once;
 } iui_pop_rt_t;
@@ -3283,9 +3278,14 @@ static void iui_pop_cleanup(void *ud) {
     iui_pop_rt_t *rt = (iui_pop_rt_t *)ud;
     if (!rt) return;
     ovl_set_open(rt->ctx, IUI_OVL_POPOVER, &rt->ovl_counted, false);
-    if (rt->trapped) {
-        rt->trapped = false;
-        iui_focus_trap_pop_node(rt->ctx, rt->pop, true);
+    if (rt->is_open) {
+        rt->is_open = false;
+        if (node_is_descendant_of(rt->ctx, iui_focus_get(rt->ctx), rt->pop)) {
+            iui_node_t target = iui_node_is_alive(rt->ctx, rt->prev_focus) ? rt->prev_focus
+                              : (iui_node_is_alive(rt->ctx, rt->anchor) ? rt->anchor : IUI_NODE_NULL);
+            if (!iui_node_is_null(target)) iui_focus_set(rt->ctx, target);
+            else                           iui_focus_clear(rt->ctx);
+        }
     }
     if (rt->down_lid && iui_node_is_alive(rt->ctx, rt->win_root)) iui_node_off(rt->ctx, rt->win_root, rt->down_lid);
     if (rt->key_lid  && iui_node_is_alive(rt->ctx, rt->win_root)) iui_node_off(rt->ctx, rt->win_root, rt->key_lid);
@@ -3299,21 +3299,27 @@ static void iui_pop_sync(iui_ctx_t *ctx, void *ud) {
     bool open = !iui_sig_is_null(rt->open) && iui_sig_get_bool(ctx, rt->open);
     iui_node_set_display(ctx, rt->pop, open ? IUI_DISPLAY_FLEX : IUI_DISPLAY_NONE);
     ovl_set_open(ctx, IUI_OVL_POPOVER, &rt->ovl_counted, open);
-    if (open && !rt->trapped) {
+    if (open && !rt->is_open) {
         iui_node_t prev = iui_focus_get(ctx);
         if (iui_node_is_null(prev) && iui_node_is_alive(ctx, rt->anchor)) prev = rt->anchor;
         rt->prev_focus        = prev;
         rt->skip_restore_once = false;
-        iui_focus_trap_push(ctx, rt->pop, prev);
-        rt->trapped = true;
+        rt->is_open           = true;
         (void)iui_focus_first_in(ctx, rt->pop);
-    } else if (!open && rt->trapped) {
-        rt->trapped = false;
+    } else if (!open && rt->is_open) {
+        rt->is_open = false;
         bool restore = !rt->skip_restore_once;
         rt->skip_restore_once = false;
-        iui_focus_trap_pop_node(ctx, rt->pop, restore);
-        if (restore && iui_node_is_null(iui_focus_get(ctx)) && iui_node_is_alive(ctx, rt->anchor)) {
-            iui_focus_set(ctx, rt->anchor);
+        if (restore) {
+            iui_node_t target = iui_node_is_alive(ctx, rt->prev_focus) ? rt->prev_focus
+                              : (iui_node_is_alive(ctx, rt->anchor) ? rt->anchor : IUI_NODE_NULL);
+            if (!iui_node_is_null(target)) {
+                iui_focus_set(ctx, target);
+            } else if (node_is_descendant_of(ctx, iui_focus_get(ctx), rt->pop)) {
+                iui_focus_clear(ctx);
+            }
+        } else if (node_is_descendant_of(ctx, iui_focus_get(ctx), rt->pop)) {
+            iui_focus_clear(ctx);
         }
     }
 }
@@ -3331,17 +3337,81 @@ static void iui_pop_outside(iui_ev_t *ev, void *ud) {
 static void iui_pop_key(iui_ev_t *ev, void *ud) {
     iui_pop_rt_t *rt = (iui_pop_rt_t *)ud;
     if (ev->stop_propagation || ev->prevent_default) return;
-    if (!rt->trapped || !iui_sig_get_bool(ev->ctx, rt->open)) return;
-    if (ovl_higher_open(ev->ctx, IUI_OVL_MODAL)) return;
-    if (!iui_node_eq(iui_focus_trap_current(ev->ctx), rt->pop)) return;
+    if (!rt->is_open || !iui_sig_get_bool(ev->ctx, rt->open)) return;
+    if (ovl_higher_open(ev->ctx, IUI_OVL_POPOVER)) return;
+    if (!iui_node_is_effectively_visible(ev->ctx, rt->pop)) return;
 
     if (ev->key == IUI_KEY_ESCAPE) {
+        iui_focus_enter_keyboard_mode(ev->ctx);
         rt->skip_restore_once = false;
         iui_sig_set_bool(ev->ctx, rt->open, false);
         ev->stop_propagation = true;
         ev->prevent_default  = true;
         return;
     }
+
+    if (ev->key == IUI_KEY_TAB) {
+        uint32_t pidx = 0u;
+        if (!iui_node_resolve(ev->ctx, rt->pop, &pidx)) return;
+        iui_node_t *list = NULL;
+        uint32_t count = 0u, cap = 0u;
+        iui_event_collect_focusables(ev->ctx, pidx, true, &list, &count, &cap);
+        int dir = (ev->mods & IUI_MOD_SHIFT) ? -1 : +1;
+        iui_node_t cur = iui_focus_get(ev->ctx);
+        int cur_pos = -1;
+        for (uint32_t i = 0u; i < count; i++) {
+            if (iui_node_eq(list[i], cur)) { cur_pos = (int)i; break; }
+        }
+
+        if (count == 1u && cur_pos == 0 && ev->ctx->key_entered_kb_mode) {
+            /* First keyboard press on a mouse-opened 1-control popover: reveal focus ring first */
+            iui_focus_enter_keyboard_mode(ev->ctx);
+            iui_focus_set(ev->ctx, list[0]);
+            iui_mem_free(&ev->ctx->alloc, list);
+            ev->stop_propagation = true;
+            ev->prevent_default  = true;
+            return;
+        }
+        if (count > 0u && cur_pos >= 0 &&
+            ((dir > 0 && cur_pos + 1 < (int)count) || (dir < 0 && cur_pos > 0))) {
+            uint32_t nxt = (uint32_t)(cur_pos + dir);
+            iui_focus_enter_keyboard_mode(ev->ctx);
+            iui_focus_set(ev->ctx, list[nxt]);
+            iui_mem_free(&ev->ctx->alloc, list);
+            ev->stop_propagation = true;
+            ev->prevent_default  = true;
+            return;
+        }
+        if (count > 0u && cur_pos < 0 && dir > 0 && iui_node_eq(cur, rt->anchor)) {
+            iui_focus_enter_keyboard_mode(ev->ctx);
+            iui_focus_set(ev->ctx, list[0]);
+            iui_mem_free(&ev->ctx->alloc, list);
+            ev->stop_propagation = true;
+            ev->prevent_default  = true;
+            return;
+        }
+        iui_mem_free(&ev->ctx->alloc, list);
+
+        /* Non-modal Tab-out: dismiss popover, anchor at trigger, and continue sequential focus! */
+        iui_node_t anchor_ref = iui_node_is_alive(ev->ctx, rt->anchor) ? rt->anchor
+                              : (iui_node_is_alive(ev->ctx, rt->prev_focus) ? rt->prev_focus : IUI_NODE_NULL);
+        rt->skip_restore_once = true;
+        rt->is_open           = false;
+        iui_node_set_display(ev->ctx, rt->pop, IUI_DISPLAY_NONE);
+        ovl_set_open(ev->ctx, IUI_OVL_POPOVER, &rt->ovl_counted, false);
+        iui_sig_set_bool(ev->ctx, rt->open, false);
+        if (!iui_node_is_null(anchor_ref)) {
+            iui_focus_set(ev->ctx, anchor_ref);
+        } else {
+            iui_focus_clear(ev->ctx);
+        }
+        if (dir >= 0) (void)iui_focus_next(ev->ctx, ev->win);
+        else          (void)iui_focus_prev(ev->ctx, ev->win);
+        ev->stop_propagation = true;
+        ev->prevent_default  = true;
+        return;
+    }
+
     if (ev->key == IUI_KEY_DOWN || ev->key == IUI_KEY_UP ||
         ev->key == IUI_KEY_HOME || ev->key == IUI_KEY_END) {
         iui_node_t cur = iui_focus_get(ev->ctx);
@@ -3354,7 +3424,7 @@ static void iui_pop_key(iui_ev_t *ev, void *ud) {
         if (!iui_node_resolve(ev->ctx, rt->pop, &pidx)) return;
         iui_node_t *list = NULL;
         uint32_t count = 0u, cap = 0u;
-        comp_collect_focusables(ev->ctx, pidx, &list, &count, &cap);
+        iui_event_collect_focusables(ev->ctx, pidx, true, &list, &count, &cap);
         if (count > 0u) {
             int cur_pos = -1;
             for (uint32_t i = 0u; i < count; i++) {
@@ -3365,7 +3435,7 @@ static void iui_pop_key(iui_ev_t *ev, void *ud) {
             else if (ev->key == IUI_KEY_END)  nxt = count - 1u;
             else if (ev->key == IUI_KEY_DOWN) nxt = (cur_pos < 0) ? 0u : (uint32_t)((cur_pos + 1) % (int)count);
             else                              nxt = (cur_pos < 0) ? (count - 1u) : (uint32_t)((cur_pos - 1 + (int)count) % (int)count);
-            ev->ctx->keyboard_mode = true;
+            iui_focus_enter_keyboard_mode(ev->ctx);
             iui_focus_set(ev->ctx, list[nxt]);
             ev->stop_propagation = true;
             ev->prevent_default  = true;
@@ -3698,6 +3768,7 @@ static void cmenu_key_cap(iui_ev_t *ev, void *ud) {
     iui_cmenu_lvl_t *lv = &m->lvls[lvl];
 
     if (ev->key == IUI_KEY_ESCAPE) {
+        iui_focus_enter_keyboard_mode(ev->ctx);
         if (m->depth > 1u) {
             cmenu_close_from(m, m->depth - 1u);
         } else {
@@ -4726,7 +4797,7 @@ static void hints_key_cap(iui_ev_t *ev, void *ud) {
             iui_node_t tgt = h->entries[exact].target;
             iui_hints_close(h);
             if (iui_node_is_alive(h->ctx, tgt)) {
-                h->ctx->keyboard_mode = true;
+                iui_focus_enter_keyboard_mode(h->ctx);
                 iui_focus_set(h->ctx, tgt);
                 iui_a11y_info_t info;
                 if (iui_a11y_get_info(h->ctx, tgt, &info) && info.role != IUI_A11Y_ROLE_TEXTBOX) {
@@ -4796,7 +4867,7 @@ iui_hints_t *iui_hints_create(iui_ctx_t *ctx, iui_win_t win) {
 void iui_hints_open(iui_hints_t *h) {
     if (!h) return;
     h->open = true;
-    h->ctx->keyboard_mode = true;
+    iui_focus_enter_keyboard_mode(h->ctx);
     ovl_set_open(h->ctx, IUI_OVL_HINTS, &h->ovl_counted, true);
     hints_rebuild_badges(h);
     iui_node_set_display(h->ctx, h->layer, IUI_DISPLAY_FLEX);

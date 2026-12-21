@@ -242,7 +242,7 @@ static void home_mount_peer_table(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
     static const char *const k_peer_names[4] = { "GPUI", "Qt 6", "React", "SolidJS" };
     static const char *const k_rows_gpui[6 * 3] = {
         "Language & footprint",
-        "Pure ISO C11, zero runtime VM, 74 KB core WebAssembly",
+        "Pure ISO C11, zero runtime VM, 81 KB core WebAssembly",
         "Rust native binary, multi-megabyte compiled output",
 
         "How updates work",
@@ -267,7 +267,7 @@ static void home_mount_peer_table(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
     };
     static const char *const k_rows_qt[6 * 3] = {
         "Language & footprint",
-        "Pure ISO C11, static musl build, 74 KB core WASM, no code generator",
+        "Pure ISO C11, static musl build, 81 KB core WASM, no code generator",
         "C++ with moc preprocessor and QML JavaScript engine (25+ MB runtime)",
 
         "How updates work",
@@ -292,7 +292,7 @@ static void home_mount_peer_table(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
     };
     static const char *const k_rows_react[6 * 3] = {
         "Language & footprint",
-        "Pure ISO C11 compiling straight to native machine code or 74 KB WASM",
+        "Pure ISO C11 compiling straight to native machine code or 81 KB WASM",
         "JavaScript / TypeScript running inside a browser or Electron (~150 MB)",
 
         "How updates work",

@@ -1071,6 +1071,9 @@ void iui_node_destroy(iui_ctx_t *ctx, iui_node_t node) {
     uint32_t root_idx = 0u;
     if (!iui_node_resolve(ctx, node, &root_idx)) return;
 
+    uint32_t orig_parent_idx = ctx->nodes.parent[root_idx];
+    iui_node_t surviving_parent = (orig_parent_idx != IUI_INVALID_IDX)
+                                ? iui_node_from_idx(ctx, orig_parent_idx) : IUI_NODE_NULL;
     iui_node_unlink_idx(ctx, root_idx);
 
     /* Iterative BFS/DFS collection into local queue so O(k) teardown never overflows C stack
@@ -1103,7 +1106,8 @@ void iui_node_destroy(iui_ctx_t *ctx, iui_node_t node) {
 
         iui_node_t h      = iui_node_from_idx(ctx, idx);
         iui_node_t par_h  = (n->parent[idx] != IUI_INVALID_IDX)
-                          ? iui_node_from_idx(ctx, n->parent[idx]) : IUI_NODE_NULL;
+                          ? iui_node_from_idx(ctx, n->parent[idx])
+                          : ((idx == root_idx) ? surviving_parent : IUI_NODE_NULL);
         iui_scope_t owned = n->owned_scope[idx];
         iui_a11y_role_t role = iui_node_a11y_role(ctx, idx);
 
@@ -1114,7 +1118,7 @@ void iui_node_destroy(iui_ctx_t *ctx, iui_node_t node) {
         if (n->alive_count > 0u) n->alive_count--;
 
         iui_signal_unregister_node(ctx, idx);
-        iui_event_on_node_destroyed(ctx, idx, h);
+        iui_event_on_node_destroyed(ctx, idx, h, par_h);
         iui_anim_cancel_for_node(ctx, h);
 
         if (role != IUI_A11Y_ROLE_NONE) {

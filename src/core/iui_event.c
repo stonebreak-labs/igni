@@ -134,7 +134,7 @@ void iui_node_off(iui_ctx_t *ctx, iui_node_t node, uint32_t listener_id) {
     }
 }
 
-void iui_event_on_node_destroyed(iui_ctx_t *ctx, uint32_t node_idx, iui_node_t handle) {
+void iui_event_on_node_destroyed(iui_ctx_t *ctx, uint32_t node_idx, iui_node_t handle, iui_node_t parent_hint) {
     uint32_t cur = ctx->nodes.ev_head[node_idx];
     ctx->nodes.ev_head[node_idx] = IUI_INVALID_IDX;
     while (cur != IUI_INVALID_IDX) {
@@ -143,12 +143,32 @@ void iui_event_on_node_destroyed(iui_ctx_t *ctx, uint32_t node_idx, iui_node_t h
         cur = next;
     }
 
+    bool was_focus  = iui_node_eq(ctx->focus_node, handle);
+    bool was_anchor = iui_node_eq(ctx->focus_anchor_node, handle);
+    if (was_focus || was_anchor) {
+        iui_node_t surv = IUI_NODE_NULL;
+        iui_node_t anc  = parent_hint;
+        while (!iui_node_is_null(anc)) {
+            if (iui_node_is_alive(ctx, anc)) {
+                surv = anc;
+                break;
+            }
+            uint32_t aidx = iui_handle_idx(anc.raw);
+            if (aidx < ctx->nodes.count && ctx->nodes.parent[aidx] != IUI_INVALID_IDX) {
+                anc = iui_node_from_idx(ctx, ctx->nodes.parent[aidx]);
+            } else {
+                break;
+            }
+        }
+        if (was_focus) ctx->focus_node = IUI_NODE_NULL;
+        ctx->focus_anchor_node = surv;
+    }
+
     if (iui_node_eq(ctx->pointer_capture, handle))   ctx->pointer_capture   = IUI_NODE_NULL;
     if (iui_node_eq(ctx->press_target, handle))      ctx->press_target      = IUI_NODE_NULL;
     if (iui_node_eq(ctx->last_click_target, handle)) ctx->last_click_target = IUI_NODE_NULL;
     if (iui_node_eq(ctx->drag_source, handle))     { ctx->drag_source = IUI_NODE_NULL; ctx->drag_active = false; ctx->drag_candidate = false; }
     if (iui_node_eq(ctx->drag_over, handle))            ctx->drag_over            = IUI_NODE_NULL;
-    if (iui_node_eq(ctx->focus_node, handle))           ctx->focus_node           = IUI_NODE_NULL;
     if (iui_node_eq(ctx->active_text_sel_node, handle)) { ctx->active_text_sel_node = IUI_NODE_NULL; ctx->text_sel_dragging = false; }
     if (iui_node_eq(ctx->sb_hover_node, handle))        ctx->sb_hover_node        = IUI_NODE_NULL;
     if (iui_node_eq(ctx->sb_drag_node, handle))         ctx->sb_drag_node         = IUI_NODE_NULL;
@@ -902,6 +922,10 @@ void iui_input_pointer_down(iui_ctx_t *ctx, iui_win_t win, float x, float y, uin
                         (void)iui_scroll_apply_offset(ctx, sidx, lo->scroll_x, frac * max_y, true);
                     }
                 }
+                if (!iui_node_is_null(ctx->focus_node)) {
+                    iui_focus_clear(ctx);
+                }
+                ctx->focus_anchor_node = !iui_node_is_null(target) ? target : sbn;
                 iui_node_mark_dirty(ctx, sbn, IUI_DIRTY_PAINT);
                 return;
             }
@@ -934,7 +958,7 @@ void iui_input_pointer_down(iui_ctx_t *ctx, iui_win_t win, float x, float y, uin
         }
     }
 
-    /* Move focus to nearest focusable ancestor on pointer down */
+    /* Move focus to nearest focusable ancestor on pointer down; always record DOM anchor */
     iui_node_t fcur = target;
     bool focused_any = false;
     while (!iui_node_is_null(fcur)) {
@@ -943,13 +967,17 @@ void iui_input_pointer_down(iui_ctx_t *ctx, iui_win_t win, float x, float y, uin
             (iui_node_a11y_states(ctx, idx) & IUI_A11Y_STATE_FOCUSABLE) &&
             !(iui_node_a11y_states(ctx, idx) & IUI_A11Y_STATE_DISABLED)) {
             iui_focus_set(ctx, fcur);
+            ctx->focus_anchor_node = fcur;
             focused_any = true;
             break;
         }
         fcur = iui_node_parent(ctx, fcur);
     }
-    if (!focused_any && !iui_node_is_null(ctx->focus_node)) {
-        iui_focus_clear(ctx);
+    if (!focused_any) {
+        if (!iui_node_is_null(ctx->focus_node)) {
+            iui_focus_clear(ctx);
+        }
+        ctx->focus_anchor_node = target;
     }
 
     /* Selectable text node drag-highlight initiation */
@@ -1249,17 +1277,24 @@ void iui_input_wheel(iui_ctx_t *ctx, iui_win_t win, float x, float y,
 void iui_input_key(iui_ctx_t *ctx, iui_win_t win, uint32_t key, uint32_t mods,
                    bool pressed, uint64_t time_ms) {
     if (!ctx) return;
+    ctx->key_entered_kb_mode = false;
     if (pressed && (key == IUI_KEY_TAB || key == IUI_KEY_UP || key == IUI_KEY_DOWN ||
                     key == IUI_KEY_LEFT || key == IUI_KEY_RIGHT ||
                     key == IUI_KEY_HOME || key == IUI_KEY_END ||
                     key == IUI_KEY_PAGE_UP || key == IUI_KEY_PAGE_DOWN ||
+                    key == IUI_KEY_ESCAPE ||
                     ((key == IUI_KEY_ENTER || key == IUI_KEY_SPACE) && !iui_focus_is_text_input(ctx)))) {
-        ctx->keyboard_mode = true;
+        bool was_kb = ctx->keyboard_mode;
+        iui_focus_enter_keyboard_mode(ctx);
+        ctx->key_entered_kb_mode = !was_kb;
     }
 
     iui_node_t target = iui_node_is_alive(ctx, ctx->focus_node)
                       ? ctx->focus_node : iui_win_root(ctx, win);
-    if (iui_node_is_null(target)) return;
+    if (iui_node_is_null(target)) {
+        ctx->key_entered_kb_mode = false;
+        return;
+    }
 
     iui_ev_t ev;
     memset(&ev, 0, sizeof(ev));
@@ -1282,6 +1317,7 @@ void iui_input_key(iui_ctx_t *ctx, iui_win_t win, uint32_t key, uint32_t mods,
                     iui_clipboard_set(ctx, sb.data, sb.len);
                 }
                 iui_str_buf_free(&sb);
+                ctx->key_entered_kb_mode = false;
                 return;
             } else if (ch == 'a' && !iui_focus_is_text_input(ctx)) {
                 uint32_t sidx = 0u;
@@ -1289,6 +1325,7 @@ void iui_input_key(iui_ctx_t *ctx, iui_win_t win, uint32_t key, uint32_t mods,
                     const iui_node_content_t *cn = iui_node_content_ro(ctx, sidx);
                     if (cn) iui_node_set_text_selection(ctx, ctx->active_text_sel_node, 0u, cn->text_len);
                 }
+                ctx->key_entered_kb_mode = false;
                 return;
             }
         }
@@ -1317,6 +1354,7 @@ void iui_input_key(iui_ctx_t *ctx, iui_win_t win, uint32_t key, uint32_t mods,
             }
         }
     }
+    ctx->key_entered_kb_mode = false;
 }
 
 void iui_input_text(iui_ctx_t *ctx, iui_win_t win, const char *utf8_text, uint64_t time_ms) {
@@ -1461,14 +1499,50 @@ bool iui_is_dragging(const iui_ctx_t *ctx) {
 
 /* ==================== Focus Manager & Modal Focus Traps ==================== */
 
+void iui_focus_enter_keyboard_mode(iui_ctx_t *ctx) {
+    if (!ctx) return;
+    bool was_kb = ctx->keyboard_mode;
+    ctx->keyboard_mode = true;
+    if (!was_kb && iui_node_is_alive(ctx, ctx->focus_node)) {
+        (void)iui_node_scroll_into_view(ctx, ctx->focus_node, NULL);
+        iui_node_mark_dirty(ctx, ctx->focus_node, IUI_DIRTY_PAINT);
+    }
+}
+
+bool iui_node_is_effectively_visible(const iui_ctx_t *ctx, iui_node_t node) {
+    if (!ctx || iui_node_is_null(node)) return false;
+    iui_node_t cur = node;
+    while (!iui_node_is_null(cur)) {
+        uint32_t idx = 0u;
+        if (!iui_node_resolve(ctx, cur, &idx)) return false;
+        if (ctx->nodes.layout_hot[idx].display == (uint8_t)IUI_DISPLAY_NONE) return false;
+        if ((iui_node_a11y_states(ctx, idx) & IUI_A11Y_STATE_HIDDEN) != 0u) return false;
+        if (ctx->nodes.style_hot[idx].opacity <= 0.001f) return false;
+        cur = iui_node_parent(ctx, cur);
+    }
+    return true;
+}
+
 void iui_focus_set(iui_ctx_t *ctx, iui_node_t node) {
     if (!ctx) return;
-    if (iui_node_eq(ctx->focus_node, node)) return;
+    if (iui_node_eq(ctx->focus_node, node)) {
+        if (!iui_node_is_null(node) && iui_node_is_alive(ctx, node)) {
+            ctx->focus_anchor_node = node;
+            if (ctx->keyboard_mode) {
+                (void)iui_node_scroll_into_view(ctx, node, NULL);
+                iui_node_mark_dirty(ctx, node, IUI_DIRTY_PAINT);
+            }
+        }
+        return;
+    }
 
     iui_node_t prev = ctx->focus_node;
     iui_node_t next = iui_node_is_alive(ctx, node) ? node : IUI_NODE_NULL;
     /* Update focus_node BEFORE dispatching BLUR so blur listeners see iui_focus_get() != prev! */
     ctx->focus_node = next;
+    if (!iui_node_is_null(next)) {
+        ctx->focus_anchor_node = next;
+    }
 
     if (iui_node_is_alive(ctx, prev)) {
         iui_a11y_set_states(ctx, prev, IUI_A11Y_STATE_FOCUSED, false);
@@ -1519,15 +1593,30 @@ bool iui_focus_is_text_input(const iui_ctx_t *ctx) {
     return iui_node_a11y_role(ctx, idx) == IUI_A11Y_ROLE_TEXTBOX;
 }
 
-static void iui_collect_focusables(const iui_ctx_t *ctx, uint32_t idx,
-                                   iui_node_t **list, uint32_t *count, uint32_t *cap) {
+static void iui_collect_focusables_rec(const iui_ctx_t *ctx, uint32_t idx,
+                                       bool respect_roving, bool require_bounds,
+                                       iui_node_t **list, uint32_t *count, uint32_t *cap) {
     const iui_nodes_soa_t *n = &ctx->nodes;
     if (!n->alive[idx] || n->layout_hot[idx].display == (uint8_t)IUI_DISPLAY_NONE) return;
     uint32_t st = iui_node_a11y_states(ctx, idx);
     if (st & IUI_A11Y_STATE_HIDDEN) return;
+    if (n->style_hot[idx].opacity <= 0.001f) return;
 
-    if ((st & IUI_A11Y_STATE_FOCUSABLE) &&
-        !(st & IUI_A11Y_STATE_DISABLED)) {
+    bool deg_bounds = false;
+    if (require_bounds && !(n->dirty[idx] & IUI_DIRTY_LAYOUT)) {
+        const iui_layout_out_t *lo = &n->layout_out[idx];
+        if (lo->rect.w <= 0.5f || lo->rect.h <= 0.5f) {
+            deg_bounds = true;
+            if ((n->layout_hot[idx].flags & (IUI_LH_SCROLL_X | IUI_LH_SCROLL_Y | IUI_LH_CLIP_OVERFLOW)) != 0u) {
+                return;
+            }
+        }
+    }
+
+    if (!deg_bounds &&
+        (st & IUI_A11Y_STATE_FOCUSABLE) &&
+        !(st & IUI_A11Y_STATE_DISABLED) &&
+        (!respect_roving || !(st & IUI_A11Y_STATE_ROVING_SKIP))) {
         if (*count >= *cap) {
             uint32_t ncap = *cap ? (*cap * 2u) : 32u;
             iui_node_t *nl = (iui_node_t *)iui_mem_realloc(&ctx->alloc, *list,
@@ -1539,8 +1628,132 @@ static void iui_collect_focusables(const iui_ctx_t *ctx, uint32_t idx,
         (*list)[(*count)++] = iui_node_from_idx(ctx, idx);
     }
     for (uint32_t c = n->first_child[idx]; c != IUI_INVALID_IDX; c = n->next_sib[c]) {
-        iui_collect_focusables(ctx, c, list, count, cap);
+        iui_collect_focusables_rec(ctx, c, respect_roving, require_bounds, list, count, cap);
     }
+}
+
+void iui_event_collect_focusables(const iui_ctx_t *ctx, uint32_t root_idx, bool respect_roving,
+                                  iui_node_t **list, uint32_t *count, uint32_t *cap) {
+    if (!ctx || root_idx >= ctx->nodes.count || !ctx->nodes.alive[root_idx]) return;
+    const iui_layout_out_t *rlo = &ctx->nodes.layout_out[root_idx];
+    bool require_bounds = (rlo->rect.w > 0.5f && rlo->rect.h > 0.5f);
+    iui_collect_focusables_rec(ctx, root_idx, respect_roving, require_bounds, list, count, cap);
+}
+
+static bool iui_node_is_in_viewport(const iui_ctx_t *ctx, iui_node_t node) {
+    uint32_t idx = 0u;
+    if (!iui_node_resolve(ctx, node, &idx)) return false;
+    const iui_layout_out_t *lo = &ctx->nodes.layout_out[idx];
+    if (lo->rect.w <= 0.5f || lo->rect.h <= 0.5f) return false;
+    if (lo->clip_rect.w <= 0.5f || lo->clip_rect.h <= 0.5f) return false;
+    float ix0 = lo->rect.x > lo->clip_rect.x ? lo->rect.x : lo->clip_rect.x;
+    float iy0 = lo->rect.y > lo->clip_rect.y ? lo->rect.y : lo->clip_rect.y;
+    float ix1 = (lo->rect.x + lo->rect.w) < (lo->clip_rect.x + lo->clip_rect.w)
+              ? (lo->rect.x + lo->rect.w) : (lo->clip_rect.x + lo->clip_rect.w);
+    float iy1 = (lo->rect.y + lo->rect.h) < (lo->clip_rect.y + lo->clip_rect.h)
+              ? (lo->rect.y + lo->rect.h) : (lo->clip_rect.y + lo->clip_rect.h);
+    return (ix1 - ix0) > 1.0f && (iy1 - iy0) > 1.0f;
+}
+
+typedef struct {
+    iui_node_t        anchor;
+    bool              seen_anchor;
+    bool              in_anchor_subtree;
+    int               first_inside;
+    int               last_inside;
+    int               first_after;
+    int               last_before;
+    const iui_node_t *list;
+    uint32_t          list_count;
+    uint32_t          list_cursor;
+} iui_anchor_walk_t;
+
+static void iui_anchor_walk_rec(const iui_ctx_t *ctx, uint32_t idx, iui_anchor_walk_t *w) {
+    const iui_nodes_soa_t *n = &ctx->nodes;
+    if (!n->alive[idx] || n->layout_hot[idx].display == (uint8_t)IUI_DISPLAY_NONE) return;
+    uint32_t st = iui_node_a11y_states(ctx, idx);
+    if (st & IUI_A11Y_STATE_HIDDEN) return;
+    if (n->style_hot[idx].opacity <= 0.001f) return;
+
+    iui_node_t h = iui_node_from_idx(ctx, idx);
+    bool is_anchor = iui_node_eq(h, w->anchor);
+    if (is_anchor) {
+        w->seen_anchor       = true;
+        w->in_anchor_subtree = true;
+    }
+
+    if (w->list_cursor < w->list_count && iui_node_eq(w->list[w->list_cursor], h)) {
+        int pos = (int)w->list_cursor++;
+        if (w->in_anchor_subtree) {
+            if (!is_anchor) {
+                if (w->first_inside < 0) w->first_inside = pos;
+                w->last_inside = pos;
+            }
+        } else if (!w->seen_anchor) {
+            w->last_before = pos;
+        } else {
+            if (w->first_after < 0) w->first_after = pos;
+        }
+    }
+
+    for (uint32_t c = n->first_child[idx]; c != IUI_INVALID_IDX; c = n->next_sib[c]) {
+        iui_anchor_walk_rec(ctx, c, w);
+    }
+
+    if (is_anchor) {
+        w->in_anchor_subtree = false;
+    }
+}
+
+static bool iui_focus_pick_by_anchor(const iui_ctx_t *ctx, uint32_t root_idx, iui_node_t anchor,
+                                     const iui_node_t *list, uint32_t count, int dir,
+                                     uint32_t *out_pos) {
+    if (!ctx || iui_node_is_null(anchor) || count == 0u || !out_pos) return false;
+    iui_anchor_walk_t w;
+    memset(&w, 0, sizeof(w));
+    w.anchor       = anchor;
+    w.first_inside = -1;
+    w.last_inside  = -1;
+    w.first_after  = -1;
+    w.last_before  = -1;
+    w.list         = list;
+    w.list_count   = count;
+    iui_anchor_walk_rec(ctx, root_idx, &w);
+    if (!w.seen_anchor) return false;
+
+    if (w.first_inside >= 0) {
+        if (dir >= 0) {
+            uint32_t pick = (uint32_t)w.first_inside;
+            if (!iui_node_is_in_viewport(ctx, list[pick])) {
+                for (int k = w.first_inside; k <= w.last_inside; k++) {
+                    if (iui_node_is_in_viewport(ctx, list[k])) {
+                        pick = (uint32_t)k;
+                        break;
+                    }
+                }
+            }
+            *out_pos = pick;
+        } else {
+            uint32_t pick = (uint32_t)w.last_inside;
+            if (!iui_node_is_in_viewport(ctx, list[pick])) {
+                for (int k = w.last_inside; k >= w.first_inside; k--) {
+                    if (iui_node_is_in_viewport(ctx, list[k])) {
+                        pick = (uint32_t)k;
+                        break;
+                    }
+                }
+            }
+            *out_pos = pick;
+        }
+        return true;
+    }
+
+    if (dir >= 0) {
+        *out_pos = (w.first_after >= 0) ? (uint32_t)w.first_after : 0u;
+    } else {
+        *out_pos = (w.last_before >= 0) ? (uint32_t)w.last_before : (count - 1u);
+    }
+    return true;
 }
 
 static iui_node_t iui_focus_step(iui_ctx_t *ctx, iui_win_t win, int dir) {
@@ -1552,7 +1765,7 @@ static iui_node_t iui_focus_step(iui_ctx_t *ctx, iui_win_t win, int dir) {
 
     iui_node_t *list = NULL;
     uint32_t count = 0u, cap = 0u;
-    iui_collect_focusables(ctx, ridx, &list, &count, &cap);
+    iui_event_collect_focusables(ctx, ridx, true, &list, &count, &cap);
     if (count == 0u) {
         iui_mem_free(&ctx->alloc, list);
         return IUI_NODE_NULL;
@@ -1563,15 +1776,53 @@ static iui_node_t iui_focus_step(iui_ctx_t *ctx, iui_win_t win, int dir) {
         if (iui_node_eq(list[i], ctx->focus_node)) { cur_pos = (int)i; break; }
     }
 
-    uint32_t next_pos;
-    if (cur_pos < 0) next_pos = (dir >= 0) ? 0u : (count - 1u);
-    else if (dir >= 0) next_pos = (uint32_t)((cur_pos + 1) % (int)count);
-    else next_pos = (uint32_t)((cur_pos - 1 + (int)count) % (int)count);
+    uint32_t next_pos = 0u;
+    if (cur_pos >= 0) {
+        if (dir >= 0) next_pos = (uint32_t)((cur_pos + 1) % (int)count);
+        else          next_pos = (uint32_t)((cur_pos - 1 + (int)count) % (int)count);
+    } else {
+        bool picked = false;
+        /* Priority 1: recorded click/destruction DOM focus anchor inside scope_root */
+        if (!iui_node_is_null(ctx->focus_anchor_node) && iui_node_is_alive(ctx, ctx->focus_anchor_node)) {
+            picked = iui_focus_pick_by_anchor(ctx, ridx, ctx->focus_anchor_node, list, count, dir, &next_pos);
+        }
+        /* Priority 2: live hovered node inside scope_root (skip bare scope_root) */
+        if (!picked) {
+            iui_node_t hov = iui_hovered_node(ctx);
+            if (!iui_node_is_null(hov) && !iui_node_eq(hov, scope_root) && iui_node_is_alive(ctx, hov)) {
+                picked = iui_focus_pick_by_anchor(ctx, ridx, hov, list, count, dir, &next_pos);
+            }
+        }
+        /* Priority 3: first/last focusable currently intersecting the visible viewport */
+        if (!picked) {
+            if (dir >= 0) {
+                for (uint32_t i = 0u; i < count; i++) {
+                    if (iui_node_is_in_viewport(ctx, list[i])) {
+                        next_pos = i;
+                        picked = true;
+                        break;
+                    }
+                }
+            } else {
+                for (uint32_t i = count; i > 0u; i--) {
+                    if (iui_node_is_in_viewport(ctx, list[i - 1u])) {
+                        next_pos = i - 1u;
+                        picked = true;
+                        break;
+                    }
+                }
+            }
+        }
+        /* Priority 4: fallback to first/last focusable in scope_root */
+        if (!picked) {
+            next_pos = (dir >= 0) ? 0u : (count - 1u);
+        }
+    }
 
     iui_node_t chosen = list[next_pos];
     iui_mem_free(&ctx->alloc, list);
 
-    ctx->keyboard_mode = true;
+    iui_focus_enter_keyboard_mode(ctx);
     iui_focus_set(ctx, chosen);
     return chosen;
 }
@@ -1585,7 +1836,7 @@ iui_node_t iui_focus_first_in(iui_ctx_t *ctx, iui_node_t root) {
     if (!iui_node_resolve(ctx, root, &ridx)) return IUI_NODE_NULL;
     iui_node_t *list = NULL;
     uint32_t count = 0u, cap = 0u;
-    iui_collect_focusables(ctx, ridx, &list, &count, &cap);
+    iui_event_collect_focusables(ctx, ridx, true, &list, &count, &cap);
     iui_node_t first = (count > 0u) ? list[0] : IUI_NODE_NULL;
     iui_mem_free(&ctx->alloc, list);
     if (!iui_node_is_null(first)) {
@@ -1656,7 +1907,7 @@ void iui_focus_trap_pop_node(iui_ctx_t *ctx, iui_node_t modal_root, bool restore
 iui_node_t iui_focus_trap_current(const iui_ctx_t *ctx) {
     if (!ctx) return IUI_NODE_NULL;
     for (uint32_t i = ctx->focus_trap_len; i > 0u; i--) {
-        if (iui_node_is_alive(ctx, ctx->focus_traps[i - 1u].modal_root)) {
+        if (iui_node_is_effectively_visible(ctx, ctx->focus_traps[i - 1u].modal_root)) {
             return ctx->focus_traps[i - 1u].modal_root;
         }
     }

@@ -1707,6 +1707,374 @@ static void test_m12_hot_cold_reserve_and_recycling(void) {
     iui_ctx_destroy(ctx);
 }
 
+/* ==================== 16. Focus Architecture Overhaul Regression Suite ==================== */
+
+typedef struct {
+    iui_sig_t pop_open;
+    iui_sig_t solo_open;
+    iui_node_t new_slot_btn;
+} focus_overhaul_ud_t;
+
+static void focus_slot_mount_v2(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
+    focus_overhaul_ud_t *s = (focus_overhaul_ud_t *)ud;
+    IUI_MOUNT(ctx, parent) {
+        s->new_slot_btn = IUI_BUTTON(&(iui_btn_t){ .label = "Slot V2 Button", .variant = IUI_BTN_SOLID });
+    }
+}
+
+static void focus_slot_mount_v1(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
+    (void)ud;
+    IUI_MOUNT(ctx, parent) {
+        IUI_BUTTON(&(iui_btn_t){ .label = "Slot V1 Button", .variant = IUI_BTN_SURFACE });
+    }
+}
+
+static void focus_pop_toggle_cb(iui_ev_t *ev, void *ud) {
+    iui_sig_t *sig = (iui_sig_t *)ud;
+    iui_sig_set_bool(ev->ctx, *sig, !iui_sig_get_bool(ev->ctx, *sig));
+}
+
+static void test_focus_architecture_overhaul(void) {
+    /* (a) Keyboard-mode entry repaint invariant on same node */
+    {
+        iui_ctx_t *ctx = iui_ctx_create();
+        iui_win_t  win = iui_win_create(ctx, "Focus Repaint Test", 640.0f, 480.0f, 1.0f);
+        iui_node_t root = iui_win_root(ctx, win);
+        iui_node_t only_btn = IUI_NODE_NULL;
+
+        IUI_MOUNT(ctx, root) {
+            IUI_COL(&(iui_col_t){ .pad = iui_pad_rem(1.0f) }) {
+                only_btn = IUI_BUTTON(&(iui_btn_t){ .label = "Solo Action", .variant = IUI_BTN_SOLID });
+            }
+        }
+        iui_layout_solve(ctx, win);
+        iui_rect_t br = iui_node_rect(ctx, only_btn);
+        iui_input_pointer_down(ctx, win, br.x + br.w * 0.5f, br.y + br.h * 0.5f, 0u, 10u);
+        iui_input_pointer_up(ctx, win, br.x + br.w * 0.5f, br.y + br.h * 0.5f, 0u, 20u);
+        CHECK(iui_node_eq(iui_focus_get(ctx), only_btn) && !iui_focus_is_keyboard_mode(ctx),
+              "focus_arch(a): pointer click focuses button with keyboard_mode == false");
+
+        iui_render_plan_t plan;
+        iui_render_plan_init(&plan, iui_alloc_default());
+        iui_render_plan_compile(ctx, win, &plan, true);
+        uint32_t cmds_before = plan.cmd_count;
+
+        /* Press Tab on a 1-focusable window: focus_node stays only_btn, MUST enter keyboard_mode & repaint! */
+        iui_input_key(ctx, win, IUI_KEY_TAB, 0u, true, 30u);
+        CHECK(iui_node_eq(iui_focus_get(ctx), only_btn) && iui_focus_is_keyboard_mode(ctx),
+              "focus_arch(a): Tab on same single node enters keyboard_mode == true");
+        CHECK(iui_node_dirty_mask(ctx, only_btn) & IUI_DIRTY_PAINT,
+              "focus_arch(a): keyboard_mode false->true marks same focus_node IUI_DIRTY_PAINT");
+
+        bool rebuilt = iui_render_plan_compile(ctx, win, &plan, false);
+        CHECK(rebuilt && plan.cmd_count > cmds_before,
+              "focus_arch(a): non-forced render plan recompiles and emits visible focus ring on same node");
+        iui_render_plan_free(&plan);
+        iui_ctx_destroy(ctx);
+    }
+
+    /* (b) Non-focusable click -> context-aware Tab / Shift+Tab + hover anchor + scrolled viewport */
+    {
+        iui_ctx_t *ctx = iui_ctx_create();
+        iui_win_t  win = iui_win_create(ctx, "Focus Anchor Test", 800.0f, 600.0f, 1.0f);
+        iui_node_t root = iui_win_root(ctx, win);
+        iui_node_t b0 = IUI_NODE_NULL, b1 = IUI_NODE_NULL, b2 = IUI_NODE_NULL, b3 = IUI_NODE_NULL;
+        iui_node_t card1 = IUI_NODE_NULL, heading1 = IUI_NODE_NULL, card2 = IUI_NODE_NULL;
+
+        IUI_MOUNT(ctx, root) {
+            IUI_COL(&(iui_col_t){ .pad = iui_pad_rem(1.0f), .gap = iui_rem(1.0f), .w = iui_pct(100.0f) }) {
+                IUI_BOX(&(iui_box_t){ .layout = { .dir = IUI_DIR_COL, .pad = iui_pad_rem(0.75f), .w = iui_pct(100.0f) } }) {
+                    b0 = IUI_BUTTON(&(iui_btn_t){ .label = "Top Button" });
+                }
+                IUI_BOX(&(iui_box_t){ .layout = { .dir = IUI_DIR_COL, .pad = iui_pad_rem(0.75f), .gap = iui_rem(0.5f), .w = iui_pct(100.0f) } }) {
+                    card1 = iui_builder_parent(ctx);
+                    heading1 = IUI_TEXT("Mid Section Heading", &(iui_text_t){ .role = IUI_TYPE_H2 });
+                    b1 = IUI_BUTTON(&(iui_btn_t){ .label = "Mid Button 1" });
+                    b2 = IUI_BUTTON(&(iui_btn_t){ .label = "Mid Button 2" });
+                }
+                IUI_BOX(&(iui_box_t){ .layout = { .dir = IUI_DIR_COL, .pad = iui_pad_rem(0.75f), .w = iui_pct(100.0f) } }) {
+                    card2 = iui_builder_parent(ctx);
+                    b3 = IUI_BUTTON(&(iui_btn_t){ .label = "Bottom Button" });
+                }
+            }
+        }
+        iui_layout_solve(ctx, win);
+
+        /* Click card1 container padding (non-focusable ancestor of b1, b2) */
+        iui_rect_t cr1 = iui_node_rect(ctx, card1);
+        iui_input_pointer_down(ctx, win, cr1.x + 2.0f, cr1.y + 2.0f, 0u, 10u);
+        iui_input_pointer_up(ctx, win, cr1.x + 2.0f, cr1.y + 2.0f, 0u, 15u);
+        CHECK(iui_node_is_null(iui_focus_get(ctx)), "focus_arch(b): clicking non-focusable card clears focus_node");
+        iui_input_key(ctx, win, IUI_KEY_TAB, 0u, true, 20u);
+        CHECK(iui_node_eq(iui_focus_get(ctx), b1), "focus_arch(b): Tab after clicking card1 focuses first button inside card1 (b1)");
+
+        /* Click card1 container padding again -> Shift+Tab focuses last button inside card1 (b2) */
+        iui_input_pointer_down(ctx, win, cr1.x + 2.0f, cr1.y + 2.0f, 0u, 30u);
+        iui_input_pointer_up(ctx, win, cr1.x + 2.0f, cr1.y + 2.0f, 0u, 35u);
+        iui_input_key(ctx, win, IUI_KEY_TAB, IUI_MOD_SHIFT, true, 40u);
+        CHECK(iui_node_eq(iui_focus_get(ctx), b2), "focus_arch(b): Shift+Tab after clicking card1 focuses last button inside card1 (b2)");
+
+        /* Click leaf heading1 -> Tab focuses b1 (strictly after heading1), Shift+Tab focuses b0 (strictly before heading1) */
+        iui_rect_t hr1 = iui_node_rect(ctx, heading1);
+        iui_input_pointer_down(ctx, win, hr1.x + 4.0f, hr1.y + 4.0f, 0u, 50u);
+        iui_input_pointer_up(ctx, win, hr1.x + 4.0f, hr1.y + 4.0f, 0u, 55u);
+        iui_input_key(ctx, win, IUI_KEY_TAB, 0u, true, 60u);
+        CHECK(iui_node_eq(iui_focus_get(ctx), b1), "focus_arch(b): Tab after clicking leaf heading1 focuses first button after it (b1)");
+
+        iui_input_pointer_down(ctx, win, hr1.x + 4.0f, hr1.y + 4.0f, 0u, 70u);
+        iui_input_pointer_up(ctx, win, hr1.x + 4.0f, hr1.y + 4.0f, 0u, 75u);
+        iui_input_key(ctx, win, IUI_KEY_TAB, IUI_MOD_SHIFT, true, 80u);
+        CHECK(iui_node_eq(iui_focus_get(ctx), b0), "focus_arch(b): Shift+Tab after clicking leaf heading1 focuses last button before it (b0)");
+
+        /* Fresh context hover Priority 2: hovering card2 without clicking anchors Tab into card2 */
+        iui_ctx_t *ctx2 = iui_ctx_create();
+        iui_win_t  win2 = iui_win_create(ctx2, "Hover Anchor Test", 800.0f, 600.0f, 1.0f);
+        iui_node_t r2 = iui_win_root(ctx2, win2);
+        iui_node_t hb0 = IUI_NODE_NULL, hb1 = IUI_NODE_NULL, hcard1 = IUI_NODE_NULL;
+        IUI_MOUNT(ctx2, r2) {
+            IUI_COL(&(iui_col_t){ .pad = iui_pad_rem(1.0f), .gap = iui_rem(1.0f), .w = iui_pct(100.0f) }) {
+                hb0 = IUI_BUTTON(&(iui_btn_t){ .label = "Hover Top" });
+                IUI_BOX(&(iui_box_t){ .layout = { .dir = IUI_DIR_COL, .pad = iui_pad_rem(1.0f), .w = iui_pct(100.0f) } }) {
+                    hcard1 = iui_builder_parent(ctx2);
+                    hb1 = IUI_BUTTON(&(iui_btn_t){ .label = "Hover Bottom" });
+                }
+            }
+        }
+        iui_layout_solve(ctx2, win2);
+        iui_rect_t hcr = iui_node_rect(ctx2, hcard1);
+        iui_input_pointer_move(ctx2, win2, hcr.x + 2.0f, hcr.y + 2.0f, 10u);
+        iui_input_key(ctx2, win2, IUI_KEY_TAB, 0u, true, 20u);
+        CHECK(iui_node_eq(iui_focus_get(ctx2), hb1) && !iui_node_eq(iui_focus_get(ctx2), hb0),
+              "focus_arch(b): hovering card without prior click anchors Tab into hovered section (Priority 2)");
+        (void)card2; (void)b3;
+        iui_ctx_destroy(ctx2);
+        iui_ctx_destroy(ctx);
+    }
+
+    /* (c) Destroyed focused node -> surviving parent focus anchor (IUI_SWITCH / slot remount) */
+    {
+        iui_ctx_t *ctx = iui_ctx_create();
+        iui_win_t  win = iui_win_create(ctx, "Destroyed Focus Anchor", 640.0f, 480.0f, 1.0f);
+        iui_node_t root = iui_win_root(ctx, win);
+        iui_sig_t  route = iui_sig_i32(ctx, 0);
+        focus_overhaul_ud_t ud;
+        memset(&ud, 0, sizeof(ud));
+        iui_node_t nav_btn = IUI_NODE_NULL;
+
+        IUI_MOUNT(ctx, root) {
+            IUI_COL(&(iui_col_t){ .pad = iui_pad_rem(1.0f), .gap = iui_rem(0.75f) }) {
+                nav_btn = IUI_BUTTON(&(iui_btn_t){ .label = "Top Nav" });
+                IUI_SWITCH(route) {
+                    IUI_MATCH(0, focus_slot_mount_v1, &ud);
+                    IUI_MATCH(1, focus_slot_mount_v2, &ud);
+                }
+            }
+        }
+        iui_layout_solve(ctx, win);
+        iui_node_t v1_btn = iui_a11y_find_focusable_by_label(ctx, win, "Slot V1 Button", true);
+        iui_focus_set(ctx, v1_btn);
+        CHECK(iui_node_eq(iui_focus_get(ctx), v1_btn), "focus_arch(c): focused v1 button inside switch slot");
+
+        /* Switch route -> destroys v1_btn, bubbles anchor to switch container, mounts v2_btn */
+        iui_sig_set_i32(ctx, route, 1);
+        iui_layout_solve(ctx, win);
+        CHECK(iui_node_is_null(iui_focus_get(ctx)), "focus_arch(c): focus_node cleared safely on destruction");
+        iui_input_key(ctx, win, IUI_KEY_TAB, 0u, true, 10u);
+        CHECK(iui_node_eq(iui_focus_get(ctx), ud.new_slot_btn) && !iui_node_eq(iui_focus_get(ctx), nav_btn),
+              "focus_arch(c): Tab after slot rebuild stays anchored inside rebuilt section (not top-left nav)");
+        iui_ctx_destroy(ctx);
+    }
+
+    /* (d) Invisible focus trap skipped + degenerate zero-sized focusable skipped */
+    {
+        iui_ctx_t *ctx = iui_ctx_create();
+        iui_win_t  win = iui_win_create(ctx, "Visible Trap Test", 640.0f, 480.0f, 1.0f);
+        iui_node_t root = iui_win_root(ctx, win);
+        iui_node_t vis_a = IUI_NODE_NULL, vis_b = IUI_NODE_NULL, zero_btn = IUI_NODE_NULL;
+        iui_node_t hidden_modal = IUI_NODE_NULL, hidden_mbtn = IUI_NODE_NULL;
+
+        IUI_MOUNT(ctx, root) {
+            IUI_COL(&(iui_col_t){ .pad = iui_pad_rem(1.0f), .gap = iui_rem(0.5f) }) {
+                vis_a = IUI_BUTTON(&(iui_btn_t){ .label = "Visible A" });
+                zero_btn = iui_build_box(ctx, &(iui_box_t){
+                    .layout = { .w = iui_px(0.0f), .h = iui_px(0.0f) },
+                    .role   = IUI_A11Y_ROLE_BUTTON, .a11y_label = "Zero Sized",
+                });
+                iui_a11y_set_states(ctx, zero_btn, IUI_A11Y_STATE_FOCUSABLE, true);
+                vis_b = IUI_BUTTON(&(iui_btn_t){ .label = "Visible B" });
+
+                IUI_BOX(&(iui_box_t){ .layout = { .dir = IUI_DIR_COL } }) {
+                    hidden_modal = iui_builder_parent(ctx);
+                    hidden_mbtn  = IUI_BUTTON(&(iui_btn_t){ .label = "Hidden Modal Btn" });
+                }
+            }
+        }
+        iui_node_set_display(ctx, hidden_modal, IUI_DISPLAY_NONE);
+        iui_layout_solve(ctx, win);
+
+        /* Push trap on display:NONE modal -> MUST be skipped by iui_focus_trap_current & Tab */
+        iui_focus_trap_push(ctx, hidden_modal, vis_a);
+        CHECK(iui_node_is_null(iui_focus_trap_current(ctx)),
+              "focus_arch(d): hidden display:NONE trap skipped by iui_focus_trap_current");
+        iui_input_key(ctx, win, IUI_KEY_TAB, 0u, true, 10u);
+        CHECK(iui_node_eq(iui_focus_get(ctx), vis_a),
+              "focus_arch(d): Tab focuses Visible A despite hidden focus trap");
+        iui_input_key(ctx, win, IUI_KEY_TAB, 0u, true, 20u);
+        CHECK(iui_node_eq(iui_focus_get(ctx), vis_b) && !iui_node_eq(iui_focus_get(ctx), zero_btn),
+              "focus_arch(d): Tab skips degenerate 0x0 focusable and reaches Visible B");
+
+        /* Also verify opacity == 0 trap is skipped */
+        iui_node_set_display(ctx, hidden_modal, IUI_DISPLAY_FLEX);
+        iui_node_set_opacity(ctx, hidden_modal, 0.0f);
+        CHECK(iui_node_is_null(iui_focus_trap_current(ctx)),
+              "focus_arch(d): opacity==0 trap skipped by iui_focus_trap_current");
+        (void)hidden_mbtn;
+        iui_ctx_destroy(ctx);
+    }
+
+    /* (e) WAI-ARIA roving tabindex in IUI_TABS, IUI_SEGMENTED, and IUI_RADIO_GROUP */
+    {
+        iui_ctx_t *ctx = iui_ctx_create();
+        iui_win_t  win = iui_win_create(ctx, "Roving Tabindex Test", 800.0f, 600.0f, 1.0f);
+        iui_node_t root = iui_win_root(ctx, win);
+        iui_sig_t  tab_sig = iui_sig_i32(ctx, 0);
+        iui_sig_t  seg_sig = iui_sig_i32(ctx, 0);
+        iui_sig_t  rad_sig = iui_sig_i32(ctx, 0);
+        static const char *const k_tabs[3] = { "Tab A", "Tab B", "Tab C" };
+        static const char *const k_segs[3] = { "Seg 1", "Seg 2", "Seg 3" };
+        static const char *const k_rads[3] = { "Rad X", "Rad Y", "Rad Z" };
+        iui_node_t before_b = IUI_NODE_NULL, after_b = IUI_NODE_NULL;
+
+        IUI_MOUNT(ctx, root) {
+            IUI_COL(&(iui_col_t){ .pad = iui_pad_rem(1.0f), .gap = iui_rem(0.75f) }) {
+                before_b = IUI_BUTTON(&(iui_btn_t){ .label = "Before Group" });
+                IUI_TABS(&(iui_tabs_t){ .labels = k_tabs, .count = 3u, .active = tab_sig });
+                IUI_SEGMENTED(&(iui_segmented_t){ .labels = k_segs, .count = 3u, .active = seg_sig });
+                IUI_RADIO_GROUP(&(iui_radio_group_t){ .options = k_rads, .count = 3u, .selected = rad_sig, .horizontal = true });
+                after_b = IUI_BUTTON(&(iui_btn_t){ .label = "After Group" });
+            }
+        }
+        iui_layout_solve(ctx, win);
+
+        iui_node_t tab_a = iui_a11y_find_focusable_by_label(ctx, win, "Tab A", true);
+        iui_node_t tab_b = iui_a11y_find_focusable_by_label(ctx, win, "Tab B", true);
+        iui_node_t seg_1 = iui_a11y_find_focusable_by_label(ctx, win, "Seg 1", true);
+        iui_node_t rad_x = iui_a11y_find_focusable_by_label(ctx, win, "Rad X", true);
+        iui_node_t rad_z = iui_a11y_find_focusable_by_label(ctx, win, "Rad Z", true);
+
+        iui_focus_set(ctx, before_b);
+        iui_input_key(ctx, win, IUI_KEY_TAB, 0u, true, 10u);
+        CHECK(iui_node_eq(iui_focus_get(ctx), tab_a), "focus_arch(e): Tab #1 lands on active Tab A");
+        iui_input_key(ctx, win, IUI_KEY_RIGHT, 0u, true, 15u);
+        CHECK(iui_node_eq(iui_focus_get(ctx), tab_b) && iui_sig_get_i32(ctx, tab_sig) == 1,
+              "focus_arch(e): Right arrow moves active tab & focus to Tab B");
+        iui_input_key(ctx, win, IUI_KEY_TAB, 0u, true, 20u);
+        CHECK(iui_node_eq(iui_focus_get(ctx), seg_1), "focus_arch(e): Tab skips inactive Tab C straight to active Seg 1");
+        iui_input_key(ctx, win, IUI_KEY_TAB, IUI_MOD_SHIFT, true, 25u);
+        CHECK(iui_node_eq(iui_focus_get(ctx), tab_b), "focus_arch(e): Shift+Tab returns to active Tab B (roving stop)");
+        iui_input_key(ctx, win, IUI_KEY_TAB, 0u, true, 30u); /* seg_1 */
+        iui_input_key(ctx, win, IUI_KEY_TAB, 0u, true, 35u); /* rad_x */
+        CHECK(iui_node_eq(iui_focus_get(ctx), rad_x), "focus_arch(e): Tab skips inactive Seg 2/3 straight to active Rad X");
+        iui_input_key(ctx, win, IUI_KEY_TAB, 0u, true, 40u); /* after_b */
+        CHECK(iui_node_eq(iui_focus_get(ctx), after_b), "focus_arch(e): Tab skips inactive Rad Y/Z straight to After Group");
+
+        /* Inactive radio remains click-focusable and becomes the sole Tab stop */
+        iui_rect_t rzr = iui_node_rect(ctx, rad_z);
+        iui_input_pointer_down(ctx, win, rzr.x + rzr.w * 0.5f, rzr.y + rzr.h * 0.5f, 0u, 50u);
+        iui_input_pointer_up(ctx, win, rzr.x + rzr.w * 0.5f, rzr.y + rzr.h * 0.5f, 0u, 55u);
+        CHECK(iui_node_eq(iui_focus_get(ctx), rad_z) && iui_sig_get_i32(ctx, rad_sig) == 2,
+              "focus_arch(e): clicking inactive Rad Z focuses & selects it");
+        iui_input_key(ctx, win, IUI_KEY_TAB, 0u, true, 60u);
+        CHECK(iui_node_eq(iui_focus_get(ctx), after_b), "focus_arch(e): Tab from Rad Z advances to After Group");
+        iui_input_key(ctx, win, IUI_KEY_TAB, IUI_MOD_SHIFT, true, 65u);
+        CHECK(iui_node_eq(iui_focus_get(ctx), rad_z), "focus_arch(e): Shift+Tab from After Group returns to active Rad Z");
+        iui_ctx_destroy(ctx);
+    }
+
+    /* (f) Non-modal popover mouse-open -> Tab -> Tab-out -> Shift+Tab-out -> Escape + 1-item reveal */
+    {
+        iui_ctx_t *ctx = iui_ctx_create();
+        iui_win_t  win = iui_win_create(ctx, "Popover Tab-Out Test", 800.0f, 600.0f, 1.0f);
+        iui_node_t root = iui_win_root(ctx, win);
+        iui_sig_t  pop_open  = iui_sig_bool(ctx, false);
+        iui_sig_t  solo_open = iui_sig_bool(ctx, false);
+        iui_node_t before_p = IUI_NODE_NULL, pop_trig = IUI_NODE_NULL, after_p = IUI_NODE_NULL;
+        iui_node_t solo_trig = IUI_NODE_NULL, after_solo = IUI_NODE_NULL;
+        iui_node_t p0 = IUI_NODE_NULL, p1 = IUI_NODE_NULL, solo_btn = IUI_NODE_NULL;
+
+        IUI_MOUNT(ctx, root) {
+            IUI_COL(&(iui_col_t){ .pad = iui_pad_rem(1.0f), .gap = iui_rem(0.75f) }) {
+                before_p  = IUI_BUTTON(&(iui_btn_t){ .label = "Before Pop" });
+                pop_trig  = IUI_BUTTON(&(iui_btn_t){ .label = "Open 2-Item Pop", .on_click = focus_pop_toggle_cb, .ud = &pop_open });
+                after_p   = IUI_BUTTON(&(iui_btn_t){ .label = "After Pop" });
+                solo_trig = IUI_BUTTON(&(iui_btn_t){ .label = "Open 1-Item Pop", .on_click = focus_pop_toggle_cb, .ud = &solo_open });
+                after_solo = IUI_BUTTON(&(iui_btn_t){ .label = "After Solo" });
+
+                IUI_POPOVER(&(iui_popover_t){ .anchor = pop_trig, .open = pop_open, .a11y_label = "Two-item pop" }) {
+                    p0 = IUI_BUTTON(&(iui_btn_t){ .label = "Pop Action 1" });
+                    p1 = IUI_BUTTON(&(iui_btn_t){ .label = "Pop Action 2" });
+                }
+                IUI_POPOVER(&(iui_popover_t){ .anchor = solo_trig, .open = solo_open, .a11y_label = "One-item pop" }) {
+                    solo_btn = IUI_BUTTON(&(iui_btn_t){ .label = "Solo Pop Close" });
+                }
+            }
+        }
+        iui_layout_solve(ctx, win);
+
+        /* Mouse-click 2-item popover trigger */
+        iui_rect_t tr = iui_node_rect(ctx, pop_trig);
+        iui_input_pointer_down(ctx, win, tr.x + tr.w * 0.5f, tr.y + tr.h * 0.5f, 0u, 10u);
+        iui_input_pointer_up(ctx, win, tr.x + tr.w * 0.5f, tr.y + tr.h * 0.5f, 0u, 15u);
+        iui_layout_solve(ctx, win);
+        CHECK(iui_sig_get_bool(ctx, pop_open) && iui_node_eq(iui_focus_get(ctx), p0) && !iui_focus_is_keyboard_mode(ctx),
+              "focus_arch(f): mouse-open 2-item popover focuses p0 with keyboard_mode == false");
+
+        /* Tab -> moves to p1 with keyboard_mode == true */
+        iui_input_key(ctx, win, IUI_KEY_TAB, 0u, true, 20u);
+        CHECK(iui_sig_get_bool(ctx, pop_open) && iui_node_eq(iui_focus_get(ctx), p1) && iui_focus_is_keyboard_mode(ctx),
+              "focus_arch(f): Tab moves to p1 with keyboard_mode == true");
+
+        /* Tab again -> dismisses popover and seamlessly advances to after_p! */
+        iui_input_key(ctx, win, IUI_KEY_TAB, 0u, true, 30u);
+        CHECK(!iui_sig_get_bool(ctx, pop_open) && iui_node_eq(iui_focus_get(ctx), after_p),
+              "focus_arch(f): Tab past last popover button closes popover and advances to After Pop");
+
+        /* Re-open via click -> Shift+Tab on p0 closes popover and moves to before_p! */
+        iui_input_pointer_down(ctx, win, tr.x + tr.w * 0.5f, tr.y + tr.h * 0.5f, 0u, 40u);
+        iui_input_pointer_up(ctx, win, tr.x + tr.w * 0.5f, tr.y + tr.h * 0.5f, 0u, 45u);
+        iui_layout_solve(ctx, win);
+        iui_input_key(ctx, win, IUI_KEY_TAB, IUI_MOD_SHIFT, true, 50u);
+        CHECK(!iui_sig_get_bool(ctx, pop_open) && iui_node_eq(iui_focus_get(ctx), before_p),
+              "focus_arch(f): Shift+Tab before first popover button closes popover and moves to Before Pop");
+
+        /* Re-open via click -> Escape restores focus to trigger with keyboard_mode == true + repaint */
+        iui_input_pointer_down(ctx, win, tr.x + tr.w * 0.5f, tr.y + tr.h * 0.5f, 0u, 60u);
+        iui_input_pointer_up(ctx, win, tr.x + tr.w * 0.5f, tr.y + tr.h * 0.5f, 0u, 65u);
+        iui_layout_solve(ctx, win);
+        iui_input_key(ctx, win, IUI_KEY_ESCAPE, 0u, true, 70u);
+        CHECK(!iui_sig_get_bool(ctx, pop_open) && iui_node_eq(iui_focus_get(ctx), pop_trig) &&
+              iui_focus_is_keyboard_mode(ctx),
+              "focus_arch(f): Escape closes popover and restores focus to trigger with keyboard_mode == true");
+
+        /* 1-item popover mouse-open: first Tab reveals focus ring on solo_btn, second Tab dismisses & advances! */
+        iui_rect_t str = iui_node_rect(ctx, solo_trig);
+        iui_input_pointer_down(ctx, win, str.x + str.w * 0.5f, str.y + str.h * 0.5f, 0u, 80u);
+        iui_input_pointer_up(ctx, win, str.x + str.w * 0.5f, str.y + str.h * 0.5f, 0u, 85u);
+        iui_layout_solve(ctx, win);
+        CHECK(iui_sig_get_bool(ctx, solo_open) && iui_node_eq(iui_focus_get(ctx), solo_btn) && !iui_focus_is_keyboard_mode(ctx),
+              "focus_arch(f): mouse-open 1-item popover focuses solo_btn with keyboard_mode == false");
+        iui_input_key(ctx, win, IUI_KEY_TAB, 0u, true, 90u);
+        CHECK(iui_sig_get_bool(ctx, solo_open) && iui_node_eq(iui_focus_get(ctx), solo_btn) &&
+              iui_focus_is_keyboard_mode(ctx) && (iui_node_dirty_mask(ctx, solo_btn) & IUI_DIRTY_PAINT),
+              "focus_arch(f): first Tab on mouse-opened 1-item popover reveals focus ring on solo_btn");
+        iui_input_key(ctx, win, IUI_KEY_TAB, 0u, true, 100u);
+        CHECK(!iui_sig_get_bool(ctx, solo_open) && iui_node_eq(iui_focus_get(ctx), after_solo),
+              "focus_arch(f): second Tab on 1-item popover dismisses it and advances to After Solo");
+
+        iui_ctx_destroy(ctx);
+    }
+}
+
 int main(void) {
     test_scene_generational_soa();
     test_signals_memos_scopes_context();
@@ -1723,6 +2091,7 @@ int main(void) {
     test_m9_core_dx_ergonomics();
     test_reg_live_font_zoom_layout_cache();
     test_m12_hot_cold_reserve_and_recycling();
+    test_focus_architecture_overhaul();
 
     printf("test_m1_core: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;

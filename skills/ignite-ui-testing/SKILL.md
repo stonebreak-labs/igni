@@ -173,7 +173,8 @@ Headless workbench verification works identically with `ignite-ui-ctl run`:
   -- --module build/flagship_site_mod.so
 ```
 
-### 5.1 Mandatory Interactive Coverage Rules (Host Chrome & Caret Alignment)
+### 5.1 Mandatory Interactive Coverage Rules (Host Chrome, Carets & Stateful Exploration)
+- **Automated stateful exploration & mouse↔keyboard handoffs (zero Frame-0 blind spots):** Before any UI sign-off, run automated stateful exploration across every live interactive control, every opened overlay state (popovers, modals, drawers, selects, context menus), and every mouse↔keyboard transition — asserting visible focus-ring transitions on keyboard-mode entry, zero silent `Tab`/`Shift+Tab` stalls or keyboard traps, context-aware `Tab` resumption after clicking non-focusable content, and zero WCAG/layout audit violations inside every reached state. Never treat Frame-0 static matrices or keyboard-only happy paths as sufficient.
 - **Exercise every host wrapper control:** When testing host shells like `ignite-ui-workbench`, click and visually verify *every* host toolbar button (`Full`/`XS`/`SM`/`MD`/`LG`, zoom presets, `Reload`, `Inspector`, `Theme`) in addition to the hosted app — never leave host chrome untested.
 - **Zoom-crop text carets & selections via `screenshot-node`:** Whenever testing or modifying text inputs or code editors, use `ignite-ui-ctl` to click/type/arrow-move the caret mid-line, capture a close-up `screenshot-node` crop, and visually verify the caret sits cleanly between characters without overlapping glyph stems.
 

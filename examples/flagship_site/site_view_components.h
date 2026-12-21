@@ -941,7 +941,7 @@ static void cw_mount_playground(iui_ctx_t *ctx, site_app_t *app, uint32_t idx, b
                 .gap  = iui_rem(0.85f),
             }) {
                 IUI_CARD(&(iui_card_t){ .title = "Key-Value Telemetry Rows", .elev = IUI_ELEV_1, .gap = iui_rem(0.45f) }) {
-                    IUI_KV_ROW(&(iui_kv_row_t){ .key = "Core WASM",        .value = "74 KB freestanding", .tone = IUI_TONE_SUCCESS });
+                    IUI_KV_ROW(&(iui_kv_row_t){ .key = "Core WASM",        .value = "81 KB freestanding", .tone = IUI_TONE_SUCCESS });
                     IUI_KV_ROW(&(iui_kv_row_t){ .key = "Signal Flush",     .value = "35.5 ns / op",       .tone = IUI_TONE_ACCENT });
                     IUI_KV_ROW(&(iui_kv_row_t){ .key = "100k Virtual List",.value = "2.72 us / frame",    .tone = IUI_TONE_DEFAULT });
                     IUI_KV_ROW(&(iui_kv_row_t){ .key = "Idle dGPU VRAM",   .value = "0 MiB",              .tone = IUI_TONE_SUCCESS });
@@ -1107,9 +1107,12 @@ static void cw_mount_playground(iui_ctx_t *ctx, site_app_t *app, uint32_t idx, b
                 IUI_BUTTON(&(iui_btn_t){ .label = "Dismiss Drawer", .variant = IUI_BTN_SURFACE, .on_click = cw_ov_drawer_tog, .ud = app });
             }
             IUI_POPOVER(&(iui_popover_t){ .anchor = app->cw_ov_pop_anchor, .open = app->cw_ov_popover, .a11y_label = "Anchored demo popover" }) {
-                IUI_TEXT("Anchored popover automatically flips if near the window edge.",
+                IUI_TEXT("Anchored popover automatically flips near window edges. Tab through actions or past the last button to continue.",
                          &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true });
-                IUI_BUTTON(&(iui_btn_t){ .label = "Close Popover", .variant = IUI_BTN_GHOST, .on_click = cw_ov_popover_tog, .ud = app });
+                IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.45f), .wrap = true }) {
+                    IUI_BUTTON(&(iui_btn_t){ .label = "Push Toast", .a11y_label = "Push Popover Toast", .variant = IUI_BTN_TINTED, .on_click = cw_ov_toast_ok, .ud = app });
+                    IUI_BUTTON(&(iui_btn_t){ .label = "Close Popover", .variant = IUI_BTN_GHOST, .on_click = cw_ov_popover_tog, .ud = app });
+                }
             }
             break;
         }

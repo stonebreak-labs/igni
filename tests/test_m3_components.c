@@ -1354,18 +1354,29 @@ static void test_keyboard_wcag_and_overlay_focus_pass(void) {
     }
     iui_layout_solve(ctx, win);
 
-    /* 1. Popover: auto-focuses first child, Down/Up & Tab stay trapped, Escape restores focus to trigger */
+    /* 1. Non-modal Popover: auto-focuses first child, Down/Up wrap inside, Tab steps & Tabs-out cleanly, Escape restores trigger */
     iui_focus_set(ctx, pop_trig);
     iui_sig_set_bool(ctx, pop_open, true);
     iui_layout_solve(ctx, win);
     CHECK(iui_node_eq(iui_focus_get(ctx), pop_item0), "kb_wcag: Popover open auto-focuses first focusable child");
     iui_input_key(ctx, win, IUI_KEY_DOWN, 0u, true, 10u);
     CHECK(iui_node_eq(iui_focus_get(ctx), pop_item1), "kb_wcag: Popover Down moves to next child");
+    iui_input_key(ctx, win, IUI_KEY_UP, 0u, true, 15u);
+    CHECK(iui_node_eq(iui_focus_get(ctx), pop_item0), "kb_wcag: Popover Up moves back to first child");
+    iui_input_key(ctx, win, IUI_KEY_TAB, 0u, true, 18u);
+    CHECK(iui_sig_get_bool(ctx, pop_open) && iui_node_eq(iui_focus_get(ctx), pop_item1),
+          "kb_wcag: Popover Tab steps from item 0 to item 1 inside popover");
     iui_input_key(ctx, win, IUI_KEY_TAB, 0u, true, 20u);
-    CHECK(iui_node_eq(iui_focus_get(ctx), pop_item0), "kb_wcag: Popover Tab cycles inside popover (never leaks to background)");
+    CHECK(!iui_sig_get_bool(ctx, pop_open) && iui_node_eq(iui_focus_get(ctx), sel_trig),
+          "kb_wcag: Popover Tab past last item dismisses popover and advances seamlessly past trigger");
+    /* Re-open popover and verify Escape closes & restores focus to trigger with keyboard_mode == true */
+    iui_focus_set(ctx, pop_trig);
+    iui_sig_set_bool(ctx, pop_open, true);
+    iui_layout_solve(ctx, win);
     iui_input_key(ctx, win, IUI_KEY_ESCAPE, 0u, true, 30u);
-    CHECK(!iui_sig_get_bool(ctx, pop_open) && iui_node_eq(iui_focus_get(ctx), pop_trig),
-          "kb_wcag: Popover Escape closes and restores focus to trigger");
+    CHECK(!iui_sig_get_bool(ctx, pop_open) && iui_node_eq(iui_focus_get(ctx), pop_trig) &&
+          iui_focus_is_keyboard_mode(ctx),
+          "kb_wcag: Popover Escape closes and restores focus to trigger in keyboard mode");
 
     /* 2. Select: Home/End jump, Tab closes dropdown before moving focus, Escape closes & restores */
     iui_focus_set(ctx, sel_trig);

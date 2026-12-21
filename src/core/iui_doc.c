@@ -2358,7 +2358,7 @@ static void iui_ed_on_key(iui_ev_t *ev, void *ud) {
             return;
         }
         /* WCAG 2.1.2 No Keyboard Trap: Esc cleanly exits editor to next (or prev with Shift) focusable control */
-        ev->ctx->keyboard_mode = true;
+        iui_focus_enter_keyboard_mode(ev->ctx);
         if (ev->mods & IUI_MOD_SHIFT) (void)iui_focus_prev(ev->ctx, ev->win);
         else                          (void)iui_focus_next(ev->ctx, ev->win);
         ev->prevent_default = true;

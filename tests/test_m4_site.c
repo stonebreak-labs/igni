@@ -1210,6 +1210,82 @@ static void test_keyboard_wcag_live_journeys(void) {
         if (r.rc != 0 && r.out) fprintf(stderr, "%s\n", r.out);
         proc_res_free(&r);
     }
+
+    /* 6. Overlays: Mouse-click Open Popover -> Tab -> Shift+Tab -> Tab-out -> Escape restore */
+    {
+        char *argv[] = {
+            "./bin/ignite-ui-ctl", "run",
+            "--bin", "./bin/ignite-ui-site",
+            "--size", "1280x760", "--route", "#/components/overlays-nav",
+            "--cmd",
+            "click-label \"Open Popover\"; focus; "
+            "key Tab; focus; "
+            "key Shift+Tab; focus; "
+            "key Tab; key Tab; focus; "
+            "click-label \"Open Popover\"; key Escape; focus; assert-audit",
+            NULL
+        };
+        proc_res_t r = run_exec_capture(argv);
+        CHECK(r.rc == 0 && r.out &&
+              strstr(r.out, "\"failures\":0") != NULL &&
+              strstr(r.out, "\"label\":\"Push Popover Toast\"") != NULL &&
+              strstr(r.out, "\"label\":\"Close Popover\"") != NULL &&
+              strstr(r.out, "\"label\":\"Open Cascading Context Menu\"") != NULL &&
+              strstr(r.out, "\"label\":\"Toggle Anchored Popover\"") != NULL &&
+              strstr(r.out, "\"keyboard_mode\":true") != NULL,
+              "kb_live: Popover mouse-open -> Tab -> Shift+Tab -> Tab-out to next control -> Escape restore");
+        if (r.rc != 0 && r.out) fprintf(stderr, "%s\n", r.out);
+        proc_res_free(&r);
+    }
+
+    /* 7. Home: Clicking mid-page non-focusable heading anchors Tab into that section (not top-left nav!) */
+    {
+        char *argv[] = {
+            "./bin/ignite-ui-ctl", "run",
+            "--bin", "./bin/ignite-ui-site",
+            "--size", "1280x760",
+            "--cmd",
+            "scroll-to-label \"How Ignite UI Compares\"; "
+            "click-label \"How Ignite UI Compares\"; "
+            "key Tab; focus; assert-audit",
+            NULL
+        };
+        proc_res_t r = run_exec_capture(argv);
+        CHECK(r.rc == 0 && r.out &&
+              strstr(r.out, "\"failures\":0") != NULL &&
+              strstr(r.out, "\"label\":\"vs. GPUI\"") != NULL &&
+              strstr(r.out, "\"label\":\"Ignite UI\"") == NULL &&
+              strstr(r.out, "\"keyboard_mode\":true") != NULL,
+              "kb_live: Home mid-page heading click anchors Tab directly into that section (vs. GPUI, never top-left)");
+        if (r.rc != 0 && r.out) fprintf(stderr, "%s\n", r.out);
+        proc_res_free(&r);
+    }
+
+    /* 8. Workbench: Roving tabindex crosses toolbar in 4 steps & clicking app preview anchors Tab in app */
+    {
+        char *argv[] = {
+            "./bin/ignite-ui-ctl", "run",
+            "--bin", "./bin/ignite-ui-workbench",
+            "--size", "1280x760",
+            "--cmd",
+            "key Tab; focus; key Tab; focus; key Tab; focus; key Tab; focus; key Tab; focus; "
+            "click-label \"Try Fine-Grained Updates Live\"; key Tab; focus; assert-audit",
+            "--", "--module", "build/flagship_site_mod.so",
+            NULL
+        };
+        proc_res_t r = run_exec_capture(argv);
+        CHECK(r.rc == 0 && r.out &&
+              strstr(r.out, "\"failures\":0") != NULL &&
+              strstr(r.out, "\"label\":\"Full\"") != NULL &&
+              strstr(r.out, "\"label\":\"100%\"") != NULL &&
+              strstr(r.out, "\"label\":\"Reload\"") != NULL &&
+              strstr(r.out, "\"label\":\"Inspector\"") != NULL &&
+              strstr(r.out, "\"label\":\"Theme\"") != NULL &&
+              strstr(r.out, "\"label\":\"Corner Radius\"") != NULL,
+              "kb_live: Workbench toolbar roving tabindex + app preview click anchors Tab inside hosted app");
+        if (r.rc != 0 && r.out) fprintf(stderr, "%s\n", r.out);
+        proc_res_free(&r);
+    }
 }
 
 int main(void) {
