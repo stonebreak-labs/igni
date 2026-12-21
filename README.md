@@ -8,13 +8,13 @@ Ignite UI `v1.0` delivers GPUI/Qt/SolidJS-class architecture in a lean, hardware
 
 | Metric | Measured Result |
 | :--- | :--- |
-| **Freestanding Core WASM (`igniteui_core.wasm`)** | `61 KB` (zero Emscripten, zero npm) |
-| **100% Dogfooded Flagship Website + Docs + Studio IDE (`ignite_site.wasm`)** | `~318 KB` freestanding WASM |
+| **Freestanding Core WASM (`igniteui_core.wasm`)** | `64 KB` (zero Emscripten, zero npm) |
+| **100% Dogfooded Flagship Website + Component Wiki + Docs + Studio IDE (`ignite_site.wasm`)** | `409 KB` freestanding WASM |
 | **Paint-Only Reactive Signal Update (100,000-node tree)** | `35.5 ns/update` · **`0` layout passes** |
 | **Dirty-Subtree Incremental Layout (100,000-node tree)** | `0.08 ms` · `3` nodes visited |
 | **100,000-Row Virtualized Scroll** | `2.72 µs/frame` · `O(visible)` slots · **`0` layout passes** |
 | **Dark ↔ Light Theme Roundtrip Drift** | **`0.0000%`** (`0` drifted pixels) · `0` layout passes |
-| **WCAG 2.2 AA+ Automated Matrix (`ignite-ui-verify`)** | **`150/150`** across all 5 flagship routes × 5 viewports × 3 fonts × Dark/Light |
+| **Ruthless Overflow + WCAG 2.2 AA+ Matrix (`ignite-ui-verify`)** | **`756/756`** across all 21 flagship routes × 6 viewports × 3 fonts × Dark/Light |
 
 ## Core Architecture
 
@@ -34,7 +34,7 @@ Ignite UI `v1.0` delivers GPUI/Qt/SolidJS-class architecture in a lean, hardware
 make -j all examples wasm
 
 # Run the complete verification gate (gcc, clang, musl-gcc, ASan/UBSan/LSan, WASM,
-# unit suites, benchmarks, live interactive journeys, 150/150 WCAG matrices & lint)
+# unit suites, benchmarks, live interactive journeys, 756/756 overflow+WCAG matrices & lint)
 make check
 
 # Launch the 100% dogfooded Flagship Website, Manifesto, Docs Wiki & Studio Mini-IDE natively:

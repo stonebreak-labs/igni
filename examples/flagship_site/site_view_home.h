@@ -62,6 +62,7 @@ static void home_on_glow_change(iui_ctx_t *ctx, bool checked, void *ud) {
     iui_sig_set_i32(ctx, app->home_paint_ops, iui_sig_get_i32(ctx, app->home_paint_ops) + 1);
 }
 
+static void home_on_go_comp(iui_ev_t *ev, void *ud)      { (void)ev; site_navigate_comp((site_app_t *)ud, 0); }
 static void home_on_go_docs(iui_ev_t *ev, void *ud)      { (void)ev; site_navigate((site_app_t *)ud, SITE_ROUTE_DOCS, 0); }
 static void home_on_go_studio(iui_ev_t *ev, void *ud)    { (void)ev; site_navigate((site_app_t *)ud, SITE_ROUTE_STUDIO, -1); }
 static void home_on_go_manifesto(iui_ev_t *ev, void *ud) { (void)ev; site_navigate((site_app_t *)ud, SITE_ROUTE_MANIFESTO, -1); }
@@ -131,52 +132,58 @@ static void home_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                                         .backdrop_blur = 20.0f },
                         }) {
                             hero_glass = iui_builder_parent(ctx);
-                            IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.55f), .align_y = IUI_CENTER, .wrap = true }) {
+                            IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.50f), .align_y = IUI_CENTER, .wrap = true }) {
                                 IUI_BADGE(&(iui_badge_t){ .text = "IGNITE UI v1.0", .tone = IUI_TONE_ACCENT });
+                                IUI_BADGE(&(iui_badge_t){ .text = "AGENT-NATIVE", .tone = IUI_TONE_SUCCESS });
                                 IUI_BADGE(&(iui_badge_t){ .text = "PURE ISO C11", .tone = IUI_TONE_DEFAULT });
-                                IUI_BADGE(&(iui_badge_t){ .text = "100% DOGFOODED", .tone = IUI_TONE_SUCCESS });
                             }
 
                             iui_node_t h_title = IUI_TEXT(
-                                "Native 144Hz GPU UI. Solid-Grade Reactivity. 61 KB Core.",
+                                "Native 144Hz GPU UI. Agent-Safe by Construction. 64 KB Core.",
                                 &(iui_text_t){ .role = compact ? IUI_TYPE_H1 : IUI_TYPE_DISPLAY,
                                                .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true });
                             iui_a11y_set_role(ctx, h_title, IUI_A11Y_ROLE_HEADING);
                             iui_a11y_set_heading_level(ctx, h_title, 1u);
 
                             IUI_TEXT(
-                                "A Data-Oriented Retained UI Framework written in pure ISO C11 with fine-grained signals, "
-                                "owned Flexbox & CSS Grid, linear-light analytical SDF + Kawase Post-FX, and 1:1 parity across "
-                                "Linux Wayland+Vulkan and freestanding WebAssembly — zero runtime VM, zero templating DSL, zero Python.",
+                                "A Data-Oriented Retained UI Framework in pure ISO C11: SolidJS-style fine-grained signals without a DOM, "
+                                "scope-owned memory safety, OLED-native grayscale CIE L* typography, 4x MSAA Post-FX, and built-in "
+                                "ruthless geometric + WCAG 2.2 AA+ self-auditing across Wayland+Vulkan and freestanding WebAssembly.",
                                 &(iui_text_t){ .role = IUI_TYPE_BODY, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true, .selectable = true });
 
                             /* Primary CTAs */
-                            IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.65f), .wrap = true, .align_y = IUI_CENTER }) {
+                            IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.55f), .wrap = true, .align_y = IUI_CENTER }) {
                                 IUI_BUTTON(&(iui_btn_t){
-                                    .label = "Read the Docs", .icon = IUI_ICON_ARROW_RIGHT,
-                                    .variant = IUI_BTN_SOLID, .on_click = home_on_go_docs, .ud = app,
+                                    .label = "Component Wiki", .icon = IUI_ICON_LAYERS,
+                                    .variant = IUI_BTN_SOLID, .on_click = home_on_go_comp, .ud = app,
                                 });
                                 IUI_BUTTON(&(iui_btn_t){
-                                    .label = "Launch Studio IDE", .icon = IUI_ICON_TERMINAL,
-                                    .variant = IUI_BTN_TINTED, .on_click = home_on_go_studio, .ud = app,
+                                    .label = compact ? "Manifesto" : "Agent-Native Manifesto",
+                                    .a11y_label = "Read Agent-Native Manifesto & Live Self-Auditor",
+                                    .icon = IUI_ICON_CHECK,
+                                    .variant = IUI_BTN_TINTED, .on_click = home_on_go_manifesto, .ud = app,
                                 });
                                 IUI_BUTTON(&(iui_btn_t){
-                                    .label = "Read Manifesto", .icon = IUI_ICON_LAYERS,
-                                    .variant = IUI_BTN_SURFACE, .on_click = home_on_go_manifesto, .ud = app,
+                                    .label = "Studio IDE", .icon = IUI_ICON_TERMINAL,
+                                    .variant = IUI_BTN_SURFACE, .on_click = home_on_go_studio, .ud = app,
+                                });
+                                IUI_BUTTON(&(iui_btn_t){
+                                    .label = "Read Docs", .icon = IUI_ICON_ARROW_RIGHT,
+                                    .variant = IUI_BTN_OUTLINE, .on_click = home_on_go_docs, .ud = app,
                                 });
                             }
 
                             /* 6 Real Verified Proof Metric Tiles */
                             IUI_GRID(&(iui_grid_t){
-                                .cols = "repeat(auto-fit, minmax(9.8rem, 1fr))",
+                                .cols = compact ? "1fr" : "repeat(auto-fit, minmax(9.8rem, 1fr))",
                                 .gap  = iui_rem(0.60f),
                             }) {
                                 static const char *const k_vals[6] = {
-                                    "61 KB", "35 ns", "0 Passes", "0 MiB", "ISO C11", "AA+ 150/150"
+                                    "64 KB", "35 ns", "0 Passes", "0 MiB", "OLED L*", "756/756"
                                 };
                                 static const char *const k_lbls[6] = {
                                     "Core WASM Binary", "Signal Flush", "Paint-Only Layout",
-                                    "Idle dGPU VRAM", "Zero VM / Zero DSL", "WCAG Matrix Gate"
+                                    "Idle dGPU VRAM", "4-Phase Grayscale", "Overflow & WCAG Gate"
                                 };
                                 for (uint32_t m = 0u; m < 6u; m++) {
                                     IUI_BOX(&(iui_box_t){
@@ -195,7 +202,47 @@ static void home_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                     }
                     site_bind_glass_stage(ctx, hero_stage, hero_glass, 32.0f, false);
 
-                    /* ── 2. LIVE INTERACTIVE REACTIVITY PROOF (0 Layout Passes Live!) ── */
+                    /* ── 2. FOUR ARCHITECTURAL PILLARS (Agent-Native Centerpiece!) ── */
+                    IUI_GRID(&(iui_grid_t){
+                        .cols = compact ? "1fr" : "repeat(auto-fit, minmax(15.5rem, 1fr))",
+                        .gap  = iui_rem(0.85f),
+                    }) {
+                        static const char *const k_pt[4] = {
+                            "Pure ISO C11, Zero VM",
+                            "Solid-Style Reactivity",
+                            "OLED-Native Optical Craft",
+                            "Agent-Native & AI Safe"
+                        };
+                        static const char *const k_pb[4] = {
+                            "64 KB Core", "0 Layout", "4x MSAA", "756/756 Gate"
+                        };
+                        static const char *const k_pd[4] = {
+                            "Zero runtime VMs, zero templating DSL hallucinations, static musl unity build & freestanding wasm32 in milliseconds.",
+                            "Mount-once components, 32-bit generational handles, scope-owned event listeners preventing UAF, 0 layout on paint & scroll.",
+                            "4-phase subpixel-positioned grayscale FreeType with CIE L* luminance calibration (zero OLED RGB fringing) + Dual Kawase blur.",
+                            "Zero-allowlist ignite-ui-lint, built-in ruthless overflow + WCAG auditor (--audit-json), ignite-ui-schema & semantic ignite-ui-ctl.",
+                        };
+                        for (int p = 0; p < 4; p++) {
+                            IUI_CARD(&(iui_card_t){
+                                .title = k_pt[p],
+                                .badge = k_pb[p],
+                                .tone  = (p == 3) ? IUI_TONE_SUCCESS : IUI_TONE_ACCENT,
+                                .elev  = (p == 3) ? IUI_ELEV_2 : IUI_ELEV_1,
+                                .gap   = iui_rem(0.50f),
+                            }) {
+                                IUI_TEXT(k_pd[p], &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true, .selectable = true });
+                                if (p == 3) {
+                                    IUI_BUTTON(&(iui_btn_t){
+                                        .label = "Run Live Self-Audit", .a11y_label = "Open Manifesto and run live WCAG and overflow audit",
+                                        .icon = IUI_ICON_CHECK, .variant = IUI_BTN_TINTED,
+                                        .on_click = home_on_go_manifesto, .ud = app,
+                                    });
+                                }
+                            }
+                        }
+                    }
+
+                    /* ── 3. LIVE INTERACTIVE REACTIVITY PROOF (0 Layout Passes Live!) ── */
                     IUI_CARD(&(iui_card_t){
                         .title    = "Live Proof: Fine-Grained Signals with Zero Layout Work",
                         .subtitle = "Click Boost Signal, flip Glow, or drag Gain. Only the bound leaf updates — watch Layout Passes Delta stay at 0.",
@@ -228,7 +275,7 @@ static void home_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                         }
 
                         IUI_GRID(&(iui_grid_t){
-                            .cols = "repeat(auto-fit, minmax(15rem, 1fr))",
+                            .cols = compact ? "1fr" : "repeat(auto-fit, minmax(15rem, 1fr))",
                             .gap  = iui_rem(0.85f),
                         }) {
                             IUI_COL(&(iui_col_t){ .gap = iui_rem(0.65f) }) {
@@ -266,7 +313,7 @@ static void home_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                         }
                     }
 
-                    /* ── 3. FRAMEWORK COMPARISON MATRIX (Scroll-X safe on 310px!) ── */
+                    /* ── 4. FRAMEWORK COMPARISON MATRIX (Scroll-X safe on 310px!) ── */
                     IUI_CARD(&(iui_card_t){
                         .title    = "How Ignite UI v1.0 Compares",
                         .subtitle = "Honest architectural comparison against native GPU frameworks and reactive web engines.",
@@ -294,29 +341,30 @@ static void home_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                                     { "React",         1.05f, false },
                                     { "SolidJS",       1.05f, false },
                                 };
-                                static const char *const k_cells[7 * 6] = {
+                                static const char *const k_cells[8 * 6] = {
                                     "Language / VM",  "Pure ISO C11 (0 VM)",  "Rust native",          "C++ / QML VM",         "JS/TS + Browser VM",   "JS/TS + Browser VM",
-                                    "Core Footprint", "61 KB freestanding",   "Multi-MB native",      "25+ MB runtime",       "45 KB + Chromium",     "7 KB + Chromium",
+                                    "Core Footprint", "64 KB freestanding",   "Multi-MB native",      "25+ MB runtime",       "45 KB + Chromium",     "7 KB + Chromium",
                                     "Reactivity",     "Fine-grained signals", "Entity observers",     "MOC signals/slots",    "Virtual DOM diff",     "Fine-grained signals",
                                     "Layout Engine",  "Owned Flex/Wrap/Grid", "Taffy Flex/Grid",      "QLayout / Quick",      "Browser CSS",          "Browser CSS",
-                                    "GPU Post-FX",    "4x MSAA + Kawase+SDF", "Metal/Vulkan SDF",     "RHI / SceneGraph",     "Browser compositor",   "Browser compositor",
-                                    "A11y Gate",      "Built-in WCAG 2.2 AA", "OS native bridges",    "Qt Accessibility",     "Manual ARIA/axe",      "Manual ARIA/axe",
+                                    "Typography/FX",  "OLED L* + 4x MSAA",    "Metal/Vulkan SDF",     "RHI / SceneGraph",     "Browser compositor",   "Browser compositor",
+                                    "Agent Safety",   "Built-in Lint+Audit",  "Manual tests",         "Manual QTest",         "External Playwright",  "External Playwright",
+                                    "A11y Gate",      "Built-in 756/756 AA+", "OS native bridges",    "Qt Accessibility",     "Manual ARIA/axe",      "Manual ARIA/axe",
                                     "Authoring",      "100% Pure .c files",   "Rust builder chain",   "QML DSL + moc",        "JSX transpiler",       "JSX compiler",
                                 };
                                 IUI_TABLE(&(iui_table_t){
                                     .cols       = k_cols,
                                     .col_count  = 6u,
                                     .cells      = k_cells,
-                                    .row_count  = 7u,
+                                    .row_count  = 8u,
                                     .a11y_label = "Framework comparison matrix",
                                 });
                             }
                         }
                     }
 
-                    /* ── 4. OPTICAL & POST-FX SHOWCASE STRIP ── */
+                    /* ── 5. OPTICAL & POST-FX SHOWCASE STRIP ── */
                     IUI_GRID(&(iui_grid_t){
-                        .cols = "repeat(auto-fit, minmax(18rem, 1fr))",
+                        .cols = compact ? "1fr" : "repeat(auto-fit, minmax(18rem, 1fr))",
                         .gap  = iui_rem(0.85f),
                     }) {
                         /* Card A: Frosted Kawase Blur + Analytical erf Shadow */
@@ -343,7 +391,7 @@ static void home_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                                     gls = iui_builder_parent(ctx);
                                     IUI_TEXT("Dual Kawase Frosted Glass",
                                              &(iui_text_t){ .role = IUI_TYPE_H3, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true });
-                                    IUI_TEXT("Single-quad erf shadow + blue-noise dither",
+                                    IUI_TEXT("Single-quad erf shadow + OLED L* typography",
                                              &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true });
                                 }
                             }

@@ -281,8 +281,10 @@ SITE_SRCS := \
 	examples/flagship_site/main.c \
 	examples/flagship_site/site_state.h \
 	examples/flagship_site/site_docs_data.h \
+	examples/flagship_site/site_components_data.h \
 	examples/flagship_site/site_view_home.h \
 	examples/flagship_site/site_view_manifesto.h \
+	examples/flagship_site/site_view_components.h \
 	examples/flagship_site/site_view_docs.h \
 	examples/flagship_site/site_view_benchmarks.h \
 	examples/flagship_site/site_view_studio.h \

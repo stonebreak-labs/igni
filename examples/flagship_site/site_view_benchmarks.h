@@ -208,8 +208,8 @@ static void bench_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                                         "Dirty-Subtree 3-Node Solve", "0.08 ms",    "3 visits / 100k",
                                         "Paint-Only Signal Flush",    "35.5 ns",    "0 layout passes",
                                         "100k-Row Virtual Scroll",    "2.72 us/fr", "O(visible) slots",
-                                        "Core Freestanding WASM",     "61 KB",      "Zero Emscripten",
-                                        "Full Showcase WASM",         "245 KB",     "WebGPU + WebGL2",
+                                        "Core Freestanding WASM",     "64 KB",      "Zero Emscripten",
+                                        "Full Showcase WASM",         "251 KB",     "WebGPU + WebGL2",
                                         "Idle Discrete GPU VRAM",     "0 MiB",      "iGPU ICD narrow",
                                         "Dark<->Light Roundtrip",     "0.0000%",    "0 / 912k px drift",
                                     };
@@ -224,7 +224,7 @@ static void bench_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                         IUI_CARD(&(iui_card_t){
                             .title    = "Binary Footprint Comparison",
                             .subtitle = "Freestanding Ignite UI Core vs. typical desktop/web UI stacks (log scale).",
-                            .badge    = "61 KB Core",
+                            .badge    = "64 KB Core",
                             .elev     = IUI_ELEV_1,
                             .gap      = iui_rem(0.75f),
                         }) {
@@ -243,8 +243,8 @@ static void bench_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                                     iui_effect_create(ctx, bench_bars_sync, rt);
                                 }
                             }
-                            IUI_KV_ROW(&(iui_kv_row_t){ .key = "Ignite UI v1.0 Core (wasm32)",   .value = "61 KB",   .tone = IUI_TONE_SUCCESS });
-                            IUI_KV_ROW(&(iui_kv_row_t){ .key = "Ignite UI Full Flagship Site",   .value = "320 KB",  .tone = IUI_TONE_ACCENT });
+                            IUI_KV_ROW(&(iui_kv_row_t){ .key = "Ignite UI v1.0 Core (wasm32)",   .value = "64 KB",   .tone = IUI_TONE_SUCCESS });
+                            IUI_KV_ROW(&(iui_kv_row_t){ .key = "Ignite UI Full Flagship Site",   .value = "409 KB",  .tone = IUI_TONE_ACCENT });
                             IUI_KV_ROW(&(iui_kv_row_t){ .key = "Qt 6 Runtime + QML Libraries",   .value = "25+ MB",  .tone = IUI_TONE_DEFAULT });
                             IUI_KV_ROW(&(iui_kv_row_t){ .key = "Electron / Chromium Bundle",     .value = "150+ MB", .tone = IUI_TONE_MUTED });
                         }

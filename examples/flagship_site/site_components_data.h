@@ -1,0 +1,336 @@
+#ifndef IGNITE_FLAGSHIP_SITE_COMPONENTS_DATA_H
+#define IGNITE_FLAGSHIP_SITE_COMPONENTS_DATA_H
+
+#include "site_state.h"
+
+/* ==================== Searchable 35-Component Retained Catalog ==================== */
+
+static const site_comp_catalog_item_t g_comp_catalog[SITE_COMP_CATALOG_MAX] = {
+    /* Controls (Page 1: buttons) */
+    { "Button",            "Controls",      1u, "6 Variants", "SOLID, TINTED, SURFACE, OUTLINE, GHOST & DANGER with WCAG auto-ink.",          IUI_ICON_ZAP },
+    { "Icon Button",       "Controls",      1u, "WCAG 2.5.8", "Square icon-only action button with mandatory accessible label & tooltip.",    IUI_ICON_SPARKLES },
+    { "Badge",             "Controls",      1u, "6 Tones",    "Semantic status pill with optional reactive string signal binding.",           IUI_ICON_CHECK },
+    /* Selection (Page 2: selection) */
+    { "Spring Checkbox",   "Selection",     2u, "144Hz",      "Animated checkmark bound to a bool signal; zero layout work on toggle.",       IUI_ICON_CHECK },
+    { "Toggle Switch",     "Selection",     2u, "Spring",     "Physical thumb-slide toggle with optional sublabel and Space/Enter activation.", IUI_ICON_SLIDERS },
+    { "Radio Group",       "Selection",     2u, "Exclusive",  "Horizontal or vertical radio options bound to an i32 reactive index signal.",  IUI_ICON_PLAY },
+    { "Segmented Control", "Selection",     2u, "Pill Bar",   "Compact multi-option toggle bar with WCAG focus ring and arrow navigation.",   IUI_ICON_LAYERS },
+    { "Select Dropdown",   "Selection",     2u, "Escaping",   "Accessible combobox popup with flip-clamping and keyboard item cycling.",      IUI_ICON_CHEVRON_DOWN },
+    /* Sliders & Progress (Page 3: sliders) */
+    { "Horizontal Slider", "Range",         3u, "Pointer+KB", "Continuous or stepped float slider with Left/Right/Home/End keyboard steps.",  IUI_ICON_SLIDERS },
+    { "Vertical Slider",   "Range",         3u, "EQ Ready",   "Vertical track fader with Up/Down stepping bound to any f32 signal.",          IUI_ICON_SLIDERS },
+    { "Progress Bar",      "Range",         3u, "0 Layout",   "Smooth linear progress meter updating fill width in paint-only path.",         IUI_ICON_ARROW_RIGHT },
+    { "Progress Ring",     "Range",         3u, "4x MSAA",    "Analytical 2D vector arc gauge tessellated smoothly at any DPI scale.",        IUI_ICON_SPARKLES },
+    /* Text Inputs (Page 4: text-inputs) */
+    { "TextField",         "Text & Code",   4u, "Gap Buffer", "Single-line UTF-8 input with 2px analytical SDF caret, IME & clipboard.",      IUI_ICON_SEARCH },
+    { "Code Editor",       "Text & Code",   4u, "C11 Syntax", "Virtualized multiline gap-buffer editor with line numbers and undo/redo.",     IUI_ICON_CODE },
+    { "Code Block",        "Text & Code",   4u, "Selectable", "Drag-selectable syntax-highlighted C11 block with WCAG AA+ token contrast.",   IUI_ICON_TERMINAL },
+    /* Layout & Navigation (Page 5: layout-nav) */
+    { "Tabs",              "Layout & Nav",  5u, "ARIA Tabs",  "Active-indicator tab bar switching IUI_SWITCH scopes cleanly on selection.",   IUI_ICON_LAYERS },
+    { "Breadcrumbs",       "Layout & Nav",  5u, "Path Trail", "Interactive hierarchical path strip with click callbacks per segment.",        IUI_ICON_CHEVRON_RIGHT },
+    { "Accordion",         "Layout & Nav",  5u, "Scope-Safe", "Collapsible disclosure panel backed by a bool signal and clean scope swap.",   IUI_ICON_CHEVRON_DOWN },
+    { "Chip Flow",         "Layout & Nav",  5u, "Flex-Wrap",  "Variable-count wrapping filter pill strip with zero horizontal overflow.",     IUI_ICON_MENU },
+    { "Split Pane",        "Layout & Nav",  5u, "H & V Drag", "Draggable horizontal/vertical divider with double-click ratio reset.",         IUI_ICON_WINDOW },
+    { "Scroll Container",  "Layout & Nav",  5u, "0 Layout",   "144Hz smooth-damped viewport with pill scrollbars and anti-hijack latch.",     IUI_ICON_LAYERS },
+    /* Data Views (Page 6: data-views) */
+    { "Key-Value Row",     "Data Views",    6u, "Telemetry",  "Aligned label/value row with optional reactive value_sig and tone styling.",   IUI_ICON_FILE },
+    { "Sortable Table",    "Data Views",    6u, "Sort+Sel",   "Weighted multi-column data table with clickable asc/desc column sorting.",     IUI_ICON_MENU },
+    { "Vector Sparkline",  "Data Views",    6u, "ViewBox",    "Full-width normalized-viewBox 2D vector area chart driven by version_sig.",    IUI_ICON_ZAP },
+    { "100k Virtual List", "Data Views",    6u, "O(visible)", "100,000-row virtualized viewport mounting only visible rows at 2.72 us/fr.",   IUI_ICON_TERMINAL },
+    { "Tree & DnD List",   "Data Views",    6u, "Interactive","Collapsible hierarchical tree view + drag-and-drop reorderable list.",         IUI_ICON_FOLDER },
+    /* Overlays & Universal Nav (Page 7: overlays-nav) */
+    { "Frosted Modal",     "Overlays",      7u, "Focus Trap", "Focus-trapped frosted backdrop dialog with Escape & scrim dismissal.",         IUI_ICON_WINDOW },
+    { "Side Drawer",       "Overlays",      7u, "Slide-In",   "Contextual left/right frosted drawer with Kawase blur and smooth slide.",      IUI_ICON_LAYERS },
+    { "Anchored Popover",  "Overlays",      7u, "Auto-Flip",  "Node-anchored floating popover that flip-clamps cleanly inside viewport.",     IUI_ICON_SPARKLES },
+    { "Context Menu",      "Overlays",      7u, "Cascading",  "Multi-level cascading menu with submenus, icons, and shortcut hints.",         IUI_ICON_MENU },
+    { "Tooltip",           "Overlays",      7u, "Clamped",    "Viewport-clamped hover & focus tooltip revealing full truncated text.",        IUI_ICON_EYE },
+    { "Toast",             "Overlays",      7u, "Alert",      "Auto-dismissing tone-coded notification stack with IUI_A11Y_ROLE_ALERT.",      IUI_ICON_ZAP },
+    { "Command Palette",   "Overlays",      7u, "Ctrl+K",     "Fuzzy-search global command launcher indexing routes, docs & actions.",        IUI_ICON_SEARCH },
+    { "Vimium Hints",      "Overlays",      7u, "Ctrl+J",     "Keyboard-only link/button hint overlay for zero-mouse navigation.",            IUI_ICON_ZAP },
+    { "Element Inspector", "Overlays",      7u, "Ctrl+Shift+I","Live interactive box-model, layout & WCAG contrast inspector overlay.",       IUI_ICON_EYE },
+};
+
+/* ==================== Per-Page API Options Tables ==================== */
+
+static const site_comp_prop_t g_props_buttons[] = {
+    { "label",      "const char *",      "NULL",            "Visible button text (also used as default a11y label)." },
+    { "a11y_label", "const char *",      "label",           "Explicit accessibility name; required for IUI_ICON_BUTTON." },
+    { "variant",    "iui_btn_variant_t", "IUI_BTN_SURFACE", "SOLID, TINTED, SURFACE, OUTLINE, GHOST, or DANGER." },
+    { "icon",       "iui_icon_t",        "IUI_ICON_NONE",   "Optional crisp 2D vector icon rendered beside the label." },
+    { "disabled",   "bool",              "false",           "Blocks pointer/keyboard activation and sets A11Y_DISABLED." },
+    { "on_click",   "iui_ev_fn",         "NULL",            "Scope-owned click & Space/Enter handler (auto-unregistered)." },
+    { "tone",       "iui_tone_t",        "IUI_TONE_DEFAULT","Badge semantic tone: DEFAULT, ACCENT, SUCCESS, WARNING, DANGER, MUTED." },
+};
+
+static const site_comp_prop_t g_props_selection[] = {
+    { "checked",    "iui_sig_t (bool)",  "required",        "Reactive boolean signal bound to Checkbox or Toggle Switch." },
+    { "selected",   "iui_sig_t (i32)",   "required",        "Reactive 0-based index signal for Radio Group or Select." },
+    { "active",     "iui_sig_t (i32)",   "required",        "Reactive 0-based index signal for Segmented Control." },
+    { "options",    "const char *const*","required",        "Array of option labels rendered by Radio Group or Select." },
+    { "horizontal", "bool",              "false",           "Lays out Radio Group in a wrapping horizontal row." },
+    { "on_change",  "callback",          "NULL",            "Optional notification fired immediately after signal write." },
+};
+
+static const site_comp_prop_t g_props_sliders[] = {
+    { "value",      "iui_sig_t (f32)",   "required",        "Shared reactive float signal synced across sliders & meters." },
+    { "min_val",    "float",             "0.0f",            "Minimum numeric value for Slider H / Slider V." },
+    { "max_val",    "float",             "1.0f",            "Maximum numeric value (defaults to 1.0f if <= min_val)." },
+    { "step",       "float",             "0.05f",           "Increment applied on keyboard Arrow key presses." },
+    { "tone",       "iui_tone_t",        "IUI_TONE_ACCENT", "Semantic fill color for Progress Bar and Progress Ring." },
+    { "size_rem",   "float",             "3.5f",            "Diameter of the analytical vector Progress Ring in rem." },
+};
+
+static const site_comp_prop_t g_props_text[] = {
+    { "doc",        "iui_doc_t",         "auto-created",    "Generational UTF-8 gap-buffer document handle (unlimited size)." },
+    { "value_sig",  "iui_sig_t (str)",   "IUI_SIG_NULL",    "Optional bidirectional string signal for TextField." },
+    { "placeholder","const char *",      "NULL",            "Muted hint text displayed when TextField is empty." },
+    { "lang",       "iui_lang_t",        "IUI_LANG_NONE",   "IUI_LANG_C11 enables WCAG AA+ syntax highlighting." },
+    { "line_numbers","bool",             "false",           "Renders aligned monospace gutter in Code Editor." },
+    { "on_change",  "iui_text_change_fn","NULL",            "Fires whenever text, undo, redo, or paste modifies the doc." },
+};
+
+static const site_comp_prop_t g_props_layout[] = {
+    { "labels",     "const char *const*","required",        "Array of labels for Tabs or Chip Flow." },
+    { "active",     "iui_sig_t (i32)",   "required",        "Reactive active index for Tabs / Chip Flow." },
+    { "open",       "iui_sig_t (bool)",  "auto-created",    "Reactive disclosure state for IUI_ACCORDION." },
+    { "vertical",   "bool",              "false",           "false = Left/Right split pane; true = Top/Bottom split." },
+    { "ratio",      "iui_sig_t (f32)",   "0.5f",            "Reactive split ratio clamped within [min_ratio..max_ratio]." },
+    { "scroll_y",   "bool",              "true",            "Enables 144Hz smooth scrolling with zero layout passes." },
+};
+
+static const site_comp_prop_t g_props_data[] = {
+    { "cols",       "iui_table_col_t *", "required",        "Column titles, flex grow weights, and sortable flags." },
+    { "sort_col",   "iui_sig_t (i32)",   "IUI_SIG_NULL",    "Reactive sorted column index (-1 = unsorted)." },
+    { "samples",    "const float *",     "required",        "Sample buffer rendered via normalized-viewBox 2D vector path." },
+    { "version_sig","iui_sig_t (i32)",   "IUI_SIG_NULL",    "Bump this signal to re-tessellate Sparkline in-place." },
+    { "total_count","iui_sig_t (i32)",   "required",        "Virtual row count (tested to 100,000+ rows at 2.72 us/fr)." },
+    { "on_reorder", "callback",          "NULL",            "Fired with (from_idx, to_idx) after DnD drop completes." },
+};
+
+static const site_comp_prop_t g_props_overlays[] = {
+    { "open",       "iui_sig_t (bool)",  "required",        "Reactive visibility signal for Modal, Drawer, or Popover." },
+    { "anchor",     "iui_node_t",        "required",        "Target node handle for flip-clamped Popover / Context Menu." },
+    { "dismiss_scrim","bool",            "true",            "Clicking backdrop scrim closes Modal or Drawer cleanly." },
+    { "from_left",  "bool",              "false",           "Slides Drawer from left edge instead of right edge." },
+    { "duration_ms","uint64_t",          "2000u",           "Auto-dismiss lifetime for iui_toast_push() notifications." },
+    { "shortcuts",  "global chords",     "built-in",        "Ctrl+K Palette, Ctrl+J Vimium Hints, Ctrl+Shift+I Inspector." },
+};
+
+/* ==================== 8 Dedicated Component Wiki Pages ==================== */
+
+static const site_comp_page_t g_comp_pages[SITE_COMP_COUNT] = {
+    /* 0: overview */
+    {
+        .slug         = "overview",
+        .category     = "Catalog",
+        .title        = "Component Wiki",
+        .short_label  = "Overview (35)",
+        .subtitle     = "35 retained pure-C11 components with interactive playgrounds, copyable snippets, API tables, and WCAG 2.2 AA+ contracts.",
+        .badge        = "35 Retained",
+        .overview     = "Every Ignite UI component mounts once into contiguous Struct-of-Arrays pools, binds directly to fine-grained signals, "
+                        "cleans up every event listener automatically when its scope disposes, and ships with keyboard navigation and WCAG contrast built in.",
+        .code_title   = "components/overview_mount.c",
+        .code_snippet =
+            "/* Mount once: zero VDOM diffing, zero dangling listeners */\n"
+            "IUI_CARD(&(iui_card_t){ .title = \"Controls\", .elev = IUI_ELEV_1 }) {\n"
+            "    IUI_SLIDER(&(iui_slider_t){ .label = \"Gain\", .value = gain_sig });\n"
+            "    IUI_PROGRESS_RING(&(iui_progress_ring_t){ .label = \"Load\", .value = gain_sig });\n"
+            "    IUI_BUTTON(&(iui_btn_t){\n"
+            "        .label = \"Deploy\", .icon = IUI_ICON_ZAP,\n"
+            "        .variant = IUI_BTN_SOLID, .on_click = on_deploy, .ud = app,\n"
+            "    });\n"
+            "}",
+        .kb_contract  = "Tab / Shift+Tab traverses all controls in strict visual reading order. Ctrl+K opens Command Palette, Ctrl+J toggles Vimium Hints, and Ctrl+Shift+I toggles the live Element Inspector.",
+        .wcag_contract= "All 35 components satisfy WCAG 2.2 AA+: >= 4.5:1 text contrast (linearized IEC 61966-2-1), >= 24x24 px interactive hit targets, visible 2px keyboard focus rings, and non-empty accessible labels.",
+        .props        = NULL,
+        .prop_count   = 0u,
+    },
+    /* 1: buttons */
+    {
+        .slug         = "buttons",
+        .category     = "Controls",
+        .title        = "Buttons, Icon Buttons & Badges",
+        .short_label  = "Buttons & Badges",
+        .subtitle     = "Six semantic button variants, square icon actions with mandatory labels, and reactive status badges.",
+        .badge        = "6 Variants",
+        .overview     = "IUI_BUTTON computes foreground ink automatically via iui_wcag_on_color() across every theme preset. "
+                        "IUI_ICON_BUTTON enforces WCAG 2.5.8 minimum target sizing and accessible naming, while IUI_BADGE binds directly to static or reactive strings.",
+        .code_title   = "components/buttons_example.c",
+        .code_snippet =
+            "IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.5f), .wrap = true }) {\n"
+            "    IUI_BUTTON(&(iui_btn_t){\n"
+            "        .label = \"Publish\", .icon = IUI_ICON_ZAP,\n"
+            "        .variant = IUI_BTN_SOLID, .on_click = on_publish, .ud = app,\n"
+            "    });\n"
+            "    IUI_ICON_BUTTON(&(iui_icon_btn_t){\n"
+            "        .icon = IUI_ICON_COPY, .a11y_label = \"Copy snippet\",\n"
+            "        .variant = IUI_BTN_SURFACE, .on_click = on_copy, .ud = app,\n"
+            "    });\n"
+            "    IUI_BADGE(&(iui_badge_t){ .text = \"ISO C11\", .tone = IUI_TONE_SUCCESS });\n"
+            "}",
+        .kb_contract  = "Tab focuses button; Enter or Space triggers on_click. Disabled buttons are skipped during keyboard activation and expose IUI_A11Y_STATE_DISABLED.",
+        .wcag_contract= "Solid/Danger ink uses exact linear luminance crossover (L ~ 0.19) for >= 4.5:1 contrast. Icon buttons enforce >= 24x24 px hit area and require a11y_label.",
+        .props        = g_props_buttons,
+        .prop_count   = (uint32_t)(sizeof(g_props_buttons) / sizeof(g_props_buttons[0])),
+    },
+    /* 2: selection */
+    {
+        .slug         = "selection",
+        .category     = "Controls",
+        .title        = "Selection Controls",
+        .short_label  = "Selection Controls",
+        .subtitle     = "Spring Checkbox, Spring Toggle Switch, Radio Group, Segmented Control, and Accessible Select Dropdown.",
+        .badge        = "0 Layout",
+        .overview     = "Every selection widget reads and writes a typed iui_sig_t directly. Flipping a checkbox, sliding a spring toggle, "
+                        "or picking a segmented option updates bound GPU surfaces and derived memos with zero layout passes.",
+        .code_title   = "components/selection_example.c",
+        .code_snippet =
+            "static const char *const k_modes[3] = { \"Vulkan\", \"WebGPU\", \"Static musl\" };\n"
+            "IUI_CHECKBOX(&(iui_checkbox_t){ .label = \"4x MSAA Vectors\", .checked = msaa_sig });\n"
+            "IUI_TOGGLE_SWITCH(&(iui_switch_t){ .label = \"OLED Grayscale\", .checked = oled_sig });\n"
+            "IUI_RADIO_GROUP(&(iui_radio_group_t){\n"
+            "    .options = k_modes, .count = 3u, .selected = mode_sig, .horizontal = true,\n"
+            "});\n"
+            "IUI_SEGMENTED(&(iui_segmented_t){ .labels = k_modes, .count = 3u, .active = seg_sig });\n"
+            "IUI_SELECT(&(iui_select_t){ .label = \"Target\", .options = k_modes, .count = 3u, .selected = sel_sig });",
+        .kb_contract  = "Space/Enter toggles Checkbox & Switch; Left/Right or Up/Down navigates Radio Group and Segmented Control; Enter/Space opens Select popup and Escape dismisses it.",
+        .wcag_contract= "Exposes CHECKBOX, SWITCH, RADIO, TAB, and COMBOBOX roles with live CHECKED, SELECTED, and EXPANDED accessibility state flags.",
+        .props        = g_props_selection,
+        .prop_count   = (uint32_t)(sizeof(g_props_selection) / sizeof(g_props_selection[0])),
+    },
+    /* 3: sliders */
+    {
+        .slug         = "sliders",
+        .category     = "Controls",
+        .title        = "Sliders & Progress Meters",
+        .short_label  = "Sliders & Progress",
+        .subtitle     = "Horizontal Slider, Vertical Slider, Progress Bar, and Analytical Vector Progress Ring bound to one shared float signal.",
+        .badge        = "144Hz Sync",
+        .overview     = "Because Ignite UI binds widgets straight to a single reactive f32 signal, dragging either slider smoothly drives "
+                        "the opposite orientation slider, the linear progress bar, and the 4x MSAA vector ring in lockstep at 144Hz.",
+        .code_title   = "components/sliders_example.c",
+        .code_snippet =
+            "iui_sig_t level = iui_sig_f32(ctx, 0.68f);\n"
+            "IUI_SLIDER(&(iui_slider_t){ .label = \"Master Gain\", .value = level, .step = 0.05f });\n"
+            "IUI_SLIDER_V(&(iui_slider_v_t){ .label = \"Fader\", .value = level, .h = iui_rem(8.0f) });\n"
+            "IUI_PROGRESS_BAR(&(iui_progress_t){ .label = \"Output\", .value = level, .tone = IUI_TONE_ACCENT });\n"
+            "IUI_PROGRESS_RING(&(iui_progress_ring_t){ .label = \"Ring\", .value = level, .size_rem = 4.2f });",
+        .kb_contract  = "Horizontal Slider responds to Left/Right, PageUp/PageDown, Home/End. Vertical Slider responds to Up/Down, Home/End. Dragging captures pointer until release.",
+        .wcag_contract= "Publishes SLIDER and PROGRESSBAR roles with live numeric value_num, value_min, and value_max ranges plus >= 3:1 track/indicator contrast.",
+        .props        = g_props_sliders,
+        .prop_count   = (uint32_t)(sizeof(g_props_sliders) / sizeof(g_props_sliders[0])),
+    },
+    /* 4: text-inputs */
+    {
+        .slug         = "text-inputs",
+        .category     = "Text & Code",
+        .title        = "Text Inputs & Code Editor",
+        .short_label  = "Text & Code Editor",
+        .subtitle     = "Single-line TextField, multiline C11 Syntax-Highlighted Code Editor, and selectable copyable Code Blocks.",
+        .badge        = "Gap Buffer",
+        .overview     = "Powered by iui_doc_t — a growable UTF-8 gap buffer (no 4 KB cap) with incremental line indexing, mouse drag/word/line "
+                        "selection, 2px analytical SDF caret (zero '|' string hacks), IME preedit underline, clipboard, and coalesced Undo/Redo.",
+        .code_title   = "components/text_inputs_example.c",
+        .code_snippet =
+            "IUI_TEXTFIELD(&(iui_textfield_t){\n"
+            "    .doc = field_doc, .value_sig = query_sig,\n"
+            "    .placeholder = \"Filter components...\", .a11y_label = \"Search input\",\n"
+            "});\n"
+            "IUI_CODE_EDITOR(&(iui_editor_t){\n"
+            "    .doc = src_doc, .lang = IUI_LANG_C11, .line_numbers = true,\n"
+            "    .w = iui_pct(100.0f), .h = iui_rem(11.0f), .a11y_label = \"C11 editor\",\n"
+            "});",
+        .kb_contract  = "Arrows, Ctrl+Left/Right word jump, Shift+Arrows selection, Home/End, Ctrl+A/C/X/V, Ctrl+Z/Y undo/redo, double-click word & triple-click line select. Single-key app shortcuts auto-suppress while focused.",
+        .wcag_contract= "All C11 syntax token colors are calibrated per theme to >= 4.5:1 contrast. Crisp 2px SDF caret renders on physical pixel boundaries with zero color fringing.",
+        .props        = g_props_text,
+        .prop_count   = (uint32_t)(sizeof(g_props_text) / sizeof(g_props_text[0])),
+    },
+    /* 5: layout-nav */
+    {
+        .slug         = "layout-nav",
+        .category     = "Layout",
+        .title        = "Layout & Navigation",
+        .short_label  = "Layout & Nav",
+        .subtitle     = "Tabs, Breadcrumbs, Accordions, Wrapping Chip Flow, Resizable H/V Split Panes, and Smooth Scroll Containers.",
+        .badge        = "Flex + Grid",
+        .overview     = "Built directly atop Ignite UI's owned DOD Flexbox, Flex-Wrap, and CSS Grid solver. Every container scales natively "
+                        "in CSS rem units and adapts cleanly from 310px compact tiles to 1440px+ ultrawide workspaces.",
+        .code_title   = "components/layout_nav_example.c",
+        .code_snippet =
+            "IUI_TABS(&(iui_tabs_t){ .labels = tabs, .count = 3u, .active = tab_sig });\n"
+            "IUI_BREADCRUMBS(&(iui_breadcrumbs_t){ .items = crumbs, .count = 3u, .on_click = on_crumb });\n"
+            "IUI_CHIP_FLOW(&(iui_chip_flow_t){ .labels = tags, .count = 6u, .active_sig = chip_sig });\n"
+            "IUI_ACCORDION(&(iui_accordion_t){ .title = \"Details\", .open = acc_sig }) {\n"
+            "    IUI_TEXT(\"Scope-owned disclosure body.\", &(iui_text_t){ .wrap = true });\n"
+            "}\n"
+            "iui_split_nodes_t sp = iui_build_split_pane(ctx, &(iui_split_pane_t){\n"
+            "    .vertical = false, .ratio = split_sig, .w = iui_pct(100.0f), .h = iui_rem(10.0f),\n"
+            "});",
+        .kb_contract  = "Left/Right moves between Tabs; Space/Enter toggles Accordion headers; Split Pane divider supports pointer drag and double-click reset to default_ratio.",
+        .wcag_contract= "Wrapping Chip Flow prevents horizontal viewport overflow at 200% zoom; Scroll Containers add dedicated scrollbar gutters and 220ms anti-hijack latching.",
+        .props        = g_props_layout,
+        .prop_count   = (uint32_t)(sizeof(g_props_layout) / sizeof(g_props_layout[0])),
+    },
+    /* 6: data-views */
+    {
+        .slug         = "data-views",
+        .category     = "Data",
+        .title        = "Data Views & Virtualization",
+        .short_label  = "Data Views",
+        .subtitle     = "Key-Value Rows, Sortable Data Table, Vector Sparkline, 100k Virtual List, Collapsible Tree, and DnD Reorderable List.",
+        .badge        = "100k Rows",
+        .overview     = "Handle massive telemetry streams without dropping a frame at 144Hz. iui_build_vlist mounts only O(visible) row scopes "
+                        "(2.72 us/frame scroll), while Sparklines render crisp normalized-viewBox 2D vectors and Tables sort live in pure C11.",
+        .code_title   = "components/data_views_example.c",
+        .code_snippet =
+            "IUI_KV_ROW(&(iui_kv_row_t){ .key = \"Core WASM\", .value = \"64 KB\", .tone = IUI_TONE_SUCCESS });\n"
+            "IUI_TABLE(&(iui_table_t){\n"
+            "    .cols = cols, .col_count = 3u, .cells = cells, .row_count = 4u,\n"
+            "    .sort_col = sort_sig, .sort_asc = asc_sig, .selected_row = sel_sig,\n"
+            "});\n"
+            "IUI_SPARKLINE(&(iui_sparkline_t){\n"
+            "    .samples = ring, .count = 16u, .version_sig = ver_sig, .area_fill = true,\n"
+            "});\n"
+            "iui_build_vlist(ctx, &(iui_vlist_t){ .total_count = count_100k, .mount_row = mount_row });",
+        .kb_contract  = "Click or Enter on sortable Table headers toggles sort direction; Up/Down navigates Virtual List and Tree rows; Space/Enter expands Tree branches; drag reorders DnD items.",
+        .wcag_contract= "Data tables wrap cleanly in horizontal scroll viewports on narrow screens so cells never clip or overlap at 310px @ 20px font.",
+        .props        = g_props_data,
+        .prop_count   = (uint32_t)(sizeof(g_props_data) / sizeof(g_props_data[0])),
+    },
+    /* 7: overlays-nav */
+    {
+        .slug         = "overlays-nav",
+        .category     = "Overlays",
+        .title        = "Overlays & Universal Navigation",
+        .short_label  = "Overlays & Nav",
+        .subtitle     = "Frosted Modal, Side Drawer, Anchored Popover, Cascading Context Menu, Tooltips, Toasts, Command Palette, Vimium Hints & Inspector.",
+        .badge        = "Focus Trap",
+        .overview     = "Every overlay is rendered in a top-level layer with Dual Kawase frosted backdrop blur, analytical erf drop shadows, "
+                        "viewport flip-clamping, Escape dismissal hierarchy, and deterministic scope cleanup.",
+        .code_title   = "components/overlays_example.c",
+        .code_snippet =
+            "IUI_MODAL(&(iui_modal_t){ .title = \"Confirm Deploy\", .open = modal_sig }) {\n"
+            "    IUI_TEXT(\"Focus is trapped inside until Escape or Close.\", &(iui_text_t){ .wrap = true });\n"
+            "    IUI_BUTTON(&(iui_btn_t){ .label = \"Close\", .variant = IUI_BTN_SOLID, .on_click = close_fn });\n"
+            "}\n"
+            "IUI_DRAWER(&(iui_drawer_t){ .title = \"Inspector Drawer\", .open = drawer_sig }) { /* ... */ }\n"
+            "IUI_POPOVER(&(iui_popover_t){ .anchor = btn_node, .open = pop_sig }) { /* ... */ }\n"
+            "iui_toast_push(toasts, \"Saved cleanly\", IUI_TONE_SUCCESS, 2000u);",
+        .kb_contract  = "Escape follows strict dismissal hierarchy (Hints/Palette -> Context Menu -> Modal -> Drawer -> Popover). Tab traps strictly inside open Modals and restores focus on close.",
+        .wcag_contract= "Tooltips and Popovers clamp inside viewport margins automatically; Modals expose IUI_A11Y_ROLE_DIALOG + IUI_A11Y_STATE_MODAL; Toasts expose IUI_A11Y_ROLE_ALERT.",
+        .props        = g_props_overlays,
+        .prop_count   = (uint32_t)(sizeof(g_props_overlays) / sizeof(g_props_overlays[0])),
+    },
+};
+
+static const site_comp_page_t *site_get_comp_page(uint32_t idx) {
+    if (idx >= SITE_COMP_COUNT) idx = 0u;
+    return &g_comp_pages[idx];
+}
+
+static const site_comp_catalog_item_t *site_get_comp_catalog(uint32_t *out_count) {
+    if (out_count) *out_count = SITE_COMP_CATALOG_MAX;
+    return g_comp_catalog;
+}
+
+#endif /* IGNITE_FLAGSHIP_SITE_COMPONENTS_DATA_H */

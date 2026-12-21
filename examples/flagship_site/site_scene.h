@@ -3,8 +3,10 @@
 
 #include "site_state.h"
 #include "site_docs_data.h"
+#include "site_components_data.h"
 #include "site_view_home.h"
 #include "site_view_manifesto.h"
+#include "site_view_components.h"
 #include "site_view_docs.h"
 #include "site_view_benchmarks.h"
 #include "site_view_studio.h"
@@ -13,6 +15,7 @@
 
 static void nav_on_home(iui_ev_t *ev, void *ud)       { (void)ev; site_navigate((site_app_t *)ud, SITE_ROUTE_HOME, -1); }
 static void nav_on_manifesto(iui_ev_t *ev, void *ud)  { (void)ev; site_navigate((site_app_t *)ud, SITE_ROUTE_MANIFESTO, -1); }
+static void nav_on_components(iui_ev_t *ev, void *ud) { (void)ev; site_navigate_comp((site_app_t *)ud, -1); }
 static void nav_on_docs(iui_ev_t *ev, void *ud)       { (void)ev; site_navigate((site_app_t *)ud, SITE_ROUTE_DOCS, -1); }
 static void nav_on_benchmarks(iui_ev_t *ev, void *ud) { (void)ev; site_navigate((site_app_t *)ud, SITE_ROUTE_BENCHMARKS, -1); }
 static void nav_on_studio(iui_ev_t *ev, void *ud)     { (void)ev; site_navigate((site_app_t *)ud, SITE_ROUTE_STUDIO, -1); }
@@ -47,10 +50,10 @@ static void nav_sync_active_effect(iui_ctx_t *ctx, void *ud) {
                               iui_rgba_a(tok->surface_card, tok->is_dark ? 0.86f : 0.90f));
     }
 
-    for (int i = 0; i < 5; i++) {
+    for (uint32_t i = 0u; i < SITE_NAV_COUNT; i++) {
         if (!iui_node_is_alive(ctx, app->nav_btns[i])) continue;
         iui_style_t st = *iui_node_get_style(ctx, app->nav_btns[i]);
-        if (i == r) {
+        if ((int32_t)i == r) {
             st.bg_kind    = IUI_BG_SOLID;
             st.bg_tok     = IUI_TOK_SURFACE_TINTED;
             st.border_w   = 1.0f;
@@ -62,17 +65,23 @@ static void nav_sync_active_effect(iui_ctx_t *ctx, void *ud) {
             st.border_tok = IUI_TOK_NONE;
         }
         iui_node_set_style(ctx, app->nav_btns[i], &st);
-        iui_a11y_set_states(ctx, app->nav_btns[i], IUI_A11Y_STATE_SELECTED, i == r);
+        iui_a11y_set_states(ctx, app->nav_btns[i], IUI_A11Y_STATE_SELECTED, (int32_t)i == r);
     }
 }
 
-/* Command Palette Dispatcher (routes + all 9 docs + 4 theme presets + studio/bench actions) */
+/* Command Palette Dispatcher (6 routes + 8 component wiki pages + 9 docs + 4 theme presets + zoom + devtools) */
 static void site_on_palette_cmd(iui_ctx_t *ctx, uint32_t id, void *ud) {
     site_app_t *app = (site_app_t *)ud;
-    if (id < 5u) {
-        site_navigate(app, (site_route_t)id, -1);
+    if (id < SITE_NAV_COUNT) {
+        if (id == (uint32_t)SITE_ROUTE_COMPONENTS) {
+            site_navigate_comp(app, 0);
+        } else {
+            site_navigate(app, (site_route_t)id, -1);
+        }
     } else if (id >= 100u && id < 100u + SITE_DOC_COUNT) {
         site_navigate(app, SITE_ROUTE_DOCS, (int32_t)(id - 100u));
+    } else if (id >= 300u && id < 300u + SITE_COMP_COUNT) {
+        site_navigate_comp(app, (int32_t)(id - 300u));
     } else if (id == 200u) {
         iui_theme_toggle(ctx);
     } else if (id == 201u) {
@@ -114,8 +123,10 @@ static void site_app_mount(iui_ctx_t *ctx, iui_win_t win, site_app_t *app) {
 
     /* Initialize core navigation & section signals */
     app->route_sig        = iui_sig_i32(ctx, (int32_t)SITE_ROUTE_HOME);
+    app->comp_idx_sig     = iui_sig_i32(ctx, 0);
     app->doc_idx_sig      = iui_sig_i32(ctx, 0);
     app->zoom_idx_sig     = iui_sig_i32(ctx, 0);
+    app->comp_sidebar_sig = iui_sig_bool(ctx, true);
     app->docs_sidebar_sig = iui_sig_bool(ctx, true);
 
     /* Home live reactivity proof */
@@ -125,6 +136,94 @@ static void site_app_mount(iui_ctx_t *ctx, iui_win_t win, site_app_t *app) {
     app->home_paint_ops   = iui_sig_i32(ctx, 0);
     app->home_derived_txt = iui_memo_str(ctx, home_compute_derived, app);
     app->home_proof_txt   = iui_memo_str(ctx, home_compute_proof, app);
+
+    /* Manifesto Live Self-Auditor state (all counters "--" until live iui_audit_window() runs) */
+    app->man_audit_runs      = iui_sig_i32(ctx, 0);
+    app->man_audit_nodes     = iui_sig_str(ctx, "--");
+    app->man_audit_overflows = iui_sig_str(ctx, "--");
+    app->man_audit_text_ov   = iui_sig_str(ctx, "--");
+    app->man_audit_overlaps  = iui_sig_str(ctx, "--");
+    app->man_audit_contrast  = iui_sig_str(ctx, "--");
+    app->man_audit_targets   = iui_sig_str(ctx, "--");
+    app->man_audit_summary   = iui_sig_str(ctx, "Ready - click 'Run Live WCAG & Overflow Audit' to verify this live window.");
+    app->man_audit_json      = iui_sig_str(ctx, "{\"status\":\"ready\",\"hint\":\"Click Run Live WCAG & Overflow Audit above\"}");
+
+    /* Dedicated Component Wiki (#/components & #/components/<slug>) */
+    app->cw_search_doc = iui_doc_create(ctx, "");
+    app->cw_search_sig = iui_sig_str(ctx, "");
+    app->cw_cat_filter = iui_sig_i32(ctx, 0);
+
+    /* Component Page 1: Buttons */
+    app->cw_btn_variant  = iui_sig_i32(ctx, 0);
+    app->cw_btn_disabled = iui_sig_bool(ctx, false);
+    app->cw_btn_icon     = iui_sig_bool(ctx, true);
+    app->cw_btn_clicks   = iui_sig_i32(ctx, 0);
+    app->cw_btn_status   = iui_memo_str(ctx, cw_btn_compute_status, app);
+
+    /* Component Page 2: Selection */
+    app->cw_sel_chk     = iui_sig_bool(ctx, true);
+    app->cw_sel_sw      = iui_sig_bool(ctx, true);
+    app->cw_sel_radio   = iui_sig_i32(ctx, 0);
+    app->cw_sel_seg     = iui_sig_i32(ctx, 0);
+    app->cw_sel_drop    = iui_sig_i32(ctx, 0);
+    app->cw_sel_ops     = iui_sig_i32(ctx, 0);
+    app->cw_sel_readout = iui_memo_str(ctx, cw_sel_compute_readout, app);
+
+    /* Component Page 3: Sliders & Progress (1 shared float signal) */
+    app->cw_sl_val     = iui_sig_f32(ctx, 0.68f);
+    app->cw_sl_readout = iui_memo_str(ctx, cw_sl_compute_readout, app);
+
+    /* Component Page 4: Text Inputs & Code Editor */
+    app->cw_tf_doc   = iui_doc_create(ctx, "Ignite UI v1.0 — Pure ISO C11");
+    app->cw_tf_val   = iui_sig_str(ctx, "Ignite UI v1.0 — Pure ISO C11");
+    app->cw_tf_stats = iui_memo_str(ctx, cw_tf_compute_stats, app);
+    app->cw_ed_doc   = iui_doc_create(ctx,
+        "/* Live Component Wiki C11 Editor (iui_doc_t) */\n"
+        "#include <igniteui/igniteui.h>\n"
+        "\n"
+        "static void mount_badge(iui_ctx_t *ctx, iui_node_t root) {\n"
+        "    IUI_MOUNT(ctx, root) {\n"
+        "        IUI_BADGE(&(iui_badge_t){ .text = \"Zero UAF\", .tone = IUI_TONE_SUCCESS });\n"
+        "    }\n"
+        "}\n");
+    app->cw_ed_stats = iui_memo_str(ctx, cw_ed_compute_stats, app);
+
+    /* Component Page 5: Layout & Nav */
+    app->cw_ln_tab    = iui_sig_i32(ctx, 0);
+    app->cw_ln_chip   = iui_sig_i32(ctx, 0);
+    app->cw_ln_acc1   = iui_sig_bool(ctx, true);
+    app->cw_ln_acc2   = iui_sig_bool(ctx, false);
+    app->cw_ln_hsplit = iui_sig_f32(ctx, 0.44f);
+    app->cw_ln_vsplit = iui_sig_f32(ctx, 0.50f);
+    app->cw_ln_bc_txt = iui_sig_str(ctx, "Click any breadcrumb segment above to inspect its callback.");
+
+    /* Component Page 6: Data Views */
+    app->cw_dv_tbl_sel     = iui_sig_i32(ctx, 0);
+    app->cw_dv_tbl_sort    = iui_sig_i32(ctx, -1);
+    app->cw_dv_tbl_asc     = iui_sig_bool(ctx, true);
+    app->cw_dv_spark_ver   = iui_sig_i32(ctx, 1);
+    static const float k_dv_sp[16] = { 28, 34, 31, 42, 48, 39, 52, 46, 55, 61, 53, 58, 64, 59, 66, 62 };
+    memcpy(app->cw_dv_spark_samples, k_dv_sp, sizeof(k_dv_sp));
+    app->cw_dv_vlist_total = iui_sig_i32(ctx, 100000);
+    app->cw_dv_vlist_sel   = iui_sig_i32(ctx, 0);
+    app->cw_dv_tree_sel    = iui_sig_i32(ctx, 3);
+    app->cw_dv_tree_items[0] = (iui_tree_item_t){ 1u, 0u, "components",    "26",   IUI_ICON_FOLDER, true,  true  };
+    app->cw_dv_tree_items[1] = (iui_tree_item_t){ 2u, 1u, "controls",      "8",    IUI_ICON_FOLDER, true,  true  };
+    app->cw_dv_tree_items[2] = (iui_tree_item_t){ 3u, 2u, "button.c",      "WCAG", IUI_ICON_CODE,   false, false };
+    app->cw_dv_tree_items[3] = (iui_tree_item_t){ 4u, 2u, "slider.c",      "144Hz",IUI_ICON_CODE,   false, false };
+    app->cw_dv_tree_items[4] = (iui_tree_item_t){ 5u, 1u, "overlays",      "9",    IUI_ICON_FOLDER, true,  true  };
+    app->cw_dv_tree_items[5] = (iui_tree_item_t){ 6u, 5u, "modal.c",       "Trap", IUI_ICON_CODE,   false, false };
+    app->cw_dv_tree_items[6] = (iui_tree_item_t){ 7u, 5u, "palette.c",     "CtrlK",IUI_ICON_CODE,   false, false };
+    app->cw_dv_dnd_items[0] = "1. Static Lint Gate";
+    app->cw_dv_dnd_items[1] = "2. ASan + UBSan Suite";
+    app->cw_dv_dnd_items[2] = "3. 756x Overflow Matrix";
+    app->cw_dv_dnd_items[3] = "4. Vulkan 4x MSAA Diff";
+
+    /* Component Page 7: Overlays & Nav */
+    app->cw_ov_modal   = iui_sig_bool(ctx, false);
+    app->cw_ov_drawer  = iui_sig_bool(ctx, false);
+    app->cw_ov_popover = iui_sig_bool(ctx, false);
+    app->cw_ov_status  = iui_sig_str(ctx, "Ready - click any overlay trigger below (Escape dismisses active overlay).");
 
     /* Docs embedded live demos */
     app->doc0_clicks      = iui_sig_i32(ctx, 1);
@@ -205,7 +304,7 @@ static void site_app_mount(iui_ctx_t *ctx, iui_win_t win, site_app_t *app) {
 
     app->studio_pipeline[0] = "1. Compile ISO C11 Core";
     app->studio_pipeline[1] = "2. Link Freestanding WASM";
-    app->studio_pipeline[2] = "3. Verify 30x WCAG Matrix";
+    app->studio_pipeline[2] = "3. Verify 756x Matrix";
     app->studio_pipeline[3] = "4. Vulkan 4x MSAA Diff";
 
     static const float k_sf[20] = {
@@ -233,12 +332,17 @@ static void site_app_mount(iui_ctx_t *ctx, iui_win_t win, site_app_t *app) {
     app->hints     = iui_hints_create(ctx, win);
     app->inspector = iui_inspector_create(ctx, win);
 
-    /* Index all 5 routes, 9 docs pages, 4 theme presets, zoom & devtools into Command Palette */
+    /* Index all 6 routes, 8 Component Wiki pages, 9 docs pages, 4 theme presets, zoom & devtools into Command Palette */
     iui_palette_add_cmd(app->palette, 0u, "Navigate", "Home — Flagship Overview",   "#/",           site_on_palette_cmd, app);
-    iui_palette_add_cmd(app->palette, 1u, "Navigate", "Architectural Manifesto",    "#/manifesto",  site_on_palette_cmd, app);
-    iui_palette_add_cmd(app->palette, 2u, "Navigate", "Documentation Wiki",         "#/docs",       site_on_palette_cmd, app);
-    iui_palette_add_cmd(app->palette, 3u, "Navigate", "Live Benchmarks & Stress",   "#/benchmarks", site_on_palette_cmd, app);
-    iui_palette_add_cmd(app->palette, 4u, "Navigate", "Studio Mini-IDE Workbench",  "#/studio",     site_on_palette_cmd, app);
+    iui_palette_add_cmd(app->palette, 1u, "Navigate", "Agent-Native Manifesto",     "#/manifesto",  site_on_palette_cmd, app);
+    iui_palette_add_cmd(app->palette, 2u, "Navigate", "Component Wiki (35)",        "#/components", site_on_palette_cmd, app);
+    iui_palette_add_cmd(app->palette, 3u, "Navigate", "Documentation Wiki",         "#/docs",       site_on_palette_cmd, app);
+    iui_palette_add_cmd(app->palette, 4u, "Navigate", "Live Benchmarks & Stress",   "#/benchmarks", site_on_palette_cmd, app);
+    iui_palette_add_cmd(app->palette, 5u, "Navigate", "Studio Mini-IDE Workbench",  "#/studio",     site_on_palette_cmd, app);
+    for (uint32_t i = 0u; i < SITE_COMP_COUNT; i++) {
+        const site_comp_page_t *cp = site_get_comp_page(i);
+        iui_palette_add_cmd(app->palette, 300u + i, "Components", cp->title, cp->slug, site_on_palette_cmd, app);
+    }
     for (uint32_t i = 0u; i < SITE_DOC_COUNT; i++) {
         const site_doc_page_t *pg = site_get_doc_page(i);
         iui_palette_add_cmd(app->palette, 100u + i, "Docs", pg->title, pg->slug, site_on_palette_cmd, app);
@@ -285,7 +389,7 @@ static void site_app_mount(iui_ctx_t *ctx, iui_win_t win, site_app_t *app) {
                     IUI_BADGE(&(iui_badge_t){ .text = "v1.0", .tone = IUI_TONE_ACCENT });
                 }
 
-                /* Section Navigation Tabs */
+                /* Section Navigation Tabs (6 top-level routes) */
                 IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.25f), .align_y = IUI_CENTER, .wrap = true }) {
                     app->nav_btns[0] = IUI_BUTTON(&(iui_btn_t){
                         .label = "Home", .variant = IUI_BTN_GHOST, .on_click = nav_on_home, .ud = app,
@@ -294,12 +398,15 @@ static void site_app_mount(iui_ctx_t *ctx, iui_win_t win, site_app_t *app) {
                         .label = "Manifesto", .variant = IUI_BTN_GHOST, .on_click = nav_on_manifesto, .ud = app,
                     });
                     app->nav_btns[2] = IUI_BUTTON(&(iui_btn_t){
-                        .label = "Docs", .variant = IUI_BTN_GHOST, .on_click = nav_on_docs, .ud = app,
+                        .label = "Components", .variant = IUI_BTN_GHOST, .on_click = nav_on_components, .ud = app,
                     });
                     app->nav_btns[3] = IUI_BUTTON(&(iui_btn_t){
-                        .label = "Benchmarks", .variant = IUI_BTN_GHOST, .on_click = nav_on_benchmarks, .ud = app,
+                        .label = "Docs", .variant = IUI_BTN_GHOST, .on_click = nav_on_docs, .ud = app,
                     });
                     app->nav_btns[4] = IUI_BUTTON(&(iui_btn_t){
+                        .label = "Benchmarks", .variant = IUI_BTN_GHOST, .on_click = nav_on_benchmarks, .ud = app,
+                    });
+                    app->nav_btns[5] = IUI_BUTTON(&(iui_btn_t){
                         .label = "Studio", .variant = IUI_BTN_GHOST, .on_click = nav_on_studio, .ud = app,
                     });
                 }
@@ -307,7 +414,7 @@ static void site_app_mount(iui_ctx_t *ctx, iui_win_t win, site_app_t *app) {
                 /* Utility Cluster: Search (Ctrl+K), Theme Toggle, Font Scale */
                 IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.35f), .align_y = IUI_CENTER, .wrap = true }) {
                     iui_node_t sb = IUI_BUTTON(&(iui_btn_t){
-                        .label = "Search", .a11y_label = "Search docs and commands (Ctrl+K)",
+                        .label = "Search", .a11y_label = "Search docs, components and commands (Ctrl+K)",
                         .icon = IUI_ICON_SEARCH, .variant = IUI_BTN_SURFACE,
                         .on_click = nav_on_search, .ud = app,
                     });
@@ -333,11 +440,12 @@ static void site_app_mount(iui_ctx_t *ctx, iui_win_t win, site_app_t *app) {
                 .layout = { .dir = IUI_DIR_COL, .fill = true, .w = iui_pct(100.0f), .h = iui_grow(1.0f) },
             }) {
                 IUI_SWITCH(app->route_sig) {
-                    IUI_MATCH((int32_t)SITE_ROUTE_HOME,       home_mount_section,      app);
-                    IUI_MATCH((int32_t)SITE_ROUTE_MANIFESTO,  manifesto_mount_section, app);
-                    IUI_MATCH((int32_t)SITE_ROUTE_DOCS,       docs_mount_section,      app);
-                    IUI_MATCH((int32_t)SITE_ROUTE_BENCHMARKS, bench_mount_section,     app);
-                    IUI_MATCH((int32_t)SITE_ROUTE_STUDIO,     studio_mount_section,    app);
+                    IUI_MATCH((int32_t)SITE_ROUTE_HOME,       home_mount_section,       app);
+                    IUI_MATCH((int32_t)SITE_ROUTE_MANIFESTO,  manifesto_mount_section,  app);
+                    IUI_MATCH((int32_t)SITE_ROUTE_COMPONENTS, components_mount_section, app);
+                    IUI_MATCH((int32_t)SITE_ROUTE_DOCS,       docs_mount_section,       app);
+                    IUI_MATCH((int32_t)SITE_ROUTE_BENCHMARKS, bench_mount_section,      app);
+                    IUI_MATCH((int32_t)SITE_ROUTE_STUDIO,     studio_mount_section,     app);
                     IUI_MATCH_DEFAULT(home_mount_section, app);
                 }
             }

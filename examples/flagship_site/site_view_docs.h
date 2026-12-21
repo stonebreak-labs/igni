@@ -508,7 +508,7 @@ static void docs_mount_embedded_demo(iui_ctx_t *ctx, site_app_t *app, uint32_t i
                         };
                         static const char *const k_br[3 * 4] = {
                             "Linux Wayland+Vulkan", "4x MSAA RGBA16F + Kawase", "FreeType2 + HarfBuzz", "0 MiB dGPU VRAM",
-                            "Freestanding wasm32",  "WebGPU WGSL / WebGL2",     "System UI + Mono",     "61 KB core .wasm",
+                            "Freestanding wasm32",  "WebGPU WGSL / WebGL2",     "System UI + Mono",     "64 KB core .wasm",
                             "Static musl Unity",    "Headless / Pluggable ABI", "Pure ISO C11 core",    "Single static TU",
                         };
                         IUI_TABLE(&(iui_table_t){ .cols = k_bc, .col_count = 4u, .cells = k_br, .row_count = 3u, .a11y_label = "Backend matrix" });

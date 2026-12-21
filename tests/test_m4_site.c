@@ -311,6 +311,8 @@ static void test_m4_live_journey(void) {
     CHECK(r.rc == 0 && r.out && strstr(r.out, "\"issue_count\":0"), "Home page has 0 WCAG audit issues");
     proc_res_free(&r);
 
+    /* Scroll down slightly so the Live Reactivity Proof card is in view, then boost signal */
+    r = ctl_va(sock, "scroll", "640", "400", "0", "320"); proc_res_free(&r);
     r = ctl_va(sock, "click-label", "Boost Signal (+1)", NULL, NULL, NULL);
     CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Home: click Boost Signal (+1)");
     proc_res_free(&r);
@@ -320,6 +322,7 @@ static void test_m4_live_journey(void) {
     CHECK(r.rc == 0 && r.out && strstr(r.out, "Layout passes delta: 0"),
           "Home: paint-only signal boost proves Layout passes delta: 0");
     proc_res_free(&r);
+    r = ctl_va(sock, "scroll", "640", "400", "0", "-320"); proc_res_free(&r);
 
     /* B. Dark -> Light -> Dark 0.0000% Roundtrip Pixel-Diff + 3x Steady Frame-Hash (0 flicker) */
     r = ctl_va(sock, "hover", "10", "10", NULL, NULL); proc_res_free(&r);
@@ -352,12 +355,83 @@ static void test_m4_live_journey(void) {
         proc_res_free(&r);
     }
 
-    /* C. Navigate to Manifesto */
+    /* C. Navigate to Manifesto + Trigger Live Interactive WCAG & Overflow Self-Audit */
     r = ctl_va(sock, "click-label", "Manifesto", NULL, NULL, NULL);
     CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "navigate to Manifesto"); proc_res_free(&r);
+    r = ctl_va(sock, "click-label", "Run Live WCAG & Overflow Audit", NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Manifesto: click Run Live WCAG & Overflow Audit"); proc_res_free(&r);
     r = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
     CHECK(r.rc == 0 && r.out && strstr(r.out, "Three-Phase Reactive"), "Manifesto pipeline section mounted");
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "Audit #1 PASS") && strstr(r.out, "0 issues detected"),
+          "Manifesto live self-audit reports Audit #1 PASS with 0 issues detected");
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "\\\"issue_count\\\":0"),
+          "Manifesto live self-audit JSON preview reports issue_count:0");
     proc_res_free(&r);
+
+    /* C2. Navigate to Dedicated Component Wiki (#/components) + Live Search Filter + Sliders + Overlays */
+    r = ctl_va(sock, "click-label", "Components", NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "navigate to Component Wiki"); proc_res_free(&r);
+    r = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "Interactive Component Catalog") && strstr(r.out, "Sortable Table") && strstr(r.out, "Frosted Modal"),
+          "Components overview catalog mounted with all 35 retained components including Overlays");
+    proc_res_free(&r);
+
+    r = ctl_va(sock, "click-label", "Search component catalog", NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Components: focus live search filter"); proc_res_free(&r);
+    r = ctl_va(sock, "type", "Slider", NULL, NULL, NULL);
+    CHECK(r.rc == 0, "Components: type 'Slider' into search filter"); proc_res_free(&r);
+    r = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "Horizontal Slider") && !strstr(r.out, "Sortable Table"),
+          "Components: live search filter narrows catalog to Slider entries");
+    proc_res_free(&r);
+
+    r = ctl_va(sock, "click-label", "Clear component search filter", NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Components: clear search filter"); proc_res_free(&r);
+    r = ctl_va(sock, "click-label", "Search component catalog", NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Components: refocus search filter for Modal"); proc_res_free(&r);
+    r = ctl_va(sock, "type", "Modal", NULL, NULL, NULL);
+    CHECK(r.rc == 0, "Components: type 'Modal' into search filter"); proc_res_free(&r);
+    r = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "Frosted Modal") && !strstr(r.out, "Sortable Table"),
+          "Components: searching 'Modal' finds Overlays catalog entry cleanly");
+    proc_res_free(&r);
+
+    r = ctl_va(sock, "click-label", "Clear component search filter", NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Components: clear Modal search filter"); proc_res_free(&r);
+    r = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "Sortable Table") && strstr(r.out, "Frosted Modal"),
+          "Components: clearing search restores full 35-component catalog");
+    proc_res_free(&r);
+
+    /* C3. Component Wiki Sliders page: 1 shared float signal synchronized across controls */
+    r = ctl_va(sock, "click-label", "Sliders & Progress Meters", NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Components: open Sliders & Progress page"); proc_res_free(&r);
+    r = ctl_va(sock, "click-label", "Set shared value to 100 percent", NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Components Sliders: click 100% preset"); proc_res_free(&r);
+    r = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "Shared f32 signal = 1.00 (100%)"),
+          "Components Sliders: shared float signal updates synchronously to 100%");
+    proc_res_free(&r);
+
+    /* C4. Component Wiki Overlays page: trigger Modal + Popover live and dismiss cleanly */
+    r = ctl_va(sock, "click-label", "Overlays & Universal Navigation", NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Components: open Overlays & Nav page"); proc_res_free(&r);
+    r = ctl_va(sock, "click-label", "Open Frosted Modal", NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Components Overlays: open Frosted Modal"); proc_res_free(&r);
+    r = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "Close Modal"),
+          "Components Overlays: Frosted Modal mounted live");
+    proc_res_free(&r);
+    r = ctl_va(sock, "click-label", "Close Modal", NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Components Overlays: close Frosted Modal"); proc_res_free(&r);
+    r = ctl_va(sock, "click-label", "Toggle Anchored Popover", NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Components Overlays: open Anchored Popover"); proc_res_free(&r);
+    r = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "Close Popover"),
+          "Components Overlays: Anchored Popover mounted live");
+    proc_res_free(&r);
+    r = ctl_va(sock, "click-label", "Close Popover", NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Components Overlays: close Anchored Popover"); proc_res_free(&r);
 
     /* D. Navigate to Docs Wiki + Switch Doc Pages + Embedded Reactivity Demo */
     r = ctl_va(sock, "click-label", "Docs", NULL, NULL, NULL);
@@ -452,6 +526,14 @@ static void test_m4_verify_and_lint(void) {
         "--bin", "./bin/ignite-ui-site",
         "--view", "home:",
         "--view", "manifesto:--route #/manifesto",
+        "--view", "comp_overview:--route #/components",
+        "--view", "comp_buttons:--route #/components/buttons",
+        "--view", "comp_selection:--route #/components/selection",
+        "--view", "comp_sliders:--route #/components/sliders",
+        "--view", "comp_text:--route #/components/text-inputs",
+        "--view", "comp_layout:--route #/components/layout-nav",
+        "--view", "comp_data:--route #/components/data-views",
+        "--view", "comp_overlays:--route #/components/overlays-nav",
         "--view", "benchmarks:--route #/benchmarks",
         "--view", "studio:--route #/studio",
         "--view", "doc_qs:--route #/docs/quick-start",
@@ -469,8 +551,8 @@ static void test_m4_verify_and_lint(void) {
         NULL
     };
     proc_res_t vr = run_exec_capture(v_argv);
-    CHECK(vr.rc == 0 && vr.out && strstr(vr.out, "468/468"),
-          "ignite-ui-verify 468/468 ruthless overflow+WCAG matrix PASS across all 13 routes on bin/ignite-ui-site");
+    CHECK(vr.rc == 0 && vr.out && strstr(vr.out, "756/756"),
+          "ignite-ui-verify 756/756 ruthless overflow+WCAG matrix PASS across all 21 routes on bin/ignite-ui-site");
     if (vr.rc != 0 && vr.out) fprintf(stderr, "%s\n", vr.out);
     proc_res_free(&vr);
 
@@ -505,8 +587,10 @@ static void test_m4_verify_and_lint(void) {
         "examples/flagship_site/main.c",
         "examples/flagship_site/site_state.h",
         "examples/flagship_site/site_docs_data.h",
+        "examples/flagship_site/site_components_data.h",
         "examples/flagship_site/site_view_home.h",
         "examples/flagship_site/site_view_manifesto.h",
+        "examples/flagship_site/site_view_components.h",
         "examples/flagship_site/site_view_docs.h",
         "examples/flagship_site/site_view_benchmarks.h",
         "examples/flagship_site/site_view_studio.h",

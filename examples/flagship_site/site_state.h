@@ -12,18 +12,54 @@
 #include <time.h>
 #endif
 
-/* ==================== Top-Level Routes & Documentation Slugs ==================== */
+/* ==================== Top-Level Routes, Docs & Component Wiki Slugs ==================== */
 
 typedef enum {
     SITE_ROUTE_HOME = 0,
     SITE_ROUTE_MANIFESTO,
+    SITE_ROUTE_COMPONENTS,
     SITE_ROUTE_DOCS,
     SITE_ROUTE_BENCHMARKS,
     SITE_ROUTE_STUDIO
 } site_route_t;
 
-#define SITE_DOC_COUNT 9u
+#define SITE_NAV_COUNT         6u
+#define SITE_COMP_COUNT        8u
+#define SITE_COMP_CATALOG_MAX  35u
+#define SITE_DOC_COUNT         9u
 #define SITE_STUDIO_FILE_COUNT 5u
+
+typedef struct {
+    const char *name;
+    const char *type;
+    const char *def_val;
+    const char *desc;
+} site_comp_prop_t;
+
+typedef struct {
+    const char *name;
+    const char *category;
+    uint32_t    page_idx;
+    const char *badge;
+    const char *summary;
+    iui_icon_t  icon;
+} site_comp_catalog_item_t;
+
+typedef struct {
+    const char             *slug;
+    const char             *category;
+    const char             *title;
+    const char             *short_label;
+    const char             *subtitle;
+    const char             *badge;
+    const char             *overview;
+    const char             *code_title;
+    const char             *code_snippet;
+    const char             *kb_contract;
+    const char             *wcag_contract;
+    const site_comp_prop_t *props;
+    uint32_t                prop_count;
+} site_comp_page_t;
 
 typedef struct {
     const char *slug;
@@ -68,23 +104,98 @@ typedef struct site_app {
     iui_win_t           win;
 
     /* Navigation & Browser Routing Signals */
-    iui_sig_t           route_sig;       /* i32: site_route_t */
-    iui_sig_t           doc_idx_sig;     /* i32: 0..SITE_DOC_COUNT-1 */
-    iui_sig_t           zoom_idx_sig;    /* i32: 0=100%, 1=125%, 2=150% */
-    iui_sig_t           docs_sidebar_sig;/* bool: sidebar expanded */
+    iui_sig_t           route_sig;        /* i32: site_route_t */
+    iui_sig_t           comp_idx_sig;     /* i32: 0..SITE_COMP_COUNT-1 */
+    iui_sig_t           doc_idx_sig;      /* i32: 0..SITE_DOC_COUNT-1 */
+    iui_sig_t           zoom_idx_sig;     /* i32: 0=100%, 1=125%, 2=150% */
+    iui_sig_t           comp_sidebar_sig; /* bool: component wiki sidebar expanded */
+    iui_sig_t           docs_sidebar_sig; /* bool: docs sidebar expanded */
 
     /* Section 1 — Home Live Reactivity Proof */
-    iui_sig_t           home_clicks;     /* i32 */
-    iui_sig_t           home_gain;       /* f32 [0..1] */
-    iui_sig_t           home_glow;       /* bool */
-    iui_sig_t           home_paint_ops;  /* i32 paint-only updates */
+    iui_sig_t           home_clicks;      /* i32 */
+    iui_sig_t           home_gain;        /* f32 [0..1] */
+    iui_sig_t           home_glow;        /* bool */
+    iui_sig_t           home_paint_ops;   /* i32 paint-only updates */
     uint64_t            home_layout_base;
-    iui_sig_t           home_derived_txt;/* memo str */
-    iui_sig_t           home_proof_txt;  /* memo str */
+    iui_sig_t           home_derived_txt; /* memo str */
+    iui_sig_t           home_proof_txt;   /* memo str */
     iui_node_t          home_spring_card;
     float               home_spring_rot;
 
-    /* Section 3 — Embedded Interactive Doc Demo State */
+    /* Section 2 — Manifesto Live Self-Auditor State */
+    iui_sig_t           man_audit_runs;      /* i32 */
+    iui_sig_t           man_audit_nodes;     /* str */
+    iui_sig_t           man_audit_overflows; /* str */
+    iui_sig_t           man_audit_text_ov;   /* str */
+    iui_sig_t           man_audit_overlaps;  /* str */
+    iui_sig_t           man_audit_contrast;  /* str */
+    iui_sig_t           man_audit_targets;   /* str */
+    iui_sig_t           man_audit_summary;   /* str */
+    iui_sig_t           man_audit_json;      /* str */
+
+    /* Section 3 — Dedicated Component Wiki (#/components & #/components/<slug>) */
+    iui_doc_t           cw_search_doc;       /* live search filter TextField doc */
+    iui_sig_t           cw_search_sig;       /* str: live search query */
+    iui_sig_t           cw_cat_filter;       /* i32: 0=All, 1..6 categories */
+
+    /* Component Page 1: Buttons & Badges */
+    iui_sig_t           cw_btn_variant;      /* i32: 0..5 */
+    iui_sig_t           cw_btn_disabled;     /* bool */
+    iui_sig_t           cw_btn_icon;         /* bool */
+    iui_sig_t           cw_btn_clicks;       /* i32 */
+    iui_sig_t           cw_btn_status;       /* memo str */
+
+    /* Component Page 2: Selection Controls */
+    iui_sig_t           cw_sel_chk;          /* bool */
+    iui_sig_t           cw_sel_sw;           /* bool */
+    iui_sig_t           cw_sel_radio;        /* i32 */
+    iui_sig_t           cw_sel_seg;          /* i32 */
+    iui_sig_t           cw_sel_drop;         /* i32 */
+    iui_sig_t           cw_sel_ops;          /* i32 */
+    uint64_t            cw_sel_layout_base;
+    iui_sig_t           cw_sel_readout;      /* memo str */
+
+    /* Component Page 3: Sliders & Progress (1 shared float signal!) */
+    iui_sig_t           cw_sl_val;           /* f32 [0..1] */
+    iui_sig_t           cw_sl_readout;       /* memo str */
+
+    /* Component Page 4: Text Inputs & Code Editor */
+    iui_doc_t           cw_tf_doc;
+    iui_sig_t           cw_tf_val;           /* str */
+    iui_sig_t           cw_tf_stats;         /* memo str */
+    iui_doc_t           cw_ed_doc;
+    iui_sig_t           cw_ed_stats;         /* memo str */
+
+    /* Component Page 5: Layout & Navigation */
+    iui_sig_t           cw_ln_tab;           /* i32 */
+    iui_sig_t           cw_ln_chip;          /* i32 */
+    iui_sig_t           cw_ln_acc1;          /* bool */
+    iui_sig_t           cw_ln_acc2;          /* bool */
+    iui_sig_t           cw_ln_hsplit;        /* f32 */
+    iui_sig_t           cw_ln_vsplit;        /* f32 */
+    iui_sig_t           cw_ln_bc_txt;        /* str */
+
+    /* Component Page 6: Data Views */
+    iui_sig_t           cw_dv_tbl_sel;       /* i32 */
+    iui_sig_t           cw_dv_tbl_sort;      /* i32 */
+    iui_sig_t           cw_dv_tbl_asc;       /* bool */
+    iui_sig_t           cw_dv_spark_ver;     /* i32 */
+    float               cw_dv_spark_samples[16];
+    iui_sig_t           cw_dv_vlist_total;   /* i32: 100000 */
+    iui_sig_t           cw_dv_vlist_sel;     /* i32 */
+    iui_sig_t           cw_dv_tree_sel;      /* i32 */
+    iui_tree_item_t     cw_dv_tree_items[7];
+    const char         *cw_dv_dnd_items[4];
+
+    /* Component Page 7: Overlays & Universal Nav */
+    iui_sig_t           cw_ov_modal;         /* bool */
+    iui_sig_t           cw_ov_drawer;        /* bool */
+    iui_sig_t           cw_ov_popover;       /* bool */
+    iui_node_t          cw_ov_pop_anchor;
+    iui_node_t          cw_ov_menu_anchor;
+    iui_sig_t           cw_ov_status;        /* str */
+
+    /* Section 4 — Embedded Interactive Doc Demo State */
     /* Doc 0: Quick Start */
     iui_sig_t           doc0_clicks;
     iui_sig_t           doc0_energy;
@@ -95,18 +206,18 @@ typedef struct site_app {
     uint32_t            doc1_mounted_cycles;
     /* Doc 2: Reactivity control flow */
     iui_sig_t           doc2_show_panel;
-    iui_sig_t           doc2_list_sig;   /* ptr -> &doc2_list */
+    iui_sig_t           doc2_list_sig;       /* ptr -> &doc2_list */
     iui_sig_t           doc2_paint_pulse;
     iui_sig_t           doc2_status_txt;
     uint64_t            doc2_layout_base;
     site_for_list_t     doc2_list;
     /* Doc 3: Layout playground */
-    iui_sig_t           doc3_cols_mode;  /* 0=2col, 1=1fr 2fr, 2=auto-fit */
-    iui_sig_t           doc3_gap_mode;   /* 0=compact, 1=normal, 2=airy */
+    iui_sig_t           doc3_cols_mode;      /* 0=2col, 1=1fr 2fr, 2=auto-fit */
+    iui_sig_t           doc3_gap_mode;       /* 0=compact, 1=normal, 2=airy */
     /* Doc 4: Optical Post-FX explorer */
-    iui_sig_t           doc4_elev;       /* 0..3 */
-    iui_sig_t           doc4_blur;       /* f32 0..28 */
-    iui_sig_t           doc4_radial;     /* bool */
+    iui_sig_t           doc4_elev;           /* 0..3 */
+    iui_sig_t           doc4_blur;           /* f32 0..28 */
+    iui_sig_t           doc4_radial;         /* bool */
     /* Doc 5: Gap-Buffer text engine */
     iui_doc_t           doc5_editor_doc;
     iui_sig_t           doc5_metrics_txt;
@@ -125,24 +236,24 @@ typedef struct site_app {
     /* Doc 7: Accessibility live WCAG ratios */
     iui_sig_t           doc7_wcag_txt;
 
-    /* Section 4 — Live Stress Benchmarks */
+    /* Section 5 — Live Stress Benchmarks */
     iui_sig_t           bench_sig_status;
     iui_sig_t           bench_node_status;
     iui_sig_t           bench_spark_ver;
     float               bench_samples[16];
     uint32_t            bench_runs;
 
-    /* Section 5 — Studio Mini-IDE */
-    iui_sig_t           studio_file_idx;    /* i32 0..SITE_STUDIO_FILE_COUNT-1 */
-    iui_sig_t           studio_tree_sel;    /* i32 item.id */
-    iui_sig_t           studio_h_split;     /* f32 */
-    iui_sig_t           studio_v_split;     /* f32 */
-    iui_sig_t           studio_bottom_tab;  /* i32: 0=Logs, 1=Telemetry */
-    iui_sig_t           studio_log_total;   /* i32: 100000 */
-    iui_sig_t           studio_log_sel;     /* i32 */
-    iui_sig_t           studio_spark_ver;   /* i32 */
-    iui_sig_t           studio_status_txt;  /* memo str */
-    iui_sig_t           studio_active_file; /* str */
+    /* Section 6 — Studio Mini-IDE */
+    iui_sig_t           studio_file_idx;     /* i32 0..SITE_STUDIO_FILE_COUNT-1 */
+    iui_sig_t           studio_tree_sel;     /* i32 item.id */
+    iui_sig_t           studio_h_split;      /* f32 */
+    iui_sig_t           studio_v_split;      /* f32 */
+    iui_sig_t           studio_bottom_tab;   /* i32: 0=Logs, 1=Telemetry */
+    iui_sig_t           studio_log_total;    /* i32: 100000 */
+    iui_sig_t           studio_log_sel;      /* i32 */
+    iui_sig_t           studio_spark_ver;    /* i32 */
+    iui_sig_t           studio_status_txt;   /* memo str */
+    iui_sig_t           studio_active_file;  /* str */
     iui_doc_t           studio_doc;
     iui_virtual_list_t *studio_vlist_rt;
     iui_node_t          studio_menu_anchor;
@@ -160,7 +271,7 @@ typedef struct site_app {
     iui_inspector_t    *inspector;
 
     /* Top Nav Reactive Highlights */
-    iui_node_t          nav_btns[5];
+    iui_node_t          nav_btns[SITE_NAV_COUNT];
     iui_node_t          topbar_node;
     char                initial_route[128];
 } site_app_t;
@@ -181,23 +292,59 @@ static inline double site_now_ms_f64(iui_ctx_t *ctx) {
 #endif
 }
 
-/* ==================== Data Declarations (Defined in site_docs_data.h) ==================== */
+/* ==================== Data Declarations ==================== */
 
-static const site_doc_page_t    *site_get_doc_page(uint32_t idx);
-static const site_studio_file_t *site_get_studio_file(uint32_t idx);
+static const site_doc_page_t          *site_get_doc_page(uint32_t idx);
+static const site_studio_file_t       *site_get_studio_file(uint32_t idx);
+static const site_comp_page_t         *site_get_comp_page(uint32_t idx);
+static const site_comp_catalog_item_t *site_get_comp_catalog(uint32_t *out_count);
+
+/* ==================== Case-Insensitive Substring Helper (Pure ISO C11) ==================== */
+
+static inline bool site_str_icontains(const char *hay, const char *needle) {
+    if (!needle || needle[0] == '\0') return true;
+    if (!hay) return false;
+    size_t nlen = strlen(needle);
+    for (const char *p = hay; *p; p++) {
+        size_t i = 0u;
+        while (i < nlen && p[i] != '\0') {
+            char a = p[i];
+            char b = needle[i];
+            if (a >= 'A' && a <= 'Z') a = (char)(a - 'A' + 'a');
+            if (b >= 'A' && b <= 'Z') b = (char)(b - 'A' + 'a');
+            if (a != b) break;
+            i++;
+        }
+        if (i == nlen) return true;
+    }
+    return false;
+}
 
 /* ==================== Route & Browser Hash Synchronization ==================== */
 
-static void site_sync_browser_route(site_app_t *app, site_route_t r, uint32_t doc_idx, bool push_hash) {
+static void site_sync_browser_route(site_app_t *app, site_route_t r,
+                                    uint32_t doc_idx, uint32_t comp_idx, bool push_hash) {
     char hash[128];
     char win_title[160];
     if (doc_idx >= SITE_DOC_COUNT) doc_idx = 0u;
+    if (comp_idx >= SITE_COMP_COUNT) comp_idx = 0u;
 
     switch (r) {
         case SITE_ROUTE_MANIFESTO:
             snprintf(hash, sizeof(hash), "#/manifesto");
-            snprintf(win_title, sizeof(win_title), "Manifesto — Ignite UI v1.0");
+            snprintf(win_title, sizeof(win_title), "Agent-Native Manifesto — Ignite UI v1.0");
             break;
+        case SITE_ROUTE_COMPONENTS: {
+            const site_comp_page_t *cp = site_get_comp_page(comp_idx);
+            if (comp_idx == 0u || !cp) {
+                snprintf(hash, sizeof(hash), "#/components");
+                snprintf(win_title, sizeof(win_title), "Component Wiki — Ignite UI v1.0");
+            } else {
+                snprintf(hash, sizeof(hash), "#/components/%s", cp->slug);
+                snprintf(win_title, sizeof(win_title), "%s — Ignite UI v1.0 Components", cp->title);
+            }
+            break;
+        }
         case SITE_ROUTE_DOCS: {
             const site_doc_page_t *pg = site_get_doc_page(doc_idx);
             snprintf(hash, sizeof(hash), "#/docs/%s", pg ? pg->slug : "quick-start");
@@ -215,7 +362,7 @@ static void site_sync_browser_route(site_app_t *app, site_route_t r, uint32_t do
         case SITE_ROUTE_HOME:
         default:
             snprintf(hash, sizeof(hash), "#/");
-            snprintf(win_title, sizeof(win_title), "Ignite UI v1.0 — Pure ISO C11 DOD Retained UI Framework");
+            snprintf(win_title, sizeof(win_title), "Ignite UI v1.0 — Pure ISO C11 Agent-Native GPU UI Framework");
             break;
     }
 
@@ -234,12 +381,28 @@ static void site_navigate(site_app_t *app, site_route_t route, int32_t doc_idx_o
     if (!app || !app->ctx) return;
     int32_t d = doc_idx_or_neg >= 0 ? doc_idx_or_neg : iui_sig_get_i32(app->ctx, app->doc_idx_sig);
     if (d < 0 || (uint32_t)d >= SITE_DOC_COUNT) d = 0;
+    int32_t c = iui_sig_get_i32(app->ctx, app->comp_idx_sig);
+    if (c < 0 || (uint32_t)c >= SITE_COMP_COUNT) c = 0;
 
     IUI_BATCH(app->ctx) {
         iui_sig_set_i32(app->ctx, app->doc_idx_sig, d);
         iui_sig_set_i32(app->ctx, app->route_sig, (int32_t)route);
     }
-    site_sync_browser_route(app, route, (uint32_t)d, true);
+    site_sync_browser_route(app, route, (uint32_t)d, (uint32_t)c, true);
+}
+
+static void site_navigate_comp(site_app_t *app, int32_t comp_idx_or_neg) {
+    if (!app || !app->ctx) return;
+    int32_t c = comp_idx_or_neg >= 0 ? comp_idx_or_neg : iui_sig_get_i32(app->ctx, app->comp_idx_sig);
+    if (c < 0 || (uint32_t)c >= SITE_COMP_COUNT) c = 0;
+    int32_t d = iui_sig_get_i32(app->ctx, app->doc_idx_sig);
+    if (d < 0 || (uint32_t)d >= SITE_DOC_COUNT) d = 0;
+
+    IUI_BATCH(app->ctx) {
+        iui_sig_set_i32(app->ctx, app->comp_idx_sig, c);
+        iui_sig_set_i32(app->ctx, app->route_sig, (int32_t)SITE_ROUTE_COMPONENTS);
+    }
+    site_sync_browser_route(app, SITE_ROUTE_COMPONENTS, (uint32_t)d, (uint32_t)c, true);
 }
 
 static void site_apply_hash(site_app_t *app, const char *raw_hash) {
@@ -250,9 +413,27 @@ static void site_apply_hash(site_app_t *app, const char *raw_hash) {
     site_route_t route = SITE_ROUTE_HOME;
     int32_t doc_idx = iui_sig_get_i32(app->ctx, app->doc_idx_sig);
     if (doc_idx < 0 || (uint32_t)doc_idx >= SITE_DOC_COUNT) doc_idx = 0;
+    int32_t comp_idx = iui_sig_get_i32(app->ctx, app->comp_idx_sig);
+    if (comp_idx < 0 || (uint32_t)comp_idx >= SITE_COMP_COUNT) comp_idx = 0;
 
     if (strncmp(p, "manifesto", 9) == 0) {
         route = SITE_ROUTE_MANIFESTO;
+    } else if (strncmp(p, "components", 10) == 0) {
+        route = SITE_ROUTE_COMPONENTS;
+        const char *slug = p + 10;
+        while (*slug == '/') slug++;
+        if (*slug == '\0') {
+            comp_idx = 0;
+        } else {
+            comp_idx = 0;
+            for (uint32_t i = 0u; i < SITE_COMP_COUNT; i++) {
+                const site_comp_page_t *cp = site_get_comp_page(i);
+                if (cp && strcmp(cp->slug, slug) == 0) {
+                    comp_idx = (int32_t)i;
+                    break;
+                }
+            }
+        }
     } else if (strncmp(p, "benchmarks", 10) == 0) {
         route = SITE_ROUTE_BENCHMARKS;
     } else if (strncmp(p, "studio", 6) == 0) {
@@ -276,9 +457,10 @@ static void site_apply_hash(site_app_t *app, const char *raw_hash) {
 
     IUI_BATCH(app->ctx) {
         iui_sig_set_i32(app->ctx, app->doc_idx_sig, doc_idx);
+        iui_sig_set_i32(app->ctx, app->comp_idx_sig, comp_idx);
         iui_sig_set_i32(app->ctx, app->route_sig, (int32_t)route);
     }
-    site_sync_browser_route(app, route, (uint32_t)doc_idx, false);
+    site_sync_browser_route(app, route, (uint32_t)doc_idx, (uint32_t)comp_idx, false);
 }
 
 /* ==================== Shared Flagship UI Primitives ==================== */

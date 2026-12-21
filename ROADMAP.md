@@ -43,9 +43,11 @@
    - Implemented **scope-owned event listeners** (`scopes.first_listener[]` auto-cancelled before `on_cleanup` in `iui_scope_dispose()`), structurally eliminating the live Studio route-switch `SIGSEGV` across all widgets.
    - Unified exact-weight text measurement (`measure_text_w(..., weight)`) and word-wrap parity across Vulkan, Wayland, and WASM.
    - *Verified:* **576/576 PASS** across all 4 apps & all 13 flagship routes (`468/468` site + `36/36` M3 + `36/36` Hello + `36/36` M2), `145/145` M1, `80/80` M2, `12,087/12,087` M3 (`gcc`/`clang`/`musl-gcc -static`/`ASan+UBSan+LSan` `0` leaks/UAF), `66/66` M4, `0` lint findings, Chromium WASM `0` errors.
-8. **M7 — Dedicated Component Wiki & Crystal-Clear Agent-Native Manifesto *(Active)*:**
-   - Dedicated top-level **Component Wiki** (`#/components` + per-family interactive playgrounds, copyable pure-C11 snippets, props tables, keyboard/WCAG contracts) and deeply refined **Manifesto & Landing Pitch** centering Agent-Native tooling, AI safety by default, deterministic guardrails, and live in-app WCAG/overflow self-auditing.
-9. **M8 — "Would I Choose This?" Flagship Polish & Full-Stack Verification *(Upcoming)*:**
+8. **M7 — Dedicated Component Wiki & Crystal-Clear Agent-Native Manifesto *(Done — Independently Verified)*:**
+   - Dedicated top-level **Component Wiki** (`#/components` + 8 interactive pages covering all **35** retained components across 8 categories including Overlays & Universal Nav), live search filtering, interactive playgrounds, copyable syntax-highlighted pure-C11 snippets, structured API options tables, WCAG/keyboard contracts, `Ctrl+K` Command Palette indexing, and bidirectional URL hash routing.
+   - Refined **Agent-Native & AI-Safety-by-Default Manifesto** (`#/manifesto`) & Home pitch centering pure `.c` zero-DSL guardrails, generational handles + scope-owned safety, OLED 4-phase typography, and a live interactive **`iui_audit_window()` Self-Auditor** running natively and in browser WASM.
+   - *Verified:* **756/756** ruthless overflow + sibling-overlap + text-overflow + WCAG matrix PASS across all 21 flagship routes × 6 viewports × 3 fonts × Dark/Light, `90/90` M4/M7 journeys, `0` lint findings, `0` Chromium WASM console errors (`409 KB` freestanding `site/ignite_site.wasm`).
+9. **M8 — "Would I Choose This?" Flagship Polish & Full-Stack Verification *(Active)*:**
    - Brutal principal-engineer dogfooding polish pass across native Wayland+Vulkan and Chromium WASM until every screen, animation, interaction, and doc page is genuinely flagship.
 
 ---

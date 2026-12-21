@@ -11,7 +11,7 @@ static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
         .slug         = "quick-start",
         .section      = "Getting Started",
         .title        = "Quick Start & First Reactive App",
-        .subtitle     = "Mount once in pure ISO C11. Ship native Wayland+Vulkan and 61 KB freestanding WASM from one source file.",
+        .subtitle     = "Mount once in pure ISO C11. Ship native Wayland+Vulkan and 64 KB freestanding WASM from one source file.",
         .badge        = "5 min guide",
         .lead         = "Ignite UI v1.0 flips traditional C UI development on its head: you write a mount-once setup function using restrained ISO C11 macros and designated initializers, bind typed reactive signals directly to retained scene nodes, and let the GPU render everything at 144Hz with zero runtime VM.",
         .body_a       = "Every Ignite UI application compiles cleanly with gcc, clang, static musl-gcc, and freestanding clang --target=wasm32 -nostdlib. There is no custom templating syntax, no external DSL preprocessor, and no hidden garbage collector.",
