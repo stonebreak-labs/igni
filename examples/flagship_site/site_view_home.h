@@ -1383,7 +1383,7 @@ static void home_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                             iui_a11y_set_role(ctx, h2, IUI_A11Y_ROLE_HEADING);
                             iui_a11y_set_heading_level(ctx, h2, 2u);
                             IUI_TEXT(
-                                "One tiny compiled C11 binary replaces your bundler, Storybook, linter, Playwright, and axe-core — zero Python, zero Node, and a 278 KB static musl build for CI.",
+                                "Compiles itself from scratch in under a second into a completely static, zero-dependency 278 KB single binary \xE2\x80\x94 replacing your bundler, Storybook, linter, Playwright, and axe-core with zero Python and zero Node.",
                                 &(iui_text_t){ .role = IUI_TYPE_BODY, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true });
                         }
 
@@ -1413,14 +1413,15 @@ static void home_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                                         IUI_TEXT("igni", &(iui_text_t){
                                             .role = IUI_TYPE_H3, .fg_tok = IUI_TOK_FG_PRIMARY, .monospace = true,
                                         });
-                                        IUI_TEXT("10 subcommands in one pure-C11 executable", &(iui_text_t){
+                                        IUI_TEXT("10 subcommands in one static, zero-dependency C11 binary", &(iui_text_t){
                                             .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true,
                                         });
                                     }
                                 }
                                 IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.40f), .wrap = true, .align_y = IUI_CENTER }) {
-                                    IUI_BADGE(&(iui_badge_t){ .text = "278 KB musl", .tone = IUI_TONE_ACCENT });
-                                    IUI_BADGE(&(iui_badge_t){ .text = "JSON-out", .tone = IUI_TONE_SUCCESS });
+                                    IUI_BADGE(&(iui_badge_t){ .text = "278 KB static", .tone = IUI_TONE_ACCENT });
+                                    IUI_BADGE(&(iui_badge_t){ .text = "0 deps", .tone = IUI_TONE_SUCCESS });
+                                    IUI_BADGE(&(iui_badge_t){ .text = "< 1s build", .tone = IUI_TONE_WARNING });
                                 }
                             }
 
