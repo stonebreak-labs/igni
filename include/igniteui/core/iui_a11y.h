@@ -113,7 +113,12 @@ typedef enum {
     IUI_AUDIT_CHILD_OVERFLOW_X,
     IUI_AUDIT_CHILD_OVERFLOW_Y,
     IUI_AUDIT_TEXT_OVERFLOW,
-    IUI_AUDIT_SIBLING_OVERLAP
+    IUI_AUDIT_SIBLING_OVERLAP,
+    IUI_AUDIT_NON_TEXT_CONTRAST,
+    IUI_AUDIT_FOCUS_RING_CONTRAST,
+    IUI_AUDIT_FOCUS_OBSCURED,
+    IUI_AUDIT_HEADING_ORDER,
+    IUI_AUDIT_DUPLICATE_LABEL
 } iui_audit_code_t;
 
 typedef struct {
@@ -135,6 +140,8 @@ typedef struct {
 void iui_audit_report_init(iui_audit_report_t *rep, iui_alloc_t alloc);
 void iui_audit_report_free(iui_audit_report_t *rep);
 bool iui_audit_window(const iui_ctx_t *ctx, iui_win_t win, iui_audit_report_t *rep);
+bool iui_a11y_check_focus_obscured(const iui_ctx_t *ctx, iui_win_t win,
+                                   iui_node_t node, iui_node_t *out_obscuring_node);
 const char *iui_audit_code_name(iui_audit_code_t code);
 
 /* Pure-C11 JSON serializers (--audit-json, --dump-tree, locators & scroll-info) */

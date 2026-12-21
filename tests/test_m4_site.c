@@ -374,8 +374,8 @@ static void test_schema_catalog(void) {
               strstr(sr.out, "IUI_PRESET_WARM_PAPER") != NULL,
               "schema exposes all 4 curated theme presets");
 
-        /* Verify all 10 runtime audit rules */
-        CHECK(strstr(sr.out, "\"audit_rule_count\": 10") != NULL &&
+        /* Verify all 15 runtime WCAG 2.2 AA & geometric audit rules */
+        CHECK(strstr(sr.out, "\"audit_rule_count\": 15") != NULL &&
               strstr(sr.out, "\"OVERFLOW_X\"") != NULL &&
               strstr(sr.out, "\"CHILD_OVERFLOW_X\"") != NULL &&
               strstr(sr.out, "\"CHILD_OVERFLOW_Y\"") != NULL &&
@@ -385,8 +385,13 @@ static void test_schema_catalog(void) {
               strstr(sr.out, "\"HIT_TARGET_SMALL\"") != NULL &&
               strstr(sr.out, "\"A11Y_LABEL_EMPTY\"") != NULL &&
               strstr(sr.out, "\"ARTWORK_DIMMED\"") != NULL &&
-              strstr(sr.out, "\"FOCUS_OUT_OF_VIEW\"") != NULL,
-              "schema exposes all 10 runtime WCAG + geometric overflow audit rules");
+              strstr(sr.out, "\"FOCUS_OUT_OF_VIEW\"") != NULL &&
+              strstr(sr.out, "\"NON_TEXT_CONTRAST\"") != NULL &&
+              strstr(sr.out, "\"FOCUS_RING_CONTRAST\"") != NULL &&
+              strstr(sr.out, "\"FOCUS_OBSCURED\"") != NULL &&
+              strstr(sr.out, "\"HEADING_ORDER\"") != NULL &&
+              strstr(sr.out, "\"DUPLICATE_LABEL\"") != NULL,
+              "schema exposes all 15 runtime WCAG 2.2 AA + geometric overflow audit rules");
     }
     proc_res_free(&sr);
 }

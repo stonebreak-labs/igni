@@ -1767,7 +1767,7 @@ iui_node_t iui_build_textfield(iui_ctx_t *ctx, const iui_textfield_t *spec) {
         },
         .style = {
             .bg_tok = IUI_TOK_SURFACE_ELEVATED,
-            .border_tok = IUI_TOK_BORDER_SUBTLE,
+            .border_tok = IUI_TOK_BORDER_STRONG,
             .border_w = 1.0f,
             .radius_rem = 0.5f,
             .opacity = (spec && spec->disabled) ? 0.55f : 1.0f,
@@ -2415,7 +2415,7 @@ iui_node_t iui_build_code_editor(iui_ctx_t *ctx, const iui_editor_t *spec) {
         },
         .style = {
             .bg_tok     = IUI_TOK_SURFACE_CARD,
-            .border_tok = IUI_TOK_BORDER_SUBTLE,
+            .border_tok = IUI_TOK_BORDER_STRONG,
             .border_w   = 1.0f,
             .radius_rem = 0.55f,
         },

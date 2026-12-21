@@ -1501,6 +1501,10 @@ bool iui_scroll_tick_all(iui_ctx_t *ctx, float dt_sec) {
         if (!ctx->nodes.alive[i]) continue;
         iui_layout_out_t *lo = &ctx->nodes.layout_out[i];
         if (!lo->scroll_anim_active) continue;
+        if (ctx->calm_motion) {
+            (void)iui_scroll_apply_offset(ctx, i, lo->scroll_target_x, lo->scroll_target_y, true);
+            continue;
+        }
         float rem_x = lo->scroll_target_x - lo->scroll_x;
         float rem_y = lo->scroll_target_y - lo->scroll_y;
         if (fabsf(rem_x) <= 0.35f && fabsf(rem_y) <= 0.35f) {

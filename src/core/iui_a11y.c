@@ -253,6 +253,174 @@ static bool iui_role_is_interactive(iui_a11y_role_t role) {
     }
 }
 
+static bool iui_role_is_form_control(iui_a11y_role_t role) {
+    switch (role) {
+        case IUI_A11Y_ROLE_TEXTBOX:
+        case IUI_A11Y_ROLE_COMBOBOX:
+        case IUI_A11Y_ROLE_SLIDER:
+        case IUI_A11Y_ROLE_CHECKBOX:
+        case IUI_A11Y_ROLE_SWITCH:
+        case IUI_A11Y_ROLE_RADIO:
+            return true;
+        default:
+            return false;
+    }
+}
+
+static bool iui_str_has_non_ws(const char *s) {
+    if (!s) return false;
+    for (const unsigned char *p = (const unsigned char *)s; *p; p++) {
+        if (*p != ' ' && *p != '\t' && *p != '\n' && *p != '\r') return true;
+    }
+    return false;
+}
+
+static bool iui_tok_is_neutral_surface(uint8_t bg_tok) {
+    switch ((iui_color_tok_t)bg_tok) {
+        case IUI_TOK_SURFACE_BASE:
+        case IUI_TOK_SURFACE_CARD:
+        case IUI_TOK_SURFACE_ELEVATED:
+        case IUI_TOK_SURFACE_POPOVER:
+        case IUI_TOK_SURFACE_HOVER:
+        case IUI_TOK_SURFACE_TINTED:
+        case IUI_TOK_SURFACE_SCRIM:
+            return true;
+        default:
+            return false;
+    }
+}
+
+static iui_rgba_t iui_audit_resolve_node_bg(const iui_ctx_t *ctx, uint32_t idx, iui_rgba_t eff_bg) {
+    const iui_style_hot_t *st = &ctx->nodes.style_hot[idx];
+    const iui_style_ext_t *sx = iui_node_style_ext_ro(ctx, idx);
+    iui_rgba_t cur_bg = eff_bg;
+    if (st->bg_kind == (uint8_t)IUI_BG_SOLID) {
+        iui_rgba_t fill = (st->bg_tok != (uint8_t)IUI_TOK_NONE)
+                        ? iui_tok_color(&ctx->tokens, (iui_color_tok_t)st->bg_tok) : st->bg_color;
+        fill.a *= st->opacity;
+        if (fill.a > 0.01f) cur_bg = iui_rgba_over(fill, eff_bg);
+    } else if ((st->bg_kind == (uint8_t)IUI_BG_LINEAR_GRAD || st->bg_kind == (uint8_t)IUI_BG_RADIAL_GRAD) &&
+               sx && sx->grad_stop_count >= 2u) {
+        uint8_t last = sx->grad_stop_count > 4u ? 3u : (uint8_t)(sx->grad_stop_count - 1u);
+        iui_rgba_t fill = iui_rgba_mix(sx->grad_stops[0].color, sx->grad_stops[last].color, 0.5f);
+        fill.a *= st->opacity;
+        if (fill.a > 0.01f) cur_bg = iui_rgba_over(fill, eff_bg);
+    }
+    return cur_bg;
+}
+
+static float iui_audit_node_border_contrast(const iui_ctx_t *ctx, uint32_t idx, iui_rgba_t against_bg) {
+    const iui_style_hot_t *st = &ctx->nodes.style_hot[idx];
+    if (st->border_w < 0.5f) return 0.0f;
+    iui_rgba_t bd = (st->border_tok != (uint8_t)IUI_TOK_NONE)
+                  ? iui_tok_color(&ctx->tokens, (iui_color_tok_t)st->border_tok)
+                  : iui_node_border_color_raw(ctx, idx);
+    bd.a *= st->opacity;
+    if (bd.a <= 0.01f) return 0.0f;
+    return iui_wcag_contrast(iui_rgba_over(bd, against_bg), against_bg);
+}
+
+static float iui_audit_subtree_max_ui_contrast(const iui_ctx_t *ctx, uint32_t idx, iui_rgba_t eff_bg) {
+    const iui_nodes_soa_t *n = &ctx->nodes;
+    if (!n->alive[idx] || n->layout_hot[idx].display == (uint8_t)IUI_DISPLAY_NONE) return 0.0f;
+    if (iui_node_a11y_states(ctx, idx) & IUI_A11Y_STATE_HIDDEN) return 0.0f;
+    const iui_style_hot_t *st = &n->style_hot[idx];
+    if (st->opacity <= 0.01f) return 0.0f;
+
+    iui_rgba_t cur_bg = iui_audit_resolve_node_bg(ctx, idx, eff_bg);
+    float best = 0.0f;
+
+    if (st->bg_kind == (uint8_t)IUI_BG_SOLID) {
+        iui_rgba_t fill = (st->bg_tok != (uint8_t)IUI_TOK_NONE)
+                        ? iui_tok_color(&ctx->tokens, (iui_color_tok_t)st->bg_tok) : st->bg_color;
+        fill.a *= st->opacity;
+        if (fill.a > 0.01f) {
+            float cr = iui_wcag_contrast(iui_rgba_over(fill, eff_bg), eff_bg);
+            if (cr > best) best = cr;
+        }
+    }
+    float bcr = iui_audit_node_border_contrast(ctx, idx, eff_bg);
+    if (bcr > best) best = bcr;
+
+    const iui_node_content_t *cn = iui_node_content_ro(ctx, idx);
+    if (cn && n->kind[idx] == IUI_NODE_ICON && cn->icon != IUI_ICON_NONE) {
+        iui_rgba_t fg = (cn->fg_tok != IUI_TOK_NONE)
+                      ? iui_tok_color(&ctx->tokens, cn->fg_tok) : cn->fg_color;
+        fg.a *= st->opacity;
+        if (fg.a > 0.01f) {
+            float cr = iui_wcag_contrast(iui_rgba_over(fg, cur_bg), cur_bg);
+            if (cr > best) best = cr;
+        }
+    }
+    if (cn && n->kind[idx] == IUI_NODE_VECTOR && cn->path_count > 0u) {
+        if (cn->vec_fill.a > 0.01f) {
+            iui_rgba_t vf = cn->vec_fill; vf.a *= st->opacity;
+            float cr = iui_wcag_contrast(iui_rgba_over(vf, cur_bg), cur_bg);
+            if (cr > best) best = cr;
+        }
+        if (cn->vec_stroke.a > 0.01f && cn->vec_stroke_w > 0.0f) {
+            iui_rgba_t vs = cn->vec_stroke; vs.a *= st->opacity;
+            float cr = iui_wcag_contrast(iui_rgba_over(vs, cur_bg), cur_bg);
+            if (cr > best) best = cr;
+        }
+    }
+
+    for (uint32_t c = n->first_child[idx]; c != IUI_INVALID_IDX; c = n->next_sib[c]) {
+        if (n->kind[c] == IUI_NODE_TEXT) continue;
+        float ccr = iui_audit_subtree_max_ui_contrast(ctx, c, cur_bg);
+        if (ccr > best) best = ccr;
+    }
+    return best;
+}
+
+static bool iui_a11y_is_ancestor_or_eq(const iui_ctx_t *ctx, iui_node_t anc, iui_node_t desc) {
+    iui_node_t cur = desc;
+    while (!iui_node_is_null(cur)) {
+        if (iui_node_eq(cur, anc)) return true;
+        cur = iui_node_parent(ctx, cur);
+    }
+    return false;
+}
+
+bool iui_a11y_check_focus_obscured(const iui_ctx_t *ctx, iui_win_t win,
+                                   iui_node_t node, iui_node_t *out_obscuring_node) {
+    if (out_obscuring_node) *out_obscuring_node = IUI_NODE_NULL;
+    uint32_t widx = 0u, nidx = 0u;
+    if (!iui_win_resolve(ctx, win, &widx) || !iui_node_resolve(ctx, node, &nidx)) return false;
+    if (ctx->nodes.layout_hot[nidx].display == (uint8_t)IUI_DISPLAY_NONE) return false;
+    if (iui_node_a11y_states(ctx, nidx) & IUI_A11Y_STATE_HIDDEN) return false;
+    if (ctx->nodes.style_hot[nidx].opacity <= 0.01f) return false;
+
+    const iui_layout_out_t *lo = &ctx->nodes.layout_out[nidx];
+    iui_rect_t vp = { 0.0f, 0.0f, ctx->wins.w[widx], ctx->wins.h[widx] };
+    iui_rect_t vis = iui_rect_intersect(iui_rect_intersect(lo->rect, lo->clip_rect), vp);
+    if (vis.w <= 0.5f || vis.h <= 0.5f) return false;
+
+    float ix = fminf(4.0f, vis.w * 0.2f);
+    float iy = fminf(4.0f, vis.h * 0.2f);
+    float pts[5][2] = {
+        { vis.x + vis.w * 0.5f, vis.y + vis.h * 0.5f },
+        { vis.x + ix,           vis.y + iy           },
+        { vis.x + vis.w - ix,   vis.y + iy           },
+        { vis.x + ix,           vis.y + vis.h - iy   },
+        { vis.x + vis.w - ix,   vis.y + vis.h - iy   }
+    };
+
+    iui_node_t obs = IUI_NODE_NULL;
+    for (int i = 0; i < 5; i++) {
+        iui_node_t hit = iui_hit_test(ctx, win, pts[i][0], pts[i][1], NULL);
+        if (iui_node_is_null(hit)) return false;
+        if (iui_node_eq(hit, node) ||
+            iui_a11y_is_ancestor_or_eq(ctx, node, hit) ||
+            iui_a11y_is_ancestor_or_eq(ctx, hit, node)) {
+            return false;
+        }
+        if (iui_node_is_null(obs)) obs = hit;
+    }
+    if (out_obscuring_node) *out_obscuring_node = obs;
+    return true;
+}
+
 static bool iui_subtree_has_text(const iui_ctx_t *ctx, uint32_t idx) {
     const iui_node_content_t *c = iui_node_content_ro(ctx, idx);
     if (c && c->text && c->text_len > 0u) return true;
@@ -292,7 +460,8 @@ static bool iui_audit_node_flow_visible(const iui_ctx_t *ctx, uint32_t idx) {
 static void iui_audit_walk(const iui_ctx_t *ctx, uint32_t idx, uint32_t pidx,
                            float win_w, float clip_r_x, iui_rgba_t eff_bg,
                            bool inside_scroll_x, bool can_scroll_x, bool inside_scroll_y,
-                           bool inside_transform, iui_audit_report_t *rep) {
+                           bool inside_transform, bool inside_disabled,
+                           uint8_t *prev_heading_level, iui_audit_report_t *rep) {
     const iui_nodes_soa_t *n = &ctx->nodes;
     if (!n->alive[idx] || n->layout_hot[idx].display == (uint8_t)IUI_DISPLAY_NONE) return;
     uint32_t a11y_st = iui_node_a11y_states(ctx, idx);
@@ -308,22 +477,11 @@ static void iui_audit_walk(const iui_ctx_t *ctx, uint32_t idx, uint32_t pidx,
     const iui_node_a11y_t    *ay = iui_node_a11y_ro(ctx, idx);
     iui_a11y_role_t a11y_role = iui_node_a11y_role(ctx, idx);
     bool has_xf = inside_transform || (sx && sx->has_transform);
+    bool is_disabled = inside_disabled || ((a11y_st & IUI_A11Y_STATE_DISABLED) != 0u);
     bool visible_box = (st->opacity > 0.01f && lo->rect.w > 0.5f && lo->rect.h > 0.5f);
 
     /* Composite effective opaque background for WCAG contrast checking */
-    iui_rgba_t cur_bg = eff_bg;
-    if (st->bg_kind == (uint8_t)IUI_BG_SOLID) {
-        iui_rgba_t fill = (st->bg_tok != (uint8_t)IUI_TOK_NONE)
-                        ? iui_tok_color(&ctx->tokens, (iui_color_tok_t)st->bg_tok) : st->bg_color;
-        fill.a *= st->opacity;
-        if (fill.a > 0.01f) cur_bg = iui_rgba_over(fill, eff_bg);
-    } else if ((st->bg_kind == (uint8_t)IUI_BG_LINEAR_GRAD || st->bg_kind == (uint8_t)IUI_BG_RADIAL_GRAD) &&
-               sx && sx->grad_stop_count >= 2u) {
-        uint8_t last = sx->grad_stop_count > 4u ? 3u : (uint8_t)(sx->grad_stop_count - 1u);
-        iui_rgba_t fill = iui_rgba_mix(sx->grad_stops[0].color, sx->grad_stops[last].color, 0.5f);
-        fill.a *= st->opacity;
-        if (fill.a > 0.01f) cur_bg = iui_rgba_over(fill, eff_bg);
-    }
+    iui_rgba_t cur_bg = iui_audit_resolve_node_bg(ctx, idx, eff_bg);
 
     /* 1. Horizontal viewport overflow outside horizontal scroll containers */
     if (!inside_scroll_x && lo->rect.w > 0.0f && (lo->rect.x + lo->rect.w) > win_w + 1.0f) {
@@ -363,18 +521,20 @@ static void iui_audit_walk(const iui_ctx_t *ctx, uint32_t idx, uint32_t pidx,
         }
     }
 
-    /* 3. Text WCAG 2.2 AA contrast & text box overflow checks */
+    /* 3. Text WCAG 2.2 AA contrast (exempting inactive/disabled controls per WCAG 1.4.3) & text box overflow checks */
     if (n->kind[idx] == IUI_NODE_TEXT && cn && cn->text_len > 0u) {
-        iui_rgba_t fg = (cn->fg_tok != IUI_TOK_NONE)
-                      ? iui_tok_color(&ctx->tokens, cn->fg_tok) : cn->fg_color;
-        fg.a *= st->opacity;
-        iui_rgba_t eff_fg = iui_rgba_over(fg, cur_bg);
-        float fpx = iui_tok_font_px(&ctx->tokens, cn->type_role);
-        float req = (fpx >= 24.0f) ? 3.0f : 4.5f;
-        float cr  = iui_wcag_contrast(eff_fg, cur_bg);
-        if (cr + 0.02f < req) {
-            iui_audit_push(rep, IUI_AUDIT_CONTRAST_LOW, h, cr, req,
-                           "Text contrast below WCAG 2.2 AA threshold");
+        if (!is_disabled) {
+            iui_rgba_t fg = (cn->fg_tok != IUI_TOK_NONE)
+                          ? iui_tok_color(&ctx->tokens, cn->fg_tok) : cn->fg_color;
+            fg.a *= st->opacity;
+            iui_rgba_t eff_fg = iui_rgba_over(fg, cur_bg);
+            float fpx = iui_tok_font_px(&ctx->tokens, cn->type_role);
+            float req = (fpx >= 24.0f) ? 3.0f : 4.5f;
+            float cr  = iui_wcag_contrast(eff_fg, cur_bg);
+            if (cr + 0.02f < req) {
+                iui_audit_push(rep, IUI_AUDIT_CONTRAST_LOW, h, cr, req,
+                               "Text contrast below WCAG 2.2 AA threshold");
+            }
         }
 
         if (visible_box && !has_xf) {
@@ -440,19 +600,128 @@ static void iui_audit_walk(const iui_ctx_t *ctx, uint32_t idx, uint32_t pidx,
         }
     }
 
-    /* 4. Interactive hit target size >= 24x24 px (WCAG 2.5.8) & non-empty accessible label */
+    /* 3b. Heading hierarchy & non-empty heading check (WCAG 1.3.1 / 2.4.6) */
+    if (visible_box && !is_disabled) {
+        uint8_t hlevel = 0u;
+        if (a11y_role == IUI_A11Y_ROLE_HEADING) {
+            bool has_htxt = (ay && iui_str_has_non_ws(ay->label)) || iui_subtree_has_text(ctx, idx);
+            if (!has_htxt) {
+                iui_audit_push(rep, IUI_AUDIT_HEADING_ORDER, h, 0.0f, 1.0f,
+                               "Heading node has empty text/label (WCAG 1.3.1 / 2.4.6)");
+            }
+            if (ay && ay->heading_level > 6u) {
+                char msg[128];
+                snprintf(msg, sizeof(msg), "Heading level H%u exceeds valid range 1..6 (WCAG 1.3.1)",
+                         (unsigned)ay->heading_level);
+                iui_audit_push(rep, IUI_AUDIT_HEADING_ORDER, h, (float)ay->heading_level, 6.0f, msg);
+            } else {
+                hlevel = (ay && ay->heading_level > 0u) ? ay->heading_level : 2u;
+            }
+        } else if (n->kind[idx] == IUI_NODE_TEXT && cn && cn->text_len > 0u) {
+            if (cn->type_role == IUI_TYPE_DISPLAY || cn->type_role == IUI_TYPE_H1) hlevel = 1u;
+            else if (cn->type_role == IUI_TYPE_H2) hlevel = 2u;
+            else if (cn->type_role == IUI_TYPE_H3) hlevel = 3u;
+        }
+        if (hlevel >= 1u && hlevel <= 6u) {
+            if (*prev_heading_level > 0u && hlevel > (uint8_t)(*prev_heading_level + 2u)) {
+                char msg[128];
+                snprintf(msg, sizeof(msg), "Heading H%u skips multiple levels after H%u (WCAG 1.3.1)",
+                         (unsigned)hlevel, (unsigned)*prev_heading_level);
+                iui_audit_push(rep, IUI_AUDIT_HEADING_ORDER, h, (float)hlevel,
+                               (float)(*prev_heading_level + 2u), msg);
+            }
+            *prev_heading_level = hlevel;
+        }
+    }
+
+    /* 3c. Graphical icon non-text contrast >= 3.0:1 (WCAG 1.4.11) */
+    if (n->kind[idx] == IUI_NODE_ICON && cn && cn->icon != IUI_ICON_NONE && visible_box && !is_disabled) {
+        iui_rgba_t ifg = (cn->fg_tok != IUI_TOK_NONE)
+                       ? iui_tok_color(&ctx->tokens, cn->fg_tok) : cn->fg_color;
+        ifg.a *= st->opacity;
+        if (ifg.a > 0.01f) {
+            float icr = iui_wcag_contrast(iui_rgba_over(ifg, cur_bg), cur_bg);
+            if (icr + 0.02f < 3.0f) {
+                char tag[32], msg[128];
+                iui_audit_node_tag(ctx, idx, tag, sizeof(tag));
+                snprintf(msg, sizeof(msg), "Icon '%s' contrast %.2f:1 < 3.0:1 (WCAG 1.4.11)", tag, (double)icr);
+                iui_audit_push(rep, IUI_AUDIT_NON_TEXT_CONTRAST, h, icr, 3.0f, msg);
+            }
+        }
+    }
+
+    /* 4. Interactive hit target size >= 24x24 px (WCAG 2.5.8), accessible label, non-text & focus-ring contrast */
     bool interactive = iui_role_is_interactive(a11y_role) ||
                        ((a11y_st & IUI_A11Y_STATE_FOCUSABLE) != 0u);
-    if (interactive && !(a11y_st & IUI_A11Y_STATE_DISABLED)) {
+    if (interactive && !is_disabled) {
         float min_dim = lo->rect.w < lo->rect.h ? lo->rect.w : lo->rect.h;
         if (min_dim < 24.0f - 0.1f) {
             iui_audit_push(rep, IUI_AUDIT_HIT_TARGET_SMALL, h, min_dim, 24.0f,
                            "Interactive target smaller than 24x24 px (WCAG 2.5.8)");
         }
-        bool has_label = (ay && ay->label && ay->label[0] != '\0') || iui_subtree_has_text(ctx, idx);
+        bool is_form = iui_role_is_form_control(a11y_role);
+        bool has_prog_label = (ay && iui_str_has_non_ws(ay->label));
+        bool has_label = is_form ? has_prog_label : (has_prog_label || iui_subtree_has_text(ctx, idx));
         if (!has_label) {
             iui_audit_push(rep, IUI_AUDIT_A11Y_LABEL_EMPTY, h, 0.0f, 1.0f,
-                           "Interactive control missing accessible label");
+                           is_form ? "Form control missing programmatic a11y_label (WCAG 3.3.2 / 4.1.2)"
+                                   : "Interactive control missing accessible label");
+        }
+        if (visible_box) {
+            /* Focus-ring contrast >= 3.0:1 against resolved background (WCAG 2.4.13) */
+            if ((a11y_st & IUI_A11Y_STATE_FOCUSABLE) && (st->flags & IUI_SH_FOCUS_RING)) {
+                iui_rgba_t rf = ctx->tokens.focus_ring;
+                float rcr = iui_wcag_contrast(iui_rgba_over(rf, eff_bg), eff_bg);
+                if (rcr + 0.02f < 3.0f) {
+                    char tag[32], msg[128];
+                    iui_audit_node_tag(ctx, idx, tag, sizeof(tag));
+                    snprintf(msg, sizeof(msg), "Focus ring on '%s' contrast %.2f:1 < 3.0:1 (WCAG 2.4.13)",
+                             tag, (double)rcr);
+                    iui_audit_push(rep, IUI_AUDIT_FOCUS_RING_CONTRAST, h, rcr, 3.0f, msg);
+                }
+            }
+            /* Non-text contrast >= 3.0:1 for form controls & explicit bordered/filled controls (WCAG 1.4.11) */
+            if (is_form) {
+                float uicr = iui_audit_subtree_max_ui_contrast(ctx, idx, eff_bg);
+                if (uicr + 0.02f < 3.0f) {
+                    char tag[32], msg[128];
+                    iui_audit_node_tag(ctx, idx, tag, sizeof(tag));
+                    snprintf(msg, sizeof(msg), "Form control '%s' non-text contrast %.2f:1 < 3.0:1 (WCAG 1.4.11)",
+                             tag, (double)uicr);
+                    iui_audit_push(rep, IUI_AUDIT_NON_TEXT_CONTRAST, h, uicr, 3.0f, msg);
+                }
+            } else if (a11y_role == IUI_A11Y_ROLE_BUTTON || a11y_role == IUI_A11Y_ROLE_TAB ||
+                       a11y_role == IUI_A11Y_ROLE_MENUITEM || a11y_role == IUI_A11Y_ROLE_LINK) {
+                iui_rgba_t fl = (st->bg_tok != (uint8_t)IUI_TOK_NONE)
+                              ? iui_tok_color(&ctx->tokens, (iui_color_tok_t)st->bg_tok)
+                              : st->bg_color;
+                fl.a *= st->opacity;
+                bool explicit_fill = (st->bg_kind == (uint8_t)IUI_BG_SOLID) &&
+                                     !iui_tok_is_neutral_surface(st->bg_tok) &&
+                                     fl.a >= 0.40f;
+                bool explicit_bd   = (st->border_w >= 0.5f) &&
+                                     (st->border_tok != (uint8_t)IUI_TOK_BORDER_SUBTLE) &&
+                                     (st->border_tok != (uint8_t)IUI_TOK_NONE ||
+                                      (st->flags & IUI_SH_BORDER_COLOR) != 0u);
+                if (explicit_fill || explicit_bd) {
+                    float best_cr = 0.0f;
+                    if (explicit_fill) {
+                        float fcr = iui_wcag_contrast(iui_rgba_over(fl, eff_bg), eff_bg);
+                        if (fcr > best_cr) best_cr = fcr;
+                    }
+                    if (explicit_bd) {
+                        float bcr = iui_audit_node_border_contrast(ctx, idx, eff_bg);
+                        if (bcr > best_cr) best_cr = bcr;
+                    }
+                    if (best_cr > 0.0f && best_cr + 0.02f < 3.0f) {
+                        char tag[32], msg[128];
+                        iui_audit_node_tag(ctx, idx, tag, sizeof(tag));
+                        snprintf(msg, sizeof(msg), "Control '%s' fill/border contrast %.2f:1 < 3.0:1 (WCAG 1.4.11)",
+                                 tag, (double)best_cr);
+                        iui_audit_push(rep, IUI_AUDIT_NON_TEXT_CONTRAST, h, best_cr, 3.0f, msg);
+                    }
+                }
+            }
         }
     }
 
@@ -496,6 +765,40 @@ static void iui_audit_walk(const iui_ctx_t *ctx, uint32_t idx, uint32_t pidx,
         }
     }
 
+    /* 7b. Duplicate identical interactive sibling labels in same container (WCAG 2.4.6) */
+    if (visible_box && !is_disabled &&
+        a11y_role != IUI_A11Y_ROLE_TABLE && a11y_role != IUI_A11Y_ROLE_LIST &&
+        a11y_role != IUI_A11Y_ROLE_TREE  && a11y_role != IUI_A11Y_ROLE_ROW &&
+        a11y_role != IUI_A11Y_ROLE_TABLIST && a11y_role != IUI_A11Y_ROLE_MENU) {
+        for (uint32_t b = n->first_child[idx]; b != IUI_INVALID_IDX; b = n->next_sib[b]) {
+            if (!n->alive[b] || n->layout_hot[b].display == (uint8_t)IUI_DISPLAY_NONE) continue;
+            uint32_t bst = iui_node_a11y_states(ctx, b);
+            if (bst & (IUI_A11Y_STATE_HIDDEN | IUI_A11Y_STATE_DISABLED)) continue;
+            if (n->style_hot[b].opacity <= 0.01f) continue;
+            iui_a11y_role_t br = iui_node_a11y_role(ctx, b);
+            if (!iui_role_is_interactive(br) || br == IUI_A11Y_ROLE_TREEITEM ||
+                br == IUI_A11Y_ROLE_MENUITEM || br == IUI_A11Y_ROLE_TAB) continue;
+            const char *bl = iui_node_a11y_label_ro(ctx, b);
+            if (!iui_str_has_non_ws(bl)) continue;
+            for (uint32_t a = n->first_child[idx]; a != b && a != IUI_INVALID_IDX; a = n->next_sib[a]) {
+                if (!n->alive[a] || n->layout_hot[a].display == (uint8_t)IUI_DISPLAY_NONE) continue;
+                uint32_t ast = iui_node_a11y_states(ctx, a);
+                if (ast & (IUI_A11Y_STATE_HIDDEN | IUI_A11Y_STATE_DISABLED)) continue;
+                if (n->style_hot[a].opacity <= 0.01f) continue;
+                if (iui_node_a11y_role(ctx, a) != br) continue;
+                const char *al = iui_node_a11y_label_ro(ctx, a);
+                if (al && strcmp(al, bl) == 0) {
+                    char msg[128];
+                    snprintf(msg, sizeof(msg), "Duplicate sibling %s label '%.48s' in same container (WCAG 2.4.6)",
+                             iui_a11y_role_name(br), bl);
+                    iui_audit_push(rep, IUI_AUDIT_DUPLICATE_LABEL, iui_node_from_idx(ctx, b),
+                                   2.0f, 1.0f, msg);
+                    break;
+                }
+            }
+        }
+    }
+
     bool next_scroll_x = inside_scroll_x || ((li->flags & IUI_LH_SCROLL_X) != 0u);
     bool self_can_sx   = ((li->flags & IUI_LH_SCROLL_X) != 0u) && (lo->content_w > lo->rect.w + 1.0f);
     bool next_can_sx   = can_scroll_x || self_can_sx;
@@ -507,7 +810,8 @@ static void iui_audit_walk(const iui_ctx_t *ctx, uint32_t idx, uint32_t pidx,
     }
     for (uint32_t c = n->first_child[idx]; c != IUI_INVALID_IDX; c = n->next_sib[c]) {
         iui_audit_walk(ctx, c, idx, win_w, next_clip_r_x, cur_bg,
-                       next_scroll_x, next_can_sx, next_scroll_y, has_xf, rep);
+                       next_scroll_x, next_can_sx, next_scroll_y, has_xf,
+                       is_disabled, prev_heading_level, rep);
     }
 }
 
@@ -521,24 +825,49 @@ bool iui_audit_window(const iui_ctx_t *ctx, iui_win_t win, iui_audit_report_t *r
 
     iui_rgba_t base_bg = ctx->tokens.surface_base;
     base_bg.a = 1.0f;
+    uint8_t prev_heading = 0u;
     iui_audit_walk(ctx, ridx, IUI_INVALID_IDX, ctx->wins.w[widx], ctx->wins.w[widx],
-                   base_bg, false, false, false, false, rep);
+                   base_bg, false, false, false, false, false, &prev_heading, rep);
+
+    /* WCAG 2.4.11 Focus Not Obscured: check active live focus node against higher-z unrelated overlays */
+    if (iui_node_is_alive(ctx, ctx->focus_node)) {
+        uint32_t fidx = 0u;
+        if (iui_node_resolve(ctx, ctx->focus_node, &fidx) &&
+            ctx->nodes.window_idx[fidx] == (uint16_t)widx) {
+            iui_node_t obs = IUI_NODE_NULL;
+            if (iui_a11y_check_focus_obscured(ctx, win, ctx->focus_node, &obs)) {
+                uint32_t oidx = 0u;
+                char ftag[32], otag[32], msg[128];
+                iui_audit_node_tag(ctx, fidx, ftag, sizeof(ftag));
+                if (iui_node_resolve(ctx, obs, &oidx)) iui_audit_node_tag(ctx, oidx, otag, sizeof(otag));
+                else snprintf(otag, sizeof(otag), "overlay");
+                snprintf(msg, sizeof(msg), "Focused node '%s' completely obscured by '%s' (WCAG 2.4.11)",
+                         ftag, otag);
+                iui_audit_push(rep, IUI_AUDIT_FOCUS_OBSCURED, ctx->focus_node, 0.0f, 1.0f, msg);
+            }
+        }
+    }
     return rep->count == 0u;
 }
 
 const char *iui_audit_code_name(iui_audit_code_t code) {
     switch (code) {
-        case IUI_AUDIT_OVERFLOW_X:        return "OVERFLOW_X";
-        case IUI_AUDIT_CONTRAST_LOW:      return "CONTRAST_LOW";
-        case IUI_AUDIT_HIT_TARGET_SMALL:  return "HIT_TARGET_SMALL";
-        case IUI_AUDIT_A11Y_LABEL_EMPTY:  return "A11Y_LABEL_EMPTY";
-        case IUI_AUDIT_ARTWORK_DIMMED:    return "ARTWORK_DIMMED";
-        case IUI_AUDIT_FOCUS_OUT_OF_VIEW: return "FOCUS_OUT_OF_VIEW";
-        case IUI_AUDIT_CHILD_OVERFLOW_X:  return "CHILD_OVERFLOW_X";
-        case IUI_AUDIT_CHILD_OVERFLOW_Y:  return "CHILD_OVERFLOW_Y";
-        case IUI_AUDIT_TEXT_OVERFLOW:     return "TEXT_OVERFLOW";
-        case IUI_AUDIT_SIBLING_OVERLAP:   return "SIBLING_OVERLAP";
-        default:                          return "UNKNOWN";
+        case IUI_AUDIT_OVERFLOW_X:          return "OVERFLOW_X";
+        case IUI_AUDIT_CONTRAST_LOW:        return "CONTRAST_LOW";
+        case IUI_AUDIT_HIT_TARGET_SMALL:    return "HIT_TARGET_SMALL";
+        case IUI_AUDIT_A11Y_LABEL_EMPTY:    return "A11Y_LABEL_EMPTY";
+        case IUI_AUDIT_ARTWORK_DIMMED:      return "ARTWORK_DIMMED";
+        case IUI_AUDIT_FOCUS_OUT_OF_VIEW:   return "FOCUS_OUT_OF_VIEW";
+        case IUI_AUDIT_CHILD_OVERFLOW_X:    return "CHILD_OVERFLOW_X";
+        case IUI_AUDIT_CHILD_OVERFLOW_Y:    return "CHILD_OVERFLOW_Y";
+        case IUI_AUDIT_TEXT_OVERFLOW:       return "TEXT_OVERFLOW";
+        case IUI_AUDIT_SIBLING_OVERLAP:     return "SIBLING_OVERLAP";
+        case IUI_AUDIT_NON_TEXT_CONTRAST:   return "NON_TEXT_CONTRAST";
+        case IUI_AUDIT_FOCUS_RING_CONTRAST: return "FOCUS_RING_CONTRAST";
+        case IUI_AUDIT_FOCUS_OBSCURED:      return "FOCUS_OBSCURED";
+        case IUI_AUDIT_HEADING_ORDER:       return "HEADING_ORDER";
+        case IUI_AUDIT_DUPLICATE_LABEL:     return "DUPLICATE_LABEL";
+        default:                            return "UNKNOWN";
     }
 }
 

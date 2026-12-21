@@ -672,9 +672,14 @@ static void test_schema_cli(void) {
         char *av[] = { "./bin/ignite-ui-schema", "--audit-rules", NULL };
         proc_res_t r = run_exec(av);
         CHECK(r.rc == 0 && r.out && is_valid_json(r.out) &&
-              strstr(r.out, "\"audit_rule_count\": 10") != NULL &&
-              strstr(r.out, "SIBLING_OVERLAP") != NULL,
-              "ignite-ui-schema --audit-rules returns all 10 audit rules");
+              strstr(r.out, "\"audit_rule_count\": 15") != NULL &&
+              strstr(r.out, "SIBLING_OVERLAP") != NULL &&
+              strstr(r.out, "NON_TEXT_CONTRAST") != NULL &&
+              strstr(r.out, "FOCUS_RING_CONTRAST") != NULL &&
+              strstr(r.out, "FOCUS_OBSCURED") != NULL &&
+              strstr(r.out, "HEADING_ORDER") != NULL &&
+              strstr(r.out, "DUPLICATE_LABEL") != NULL,
+              "ignite-ui-schema --audit-rules returns all 15 WCAG 2.2 AA & layout audit rules");
         proc_free(&r);
     }
 }
@@ -1132,6 +1137,263 @@ static void test_m12_workbench_dir_watch_and_pinned_state(void) {
     rmdir(dir);
 }
 
+static bool report_has_code(const iui_audit_report_t *rep, iui_audit_code_t code) {
+    for (uint32_t i = 0u; i < rep->count; i++) {
+        if (rep->issues[i].code == code) return true;
+    }
+    return false;
+}
+
+static void test_wcag22_mechanical_and_explorer(void) {
+    /* 1. Core Mechanical WCAG 2.2 AA Auditor rules */
+    {
+        iui_ctx_t *ctx = iui_ctx_create();
+        iui_win_t  win = iui_win_create(ctx, "WCAGTest", 800.0f, 600.0f, 1.0f);
+        iui_node_t root = iui_win_root(ctx, win);
+
+        /* Reduced motion preference (WCAG 2.3.3) snaps smooth scroll immediately */
+        CHECK(!iui_theme_reduced_motion(ctx), "wcag22: reduced_motion defaults to false");
+        iui_theme_set_reduced_motion(ctx, true);
+        CHECK(iui_theme_reduced_motion(ctx), "wcag22: iui_theme_set_reduced_motion enables reduced motion");
+
+        iui_node_t sc = IUI_NODE_NULL;
+        iui_node_t btn_cov = IUI_NODE_NULL;
+        iui_node_t btn_ok  = IUI_NODE_NULL;
+        iui_node_t obs_bar = IUI_NODE_NULL;
+
+        IUI_MOUNT(ctx, root) {
+            sc = iui_build_scroll(ctx, &(iui_scroll_t){ .scroll_y = true, .fill = true, .pad = iui_pad_rem(1.0f) });
+            IUI_INTO(sc) {
+                IUI_COL(&(iui_col_t){ .gap = iui_rem(0.75f), .w = iui_pct(100.0f) }) {
+                    /* H1 followed by H4 (dramatic heading level skip -> HEADING_ORDER) */
+                    iui_node_t h1 = IUI_TEXT("Main Title", &(iui_text_t){ .role = IUI_TYPE_H1, .fg_tok = IUI_TOK_FG_PRIMARY });
+                    iui_a11y_set_role(ctx, h1, IUI_A11Y_ROLE_HEADING);
+                    iui_a11y_set_heading_level(ctx, h1, 1u);
+
+                    iui_node_t h4 = IUI_TEXT("Skipped Heading", &(iui_text_t){ .role = IUI_TYPE_H3, .fg_tok = IUI_TOK_FG_PRIMARY });
+                    iui_a11y_set_role(ctx, h4, IUI_A11Y_ROLE_HEADING);
+                    iui_a11y_set_heading_level(ctx, h4, 4u);
+
+                    /* Low-contrast icon (NON_TEXT_CONTRAST) */
+                    IUI_ICON(IUI_ICON_ZAP, &(iui_icon_spec_t){
+                        .size_rem = 1.2f, .fg_color = iui_rgba(0.08f, 0.09f, 0.12f, 1.0f)
+                    });
+
+                    /* Form control missing programmatic a11y_label (A11Y_LABEL_EMPTY) */
+                    iui_node_t bad_tb = iui_build_box(ctx, &(iui_box_t){
+                        .layout = { .w = iui_rem(14.0f), .h = iui_rem(2.4f) },
+                        .style  = { .bg_tok = IUI_TOK_SURFACE_ELEVATED, .border_tok = IUI_TOK_BORDER_STRONG, .border_w = 1.0f },
+                        .role   = IUI_A11Y_ROLE_TEXTBOX,
+                    });
+                    iui_a11y_set_states(ctx, bad_tb, IUI_A11Y_STATE_FOCUSABLE, true);
+
+                    /* Duplicate identical sibling button labels in same container (DUPLICATE_LABEL) */
+                    IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.5f) }) {
+                        btn_cov = IUI_BUTTON(&(iui_btn_t){ .label = "Action", .variant = IUI_BTN_SURFACE });
+                        btn_ok  = IUI_BUTTON(&(iui_btn_t){ .label = "Action", .variant = IUI_BTN_SURFACE });
+                    }
+
+                    /* Tall spacer to test reduced-motion smooth scroll snap */
+                    IUI_BOX(&(iui_box_t){ .layout = { .w = iui_pct(100.0f), .h = iui_rem(60.0f) } }) {}
+                }
+            }
+            /* High-z floating sticky bar overlapping the top 280px to obscure btn_cov */
+            obs_bar = iui_build_box(ctx, &(iui_box_t){
+                .style  = { .bg_tok = IUI_TOK_SURFACE_ELEVATED, .z_index = 400 },
+                .a11y_label = "Sticky Overlay",
+            });
+            {
+                iui_layout_in_t oli = iui_layout_in_default();
+                oli.pos     = IUI_POS_ABSOLUTE;
+                oli.inset_x = iui_px(0.0f);
+                oli.inset_y = iui_px(0.0f);
+                oli.width   = iui_pct(100.0f);
+                oli.height  = iui_rem(22.0f);
+                iui_node_set_layout(ctx, obs_bar, &oli);
+            }
+        }
+        iui_layout_solve(ctx, win);
+
+        /* Reduced-motion smooth scroll snaps immediately with scroll_anim_active == false */
+        CHECK(iui_scroll_by_smooth(ctx, sc, 0.0f, 120.0f), "wcag22: smooth scroll succeeds under reduced motion");
+        const iui_layout_out_t *slo = iui_node_get_rect_out(ctx, sc);
+        CHECK(slo && slo->scroll_y >= 119.0f && !slo->scroll_anim_active,
+              "wcag22: reduced motion snaps smooth scroll immediately without easing tail");
+        iui_node_set_scroll(ctx, sc, 0.0f, 0.0f);
+        iui_layout_solve(ctx, win);
+
+        /* Focus btn_cov which sits under obs_bar (z=400) */
+        iui_focus_set(ctx, btn_cov);
+        iui_node_t obs_hit = IUI_NODE_NULL;
+        CHECK(iui_a11y_check_focus_obscured(ctx, win, btn_cov, &obs_hit) &&
+              iui_node_eq(obs_hit, obs_bar),
+              "wcag22: iui_a11y_check_focus_obscured detects higher-z unrelated sticky bar covering focus");
+
+        iui_audit_report_t rep;
+        iui_audit_report_init(&rep, iui_alloc_default());
+        CHECK(!iui_audit_window(ctx, win, &rep), "wcag22: intentionally broken scene fails iui_audit_window");
+        CHECK(report_has_code(&rep, IUI_AUDIT_HEADING_ORDER),
+              "wcag22: catches dramatic heading skip H1->H4 (HEADING_ORDER)");
+        CHECK(report_has_code(&rep, IUI_AUDIT_NON_TEXT_CONTRAST),
+              "wcag22: catches low-contrast icon (NON_TEXT_CONTRAST)");
+        CHECK(report_has_code(&rep, IUI_AUDIT_A11Y_LABEL_EMPTY),
+              "wcag22: catches form control missing programmatic a11y_label (A11Y_LABEL_EMPTY)");
+        CHECK(report_has_code(&rep, IUI_AUDIT_DUPLICATE_LABEL),
+              "wcag22: catches duplicate sibling button label in same row (DUPLICATE_LABEL)");
+        CHECK(report_has_code(&rep, IUI_AUDIT_FOCUS_OBSCURED),
+              "wcag22: catches focused control covered by sticky bar (FOCUS_OBSCURED)");
+
+        /* Hide sticky bar -> focus is no longer obscured */
+        iui_node_set_display(ctx, obs_bar, IUI_DISPLAY_NONE);
+        iui_layout_solve(ctx, win);
+        CHECK(!iui_a11y_check_focus_obscured(ctx, win, btn_cov, &obs_hit),
+              "wcag22: unobstructed focused button returns false from iui_a11y_check_focus_obscured");
+        (void)btn_ok;
+
+        iui_audit_report_free(&rep);
+        iui_ctx_destroy(ctx);
+    }
+
+    /* 2. ignite-ui-verify --wcag-200 (WCAG 1.4.4 200% zoom / 28px) */
+    {
+        char *av[] = {
+            "./bin/ignite-ui-verify", "--json",
+            "--bin", "./bin/ignite-ui-hello",
+            "--view", "default:",
+            "--viewports", "1280x760",
+            "--fonts", "14",
+            "--themes", "dark,light",
+            "--wcag-200",
+            NULL
+        };
+        proc_res_t r = run_exec(av);
+        CHECK(r.rc == 0 && r.out && is_valid_json(r.out) &&
+              strstr(r.out, "\"ok\":true") != NULL &&
+              strstr(r.out, "\"passed\":4,\"total\":4,\"failed\":0") != NULL,
+              "wcag22: ignite-ui-verify --wcag-200 appends 28px (200% zoom) and passes 4/4 on ignite-ui-hello");
+        if (r.rc != 0 && r.out) fprintf(stderr, "verify --wcag-200 output:\n%s\n", r.out);
+        proc_free(&r);
+    }
+
+    /* 3. ignite-ui-audit --explore PASSES on clean ignite-ui-hello */
+    {
+        char *av[] = {
+            "./bin/ignite-ui-audit",
+            "--bin", "./bin/ignite-ui-hello",
+            "--explore", "--json", NULL
+        };
+        proc_res_t r = run_exec(av);
+        CHECK(r.rc == 0 && r.out && is_valid_json(r.out) &&
+              strstr(r.out, "\"ok\":true") != NULL &&
+              strstr(r.out, "\"explore\":true") != NULL &&
+              strstr(r.out, "\"defect_count\":0") != NULL,
+              "wcag22: ignite-ui-audit --explore PASS (0 defects) on clean ignite-ui-hello");
+        if (r.rc != 0 && r.out) fprintf(stderr, "explore hello output:\n%s\n", r.out);
+        proc_free(&r);
+    }
+
+    /* 4. ignite-ui-audit --explore CATCHES an intentionally broken trap + obscured focus app */
+    {
+        const char *dir  = "/tmp/iui_m10_broken_explore";
+        const char *pngs = "/tmp/iui_m10_broken_pngs";
+        char *rm_d[] = { "rm", "-rf", (char *)dir, (char *)pngs, NULL };
+        proc_res_t rm1 = run_exec(rm_d);
+        proc_free(&rm1);
+        (void)mkdir(dir, 0755);
+
+        char src[256], bin[256];
+        snprintf(src, sizeof(src), "%s/broken.c", dir);
+        snprintf(bin, sizeof(bin), "%s/broken_app", dir);
+
+        FILE *fp = fopen(src, "wb");
+        CHECK(fp != NULL, "wcag22: create intentionally broken trap+obscured test app source");
+        if (fp) {
+            fputs(
+                "#include <igniteui/igniteui.h>\n"
+                "typedef struct { iui_node_t trap_box; bool open; } st_t;\n"
+                "static void on_open(iui_ev_t *ev, void *ud) {\n"
+                "    st_t *s = (st_t *)ud;\n"
+                "    s->open = !s->open;\n"
+                "    iui_node_set_display(ev->ctx, s->trap_box, s->open ? IUI_DISPLAY_FLEX : IUI_DISPLAY_NONE);\n"
+                "    if (s->open) {\n"
+                "        iui_focus_trap_push(ev->ctx, s->trap_box, ev->current_target);\n"
+                "        (void)iui_focus_first_in(ev->ctx, s->trap_box);\n"
+                "    } else {\n"
+                "        iui_focus_trap_pop(ev->ctx);\n"
+                "    }\n"
+                "}\n"
+                "static void mount_broken(iui_ctx_t *ctx, iui_win_t win, void *ud) {\n"
+                "    (void)ud;\n"
+                "    st_t *s = (st_t *)iui_scope_calloc(ctx, 1u, sizeof(st_t));\n"
+                "    IUI_MOUNT(ctx, iui_win_root(ctx, win)) {\n"
+                "        IUI_BOX(&(iui_box_t){ .layout = { .fill = true, .dir = IUI_DIR_COL, .pad = iui_pad_rem(1.5f), .gap = iui_rem(1.0f) }, .style = { .bg_tok = IUI_TOK_SURFACE_BASE } }) {\n"
+                "            IUI_BUTTON(&(iui_btn_t){ .label = \"Covered Top Button\", .variant = IUI_BTN_SOLID });\n"
+                "            IUI_BUTTON(&(iui_btn_t){ .label = \"Open Popover\", .variant = IUI_BTN_SURFACE, .on_click = on_open, .ud = s });\n"
+                "            IUI_BUTTON(&(iui_btn_t){ .label = \"Bottom Button\", .variant = IUI_BTN_SURFACE });\n"
+                "        }\n"
+                "        iui_node_t obs = iui_build_box(ctx, &(iui_box_t){\n"
+                "            .style = { .bg_tok = IUI_TOK_SURFACE_CARD, .z_index = 400 },\n"
+                "            .a11y_label = \"Obscuring Sticky Header\",\n"
+                "        });\n"
+                "        { iui_layout_in_t li = iui_layout_in_default(); li.pos = IUI_POS_ABSOLUTE; li.inset_x = iui_px(0.0f); li.inset_y = iui_px(0.0f); li.width = iui_pct(100.0f); li.height = iui_rem(5.0f); iui_node_set_layout(ctx, obs, &li); }\n"
+                "        s->trap_box = iui_build_box(ctx, &(iui_box_t){\n"
+                "            .style = { .bg_tok = IUI_TOK_SURFACE_POPOVER, .border_tok = IUI_TOK_BORDER_STRONG, .border_w = 1.0f, .z_index = 500 },\n"
+                "            .role  = IUI_A11Y_ROLE_DIALOG, .a11y_label = \"Broken Non-Modal Trap\",\n"
+                "        });\n"
+                "        { iui_layout_in_t li = iui_layout_in_default(); li.display = IUI_DISPLAY_NONE; li.pos = IUI_POS_ABSOLUTE; li.inset_x = iui_rem(10.0f); li.inset_y = iui_rem(10.0f); li.dir = IUI_DIR_COL; li.pad = iui_pad_rem(0.75f); li.gap_y = iui_rem(0.5f); iui_node_set_layout(ctx, s->trap_box, &li); }\n"
+                "        IUI_INTO(s->trap_box) {\n"
+                "            IUI_BUTTON(&(iui_btn_t){ .label = \"Choice Alpha\", .variant = IUI_BTN_GHOST });\n"
+                "            IUI_BUTTON(&(iui_btn_t){ .label = \"Choice Beta\", .variant = IUI_BTN_GHOST });\n"
+                "        }\n"
+                "    }\n"
+                "}\n"
+                "int main(int argc, char **argv) {\n"
+                "    iui_app_desc_t d = { .title = \"Broken\", .app_id = \"broken\", .default_w = 800, .default_h = 600, .on_mount = mount_broken };\n"
+                "    return iui_app_run(&d, argc, argv);\n"
+                "}\n", fp);
+            fclose(fp);
+        }
+
+        /* Compile broken test app against built libigniteui.a */
+        char *cc_av[] = {
+            "gcc", "-std=c11", "-O1", "-Iinclude", "-Iinclude/igniteui/core",
+            src, "build/libigniteui.a", "-o", bin,
+            "-lwayland-client", "-lxkbcommon", "-lvulkan", "-lharfbuzz",
+            "-lfontconfig", "-lfreetype", "-lpng16", "-lm", NULL
+        };
+        proc_res_t cr = run_exec(cc_av);
+        CHECK(cr.rc == 0 && file_exists(bin), "wcag22: broken test app compiles cleanly");
+        if (cr.rc != 0 && cr.out) fprintf(stderr, "broken app cc failed:\n%s\n", cr.out);
+        proc_free(&cr);
+
+        if (file_exists(bin)) {
+            char *ex_av[] = {
+                "./bin/ignite-ui-audit",
+                "--bin", bin,
+                "--size", "800x600",
+                "--explore", "--json",
+                "--screenshots-dir", (char *)pngs,
+                NULL
+            };
+            proc_res_t er = run_exec(ex_av);
+            CHECK(er.rc == 1 && er.out && is_valid_json(er.out) &&
+                  strstr(er.out, "\"ok\":false") != NULL &&
+                  strstr(er.out, "\"FOCUS_OBSCURED\"") != NULL &&
+                  strstr(er.out, "\"OVERLAY_NONMODAL_TRAP\"") != NULL &&
+                  strstr(er.out, "\"repro_steps\":[") != NULL &&
+                  strstr(er.out, "\"screenshot\":\"/tmp/iui_m10_broken_pngs/") != NULL,
+                  "wcag22: --explore catches BOTH obscured focus (FOCUS_OBSCURED) and non-modal trap (OVERLAY_NONMODAL_TRAP) with JSON repro & PNG screenshot");
+            if (!er.out || !strstr(er.out, "FOCUS_OBSCURED") || !strstr(er.out, "OVERLAY_NONMODAL_TRAP")) {
+                fprintf(stderr, "broken explore output:\n%s\n", er.out ? er.out : "(null)");
+            }
+            proc_free(&er);
+        }
+
+        proc_res_t rm2 = run_exec(rm_d);
+        proc_free(&rm2);
+    }
+}
+
 int main(void) {
     printf("=== Ignite UI v0.1.0 M10 CLI Toolchain & SDK Packaging Suite ===\n");
     test_causal_trace();
@@ -1147,6 +1409,7 @@ int main(void) {
     test_sdk_install();
     test_m11c_playwright_ctl_and_live_workbench();
     test_m12_workbench_dir_watch_and_pinned_state();
+    test_wcag22_mechanical_and_explorer();
 
     printf("=== M10 Result: %d passed, %d failed ===\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;

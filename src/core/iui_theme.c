@@ -205,7 +205,19 @@ void iui_tokens_build(iui_tokens_t *tok, const iui_theme_t *th,
     tok->accent        = accent;
     tok->accent_fg     = iui_wcag_adapt_fg(accent, ref_bg, th, 5.0f);
     tok->accent_on     = iui_wcag_on_color(accent);
-    tok->border_strong = iui_rgba_a(tok->accent_fg, th->is_dark ? 0.42f : 0.38f);
+    {
+        /* Guarantee WCAG 1.4.11 (>= 3.0:1) non-text contrast for control borders on card & elevated surfaces */
+        iui_rgba_t bd_ref = th->is_dark ? tok->surface_elevated : tok->surface_card;
+        bd_ref.a = 1.0f;
+        float bd_a = th->is_dark ? 0.56f : 0.62f;
+        iui_rgba_t bd_s = iui_rgba_a(tok->accent_fg, bd_a);
+        while (bd_a < 0.99f && iui_wcag_contrast(iui_rgba_over(bd_s, bd_ref), bd_ref) < 3.15f) {
+            bd_a += 0.04f;
+            if (bd_a > 1.0f) bd_a = 1.0f;
+            bd_s = iui_rgba_a(tok->accent_fg, bd_a);
+        }
+        tok->border_strong = bd_s;
+    }
 
     tok->success_fg = iui_wcag_adapt_fg(th->green, ref_bg, th, 4.8f);
     tok->warning_fg = iui_wcag_adapt_fg(th->amber, ref_bg, th, 4.8f);
@@ -444,6 +456,15 @@ void iui_theme_set_corner_radius(iui_ctx_t *ctx, float radius_px) {
     float bf  = ctx->pending_theme_change ? ctx->pending_base_font : ctx->theme.base_font_px;
     float zm  = ctx->pending_theme_change ? ctx->pending_zoom : ctx->theme.zoom;
     iui_theme_schedule(ctx, pr, bf, zm, iui_clampf(radius_px, 2.0f, 16.0f), false);
+}
+
+void iui_theme_set_reduced_motion(iui_ctx_t *ctx, bool enabled) {
+    if (!ctx) return;
+    ctx->calm_motion = enabled;
+}
+
+bool iui_theme_reduced_motion(const iui_ctx_t *ctx) {
+    return ctx ? ctx->calm_motion : false;
 }
 
 void iui_theme_set_loader(iui_ctx_t *ctx, iui_theme_loader_fn loader, void *ud) {

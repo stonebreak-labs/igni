@@ -384,7 +384,9 @@ static void run_drift_checks(const char *root) {
         "iui_win_toasts", "iui_win_palette", "iui_win_inspector",
         "IUI_TEXT_ELLIPSIS", "auto_gutter", "iui_syntax_register_lang",
         "iui_trace_set_enabled", "iui_trace_write_json", "iui_backend_vtable_t",
-        "iui_render_plan_compile", "iui_audit_window"
+        "iui_render_plan_compile", "iui_audit_window",
+        "iui_a11y_check_focus_obscured", "iui_theme_set_reduced_motion",
+        "IUI_AUDIT_NON_TEXT_CONTRAST", "IUI_AUDIT_FOCUS_OBSCURED"
     };
     if (core_hdrs) {
         for (size_t i = 0u; i < sizeof(k_required_core_syms) / sizeof(k_required_core_syms[0]); i++) {
@@ -426,7 +428,8 @@ static void run_drift_checks(const char *root) {
             "IUI_CODE_BLOCK", "IUI_SPLIT_PANE", "IUI_VLIST",
             "IUI_TEXT_ELLIPSIS", "iui_syntax_register_lang",
             "ignite-ui-doc", "ignite-ui-doctor", "ignite-ui-init",
-            "ignite-ui-audit", "ignite-ui-learn", "--trace-json"
+            "ignite-ui-audit", "ignite-ui-learn", "--trace-json",
+            "NON_TEXT_CONTRAST", "FOCUS_OBSCURED", "--reduced-motion"
         };
         for (size_t i = 0u; i < sizeof(k_schema_must_have) / sizeof(k_schema_must_have[0]); i++) {
             if (strstr(schema_txt, k_schema_must_have[i]) == NULL) {

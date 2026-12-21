@@ -1235,7 +1235,7 @@ iui_node_t iui_build_select(iui_ctx_t *ctx, const iui_select_t *spec) {
         .layout = { .dir = IUI_DIR_ROW, .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER,
                     .gap = iui_rem(0.5f), .pad = iui_pad_xy_rem(0.75f, 0.4f),
                     .w = iui_pct(100.0f), .min_h = iui_rem(2.35f) },
-        .style  = { .bg_tok = IUI_TOK_SURFACE_ELEVATED, .border_tok = IUI_TOK_BORDER_SUBTLE,
+        .style  = { .bg_tok = IUI_TOK_SURFACE_ELEVATED, .border_tok = IUI_TOK_BORDER_STRONG,
                     .border_w = 1.0f, .radius_rem = 0.5f },
         .role   = IUI_A11Y_ROLE_COMBOBOX,
         .a11y_label = spec->label ? spec->label : "Select option",
