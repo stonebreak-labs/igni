@@ -2529,6 +2529,84 @@ static void test_systems_hardening_regressions(void) {
     }
 }
 
+static void test_round4_audit_blind_spots_and_font_ceiling(void) {
+    iui_ctx_t *ctx = iui_ctx_create();
+    iui_win_t  win = iui_win_create(ctx, "R4Audit", 640.0f, 480.0f, 1.0f);
+
+    /* 1. Base font size ceiling raised to 36px (supports true 200% WCAG zoom = 30px on 15px) */
+    iui_theme_set_base_font(ctx, 30.0f);
+    CHECK(fabsf(iui_ctx_tokens(ctx)->rem_px - 30.0f) < 0.01f,
+          "r4: base_font_px accepts 30px (200% WCAG zoom)");
+    iui_theme_set_base_font(ctx, 36.0f);
+    CHECK(fabsf(iui_ctx_tokens(ctx)->rem_px - 36.0f) < 0.01f,
+          "r4: base_font_px accepts up to 36px ceiling");
+    iui_theme_set_base_font(ctx, 15.0f);
+
+    /* 2. Blind spot #1: Non-scrim IUI_POS_ABSOLUTE sibling dock obscuring interactive control */
+    iui_node_t dock = IUI_NODE_NULL;
+    IUI_MOUNT(ctx, iui_win_root(ctx, win)) {
+        IUI_BOX(&(iui_box_t){ .layout = { .dir = IUI_DIR_COL, .fill = true, .pad = iui_pad_rem(1.0f) } }) {
+            iui_node_t btn = iui_build_box(ctx, &(iui_box_t){
+                .layout = { .w = iui_rem(8.0f), .h = iui_rem(2.5f) },
+                .style  = { .bg_tok = IUI_TOK_ACCENT },
+                .role   = IUI_A11Y_ROLE_BUTTON, .a11y_label = "Play",
+            });
+            iui_a11y_set_states(ctx, btn, IUI_A11Y_STATE_FOCUSABLE, true);
+
+            dock = iui_build_box(ctx, &(iui_box_t){
+                .layout = { .w = iui_rem(10.0f), .h = iui_rem(3.0f) },
+                .style  = { .bg_tok = IUI_TOK_SURFACE_CARD },
+                .role   = IUI_A11Y_ROLE_REGION, .a11y_label = "Bottom dock",
+            });
+            iui_layout_in_t dli = *iui_node_get_layout(ctx, dock);
+            dli.pos     = IUI_POS_ABSOLUTE;
+            dli.inset_x = iui_rem(1.0f);
+            dli.inset_y = iui_rem(1.0f);
+            iui_node_set_layout(ctx, dock, &dli);
+        }
+    }
+    iui_layout_solve(ctx, win);
+
+    iui_audit_report_t rep;
+    iui_audit_report_init(&rep, iui_alloc_default());
+    (void)iui_audit_window(ctx, win, &rep);
+    CHECK(audit_has_code(&rep, IUI_AUDIT_SIBLING_OVERLAP),
+          "r4: non-scrim IUI_POS_ABSOLUTE dock obscuring interactive button flags SIBLING_OVERLAP");
+
+    /* Intentional DIALOG overlay MUST NOT be false-flagged as accidental sibling overlap */
+    iui_a11y_set_role(ctx, dock, IUI_A11Y_ROLE_DIALOG);
+    (void)iui_audit_window(ctx, win, &rep);
+    CHECK(!audit_has_code(&rep, IUI_AUDIT_SIBLING_OVERLAP),
+          "r4: intentional DIALOG overlay is NOT false-flagged as SIBLING_OVERLAP");
+
+    /* 3. Blind spot #2: Crushed editable IUI_A11Y_ROLE_TEXTBOX (< 6rem wide) */
+    iui_win_t win2 = iui_win_create(ctx, "R4Textbox", 400.0f, 300.0f, 1.0f);
+    iui_node_t tb = IUI_NODE_NULL;
+    IUI_MOUNT(ctx, iui_win_root(ctx, win2)) {
+        tb = iui_build_box(ctx, &(iui_box_t){
+            .layout = { .w = iui_px(70.0f), .h = iui_rem(10.0f) },
+            .style  = { .bg_tok = IUI_TOK_SURFACE_BASE },
+            .role   = IUI_A11Y_ROLE_TEXTBOX, .a11y_label = "Note editor",
+        });
+        iui_a11y_set_states(ctx, tb, IUI_A11Y_STATE_FOCUSABLE, true);
+    }
+    iui_layout_solve(ctx, win2);
+    (void)iui_audit_window(ctx, win2, &rep);
+    CHECK(audit_has_code(&rep, IUI_AUDIT_HIT_TARGET_SMALL),
+          "r4: crushed editable TEXTBOX (70px < 6rem) flags HIT_TARGET_SMALL");
+
+    iui_layout_in_t tli = *iui_node_get_layout(ctx, tb);
+    tli.width = iui_px(260.0f);
+    iui_node_set_layout(ctx, tb, &tli);
+    iui_layout_solve(ctx, win2);
+    (void)iui_audit_window(ctx, win2, &rep);
+    CHECK(!audit_has_code(&rep, IUI_AUDIT_HIT_TARGET_SMALL),
+          "r4: healthy editable TEXTBOX (260px >= 6rem) passes cleanly");
+
+    iui_audit_report_free(&rep);
+    iui_ctx_destroy(ctx);
+}
+
 int main(void) {
     test_scene_generational_soa();
     test_signals_memos_scopes_context();
@@ -2549,6 +2627,7 @@ int main(void) {
     test_custom_shader_canvas_and_frame_pacing();
     test_declarative_breakpoints_and_scopes();
     test_systems_hardening_regressions();
+    test_round4_audit_blind_spots_and_font_ceiling();
 
     printf("test_m1_core: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;

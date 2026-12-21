@@ -2063,6 +2063,88 @@ static void test_tall_code_editor_and_vlist_first_layout(void) {
     iui_ctx_destroy(ctx);
 }
 
+static void test_round4_table_unit_sort_and_palette_ranking(void) {
+    iui_ctx_t *ctx = iui_ctx_create();
+    iui_win_t  win = iui_win_create(ctx, "R4TablePalette", 800.0f, 600.0f, 1.0f);
+
+    /* 1. Unit-aware numeric sorting (2.72 us < 0.42 ms < 1.10 s; 512 KiB < 1.2 MiB < 2.0 GiB) */
+    iui_sig_t sel  = iui_sig_i32(ctx, -1);
+    iui_sig_t scol = iui_sig_i32(ctx, 1); /* sort by Time column ascending */
+    iui_sig_t sasc = iui_sig_bool(ctx, true);
+
+    static const iui_table_col_t k_cols[3] = {
+        { "Benchmark", 2.0f, true  },
+        { "Time",      1.0f, true  },
+        { "Footprint", 1.0f, true  },
+    };
+    static const char *const k_cells[9] = {
+        "SlowBoot",  "1.10 s",   "2.0 GiB",
+        "MidSolve",  "0.42 ms",  "512 KiB",
+        "FastVList", "2.72 us",  "1.2 MiB",
+    };
+
+    iui_node_t tbl = IUI_NODE_NULL;
+    IUI_MOUNT(ctx, iui_win_root(ctx, win)) {
+        tbl = IUI_TABLE(&(iui_table_t){
+            .cols = k_cols, .col_count = 3u, .cells = k_cells, .row_count = 3u,
+            .selected_row = sel, .sort_col = scol, .sort_asc = sasc,
+        });
+    }
+    iui_layout_solve(ctx, win);
+
+    /* Hierarchy: tbl -> inner -> (hrow, hdiv, row0, rdiv, row1, rdiv, row2) */
+    iui_node_t inner = iui_node_first_child(ctx, tbl);
+    iui_node_t hdr   = iui_node_first_child(ctx, inner);
+    uint32_t visible_chevrons = 0u;
+    uint32_t active_chev_col = 99u;
+    uint32_t col_i = 0u;
+    for (iui_node_t hc = iui_node_first_child(ctx, hdr); !iui_node_is_null(hc);
+         hc = iui_node_next_sibling(ctx, hc), col_i++) {
+        iui_node_t chev = iui_node_last_child(ctx, hc);
+        const iui_layout_in_t *cli = iui_node_get_layout(ctx, chev);
+        if (cli && cli->display != IUI_DISPLAY_NONE) {
+            visible_chevrons++;
+            active_chev_col = col_i;
+        }
+    }
+    CHECK(visible_chevrons == 1u && active_chev_col == 1u,
+          "r4: table renders sort chevron ONLY on actively sorted column");
+
+    /* Data rows (skipping 1px hairline dividers) MUST be FastVList (2.72 us) -> MidSolve (0.42 ms) -> SlowBoot (1.10 s) */
+    iui_node_t r0 = iui_node_next_sibling(ctx, iui_node_next_sibling(ctx, hdr));
+    iui_node_t r1 = iui_node_next_sibling(ctx, iui_node_next_sibling(ctx, r0));
+    iui_node_t r2 = iui_node_next_sibling(ctx, iui_node_next_sibling(ctx, r1));
+    const char *n0 = iui_node_get_text(ctx, iui_node_first_child(ctx, iui_node_first_child(ctx, r0)));
+    const char *n1 = iui_node_get_text(ctx, iui_node_first_child(ctx, iui_node_first_child(ctx, r1)));
+    const char *n2 = iui_node_get_text(ctx, iui_node_first_child(ctx, iui_node_first_child(ctx, r2)));
+    CHECK(n0 && n1 && n2 && strcmp(n0, "FastVList") == 0 && strcmp(n1, "MidSolve") == 0 && strcmp(n2, "SlowBoot") == 0,
+          "r4: table sorts unit-aware durations accurately (2.72 us < 0.42 ms < 1.10 s)");
+
+    /* Switch sort to Footprint column (col 2 ascending): 512 KiB < 1.2 MiB < 2.0 GiB */
+    iui_sig_set_i32(ctx, scol, 2);
+    iui_layout_solve(ctx, win);
+    n0 = iui_node_get_text(ctx, iui_node_first_child(ctx, iui_node_first_child(ctx, r0)));
+    n1 = iui_node_get_text(ctx, iui_node_first_child(ctx, iui_node_first_child(ctx, r1)));
+    n2 = iui_node_get_text(ctx, iui_node_first_child(ctx, iui_node_first_child(ctx, r2)));
+    CHECK(n0 && n1 && n2 && strcmp(n0, "MidSolve") == 0 && strcmp(n1, "FastVList") == 0 && strcmp(n2, "SlowBoot") == 0,
+          "r4: table sorts binary byte units accurately (512 KiB < 1.2 MiB < 2.0 GiB)");
+
+    /* 2. Command Palette fuzzy ranking: "music" ranks Music Player #1 and excludes scattered noise */
+    g_pal_fired = 0;
+    iui_palette_t *pal = iui_palette_create(ctx, win);
+    iui_palette_add_cmd(pal, 10u, "Components", "Buttons, Icon Buttons & Badges", "", cb_pal_exec, NULL);
+    iui_palette_add_cmd(pal, 20u, "Examples",   "Music Player",                   "", cb_pal_exec, NULL);
+    iui_palette_add_cmd(pal, 30u, "Examples",   "Hardware Topology",              "", cb_pal_exec, NULL);
+    iui_palette_open(pal);
+    iui_palette_set_query(pal, "music");
+    CHECK(iui_palette_match_count(pal) == 1u,
+          "r4: palette query 'music' matches Music Player and rejects scattered 'Buttons, Icon Buttons & Badges'");
+    iui_input_key(ctx, win, IUI_KEY_ENTER, 0u, true, 100u);
+    CHECK(g_pal_fired == 20, "r4: palette query 'music' executes Music Player (#1)");
+
+    iui_ctx_destroy(ctx);
+}
+
 int main(void) {
     test_doc_megabyte_and_lines();
     test_doc_editing_ime_clipboard_undo();
@@ -2078,6 +2160,7 @@ int main(void) {
     test_wcag_explore_fixes();
     test_responsive_nav_menu();
     test_tall_code_editor_and_vlist_first_layout();
+    test_round4_table_unit_sort_and_palette_ranking();
 
     printf("test_m3_components: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;

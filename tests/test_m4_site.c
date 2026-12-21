@@ -1412,8 +1412,10 @@ static void test_examples_showcase_journeys(void) {
         "assert-visible \"3-Band Parametric EQ\"; "
         "click-label \"Set EQ preset Warm\"; "
         "assert-audit; "
+        "key Escape; "
         "click-label \"Toggle Play Queue drawer\"; "
         "assert-visible \"Play Queue\"; "
+        "key Escape; "
         "click-label \"Toggle Synced Lyrics drawer\"; "
         "assert-visible \"Synced Lyrics\"; "
         "click-label \"Seek to lyric line 4\"; "
@@ -1434,8 +1436,8 @@ static void test_examples_showcase_journeys(void) {
 
 /* ==================== 7b. Responsive Single-Row Topbar, Hamburger Nav & Workbench Breakpoint Scope ==================== */
 
-static bool extract_rect_h_for_label(const char *tree_json, const char *label, float *out_h) {
-    if (!tree_json || !label || !out_h) return false;
+static bool extract_rect_wh_for_label(const char *tree_json, const char *label, float *out_w, float *out_h) {
+    if (!tree_json || !label) return false;
     char needle[128];
     snprintf(needle, sizeof(needle), "\"label\":\"%s\"", label);
     const char *p = strstr(tree_json, needle);
@@ -1445,7 +1447,8 @@ static bool extract_rect_h_for_label(const char *tree_json, const char *label, f
         if (strncmp(r, "\"rect\":[", 8) == 0) {
             float x = 0.0f, y = 0.0f, w = 0.0f, h = 0.0f;
             if (sscanf(r + 8, "%f,%f,%f,%f", &x, &y, &w, &h) == 4) {
-                *out_h = h;
+                if (out_w) *out_w = w;
+                if (out_h) *out_h = h;
                 return true;
             }
             break;
@@ -1453,6 +1456,10 @@ static bool extract_rect_h_for_label(const char *tree_json, const char *label, f
         r--;
     }
     return false;
+}
+
+static bool extract_rect_h_for_label(const char *tree_json, const char *label, float *out_h) {
+    return extract_rect_wh_for_label(tree_json, label, NULL, out_h);
 }
 
 static void test_responsive_topbar_and_hamburger_nav(void) {
@@ -1474,12 +1481,30 @@ static void test_responsive_topbar_and_hamburger_nav(void) {
         proc_res_free(&r);
     }
 
-    /* 2. Half-screen tiled (999x1077): single-row topbar < 68px, Hamburger opens, keyboard navigates to Examples, closes & returns focus */
+    /* 2a. Half-screen tiled (999x1077 = 66.6rem >= 62rem): single-row topbar < 68px with ALL 7 inline tabs visible! */
     {
         char *argv[] = {
             "./bin/ignite-ui-ctl", "run",
             "--bin", "./bin/ignite-ui-site",
             "--size", "999x1077",
+            "--cmd", "tree; assert-visible \"Home\"; assert-visible \"Examples\"; assert-visible \"Studio\"; assert-audit",
+            NULL
+        };
+        proc_res_t r = run_exec_capture(argv);
+        float nav_h = 999.0f;
+        bool got_h = r.out && extract_rect_h_for_label(r.out, "Primary Navigation", &nav_h);
+        CHECK(r.rc == 0 && r.out && strstr(r.out, "\"failures\":0") && got_h && nav_h > 30.0f && nav_h < 68.0f,
+              "responsive_nav(999x1077): single-row topbar (<68px) with all 7 inline tabs (>= 62rem) & 0 audit issues");
+        if (!got_h || nav_h >= 68.0f || r.rc != 0) fprintf(stderr, "999 nav_h=%.1f out=%s\n", (double)nav_h, r.out ? r.out : "");
+        proc_res_free(&r);
+    }
+
+    /* 2b. Tablet (< 62rem, 820x900): single-row topbar < 68px, Hamburger opens, keyboard navigates to Examples, closes & returns focus */
+    {
+        char *argv[] = {
+            "./bin/ignite-ui-ctl", "run",
+            "--bin", "./bin/ignite-ui-site",
+            "--size", "820x900",
             "--cmd",
             "tree; "
             "click-label \"Navigation menu\"; "
@@ -1494,8 +1519,8 @@ static void test_responsive_topbar_and_hamburger_nav(void) {
         CHECK(r.rc == 0 && r.out && strstr(r.out, "\"failures\":0") && got_h && nav_h > 30.0f && nav_h < 68.0f &&
               strstr(r.out, "#/examples") != NULL &&
               strstr(r.out, "\"label\":\"Navigation menu\"") != NULL,
-              "responsive_nav(999x1077): single-row topbar (<68px), Hamburger KB nav switches to #/examples & returns focus");
-        if (!got_h || nav_h >= 68.0f || r.rc != 0) fprintf(stderr, "999 nav_h=%.1f out=%s\n", (double)nav_h, r.out ? r.out : "");
+              "responsive_nav(820x900): single-row topbar (<68px), Hamburger KB nav switches to #/examples & returns focus");
+        if (!got_h || nav_h >= 68.0f || r.rc != 0) fprintf(stderr, "820 nav_h=%.1f out=%s\n", (double)nav_h, r.out ? r.out : "");
         proc_res_free(&r);
     }
 
@@ -1567,7 +1592,7 @@ static void test_studio_tall_unclicked_and_topology_responsive(void) {
         proc_res_free(&r);
     }
 
-    /* 2. #/examples/topology at 999x900 (Medium half-screen tiled): keeps 4-col connected graph + Inspector drawer! */
+    /* 2. #/examples/topology at 999x900 (Medium half-screen tiled): keeps 4-col connected graph + Inspector drawer + click-to-inspect! */
     {
         char *argv[] = {
             "./bin/ignite-ui-ctl", "run",
@@ -1578,11 +1603,13 @@ static void test_studio_tall_unclicked_and_topology_responsive(void) {
             "assert-visible \"HARDWARE TOPOLOGY\"; "
             "assert-visible \"Game / Direct Bypass\"; "
             "assert-visible \"Toggle Hardware Inspector drawer\"; "
-            "assert-visible \"Edit Routing\"; "
             "assert-audit; "
             "click-label \"Toggle Hardware Inspector drawer\"; "
             "assert-visible \"Hardware Inspector\"; "
-            "assert-visible \"APP ROUTING\"; "
+            "assert-audit; "
+            "key Escape; "
+            "click-label \"RTX 5060\"; "
+            "assert-visible \"Hardware Inspector\"; "
             "assert-audit; "
             "key Escape; "
             "assert-audit",
@@ -1590,25 +1617,27 @@ static void test_studio_tall_unclicked_and_topology_responsive(void) {
         };
         proc_res_t r = run_exec_capture(argv);
         CHECK(r.rc == 0 && r.out && strstr(r.out, "\"failures\":0"),
-              "topology(999x900 medium): keeps full-width 4-col graph + toggleable Hardware Inspector drawer with 0 audit issues");
+              "topology(999x900 medium): 4-col graph + toggleable & click-to-inspect Hardware Inspector drawer with 0 audit issues");
         if (r.rc != 0 && r.out) fprintf(stderr, "topo 999 out=%s\n", r.out);
         proc_res_free(&r);
     }
 
-    /* 3. #/examples/topology at 640x820 (Tablet) & 360x720 (Mobile): inline App Routing, NO stray Bezier legend! */
+    /* 3. #/examples/topology at 640x820 (Tablet), 360x720 (Mobile), and 1280x420 (Short height threshold): NO stray Bezier legend + click-to-inspect! */
     {
         char *argv[] = {
             "./bin/ignite-ui-ctl", "run",
             "--bin", "./bin/ignite-ui-site",
             "--size", "640x820",
             "--route", "#/examples/topology",
-            "--cmd", "tree; scroll-to-label \"APP ROUTING\"; assert-visible \"APP ROUTING\"; assert-audit",
+            "--cmd",
+            "tree; assert-visible \"Core Group 1\"; assert-visible \"RTX 5060\"; assert-audit; "
+            "click-label \"Core Group 1\"; assert-visible \"Hardware Inspector\"; assert-audit; key Escape; assert-audit",
             NULL
         };
         proc_res_t r = run_exec_capture(argv);
         CHECK(r.rc == 0 && r.out && strstr(r.out, "\"failures\":0") &&
               strstr(r.out, "Cross-GPU Offload") == NULL,
-              "topology(640x820 tablet): inline App Routing, zero stray Bezier ribbon legend & 0 audit issues");
+              "topology(640x820 tablet): side-by-side cards, zero stray Bezier ribbon legend, click-to-inspect drawer & 0 audit issues");
         if (r.rc != 0 && r.out) fprintf(stderr, "topo 640 out=%s\n", r.out);
         proc_res_free(&r);
     }
@@ -1618,14 +1647,119 @@ static void test_studio_tall_unclicked_and_topology_responsive(void) {
             "--bin", "./bin/ignite-ui-site",
             "--size", "360x720",
             "--route", "#/examples/topology",
-            "--cmd", "tree; scroll-to-label \"APP ROUTING\"; assert-visible \"APP ROUTING\"; assert-audit",
+            "--cmd",
+            "tree; assert-visible \"Core Group 1\"; assert-audit; "
+            "click-label \"Toggle Hardware Inspector drawer\"; assert-visible \"Hardware Inspector\"; assert-audit; key Escape",
             NULL
         };
         proc_res_t r = run_exec_capture(argv);
         CHECK(r.rc == 0 && r.out && strstr(r.out, "\"failures\":0") &&
               strstr(r.out, "Cross-GPU Offload") == NULL,
-              "topology(360x720 mobile): clean 1-col stack, zero stray Bezier ribbon legend & 0 audit issues");
+              "topology(360x720 mobile): clean 1-col stack, zero stray Bezier ribbon legend, floating Inspector drawer & 0 audit issues");
         if (r.rc != 0 && r.out) fprintf(stderr, "topo 360 out=%s\n", r.out);
+        proc_res_free(&r);
+    }
+    {
+        char *argv[] = {
+            "./bin/ignite-ui-ctl", "run",
+            "--bin", "./bin/ignite-ui-site",
+            "--size", "1280x420",
+            "--route", "#/examples/topology",
+            "--cmd", "tree; assert-visible \"Core Group 1\"; assert-audit",
+            NULL
+        };
+        proc_res_t r = run_exec_capture(argv);
+        CHECK(r.rc == 0 && r.out && strstr(r.out, "\"failures\":0") &&
+              strstr(r.out, "Cross-GPU Offload") == NULL,
+              "topology(1280x420 short height): flips cleanly to vertical scroll (< 29rem height threshold) with 0 audit issues");
+        if (r.rc != 0 && r.out) fprintf(stderr, "topo 1280x420 out=%s\n", r.out);
+        proc_res_free(&r);
+    }
+}
+
+static void test_round4_ux_regressions(void) {
+    /* 1. Narrow-to-wide (360x720 -> 1280x820) live resize recovery on Components, Docs, Studio, Topology */
+    {
+        char *argv[] = {
+            "./bin/ignite-ui-ctl", "run",
+            "--bin", "./bin/ignite-ui-site",
+            "--size", "360x720",
+            "--route", "#/components",
+            "--cmd",
+            "assert-audit; "
+            "resize 1280 820; "
+            "assert-visible \"Filter component sidebar\"; "
+            "assert-audit; "
+            "route #/docs; "
+            "resize 360 720; assert-audit; "
+            "resize 1280 820; assert-visible \"Topics\"; assert-audit; "
+            "route #/studio; "
+            "resize 360 720; assert-audit; "
+            "resize 1280 820; assert-visible \"studio.c (ISO C11)\"; assert-visible \"Live Preview\"; assert-audit; "
+            "route #/examples/topology; "
+            "resize 360 720; assert-audit; "
+            "resize 1280 820; assert-visible \"Game / Direct Bypass\"; assert-visible \"INSPECTOR\"; assert-audit",
+            NULL
+        };
+        proc_res_t r = run_exec_capture(argv);
+        CHECK(r.rc == 0 && r.out && strstr(r.out, "\"failures\":0"),
+              "r4: narrow-to-wide (360x720 -> 1280x820) restores desktop sidebars, Split Pane & 4-col Topology with 0 audit issues");
+        if (r.rc != 0 && r.out) fprintf(stderr, "r4 narrow-to-wide out=%s\n", r.out);
+        proc_res_free(&r);
+    }
+
+    /* 2. ignite-ui-notes at 360x720: full usable editor width (>= 240px) + collapsible Notes drawer */
+    {
+        char *argv[] = {
+            "./bin/ignite-ui-ctl", "run",
+            "--bin", "./bin/ignite-ui-notes",
+            "--size", "360x720",
+            "--cmd",
+            "tree; assert-audit; "
+            "click-label \"Notes\"; assert-audit; "
+            "key Escape; assert-audit",
+            NULL
+        };
+        proc_res_t r = run_exec_capture(argv);
+        float ed_w = 0.0f;
+        if (r.out) (void)extract_rect_wh_for_label(r.out, "Note body editor", &ed_w, NULL);
+        CHECK(r.rc == 0 && r.out && strstr(r.out, "\"failures\":0") && ed_w >= 240.0f,
+              "r4: ignite-ui-notes(360x720) passes audit with usable editor width >= 240px and working Notes drawer");
+        if (r.rc != 0 || ed_w < 240.0f) fprintf(stderr, "r4 notes 360 failed: rc=%d ed_w=%.1f\n", r.rc, ed_w);
+        proc_res_free(&r);
+    }
+
+    /* 3. Music Player at 310x620 AND 1280x820 @ 30px (200% WCAG zoom): zero dock/transport overlap + EQ drawer */
+    {
+        char *argv[] = {
+            "./bin/ignite-ui-ctl", "run",
+            "--bin", "./bin/ignite-ui-site",
+            "--size", "310x620",
+            "--route", "#/examples/music-player",
+            "--cmd", "scroll-to-label \"Play or pause music playback\"; assert-visible \"Play or pause music playback\"; assert-audit",
+            NULL
+        };
+        proc_res_t r = run_exec_capture(argv);
+        CHECK(r.rc == 0 && r.out && strstr(r.out, "\"failures\":0"),
+              "r4: music-player(310x620) passes audit with zero dock/transport overlap");
+        if (r.rc != 0 && r.out) fprintf(stderr, "r4 music 310 out=%s\n", r.out);
+        proc_res_free(&r);
+    }
+    {
+        char *argv[] = {
+            "./bin/ignite-ui-ctl", "run",
+            "--bin", "./bin/ignite-ui-site",
+            "--size", "1280x820",
+            "--route", "#/examples/music-player",
+            "--cmd",
+            "font 30; assert-audit; "
+            "font 15; click-label \"Toggle EQ equalizer drawer\"; assert-visible \"3-Band Parametric EQ\"; assert-audit; key Escape; assert-audit",
+            NULL
+        };
+        proc_res_t r = run_exec_capture(argv);
+        CHECK(r.rc == 0 && r.out && strstr(r.out, "\"failures\":0"),
+              "r4: music-player(1280x820 @ 30px 200% zoom + EQ drawer) passes audit with zero overlap");
+        if (r.rc != 0 && r.out) fprintf(stderr, "r4 music zoom/eq out=%s\n", r.out);
         proc_res_free(&r);
     }
 }
@@ -1643,6 +1777,7 @@ int main(void) {
     test_examples_showcase_journeys();
     test_responsive_topbar_and_hamburger_nav();
     test_studio_tall_unclicked_and_topology_responsive();
+    test_round4_ux_regressions();
     printf("test_m4_site: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;
 }

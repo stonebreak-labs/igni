@@ -11,10 +11,9 @@
     html, body { width: 100%; height: 100%; overflow: hidden; background: #09090b; }
     #ignite-main { position: relative; width: 100%; height: 100%; }
     #ignite-canvas { display: block; width: 100vw; height: 100vh; outline: none; }
-    .iui-sr-only {
-      position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
-      overflow: hidden; clip: rect(0, 0, 0, 0); clip-path: inset(50%);
-      white-space: nowrap; border: 0;
+    .iui-a11y-overlay {
+      position: fixed; left: 0; top: 0; width: 100vw; height: 100vh;
+      pointer-events: none; overflow: hidden; margin: 0; padding: 0; border: 0;
     }
     #ignite-status {
       position: fixed; right: 12px; bottom: 10px;
@@ -29,7 +28,7 @@
 <body>
   <main id="ignite-main" aria-label="Ignite UI Application">
     <canvas id="ignite-canvas" tabindex="0" role="application" aria-label="Ignite UI interactive canvas" aria-owns="iui-a11y-root"></canvas>
-    <div id="iui-a11y-root" class="iui-sr-only"></div>
+    <div id="iui-a11y-root" class="iui-a11y-overlay"></div>
     <div id="ignite-status" role="status" aria-live="polite">Loading Ignite UI v0.1.0 (Freestanding WebAssembly)…</div>
   </main>
   <script type="module">

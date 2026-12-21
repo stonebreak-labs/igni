@@ -85,7 +85,7 @@ class AriaBridge {
     this.synthSeq = 1;
   }
 
-  pushNode(nodeRaw, parentRaw, roleIdx, states, headingLevel, valNow, valMin, valMax, label, valStr) {
+  pushNode(nodeRaw, parentRaw, roleIdx, states, headingLevel, valNow, valMin, valMax, label, valStr, x, y, w, h) {
     const id = nodeRaw >>> 0;
     const parentId = parentRaw >>> 0;
     const role = A11Y_ROLES[roleIdx] || "";
@@ -101,6 +101,10 @@ class AriaBridge {
       valMax,
       label: (label || "").trim(),
       valStr: (valStr || "").trim(),
+      x: Number.isFinite(x) ? x : 0,
+      y: Number.isFinite(y) ? y : 0,
+      w: Number.isFinite(w) ? w : 0,
+      h: Number.isFinite(h) ? h : 0,
       children: [],
     };
     this.staged.push(n);
@@ -108,6 +112,17 @@ class AriaBridge {
   }
 
   _makeSynth(role, label, children) {
+    const kids = children || [];
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const c of kids) {
+      if (c && c.w > 0 && c.h > 0) {
+        if (c.x < x0) x0 = c.x;
+        if (c.y < y0) y0 = c.y;
+        if (c.x + c.w > x1) x1 = c.x + c.w;
+        if (c.y + c.h > y1) y1 = c.y + c.h;
+      }
+    }
+    const valid = Number.isFinite(x0) && Number.isFinite(x1) && x1 > x0 && y1 > y0;
     return {
       id: 0,
       synthId: this.synthSeq++,
@@ -121,8 +136,30 @@ class AriaBridge {
       valMax: 0,
       label: label || "",
       valStr: "",
-      children: children || [],
+      x: valid ? x0 : 0,
+      y: valid ? y0 : 0,
+      w: valid ? (x1 - x0) : 1,
+      h: valid ? (y1 - y0) : 1,
+      children: kids,
     };
+  }
+
+  _applyRect(el, node, ctx) {
+    const ox = ctx.canvasLeft || 0;
+    const oy = ctx.canvasTop || 0;
+    const cw = ctx.canvasWidth || window.innerWidth || 1280;
+    const ch = ctx.canvasHeight || window.innerHeight || 800;
+    const rawX = Number.isFinite(node.x) ? node.x : 0;
+    const rawY = Number.isFinite(node.y) ? node.y : 0;
+    const rawW = Number.isFinite(node.w) && node.w > 0 ? node.w : 1;
+    const rawH = Number.isFinite(node.h) && node.h > 0 ? node.h : 1;
+    const left = Math.max(0, Math.min(cw - 1, Math.round(ox + rawX)));
+    const top  = Math.max(0, Math.min(ch - 1, Math.round(oy + rawY)));
+    const width  = Math.max(1, Math.min(cw - left, Math.round(rawW)));
+    const height = Math.max(1, Math.min(ch - top,  Math.round(rawH)));
+    el.style.cssText =
+      `position:fixed;left:${left}px;top:${top}px;width:${width}px;height:${height}px;` +
+      `opacity:0;pointer-events:none;overflow:hidden;margin:0;padding:0;border:0;font-size:1px;line-height:1;`;
   }
 
   _normalizeChildren(list, parentRole, inInteractive) {
@@ -297,6 +334,7 @@ class AriaBridge {
         span.id = `iui-node-${node.id}`;
         this.liveIds.add(node.id);
       }
+      this._applyRect(span, node, ctx);
       span.textContent = node.label;
       return span;
     }
@@ -306,6 +344,7 @@ class AriaBridge {
       el.id = `iui-node-${node.id}`;
       this.liveIds.add(node.id);
     }
+    this._applyRect(el, node, ctx);
 
     let finalRole = r;
 
@@ -456,20 +495,25 @@ class AriaBridge {
     };
     assignHeadings(tree);
 
+    const cRect = this.canvas ? this.canvas.getBoundingClientRect() : { left: 0, top: 0, width: window.innerWidth || 1280, height: window.innerHeight || 800 };
+    const ctx = {
+      seenRegions: new Set(),
+      seenToolbars: new Set(),
+      auxElements: [],
+      canvasLeft: cRect.left || 0,
+      canvasTop: cRect.top || 0,
+      canvasWidth: cRect.width || window.innerWidth || 1280,
+      canvasHeight: cRect.height || window.innerHeight || 800,
+    };
     this.liveIds.clear();
     const frag = document.createDocumentFragment();
     if (!hasH1) {
       const h1 = document.createElement("h1");
       h1.id = "iui-page-h1";
       h1.textContent = document.title || "Ignite UI";
+      this._applyRect(h1, { x: 0, y: 0, w: 1, h: 1 }, ctx);
       frag.appendChild(h1);
     }
-
-    const ctx = {
-      seenRegions: new Set(),
-      seenToolbars: new Set(),
-      auxElements: [],
-    };
     for (const r of tree) {
       const dom = this._buildDomNode(r, ctx);
       if (dom) frag.appendChild(dom);
@@ -1394,8 +1438,8 @@ export async function mountIgniteUI(canvas, opts = {}) {
   if (!a11yRoot) {
     a11yRoot = document.createElement("div");
     a11yRoot.id = "iui-a11y-root";
-    a11yRoot.className = "iui-sr-only";
-    a11yRoot.style.cssText = "position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);clip-path:inset(50%);white-space:nowrap;border:0;";
+    a11yRoot.className = "iui-a11y-overlay";
+    a11yRoot.style.cssText = "position:fixed;left:0;top:0;width:100vw;height:100vh;pointer-events:none;overflow:hidden;margin:0;padding:0;border:0;";
     const hostParent = canvas.closest("main") || canvas.parentElement || document.body;
     hostParent.appendChild(a11yRoot);
   }
@@ -1589,10 +1633,10 @@ export async function mountIgniteUI(canvas, opts = {}) {
       iui_wasm_js_a11y_begin: (focusedRaw) => {
         a11yBridge.begin(focusedRaw);
       },
-      iui_wasm_js_a11y_node: (nodeRaw, parentRaw, role, states, headingLevel, valNow, valMin, valMax, labelPtr, labelLen, valStrPtr, valStrLen) => {
+      iui_wasm_js_a11y_node: (nodeRaw, parentRaw, role, states, headingLevel, valNow, valMin, valMax, labelPtr, labelLen, valStrPtr, valStrLen, x, y, w, h) => {
         const label = labelLen > 0 ? dec.decode(new Uint8Array(mem.buffer, labelPtr, labelLen)) : "";
         const valStr = valStrLen > 0 ? dec.decode(new Uint8Array(mem.buffer, valStrPtr, valStrLen)) : "";
-        a11yBridge.pushNode(nodeRaw, parentRaw, role, states, headingLevel, valNow, valMin, valMax, label, valStr);
+        a11yBridge.pushNode(nodeRaw, parentRaw, role, states, headingLevel, valNow, valMin, valMax, label, valStr, x, y, w, h);
       },
       iui_wasm_js_a11y_end: () => {
         a11yBridge.end();

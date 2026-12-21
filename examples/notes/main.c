@@ -34,6 +34,7 @@ typedef struct {
 
     iui_sig_i32_t  active_idx;
     iui_sig_i32_t  list_ver;
+    iui_sig_bool_t drawer_open;
     iui_sig_str_t  search_str;
     iui_sig_str_t  stats_txt;
     iui_sig_str_t  file_badge;
@@ -243,6 +244,19 @@ static void on_del_btn(iui_ev_t *ev, void *ud)    { do_delete_note(ev->ctx, (not
 static void on_save_btn(iui_ev_t *ev, void *ud)   { do_save_note(ev->ctx, (notes_state_t *)ud); }
 static void on_copy_btn(iui_ev_t *ev, void *ud)   { do_copy_note(ev->ctx, (notes_state_t *)ud); }
 static void on_theme_btn(iui_ev_t *ev, void *ud)  { (void)ud; iui_theme_toggle(ev->ctx); }
+static void on_drawer_toggle(iui_ev_t *ev, void *ud) {
+    notes_state_t *s = (notes_state_t *)ud;
+    if (!s) return;
+    iui_set(ev->ctx, s->drawer_open, !iui_get(ev->ctx, s->drawer_open));
+}
+static void on_bp_sync_drawer(iui_ctx_t *ctx, void *ud) {
+    notes_state_t *s = (notes_state_t *)ud;
+    if (!s) return;
+    int32_t bp = iui_sig_get_i32(ctx, iui_win_bp_signal(ctx, s->win));
+    if (bp >= (int32_t)IUI_BP_MD && iui_get(ctx, s->drawer_open)) {
+        IUI_UNTRACK(ctx) { iui_set(ctx, s->drawer_open, false); }
+    }
+}
 static void on_undo_btn(iui_ev_t *ev, void *ud) {
     notes_state_t *s = (notes_state_t *)ud;
     int32_t idx = iui_get(ev->ctx, s->active_idx);
@@ -261,6 +275,9 @@ static void on_pick_note(iui_ev_t *ev, void *ud) {
     IUI_BATCH(ev->ctx) {
         iui_set(ev->ctx, pu->st->active_idx, pu->idx);
         iui_set(ev->ctx, pu->st->list_ver, iui_get(ev->ctx, pu->st->list_ver) + 1);
+        if (iui_get(ev->ctx, pu->st->drawer_open)) {
+            iui_set(ev->ctx, pu->st->drawer_open, false);
+        }
     }
 }
 
@@ -390,14 +407,9 @@ static void mount_active_editor(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
     if (s->count == 0u || idx < 0 || (uint32_t)idx >= s->count) return;
     note_item_t *it = &s->items[idx];
 
-    float win_w = 1100.0f, win_h = 720.0f;
-    iui_win_size(ctx, s->win, &win_w, &win_h);
-    const iui_tokens_t *tok = iui_ctx_tokens(ctx);
-    bool compact = (iui_breakpoint(tok, win_w) <= IUI_BP_SM) || (win_h < iui_rem_px(tok, 34.0f));
-
     IUI_MOUNT(ctx, parent) {
-        IUI_COL(&(iui_col_t){ .gap = iui_rem(0.55f), .fill = !compact, .w = iui_pct(100.0f),
-                              .h = compact ? iui_auto() : iui_pct(100.0f) }) {
+        IUI_COL(&(iui_col_t){ .gap = iui_rem(0.55f), .fill = true, .w = iui_pct(100.0f),
+                              .h = iui_pct(100.0f) }) {
             IUI_TEXTFIELD(&(iui_textfield_t){
                 .doc         = it->title_doc,
                 .placeholder = "Note title...",
@@ -410,9 +422,9 @@ static void mount_active_editor(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                 .doc          = it->body_doc,
                 .lang         = IUI_LANG_NONE,
                 .line_numbers = true,
-                .fill         = !compact,
+                .fill         = true,
                 .w            = iui_pct(100.0f),
-                .h            = compact ? iui_rem(14.0f) : iui_grow(1.0f),
+                .h            = iui_grow(1.0f),
                 .a11y_label   = "Note body editor",
                 .on_change    = on_body_change,
                 .ud           = s,
@@ -433,9 +445,10 @@ static void mount_notes(iui_ctx_t *ctx, iui_win_t win, void *ud) {
     s->win           = win;
     s->file_path     = g_cli_file_path;
     s->focus_row_idx = -1;
-    s->active_idx = iui_tsig_i32(ctx, 0);
-    s->list_ver   = iui_tsig_i32(ctx, 1);
-    s->search_doc = iui_doc_create(ctx, "");
+    s->active_idx  = iui_tsig_i32(ctx, 0);
+    s->list_ver    = iui_tsig_i32(ctx, 1);
+    s->drawer_open = iui_tsig_bool(ctx, false);
+    s->search_doc  = iui_doc_create(ctx, "");
     s->search_str = iui_tsig_str(ctx, "");
     s->stats_txt  = iui_tmemo_str(ctx, compute_stats, s);
     s->file_badge = iui_tsig_str(ctx, s->file_path ? s->file_path : "In-memory scratchpad");
@@ -460,6 +473,7 @@ static void mount_notes(iui_ctx_t *ctx, iui_win_t win, void *ud) {
              "[x] Native Wayland+Vulkan & freestanding WASM parity\n");
 
     (void)iui_effect_create(ctx, on_search_effect, s);
+    (void)iui_effect_create(ctx, on_bp_sync_drawer, s);
 
     iui_palette_t *pal = iui_win_palette(ctx, win);
     iui_palette_add_cmd(pal, 1u, "Notes", "New Note",            "N", on_palette_cmd, s);
@@ -468,11 +482,6 @@ static void mount_notes(iui_ctx_t *ctx, iui_win_t win, void *ud) {
     iui_palette_add_cmd(pal, 4u, "Notes", "Delete Active Note",  "D", on_palette_cmd, s);
     iui_palette_add_cmd(pal, 5u, "Theme", "Toggle Dark / Light", "T", on_palette_cmd, s);
     (void)iui_win_inspector(ctx, win);
-
-    float win_w = 1100.0f, win_h = 720.0f;
-    iui_win_size(ctx, win, &win_w, &win_h);
-    const iui_tokens_t *tok = iui_ctx_tokens(ctx);
-    bool compact = (iui_breakpoint(tok, win_w) <= IUI_BP_SM) || (win_h < iui_rem_px(tok, 34.0f));
 
     IUI_MOUNT(ctx, iui_win_root(ctx, win)) {
         IUI_BOX(&(iui_box_t){
@@ -483,16 +492,26 @@ static void mount_notes(iui_ctx_t *ctx, iui_win_t win, void *ud) {
             /* Top Action Bar */
             IUI_BOX(&(iui_box_t){
                 .layout = { .dir = IUI_DIR_ROW, .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER,
-                            .wrap = true, .gap = iui_rem(0.45f), .pad = iui_pad_xy_rem(0.95f, 0.55f),
+                            .wrap = true, .gap = iui_rem(0.45f), .pad = iui_pad_xy_rem(0.85f, 0.50f),
                             .w = iui_pct(100.0f), .no_shrink = true },
                 .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_BORDER_SUBTLE, .border_w = 1.0f },
                 .role   = IUI_A11Y_ROLE_TOOLBAR, .a11y_label = "Notes toolbar",
             }) {
                 IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.50f), .align_y = IUI_CENTER, .wrap = true }) {
-                    IUI_TEXT("Notes", &(iui_text_t){ .role = IUI_TYPE_H2, .fg_tok = IUI_TOK_FG_PRIMARY });
+                    IUI_BUTTON(&(iui_btn_t){
+                        .label = "Notes", .icon = IUI_ICON_MENU, .variant = IUI_BTN_TINTED,
+                        .a11y_label = "Toggle notes list drawer",
+                        .show_until_bp = IUI_UNTIL_BP(IUI_BP_SM),
+                        .on_click = on_drawer_toggle, .ud = s,
+                    });
+                    IUI_TEXT("Notes", &(iui_text_t){
+                        .role = IUI_TYPE_H2, .fg_tok = IUI_TOK_FG_PRIMARY,
+                        .show_from_bp = IUI_FROM_BP(IUI_BP_MD),
+                    });
                     IUI_TEXT_BIND(s->file_badge.sig, &(iui_text_t){
                         .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY,
                         .monospace = true, .overflow = IUI_TEXT_ELLIPSIS,
+                        .show_from_bp = IUI_FROM_BP(IUI_BP_SM),
                     });
                 }
                 IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.35f), .align_y = IUI_CENTER, .wrap = true }) {
@@ -509,65 +528,65 @@ static void mount_notes(iui_ctx_t *ctx, iui_win_t win, void *ud) {
                 }
             }
 
-            if (compact) {
-                IUI_SCROLL(&(iui_scroll_t){ .scroll_y = true, .fill = true, .pad = iui_pad_trbl_rem(0.60f, 1.0f, 1.25f, 0.55f) }) {
-                    IUI_COL(&(iui_col_t){ .gap = iui_rem(0.75f), .w = iui_pct(100.0f) }) {
-                        IUI_TEXTFIELD(&(iui_textfield_t){
-                            .doc = s->search_doc, .value_sig = s->search_str.sig,
-                            .placeholder = "Search notes...", .a11y_label = "Search notes", .w = iui_pct(100.0f),
-                        });
-                        IUI_REACTIVE_SLOT(s->list_ver.sig, mount_sidebar_list, s);
-                        IUI_REACTIVE_SLOT(s->active_idx.sig, mount_active_editor, s);
-                        IUI_TEXT_BIND(s->stats_txt.sig, &(iui_text_t){
-                            .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .monospace = true, .wrap = true,
-                        });
-                    }
-                }
-            } else {
+            /* Unified Live-Responsive Workspace (docked sidebar >= MD, full-width editor + drawer <= SM) */
+            IUI_BOX(&(iui_box_t){
+                .layout = { .dir = IUI_DIR_ROW, .fill = true, .w = iui_pct(100.0f), .h = iui_grow(1.0f),
+                            .pad = iui_pad_rem(0.65f), .gap = iui_rem(0.75f) },
+            }) {
+                /* Docked Desktop Left Sidebar (>= IUI_BP_MD) */
                 IUI_BOX(&(iui_box_t){
-                    .layout = { .dir = IUI_DIR_ROW, .fill = true, .w = iui_pct(100.0f), .h = iui_grow(1.0f),
-                                .pad = iui_pad_rem(0.75f), .gap = iui_rem(0.75f) },
+                    .layout = { .dir = IUI_DIR_COL, .w = iui_rem(16.0f), .h = iui_pct(100.0f),
+                                .pad = iui_pad_rem(0.65f), .gap = iui_rem(0.55f), .no_shrink = true,
+                                .show_from_bp = IUI_FROM_BP(IUI_BP_MD) },
+                    .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_BORDER_SUBTLE,
+                                .border_w = 1.0f, .radius_rem = 0.60f },
+                    .role   = IUI_A11Y_ROLE_REGION, .a11y_label = "Note list sidebar",
                 }) {
-                    /* Left Sidebar */
-                    IUI_BOX(&(iui_box_t){
-                        .layout = { .dir = IUI_DIR_COL, .w = iui_rem(16.0f), .h = iui_pct(100.0f),
-                                    .pad = iui_pad_rem(0.65f), .gap = iui_rem(0.55f), .no_shrink = true },
-                        .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_BORDER_SUBTLE,
-                                    .border_w = 1.0f, .radius_rem = 0.60f },
-                        .role   = IUI_A11Y_ROLE_REGION, .a11y_label = "Note list sidebar",
-                    }) {
-                        IUI_TEXTFIELD(&(iui_textfield_t){
-                            .doc = s->search_doc, .value_sig = s->search_str.sig,
-                            .placeholder = "Search notes...", .a11y_label = "Search notes", .w = iui_pct(100.0f),
-                        });
-                        IUI_SCROLL(&(iui_scroll_t){ .scroll_y = true, .fill = true, .pad = iui_pad_trbl_rem(0.10f, 0.90f, 0.25f, 0.0f) }) {
-                            IUI_REACTIVE_SLOT(s->list_ver.sig, mount_sidebar_list, s);
-                        }
-                    }
-
-                    /* Right Editor Workspace */
-                    IUI_BOX(&(iui_box_t){
-                        .layout = { .dir = IUI_DIR_COL, .fill = true, .w = iui_grow(1.0f), .h = iui_pct(100.0f),
-                                    .pad = iui_pad_rem(0.75f), .gap = iui_rem(0.55f) },
-                        .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_BORDER_SUBTLE,
-                                    .border_w = 1.0f, .radius_rem = 0.60f },
-                        .role   = IUI_A11Y_ROLE_REGION, .a11y_label = "Note editor workspace",
-                    }) {
-                        IUI_BOX(&(iui_box_t){ .layout = { .dir = IUI_DIR_COL, .fill = true, .w = iui_pct(100.0f), .h = iui_grow(1.0f) } }) {
-                            iui_node_t ed_slot = IUI_REACTIVE_SLOT(s->active_idx.sig, mount_active_editor, s);
-                            if (!iui_node_is_null(ed_slot)) {
-                                iui_layout_in_t esli = *iui_node_get_layout(ctx, ed_slot);
-                                esli.width     = iui_pct(100.0f);
-                                esli.height    = iui_grow(1.0f);
-                                esli.flex_grow = 1.0f;
-                                iui_node_set_layout(ctx, ed_slot, &esli);
-                            }
-                        }
-                        IUI_TEXT_BIND(s->stats_txt.sig, &(iui_text_t){
-                            .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .monospace = true, .wrap = true,
-                        });
+                    IUI_TEXTFIELD(&(iui_textfield_t){
+                        .doc = s->search_doc, .value_sig = s->search_str.sig,
+                        .placeholder = "Search notes...", .a11y_label = "Search notes", .w = iui_pct(100.0f),
+                    });
+                    IUI_SCROLL(&(iui_scroll_t){ .scroll_y = true, .fill = true, .pad = iui_pad_trbl_rem(0.10f, 0.90f, 0.25f, 0.0f) }) {
+                        IUI_REACTIVE_SLOT(s->list_ver.sig, mount_sidebar_list, s);
                     }
                 }
+
+                /* Full-Width Editor Workspace (100% usable width at 360x720 & 310x620!) */
+                IUI_BOX(&(iui_box_t){
+                    .layout = { .dir = IUI_DIR_COL, .fill = true, .w = iui_grow(1.0f), .min_w = iui_px(0.0f),
+                                .h = iui_pct(100.0f), .pad = iui_pad_rem(0.65f), .gap = iui_rem(0.55f) },
+                    .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_BORDER_SUBTLE,
+                                .border_w = 1.0f, .radius_rem = 0.60f },
+                    .role   = IUI_A11Y_ROLE_REGION, .a11y_label = "Note editor workspace",
+                }) {
+                    IUI_BOX(&(iui_box_t){ .layout = { .dir = IUI_DIR_COL, .fill = true, .w = iui_pct(100.0f), .h = iui_grow(1.0f) } }) {
+                        iui_node_t ed_slot = IUI_REACTIVE_SLOT(s->active_idx.sig, mount_active_editor, s);
+                        if (!iui_node_is_null(ed_slot)) {
+                            iui_layout_in_t esli = *iui_node_get_layout(ctx, ed_slot);
+                            esli.width     = iui_pct(100.0f);
+                            esli.height    = iui_grow(1.0f);
+                            esli.flex_grow = 1.0f;
+                            iui_node_set_layout(ctx, ed_slot, &esli);
+                        }
+                    }
+                    IUI_TEXT_BIND(s->stats_txt.sig, &(iui_text_t){
+                        .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .monospace = true, .wrap = true,
+                    });
+                }
+            }
+
+            /* Collapsible Mobile Notes Drawer (<= IUI_BP_SM, Esc or scrim dismisses) */
+            IUI_DRAWER(&(iui_drawer_t){
+                .title     = "Notes",
+                .open      = s->drawer_open.sig,
+                .from_left = true,
+                .width     = iui_rem(18.0f),
+            }) {
+                IUI_TEXTFIELD(&(iui_textfield_t){
+                    .doc = s->search_doc, .value_sig = s->search_str.sig,
+                    .placeholder = "Search notes...", .a11y_label = "Search notes drawer", .w = iui_pct(100.0f),
+                });
+                IUI_REACTIVE_SLOT(s->list_ver.sig, mount_sidebar_list, s);
             }
         }
     }

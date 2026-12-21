@@ -669,6 +669,17 @@ static void iui_audit_walk(const iui_ctx_t *ctx, uint32_t idx, uint32_t pidx,
             iui_audit_push(rep, IUI_AUDIT_HIT_TARGET_SMALL, h, min_dim, 24.0f,
                            "Interactive target smaller than 24x24 px (WCAG 2.5.8)");
         }
+        if (a11y_role == IUI_A11Y_ROLE_TEXTBOX && visible_box) {
+            float rem_px = ctx->tokens.rem_px > 1.0f ? ctx->tokens.rem_px : 14.0f;
+            float min_tb_w = 6.0f * rem_px;
+            if (lo->rect.w > 0.0f && lo->rect.w + 0.5f < min_tb_w) {
+                char tag[32], msg[128];
+                iui_audit_node_tag(ctx, idx, tag, sizeof(tag));
+                snprintf(msg, sizeof(msg), "Editable textbox '%s' crushed to %.1fpx (< 6rem = %.1fpx)",
+                         tag, (double)lo->rect.w, (double)min_tb_w);
+                iui_audit_push(rep, IUI_AUDIT_HIT_TARGET_SMALL, h, lo->rect.w, min_tb_w, msg);
+            }
+        }
         bool is_form = iui_role_is_form_control(a11y_role);
         bool has_prog_label = (ay && iui_str_has_non_ws(ay->label));
         bool has_label = is_form ? has_prog_label : (has_prog_label || iui_subtree_has_text(ctx, idx));
@@ -825,6 +836,71 @@ static void iui_audit_walk(const iui_ctx_t *ctx, uint32_t idx, uint32_t pidx,
     }
 }
 
+static bool iui_audit_is_intentional_overlay(const iui_ctx_t *ctx, uint32_t idx) {
+    const iui_nodes_soa_t *n = &ctx->nodes;
+    uint32_t cur = idx;
+    uint32_t guard = 0u;
+    while (cur != IUI_INVALID_IDX && cur < n->cap && n->alive[cur] && guard++ < 128u) {
+        iui_a11y_role_t role = iui_node_a11y_role(ctx, cur);
+        uint32_t st = iui_node_a11y_states(ctx, cur);
+        if (role == IUI_A11Y_ROLE_DIALOG || role == IUI_A11Y_ROLE_MENU ||
+            role == IUI_A11Y_ROLE_TOOLTIP || role == IUI_A11Y_ROLE_ALERT ||
+            (st & IUI_A11Y_STATE_MODAL) != 0u ||
+            n->style_hot[cur].bg_tok == (uint8_t)IUI_TOK_SURFACE_SCRIM ||
+            n->style_hot[cur].z_index >= 500) {
+            return true;
+        }
+        cur = n->parent[cur];
+    }
+    return false;
+}
+
+static bool iui_audit_node_vis_rect(const iui_ctx_t *ctx, uint32_t idx, iui_rect_t vp, iui_rect_t *out_vis) {
+    const iui_nodes_soa_t *n = &ctx->nodes;
+    uint32_t cur = idx;
+    uint32_t guard = 0u;
+    while (cur != IUI_INVALID_IDX && cur < n->cap && guard++ < 128u) {
+        if (!n->alive[cur] || iui_node_is_display_hidden(ctx, cur)) return false;
+        if (iui_node_a11y_states(ctx, cur) & IUI_A11Y_STATE_HIDDEN) return false;
+        if (n->style_hot[cur].opacity <= 0.01f) return false;
+        cur = n->parent[cur];
+    }
+    const iui_layout_out_t *lo = &n->layout_out[idx];
+    if (lo->rect.w <= 0.5f || lo->rect.h <= 0.5f) return false;
+    iui_rect_t vis = iui_rect_intersect(iui_rect_intersect(lo->rect, lo->clip_rect), vp);
+    if (vis.w <= 0.5f || vis.h <= 0.5f) return false;
+    if (out_vis) *out_vis = vis;
+    return true;
+}
+
+static void iui_audit_collect_abs_and_focusables(const iui_ctx_t *ctx, uint32_t idx, iui_rect_t vp,
+                                                 uint32_t *abs_arr, uint32_t *abs_cnt, uint32_t abs_cap,
+                                                 uint32_t *foc_arr, uint32_t *foc_cnt, uint32_t foc_cap) {
+    const iui_nodes_soa_t *n = &ctx->nodes;
+    if (!n->alive[idx] || iui_node_is_display_hidden(ctx, idx)) return;
+    uint32_t st = iui_node_a11y_states(ctx, idx);
+    if (st & IUI_A11Y_STATE_HIDDEN) return;
+    if (n->style_hot[idx].opacity <= 0.01f) return;
+
+    iui_rect_t vis = { 0.0f, 0.0f, 0.0f, 0.0f };
+    if (iui_audit_node_vis_rect(ctx, idx, vp, &vis)) {
+        if (n->layout_hot[idx].pos == (uint8_t)IUI_POS_ABSOLUTE &&
+            n->style_hot[idx].pointer_events != (uint8_t)IUI_PE_NONE &&
+            !iui_audit_is_intentional_overlay(ctx, idx)) {
+            if (*abs_cnt < abs_cap) abs_arr[(*abs_cnt)++] = idx;
+        }
+        bool is_foc = ((st & IUI_A11Y_STATE_FOCUSABLE) != 0u) && ((st & IUI_A11Y_STATE_DISABLED) == 0u);
+        bool is_int = iui_role_is_interactive(iui_node_a11y_role(ctx, idx));
+        if (is_foc && is_int && !iui_audit_is_intentional_overlay(ctx, idx)) {
+            if (*foc_cnt < foc_cap) foc_arr[(*foc_cnt)++] = idx;
+        }
+    }
+
+    for (uint32_t c = n->first_child[idx]; c != IUI_INVALID_IDX; c = n->next_sib[c]) {
+        iui_audit_collect_abs_and_focusables(ctx, c, vp, abs_arr, abs_cnt, abs_cap, foc_arr, foc_cnt, foc_cap);
+    }
+}
+
 bool iui_audit_window(const iui_ctx_t *ctx, iui_win_t win, iui_audit_report_t *rep) {
     if (!ctx || !rep) return false;
     rep->count         = 0u;
@@ -840,6 +916,7 @@ bool iui_audit_window(const iui_ctx_t *ctx, iui_win_t win, iui_audit_report_t *r
                    base_bg, false, false, false, false, false, &prev_heading, rep);
 
     /* WCAG 2.4.11 Focus Not Obscured: check active live focus node against higher-z unrelated overlays */
+    iui_node_t obscured_focus = IUI_NODE_NULL;
     if (iui_node_is_alive(ctx, ctx->focus_node)) {
         uint32_t fidx = 0u;
         if (iui_node_resolve(ctx, ctx->focus_node, &fidx) &&
@@ -854,6 +931,50 @@ bool iui_audit_window(const iui_ctx_t *ctx, iui_win_t win, iui_audit_report_t *r
                 snprintf(msg, sizeof(msg), "Focused node '%s' completely obscured by '%s' (WCAG 2.4.11)",
                          ftag, otag);
                 iui_audit_push(rep, IUI_AUDIT_FOCUS_OBSCURED, ctx->focus_node, 0.0f, 1.0f, msg);
+                obscured_focus = ctx->focus_node;
+            }
+        }
+    }
+
+    /* Non-scrim IUI_POS_ABSOLUTE sibling/dock overlapping visible focusable interactive controls */
+    {
+        iui_rect_t vp = { 0.0f, 0.0f, ctx->wins.w[widx], ctx->wins.h[widx] };
+        uint32_t abs_arr[256];
+        uint32_t foc_arr[512];
+        uint32_t abs_cnt = 0u, foc_cnt = 0u;
+        iui_audit_collect_abs_and_focusables(ctx, ridx, vp, abs_arr, &abs_cnt, 256u, foc_arr, &foc_cnt, 512u);
+
+        for (uint32_t fi = 0u; fi < foc_cnt; fi++) {
+            uint32_t b = foc_arr[fi];
+            iui_node_t hb = iui_node_from_idx(ctx, b);
+            if (!iui_node_is_null(obscured_focus) && iui_node_eq(hb, obscured_focus)) continue;
+            iui_rect_t vb = { 0.0f, 0.0f, 0.0f, 0.0f };
+            if (!iui_audit_node_vis_rect(ctx, b, vp, &vb)) continue;
+
+            for (uint32_t ai = 0u; ai < abs_cnt; ai++) {
+                uint32_t a = abs_arr[ai];
+                iui_node_t ha = iui_node_from_idx(ctx, a);
+                if (iui_a11y_is_ancestor_or_eq(ctx, ha, hb) || iui_a11y_is_ancestor_or_eq(ctx, hb, ha)) continue;
+
+                iui_rect_t va = { 0.0f, 0.0f, 0.0f, 0.0f };
+                if (!iui_audit_node_vis_rect(ctx, a, vp, &va)) continue;
+                iui_rect_t ov = iui_rect_intersect(va, vb);
+                if (ov.w <= 2.0f || ov.h <= 2.0f) continue;
+
+                float mx = ov.x + ov.w * 0.5f;
+                float my = ov.y + ov.h * 0.5f;
+                iui_node_t hit = iui_hit_test(ctx, win, mx, my, NULL);
+                if (!iui_node_is_null(hit) && iui_a11y_is_ancestor_or_eq(ctx, ha, hit)) {
+                    uint32_t hidx = 0u;
+                    if (iui_node_resolve(ctx, hit, &hidx) && iui_audit_is_intentional_overlay(ctx, hidx)) continue;
+                    char ta[32], tb[32], msg[128];
+                    iui_audit_node_tag(ctx, a, ta, sizeof(ta));
+                    iui_audit_node_tag(ctx, b, tb, sizeof(tb));
+                    snprintf(msg, sizeof(msg), "Absolute element '%s' obscures control '%s' (%.1fx%.1fpx)",
+                             ta, tb, (double)ov.w, (double)ov.h);
+                    iui_audit_push(rep, IUI_AUDIT_SIBLING_OVERLAP, hb, fminf(ov.w, ov.h), 2.0f, msg);
+                    break;
+                }
             }
         }
     }

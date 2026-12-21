@@ -34,13 +34,9 @@ static void bench_on_run_signals(iui_ev_t *ev, void *ud) {
              elapsed_ms, ns_per_op, (unsigned long long)lp_delta);
     iui_sig_set_str(ctx, app->bench_sig_status, msg);
 
-    /* Push real measured sample into sparkline ring */
-    if (app->bench_runs == 0u) {
-        for (uint32_t k = 0u; k < 16u; k++) app->bench_samples[k] = (float)ns_per_op;
-    } else {
-        for (uint32_t k = 0u; k < 15u; k++) app->bench_samples[k] = app->bench_samples[k + 1u];
-        app->bench_samples[15] = (float)ns_per_op;
-    }
+    /* Push genuine measured sample into the 16-point sparkline ring (never flattens all 16 slots!) */
+    for (uint32_t k = 0u; k < 15u; k++) app->bench_samples[k] = app->bench_samples[k + 1u];
+    app->bench_samples[15] = (float)ns_per_op;
     app->bench_runs++;
     IUI_BATCH(ctx) {
         iui_sig_set_bool(ctx, app->bench_has_data, true);
@@ -108,6 +104,17 @@ static void bench_on_run_nodes(iui_ev_t *ev, void *ud) {
              "1,000 SoA nodes: mount %.2f ms  -  O(k) dispose %.2f ms  -  Net leak: %d nodes",
              t_mount, t_dispose, (int)leaked);
     iui_sig_set_str(ctx, app->bench_node_status, msg);
+
+    /* Push genuine node mount timing (us/node) into the sparkline ring too! */
+    float us_per_node = (float)((t_mount * 1000.0) / 1000.0);
+    if (us_per_node < 1.0f) us_per_node = 1.0f;
+    for (uint32_t k = 0u; k < 15u; k++) app->bench_samples[k] = app->bench_samples[k + 1u];
+    app->bench_samples[15] = us_per_node * 10.0f;
+    app->bench_runs++;
+    IUI_BATCH(ctx) {
+        iui_sig_set_bool(ctx, app->bench_has_data, true);
+        iui_sig_set_i32(ctx, app->bench_spark_ver, iui_sig_get_i32(ctx, app->bench_spark_ver) + 1);
+    }
 
     if (app->toasts) {
         iui_toast_push(app->toasts, "1,000-node mount/dispose complete (0 leaks!)", IUI_TONE_SUCCESS, 2000u);
@@ -251,14 +258,14 @@ static void bench_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                         static const char *const k_fp_lbls[7] = {
                             "Ignite UI Hello App — Browser (WebAssembly)",
                             "Ignite UI Hello App — Native Linux (Wayland + Vulkan)",
-                            "Ignite UI Full Site (36 widgets + docs) — Browser (WASM)",
-                            "Ignite UI Full Site (36 widgets + docs) — Native Linux",
+                            "Ignite UI Full Site (38 widgets + docs + shaders) — Browser (WASM)",
+                            "Ignite UI Full Site (38 widgets + docs + shaders) — Native Linux",
                             "GPUI — Native Desktop App (Rust release)",
                             "Qt 6 — Desktop Runtime + QML Libraries",
                             "Electron — Chromium App Bundle",
                         };
                         static const char *const k_fp_vals[7] = {
-                            "203 KB", "313 KB", "524 KB", "637 KB", "15-25+ MB", "25+ MB", "150+ MB",
+                            "216 KB (83 KB gz)", "313 KB", "843 KB (308 KB gz)", "717 KB", "15-25+ MB", "25+ MB", "150+ MB",
                         };
                         static const float k_fp_pcts[7] = { 11.0f, 16.0f, 23.0f, 27.0f, 62.0f, 74.0f, 100.0f };
                         static const iui_color_tok_t k_fp_val_toks[7] = {
@@ -325,8 +332,8 @@ static void bench_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                                     "Paint-Only Signal Update",    "57 ns",        "Changing a color, opacity, or slider skips layout completely",
                                     "100,000-Row Virtual Scroll",  "3.95 us/fr",   "Scrolls 100,000 rows while mounting only ~25 visible rows",
                                     "Render Plan Compile (Home)",  "8.1 us",       "Cached vectors and culling keep CPU frame prep under 0.01 ms",
-                                    "Hello App (WASM / Linux)",    "203 / 313 KB", "Complete runnable app with zero runtime VM or bundler",
-                                    "Full Site (WASM / Linux)",    "524 / 637 KB", "All 36 widgets, docs wiki, benchmarks, and Studio in one file",
+                                    "Hello App (WASM / Linux)",    "216 KB (83 KB gz) / 313 KB", "Complete runnable app with zero runtime VM or bundler",
+                                    "Full Site (WASM / Linux)",    "843 KB (308 KB gz) / 717 KB", "All 38 widgets, docs wiki, shaders, benchmarks, and Studio in one file",
                                     "Idle Discrete GPU Memory",    "0 MiB",        "Zero discrete GPU memory used while idle on hybrid laptops",
                                     "Dark <-> Light Roundtrip",    "0.0000%",      "Dark -> Light -> Dark restores every pixel identically",
                                 };

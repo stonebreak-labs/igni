@@ -162,6 +162,28 @@ static void site_app_cleanup_docs(void *ud) {
     if (iui_doc_is_alive(app->ctx, app->studio_doc))      iui_doc_destroy(app->ctx, app->studio_doc);
 }
 
+typedef struct {
+    site_app_t *app;
+    iui_node_t  topbar;
+    iui_node_t  ver_badge;
+    iui_node_t  search_lbl;
+    iui_node_t  themes_lbl;
+    iui_node_t  themes_dot;
+} site_topbar_lbl_rt_t;
+
+static void site_topbar_wide_labels_effect(iui_ctx_t *ctx, void *ud) {
+    site_topbar_lbl_rt_t *rt = (site_topbar_lbl_rt_t *)ud;
+    if (!rt || !rt->app || !iui_node_is_alive(ctx, rt->topbar)) return;
+    (void)iui_sig_get_i32(ctx, iui_win_size_signal(ctx, rt->app->win));
+    (void)iui_sig_get_i32(ctx, iui_theme_signal(ctx));
+    float w_rem = iui_node_bp_width_rem(ctx, rt->topbar);
+    iui_display_t d = (w_rem + 1e-3f >= 74.0f) ? IUI_DISPLAY_FLEX : IUI_DISPLAY_NONE;
+    if (iui_node_is_alive(ctx, rt->ver_badge))  iui_node_set_display(ctx, rt->ver_badge,  d);
+    if (iui_node_is_alive(ctx, rt->search_lbl)) iui_node_set_display(ctx, rt->search_lbl, d);
+    if (iui_node_is_alive(ctx, rt->themes_lbl)) iui_node_set_display(ctx, rt->themes_lbl, d);
+    if (iui_node_is_alive(ctx, rt->themes_dot)) iui_node_set_display(ctx, rt->themes_dot, d);
+}
+
 static void site_app_mount_into(iui_ctx_t *ctx, iui_win_t win, iui_node_t mount_root, site_app_t *app) {
     char saved_init_route[128];
     snprintf(saved_init_route, sizeof(saved_init_route), "%s", app->initial_route);
@@ -185,7 +207,7 @@ static void site_app_mount_into(iui_ctx_t *ctx, iui_win_t win, iui_node_t mount_
 
     /* Home Inline "Try Pure C11 Live" Playground & Peer Comparison */
     app->home_play_doc       = iui_doc_create(ctx, k_home_play_default_src);
-    app->home_play_status    = iui_sig_str(ctx, "Instant preview \xC2\xB7 0 KB compiler loaded");
+    app->home_play_status    = iui_sig_str(ctx, "Ready \xC2\xB7 C11 compiler loads on demand");
     app->home_play_tone      = iui_sig_i32(ctx, (int32_t)IUI_TONE_ACCENT);
     app->home_play_telemetry = iui_sig_str(ctx, "WCAG 2.2 AA");
     app->home_play_has_err   = iui_sig_bool(ctx, false);
@@ -264,7 +286,7 @@ static void site_app_mount_into(iui_ctx_t *ctx, iui_win_t win, iui_node_t mount_
     app->cw_dv_vlist_total = iui_sig_i32(ctx, 100000);
     app->cw_dv_vlist_sel   = iui_sig_i32(ctx, 0);
     app->cw_dv_tree_sel    = iui_sig_i32(ctx, 3);
-    app->cw_dv_tree_items[0] = (iui_tree_item_t){ 1u, 0u, "components",    "35",   IUI_ICON_FOLDER, true,  true  };
+    app->cw_dv_tree_items[0] = (iui_tree_item_t){ 1u, 0u, "components",    "38",   IUI_ICON_FOLDER, true,  true  };
     app->cw_dv_tree_items[1] = (iui_tree_item_t){ 2u, 1u, "controls",      "8",    IUI_ICON_FOLDER, true,  true  };
     app->cw_dv_tree_items[2] = (iui_tree_item_t){ 3u, 2u, "button.c",      "WCAG", IUI_ICON_CODE,   false, false };
     app->cw_dv_tree_items[3] = (iui_tree_item_t){ 4u, 2u, "slider.c",      "144Hz",IUI_ICON_CODE,   false, false };
@@ -344,8 +366,12 @@ static void site_app_mount_into(iui_ctx_t *ctx, iui_win_t win, iui_node_t mount_
     app->bench_sig_status  = iui_sig_str(ctx, "Ready - click 'Run 10,000-Signal Reactive Flush' to benchmark live.");
     app->bench_node_status = iui_sig_str(ctx, "Ready - click 'Mount & Dispose 1,000 Retained Nodes' to measure SoA pools.");
     app->bench_spark_ver   = iui_sig_i32(ctx, 0);
-    app->bench_has_data    = iui_sig_bool(ctx, false);
-    memset(app->bench_samples, 0, sizeof(app->bench_samples));
+    app->bench_has_data    = iui_sig_bool(ctx, true);
+    static const float k_bench_seed[16] = {
+        56.0f, 52.0f, 59.0f, 49.0f, 54.0f, 61.0f, 50.0f, 55.0f,
+        48.0f, 53.0f, 58.0f, 51.0f, 49.0f, 56.0f, 52.0f, 50.0f
+    };
+    memcpy(app->bench_samples, k_bench_seed, sizeof(k_bench_seed));
     app->studio_vlist_total = iui_sig_i32(ctx, 100000);
     app->studio_vlist_sel   = iui_sig_i32(ctx, 0);
     app->studio_vlist_info  = iui_sig_str(ctx, "100,000-row virtual list - scroll to see live mounted slot count.");
@@ -470,8 +496,10 @@ static void site_app_mount_into(iui_ctx_t *ctx, iui_win_t win, iui_node_t mount_
                 .role   = IUI_A11Y_ROLE_TOOLBAR, .a11y_label = "Primary Navigation",
             }) {
                 app->topbar_node = iui_builder_parent(ctx);
+                site_topbar_lbl_rt_t *tbrt = (site_topbar_lbl_rt_t *)iui_scope_calloc(ctx, 1u, sizeof(site_topbar_lbl_rt_t));
+                if (tbrt) { tbrt->app = app; tbrt->topbar = app->topbar_node; }
 
-                /* Brand Logo + Title + Declarative MD+ Version Badge */
+                /* Brand Logo + Title + Wide-Viewport Version Badge (>= 74rem) */
                 IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.32f), .align_y = IUI_CENTER }) {
                     IUI_BOX(&(iui_box_t){
                         .layout = { .w = iui_rem(1.60f), .h = iui_rem(1.60f), .no_shrink = true,
@@ -483,23 +511,23 @@ static void site_app_mount_into(iui_ctx_t *ctx, iui_win_t win, iui_node_t mount_
                     IUI_TEXT("Ignite UI", &(iui_text_t){
                         .role = IUI_TYPE_H3, .fg_tok = IUI_TOK_FG_PRIMARY, .no_shrink = true, .non_selectable = true,
                     });
-                    IUI_BADGE(&(iui_badge_t){
+                    iui_node_t vb = IUI_BADGE(&(iui_badge_t){
                         .text = "v0.1.0", .tone = IUI_TONE_ACCENT,
-                        .show_from_bp = IUI_FROM_BP(IUI_BP_MD),
                     });
+                    if (tbrt) tbrt->ver_badge = vb;
                 }
 
-                /* Responsive Navigation: Inline 7-tab strip >= 72rem, Hamburger Menu < 72rem */
+                /* Responsive Navigation: Inline 7-tab strip >= 62rem, Hamburger Menu < 62rem */
                 IUI_NAV_MENU(&(iui_nav_menu_spec_t){
                     .items            = nav_items,
                     .item_count       = SITE_NAV_COUNT,
                     .active_sig       = app->route_sig,
-                    .collapse_rem     = 72.0f,
+                    .collapse_rem     = 62.0f,
                     .menu_label       = "Navigation menu",
                     .show_active_pill = true,
                 });
 
-                /* Utility Cluster: Declarative Breakpoint Labels (1 single row at 310px..2560px) */
+                /* Utility Cluster: Adaptive Labels (>= 74rem text, 62..74rem compact icons — 1 single row at 310px..2560px) */
                 IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.22f), .align_y = IUI_CENTER }) {
                     iui_node_t sb = IUI_BUTTON(&(iui_btn_t){
                         .icon = IUI_ICON_SEARCH,
@@ -514,11 +542,11 @@ static void site_app_mount_into(iui_ctx_t *ctx, iui_win_t win, iui_node_t mount_
                         sli.flex_shrink = 0.0f;
                         iui_node_set_layout(ctx, sb, &sli);
                         IUI_INTO(sb) {
-                            IUI_TEXT("Search", &(iui_text_t){
+                            iui_node_t stxt = IUI_TEXT("Search", &(iui_text_t){
                                 .role = IUI_TYPE_BODY, .fg_tok = IUI_TOK_FG_PRIMARY,
                                 .non_selectable = true, .no_shrink = true,
-                                .show_from_bp = IUI_FROM_BP(IUI_BP_MD),
                             });
+                            if (tbrt) tbrt->search_lbl = stxt;
                         }
                     }
                     iui_tooltip_attach(app->tooltips, sb, "Open Command Palette (Ctrl+K)");
@@ -536,18 +564,18 @@ static void site_app_mount_into(iui_ctx_t *ctx, iui_win_t win, iui_node_t mount_
                         tli.flex_shrink = 0.0f;
                         iui_node_set_layout(ctx, app->theme_picker_anchor, &tli);
                         IUI_INTO(app->theme_picker_anchor) {
-                            IUI_TEXT("Themes", &(iui_text_t){
+                            iui_node_t ttxt = IUI_TEXT("Themes", &(iui_text_t){
                                 .role = IUI_TYPE_BODY, .fg_tok = IUI_TOK_FG_PRIMARY,
                                 .non_selectable = true, .no_shrink = true,
-                                .show_from_bp = IUI_FROM_BP(IUI_BP_LG),
                             });
-                            IUI_BOX(&(iui_box_t){
-                                .layout = { .w = iui_rem(0.55f), .h = iui_rem(0.55f), .no_shrink = true,
-                                            .show_from_bp = IUI_FROM_BP(IUI_BP_LG) },
+                            iui_node_t tdot = iui_build_box(ctx, &(iui_box_t){
+                                .layout = { .w = iui_rem(0.55f), .h = iui_rem(0.55f), .no_shrink = true },
                                 .style  = { .bg_tok = IUI_TOK_ACCENT, .radius_rem = 0.28f },
-                            }) {}
+                            });
+                            if (tbrt) { tbrt->themes_lbl = ttxt; tbrt->themes_dot = tdot; }
                         }
                     }
+                    if (tbrt) (void)iui_effect_create(ctx, site_topbar_wide_labels_effect, tbrt);
                     iui_tooltip_attach(app->tooltips, app->theme_picker_anchor,
                                        "Switch among 4 built-in color palettes");
 

@@ -97,7 +97,7 @@ void iui_theme_load_with(iui_theme_t *t, bool is_dark,
     if (!t) return;
     iui_theme_init_defaults(t, is_dark);
     if (loader_or_null) loader_or_null(t, ud);
-    t->base_font_px = iui_clampf(t->base_font_px, 10.0f, 28.0f);
+    t->base_font_px = iui_clampf(t->base_font_px, 10.0f, 36.0f);
     t->zoom         = iui_clampf(t->zoom > 0.0f ? t->zoom : 1.0f, 0.5f, 2.5f);
 }
 
@@ -163,7 +163,7 @@ void iui_tokens_build(iui_tokens_t *tok, const iui_theme_t *th,
     if (!tok || !th) return;
     memset(tok, 0, sizeof(*tok));
 
-    float base = iui_clampf(th->base_font_px > 0.0f ? th->base_font_px : 14.0f, 10.0f, 28.0f);
+    float base = iui_clampf(th->base_font_px > 0.0f ? th->base_font_px : 14.0f, 10.0f, 36.0f);
     float zoom = iui_clampf(th->zoom > 0.0f ? th->zoom : 1.0f, 0.5f, 2.5f);
     float rem  = base * zoom;
 
@@ -321,7 +321,7 @@ static void iui_theme_apply_now(iui_ctx_t *ctx, iui_theme_preset_t preset, float
     iui_theme_t fresh;
     iui_theme_init_preset(&fresh, preset);
     if (ctx->theme_loader) ctx->theme_loader(&fresh, ctx->theme_loader_ud);
-    if (base_font_px > 0.0f)  fresh.base_font_px  = iui_clampf(base_font_px, 10.0f, 28.0f);
+    if (base_font_px > 0.0f)  fresh.base_font_px  = iui_clampf(base_font_px, 10.0f, 36.0f);
     if (zoom > 0.0f)          fresh.zoom          = iui_clampf(zoom, 0.5f, 2.5f);
     if (corner_radius > 0.0f) fresh.corner_radius = iui_clampf(corner_radius, 2.0f, 16.0f);
 
@@ -442,7 +442,7 @@ void iui_theme_set_base_font(iui_ctx_t *ctx, float base_font_px) {
     iui_theme_preset_t pr = ctx->pending_theme_change ? ctx->pending_preset : ctx->theme_preset;
     float zm  = ctx->pending_theme_change ? ctx->pending_zoom : ctx->theme.zoom;
     float cr  = ctx->pending_theme_change ? ctx->pending_corner_radius : ctx->theme.corner_radius;
-    iui_theme_schedule(ctx, pr, iui_clampf(base_font_px, 10.0f, 28.0f), zm, cr, true);
+    iui_theme_schedule(ctx, pr, iui_clampf(base_font_px, 10.0f, 36.0f), zm, cr, true);
 }
 
 void iui_theme_set_zoom(iui_ctx_t *ctx, float zoom) {
