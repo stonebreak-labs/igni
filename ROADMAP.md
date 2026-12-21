@@ -100,6 +100,7 @@
    - **Bounded Vulkan Swapchain Wait & Window-Close Teardown:** Bound `vkWaitForFences`/`vkAcquireNextImageKHR` waits and tear down cleanly on `xdg_toplevel.close` / unmapped surfaces so closing a native window never lingers in the background.
 4. **M12d — Art Direction & Design-System Visual Sweep *(Rip Out Bootstrap / Vibe-Code Tropes)*:**
    - Dedicated top-to-bottom visual redesign of both the **default Ignite UI Design System** (surface elevation, typography scale/tracking, border restraint, button/control refinement, spacing rhythm) and the **flagship site**, optionally guided by an external design/Figma pass benchmarked against GPUI/Zed, Linear, and Ghostty.
+   - Replace the placeholder emblem with the official **Stonebreak Labs logo crest** (razor-sharp multi-layer 2D vector crest in the top bar / lockups, full-detail crest via `IUI_IMAGE` once M13 lands, and matching browser favicon).
    - Eliminate card-in-card border stacking, generic rainbow/gradient SaaS boxes, pill/badge clutter, and repetitive boxed containers in favor of crisp architectural hairlines, generous editorial negative space, full-bleed bands, disciplined monochrome + single-accent restraint, and authentic live GPU showcases (Nocturne + carved crystal glass, Hardware Topology, Music Player).
    - Keep 100% WCAG 2.2 AA+ contrast, 0 `axe-core` violations, and `0.0000%` Dark↔Light roundtrip across the redesigned tokens and components.
 5. **M12c — Ruthless Binary Trimming, CLI Toolchain Speedups, Mobile Touch & Zero-Bundler Web Code-Splitting:**
