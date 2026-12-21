@@ -71,20 +71,21 @@ static uint8_t iui_type_role_weight(iui_type_role_t role) {
 }
 
 iui_vec2_t iui_layout_measure_text_node(const iui_ctx_t *ctx, uint32_t idx, float max_w) {
-    const iui_node_content_t *c = &ctx->nodes.content[idx];
-    float fpx = iui_tok_font_px(&ctx->tokens, c->type_role);
-    bool mono = c->monospace || (c->type_role == IUI_TYPE_CODE);
-    uint8_t wt = iui_type_role_weight(c->type_role);
+    const iui_node_content_t *c = iui_node_content_ro(ctx, idx);
+    iui_type_role_t role = c ? c->type_role : IUI_TYPE_BODY;
+    bool wrap = c ? c->wrap : false;
+    bool mono = c ? (c->monospace || role == IUI_TYPE_CODE) : false;
+    const char *txt = (c && c->text) ? c->text : "";
+    uint32_t len = c ? c->text_len : 0u;
+    float fpx = iui_tok_font_px(&ctx->tokens, role);
+    uint8_t wt = iui_type_role_weight(role);
     if (ctx->measure_text_w) {
-        return ctx->measure_text_w(c->text ? c->text : "", c->text_len, fpx,
-                                   mono, wt, c->wrap, max_w, ctx->measure_text_ud);
+        return ctx->measure_text_w(txt, len, fpx, mono, wt, wrap, max_w, ctx->measure_text_ud);
     }
     if (ctx->measure_text) {
-        return ctx->measure_text(c->text ? c->text : "", c->text_len, fpx,
-                                 mono, c->wrap, max_w, ctx->measure_text_ud);
+        return ctx->measure_text(txt, len, fpx, mono, wrap, max_w, ctx->measure_text_ud);
     }
-    return iui_default_measure_text(c->text ? c->text : "", c->text_len, fpx,
-                                    mono, c->wrap, max_w, NULL);
+    return iui_default_measure_text(txt, len, fpx, mono, wrap, max_w, NULL);
 }
 
 float iui_measure_str_px_w(const iui_ctx_t *ctx, const char *s, size_t len,
@@ -119,14 +120,14 @@ float iui_measure_advance_px(const iui_ctx_t *ctx, const char *s, size_t len,
 bool iui_text_node_is_truncated(const iui_ctx_t *ctx, uint32_t idx) {
     if (!ctx || idx >= ctx->nodes.count || !ctx->nodes.alive[idx]) return false;
     if (ctx->nodes.kind[idx] != IUI_NODE_TEXT) return false;
-    const iui_node_content_t *c = &ctx->nodes.content[idx];
-    if (c->overflow != IUI_TEXT_ELLIPSIS || c->wrap || !c->text || c->text_len == 0u) return false;
-    const iui_layout_in_t  *li = &ctx->nodes.layout_in[idx];
+    const iui_node_content_t *c = iui_node_content_ro(ctx, idx);
+    if (!c || c->overflow != IUI_TEXT_ELLIPSIS || c->wrap || !c->text || c->text_len == 0u) return false;
+    const iui_layout_hot_t *li = &ctx->nodes.layout_hot[idx];
     const iui_layout_out_t *lo = &ctx->nodes.layout_out[idx];
     if (lo->rect.w <= 0.5f) return false;
     float rem_px = ctx->tokens.rem_px > 1.0f ? ctx->tokens.rem_px : 14.0f;
-    float pl = iui_len_resolve(li->pad.left,  lo->rect.w, rem_px, 0.0f);
-    float pr = iui_len_resolve(li->pad.right, lo->rect.w, rem_px, 0.0f);
+    float pl = iui_len_resolve(iui_lh_len(li->pad_l, li->pad_l_u), lo->rect.w, rem_px, 0.0f);
+    float pr = iui_len_resolve(iui_lh_len(li->pad_r, li->pad_r_u), lo->rect.w, rem_px, 0.0f);
     float box_w = lo->rect.w > (pl + pr) ? (lo->rect.w - pl - pr) : 0.0f;
     if (box_w <= 0.5f) return true;
     uint32_t line_len = 0u;
@@ -159,8 +160,30 @@ float iui_len_resolve(iui_len_t len, float avail_px, float rem_px, float fallbac
     }
 }
 
+static inline bool iui_unit_is_definite(uint8_t u) {
+    return u == (uint8_t)IUI_LEN_PX || u == (uint8_t)IUI_LEN_REM || u == (uint8_t)IUI_LEN_PCT;
+}
+
+static inline float iui_val_resolve(float val, uint8_t unit, float avail_px, float rem_px, float fallback_px) {
+    switch ((iui_len_unit_t)unit) {
+        case IUI_LEN_PX:   return val;
+        case IUI_LEN_REM:  return val * rem_px;
+        case IUI_LEN_PCT:  return avail_px * (val * 0.01f);
+        case IUI_LEN_GROW: return avail_px;
+        default:           return fallback_px;
+    }
+}
+
 static bool iui_len_is_definite(iui_len_t l) {
     return l.unit == IUI_LEN_PX || l.unit == IUI_LEN_REM || l.unit == IUI_LEN_PCT;
+}
+
+static inline void iui_resolve_pad(const iui_layout_hot_t *li, float avail_w, float avail_h, float rem_px,
+                                   float *t, float *r, float *b, float *l) {
+    *t = iui_val_resolve(li->pad_t, li->pad_t_u, avail_h, rem_px, 0.0f);
+    *r = iui_val_resolve(li->pad_r, li->pad_r_u, avail_w, rem_px, 0.0f);
+    *b = iui_val_resolve(li->pad_b, li->pad_b_u, avail_h, rem_px, 0.0f);
+    *l = iui_val_resolve(li->pad_l, li->pad_l_u, avail_w, rem_px, 0.0f);
 }
 
 static void iui_resolve_edges(iui_edges_t e, float avail_w, float avail_h, float rem_px,
@@ -169,6 +192,12 @@ static void iui_resolve_edges(iui_edges_t e, float avail_w, float avail_h, float
     *r = iui_len_resolve(e.right,  avail_w, rem_px, 0.0f);
     *b = iui_len_resolve(e.bottom, avail_h, rem_px, 0.0f);
     *l = iui_len_resolve(e.left,   avail_w, rem_px, 0.0f);
+}
+
+static inline void iui_resolve_margin(const iui_layout_ext_t *lx, float avail_w, float avail_h, float rem_px,
+                                      float *t, float *r, float *b, float *l) {
+    if (!lx) { *t = 0.0f; *r = 0.0f; *b = 0.0f; *l = 0.0f; return; }
+    iui_resolve_edges(lx->margin, avail_w, avail_h, rem_px, t, r, b, l);
 }
 
 static float iui_clamp_axis(float v, iui_len_t mn, iui_len_t mx, float avail, float rem_px) {
@@ -181,6 +210,12 @@ static float iui_clamp_axis(float v, iui_len_t mn, iui_len_t mx, float avail, fl
         if (v > hi) v = hi;
     }
     return v < 0.0f ? 0.0f : v;
+}
+
+static inline float iui_clamp_axis_ext(float v, const iui_layout_ext_t *lx, bool is_w, float avail, float rem_px) {
+    if (!lx) return v < 0.0f ? 0.0f : v;
+    return is_w ? iui_clamp_axis(v, lx->min_w, lx->max_w, avail, rem_px)
+                : iui_clamp_axis(v, lx->min_h, lx->max_h, avail, rem_px);
 }
 
 /* ==================== Intrinsic Measurement & Recursive Solver ==================== */
@@ -221,11 +256,11 @@ static void iui_shift_subtree(iui_ctx_t *ctx, uint32_t idx, float dx, float dy, 
     lo->rect.y += dy;
     lo->clip_rect = parent_clip;
     iui_rect_t child_clip = parent_clip;
-    if (n->layout_in[idx].scroll_x || n->layout_in[idx].scroll_y || n->layout_in[idx].clip_overflow) {
+    if (n->layout_hot[idx].flags & (IUI_LH_SCROLL_X | IUI_LH_SCROLL_Y | IUI_LH_CLIP_OVERFLOW)) {
         child_clip = iui_rect_intersect(parent_clip, lo->rect);
     }
     for (uint32_t c = n->first_child[idx]; c != IUI_INVALID_IDX; c = n->next_sib[c]) {
-        if (!n->alive[c] || n->layout_in[c].display == IUI_DISPLAY_NONE) continue;
+        if (!n->alive[c] || n->layout_hot[c].display == (uint8_t)IUI_DISPLAY_NONE) continue;
         iui_shift_subtree(ctx, c, dx, dy, child_clip);
     }
 }
@@ -343,10 +378,10 @@ static void iui_solve_grid_tracks(const iui_grid_track_t *tracks, uint32_t count
 static iui_vec2_t iui_measure_node(iui_solve_env_t *env, uint32_t idx, float avail_w, float avail_h) {
     iui_ctx_t *ctx = env->ctx;
     iui_nodes_soa_t *n = &ctx->nodes;
-    const iui_layout_in_t *li = &n->layout_in[idx];
+    const iui_layout_hot_t *li = &n->layout_hot[idx];
     iui_layout_out_t *lo = &n->layout_out[idx];
 
-    if (li->display == IUI_DISPLAY_NONE) {
+    if (li->display == (uint8_t)IUI_DISPLAY_NONE) {
         iui_vec2_t z = { 0.0f, 0.0f };
         return z;
     }
@@ -362,52 +397,56 @@ static iui_vec2_t iui_measure_node(iui_solve_env_t *env, uint32_t idx, float ava
         return cached;
     }
 
+    const iui_layout_ext_t *lx = iui_node_layout_ext_ro(ctx, idx);
     float pt, pr, pb, pl;
-    iui_resolve_edges(li->pad, avail_w, avail_h, env->rem_px, &pt, &pr, &pb, &pl);
+    iui_resolve_pad(li, avail_w, avail_h, env->rem_px, &pt, &pr, &pb, &pl);
     float pad_x = pl + pr;
     float pad_y = pt + pb;
 
-    bool has_w = iui_len_is_definite(li->width);
-    bool has_h = iui_len_is_definite(li->height);
-    float def_w = has_w ? iui_len_resolve(li->width, avail_w, env->rem_px, 0.0f) : avail_w;
-    float def_h = has_h ? iui_len_resolve(li->height, avail_h, env->rem_px, 0.0f) : avail_h;
-    if (iui_len_is_definite(li->max_w)) {
-        float mw = iui_len_resolve(li->max_w, avail_w, env->rem_px, def_w);
+    bool has_w = iui_unit_is_definite(li->width_u);
+    bool has_h = iui_unit_is_definite(li->height_u);
+    float def_w = has_w ? iui_val_resolve(li->width_val, li->width_u, avail_w, env->rem_px, 0.0f) : avail_w;
+    float def_h = has_h ? iui_val_resolve(li->height_val, li->height_u, avail_h, env->rem_px, 0.0f) : avail_h;
+    if (lx && iui_len_is_definite(lx->max_w)) {
+        float mw = iui_len_resolve(lx->max_w, avail_w, env->rem_px, def_w);
         if (def_w > mw) def_w = mw;
     }
     float inner_avail_w = def_w > pad_x ? (def_w - pad_x) : 0.0f;
-    bool  h_definite    = (has_h || li->height.unit == IUI_LEN_GROW);
+    bool  h_definite    = (has_h || li->height_u == (uint8_t)IUI_LEN_GROW);
     float inner_avail_h = (h_definite && def_h > pad_y) ? (def_h - pad_y) : 0.0f;
 
     float out_w = 0.0f, out_h = 0.0f;
 
     if (n->kind[idx] == IUI_NODE_TEXT) {
+        const iui_node_content_t *cn = iui_node_content_ro(ctx, idx);
         iui_vec2_t ts = iui_measure_node_text(ctx, idx, inner_avail_w);
-        if (n->content[idx].overflow == IUI_TEXT_ELLIPSIS && !n->content[idx].wrap &&
+        if (cn && cn->overflow == IUI_TEXT_ELLIPSIS && !cn->wrap &&
             inner_avail_w > 0.0f && ts.x > inner_avail_w) {
             ts.x = inner_avail_w;
         }
         out_w = ts.x + pad_x;
         out_h = ts.y + pad_y;
     } else if (n->kind[idx] == IUI_NODE_ICON) {
-        float sz = (n->content[idx].icon_size_rem > 0.0f ? n->content[idx].icon_size_rem : 1.15f) * env->rem_px;
+        const iui_node_content_t *cn = iui_node_content_ro(ctx, idx);
+        float sz = ((cn && cn->icon_size_rem > 0.0f) ? cn->icon_size_rem : 1.15f) * env->rem_px;
         out_w = sz + pad_x;
         out_h = sz + pad_y;
     } else if (has_w && has_h) {
         out_w = def_w;
         out_h = def_h;
-    } else if (li->display == IUI_DISPLAY_GRID) {
+    } else if (li->display == (uint8_t)IUI_DISPLAY_GRID) {
+        const iui_grid_data_t *gd = iui_node_grid_ro(ctx, idx);
         iui_grid_track_t eff_cols[IUI_GRID_MAX_TRACKS];
         uint32_t ncol = 1u;
-        float gx = iui_len_resolve(li->gap_x, inner_avail_w, env->rem_px, 0.0f);
-        float gy = iui_len_resolve(li->gap_y, inner_avail_h, env->rem_px, 0.0f);
-        if (li->grid_auto_fit) {
+        float gx = iui_val_resolve(li->gap_x_val, li->gap_x_u, inner_avail_w, env->rem_px, 0.0f);
+        float gy = iui_val_resolve(li->gap_y_val, li->gap_y_u, inner_avail_h, env->rem_px, 0.0f);
+        if (gd && gd->grid_auto_fit) {
             uint32_t g_items = 0u;
             for (uint32_t c = n->first_child[idx]; c != IUI_INVALID_IDX; c = n->next_sib[c]) {
-                if (n->alive[c] && n->layout_in[c].display != IUI_DISPLAY_NONE &&
-                    n->layout_in[c].pos == IUI_POS_RELATIVE) g_items++;
+                if (n->alive[c] && n->layout_hot[c].display != (uint8_t)IUI_DISPLAY_NONE &&
+                    n->layout_hot[c].pos == (uint8_t)IUI_POS_RELATIVE) g_items++;
             }
-            float mn = fmaxf(1.0f, iui_track_min_px(li->grid_auto_fit_track, inner_avail_w, env->rem_px));
+            float mn = fmaxf(1.0f, iui_track_min_px(gd->grid_auto_fit_track, inner_avail_w, env->rem_px));
             ncol = (uint32_t)floorf((inner_avail_w + gx) / (mn + gx));
             if (g_items > 0u && ncol > g_items) ncol = g_items;
             if (ncol < 1u) ncol = 1u;
@@ -417,11 +456,11 @@ static iui_vec2_t iui_measure_node(iui_solve_env_t *env, uint32_t idx, float ava
                 eff_cols[0].kind = IUI_TRACK_FR;
                 eff_cols[0].val  = 1.0f;
             } else {
-                for (uint32_t c = 0; c < ncol; c++) eff_cols[c] = li->grid_auto_fit_track;
+                for (uint32_t c = 0; c < ncol; c++) eff_cols[c] = gd->grid_auto_fit_track;
             }
-        } else if (li->grid_col_count > 0u) {
-            ncol = li->grid_col_count;
-            memcpy(eff_cols, li->grid_cols, (size_t)ncol * sizeof(iui_grid_track_t));
+        } else if (gd && gd->grid_col_count > 0u) {
+            ncol = gd->grid_col_count;
+            memcpy(eff_cols, gd->grid_cols, (size_t)ncol * sizeof(iui_grid_track_t));
         } else {
             eff_cols[0].kind = IUI_TRACK_FR; eff_cols[0].val = 1.0f;
         }
@@ -431,9 +470,9 @@ static iui_vec2_t iui_measure_node(iui_solve_env_t *env, uint32_t idx, float ava
         float row_h = 0.0f, tot_h = 0.0f;
         uint32_t col_i = 0u, rows_n = 0u;
         for (uint32_t c = n->first_child[idx]; c != IUI_INVALID_IDX; c = n->next_sib[c]) {
-            if (!n->alive[c] || n->layout_in[c].display == IUI_DISPLAY_NONE) continue;
-            if (n->layout_in[c].pos != IUI_POS_RELATIVE) continue;
-            uint32_t span = n->layout_in[c].grid_col_span > 1u ? n->layout_in[c].grid_col_span : 1u;
+            if (!n->alive[c] || n->layout_hot[c].display == (uint8_t)IUI_DISPLAY_NONE) continue;
+            if (n->layout_hot[c].pos != (uint8_t)IUI_POS_RELATIVE) continue;
+            uint32_t span = n->layout_hot[c].grid_col_span > 1u ? n->layout_hot[c].grid_col_span : 1u;
             if (col_i + span > ncol && col_i > 0u) {
                 tot_h += row_h + (rows_n > 0u ? gy : 0.0f);
                 rows_n++;
@@ -460,16 +499,17 @@ static iui_vec2_t iui_measure_node(iui_solve_env_t *env, uint32_t idx, float ava
     } else {
         /* Flex intrinsic measure */
         bool is_row = (li->dir == IUI_DIR_ROW || li->dir == IUI_DIR_ROW_REV);
-        float main_gap  = iui_len_resolve(is_row ? li->gap_x : li->gap_y,
-                                          is_row ? inner_avail_w : inner_avail_h, env->rem_px, 0.0f);
-        float cross_gap = iui_len_resolve(is_row ? li->gap_y : li->gap_x,
-                                          is_row ? inner_avail_h : inner_avail_w, env->rem_px, 0.0f);
+        bool wrap   = (li->flags & IUI_LH_WRAP) != 0u;
+        float main_gap  = is_row ? iui_val_resolve(li->gap_x_val, li->gap_x_u, inner_avail_w, env->rem_px, 0.0f)
+                                 : iui_val_resolve(li->gap_y_val, li->gap_y_u, inner_avail_h, env->rem_px, 0.0f);
+        float cross_gap = is_row ? iui_val_resolve(li->gap_y_val, li->gap_y_u, inner_avail_h, env->rem_px, 0.0f)
+                                 : iui_val_resolve(li->gap_x_val, li->gap_x_u, inner_avail_w, env->rem_px, 0.0f);
         float line_main = 0.0f, line_cross = 0.0f;
         float max_main  = 0.0f, tot_cross  = 0.0f;
         uint32_t line_items = 0u, lines_n = 0u;
         float main_limit = is_row ? inner_avail_w : inner_avail_h;
 
-        if (is_row && !li->wrap && inner_avail_w > 0.0f) {
+        if (is_row && !wrap && inner_avail_w > 0.0f) {
             /* CSS Flexbox §9.4: solve hypothetical main sizes and re-measure cross height
              * when flex-grow or flex-shrink narrows a row child (so wrapped text height is exact). */
             typedef struct {
@@ -484,8 +524,8 @@ static iui_vec2_t iui_measure_node(iui_solve_env_t *env, uint32_t idx, float ava
 
             uint32_t n_flow = 0u;
             for (uint32_t c = n->first_child[idx]; c != IUI_INVALID_IDX; c = n->next_sib[c]) {
-                if (n->alive[c] && n->layout_in[c].display != IUI_DISPLAY_NONE &&
-                    n->layout_in[c].pos == IUI_POS_RELATIVE) n_flow++;
+                if (n->alive[c] && n->layout_hot[c].display != (uint8_t)IUI_DISPLAY_NONE &&
+                    n->layout_hot[c].pos == (uint8_t)IUI_POS_RELATIVE) n_flow++;
             }
             mrow_item_t stack_m[32];
             mrow_item_t *mit = stack_m;
@@ -497,25 +537,26 @@ static iui_vec2_t iui_measure_node(iui_solve_env_t *env, uint32_t idx, float ava
                 float sum_base = (n_flow > 1u) ? main_gap * (float)(n_flow - 1u) : 0.0f;
                 float grow_sum = 0.0f;
                 for (uint32_t c = n->first_child[idx]; c != IUI_INVALID_IDX; c = n->next_sib[c]) {
-                    if (!n->alive[c] || n->layout_in[c].display == IUI_DISPLAY_NONE) continue;
-                    if (n->layout_in[c].pos != IUI_POS_RELATIVE) continue;
-                    const iui_layout_in_t *cli = &n->layout_in[c];
+                    if (!n->alive[c] || n->layout_hot[c].display == (uint8_t)IUI_DISPLAY_NONE) continue;
+                    if (n->layout_hot[c].pos != (uint8_t)IUI_POS_RELATIVE) continue;
+                    const iui_layout_hot_t *cli = &n->layout_hot[c];
+                    const iui_layout_ext_t *clx = iui_node_layout_ext_ro(ctx, c);
                     mrow_item_t *it = &mit[fi++];
                     it->idx = c;
-                    iui_resolve_edges(cli->margin, inner_avail_w, inner_avail_h, env->rem_px,
-                                      &it->mt, &it->mr, &it->mb, &it->ml);
+                    iui_resolve_margin(clx, inner_avail_w, inner_avail_h, env->rem_px,
+                                       &it->mt, &it->mr, &it->mb, &it->ml);
                     iui_vec2_t cs = iui_measure_node(env, c, inner_avail_w, inner_avail_h);
                     float basis = cs.x;
-                    if (iui_len_is_definite(cli->flex_basis)) {
-                        basis = iui_len_resolve(cli->flex_basis, inner_avail_w, env->rem_px, basis);
-                    } else if (cli->width.unit == IUI_LEN_GROW) {
+                    if (clx && iui_len_is_definite(clx->flex_basis)) {
+                        basis = iui_len_resolve(clx->flex_basis, inner_avail_w, env->rem_px, basis);
+                    } else if (cli->width_u == (uint8_t)IUI_LEN_GROW) {
                         basis = 0.0f;
                     }
                     it->base_w  = basis;
                     it->final_w = basis;
                     it->h       = cs.y;
                     it->grow    = cli->flex_grow > 0.0f ? cli->flex_grow
-                                : (cli->width.unit == IUI_LEN_GROW ? cli->width.val : 0.0f);
+                                : (cli->width_u == (uint8_t)IUI_LEN_GROW ? cli->width_val : 0.0f);
                     it->shrink  = cli->flex_shrink;
                     sum_base   += basis + it->ml + it->mr;
                     grow_sum   += it->grow;
@@ -525,13 +566,13 @@ static iui_vec2_t iui_measure_node(iui_solve_env_t *env, uint32_t idx, float ava
                 if (free_m > 0.0f && grow_sum > 0.0f) {
                     for (uint32_t k = 0; k < fi; k++) {
                         if (mit[k].grow > 0.0f) {
-                            const iui_layout_in_t *cli = &n->layout_in[mit[k].idx];
+                            const iui_layout_ext_t *clx = iui_node_layout_ext_ro(ctx, mit[k].idx);
                             float target = mit[k].base_w + free_m * (mit[k].grow / grow_sum);
-                            mit[k].final_w = iui_clamp_axis(target, cli->min_w, cli->max_w, inner_avail_w, env->rem_px);
+                            mit[k].final_w = iui_clamp_axis_ext(target, clx, true, inner_avail_w, env->rem_px);
                             width_adjusted = true;
                         }
                     }
-                } else if (free_m < 0.0f && !li->scroll_x) {
+                } else if (free_m < 0.0f && !(li->flags & IUI_LH_SCROLL_X)) {
                     float shrink_sum = 0.0f;
                     for (uint32_t k = 0; k < fi; k++) {
                         shrink_sum += mit[k].shrink * fmaxf(1.0f, mit[k].base_w);
@@ -539,10 +580,10 @@ static iui_vec2_t iui_measure_node(iui_solve_env_t *env, uint32_t idx, float ava
                     if (shrink_sum > 0.0f) {
                         float deficit = -free_m;
                         for (uint32_t k = 0; k < fi; k++) {
-                            const iui_layout_in_t *cli = &n->layout_in[mit[k].idx];
+                            const iui_layout_ext_t *clx = iui_node_layout_ext_ro(ctx, mit[k].idx);
                             float w_sh = mit[k].shrink * fmaxf(1.0f, mit[k].base_w);
                             float target = mit[k].base_w - deficit * (w_sh / shrink_sum);
-                            mit[k].final_w = iui_clamp_axis(target, cli->min_w, cli->max_w, inner_avail_w, env->rem_px);
+                            mit[k].final_w = iui_clamp_axis_ext(target, clx, true, inner_avail_w, env->rem_px);
                             width_adjusted = true;
                         }
                     }
@@ -551,7 +592,7 @@ static iui_vec2_t iui_measure_node(iui_solve_env_t *env, uint32_t idx, float ava
                 for (uint32_t k = 0; k < fi; k++) {
                     if (width_adjusted && mit[k].final_w > 0.5f &&
                         fabsf(mit[k].final_w - inner_avail_w) > 0.5f &&
-                        !iui_len_is_definite(n->layout_in[mit[k].idx].height)) {
+                        !iui_unit_is_definite(n->layout_hot[mit[k].idx].height_u)) {
                         iui_vec2_t rm = iui_measure_node(env, mit[k].idx, mit[k].final_w, inner_avail_h);
                         mit[k].h = rm.y;
                     }
@@ -564,15 +605,15 @@ static iui_vec2_t iui_measure_node(iui_solve_env_t *env, uint32_t idx, float ava
             }
         } else {
             for (uint32_t c = n->first_child[idx]; c != IUI_INVALID_IDX; c = n->next_sib[c]) {
-                if (!n->alive[c] || n->layout_in[c].display == IUI_DISPLAY_NONE) continue;
-                if (n->layout_in[c].pos != IUI_POS_RELATIVE) continue;
+                if (!n->alive[c] || n->layout_hot[c].display == (uint8_t)IUI_DISPLAY_NONE) continue;
+                if (n->layout_hot[c].pos != (uint8_t)IUI_POS_RELATIVE) continue;
                 float mt, mr, mb, ml;
-                iui_resolve_edges(n->layout_in[c].margin, inner_avail_w, inner_avail_h, env->rem_px, &mt, &mr, &mb, &ml);
+                iui_resolve_margin(iui_node_layout_ext_ro(ctx, c), inner_avail_w, inner_avail_h, env->rem_px, &mt, &mr, &mb, &ml);
                 iui_vec2_t cs = iui_measure_node(env, c, inner_avail_w, inner_avail_h);
                 float cm = (is_row ? (cs.x + ml + mr) : (cs.y + mt + mb));
                 float cc = (is_row ? (cs.y + mt + mb) : (cs.x + ml + mr));
 
-                if (li->wrap && line_items > 0u && main_limit > 0.0f &&
+                if (wrap && line_items > 0u && main_limit > 0.0f &&
                     (line_main + main_gap + cm) > main_limit + 0.01f) {
                     if (line_main > max_main) max_main = line_main;
                     tot_cross += line_cross + (lines_n > 0u ? cross_gap : 0.0f);
@@ -597,16 +638,16 @@ static iui_vec2_t iui_measure_node(iui_solve_env_t *env, uint32_t idx, float ava
     }
 
     if (has_w) out_w = def_w;
-    else if (li->width.unit == IUI_LEN_GROW && avail_w > 0.0f) {
-        out_w = li->scroll_x ? avail_w : fmaxf(out_w, avail_w);
+    else if (li->width_u == (uint8_t)IUI_LEN_GROW && avail_w > 0.0f) {
+        out_w = (li->flags & IUI_LH_SCROLL_X) ? avail_w : fmaxf(out_w, avail_w);
     }
     if (has_h) out_h = def_h;
-    else if (li->height.unit == IUI_LEN_GROW && avail_h > 0.0f) {
-        out_h = li->scroll_y ? avail_h : fmaxf(out_h, avail_h);
+    else if (li->height_u == (uint8_t)IUI_LEN_GROW && avail_h > 0.0f) {
+        out_h = (li->flags & IUI_LH_SCROLL_Y) ? avail_h : fmaxf(out_h, avail_h);
     }
 
-    out_w = iui_clamp_axis(out_w, li->min_w, li->max_w, avail_w, env->rem_px);
-    out_h = iui_clamp_axis(out_h, li->min_h, li->max_h, avail_h, env->rem_px);
+    out_w = iui_clamp_axis_ext(out_w, lx, true,  avail_w, env->rem_px);
+    out_h = iui_clamp_axis_ext(out_h, lx, false, avail_h, env->rem_px);
 
     lo->measure_valid  = true;
     lo->cache_avail_w  = avail_w;
@@ -641,28 +682,33 @@ static void iui_layout_flex_children(iui_solve_env_t *env, uint32_t idx,
                                      iui_rect_t child_clip) {
     iui_ctx_t *ctx = env->ctx;
     iui_nodes_soa_t *n = &ctx->nodes;
-    const iui_layout_in_t *li = &n->layout_in[idx];
+    const iui_layout_hot_t *li = &n->layout_hot[idx];
     iui_layout_out_t *lo = &n->layout_out[idx];
 
     float pt, pr, pb, pl;
-    iui_resolve_edges(li->pad, w, h, env->rem_px, &pt, &pr, &pb, &pl);
+    iui_resolve_pad(li, w, h, env->rem_px, &pt, &pr, &pb, &pl);
     pr += lo->gutter_r;
     pb += lo->gutter_b;
     float inner_w = w > (pl + pr) ? (w - pl - pr) : 0.0f;
     float inner_h = h > (pt + pb) ? (h - pt - pb) : 0.0f;
 
-    bool is_row = (li->dir == IUI_DIR_ROW || li->dir == IUI_DIR_ROW_REV);
-    bool is_rev = (li->dir == IUI_DIR_ROW_REV || li->dir == IUI_DIR_COL_REV);
+    bool is_row = (li->dir == (uint8_t)IUI_DIR_ROW || li->dir == (uint8_t)IUI_DIR_ROW_REV);
+    bool is_rev = (li->dir == (uint8_t)IUI_DIR_ROW_REV || li->dir == (uint8_t)IUI_DIR_COL_REV);
+    bool wrap   = (li->flags & IUI_LH_WRAP) != 0u;
+    bool scr_x  = (li->flags & IUI_LH_SCROLL_X) != 0u;
+    bool scr_y  = (li->flags & IUI_LH_SCROLL_Y) != 0u;
     float main_avail  = is_row ? inner_w : inner_h;
     float cross_avail = is_row ? inner_h : inner_w;
-    float main_gap  = iui_len_resolve(is_row ? li->gap_x : li->gap_y, main_avail, env->rem_px, 0.0f);
-    float cross_gap = iui_len_resolve(is_row ? li->gap_y : li->gap_x, cross_avail, env->rem_px, 0.0f);
+    float main_gap  = is_row ? iui_val_resolve(li->gap_x_val, li->gap_x_u, main_avail, env->rem_px, 0.0f)
+                             : iui_val_resolve(li->gap_y_val, li->gap_y_u, main_avail, env->rem_px, 0.0f);
+    float cross_gap = is_row ? iui_val_resolve(li->gap_y_val, li->gap_y_u, cross_avail, env->rem_px, 0.0f)
+                             : iui_val_resolve(li->gap_x_val, li->gap_x_u, cross_avail, env->rem_px, 0.0f);
 
     /* Collect flow children */
     uint32_t n_flow = 0u;
     for (uint32_t c = n->first_child[idx]; c != IUI_INVALID_IDX; c = n->next_sib[c]) {
-        if (!n->alive[c] || n->layout_in[c].display == IUI_DISPLAY_NONE) continue;
-        if (n->layout_in[c].pos == IUI_POS_RELATIVE) n_flow++;
+        if (!n->alive[c] || n->layout_hot[c].display == (uint8_t)IUI_DISPLAY_NONE) continue;
+        if (n->layout_hot[c].pos == (uint8_t)IUI_POS_RELATIVE) n_flow++;
     }
 
     iui_flex_item_t stack_items[32];
@@ -676,20 +722,21 @@ static void iui_layout_flex_children(iui_solve_env_t *env, uint32_t idx,
     uint32_t iter = is_rev ? n->last_child[idx] : n->first_child[idx];
     while (iter != IUI_INVALID_IDX) {
         uint32_t next = is_rev ? n->prev_sib[iter] : n->next_sib[iter];
-        if (n->alive[iter] && n->layout_in[iter].display != IUI_DISPLAY_NONE &&
-            n->layout_in[iter].pos == IUI_POS_RELATIVE) {
-            const iui_layout_in_t *cli = &n->layout_in[iter];
+        if (n->alive[iter] && n->layout_hot[iter].display != (uint8_t)IUI_DISPLAY_NONE &&
+            n->layout_hot[iter].pos == (uint8_t)IUI_POS_RELATIVE) {
+            const iui_layout_hot_t *cli = &n->layout_hot[iter];
+            const iui_layout_ext_t *clx = iui_node_layout_ext_ro(ctx, iter);
             iui_flex_item_t *it = &items[fi++];
             it->idx = iter;
-            iui_resolve_edges(cli->margin, inner_w, inner_h, env->rem_px,
-                              &it->mt, &it->mr, &it->mb, &it->ml);
+            iui_resolve_margin(clx, inner_w, inner_h, env->rem_px,
+                               &it->mt, &it->mr, &it->mb, &it->ml);
             iui_vec2_t ms = iui_measure_node(env, iter, inner_w, inner_h);
 
             float basis = is_row ? ms.x : ms.y;
-            if (iui_len_is_definite(cli->flex_basis)) {
-                basis = iui_len_resolve(cli->flex_basis, main_avail, env->rem_px, basis);
-            } else if ((is_row && cli->width.unit == IUI_LEN_GROW) ||
-                       (!is_row && cli->height.unit == IUI_LEN_GROW)) {
+            if (clx && iui_len_is_definite(clx->flex_basis)) {
+                basis = iui_len_resolve(clx->flex_basis, main_avail, env->rem_px, basis);
+            } else if ((is_row && cli->width_u == (uint8_t)IUI_LEN_GROW) ||
+                       (!is_row && cli->height_u == (uint8_t)IUI_LEN_GROW)) {
                 basis = 0.0f;
             }
             it->base_main  = basis;
@@ -697,8 +744,8 @@ static void iui_layout_flex_children(iui_solve_env_t *env, uint32_t idx,
             it->cross_size = is_row ? ms.y : ms.x;
             it->grow       = cli->flex_grow;
             if (it->grow <= 0.0f) {
-                if (is_row && cli->width.unit == IUI_LEN_GROW)       it->grow = cli->width.val;
-                else if (!is_row && cli->height.unit == IUI_LEN_GROW) it->grow = cli->height.val;
+                if (is_row && cli->width_u == (uint8_t)IUI_LEN_GROW)       it->grow = cli->width_val;
+                else if (!is_row && cli->height_u == (uint8_t)IUI_LEN_GROW) it->grow = cli->height_val;
             }
             it->shrink     = cli->flex_shrink;
             it->line_idx   = 0u;
@@ -718,7 +765,7 @@ static void iui_layout_flex_children(iui_solve_env_t *env, uint32_t idx,
             float m_ext = items[i].base_main + (is_row ? (items[i].ml + items[i].mr) : (items[i].mt + items[i].mb));
             float c_ext = items[i].cross_size + (is_row ? (items[i].mt + items[i].mb) : (items[i].ml + items[i].mr));
             iui_flex_line_t *cur = &lines[line_count - 1u];
-            if (li->wrap && cur->count > 0u && main_avail > 0.0f &&
+            if (wrap && cur->count > 0u && main_avail > 0.0f &&
                 (cur->main_sum + main_gap + m_ext) > main_avail + 0.01f) {
                 if (line_count >= line_cap) {
                     uint32_t ncap = line_cap * 2u;
@@ -754,16 +801,14 @@ static void iui_layout_flex_children(iui_solve_env_t *env, uint32_t idx,
                 for (uint32_t k = 0; k < ln->count; k++) {
                     iui_flex_item_t *it = &items[ln->start + k];
                     if (it->grow > 0.0f) {
-                        const iui_layout_in_t *cli = &n->layout_in[it->idx];
+                        const iui_layout_ext_t *clx = iui_node_layout_ext_ro(ctx, it->idx);
                         float target = it->base_main + free_m * (it->grow / grow_sum);
-                        it->final_main = is_row
-                            ? iui_clamp_axis(target, cli->min_w, cli->max_w, main_avail, env->rem_px)
-                            : iui_clamp_axis(target, cli->min_h, cli->max_h, main_avail, env->rem_px);
+                        it->final_main = iui_clamp_axis_ext(target, clx, is_row, main_avail, env->rem_px);
                         main_changed = true;
                     }
                 }
             }
-        } else if (free_m < 0.0f && !(is_row ? li->scroll_x : li->scroll_y)) {
+        } else if (free_m < 0.0f && !(is_row ? scr_x : scr_y)) {
             float shrink_sum = 0.0f;
             for (uint32_t k = 0; k < ln->count; k++) {
                 shrink_sum += items[ln->start + k].shrink * fmaxf(1.0f, items[ln->start + k].base_main);
@@ -774,10 +819,8 @@ static void iui_layout_flex_children(iui_solve_env_t *env, uint32_t idx,
                     iui_flex_item_t *it = &items[ln->start + k];
                     float w_sh = it->shrink * fmaxf(1.0f, it->base_main);
                     float target = it->base_main - deficit * (w_sh / shrink_sum);
-                    const iui_layout_in_t *cli = &n->layout_in[it->idx];
-                    it->final_main = is_row
-                        ? iui_clamp_axis(target, cli->min_w, cli->max_w, main_avail, env->rem_px)
-                        : iui_clamp_axis(target, cli->min_h, cli->max_h, main_avail, env->rem_px);
+                    const iui_layout_ext_t *clx = iui_node_layout_ext_ro(ctx, it->idx);
+                    it->final_main = iui_clamp_axis_ext(target, clx, is_row, main_avail, env->rem_px);
                     main_changed = true;
                 }
             }
@@ -788,7 +831,7 @@ static void iui_layout_flex_children(iui_solve_env_t *env, uint32_t idx,
             for (uint32_t k = 0; k < ln->count; k++) {
                 iui_flex_item_t *it = &items[ln->start + k];
                 if (it->final_main > 0.5f && fabsf(it->final_main - inner_w) > 0.5f &&
-                    !iui_len_is_definite(n->layout_in[it->idx].height)) {
+                    !iui_unit_is_definite(n->layout_hot[it->idx].height_u)) {
                     iui_vec2_t rm = iui_measure_node(env, it->idx, it->final_main, inner_h);
                     it->cross_size = rm.y;
                 }
@@ -800,10 +843,10 @@ static void iui_layout_flex_children(iui_solve_env_t *env, uint32_t idx,
     }
 
     /* Single-line cross sizing: match cross_avail, and in non-scroll_x columns never inflate above cross_avail */
-    if (line_count == 1u && !li->wrap) {
-        bool has_cross = is_row ? (iui_len_is_definite(li->height) || li->height.unit == IUI_LEN_GROW || cross_avail > 0.0f)
-                                : (iui_len_is_definite(li->width)  || li->width.unit  == IUI_LEN_GROW || cross_avail > 0.0f);
-        if (!is_row && !li->scroll_x && cross_avail > 0.0f) {
+    if (line_count == 1u && !wrap) {
+        bool has_cross = is_row ? (iui_unit_is_definite(li->height_u) || li->height_u == (uint8_t)IUI_LEN_GROW || cross_avail > 0.0f)
+                                : (iui_unit_is_definite(li->width_u)  || li->width_u  == (uint8_t)IUI_LEN_GROW || cross_avail > 0.0f);
+        if (!is_row && !scr_x && cross_avail > 0.0f) {
             lines[0].cross_size = cross_avail;
         } else if (has_cross && cross_avail > lines[0].cross_size) {
             lines[0].cross_size = cross_avail;
@@ -856,8 +899,9 @@ static void iui_layout_flex_children(iui_solve_env_t *env, uint32_t idx,
 
         for (uint32_t k = 0; k < ln->count; k++) {
             iui_flex_item_t *it = &items[ln->start + k];
-            const iui_layout_in_t *cli = &n->layout_in[it->idx];
-            iui_align_t al = (cli->align_self != IUI_ALIGN_AUTO) ? cli->align_self : li->align_items;
+            const iui_layout_hot_t *cli = &n->layout_hot[it->idx];
+            iui_align_t al = (cli->align_self != (uint8_t)IUI_ALIGN_AUTO)
+                           ? (iui_align_t)cli->align_self : (iui_align_t)li->align_items;
 
             float m_lead  = is_row ? it->ml : it->mt;
             float m_trail = is_row ? it->mr : it->mb;
@@ -865,18 +909,18 @@ static void iui_layout_flex_children(iui_solve_env_t *env, uint32_t idx,
             float c_trail = is_row ? it->mb : it->mr;
 
             float c_size = it->cross_size;
-            bool cross_def = is_row ? iui_len_is_definite(cli->height) : iui_len_is_definite(cli->width);
+            bool cross_def = is_row ? iui_unit_is_definite(cli->height_u) : iui_unit_is_definite(cli->width_u);
             if (al == IUI_STRETCH && !cross_def) {
                 float stretch_t = ln->cross_size - c_lead - c_trail;
                 if (stretch_t > 0.0f) {
-                    c_size = is_row
-                        ? iui_clamp_axis(stretch_t, cli->min_h, cli->max_h, ln->cross_size, env->rem_px)
-                        : iui_clamp_axis(stretch_t, cli->min_w, cli->max_w, ln->cross_size, env->rem_px);
+                    const iui_layout_ext_t *clx = iui_node_layout_ext_ro(ctx, it->idx);
+                    c_size = iui_clamp_axis_ext(stretch_t, clx, !is_row, ln->cross_size, env->rem_px);
                 }
-            } else if (!is_row && !li->scroll_x && !cross_def && cross_avail > 0.0f) {
+            } else if (!is_row && !scr_x && !cross_def && cross_avail > 0.0f) {
                 float max_c = cross_avail > (c_lead + c_trail) ? (cross_avail - c_lead - c_trail) : 0.0f;
                 if (c_size > max_c) {
-                    c_size = iui_clamp_axis(max_c, cli->min_w, cli->max_w, cross_avail, env->rem_px);
+                    const iui_layout_ext_t *clx = iui_node_layout_ext_ro(ctx, it->idx);
+                    c_size = iui_clamp_axis_ext(max_c, clx, true, cross_avail, env->rem_px);
                 }
             }
 
@@ -894,9 +938,10 @@ static void iui_layout_flex_children(iui_solve_env_t *env, uint32_t idx,
 
             iui_layout_node(env, it->idx, cx, cy, cw, ch, child_clip);
 
-            float ext_w = (li->scroll_x && !n->layout_in[it->idx].scroll_x && !n->layout_in[it->idx].clip_overflow)
+            uint8_t cflags = n->layout_hot[it->idx].flags;
+            float ext_w = (scr_x && !(cflags & (IUI_LH_SCROLL_X | IUI_LH_CLIP_OVERFLOW)))
                         ? fmaxf(cw, n->layout_out[it->idx].content_w) : cw;
-            float ext_h = (li->scroll_y && !n->layout_in[it->idx].scroll_y && !n->layout_in[it->idx].clip_overflow)
+            float ext_h = (scr_y && !(cflags & (IUI_LH_SCROLL_Y | IUI_LH_CLIP_OVERFLOW)))
                         ? fmaxf(ch, n->layout_out[it->idx].content_h) : ch;
             float right_rel  = (cx + lo->scroll_x - x) + ext_w + it->mr;
             float bottom_rel = (cy + lo->scroll_y - y) + ext_h + it->mb;
@@ -920,27 +965,28 @@ static void iui_layout_grid_children(iui_solve_env_t *env, uint32_t idx,
                                      iui_rect_t child_clip) {
     iui_ctx_t *ctx = env->ctx;
     iui_nodes_soa_t *n = &ctx->nodes;
-    const iui_layout_in_t *li = &n->layout_in[idx];
+    const iui_layout_hot_t *li = &n->layout_hot[idx];
+    const iui_grid_data_t  *gd = iui_node_grid_ro(ctx, idx);
     iui_layout_out_t *lo = &n->layout_out[idx];
 
     float pt, pr, pb, pl;
-    iui_resolve_edges(li->pad, w, h, env->rem_px, &pt, &pr, &pb, &pl);
+    iui_resolve_pad(li, w, h, env->rem_px, &pt, &pr, &pb, &pl);
     pr += lo->gutter_r;
     pb += lo->gutter_b;
     float inner_w = w > (pl + pr) ? (w - pl - pr) : 0.0f;
     float inner_h = h > (pt + pb) ? (h - pt - pb) : 0.0f;
-    float gx = iui_len_resolve(li->gap_x, inner_w, env->rem_px, 0.0f);
-    float gy = iui_len_resolve(li->gap_y, inner_h, env->rem_px, 0.0f);
+    float gx = iui_val_resolve(li->gap_x_val, li->gap_x_u, inner_w, env->rem_px, 0.0f);
+    float gy = iui_val_resolve(li->gap_y_val, li->gap_y_u, inner_h, env->rem_px, 0.0f);
 
     iui_grid_track_t eff_cols[IUI_GRID_MAX_TRACKS];
     uint32_t ncol = 1u;
-    if (li->grid_auto_fit) {
+    if (gd && gd->grid_auto_fit) {
         uint32_t g_items = 0u;
         for (uint32_t c = n->first_child[idx]; c != IUI_INVALID_IDX; c = n->next_sib[c]) {
-            if (n->alive[c] && n->layout_in[c].display != IUI_DISPLAY_NONE &&
-                n->layout_in[c].pos == IUI_POS_RELATIVE) g_items++;
+            if (n->alive[c] && n->layout_hot[c].display != (uint8_t)IUI_DISPLAY_NONE &&
+                n->layout_hot[c].pos == (uint8_t)IUI_POS_RELATIVE) g_items++;
         }
-        float mn = fmaxf(1.0f, iui_track_min_px(li->grid_auto_fit_track, inner_w, env->rem_px));
+        float mn = fmaxf(1.0f, iui_track_min_px(gd->grid_auto_fit_track, inner_w, env->rem_px));
         ncol = (uint32_t)floorf((inner_w + gx) / (mn + gx));
         if (g_items > 0u && ncol > g_items) ncol = g_items;
         if (ncol < 1u) ncol = 1u;
@@ -950,11 +996,11 @@ static void iui_layout_grid_children(iui_solve_env_t *env, uint32_t idx,
             eff_cols[0].kind = IUI_TRACK_FR;
             eff_cols[0].val  = 1.0f;
         } else {
-            for (uint32_t c = 0; c < ncol; c++) eff_cols[c] = li->grid_auto_fit_track;
+            for (uint32_t c = 0; c < ncol; c++) eff_cols[c] = gd->grid_auto_fit_track;
         }
-    } else if (li->grid_col_count > 0u) {
-        ncol = li->grid_col_count;
-        memcpy(eff_cols, li->grid_cols, (size_t)ncol * sizeof(iui_grid_track_t));
+    } else if (gd && gd->grid_col_count > 0u) {
+        ncol = gd->grid_col_count;
+        memcpy(eff_cols, gd->grid_cols, (size_t)ncol * sizeof(iui_grid_track_t));
     } else {
         eff_cols[0].kind = IUI_TRACK_FR; eff_cols[0].val = 1.0f;
     }
@@ -980,8 +1026,8 @@ static void iui_layout_grid_children(iui_solve_env_t *env, uint32_t idx,
 
     uint32_t n_flow = 0u;
     for (uint32_t c = n->first_child[idx]; c != IUI_INVALID_IDX; c = n->next_sib[c]) {
-        if (n->alive[c] && n->layout_in[c].display != IUI_DISPLAY_NONE &&
-            n->layout_in[c].pos == IUI_POS_RELATIVE) n_flow++;
+        if (n->alive[c] && n->layout_hot[c].display != (uint8_t)IUI_DISPLAY_NONE &&
+            n->layout_hot[c].pos == (uint8_t)IUI_POS_RELATIVE) n_flow++;
     }
     if (n_flow == 0u) {
         lo->content_w = pl + pr;
@@ -994,9 +1040,9 @@ static void iui_layout_grid_children(iui_solve_env_t *env, uint32_t idx,
 
     uint32_t cur_col = 0u, cur_row = 0u, max_row = 0u, ci = 0u;
     for (uint32_t c = n->first_child[idx]; c != IUI_INVALID_IDX; c = n->next_sib[c]) {
-        if (!n->alive[c] || n->layout_in[c].display == IUI_DISPLAY_NONE) continue;
-        if (n->layout_in[c].pos != IUI_POS_RELATIVE) continue;
-        const iui_layout_in_t *cli = &n->layout_in[c];
+        if (!n->alive[c] || n->layout_hot[c].display == (uint8_t)IUI_DISPLAY_NONE) continue;
+        if (n->layout_hot[c].pos != (uint8_t)IUI_POS_RELATIVE) continue;
+        const iui_layout_hot_t *cli = &n->layout_hot[c];
         uint32_t cspan = cli->grid_col_span > 1u ? cli->grid_col_span : 1u;
         uint32_t rspan = cli->grid_row_span > 1u ? cli->grid_row_span : 1u;
         if (cspan > ncol) cspan = ncol;
@@ -1028,18 +1074,19 @@ static void iui_layout_grid_children(iui_solve_env_t *env, uint32_t idx,
         if (cur_col >= ncol) { cur_col = 0u; cur_row++; }
     }
 
-    uint32_t nrow = max_row > li->grid_row_count ? max_row : li->grid_row_count;
+    uint8_t gr_cnt = gd ? gd->grid_row_count : 0u;
+    uint32_t nrow = max_row > gr_cnt ? max_row : gr_cnt;
     if (nrow == 0u) nrow = 1u;
     float *row_h = (float *)iui_mem_calloc(&ctx->alloc, nrow, sizeof(float));
     float *row_y = (float *)iui_mem_calloc(&ctx->alloc, nrow, sizeof(float));
     if (row_h && row_y) {
-        if (li->grid_row_count > 0u) {
-            iui_solve_grid_tracks(li->grid_rows, li->grid_row_count, inner_h, gy, env->rem_px, row_h);
+        if (gd && gr_cnt > 0u) {
+            iui_solve_grid_tracks(gd->grid_rows, gr_cnt, inner_h, gy, env->rem_px, row_h);
         }
         for (uint32_t i = 0; i < ci; i++) {
             if (cells[i].rspan == 1u && cells[i].row < nrow) {
-                bool explicit_r = (cells[i].row < li->grid_row_count &&
-                                   li->grid_rows[cells[i].row].kind != IUI_TRACK_AUTO);
+                bool explicit_r = (gd && cells[i].row < gr_cnt &&
+                                   gd->grid_rows[cells[i].row].kind != IUI_TRACK_AUTO);
                 if (!explicit_r && cells[i].meas_h > row_h[cells[i].row]) {
                     row_h[cells[i].row] = cells[i].meas_h;
                 }
@@ -1072,10 +1119,10 @@ static void iui_layout_node(iui_solve_env_t *env, uint32_t idx, float x, float y
                             float w, float h, iui_rect_t clip) {
     iui_ctx_t *ctx = env->ctx;
     iui_nodes_soa_t *n = &ctx->nodes;
-    const iui_layout_in_t *li = &n->layout_in[idx];
+    const iui_layout_hot_t *li = &n->layout_hot[idx];
     iui_layout_out_t *lo = &n->layout_out[idx];
 
-    if (li->display == IUI_DISPLAY_NONE) {
+    if (li->display == (uint8_t)IUI_DISPLAY_NONE) {
         lo->rect.w = 0.0f; lo->rect.h = 0.0f;
         lo->place_valid = false;
         n->dirty[idx] &= (uint8_t)~(IUI_DIRTY_LAYOUT | IUI_DIRTY_SUBTREE);
@@ -1107,13 +1154,15 @@ static void iui_layout_node(iui_solve_env_t *env, uint32_t idx, float x, float y
     lo->clip_rect = clip;
 
     iui_rect_t child_clip = clip;
-    if (li->scroll_x || li->scroll_y || li->clip_overflow) {
+    bool scr_x = (li->flags & IUI_LH_SCROLL_X) != 0u;
+    bool scr_y = (li->flags & IUI_LH_SCROLL_Y) != 0u;
+    if (scr_x || scr_y || (li->flags & IUI_LH_CLIP_OVERFLOW)) {
         child_clip = iui_rect_intersect(clip, lo->rect);
     }
 
     /* Clamp scroll before positioning children */
-    if (!li->scroll_x) lo->scroll_x = 0.0f;
-    if (!li->scroll_y) lo->scroll_y = 0.0f;
+    if (!scr_x) lo->scroll_x = 0.0f;
+    if (!scr_y) lo->scroll_y = 0.0f;
     lo->gutter_r = 0.0f;
     lo->gutter_b = 0.0f;
 
@@ -1125,13 +1174,13 @@ static void iui_layout_node(iui_solve_env_t *env, uint32_t idx, float x, float y
         }
 
         /* Automatic scrollbar gutter reservation when overflowing (bounded <= 2 passes) */
-        if (li->auto_gutter && (li->scroll_y || li->scroll_x)) {
+        if ((li->flags & IUI_LH_AUTO_GUTTER) && (scr_y || scr_x)) {
             float pt, pr, pb, pl;
-            iui_resolve_edges(li->pad, w, h, env->rem_px, &pt, &pr, &pb, &pl);
+            iui_resolve_pad(li, w, h, env->rem_px, &pt, &pr, &pb, &pl);
             float gutter = fmaxf(14.0f, 0.95f * env->rem_px);
             for (int gp = 0; gp < 2; gp++) {
-                float want_r = (li->scroll_y && lo->content_h > h + 1.0f && pr < gutter) ? (gutter - pr) : 0.0f;
-                float want_b = (li->scroll_x && lo->content_w > w + 1.0f && pb < gutter) ? (gutter - pb) : 0.0f;
+                float want_r = (scr_y && lo->content_h > h + 1.0f && pr < gutter) ? (gutter - pr) : 0.0f;
+                float want_b = (scr_x && lo->content_w > w + 1.0f && pb < gutter) ? (gutter - pb) : 0.0f;
                 if (want_r <= lo->gutter_r + 0.25f && want_b <= lo->gutter_b + 0.25f) break;
                 if (want_r > lo->gutter_r) lo->gutter_r = want_r;
                 if (want_b > lo->gutter_b) lo->gutter_b = want_b;
@@ -1151,22 +1200,23 @@ static void iui_layout_node(iui_solve_env_t *env, uint32_t idx, float x, float y
 
         /* Position out-of-flow ABSOLUTE children and queue ANCHORED children */
         for (uint32_t c = n->first_child[idx]; c != IUI_INVALID_IDX; c = n->next_sib[c]) {
-            if (!n->alive[c] || n->layout_in[c].display == IUI_DISPLAY_NONE) continue;
-            if (n->layout_in[c].pos == IUI_POS_ABSOLUTE) {
-                const iui_layout_in_t *cli = &n->layout_in[c];
-                float ix = iui_len_resolve(cli->inset_x, w, env->rem_px, 0.0f);
-                float iy = iui_len_resolve(cli->inset_y, h, env->rem_px, 0.0f);
+            if (!n->alive[c] || n->layout_hot[c].display == (uint8_t)IUI_DISPLAY_NONE) continue;
+            if (n->layout_hot[c].pos == (uint8_t)IUI_POS_ABSOLUTE) {
+                const iui_layout_hot_t *cli = &n->layout_hot[c];
+                const iui_layout_ext_t *clx = iui_node_layout_ext_ro(ctx, c);
+                float ix = clx ? iui_len_resolve(clx->inset_x, w, env->rem_px, 0.0f) : 0.0f;
+                float iy = clx ? iui_len_resolve(clx->inset_y, h, env->rem_px, 0.0f) : 0.0f;
                 iui_vec2_t cs = iui_measure_node(env, c, w, h);
-                float cw = iui_len_is_definite(cli->width)
-                         ? iui_len_resolve(cli->width, w, env->rem_px, cs.x) : cs.x;
-                float ch = iui_len_is_definite(cli->height)
-                         ? iui_len_resolve(cli->height, h, env->rem_px, cs.y) : cs.y;
+                float cw = iui_unit_is_definite(cli->width_u)
+                         ? iui_val_resolve(cli->width_val, cli->width_u, w, env->rem_px, cs.x) : cs.x;
+                float ch = iui_unit_is_definite(cli->height_u)
+                         ? iui_val_resolve(cli->height_val, cli->height_u, h, env->rem_px, cs.y) : cs.y;
                 iui_layout_node(env, c, x + ix - lo->scroll_x, y + iy - lo->scroll_y, cw, ch, child_clip);
                 float abs_r = ix + fmaxf(cw, n->layout_out[c].content_w);
                 float abs_b = iy + fmaxf(ch, n->layout_out[c].content_h);
                 if (abs_r > lo->content_w) lo->content_w = abs_r;
                 if (abs_b > lo->content_h) lo->content_h = abs_b;
-            } else if (n->layout_in[c].pos == IUI_POS_ANCHORED) {
+            } else if (n->layout_hot[c].pos == (uint8_t)IUI_POS_ANCHORED) {
                 iui_env_record_anchored(env, c);
             }
         }
@@ -1175,8 +1225,11 @@ static void iui_layout_node(iui_solve_env_t *env, uint32_t idx, float x, float y
         lo->content_h = h;
     }
 
-    if (n->kind[idx] == IUI_NODE_TEXT && n->content[idx].overflow == IUI_TEXT_ELLIPSIS) {
-        n->content[idx].is_truncated = iui_text_node_is_truncated(ctx, idx);
+    if (n->kind[idx] == IUI_NODE_TEXT) {
+        iui_node_content_t *cn = iui_node_content_mut_if(ctx, idx);
+        if (cn && cn->overflow == IUI_TEXT_ELLIPSIS) {
+            cn->is_truncated = iui_text_node_is_truncated(ctx, idx);
+        }
     }
 
     lo->place_valid  = true;
@@ -1193,21 +1246,24 @@ static void iui_layout_solve_anchored(iui_solve_env_t *env) {
     for (uint32_t i = 0; i < env->anchored_count; i++) {
         uint32_t idx = env->anchored_list[i];
         if (!n->alive[idx]) continue;
-        const iui_layout_in_t *li = &n->layout_in[idx];
+        const iui_layout_hot_t *li = &n->layout_hot[idx];
+        const iui_layout_ext_t *lx = iui_node_layout_ext_ro(ctx, idx);
         uint32_t aidx = 0u;
         iui_rect_t arect = { 0, 0, 0, 0 };
-        if (iui_node_resolve(ctx, li->anchor, &aidx)) {
+        if (lx && iui_node_resolve(ctx, lx->anchor, &aidx)) {
             arect = n->layout_out[aidx].rect;
         }
 
         iui_vec2_t ms = iui_measure_node(env, idx, env->win_w - margin * 2.0f, env->win_h - margin * 2.0f);
-        float w = iui_clamp_axis(ms.x, li->min_w, li->max_w, env->win_w, env->rem_px);
-        float h = iui_clamp_axis(ms.y, li->min_h, li->max_h, env->win_h, env->rem_px);
-        float off = li->anchor_offset_px;
-        iui_side_t side = li->anchor_side;
+        float w = iui_clamp_axis_ext(ms.x, lx, true,  env->win_w, env->rem_px);
+        float h = iui_clamp_axis_ext(ms.y, lx, false, env->win_h, env->rem_px);
+        float off = lx ? lx->anchor_offset_px : 0.0f;
+        iui_side_t side = lx ? (iui_side_t)lx->anchor_side : IUI_SIDE_BOTTOM;
+        uint8_t a_align = lx ? lx->anchor_align : (uint8_t)IUI_START;
+        bool flip_clamp = (li->flags & IUI_LH_FLIP_CLAMP) != 0u;
 
         /* Smart viewport flip if requested */
-        if (li->flip_clamp) {
+        if (flip_clamp) {
             if (side == IUI_SIDE_BOTTOM && (arect.y + arect.h + off + h > env->win_h - margin) &&
                 (arect.y - off - h >= margin)) {
                 side = IUI_SIDE_TOP;
@@ -1232,14 +1288,14 @@ static void iui_layout_solve_anchored(iui_solve_env_t *env) {
         }
 
         if (side == IUI_SIDE_BOTTOM || side == IUI_SIDE_TOP) {
-            if (li->anchor_align == IUI_CENTER)   px = arect.x + (arect.w - w) * 0.5f;
-            else if (li->anchor_align == IUI_END) px = arect.x + arect.w - w;
+            if (a_align == (uint8_t)IUI_CENTER)   px = arect.x + (arect.w - w) * 0.5f;
+            else if (a_align == (uint8_t)IUI_END) px = arect.x + arect.w - w;
         } else {
-            if (li->anchor_align == IUI_CENTER)   py = arect.y + (arect.h - h) * 0.5f;
-            else if (li->anchor_align == IUI_END) py = arect.y + arect.h - h;
+            if (a_align == (uint8_t)IUI_CENTER)   py = arect.y + (arect.h - h) * 0.5f;
+            else if (a_align == (uint8_t)IUI_END) py = arect.y + arect.h - h;
         }
 
-        if (li->flip_clamp) {
+        if (flip_clamp) {
             float max_x = env->win_w - w - margin;
             float max_y = env->win_h - h - margin;
             px = iui_clampf(px, margin, max_x > margin ? max_x : margin);
@@ -1308,13 +1364,13 @@ void iui_layout_stats_reset(iui_ctx_t *ctx) {
 bool iui_sb_compute_geom(const iui_ctx_t *ctx, uint32_t idx, bool horiz,
                          iui_rect_t *out_track, iui_rect_t *out_thumb) {
     if (!ctx || idx >= ctx->nodes.count || !ctx->nodes.alive[idx]) return false;
-    const iui_layout_in_t  *li = &ctx->nodes.layout_in[idx];
+    const iui_layout_hot_t *li = &ctx->nodes.layout_hot[idx];
     const iui_layout_out_t *lo = &ctx->nodes.layout_out[idx];
     if (horiz) {
-        if (!li->scroll_x || lo->content_w <= lo->rect.w + 1.0f || lo->rect.w < 24.0f || lo->rect.h < 16.0f) {
+        if (!(li->flags & IUI_LH_SCROLL_X) || lo->content_w <= lo->rect.w + 1.0f || lo->rect.w < 24.0f || lo->rect.h < 16.0f) {
             return false;
         }
-        bool has_v = li->scroll_y && lo->content_h > lo->rect.h + 1.0f;
+        bool has_v = (li->flags & IUI_LH_SCROLL_Y) && lo->content_h > lo->rect.h + 1.0f;
         float pad = 3.0f;
         float bar_h = 10.0f;
         float tx = lo->rect.x + pad;
@@ -1331,10 +1387,10 @@ bool iui_sb_compute_geom(const iui_ctx_t *ctx, uint32_t idx, bool horiz,
         if (out_thumb) *out_thumb = (iui_rect_t){ thumb_x, ty, thumb_w, bar_h };
         return true;
     } else {
-        if (!li->scroll_y || lo->content_h <= lo->rect.h + 1.0f || lo->rect.h < 24.0f || lo->rect.w < 16.0f) {
+        if (!(li->flags & IUI_LH_SCROLL_Y) || lo->content_h <= lo->rect.h + 1.0f || lo->rect.h < 24.0f || lo->rect.w < 16.0f) {
             return false;
         }
-        bool has_h = li->scroll_x && lo->content_w > lo->rect.w + 1.0f;
+        bool has_h = (li->flags & IUI_LH_SCROLL_X) && lo->content_w > lo->rect.w + 1.0f;
         float pad = 3.0f;
         float bar_w = 10.0f;
         float ty = lo->rect.y + pad;
@@ -1355,12 +1411,12 @@ bool iui_sb_compute_geom(const iui_ctx_t *ctx, uint32_t idx, bool horiz,
 
 bool iui_scroll_apply_offset(iui_ctx_t *ctx, uint32_t idx, float nx, float ny, bool sync_target) {
     if (!ctx || idx >= ctx->nodes.count || !ctx->nodes.alive[idx]) return false;
-    const iui_layout_in_t *li = &ctx->nodes.layout_in[idx];
+    const iui_layout_hot_t *li = &ctx->nodes.layout_hot[idx];
     iui_layout_out_t *lo = &ctx->nodes.layout_out[idx];
     float max_x = lo->content_w > lo->rect.w ? (lo->content_w - lo->rect.w) : 0.0f;
     float max_y = lo->content_h > lo->rect.h ? (lo->content_h - lo->rect.h) : 0.0f;
-    nx = li->scroll_x ? iui_clampf(nx, 0.0f, max_x) : 0.0f;
-    ny = li->scroll_y ? iui_clampf(ny, 0.0f, max_y) : 0.0f;
+    nx = (li->flags & IUI_LH_SCROLL_X) ? iui_clampf(nx, 0.0f, max_x) : 0.0f;
+    ny = (li->flags & IUI_LH_SCROLL_Y) ? iui_clampf(ny, 0.0f, max_y) : 0.0f;
     if (sync_target) {
         lo->scroll_target_x    = nx;
         lo->scroll_target_y    = ny;
@@ -1376,8 +1432,8 @@ bool iui_scroll_apply_offset(iui_ctx_t *ctx, uint32_t idx, float nx, float ny, b
     /* Zero-layout-cost O(children) translation: shift children directly, 0 layout passes! */
     iui_rect_t child_clip = iui_rect_intersect(lo->clip_rect, lo->rect);
     for (uint32_t c = ctx->nodes.first_child[idx]; c != IUI_INVALID_IDX; c = ctx->nodes.next_sib[c]) {
-        if (!ctx->nodes.alive[c] || ctx->nodes.layout_in[c].display == IUI_DISPLAY_NONE) continue;
-        if (ctx->nodes.layout_in[c].pos != IUI_POS_RELATIVE) continue;
+        if (!ctx->nodes.alive[c] || ctx->nodes.layout_hot[c].display == (uint8_t)IUI_DISPLAY_NONE) continue;
+        if (ctx->nodes.layout_hot[c].pos != (uint8_t)IUI_POS_RELATIVE) continue;
         iui_shift_subtree(ctx, c, ddx, ddy, child_clip);
     }
 
@@ -1407,15 +1463,15 @@ bool iui_scroll_by(iui_ctx_t *ctx, iui_node_t node, float dx, float dy) {
 bool iui_scroll_by_smooth(iui_ctx_t *ctx, iui_node_t node, float dx, float dy) {
     uint32_t idx = 0u;
     if (!iui_node_resolve(ctx, node, &idx)) return false;
-    const iui_layout_in_t *li = &ctx->nodes.layout_in[idx];
+    const iui_layout_hot_t *li = &ctx->nodes.layout_hot[idx];
     iui_layout_out_t *lo = &ctx->nodes.layout_out[idx];
     float max_x = lo->content_w > lo->rect.w ? (lo->content_w - lo->rect.w) : 0.0f;
     float max_y = lo->content_h > lo->rect.h ? (lo->content_h - lo->rect.h) : 0.0f;
 
     float base_x = lo->scroll_anim_active ? lo->scroll_target_x : lo->scroll_x;
     float base_y = lo->scroll_anim_active ? lo->scroll_target_y : lo->scroll_y;
-    float tx = li->scroll_x ? iui_clampf(base_x + dx, 0.0f, max_x) : 0.0f;
-    float ty = li->scroll_y ? iui_clampf(base_y + dy, 0.0f, max_y) : 0.0f;
+    float tx = (li->flags & IUI_LH_SCROLL_X) ? iui_clampf(base_x + dx, 0.0f, max_x) : 0.0f;
+    float ty = (li->flags & IUI_LH_SCROLL_Y) ? iui_clampf(base_y + dy, 0.0f, max_y) : 0.0f;
     if (fabsf(tx - base_x) < 1e-4f && fabsf(ty - base_y) < 1e-4f &&
         fabsf(tx - lo->scroll_x) < 1e-4f && fabsf(ty - lo->scroll_y) < 1e-4f) {
         return false;
@@ -1478,14 +1534,14 @@ bool iui_node_scroll_into_view(iui_ctx_t *ctx, iui_node_t target_node, float *ou
     uint32_t anc = ctx->nodes.parent[tidx];
     int guard = 0;
     while (anc != IUI_INVALID_IDX && guard++ < 128) {
-        const iui_layout_in_t *ali = &ctx->nodes.layout_in[anc];
+        const iui_layout_hot_t *ali = &ctx->nodes.layout_hot[anc];
         const iui_layout_out_t *alo = &ctx->nodes.layout_out[anc];
-        if (ali->scroll_y || ali->scroll_x) {
+        if (ali->flags & (IUI_LH_SCROLL_Y | IUI_LH_SCROLL_X)) {
             iui_rect_t sr = alo->rect;
             iui_rect_t tr = ctx->nodes.layout_out[tidx].rect;
             float nx = alo->scroll_x;
             float ny = alo->scroll_y;
-            if (ali->scroll_y && alo->content_h > sr.h + 0.5f) {
+            if ((ali->flags & IUI_LH_SCROLL_Y) && alo->content_h > sr.h + 0.5f) {
                 float margin_top = sr.y + 8.0f;
                 float margin_bot = sr.y + sr.h - 8.0f;
                 if (tr.y < margin_top || (tr.y + tr.h) > margin_bot) {
@@ -1495,7 +1551,7 @@ bool iui_node_scroll_into_view(iui_ctx_t *ctx, iui_node_t target_node, float *ou
                     ny = alo->scroll_y + (tr.y - desired_y);
                 }
             }
-            if (ali->scroll_x && alo->content_w > sr.w + 0.5f) {
+            if ((ali->flags & IUI_LH_SCROLL_X) && alo->content_w > sr.w + 0.5f) {
                 if (tr.x < sr.x + 8.0f || (tr.x + tr.w) > sr.x + sr.w - 8.0f) {
                     float desired_x = sr.x + sr.w * 0.35f - tr.w * 0.5f;
                     if (desired_x < sr.x + 12.0f) desired_x = sr.x + 12.0f;
@@ -1514,11 +1570,11 @@ bool iui_node_scroll_into_view(iui_ctx_t *ctx, iui_node_t target_node, float *ou
 static void iui_find_primary_scroll_rec(const iui_ctx_t *ctx, uint32_t idx,
                                         uint32_t *best_idx, float *best_score) {
     const iui_nodes_soa_t *n = &ctx->nodes;
-    if (!n->alive[idx] || n->layout_in[idx].display == IUI_DISPLAY_NONE) return;
-    if (n->a11y[idx].states & IUI_A11Y_STATE_HIDDEN) return;
-    const iui_layout_in_t  *li = &n->layout_in[idx];
+    if (!n->alive[idx] || n->layout_hot[idx].display == (uint8_t)IUI_DISPLAY_NONE) return;
+    if (iui_node_a11y_states(ctx, idx) & IUI_A11Y_STATE_HIDDEN) return;
+    const iui_layout_hot_t *li = &n->layout_hot[idx];
     const iui_layout_out_t *lo = &n->layout_out[idx];
-    if (li->scroll_y && lo->rect.w > 10.0f && lo->rect.h > 10.0f) {
+    if ((li->flags & IUI_LH_SCROLL_Y) && lo->rect.w > 10.0f && lo->rect.h > 10.0f) {
         float max_y = lo->content_h > lo->rect.h ? (lo->content_h - lo->rect.h) : 0.0f;
         if (max_y > 1.0f) {
             float area = lo->rect.w * lo->rect.h;

@@ -176,21 +176,17 @@ typedef struct {
     float      scroll_y;
     float      scroll_target_x;
     float      scroll_target_y;
-    bool       scroll_anim_active;
 
-    /* Per-node measurement cache (written ONLY by iui_measure_node) */
-    bool       measure_valid;
+    /* Per-node measurement & placement cache */
     float      cache_avail_w;
     float      cache_avail_h;
     float      measure_rem_px;
     float      cache_out_w;
     float      cache_out_h;
-    float      cache_min_w;
-    float      cache_max_w;
-
-    /* Per-node placement cache (written ONLY by iui_layout_node) */
-    bool       place_valid;
     float      place_rem_px;
+    bool       scroll_anim_active;
+    bool       measure_valid;
+    bool       place_valid;
 } iui_layout_out_t;
 
 /* ==================== Visual Style & Rich Content ==================== */
@@ -294,6 +290,7 @@ float      iui_win_dpi_scale(const iui_ctx_t *ctx, iui_win_t win);
 
 /* ==================== Retained Node CRUD & Tree Operations ==================== */
 
+bool       iui_nodes_reserve(iui_ctx_t *ctx, uint32_t capacity);
 iui_node_t iui_node_create(iui_ctx_t *ctx, iui_node_kind_t kind);
 bool       iui_node_is_alive(const iui_ctx_t *ctx, iui_node_t node);
 uint32_t   iui_node_alive_count(const iui_ctx_t *ctx);

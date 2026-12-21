@@ -7,6 +7,7 @@
 #include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <poll.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -19,23 +20,38 @@
 /*
  * bin/ignite-ui-workbench — Ignite UI v0.1.0 Sub-Second .so Hot-Reload Host
  *
+ * Zero-idle OS poll() inotify file & directory watcher (0% idle CPU, 0 polling timers!).
+ *
  * Usage:
  *   ignite-ui-workbench --module build/demo_mod.so
- *                       [--watch examples/workbench_demo/demo_mod.c --build-cmd "make build/demo_mod.so"]
+ *                       [--watch <file_or_dir> ... --build-cmd "make build/demo_mod.so"]
  *                       [--ctl-sock /tmp/wb.sock] [--headless]
  *                       [--size WxH] [--font-size N] [--dark|--light]
  *                       [--audit-json] [--dump-tree] [--trace-json] [--render-png PATH]
  */
 
+#define WB_MAX_WATCHES 32u
+
+typedef struct {
+    char path[512];
+    char dir[512];
+    char base[256]; /* empty when watching an entire directory for .c/.h edits */
+    bool is_dir;
+    bool is_so;
+    int  wd;
+} wb_watch_entry_t;
+
 typedef struct {
     char                          so_path[512];
     char                          loaded_copy[512];
-    char                          watch_path[512];
-    char                          watch_base[256];
+    wb_watch_entry_t              watches[WB_MAX_WATCHES];
+    uint32_t                      watch_count;
     char                          build_cmd[512];
     char                          ctl_sock[256];
     int                           inotify_fd;
-    int                           inotify_wd;
+    iui_timer_t                   debounce_timer;
+    bool                          pending_src_rebuild;
+    bool                          pending_so_reload;
 
     void                         *dl_handle;
     const iui_workbench_module_t *mod;
@@ -270,66 +286,145 @@ static bool wb_load_module(wb_host_t *wb, bool is_reload) {
     return true;
 }
 
-static void wb_init_inotify(wb_host_t *wb) {
-    wb->inotify_fd = -1;
-    wb->inotify_wd = -1;
-    if (!wb->watch_path[0]) return;
+static bool wb_name_is_c_or_h(const char *name) {
+    if (!name || !name[0] || name[0] == '.') return false;
+    size_t n = strlen(name);
+    if (n < 3u) return false;
+    return (name[n - 2u] == '.' && (name[n - 1u] == 'c' || name[n - 1u] == 'h'));
+}
 
+static void wb_add_watch_entry(wb_host_t *wb, const char *path, bool is_so) {
+    if (!wb || !path || !path[0] || wb->watch_count >= WB_MAX_WATCHES) return;
+    wb_watch_entry_t *e = &wb->watches[wb->watch_count++];
+    memset(e, 0, sizeof(*e));
+    e->wd    = -1;
+    e->is_so = is_so;
+    snprintf(e->path, sizeof(e->path), "%s", path);
+}
+
+static void wb_init_inotify(wb_host_t *wb) {
     wb->inotify_fd = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
     if (wb->inotify_fd < 0) return;
 
-    char dir_buf[512];
-    snprintf(dir_buf, sizeof(dir_buf), "%s", wb->watch_path);
-    char *slash = strrchr(dir_buf, '/');
-    if (slash) {
-        snprintf(wb->watch_base, sizeof(wb->watch_base), "%.255s", slash + 1);
-        *slash = '\0';
-    } else {
-        snprintf(wb->watch_base, sizeof(wb->watch_base), "%.255s", wb->watch_path);
-        snprintf(dir_buf, sizeof(dir_buf), ".");
+    /* Always also watch the output .so file's parent directory for external rebuilds */
+    if (wb->so_path[0]) wb_add_watch_entry(wb, wb->so_path, true);
+
+    for (uint32_t i = 0u; i < wb->watch_count; i++) {
+        wb_watch_entry_t *e = &wb->watches[i];
+        struct stat st;
+        if (!e->is_so && stat(e->path, &st) == 0 && S_ISDIR(st.st_mode)) {
+            e->is_dir = true;
+            snprintf(e->dir, sizeof(e->dir), "%s", e->path);
+            size_t dl = strlen(e->dir);
+            while (dl > 1u && e->dir[dl - 1u] == '/') e->dir[--dl] = '\0';
+            e->base[0] = '\0';
+        } else {
+            e->is_dir = false;
+            snprintf(e->dir, sizeof(e->dir), "%s", e->path);
+            char *slash = strrchr(e->dir, '/');
+            if (slash) {
+                snprintf(e->base, sizeof(e->base), "%.255s", slash + 1);
+                if (slash == e->dir) e->dir[1] = '\0';
+                else *slash = '\0';
+            } else {
+                snprintf(e->base, sizeof(e->base), "%.255s", e->path);
+                snprintf(e->dir, sizeof(e->dir), ".");
+            }
+        }
+        e->wd = inotify_add_watch(wb->inotify_fd, e->dir, IN_CLOSE_WRITE | IN_MOVED_TO);
     }
-    wb->inotify_wd = inotify_add_watch(wb->inotify_fd, dir_buf,
-                                       IN_CLOSE_WRITE | IN_MOVED_TO | IN_MODIFY);
 }
 
-static void wb_poll_timer(iui_ctx_t *ctx, void *ud) {
+static void wb_drain_inotify_discard(wb_host_t *wb) {
+    if (!wb || wb->inotify_fd < 0) return;
+    char evbuf[4096];
+    while (read(wb->inotify_fd, evbuf, sizeof(evbuf)) > 0) {
+        /* discard events emitted by our own synchronous build */
+    }
+}
+
+static void wb_debounce_fire(iui_ctx_t *ctx, void *ud) {
     (void)ctx;
     wb_host_t *wb = (wb_host_t *)ud;
     if (!wb) return;
+    wb->debounce_timer = IUI_TIMER_NULL;
+    bool do_build  = wb->pending_src_rebuild;
+    bool do_reload = wb->pending_so_reload;
+    wb->pending_src_rebuild = false;
+    wb->pending_so_reload   = false;
 
-    /* 1. Linux inotify source-file auto-recompile */
-    if (wb->inotify_fd >= 0) {
-        char evbuf[4096];
-        bool src_changed = false;
-        for (;;) {
-            ssize_t len = read(wb->inotify_fd, evbuf, sizeof(evbuf));
-            if (len <= 0) break;
-            ssize_t off = 0;
-            while (off < len) {
-                const struct inotify_event *ev = (const struct inotify_event *)(evbuf + off);
-                if (ev->len > 0u && strcmp(ev->name, wb->watch_base) == 0) {
-                    src_changed = true;
-                }
-                off += (ssize_t)(sizeof(struct inotify_event) + ev->len);
-            }
+    if (do_build) {
+        if (wb_run_build_cmd(wb)) {
+            (void)wb_load_module(wb, wb->mod != NULL);
         }
-        if (src_changed) {
-            if (wb_run_build_cmd(wb)) {
+        wb_drain_inotify_discard(wb);
+        return;
+    }
+    if (do_reload && wb->so_path[0]) {
+        struct stat st;
+        if (stat(wb->so_path, &st) == 0 && st.st_size >= 1024) {
+            if (!wb->mod ||
+                st.st_mtim.tv_sec  != wb->last_mtime.tv_sec ||
+                st.st_mtim.tv_nsec != wb->last_mtime.tv_nsec) {
                 (void)wb_load_module(wb, wb->mod != NULL);
             }
-            return;
+        }
+    }
+}
+
+static void wb_on_inotify_fd(int fd, short revents, void *ud) {
+    (void)revents;
+    wb_host_t *wb = (wb_host_t *)ud;
+    if (!wb || fd < 0) return;
+
+    char evbuf[4096];
+    bool matched = false;
+    for (;;) {
+        ssize_t len = read(fd, evbuf, sizeof(evbuf));
+        if (len <= 0) break;
+        ssize_t off = 0;
+        while (off < len) {
+            const struct inotify_event *ev = (const struct inotify_event *)(evbuf + off);
+            if (ev->len > 0u) {
+                for (uint32_t i = 0u; i < wb->watch_count; i++) {
+                    const wb_watch_entry_t *e = &wb->watches[i];
+                    if (e->wd < 0 || e->wd != ev->wd) continue;
+                    if (e->is_so) {
+                        if (strcmp(ev->name, e->base) == 0) {
+                            wb->pending_so_reload = true;
+                            matched = true;
+                        }
+                    } else if (e->is_dir) {
+                        if (wb_name_is_c_or_h(ev->name)) {
+                            wb->pending_src_rebuild = true;
+                            matched = true;
+                        }
+                    } else if (strcmp(ev->name, e->base) == 0) {
+                        wb->pending_src_rebuild = true;
+                        matched = true;
+                    }
+                }
+            }
+            off += (ssize_t)(sizeof(struct inotify_event) + ev->len);
         }
     }
 
-    /* 2. Direct .so mtime polling fallback */
-    if (!wb->so_path[0]) return;
-    struct stat st;
-    if (stat(wb->so_path, &st) == 0 && st.st_size >= 1024) {
-        if (!wb->mod ||
-            st.st_mtim.tv_sec  != wb->last_mtime.tv_sec ||
-            st.st_mtim.tv_nsec != wb->last_mtime.tv_nsec) {
-            (void)wb_load_module(wb, wb->mod != NULL);
+    if (matched && wb->ctx) {
+        if (!iui_timer_is_alive(wb->ctx, wb->debounce_timer)) {
+            wb->debounce_timer = IUI_TIMER_NULL;
+        } else {
+            iui_timer_cancel(wb->ctx, wb->debounce_timer);
         }
+        /* Short 40ms one-shot debounce on actual file save only -> 0 timers & 0% CPU at idle! */
+        wb->debounce_timer = iui_timer_after(wb->ctx, 40u, wb_debounce_fire, wb);
+    }
+}
+
+static void wb_on_backend_ready(iui_wl_backend_t *be, iui_ctx_t *ctx, iui_win_t win, void *ud) {
+    (void)ctx; (void)win;
+    wb_host_t *wb = (wb_host_t *)ud;
+    if (wb && be && wb->inotify_fd >= 0) {
+        (void)iui_wl_backend_add_fd(be, wb->inotify_fd, POLLIN, wb_on_inotify_fd, wb);
     }
 }
 
@@ -515,7 +610,6 @@ static void wb_mount(iui_ctx_t *ctx, iui_win_t win, void *ud) {
     iui_node_on(ctx, root, IUI_EV_KEY_DOWN, true, wb_on_key_cap, wb);
     wb_init_inotify(wb);
     (void)wb_load_module(wb, false);
-    (void)iui_timer_every(ctx, 150u, wb_poll_timer, wb);
 }
 
 static void wb_json_escape(iui_str_buf_t *out, const char *s) {
@@ -549,17 +643,26 @@ static bool wb_on_ctl_cmd(iui_ctx_t *ctx, const char *line, iui_str_buf_t *resp,
     if (strcmp(line, "workbench-status") == 0) {
         const char *err = wb->build_err[0] ? wb->build_err : wb->last_err;
         bool has_err = (err && err[0] != '\0');
+        const char *first_watch = "";
+        uint32_t user_watches = 0u;
+        for (uint32_t i = 0u; i < wb->watch_count; i++) {
+            if (!wb->watches[i].is_so) {
+                if (!first_watch[0]) first_watch = wb->watches[i].path;
+                user_watches++;
+            }
+        }
         iui_str_buf_set_cstr(resp, "{\"ok\":true,\"module\":");
         wb_json_escape(resp, wb->so_path);
         iui_str_buf_append_cstr(resp, ",\"watch\":");
-        wb_json_escape(resp, wb->watch_path);
+        wb_json_escape(resp, first_watch);
         iui_str_buf_append_cstr(resp, ",\"title\":");
         wb_json_escape(resp, (wb->mod && wb->mod->title) ? wb->mod->title : "");
         iui_str_buf_append_cstr(resp, ",\"ctl_sock\":");
         wb_json_escape(resp, wb->ctl_sock);
-        char nums[160];
+        char nums[224];
         snprintf(nums, sizeof(nums),
-                 ",\"reload_gen\":%u,\"last_reload_ms\":%.3f,\"has_error\":%s,\"error\":",
+                 ",\"watch_count\":%u,\"idle_timers\":%u,\"reload_gen\":%u,\"last_reload_ms\":%.3f,\"has_error\":%s,\"error\":",
+                 user_watches, ctx ? iui_timer_active_count(ctx) : 0u,
                  wb->reload_gen, wb->last_reload_ms, has_err ? "true" : "false");
         iui_str_buf_append_cstr(resp, nums);
         wb_json_escape(resp, has_err ? err : "");
@@ -613,7 +716,6 @@ int main(int argc, char **argv) {
     wb_host_t wb;
     memset(&wb, 0, sizeof(wb));
     wb.inotify_fd = -1;
-    wb.inotify_wd = -1;
 
     char *extra_argv[128];
     int eff_argc = 0;
@@ -626,7 +728,7 @@ int main(int argc, char **argv) {
         if (strcmp(argv[i], "--module") == 0 && i + 1 < argc) {
             snprintf(wb.so_path, sizeof(wb.so_path), "%s", argv[++i]);
         } else if (strcmp(argv[i], "--watch") == 0 && i + 1 < argc) {
-            snprintf(wb.watch_path, sizeof(wb.watch_path), "%s", argv[++i]);
+            wb_add_watch_entry(&wb, argv[++i], false);
         } else if (strcmp(argv[i], "--build-cmd") == 0 && i + 1 < argc) {
             snprintf(wb.build_cmd, sizeof(wb.build_cmd), "%s", argv[++i]);
         } else if (strcmp(argv[i], "--ctl-sock") == 0 && i + 1 < argc) {
@@ -634,10 +736,10 @@ int main(int argc, char **argv) {
         } else if (strcmp(argv[i], "--live") == 0) {
             live_shorthand = true;
         } else if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0) {
-            printf("Usage: ignite-ui-workbench --module <path.so> [--watch <src.c> --build-cmd \"<cmd>\"]\n"
+            printf("Usage: ignite-ui-workbench --module <path.so> [--watch <file_or_dir> ... --build-cmd \"<cmd>\"]\n"
                    "       [--ctl-sock PATH | --live] [--headless] [--size WxH] [--font-size N] [--dark|--light]\n"
                    "\nLive collaboration commands over --ctl-sock (via ignite-ui-ctl):\n"
-                   "  workbench-status   Report loaded .so module, reload count, timing & build errors\n"
+                   "  workbench-status   Report loaded .so module, watch count, idle timers, reload count & errors\n"
                    "  reload             Rebuild (if --build-cmd set) and hot-reload .so in-place\n"
                    "  route [hash]       Read or navigate route inside hot-reloaded module\n"
                    "  + all standard ignite-ui-ctl discovery, input, visual & assertion commands\n");
@@ -660,15 +762,16 @@ int main(int argc, char **argv) {
     }
 
     iui_wl_app_desc_t desc = {
-        .title      = "Ignite UI v0.1.0 — Hot-Reload Workbench",
-        .app_id     = "ignite-ui-workbench",
-        .default_w  = 960.0f,
-        .default_h  = 680.0f,
-        .on_mount   = wb_mount,
-        .on_tick    = wb_tick,
-        .on_route   = wb_on_route,
-        .on_ctl_cmd = wb_on_ctl_cmd,
-        .ud         = &wb,
+        .title            = "Ignite UI v0.1.0 — Hot-Reload Workbench",
+        .app_id           = "ignite-ui-workbench",
+        .default_w        = 960.0f,
+        .default_h        = 680.0f,
+        .on_mount         = wb_mount,
+        .on_backend_ready = wb_on_backend_ready,
+        .on_tick          = wb_tick,
+        .on_route         = wb_on_route,
+        .on_ctl_cmd       = wb_on_ctl_cmd,
+        .ud               = &wb,
     };
     int rc = iui_wl_app_run(&desc, eff_argc, extra_argv);
 

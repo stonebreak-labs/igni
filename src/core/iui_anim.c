@@ -101,14 +101,15 @@ bool iui_calm_motion(const iui_ctx_t *ctx) {
 static float iui_read_node_prop(const iui_ctx_t *ctx, iui_node_t node, iui_anim_prop_t prop) {
     uint32_t nidx = 0u;
     if (!iui_node_resolve(ctx, node, &nidx)) return 0.0f;
-    const iui_style_t *st = &ctx->nodes.style[nidx];
+    if (prop == IUI_ANIM_PROP_OPACITY) return ctx->nodes.style_hot[nidx].opacity;
+    const iui_style_ext_t *ext = iui_node_style_ext_ro(ctx, nidx);
+    iui_affine2d_t tf = ext ? ext->transform : iui_affine_identity();
     switch (prop) {
-        case IUI_ANIM_PROP_OPACITY: return st->opacity;
-        case IUI_ANIM_PROP_TX:      return st->transform.tx;
-        case IUI_ANIM_PROP_TY:      return st->transform.ty;
-        case IUI_ANIM_PROP_SX:      return st->transform.sx;
-        case IUI_ANIM_PROP_SY:      return st->transform.sy;
-        case IUI_ANIM_PROP_ROT_RAD: return st->transform.rot_rad;
+        case IUI_ANIM_PROP_TX:      return tf.tx;
+        case IUI_ANIM_PROP_TY:      return tf.ty;
+        case IUI_ANIM_PROP_SX:      return tf.sx;
+        case IUI_ANIM_PROP_SY:      return tf.sy;
+        case IUI_ANIM_PROP_ROT_RAD: return tf.rot_rad;
         default:                    return 0.0f;
     }
 }
@@ -120,7 +121,8 @@ static void iui_write_node_prop(iui_ctx_t *ctx, iui_node_t node, iui_anim_prop_t
         iui_node_set_opacity(ctx, node, v);
         return;
     }
-    iui_affine2d_t tf = ctx->nodes.style[nidx].transform;
+    const iui_style_ext_t *ext = iui_node_style_ext_ro(ctx, nidx);
+    iui_affine2d_t tf = ext ? ext->transform : iui_affine_identity();
     switch (prop) {
         case IUI_ANIM_PROP_TX:      tf.tx = v; break;
         case IUI_ANIM_PROP_TY:      tf.ty = v; break;
@@ -251,9 +253,9 @@ iui_anim_t iui_transition_bg_color(iui_ctx_t *ctx, iui_node_t node, iui_rgba_t t
     uint32_t idx = iui_anim_find_or_alloc(ctx, node, IUI_SIG_NULL, IUI_ANIM_PROP_BG_COLOR, &reused);
     if (idx == IUI_INVALID_IDX) return IUI_ANIM_NULL;
 
-    iui_rgba_t start = ctx->nodes.style[nidx].bg_tok != IUI_TOK_NONE
-                     ? iui_tok_color(&ctx->tokens, ctx->nodes.style[nidx].bg_tok)
-                     : ctx->nodes.style[nidx].bg_color;
+    iui_rgba_t start = ctx->nodes.style_hot[nidx].bg_tok != (uint8_t)IUI_TOK_NONE
+                     ? iui_tok_color(&ctx->tokens, (iui_color_tok_t)ctx->nodes.style_hot[nidx].bg_tok)
+                     : ctx->nodes.style_hot[nidx].bg_color;
 
     iui_anims_soa_t *m = &ctx->anims;
     m->is_spring[idx]   = 0u;

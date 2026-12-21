@@ -1467,6 +1467,32 @@ static void wl_handle_ctl_client(iui_wl_backend_t *be, int cfd) {
                     iui_node_alive_count(ctx), iui_focus_get(ctx).raw,
                     (unsigned)cur, iui_cursor_name(cur));
         ctl_json_append_escaped(&resp, be->current_route);
+        {
+            iui_inspector_t *insp = iui_ctx_inspector(ctx);
+            if (insp) {
+                iui_node_t pinned = iui_inspector_pinned(insp);
+                if (iui_node_is_alive(ctx, pinned)) {
+                    iui_rect_t pr = iui_node_rect(ctx, pinned);
+                    iui_a11y_info_t pi;
+                    memset(&pi, 0, sizeof(pi));
+                    (void)iui_a11y_get_info(ctx, pinned, &pi);
+                    static const char *const k_kinds[] = {
+                        "box", "text", "icon", "image", "vector", "custom"
+                    };
+                    iui_node_kind_t pk = iui_node_kind(ctx, pinned);
+                    const char *kname = ((unsigned)pk < sizeof(k_kinds) / sizeof(k_kinds[0]))
+                                      ? k_kinds[(unsigned)pk] : "box";
+                    char pbuf[192];
+                    snprintf(pbuf, sizeof(pbuf),
+                             ",\"pinned\":{\"node\":%u,\"kind\":\"%s\",\"rect\":[%.1f,%.1f,%.1f,%.1f],\"label\":",
+                             pinned.raw, kname,
+                             (double)pr.x, (double)pr.y, (double)pr.w, (double)pr.h);
+                    iui_str_buf_append_cstr(&resp, pbuf);
+                    ctl_json_append_escaped(&resp, pi.label ? pi.label : "");
+                    iui_str_buf_append_cstr(&resp, "}");
+                }
+            }
+        }
         char tail[64];
         snprintf(tail, sizeof(tail), ",\"layout_passes\":%llu}\n",
                  (unsigned long long)ls.layout_pass_count);
@@ -2249,10 +2275,43 @@ static void wl_handle_ctl_client(iui_wl_backend_t *be, int cfd) {
     close(cfd);
 }
 
+bool iui_wl_backend_add_fd(iui_wl_backend_t *be, int fd, short events, iui_wl_fd_fn fn, void *ud) {
+    if (!be || fd < 0 || !fn) return false;
+    for (uint32_t i = 0u; i < be->extra_fd_count; i++) {
+        if (be->extra_fds[i].fd == fd) {
+            be->extra_fds[i].events = events ? events : POLLIN;
+            be->extra_fds[i].fn     = fn;
+            be->extra_fds[i].ud     = ud;
+            return true;
+        }
+    }
+    if (be->extra_fd_count >= IUI_WL_MAX_EXTRA_FDS) return false;
+    be->extra_fds[be->extra_fd_count++] = (iui_wl_extra_fd_t){
+        .fd     = fd,
+        .events = events ? events : POLLIN,
+        .fn     = fn,
+        .ud     = ud,
+    };
+    return true;
+}
+
+void iui_wl_backend_remove_fd(iui_wl_backend_t *be, int fd) {
+    if (!be || fd < 0) return;
+    for (uint32_t i = 0u; i < be->extra_fd_count; i++) {
+        if (be->extra_fds[i].fd == fd) {
+            for (uint32_t j = i + 1u; j < be->extra_fd_count; j++) {
+                be->extra_fds[j - 1u] = be->extra_fds[j];
+            }
+            be->extra_fd_count--;
+            return;
+        }
+    }
+}
+
 void iui_wl_backend_run(iui_wl_backend_t *be, iui_win_t primary_win) {
     if (!be || !be->ctx) return;
     if (!be->headless && !be->dpy) return;
-    if (be->headless && be->ctl_fd < 0) return;
+    if (be->headless && be->ctl_fd < 0 && be->extra_fd_count == 0u) return;
 
     be->primary_win = primary_win;
     be->running = true;
@@ -2303,16 +2362,26 @@ void iui_wl_backend_run(iui_wl_backend_t *be, iui_win_t primary_win) {
             wl_display_flush(be->dpy);
         }
 
-        struct pollfd pfds[5] = {
-            { .fd = wl_fd,         .events = POLLIN },
-            { .fd = be->repeat_fd, .events = POLLIN },
-            { .fd = be->timer_fd,  .events = POLLIN },
-            { .fd = be->wake_fd,   .events = POLLIN },
-            { .fd = be->ctl_fd,    .events = POLLIN },
-        };
+        struct pollfd pfds[5u + IUI_WL_MAX_EXTRA_FDS];
+        pfds[0] = (struct pollfd){ .fd = wl_fd,         .events = POLLIN, .revents = 0 };
+        pfds[1] = (struct pollfd){ .fd = be->repeat_fd, .events = POLLIN, .revents = 0 };
+        pfds[2] = (struct pollfd){ .fd = be->timer_fd,  .events = POLLIN, .revents = 0 };
+        pfds[3] = (struct pollfd){ .fd = be->wake_fd,   .events = POLLIN, .revents = 0 };
+        pfds[4] = (struct pollfd){ .fd = be->ctl_fd,    .events = POLLIN, .revents = 0 };
+        uint32_t n_extra = be->extra_fd_count;
+        if (n_extra > IUI_WL_MAX_EXTRA_FDS) n_extra = IUI_WL_MAX_EXTRA_FDS;
+        iui_wl_extra_fd_t extra_snap[IUI_WL_MAX_EXTRA_FDS];
+        for (uint32_t i = 0u; i < n_extra; i++) {
+            extra_snap[i] = be->extra_fds[i];
+            pfds[5u + i] = (struct pollfd){
+                .fd = extra_snap[i].fd,
+                .events = extra_snap[i].events,
+                .revents = 0,
+            };
+        }
         /* Sleep at 0% idle CPU when no animation or active tick is running! */
         int timeout_ms = (anim_active || tick_wants) ? 7 : -1;
-        int pr = poll(pfds, 5u, timeout_ms);
+        int pr = poll(pfds, 5u + n_extra, timeout_ms);
         if (!be->headless && be->dpy) {
             if (pr > 0 && (pfds[0].revents & POLLIN)) {
                 wl_display_read_events(be->dpy);
@@ -2341,6 +2410,18 @@ void iui_wl_backend_run(iui_wl_backend_t *be, iui_win_t primary_win) {
                 if (cfd < 0) break;
                 wl_handle_ctl_client(be, cfd);
                 if (!be->running) break;
+            }
+        }
+        if (pr > 0) {
+            bool synced_time = false;
+            for (uint32_t i = 0u; i < n_extra; i++) {
+                if (pfds[5u + i].revents != 0 && extra_snap[i].fn) {
+                    if (!synced_time) {
+                        (void)iui_timers_tick(be->ctx, wl_now_ms(be));
+                        synced_time = true;
+                    }
+                    extra_snap[i].fn(extra_snap[i].fd, pfds[5u + i].revents, extra_snap[i].ud);
+                }
             }
         }
     }
@@ -2444,6 +2525,7 @@ int iui_wl_app_run(const iui_wl_app_desc_t *desc, int argc, char **argv) {
     (void)iui_timers_tick(ctx, wl_now_ms(&be));
 
     if (desc->on_mount) desc->on_mount(ctx, win, desc->ud);
+    if (desc->on_backend_ready) desc->on_backend_ready(&be, ctx, win, desc->ud);
     ctl_settle_frame(&be);
 
     if (cli.ctl_sock && cli.ctl_sock[0]) {

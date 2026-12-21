@@ -1432,36 +1432,40 @@ static void iui_prop_bind_run(iui_ctx_t *ctx, void *ud) {
             iui_node_set_opacity(ctx, b->node, iui_sig_get_f32(ctx, b->sig));
             break;
         case IUI_BIND_TX: {
-            iui_affine2d_t tf = ctx->nodes.style[nidx].transform;
+            const iui_style_ext_t *ext = iui_node_style_ext_ro(ctx, nidx);
+            iui_affine2d_t tf = ext ? ext->transform : iui_affine_identity();
             tf.tx = iui_sig_get_f32(ctx, b->sig);
             iui_node_set_transform(ctx, b->node, tf);
             break;
         }
         case IUI_BIND_TY: {
-            iui_affine2d_t tf = ctx->nodes.style[nidx].transform;
+            const iui_style_ext_t *ext = iui_node_style_ext_ro(ctx, nidx);
+            iui_affine2d_t tf = ext ? ext->transform : iui_affine_identity();
             tf.ty = iui_sig_get_f32(ctx, b->sig);
             iui_node_set_transform(ctx, b->node, tf);
             break;
         }
         case IUI_BIND_SCALE: {
-            iui_affine2d_t tf = ctx->nodes.style[nidx].transform;
+            const iui_style_ext_t *ext = iui_node_style_ext_ro(ctx, nidx);
+            iui_affine2d_t tf = ext ? ext->transform : iui_affine_identity();
             float s = iui_sig_get_f32(ctx, b->sig);
             tf.sx = s; tf.sy = s;
             iui_node_set_transform(ctx, b->node, tf);
             break;
         }
         case IUI_BIND_ROT: {
-            iui_affine2d_t tf = ctx->nodes.style[nidx].transform;
+            const iui_style_ext_t *ext = iui_node_style_ext_ro(ctx, nidx);
+            iui_affine2d_t tf = ext ? ext->transform : iui_affine_identity();
             tf.rot_rad = iui_sig_get_f32(ctx, b->sig);
             iui_node_set_transform(ctx, b->node, tf);
             break;
         }
         case IUI_BIND_W_REM:
-            ctx->nodes.layout_in[nidx].width = iui_rem(iui_sig_get_f32(ctx, b->sig));
+            iui_lh_set_w(&ctx->nodes.layout_hot[nidx], iui_rem(iui_sig_get_f32(ctx, b->sig)));
             iui_node_mark_dirty(ctx, b->node, IUI_DIRTY_LAYOUT | IUI_DIRTY_PAINT);
             break;
         case IUI_BIND_H_REM:
-            ctx->nodes.layout_in[nidx].height = iui_rem(iui_sig_get_f32(ctx, b->sig));
+            iui_lh_set_h(&ctx->nodes.layout_hot[nidx], iui_rem(iui_sig_get_f32(ctx, b->sig)));
             iui_node_mark_dirty(ctx, b->node, IUI_DIRTY_LAYOUT | IUI_DIRTY_PAINT);
             break;
         case IUI_BIND_VISIBLE: {
@@ -1481,7 +1485,7 @@ static iui_effect_t iui_bind_create(iui_ctx_t *ctx, iui_node_t node, iui_sig_t s
     b->node          = node;
     b->sig           = sig;
     b->kind          = kind;
-    b->saved_display = ctx->nodes.layout_in[nidx].display;
+    b->saved_display = (iui_display_t)ctx->nodes.layout_hot[nidx].display;
     if (b->saved_display == IUI_DISPLAY_NONE) b->saved_display = IUI_DISPLAY_FLEX;
     iui_on_cleanup(ctx, iui_prop_bind_free, b);
     return iui_effect_create(ctx, iui_prop_bind_run, b);
@@ -1956,10 +1960,10 @@ void iui_virtual_list_sync(iui_ctx_t *ctx, iui_virtual_list_t *vl) {
 
     /* Update spacer total height in true rem so runtime zoom scales automatically */
     float tot_rem = (float)total * vl->row_height_rem;
-    if (ctx->nodes.layout_in[sidx].height.unit != IUI_LEN_REM ||
-        fabsf(ctx->nodes.layout_in[sidx].height.val - tot_rem) > 0.01f) {
-        ctx->nodes.layout_in[sidx].height = iui_rem(tot_rem);
-        ctx->nodes.layout_in[sidx].width  = iui_pct(100.0f);
+    if (ctx->nodes.layout_hot[sidx].height_u != (uint8_t)IUI_LEN_REM ||
+        fabsf(ctx->nodes.layout_hot[sidx].height_val - tot_rem) > 0.01f) {
+        iui_lh_set_h(&ctx->nodes.layout_hot[sidx], iui_rem(tot_rem));
+        iui_lh_set_w(&ctx->nodes.layout_hot[sidx], iui_pct(100.0f));
         iui_node_mark_dirty(ctx, vl->spacer, IUI_DIRTY_LAYOUT | IUI_DIRTY_PAINT);
     }
 
@@ -2003,11 +2007,12 @@ void iui_virtual_list_sync(iui_ctx_t *ctx, iui_virtual_list_t *vl) {
             uint32_t nidx = 0u;
             if (iui_node_resolve(ctx, next_slots[wi].node, &nidx)) {
                 float new_y_rem = (float)row_idx * vl->row_height_rem;
-                iui_layout_in_t *rli = &ctx->nodes.layout_in[nidx];
-                if (rli->inset_y.unit != IUI_LEN_REM || fabsf(rli->inset_y.val - new_y_rem) > 0.001f ||
-                    rli->height.unit != IUI_LEN_REM  || fabsf(rli->height.val - vl->row_height_rem) > 0.001f) {
-                    rli->inset_y = iui_rem(new_y_rem);
-                    rli->height  = iui_rem(vl->row_height_rem);
+                iui_layout_hot_t *rli = &ctx->nodes.layout_hot[nidx];
+                iui_layout_ext_t *rlx = iui_node_layout_ext_ensure(ctx, nidx);
+                if (rlx && (rlx->inset_y.unit != IUI_LEN_REM || fabsf(rlx->inset_y.val - new_y_rem) > 0.001f ||
+                    rli->height_u != (uint8_t)IUI_LEN_REM  || fabsf(rli->height_val - vl->row_height_rem) > 0.001f)) {
+                    rlx->inset_y = iui_rem(new_y_rem);
+                    iui_lh_set_h(rli, iui_rem(vl->row_height_rem));
                     iui_node_mark_dirty(ctx, next_slots[wi].node, IUI_DIRTY_LAYOUT | IUI_DIRTY_PAINT);
                 }
             }
@@ -2019,7 +2024,7 @@ void iui_virtual_list_sync(iui_ctx_t *ctx, iui_virtual_list_t *vl) {
             li.pos     = IUI_POS_ABSOLUTE;
             li.inset_x = iui_px(0.0f);
             li.inset_y = iui_rem((float)row_idx * vl->row_height_rem);
-            li.width   = ctx->nodes.layout_in[pidx].scroll_x ? iui_auto() : iui_pct(100.0f);
+            li.width   = (ctx->nodes.layout_hot[pidx].flags & IUI_LH_SCROLL_X) ? iui_auto() : iui_pct(100.0f);
             li.min_w   = iui_pct(100.0f);
             li.height  = iui_rem(vl->row_height_rem);
             iui_node_set_layout(ctx, row, &li);

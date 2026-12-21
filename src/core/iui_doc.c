@@ -1583,12 +1583,15 @@ static void iui_tf_sync_view(iui_ctx_t *ctx, iui_tf_rt_t *rt) {
             float x1  = doc_measure_prefix(ctx, txt.data, hi, fpx, rt->monospace);
             float sx0 = pad_x + x0;
             float sx1 = pad_x + x1;
-            iui_layout_in_t *sli = &ctx->nodes.layout_in[sidx];
-            sli->display = IUI_DISPLAY_FLEX;
-            sli->inset_x = iui_px(sx0);
-            sli->inset_y = iui_px(4.0f);
-            sli->width   = iui_px(fmaxf(4.0f, sx1 - sx0));
-            sli->height  = iui_px(fmaxf(fpx * 1.25f, tok->rem_px * 1.4f));
+            iui_layout_hot_t *sli = &ctx->nodes.layout_hot[sidx];
+            iui_layout_ext_t *slx = iui_node_layout_ext_ensure(ctx, sidx);
+            sli->display = (uint8_t)IUI_DISPLAY_FLEX;
+            if (slx) {
+                slx->inset_x = iui_px(sx0);
+                slx->inset_y = iui_px(4.0f);
+            }
+            iui_lh_set_w(sli, iui_px(fmaxf(4.0f, sx1 - sx0)));
+            iui_lh_set_h(sli, iui_px(fmaxf(fpx * 1.25f, tok->rem_px * 1.4f)));
             iui_node_mark_dirty(ctx, rt->sel_node, IUI_DIRTY_LAYOUT | IUI_DIRTY_PAINT);
         } else {
             iui_node_set_display(ctx, rt->sel_node, IUI_DISPLAY_NONE);
@@ -1601,12 +1604,15 @@ static void iui_tf_sync_view(iui_ctx_t *ctx, iui_tf_rt_t *rt) {
         if (focused && !rt->disabled) {
             float bx = pad_x + caret_x - 0.8f;
             if (bx < pad_x - 0.8f) bx = pad_x - 0.8f;
-            iui_layout_in_t *cli = &ctx->nodes.layout_in[cidx];
-            cli->display = IUI_DISPLAY_FLEX;
-            cli->inset_x = iui_px(bx);
-            cli->inset_y = iui_px(4.0f);
-            cli->width   = iui_px(1.6f);
-            cli->height  = iui_px(fmaxf(fpx * 1.25f, tok->rem_px * 1.4f));
+            iui_layout_hot_t *cli = &ctx->nodes.layout_hot[cidx];
+            iui_layout_ext_t *clx = iui_node_layout_ext_ensure(ctx, cidx);
+            cli->display = (uint8_t)IUI_DISPLAY_FLEX;
+            if (clx) {
+                clx->inset_x = iui_px(bx);
+                clx->inset_y = iui_px(4.0f);
+            }
+            iui_lh_set_w(cli, iui_px(1.6f));
+            iui_lh_set_h(cli, iui_px(fmaxf(fpx * 1.25f, tok->rem_px * 1.4f)));
             iui_node_mark_dirty(ctx, rt->caret_node, IUI_DIRTY_LAYOUT | IUI_DIRTY_PAINT);
         } else {
             iui_node_set_display(ctx, rt->caret_node, IUI_DISPLAY_NONE);
@@ -1774,10 +1780,9 @@ iui_node_t iui_build_textfield(iui_ctx_t *ctx, const iui_textfield_t *spec) {
 
     uint32_t bidx = 0u;
     if (iui_node_resolve(ctx, box, &bidx)) {
-        ctx->nodes.layout_in[bidx].scroll_x      = true;
-        ctx->nodes.layout_in[bidx].clip_overflow = true;
-        ctx->nodes.style[bidx].cursor            = (spec && spec->disabled)
-                                                 ? IUI_CURSOR_NOT_ALLOWED : IUI_CURSOR_TEXT;
+        ctx->nodes.layout_hot[bidx].flags |= (IUI_LH_SCROLL_X | IUI_LH_CLIP_OVERFLOW);
+        ctx->nodes.style_hot[bidx].cursor         = (uint8_t)((spec && spec->disabled)
+                                                  ? IUI_CURSOR_NOT_ALLOWED : IUI_CURSOR_TEXT);
     }
     iui_a11y_set_states(ctx, box, IUI_A11Y_STATE_FOCUSABLE, !(spec && spec->disabled));
     if (spec && spec->disabled) iui_a11y_set_states(ctx, box, IUI_A11Y_STATE_DISABLED, true);
@@ -2012,7 +2017,7 @@ static void iui_ed_ensure_slots(iui_ctx_t *ctx, iui_ed_rt_t *rt, uint32_t want) 
         iui_node_set_pointer_events(ctx, sl->gutter_txt, IUI_PE_NONE);
         {
             uint32_t gidx = 0u;
-            if (iui_node_resolve(ctx, sl->gutter_txt, &gidx)) ctx->nodes.layout_in[gidx].flex_shrink = 0.0f;
+            if (iui_node_resolve(ctx, sl->gutter_txt, &gidx)) ctx->nodes.layout_hot[gidx].flex_shrink = 0.0f;
         }
 
         sl->code_txt = iui_node_create(ctx, IUI_NODE_TEXT);
@@ -2021,7 +2026,7 @@ static void iui_ed_ensure_slots(iui_ctx_t *ctx, iui_ed_rt_t *rt, uint32_t want) 
         iui_node_set_pointer_events(ctx, sl->code_txt, IUI_PE_NONE);
         {
             uint32_t cidx = 0u;
-            if (iui_node_resolve(ctx, sl->code_txt, &cidx)) ctx->nodes.layout_in[cidx].flex_shrink = 0.0f;
+            if (iui_node_resolve(ctx, sl->code_txt, &cidx)) ctx->nodes.layout_hot[cidx].flex_shrink = 0.0f;
         }
     }
     if (pushed) iui_scope_pop(ctx);
@@ -2059,15 +2064,17 @@ static void iui_ed_sync(iui_ctx_t *ctx, iui_ed_rt_t *rt, bool scroll_to_caret) {
     float tot_w = gut_w + max_line_w + 20.0f;
     float tot_h = pad_y * 2.0f + (float)total_lines * line_h;
     iui_len_t want_w = (max_line_w > 1.0f) ? iui_px(tot_w) : iui_pct(100.0f);
-    if (ctx->nodes.layout_in[spidx].height.unit != IUI_LEN_PX ||
-        fabsf(ctx->nodes.layout_in[spidx].height.val - tot_h) > 0.5f ||
-        ctx->nodes.layout_in[spidx].width.unit != want_w.unit ||
-        fabsf(ctx->nodes.layout_in[spidx].width.val - want_w.val) > 0.5f ||
-        ctx->nodes.layout_in[spidx].min_w.unit != IUI_LEN_PCT ||
-        fabsf(ctx->nodes.layout_in[spidx].min_w.val - 100.0f) > 0.5f) {
-        ctx->nodes.layout_in[spidx].height = iui_px(tot_h);
-        ctx->nodes.layout_in[spidx].width  = want_w;
-        ctx->nodes.layout_in[spidx].min_w  = iui_pct(100.0f);
+    const iui_layout_ext_t *splx_ro = iui_node_layout_ext_ro(ctx, spidx);
+    if (ctx->nodes.layout_hot[spidx].height_u != (uint8_t)IUI_LEN_PX ||
+        fabsf(ctx->nodes.layout_hot[spidx].height_val - tot_h) > 0.5f ||
+        ctx->nodes.layout_hot[spidx].width_u != (uint8_t)want_w.unit ||
+        fabsf(ctx->nodes.layout_hot[spidx].width_val - want_w.val) > 0.5f ||
+        !splx_ro || splx_ro->min_w.unit != IUI_LEN_PCT ||
+        fabsf(splx_ro->min_w.val - 100.0f) > 0.5f) {
+        iui_lh_set_h(&ctx->nodes.layout_hot[spidx], iui_px(tot_h));
+        iui_lh_set_w(&ctx->nodes.layout_hot[spidx], want_w);
+        iui_layout_ext_t *splx = iui_node_layout_ext_ensure(ctx, spidx);
+        if (splx) splx->min_w = iui_pct(100.0f);
         iui_node_mark_dirty(ctx, rt->spacer_box, IUI_DIRTY_LAYOUT | IUI_DIRTY_PAINT);
     }
 
@@ -2107,12 +2114,15 @@ static void iui_ed_sync(iui_ctx_t *ctx, iui_ed_rt_t *rt, bool scroll_to_caret) {
     /* Active-line subtle highlight band */
     uint32_t alidx = 0u;
     if (iui_node_resolve(ctx, rt->active_line_box, &alidx)) {
-        iui_layout_in_t *ali = &ctx->nodes.layout_in[alidx];
-        ali->display = IUI_DISPLAY_FLEX;
-        ali->inset_x = iui_px(0.0f);
-        ali->inset_y = iui_px(pad_y + (float)cloc.line * line_h);
-        ali->width   = iui_pct(100.0f);
-        ali->height  = iui_px(line_h);
+        iui_layout_hot_t *ali = &ctx->nodes.layout_hot[alidx];
+        iui_layout_ext_t *alx = iui_node_layout_ext_ensure(ctx, alidx);
+        ali->display = (uint8_t)IUI_DISPLAY_FLEX;
+        if (alx) {
+            alx->inset_x = iui_px(0.0f);
+            alx->inset_y = iui_px(pad_y + (float)cloc.line * line_h);
+        }
+        iui_lh_set_w(ali, iui_pct(100.0f));
+        iui_lh_set_h(ali, iui_px(line_h));
         iui_node_mark_dirty(ctx, rt->active_line_box, IUI_DIRTY_LAYOUT | IUI_DIRTY_PAINT);
     }
 
@@ -2140,18 +2150,21 @@ static void iui_ed_sync(iui_ctx_t *ctx, iui_ed_rt_t *rt, bool scroll_to_caret) {
 
         uint32_t ridx = 0u, gidx = 0u;
         if (iui_node_resolve(ctx, sl->row_box, &ridx)) {
-            iui_layout_in_t *rli = &ctx->nodes.layout_in[ridx];
-            rli->display = IUI_DISPLAY_FLEX;
-            rli->inset_x = iui_px(0.0f);
-            rli->inset_y = iui_px(pad_y + (float)line_i * line_h);
-            rli->width   = iui_auto();
-            rli->min_w   = iui_pct(100.0f);
-            rli->height  = iui_px(line_h);
+            iui_layout_hot_t *rli = &ctx->nodes.layout_hot[ridx];
+            iui_layout_ext_t *rlx = iui_node_layout_ext_ensure(ctx, ridx);
+            rli->display = (uint8_t)IUI_DISPLAY_FLEX;
+            if (rlx) {
+                rlx->inset_x = iui_px(0.0f);
+                rlx->inset_y = iui_px(pad_y + (float)line_i * line_h);
+                rlx->min_w   = iui_pct(100.0f);
+            }
+            iui_lh_set_w(rli, iui_auto());
+            iui_lh_set_h(rli, iui_px(line_h));
             iui_node_mark_dirty(ctx, sl->row_box, IUI_DIRTY_LAYOUT | IUI_DIRTY_PAINT);
         }
         if (iui_node_resolve(ctx, sl->gutter_txt, &gidx)) {
-            ctx->nodes.layout_in[gidx].width   = iui_px(gut_w);
-            ctx->nodes.layout_in[gidx].display = IUI_DISPLAY_FLEX;
+            iui_lh_set_w(&ctx->nodes.layout_hot[gidx], iui_px(gut_w));
+            ctx->nodes.layout_hot[gidx].display = (uint8_t)IUI_DISPLAY_FLEX;
             iui_node_mark_dirty(ctx, sl->gutter_txt, IUI_DIRTY_LAYOUT | IUI_DIRTY_PAINT);
             if (rt->line_numbers) {
                 char num[20];
@@ -2176,12 +2189,15 @@ static void iui_ed_sync(iui_ctx_t *ctx, iui_ed_rt_t *rt, bool scroll_to_caret) {
                 if (sel_hi > le) x1 += fpx * 0.65f; /* include newline highlight */
                 float sx0 = gut_w + x0;
                 float sx1 = gut_w + x1;
-                iui_layout_in_t *sli = &ctx->nodes.layout_in[selidx];
-                sli->display = IUI_DISPLAY_FLEX;
-                sli->inset_x = iui_px(sx0);
-                sli->inset_y = iui_px(1.0f);
-                sli->width   = iui_px(fmaxf(6.0f, sx1 - sx0));
-                sli->height  = iui_px(line_h - 2.0f);
+                iui_layout_hot_t *sli = &ctx->nodes.layout_hot[selidx];
+                iui_layout_ext_t *slx = iui_node_layout_ext_ensure(ctx, selidx);
+                sli->display = (uint8_t)IUI_DISPLAY_FLEX;
+                if (slx) {
+                    slx->inset_x = iui_px(sx0);
+                    slx->inset_y = iui_px(1.0f);
+                }
+                iui_lh_set_w(sli, iui_px(fmaxf(6.0f, sx1 - sx0)));
+                iui_lh_set_h(sli, iui_px(line_h - 2.0f));
                 iui_node_mark_dirty(ctx, sl->sel_box, IUI_DIRTY_LAYOUT | IUI_DIRTY_PAINT);
             } else {
                 iui_node_set_display(ctx, sl->sel_box, IUI_DISPLAY_NONE);
@@ -2234,12 +2250,15 @@ static void iui_ed_sync(iui_ctx_t *ctx, iui_ed_rt_t *rt, bool scroll_to_caret) {
             }
             float bx = gut_w + cx - 0.8f;
             if (bx < gut_w - 0.8f) bx = gut_w - 0.8f;
-            iui_layout_in_t *cli = &ctx->nodes.layout_in[cidx];
-            cli->display = IUI_DISPLAY_FLEX;
-            cli->inset_x = iui_px(bx);
-            cli->inset_y = iui_px(pad_y + (float)cloc.line * line_h + 1.0f);
-            cli->width   = iui_px(1.6f);
-            cli->height  = iui_px(line_h - 2.0f);
+            iui_layout_hot_t *cli = &ctx->nodes.layout_hot[cidx];
+            iui_layout_ext_t *clx = iui_node_layout_ext_ensure(ctx, cidx);
+            cli->display = (uint8_t)IUI_DISPLAY_FLEX;
+            if (clx) {
+                clx->inset_x = iui_px(bx);
+                clx->inset_y = iui_px(pad_y + (float)cloc.line * line_h + 1.0f);
+            }
+            iui_lh_set_w(cli, iui_px(1.6f));
+            iui_lh_set_h(cli, iui_px(line_h - 2.0f));
             iui_node_mark_dirty(ctx, rt->caret_box, IUI_DIRTY_LAYOUT | IUI_DIRTY_PAINT);
         } else {
             iui_node_set_display(ctx, rt->caret_box, IUI_DISPLAY_NONE);
@@ -2386,11 +2405,8 @@ iui_node_t iui_build_code_editor(iui_ctx_t *ctx, const iui_editor_t *spec) {
 
     uint32_t bidx = 0u;
     if (iui_node_resolve(ctx, box, &bidx)) {
-        ctx->nodes.layout_in[bidx].scroll_x      = true;
-        ctx->nodes.layout_in[bidx].scroll_y      = true;
-        ctx->nodes.layout_in[bidx].clip_overflow = true;
-        ctx->nodes.layout_in[bidx].auto_gutter   = true;
-        ctx->nodes.style[bidx].cursor            = IUI_CURSOR_TEXT;
+        ctx->nodes.layout_hot[bidx].flags |= (IUI_LH_SCROLL_X | IUI_LH_SCROLL_Y | IUI_LH_CLIP_OVERFLOW | IUI_LH_AUTO_GUTTER);
+        ctx->nodes.style_hot[bidx].cursor         = (uint8_t)IUI_CURSOR_TEXT;
     }
     iui_a11y_set_states(ctx, box, IUI_A11Y_STATE_FOCUSABLE, true);
 

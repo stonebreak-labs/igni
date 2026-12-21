@@ -17,6 +17,140 @@
         (ptr) = _np; \
     } while (0)
 
+static size_t iui_align64(size_t v) {
+    return (v + 63u) & ~(size_t)63u;
+}
+
+static bool iui_nodes_grow_to(iui_ctx_t *ctx, uint32_t ncap) {
+    iui_nodes_soa_t *n = &ctx->nodes;
+    if (ncap <= n->cap) return true;
+    if (ncap > IUI_HANDLE_MAX_SLOTS) return false;
+
+    const iui_alloc_t *a = &ctx->alloc;
+    uint32_t ocap  = n->cap;
+    uint32_t copy_n = n->count;
+
+    /* Compute 64-byte aligned offsets for ALL hot SoA arrays inside ONE single slab! */
+    size_t off = 0u;
+    size_t o_alive      = off; off = iui_align64(off + (size_t)ncap * sizeof(uint8_t));
+    size_t o_dirty      = off; off = iui_align64(off + (size_t)ncap * sizeof(uint8_t));
+    size_t o_kind       = off; off = iui_align64(off + (size_t)ncap * sizeof(uint8_t));
+    size_t o_draggable  = off; off = iui_align64(off + (size_t)ncap * sizeof(uint8_t));
+    size_t o_gen        = off; off = iui_align64(off + (size_t)ncap * sizeof(uint16_t));
+    size_t o_win        = off; off = iui_align64(off + (size_t)ncap * sizeof(uint16_t));
+    size_t o_parent     = off; off = iui_align64(off + (size_t)ncap * sizeof(uint32_t));
+    size_t o_fchild     = off; off = iui_align64(off + (size_t)ncap * sizeof(uint32_t));
+    size_t o_lchild     = off; off = iui_align64(off + (size_t)ncap * sizeof(uint32_t));
+    size_t o_psib       = off; off = iui_align64(off + (size_t)ncap * sizeof(uint32_t));
+    size_t o_nsib       = off; off = iui_align64(off + (size_t)ncap * sizeof(uint32_t));
+    size_t o_ccount     = off; off = iui_align64(off + (size_t)ncap * sizeof(uint32_t));
+    size_t o_scope      = off; off = iui_align64(off + (size_t)ncap * sizeof(iui_scope_t));
+    size_t o_sprev      = off; off = iui_align64(off + (size_t)ncap * sizeof(uint32_t));
+    size_t o_snext      = off; off = iui_align64(off + (size_t)ncap * sizeof(uint32_t));
+    size_t o_owned      = off; off = iui_align64(off + (size_t)ncap * sizeof(iui_scope_t));
+    size_t o_ev         = off; off = iui_align64(off + (size_t)ncap * sizeof(uint32_t));
+    size_t o_cidx       = off; off = iui_align64(off + (size_t)ncap * sizeof(uint32_t));
+    size_t o_aidx       = off; off = iui_align64(off + (size_t)ncap * sizeof(uint32_t));
+    size_t o_sxidx      = off; off = iui_align64(off + (size_t)ncap * sizeof(uint32_t));
+    size_t o_lxidx      = off; off = iui_align64(off + (size_t)ncap * sizeof(uint32_t));
+    size_t o_midx       = off; off = iui_align64(off + (size_t)ncap * sizeof(uint32_t));
+    size_t o_lhot       = off; off = iui_align64(off + (size_t)ncap * sizeof(iui_layout_hot_t));
+    size_t o_lout       = off; off = iui_align64(off + (size_t)ncap * sizeof(iui_layout_out_t));
+    size_t o_shot       = off; off = iui_align64(off + (size_t)ncap * sizeof(iui_style_hot_t));
+
+    uint8_t *slab = (uint8_t *)iui_mem_realloc(a, NULL, off);
+    if (!slab) return false;
+
+    uint8_t          *n_alive      = (uint8_t *)(slab + o_alive);
+    uint8_t          *n_dirty      = (uint8_t *)(slab + o_dirty);
+    uint8_t          *n_kind       = (uint8_t *)(slab + o_kind);
+    uint8_t          *n_draggable  = (uint8_t *)(slab + o_draggable);
+    uint16_t         *n_gen        = (uint16_t *)(slab + o_gen);
+    uint16_t         *n_win        = (uint16_t *)(slab + o_win);
+    uint32_t         *n_parent     = (uint32_t *)(slab + o_parent);
+    uint32_t         *n_fchild     = (uint32_t *)(slab + o_fchild);
+    uint32_t         *n_lchild     = (uint32_t *)(slab + o_lchild);
+    uint32_t         *n_psib       = (uint32_t *)(slab + o_psib);
+    uint32_t         *n_nsib       = (uint32_t *)(slab + o_nsib);
+    uint32_t         *n_ccount     = (uint32_t *)(slab + o_ccount);
+    iui_scope_t      *n_scope      = (iui_scope_t *)(slab + o_scope);
+    uint32_t         *n_sprev      = (uint32_t *)(slab + o_sprev);
+    uint32_t         *n_snext      = (uint32_t *)(slab + o_snext);
+    iui_scope_t      *n_owned      = (iui_scope_t *)(slab + o_owned);
+    uint32_t         *n_ev         = (uint32_t *)(slab + o_ev);
+    uint32_t         *n_cidx       = (uint32_t *)(slab + o_cidx);
+    uint32_t         *n_aidx       = (uint32_t *)(slab + o_aidx);
+    uint32_t         *n_sxidx      = (uint32_t *)(slab + o_sxidx);
+    uint32_t         *n_lxidx      = (uint32_t *)(slab + o_lxidx);
+    uint32_t         *n_midx       = (uint32_t *)(slab + o_midx);
+    iui_layout_hot_t *n_lhot       = (iui_layout_hot_t *)(slab + o_lhot);
+    iui_layout_out_t *n_lout       = (iui_layout_out_t *)(slab + o_lout);
+    iui_style_hot_t  *n_shot       = (iui_style_hot_t *)(slab + o_shot);
+
+    if (copy_n > 0u && n->hot_slab) {
+        memcpy(n_alive,     n->alive,          (size_t)copy_n * sizeof(uint8_t));
+        memcpy(n_dirty,     n->dirty,          (size_t)copy_n * sizeof(uint8_t));
+        memcpy(n_kind,      n->kind,           (size_t)copy_n * sizeof(uint8_t));
+        memcpy(n_draggable, n->draggable,      (size_t)copy_n * sizeof(uint8_t));
+        memcpy(n_gen,       n->generation,     (size_t)copy_n * sizeof(uint16_t));
+        memcpy(n_win,       n->window_idx,     (size_t)copy_n * sizeof(uint16_t));
+        memcpy(n_parent,    n->parent,         (size_t)copy_n * sizeof(uint32_t));
+        memcpy(n_fchild,    n->first_child,    (size_t)copy_n * sizeof(uint32_t));
+        memcpy(n_lchild,    n->last_child,     (size_t)copy_n * sizeof(uint32_t));
+        memcpy(n_psib,      n->prev_sib,       (size_t)copy_n * sizeof(uint32_t));
+        memcpy(n_nsib,      n->next_sib,       (size_t)copy_n * sizeof(uint32_t));
+        memcpy(n_ccount,    n->child_count,    (size_t)copy_n * sizeof(uint32_t));
+        memcpy(n_scope,     n->scope,          (size_t)copy_n * sizeof(iui_scope_t));
+        memcpy(n_sprev,     n->scope_prev,     (size_t)copy_n * sizeof(uint32_t));
+        memcpy(n_snext,     n->scope_next,     (size_t)copy_n * sizeof(uint32_t));
+        memcpy(n_owned,     n->owned_scope,    (size_t)copy_n * sizeof(iui_scope_t));
+        memcpy(n_ev,        n->ev_head,        (size_t)copy_n * sizeof(uint32_t));
+        memcpy(n_cidx,      n->content_idx,    (size_t)copy_n * sizeof(uint32_t));
+        memcpy(n_aidx,      n->a11y_idx,       (size_t)copy_n * sizeof(uint32_t));
+        memcpy(n_sxidx,     n->style_ext_idx,  (size_t)copy_n * sizeof(uint32_t));
+        memcpy(n_lxidx,     n->layout_ext_idx, (size_t)copy_n * sizeof(uint32_t));
+        memcpy(n_midx,      n->meta_idx,       (size_t)copy_n * sizeof(uint32_t));
+        memcpy(n_lhot,      n->layout_hot,     (size_t)copy_n * sizeof(iui_layout_hot_t));
+        memcpy(n_lout,      n->layout_out,     (size_t)copy_n * sizeof(iui_layout_out_t));
+        memcpy(n_shot,      n->style_hot,      (size_t)copy_n * sizeof(iui_style_hot_t));
+    }
+    if (ncap > copy_n) {
+        memset(n_alive + copy_n, 0, (size_t)(ncap - copy_n) * sizeof(uint8_t));
+        for (uint32_t i = copy_n; i < ncap; i++) n_gen[i] = 1u;
+    }
+    (void)ocap;
+
+    iui_mem_free(a, n->hot_slab);
+    n->hot_slab       = slab;
+    n->alive          = n_alive;
+    n->dirty          = n_dirty;
+    n->kind           = n_kind;
+    n->draggable      = n_draggable;
+    n->generation     = n_gen;
+    n->window_idx     = n_win;
+    n->parent         = n_parent;
+    n->first_child    = n_fchild;
+    n->last_child     = n_lchild;
+    n->prev_sib       = n_psib;
+    n->next_sib       = n_nsib;
+    n->child_count    = n_ccount;
+    n->scope          = n_scope;
+    n->scope_prev     = n_sprev;
+    n->scope_next     = n_snext;
+    n->owned_scope    = n_owned;
+    n->ev_head        = n_ev;
+    n->content_idx    = n_cidx;
+    n->a11y_idx       = n_aidx;
+    n->style_ext_idx  = n_sxidx;
+    n->layout_ext_idx = n_lxidx;
+    n->meta_idx       = n_midx;
+    n->layout_hot     = n_lhot;
+    n->layout_out     = n_lout;
+    n->style_hot      = n_shot;
+    n->cap            = ncap;
+    return true;
+}
+
 static bool iui_nodes_grow(iui_ctx_t *ctx, uint32_t min_cap) {
     iui_nodes_soa_t *n = &ctx->nodes;
     if (min_cap <= n->cap) return true;
@@ -25,50 +159,251 @@ static bool iui_nodes_grow(iui_ctx_t *ctx, uint32_t min_cap) {
         if (ncap >= IUI_HANDLE_MAX_SLOTS / 2u) { ncap = IUI_HANDLE_MAX_SLOTS; break; }
         ncap *= 2u;
     }
-    if (ncap > IUI_HANDLE_MAX_SLOTS) return false;
+    return iui_nodes_grow_to(ctx, ncap);
+}
 
-    const iui_alloc_t *a = &ctx->alloc;
-    uint32_t ocap = n->cap;
-    IUI_GROW_ARRAY(a, n->parent,       ocap, ncap, uint32_t);
-    IUI_GROW_ARRAY(a, n->first_child,  ocap, ncap, uint32_t);
-    IUI_GROW_ARRAY(a, n->last_child,   ocap, ncap, uint32_t);
-    IUI_GROW_ARRAY(a, n->prev_sib,     ocap, ncap, uint32_t);
-    IUI_GROW_ARRAY(a, n->next_sib,     ocap, ncap, uint32_t);
-    IUI_GROW_ARRAY(a, n->child_count,  ocap, ncap, uint32_t);
-    IUI_GROW_ARRAY(a, n->scope,        ocap, ncap, iui_scope_t);
-    IUI_GROW_ARRAY(a, n->scope_prev,   ocap, ncap, uint32_t);
-    IUI_GROW_ARRAY(a, n->scope_next,   ocap, ncap, uint32_t);
-    IUI_GROW_ARRAY(a, n->owned_scope,  ocap, ncap, iui_scope_t);
-    IUI_GROW_ARRAY(a, n->generation,   ocap, ncap, uint16_t);
-    IUI_GROW_ARRAY(a, n->alive,        ocap, ncap, uint8_t);
-    IUI_GROW_ARRAY(a, n->dirty,        ocap, ncap, uint8_t);
-    IUI_GROW_ARRAY(a, n->window_idx,   ocap, ncap, uint32_t);
-    IUI_GROW_ARRAY(a, n->kind,         ocap, ncap, iui_node_kind_t);
-    IUI_GROW_ARRAY(a, n->user_id,      ocap, ncap, uint64_t);
-    IUI_GROW_ARRAY(a, n->layout_in,    ocap, ncap, iui_layout_in_t);
-    IUI_GROW_ARRAY(a, n->layout_out,   ocap, ncap, iui_layout_out_t);
-    IUI_GROW_ARRAY(a, n->style,        ocap, ncap, iui_style_t);
-    IUI_GROW_ARRAY(a, n->content,      ocap, ncap, iui_node_content_t);
-    IUI_GROW_ARRAY(a, n->a11y,         ocap, ncap, iui_node_a11y_t);
-    IUI_GROW_ARRAY(a, n->ev_head,      ocap, ncap, uint32_t);
-    IUI_GROW_ARRAY(a, n->draggable,    ocap, ncap, uint8_t);
-    IUI_GROW_ARRAY(a, n->drag_type,    ocap, ncap, uint64_t);
-    IUI_GROW_ARRAY(a, n->drag_payload, ocap, ncap, void *);
+bool iui_nodes_reserve(iui_ctx_t *ctx, uint32_t capacity) {
+    if (!ctx) return false;
+    if (capacity <= ctx->nodes.cap) return true;
+    return iui_nodes_grow_to(ctx, capacity);
+}
 
-    for (uint32_t i = ocap; i < ncap; i++) {
-        n->generation[i]  = 1u;
-        n->parent[i]      = IUI_INVALID_IDX;
-        n->first_child[i] = IUI_INVALID_IDX;
-        n->last_child[i]  = IUI_INVALID_IDX;
-        n->prev_sib[i]    = IUI_INVALID_IDX;
-        n->next_sib[i]    = IUI_INVALID_IDX;
-        n->scope_prev[i]  = IUI_INVALID_IDX;
-        n->scope_next[i]  = IUI_INVALID_IDX;
-        n->window_idx[i]  = IUI_INVALID_IDX;
-        n->ev_head[i]     = IUI_INVALID_IDX;
+/* ==================== Cold Side-Pool Allocators (Free-List Recycled) ==================== */
+
+static bool iui_u32_free_push(const iui_alloc_t *a, uint32_t **stack, uint32_t *count,
+                              uint32_t *cap, uint32_t idx) {
+    if (*count >= *cap) {
+        uint32_t ncap = *cap ? (*cap * 2u) : 32u;
+        uint32_t *nf = (uint32_t *)iui_mem_realloc(a, *stack, (size_t)ncap * sizeof(uint32_t));
+        if (!nf) return false;
+        *stack = nf;
+        *cap   = ncap;
     }
-    n->cap = ncap;
+    (*stack)[(*count)++] = idx;
     return true;
+}
+
+iui_node_content_t *iui_node_content_ensure(iui_ctx_t *ctx, uint32_t idx) {
+    iui_nodes_soa_t *n = &ctx->nodes;
+    uint32_t cidx = n->content_idx[idx];
+    if (cidx != IUI_INVALID_IDX) return &n->content_pool[cidx];
+
+    if (n->content_free_count > 0u) {
+        cidx = n->content_free[--n->content_free_count];
+    } else {
+        if (n->content_count >= n->content_cap) {
+            uint32_t ncap = n->content_cap ? (n->content_cap * 2u) : 64u;
+            iui_node_content_t *np = (iui_node_content_t *)iui_mem_realloc(
+                &ctx->alloc, n->content_pool, (size_t)ncap * sizeof(iui_node_content_t));
+            if (!np) return NULL;
+            n->content_pool = np;
+            n->content_cap  = ncap;
+        }
+        cidx = n->content_count++;
+    }
+
+    iui_node_content_t *c = &n->content_pool[cidx];
+    memset(c, 0, sizeof(*c));
+    c->fg_tok     = IUI_TOK_FG_PRIMARY;
+    c->image_tint = iui_rgba(1.0f, 1.0f, 1.0f, 1.0f);
+    n->content_idx[idx] = cidx;
+    return c;
+}
+
+void iui_node_content_release(iui_ctx_t *ctx, uint32_t idx) {
+    iui_nodes_soa_t *n = &ctx->nodes;
+    uint32_t cidx = n->content_idx[idx];
+    if (cidx == IUI_INVALID_IDX) return;
+
+    iui_node_content_t *c = &n->content_pool[cidx];
+    iui_mem_free(&ctx->alloc, c->text);
+    iui_mem_free(&ctx->alloc, c->spans);
+    iui_mem_free(&ctx->alloc, c->path_cmds);
+    memset(c, 0, sizeof(*c));
+    n->content_idx[idx] = IUI_INVALID_IDX;
+    (void)iui_u32_free_push(&ctx->alloc, &n->content_free, &n->content_free_count,
+                            &n->content_free_cap, cidx);
+}
+
+iui_node_a11y_t *iui_node_a11y_ensure(iui_ctx_t *ctx, uint32_t idx) {
+    iui_nodes_soa_t *n = &ctx->nodes;
+    uint32_t aidx = n->a11y_idx[idx];
+    if (aidx != IUI_INVALID_IDX) return &n->a11y_pool[aidx];
+
+    if (n->a11y_free_count > 0u) {
+        aidx = n->a11y_free[--n->a11y_free_count];
+    } else {
+        if (n->a11y_count >= n->a11y_cap) {
+            uint32_t ncap = n->a11y_cap ? (n->a11y_cap * 2u) : 64u;
+            iui_node_a11y_t *np = (iui_node_a11y_t *)iui_mem_realloc(
+                &ctx->alloc, n->a11y_pool, (size_t)ncap * sizeof(iui_node_a11y_t));
+            if (!np) return NULL;
+            n->a11y_pool = np;
+            n->a11y_cap  = ncap;
+        }
+        aidx = n->a11y_count++;
+    }
+
+    iui_node_a11y_t *a = &n->a11y_pool[aidx];
+    memset(a, 0, sizeof(*a));
+    if (n->kind[idx] == IUI_NODE_TEXT)       a->role = IUI_A11Y_ROLE_TEXT;
+    else if (n->kind[idx] == IUI_NODE_IMAGE) a->role = IUI_A11Y_ROLE_IMAGE;
+    n->a11y_idx[idx] = aidx;
+    return a;
+}
+
+void iui_node_a11y_release(iui_ctx_t *ctx, uint32_t idx) {
+    iui_nodes_soa_t *n = &ctx->nodes;
+    uint32_t aidx = n->a11y_idx[idx];
+    if (aidx == IUI_INVALID_IDX) return;
+
+    iui_a11y_free_node_strings(ctx, idx);
+    memset(&n->a11y_pool[aidx], 0, sizeof(iui_node_a11y_t));
+    n->a11y_idx[idx] = IUI_INVALID_IDX;
+    (void)iui_u32_free_push(&ctx->alloc, &n->a11y_free, &n->a11y_free_count,
+                            &n->a11y_free_cap, aidx);
+}
+
+iui_style_ext_t *iui_node_style_ext_ensure(iui_ctx_t *ctx, uint32_t idx) {
+    iui_nodes_soa_t *n = &ctx->nodes;
+    uint32_t sidx = n->style_ext_idx[idx];
+    if (sidx != IUI_INVALID_IDX) return &n->style_ext_pool[sidx];
+
+    if (n->style_ext_free_count > 0u) {
+        sidx = n->style_ext_free[--n->style_ext_free_count];
+    } else {
+        if (n->style_ext_count >= n->style_ext_cap) {
+            uint32_t ncap = n->style_ext_cap ? (n->style_ext_cap * 2u) : 32u;
+            iui_style_ext_t *np = (iui_style_ext_t *)iui_mem_realloc(
+                &ctx->alloc, n->style_ext_pool, (size_t)ncap * sizeof(iui_style_ext_t));
+            if (!np) return NULL;
+            n->style_ext_pool = np;
+            n->style_ext_cap  = ncap;
+        }
+        sidx = n->style_ext_count++;
+    }
+
+    iui_style_ext_t *ext = &n->style_ext_pool[sidx];
+    memset(ext, 0, sizeof(*ext));
+    ext->transform = iui_affine_identity();
+    n->style_ext_idx[idx] = sidx;
+    return ext;
+}
+
+void iui_node_style_ext_release(iui_ctx_t *ctx, uint32_t idx) {
+    iui_nodes_soa_t *n = &ctx->nodes;
+    uint32_t sidx = n->style_ext_idx[idx];
+    if (sidx == IUI_INVALID_IDX) return;
+    n->style_ext_idx[idx] = IUI_INVALID_IDX;
+    (void)iui_u32_free_push(&ctx->alloc, &n->style_ext_free, &n->style_ext_free_count,
+                            &n->style_ext_free_cap, sidx);
+}
+
+iui_layout_ext_t *iui_node_layout_ext_ensure(iui_ctx_t *ctx, uint32_t idx) {
+    iui_nodes_soa_t *n = &ctx->nodes;
+    uint32_t lidx = n->layout_ext_idx[idx];
+    if (lidx != IUI_INVALID_IDX) return &n->layout_ext_pool[lidx];
+
+    if (n->layout_ext_free_count > 0u) {
+        lidx = n->layout_ext_free[--n->layout_ext_free_count];
+    } else {
+        if (n->layout_ext_count >= n->layout_ext_cap) {
+            uint32_t ncap = n->layout_ext_cap ? (n->layout_ext_cap * 2u) : 64u;
+            iui_layout_ext_t *np = (iui_layout_ext_t *)iui_mem_realloc(
+                &ctx->alloc, n->layout_ext_pool, (size_t)ncap * sizeof(iui_layout_ext_t));
+            if (!np) return NULL;
+            n->layout_ext_pool = np;
+            n->layout_ext_cap  = ncap;
+        }
+        lidx = n->layout_ext_count++;
+    }
+
+    iui_layout_ext_t *lx = &n->layout_ext_pool[lidx];
+    memset(lx, 0, sizeof(*lx));
+    lx->grid_pool_idx = IUI_INVALID_IDX;
+    n->layout_ext_idx[idx] = lidx;
+    return lx;
+}
+
+void iui_node_layout_ext_release(iui_ctx_t *ctx, uint32_t idx) {
+    iui_nodes_soa_t *n = &ctx->nodes;
+    uint32_t lidx = n->layout_ext_idx[idx];
+    if (lidx == IUI_INVALID_IDX) return;
+    if (n->layout_ext_pool[lidx].grid_pool_idx != IUI_INVALID_IDX) {
+        iui_node_grid_release(ctx, idx);
+    }
+    n->layout_ext_idx[idx] = IUI_INVALID_IDX;
+    (void)iui_u32_free_push(&ctx->alloc, &n->layout_ext_free, &n->layout_ext_free_count,
+                            &n->layout_ext_free_cap, lidx);
+}
+
+iui_grid_data_t *iui_node_grid_ensure(iui_ctx_t *ctx, uint32_t idx) {
+    iui_nodes_soa_t *n = &ctx->nodes;
+    iui_layout_ext_t *lx = iui_node_layout_ext_ensure(ctx, idx);
+    if (!lx) return NULL;
+    uint32_t gidx = lx->grid_pool_idx;
+    if (gidx != IUI_INVALID_IDX) return &n->grid_pool[gidx];
+
+    if (n->grid_free_count > 0u) {
+        gidx = n->grid_free[--n->grid_free_count];
+    } else {
+        if (n->grid_count >= n->grid_cap) {
+            uint32_t ncap = n->grid_cap ? (n->grid_cap * 2u) : 16u;
+            iui_grid_data_t *np = (iui_grid_data_t *)iui_mem_realloc(
+                &ctx->alloc, n->grid_pool, (size_t)ncap * sizeof(iui_grid_data_t));
+            if (!np) return NULL;
+            n->grid_pool = np;
+            n->grid_cap  = ncap;
+        }
+        gidx = n->grid_count++;
+    }
+
+    memset(&n->grid_pool[gidx], 0, sizeof(iui_grid_data_t));
+    lx->grid_pool_idx = gidx;
+    return &n->grid_pool[gidx];
+}
+
+void iui_node_grid_release(iui_ctx_t *ctx, uint32_t idx) {
+    iui_nodes_soa_t *n = &ctx->nodes;
+    iui_layout_ext_t *lx = iui_node_layout_ext_mut_if(ctx, idx);
+    if (!lx || lx->grid_pool_idx == IUI_INVALID_IDX) return;
+    uint32_t gidx = lx->grid_pool_idx;
+    lx->grid_pool_idx = IUI_INVALID_IDX;
+    (void)iui_u32_free_push(&ctx->alloc, &n->grid_free, &n->grid_free_count,
+                            &n->grid_free_cap, gidx);
+}
+
+iui_node_meta_t *iui_node_meta_ensure(iui_ctx_t *ctx, uint32_t idx) {
+    iui_nodes_soa_t *n = &ctx->nodes;
+    uint32_t midx = n->meta_idx[idx];
+    if (midx != IUI_INVALID_IDX) return &n->meta_pool[midx];
+
+    if (n->meta_free_count > 0u) {
+        midx = n->meta_free[--n->meta_free_count];
+    } else {
+        if (n->meta_count >= n->meta_cap) {
+            uint32_t ncap = n->meta_cap ? (n->meta_cap * 2u) : 32u;
+            iui_node_meta_t *np = (iui_node_meta_t *)iui_mem_realloc(
+                &ctx->alloc, n->meta_pool, (size_t)ncap * sizeof(iui_node_meta_t));
+            if (!np) return NULL;
+            n->meta_pool = np;
+            n->meta_cap  = ncap;
+        }
+        midx = n->meta_count++;
+    }
+
+    memset(&n->meta_pool[midx], 0, sizeof(iui_node_meta_t));
+    n->meta_idx[idx] = midx;
+    return &n->meta_pool[midx];
+}
+
+void iui_node_meta_release(iui_ctx_t *ctx, uint32_t idx) {
+    iui_nodes_soa_t *n = &ctx->nodes;
+    uint32_t midx = n->meta_idx[idx];
+    if (midx == IUI_INVALID_IDX) return;
+    n->meta_idx[idx] = IUI_INVALID_IDX;
+    (void)iui_u32_free_push(&ctx->alloc, &n->meta_free, &n->meta_free_count,
+                            &n->meta_free_cap, midx);
 }
 
 static bool iui_wins_grow(iui_ctx_t *ctx, uint32_t min_cap) {
@@ -113,6 +448,23 @@ static bool iui_scratch_ensure(iui_ctx_t *ctx, uint32_t need) {
 }
 
 /* ==================== Defaults ==================== */
+
+static const iui_layout_hot_t k_layout_hot_default = {
+    .flex_shrink   = 1.0f,
+    .display       = (uint8_t)IUI_DISPLAY_FLEX,
+    .dir           = (uint8_t)IUI_DIR_COL,
+    .justify       = (uint8_t)IUI_START,
+    .align_items   = (uint8_t)IUI_STRETCH,
+    .align_self    = (uint8_t)IUI_ALIGN_AUTO,
+    .align_content = (uint8_t)IUI_START,
+    .flags         = IUI_LH_FLIP_CLAMP,
+};
+
+static const iui_style_hot_t k_style_hot_default = {
+    .opacity        = 1.0f,
+    .pointer_events = (uint8_t)IUI_PE_AUTO,
+    .flags          = IUI_SH_FOCUS_RING,
+};
 
 iui_layout_in_t iui_layout_in_default(void) {
     iui_layout_in_t l;
@@ -174,14 +526,18 @@ void iui_ctx_destroy(iui_ctx_t *ctx) {
         iui_scope_dispose(ctx, ctx->root_scope);
     }
 
-    /* Free any remaining per-node heap payloads */
+    /* Free any remaining per-node heap payloads in cold pools */
     for (uint32_t i = 0; i < ctx->nodes.count; i++) {
         if (!ctx->nodes.alive[i]) continue;
-        iui_node_content_t *c = &ctx->nodes.content[i];
-        iui_mem_free(&a, c->text);
-        iui_mem_free(&a, c->spans);
-        iui_mem_free(&a, c->path_cmds);
-        iui_a11y_free_node_strings(ctx, i);
+        if (ctx->nodes.content_idx[i] != IUI_INVALID_IDX) {
+            iui_node_content_t *c = &ctx->nodes.content_pool[ctx->nodes.content_idx[i]];
+            iui_mem_free(&a, c->text);
+            iui_mem_free(&a, c->spans);
+            iui_mem_free(&a, c->path_cmds);
+        }
+        if (ctx->nodes.a11y_idx[i] != IUI_INVALID_IDX) {
+            iui_a11y_free_node_strings(ctx, i);
+        }
     }
 
     for (uint32_t i = 0; i < ctx->wins.count; i++) {
@@ -198,31 +554,20 @@ void iui_ctx_destroy(iui_ctx_t *ctx) {
     iui_trace_shutdown_ctx(ctx);
 
     iui_mem_free(&a, ctx->nodes.free_stack);
-    iui_mem_free(&a, ctx->nodes.parent);
-    iui_mem_free(&a, ctx->nodes.first_child);
-    iui_mem_free(&a, ctx->nodes.last_child);
-    iui_mem_free(&a, ctx->nodes.prev_sib);
-    iui_mem_free(&a, ctx->nodes.next_sib);
-    iui_mem_free(&a, ctx->nodes.child_count);
-    iui_mem_free(&a, ctx->nodes.scope);
-    iui_mem_free(&a, ctx->nodes.scope_prev);
-    iui_mem_free(&a, ctx->nodes.scope_next);
-    iui_mem_free(&a, ctx->nodes.owned_scope);
-    iui_mem_free(&a, ctx->nodes.generation);
-    iui_mem_free(&a, ctx->nodes.alive);
-    iui_mem_free(&a, ctx->nodes.dirty);
-    iui_mem_free(&a, ctx->nodes.window_idx);
-    iui_mem_free(&a, ctx->nodes.kind);
-    iui_mem_free(&a, ctx->nodes.user_id);
-    iui_mem_free(&a, ctx->nodes.layout_in);
-    iui_mem_free(&a, ctx->nodes.layout_out);
-    iui_mem_free(&a, ctx->nodes.style);
-    iui_mem_free(&a, ctx->nodes.content);
-    iui_mem_free(&a, ctx->nodes.a11y);
-    iui_mem_free(&a, ctx->nodes.ev_head);
-    iui_mem_free(&a, ctx->nodes.draggable);
-    iui_mem_free(&a, ctx->nodes.drag_type);
-    iui_mem_free(&a, ctx->nodes.drag_payload);
+    iui_mem_free(&a, ctx->nodes.hot_slab);
+
+    iui_mem_free(&a, ctx->nodes.content_pool);
+    iui_mem_free(&a, ctx->nodes.content_free);
+    iui_mem_free(&a, ctx->nodes.a11y_pool);
+    iui_mem_free(&a, ctx->nodes.a11y_free);
+    iui_mem_free(&a, ctx->nodes.style_ext_pool);
+    iui_mem_free(&a, ctx->nodes.style_ext_free);
+    iui_mem_free(&a, ctx->nodes.layout_ext_pool);
+    iui_mem_free(&a, ctx->nodes.layout_ext_free);
+    iui_mem_free(&a, ctx->nodes.grid_pool);
+    iui_mem_free(&a, ctx->nodes.grid_free);
+    iui_mem_free(&a, ctx->nodes.meta_pool);
+    iui_mem_free(&a, ctx->nodes.meta_free);
 
     iui_mem_free(&a, ctx->wins.free_stack);
     iui_mem_free(&a, ctx->wins.alive);
@@ -340,10 +685,11 @@ static iui_win_t iui_win_alloc_common(iui_ctx_t *ctx, const char *title,
 
     uint32_t ridx = 0u;
     iui_node_resolve(ctx, root, &ridx);
-    ctx->nodes.window_idx[ridx] = idx;
-    ctx->nodes.layout_in[ridx].width  = iui_px(w);
-    ctx->nodes.layout_in[ridx].height = iui_px(h);
-    ctx->nodes.a11y[ridx].role = IUI_A11Y_ROLE_WINDOW;
+    ctx->nodes.window_idx[ridx] = (uint16_t)idx;
+    iui_lh_set_w(&ctx->nodes.layout_hot[ridx], iui_px(w));
+    iui_lh_set_h(&ctx->nodes.layout_hot[ridx], iui_px(h));
+    iui_node_a11y_t *ra = iui_node_a11y_ensure(ctx, ridx);
+    if (ra) ra->role = IUI_A11Y_ROLE_WINDOW;
     if (title) iui_a11y_set_label(ctx, root, title);
 
     ctx->wins.alive[idx]       = 1u;
@@ -438,8 +784,8 @@ void iui_win_resize(iui_ctx_t *ctx, iui_win_t win, float w, float h, float dpi_s
     if (dpi_scale > 0.0f) ctx->wins.dpi_scale[idx] = dpi_scale;
     uint32_t ridx = 0u;
     if (iui_node_resolve(ctx, ctx->wins.root[idx], &ridx)) {
-        ctx->nodes.layout_in[ridx].width  = iui_px(ctx->wins.w[idx]);
-        ctx->nodes.layout_in[ridx].height = iui_px(ctx->wins.h[idx]);
+        iui_lh_set_w(&ctx->nodes.layout_hot[ridx], iui_px(ctx->wins.w[idx]));
+        iui_lh_set_h(&ctx->nodes.layout_hot[ridx], iui_px(ctx->wins.h[idx]));
         iui_node_mark_dirty(ctx, ctx->wins.root[idx], IUI_DIRTY_LAYOUT | IUI_DIRTY_PAINT);
     }
 }
@@ -469,8 +815,12 @@ float iui_win_dpi_scale(const iui_ctx_t *ctx, iui_win_t win) {
 
 /* ==================== Node CRUD, Dirty Propagation & O(k) Teardown ==================== */
 
-static void iui_propagate_window_idx(iui_ctx_t *ctx, uint32_t root_idx, uint32_t win_idx) {
-    if (win_idx == IUI_INVALID_IDX) return;
+static void iui_propagate_window_idx(iui_ctx_t *ctx, uint32_t root_idx, uint16_t win_idx) {
+    if (win_idx == IUI_INVALID_WIN_IDX) return;
+    if (ctx->nodes.first_child[root_idx] == IUI_INVALID_IDX) {
+        ctx->nodes.window_idx[root_idx] = win_idx;
+        return;
+    }
     if (!iui_scratch_ensure(ctx, 1u)) return;
     uint32_t sp = 0u;
     ctx->scratch_u32[sp++] = root_idx;
@@ -495,36 +845,32 @@ iui_node_t iui_node_create(iui_ctx_t *ctx, iui_node_kind_t kind) {
         idx = n->count++;
     }
 
-    n->alive[idx]       = 1u;
-    n->parent[idx]      = IUI_INVALID_IDX;
-    n->first_child[idx] = IUI_INVALID_IDX;
-    n->last_child[idx]  = IUI_INVALID_IDX;
-    n->prev_sib[idx]    = IUI_INVALID_IDX;
-    n->next_sib[idx]    = IUI_INVALID_IDX;
-    n->child_count[idx] = 0u;
-    n->scope[idx]       = IUI_SCOPE_NULL;
-    n->scope_prev[idx]  = IUI_INVALID_IDX;
-    n->scope_next[idx]  = IUI_INVALID_IDX;
-    n->owned_scope[idx] = IUI_SCOPE_NULL;
-    n->dirty[idx]       = (uint8_t)(IUI_DIRTY_LAYOUT | IUI_DIRTY_PAINT);
-    n->window_idx[idx]  = IUI_INVALID_IDX;
-    n->kind[idx]        = kind;
-    n->user_id[idx]     = 0u;
+    n->alive[idx]          = 1u;
+    n->parent[idx]         = IUI_INVALID_IDX;
+    n->first_child[idx]    = IUI_INVALID_IDX;
+    n->last_child[idx]     = IUI_INVALID_IDX;
+    n->prev_sib[idx]       = IUI_INVALID_IDX;
+    n->next_sib[idx]       = IUI_INVALID_IDX;
+    n->child_count[idx]    = 0u;
+    n->scope[idx]          = IUI_SCOPE_NULL;
+    n->scope_prev[idx]     = IUI_INVALID_IDX;
+    n->scope_next[idx]     = IUI_INVALID_IDX;
+    n->owned_scope[idx]    = IUI_SCOPE_NULL;
+    n->dirty[idx]          = (uint8_t)(IUI_DIRTY_LAYOUT | IUI_DIRTY_PAINT);
+    n->window_idx[idx]     = IUI_INVALID_WIN_IDX;
+    n->kind[idx]           = (uint8_t)kind;
+    n->draggable[idx]      = 0u;
 
-    n->layout_in[idx]   = iui_layout_in_default();
+    n->layout_hot[idx]     = k_layout_hot_default;
     memset(&n->layout_out[idx], 0, sizeof(iui_layout_out_t));
-    n->style[idx]       = iui_style_default();
-    memset(&n->content[idx], 0, sizeof(iui_node_content_t));
-    n->content[idx].fg_tok     = IUI_TOK_FG_PRIMARY;
-    n->content[idx].image_tint = iui_rgba(1.0f, 1.0f, 1.0f, 1.0f);
-    memset(&n->a11y[idx], 0, sizeof(iui_node_a11y_t));
-    if (kind == IUI_NODE_TEXT) n->a11y[idx].role = IUI_A11Y_ROLE_TEXT;
-    else if (kind == IUI_NODE_IMAGE) n->a11y[idx].role = IUI_A11Y_ROLE_IMAGE;
+    n->style_hot[idx]      = k_style_hot_default;
 
-    n->ev_head[idx]      = IUI_INVALID_IDX;
-    n->draggable[idx]    = 0u;
-    n->drag_type[idx]    = 0u;
-    n->drag_payload[idx] = NULL;
+    n->ev_head[idx]        = IUI_INVALID_IDX;
+    n->content_idx[idx]    = IUI_INVALID_IDX;
+    n->a11y_idx[idx]       = IUI_INVALID_IDX;
+    n->style_ext_idx[idx]  = IUI_INVALID_IDX;
+    n->layout_ext_idx[idx] = IUI_INVALID_IDX;
+    n->meta_idx[idx]       = IUI_INVALID_IDX;
 
     n->alive_count++;
     iui_signal_register_node(ctx, idx);
@@ -623,14 +969,15 @@ bool iui_node_append(iui_ctx_t *ctx, iui_node_t parent, iui_node_t child) {
     n->last_child[pidx] = cidx;
     n->child_count[pidx]++;
 
-    if (n->window_idx[pidx] != IUI_INVALID_IDX) {
+    if (n->window_idx[pidx] != IUI_INVALID_WIN_IDX) {
         iui_propagate_window_idx(ctx, cidx, n->window_idx[pidx]);
     }
     iui_node_mark_dirty(ctx, child, IUI_DIRTY_LAYOUT | IUI_DIRTY_PAINT);
     iui_node_mark_dirty(ctx, parent, IUI_DIRTY_LAYOUT | IUI_DIRTY_PAINT);
-    if (n->a11y[cidx].role != IUI_A11Y_ROLE_NONE) {
+    iui_a11y_role_t role = iui_node_a11y_role(ctx, cidx);
+    if (role != IUI_A11Y_ROLE_NONE) {
         iui_a11y_push_change(ctx, IUI_A11Y_CHG_CREATED, child, parent,
-                             n->a11y[cidx].role, n->a11y[cidx].states);
+                             role, iui_node_a11y_states(ctx, cidx));
     }
     return true;
 }
@@ -655,7 +1002,7 @@ bool iui_node_insert_before(iui_ctx_t *ctx, iui_node_t parent, iui_node_t child,
     else                         n->first_child[pidx] = cidx;
     n->child_count[pidx]++;
 
-    if (n->window_idx[pidx] != IUI_INVALID_IDX) {
+    if (n->window_idx[pidx] != IUI_INVALID_WIN_IDX) {
         iui_propagate_window_idx(ctx, cidx, n->window_idx[pidx]);
     }
     iui_node_mark_dirty(ctx, child, IUI_DIRTY_LAYOUT | IUI_DIRTY_PAINT);
@@ -710,7 +1057,7 @@ void iui_node_destroy(iui_ctx_t *ctx, iui_node_t node) {
         iui_node_t par_h  = (n->parent[idx] != IUI_INVALID_IDX)
                           ? iui_node_from_idx(ctx, n->parent[idx]) : IUI_NODE_NULL;
         iui_scope_t owned = n->owned_scope[idx];
-        iui_a11y_role_t role = n->a11y[idx].role;
+        iui_a11y_role_t role = iui_node_a11y_role(ctx, idx);
 
         /* Mark dead & bump generation FIRST to prevent re-entrant double teardown */
         n->alive[idx]       = 0u;
@@ -725,12 +1072,11 @@ void iui_node_destroy(iui_ctx_t *ctx, iui_node_t node) {
         if (role != IUI_A11Y_ROLE_NONE) {
             iui_a11y_push_change(ctx, IUI_A11Y_CHG_REMOVED, h, par_h, role, 0u);
         }
-        iui_a11y_free_node_strings(ctx, idx);
-
-        iui_mem_free(a, n->content[idx].text);
-        iui_mem_free(a, n->content[idx].spans);
-        iui_mem_free(a, n->content[idx].path_cmds);
-        memset(&n->content[idx], 0, sizeof(iui_node_content_t));
+        iui_node_a11y_release(ctx, idx);
+        iui_node_content_release(ctx, idx);
+        iui_node_style_ext_release(ctx, idx);
+        iui_node_layout_ext_release(ctx, idx);
+        iui_node_meta_release(ctx, idx);
 
         n->parent[idx]      = IUI_INVALID_IDX;
         n->first_child[idx] = IUI_INVALID_IDX;
@@ -738,7 +1084,7 @@ void iui_node_destroy(iui_ctx_t *ctx, iui_node_t node) {
         n->prev_sib[idx]    = IUI_INVALID_IDX;
         n->next_sib[idx]    = IUI_INVALID_IDX;
         n->child_count[idx] = 0u;
-        n->window_idx[idx]  = IUI_INVALID_IDX;
+        n->window_idx[idx]  = IUI_INVALID_WIN_IDX;
 
         if (n->free_count >= n->free_cap) {
             uint32_t ncap = n->free_cap ? n->free_cap * 2u : 64u;
@@ -801,15 +1147,15 @@ uint32_t iui_node_child_count(const iui_ctx_t *ctx, iui_node_t node) {
 iui_node_kind_t iui_node_kind(const iui_ctx_t *ctx, iui_node_t node) {
     uint32_t idx = 0u;
     if (!iui_node_resolve(ctx, node, &idx)) return IUI_NODE_BOX;
-    return ctx->nodes.kind[idx];
+    return (iui_node_kind_t)ctx->nodes.kind[idx];
 }
 
 iui_win_t iui_node_window(const iui_ctx_t *ctx, iui_node_t node) {
     uint32_t idx = 0u;
     if (!iui_node_resolve(ctx, node, &idx)) return IUI_WIN_NULL;
-    uint32_t widx = ctx->nodes.window_idx[idx];
-    if (widx >= ctx->wins.count || !ctx->wins.alive[widx]) return IUI_WIN_NULL;
-    iui_win_t w = { iui_handle_make(widx, ctx->wins.generation[widx]) };
+    uint16_t widx = ctx->nodes.window_idx[idx];
+    if (widx == IUI_INVALID_WIN_IDX || (uint32_t)widx >= ctx->wins.count || !ctx->wins.alive[widx]) return IUI_WIN_NULL;
+    iui_win_t w = { iui_handle_make((uint32_t)widx, ctx->wins.generation[widx]) };
     return w;
 }
 
@@ -822,26 +1168,174 @@ iui_scope_t iui_node_scope(const iui_ctx_t *ctx, iui_node_t node) {
 void iui_node_set_user_id(iui_ctx_t *ctx, iui_node_t node, uint64_t user_id) {
     uint32_t idx = 0u;
     if (!iui_node_resolve(ctx, node, &idx)) return;
-    ctx->nodes.user_id[idx] = user_id;
+    if (user_id == 0u && ctx->nodes.meta_idx[idx] == IUI_INVALID_IDX) return;
+    iui_node_meta_t *m = iui_node_meta_ensure(ctx, idx);
+    if (m) m->user_id = user_id;
 }
 
 uint64_t iui_node_user_id(const iui_ctx_t *ctx, iui_node_t node) {
     uint32_t idx = 0u;
     if (!iui_node_resolve(ctx, node, &idx)) return 0u;
-    return ctx->nodes.user_id[idx];
+    const iui_node_meta_t *m = iui_node_meta_ro(ctx, idx);
+    return m ? m->user_id : 0u;
+}
+
+static inline bool iui_edges_has_any(iui_edges_t e) {
+    return e.top.unit != IUI_LEN_AUTO || e.right.unit != IUI_LEN_AUTO ||
+           e.bottom.unit != IUI_LEN_AUTO || e.left.unit != IUI_LEN_AUTO;
 }
 
 void iui_node_set_layout(iui_ctx_t *ctx, iui_node_t node, const iui_layout_in_t *in) {
     uint32_t idx = 0u;
     if (!in || !iui_node_resolve(ctx, node, &idx)) return;
-    ctx->nodes.layout_in[idx] = *in;
-    iui_node_mark_dirty(ctx, node, IUI_DIRTY_LAYOUT | IUI_DIRTY_PAINT);
+    iui_layout_hot_t *lh = &ctx->nodes.layout_hot[idx];
+    lh->width_val      = in->width.val;
+    lh->height_val     = in->height.val;
+    lh->flex_grow      = in->flex_grow;
+    lh->flex_shrink    = in->flex_shrink;
+    lh->gap_x_val      = in->gap_x.val;
+    lh->gap_y_val      = in->gap_y.val;
+    lh->pad_t          = in->pad.top.val;
+    lh->pad_r          = in->pad.right.val;
+    lh->pad_b          = in->pad.bottom.val;
+    lh->pad_l          = in->pad.left.val;
+    lh->width_u        = (uint8_t)in->width.unit;
+    lh->height_u       = (uint8_t)in->height.unit;
+    lh->gap_x_u        = (uint8_t)in->gap_x.unit;
+    lh->gap_y_u        = (uint8_t)in->gap_y.unit;
+    lh->pad_t_u        = (uint8_t)in->pad.top.unit;
+    lh->pad_r_u        = (uint8_t)in->pad.right.unit;
+    lh->pad_b_u        = (uint8_t)in->pad.bottom.unit;
+    lh->pad_l_u        = (uint8_t)in->pad.left.unit;
+    lh->display        = (uint8_t)in->display;
+    lh->dir            = (uint8_t)in->dir;
+    lh->justify        = (uint8_t)in->justify;
+    lh->align_items    = (uint8_t)in->align_items;
+    lh->align_self     = (uint8_t)in->align_self;
+    lh->align_content  = (uint8_t)in->align_content;
+    lh->pos            = (uint8_t)in->pos;
+    lh->flags          = (uint8_t)((in->wrap          ? IUI_LH_WRAP          : 0u) |
+                                   (in->flip_clamp    ? IUI_LH_FLIP_CLAMP    : 0u) |
+                                   (in->scroll_x      ? IUI_LH_SCROLL_X      : 0u) |
+                                   (in->scroll_y      ? IUI_LH_SCROLL_Y      : 0u) |
+                                   (in->clip_overflow ? IUI_LH_CLIP_OVERFLOW : 0u) |
+                                   (in->auto_gutter   ? IUI_LH_AUTO_GUTTER   : 0u));
+    lh->grid_col_start = in->grid_col_start;
+    lh->grid_row_start = in->grid_row_start;
+    lh->grid_col_span  = in->grid_col_span;
+    lh->grid_row_span  = in->grid_row_span;
+
+    bool need_grid = (in->display == IUI_DISPLAY_GRID || in->grid_col_count > 0u ||
+                      in->grid_row_count > 0u || in->grid_auto_fit);
+    bool need_ext  = need_grid ||
+                     in->flex_basis.unit != IUI_LEN_AUTO ||
+                     in->min_w.unit != IUI_LEN_AUTO || in->max_w.unit != IUI_LEN_AUTO ||
+                     in->min_h.unit != IUI_LEN_AUTO || in->max_h.unit != IUI_LEN_AUTO ||
+                     in->inset_x.unit != IUI_LEN_AUTO || in->inset_y.unit != IUI_LEN_AUTO ||
+                     !iui_node_is_null(in->anchor) || in->anchor_offset_px != 0.0f ||
+                     in->anchor_side != IUI_SIDE_BOTTOM || in->anchor_align != IUI_ALIGN_AUTO ||
+                     iui_edges_has_any(in->margin);
+
+    if (need_ext) {
+        iui_layout_ext_t *lx = iui_node_layout_ext_ensure(ctx, idx);
+        if (lx) {
+            lx->flex_basis       = in->flex_basis;
+            lx->min_w            = in->min_w;
+            lx->max_w            = in->max_w;
+            lx->min_h            = in->min_h;
+            lx->max_h            = in->max_h;
+            lx->margin           = in->margin;
+            lx->inset_x          = in->inset_x;
+            lx->inset_y          = in->inset_y;
+            lx->anchor           = in->anchor;
+            lx->anchor_offset_px = in->anchor_offset_px;
+            lx->anchor_side      = (uint8_t)in->anchor_side;
+            lx->anchor_align     = (uint8_t)in->anchor_align;
+            if (need_grid) {
+                iui_grid_data_t *gd = iui_node_grid_ensure(ctx, idx);
+                if (gd) {
+                    gd->grid_col_count      = in->grid_col_count;
+                    gd->grid_row_count      = in->grid_row_count;
+                    gd->grid_auto_fit       = in->grid_auto_fit;
+                    gd->grid_auto_fit_track = in->grid_auto_fit_track;
+                    memcpy(gd->grid_cols, in->grid_cols, sizeof(gd->grid_cols));
+                    memcpy(gd->grid_rows, in->grid_rows, sizeof(gd->grid_rows));
+                }
+            } else if (lx->grid_pool_idx != IUI_INVALID_IDX) {
+                iui_node_grid_release(ctx, idx);
+            }
+        }
+    } else if (ctx->nodes.layout_ext_idx[idx] != IUI_INVALID_IDX) {
+        iui_node_layout_ext_release(ctx, idx);
+    }
+
+    if (ctx->nodes.parent[idx] == IUI_INVALID_IDX && !ctx->trace_enabled) {
+        ctx->nodes.dirty[idx] |= (uint8_t)(IUI_DIRTY_LAYOUT | IUI_DIRTY_PAINT);
+        ctx->nodes.layout_out[idx].measure_valid = false;
+        ctx->nodes.layout_out[idx].place_valid   = false;
+    } else {
+        iui_node_mark_dirty(ctx, node, IUI_DIRTY_LAYOUT | IUI_DIRTY_PAINT);
+    }
 }
 
 const iui_layout_in_t *iui_node_get_layout(const iui_ctx_t *ctx, iui_node_t node) {
     uint32_t idx = 0u;
     if (!iui_node_resolve(ctx, node, &idx)) return NULL;
-    return &ctx->nodes.layout_in[idx];
+    iui_ctx_t *mctx = (iui_ctx_t *)ctx;
+    iui_layout_in_t *out = &mctx->layout_scratch[mctx->layout_scratch_cursor++ & 3u];
+    const iui_layout_hot_t *lh = &ctx->nodes.layout_hot[idx];
+
+    memset(out, 0, sizeof(*out));
+    out->display          = (iui_display_t)lh->display;
+    out->dir              = (iui_flex_dir_t)lh->dir;
+    out->wrap             = (lh->flags & IUI_LH_WRAP) != 0u;
+    out->justify          = (iui_align_t)lh->justify;
+    out->align_items      = (iui_align_t)lh->align_items;
+    out->align_self       = (iui_align_t)lh->align_self;
+    out->align_content    = (iui_align_t)lh->align_content;
+    out->flex_grow        = lh->flex_grow;
+    out->flex_shrink      = lh->flex_shrink;
+    out->width            = iui_lh_width(lh);
+    out->height           = iui_lh_height(lh);
+    out->pad              = iui_lh_pad(lh);
+    out->gap_x            = iui_lh_gap_x(lh);
+    out->gap_y            = iui_lh_gap_y(lh);
+    out->grid_col_start   = lh->grid_col_start;
+    out->grid_row_start   = lh->grid_row_start;
+    out->grid_col_span    = lh->grid_col_span;
+    out->grid_row_span    = lh->grid_row_span;
+    out->pos              = (iui_pos_mode_t)lh->pos;
+    out->flip_clamp       = (lh->flags & IUI_LH_FLIP_CLAMP) != 0u;
+    out->scroll_x         = (lh->flags & IUI_LH_SCROLL_X) != 0u;
+    out->scroll_y         = (lh->flags & IUI_LH_SCROLL_Y) != 0u;
+    out->clip_overflow    = (lh->flags & IUI_LH_CLIP_OVERFLOW) != 0u;
+    out->auto_gutter      = (lh->flags & IUI_LH_AUTO_GUTTER) != 0u;
+
+    const iui_layout_ext_t *lx = iui_node_layout_ext_ro(ctx, idx);
+    if (lx) {
+        out->flex_basis       = lx->flex_basis;
+        out->min_w            = lx->min_w;
+        out->max_w            = lx->max_w;
+        out->min_h            = lx->min_h;
+        out->max_h            = lx->max_h;
+        out->margin           = lx->margin;
+        out->inset_x          = lx->inset_x;
+        out->inset_y          = lx->inset_y;
+        out->anchor           = lx->anchor;
+        out->anchor_side      = (iui_side_t)lx->anchor_side;
+        out->anchor_align     = (iui_align_t)lx->anchor_align;
+        out->anchor_offset_px = lx->anchor_offset_px;
+        if (lx->grid_pool_idx != IUI_INVALID_IDX) {
+            const iui_grid_data_t *gd = &ctx->nodes.grid_pool[lx->grid_pool_idx];
+            out->grid_col_count      = gd->grid_col_count;
+            out->grid_row_count      = gd->grid_row_count;
+            out->grid_auto_fit       = gd->grid_auto_fit;
+            out->grid_auto_fit_track = gd->grid_auto_fit_track;
+            memcpy(out->grid_cols, gd->grid_cols, sizeof(out->grid_cols));
+            memcpy(out->grid_rows, gd->grid_rows, sizeof(out->grid_rows));
+        }
+    }
+    return out;
 }
 
 const iui_layout_out_t *iui_node_get_rect_out(const iui_ctx_t *ctx, iui_node_t node) {
@@ -863,23 +1357,110 @@ iui_rect_t iui_node_rect(const iui_ctx_t *ctx, iui_node_t node) {
 void iui_node_set_style(iui_ctx_t *ctx, iui_node_t node, const iui_style_t *style) {
     uint32_t idx = 0u;
     if (!style || !iui_node_resolve(ctx, node, &idx)) return;
-    ctx->nodes.style[idx] = *style;
+    iui_style_hot_t *sh = &ctx->nodes.style_hot[idx];
+    bool custom_rad = (fabsf(style->radius.tl - style->radius.tr) > 1e-4f ||
+                       fabsf(style->radius.tl - style->radius.br) > 1e-4f ||
+                       fabsf(style->radius.tl - style->radius.bl) > 1e-4f);
+    bool has_bcol   = (style->border_color.a > 1e-5f || style->border_color.r > 1e-5f ||
+                       style->border_color.g > 1e-5f || style->border_color.b > 1e-5f);
+    sh->bg_color       = style->bg_color;
+    sh->border_w       = style->border_w;
+    sh->radius_all     = style->radius.tl;
+    sh->opacity        = style->opacity;
+    sh->z_index        = style->z_index;
+    sh->bg_kind        = (uint8_t)style->bg_kind;
+    sh->bg_tok         = (uint8_t)style->bg_tok;
+    sh->border_tok     = (uint8_t)style->border_tok;
+    sh->elev           = (uint8_t)style->elev;
+    sh->pointer_events = (uint8_t)style->pointer_events;
+    sh->cursor         = (uint8_t)style->cursor;
+    sh->flags          = (uint8_t)((style->focus_ring_enabled ? IUI_SH_FOCUS_RING   : 0u) |
+                                   (custom_rad                ? IUI_SH_CUSTOM_RADII : 0u) |
+                                   (has_bcol                  ? IUI_SH_BORDER_COLOR : 0u));
+
+    bool need_ext = (custom_rad || has_bcol ||
+                     style->bg_kind == IUI_BG_LINEAR_GRAD || style->bg_kind == IUI_BG_RADIAL_GRAD ||
+                     style->grad_stop_count > 0u || style->shadow.enabled || style->has_transform ||
+                     style->backdrop_blur_px > 0.0f || style->use_paint_frac || style->use_paint_slide);
+    if (need_ext) {
+        iui_style_ext_t *ext = iui_node_style_ext_ensure(ctx, idx);
+        if (ext) {
+            ext->border_color      = style->border_color;
+            ext->radius            = style->radius;
+            ext->grad_angle_deg    = style->grad_angle_deg;
+            ext->grad_stop_count   = style->grad_stop_count;
+            memcpy(ext->grad_stops, style->grad_stops, sizeof(ext->grad_stops));
+            ext->shadow            = style->shadow;
+            ext->has_transform     = style->has_transform;
+            ext->transform         = style->transform;
+            ext->backdrop_blur_px  = style->backdrop_blur_px;
+            ext->use_paint_frac    = style->use_paint_frac;
+            ext->paint_from_bottom = style->paint_from_bottom;
+            ext->paint_w_frac      = style->paint_w_frac;
+            ext->paint_h_frac      = style->paint_h_frac;
+            ext->use_paint_slide   = style->use_paint_slide;
+            ext->paint_slide_x     = style->paint_slide_x;
+            ext->paint_slide_y     = style->paint_slide_y;
+        }
+    } else if (ctx->nodes.style_ext_idx[idx] != IUI_INVALID_IDX) {
+        iui_node_style_ext_release(ctx, idx);
+    }
+
     iui_node_mark_dirty(ctx, node, IUI_DIRTY_PAINT);
 }
 
 const iui_style_t *iui_node_get_style(const iui_ctx_t *ctx, iui_node_t node) {
     uint32_t idx = 0u;
     if (!iui_node_resolve(ctx, node, &idx)) return NULL;
-    return &ctx->nodes.style[idx];
+    iui_ctx_t *mctx = (iui_ctx_t *)ctx;
+    iui_style_t *out = &mctx->style_scratch[mctx->style_scratch_cursor++ & 3u];
+    const iui_style_hot_t *sh = &ctx->nodes.style_hot[idx];
+
+    memset(out, 0, sizeof(*out));
+    out->bg_kind            = (iui_bg_kind_t)sh->bg_kind;
+    out->bg_tok             = (iui_color_tok_t)sh->bg_tok;
+    out->bg_color           = sh->bg_color;
+    out->border_w           = sh->border_w;
+    out->border_tok         = (iui_color_tok_t)sh->border_tok;
+    out->radius             = iui_radii_all(sh->radius_all);
+    out->elev               = (iui_elev_t)sh->elev;
+    out->opacity            = sh->opacity;
+    out->z_index            = sh->z_index;
+    out->pointer_events     = (iui_pointer_events_t)sh->pointer_events;
+    out->cursor             = (iui_cursor_t)sh->cursor;
+    out->focus_ring_enabled = (sh->flags & IUI_SH_FOCUS_RING) != 0u;
+
+    const iui_style_ext_t *ext = iui_node_style_ext_ro(ctx, idx);
+    if (ext) {
+        if (sh->flags & IUI_SH_BORDER_COLOR) out->border_color = ext->border_color;
+        if (sh->flags & IUI_SH_CUSTOM_RADII) out->radius       = ext->radius;
+        out->grad_angle_deg    = ext->grad_angle_deg;
+        out->grad_stop_count   = ext->grad_stop_count;
+        memcpy(out->grad_stops, ext->grad_stops, sizeof(out->grad_stops));
+        out->shadow            = ext->shadow;
+        out->has_transform     = ext->has_transform;
+        out->transform         = ext->transform;
+        out->backdrop_blur_px  = ext->backdrop_blur_px;
+        out->use_paint_frac    = ext->use_paint_frac;
+        out->paint_from_bottom = ext->paint_from_bottom;
+        out->paint_w_frac      = ext->paint_w_frac;
+        out->paint_h_frac      = ext->paint_h_frac;
+        out->use_paint_slide   = ext->use_paint_slide;
+        out->paint_slide_x     = ext->paint_slide_x;
+        out->paint_slide_y     = ext->paint_slide_y;
+    } else {
+        out->transform = iui_affine_identity();
+    }
+    return out;
 }
 
 void iui_node_set_bg_color(iui_ctx_t *ctx, iui_node_t node, iui_rgba_t color) {
     uint32_t idx = 0u;
     if (!iui_node_resolve(ctx, node, &idx)) return;
-    iui_style_t *st = &ctx->nodes.style[idx];
-    if (st->bg_kind == IUI_BG_SOLID && st->bg_tok == IUI_TOK_NONE && iui_rgba_eq(st->bg_color, color)) return;
-    st->bg_kind  = IUI_BG_SOLID;
-    st->bg_tok   = IUI_TOK_NONE;
+    iui_style_hot_t *st = &ctx->nodes.style_hot[idx];
+    if (st->bg_kind == (uint8_t)IUI_BG_SOLID && st->bg_tok == (uint8_t)IUI_TOK_NONE && iui_rgba_eq(st->bg_color, color)) return;
+    st->bg_kind  = (uint8_t)IUI_BG_SOLID;
+    st->bg_tok   = (uint8_t)IUI_TOK_NONE;
     st->bg_color = color;
     iui_node_mark_dirty(ctx, node, IUI_DIRTY_PAINT);
 }
@@ -887,9 +1468,9 @@ void iui_node_set_bg_color(iui_ctx_t *ctx, iui_node_t node, iui_rgba_t color) {
 void iui_node_set_bg_tok(iui_ctx_t *ctx, iui_node_t node, iui_color_tok_t tok) {
     uint32_t idx = 0u;
     if (!iui_node_resolve(ctx, node, &idx)) return;
-    iui_style_t *st = &ctx->nodes.style[idx];
-    st->bg_kind = (tok == IUI_TOK_NONE) ? IUI_BG_NONE : IUI_BG_SOLID;
-    st->bg_tok  = tok;
+    iui_style_hot_t *st = &ctx->nodes.style_hot[idx];
+    st->bg_kind = (uint8_t)((tok == IUI_TOK_NONE) ? IUI_BG_NONE : IUI_BG_SOLID);
+    st->bg_tok  = (uint8_t)tok;
     iui_node_mark_dirty(ctx, node, IUI_DIRTY_PAINT);
 }
 
@@ -897,45 +1478,60 @@ void iui_node_set_opacity(iui_ctx_t *ctx, iui_node_t node, float opacity) {
     uint32_t idx = 0u;
     if (!iui_node_resolve(ctx, node, &idx)) return;
     opacity = iui_clampf(opacity, 0.0f, 1.0f);
-    if (fabsf(ctx->nodes.style[idx].opacity - opacity) < 1e-5f) return;
-    ctx->nodes.style[idx].opacity = opacity;
+    if (fabsf(ctx->nodes.style_hot[idx].opacity - opacity) < 1e-5f) return;
+    ctx->nodes.style_hot[idx].opacity = opacity;
     iui_node_mark_dirty(ctx, node, IUI_DIRTY_PAINT);
 }
 
 void iui_node_set_transform(iui_ctx_t *ctx, iui_node_t node, iui_affine2d_t tf) {
     uint32_t idx = 0u;
     if (!iui_node_resolve(ctx, node, &idx)) return;
-    ctx->nodes.style[idx].transform     = tf;
-    ctx->nodes.style[idx].has_transform = true;
+    iui_style_ext_t *ext = iui_node_style_ext_ensure(ctx, idx);
+    if (!ext) return;
+    ext->transform     = tf;
+    ext->has_transform = true;
     iui_node_mark_dirty(ctx, node, IUI_DIRTY_PAINT);
 }
 
 void iui_node_set_shadow(iui_ctx_t *ctx, iui_node_t node, iui_shadow_t shadow) {
     uint32_t idx = 0u;
     if (!iui_node_resolve(ctx, node, &idx)) return;
-    ctx->nodes.style[idx].shadow = shadow;
+    if (!shadow.enabled) {
+        iui_style_ext_t *ext = iui_node_style_ext_mut_if(ctx, idx);
+        if (ext) ext->shadow = shadow;
+    } else {
+        iui_style_ext_t *ext = iui_node_style_ext_ensure(ctx, idx);
+        if (ext) ext->shadow = shadow;
+    }
     iui_node_mark_dirty(ctx, node, IUI_DIRTY_PAINT);
 }
 
 void iui_node_set_backdrop_blur(iui_ctx_t *ctx, iui_node_t node, float blur_px) {
     uint32_t idx = 0u;
     if (!iui_node_resolve(ctx, node, &idx)) return;
-    ctx->nodes.style[idx].backdrop_blur_px = blur_px > 0.0f ? blur_px : 0.0f;
+    float b = blur_px > 0.0f ? blur_px : 0.0f;
+    if (b <= 0.0f) {
+        iui_style_ext_t *ext = iui_node_style_ext_mut_if(ctx, idx);
+        if (ext) ext->backdrop_blur_px = 0.0f;
+    } else {
+        iui_style_ext_t *ext = iui_node_style_ext_ensure(ctx, idx);
+        if (ext) ext->backdrop_blur_px = b;
+    }
     iui_node_mark_dirty(ctx, node, IUI_DIRTY_PAINT);
 }
 
 void iui_node_set_z_index(iui_ctx_t *ctx, iui_node_t node, int16_t z) {
     uint32_t idx = 0u;
     if (!iui_node_resolve(ctx, node, &idx)) return;
-    if (ctx->nodes.style[idx].z_index == z) return;
-    ctx->nodes.style[idx].z_index = z;
+    if (ctx->nodes.style_hot[idx].z_index == z) return;
+    ctx->nodes.style_hot[idx].z_index = z;
     iui_node_mark_dirty(ctx, node, IUI_DIRTY_PAINT);
 }
 
 void iui_node_set_pointer_events(iui_ctx_t *ctx, iui_node_t node, iui_pointer_events_t pe) {
     uint32_t idx = 0u;
     if (!iui_node_resolve(ctx, node, &idx)) return;
-    ctx->nodes.style[idx].pointer_events = pe;
+    ctx->nodes.style_hot[idx].pointer_events = (uint8_t)pe;
 }
 
 void iui_node_set_scroll(iui_ctx_t *ctx, iui_node_t node, float sx, float sy) {
@@ -947,16 +1543,21 @@ void iui_node_set_scroll(iui_ctx_t *ctx, iui_node_t node, float sx, float sy) {
 void iui_node_set_display(iui_ctx_t *ctx, iui_node_t node, iui_display_t display) {
     uint32_t idx = 0u;
     if (!iui_node_resolve(ctx, node, &idx)) return;
-    if (ctx->nodes.layout_in[idx].display == display) return;
-    ctx->nodes.layout_in[idx].display = display;
+    if (ctx->nodes.layout_hot[idx].display == (uint8_t)display) return;
+    ctx->nodes.layout_hot[idx].display = (uint8_t)display;
     iui_node_mark_dirty(ctx, node, IUI_DIRTY_LAYOUT | IUI_DIRTY_PAINT);
 }
 
 /* ==================== Content Setters ==================== */
 
 static bool iui_node_set_text_buf(iui_ctx_t *ctx, uint32_t idx, const char *text, size_t len) {
-    iui_node_content_t *c = &ctx->nodes.content[idx];
     if (!text) len = 0u;
+    iui_node_content_t *c = iui_node_content_mut_if(ctx, idx);
+    if (!c && len == 0u) return false;
+    if (!c) {
+        c = iui_node_content_ensure(ctx, idx);
+        if (!c) return false;
+    }
     if (c->text && c->text_len == (uint32_t)len && (len == 0u || memcmp(c->text, text, len) == 0)) {
         return false;
     }
@@ -979,16 +1580,16 @@ void iui_node_set_text_n(iui_ctx_t *ctx, iui_node_t node, const char *text, size
     if (!iui_node_resolve(ctx, node, &idx)) return;
     if (!iui_node_set_text_buf(ctx, idx, text, len)) return;
 
-    const iui_node_content_t *c  = &ctx->nodes.content[idx];
-    const iui_layout_in_t    *li = &ctx->nodes.layout_in[idx];
+    const iui_node_content_t *c  = iui_node_content_ro(ctx, idx);
+    const iui_layout_hot_t   *li = &ctx->nodes.layout_hot[idx];
     const iui_layout_out_t   *lo = &ctx->nodes.layout_out[idx];
     float rem_px = ctx->tokens.rem_px > 1.0f ? ctx->tokens.rem_px : 14.0f;
-    if (c->fixed_box && lo->place_valid && fabsf(lo->place_rem_px - rem_px) < 0.01f &&
+    if (c && c->fixed_box && lo->place_valid && fabsf(lo->place_rem_px - rem_px) < 0.01f &&
         lo->rect.w > 0.5f && lo->rect.h > 0.5f) {
-        float pt = iui_len_resolve(li->pad.top,    lo->rect.h, rem_px, 0.0f);
-        float pr = iui_len_resolve(li->pad.right,  lo->rect.w, rem_px, 0.0f);
-        float pb = iui_len_resolve(li->pad.bottom, lo->rect.h, rem_px, 0.0f);
-        float pl = iui_len_resolve(li->pad.left,   lo->rect.w, rem_px, 0.0f);
+        float pt = iui_len_resolve(iui_lh_len(li->pad_t, li->pad_t_u), lo->rect.h, rem_px, 0.0f);
+        float pr = iui_len_resolve(iui_lh_len(li->pad_r, li->pad_r_u), lo->rect.w, rem_px, 0.0f);
+        float pb = iui_len_resolve(iui_lh_len(li->pad_b, li->pad_b_u), lo->rect.h, rem_px, 0.0f);
+        float pl = iui_len_resolve(iui_lh_len(li->pad_l, li->pad_l_u), lo->rect.w, rem_px, 0.0f);
         float box_w = lo->rect.w > (pl + pr) ? (lo->rect.w - pl - pr) : 0.0f;
         float box_h = lo->rect.h > (pt + pb) ? (lo->rect.h - pt - pb) : 0.0f;
         iui_vec2_t ts = iui_layout_measure_text_node(ctx, idx, c->wrap ? box_w : 1e6f);
@@ -1018,20 +1619,23 @@ void iui_node_set_text_paint_only(iui_ctx_t *ctx, iui_node_t node, const char *t
 void iui_node_set_text_fixed_box(iui_ctx_t *ctx, iui_node_t node, bool fixed_box) {
     uint32_t idx = 0u;
     if (!iui_node_resolve(ctx, node, &idx)) return;
-    ctx->nodes.content[idx].fixed_box = fixed_box;
+    iui_node_content_t *c = iui_node_content_ensure(ctx, idx);
+    if (c) c->fixed_box = fixed_box;
 }
 
 const char *iui_node_get_text(const iui_ctx_t *ctx, iui_node_t node) {
     uint32_t idx = 0u;
     if (!iui_node_resolve(ctx, node, &idx)) return "";
-    return ctx->nodes.content[idx].text ? ctx->nodes.content[idx].text : "";
+    const char *t = iui_node_text_ro(ctx, idx);
+    return t ? t : "";
 }
 
 void iui_node_set_text_style(iui_ctx_t *ctx, iui_node_t node, iui_type_role_t role,
                              iui_color_tok_t fg_tok, iui_rgba_t fg_color, bool wrap) {
     uint32_t idx = 0u;
     if (!iui_node_resolve(ctx, node, &idx)) return;
-    iui_node_content_t *c = &ctx->nodes.content[idx];
+    iui_node_content_t *c = iui_node_content_ensure(ctx, idx);
+    if (!c) return;
     bool layout_changed = (c->type_role != role) || (c->wrap != wrap);
     c->type_role    = role;
     c->monospace    = (role == IUI_TYPE_CODE);
@@ -1046,7 +1650,8 @@ void iui_node_set_text_style(iui_ctx_t *ctx, iui_node_t node, iui_type_role_t ro
 void iui_node_set_fg_color(iui_ctx_t *ctx, iui_node_t node, iui_rgba_t color) {
     uint32_t idx = 0u;
     if (!iui_node_resolve(ctx, node, &idx)) return;
-    iui_node_content_t *c = &ctx->nodes.content[idx];
+    iui_node_content_t *c = iui_node_content_ensure(ctx, idx);
+    if (!c) return;
     if (c->has_fg_color && c->fg_tok == IUI_TOK_NONE && iui_rgba_eq(c->fg_color, color)) return;
     c->fg_tok       = IUI_TOK_NONE;
     c->fg_color     = color;
@@ -1057,7 +1662,8 @@ void iui_node_set_fg_color(iui_ctx_t *ctx, iui_node_t node, iui_rgba_t color) {
 void iui_node_set_fg_tok(iui_ctx_t *ctx, iui_node_t node, iui_color_tok_t tok) {
     uint32_t idx = 0u;
     if (!iui_node_resolve(ctx, node, &idx)) return;
-    iui_node_content_t *c = &ctx->nodes.content[idx];
+    iui_node_content_t *c = iui_node_content_ensure(ctx, idx);
+    if (!c) return;
     if (c->fg_tok == tok && !c->has_fg_color) return;
     c->fg_tok       = tok;
     c->has_fg_color = false;
@@ -1067,7 +1673,8 @@ void iui_node_set_fg_tok(iui_ctx_t *ctx, iui_node_t node, iui_color_tok_t tok) {
 void iui_node_set_text_overflow(iui_ctx_t *ctx, iui_node_t node, iui_text_overflow_t overflow) {
     uint32_t idx = 0u;
     if (!iui_node_resolve(ctx, node, &idx)) return;
-    iui_node_content_t *c = &ctx->nodes.content[idx];
+    iui_node_content_t *c = iui_node_content_ensure(ctx, idx);
+    if (!c) return;
     if (c->overflow != overflow) {
         c->overflow = overflow;
         if (overflow != IUI_TEXT_ELLIPSIS) c->is_truncated = false;
@@ -1088,7 +1695,8 @@ bool iui_node_is_text_truncated(const iui_ctx_t *ctx, iui_node_t node) {
 void iui_node_set_text_spans(iui_ctx_t *ctx, iui_node_t node, const iui_text_span_t *spans, uint32_t count) {
     uint32_t idx = 0u;
     if (!iui_node_resolve(ctx, node, &idx)) return;
-    iui_node_content_t *c = &ctx->nodes.content[idx];
+    iui_node_content_t *c = iui_node_content_ensure(ctx, idx);
+    if (!c) return;
     if (count > c->span_cap) {
         iui_text_span_t *ns = (iui_text_span_t *)iui_mem_realloc(&ctx->alloc, c->spans,
                                                                  (size_t)count * sizeof(iui_text_span_t));
@@ -1104,19 +1712,23 @@ void iui_node_set_text_spans(iui_ctx_t *ctx, iui_node_t node, const iui_text_spa
 void iui_node_set_text_selectable(iui_ctx_t *ctx, iui_node_t node, bool selectable) {
     uint32_t idx = 0u;
     if (!iui_node_resolve(ctx, node, &idx)) return;
-    ctx->nodes.content[idx].selectable = selectable;
-    ctx->nodes.style[idx].cursor = selectable ? IUI_CURSOR_TEXT : IUI_CURSOR_INHERIT;
-    if (!selectable) {
-        ctx->nodes.content[idx].sel_anchor = 0u;
-        ctx->nodes.content[idx].sel_cursor = 0u;
+    iui_node_content_t *c = selectable ? iui_node_content_ensure(ctx, idx) : iui_node_content_mut_if(ctx, idx);
+    if (c) {
+        c->selectable = selectable;
+        if (!selectable) {
+            c->sel_anchor = 0u;
+            c->sel_cursor = 0u;
+        }
     }
+    ctx->nodes.style_hot[idx].cursor = (uint8_t)(selectable ? IUI_CURSOR_TEXT : IUI_CURSOR_INHERIT);
     iui_node_mark_dirty(ctx, node, IUI_DIRTY_PAINT);
 }
 
 void iui_node_set_text_selection(iui_ctx_t *ctx, iui_node_t node, uint32_t start, uint32_t end) {
     uint32_t idx = 0u;
     if (!iui_node_resolve(ctx, node, &idx)) return;
-    iui_node_content_t *c = &ctx->nodes.content[idx];
+    iui_node_content_t *c = iui_node_content_mut_if(ctx, idx);
+    if (!c) return;
     if (start > c->text_len) start = c->text_len;
     if (end   > c->text_len) end   = c->text_len;
     if (c->sel_anchor == start && c->sel_cursor == end) return;
@@ -1133,7 +1745,12 @@ bool iui_node_get_text_selection(const iui_ctx_t *ctx, iui_node_t node, uint32_t
         if (out_hi) *out_hi = 0u;
         return false;
     }
-    const iui_node_content_t *c = &ctx->nodes.content[idx];
+    const iui_node_content_t *c = iui_node_content_ro(ctx, idx);
+    if (!c) {
+        if (out_lo) *out_lo = 0u;
+        if (out_hi) *out_hi = 0u;
+        return false;
+    }
     uint32_t a = c->sel_anchor <= c->text_len ? c->sel_anchor : c->text_len;
     uint32_t b = c->sel_cursor <= c->text_len ? c->sel_cursor : c->text_len;
     uint32_t lo = a < b ? a : b;
@@ -1152,8 +1769,8 @@ bool iui_node_get_selected_text(const iui_ctx_t *ctx, iui_node_t node, iui_str_b
         iui_str_buf_clear(out);
         return false;
     }
-    const iui_node_content_t *c = &ctx->nodes.content[idx];
-    if (!c->text) return false;
+    const iui_node_content_t *c = iui_node_content_ro(ctx, idx);
+    if (!c || !c->text) return false;
     return iui_str_buf_set(out, c->text + lo, (size_t)(hi - lo));
 }
 
@@ -1161,7 +1778,8 @@ void iui_node_set_icon(iui_ctx_t *ctx, iui_node_t node, iui_icon_t icon, float s
                        iui_color_tok_t fg_tok, iui_rgba_t fg_color) {
     uint32_t idx = 0u;
     if (!iui_node_resolve(ctx, node, &idx)) return;
-    iui_node_content_t *c = &ctx->nodes.content[idx];
+    iui_node_content_t *c = iui_node_content_ensure(ctx, idx);
+    if (!c) return;
     float new_sz = size_rem > 0.0f ? size_rem : 1.15f;
     bool size_changed = (c->icon_size_rem <= 0.0f) || (fabsf(c->icon_size_rem - new_sz) > 1e-4f);
     c->icon          = icon;
@@ -1177,7 +1795,8 @@ void iui_node_set_image(iui_ctx_t *ctx, iui_node_t node, uint32_t image_id,
                         iui_rgba_t tint, iui_image_fit_t fit, bool explicit_dimmed) {
     uint32_t idx = 0u;
     if (!iui_node_resolve(ctx, node, &idx)) return;
-    iui_node_content_t *c = &ctx->nodes.content[idx];
+    iui_node_content_t *c = iui_node_content_ensure(ctx, idx);
+    if (!c) return;
     c->image_id     = image_id;
     c->image_tint   = (tint.a > 0.0f || tint.r > 0.0f || tint.g > 0.0f || tint.b > 0.0f)
                     ? tint : iui_rgba(1.0f, 1.0f, 1.0f, 1.0f);
@@ -1190,7 +1809,8 @@ void iui_node_set_vector(iui_ctx_t *ctx, iui_node_t node, const iui_path_cmd_t *
                          iui_rgba_t fill, iui_rgba_t stroke, float stroke_w) {
     uint32_t idx = 0u;
     if (!iui_node_resolve(ctx, node, &idx)) return;
-    iui_node_content_t *c = &ctx->nodes.content[idx];
+    iui_node_content_t *c = iui_node_content_ensure(ctx, idx);
+    if (!c) return;
     if (count > c->path_cap) {
         iui_path_cmd_t *np = (iui_path_cmd_t *)iui_mem_realloc(&ctx->alloc, c->path_cmds,
                                                                (size_t)count * sizeof(iui_path_cmd_t));
@@ -1209,7 +1829,8 @@ void iui_node_set_vector(iui_ctx_t *ctx, iui_node_t node, const iui_path_cmd_t *
 void iui_node_set_vector_viewbox(iui_ctx_t *ctx, iui_node_t node, float vb_w, float vb_h) {
     uint32_t idx = 0u;
     if (!iui_node_resolve(ctx, node, &idx)) return;
-    iui_node_content_t *c = &ctx->nodes.content[idx];
+    iui_node_content_t *c = iui_node_content_ensure(ctx, idx);
+    if (!c) return;
     c->vec_viewbox_w = vb_w > 0.0f ? vb_w : 0.0f;
     c->vec_viewbox_h = vb_h > 0.0f ? vb_h : 0.0f;
     iui_node_mark_dirty(ctx, node, IUI_DIRTY_PAINT);

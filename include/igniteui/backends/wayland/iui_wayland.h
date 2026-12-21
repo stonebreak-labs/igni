@@ -27,10 +27,20 @@ struct xkb_context;
 struct xkb_keymap;
 struct xkb_state;
 
-#define IUI_WL_MAX_WINDOWS 32u
-#define IUI_WL_CLIP_CAP    8192u
+#define IUI_WL_MAX_WINDOWS   32u
+#define IUI_WL_MAX_EXTRA_FDS  8u
+#define IUI_WL_CLIP_CAP      8192u
 
 typedef struct iui_wl_backend iui_wl_backend_t;
+
+typedef void (*iui_wl_fd_fn)(int fd, short revents, void *ud);
+
+typedef struct {
+    int          fd;
+    short        events;
+    iui_wl_fd_fn fn;
+    void        *ud;
+} iui_wl_extra_fd_t;
 
 typedef struct {
     bool                           active;
@@ -156,6 +166,10 @@ struct iui_wl_backend {
     /* Optional custom ctl socket command hook (e.g. workbench `reload`, `workbench-status`) */
     bool (*on_ctl_cmd)(iui_ctx_t *ctx, const char *line, iui_str_buf_t *resp, void *ud);
     void *on_ctl_cmd_ud;
+
+    /* Extra poll() file descriptors (e.g. inotify_fd for 0% idle CPU hot-reload) */
+    iui_wl_extra_fd_t                      extra_fds[IUI_WL_MAX_EXTRA_FDS];
+    uint32_t                               extra_fd_count;
 };
 
 /* ==================== Standard Agent-Native CLI & App Runner ==================== */
@@ -180,6 +194,7 @@ typedef struct {
     float       default_w;
     float       default_h;
     void      (*on_mount)(iui_ctx_t *ctx, iui_win_t win, void *ud);
+    void      (*on_backend_ready)(iui_wl_backend_t *be, iui_ctx_t *ctx, iui_win_t win, void *ud);
     bool      (*on_tick)(iui_ctx_t *ctx, float dt_sec, void *ud);
     void      (*on_route)(iui_ctx_t *ctx, const char *hash, void *ud);
     bool      (*on_ctl_cmd)(iui_ctx_t *ctx, const char *line, iui_str_buf_t *resp, void *ud);
@@ -195,7 +210,11 @@ int  iui_wl_app_run(const iui_wl_app_desc_t *desc, int argc, char **argv);
 bool iui_wl_backend_init(iui_wl_backend_t *be, iui_ctx_t *ctx, bool headless, const char *app_name);
 void iui_wl_backend_destroy(iui_wl_backend_t *be);
 
-/* Main event loop (Wayland FD + key-repeat timerfd + core timerfd + async eventfd) */
+/* Register/unregister an extra OS file descriptor in the 0%-idle poll() event loop */
+bool iui_wl_backend_add_fd(iui_wl_backend_t *be, int fd, short events, iui_wl_fd_fn fn, void *ud);
+void iui_wl_backend_remove_fd(iui_wl_backend_t *be, int fd);
+
+/* Main event loop (Wayland FD + key-repeat timerfd + core timerfd + async eventfd + extra FDs) */
 void iui_wl_backend_run(iui_wl_backend_t *be, iui_win_t primary_win);
 
 /* Render one frame for `win` (live or headless) and optionally capture PNG / RGBA8 pixels */

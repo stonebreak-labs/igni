@@ -1627,6 +1627,86 @@ static void test_reg_live_font_zoom_layout_cache(void) {
     iui_ctx_destroy(ctx);
 }
 
+static void test_m12_hot_cold_reserve_and_recycling(void) {
+    iui_ctx_t *ctx = iui_ctx_create();
+    CHECK(iui_nodes_reserve(ctx, 4096u), "m12: iui_nodes_reserve(4096) succeeds");
+    CHECK(iui_nodes_reserve(ctx, 128u),  "m12: iui_nodes_reserve(smaller) is a safe no-op");
+
+    iui_win_t win = iui_win_create(ctx, "M12HotCold", 800.0f, 600.0f, 1.0f);
+    iui_node_t root = iui_win_root(ctx, win);
+
+    /* Churn 3 waves of nodes exercising ALL 6 cold pools + plain hot boxes */
+    for (int wave = 0; wave < 3; wave++) {
+        iui_node_t holder = iui_node_create(ctx, IUI_NODE_BOX);
+        iui_layout_in_t hli = iui_layout_in_default();
+        hli.display = IUI_DISPLAY_GRID;
+        hli.width   = iui_px(600.0f);
+        hli.gap_x   = iui_px(8.0f);
+        hli.margin  = (iui_edges_t){ iui_px(4.0f), iui_px(4.0f), iui_px(4.0f), iui_px(4.0f) };
+        hli.min_w   = iui_px(200.0f);
+        hli.max_w   = iui_px(700.0f);
+        iui_grid_parse_tracks("1fr 2fr", hli.grid_cols, &hli.grid_col_count,
+                              &hli.grid_auto_fit, &hli.grid_auto_fit_track);
+        iui_node_set_layout(ctx, holder, &hli);
+        iui_node_set_user_id(ctx, holder, (uint64_t)(1000 + wave));
+        iui_node_set_draggable(ctx, holder, true, 77u, (void *)(uintptr_t)(wave + 1));
+
+        iui_style_t st = iui_style_default();
+        st.bg_kind = IUI_BG_LINEAR_GRAD;
+        st.grad_angle_deg = 45.0f;
+        st.grad_stop_count = 2u;
+        st.grad_stops[0].pos = 0.0f; st.grad_stops[0].color = iui_rgba(0.2f, 0.3f, 0.9f, 1.0f);
+        st.grad_stops[1].pos = 1.0f; st.grad_stops[1].color = iui_rgba(0.8f, 0.2f, 0.5f, 1.0f);
+        st.radius = (iui_radii_t){ 4.0f, 8.0f, 12.0f, 16.0f };
+        st.border_w = 2.0f;
+        st.border_color = iui_rgba(1.0f, 0.5f, 0.25f, 1.0f);
+        st.backdrop_blur_px = 6.0f;
+        st.has_transform = true;
+        st.transform = iui_affine_identity();
+        st.transform.tx = 2.0f; st.transform.ty = 3.0f;
+        iui_node_set_style(ctx, holder, &st);
+
+        iui_a11y_set_role(ctx, holder, IUI_A11Y_ROLE_GROUP);
+        iui_a11y_set_label(ctx, holder, "ColdPoolHolder");
+        iui_a11y_set_description(ctx, holder, "Exercises all 6 cold side pools");
+        iui_a11y_set_value_str(ctx, holder, "v1");
+        iui_node_append(ctx, root, holder);
+
+        iui_node_t txt = iui_node_create(ctx, IUI_NODE_TEXT);
+        iui_node_set_text(ctx, txt, "Hello Cold Content");
+        iui_node_append(ctx, holder, txt);
+
+        iui_node_t plain = iui_node_create(ctx, IUI_NODE_BOX);
+        iui_layout_in_t pli = iui_layout_in_default();
+        pli.width = iui_px(100.0f); pli.height = iui_px(32.0f);
+        iui_node_set_layout(ctx, plain, &pli);
+        iui_node_append(ctx, holder, plain);
+
+        iui_layout_solve(ctx, win);
+
+        if (wave == 0) {
+            const iui_layout_in_t *gl = iui_node_get_layout(ctx, holder);
+            const iui_style_t     *gs = iui_node_get_style(ctx, holder);
+            CHECK(gl && gl->grid_col_count == 2u && fabsf(gl->min_w.val - 200.0f) < 0.1f,
+                  "m12: cold layout_ext & grid_pool roundtrip via iui_node_get_layout");
+            CHECK(gs && gs->bg_kind == IUI_BG_LINEAR_GRAD && fabsf(gs->radius.bl - 16.0f) < 0.1f &&
+                  fabsf(gs->border_color.r - 1.0f) < 0.01f && fabsf(gs->backdrop_blur_px - 6.0f) < 0.1f,
+                  "m12: cold style_ext roundtrip via iui_node_get_style");
+            CHECK(iui_node_user_id(ctx, holder) == 1000u,
+                  "m12: cold meta_pool user_id roundtrip");
+            CHECK(iui_node_eq(iui_a11y_find_by_label_exact(ctx, win, "ColdPoolHolder"), holder),
+                  "m12: cold a11y_pool label roundtrip");
+            CHECK(iui_node_rect(ctx, plain).w > 190.0f,
+                  "m12: grid 2fr column width solved cleanly from cold grid_pool");
+        }
+
+        iui_node_destroy(ctx, holder);
+    }
+    CHECK(iui_node_alive_count(ctx) == 1u, "m12: all 3 waves destroyed cleanly (only root alive)");
+
+    iui_ctx_destroy(ctx);
+}
+
 int main(void) {
     test_scene_generational_soa();
     test_signals_memos_scopes_context();
@@ -1642,6 +1722,7 @@ int main(void) {
     test_m6_ruthless_overflow_auditor_and_scope_listeners();
     test_m9_core_dx_ergonomics();
     test_reg_live_font_zoom_layout_cache();
+    test_m12_hot_cold_reserve_and_recycling();
 
     printf("test_m1_core: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;

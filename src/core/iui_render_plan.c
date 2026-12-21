@@ -119,12 +119,13 @@ static void iui_sort_paint_children(iui_paint_child_t *arr, uint32_t n) {
 
 static void iui_compile_node(iui_ctx_t *ctx, uint32_t idx, iui_render_plan_t *plan) {
     iui_nodes_soa_t *n = &ctx->nodes;
-    if (!n->alive[idx] || n->layout_in[idx].display == IUI_DISPLAY_NONE) return;
+    if (!n->alive[idx] || n->layout_hot[idx].display == (uint8_t)IUI_DISPLAY_NONE) return;
 
-    const iui_style_t        *st = &n->style[idx];
-    const iui_layout_in_t    *li = &n->layout_in[idx];
-    const iui_layout_out_t   *lo = &n->layout_out[idx];
-    const iui_node_content_t *cn = &n->content[idx];
+    const iui_style_hot_t    *st  = &n->style_hot[idx];
+    const iui_style_ext_t    *stx = iui_node_style_ext_ro(ctx, idx);
+    const iui_layout_hot_t   *li  = &n->layout_hot[idx];
+    const iui_layout_out_t   *lo  = &n->layout_out[idx];
+    const iui_node_content_t *cn  = iui_node_content_ro(ctx, idx);
     iui_node_t h = iui_node_from_idx(ctx, idx);
 
     n->dirty[idx] &= (uint8_t)~(IUI_DIRTY_PAINT | IUI_DIRTY_PAINT_SUBTREE);
@@ -132,48 +133,56 @@ static void iui_compile_node(iui_ctx_t *ctx, uint32_t idx, iui_render_plan_t *pl
 
     /* Compute paint-only modulated rect (zero-layout slider fills/thumbs & progress bars) */
     iui_rect_t eff_rect = lo->rect;
-    if (st->use_paint_frac) {
-        float wf = iui_clampf(st->paint_w_frac, 0.0f, 1.0f);
-        float hf = iui_clampf(st->paint_h_frac, 0.0f, 1.0f);
-        float nw = eff_rect.w * wf;
-        float nh = eff_rect.h * hf;
-        if (st->paint_from_bottom) eff_rect.y += (eff_rect.h - nh);
-        eff_rect.w = nw;
-        eff_rect.h = nh;
-    }
-    if (st->use_paint_slide) {
-        uint32_t pidx = n->parent[idx];
-        if (pidx != IUI_INVALID_IDX && n->alive[pidx]) {
-            const iui_rect_t pr = n->layout_out[pidx].rect;
-            float travel_x = pr.w > eff_rect.w ? (pr.w - eff_rect.w) : 0.0f;
-            float travel_y = pr.h > eff_rect.h ? (pr.h - eff_rect.h) : 0.0f;
-            eff_rect.x += iui_clampf(st->paint_slide_x, 0.0f, 1.0f) * travel_x;
-            eff_rect.y -= iui_clampf(st->paint_slide_y, 0.0f, 1.0f) * travel_y;
+    if (stx) {
+        if (stx->use_paint_frac) {
+            float wf = iui_clampf(stx->paint_w_frac, 0.0f, 1.0f);
+            float hf = iui_clampf(stx->paint_h_frac, 0.0f, 1.0f);
+            float nw = eff_rect.w * wf;
+            float nh = eff_rect.h * hf;
+            if (stx->paint_from_bottom) eff_rect.y += (eff_rect.h - nh);
+            eff_rect.w = nw;
+            eff_rect.h = nh;
+        }
+        if (stx->use_paint_slide) {
+            uint32_t pidx = n->parent[idx];
+            if (pidx != IUI_INVALID_IDX && n->alive[pidx]) {
+                const iui_rect_t pr = n->layout_out[pidx].rect;
+                float travel_x = pr.w > eff_rect.w ? (pr.w - eff_rect.w) : 0.0f;
+                float travel_y = pr.h > eff_rect.h ? (pr.h - eff_rect.h) : 0.0f;
+                eff_rect.x += iui_clampf(stx->paint_slide_x, 0.0f, 1.0f) * travel_x;
+                eff_rect.y -= iui_clampf(stx->paint_slide_y, 0.0f, 1.0f) * travel_y;
+            }
         }
     }
 
     /* 1. Optional 2D Affine Transform / Group Opacity Layer */
-    bool push_layer = st->has_transform || st->opacity < 0.999f;
+    bool has_tf     = (stx != NULL && stx->has_transform);
+    bool push_layer = has_tf || st->opacity < 0.999f;
     if (push_layer) {
         iui_render_cmd_t *lc = iui_plan_push_cmd(plan, IUI_CMD_LAYER_PUSH, h);
         if (lc) {
             lc->rect      = eff_rect;
             lc->opacity   = st->opacity;
-            lc->transform = st->has_transform ? st->transform : iui_affine_identity();
+            lc->transform = has_tf ? stx->transform : iui_affine_identity();
         }
     }
 
     /* 2. Analytical SDF Box Shadow (from explicit shadow or elevation preset) */
-    iui_shadow_t sh = st->shadow;
-    if (!sh.enabled && st->elev != IUI_ELEV_0) {
+    iui_shadow_t sh;
+    if (stx) {
+        sh = stx->shadow;
+    } else {
+        memset(&sh, 0, sizeof(sh));
+    }
+    if (!sh.enabled && st->elev != (uint8_t)IUI_ELEV_0) {
         sh.enabled = true;
         sh.ox      = 0.0f;
-        if (st->elev == IUI_ELEV_1) {
+        if (st->elev == (uint8_t)IUI_ELEV_1) {
             sh.oy     = 1.5f;
             sh.blur   = 6.0f;
             sh.spread = 0.0f;
             sh.color  = iui_rgba(0.0f, 0.0f, 0.0f, ctx->tokens.is_dark ? 0.34f : 0.07f);
-        } else if (st->elev == IUI_ELEV_2) {
+        } else if (st->elev == (uint8_t)IUI_ELEV_2) {
             sh.oy     = 4.5f;
             sh.blur   = 16.0f;
             sh.spread = 0.0f;
@@ -186,7 +195,7 @@ static void iui_compile_node(iui_ctx_t *ctx, uint32_t idx, iui_render_plan_t *pl
         }
     }
     /* Effective theme corner-radius scaling (exact identity when theme.corner_radius == 8px) */
-    iui_radii_t eff_rad = st->radius;
+    iui_radii_t eff_rad = iui_node_radii(ctx, idx);
     if (fabsf(ctx->theme.corner_radius - 8.0f) > 0.01f && eff_rect.w > 0.0f && eff_rect.h > 0.0f) {
         float min_dim = eff_rect.w < eff_rect.h ? eff_rect.w : eff_rect.h;
         float half_d  = min_dim * 0.5f;
@@ -212,12 +221,12 @@ static void iui_compile_node(iui_ctx_t *ctx, uint32_t idx, iui_render_plan_t *pl
     }
 
     /* 3. Multi-Pass Kawase Backdrop Blur Region */
-    if (st->backdrop_blur_px > 0.5f && eff_rect.w > 0.01f && eff_rect.h > 0.01f) {
+    if (stx && stx->backdrop_blur_px > 0.5f && eff_rect.w > 0.01f && eff_rect.h > 0.01f) {
         iui_render_cmd_t *bc = iui_plan_push_cmd(plan, IUI_CMD_BACKDROP_BLUR, h);
         if (bc) {
             bc->rect    = eff_rect;
             bc->radius  = eff_rad;
-            bc->blur_px = st->backdrop_blur_px;
+            bc->blur_px = stx->backdrop_blur_px;
         }
     }
 
@@ -226,26 +235,29 @@ static void iui_compile_node(iui_ctx_t *ctx, uint32_t idx, iui_render_plan_t *pl
      *    emit fill-only before CLIP_PUSH, inset CLIP_PUSH to the exact inner padding box with inner radii
      *    max(0, r - bw), and emit a border-only pass after CLIP_POP so flush children never overwrite the
      *    parent's rounded border or poke square corners through it. */
-    bool has_bg    = (st->bg_kind != IUI_BG_NONE);
+    bool has_bg    = (st->bg_kind != (uint8_t)IUI_BG_NONE);
     bool has_bd    = (st->border_w > 0.0f);
-    bool push_clip = li->scroll_x || li->scroll_y || li->clip_overflow;
+    bool push_clip = (li->flags & (IUI_LH_SCROLL_X | IUI_LH_SCROLL_Y | IUI_LH_CLIP_OVERFLOW)) != 0u;
     bool split_bd  = push_clip && has_bd && eff_rect.w > 0.01f && eff_rect.h > 0.01f;
-    iui_rgba_t bd_col = (st->border_tok != IUI_TOK_NONE)
-                      ? iui_tok_color(&ctx->tokens, st->border_tok) : st->border_color;
+    iui_rgba_t bd_col = (st->border_tok != (uint8_t)IUI_TOK_NONE)
+                      ? iui_tok_color(&ctx->tokens, (iui_color_tok_t)st->border_tok)
+                      : iui_node_border_color_raw(ctx, idx);
 
     if ((has_bg || (has_bd && !split_bd)) && eff_rect.w > 0.01f && eff_rect.h > 0.01f) {
         iui_render_cmd_t *rc = iui_plan_push_cmd(plan, IUI_CMD_RECT, h);
         if (rc) {
             rc->rect            = eff_rect;
             rc->radius          = eff_rad;
-            rc->bg_kind         = st->bg_kind;
-            rc->color           = (st->bg_tok != IUI_TOK_NONE)
-                                ? iui_tok_color(&ctx->tokens, st->bg_tok) : st->bg_color;
+            rc->bg_kind         = (iui_bg_kind_t)st->bg_kind;
+            rc->color           = (st->bg_tok != (uint8_t)IUI_TOK_NONE)
+                                ? iui_tok_color(&ctx->tokens, (iui_color_tok_t)st->bg_tok) : st->bg_color;
             rc->border_w        = split_bd ? 0.0f : st->border_w;
             rc->border_color    = split_bd ? iui_rgba(0.0f, 0.0f, 0.0f, 0.0f) : bd_col;
-            rc->grad_angle_deg  = st->grad_angle_deg;
-            rc->grad_stop_count = st->grad_stop_count;
-            memcpy(rc->grad_stops, st->grad_stops, sizeof(rc->grad_stops));
+            if (stx) {
+                rc->grad_angle_deg  = stx->grad_angle_deg;
+                rc->grad_stop_count = stx->grad_stop_count;
+                memcpy(rc->grad_stops, stx->grad_stops, sizeof(rc->grad_stops));
+            }
         }
     }
 
@@ -269,8 +281,8 @@ static void iui_compile_node(iui_ctx_t *ctx, uint32_t idx, iui_render_plan_t *pl
                 mc->rect   = eff_rect;
                 mc->radius = (eff_rad.tl > 0.1f || eff_rad.tr > 0.1f)
                            ? eff_rad : iui_radii_all(ctx->tokens.rad_sm);
-                bool solid_accent = (st->bg_kind == IUI_BG_SOLID) &&
-                                    (st->bg_tok == IUI_TOK_ACCENT || st->bg_tok == IUI_TOK_DANGER_BG);
+                bool solid_accent = (st->bg_kind == (uint8_t)IUI_BG_SOLID) &&
+                                    (st->bg_tok == (uint8_t)IUI_TOK_ACCENT || st->bg_tok == (uint8_t)IUI_TOK_DANGER_BG);
                 if (is_prs && is_hov) {
                     mc->bg_kind = IUI_BG_SOLID;
                     mc->color   = solid_accent
@@ -289,7 +301,7 @@ static void iui_compile_node(iui_ctx_t *ctx, uint32_t idx, iui_render_plan_t *pl
                     mc->color   = solid_accent
                                 ? iui_rgba(1.0f, 1.0f, 1.0f, 0.10f)
                                 : ctx->tokens.surface_hover;
-                    if (st->border_w > 0.0f && st->border_tok == IUI_TOK_BORDER_SUBTLE) {
+                    if (st->border_w > 0.0f && st->border_tok == (uint8_t)IUI_TOK_BORDER_SUBTLE) {
                         iui_rgba_t hbc = iui_rgba_a(ctx->tokens.fg_primary,
                                                     ctx->tokens.is_dark ? 0.16f : 0.15f);
                         if (split_bd) {
@@ -305,7 +317,7 @@ static void iui_compile_node(iui_ctx_t *ctx, uint32_t idx, iui_render_plan_t *pl
     }
 
     /* 5. Leaf Content Primitives */
-    if (n->kind[idx] == IUI_NODE_TEXT && cn->text_len > 0u) {
+    if (cn && n->kind[idx] == IUI_NODE_TEXT && cn->text_len > 0u) {
         float fpx = iui_tok_font_px(&ctx->tokens, cn->type_role);
         bool mono = cn->monospace || (cn->type_role == IUI_TYPE_CODE);
 
@@ -392,8 +404,8 @@ static void iui_compile_node(iui_ctx_t *ctx, uint32_t idx, iui_render_plan_t *pl
             bool ellipsized = false;
             if (cn->overflow == IUI_TEXT_ELLIPSIS && !cn->wrap && lo->rect.w > 0.5f) {
                 float rem_px = ctx->tokens.rem_px > 1.0f ? ctx->tokens.rem_px : 14.0f;
-                float pl = iui_len_resolve(li->pad.left,  lo->rect.w, rem_px, 0.0f);
-                float pr = iui_len_resolve(li->pad.right, lo->rect.w, rem_px, 0.0f);
+                float pl = iui_len_resolve(iui_lh_len(li->pad_l, li->pad_l_u), lo->rect.w, rem_px, 0.0f);
+                float pr = iui_len_resolve(iui_lh_len(li->pad_r, li->pad_r_u), lo->rect.w, rem_px, 0.0f);
                 float box_w = lo->rect.w > (pl + pr) ? (lo->rect.w - pl - pr) : 0.0f;
                 uint32_t line_len = 0u;
                 while (line_len < cn->text_len && cn->text[line_len] != '\n') line_len++;
@@ -463,7 +475,7 @@ static void iui_compile_node(iui_ctx_t *ctx, uint32_t idx, iui_render_plan_t *pl
                 }
             }
         }
-    } else if (n->kind[idx] == IUI_NODE_ICON && cn->icon != IUI_ICON_NONE) {
+    } else if (cn && n->kind[idx] == IUI_NODE_ICON && cn->icon != IUI_ICON_NONE) {
         iui_render_cmd_t *ic = iui_plan_push_cmd(plan, IUI_CMD_ICON, h);
         if (ic) {
             ic->rect           = lo->rect;
@@ -476,16 +488,16 @@ static void iui_compile_node(iui_ctx_t *ctx, uint32_t idx, iui_render_plan_t *pl
                 ic->vec_idx_count = plan->vec_mesh.idx_count - ic->vec_idx_offset;
             }
         }
-    } else if (n->kind[idx] == IUI_NODE_IMAGE && cn->image_id != 0u) {
+    } else if (cn && n->kind[idx] == IUI_NODE_IMAGE && cn->image_id != 0u) {
         iui_render_cmd_t *imc = iui_plan_push_cmd(plan, IUI_CMD_IMAGE, h);
         if (imc) {
             imc->rect      = lo->rect;
-            imc->radius    = st->radius;
+            imc->radius    = iui_node_radii(ctx, idx);
             imc->asset_id  = cn->image_id;
             imc->color     = cn->image_tint;
             imc->image_fit = cn->image_fit;
         }
-    } else if (n->kind[idx] == IUI_NODE_VECTOR && cn->path_count > 0u) {
+    } else if (cn && n->kind[idx] == IUI_NODE_VECTOR && cn->path_count > 0u) {
         iui_render_cmd_t *vc = iui_plan_push_cmd(plan, IUI_CMD_VECTOR_PATH, h);
         if (vc) {
             vc->rect           = lo->rect;
@@ -554,7 +566,7 @@ static void iui_compile_node(iui_ctx_t *ctx, uint32_t idx, iui_render_plan_t *pl
             uint32_t k = 0u;
             for (uint32_t c = n->first_child[idx]; c != IUI_INVALID_IDX && k < cc; c = n->next_sib[c]) {
                 arr[k].idx   = c;
-                arr[k].z     = n->style[c].z_index;
+                arr[k].z     = n->style_hot[c].z_index;
                 arr[k].order = k;
                 k++;
             }
@@ -571,7 +583,7 @@ static void iui_compile_node(iui_ctx_t *ctx, uint32_t idx, iui_render_plan_t *pl
     }
 
     /* 6b. Modern Unobtrusive Pill Scrollbars (Vertical & Horizontal when overflowing) */
-    if (li->scroll_y || li->scroll_x) {
+    if (li->flags & (IUI_LH_SCROLL_Y | IUI_LH_SCROLL_X)) {
         for (int axis = 0; axis < 2; axis++) {
             bool horiz = (axis == 1);
             iui_rect_t track, thumb;
@@ -611,13 +623,13 @@ static void iui_compile_node(iui_ctx_t *ctx, uint32_t idx, iui_render_plan_t *pl
     }
 
     /* 7. Automatic WCAG 2.4.7 2px Keyboard Focus Ring */
-    if (ctx->keyboard_mode && st->focus_ring_enabled && iui_node_eq(ctx->focus_node, h)) {
+    if (ctx->keyboard_mode && (st->flags & IUI_SH_FOCUS_RING) && iui_node_eq(ctx->focus_node, h)) {
         iui_render_cmd_t *fr = iui_plan_push_cmd(plan, IUI_CMD_RECT, h);
         if (fr) {
             fr->rect         = (iui_rect_t){ lo->rect.x - 2.0f, lo->rect.y - 2.0f,
                                              lo->rect.w + 4.0f, lo->rect.h + 4.0f };
-            fr->radius       = (iui_radii_t){ st->radius.tl + 2.0f, st->radius.tr + 2.0f,
-                                              st->radius.br + 2.0f, st->radius.bl + 2.0f };
+            fr->radius       = (iui_radii_t){ eff_rad.tl + 2.0f, eff_rad.tr + 2.0f,
+                                              eff_rad.br + 2.0f, eff_rad.bl + 2.0f };
             fr->bg_kind      = IUI_BG_NONE;
             fr->border_w     = 2.0f;
             fr->border_color = ctx->tokens.focus_ring;

@@ -910,6 +910,10 @@ bool iui_vk_surf_resize(iui_vk_t *v, iui_vk_surf_t *s, uint32_t w, uint32_t h) {
         }
     }
 
+    s->swap_transfer_src = (caps.supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_SRC_BIT) != 0u;
+    VkImageUsageFlags swap_usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
+                                   (s->swap_transfer_src ? VK_IMAGE_USAGE_TRANSFER_SRC_BIT : 0u);
+
     VkSwapchainCreateInfoKHR sci = {
         .sType = VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR,
         .surface = s->surface,
@@ -918,7 +922,7 @@ bool iui_vk_surf_resize(iui_vk_t *v, iui_vk_surf_t *s, uint32_t w, uint32_t h) {
         .imageColorSpace = VK_COLOR_SPACE_SRGB_NONLINEAR_KHR,
         .imageExtent = { w, h },
         .imageArrayLayers = 1u,
-        .imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT,
+        .imageUsage = swap_usage,
         .imageSharingMode = VK_SHARING_MODE_EXCLUSIVE,
         .preTransform = caps.currentTransform,
         .compositeAlpha = alpha,
@@ -1831,6 +1835,16 @@ bool iui_vk_render_plan(iui_vk_t *v, iui_vk_surf_t *s, const iui_render_plan_t *
     vkCmdDraw(v->cmd, 3u, 1u, 0u, 0u);
     vkCmdEndRenderPass(v->cmd);
 
+    bool want_live_readback = (!s->headless && (headless_png_out || out_rgba8_or_null) && s->swap_transfer_src);
+    if (want_live_readback && !s->readback_buf) {
+        VkDeviceSize rsz = (VkDeviceSize)s->width * (VkDeviceSize)s->height * 4u;
+        if (!vk_create_buf(v, rsz, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+                           VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+                           &s->readback_buf, &s->readback_mem, NULL)) {
+            want_live_readback = false;
+        }
+    }
+
     if (s->headless) {
         VkBufferImageCopy bic = {
             .imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0u, 0u, 1u },
@@ -1838,6 +1852,21 @@ bool iui_vk_render_plan(iui_vk_t *v, iui_vk_surf_t *s, const iui_render_plan_t *
         };
         vkCmdCopyImageToBuffer(v->cmd, s->off_img, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                                s->readback_buf, 1u, &bic);
+    } else if (want_live_readback) {
+        vk_barrier_img(v->cmd, s->swap_images[swap_idx],
+                       VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                       VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT,
+                       VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
+        VkBufferImageCopy bic = {
+            .imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0u, 0u, 1u },
+            .imageExtent = { s->width, s->height, 1u },
+        };
+        vkCmdCopyImageToBuffer(v->cmd, s->swap_images[swap_idx], VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                               s->readback_buf, 1u, &bic);
+        vk_barrier_img(v->cmd, s->swap_images[swap_idx],
+                       VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
+                       VK_ACCESS_TRANSFER_READ_BIT, 0u,
+                       VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT);
     }
 
     if (vkEndCommandBuffer(v->cmd) != VK_SUCCESS) return false;
@@ -1878,5 +1907,45 @@ bool iui_vk_render_plan(iui_vk_t *v, iui_vk_surf_t *s, const iui_render_plan_t *
         .pImageIndices = &swap_idx,
     };
     VkResult pr = vkQueuePresentKHR(v->queue, &pi);
-    return pr == VK_SUCCESS || pr == VK_SUBOPTIMAL_KHR;
+    bool present_ok = (pr == VK_SUCCESS || pr == VK_SUBOPTIMAL_KHR);
+
+    if (headless_png_out || out_rgba8_or_null) {
+        if (!want_live_readback) return false;
+        vkWaitForFences(v->device, 1u, &v->fence, VK_TRUE, UINT64_MAX);
+        void *mapped = NULL;
+        VkDeviceSize rsz = (VkDeviceSize)s->width * (VkDeviceSize)s->height * 4u;
+        bool cap_ok = false;
+        if (vkMapMemory(v->device, s->readback_mem, 0u, rsz, 0u, &mapped) == VK_SUCCESS && mapped) {
+            bool is_bgra = (v->swap_fmt == VK_FORMAT_B8G8R8A8_UNORM ||
+                            v->swap_fmt == VK_FORMAT_B8G8R8A8_SRGB);
+            const uint8_t *src = (const uint8_t *)mapped;
+            uint8_t *rgba_tmp = NULL;
+            const uint8_t *rgba_src = src;
+            if (is_bgra) {
+                uint8_t *dst = out_rgba8_or_null ? out_rgba8_or_null : (rgba_tmp = (uint8_t *)malloc((size_t)rsz));
+                if (dst) {
+                    size_t npx = (size_t)s->width * (size_t)s->height;
+                    for (size_t i = 0u; i < npx; i++) {
+                        dst[i * 4u + 0u] = src[i * 4u + 2u];
+                        dst[i * 4u + 1u] = src[i * 4u + 1u];
+                        dst[i * 4u + 2u] = src[i * 4u + 0u];
+                        dst[i * 4u + 3u] = src[i * 4u + 3u];
+                    }
+                    rgba_src = dst;
+                    cap_ok = true;
+                }
+            } else {
+                if (out_rgba8_or_null) memcpy(out_rgba8_or_null, src, (size_t)rsz);
+                cap_ok = true;
+            }
+            if (cap_ok && headless_png_out) {
+                cap_ok = iui_vk_write_png(headless_png_out, rgba_src, s->width, s->height);
+            }
+            free(rgba_tmp);
+            vkUnmapMemory(v->device, s->readback_mem);
+        }
+        return present_ok && cap_ok;
+    }
+
+    return present_ok;
 }

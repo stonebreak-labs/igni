@@ -198,29 +198,29 @@ static bool iui_hit_test_rec(const iui_ctx_t *ctx, uint32_t idx, iui_vec2_t pt,
                              iui_node_t exclude_subtree, iui_node_t *out_hit,
                              iui_vec2_t *out_local) {
     const iui_nodes_soa_t *n = &ctx->nodes;
-    if (!n->alive[idx] || n->layout_in[idx].display == IUI_DISPLAY_NONE) return false;
+    if (!n->alive[idx] || n->layout_hot[idx].display == (uint8_t)IUI_DISPLAY_NONE) return false;
     iui_node_t h = iui_node_from_idx(ctx, idx);
     if (!iui_node_is_null(exclude_subtree) && iui_node_eq(h, exclude_subtree)) return false;
 
     const iui_layout_out_t *lo = &n->layout_out[idx];
-    const iui_style_t      *st = &n->style[idx];
+    const iui_style_hot_t  *st = &n->style_hot[idx];
+    const iui_style_ext_t  *sx = iui_node_style_ext_ro(ctx, idx);
 
     /* Clip test in parent's coordinate space */
     if (!iui_rect_contains(lo->clip_rect, pt.x, pt.y)) return false;
 
     /* Apply inverse 2D affine transform if this node is transformed */
     iui_vec2_t local_pt = pt;
-    if (st->has_transform) {
-        if (!iui_affine_invert_rect(st->transform, lo->rect, pt, &local_pt)) return false;
+    if (sx && sx->has_transform) {
+        if (!iui_affine_invert_rect(sx->transform, lo->rect, pt, &local_pt)) return false;
     }
 
     bool inside_self = iui_rect_contains(lo->rect, local_pt.x, local_pt.y);
 
     /* If this node clips its own overflow/scroll, skip children when outside self */
-    bool clips_children = n->layout_in[idx].scroll_x || n->layout_in[idx].scroll_y ||
-                          n->layout_in[idx].clip_overflow;
+    bool clips_children = (n->layout_hot[idx].flags & (IUI_LH_SCROLL_X | IUI_LH_SCROLL_Y | IUI_LH_CLIP_OVERFLOW)) != 0u;
 
-    if (st->pointer_events != IUI_PE_BOX_ONLY && (!clips_children || inside_self) &&
+    if (st->pointer_events != (uint8_t)IUI_PE_BOX_ONLY && (!clips_children || inside_self) &&
         n->first_child[idx] != IUI_INVALID_IDX) {
         uint32_t cc = n->child_count[idx];
         iui_z_child_t stack_buf[32];
@@ -232,7 +232,7 @@ static bool iui_hit_test_rec(const iui_ctx_t *ctx, uint32_t idx, iui_vec2_t pt,
             uint32_t k = 0u;
             for (uint32_t c = n->first_child[idx]; c != IUI_INVALID_IDX && k < cc; c = n->next_sib[c]) {
                 arr[k].idx   = c;
-                arr[k].z     = n->style[c].z_index;
+                arr[k].z     = n->style_hot[c].z_index;
                 arr[k].order = k;
                 k++;
             }
@@ -247,7 +247,7 @@ static bool iui_hit_test_rec(const iui_ctx_t *ctx, uint32_t idx, iui_vec2_t pt,
         }
     }
 
-    if (inside_self && st->pointer_events != IUI_PE_NONE) {
+    if (inside_self && st->pointer_events != (uint8_t)IUI_PE_NONE) {
         if (out_hit) *out_hit = h;
         if (out_local) {
             out_local->x = local_pt.x - lo->rect.x;
@@ -394,7 +394,8 @@ bool iui_event_dispatch(iui_ctx_t *ctx, iui_ev_t *ev) {
 
 bool iui_node_is_tactile(const iui_ctx_t *ctx, uint32_t node_idx) {
     if (!ctx || node_idx >= ctx->nodes.count || !ctx->nodes.alive[node_idx]) return false;
-    const iui_node_a11y_t *a = &ctx->nodes.a11y[node_idx];
+    const iui_node_a11y_t *a = iui_node_a11y_ro(ctx, node_idx);
+    if (!a) return false;
     if (a->states & IUI_A11Y_STATE_DISABLED) return false;
     switch (a->role) {
         case IUI_A11Y_ROLE_BUTTON:
@@ -505,9 +506,9 @@ static float ev_measure_text_px(const iui_ctx_t *ctx, const char *s, size_t len,
 }
 
 static uint32_t ev_text_node_hit_offset(const iui_ctx_t *ctx, uint32_t idx, float wx, float wy) {
-    const iui_node_content_t *cn = &ctx->nodes.content[idx];
+    const iui_node_content_t *cn = iui_node_content_ro(ctx, idx);
     const iui_rect_t r = ctx->nodes.layout_out[idx].rect;
-    if (!cn->text || cn->text_len == 0u) return 0u;
+    if (!cn || !cn->text || cn->text_len == 0u) return 0u;
 
     float fpx = iui_tok_font_px(&ctx->tokens, cn->type_role);
     bool mono = cn->monospace || (cn->type_role == IUI_TYPE_CODE);
@@ -571,9 +572,10 @@ static void ev_clear_active_text_sel(iui_ctx_t *ctx) {
     if (!ctx || iui_node_is_null(ctx->active_text_sel_node)) return;
     uint32_t idx = 0u;
     if (iui_node_resolve(ctx, ctx->active_text_sel_node, &idx)) {
-        if (ctx->nodes.content[idx].sel_anchor != 0u || ctx->nodes.content[idx].sel_cursor != 0u) {
-            ctx->nodes.content[idx].sel_anchor = 0u;
-            ctx->nodes.content[idx].sel_cursor = 0u;
+        iui_node_content_t *cn = iui_node_content_mut_if(ctx, idx);
+        if (cn && (cn->sel_anchor != 0u || cn->sel_cursor != 0u)) {
+            cn->sel_anchor = 0u;
+            cn->sel_cursor = 0u;
             iui_node_mark_dirty(ctx, ctx->active_text_sel_node, IUI_DIRTY_PAINT);
         }
     }
@@ -621,16 +623,16 @@ static bool iui_node_is_ancestor_or_eq(const iui_ctx_t *ctx, iui_node_t anc, iui
 static bool iui_node_can_scroll_dir(const iui_ctx_t *ctx, iui_node_t node, float wx, float wy) {
     uint32_t idx = 0u;
     if (!iui_node_resolve(ctx, node, &idx)) return false;
-    const iui_layout_in_t  *li = &ctx->nodes.layout_in[idx];
+    const iui_layout_hot_t *li = &ctx->nodes.layout_hot[idx];
     const iui_layout_out_t *lo = &ctx->nodes.layout_out[idx];
     float cur_x = lo->scroll_anim_active ? lo->scroll_target_x : lo->scroll_x;
     float cur_y = lo->scroll_anim_active ? lo->scroll_target_y : lo->scroll_y;
     float max_x = lo->content_w > lo->rect.w ? (lo->content_w - lo->rect.w) : 0.0f;
     float max_y = lo->content_h > lo->rect.h ? (lo->content_h - lo->rect.h) : 0.0f;
-    if (li->scroll_y && fabsf(wy) > 1e-4f) {
+    if ((li->flags & IUI_LH_SCROLL_Y) && fabsf(wy) > 1e-4f) {
         if ((wy > 0.0f && cur_y < max_y - 0.5f) || (wy < 0.0f && cur_y > 0.5f)) return true;
     }
-    if (li->scroll_x && fabsf(wx) > 1e-4f) {
+    if ((li->flags & IUI_LH_SCROLL_X) && fabsf(wx) > 1e-4f) {
         if ((wx > 0.0f && cur_x < max_x - 0.5f) || (wx < 0.0f && cur_x > 0.5f)) return true;
     }
     return false;
@@ -747,9 +749,10 @@ void iui_input_pointer_move(iui_ctx_t *ctx, iui_win_t win, float x, float y, uin
     if (ctx->text_sel_dragging && !iui_node_is_null(ctx->active_text_sel_node)) {
         uint32_t sidx = 0u;
         if (iui_node_resolve(ctx, ctx->active_text_sel_node, &sidx)) {
+            iui_node_content_t *cn = iui_node_content_mut_if(ctx, sidx);
             uint32_t pos = ev_text_node_hit_offset(ctx, sidx, x, y);
-            if (ctx->nodes.content[sidx].sel_cursor != pos) {
-                ctx->nodes.content[sidx].sel_cursor = pos;
+            if (cn && cn->sel_cursor != pos) {
+                cn->sel_cursor = pos;
                 /* Paint-only update: ZERO layout passes while dragging text selection! */
                 iui_node_mark_dirty(ctx, ctx->active_text_sel_node, IUI_DIRTY_PAINT);
             }
@@ -834,10 +837,11 @@ void iui_input_pointer_down(iui_ctx_t *ctx, iui_win_t win, float x, float y, uin
         while (!iui_node_is_null(cur)) {
             uint32_t idx = 0u;
             if (iui_node_resolve(ctx, cur, &idx) && ctx->nodes.draggable[idx]) {
+                const iui_node_meta_t *m = iui_node_meta_ro(ctx, idx);
                 ctx->drag_candidate = true;
                 ctx->drag_source    = cur;
-                ctx->drag_type      = ctx->nodes.drag_type[idx];
-                ctx->drag_payload   = ctx->nodes.drag_payload[idx];
+                ctx->drag_type      = m ? m->drag_type : 0u;
+                ctx->drag_payload   = m ? m->drag_payload : NULL;
                 break;
             }
             cur = iui_node_parent(ctx, cur);
@@ -850,8 +854,8 @@ void iui_input_pointer_down(iui_ctx_t *ctx, iui_win_t win, float x, float y, uin
     while (!iui_node_is_null(fcur)) {
         uint32_t idx = 0u;
         if (iui_node_resolve(ctx, fcur, &idx) &&
-            (ctx->nodes.a11y[idx].states & IUI_A11Y_STATE_FOCUSABLE) &&
-            !(ctx->nodes.a11y[idx].states & IUI_A11Y_STATE_DISABLED)) {
+            (iui_node_a11y_states(ctx, idx) & IUI_A11Y_STATE_FOCUSABLE) &&
+            !(iui_node_a11y_states(ctx, idx) & IUI_A11Y_STATE_DISABLED)) {
             iui_focus_set(ctx, fcur);
             focused_any = true;
             break;
@@ -865,9 +869,11 @@ void iui_input_pointer_down(iui_ctx_t *ctx, iui_win_t win, float x, float y, uin
     /* Selectable text node drag-highlight initiation */
     if (button == 0u) {
         uint32_t tidx = 0u;
+        iui_node_content_t *tcn = NULL;
         bool is_sel_txt = iui_node_resolve(ctx, target, &tidx) &&
                           ctx->nodes.kind[tidx] == IUI_NODE_TEXT &&
-                          ctx->nodes.content[tidx].selectable;
+                          (tcn = iui_node_content_mut_if(ctx, tidx)) != NULL &&
+                          tcn->selectable;
         if (!is_sel_txt) {
             ev_clear_active_text_sel(ctx);
         } else {
@@ -875,8 +881,8 @@ void iui_input_pointer_down(iui_ctx_t *ctx, iui_win_t win, float x, float y, uin
                 ev_clear_active_text_sel(ctx);
             }
             uint32_t pos = ev_text_node_hit_offset(ctx, tidx, x, y);
-            ctx->nodes.content[tidx].sel_anchor = pos;
-            ctx->nodes.content[tidx].sel_cursor = pos;
+            tcn->sel_anchor = pos;
+            tcn->sel_cursor = pos;
             ctx->active_text_sel_node = target;
             ctx->text_sel_dragging    = true;
             iui_pointer_capture(ctx, target);
@@ -1031,11 +1037,12 @@ void iui_input_pointer_up(iui_ctx_t *ctx, iui_win_t win, float x, float y, uint8
             if (ctx->click_streak == 2u) {
                 /* Double-click word selection on selectable text node */
                 uint32_t cidx = 0u;
+                iui_node_content_t *cn = NULL;
                 if (iui_node_resolve(ctx, click_target, &cidx) &&
                     ctx->nodes.kind[cidx] == IUI_NODE_TEXT &&
-                    ctx->nodes.content[cidx].selectable &&
-                    ctx->nodes.content[cidx].text_len > 0u) {
-                    iui_node_content_t *cn = &ctx->nodes.content[cidx];
+                    (cn = iui_node_content_mut_if(ctx, cidx)) != NULL &&
+                    cn->selectable &&
+                    cn->text_len > 0u) {
                     uint32_t pos = ev_text_node_hit_offset(ctx, cidx, x, y);
                     if (pos >= cn->text_len) pos = cn->text_len - 1u;
                     bool w = ev_is_word_ch((uint8_t)cn->text[pos]);
@@ -1050,10 +1057,12 @@ void iui_input_pointer_up(iui_ctx_t *ctx, iui_win_t win, float x, float y, uint8
                 iui_event_dispatch(ctx, &clk);
             } else if (ctx->click_streak >= 3u) {
                 uint32_t cidx = 0u;
+                const iui_node_content_t *cn = NULL;
                 if (iui_node_resolve(ctx, click_target, &cidx) &&
                     ctx->nodes.kind[cidx] == IUI_NODE_TEXT &&
-                    ctx->nodes.content[cidx].selectable) {
-                    iui_node_set_text_selection(ctx, click_target, 0u, ctx->nodes.content[cidx].text_len);
+                    (cn = iui_node_content_ro(ctx, cidx)) != NULL &&
+                    cn->selectable) {
+                    iui_node_set_text_selection(ctx, click_target, 0u, cn->text_len);
                 }
                 clk.type = IUI_EV_TRIPLECLICK;
                 clk.stop_propagation = false;
@@ -1165,8 +1174,8 @@ void iui_input_key(iui_ctx_t *ctx, iui_win_t win, uint32_t key, uint32_t mods,
             } else if (ch == 'a' && !iui_focus_is_text_input(ctx)) {
                 uint32_t sidx = 0u;
                 if (iui_node_resolve(ctx, ctx->active_text_sel_node, &sidx)) {
-                    iui_node_set_text_selection(ctx, ctx->active_text_sel_node, 0u,
-                                                ctx->nodes.content[sidx].text_len);
+                    const iui_node_content_t *cn = iui_node_content_ro(ctx, sidx);
+                    if (cn) iui_node_set_text_selection(ctx, ctx->active_text_sel_node, 0u, cn->text_len);
                 }
                 return;
             }
@@ -1179,7 +1188,7 @@ void iui_input_key(iui_ctx_t *ctx, iui_win_t win, uint32_t key, uint32_t mods,
             /* Standard WCAG 2.1.1 keyboard activation for focused button/tab/switch/radio/combobox */
             uint32_t fidx = 0u;
             if (iui_node_resolve(ctx, ctx->focus_node, &fidx)) {
-                iui_a11y_role_t role = ctx->nodes.a11y[fidx].role;
+                iui_a11y_role_t role = iui_node_a11y_role(ctx, fidx);
                 if (role == IUI_A11Y_ROLE_BUTTON || role == IUI_A11Y_ROLE_TAB ||
                     role == IUI_A11Y_ROLE_SWITCH || role == IUI_A11Y_ROLE_CHECKBOX ||
                     role == IUI_A11Y_ROLE_RADIO  || role == IUI_A11Y_ROLE_COMBOBOX ||
@@ -1286,7 +1295,7 @@ iui_cursor_t iui_node_effective_cursor(const iui_ctx_t *ctx, iui_node_t node) {
     while (!iui_node_is_null(cur)) {
         uint32_t idx = 0u;
         if (!iui_node_resolve(ctx, cur, &idx)) break;
-        iui_cursor_t c = ctx->nodes.style[idx].cursor;
+        iui_cursor_t c = (iui_cursor_t)ctx->nodes.style_hot[idx].cursor;
         if (c != IUI_CURSOR_INHERIT) return c;
         cur = iui_node_parent(ctx, cur);
     }
@@ -1312,9 +1321,14 @@ void iui_node_set_draggable(iui_ctx_t *ctx, iui_node_t node, bool draggable,
                             uint64_t drag_type, void *payload) {
     uint32_t idx = 0u;
     if (!iui_node_resolve(ctx, node, &idx)) return;
-    ctx->nodes.draggable[idx]    = draggable ? 1u : 0u;
-    ctx->nodes.drag_type[idx]    = drag_type;
-    ctx->nodes.drag_payload[idx] = payload;
+    ctx->nodes.draggable[idx] = draggable ? 1u : 0u;
+    if (draggable || drag_type != 0u || payload != NULL) {
+        iui_node_meta_t *m = iui_node_meta_ensure(ctx, idx);
+        if (m) {
+            m->drag_type    = drag_type;
+            m->drag_payload = payload;
+        }
+    }
 }
 
 bool iui_is_dragging(const iui_ctx_t *ctx) {
@@ -1348,7 +1362,7 @@ void iui_focus_set(iui_ctx_t *ctx, iui_node_t node) {
         iui_a11y_set_states(ctx, next, IUI_A11Y_STATE_FOCUSED, true);
         iui_a11y_push_change(ctx, IUI_A11Y_CHG_FOCUS, next,
                              iui_node_parent(ctx, next),
-                             ctx->nodes.a11y[idx].role, ctx->nodes.a11y[idx].states);
+                             iui_node_a11y_role(ctx, idx), iui_node_a11y_states(ctx, idx));
         iui_node_mark_dirty(ctx, next, IUI_DIRTY_PAINT);
 
         iui_ev_t fc;
@@ -1375,17 +1389,18 @@ bool iui_focus_is_text_input(const iui_ctx_t *ctx) {
     if (!ctx) return false;
     uint32_t idx = 0u;
     if (!iui_node_resolve(ctx, ctx->focus_node, &idx)) return false;
-    return ctx->nodes.a11y[idx].role == IUI_A11Y_ROLE_TEXTBOX;
+    return iui_node_a11y_role(ctx, idx) == IUI_A11Y_ROLE_TEXTBOX;
 }
 
 static void iui_collect_focusables(const iui_ctx_t *ctx, uint32_t idx,
                                    iui_node_t **list, uint32_t *count, uint32_t *cap) {
     const iui_nodes_soa_t *n = &ctx->nodes;
-    if (!n->alive[idx] || n->layout_in[idx].display == IUI_DISPLAY_NONE) return;
-    if (n->a11y[idx].states & IUI_A11Y_STATE_HIDDEN) return;
+    if (!n->alive[idx] || n->layout_hot[idx].display == (uint8_t)IUI_DISPLAY_NONE) return;
+    uint32_t st = iui_node_a11y_states(ctx, idx);
+    if (st & IUI_A11Y_STATE_HIDDEN) return;
 
-    if ((n->a11y[idx].states & IUI_A11Y_STATE_FOCUSABLE) &&
-        !(n->a11y[idx].states & IUI_A11Y_STATE_DISABLED)) {
+    if ((st & IUI_A11Y_STATE_FOCUSABLE) &&
+        !(st & IUI_A11Y_STATE_DISABLED)) {
         if (*count >= *cap) {
             uint32_t ncap = *cap ? (*cap * 2u) : 32u;
             iui_node_t *nl = (iui_node_t *)iui_mem_realloc(&ctx->alloc, *list,
