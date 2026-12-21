@@ -232,7 +232,9 @@ typedef struct site_app {
     /* Section 3b — Real App Examples Showcase (#/examples/multicast & #/examples/swampbox) */
     /* Example 0: Multicast — Dual-GPU & CPU Topology Control Center */
     iui_sig_t           ex_mc_filter;        /* i32: 0=All, 1=Games, 2=Cross-GPU */
-    iui_sig_t           ex_mc_selected;      /* i32: 0..4 */
+    iui_sig_t           ex_mc_selected;      /* i32: 0..4 selected app */
+    iui_sig_t           ex_mc_sel_kind;      /* i32: 0=App, 1=CPU, 2=RAM, 3=GPU, 4=Monitor */
+    iui_sig_t           ex_mc_sel_hw_idx;    /* i32: 0..1 selected hardware device index */
     iui_sig_t           ex_mc_direct_bypass; /* bool: default true (zero-copy scanout) */
     iui_sig_t           ex_mc_rev;           /* i32: bumps on any GPU/CCD/toggle mutation (paint-only) */
     iui_sig_t           ex_mc_gpu_sel;       /* i32: inspector GPU affinity (0=Gaming, 1=Integrated) */
@@ -246,8 +248,10 @@ typedef struct site_app {
     iui_sig_t           ex_mc_bypass_desc;   /* str */
     iui_sig_t           ex_mc_saving_title;  /* str */
     iui_sig_t           ex_mc_saving_desc;   /* str */
+    iui_sig_t           ex_mc_insp_kicker;   /* str */
     iui_sig_t           ex_mc_insp_name;     /* str */
     iui_sig_t           ex_mc_insp_meta;     /* str */
+    iui_sig_t           ex_mc_insp_body;     /* str */
     iui_sig_t           ex_mc_rtx_vram;      /* str */
     iui_sig_t           ex_mc_rtx_stats;     /* str */
     iui_sig_t           ex_mc_apu_vram;      /* str */

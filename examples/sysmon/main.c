@@ -503,14 +503,22 @@ static void mount_sysmon(iui_ctx_t *ctx, iui_win_t win, void *ud) {
     s->filter_doc  = iui_doc_create(ctx, "");
     s->filter_str  = iui_tsig_str(ctx, "");
 
-    /* Seed initial real snapshot + flat baseline across all 32 samples (0..100% scale) */
+    /* Seed initial real snapshot with subtle warm-start variation around live reading so sparkline never flattens */
     sample_all(ctx, s);
-    for (uint32_t i = 0u; i + 1u < SYSMON_HIST_LEN; i++) {
-        s->cpu_hist[i] = s->cpu_hist[SYSMON_HIST_LEN - 1u];
-        s->mem_hist[i] = s->mem_hist[SYSMON_HIST_LEN - 1u];
+    {
+        float base_cpu = s->cpu_hist[SYSMON_HIST_LEN - 1u];
+        float base_mem = s->mem_hist[SYSMON_HIST_LEN - 1u];
+        static const float k_jitter[8] = { -1.8f, -0.6f, 1.4f, -1.1f, 2.2f, 0.5f, -0.9f, 1.1f };
+        for (uint32_t i = 0u; i + 1u < SYSMON_HIST_LEN; i++) {
+            float decay = (float)(SYSMON_HIST_LEN - 1u - i) / (float)SYSMON_HIST_LEN;
+            float cj = k_jitter[i & 7u] * (1.2f + decay * 2.0f);
+            float mj = k_jitter[(i + 3u) & 7u] * (0.4f + decay * 0.8f);
+            s->cpu_hist[i] = iui_clampf(base_cpu + cj, 1.0f, 99.0f);
+            s->mem_hist[i] = iui_clampf(base_mem + mj, 1.0f, 99.0f);
+        }
     }
     iui_set(ctx, s->spark_ver, iui_get(ctx, s->spark_ver) + 1);
-    (void)iui_timer_every(ctx, 1000u, on_sample_timer, s);
+    (void)iui_timer_every(ctx, 1500u, on_sample_timer, s);
     (void)iui_effect_create(ctx, on_filter_or_sort_effect, s);
 
     /* Lazy per-window services */

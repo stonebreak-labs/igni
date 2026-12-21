@@ -2260,8 +2260,9 @@ static void iui_ed_sync(iui_ctx_t *ctx, iui_ed_rt_t *rt, bool scroll_to_caret) {
         }
         iui_str_buf_free(&scan);
     }
-    float tot_w = gut_w + max_line_w + 20.0f;
-    float tot_h = pad_y * 2.0f + (float)total_lines * line_h;
+    float sb_pad = fmaxf(16.0f, tok->gutter_sb + 4.0f);
+    float tot_w = gut_w + max_line_w + 20.0f + sb_pad;
+    float tot_h = pad_y * 2.0f + (float)total_lines * line_h + sb_pad;
     iui_len_t want_w = (max_line_w > 1.0f) ? iui_px(tot_w) : iui_pct(100.0f);
     const iui_layout_ext_t *splx_ro = iui_node_layout_ext_ro(ctx, spidx);
     if (ctx->nodes.layout_hot[spidx].height_u != (uint8_t)IUI_LEN_PX ||
@@ -2289,10 +2290,11 @@ static void iui_ed_sync(iui_ctx_t *ctx, iui_ed_rt_t *rt, bool scroll_to_caret) {
     float scroll_y = ctx->nodes.layout_out[sidx].scroll_y;
 
     if (scroll_to_caret) {
+        float eff_view_h = (view_h > sb_pad + line_h) ? (view_h - sb_pad) : view_h;
         float cy0 = pad_y + (float)cloc.line * line_h;
         float cy1 = cy0 + line_h;
         if (cy0 < scroll_y) scroll_y = cy0;
-        else if (cy1 > scroll_y + view_h) scroll_y = cy1 - view_h;
+        else if (cy1 > scroll_y + eff_view_h) scroll_y = cy1 - eff_view_h;
         float max_sy = tot_h > view_h ? (tot_h - view_h) : 0.0f;
         scroll_y = iui_clampf(scroll_y, 0.0f, max_sy);
         ctx->nodes.layout_out[sidx].scroll_y = scroll_y;

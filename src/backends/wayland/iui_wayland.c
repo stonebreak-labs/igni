@@ -1879,6 +1879,9 @@ static void wl_handle_ctl_client(iui_wl_backend_t *be, int cfd) {
         ctl_unquote_copy(clean, lbl, sizeof(lbl));
         iui_node_t tgt = ctl_find_label(ctx, win, lbl, exact);
         if (!iui_node_is_null(tgt)) {
+            iui_str_buf_t matched_lbl;
+            iui_str_buf_init(&matched_lbl, iui_alloc_default());
+            (void)iui_a11y_effective_label(ctx, tgt, &matched_lbl);
             (void)iui_node_scroll_into_view(ctx, tgt, NULL);
             ctl_settle_frame(be);
             iui_rect_t r = iui_node_rect(ctx, tgt);
@@ -1893,8 +1896,13 @@ static void wl_handle_ctl_client(iui_wl_backend_t *be, int cfd) {
                 iui_input_pointer_up(ctx, win, cx, cy, btn, be->sim_time_ms);
             }
             ctl_settle_frame(be);
-            iui_str_fmt(&resp, "{\"ok\":true,\"id\":%u,\"node\":%u,\"x\":%.1f,\"y\":%.1f,\"focused\":%u}\n",
-                        tgt.raw, tgt.raw, (double)cx, (double)cy, iui_focus_get(ctx).raw);
+            iui_str_fmt(&resp, "{\"ok\":true,\"id\":%u,\"node\":%u,\"label\":", tgt.raw, tgt.raw);
+            ctl_json_append_escaped(&resp, iui_str_buf_cstr(&matched_lbl));
+            char tail[128];
+            snprintf(tail, sizeof(tail), ",\"x\":%.1f,\"y\":%.1f,\"focused\":%u}\n",
+                     (double)cx, (double)cy, iui_focus_get(ctx).raw);
+            iui_str_buf_append_cstr(&resp, tail);
+            iui_str_buf_free(&matched_lbl);
         } else {
             iui_str_buf_set_cstr(&resp, "{\"ok\":false,\"error\":\"label not found\"}\n");
         }
@@ -2205,12 +2213,12 @@ static void wl_handle_ctl_client(iui_wl_backend_t *be, int cfd) {
         }
     } else if (strncmp(line, "font ", 5) == 0) {
         float px = (float)atof(line + 5);
-        if (px >= 10.0f && px <= 28.0f) {
+        if (px >= 10.0f && px <= 36.0f) {
             iui_theme_set_base_font(ctx, px);
             ctl_settle_frame(be);
             iui_str_fmt(&resp, "{\"ok\":true,\"font_px\":%.1f}\n", (double)iui_ctx_tokens(ctx)->rem_px);
         } else {
-            iui_str_buf_set_cstr(&resp, "{\"ok\":false,\"error\":\"font out of 10..28 range\"}\n");
+            iui_str_buf_set_cstr(&resp, "{\"ok\":false,\"error\":\"font out of 10..36 range\"}\n");
         }
     } else if (strncmp(line, "screenshot-node ", 16) == 0) {
         ctl_settle_frame(be);
@@ -2631,7 +2639,7 @@ void iui_wl_cli_parse(iui_wl_cli_t *cli, int argc, char **argv) {
             if (d >= 0.5f && d <= 4.0f) cli->dpi = d;
         } else if (strcmp(argv[i], "--font-size") == 0 && i + 1 < argc) {
             float f = (float)atof(argv[++i]);
-            if (f >= 10.0f && f <= 28.0f) cli->font_size = f;
+            if (f >= 10.0f && f <= 36.0f) cli->font_size = f;
         } else if (strcmp(argv[i], "--zoom") == 0 && i + 1 < argc) {
             float z = (float)atof(argv[++i]);
             if (z >= 0.5f && z <= 2.5f) cli->zoom = z;
@@ -2676,7 +2684,7 @@ int iui_wl_app_run(const iui_wl_app_desc_t *desc, int argc, char **argv) {
         printf("Usage: %s [options]\n"
                "  --size WxH         Initial window size (default %.0fx%.0f)\n"
                "  --dpi SCALE        Display DPI scale factor (0.5..4.0)\n"
-               "  --font-size PX     Base font size in px (10..28)\n"
+               "  --font-size PX     Base font size in px (10..36)\n"
                "  --dark | --light   Force dark or light theme\n"
 #ifndef IUI_NO_CTL
                "  --headless         Run headless Vulkan mode\n"

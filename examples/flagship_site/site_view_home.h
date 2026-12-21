@@ -297,7 +297,7 @@ static void home_play_on_reset(iui_ev_t *ev, void *ud) {
     site_studio_mount_native_fn(ev->ctx, app, app->home_play_host_scope,
                                 app->home_play_preview_root, home_play_default_mount);
     IUI_BATCH(ev->ctx) {
-        iui_sig_set_str(ev->ctx, app->home_play_status, "Instant preview \xC2\xB7 0 KB compiler loaded");
+        iui_sig_set_str(ev->ctx, app->home_play_status, "Ready \xC2\xB7 C11 compiler loads on demand");
         iui_sig_set_i32(ev->ctx, app->home_play_tone, (int32_t)IUI_TONE_ACCENT);
         iui_sig_set_str(ev->ctx, app->home_play_telemetry, "WCAG 2.2 AA");
         iui_sig_set_bool(ev->ctx, app->home_play_has_err, false);
@@ -1167,7 +1167,7 @@ static void home_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                                 "ignite-ui-init hello my_app",
                                 "ignite-ui-doc show IUI_GRID",
                                 "ignite-ui-lint --json src/*.c",
-                                "ignite-ui-verify --bin ./app ...",
+                                "./bin/ignite-ui-verify --bin ./bin/ignite-ui-hello",
                                 "ignite-ui-audit --bin ./app --json",
                                 "ignite-ui-ctl run --bin ./app",
                                 "ignite-ui-doctor --check-drift",
@@ -1184,7 +1184,7 @@ static void home_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                                 "Drive a running window over a Unix socket and diff PNGs",
                                 "Verify your compiler toolchain and catch doc/header drift",
                                 "Hot-reload UI modules (.so) as you save in your editor",
-                                "Export a JSON catalog of all 36 widgets and audit rules",
+                                "Export a JSON catalog of all 38 widgets and audit rules",
                                 "Turn failed audits into reusable lint guardrails (ingest / propose)",
                             };
                             for (uint32_t i = 0u; i < 10u; i++) {

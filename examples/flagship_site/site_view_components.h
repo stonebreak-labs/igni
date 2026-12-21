@@ -425,11 +425,10 @@ static void cw_overview_catalog_sync(iui_ctx_t *ctx, void *ud) {
     site_app_t *app = rt->app;
     const char *q = iui_sig_get_str(ctx, app->cw_search_sig);
     int32_t cat = iui_sig_get_i32(ctx, app->cw_cat_filter);
+    (void)iui_sig_get_i32(ctx, iui_win_bp_signal(ctx, app->win));
     if (!iui_node_is_alive(ctx, rt->host)) return;
 
-    float win_w = 1280.0f, win_h = 800.0f;
-    iui_win_size(ctx, app->win, &win_w, &win_h);
-    bool compact = (iui_breakpoint(iui_ctx_tokens(ctx), win_w) <= IUI_BP_SM);
+    bool compact = (iui_node_breakpoint(ctx, rt->host) <= IUI_BP_SM);
 
     IUI_UNTRACK(ctx) {
         if (!iui_scope_is_null(rt->child_scope)) {
@@ -1321,27 +1320,43 @@ static void cw_mount_playground(iui_ctx_t *ctx, site_app_t *app, uint32_t idx, b
     }
 }
 
+typedef struct {
+    site_app_t *app;
+    iui_node_t  contract_grid;
+} cw_page_bp_rt_t;
+
+static void cw_page_bp_effect(iui_ctx_t *ctx, void *ud) {
+    cw_page_bp_rt_t *rt = (cw_page_bp_rt_t *)ud;
+    if (!rt || !rt->app) return;
+    (void)iui_sig_get_i32(ctx, iui_win_bp_signal(ctx, rt->app->win));
+    (void)iui_sig_get_i32(ctx, iui_theme_signal(ctx));
+    if (!iui_node_is_alive(ctx, rt->contract_grid)) return;
+    bool compact = (iui_node_breakpoint(ctx, rt->contract_grid) <= IUI_BP_SM);
+    iui_layout_in_t gli = *iui_node_get_layout(ctx, rt->contract_grid);
+    iui_grid_parse_tracks(compact ? "1fr" : "repeat(auto-fit, minmax(16rem, 1fr))",
+                          gli.grid_cols, &gli.grid_col_count, &gli.grid_auto_fit, &gli.grid_auto_fit_track);
+    iui_node_set_layout(ctx, rt->contract_grid, &gli);
+}
+
 /* ── Mount One Component Wiki Page (Header + Playground + C11 Snippet + API Table + WCAG Contract + Prev/Next) ── */
 static void cw_mount_page_content(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
     site_app_t *app = (site_app_t *)ud;
     int32_t idx_i = iui_sig_get_i32(ctx, app->comp_idx_sig);
     uint32_t idx = (idx_i >= 0 && (uint32_t)idx_i < SITE_COMP_COUNT) ? (uint32_t)idx_i : 0u;
     const site_comp_page_t *pg = site_get_comp_page(idx);
-
-    float win_w = 1280.0f, win_h = 800.0f;
-    iui_win_size(ctx, app->win, &win_w, &win_h);
-    bool compact = (iui_breakpoint(iui_ctx_tokens(ctx), win_w) <= IUI_BP_SM);
+    bool compact = (iui_node_breakpoint(ctx, parent) <= IUI_BP_SM);
+    iui_node_t contract_grid = IUI_NODE_NULL;
 
     IUI_MOUNT(ctx, parent) {
         IUI_SCROLL(&(iui_scroll_t){
             .scroll_y = true, .fill = true,
-            .pad = compact ? iui_pad_trbl_rem(0.75f, 0.70f, 1.5f, 0.45f)
-                           : iui_pad_trbl_rem(1.35f, 1.15f, 2.5f, 1.15f),
+            .pad = compact ? iui_pad_trbl_rem(0.75f, 0.45f, 1.5f, 0.45f)
+                           : iui_pad_trbl_rem(1.05f, 1.0f, 2.0f, 0.85f),
         }) {
-            IUI_COL(&(iui_col_t){ .gap = iui_rem(1.25f), .w = iui_pct(100.0f) }) {
+            IUI_COL(&(iui_col_t){ .gap = iui_rem(1.25f), .align_x = IUI_CENTER, .w = iui_pct(100.0f) }) {
                 IUI_BOX(&(iui_box_t){
                     .layout = { .dir = IUI_DIR_COL, .gap = iui_rem(1.25f),
-                                .w = iui_pct(100.0f), .max_w = iui_rem(58.0f) },
+                                .w = iui_pct(100.0f), .max_w = iui_rem(68.0f) },
                     .role   = IUI_A11Y_ROLE_REGION, .a11y_label = pg->title,
                 }) {
                     /* Breadcrumbs + Sidebar Toggle */
@@ -1413,6 +1428,7 @@ static void cw_mount_page_content(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                         .cols = compact ? "1fr" : "repeat(auto-fit, minmax(16rem, 1fr))",
                         .gap  = iui_rem(0.85f),
                     }) {
+                        contract_grid = iui_builder_parent(ctx);
                         IUI_CARD(&(iui_card_t){ .title = "Keyboard Contract", .elev = IUI_ELEV_1, .gap = iui_rem(0.45f) }) {
                             IUI_TEXT(pg->kb_contract, &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true, .selectable = true });
                         }
@@ -1445,6 +1461,12 @@ static void cw_mount_page_content(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                 }
             }
         }
+    }
+    cw_page_bp_rt_t *bprt = (cw_page_bp_rt_t *)iui_scope_calloc(ctx, 1u, sizeof(cw_page_bp_rt_t));
+    if (bprt) {
+        bprt->app           = app;
+        bprt->contract_grid = contract_grid;
+        (void)iui_effect_create(ctx, cw_page_bp_effect, bprt);
     }
 }
 
@@ -1507,11 +1529,38 @@ static void cw_sidebar_list_sync(iui_ctx_t *ctx, void *ud) {
     }
 }
 
+typedef struct {
+    site_app_t *app;
+    iui_node_t  sb_box;
+    iui_node_t  sb_scroll;
+} cw_sb_bp_rt_t;
+
+static void cw_sb_bp_effect(iui_ctx_t *ctx, void *ud) {
+    cw_sb_bp_rt_t *rt = (cw_sb_bp_rt_t *)ud;
+    if (!rt || !rt->app) return;
+    (void)iui_sig_get_i32(ctx, iui_win_size_signal(ctx, rt->app->win));
+    (void)iui_sig_get_i32(ctx, iui_win_bp_signal(ctx, rt->app->win));
+    (void)iui_sig_get_i32(ctx, iui_theme_signal(ctx));
+    bool narrow = (iui_node_breakpoint(ctx, rt->sb_box) <= IUI_BP_MD);
+    if (iui_node_is_alive(ctx, rt->sb_box)) {
+        iui_layout_in_t li = *iui_node_get_layout(ctx, rt->sb_box);
+        li.width  = narrow ? iui_pct(100.0f) : iui_rem(16.5f);
+        li.height = narrow ? iui_auto() : iui_pct(100.0f);
+        iui_node_set_layout(ctx, rt->sb_box, &li);
+    }
+    if (iui_node_is_alive(ctx, rt->sb_scroll)) {
+        iui_layout_in_t sli = *iui_node_get_layout(ctx, rt->sb_scroll);
+        sli.height    = narrow ? iui_rem(11.0f) : iui_grow(1.0f);
+        sli.flex_grow = narrow ? 0.0f : 1.0f;
+        iui_node_set_layout(ctx, rt->sb_scroll, &sli);
+    }
+}
+
 static void cw_mount_sidebar(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
     site_app_t *app = (site_app_t *)ud;
-    float win_w = 1280.0f, win_h = 800.0f;
-    iui_win_size(ctx, app->win, &win_w, &win_h);
-    bool narrow = (iui_breakpoint(iui_ctx_tokens(ctx), win_w) <= IUI_BP_MD);
+    bool narrow = (iui_node_breakpoint(ctx, parent) <= IUI_BP_MD);
+    iui_node_t sb_box = IUI_NODE_NULL;
+    iui_node_t sb_scroll = IUI_NODE_NULL;
 
     IUI_MOUNT(ctx, parent) {
         IUI_BOX(&(iui_box_t){
@@ -1522,7 +1571,8 @@ static void cw_mount_sidebar(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
             .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_BORDER_SUBTLE, .border_w = 1.0f },
             .role   = IUI_A11Y_ROLE_REGION, .a11y_label = "Component Wiki Navigation",
         }) {
-            IUI_TEXT("COMPONENTS (37)", &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY });
+            sb_box = iui_builder_parent(ctx);
+            IUI_TEXT("COMPONENTS (38)", &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY });
             IUI_TEXTFIELD(&(iui_textfield_t){
                 .doc         = app->cw_search_doc,
                 .value_sig   = app->cw_search_sig,
@@ -1532,9 +1582,10 @@ static void cw_mount_sidebar(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
             });
             IUI_SCROLL(&(iui_scroll_t){
                 .scroll_y = true, .fill = !narrow, .w = iui_pct(100.0f),
-                .h = narrow ? iui_rem(11.0f) : iui_auto(),
+                .h = narrow ? iui_rem(11.0f) : iui_grow(1.0f),
                 .pad = iui_pad_trbl_rem(0.20f, 0.90f, 0.25f, 0.0f),
             }) {
+                sb_scroll = iui_builder_parent(ctx);
                 iui_node_t list_col = iui_build_col(ctx, &(iui_col_t){ .gap = iui_rem(0.22f), .w = iui_pct(100.0f) });
                 iui_alloc_t a = iui_alloc_default();
                 cw_slot_rt_t *rt = (cw_slot_rt_t *)iui_mem_calloc(&a, 1u, sizeof(cw_slot_rt_t));
@@ -1547,6 +1598,13 @@ static void cw_mount_sidebar(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                 }
             }
         }
+    }
+    cw_sb_bp_rt_t *sbrt = (cw_sb_bp_rt_t *)iui_scope_calloc(ctx, 1u, sizeof(cw_sb_bp_rt_t));
+    if (sbrt) {
+        sbrt->app       = app;
+        sbrt->sb_box    = sb_box;
+        sbrt->sb_scroll = sb_scroll;
+        (void)iui_effect_create(ctx, cw_sb_bp_effect, sbrt);
     }
 }
 
@@ -1561,6 +1619,7 @@ static void cw_resize_effect(iui_ctx_t *ctx, void *ud) {
     cw_resize_rt_t *rt = (cw_resize_rt_t *)ud;
     if (!rt || !rt->app) return;
     (void)iui_sig_get_i32(ctx, iui_win_size_signal(ctx, rt->app->win));
+    (void)iui_sig_get_i32(ctx, iui_win_bp_signal(ctx, rt->app->win));
     (void)iui_sig_get_i32(ctx, iui_theme_signal(ctx));
     bool narrow = (iui_node_breakpoint(ctx, rt->outer) <= IUI_BP_MD);
     if (narrow == rt->was_narrow) return;
@@ -1576,9 +1635,7 @@ static void cw_resize_effect(iui_ctx_t *ctx, void *ud) {
             sli.height = narrow ? iui_auto() : iui_pct(100.0f);
             iui_node_set_layout(ctx, rt->sb_host, &sli);
         }
-        if (narrow) {
-            iui_sig_set_bool(ctx, rt->app->comp_sidebar_sig, false);
-        }
+        iui_sig_set_bool(ctx, rt->app->comp_sidebar_sig, !narrow);
     }
 }
 
@@ -1586,7 +1643,7 @@ static void components_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud
     site_app_t *app = (site_app_t *)ud;
     iui_bp_t bp = iui_node_breakpoint(ctx, parent);
     bool narrow = (bp <= IUI_BP_MD); /* < 48rem stacked responsive layout */
-    if (narrow) iui_sig_set_bool(ctx, app->comp_sidebar_sig, false);
+    iui_sig_set_bool(ctx, app->comp_sidebar_sig, !narrow);
 
     iui_node_t outer = IUI_NODE_NULL;
     iui_node_t sb_host = IUI_NODE_NULL;

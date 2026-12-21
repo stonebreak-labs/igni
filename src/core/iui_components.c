@@ -1999,7 +1999,7 @@ iui_node_t iui_build_nav_menu(iui_ctx_t *ctx, const iui_nav_menu_spec_t *spec) {
             .ud       = &rt->item_uds[i],
         });
         iui_layout_in_t nli = *iui_node_get_layout(ctx, nb);
-        nli.pad         = iui_pad_xy_rem(0.52f, 0.34f);
+        nli.pad         = iui_pad_xy_rem(0.40f, 0.34f);
         nli.min_h       = iui_rem(2.20f);
         nli.flex_shrink = 0.0f;
         iui_node_set_layout(ctx, nb, &nli);
@@ -2220,7 +2220,7 @@ iui_node_t iui_build_code_block_spec(iui_ctx_t *ctx, const iui_code_block_t *spe
     bool show_copy    = (spec && (spec->copy_button || spec->show_copy_toast));
 
     iui_node_t box = iui_build_box(ctx, &(iui_box_t){
-        .layout = { .dir = IUI_DIR_COL, .pad = iui_pad_rem(0.75f), .gap = iui_rem(0.45f), .w = iui_pct(100.0f) },
+        .layout = { .dir = IUI_DIR_COL, .pad = iui_pad_trbl_rem(0.70f, 0.75f, 0.35f, 0.75f), .gap = iui_rem(0.45f), .w = iui_pct(100.0f) },
         .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_BORDER_SUBTLE,
                     .border_w = 1.0f, .radius_rem = 0.55f },
         .role   = IUI_A11Y_ROLE_REGION, .a11y_label = a11y,
@@ -2255,7 +2255,8 @@ iui_node_t iui_build_code_block_spec(iui_ctx_t *ctx, const iui_code_block_t *spe
     iui_builder_pop(ctx);
 
     iui_node_t sc = iui_build_box(ctx, &(iui_box_t){
-        .layout = { .w = iui_pct(100.0f), .scroll_x = true, .clip_overflow = true, .auto_gutter = true },
+        .layout = { .w = iui_pct(100.0f), .pad = iui_pad_trbl_rem(0.0f, 0.75f, 0.90f, 0.0f),
+                    .scroll_x = true, .clip_overflow = true, .auto_gutter = true },
     });
     iui_builder_push(ctx, sc);
     rt->text_node = iui_build_text(ctx, rt->code, &(iui_text_t){
@@ -2710,6 +2711,88 @@ static void iui_table_paint_row_bg(iui_ctx_t *ctx, iui_table_rt_t *rt, uint32_t 
     }
 }
 
+static bool iui_table_parse_metric(const char *s, double *out_val, int *out_dim) {
+    if (!s) return false;
+    while (*s == ' ' || *s == '\t') s++;
+    if (!*s) return false;
+    bool neg = false;
+    if (*s == '-') { neg = true; s++; }
+    else if (*s == '+') { s++; }
+    if (!(*s >= '0' && *s <= '9') && !(*s == '.' && s[1] >= '0' && s[1] <= '9')) return false;
+
+    double val = 0.0;
+    while (*s >= '0' && *s <= '9') {
+        val = val * 10.0 + (double)(*s - '0');
+        s++;
+    }
+    if (*s == '.') {
+        s++;
+        double frac = 0.1;
+        while (*s >= '0' && *s <= '9') {
+            val += (double)(*s - '0') * frac;
+            frac *= 0.1;
+            s++;
+        }
+    }
+    if (neg) val = -val;
+    while (*s == ' ' || *s == '\t') s++;
+
+    int dim = 0;
+    double scale = 1.0;
+    if (*s == '\0' || *s == '/') {
+        dim = 0;
+    } else if (*s == '%') {
+        dim = 3;
+    } else if (strncmp(s, "ns", 2) == 0 && (s[2] == '\0' || s[2] == '/' || s[2] == ' ')) {
+        dim = 1; scale = 1e-9;
+    } else if ((strncmp(s, "us", 2) == 0 && (s[2] == '\0' || s[2] == '/' || s[2] == ' ')) ||
+               (strncmp(s, "\xC2\xB5s", 3) == 0 && (s[3] == '\0' || s[3] == '/' || s[3] == ' ')) ||
+               (strncmp(s, "\xCE\xBCs", 3) == 0 && (s[3] == '\0' || s[3] == '/' || s[3] == ' '))) {
+        dim = 1; scale = 1e-6;
+    } else if (strncmp(s, "ms", 2) == 0 && (s[2] == '\0' || s[2] == '/' || s[2] == ' ')) {
+        dim = 1; scale = 1e-3;
+    } else if (s[0] == 's' && (s[1] == '\0' || s[1] == '/' || s[1] == ' ')) {
+        dim = 1; scale = 1.0;
+    } else if (strncmp(s, "TiB", 3) == 0) {
+        dim = 2; scale = 1099511627776.0;
+    } else if (strncmp(s, "TB", 2) == 0) {
+        dim = 2; scale = 1e12;
+    } else if (strncmp(s, "GiB", 3) == 0) {
+        dim = 2; scale = 1073741824.0;
+    } else if (strncmp(s, "GB", 2) == 0) {
+        dim = 2; scale = 1e9;
+    } else if (strncmp(s, "MiB", 3) == 0) {
+        dim = 2; scale = 1048576.0;
+    } else if (strncmp(s, "MB", 2) == 0) {
+        dim = 2; scale = 1e6;
+    } else if (strncmp(s, "KiB", 3) == 0) {
+        dim = 2; scale = 1024.0;
+    } else if (strncmp(s, "KB", 2) == 0) {
+        dim = 2; scale = 1e3;
+    } else if (s[0] == 'B' && (s[1] == '\0' || s[1] == '/' || s[1] == ' ')) {
+        dim = 2; scale = 1.0;
+    } else {
+        return false;
+    }
+
+    *out_val = val * scale;
+    *out_dim = dim;
+    return true;
+}
+
+static int iui_table_compare_cells(const char *a, const char *b) {
+    const char *sa = a ? a : "";
+    const char *sb = b ? b : "";
+    double va = 0.0, vb = 0.0;
+    int da = 0, db = 0;
+    if (iui_table_parse_metric(sa, &va, &da) && iui_table_parse_metric(sb, &vb, &db) && da == db) {
+        if (va < vb) return -1;
+        if (va > vb) return 1;
+        return 0;
+    }
+    return strcmp(sa, sb);
+}
+
 static void iui_table_sync(iui_ctx_t *ctx, void *ud) {
     iui_table_rt_t *rt = (iui_table_rt_t *)ud;
     (void)iui_sig_get_i32(ctx, iui_theme_signal(ctx));
@@ -2725,7 +2808,7 @@ static void iui_table_sync(iui_ctx_t *ctx, void *ud) {
             uint32_t j = i;
             while (j > 0u) {
                 const char *ps = rt->cells[rt->order[j - 1u] * rt->col_count + (uint32_t)scol];
-                int cmp = strcmp(ps ? ps : "", ks ? ks : "");
+                int cmp = iui_table_compare_cells(ps, ks);
                 if (sasc ? (cmp <= 0) : (cmp >= 0)) break;
                 rt->order[j] = rt->order[j - 1u];
                 j--;
@@ -2737,9 +2820,12 @@ static void iui_table_sync(iui_ctx_t *ctx, void *ud) {
     for (uint32_t c = 0u; c < rt->col_count; c++) {
         if (iui_node_is_alive(ctx, rt->hdr_icons[c])) {
             bool active = ((int32_t)c == scol);
-            iui_node_set_icon(ctx, rt->hdr_icons[c],
-                              (active && !sasc) ? IUI_ICON_CHEVRON_UP : IUI_ICON_CHEVRON_DOWN,
-                              0.85f, active ? IUI_TOK_ACCENT_FG : IUI_TOK_FG_TERTIARY, iui_rgba(0, 0, 0, 0));
+            iui_node_set_display(ctx, rt->hdr_icons[c], active ? IUI_DISPLAY_FLEX : IUI_DISPLAY_NONE);
+            if (active) {
+                iui_node_set_icon(ctx, rt->hdr_icons[c],
+                                  sasc ? IUI_ICON_CHEVRON_UP : IUI_ICON_CHEVRON_DOWN,
+                                  0.85f, IUI_TOK_ACCENT_FG, iui_rgba(0, 0, 0, 0));
+            }
         }
     }
 
@@ -2779,6 +2865,25 @@ static void iui_table_hdr_click(iui_ev_t *ev, void *ud) {
             iui_sig_set_bool(ev->ctx, u->rt->sort_asc_sig, true);
         }
     }
+}
+
+static void iui_table_hdr_key(iui_ev_t *ev, void *ud) {
+    if (ev->key == IUI_KEY_ENTER || ev->key == IUI_KEY_SPACE) {
+        iui_table_hdr_click(ev, ud);
+        ev->prevent_default = true;
+    }
+}
+
+static void iui_table_hdr_enter(iui_ev_t *ev, void *ud) {
+    iui_tbl_ud_t *u = (iui_tbl_ud_t *)ud;
+    if (!u || !u->rt || u->idx >= u->rt->col_count) return;
+    iui_node_set_bg_tok(ev->ctx, u->rt->hdr_btns[u->idx], IUI_TOK_SURFACE_HOVER);
+}
+
+static void iui_table_hdr_leave(iui_ev_t *ev, void *ud) {
+    iui_tbl_ud_t *u = (iui_tbl_ud_t *)ud;
+    if (!u || !u->rt || u->idx >= u->rt->col_count) return;
+    iui_node_set_bg_tok(ev->ctx, u->rt->hdr_btns[u->idx], IUI_TOK_NONE);
 }
 
 static void iui_table_row_enter(iui_ev_t *ev, void *ud) {
@@ -2905,18 +3010,24 @@ iui_node_t iui_build_table(iui_ctx_t *ctx, const iui_table_t *spec) {
         }
         if (spec->cols[c].sortable) iui_a11y_set_states(ctx, hc, IUI_A11Y_STATE_FOCUSABLE, true);
         iui_builder_push(ctx, hc);
-        iui_build_text(ctx, title, &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY });
+        iui_build_text(ctx, title, &(iui_text_t){
+            .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .non_selectable = true,
+        });
         if (spec->cols[c].sortable) {
-            rt->hdr_icons[c] = iui_build_icon(ctx, IUI_ICON_CHEVRON_DOWN, &(iui_icon_spec_t){
-                .size_rem = 0.85f, .fg_tok = IUI_TOK_FG_TERTIARY,
+            rt->hdr_icons[c] = iui_build_icon(ctx, IUI_ICON_CHEVRON_UP, &(iui_icon_spec_t){
+                .size_rem = 0.85f, .fg_tok = IUI_TOK_ACCENT_FG,
             });
+            iui_node_set_display(ctx, rt->hdr_icons[c], IUI_DISPLAY_NONE);
             iui_tbl_ud_t *u = (iui_tbl_ud_t *)iui_mem_calloc(&ctx->alloc, 1u, sizeof(iui_tbl_ud_t));
             if (u) {
                 u->alloc = ctx->alloc;
                 u->rt    = rt;
                 u->idx   = c;
                 iui_on_cleanup(ctx, iui_tbl_ud_free, u);
-                iui_node_on(ctx, hc, IUI_EV_CLICK, false, iui_table_hdr_click, u);
+                iui_node_on(ctx, hc, IUI_EV_CLICK,         false, iui_table_hdr_click, u);
+                iui_node_on(ctx, hc, IUI_EV_KEY_DOWN,      false, iui_table_hdr_key,   u);
+                iui_node_on(ctx, hc, IUI_EV_POINTER_ENTER, false, iui_table_hdr_enter, u);
+                iui_node_on(ctx, hc, IUI_EV_POINTER_LEAVE, false, iui_table_hdr_leave, u);
             }
         }
         iui_builder_pop(ctx);
@@ -3915,6 +4026,12 @@ static iui_node_t build_modal_or_drawer(iui_ctx_t *ctx, const char *title, iui_s
     iui_node_t hdr = iui_build_row(ctx, &(iui_row_t){
         .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER, .gap = iui_rem(0.5f), .w = iui_pct(100.0f),
     });
+    {
+        uint32_t hidx = 0u;
+        if (iui_node_resolve(ctx, hdr, &hidx)) {
+            ctx->nodes.layout_hot[hidx].flex_shrink = 0.0f;
+        }
+    }
     iui_builder_push(ctx, hdr);
     iui_node_t title_wrap = iui_build_box(ctx, &(iui_box_t){
         .layout = { .dir = IUI_DIR_COL, .w = iui_grow(1.0f), .min_w = iui_px(0.0f) },
@@ -3936,7 +4053,18 @@ static iui_node_t build_modal_or_drawer(iui_ctx_t *ctx, const char *title, iui_s
     }
     iui_builder_pop(ctx);
 
-    iui_node_t body = iui_build_col(ctx, &(iui_col_t){ .gap = iui_rem(0.65f), .w = iui_pct(100.0f) });
+    iui_node_t body = iui_build_box(ctx, &(iui_box_t){
+        .layout = {
+            .dir           = IUI_DIR_COL,
+            .gap           = iui_rem(0.65f),
+            .w             = iui_pct(100.0f),
+            .h             = is_drawer ? iui_grow(1.0f) : iui_auto(),
+            .min_h         = is_drawer ? iui_px(0.0f) : iui_auto(),
+            .scroll_y      = is_drawer,
+            .clip_overflow = is_drawer,
+            .auto_gutter   = is_drawer,
+        },
+    });
     iui_builder_pop(ctx);
     iui_builder_pop(ctx);
 
@@ -5122,26 +5250,98 @@ typedef struct {
     uint32_t       row;
 } iui_pal_row_ud_t;
 
-static int fuzzy_score(const char *query, const char *cat, const char *lbl) {
-    if (!query || !query[0]) return 100;
-    char hay[256];
-    snprintf(hay, sizeof(hay), "%s %s", cat ? cat : "", lbl ? lbl : "");
+static int fuzzy_substr_pos_ci(const char *hay, const char *needle) {
+    if (!hay || !needle || !needle[0]) return -1;
+    size_t nlen = strlen(needle);
+    for (const char *h = hay; *h; h++) {
+        size_t i = 0u;
+        while (i < nlen && h[i] &&
+               tolower((unsigned char)h[i]) == tolower((unsigned char)needle[i])) {
+            i++;
+        }
+        if (i == nlen) return (int)(h - hay);
+    }
+    return -1;
+}
+
+static int fuzzy_subseq_score(const char *query, const char *hay, bool is_label) {
+    size_t qlen = strlen(query);
     const char *q = query;
     const char *h = hay;
     int score = 0;
     int streak = 0;
+    int max_streak = 0;
+    int first_hit = -1;
+    int last_hit = -1;
+    int word_starts = 0;
     while (*q && *h) {
         if (tolower((unsigned char)*q) == tolower((unsigned char)*h)) {
-            score += 10 + streak * 5;
-            if (h == hay || h[-1] == ' ') score += 12;
+            int pos = (int)(h - hay);
+            if (first_hit < 0) first_hit = pos;
+            last_hit = pos;
             streak++;
+            if (streak > max_streak) max_streak = streak;
+            score += 12 + streak * 6;
+            if (h == hay || h[-1] == ' ' || h[-1] == '-' || h[-1] == '/') {
+                score += 14;
+                word_starts++;
+            }
             q++;
         } else {
             streak = 0;
         }
         h++;
     }
-    return *q == '\0' ? score : -1;
+    if (*q != '\0') return -1;
+    int span = (last_hit >= first_hit) ? (last_hit - first_hit + 1) : 0;
+    int gaps = span - (int)qlen;
+    /* Reject sparse scattered 1-char coincidences across unrelated words */
+    if (!is_label && max_streak < 2) return -1;
+    if (qlen >= 4u && max_streak < 2 && gaps > (int)qlen) return -1;
+    if (max_streak < 2 && span > (int)qlen * 2 + 2 && word_starts < (int)qlen) return -1;
+    score -= gaps * 4;
+    if (score < 1) score = 1;
+    if (score > 220) score = 220;
+    return score;
+}
+
+static int fuzzy_score(const char *query, const char *cat, const char *lbl) {
+    if (!query || !query[0]) return 100;
+    const char *cstr = cat ? cat : "";
+    const char *lstr = lbl ? lbl : "";
+    size_t qlen = strlen(query);
+    size_t llen = strlen(lstr);
+
+    /* Tier 1: Direct exact / prefix / word-start / contiguous substring match on label */
+    int lpos = fuzzy_substr_pos_ci(lstr, query);
+    if (lpos >= 0) {
+        if (lpos == 0 && qlen == llen) return 1200;
+        int sc = 700;
+        if (lpos == 0) sc += 250;
+        else if (lstr[lpos - 1] == ' ' || lstr[lpos - 1] == '-' || lstr[lpos - 1] == '/') sc += 150;
+        sc -= lpos * 2;
+        if (sc < 420) sc = 420;
+        return sc;
+    }
+
+    /* Tier 2: Contiguous substring match on category */
+    int cpos = fuzzy_substr_pos_ci(cstr, query);
+    if (cpos >= 0) {
+        int sc = 360 + (cpos == 0 ? 40 : 0) - cpos * 2;
+        return sc > 240 ? sc : 240;
+    }
+
+    /* Tier 3: Compact subsequence match inside label first (e.g. "mgc" -> "Run Magic Command") */
+    int lsub = fuzzy_subseq_score(query, lstr, true);
+    if (lsub >= 0) return lsub;
+
+    /* Tier 4: Multi-word query across category + label (only if query has space or tight contiguous match) */
+    if (strchr(query, ' ') != NULL) {
+        char hay[256];
+        snprintf(hay, sizeof(hay), "%s %s", cstr, lstr);
+        return fuzzy_subseq_score(query, hay, false);
+    }
+    return -1;
 }
 
 static void pal_update_matches(iui_palette_t *p) {

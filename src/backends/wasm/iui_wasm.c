@@ -19,7 +19,8 @@ extern void  iui_wasm_js_a11y_node(uint32_t node_raw, uint32_t parent_raw,
                                    uint32_t role, uint32_t states, uint32_t heading_level,
                                    float val_now, float val_min, float val_max,
                                    const char *label, uint32_t label_len,
-                                   const char *val_str, uint32_t val_str_len);
+                                   const char *val_str, uint32_t val_str_len,
+                                   float x, float y, float w, float h);
 extern void  iui_wasm_js_a11y_end(void);
 extern void  iui_wasm_js_a11y_focus(uint32_t focused_raw);
 
@@ -524,8 +525,8 @@ static void wasm_walk_a11y_node(iui_node_t node, uint32_t sem_parent_raw,
     if (!iui_a11y_get_info(g_ctx, node, &info)) return;
     if ((info.states & IUI_A11Y_STATE_HIDDEN) != 0u) return;
 
+    iui_rect_t rc = iui_node_rect(g_ctx, node);
     if (depth > 0u) {
-        iui_rect_t rc = iui_node_rect(g_ctx, node);
         if (rc.w <= 0.5f || rc.h <= 0.5f) return;
     }
 
@@ -537,7 +538,8 @@ static void wasm_walk_a11y_node(iui_node_t node, uint32_t sem_parent_raw,
             uint32_t llen = (uint32_t)strlen(info.label);
             iui_wasm_js_a11y_node(node.raw, sem_parent_raw, (uint32_t)info.role,
                                   info.states, 0u, 0.0f, 0.0f, 0.0f,
-                                  info.label, llen, "", 0u);
+                                  info.label, llen, "", 0u,
+                                  rc.x, rc.y, rc.w, rc.h);
         }
         return;
     }
@@ -559,7 +561,8 @@ static void wasm_walk_a11y_node(iui_node_t node, uint32_t sem_parent_raw,
         iui_wasm_js_a11y_node(node.raw, sem_parent_raw, (uint32_t)info.role,
                               info.states, (uint32_t)info.heading_level,
                               info.value_num, info.value_min, info.value_max,
-                              lbl, llen, vstr, vlen);
+                              lbl, llen, vstr, vlen,
+                              rc.x, rc.y, rc.w, rc.h);
 
         next_parent_raw = node.raw;
         if (wasm_a11y_skips_child_text(info.role)) {
