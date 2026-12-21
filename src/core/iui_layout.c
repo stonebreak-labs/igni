@@ -1269,6 +1269,10 @@ bool iui_layout_solve(iui_ctx_t *ctx, iui_win_t win) {
     ctx->layout_stats.layout_node_visits = env.visits;
     ctx->layout_stats.total_node_visits += env.visits;
     ctx->layout_stats.cache_hits        += env.cache_hits;
+    if (ctx->trace_enabled) {
+        iui_trace_record(ctx, IUI_TRACE_LAYOUT_SOLVE, win.raw,
+                         env.visits, env.cache_hits, ctx->layout_stats.layout_pass_count);
+    }
     return true;
 }
 

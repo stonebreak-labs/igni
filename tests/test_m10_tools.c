@@ -1,0 +1,799 @@
+/*
+ * Ignite UI v0.1.0 — M10 Pure-C11 Agent-Native CLI Toolchain, Causal Trace & SDK Packaging Test Suite
+ * Zero Python, zero system()/popen() — direct POSIX fork/execvp + strict RFC 8259 JSON verification.
+ */
+#define _POSIX_C_SOURCE 200809L
+
+#include <igniteui/igniteui.h>
+
+#include <ctype.h>
+#include <errno.h>
+#include <signal.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/prctl.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
+#include <time.h>
+#include <unistd.h>
+
+static int g_pass = 0;
+static int g_fail = 0;
+
+#define CHECK(cond, msg) do { \
+    if (cond) { g_pass++; } \
+    else { g_fail++; fprintf(stderr, "FAIL [%s:%d]: %s\n", __FILE__, __LINE__, (msg)); } \
+} while (0)
+
+/* ==================== Strict RFC 8259 JSON Validator ==================== */
+
+static void j_ws(const char **p) {
+    while (**p == ' ' || **p == '\t' || **p == '\n' || **p == '\r') (*p)++;
+}
+
+static bool j_val(const char **p, int depth);
+
+static bool j_str(const char **p) {
+    if (**p != '"') return false;
+    (*p)++;
+    while (**p && **p != '"') {
+        unsigned char c = (unsigned char)**p;
+        if (c < 0x20u) return false;
+        if (c == '\\') {
+            (*p)++;
+            char e = **p;
+            if (e == '"' || e == '\\' || e == '/' || e == 'b' || e == 'f' || e == 'n' || e == 'r' || e == 't') {
+                (*p)++;
+            } else if (e == 'u') {
+                (*p)++;
+                for (int i = 0; i < 4; i++) {
+                    if (!isxdigit((unsigned char)**p)) return false;
+                    (*p)++;
+                }
+            } else return false;
+        } else {
+            (*p)++;
+        }
+    }
+    if (**p != '"') return false;
+    (*p)++;
+    return true;
+}
+
+static bool j_num(const char **p) {
+    if (**p == '-') (*p)++;
+    if (**p == '0') (*p)++;
+    else if (isdigit((unsigned char)**p)) {
+        while (isdigit((unsigned char)**p)) (*p)++;
+    } else return false;
+    if (**p == '.') {
+        (*p)++;
+        if (!isdigit((unsigned char)**p)) return false;
+        while (isdigit((unsigned char)**p)) (*p)++;
+    }
+    if (**p == 'e' || **p == 'E') {
+        (*p)++;
+        if (**p == '+' || **p == '-') (*p)++;
+        if (!isdigit((unsigned char)**p)) return false;
+        while (isdigit((unsigned char)**p)) (*p)++;
+    }
+    return true;
+}
+
+static bool j_val(const char **p, int depth) {
+    if (depth > 64) return false;
+    j_ws(p);
+    if (**p == '"') return j_str(p);
+    if (**p == '{') {
+        (*p)++;
+        j_ws(p);
+        if (**p == '}') { (*p)++; return true; }
+        for (;;) {
+            j_ws(p);
+            if (!j_str(p)) return false;
+            j_ws(p);
+            if (**p != ':') return false;
+            (*p)++;
+            if (!j_val(p, depth + 1)) return false;
+            j_ws(p);
+            if (**p == '}') { (*p)++; return true; }
+            if (**p != ',') return false;
+            (*p)++;
+        }
+    }
+    if (**p == '[') {
+        (*p)++;
+        j_ws(p);
+        if (**p == ']') { (*p)++; return true; }
+        for (;;) {
+            if (!j_val(p, depth + 1)) return false;
+            j_ws(p);
+            if (**p == ']') { (*p)++; return true; }
+            if (**p != ',') return false;
+            (*p)++;
+        }
+    }
+    if (strncmp(*p, "true", 4) == 0)  { *p += 4; return true; }
+    if (strncmp(*p, "false", 5) == 0) { *p += 5; return true; }
+    if (strncmp(*p, "null", 4) == 0)  { *p += 4; return true; }
+    return j_num(p);
+}
+
+static bool is_valid_json(const char *s) {
+    if (!s || !s[0]) return false;
+    const char *p = s;
+    if (!j_val(&p, 0)) return false;
+    j_ws(&p);
+    return *p == '\0';
+}
+
+/* ==================== Direct POSIX Subprocess Capture ==================== */
+
+typedef struct {
+    int    rc;
+    char  *out;
+    size_t len;
+} proc_res_t;
+
+static proc_res_t run_exec(char *const argv[]) {
+    proc_res_t r = { -1, NULL, 0u };
+    int pfd[2];
+    if (pipe(pfd) != 0) return r;
+    pid_t pid = fork();
+    if (pid < 0) { close(pfd[0]); close(pfd[1]); return r; }
+    if (pid == 0) {
+        (void)prctl(PR_SET_PDEATHSIG, SIGTERM);
+        (void)dup2(pfd[1], STDOUT_FILENO);
+        (void)dup2(pfd[1], STDERR_FILENO);
+        close(pfd[0]); close(pfd[1]);
+        execvp(argv[0], argv);
+        _exit(127);
+    }
+    close(pfd[1]);
+    size_t cap = 4096u;
+    r.out = (char *)malloc(cap);
+    if (r.out) {
+        r.out[0] = '\0';
+        for (;;) {
+            if (r.len + 2048u > cap) {
+                cap *= 2u;
+                char *nb = (char *)realloc(r.out, cap);
+                if (!nb) break;
+                r.out = nb;
+            }
+            ssize_t n = read(pfd[0], r.out + r.len, 2048u);
+            if (n <= 0) break;
+            r.len += (size_t)n;
+            r.out[r.len] = '\0';
+        }
+    }
+    close(pfd[0]);
+    int st = 0;
+    (void)waitpid(pid, &st, 0);
+    r.rc = WIFEXITED(st) ? WEXITSTATUS(st) : 128;
+    return r;
+}
+
+static void proc_free(proc_res_t *r) {
+    free(r->out);
+    r->out = NULL;
+    r->len = 0u;
+}
+
+static bool file_exists(const char *path) {
+    struct stat st;
+    return stat(path, &st) == 0 && S_ISREG(st.st_mode);
+}
+
+static void sleep_ms(int ms) {
+    struct timespec ts = { ms / 1000, (long)(ms % 1000) * 1000000L };
+    (void)nanosleep(&ts, NULL);
+}
+
+/* ==================== 1. Causal Trace Ring Buffer (Core + CLI) ==================== */
+
+static void test_causal_trace(void) {
+    iui_ctx_t *ctx = iui_ctx_create();
+    iui_win_t  win = iui_win_create(ctx, "TraceTest", 640.0f, 480.0f, 1.0f);
+    iui_sig_t  sig = iui_sig_i32(ctx, 1);
+
+    CHECK(!iui_trace_is_enabled(ctx), "causal trace disabled by default (0 overhead)");
+    iui_sig_set_i32(ctx, sig, 2);
+    iui_layout_solve(ctx, win);
+    CHECK(iui_trace_count(ctx) == 0u && iui_trace_total(ctx) == 0u,
+          "disabled trace records 0 events");
+
+    iui_trace_set_enabled(ctx, true);
+    CHECK(iui_trace_is_enabled(ctx), "iui_trace_set_enabled turns tracing on");
+
+    iui_node_t box = iui_node_create(ctx, IUI_NODE_BOX);
+    iui_node_append(ctx, iui_win_root(ctx, win), box);
+    iui_sig_set_i32(ctx, sig, 42);
+    iui_node_mark_dirty(ctx, box, IUI_DIRTY_LAYOUT | IUI_DIRTY_PAINT);
+    iui_layout_solve(ctx, win);
+
+    iui_render_plan_t plan;
+    iui_render_plan_init(&plan, iui_alloc_default());
+    (void)iui_render_plan_compile(ctx, win, &plan, true);
+    iui_render_plan_free(&plan);
+
+    iui_str_buf_t json;
+    iui_str_buf_init(&json, iui_alloc_default());
+    CHECK(iui_trace_write_json(ctx, &json), "iui_trace_write_json succeeds");
+    const char *js = iui_str_buf_cstr(&json);
+    CHECK(is_valid_json(js), "iui_trace_write_json emits strictly valid RFC 8259 JSON");
+    CHECK(strstr(js, "\"signal_write\"") != NULL &&
+          strstr(js, "\"node_dirty\"") != NULL &&
+          strstr(js, "\"layout_solve\"") != NULL &&
+          strstr(js, "\"render_compile\"") != NULL,
+          "causal trace captures signal_write -> node_dirty -> layout_solve -> render_compile");
+
+    /* Ring wrap test (> 300 events) */
+    for (int i = 0; i < 300; i++) iui_sig_set_i32(ctx, sig, 100 + i);
+    CHECK(iui_trace_count(ctx) == 256u && iui_trace_total(ctx) >= 300u,
+          "causal trace ring buffer wraps cleanly at fixed capacity");
+
+    iui_trace_clear(ctx);
+    CHECK(iui_trace_count(ctx) == 0u && iui_trace_total(ctx) == 0u,
+          "iui_trace_clear resets ring cleanly");
+
+    iui_str_buf_free(&json);
+    iui_ctx_destroy(ctx);
+
+    /* CLI --trace-json on ignite-ui-hello */
+    char *argv[] = { "./bin/ignite-ui-hello", "--trace-json", "--size", "640x480", NULL };
+    proc_res_t r = run_exec(argv);
+    CHECK(r.rc == 0 && r.out && is_valid_json(r.out) &&
+          strstr(r.out, "\"node_dirty\"") != NULL &&
+          strstr(r.out, "\"layout_solve\"") != NULL &&
+          strstr(r.out, "\"render_compile\"") != NULL,
+          "ignite-ui-hello --trace-json emits valid causal trace JSON");
+    proc_free(&r);
+}
+
+/* ==================== 2. ignite-ui-doc ==================== */
+
+static void test_doc_cli(void) {
+    {
+        char *argv[] = { "./bin/ignite-ui-doc", "list", "--json", NULL };
+        proc_res_t r = run_exec(argv);
+        CHECK(r.rc == 0 && r.out && is_valid_json(r.out) &&
+              strstr(r.out, "\"quick-start\"") != NULL &&
+              strstr(r.out, "\"buttons\"") != NULL &&
+              strstr(r.out, "\"ignite-ui-craft\"") != NULL,
+              "ignite-ui-doc list --json emits valid JSON with docs, components & skills");
+        proc_free(&r);
+    }
+    {
+        char *argv[] = { "./bin/ignite-ui-doc", "skills", "--json", NULL };
+        proc_res_t r = run_exec(argv);
+        CHECK(r.rc == 0 && r.out && is_valid_json(r.out) &&
+              strstr(r.out, "\"count\":4") != NULL &&
+              strstr(r.out, "ignite-ui-craft") != NULL &&
+              strstr(r.out, "ignite-ui-testing") != NULL &&
+              strstr(r.out, "ignite-ui-components") != NULL &&
+              strstr(r.out, "ignite-ui-backends") != NULL,
+              "ignite-ui-doc skills --json discovers all 4 v0.1.0 agent skills");
+        proc_free(&r);
+    }
+    {
+        char *argv[] = { "./bin/ignite-ui-doc", "show", "buttons", "--json", NULL };
+        proc_res_t r = run_exec(argv);
+        CHECK(r.rc == 0 && r.out && is_valid_json(r.out) &&
+              strstr(r.out, "\"slug\":\"buttons\"") != NULL &&
+              strstr(r.out, "\"props\":[") != NULL,
+              "ignite-ui-doc show buttons --json returns component page & props");
+        proc_free(&r);
+    }
+    {
+        char *argv[] = { "./bin/ignite-ui-doc", "show", "Spring Checkbox", "--json", NULL };
+        proc_res_t r = run_exec(argv);
+        CHECK(r.rc == 0 && r.out && is_valid_json(r.out) &&
+              strstr(r.out, "\"matched_component\":\"Spring Checkbox\"") != NULL,
+              "ignite-ui-doc show <component name> resolves exact component");
+        proc_free(&r);
+    }
+    {
+        char *argv[] = { "./bin/ignite-ui-doc", "show", "ignite-ui-testing", "--json", NULL };
+        proc_res_t r = run_exec(argv);
+        CHECK(r.rc == 0 && r.out && is_valid_json(r.out) &&
+              strstr(r.out, "\"kind\":\"skill\"") != NULL &&
+              strstr(r.out, "ignite-ui-audit") != NULL,
+              "ignite-ui-doc show <skill> returns full skill markdown");
+        proc_free(&r);
+    }
+    {
+        char *argv[] = { "./bin/ignite-ui-doc", "search", "slider", "--json", NULL };
+        proc_res_t r = run_exec(argv);
+        CHECK(r.rc == 0 && r.out && is_valid_json(r.out) &&
+              strstr(r.out, "Horizontal Slider") != NULL,
+              "ignite-ui-doc search slider --json finds slider components");
+        proc_free(&r);
+    }
+}
+
+/* ==================== 3. ignite-ui-doctor ==================== */
+
+static void test_doctor_cli(void) {
+    char *argv[] = { "./bin/ignite-ui-doctor", "--check-drift", "--json", NULL };
+    proc_res_t r = run_exec(argv);
+    CHECK(r.rc == 0 && r.out && is_valid_json(r.out) &&
+          strstr(r.out, "\"ok\":true") != NULL &&
+          strstr(r.out, "\"drift_count\":0") != NULL &&
+          strstr(r.out, "\"version\":\"0.1.0\"") != NULL,
+          "ignite-ui-doctor --check-drift --json PASS (0 drift, 0 stale Clay refs)");
+    if (r.rc != 0 && r.out) fprintf(stderr, "doctor output:\n%s\n", r.out);
+    proc_free(&r);
+}
+
+/* ==================== 4. ignite-ui-init (hello, dashboard, editor) ==================== */
+
+static void test_init_templates(void) {
+    static const char *const k_tmpls[3] = { "hello", "dashboard", "editor" };
+    char cwd[512];
+    CHECK(getcwd(cwd, sizeof(cwd)) != NULL, "getcwd succeeds");
+
+    for (int i = 0; i < 3; i++) {
+        char out_dir[256], app_name[64], main_c[320], app_bin[320];
+        snprintf(out_dir, sizeof(out_dir), "/tmp/iui_m10_init_%s", k_tmpls[i]);
+        snprintf(app_name, sizeof(app_name), "iui_m10_%s", k_tmpls[i]);
+        snprintf(main_c, sizeof(main_c), "%s/main.c", out_dir);
+        snprintf(app_bin, sizeof(app_bin), "%s/%s", out_dir, app_name);
+
+        /* Clean previous temp dir if any */
+        char *rm_argv[] = { "rm", "-rf", out_dir, NULL };
+        proc_res_t rmr = run_exec(rm_argv);
+        proc_free(&rmr);
+
+        char *init_argv[] = {
+            "./bin/ignite-ui-init", app_name,
+            "--template", (char *)k_tmpls[i],
+            "--out", out_dir,
+            "--ignite-dir", cwd,
+            "--json", NULL
+        };
+        proc_res_t ir = run_exec(init_argv);
+        CHECK(ir.rc == 0 && ir.out && is_valid_json(ir.out) && strstr(ir.out, "\"ok\":true") != NULL,
+              "ignite-ui-init scaffolds template cleanly");
+        proc_free(&ir);
+
+        /* Compile with strict -Wall -Wextra -Werror */
+        char *mk_argv[] = { "make", "-C", out_dir, NULL };
+        proc_res_t mr = run_exec(mk_argv);
+        CHECK(mr.rc == 0 && file_exists(app_bin),
+              "scaffolded template compiles cleanly with gcc -Wall -Wextra -Werror");
+        if (mr.rc != 0 && mr.out) fprintf(stderr, "make %s failed:\n%s\n", k_tmpls[i], mr.out);
+        proc_free(&mr);
+
+        /* Lint with ignite-ui-lint --json (0 findings!) */
+        char *ln_argv[] = { "./bin/ignite-ui-lint", "--json", main_c, NULL };
+        proc_res_t lr = run_exec(ln_argv);
+        CHECK(lr.rc == 0 && lr.out && is_valid_json(lr.out) && strstr(lr.out, "\"ok\":true") != NULL,
+              "scaffolded template passes ignite-ui-lint --json (0 findings)");
+        if (lr.rc != 0 && lr.out) fprintf(stderr, "lint %s failed:\n%s\n", k_tmpls[i], lr.out);
+        proc_free(&lr);
+
+        /* Run headless --audit-json (0 issues!) */
+        char *au_argv[] = { app_bin, "--size", "960x640", "--audit-json", NULL };
+        proc_res_t ar = run_exec(au_argv);
+        CHECK(ar.rc == 0 && ar.out && is_valid_json(ar.out) && strstr(ar.out, "\"ok\":true") != NULL,
+              "scaffolded template passes headless --audit-json (0 WCAG/overflow issues)");
+        if (ar.rc != 0 && ar.out) fprintf(stderr, "audit %s failed:\n%s\n", k_tmpls[i], ar.out);
+        proc_free(&ar);
+
+        proc_res_t rm2 = run_exec(rm_argv);
+        proc_free(&rm2);
+    }
+}
+
+/* ==================== 5. ignite-ui-audit ==================== */
+
+static void test_audit_cli(void) {
+    const char *sdir = "/tmp/iui_m10_audit_pngs";
+    char *rm_argv[] = { "rm", "-rf", (char *)sdir, NULL };
+    proc_res_t rmr = run_exec(rm_argv);
+    proc_free(&rmr);
+
+    char *argv[] = {
+        "./bin/ignite-ui-audit",
+        "--bin", "./bin/ignite-ui-hello",
+        "--size", "1280x760",
+        "--json",
+        "--screenshots-dir", (char *)sdir,
+        NULL
+    };
+    proc_res_t r = run_exec(argv);
+    CHECK(r.rc == 0 && r.out && is_valid_json(r.out) &&
+          strstr(r.out, "\"ok\":true") != NULL &&
+          strstr(r.out, "\"total_issues\":0") != NULL &&
+          strstr(r.out, "\"max_roundtrip_pct\":0.0000") != NULL &&
+          strstr(r.out, "\"flicker_frames\":0") != NULL,
+          "ignite-ui-audit PASS (0 issues, 0.0000% roundtrip, 0 flicker)");
+    if (r.rc != 0 && r.out) fprintf(stderr, "audit output:\n%s\n", r.out);
+    proc_free(&r);
+
+    CHECK(file_exists("/tmp/iui_m10_audit_pngs/default_dark.png") &&
+          file_exists("/tmp/iui_m10_audit_pngs/default_light.png"),
+          "ignite-ui-audit exports dark & light screenshots");
+
+    proc_res_t rm2 = run_exec(rm_argv);
+    proc_free(&rm2);
+}
+
+/* ==================== 6. ignite-ui-learn ==================== */
+
+static void test_learn_cli(void) {
+    const char *sample_json = "/tmp/iui_m10_learn_in.json";
+    const char *ledger      = "/tmp/iui_m10_learn.jsonl";
+    unlink(sample_json);
+    unlink(ledger);
+
+    FILE *fp = fopen(sample_json, "wb");
+    CHECK(fp != NULL, "create sample failure JSON for ignite-ui-learn");
+    if (fp) {
+        fputs("{\"ok\":false,\"files\":1,\"findings\":["
+              "{\"file\":\"bad.c\",\"line\":10,\"rule\":\"RAW_FIXED_PX\",\"message\":\"Hardcoded layout > 6px\",\"fix\":\"Use iui_rem\"},"
+              "{\"file\":\"bad.c\",\"line\":20,\"rule\":\"ICON_BTN_NO_A11Y\",\"message\":\"Missing a11y_label\",\"fix\":\"Add a11y_label\"}"
+              "]}\n", fp);
+        fclose(fp);
+    }
+
+    char *ing1[] = { "./bin/ignite-ui-learn", "ingest", (char *)sample_json, "--ledger", (char *)ledger, "--json", NULL };
+    proc_res_t r1 = run_exec(ing1);
+    CHECK(r1.rc == 0 && r1.out && is_valid_json(r1.out) &&
+          strstr(r1.out, "\"added\":2") != NULL && strstr(r1.out, "\"deduped\":0") != NULL,
+          "ignite-ui-learn ingest adds 2 unique findings to JSONL ledger");
+    proc_free(&r1);
+
+    proc_res_t r2 = run_exec(ing1);
+    CHECK(r2.rc == 0 && r2.out && is_valid_json(r2.out) &&
+          strstr(r2.out, "\"added\":0") != NULL && strstr(r2.out, "\"deduped\":2") != NULL,
+          "ignite-ui-learn ingest deduplicates repeat findings");
+    proc_free(&r2);
+
+    char *prop[] = { "./bin/ignite-ui-learn", "propose", "--ledger", (char *)ledger, "--json", NULL };
+    proc_res_t rp = run_exec(prop);
+    CHECK(rp.rc == 0 && rp.out && is_valid_json(rp.out) &&
+          strstr(rp.out, "RAW_FIXED_PX") != NULL &&
+          strstr(rp.out, "ICON_BTN_NO_A11Y") != NULL &&
+          strstr(rp.out, "skills/ignite-ui-craft/SKILL.md") != NULL &&
+          strstr(rp.out, "skills/ignite-ui-components/SKILL.md") != NULL,
+          "ignite-ui-learn propose --json generates concrete SKILL.md & regression test proposals");
+    proc_free(&rp);
+
+    unlink(sample_json);
+    unlink(ledger);
+}
+
+/* ==================== 7. ignite-ui-lint (Multi-Line Lexer + ICON_BTN_NO_A11Y) ==================== */
+
+static void test_lint_cli(void) {
+    const char *bad_file = "/tmp/iui_m10_lint_test.c";
+    FILE *fp = fopen(bad_file, "wb");
+    CHECK(fp != NULL, "create temp C11 lint test file");
+    if (fp) {
+        fputs(
+            "/* Comment mentioning iui_px(99.0f), iui_rgba(1,0,0,1), CLAY(x), fg_muted — MUST be ignored! */\n"
+            "static const char *k_str = \"iui_px(99.0f) fg_muted CLAY(x)\";\n"
+            "static void test_view(void) {\n"
+            "    iui_len_t bad_w = iui_px(\n"
+            "        48.0f\n"
+            "    );\n"
+            "    iui_rgba_t bad_col = iui_rgba(\n"
+            "        1.0f, 0.2f, 0.2f, 1.0f\n"
+            "    );\n"
+            "    IUI_ICON_BUTTON(&(iui_icon_btn_t){\n"
+            "        .icon = IUI_ICON_ZAP,\n"
+            "    });\n"
+            "    IUI_ICON_BUTTON(&(iui_icon_btn_t){\n"
+            "        .icon = IUI_ICON_ZAP,\n"
+            "        .a11y_label = \"Zap action\",\n"
+            "    });\n"
+            "}\n", fp);
+        fclose(fp);
+    }
+
+    char *argv[] = { "./bin/ignite-ui-lint", "--json", (char *)bad_file, NULL };
+    proc_res_t r = run_exec(argv);
+    CHECK(r.rc == 1 && r.out && is_valid_json(r.out) &&
+          strstr(r.out, "\"ok\":false") != NULL &&
+          strstr(r.out, "\"RAW_FIXED_PX\"") != NULL &&
+          strstr(r.out, "\"RAW_COLOR_LIT\"") != NULL &&
+          strstr(r.out, "\"ICON_BTN_NO_A11Y\"") != NULL &&
+          strstr(r.out, "\"NO_LEGACY_CLAY\"") == NULL &&
+          strstr(r.out, "\"DIM_FG_MUTED\"") == NULL,
+          "ignite-ui-lint multi-line lexer catches multi-line iui_px/iui_rgba & missing a11y_label with 0 comment/string false positives");
+    if (r.out && (r.rc != 1 || strstr(r.out, "NO_LEGACY_CLAY") != NULL)) {
+        fprintf(stderr, "lint test output:\n%s\n", r.out);
+    }
+    proc_free(&r);
+    unlink(bad_file);
+
+    /* Verify repo core + hello_app has 0 findings */
+    char *repo_argv[] = {
+        "./bin/ignite-ui-lint", "--json",
+        "src/core/iui_trace.c",
+        "include/igniteui/core/iui_trace.h",
+        "examples/hello_app/main.c",
+        NULL
+    };
+    proc_res_t rr = run_exec(repo_argv);
+    CHECK(rr.rc == 0 && rr.out && is_valid_json(rr.out) && strstr(rr.out, "\"ok\":true") != NULL,
+          "ignite-ui-lint --json PASS (0 findings on iui_trace + hello_app)");
+    proc_free(&rr);
+}
+
+/* ==================== 8. ignite-ui-ctl (assertions, batch, trace) ==================== */
+
+static void test_ctl_cli(void) {
+    const char *sock = "/tmp/iui_m10_ctl.sock";
+    unlink(sock);
+
+    pid_t pid = fork();
+    CHECK(pid >= 0, "fork ignite-ui-hello for ignite-ui-ctl tests");
+    if (pid == 0) {
+        (void)prctl(PR_SET_PDEATHSIG, SIGTERM);
+        FILE *dn = fopen("/dev/null", "wb");
+        if (dn) {
+            (void)dup2(fileno(dn), STDOUT_FILENO);
+            (void)dup2(fileno(dn), STDERR_FILENO);
+            fclose(dn);
+        }
+        char *argv[] = {
+            "./bin/ignite-ui-hello", "--headless", "--size", "800x600",
+            "--ctl-sock", (char *)sock, NULL
+        };
+        execvp(argv[0], argv);
+        _exit(127);
+    }
+
+    bool ready = false;
+    for (int i = 0; i < 200; i++) {
+        char *ping[] = { "./bin/ignite-ui-ctl", "--sock", (char *)sock, "ping", NULL };
+        proc_res_t pr = run_exec(ping);
+        bool ok = (pr.rc == 0 && pr.out && strstr(pr.out, "\"ok\":true") != NULL);
+        proc_free(&pr);
+        if (ok) { ready = true; break; }
+        sleep_ms(20);
+    }
+    CHECK(ready, "ignite-ui-hello control socket ready");
+
+    if (ready) {
+        {
+            char *av[] = { "./bin/ignite-ui-ctl", "--sock", (char *)sock, "assert-audit", NULL };
+            proc_res_t r = run_exec(av);
+            CHECK(r.rc == 0 && r.out && is_valid_json(r.out) && strstr(r.out, "\"ok\":true") != NULL,
+                  "ignite-ui-ctl assert-audit PASS");
+            proc_free(&r);
+        }
+        {
+            char *av[] = { "./bin/ignite-ui-ctl", "--sock", (char *)sock, "check-flicker", "4", NULL };
+            proc_res_t r = run_exec(av);
+            CHECK(r.rc == 0 && r.out && is_valid_json(r.out) && strstr(r.out, "\"flicker_frames\":0") != NULL,
+                  "ignite-ui-ctl check-flicker 4 PASS (0 flicker)");
+            proc_free(&r);
+        }
+        {
+            char *av[] = { "./bin/ignite-ui-ctl", "--sock", (char *)sock, "roundtrip-theme", NULL };
+            proc_res_t r = run_exec(av);
+            CHECK(r.rc == 0 && r.out && is_valid_json(r.out) && strstr(r.out, "\"roundtrip_pct\":0.0000") != NULL,
+                  "ignite-ui-ctl roundtrip-theme PASS (0.0000% drift)");
+            proc_free(&r);
+        }
+        {
+            char *av[] = { "./bin/ignite-ui-ctl", "--sock", (char *)sock, "assert-zero-layout", "theme", "toggle", NULL };
+            proc_res_t r = run_exec(av);
+            CHECK(r.rc == 0 && r.out && is_valid_json(r.out) && strstr(r.out, "\"delta\":0") != NULL,
+                  "ignite-ui-ctl assert-zero-layout theme toggle PASS (0 layout passes)");
+            proc_free(&r);
+        }
+        {
+            char *av[] = { "./bin/ignite-ui-ctl", "--sock", (char *)sock, "trace", NULL };
+            proc_res_t r = run_exec(av);
+            CHECK(r.rc == 0 && r.out && is_valid_json(r.out) && strstr(r.out, "\"events\":[") != NULL,
+                  "ignite-ui-ctl trace returns causal trace JSON");
+            proc_free(&r);
+        }
+        {
+            const char *bfile = "/tmp/iui_m10_batch.ctl";
+            FILE *bf = fopen(bfile, "wb");
+            if (bf) {
+                fputs("# M10 ctl batch script\n"
+                      "theme dark\n"
+                      "assert-audit\n"
+                      "check-flicker 3\n"
+                      "assert-zero-layout theme light\n"
+                      "theme dark\n", bf);
+                fclose(bf);
+            }
+            char *av[] = { "./bin/ignite-ui-ctl", "--sock", (char *)sock, "batch", (char *)bfile, NULL };
+            proc_res_t r = run_exec(av);
+            CHECK(r.rc == 0 && r.out && strstr(r.out, "\"batch_steps\":5,\"failures\":0") != NULL,
+                  "ignite-ui-ctl batch runs 5-step journey with 0 failures");
+            proc_free(&r);
+            unlink(bfile);
+        }
+
+        char *qv[] = { "./bin/ignite-ui-ctl", "--sock", (char *)sock, "quit", NULL };
+        proc_res_t qr = run_exec(qv);
+        proc_free(&qr);
+    }
+
+    kill(pid, SIGTERM);
+    (void)waitpid(pid, NULL, 0);
+    unlink(sock);
+}
+
+/* ==================== 9. ignite-ui-schema ==================== */
+
+static void test_schema_cli(void) {
+    {
+        char *av[] = { "./bin/ignite-ui-schema", "--compact", NULL };
+        proc_res_t r = run_exec(av);
+        CHECK(r.rc == 0 && r.out && is_valid_json(r.out) &&
+              strstr(r.out, "\"version\":\"0.1.0\"") != NULL &&
+              strstr(r.out, "iui_scope_alloc") != NULL &&
+              strstr(r.out, "ignite-ui-doc") != NULL &&
+              strstr(r.out, "ignite-ui-learn") != NULL,
+              "ignite-ui-schema --compact emits valid v0.1.0 JSON with M9/M10 entries");
+        proc_free(&r);
+    }
+    {
+        char *av[] = { "./bin/ignite-ui-schema", "--component", "buttons", NULL };
+        proc_res_t r = run_exec(av);
+        CHECK(r.rc == 0 && r.out && is_valid_json(r.out) &&
+              strstr(r.out, "\"count\": 3") != NULL &&
+              strstr(r.out, "IUI_ICON_BUTTON") != NULL,
+              "ignite-ui-schema --component buttons returns filtered valid JSON");
+        proc_free(&r);
+    }
+    {
+        char *av[] = { "./bin/ignite-ui-schema", "--tokens", NULL };
+        proc_res_t r = run_exec(av);
+        CHECK(r.rc == 0 && r.out && is_valid_json(r.out) &&
+              strstr(r.out, "IUI_PRESET_IGNITE_CARBON") != NULL &&
+              strstr(r.out, "IUI_TOK_FOCUS_RING") != NULL,
+              "ignite-ui-schema --tokens returns valid tokens & presets JSON");
+        proc_free(&r);
+    }
+    {
+        char *av[] = { "./bin/ignite-ui-schema", "--cli", NULL };
+        proc_res_t r = run_exec(av);
+        CHECK(r.rc == 0 && r.out && is_valid_json(r.out) &&
+              strstr(r.out, "\"tool_count\": 10") != NULL &&
+              strstr(r.out, "--trace-json") != NULL,
+              "ignite-ui-schema --cli returns all 10 CLI tools & flags");
+        proc_free(&r);
+    }
+    {
+        char *av[] = { "./bin/ignite-ui-schema", "--audit-rules", NULL };
+        proc_res_t r = run_exec(av);
+        CHECK(r.rc == 0 && r.out && is_valid_json(r.out) &&
+              strstr(r.out, "\"audit_rule_count\": 10") != NULL &&
+              strstr(r.out, "SIBLING_OVERLAP") != NULL,
+              "ignite-ui-schema --audit-rules returns all 10 audit rules");
+        proc_free(&r);
+    }
+}
+
+/* ==================== 10. ignite-ui-verify --json & ignite-ui-workbench ==================== */
+
+static void test_verify_and_workbench(void) {
+    {
+        char *av[] = {
+            "./bin/ignite-ui-verify", "--json",
+            "--bin", "./bin/ignite-ui-hello",
+            "--view", "default:",
+            "--viewports", "310x620,1280x760",
+            "--fonts", "12,16",
+            "--themes", "dark,light",
+            NULL
+        };
+        proc_res_t r = run_exec(av);
+        CHECK(r.rc == 0 && r.out && is_valid_json(r.out) &&
+              strstr(r.out, "\"ok\":true") != NULL &&
+              strstr(r.out, "\"passed\":8,\"total\":8,\"failed\":0") != NULL,
+              "ignite-ui-verify --json 8/8 matrix PASS with valid JSON summary");
+        proc_free(&r);
+    }
+    {
+        char *av[] = {
+            "./bin/ignite-ui-workbench",
+            "--module", "./build/demo_mod.so",
+            "--watch", "examples/workbench_demo/demo_mod.c",
+            "--build-cmd", "make build/demo_mod.so",
+            "--size", "1040x700",
+            "--audit-json",
+            NULL
+        };
+        proc_res_t r = run_exec(av);
+        CHECK(r.rc == 0 && r.out && is_valid_json(r.out) && strstr(r.out, "\"ok\":true") != NULL,
+              "ignite-ui-workbench with --watch/--build-cmd & breakpoint toolbar passes headless WCAG audit");
+        if (r.rc != 0 && r.out) fprintf(stderr, "workbench output:\n%s\n", r.out);
+        proc_free(&r);
+    }
+}
+
+/* ==================== 11. SDK Packaging (make install DESTDIR=...) ==================== */
+
+static void test_sdk_install(void) {
+    const char *dest = "/tmp/iui_m10_pkg";
+    char *rm_argv[] = { "rm", "-rf", (char *)dest, NULL };
+    proc_res_t rm1 = run_exec(rm_argv);
+    proc_free(&rm1);
+
+    char *inst_argv[] = { "make", "install", "DESTDIR=/tmp/iui_m10_pkg", "PREFIX=/usr/local", NULL };
+    proc_res_t ir = run_exec(inst_argv);
+    CHECK(ir.rc == 0, "make install DESTDIR=/tmp/iui_m10_pkg PREFIX=/usr/local succeeds");
+    if (ir.rc != 0 && ir.out) fprintf(stderr, "make install output:\n%s\n", ir.out);
+    proc_free(&ir);
+
+    static const char *const k_expected[] = {
+        "/tmp/iui_m10_pkg/usr/local/include/igniteui/igniteui.h",
+        "/tmp/iui_m10_pkg/usr/local/include/igniteui/core/iui_types.h",
+        "/tmp/iui_m10_pkg/usr/local/include/igniteui/core/iui_trace.h",
+        "/tmp/iui_m10_pkg/usr/local/include/igniteui/core/iui_app.h",
+        "/tmp/iui_m10_pkg/usr/local/include/igniteui/backends/wayland/iui_wayland.h",
+        "/tmp/iui_m10_pkg/usr/local/lib/libigniteui_core.a",
+        "/tmp/iui_m10_pkg/usr/local/lib/libigniteui_native.a",
+        "/tmp/iui_m10_pkg/usr/local/lib/libigniteui.a",
+        "/tmp/iui_m10_pkg/usr/local/lib/pkgconfig/igniteui.pc",
+        "/tmp/iui_m10_pkg/usr/local/bin/ignite-ui-lint",
+        "/tmp/iui_m10_pkg/usr/local/bin/ignite-ui-verify",
+        "/tmp/iui_m10_pkg/usr/local/bin/ignite-ui-schema",
+        "/tmp/iui_m10_pkg/usr/local/bin/ignite-ui-workbench",
+        "/tmp/iui_m10_pkg/usr/local/bin/ignite-ui-ctl",
+        "/tmp/iui_m10_pkg/usr/local/bin/ignite-ui-doc",
+        "/tmp/iui_m10_pkg/usr/local/bin/ignite-ui-doctor",
+        "/tmp/iui_m10_pkg/usr/local/bin/ignite-ui-init",
+        "/tmp/iui_m10_pkg/usr/local/bin/ignite-ui-audit",
+        "/tmp/iui_m10_pkg/usr/local/bin/ignite-ui-learn",
+        "/tmp/iui_m10_pkg/usr/local/share/ignite-ui/skills/ignite-ui-craft/SKILL.md",
+        "/tmp/iui_m10_pkg/usr/local/share/ignite-ui/skills/ignite-ui-testing/SKILL.md",
+        "/tmp/iui_m10_pkg/usr/local/share/ignite-ui/skills/ignite-ui-components/SKILL.md",
+        "/tmp/iui_m10_pkg/usr/local/share/ignite-ui/skills/ignite-ui-backends/SKILL.md",
+    };
+    int missing = 0;
+    for (size_t i = 0u; i < sizeof(k_expected) / sizeof(k_expected[0]); i++) {
+        if (!file_exists(k_expected[i])) {
+            fprintf(stderr, "MISSING installed SDK file: %s\n", k_expected[i]);
+            missing++;
+        }
+    }
+    CHECK(missing == 0, "all headers, 3 static libs, igniteui.pc, 10 CLIs & 4 skills installed cleanly");
+
+    /* Verify igniteui.pc version 0.1.0 */
+    FILE *pc = fopen("/tmp/iui_m10_pkg/usr/local/lib/pkgconfig/igniteui.pc", "rb");
+    char pcbuf[1024] = "";
+    if (pc) {
+        size_t n = fread(pcbuf, 1u, sizeof(pcbuf) - 1u, pc);
+        pcbuf[n] = '\0';
+        fclose(pc);
+    }
+    CHECK(strstr(pcbuf, "Version: 0.1.0") != NULL && strstr(pcbuf, "-ligniteui") != NULL,
+          "installed igniteui.pc declares Version: 0.1.0 and -ligniteui");
+
+    proc_res_t rm2 = run_exec(rm_argv);
+    proc_free(&rm2);
+}
+
+int main(void) {
+    printf("=== Ignite UI v0.1.0 M10 CLI Toolchain & SDK Packaging Suite ===\n");
+    test_causal_trace();
+    test_doc_cli();
+    test_doctor_cli();
+    test_init_templates();
+    test_audit_cli();
+    test_learn_cli();
+    test_lint_cli();
+    test_ctl_cli();
+    test_schema_cli();
+    test_verify_and_workbench();
+    test_sdk_install();
+
+    printf("=== M10 Result: %d passed, %d failed ===\n", g_pass, g_fail);
+    return g_fail == 0 ? 0 : 1;
+}

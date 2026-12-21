@@ -1,0 +1,62 @@
+---
+name: ignite-ui-components
+description: >-
+  Composition playbook for all 35 retained Ignite UI v0.1.0 components, signal
+  bindings, scope ownership safety, and WCAG/keyboard contracts. Backed directly
+  by ignite-ui-doc and ignite-ui-schema.
+---
+
+# Ignite UI Component Composition Skill (`v0.1.0`)
+
+Ignite UI ships **35 retained pure-C11 components** backed by contiguous SoA pools and 32-bit generational handles. Every component mounts once inside `IUI_MOUNT(ctx, root)` and updates reactively through typed signals with zero parent re-execution.
+
+Query live options, snippets, and contracts anytime from the terminal:
+```bash
+./bin/ignite-ui-doc list --json
+./bin/ignite-ui-doc show buttons
+./bin/ignite-ui-schema --component buttons
+```
+
+---
+
+## 1. Component Map (35 Retained Primitives across 8 Categories)
+
+| Category | Macros / Builders | Signal / Binding Contract |
+| :--- | :--- | :--- |
+| **Containers & Layout** | `IUI_BOX`, `IUI_ROW`, `IUI_COL`, `IUI_GRID`, `IUI_SCROLL`, `IUI_CARD`, `IUI_ACCORDION`, `IUI_SPLIT_PANE` | Direct `.bg_sig`, `.opacity_sig`, `.visible_sig` (paint-only on color/opacity); `IUI_GRID` accepts CSS tracks (`"16rem 1fr"`, `"repeat(auto-fit, minmax(14rem, 1fr))"`). |
+| **Buttons & Badges** | `IUI_BUTTON`, `IUI_ICON_BUTTON`, `IUI_BADGE` | `IUI_BUTTON` supports `.label_sig`, `.tone_sig`, `.disabled_sig`, 6 variants (`SOLID`, `TINTED`, `SURFACE`, `OUTLINE`, `GHOST`, `DANGER`). `IUI_ICON_BUTTON` **requires** `.a11y_label`. |
+| **Selection Controls** | `IUI_CHECKBOX`, `IUI_TOGGLE_SWITCH`, `IUI_RADIO_GROUP`, `IUI_SEGMENTED`, `IUI_SELECT` | Bind `.checked` (`bool` sig) or `.selected` / `.active` (`i32` sig). All support `Space`/`Enter` + Arrow navigation and WCAG focus rings. |
+| **Sliders & Progress** | `IUI_SLIDER`, `IUI_SLIDER_V`, `IUI_PROGRESS_BAR`, `IUI_PROGRESS_RING` | Bind `.value` (`f32` sig). Pointer-captured drag + Arrow/`Home`/`End` stepping. `IUI_PROGRESS_RING` renders a 4× MSAA 2D vector arc. |
+| **Text & Code** | `IUI_TEXT`, `IUI_TEXT_BIND`, `IUI_TEXTFIELD`, `IUI_CODE_EDITOR`, `IUI_CODE_BLOCK` | Backed by dynamic growable UTF-8 Gap Buffer `iui_doc_t` (no 4 KB cap), IME preedit, clipboard, coalesced Undo/Redo, and pluggable `iui_syntax_register_lang()` (`IUI_LANG_C11`, `IUI_LANG_JSON`). |
+| **Navigation & Chips** | `IUI_TABS`, `IUI_BREADCRUMBS`, `IUI_CHIP_FLOW` | `IUI_TABS` drives `IUI_SWITCH`/`IUI_MATCH` cleanly. `IUI_CHIP_FLOW` flex-wraps with zero horizontal overflow. |
+| **Data & Virtualization** | `IUI_KV_ROW`, `IUI_TABLE`, `IUI_SPARKLINE`, `IUI_VLIST`, `IUI_TREE`, `IUI_DND_LIST` | `IUI_VLIST` mounts only $O(\text{visible})$ row scopes (100k rows at `2.72 µs/frame`). `IUI_SPARKLINE` updates via `.version_sig` in normalized viewBox vectors. |
+| **Overlays & Services** | `IUI_MODAL`, `IUI_DRAWER`, `IUI_POPOVER`, `iui_win_menu`, `iui_win_tooltips`, `iui_win_toasts`, `iui_win_palette`, `iui_win_hints`, `iui_win_inspector` | Kawase frosted backdrop blur, analytical `erf` SDF shadows, viewport flip-clamping, modal `Tab` traps, and `Esc` dismissal hierarchy. |
+
+---
+
+## 2. Scope Ownership & Callback Safety Rules
+
+1. **Allocate widget state with `iui_scope_alloc(ctx, sizeof(T))`:** Never pass pointers to stack-local structs into `.ud` callbacks or `on_mount` branches.
+2. **Scope-owned event listeners:** Every `iui_node_on()` / `.on_click` callback is linked to the active `iui_scope_t` and auto-cancelled BEFORE `on_cleanup` hooks run during `iui_scope_dispose()` — structurally preventing dangling-pointer UAF on route or tab switches.
+3. **Single-line ellipsis + tooltip:** Set `.overflow = IUI_TEXT_ELLIPSIS` on `IUI_TEXT` / `IUI_TEXT_BIND` whenever text sits inside a fixed-width cell or pill; Ignite UI automatically attaches a hover/focus tooltip when text is actually truncated.
+4. **Never hand-roll scrollbar padding:** Enable `.scroll_y = true, .auto_gutter = true` on `IUI_BOX` or use `IUI_SCROLL` so scrollbar tracks automatically reserve right/bottom space when content overflows.
+5. **Typed signal composition example:**
+```c
+iui_sig_i32_t tab = iui_tsig_i32(ctx, 0);
+static const char *const k_tabs[] = { "Overview", "Metrics", "Logs" };
+IUI_TABS(&(iui_tabs_t){ .labels = k_tabs, .count = 3u, .active = tab.sig });
+IUI_SWITCH(tab.sig) {
+    IUI_MATCH(0, mount_overview, s);
+    IUI_MATCH(1, mount_metrics,  s);
+    IUI_MATCH(2, mount_logs,     s);
+}
+```
+
+---
+
+## 3. WCAG & Keyboard Checklist Per Widget Class
+
+- **Buttons / Icon Buttons:** Visible label or `.a11y_label`, `>= 24×24 px`, `Enter`/`Space` activation.
+- **Inputs / Editors:** Suppress single-key global mnemonics while focused; keep `Esc`, `Tab`, `Ctrl+K`, and editing chords working cleanly.
+- **Tables / Trees / Lists:** Wrap wide tables inside horizontal `IUI_SCROLL` on narrow viewports (`IUI_BP_XS`) so cells never clip or trigger `CHILD_OVERFLOW_X`.
+- **Modals / Drawers / Popovers:** Always bind `.open` to a `bool` signal, allow `Esc` dismissal, and verify zero `FOCUS_OUT_OF_VIEW` issues via `ignite-ui-audit`.

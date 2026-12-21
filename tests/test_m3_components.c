@@ -838,7 +838,7 @@ static void test_m9_components_and_desktop_polish(void) {
     {
         iui_ctx_t *ctx = iui_ctx_create();
         iui_win_t  win = iui_win_create(ctx, "M9Ellipsis", 400.0f, 300.0f, 1.0f);
-        const char *long_str  = "This is a very long file path /home/ogremagi/Work/ignite-ui/src/core/iui_render_plan.c";
+        const char *long_str  = "This is a very long file path /workspace/ignite-ui/src/core/iui_render_plan.c";
         const char *short_str = "Short";
         iui_node_t long_txt = IUI_NODE_NULL, short_txt = IUI_NODE_NULL;
 

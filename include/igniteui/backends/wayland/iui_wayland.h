@@ -158,6 +158,7 @@ typedef struct {
     bool        headless;
     bool        audit_json;
     bool        dump_tree;
+    bool        trace_json;
     const char *render_png;
     const char *ctl_sock;
 } iui_wl_cli_t;

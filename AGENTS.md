@@ -2,7 +2,7 @@
 
 > **Docs Map:** Read [docs/architecture-v1.md](docs/architecture-v1.md) for the locked `v1.0` DOD Retained + Solid-style Signals blueprint, [ROADMAP.md](ROADMAP.md) for active milestones (`M0`–`M4`), [ISSUES.md](ISSUES.md) for live-review gaps, [DESIGN-SYSTEM.md](DESIGN-SYSTEM.md) for tokens & responsive specs, [BACKEND-GUIDE.md](BACKEND-GUIDE.md) for platform/GPU backends, and [skills/ignite-ui-craft/SKILL.md](skills/ignite-ui-craft/SKILL.md) before any UI work. Chronological history lives in `git log`.
 
-**Ignite UI** is a lean, hardware-first, **OS- & compositor-agnostic** pure ISO C11 Data-Oriented Retained UI Framework with SolidJS-inspired fine-grained reactivity and analytical SDF + Full Post-FX & Vector GPU rendering under the **Ogre Linux Project** — engineered to compete toe-to-toe with GPUI, Qt, React, and SolidJS while shipping tiny static `musl` unity builds (`0` external runtime VMs) and freestanding WebAssembly builds. (`v0.3.0` tag preserves the pre-rewrite Clay snapshot for Ogreland.)
+**Ignite UI** is a lean, hardware-first, **OS- & compositor-agnostic** pure ISO C11 Data-Oriented Retained UI Framework with SolidJS-inspired fine-grained reactivity and analytical SDF + Full Post-FX & Vector GPU rendering under **Stonebreak Labs** — engineered to compete toe-to-toe with GPUI, Qt, React, and SolidJS while shipping tiny static `musl` unity builds (`0` external runtime VMs) and freestanding WebAssembly builds. (`v0.3.0` tag preserves the pre-rewrite Clay snapshot for Ogreland.)
 
 ## Repository Architecture
 

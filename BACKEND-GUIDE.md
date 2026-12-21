@@ -1,75 +1,111 @@
-# Ignite UI Backend Authoring Guide
+# Ignite UI Backend Authoring Guide — `v0.1.0`
 
-Ignite UI's core (`include/igniteui/core/` + `src/core/`, compiled into `libigniteui_core.a`) is **100% pure ISO C11** with zero OS, windowing, GPU, font, or networking dependencies. Porting Ignite UI to any new platform (Windows/Win32+D3D12, macOS/Cocoa+Metal, SDL3, Android, or custom embedded displays) requires implementing only **two tiny interfaces** and feeding **six input callbacks**.
+Ignite UI's core (`include/igniteui/core/` + `src/core/`, compiled into `libigniteui_core.a`) is **100% pure ISO C11** (`-std=c11 -Wall -Wextra -Werror -Wshadow -Wstrict-prototypes`) with zero OS, windowing, GPU, font, image, or networking dependencies. It builds identically with `gcc`, `clang`, static `musl-gcc` single-TU unity builds (`src/core/iui_core_unity.c`), and freestanding `clang --target=wasm32 -nostdlib`.
+
+Porting Ignite UI `v0.1.0` to any new platform (SDL3, macOS Metal+Cocoa, Windows D3D12/Vulkan+Win32, Android, or embedded framebuffers) requires implementing ONE clean vtable (`iui_backend_vtable_t`), consuming flat `iui_render_plan_t` command streams, and forwarding OS events into `iui_input_*`.
 
 ---
 
-## 1. Implement `iui_text_measurer_t` (`include/igniteui/core/iui_draw.h`)
+## 1. Implement `iui_backend_vtable_t` (`include/igniteui/core/iui_backend.h`)
 
-Provide pixel-accurate text measurement for Clay layout and `iui_ellipsize_px()`:
+Register your platform implementation onto a context with `iui_ctx_set_backend(ctx, &vtable)`:
 
 ```c
-typedef struct iui_text_measurer {
-    void *ud;
-    void (*measure)(void *ud, uint16_t font_id, float logical_px, float scale,
-                    const char *text, int32_t len, float *out_w, float *out_h);
-} iui_text_measurer_t;
+typedef struct iui_backend_vtable {
+    const char *name;
+    void       *ud;
+
+    /* Monotonic clock & async worker wake */
+    uint64_t (*now_ms)(void *ud);
+    double   (*now_ms_f64)(void *ud);
+    void     (*wake)(void *ud);
+
+    /* Multi-window & escaping native popup lifecycle */
+    bool (*win_create)(void *ud, iui_win_t win, const char *title, float w, float h, float dpi);
+    bool (*popup_create)(void *ud, iui_win_t win, iui_win_t parent_win, iui_rect_t anchor, float w, float h);
+    void (*win_destroy)(void *ud, iui_win_t win);
+    void (*win_set_title)(void *ud, iui_win_t win, const char *title);
+    void (*win_set_size)(void *ud, iui_win_t win, float w, float h);
+    void (*win_set_route)(void *ud, iui_win_t win, const char *hash, const char *title);
+
+    /* Exact-weight text measurement (logical px; weights 0=400, 1=500, 2=600, 3=700) */
+    iui_measure_text_fn   measure_text;
+    iui_measure_text_w_fn measure_text_w;
+
+    /* GPU render plan submission & presentation */
+    bool (*submit_render_plan)(void *ud, iui_win_t win, const iui_render_plan_t *plan);
+    void (*present)(void *ud, iui_win_t win);
+
+    /* System clipboard, desktop font/theme discovery & incremental OS a11y mirror */
+    bool (*clipboard_get)(void *ud, iui_str_buf_t *out);
+    bool (*clipboard_set)(void *ud, const char *utf8, size_t len);
+    iui_theme_loader_fn load_system_theme;
+    void (*sync_a11y_changes)(void *ud, const iui_a11y_change_t *changes, uint32_t count);
+} iui_backend_vtable_t;
 ```
 
-- `font_id` is `IUI_FONT_REGULAR` (0), `IUI_FONT_SEMIBOLD` (1), `IUI_FONT_BOLD` (2), or `IUI_FONT_ICON` (3).
-- Return **logical pixel** dimensions (`physical_px / scale`).
-- See `src/backends/vulkan/iui_text_atlas.c` (FreeType2 + HarfBuzz) or `site/ignite_host.js` (Canvas2D glyph cache) for reference implementations.
+- **Exact-Weight Measurement:** Implement `measure_text_w` so layout wrapping, caret hit-testing, and `iui_audit_window()` text-overflow checks match rendered glyph widths identically across regular, medium, semibold, and bold weights.
+- **Unified Entry Point (`include/igniteui/core/iui_app.h`):** Export `int iui_app_run(const iui_app_desc_t *desc, int argc, char **argv);` from your backend archive so user applications compile unmodified across every platform with zero `#ifdef` guards.
 
 ---
 
-## 2. Implement `iui_renderer_t` (`include/igniteui/core/iui_draw.h`)
+## 2. Consume `iui_render_plan_t` (`include/igniteui/core/iui_render_plan.h`)
 
-Ignite UI compiles every Clay frame, focus ring, Vimium hint overlay, drag-and-drop ghost, and Element Inspector HUD into a flat stream of **96-byte `std430` `iui_quad_t` instances** (and optional `iui_flow_curve_t` Beziers):
-
+On each dirty frame, call:
 ```c
-typedef struct iui_renderer {
-    void    *ud;
-    uint32_t width;   /* Physical framebuffer width */
-    uint32_t height;  /* Physical framebuffer height */
-    void (*begin_top_layer)(void *ud);
-    void (*push_quad)(void *ud, bool fg, const iui_quad_t *q);
-    void (*push_curve)(void *ud, bool fg, const iui_flow_curve_t *c);
-    void (*emit_text)(void *ud, float scale,
-                      float lx, float ly, float lw, float lh,
-                      uint16_t font_id, float logical_px, iui_rgba_t col,
-                      const float clip[4], const char *txt, int32_t len);
-} iui_renderer_t;
+iui_frame_begin(ctx);
+iui_layout_solve(ctx, win);
+bool compiled = iui_render_plan_compile(ctx, win, &plan, force);
+iui_frame_end(ctx);
 ```
+If `compiled == false`, nothing in `win` is paint- or layout-dirty — skip GPU submission completely (`0%` idle GPU).
 
-### Quad Primitive Kinds (`q->params[2]`)
-| `kind` | Description | Reference Shaders |
-| :--- | :--- | :--- |
-| `0` | Analytical SDF rounded rectangle + optional crisp inner border | `shaders/ui_sdf.frag`, `shaders/webgpu/ui_sdf.wgsl`, `shaders/webgl2/ui_sdf.frag` |
-| `1` | Alpha/R8 glyph coverage from text atlas (`q->uv`) | Same |
-| `2` | Premultiplied RGBA8 UI icon (`q->uv`) | `shaders/ui_sdf.frag` |
-| `3` | Mipmapped 4× RGSS rounded/rotated artwork (`params.w = rot_rad`) | `shaders/ui_sdf.frag` |
-| `4` | Analytical C∞ radial ColorBloom glow clipped to `sdRoundBox` | `shaders/ui_sdf.frag` |
-| `5` | Analytical circular progress ring arc with rounded end-caps | All 3 backends |
-| `6` | Seamless oriented SDF polyline / capsule segment (sparklines, checkmarks, visualizers) | All 3 backends |
-| `7` | 5×5 Gaussian blurred artwork backdrop + 3-stop legibility scrim | `shaders/ui_sdf.frag` |
+### Flat Render Command Stream (`iui_cmd_kind_t`)
+| Command | GPU Responsibilities |
+| :--- | :--- |
+| `IUI_CMD_RECT` | Analytical SDF rounded rectangle + optional crisp border + solid / linear / radial gradient with 2D Laplacian blue-noise dithering. |
+| `IUI_CMD_SHADOW` | Single-quad analytical `erf` Gaussian rounded-box drop shadow (`shadow_ox`, `shadow_oy`, `shadow_blur`, `shadow_spread`). |
+| `IUI_CMD_TEXT` | Multi-span rich text (`plan->text_arena`, `plan->spans`) with OLED-safe 4-phase horizontal fractional grayscale glyphs (`0.00..0.75 px`). |
+| `IUI_CMD_ICON` / `IUI_CMD_IMAGE` | Crisp vector/atlas icon or image quad (`image_fit`). |
+| `IUI_CMD_VECTOR_PATH` | Pre-tessellated 2D vector triangles from `plan->vec_mesh` (`<= 0.12 px` flatness tolerance), rendered with 4× MSAA. |
+| `IUI_CMD_BACKDROP_BLUR` | Pooled half/quarter-res Dual Kawase frosted backdrop blur pass clipped to rounded rect. |
+| `IUI_CMD_CLIP_PUSH` / `IUI_CMD_CLIP_POP` | Hardware scissor + anti-aliased rounded-rect clip stack. |
+| `IUI_CMD_LAYER_PUSH` / `IUI_CMD_LAYER_POP` | Subtree 2D affine transform (`iui_affine2d_t`) + group opacity compositing. |
 
-All shader outputs use **premultiplied alpha** (`ONE, ONE_MINUS_SRC_ALPHA`).
+### Optical & Color-Space Parity Requirements
+1. **Linear-Light `RGBA16F` Offscreen + 4× MSAA:** Composite premultiplied alpha (`ONE, ONE_MINUS_SRC_ALPHA`) in linear light (`VK_FORMAT_R16G16B16A16_SFLOAT` + `VK_SAMPLE_COUNT_4_BIT` resolve on Vulkan) before final sRGB swapchain resolve.
+2. **OLED 4-Phase CIE $L^*$ Typography:** Rasterize grayscale coverage with `FT_LOAD_TARGET_LIGHT` + stem darkening across 4 horizontal phases, snap glyph quads to integer physical pixels, and apply the continuous CIE $L^*$ foreground-luminance curve (`mix(1 - (1 - cov)^1.95, cov^1.48, Y^(1/3))`) across all shader targets.
+3. **Reference Shaders:**
+   - **Vulkan SPIR-V (GLSL 450):** `shaders/ui_sdf.{vert,frag}`, `shaders/ui_vector.{vert,frag}`, `shaders/ui_blur.{vert,frag}`
+   - **WebGPU (WGSL):** `shaders/webgpu/ui_sdf.wgsl`, `ui_vector.wgsl`, `ui_blur.wgsl`
+   - **WebGL2 (GLSL ES 3.00):** `shaders/webgl2/ui_sdf.{vert,frag}`, `ui_vector.{vert,frag}`, `ui_blur.{vert,frag}`
 
 ---
 
-## 3. Drive `iui_app_t` (`include/igniteui/core/iui_app.h`)
+## 3. Event Loop & Input Forwarding (`include/igniteui/core/iui_event.h`)
 
-Your platform runner simply initializes `iui_app_core_init(&app, desc, &measurer, w, h, scale)` and forwards platform events:
+Forward platform events directly into the retained scene graph (which executes live-geometry Capture → Target → Bubble routing):
+- `iui_win_resize(ctx, win, logical_w, logical_h, dpi_scale)`
+- `iui_input_pointer_move(ctx, win, lx, ly, now_ms)`
+- `iui_input_pointer_down(ctx, win, lx, ly, btn, now_ms)` / `iui_input_pointer_up(...)` (`0` = left, `1` = middle, `2` = right)
+- `iui_input_wheel(ctx, win, lx, ly, dx, dy, now_ms)`
+- `iui_input_key(ctx, win, key, mods, pressed, now_ms)`
+- `iui_input_text(ctx, win, utf8, now_ms)` / `iui_input_ime_preedit(ctx, win, utf8, cursor, now_ms)`
 
-- `iui_app_on_resize(&app, logical_w, logical_h, dpi_scale)`
-- `iui_app_on_pointer_motion(&app, logical_x, logical_y)`
-- `iui_app_on_pointer_button(&app, btn_idx, pressed, now_ms)` (`0 = left`, `2 = right`)
-- `iui_app_on_scroll(&app, dx, dy)`
-- `iui_app_on_key(&app, &key_ev, now_ms)`
-- `bool animating = iui_app_step_frame(&app, &renderer, now_ms);`
+Each wake iteration drains async/timer/animation work:
+```c
+(void)iui_async_drain(ctx);
+(void)iui_timers_tick(ctx, now_ms);
+bool anim_active = iui_anim_tick(ctx, dt_sec);
+bool tick_wants  = on_tick ? on_tick(ctx, dt_sec, ud) : false;
+```
+When `!anim_active && !tick_wants`, sleep indefinitely (`poll(..., -1)`) at **0% idle CPU / 0% idle GPU** until the next OS event, `timerfd` deadline (`iui_timers_next_deadline_ms`), or async worker `wake()` pulse.
 
-When `animating == false`, sleep completely (0% idle CPU / 0% idle GPU) until the next OS input or resize event.
+---
 
-Reference runners:
-- **Linux Wayland + Vulkan:** `src/backends/wayland/iui_app_wayland.c`
-- **Browser WASM + WebGPU/WebGL2:** `src/backends/wasm/iui_wasm.c` + `site/ignite_host.js`
+## 4. Reference Implementations & Agent CLI Contract
+
+Every desktop backend should wire the standard agent-native CLI flags (`--size WxH`, `--font-size N`, `--theme dark|light`, `--dpi S`, `--route HASH`, `--headless`, `--audit-json`, `--dump-tree`, `--trace-json`, `--render-png PATH`, `--ctl-sock PATH`) so `ignite-ui-verify`, `ignite-ui-audit`, and `ignite-ui-ctl` work out of the box on every app.
+
+- **Native Linux Wayland + Vulkan:** `src/backends/wayland/iui_wayland.c`, `src/backends/vulkan/iui_vk.c`, `src/backends/vulkan/iui_text_atlas.c`
+- **Freestanding WASM + WebGPU/WebGL2:** `src/backends/wasm/iui_wasm.c`, `src/backends/wasm/wasm_libc.c`, `site/ignite_host.js`

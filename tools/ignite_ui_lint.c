@@ -1,28 +1,28 @@
 /*
- * ignite-ui-lint — Standalone Pure-C11 Static Design-System & Core-Isolation Linter (v1.0)
+ * ignite-ui-lint — Standalone Pure-C11 Token-Aware Design-System & Core-Isolation Linter (v0.1.0)
  *
- * Enforces Ignite UI v1.0 invariants mechanically with zero Python and zero allowlists:
- *   - CORE_ISOLATION: include/igniteui/core/ and src/core/ must never include OS/POSIX/GPU/font/image headers.
- *   - NO_LEGACY_CLAY: flags any leftover v0.3.0 Clay or immediate-mode macros/headers.
- *   - RAW_PIXEL_BP:   raw pixel viewport breakpoint comparisons instead of iui_breakpoint().
- *   - RAW_FIXED_PX:   unscaled iui_px(N > 6) layout dimensions instead of iui_rem()/iui_pct()/iui_grow().
- *   - RAW_COLOR_LIT:  hardcoded opaque iui_rgba()/iui_rgba_hex() literals instead of semantic IUI_TOK_*.
- *   - DIM_FG_MUTED:   fg_muted used on readable text.
- *   - PIPE_CARET:     literal '|' caret hack in text strings.
- *   - SNPRINTF_SELF:  self-overlapping snprintf(buf, ..., buf).
+ * Multi-line ISO C11 lexer/token scanner (zero false positives in comments or strings):
+ *   - CORE_ISOLATION:   include/igniteui/core/ and src/core/ must never include OS/POSIX/GPU/font/image headers.
+ *   - NO_LEGACY_CLAY:   flags any leftover v0.3.0 Clay or immediate-mode macros/headers.
+ *   - RAW_PIXEL_BP:     raw pixel viewport breakpoint comparisons instead of iui_breakpoint().
+ *   - RAW_FIXED_PX:     unscaled iui_px(N > 6) layout dimensions (including multi-line calls).
+ *   - RAW_COLOR_LIT:    hardcoded opaque iui_rgba()/iui_rgba_hex() literals (including multi-line calls).
+ *   - DIM_FG_MUTED:     fg_muted used on readable text.
+ *   - PIPE_CARET:       literal '|' caret hack in text strings.
+ *   - SNPRINTF_SELF:    self-overlapping snprintf(buf, ..., buf).
+ *   - ICON_BTN_NO_A11Y: IUI_ICON_BUTTON / iui_build_icon_button compound literal missing .a11y_label.
  *
  * Usage:
  *   ignite-ui-lint [--json] <file1.c> [file2.c ...]
  *
  * Escape hatch (optical/hardware constants only):
- *   Add an inline `iui-lint-ok: <reason>` block comment on the same line.
+ *   Add an inline `iui-lint-ok: <reason>` block comment on the relevant line.
  */
 #define _POSIX_C_SOURCE 200809L
 
 #include <ctype.h>
-#include <math.h>
-#include <regex.h>
 #include <stdbool.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -51,32 +51,6 @@ static void add_finding(const char *file, int line, const char *rule,
     snprintf(f->fix, sizeof(f->fix), "%s", fix);
 }
 
-static bool has_ok_comment(const char *line) {
-    const char *p = strstr(line, "/*");
-    while (p) {
-        p += 2;
-        while (*p && isspace((unsigned char)*p)) p++;
-        if (strncmp(p, "iui-lint-ok:", 12) == 0) {
-            p += 12;
-            while (*p && isspace((unsigned char)*p)) p++;
-            const char *end = strstr(p, "*/");
-            if (end && end > p) return true;
-        }
-        p = strstr(p, "/*");
-    }
-    return false;
-}
-
-static bool is_comment_only_line(const char *line) {
-    const char *p = line;
-    while (*p && isspace((unsigned char)*p)) p++;
-    if (*p == '\0') return true;
-    if (p[0] == '/' && p[1] == '/') return true;
-    if (p[0] == '*') return true;
-    if (p[0] == '/' && p[1] == '*') return true;
-    return false;
-}
-
 static bool is_core_path(const char *path) {
     return strstr(path, "include/igniteui/core/") != NULL ||
            strstr(path, "src/core/") != NULL ||
@@ -89,50 +63,234 @@ static bool is_toolkit_internal_path(const char *path) {
            strstr(path, "include/igniteui/backends/") != NULL;
 }
 
-static bool is_ident_char(char c) {
-    return isalnum((unsigned char)c) || c == '_';
+/* ==================== C11 Lexer / Token Stream ==================== */
+
+typedef enum {
+    TOK_IDENT = 0,
+    TOK_NUMBER,
+    TOK_STRING,
+    TOK_CHAR,
+    TOK_PUNCT,
+    TOK_PP_LINE
+} tok_kind_t;
+
+typedef struct {
+    tok_kind_t  kind;
+    int         line;
+    const char *start;
+    size_t      len;
+} token_t;
+
+typedef struct {
+    token_t *items;
+    size_t   count;
+    size_t   cap;
+    bool    *ok_lines;
+    int      max_line;
+} lex_result_t;
+
+static void lex_push(lex_result_t *lr, tok_kind_t kind, int line, const char *start, size_t len) {
+    if (lr->count >= lr->cap) {
+        size_t nc = lr->cap ? lr->cap * 2u : 512u;
+        token_t *ni = (token_t *)realloc(lr->items, nc * sizeof(token_t));
+        if (!ni) return;
+        lr->items = ni;
+        lr->cap = nc;
+    }
+    lr->items[lr->count++] = (token_t){ kind, line, start, len };
 }
 
-static regex_t re_bp;
-static regex_t re_px;
-static regex_t re_color;
-static regex_t re_clay;
-static regex_t re_snprintf;
-
-static bool compile_regexes(void) {
-    if (regcomp(&re_bp,
-                "(avail_w|win_w|content_w|panel_w|width|height)[[:space:]]*(<|<=|>|>=)[[:space:]]*([0-9]{3,4})(\\.[0-9]+)?f?",
-                REG_EXTENDED) != 0) return false;
-    if (regcomp(&re_px,
-                "iui_px[[:space:]]*\\([[:space:]]*([0-9]+(\\.[0-9]+)?)f?[[:space:]]*\\)",
-                REG_EXTENDED) != 0) return false;
-    if (regcomp(&re_color,
-                "iui_rgba(_hex)?[[:space:]]*\\(([^\\)]*)\\)",
-                REG_EXTENDED) != 0) return false;
-    if (regcomp(&re_clay,
-                "\\b(CLAY|CLAY_ID|CLAY_TEXT|Clay_Layout|iui_w_button)\\b|clay\\.h",
-                REG_EXTENDED) != 0) return false;
-    if (regcomp(&re_snprintf,
-                "snprintf[[:space:]]*\\([[:space:]]*([A-Za-z_][A-Za-z0-9_]*)[[:space:]]*,",
-                REG_EXTENDED) != 0) return false;
-    return true;
+static void mark_ok_line(lex_result_t *lr, int line) {
+    if (line <= 0) return;
+    if (line >= lr->max_line) {
+        int nm = lr->max_line ? lr->max_line * 2 : 256;
+        while (nm <= line) nm *= 2;
+        bool *nb = (bool *)realloc(lr->ok_lines, (size_t)nm * sizeof(bool));
+        if (!nb) return;
+        memset(nb + lr->max_line, 0, (size_t)(nm - lr->max_line) * sizeof(bool));
+        lr->ok_lines = nb;
+        lr->max_line = nm;
+    }
+    lr->ok_lines[line] = true;
 }
 
-static void free_regexes(void) {
-    regfree(&re_bp);
-    regfree(&re_px);
-    regfree(&re_color);
-    regfree(&re_clay);
-    regfree(&re_snprintf);
+static bool line_is_ok(const lex_result_t *lr, int line) {
+    return (line > 0 && line < lr->max_line && lr->ok_lines[line]);
 }
 
-static void check_core_isolation(const char *path, int lno, const char *line) {
-    const char *p = line;
-    while (*p && isspace((unsigned char)*p)) p++;
-    if (*p != '#') return;
-    p++;
+static bool tok_eq(const token_t *t, const char *s) {
+    size_t sl = strlen(s);
+    return t->len == sl && memcmp(t->start, s, sl) == 0;
+}
+
+static bool is_id_start(unsigned char c) { return isalpha(c) || c == '_'; }
+static bool is_id_cont(unsigned char c)  { return isalnum(c) || c == '_'; }
+
+static void lex_c11(const char *src, lex_result_t *lr) {
+    memset(lr, 0, sizeof(*lr));
+    const char *p = src;
+    int line = 1;
+    bool at_line_start = true;
+
+    while (*p) {
+        unsigned char c = (unsigned char)*p;
+        if (c == '\n') {
+            line++;
+            at_line_start = true;
+            p++;
+            continue;
+        }
+        if (c == ' ' || c == '\t' || c == '\r' || c == '\f' || c == '\v') {
+            p++;
+            continue;
+        }
+
+        /* Line comment */
+        if (p[0] == '/' && p[1] == '/') {
+            p += 2;
+            while (*p && *p != '\n') p++;
+            continue;
+        }
+
+        /* Block comment — check for iui-lint-ok: <reason> */
+        if (p[0] == '/' && p[1] == '*') {
+            int start_line = line;
+            const char *cstart = p + 2;
+            p += 2;
+            while (*p && !(p[0] == '*' && p[1] == '/')) {
+                if (*p == '\n') line++;
+                p++;
+            }
+            const char *cend = p;
+            if (p[0] == '*' && p[1] == '/') p += 2;
+
+            /* Inspect comment body for iui-lint-ok: <non-empty> */
+            const char *q = cstart;
+            while (q < cend && isspace((unsigned char)*q)) q++;
+            if ((size_t)(cend - q) > 12u && strncmp(q, "iui-lint-ok:", 12) == 0) {
+                q += 12;
+                while (q < cend && isspace((unsigned char)*q)) q++;
+                if (q < cend) {
+                    for (int ln = start_line; ln <= line; ln++) mark_ok_line(lr, ln);
+                }
+            }
+            continue;
+        }
+
+        /* Preprocessor directive line (handle #include checks cleanly) */
+        if (at_line_start && c == '#') {
+            int pline = line;
+            const char *pstart = p;
+            while (*p && *p != '\n') {
+                if (p[0] == '\\' && p[1] == '\n') { line++; p += 2; continue; }
+                if (p[0] == '/' && p[1] == '/') break;
+                if (p[0] == '/' && p[1] == '*') break;
+                p++;
+            }
+            lex_push(lr, TOK_PP_LINE, pline, pstart, (size_t)(p - pstart));
+            at_line_start = false;
+            continue;
+        }
+
+        at_line_start = false;
+
+        /* String literal */
+        if (c == '"') {
+            int sline = line;
+            const char *sstart = p++;
+            while (*p && *p != '"') {
+                if (*p == '\\' && p[1]) {
+                    if (p[1] == '\n') line++;
+                    p += 2;
+                    continue;
+                }
+                if (*p == '\n') line++;
+                p++;
+            }
+            if (*p == '"') p++;
+            lex_push(lr, TOK_STRING, sline, sstart, (size_t)(p - sstart));
+            continue;
+        }
+
+        /* Char literal */
+        if (c == '\'') {
+            int cline = line;
+            const char *cstart = p++;
+            while (*p && *p != '\'') {
+                if (*p == '\\' && p[1]) { p += 2; continue; }
+                if (*p == '\n') line++;
+                p++;
+            }
+            if (*p == '\'') p++;
+            lex_push(lr, TOK_CHAR, cline, cstart, (size_t)(p - cstart));
+            continue;
+        }
+
+        /* Identifier */
+        if (is_id_start(c)) {
+            int iline = line;
+            const char *istart = p++;
+            while (*p && is_id_cont((unsigned char)*p)) p++;
+            lex_push(lr, TOK_IDENT, iline, istart, (size_t)(p - istart));
+            continue;
+        }
+
+        /* Numeric literal */
+        if (isdigit(c) || (c == '.' && isdigit((unsigned char)p[1]))) {
+            int nline = line;
+            const char *nstart = p++;
+            while (*p && (isalnum((unsigned char)*p) || *p == '.' || *p == '_')) {
+                if ((*p == 'e' || *p == 'E' || *p == 'p' || *p == 'P') &&
+                    (p[1] == '+' || p[1] == '-')) {
+                    p += 2;
+                    continue;
+                }
+                p++;
+            }
+            lex_push(lr, TOK_NUMBER, nline, nstart, (size_t)(p - nstart));
+            continue;
+        }
+
+        /* Multi-character punctuators */
+        if ((p[0] == '<' && p[1] == '=') || (p[0] == '>' && p[1] == '=') ||
+            (p[0] == '=' && p[1] == '=') || (p[0] == '!' && p[1] == '=') ||
+            (p[0] == '-' && p[1] == '>') || (p[0] == '&' && p[1] == '&') ||
+            (p[0] == '|' && p[1] == '|')) {
+            lex_push(lr, TOK_PUNCT, line, p, 2u);
+            p += 2;
+            continue;
+        }
+
+        lex_push(lr, TOK_PUNCT, line, p, 1u);
+        p++;
+    }
+}
+
+static void lex_free(lex_result_t *lr) {
+    free(lr->items);
+    free(lr->ok_lines);
+    memset(lr, 0, sizeof(*lr));
+}
+
+/* ==================== Token-Level Rules ==================== */
+
+static void check_pp_line(const char *path, bool core_file, const lex_result_t *lr, const token_t *t) {
+    if (line_is_ok(lr, t->line)) return;
+    char buf[512];
+    size_t cp = t->len < sizeof(buf) - 1u ? t->len : sizeof(buf) - 1u;
+    memcpy(buf, t->start, cp);
+    buf[cp] = '\0';
+
+    const char *p = buf + 1;
     while (*p && isspace((unsigned char)*p)) p++;
     if (strncmp(p, "include", 7) != 0) return;
+
+    if (strstr(p, "clay.h") != NULL) {
+        add_finding(path, t->line, "NO_LEGACY_CLAY",
+                    "Legacy clay.h include detected",
+                    "Use <igniteui/igniteui.h> DOD retained core.");
+    }
+    if (!core_file) return;
 
     static const char *const k_banned[] = {
         "<unistd.h>", "<fcntl.h>", "<pthread.h>", "<dlfcn.h>", "<poll.h>",
@@ -144,120 +302,221 @@ static void check_core_isolation(const char *path, int lno, const char *line) {
         if (strstr(p, k_banned[i]) != NULL) {
             char msg[256];
             snprintf(msg, sizeof(msg), "Forbidden non-ISO-C11 header '%s' in pure core file", k_banned[i]);
-            add_finding(path, lno, "CORE_ISOLATION", msg,
+            add_finding(path, t->line, "CORE_ISOLATION", msg,
                         "Keep include/igniteui/core/ and src/core/ 100% pure ISO C11; route OS/GPU via iui_backend_vtable_t.");
             return;
         }
     }
 }
 
+static size_t find_matching_paren(const lex_result_t *lr, size_t open_idx) {
+    int depth = 0;
+    for (size_t i = open_idx; i < lr->count; i++) {
+        if (lr->items[i].kind == TOK_PUNCT) {
+            if (tok_eq(&lr->items[i], "(")) depth++;
+            else if (tok_eq(&lr->items[i], ")")) {
+                depth--;
+                if (depth == 0) return i;
+            }
+        }
+    }
+    return lr->count;
+}
+
+static bool range_has_ok(const lex_result_t *lr, int l0, int l1) {
+    for (int ln = l0; ln <= l1; ln++) {
+        if (line_is_ok(lr, ln)) return true;
+    }
+    return false;
+}
+
+static double parse_tok_double(const token_t *t) {
+    char num[64];
+    size_t cp = t->len < sizeof(num) - 1u ? t->len : sizeof(num) - 1u;
+    memcpy(num, t->start, cp);
+    num[cp] = '\0';
+    return strtod(num, NULL);
+}
+
+static bool is_bp_var(const token_t *t) {
+    return tok_eq(t, "avail_w") || tok_eq(t, "win_w") || tok_eq(t, "content_w") ||
+           tok_eq(t, "panel_w") || tok_eq(t, "width") || tok_eq(t, "height");
+}
+
+static bool is_cmp_op(const token_t *t) {
+    return tok_eq(t, "<") || tok_eq(t, "<=") || tok_eq(t, ">") || tok_eq(t, ">=");
+}
+
 static void lint_file(const char *path) {
-    FILE *fp = fopen(path, "r");
+    FILE *fp = fopen(path, "rb");
     if (!fp) {
         add_finding(path, 0, "IO_ERROR", "Unable to open file", "Check path");
         return;
     }
+    if (fseek(fp, 0, SEEK_END) != 0) { fclose(fp); return; }
+    long sz = ftell(fp);
+    if (sz < 0) { fclose(fp); return; }
+    rewind(fp);
+    char *src = (char *)malloc((size_t)sz + 1u);
+    if (!src) { fclose(fp); return; }
+    size_t rd = fread(src, 1u, (size_t)sz, fp);
+    src[rd] = '\0';
+    fclose(fp);
 
     bool core_file     = is_core_path(path);
     bool internal_file = is_toolkit_internal_path(path);
 
-    char line[4096];
-    int lno = 0;
-    while (fgets(line, (int)sizeof(line), fp)) {
-        lno++;
-        size_t len = strlen(line);
-        while (len > 0u && (line[len - 1u] == '\n' || line[len - 1u] == '\r')) line[--len] = '\0';
+    lex_result_t lr;
+    lex_c11(src, &lr);
 
-        if (is_comment_only_line(line)) continue;
-        if (core_file) check_core_isolation(path, lno, line);
-        if (has_ok_comment(line)) continue;
+    for (size_t i = 0u; i < lr.count; i++) {
+        const token_t *t = &lr.items[i];
 
-        /* 1. Zero legacy Clay leftovers */
-        regmatch_t m[6];
-        if (regexec(&re_clay, line, 6, m, 0) == 0) {
-            add_finding(path, lno, "NO_LEGACY_CLAY",
-                        "Legacy v0.3.0 Clay or immediate-mode API reference detected",
-                        "Migrate cleanly onto v1.0 DOD retained builder API (IUI_BOX, IUI_CARD, IUI_BUTTON, etc.).");
+        if (t->kind == TOK_PP_LINE) {
+            check_pp_line(path, core_file, &lr, t);
+            continue;
         }
 
-        /* 2. Self-overlapping snprintf(buf, sizeof(buf), ..., buf) */
-        if (regexec(&re_snprintf, line, 6, m, 0) == 0) {
-            size_t ilen = (size_t)(m[1].rm_eo - m[1].rm_so);
-            if (ilen > 0u && ilen < 64u) {
-                char ident[64];
-                memcpy(ident, line + m[1].rm_so, ilen);
-                ident[ilen] = '\0';
-                const char *rest = line + m[0].rm_eo;
-                const char *hit = strstr(rest, ident);
-                while (hit) {
-                    bool lb = (hit == rest) || !is_ident_char(hit[-1]);
-                    bool rb = !is_ident_char(hit[ilen]);
-                    if (lb && rb && (hit == rest || hit[-1] != '.' || hit[-1] != '>')) {
-                        /* Ignore sizeof(ident) */
-                        bool is_sizeof = (hit >= rest + 7 && strncmp(hit - 7, "sizeof(", 7) == 0);
-                        if (!is_sizeof) {
-                            add_finding(path, lno, "SNPRINTF_SELF",
+        if (t->kind == TOK_STRING) {
+            if (!line_is_ok(&lr, t->line) &&
+                (tok_eq(t, "\"%s|\"") || tok_eq(t, "\"|\""))) {
+                add_finding(path, t->line, "PIPE_CARET",
+                            "Literal ASCII '|' caret hack detected",
+                            "Use IUI_TEXTFIELD / IUI_CODE_EDITOR with analytical 2px SDF caret.");
+            }
+            continue;
+        }
+
+        if (t->kind != TOK_IDENT) continue;
+
+        /* 1. Zero legacy Clay leftovers */
+        if (!line_is_ok(&lr, t->line) &&
+            (tok_eq(t, "CLAY") || tok_eq(t, "CLAY_ID") || tok_eq(t, "CLAY_TEXT") ||
+             tok_eq(t, "Clay_Layout") || tok_eq(t, "iui_w_button"))) {
+            add_finding(path, t->line, "NO_LEGACY_CLAY",
+                        "Legacy v0.3.0 Clay or immediate-mode API reference detected",
+                        "Migrate cleanly onto v0.1.0 DOD retained builder API (IUI_BOX, IUI_CARD, IUI_BUTTON, etc.).");
+        }
+
+        /* 2. Self-overlapping snprintf(buf, ..., buf) (multi-line safe) */
+        if (tok_eq(t, "snprintf") && i + 2u < lr.count && tok_eq(&lr.items[i + 1u], "(")) {
+            size_t close_idx = find_matching_paren(&lr, i + 1u);
+            if (close_idx < lr.count && lr.items[i + 2u].kind == TOK_IDENT &&
+                !range_has_ok(&lr, t->line, lr.items[close_idx].line)) {
+                const token_t *dst = &lr.items[i + 2u];
+                /* Only check simple identifier destination (next token is ',') */
+                if (i + 3u < close_idx && tok_eq(&lr.items[i + 3u], ",")) {
+                    for (size_t j = i + 4u; j < close_idx; j++) {
+                        if (lr.items[j].kind != TOK_IDENT) continue;
+                        if (lr.items[j].len != dst->len ||
+                            memcmp(lr.items[j].start, dst->start, dst->len) != 0) continue;
+                        /* Ignore sizeof(dst) and struct member .dst / ->dst */
+                        bool is_sizeof = (j >= 2u && tok_eq(&lr.items[j - 1u], "(") &&
+                                          tok_eq(&lr.items[j - 2u], "sizeof"));
+                        bool is_member = (j >= 1u && (tok_eq(&lr.items[j - 1u], ".") ||
+                                                      tok_eq(&lr.items[j - 1u], "->")));
+                        if (!is_sizeof && !is_member) {
+                            add_finding(path, t->line, "SNPRINTF_SELF",
                                         "Possible self-overlapping snprintf(buf, ..., buf) (UB in C11)",
                                         "Format into a temporary buffer or append via iui_str_buf_t.");
                             break;
                         }
                     }
-                    hit = strstr(hit + ilen, ident);
                 }
             }
-        }
-
-        /* 3. Literal '|' pipe caret hack */
-        if (strstr(line, "\"%s|\"") != NULL || strstr(line, "\"|\"") != NULL) {
-            add_finding(path, lno, "PIPE_CARET",
-                        "Literal ASCII '|' caret hack detected",
-                        "Use iui_build_textfield() / iui_build_code_editor() with analytical 2px SDF caret.");
         }
 
         if (internal_file) continue;
 
-        /* 4. Raw pixel breakpoints */
-        if (regexec(&re_bp, line, 6, m, 0) == 0) {
-            add_finding(path, lno, "RAW_PIXEL_BP",
-                        "Raw pixel breakpoint comparison detected",
-                        "Use iui_breakpoint(tok, avail_w) (IUI_BP_XS..XL in rem).");
-        }
-
-        /* 5. Large hardcoded iui_px(N > 6) dimensions */
-        if (regexec(&re_px, line, 6, m, 0) == 0) {
-            char num[32];
-            size_t nlen = (size_t)(m[1].rm_eo - m[1].rm_so);
-            if (nlen > 0u && nlen < sizeof(num)) {
-                memcpy(num, line + m[1].rm_so, nlen);
-                num[nlen] = '\0';
-                double v = strtod(num, NULL);
-                if (v > 6.0) {
-                    add_finding(path, lno, "RAW_FIXED_PX",
-                                "Hardcoded layout dimension > 6px via iui_px()",
-                                "Express layout sizes in iui_rem(), iui_pct(), or iui_grow() for WCAG 200% scaling.");
+        /* 3. IUI_ICON_BUTTON / iui_build_icon_button missing .a11y_label */
+        if ((tok_eq(t, "IUI_ICON_BUTTON") || tok_eq(t, "iui_build_icon_button")) &&
+            i + 1u < lr.count && tok_eq(&lr.items[i + 1u], "(")) {
+            size_t close_idx = find_matching_paren(&lr, i + 1u);
+            if (close_idx < lr.count && !range_has_ok(&lr, t->line, lr.items[close_idx].line)) {
+                bool has_brace = false;
+                bool has_a11y  = false;
+                for (size_t j = i + 2u; j < close_idx; j++) {
+                    if (tok_eq(&lr.items[j], "{")) has_brace = true;
+                    if (lr.items[j].kind == TOK_IDENT && tok_eq(&lr.items[j], "a11y_label")) {
+                        has_a11y = true;
+                        break;
+                    }
+                }
+                if (has_brace && !has_a11y) {
+                    add_finding(path, t->line, "ICON_BTN_NO_A11Y",
+                                "IUI_ICON_BUTTON missing required .a11y_label (WCAG 4.1.2)",
+                                "Add .a11y_label = \"<clear action name>\" to every icon-only button.");
                 }
             }
         }
 
-        /* 6. Hardcoded opaque color literals */
-        if (regexec(&re_color, line, 6, m, 0) == 0) {
-            bool is_zero_rgba = (strstr(line, "iui_rgba(0, 0, 0, 0)") != NULL ||
-                                 strstr(line, "iui_rgba(0.0f, 0.0f, 0.0f, 0.0f)") != NULL);
-            if (!is_zero_rgba) {
-                add_finding(path, lno, "RAW_COLOR_LIT",
-                            "Hardcoded color literal iui_rgba/iui_rgba_hex in UI view",
-                            "Use semantic IUI_TOK_* tokens or iui_tone_t so Dark/Light themes stay atomic.");
+        /* 4. Raw pixel breakpoints (var < 540.0f) */
+        if (is_bp_var(t) && i + 2u < lr.count &&
+            lr.items[i + 1u].kind == TOK_PUNCT && is_cmp_op(&lr.items[i + 1u]) &&
+            lr.items[i + 2u].kind == TOK_NUMBER) {
+            if (!range_has_ok(&lr, t->line, lr.items[i + 2u].line)) {
+                double val = parse_tok_double(&lr.items[i + 2u]);
+                if (val >= 100.0 && val <= 9999.0) {
+                    add_finding(path, t->line, "RAW_PIXEL_BP",
+                                "Raw pixel breakpoint comparison detected",
+                                "Use iui_breakpoint(tok, avail_w) (IUI_BP_XS..XL in rem).");
+                }
+            }
+        }
+
+        /* 5. Multi-line iui_px(N > 6) */
+        if (tok_eq(t, "iui_px") && i + 2u < lr.count && tok_eq(&lr.items[i + 1u], "(")) {
+            size_t close_idx = find_matching_paren(&lr, i + 1u);
+            if (close_idx < lr.count && !range_has_ok(&lr, t->line, lr.items[close_idx].line)) {
+                size_t num_idx = i + 2u;
+                if (num_idx < close_idx && (tok_eq(&lr.items[num_idx], "+") || tok_eq(&lr.items[num_idx], "-"))) {
+                    num_idx++;
+                }
+                if (num_idx + 1u == close_idx && lr.items[num_idx].kind == TOK_NUMBER) {
+                    double v = parse_tok_double(&lr.items[num_idx]);
+                    if (v > 6.0) {
+                        add_finding(path, t->line, "RAW_FIXED_PX",
+                                    "Hardcoded layout dimension > 6px via iui_px()",
+                                    "Express layout sizes in iui_rem(), iui_pct(), or iui_grow() for WCAG 200% scaling.");
+                    }
+                }
+            }
+        }
+
+        /* 6. Multi-line hardcoded color literals iui_rgba(...) / iui_rgba_hex(...) */
+        if ((tok_eq(t, "iui_rgba") || tok_eq(t, "iui_rgba_hex")) &&
+            i + 1u < lr.count && tok_eq(&lr.items[i + 1u], "(")) {
+            size_t close_idx = find_matching_paren(&lr, i + 1u);
+            if (close_idx < lr.count && !range_has_ok(&lr, t->line, lr.items[close_idx].line)) {
+                bool all_zero = true;
+                int  num_count = 0;
+                for (size_t j = i + 2u; j < close_idx; j++) {
+                    if (tok_eq(&lr.items[j], ",")) continue;
+                    if (lr.items[j].kind == TOK_NUMBER && parse_tok_double(&lr.items[j]) == 0.0) {
+                        num_count++;
+                    } else {
+                        all_zero = false;
+                        break;
+                    }
+                }
+                if (!(tok_eq(t, "iui_rgba") && all_zero && num_count == 4)) {
+                    add_finding(path, t->line, "RAW_COLOR_LIT",
+                                "Hardcoded color literal iui_rgba/iui_rgba_hex in UI view",
+                                "Use semantic IUI_TOK_* tokens or iui_tone_t so Dark/Light themes stay atomic.");
+                }
             }
         }
 
         /* 7. fg_muted on readable copy */
-        if (strstr(line, "fg_muted") != NULL) {
-            add_finding(path, lno, "DIM_FG_MUTED",
+        if (tok_eq(t, "fg_muted") && !line_is_ok(&lr, t->line)) {
+            add_finding(path, t->line, "DIM_FG_MUTED",
                         "ANSI fg_muted used directly in UI view",
                         "Use IUI_TOK_FG_SECONDARY or IUI_TOK_FG_TERTIARY derived from fg_bright.");
         }
     }
-    fclose(fp);
+
+    lex_free(&lr);
+    free(src);
 }
 
 static void print_json_escaped(const char *s) {
@@ -273,17 +532,12 @@ static void print_json_escaped(const char *s) {
 int main(int argc, char **argv) {
     bool json_mode = false;
     int files_checked = 0;
-    if (!compile_regexes()) {
-        fprintf(stderr, "ignite-ui-lint: regex compile failed\n");
-        return 2;
-    }
 
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--json") == 0) {
             json_mode = true;
         } else if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0) {
             printf("Usage: ignite-ui-lint [--json] <file1.c> [file2.c ...]\n");
-            free_regexes();
             return 0;
         } else {
             lint_file(argv[i]);
@@ -293,7 +547,6 @@ int main(int argc, char **argv) {
 
     if (files_checked == 0) {
         fprintf(stderr, "ignite-ui-lint: no input files\n");
-        free_regexes();
         return 2;
     }
 
@@ -320,6 +573,5 @@ int main(int argc, char **argv) {
                g_finding_count == 0 ? "PASS" : "FAIL", files_checked, g_finding_count);
     }
 
-    free_regexes();
     return g_finding_count == 0 ? 0 : 1;
 }

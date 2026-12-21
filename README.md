@@ -1,6 +1,6 @@
 # Ignite UI (`libigniteui`) v1.0
 
-> **Pure ISO C11 Data-Oriented Retained UI Framework** — SolidJS-Inspired Fine-Grained Signals, Owned Flexbox & CSS Grid, 4× MSAA Linear-Light Post-FX GPU Engine — Ogre Linux Project
+> **Pure ISO C11 Data-Oriented Retained UI Framework** — SolidJS-Inspired Fine-Grained Signals, Owned Flexbox & CSS Grid, 4× MSAA Linear-Light Post-FX GPU Engine — Stonebreak Labs
 
 Ignite UI `v1.0` delivers GPUI/Qt/SolidJS-class architecture in a lean, hardware-first **pure ISO C11** library (`-std=c11`, zero runtime VM, zero templating DSL, zero codegen outside the C compiler, zero Python in builds or tests). A single pure-`.c` application compiles unchanged to **native Linux Wayland + Vulkan (`144 Hz`, `0 MiB` idle dGPU VRAM, `0%` idle CPU)** and **freestanding WebAssembly (`clang --target=wasm32 -nostdlib` + `rust-lld`, WebGPU WGSL with automatic WebGL2 GLSL ES 3.00 fallback)**.
 

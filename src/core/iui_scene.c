@@ -195,6 +195,7 @@ void iui_ctx_destroy(iui_ctx_t *ctx) {
     iui_anim_shutdown_ctx(ctx);
     iui_event_shutdown_ctx(ctx);
     iui_a11y_shutdown_ctx(ctx);
+    iui_trace_shutdown_ctx(ctx);
 
     iui_mem_free(&a, ctx->nodes.free_stack);
     iui_mem_free(&a, ctx->nodes.parent);
@@ -541,6 +542,9 @@ void iui_node_mark_dirty(iui_ctx_t *ctx, iui_node_t node, uint8_t mask) {
 
     iui_nodes_soa_t *n = &ctx->nodes;
     n->dirty[idx] |= mask;
+    if (ctx->trace_enabled) {
+        iui_trace_record(ctx, IUI_TRACE_NODE_DIRTY, node.raw, (uint32_t)mask, 0u, 0u);
+    }
 
     if (mask & IUI_DIRTY_LAYOUT) {
         n->layout_out[idx].cache_valid = false;

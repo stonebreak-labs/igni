@@ -18,3 +18,4 @@
 #include "iui_builder.c"
 #include "iui_doc.c"
 #include "iui_components.c"
+#include "iui_trace.c"

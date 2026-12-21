@@ -804,6 +804,13 @@ static void iui_mark_downstream(iui_ctx_t *ctx, uint32_t sig_idx, uint8_t target
 
 static void iui_sig_changed(iui_ctx_t *ctx, uint32_t idx) {
     ctx->sigs.version[idx]++;
+    if (ctx->trace_enabled) {
+        iui_trace_record(ctx, IUI_TRACE_SIGNAL_WRITE,
+                         iui_handle_make(idx, ctx->sigs.generation[idx]),
+                         (uint32_t)ctx->sigs.kind[idx],
+                         ctx->sigs.subs[idx].count,
+                         ctx->sigs.version[idx]);
+    }
     iui_mark_downstream(ctx, idx, IUI_REACT_DIRTY);
     if (ctx->batch_depth == 0u && !ctx->flushing) {
         iui_reactive_flush(ctx);

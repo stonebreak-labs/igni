@@ -799,9 +799,9 @@ static void test_devtools_and_verify_matrices(void) {
     {
         char *argv[] = { "./bin/ignite-ui-schema", NULL };
         proc_res_t r = run_exec_capture(argv);
-        CHECK(r.rc == 0 && r.out && strstr(r.out, "\"version\": \"1.0.0\"") != NULL &&
+        CHECK(r.rc == 0 && r.out && strstr(r.out, "\"version\": \"0.1.0\"") != NULL &&
               strstr(r.out, "IUI_CODE_EDITOR") != NULL,
-              "ignite-ui-schema emits valid v1.0 component catalog");
+              "ignite-ui-schema emits valid v0.1.0 component catalog");
         proc_res_free(&r);
     }
 

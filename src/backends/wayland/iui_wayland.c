@@ -1156,6 +1156,19 @@ static void wl_handle_ctl_client(iui_wl_backend_t *be, int cfd) {
         ctl_settle_frame(be);
         iui_inspector_dump_json(ctx, iui_ctx_inspector(ctx), &resp);
         iui_str_buf_append_cstr(&resp, "\n");
+    } else if (strcmp(line, "trace") == 0 || strcmp(line, "trace dump") == 0) {
+        ctl_settle_frame(be);
+        iui_trace_write_json(ctx, &resp);
+        iui_str_buf_append_cstr(&resp, "\n");
+    } else if (strcmp(line, "trace on") == 0) {
+        iui_trace_set_enabled(ctx, true);
+        iui_str_buf_set_cstr(&resp, "{\"ok\":true,\"enabled\":true}\n");
+    } else if (strcmp(line, "trace off") == 0) {
+        iui_trace_set_enabled(ctx, false);
+        iui_str_buf_set_cstr(&resp, "{\"ok\":true,\"enabled\":false}\n");
+    } else if (strcmp(line, "trace clear") == 0) {
+        iui_trace_clear(ctx);
+        iui_str_buf_set_cstr(&resp, "{\"ok\":true,\"cleared\":true}\n");
     } else if (strncmp(line, "hover ", 6) == 0) {
         float x = 0.0f, y = 0.0f;
         if (sscanf(line + 6, "%f %f", &x, &y) == 2) {
@@ -1462,6 +1475,9 @@ void iui_wl_cli_parse(iui_wl_cli_t *cli, int argc, char **argv) {
         } else if (strcmp(argv[i], "--dump-tree") == 0) {
             cli->dump_tree = true;
             cli->headless  = true;
+        } else if (strcmp(argv[i], "--trace-json") == 0) {
+            cli->trace_json = true;
+            cli->headless   = true;
         } else if ((strcmp(argv[i], "--render-png") == 0 || strcmp(argv[i], "--screenshot") == 0) && i + 1 < argc) {
             cli->render_png = argv[++i];
             cli->headless   = true;
@@ -1498,6 +1514,10 @@ int iui_wl_app_run(const iui_wl_app_desc_t *desc, int argc, char **argv) {
     be.on_tick     = desc->on_tick;
     be.on_tick_ud  = desc->ud;
 
+    if (cli.trace_json || (cli.ctl_sock && cli.ctl_sock[0])) {
+        iui_trace_set_enabled(ctx, true);
+    }
+
     if (desc->on_mount) desc->on_mount(ctx, win, desc->ud);
     ctl_settle_frame(&be);
 
@@ -1511,14 +1531,27 @@ int iui_wl_app_run(const iui_wl_app_desc_t *desc, int argc, char **argv) {
     }
 
     int rc = 0;
-    if (cli.audit_json || cli.dump_tree || (cli.render_png && !cli.ctl_sock)) {
+    if (cli.audit_json || cli.dump_tree || cli.trace_json || (cli.render_png && !cli.ctl_sock)) {
         if (cli.render_png) {
             if (!iui_wl_backend_render_win(&be, win, true, cli.render_png, NULL)) rc = 1;
+        } else if (cli.trace_json) {
+            /* Compile one render plan so render_compile appears in causal trace */
+            iui_render_plan_t tmp_plan;
+            iui_render_plan_init(&tmp_plan, iui_alloc_default());
+            (void)iui_render_plan_compile(ctx, win, &tmp_plan, true);
+            iui_render_plan_free(&tmp_plan);
         }
         if (cli.dump_tree) {
             iui_str_buf_t out;
             iui_str_buf_init(&out, iui_alloc_default());
             iui_a11y_dump_json(ctx, win, &out);
+            printf("%s\n", iui_str_buf_cstr(&out));
+            iui_str_buf_free(&out);
+        }
+        if (cli.trace_json) {
+            iui_str_buf_t out;
+            iui_str_buf_init(&out, iui_alloc_default());
+            iui_trace_write_json(ctx, &out);
             printf("%s\n", iui_str_buf_cstr(&out));
             iui_str_buf_free(&out);
         }

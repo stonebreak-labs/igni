@@ -578,5 +578,9 @@ bool iui_render_plan_compile(iui_ctx_t *ctx, iui_win_t win, iui_render_plan_t *p
 
     iui_compile_node(ctx, ridx, plan);
     plan->compile_count++;
+    if (ctx->trace_enabled) {
+        iui_trace_record(ctx, IUI_TRACE_RENDER_COMPILE, win.raw,
+                         plan->cmd_count, 0u, plan->compile_count);
+    }
     return true;
 }

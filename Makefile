@@ -6,7 +6,8 @@ CLANG           ?= clang
 MUSL_CC         ?= musl-gcc
 WASM_LD         ?= $(shell command -v wasm-ld || { S=$$(rustc --print sysroot 2>/dev/null); [ -x "$$S/lib/rustlib/x86_64-unknown-linux-gnu/bin/rust-lld" ] && echo "$$S/lib/rustlib/x86_64-unknown-linux-gnu/bin/rust-lld -flavor wasm"; })
 PREFIX          ?= /usr/local
-VERSION         := 1.0.0
+DESTDIR         ?=
+VERSION         := 0.1.0
 
 BUILD_DIR  := build
 BIN_DIR    := bin
@@ -40,6 +41,7 @@ CORE_HEADERS := \
 	include/igniteui/core/iui_builder.h \
 	include/igniteui/core/iui_doc.h \
 	include/igniteui/core/iui_components.h \
+	include/igniteui/core/iui_trace.h \
 	include/igniteui/core/iui_app.h \
 	include/igniteui/core/iui_workbench.h
 
@@ -59,7 +61,8 @@ CORE_SRCS := \
 	src/core/iui_render_plan.c \
 	src/core/iui_builder.c \
 	src/core/iui_doc.c \
-	src/core/iui_components.c
+	src/core/iui_components.c \
+	src/core/iui_trace.c
 
 CORE_OBJS := \
 	$(BUILD_DIR)/iui_types.o \
@@ -75,7 +78,8 @@ CORE_OBJS := \
 	$(BUILD_DIR)/iui_render_plan.o \
 	$(BUILD_DIR)/iui_builder.o \
 	$(BUILD_DIR)/iui_doc.o \
-	$(BUILD_DIR)/iui_components.o
+	$(BUILD_DIR)/iui_components.o \
+	$(BUILD_DIR)/iui_trace.o
 
 WASM_CORE_CFLAGS := --target=wasm32 -std=c11 -Os -nostdlib -fno-builtin -ffreestanding \
                     -Wall -Wextra -Werror -Wshadow -Wstrict-prototypes \
@@ -83,7 +87,7 @@ WASM_CORE_CFLAGS := --target=wasm32 -std=c11 -Os -nostdlib -fno-builtin -ffreest
 
 .PHONY: all core core-musl core-wasm tools examples wasm wasm-m2 wasm-m3 wasm-site \
         test-m1 bench-m1 check-m1 m2 test-m2 test-m3 test-m3-unit test-m3-journeys \
-        test-m4 check clean
+        test-m4 test-m10 pkgconfig install check clean clean-core
 
 all: core tools examples
 
@@ -234,19 +238,50 @@ $(BUILD_DIR)/iui_wayland.o: src/backends/wayland/iui_wayland.c include/igniteui/
 	$(CC) $(NATIVE_CFLAGS) -c $< -o $@
 
 NATIVE_LIB := $(BUILD_DIR)/libigniteui_native.a
+FULL_LIB   := $(BUILD_DIR)/libigniteui.a
+PC_FILE    := $(BUILD_DIR)/igniteui.pc
 NATIVE_OBJS := $(BUILD_DIR)/iui_text_atlas.o $(BUILD_DIR)/iui_vk.o $(BUILD_DIR)/iui_wayland.o $(PROTO_OBJS)
 
 $(NATIVE_LIB): $(NATIVE_OBJS) | $(BUILD_DIR)
 	rm -f $@ && ar rcs $@ $(NATIVE_OBJS)
 
-# ── M3: Pure-C11 Developer & Agent Tooling ────────────────────────────────────
+$(FULL_LIB): $(NATIVE_OBJS) $(CORE_OBJS) | $(BUILD_DIR)
+	rm -f $@ && ar rcs $@ $(NATIVE_OBJS) $(CORE_OBJS)
+
+$(PC_FILE): Makefile | $(BUILD_DIR)
+	@printf '%s\n' \
+		'prefix=$(PREFIX)' \
+		'exec_prefix=$${prefix}' \
+		'libdir=$${exec_prefix}/lib' \
+		'includedir=$${prefix}/include' \
+		'' \
+		'Name: igniteui' \
+		'Description: Pure ISO C11 Data-Oriented Retained UI Framework (Stonebreak Labs)' \
+		'Version: $(VERSION)' \
+		'Requires.private: $(WL_PKGS)' \
+		'Libs: -L$${libdir} -ligniteui -lm' \
+		'Cflags: -I$${includedir}' > $@
+
+pkgconfig: $(PC_FILE)
+
+# ── M3 & M10: 10 Pure-C11 Developer & Agent-Native CLI Tools ──────────────────
 TOOL_LINT_BIN      := $(BIN_DIR)/ignite-ui-lint
 TOOL_VERIFY_BIN    := $(BIN_DIR)/ignite-ui-verify
 TOOL_SCHEMA_BIN    := $(BIN_DIR)/ignite-ui-schema
 TOOL_WORKBENCH_BIN := $(BIN_DIR)/ignite-ui-workbench
 TOOL_CTL_BIN       := $(BIN_DIR)/ignite-ui-ctl
+TOOL_DOC_BIN       := $(BIN_DIR)/ignite-ui-doc
+TOOL_DOCTOR_BIN    := $(BIN_DIR)/ignite-ui-doctor
+TOOL_INIT_BIN      := $(BIN_DIR)/ignite-ui-init
+TOOL_AUDIT_BIN     := $(BIN_DIR)/ignite-ui-audit
+TOOL_LEARN_BIN     := $(BIN_DIR)/ignite-ui-learn
 
-tools: $(TOOL_LINT_BIN) $(TOOL_VERIFY_BIN) $(TOOL_SCHEMA_BIN) $(TOOL_WORKBENCH_BIN) $(TOOL_CTL_BIN)
+ALL_TOOLS := \
+	$(TOOL_LINT_BIN) $(TOOL_VERIFY_BIN) $(TOOL_SCHEMA_BIN) \
+	$(TOOL_WORKBENCH_BIN) $(TOOL_CTL_BIN) $(TOOL_DOC_BIN) \
+	$(TOOL_DOCTOR_BIN) $(TOOL_INIT_BIN) $(TOOL_AUDIT_BIN) $(TOOL_LEARN_BIN)
+
+tools: $(ALL_TOOLS)
 
 $(TOOL_LINT_BIN): tools/ignite_ui_lint.c | $(BIN_DIR)
 	$(CC) $(STRICT_C11) $(OPT) $< -o $@
@@ -259,6 +294,21 @@ $(TOOL_SCHEMA_BIN): tools/ignite_ui_schema.c | $(BIN_DIR)
 
 $(TOOL_CTL_BIN): tools/ignite_ui_ctl.c | $(BIN_DIR)
 	$(CC) $(STRICT_C11) $(OPT) $(PNG_CFLAGS) $< -o $@ $(PNG_LIBS)
+
+$(TOOL_DOC_BIN): tools/ignite_ui_doc.c examples/flagship_site/site_docs_data.h examples/flagship_site/site_components_data.h $(CORE_HEADERS) | $(BIN_DIR)
+	$(CC) $(STRICT_C11) $(OPT) -Iinclude -Iinclude/igniteui/core $< -o $@
+
+$(TOOL_DOCTOR_BIN): tools/ignite_ui_doctor.c | $(BIN_DIR)
+	$(CC) $(STRICT_C11) $(OPT) $< -o $@
+
+$(TOOL_INIT_BIN): tools/ignite_ui_init.c | $(BIN_DIR)
+	$(CC) $(STRICT_C11) $(OPT) $< -o $@
+
+$(TOOL_AUDIT_BIN): tools/ignite_ui_audit.c | $(BIN_DIR)
+	$(CC) $(STRICT_C11) $(OPT) $(PNG_CFLAGS) $< -o $@ $(PNG_LIBS)
+
+$(TOOL_LEARN_BIN): tools/ignite_ui_learn.c | $(BIN_DIR)
+	$(CC) $(STRICT_C11) $(OPT) $< -o $@
 
 $(TOOL_WORKBENCH_BIN): tools/ignite_ui_workbench.c $(CORE_LIB) $(NATIVE_LIB) $(CORE_HEADERS) | $(BIN_DIR)
 	$(CC) $(NATIVE_CFLAGS) -rdynamic $< \
@@ -410,7 +460,41 @@ $(WASM_SITE_OUT): $(BUILD_DIR)/wasm_libc.o $(BUILD_DIR)/wasm_core_unity.o $(BUIL
 		$(BUILD_DIR)/wasm_libc.o $(BUILD_DIR)/wasm_core_unity.o \
 		$(BUILD_DIR)/wasm_backend.o $(BUILD_DIR)/wasm_site.o -o $@
 
-check: check-m1 test-m2 test-m3 test-m4 wasm
+# ── M10: SDK Packaging (make install PREFIX=... DESTDIR=...) ──────────────────
+install: $(CORE_LIB) $(NATIVE_LIB) $(FULL_LIB) $(PC_FILE) $(ALL_TOOLS)
+	@install -d $(DESTDIR)$(PREFIX)/include/igniteui/core \
+		$(DESTDIR)$(PREFIX)/include/igniteui/backends/vulkan \
+		$(DESTDIR)$(PREFIX)/include/igniteui/backends/wayland \
+		$(DESTDIR)$(PREFIX)/include/igniteui/backends/wasm \
+		$(DESTDIR)$(PREFIX)/lib/pkgconfig \
+		$(DESTDIR)$(PREFIX)/bin \
+		$(DESTDIR)$(PREFIX)/share/ignite-ui/skills/ignite-ui-craft \
+		$(DESTDIR)$(PREFIX)/share/ignite-ui/skills/ignite-ui-testing \
+		$(DESTDIR)$(PREFIX)/share/ignite-ui/skills/ignite-ui-components \
+		$(DESTDIR)$(PREFIX)/share/ignite-ui/skills/ignite-ui-backends
+	@install -m 644 include/igniteui/igniteui.h $(DESTDIR)$(PREFIX)/include/igniteui/
+	@install -m 644 include/igniteui/core/*.h $(DESTDIR)$(PREFIX)/include/igniteui/core/
+	@install -m 644 include/igniteui/backends/vulkan/*.h $(DESTDIR)$(PREFIX)/include/igniteui/backends/vulkan/
+	@install -m 644 include/igniteui/backends/wayland/*.h $(DESTDIR)$(PREFIX)/include/igniteui/backends/wayland/
+	@install -m 644 include/igniteui/backends/wasm/*.h $(DESTDIR)$(PREFIX)/include/igniteui/backends/wasm/
+	@install -m 644 $(CORE_LIB) $(NATIVE_LIB) $(FULL_LIB) $(DESTDIR)$(PREFIX)/lib/
+	@install -m 644 $(PC_FILE) $(DESTDIR)$(PREFIX)/lib/pkgconfig/igniteui.pc
+	@install -m 755 $(ALL_TOOLS) $(DESTDIR)$(PREFIX)/bin/
+	@install -m 644 skills/ignite-ui-craft/SKILL.md $(DESTDIR)$(PREFIX)/share/ignite-ui/skills/ignite-ui-craft/
+	@install -m 644 skills/ignite-ui-testing/SKILL.md $(DESTDIR)$(PREFIX)/share/ignite-ui/skills/ignite-ui-testing/
+	@install -m 644 skills/ignite-ui-components/SKILL.md $(DESTDIR)$(PREFIX)/share/ignite-ui/skills/ignite-ui-components/
+	@install -m 644 skills/ignite-ui-backends/SKILL.md $(DESTDIR)$(PREFIX)/share/ignite-ui/skills/ignite-ui-backends/
+
+# ── M10: Comprehensive Pure-C11 CLI Toolchain & SDK Packaging Suite ───────────
+TEST_M10_BIN := $(BIN_DIR)/test_m10_tools
+
+$(TEST_M10_BIN): tests/test_m10_tools.c $(CORE_LIB) $(CORE_HEADERS) | $(BIN_DIR)
+	$(CC) $(STRICT_C11) $(OPT) -Iinclude -Iinclude/igniteui/core $< $(CORE_LIB) -o $@ -lm
+
+test-m10: tools examples $(FULL_LIB) $(PC_FILE) $(TEST_M10_BIN)
+	./$(TEST_M10_BIN)
+
+check: check-m1 test-m2 test-m3 test-m4 test-m10 wasm
 
 clean-core:
 	rm -f $(CORE_OBJS) $(CORE_LIB) $(TEST_M3_BIN)

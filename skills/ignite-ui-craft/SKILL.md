@@ -1,138 +1,109 @@
 ---
 name: ignite-ui-craft
 description: >-
-  REQUIRED before designing, editing, or reviewing any C11 + Clay + Vulkan SDF
-  UI using libigniteui (src/ui/*, src/shell/plugins/*, bin/ogre-multicast,
-  bin/ogre-shell, bin/ogre-swampbox, or any standalone ignite-ui app/plugin).
-  Enforces Responsive Design 101, WCAG 2.2 AA+ accessibility (contrast, full
-  keyboard navigation, logical Tab ordering, focus rings, font scaling), Clay
-  layout invariants, zero-churn GPU habits, and multi-viewport visual verification.
+  REQUIRED before designing, editing, or reviewing any Ignite UI v0.1.0 pure-C11
+  interface. Enforces Data-Oriented Retained Scene Graph + SolidJS-style Fine-Grained
+  Signals craft, M9 ergonomics (IUI_MOUNT, IUI_BOX, IUI_GRID, iui_scope_alloc,
+  _Generic typed signals, IUI_REACTIVE_SLOT, iui_app_run), Responsive Design 101 in
+  CSS rem, WCAG 2.2 AA+ contrast & keyboard nav, OLED 4-phase CIE L* typography,
+  and the zero-Python CLI verification loop (lint -> verify -> audit -> visual PNG).
 ---
 
-# Ignite UI Craft Skill (Self-Contained `libigniteui` Standard)
+# Ignite UI Craft Skill (`v0.1.0` Standard)
 
-> **Lives inside `libigniteui` (`src/ui/skills/ignite-ui-craft/SKILL.md`)** so every app, plugin, and future standalone repository built on `libigniteui` inherits the same non-negotiable engineering bar.
-
-Every `ignite-ui` application or `ogre-shell` plugin MUST feel like a flagship native desktop app across **every window size, every tiling split, every system font size (`10–24 px`), every theme (dark & light), every keyboard-only workflow, and every album/wallpaper backdrop**.
+Every Ignite UI application MUST feel like a flagship native desktop app across **every window size (`310px` narrow tiles to `1920px+` ultrawide), every system font size (`10–28 px` / `200%` WCAG zoom), every theme preset (Dark & Light with `0.0000%` roundtrip drift), and every keyboard-only workflow** — while compiling cleanly from a single pure `.c` file to native Linux Wayland+Vulkan and freestanding WebAssembly (`WebGPU` + `WebGL2`).
 
 This skill is a **mandatory pre-flight design & review gate**, not an after-the-fact checklist.
 
 ---
 
-## 1. Responsive Design 101 (Non-Negotiable Layout Laws)
+## 1. Pure-C11 DOD Retained & Fine-Grained Signal Craft
 
-Before writing a single `CLAY(...)` block, design the layout across **all five viewport regimes**:
+Ignite UI `v0.1.0` is **mount-once, never an immediate-mode render loop**. Components construct retained Struct-of-Arrays (SoA) nodes addressed by 32-bit generational handles (`iui_node_t`, `iui_scope_t`, `iui_sig_t`, `iui_effect_t`, `iui_win_t`, `iui_doc_t`):
 
-| Regime | Example Viewport | Required Behavior |
+1. **Unified Entry Point (`iui_app_run`):** Write ONE `main()` with `#include <igniteui/igniteui.h>` and `iui_app_run(&desc, argc, argv)` — zero `#ifdef __wasm__` boilerplate, zero backend headers in app code.
+2. **Scope-Owned State (`iui_scope_alloc` / `iui_scope_calloc`):** Allocate per-window or per-view state inside `on_mount()` with `iui_scope_alloc(ctx, sizeof(app_state_t))` (never stack variables inside `main()`, which go out of scope when WASM returns to the browser event loop). When a scope disposes, all child nodes, signals, memos, effects, timers, scope-owned event listeners, and `iui_scope_alloc` blocks are reclaimed automatically in $O(k)$ with zero leaks under ASan+LSan.
+3. **Compile-Time Type-Safe Signals (`iui_tsig_*` + `iui_get` / `iui_set`):**
+   - Prefer `iui_tsig_bool`, `iui_tsig_i32`, `iui_tsig_f32`, `iui_tsig_str`, `iui_tsig_rgba` and `iui_tmemo_*` with C11 `_Generic` `iui_get(ctx, s)` / `iui_set(ctx, s, val)`.
+   - Pass `.sig` to widget specs (`.value = s->gain.sig`, `.label_sig = s->txt.sig`, `.tone_sig = s->tone.sig`, `.bg_sig`, `.fg_sig`, `.opacity_sig`, `.visible_sig`, `.disabled_sig`).
+   - Coalesce multi-signal writes inside `IUI_BATCH(ctx) { ... }` so downstream memos flush once with zero diamond glitches.
+4. **Zero-Layout Paint-Only Updates:** Updating colors, opacity, transforms, progress fills, hover/press states, scroll offsets, or toggling themes sets ONLY `IUI_DIRTY_PAINT` (`layout_passes_delta == 0`). Never tear down and remount subtrees just to change a label, badge tone, or color.
+5. **Declarative Control Flow:**
+   - `IUI_SHOW(cond_sig, mount_then, mount_else, ud)` for boolean branches.
+   - `IUI_SWITCH(key_sig) { IUI_MATCH(val, fn, ud); ... }` for routed views/tabs.
+   - `IUI_REACTIVE_SLOT(dep_sig, mount_fn, ud)` when a compact subtree genuinely depends on a signal recomposition.
+   - `IUI_FOR(list_sig, count_fn, key_fn, mount_row, ud)` for 64-bit keyed reconciliation and `IUI_VLIST(...)` for `O(visible)` 100k-row lists.
+6. **Lazy Per-Window Services:** Obtain built-in overlays on demand via `iui_win_toasts(ctx, win)`, `iui_win_tooltips(ctx, win)`, `iui_win_palette(ctx, win)`, `iui_win_menu(ctx, win)`, `iui_win_hints(ctx, win)`, and `iui_win_inspector(ctx, win)` — zero manual lifecycle teardown.
+
+---
+
+## 2. Responsive Design 101 (True CSS `rem` & 5 Viewport Regimes)
+
+Express **every** layout size, gap, padding, and column cap in CSS `rem` (`iui_rem(n)`, `iui_pad_rem(n)`, `iui_pad_xy_rem(x, y)`), percentages (`iui_pct(100.0f)`), or flex/grid tracks (`iui_grow(1.0f)`, `IUI_GRID` with `"repeat(auto-fit, minmax(15rem, 1fr))"`):
+
+| Regime | Breakpoint (`iui_breakpoint(tok, avail_w)`) | Required Layout Behavior |
 | :--- | :--- | :--- |
-| **Narrow / Compact Tile** | `300–340 px` wide | Collapse secondary button labels to icon-only (`icon_only_tabs`), wrap primary titles cleanly, keep zero horizontal overflow and zero clipped pills. |
-| **Snug Popout / Floating** | `364–500 px` (font-scaled) | Compute preferred width from `th->font_scale` (**never hardcode `364 px`**). Auto-measure snug height (`CLAY_SIZING_FIT(0)`) up to monitor height minus margins, then smoothly transition into a scrollable body if exceeded. |
-| **Half-Screen / Tall Tile** | `640×900` | Vertically balance content with top/bottom flex spacers (`CLAY_SIZING_GROW(0)`) beneath a sticky header — **never crowd everything at the top leaving half the window dead empty**. Scale showcase stages proportionally (`stage_h = clamp(h * 0.40, 212, 320)`). |
-| **Wide / Maximized Tile** | `1280×900`, `1920×1080` | **Always cap readable content columns with a `max_w`** (e.g. `560 px * scale` for single-column players/cards, `1200 px * scale` for multi-column dashboards) centered inside a full-bleed backdrop/visualizer canvas. **Never stretch sliders, pill rows, or prose across 1600 px.** |
-| **Short Constrained Window** | `450×540` with open drawer | Wrap the body below a sticky header in a `.clip = { .vertical = true, .childOffset = Clay_GetScrollOffset() }` scroll container with a **dedicated right scrollbar gutter (`padding.right >= 12 px`)**, `.auto_scrollbars = true`, mouse-wheel scroll routing, and auto-scroll-into-view when expanding drawers. |
+| **Narrow / Compact Tile** | `IUI_BP_XS` (`< 24rem`, e.g. `310×620`) | Stack multi-column grids to 1 column, wrap button rows (`.wrap = true`), wrap primary titles (`.wrap = true`), zero horizontal overflow. |
+| **Compact / Popout** | `IUI_BP_SM` (`24..34rem`, e.g. `450×540`) | Wrap body in vertical scroll (`.scroll_y = true, .auto_gutter = true`), keep action bars wrapping cleanly. |
+| **Half-Screen / Tablet** | `IUI_BP_MD` (`34..48rem`, e.g. `760×620`) | Balance vertical whitespace cleanly; switch sidebars or split panes cleanly using `IUI_GRID` or `IUI_SPLIT_PANE`. |
+| **Desktop Window** | `IUI_BP_LG` (`48..64rem`, e.g. `1040×700`) | Multi-column grids (`16rem 1fr`, `repeat(auto-fit, minmax(14rem, 1fr))`) with clear visual hierarchy. |
+| **Wide / Maximized** | `IUI_BP_XL` (`>= 64rem`, e.g. `1280×760+`) | Cap readable prose/cards via `.max_w = iui_rem(32..68)` centered inside full-bleed base surfaces — never stretch forms or paragraphs across 1800px. |
 
-### Wayland Floating vs. Tiled Sizing Contract
-- In `xdg_toplevel.configure(w, h, states)`, inspect `states` for `MAXIMIZED`, `FULLSCREEN`, `RESIZING`, and `TILED_{LEFT,RIGHT,TOP,BOTTOM}`:
-  - **Constrained (`wm_sized == true`):** Honor compositor `(w, h)` strictly; pass `in.height = logical_h` so vertical centering + overflow scrolling activate.
-  - **Floating (`!wm_sized`) or Layer-Shell Popup:** Pass `in.height = 0` to measure exact snug height (`measured_h`), clamp to `max_snug_h`, and resize via `zwlr_layer_surface_v1_set_size` or `xdg_surface_set_window_geometry` + `wp_viewport_set_destination` whenever drawers expand/collapse or font size changes.
-- Always declare `xdg_toplevel_set_min_size` to the minimum usable width/height (`>= 280×240`).
-- **Live theme & font hot-reload:** Re-run your host theme loader via `iui_theme_load_with()` whenever the host notifies or updates font size (`10..28 px`) or dark/light palette so colors, font sizes, and responsive dimensions update live without restarting.
-
----
-
-## 2. True CSS `rem` Relative Units & Dynamic Font Scaling (WCAG 1.4.4 `10–28 px` / `200%`)
-
-- Always initialize & scale theme/typography through `iui_theme_init_defaults()` / `iui_theme_load_with()` + `iui_theme_recompute_scale()` (`10..28 px`) — computing `tok->rem = base_font_px` (uncapped — full `200%` WCAG 1.4.4 scaling) plus `fs_caption`, `fs_small`, `fs_body`, `fs_heading`, `fs_title`.
-- **ZERO hardcoded pixel layout dimensions or breakpoints (mechanically enforced by `ignite-ui-lint`):**
-  - Express widths, heights, padding, gaps, card sizes, and modal caps via `iui_rem(&tok, n)`, `iui_em(font_px, n)`, `iui_clamp_rem(&tok, min, n, max)`, `iui_pct(avail, frac)`, or `tok->space_*` / `tok->btn_*` / `tok->row_*` / `tok->pill_h` / `tok->input_h` / `tok->rad_*`.
-  - Express responsive layout switches strictly via `iui_breakpoint(&tok, avail_w)` (`IUI_BP_XS < 24rem`, `SM < 34rem`, `MD < 48rem`, `LG < 64rem`, `XL >= 64rem`) and responsive card grids/shelves via `iui_grid_layout(&tok, avail_w, min_card_rem, gap, min_cols, max_cols, &cols, &card_w)`.
-  - Never compare container width directly against raw pixel numbers (e.g. `avail_w < 540.0f` is a lint error) or hardcode `CLAY_SIZING_FIXED(364)` / raw color literals.
-  - Only genuinely optical/hardware-stage constants (e.g. `1 px` hairline dividers, `2 px` focus rings, custom CD Wheel/Visualizer canvases) may use raw pixels — and MUST carry an explicit `/* iui-lint-ok: <reason> */` justification.
-- **Typed Design-System Primitives First (Never Hand-Roll):**
-  - Wrap frames with **`iui_frame_begin(ctx, dt)` / `iui_frame_end(ctx)`**, attach an instance-owned `iui_ui_state_t` (`ctx->ui`), and use the shared **`iui_tone_t`** enum (`DEFAULT`/`ACCENT`/`SUCCESS`/`WARNING`/`DANGER`/`MUTED`) instead of hand-computing colors.
-  - Use scoped container & overlay macros — **`IUI_CARD`**, **`IUI_SCROLL_AREA`**, **`IUI_ACCORDION`**, **`IUI_MODAL`**, **`IUI_DRAWER`** — so Clay's inline `Clay_GetScrollOffset()`, scrollbar gutter, and `.floating`-vs-`.clip` invariants are enforced structurally.
-  - Use **`iui_w_slider_h/v`**, **`iui_w_tabs`**, **`iui_w_segmented`**, **`iui_w_select`**, **`iui_w_progress`**, **`iui_w_empty_state`**, **`iui_w_kv_row`**, **`iui_w_table_*`**, and **`iui_w_sparkline`** instead of bespoke Clay/custom_fn code.
-  - Use **`iui_w_artwork()`** for all UI artwork/thumbnails (guarantees `{1,1,1,1}` full-opacity rendering unless `dimmed == true`, themed rim border, and fallback glyph via native `iui_draw_pool_t`).
-  - Use **`iui_w_chip_flow()`** for any variable-count horizontal strip of chips, filter pills, suggestions, or action buttons (auto-measures widths, wraps cleanly across rows, ellipsizes oversized chips, attaches tooltips ONLY when truncated or explicitly provided).
-  - Use **`iui_w_textfield()`** for text inputs (horizontal `.clip` + caret-tracking scroll, crisp `2 px` analytical SDF caret bar — **never** inject literal ASCII `|` into text strings, click-to-place UTF-8 caret, outside-click auto-blur).
-- Test explicitly at **`--font-size 12`**, **`--font-size 16`**, and **`--font-size 20`** (`~167%–200%` text scaling) across dark AND light themes with zero clipping, overlap, or loss of content.
+### Mechanical Layout Rules (Enforced by `ignite-ui-lint` & `iui_audit_window`)
+- **Zero raw-pixel breakpoints:** Never write `avail_w < 540.0f` — use `iui_breakpoint(tok, avail_w)` or `avail_w < iui_rem_px(tok, 42.0f)`.
+- **Zero unscaled fixed layout dimensions:** Never pass `iui_px(N > 6)` for layout sizes (only `<= 6px` hairlines/rings, or add `/* iui-lint-ok: <reason> */` for hardware optical constants).
+- **Zero raw color literals in views:** Always use semantic tokens (`IUI_TOK_SURFACE_BASE`, `IUI_TOK_SURFACE_CARD`, `IUI_TOK_FG_PRIMARY`, `IUI_TOK_FG_SECONDARY`, `IUI_TOK_BORDER_SUBTLE`, `IUI_TOK_ACCENT`) or `iui_tone_t` so all 4 theme presets switch atomically.
+- **Automatic scrollbar gutters:** Set `.scroll_y = true, .auto_gutter = true` on `IUI_BOX` or use `IUI_SCROLL` (auto-gutter enabled by default) so pill scrollbars never collide with child text or buttons.
+- **Zero mystery truncation:**
+  - Wrap primary titles, descriptions, and card copy with `.wrap = true`.
+  - For constrained single-line labels/cells, use `.overflow = IUI_TEXT_ELLIPSIS` (automatically wires hover/focus tooltip showing the full un-truncated string when truncated!).
 
 ---
 
-## 3. WCAG 2.2 AA+ Accessibility (Contrast, Keyboard Nav & Tab Ordering)
+## 3. WCAG 2.2 AA+ Accessibility & Keyboard Operability
 
-### 3.1 Color & Contrast (WCAG 1.4.3 & 1.4.11)
-- **Never use ANSI `color8` (`th->fg_muted`) for readable copy, metadata, timestamps, or icons over glass, album art, or visualizers.** Derive readable hierarchy from `th->fg_bright`:
-  - Primary: `th->fg_bright` (`1.00`)
-  - Secondary: `iui_rgba_a(th->fg_bright, 0.84f)`
-  - Tertiary: `iui_rgba_a(th->fg_bright, 0.70f)`
-- **Always use `libigniteui`'s linearized IEC 61966-2-1 WCAG primitives (`core/iui_theme.h`):**
-  - `iui_wcag_on_color(bg)` — picks optimal high-contrast dark ink vs. light ink on ANY solid button/pill using exact linear luminance crossover (`L ≈ 0.19`, never naive `0.5` sRGB).
-  - `iui_wcag_adapt_fg(accent, ref_bg, th, 5.0f)` — adapts extracted album colors or theme accents so text/icons ALWAYS achieve **`>= 4.5:1` (target `>= 5.0:1`)** on both dark and light themes.
-- **Protect pills & badges over dynamic visualizers / artwork:**
-  - Give status badges, drawer tabs, and drawers a high-opacity frosted backing plate (`bg_dark` / `bg_card` at `0.74–0.84` alpha) so bright visualizer peaks passing behind them never destroy legibility.
-  - Pair blurred album-art backdrops with a top-to-bottom legibility scrim (`0.54×..1.0×` of `0.58` black dark / `0.62` white light) so pure-white covers never wash out text.
-
-### 3.2 Full Keyboard Navigation, Logical Tab Order & Focus Rings (WCAG 2.1.1, 2.1.2, 2.4.3, 2.4.7, 2.4.11)
-Every interactive control MUST be 100% operable by keyboard alone — **never mouse-only**:
-- **Logical `Tab` / `Shift+Tab` Order (WCAG 2.4.3):** Every interactive button, tab, slider, text input, toggle, and list row registers with `libigniteui`'s Focus Manager (`iui_focus_t` in `core/iui_nav.h`) in strict visual reading order (top-to-bottom, left-to-right), wrapping cleanly with zero dead stops.
-- **Visible High-Contrast Focus Ring (WCAG 2.4.7 & 2.4.11):** When keyboard navigation is active (`focus.keyboard_mode`), the focused control MUST render a crisp **`2 px` WCAG-verified accent focus ring** (`>= 3:1` contrast against adjacent pixels, never hidden behind overflow clip or tooltips). Clicking with the pointer hides the keyboard focus ring cleanly until the next `Tab`/arrow press.
-- **Standard Widget Activation (WCAG 2.1.1):**
-  - Buttons / Tabs / Toggles / List rows: `Enter` or `Space` activates.
-  - Horizontal sliders (Scrub, Volume, Preamp): `Left`/`Right` steps cleanly (`Home`/`End` jumps to min/max).
-  - Vertical sliders (EQ bands): `Up`/`Down` steps cleanly.
-  - Lists / Menus / Shelves / Grids: `Up`/`Down` (and `Left`/`Right` in grids) moves focus and auto-scrolls the focused row into view inside scrollable containers!
-- **No Keyboard Traps & Modal Focus Containment (WCAG 2.1.2):**
-  - `Esc` follows a strict dismissal hierarchy: active overlay (Hint Mode / Command Palette) → modal dialog → inline drawer → clear search / close popup.
-  - Modals and Command Palette trap `Tab` inside the modal and restore focus to the triggering element on close.
-- **Text-Input Guard:** Single-key mnemonic shortcuts (`Space`, `S`, `R`, `M`, `E`, `Q`, `f`, `:`) MUST be suppressed whenever a `TextField` has focus (only `Esc`, `Enter`, `Tab`, `Ctrl+K`, `Ctrl+J`, and editing chords remain active).
-
-### 3.3 Zero Mystery Truncation & Hit Targets (WCAG 2.5.8 & 2.3.3)
-- **Primary / important content** (track titles, artist/album, error banners, descriptions, dialog copy): **DO NOT TRUNCATE.** Wrap cleanly with `CLAY_TEXT_WRAP_WORDS` so 100% of the text is immediately readable at any width or font size.
-- **Single-line chrome** (pills, badges, timestamps, compact icon labels): **ALWAYS use `IUI_TEXT_LINE(font_id, font_sz, rgba_col)`**.
-- **Secondary fixed-height list rows** (queue rows, device/sink rows, dense tables): Use `iui_ellipsize_px()` + `IUI_TEXT_LINE(...)` **AND ALWAYS attach a floating hover/focus tooltip** revealing the full un-truncated text.
-- **Icon-only buttons:** ALWAYS attach a concise tooltip naming the action + keyboard shortcut (e.g. `"Visualizer: Spectrum (C)"`).
-- **Tooltip viewport clamping:** Measure width (`iui_measure_text_px`), cap `tip_max_w <= min(win_w - 24, col_w - 16, 260 * fs)`, and clamp `(tx, ty)` strictly inside `[10, win_w - tip_w - 10]` × `[8, win_h - tip_h - 8]`.
-- **Target size (WCAG 2.5.8):** Interactive hit targets MUST be `>= 24×24 px` minimum (prefer `26–36 px` scaled for icon buttons and `38–48 px` for primary actions).
-- **Reduced motion (WCAG 2.3.3):** Respect `calm_motion` (disable spinning/spring/visualizer jitter when enabled).
+1. **Linearized Contrast (WCAG 1.4.3 / 1.4.11):**
+   - Never use `fg_muted` for readable text. Use `IUI_TOK_FG_PRIMARY` (`1.00`), `IUI_TOK_FG_SECONDARY` (`0.84`), and `IUI_TOK_FG_TERTIARY` (`0.70`) — guaranteed `>= 4.5:1` across all 4 built-in presets (`Ignite Carbon`, `Studio Indigo`, `Alabaster Light`, `Warm Paper`).
+   - Solid primary controls automatically compute dark/light ink via `iui_wcag_on_color()` (exact linear luminance crossover `L ≈ 0.19`).
+2. **Mandatory Accessible Names & Hit Targets (WCAG 2.5.8 / 4.1.2):**
+   - Every `IUI_ICON_BUTTON` MUST specify `.a11y_label = "..."` (enforced by both `ignite-ui-lint` and `IUI_AUDIT_A11Y_LABEL_EMPTY`).
+   - Every focusable interactive element MUST meet `>= 24×24 px` (`IUI_AUDIT_HIT_TARGET_SMALL`).
+3. **Full Keyboard Navigation (WCAG 2.1.1 / 2.1.2 / 2.4.3 / 2.4.7):**
+   - Logical `Tab`/`Shift+Tab` order follows visual reading order with crisp `2 px` WCAG focus rings (`IUI_TOK_FOCUS_RING`) shown in keyboard mode and hidden on pointer interaction.
+   - `Enter`/`Space` activates buttons, checkboxes, switches, accordions; `Left`/`Right`/`Up`/`Down`/`Home`/`End` steps sliders, tabs, radios, trees, and virtual lists.
+   - `Esc` follows strict dismissal hierarchy: Hints/Palette -> Context Menu -> Modal -> Drawer -> Popover. Modals trap `Tab` and restore focus on close.
+   - Built-in universal chords: `Ctrl+K` Command Palette, `Ctrl+J` Vimium Hints, `Ctrl+Shift+I` Element Inspector.
 
 ---
 
-## 4. Clay & Vulkan SDF Toolkit Invariants (Hard Footguns)
+## 4. OLED-Ideal 4-Phase CIE $L^*$ Typography & Optical Surfaces
 
-1. **Inline `Clay_GetScrollOffset()` ONLY:** Always evaluate `Clay_GetScrollOffset()` inline inside `CLAY(id, { .clip = { .vertical = true, .childOffset = Clay_GetScrollOffset() } })` — never into a local variable beforehand.
-2. **Never combine `.floating` and `.clip` on the same element:** Wrap an inner `.clip` scroll child inside an outer fixed-height `.floating` frame. Keep floating tooltips as siblings of scroll containers directly under the root, NEVER inside a `.clip` parent.
-3. **Never use `CLAY_BORDER_ALL(w)` on flex containers with children:** Always use `CLAY_BORDER_OUTSIDE(w)`.
-4. **Always pass `enableDragScrolling = false`** to `Clay_UpdateScrollContainers(...)` whenever cards/sliders are draggable.
-5. **Single-line text MUST use `IUI_TEXT_LINE(...)`:** Clay defaults `.wrapMode` to `0` (`CLAY_TEXT_WRAP_WORDS`).
-6. **Consume one-shot edge clicks immediately after layout:** Always clear `in.ptr_pressed = false; in.ptr_released = false;` on the very next line after `build_layout()`, BEFORE any early `return` on snug popup/window resize — otherwise Frame 2 double-fires clicks and causes infinite drawer/button ping-pong loops.
-7. **Rotating / minified artwork MUST use mipmaps + `textureGrad` + RGSS:** Use `libigniteui`'s 5-level per-tile mipmapped `art_img` (`kind == 3`).
-8. **Zero per-frame heap/Vulkan churn & `0 MiB` NVIDIA dGPU VRAM:** Use fixed-capacity pools (`iui_str_arena_t`, static command arrays), keep `src/ui/` 100% compositor-independent, and keep UI binaries pinned to the iGPU.
-9. **Translucent compositor surfaces & compositor-shader boundary:**
-   - **Never edit compositor internal glass shaders** (`shaders/frosted_linear.frag`, `shaders/ignite_linear.frag`, `src/render/ignite.c`) to style or port a `libigniteui` app. Native `ogre-panel-*` popouts already share Ignite's standard popout glass pass; surface shading, blurs, scrims, and borders belong strictly in the app or `libigniteui` primitives (`shaders/ui_sdf.frag`).
-   - **Verify over a high-contrast composited backdrop:** Always check translucent surfaces and blur shaders with a real composited screenshot over busy/high-contrast content behind the glass (never only a soft dark wallpaper or offscreen render).
-   - **When asked to match an existing QML/visual reference:** Read the reference's exact bottom-to-top layer stack (base fill, blur/bloom, scrim stops, border, corner radius) and prove which runtime branch it actually executes live before editing, then verify with sampled RGB comparisons against the reference instead of guessing alphas.
+Ignite UI `v0.1.0` renders across native Vulkan, WebGPU WGSL, and WebGL2 GLSL ES 3.00 in **linear-light `RGBA16F`** with **4× hardware MSAA**:
+- **OLED-Safe Grayscale Text:** `FT_LOAD_TARGET_LIGHT` vertical-only auto-hinting + FreeType stem darkening + **4-phase fractional horizontal positioning (`0.00, 0.25, 0.50, 0.75 px`)** — zero RGB subpixel fringing on QD-OLED / WOLED panels (`<= 2 LSB`).
+- **Luminance-Calibrated Coverage:** Continuous CIE $L^*$ dual-envelope coverage curve preserves uniform perceived stroke weight across white, `#100f0f`, muted gray, and saturated syntax/accent hues in both Dark and Light themes.
+- **Full Post-FX:** Analytical single-quad `erf` SDF drop shadows (`.elev = IUI_ELEV_1..3`), pooled Dual Kawase frosted backdrop blur (`.backdrop_blur`), blue-noise dithered linear/radial gradients, and `<= 0.12 px` adaptive Bezier 2D vectors.
 
 ---
 
-## 5. Mandatory Agent-Native Verification Loop (`ignite-ui-lint` → `ignite-ui-verify` → Interactive Journeys → Visual Inspection)
+## 5. Mandatory Agent-Native Verification Loop (Zero Python)
 
-Every `libigniteui` binary MUST wire `iui_cli_parse()`, `iui_cli_apply_theme()`, `--audit-layout`, `--audit-json`, and `--dump-tree` (`core/iui_audit.h`). Never ask the user to inspect a UI change until you have passed ALL four automated & visual gates (zero Python — all tools are compiled pure C11):
+Before handing off any UI change, pass **all four** pure-C11 verification gates:
 
-1. **Static Design-System Lint (0 violations, pure C11):**
-   ```bash
-   ./bin/ignite-ui-lint <touched_ui_sources.c>
-   ```
-   Hard-fails on raw pixel breakpoints, unscaled fixed sizes, raw color literals, `CLAY_BORDER_ALL`, non-inline `Clay_GetScrollOffset()`, literal `|` pipe caret hacks, self-overlapping `snprintf`, and dim ANSI `fg_muted` text.
-2. **Parallel Runtime Layout, Contrast & A11y Audit Matrix (100% PASS across viewports × fonts × dark/light, pure C11):**
-   ```bash
-   ./bin/ignite-ui-verify --bin ./bin/<app> \
-     --view "<name>:<flags>" ... \
-     --viewports 310x620,450x540,760x620,1040x700,1280x760 \
-     --fonts 12,16,20 --themes dark,light --out-dir /tmp/verify
-   ```
-   Hard-fails on any `OVERFLOW_X`, `TEXT_OVERFLOW`, `TEXT_COLLISION`, `CONTRAST_LOW` (`< 4.5:1` / `< 3:1`), `HIT_TARGET_SMALL` (`< 24×24 px`), `A11Y_LABEL_EMPTY`, `ARTWORK_DIMMED` (`tint.a < 0.90`), or `SCISSOR_UNBALANCED`.
-3. **Live Interactive Pointer/Keyboard Journeys & Anti-Flicker Watchdogs (`./bin/ogre-test ui`):**
-   - Never rely on static parked-cursor frames alone. Every interactive widget/app MUST pass live Wayland virtual-pointer/keyboard journeys (smooth interpolated motion across hover zones/gaps, hover delays, left/middle/right clicks, wheel/Shift+wheel, `Tab`/`Esc`, multi-surface popouts) proving **zero surface create/destroy thrashing**, **zero steady-cursor consecutive-frame flicker**, **zero dropped clicks**, and **zero `[ERR]`/`[WRN]` logs**.
-   - Every independent Wayland surface MUST own its own `Clay_Context *` — never share one `Clay_Context` across concurrent surfaces (wipes hit-test boxes between frames and causes alternating-frame flicker).
-4. **Direct Visual PNG / Filmstrip Inspection & Full CI:** Visually inspect rendered PNGs/filmstrips via `read_file` and run `make check` (`./bin/ogre-test`, `<10s` parallel blast).
+```bash
+# 1. Static token-aware design-system & core-isolation lint (0 findings)
+./bin/ignite-ui-lint --json <touched_sources.c>
+
+# 2. Parallel ruthless overflow + WCAG matrix (viewports x fonts x dark/light)
+./bin/ignite-ui-verify --json --bin ./bin/<app> --view "default:" \
+  --viewports 310x620,450x540,760x620,1040x700,1280x760 \
+  --fonts 12,16,20 --themes dark,light
+
+# 3. 1-command headless audit + Dark<->Light roundtrip (0.0000%) + anti-flicker
+./bin/ignite-ui-audit --bin ./bin/<app> --size 1280x760 --json --screenshots-dir /tmp/audit_pngs
+
+# 4. Inspect rendered PNGs directly & verify zero drift / full suite
+./bin/ignite-ui-doctor --check-drift --json
+make check
+```
+
+Consult `./bin/ignite-ui-doc list`, `./bin/ignite-ui-doc show <topic>`, and `./bin/ignite-ui-schema --compact` from the terminal whenever you need authoritative API signatures, props, or examples.

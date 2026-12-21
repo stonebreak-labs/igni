@@ -1,8 +1,8 @@
 #ifndef IGNITE_UI_H
 #define IGNITE_UI_H
 
-#define IGNITE_UI_VERSION_MAJOR 1
-#define IGNITE_UI_VERSION_MINOR 0
+#define IGNITE_UI_VERSION_MAJOR 0
+#define IGNITE_UI_VERSION_MINOR 1
 #define IGNITE_UI_VERSION_PATCH 0
 
 #include "core/iui_types.h"
@@ -20,6 +20,7 @@
 #include "core/iui_builder.h"
 #include "core/iui_doc.h"
 #include "core/iui_components.h"
+#include "core/iui_trace.h"
 #include "core/iui_app.h"
 
 #endif /* IGNITE_UI_H */

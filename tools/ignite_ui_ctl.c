@@ -1,4 +1,5 @@
 #define _GNU_SOURCE
+#include <ctype.h>
 #include <errno.h>
 #include <png.h>
 #include <stdbool.h>
@@ -11,12 +12,19 @@
 #include <unistd.h>
 
 /*
- * bin/ignite-ui-ctl — Playwright-Style Pure-C11 Live Driver, Pixel-Diff & Filmstrip CLI
+ * bin/ignite-ui-ctl — Playwright-Style Pure-C11 Live Driver, Assertions, Trace & Pixel-Diff CLI
  *
  * Live socket commands:
- *   ignite-ui-ctl --sock /tmp/app.sock ping|state|tree|audit|inspect|hover|click|
+ *   ignite-ui-ctl --sock /tmp/app.sock ping|state|tree|audit|inspect|trace|hover|click|
  *                 rclick|dblclick|click-label|drag|scroll|key|type|resize|theme|font|
- *                 screenshot|quit [args...]
+ *                 screenshot|frame-hash|quit [args...]
+ *
+ * High-level assertions & batch scripting:
+ *   ignite-ui-ctl --sock /tmp/app.sock assert-audit
+ *   ignite-ui-ctl --sock /tmp/app.sock check-flicker [frames]
+ *   ignite-ui-ctl --sock /tmp/app.sock roundtrip-theme
+ *   ignite-ui-ctl --sock /tmp/app.sock assert-zero-layout <cmd...>
+ *   ignite-ui-ctl --sock /tmp/app.sock batch <file.ctl|->
  *
  * Offline image verification commands (zero Python):
  *   ignite-ui-ctl diff <a.png> <b.png> [--min-pct 0.1] [--max-pct 100.0] [--out diff.png]
@@ -87,6 +95,32 @@ static bool png_save(const char *path, const img_rgba_t *im) {
     png_write_end(png, NULL);
     png_destroy_write_struct(&png, &info);
     fclose(fp);
+    return true;
+}
+
+static bool png_compute_diff(const char *pa, const char *pb, double *out_pct) {
+    img_rgba_t a, b;
+    if (!png_load(pa, &a) || !png_load(pb, &b)) {
+        free(a.rgba); free(b.rgba);
+        return false;
+    }
+    if (a.w != b.w || a.h != b.h || a.w == 0u || a.h == 0u) {
+        free(a.rgba); free(b.rgba);
+        return false;
+    }
+    uint64_t total = (uint64_t)a.w * a.h;
+    uint64_t diff_px = 0u;
+    for (uint64_t i = 0u; i < total; i++) {
+        size_t o = (size_t)i * 4u;
+        int dr = abs((int)a.rgba[o + 0] - (int)b.rgba[o + 0]);
+        int dg = abs((int)a.rgba[o + 1] - (int)b.rgba[o + 1]);
+        int db = abs((int)a.rgba[o + 2] - (int)b.rgba[o + 2]);
+        int da = abs((int)a.rgba[o + 3] - (int)b.rgba[o + 3]);
+        if (dr > 3 || dg > 3 || db > 3 || da > 3) diff_px++;
+    }
+    free(a.rgba);
+    free(b.rgba);
+    *out_pct = ((double)diff_px * 100.0) / (double)total;
     return true;
 }
 
@@ -213,11 +247,261 @@ static int cmd_filmstrip(int argc, char **argv) {
     return ok ? 0 : 1;
 }
 
+/* ==================== Socket Helper & High-Level Commands ==================== */
+
+static bool sock_send_line(const char *sock, const char *cmd_line, char **out_resp) {
+    if (out_resp) *out_resp = NULL;
+    int fd = socket(AF_UNIX, SOCK_STREAM, 0);
+    if (fd < 0) return false;
+    struct sockaddr_un addr;
+    memset(&addr, 0, sizeof(addr));
+    addr.sun_family = AF_UNIX;
+    snprintf(addr.sun_path, sizeof(addr.sun_path), "%s", sock);
+    if (connect(fd, (struct sockaddr *)&addr, sizeof(addr)) < 0) {
+        close(fd);
+        return false;
+    }
+
+    size_t clen = strlen(cmd_line);
+    char *wire = (char *)malloc(clen + 2u);
+    if (!wire) { close(fd); return false; }
+    memcpy(wire, cmd_line, clen);
+    wire[clen] = '\n';
+    wire[clen + 1u] = '\0';
+    ssize_t wr = write(fd, wire, clen + 1u);
+    free(wire);
+    if (wr != (ssize_t)(clen + 1u)) {
+        close(fd);
+        return false;
+    }
+
+    size_t cap = 4096u, len = 0u;
+    char *buf = (char *)malloc(cap);
+    if (!buf) { close(fd); return false; }
+    for (;;) {
+        if (len + 2048u > cap) {
+            cap *= 2u;
+            char *nb = (char *)realloc(buf, cap);
+            if (!nb) { free(buf); close(fd); return false; }
+            buf = nb;
+        }
+        ssize_t n = read(fd, buf + len, 2048u);
+        if (n <= 0) break;
+        len += (size_t)n;
+    }
+    buf[len] = '\0';
+    close(fd);
+    if (out_resp) *out_resp = buf;
+    else free(buf);
+    return len > 0u;
+}
+
+static bool extract_json_str(const char *json, const char *key, char *out, size_t cap) {
+    char pat[64];
+    snprintf(pat, sizeof(pat), "\"%s\":\"", key);
+    const char *p = strstr(json, pat);
+    if (!p) return false;
+    p += strlen(pat);
+    const char *e = strchr(p, '"');
+    if (!e) return false;
+    size_t len = (size_t)(e - p);
+    if (len >= cap) len = cap - 1u;
+    memcpy(out, p, len);
+    out[len] = '\0';
+    return true;
+}
+
+static bool extract_json_u64(const char *json, const char *key, uint64_t *out) {
+    char pat[64];
+    snprintf(pat, sizeof(pat), "\"%s\":", key);
+    const char *p = strstr(json, pat);
+    if (!p) return false;
+    p += strlen(pat);
+    while (*p && isspace((unsigned char)*p)) p++;
+    if (!isdigit((unsigned char)*p)) return false;
+    *out = strtoull(p, NULL, 10);
+    return true;
+}
+
+static int run_check_flicker(const char *sock, int frames) {
+    if (frames < 2) frames = 2;
+    if (frames > 60) frames = 60;
+    char base_hash[64] = "";
+    int flicker = 0;
+    for (int i = 0; i < frames; i++) {
+        char *resp = NULL;
+        if (!sock_send_line(sock, "frame-hash", &resp)) {
+            printf("{\"ok\":false,\"error\":\"frame-hash failed\",\"frame\":%d}\n", i);
+            free(resp);
+            return 1;
+        }
+        char h[64] = "";
+        bool got = extract_json_str(resp, "hash", h, sizeof(h));
+        free(resp);
+        if (!got) {
+            printf("{\"ok\":false,\"error\":\"missing hash in response\",\"frame\":%d}\n", i);
+            return 1;
+        }
+        if (i == 0) snprintf(base_hash, sizeof(base_hash), "%s", h);
+        else if (strcmp(base_hash, h) != 0) flicker++;
+    }
+    bool ok = (flicker == 0);
+    printf("{\"ok\":%s,\"frames\":%d,\"flicker_frames\":%d,\"hash\":\"%s\"}\n",
+           ok ? "true" : "false", frames, flicker, base_hash);
+    return ok ? 0 : 1;
+}
+
+static int run_roundtrip_theme(const char *sock) {
+    char p_d1[128], p_lt[128], p_d2[128];
+    snprintf(p_d1, sizeof(p_d1), "/tmp/iui_ctl_rt_%d_d1.png", (int)getpid());
+    snprintf(p_lt, sizeof(p_lt), "/tmp/iui_ctl_rt_%d_lt.png", (int)getpid());
+    snprintf(p_d2, sizeof(p_d2), "/tmp/iui_ctl_rt_%d_d2.png", (int)getpid());
+
+    char cmd[256];
+    char *resp = NULL;
+    bool ok = true;
+
+    ok = ok && sock_send_line(sock, "theme dark", &resp) && strstr(resp, "\"ok\":true");
+    free(resp); resp = NULL;
+    snprintf(cmd, sizeof(cmd), "screenshot %s", p_d1);
+    ok = ok && sock_send_line(sock, cmd, &resp) && strstr(resp, "\"ok\":true");
+    free(resp); resp = NULL;
+
+    ok = ok && sock_send_line(sock, "theme light", &resp) && strstr(resp, "\"ok\":true");
+    free(resp); resp = NULL;
+    snprintf(cmd, sizeof(cmd), "screenshot %s", p_lt);
+    ok = ok && sock_send_line(sock, cmd, &resp) && strstr(resp, "\"ok\":true");
+    free(resp); resp = NULL;
+
+    ok = ok && sock_send_line(sock, "theme dark", &resp) && strstr(resp, "\"ok\":true");
+    free(resp); resp = NULL;
+    snprintf(cmd, sizeof(cmd), "screenshot %s", p_d2);
+    ok = ok && sock_send_line(sock, cmd, &resp) && strstr(resp, "\"ok\":true");
+    free(resp); resp = NULL;
+
+    double rt_pct = 100.0, dl_pct = 0.0;
+    if (ok && png_compute_diff(p_d1, p_d2, &rt_pct) && png_compute_diff(p_d1, p_lt, &dl_pct)) {
+        ok = (rt_pct <= 0.0001) && (dl_pct >= 5.0);
+    } else {
+        ok = false;
+    }
+
+    unlink(p_d1);
+    unlink(p_lt);
+    unlink(p_d2);
+
+    printf("{\"ok\":%s,\"roundtrip_pct\":%.4f,\"dark_light_pct\":%.4f}\n",
+           ok ? "true" : "false", rt_pct, dl_pct);
+    return ok ? 0 : 1;
+}
+
+static int run_assert_audit(const char *sock) {
+    char *resp = NULL;
+    if (!sock_send_line(sock, "audit", &resp)) {
+        printf("{\"ok\":false,\"error\":\"audit socket call failed\"}\n");
+        free(resp);
+        return 1;
+    }
+    bool ok = (strstr(resp, "\"ok\":true") != NULL || strstr(resp, "\"ok\": true") != NULL);
+    fputs(resp, stdout);
+    free(resp);
+    return ok ? 0 : 1;
+}
+
+static int run_assert_zero_layout(const char *sock, const char *subcmd) {
+    char *r1 = NULL, *rcmd = NULL, *r2 = NULL;
+    uint64_t before = 0u, after = 0u;
+    if (!sock_send_line(sock, "state", &r1) || !extract_json_u64(r1, "layout_passes", &before)) {
+        printf("{\"ok\":false,\"error\":\"failed to read initial state\"}\n");
+        free(r1);
+        return 1;
+    }
+    free(r1);
+
+    bool cmd_ok = sock_send_line(sock, subcmd, &rcmd) && strstr(rcmd, "\"ok\":false") == NULL;
+    free(rcmd);
+
+    if (!sock_send_line(sock, "state", &r2) || !extract_json_u64(r2, "layout_passes", &after)) {
+        printf("{\"ok\":false,\"error\":\"failed to read final state\"}\n");
+        free(r2);
+        return 1;
+    }
+    free(r2);
+
+    uint64_t delta = (after >= before) ? (after - before) : 0u;
+    bool ok = cmd_ok && (delta == 0u);
+    printf("{\"ok\":%s,\"cmd\":\"%s\",\"before\":%llu,\"after\":%llu,\"delta\":%llu}\n",
+           ok ? "true" : "false", subcmd,
+           (unsigned long long)before, (unsigned long long)after, (unsigned long long)delta);
+    return ok ? 0 : 1;
+}
+
+static int exec_single_ctl_line(const char *sock, const char *line) {
+    while (*line && isspace((unsigned char)*line)) line++;
+    if (!*line || *line == '#') return 0;
+
+    if (strcmp(line, "assert-audit") == 0) {
+        return run_assert_audit(sock);
+    }
+    if (strcmp(line, "roundtrip-theme") == 0) {
+        return run_roundtrip_theme(sock);
+    }
+    if (strcmp(line, "check-flicker") == 0) {
+        return run_check_flicker(sock, 4);
+    }
+    if (strncmp(line, "check-flicker ", 14) == 0) {
+        return run_check_flicker(sock, atoi(line + 14));
+    }
+    if (strncmp(line, "assert-zero-layout ", 19) == 0) {
+        return run_assert_zero_layout(sock, line + 19);
+    }
+
+    char *resp = NULL;
+    if (!sock_send_line(sock, line, &resp)) {
+        fprintf(stderr, "{\"ok\":false,\"error\":\"connect/send failed\",\"sock\":\"%s\"}\n", sock);
+        free(resp);
+        return 1;
+    }
+    fputs(resp, stdout);
+    bool fail = (strstr(resp, "\"ok\":false") != NULL);
+    free(resp);
+    return fail ? 1 : 0;
+}
+
+static int run_batch(const char *sock, const char *script_path) {
+    FILE *fp = (strcmp(script_path, "-") == 0) ? stdin : fopen(script_path, "r");
+    if (!fp) {
+        fprintf(stderr, "{\"ok\":false,\"error\":\"unable to open batch file\",\"path\":\"%s\"}\n", script_path);
+        return 2;
+    }
+    char line[1024];
+    int steps = 0;
+    int failures = 0;
+    while (fgets(line, (int)sizeof(line), fp)) {
+        size_t len = strlen(line);
+        while (len > 0u && (line[len - 1u] == '\n' || line[len - 1u] == '\r')) line[--len] = '\0';
+        const char *p = line;
+        while (*p && isspace((unsigned char)*p)) p++;
+        if (!*p || *p == '#') continue;
+        steps++;
+        if (exec_single_ctl_line(sock, p) != 0) {
+            failures++;
+            break;
+        }
+    }
+    if (fp != stdin) fclose(fp);
+    printf("{\"ok\":%s,\"batch_steps\":%d,\"failures\":%d}\n",
+           failures == 0 ? "true" : "false", steps, failures);
+    return failures == 0 ? 0 : 1;
+}
+
 int main(int argc, char **argv) {
     if (argc < 2) {
         fprintf(stderr,
             "Usage:\n"
             "  ignite-ui-ctl --sock <path> <cmd> [args...]\n"
+            "  ignite-ui-ctl --sock <path> assert-audit | check-flicker [N] | roundtrip-theme\n"
+            "  ignite-ui-ctl --sock <path> assert-zero-layout <cmd...> | batch <file.ctl|-> | trace [on|off|clear]\n"
             "  ignite-ui-ctl diff <a.png> <b.png> [--min-pct F] [--max-pct F] [--out diff.png]\n"
             "  ignite-ui-ctl filmstrip <out.png> <f1.png> [f2.png ...]\n");
         return 2;
@@ -236,39 +520,20 @@ int main(int argc, char **argv) {
         return 2;
     }
 
-    int fd = socket(AF_UNIX, SOCK_STREAM, 0);
-    if (fd < 0) return 1;
-    struct sockaddr_un addr;
-    memset(&addr, 0, sizeof(addr));
-    addr.sun_family = AF_UNIX;
-    snprintf(addr.sun_path, sizeof(addr.sun_path), "%s", sock);
-    if (connect(fd, (struct sockaddr *)&addr, sizeof(addr)) < 0) {
-        fprintf(stderr, "{\"ok\":false,\"error\":\"connect failed\",\"sock\":\"%s\"}\n", sock);
-        close(fd);
-        return 1;
+    if (strcmp(argv[argi], "batch") == 0) {
+        if (argi + 1 >= argc) {
+            fprintf(stderr, "ignite-ui-ctl batch: missing <file.ctl|->\n");
+            return 2;
+        }
+        return run_batch(sock, argv[argi + 1]);
     }
 
     char line[1024];
-    size_t pos = 0;
+    size_t pos = 0u;
     for (int i = argi; i < argc; i++) {
         pos += (size_t)snprintf(line + pos, sizeof(line) - pos, "%s%s",
                                 (i > argi) ? " " : "", argv[i]);
-        if (pos + 2 >= sizeof(line)) break;
+        if (pos + 2u >= sizeof(line)) break;
     }
-    line[pos++] = '\n';
-    if (write(fd, line, pos) != (ssize_t)pos) {
-        close(fd);
-        return 1;
-    }
-
-    char buf[4096];
-    ssize_t n;
-    bool saw_false = false;
-    while ((n = read(fd, buf, sizeof(buf) - 1)) > 0) {
-        buf[n] = '\0';
-        fputs(buf, stdout);
-        if (strstr(buf, "\"ok\":false") != NULL) saw_false = true;
-    }
-    close(fd);
-    return saw_false ? 1 : 0;
+    return exec_single_ctl_line(sock, line);
 }

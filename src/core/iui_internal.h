@@ -493,6 +493,14 @@ struct iui_ctx {
     /* Portable fallback clipboard & registered Element Inspector */
     iui_str_buf_t        clipboard_buf;
     void                *inspector_ptr;
+
+    /* Optional causal trace ring buffer (0 overhead when disabled) */
+    bool                 trace_enabled;
+    iui_trace_ev_t      *trace_ring;
+    uint32_t             trace_cap;
+    uint32_t             trace_head;
+    uint32_t             trace_count;
+    uint64_t             trace_total;
 };
 
 /* ==================== Internal Cross-Module Helpers ==================== */
@@ -591,6 +599,10 @@ void  iui_theme_init_ctx(iui_ctx_t *ctx);
 
 void  iui_doc_init_ctx(iui_ctx_t *ctx);
 void  iui_doc_shutdown_ctx(iui_ctx_t *ctx);
+
+void  iui_trace_record(iui_ctx_t *ctx, iui_trace_kind_t kind, uint32_t handle_raw,
+                       uint32_t a, uint32_t b, uint64_t c);
+void  iui_trace_shutdown_ctx(iui_ctx_t *ctx);
 
 char *iui_strdup_alloc(const iui_alloc_t *a, const char *s);
 char *iui_strndup_alloc(const iui_alloc_t *a, const char *s, size_t len);

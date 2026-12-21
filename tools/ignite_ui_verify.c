@@ -61,6 +61,55 @@ typedef struct {
     char   buf[OUT_BUF_CAP];
 } worker_slot_t;
 
+typedef struct {
+    char id[160];
+    int  rc;
+    char rule[64];
+    char message[256];
+} verify_fail_t;
+
+static verify_fail_t g_fails[MAX_CASES];
+static int           g_fail_n = 0;
+
+static void json_str(const char *s) {
+    putchar('"');
+    if (s) {
+        for (const unsigned char *p = (const unsigned char *)s; *p; p++) {
+            if (*p == '"' || *p == '\\') { putchar('\\'); putchar((int)*p); }
+            else if (*p == '\n')         fputs("\\n", stdout);
+            else if (*p == '\r')         fputs("\\r", stdout);
+            else if (*p == '\t')         fputs("\\t", stdout);
+            else if (*p < 0x20u)         printf("\\u%04x", (unsigned)*p);
+            else                         putchar((int)*p);
+        }
+    }
+    putchar('"');
+}
+
+static void record_failure(const char *id, int rc, const char *buf) {
+    if (g_fail_n >= MAX_CASES) return;
+    verify_fail_t *f = &g_fails[g_fail_n++];
+    snprintf(f->id, sizeof(f->id), "%s", id);
+    f->rc = rc;
+    snprintf(f->rule, sizeof(f->rule), "VERIFY_MATRIX_FAIL");
+    if (buf) {
+        const char *cp = strstr(buf, "\"code\":\"");
+        if (cp) {
+            cp += 8;
+            const char *ce = strchr(cp, '"');
+            if (ce && ce > cp) {
+                size_t cl = (size_t)(ce - cp);
+                if (cl >= sizeof(f->rule)) cl = sizeof(f->rule) - 1u;
+                memcpy(f->rule, cp, cl);
+                f->rule[cl] = '\0';
+            }
+        }
+        snprintf(f->message, sizeof(f->message), "%.240s", buf);
+    } else {
+        f->message[0] = '\0';
+    }
+}
+
 static double now_ms(void) {
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
@@ -188,6 +237,7 @@ int main(int argc, char **argv) {
     const char *theme_csv = "dark,light";
     const char *out_dir = "";
     bool quiet = false;
+    bool json_mode = false;
     long ncpu = sysconf(_SC_NPROCESSORS_ONLN);
     int max_jobs = (ncpu > 0 && ncpu <= MAX_WORKERS) ? (int)ncpu : 16;
 
@@ -227,9 +277,11 @@ int main(int argc, char **argv) {
             if (max_jobs > MAX_WORKERS) max_jobs = MAX_WORKERS;
         } else if (strcmp(argv[i], "--quiet") == 0) {
             quiet = true;
+        } else if (strcmp(argv[i], "--json") == 0) {
+            json_mode = true;
         } else if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0) {
             printf("Usage: ignite-ui-verify --bin <app> --view \"name:args\" ... "
-                   "[--viewports ...] [--fonts ...] [--themes ...] [--out-dir dir] [--jobs N]\n");
+                   "[--viewports ...] [--fonts ...] [--themes ...] [--out-dir dir] [--jobs N] [--json]\n");
             return 0;
         }
     }
@@ -290,7 +342,10 @@ int main(int argc, char **argv) {
                 running++;
                 next_case++;
             } else {
-                fprintf(stderr, "FAIL %s: fork failed (%s)\n", cases[next_case].id, strerror(errno));
+                if (!json_mode) {
+                    fprintf(stderr, "FAIL %s: fork failed (%s)\n", cases[next_case].id, strerror(errno));
+                }
+                record_failure(cases[next_case].id, 127, strerror(errno));
                 failed++;
                 next_case++;
             }
@@ -368,8 +423,11 @@ int main(int argc, char **argv) {
                     passed++;
                 } else {
                     failed++;
-                    fprintf(stderr, "FAIL %s (rc=%d):\n%s\n",
-                            cases[w->case_idx].id, rc, w->buf);
+                    record_failure(cases[w->case_idx].id, rc, w->buf);
+                    if (!json_mode) {
+                        fprintf(stderr, "FAIL %s (rc=%d):\n%s\n",
+                                cases[w->case_idx].id, rc, w->buf);
+                    }
                 }
                 w->active = false;
                 running--;
@@ -378,7 +436,20 @@ int main(int argc, char **argv) {
     }
 
     double elapsed_ms = now_ms() - t0;
-    if (!quiet || failed > 0) {
+    if (json_mode) {
+        printf("{\"ok\":%s,\"bin\":", failed == 0 ? "true" : "false");
+        json_str(bin_path);
+        printf(",\"passed\":%d,\"total\":%d,\"failed\":%d,\"elapsed_ms\":%.1f,\"failures\":[",
+               passed, ncases, failed, elapsed_ms);
+        for (int i = 0; i < g_fail_n; i++) {
+            if (i > 0) putchar(',');
+            printf("{\"id\":"); json_str(g_fails[i].id);
+            printf(",\"rc\":%d,\"rule\":", g_fails[i].rc); json_str(g_fails[i].rule);
+            printf(",\"message\":"); json_str(g_fails[i].message);
+            putchar('}');
+        }
+        printf("]}\n");
+    } else if (!quiet || failed > 0) {
         printf("ignite-ui-verify: %s (%d/%d matrix cases passed, failures=%d, %.0f ms)\n",
                failed == 0 ? "PASS" : "FAIL", passed, ncases, failed, elapsed_ms);
     }
