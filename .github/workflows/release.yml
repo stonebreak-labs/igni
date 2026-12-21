@@ -236,11 +236,12 @@ jobs:
           if [[ "${IS_PRE}" == "true" ]]; then
             PRE_FLAG="--prerelease"
           fi
-          if gh release view "${TAG}" >/dev/null 2>&1; then
-            gh release edit "${TAG}" --title "Ignite UI ${TAG}" --notes-file release_notes.md ${PRE_FLAG}
-            gh release upload "${TAG}" dist/out/* --clobber
+          if gh release view "${TAG}" --repo "${REPO}" >/dev/null 2>&1; then
+            gh release edit "${TAG}" --repo "${REPO}" --title "Ignite UI ${TAG}" --notes-file release_notes.md ${PRE_FLAG}
+            gh release upload "${TAG}" dist/out/* --repo "${REPO}" --clobber
           else
             gh release create "${TAG}" dist/out/* \
+              --repo "${REPO}" \
               --title "Ignite UI ${TAG}" \
               --notes-file release_notes.md \
               ${PRE_FLAG}
