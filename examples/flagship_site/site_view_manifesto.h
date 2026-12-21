@@ -25,7 +25,7 @@ typedef struct {
     const char *url;        /* Canonical reference URL */
 } manifesto_ref_t;
 
-#define MANIFESTO_REF_COUNT 12u
+#define MANIFESTO_REF_COUNT 14u
 
 static const manifesto_ref_t k_manifesto_refs[MANIFESTO_REF_COUNT] = {
     { "\xC2\xA7" "1", "Zed / GPUI", "Zed / GPUI",
@@ -64,6 +64,12 @@ static const manifesto_ref_t k_manifesto_refs[MANIFESTO_REF_COUNT] = {
     { "\xC2\xA7" "12", "Ghostty", "Ghostty — Fast, Native, GPU-Accelerated Terminal",
       "Shared systems-language core (libghostty) proving native GPU apps beat web wrappers on latency and craft.",
       "https://ghostty.org/" },
+    { "\xC2\xA7" "13", "Armin Ronacher — CLIs", "Armin Ronacher — Tools: Code Is All You Need",
+      "Why composable CLI tools and shell workflows outperform bloated MCP schemas on token cost, speed, and reliability.",
+      "https://lucumr.pocoo.org/2025/7/3/tools/" },
+    { "\xC2\xA7" "14", "Anthropic — Agent SDK", "Anthropic — Building Agents with the Claude Agent SDK",
+      "Why giving AI agents a terminal and native CLIs beats brittle GUI wrappers or custom API plumbing.",
+      "https://www.anthropic.com/engineering/building-agents-with-the-claude-agent-sdk" },
 };
 
 typedef struct {
@@ -805,7 +811,7 @@ static void manifesto_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud)
                         "GPUI \xC2\xA7" "1 and Zed proved that a native GPU-first UI can match browser ergonomics while running far faster than Electron. We respect that work enormously — and GPUI is clearly ahead of Ignite UI today on cross-platform maturity across macOS, Windows, and Linux. Ignite UI takes a different bet in plain ISO C11 because we want zero crate bloat, instant rebuilds, a universal C ABI, and fine-grained leaf signals that skip layout altogether.",
                         "Every custom UI language or template preprocessor adds friction: extra build steps, opaque errors, and another syntax for both engineers and coding agents to misread. Ignite UI keeps everything in plain ISO C11 using designated initializers and a handful of small macros. On the GPU side, we lean on direct math instead of heavy stacks — Evan Wallace's closed-form analytical Gaussian integral \xC2\xA7" "5 for single-quad rounded shadows, and FreeType stem darkening with pure grayscale rendering \xC2\xA7" "6 so text stays crisp on OLED panels without color fringing.",
                         "Calling software \"safe\" when it leaks VRAM, clips labels, drops frames, or ships unreadable low-contrast text misses the point. Borrowing from SQLite's testing discipline \xC2\xA7" "7 and TigerBeetle's TigerStyle budgets \xC2\xA7" "8 — verification belongs inside the build itself. Tools like axe-core and W3C WCAG 2.2 \xC2\xA7" "9 showed that accessibility can be checked mechanically — so because Ignite UI owns its layout solver and color tokens, the runtime audits any live window in under a millisecond and outputs exact coordinates and contrast ratios as JSON.",
-                        "AI coding agents struggle with UI mostly because existing toolchains starve them of fast, structured feedback — slow Playwright scripts, flaky browser drivers, and stale docs turn every tweak into guesswork. Ignite UI ships 10 compiled, zero-Python C11 CLIs (58-114 KB static binaries) wired straight into the scene graph: token-aware linting in 7 ms, 864-case viewport/font/theme verification in under a second, stateful multi-route exploration and pixel-roundtrip auditing in ~5 seconds, machine-readable docs and JSON schemas drift-checked in 26 ms, Playwright-grade live window driving over a 1 ms local socket, and sub-millisecond hot-reload in the Workbench. Humans and agents share the exact same closed, deterministic feedback loop from the terminal.",
+                        "AI coding agents struggle with UI mostly because existing toolchains starve them of fast, structured feedback — slow Playwright scripts, brittle GUI clicking, and massive context-bloating tool schemas turn every tweak into guesswork. As both Armin Ronacher \xC2\xA7" "13 and Anthropic's agent engineering team \xC2\xA7" "14 have documented, composable command-line tools are the most reliable, token-efficient interface for agents: text-in, JSON-out, self-describing via --help, and directly scriptable. Ignite UI ships 10 compiled, zero-Python C11 CLIs (58-114 KB static binaries) wired straight into the scene graph: token-aware linting in 7 ms, 864-case viewport/font/theme verification in under a second, stateful multi-route exploration and pixel-roundtrip auditing in ~5 seconds, machine-readable docs and JSON schemas drift-checked in 26 ms, Playwright-grade live window driving over a 1 ms local socket, and sub-millisecond hot-reload in the Workbench. Humans and agents share the exact same closed, deterministic feedback loop from the terminal.",
                         "v0.1.0 runs natively today on Linux (Wayland + Vulkan) and in browsers (WebGPU with WebGL2 fallback), with 38 components, a growable text editor, and 10 compiled command-line tools. Direct native macOS and Windows backends (zero middleware wrappers), GPU raster images, OS screen-reader bridges, and zero-bundler WebAssembly route splitting are queued directly on the v0.2.0 roadmap."
                     };
                     static const uint32_t k_ch_cite_ids[7][4] = {
@@ -814,10 +820,10 @@ static void manifesto_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud)
                         { 0u, 0u, 0u, 0u },
                         { 4u, 5u, 0u, 0u },
                         { 6u, 7u, 8u, 0u },
-                        { 6u, 7u, 0u, 0u },
+                        { 12u, 13u, 6u, 7u },
                         { 0u, 0u, 0u, 0u },
                     };
-                    static const uint32_t k_ch_cite_cnt[7] = { 4u, 3u, 1u, 2u, 3u, 2u, 0u };
+                    static const uint32_t k_ch_cite_cnt[7] = { 4u, 3u, 1u, 2u, 3u, 4u, 0u };
 
                     for (int i = 0; i < 7; i++) {
                         IUI_COL(&(iui_col_t){ .gap = iui_rem(0.55f), .w = iui_pct(100.0f) }) {
