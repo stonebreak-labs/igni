@@ -21,7 +21,9 @@ static int g_fail = 0;
     else { g_fail++; fprintf(stderr, "FAIL [%s:%d]: %s\n", __FILE__, __LINE__, (msg)); } \
 } while (0)
 
-static const char *const k_all_21_routes[21] = {
+#define SITE_CHURN_ROUTE_COUNT 27
+
+static const char *const k_all_routes[SITE_CHURN_ROUTE_COUNT] = {
     "#/",
     "#/manifesto",
     "#/components",
@@ -32,6 +34,12 @@ static const char *const k_all_21_routes[21] = {
     "#/components/layout-nav",
     "#/components/data-views",
     "#/components/overlays-nav",
+    "#/examples",
+    "#/examples/swampbox",
+    "#/examples/multicast",
+    "#/examples/sysmon",
+    "#/examples/notes",
+    "#/examples/steam-island",
     "#/docs/quick-start",
     "#/docs/architecture",
     "#/docs/reactivity",
@@ -79,12 +87,12 @@ int main(void) {
           "all 4 curated theme preset switches trigger ZERO layout passes");
     iui_theme_apply_preset(ctx, IUI_PRESET_IGNITE_CARBON);
 
-    /* Churn ALL 21 routes x 3 full cycles with pointer sweeps, wheel, keys, theme presets & audit */
+    /* Churn ALL routes x 3 full cycles with pointer sweeps, wheel, keys, theme presets & audit */
     uint64_t t_ms = 1000u;
     uint32_t total_issues = 0u;
     for (int cycle = 0; cycle < 3; cycle++) {
-        for (int r = 0; r < 21; r++) {
-            site_apply_hash(&app, k_all_21_routes[r]);
+        for (int r = 0; r < SITE_CHURN_ROUTE_COUNT; r++) {
+            site_apply_hash(&app, k_all_routes[r]);
             iui_layout_solve(ctx, win);
             (void)iui_render_plan_compile(ctx, win, &plan, true);
 
@@ -95,7 +103,7 @@ int main(void) {
                 bool ok = iui_audit_window(ctx, win, &rep);
                 if (!ok) {
                     total_issues += rep.count;
-                    fprintf(stderr, "AUDIT FAIL on %s: %u issues\n", k_all_21_routes[r], rep.count);
+                    fprintf(stderr, "AUDIT FAIL on %s: %u issues\n", k_all_routes[r], rep.count);
                     for (uint32_t ii = 0u; ii < rep.count; ii++) {
                         fprintf(stderr, "  [%s] %s\n",
                                 iui_audit_code_name(rep.issues[ii].code), rep.issues[ii].detail);
@@ -118,7 +126,7 @@ int main(void) {
             iui_input_key(ctx, win, IUI_KEY_ESCAPE, 0u, false, t_ms += 8u);
 
             /* Exercise global overlays on Studio & Home during churn */
-            if (r == 20 && cycle == 1) {
+            if (r == SITE_CHURN_ROUTE_COUNT - 1 && cycle == 1) {
                 iui_palette_open(app.palette);
                 iui_layout_solve(ctx, win);
                 (void)iui_render_plan_compile(ctx, win, &plan, true);
@@ -147,7 +155,7 @@ int main(void) {
             (void)iui_render_plan_compile(ctx, win, &plan, false);
         }
     }
-    CHECK(total_issues == 0u, "0 audit violations across all 21 flagship routes in ASan churn");
+    CHECK(total_issues == 0u, "0 audit violations across all flagship routes in ASan churn");
 
     /* Verify pointer sweep right after disposing Studio scope (M6 SIGSEGV regression under ASan!) */
     site_apply_hash(&app, "#/studio");

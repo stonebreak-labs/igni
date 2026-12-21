@@ -382,6 +382,7 @@ SITE_SRCS := \
 	examples/flagship_site/site_view_home.h \
 	examples/flagship_site/site_view_manifesto.h \
 	examples/flagship_site/site_view_components.h \
+	examples/flagship_site/site_view_examples.h \
 	examples/flagship_site/site_view_docs.h \
 	examples/flagship_site/site_view_benchmarks.h \
 	examples/flagship_site/site_view_studio.h \
@@ -626,6 +627,7 @@ check-fast: core $(NATIVE_LIB) tools $(SITE_APP_BIN) $(TEST_M1_BIN) $(BENCH_M1_B
 	./$(TOOL_DOCTOR_BIN) --check-drift
 	./$(TOOL_VERIFY_BIN) --bin ./$(SITE_APP_BIN) \
 		--view "home:" --view "components:--route #/components" \
+		--view "examples:--route #/examples" \
 		--view "docs:--route #/docs" --view "studio:--route #/studio" \
 		--viewports 310x620,1280x760 --fonts 14 --themes dark,light
 
@@ -633,7 +635,7 @@ check-explore: $(TOOL_AUDIT_BIN) $(SITE_APP_BIN) $(HELLO_APP_BIN) $(SYSMON_APP_B
 	./$(TOOL_AUDIT_BIN) --bin ./$(HELLO_APP_BIN) --explore --json
 	./$(TOOL_AUDIT_BIN) --bin ./$(NOTES_APP_BIN) --explore --json
 	./$(TOOL_AUDIT_BIN) --bin ./$(SYSMON_APP_BIN) --explore --json
-	./$(TOOL_AUDIT_BIN) --bin ./$(SITE_APP_BIN) --explore --routes "/,#/manifesto,#/components,#/components/buttons,#/components/selection,#/components/layout-nav,#/components/data-views,#/components/overlays-nav,#/docs,#/benchmarks,#/studio" --json
+	./$(TOOL_AUDIT_BIN) --bin ./$(SITE_APP_BIN) --explore --routes "/,#/manifesto,#/components,#/components/buttons,#/components/selection,#/components/layout-nav,#/components/data-views,#/components/overlays-nav,#/examples,#/examples/swampbox,#/examples/multicast,#/examples/sysmon,#/examples/notes,#/examples/steam-island,#/docs,#/benchmarks,#/studio" --json
 
 check: check-m1 test-m2 test-m3 test-m4 test-m10 check-explore wasm
 

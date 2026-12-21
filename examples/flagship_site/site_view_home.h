@@ -143,9 +143,31 @@ static void home_on_reset(iui_ev_t *ev, void *ud) {
 }
 
 static void home_on_go_comp(iui_ev_t *ev, void *ud)      { (void)ev; site_navigate_comp((site_app_t *)ud, 0); }
+static void home_on_go_examples(iui_ev_t *ev, void *ud)  { (void)ev; site_navigate_example((site_app_t *)ud, 0); }
 static void home_on_go_docs(iui_ev_t *ev, void *ud)      { (void)ev; site_navigate((site_app_t *)ud, SITE_ROUTE_DOCS, 0); }
 static void home_on_go_studio(iui_ev_t *ev, void *ud)    { (void)ev; site_navigate((site_app_t *)ud, SITE_ROUTE_STUDIO, -1); }
 static void home_on_go_manifesto(iui_ev_t *ev, void *ud) { (void)ev; site_navigate((site_app_t *)ud, SITE_ROUTE_MANIFESTO, -1); }
+
+typedef struct {
+    site_app_t *app;
+    int32_t     ex_idx;
+} home_ex_link_ud_t;
+
+static void home_on_open_ex(iui_ev_t *ev, void *ud) {
+    (void)ev;
+    home_ex_link_ud_t *lu = (home_ex_link_ud_t *)ud;
+    if (!lu || !lu->app) return;
+    site_navigate_example(lu->app, lu->ex_idx);
+}
+
+static void home_on_open_ex_key(iui_ev_t *ev, void *ud) {
+    home_ex_link_ud_t *lu = (home_ex_link_ud_t *)ud;
+    if (!lu || !lu->app) return;
+    if (ev->key == IUI_KEY_ENTER || ev->key == IUI_KEY_SPACE) {
+        site_navigate_example(lu->app, lu->ex_idx);
+        ev->prevent_default = true;
+    }
+}
 
 typedef struct {
     site_app_t *app;
@@ -630,6 +652,72 @@ static void home_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                             .a11y_label = "Compare Ignite UI against peer framework",
                         });
                         IUI_REACTIVE_SLOT(app->home_peer_idx, home_mount_peer_table, app);
+                    }
+
+                    /* ── 3b. BUILT WITH IGNITE UI — REAL APP SHOWCASE TEASER STRIP ── */
+                    IUI_CARD(&(iui_card_t){
+                        .title    = "Built With Ignite UI",
+                        .subtitle = "Explore five dense, interactive desktop applications running identically in native Linux and browser WebAssembly.",
+                        .elev     = IUI_ELEV_1,
+                        .gap      = iui_rem(0.75f),
+                    }) {
+                        IUI_GRID(&(iui_grid_t){
+                            .cols = compact ? "1fr" : "repeat(auto-fit, minmax(11.5rem, 1fr))",
+                            .gap  = iui_rem(0.65f),
+                        }) {
+                            static const char *const k_ex_blurb[SITE_EX_COUNT] = {
+                                "Waveform scrubber, vector cover art & 3-band EQ",
+                                "Interactive vector DAG router & node inspector",
+                                "8-core CPU gauges, sparklines & process table",
+                                "Split-pane UTF-8 gap-buffer editor & search",
+                                "Vector cover grid & slide-in Proton launch drawer",
+                            };
+                            for (uint32_t ei = 0u; ei < SITE_EX_COUNT; ei++) {
+                                const site_ex_page_t *ep = site_get_ex_page(ei);
+                                home_ex_link_ud_t *lu = (home_ex_link_ud_t *)iui_scope_alloc(ctx, sizeof(home_ex_link_ud_t));
+                                if (!lu) continue;
+                                lu->app    = app;
+                                lu->ex_idx = (int32_t)ei;
+
+                                char a11y[96];
+                                snprintf(a11y, sizeof(a11y), "Launch %s interactive app example", ep->title);
+
+                                iui_node_t tile = iui_build_box(ctx, &(iui_box_t){
+                                    .layout = { .dir = IUI_DIR_COL, .gap = iui_rem(0.32f),
+                                                .pad = iui_pad_xy_rem(0.65f, 0.60f), .w = iui_pct(100.0f),
+                                                .min_h = iui_rem(5.6f), .cursor = IUI_CURSOR_POINTER },
+                                    .style  = { .bg_tok = IUI_TOK_SURFACE_ELEVATED,
+                                                .border_tok = IUI_TOK_BORDER_STRONG,
+                                                .border_w = 1.0f, .radius_rem = 0.55f },
+                                    .role   = IUI_A11Y_ROLE_BUTTON, .a11y_label = a11y,
+                                });
+                                IUI_INTO(tile) {
+                                    IUI_ROW(&(iui_row_t){ .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER,
+                                                          .gap = iui_rem(0.28f), .w = iui_pct(100.0f) }) {
+                                        IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.35f), .align_y = IUI_CENTER }) {
+                                            IUI_ICON(ep->icon, &(iui_icon_spec_t){ .size_rem = 0.90f, .fg_tok = IUI_TOK_ACCENT_FG });
+                                            IUI_TEXT(ep->title, &(iui_text_t){
+                                                .role = IUI_TYPE_BODY, .fg_tok = IUI_TOK_FG_PRIMARY, .overflow = IUI_TEXT_ELLIPSIS,
+                                            });
+                                        }
+                                        IUI_ICON(IUI_ICON_ARROW_RIGHT, &(iui_icon_spec_t){ .size_rem = 0.80f, .fg_tok = IUI_TOK_FG_SECONDARY });
+                                    }
+                                    IUI_TEXT(k_ex_blurb[ei], &(iui_text_t){
+                                        .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true,
+                                    });
+                                }
+                                iui_a11y_set_states(ctx, tile, IUI_A11Y_STATE_FOCUSABLE, true);
+                                iui_node_on(ctx, tile, IUI_EV_CLICK,    false, home_on_open_ex,     lu);
+                                iui_node_on(ctx, tile, IUI_EV_KEY_DOWN, false, home_on_open_ex_key, lu);
+                            }
+                        }
+                        IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.50f), .wrap = true }) {
+                            IUI_BUTTON(&(iui_btn_t){
+                                .label = "Open Examples Showcase", .a11y_label = "Open full real app examples showcase",
+                                .icon = IUI_ICON_ARROW_RIGHT, .variant = IUI_BTN_TINTED,
+                                .on_click = home_on_go_examples, .ud = app,
+                            });
+                        }
                     }
 
                     /* ── 4. THREE CONCRETE CRAFT PILLARS ── */

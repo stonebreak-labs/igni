@@ -18,16 +18,55 @@ typedef enum {
     SITE_ROUTE_HOME = 0,
     SITE_ROUTE_MANIFESTO,
     SITE_ROUTE_COMPONENTS,
+    SITE_ROUTE_EXAMPLES,
     SITE_ROUTE_DOCS,
     SITE_ROUTE_BENCHMARKS,
     SITE_ROUTE_STUDIO
 } site_route_t;
 
-#define SITE_NAV_COUNT         6u
+#define SITE_NAV_COUNT         7u
 #define SITE_COMP_COUNT        8u
 #define SITE_COMP_CATALOG_MAX  36u
+#define SITE_EX_COUNT          5u
 #define SITE_DOC_COUNT         9u
 #define SITE_STUDIO_FILE_COUNT 5u
+
+#define EX_SWAMP_TRACK_COUNT   6u
+#define EX_MC_NODE_COUNT       6u
+#define EX_MC_HIST_LEN         20u
+#define EX_SYS_CORE_COUNT      8u
+#define EX_SYS_HIST_LEN        24u
+#define EX_SYS_PROC_COUNT      10u
+#define EX_NOTES_MAX           10u
+#define EX_STEAM_GAME_COUNT    8u
+
+typedef struct {
+    const char *slug;
+    const char *title;
+    const char *short_label;
+    const char *category;
+    const char *tagline;
+    const char *badge;
+    iui_icon_t  icon;
+} site_ex_page_t;
+
+typedef struct {
+    int32_t  pid;
+    char     name[32];
+    char     cmdline[96];
+    char     state;
+    int32_t  threads;
+    float    cpu_pct;
+    float    rss_mib;
+} ex_sys_proc_t;
+
+typedef struct {
+    uint64_t  id;
+    char      title[64];
+    iui_doc_t title_doc;
+    iui_doc_t body_doc;
+    iui_sig_t line_meta; /* str */
+} ex_note_item_t;
 
 typedef struct {
     const char *name;
@@ -106,9 +145,11 @@ typedef struct site_app {
     /* Navigation & Browser Routing Signals */
     iui_sig_t           route_sig;        /* i32: site_route_t */
     iui_sig_t           comp_idx_sig;     /* i32: 0..SITE_COMP_COUNT-1 */
+    iui_sig_t           ex_idx_sig;       /* i32: 0..SITE_EX_COUNT-1 */
     iui_sig_t           doc_idx_sig;      /* i32: 0..SITE_DOC_COUNT-1 */
     iui_sig_t           zoom_idx_sig;     /* i32: 0=100%, 1=125%, 2=150% */
     iui_sig_t           comp_sidebar_sig; /* bool: component wiki sidebar expanded */
+    iui_sig_t           ex_sidebar_sig;   /* bool: examples sidebar expanded */
     iui_sig_t           docs_sidebar_sig; /* bool: docs sidebar expanded */
 
     /* Section 1 — Home Live Reactive Card Playground & Peer Comparison */
@@ -197,6 +238,117 @@ typedef struct site_app {
     iui_node_t          cw_ov_pop_anchor;
     iui_node_t          cw_ov_menu_anchor;
     iui_sig_t           cw_ov_status;        /* str */
+
+    /* Section 3b — Real App Examples Showcase (#/examples/<slug>) */
+    /* Example 0: Swampbox Hi-Fi Music Player */
+    iui_sig_t           ex_swamp_track;      /* i32 0..5 */
+    iui_sig_t           ex_swamp_playing;    /* bool (false on mount -> 0% idle!) */
+    iui_sig_t           ex_swamp_pos_sec;    /* f32 current playback seconds */
+    iui_sig_t           ex_swamp_vol;        /* f32 0..1 */
+    iui_sig_t           ex_swamp_shuffle;    /* bool */
+    iui_sig_t           ex_swamp_repeat;     /* bool */
+    iui_sig_t           ex_swamp_eq_bass;    /* f32 -12..+12 dB */
+    iui_sig_t           ex_swamp_eq_mid;     /* f32 -12..+12 dB */
+    iui_sig_t           ex_swamp_eq_treble;  /* f32 -12..+12 dB */
+    iui_doc_t           ex_swamp_search_doc;
+    iui_sig_t           ex_swamp_search_sig; /* str */
+    iui_sig_t           ex_swamp_paint_ops;  /* i32 */
+    uint64_t            ex_swamp_layout_base;
+    iui_sig_t           ex_swamp_title_txt;  /* memo str */
+    iui_sig_t           ex_swamp_artist_txt; /* memo str */
+    iui_sig_t           ex_swamp_codec_txt;  /* memo str */
+    iui_sig_t           ex_swamp_time_txt;   /* memo str */
+    iui_sig_t           ex_swamp_play_lbl;   /* memo str */
+    iui_sig_t           ex_swamp_status_txt; /* memo str */
+    iui_timer_t         ex_swamp_timer;
+
+    /* Example 1: Multicast Live Stream & Network Topology */
+    iui_sig_t           ex_mc_selected;      /* i32 0..5 */
+    iui_sig_t           ex_mc_live;          /* bool (false on mount -> 0% idle!) */
+    iui_sig_t           ex_mc_bitrate_sig;   /* f32 Mbps of selected node */
+    iui_sig_t           ex_mc_preset_sig;    /* i32 0..2 of selected node */
+    iui_sig_t           ex_mc_enabled_sig;   /* bool of selected node */
+    iui_sig_t           ex_mc_ver;           /* i32 paint/sparkline version */
+    iui_sig_t           ex_mc_live_lbl;      /* memo str */
+    iui_sig_t           ex_mc_live_badge;    /* memo str */
+    iui_sig_t           ex_mc_live_tone;     /* memo i32 */
+    iui_sig_t           ex_mc_global_txt;    /* str */
+    iui_sig_t           ex_mc_insp_title;    /* str */
+    iui_sig_t           ex_mc_insp_sub;      /* str */
+    iui_sig_t           ex_mc_insp_badge;    /* str */
+    iui_sig_t           ex_mc_insp_tone;     /* i32 */
+    iui_sig_t           ex_mc_insp_drop;     /* str */
+    iui_sig_t           ex_mc_insp_rtt;      /* str */
+    iui_sig_t           ex_mc_insp_route;    /* str */
+    iui_sig_t           ex_mc_node_rate[EX_MC_NODE_COUNT]; /* str per node */
+    float               ex_mc_bitrate[EX_MC_NODE_COUNT];
+    int32_t             ex_mc_preset[EX_MC_NODE_COUNT];
+    bool                ex_mc_enabled[EX_MC_NODE_COUNT];
+    int32_t             ex_mc_dropped[EX_MC_NODE_COUNT];
+    float               ex_mc_rtt[EX_MC_NODE_COUNT];
+    float               ex_mc_hist[EX_MC_NODE_COUNT][EX_MC_HIST_LEN];
+    float               ex_mc_active_hist[EX_MC_HIST_LEN];
+    uint32_t            ex_mc_tick_seq;
+    bool                ex_mc_syncing_sel;
+    iui_timer_t         ex_mc_timer;
+
+    /* Example 2: System Monitor (Pure ISO C11 Identical Native & WASM) */
+    iui_sig_t           ex_sys_live;         /* bool (false on mount -> 0% idle!) */
+    iui_sig_t           ex_sys_live_lbl;     /* memo str */
+    iui_sig_t           ex_sys_cpu_frac;     /* f32 0..1 */
+    iui_sig_t           ex_sys_mem_frac;     /* f32 0..1 */
+    iui_sig_t           ex_sys_swap_frac;    /* f32 0..1 */
+    iui_sig_t           ex_sys_core_frac[EX_SYS_CORE_COUNT]; /* f32 0..1 */
+    iui_sig_t           ex_sys_cpu_lbl;      /* str */
+    iui_sig_t           ex_sys_mem_lbl;      /* str */
+    iui_sig_t           ex_sys_swap_lbl;     /* str */
+    iui_sig_t           ex_sys_load_lbl;     /* str */
+    iui_sig_t           ex_sys_spark_ver;    /* i32 */
+    iui_sig_t           ex_sys_sort_mode;    /* i32: 0=RAM, 1=CPU, 2=PID, 3=Process */
+    iui_sig_t           ex_sys_table_ver;    /* i32 */
+    iui_sig_t           ex_sys_sel_row;      /* i32 */
+    iui_sig_t           ex_sys_proc_detail;  /* str */
+    iui_doc_t           ex_sys_filter_doc;
+    iui_sig_t           ex_sys_filter_str;   /* str */
+    float               ex_sys_cpu_hist[EX_SYS_HIST_LEN];
+    float               ex_sys_mem_hist[EX_SYS_HIST_LEN];
+    ex_sys_proc_t       ex_sys_procs[EX_SYS_PROC_COUNT];
+    ex_sys_proc_t       ex_sys_shown[EX_SYS_PROC_COUNT];
+    char                ex_sys_cells[EX_SYS_PROC_COUNT * 5u][32];
+    const char         *ex_sys_cell_ptrs[EX_SYS_PROC_COUNT * 5u];
+    uint32_t            ex_sys_shown_rows;
+    int32_t             ex_sys_selected_pid;
+    uint32_t            ex_sys_tick_seq;
+    iui_timer_t         ex_sys_timer;
+
+    /* Example 3: Notes Split-Pane Markdown/Code Workspace */
+    ex_note_item_t      ex_notes_items[EX_NOTES_MAX];
+    uint32_t            ex_notes_count;
+    uint64_t            ex_notes_next_id;
+    iui_sig_t           ex_notes_active;     /* i32 */
+    iui_sig_t           ex_notes_list_ver;   /* i32 */
+    iui_doc_t           ex_notes_search_doc;
+    iui_sig_t           ex_notes_search_str; /* str */
+    iui_sig_t           ex_notes_stats_txt;  /* memo str */
+
+    /* Example 4: Steam Island Game Library & Controller Launcher */
+    iui_sig_t           ex_steam_cat;        /* i32: 0=All, 1=Installed, 2=Favorites, 3=Deck Verified */
+    iui_doc_t           ex_steam_search_doc;
+    iui_sig_t           ex_steam_search_str; /* str */
+    iui_sig_t           ex_steam_grid_ver;   /* i32 */
+    iui_sig_t           ex_steam_sel_idx;    /* i32 0..7 */
+    iui_sig_t           ex_steam_drawer_open;/* bool */
+    iui_sig_t           ex_steam_running_idx;/* i32: -1 = none, 0..7 = running */
+    iui_sig_t           ex_steam_fav_sig;    /* bool for drawer */
+    iui_sig_t           ex_steam_proton_sig; /* i32 0..3 for drawer */
+    iui_sig_t           ex_steam_mangohud;   /* bool */
+    iui_sig_t           ex_steam_gamemode;   /* bool */
+    iui_sig_t           ex_steam_launch_lbl; /* memo str */
+    iui_sig_t           ex_steam_status_txt; /* str */
+    bool                ex_steam_installed[EX_STEAM_GAME_COUNT];
+    bool                ex_steam_favorite[EX_STEAM_GAME_COUNT];
+    int32_t             ex_steam_proton[EX_STEAM_GAME_COUNT];
+    bool                ex_steam_syncing_drawer;
 
     /* Section 4 — Embedded Interactive Doc Demo State */
     /* Doc 0: Quick Start */
@@ -316,6 +468,7 @@ static const site_doc_page_t          *site_get_doc_page(uint32_t idx);
 static const site_studio_file_t       *site_get_studio_file(uint32_t idx);
 static const site_comp_page_t         *site_get_comp_page(uint32_t idx);
 static const site_comp_catalog_item_t *site_get_comp_catalog(uint32_t *out_count);
+static const site_ex_page_t           *site_get_ex_page(uint32_t idx);
 
 /* ==================== Case-Insensitive Substring Helper (Pure ISO C11) ==================== */
 
@@ -341,11 +494,12 @@ static inline bool site_str_icontains(const char *hay, const char *needle) {
 /* ==================== Route & Browser Hash Synchronization ==================== */
 
 static void site_sync_browser_route(site_app_t *app, site_route_t r,
-                                    uint32_t doc_idx, uint32_t comp_idx, bool push_hash) {
+                                    uint32_t doc_idx, uint32_t comp_idx, uint32_t ex_idx, bool push_hash) {
     char hash[128];
     char win_title[160];
     if (doc_idx >= SITE_DOC_COUNT) doc_idx = 0u;
     if (comp_idx >= SITE_COMP_COUNT) comp_idx = 0u;
+    if (ex_idx >= SITE_EX_COUNT) ex_idx = 0u;
 
     switch (r) {
         case SITE_ROUTE_MANIFESTO:
@@ -361,6 +515,12 @@ static void site_sync_browser_route(site_app_t *app, site_route_t r,
                 snprintf(hash, sizeof(hash), "#/components/%s", cp->slug);
                 snprintf(win_title, sizeof(win_title), "%s — Ignite UI v0.1.0 Components", cp->title);
             }
+            break;
+        }
+        case SITE_ROUTE_EXAMPLES: {
+            const site_ex_page_t *ep = site_get_ex_page(ex_idx);
+            snprintf(hash, sizeof(hash), "#/examples/%s", ep ? ep->slug : "swampbox");
+            snprintf(win_title, sizeof(win_title), "%s — Ignite UI v0.1.0 Examples", ep ? ep->title : "Examples");
             break;
         }
         case SITE_ROUTE_DOCS: {
@@ -402,12 +562,14 @@ static void site_navigate(site_app_t *app, site_route_t route, int32_t doc_idx_o
     if (d < 0 || (uint32_t)d >= SITE_DOC_COUNT) d = 0;
     int32_t c = iui_sig_get_i32(app->ctx, app->comp_idx_sig);
     if (c < 0 || (uint32_t)c >= SITE_COMP_COUNT) c = 0;
+    int32_t e = iui_sig_get_i32(app->ctx, app->ex_idx_sig);
+    if (e < 0 || (uint32_t)e >= SITE_EX_COUNT) e = 0;
 
     IUI_BATCH(app->ctx) {
         iui_sig_set_i32(app->ctx, app->doc_idx_sig, d);
         iui_sig_set_i32(app->ctx, app->route_sig, (int32_t)route);
     }
-    site_sync_browser_route(app, route, (uint32_t)d, (uint32_t)c, true);
+    site_sync_browser_route(app, route, (uint32_t)d, (uint32_t)c, (uint32_t)e, true);
 }
 
 static void site_navigate_comp(site_app_t *app, int32_t comp_idx_or_neg) {
@@ -416,12 +578,30 @@ static void site_navigate_comp(site_app_t *app, int32_t comp_idx_or_neg) {
     if (c < 0 || (uint32_t)c >= SITE_COMP_COUNT) c = 0;
     int32_t d = iui_sig_get_i32(app->ctx, app->doc_idx_sig);
     if (d < 0 || (uint32_t)d >= SITE_DOC_COUNT) d = 0;
+    int32_t e = iui_sig_get_i32(app->ctx, app->ex_idx_sig);
+    if (e < 0 || (uint32_t)e >= SITE_EX_COUNT) e = 0;
 
     IUI_BATCH(app->ctx) {
         iui_sig_set_i32(app->ctx, app->comp_idx_sig, c);
         iui_sig_set_i32(app->ctx, app->route_sig, (int32_t)SITE_ROUTE_COMPONENTS);
     }
-    site_sync_browser_route(app, SITE_ROUTE_COMPONENTS, (uint32_t)d, (uint32_t)c, true);
+    site_sync_browser_route(app, SITE_ROUTE_COMPONENTS, (uint32_t)d, (uint32_t)c, (uint32_t)e, true);
+}
+
+static void site_navigate_example(site_app_t *app, int32_t ex_idx_or_neg) {
+    if (!app || !app->ctx) return;
+    int32_t e = ex_idx_or_neg >= 0 ? ex_idx_or_neg : iui_sig_get_i32(app->ctx, app->ex_idx_sig);
+    if (e < 0 || (uint32_t)e >= SITE_EX_COUNT) e = 0;
+    int32_t d = iui_sig_get_i32(app->ctx, app->doc_idx_sig);
+    if (d < 0 || (uint32_t)d >= SITE_DOC_COUNT) d = 0;
+    int32_t c = iui_sig_get_i32(app->ctx, app->comp_idx_sig);
+    if (c < 0 || (uint32_t)c >= SITE_COMP_COUNT) c = 0;
+
+    IUI_BATCH(app->ctx) {
+        iui_sig_set_i32(app->ctx, app->ex_idx_sig, e);
+        iui_sig_set_i32(app->ctx, app->route_sig, (int32_t)SITE_ROUTE_EXAMPLES);
+    }
+    site_sync_browser_route(app, SITE_ROUTE_EXAMPLES, (uint32_t)d, (uint32_t)c, (uint32_t)e, true);
 }
 
 static void site_apply_hash(site_app_t *app, const char *raw_hash) {
@@ -434,6 +614,8 @@ static void site_apply_hash(site_app_t *app, const char *raw_hash) {
     if (doc_idx < 0 || (uint32_t)doc_idx >= SITE_DOC_COUNT) doc_idx = 0;
     int32_t comp_idx = iui_sig_get_i32(app->ctx, app->comp_idx_sig);
     if (comp_idx < 0 || (uint32_t)comp_idx >= SITE_COMP_COUNT) comp_idx = 0;
+    int32_t ex_idx = iui_sig_get_i32(app->ctx, app->ex_idx_sig);
+    if (ex_idx < 0 || (uint32_t)ex_idx >= SITE_EX_COUNT) ex_idx = 0;
 
     if (strncmp(p, "manifesto", 9) == 0) {
         route = SITE_ROUTE_MANIFESTO;
@@ -450,6 +632,22 @@ static void site_apply_hash(site_app_t *app, const char *raw_hash) {
                 const site_comp_page_t *cp = site_get_comp_page(i);
                 if (cp && strcmp(cp->slug, eff_slug) == 0) {
                     comp_idx = (int32_t)i;
+                    break;
+                }
+            }
+        }
+    } else if (strncmp(p, "examples", 8) == 0) {
+        route = SITE_ROUTE_EXAMPLES;
+        const char *slug = p + 8;
+        while (*slug == '/') slug++;
+        if (*slug == '\0') {
+            ex_idx = 0;
+        } else {
+            ex_idx = 0;
+            for (uint32_t i = 0u; i < SITE_EX_COUNT; i++) {
+                const site_ex_page_t *ep = site_get_ex_page(i);
+                if (ep && strcmp(ep->slug, slug) == 0) {
+                    ex_idx = (int32_t)i;
                     break;
                 }
             }
@@ -478,9 +676,10 @@ static void site_apply_hash(site_app_t *app, const char *raw_hash) {
     IUI_BATCH(app->ctx) {
         iui_sig_set_i32(app->ctx, app->doc_idx_sig, doc_idx);
         iui_sig_set_i32(app->ctx, app->comp_idx_sig, comp_idx);
+        iui_sig_set_i32(app->ctx, app->ex_idx_sig, ex_idx);
         iui_sig_set_i32(app->ctx, app->route_sig, (int32_t)route);
     }
-    site_sync_browser_route(app, route, (uint32_t)doc_idx, (uint32_t)comp_idx, false);
+    site_sync_browser_route(app, route, (uint32_t)doc_idx, (uint32_t)comp_idx, (uint32_t)ex_idx, false);
 }
 
 /* ==================== Shared Flagship UI Primitives ==================== */
