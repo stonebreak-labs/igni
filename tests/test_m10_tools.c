@@ -654,6 +654,7 @@ static void test_schema_cli(void) {
         char *av[] = { "./bin/ignite-ui-schema", "--tokens", NULL };
         proc_res_t r = run_exec(av);
         CHECK(r.rc == 0 && r.out && is_valid_json(r.out) &&
+              strstr(r.out, "IUI_PRESET_STONEBREAK_DARK") != NULL &&
               strstr(r.out, "IUI_PRESET_IGNITE_CARBON") != NULL &&
               strstr(r.out, "IUI_TOK_FOCUS_RING") != NULL,
               "ignite-ui-schema --tokens returns valid tokens & presets JSON");
@@ -950,7 +951,7 @@ static void test_m11c_playwright_ctl_and_live_workbench(void) {
         CHECK(r.rc == 0 && r.out &&
               strstr(r.out, "\"failures\":0") != NULL &&
               strstr(r.out, "\"role\":\"button\",\"label\":\"Theme preset picker\"") != NULL &&
-              strstr(r.out, "\"role\":\"menuitem\",\"label\":\"Ignite Carbon\"") != NULL,
+              strstr(r.out, "\"role\":\"menuitem\",\"label\":\"Stonebreak Dark\"") != NULL,
               "ctl focus-label resolves focusable button ('Themes' -> Theme preset picker) and focus reports synthesized labels");
         if (r.rc != 0 && r.out) fprintf(stderr, "ctl focus-label output:\n%s\n", r.out);
         proc_free(&r);

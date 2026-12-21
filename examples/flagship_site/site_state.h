@@ -641,55 +641,132 @@ static void site_apply_hash(site_app_t *app, const char *raw_hash) {
 
 /* ==================== Shared Flagship UI Primitives ==================== */
 
-/* Custom crisp 2D vector Ignite emblem (flame diamond) */
-typedef struct {
-    iui_node_t node;
-    bool       on_accent;
-} site_logo_rt_t;
-
-static void site_logo_free(void *ud) {
-    site_logo_rt_t *rt = (site_logo_rt_t *)ud;
-    if (!rt) return;
-    iui_alloc_t a = iui_alloc_default();
-    iui_mem_free(&a, rt);
-}
-
-static void site_logo_sync(iui_ctx_t *ctx, void *ud) {
-    site_logo_rt_t *rt = (site_logo_rt_t *)ud;
-    (void)iui_sig_get_i32(ctx, iui_theme_signal(ctx));
-    if (!rt || !iui_node_is_alive(ctx, rt->node)) return;
-    const iui_tokens_t *tok = iui_ctx_tokens(ctx);
-    iui_rgba_t stroke = rt->on_accent ? tok->accent_on : tok->accent_fg;
-    iui_rgba_t fill   = iui_rgba_a(stroke, rt->on_accent ? 0.30f : 0.24f);
-
-    iui_path_t p;
-    iui_path_init(&p, iui_alloc_default());
-    iui_path_move_to(&p, 12.0f, 2.0f);
-    iui_path_cubic_to(&p, 17.8f, 6.4f, 21.0f, 11.8f, 12.0f, 22.0f);
-    iui_path_cubic_to(&p, 3.0f,  11.8f, 6.2f,  6.4f, 12.0f, 2.0f);
-    iui_path_close(&p);
-    iui_node_set_vector(ctx, rt->node, p.cmds, p.count, fill, stroke, 1.9f);
-    iui_node_set_vector_viewbox(ctx, rt->node, 24.0f, 24.0f);
-    iui_path_free(&p);
+/* Official Stonebreak Labs multi-layer 2D vector crest (32x32 viewBox, 4x MSAA):
+ * Dark-basalt rock slabs split by a molten-amber left bolt + electric-cyan split
+ * right bolt rising above a glowing molten-amber crescent base. */
+static void site_crest_add_layer(iui_ctx_t *ctx, iui_node_t host,
+                                 const iui_path_t *p, iui_rgba_t fill) {
+    iui_node_t v = iui_node_create(ctx, IUI_NODE_VECTOR);
+    if (iui_node_is_null(v)) return;
+    iui_node_append(ctx, host, v);
+    iui_layout_in_t li = iui_layout_in_default();
+    li.pos     = IUI_POS_ABSOLUTE;
+    li.inset_x = iui_px(0.0f);
+    li.inset_y = iui_px(0.0f);
+    li.width   = iui_pct(100.0f);
+    li.height  = iui_pct(100.0f);
+    iui_node_set_layout(ctx, v, &li);
+    iui_node_set_pointer_events(ctx, v, IUI_PE_NONE);
+    iui_node_set_vector(ctx, v, p->cmds, p->count, fill, iui_rgba(0.0f, 0.0f, 0.0f, 0.0f), 0.0f); /* iui-lint-ok: official Stonebreak Labs brand crest */
+    iui_node_set_vector_viewbox(ctx, v, 32.0f, 32.0f);
 }
 
 static iui_node_t site_build_brand_emblem(iui_ctx_t *ctx, float size_rem, bool on_accent) {
-    iui_node_t v = iui_node_create(ctx, IUI_NODE_VECTOR);
-    iui_node_append(ctx, iui_builder_parent(ctx), v);
-    iui_layout_in_t li = iui_layout_in_default();
-    li.width  = iui_rem(size_rem);
-    li.height = iui_rem(size_rem);
-    iui_node_set_layout(ctx, v, &li);
+    (void)on_accent;
+    iui_node_t host = iui_build_box(ctx, &(iui_box_t){
+        .layout = { .w = iui_rem(size_rem), .h = iui_rem(size_rem), .no_shrink = true },
+    });
+    if (iui_node_is_null(host)) return host;
+    iui_node_set_pointer_events(ctx, host, IUI_PE_NONE);
 
-    iui_alloc_t a = iui_alloc_default();
-    site_logo_rt_t *rt = (site_logo_rt_t *)iui_mem_calloc(&a, 1u, sizeof(site_logo_rt_t));
-    if (rt) {
-        rt->node = v;
-        rt->on_accent = on_accent;
-        iui_on_cleanup(ctx, site_logo_free, rt);
-        iui_effect_create(ctx, site_logo_sync, rt);
-    }
-    return v;
+    iui_path_t p;
+    iui_path_init(&p, iui_alloc_default());
+
+    /* Layer 1: Dark-basalt rock slab shadow bodies (#2A3038) */
+    iui_path_move_to(&p, 5.6f, 15.6f);
+    iui_path_line_to(&p, 9.8f, 11.8f);
+    iui_path_line_to(&p, 12.8f, 17.2f);
+    iui_path_line_to(&p, 13.6f, 24.4f);
+    iui_path_line_to(&p, 8.2f, 23.6f);
+    iui_path_line_to(&p, 5.2f, 19.2f);
+    iui_path_close(&p);
+    iui_path_move_to(&p, 26.4f, 15.6f);
+    iui_path_line_to(&p, 22.2f, 11.8f);
+    iui_path_line_to(&p, 19.2f, 17.2f);
+    iui_path_line_to(&p, 18.4f, 24.4f);
+    iui_path_line_to(&p, 23.8f, 23.6f);
+    iui_path_line_to(&p, 26.8f, 19.2f);
+    iui_path_close(&p);
+    site_crest_add_layer(ctx, host, &p, iui_rgba_hex("#2a3038", 1.0f)); /* iui-lint-ok: official Stonebreak Labs brand crest */
+
+    /* Layer 2: Lit upper basalt rock facets (#485360) */
+    p.count = 0u;
+    iui_path_move_to(&p, 5.6f, 15.6f);
+    iui_path_line_to(&p, 9.8f, 11.8f);
+    iui_path_line_to(&p, 11.4f, 15.4f);
+    iui_path_line_to(&p, 8.5f, 17.2f);
+    iui_path_line_to(&p, 6.7f, 16.5f);
+    iui_path_close(&p);
+    iui_path_move_to(&p, 26.4f, 15.6f);
+    iui_path_line_to(&p, 22.2f, 11.8f);
+    iui_path_line_to(&p, 20.6f, 15.4f);
+    iui_path_line_to(&p, 23.5f, 17.2f);
+    iui_path_line_to(&p, 25.3f, 16.5f);
+    iui_path_close(&p);
+    site_crest_add_layer(ctx, host, &p, iui_rgba_hex("#485360", 1.0f)); /* iui-lint-ok: official Stonebreak Labs brand crest */
+
+    /* Layer 3: Glowing molten-amber crescent base (#FF6D00) */
+    p.count = 0u;
+    iui_path_move_to(&p, 4.0f, 18.0f);
+    iui_path_quad_to(&p, 9.0f, 29.2f, 16.0f, 29.4f);
+    iui_path_quad_to(&p, 23.0f, 29.2f, 28.0f, 18.0f);
+    iui_path_quad_to(&p, 23.2f, 24.8f, 18.4f, 25.2f);
+    iui_path_line_to(&p, 16.0f, 22.0f);
+    iui_path_line_to(&p, 13.6f, 25.2f);
+    iui_path_quad_to(&p, 8.8f, 24.8f, 4.0f, 18.0f);
+    iui_path_close(&p);
+    site_crest_add_layer(ctx, host, &p, iui_rgba_hex("#ff6d00", 1.0f)); /* iui-lint-ok: official Stonebreak Labs brand crest */
+
+    /* Layer 4: Molten-gold inner crescent flare (#FFB22E) */
+    p.count = 0u;
+    iui_path_move_to(&p, 11.0f, 25.8f);
+    iui_path_line_to(&p, 14.0f, 26.8f);
+    iui_path_line_to(&p, 16.0f, 23.5f);
+    iui_path_line_to(&p, 18.0f, 26.8f);
+    iui_path_line_to(&p, 21.0f, 25.8f);
+    iui_path_line_to(&p, 16.0f, 28.6f);
+    iui_path_close(&p);
+    site_crest_add_layer(ctx, host, &p, iui_rgba_hex("#ffb22e", 1.0f)); /* iui-lint-ok: official Stonebreak Labs brand crest */
+
+    /* Layer 5: Left faceted molten-amber lightning bolt (#FF8C1A) */
+    p.count = 0u;
+    iui_path_move_to(&p, 11.9f, 3.4f);
+    iui_path_line_to(&p, 15.2f, 6.6f);
+    iui_path_line_to(&p, 15.2f, 13.0f);
+    iui_path_line_to(&p, 13.4f, 15.4f);
+    iui_path_line_to(&p, 15.4f, 18.0f);
+    iui_path_line_to(&p, 15.4f, 25.6f);
+    iui_path_line_to(&p, 13.8f, 18.6f);
+    iui_path_line_to(&p, 11.2f, 15.4f);
+    iui_path_line_to(&p, 13.4f, 12.2f);
+    iui_path_line_to(&p, 13.6f, 7.4f);
+    iui_path_close(&p);
+    site_crest_add_layer(ctx, host, &p, iui_rgba_hex("#ff8c1a", 1.0f)); /* iui-lint-ok: official Stonebreak Labs brand crest */
+
+    /* Layer 6: Right electric-cyan upper bolt shard (#00D4FF) */
+    p.count = 0u;
+    iui_path_move_to(&p, 20.1f, 3.4f);
+    iui_path_line_to(&p, 18.4f, 7.4f);
+    iui_path_line_to(&p, 18.6f, 12.4f);
+    iui_path_line_to(&p, 16.0f, 16.4f);
+    iui_path_line_to(&p, 14.7f, 15.2f);
+    iui_path_line_to(&p, 16.8f, 12.2f);
+    iui_path_line_to(&p, 16.8f, 6.6f);
+    iui_path_close(&p);
+    site_crest_add_layer(ctx, host, &p, iui_rgba_hex("#00d4ff", 1.0f)); /* iui-lint-ok: official Stonebreak Labs brand crest */
+
+    /* Layer 7: Right electric-cyan lower split shard (#00A3D9) */
+    p.count = 0u;
+    iui_path_move_to(&p, 19.4f, 13.6f);
+    iui_path_line_to(&p, 20.8f, 15.3f);
+    iui_path_line_to(&p, 18.2f, 18.6f);
+    iui_path_line_to(&p, 16.6f, 25.6f);
+    iui_path_line_to(&p, 16.6f, 17.8f);
+    iui_path_close(&p);
+    site_crest_add_layer(ctx, host, &p, iui_rgba_hex("#00a3d9", 1.0f)); /* iui-lint-ok: official Stonebreak Labs brand crest */
+
+    iui_path_free(&p);
+    return host;
 }
 
 /* Dogfood core IUI_CODE_BLOCK (syntax highlighting, Copy button, toast feedback) */

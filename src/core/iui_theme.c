@@ -3,12 +3,22 @@
 #include <math.h>
 #include <string.h>
 
-/* ==================== Curated Neutral Palettes (Single Source of Truth) ==================== */
+/* ==================== Stonebreak Core & Curated Palettes (Single Source of Truth) ==================== */
+
+const char *iui_theme_preset_name(iui_theme_preset_t preset) {
+    switch (preset) {
+        case IUI_PRESET_STUDIO_INDIGO:    return "Studio Indigo";
+        case IUI_PRESET_STONEBREAK_LIGHT: return "Stonebreak Light";
+        case IUI_PRESET_WARM_PAPER:       return "Warm Paper";
+        case IUI_PRESET_STONEBREAK_DARK:
+        default:                          return "Stonebreak Dark";
+    }
+}
 
 void iui_theme_init_preset(iui_theme_t *t, iui_theme_preset_t preset) {
     if (!t) return;
     memset(t, 0, sizeof(*t));
-    t->corner_radius = 8.0f;
+    t->corner_radius = 6.0f;
     t->base_font_px  = 14.0f;
     t->zoom          = 1.0f;
 
@@ -32,13 +42,13 @@ void iui_theme_init_preset(iui_theme_t *t, iui_theme_preset_t preset) {
             break;
 
         case IUI_PRESET_WARM_PAPER:
-            /* Warm Paper: editorial ivory surfaces + terracotta ink */
+            /* Warm Paper: editorial ivory surfaces + stepped tonal elevation + terracotta ink */
             t->is_dark     = false;
             t->popup_alpha = 0.97f;
             t->bg          = iui_rgba_hex("#f5f2eb", 1.0f);
             t->bg_dark     = iui_rgba_hex("#eae5db", 1.0f);
             t->bg_card     = iui_rgba_hex("#fffdf9", 1.0f);
-            t->bg_elevated = iui_rgba_hex("#fffdf9", 1.0f);
+            t->bg_elevated = iui_rgba_hex("#ede8de", 1.0f);
             t->fg          = iui_rgba_hex("#1c1917", 1.0f);
             t->fg_muted    = iui_rgba_hex("#615a52", 1.0f);
             t->fg_bright   = iui_rgba_hex("#12100e", 1.0f);
@@ -49,47 +59,47 @@ void iui_theme_init_preset(iui_theme_t *t, iui_theme_preset_t preset) {
             t->purple      = iui_rgba_hex("#6d28d9", 1.0f);
             break;
 
-        case IUI_PRESET_ALABASTER_LIGHT:
-            /* Alabaster Light: pure porcelain surfaces, whisper-quiet borders, deep Ignite ember */
+        case IUI_PRESET_STONEBREAK_LIGHT:
+            /* Stonebreak Core Light: Cool Alabaster + stepped tonal depth + Deep Cyan + Burnt Amber */
             t->is_dark     = false;
             t->popup_alpha = 0.97f;
-            t->bg          = iui_rgba_hex("#f6f6f8", 1.0f);
-            t->bg_dark     = iui_rgba_hex("#ececf0", 1.0f);
+            t->bg          = iui_rgba_hex("#f8f9ff", 1.0f);
+            t->bg_dark     = iui_rgba_hex("#ecedf5", 1.0f);
             t->bg_card     = iui_rgba_hex("#ffffff", 1.0f);
-            t->bg_elevated = iui_rgba_hex("#ffffff", 1.0f);
-            t->fg          = iui_rgba_hex("#18181d", 1.0f);
-            t->fg_muted    = iui_rgba_hex("#5c5c69", 1.0f);
-            t->fg_bright   = iui_rgba_hex("#0e0f12", 1.0f);
-            t->accent      = iui_rgba_hex("#b93810", 1.0f);
+            t->bg_elevated = iui_rgba_hex("#e6e8ef", 1.0f);
+            t->fg          = iui_rgba_hex("#191c21", 1.0f);
+            t->fg_muted    = iui_rgba_hex("#3e484f", 1.0f);
+            t->fg_bright   = iui_rgba_hex("#0e1116", 1.0f);
+            t->accent      = iui_rgba_hex("#006689", 1.0f);
             t->green       = iui_rgba_hex("#157a40", 1.0f);
-            t->amber       = iui_rgba_hex("#a65107", 1.0f);
-            t->crimson     = iui_rgba_hex("#be123c", 1.0f);
+            t->amber       = iui_rgba_hex("#9f4200", 1.0f);
+            t->crimson     = iui_rgba_hex("#ba1a1a", 1.0f);
             t->purple      = iui_rgba_hex("#6d28d9", 1.0f);
             break;
 
-        case IUI_PRESET_IGNITE_CARBON:
+        case IUI_PRESET_STONEBREAK_DARK:
         default:
-            /* Ignite Carbon: true neutral carbon obsidian + signature Ignite Ember accent */
+            /* Stonebreak Core Dark: Basalt Obsidian + Electric Cyan + Molten Amber */
             t->is_dark     = true;
             t->popup_alpha = 0.94f;
-            t->bg          = iui_rgba_hex("#09090b", 1.0f);
-            t->bg_dark     = iui_rgba_hex("#0e0e12", 1.0f);
-            t->bg_card     = iui_rgba_hex("#131318", 1.0f);
-            t->bg_elevated = iui_rgba_hex("#1b1b22", 1.0f);
-            t->fg          = iui_rgba_hex("#e4e4e9", 1.0f);
-            t->fg_muted    = iui_rgba_hex("#8e8e9b", 1.0f);
-            t->fg_bright   = iui_rgba_hex("#f4f4f7", 1.0f);
-            t->accent      = iui_rgba_hex("#f05d2e", 1.0f);
+            t->bg          = iui_rgba_hex("#0b0e13", 1.0f);
+            t->bg_dark     = iui_rgba_hex("#101418", 1.0f);
+            t->bg_card     = iui_rgba_hex("#191c21", 1.0f);
+            t->bg_elevated = iui_rgba_hex("#272a2f", 1.0f);
+            t->fg          = iui_rgba_hex("#e1e2e9", 1.0f);
+            t->fg_muted    = iui_rgba_hex("#87929a", 1.0f);
+            t->fg_bright   = iui_rgba_hex("#f1f3fa", 1.0f);
+            t->accent      = iui_rgba_hex("#00a3d9", 1.0f);
             t->green       = iui_rgba_hex("#34d399", 1.0f);
-            t->amber       = iui_rgba_hex("#fbbf24", 1.0f);
-            t->crimson     = iui_rgba_hex("#fb7185", 1.0f);
+            t->amber       = iui_rgba_hex("#ff6d00", 1.0f);
+            t->crimson     = iui_rgba_hex("#f87171", 1.0f);
             t->purple      = iui_rgba_hex("#a78bfa", 1.0f);
             break;
     }
 }
 
 void iui_theme_init_defaults(iui_theme_t *t, bool is_dark) {
-    iui_theme_init_preset(t, is_dark ? IUI_PRESET_STUDIO_INDIGO : IUI_PRESET_ALABASTER_LIGHT);
+    iui_theme_init_preset(t, is_dark ? IUI_PRESET_STONEBREAK_DARK : IUI_PRESET_STONEBREAK_LIGHT);
 }
 
 void iui_theme_load_with(iui_theme_t *t, bool is_dark,
@@ -182,39 +192,48 @@ void iui_tokens_build(iui_tokens_t *tok, const iui_theme_t *th,
 
     iui_rgba_t accent = accent_override_or_null ? *accent_override_or_null : th->accent;
     accent.a = 1.0f;
-    iui_rgba_t ref_bg = th->is_dark ? th->bg_card : th->bg_card;
 
     tok->surface_base     = iui_rgba_a(th->bg, 1.0f);
-    tok->surface_card     = th->is_dark ? iui_rgba_a(th->bg_card, 0.96f)
-                                        : iui_rgba_a(th->bg_card, 0.98f);
-    tok->surface_elevated = th->is_dark ? iui_rgba_a(th->bg_elevated, 0.97f)
+    tok->surface_card     = th->is_dark ? iui_rgba_a(th->bg_card, 0.98f)
+                                        : iui_rgba_a(th->bg_card, 0.99f);
+    tok->surface_elevated = th->is_dark ? iui_rgba_a(th->bg_elevated, 0.98f)
                                         : iui_rgba_a(th->bg_elevated, 0.99f);
     tok->surface_popover  = th->is_dark ? iui_rgba_a(th->bg_elevated, 0.98f)
                                         : iui_rgba_a(th->bg_card, 0.99f);
     tok->surface_hover    = iui_rgba_a(th->fg_bright, th->is_dark ? 0.075f : 0.055f);
-    tok->surface_tinted   = iui_rgba_a(iui_rgba_mix(th->bg_card, accent, th->is_dark ? 0.11f : 0.08f), 0.95f);
+    tok->surface_tinted   = iui_rgba_a(iui_rgba_mix(th->bg_card, accent, th->is_dark ? 0.13f : 0.09f), 0.96f);
     tok->surface_scrim    = iui_rgba(0.0f, 0.0f, 0.0f, th->is_dark ? 0.58f : 0.36f);
+
+    /* Adapt semantic foregrounds against the hardest surface (elevated/tinted) so AA+ holds everywhere */
+    iui_rgba_t ref_bg = th->bg_elevated;
+    ref_bg.a = 1.0f;
+    iui_rgba_t tinted_op = iui_rgba_over(tok->surface_tinted, th->bg_card);
+    if (th->is_dark) {
+        if (iui_wcag_luma(tinted_op) > iui_wcag_luma(ref_bg)) ref_bg = tinted_op;
+    } else {
+        if (iui_wcag_luma(tinted_op) < iui_wcag_luma(ref_bg)) ref_bg = tinted_op;
+    }
 
     /* Never dim fg_muted for readable copy — derive hierarchy from fg_bright */
     tok->fg_primary   = iui_rgba_a(th->fg_bright, 1.0f);
     tok->fg_secondary = iui_rgba_a(th->fg_bright, th->is_dark ? 0.80f : 0.78f);
     tok->fg_tertiary  = iui_rgba_a(th->fg_bright, th->is_dark ? 0.68f : 0.68f);
 
-    /* Whisper-quiet hairline borders (Zed / Linear craft — zero loud wireframe clutter) */
-    tok->border_subtle = iui_rgba_a(th->fg_bright, th->is_dark ? 0.085f : 0.085f);
+    /* Whisper-quiet hairlines & disciplined neutral slate control boundaries (WCAG 1.4.11 >= 3.0:1) */
+    tok->border_subtle = iui_rgba_a(th->fg_bright, th->is_dark ? 0.070f : 0.075f);
     tok->accent        = accent;
-    tok->accent_fg     = iui_wcag_adapt_fg(accent, ref_bg, th, 5.0f);
+    tok->accent_fg     = iui_wcag_adapt_fg(accent, ref_bg, th, th->is_dark ? 6.0f : 5.0f);
     tok->accent_on     = iui_wcag_on_color(accent);
     {
-        /* Guarantee WCAG 1.4.11 (>= 3.0:1) non-text contrast for control borders on card & elevated surfaces */
-        iui_rgba_t bd_ref = th->is_dark ? tok->surface_elevated : tok->surface_card;
+        /* Guarantee WCAG 1.4.11 (>= 3.0:1) non-text contrast for neutral form/control borders */
+        iui_rgba_t bd_ref = tok->surface_elevated;
         bd_ref.a = 1.0f;
-        float bd_a = th->is_dark ? 0.56f : 0.62f;
-        iui_rgba_t bd_s = iui_rgba_a(tok->accent_fg, bd_a);
+        float bd_a = th->is_dark ? 0.34f : 0.42f;
+        iui_rgba_t bd_s = iui_rgba_a(th->fg_bright, bd_a);
         while (bd_a < 0.99f && iui_wcag_contrast(iui_rgba_over(bd_s, bd_ref), bd_ref) < 3.15f) {
-            bd_a += 0.04f;
+            bd_a += 0.03f;
             if (bd_a > 1.0f) bd_a = 1.0f;
-            bd_s = iui_rgba_a(tok->accent_fg, bd_a);
+            bd_s = iui_rgba_a(th->fg_bright, bd_a);
         }
         tok->border_strong = bd_s;
     }
@@ -234,10 +253,11 @@ void iui_tokens_build(iui_tokens_t *tok, const iui_theme_t *th,
     tok->space_lg    = roundf(rem * 1.00f);
     tok->space_xl    = roundf(rem * 1.50f);
 
-    float rscale     = (th->corner_radius > 0.5f) ? (th->corner_radius / 8.0f) : 1.0f;
-    tok->rad_sm      = iui_clampf(roundf(rem * 0.375f * rscale), 1.0f, 16.0f);
-    tok->rad_md      = iui_clampf(roundf(rem * 0.55f  * rscale), 2.0f, 20.0f);
-    tok->rad_lg      = iui_clampf(roundf(rem * 0.75f  * rscale), 2.0f, 24.0f);
+    /* Stonebreak Core architectural radii (default corner_radius = 6px) */
+    float rscale     = (th->corner_radius > 0.5f) ? (th->corner_radius / 6.0f) : 1.0f;
+    tok->rad_sm      = iui_clampf(roundf(rem * 0.27f * rscale), 3.0f, 8.0f);
+    tok->rad_md      = iui_clampf(roundf(rem * 0.45f * rscale), 4.0f, 12.0f);
+    tok->rad_lg      = iui_clampf(roundf(rem * 0.78f * rscale), 6.0f, 18.0f);
     tok->gutter_sb   = iui_clampf(roundf(rem * 0.85f), 12.0f, 18.0f);
 
     /* WCAG 2.5.8 target size floor >= 24px */
@@ -363,9 +383,9 @@ static void iui_theme_apply_now(iui_ctx_t *ctx, iui_theme_preset_t preset, float
 }
 
 void iui_theme_init_ctx(iui_ctx_t *ctx) {
-    ctx->theme_preset   = IUI_PRESET_STUDIO_INDIGO;
-    ctx->pending_preset = IUI_PRESET_STUDIO_INDIGO;
-    iui_theme_init_preset(&ctx->theme, IUI_PRESET_STUDIO_INDIGO);
+    ctx->theme_preset   = IUI_PRESET_STONEBREAK_DARK;
+    ctx->pending_preset = IUI_PRESET_STONEBREAK_DARK;
+    iui_theme_init_preset(&ctx->theme, IUI_PRESET_STONEBREAK_DARK);
     iui_tokens_build(&ctx->tokens, &ctx->theme, NULL);
     ctx->pending_dark          = ctx->theme.is_dark;
     ctx->pending_base_font     = ctx->theme.base_font_px;
@@ -378,7 +398,7 @@ void iui_theme_init_ctx(iui_ctx_t *ctx) {
 static void iui_theme_schedule(iui_ctx_t *ctx, iui_theme_preset_t preset, float base_font,
                                float zoom, float corner_radius, bool layout_dirty) {
     if (!ctx) return;
-    bool is_dark = (preset == IUI_PRESET_IGNITE_CARBON || preset == IUI_PRESET_STUDIO_INDIGO);
+    bool is_dark = (preset == IUI_PRESET_STONEBREAK_DARK || preset == IUI_PRESET_STUDIO_INDIGO);
     if (ctx->in_frame) {
         /* Defer until frame boundary so mid-frame reads stay atomic */
         ctx->pending_theme_change = true;
@@ -411,7 +431,7 @@ void iui_theme_toggle(iui_ctx_t *ctx) {
     float bf      = ctx->pending_theme_change ? ctx->pending_base_font : ctx->theme.base_font_px;
     float zm      = ctx->pending_theme_change ? ctx->pending_zoom : ctx->theme.zoom;
     float cr      = ctx->pending_theme_change ? ctx->pending_corner_radius : ctx->theme.corner_radius;
-    iui_theme_preset_t next = cur_dark ? IUI_PRESET_ALABASTER_LIGHT : IUI_PRESET_STUDIO_INDIGO;
+    iui_theme_preset_t next = cur_dark ? IUI_PRESET_STONEBREAK_LIGHT : IUI_PRESET_STONEBREAK_DARK;
     iui_theme_schedule(ctx, next, bf, zm, cr, false);
 }
 
@@ -420,7 +440,7 @@ void iui_theme_set_dark(iui_ctx_t *ctx, bool is_dark) {
     float bf = ctx->pending_theme_change ? ctx->pending_base_font : ctx->theme.base_font_px;
     float zm = ctx->pending_theme_change ? ctx->pending_zoom : ctx->theme.zoom;
     float cr = ctx->pending_theme_change ? ctx->pending_corner_radius : ctx->theme.corner_radius;
-    iui_theme_preset_t pr = is_dark ? IUI_PRESET_STUDIO_INDIGO : IUI_PRESET_ALABASTER_LIGHT;
+    iui_theme_preset_t pr = is_dark ? IUI_PRESET_STONEBREAK_DARK : IUI_PRESET_STONEBREAK_LIGHT;
     iui_theme_schedule(ctx, pr, bf, zm, cr, false);
 }
 
@@ -433,7 +453,7 @@ void iui_theme_apply_preset(iui_ctx_t *ctx, iui_theme_preset_t preset) {
 }
 
 iui_theme_preset_t iui_theme_get_preset(const iui_ctx_t *ctx) {
-    if (!ctx) return IUI_PRESET_STUDIO_INDIGO;
+    if (!ctx) return IUI_PRESET_STONEBREAK_DARK;
     return ctx->pending_theme_change ? ctx->pending_preset : ctx->theme_preset;
 }
 

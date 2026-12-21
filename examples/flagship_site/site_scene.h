@@ -122,11 +122,11 @@ static void site_on_palette_cmd(iui_ctx_t *ctx, uint32_t id, void *ud) {
     } else if (id == 200u) {
         iui_theme_toggle(ctx);
     } else if (id == 201u) {
-        iui_theme_apply_preset(ctx, IUI_PRESET_IGNITE_CARBON);
+        iui_theme_apply_preset(ctx, IUI_PRESET_STONEBREAK_DARK);
     } else if (id == 202u) {
         iui_theme_apply_preset(ctx, IUI_PRESET_STUDIO_INDIGO);
     } else if (id == 203u) {
-        iui_theme_apply_preset(ctx, IUI_PRESET_ALABASTER_LIGHT);
+        iui_theme_apply_preset(ctx, IUI_PRESET_STONEBREAK_LIGHT);
     } else if (id == 204u) {
         iui_theme_apply_preset(ctx, IUI_PRESET_WARM_PAPER);
     } else if (id == 210u) {
@@ -440,9 +440,9 @@ static void site_app_mount_into(iui_ctx_t *ctx, iui_win_t win, iui_node_t mount_
         iui_palette_add_cmd(app->palette, 100u + i, "Docs", pg->title, pg->slug, site_on_palette_cmd, app);
     }
     iui_palette_add_cmd(app->palette, 200u, "Theme", "Toggle Dark / Light Theme",        "T",            site_on_palette_cmd, app);
-    iui_palette_add_cmd(app->palette, 201u, "Theme", "Preset: Ignite Carbon (Dark)",     "Carbon",       site_on_palette_cmd, app);
+    iui_palette_add_cmd(app->palette, 201u, "Theme", "Preset: Stonebreak Dark",          "Stonebreak",   site_on_palette_cmd, app);
     iui_palette_add_cmd(app->palette, 202u, "Theme", "Preset: Studio Indigo (Dark)",     "Indigo",       site_on_palette_cmd, app);
-    iui_palette_add_cmd(app->palette, 203u, "Theme", "Preset: Alabaster Light",          "Alabaster",    site_on_palette_cmd, app);
+    iui_palette_add_cmd(app->palette, 203u, "Theme", "Preset: Stonebreak Light",         "Light",        site_on_palette_cmd, app);
     iui_palette_add_cmd(app->palette, 204u, "Theme", "Preset: Warm Paper (Light)",       "Paper",        site_on_palette_cmd, app);
     iui_palette_add_cmd(app->palette, 210u, "Zoom",  "Font Scale 100%",                  "Ctrl+0",       site_on_palette_cmd, app);
     iui_palette_add_cmd(app->palette, 211u, "Zoom",  "Font Scale 125%",                  "125%",         site_on_palette_cmd, app);
@@ -499,14 +499,19 @@ static void site_app_mount_into(iui_ctx_t *ctx, iui_win_t win, iui_node_t mount_
                 site_topbar_lbl_rt_t *tbrt = (site_topbar_lbl_rt_t *)iui_scope_calloc(ctx, 1u, sizeof(site_topbar_lbl_rt_t));
                 if (tbrt) { tbrt->app = app; tbrt->topbar = app->topbar_node; }
 
-                /* Brand Logo + Title + Wide-Viewport Version Badge (>= 74rem) */
-                IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.32f), .align_y = IUI_CENTER }) {
+                /* Official Stonebreak Labs Vector Crest + Title + Wide-Viewport Version Badge (>= 74rem) */
+                IUI_BOX(&(iui_box_t){
+                    .layout = { .dir = IUI_DIR_ROW, .gap = iui_rem(0.40f), .align_y = IUI_CENTER },
+                    .role   = IUI_A11Y_ROLE_GROUP, .a11y_label = "Stonebreak Labs Ignite UI",
+                }) {
                     IUI_BOX(&(iui_box_t){
-                        .layout = { .w = iui_rem(1.60f), .h = iui_rem(1.60f), .no_shrink = true,
+                        .layout = { .w = iui_rem(1.65f), .h = iui_rem(1.65f), .no_shrink = true,
                                     .align_x = IUI_CENTER, .align_y = IUI_CENTER },
-                        .style  = { .bg_tok = IUI_TOK_ACCENT, .radius_rem = 0.40f },
+                        .style  = { .radius_rem = 0.32f, .border_w = 1.0f,
+                                    .border_tok = IUI_TOK_BORDER_SUBTLE },
                     }) {
-                        site_build_brand_emblem(ctx, 1.00f, true);
+                        iui_node_set_bg_color(ctx, iui_builder_parent(ctx), iui_rgba_hex("#0e1117", 1.0f)); /* iui-lint-ok: official Stonebreak Labs brand crest */
+                        site_build_brand_emblem(ctx, 1.45f, false);
                     }
                     IUI_TEXT("Ignite UI", &(iui_text_t){
                         .role = IUI_TYPE_H3, .fg_tok = IUI_TOK_FG_PRIMARY, .no_shrink = true, .non_selectable = true,
@@ -615,19 +620,17 @@ static void site_app_mount_into(iui_ctx_t *ctx, iui_win_t win, iui_node_t mount_
                 .open       = app->theme_popover_open,
                 .anchor     = app->theme_picker_anchor,
                 .side       = IUI_SIDE_BOTTOM,
-                .max_w      = iui_rem(18.5f),
+                .max_w      = iui_rem(19.5f),
                 .a11y_label = "Theme preset menu",
             }) {
                 IUI_COL(&(iui_col_t){ .gap = iui_rem(0.30f), .w = iui_pct(100.0f) }) {
                     IUI_TEXT("THEME PRESETS", &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY });
-                    static const char *const k_pr_names[4] = {
-                        "Ignite Carbon", "Studio Indigo", "Alabaster Light", "Warm Paper"
-                    };
                     static const char *const k_pr_descs[4] = {
-                        "Dark - Carbon + Ember", "Dark - Graphite + Indigo",
-                        "Light - Porcelain + Ember", "Light - Ivory + Terracotta"
+                        "Dark - Basalt + Cyan", "Dark - Graphite + Indigo",
+                        "Light - Alabaster + Cyan", "Light - Ivory + Terracotta"
                     };
                     for (uint32_t p = 0u; p < 4u; p++) {
+                        const char *pr_name = iui_theme_preset_name((iui_theme_preset_t)p);
                         iui_theme_t pth;
                         iui_theme_init_preset(&pth, (iui_theme_preset_t)p);
                         g_nav_preset_uds[p].app    = app;
@@ -637,8 +640,8 @@ static void site_app_mount_into(iui_ctx_t *ctx, iui_win_t win, iui_node_t mount_
                             .layout = { .dir = IUI_DIR_ROW, .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER,
                                         .gap = iui_rem(0.55f), .pad = iui_pad_xy_rem(0.55f, 0.40f),
                                         .w = iui_pct(100.0f), .min_h = iui_rem(2.50f) },
-                            .style  = { .radius_rem = 0.45f },
-                            .role   = IUI_A11Y_ROLE_MENUITEM, .a11y_label = k_pr_names[p],
+                            .style  = { .radius_rem = 0.35f },
+                            .role   = IUI_A11Y_ROLE_MENUITEM, .a11y_label = pr_name,
                         });
                         IUI_INTO(pr_row) {
                             IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.55f), .align_y = IUI_CENTER }) {
@@ -647,7 +650,7 @@ static void site_app_mount_into(iui_ctx_t *ctx, iui_win_t win, iui_node_t mount_
                                     .layout = { .w = iui_rem(1.45f), .h = iui_rem(1.45f),
                                                 .align_x = IUI_CENTER, .align_y = IUI_CENTER },
                                     .style  = { .border_tok = IUI_TOK_BORDER_STRONG, .border_w = 1.0f,
-                                                .radius_rem = 0.40f },
+                                                .radius_rem = 0.28f },
                                 });
                                 iui_node_set_bg_color(ctx, sw, pth.bg_card);
                                 IUI_INTO(sw) {
@@ -659,7 +662,7 @@ static void site_app_mount_into(iui_ctx_t *ctx, iui_win_t win, iui_node_t mount_
                                 }
 
                                 IUI_COL(&(iui_col_t){ .gap = iui_rem(0.05f) }) {
-                                    IUI_TEXT(k_pr_names[p], &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_PRIMARY });
+                                    IUI_TEXT(pr_name, &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_PRIMARY });
                                     IUI_TEXT(k_pr_descs[p], &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY });
                                 }
                             }

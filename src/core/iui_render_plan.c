@@ -334,12 +334,12 @@ static void iui_compile_node(iui_ctx_t *ctx, uint32_t idx, iui_render_plan_t *pl
             sh.color  = iui_rgba(0.0f, 0.0f, 0.0f, ctx->tokens.is_dark ? 0.58f : 0.16f);
         }
     }
-    /* Effective theme corner-radius scaling (exact identity when theme.corner_radius == 8px) */
+    /* Effective theme corner-radius scaling (exact identity when theme.corner_radius == 6px) */
     iui_radii_t eff_rad = iui_node_radii(ctx, idx);
-    if (fabsf(ctx->theme.corner_radius - 8.0f) > 0.01f && eff_rect.w > 0.0f && eff_rect.h > 0.0f) {
+    if (fabsf(ctx->theme.corner_radius - 6.0f) > 0.01f && eff_rect.w > 0.0f && eff_rect.h > 0.0f) {
         float min_dim = eff_rect.w < eff_rect.h ? eff_rect.w : eff_rect.h;
         float half_d  = min_dim * 0.5f;
-        float rscale  = ctx->theme.corner_radius / 8.0f;
+        float rscale  = ctx->theme.corner_radius / 6.0f;
         /* Preserve circular/pill shapes (radius >= 45% of min dim); scale rectangular card/control radii */
         if (eff_rad.tl > 0.1f && eff_rad.tl < half_d * 0.90f) eff_rad.tl = iui_clampf(eff_rad.tl * rscale, 0.0f, half_d);
         if (eff_rad.tr > 0.1f && eff_rad.tr < half_d * 0.90f) eff_rad.tr = iui_clampf(eff_rad.tr * rscale, 0.0f, half_d);
@@ -416,6 +416,27 @@ static void iui_compile_node(iui_ctx_t *ctx, uint32_t idx, iui_render_plan_t *pl
                 rc->grad_angle_deg  = stx->grad_angle_deg;
                 rc->grad_stop_count = stx->grad_stop_count;
                 memcpy(rc->grad_stops, stx->grad_stops, sizeof(rc->grad_stops));
+            }
+        }
+        /* Stonebreak Core: razor-thin 1px top-edge specular rim on borderless tonal cards */
+        if (has_bg && !has_bd && !crystal_fused_bg &&
+            (st->bg_tok == (uint8_t)IUI_TOK_SURFACE_CARD ||
+             st->bg_tok == (uint8_t)IUI_TOK_SURFACE_TINTED) &&
+            (st->elev != (uint8_t)IUI_ELEV_0 || (stx && stx->shadow.enabled)) &&
+            eff_rect.w >= 32.0f && eff_rect.h >= 24.0f) {
+            float inset_l = fminf(eff_rad.tl * 0.85f, eff_rect.w * 0.25f);
+            float inset_r = fminf(eff_rad.tr * 0.85f, eff_rect.w * 0.25f);
+            float rim_w   = eff_rect.w - inset_l - inset_r;
+            if (rim_w > 2.0f) {
+                iui_render_cmd_t *rim = iui_plan_push_cmd(plan, IUI_CMD_RECT, h);
+                if (rim) {
+                    rim->rect    = (iui_rect_t){ eff_rect.x + inset_l, eff_rect.y, rim_w, 1.0f };
+                    rim->radius  = iui_radii_all(0.0f);
+                    rim->bg_kind = IUI_BG_SOLID;
+                    rim->color   = ctx->tokens.is_dark
+                                 ? iui_rgba(1.0f, 1.0f, 1.0f, 0.08f)
+                                 : iui_rgba(0.098f, 0.110f, 0.129f, 0.08f);
+                }
             }
         }
     }

@@ -662,8 +662,41 @@ static void test_theme_anim_async_a11y_render_plan(void) {
 
     /* Atomic between-frame theme toggle + 100% idempotent Dark <-> Light roundtrip */
     iui_tokens_t dark_snap = *iui_ctx_tokens(ctx);
-    CHECK(iui_wcag_contrast(dark_snap.fg_primary, dark_snap.surface_card) >= 7.0f, "Obsidian Dark AAA primary contrast");
-    CHECK(iui_wcag_contrast(dark_snap.accent_fg,  dark_snap.surface_card) >= 4.5f, "Obsidian Dark AA accent contrast");
+    CHECK(iui_theme_get_preset(ctx) == IUI_PRESET_STONEBREAK_DARK, "default theme preset is Stonebreak Dark");
+    CHECK(strcmp(iui_theme_preset_name(IUI_PRESET_STONEBREAK_DARK), "Stonebreak Dark") == 0 &&
+          strcmp(iui_theme_preset_name(IUI_PRESET_STUDIO_INDIGO), "Studio Indigo") == 0 &&
+          strcmp(iui_theme_preset_name(IUI_PRESET_STONEBREAK_LIGHT), "Stonebreak Light") == 0 &&
+          strcmp(iui_theme_preset_name(IUI_PRESET_WARM_PAPER), "Warm Paper") == 0,
+          "iui_theme_preset_name returns canonical Stonebreak Core display names");
+    CHECK(iui_wcag_contrast(dark_snap.fg_primary, dark_snap.surface_card) >= 7.0f, "Stonebreak Dark AAA primary contrast");
+    CHECK(iui_wcag_contrast(dark_snap.accent_fg,  dark_snap.surface_card) >= 4.5f, "Stonebreak Dark AA accent contrast");
+
+    /* Verify WCAG 2.2 AA+ contrast across ALL 4 presets & stepped surfaces (base, card, elevated) */
+    for (int pi = 0; pi < 4; pi++) {
+        iui_theme_t pth;
+        iui_tokens_t ptok;
+        iui_theme_init_preset(&pth, (iui_theme_preset_t)pi);
+        iui_tokens_build(&ptok, &pth, NULL);
+        iui_rgba_t surfs[3] = {
+            iui_rgba_a(ptok.surface_base, 1.0f),
+            iui_rgba_over(ptok.surface_card, iui_rgba_a(ptok.surface_base, 1.0f)),
+            iui_rgba_over(ptok.surface_elevated, iui_rgba_a(ptok.surface_base, 1.0f))
+        };
+        for (int si = 0; si < 3; si++) {
+            iui_rgba_t bg = surfs[si];
+            CHECK(iui_wcag_contrast(iui_rgba_over(ptok.fg_primary, bg), bg) >= 7.0f, "4-preset fg_primary >= 7.0:1");
+            CHECK(iui_wcag_contrast(iui_rgba_over(ptok.fg_secondary, bg), bg) >= 4.5f, "4-preset fg_secondary >= 4.5:1");
+            CHECK(iui_wcag_contrast(iui_rgba_over(ptok.fg_tertiary, bg), bg) >= 4.5f, "4-preset fg_tertiary >= 4.5:1");
+            CHECK(iui_wcag_contrast(iui_rgba_over(ptok.accent_fg, bg), bg) >= 4.5f, "4-preset accent_fg >= 4.5:1");
+            CHECK(iui_wcag_contrast(iui_rgba_over(ptok.success_fg, bg), bg) >= 4.5f, "4-preset success_fg >= 4.5:1");
+            CHECK(iui_wcag_contrast(iui_rgba_over(ptok.warning_fg, bg), bg) >= 4.5f, "4-preset warning_fg >= 4.5:1");
+            CHECK(iui_wcag_contrast(iui_rgba_over(ptok.danger_fg, bg), bg) >= 4.5f, "4-preset danger_fg >= 4.5:1");
+            CHECK(iui_wcag_contrast(iui_rgba_over(ptok.border_strong, bg), bg) >= 3.0f, "4-preset border_strong >= 3.0:1");
+            CHECK(iui_wcag_contrast(iui_rgba_over(ptok.focus_ring, bg), bg) >= 3.0f, "4-preset focus_ring >= 3.0:1");
+        }
+        CHECK(iui_wcag_contrast(ptok.accent_on, ptok.accent) >= 4.5f, "4-preset accent_on >= 4.5:1 on accent");
+        CHECK(iui_wcag_contrast(ptok.danger_on, ptok.danger_bg) >= 4.5f, "4-preset danger_on >= 4.5:1 on danger_bg");
+    }
 
     iui_layout_stats_t l_before = iui_layout_stats(ctx);
     iui_frame_begin(ctx);
@@ -673,8 +706,8 @@ static void test_theme_anim_async_a11y_render_plan(void) {
     CHECK(iui_ctx_theme(ctx)->is_dark == false, "theme commits atomically at frame boundary");
 
     iui_tokens_t light_snap = *iui_ctx_tokens(ctx);
-    CHECK(iui_wcag_contrast(light_snap.fg_primary, light_snap.surface_card) >= 7.0f, "Alabaster Light AAA primary contrast");
-    CHECK(iui_wcag_contrast(light_snap.accent_fg,  light_snap.surface_card) >= 4.5f, "Alabaster Light AA accent contrast");
+    CHECK(iui_wcag_contrast(light_snap.fg_primary, light_snap.surface_card) >= 7.0f, "Stonebreak Light AAA primary contrast");
+    CHECK(iui_wcag_contrast(light_snap.accent_fg,  light_snap.surface_card) >= 4.5f, "Stonebreak Light AA accent contrast");
 
     for (int i = 0; i < 9; i++) iui_theme_toggle(ctx); /* ends back on Dark */
     CHECK(memcmp(&dark_snap, iui_ctx_tokens(ctx), sizeof(iui_tokens_t)) == 0,

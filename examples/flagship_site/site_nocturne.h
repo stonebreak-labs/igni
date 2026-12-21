@@ -37,8 +37,8 @@ static inline void site_nocturne_pack_params(const iui_ctx_t *ctx,
         acc2 = iui_rgba_mix(th->purple, th->green, th->is_dark ? 0.35f : 0.20f);
         if (iui_theme_get_preset(ctx) == IUI_PRESET_STUDIO_INDIGO) {
             acc2 = iui_rgba_mix(th->green, th->accent, 0.35f);
-        } else if (iui_theme_get_preset(ctx) == IUI_PRESET_IGNITE_CARBON) {
-            acc2 = th->purple;
+        } else if (iui_theme_get_preset(ctx) == IUI_PRESET_STONEBREAK_DARK) {
+            acc2 = th->amber;
         }
     }
     out_params[0] = (float)time_sec;

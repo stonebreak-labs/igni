@@ -63,7 +63,7 @@ Express **every** layout size, gap, padding, and column cap in CSS `rem` (`iui_r
 ## 3. WCAG 2.2 AA+ Accessibility & Keyboard Operability
 
 1. **Linearized Contrast (WCAG 1.4.3 / 1.4.11):**
-   - Never use `fg_muted` for readable text. Use `IUI_TOK_FG_PRIMARY` (`1.00`), `IUI_TOK_FG_SECONDARY` (`0.84`), and `IUI_TOK_FG_TERTIARY` (`0.70`) — guaranteed `>= 4.5:1` across all 4 built-in presets (`Ignite Carbon`, `Studio Indigo`, `Alabaster Light`, `Warm Paper`).
+   - Never use `fg_muted` for readable text. Use `IUI_TOK_FG_PRIMARY` (`1.00`), `IUI_TOK_FG_SECONDARY` (`0.80`), and `IUI_TOK_FG_TERTIARY` (`0.68`) — guaranteed `>= 4.5:1` across all 4 built-in presets (`Stonebreak Dark`, `Studio Indigo`, `Stonebreak Light`, `Warm Paper`).
    - Solid primary controls automatically compute dark/light ink via `iui_wcag_on_color()` (exact linear luminance crossover `L ≈ 0.19`).
 2. **Mandatory Accessible Names & Hit Targets (WCAG 2.5.8 / 4.1.2):**
    - Every `IUI_ICON_BUTTON` MUST specify `.a11y_label = "..."` (enforced by both `ignite-ui-lint` and `IUI_AUDIT_A11Y_LABEL_EMPTY`).
