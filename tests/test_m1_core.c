@@ -2742,6 +2742,63 @@ static void test_portal_root_flag_and_anchored_containment(void) {
     iui_ctx_destroy(ctx);
 }
 
+typedef struct {
+    float dpi;
+} dpi_meas_ud_t;
+
+static iui_vec2_t dpi_sensitive_measure(const char *text, size_t len, float font_px,
+                                        bool monospace, bool wrap,
+                                        float max_w, void *ud) {
+    (void)monospace;
+    dpi_meas_ud_t *m = (dpi_meas_ud_t *)ud;
+    /* Simulate fractional HiDPI glyph advance widening (~12% wider at 1.25x) */
+    float char_w = font_px * (m && m->dpi > 1.1f ? 0.68f : 0.56f);
+    float line_h = ceilf(font_px * 1.40f);
+    float full_w = (float)len * char_w;
+    if (!wrap || max_w <= font_px * 1.5f || full_w <= max_w) {
+        return (iui_vec2_t){ ceilf(full_w), line_h };
+    }
+    int lines = (int)ceilf(full_w / max_w);
+    if (lines < 1) lines = 1;
+    (void)text;
+    return (iui_vec2_t){ ceilf(max_w), (float)lines * line_h };
+}
+
+static void test_reg_dpi_change_invalidates_text_cache(void) {
+    iui_ctx_t *ctx = iui_ctx_create();
+    dpi_meas_ud_t md = { .dpi = 1.0f };
+    iui_layout_set_measurer(ctx, dpi_sensitive_measure, &md);
+    iui_win_t win = iui_win_create(ctx, "DPI Cache Test", 1280.0f, 800.0f, 1.0f);
+    iui_node_t root = iui_win_root(ctx, win);
+    iui_node_t txt = IUI_NODE_NULL;
+
+    IUI_MOUNT(ctx, root) {
+        IUI_BOX(&(iui_box_t){
+            .layout = { .dir = IUI_DIR_COL, .align_x = IUI_CENTER,
+                        .w = iui_pct(100.0f), .max_w = iui_rem(32.0f) },
+        }) {
+            txt = IUI_TEXT("Native and web UI that compiles in milliseconds and ships in kilobytes across desktop and browser.",
+                           &(iui_text_t){ .role = IUI_TYPE_BODY, .wrap = true, .align = IUI_TEXT_CENTER });
+        }
+    }
+
+    iui_layout_solve(ctx, win);
+    float h_1x = iui_node_rect(ctx, txt).h;
+
+    /* Simulate Wayland wp_fractional_scale_v1 delivering 1.25x DPI without changing breakpoint */
+    md.dpi = 1.25f;
+    iui_win_resize(ctx, win, 1000.0f, 800.0f, 1.25f);
+    iui_layout_solve(ctx, win);
+    float h_hidpi = iui_node_rect(ctx, txt).h;
+
+    iui_audit_report_t rep;
+    iui_audit_window(ctx, win, &rep);
+    CHECK(h_hidpi > h_1x, "dpi-cache: iui_win_resize DPI change invalidates cached text height");
+    CHECK(rep.count == 0u, "dpi-cache: 0 TEXT_OVERFLOW issues after live 1.0x -> 1.25x DPI change");
+
+    iui_ctx_destroy(ctx);
+}
+
 int main(void) {
     test_scene_generational_soa();
     test_signals_memos_scopes_context();
@@ -2764,6 +2821,7 @@ int main(void) {
     test_systems_hardening_regressions();
     test_round4_audit_blind_spots_and_font_ceiling();
     test_portal_root_flag_and_anchored_containment();
+    test_reg_dpi_change_invalidates_text_cache();
 
     printf("test_m1_core: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;

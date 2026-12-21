@@ -859,7 +859,8 @@ static void home_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                             });
                             iui_a11y_set_role(ctx, h2, IUI_A11Y_ROLE_HEADING);
                             iui_a11y_set_heading_level(ctx, h2, 2u);
-                            IUI_TEXT("Edits compile and run locally with zero backend server.", &(iui_text_t){
+                            IUI_TEXT("No cloud sandbox, no node_modules, no 15-second Cargo rebuilds, no bundled Chrome. "
+                                     "Edit the C11 below and watch a real C compiler hot-swap live GPU UI straight inside this window in milliseconds.", &(iui_text_t){
                                 .role = IUI_TYPE_BODY, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true,
                             });
                         }

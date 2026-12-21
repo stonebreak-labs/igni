@@ -888,22 +888,24 @@ void iui_win_sync_breakpoints(iui_ctx_t *ctx) {
 void iui_win_resize(iui_ctx_t *ctx, iui_win_t win, float w, float h, float dpi_scale) {
     uint32_t idx = 0u;
     if (!iui_win_resolve(ctx, win, &idx)) return;
-    float old_w = ctx->wins.w[idx];
-    float old_h = ctx->wins.h[idx];
+    float old_w   = ctx->wins.w[idx];
+    float old_h   = ctx->wins.h[idx];
+    float old_dpi = ctx->wins.dpi_scale[idx];
     iui_bp_t old_bp = iui_breakpoint(&ctx->tokens, old_w);
     if (w > 0.0f) ctx->wins.w[idx] = w;
     if (h > 0.0f) ctx->wins.h[idx] = h;
     if (dpi_scale > 0.0f) ctx->wins.dpi_scale[idx] = dpi_scale;
+    bool dpi_changed = (dpi_scale > 0.0f && fabsf(ctx->wins.dpi_scale[idx] - old_dpi) > 0.005f);
     iui_bp_t new_bp = iui_breakpoint(&ctx->tokens, ctx->wins.w[idx]);
     uint32_t ridx = 0u;
     if (iui_node_resolve(ctx, ctx->wins.root[idx], &ridx)) {
         iui_lh_set_w(&ctx->nodes.layout_hot[ridx], iui_px(ctx->wins.w[idx]));
         iui_lh_set_h(&ctx->nodes.layout_hot[ridx], iui_px(ctx->wins.h[idx]));
-        if (new_bp != old_bp) {
+        if (new_bp != old_bp || dpi_changed) {
             iui_invalidate_subtree_layout_cache(ctx, ridx);
         }
         iui_node_mark_dirty(ctx, ctx->wins.root[idx],
-                            new_bp != old_bp
+                            (new_bp != old_bp || dpi_changed)
                             ? (IUI_DIRTY_LAYOUT | IUI_DIRTY_SUBTREE | IUI_DIRTY_PAINT)
                             : (IUI_DIRTY_LAYOUT | IUI_DIRTY_PAINT));
     }

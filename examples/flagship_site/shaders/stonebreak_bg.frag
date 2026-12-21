@@ -52,6 +52,23 @@ float hash12(vec2 p) {
     return fract((p3.x + p3.y) * p3.z);
 }
 
+vec2 grad2(vec2 p) {
+    float a = hash12(p) * 6.2831853;
+    return vec2(cos(a), sin(a));
+}
+
+/* C2-continuous quintic gradient noise (zero bilinear blockiness) */
+float gnoise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = p - i;
+    vec2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+    float n00 = dot(grad2(i + vec2(0.0, 0.0)), f - vec2(0.0, 0.0));
+    float n10 = dot(grad2(i + vec2(1.0, 0.0)), f - vec2(1.0, 0.0));
+    float n01 = dot(grad2(i + vec2(0.0, 1.0)), f - vec2(0.0, 1.0));
+    float n11 = dot(grad2(i + vec2(1.0, 1.0)), f - vec2(1.0, 1.0));
+    return mix(mix(n00, n10, u.x), mix(n01, n11, u.x), u.y);
+}
+
 float blue_dither(vec2 p) {
     float c = hash12(p);
     float n = 0.25 * (hash12(p + vec2(1.0, 0.0)) + hash12(p - vec2(1.0, 0.0)) +
@@ -98,43 +115,52 @@ void main() {
     vec3 c_pri = srgb_to_lin(pri_srgb);
     vec3 c_acc = srgb_to_lin(acc_srgb);
 
-    /* Four broad, organic Gaussian atmospheric light sources with smooth Lissajous drift & breathing */
-    vec2 p_cyan_hi  = vec2(0.66 + 0.11 * sin(tm * 0.42),       0.12 + 0.07 * cos(tm * 0.31));
-    vec2 p_amber_hi = vec2(0.16 + 0.09 * cos(tm * 0.36 + 0.4), 0.22 + 0.08 * sin(tm * 0.47));
-    vec2 p_cyan_lo  = vec2(0.22 + 0.10 * sin(tm * 0.29 + 1.2), 0.84 + 0.06 * cos(tm * 0.39));
-    vec2 p_amber_lo = vec2(0.62 + 0.11 * cos(tm * 0.33 + 0.7), 0.80 + 0.07 * sin(tm * 0.27));
+    /* 1. Broad Stonebreak atmospheric light pools with smooth orbital drift */
+    vec2 p_cyan_hi  = vec2(0.66 + 0.16 * sin(tm * 0.62),       0.14 + 0.10 * cos(tm * 0.47));
+    vec2 p_amber_hi = vec2(0.18 + 0.14 * cos(tm * 0.54 + 0.5), 0.24 + 0.11 * sin(tm * 0.68));
+    vec2 p_cyan_lo  = vec2(0.24 + 0.15 * sin(tm * 0.44 + 1.3), 0.82 + 0.09 * cos(tm * 0.57));
+    vec2 p_amber_lo = vec2(0.66 + 0.15 * cos(tm * 0.51 + 0.8), 0.78 + 0.10 * sin(tm * 0.43));
 
-    float r_breath_c = 1.0 + 0.08 * sin(tm * 0.48);
-    float r_breath_a = 1.0 + 0.08 * cos(tm * 0.41 + 0.6);
+    vec2 d1 = (uv - p_cyan_hi)  / vec2(0.50, 0.34);
+    vec2 d2 = (uv - p_amber_hi) / vec2(0.40, 0.32);
+    vec2 d3 = (uv - p_cyan_lo)  / vec2(0.46, 0.34);
+    vec2 d4 = (uv - p_amber_lo) / vec2(0.44, 0.32);
 
-    vec2 d1 = (uv - p_cyan_hi)  / (vec2(0.54, 0.36) * r_breath_c);
-    vec2 d2 = (uv - p_amber_hi) / (vec2(0.42, 0.35) * r_breath_a);
-    vec2 d3 = (uv - p_cyan_lo)  / (vec2(0.50, 0.36) * r_breath_a);
-    vec2 d4 = (uv - p_amber_lo) / (vec2(0.46, 0.34) * r_breath_c);
+    float g_cyan_hi  = exp(-dot(d1, d1) * 1.45);
+    float g_amber_hi = exp(-dot(d2, d2) * 1.55);
+    float g_cyan_lo  = exp(-dot(d3, d3) * 1.60);
+    float g_amber_lo = exp(-dot(d4, d4) * 1.65);
 
-    float b_cyan  = 0.88 + 0.20 * sin(tm * 0.65);
-    float b_amber = 0.88 + 0.20 * cos(tm * 0.54 + 0.9);
+    /* 2. C2 domain-warped flowing silk-aurora ribbons (unmistakably alive, zero strobing) */
+    vec2 flow_p = uv * vec2(2.6, 1.9);
+    float w0 = gnoise(flow_p + vec2(tm * 0.28, -tm * 0.18));
+    float w1 = gnoise(flow_p * 1.45 + vec2(-tm * 0.22 + w0 * 1.15, tm * 0.26));
 
-    float g_cyan_hi  = exp(-dot(d1, d1) * 1.45) * b_cyan;
-    float g_amber_hi = exp(-dot(d2, d2) * 1.55) * b_amber;
-    float g_cyan_lo  = exp(-dot(d3, d3) * 1.60) * b_amber;
-    float g_amber_lo = exp(-dot(d4, d4) * 1.65) * b_cyan;
+    /* Electric Cyan sweeping diagonal silk ribbon + caustic crest */
+    float cy_coord = (uv.y - 0.18) * 2.35 - (uv.x - 0.55) * 0.95 + w0 * 0.52 + 0.16 * sin(uv.x * 4.2 - tm * 0.95);
+    float cy_ribbon = exp(-cy_coord * cy_coord * 4.8) * (0.68 + 0.32 * sin(uv.x * 5.0 - tm * 1.35 + w1 * 2.2));
+    float cy_ribbon2 = exp(-pow((uv.y - 0.76) * 2.6 + (uv.x - 0.32) * 0.85 + w1 * 0.48, 2.0) * 5.2)
+                     * (0.65 + 0.35 * cos(uv.x * 4.4 + tm * 1.15 - w0 * 2.0));
+
+    /* Molten Amber counter-flowing silk ribbon */
+    float am_coord = (uv.y - 0.34) * 2.40 + (uv.x - 0.25) * 0.85 + w1 * 0.50 + 0.15 * cos(uv.x * 3.8 + tm * 0.85);
+    float am_ribbon = exp(-am_coord * am_coord * 5.0) * (0.68 + 0.32 * cos(uv.x * 4.6 - tm * 1.20 + w0 * 2.1));
 
     vec3 col_lin;
     if (is_light < 0.5) {
-        /* Dark Mode: deep Basalt Obsidian canvas illuminated by wide soft Cyan + Amber glows */
-        col_lin = bg_lin
-                + c_pri * ((g_cyan_hi * 0.132 + g_cyan_lo * 0.032) * inten)
-                + c_acc * ((g_amber_hi * 0.064 + g_amber_lo * 0.036) * inten);
+        /* Dark Mode: deep Basalt Obsidian illuminated by orbiting Cyan + Amber pools & flowing silk ribbons */
+        float cyan_e  = g_cyan_hi * 0.115 + g_cyan_lo * 0.032 + (cy_ribbon * 0.072 + cy_ribbon2 * 0.044);
+        float amber_e = g_amber_hi * 0.056 + g_amber_lo * 0.030 + am_ribbon * 0.052;
+        col_lin = bg_lin + c_pri * (cyan_e * inten) + c_acc * (amber_e * inten);
         vec2 vc = uv - vec2(0.5);
         col_lin *= clamp(1.0 - dot(vc, vc) * 0.24, 0.82, 1.0);
-        col_lin = col_lin / (vec3(1.0) + max(col_lin, vec3(0.0)) * 0.16);
+        col_lin = col_lin / (vec3(1.0) + max(col_lin, vec3(0.0)) * 0.20);
     } else {
-        /* Light Mode: Cool Alabaster canvas with whisper-soft Ice Cyan & Warm Peach washes */
-        vec3 pri_wash = mix(bg_lin, mix(c_pri, vec3(0.45, 0.84, 0.98), 0.42), 0.30);
-        vec3 acc_wash = mix(bg_lin, mix(c_acc, vec3(0.99, 0.72, 0.50), 0.48), 0.26);
-        float w_pri = clamp((g_cyan_hi * 0.90 + g_cyan_lo * 0.30) * inten, 0.0, 0.92);
-        float w_acc = clamp((g_amber_hi * 0.84 + g_amber_lo * 0.28) * inten, 0.0, 0.88);
+        /* Light Mode: Cool Alabaster with silky luminous Ice Cyan & Warm Peach flowing ribbons */
+        vec3 pri_wash = mix(bg_lin, mix(c_pri, vec3(0.45, 0.84, 0.98), 0.40), 0.34);
+        vec3 acc_wash = mix(bg_lin, mix(c_acc, vec3(0.99, 0.72, 0.50), 0.46), 0.30);
+        float w_pri = clamp((g_cyan_hi * 0.72 + g_cyan_lo * 0.26 + cy_ribbon * 0.48 + cy_ribbon2 * 0.30) * inten, 0.0, 0.94);
+        float w_acc = clamp((g_amber_hi * 0.68 + g_amber_lo * 0.24 + am_ribbon * 0.46) * inten, 0.0, 0.90);
         col_lin = mix(bg_lin, pri_wash, w_pri);
         col_lin = mix(col_lin, acc_wash, w_acc * 0.86);
     }

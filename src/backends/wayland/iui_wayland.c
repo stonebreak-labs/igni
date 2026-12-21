@@ -1125,7 +1125,15 @@ static bool wl_backend_render_win_ex(iui_wl_backend_t *be, iui_win_t win, bool f
         force_compile = true;
     }
 
-    be->atlas.measure_dpi_scale = w->dpi_scale;
+    if (fabsf(be->atlas.measure_dpi_scale - w->dpi_scale) > 0.005f) {
+        be->atlas.measure_dpi_scale = w->dpi_scale;
+        iui_win_resize(be->ctx, win, w->logical_w, w->logical_h, w->dpi_scale);
+        /* Multi-window mixed-DPI safety: invalidate stale cached text metrics from another window's scale */
+        iui_node_t r = iui_win_root(be->ctx, win);
+        if (!iui_node_is_null(r)) {
+            iui_node_mark_dirty(be->ctx, r, IUI_DIRTY_LAYOUT | IUI_DIRTY_SUBTREE | IUI_DIRTY_PAINT);
+        }
+    }
     iui_frame_begin(be->ctx);
     iui_layout_solve(be->ctx, win);
     bool compiled = iui_render_plan_compile(be->ctx, win, &w->plan, force_compile);
@@ -2824,7 +2832,7 @@ int iui_wl_app_run(const iui_wl_app_desc_t *desc, int argc, char **argv) {
 
     iui_win_t win = iui_win_create(ctx, desc->title ? desc->title : "Ignite UI",
                                    cli.width, cli.height, cli.dpi);
-    be.atlas.measure_dpi_scale = cli.dpi;
+    be.atlas.measure_dpi_scale = iui_win_dpi_scale(ctx, win);
     be.primary_win   = win;
     be.on_tick       = desc->on_tick;
     be.on_tick_ud    = desc->ud;

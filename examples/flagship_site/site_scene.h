@@ -17,6 +17,29 @@
 /* ==================== Top Navigation Bar & Global Shell ==================== */
 
 static void nav_on_home(iui_ev_t *ev, void *ud)       { (void)ev; site_navigate((site_app_t *)ud, SITE_ROUTE_HOME, -1); }
+static void nav_on_brand_key(iui_ev_t *ev, void *ud) {
+    if (!ev || !ud) return;
+    if (ev->key == IUI_KEY_ENTER || ev->key == IUI_KEY_SPACE) {
+        site_navigate((site_app_t *)ud, SITE_ROUTE_HOME, -1);
+        ev->stop_propagation = true;
+    }
+}
+static void nav_on_brand_enter(iui_ev_t *ev, void *ud) {
+    (void)ud;
+    if (!ev || !ev->ctx || !iui_node_is_alive(ev->ctx, ev->current_target)) return;
+    iui_style_t st = *iui_node_get_style(ev->ctx, ev->current_target);
+    st.bg_kind = IUI_BG_SOLID;
+    st.bg_tok  = IUI_TOK_SURFACE_ELEVATED;
+    iui_node_set_style(ev->ctx, ev->current_target, &st);
+}
+static void nav_on_brand_leave(iui_ev_t *ev, void *ud) {
+    (void)ud;
+    if (!ev || !ev->ctx || !iui_node_is_alive(ev->ctx, ev->current_target)) return;
+    iui_style_t st = *iui_node_get_style(ev->ctx, ev->current_target);
+    st.bg_kind = IUI_BG_NONE;
+    st.bg_tok  = IUI_TOK_NONE;
+    iui_node_set_style(ev->ctx, ev->current_target, &st);
+}
 static void nav_on_manifesto(iui_ev_t *ev, void *ud)  { (void)ev; site_navigate((site_app_t *)ud, SITE_ROUTE_MANIFESTO, -1); }
 static void nav_on_components(iui_ev_t *ev, void *ud) { (void)ev; site_navigate_comp((site_app_t *)ud, -1); }
 static void nav_on_examples(iui_ev_t *ev, void *ud)   { (void)ev; site_navigate_example((site_app_t *)ud, -1); }
@@ -519,11 +542,15 @@ static void site_app_mount_into(iui_ctx_t *ctx, iui_win_t win, iui_node_t mount_
                 site_topbar_lbl_rt_t *tbrt = (site_topbar_lbl_rt_t *)iui_scope_calloc(ctx, 1u, sizeof(site_topbar_lbl_rt_t));
                 if (tbrt) { tbrt->app = app; tbrt->topbar = app->topbar_node; }
 
-                /* Left: Unboxed Stonebreak Crest + Semibold Ignite UI + Quiet Cyan Monospace v0.1.0 */
-                IUI_BOX(&(iui_box_t){
-                    .layout = { .dir = IUI_DIR_ROW, .gap = iui_rem(0.45f), .align_y = IUI_CENTER },
-                    .role   = IUI_A11Y_ROLE_GROUP, .a11y_label = "Stonebreak Labs Ignite UI",
-                }) {
+                /* Left: Clickable Unboxed Stonebreak Crest + Ignite UI + Quiet Cyan v0.1.0 (Navigates Home) */
+                iui_node_t brand_link = iui_build_box(ctx, &(iui_box_t){
+                    .layout = { .dir = IUI_DIR_ROW, .gap = iui_rem(0.45f), .align_y = IUI_CENTER,
+                                .pad = iui_pad_xy_rem(0.35f, 0.22f), .min_h = iui_rem(2.05f),
+                                .cursor = IUI_CURSOR_POINTER },
+                    .style  = { .radius_rem = 0.40f },
+                    .role   = IUI_A11Y_ROLE_LINK, .a11y_label = "Ignite UI Home",
+                });
+                IUI_INTO(brand_link) {
                     site_build_brand_emblem(ctx, 1.55f, false);
                     IUI_TEXT("Ignite UI", &(iui_text_t){
                         .role = IUI_TYPE_H3, .fg_tok = IUI_TOK_FG_PRIMARY, .no_shrink = true, .non_selectable = true,
@@ -534,6 +561,11 @@ static void site_app_mount_into(iui_ctx_t *ctx, iui_win_t win, iui_node_t mount_
                     });
                     if (tbrt) tbrt->ver_badge = vb;
                 }
+                iui_a11y_set_states(ctx, brand_link, IUI_A11Y_STATE_FOCUSABLE, true);
+                iui_node_on(ctx, brand_link, IUI_EV_CLICK,         false, nav_on_home,        app);
+                iui_node_on(ctx, brand_link, IUI_EV_KEY_DOWN,      false, nav_on_brand_key,   app);
+                iui_node_on(ctx, brand_link, IUI_EV_POINTER_ENTER, false, nav_on_brand_enter, NULL);
+                iui_node_on(ctx, brand_link, IUI_EV_POINTER_LEAVE, false, nav_on_brand_leave, NULL);
 
                 /* Center: Clean Quiet Rounded Tonal Pill Nav Menu */
                 IUI_NAV_MENU(&(iui_nav_menu_spec_t){
