@@ -167,7 +167,8 @@ static void manifesto_on_cite_enter(iui_ev_t *ev, void *ud) {
     if (!ev || !ev->ctx || !pu || !iui_node_is_alive(ev->ctx, pu->pill)) return;
     iui_style_t st = *iui_node_get_style(ev->ctx, pu->pill);
     st.bg_tok     = IUI_TOK_SURFACE_TINTED;
-    st.border_tok = IUI_TOK_ACCENT;
+    st.border_w   = 0.0f;
+    st.border_tok = IUI_TOK_NONE;
     iui_node_set_style(ev->ctx, pu->pill, &st);
 }
 
@@ -176,7 +177,8 @@ static void manifesto_on_cite_leave(iui_ev_t *ev, void *ud) {
     if (!ev || !ev->ctx || !pu || !iui_node_is_alive(ev->ctx, pu->pill)) return;
     iui_style_t st = *iui_node_get_style(ev->ctx, pu->pill);
     st.bg_tok     = IUI_TOK_SURFACE_CARD;
-    st.border_tok = IUI_TOK_BORDER_SUBTLE;
+    st.border_w   = 0.0f;
+    st.border_tok = IUI_TOK_NONE;
     iui_node_set_style(ev->ctx, pu->pill, &st);
 }
 
@@ -227,7 +229,8 @@ static void manifesto_cite_sync(iui_ctx_t *ctx, void *ud) {
         if (iui_node_is_alive(ctx, crt->ref_badges[ri])) {
             iui_style_t bst = *iui_node_get_style(ctx, crt->ref_badges[ri]);
             bst.bg_tok     = is_act ? IUI_TOK_ACCENT : IUI_TOK_SURFACE_TINTED;
-            bst.border_tok = is_act ? IUI_TOK_ACCENT : IUI_TOK_BORDER_SUBTLE;
+            bst.border_w   = 0.0f;
+            bst.border_tok = IUI_TOK_NONE;
             iui_node_set_style(ctx, crt->ref_badges[ri], &bst);
         }
         if (iui_node_is_alive(ctx, crt->ref_badge_txts[ri])) {
@@ -313,8 +316,8 @@ static void manifesto_build_cite_strip(iui_ctx_t *ctx, manifesto_cite_rt_t *crt,
                         .pad = iui_pad_trbl_rem(0.24f, 0.58f, 0.24f, 0.28f),
                         .min_h = iui_rem(2.05f), .max_w = iui_pct(100.0f),
                         .cursor = IUI_CURSOR_POINTER },
-            .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_BORDER_SUBTLE,
-                        .border_w = 1.0f, .radius_rem = 1.0f },
+            .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_NONE,
+                        .border_w = 0.0f, .radius_rem = 1.0f },
             .role   = IUI_A11Y_ROLE_BUTTON,
             .a11y_label = a11y,
         });
@@ -455,17 +458,17 @@ static void manifesto_pipe_sync(iui_ctx_t *ctx, void *ud) {
             st.bg_kind    = IUI_BG_SOLID;
             st.bg_tok     = (paint_only) ? IUI_TOK_SURFACE_ELEVATED
                           : (glow > 0.25f ? IUI_TOK_SURFACE_TINTED : IUI_TOK_SURFACE_ELEVATED);
-            st.border_tok = paint_only ? IUI_TOK_BORDER_SUBTLE
-                          : (glow > 0.20f ? IUI_TOK_ACCENT_FG : IUI_TOK_ACCENT);
-            st.border_w   = paint_only ? 1.0f : (glow > 0.25f ? 2.0f : 1.5f);
+            st.border_tok = paint_only ? IUI_TOK_NONE
+                          : (glow > 0.20f ? IUI_TOK_WARNING_FG : IUI_TOK_WARNING_FG);
+            st.border_w   = paint_only ? 0.0f : (glow > 0.25f ? 2.0f : 1.25f);
         } else {
             bool is_endpoint = (i == 1 || i == 3) && paint_only;
             st.opacity    = 1.0f;
             st.bg_kind    = IUI_BG_SOLID;
             st.bg_tok     = (glow > 0.25f || is_endpoint) ? IUI_TOK_SURFACE_TINTED : IUI_TOK_SURFACE_ELEVATED;
             st.border_tok = (glow > 0.20f) ? IUI_TOK_ACCENT_FG
-                          : (is_endpoint ? IUI_TOK_ACCENT : IUI_TOK_BORDER_STRONG);
-            st.border_w   = (glow > 0.25f) ? 2.0f : (is_endpoint ? 1.5f : 1.0f);
+                          : (is_endpoint ? IUI_TOK_ACCENT : IUI_TOK_NONE);
+            st.border_w   = (glow > 0.25f) ? 2.0f : (is_endpoint ? 1.25f : 0.0f);
         }
         iui_node_set_style(ctx, rt->stage_cards[i], &st);
 
@@ -643,12 +646,12 @@ static void manifesto_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud)
                             manifesto_build_cite_strip(ctx, cite_rt, k_intro_cites, 1u);
                         }
 
-                        /* Crisp Pull-Quote Callout with 3px left accent stripe */
+                        /* Crisp Pull-Quote Callout with 3px left accent stripe (zero 4-sided wireframe box) */
                         IUI_BOX(&(iui_box_t){
                             .layout = { .dir = IUI_DIR_ROW, .w = iui_pct(100.0f), .gap = iui_rem(0.95f),
                                         .pad = iui_pad_xy_rem(1.05f, 0.90f), .align_y = IUI_STRETCH },
-                            .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_BORDER_SUBTLE,
-                                        .border_w = 1.0f, .radius_rem = 0.60f, .elev = IUI_ELEV_1 },
+                            .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_NONE,
+                                        .border_w = 0.0f, .radius_rem = 0.60f, .elev = IUI_ELEV_1 },
                         }) {
                             IUI_BOX(&(iui_box_t){
                                 .layout = { .w = iui_px(3.0f), .no_shrink = true },
@@ -674,11 +677,12 @@ static void manifesto_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud)
                     }) {
                         IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.60f), .align_x = IUI_SPACE_BETWEEN,
                                               .align_y = IUI_CENTER, .wrap = true, .w = iui_pct(100.0f) }) {
-                            IUI_SEGMENTED(&(iui_segmented_t){
+                            iui_node_t mseg = IUI_SEGMENTED(&(iui_segmented_t){
                                 .labels = (bp <= IUI_BP_SM) ? k_pipe_modes_sm : k_pipe_modes, .count = 2u,
                                 .active = app->man_pipe_mode,
                                 .a11y_label = "Pipeline update mode",
                             });
+                            iui_node_set_bg_tok(ctx, mseg, IUI_TOK_SURFACE_BASE);
                             IUI_BUTTON(&(iui_btn_t){
                                 .label      = "Send Signal Pulse",
                                 .a11y_label = "Animate a signal pulse through the pipeline",
@@ -735,8 +739,8 @@ static void manifesto_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud)
                                                     .gap = iui_rem(0.18f), .w = iui_grow(1.0f), .min_h = iui_rem(4.3f),
                                                     .align_y = IUI_CENTER },
                                         .style  = { .bg_tok = IUI_TOK_SURFACE_ELEVATED,
-                                                    .border_tok = IUI_TOK_BORDER_STRONG,
-                                                    .border_w = 1.0f, .radius_rem = 0.50f },
+                                                    .border_tok = IUI_TOK_NONE,
+                                                    .border_w = 0.0f, .radius_rem = 0.50f },
                                     }) {
                                         stage_cards[i] = iui_builder_parent(ctx);
                                         IUI_TEXT(k_stage_titles[i], &(iui_text_t){
@@ -759,8 +763,8 @@ static void manifesto_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud)
                                         .layout = { .dir = IUI_DIR_COL, .pad = iui_pad_xy_rem(0.75f, 0.60f),
                                                     .gap = iui_rem(0.15f), .w = iui_pct(100.0f) },
                                         .style  = { .bg_tok = IUI_TOK_SURFACE_ELEVATED,
-                                                    .border_tok = IUI_TOK_BORDER_STRONG,
-                                                    .border_w = 1.0f, .radius_rem = 0.50f },
+                                                    .border_tok = IUI_TOK_NONE,
+                                                    .border_w = 0.0f, .radius_rem = 0.50f },
                                     }) {
                                         stage_cards[i] = iui_builder_parent(ctx);
                                         IUI_TEXT(k_stage_titles[i], &(iui_text_t){
@@ -847,10 +851,10 @@ static void manifesto_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud)
                                     .gap  = iui_rem(0.75f),
                                 }) {
                                     IUI_BOX(&(iui_box_t){
-                                        .layout = { .dir = IUI_DIR_COL, .pad = iui_pad_xy_rem(0.95f, 0.80f),
+                                        .layout = { .dir = IUI_DIR_COL, .pad = iui_pad_xy_rem(1.00f, 0.85f),
                                                     .gap = iui_rem(0.35f), .w = iui_pct(100.0f) },
-                                        .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_BORDER_SUBTLE,
-                                                    .border_w = 1.0f, .radius_rem = 0.55f },
+                                        .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_NONE,
+                                                    .border_w = 0.0f, .radius_rem = 0.55f, .elev = IUI_ELEV_1 },
                                     }) {
                                         IUI_TEXT("Where GPUI leads today", &(iui_text_t){
                                             .role = IUI_TYPE_H3, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true,
@@ -860,17 +864,23 @@ static void manifesto_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud)
                                             &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true });
                                     }
                                     IUI_BOX(&(iui_box_t){
-                                        .layout = { .dir = IUI_DIR_COL, .pad = iui_pad_xy_rem(0.95f, 0.80f),
-                                                    .gap = iui_rem(0.35f), .w = iui_pct(100.0f) },
-                                        .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_BORDER_STRONG,
-                                                    .border_w = 1.0f, .radius_rem = 0.55f },
+                                        .layout = { .dir = IUI_DIR_ROW, .pad = iui_pad_xy_rem(1.00f, 0.85f),
+                                                    .gap = iui_rem(0.75f), .w = iui_pct(100.0f), .align_y = IUI_STRETCH },
+                                        .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_NONE,
+                                                    .border_w = 0.0f, .radius_rem = 0.55f, .elev = IUI_ELEV_1 },
                                     }) {
-                                        IUI_TEXT("Why Ignite UI bets on C11", &(iui_text_t){
-                                            .role = IUI_TYPE_H3, .fg_tok = IUI_TOK_ACCENT_FG, .wrap = true,
-                                        });
-                                        IUI_TEXT(
-                                            "69 KB freestanding WebAssembly core (24 KB Brotli), ~0.5 ms shared-library hot-reloading, direct C ABI for any language, and 0-layout leaf signals.",
-                                            &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true });
+                                        IUI_BOX(&(iui_box_t){
+                                            .layout = { .w = iui_px(3.0f), .no_shrink = true },
+                                            .style  = { .bg_tok = IUI_TOK_ACCENT, .radius_rem = 0.15f },
+                                        }) {}
+                                        IUI_COL(&(iui_col_t){ .gap = iui_rem(0.35f), .w = iui_grow(1.0f) }) {
+                                            IUI_TEXT("Why Ignite UI bets on C11", &(iui_text_t){
+                                                .role = IUI_TYPE_H3, .fg_tok = IUI_TOK_ACCENT_FG, .wrap = true,
+                                            });
+                                            IUI_TEXT(
+                                                "69 KB freestanding WebAssembly core (24 KB Brotli), ~0.5 ms shared-library hot-reloading, direct C ABI for any language, and 0-layout leaf signals.",
+                                                &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true });
+                                        }
                                     }
                                 }
                             }
@@ -928,8 +938,8 @@ static void manifesto_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud)
                                     .layout = { .dir = IUI_DIR_COL, .pad = iui_pad_xy_rem(0.75f, 0.55f),
                                                 .gap = iui_rem(0.15f) },
                                     .style  = { .bg_tok = IUI_TOK_SURFACE_ELEVATED,
-                                                .border_tok = IUI_TOK_BORDER_SUBTLE,
-                                                .border_w = 1.0f, .radius_rem = 0.50f },
+                                                .border_tok = IUI_TOK_NONE,
+                                                .border_w = 0.0f, .radius_rem = 0.50f },
                                 }) {
                                     IUI_TEXT_BIND(k_sigs[m], &(iui_text_t){
                                         .role = IUI_TYPE_H2,
@@ -943,8 +953,8 @@ static void manifesto_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud)
                         IUI_BOX(&(iui_box_t){
                             .layout = { .dir = IUI_DIR_COL, .w = iui_pct(100.0f),
                                         .pad = iui_pad_xy_rem(0.85f, 0.65f), .gap = iui_rem(0.25f) },
-                            .style  = { .bg_tok = IUI_TOK_SURFACE_ELEVATED, .border_tok = IUI_TOK_BORDER_SUBTLE,
-                                        .border_w = 1.0f, .radius_rem = 0.50f },
+                            .style  = { .bg_tok = IUI_TOK_SURFACE_BASE, .border_tok = IUI_TOK_NONE,
+                                        .border_w = 0.0f, .radius_rem = 0.45f },
                         }) {
                             IUI_TEXT("LIVE AUDIT JSON", &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY, .wrap = true });
                             iui_node_t jsc = iui_build_box(ctx, &(iui_box_t){
@@ -992,9 +1002,9 @@ static void manifesto_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud)
                         manifesto_src_ud_t *src_uds = (manifesto_src_ud_t *)iui_scope_calloc(ctx, MANIFESTO_REF_COUNT, sizeof(manifesto_src_ud_t));
 
                         IUI_BOX(&(iui_box_t){
-                            .layout = { .dir = IUI_DIR_COL, .w = iui_pct(100.0f) },
-                            .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_BORDER_SUBTLE,
-                                        .border_w = 1.0f, .radius_rem = 0.55f },
+                            .layout = { .dir = IUI_DIR_COL, .w = iui_pct(100.0f), .clip_overflow = true },
+                            .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_NONE,
+                                        .border_w = 0.0f, .radius_rem = 0.55f, .elev = IUI_ELEV_1 },
                         }) {
                             for (uint32_t r = 0u; r < MANIFESTO_REF_COUNT; r++) {
                                 if (r > 0u) manifesto_build_divider(ctx);
@@ -1016,8 +1026,8 @@ static void manifesto_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud)
                                                 .layout = { .dir = IUI_DIR_ROW, .align_x = IUI_CENTER, .align_y = IUI_CENTER,
                                                             .pad = iui_pad_xy_rem(0.45f, 0.16f), .no_shrink = true },
                                                 .style  = { .bg_tok = IUI_TOK_SURFACE_TINTED,
-                                                            .border_tok = IUI_TOK_BORDER_SUBTLE,
-                                                            .border_w = 1.0f, .radius_rem = 0.75f },
+                                                            .border_tok = IUI_TOK_NONE,
+                                                            .border_w = 0.0f, .radius_rem = 0.75f },
                                             }) {
                                                 if (cite_rt) cite_rt->ref_badges[r] = iui_builder_parent(ctx);
                                                 iui_node_t bt = IUI_TEXT(k_manifesto_refs[r].sym, &(iui_text_t){

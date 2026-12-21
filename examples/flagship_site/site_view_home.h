@@ -317,12 +317,16 @@ static void home_play_mount_diag(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
     site_app_t *app = (site_app_t *)ud;
     IUI_MOUNT(ctx, parent) {
         IUI_BOX(&(iui_box_t){
-            .layout = { .dir = IUI_DIR_COL, .w = iui_pct(100.0f),
-                        .pad = iui_pad_xy_rem(0.70f, 0.50f),
+            .layout = { .dir = IUI_DIR_ROW, .w = iui_pct(100.0f), .gap = iui_rem(0.55f),
+                        .pad = iui_pad_xy_rem(0.70f, 0.50f), .align_y = IUI_STRETCH,
                         .max_h = iui_rem(6.5f), .scroll_y = true, .auto_gutter = true },
-            .style  = { .bg_tok = IUI_TOK_SURFACE_ELEVATED, .border_tok = IUI_TOK_DANGER_FG,
-                        .border_w = 1.0f, .radius_rem = 0.45f },
+            .style  = { .bg_tok = IUI_TOK_SURFACE_BASE, .border_tok = IUI_TOK_NONE,
+                        .border_w = 0.0f, .radius_rem = 0.40f },
         }) {
+            IUI_BOX(&(iui_box_t){
+                .layout = { .w = iui_px(3.0f), .no_shrink = true },
+                .style  = { .bg_tok = IUI_TOK_DANGER_FG, .radius_rem = 0.15f },
+            }) {}
             IUI_TEXT_BIND(app->home_play_diag, &(iui_text_t){
                 .role = IUI_TYPE_CODE, .fg_tok = IUI_TOK_FG_PRIMARY,
                 .monospace = true, .wrap = true, .selectable = true,
@@ -590,9 +594,9 @@ static void home_mount_peer_table(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
             for (uint32_t r = 0u; r < 6u; r++) {
                 IUI_BOX(&(iui_box_t){
                     .layout = { .dir = IUI_DIR_COL, .gap = iui_rem(0.35f),
-                                .pad = iui_pad_xy_rem(0.75f, 0.60f), .w = iui_pct(100.0f) },
-                    .style  = { .bg_tok = IUI_TOK_SURFACE_ELEVATED, .border_tok = IUI_TOK_BORDER_SUBTLE,
-                                .border_w = 1.0f, .radius_rem = 0.50f },
+                                .pad = iui_pad_xy_rem(0.85f, 0.70f), .w = iui_pct(100.0f) },
+                    .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_NONE,
+                                .border_w = 0.0f, .radius_rem = 0.50f, .elev = IUI_ELEV_1 },
                 }) {
                     IUI_TEXT(cells[r * 3u + 0u], &(iui_text_t){
                         .role = IUI_TYPE_H3, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true,
@@ -661,7 +665,7 @@ static void home_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                                 .pad = compact ? iui_pad_xy_rem(0.65f, 1.15f)
                                                : iui_pad_xy_rem(1.50f, 2.35f),
                                 .align_x = IUI_CENTER, .clip_overflow = true },
-                    .style  = { .border_tok = IUI_TOK_BORDER_SUBTLE, .border_w = 1.0f },
+                    .style  = { .border_tok = IUI_TOK_NONE, .border_w = 0.0f },
                     .role   = IUI_A11Y_ROLE_REGION, .a11y_label = "Ignite UI Hero",
                 }) {
                     /* Layer 0: Full-width live Nocturne calligraphic silk-filament GPU backdrop */
@@ -701,8 +705,14 @@ static void home_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                                 .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER,
                                 .gap = iui_rem(0.50f), .wrap = true, .w = iui_pct(100.0f),
                             }) {
-                                IUI_TEXT("STONEBREAK LABS  \xC2\xB7  v0.1.0  \xC2\xB7  PURE C11",
-                                         &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_ACCENT_FG, .wrap = true });
+                                IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.42f), .align_y = IUI_CENTER }) {
+                                    IUI_BOX(&(iui_box_t){
+                                        .layout = { .w = iui_rem(0.46f), .h = iui_rem(0.46f), .no_shrink = true },
+                                        .style  = { .bg_tok = IUI_TOK_ACCENT, .radius_rem = 0.25f },
+                                    }) {}
+                                    IUI_TEXT("STONEBREAK LABS  \xC2\xB7  v0.1.0  \xC2\xB7  PURE C11",
+                                             &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_ACCENT_FG, .wrap = true });
+                                }
 
                                 iui_node_t mbtn = IUI_ICON_BUTTON(&(iui_icon_btn_t){
                                     .icon       = IUI_ICON_PAUSE,
@@ -719,6 +729,7 @@ static void home_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                                     mli.min_h = iui_rem(2.00f);
                                     mli.flex_shrink = 0.0f;
                                     iui_node_set_layout(ctx, mbtn, &mli);
+                                    site_btn_borderless(ctx, mbtn);
                                 }
                                 if (hero_rt) hero_rt->motion_btn = mbtn;
                                 if (app->tooltips) {
@@ -756,12 +767,13 @@ static void home_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                                     .icon = IUI_ICON_TERMINAL,
                                     .variant = IUI_BTN_SOLID, .on_click = home_on_go_studio, .ud = app,
                                 });
-                                IUI_BUTTON(&(iui_btn_t){
+                                iui_node_t ex_cta = IUI_BUTTON(&(iui_btn_t){
                                     .label = "Explore Examples",
                                     .a11y_label = "Explore Examples",
                                     .icon = IUI_ICON_LAYERS,
                                     .variant = IUI_BTN_SURFACE, .on_click = home_on_go_examples, .ud = app,
                                 });
+                                site_btn_borderless(ctx, ex_cta);
 
                                 /* Real underlined accent text link (IUI_A11Y_ROLE_LINK, >=24px hit target, Enter/Space activation) */
                                 iui_node_t why_link = iui_build_box(ctx, &(iui_box_t){
@@ -812,146 +824,189 @@ static void home_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                                                : iui_pad_xy_rem(1.05f, 0.0f),
                                 .w = iui_pct(100.0f), .max_w = iui_rem(68.0f) },
                 }) {
-                    /* ── 2. INLINE "TRY PURE C11 LIVE" FINE-GRAINED PLAYGROUND (Mobile-First Symmetric) ── */
-                    IUI_CARD(&(iui_card_t){
-                        .title    = "Try Pure C11 Live",
-                        .subtitle = "Interact with the fine-grained card right now at 144 Hz (0 layout passes), or edit the C11 source and hit Compile & Run (Ctrl+Enter) to hot-swap it live.",
-                        .elev     = IUI_ELEV_2,
-                        .gap      = iui_rem(0.85f),
-                    }) {
+                    /* ── 2. INLINE "TRY PURE C11 LIVE" FINE-GRAINED PLAYGROUND (Borderless Editorial Split Workspace) ── */
+                    IUI_COL(&(iui_col_t){ .gap = iui_rem(0.95f), .w = iui_pct(100.0f) }) {
                         play_card_node = iui_builder_parent(ctx);
 
-                        /* Container-aware auto-fit grid: 1 column at XS/SM/MD, symmetric 1fr 1fr at LG+ */
-                        IUI_GRID(&(iui_grid_t){
-                            .cols = "repeat(auto-fit, minmax(23rem, 1fr))",
-                            .gap  = iui_rem(0.95f),
-                        }) {
-                            /* Left Panel: C11 Source + Compact Action Row */
-                            IUI_BOX(&(iui_box_t){
-                                .layout = { .dir = IUI_DIR_COL, .gap = iui_rem(0.55f),
-                                            .pad = iui_pad_rem(0.75f), .w = iui_pct(100.0f) },
-                                .style  = { .bg_tok = IUI_TOK_SURFACE_ELEVATED,
-                                            .border_tok = IUI_TOK_BORDER_SUBTLE,
-                                            .border_w = 1.0f, .radius_rem = 0.60f },
-                            }) {
-                                IUI_ROW(&(iui_row_t){
-                                    .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER,
-                                    .wrap = true, .gap = iui_rem(0.40f), .w = iui_pct(100.0f),
-                                }) {
-                                    IUI_TEXT("C11 SOURCE", &(iui_text_t){
-                                        .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY, .non_selectable = true,
-                                    });
-                                    IUI_TEXT("Ctrl+Enter", &(iui_text_t){
-                                        .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY,
-                                        .monospace = true, .non_selectable = true,
-                                        .show_from_bp = IUI_FROM_BP(IUI_BP_MD),
-                                    });
-                                }
-
-                                app->home_play_editor_node = IUI_CODE_EDITOR(&(iui_editor_t){
-                                    .doc          = app->home_play_doc,
-                                    .lang         = IUI_LANG_C11,
-                                    .line_numbers = true,
-                                    .w            = iui_pct(100.0f),
-                                    .h            = iui_rem(18.0f),
-                                    .a11y_label   = "Home inline C11 playground editor",
-                                });
-
-                                /* Compact Action Bar (wraps cleanly on XS) */
-                                IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.45f), .wrap = true, .align_y = IUI_CENTER, .w = iui_pct(100.0f) }) {
-                                    IUI_BUTTON(&(iui_btn_t){
-                                        .label = "Compile & Run",
-                                        .a11y_label = "Compile and run Home C11 playground (Ctrl+Enter)",
-                                        .icon = IUI_ICON_PLAY,
-                                        .variant = IUI_BTN_SOLID,
-                                        .on_click = home_play_on_compile_click, .ud = app,
-                                    });
-                                    IUI_BUTTON(&(iui_btn_t){
-                                        .label = "Reset",
-                                        .a11y_label = "Reset Home C11 playground to default",
-                                        .variant = IUI_BTN_SURFACE,
-                                        .on_click = home_play_on_reset, .ud = app,
-                                    });
-                                    IUI_BUTTON(&(iui_btn_t){
-                                        .label = "Full Studio",
-                                        .a11y_label = "Open Full C11 Studio",
-                                        .icon = IUI_ICON_ARROW_RIGHT,
-                                        .variant = IUI_BTN_GHOST,
-                                        .on_click = home_on_go_studio, .ud = app,
-                                    });
-                                }
-
-                                /* Inline Compiler Diagnostic Box (shown only if syntax/compile error occurs) */
-                                IUI_SHOW(app->home_play_has_err, home_play_mount_diag, NULL, app);
-                            }
-
-                            /* Right Panel: Matching Live Preview Surface */
-                            IUI_BOX(&(iui_box_t){
-                                .layout = { .dir = IUI_DIR_COL, .gap = iui_rem(0.55f),
-                                            .pad = iui_pad_rem(0.75f), .w = iui_pct(100.0f) },
-                                .style  = { .bg_tok = IUI_TOK_SURFACE_ELEVATED,
-                                            .border_tok = IUI_TOK_BORDER_SUBTLE,
-                                            .border_w = 1.0f, .radius_rem = 0.60f },
-                            }) {
-                                IUI_ROW(&(iui_row_t){
-                                    .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER,
-                                    .wrap = true, .gap = iui_rem(0.40f), .w = iui_pct(100.0f),
-                                }) {
-                                    IUI_TEXT("LIVE PREVIEW", &(iui_text_t){
-                                        .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY, .non_selectable = true,
-                                    });
-                                    IUI_TEXT("Interactive", &(iui_text_t){
-                                        .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_ACCENT_FG, .non_selectable = true,
-                                    });
-                                }
-
-                                app->home_play_preview_root = iui_build_box(ctx, &(iui_box_t){
-                                    .layout = { .dir = IUI_DIR_COL, .w = iui_pct(100.0f),
-                                                .align_x = IUI_START, .align_y = IUI_START,
-                                                .gap = iui_rem(0.50f), .h = iui_grow(1.0f),
-                                                .clip_overflow = true, .portal_root = true },
-                                    .role   = IUI_A11Y_ROLE_REGION,
-                                    .a11y_label = "Home live C11 preview",
-                                });
-                                iui_node_set_portal_root(ctx, app->home_play_preview_root, true);
-                            }
+                        IUI_COL(&(iui_col_t){ .gap = iui_rem(0.35f), .w = iui_pct(100.0f) }) {
+                            iui_node_t h2 = IUI_TEXT("Try Pure C11 Live", &(iui_text_t){
+                                .role = IUI_TYPE_H2, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true,
+                            });
+                            iui_a11y_set_role(ctx, h2, IUI_A11Y_ROLE_HEADING);
+                            iui_a11y_set_heading_level(ctx, h2, 2u);
+                            IUI_TEXT(
+                                "Interact with the fine-grained card right now at 144 Hz (0 layout passes), or edit the C11 source and hit Compile & Run (Ctrl+Enter) to hot-swap it live.",
+                                &(iui_text_t){ .role = IUI_TYPE_BODY, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true });
                         }
 
-                        /* Unified Full-Width Footer Bar: Status Left + Whole Non-Wrapping Metric Pills Right */
+                        /* Unified borderless stepped tonal split workspace (top specular rim + recessed panes + quiet footer) */
                         IUI_BOX(&(iui_box_t){
-                            .layout = { .dir = IUI_DIR_ROW, .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER,
-                                        .wrap = true, .gap = iui_rem(0.55f),
-                                        .pad = iui_pad_xy_rem(0.75f, 0.45f), .w = iui_pct(100.0f) },
-                            .style  = { .bg_tok = IUI_TOK_SURFACE_ELEVATED, .border_tok = IUI_TOK_BORDER_SUBTLE,
-                                        .border_w = 1.0f, .radius_rem = 0.50f },
+                            .layout = { .dir = IUI_DIR_COL, .w = iui_pct(100.0f), .clip_overflow = true },
+                            .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_NONE,
+                                        .border_w = 0.0f, .radius_rem = 0.65f, .elev = IUI_ELEV_2 },
                         }) {
-                            IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.45f), .align_y = IUI_CENTER }) {
-                                IUI_BOX(&(iui_box_t){
-                                    .layout = { .w = iui_rem(0.48f), .h = iui_rem(0.48f), .no_shrink = true },
-                                    .style  = { .bg_tok = IUI_TOK_ACCENT, .radius_rem = 0.25f },
+                            IUI_BOX(&(iui_box_t){
+                                .layout = { .dir = IUI_DIR_COL, .w = iui_pct(100.0f),
+                                            .pad = compact ? iui_pad_rem(0.70f) : iui_pad_rem(1.05f) },
+                            }) {
+                                /* Container-aware auto-fit grid: 1 column at XS/SM/MD, symmetric 1fr 1fr at LG+ */
+                                IUI_GRID(&(iui_grid_t){
+                                    .cols = "repeat(auto-fit, minmax(22rem, 1fr))",
+                                    .gap  = iui_rem(1.05f),
                                 }) {
-                                    app->home_play_status_dot = iui_builder_parent(ctx);
+                                    /* Left Pane: C11 Source + Molten Amber indicator + Action Row */
+                                    IUI_COL(&(iui_col_t){ .gap = iui_rem(0.55f), .w = iui_pct(100.0f) }) {
+                                        IUI_ROW(&(iui_row_t){
+                                            .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER,
+                                            .wrap = true, .gap = iui_rem(0.40f), .w = iui_pct(100.0f),
+                                        }) {
+                                            IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.40f), .align_y = IUI_CENTER }) {
+                                                IUI_BOX(&(iui_box_t){
+                                                    .layout = { .w = iui_rem(0.45f), .h = iui_rem(0.45f), .no_shrink = true },
+                                                    .style  = { .bg_tok = IUI_TOK_WARNING_FG, .radius_rem = 0.25f },
+                                                }) {}
+                                                IUI_TEXT("C11 SOURCE", &(iui_text_t){
+                                                    .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .non_selectable = true,
+                                                });
+                                            }
+                                            IUI_TEXT("Ctrl+Enter", &(iui_text_t){
+                                                .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY,
+                                                .monospace = true, .non_selectable = true,
+                                                .show_from_bp = IUI_FROM_BP(IUI_BP_MD),
+                                            });
+                                        }
+                                        IUI_BOX(&(iui_box_t){
+                                            .layout = { .w = iui_pct(100.0f), .h = iui_px(1.0f) },
+                                            .style  = { .bg_tok = IUI_TOK_BORDER_SUBTLE },
+                                        }) {}
+
+                                        app->home_play_editor_node = IUI_CODE_EDITOR(&(iui_editor_t){
+                                            .doc          = app->home_play_doc,
+                                            .lang         = IUI_LANG_C11,
+                                            .line_numbers = true,
+                                            .w            = iui_pct(100.0f),
+                                            .h            = iui_rem(18.0f),
+                                            .a11y_label   = "Home inline C11 playground editor",
+                                        });
+
+                                        /* Compact Action Bar (wraps cleanly on XS) */
+                                        IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.45f), .wrap = true, .align_y = IUI_CENTER, .w = iui_pct(100.0f) }) {
+                                            IUI_BUTTON(&(iui_btn_t){
+                                                .label = "Compile & Run",
+                                                .a11y_label = "Compile and run Home C11 playground (Ctrl+Enter)",
+                                                .icon = IUI_ICON_PLAY,
+                                                .variant = IUI_BTN_SOLID,
+                                                .on_click = home_play_on_compile_click, .ud = app,
+                                            });
+                                            iui_node_t rst_btn = IUI_BUTTON(&(iui_btn_t){
+                                                .label = "Reset",
+                                                .a11y_label = "Reset Home C11 playground to default",
+                                                .variant = IUI_BTN_SURFACE,
+                                                .on_click = home_play_on_reset, .ud = app,
+                                            });
+                                            site_btn_borderless(ctx, rst_btn);
+                                            IUI_BUTTON(&(iui_btn_t){
+                                                .label = "Full Studio",
+                                                .a11y_label = "Open Full C11 Studio",
+                                                .icon = IUI_ICON_ARROW_RIGHT,
+                                                .variant = IUI_BTN_GHOST,
+                                                .on_click = home_on_go_studio, .ud = app,
+                                            });
+                                        }
+
+                                        /* Inline Compiler Diagnostic Box (shown only if syntax/compile error occurs) */
+                                        IUI_SHOW(app->home_play_has_err, home_play_mount_diag, NULL, app);
+                                    }
+
+                                    /* Right Pane: Live Preview + Electric Cyan live dot + Recessed Stage */
+                                    IUI_COL(&(iui_col_t){ .gap = iui_rem(0.55f), .w = iui_pct(100.0f) }) {
+                                        IUI_ROW(&(iui_row_t){
+                                            .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER,
+                                            .wrap = true, .gap = iui_rem(0.40f), .w = iui_pct(100.0f),
+                                        }) {
+                                            IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.40f), .align_y = IUI_CENTER }) {
+                                                IUI_BOX(&(iui_box_t){
+                                                    .layout = { .w = iui_rem(0.45f), .h = iui_rem(0.45f), .no_shrink = true },
+                                                    .style  = { .bg_tok = IUI_TOK_ACCENT, .radius_rem = 0.25f },
+                                                }) {}
+                                                IUI_TEXT("LIVE PREVIEW", &(iui_text_t){
+                                                    .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .non_selectable = true,
+                                                });
+                                            }
+                                            IUI_TEXT("Interactive", &(iui_text_t){
+                                                .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_ACCENT_FG, .non_selectable = true,
+                                            });
+                                        }
+                                        IUI_BOX(&(iui_box_t){
+                                            .layout = { .w = iui_pct(100.0f), .h = iui_px(1.0f) },
+                                            .style  = { .bg_tok = IUI_TOK_BORDER_SUBTLE },
+                                        }) {}
+
+                                        IUI_BOX(&(iui_box_t){
+                                            .layout = { .dir = IUI_DIR_COL, .w = iui_pct(100.0f), .h = iui_grow(1.0f),
+                                                        .pad = iui_pad_rem(0.75f), .clip_overflow = true },
+                                            .style  = { .bg_tok = IUI_TOK_SURFACE_BASE, .border_tok = IUI_TOK_NONE,
+                                                        .border_w = 0.0f, .radius_rem = 0.45f },
+                                        }) {
+                                            app->home_play_preview_root = iui_build_box(ctx, &(iui_box_t){
+                                                .layout = { .dir = IUI_DIR_COL, .w = iui_pct(100.0f),
+                                                            .align_x = IUI_START, .align_y = IUI_START,
+                                                            .gap = iui_rem(0.50f), .h = iui_grow(1.0f),
+                                                            .clip_overflow = true, .portal_root = true },
+                                                .role   = IUI_A11Y_ROLE_REGION,
+                                                .a11y_label = "Home live C11 preview",
+                                            });
+                                            iui_node_set_portal_root(ctx, app->home_play_preview_root, true);
+                                        }
+                                    }
                                 }
-                                IUI_TEXT_BIND(app->home_play_status, &(iui_text_t){
-                                    .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true,
-                                });
                             }
 
-                            IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.35f), .wrap = true, .align_y = IUI_CENTER }) {
-                                IUI_BADGE(&(iui_badge_t){ .text = "0 layout passes", .tone = IUI_TONE_SUCCESS });
-                                IUI_BADGE(&(iui_badge_t){ .label_sig = app->home_play_telemetry, .tone = IUI_TONE_DEFAULT });
-                                IUI_BADGE(&(iui_badge_t){ .text = "144 Hz", .tone = IUI_TONE_ACCENT });
+                            /* Crisp hairline + Unified Quiet Telemetry Footer Bar */
+                            IUI_BOX(&(iui_box_t){
+                                .layout = { .w = iui_pct(100.0f), .h = iui_px(1.0f) },
+                                .style  = { .bg_tok = IUI_TOK_BORDER_SUBTLE },
+                            }) {}
+                            IUI_BOX(&(iui_box_t){
+                                .layout = { .dir = IUI_DIR_ROW, .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER,
+                                            .wrap = true, .gap = iui_rem(0.55f),
+                                            .pad = iui_pad_xy_rem(1.05f, 0.55f), .w = iui_pct(100.0f) },
+                                .style  = { .bg_tok = IUI_TOK_SURFACE_ELEVATED, .border_tok = IUI_TOK_NONE,
+                                            .border_w = 0.0f },
+                            }) {
+                                IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.45f), .align_y = IUI_CENTER }) {
+                                    IUI_BOX(&(iui_box_t){
+                                        .layout = { .w = iui_rem(0.48f), .h = iui_rem(0.48f), .no_shrink = true },
+                                        .style  = { .bg_tok = IUI_TOK_ACCENT, .radius_rem = 0.25f },
+                                    }) {
+                                        app->home_play_status_dot = iui_builder_parent(ctx);
+                                    }
+                                    IUI_TEXT_BIND(app->home_play_status, &(iui_text_t){
+                                        .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true,
+                                    });
+                                }
+
+                                IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.35f), .wrap = true, .align_y = IUI_CENTER }) {
+                                    IUI_BADGE(&(iui_badge_t){ .text = "0 layout passes", .tone = IUI_TONE_SUCCESS });
+                                    IUI_BADGE(&(iui_badge_t){ .label_sig = app->home_play_telemetry, .tone = IUI_TONE_DEFAULT });
+                                    IUI_BADGE(&(iui_badge_t){ .text = "144 Hz", .tone = IUI_TONE_ACCENT });
+                                }
                             }
                         }
                     }
 
-                    /* ── 3. HONEST INTERACTIVE PEER COMPARISON (Clean 3-Column Table) ── */
-                    IUI_CARD(&(iui_card_t){
-                        .title    = "How Ignite UI Compares",
-                        .subtitle = "Pick a peer framework to compare language footprint, update model, platform reach, and where each tool is ahead today.",
-                        .elev     = IUI_ELEV_1,
-                        .gap      = iui_rem(0.85f),
-                    }) {
+                    /* ── 3. HONEST INTERACTIVE PEER COMPARISON (Directly on Canvas — Zero Card-in-Card) ── */
+                    IUI_COL(&(iui_col_t){ .gap = iui_rem(0.95f), .w = iui_pct(100.0f) }) {
+                        IUI_COL(&(iui_col_t){ .gap = iui_rem(0.35f), .w = iui_pct(100.0f) }) {
+                            iui_node_t h2 = IUI_TEXT("How Ignite UI Compares", &(iui_text_t){
+                                .role = IUI_TYPE_H2, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true,
+                            });
+                            iui_a11y_set_role(ctx, h2, IUI_A11Y_ROLE_HEADING);
+                            iui_a11y_set_heading_level(ctx, h2, 2u);
+                            IUI_TEXT(
+                                "Pick a peer framework to compare language footprint, update model, platform reach, and where each tool is ahead today.",
+                                &(iui_text_t){ .role = IUI_TYPE_BODY, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true });
+                        }
                         IUI_SEGMENTED(&(iui_segmented_t){
                             .labels = k_peer_opts, .count = 4u,
                             .active = app->home_peer_idx,
@@ -960,20 +1015,29 @@ static void home_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                         IUI_REACTIVE_SLOT(app->home_peer_idx, home_mount_peer_table, app);
                     }
 
-                    /* ── 3b. BUILT WITH IGNITE UI — REAL APP SHOWCASE TEASER STRIP ── */
-                    IUI_CARD(&(iui_card_t){
-                        .title    = "Built With Ignite UI",
-                        .subtitle = "Two full-bleed desktop applications running identically in native Linux and browser WebAssembly.",
-                        .elev     = IUI_ELEV_1,
-                        .gap      = iui_rem(0.75f),
-                    }) {
+                    /* ── 3b. BUILT WITH IGNITE UI — REAL APP SHOWCASE TEASER STRIP (Directly on Canvas) ── */
+                    IUI_COL(&(iui_col_t){ .gap = iui_rem(0.95f), .w = iui_pct(100.0f) }) {
+                        IUI_COL(&(iui_col_t){ .gap = iui_rem(0.35f), .w = iui_pct(100.0f) }) {
+                            iui_node_t h2 = IUI_TEXT("Built With Ignite UI", &(iui_text_t){
+                                .role = IUI_TYPE_H2, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true,
+                            });
+                            iui_a11y_set_role(ctx, h2, IUI_A11Y_ROLE_HEADING);
+                            iui_a11y_set_heading_level(ctx, h2, 2u);
+                            IUI_TEXT(
+                                "Two full-bleed desktop applications running identically in native Linux and browser WebAssembly.",
+                                &(iui_text_t){ .role = IUI_TYPE_BODY, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true });
+                        }
                         IUI_GRID(&(iui_grid_t){
                             .cols = "repeat(auto-fit, minmax(18rem, 1fr))",
-                            .gap  = iui_rem(0.80f),
+                            .gap  = iui_rem(0.95f),
                         }) {
                             static const char *const k_ex_blurb[SITE_EX_COUNT] = {
                                 "Dual-GPU & CPU routing graph with live Bezier ribbons, VRAM bars, and per-app affinity inspector.",
                                 "Atmospheric desktop player with CD wheel, spectrum visualizer, seek scrubber, and frosted utility drawers.",
+                            };
+                            static const char *const k_ex_meta[SITE_EX_COUNT] = {
+                                "Live Bezier Routing  \xC2\xB7  VRAM Bars  \xC2\xB7  Per-App Affinity",
+                                "3-Mode GPU Shader  \xC2\xB7  CD Wheel  \xC2\xB7  Frosted Drawers",
                             };
                             for (uint32_t ei = 0u; ei < SITE_EX_COUNT; ei++) {
                                 const site_ex_page_t *ep = site_get_ex_page(ei);
@@ -986,19 +1050,34 @@ static void home_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                                 snprintf(a11y, sizeof(a11y), "Launch %s interactive app example", ep->title);
 
                                 iui_node_t tile = iui_build_box(ctx, &(iui_box_t){
-                                    .layout = { .dir = IUI_DIR_COL, .gap = iui_rem(0.40f),
-                                                .pad = iui_pad_xy_rem(0.95f, 0.85f), .w = iui_pct(100.0f),
-                                                .min_h = iui_rem(6.0f), .cursor = IUI_CURSOR_POINTER },
-                                    .style  = { .bg_tok = IUI_TOK_SURFACE_ELEVATED,
-                                                .border_tok = IUI_TOK_BORDER_STRONG,
-                                                .border_w = 1.0f, .radius_rem = 0.60f },
+                                    .layout = { .dir = IUI_DIR_COL, .gap = iui_rem(0.55f),
+                                                .pad = compact ? iui_pad_xy_rem(0.85f, 0.80f) : iui_pad_xy_rem(1.10f, 1.00f),
+                                                .w = iui_pct(100.0f),
+                                                .min_h = iui_rem(7.0f), .cursor = IUI_CURSOR_POINTER },
+                                    .style  = { .bg_tok = IUI_TOK_SURFACE_CARD,
+                                                .border_tok = IUI_TOK_NONE,
+                                                .border_w = 0.0f, .radius_rem = 0.60f, .elev = IUI_ELEV_1 },
                                     .role   = IUI_A11Y_ROLE_BUTTON, .a11y_label = a11y,
                                 });
                                 IUI_INTO(tile) {
                                     IUI_ROW(&(iui_row_t){ .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER,
-                                                          .gap = iui_rem(0.35f), .w = iui_pct(100.0f) }) {
-                                        IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.45f), .align_y = IUI_CENTER }) {
-                                            IUI_ICON(ep->icon, &(iui_icon_spec_t){ .size_rem = 0.95f, .fg_tok = IUI_TOK_ACCENT_FG });
+                                                          .wrap = true, .gap = iui_rem(0.35f), .w = iui_pct(100.0f) }) {
+                                        IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.45f), .align_y = IUI_CENTER, .wrap = true }) {
+                                            IUI_BOX(&(iui_box_t){
+                                                .layout = { .dir = IUI_DIR_ROW, .gap = iui_rem(0.22f),
+                                                            .align_y = IUI_CENTER, .no_shrink = true },
+                                            }) {
+                                                IUI_BOX(&(iui_box_t){
+                                                    .layout = { .w = iui_rem(0.42f), .h = iui_rem(0.42f), .no_shrink = true },
+                                                    .style  = { .bg_tok = (ei == 0u) ? IUI_TOK_ACCENT : IUI_TOK_WARNING_FG,
+                                                                .radius_rem = 0.25f },
+                                                }) {}
+                                                IUI_BOX(&(iui_box_t){
+                                                    .layout = { .w = iui_rem(0.42f), .h = iui_rem(0.42f), .no_shrink = true },
+                                                    .style  = { .bg_tok = (ei == 0u) ? IUI_TOK_WARNING_FG : IUI_TOK_ACCENT,
+                                                                .radius_rem = 0.25f },
+                                                }) {}
+                                            }
                                             IUI_TEXT(ep->title, &(iui_text_t){
                                                 .role = IUI_TYPE_H3, .fg_tok = IUI_TOK_FG_PRIMARY, .overflow = IUI_TEXT_ELLIPSIS,
                                             });
@@ -1008,6 +1087,13 @@ static void home_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                                     }
                                     IUI_TEXT(k_ex_blurb[ei], &(iui_text_t){
                                         .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true,
+                                    });
+                                    IUI_BOX(&(iui_box_t){
+                                        .layout = { .w = iui_pct(100.0f), .h = iui_px(1.0f) },
+                                        .style  = { .bg_tok = IUI_TOK_BORDER_SUBTLE },
+                                    }) {}
+                                    IUI_TEXT(k_ex_meta[ei], &(iui_text_t){
+                                        .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY, .monospace = true, .wrap = true,
                                     });
                                 }
                                 iui_a11y_set_states(ctx, tile, IUI_A11Y_STATE_FOCUSABLE, true);
@@ -1027,12 +1113,12 @@ static void home_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                     /* ── 4. THREE CONCRETE CRAFT PILLARS ── */
                     IUI_GRID(&(iui_grid_t){
                         .cols = compact ? "1fr" : "repeat(auto-fit, minmax(18rem, 1fr))",
-                        .gap  = iui_rem(0.90f),
+                        .gap  = iui_rem(0.95f),
                     }) {
                         IUI_CARD(&(iui_card_t){
                             .title = "Frosted Glass & Shadows",
                             .elev  = IUI_ELEV_1,
-                            .gap   = iui_rem(0.65f),
+                            .gap   = iui_rem(0.70f),
                         }) {
                             iui_node_t stg = IUI_NODE_NULL, gls = IUI_NODE_NULL;
                             iui_node_t vgrid = IUI_NODE_NULL, vacc = IUI_NODE_NULL, vchr = IUI_NODE_NULL;
@@ -1041,7 +1127,7 @@ static void home_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                                             .pad = iui_pad_xy_rem(1.05f, 1.40f),
                                             .align_x = IUI_CENTER, .align_y = IUI_CENTER,
                                             .clip_overflow = true },
-                                .style  = { .border_tok = IUI_TOK_BORDER_SUBTLE, .border_w = 1.0f, .radius_rem = 0.65f },
+                                .style  = { .border_tok = IUI_TOK_NONE, .border_w = 0.0f, .radius_rem = 0.55f },
                             }) {
                                 stg = iui_builder_parent(ctx);
 
@@ -1102,14 +1188,14 @@ static void home_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                         IUI_CARD(&(iui_card_t){
                             .title = "Crisp Text on OLED Displays",
                             .elev  = IUI_ELEV_1,
-                            .gap   = iui_rem(0.65f),
+                            .gap   = iui_rem(0.70f),
                         }) {
                             IUI_BOX(&(iui_box_t){
                                 .layout = { .dir = IUI_DIR_COL, .pad = iui_pad_xy_rem(0.90f, 0.75f),
                                             .gap = iui_rem(0.25f), .w = iui_pct(100.0f) },
-                                .style  = { .bg_tok = IUI_TOK_SURFACE_ELEVATED,
-                                            .border_tok = IUI_TOK_BORDER_SUBTLE,
-                                            .border_w = 1.0f, .radius_rem = 0.55f },
+                                .style  = { .bg_tok = IUI_TOK_SURFACE_BASE,
+                                            .border_tok = IUI_TOK_NONE,
+                                            .border_w = 0.0f, .radius_rem = 0.45f },
                             }) {
                                 IUI_TEXT("The quick brown fox jumps over 0123456789.",
                                          &(iui_text_t){ .role = IUI_TYPE_BODY, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true });
@@ -1124,7 +1210,7 @@ static void home_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                         IUI_CARD(&(iui_card_t){
                             .title = "Built-In Vector Icons",
                             .elev  = IUI_ELEV_1,
-                            .gap   = iui_rem(0.65f),
+                            .gap   = iui_rem(0.70f),
                         }) {
                             IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.45f), .wrap = true, .w = iui_pct(100.0f) }) {
                                 static const iui_icon_t k_ic[16] = {
@@ -1138,8 +1224,8 @@ static void home_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                                         .layout = { .w = iui_rem(2.0f), .h = iui_rem(2.0f),
                                                     .align_x = IUI_CENTER, .align_y = IUI_CENTER },
                                         .style  = { .bg_tok = IUI_TOK_SURFACE_ELEVATED,
-                                                    .border_tok = IUI_TOK_BORDER_SUBTLE,
-                                                    .border_w = 1.0f, .radius_rem = 0.45f },
+                                                    .border_tok = IUI_TOK_NONE,
+                                                    .border_w = 0.0f, .radius_rem = 0.35f },
                                     }) {
                                         IUI_ICON(k_ic[k], &(iui_icon_spec_t){
                                             .size_rem = 1.05f,
@@ -1154,16 +1240,21 @@ static void home_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                         }
                     }
 
-                    /* ── 5. DEVELOPER & VERIFICATION CLI TOOLS ── */
-                    IUI_CARD(&(iui_card_t){
-                        .title    = "Command-Line Tools Built In",
-                        .subtitle = "Every scaffold, doc lookup, layout check, and live test runs as a small compiled C binary — no Python scripts or browser plugins required.",
-                        .elev     = IUI_ELEV_1,
-                        .gap      = iui_rem(0.85f),
-                    }) {
+                    /* ── 5. DEVELOPER & VERIFICATION CLI TOOLS (Directly on Canvas — Zero Card-in-Card) ── */
+                    IUI_COL(&(iui_col_t){ .gap = iui_rem(0.95f), .w = iui_pct(100.0f) }) {
+                        IUI_COL(&(iui_col_t){ .gap = iui_rem(0.35f), .w = iui_pct(100.0f) }) {
+                            iui_node_t h2 = IUI_TEXT("Command-Line Tools Built In", &(iui_text_t){
+                                .role = IUI_TYPE_H2, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true,
+                            });
+                            iui_a11y_set_role(ctx, h2, IUI_A11Y_ROLE_HEADING);
+                            iui_a11y_set_heading_level(ctx, h2, 2u);
+                            IUI_TEXT(
+                                "Every scaffold, doc lookup, layout check, and live test runs as a small compiled C binary — no Python scripts or browser plugins required.",
+                                &(iui_text_t){ .role = IUI_TYPE_BODY, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true });
+                        }
                         IUI_GRID(&(iui_grid_t){
                             .cols = "repeat(auto-fit, minmax(22rem, 1fr))",
-                            .gap  = iui_rem(0.55f),
+                            .gap  = iui_rem(0.60f),
                         }) {
                             static const char *const k_cli_cmd[10] = {
                                 "ignite-ui-init hello my_app",

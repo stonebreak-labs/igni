@@ -418,8 +418,9 @@ static void iui_compile_node(iui_ctx_t *ctx, uint32_t idx, iui_render_plan_t *pl
                 memcpy(rc->grad_stops, stx->grad_stops, sizeof(rc->grad_stops));
             }
         }
-        /* Stonebreak Core: razor-thin 1px top-edge specular rim on borderless tonal cards */
+        /* Stonebreak Core: razor-thin 1px top-edge specular rim on borderless tonal cards (skip pills) */
         if (has_bg && !has_bd && !crystal_fused_bg &&
+            eff_rad.tl <= 18.0f && eff_rad.tr <= 18.0f &&
             (st->bg_tok == (uint8_t)IUI_TOK_SURFACE_CARD ||
              st->bg_tok == (uint8_t)IUI_TOK_SURFACE_TINTED) &&
             (st->elev != (uint8_t)IUI_ELEV_0 || (stx && stx->shadow.enabled)) &&

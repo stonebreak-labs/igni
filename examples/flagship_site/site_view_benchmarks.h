@@ -66,8 +66,8 @@ static void bench_mount_spark_empty(iui_ctx_t *ctx, iui_node_t parent, void *ud)
         IUI_BOX(&(iui_box_t){
             .layout = { .dir = IUI_DIR_ROW, .align_x = IUI_CENTER, .align_y = IUI_CENTER,
                         .pad = iui_pad_xy_rem(0.85f, 1.15f), .w = iui_pct(100.0f), .min_h = iui_rem(4.2f) },
-            .style  = { .bg_tok = IUI_TOK_SURFACE_ELEVATED, .border_tok = IUI_TOK_BORDER_SUBTLE,
-                        .border_w = 1.0f, .radius_rem = 0.45f },
+            .style  = { .bg_tok = IUI_TOK_SURFACE_BASE, .border_tok = IUI_TOK_NONE,
+                        .border_w = 0.0f, .radius_rem = 0.45f },
         }) {
             IUI_TEXT("Click a benchmark above to plot real frame timings", &(iui_text_t){
                 .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY, .wrap = true,
@@ -133,15 +133,22 @@ static void bench_vlist_mount_row(iui_ctx_t *ctx, iui_node_t row_container, uint
     snprintf(line, sizeof(line), "Row #%06u / 100,000  -  Virtual slot mounted only while visible", index);
     IUI_MOUNT(ctx, row_container) {
         IUI_BOX(&(iui_box_t){
-            .layout = { .dir = IUI_DIR_ROW, .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER,
-                        .gap = iui_rem(0.5f), .pad = iui_pad_trbl_rem(0.18f, 1.15f, 0.18f, 0.65f),
-                        .w = iui_pct(100.0f), .h = iui_pct(100.0f) },
-            .style  = { .border_tok = IUI_TOK_BORDER_SUBTLE, .border_w = 1.0f },
+            .layout = { .dir = IUI_DIR_COL, .w = iui_pct(100.0f), .h = iui_pct(100.0f) },
             .role   = IUI_A11Y_ROLE_LISTITEM, .a11y_label = line,
         }) {
-            IUI_TEXT(line, &(iui_text_t){
-                .role = IUI_TYPE_CODE, .fg_tok = IUI_TOK_FG_PRIMARY, .overflow = IUI_TEXT_ELLIPSIS,
-            });
+            IUI_BOX(&(iui_box_t){
+                .layout = { .dir = IUI_DIR_ROW, .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER,
+                            .gap = iui_rem(0.5f), .pad = iui_pad_trbl_rem(0.16f, 1.15f, 0.16f, 0.65f),
+                            .w = iui_pct(100.0f), .h = iui_grow(1.0f) },
+            }) {
+                IUI_TEXT(line, &(iui_text_t){
+                    .role = IUI_TYPE_CODE, .fg_tok = IUI_TOK_FG_PRIMARY, .overflow = IUI_TEXT_ELLIPSIS,
+                });
+            }
+            IUI_BOX(&(iui_box_t){
+                .layout = { .w = iui_pct(100.0f), .h = iui_px(1.0f), .no_shrink = true },
+                .style  = { .bg_tok = IUI_TOK_BORDER_SUBTLE },
+            }) {}
         }
     }
 }
@@ -211,8 +218,8 @@ static void bench_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                         IUI_BOX(&(iui_box_t){
                             .layout = { .dir = IUI_DIR_COL, .pad = iui_pad_xy_rem(0.9f, 0.7f),
                                         .gap = iui_rem(0.35f), .w = iui_pct(100.0f) },
-                            .style  = { .bg_tok = IUI_TOK_SURFACE_ELEVATED, .border_tok = IUI_TOK_BORDER_SUBTLE,
-                                        .border_w = 1.0f, .radius_rem = 0.55f },
+                            .style  = { .bg_tok = IUI_TOK_SURFACE_BASE, .border_tok = IUI_TOK_NONE,
+                                        .border_w = 0.0f, .radius_rem = 0.45f },
                         }) {
                             IUI_TEXT_BIND(app->bench_sig_status,  &(iui_text_t){ .role = IUI_TYPE_CODE, .fg_tok = IUI_TOK_SUCCESS_FG, .wrap = true });
                             IUI_TEXT_BIND(app->bench_node_status, &(iui_text_t){ .role = IUI_TYPE_CODE, .fg_tok = IUI_TOK_ACCENT_FG,  .wrap = true });
@@ -269,14 +276,14 @@ static void bench_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                         };
                         static const float k_fp_pcts[7] = { 11.0f, 16.0f, 23.0f, 27.0f, 62.0f, 74.0f, 100.0f };
                         static const iui_color_tok_t k_fp_val_toks[7] = {
-                            IUI_TOK_SUCCESS_FG, IUI_TOK_SUCCESS_FG,
-                            IUI_TOK_ACCENT_FG,  IUI_TOK_ACCENT_FG,
-                            IUI_TOK_FG_PRIMARY, IUI_TOK_FG_PRIMARY, IUI_TOK_FG_SECONDARY,
+                            IUI_TOK_ACCENT_FG,  IUI_TOK_WARNING_FG,
+                            IUI_TOK_ACCENT_FG,  IUI_TOK_WARNING_FG,
+                            IUI_TOK_FG_SECONDARY, IUI_TOK_FG_SECONDARY, IUI_TOK_FG_SECONDARY,
                         };
                         static const iui_color_tok_t k_fp_bar_toks[7] = {
-                            IUI_TOK_SUCCESS_FG, IUI_TOK_SUCCESS_FG,
-                            IUI_TOK_ACCENT,     IUI_TOK_ACCENT,
-                            IUI_TOK_FG_SECONDARY, IUI_TOK_FG_SECONDARY, IUI_TOK_FG_TERTIARY,
+                            IUI_TOK_ACCENT,     IUI_TOK_WARNING_FG,
+                            IUI_TOK_ACCENT,     IUI_TOK_WARNING_FG,
+                            IUI_TOK_FG_TERTIARY, IUI_TOK_FG_TERTIARY, IUI_TOK_FG_TERTIARY,
                         };
                         for (int bi = 0; bi < 7; bi++) {
                             IUI_COL(&(iui_col_t){ .gap = iui_rem(0.28f), .w = iui_pct(100.0f) }) {
@@ -290,9 +297,9 @@ static void bench_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                                     });
                                 }
                                 IUI_BOX(&(iui_box_t){
-                                    .layout = { .w = iui_pct(100.0f), .h = iui_rem(0.65f), .clip_overflow = true },
-                                    .style  = { .bg_tok = IUI_TOK_SURFACE_ELEVATED, .border_tok = IUI_TOK_BORDER_SUBTLE,
-                                                .border_w = 1.0f, .radius_rem = 0.35f },
+                                    .layout = { .w = iui_pct(100.0f), .h = iui_rem(0.62f), .clip_overflow = true },
+                                    .style  = { .bg_tok = IUI_TOK_SURFACE_BASE, .border_tok = IUI_TOK_NONE,
+                                                .border_w = 0.0f, .radius_rem = 0.35f },
                                 }) {
                                     IUI_BOX(&(iui_box_t){
                                         .layout = { .w = iui_pct(k_fp_pcts[bi]), .h = iui_pct(100.0f) },
@@ -308,13 +315,18 @@ static void bench_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                             &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true });
                     }
 
-                    /* 4. Plain-English Core Benchmark Suite Table */
-                    IUI_CARD(&(iui_card_t){
-                        .title    = "Core Benchmark Suite (gcc -O2)",
-                        .subtitle = "Hard performance budgets enforced automatically on every build.",
-                        .elev     = IUI_ELEV_1,
-                        .gap      = iui_rem(0.65f),
-                    }) {
+                    /* 4. Plain-English Core Benchmark Suite Table (Directly on Canvas — Zero Double-Card Nesting) */
+                    IUI_COL(&(iui_col_t){ .gap = iui_rem(0.80f), .w = iui_pct(100.0f) }) {
+                        IUI_COL(&(iui_col_t){ .gap = iui_rem(0.30f), .w = iui_pct(100.0f) }) {
+                            iui_node_t bh2 = IUI_TEXT("Core Benchmark Suite (gcc -O2)", &(iui_text_t){
+                                .role = IUI_TYPE_H2, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true,
+                            });
+                            iui_a11y_set_role(ctx, bh2, IUI_A11Y_ROLE_HEADING);
+                            iui_a11y_set_heading_level(ctx, bh2, 2u);
+                            IUI_TEXT("Hard performance budgets enforced automatically on every build.", &(iui_text_t){
+                                .role = IUI_TYPE_BODY, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true,
+                            });
+                        }
                         iui_node_t tsc = iui_build_box(ctx, &(iui_box_t){
                             .layout = { .w = iui_pct(100.0f), .scroll_x = true, .clip_overflow = true, .auto_gutter = true },
                         });
