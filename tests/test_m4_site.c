@@ -1360,7 +1360,7 @@ static void test_keyboard_wcag_live_journeys(void) {
             "--bin", "./bin/igni", "--subcmd", "workbench",
             "--size", "1280x760",
             "--cmd",
-            "key Tab; focus; key Tab; focus; key Tab; focus; key Tab; focus; key Tab; focus; "
+            "key Tab; focus; key Tab; focus; key Tab; focus; key Tab; focus; key Tab; focus; key Tab; focus; key Tab; focus; "
             "click-label \"Try Pure C11 Live\"; key Tab; focus; assert-audit",
             "--", "--module", "build/flagship_site_mod.so",
             NULL
@@ -1372,6 +1372,7 @@ static void test_keyboard_wcag_live_journeys(void) {
               strstr(r.out, "\"label\":\"100%\"") != NULL &&
               strstr(r.out, "\"label\":\"Reload\"") != NULL &&
               strstr(r.out, "\"label\":\"Inspector\"") != NULL &&
+              strstr(r.out, "\"label\":\"Comment") != NULL &&
               strstr(r.out, "\"label\":\"Theme\"") != NULL &&
               strstr(r.out, "\"label\":\"Reset Home C11 playground to default\"") != NULL,
               "kb_live: Workbench toolbar roving tabindex + app preview click anchors Tab inside hosted app");
