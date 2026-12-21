@@ -1227,10 +1227,13 @@ static void home_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                                 .role   = IUI_A11Y_ROLE_REGION, .a11y_label = "Hardware Topology example",
                             }) {
                                 IUI_COL(&(iui_col_t){ .gap = iui_rem(0.45f), .w = iui_pct(100.0f) }) {
-                                    IUI_TEXT("Hardware Topology", &(iui_text_t){
-                                        .role = IUI_TYPE_H3, .fg_tok = IUI_TOK_FG_PRIMARY,
-                                    });
-                                    IUI_TEXT("Dual-GPU & CPU routing graph with live Bezier ribbons, VRAM bars, and per-app affinity inspector.", &(iui_text_t){
+                                    IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.50f), .align_y = IUI_CENTER, .wrap = true }) {
+                                        IUI_TEXT("Hardware Topology", &(iui_text_t){
+                                            .role = IUI_TYPE_H3, .fg_tok = IUI_TOK_FG_PRIMARY,
+                                        });
+                                        IUI_BADGE(&(iui_badge_t){ .text = "Sample Rig", .tone = IUI_TONE_MUTED });
+                                    }
+                                    IUI_TEXT("Interactive demo of a Linux multi-GPU routing app using simulated workstation data — live Bezier ribbons, VRAM bars, and per-app affinity inspector.", &(iui_text_t){
                                         .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true,
                                     });
                                 }
