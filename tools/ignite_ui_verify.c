@@ -1,16 +1,19 @@
 /*
- * ignite-ui-verify — Standalone Pure-C11 Parallel Matrix Auditor for libigniteui.
+ * ignite-ui-verify — Standalone Pure-C11 Warm-Worker Parallel Matrix Auditor for libigniteui.
  *
- * Fans out view x viewport x font-size x theme `--audit-json` cases across all
- * CPU threads via POSIX fork/exec/poll (zero Python, PR_SET_PDEATHSIG cleanup).
+ * Fans out view x viewport x font-size x theme audit cases across a persistent pool of
+ * warm headless `--ctl-sock` workers with AF_UNIX sliding-window command pipelining
+ * (eliminating both repeated Vulkan/FreeType/Fontconfig cold startups AND intermediate
+ * offscreen frame stalls), with automatic fallback to one-shot `--audit-json` for
+ * binaries that do not expose `--ctl-sock`. Zero Python, PR_SET_PDEATHSIG cleanup.
  *
  * Usage:
  *   ignite-ui-verify --bin ./bin/my-app \
- *     --view "home:--demo --library --tab home" ... \
+ *     --view "home:" --view "docs:--route #/docs" ... \
  *     --viewports 310x620,760x620 \
  *     --fonts 12,16,20 \
  *     --themes dark,light \
- *     [--out-dir /tmp/pngs] [--jobs N] [--quiet]
+ *     [--wcag-200] [--out-dir /tmp/pngs] [--jobs N] [--one-shot] [--quiet] [--json]
  */
 #define _POSIX_C_SOURCE 200809L
 
@@ -18,6 +21,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
+#include <pthread.h>
 #include <signal.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -25,7 +29,10 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/prctl.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/time.h>
+#include <sys/un.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
@@ -34,18 +41,25 @@
 #define MAX_ITEMS    16
 #define MAX_CASES    2048
 #define MAX_ARGS     48
-#define MAX_WORKERS  64
+#define MAX_WORKERS  32
 #define OUT_BUF_CAP  16384
+#define PIPE_WIN     4
 
 typedef struct {
     char name[64];
     char extra[256];
+    char route_arg[192];
+    char base_extra[256];
+    bool has_route_flag;
 } view_spec_t;
 
 typedef struct {
     char id[160];
     char bin[256];
     char extra[256];
+    char route_arg[192];
+    char base_extra[256];
+    bool has_route_flag;
     char vp[32];
     char font[16];
     char theme[16];
@@ -53,23 +67,34 @@ typedef struct {
 } matrix_case_t;
 
 typedef struct {
-    bool   active;
-    int    case_idx;
-    pid_t  pid;
-    int    fd;
-    size_t len;
-    char   buf[OUT_BUF_CAP];
-} worker_slot_t;
-
-typedef struct {
-    char id[160];
+    bool ok;
     int  rc;
     char rule[64];
     char message[256];
-} verify_fail_t;
+} case_result_t;
 
-static verify_fail_t g_fails[MAX_CASES];
-static int           g_fail_n = 0;
+typedef struct {
+    int  case_indices[MAX_CASES];
+    int  count;
+    char vp[32];
+    char font[16];
+    char base_extra[256];
+} work_group_t;
+
+static matrix_case_t g_cases[MAX_CASES];
+static case_result_t g_results[MAX_CASES];
+static int           g_ncases = 0;
+
+static work_group_t  g_groups[MAX_CASES];
+static int           g_ngroups = 0;
+static int           g_next_group = 0;
+static pthread_mutex_t g_queue_mu = PTHREAD_MUTEX_INITIALIZER;
+
+static bool          g_multi_view = false;
+static bool          g_force_oneshot = false;
+static bool          g_ctl_unsupported = false;
+
+/* ==================== Utilities & JSON ==================== */
 
 static void json_str(const char *s) {
     putchar('"');
@@ -86,34 +111,17 @@ static void json_str(const char *s) {
     putchar('"');
 }
 
-static void record_failure(const char *id, int rc, const char *buf) {
-    if (g_fail_n >= MAX_CASES) return;
-    verify_fail_t *f = &g_fails[g_fail_n++];
-    snprintf(f->id, sizeof(f->id), "%s", id);
-    f->rc = rc;
-    snprintf(f->rule, sizeof(f->rule), "VERIFY_MATRIX_FAIL");
-    if (buf) {
-        const char *cp = strstr(buf, "\"code\":\"");
-        if (cp) {
-            cp += 8;
-            const char *ce = strchr(cp, '"');
-            if (ce && ce > cp) {
-                size_t cl = (size_t)(ce - cp);
-                if (cl >= sizeof(f->rule)) cl = sizeof(f->rule) - 1u;
-                memcpy(f->rule, cp, cl);
-                f->rule[cl] = '\0';
-            }
-        }
-        snprintf(f->message, sizeof(f->message), "%.240s", buf);
-    } else {
-        f->message[0] = '\0';
-    }
-}
-
 static double now_ms(void) {
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
     return (double)ts.tv_sec * 1000.0 + (double)ts.tv_nsec * 1e-6;
+}
+
+static void sleep_ms(int ms) {
+    struct timespec ts;
+    ts.tv_sec  = ms / 1000;
+    ts.tv_nsec = (long)(ms % 1000) * 1000000L;
+    (void)nanosleep(&ts, NULL);
 }
 
 static int split_csv(const char *s, char out[][32], int max_n) {
@@ -156,21 +164,180 @@ static int split_words(char *s, char **argv, int max_n) {
     return n;
 }
 
-static bool spawn_case(worker_slot_t *w, const matrix_case_t *c, int case_idx) {
+static void parse_view_extra(view_spec_t *v) {
+    v->route_arg[0] = '\0';
+    v->base_extra[0] = '\0';
+    v->has_route_flag = false;
+
+    char copy[256];
+    snprintf(copy, sizeof(copy), "%s", v->extra);
+    char *toks[MAX_ARGS];
+    int nt = split_words(copy, toks, MAX_ARGS);
+    size_t bpos = 0u;
+    for (int i = 0; i < nt; i++) {
+        if (strcmp(toks[i], "--route") == 0 && i + 1 < nt) {
+            v->has_route_flag = true;
+            snprintf(v->route_arg, sizeof(v->route_arg), "%s", toks[++i]);
+        } else {
+            size_t tl = strlen(toks[i]);
+            if (bpos > 0u && bpos + 1u < sizeof(v->base_extra)) {
+                v->base_extra[bpos++] = ' ';
+            }
+            if (bpos + tl < sizeof(v->base_extra)) {
+                memcpy(v->base_extra + bpos, toks[i], tl);
+                bpos += tl;
+                v->base_extra[bpos] = '\0';
+            }
+        }
+    }
+}
+
+static bool output_has_ok_true(const char *buf) {
+    if (!buf) return false;
+    const char *p = buf;
+    while (*p) {
+        const char *nl = strchr(p, '\n');
+        size_t len = nl ? (size_t)(nl - p) : strlen(p);
+        while (len > 0 && isspace((unsigned char)*p)) { p++; len--; }
+        if (len >= 8 && p[0] == '{') {
+            char line[4096];
+            size_t cl = len < sizeof(line) - 1 ? len : sizeof(line) - 1;
+            memcpy(line, p, cl);
+            line[cl] = '\0';
+            if (strstr(line, "\"ok\":true") != NULL || strstr(line, "\"ok\": true") != NULL) {
+                return true;
+            }
+        }
+        if (!nl) break;
+        p = nl + 1;
+    }
+    return false;
+}
+
+static void fill_failure(case_result_t *r, int rc, const char *buf) {
+    r->ok = false;
+    r->rc = rc;
+    snprintf(r->rule, sizeof(r->rule), "VERIFY_MATRIX_FAIL");
+    if (buf) {
+        const char *cp = strstr(buf, "\"code\":\"");
+        if (cp) {
+            cp += 8;
+            const char *ce = strchr(cp, '"');
+            if (ce && ce > cp) {
+                size_t cl = (size_t)(ce - cp);
+                if (cl >= sizeof(r->rule)) cl = sizeof(r->rule) - 1u;
+                memcpy(r->rule, cp, cl);
+                r->rule[cl] = '\0';
+            }
+        }
+        snprintf(r->message, sizeof(r->message), "%.240s", buf);
+    } else {
+        r->message[0] = '\0';
+    }
+}
+
+/* ==================== Pipelined AF_UNIX Control Socket Client ==================== */
+
+static int ctl_open_write(const char *sock, const char *cmd) {
+    int fd = socket(AF_UNIX, SOCK_STREAM, 0);
+    if (fd < 0) return -1;
+    struct timeval tv;
+    tv.tv_sec  = 10;
+    tv.tv_usec = 0;
+    (void)setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+    (void)setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+
+    struct sockaddr_un addr;
+    memset(&addr, 0, sizeof(addr));
+    addr.sun_family = AF_UNIX;
+    snprintf(addr.sun_path, sizeof(addr.sun_path), "%s", sock);
+    if (connect(fd, (struct sockaddr *)&addr, sizeof(addr)) < 0) {
+        close(fd);
+        return -1;
+    }
+
+    char wire[1024];
+    int wn = snprintf(wire, sizeof(wire), "%s\n", cmd);
+    if (wn <= 0 || write(fd, wire, (size_t)wn) != (ssize_t)wn) {
+        close(fd);
+        return -1;
+    }
+    return fd;
+}
+
+static bool ctl_read_close(int fd, char *resp, size_t resp_cap) {
+    if (resp && resp_cap > 0u) resp[0] = '\0';
+    if (fd < 0) return false;
+    size_t len = 0u;
+    for (;;) {
+        char tmp[2048];
+        ssize_t r = read(fd, tmp, sizeof(tmp));
+        if (r <= 0) {
+            if (r < 0 && errno == EINTR) continue;
+            break;
+        }
+        if (resp && resp_cap > 1u && len + 1u < resp_cap) {
+            size_t avail = resp_cap - 1u - len;
+            size_t cp = (size_t)r < avail ? (size_t)r : avail;
+            memcpy(resp + len, tmp, cp);
+            len += cp;
+            resp[len] = '\0';
+        }
+    }
+    close(fd);
+    return len > 0u;
+}
+
+static bool ctl_send(const char *sock, const char *cmd, char *resp, size_t resp_cap) {
+    int fd = ctl_open_write(sock, cmd);
+    if (fd < 0) {
+        if (resp && resp_cap > 0u) resp[0] = '\0';
+        return false;
+    }
+    return ctl_read_close(fd, resp, resp_cap);
+}
+
+static bool extract_json_str_val(const char *json, const char *key, char *out, size_t cap) {
+    if (out && cap > 0u) out[0] = '\0';
+    if (!json || !key) return false;
+    char pat[64];
+    snprintf(pat, sizeof(pat), "\"%s\":\"", key);
+    const char *p = strstr(json, pat);
+    if (!p) return false;
+    p += strlen(pat);
+    size_t pos = 0u;
+    while (*p && *p != '"') {
+        if (*p == '\\' && p[1]) p++;
+        if (out && pos + 1u < cap) out[pos++] = *p;
+        p++;
+    }
+    if (out && cap > 0u) out[pos] = '\0';
+    return (*p == '"');
+}
+
+/* ==================== One-Shot Fallback Execution ==================== */
+
+static void run_one_shot_case(int case_idx) {
+    const matrix_case_t *c = &g_cases[case_idx];
+    case_result_t *res = &g_results[case_idx];
+
     int pfd[2];
-    if (pipe(pfd) != 0) return false;
+    if (pipe(pfd) != 0) {
+        fill_failure(res, 127, strerror(errno));
+        return;
+    }
     (void)fcntl(pfd[0], F_SETFD, FD_CLOEXEC);
     (void)fcntl(pfd[1], F_SETFD, FD_CLOEXEC);
-    (void)fcntl(pfd[0], F_SETFL, O_NONBLOCK);
 
     pid_t pid = fork();
     if (pid < 0) {
         close(pfd[0]);
         close(pfd[1]);
-        return false;
+        fill_failure(res, 127, strerror(errno));
+        return;
     }
     if (pid == 0) {
-        (void)prctl(PR_SET_PDEATHSIG, SIGTERM);
+        (void)prctl(PR_SET_PDEATHSIG, SIGKILL);
         (void)dup2(pfd[1], STDOUT_FILENO);
         (void)dup2(pfd[1], STDERR_FILENO);
         close(pfd[0]);
@@ -199,36 +366,485 @@ static bool spawn_case(worker_slot_t *w, const matrix_case_t *c, int case_idx) {
     }
 
     close(pfd[1]);
-    w->active = true;
-    w->case_idx = case_idx;
+    char buf[OUT_BUF_CAP];
+    size_t len = 0u;
+    buf[0] = '\0';
+    for (;;) {
+        char tmp[2048];
+        ssize_t r = read(pfd[0], tmp, sizeof(tmp));
+        if (r > 0) {
+            size_t avail = OUT_BUF_CAP - 1u - len;
+            size_t cp = (size_t)r < avail ? (size_t)r : avail;
+            if (cp > 0u) {
+                memcpy(buf + len, tmp, cp);
+                len += cp;
+                buf[len] = '\0';
+            }
+        } else if (r == 0) {
+            break;
+        } else {
+            if (errno == EINTR) continue;
+            break;
+        }
+    }
+    close(pfd[0]);
+
+    int st = 0;
+    (void)waitpid(pid, &st, 0);
+    int rc = WIFEXITED(st) ? WEXITSTATUS(st) : 128;
+    if (rc == 0 && output_has_ok_true(buf)) {
+        res->ok = true;
+        res->rc = 0;
+    } else {
+        fill_failure(res, rc, buf);
+    }
+}
+
+/* ==================== Warm Headless Worker + Sliding-Window Pipeline ==================== */
+
+typedef struct {
+    int   slot_id;
+    pid_t pid;
+    char  sock[256];
+    char  bin[256];
+    char  base_extra[256];
+    char  cur_vp[32];
+    char  cur_font[16];
+    char  cur_theme[16];
+    char  cur_route[192];
+    char  default_route[192];
+    bool  alive;
+    bool  did_dynamic_vp_or_font;
+} warm_worker_t;
+
+typedef enum {
+    PCMD_SETUP = 0,
+    PCMD_AUDIT,
+    PCMD_SCREENSHOT
+} pipe_cmd_kind_t;
+
+typedef struct {
+    pipe_cmd_kind_t kind;
+    int             case_idx;
+    bool            dynamic_vp_or_font;
+    char            text[640];
+} pipe_cmd_t;
+
+static void warm_worker_stop(warm_worker_t *w) {
+    if (w->alive && w->pid > 0) {
+        char resp[256];
+        (void)ctl_send(w->sock, "quit", resp, sizeof(resp));
+        bool reaped = false;
+        for (int i = 0; i < 100; i++) {
+            int st = 0;
+            if (waitpid(w->pid, &st, WNOHANG) == w->pid) {
+                reaped = true;
+                break;
+            }
+            sleep_ms(2);
+        }
+        if (!reaped) {
+            kill(w->pid, SIGKILL);
+            (void)waitpid(w->pid, NULL, 0);
+        }
+    }
+    if (w->sock[0]) unlink(w->sock);
+    w->pid   = -1;
+    w->alive = false;
+}
+
+static bool warm_worker_start(warm_worker_t *w, const matrix_case_t *seed) {
+    warm_worker_stop(w);
+    snprintf(w->sock, sizeof(w->sock), "/tmp/iui_vfy_%d_%d.sock", (int)getpid(), w->slot_id);
+    unlink(w->sock);
+
+    pid_t pid = fork();
+    if (pid < 0) return false;
+    if (pid == 0) {
+        (void)prctl(PR_SET_PDEATHSIG, SIGKILL);
+        int devnull = open("/dev/null", O_WRONLY);
+        if (devnull >= 0) {
+            (void)dup2(devnull, STDOUT_FILENO);
+            (void)dup2(devnull, STDERR_FILENO);
+            close(devnull);
+        }
+
+        char extra_copy[256];
+        snprintf(extra_copy, sizeof(extra_copy), "%s", seed->base_extra);
+        char *argv[MAX_ARGS];
+        int argc = 0;
+        argv[argc++] = (char *)seed->bin;
+        argc += split_words(extra_copy, argv + argc, MAX_ARGS - 16);
+        argv[argc++] = "--headless";
+        argv[argc++] = "--size";
+        argv[argc++] = (char *)seed->vp;
+        argv[argc++] = "--font-size";
+        argv[argc++] = (char *)seed->font;
+        argv[argc++] = "--theme";
+        argv[argc++] = (char *)seed->theme;
+        if (seed->has_route_flag && seed->route_arg[0]) {
+            argv[argc++] = "--route";
+            argv[argc++] = (char *)seed->route_arg;
+        }
+        argv[argc++] = "--ctl-sock";
+        argv[argc++] = w->sock;
+        argv[argc] = NULL;
+        execvp(argv[0], argv);
+        _exit(127);
+    }
+
     w->pid = pid;
-    w->fd = pfd[0];
-    w->len = 0;
-    w->buf[0] = '\0';
+    char resp[512];
+    bool ready = false;
+    for (int attempt = 0; attempt < 750; attempt++) {
+        /* Probe directly with `route` (or `ping` fallback) so boot saves a roundtrip */
+        if (ctl_send(w->sock, "route", resp, sizeof(resp)) && strstr(resp, "\"ok\":true")) {
+            ready = true;
+            break;
+        }
+        int st = 0;
+        if (waitpid(pid, &st, WNOHANG) == pid) {
+            w->pid = -1;
+            unlink(w->sock);
+            return false;
+        }
+        sleep_ms(attempt < 250 ? 2 : 10);
+    }
+
+    if (!ready) {
+        kill(pid, SIGKILL);
+        (void)waitpid(pid, NULL, 0);
+        w->pid = -1;
+        unlink(w->sock);
+        return false;
+    }
+
+    w->alive = true;
+    w->did_dynamic_vp_or_font = false;
+    snprintf(w->bin, sizeof(w->bin), "%s", seed->bin);
+    snprintf(w->base_extra, sizeof(w->base_extra), "%s", seed->base_extra);
+    snprintf(w->cur_vp, sizeof(w->cur_vp), "%s", seed->vp);
+    snprintf(w->cur_font, sizeof(w->cur_font), "%s", seed->font);
+    snprintf(w->cur_theme, sizeof(w->cur_theme), "%s", seed->theme);
+
+    char cur_r[192] = "";
+    (void)extract_json_str_val(resp, "route", cur_r, sizeof(cur_r));
+    snprintf(w->cur_route, sizeof(w->cur_route), "%s", cur_r);
+    if (!seed->has_route_flag) {
+        snprintf(w->default_route, sizeof(w->default_route), "%s", cur_r[0] ? cur_r : "#/");
+    } else {
+        snprintf(w->default_route, sizeof(w->default_route), "#/");
+    }
     return true;
 }
 
-static bool output_has_ok_true(const char *buf) {
-    /* Scan lines for a JSON object containing `"ok":true` */
-    const char *p = buf;
-    while (*p) {
-        const char *nl = strchr(p, '\n');
-        size_t len = nl ? (size_t)(nl - p) : strlen(p);
-        while (len > 0 && isspace((unsigned char)*p)) { p++; len--; }
-        if (len >= 8 && p[0] == '{') {
-            char line[4096];
-            size_t cl = len < sizeof(line) - 1 ? len : sizeof(line) - 1;
-            memcpy(line, p, cl);
-            line[cl] = '\0';
-            if (strstr(line, "\"ok\":true") != NULL || strstr(line, "\"ok\": true") != NULL) {
-                return true;
-            }
-        }
-        if (!nl) break;
-        p = nl + 1;
+static bool parse_vp_wh(const char *vp, int *out_w, int *out_h) {
+    int w = 0, h = 0;
+    if (sscanf(vp, "%dx%d", &w, &h) == 2 && w >= 100 && h >= 100) {
+        *out_w = w;
+        *out_h = h;
+        return true;
     }
     return false;
 }
+
+static bool warm_worker_run_group(warm_worker_t *w, const work_group_t *grp) {
+    if (grp->count <= 0) return true;
+    const matrix_case_t *seed = &g_cases[grp->case_indices[0]];
+
+    if (!w->alive || strcmp(w->base_extra, seed->base_extra) != 0) {
+        if (!warm_worker_start(w, seed)) {
+            return false;
+        }
+    }
+
+    int cap = grp->count * 6 + 4;
+    pipe_cmd_t *cmds = (pipe_cmd_t *)malloc((size_t)cap * sizeof(pipe_cmd_t));
+    int *fds         = (int *)malloc((size_t)cap * sizeof(int));
+    bool *need_one   = (bool *)calloc((size_t)grp->count, sizeof(bool));
+    bool *done_case  = (bool *)calloc((size_t)grp->count, sizeof(bool));
+    if (!cmds || !fds || !need_one || !done_case) {
+        free(cmds); free(fds); free(need_one); free(done_case);
+        return false;
+    }
+
+    int ncmds = 0;
+    for (int k = 0; k < grp->count; k++) {
+        int ci = grp->case_indices[k];
+        const matrix_case_t *c = &g_cases[ci];
+
+        if (strcmp(w->cur_vp, c->vp) != 0) {
+            int vw = 0, vh = 0;
+            if (!parse_vp_wh(c->vp, &vw, &vh)) {
+                need_one[k] = true;
+                continue;
+            }
+            pipe_cmd_t *pc = &cmds[ncmds++];
+            pc->kind = PCMD_SETUP;
+            pc->case_idx = k;
+            pc->dynamic_vp_or_font = true;
+            snprintf(pc->text, sizeof(pc->text), "resize %d %d", vw, vh);
+            snprintf(w->cur_vp, sizeof(w->cur_vp), "%s", c->vp);
+            w->did_dynamic_vp_or_font = true;
+        }
+
+        if (strcmp(w->cur_font, c->font) != 0) {
+            pipe_cmd_t *pc = &cmds[ncmds++];
+            pc->kind = PCMD_SETUP;
+            pc->case_idx = k;
+            pc->dynamic_vp_or_font = true;
+            snprintf(pc->text, sizeof(pc->text), "font %s", c->font);
+            snprintf(w->cur_font, sizeof(w->cur_font), "%s", c->font);
+            w->did_dynamic_vp_or_font = true;
+        }
+
+        if (g_multi_view || c->has_route_flag) {
+            const char *target_r = (c->has_route_flag && c->route_arg[0])
+                                 ? c->route_arg
+                                 : (w->default_route[0] ? w->default_route : "#/");
+            if (strcmp(w->cur_route, target_r) != 0) {
+                pipe_cmd_t *pc = &cmds[ncmds++];
+                pc->kind = PCMD_SETUP;
+                pc->case_idx = k;
+                pc->dynamic_vp_or_font = w->did_dynamic_vp_or_font;
+                snprintf(pc->text, sizeof(pc->text), "route \"%s\"", target_r);
+                snprintf(w->cur_route, sizeof(w->cur_route), "%s", target_r);
+            }
+        }
+
+        if (strcmp(w->cur_theme, c->theme) != 0) {
+            pipe_cmd_t *pc = &cmds[ncmds++];
+            pc->kind = PCMD_SETUP;
+            pc->case_idx = k;
+            pc->dynamic_vp_or_font = w->did_dynamic_vp_or_font;
+            snprintf(pc->text, sizeof(pc->text), "theme %s", c->theme);
+            snprintf(w->cur_theme, sizeof(w->cur_theme), "%s", c->theme);
+        }
+
+        {
+            pipe_cmd_t *pc = &cmds[ncmds++];
+            pc->kind = PCMD_AUDIT;
+            pc->case_idx = k;
+            pc->dynamic_vp_or_font = w->did_dynamic_vp_or_font;
+            snprintf(pc->text, sizeof(pc->text), "audit");
+        }
+
+        if (c->png_path[0]) {
+            pipe_cmd_t *pc = &cmds[ncmds++];
+            pc->kind = PCMD_SCREENSHOT;
+            pc->case_idx = k;
+            pc->dynamic_vp_or_font = w->did_dynamic_vp_or_font;
+            snprintf(pc->text, sizeof(pc->text), "screenshot %s", c->png_path);
+        }
+    }
+
+    /*
+     * Stream all commands through a sliding window of PIPE_WIN (4) concurrent AF_UNIX
+     * connections. Because the server drains its listen(8) backlog continuously before
+     * re-entering offscreen Vulkan rendering, keeping >= 1 next command pre-queued
+     * avoids ~40ms wasted headless renders between audit cells!
+     */
+    int sent = 0, recvd = 0;
+    bool pipe_broken = false;
+    char resp[OUT_BUF_CAP];
+
+    while (recvd < ncmds) {
+        while (!pipe_broken && sent < ncmds && (sent - recvd) < PIPE_WIN) {
+            fds[sent] = ctl_open_write(w->sock, cmds[sent].text);
+            if (fds[sent] < 0) {
+                pipe_broken = true;
+                w->alive = false;
+                break;
+            }
+            sent++;
+        }
+        if (recvd >= sent) break;
+
+        bool got = ctl_read_close(fds[recvd], resp, sizeof(resp));
+        const pipe_cmd_t *pc = &cmds[recvd];
+        int k = pc->case_idx;
+        int ci = grp->case_indices[k];
+
+        if (!got) {
+            pipe_broken = true;
+            w->alive = false;
+            need_one[k] = true;
+        } else if (pc->kind == PCMD_SETUP) {
+            if (!strstr(resp, "\"ok\":true")) {
+                need_one[k] = true;
+            }
+        } else if (pc->kind == PCMD_AUDIT) {
+            if (output_has_ok_true(resp)) {
+                g_results[ci].ok = true;
+                g_results[ci].rc = 0;
+                done_case[k] = true;
+            } else if (pc->dynamic_vp_or_font) {
+                /* Confirm via one-shot in case app read breakpoints once at mount time */
+                need_one[k] = true;
+            } else {
+                fill_failure(&g_results[ci], 1, resp);
+                done_case[k] = true;
+            }
+        } else if (pc->kind == PCMD_SCREENSHOT) {
+            if (!strstr(resp, "\"ok\":true")) {
+                need_one[k] = true;
+                done_case[k] = false;
+            }
+        }
+        recvd++;
+    }
+
+    /* Close any remaining open fds on broken pipe */
+    for (int i = recvd; i < sent; i++) {
+        if (fds[i] >= 0) close(fds[i]);
+    }
+
+    /* Confirm/fallback any case that didn't complete cleanly on the warm worker */
+    for (int k = 0; k < grp->count; k++) {
+        if (need_one[k] || !done_case[k]) {
+            run_one_shot_case(grp->case_indices[k]);
+        }
+    }
+
+    free(cmds);
+    free(fds);
+    free(need_one);
+    free(done_case);
+    return true;
+}
+
+typedef struct {
+    int slot_id;
+} thread_arg_t;
+
+static void *worker_thread_main(void *arg) {
+    thread_arg_t *ta = (thread_arg_t *)arg;
+    warm_worker_t w;
+    memset(&w, 0, sizeof(w));
+    w.slot_id = ta->slot_id;
+    w.pid = -1;
+
+    for (;;) {
+        pthread_mutex_lock(&g_queue_mu);
+        int gi = g_next_group;
+        if (gi < g_ngroups) g_next_group++;
+        bool use_oneshot = g_force_oneshot || g_ctl_unsupported;
+        pthread_mutex_unlock(&g_queue_mu);
+
+        if (gi >= g_ngroups) break;
+
+        const work_group_t *grp = &g_groups[gi];
+        if (use_oneshot) {
+            for (int k = 0; k < grp->count; k++) {
+                run_one_shot_case(grp->case_indices[k]);
+            }
+            continue;
+        }
+
+        if (!warm_worker_run_group(&w, grp)) {
+            /* Binary doesn't support --ctl-sock; switch pool to one-shot fallback */
+            if (!w.alive && !g_ctl_unsupported) {
+                pthread_mutex_lock(&g_queue_mu);
+                g_ctl_unsupported = true;
+                pthread_mutex_unlock(&g_queue_mu);
+            }
+            for (int k = 0; k < grp->count; k++) {
+                run_one_shot_case(grp->case_indices[k]);
+            }
+        }
+    }
+
+    warm_worker_stop(&w);
+    return NULL;
+}
+
+/* ==================== Group Partitioning ==================== */
+
+static void build_work_groups(int nviews, int max_jobs) {
+    g_ngroups = 0;
+    g_next_group = 0;
+
+    if (g_force_oneshot) {
+        for (int i = 0; i < g_ncases; i++) {
+            work_group_t *g = &g_groups[g_ngroups++];
+            g->count = 1;
+            g->case_indices[0] = i;
+        }
+        return;
+    }
+
+    if (nviews >= 2) {
+        /*
+         * Multi-view routed apps: group by (base_extra, vp, font) so every warm worker
+         * boots ONCE at the exact (vp, font) and sweeps all views x themes with 0 mount-time
+         * breakpoint drift! Split large groups when we have spare worker cores.
+         */
+        for (int i = 0; i < g_ncases; i++) {
+            const matrix_case_t *c = &g_cases[i];
+            int found = -1;
+            for (int g = 0; g < g_ngroups; g++) {
+                if (strcmp(g_groups[g].vp, c->vp) == 0 &&
+                    strcmp(g_groups[g].font, c->font) == 0 &&
+                    strcmp(g_groups[g].base_extra, c->base_extra) == 0) {
+                    found = g;
+                    break;
+                }
+            }
+            if (found < 0) {
+                found = g_ngroups++;
+                g_groups[found].count = 0;
+                snprintf(g_groups[found].vp, sizeof(g_groups[found].vp), "%s", c->vp);
+                snprintf(g_groups[found].font, sizeof(g_groups[found].font), "%s", c->font);
+                snprintf(g_groups[found].base_extra, sizeof(g_groups[found].base_extra), "%s", c->base_extra);
+            }
+            g_groups[found].case_indices[g_groups[found].count++] = i;
+        }
+
+        /* Split hefty groups across spare worker slots for maximum parallelism */
+        while (g_ngroups < max_jobs && g_ngroups < MAX_CASES) {
+            int best = -1;
+            for (int g = 0; g < g_ngroups; g++) {
+                if (g_groups[g].count >= 12 &&
+                    (best < 0 || g_groups[g].count > g_groups[best].count)) {
+                    best = g;
+                }
+            }
+            if (best < 0) break;
+            work_group_t *src = &g_groups[best];
+            work_group_t *dst = &g_groups[g_ngroups++];
+            int half = src->count / 2;
+            dst->count = src->count - half;
+            memcpy(dst->vp, src->vp, sizeof(dst->vp));
+            memcpy(dst->font, src->font, sizeof(dst->font));
+            memcpy(dst->base_extra, src->base_extra, sizeof(dst->base_extra));
+            for (int k = 0; k < dst->count; k++) {
+                dst->case_indices[k] = src->case_indices[half + k];
+            }
+            src->count = half;
+        }
+    } else {
+        /*
+         * Single-view apps (e.g. 30-case hello, 36-case sysmon/notes):
+         * Partition across warm workers (target ~6 cases per warm worker, capped at max_jobs)
+         * so each worker boots ONCE and pipelines resize/font/theme/audit!
+         */
+        int target_workers = (g_ncases + 5) / 6;
+        if (target_workers < 1) target_workers = 1;
+        if (target_workers > max_jobs) target_workers = max_jobs;
+        if (target_workers > g_ncases) target_workers = g_ncases;
+
+        int per = (g_ncases + target_workers - 1) / target_workers;
+        for (int start = 0; start < g_ncases; start += per) {
+            work_group_t *g = &g_groups[g_ngroups++];
+            g->count = 0;
+            for (int i = start; i < start + per && i < g_ncases; i++) {
+                g->case_indices[g->count++] = i;
+            }
+        }
+    }
+}
+
+/* ==================== CLI Entrypoint ==================== */
 
 int main(int argc, char **argv) {
     const char *bin_path = NULL;
@@ -262,6 +878,7 @@ int main(int argc, char **argv) {
                     snprintf(views[nviews].name, sizeof(views[nviews].name), "%s", spec);
                     views[nviews].extra[0] = '\0';
                 }
+                parse_view_extra(&views[nviews]);
                 nviews++;
             }
         } else if (strcmp(argv[i], "--viewports") == 0 && i + 1 < argc) {
@@ -276,6 +893,8 @@ int main(int argc, char **argv) {
             max_jobs = atoi(argv[++i]);
             if (max_jobs < 1) max_jobs = 1;
             if (max_jobs > MAX_WORKERS) max_jobs = MAX_WORKERS;
+        } else if (strcmp(argv[i], "--one-shot") == 0) {
+            g_force_oneshot = true;
         } else if (strcmp(argv[i], "--quiet") == 0) {
             quiet = true;
         } else if (strcmp(argv[i], "--json") == 0) {
@@ -284,7 +903,8 @@ int main(int argc, char **argv) {
             wcag_200 = true;
         } else if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0) {
             printf("Usage: ignite-ui-verify --bin <app> --view \"name:args\" ... "
-                   "[--viewports ...] [--fonts ...] [--themes ...] [--wcag-200] [--out-dir dir] [--jobs N] [--json]\n");
+                   "[--viewports ...] [--fonts ...] [--themes ...] [--wcag-200] "
+                   "[--out-dir dir] [--jobs N] [--one-shot] [--json]\n");
             return 0;
         }
     }
@@ -310,139 +930,68 @@ int main(int argc, char **argv) {
 
     if (out_dir[0]) (void)mkdir(out_dir, 0755);
 
-    static matrix_case_t cases[MAX_CASES];
-    int ncases = 0;
+    g_ncases = 0;
+    g_multi_view = (nviews > 1);
     for (int v = 0; v < nviews; v++) {
         for (int p = 0; p < nvps; p++) {
             for (int f = 0; f < nfonts; f++) {
                 for (int t = 0; t < nthemes; t++) {
-                    if (ncases >= MAX_CASES) break;
-                    matrix_case_t *c = &cases[ncases++];
+                    if (g_ncases >= MAX_CASES) break;
+                    matrix_case_t *c = &g_cases[g_ncases++];
                     memset(c, 0, sizeof(*c));
                     snprintf(c->id, sizeof(c->id), "%.60s_%.30s_f%.15s_%.15s",
                              views[v].name, vps[p], fonts[f], themes[t]);
                     snprintf(c->bin, sizeof(c->bin), "%.255s", bin_path);
                     snprintf(c->extra, sizeof(c->extra), "%.255s", views[v].extra);
+                    snprintf(c->route_arg, sizeof(c->route_arg), "%.191s", views[v].route_arg);
+                    snprintf(c->base_extra, sizeof(c->base_extra), "%.255s", views[v].base_extra);
+                    c->has_route_flag = views[v].has_route_flag;
                     snprintf(c->vp, sizeof(c->vp), "%.31s", vps[p]);
                     snprintf(c->font, sizeof(c->font), "%.15s", fonts[f]);
                     snprintf(c->theme, sizeof(c->theme), "%.15s", themes[t]);
                     if (out_dir[0]) {
-                        snprintf(c->png_path, sizeof(c->png_path), "%.340s/%.159s.png", out_dir, c->id);
+                        char id_copy[160];
+                        memcpy(id_copy, c->id, sizeof(id_copy));
+                        snprintf(c->png_path, sizeof(c->png_path), "%.340s/%.159s.png", out_dir, id_copy);
                     }
                 }
             }
         }
     }
 
-    double t0 = now_ms();
-    static worker_slot_t workers[MAX_WORKERS];
-    memset(workers, 0, sizeof(workers));
+    memset(g_results, 0, sizeof(g_results));
+    build_work_groups(nviews, max_jobs);
 
-    int next_case = 0;
-    int running = 0;
+    double t0 = now_ms();
+    int nworkers = max_jobs;
+    if (nworkers > g_ngroups) nworkers = g_ngroups;
+    if (nworkers < 1) nworkers = 1;
+
+    pthread_t threads[MAX_WORKERS];
+    thread_arg_t targs[MAX_WORKERS];
+    int started = 0;
+    for (int i = 0; i < nworkers; i++) {
+        targs[i].slot_id = i;
+        if (pthread_create(&threads[i], NULL, worker_thread_main, &targs[i]) == 0) {
+            started++;
+        } else {
+            worker_thread_main(&targs[i]);
+        }
+    }
+    for (int i = 0; i < started; i++) {
+        (void)pthread_join(threads[i], NULL);
+    }
+
     int passed = 0;
     int failed = 0;
-
-    while (next_case < ncases || running > 0) {
-        while (running < max_jobs && next_case < ncases) {
-            int slot = -1;
-            for (int i = 0; i < max_jobs; i++) {
-                if (!workers[i].active) { slot = i; break; }
-            }
-            if (slot < 0) break;
-            if (spawn_case(&workers[slot], &cases[next_case], next_case)) {
-                running++;
-                next_case++;
-            } else {
-                if (!json_mode) {
-                    fprintf(stderr, "FAIL %s: fork failed (%s)\n", cases[next_case].id, strerror(errno));
-                }
-                record_failure(cases[next_case].id, 127, strerror(errno));
-                failed++;
-                next_case++;
-            }
-        }
-
-        struct pollfd pfds[MAX_WORKERS];
-        int pmap[MAX_WORKERS];
-        int np = 0;
-        for (int i = 0; i < max_jobs; i++) {
-            if (workers[i].active && workers[i].fd >= 0) {
-                pfds[np].fd = workers[i].fd;
-                pfds[np].events = POLLIN | POLLHUP | POLLERR;
-                pfds[np].revents = 0;
-                pmap[np] = i;
-                np++;
-            }
-        }
-
-        if (np > 0) {
-            (void)poll(pfds, (nfds_t)np, 50);
-            for (int pi = 0; pi < np; pi++) {
-                if (pfds[pi].revents == 0) continue;
-                worker_slot_t *w = &workers[pmap[pi]];
-                for (;;) {
-                    char tmp[2048];
-                    ssize_t r = read(w->fd, tmp, sizeof(tmp));
-                    if (r > 0) {
-                        size_t avail = OUT_BUF_CAP - 1 - w->len;
-                        size_t cp = (size_t)r < avail ? (size_t)r : avail;
-                        if (cp > 0) {
-                            memcpy(w->buf + w->len, tmp, cp);
-                            w->len += cp;
-                            w->buf[w->len] = '\0';
-                        }
-                    } else if (r == 0) {
-                        close(w->fd);
-                        w->fd = -1;
-                        break;
-                    } else {
-                        if (errno == EAGAIN || errno == EWOULDBLOCK) break;
-                        close(w->fd);
-                        w->fd = -1;
-                        break;
-                    }
-                }
-            }
-        }
-
-        for (int i = 0; i < max_jobs; i++) {
-            worker_slot_t *w = &workers[i];
-            if (!w->active) continue;
-            int st = 0;
-            pid_t wp = waitpid(w->pid, &st, WNOHANG);
-            if (wp == w->pid) {
-                /* Drain remaining pipe bytes */
-                if (w->fd >= 0) {
-                    for (;;) {
-                        char tmp[2048];
-                        ssize_t r = read(w->fd, tmp, sizeof(tmp));
-                        if (r <= 0) break;
-                        size_t avail = OUT_BUF_CAP - 1 - w->len;
-                        size_t cp = (size_t)r < avail ? (size_t)r : avail;
-                        if (cp > 0) {
-                            memcpy(w->buf + w->len, tmp, cp);
-                            w->len += cp;
-                            w->buf[w->len] = '\0';
-                        }
-                    }
-                    close(w->fd);
-                    w->fd = -1;
-                }
-                int rc = WIFEXITED(st) ? WEXITSTATUS(st) : 128;
-                bool ok = (rc == 0) && output_has_ok_true(w->buf);
-                if (ok) {
-                    passed++;
-                } else {
-                    failed++;
-                    record_failure(cases[w->case_idx].id, rc, w->buf);
-                    if (!json_mode) {
-                        fprintf(stderr, "FAIL %s (rc=%d):\n%s\n",
-                                cases[w->case_idx].id, rc, w->buf);
-                    }
-                }
-                w->active = false;
-                running--;
+    for (int i = 0; i < g_ncases; i++) {
+        if (g_results[i].ok) {
+            passed++;
+        } else {
+            failed++;
+            if (!json_mode) {
+                fprintf(stderr, "FAIL %s (rc=%d):\n%s\n",
+                        g_cases[i].id, g_results[i].rc, g_results[i].message);
             }
         }
     }
@@ -452,18 +1001,21 @@ int main(int argc, char **argv) {
         printf("{\"ok\":%s,\"bin\":", failed == 0 ? "true" : "false");
         json_str(bin_path);
         printf(",\"passed\":%d,\"total\":%d,\"failed\":%d,\"elapsed_ms\":%.1f,\"failures\":[",
-               passed, ncases, failed, elapsed_ms);
-        for (int i = 0; i < g_fail_n; i++) {
-            if (i > 0) putchar(',');
-            printf("{\"id\":"); json_str(g_fails[i].id);
-            printf(",\"rc\":%d,\"rule\":", g_fails[i].rc); json_str(g_fails[i].rule);
-            printf(",\"message\":"); json_str(g_fails[i].message);
+               passed, g_ncases, failed, elapsed_ms);
+        bool first_f = true;
+        for (int i = 0; i < g_ncases; i++) {
+            if (g_results[i].ok) continue;
+            if (!first_f) putchar(',');
+            first_f = false;
+            printf("{\"id\":"); json_str(g_cases[i].id);
+            printf(",\"rc\":%d,\"rule\":", g_results[i].rc); json_str(g_results[i].rule);
+            printf(",\"message\":"); json_str(g_results[i].message);
             putchar('}');
         }
         printf("]}\n");
     } else if (!quiet || failed > 0) {
         printf("ignite-ui-verify: %s (%d/%d matrix cases passed, failures=%d, %.0f ms)\n",
-               failed == 0 ? "PASS" : "FAIL", passed, ncases, failed, elapsed_ms);
+               failed == 0 ? "PASS" : "FAIL", passed, g_ncases, failed, elapsed_ms);
     }
     return failed == 0 ? 0 : 1;
 }

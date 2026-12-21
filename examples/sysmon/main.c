@@ -230,6 +230,7 @@ static void scan_processes(sysmon_state_t *s) {
 }
 
 static int g_sort_mode = 0;
+static bool g_start_paused = false;
 
 static int cmp_proc(const void *a, const void *b) {
     const proc_entry_t *pa = (const proc_entry_t *)a;
@@ -488,7 +489,7 @@ static void mount_sysmon(iui_ctx_t *ctx, iui_win_t win, void *ud) {
     sysmon_state_t *s = (sysmon_state_t *)iui_scope_alloc(ctx, sizeof(sysmon_state_t));
     if (!s) return;
     s->win         = win;
-    s->paused      = iui_tsig_bool(ctx, false);
+    s->paused      = iui_tsig_bool(ctx, g_start_paused);
     s->cpu_frac    = iui_tsig_f32(ctx, 0.0f);
     s->mem_frac    = iui_tsig_f32(ctx, 0.0f);
     s->cpu_label   = iui_tsig_str(ctx, "CPU");
@@ -510,7 +511,9 @@ static void mount_sysmon(iui_ctx_t *ctx, iui_win_t win, void *ud) {
         s->mem_hist[i] = s->mem_hist[SYSMON_HIST_LEN - 1u];
     }
     iui_set(ctx, s->spark_ver, iui_get(ctx, s->spark_ver) + 1);
-    (void)iui_timer_every(ctx, 1000u, on_sample_timer, s);
+    if (!g_start_paused) {
+        (void)iui_timer_every(ctx, 1000u, on_sample_timer, s);
+    }
     (void)iui_effect_create(ctx, on_filter_or_sort_effect, s);
 
     /* Lazy per-window services */
@@ -650,6 +653,12 @@ static void mount_sysmon(iui_ctx_t *ctx, iui_win_t win, void *ud) {
 }
 
 int main(int argc, char **argv) {
+    g_start_paused = false;
+    for (int i = 1; i < argc; i++) {
+        if (strcmp(argv[i], "--paused") == 0) {
+            g_start_paused = true;
+        }
+    }
     iui_app_desc_t desc = {
         .title     = "Ignite UI v0.1.0 — System Monitor",
         .app_id    = "ignite-ui-sysmon",

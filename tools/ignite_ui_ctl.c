@@ -2,7 +2,11 @@
 #include <ctype.h>
 #include <errno.h>
 #include <math.h>
+#ifdef IUI_MINIPNG
+#include "iui_minipng.h"
+#else
 #include <png.h>
+#endif
 #include <signal.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -51,6 +55,9 @@ static void json_print_escaped(const char *s) {
 
 static bool png_load(const char *path, img_rgba_t *out) {
     memset(out, 0, sizeof(*out));
+#ifdef IUI_MINIPNG
+    return iui_minipng_read_rgba(path, &out->w, &out->h, &out->rgba);
+#else
     FILE *fp = fopen(path, "rb");
     if (!fp) return false;
     png_structp png = png_create_read_struct(PNG_LIBPNG_VER_STRING, NULL, NULL, NULL);
@@ -94,9 +101,13 @@ static bool png_load(const char *path, img_rgba_t *out) {
     png_destroy_read_struct(&png, &info, NULL);
     fclose(fp);
     return true;
+#endif
 }
 
 static bool png_save(const char *path, const img_rgba_t *im) {
+#ifdef IUI_MINIPNG
+    return iui_minipng_write_rgba(path, im->rgba, im->w, im->h);
+#else
     FILE *fp = fopen(path, "wb");
     if (!fp) return false;
     png_structp png = png_create_write_struct(PNG_LIBPNG_VER_STRING, NULL, NULL, NULL);
@@ -117,6 +128,7 @@ static bool png_save(const char *path, const img_rgba_t *im) {
     png_destroy_write_struct(&png, &info);
     fclose(fp);
     return true;
+#endif
 }
 
 static bool png_compute_diff(const char *pa, const char *pb, double *out_pct) {

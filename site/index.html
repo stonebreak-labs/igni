@@ -38,8 +38,9 @@
     const status = document.getElementById("ignite-status");
     const params = new URLSearchParams(window.location.search);
     const appParam = params.get("app");
-    const wasmUrl = appParam === "m2" ? "./ignite_m2.wasm"
-                  : appParam === "m3" ? "./ignite_m3.wasm"
+    const wasmUrl = appParam === "hello" ? "./ignite_hello.wasm"
+                  : appParam === "m2"    ? "./ignite_m2.wasm"
+                  : appParam === "m3"    ? "./ignite_m3.wasm"
                   : "./ignite_site.wasm";
     try {
       const app = await mountIgniteUI(canvas, {
