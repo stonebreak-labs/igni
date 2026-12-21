@@ -478,13 +478,17 @@ EMBED_STR_BIN := $(BIN_DIR)/iui-embed-str
 $(EMBED_STR_BIN): tools/iui_embed_str.c | $(BIN_DIR)
 	$(CC) $(STRICT_C11) $(OPT) $< -o $@
 
-SITE_SHADER_HDRS := \
+SITE_NATIVE_SHADER_HDRS := \
 	$(SHADER_OUT)/music_viz.frag.spv.h \
+	$(SHADER_OUT)/stonebreak_bg.frag.spv.h
+
+SITE_WASM_SHADER_HDRS := \
 	$(SHADER_OUT)/music_viz_web.h \
-	$(SHADER_OUT)/nocturne_hero.frag.spv.h \
-	$(SHADER_OUT)/nocturne_hero_web.h \
-	$(SHADER_OUT)/stonebreak_bg.frag.spv.h \
 	$(SHADER_OUT)/stonebreak_bg_web.h
+
+M2_TEST_SHADER_HDRS := \
+	$(SHADER_OUT)/music_viz.frag.spv.h \
+	$(SHADER_OUT)/nocturne_hero.frag.spv.h
 
 $(SHADER_OUT)/music_viz.frag.spv.h: examples/flagship_site/shaders/music_viz.frag | $(SHADER_OUT)
 	$(GLSLC) -Os -mfmt=c $< -o $@
@@ -522,8 +526,7 @@ SITE_SRCS := \
 	examples/flagship_site/site_benchmarks_data.h \
 	examples/flagship_site/site_view_benchmarks.h \
 	examples/flagship_site/site_view_studio.h \
-	examples/flagship_site/site_scene.h \
-	$(SITE_SHADER_HDRS)
+	examples/flagship_site/site_scene.h
 
 examples: $(HELLO_APP_BIN) $(SYSMON_APP_BIN) $(NOTES_APP_BIN) $(DEMO_MOD_SO) $(FLAGSHIP_MOD_SO) $(M2_SHOWCASE_BIN) $(M3_SHOWCASE_BIN) $(SITE_APP_BIN)
 
@@ -541,7 +544,7 @@ $(NOTES_APP_BIN): examples/notes/main.c $(CORE_LIB) $(NATIVE_LIB) | $(BIN_DIR)
 $(DEMO_MOD_SO): examples/workbench_demo/demo_mod.c $(CORE_HEADERS) | $(BUILD_DIR)
 	$(CC) $(STRICT_C11) $(OPT) -fPIC -shared -Iinclude -Iinclude/igniteui/core $< -o $@
 
-$(FLAGSHIP_MOD_SO): examples/flagship_site/flagship_mod.c $(SITE_SRCS) $(CORE_HEADERS) | $(BUILD_DIR)
+$(FLAGSHIP_MOD_SO): examples/flagship_site/flagship_mod.c $(SITE_SRCS) $(SITE_NATIVE_SHADER_HDRS) $(CORE_HEADERS) | $(BUILD_DIR)
 	$(CC) $(STRICT_C11) $(OPT) -fPIC -shared -Iinclude -Iinclude/igniteui/core -I$(BUILD_DIR) $< -o $@ -lm -ldl
 
 $(M2_SHOWCASE_BIN): examples/m2_showcase.c examples/m2_showcase_scene.h $(CORE_LIB) $(NATIVE_LIB) | $(BIN_DIR)
@@ -550,7 +553,7 @@ $(M2_SHOWCASE_BIN): examples/m2_showcase.c examples/m2_showcase_scene.h $(CORE_L
 $(M3_SHOWCASE_BIN): examples/m3_showcase.c examples/m3_showcase_scene.h $(CORE_LIB) $(NATIVE_LIB) | $(BIN_DIR)
 	$(CC) $(NATIVE_CFLAGS) examples/m3_showcase.c $(NATIVE_LIB) $(CORE_LIB) -o $@ $(WL_LIBS)
 
-$(SITE_APP_BIN): $(SITE_SRCS) $(CORE_LIB) $(NATIVE_LIB) | $(BIN_DIR)
+$(SITE_APP_BIN): $(SITE_SRCS) $(SITE_NATIVE_SHADER_HDRS) $(CORE_LIB) $(NATIVE_LIB) | $(BIN_DIR)
 	$(CC) $(NATIVE_CFLAGS) -rdynamic examples/flagship_site/main.c \
 		-Wl,--whole-archive $(CORE_LIB) -Wl,--no-whole-archive \
 		$(NATIVE_LIB) -o $@ $(WL_LIBS) -ldl
@@ -598,7 +601,7 @@ $(REL_DIR)/iui_wayland.o: src/backends/wayland/iui_wayland.c include/igniteui/ba
 $(REL_HELLO_BIN): examples/hello_app/main.c $(REL_CORE_OBJ) $(REL_NAT_OBJS) | $(REL_BIN_DIR)
 	$(CC) $(REL_NAT_FLAGS) $< $(REL_NAT_OBJS) $(REL_CORE_OBJ) $(REL_LDFLAGS) -o $@ $(WL_NO_PNG_LIBS)
 
-$(REL_SITE_BIN): $(SITE_SRCS) $(REL_CORE_OBJ) $(REL_NAT_OBJS) | $(REL_BIN_DIR)
+$(REL_SITE_BIN): $(SITE_SRCS) $(SITE_NATIVE_SHADER_HDRS) $(REL_CORE_OBJ) $(REL_NAT_OBJS) | $(REL_BIN_DIR)
 	$(CC) $(REL_NAT_FLAGS) -rdynamic examples/flagship_site/main.c $(REL_NAT_OBJS) $(REL_CORE_OBJ) $(REL_LDFLAGS) -o $@ $(WL_NO_PNG_LIBS) -ldl
 
 $(REL_NOTES_BIN): examples/notes/main.c $(REL_CORE_OBJ) $(REL_NAT_OBJS) | $(REL_BIN_DIR)
@@ -627,14 +630,14 @@ update-benchmarks-ci: $(GEN_BENCH_BIN) $(BENCH_M1_BIN) $(MUSL_IGNI_BIN) \
 $(TEST_M4_BIN): tests/test_m4_site.c $(CORE_LIB) $(CORE_HEADERS) | $(BIN_DIR)
 	$(CC) $(STRICT_C11) $(OPT) -Iinclude -Iinclude/igniteui/core $(PNG_CFLAGS) $< $(CORE_LIB) -o $@ $(PNG_LIBS) -lm
 
-$(TEST_SITE_ASAN): tests/test_site_churn_asan.c $(SITE_SRCS) $(ASAN_CORE_OBJ) $(CORE_HEADERS) | $(BIN_DIR)
+$(TEST_SITE_ASAN): tests/test_site_churn_asan.c $(SITE_SRCS) $(SITE_NATIVE_SHADER_HDRS) $(ASAN_CORE_OBJ) $(CORE_HEADERS) | $(BIN_DIR)
 	$(CLANG) $(ASAN_CFLAGS) -I$(BUILD_DIR) -rdynamic tests/test_site_churn_asan.c $(ASAN_CORE_OBJ) -o $@ -lm -ldl
 
 test-m4: tools examples flagship-mod $(TEST_M4_BIN) $(TEST_SITE_ASAN)
 	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 ./$(TEST_SITE_ASAN)
 	./$(TEST_M4_BIN)
 
-$(TEST_M2_BIN): tests/test_m2_render.c examples/m2_showcase_scene.h $(SITE_SHADER_HDRS) $(CORE_LIB) $(NATIVE_LIB) | $(BIN_DIR)
+$(TEST_M2_BIN): tests/test_m2_render.c examples/m2_showcase_scene.h examples/flagship_site/site_music_viz.h examples/flagship_site/site_nocturne.h $(M2_TEST_SHADER_HDRS) $(CORE_LIB) $(NATIVE_LIB) | $(BIN_DIR)
 	$(CC) $(NATIVE_CFLAGS) tests/test_m2_render.c $(NATIVE_LIB) $(CORE_LIB) -o $@ $(WL_LIBS)
 
 m2: $(M2_SHOWCASE_BIN)
@@ -742,11 +745,53 @@ $(WASM_M3_OUT): $(WASM_DIR)/wasm_libc.o $(WASM_DIR)/wasm_core_unity.o $(WASM_DIR
 		$(WASM_DIR)/wasm_libc.o $(WASM_DIR)/wasm_core_unity.o \
 		$(WASM_DIR)/wasm_backend.o $(WASM_DIR)/wasm_m3_showcase.o -o $@
 
+# Explicit export list for site/ignite_site.wasm: enables --gc-sections dead-code stripping
+# while preserving 100% of public Studio SDK C11 APIs + freestanding libc (host iui_wasm_*
+# entry points are already exported via __attribute__((export_name(...))) in iui_wasm.c).
+WASM_SITE_EXPORTS := $(WASM_DIR)/site_exports.rsp
+WASM_STUDIO_LIBC_EXPORTS := \
+	abs atoi calloc free getenv malloc memchr memcmp memcpy memmove memset \
+	qsort realloc snprintf strchr strcmp strlen strncmp strstr strtoul vsnprintf
+WASM_SITE_EXCLUDE_REGEX := ^(\
+iui_app_run|\
+iui_a11y_dump_json|iui_a11y_dump_locators_json|iui_a11y_dump_scroll_info_json|\
+iui_a11y_find_by_label|iui_a11y_find_by_label_exact|iui_a11y_find_focusable_by_label|\
+iui_a11y_pending_changes|iui_a11y_drain_changes|\
+iui_inspector_dump_json|\
+iui_trace_write_json|iui_trace_kind_name|iui_trace_set_enabled|iui_trace_is_enabled|\
+iui_trace_clear|iui_trace_count|iui_trace_total|iui_trace_get|\
+iui_render_plan_init|iui_render_plan_free|iui_render_plan_compile|\
+iui_ctx_create|iui_ctx_create_with_alloc|iui_ctx_destroy|iui_ctx_set_backend|iui_ctx_backend|iui_ctx_set_pointer_intercept|\
+iui_win_create|iui_win_create_popup|iui_win_destroy|\
+iui_input_pointer_move|iui_input_pointer_leave|iui_input_pointer_button|iui_input_wheel|iui_input_key|iui_input_ime_preedit|\
+iui_frame_begin|iui_frame_end|\
+iui_async_set_hooks|iui_async_drain|iui_timers_tick|iui_timers_next_wake_ms|iui_anim_tick|\
+iui_layout_set_measurer|\
+iui_theme_commit_pending|iui_theme_set_loader|iui_theme_load_with|iui_theme_init_defaults|\
+iui_find_primary_scroll_y|iui_find_primary_scroll_rec|\
+iui_win_tooltips_peek|iui_tooltip_is_visible|iui_tooltip_active_text|iui_tooltip_active_rect|iui_tooltip_active_target|\
+iui_vec_tessellate_fill|iui_vec_tessellate_stroke|\
+iui_history_init|iui_history_free|iui_history_push|iui_history_back|iui_history_forward|\
+iui_history_current|iui_history_can_back|iui_history_can_forward|iui_history_count|\
+iui_ctx_history|iui_ctx_history_push|iui_ctx_history_back|iui_ctx_history_forward|\
+iui_ctx_history_current|iui_ctx_history_can_back_sig|iui_ctx_history_can_forward_sig\
+)$$
+
+$(WASM_SITE_EXPORTS): $(CORE_HEADERS) Makefile | $(WASM_DIR)
+	@{ \
+		grep -hE '^[a-zA-Z_][a-zA-Z0-9_ *]*iui_[a-zA-Z0-9_]+[[:space:]]*\(' $(CORE_HEADERS) \
+			| grep -vE '^[[:space:]]*(static|#|typedef|/\*|\*)' \
+			| grep -oE 'iui_[a-zA-Z0-9_]+[[:space:]]*\(' \
+			| sed 's/[[:space:]]*($$//' \
+			| grep -vE '$(WASM_SITE_EXCLUDE_REGEX)'; \
+		for fn in $(WASM_STUDIO_LIBC_EXPORTS); do echo "$$fn"; done; \
+	} | sort -u | sed 's/^/--export=/' > $@.tmp && mv $@.tmp $@
+
 $(WASM_SITE_OUT): $(WASM_DIR)/wasm_libc.o $(WASM_DIR)/wasm_core_unity.o $(WASM_DIR)/wasm_backend.o \
-                  $(SITE_SRCS) | $(WASM_DIR)
+                  $(WASM_SITE_EXPORTS) $(SITE_SRCS) $(SITE_WASM_SHADER_HDRS) | $(WASM_DIR)
 	@test -n "$(WASM_LD)" || { echo "ERROR: wasm-ld / rust-lld not found"; exit 1; }
 	$(CLANG) $(WASM_CORE_CFLAGS) -I$(BUILD_DIR) -c examples/flagship_site/main.c -o $(WASM_DIR)/wasm_site.o
-	$(WASM_LD) --no-entry --export-all --no-gc-sections --export-table --growable-table --allow-undefined \
+	$(WASM_LD) --no-entry --gc-sections @$(WASM_SITE_EXPORTS) --export-table --growable-table --allow-undefined \
 		--strip-all --compress-relocations --merge-data-segments -O2 --lto-O2 \
 		-z stack-size=1048576 --initial-memory=33554432 --max-memory=67108864 \
 		$(WASM_DIR)/wasm_libc.o $(WASM_DIR)/wasm_core_unity.o \

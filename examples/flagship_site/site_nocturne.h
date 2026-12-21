@@ -4,11 +4,14 @@
 #include <igniteui/igniteui.h>
 #include <string.h>
 
-/* Embedded SPIR-V (Vulkan), WGSL (WebGPU), and GLSL ES 3.00 (WebGL2) — zero #ifdef __wasm__! */
+/* Backend-guarded shader payloads: WGSL/GLSL ES 3.00 only on __wasm__, SPIR-V only on native. */
+#ifdef __wasm__
+#include "shaders/nocturne_hero_web.h"
+#else
 static const uint32_t k_nocturne_hero_frag_spv[] =
 #include "shaders/nocturne_hero.frag.spv.h"
 ;
-#include "shaders/nocturne_hero_web.h"
+#endif
 
 /* Calm golden-ratio phase for balanced, deterministic static initial renders */
 #define SITE_NOCTURNE_INIT_SEC 1.618
@@ -16,10 +19,17 @@ static const uint32_t k_nocturne_hero_frag_spv[] =
 static inline iui_shader_t site_nocturne_register(iui_ctx_t *ctx) {
     iui_shader_desc_t desc = {
         .name             = "ignite.nocturne_hero",
-        .spirv_words      = k_nocturne_hero_frag_spv,
-        .spirv_word_count = (uint32_t)(sizeof(k_nocturne_hero_frag_spv) / sizeof(k_nocturne_hero_frag_spv[0])),
+#ifdef __wasm__
+        .spirv_words      = NULL,
+        .spirv_word_count = 0u,
         .wgsl_src         = k_nocturne_hero_wgsl,
         .glsl_es300_src   = k_nocturne_hero_webgl2,
+#else
+        .spirv_words      = k_nocturne_hero_frag_spv,
+        .spirv_word_count = (uint32_t)(sizeof(k_nocturne_hero_frag_spv) / sizeof(k_nocturne_hero_frag_spv[0])),
+        .wgsl_src         = NULL,
+        .glsl_es300_src   = NULL,
+#endif
     };
     return iui_shader_register(ctx, &desc);
 }

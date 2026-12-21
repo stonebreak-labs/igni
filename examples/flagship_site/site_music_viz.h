@@ -5,11 +5,14 @@
 #include <math.h>
 #include <string.h>
 
-/* Embedded SPIR-V (Vulkan), WGSL (WebGPU), and GLSL ES 3.00 (WebGL2) — zero #ifdef __wasm__! */
+/* Backend-guarded shader payloads: WGSL/GLSL ES 3.00 only on __wasm__, SPIR-V only on native. */
+#ifdef __wasm__
+#include "shaders/music_viz_web.h"
+#else
 static const uint32_t k_music_viz_frag_spv[] =
 #include "shaders/music_viz.frag.spv.h"
 ;
-#include "shaders/music_viz_web.h"
+#endif
 
 typedef struct {
     float  bars[24];
@@ -26,10 +29,17 @@ typedef struct {
 static inline iui_shader_t site_music_viz_register(iui_ctx_t *ctx) {
     iui_shader_desc_t desc = {
         .name             = "swampbox.music_viz",
-        .spirv_words      = k_music_viz_frag_spv,
-        .spirv_word_count = (uint32_t)(sizeof(k_music_viz_frag_spv) / sizeof(k_music_viz_frag_spv[0])),
+#ifdef __wasm__
+        .spirv_words      = NULL,
+        .spirv_word_count = 0u,
         .wgsl_src         = k_music_viz_wgsl,
         .glsl_es300_src   = k_music_viz_webgl2,
+#else
+        .spirv_words      = k_music_viz_frag_spv,
+        .spirv_word_count = (uint32_t)(sizeof(k_music_viz_frag_spv) / sizeof(k_music_viz_frag_spv[0])),
+        .wgsl_src         = NULL,
+        .glsl_es300_src   = NULL,
+#endif
     };
     return iui_shader_register(ctx, &desc);
 }
