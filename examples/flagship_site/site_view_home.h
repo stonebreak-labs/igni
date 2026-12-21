@@ -918,10 +918,10 @@ static void home_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                         .w = iui_pct(100.0f),
                     }) {
                         static const struct { const char *val; const char *lbl; iui_color_tok_t tok; } k_hero_stats[4] = {
-                            { IUI_BENCH_CORE_WASM_RAW_STR, "core WASM",      IUI_TOK_ACCENT_FG  },
-                            { IUI_BENCH_PAINT_NS_STR,      "signal update",  IUI_TOK_ACCENT_FG  },
                             { IUI_BENCH_HELLO_LINUX_STR,   "native Linux",   IUI_TOK_WARNING_FG },
+                            { IUI_BENCH_CORE_WASM_RAW_STR, "core WASM",      IUI_TOK_ACCENT_FG  },
                             { "0",                         "deps & runtime", IUI_TOK_FG_PRIMARY },
+                            { IUI_BENCH_PAINT_NS_STR,      "signal update",  IUI_TOK_ACCENT_FG  },
                         };
                         for (uint32_t si = 0u; si < 4u; si++) {
                             IUI_BOX(&(iui_box_t){
