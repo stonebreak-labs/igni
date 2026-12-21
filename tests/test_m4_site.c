@@ -444,17 +444,34 @@ static void test_m4_live_journey(void) {
     CHECK(r.rc == 0 && r.out && strstr(r.out, "\"issue_count\":0"), "Home page has 0 WCAG audit issues");
     proc_res_free(&r);
 
-    /* Scroll down slightly so the Live Reactive Card Playground & Peer Comparison are in view */
+    /* Scroll down slightly so the inline "Try Pure C11 Live" Playground & Peer Comparison are in view */
     r = ctl_va(sock, "scroll", "640", "400", "0", "320"); proc_res_free(&r);
-    r = ctl_va(sock, "click-label", "Raised", NULL, NULL, NULL);
-    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Home: click Raised elevation preset");
+    r = ctl_va(sock, "click-label", "Pulse +1", NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Home: click Pulse +1 on zero-latency preview card");
     proc_res_free(&r);
 
     r = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
-    CHECK(r.rc == 0 && r.out && strstr(r.out, "Raised") && strstr(r.out, "1 property write"),
-          "Home: live preview card updated to Raised with 1 property write");
-    CHECK(r.rc == 0 && r.out && strstr(r.out, "0 layout passes"),
-          "Home: paint-only preview update proves 0 layout passes");
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "Clicks: 1") && strstr(r.out, "0 layout passes"),
+          "Home: live preview card updated to Clicks: 1 with 0 layout passes");
+    proc_res_free(&r);
+
+    /* Click Compile & Run right on Home (#/) to live-compile & hot-swap the inline C11 card! */
+    r = ctl_va(sock, "click-label", "Compile and run Home C11 playground (Ctrl+Enter)", NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Home: click Compile & Run on inline C11 playground");
+    proc_res_free(&r);
+    r = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "Compiled in ") && strstr(r.out, "WCAG PASS"),
+          "Home: inline Compile & Run succeeded with live WCAG PASS badge");
+    proc_res_free(&r);
+    r = ctl_va(sock, "click-label", "Pulse +1", NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Home: click Pulse +1 on newly compiled card");
+    proc_res_free(&r);
+    r = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "Clicks: 1") && strstr(r.out, "0 layout passes"),
+          "Home: newly compiled inline C11 card responds live with 0 layout passes");
+    proc_res_free(&r);
+    r = ctl_va(sock, "click-label", "Reset Home C11 playground to default", NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Home: Reset restores zero-latency default preview");
     proc_res_free(&r);
 
     /* Switch peer comparison tabs cleanly */
@@ -732,7 +749,7 @@ static void test_m4_live_journey(void) {
     r = ctl_va(sock, "scroll", "600", "400", "0", "180");
     CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "post-Studio wheel scroll succeeds"); proc_res_free(&r);
     r = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
-    CHECK(r.rc == 0 && r.out && strstr(r.out, "Fast native desktop and web UIs"),
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "Native & web UI that compiles in milliseconds"),
           "Command Palette navigated cleanly back to Home");
     proc_res_free(&r);
 
@@ -1341,7 +1358,7 @@ static void test_keyboard_wcag_live_journeys(void) {
             "--size", "1280x760",
             "--cmd",
             "key Tab; focus; key Tab; focus; key Tab; focus; key Tab; focus; key Tab; focus; "
-            "click-label \"Try Fine-Grained Updates Live\"; key Tab; focus; assert-audit",
+            "click-label \"Try Pure C11 Live\"; key Tab; focus; assert-audit",
             "--", "--module", "build/flagship_site_mod.so",
             NULL
         };
@@ -1353,7 +1370,7 @@ static void test_keyboard_wcag_live_journeys(void) {
               strstr(r.out, "\"label\":\"Reload\"") != NULL &&
               strstr(r.out, "\"label\":\"Inspector\"") != NULL &&
               strstr(r.out, "\"label\":\"Theme\"") != NULL &&
-              strstr(r.out, "\"label\":\"Corner Radius\"") != NULL,
+              strstr(r.out, "\"label\":\"Compile and run Home C11 playground (Ctrl+Enter)\"") != NULL,
               "kb_live: Workbench toolbar roving tabindex + app preview click anchors Tab inside hosted app");
         if (r.rc != 0 && r.out) fprintf(stderr, "%s\n", r.out);
         proc_res_free(&r);

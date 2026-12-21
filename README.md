@@ -1,8 +1,10 @@
 # Ignite UI (`libigniteui`) `v0.1.0`
 
-**Fast native desktop and web UIs, written in plain C11.** — Stonebreak Labs
+**Native & web UI that compiles in milliseconds and ships in kilobytes.** — Stonebreak Labs
 
-Ignite UI is a retained UI library written in standard ISO C11 with no runtime virtual machine, no templating language, no external code generator, and no Python in any build or test. You mount a view once, wire controls to SolidJS-inspired fine-grained signals, and compile the exact same `.c` file to **native Linux (Wayland + Vulkan)** and **browser WebAssembly** (`WebGPU` with automatic `WebGL2` fallback).
+What if one tiny C11 library replaced your UI framework, bundler, Electron, Storybook, and Playwright—and actually felt faster to build with? Ignite UI ships reactive components, Flexbox & CSS Grid, a cohesive design system, hot-reload, live UI automation, and automatic WCAG 2.2 AA compliance in pure ISO C11—compiling the exact same `.c` file to **native Linux (`313 KB` Hello, Wayland + Vulkan)** and **browser WebAssembly** (`WebGPU` with automatic `WebGL2` fallback), with zero templating languages, zero code generators, and zero Python in any build or test.
+
+> **Measured today (`v0.1.0`):** `313 KB` native Linux Hello · `0.20 ms` CPU frame prep · `0` real `axe-core` violations across 21 browser routes · `0` stateful explorer defects across all apps · `~123 KB` gzipped zero-server in-browser C11 Studio (`cc.wasm` Web Worker).
 
 ## Quick Look
 
@@ -76,14 +78,18 @@ Ignite UI takes a simpler approach:
 
 | Metric | Measured (`v0.1.0`) |
 | :--- | :--- |
-| **Core Freestanding WASM (`build/igniteui_core.wasm`)** | `76 KB` (no Emscripten, no npm) |
-| **Full Dogfooded Site + Wiki + Docs + Studio (`site/ignite_site.wasm`)** | `457 KB` freestanding WASM |
-| **100,000-Node SoA Mount / Full Layout** | `177.5 ms` mount · `22.7 ms` initial solve |
-| **Paint-Only Signal Update (100,000-node tree)** | `54.7 ns/update` · **`0` layout passes** |
-| **Dirty-Subtree Incremental Layout (100,000-node tree)** | `0.12 ms` · `3` nodes visited |
-| **100,000-Row Virtualized Scroll** | `5.8 µs/frame` · `O(visible)` slots |
+| **Native Linux Hello (`make release`)** | **`313 KB`** stripped static-core Wayland + Vulkan binary |
+| **Core Freestanding WASM (`build/igniteui_core.wasm`)** | **`76 KB`** (`<= 90 KB` CI budget, no Emscripten, no npm) |
+| **Zero-Server In-Browser C11 Studio (`cc.wasm` Worker)** | **`~123 KB`** gzipped, lazy-loaded on demand (`0 KB` on initial `#/` load) |
+| **CPU Frame Prep (Render Compile + HarfBuzz Cache)** | **`0.20 ms`** (`8.1 µs` render compile · `23.9 µs` text shaping) |
+| **100,000-Node Hot/Cold SoA Mount** | **`10.9–14.4 ms`** mount (`268.5 B/node`, `25.63 MiB` live) |
+| **Paint-Only Signal Update (100,000-node tree)** | **`35.5 ns/update`** · **`0` layout passes** |
+| **Dirty-Subtree Incremental Layout (100,000-node tree)** | **`0.08 ms`** · `3` nodes visited |
+| **100,000-Row Virtualized Scroll** | **`2.72 µs/frame`** · `O(visible)` slots |
 | **Dark ↔ Light & 4-Preset Theme Roundtrip Drift** | **`0.0000%`** (`0` drifted pixels) · `0` layout passes |
-| **Overflow + WCAG Verification Matrices** | `756/756` site · `36/36` sysmon · `36/36` notes · `36/36` M2 · `30/30` M3 · `30/30` hello |
+| **Browser `axe-core` WAI-ARIA Bridge (21 Routes)** | **`0` violations** across all 21 routes in Headless Chromium |
+| **Stateful Explorer (`ignite-ui-audit --explore`)** | **`0` defects** across all 4 production apps & 14 explored routes |
+| **Overflow + WCAG Verification Matrices** | **`864/864`** site · `36/36` sysmon · `36/36` notes · `36/36` M2 · `30/30` M3 · `30/30` hello |
 
 ## Included Applications
 

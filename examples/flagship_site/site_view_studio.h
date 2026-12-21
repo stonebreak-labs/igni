@@ -7,27 +7,6 @@
 
 /* ==================== Section 6: Real Live In-Browser & Native C11 Studio (#/studio) ==================== */
 
-static uint32_t studio_count_subtree_nodes(const iui_ctx_t *ctx, iui_node_t root) {
-    if (!ctx || !iui_node_is_alive(ctx, root)) return 0u;
-    uint32_t total = 0u;
-    iui_node_t c = iui_node_first_child(ctx, root);
-    while (!iui_node_is_null(c)) {
-        total += 1u + studio_count_subtree_nodes(ctx, c);
-        c = iui_node_next_sibling(ctx, c);
-    }
-    return total;
-}
-
-static bool studio_node_is_in_preview(const iui_ctx_t *ctx, iui_node_t node, iui_node_t preview_root) {
-    if (!ctx || !iui_node_is_alive(ctx, node) || !iui_node_is_alive(ctx, preview_root)) return false;
-    iui_node_t cur = node;
-    for (uint32_t depth = 0u; depth < 128u && !iui_node_is_null(cur); depth++) {
-        if (iui_node_eq(cur, preview_root)) return true;
-        cur = iui_node_parent(ctx, cur);
-    }
-    return false;
-}
-
 static void studio_format_wcag_rule(const iui_ctx_t *ctx, const iui_audit_issue_t *iss,
                                     char *out, size_t cap) {
     if (!iss || !out || cap == 0u) return;
@@ -67,7 +46,7 @@ static void studio_run_preview_audit(iui_ctx_t *ctx, site_app_t *app, bool push_
     iui_audit_report_init(&rep, iui_alloc_default());
     (void)iui_audit_window(ctx, app->win, &rep);
 
-    uint32_t preview_nodes  = studio_count_subtree_nodes(ctx, app->studio_preview_root);
+    uint32_t preview_nodes  = site_studio_count_subtree_nodes(ctx, app->studio_preview_root);
     uint64_t lp_now         = iui_layout_stats(ctx).layout_pass_count;
     uint64_t lp_delta       = (lp_now >= app->studio_layout_base) ? (lp_now - app->studio_layout_base) : 0u;
     uint32_t preview_issues = 0u;
@@ -76,7 +55,7 @@ static void studio_run_preview_audit(iui_ctx_t *ctx, site_app_t *app, bool push_
     iui_str_buf_init(&detail_buf, iui_alloc_default());
 
     for (uint32_t i = 0u; i < rep.count; i++) {
-        if (!studio_node_is_in_preview(ctx, rep.issues[i].node, app->studio_preview_root)) continue;
+        if (!site_studio_node_in_subtree(ctx, rep.issues[i].node, app->studio_preview_root)) continue;
         preview_issues++;
         if (preview_issues <= 8u) {
             char line[256];
@@ -122,42 +101,12 @@ static void studio_run_preview_audit(iui_ctx_t *ctx, site_app_t *app, bool push_
     iui_audit_report_free(&rep);
 }
 
-/* ==================== Isolated Guest Scope Lifecycle (100% Leak- & UAF-Free) ==================== */
+/* ==================== Studio Result Handler & Compile Trigger ==================== */
 
-static void studio_dispose_guest_preview(iui_ctx_t *ctx, site_app_t *app) {
-    if (!ctx || !app) return;
-    if (app->studio_scope_pushed) {
-        iui_scope_pop(ctx);
-        app->studio_scope_pushed = false;
-    }
-    /* Step 1: Dispose isolated guest scope FIRST so all guest cleanup callbacks run safely */
-    if (iui_scope_is_alive(ctx, app->studio_preview_scope)) {
-        iui_scope_dispose(ctx, app->studio_preview_scope);
-    }
-    app->studio_preview_scope = IUI_SCOPE_NULL;
-
-    /* Destroy any stray direct children left inside preview_root */
-    if (iui_node_is_alive(ctx, app->studio_preview_root)) {
-        iui_node_t ch = iui_node_first_child(ctx, app->studio_preview_root);
-        while (!iui_node_is_null(ch)) {
-            iui_node_t nxt = iui_node_next_sibling(ctx, ch);
-            iui_node_destroy(ctx, ch);
-            ch = nxt;
-        }
-    }
-
-#ifndef __wasm__
-    /* Step 2: dlclose previous .so strictly AFTER guest scope disposal */
-    if (app->studio_dl_handle) {
-        dlclose(app->studio_dl_handle);
-        app->studio_dl_handle = NULL;
-    }
-#endif
-}
-
-static void studio_apply_compile_result(iui_ctx_t *ctx, site_app_t *app, bool ok,
-                                        double compile_ms, uint32_t bin_bytes,
-                                        uint32_t lint_warnings, const char *diag) {
+static void studio_on_compile_result(iui_ctx_t *ctx, site_app_t *app, bool ok,
+                                     double compile_ms, uint32_t bin_bytes,
+                                     uint32_t lint_warnings, const char *diag, void *ud) {
+    (void)ud;
     if (!ctx || !app) return;
     char cbadge[64], dbadge[64];
     double kb = (double)bin_bytes / 1024.0;
@@ -197,45 +146,6 @@ static void studio_apply_compile_result(iui_ctx_t *ctx, site_app_t *app, bool ok
     }
 }
 
-#ifdef __wasm__
-
-static uint32_t studio_wasm_get_preview_root(void *ud) {
-    site_app_t *app = (site_app_t *)ud;
-    if (!app || !app->ctx || !iui_node_is_alive(app->ctx, app->studio_preview_root)) return 0u;
-    return app->studio_preview_root.raw;
-}
-
-static uint32_t studio_wasm_prepare_remount(void *ud) {
-    site_app_t *app = (site_app_t *)ud;
-    if (!app || !app->ctx || !iui_node_is_alive(app->ctx, app->studio_preview_root)) return 0u;
-    studio_dispose_guest_preview(app->ctx, app);
-
-    iui_scope_t parent_sc = iui_scope_is_alive(app->ctx, app->studio_host_scope)
-                          ? app->studio_host_scope : iui_scope_current(app->ctx);
-    app->studio_preview_scope = iui_scope_create(app->ctx, parent_sc);
-    iui_scope_push(app->ctx, app->studio_preview_scope);
-    app->studio_scope_pushed = true;
-    return app->studio_preview_root.raw;
-}
-
-static void studio_wasm_finish_remount(int ok, float compile_ms, uint32_t wasm_bytes,
-                                       const char *diag, void *ud) {
-    site_app_t *app = (site_app_t *)ud;
-    if (!app || !app->ctx) return;
-    if (app->studio_scope_pushed) {
-        iui_scope_pop(app->ctx);
-        app->studio_scope_pushed = false;
-    }
-    if (!ok && iui_scope_is_alive(app->ctx, app->studio_preview_scope) &&
-        studio_count_subtree_nodes(app->ctx, app->studio_preview_root) == 0u) {
-        /* If studio_mount trapped mid-mount, dispose any partial signals cleanly */
-        studio_dispose_guest_preview(app->ctx, app);
-    }
-    studio_apply_compile_result(app->ctx, app, ok != 0, (double)compile_ms, wasm_bytes, 0u, diag);
-}
-
-#endif /* __wasm__ */
-
 static void studio_trigger_compile(iui_ctx_t *ctx, site_app_t *app) {
     if (!ctx || !app || !iui_doc_is_alive(ctx, app->studio_doc)) return;
     if (!iui_node_is_alive(ctx, app->studio_preview_root)) return;
@@ -252,31 +162,11 @@ static void studio_trigger_compile(iui_ctx_t *ctx, site_app_t *app) {
         iui_sig_set_str(ctx, app->studio_compile_badge, "Compiling in WASM...");
         iui_sig_set_i32(ctx, app->studio_compile_tone, (int32_t)IUI_TONE_ACCENT);
     }
-    iui_wasm_studio_compile_run(iui_str_buf_cstr(&src), (uint32_t)src.len);
-#else
-    app->studio_compile_gen++;
-    site_studio_native_res_t res = site_studio_compile_native(
-        iui_str_buf_cstr(&src), src.len, app->studio_compile_gen);
-
-    if (!res.ok) {
-        studio_apply_compile_result(ctx, app, false, res.compile_ms, 0u,
-                                    res.lint_warnings, res.diagnostics);
-    } else {
-        studio_dispose_guest_preview(ctx, app);
-        app->studio_dl_handle = res.dl_handle;
-
-        iui_scope_t parent_sc = iui_scope_is_alive(ctx, app->studio_host_scope)
-                              ? app->studio_host_scope : iui_scope_current(ctx);
-        app->studio_preview_scope = iui_scope_create(ctx, parent_sc);
-        iui_scope_push(ctx, app->studio_preview_scope);
-        res.mount_fn(ctx, app->studio_preview_root);
-        iui_scope_pop(ctx);
-
-        studio_apply_compile_result(ctx, app, true, res.compile_ms, res.binary_bytes,
-                                    res.lint_warnings, res.diagnostics);
-    }
 #endif
 
+    site_studio_compile_and_mount(ctx, app, app->studio_host_scope, app->studio_preview_root,
+                                  iui_str_buf_cstr(&src), src.len,
+                                  studio_on_compile_result, NULL);
     iui_str_buf_free(&src);
 }
 
@@ -403,10 +293,7 @@ static void studio_zoom_effect(iui_ctx_t *ctx, void *ud) {
 static void studio_unmount_cleanup(void *ud) {
     site_app_t *app = (site_app_t *)ud;
     if (!app || !app->ctx) return;
-#ifdef __wasm__
-    iui_wasm_studio_register(NULL);
-#endif
-    studio_dispose_guest_preview(app->ctx, app);
+    site_studio_detach_target(app->ctx, app, app->studio_preview_root);
     /* Restore pre-Studio zoom cleanly so navigating away doesn't leave 200% zoom stuck */
     if (app->studio_prev_zoom > 0.5f) {
         const iui_theme_t *th = iui_ctx_theme(app->ctx);
@@ -595,18 +482,6 @@ static void studio_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
     app->studio_syncing_zoom = false;
 
     iui_on_cleanup(ctx, studio_unmount_cleanup, app);
-
-#ifdef __wasm__
-    {
-        iui_wasm_studio_hooks_t hooks = {
-            .on_prepare_remount   = studio_wasm_prepare_remount,
-            .on_finish_remount    = studio_wasm_finish_remount,
-            .get_preview_root_raw = studio_wasm_get_preview_root,
-            .ud                   = app,
-        };
-        iui_wasm_studio_register(&hooks);
-    }
-#endif
 
     static const char *const k_tmpl_opts[SITE_STUDIO_TEMPLATE_COUNT] = {
         "Counter & Signals",

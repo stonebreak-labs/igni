@@ -1357,6 +1357,10 @@ iui_layout_stats_t iui_layout_stats(const iui_ctx_t *ctx) {
     return ctx ? ctx->layout_stats : z;
 }
 
+uint32_t iui_layout_pass_count(const iui_ctx_t *ctx) {
+    return ctx ? (uint32_t)ctx->layout_stats.layout_pass_count : 0u;
+}
+
 void iui_layout_stats_reset(iui_ctx_t *ctx) {
     if (ctx) memset(&ctx->layout_stats, 0, sizeof(ctx->layout_stats));
 }

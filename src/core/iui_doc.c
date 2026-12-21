@@ -2098,6 +2098,11 @@ typedef struct {
     bool               line_numbers;
     bool               read_only;
     bool               tab_moves_focus;
+    bool               has_synced;
+    int32_t            last_doc_ver;
+    float              last_fs_code;
+    uint32_t           last_first_line;
+    uint32_t           last_vis_count;
     iui_text_change_fn on_change;
     void              *ud;
 } iui_ed_rt_t;
@@ -2309,14 +2314,22 @@ static void iui_ed_sync(iui_ctx_t *ctx, iui_ed_rt_t *rt, bool scroll_to_caret) {
     if (iui_node_resolve(ctx, rt->active_line_box, &alidx)) {
         iui_layout_hot_t *ali = &ctx->nodes.layout_hot[alidx];
         iui_layout_ext_t *alx = iui_node_layout_ext_ensure(ctx, alidx);
-        ali->display = (uint8_t)IUI_DISPLAY_FLEX;
-        if (alx) {
-            alx->inset_x = iui_px(0.0f);
-            alx->inset_y = iui_px(pad_y + (float)cloc.line * line_h);
+        float want_iy = pad_y + (float)cloc.line * line_h;
+        bool lchg = (ali->display != (uint8_t)IUI_DISPLAY_FLEX) ||
+                    (ali->width_u != (uint8_t)IUI_LEN_PCT) || fabsf(ali->width_val - 100.0f) > 0.5f ||
+                    (ali->height_u != (uint8_t)IUI_LEN_PX) || fabsf(ali->height_val - line_h) > 0.5f ||
+                    (alx && (alx->inset_x.unit != IUI_LEN_PX || fabsf(alx->inset_x.val) > 0.5f ||
+                             alx->inset_y.unit != IUI_LEN_PX || fabsf(alx->inset_y.val - want_iy) > 0.5f));
+        if (lchg) {
+            ali->display = (uint8_t)IUI_DISPLAY_FLEX;
+            if (alx) {
+                alx->inset_x = iui_px(0.0f);
+                alx->inset_y = iui_px(want_iy);
+            }
+            iui_lh_set_w(ali, iui_pct(100.0f));
+            iui_lh_set_h(ali, iui_px(line_h));
+            iui_node_mark_dirty(ctx, rt->active_line_box, IUI_DIRTY_LAYOUT | IUI_DIRTY_PAINT);
         }
-        iui_lh_set_w(ali, iui_pct(100.0f));
-        iui_lh_set_h(ali, iui_px(line_h));
-        iui_node_mark_dirty(ctx, rt->active_line_box, IUI_DIRTY_LAYOUT | IUI_DIRTY_PAINT);
     }
 
     bool in_blk = (rt->lang == IUI_LANG_C11)
@@ -2345,20 +2358,33 @@ static void iui_ed_sync(iui_ctx_t *ctx, iui_ed_rt_t *rt, bool scroll_to_caret) {
         if (iui_node_resolve(ctx, sl->row_box, &ridx)) {
             iui_layout_hot_t *rli = &ctx->nodes.layout_hot[ridx];
             iui_layout_ext_t *rlx = iui_node_layout_ext_ensure(ctx, ridx);
-            rli->display = (uint8_t)IUI_DISPLAY_FLEX;
-            if (rlx) {
-                rlx->inset_x = iui_px(0.0f);
-                rlx->inset_y = iui_px(pad_y + (float)line_i * line_h);
-                rlx->min_w   = iui_pct(100.0f);
+            float want_ry = pad_y + (float)line_i * line_h;
+            bool rchg = (rli->display != (uint8_t)IUI_DISPLAY_FLEX) ||
+                        (rli->width_u != (uint8_t)IUI_LEN_AUTO) ||
+                        (rli->height_u != (uint8_t)IUI_LEN_PX) || fabsf(rli->height_val - line_h) > 0.5f ||
+                        (rlx && (rlx->inset_x.unit != IUI_LEN_PX || fabsf(rlx->inset_x.val) > 0.5f ||
+                                 rlx->inset_y.unit != IUI_LEN_PX || fabsf(rlx->inset_y.val - want_ry) > 0.5f ||
+                                 rlx->min_w.unit != IUI_LEN_PCT || fabsf(rlx->min_w.val - 100.0f) > 0.5f));
+            if (rchg) {
+                rli->display = (uint8_t)IUI_DISPLAY_FLEX;
+                if (rlx) {
+                    rlx->inset_x = iui_px(0.0f);
+                    rlx->inset_y = iui_px(want_ry);
+                    rlx->min_w   = iui_pct(100.0f);
+                }
+                iui_lh_set_w(rli, iui_auto());
+                iui_lh_set_h(rli, iui_px(line_h));
+                iui_node_mark_dirty(ctx, sl->row_box, IUI_DIRTY_LAYOUT | IUI_DIRTY_PAINT);
             }
-            iui_lh_set_w(rli, iui_auto());
-            iui_lh_set_h(rli, iui_px(line_h));
-            iui_node_mark_dirty(ctx, sl->row_box, IUI_DIRTY_LAYOUT | IUI_DIRTY_PAINT);
         }
         if (iui_node_resolve(ctx, sl->gutter_txt, &gidx)) {
-            iui_lh_set_w(&ctx->nodes.layout_hot[gidx], iui_px(gut_w));
-            ctx->nodes.layout_hot[gidx].display = (uint8_t)IUI_DISPLAY_FLEX;
-            iui_node_mark_dirty(ctx, sl->gutter_txt, IUI_DIRTY_LAYOUT | IUI_DIRTY_PAINT);
+            iui_layout_hot_t *gli = &ctx->nodes.layout_hot[gidx];
+            if (gli->display != (uint8_t)IUI_DISPLAY_FLEX ||
+                gli->width_u != (uint8_t)IUI_LEN_PX || fabsf(gli->width_val - gut_w) > 0.5f) {
+                iui_lh_set_w(gli, iui_px(gut_w));
+                gli->display = (uint8_t)IUI_DISPLAY_FLEX;
+                iui_node_mark_dirty(ctx, sl->gutter_txt, IUI_DIRTY_LAYOUT | IUI_DIRTY_PAINT);
+            }
             if (rt->line_numbers) {
                 char num[20];
                 snprintf(num, sizeof(num), "%4u ", line_i + 1u);
@@ -2445,26 +2471,82 @@ static void iui_ed_sync(iui_ctx_t *ctx, iui_ed_rt_t *rt, bool scroll_to_caret) {
             if (bx < gut_w - 0.8f) bx = gut_w - 0.8f;
             iui_layout_hot_t *cli = &ctx->nodes.layout_hot[cidx];
             iui_layout_ext_t *clx = iui_node_layout_ext_ensure(ctx, cidx);
-            cli->display = (uint8_t)IUI_DISPLAY_FLEX;
-            if (clx) {
-                clx->inset_x = iui_px(bx);
-                clx->inset_y = iui_px(pad_y + (float)cloc.line * line_h + 1.0f);
+            float want_cy = pad_y + (float)cloc.line * line_h + 1.0f;
+            float want_ch = line_h - 2.0f;
+            bool cchg = (cli->display != (uint8_t)IUI_DISPLAY_FLEX) ||
+                        (cli->width_u != (uint8_t)IUI_LEN_PX) || fabsf(cli->width_val - 1.6f) > 0.2f ||
+                        (cli->height_u != (uint8_t)IUI_LEN_PX) || fabsf(cli->height_val - want_ch) > 0.5f ||
+                        (clx && (clx->inset_x.unit != IUI_LEN_PX || fabsf(clx->inset_x.val - bx) > 0.5f ||
+                                 clx->inset_y.unit != IUI_LEN_PX || fabsf(clx->inset_y.val - want_cy) > 0.5f));
+            if (cchg) {
+                cli->display = (uint8_t)IUI_DISPLAY_FLEX;
+                if (clx) {
+                    clx->inset_x = iui_px(bx);
+                    clx->inset_y = iui_px(want_cy);
+                }
+                iui_lh_set_w(cli, iui_px(1.6f));
+                iui_lh_set_h(cli, iui_px(want_ch));
+                iui_node_mark_dirty(ctx, rt->caret_box, IUI_DIRTY_LAYOUT | IUI_DIRTY_PAINT);
             }
-            iui_lh_set_w(cli, iui_px(1.6f));
-            iui_lh_set_h(cli, iui_px(line_h - 2.0f));
-            iui_node_mark_dirty(ctx, rt->caret_box, IUI_DIRTY_LAYOUT | IUI_DIRTY_PAINT);
         } else {
             iui_node_set_display(ctx, rt->caret_box, IUI_DISPLAY_NONE);
         }
     }
 
+    rt->has_synced      = true;
+    rt->last_doc_ver    = iui_sig_get_i32(ctx, iui_doc_version_sig(ctx, rt->doc));
+    rt->last_fs_code    = fpx;
+    rt->last_first_line = first_line;
+    rt->last_vis_count  = vis_count;
+
+    iui_str_buf_free(&lb);
+}
+
+static void iui_ed_rehighlight_only(iui_ctx_t *ctx, iui_ed_rt_t *rt) {
+    if (!ctx || !rt || !rt->has_synced || rt->slot_count == 0u) return;
+    if (rt->lang == IUI_LANG_NONE && !rt->lang_name[0]) return;
+    const iui_tokens_t *tok = iui_ctx_tokens(ctx);
+    uint32_t total_lines = iui_doc_line_count(ctx, rt->doc);
+    if (total_lines == 0u) return;
+
+    uint32_t first_line = rt->last_first_line;
+    uint32_t vis_count  = rt->last_vis_count;
+    if (first_line >= total_lines) return;
+    if (vis_count > rt->slot_count) vis_count = rt->slot_count;
+    if (first_line + vis_count > total_lines) vis_count = total_lines - first_line;
+
+    bool in_blk = (rt->lang == IUI_LANG_C11)
+                ? ed_block_comment_before_line(ctx, rt->doc, first_line) : false;
+    iui_str_buf_t lb;
+    iui_str_buf_init(&lb, ctx->alloc);
+    iui_text_span_t spans[96];
+
+    for (uint32_t si = 0u; si < vis_count; si++) {
+        iui_ed_slot_t *sl = &rt->slots[si];
+        (void)iui_doc_line_copy(ctx, rt->doc, first_line + si, &lb);
+        if (lb.len > 0u && rt->lang_name[0]) {
+            uint32_t scnt = iui_syntax_highlight_line_by_name(tok, rt->lang_name, lb.data, (uint32_t)lb.len,
+                                                              in_blk, &in_blk, spans, 96u);
+            iui_node_set_text_spans(ctx, sl->code_txt, spans, scnt);
+        } else if (lb.len > 0u && rt->lang != IUI_LANG_NONE) {
+            uint32_t scnt = iui_syntax_highlight_line(tok, rt->lang, lb.data, (uint32_t)lb.len,
+                                                      in_blk, &in_blk, spans, 96u);
+            iui_node_set_text_spans(ctx, sl->code_txt, spans, scnt);
+        }
+    }
     iui_str_buf_free(&lb);
 }
 
 static void iui_ed_effect(iui_ctx_t *ctx, void *ud) {
     iui_ed_rt_t *rt = (iui_ed_rt_t *)ud;
-    (void)iui_sig_get_i32(ctx, iui_doc_version_sig(ctx, rt->doc));
+    int32_t dv = iui_sig_get_i32(ctx, iui_doc_version_sig(ctx, rt->doc));
     (void)iui_sig_get_i32(ctx, iui_theme_signal(ctx));
+    const iui_tokens_t *tok = iui_ctx_tokens(ctx);
+    float fpx = tok ? tok->fs_code : 13.0f;
+    if (rt->has_synced && dv == rt->last_doc_ver && fabsf(fpx - rt->last_fs_code) < 0.01f) {
+        iui_ed_rehighlight_only(ctx, rt);
+        return;
+    }
     iui_ed_sync(ctx, rt, true);
 }
 

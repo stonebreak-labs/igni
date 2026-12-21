@@ -4,7 +4,7 @@
 
 ---
 
-## Active Phase: `v0.2.0` Horizon — M12 Independently Verified (`M0–M12` Complete), Next Up: M13 GPU Image Pipeline & Native File Portals
+## Active Phase: `v0.2.0` Horizon — M12 & M12b Independently Verified (`M0–M12b` Complete), Next Up: M12c Ruthless Binary Trimming, CLI Speedups & Zero-Bundler Web Code-Splitting
 
 > **Architecture Specification:** See [docs/architecture-v1.md](docs/architecture-v1.md) for the locked DOD Retained Scene Graph, Solid-style Signals, Post-FX & Vector GPU pipeline, and verification gates.
 > **Ogreland Stability Snapshot:** Pre-rewrite `v0.3.0` (Clay-based) is permanently tagged at **`v0.3.0`** for existing Ogreland consumers (`Multicast`, `Sentry Ward`, `Swampbox`, `ogre-bar`). `v0.1.0` is complete locally on `main` under **Stonebreak Labs** with zero legacy Clay bloat. *(Never `git push` without explicit user approval.)*
@@ -89,12 +89,14 @@
      - **15-Rule Mechanical WCAG 2.2 AA Gate + Zero-Script Stateful Explorer (`ignite-ui-audit --explore`):** Non-text & focus-ring `3:1` contrast, heading/duplicate-label/form hygiene, `FOCUS_OBSCURED`, `TEXT_SELECT_BROKEN`, `prefers-reduced-motion`, `--wcag-200`, and automated click/Tab/overlay exploration gating `make check` (`0` defects across all 4 production apps & 11 site routes).
      - **Real Live In-Browser & Native C11 Studio (`#/studio`):** Zero-server lazy-loaded `~123 KB` gzipped `xcc` C11-to-WASM compiler (`site/studio/cc.wasm` + Web Worker) sharing memory & function table with `site/ignite_site.wasm` (~160 ms compiles in Chromium) paired with local `cc` -> `.so` compilation (~55 ms native) and live WCAG auditing.
      - **Stripped `make release` Native Footprint:** `313 KB` Hello Linux, `333 KB` Sysmon, `337 KB` Notes, `717 KB` Full Site (with `-Os -flto -Wl,--gc-sections -s -DIUI_NO_CTL` + `glslc -Os`), apples-to-apples Benchmarks vs. GPUI / Qt 6 / Electron.
-2. **M12b — Heavy-Hitting Examples Showcase & `axe-core` Browser WAI-ARIA Bridge *(In Progress)*:**
-   - Dedicated **`#/examples`** gallery running identically on Native and Browser WASM: **Swampbox** (music player + live EQ), **Multicast** (live 2D vector topology chart + node inspector), **System Monitor**, **Notes**, and **Steam Island** launcher slice.
-   - Hierarchical WAI-ARIA DOM bridge in `site/ignite_host.js` verified to **`0` real `axe-core` violations** across all routes in Headless Chromium.
-3. **M12c — Ruthless Binary Trimming & Zero-Bundler Web Code-Splitting:**
+2. **M12b — Full-Bleed App Examples Showcase, `axe-core` ARIA Bridge & Inline Home C11 Playground *(Done — Independently Verified)*:**
+   - Dedicated **`#/examples`** gallery running identically on Native Linux and Browser WebAssembly: full-bleed **Hardware Topology** (live Bezier GPU/CPU routing graph, VRAM bars, Direct Bypass toggle, and per-app affinity inspector) and **Music Player** (3D CD wheel, spectrum visualizer, seek scrubber, and frosted EQ/Queue/Lyrics drawers).
+   - Hierarchical WAI-ARIA DOM bridge in `site/ignite_host.js` verified at **`0` real `axe-core` violations** across all 21 routes in Headless Chromium.
+   - Overhauled Home Hero (`Take B` pitch + underlined `Why C11? →` link + 1-line proof strip) and unified inline **"Try Pure C11 Live"** playground with zero-latency initial mount (`0 KB` compiler fetched on `#/`) and on-demand live compilation (`cc.wasm` on Browser, local `cc` -> `.so` on Native).
+3. **M12c — Ruthless Binary Trimming, CLI Toolchain Speedups & Zero-Bundler Web Code-Splitting:**
    - Enable WASM dead-code stripping (`-ffunction-sections -fdata-sections -Wl,--gc-sections`) + `wasm-opt -Os` + Brotli to push minimal Hello Web apps down toward **`~35–45 KB` gzipped** (and core engine `< 25 KB` gzipped).
    - Ship true **Zero-Bundler WebAssembly Route Code Splitting** (shared-memory + shared-table `.wasm` route chunks, hover-prefetched, `< 1 ms` instantiation — zero Webpack/Vite/`node_modules`, with side-by-side wire-size & cold-start benchmarks vs. modern JS bundlers).
+   - **CLI Toolchain Performance Audit & Warm-Worker Speedups + Benchmarks Tool-Speed Card:** Profile and accelerate `ignite-ui-verify`, `ignite-ui-audit --explore`, `ignite-ui-ctl`, and `ignite-ui-lint` with persistent warm headless worker pools (eliminating repeated Vulkan/process cold starts), and add a dedicated **Tool-Speed** comparison card on `#/benchmarks` (measured native C11 CLI times vs. Playwright / Storybook / Vite / axe-core).
    - Ship all 10 developer/verification CLIs as portable **static `musl`** single-file executables and push minimal native Wayland+Vulkan Hello even further below `300 KB`.
 4. **M13 — Direct-to-Metal GPU Image Pipeline & Native OS File Portals *(Unblocks Steam Island & Ogreland)*:**
    - Wire `IUI_IMAGE` RGBA8 texture upload + SDF rounded-rect clipping + `contain`/`cover`/`fill` across Vulkan, WebGPU WGSL, and WebGL2 GLSL ES 3.00 (zero heavy image deps in `src/core/`).

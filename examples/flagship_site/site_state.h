@@ -115,6 +115,12 @@ typedef struct {
 
 /* ==================== Application Model (Zero Globals in Core) ==================== */
 
+struct site_app;
+typedef void (*site_studio_result_fn)(iui_ctx_t *ctx, struct site_app *app,
+                                      bool ok, double compile_ms,
+                                      uint32_t bin_bytes, uint32_t lint_warnings,
+                                      const char *diag, void *ud);
+
 typedef struct site_app {
     iui_ctx_t          *ctx;
     iui_win_t           win;
@@ -128,17 +134,19 @@ typedef struct site_app {
     iui_sig_t           comp_sidebar_sig; /* bool: component wiki sidebar expanded */
     iui_sig_t           docs_sidebar_sig; /* bool: docs sidebar expanded */
 
-    /* Section 1 — Home Live Reactive Card Playground & Peer Comparison */
-    iui_sig_t           home_radius;       /* f32 [0..24] px */
-    iui_sig_t           home_opacity;      /* f32 [0.35..1.0] */
-    iui_sig_t           home_elev;         /* i32: 0=Flat, 1=Raised, 2=Floating */
-    iui_sig_t           home_accent;       /* bool: highlight border & tint */
-    iui_sig_t           home_paint_ops;    /* i32 paint-only property writes */
+    /* Section 1 — Home Inline "Try Pure C11 Live" Playground & Peer Comparison */
+    iui_doc_t           home_play_doc;
+    iui_sig_t           home_play_status;       /* str: live compile/preview status pill */
+    iui_sig_t           home_play_tone;         /* i32: iui_tone_t */
+    iui_sig_t           home_play_telemetry;    /* str: 1-line live telemetry strip */
+    iui_sig_t           home_play_has_err;      /* bool: inline compiler error visible */
+    iui_sig_t           home_play_diag;         /* str: inline compiler error text */
+    iui_node_t          home_play_editor_node;
+    iui_node_t          home_play_preview_root;
+    iui_node_t          home_play_status_dot;
+    iui_scope_t         home_play_host_scope;
     uint64_t            home_layout_base;
-    bool                home_resetting;
-    iui_sig_t           home_preview_meta; /* memo str */
-    iui_sig_t           home_proof_txt;    /* memo str */
-    iui_sig_t           home_peer_idx;     /* i32: 0=GPUI, 1=Qt 6, 2=React, 3=SolidJS */
+    iui_sig_t           home_peer_idx;          /* i32: 0=GPUI, 1=Qt 6, 2=React, 3=SolidJS */
 
     /* Section 2 — Manifesto Pipeline & Live Self-Auditor State */
     iui_sig_t           man_pipe_mode;       /* i32: 0=Paint-Only, 1=Layout-Affecting */
@@ -349,8 +357,12 @@ typedef struct site_app {
     iui_node_t          studio_preview_frame;
     iui_node_t          studio_preview_root;
     iui_scope_t         studio_host_scope;
-    iui_scope_t         studio_preview_scope;
-    bool                studio_scope_pushed;
+    iui_scope_t         studio_guest_host_scope;
+    iui_node_t          studio_guest_root;
+    iui_scope_t         studio_guest_scope;
+    bool                studio_guest_scope_pushed;
+    site_studio_result_fn studio_result_cb;
+    void               *studio_result_ud;
     uint32_t            studio_compile_gen;
     uint64_t            studio_layout_base;
     float               studio_prev_zoom;

@@ -33,6 +33,7 @@ bool iui_layout_solve(iui_ctx_t *ctx, iui_win_t win);
 
 /* Query deterministic layout instrumentation counters */
 iui_layout_stats_t iui_layout_stats(const iui_ctx_t *ctx);
+uint32_t           iui_layout_pass_count(const iui_ctx_t *ctx);
 void               iui_layout_stats_reset(iui_ctx_t *ctx);
 
 /* Resolve any iui_len_t into logical pixels given available extent and rem_px */

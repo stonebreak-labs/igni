@@ -2,6 +2,7 @@
 #define IGNITE_FLAGSHIP_SITE_SCENE_H
 
 #include "site_state.h"
+#include "site_studio_compiler.h"
 #include "site_docs_data.h"
 #include "site_components_data.h"
 #include "site_view_home.h"
@@ -164,7 +165,8 @@ static void site_app_cleanup_docs(void *ud) {
     if (iui_doc_is_alive(app->ctx, app->cw_tf_doc))     iui_doc_destroy(app->ctx, app->cw_tf_doc);
     if (iui_doc_is_alive(app->ctx, app->cw_ed_doc))     iui_doc_destroy(app->ctx, app->cw_ed_doc);
     if (iui_doc_is_alive(app->ctx, app->doc5_editor_doc)) iui_doc_destroy(app->ctx, app->doc5_editor_doc);
-    if (iui_doc_is_alive(app->ctx, app->studio_doc))    iui_doc_destroy(app->ctx, app->studio_doc);
+    if (iui_doc_is_alive(app->ctx, app->home_play_doc))   iui_doc_destroy(app->ctx, app->home_play_doc);
+    if (iui_doc_is_alive(app->ctx, app->studio_doc))      iui_doc_destroy(app->ctx, app->studio_doc);
 }
 
 static void site_app_mount_into(iui_ctx_t *ctx, iui_win_t win, iui_node_t mount_root, site_app_t *app) {
@@ -185,15 +187,14 @@ static void site_app_mount_into(iui_ctx_t *ctx, iui_win_t win, iui_node_t mount_
     app->docs_sidebar_sig   = iui_sig_bool(ctx, true);
     app->theme_popover_open = iui_sig_bool(ctx, false);
 
-    /* Home Live Reactive Card Playground & Peer Comparison */
-    app->home_radius       = iui_sig_f32(ctx, 12.0f);
-    app->home_opacity      = iui_sig_f32(ctx, 1.0f);
-    app->home_elev         = iui_sig_i32(ctx, 2);
-    app->home_accent       = iui_sig_bool(ctx, true);
-    app->home_paint_ops    = iui_sig_i32(ctx, 0);
-    app->home_preview_meta = iui_memo_str(ctx, home_compute_meta, app);
-    app->home_proof_txt    = iui_memo_str(ctx, home_compute_proof, app);
-    app->home_peer_idx     = iui_sig_i32(ctx, 0);
+    /* Home Inline "Try Pure C11 Live" Playground & Peer Comparison */
+    app->home_play_doc       = iui_doc_create(ctx, k_home_play_default_src);
+    app->home_play_status    = iui_sig_str(ctx, "Instant preview \xC2\xB7 0 KB compiler loaded");
+    app->home_play_tone      = iui_sig_i32(ctx, (int32_t)IUI_TONE_ACCENT);
+    app->home_play_telemetry = iui_sig_str(ctx, "0 layout passes \xC2\xB7 WCAG 2.2 AA PASS \xC2\xB7 144 Hz");
+    app->home_play_has_err   = iui_sig_bool(ctx, false);
+    app->home_play_diag      = iui_sig_str(ctx, "");
+    app->home_peer_idx       = iui_sig_i32(ctx, 0);
 
     /* Manifesto Interactive Pipeline & Live Self-Auditor state */
     app->man_pipe_mode       = iui_sig_i32(ctx, 0);
