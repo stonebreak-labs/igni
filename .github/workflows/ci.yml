@@ -71,8 +71,18 @@ jobs:
           ./bin/musl/igni doctor --check-drift --skip-native-deps
 
   native-linux:
-    name: Native Linux (Wayland + Vulkan) & SDK
-    runs-on: ubuntu-latest
+    name: Native Linux (${{ matrix.arch }}) & SDK
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: linux-x86_64
+            runner: ubuntu-latest
+            run_arm_checks: false
+          - arch: linux-arm64
+            runner: ubuntu-24.04-arm
+            run_arm_checks: true
+    runs-on: ${{ matrix.runner }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -81,13 +91,22 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            pkg-config libwayland-dev libwayland-bin wayland-protocols \
+            pkg-config musl-tools libwayland-dev libwayland-bin wayland-protocols \
             libvulkan-dev glslc libxkbcommon-dev \
             libfreetype-dev libharfbuzz-dev libfontconfig-dev libpng-dev
 
       - name: Compile native library, demos & CLI tools
         run: |
           make -j$(nproc) all examples tools
+
+      - name: Verify ARM64 core tests & 64 KB page-aligned static musl CLI
+        if: matrix.run_arm_checks
+        run: |
+          make -j$(nproc) bin/test_m1_core bin/test_m3_components musl-tools
+          ./bin/test_m1_core
+          ./bin/test_m3_components
+          ./bin/musl/igni doc list >/dev/null
+          readelf -l bin/musl/igni | grep -E "LOAD|0x10000"
 
       - name: Smoke-test SDK install & pkg-config standalone compile
         run: |

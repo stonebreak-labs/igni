@@ -21,8 +21,8 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  build:
-    name: Verify, Benchmark & Package Release Artifacts
+  site-and-benchmarks:
+    name: Verify, Benchmark & Build WebAssembly Site
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.meta.outputs.version }}
@@ -52,14 +52,11 @@ jobs:
           echo "is_tag=${IS_TAG}" >> "$GITHUB_OUTPUT"
           echo "is_prerelease=${IS_PRE}" >> "$GITHUB_OUTPUT"
 
-      - name: Install full native, musl & freestanding wasm32 toolchain
+      - name: Install C11, musl & freestanding wasm32 toolchain
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            build-essential pkg-config clang lld musl-tools brotli gzip \
-            libwayland-dev libwayland-bin wayland-protocols \
-            libvulkan-dev glslc libxkbcommon-dev \
-            libfreetype-dev libharfbuzz-dev libfontconfig-dev libpng-dev
+            build-essential clang lld musl-tools brotli gzip
 
       - name: Run core verification & drift gates
         run: |
@@ -81,62 +78,100 @@ jobs:
           test -s site/ignite_host.js
           ls -lh site/ignite_site.wasm
 
-      - name: Build native Linux release binaries & SDK bundle
+      - name: Upload GitHub Pages site/ artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: "site"
+
+  package-linux:
+    name: Package Native Linux (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: linux-x86_64
+            runner: ubuntu-latest
+          - arch: linux-arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve version tag
+        id: meta
+        run: |
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            VER="${GITHUB_REF_NAME}"
+          else
+            VER="dev-$(git rev-parse --short HEAD)"
+          fi
+          echo "version=${VER}" >> "$GITHUB_OUTPUT"
+
+      - name: Install native Linux & musl toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config musl-tools \
+            libwayland-dev libwayland-bin wayland-protocols \
+            libvulkan-dev glslc libxkbcommon-dev \
+            libfreetype-dev libharfbuzz-dev libfontconfig-dev libpng-dev
+
+      - name: Verify core tests & build stripped release binaries + SDK
         run: |
           VER="${{ steps.meta.outputs.version }}"
-          make -j$(nproc) all release tools
+          ARCH="${{ matrix.arch }}"
+          make -j$(nproc) bin/test_m1_core bin/test_m3_components musl-tools all release tools
+          ./bin/test_m1_core
+          ./bin/test_m3_components
           mkdir -p dist/sdk-stage dist/demos-stage/bin dist/out
 
-          # 1. Zero-dependency static Linux CLI
-          cp bin/musl/igni "dist/out/igni-${VER}-linux-x86_64"
-          chmod 755 "dist/out/igni-${VER}-linux-x86_64"
+          # 1. Zero-dependency static Linux CLI (64 KB page-aligned on arm64 for Apple Silicon Linux)
+          cp bin/musl/igni "dist/out/igni-${VER}-${ARCH}"
+          chmod 755 "dist/out/igni-${VER}-${ARCH}"
 
           # 2. C11 SDK tarball (headers, static libraries, pkg-config, igni, skills)
           make install PREFIX=/usr/local DESTDIR="$PWD/dist/sdk-stage"
           cp LICENSE README.md dist/sdk-stage/usr/local/share/ignite-ui/
-          tar -C dist/sdk-stage/usr/local -czf "dist/out/ignite-ui-sdk-${VER}-linux-x86_64.tar.gz" .
+          tar -C dist/sdk-stage/usr/local -czf "dist/out/ignite-ui-sdk-${VER}-${ARCH}.tar.gz" .
 
           # 3. Stripped native Linux demo apps
           cp bin/release/ignite-ui-site bin/release/ignite-ui-sysmon \
              bin/release/ignite-ui-notes bin/release/ignite-ui-hello \
              dist/demos-stage/bin/
           cp LICENSE README.md dist/demos-stage/
-          tar -C dist/demos-stage -czf "dist/out/ignite-ui-demos-${VER}-linux-x86_64.tar.gz" .
+          tar -C dist/demos-stage -czf "dist/out/ignite-ui-demos-${VER}-${ARCH}.tar.gz" .
 
-          # 4. SHA-256 checksums
-          (cd dist/out && sha256sum * > SHA256SUMS.txt)
           ls -lh dist/out
 
-      - name: Upload release bundle artifact
+      - name: Upload ${{ matrix.arch }} release artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: release-artifacts
+          name: release-${{ matrix.arch }}
           path: dist/out/*
           retention-days: 14
 
-      - name: Upload GitHub Pages site/ artifact
-        uses: actions/upload-pages-artifact@v3
-        with:
-          path: "site"
-
   publish-release:
     name: Publish GitHub Release
-    needs: build
-    if: needs.build.outputs.is_tag == 'true'
+    needs: [site-and-benchmarks, package-linux]
+    if: needs.site-and-benchmarks.outputs.is_tag == 'true'
     runs-on: ubuntu-latest
     steps:
-      - name: Download release bundle artifact
+      - name: Download x86_64 & arm64 release artifacts
         uses: actions/download-artifact@v4
         with:
-          name: release-artifacts
+          pattern: release-linux-*
+          merge-multiple: true
           path: dist/out
 
-      - name: Create GitHub Release with attached binaries & checksums
+      - name: Generate unified SHA-256 checksums & publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.build.outputs.version }}
-          IS_PRE: ${{ needs.build.outputs.is_prerelease }}
+          TAG: ${{ needs.site-and-benchmarks.outputs.version }}
+          IS_PRE: ${{ needs.site-and-benchmarks.outputs.is_prerelease }}
         run: |
+          (cd dist/out && sha256sum * > SHA256SUMS.txt)
+          cat dist/out/SHA256SUMS.txt
           PRE_FLAG=""
           if [[ "${IS_PRE}" == "true" ]]; then
             PRE_FLAG="--prerelease"
@@ -152,9 +187,9 @@ jobs:
 
   deploy-pages:
     name: Deploy WebAssembly Site to GitHub Pages
-    needs: build
+    needs: [site-and-benchmarks]
     if: >
-      (needs.build.outputs.is_tag == 'true' && needs.build.outputs.is_prerelease != 'true') ||
+      (needs.site-and-benchmarks.outputs.is_tag == 'true' && needs.site-and-benchmarks.outputs.is_prerelease != 'true') ||
       (github.event_name == 'workflow_dispatch' && inputs.deploy_pages == true)
     environment:
       name: github-pages

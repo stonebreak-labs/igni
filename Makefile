@@ -397,7 +397,12 @@ MUSL_TOOL_OBJ_DIR := $(MUSL_DIR)/tools
 MUSL_IGNI_BIN     := $(MUSL_BIN_DIR)/igni
 MUSL_TOOL_CFLAGS  := $(STRICT_C11) -Os -ffunction-sections -fdata-sections \
                      -fno-asynchronous-unwind-tables -fno-unwind-tables
-MUSL_TOOL_LDFLAGS := -static -pthread -Wl,--gc-sections -s
+HOST_ARCH         := $(shell uname -m)
+ARM64_PAGE_LDFLAG :=
+ifneq ($(filter aarch64 arm64,$(HOST_ARCH)),)
+ARM64_PAGE_LDFLAG := -Wl,-z,max-page-size=65536
+endif
+MUSL_TOOL_LDFLAGS := -static -pthread -Wl,--gc-sections $(ARM64_PAGE_LDFLAG) -s
 
 MUSL_IGNI_OBJS := \
 	$(MUSL_TOOL_OBJ_DIR)/igni.o \
@@ -575,7 +580,7 @@ REL_NAT_FLAGS  := $(STRICT_C11) -Os -flto=auto -ffunction-sections -fdata-sectio
                   -Iinclude -Iinclude/igniteui/core \
                   -Iinclude/igniteui/backends/vulkan -Iinclude/igniteui/backends/wayland \
                   -I$(BUILD_DIR) -I$(PROTO_OUT) $(WL_NO_PNG_CFLAGS)
-REL_LDFLAGS    := -Os -flto=auto -Wl,--gc-sections -Wl,--as-needed -Wl,--build-id=none -s
+REL_LDFLAGS    := -Os -flto=auto -Wl,--gc-sections -Wl,--as-needed -Wl,--build-id=none $(ARM64_PAGE_LDFLAG) -s
 
 REL_PROTO_OBJS := $(patsubst $(PROTO_OUT)/%.c,$(REL_DIR)/%.o,$(PROTO_SRCS))
 REL_CORE_OBJ   := $(REL_DIR)/iui_core_unity.o
