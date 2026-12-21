@@ -74,6 +74,8 @@ typedef struct {
     iui_sig_t                     err_txt_sig;
     iui_sig_t                     bp_sig;
     iui_sig_t                     zoom_sig;
+    iui_sig_t                     insp_label_sig;
+    iui_node_t                    insp_btn;
     bool                          syncing_zoom;
     iui_inspector_t              *inspector;
 } wb_host_t;
@@ -441,10 +443,33 @@ static void wb_on_theme_btn(iui_ev_t *ev, void *ud) {
     iui_theme_toggle(ev->ctx);
 }
 
+static void wb_sync_insp_visual(iui_ctx_t *ctx, wb_host_t *wb) {
+    if (!ctx || !wb || !iui_node_is_alive(ctx, wb->insp_btn)) return;
+    bool on = wb->inspector && iui_inspector_is_enabled(wb->inspector);
+    iui_sig_set_str(ctx, wb->insp_label_sig, on ? "Inspecting" : "Inspector");
+    iui_a11y_set_states(ctx, wb->insp_btn, IUI_A11Y_STATE_PRESSED, on);
+    iui_a11y_set_label(ctx, wb->insp_btn,
+                       on ? "Inspecting — click or press Escape to exit Inspector" : "Inspector");
+
+    iui_style_t bst = *iui_node_get_style(ctx, wb->insp_btn);
+    bst.bg_kind    = IUI_BG_SOLID;
+    bst.bg_tok     = on ? IUI_TOK_ACCENT : IUI_TOK_SURFACE_ELEVATED;
+    bst.border_tok = IUI_TOK_NONE;
+    bst.border_w   = 0.0f;
+    iui_node_set_style(ctx, wb->insp_btn, &bst);
+
+    iui_color_tok_t fg = on ? IUI_TOK_ACCENT_ON : IUI_TOK_FG_PRIMARY;
+    for (iui_node_t ch = iui_node_first_child(ctx, wb->insp_btn);
+         !iui_node_is_null(ch);
+         ch = iui_node_next_sibling(ctx, ch)) {
+        iui_node_set_fg_tok(ctx, ch, fg);
+    }
+}
+
 static void wb_on_insp_btn(iui_ev_t *ev, void *ud) {
-    (void)ev;
     wb_host_t *wb = (wb_host_t *)ud;
     if (wb->inspector) iui_inspector_toggle(wb->inspector);
+    if (ev && ev->ctx) wb_sync_insp_visual(ev->ctx, wb);
 }
 
 static void wb_on_zoom_change(iui_ctx_t *ctx, int32_t idx, void *ud) {
@@ -515,6 +540,7 @@ static void wb_sync_viewport_effect(iui_ctx_t *ctx, void *ud) {
         }
         iui_node_set_style(ctx, wb->stage_node, &sst);
     }
+    wb_sync_insp_visual(ctx, wb);
 }
 
 static void wb_on_key_cap(iui_ev_t *ev, void *ud) {
@@ -529,6 +555,11 @@ static void wb_on_key_cap(iui_ev_t *ev, void *ud) {
     }
 }
 
+static void wb_on_key_bubble(iui_ev_t *ev, void *ud) {
+    wb_host_t *wb = (wb_host_t *)ud;
+    if (ev && ev->ctx && wb) wb_sync_insp_visual(ev->ctx, wb);
+}
+
 static void wb_mount(iui_ctx_t *ctx, iui_win_t win, void *ud) {
     wb_host_t *wb = (wb_host_t *)ud;
     wb->ctx          = ctx;
@@ -536,10 +567,12 @@ static void wb_mount(iui_ctx_t *ctx, iui_win_t win, void *ud) {
     wb->status_sig   = iui_sig_str(ctx, "Loading module...");
     wb->has_err_sig  = iui_sig_bool(ctx, false);
     wb->err_txt_sig  = iui_sig_str(ctx, "");
-    wb->bp_sig       = iui_sig_i32(ctx, 0);
-    wb->zoom_sig     = iui_sig_i32(ctx, 0);
-    wb->syncing_zoom = false;
-    wb->inspector    = iui_win_inspector(ctx, win);
+    wb->bp_sig         = iui_sig_i32(ctx, 0);
+    wb->zoom_sig       = iui_sig_i32(ctx, 0);
+    wb->insp_label_sig = iui_sig_str(ctx, "Inspector");
+    wb->insp_btn       = IUI_NODE_NULL;
+    wb->syncing_zoom   = false;
+    wb->inspector      = iui_win_inspector(ctx, win);
 
     static const char *const k_bp_labels[5]   = { "Full", "XS", "SM", "MD", "LG" };
     static const char *const k_zoom_labels[3] = { "100%", "125%", "150%" };
@@ -576,7 +609,7 @@ static void wb_mount(iui_ctx_t *ctx, iui_win_t win, void *ud) {
                         .on_change = wb_on_zoom_change, .ud = wb,
                     });
                     IUI_BUTTON(&(iui_btn_t){ .label = "Reload", .icon = IUI_ICON_ZAP, .variant = IUI_BTN_SOLID, .on_click = wb_on_reload_btn, .ud = wb });
-                    IUI_BUTTON(&(iui_btn_t){ .label = "Inspector", .icon = IUI_ICON_EYE, .variant = IUI_BTN_SURFACE, .on_click = wb_on_insp_btn, .ud = wb });
+                    wb->insp_btn = IUI_BUTTON(&(iui_btn_t){ .label_sig = wb->insp_label_sig, .icon = IUI_ICON_EYE, .variant = IUI_BTN_SURFACE, .on_click = wb_on_insp_btn, .ud = wb });
                     IUI_BUTTON(&(iui_btn_t){ .label = "Theme", .icon = IUI_ICON_SUN_MOON, .variant = IUI_BTN_GHOST, .on_click = wb_on_theme_btn });
                 }
             }
@@ -612,7 +645,8 @@ static void wb_mount(iui_ctx_t *ctx, iui_win_t win, void *ud) {
     }
 
     (void)iui_effect_create(ctx, wb_sync_viewport_effect, wb);
-    iui_node_on(ctx, root, IUI_EV_KEY_DOWN, true, wb_on_key_cap, wb);
+    iui_node_on(ctx, root, IUI_EV_KEY_DOWN, true,  wb_on_key_cap,    wb);
+    iui_node_on(ctx, root, IUI_EV_KEY_DOWN, false, wb_on_key_bubble, wb);
     wb_init_inotify(wb);
     (void)wb_load_module(wb, false);
 }
