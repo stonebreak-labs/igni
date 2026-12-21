@@ -53,6 +53,56 @@ static void nav_on_theme_toggle(iui_ev_t *ev, void *ud) {
     iui_theme_toggle(ev->ctx);
 }
 
+static void nav_on_github(iui_ev_t *ev, void *ud) {
+    site_app_t *app = (site_app_t *)ud;
+    if (!ev || !ev->ctx) return;
+    static const char k_repo_url[] = "https://github.com/stonebreak-labs/ignite-ui";
+    if (!iui_open_url(ev->ctx, k_repo_url)) {
+        iui_clipboard_set(ev->ctx, k_repo_url, sizeof(k_repo_url) - 1u);
+        if (app && app->toasts) {
+            iui_toast_push(app->toasts, "Copied GitHub URL to clipboard", IUI_TONE_ACCENT, 1800u);
+        }
+    }
+}
+
+/* Crisp 4x MSAA GitHub Octocat vector mark (single closed contour, 26x26 viewBox with 1u AA margin) */
+static void site_sync_github_icon(iui_ctx_t *ctx, iui_node_t vec_node, iui_rgba_t fill) {
+    if (!ctx || !iui_node_is_alive(ctx, vec_node)) return;
+    const float ox = 1.0f, oy = 0.75f;
+    iui_path_t p;
+    iui_path_init(&p, iui_alloc_default());
+    iui_path_move_to(&p, ox + 12.00f, oy + 0.50f);
+    iui_path_cubic_to(&p, ox +  5.37f, oy +  0.50f, ox +  0.00f, oy +  5.87f, ox +  0.00f, oy + 12.50f);
+    iui_path_cubic_to(&p, ox +  0.00f, oy + 17.80f, ox +  3.44f, oy + 22.30f, ox +  8.21f, oy + 23.89f);
+    iui_path_cubic_to(&p, ox +  8.81f, oy + 24.00f, ox +  9.03f, oy + 23.63f, ox +  9.03f, oy + 23.31f);
+    iui_path_cubic_to(&p, ox +  9.03f, oy + 23.02f, ox +  9.02f, oy + 22.07f, ox +  9.01f, oy + 21.05f);
+    iui_path_cubic_to(&p, ox +  5.67f, oy + 21.78f, ox +  4.97f, oy + 19.64f, ox +  4.97f, oy + 19.64f);
+    iui_path_cubic_to(&p, ox +  4.42f, oy + 18.25f, ox +  3.63f, oy + 17.88f, ox +  3.63f, oy + 17.88f);
+    iui_path_cubic_to(&p, ox +  2.70f, oy + 17.28f, ox +  3.35f, oy + 17.15f, ox +  3.71f, oy + 17.15f);
+    iui_path_cubic_to(&p, ox +  4.92f, oy + 17.24f, ox +  5.55f, oy + 18.39f, ox +  5.55f, oy + 18.39f);
+    iui_path_cubic_to(&p, ox +  6.62f, oy + 20.23f, ox +  8.37f, oy + 19.70f, ox +  9.06f, oy + 19.39f);
+    iui_path_cubic_to(&p, ox +  9.17f, oy + 18.61f, ox +  9.48f, oy + 18.08f, ox +  9.82f, oy + 17.78f);
+    iui_path_cubic_to(&p, ox +  7.15f, oy + 17.48f, ox +  4.34f, oy + 16.44f, ox +  4.34f, oy + 11.84f);
+    iui_path_cubic_to(&p, ox +  4.34f, oy + 10.53f, ox +  4.81f, oy +  9.46f, ox +  5.58f, oy +  8.62f);
+    iui_path_cubic_to(&p, ox +  5.45f, oy +  8.32f, ox +  5.04f, oy +  7.09f, ox +  5.70f, oy +  5.44f);
+    iui_path_cubic_to(&p, ox +  6.15f, oy +  5.36f, ox +  7.25f, oy +  5.52f, ox +  9.00f, oy +  6.67f);
+    iui_path_cubic_to(&p, ox +  9.96f, oy +  6.40f, ox + 10.98f, oy +  6.27f, ox + 12.00f, oy +  6.26f);
+    iui_path_cubic_to(&p, ox + 13.02f, oy +  6.27f, ox + 14.04f, oy +  6.40f, ox + 15.00f, oy +  6.67f);
+    iui_path_cubic_to(&p, ox + 16.75f, oy +  5.52f, ox + 17.85f, oy +  5.36f, ox + 18.30f, oy +  5.44f);
+    iui_path_cubic_to(&p, ox + 18.96f, oy +  7.09f, ox + 18.55f, oy +  8.32f, ox + 18.42f, oy +  8.62f);
+    iui_path_cubic_to(&p, ox + 19.19f, oy +  9.46f, ox + 19.66f, oy + 10.53f, ox + 19.66f, oy + 11.84f);
+    iui_path_cubic_to(&p, ox + 19.66f, oy + 16.45f, ox + 16.85f, oy + 17.47f, ox + 14.17f, oy + 17.77f);
+    iui_path_cubic_to(&p, ox + 14.60f, oy + 18.14f, ox + 14.98f, oy + 18.87f, ox + 14.98f, oy + 19.99f);
+    iui_path_cubic_to(&p, ox + 14.98f, oy + 21.60f, ox + 14.97f, oy + 22.89f, ox + 14.97f, oy + 23.31f);
+    iui_path_cubic_to(&p, ox + 14.97f, oy + 23.63f, ox + 15.19f, oy + 24.01f, ox + 15.80f, oy + 23.89f);
+    iui_path_cubic_to(&p, ox + 20.56f, oy + 22.30f, ox + 24.00f, oy + 17.80f, ox + 24.00f, oy + 12.50f);
+    iui_path_cubic_to(&p, ox + 24.00f, oy +  5.87f, ox + 18.63f, oy +  0.50f, ox + 12.00f, oy +  0.50f);
+    iui_path_close(&p);
+    iui_node_set_vector(ctx, vec_node, p.cmds, p.count, fill, iui_rgba(0.0f, 0.0f, 0.0f, 0.0f), 0.0f);
+    iui_node_set_vector_viewbox(ctx, vec_node, 26.0f, 26.0f);
+    iui_path_free(&p);
+}
+
 static void nav_on_theme_picker_toggle(iui_ev_t *ev, void *ud) {
     site_app_t *app = (site_app_t *)ud;
     bool cur = iui_sig_get_bool(ev->ctx, app->theme_popover_open);
@@ -112,6 +162,9 @@ static void nav_sync_active_effect(iui_ctx_t *ctx, void *ud) {
         iui_rgba_t hdr_base = th ? (tok->is_dark ? th->bg_dark : th->bg) : tok->surface_base;
         iui_node_set_bg_color(ctx, app->topbar_node,
                               iui_rgba_a(hdr_base, tok->is_dark ? 0.72f : 0.78f));
+    }
+    if (iui_node_is_alive(ctx, app->github_icon_node)) {
+        site_sync_github_icon(ctx, app->github_icon_node, tok->fg_primary);
     }
     if (iui_node_is_alive(ctx, app->bg_canvas_node)) {
         float bp[8];
@@ -177,6 +230,8 @@ static void site_on_palette_cmd(iui_ctx_t *ctx, uint32_t id, void *ud) {
         iui_hints_toggle(app->hints);
     } else if (id == 221u) {
         iui_inspector_toggle(app->inspector);
+    } else if (id == 222u) {
+        (void)iui_open_url(ctx, "https://github.com/stonebreak-labs/ignite-ui");
     }
 }
 
@@ -211,7 +266,7 @@ static void site_topbar_wide_labels_effect(iui_ctx_t *ctx, void *ud) {
     (void)iui_sig_get_i32(ctx, iui_theme_signal(ctx));
     float w_rem = iui_node_bp_width_rem(ctx, rt->topbar);
     iui_display_t d_ver = (w_rem + 1e-3f >= 52.0f) ? IUI_DISPLAY_FLEX : IUI_DISPLAY_NONE;
-    iui_display_t d_kbd = (w_rem + 1e-3f >= 68.0f) ? IUI_DISPLAY_FLEX : IUI_DISPLAY_NONE;
+    iui_display_t d_kbd = (w_rem + 1e-3f >= 72.0f) ? IUI_DISPLAY_FLEX : IUI_DISPLAY_NONE;
     if (iui_node_is_alive(ctx, rt->ver_badge))   iui_node_set_display(ctx, rt->ver_badge,   d_ver);
     if (iui_node_is_alive(ctx, rt->search_hint)) iui_node_set_display(ctx, rt->search_hint, d_kbd);
     iui_layout_in_t tli = *iui_node_get_layout(ctx, rt->topbar);
@@ -489,6 +544,7 @@ static void site_app_mount_into(iui_ctx_t *ctx, iui_win_t win, iui_node_t mount_
     iui_palette_add_cmd(app->palette, 212u, "Zoom",  "Font Scale 150%",                  "150%",         site_on_palette_cmd, app);
     iui_palette_add_cmd(app->palette, 220u, "DevTools", "Toggle Vimium Hints",           "Ctrl+J",       site_on_palette_cmd, app);
     iui_palette_add_cmd(app->palette, 221u, "DevTools", "Toggle Element Inspector",      "Ctrl+Shift+I", site_on_palette_cmd, app);
+    iui_palette_add_cmd(app->palette, 222u, "Links",    "Open GitHub Repository",        "GitHub",       site_on_palette_cmd, app);
 
     const iui_nav_item_t nav_items[SITE_NAV_COUNT] = {
         { "Home",       IUI_ICON_WINDOW,   NULL, nav_on_home,       app },
@@ -572,7 +628,7 @@ static void site_app_mount_into(iui_ctx_t *ctx, iui_win_t win, iui_node_t mount_
                     .items            = nav_items,
                     .item_count       = SITE_NAV_COUNT,
                     .active_sig       = app->route_sig,
-                    .collapse_rem     = 62.0f,
+                    .collapse_rem     = 66.5f,
                     .menu_label       = "Navigation menu",
                     .show_active_pill = true,
                 });
@@ -669,6 +725,41 @@ static void site_app_mount_into(iui_ctx_t *ctx, iui_win_t win, iui_node_t mount_
                         iui_node_set_style(ctx, zb, &zst);
                     }
                     iui_tooltip_attach(app->tooltips, zb, "Cycle text scale (100% / 125% / 150%)");
+
+                    iui_node_t gh = IUI_BUTTON(&(iui_btn_t){
+                        .a11y_label   = "View Ignite UI on GitHub",
+                        .variant      = IUI_BTN_SURFACE,
+                        .on_click     = nav_on_github,
+                        .ud           = app,
+                        .show_from_bp = IUI_FROM_BP(IUI_BP_MD),
+                    });
+                    {
+                        iui_layout_in_t ghli = *iui_node_get_layout(ctx, gh);
+                        ghli.pad         = iui_pad_rem(0.36f);
+                        ghli.min_w       = iui_rem(2.15f);
+                        ghli.min_h       = iui_rem(2.15f);
+                        ghli.flex_shrink = 0.0f;
+                        iui_node_set_layout(ctx, gh, &ghli);
+                        iui_style_t ghst = *iui_node_get_style(ctx, gh);
+                        ghst.border_w   = 0.0f;
+                        ghst.border_tok = IUI_TOK_NONE;
+                        ghst.radius     = iui_radii_all(99.0f);
+                        iui_node_set_style(ctx, gh, &ghst);
+                        IUI_INTO(gh) {
+                            iui_node_t gvec = iui_node_create(ctx, IUI_NODE_VECTOR);
+                            if (!iui_node_is_null(gvec)) {
+                                iui_node_append(ctx, gh, gvec);
+                                iui_layout_in_t vli = iui_layout_in_default();
+                                vli.width       = iui_rem(1.12f);
+                                vli.height      = iui_rem(1.12f);
+                                vli.flex_shrink = 0.0f;
+                                iui_node_set_layout(ctx, gvec, &vli);
+                                iui_node_set_pointer_events(ctx, gvec, IUI_PE_NONE);
+                                app->github_icon_node = gvec;
+                            }
+                        }
+                    }
+                    iui_tooltip_attach(app->tooltips, gh, "Open stonebreak-labs/ignite-ui on GitHub");
                 }
             }
 

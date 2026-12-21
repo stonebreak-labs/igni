@@ -359,6 +359,81 @@ static void bench_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                             }
                         }
                     }
+
+                    /* 5. Inside the Codebase (Measured Line Counts — Borderless Tonal Table on Canvas) */
+                    IUI_COL(&(iui_col_t){ .gap = iui_rem(0.80f), .w = iui_pct(100.0f) }) {
+                        IUI_COL(&(iui_col_t){ .gap = iui_rem(0.30f), .w = iui_pct(100.0f) }) {
+                            IUI_TEXT("INSIDE THE CODEBASE", &(iui_text_t){
+                                .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_ACCENT_FG, .wrap = true,
+                            });
+                            iui_node_t ch2 = IUI_TEXT("Replacing 40 Years of Tech Debt in 40k Lines of Code", &(iui_text_t){
+                                .role = IUI_TYPE_H2, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true,
+                            });
+                            iui_a11y_set_role(ctx, ch2, IUI_A11Y_ROLE_HEADING);
+                            iui_a11y_set_heading_level(ctx, ch2, 2u);
+                            IUI_TEXT(
+                                "The complete framework — retained core, native Wayland + Vulkan backend, freestanding WebAssembly host, "
+                                "and all three GPU shader targets — measures 41,776 lines via wc -l with zero external core dependencies, "
+                                "small enough for one engineer to read and audit in an afternoon.",
+                                &(iui_text_t){ .role = IUI_TYPE_BODY, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true });
+                        }
+                        iui_node_t csc = iui_build_box(ctx, &(iui_box_t){
+                            .layout = { .w = iui_pct(100.0f), .scroll_x = true, .clip_overflow = true, .auto_gutter = true },
+                        });
+                        IUI_INTO(csc) {
+                            IUI_BOX(&(iui_box_t){ .layout = { .w = iui_pct(100.0f), .min_w = iui_rem(42.0f) } }) {
+                                static const iui_table_col_t k_cc[4] = {
+                                    { "Subsystem",        1.25f, false },
+                                    { "What It Contains", 2.15f, false },
+                                    { "External Deps",    0.95f, false },
+                                    { "Lines",            0.65f, false },
+                                };
+                                static const char *const k_cr[7 * 4] = {
+                                    "Public C11 Headers",
+                                    "Core scene, signal, layout, text, component, and backend ABI headers (include/igniteui/)",
+                                    "0 (ISO C11)",
+                                    "3,911",
+
+                                    "Pure ISO C11 Core",
+                                    "Retained scene graph, signals, Flexbox/Grid, events, text editor, 38 components, 2D vectors, WCAG auditor",
+                                    "0 (ISO C11)",
+                                    "25,271",
+
+                                    "Native Linux Backend",
+                                    "Direct Wayland multi-window & popup client, Vulkan 4x MSAA renderer, FreeType/HarfBuzz text atlas",
+                                    "System libs",
+                                    "6,135",
+
+                                    "Browser WASM Backend",
+                                    "Freestanding wasm32 glue, minimal libc, WebGPU/WebGL2 browser host, and WAI-ARIA bridge",
+                                    "0",
+                                    "4,633",
+
+                                    "GPU Shaders (3 Targets)",
+                                    "Analytical SDF shadows, Kawase blur, 2D vectors, and custom canvases in GLSL 450, WGSL, and GLSL ES 3.00",
+                                    "0",
+                                    "1,826",
+
+                                    "Framework Total",
+                                    "Complete engine, both native & browser backends, and all three GPU shader targets",
+                                    "0 in core",
+                                    "41,776",
+
+                                    "C11 CLI Toolchain (tools/)",
+                                    "10 pure-C11 CLIs: lint, parallel verify, stateful audit/explore, ctl, Workbench hot-reload, docs & schema",
+                                    "0 (static musl)",
+                                    "9,491",
+                                };
+                                IUI_TABLE(&(iui_table_t){
+                                    .cols = k_cc, .col_count = 4u, .cells = k_cr, .row_count = 7u,
+                                    .a11y_label = "Ignite UI codebase size breakdown",
+                                });
+                            }
+                        }
+                        IUI_TEXT(
+                            "Framework + complete 10-tool CLI verification suite combined: 51,267 lines of source (excludes example apps and test suites).",
+                            &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY, .wrap = true });
+                    }
                 }
             }
         }
