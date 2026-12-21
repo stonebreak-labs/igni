@@ -12,38 +12,66 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  core-and-wasm:
-    name: Pure-C11 Core, Sanitizers, CLI & WASM
+  gcc-and-wasm:
+    name: GCC Core, Budgets & Freestanding WASM
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install C11, musl & freestanding wasm32 toolchain
+      - name: Install freestanding wasm32 linker
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            gcc clang lld musl-tools brotli gzip
+          sudo apt-get install -y --no-install-recommends clang lld
 
-      - name: Core unit tests, sanitizers, budgets & musl CLI
+      - name: Build & run GCC core tests, budgets & freestanding WASM
         run: |
-          make -j$(nproc) WASM_LD=wasm-ld check-m1 test-m3-unit musl-tools bin/gen_api_docs
-
-      - name: Static lint, API docs sync & drift checks
-        run: |
-          ./bin/musl/igni lint src/core/*.c include/igniteui/core/*.h examples/flagship_site/*.h
-          ./bin/gen_api_docs --check
-          ./bin/musl/igni doctor --check-drift --skip-native-deps
-
-      - name: Freestanding WebAssembly builds (Hello & Full Site)
-        run: |
-          make -j$(nproc) WASM_LD=wasm-ld wasm-hello wasm-site
+          make -j$(nproc) WASM_LD=wasm-ld \
+            bin/test_m1_core bin/test_wasm_alloc bin/bench_m1_core bin/test_m3_components \
+            core-wasm wasm-hello wasm-site
+          ./bin/test_m1_core
+          ./bin/test_wasm_alloc
+          ./bin/bench_m1_core --check-budgets
+          ./bin/test_m3_components
           test -s site/ignite_hello.wasm
           test -s site/ignite_site.wasm
           ls -lh build/igniteui_core.wasm site/ignite_hello.wasm site/ignite_site.wasm
 
+  clang-musl-asan:
+    name: Clang, Static musl, Sanitizers, Lint & Drift
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install musl & Clang toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang musl-tools
+
+      - name: Build Clang, static musl & ASan+UBSan suites + static igni CLI
+        run: |
+          make -j$(nproc) \
+            bin/test_m1_core_clang bin/test_m1_core_musl bin/test_m1_core_asan \
+            bin/test_wasm_alloc_asan \
+            bin/test_m3_components_clang bin/test_m3_components_musl bin/test_m3_components_asan \
+            musl-tools bin/gen_api_docs
+
+      - name: Run Clang, musl, ASan+UBSan, lint, API docs & drift checks
+        run: |
+          ./bin/test_m1_core_clang
+          ./bin/test_m1_core_musl
+          ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 ./bin/test_m1_core_asan
+          ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 ./bin/test_wasm_alloc_asan
+          ./bin/test_m3_components_clang
+          ./bin/test_m3_components_musl
+          ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 ./bin/test_m3_components_asan
+          ./bin/musl/igni lint src/core/*.c include/igniteui/core/*.h examples/flagship_site/*.h
+          ./bin/gen_api_docs --check
+          ./bin/musl/igni doctor --check-drift --skip-native-deps
+
   native-linux:
-    name: Native Linux (Wayland + Vulkan) Build & Packaging
+    name: Native Linux (Wayland + Vulkan) & SDK
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -53,14 +81,13 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            build-essential pkg-config \
-            libwayland-dev libwayland-bin wayland-protocols \
+            pkg-config libwayland-dev libwayland-bin wayland-protocols \
             libvulkan-dev glslc libxkbcommon-dev \
             libfreetype-dev libharfbuzz-dev libfontconfig-dev libpng-dev
 
-      - name: Compile native library, demos, tools & stripped release binaries
+      - name: Compile native library, demos & CLI tools
         run: |
-          make -j$(nproc) all examples tools release
+          make -j$(nproc) all examples tools
 
       - name: Smoke-test SDK install & pkg-config standalone compile
         run: |
