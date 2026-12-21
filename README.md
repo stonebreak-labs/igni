@@ -12,25 +12,25 @@ SolidJS-style fine-grained signals, scope-owned memory, Flexbox & CSS Grid, and 
 [![Version](https://img.shields.io/badge/v0.1.0-191c21?style=flat-square)](ROADMAP.md)
 [![License](https://img.shields.io/badge/MIT-2ea043?style=flat-square)](LICENSE)
 
-**[Live WASM Demo & Studio →](https://stonebreak-labs.github.io/ignite-ui/)** · **[Quick Start](#quick-start)** · **[Benchmarks](#benchmarks)** · **[AI Agent Skills](#ai-agents)** · **[Docs](#architecture-docs)**
+**[⚡ Live WASM Demo & Studio →](https://stonebreak-labs.github.io/ignite-ui/)** · **[Quick Start](#quick-start)** · **[Benchmarks](#benchmarks)** · **[AI Agent Skills](#ai-agents)** · **[Docs](#architecture-docs)**
 
-<img src="docs/assets/studio-dark.png" alt="Ignite UI Live C11 Studio showing pure ISO C11 code on the left, live 144 Hz native preview on the right, and a passing WCAG 2.2 AA audit bar underneath" width="100%" />
+<img src="docs/assets/studio-dark.png" alt="Ignite UI Live C11 Studio showing declarative IUI_MOUNT pure ISO C11 code on the left, live native Display and Renderer Settings preview on the right, and a passing WCAG 2.2 AA audit bar underneath" width="100%" />
 
-*Live C11 Studio compiling pure C11 natively via local `.so` (~60 ms) — and identically in the browser via lazy-loaded `cc.wasm` (`88 KB` Brotli, `0 KB` fetched until **Compile & Run**).*
+*Live C11 Studio compiling pure C11 natively via local `.so` (<100 ms) — and identically in the browser via lazy-loaded `cc.wasm` (`88 KB` Brotli, `0 KB` fetched until **Compile & Run**).*
 
 </div>
 
-| ![Ignite UI Music Player example rendered in Stonebreak Dark with a live custom GPU fragment shader spectrum visualizer, 2D vector album art, and tactile sliders](docs/assets/music-dark.png) | ![Ignite UI Sliders and Progress Meters rendered in Stonebreak Light showing horizontal slider, vertical slider, progress bars, and 4x MSAA vector progress ring synced to one f32 signal](docs/assets/widgets-light.png) |
+| ![Ignite UI standalone native desktop Notes app rendered in Stonebreak Dark showing a searchable 5-note sidebar, active file-backed UTF-8 gap-buffer editor, toolbar, and live word count footer](docs/assets/notes-dark.png) | ![Ignite UI Sliders and Progress Meters rendered in Stonebreak Light showing horizontal slider, vertical slider, progress bars, and 4x MSAA vector progress ring synced to one f32 signal](docs/assets/widgets-light.png) |
 | :---: | :---: |
-| **GPU Shader Music Player (`#/examples`)** | **Live Controls in Stonebreak Light (`#/components/sliders`)** |
-| Custom `IUI_SHADER_CANVAS` visualizer, vector art & 144 Hz controls | Horizontal/vertical sliders, bars & vector ring synced to one signal |
+| **Standalone Native Desktop Notes (`./bin/ignite-ui-notes`)** | **Live Controls in Stonebreak Light (`#/components/sliders`)** |
+| File-backed UTF-8 gap-buffer editor, sidebar search & `Ctrl+K` palette | Horizontal/vertical sliders, bars & vector ring synced to one signal |
 
-## 🖥️ Platform Support & `v0.1.0` Status
+## Platform Support & `v0.1.0` Status
 
 - **Works today:** Linux desktop (Wayland + Vulkan 1.1+) and modern browsers (freestanding WebAssembly + WebGPU with automatic WebGL2 fallback).
 - **In progress (`v0.2.0` / `1.0`):** Native Windows (Win32 + Vulkan/D3D12), macOS (Cocoa + Metal), GPU raster image widget (`IUI_IMAGE`), and native OS screen-reader bridges (AT-SPI2 / UIA / NSAccessibility). See [ROADMAP.md](ROADMAP.md).
 
-## ⚡ What Makes It Different
+## What Makes It Different
 
 - **Fine-grained retained signals instead of per-frame rebuilds:** Unlike immediate-mode libraries (Dear ImGui, Clay, Raylib) that re-run layout and widget construction every frame, Ignite UI mounts views once into flat Struct-of-Arrays pools. Updating a slider, progress fill, color, or theme mutates only the affected leaf with zero layout passes.
 - **Scope-owned memory (`iui_scope_alloc`):** Every window, conditional branch (`IUI_SHOW`), and keyed list row (`IUI_FOR`) owns a reactive scope. Unmounting a view frees its nodes, signals, memos, event listeners, and `iui_scope_alloc` state in one sweep via 32-bit generational handles — no per-widget `free()` and no dangling callbacks.
@@ -38,7 +38,7 @@ SolidJS-style fine-grained signals, scope-owned memory, Flexbox & CSS Grid, and 
 - **Batteries included in plain C11:** Owned Flexbox, Flex-Wrap, and CSS Grid layout in `rem`; 38 retained widgets; growable UTF-8 gap-buffer text/code editor; 100k-row virtualized list; OLED-calibrated grayscale typography (HarfBuzz + FreeType); custom GPU fragment shaders (`IUI_SHADER_CANVAS`); and built-in WCAG/overflow auditing.
 
 <a id="quick-start"></a>
-## 🚀 Quick Start
+## Quick Start
 
 ### Prerequisites (Linux)
 
@@ -154,7 +154,7 @@ make -j musl-tools    # Static zero-dependency CLI -> bin/musl/igni (278 KB)
 ```
 
 <a id="ai-agents"></a>
-## 🤖 For AI Coding Agents
+## For AI Coding Agents
 
 Start by reading the 4 bundled engineering skills in `skills/`:
 - **[ignite-ui-craft](skills/ignite-ui-craft/SKILL.md)** — reactive signals, `rem` responsive layout, WCAG 2.2 AA+, OLED typography
@@ -202,7 +202,7 @@ igni ctl --sock /tmp/ignite-workbench.sock comments --open
 </details>
 
 <a id="benchmarks"></a>
-## 📊 Performance & Footprint
+## Performance & Footprint
 
 Measured on **AMD Ryzen 9 8940HX**, `gcc 16.2.1 -O2`, Linux `x86_64` via `make update-benchmarks` (`9c599f5`).
 
@@ -222,7 +222,7 @@ Native Linux binaries dynamically link system Wayland, Vulkan, FreeType, HarfBuz
 See [examples/flagship_site/site_benchmarks_data.h](examples/flagship_site/site_benchmarks_data.h) or the live [`#/benchmarks` view](https://stonebreak-labs.github.io/ignite-ui/#/benchmarks) for full toolkit comparisons (GPUI, Qt 6, Electron) and exact codebase line counts (`~44.2k` framework + `13.6k` CLI lines).
 
 <a id="architecture-docs"></a>
-## 🏗️ Architecture & Docs
+## Architecture & Docs
 
 - **`include/igniteui/core/` & `src/core/`:** Pure ISO C11 (`libigniteui_core.a`, zero OS/GPU/POSIX headers), verified under `gcc`, `clang`, static `musl-gcc`, ASan+UBSan+LSan, and freestanding `wasm32`.
 - **`include/igniteui/backends/` & `src/backends/`:** Pluggable platform and GPU backends behind `iui_backend_vtable_t` (Linux Wayland + Vulkan, freestanding WASM WebGPU/WebGL2).
