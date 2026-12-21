@@ -419,10 +419,10 @@ static void bench_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                                     "0 in core",
                                     "41,776",
 
-                                    "C11 CLI Toolchain (tools/)",
-                                    "10 pure-C11 CLIs: lint, parallel verify, stateful audit/explore, ctl, Workbench hot-reload, docs & schema",
-                                    "0 (static musl)",
-                                    "9,491",
+                                    "igni CLI Toolchain (tools/)",
+                                    "Single unified pure-C11 binary (10 subcommands): init, lint, verify, audit, ctl, workbench, doc, schema, doctor, learn",
+                                    "0 (278 KB static musl)",
+                                    "9,760",
                                 };
                                 IUI_TABLE(&(iui_table_t){
                                     .cols = k_cc, .col_count = 4u, .cells = k_cr, .row_count = 7u,
@@ -431,7 +431,7 @@ static void bench_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                             }
                         }
                         IUI_TEXT(
-                            "Framework + complete 10-tool CLI verification suite combined: 51,267 lines of source (excludes example apps and test suites).",
+                            "Framework + complete unified igni CLI toolchain combined: ~51.5k lines of source (excludes example apps and test suites).",
                             &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY, .wrap = true });
                     }
                 }

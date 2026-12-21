@@ -244,7 +244,6 @@ static void home_play_default_mount(iui_ctx_t *ctx, iui_node_t root) {
 static void home_play_on_compile_result(iui_ctx_t *ctx, site_app_t *app, bool ok,
                                         double compile_ms, uint32_t bin_bytes,
                                         uint32_t lint_warnings, const char *diag, void *ud) {
-    (void)bin_bytes;
     (void)lint_warnings;
     (void)ud;
     if (!ctx || !app) return;
@@ -267,11 +266,26 @@ static void home_play_on_compile_result(iui_ctx_t *ctx, site_app_t *app, bool ok
         }
         iui_audit_report_free(&rep);
 
+#ifdef __wasm__
+        const char *ext = ".wasm";
+#else
+        const char *ext = ".so";
+#endif
+        double kb = (double)bin_bytes / 1024.0;
         if (preview_issues == 0u) {
-            snprintf(status, sizeof(status), "Compiled in %.0f ms", compile_ms);
+            if (bin_bytes > 0u) {
+                snprintf(status, sizeof(status), "Compiled %.1f KB %s in %.0f ms", kb, ext, compile_ms);
+            } else {
+                snprintf(status, sizeof(status), "Compiled in %.0f ms", compile_ms);
+            }
             snprintf(telem, sizeof(telem), "WCAG 2.2 AA");
         } else {
-            snprintf(status, sizeof(status), "Compiled in %.0f ms (%u WCAG)", compile_ms, preview_issues);
+            if (bin_bytes > 0u) {
+                snprintf(status, sizeof(status), "Compiled %.1f KB %s in %.0f ms (%u WCAG)",
+                         kb, ext, compile_ms, preview_issues);
+            } else {
+                snprintf(status, sizeof(status), "Compiled in %.0f ms (%u WCAG)", compile_ms, preview_issues);
+            }
             snprintf(telem, sizeof(telem), "WCAG %u", preview_issues);
         }
         IUI_BATCH(ctx) {
@@ -866,19 +880,32 @@ static void home_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                         play_card_node = iui_builder_parent(ctx);
 
                         IUI_COL(&(iui_col_t){ .gap = iui_rem(0.30f), .w = iui_pct(100.0f) }) {
+#ifdef __wasm__
                             IUI_TEXT("LIVE WASM COMPILER", &(iui_text_t){
                                 .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_ACCENT_FG, .monospace = true,
                             });
+#else
+                            IUI_TEXT("LIVE C11 COMPILER", &(iui_text_t){
+                                .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_ACCENT_FG, .monospace = true,
+                            });
+#endif
                             iui_node_t h2 = IUI_TEXT("Try Pure C11 Live", &(iui_text_t){
                                 .role = compact ? IUI_TYPE_H2 : IUI_TYPE_H1,
                                 .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true,
                             });
                             iui_a11y_set_role(ctx, h2, IUI_A11Y_ROLE_HEADING);
                             iui_a11y_set_heading_level(ctx, h2, 2u);
-                            IUI_TEXT("No cloud sandbox, no node_modules, no 15-second Cargo rebuilds, no bundled Chrome. "
-                                     "Edit the C11 below and watch a real C compiler hot-swap live GPU UI straight inside this window in milliseconds.", &(iui_text_t){
-                                .role = IUI_TYPE_BODY, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true,
-                            });
+#ifdef __wasm__
+                            IUI_TEXT("No cloud sandbox, no node_modules, no 15-second Cargo rebuilds. "
+                                     "Edit the C11 below and hit Compile & Run \xE2\x80\x94 a ~90 KB C11-to-WebAssembly compiler "
+                                     "runs right inside this browser tab to hot-swap live GPU UI in milliseconds, even offline.",
+                                     &(iui_text_t){ .role = IUI_TYPE_BODY, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true });
+#else
+                            IUI_TEXT("No cloud sandbox, no node_modules, no 15-second Cargo rebuilds. "
+                                     "Edit the C11 below and hit Compile & Run \xE2\x80\x94 your local C compiler builds and "
+                                     "hot-swaps live native GPU UI inside this window in milliseconds.",
+                                     &(iui_text_t){ .role = IUI_TYPE_BODY, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true });
+#endif
                         }
 
                         /* Two separate, clean, borderless translucent floating panels side-by-side */
