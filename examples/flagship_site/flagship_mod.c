@@ -41,7 +41,7 @@ static void flagship_mod_save_route(flagship_mod_state_t *s, iui_ctx_t *ctx) {
             snprintf(s->saved_route, sizeof(s->saved_route), "#/components/%s", cp ? cp->slug : "buttons");
         } else if (r == (int32_t)SITE_ROUTE_EXAMPLES) {
             const site_ex_page_t *ep = site_get_ex_page((uint32_t)(e >= 0 ? e : 0));
-            snprintf(s->saved_route, sizeof(s->saved_route), "#/examples/%s", ep ? ep->slug : "swampbox");
+            snprintf(s->saved_route, sizeof(s->saved_route), "#/examples/%s", ep ? ep->slug : "topology");
         } else if (r == (int32_t)SITE_ROUTE_DOCS) {
             const site_doc_page_t *dp = site_get_doc_page((uint32_t)(d >= 0 ? d : 0));
             snprintf(s->saved_route, sizeof(s->saved_route), "#/docs/%s", dp ? dp->slug : "quick-start");

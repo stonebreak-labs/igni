@@ -27,18 +27,13 @@ typedef enum {
 #define SITE_NAV_COUNT         7u
 #define SITE_COMP_COUNT        8u
 #define SITE_COMP_CATALOG_MAX  36u
-#define SITE_EX_COUNT          5u
+#define SITE_EX_COUNT          2u
 #define SITE_DOC_COUNT         9u
 #define SITE_STUDIO_FILE_COUNT 5u
 
-#define EX_SWAMP_TRACK_COUNT   6u
-#define EX_MC_NODE_COUNT       6u
-#define EX_MC_HIST_LEN         20u
-#define EX_SYS_CORE_COUNT      8u
-#define EX_SYS_HIST_LEN        24u
-#define EX_SYS_PROC_COUNT      10u
-#define EX_NOTES_MAX           10u
-#define EX_STEAM_GAME_COUNT    8u
+#define EX_MC_APP_COUNT        5u
+#define EX_SWAMP_TRACK_COUNT   5u
+#define EX_SWAMP_VIZ_BARS      28u
 
 typedef struct {
     const char *slug;
@@ -49,24 +44,6 @@ typedef struct {
     const char *badge;
     iui_icon_t  icon;
 } site_ex_page_t;
-
-typedef struct {
-    int32_t  pid;
-    char     name[32];
-    char     cmdline[96];
-    char     state;
-    int32_t  threads;
-    float    cpu_pct;
-    float    rss_mib;
-} ex_sys_proc_t;
-
-typedef struct {
-    uint64_t  id;
-    char      title[64];
-    iui_doc_t title_doc;
-    iui_doc_t body_doc;
-    iui_sig_t line_meta; /* str */
-} ex_note_item_t;
 
 typedef struct {
     const char *name;
@@ -149,7 +126,6 @@ typedef struct site_app {
     iui_sig_t           doc_idx_sig;      /* i32: 0..SITE_DOC_COUNT-1 */
     iui_sig_t           zoom_idx_sig;     /* i32: 0=100%, 1=125%, 2=150% */
     iui_sig_t           comp_sidebar_sig; /* bool: component wiki sidebar expanded */
-    iui_sig_t           ex_sidebar_sig;   /* bool: examples sidebar expanded */
     iui_sig_t           docs_sidebar_sig; /* bool: docs sidebar expanded */
 
     /* Section 1 — Home Live Reactive Card Playground & Peer Comparison */
@@ -239,116 +215,65 @@ typedef struct site_app {
     iui_node_t          cw_ov_menu_anchor;
     iui_sig_t           cw_ov_status;        /* str */
 
-    /* Section 3b — Real App Examples Showcase (#/examples/<slug>) */
-    /* Example 0: Swampbox Hi-Fi Music Player */
-    iui_sig_t           ex_swamp_track;      /* i32 0..5 */
+    /* Section 3b — Real App Examples Showcase (#/examples/multicast & #/examples/swampbox) */
+    /* Example 0: Multicast — Dual-GPU & CPU Topology Control Center */
+    iui_sig_t           ex_mc_filter;        /* i32: 0=All, 1=Games, 2=Cross-GPU */
+    iui_sig_t           ex_mc_selected;      /* i32: 0..4 */
+    iui_sig_t           ex_mc_direct_bypass; /* bool: default true (zero-copy scanout) */
+    iui_sig_t           ex_mc_rev;           /* i32: bumps on any GPU/CCD/toggle mutation (paint-only) */
+    iui_sig_t           ex_mc_gpu_sel;       /* i32: inspector GPU affinity (0=Gaming, 1=Integrated) */
+    iui_sig_t           ex_mc_ccd_sel;       /* i32: inspector CCD affinity (0=Group 1, 1=Group 2, 2=Auto) */
+    int32_t             ex_mc_app_gpu[EX_MC_APP_COUNT]; /* 0=Gaming GPU, 1=Integrated */
+    int32_t             ex_mc_app_ccd[EX_MC_APP_COUNT]; /* 0=Group 1, 1=Group 2, 2=Auto */
+    bool                ex_mc_syncing;
+    iui_sig_t           ex_mc_bypass_pill;   /* str */
+    iui_sig_t           ex_mc_open_lbl;      /* str */
+    iui_sig_t           ex_mc_bypass_title;  /* str */
+    iui_sig_t           ex_mc_bypass_desc;   /* str */
+    iui_sig_t           ex_mc_saving_title;  /* str */
+    iui_sig_t           ex_mc_saving_desc;   /* str */
+    iui_sig_t           ex_mc_insp_name;     /* str */
+    iui_sig_t           ex_mc_insp_meta;     /* str */
+    iui_sig_t           ex_mc_rtx_vram;      /* str */
+    iui_sig_t           ex_mc_rtx_stats;     /* str */
+    iui_sig_t           ex_mc_apu_vram;      /* str */
+    iui_sig_t           ex_mc_apu_stats;     /* str */
+    iui_sig_t           ex_mc_ccd1_pct;      /* str */
+    iui_sig_t           ex_mc_ccd2_pct;      /* str */
+    iui_sig_t           ex_mc_smooth_stats;  /* str */
+    iui_sig_t           ex_mc_rtx_frac;      /* f32 */
+    iui_sig_t           ex_mc_apu_frac;      /* f32 */
+    iui_sig_t           ex_mc_ccd1_frac;     /* f32 */
+    iui_sig_t           ex_mc_ccd2_frac;     /* f32 */
+
+    /* Example 1: Swampbox — Full-Bleed Atmospheric Mini-Player */
+    iui_sig_t           ex_swamp_track;      /* i32 0..4 */
     iui_sig_t           ex_swamp_playing;    /* bool (false on mount -> 0% idle!) */
     iui_sig_t           ex_swamp_pos_sec;    /* f32 current playback seconds */
     iui_sig_t           ex_swamp_vol;        /* f32 0..1 */
     iui_sig_t           ex_swamp_shuffle;    /* bool */
     iui_sig_t           ex_swamp_repeat;     /* bool */
+    iui_sig_t           ex_swamp_liked;      /* i32: -1=disliked, 0=neutral, 1=liked */
+    iui_sig_t           ex_swamp_viz_mode;   /* i32: 0=Bars, 1=Wave, 2=Mirror */
+    iui_sig_t           ex_swamp_coverflow;  /* bool: false=CD Wheel, true=Cover Flow */
+    iui_sig_t           ex_swamp_drawer;     /* i32: 0=None, 1=EQ, 2=Sleep, 3=Output, 4=Queue, 5=Lyrics */
     iui_sig_t           ex_swamp_eq_bass;    /* f32 -12..+12 dB */
     iui_sig_t           ex_swamp_eq_mid;     /* f32 -12..+12 dB */
     iui_sig_t           ex_swamp_eq_treble;  /* f32 -12..+12 dB */
-    iui_doc_t           ex_swamp_search_doc;
-    iui_sig_t           ex_swamp_search_sig; /* str */
-    iui_sig_t           ex_swamp_paint_ops;  /* i32 */
-    uint64_t            ex_swamp_layout_base;
+    iui_sig_t           ex_swamp_sleep_idx;  /* i32: 0=Off, 1=15m, 2=30m, 3=60m */
+    iui_sig_t           ex_swamp_output_idx; /* i32: 0=USB DAC, 1=HDMI, 2=Speakers */
+    iui_sig_t           ex_swamp_crossfade;  /* bool */
+    iui_sig_t           ex_swamp_loudness;   /* bool */
+    iui_sig_t           ex_swamp_anim_phase; /* f32: advances only while playing */
     iui_sig_t           ex_swamp_title_txt;  /* memo str */
     iui_sig_t           ex_swamp_artist_txt; /* memo str */
     iui_sig_t           ex_swamp_codec_txt;  /* memo str */
-    iui_sig_t           ex_swamp_time_txt;   /* memo str */
-    iui_sig_t           ex_swamp_play_lbl;   /* memo str */
-    iui_sig_t           ex_swamp_status_txt; /* memo str */
+    iui_sig_t           ex_swamp_cur_txt;    /* memo str */
+    iui_sig_t           ex_swamp_dur_txt;    /* memo str */
+    iui_sig_t           ex_swamp_vol_txt;    /* memo str */
+    iui_sig_t           ex_swamp_viz_txt;    /* memo str */
+    iui_sig_t           ex_swamp_sleep_txt;  /* memo str */
     iui_timer_t         ex_swamp_timer;
-
-    /* Example 1: Multicast Live Stream & Network Topology */
-    iui_sig_t           ex_mc_selected;      /* i32 0..5 */
-    iui_sig_t           ex_mc_live;          /* bool (false on mount -> 0% idle!) */
-    iui_sig_t           ex_mc_bitrate_sig;   /* f32 Mbps of selected node */
-    iui_sig_t           ex_mc_preset_sig;    /* i32 0..2 of selected node */
-    iui_sig_t           ex_mc_enabled_sig;   /* bool of selected node */
-    iui_sig_t           ex_mc_ver;           /* i32 paint/sparkline version */
-    iui_sig_t           ex_mc_live_lbl;      /* memo str */
-    iui_sig_t           ex_mc_live_badge;    /* memo str */
-    iui_sig_t           ex_mc_live_tone;     /* memo i32 */
-    iui_sig_t           ex_mc_global_txt;    /* str */
-    iui_sig_t           ex_mc_insp_title;    /* str */
-    iui_sig_t           ex_mc_insp_sub;      /* str */
-    iui_sig_t           ex_mc_insp_badge;    /* str */
-    iui_sig_t           ex_mc_insp_tone;     /* i32 */
-    iui_sig_t           ex_mc_insp_drop;     /* str */
-    iui_sig_t           ex_mc_insp_rtt;      /* str */
-    iui_sig_t           ex_mc_insp_route;    /* str */
-    iui_sig_t           ex_mc_node_rate[EX_MC_NODE_COUNT]; /* str per node */
-    float               ex_mc_bitrate[EX_MC_NODE_COUNT];
-    int32_t             ex_mc_preset[EX_MC_NODE_COUNT];
-    bool                ex_mc_enabled[EX_MC_NODE_COUNT];
-    int32_t             ex_mc_dropped[EX_MC_NODE_COUNT];
-    float               ex_mc_rtt[EX_MC_NODE_COUNT];
-    float               ex_mc_hist[EX_MC_NODE_COUNT][EX_MC_HIST_LEN];
-    float               ex_mc_active_hist[EX_MC_HIST_LEN];
-    uint32_t            ex_mc_tick_seq;
-    bool                ex_mc_syncing_sel;
-    iui_timer_t         ex_mc_timer;
-
-    /* Example 2: System Monitor (Pure ISO C11 Identical Native & WASM) */
-    iui_sig_t           ex_sys_live;         /* bool (false on mount -> 0% idle!) */
-    iui_sig_t           ex_sys_live_lbl;     /* memo str */
-    iui_sig_t           ex_sys_cpu_frac;     /* f32 0..1 */
-    iui_sig_t           ex_sys_mem_frac;     /* f32 0..1 */
-    iui_sig_t           ex_sys_swap_frac;    /* f32 0..1 */
-    iui_sig_t           ex_sys_core_frac[EX_SYS_CORE_COUNT]; /* f32 0..1 */
-    iui_sig_t           ex_sys_cpu_lbl;      /* str */
-    iui_sig_t           ex_sys_mem_lbl;      /* str */
-    iui_sig_t           ex_sys_swap_lbl;     /* str */
-    iui_sig_t           ex_sys_load_lbl;     /* str */
-    iui_sig_t           ex_sys_spark_ver;    /* i32 */
-    iui_sig_t           ex_sys_sort_mode;    /* i32: 0=RAM, 1=CPU, 2=PID, 3=Process */
-    iui_sig_t           ex_sys_table_ver;    /* i32 */
-    iui_sig_t           ex_sys_sel_row;      /* i32 */
-    iui_sig_t           ex_sys_proc_detail;  /* str */
-    iui_doc_t           ex_sys_filter_doc;
-    iui_sig_t           ex_sys_filter_str;   /* str */
-    float               ex_sys_cpu_hist[EX_SYS_HIST_LEN];
-    float               ex_sys_mem_hist[EX_SYS_HIST_LEN];
-    ex_sys_proc_t       ex_sys_procs[EX_SYS_PROC_COUNT];
-    ex_sys_proc_t       ex_sys_shown[EX_SYS_PROC_COUNT];
-    char                ex_sys_cells[EX_SYS_PROC_COUNT * 5u][32];
-    const char         *ex_sys_cell_ptrs[EX_SYS_PROC_COUNT * 5u];
-    uint32_t            ex_sys_shown_rows;
-    int32_t             ex_sys_selected_pid;
-    uint32_t            ex_sys_tick_seq;
-    iui_timer_t         ex_sys_timer;
-
-    /* Example 3: Notes Split-Pane Markdown/Code Workspace */
-    ex_note_item_t      ex_notes_items[EX_NOTES_MAX];
-    uint32_t            ex_notes_count;
-    uint64_t            ex_notes_next_id;
-    iui_sig_t           ex_notes_active;     /* i32 */
-    iui_sig_t           ex_notes_list_ver;   /* i32 */
-    iui_doc_t           ex_notes_search_doc;
-    iui_sig_t           ex_notes_search_str; /* str */
-    iui_sig_t           ex_notes_stats_txt;  /* memo str */
-
-    /* Example 4: Steam Island Game Library & Controller Launcher */
-    iui_sig_t           ex_steam_cat;        /* i32: 0=All, 1=Installed, 2=Favorites, 3=Deck Verified */
-    iui_doc_t           ex_steam_search_doc;
-    iui_sig_t           ex_steam_search_str; /* str */
-    iui_sig_t           ex_steam_grid_ver;   /* i32 */
-    iui_sig_t           ex_steam_sel_idx;    /* i32 0..7 */
-    iui_sig_t           ex_steam_drawer_open;/* bool */
-    iui_sig_t           ex_steam_running_idx;/* i32: -1 = none, 0..7 = running */
-    iui_sig_t           ex_steam_fav_sig;    /* bool for drawer */
-    iui_sig_t           ex_steam_proton_sig; /* i32 0..3 for drawer */
-    iui_sig_t           ex_steam_mangohud;   /* bool */
-    iui_sig_t           ex_steam_gamemode;   /* bool */
-    iui_sig_t           ex_steam_launch_lbl; /* memo str */
-    iui_sig_t           ex_steam_status_txt; /* str */
-    bool                ex_steam_installed[EX_STEAM_GAME_COUNT];
-    bool                ex_steam_favorite[EX_STEAM_GAME_COUNT];
-    int32_t             ex_steam_proton[EX_STEAM_GAME_COUNT];
-    bool                ex_steam_syncing_drawer;
 
     /* Section 4 — Embedded Interactive Doc Demo State */
     /* Doc 0: Quick Start */
@@ -523,7 +448,7 @@ static void site_sync_browser_route(site_app_t *app, site_route_t r,
         }
         case SITE_ROUTE_EXAMPLES: {
             const site_ex_page_t *ep = site_get_ex_page(ex_idx);
-            snprintf(hash, sizeof(hash), "#/examples/%s", ep ? ep->slug : "swampbox");
+            snprintf(hash, sizeof(hash), "#/examples/%s", ep ? ep->slug : "topology");
             snprintf(win_title, sizeof(win_title), "%s — Ignite UI v0.1.0 Examples", ep ? ep->title : "Examples");
             break;
         }

@@ -858,17 +858,14 @@ static void test_m4_all_21_routes_fuzz(void) {
         fuzz_verify_current_route(sock, k_comp_titles[ci]);
     }
 
-    /* 11..15. All 5 Real App Examples pages */
+    /* 11..12. Both Authentic Full-Bleed Desktop App Slices (Hardware Topology & Music Player) */
     r = ctl_va(sock, "click-label", "Examples", NULL, NULL, NULL);
     CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Route-Fuzz: nav Examples"); proc_res_free(&r);
-    static const char *const k_ex_labels[5] = {
-        "Switch to Swampbox example app",
-        "Switch to Multicast example app",
-        "Switch to System Monitor example app",
-        "Switch to Notes example app",
-        "Switch to Steam Island example app",
+    static const char *const k_ex_labels[2] = {
+        "Hardware Topology",
+        "Music Player",
     };
-    for (int ei = 0; ei < 5; ei++) {
+    for (int ei = 0; ei < 2; ei++) {
         if (ei > 0) {
             r = ctl_va(sock, "click-label", k_ex_labels[ei], NULL, NULL, NULL);
             CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Route-Fuzz: nav example app");
@@ -944,11 +941,8 @@ static void test_m4_verify_and_lint(void) {
         "--view", "comp_data:--route #/components/data-views",
         "--view", "comp_overlays:--route #/components/overlays-nav",
         "--view", "ex_root:--route #/examples",
-        "--view", "ex_swampbox:--route #/examples/swampbox",
-        "--view", "ex_multicast:--route #/examples/multicast",
-        "--view", "ex_sysmon:--route #/examples/sysmon",
-        "--view", "ex_notes:--route #/examples/notes",
-        "--view", "ex_steam:--route #/examples/steam-island",
+        "--view", "ex_topology:--route #/examples/topology",
+        "--view", "ex_music:--route #/examples/music-player",
         "--view", "benchmarks:--route #/benchmarks",
         "--view", "studio:--route #/studio",
         "--view", "doc_qs:--route #/docs/quick-start",
@@ -966,8 +960,8 @@ static void test_m4_verify_and_lint(void) {
         NULL
     };
     proc_res_t vr = run_exec_capture(v_argv);
-    CHECK(vr.rc == 0 && vr.out && strstr(vr.out, "972/972"),
-          "ignite-ui-verify 972/972 ruthless overflow+WCAG matrix PASS across all 27 routes on bin/ignite-ui-site");
+    CHECK(vr.rc == 0 && vr.out && strstr(vr.out, "864/864"),
+          "ignite-ui-verify 864/864 ruthless overflow+WCAG matrix PASS across all 24 routes on bin/ignite-ui-site");
     if (vr.rc != 0 && vr.out) fprintf(stderr, "%s\n", vr.out);
     proc_res_free(&vr);
 
@@ -1367,50 +1361,54 @@ static void test_keyboard_wcag_live_journeys(void) {
 }
 
 static void test_examples_showcase_journeys(void) {
-    /* Interactive E2E across Home teaser -> Swampbox -> Multicast -> Sysmon -> Notes -> Steam Island */
+    /* Interactive E2E across Home teaser -> Hardware Topology (live re-routing) -> Music Player (CD wheel, play, drawers) */
     char *argv[] = {
         "./bin/ignite-ui-ctl", "run",
         "--bin", "./bin/ignite-ui-site",
-        "--size", "1280x760",
+        "--size", "1280x820",
         "--cmd",
         "scroll-to-label \"Built With Ignite UI\"; "
-        "click-label \"Launch Swampbox interactive app example\"; "
-        "assert-visible \"Swampbox  -  Hi-Fi Music Player\"; "
+        "click-label \"Launch Hardware Topology interactive app example\"; "
+        "assert-visible \"HARDWARE TOPOLOGY\"; "
+        "assert-visible \"Direct Bypass Active\"; "
+        "assert-visible \"2 Apps Saving Gaming GPU\"; "
+        "click-label \"Toggle Direct Bypass scanout mode\"; "
+        "assert-visible \"Composited Output\"; "
+        "click-label \"Toggle Direct Bypass scanout mode\"; "
+        "assert-visible \"Direct Bypass Active\"; "
+        "click-label \"Select Zen Browser for GPU and CPU routing\"; "
+        "click-label --exact \"Gaming GPU\"; "
+        "assert-visible \"1 App Saving Gaming GPU\"; "
+        "click-label --exact \"Integrated\"; "
+        "assert-visible \"2 Apps Saving Gaming GPU\"; "
+        "assert-audit; "
+        "route \"#/examples/music-player\"; "
+        "assert-visible \"MUSIC PLAYER\"; "
+        "assert-visible \"Midnight Crystal Reverie\"; "
+        "click-label \"Select next disc in CD wheel\"; "
+        "assert-visible \"Obsidian Drift\"; "
+        "click-label \"Select previous disc in CD wheel\"; "
+        "assert-visible \"Midnight Crystal Reverie\"; "
+        "click-label \"Toggle EQ equalizer drawer\"; "
+        "assert-visible \"3-Band Parametric EQ\"; "
         "click-label \"Set EQ preset Warm\"; "
-        "click-label \"Track playback waveform scrubber\"; "
-        "assert-visible \"0 layout passes\"; "
-        "click-label \"Play or pause Swampbox playback\"; "
-        "wait 550; "
-        "click-label \"Play or pause Swampbox playback\"; "
         "assert-audit; "
-        "route \"#/examples/multicast\"; "
-        "assert-visible \"Multicast  -  Live Stream Router\"; "
-        "click-label \"Inspect Twitch RTMP topology node\"; "
-        "assert-visible \"rtmp://us-west.twitch.tv\"; "
-        "click-label \"Toggle Multicast live stream telemetry\"; "
-        "wait 550; "
-        "click-label \"Toggle Multicast live stream telemetry\"; "
-        "assert-audit; "
-        "route \"#/examples/sysmon\"; "
-        "click-label \"Sample system metrics now\"; "
-        "assert-visible \"Sample #2\"; "
-        "assert-audit; "
-        "route \"#/examples/notes\"; "
-        "click-label --exact \"New Note\"; "
-        "assert-visible \"5 notes\"; "
-        "assert-audit; "
-        "route \"#/examples/steam-island\"; "
-        "click-label \"Open Hyperion Drift game details\"; "
-        "assert-visible \"Launch Details\"; "
-        "click-label \"Launch or install selected game\"; "
-        "assert-visible \"Stop Running Game\"; "
+        "click-label \"Toggle Play Queue drawer\"; "
+        "assert-visible \"Play Queue\"; "
+        "click-label \"Toggle Synced Lyrics drawer\"; "
+        "assert-visible \"Synced Lyrics\"; "
+        "click-label \"Seek to lyric line 4\"; "
+        "assert-visible \"2:42\"; "
         "key Escape; "
+        "click-label \"Play or pause music playback\"; "
+        "wait 360; "
+        "click-label \"Play or pause music playback\"; "
         "assert-audit",
         NULL
     };
     proc_res_t r = run_exec_capture(argv);
     CHECK(r.rc == 0 && r.out && strstr(r.out, "\"failures\":0"),
-          "examples_e2e: Home teaser + all 5 #/examples/* apps interactive journeys pass with 0 audit defects");
+          "examples_e2e: Home teaser + Hardware Topology live routing + Music Player drawers pass with 0 audit defects");
     if (r.rc != 0 && r.out) fprintf(stderr, "%s\n", r.out);
     proc_res_free(&r);
 }

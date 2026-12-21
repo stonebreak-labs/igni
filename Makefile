@@ -656,7 +656,7 @@ check-explore: $(TOOL_AUDIT_BIN) $(SITE_APP_BIN) $(HELLO_APP_BIN) $(SYSMON_APP_B
 	./$(TOOL_AUDIT_BIN) --bin ./$(HELLO_APP_BIN) --explore --json
 	./$(TOOL_AUDIT_BIN) --bin ./$(NOTES_APP_BIN) --explore --json
 	./$(TOOL_AUDIT_BIN) --bin ./$(SYSMON_APP_BIN) --explore --json
-	./$(TOOL_AUDIT_BIN) --bin ./$(SITE_APP_BIN) --explore --routes "/,#/manifesto,#/components,#/components/buttons,#/components/selection,#/components/layout-nav,#/components/data-views,#/components/overlays-nav,#/examples,#/examples/swampbox,#/examples/multicast,#/examples/sysmon,#/examples/notes,#/examples/steam-island,#/docs,#/benchmarks,#/studio" --json
+	./$(TOOL_AUDIT_BIN) --bin ./$(SITE_APP_BIN) --explore --routes "/,#/manifesto,#/components,#/components/buttons,#/components/selection,#/components/layout-nav,#/components/data-views,#/components/overlays-nav,#/examples,#/examples/topology,#/examples/music-player,#/docs,#/benchmarks,#/studio" --json
 
 check: check-m1 test-m2 test-m3 test-m4 test-m10 check-explore wasm
 
