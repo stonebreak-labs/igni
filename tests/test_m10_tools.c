@@ -1639,6 +1639,52 @@ static void test_m12_workbench_inline_comments(void) {
         proc_free(&r);
     }
 
+    /* Session 3: Non-ASCII \uXXXX + UTF-16 surrogate pair decoding & click-outside dismissal */
+    {
+        FILE *fp = fopen(cfile, "wb");
+        if (fp) {
+            fputs("{\"version\":1,\"next_id\":2,\"comments\":[{\"id\":1,\"resolved\":false,\"route\":\"#/\","
+                  "\"dark\":true,\"viewport\":{\"w\":1280.0,\"h\":760.0,\"font_px\":14.0},"
+                  "\"target\":{\"kind\":\"box\",\"role\":\"button\",\"label\":\"Explore Examples\",\"rect\":[100,200,140,40]},"
+                  "\"anchor\":{\"rel_x\":0.5,\"rel_y\":0.5,\"stage_x\":120.0,\"stage_y\":220.0},"
+                  "\"text\":\"Caf\\u00e9 \\u2192 \\uD83D\\uDE80 Polish\",\"reply\":\"\",\"snapshot_path\":\"\"}]}\n",
+                  fp);
+            fclose(fp);
+        }
+        char *av[] = {
+            "./bin/igni", "ctl", "run",
+            "--bin", "./bin/igni",
+            "--subcmd", "workbench",
+            "--size", "1280x760",
+            "--cmd",
+            /* 1. Verify UTF-8 decoded text in comments JSON */
+            "comments; "
+            /* 2. Open Drawer, click outside on left edge of canvas -> drawer dismisses */
+            "click-label \"Pins (1)\"; "
+            "assert-visible \"Comments (1 open)\"; "
+            "click 40 300; "
+            "assert-not-visible \"Comments (1 open)\"; "
+            /* 3. Open Pin #1 thread, click outside -> thread dismisses */
+            "click-label \"Comment #1:\"; "
+            "assert-visible \"#1 Open\"; "
+            "click 1200 700; "
+            "assert-not-visible \"#1 Open\"; "
+            "assert-audit",
+            "--", "--module", "./build/flagship_site_mod.so",
+            "--comments-file", (char *)cfile,
+            NULL
+        };
+        proc_res_t r = run_exec(av);
+        CHECK(r.rc == 0 && r.out &&
+              strstr(r.out, "\"failures\":0") != NULL &&
+              strstr(r.out, "Caf\xC3\xA9 \xE2\x86\x92 \xF0\x9F\x9A\x80 Polish") != NULL,
+              "wb-comments: decodes non-ASCII \\uXXXX + surrogate pairs to valid UTF-8 and dismisses Drawer/Thread on click-outside");
+        if (r.rc != 0 && r.out) {
+            fprintf(stderr, "wb-comments session 3 output:\n%s\n", r.out);
+        }
+        proc_free(&r);
+    }
+
     unlink(cfile);
 }
 

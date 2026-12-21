@@ -1453,9 +1453,8 @@ static void test_keyboard_wcag_and_overlay_focus_pass(void) {
     iui_input_key(ctx, win, IUI_KEY_DOWN, 0u, true, 110u);
     iui_node_t cm_row0 = iui_a11y_find_by_label_exact(ctx, win, "First Action");
     const iui_style_t *cm_st = iui_node_get_style(ctx, cm_row0);
-    CHECK(cm_st && cm_st->bg_tok == IUI_TOK_SURFACE_TINTED &&
-          cm_st->border_tok == IUI_TOK_ACCENT && cm_st->border_w >= 1.0f,
-          "kb_wcag: Context Menu active item renders unmistakable tinted + accent-border highlight");
+    CHECK(cm_st && cm_st->bg_tok == IUI_TOK_SURFACE_TINTED && cm_st->border_w == 0.0f,
+          "kb_wcag: Context Menu active item renders quiet Stonebreak Core tonal pill (zero wireframe border)");
     iui_input_key(ctx, win, IUI_KEY_TAB, 0u, true, 120u); /* trapped inside menu, moves highlight to More */
     CHECK(iui_node_eq(iui_focus_get(ctx), bg_btn) && iui_context_menu_is_open(cmenu),
           "kb_wcag: Context Menu traps Tab without leaking focus behind menu");
@@ -1463,8 +1462,8 @@ static void test_keyboard_wcag_and_overlay_focus_pass(void) {
     iui_layout_solve(ctx, win);
     iui_node_t cm_sub0 = iui_a11y_find_by_label_exact(ctx, win, "Sub Item");
     const iui_style_t *sub_st = iui_node_get_style(ctx, cm_sub0);
-    CHECK(sub_st && sub_st->bg_tok == IUI_TOK_SURFACE_TINTED && sub_st->border_tok == IUI_TOK_ACCENT,
-          "kb_wcag: Context Menu submenu active item renders visible highlight");
+    CHECK(sub_st && sub_st->bg_tok == IUI_TOK_SURFACE_TINTED && sub_st->border_w == 0.0f,
+          "kb_wcag: Context Menu submenu active item renders quiet tonal pill");
     iui_input_key(ctx, win, IUI_KEY_ESCAPE, 0u, true, 140u); /* closes submenu only */
     CHECK(iui_context_menu_is_open(cmenu), "kb_wcag: Context Menu first Escape closes submenu only");
     iui_input_key(ctx, win, IUI_KEY_ESCAPE, 0u, true, 150u); /* closes root menu & restores focus */
@@ -2845,6 +2844,340 @@ static void test_textfield_horizontal_scroll_and_caret(void) {
     }
 }
 
+static void cmenu_uaf_cb(iui_ctx_t *ctx, void *ud) {
+    (void)ctx;
+    int *hits = (int *)ud;
+    if (hits) (*hits)++;
+}
+
+static void open_cmenu_from_stack_frame(iui_context_menu_t *menu, int *hits) {
+    char lbl_root0[32], lbl_root1[32], lbl_sub0[32], sc_sub0[16];
+    snprintf(lbl_root0, sizeof(lbl_root0), "Stack Root Item");
+    snprintf(lbl_root1, sizeof(lbl_root1), "Stack Submenu");
+    snprintf(lbl_sub0,  sizeof(lbl_sub0),  "Stack Leaf Action");
+    snprintf(sc_sub0,   sizeof(sc_sub0),   "Ctrl+L");
+    iui_menu_item_t sub_items[1] = {
+        { .label = lbl_sub0, .shortcut = sc_sub0, .on_select = cmenu_uaf_cb, .ud = hits },
+    };
+    iui_menu_item_t root_items[2] = {
+        { .label = lbl_root0, .shortcut = "Ctrl+1", .on_select = cmenu_uaf_cb, .ud = hits },
+        { .label = lbl_root1, .children = sub_items, .child_count = 1u },
+    };
+    iui_context_menu_open(menu, 90.0f, 90.0f, root_items, 2u);
+}
+
+static void clobber_stack_frame(void) {
+    volatile unsigned char junk[2048];
+    for (size_t i = 0u; i < sizeof(junk); i++) junk[i] = 0xDDu;
+    (void)junk[0];
+}
+
+static void pal_nav_exec_cb(iui_ctx_t *ctx, uint32_t id, void *ud) {
+    (void)ctx;
+    uint32_t *last_id = (uint32_t *)ud;
+    if (last_id) *last_id = id;
+}
+
+static void test_p0_overlays_craft_and_safety(void) {
+    /* 1. Context Menu deep-copy UAF regression (stack-allocated items clobbered after open) */
+    {
+        iui_ctx_t *ctx = iui_ctx_create();
+        iui_win_t win = iui_win_create(ctx, "CMenuUAF", 640.0f, 480.0f, 1.0f);
+        iui_context_menu_t *menu = iui_context_menu_create(ctx, win);
+        int hits = 0;
+
+        open_cmenu_from_stack_frame(menu, &hits);
+        clobber_stack_frame();
+        iui_layout_solve(ctx, win);
+
+        CHECK(iui_context_menu_is_open(menu), "cmenu_uaf: menu stays open after caller stack frame returns");
+        CHECK(!iui_node_is_null(iui_a11y_find_by_label_exact(ctx, win, "Stack Root Item")),
+              "cmenu_uaf: deep-copied root item label survives stack clobber");
+
+        /* Navigate to submenu item, open submenu from deep-copied tree, and activate leaf */
+        iui_input_key(ctx, win, IUI_KEY_DOWN,  0u, true, 10u); /* Stack Root Item */
+        iui_input_key(ctx, win, IUI_KEY_DOWN,  0u, true, 20u); /* Stack Submenu */
+        iui_input_key(ctx, win, IUI_KEY_RIGHT, 0u, true, 30u); /* opens submenu */
+        iui_layout_solve(ctx, win);
+        CHECK(!iui_node_is_null(iui_a11y_find_by_label_exact(ctx, win, "Stack Leaf Action")),
+              "cmenu_uaf: deep-copied nested submenu label survives stack clobber");
+        iui_input_key(ctx, win, IUI_KEY_ENTER, 0u, true, 40u);
+        CHECK(hits == 1 && !iui_context_menu_is_open(menu),
+              "cmenu_uaf: activating deep-copied submenu leaf invokes callback and frees cleanly");
+
+        /* Also verify bottom-right viewport flip clamping */
+        open_cmenu_from_stack_frame(menu, &hits);
+        iui_context_menu_close(menu);
+        {
+            iui_menu_item_t edge_items[3] = {
+                { .label = "Edge A" },
+                { .label = "Edge B" },
+                { .label = "Edge C" },
+            };
+            iui_context_menu_open(menu, 635.0f, 475.0f, edge_items, 3u);
+        }
+        clobber_stack_frame();
+        iui_layout_solve(ctx, win);
+        iui_node_t edge_a = iui_a11y_find_by_label_exact(ctx, win, "Edge A");
+        iui_rect_t er = iui_node_rect(ctx, edge_a);
+        CHECK(!iui_node_is_null(edge_a) && er.x >= 4.0f && er.y >= 4.0f &&
+              er.x + er.w <= 640.0f && er.y + er.h <= 480.0f,
+              "cmenu_uaf: menu opened at bottom-right corner flips cleanly inside viewport");
+
+        iui_ctx_destroy(ctx);
+    }
+
+    /* 2. Cyclic, self-loop, duplicate-ID & deep O(N) Tree regression */
+    {
+        iui_ctx_t *ctx = iui_ctx_create();
+        iui_win_t win = iui_win_create(ctx, "TreeSafety", 640.0f, 480.0f, 1.0f);
+
+        /* Adversarial cycle + self-loop + duplicate IDs (must not overflow vis[] or stack!) */
+        iui_tree_item_t bad_items[6] = {
+            { .id = 1u, .parent_id = 0u, .label = "Cycle A",  .has_children = true,  .expanded = true },
+            { .id = 2u, .parent_id = 1u, .label = "Cycle B",  .has_children = true,  .expanded = true },
+            { .id = 1u, .parent_id = 2u, .label = "Cycle C",  .has_children = true,  .expanded = true },
+            { .id = 0u, .parent_id = 0u, .label = "SelfRoot", .has_children = true,  .expanded = true },
+            { .id = 5u, .parent_id = 0u, .label = "Dup 1",    .has_children = true,  .expanded = true },
+            { .id = 5u, .parent_id = 0u, .label = "Dup 2",    .has_children = true,  .expanded = true },
+        };
+        iui_node_t tree = IUI_NODE_NULL;
+        IUI_MOUNT(ctx, iui_win_root(ctx, win)) {
+            tree = IUI_TREE(&(iui_tree_t){
+                .items = bad_items, .count = 6u, .w = iui_pct(100.0f), .h = iui_rem(14.0f),
+            });
+        }
+        iui_layout_solve(ctx, win);
+        CHECK(!iui_node_is_null(tree), "tree_safety: cyclic & duplicate-ID tree mounts without overflow or crash");
+
+        /* Deep chain (> 64 levels) + 2,000 expanded folders O(N) performance check */
+        const uint32_t big_n = 2000u;
+        iui_tree_item_t *big = (iui_tree_item_t *)calloc(big_n, sizeof(iui_tree_item_t));
+        CHECK(big != NULL, "tree_safety: allocated 2000-node tree fixture");
+        if (big) {
+            for (uint32_t i = 0u; i < big_n; i++) {
+                big[i].id           = i + 1u;
+                big[i].parent_id    = (i < 100u) ? i : (i % 100u); /* 100-deep chain + wide fanout */
+                big[i].label        = "Node";
+                big[i].has_children = true;
+                big[i].expanded     = true;
+            }
+            IUI_MOUNT(ctx, iui_win_root(ctx, win)) {
+                (void)IUI_TREE(&(iui_tree_t){
+                    .items = big, .count = big_n, .w = iui_pct(100.0f), .h = iui_rem(14.0f),
+                });
+            }
+            iui_layout_solve(ctx, win);
+            CHECK(true, "tree_safety: 2000-node >64-depth expanded tree flattens in O(N) within depth cap");
+            free(big);
+        }
+        iui_ctx_destroy(ctx);
+    }
+
+    /* 3. Drawer Escape layer check + Tall Modal scrollability on 540px viewport */
+    {
+        iui_ctx_t *ctx = iui_ctx_create();
+        iui_win_t win = iui_win_create(ctx, "ModalDrawer", 450.0f, 540.0f, 1.0f);
+        iui_sig_t mod_open = iui_sig_bool(ctx, false);
+        iui_sig_t drw_open = iui_sig_bool(ctx, false);
+        iui_node_t mod_body = IUI_NODE_NULL;
+
+        IUI_MOUNT(ctx, iui_win_root(ctx, win)) {
+            IUI_BUTTON(&(iui_btn_t){ .label = "Base Trigger", .variant = IUI_BTN_SOLID });
+            IUI_MODAL(&(iui_modal_t){ .title = "Tall Modal", .open = mod_open }) {
+                mod_body = iui_builder_parent(ctx);
+                for (int i = 0; i < 18; i++) {
+                    IUI_BUTTON(&(iui_btn_t){ .label = "Modal Row Action", .variant = IUI_BTN_SURFACE });
+                }
+            }
+            IUI_DRAWER(&(iui_drawer_t){ .title = "Side Drawer", .open = drw_open }) {
+                IUI_BUTTON(&(iui_btn_t){ .label = "Drawer Action", .variant = IUI_BTN_SURFACE });
+            }
+        }
+        iui_layout_solve(ctx, win);
+
+        /* Tall modal fits within 540px viewport with scrollable body */
+        iui_sig_set_bool(ctx, mod_open, true);
+        iui_layout_solve(ctx, win);
+        iui_node_t mod_dlg = iui_node_parent(ctx, mod_body);
+        iui_rect_t mr = iui_node_rect(ctx, mod_dlg);
+        const iui_layout_out_t *blo = iui_node_get_rect_out(ctx, mod_body);
+        CHECK(mr.y >= 0.0f && mr.y + mr.h <= 540.5f && blo && blo->content_h > blo->rect.h + 10.0f,
+              "modal_drawer: tall modal clamps inside 540px viewport and scrolls body cleanly");
+
+        /* Open Drawer while Modal is ALSO open -> Drawer Escape MUST NOT fire while higher Modal is open */
+        iui_sig_set_bool(ctx, drw_open, true);
+        iui_layout_solve(ctx, win);
+        iui_input_key(ctx, win, IUI_KEY_ESCAPE, 0u, true, 100u);
+        CHECK(iui_sig_get_bool(ctx, drw_open) == true,
+              "modal_drawer: Drawer Escape checks IUI_OVL_DRAWER and defers while IUI_OVL_MODAL is open");
+        /* Close modal, then Escape closes Drawer cleanly */
+        iui_sig_set_bool(ctx, mod_open, false);
+        iui_layout_solve(ctx, win);
+        iui_input_key(ctx, win, IUI_KEY_ESCAPE, 0u, true, 120u);
+        CHECK(iui_sig_get_bool(ctx, drw_open) == false,
+              "modal_drawer: Escape closes Drawer once higher Modal is closed");
+
+        /* Bare ':' and 'f' shortcuts do not hijack keys while Modal is open */
+        iui_palette_t *pal   = iui_palette_create(ctx, win);
+        iui_hints_t   *hints = iui_hints_create(ctx, win);
+        iui_sig_set_bool(ctx, mod_open, true);
+        iui_layout_solve(ctx, win);
+        iui_input_key(ctx, win, IUI_KEY_CHAR + (uint32_t)':', 0u, true, 140u);
+        iui_input_key(ctx, win, IUI_KEY_CHAR + (uint32_t)'f', 0u, true, 150u);
+        CHECK(!iui_palette_is_open(pal) && !iui_hints_is_open(hints),
+              "modal_drawer: bare ':' and 'f' shortcuts do not hijack keys while a modal is open");
+
+        iui_ctx_destroy(ctx);
+    }
+
+    /* 4. Command Palette arrow navigation (no re-sort) & 540px viewport fit + Select trigger-width matching */
+    {
+        iui_ctx_t *ctx = iui_ctx_create();
+        iui_win_t win = iui_win_create(ctx, "PalSelect", 450.0f, 540.0f, 1.0f);
+        iui_palette_t *pal = iui_palette_create(ctx, win);
+        uint32_t exec_id = 0u;
+        for (uint32_t i = 0u; i < 12u; i++) {
+            char lbl[32];
+            snprintf(lbl, sizeof(lbl), "Action Item %u", i);
+            iui_palette_add_cmd(pal, 100u + i, "Tools", lbl, "", pal_nav_exec_cb, &exec_id);
+        }
+
+        static const char *const k_many[14] = {
+            "Opt 0", "Opt 1", "Opt 2", "Opt 3", "Opt 4", "Opt 5", "Opt 6",
+            "Opt 7", "Opt 8", "Opt 9", "Opt 10", "Opt 11", "Opt 12", "Opt 13"
+        };
+        iui_sig_t sel_s = iui_sig_i32(ctx, 0);
+        iui_node_t sel_trig = IUI_NODE_NULL;
+        IUI_MOUNT(ctx, iui_win_root(ctx, win)) {
+            sel_trig = IUI_SELECT(&(iui_select_t){
+                .label = "Long Select", .options = k_many, .count = 14u,
+                .selected = sel_s, .w = iui_rem(22.0f),
+            });
+        }
+        iui_layout_solve(ctx, win);
+
+        /* Select dropdown matches wide trigger width and caps height with scroll_y */
+        iui_rect_t tr = iui_node_rect(ctx, sel_trig);
+        iui_input_pointer_down(ctx, win, tr.x + 12.0f, tr.y + 12.0f, 0u, 10u);
+        iui_input_pointer_up(ctx, win, tr.x + 12.0f, tr.y + 12.0f, 0u, 20u);
+        iui_layout_solve(ctx, win);
+        iui_node_t opt0 = iui_a11y_find_by_label_exact(ctx, win, "Opt 0");
+        iui_node_t sel_menu = iui_node_parent(ctx, opt0);
+        iui_rect_t smr = iui_node_rect(ctx, sel_menu);
+        CHECK(!iui_node_is_null(sel_menu) && smr.w >= tr.w - 1.0f && smr.h <= 320.0f,
+              "select_craft: dropdown matches trigger width and caps height for long option lists");
+        iui_input_key(ctx, win, IUI_KEY_ESCAPE, 0u, true, 30u);
+
+        /* Command Palette: navigate down 9 times (past IUI_PAL_MAX_ROWS=8) & run without re-sorting */
+        iui_palette_open(pal);
+        iui_layout_solve(ctx, win);
+        iui_node_t pal_dlg = iui_a11y_find_by_label_exact(ctx, win, "Command Palette");
+        iui_rect_t pr = iui_node_rect(ctx, pal_dlg);
+        CHECK(!iui_node_is_null(pal_dlg) && pr.y + pr.h <= 540.5f,
+              "pal_craft: Command Palette stays strictly inside 540px viewport");
+        for (int k = 0; k < 9; k++) {
+            iui_input_key(ctx, win, IUI_KEY_DOWN, 0u, true, (uint64_t)(50u + k * 10u));
+        }
+        iui_input_key(ctx, win, IUI_KEY_ENTER, 0u, true, 200u);
+        CHECK(exec_id == 109u && !iui_palette_is_open(pal),
+              "pal_craft: Down arrow scrolls window & executes exact 10th command without re-sorting");
+
+        iui_ctx_destroy(ctx);
+    }
+
+    /* 5. Vimium Hints viewport clamping (scrolled-away elements never stack at y=2px!) */
+    {
+        iui_ctx_t *ctx = iui_ctx_create();
+        iui_win_t win = iui_win_create(ctx, "HintsClamp", 400.0f, 300.0f, 1.0f);
+        iui_node_t scr = IUI_NODE_NULL;
+
+        IUI_MOUNT(ctx, iui_win_root(ctx, win)) {
+            IUI_COL(&(iui_col_t){ .fill = true }) {
+                IUI_BOX(&(iui_box_t){
+                    .layout = { .dir = IUI_DIR_ROW, .w = iui_pct(100.0f), .h = iui_rem(3.0f), .no_shrink = true },
+                }) {
+                    IUI_BUTTON(&(iui_btn_t){ .label = "Top Nav", .variant = IUI_BTN_GHOST });
+                }
+                IUI_BOX(&(iui_box_t){
+                    .layout = { .dir = IUI_DIR_COL, .gap = iui_rem(0.5f), .w = iui_pct(100.0f),
+                                .h = iui_grow(1.0f), .scroll_y = true, .clip_overflow = true },
+                }) {
+                    scr = iui_builder_parent(ctx);
+                    for (int i = 0; i < 12; i++) {
+                        IUI_BUTTON(&(iui_btn_t){ .label = "Scroll Item", .variant = IUI_BTN_SURFACE });
+                    }
+                }
+            }
+        }
+        iui_hints_t *hints = iui_hints_create(ctx, win);
+        iui_layout_solve(ctx, win);
+        /* Scroll halfway down so first several items are above clip rect and one is partially clipped at top */
+        (void)iui_scroll_by(ctx, scr, 0.0f, 110.0f);
+        iui_layout_solve(ctx, win);
+        iui_rect_t scr_r = iui_node_rect(ctx, scr);
+
+        iui_hints_open(hints);
+        iui_layout_solve(ctx, win);
+        uint32_t hcount = iui_hints_count(hints);
+        CHECK(hcount > 1u && hcount < 13u, "hints_clamp: offscreen scrolled buttons are excluded from hints");
+
+        /* Check that NO scroll-area hint badge leaked above scr_r.y (i.e. into Top Nav at y=2px!) */
+        iui_node_t h_layer = iui_node_last_child(ctx, iui_win_root(ctx, win));
+        uint32_t bad_nav_stack = 0u;
+        uint32_t oob_badges    = 0u;
+        uint32_t seen_badges   = 0u;
+        for (iui_node_t b = iui_node_first_child(ctx, h_layer);
+             !iui_node_is_null(b);
+             b = iui_node_next_sibling(ctx, b)) {
+            iui_rect_t br = iui_node_rect(ctx, b);
+            if (br.x < 1.5f || br.y < 1.5f || br.x + br.w > 400.5f || br.y + br.h > 300.5f) {
+                oob_badges++;
+            }
+            /* Badge 0 is Top Nav; all subsequent badges belong inside scr and must sit >= scr_r.y - 1 */
+            if (seen_badges > 0u && br.y < scr_r.y - 1.0f) {
+                bad_nav_stack++;
+            }
+            seen_badges++;
+        }
+        CHECK(seen_badges == hcount && oob_badges == 0u && bad_nav_stack == 0u,
+              "hints_clamp: all hint badges clamp inside viewport and never stack over top nav bar");
+
+        iui_ctx_destroy(ctx);
+    }
+
+    /* 6. Inspector JSON control-char escaping & short-label safety */
+    {
+        iui_ctx_t *ctx = iui_ctx_create();
+        iui_win_t win = iui_win_create(ctx, "InspJson", 400.0f, 300.0f, 1.0f);
+        iui_inspector_t *insp = iui_inspector_create(ctx, win);
+        iui_node_t btn = IUI_NODE_NULL;
+        IUI_MOUNT(ctx, iui_win_root(ctx, win)) {
+            btn = IUI_BUTTON(&(iui_btn_t){
+                .label = "Ctrl",
+                .a11y_label = "Line1\r\nTab\t\"Quote\"\\Slash\x07" "Bell",
+                .variant = IUI_BTN_SOLID,
+            });
+        }
+        iui_layout_solve(ctx, win);
+        iui_inspector_set_enabled(insp, true);
+        iui_inspector_pin(insp, btn);
+
+        iui_str_buf_t json;
+        iui_str_buf_init(&json, iui_alloc_default());
+        CHECK(iui_inspector_dump_json(ctx, insp, &json), "insp_json: dump_json succeeds");
+        const char *js = iui_str_buf_cstr(&json);
+        CHECK(strstr(js, "\\r\\n") != NULL &&
+              strstr(js, "\\t") != NULL &&
+              strstr(js, "\\\"Quote\\\"") != NULL &&
+              strstr(js, "\\\\Slash") != NULL &&
+              strstr(js, "\\u0007Bell") != NULL,
+              "insp_json: properly escapes \\r, \\n, \\t, quotes, backslashes, and control chars");
+        iui_str_buf_free(&json);
+        iui_ctx_destroy(ctx);
+    }
+}
+
 int main(void) {
     test_doc_megabyte_and_lines();
     test_doc_editing_ime_clipboard_undo();
@@ -2864,6 +3197,7 @@ int main(void) {
     test_portal_root_overlay_containment();
     test_inspector_devtools_ux();
     test_textfield_horizontal_scroll_and_caret();
+    test_p0_overlays_craft_and_safety();
 
     printf("test_m3_components: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;

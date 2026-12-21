@@ -67,6 +67,8 @@ typedef struct {
 typedef struct {
     uint32_t   comment_id;
     iui_node_t node;
+    iui_node_t anchor_node;
+    bool       anchor_resolved;
     float      last_x;
     float      last_y;
     bool       last_vis;
@@ -156,6 +158,11 @@ typedef struct {
     wb_comment_t                  draft_meta;
     float                         draft_click_x;
     float                         draft_click_y;
+    float                         drawer_last_x;
+    float                         drawer_last_y;
+    float                         drawer_last_w;
+    float                         drawer_last_max_h;
+    bool                          drawer_last_open;
 } wb_host_t;
 
 typedef struct {
@@ -446,7 +453,7 @@ static void wb_init_inotify(wb_host_t *wb) {
 
 static void wb_drain_inotify_discard(wb_host_t *wb) {
     if (!wb || wb->inotify_fd < 0) return;
-    char evbuf[4096];
+    _Alignas(struct inotify_event) char evbuf[4096];
     while (read(wb->inotify_fd, evbuf, sizeof(evbuf)) > 0) {
         /* discard events emitted by our own synchronous build */
     }
@@ -486,14 +493,16 @@ static void wb_on_inotify_fd(int fd, short revents, void *ud) {
     wb_host_t *wb = (wb_host_t *)ud;
     if (!wb || fd < 0) return;
 
-    char evbuf[4096];
+    _Alignas(struct inotify_event) char evbuf[4096];
     bool matched = false;
     for (;;) {
         ssize_t len = read(fd, evbuf, sizeof(evbuf));
         if (len <= 0) break;
         ssize_t off = 0;
-        while (off < len) {
-            const struct inotify_event *ev = (const struct inotify_event *)(evbuf + off);
+        while (off + (ssize_t)sizeof(struct inotify_event) <= len) {
+            const struct inotify_event *ev = (const struct inotify_event *)(const void *)(evbuf + off);
+            size_t avail = (size_t)(len - off) - sizeof(struct inotify_event);
+            if (ev->len > avail) break;
             if (ev->len > 0u) {
                 for (uint32_t i = 0u; i < wb->watch_count; i++) {
                     const wb_watch_entry_t *e = &wb->watches[i];
@@ -838,8 +847,8 @@ static bool wb_comments_save(const wb_host_t *wb) {
     }
     iui_str_buf_append_cstr(&out, "]}\n");
 
-    char tmp_path[560];
-    snprintf(tmp_path, sizeof(tmp_path), "%s.tmp", wb->comments_file);
+    char tmp_path[576];
+    snprintf(tmp_path, sizeof(tmp_path), "%s.%ld.tmp", wb->comments_file, (long)getpid());
     FILE *fp = fopen(tmp_path, "wb");
     bool ok = false;
     if (fp) {
@@ -869,6 +878,48 @@ static void wb_j_ws(const char **p) {
     while (**p == ' ' || **p == '\t' || **p == '\n' || **p == '\r') (*p)++;
 }
 
+static bool wb_j_hex4(const char **p, uint32_t *out) {
+    uint32_t code = 0u;
+    for (int k = 0; k < 4; k++) {
+        unsigned char h = (unsigned char)**p;
+        if (!isxdigit(h)) return false;
+        (*p)++;
+        uint32_t d = (h >= '0' && h <= '9') ? (uint32_t)(h - '0')
+                   : (h >= 'a' && h <= 'f') ? (uint32_t)(h - 'a' + 10)
+                   : (uint32_t)(h - 'A' + 10);
+        code = (code << 4) | d;
+    }
+    *out = code;
+    return true;
+}
+
+static size_t wb_utf8_encode(uint32_t cp, char dst[4]) {
+    if (cp < 0x80u) {
+        dst[0] = (char)cp;
+        return 1u;
+    }
+    if (cp < 0x800u) {
+        dst[0] = (char)(0xC0u | (cp >> 6));
+        dst[1] = (char)(0x80u | (cp & 0x3Fu));
+        return 2u;
+    }
+    if (cp < 0x10000u) {
+        dst[0] = (char)(0xE0u | (cp >> 12));
+        dst[1] = (char)(0x80u | ((cp >> 6) & 0x3Fu));
+        dst[2] = (char)(0x80u | (cp & 0x3Fu));
+        return 3u;
+    }
+    if (cp <= 0x10FFFFu) {
+        dst[0] = (char)(0xF0u | (cp >> 18));
+        dst[1] = (char)(0x80u | ((cp >> 12) & 0x3Fu));
+        dst[2] = (char)(0x80u | ((cp >> 6) & 0x3Fu));
+        dst[3] = (char)(0x80u | (cp & 0x3Fu));
+        return 4u;
+    }
+    dst[0] = '?';
+    return 1u;
+}
+
 static bool wb_j_str(const char **p, char *out, size_t cap) {
     wb_j_ws(p);
     if (**p != '"') return false;
@@ -878,19 +929,31 @@ static bool wb_j_str(const char **p, char *out, size_t cap) {
         char ch = *(*p)++;
         if (ch == '\\' && **p) {
             char e = *(*p)++;
-            if (e == 'n') ch = '\n';
+            if (e == 'n')      ch = '\n';
             else if (e == 'r') ch = '\r';
             else if (e == 't') ch = '\t';
+            else if (e == 'b') ch = '\b';
+            else if (e == 'f') ch = '\f';
             else if (e == 'u') {
-                unsigned code = 0u;
-                for (int k = 0; k < 4 && isxdigit((unsigned char)**p); k++) {
-                    char h = *(*p)++;
-                    unsigned d = (h >= '0' && h <= '9') ? (unsigned)(h - '0')
-                               : (h >= 'a' && h <= 'f') ? (unsigned)(h - 'a' + 10)
-                               : (unsigned)(h - 'A' + 10);
-                    code = (code << 4) | d;
+                uint32_t cp = 0u;
+                if (!wb_j_hex4(p, &cp)) return false;
+                if (cp >= 0xD800u && cp <= 0xDBFFu && (*p)[0] == '\\' && (*p)[1] == 'u') {
+                    const char *save = *p;
+                    *p += 2;
+                    uint32_t lo = 0u;
+                    if (wb_j_hex4(p, &lo) && lo >= 0xDC00u && lo <= 0xDFFFu) {
+                        cp = 0x10000u + (((cp - 0xD800u) << 10) | (lo - 0xDC00u));
+                    } else {
+                        *p = save;
+                    }
                 }
-                ch = (code < 0x80u) ? (char)code : '?';
+                char u8[4];
+                size_t ulen = wb_utf8_encode(cp, u8);
+                if (out && oi + ulen < cap) {
+                    memcpy(out + oi, u8, ulen);
+                    oi += ulen;
+                }
+                continue;
             } else {
                 ch = e;
             }
@@ -1173,6 +1236,7 @@ static void wb_find_anchor_walk(const iui_ctx_t *ctx, iui_node_t node, const wb_
 }
 
 static bool wb_compute_pin_screen_pos(const wb_host_t *wb, const wb_comment_t *c,
+                                      iui_node_t *anchor_io, bool *resolved_io,
                                       float *out_x, float *out_y) {
     if (!wb || !wb->ctx || !c || !iui_node_is_alive(wb->ctx, wb->stage_node)) return false;
     iui_rect_t sr = iui_node_rect(wb->ctx, wb->stage_node);
@@ -1182,12 +1246,38 @@ static bool wb_compute_pin_screen_pos(const wb_host_t *wb, const wb_comment_t *c
     float ay = sr.y + c->stage_y;
 
     if (c->target_label[0]) {
-        iui_node_t best = IUI_NODE_NULL;
-        int best_score = 0;
-        float best_dist = 1e9f;
-        wb_find_anchor_walk(wb->ctx, wb->stage_node, c, &best, &best_score, &best_dist);
-        if (!iui_node_is_null(best) && best_score >= 150) {
-            iui_rect_t nr = iui_node_rect(wb->ctx, best);
+        iui_node_t anchor = IUI_NODE_NULL;
+        bool use_cached = (anchor_io && resolved_io && *resolved_io);
+        if (use_cached) {
+            if (!iui_node_is_null(*anchor_io)) {
+                const iui_layout_in_t *ali = iui_node_is_alive(wb->ctx, *anchor_io)
+                                           ? iui_node_get_layout(wb->ctx, *anchor_io) : NULL;
+                if (ali && ali->display != IUI_DISPLAY_NONE &&
+                    wb_node_is_descendant(wb->ctx, *anchor_io, wb->stage_node)) {
+                    anchor = *anchor_io;
+                } else {
+                    /* Cached handle died or was detached: re-resolve once */
+                    *anchor_io   = IUI_NODE_NULL;
+                    *resolved_io = false;
+                    use_cached   = false;
+                }
+            }
+        }
+        if (!use_cached) {
+            iui_node_t best = IUI_NODE_NULL;
+            int best_score = 0;
+            float best_dist = 1e9f;
+            wb_find_anchor_walk(wb->ctx, wb->stage_node, c, &best, &best_score, &best_dist);
+            if (!iui_node_is_null(best) && best_score >= 150) {
+                anchor = best;
+            }
+            if (anchor_io && resolved_io) {
+                *anchor_io   = anchor;
+                *resolved_io = true;
+            }
+        }
+        if (!iui_node_is_null(anchor)) {
+            iui_rect_t nr = iui_node_rect(wb->ctx, anchor);
             /* Hide pin if its anchored element is currently scrolled out of the stage */
             iui_rect_t vis = iui_rect_intersect(nr, sr);
             if (vis.w <= 1.0f || vis.h <= 1.0f) return false;
@@ -1223,9 +1313,13 @@ static void wb_position_floating_card(wb_host_t *wb, iui_node_t card,
     if (!wb || !wb->ctx || !iui_node_is_alive(wb->ctx, card)) return;
     float ww = 960.0f, wh = 680.0f;
     iui_win_size(wb->ctx, wb->win, &ww, &wh);
+    const iui_tokens_t *tok = iui_ctx_tokens(wb->ctx);
+    float rem   = (tok && tok->rem_px > 1.0f) ? tok->rem_px : 14.0f;
     float min_y = wb_toolbar_bottom_y(wb);
     float pad   = 10.0f;
     float cw    = fminf(card_w, fmaxf(200.0f, ww - pad * 2.0f));
+    float max_h = fmaxf(rem * 9.0f, wh - min_y - pad);
+    if (est_h > max_h) est_h = max_h;
 
     float cx = anchor_x + 20.0f;
     if (cx + cw > ww - pad) cx = anchor_x - cw - 20.0f;
@@ -1235,11 +1329,15 @@ static void wb_position_floating_card(wb_host_t *wb, iui_node_t card,
     cy = iui_clampf(cy, min_y, fmaxf(min_y, wh - est_h - pad));
 
     iui_layout_in_t li = *iui_node_get_layout(wb->ctx, card);
-    li.display = IUI_DISPLAY_FLEX;
-    li.pos     = IUI_POS_ABSOLUTE;
-    li.inset_x = iui_px(cx);
-    li.inset_y = iui_px(cy);
-    li.width   = iui_px(cw);
+    li.display       = IUI_DISPLAY_FLEX;
+    li.pos           = IUI_POS_ABSOLUTE;
+    li.inset_x       = iui_px(cx);
+    li.inset_y       = iui_px(cy);
+    li.width         = iui_px(cw);
+    li.max_h         = iui_px(max_h);
+    li.scroll_y      = true;
+    li.clip_overflow = true;
+    li.auto_gutter   = true;
     iui_node_set_layout(wb->ctx, card, &li);
 }
 
@@ -1712,7 +1810,14 @@ static void wb_comments_open_thread(wb_host_t *wb, uint32_t id) {
     wb->active_thread_id = id;
 
     float px = 120.0f, py = 120.0f;
-    if (!wb_compute_pin_screen_pos(wb, c, &px, &py)) {
+    wb_pin_view_t *pv_match = NULL;
+    for (uint32_t i = 0u; i < wb->pin_view_count; i++) {
+        if (wb->pin_views[i].comment_id == id) { pv_match = &wb->pin_views[i]; break; }
+    }
+    if (!wb_compute_pin_screen_pos(wb, c,
+                                   pv_match ? &pv_match->anchor_node : NULL,
+                                   pv_match ? &pv_match->anchor_resolved : NULL,
+                                   &px, &py)) {
         iui_rect_t sr = iui_node_rect(wb->ctx, wb->stage_node);
         px = sr.x + 40.0f;
         py = sr.y + 40.0f;
@@ -1756,8 +1861,8 @@ static void wb_comments_open_thread(wb_host_t *wb, uint32_t id) {
         });
 
         IUI_BOX(&(iui_box_t){
-            .layout = { .dir = IUI_DIR_COL, .w = iui_pct(100.0f), .pad = iui_pad_xy_rem(0.65f, 0.55f), .gap = iui_rem(0.35f) },
-            .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_BORDER_SUBTLE, .border_w = 1.0f, .radius_rem = 0.45f },
+            .layout = { .dir = IUI_DIR_COL, .w = iui_pct(100.0f), .pad = iui_pad_xy_rem(0.70f, 0.58f), .gap = iui_rem(0.35f) },
+            .style  = { .bg_tok = IUI_TOK_SURFACE_BASE, .border_tok = IUI_TOK_NONE, .border_w = 0.0f, .radius_rem = 0.55f },
         }) {
             IUI_TEXT(c->text, &(iui_text_t){
                 .role = IUI_TYPE_BODY, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true,
@@ -1766,8 +1871,8 @@ static void wb_comments_open_thread(wb_host_t *wb, uint32_t id) {
 
         if (c->reply[0]) {
             IUI_BOX(&(iui_box_t){
-                .layout = { .dir = IUI_DIR_COL, .w = iui_pct(100.0f), .pad = iui_pad_xy_rem(0.65f, 0.50f), .gap = iui_rem(0.25f) },
-                .style  = { .bg_tok = IUI_TOK_SURFACE_TINTED, .border_tok = IUI_TOK_BORDER_SUBTLE, .border_w = 1.0f, .radius_rem = 0.45f },
+                .layout = { .dir = IUI_DIR_COL, .w = iui_pct(100.0f), .pad = iui_pad_xy_rem(0.70f, 0.55f), .gap = iui_rem(0.25f) },
+                .style  = { .bg_tok = IUI_TOK_SURFACE_TINTED, .border_tok = IUI_TOK_NONE, .border_w = 0.0f, .radius_rem = 0.55f },
             }) {
                 IUI_TEXT("Agent Reply", &(iui_text_t){
                     .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_ACCENT_FG, .non_selectable = true,
@@ -1817,6 +1922,14 @@ static void wb_comments_position_drawer(wb_host_t *wb) {
     float dx = fmaxf(pad, ww - dw - pad);
     float max_h = fmaxf(rem * 12.0f, wh - min_y - pad);
 
+    if (wb->drawer_last_open == wb->drawer_open &&
+        fabsf(wb->drawer_last_x - dx) < 0.5f &&
+        fabsf(wb->drawer_last_y - min_y) < 0.5f &&
+        fabsf(wb->drawer_last_w - dw) < 0.5f &&
+        fabsf(wb->drawer_last_max_h - max_h) < 0.5f) {
+        return;
+    }
+
     iui_layout_in_t li = *iui_node_get_layout(wb->ctx, wb->drawer_box);
     li.display = wb->drawer_open ? IUI_DISPLAY_FLEX : IUI_DISPLAY_NONE;
     li.pos     = IUI_POS_ABSOLUTE;
@@ -1825,6 +1938,11 @@ static void wb_comments_position_drawer(wb_host_t *wb) {
     li.width   = iui_px(dw);
     li.max_h   = iui_px(max_h);
     iui_node_set_layout(wb->ctx, wb->drawer_box, &li);
+    wb->drawer_last_open  = wb->drawer_open;
+    wb->drawer_last_x     = dx;
+    wb->drawer_last_y     = min_y;
+    wb->drawer_last_w     = dw;
+    wb->drawer_last_max_h = max_h;
 }
 
 static void wb_comments_rebuild_drawer(wb_host_t *wb) {
@@ -1905,10 +2023,10 @@ static void wb_comments_rebuild_drawer(wb_host_t *wb) {
 
                             IUI_BOX(&(iui_box_t){
                                 .layout = { .dir = IUI_DIR_COL, .w = iui_pct(100.0f),
-                                            .pad = iui_pad_xy_rem(0.60f, 0.50f), .gap = iui_rem(0.32f) },
-                                .style  = { .bg_tok = IUI_TOK_SURFACE_CARD,
-                                            .border_tok = IUI_TOK_BORDER_SUBTLE, .border_w = 1.0f,
-                                            .radius_rem = 0.45f },
+                                            .pad = iui_pad_xy_rem(0.70f, 0.58f), .gap = iui_rem(0.32f) },
+                                .style  = { .bg_tok = IUI_TOK_SURFACE_BASE,
+                                            .border_tok = IUI_TOK_NONE, .border_w = 0.0f,
+                                            .radius_rem = 0.55f },
                             }) {
                                 IUI_ROW(&(iui_row_t){ .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER, .gap = iui_rem(0.35f), .w = iui_pct(100.0f), .wrap = true }) {
                                     IUI_BADGE(&(iui_badge_t){
@@ -1983,18 +2101,19 @@ static void wb_comments_set_drawer_open(wb_host_t *wb, bool open) {
         if (iui_node_is_alive(wb->ctx, wb->drawer_box)) {
             iui_node_set_display(wb->ctx, wb->drawer_box, IUI_DISPLAY_NONE);
         }
+        wb->drawer_last_open = false;
     }
     wb_comments_update_pins_badge(wb);
 }
 
 static void wb_comments_position_pins(wb_host_t *wb) {
-    if (!wb || !wb->ctx || wb->pin_view_count == 0u) return;
+    if (!wb || !wb->ctx) return;
     for (uint32_t i = 0u; i < wb->pin_view_count; i++) {
         wb_pin_view_t *pv = &wb->pin_views[i];
         if (!iui_node_is_alive(wb->ctx, pv->node)) continue;
         const wb_comment_t *c = wb_find_comment(wb, pv->comment_id);
         float px = 0.0f, py = 0.0f;
-        bool vis = (c != NULL) && wb_compute_pin_screen_pos(wb, c, &px, &py);
+        bool vis = (c != NULL) && wb_compute_pin_screen_pos(wb, c, &pv->anchor_node, &pv->anchor_resolved, &px, &py);
         if (vis) {
             /* Gentle nudge if an earlier visible pin sits on the exact same pixel */
             for (uint32_t j = 0u; j < i; j++) {
@@ -2095,11 +2214,13 @@ static void wb_comments_rebuild_pins(wb_host_t *wb) {
             }
             if (wb->pin_view_count < wb->pin_view_cap) {
                 wb_pin_view_t *pv = &wb->pin_views[wb->pin_view_count++];
-                pv->comment_id = c->id;
-                pv->node       = pin;
-                pv->last_x     = -9999.0f;
-                pv->last_y     = -9999.0f;
-                pv->last_vis   = false;
+                pv->comment_id      = c->id;
+                pv->node            = pin;
+                pv->anchor_node     = IUI_NODE_NULL;
+                pv->anchor_resolved = false;
+                pv->last_x          = -9999.0f;
+                pv->last_y          = -9999.0f;
+                pv->last_vis        = false;
             }
         }
     }
@@ -2157,7 +2278,30 @@ static void wb_on_ptr_move_cap(iui_ev_t *ev, void *ud) {
 
 static void wb_on_ptr_down_cap(iui_ev_t *ev, void *ud) {
     wb_host_t *wb = (wb_host_t *)ud;
-    if (!wb || !wb->comment_mode || ev->button != 0u) return;
+    if (!wb || ev->button != 0u) return;
+
+    /* Click-outside dismissal for Workbench floating review dialogs */
+    if (wb->composer_open &&
+        !wb_node_is_descendant(ev->ctx, ev->target, wb->composer_box) &&
+        !wb_node_is_descendant(ev->ctx, ev->target, wb->toolbar_node)) {
+        wb_comments_close_composer(wb);
+        wb_hide_comment_hover(wb);
+        ev->stop_propagation = true;
+        ev->prevent_default  = true;
+        return;
+    }
+    if (wb->active_thread_id != 0u &&
+        !wb_node_is_descendant(ev->ctx, ev->target, wb->thread_box) &&
+        !wb_node_is_descendant(ev->ctx, ev->target, wb->pins_layer)) {
+        wb_comments_close_thread(wb);
+    }
+    if (wb->drawer_open &&
+        !wb_node_is_descendant(ev->ctx, ev->target, wb->drawer_box) &&
+        !wb_node_is_descendant(ev->ctx, ev->target, wb->pins_btn)) {
+        wb_comments_set_drawer_open(wb, false);
+    }
+
+    if (!wb->comment_mode) return;
     if (wb_comment_pointer_intercept(ev->ctx, ev->target, NULL, wb)) {
         wb_comments_open_composer(wb, ev->target, ev->x, ev->y);
         ev->stop_propagation = true;
@@ -2308,12 +2452,14 @@ static void wb_sync_viewport_effect(iui_ctx_t *ctx, void *ud) {
         sst.bg_tok  = IUI_TOK_SURFACE_BASE;
         if (bp > 0) {
             sst.border_w   = 1.0f;
-            sst.border_tok = IUI_TOK_BORDER_STRONG;
+            sst.border_tok = IUI_TOK_BORDER_SUBTLE;
+            sst.inner_rim  = 0.12f;
             sst.elev       = IUI_ELEV_1;
             sst.radius     = iui_radii_all(rem_px * 0.55f);
         } else {
             sst.border_w   = 0.0f;
             sst.border_tok = IUI_TOK_NONE;
+            sst.inner_rim  = 0.0f;
             sst.elev       = IUI_ELEV_0;
             sst.radius     = iui_radii_all(0.0f);
         }
@@ -2508,8 +2654,9 @@ static void wb_mount(iui_ctx_t *ctx, iui_win_t win, void *ud) {
             /* 2. Live hover element tag badge (non-interactive) */
             wb->comment_hl_tag = iui_build_box(ctx, &(iui_box_t){
                 .layout = { .pad = iui_pad_xy_rem(0.45f, 0.20f) },
-                .style  = { .bg_tok = IUI_TOK_SURFACE_POPOVER, .border_tok = IUI_TOK_WARNING_FG,
-                            .border_w = 1.0f, .radius_rem = 0.30f, .elev = IUI_ELEV_2 },
+                .style  = { .bg_tok = IUI_TOK_SURFACE_POPOVER, .border_tok = IUI_TOK_BORDER_SUBTLE,
+                            .border_w = 1.0f, .radius_rem = 0.35f, .elev = IUI_ELEV_3,
+                            .inner_rim = 0.14f, .backdrop_blur = 16.0f },
             });
             {
                 iui_layout_in_t tli = iui_layout_in_default();
@@ -2561,13 +2708,13 @@ static void wb_mount(iui_ctx_t *ctx, iui_win_t win, void *ud) {
                 iui_node_set_pointer_events(ctx, wb->pins_layer, IUI_PE_NONE);
             }
 
-            /* 5. Frosted Composer Popover */
+            /* 5. Frosted Composer Popover (Stonebreak Core) */
             wb->composer_box = iui_build_box(ctx, &(iui_box_t){
-                .layout = { .dir = IUI_DIR_COL, .pad = iui_pad_rem(0.75f), .gap = iui_rem(0.55f),
-                            .w = iui_rem(25.0f) },
-                .style  = { .bg_tok = IUI_TOK_SURFACE_POPOVER, .border_tok = IUI_TOK_BORDER_STRONG,
-                            .border_w = 1.0f, .radius_rem = 0.72f,
-                            .elev = IUI_ELEV_3, .backdrop_blur = 14.0f },
+                .layout = { .dir = IUI_DIR_COL, .pad = iui_pad_rem(0.85f), .gap = iui_rem(0.55f),
+                            .w = iui_rem(25.0f), .scroll_y = true, .clip_overflow = true, .auto_gutter = true },
+                .style  = { .bg_tok = IUI_TOK_SURFACE_POPOVER, .border_tok = IUI_TOK_BORDER_SUBTLE,
+                            .border_w = 1.0f, .radius_rem = 0.85f,
+                            .elev = IUI_ELEV_3, .inner_rim = 0.155f, .backdrop_blur = 20.0f },
                 .role   = IUI_A11Y_ROLE_DIALOG, .a11y_label = "New review comment",
             });
             {
@@ -2615,12 +2762,13 @@ static void wb_mount(iui_ctx_t *ctx, iui_win_t win, void *ud) {
                 }
             }
 
-            /* 6. Frosted Pin Thread Popover */
+            /* 6. Frosted Pin Thread Popover (Stonebreak Core) */
             wb->thread_box = iui_build_box(ctx, &(iui_box_t){
-                .layout = { .dir = IUI_DIR_COL, .pad = iui_pad_rem(0.75f), .w = iui_rem(24.0f) },
-                .style  = { .bg_tok = IUI_TOK_SURFACE_POPOVER, .border_tok = IUI_TOK_BORDER_STRONG,
-                            .border_w = 1.0f, .radius_rem = 0.72f,
-                            .elev = IUI_ELEV_3, .backdrop_blur = 14.0f },
+                .layout = { .dir = IUI_DIR_COL, .pad = iui_pad_rem(0.85f), .w = iui_rem(24.0f),
+                            .scroll_y = true, .clip_overflow = true, .auto_gutter = true },
+                .style  = { .bg_tok = IUI_TOK_SURFACE_POPOVER, .border_tok = IUI_TOK_BORDER_SUBTLE,
+                            .border_w = 1.0f, .radius_rem = 0.85f,
+                            .elev = IUI_ELEV_3, .inner_rim = 0.155f, .backdrop_blur = 20.0f },
                 .role   = IUI_A11Y_ROLE_DIALOG, .a11y_label = "Review comment thread",
             });
             {
@@ -2634,12 +2782,12 @@ static void wb_mount(iui_ctx_t *ctx, iui_win_t win, void *ud) {
                 wb->thread_body = iui_build_col(ctx, &(iui_col_t){ .gap = iui_rem(0.50f), .w = iui_pct(100.0f) });
             }
 
-            /* 7. Floating Comments Drawer / Popover */
+            /* 7. Floating Comments Drawer / Popover (Stonebreak Core) */
             wb->drawer_box = iui_build_box(ctx, &(iui_box_t){
-                .layout = { .dir = IUI_DIR_COL, .pad = iui_pad_rem(0.75f), .w = iui_rem(26.0f) },
-                .style  = { .bg_tok = IUI_TOK_SURFACE_POPOVER, .border_tok = IUI_TOK_BORDER_STRONG,
-                            .border_w = 1.0f, .radius_rem = 0.72f,
-                            .elev = IUI_ELEV_3, .backdrop_blur = 14.0f },
+                .layout = { .dir = IUI_DIR_COL, .pad = iui_pad_rem(0.85f), .w = iui_rem(26.0f) },
+                .style  = { .bg_tok = IUI_TOK_SURFACE_POPOVER, .border_tok = IUI_TOK_BORDER_SUBTLE,
+                            .border_w = 1.0f, .radius_rem = 0.85f,
+                            .elev = IUI_ELEV_3, .inner_rim = 0.155f, .backdrop_blur = 20.0f },
                 .role   = IUI_A11Y_ROLE_DIALOG, .a11y_label = "Review comments list",
             });
             {
@@ -2938,7 +3086,14 @@ static bool wb_tick(iui_ctx_t *ctx, float dt_sec, void *ud) {
         wants = wb->mod->on_tick(ctx, dt_sec, wb->mod_state);
     }
     if (wb->comment_count > 0u) {
-        wb_comments_sync_route(wb, false);
+        char cur[128];
+        wb_current_route(wb, cur, sizeof(cur));
+        if (strcmp(cur, wb->last_route) != 0) {
+            wb_comments_sync_route(wb, true);
+        } else if (wb->pin_view_count > 0u) {
+            /* O(P) cached-handle rect update only (zero scene-graph walk per tick!) */
+            wb_comments_position_pins(wb);
+        }
     }
     return wants;
 }
