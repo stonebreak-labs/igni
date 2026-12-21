@@ -224,7 +224,7 @@ static void site_app_mount_into(iui_ctx_t *ctx, iui_win_t win, iui_node_t mount_
 
     /* Home Inline "Try Pure C11 Live" Playground & Peer Comparison */
     app->home_play_doc       = iui_doc_create(ctx, k_home_play_default_src);
-    app->home_play_status    = iui_sig_str(ctx, "Ready \xC2\xB7 C11 compiler loads on demand");
+    app->home_play_status    = iui_sig_str(ctx, "Ready");
     app->home_play_tone      = iui_sig_i32(ctx, (int32_t)IUI_TONE_ACCENT);
     app->home_play_telemetry = iui_sig_str(ctx, "WCAG 2.2 AA");
     app->home_play_has_err   = iui_sig_bool(ctx, false);
