@@ -478,10 +478,14 @@ static void home_mount_peer_table(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
     if (peer < 0 || peer > 3) peer = 0;
 
     static const char *const k_peer_names[4] = { "GPUI (Rust)", "Qt 6 (C++)", "React (JS)", "SolidJS (JS)" };
-    static const char *const k_rows_gpui[6 * 3] = {
+    static const char *const k_rows_gpui[7 * 3] = {
         "Language & footprint",
         "Pure ISO C11, 304 KB native Linux hello (920 KB full site), 177 KB browser WASM",
         "Rust native binary (~15-25+ MB stripped release binary)",
+
+        "Codebase size",
+        "~41.8k lines of pure C11 & shaders (readable in an afternoon)",
+        "~120k+ lines of Rust inside Zed plus hundreds of Cargo crate dependencies",
 
         "How updates work",
         "Mount-once nodes with fine-grained signals; paint updates skip layout",
@@ -503,10 +507,14 @@ static void home_mount_peer_table(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
         "v0.1.0 is Linux + WASM only so far; macOS and Windows come next",
         "Ships on macOS and Windows today with Rust's type system and Zed battle-testing",
     };
-    static const char *const k_rows_qt[6 * 3] = {
+    static const char *const k_rows_qt[7 * 3] = {
         "Language & footprint",
         "Pure ISO C11, 304 KB native Linux hello, 177 KB browser WASM, no code generator",
         "C++ with moc preprocessor and QML JavaScript engine (25+ MB runtime)",
+
+        "Codebase size",
+        "~41.8k lines of pure C11 & shaders (readable in an afternoon)",
+        "Millions of lines of C++ across qtbase, qtdeclarative, and platform plugins",
 
         "How updates work",
         "Fine-grained signals wired directly to leaf properties in flat arrays",
@@ -528,10 +536,14 @@ static void home_mount_peer_table(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
         "Early v0.1.0 focused on lean desktop tools and small web builds",
         "Decades of widgets, mobile platforms, internationalization, and multimedia",
     };
-    static const char *const k_rows_react[6 * 3] = {
+    static const char *const k_rows_react[7 * 3] = {
         "Language & footprint",
         "Pure ISO C11 compiling to 304 KB native Linux or 177 KB browser WASM",
         "JavaScript / TypeScript running inside a browser or Electron (~150 MB)",
+
+        "Codebase size",
+        "~41.8k lines of pure C11 & shaders (readable in an afternoon)",
+        "~300k+ lines of JS/Flow across React packages plus a multi-million-line browser/Electron runtime",
 
         "How updates work",
         "Components mount once; signals update only the changed leaf node",
@@ -553,10 +565,14 @@ static void home_mount_peer_table(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
         "Focused on native-speed apps and self-contained tools in C",
         "Massive ecosystem, server rendering, rich web APIs, and instant hiring pool",
     };
-    static const char *const k_rows_solid[6 * 3] = {
+    static const char *const k_rows_solid[7 * 3] = {
         "Language & footprint",
         "Pure ISO C11 with zero external runtime; compiles native and WASM",
         "JavaScript / TypeScript (~7 KB runtime) running on the browser DOM",
+
+        "Codebase size",
+        "~41.8k lines of pure C11 & shaders (readable in an afternoon)",
+        "Small JS core (~15k lines), delegating layout, text, and GPU rendering to the browser engine",
 
         "How updates work",
         "Same SolidJS mental model: mount once, track signals, flush without glitches",
@@ -596,7 +612,7 @@ static void home_mount_peer_table(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
             .gap = iui_rem(0.55f), .w = iui_pct(100.0f),
             .show_until_bp = IUI_UNTIL_BP(IUI_BP_SM),
         }) {
-            for (uint32_t r = 0u; r < 6u; r++) {
+            for (uint32_t r = 0u; r < 7u; r++) {
                 IUI_BOX(&(iui_box_t){
                     .layout = { .dir = IUI_DIR_COL, .gap = iui_rem(0.35f),
                                 .pad = iui_pad_xy_rem(0.95f, 0.75f), .w = iui_pct(100.0f) },
@@ -636,7 +652,7 @@ static void home_mount_peer_table(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                     .cols       = cols,
                     .col_count  = 3u,
                     .cells      = cells,
-                    .row_count  = 6u,
+                    .row_count  = 7u,
                     .a11y_label = "Framework comparison table",
                 });
                 /* Highlight "Ignite UI v0.1.0" column header in Electric Cyan (1:1 Stitch landing) */

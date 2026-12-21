@@ -391,6 +391,7 @@ typedef struct site_app {
     /* Top Nav Reactive Highlights, Whole-Page Atmospheric Backdrop & Live Theme Preset Switcher */
     iui_node_t          nav_btns[SITE_NAV_COUNT];
     iui_node_t          topbar_node;
+    iui_node_t          github_icon_node;
     iui_shader_t        bg_shader;
     iui_node_t          bg_canvas_node;
     iui_sig_t           bg_anim_sig;
