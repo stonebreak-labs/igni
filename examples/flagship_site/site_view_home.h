@@ -907,7 +907,7 @@ static void home_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
 
                                 app->home_play_preview_root = iui_build_box(ctx, &(iui_box_t){
                                     .layout = { .dir = IUI_DIR_COL, .w = iui_pct(100.0f),
-                                                .align_x = IUI_CENTER, .align_y = IUI_CENTER,
+                                                .align_x = IUI_START, .align_y = IUI_START,
                                                 .gap = iui_rem(0.50f), .h = iui_grow(1.0f) },
                                     .role   = IUI_A11Y_ROLE_REGION,
                                     .a11y_label = "Home live C11 preview",
