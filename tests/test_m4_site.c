@@ -2161,8 +2161,8 @@ static void test_docs_quickdoc_and_api_reference(void) {
             "--cmd",
             "assert-visible \"Quick Start & Your First App\"; "
             "assert-audit; "
-            /* Click the inline clickable API symbol iui_scope_alloc() inside rendered body_a prose */
-            "click 830 284; "
+            /* Click the inline clickable API symbol iui_scope_alloc() inside rendered intro prose */
+            "click 900 284; "
             "assert-visible \"Quick API Documentation\"; "
             "assert-visible \"void *iui_scope_alloc(iui_ctx_t *ctx, size_t size)\"; "
             "assert-visible \"PARAMETERS\"; "

@@ -130,6 +130,7 @@ static uint32_t        g_a11y_last_focus  = 0u;
 static uint32_t        g_a11y_last_wins   = 0u;
 static bool            g_a11y_dirty_pending = false;
 static bool            g_a11y_force_sync    = false;
+static double          g_a11y_last_sync_ms  = 0.0;
 static double          g_last_resize_ms     = 0.0;
 static int             g_pending_gpu_tier   = -1;
 
@@ -1631,14 +1632,19 @@ int iui_wasm_step_frame(double now_ms) {
     uint32_t cur_focus = iui_focus_get(g_ctx).raw;
     bool must_sync_now = !g_a11y_synced_once || g_a11y_force_sync || (win_mask != g_a11y_last_wins);
     bool resize_burst  = (g_last_resize_ms > 0.0 && (now_ms - g_last_resize_ms) < 150.0);
+    /* Rate-limit layout-only ARIA DOM rebuilds during rapid hover/inspector/animation sweeps (~5 Hz max)
+     * while keeping structural, focus, and value changes immediate. */
+    bool layout_throttled = (!any_struct_or_val && g_a11y_last_sync_ms > 0.0 &&
+                             (now_ms - g_a11y_last_sync_ms) < 180.0);
     if (any_layout || any_struct_or_val) {
         g_a11y_dirty_pending = true;
     }
-    if (must_sync_now || (g_a11y_dirty_pending && !resize_burst)) {
+    if (must_sync_now || (g_a11y_dirty_pending && !resize_burst && !layout_throttled)) {
         wasm_sync_a11y_tree(cur_focus);
         g_a11y_synced_once   = true;
         g_a11y_dirty_pending = false;
         g_a11y_force_sync    = false;
+        g_a11y_last_sync_ms  = now_ms;
         g_a11y_last_wins     = win_mask;
         g_a11y_last_focus    = cur_focus;
         if (!resize_burst) g_last_resize_ms = 0.0;
@@ -1688,9 +1694,15 @@ double iui_wasm_next_timer_ms(void) {
     if (!g_ctx) return -1.0;
     uint64_t next = iui_timers_next_wake_ms(g_ctx);
     double out = (next == UINT64_MAX) ? -1.0 : (double)next;
-    if (g_a11y_dirty_pending && g_last_resize_ms > 0.0) {
-        double a11y_wake = g_last_resize_ms + 160.0;
-        if (out < 0.0 || a11y_wake < out) out = a11y_wake;
+    if (g_a11y_dirty_pending) {
+        if (g_last_resize_ms > 0.0) {
+            double a11y_wake = g_last_resize_ms + 160.0;
+            if (out < 0.0 || a11y_wake < out) out = a11y_wake;
+        }
+        if (g_a11y_last_sync_ms > 0.0) {
+            double a11y_wake = g_a11y_last_sync_ms + 185.0;
+            if (out < 0.0 || a11y_wake < out) out = a11y_wake;
+        }
     }
     return out;
 }

@@ -2487,6 +2487,28 @@ static void test_inspector_devtools_ux(void) {
         iui_audit_report_free(&rep);
     }
 
+    /* 5c. Regression: repeated mouse moves over the SAME hovered node must incur 0 layout passes & 0 extra Kawase blurs */
+    {
+        uint32_t lp_before = iui_layout_pass_count(ctx);
+        for (int k = 0; k < 20; k++) {
+            iui_input_pointer_move(ctx, win, r_b.x + r_b.w * 0.5f - 2.0f + (float)k * 0.2f,
+                                   r_b.y + r_b.h * 0.5f, 70u + (uint64_t)k);
+            (void)iui_layout_solve(ctx, win);
+        }
+        uint32_t lp_after = iui_layout_pass_count(ctx);
+        CHECK(lp_after == lp_before,
+              "inspector_ux: repeated pointer moves inside same hovered node incur 0 layout passes");
+        iui_render_plan_t plan;
+        iui_render_plan_init(&plan, iui_alloc_default());
+        (void)iui_render_plan_compile(ctx, win, &plan, true);
+        uint32_t blur_cmds = 0u;
+        for (uint32_t ci = 0u; ci < plan.cmd_count; ci++) {
+            if (plan.cmds[ci].kind == IUI_CMD_BACKDROP_BLUR) blur_cmds++;
+        }
+        CHECK(blur_cmds == 0u, "inspector_ux: hover_tag and hud_card emit 0 extra full-screen backdrop blur passes");
+        iui_render_plan_free(&plan);
+    }
+
     /* 6. Clicking selectable prose in Inspector mode pins it without starting text selection */
     iui_input_pointer_move(ctx, win, r_p.x + 20.0f, r_p.y + r_p.h * 0.5f, 75u);
     CHECK(iui_effective_cursor(ctx) == IUI_CURSOR_CROSSHAIR,

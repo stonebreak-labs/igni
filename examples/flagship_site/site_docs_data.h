@@ -386,7 +386,7 @@ static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
         .subtitle     = "Growable UTF-8 gap-buffer documents, form submission, syntax highlighters, clipboard, and mobile IME.",
         .badge        = "Ch. 08",
         .lead         = "Single-line form fields and multi-line code editors share one growable UTF-8 gap-buffer document (`iui_doc_t`) built directly into core. There is no 4 KB text ceiling: documents grow to megabytes with an incremental line index, UTF-8 word and line selection, IME preedit, and grouped undo/redo.",
-        .body_a       = "Built-in pure-C11 tokenizers cover C11 (`IUI_LANG_C11`), JSON (`IUI_LANG_JSON`), and Shell (`IUI_LANG_SH`), and `iui_syntax_register_lang()` lets you add any custom language at runtime.",
+        .body_a       = "Built-in pure-C11 tokenizers cover C11 (`IUI_LANG_C11`), JSON (`IUI_LANG_JSON`), and Shell (`IUI_LANG_SH`), and you can register custom language highlighters at runtime via the syntax API.",
         .heading_b    = "Leak-Free Document Lifecycle & Live Version Memo",
         .body_b       = "Notice two critical habits below: register `iui_doc_destroy()` inside `iui_on_cleanup()` so closing the view never leaks the document, and read `iui_doc_version_sig()` with `iui_sig_get_i32()` because it returns an untyped `iui_sig_t`.",
         .code_title   = "text/form_and_editor.c",
@@ -826,7 +826,7 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
             },
             {
                 .num        = "04",
-                .title      = "Use `iui_effect_create()` & `IUI_UNTRACK` for custom side effects",
+                .title      = "Run custom side effects with `IUI_UNTRACK`",
                 .body       = "Prefer direct widget bindings (`.opacity_sig`, `.bg_sig`, `.disabled_sig`, `.tone_sig`, or `IUI_TEXT_BIND` with `.fixed_box = true`). When you need custom imperative sync, create a scope-owned effect with `iui_effect_create()` and wrap non-subscribing reads in `IUI_UNTRACK`.",
                 .code_title = "effect_untrack.c",
                 .code       =
@@ -950,7 +950,7 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
             {
                 .num        = "01",
                 .title      = "Use semantic tokens, 4 presets & custom OS palette loaders",
-                .body       = "Bind colors to `iui_color_tok_t` tokens like `IUI_TOK_SURFACE_BASE`, `IUI_TOK_SURFACE_CARD`, `IUI_TOK_FG_PRIMARY`, and `IUI_TOK_ACCENT_FG`. Switch between all 4 `iui_theme_preset_t` presets (Stonebreak Dark, Studio Indigo, Stonebreak Light, Warm Paper) with `iui_theme_apply_preset()` or `iui_theme_toggle()` (`0.0000%` roundtrip drift), or import OS colors via `iui_theme_load_with()`.",
+                .body       = "Bind colors to `iui_color_tok_t` tokens like `IUI_TOK_SURFACE_BASE`, `IUI_TOK_SURFACE_CARD`, `IUI_TOK_FG_PRIMARY`, and `IUI_TOK_ACCENT_FG`. Switch between all 4 `iui_theme_preset_t` presets (Stonebreak Dark, Studio Indigo, Stonebreak Light, Warm Paper) with `iui_theme_toggle()` (`0.0000%` roundtrip drift), or import OS colors via `iui_theme_load_with()`.",
                 .code_title = "custom_theme_loader.c",
                 .code       =
                     "static void load_host_accent(iui_theme_t *th, void *ud) {\n"
@@ -976,7 +976,7 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
             },
             {
                 .num   = "04",
-                .title = "Scale optical effects cleanly via `iui_ctx_gpu_tier()`",
+                .title = "Scale optical effects cleanly across GPUs",
                 .body  = "Backends inspect renderer capabilities and sustained frame times to expose `iui_gpu_tier_t`: `IUI_GPU_TIER_FULL`, `IUI_GPU_TIER_LOW_POWER`, or `IUI_GPU_TIER_SOFTWARE`. On software renderers or constrained iGPUs, heavy blur passes and ambient backdrops automatically simplify to crisp tonal glass.",
             },
         },
@@ -1021,7 +1021,7 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
             {
                 .num   = "03",
                 .title = "Choose `.lang` for built-ins vs. `.lang_name` for custom languages",
-                .body  = "Use `IUI_CODE_BLOCK` for copyable snippets, `IUI_SHELL_CMD` for terminal commands, and `IUI_CODE_EDITOR` for full editing. Set `.lang =` `IUI_LANG_C11`, `IUI_LANG_JSON`, or `IUI_LANG_SH` for built-in highlighters; set `.lang_name = \"rust\"` when referencing a custom tokenizer registered via `iui_syntax_register_lang()`.",
+                .body  = "Use `IUI_CODE_BLOCK` for copyable snippets, `IUI_SHELL_CMD` for terminal commands, and `IUI_CODE_EDITOR` for full editing. Set `.lang =` `IUI_LANG_C11`, `IUI_LANG_JSON`, or `IUI_LANG_SH` for built-in highlighters, or pass `.lang_name = \"rust\"` for a custom registered tokenizer.",
             },
             {
                 .num   = "04",
@@ -1029,8 +1029,8 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
                 .body  = "`iui_clipboard_set()` works identically on Wayland and in the browser. On touch devices in WebAssembly, focusing any text field activates an accessible keyboard proxy so virtual keyboards, autocorrect, and CJK composition work naturally.",
             },
         },
-        .gotcha_title = "Read `iui_doc_version_sig()` with `iui_sig_get_i32()`, and always destroy standalone docs",
-        .gotcha_body  = "Because `iui_doc_version_sig()` returns an untyped `iui_sig_t`, passing it to `iui_get()` triggers a `_Generic` compile error; always use `iui_sig_get_i32()`. And whenever you call `iui_doc_create()`, pair it with `iui_on_cleanup()` calling `iui_doc_destroy()` so unmounting the view never leaks the gap buffer.",
+        .gotcha_title = "Read doc versions with `iui_sig_get_i32()`, and destroy standalone docs",
+        .gotcha_body  = "Because `iui_doc_version_sig` returns an untyped `iui_sig_t`, passing it to `iui_get()` triggers a `_Generic` compile error; always use `iui_sig_get_i32()`. Pair `iui_doc_create()` with `iui_on_cleanup()` calling `iui_doc_destroy()` so unmounting never leaks.",
     },
 
     /* 08: components */
@@ -1123,7 +1123,7 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
             },
         },
         .gotcha_title = "Don't push a new history entry while replaying Back or Forward",
-        .gotcha_body  = "When `on_route()` or your `IUI_EV_NAV_BACK` handler runs, guard `navigate_to()` with a `bool replaying_history` flag. Calling `iui_ctx_history_push()` while replaying Back wipes out the Forward stack.",
+        .gotcha_body  = "When `on_route()` or `IUI_EV_NAV_BACK` runs, guard `navigate_to()` with a `bool replaying_history` flag. Calling `iui_ctx_history_push` while replaying Back wipes out the Forward stack.",
     },
 
     /* 10: wcag */
@@ -1138,7 +1138,7 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
             {
                 .num   = "01",
                 .title = "Every widget maintains a persistent accessibility tree",
-                .body  = "Roles (`iui_a11y_set_role()`), accessible names (`iui_a11y_set_label()`), heading levels (`iui_a11y_set_heading_level()`), and live states sit right alongside the scene graph. In WebAssembly, an incremental ARIA bridge mirrors that tree to the DOM at `0` `axe-core` violations.",
+                .body  = "Roles via `iui_a11y_set_role()`, accessible names via `iui_a11y_set_label()`, heading levels, and live states sit right alongside the scene graph. In WebAssembly, an incremental ARIA bridge mirrors that tree to the DOM at `0` `axe-core` violations.",
             },
             {
                 .num   = "02",
@@ -1153,7 +1153,7 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
             {
                 .num        = "04",
                 .title      = "Gate releases with `lint` -> `verify` -> `audit --explore`",
-                .body       = "Run `igni lint` (" IUI_BENCH_LINT_MS_STR ") for static hygiene, `igni verify --view` (" IUI_BENCH_VERIFY_FAST_S_STR ") across viewports, font scales, and themes, and `igni audit --explore` (" IUI_BENCH_AUDIT_EXPLORE_S_STR ") to exercise clicks, `Tab`, overlays, and `iui_theme_reduced_motion` (`--reduced-motion`).",
+                .body       = "Run `igni lint` (" IUI_BENCH_LINT_MS_STR ") for static hygiene, `igni verify --view` (" IUI_BENCH_VERIFY_FAST_S_STR ") across viewports, font scales, and themes, and `igni audit --explore` (" IUI_BENCH_AUDIT_EXPLORE_S_STR ") to exercise clicks, `Tab`, overlays, and `--reduced-motion`.",
                 .shell_cmd  = "igni lint my_app/main.c && igni verify --bin ./my_app/my_app --view \"default:\" --wcag-200 && igni audit --bin ./my_app/my_app --explore --reduced-motion",
                 .code_title = "reduced_motion.c",
                 .code       =
@@ -1177,8 +1177,8 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
         .steps = {
             {
                 .num   = "01",
-                .title = "Keep UI code isolated behind `iui_backend_vtable_t`",
-                .body  = "Ignite UI's core library compiles as plain ISO C11 (`-std=c11`) with zero OS, Wayland, Vulkan, or font headers. `iui_backend_vtable_t` handles windowing, text metrics, clipboard, and submitting compiled draw plans (`iui_render_plan_compile()`).",
+                .title = "Keep UI isolated behind the backend vtable",
+                .body  = "Ignite UI's core library compiles as plain ISO C11 (`-std=c11`) with zero OS, Wayland, Vulkan, or font headers. `iui_backend_vtable_t` handles windowing, text metrics, clipboard, and submitting compiled draw plans.",
             },
             {
                 .num   = "02",

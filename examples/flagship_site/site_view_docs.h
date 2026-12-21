@@ -2077,8 +2077,8 @@ static void docs_mount_page_content(iui_ctx_t *ctx, iui_node_t parent, void *ud)
                     if (guide->gotcha_title && guide->gotcha_body) {
                         IUI_BOX(&(iui_box_t){
                             .layout = { .dir = IUI_DIR_ROW, .align_y = IUI_STRETCH,
-                                        .gap = iui_rem(0.75f), .w = iui_pct(100.0f),
-                                        .pad = compact ? iui_pad_xy_rem(0.85f, 0.75f)
+                                        .gap = iui_rem(compact ? 0.45f : 0.75f), .w = iui_pct(100.0f),
+                                        .pad = compact ? iui_pad_xy_rem(0.45f, 0.65f)
                                                        : iui_pad_xy_rem(1.05f, 0.85f) },
                             .style  = { .bg_tok = IUI_TOK_SURFACE_ELEVATED, .border_tok = IUI_TOK_NONE,
                                         .border_w = 0.0f, .radius_rem = 0.55f },

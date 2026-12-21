@@ -2164,6 +2164,7 @@ export async function mountIgniteUI(canvas, opts = {}) {
     frameCount++;
     if (window.__ignite) window.__ignite.frameCount = frameCount;
     const stepNow = Math.max(now, performance.now());
+    flushPendingPtr();
     if (atlas.beginFrame() && wasm.iui_wasm_force_redraw) {
       wasm.iui_wasm_force_redraw();
     }
@@ -2208,7 +2209,11 @@ export async function mountIgniteUI(canvas, opts = {}) {
     const renderMs = performance.now() - rt0;
 
     const cur = wasm.iui_wasm_cursor();
-    canvas.style.cursor = CURSORS[cur] || "default";
+    const curStr = CURSORS[cur] || "default";
+    if (curStr !== lastCursorStr) {
+      lastCursorStr = curStr;
+      canvas.style.cursor = curStr;
+    }
     const wantsFrame = wasm.iui_wasm_wants_frame ? (wasm.iui_wasm_wants_frame() !== 0) : false;
 
     // Sustained frame-time watchdog: step FULL -> LOW_POWER after ~20 consecutive slow (>28ms) active frames
@@ -2257,19 +2262,34 @@ export async function mountIgniteUI(canvas, opts = {}) {
   }
   scheduleFn = schedule;
 
+  let cachedRect = null;
+  let lastCursorStr = "";
+  let pendingPtrDirty = false;
+  let pendingPtrX = 0.0;
+  let pendingPtrY = 0.0;
+  let pendingPtrMs = 0.0;
+
+  function flushPendingPtr() {
+    if (!pendingPtrDirty) return;
+    pendingPtrDirty = false;
+    wasm.iui_wasm_pointer_move(pendingPtrX, pendingPtrY, pendingPtrMs);
+  }
+
   const markResize = () => {
+    cachedRect = null;
     resizeDirty = true;
     schedule();
   };
   window.addEventListener("resize", markResize);
+  window.addEventListener("scroll", () => { cachedRect = null; }, { passive: true });
   if (typeof ResizeObserver === "function") {
     const ro = new ResizeObserver(markResize);
     ro.observe(canvas);
   }
 
   const relPos = (ev) => {
-    const r = canvas.getBoundingClientRect();
-    return [ev.clientX - r.left, ev.clientY - r.top];
+    if (!cachedRect) cachedRect = canvas.getBoundingClientRect();
+    return [ev.clientX - cachedRect.left, ev.clientY - cachedRect.top];
   };
 
   // ==================== Mobile Touch Scroll, Momentum & Virtual Keyboard Bridge ====================
@@ -2461,6 +2481,9 @@ export async function mountIgniteUI(canvas, opts = {}) {
     }
   }
 
+  canvas.addEventListener("pointerenter", () => {
+    cachedRect = canvas.getBoundingClientRect();
+  });
   canvas.addEventListener("pointermove", (ev) => {
     const [x, y] = relPos(ev);
     if (ev.pointerType === "touch") {
@@ -2469,16 +2492,22 @@ export async function mountIgniteUI(canvas, opts = {}) {
       }
       return;
     }
-    wasm.iui_wasm_pointer_move(x, y, performance.now());
+    /* Coalesce 1000Hz pointer bursts per rAF (identical to Wayland wl_flush_pending_motion) */
+    pendingPtrX = x;
+    pendingPtrY = y;
+    pendingPtrMs = performance.now();
+    pendingPtrDirty = true;
     schedule();
   });
   canvas.addEventListener("pointerleave", () => {
+    pendingPtrDirty = false;
     if (wasm.iui_wasm_pointer_leave) {
       wasm.iui_wasm_pointer_leave(performance.now());
       schedule();
     }
   });
   canvas.addEventListener("pointerdown", (ev) => {
+    flushPendingPtr();
     const [x, y] = relPos(ev);
     if (ev.pointerType === "touch") {
       if (touchState.mode === "none") {
@@ -2494,6 +2523,7 @@ export async function mountIgniteUI(canvas, opts = {}) {
     schedule();
   });
   window.addEventListener("pointerup", (ev) => {
+    flushPendingPtr();
     const [x, y] = relPos(ev);
     if (ev.pointerType === "touch") {
       if (touchState.mode === "pointer" && ev.pointerId === touchState.id) {
@@ -2568,6 +2598,7 @@ export async function mountIgniteUI(canvas, opts = {}) {
 
   canvas.addEventListener("wheel", (ev) => {
     ev.preventDefault();
+    flushPendingPtr();
     cancelTouchMomentum();
     const [x, y] = relPos(ev);
     let dx = ev.deltaX, dy = ev.deltaY;

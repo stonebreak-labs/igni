@@ -6456,8 +6456,14 @@ struct iui_inspector {
     uint32_t    leave_lid;
     bool        enabled;
     bool        ovl_counted;
+    bool        pin_shown;
+    bool        hud_in_bottom;
+    float       last_ww;
+    float       last_wh;
+    iui_rect_t  last_pin_vis;
     iui_node_t  hovered;
     iui_node_t  pinned;
+    char        last_hud_txt[256];
 };
 
 static const char *node_kind_name(iui_node_kind_t k) {
@@ -6706,13 +6712,21 @@ static void insp_update_visual(iui_inspector_t *in) {
 
     /* 1. Pinned element highlight (semantic Warning/Amber, independent from live hover) */
     if (has_pin) {
-        uint32_t pidx = 0u;
-        if (iui_node_resolve(in->ctx, in->pin_box, &pidx)) {
-            in->ctx->nodes.style_hot[pidx].bg_color = iui_rgba_a(in->ctx->tokens.warning_fg, 0.12f);
-        }
         iui_rect_t pr = iui_node_rect(in->ctx, in->pinned);
-        (void)insp_place_box(in->ctx, in->pin_box, pr, win_r, NULL);
-    } else {
+        iui_rect_t pv = iui_rect_intersect(pr, win_r);
+        bool pin_changed = !in->pin_shown ||
+            fabsf(pv.x - in->last_pin_vis.x) > 0.25f || fabsf(pv.y - in->last_pin_vis.y) > 0.25f ||
+            fabsf(pv.w - in->last_pin_vis.w) > 0.25f || fabsf(pv.h - in->last_pin_vis.h) > 0.25f;
+        if (pin_changed) {
+            uint32_t pidx = 0u;
+            if (iui_node_resolve(in->ctx, in->pin_box, &pidx)) {
+                in->ctx->nodes.style_hot[pidx].bg_color = iui_rgba_a(in->ctx->tokens.warning_fg, 0.12f);
+            }
+            in->pin_shown = insp_place_box(in->ctx, in->pin_box, pr, win_r, &in->last_pin_vis);
+        }
+    } else if (in->pin_shown) {
+        in->pin_shown = false;
+        memset(&in->last_pin_vis, 0, sizeof(in->last_pin_vis));
         iui_node_set_display(in->ctx, in->pin_box, IUI_DISPLAY_NONE);
     }
 
@@ -6740,31 +6754,43 @@ static void insp_update_visual(iui_inspector_t *in) {
 
     /* 3. Bottom HUD summary (pinned takes precedence for inspection readout, else hovered) */
     iui_node_t cur = has_pin ? in->pinned : (has_hov ? in->hovered : IUI_NODE_NULL);
-    if (iui_node_is_null(cur)) {
-        iui_node_set_text(in->ctx, in->hud_txt,
-                          "Inspector Active \xE2\x80\x94 Hover to inspect, click to pin (Esc to close)");
-        insp_position_hud(in, false);
-        return;
-    }
+    bool win_resized = (fabsf(ww - in->last_ww) > 0.5f || fabsf(wh - in->last_wh) > 0.5f);
+    in->last_ww = ww;
+    in->last_wh = wh;
 
-    iui_rect_t r = iui_node_rect(in->ctx, cur);
-    iui_a11y_info_t ai;
-    memset(&ai, 0, sizeof(ai));
-    (void)iui_a11y_get_info(in->ctx, cur, &ai);
     char buf[256];
-    snprintf(buf, sizeof(buf), "%s #%u <%s> role=%s rect=[%.0f,%.0f %.0fx%.0f] \"%s\"",
-             has_pin ? "[PINNED]" : "[HOVER]",
-             cur.raw, node_kind_name(iui_node_kind(in->ctx, cur)),
-             iui_a11y_role_name(ai.role),
-             (double)r.x, (double)r.y, (double)r.w, (double)r.h,
-             ai.label ? ai.label : "");
-    iui_node_set_text(in->ctx, in->hud_txt, buf);
-
-    bool in_bottom = (r.y + r.h > wh - 76.0f && r.x < ww * 0.75f);
-    if (!in_bottom && hov_shown) {
-        in_bottom = (hov_vis.y + hov_vis.h > wh - 76.0f && hov_vis.x < ww * 0.75f);
+    bool in_bottom = false;
+    if (iui_node_is_null(cur)) {
+        snprintf(buf, sizeof(buf),
+                 "Inspector Active \xE2\x80\x94 Hover to inspect, click to pin (Esc to close)");
+    } else {
+        iui_rect_t r = iui_node_rect(in->ctx, cur);
+        iui_a11y_info_t ai;
+        memset(&ai, 0, sizeof(ai));
+        (void)iui_a11y_get_info(in->ctx, cur, &ai);
+        snprintf(buf, sizeof(buf), "%s #%u <%s> role=%s rect=[%.0f,%.0f %.0fx%.0f] \"%s\"",
+                 has_pin ? "[PINNED]" : "[HOVER]",
+                 cur.raw, node_kind_name(iui_node_kind(in->ctx, cur)),
+                 iui_a11y_role_name(ai.role),
+                 (double)r.x, (double)r.y, (double)r.w, (double)r.h,
+                 ai.label ? ai.label : "");
+        in_bottom = (r.y + r.h > wh - 76.0f && r.x < ww * 0.75f);
+        if (!in_bottom && hov_shown) {
+            in_bottom = (hov_vis.y + hov_vis.h > wh - 76.0f && hov_vis.x < ww * 0.75f);
+        }
     }
-    insp_position_hud(in, in_bottom);
+    bool hud_txt_changed = (strcmp(in->last_hud_txt, buf) != 0);
+    if (hud_txt_changed) {
+        size_t blen = strlen(buf);
+        if (blen >= sizeof(in->last_hud_txt)) blen = sizeof(in->last_hud_txt) - 1u;
+        memcpy(in->last_hud_txt, buf, blen);
+        in->last_hud_txt[blen] = '\0';
+        iui_node_set_text(in->ctx, in->hud_txt, in->last_hud_txt);
+    }
+    if (hud_txt_changed || in_bottom != in->hud_in_bottom || win_resized) {
+        in->hud_in_bottom = in_bottom;
+        insp_position_hud(in, in_bottom);
+    }
 }
 
 static void insp_key_cap(iui_ev_t *ev, void *ud) {
@@ -6791,6 +6817,7 @@ static void insp_move_cap(iui_ev_t *ev, void *ud) {
     iui_inspector_t *in = (iui_inspector_t *)ud;
     if (!in || !in->enabled) return;
     if (!insp_is_ignored(in, ev->target)) {
+        if (iui_node_eq(in->hovered, ev->target)) return;
         in->hovered = ev->target;
         insp_update_visual(in);
     } else if (!iui_node_is_null(in->hovered)) {
@@ -6927,7 +6954,7 @@ iui_inspector_t *iui_inspector_create(iui_ctx_t *ctx, iui_win_t win) {
         st.radius           = iui_radii_all(ctx->tokens.rad_sm);
         st.elev             = IUI_ELEV_3;
         st.inner_rim        = 0.14f;
-        st.backdrop_blur_px = 16.0f;
+        /* Keep Inspector hover badge crisp opaque popover (0 extra full-screen Kawase blur passes at z=960) */
         st.pointer_events   = IUI_PE_NONE;
         iui_node_set_style(ctx, in->hover_tag, &st);
     }
@@ -6958,7 +6985,7 @@ iui_inspector_t *iui_inspector_create(iui_ctx_t *ctx, iui_win_t win) {
         st.radius           = iui_radii_all(ctx->tokens.rad_md);
         st.elev             = IUI_ELEV_3;
         st.inner_rim        = 0.15f;
-        st.backdrop_blur_px = 18.0f;
+        /* Keep Inspector HUD pill crisp opaque popover (0 extra full-screen Kawase blur passes at z=960) */
         st.pointer_events   = IUI_PE_NONE;
         iui_node_set_style(ctx, in->hud_card, &st);
     }
@@ -6996,14 +7023,20 @@ void iui_inspector_set_enabled(iui_inspector_t *insp, bool enabled) {
     insp->enabled = enabled;
     ovl_set_open(insp->ctx, IUI_OVL_INSPECTOR, &insp->ovl_counted, enabled);
     if (!enabled) {
-        insp->pinned  = IUI_NODE_NULL;
-        insp->hovered = IUI_NODE_NULL;
+        insp->pinned         = IUI_NODE_NULL;
+        insp->hovered        = IUI_NODE_NULL;
+        insp->pin_shown      = false;
+        insp->last_hud_txt[0] = '\0';
+        memset(&insp->last_pin_vis, 0, sizeof(insp->last_pin_vis));
         iui_node_set_display(insp->ctx, insp->hl_box,    IUI_DISPLAY_NONE);
         iui_node_set_display(insp->ctx, insp->pin_box,   IUI_DISPLAY_NONE);
         iui_node_set_display(insp->ctx, insp->hover_tag, IUI_DISPLAY_NONE);
         iui_node_set_display(insp->ctx, insp->overlay,   IUI_DISPLAY_NONE);
     } else {
-        insp->pinned = IUI_NODE_NULL;
+        insp->pinned         = IUI_NODE_NULL;
+        insp->pin_shown      = false;
+        insp->last_hud_txt[0] = '\0';
+        memset(&insp->last_pin_vis, 0, sizeof(insp->last_pin_vis));
         iui_node_t hov = iui_hovered_node(insp->ctx);
         if (iui_node_is_alive(insp->ctx, hov) &&
             node_is_descendant_of(insp->ctx, hov, insp->win_root) &&

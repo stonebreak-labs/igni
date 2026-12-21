@@ -1685,7 +1685,7 @@ static void home_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
 
 /* ── Section 6 Helper: Built for AI Coding Agents + 4 Bundled Skills + 9 Monochrome Vector Marks ── */
 
-#define HOME_IGNI_AGENT_COUNT 9u
+#define HOME_IGNI_AGENT_COUNT 10u
 
 typedef struct {
     iui_node_t chips[HOME_IGNI_AGENT_COUNT];
@@ -1728,7 +1728,20 @@ static void home_igni_paint_agent_mark_(iui_ctx_t *ctx, uint32_t idx,
 
     switch (idx) {
         case 0u: {
-            /* 1. Claude Code — crisp 8-ray geometric starburst */
+            /* 1. Antigravity — exact Omarchy agy.svg 6-cubic arch silhouette */
+            iui_path_move_to(&pa, 18.931f, 19.283f);
+            iui_path_cubic_to(&pa, 19.878f, 19.994f, 21.300f, 19.520f, 19.997f, 18.217f);
+            iui_path_cubic_to(&pa, 16.087f, 14.425f, 16.917f,  4.000f, 12.059f,  4.000f);
+            iui_path_cubic_to(&pa,  7.202f,  4.000f,  8.031f, 14.425f,  4.122f, 18.217f);
+            iui_path_cubic_to(&pa,  2.700f, 19.638f,  4.240f, 19.994f,  5.188f, 19.283f);
+            iui_path_cubic_to(&pa,  8.860f, 16.795f,  8.624f, 12.412f, 12.059f, 12.412f);
+            iui_path_cubic_to(&pa, 15.495f, 12.412f, 15.258f, 16.795f, 18.931f, 19.283f);
+            iui_path_close(&pa);
+            fa = ink;
+            break;
+        }
+        case 1u: {
+            /* 2. Claude Code — crisp 8-ray geometric starburst */
             const float rc = 8.6f;
             const float rd = 7.7f * 0.70710678f;
             iui_path_move_to(&pa, 12.0f - rc, 12.0f); iui_path_line_to(&pa, 12.0f + rc, 12.0f);
@@ -1741,8 +1754,8 @@ static void home_igni_paint_agent_mark_(iui_ctx_t *ctx, uint32_t idx,
             fb = ink;
             break;
         }
-        case 1u: {
-            /* 2. Codex — crisp 6-lobe hexagonal interlocking knot */
+        case 2u: {
+            /* 3. Codex — crisp 6-lobe hexagonal interlocking knot */
             const float pi    = 3.14159265f;
             const float d     = 4.10f;
             const float r     = 4.45f;
@@ -1767,8 +1780,8 @@ static void home_igni_paint_agent_mark_(iui_ctx_t *ctx, uint32_t idx,
             swa = 1.48f * rem_scale;
             break;
         }
-        case 2u: {
-            /* 3. Gemini / Antigravity — crisp 4-point concave diamond star */
+        case 3u: {
+            /* 4. Gemini CLI — crisp 4-point concave diamond star */
             iui_path_move_to(&pa, 12.0f, 2.8f);
             iui_path_cubic_to(&pa, 12.0f, 8.2f, 15.8f, 12.0f, 21.2f, 12.0f);
             iui_path_cubic_to(&pa, 15.8f, 12.0f, 12.0f, 15.8f, 12.0f, 21.2f);
@@ -1778,8 +1791,8 @@ static void home_igni_paint_agent_mark_(iui_ctx_t *ctx, uint32_t idx,
             fa = ink;
             break;
         }
-        case 3u: {
-            /* 4. OpenCode — crisp geometric square-bracketed >_ terminal mark */
+        case 4u: {
+            /* 5. OpenCode — crisp geometric square-bracketed >_ terminal mark */
             iui_path_move_to(&pa, 6.4f, 4.4f);
             iui_path_line_to(&pa, 3.4f, 4.4f);
             iui_path_line_to(&pa, 3.4f, 19.6f);
@@ -1797,8 +1810,8 @@ static void home_igni_paint_agent_mark_(iui_ctx_t *ctx, uint32_t idx,
             swa = 1.75f * rem_scale;
             break;
         }
-        case 4u: {
-            /* 5. Cursor — crisp faceted isometric cube / angled cursor prism */
+        case 5u: {
+            /* 6. Cursor — crisp faceted isometric cube / angled cursor prism */
             iui_path_move_to(&pa, 12.0f, 3.0f);
             iui_path_line_to(&pa, 19.8f, 7.5f);
             iui_path_line_to(&pa, 12.0f, 12.0f);
@@ -1819,8 +1832,8 @@ static void home_igni_paint_agent_mark_(iui_ctx_t *ctx, uint32_t idx,
             swb = 1.60f * rem_scale;
             break;
         }
-        case 5u: {
-            /* 6. Grok — crisp circle intersected by a bold diagonal slash */
+        case 6u: {
+            /* 7. Grok — crisp circle intersected by a bold diagonal slash */
             iui_path_circle(&pa, 12.0f, 12.0f, 6.5f);
             sa  = ink;
             swa = 1.80f * rem_scale;
@@ -1830,8 +1843,8 @@ static void home_igni_paint_agent_mark_(iui_ctx_t *ctx, uint32_t idx,
             swb = 2.25f * rem_scale;
             break;
         }
-        case 6u: {
-            /* 7. GitHub Copilot — crisp rounded visor/goggles silhouette with two eye lenses */
+        case 7u: {
+            /* 8. GitHub Copilot — crisp rounded visor/goggles silhouette with two eye lenses */
             iui_path_rounded_rect(&pa, 3.0f, 7.4f, 18.0f, 10.2f, 4.5f);
             iui_path_move_to(&pa, 7.0f, 7.4f);
             iui_path_cubic_to(&pa, 7.8f, 4.4f, 16.2f, 4.4f, 17.0f, 7.4f);
@@ -1843,8 +1856,8 @@ static void home_igni_paint_agent_mark_(iui_ctx_t *ctx, uint32_t idx,
             swb = 2.20f * rem_scale;
             break;
         }
-        case 7u: {
-            /* 8. Amp — crisp sharp geometric lightning bolt */
+        case 8u: {
+            /* 9. Amp — crisp sharp geometric lightning bolt */
             iui_path_move_to(&pa, 13.6f, 2.8f);
             iui_path_line_to(&pa, 5.0f, 13.3f);
             iui_path_line_to(&pa, 11.3f, 13.3f);
@@ -1855,9 +1868,9 @@ static void home_igni_paint_agent_mark_(iui_ctx_t *ctx, uint32_t idx,
             fa = ink;
             break;
         }
-        case 8u:
+        case 9u:
         default: {
-            /* 9. Pi — crisp geometric pi glyph (horizontal bar + two clean stems, subtle right-foot curl) */
+            /* 10. Pi — crisp geometric pi glyph (horizontal bar + two clean stems, subtle right-foot curl) */
             iui_path_move_to(&pa, 4.4f, 8.0f);
             iui_path_quad_to(&pa, 5.4f, 6.4f, 7.2f, 6.4f);
             iui_path_line_to(&pa, 19.4f, 6.4f);
@@ -1923,9 +1936,10 @@ void site_home_mount_igni_agents_(iui_ctx_t *ctx, site_app_t *app, iui_node_t pa
         "ignite-ui-backends",
     };
     static const char *const k_agents[HOME_IGNI_AGENT_COUNT] = {
+        "Antigravity",
         "Claude Code",
         "Codex",
-        "Gemini / Antigravity",
+        "Gemini CLI",
         "OpenCode",
         "Cursor",
         "Grok",
