@@ -4,10 +4,10 @@
 
 ---
 
-## Active Phase: `v0.2.0` Horizon — M12 & M12b Independently Verified (`M0–M12b` Complete), Next Up: M12c Ruthless Binary Trimming, CLI Speedups & Zero-Bundler Web Code-Splitting
+## Active Phase: `v0.1.0` Public Launch Live ([ignite-ui.dev](https://ignite-ui.dev/)) — Next Up: Zero-Bundler Web Code-Splitting (M12c Track B) & GPU Image Pipeline (M13)
 
 > **Architecture Specification:** See [docs/architecture-v1.md](docs/architecture-v1.md) for the locked DOD Retained Scene Graph, Solid-style Signals, Post-FX & Vector GPU pipeline, and verification gates.
-> **Ogreland Stability Snapshot:** Pre-rewrite Clay `v0.3.0` is permanently archived at **`legacy-clay-v0.3.0`** for existing Ogreland consumers (`Multicast`, `Sentry Ward`, `Swampbox`, `ogre-bar`), keeping the `v0.1.0+` SemVer tag namespace clean for the rewritten framework under **Stonebreak Labs**. *(Never `git push` without explicit user approval.)*
+> **Release & Stability Snapshot:** **`v0.1.0`** is live publicly under the MIT License ([Release](https://github.com/stonebreak-labs/ignite-ui/releases/tag/v0.1.0) · [Live Site](https://ignite-ui.dev/)) with native `linux-x86_64` and `linux-arm64` artifacts. Pre-rewrite Clay `v0.3.0` is permanently archived at **`legacy-clay-v0.3.0`** for existing Ogreland consumers (`Multicast`, `Sentry Ward`, `Swampbox`, `ogre-bar`). *(Never `git push` without explicit user approval.)*
 
 ### `v0.1.0` Milestones
 1. **M0 — Snapshot & Spec *(Done)*:** Tagged `v0.3.0`; committed [docs/architecture-v1.md](docs/architecture-v1.md).
@@ -109,6 +109,7 @@
      - **Native Route History Navigation *(Done — Verified)*:** Added pure-C11 reactive 64-entry route history stack (`Alt+Left`/`Alt+Right` + Wayland mouse side-button `BTN_SIDE`/`BTN_EXTRA`, unified with browser `window.history` in WebAssembly).
      - **Runtime GPU Capability Tiering *(Done — Verified Native + Chromium)*:** Runtime `SOFTWARE`/`LOW_POWER`/`FULL` detection across Vulkan, WebGPU, and WebGL2 + sustained frame-time watchdog scaling optical passes gracefully (`1×` MSAA, crisp stepped tonal glass without blur thrash, paused ambient backdrops at rest -> `0%` idle CPU on low-end/no-GPU machines).
      - **WebAssembly Mobile Touch & Virtual Keyboard Parity *(Done — Verified Chromium Touch)*:** `touch-action: none`, single-finger momentum scroll, tap discrimination, and accessible `<textarea>` virtual keyboard + IME proxy (`0` `axe-core` violations), plus **Toolchain & CI Speed** comparison table on `#/benchmarks`.
+     - **Public `v0.1.0` Launch, Docs Overhaul & `x86_64`/`arm64` Release Pipeline *(Done — Verified Live)*:** Shipped MIT-licensed public repo, live WebAssembly site at **`https://ignite-ui.dev/`**, 4-job parallel push CI (`.github/workflows/ci.yml`), and coordinated tag-driven Release + GitHub Pages deployment (`.github/workflows/release.yml`) building `linux-x86_64` and `linux-arm64` (64 KB page-aligned for Apple Silicon Linux) static `igni` CLI, C11 SDK + Agent Skills, and stripped demos; added 13-chapter Docs Handbook + **229 auto-generated API docs** (`tools/gen_api_docs.c`) with clickable inline code chips (`IUI_PROSE`), proportional multi-line `IUI_TEXTAREA`, auto-generated live Hero proof strip (`tools/gen_benchmarks.c`), and zero-lag Element Inspector across native Vulkan & WebAssembly.
      - **Next in Track B:** True **Zero-Bundler WebAssembly Route Code Splitting** (shared-memory + shared-table `.wasm` route chunks, hover-prefetched, `< 1 ms` instantiation — zero Webpack/Vite/`node_modules`).
 6. **M13 — Direct-to-Metal GPU Image Pipeline & Native OS File Portals *(Unblocks Steam Island & Ogreland)*:**
    - Wire `IUI_IMAGE` RGBA8 texture upload + SDF rounded-rect clipping + `contain`/`cover`/`fill` across Vulkan, WebGPU WGSL, and WebGL2 GLSL ES 3.00 (zero heavy image deps in `src/core/`).
@@ -117,7 +118,7 @@
    - Add fine-grained reactive cell/row bindings to `IUI_TABLE` & 100k-row virtualized `IUI_DATA_GRID` (`0` node churn on live updates), add `.icon_sig` to buttons, make `iui_doc_t` scope-owned automatically, and tighten `_Generic` typed-signal widget ergonomics.
 8. **M15 — Pure-C11 Component Library Expansion (38 → 48+ Components, Dead-Code Stripped):**
    - **Async Data & Networking Primitives + Docs (Transport-Agnostic):** Reactive `iui_resource_t` (SolidJS `createResource` style on top of `iui_async_post` — idle/loading/ready/stale-refetch/error states, automatic stale-request cancellation, safe scope cleanup, zero HTTP/TLS deps in core), `Skeleton` (Reduced-Motion-safe), `Spinner` (4× MSAA vector arc), `Alert`, and `EmptyState` (with Retry action), plus a dedicated **"Async Data & Networking"** docs page & live interactive playground showing both native background-thread fetching and WebAssembly `fetch()` adapters.
-   - **Forms & Inspectors:** Accessible `FormField` wrapper (label + helper text + live inline validation errors + programmatic `invalid`/`required`/`errormessage` states & audit rules verifying every input has a visible bound label and error link), `TextArea` (proportional soft-wrap multi-line), searchable `Combobox` (single/multi-select), drag-to-scrub `NumberInput` with unit suffix.
+   - **Forms & Inspectors:** `TextArea` *(Done)*, accessible `FormField` wrapper (label + helper text + live inline validation errors + programmatic `invalid`/`required`/`errormessage` states & audit rules verifying every input has a visible bound label and error link), searchable `Combobox` (single/multi-select), drag-to-scrub `NumberInput` with unit suffix.
    - **Navigation & Lazy Loading:** First-class declarative **`IUI_ROUTER`** component (path patterns with `:param` matching, `#anchor` / URL fragment auto-scrolling to named section targets across native & browser, unified browser `window.history` + native Back/Forward history stack, window title sync, scoped mount/dispose) with built-in **Zero-Bundler Lazy WebAssembly Route Chunks** (hover-prefetched shared-memory side `.wasm` modules instantiated in `< 1 ms` on web, direct zero-overhead linking on native — documented in Docs Wiki, `BACKEND-GUIDE.md`, `igni doc`, and Agent Skills).
    - **Desktop & IDE Chrome:** `MenuBar` (`File | Edit | View` hover-switch cascading menus), virtualized `DataGrid` (resizable columns), GPU-shaded `ColorPicker` (2D plane + hue + hex + swatches, wired into Studio).
    - **Media & Charts:** GPU `Image` + `Avatar`, multi-series `Chart` (axes, gridlines, hover crosshair for `sysmon`), and `DatePicker`.
@@ -130,8 +131,8 @@
    - **Native OS Screen-Reader Bridges (`4.1.2` / `4.1.3`):** Optional Linux **AT-SPI2** (D-Bus) bridge draining `iui_a11y_drain_changes()`, plus Windows UIA and macOS NSAccessibility hooks.
    - **Optional Local-AI Semantic WCAG Audit (`igni audit --semantic`):** Opt-in local vision/LLM pass (e.g. local `llama.cpp` / Ollama OpenAI-compatible endpoint, zero cloud requirement, zero core bloat) inspecting rendered PNGs + accessibility tree JSON to catch the ~20% human-judgment WCAG criteria traditional deterministic linters miss (alt-text accuracy, color-only meaning, plain-language errors, contextual heading clarity) inside the same JSON build report.
    - **Direct Native Cross-Platform Backends *(Zero Middleware Bloat)*:** Direct **Windows** (Win32 + Vulkan/D3D12) and **macOS** (Cocoa + Metal) behind `iui_backend_vtable_t` (zero SDL3/GLFW wrapper tax).
-10. **Ogreland Migration, Steam Island & Public Launch (`v0.2.0+`):**
-   - Power **Steam Island** directly on `ignite-ui`, migrate Ogreland apps off archived `v0.3.0`, publish reproducible peer benchmarks vs. GPUI/Qt/React/SolidJS, and enable public GitHub + GitHub Pages *(only after explicit user approval)*.
+10. **Ogreland Migration, Steam Island & Reproducible Peer Benchmarks (`v0.2.0+`):**
+   - Power **Steam Island** directly on `ignite-ui`, migrate Ogreland apps off archived `legacy-clay-v0.3.0`, and publish reproducible peer benchmarks vs. GPUI/Qt/React/SolidJS *(Public GitHub, `https://ignite-ui.dev/`, and `v0.1.0` Releases shipped)*.
 
 ---
 
