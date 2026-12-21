@@ -897,13 +897,14 @@ static void home_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                             iui_a11y_set_heading_level(ctx, h2, 2u);
 #ifdef __wasm__
                             IUI_TEXT("No cloud sandbox, no node_modules, no 15-second Cargo rebuilds. "
-                                     "Edit the C11 below and hit Compile & Run \xE2\x80\x94 a ~90 KB C11-to-WebAssembly compiler "
-                                     "runs right inside this browser tab to hot-swap live GPU UI in milliseconds, even offline.",
+                                     "This entire GPU-rendered page \xE2\x80\x94 plus a ~90 KB C11-to-WebAssembly compiler \xE2\x80\x94 "
+                                     "ships smaller than a typical React bundle and boots before most sites finish hydrating a spinner. "
+                                     "Edit the C11 below and hit Compile & Run \xE2\x80\x94 zero server, works offline.",
                                      &(iui_text_t){ .role = IUI_TYPE_BODY, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true });
 #else
                             IUI_TEXT("No cloud sandbox, no node_modules, no 15-second Cargo rebuilds. "
-                                     "Edit the C11 below and hit Compile & Run \xE2\x80\x94 your local C compiler builds and "
-                                     "hot-swaps live native GPU UI inside this window in milliseconds.",
+                                     "This entire app ships smaller than a typical hero image \xE2\x80\x94 edit the C11 below "
+                                     "and watch your local C compiler hot-swap live GPU UI inside this window in milliseconds.",
                                      &(iui_text_t){ .role = IUI_TYPE_BODY, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true });
 #endif
                         }
