@@ -1,21 +1,66 @@
 ---
 name: ignite-ui-testing
 description: >-
-  Complete zero-Python pure-C11 agent testing & verification playbook for Ignite UI v0.1.0.
-  Covers igni lint, igni verify, igni audit, Playwright-grade igni ctl
-  (run, locators, hover-label, move-sweep, drag-label, wait, screenshot-node, screenshot-full,
-  comments, assertions, batch, trace), igni learn, live hot-reload igni workbench collaboration
-  with Figma-style inline review comments, headless Vulkan 0-LSB roundtrip PNG checks, and
-  Chromium WASM checks.
+  Complete zero-browser, zero-Python pure-C11 developer & agent testing playbook for
+  Ignite UI. Centers on the live hot-reload igni workbench co-development workflow
+  (breakpoints, zoom, Element Inspector, Figma-style inline review comments) backed by
+  igni lint, multi-DPI igni verify (--dpi 1.0,1.25,1.5), igni audit, Playwright-grade
+  igni ctl (run, locators, hover-label, move-sweep, drag-label, touch-swipe, touch-tap,
+  dpi, wait, screenshot-node, screenshot-full, comments, assertions, trace), igni learn,
+  and igni doctor --check-drift.
 ---
 
-# Ignite UI Testing Playbook (`v0.1.0`)
+# Ignite UI Testing Playbook
 
-Every test tool in Ignite UI ships inside **one compiled pure-C11 binary (`bin/igni`, plus `278 KB` static `bin/musl/igni` for CI)** with machine-readable `--json` output and zero Python dependencies.
+Every test, hot-reload, and verification tool in Ignite UI ships inside **one compiled pure-C11 binary (`bin/igni`, plus `278 KB` static `bin/musl/igni` for CI)** with machine-readable `--json` output — **zero browser, zero Node, and zero Python**.
+
+Start UI work inside **`igni workbench`** so humans and agents share one live visual canvas, then let `igni lint`, `igni verify`, `igni audit`, `igni ctl`, and `igni doctor --check-drift` act as the automated mechanical safety net around the studio.
 
 ---
 
-## 1. Static Design-System & Core-Isolation Lint (`igni lint`)
+## 1. Primary Workflow: Live Hot-Reload Workbench (`igni workbench`)
+
+All UI design, layout, component, and polish work starts inside the live hot-reloading Workbench window (including the entire Flagship Website via `build/flagship_site_mod.so`):
+
+```bash
+# 1. Build a hot-reloadable .so module (demo or full Flagship Website)
+make build/demo_mod.so flagship-mod
+
+# 2. Launch the live hot-reloading Workbench (--live exposes /tmp/ignite-workbench.sock)
+./bin/igni workbench \
+  --module build/flagship_site_mod.so \
+  --watch examples/flagship_site/site_view_home.h \
+  --build-cmd "make flagship-mod" \
+  --live --size 1440x900
+
+# 3. Iterate live with < 2 ms route-preserving .so hot-reloads, Breakpoint
+#    (Full/XS/SM/MD/LG), Zoom (100%/125%/150%), Dark/Light, Element Inspector
+#    (Ctrl+Shift+I), and Figma-style Inline Review Comments (Ctrl+Shift+C):
+./bin/igni ctl --sock /tmp/ignite-workbench.sock workbench-status
+./bin/igni ctl --sock /tmp/ignite-workbench.sock comments --open
+./bin/igni ctl --sock /tmp/ignite-workbench.sock route "#/studio"
+./bin/igni ctl --sock /tmp/ignite-workbench.sock locators interactive
+./bin/igni ctl --sock /tmp/ignite-workbench.sock reload        # Rebuilds & swaps .so in < 2 ms, keeping route/state!
+./bin/igni ctl --sock /tmp/ignite-workbench.sock assert-audit
+./bin/igni ctl --sock /tmp/ignite-workbench.sock comment-resolve 1 "Fixed layout & verified 0 audit issues."
+./bin/igni ctl --sock /tmp/ignite-workbench.sock screenshot-full /tmp/live_full.png
+```
+
+Headless workbench verification works identically through `igni ctl run`:
+```bash
+./bin/igni ctl run --bin ./bin/igni --subcmd workbench --size 1280x760 \
+  --cmd 'workbench-status; route "#/studio"; reload; workbench-status; assert-audit' \
+  -- --module build/flagship_site_mod.so
+```
+
+### 1.1 Mandatory Interactive Coverage Rules (Host Chrome, Carets & Stateful Exploration)
+- **Automated stateful exploration & mouse↔keyboard handoffs (zero Frame-0 blind spots):** Before any UI sign-off, exercise every live interactive control, every opened overlay state (popovers, modals, drawers, selects, context menus — all clamped inside their enclosing `iui_node_is_portal_root()` stage), and every mouse↔keyboard transition — asserting visible focus-ring transitions on keyboard-mode entry, zero silent `Tab`/`Shift+Tab` stalls or keyboard traps, context-aware `Tab` resumption after clicking non-focusable content, and zero WCAG/layout/portal-containment violations inside every reached state. Never treat Frame-0 static matrices or keyboard-only happy paths as sufficient.
+- **Exercise every host wrapper control:** When testing host shells like `igni workbench`, click and visually verify *every* host toolbar button (`Full`/`XS`/`SM`/`MD`/`LG`, zoom presets `100%`/`125%`/`150%`, `Reload`, `Inspector`, `Comment`, `Pins`, `Theme`) in addition to the hosted app — never leave host chrome untested.
+- **Zoom-crop text carets & inline code chips via `screenshot-node`:** Whenever testing or modifying text inputs, `IUI_TEXTAREA`, code editors, or `IUI_PROSE` inline code chips, capture a close-up `screenshot-node` crop and visually verify the caret sits cleanly between characters without overlapping glyph stems and inline pill chips never collide with surrounding `(`, `)`, or `,` punctuation.
+
+---
+
+## 2. Static Design-System & Core-Isolation Lint (`igni lint`)
 
 Token-aware multi-line C11 lexer checking `CORE_ISOLATION`, `NO_LEGACY_CLAY`, `RAW_PIXEL_BP`, `RAW_FIXED_PX`, `RAW_COLOR_LIT`, `DIM_FG_MUTED`, `PIPE_CARET`, `SNPRINTF_SELF`, and `ICON_BTN_NO_A11Y`:
 
@@ -29,9 +74,9 @@ Token-aware multi-line C11 lexer checking `CORE_ISOLATION`, `NO_LEGACY_CLAY`, `R
 
 ---
 
-## 2. Parallel Multi-Viewport × Font × Theme Audit (`igni verify`)
+## 3. Parallel Multi-Viewport × Fractional-DPI × Font × Theme Audit (`igni verify`)
 
-Fans out headless `--audit-json` executions across all CPU cores via POSIX `fork`/`exec`/`poll` with `PR_SET_PDEATHSIG` cleanup:
+Fans out headless `--audit-json` executions across all CPU cores via POSIX `fork`/`exec`/`poll` with `PR_SET_PDEATHSIG` cleanup — including **fractional-DPI sweeps (`--dpi 1.0,1.25,1.5`)** so physical-pixel text wrapping, overhang padding, and layout geometry stay tight across desktop and HiDPI scales:
 
 ```bash
 ./bin/igni verify --json \
@@ -39,18 +84,19 @@ Fans out headless `--audit-json` executions across all CPU cores via POSIX `fork
   --view "home:--route /" \
   --view "manifesto:--route /manifesto" \
   --viewports 310x620,450x540,760x620,1040x700,1280x760 \
+  --dpi 1.0,1.25,1.5 \
   --fonts 12,16,20 --themes dark,light \
   --out-dir /tmp/verify_pngs
 ```
 
-Enforces all **15 runtime audit rules**: `OVERFLOW_X`, `CHILD_OVERFLOW_X`, `CHILD_OVERFLOW_Y`, `TEXT_OVERFLOW`, `SIBLING_OVERLAP`, `CONTRAST_LOW`, `HIT_TARGET_SMALL`, `A11Y_LABEL_EMPTY`, `ARTWORK_DIMMED`, `FOCUS_OUT_OF_VIEW`, `NON_TEXT_CONTRAST`, `FOCUS_RING_CONTRAST`, `FOCUS_OBSCURED`, `HEADING_ORDER`, and `DUPLICATE_LABEL`.
+`iui_audit_window()` enforces all **15 runtime audit rules**: `OVERFLOW_X`, `CHILD_OVERFLOW_X`, `CHILD_OVERFLOW_Y`, `TEXT_OVERFLOW`, `SIBLING_OVERLAP`, `CONTRAST_LOW`, `HIT_TARGET_SMALL`, `A11Y_LABEL_EMPTY`, `ARTWORK_DIMMED`, `FOCUS_OUT_OF_VIEW`, `NON_TEXT_CONTRAST`, `FOCUS_RING_CONTRAST`, `FOCUS_OBSCURED`, `HEADING_ORDER`, and `DUPLICATE_LABEL` — including **Universal Portal-Root Containment** (flagging any overlay or anchored child that escapes its nearest `iui_node_is_portal_root()` ancestor) and **per-span WCAG AA contrast** for `IUI_PROSE` inline code chips against their pill background.
 
 ---
 
-## 3. One-Command Audit + Theme Roundtrip + Anti-Flicker (`igni audit`)
+## 4. One-Command Audit + Theme Roundtrip + Anti-Flicker (`igni audit`)
 
 Boots any Ignite UI binary headlessly on a temporary `--ctl-sock` and runs:
-1. Full geometric + WCAG audit across requested `--routes`
+1. Full geometric, portal-containment, and WCAG audit across requested `--routes`
 2. Atomic `Dark -> Light -> Dark` roundtrip pixel-diff (exact **0-LSB / `0.0000%` drift** across every pixel!)
 3. Consecutive steady-cursor frame-hash anti-flicker check (must equal `0` flicker!)
 4. Optional `--explore` stateful interactive walk and `--screenshots-dir <dir>` PNG export for visual inspection
@@ -62,15 +108,15 @@ Boots any Ignite UI binary headlessly on a temporary `--ctl-sock` and runs:
 
 ---
 
-## 4. Playwright-Grade Live Driver & One-Command Runner (`igni ctl`)
+## 5. Playwright-Grade Live Driver & One-Command Runner (`igni ctl`)
 
-`igni ctl` gives coding agents and humans **100% parity with real desktop interaction** — both headlessly in one command (`igni ctl run`) and against any running Wayland window (`--sock /tmp/app.sock`).
+`igni ctl` gives coding agents and humans **100% parity with real desktop and touch interaction** — both headlessly in one command (`igni ctl run`) and against any running Wayland window (`--sock /tmp/app.sock`).
 
-### 4.1 One-Command Headless Runner (`igni ctl run`)
+### 5.1 One-Command Headless Runner (`igni ctl run`)
 Automatically spawns the app with `--headless --ctl-sock <tmp>`, waits until `ping` succeeds, runs every command/assertion in order, sends `quit`, and reaps the child with kernel-guaranteed `PR_SET_PDEATHSIG(SIGKILL)` cleanup (zero leaked sockets or zombie processes):
 
 ```bash
-./bin/igni ctl run --bin ./bin/ignite-ui-site --size 1280x760 --cmd '
+./bin/igni ctl run --bin ./bin/ignite-ui-site --size 1280x760 --dpi 1.25 --cmd '
   assert-audit;
   assert-visible "Ignite UI";
   assert-cursor "Themes" pointer;
@@ -90,7 +136,7 @@ Automatically spawns the app with `--headless --ctl-sock <tmp>`, waits until `pi
 '
 ```
 
-### 4.2 Complete Command Reference
+### 5.2 Complete Command Reference
 
 - **Semantic Discovery & Live Perception (Zero Flying Blind):**
   - `locators [role|interactive|all]` — structured RFC 8259 JSON of all visible nodes (`id`, `role`, `label`, `text`, `rect`, `in_viewport`, `interactive`, `disabled`, `focused`, `hovered`, `checked`, `value`, `min`, `max`, `cursor`, `truncated`) plus top-level `tooltip`, `viewport`, and `layout_passes`.
@@ -105,13 +151,14 @@ Automatically spawns the app with `--headless --ctl-sock <tmp>`, waits until `pi
   - `comment-add <x> <y> <text...>` — drop a numbered Figma-style review pin at `(x, y)` anchored to the hosted element.
   - `comment-resolve <id> [reply...]` — mark review comment `#id` resolved with an optional agent reply.
   - `comment-reopen <id>` / `comment-delete <id>` / `comment-clear` — reopen, delete, or clear review comments.
-- **100% Human Input Parity:**
+- **100% Human Input Parity (Pointer, Touch & Keyboard):**
   - Pointer & Hover: `hover <x> <y>`, `hover-label <label>`, `move-sweep <x0> <y0> <x1> <y1> <steps> <step_ms>` (interpolated trajectory reporting cursor & tooltip transitions).
   - Clicks & Buttons: `click`, `rclick`, `mclick`, `dblclick`, `tripleclick`, `click-label`, `rclick-label`, `dblclick-label`, `tripleclick-label`, `mouse-down`, `mouse-up`.
   - Drags: `drag <x0> <y0> <x1> <y1> [steps]`, `drag-label <label> <from_frac> <to_frac> [steps]` (returns `value_before`, `value_after`, `layout_passes_delta`), `drag-between <src_label> <dst_label> [steps]`.
+  - Native Touch (drives C11 core touch drag slop, axis locking, rolling-window fling velocity & inertial momentum directly): `touch-down <id> <x> <y>`, `touch-move <id> <x> <y>`, `touch-up <id> <x> <y>`, `touch-cancel <id>`, `touch-tap <x> <y>`, `touch-swipe <x0> <y0> <x1> <y1> [steps] [step_ms]`.
   - Scroll & Focus: `scroll <x> <y> <dx> <dy>`, `scroll-to-label <label>`, `scroll-label <label> <dx> <dy>`, `scroll-top`, `scroll-bottom`, `focus-label <label>`.
-  - Keyboard & Simulation Clock: `key <Ctrl+K|Ctrl+J|Ctrl+Shift+I|Ctrl+C|Ctrl+V|Ctrl+Z|Shift+Tab|...>`, `type <text>`, `ime-preedit <text>`, `wait <ms> [step_ms]` (alias `tick`, deterministically advances timers, 144Hz springs, tooltip hover delays, and smooth scroll).
-  - Viewport & Theme: `resize <w> <h>`, `font <px>`, `theme <dark|light|toggle|preset 0..3>`.
+  - Keyboard & Simulation Clock: `key <Ctrl+K|Ctrl+J|Ctrl+Shift+I|Ctrl+C|Ctrl+V|Ctrl+Z|Shift+Tab|...>`, `type <text>`, `ime-preedit <text>`, `wait <ms> [step_ms]` (alias `tick`, deterministically advances timers, 144Hz springs, inertial touch flings, tooltip hover delays, and smooth scroll).
+  - Viewport, Fractional DPI & Theme: `resize <w> <h>`, `dpi <scale>` (live DPI scale switching, e.g. `dpi 1.25` / `dpi 1.5`), `font <px>`, `theme <dark|light|toggle|preset 0..3>`.
 - **Full-Page & Element Visual Capture (Zero Blind Spots Below the Fold):**
   - `screenshot <out.png>` — full viewport PNG.
   - `screenshot-node <label> <out.png> [pad_px]` — auto-scrolls `<label>` into view and writes a crisp cropped PNG around its bounds.
@@ -125,7 +172,7 @@ Automatically spawns the app with `--headless --ctl-sock <tmp>`, waits until `pi
   - `assert-pixel-changed <a.png> <b.png> [--min-pct 0.05]`
   - `assert-audit`, `check-flicker [N]`, `roundtrip-theme`, `assert-zero-layout <cmd...>`.
 
-### 4.3 Hover-Sweep & Tooltip Delay Verification Recipe
+### 5.3 Hover-Sweep & Tooltip Delay Verification Recipe
 Always verify tooltips do not flash during pointer sweeps and only appear after the ~450 ms desktop hover delay:
 
 ```bash
@@ -140,51 +187,11 @@ Always verify tooltips do not flash during pointer sweeps and only appear after 
 '
 ```
 
-### 4.4 Causal Signal/Layout Tracing (`--trace-json` & `igni ctl trace`)
+### 5.4 Causal Signal/Layout Tracing (`--trace-json` & `igni ctl trace`)
 Inspect exact `signal_write -> node_dirty -> layout_solve -> render_compile` causality with zero runtime overhead when disabled:
 ```bash
 ./bin/ignite-ui-hello --trace-json --size 800x600
 ```
-
----
-
-## 5. Live Hot-Reload Human + Agent Collaboration Loop (`igni workbench`)
-
-Humans and coding agents can share **one live hot-reloading Wayland window** (even for the entire Flagship Website via `build/flagship_site_mod.so`!):
-
-```bash
-# 1. Build a hot-reloadable .so module (demo or full Flagship Website)
-make build/demo_mod.so flagship-mod
-
-# 2. Launch the live window with --ctl-sock (or --live for /tmp/ignite-workbench.sock)
-./bin/igni workbench \
-  --module build/flagship_site_mod.so \
-  --watch examples/flagship_site/site_view_home.h \
-  --build-cmd "make flagship-mod" \
-  --ctl-sock /tmp/ignite-live.sock --size 1440x900
-
-# 3. In parallel, agents (or scripts) inspect, read human review pins, hot-reload & resolve!
-./bin/igni ctl --sock /tmp/ignite-live.sock workbench-status
-./bin/igni ctl --sock /tmp/ignite-live.sock comments --open
-./bin/igni ctl --sock /tmp/ignite-live.sock route "#/studio"
-./bin/igni ctl --sock /tmp/ignite-live.sock locators interactive
-./bin/igni ctl --sock /tmp/ignite-live.sock reload        # Rebuilds & swaps .so in ~1 ms, keeping state/route!
-./bin/igni ctl --sock /tmp/ignite-live.sock assert-audit
-./bin/igni ctl --sock /tmp/ignite-live.sock comment-resolve 1 "Fixed layout & verified 0 audit issues."
-./bin/igni ctl --sock /tmp/ignite-live.sock screenshot-full /tmp/live_full.png
-```
-
-Headless workbench verification works identically with `igni ctl run`:
-```bash
-./bin/igni ctl run --bin ./bin/igni --subcmd workbench --size 1280x760 \
-  --cmd 'workbench-status; route "#/studio"; reload; workbench-status; assert-audit' \
-  -- --module build/flagship_site_mod.so
-```
-
-### 5.1 Mandatory Interactive Coverage Rules (Host Chrome, Carets & Stateful Exploration)
-- **Automated stateful exploration & mouse↔keyboard handoffs (zero Frame-0 blind spots):** Before any UI sign-off, run automated stateful exploration across every live interactive control, every opened overlay state (popovers, modals, drawers, selects, context menus), and every mouse↔keyboard transition — asserting visible focus-ring transitions on keyboard-mode entry, zero silent `Tab`/`Shift+Tab` stalls or keyboard traps, context-aware `Tab` resumption after clicking non-focusable content, and zero WCAG/layout audit violations inside every reached state. Never treat Frame-0 static matrices or keyboard-only happy paths as sufficient.
-- **Exercise every host wrapper control:** When testing host shells like `igni workbench`, click and visually verify *every* host toolbar button (`Full`/`XS`/`SM`/`MD`/`LG`, zoom presets `100%`/`125%`/`150%`, `Reload`, `Inspector`, `Comment`, `Pins`, `Theme`) in addition to the hosted app — never leave host chrome untested.
-- **Zoom-crop text carets & selections via `screenshot-node`:** Whenever testing or modifying text inputs or code editors, use `igni ctl` to click/type/arrow-move the caret mid-line, capture a close-up `screenshot-node` crop, and visually verify the caret sits cleanly between characters without overlapping glyph stems.
 
 ---
 
@@ -199,9 +206,12 @@ Feed JSON failures from `igni lint`, `igni verify`, or `igni audit` into a dedup
 
 ---
 
-## 7. Headless Vulkan, WASM Chromium & Drift Gates
+## 7. Zero-Browser Pure-C11 Verification Principle & Drift Gates
 
-1. **Toolchain & zero-drift check:** `./bin/igni doctor --check-drift --json`
-2. **Full C11 CI (`gcc`, `clang`, `musl-gcc -static`, `wasm32`, `ASan+UBSan+LSan`):** `make check`
-3. **Browser WASM verification:** Build `make wasm`, serve `site/`, and verify `0` console/JS/WGSL/GLSL errors across Chromium WebGPU and WebGL2 fallbacks.
-4. **Visual inspection:** Capture both viewport and full-page (`screenshot-full`) + cropped control (`screenshot-node`) PNGs and inspect them directly via `read_file` before final sign-off.
+**Zero-Browser Pure-C11 Verification Principle:** Everything in `igni` and `make check` MUST validate **100% natively in pure C11 with zero browser, zero Node, and zero Python**. Under the **Thin-Host Law**, platform glue (`wayland`, `wasm`, `site/ignite_host.js`) only forwards raw OS events (`iui_input_pointer_*`, `iui_input_touch_down/move/up/cancel`, `iui_input_wheel`, `iui_input_key`, `iui_input_text`) and executes pre-computed draw commands. If a bug ever seems to "need a browser to test", treat that as an architectural signal that logic leaked into JavaScript — collapse that logic back into core C11 and guard it mechanically inside `igni` (`igni verify --dpi`, `igni ctl touch-swipe`, `igni doctor --check-drift`).
+
+1. **Toolchain, API & Web-Shell zero-drift check:** `./bin/igni doctor --check-drift --json`
+   - Verifies zero retired Clay or legacy CLI references, header/schema/API-doc sync, and Web-Shell hygiene on `site/index.html` + `site/ignite_host.js` (`100dvh` instead of static `100vh`, `visualViewport` resize tracking, `overscroll-behavior: none`, `GlyphAtlas` physical-pixel rounding parity, and zero duplicated JS touch-momentum physics).
+2. **Full native C11 CI (`gcc`, `clang`, `musl-gcc -static`, `wasm32`, `ASan+UBSan+LSan`):** `make check`
+3. **Fractional-DPI & native touch verification:** Run `igni verify --dpi 1.0,1.25,1.5` and `igni ctl` `dpi <scale>` / `touch-swipe` / `touch-tap` journeys directly against headless Vulkan binaries.
+4. **Visual PNG inspection:** Capture viewport, full-page (`screenshot-full`), and cropped control (`screenshot-node`) PNGs and inspect them directly via `read_file` before final sign-off.

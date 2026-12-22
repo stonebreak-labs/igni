@@ -1,5 +1,5 @@
 /*
- * Ignite UI v0.1.0 — Linux System Monitor (examples/sysmon/main.c)
+ * Ignite UI — Linux System Monitor (examples/sysmon/main.c)
  *
  * Practical everyday desktop monitor reading live /proc/stat, /proc/meminfo,
  * /proc/loadavg, and /proc/<pid>/stat on a 1000ms scope-owned timer.
@@ -668,7 +668,7 @@ int main(int argc, char **argv) {
         }
     }
     iui_app_desc_t desc = {
-        .title     = "Ignite UI v0.1.0 — System Monitor",
+        .title     = "Ignite UI " IGNITE_UI_VERSION_TAG " — System Monitor",
         .app_id    = "ignite-ui-sysmon",
         .default_w = 1100.0f,
         .default_h = 720.0f,

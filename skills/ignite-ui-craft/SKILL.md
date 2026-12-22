@@ -1,15 +1,16 @@
 ---
 name: ignite-ui-craft
 description: >-
-  REQUIRED before designing, editing, or reviewing any Ignite UI v0.1.0 pure-C11
-  interface. Enforces Data-Oriented Retained Scene Graph + SolidJS-style Fine-Grained
-  Signals craft, M9 ergonomics (IUI_MOUNT, IUI_BOX, IUI_GRID, iui_scope_alloc,
+  REQUIRED before designing, editing, or reviewing any Ignite UI pure-C11 interface.
+  Enforces igni workbench-first live hot-reload co-development, Data-Oriented Retained
+  Scene Graph + fine-grained signals (IUI_MOUNT, IUI_BOX, IUI_GRID, iui_scope_alloc,
   _Generic typed signals, IUI_REACTIVE_SLOT, iui_app_run), Responsive Design 101 in
-  CSS rem, WCAG 2.2 AA+ contrast & keyboard nav, OLED 4-phase CIE L* typography,
-  and the zero-Python CLI verification loop (lint -> verify -> audit -> visual PNG).
+  CSS rem, Universal Portal-Root Containment, WCAG 2.2 AA+ contrast & keyboard nav,
+  OLED 4-phase CIE L* physical-pixel text parity & inline code chips (IUI_PROSE),
+  and the zero-browser pure-C11 CLI loop (workbench -> lint -> verify --dpi -> audit -> PNG).
 ---
 
-# Ignite UI Craft Skill (`v0.1.0` Standard)
+# Ignite UI Craft Skill
 
 Every Ignite UI application MUST feel like a flagship native desktop app across **every window size (`310px` narrow tiles to `1920px+` ultrawide), every system font size (`10–28 px` / `200%` WCAG zoom), every theme preset (Dark & Light with `0.0000%` roundtrip drift), and every keyboard-only workflow** — while compiling cleanly from a single pure `.c` file to native Linux Wayland+Vulkan and freestanding WebAssembly (`WebGPU` + `WebGL2`).
 
@@ -19,7 +20,7 @@ This skill is a **mandatory pre-flight design & review gate**, not an after-the-
 
 ## 1. Pure-C11 DOD Retained & Fine-Grained Signal Craft
 
-Ignite UI `v0.1.0` is **mount-once, never an immediate-mode render loop**. Components construct retained Struct-of-Arrays (SoA) nodes addressed by 32-bit generational handles (`iui_node_t`, `iui_scope_t`, `iui_sig_t`, `iui_effect_t`, `iui_win_t`, `iui_doc_t`):
+Ignite UI is **mount-once, never an immediate-mode render loop**. Components construct retained Struct-of-Arrays (SoA) nodes addressed by 32-bit generational handles (`iui_node_t`, `iui_scope_t`, `iui_sig_t`, `iui_effect_t`, `iui_win_t`, `iui_doc_t`):
 
 1. **Unified Entry Point (`iui_app_run`):** Write ONE `main()` with `#include <igniteui/igniteui.h>` and `iui_app_run(&desc, argc, argv)` — zero `#ifdef __wasm__` boilerplate, zero backend headers in app code.
 2. **Scope-Owned State (`iui_scope_alloc` / `iui_scope_calloc`):** Allocate per-window or per-view state inside `on_mount()` with `iui_scope_alloc(ctx, sizeof(app_state_t))` (never stack variables inside `main()`, which go out of scope when WASM returns to the browser event loop). When a scope disposes, all child nodes, signals, memos, effects, timers, scope-owned event listeners, and `iui_scope_alloc` blocks are reclaimed automatically in $O(k)$ with zero leaks under ASan+LSan.
@@ -50,6 +51,7 @@ Express **every** layout size, gap, padding, and column cap in CSS `rem` (`iui_r
 | **Wide / Maximized** | `IUI_BP_XL` (`>= 64rem`, e.g. `1280×760+`) | Cap readable prose/cards via `.max_w = iui_rem(32..68)` centered inside full-bleed base surfaces — never stretch forms or paragraphs across 1800px. |
 
 ### Mechanical Layout Rules (Enforced by `igni lint` & `iui_audit_window`)
+- **The Design System Is Law (Never a Guideline):** Every surface, card, control, radius, spacing, and typographic role MUST strictly obey `DESIGN-SYSTEM.md` and Ignite UI's built-in components (`IUI_CARD`, `IUI_BUTTON`, `IUI_BADGE`, etc.). Never hand-style a raw `IUI_BOX` with boxy 4-sided card borders (`border_tok = IUI_TOK_BORDER_SUBTLE` on elevated/card surfaces) or ad-hoc overrides that deviate from Stonebreak Core's stepped tonal elevation (`SURFACE_BASE -> CARD -> ELEVATED -> POPOVER`) + analytical 1px top specular rim (`inner_rim = 0.145f`) + SDF shadow standard.
 - **Declarative Breakpoint Visibility & Responsive Nav:** Use `.show_from_bp = IUI_FROM_BP(bp)`, `.show_until_bp = IUI_UNTIL_BP(bp)`, `.stack_below_bp = IUI_BELOW_BP(bp)`, and `IUI_NAV_MENU` so headers stay single-row from `310px` narrow tiles to ultrawide displays without duplicating trees.
 - **Zero raw-pixel breakpoints:** Never write `avail_w < 540.0f` — use `iui_breakpoint(tok, avail_w)` or `avail_w < iui_rem_px(tok, 42.0f)`.
 - **Zero unscaled fixed layout dimensions:** Never pass `iui_px(N > 6)` for layout sizes (only `<= 6px` hairlines/rings, or add `/* iui-lint-ok: <reason> */` for hardware optical constants).
@@ -58,6 +60,8 @@ Express **every** layout size, gap, padding, and column cap in CSS `rem` (`iui_r
 - **Zero mystery truncation:**
   - Wrap primary titles, descriptions, and card copy with `.wrap = true`.
   - For constrained single-line labels/cells, use `.overflow = IUI_TEXT_ELLIPSIS` (automatically wires hover/focus tooltip showing the full un-truncated string when truncated!).
+- **Universal Portal-Root Containment Law:** Every overlay (`IUI_MODAL`, `IUI_DRAWER`, `IUI_POPOVER`, `IUI_SELECT`, `IUI_NAV_MENU`, `iui_win_menu`, `iui_win_tooltips`, `iui_win_toasts`, `iui_win_palette`, custom portals, and drag ghosts) MUST mount inside and clamp to the nearest `iui_node_is_portal_root()` ancestor (such as `igni workbench`'s preview stage). `iui_audit_window()` mechanically flags any overlay or anchored child that escapes its enclosing portal root.
+- **Mobile Web Shell Contract:** Browser hosts (`site/index.html` + `site/ignite_host.js`) MUST size with dynamic `100dvh` (never static `100vh`), track `visualViewport` resizes for mobile OS toolbars and virtual keyboards, and lock `overscroll-behavior: none` — mechanically enforced by `igni doctor --check-drift`.
 
 ---
 
@@ -79,8 +83,10 @@ Express **every** layout size, gap, padding, and column cap in CSS `rem` (`iui_r
 
 ## 4. OLED-Ideal 4-Phase CIE $L^*$ Typography & Optical Surfaces
 
-Ignite UI `v0.1.0` renders across native Vulkan, WebGPU WGSL, and WebGL2 GLSL ES 3.00 in **linear-light `RGBA16F`** with **4× hardware MSAA**:
+Ignite UI renders across native Vulkan, WebGPU WGSL, and WebGL2 GLSL ES 3.00 in **linear-light `RGBA16F`** with **4× hardware MSAA**:
 - **OLED-Safe Grayscale Text:** `FT_LOAD_TARGET_LIGHT` vertical-only auto-hinting + FreeType stem darkening + **4-phase fractional horizontal positioning (`0.00, 0.25, 0.50, 0.75 px`)** — zero RGB subpixel fringing on QD-OLED / WOLED panels (`<= 2 LSB`).
+- **Physical-Pixel Text Parity Law:** Every backend (Vulkan and WASM `GlyphAtlas`) MUST measure and rasterize text at the exact same rounded physical pixel size (`phys_px = max(8, round(logical_px * scale))`) with dynamic overhang padding so fractional DPI scales (`1.25×`, `1.5×`) wrap, hit-test, and render identically with zero right-edge clipping.
+- **Inline Code-Chip Craft (`IUI_PROSE`):** Inline monospace spans inside proportional prose render optically at `88%` of the base body font size (`iui_span_font_px`), reserve clean inner pill padding plus an outer breathing gap (`iui_span_pill_insets`) so adjacent `(`, `)`, and `,` punctuation never collides with pill edges, and are mechanically checked for WCAG AA contrast against their pill background by `iui_audit_window()`.
 - **Luminance-Calibrated Coverage:** Continuous CIE $L^*$ dual-envelope coverage curve preserves uniform perceived stroke weight across white, `#100f0f`, muted gray, and saturated syntax/accent hues in both Dark and Light themes.
 - **Full Post-FX & Stonebreak Core Surfaces:** Stepped tonal elevation (`SURFACE_BASE` -> `CARD` -> `ELEVATED` -> `POPOVER`), analytical curved 1 px inner top specular rims (`.inner_rim`), analytical single-quad `erf` SDF drop shadows (`.elev = IUI_ELEV_1..3`), pooled Dual Kawase frosted crystal glass (`.backdrop_blur`, `.glass_crystal`), blue-noise dithered linear/radial gradients, `<= 0.12 px` adaptive Bezier 2D vectors, and custom GPU fragment shaders (`IUI_SHADER_CANVAS`).
 
@@ -96,23 +102,33 @@ Passing layout and contrast math is necessary, never sufficient. Every UI must e
 
 ---
 
-## 6. Mandatory Agent-Native Verification Loop (Zero Python)
+## 6. Workbench-First Co-Development & Verification Loop (Zero Browser, Zero Python)
 
-Before handing off any UI change, pass **all four** pure-C11 verification gates:
+Start every UI design, layout, component, or visual polish task inside **`igni workbench`**, then lock the result with the four automated pure-C11 gates around it (zero browser, zero Node, zero Python):
 
 ```bash
+# 0. Primary Co-Development Loop — live hot-reloading Workbench studio
+#    < 2 ms route-preserving .so reloads, live Breakpoint (Full/XS/SM/MD/LG),
+#    Zoom (100%/125%/150%), Dark/Light, Element Inspector (Ctrl+Shift+I),
+#    and Figma-style Inline Review Comments (Ctrl+Shift+C).
+./bin/igni workbench --module build/flagship_site_mod.so --live
+./bin/igni ctl --sock /tmp/ignite-workbench.sock comments --open
+./bin/igni ctl --sock /tmp/ignite-workbench.sock reload
+./bin/igni ctl --sock /tmp/ignite-workbench.sock comment-resolve 1 "Fixed & verified."
+
 # 1. Static token-aware design-system & core-isolation lint (0 findings)
 ./bin/igni lint --json <touched_sources.c>
 
-# 2. Parallel ruthless overflow + WCAG matrix (viewports x fonts x dark/light)
+# 2. Parallel ruthless overflow + portal containment + WCAG matrix
+#    (viewports x fractional DPI x fonts x dark/light)
 ./bin/igni verify --json --bin ./bin/<app> --view "default:" \
   --viewports 310x620,450x540,760x620,1040x700,1280x760 \
-  --fonts 12,16,20 --themes dark,light
+  --dpi 1.0,1.25,1.5 --fonts 12,16,20 --themes dark,light
 
 # 3. 1-command headless audit + Dark<->Light roundtrip (0.0000%) + anti-flicker + stateful crawl
 ./bin/igni audit --bin ./bin/<app> --size 1280x760 --explore --json --screenshots-dir /tmp/audit_pngs
 
-# 4. Inspect rendered PNGs directly & verify zero drift / full suite
+# 4. Inspect rendered PNGs directly & verify zero drift / full native suite
 # When aligning UI to a Stitch/external reference, render and inspect the reference PNGs directly alongside our rendered PNGs before and after building — never work from class-name summaries.
 ./bin/igni doctor --check-drift --json
 make check

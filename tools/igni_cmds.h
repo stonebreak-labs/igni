@@ -7,7 +7,9 @@
 #ifndef IGNI_CMDS_H
 #define IGNI_CMDS_H
 
-#define IGNI_VERSION "0.1.0"
+#include "../include/igniteui/core/iui_version.h"
+
+#define IGNI_VERSION IGNITE_UI_VERSION_STRING
 
 int igni_cmd_init(int argc, char **argv);
 int igni_cmd_lint(int argc, char **argv);

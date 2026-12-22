@@ -1,4 +1,4 @@
-// Ignite UI v0.1.0 — Off-Main-Thread In-Browser C11 Compiler Worker (tyfkda/xcc)
+// Ignite UI — Off-Main-Thread In-Browser C11 Compiler Worker (tyfkda/xcc)
 // Lazy-loaded ONLY when the user visits #/studio. Runs cc.wasm inside a minimal
 // in-memory WASI snapshot_preview1 VFS so 144 Hz UI rendering never drops a frame.
 
@@ -297,7 +297,7 @@ function compileC11({ source, sandboxBase, sandboxSize, tableBase }) {
     `-Wl,--table-base=${tableBase}`,
     `--stack-size=${stackTop}`,
     "--entry-point=",
-    "-e", "studio_mount",
+    "-e", "on_mount",
     "-e", "__iui_studio_heap_end",
     "-o", "/tmp/out.wasm",
     "/tmp/snippet.c",

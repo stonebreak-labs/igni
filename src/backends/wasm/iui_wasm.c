@@ -1,4 +1,5 @@
 #include <igniteui/igniteui.h>
+#include <igniteui/core/iui_version.h>
 #include <igniteui/backends/wasm/iui_wasm.h>
 
 #include <math.h>
@@ -116,6 +117,9 @@ static bool            g_app_registered = false;
 static iui_ctx_t      *g_ctx = NULL;
 static iui_win_t       g_primary_win = { 0u };
 static iui_win_t       g_focused_win = { 0u };
+static bool            g_touch_win_active = false;
+static int32_t         g_touch_active_id  = 0;
+static iui_win_t       g_touch_win        = { 0u };
 static wasm_win_slot_t g_wins[WASM_MAX_WINS];
 static bool            g_force_redraw = true;
 static float           g_vp_w = 1280.0f;
@@ -196,6 +200,7 @@ const iui_wasm_studio_info_t *iui_wasm_studio_sandbox_info(void) {
     g_studio_info.preview_root_raw = (g_studio_hooks_set && g_studio_hooks.get_preview_root_raw)
                                    ? g_studio_hooks.get_preview_root_raw(g_studio_hooks.ud)
                                    : 0u;
+    g_studio_info.win_raw          = g_primary_win.raw;
     return &g_studio_info;
 }
 
@@ -398,6 +403,10 @@ static void wasm_win_destroy(void *ud, iui_win_t win) {
     iui_render_plan_free(&s->plan);
     memset(s, 0, sizeof(*s));
     g_force_redraw = true;
+    if (g_touch_win_active && iui_win_eq(g_touch_win, win)) {
+        g_touch_win_active = false;
+        g_touch_win = IUI_WIN_NULL;
+    }
     if (iui_win_eq(g_focused_win, win)) {
         g_focused_win = g_primary_win;
         for (int i = (int)WASM_MAX_WINS - 1; i >= 0; i--) {
@@ -656,22 +665,23 @@ static void wasm_sync_a11y(void *ud, const iui_a11y_change_t *changes, uint32_t 
 typedef struct {
     iui_rgba_t bg;
     float      radius_px;
+    float      pad_l_phys;
+    float      pad_r_phys;
 } wasm_span_pill_t;
 
-static void wasm_emit_span_pill_bg(float pen_x, float adv_phys, float base_x_phys,
+static void wasm_emit_span_pill_bg(float text_x, float adv_phys, float base_x_phys,
                                    float pen_y, float fpx, float line_h_phys, float scale,
                                    const wasm_span_pill_t *pill,
                                    const float clip[4], wasm_mat2d_t mat, float op) {
     if (!pill || pill->bg.a <= 0.001f || adv_phys <= 0.5f) return;
-    float pad_x = 2.5f * scale;
     float pill_h = fpx * 1.24f * scale + 3.0f * scale;
     float max_h  = line_h_phys - 1.0f * scale;
     if (pill_h > max_h) pill_h = max_h;
     if (pill_h < 2.0f) return;
     float py0 = pen_y + fmaxf(0.5f * scale, (line_h_phys - pill_h) * 0.5f);
-    float px0 = pen_x - pad_x;
-    if (px0 < base_x_phys - 1.0f * scale) px0 = base_x_phys - 1.0f * scale;
-    float pw  = (pen_x + adv_phys + pad_x) - px0;
+    float px0 = text_x - pill->pad_l_phys;
+    if (px0 < base_x_phys) px0 = base_x_phys;
+    float pw  = (text_x + adv_phys + pill->pad_r_phys) - px0;
     float rad = (pill->radius_px > 0.0f ? pill->radius_px : 4.0f) * scale;
     float max_r = 0.5f * (pw < pill_h ? pw : pill_h);
     if (rad > max_r) rad = max_r;
@@ -720,7 +730,11 @@ static float wasm_measure_spanned_range(const iui_render_cmd_t *cmd,
             uint8_t wt = sp->bold ? 3u : cmd->font_weight;
             rslot = wasm_font_slot(sp->monospace || cmd->monospace, wt);
         }
-        total += iui_wasm_js_measure_run(rslot, fpx, scale, txt + p, run_end - p) * scale;
+        float rfpx = iui_span_font_px(sp, fpx, cmd->monospace);
+        iui_span_pill_insets_t ins = iui_span_pill_insets(sp, p, run_end, rfpx);
+        total += (ins.left_outer + ins.left_inner) * scale
+               + iui_wasm_js_measure_run(rslot, rfpx, scale, txt + p, run_end - p) * scale
+               + (ins.right_inner + ins.right_outer) * scale;
         p = run_end;
     }
     return total;
@@ -813,19 +827,30 @@ static void wasm_emit_text(const iui_render_plan_t *plan, const iui_render_cmd_t
                         rsd = (is_dark && (rcol.r * 0.2126f + rcol.g * 0.7152f + rcol.b * 0.0722f > 0.35f)) ? 1.0f : 0.0f;
                         rul = sp->underline;
                     }
-                    float adv = iui_wasm_js_measure_run(rslot, fpx, scale, txt + p, run_end - p) * scale;
-                    if (sp && sp->bg_color.a > 0.001f) {
-                        wasm_span_pill_t pill = { .bg = sp->bg_color, .radius_px = sp->bg_radius_px };
-                        wasm_emit_span_pill_bg(pen_x, adv, base_x_phys, pen_y, fpx,
+                    float rfpx = iui_span_font_px(sp, fpx, cmd->monospace);
+                    iui_span_pill_insets_t ins = iui_span_pill_insets(sp, p, run_end, rfpx);
+                    float text_x = pen_x + (ins.left_outer + ins.left_inner) * scale;
+                    float adv = iui_wasm_js_measure_run(rslot, rfpx, scale, txt + p, run_end - p) * scale;
+                    if (sp && iui_span_has_pill(sp) && sp->bg_color.a > 0.001f) {
+                        float pad_l = (ins.left_inner  > 0.0f) ? (ins.left_inner  * scale) : (2.0f * scale);
+                        float pad_r = (ins.right_inner > 0.0f) ? (ins.right_inner * scale) : (2.0f * scale);
+                        wasm_span_pill_t pill = {
+                            .bg         = sp->bg_color,
+                            .radius_px  = sp->bg_radius_px,
+                            .pad_l_phys = pad_l,
+                            .pad_r_phys = pad_r,
+                        };
+                        wasm_emit_span_pill_bg(text_x, adv, base_x_phys, pen_y, fpx,
                                                line_h_phys, scale, &pill, clip, mat, op);
                     }
-                    iui_wasm_js_emit_run(rslot, fpx, scale, pen_x, pen_y,
+                    float run_y = (rfpx < fpx) ? (pen_y + roundf((fpx - rfpx) * 0.50f * scale)) : pen_y;
+                    iui_wasm_js_emit_run(rslot, rfpx, scale, text_x, run_y,
                                          rcol.r, rcol.g, rcol.b, rcol.a, rsd, txt + p, run_end - p);
                     if (rul && adv > 1.0f) {
                         wasm_gpu_quad_t uq;
                         memset(&uq, 0, sizeof(uq));
-                        uq.rect[0] = pen_x; uq.rect[1] = pen_y + fpx * 1.12f * scale;
-                        uq.rect[2] = adv;   uq.rect[3] = fmaxf(1.0f, roundf(1.25f * scale));
+                        uq.rect[0] = text_x; uq.rect[1] = run_y + rfpx * 1.12f * scale;
+                        uq.rect[2] = adv;    uq.rect[3] = fmaxf(1.0f, roundf(1.25f * scale));
                         uq.fill_rgba[0] = rcol.r; uq.fill_rgba[1] = rcol.g; uq.fill_rgba[2] = rcol.b; uq.fill_rgba[3] = rcol.a;
                         memcpy(uq.clip_rect, clip, sizeof(uq.clip_rect));
                         uq.params[0] = 0.0f; uq.params[2] = 1.0f;
@@ -833,7 +858,7 @@ static void wasm_emit_text(const iui_render_plan_t *plan, const iui_render_cmd_t
                         uq.xform_t[0] = mat.tx; uq.xform_t[1] = mat.ty; uq.xform_t[2] = op;
                         wasm_push_quad(&uq);
                     }
-                    pen_x += adv;
+                    pen_x = text_x + adv + (ins.right_inner + ins.right_outer) * scale;
                     p = run_end;
                 }
             }
@@ -1382,9 +1407,11 @@ int iui_wasm_init(float w, float h, float scale) {
 
 __attribute__((export_name("iui_wasm_resize")))
 void iui_wasm_resize(float w, float h, float scale) {
+    float prev_dpi = g_dpi;
     g_vp_w = w > 1.0f ? w : 1.0f;
     g_vp_h = h > 1.0f ? h : 1.0f;
     g_dpi  = scale > 0.25f ? scale : 1.0f;
+    bool dpi_changed = (fabsf(g_dpi - prev_dpi) > 0.005f);
     g_last_resize_ms = iui_wasm_js_now_ms();
     g_force_redraw = true;
     if (g_ctx && !iui_win_is_null(g_primary_win)) {
@@ -1394,6 +1421,9 @@ void iui_wasm_resize(float w, float h, float scale) {
         /* Keep any floating secondary/popup portals inside the resized viewport */
         for (uint32_t i = 0u; i < WASM_MAX_WINS; i++) {
             if (!g_wins[i].active || iui_win_eq(g_wins[i].handle, g_primary_win)) continue;
+            if (dpi_changed) {
+                iui_win_resize(g_ctx, g_wins[i].handle, g_wins[i].w, g_wins[i].h, g_dpi);
+            }
             if (g_wins[i].offset_x + g_wins[i].w > g_vp_w - 8.0f) {
                 g_wins[i].offset_x = floorf(fmaxf(8.0f, g_vp_w - g_wins[i].w - 8.0f));
             }
@@ -1467,6 +1497,68 @@ void iui_wasm_wheel(float x, float y, float dx, float dy, int smooth, double now
     float lx = x, ly = y;
     wasm_win_slot_t *w = pick_win_at(x, y, &lx, &ly);
     if (w) iui_input_wheel_ex(g_ctx, w->handle, lx, ly, dx, dy, smooth != 0, (uint64_t)now_ms);
+}
+
+__attribute__((export_name("iui_wasm_touch_down")))
+void iui_wasm_touch_down(int32_t touch_id, float x, float y, double now_ms) {
+    if (!g_ctx) return;
+    g_last_resize_ms = 0.0;
+    if (g_touch_win_active) return;
+    float lx = x, ly = y;
+    wasm_win_slot_t *w = pick_win_at(x, y, &lx, &ly);
+    if (w && iui_win_eq(w->handle, g_primary_win)) {
+        for (uint32_t i = 0u; i < WASM_MAX_WINS; i++) {
+            if (g_wins[i].active && g_wins[i].is_popup) {
+                iui_win_destroy(g_ctx, g_wins[i].handle);
+            }
+        }
+    }
+    if (!w) return;
+    g_focused_win      = w->handle;
+    g_touch_win_active = true;
+    g_touch_active_id  = touch_id;
+    g_touch_win        = w->handle;
+    iui_input_touch_down(g_ctx, w->handle, touch_id, lx, ly, (uint64_t)now_ms);
+}
+
+__attribute__((export_name("iui_wasm_touch_move")))
+void iui_wasm_touch_move(int32_t touch_id, float x, float y, double now_ms) {
+    if (!g_ctx) return;
+    float lx = x, ly = y;
+    wasm_win_slot_t *w = NULL;
+    if (g_touch_win_active && touch_id == g_touch_active_id) {
+        w = find_wasm_win(g_touch_win);
+        if (w) { lx = x - w->offset_x; ly = y - w->offset_y; }
+    }
+    if (!w) w = pick_win_at(x, y, &lx, &ly);
+    if (w) iui_input_touch_move(g_ctx, w->handle, touch_id, lx, ly, (uint64_t)now_ms);
+}
+
+__attribute__((export_name("iui_wasm_touch_up")))
+void iui_wasm_touch_up(int32_t touch_id, float x, float y, double now_ms) {
+    if (!g_ctx) return;
+    float lx = x, ly = y;
+    wasm_win_slot_t *w = NULL;
+    if (g_touch_win_active && touch_id == g_touch_active_id) {
+        w = find_wasm_win(g_touch_win);
+        if (w) { lx = x - w->offset_x; ly = y - w->offset_y; }
+        g_touch_win_active = false;
+        g_touch_win = IUI_WIN_NULL;
+    }
+    if (!w) w = pick_win_at(x, y, &lx, &ly);
+    if (w) iui_input_touch_up(g_ctx, w->handle, touch_id, lx, ly, (uint64_t)now_ms);
+}
+
+__attribute__((export_name("iui_wasm_touch_cancel")))
+void iui_wasm_touch_cancel(int32_t touch_id, double now_ms) {
+    if (!g_ctx) return;
+    iui_win_t target_win = g_primary_win;
+    if (g_touch_win_active && (touch_id < 0 || touch_id == g_touch_active_id)) {
+        target_win = g_touch_win;
+        g_touch_win_active = false;
+        g_touch_win = IUI_WIN_NULL;
+    }
+    iui_input_touch_cancel(g_ctx, target_win, touch_id, (uint64_t)now_ms);
 }
 
 __attribute__((export_name("iui_wasm_key")))
@@ -1778,3 +1870,4 @@ __attribute__((export_name("iui_wasm_heap_used")))       uint32_t    iui_wasm_he
 __attribute__((export_name("iui_wasm_heap_high_water"))) uint32_t    iui_wasm_heap_high_water(void) { return (uint32_t)iui_wasm_heap_high_water_bytes(); }
 __attribute__((export_name("iui_wasm_heap_cap")))        uint32_t    iui_wasm_heap_cap(void)        { return (uint32_t)iui_wasm_heap_cap_bytes(); }
 __attribute__((export_name("iui_wasm_heap_oom_count")))  uint32_t    iui_wasm_heap_oom_count(void)  { return iui_wasm_heap_oom_count_raw(); }
+__attribute__((export_name("iui_wasm_version")))         const char *iui_wasm_version(void)         { return IGNITE_UI_VERSION_STRING; }

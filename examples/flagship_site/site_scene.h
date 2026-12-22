@@ -400,8 +400,8 @@ static void site_app_mount_into(iui_ctx_t *ctx, iui_win_t win, iui_node_t mount_
     app->cw_sl_ring_lbl = iui_memo_str(ctx, cw_sl_compute_ring_lbl, app);
 
     /* Component Page 4: Text Inputs & Code Editor */
-    app->cw_tf_doc   = iui_doc_create(ctx, "Ignite UI v0.1.0 — Pure ISO C11");
-    app->cw_tf_val   = iui_sig_str(ctx, "Ignite UI v0.1.0 — Pure ISO C11");
+    app->cw_tf_doc   = iui_doc_create(ctx, "Ignite UI " IGNITE_UI_VERSION_TAG " — Pure ISO C11");
+    app->cw_tf_val   = iui_sig_str(ctx, "Ignite UI " IGNITE_UI_VERSION_TAG " — Pure ISO C11");
     app->cw_tf_stats = iui_memo_str(ctx, cw_tf_compute_stats, app);
     app->cw_ed_doc   = iui_doc_create(ctx,
         "/* Live Component Wiki C11 Editor (iui_doc_t) */\n"
@@ -656,7 +656,7 @@ static void site_app_mount_into(iui_ctx_t *ctx, iui_win_t win, iui_node_t mount_
                 site_topbar_lbl_rt_t *tbrt = (site_topbar_lbl_rt_t *)iui_scope_calloc(ctx, 1u, sizeof(site_topbar_lbl_rt_t));
                 if (tbrt) { tbrt->app = app; tbrt->topbar = app->topbar_node; }
 
-                /* Left: Clickable Unboxed Stonebreak Crest + Ignite UI + Quiet Cyan v0.1.0 (Navigates Home) */
+                /* Left: Clickable Unboxed Stonebreak Crest + Ignite UI + Quiet Cyan version tag (Navigates Home) */
                 iui_node_t brand_link = iui_build_box(ctx, &(iui_box_t){
                     .layout = { .dir = IUI_DIR_ROW, .gap = iui_rem(0.45f), .align_y = IUI_CENTER,
                                 .pad = iui_pad_xy_rem(0.35f, 0.22f), .min_h = iui_rem(2.05f),
@@ -669,7 +669,7 @@ static void site_app_mount_into(iui_ctx_t *ctx, iui_win_t win, iui_node_t mount_
                     IUI_TEXT("Ignite UI", &(iui_text_t){
                         .role = IUI_TYPE_H3, .fg_tok = IUI_TOK_FG_PRIMARY, .no_shrink = true, .non_selectable = true,
                     });
-                    iui_node_t vb = IUI_TEXT("v0.1.0", &(iui_text_t){
+                    iui_node_t vb = IUI_TEXT(IGNITE_UI_VERSION_TAG, &(iui_text_t){
                         .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_ACCENT_FG,
                         .monospace = true, .no_shrink = true, .non_selectable = true,
                     });

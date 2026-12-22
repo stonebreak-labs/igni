@@ -243,7 +243,7 @@ static void bench_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                 }) {
                     /* Header */
                     IUI_COL(&(iui_col_t){ .gap = iui_rem(0.45f), .w = iui_pct(100.0f) }) {
-                        IUI_TEXT("BENCHMARKS  -  v0.1.0",
+                        IUI_TEXT("BENCHMARKS  -  " IGNITE_UI_VERSION_TAG,
                                  &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_ACCENT_FG, .wrap = true });
                         iui_node_t h1 = IUI_TEXT("Measured Performance & Live Stress Runner",
                                                  &(iui_text_t){ .role = IUI_TYPE_H1, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true });

@@ -1,25 +1,26 @@
 ---
 name: ignite-ui-backends
 description: >-
-  Systems engineering guide for Ignite UI v0.1.0 platform & GPU backends:
-  iui_backend_vtable_t, iui_render_plan_t, linear RGBA16F compositing, 4x MSAA,
-  OLED 4-phase CIE L* shaders, custom IUI_CMD_SHADER pipelines, runtime GPU tiering,
-  native route history, Wayland+Vulkan, Freestanding WASM (WebGPU/WebGL2 + mobile touch/VK),
-  and porting to SDL3, macOS (Metal), or Windows (D3D12/Vulkan).
+  Systems engineering guide for Ignite UI platform & GPU backends: Thin-Host / Core-First
+  Law, iui_backend_vtable_t, iui_render_plan_t, linear RGBA16F compositing, 4x MSAA,
+  Physical-Pixel Text Parity & OLED 4-phase CIE L* shaders, custom IUI_CMD_SHADER
+  pipelines, runtime GPU tiering, native route history, Wayland+Vulkan, Freestanding WASM
+  (WebGPU/WebGL2 + Mobile Web Shell contract), and porting to macOS (Metal) or Windows (D3D12/Vulkan).
 ---
 
-# Ignite UI Backend Authoring Skill (`v0.1.0`)
+# Ignite UI Backend Authoring Skill
 
 `include/igniteui/core/` and `src/core/` (`libigniteui_core.a`) are **100% pure ISO C11** with zero OS, POSIX, windowing, GPU, font, image, or networking headers. Every platform and GPU backend plugs into `iui_ctx_t` through ONE clean vtable (`iui_backend_vtable_t` in `include/igniteui/core/iui_backend.h`) and consumes flat `iui_render_plan_t` command streams.
 
 ---
 
-## 1. Core Isolation Boundary (Mechanically Enforced)
+## 1. Core Isolation & Thin-Host / Core-First Law (Mechanically Enforced)
 
 - `src/core/` compiles with `-std=c11 -Wall -Wextra -Werror -Wshadow -Wstrict-prototypes` under:
   1. `gcc` & `clang`
   2. Static `musl-gcc` single-TU unity build (`src/core/iui_core_unity.c`)
   3. Freestanding `clang --target=wasm32 -nostdlib -ffreestanding`
+- **Thin-Host Law:** Platform hosts (`wayland`, `wasm`, `site/ignite_host.js`) ONLY forward raw OS events (`iui_input_pointer_*`, `iui_input_touch_down/move/up/cancel`, `iui_input_wheel`, `iui_input_key`, `iui_input_text`, `iui_input_ime_preedit`, `iui_win_resize`) and execute pre-computed draw commands. **NEVER duplicate interaction physics** (touch drag slop, rolling-window fling velocity, inertial momentum, axis locking) **or font-size rounding** in JavaScript or platform glue — keep that behavior once in core C11 so `igni` verifies it 100% natively with zero browser, zero Node, and zero Python.
 - Never leak OS/GPU types into `include/igniteui/core/`. All platform capabilities flow through `iui_backend_vtable_t`:
   - **Clock & Wake:** `now_ms`, `now_ms_f64`, `wake` (wakes sleeping event loop from worker threads via `eventfd`/microtask).
   - **Window & Escaping Popups:** `win_create`, `popup_create`, `win_destroy`, `win_set_title`, `win_set_size`, `win_set_route`.
@@ -34,7 +35,7 @@ description: >-
 `iui_render_plan_compile(ctx, win, plan, force)` emits a flat zero-churn stream of `iui_render_cmd_t` records:
 - `IUI_CMD_RECT` (solid, linear gradient, radial gradient + blue-noise dither, analytical SDF rounded rect + crisp border + curved top `inner_rim` specular highlight)
 - `IUI_CMD_SHADOW` (single-quad analytical `erf` rounded-box Gaussian shadow)
-- `IUI_CMD_TEXT` (multi-span rich text, 4-phase horizontal subpixel glyphs)
+- `IUI_CMD_TEXT` (multi-span rich text, inline pill-backed spans via `iui_span_font_px` / `iui_span_pill_insets`, 4-phase horizontal subpixel glyphs)
 - `IUI_CMD_ICON` / `IUI_CMD_IMAGE`
 - `IUI_CMD_VECTOR_PATH` (pre-tessellated triangles in `plan->vec_mesh` at `<= 0.12 px` flatness tolerance)
 - `IUI_CMD_BACKDROP_BLUR` (pooled half/quarter-res Dual Kawase blur pass + optional Carved Thick-Crystal Glass)
@@ -44,25 +45,26 @@ description: >-
 
 ### Non-Negotiable Optical & Color-Space Laws
 1. **Linear-Light `RGBA16F` Offscreen + 4× MSAA:** Blend all UI geometry, gradients, shadows, vectors, and glyphs in linear light (`VK_FORMAT_R16G16B16A16_SFLOAT` + `VK_SAMPLE_COUNT_4_BIT` resolve on Vulkan; matching linear conversion in WebGPU WGSL & WebGL2 GLSL ES 3.00) using premultiplied alpha (`ONE, ONE_MINUS_SRC_ALPHA`).
-2. **OLED-Ideal 4-Phase Grayscale Glyphs & CIE $L^*$ Coverage:**
+2. **Physical-Pixel Text Parity Law:** Every backend (Vulkan `iui_text_atlas.c` and WASM `GlyphAtlas`) MUST measure and rasterize text at the exact same rounded physical pixel size (`phys_px = max(8, round(logical_px * scale))`) with dynamic overhang padding so fractional DPI scales (`1.25×`, `1.5×`) wrap, hit-test, and rasterize identically with zero glyph clipping. Inline monospace spans inside `IUI_PROSE` use `iui_span_font_px()` (`88%` optical scale) and `iui_span_pill_insets()` identically across layout, hit-testing, Vulkan, and WASM.
+3. **OLED-Ideal 4-Phase Grayscale Glyphs & CIE $L^*$ Coverage:**
    - Rasterize glyphs in grayscale with `FT_LOAD_TARGET_LIGHT` vertical-only hinting + FreeType stem darkening across 4 horizontal subpixel phases (`0.00, 0.25, 0.50, 0.75 px`), placed on exact integer physical pixels.
    - Apply the continuous CIE $L^*$ dual-envelope foreground-luminance curve (`mix(1 - (1 - cov)^1.95, cov^1.48, Y^(1/3))`) identically across GLSL 450, WGSL, and GLSL ES 3.00 so stroke weight is uniform across dark, light, and syntax colors with zero RGB fringing.
-3. **True `0%` Idle CPU, `0 MiB` Idle dGPU VRAM & Runtime GPU Tiering:** Sleep indefinitely in `poll()` / browser RAF when `iui_anim_tick()`, timers, `iui_ctx_has_active_frame_cbs()`, and `on_tick` return `false`. Classify the active adapter via `iui_ctx_set_gpu_tier(ctx, IUI_GPU_TIER_SOFTWARE | LOW_POWER | FULL)` (with a sustained frame-time watchdog) so software and low-power GPUs automatically scale optical passes cleanly without blur thrash.
+4. **True `0%` Idle CPU, `0 MiB` Idle dGPU VRAM & Runtime GPU Tiering:** Sleep indefinitely in `poll()` / browser RAF when `iui_anim_tick()`, timers, `iui_ctx_has_active_frame_cbs()`, and `on_tick` return `false`. Classify the active adapter via `iui_ctx_set_gpu_tier(ctx, IUI_GPU_TIER_SOFTWARE | LOW_POWER | FULL)` (with a sustained frame-time watchdog) so software and low-power GPUs automatically scale optical passes cleanly without blur thrash.
 
 ---
 
-## 3. Reference Backends & Porting Checklist (SDL3 / macOS / Windows)
+## 3. Reference Backends, Mobile Web Shell & Porting Checklist
 
 - **Native Linux (`src/backends/wayland/` + `src/backends/vulkan/`):**
   - Wayland (`xdg_toplevel`, escaping `xdg_popup` + `xdg_positioner`, `wp_viewporter`, `wp_fractional_scale_v1`, `wp_cursor_shape_v1`, `zwp_text_input_v3` IME, `wl_data_device` clipboard, `xkbcommon`, `Alt+Left`/`Alt+Right` + `BTN_SIDE`/`BTN_EXTRA` route history via `iui_ctx_history_*`, `timerfd`/`eventfd` poll loop).
   - Vulkan (`shaders/ui_sdf.{vert,frag}`, `ui_vector.{vert,frag}`, `ui_blur.{vert,frag}`, `ui_shader.vert` + FreeType2/HarfBuzz/Fontconfig `iui_text_atlas.c`).
   - Standard agent CLI flags (`--size`, `--font-size`, `--theme`, `--dpi`, `--route`, `--headless`, `--audit-json`, `--dump-tree`, `--trace-json`, `--render-png`, `--ctl-sock`).
-- **Freestanding WASM (`src/backends/wasm/` + `site/ignite_host.js`):**
+- **Freestanding WASM (`src/backends/wasm/` + `site/ignite_host.js` + `site/index.html`):**
   - Compiles with `clang --target=wasm32 -nostdlib` + `wasm-ld`/`rust-lld` — **zero `glslc`, zero Vulkan/Wayland headers, zero Emscripten, zero Node/npm** (`make wasm-site`).
   - WebGPU (`shaders/webgpu/*.wgsl`) primary with readback-probed unconditional WebGL2 (`shaders/webgl2/*.{vert,frag}`) fallback.
-  - Full mobile touch (`touch-action: none`, momentum scroll, tap discrimination), accessible `<textarea>` virtual keyboard + IME proxy, and WAI-ARIA DOM mirror (`0` `axe-core` violations).
-- **Porting to SDL3 / macOS (Metal+Cocoa) / Windows (D3D12/Vulkan+Win32):**
+  - **Mobile Web Shell Contract (mechanically enforced by `igni doctor --check-drift`):** `site/index.html` uses dynamic `100dvh` (never static `100vh`) and `overscroll-behavior: none`; `site/ignite_host.js` tracks `visualViewport` resizes for mobile address bars and virtual keyboards, sets `touch-action: none`, forwards raw touch events directly to C11 core (`iui_input_touch_down/move/up/cancel`) with zero duplicated JS momentum loops, keeps `GlyphAtlas.measureRun` locked to `getRun` physical-pixel rounding, and bridges focused text inputs to an accessible `<textarea>` virtual keyboard + IME proxy alongside the WAI-ARIA DOM mirror.
+- **Porting to macOS (Metal+Cocoa) / Windows (D3D12/Vulkan+Win32) / SDL3:**
   1. Implement `iui_backend_vtable_t` and `iui_app_run(const iui_app_desc_t *, int, char **)`.
-  2. Feed OS events to `iui_input_pointer_*`, `iui_input_wheel`, `iui_input_key`, `iui_input_text`, `iui_input_ime_preedit`, and `iui_win_resize`.
-  3. Port the 3 tiny shader pairs (`ui_sdf`, `ui_vector`, `ui_blur`) preserving exact CIE $L^*$ glyph math, `erf` shadows, and rounded-rect AA clipping.
-  4. Verify `0.0000%` Dark↔Light roundtrip pixel-diff and `0` steady-cursor flicker via `igni audit`.
+  2. Forward raw OS events directly to `iui_input_pointer_*`, `iui_input_touch_down/move/up/cancel`, `iui_input_wheel`, `iui_input_key`, `iui_input_text`, `iui_input_ime_preedit`, and `iui_win_resize` (never duplicate touch/scroll physics in platform glue).
+  3. Port the 3 tiny shader pairs (`ui_sdf`, `ui_vector`, `ui_blur`) preserving exact CIE $L^*$ glyph math, `erf` shadows, rounded-rect AA clipping, and `phys_px = max(8, round(logical_px * scale))` text parity.
+  4. Verify `0.0000%` Dark↔Light roundtrip pixel-diff, `0` steady-cursor flicker, fractional-DPI sweeps (`igni verify --dpi 1.0,1.25,1.5`), native touch (`igni ctl touch-swipe`), and `igni doctor --check-drift`.

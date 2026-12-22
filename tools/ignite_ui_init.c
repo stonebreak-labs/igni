@@ -1,7 +1,7 @@
 /*
- * igni init — Pure-C11 Project Scaffolder (v0.1.0)
+ * igni init — Pure-C11 Project Scaffolder
  *
- * Scaffolds a ready-to-compile pure-.c Ignite UI v0.1.0 project using unified
+ * Scaffolds a ready-to-compile pure-.c Ignite UI project using unified
  * iui_app_run(), iui_scope_alloc(), and C11 _Generic typed signals.
  *
  * Usage:
@@ -103,7 +103,7 @@ static void write_hello_main(FILE *fp, const char *app_name) {
         "            .role   = IUI_A11Y_ROLE_REGION, .a11y_label = \"%s\",\n"
         "        }) {\n"
         "            IUI_CARD(&(iui_card_t){\n"
-        "                .title = \"%s\", .badge = \"v0.1.0\",\n"
+        "                .title = \"%s\", .badge = \"" IGNITE_UI_VERSION_TAG "\",\n"
         "                .max_w = iui_rem(32.0f), .elev = IUI_ELEV_2,\n"
         "            }) {\n"
         "                IUI_TEXT_BIND(s->summary_txt.sig, &(iui_text_t){ .role = IUI_TYPE_H3, .wrap = true });\n"
@@ -218,7 +218,7 @@ static void write_dashboard_main(FILE *fp, const char *app_name) {
         "        IUI_CARD(&(iui_card_t){ .title = \"System Telemetry\", .elev = IUI_ELEV_1 }) {\n"
         "            IUI_KV_ROW(&(iui_kv_row_t){ .key = \"CPU\", .value_sig = s->cpu_txt.sig, .tone = IUI_TONE_ACCENT });\n"
         "            IUI_KV_ROW(&(iui_kv_row_t){ .key = \"Memory\", .value_sig = s->mem_txt.sig, .tone = IUI_TONE_SUCCESS });\n"
-        "            IUI_KV_ROW(&(iui_kv_row_t){ .key = \"Engine\", .value = \"Ignite UI v0.1.0\" });\n"
+        "            IUI_KV_ROW(&(iui_kv_row_t){ .key = \"Engine\", .value = \"Ignite UI " IGNITE_UI_VERSION_TAG "\" });\n"
         "        }\n"
         "    }\n"
         "}\n"
@@ -391,7 +391,7 @@ static void write_editor_main(FILE *fp, const char *app_name) {
 
 static void write_makefile(FILE *fp, const char *app_name, const char *ignite_dir) {
     fprintf(fp,
-        "# Ignite UI v0.1.0 Project — %s\n"
+        "# Ignite UI " IGNITE_UI_VERSION_TAG " Project — %s\n"
         "CC         ?= gcc\n"
         "CLANG      ?= clang\n"
         "PKG_CONF   ?= pkg-config\n"
@@ -571,7 +571,7 @@ int igni_cmd_init(int argc, char **argv) {
                "\"files\":[\"main.c\",\"Makefile\",\".gitignore\"]}\n",
                app_name, tmpl, target_dir, detected_ignite);
     } else {
-        printf("Scaffolded Ignite UI v0.1.0 project '%s' (%s) in %s\n"
+        printf("Scaffolded Ignite UI " IGNITE_UI_VERSION_TAG " project '%s' (%s) in %s\n"
                "  Next: cd %s && make && make lint && make audit\n",
                app_name, tmpl, target_dir, target_dir);
     }

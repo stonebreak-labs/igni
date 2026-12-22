@@ -1,4 +1,7 @@
 #include <igniteui/igniteui.h>
+#ifndef IGNITE_UI_VERSION_TAG
+#define IGNITE_UI_VERSION_TAG "v" IGNITE_UI_VERSION_STRING
+#endif
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -125,7 +128,7 @@ int main(int argc, char **argv) {
         if (strcmp(argv[i], "--check-budgets") == 0) check_budgets = true;
     }
 
-    printf("=== Ignite UI v0.1.0 Core Benchmark (100,000 Nodes & Fine-Grained Signals) ===\n");
+    printf("=== Ignite UI " IGNITE_UI_VERSION_TAG " Core Benchmark (100,000 Nodes & Fine-Grained Signals) ===\n");
 
     /* 1a. Dynamic un-reserved 100k-node mount (verifies geometric growth stays fast) */
     double t_dyn = 0.0;

@@ -1,5 +1,5 @@
 /*
- * Ignite UI v0.1.0 — Desktop Scratchpad & Notes Editor (examples/notes/main.c)
+ * Ignite UI — Desktop Scratchpad & Notes Editor (examples/notes/main.c)
  *
  * Practical multi-note desktop scratchpad using M9 ergonomics: iui_app_run,
  * iui_scope_alloc, _Generic typed signals, growable iui_doc_t gap buffers,
@@ -466,7 +466,7 @@ static void mount_notes(iui_ctx_t *ctx, iui_win_t win, void *ud) {
         free(content);
     }
     add_note(ctx, s, "Quick Scratchpad",
-             "Welcome to Ignite UI Notes (v0.1.0).\n"
+             "Welcome to Ignite UI Notes (" IGNITE_UI_VERSION_TAG ").\n"
              "\n"
              "- Uses growable UTF-8 gap buffers (iui_doc_t)\n"
              "- Supports Undo/Redo, drag selection, clipboard, and Ctrl+K palette\n"
@@ -601,7 +601,7 @@ int main(int argc, char **argv) {
         if (strcmp(argv[i], "--file") == 0) g_cli_file_path = argv[i + 1];
     }
     iui_app_desc_t desc = {
-        .title     = "Ignite UI v0.1.0 — Notes",
+        .title     = "Ignite UI " IGNITE_UI_VERSION_TAG " — Notes",
         .app_id    = "ignite-ui-notes",
         .default_w = 1100.0f,
         .default_h = 720.0f,

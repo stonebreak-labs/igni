@@ -1177,6 +1177,7 @@ static int cmd_run(int argc, char **argv) {
     const char *bin = NULL;
     const char *subcmd = NULL;
     const char *size_str = NULL;
+    const char *dpi_str = NULL;
     const char *route_str = NULL;
     const char *theme_str = NULL;
     const char *font_px = NULL;
@@ -1190,6 +1191,7 @@ static int cmd_run(int argc, char **argv) {
         if (strcmp(argv[i], "--bin") == 0 && i + 1 < argc) bin = argv[++i];
         else if (strcmp(argv[i], "--subcmd") == 0 && i + 1 < argc) subcmd = argv[++i];
         else if (strcmp(argv[i], "--size") == 0 && i + 1 < argc) size_str = argv[++i];
+        else if (strcmp(argv[i], "--dpi") == 0 && i + 1 < argc) dpi_str = argv[++i];
         else if (strcmp(argv[i], "--route") == 0 && i + 1 < argc) route_str = argv[++i];
         else if (strcmp(argv[i], "--theme") == 0 && i + 1 < argc) theme_str = argv[++i];
         else if ((strcmp(argv[i], "--font-px") == 0 || strcmp(argv[i], "--font-size") == 0) && i + 1 < argc) font_px = argv[++i];
@@ -1206,7 +1208,7 @@ static int cmd_run(int argc, char **argv) {
     }
 
     if (!bin || !bin[0]) {
-        fprintf(stderr, "Usage: igni ctl run --bin ./bin/app [--subcmd <cmd>] [--size 1280x760] [--route '#/home'] "
+        fprintf(stderr, "Usage: igni ctl run --bin ./bin/app [--subcmd <cmd>] [--size 1280x760] [--dpi 1.25] [--route '#/home'] "
                         "[--theme dark|light] [--font-px 16] [--cmd \"cmd1; cmd2\"] [--batch script.ctl|-]\n");
         return 2;
     }
@@ -1229,6 +1231,7 @@ static int cmd_run(int argc, char **argv) {
     cargv[ca++] = "--ctl-sock";
     cargv[ca++] = sock;
     if (size_str && size_str[0])  { cargv[ca++] = "--size";      cargv[ca++] = (char *)size_str; }
+    if (dpi_str && dpi_str[0])    { cargv[ca++] = "--dpi";       cargv[ca++] = (char *)dpi_str; }
     if (route_str && route_str[0]){ cargv[ca++] = "--route";     cargv[ca++] = (char *)route_str; }
     if (theme_str && theme_str[0]){ cargv[ca++] = "--theme";     cargv[ca++] = (char *)theme_str; }
     if (font_px && font_px[0])    { cargv[ca++] = "--font-size"; cargv[ca++] = (char *)font_px; }
@@ -1314,11 +1317,11 @@ static void print_help(void) {
     printf(
         "igni ctl — Playwright-Grade Pure-C11 Live Driver, Runner & Visual Verifier\n\n"
         "SESSION & ONE-COMMAND HEADLESS RUNNER:\n"
-        "  igni ctl run --bin <app> [--subcmd <cmd>] [--size WxH] [--route HASH] [--theme dark|light]\n"
+        "  igni ctl run --bin <app> [--subcmd <cmd>] [--size WxH] [--dpi S] [--route HASH] [--theme dark|light]\n"
         "               [--font-px N] [--cmd \"cmd1; cmd2; ...\"] [--batch file.ctl|-]\n"
         "  igni ctl --sock <path> <command> [args...]   (or env IGNITE_UI_CTL_SOCK)\n"
         "  igni ctl --sock <path> batch <file.ctl|->\n"
-        "  ping | state | route [hash] | resize <w> <h> | theme <dark|light|toggle|preset 0..3>\n"
+        "  ping | state | route [hash] | resize <w> <h> | dpi [scale] | theme <dark|light|toggle|preset 0..3>\n"
         "  font <px> | wait <ms> [step_ms] (alias: tick) | quit\n\n"
         "DISCOVERY & LIVE PERCEPTION:\n"
         "  locators [role|interactive|all]   Structured JSON of all visible nodes, rects, cursors & tooltip\n"
@@ -1334,6 +1337,8 @@ static void print_help(void) {
         "  mouse-down <x> <y> [btn] | mouse-up <x> <y> [btn]\n"
         "  drag <x0> <y0> <x1> <y1> [steps] | drag-label [--exact] <label> <from> <to> [steps]\n"
         "  drag-between <src_label> <dst_label> [steps]\n"
+        "  touch-down <id> <x> <y> | touch-move <id> <x> <y> | touch-up <id> <x> <y> | touch-cancel <id>\n"
+        "  touch-tap <x> <y> | touch-swipe <x0> <y0> <x1> <y1> [steps] [step_ms]\n"
         "  scroll <x> <y> <dx> <dy> | scroll-to-label [--exact] <label> | scroll-label <label> <dx> <dy>\n"
         "  scroll-top | scroll-bottom | focus-label [--exact] <label>\n"
         "  key <Ctrl+K|Shift+Tab|Enter|...> | type <text> | ime-preedit <text>\n\n"

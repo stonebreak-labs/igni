@@ -1,5 +1,5 @@
 /*
- * Ignite UI v0.1.0 — Hot-Reloadable Flagship Website Workbench Module (.so)
+ * Ignite UI — Hot-Reloadable Flagship Website Workbench Module (.so)
  *
  * Run live with human + agent collaboration:
  *   ./bin/igni workbench --module build/flagship_site_mod.so \
@@ -93,7 +93,7 @@ static void flagship_mod_on_route(iui_ctx_t *ctx, const char *hash, void *st_raw
 static const iui_workbench_module_t k_flagship_mod = {
     .abi_version = IGNITE_UI_WORKBENCH_ABI_VERSION,
     .state_size  = (uint32_t)sizeof(flagship_mod_state_t),
-    .title       = "Ignite UI v0.1.0 Flagship Site",
+    .title       = "Ignite UI " IGNITE_UI_VERSION_TAG " Flagship Site",
     .on_init     = flagship_mod_init,
     .on_mount    = flagship_mod_mount,
     .on_reload   = flagship_mod_reload,

@@ -1302,7 +1302,8 @@ static void explore_run_phases(const char *sock, const char *sdir, const char *s
         bool is_overlay = (f0.focus_trap_root != 0u) ||
                           (same_route && (has_new_overlay_role ||
                                           (strcmp(L->role, "combobox") == 0 && new_count > 0) ||
-                                          (label_hints_overlay(L->label) && new_count > 0)));
+                                          (strcmp(L->role, "tab") != 0 &&
+                                           label_hints_overlay(L->label) && new_count > 0)));
 
         if (is_overlay) {
             res->overlays_tested++;

@@ -2115,7 +2115,7 @@ void iui_node_set_text_style(iui_ctx_t *ctx, iui_node_t node, iui_type_role_t ro
     if (!c) return;
     bool layout_changed = (c->type_role != role) || (c->wrap != wrap);
     c->type_role    = role;
-    c->monospace    = (role == IUI_TYPE_CODE);
+    c->monospace    = iui_type_role_is_mono(role);
     c->fg_tok       = fg_tok;
     c->fg_color     = fg_color;
     c->has_fg_color = (fg_tok == IUI_TOK_NONE && fg_color.a > 0.0f);

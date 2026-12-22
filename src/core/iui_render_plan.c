@@ -557,7 +557,7 @@ static void iui_compile_node(iui_ctx_t *ctx, uint32_t idx, iui_render_plan_t *pl
     if (cn && n->kind[idx] == IUI_NODE_TEXT && cn->text_len > 0u &&
         (child_xform || iui_rects_overlap_pad(lo->rect, lo->clip_rect, 8.0f))) {
         float fpx = iui_tok_font_px(&ctx->tokens, cn->type_role);
-        bool mono = cn->monospace || (cn->type_role == IUI_TYPE_CODE);
+        bool mono = cn->monospace || iui_type_role_is_mono(cn->type_role);
 
         /* Emit translucent selection highlight rects behind selectable text (0 layout passes!) */
         if (cn->sel_anchor != cn->sel_cursor) {

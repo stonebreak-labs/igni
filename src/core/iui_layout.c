@@ -119,7 +119,11 @@ static float iui_layout_measure_spanned_range(const iui_ctx_t *ctx, const char *
         const iui_text_span_t *sp = iui_layout_span_at(spans, span_count, p, r1, &run_end);
         bool rmono = base_mono || (sp != NULL && sp->monospace);
         uint8_t rwt = (sp != NULL && sp->bold) ? 3u : base_wt;
-        total += iui_layout_measure_run_exact(ctx, txt + p, (size_t)(run_end - p), fpx, rmono, rwt);
+        float rfpx = iui_span_font_px(sp, fpx, base_mono);
+        iui_span_pill_insets_t ins = iui_span_pill_insets(sp, p, run_end, rfpx);
+        total += ins.left_outer + ins.left_inner
+               + iui_layout_measure_run_exact(ctx, txt + p, (size_t)(run_end - p), rfpx, rmono, rwt)
+               + ins.right_inner + ins.right_outer;
         p = run_end;
     }
     return total;
@@ -129,7 +133,7 @@ iui_vec2_t iui_layout_measure_text_node(const iui_ctx_t *ctx, uint32_t idx, floa
     const iui_node_content_t *c = iui_node_content_ro(ctx, idx);
     iui_type_role_t role = c ? c->type_role : IUI_TYPE_BODY;
     bool wrap = c ? c->wrap : false;
-    bool mono = c ? (c->monospace || role == IUI_TYPE_CODE) : false;
+    bool mono = c ? (c->monospace || iui_type_role_is_mono(role)) : false;
     const char *txt = (c && c->text) ? c->text : "";
     uint32_t len = c ? c->text_len : 0u;
     float fpx = iui_tok_font_px(&ctx->tokens, role);
@@ -260,7 +264,7 @@ bool iui_text_node_is_truncated(const iui_ctx_t *ctx, uint32_t idx) {
     while (line_len < c->text_len && c->text[line_len] != '\n') line_len++;
     if (line_len < c->text_len) return true;
     float fpx = iui_tok_font_px(&ctx->tokens, c->type_role);
-    bool mono = c->monospace || (c->type_role == IUI_TYPE_CODE);
+    bool mono = c->monospace || iui_type_role_is_mono(c->type_role);
     uint8_t wt = iui_type_role_weight(c->type_role);
     float full_w = iui_measure_str_px_w(ctx, c->text, line_len, fpx, mono, wt);
     return full_w > box_w + 0.5f;
@@ -589,6 +593,10 @@ static iui_vec2_t iui_measure_node(iui_solve_env_t *env, uint32_t idx, float ava
     bool has_h = iui_unit_is_definite(li->height_u);
     float def_w = has_w ? iui_val_resolve(li->width_val, li->width_u, avail_w, env->rem_px, 0.0f) : avail_w;
     float def_h = has_h ? iui_val_resolve(li->height_val, li->height_u, avail_h, env->rem_px, 0.0f) : avail_h;
+    if (lx && iui_len_is_definite(lx->min_w)) {
+        float mn = iui_len_resolve(lx->min_w, avail_w, env->rem_px, def_w);
+        if (def_w < mn) def_w = mn;
+    }
     if (lx && iui_len_is_definite(lx->max_w)) {
         float mw = iui_len_resolve(lx->max_w, avail_w, env->rem_px, def_w);
         if (def_w > mw) def_w = mw;

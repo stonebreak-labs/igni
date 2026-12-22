@@ -548,65 +548,6 @@ static float ev_measure_text_px(const iui_ctx_t *ctx, const char *s, size_t len,
     return iui_measure_advance_px(ctx, s, len, fpx, mono);
 }
 
-static uint32_t ev_text_node_hit_offset(const iui_ctx_t *ctx, uint32_t idx, float wx, float wy) {
-    const iui_node_content_t *cn = iui_node_content_ro(ctx, idx);
-    const iui_rect_t r = ctx->nodes.layout_out[idx].rect;
-    if (!cn || !cn->text || cn->text_len == 0u) return 0u;
-
-    float fpx = iui_tok_font_px(&ctx->tokens, cn->type_role);
-    bool mono = cn->monospace || (cn->type_role == IUI_TYPE_CODE);
-    float line_h = ceilf(fpx * 1.38f);
-    float max_w = r.w > 1.0f ? r.w : 1e6f;
-    float space_w = ev_measure_text_px(ctx, " ", 1u, fpx, mono);
-    int target_line = (wy > r.y) ? (int)floorf((wy - r.y) / line_h) : 0;
-    if (target_line < 0) target_line = 0;
-
-    uint32_t ls = 0u, le = 0u;
-    int cur_line = 0;
-    uint32_t i = 0u;
-    while (i < cn->text_len) {
-        uint32_t s = i, e = i;
-        if (cn->text[i] == '\n') {
-            s = i; e = i; i++;
-        } else if (!cn->wrap) {
-            while (i < cn->text_len && cn->text[i] != '\n') i++;
-            e = i;
-            if (i < cn->text_len && cn->text[i] == '\n') i++;
-        } else {
-            float cur_w = 0.0f;
-            while (i < cn->text_len && cn->text[i] != '\n') {
-                uint32_t ws = i;
-                while (i < cn->text_len && cn->text[i] != ' ' && cn->text[i] != '\n') i++;
-                uint32_t wl = i - ws;
-                float ww = wl > 0u ? ev_measure_text_px(ctx, cn->text + ws, wl, fpx, mono) : 0.0f;
-                if (cur_w > 0.0f && cur_w + ww > max_w + 1.5f) { i = ws; break; }
-                cur_w += ww;
-                e = i;
-                if (i < cn->text_len && cn->text[i] == ' ') { cur_w += space_w; i++; }
-            }
-            if (i < cn->text_len && cn->text[i] == '\n') i++;
-        }
-        ls = s; le = e;
-        if (cur_line == target_line) break;
-        cur_line++;
-    }
-
-    float lx = wx - r.x;
-    if (lx <= 0.0f) return ls;
-    uint32_t best = ls;
-    float best_d = lx;
-    uint32_t p = ls;
-    while (p < le) {
-        p++;
-        while (p < le && (((uint8_t)cn->text[p] & 0xC0u) == 0x80u)) p++;
-        float w = ev_measure_text_px(ctx, cn->text + ls, (size_t)(p - ls), fpx, mono);
-        float d = fabsf(w - lx);
-        if (d < best_d) { best_d = d; best = p; }
-        if (w > lx + fpx) break;
-    }
-    return best;
-}
-
 static const iui_text_span_t *ev_span_at(const iui_text_span_t *spans, uint32_t span_count,
                                          uint32_t pos, uint32_t limit, uint32_t *out_end) {
     uint32_t next_start = limit;
@@ -659,44 +600,32 @@ static float ev_measure_spanned_range(const iui_ctx_t *ctx, const char *txt,
         const iui_text_span_t *sp = ev_span_at(spans, span_count, p, r1, &run_end);
         bool rmono = base_mono || (sp != NULL && sp->monospace);
         uint8_t rwt = (sp != NULL && sp->bold) ? 3u : base_wt;
-        total += ev_measure_run_px(ctx, txt + p, (size_t)(run_end - p), fpx, rmono, rwt);
+        float rfpx = iui_span_font_px(sp, fpx, base_mono);
+        iui_span_pill_insets_t ins = iui_span_pill_insets(sp, p, run_end, rfpx);
+        total += ins.left_outer + ins.left_inner
+               + ev_measure_run_px(ctx, txt + p, (size_t)(run_end - p), rfpx, rmono, rwt)
+               + ins.right_inner + ins.right_outer;
         p = run_end;
     }
     return total;
 }
 
-static uint32_t iui_text_hit_span_link(const iui_ctx_t *ctx, uint32_t idx, float wx, float wy) {
-    const iui_node_content_t *cn = iui_node_content_ro(ctx, idx);
-    const iui_rect_t r = ctx->nodes.layout_out[idx].rect;
-    if (!cn || !cn->text || cn->text_len == 0u || !cn->spans || cn->span_count == 0u) return 0u;
-
-    bool any_link = false;
-    for (uint32_t si = 0u; si < cn->span_count; si++) {
-        if (cn->spans[si].link_id != 0u && cn->spans[si].len > 0u) {
-            any_link = true;
-            break;
-        }
-    }
-    if (!any_link) return 0u;
-    if (wy < r.y || wx < r.x - 3.0f || wx > r.x + r.w + 3.0f) return 0u;
-
-    float fpx = iui_tok_font_px(&ctx->tokens, cn->type_role);
-    bool base_mono = cn->monospace || (cn->type_role == IUI_TYPE_CODE);
-    uint8_t base_wt = ev_role_weight(cn->type_role);
-    float line_h = ceilf(fpx * 1.38f);
-    float max_w = r.w > 1.0f ? r.w : 1e6f;
-    int target_line = (int)floorf((wy - r.y) / line_h);
-    if (target_line < 0) return 0u;
-
-    /* Identical line-by-line spanned word wrapping to iui_layout.c, iui_vk.c, and iui_wasm.c */
-    uint32_t ls = 0u, le = 0u;
-    float line_w = 0.0f;
+/* Identical line-by-line spanned word wrapping to iui_layout.c, iui_vk.c, and iui_wasm.c */
+static bool ev_spanned_find_line(const iui_ctx_t *ctx, const iui_node_content_t *cn,
+                                 float fpx, bool base_mono, uint8_t base_wt, float max_w,
+                                 int target_line, bool clamp_last,
+                                 uint32_t *out_ls, uint32_t *out_le, float *out_lw) {
+    uint32_t last_ls = 0u, last_le = 0u;
+    float last_lw = 0.0f;
     int cur_line = 0;
-    bool found_line = false;
     uint32_t pos = 0u;
     while (pos < cn->text_len) {
         if (cn->text[pos] == '\n') {
-            if (cur_line == target_line) return 0u;
+            last_ls = pos; last_le = pos; last_lw = 0.0f;
+            if (cur_line == target_line) {
+                *out_ls = pos; *out_le = pos; *out_lw = 0.0f;
+                return clamp_last;
+            }
             cur_line++;
             pos++;
             continue;
@@ -738,15 +667,138 @@ static uint32_t iui_text_hit_span_link(const iui_ctx_t *ctx, uint32_t idx, float
                 pending_sp_w = 0.0f;
             }
         }
+        last_ls = s; last_le = e; last_lw = lw;
         if (cur_line == target_line) {
-            ls = s; le = e; line_w = lw;
-            found_line = true;
-            break;
+            *out_ls = s; *out_le = e; *out_lw = lw;
+            return true;
         }
         cur_line++;
         if (pos < cn->text_len && cn->text[pos] == '\n') pos++;
     }
-    if (!found_line || le <= ls) return 0u;
+    if (clamp_last) {
+        *out_ls = last_ls; *out_le = last_le; *out_lw = last_lw;
+        return true;
+    }
+    return false;
+}
+
+static uint32_t ev_text_node_hit_offset(const iui_ctx_t *ctx, uint32_t idx, float wx, float wy) {
+    const iui_node_content_t *cn = iui_node_content_ro(ctx, idx);
+    const iui_rect_t r = ctx->nodes.layout_out[idx].rect;
+    if (!cn || !cn->text || cn->text_len == 0u) return 0u;
+
+    float fpx = iui_tok_font_px(&ctx->tokens, cn->type_role);
+    bool mono = cn->monospace || iui_type_role_is_mono(cn->type_role);
+    float line_h = ceilf(fpx * 1.38f);
+    float max_w = r.w > 1.0f ? r.w : 1e6f;
+    int target_line = (wy > r.y) ? (int)floorf((wy - r.y) / line_h) : 0;
+    if (target_line < 0) target_line = 0;
+
+    if (cn->spans && cn->span_count > 0u) {
+        uint8_t base_wt = ev_role_weight(cn->type_role);
+        uint32_t ls = 0u, le = 0u;
+        float line_w = 0.0f;
+        (void)ev_spanned_find_line(ctx, cn, fpx, mono, base_wt, max_w, target_line, true,
+                                   &ls, &le, &line_w);
+        float dx = 0.0f;
+        if (cn->text_align == (uint8_t)IUI_TEXT_CENTER) {
+            dx = fmaxf(0.0f, (r.w - line_w) * 0.5f);
+        } else if (cn->text_align == (uint8_t)IUI_TEXT_RIGHT) {
+            dx = fmaxf(0.0f, r.w - line_w);
+        }
+        float lx = wx - (r.x + dx);
+        if (lx <= 0.0f) return ls;
+        uint32_t best = ls;
+        float best_d = lx;
+        uint32_t p = ls;
+        while (p < le) {
+            p++;
+            while (p < le && (((uint8_t)cn->text[p] & 0xC0u) == 0x80u)) p++;
+            float w = ev_measure_spanned_range(ctx, cn->text, cn->spans, cn->span_count,
+                                               fpx, mono, base_wt, ls, p);
+            float d = fabsf(w - lx);
+            if (d < best_d) { best_d = d; best = p; }
+            if (w > lx + fpx) break;
+        }
+        return best;
+    }
+
+    float space_w = ev_measure_text_px(ctx, " ", 1u, fpx, mono);
+    uint32_t ls = 0u, le = 0u;
+    int cur_line = 0;
+    uint32_t i = 0u;
+    while (i < cn->text_len) {
+        uint32_t s = i, e = i;
+        if (cn->text[i] == '\n') {
+            s = i; e = i; i++;
+        } else if (!cn->wrap) {
+            while (i < cn->text_len && cn->text[i] != '\n') i++;
+            e = i;
+            if (i < cn->text_len && cn->text[i] == '\n') i++;
+        } else {
+            float cur_w = 0.0f;
+            while (i < cn->text_len && cn->text[i] != '\n') {
+                uint32_t ws = i;
+                while (i < cn->text_len && cn->text[i] != ' ' && cn->text[i] != '\n') i++;
+                uint32_t wl = i - ws;
+                float ww = wl > 0u ? ev_measure_text_px(ctx, cn->text + ws, wl, fpx, mono) : 0.0f;
+                if (cur_w > 0.0f && cur_w + ww > max_w + 1.5f) { i = ws; break; }
+                cur_w += ww;
+                e = i;
+                if (i < cn->text_len && cn->text[i] == ' ') { cur_w += space_w; i++; }
+            }
+            if (i < cn->text_len && cn->text[i] == '\n') i++;
+        }
+        ls = s; le = e;
+        if (cur_line == target_line) break;
+        cur_line++;
+    }
+
+    float lx = wx - r.x;
+    if (lx <= 0.0f) return ls;
+    uint32_t best = ls;
+    float best_d = lx;
+    uint32_t p = ls;
+    while (p < le) {
+        p++;
+        while (p < le && (((uint8_t)cn->text[p] & 0xC0u) == 0x80u)) p++;
+        float w = ev_measure_text_px(ctx, cn->text + ls, (size_t)(p - ls), fpx, mono);
+        float d = fabsf(w - lx);
+        if (d < best_d) { best_d = d; best = p; }
+        if (w > lx + fpx) break;
+    }
+    return best;
+}
+
+static uint32_t iui_text_hit_span_link(const iui_ctx_t *ctx, uint32_t idx, float wx, float wy) {
+    const iui_node_content_t *cn = iui_node_content_ro(ctx, idx);
+    const iui_rect_t r = ctx->nodes.layout_out[idx].rect;
+    if (!cn || !cn->text || cn->text_len == 0u || !cn->spans || cn->span_count == 0u) return 0u;
+
+    bool any_link = false;
+    for (uint32_t si = 0u; si < cn->span_count; si++) {
+        if (cn->spans[si].link_id != 0u && cn->spans[si].len > 0u) {
+            any_link = true;
+            break;
+        }
+    }
+    if (!any_link) return 0u;
+    if (wy < r.y || wx < r.x - 3.0f || wx > r.x + r.w + 3.0f) return 0u;
+
+    float fpx = iui_tok_font_px(&ctx->tokens, cn->type_role);
+    bool base_mono = cn->monospace || iui_type_role_is_mono(cn->type_role);
+    uint8_t base_wt = ev_role_weight(cn->type_role);
+    float line_h = ceilf(fpx * 1.38f);
+    float max_w = r.w > 1.0f ? r.w : 1e6f;
+    int target_line = (int)floorf((wy - r.y) / line_h);
+    if (target_line < 0) return 0u;
+
+    uint32_t ls = 0u, le = 0u;
+    float line_w = 0.0f;
+    if (!ev_spanned_find_line(ctx, cn, fpx, base_mono, base_wt, max_w, target_line, false,
+                              &ls, &le, &line_w) || le <= ls) {
+        return 0u;
+    }
 
     float dx = 0.0f;
     if (cn->text_align == (uint8_t)IUI_TEXT_CENTER) {
@@ -763,14 +815,22 @@ static uint32_t iui_text_hit_span_link(const iui_ctx_t *ctx, uint32_t idx, float
         const iui_text_span_t *sp = ev_span_at(cn->spans, cn->span_count, p, le, &run_end);
         bool rmono = base_mono || (sp != NULL && sp->monospace);
         uint8_t rwt = (sp != NULL && sp->bold) ? 3u : base_wt;
-        float adv = ev_measure_run_px(ctx, cn->text + p, (size_t)(run_end - p), fpx, rmono, rwt);
+        float rfpx = iui_span_font_px(sp, fpx, base_mono);
+        iui_span_pill_insets_t ins = iui_span_pill_insets(sp, p, run_end, rfpx);
+        float text_x = pen_x + ins.left_outer + ins.left_inner;
+        float adv = ev_measure_run_px(ctx, cn->text + p, (size_t)(run_end - p), rfpx, rmono, rwt);
         if (sp && sp->link_id != 0u) {
-            float hit_pad = (sp->bg_tok != IUI_TOK_NONE || sp->bg_color.a > 0.001f) ? 2.5f : 1.5f;
-            if (lx >= pen_x - hit_pad && lx <= pen_x + adv + hit_pad) {
+            float hit_l = iui_span_has_pill(sp)
+                        ? (text_x - (ins.left_inner > 0.0f ? ins.left_inner : 2.0f))
+                        : (text_x - 1.5f);
+            float hit_r = iui_span_has_pill(sp)
+                        ? (text_x + adv + (ins.right_inner > 0.0f ? ins.right_inner : 2.0f))
+                        : (text_x + adv + 1.5f);
+            if (lx >= hit_l && lx <= hit_r) {
                 return sp->link_id;
             }
         }
-        pen_x += adv;
+        pen_x = text_x + adv + ins.right_inner + ins.right_outer;
         p = run_end;
     }
     return 0u;
@@ -1042,6 +1102,7 @@ void iui_input_pointer_leave(iui_ctx_t *ctx, iui_win_t win, uint64_t time_ms) {
 
 void iui_input_pointer_down(iui_ctx_t *ctx, iui_win_t win, float x, float y, uint8_t button, uint64_t time_ms) {
     if (!ctx) return;
+    iui_touch_cancel_momentum(ctx);
     if (button == IUI_MOUSE_BACK || button == IUI_MOUSE_FORWARD) {
         iui_input_nav(ctx, win, button == IUI_MOUSE_FORWARD, time_ms);
         return;
@@ -1417,12 +1478,16 @@ void iui_input_pointer_up(iui_ctx_t *ctx, iui_win_t win, float x, float y, uint8
     ctx->press_target = IUI_NODE_NULL;
 }
 
-void iui_input_wheel_ex(iui_ctx_t *ctx, iui_win_t win, float x, float y,
-                        float wx, float wy, bool smooth, uint64_t time_ms) {
-    if (!ctx) return;
+static bool iui_wheel_dispatch_internal(iui_ctx_t *ctx, iui_win_t win, float x, float y,
+                                        float wx, float wy, bool smooth, uint64_t time_ms,
+                                        bool is_touch_source) {
+    if (!ctx) return false;
+    if (!is_touch_source) {
+        iui_touch_cancel_momentum(ctx);
+    }
     iui_vec2_t local = { 0.0f, 0.0f };
     iui_node_t target = iui_hit_test(ctx, win, x, y, &local);
-    if (iui_node_is_null(target)) return;
+    if (iui_node_is_null(target)) return false;
 
     /* Anti-scroll-hijack latching (220ms window) */
     if (!iui_node_is_null(ctx->last_wheel_node) &&
@@ -1436,7 +1501,7 @@ void iui_input_wheel_ex(iui_ctx_t *ctx, iui_win_t win, float x, float y,
                    : iui_scroll_by(ctx, ctx->last_wheel_node, wx, wy);
         if (moved) {
             ctx->last_wheel_ms = time_ms;
-            return;
+            return true;
         }
     }
 
@@ -1453,27 +1518,243 @@ void iui_input_wheel_ex(iui_ctx_t *ctx, iui_win_t win, float x, float y,
     ev.wheel_y = wy;
     ev.time_ms = time_ms;
     bool prevented = iui_event_dispatch(ctx, &ev);
+    if (prevented) return true;
 
     /* Default wheel bubbling: scroll nearest scrollable ancestor that can consume delta */
-    if (!prevented) {
-        iui_node_t cur = target;
-        while (!iui_node_is_null(cur)) {
-            bool moved = smooth
-                       ? iui_scroll_by_smooth(ctx, cur, wx, wy)
-                       : iui_scroll_by(ctx, cur, wx, wy);
-            if (moved) {
-                ctx->last_wheel_node = cur;
-                ctx->last_wheel_ms   = time_ms;
-                break;
-            }
-            cur = iui_node_parent(ctx, cur);
+    iui_node_t cur = target;
+    while (!iui_node_is_null(cur)) {
+        bool moved = smooth
+                   ? iui_scroll_by_smooth(ctx, cur, wx, wy)
+                   : iui_scroll_by(ctx, cur, wx, wy);
+        if (moved) {
+            ctx->last_wheel_node = cur;
+            ctx->last_wheel_ms   = time_ms;
+            return true;
         }
+        cur = iui_node_parent(ctx, cur);
     }
+    return false;
+}
+
+void iui_input_wheel_ex(iui_ctx_t *ctx, iui_win_t win, float x, float y,
+                        float wx, float wy, bool smooth, uint64_t time_ms) {
+    (void)iui_wheel_dispatch_internal(ctx, win, x, y, wx, wy, smooth, time_ms, false);
 }
 
 void iui_input_wheel(iui_ctx_t *ctx, iui_win_t win, float x, float y,
                      float wx, float wy, uint64_t time_ms) {
     iui_input_wheel_ex(ctx, win, x, y, wx, wy, false, time_ms);
+}
+
+/* ==================== Single-Touch Drag, Tap Discrimination & Inertial Momentum ==================== */
+
+#define IUI_TOUCH_MAX_SAMPLES       12u
+#define IUI_TOUCH_TAP_SLOP_PX       8.0f
+#define IUI_TOUCH_AXIS_LOCK_RATIO   1.5f
+#define IUI_TOUCH_MOM_STOP_SPEED    40.0f
+#define IUI_TOUCH_FLING_MIN_SPEED   80.0f
+#define IUI_TOUCH_FLING_MAX_SPEED   4500.0f
+#define IUI_TOUCH_MOM_MIN_SPEED     25.0f
+#define IUI_TOUCH_MOM_TAU_SEC       0.34f
+#define IUI_TOUCH_SAMPLE_WINDOW_MS  100u
+#define IUI_TOUCH_STALE_RELEASE_MS  80u
+#define IUI_TOUCH_MIN_FLING_DT_MS   8u
+
+static inline float iui_touch_hypot(float x, float y) {
+    return sqrtf(x * x + y * y);
+}
+
+static void iui_touch_push_sample(iui_ctx_t *ctx, float x, float y, uint64_t time_ms) {
+    ctx->touch_samples[ctx->touch_sample_head].x       = x;
+    ctx->touch_samples[ctx->touch_sample_head].y       = y;
+    ctx->touch_samples[ctx->touch_sample_head].time_ms = time_ms;
+    ctx->touch_sample_head = (uint8_t)((ctx->touch_sample_head + 1u) % IUI_TOUCH_MAX_SAMPLES);
+    if (ctx->touch_sample_count < IUI_TOUCH_MAX_SAMPLES) {
+        ctx->touch_sample_count++;
+    }
+}
+
+void iui_touch_cancel_momentum(iui_ctx_t *ctx) {
+    if (!ctx) return;
+    ctx->touch_mom_active = false;
+    ctx->touch_mom_win    = IUI_WIN_NULL;
+    ctx->touch_mom_vx     = 0.0f;
+    ctx->touch_mom_vy     = 0.0f;
+}
+
+void iui_input_touch_down(iui_ctx_t *ctx, iui_win_t win, int32_t touch_id, float x, float y, uint64_t time_ms) {
+    if (!ctx) return;
+    if (ctx->touch_active) return; /* ignore secondary touches cleanly */
+
+    bool stopped_mom = false;
+    if (ctx->touch_mom_active) {
+        if (iui_touch_hypot(ctx->touch_mom_vx, ctx->touch_mom_vy) > IUI_TOUCH_MOM_STOP_SPEED) {
+            stopped_mom = true;
+        }
+        iui_touch_cancel_momentum(ctx);
+    }
+
+    ctx->touch_active           = true;
+    ctx->touch_id               = touch_id;
+    ctx->touch_win              = win;
+    ctx->touch_start_x          = x;
+    ctx->touch_start_y          = y;
+    ctx->touch_last_x           = x;
+    ctx->touch_last_y           = y;
+    ctx->touch_last_ms          = time_ms;
+    ctx->touch_is_scrolling     = false;
+    ctx->touch_axis_lock        = 0u;
+    ctx->touch_stopped_momentum = stopped_mom;
+    ctx->touch_sample_head      = 0u;
+    ctx->touch_sample_count     = 0u;
+    iui_touch_push_sample(ctx, x, y, time_ms);
+}
+
+void iui_input_touch_move(iui_ctx_t *ctx, iui_win_t win, int32_t touch_id, float x, float y, uint64_t time_ms) {
+    if (!ctx || !ctx->touch_active || touch_id != ctx->touch_id) return;
+    iui_win_t use_win = !iui_win_is_null(win) ? win : ctx->touch_win;
+
+    if (!ctx->touch_is_scrolling) {
+        float dx_total = x - ctx->touch_start_x;
+        float dy_total = y - ctx->touch_start_y;
+        if (iui_touch_hypot(dx_total, dy_total) >= IUI_TOUCH_TAP_SLOP_PX) {
+            ctx->touch_is_scrolling = true;
+            float ax = fabsf(dx_total);
+            float ay = fabsf(dy_total);
+            if (ay > ax * IUI_TOUCH_AXIS_LOCK_RATIO) {
+                ctx->touch_axis_lock = 2u; /* vertical lock */
+            } else if (ax > ay * IUI_TOUCH_AXIS_LOCK_RATIO) {
+                ctx->touch_axis_lock = 1u; /* horizontal lock */
+            } else {
+                ctx->touch_axis_lock = 0u; /* unlocked diagonal */
+            }
+            iui_input_pointer_leave(ctx, use_win, time_ms);
+        }
+    }
+
+    if (ctx->touch_is_scrolling) {
+        float step_x = ctx->touch_last_x - x;
+        float step_y = ctx->touch_last_y - y;
+        if (ctx->touch_axis_lock == 2u) step_x = 0.0f;
+        else if (ctx->touch_axis_lock == 1u) step_y = 0.0f;
+        ctx->touch_last_x = x;
+        ctx->touch_last_y = y;
+        if (fabsf(step_x) > 1e-4f || fabsf(step_y) > 1e-4f) {
+            (void)iui_wheel_dispatch_internal(ctx, use_win, x, y, step_x, step_y, false, time_ms, true);
+        }
+    }
+
+    ctx->touch_last_ms = time_ms;
+    iui_touch_push_sample(ctx, x, y, time_ms);
+}
+
+void iui_input_touch_up(iui_ctx_t *ctx, iui_win_t win, int32_t touch_id, float x, float y, uint64_t time_ms) {
+    if (!ctx || !ctx->touch_active || touch_id != ctx->touch_id) return;
+    iui_win_t use_win = !iui_win_is_null(win) ? win : ctx->touch_win;
+
+    bool     was_scrolling = ctx->touch_is_scrolling;
+    bool     stopped_mom   = ctx->touch_stopped_momentum;
+    uint8_t  axis_lock     = ctx->touch_axis_lock;
+    uint64_t last_ms       = ctx->touch_last_ms;
+
+    ctx->touch_active           = false;
+    ctx->touch_is_scrolling     = false;
+    ctx->touch_stopped_momentum = false;
+
+    if (!was_scrolling) {
+        if (!stopped_mom) {
+            iui_input_pointer_move(ctx, use_win, x, y, time_ms);
+            iui_input_pointer_down(ctx, use_win, x, y, IUI_MOUSE_LEFT, time_ms);
+            iui_input_pointer_up(ctx, use_win, x, y, IUI_MOUSE_LEFT, time_ms);
+        }
+        return;
+    }
+
+    /* Multi-sample rolling velocity fling estimation */
+    if (ctx->touch_sample_count >= 2u &&
+        time_ms >= last_ms &&
+        (time_ms - last_ms) <= IUI_TOUCH_STALE_RELEASE_MS) {
+        uint32_t latest_idx = (uint32_t)((ctx->touch_sample_head + IUI_TOUCH_MAX_SAMPLES - 1u) % IUI_TOUCH_MAX_SAMPLES);
+        uint32_t start_idx  = (uint32_t)((ctx->touch_sample_head + IUI_TOUCH_MAX_SAMPLES - ctx->touch_sample_count) % IUI_TOUCH_MAX_SAMPLES);
+        const iui_touch_sample_t *latest = &ctx->touch_samples[latest_idx];
+        const iui_touch_sample_t *oldest = NULL;
+        for (uint8_t i = 0u; i < ctx->touch_sample_count; i++) {
+            uint32_t idx = (start_idx + (uint32_t)i) % IUI_TOUCH_MAX_SAMPLES;
+            const iui_touch_sample_t *s = &ctx->touch_samples[idx];
+            if (time_ms >= s->time_ms && (time_ms - s->time_ms) <= IUI_TOUCH_SAMPLE_WINDOW_MS) {
+                oldest = s;
+                break;
+            }
+        }
+        if (oldest && latest->time_ms >= oldest->time_ms) {
+            uint64_t dt_ms = latest->time_ms - oldest->time_ms;
+            if (dt_ms >= IUI_TOUCH_MIN_FLING_DT_MS) {
+                float vx = ((oldest->x - latest->x) / (float)dt_ms) * 1000.0f;
+                float vy = ((oldest->y - latest->y) / (float)dt_ms) * 1000.0f;
+                if (axis_lock == 2u) vx = 0.0f;
+                else if (axis_lock == 1u) vy = 0.0f;
+                float spd = iui_touch_hypot(vx, vy);
+                if (spd > IUI_TOUCH_FLING_MAX_SPEED) {
+                    float scale = IUI_TOUCH_FLING_MAX_SPEED / spd;
+                    vx *= scale;
+                    vy *= scale;
+                    spd = IUI_TOUCH_FLING_MAX_SPEED;
+                }
+                if (!ctx->calm_motion && spd >= IUI_TOUCH_FLING_MIN_SPEED) {
+                    ctx->touch_mom_active = true;
+                    ctx->touch_mom_win    = use_win;
+                    ctx->touch_mom_x      = x;
+                    ctx->touch_mom_y      = y;
+                    ctx->touch_mom_vx     = vx;
+                    ctx->touch_mom_vy     = vy;
+                }
+            }
+        }
+    }
+}
+
+void iui_input_touch_cancel(iui_ctx_t *ctx, iui_win_t win, int32_t touch_id, uint64_t time_ms) {
+    (void)win; (void)time_ms;
+    if (!ctx) return;
+    if (ctx->touch_active && touch_id >= 0 && touch_id != ctx->touch_id) return;
+    ctx->touch_active           = false;
+    ctx->touch_is_scrolling     = false;
+    ctx->touch_axis_lock        = 0u;
+    ctx->touch_stopped_momentum = false;
+    ctx->touch_sample_head      = 0u;
+    ctx->touch_sample_count     = 0u;
+    iui_touch_cancel_momentum(ctx);
+}
+
+bool iui_touch_momentum_tick(iui_ctx_t *ctx, float dt_sec) {
+    if (!ctx || !ctx->touch_mom_active) return false;
+    if (ctx->calm_motion || !iui_win_resolve(ctx, ctx->touch_mom_win, NULL)) {
+        iui_touch_cancel_momentum(ctx);
+        return false;
+    }
+    if (!isfinite(dt_sec) || dt_sec < (1.0f / 240.0f)) dt_sec = 1.0f / 240.0f;
+    if (dt_sec > 0.05f) dt_sec = 0.05f;
+
+    float dx = ctx->touch_mom_vx * dt_sec;
+    float dy = ctx->touch_mom_vy * dt_sec;
+    uint64_t step_ms = ctx->last_wheel_ms + (uint64_t)(dt_sec * 1000.0f);
+    bool moved = iui_wheel_dispatch_internal(ctx, ctx->touch_mom_win,
+                                             ctx->touch_mom_x, ctx->touch_mom_y,
+                                             dx, dy, false, step_ms, true);
+    if (!moved) {
+        iui_touch_cancel_momentum(ctx);
+        return false;
+    }
+
+    float decay = expf(-dt_sec / IUI_TOUCH_MOM_TAU_SEC);
+    ctx->touch_mom_vx *= decay;
+    ctx->touch_mom_vy *= decay;
+    if (!isfinite(ctx->touch_mom_vx) || !isfinite(ctx->touch_mom_vy) ||
+        iui_touch_hypot(ctx->touch_mom_vx, ctx->touch_mom_vy) < IUI_TOUCH_MOM_MIN_SPEED) {
+        iui_touch_cancel_momentum(ctx);
+        return false;
+    }
+    return true;
 }
 
 void iui_input_key(iui_ctx_t *ctx, iui_win_t win, uint32_t key, uint32_t mods,

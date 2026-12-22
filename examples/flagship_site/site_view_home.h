@@ -4,6 +4,7 @@
 #include "site_state.h"
 #include "site_benchmarks_data.h"
 #include "site_stonebreak_bg.h"
+#include "site_stage_dots.h"
 #include "site_studio_compiler.h"
 
 /* ==================== Section 1: Flagship Landing Page (#/) ==================== */
@@ -95,81 +96,156 @@ static void home_glass_demo_sync(iui_ctx_t *ctx, void *ud) {
     }
 }
 
-/* ── Inline "Try Pure C11 Live" Default Source & Zero-Latency Native Preview ── */
+/* ── Inline "Try Pure C11 Live" Presets & Zero-Latency Native Previews (Option 4B) ── */
+
+#define HOME_PLAY_PRESET_COUNT 3u
 
 static const char k_home_play_default_src[] =
     "#include <igniteui/igniteui.h>\n"
-    "typedef struct {\n"
-    "    iui_sig_t clicks, load, count_txt, out;\n"
-    "    uint32_t  base, runs;\n"
-    "} demo_t;\n"
+    "typedef struct { iui_sig_t clicks, load; } demo_t;\n"
     "\n"
     "static void on_pulse(iui_ev_t *ev, void *ud) {\n"
-    "    demo_t *s = (demo_t *)ud;\n"
-    "    int32_t n = iui_sig_get_i32(ev->ctx, s->clicks);\n"
-    "    iui_sig_set_i32(ev->ctx, s->clicks, n + 1);\n"
+    "  iui_sig_t c = ((demo_t *)ud)->clicks;\n"
+    "  iui_sig_set_i32(ev->ctx, c, iui_sig_get_i32(ev->ctx, c) + 1);\n"
+    "}\n"
+    "static void fmt_cnt(iui_ctx_t *c, iui_str_buf_t *b, void *u) {\n"
+    "  iui_str_fmt(b, \"%d\", iui_sig_get_i32(c, ((demo_t *)u)->clicks));\n"
     "}\n"
     "\n"
-    "static void fmt_cnt(iui_ctx_t *ctx, iui_str_buf_t *b, void *ud) {\n"
-    "    demo_t *s = (demo_t *)ud;\n"
-    "    iui_str_fmt(b, \"%d\", (int)iui_sig_get_i32(ctx, s->clicks));\n"
-    "}\n"
-    "\n"
-    "static void fmt_out(iui_ctx_t *ctx, iui_str_buf_t *b, void *ud) {\n"
-    "    demo_t *s = (demo_t *)ud;\n"
-    "    uint32_t lp = iui_layout_pass_count(ctx);\n"
-    "    if (s->runs == 1u) s->base = lp;\n"
-    "    uint32_t d = (s->runs++ > 0u && lp >= s->base) ? lp - s->base : 0u;\n"
-    "    iui_str_fmt(b, \"Clicks: %d | Load: %d%% | %u layout passes\",\n"
-    "        (int)iui_sig_get_i32(ctx, s->clicks),\n"
-    "        (int)(iui_sig_get_f32(ctx, s->load) * 100.0f + 0.5f),\n"
-    "        (unsigned)d);\n"
-    "}\n"
-    "\n"
-    "void studio_mount(iui_ctx_t *ctx, iui_node_t root) {\n"
-    "    demo_t *s = (demo_t *)iui_scope_calloc(ctx, 1u, sizeof(demo_t));\n"
-    "    s->clicks    = iui_sig_i32(ctx, 0);\n"
-    "    s->load      = iui_sig_f32(ctx, 0.64f);\n"
-    "    s->count_txt = iui_memo_str(ctx, fmt_cnt, s);\n"
-    "    s->out       = iui_memo_str(ctx, fmt_out, s);\n"
-    "    IUI_MOUNT(ctx, root) {\n"
-    "        IUI_BOX(&(iui_box_t){\n"
-    "            .layout = { .dir = IUI_DIR_COL, .w = iui_pct(100.0f),\n"
-    "                        .pad = iui_pad_rem(1.10f), .gap = iui_rem(0.90f) },\n"
-    "            .style  = { .bg_tok = IUI_TOK_SURFACE_ELEVATED, .radius_rem = 0.60f },\n"
-    "        }) {\n"
-    "            IUI_SLIDER(&(iui_slider_t){\n"
-    "                .label = \"Target Load\", .value = s->load, .max_val = 1.0f, .step = 0.05f,\n"
-    "            });\n"
-    "            IUI_ROW(&(iui_row_t){\n"
-    "                .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER,\n"
-    "                .gap = iui_rem(0.75f), .wrap = true, .w = iui_pct(100.0f),\n"
-    "            }) {\n"
-    "                IUI_COL(&(iui_col_t){ .gap = iui_rem(0.10f) }) {\n"
-    "                    IUI_TEXT(\"Pulse Counter\", &(iui_text_t){\n"
-    "                        .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY,\n"
-    "                    });\n"
-    "                    IUI_TEXT_BIND(s->count_txt, &(iui_text_t){\n"
-    "                        .role = IUI_TYPE_H1, .fg_tok = IUI_TOK_FG_PRIMARY,\n"
-    "                        .monospace = true, .fixed_box = true,\n"
-    "                    });\n"
-    "                }\n"
-    "                IUI_BUTTON(&(iui_btn_t){\n"
-    "                    .label = \"Pulse +1\", .icon = IUI_ICON_ZAP,\n"
-    "                    .variant = IUI_BTN_SOLID, .on_click = on_pulse, .ud = s,\n"
-    "                });\n"
-    "            }\n"
-    "            IUI_TEXT_BIND(s->out, &(iui_text_t){\n"
-    "                .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_ACCENT_FG,\n"
-    "                .monospace = true, .wrap = true, .fixed_box = true,\n"
-    "            });\n"
-    "        }\n"
+    "void on_mount(iui_ctx_t *ctx, iui_win_t win, iui_node_t root, void *ud) {\n"
+    "  (void)win; (void)ud;\n"
+    "  demo_t *s = iui_scope_calloc(ctx, 1, sizeof(*s));\n"
+    "  s->clicks = iui_sig_i32(ctx, 0);\n"
+    "  s->load   = iui_sig_f32(ctx, 0.64f);\n"
+    "  IUI_MOUNT(ctx, root) {\n"
+    "    IUI_SLIDER(&(iui_slider_t){ .label = \"Target Load\", .value = s->load });\n"
+    "    IUI_ROW(&(iui_row_t){ .w = iui_pct(100), .align_x = IUI_SPACE_BETWEEN }) {\n"
+    "      IUI_COL(&(iui_col_t){0}) {\n"
+    "        IUI_TEXT(\"PULSE COUNTER\", &(iui_text_t){ .role = IUI_TYPE_SMALL });\n"
+    "        IUI_TEXT_BIND(iui_memo_str(ctx, fmt_cnt, s), &(iui_text_t){\n"
+    "          .role = IUI_TYPE_H1, .monospace = true, .fixed_box = true });\n"
+    "      }\n"
+    "      IUI_BUTTON(&(iui_btn_t){ .label = \"Pulse +1\", .icon = IUI_ICON_ZAP,\n"
+    "        .variant = IUI_BTN_SOLID, .on_click = on_pulse, .ud = s });\n"
     "    }\n"
-    "}\n";
+    "  }\n"
+    "}";
+
+static const char k_home_play_signal_src[] =
+    "#include <igniteui/igniteui.h>\n"
+    "typedef struct { iui_sig_t load; } sig_t;\n"
+    "\n"
+    "static void on_boost(iui_ev_t *ev, void *ud) {\n"
+    "  sig_t *s = ud;\n"
+    "  float v = iui_sig_get_f32(ev->ctx, s->load) + 0.10f;\n"
+    "  iui_sig_set_f32(ev->ctx, s->load, v > 1.0f ? 1.0f : v);\n"
+    "}\n"
+    "static void on_reset(iui_ev_t *ev, void *ud) {\n"
+    "  iui_sig_set_f32(ev->ctx, ((sig_t *)ud)->load, 0.40f);\n"
+    "}\n"
+    "static void fmt_st(iui_ctx_t *c, iui_str_buf_t *b, void *u) {\n"
+    "  float v = iui_sig_get_f32(c, ((sig_t *)u)->load);\n"
+    "  iui_str_fmt(b, v >= 0.85f ? \"Peak\" : v >= 0.65f ? \"High\" : \"Nominal\");\n"
+    "}\n"
+    "static int32_t calc_tone(iui_ctx_t *c, void *u) {\n"
+    "  float v = iui_sig_get_f32(c, ((sig_t *)u)->load);\n"
+    "  return v >= 0.85f ? IUI_TONE_DANGER\n"
+    "       : (v >= 0.65f ? IUI_TONE_WARNING : IUI_TONE_SUCCESS);\n"
+    "}\n"
+    "\n"
+    "void on_mount(iui_ctx_t *ctx, iui_win_t win, iui_node_t root, void *ud) {\n"
+    "  (void)win; (void)ud;\n"
+    "  sig_t *s = iui_scope_calloc(ctx, 1, sizeof(*s));\n"
+    "  s->load = iui_sig_f32(ctx, 0.40f);\n"
+    "  IUI_MOUNT(ctx, root) {\n"
+    "    IUI_ROW(&(iui_row_t){ .w = iui_pct(100), .align_x = IUI_SPACE_BETWEEN }) {\n"
+    "      IUI_TEXT(\"GPU Budget\", &(iui_text_t){ .role = IUI_TYPE_SMALL });\n"
+    "      IUI_BADGE(&(iui_badge_t){ .label_sig = iui_memo_str(ctx, fmt_st, s),\n"
+    "        .tone_sig = iui_memo_i32(ctx, calc_tone, s) });\n"
+    "    }\n"
+    "    IUI_PROGRESS_BAR(&(iui_progress_t){ .label = \"Frame Headroom\",\n"
+    "      .value = s->load, .tone = IUI_TONE_ACCENT });\n"
+    "    IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.5f), .wrap = true }) {\n"
+    "      IUI_BUTTON(&(iui_btn_t){ .label = \"Boost +10%\",\n"
+    "        .variant = IUI_BTN_SOLID, .on_click = on_boost, .ud = s });\n"
+    "      IUI_BUTTON(&(iui_btn_t){ .label = \"Reset 40%\",\n"
+    "        .variant = IUI_BTN_SURFACE, .on_click = on_reset, .ud = s });\n"
+    "    }\n"
+    "  }\n"
+    "}";
+
+static const char k_home_play_grid_src[] =
+    "#include <igniteui/igniteui.h>\n"
+    "typedef struct { iui_sig_t hi; iui_node_t cards[4]; } grid_t;\n"
+    "\n"
+    "static void sync_cards(iui_ctx_t *ctx, void *ud) {\n"
+    "  grid_t *s = ud;\n"
+    "  bool on = iui_sig_get_bool(ctx, s->hi);\n"
+    "  for (int i = 0; i < 4; i++) {\n"
+    "    iui_color_tok_t t = (on && (i == 0 || i == 3))\n"
+    "      ? IUI_TOK_SURFACE_TINTED : IUI_TOK_SURFACE_ELEVATED;\n"
+    "    iui_node_set_bg_tok(ctx, s->cards[i], t);\n"
+    "  }\n"
+    "}\n"
+    "\n"
+    "void on_mount(iui_ctx_t *ctx, iui_win_t win, iui_node_t root, void *ud) {\n"
+    "  (void)win; (void)ud;\n"
+    "  grid_t *s = iui_scope_calloc(ctx, 1, sizeof(*s));\n"
+    "  s->hi = iui_sig_bool(ctx, true);\n"
+    "  static const char *k[4] = { \"FPS\", \"VRAM\", \"CPU\", \"MSAA\" };\n"
+    "  static const char *v[4] = { \"144 Hz\", \"0 MiB\", \"0%\", \"4x\" };\n"
+    "  IUI_MOUNT(ctx, root) {\n"
+    "    IUI_TOGGLE_SWITCH(&(iui_switch_t){ .label = \"Highlight Active\",\n"
+    "      .checked = s->hi });\n"
+    "    IUI_GRID(&(iui_grid_t){ .cols = \"1fr 1fr\", .gap = iui_rem(0.55f) }) {\n"
+    "      for (int i = 0; i < 4; i++) {\n"
+    "        IUI_BOX(&(iui_box_t){\n"
+    "          .layout = { .pad = iui_pad_xy_rem(0.7f, 0.5f) },\n"
+    "          .style  = { .bg_tok = IUI_TOK_SURFACE_ELEVATED,\n"
+    "                      .radius_rem = 0.45f } }) {\n"
+    "          s->cards[i] = iui_builder_parent(ctx);\n"
+    "          IUI_TEXT(k[i], &(iui_text_t){ .role = IUI_TYPE_SMALL,\n"
+    "            .monospace = true, .fg_tok = IUI_TOK_FG_SECONDARY });\n"
+    "          IUI_TEXT(v[i], &(iui_text_t){ .role = IUI_TYPE_H3,\n"
+    "            .monospace = true });\n"
+    "        }\n"
+    "      }\n"
+    "    }\n"
+    "  }\n"
+    "  iui_effect_create(ctx, sync_cards, s);\n"
+    "}";
 
 typedef struct {
-    iui_sig_t clicks, load, count_txt, out;
-    uint32_t  base, runs;
+    site_app_t *app;
+    iui_sig_t   preset_sig;
+    iui_sig_t   wide_sig;
+    iui_sig_t   code_open_sig;
+    iui_sig_t   code_toggle_lbl_sig;
+    iui_sig_t   active_file_sig;
+    iui_sig_t   status_hint_sig;
+    iui_sig_t   lp_str;
+    iui_node_t  frame_box;
+    iui_node_t  editor;
+    iui_node_t  status_lbl;
+    iui_node_t  code_toggle_btn;
+    iui_node_t  tab_btns[HOME_PLAY_PRESET_COUNT];
+    iui_node_t  tab_dots[HOME_PLAY_PRESET_COUNT];
+    iui_node_t  tab_lbls[HOME_PLAY_PRESET_COUNT];
+    int32_t     last_wide;
+    uint64_t    ev_base;
+    bool        pending_ev;
+    bool        dragging;
+    bool        suppress_change;
+} home_play_rt_t;
+
+typedef struct {
+    home_play_rt_t *rt;
+    int32_t         idx;
+} home_play_tab_ud_t;
+
+/* ── Preset 0 Native Preview: pulse_card.c ── */
+typedef struct {
+    iui_sig_t clicks, load;
 } home_play_demo_t;
 
 static void home_play_demo_on_pulse(iui_ev_t *ev, void *ud) {
@@ -183,56 +259,242 @@ static void home_play_demo_fmt_cnt(iui_ctx_t *ctx, iui_str_buf_t *b, void *ud) {
     iui_str_fmt(b, "%d", (int)iui_sig_get_i32(ctx, s->clicks));
 }
 
-static void home_play_demo_fmt_out(iui_ctx_t *ctx, iui_str_buf_t *b, void *ud) {
-    home_play_demo_t *s = (home_play_demo_t *)ud;
-    uint32_t lp = iui_layout_pass_count(ctx);
-    if (s->runs == 1u) s->base = lp;
-    uint32_t d = (s->runs++ > 0u && lp >= s->base) ? (lp - s->base) : 0u;
-    iui_str_fmt(b, "Clicks: %d | Load: %d%% | %u layout passes",
-                (int)iui_sig_get_i32(ctx, s->clicks),
-                (int)(iui_sig_get_f32(ctx, s->load) * 100.0f + 0.5f), (unsigned)d);
-}
-
-static void home_play_default_mount(iui_ctx_t *ctx, iui_node_t root) {
+static void home_play_default_mount(iui_ctx_t *ctx, iui_win_t win, iui_node_t root, void *ud) {
+    (void)win; (void)ud;
     home_play_demo_t *s = (home_play_demo_t *)iui_scope_calloc(ctx, 1u, sizeof(home_play_demo_t));
     if (!s) return;
-    s->clicks    = iui_sig_i32(ctx, 0);
-    s->load      = iui_sig_f32(ctx, 0.64f);
-    s->count_txt = iui_memo_str(ctx, home_play_demo_fmt_cnt, s);
-    s->out       = iui_memo_str(ctx, home_play_demo_fmt_out, s);
+    s->clicks = iui_sig_i32(ctx, 0);
+    s->load   = iui_sig_f32(ctx, 0.64f);
     IUI_MOUNT(ctx, root) {
+        IUI_SLIDER(&(iui_slider_t){
+            .label = "Target Load", .value = s->load, .min_val = 0.0f, .max_val = 1.0f, .step = 0.05f,
+        });
         IUI_BOX(&(iui_box_t){
-            .layout = { .dir = IUI_DIR_COL, .w = iui_pct(100.0f),
-                        .pad = iui_pad_rem(1.10f), .gap = iui_rem(0.90f) },
-            .style  = { .bg_tok = IUI_TOK_SURFACE_ELEVATED, .border_tok = IUI_TOK_NONE,
-                        .border_w = 0.0f, .radius_rem = 0.60f },
+            .layout = { .w = iui_pct(100.0f), .h = iui_px(1.0f) },
+            .style  = { .bg_tok = IUI_TOK_BORDER_SUBTLE },
+        }) {}
+        IUI_ROW(&(iui_row_t){
+            .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER,
+            .gap = iui_rem(0.75f), .wrap = true, .w = iui_pct(100.0f),
         }) {
-            IUI_SLIDER(&(iui_slider_t){
-                .label = "Target Load", .value = s->load, .min_val = 0.0f, .max_val = 1.0f, .step = 0.05f,
-            });
-            IUI_ROW(&(iui_row_t){
-                .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER,
-                .gap = iui_rem(0.75f), .wrap = true, .w = iui_pct(100.0f),
-            }) {
-                IUI_COL(&(iui_col_t){ .gap = iui_rem(0.10f) }) {
-                    IUI_TEXT("Pulse Counter", &(iui_text_t){
-                        .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY,
-                    });
-                    IUI_TEXT_BIND(s->count_txt, &(iui_text_t){
-                        .role = IUI_TYPE_H1, .fg_tok = IUI_TOK_FG_PRIMARY,
-                        .monospace = true, .fixed_box = true,
-                    });
-                }
-                IUI_BUTTON(&(iui_btn_t){
-                    .label = "Pulse +1", .icon = IUI_ICON_ZAP,
-                    .variant = IUI_BTN_SOLID, .on_click = home_play_demo_on_pulse, .ud = s,
+            IUI_COL(&(iui_col_t){ .gap = iui_rem(0.10f) }) {
+                IUI_TEXT("PULSE COUNTER", &(iui_text_t){
+                    .role = IUI_TYPE_CODE_SM, .fg_tok = IUI_TOK_FG_SECONDARY, .monospace = true,
+                });
+                IUI_TEXT_BIND(iui_memo_str(ctx, home_play_demo_fmt_cnt, s), &(iui_text_t){
+                    .role = IUI_TYPE_H1, .fg_tok = IUI_TOK_FG_PRIMARY,
+                    .monospace = true, .fixed_box = true,
                 });
             }
-            IUI_TEXT_BIND(s->out, &(iui_text_t){
-                .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_ACCENT_FG,
-                .monospace = true, .wrap = true, .fixed_box = true,
+            IUI_BUTTON(&(iui_btn_t){
+                .label = "Pulse +1", .icon = IUI_ICON_ZAP,
+                .variant = IUI_BTN_SOLID, .on_click = home_play_demo_on_pulse, .ud = s,
             });
         }
+    }
+}
+
+/* ── Preset 1 Native Preview: live_signal.c ── */
+typedef struct {
+    iui_sig_t load;
+} home_play_sig_demo_t;
+
+static const char *home_play_sig_label(float v) {
+    return v >= 0.85f ? "Peak" : (v >= 0.65f ? "High" : "Nominal");
+}
+
+static void home_play_sig_on_boost(iui_ev_t *ev, void *ud) {
+    home_play_sig_demo_t *s = (home_play_sig_demo_t *)ud;
+    float next = iui_sig_get_f32(ev->ctx, s->load) + 0.10f;
+    if (next > 1.0f) next = 1.0f;
+    iui_sig_set_f32(ev->ctx, s->load, next);
+}
+
+static void home_play_sig_on_reset(iui_ev_t *ev, void *ud) {
+    home_play_sig_demo_t *s = (home_play_sig_demo_t *)ud;
+    iui_sig_set_f32(ev->ctx, s->load, 0.40f);
+}
+
+static void home_play_sig_fmt_st(iui_ctx_t *ctx, iui_str_buf_t *b, void *ud) {
+    home_play_sig_demo_t *s = (home_play_sig_demo_t *)ud;
+    iui_str_fmt(b, "%s", home_play_sig_label(iui_sig_get_f32(ctx, s->load)));
+}
+
+static int32_t home_play_sig_calc_tone(iui_ctx_t *ctx, void *ud) {
+    home_play_sig_demo_t *s = (home_play_sig_demo_t *)ud;
+    float v = iui_sig_get_f32(ctx, s->load);
+    if (v >= 0.85f) return (int32_t)IUI_TONE_DANGER;
+    return (int32_t)(v >= 0.65f ? IUI_TONE_WARNING : IUI_TONE_SUCCESS);
+}
+
+static void home_play_signal_mount(iui_ctx_t *ctx, iui_win_t win, iui_node_t root, void *ud) {
+    (void)win; (void)ud;
+    home_play_sig_demo_t *s = (home_play_sig_demo_t *)iui_scope_calloc(ctx, 1u, sizeof(home_play_sig_demo_t));
+    if (!s) return;
+    s->load = iui_sig_f32(ctx, 0.40f);
+    IUI_MOUNT(ctx, root) {
+        IUI_ROW(&(iui_row_t){
+            .w = iui_pct(100.0f), .wrap = true, .align_x = IUI_SPACE_BETWEEN, .gap = iui_rem(0.50f),
+        }) {
+            IUI_TEXT("GPU Budget", &(iui_text_t){
+                .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY,
+            });
+            IUI_BADGE(&(iui_badge_t){
+                .label_sig = iui_memo_str(ctx, home_play_sig_fmt_st, s),
+                .tone_sig  = iui_memo_i32(ctx, home_play_sig_calc_tone, s),
+            });
+        }
+        IUI_PROGRESS_BAR(&(iui_progress_t){
+            .label = "Frame Headroom", .value = s->load, .tone = IUI_TONE_ACCENT,
+        });
+        IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.50f), .wrap = true }) {
+            IUI_BUTTON(&(iui_btn_t){
+                .label = "Boost +10%", .variant = IUI_BTN_SOLID,
+                .on_click = home_play_sig_on_boost, .ud = s,
+            });
+            IUI_BUTTON(&(iui_btn_t){
+                .label = "Reset 40%", .variant = IUI_BTN_SURFACE,
+                .on_click = home_play_sig_on_reset, .ud = s,
+            });
+        }
+    }
+}
+
+/* ── Preset 2 Native Preview: layout_grid.c ── */
+typedef struct {
+    iui_sig_t  hi;
+    iui_node_t cards[4];
+} home_play_grid_demo_t;
+
+static void home_play_grid_sync(iui_ctx_t *ctx, void *ud) {
+    home_play_grid_demo_t *s = (home_play_grid_demo_t *)ud;
+    bool on = iui_sig_get_bool(ctx, s->hi);
+    for (int i = 0; i < 4; i++) {
+        if (!iui_node_is_alive(ctx, s->cards[i])) continue;
+        iui_color_tok_t tok = (on && (i == 0 || i == 3))
+            ? IUI_TOK_SURFACE_TINTED : IUI_TOK_SURFACE_ELEVATED;
+        iui_node_set_bg_tok(ctx, s->cards[i], tok);
+    }
+}
+
+static void home_play_grid_mount(iui_ctx_t *ctx, iui_win_t win, iui_node_t root, void *ud) {
+    (void)win; (void)ud;
+    home_play_grid_demo_t *s = (home_play_grid_demo_t *)iui_scope_calloc(ctx, 1u, sizeof(home_play_grid_demo_t));
+    if (!s) return;
+    s->hi = iui_sig_bool(ctx, true);
+    static const char *const k_lbl[4] = { "FPS", "VRAM", "CPU", "MSAA" };
+    static const char *const k_val[4] = { "144 Hz", "0 MiB", "0%", "4x" };
+    IUI_MOUNT(ctx, root) {
+        IUI_TOGGLE_SWITCH(&(iui_switch_t){
+            .label = "Highlight Active", .checked = s->hi,
+        });
+        IUI_GRID(&(iui_grid_t){ .cols = "1fr 1fr", .gap = iui_rem(0.55f) }) {
+            for (int i = 0; i < 4; i++) {
+                IUI_BOX(&(iui_box_t){
+                    .layout = { .pad = iui_pad_xy_rem(0.70f, 0.50f) },
+                    .style  = { .bg_tok = IUI_TOK_SURFACE_ELEVATED, .border_tok = IUI_TOK_NONE,
+                                .border_w = 0.0f, .radius_rem = 0.45f },
+                }) {
+                    s->cards[i] = iui_builder_parent(ctx);
+                    IUI_TEXT(k_lbl[i], &(iui_text_t){
+                        .role = IUI_TYPE_SMALL, .monospace = true, .fg_tok = IUI_TOK_FG_SECONDARY,
+                    });
+                    IUI_TEXT(k_val[i], &(iui_text_t){
+                        .role = IUI_TYPE_H3, .monospace = true, .fg_tok = IUI_TOK_FG_PRIMARY,
+                    });
+                }
+            }
+        }
+    }
+    (void)iui_effect_create(ctx, home_play_grid_sync, s);
+}
+
+typedef struct {
+    const char          *filename;
+    const char          *a11y_label;
+    const char          *src;
+    site_studio_mount_fn native_mount;
+} home_play_preset_t;
+
+static const home_play_preset_t k_home_play_presets[HOME_PLAY_PRESET_COUNT] = {
+    { "pulse_card.c",  "Load pulse_card.c preset",  k_home_play_default_src, home_play_default_mount },
+    { "live_signal.c", "Load live_signal.c preset", k_home_play_signal_src,  home_play_signal_mount  },
+    { "layout_grid.c", "Load layout_grid.c preset", k_home_play_grid_src,    home_play_grid_mount    },
+};
+
+static const char k_home_play_default_hint[] =
+    "Try the controls, or edit any line and click Compile & Run.";
+static const char k_home_play_default_cue[] = "Ctrl+Enter to run";
+
+static uint32_t home_play_doc_lines(const iui_ctx_t *ctx, iui_doc_t doc) {
+    if (!ctx || !iui_doc_is_alive(ctx, doc)) return 0u;
+    uint32_t n = iui_doc_line_count(ctx, doc);
+    if (n > 1u) {
+        uint32_t ls = 0u, le = 0u;
+        if (iui_doc_line_range(ctx, doc, n - 1u, &ls, &le) && ls == le) {
+            n--;
+        }
+    }
+    return n;
+}
+
+static void home_play_sync_toggle_lbl(iui_ctx_t *ctx, home_play_rt_t *rt) {
+    if (!ctx || !rt || !rt->app || !iui_sig_is_alive(ctx, rt->code_toggle_lbl_sig)) return;
+    bool open = iui_sig_is_alive(ctx, rt->code_open_sig)
+              ? iui_sig_get_bool(ctx, rt->code_open_sig) : false;
+    char buf[64];
+    if (open) {
+        snprintf(buf, sizeof(buf), "Hide C11 source \xE2\x96\xB4");
+    } else {
+        uint32_t lines = home_play_doc_lines(ctx, rt->app->home_play_doc);
+        snprintf(buf, sizeof(buf), "View C11 source (%u %s) \xE2\x96\xBE",
+                 (unsigned)lines, lines == 1u ? "line" : "lines");
+    }
+    iui_sig_set_str(ctx, rt->code_toggle_lbl_sig, buf);
+    if (iui_node_is_alive(ctx, rt->code_toggle_btn)) {
+        iui_a11y_set_states(ctx, rt->code_toggle_btn, IUI_A11Y_STATE_EXPANDED, open);
+    }
+}
+
+static void home_play_toggle_code(iui_ctx_t *ctx, home_play_rt_t *rt) {
+    if (!ctx || !rt || !iui_sig_is_alive(ctx, rt->code_open_sig)) return;
+    bool next = !iui_sig_get_bool(ctx, rt->code_open_sig);
+    IUI_BATCH(ctx) {
+        iui_sig_set_bool(ctx, rt->code_open_sig, next);
+        home_play_sync_toggle_lbl(ctx, rt);
+    }
+}
+
+static void home_play_on_code_toggle_click(iui_ev_t *ev, void *ud) {
+    if (!ev || !ev->ctx) return;
+    home_play_toggle_code(ev->ctx, (home_play_rt_t *)ud);
+}
+
+static void home_play_on_code_toggle_key(iui_ev_t *ev, void *ud) {
+    if (!ev || !ev->ctx) return;
+    if (ev->key == IUI_KEY_ENTER || ev->key == IUI_KEY_SPACE) {
+        home_play_toggle_code(ev->ctx, (home_play_rt_t *)ud);
+        ev->stop_propagation = true;
+        ev->prevent_default  = true;
+    }
+}
+
+static void home_play_on_doc_change(iui_ctx_t *ctx, iui_doc_t doc, void *ud) {
+    (void)doc;
+    home_play_rt_t *rt = (home_play_rt_t *)ud;
+    if (!ctx || !rt || !rt->app || rt->suppress_change) return;
+    site_app_t *app = rt->app;
+    IUI_BATCH(ctx) {
+        iui_sig_set_str(ctx, app->home_play_status, "Modified");
+        iui_sig_set_i32(ctx, app->home_play_tone, (int32_t)IUI_TONE_WARNING);
+        if (iui_sig_is_alive(ctx, rt->status_hint_sig)) {
+            iui_sig_set_str(ctx, rt->status_hint_sig,
+                            "Edits ready \xE2\x80\x94 click Compile & Run (or Ctrl+Enter) to hot-swap the live preview.");
+        }
+        if (iui_sig_is_alive(ctx, rt->lp_str)) {
+            iui_sig_set_str(ctx, rt->lp_str, k_home_play_default_cue);
+        }
+        home_play_sync_toggle_lbl(ctx, rt);
     }
 }
 
@@ -240,11 +502,13 @@ static void home_play_on_compile_result(iui_ctx_t *ctx, site_app_t *app, bool ok
                                         double compile_ms, uint32_t bin_bytes,
                                         uint32_t lint_warnings, const char *diag, void *ud) {
     (void)lint_warnings;
-    (void)ud;
+    home_play_rt_t *rt = (home_play_rt_t *)ud;
     if (!ctx || !app) return;
 
-    char status[128];
-    char telem[128];
+    bool has_rt = (rt != NULL && iui_sig_is_alive(ctx, rt->status_hint_sig));
+    char status[96];
+    char hint[144];
+    char cue[48];
 
     if (ok) {
         (void)iui_layout_solve(ctx, app->win);
@@ -261,50 +525,64 @@ static void home_play_on_compile_result(iui_ctx_t *ctx, site_app_t *app, bool ok
         }
         iui_audit_report_free(&rep);
 
-#ifdef __wasm__
-        const char *ext = ".wasm";
-#else
-        const char *ext = ".so";
-#endif
         double kb = (double)bin_bytes / 1024.0;
-        if (preview_issues == 0u) {
-            if (bin_bytes > 0u) {
-                snprintf(status, sizeof(status), "Compiled %.1f KB %s in %.0f ms", kb, ext, compile_ms);
-            } else {
-                snprintf(status, sizeof(status), "Compiled in %.0f ms", compile_ms);
-            }
-            snprintf(telem, sizeof(telem), "WCAG 2.2 AA");
+        if (bin_bytes > 0u) {
+            snprintf(status, sizeof(status), "\xE2\x9C\x93 %.0f ms \xC2\xB7 %.1f KB", compile_ms, kb);
         } else {
-            if (bin_bytes > 0u) {
-                snprintf(status, sizeof(status), "Compiled %.1f KB %s in %.0f ms (%u WCAG)",
-                         kb, ext, compile_ms, preview_issues);
-            } else {
-                snprintf(status, sizeof(status), "Compiled in %.0f ms (%u WCAG)", compile_ms, preview_issues);
-            }
-            snprintf(telem, sizeof(telem), "WCAG %u", preview_issues);
+            snprintf(status, sizeof(status), "\xE2\x9C\x93 %.0f ms", compile_ms);
+        }
+        if (preview_issues == 0u) {
+            snprintf(hint, sizeof(hint),
+                     "Fresh C11 hot-swapped live on GPU \xE2\x80\x94 0 WCAG issues.");
+            snprintf(cue, sizeof(cue), "WCAG 2.2 AA");
+        } else {
+            snprintf(hint, sizeof(hint),
+                     "Fresh C11 hot-swapped live on GPU \xE2\x80\x94 %u WCAG %s.",
+                     (unsigned)preview_issues, preview_issues == 1u ? "note" : "notes");
+            snprintf(cue, sizeof(cue), "%u WCAG %s",
+                     (unsigned)preview_issues, preview_issues == 1u ? "note" : "notes");
+        }
+
+        if (rt) {
+            rt->pending_ev = false;
+            rt->dragging   = false;
         }
         IUI_BATCH(ctx) {
             iui_sig_set_str(ctx, app->home_play_status, status);
             iui_sig_set_i32(ctx, app->home_play_tone,
                             (int32_t)(preview_issues == 0u ? IUI_TONE_SUCCESS : IUI_TONE_WARNING));
-            iui_sig_set_str(ctx, app->home_play_telemetry, telem);
+            iui_sig_set_str(ctx, app->home_play_telemetry, cue);
             iui_sig_set_bool(ctx, app->home_play_has_err, false);
             iui_sig_set_str(ctx, app->home_play_diag, "");
+            if (has_rt) {
+                iui_sig_set_str(ctx, rt->status_hint_sig, hint);
+                iui_sig_set_str(ctx, rt->lp_str, cue);
+            }
         }
     } else {
-        snprintf(status, sizeof(status), "Build failed (%.0f ms)", compile_ms);
+        if (rt) {
+            rt->pending_ev = false;
+            rt->dragging   = false;
+        }
         IUI_BATCH(ctx) {
-            iui_sig_set_str(ctx, app->home_play_status, status);
+            iui_sig_set_str(ctx, app->home_play_status, "Build failed");
             iui_sig_set_i32(ctx, app->home_play_tone, (int32_t)IUI_TONE_DANGER);
             iui_sig_set_bool(ctx, app->home_play_has_err, true);
             iui_sig_set_str(ctx, app->home_play_diag,
                             (diag && diag[0]) ? diag : "Compilation failed.");
+            if (has_rt) {
+                iui_sig_set_str(ctx, rt->status_hint_sig,
+                                "Build failed \xE2\x80\x94 fix the error shown in the preview pane and try again.");
+                iui_sig_set_str(ctx, rt->lp_str, "Ctrl+Enter to retry");
+            }
         }
     }
 }
 
-static void home_play_trigger_compile(iui_ctx_t *ctx, site_app_t *app) {
-    if (!ctx || !app || !iui_doc_is_alive(ctx, app->home_play_doc)) return;
+static void home_play_trigger_compile(iui_ctx_t *ctx, home_play_rt_t *rt) {
+    if (!ctx || !rt || !rt->app) return;
+    site_app_t *app = rt->app;
+    if (!iui_doc_is_alive(ctx, app->home_play_doc)) return;
     if (!iui_node_is_alive(ctx, app->home_play_preview_root)) return;
 
     iui_str_buf_t src;
@@ -314,50 +592,102 @@ static void home_play_trigger_compile(iui_ctx_t *ctx, site_app_t *app) {
         return;
     }
 
-#ifdef __wasm__
     IUI_BATCH(ctx) {
         iui_sig_set_str(ctx, app->home_play_status, "Compiling...");
         iui_sig_set_i32(ctx, app->home_play_tone, (int32_t)IUI_TONE_ACCENT);
         iui_sig_set_bool(ctx, app->home_play_has_err, false);
-    }
+        if (iui_sig_is_alive(ctx, rt->status_hint_sig)) {
+#ifdef __wasm__
+            iui_sig_set_str(ctx, rt->status_hint_sig, "Compiling live to WebAssembly...");
+#else
+            iui_sig_set_str(ctx, rt->status_hint_sig, "Compiling C11 source natively...");
 #endif
+        }
+    }
 
     site_studio_compile_and_mount(ctx, app, app->home_play_host_scope, app->home_play_preview_root,
                                   iui_str_buf_cstr(&src), src.len,
-                                  home_play_on_compile_result, NULL);
+                                  home_play_on_compile_result, rt);
     iui_str_buf_free(&src);
 }
 
 static void home_play_on_compile_click(iui_ev_t *ev, void *ud) {
-    home_play_trigger_compile(ev->ctx, (site_app_t *)ud);
+    home_play_trigger_compile(ev->ctx, (home_play_rt_t *)ud);
+}
+
+static void home_play_apply_preset(iui_ctx_t *ctx, home_play_rt_t *rt, int32_t idx) {
+    if (!ctx || !rt || !rt->app) return;
+    site_app_t *app = rt->app;
+    if (idx < 0 || (uint32_t)idx >= HOME_PLAY_PRESET_COUNT) idx = 0;
+    const home_play_preset_t *pr = &k_home_play_presets[(uint32_t)idx];
+
+    if (iui_doc_is_alive(ctx, app->home_play_doc)) {
+        rt->suppress_change = true;
+        iui_doc_set_text(ctx, app->home_play_doc, pr->src, strlen(pr->src));
+        iui_doc_set_cursor(ctx, app->home_play_doc, 0u, false);
+        rt->suppress_change = false;
+    }
+    if (iui_node_is_alive(ctx, app->home_play_editor_node)) {
+        iui_node_set_scroll(ctx, app->home_play_editor_node, 0.0f, 0.0f);
+    }
+    rt->pending_ev = false;
+    rt->dragging   = false;
+
+    site_studio_mount_native_fn(ctx, app, app->home_play_host_scope,
+                                app->home_play_preview_root, pr->native_mount);
+    IUI_BATCH(ctx) {
+        iui_sig_set_i32(ctx, rt->preset_sig, idx);
+        iui_sig_set_str(ctx, rt->active_file_sig, pr->filename);
+        iui_sig_set_str(ctx, app->home_play_status, "Live");
+        iui_sig_set_i32(ctx, app->home_play_tone, (int32_t)IUI_TONE_ACCENT);
+        iui_sig_set_str(ctx, app->home_play_telemetry, "WCAG 2.2 AA");
+        iui_sig_set_bool(ctx, app->home_play_has_err, false);
+        iui_sig_set_str(ctx, app->home_play_diag, "");
+        iui_sig_set_str(ctx, rt->status_hint_sig, k_home_play_default_hint);
+        iui_sig_set_str(ctx, rt->lp_str, k_home_play_default_cue);
+        home_play_sync_toggle_lbl(ctx, rt);
+    }
+}
+
+static void home_play_on_tab_click(iui_ev_t *ev, void *ud) {
+    home_play_tab_ud_t *tu = (home_play_tab_ud_t *)ud;
+    if (!ev || !ev->ctx || !tu || !tu->rt) return;
+    home_play_apply_preset(ev->ctx, tu->rt, tu->idx);
+}
+
+static void home_play_on_tab_key(iui_ev_t *ev, void *ud) {
+    home_play_tab_ud_t *tu = (home_play_tab_ud_t *)ud;
+    if (!ev || !ev->ctx || !tu || !tu->rt) return;
+    if (ev->key == IUI_KEY_ENTER || ev->key == IUI_KEY_SPACE) {
+        home_play_apply_preset(ev->ctx, tu->rt, tu->idx);
+        ev->stop_propagation = true;
+        ev->prevent_default  = true;
+    } else if (ev->key == IUI_KEY_LEFT || ev->key == IUI_KEY_RIGHT) {
+        int32_t cur = iui_sig_get_i32(ev->ctx, tu->rt->preset_sig);
+        int32_t next = (cur + (ev->key == IUI_KEY_RIGHT ? 1 : (int32_t)HOME_PLAY_PRESET_COUNT - 1))
+                     % (int32_t)HOME_PLAY_PRESET_COUNT;
+        home_play_apply_preset(ev->ctx, tu->rt, next);
+        if (iui_node_is_alive(ev->ctx, tu->rt->tab_btns[next])) {
+            iui_focus_set(ev->ctx, tu->rt->tab_btns[next]);
+        }
+        ev->stop_propagation = true;
+        ev->prevent_default  = true;
+    }
 }
 
 static void home_play_on_reset(iui_ev_t *ev, void *ud) {
-    site_app_t *app = (site_app_t *)ud;
-    if (!ev || !ev->ctx || !app) return;
-    if (iui_doc_is_alive(ev->ctx, app->home_play_doc)) {
-        iui_doc_set_text(ev->ctx, app->home_play_doc, k_home_play_default_src, strlen(k_home_play_default_src));
-        iui_doc_set_cursor(ev->ctx, app->home_play_doc, 0u, false);
-    }
-    if (iui_node_is_alive(ev->ctx, app->home_play_editor_node)) {
-        iui_node_set_scroll(ev->ctx, app->home_play_editor_node, 0.0f, 0.0f);
-    }
-    site_studio_mount_native_fn(ev->ctx, app, app->home_play_host_scope,
-                                app->home_play_preview_root, home_play_default_mount);
-    IUI_BATCH(ev->ctx) {
-        iui_sig_set_str(ev->ctx, app->home_play_status, "Ready");
-        iui_sig_set_i32(ev->ctx, app->home_play_tone, (int32_t)IUI_TONE_ACCENT);
-        iui_sig_set_str(ev->ctx, app->home_play_telemetry, "WCAG 2.2 AA");
-        iui_sig_set_bool(ev->ctx, app->home_play_has_err, false);
-        iui_sig_set_str(ev->ctx, app->home_play_diag, "");
-    }
+    home_play_rt_t *rt = (home_play_rt_t *)ud;
+    if (!ev || !ev->ctx || !rt) return;
+    int32_t idx = iui_sig_is_alive(ev->ctx, rt->preset_sig)
+                ? iui_sig_get_i32(ev->ctx, rt->preset_sig) : 0;
+    home_play_apply_preset(ev->ctx, rt, idx);
 }
 
 static void home_play_on_key_capture(iui_ev_t *ev, void *ud) {
     if ((ev->mods & IUI_MOD_CTRL) != 0u && ev->key == IUI_KEY_ENTER) {
         ev->stop_propagation = true;
         ev->prevent_default  = true;
-        home_play_trigger_compile(ev->ctx, (site_app_t *)ud);
+        home_play_trigger_compile(ev->ctx, (home_play_rt_t *)ud);
     }
 }
 
@@ -365,18 +695,19 @@ static void home_play_mount_diag(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
     site_app_t *app = (site_app_t *)ud;
     IUI_MOUNT(ctx, parent) {
         IUI_BOX(&(iui_box_t){
-            .layout = { .dir = IUI_DIR_ROW, .w = iui_pct(100.0f), .gap = iui_rem(0.55f),
-                        .pad = iui_pad_xy_rem(0.75f, 0.50f), .align_y = IUI_STRETCH,
-                        .max_h = iui_rem(6.5f), .scroll_y = true, .auto_gutter = true },
-            .style  = { .bg_tok = IUI_TOK_SURFACE_BASE, .border_tok = IUI_TOK_NONE,
-                        .border_w = 0.0f, .radius_rem = 0.40f },
+            .layout = { .dir = IUI_DIR_ROW, .w = iui_pct(100.0f), .max_w = iui_rem(26.0f),
+                        .max_h = iui_rem(7.5f), .gap = iui_rem(0.45f),
+                        .pad = iui_pad_xy_rem(0.65f, 0.45f), .align_y = IUI_STRETCH,
+                        .scroll_y = true, .auto_gutter = true },
+            .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_BORDER_SUBTLE,
+                        .border_w = 1.0f, .radius_rem = 0.45f },
         }) {
             IUI_BOX(&(iui_box_t){
                 .layout = { .w = iui_px(3.0f), .no_shrink = true },
                 .style  = { .bg_tok = IUI_TOK_DANGER_FG, .radius_rem = 0.15f },
             }) {}
             IUI_TEXT_BIND(app->home_play_diag, &(iui_text_t){
-                .role = IUI_TYPE_CODE, .fg_tok = IUI_TOK_FG_PRIMARY,
+                .role = IUI_TYPE_CODE_SM, .fg_tok = IUI_TOK_FG_PRIMARY,
                 .monospace = true, .wrap = true, .selectable = true,
             });
         }
@@ -384,16 +715,463 @@ static void home_play_mount_diag(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
 }
 
 static void home_status_dot_sync(iui_ctx_t *ctx, void *ud) {
-    site_app_t *app = (site_app_t *)ud;
-    if (!app) return;
+    home_play_rt_t *rt = (home_play_rt_t *)ud;
+    if (!ctx || !rt || !rt->app) return;
+    site_app_t *app = rt->app;
     int32_t tone = iui_sig_get_i32(ctx, app->home_play_tone);
     (void)iui_sig_get_i32(ctx, iui_theme_signal(ctx));
-    if (!iui_node_is_alive(ctx, app->home_play_status_dot)) return;
-    iui_color_tok_t tok = IUI_TOK_ACCENT;
-    if (tone == (int32_t)IUI_TONE_SUCCESS) tok = IUI_TOK_SUCCESS_FG;
-    else if (tone == (int32_t)IUI_TONE_WARNING) tok = IUI_TOK_WARNING_FG;
-    else if (tone == (int32_t)IUI_TONE_DANGER) tok = IUI_TOK_DANGER_FG;
-    iui_node_set_bg_tok(ctx, app->home_play_status_dot, tok);
+    iui_color_tok_t dot_tok = IUI_TOK_ACCENT;
+    iui_color_tok_t fg_tok  = IUI_TOK_ACCENT_FG;
+    if (tone == (int32_t)IUI_TONE_SUCCESS) {
+        dot_tok = IUI_TOK_SUCCESS_FG;
+        fg_tok  = IUI_TOK_SUCCESS_FG;
+    } else if (tone == (int32_t)IUI_TONE_WARNING) {
+        dot_tok = IUI_TOK_WARNING_FG;
+        fg_tok  = IUI_TOK_WARNING_FG;
+    } else if (tone == (int32_t)IUI_TONE_DANGER) {
+        dot_tok = IUI_TOK_DANGER_FG;
+        fg_tok  = IUI_TOK_DANGER_FG;
+    }
+    if (iui_node_is_alive(ctx, app->home_play_status_dot)) {
+        iui_node_set_bg_tok(ctx, app->home_play_status_dot, dot_tok);
+    }
+    if (iui_node_is_alive(ctx, rt->status_lbl)) {
+        iui_node_set_fg_tok(ctx, rt->status_lbl, fg_tok);
+    }
+}
+
+static void home_play_tabs_sync(iui_ctx_t *ctx, void *ud) {
+    home_play_rt_t *rt = (home_play_rt_t *)ud;
+    if (!ctx || !rt || !iui_sig_is_alive(ctx, rt->preset_sig)) return;
+    int32_t active = iui_sig_get_i32(ctx, rt->preset_sig);
+    (void)iui_sig_get_i32(ctx, iui_theme_signal(ctx));
+    for (uint32_t i = 0u; i < HOME_PLAY_PRESET_COUNT; i++) {
+        bool sel = ((int32_t)i == active);
+        if (iui_node_is_alive(ctx, rt->tab_btns[i])) {
+            iui_style_t st = *iui_node_get_style(ctx, rt->tab_btns[i]);
+            st.bg_kind = sel ? IUI_BG_SOLID : IUI_BG_NONE;
+            st.bg_tok  = sel ? IUI_TOK_SURFACE_ELEVATED : IUI_TOK_NONE;
+            iui_node_set_style(ctx, rt->tab_btns[i], &st);
+            iui_a11y_set_states(ctx, rt->tab_btns[i], IUI_A11Y_STATE_SELECTED, sel);
+        }
+        if (iui_node_is_alive(ctx, rt->tab_dots[i])) {
+            iui_display_t want = sel ? IUI_DISPLAY_FLEX : IUI_DISPLAY_NONE;
+            if (iui_node_get_layout(ctx, rt->tab_dots[i])->display != want) {
+                iui_node_set_display(ctx, rt->tab_dots[i], want);
+            }
+        }
+        if (iui_node_is_alive(ctx, rt->tab_lbls[i])) {
+            iui_node_set_fg_tok(ctx, rt->tab_lbls[i],
+                                sel ? IUI_TOK_FG_PRIMARY : IUI_TOK_FG_SECONDARY);
+        }
+    }
+}
+
+static void home_play_layout_sync(iui_ctx_t *ctx, void *ud) {
+    home_play_rt_t *rt = (home_play_rt_t *)ud;
+    if (!ctx || !rt || !rt->app || !iui_node_is_alive(ctx, rt->frame_box)) return;
+    (void)iui_sig_get_i32(ctx, iui_win_size_signal(ctx, rt->app->win));
+    (void)iui_sig_get_i32(ctx, iui_theme_signal(ctx));
+    float w_rem = iui_node_bp_width_rem(ctx, rt->frame_box);
+    int32_t wide = (w_rem + 1e-3f >= 52.0f) ? 1 : 0;
+    if (wide == rt->last_wide) return;
+    rt->last_wide = wide;
+    if (iui_sig_is_alive(ctx, rt->wide_sig)) {
+        iui_sig_set_bool(ctx, rt->wide_sig, wide != 0);
+    }
+}
+
+static void home_play_lp_set(iui_ctx_t *ctx, home_play_rt_t *rt, uint64_t delta) {
+    if (!ctx || !rt) return;
+    char cue[48];
+    char hint[128];
+    snprintf(cue, sizeof(cue), "%llu layout %s", (unsigned long long)delta,
+             delta == 1u ? "pass" : "passes");
+    if (delta == 0u) {
+        snprintf(hint, sizeof(hint),
+                 "Live signal updated in place \xE2\x80\x94 0 layout passes.");
+    } else {
+        snprintf(hint, sizeof(hint),
+                 "Live signal updated (%llu layout %s).",
+                 (unsigned long long)delta, delta == 1u ? "pass" : "passes");
+    }
+    IUI_BATCH(ctx) {
+        if (iui_sig_is_alive(ctx, rt->lp_str)) {
+            iui_sig_set_str(ctx, rt->lp_str, cue);
+        }
+        if (iui_sig_is_alive(ctx, rt->status_hint_sig)) {
+            iui_sig_set_str(ctx, rt->status_hint_sig, hint);
+        }
+    }
+}
+
+static void home_play_lp_on_ev(iui_ev_t *ev, void *ud) {
+    home_play_rt_t *rt = (home_play_rt_t *)ud;
+    if (!ev || !ev->ctx || !rt || !rt->app) return;
+    if (ev->type == IUI_EV_POINTER_DOWN) {
+        rt->dragging = true;
+    } else if (ev->type == IUI_EV_POINTER_UP) {
+        rt->dragging = false;
+    } else if (ev->type == IUI_EV_POINTER_MOVE && !rt->dragging) {
+        return;
+    }
+    if (!iui_node_is_alive(ev->ctx, rt->app->home_play_preview_root)) return;
+    if (iui_node_eq(ev->target, rt->app->home_play_preview_root)) return;
+    uint8_t dm = iui_node_dirty_mask(ev->ctx, rt->app->home_play_preview_root);
+    if ((dm & (IUI_DIRTY_LAYOUT | IUI_DIRTY_SUBTREE)) != 0u) {
+        rt->ev_base    = iui_layout_stats(ev->ctx).layout_pass_count;
+        rt->pending_ev = true;
+    } else {
+        rt->pending_ev = false;
+        home_play_lp_set(ev->ctx, rt, 0u);
+    }
+}
+
+static void home_play_lp_on_layout(iui_ctx_t *ctx, iui_node_t node, iui_rect_t rect, void *ud) {
+    (void)node;
+    (void)rect;
+    home_play_rt_t *rt = (home_play_rt_t *)ud;
+    if (!ctx || !rt || !rt->pending_ev) return;
+    /* iui_node_on_layout fires right before iui_layout_solve increments layout_pass_count */
+    uint64_t cur   = iui_layout_stats(ctx).layout_pass_count + 1u;
+    uint64_t delta = (cur >= rt->ev_base) ? (cur - rt->ev_base) : 1u;
+    rt->pending_ev = false;
+    home_play_lp_set(ctx, rt, delta);
+}
+
+static void home_play_branch_cleanup(void *ud) {
+    home_play_rt_t *rt = (home_play_rt_t *)ud;
+    if (!rt || !rt->app || !rt->app->ctx) return;
+    site_app_t *app = rt->app;
+    site_studio_detach_target(app->ctx, app, app->home_play_preview_root);
+    app->home_play_editor_node  = IUI_NODE_NULL;
+    app->home_play_preview_root = IUI_NODE_NULL;
+    app->home_play_status_dot   = IUI_NODE_NULL;
+    app->home_play_host_scope   = IUI_SCOPE_NULL;
+    rt->editor                  = IUI_NODE_NULL;
+    rt->status_lbl              = IUI_NODE_NULL;
+    rt->code_toggle_btn         = IUI_NODE_NULL;
+    for (uint32_t i = 0u; i < HOME_PLAY_PRESET_COUNT; i++) {
+        rt->tab_btns[i] = IUI_NODE_NULL;
+        rt->tab_dots[i] = IUI_NODE_NULL;
+        rt->tab_lbls[i] = IUI_NODE_NULL;
+    }
+}
+
+static void home_play_mount_tabs(iui_ctx_t *ctx, home_play_rt_t *rt) {
+    int32_t cur = iui_sig_is_alive(ctx, rt->preset_sig) ? iui_sig_get_i32(ctx, rt->preset_sig) : 0;
+    iui_ctx_t *_iui_ctx = ctx;
+    IUI_BOX(&(iui_box_t){
+        .layout = { .dir = IUI_DIR_ROW, .gap = iui_rem(0.25f),
+                    .align_y = IUI_CENTER, .wrap = true },
+        .role   = IUI_A11Y_ROLE_TABLIST,
+        .a11y_label = "Playground C11 source files",
+    }) {
+        for (uint32_t ti = 0u; ti < HOME_PLAY_PRESET_COUNT; ti++) {
+            bool active = ((int32_t)ti == cur);
+            iui_node_t tbtn = iui_build_box(ctx, &(iui_box_t){
+                .layout = { .dir = IUI_DIR_ROW, .align_x = IUI_CENTER, .align_y = IUI_CENTER,
+                            .gap = iui_rem(0.42f), .pad = iui_pad_xy_rem(0.65f, 0.25f),
+                            .min_h = iui_rem(2.05f), .cursor = IUI_CURSOR_POINTER,
+                            .no_shrink = true },
+                .style  = { .bg_tok = active ? IUI_TOK_SURFACE_ELEVATED : IUI_TOK_NONE,
+                            .radius_rem = 0.35f },
+                .role   = IUI_A11Y_ROLE_TAB,
+                .a11y_label = k_home_play_presets[ti].a11y_label,
+            });
+            iui_a11y_set_states(ctx, tbtn, IUI_A11Y_STATE_FOCUSABLE, true);
+            iui_a11y_set_states(ctx, tbtn, IUI_A11Y_STATE_SELECTED, active);
+            IUI_INTO(tbtn) {
+                iui_node_t tdot = iui_build_box(ctx, &(iui_box_t){
+                    .layout = { .w = iui_rem(0.42f), .h = iui_rem(0.42f), .no_shrink = true },
+                    .style  = { .bg_tok = IUI_TOK_WARNING_FG, .radius_rem = 0.25f },
+                });
+                if (!active) iui_node_set_display(ctx, tdot, IUI_DISPLAY_NONE);
+                iui_node_t tlbl = IUI_TEXT(k_home_play_presets[ti].filename, &(iui_text_t){
+                    .role = IUI_TYPE_CODE_SM,
+                    .fg_tok = active ? IUI_TOK_FG_PRIMARY : IUI_TOK_FG_SECONDARY,
+                    .monospace = true, .non_selectable = true,
+                });
+                rt->tab_btns[ti] = tbtn;
+                rt->tab_dots[ti] = tdot;
+                rt->tab_lbls[ti] = tlbl;
+            }
+            home_play_tab_ud_t *tu =
+                (home_play_tab_ud_t *)iui_scope_calloc(ctx, 1u, sizeof(home_play_tab_ud_t));
+            if (tu) {
+                tu->rt  = rt;
+                tu->idx = (int32_t)ti;
+                iui_node_on(ctx, tbtn, IUI_EV_CLICK,    false, home_play_on_tab_click, tu);
+                iui_node_on(ctx, tbtn, IUI_EV_KEY_DOWN, false, home_play_on_tab_key,   tu);
+            }
+        }
+    }
+}
+
+static void home_play_mount_actions(iui_ctx_t *ctx, home_play_rt_t *rt) {
+    site_app_t *app = rt->app;
+    iui_ctx_t *_iui_ctx = ctx;
+    IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.42f), .align_y = IUI_CENTER, .wrap = true }) {
+        iui_node_t rst_btn = IUI_BUTTON(&(iui_btn_t){
+            .label = "Reset",
+            .a11y_label = "Reset Home C11 playground to default",
+            .variant = IUI_BTN_GHOST,
+            .on_click = home_play_on_reset, .ud = rt,
+        });
+        {
+            iui_layout_in_t rli = *iui_node_get_layout(ctx, rst_btn);
+            rli.pad   = iui_pad_xy_rem(0.50f, 0.20f);
+            rli.min_h = iui_rem(2.05f);
+            iui_node_set_layout(ctx, rst_btn, &rli);
+            iui_node_t rlbl = iui_node_last_child(ctx, rst_btn);
+            if (iui_node_is_alive(ctx, rlbl) && iui_node_kind(ctx, rlbl) == IUI_NODE_TEXT) {
+                iui_node_set_text_style(ctx, rlbl, IUI_TYPE_SMALL, IUI_TOK_FG_SECONDARY,
+                                        iui_rgba(0.0f, 0.0f, 0.0f, 0.0f), false);
+            }
+        }
+
+        /* Co-located Live / Modified / Compile-Speed Pill right next to Compile & Run */
+        IUI_BOX(&(iui_box_t){
+            .layout = { .dir = IUI_DIR_ROW, .align_y = IUI_CENTER,
+                        .gap = iui_rem(0.35f), .pad = iui_pad_xy_rem(0.58f, 0.20f) },
+            .style  = { .bg_tok = IUI_TOK_SURFACE_TINTED, .border_tok = IUI_TOK_NONE,
+                        .border_w = 0.0f, .radius_rem = 9.0f },
+        }) {
+            IUI_BOX(&(iui_box_t){
+                .layout = { .w = iui_rem(0.38f), .h = iui_rem(0.38f), .no_shrink = true },
+                .style  = { .bg_tok = IUI_TOK_ACCENT, .radius_rem = 0.25f },
+            }) {
+                app->home_play_status_dot = iui_builder_parent(ctx);
+            }
+            rt->status_lbl = IUI_TEXT_BIND(app->home_play_status, &(iui_text_t){
+                .role = IUI_TYPE_CODE_SM, .fg_tok = IUI_TOK_ACCENT_FG,
+                .monospace = true, .no_shrink = true,
+            });
+        }
+
+        iui_node_t cmp_btn = IUI_BUTTON(&(iui_btn_t){
+            .label = "Compile & Run",
+            .a11y_label = "Compile and run Home C11 playground (Ctrl+Enter)",
+            .icon = IUI_ICON_PLAY,
+            .variant = IUI_BTN_SOLID,
+            .on_click = home_play_on_compile_click, .ud = rt,
+        });
+        {
+            iui_layout_in_t cli = *iui_node_get_layout(ctx, cmp_btn);
+            cli.pad   = iui_pad_xy_rem(0.60f, 0.20f);
+            cli.min_h = iui_rem(2.05f);
+            iui_node_set_layout(ctx, cmp_btn, &cli);
+            iui_node_t clbl = iui_node_last_child(ctx, cmp_btn);
+            if (iui_node_is_alive(ctx, clbl) && iui_node_kind(ctx, clbl) == IUI_NODE_TEXT) {
+                iui_node_set_text_style(ctx, clbl, IUI_TYPE_SMALL, IUI_TOK_SURFACE_BASE,
+                                        iui_rgba(0.0f, 0.0f, 0.0f, 0.0f), false);
+            }
+        }
+    }
+}
+
+static void home_play_mount_editor_pane(iui_ctx_t *ctx, home_play_rt_t *rt, float h_rem) {
+    site_app_t *app = rt->app;
+    iui_ctx_t *_iui_ctx = ctx;
+    IUI_BOX(&(iui_box_t){
+        .layout = { .dir = IUI_DIR_COL, .w = iui_pct(100.0f), .clip_overflow = true },
+        .style  = { .bg_tok = IUI_TOK_SURFACE_BASE },
+    }) {
+        app->home_play_editor_node = IUI_CODE_EDITOR(&(iui_editor_t){
+            .doc          = app->home_play_doc,
+            .lang         = IUI_LANG_C11,
+            .line_numbers = true,
+            .compact      = true,
+            .flush        = true,
+            .wrap         = true,
+            .w            = iui_pct(100.0f),
+            .h            = iui_rem(h_rem),
+            .on_change    = home_play_on_doc_change,
+            .ud           = rt,
+            .a11y_label   = "Home inline C11 playground editor",
+        });
+        rt->editor = app->home_play_editor_node;
+    }
+}
+
+static void home_play_mount_preview_stage(iui_ctx_t *ctx, home_play_rt_t *rt, bool narrow) {
+    site_app_t *app = rt->app;
+    iui_ctx_t *_iui_ctx = ctx;
+    IUI_BOX(&(iui_box_t){
+        .layout = { .dir = IUI_DIR_COL, .w = iui_pct(100.0f),
+                    .align_x = IUI_CENTER, .align_y = IUI_CENTER,
+                    .pad = narrow ? iui_pad_xy_rem(0.95f, 1.05f) : iui_pad_xy_rem(1.35f, 1.25f),
+                    .gap = iui_rem(0.75f), .clip_overflow = true },
+        .style  = { .bg_tok = IUI_TOK_SURFACE_BASE },
+    }) {
+        iui_shader_t dots_sh = site_stage_dots_register(ctx);
+        if (!iui_shader_is_null(dots_sh)) {
+            iui_node_t dots_cv = IUI_SHADER_CANVAS(&(iui_shader_canvas_spec_t){
+                .shader     = dots_sh,
+                .w          = iui_pct(100.0f),
+                .h          = iui_pct(100.0f),
+                .a11y_label = "Preview stage dot grid",
+            });
+            iui_layout_in_t dli = *iui_node_get_layout(ctx, dots_cv);
+            dli.pos     = IUI_POS_ABSOLUTE;
+            dli.inset_x = iui_px(0.0f);
+            dli.inset_y = iui_px(0.0f);
+            iui_node_set_layout(ctx, dots_cv, &dli);
+            iui_node_set_pointer_events(ctx, dots_cv, IUI_PE_NONE);
+            iui_a11y_set_role(ctx, dots_cv, IUI_A11Y_ROLE_NONE);
+        }
+
+        app->home_play_preview_root = iui_build_box(ctx, &(iui_box_t){
+            .layout = { .dir = IUI_DIR_COL, .w = iui_pct(100.0f),
+                        .max_w = iui_rem(26.0f), .pad = iui_pad_rem(1.25f),
+                        .gap = iui_rem(0.85f), .clip_overflow = true,
+                        .portal_root = true },
+            .style  = { .bg_tok = IUI_TOK_SURFACE_CARD,
+                        .border_tok = IUI_TOK_NONE,
+                        .border_w = 0.0f, .radius_rem = 0.75f,
+                        .elev = IUI_ELEV_2, .inner_rim = 0.145f },
+            .role   = IUI_A11Y_ROLE_REGION,
+            .a11y_label = "Home live C11 preview",
+        });
+        iui_node_set_portal_root(ctx, app->home_play_preview_root, true);
+        IUI_SHOW(app->home_play_has_err, home_play_mount_diag, NULL, app);
+    }
+}
+
+static void home_play_finish_branch(iui_ctx_t *ctx, home_play_rt_t *rt) {
+    site_app_t *app = rt->app;
+    app->home_play_host_scope = iui_scope_current(ctx);
+    if (!iui_node_is_null(app->home_play_preview_root)) {
+        iui_node_on_layout(ctx, app->home_play_preview_root, home_play_lp_on_layout, rt);
+        iui_node_on(ctx, app->home_play_preview_root, IUI_EV_POINTER_DOWN, false, home_play_lp_on_ev, rt);
+        iui_node_on(ctx, app->home_play_preview_root, IUI_EV_POINTER_MOVE, false, home_play_lp_on_ev, rt);
+        iui_node_on(ctx, app->home_play_preview_root, IUI_EV_POINTER_UP,   false, home_play_lp_on_ev, rt);
+        iui_node_on(ctx, app->home_play_preview_root, IUI_EV_CLICK,        false, home_play_lp_on_ev, rt);
+        iui_node_on(ctx, app->home_play_preview_root, IUI_EV_KEY_DOWN,     false, home_play_lp_on_ev, rt);
+    }
+    (void)iui_effect_create(ctx, home_play_tabs_sync, rt);
+    (void)iui_effect_create(ctx, home_status_dot_sync, rt);
+
+    int32_t idx = iui_sig_is_alive(ctx, rt->preset_sig) ? iui_sig_get_i32(ctx, rt->preset_sig) : 0;
+    if (idx < 0 || (uint32_t)idx >= HOME_PLAY_PRESET_COUNT) idx = 0;
+    site_studio_mount_native_fn(ctx, app, app->home_play_host_scope,
+                                app->home_play_preview_root,
+                                k_home_play_presets[(uint32_t)idx].native_mount);
+}
+
+static void home_play_mount_wide(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
+    home_play_rt_t *rt = (home_play_rt_t *)ud;
+    if (!ctx || !rt || !rt->app) return;
+    iui_on_cleanup(ctx, home_play_branch_cleanup, rt);
+
+    IUI_MOUNT(ctx, parent) {
+        /* Unified Top Chrome Bar: File Tabs Left | Reset + Status Pill + Compile & Run Right */
+        IUI_ROW(&(iui_row_t){
+            .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER,
+            .wrap = true, .gap = iui_rem(0.50f), .w = iui_pct(100.0f),
+            .pad = iui_pad_xy_rem(0.90f, 0.50f),
+        }) {
+            home_play_mount_tabs(ctx, rt);
+            home_play_mount_actions(ctx, rt);
+        }
+
+        /* 1px Top Hairline */
+        IUI_BOX(&(iui_box_t){
+            .layout = { .w = iui_pct(100.0f), .h = iui_px(1.0f) },
+            .style  = { .bg_tok = IUI_TOK_BORDER_SUBTLE },
+        }) {}
+
+        /* Middle Split: 1.52fr 1fr with 1px BORDER_SUBTLE vertical hairline gap */
+        IUI_BOX(&(iui_box_t){
+            .layout = { .dir = IUI_DIR_COL, .w = iui_pct(100.0f) },
+            .style  = { .bg_tok = IUI_TOK_BORDER_SUBTLE },
+        }) {
+            IUI_GRID(&(iui_grid_t){
+                .cols = "1.52fr 1fr",
+                .gap  = iui_px(1.0f),
+            }) {
+                home_play_mount_editor_pane(ctx, rt, 35.5f);
+                home_play_mount_preview_stage(ctx, rt, false);
+            }
+        }
+    }
+
+    home_play_finish_branch(ctx, rt);
+}
+
+static void home_play_mount_narrow(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
+    home_play_rt_t *rt = (home_play_rt_t *)ud;
+    if (!ctx || !rt || !rt->app) return;
+    iui_on_cleanup(ctx, home_play_branch_cleanup, rt);
+    bool open = iui_sig_is_alive(ctx, rt->code_open_sig)
+              ? iui_sig_get_bool(ctx, rt->code_open_sig) : false;
+
+    IUI_MOUNT(ctx, parent) {
+        /* 1. Live Interactive Preview FIRST on small screens */
+        home_play_mount_preview_stage(ctx, rt, true);
+
+        /* 1px Hairline */
+        IUI_BOX(&(iui_box_t){
+            .layout = { .w = iui_pct(100.0f), .h = iui_px(1.0f) },
+            .style  = { .bg_tok = IUI_TOK_BORDER_SUBTLE },
+        }) {}
+
+        /* 2. Full-Width Collapsible Source Toggle Bar */
+        iui_node_t tgl = iui_build_box(ctx, &(iui_box_t){
+            .layout = { .dir = IUI_DIR_ROW, .w = iui_pct(100.0f), .min_h = iui_rem(2.40f),
+                        .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER, .wrap = true,
+                        .gap = iui_rem(0.45f), .pad = iui_pad_xy_rem(0.95f, 0.45f),
+                        .cursor = IUI_CURSOR_POINTER },
+            .style  = { .bg_tok = IUI_TOK_SURFACE_CARD },
+            .role   = IUI_A11Y_ROLE_BUTTON,
+            .a11y_label = "Toggle C11 source editor",
+        });
+        iui_a11y_set_states(ctx, tgl, IUI_A11Y_STATE_FOCUSABLE, true);
+        iui_a11y_set_states(ctx, tgl, IUI_A11Y_STATE_EXPANDED, open);
+        rt->code_toggle_btn = tgl;
+        IUI_INTO(tgl) {
+            IUI_TEXT_BIND(rt->code_toggle_lbl_sig, &(iui_text_t){
+                .role = IUI_TYPE_CODE_SM, .fg_tok = IUI_TOK_ACCENT_FG,
+                .monospace = true, .wrap = true, .non_selectable = true,
+            });
+            IUI_TEXT_BIND(rt->active_file_sig, &(iui_text_t){
+                .role = IUI_TYPE_CODE_SM, .fg_tok = IUI_TOK_FG_TERTIARY,
+                .monospace = true, .non_selectable = true,
+            });
+        }
+        iui_node_on(ctx, tgl, IUI_EV_CLICK,    false, home_play_on_code_toggle_click, rt);
+        iui_node_on(ctx, tgl, IUI_EV_KEY_DOWN, false, home_play_on_code_toggle_key,   rt);
+
+        /* 3. Collapsible Code Drawer (Tabs + Reset/Status/Compile & Run + Soft-Wrapped Editor) */
+        IUI_BOX(&(iui_box_t){
+            .layout = { .dir = IUI_DIR_COL, .w = iui_pct(100.0f) },
+            .style  = { .visible_sig = rt->code_open_sig },
+        }) {
+            IUI_BOX(&(iui_box_t){
+                .layout = { .w = iui_pct(100.0f), .h = iui_px(1.0f) },
+                .style  = { .bg_tok = IUI_TOK_BORDER_SUBTLE },
+            }) {}
+
+            IUI_ROW(&(iui_row_t){
+                .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER,
+                .wrap = true, .gap = iui_rem(0.50f), .w = iui_pct(100.0f),
+                .pad = iui_pad_xy_rem(0.90f, 0.50f),
+            }) {
+                home_play_mount_tabs(ctx, rt);
+                home_play_mount_actions(ctx, rt);
+            }
+
+            IUI_BOX(&(iui_box_t){
+                .layout = { .w = iui_pct(100.0f), .h = iui_px(1.0f) },
+                .style  = { .bg_tok = IUI_TOK_BORDER_SUBTLE },
+            }) {}
+
+            home_play_mount_editor_pane(ctx, rt, 20.0f);
+        }
+    }
+
+    home_play_sync_toggle_lbl(ctx, rt);
+    home_play_finish_branch(ctx, rt);
 }
 
 static void home_unmount_cleanup(void *ud) {
@@ -539,7 +1317,7 @@ static void home_mount_peer_table(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
         "Cargo test harness with platform accessibility bridges",
 
         "Where GPUI is ahead",
-        "v0.1.0 is Linux + WASM only so far; macOS and Windows come next",
+        IGNITE_UI_VERSION_TAG " is Linux + WASM only so far; macOS and Windows come next",
         "Ships on macOS and Windows today with Rust's type system and Zed battle-testing",
     };
     static const char *const k_rows_qt[7 * 3] = {
@@ -564,11 +1342,11 @@ static void home_mount_peer_table(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
         "Desktop (Linux, macOS, Windows), mobile (iOS, Android), and embedded",
 
         "Testing & accessibility",
-        "Runtime geometric overflow, overlap, and contrast checks built into core",
+        "Runtime overflow, portal containment, inline-span contrast, and focus checks in core",
         "QTest, Squish, and mature OS screen-reader integrations",
 
         "Where Qt 6 is ahead",
-        "Early v0.1.0 focused on lean desktop tools and small web builds",
+        "Early " IGNITE_UI_VERSION_TAG " focused on lean desktop tools and small web builds",
         "Decades of widgets, mobile platforms, internationalization, and multimedia",
     };
     static const char *const k_rows_react[7 * 3] = {
@@ -593,7 +1371,7 @@ static void home_mount_peer_table(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
         "Every web browser, plus mobile via React Native and desktop via Electron",
 
         "Testing & accessibility",
-        "Zero-Python native igni CLI verifies layout, contrast, and pixel roundtrips",
+        "Zero-browser, zero-Python igni CLI verifies viewports, fractional DPI, contrast, and roundtrips",
         "Playwright, Jest, and axe-core through Node and browser automation",
 
         "Where React is ahead",
@@ -602,7 +1380,7 @@ static void home_mount_peer_table(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
     };
     static const char *const k_rows_solid[7 * 3] = {
         "Language & footprint",
-        "Pure ISO C11 with zero external runtime; compiles native and WASM",
+        "Pure ISO C11, " IUI_BENCH_CORE_WASM_RAW_STR " core WASM (" IUI_BENCH_CORE_WASM_BR_STR " Brotli), compiles native & web",
         "JavaScript / TypeScript (~7 KB runtime) running on the browser DOM",
 
         "Codebase size",
@@ -622,7 +1400,7 @@ static void home_mount_peer_table(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
         "All web browsers, plus server rendering through SolidStart",
 
         "Testing & accessibility",
-        "Built-in geometric overflow, sibling overlap, and WCAG contrast checks",
+        "Built-in overflow, portal containment, sibling overlap, and WCAG contrast checks",
         "Native browser accessibility tree plus Playwright / Vitest",
 
         "Where SolidJS is ahead",
@@ -637,7 +1415,7 @@ static void home_mount_peer_table(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
 
     iui_table_col_t cols[3] = {
         { "Capability",         0.90f, false },
-        { "Ignite UI v0.1.0",   1.45f, false },
+        { "Ignite UI " IGNITE_UI_VERSION_TAG,   1.45f, false },
         { k_peer_names[peer],   1.45f, false },
     };
 
@@ -659,7 +1437,7 @@ static void home_mount_peer_table(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                         .role = IUI_TYPE_H3, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true,
                     });
                     IUI_COL(&(iui_col_t){ .gap = iui_rem(0.10f), .w = iui_pct(100.0f) }) {
-                        IUI_TEXT("Ignite UI v0.1.0", &(iui_text_t){
+                        IUI_TEXT("Ignite UI " IGNITE_UI_VERSION_TAG, &(iui_text_t){
                             .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_ACCENT_FG,
                         });
                         IUI_TEXT(cells[r * 3u + 1u], &(iui_text_t){
@@ -691,7 +1469,7 @@ static void home_mount_peer_table(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                     .row_count  = 7u,
                     .a11y_label = "Framework comparison table",
                 });
-                /* Highlight "Ignite UI v0.1.0" column header in Electric Cyan (1:1 Stitch landing) */
+                /* Highlight Ignite UI version column header in Electric Cyan (1:1 Stitch landing) */
                 iui_node_t inner = iui_node_first_child(ctx, tbl);
                 iui_node_t hrow  = !iui_node_is_null(inner) ? iui_node_first_child(ctx, inner) : IUI_NODE_NULL;
                 iui_node_t hc0   = !iui_node_is_null(hrow)  ? iui_node_first_child(ctx, hrow)  : IUI_NODE_NULL;
@@ -705,69 +1483,31 @@ static void home_mount_peer_table(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
     }
 }
 
-typedef struct {
-    site_app_t *app;
-    iui_sig_t   lp_str;
-    bool        base_ready;
-    uint64_t    base;
-} home_play_lp_rt_t;
-
-static void home_play_lp_refresh(iui_ctx_t *ctx, home_play_lp_rt_t *rt, bool in_layout_cb) {
-    if (!ctx || !rt) return;
-    /* iui_node_on_layout fires right before iui_layout_solve increments layout_pass_count */
-    uint64_t cur = iui_layout_stats(ctx).layout_pass_count + (in_layout_cb ? 1u : 0u);
-    if (!rt->base_ready) {
-        rt->base       = cur;
-        rt->base_ready = true;
-    }
-    uint64_t delta = (cur >= rt->base) ? (cur - rt->base) : 0u;
-    char buf[48];
-    snprintf(buf, sizeof(buf), "Layout passes: %llu", (unsigned long long)delta);
-    iui_sig_set_str(ctx, rt->lp_str, buf);
-}
-
-static void home_play_lp_on_ev(iui_ev_t *ev, void *ud) {
-    if (!ev || !ev->ctx) return;
-    home_play_lp_refresh(ev->ctx, (home_play_lp_rt_t *)ud, false);
-}
-
-static void home_play_lp_on_layout(iui_ctx_t *ctx, iui_node_t node, iui_rect_t rect, void *ud) {
-    (void)node;
-    (void)rect;
-    home_play_lp_refresh(ctx, (home_play_lp_rt_t *)ud, true);
-}
-
-static void home_play_lp_on_status(iui_ctx_t *ctx, void *ud) {
-    home_play_lp_rt_t *rt = (home_play_lp_rt_t *)ud;
-    if (!ctx || !rt || !rt->app) return;
-    const char *st = iui_sig_get_str(ctx, rt->app->home_play_status);
-    /* If already compiled (post-layout solve), lock baseline immediately; on mount wait for 1st layout pass */
-    bool post_compile = (st && strncmp(st, "Compiled", 8) == 0);
-    rt->base_ready = post_compile;
-    rt->base       = iui_layout_stats(ctx).layout_pass_count;
-    char buf[48];
-    snprintf(buf, sizeof(buf), "Layout passes: %u", 0u);
-    iui_sig_set_str(ctx, rt->lp_str, buf);
-}
-
 static void home_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
     site_app_t *app = (site_app_t *)ud;
     app->home_layout_base     = iui_layout_stats(ctx).layout_pass_count;
     app->home_play_host_scope = iui_scope_current(ctx);
     iui_on_cleanup(ctx, home_unmount_cleanup, app);
 
-    home_play_lp_rt_t *lp_rt = (home_play_lp_rt_t *)iui_scope_calloc(ctx, 1u, sizeof(home_play_lp_rt_t));
-    if (lp_rt) {
-        char init_lp[48];
-        snprintf(init_lp, sizeof(init_lp), "Layout passes: %u", 0u);
-        lp_rt->app    = app;
-        lp_rt->lp_str = iui_sig_str(ctx, init_lp);
-        lp_rt->base   = app->home_layout_base;
-    }
-
-    iui_sig_set_str(ctx, app->home_play_status, "Ready");
+    iui_sig_set_str(ctx, app->home_play_status, "Live");
+    iui_sig_set_i32(ctx, app->home_play_tone, (int32_t)IUI_TONE_ACCENT);
     iui_bp_t bp = iui_node_breakpoint(ctx, parent);
-    bool compact = (bp <= IUI_BP_SM);
+    bool compact   = (bp <= IUI_BP_SM);
+    bool play_wide = (iui_node_bp_width_rem(ctx, parent) + 1e-3f >= 52.0f);
+
+    home_play_rt_t *play_rt = (home_play_rt_t *)iui_scope_calloc(ctx, 1u, sizeof(home_play_rt_t));
+    if (play_rt) {
+        play_rt->app                 = app;
+        play_rt->preset_sig          = iui_sig_i32(ctx, 0);
+        play_rt->wide_sig            = iui_sig_bool(ctx, play_wide);
+        play_rt->code_open_sig       = iui_sig_bool(ctx, false);
+        play_rt->code_toggle_lbl_sig = iui_sig_str(ctx, "");
+        play_rt->active_file_sig     = iui_sig_str(ctx, k_home_play_presets[0].filename);
+        play_rt->status_hint_sig     = iui_sig_str(ctx, k_home_play_default_hint);
+        play_rt->lp_str              = iui_sig_str(ctx, k_home_play_default_cue);
+        play_rt->last_wide           = play_wide ? 1 : 0;
+        home_play_sync_toggle_lbl(ctx, play_rt);
+    }
 
     static const char *const k_peer_opts[4] = { "vs. GPUI", "vs. Qt 6", "vs. React", "vs. SolidJS" };
     iui_node_t play_card_node = IUI_NODE_NULL;
@@ -813,12 +1553,12 @@ static void home_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                             .layout = { .w = iui_rem(0.42f), .h = iui_rem(0.42f), .no_shrink = true },
                             .style  = { .bg_tok = IUI_TOK_ACCENT, .radius_rem = 0.25f },
                         }) {}
-                        IUI_TEXT("STONEBREAK LABS  v0.1.0", &(iui_text_t){
+                        IUI_TEXT("STONEBREAK LABS  " IGNITE_UI_VERSION_TAG, &(iui_text_t){
                             .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY,
                             .monospace = true, .align = IUI_TEXT_CENTER,
                             .show_from_bp = IUI_FROM_BP(IUI_BP_MD),
                         });
-                        IUI_TEXT("STONEBREAK  v0.1.0", &(iui_text_t){
+                        IUI_TEXT("STONEBREAK  " IGNITE_UI_VERSION_TAG, &(iui_text_t){
                             .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY,
                             .monospace = true, .align = IUI_TEXT_CENTER,
                             .overflow = IUI_TEXT_ELLIPSIS,
@@ -1048,23 +1788,29 @@ static void home_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                     iui_effect_create(ctx, home_hero_sync_effect, hero_rt);
                 }
 
-                /* Centered Editorial Body Below Hero (capped at 66rem on wide monitors) */
+                /* ── 2. LIVE C11 COMPILER / TRY PURE C11 LIVE (Stitch Option 4B — Unified Single-Frame Studio Window) ── */
                 IUI_BOX(&(iui_box_t){
-                    .layout = { .dir = IUI_DIR_COL, .gap = iui_rem(compact ? 2.0f : 3.25f),
-                                .w = iui_pct(100.0f), .max_w = iui_rem(66.0f) },
+                    .layout = { .dir = IUI_DIR_COL, .gap = iui_rem(0.95f),
+                                .w = iui_pct(100.0f), .max_w = iui_rem(74.0f) },
                 }) {
-                    /* ── 2. LIVE WASM COMPILER / TRY PURE C11 LIVE (Two Separate Floating Frosted Panels) ── */
-                    IUI_COL(&(iui_col_t){ .gap = iui_rem(1.10f), .w = iui_pct(100.0f) }) {
-                        play_card_node = iui_builder_parent(ctx);
+                    play_card_node = iui_builder_parent(ctx);
 
-                        IUI_COL(&(iui_col_t){ .gap = iui_rem(0.30f), .w = iui_pct(100.0f) }) {
+                    /* Clean Header Row Above Studio Frame: Title + Subtitle Left | Open Full Studio Right */
+                    IUI_ROW(&(iui_row_t){
+                        .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_END,
+                        .gap = iui_rem(0.75f), .wrap = true, .w = iui_pct(100.0f),
+                    }) {
+                        IUI_BOX(&(iui_box_t){
+                            .layout = { .dir = IUI_DIR_COL, .gap = iui_rem(0.24f),
+                                        .flex_shrink_set = true, .flex_shrink = 1.0f },
+                        }) {
 #ifdef __wasm__
                             IUI_TEXT("LIVE WASM COMPILER", &(iui_text_t){
-                                .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_ACCENT_FG, .monospace = true,
+                                .role = IUI_TYPE_CODE_SM, .fg_tok = IUI_TOK_ACCENT_FG, .monospace = true,
                             });
 #else
                             IUI_TEXT("LIVE C11 COMPILER", &(iui_text_t){
-                                .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_ACCENT_FG, .monospace = true,
+                                .role = IUI_TYPE_CODE_SM, .fg_tok = IUI_TOK_ACCENT_FG, .monospace = true,
                             });
 #endif
                             iui_node_t h2 = IUI_TEXT("Try Pure C11 Live", &(iui_text_t){
@@ -1074,189 +1820,84 @@ static void home_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                             iui_a11y_set_role(ctx, h2, IUI_A11Y_ROLE_HEADING);
                             iui_a11y_set_heading_level(ctx, h2, 2u);
 #ifdef __wasm__
-                            IUI_TEXT("No cloud sandbox, no node_modules, no 15-second Cargo rebuilds. "
-                                     "This entire GPU-rendered page \xE2\x80\x94 plus a ~" IUI_BENCH_STUDIO_TOTAL_BR_STR " C11-to-WebAssembly compiler \xE2\x80\x94 "
-                                     "ships smaller than a typical React bundle and boots before most sites finish hydrating a spinner. "
-                                     "Edit the C11 below and hit Compile & Run \xE2\x80\x94 zero server, works offline.",
-                                     &(iui_text_t){ .role = IUI_TYPE_BODY, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true });
+                            IUI_TEXT("A real C11 compiler runs inside your browser tab \xE2\x80\x94 edit the code below to compile and hot-swap live GPU UI in milliseconds, with zero server.",
+                                     &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true });
 #else
-                            IUI_TEXT("No cloud sandbox, no node_modules, no 15-second Cargo rebuilds. "
-                                     "This entire app ships smaller than a typical hero image \xE2\x80\x94 edit the C11 below "
-                                     "and watch your local C compiler hot-swap live GPU UI inside this window in milliseconds.",
-                                     &(iui_text_t){ .role = IUI_TYPE_BODY, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true });
+                            IUI_TEXT("A real C11 compiler is wired straight into this app \xE2\x80\x94 edit the code below to compile and hot-swap live GPU UI in milliseconds, with zero server.",
+                                     &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true });
 #endif
                         }
 
-                        /* Two separate, clean, borderless translucent floating panels side-by-side */
-                        IUI_GRID(&(iui_grid_t){
-                            .cols = "repeat(auto-fit, minmax(22rem, 1fr))",
-                            .gap  = iui_rem(1.25f),
-                        }) {
-                            /* Left Panel: Amber Dot + pulse_card.c + Reset + Compact Compile & Run */
-                            IUI_BOX(&(iui_box_t){
-                                .layout = { .dir = IUI_DIR_COL, .w = iui_pct(100.0f), .clip_overflow = true },
-                                .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_NONE,
-                                            .border_w = 0.0f, .radius_rem = 0.75f, .elev = IUI_ELEV_2,
-                                            .inner_rim = 0.145f,
-                                            .backdrop_blur = 20.0f },
-                            }) {
-                                IUI_ROW(&(iui_row_t){
-                                    .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER,
-                                    .wrap = true, .gap = iui_rem(0.45f), .w = iui_pct(100.0f),
-                                    .pad = iui_pad_xy_rem(0.95f, 0.48f),
-                                }) {
-                                    IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.45f), .align_y = IUI_CENTER }) {
-                                        IUI_BOX(&(iui_box_t){
-                                            .layout = { .w = iui_rem(0.45f), .h = iui_rem(0.45f), .no_shrink = true },
-                                            .style  = { .bg_tok = IUI_TOK_WARNING_FG, .radius_rem = 0.25f },
-                                        }) {}
-                                        IUI_TEXT("pulse_card.c", &(iui_text_t){
-                                            .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_PRIMARY,
-                                            .monospace = true, .non_selectable = true,
-                                        });
-                                    }
-                                    IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.35f), .align_y = IUI_CENTER, .wrap = true }) {
-                                        iui_node_t rst_btn = IUI_BUTTON(&(iui_btn_t){
-                                            .label = "Reset",
-                                            .a11y_label = "Reset Home C11 playground to default",
-                                            .variant = IUI_BTN_GHOST,
-                                            .on_click = home_play_on_reset, .ud = app,
-                                        });
-                                        {
-                                            iui_layout_in_t rli = *iui_node_get_layout(ctx, rst_btn);
-                                            rli.pad   = iui_pad_xy_rem(0.50f, 0.20f);
-                                            rli.min_h = iui_rem(2.05f);
-                                            iui_node_set_layout(ctx, rst_btn, &rli);
-                                            iui_node_t rlbl = iui_node_last_child(ctx, rst_btn);
-                                            if (iui_node_is_alive(ctx, rlbl) && iui_node_kind(ctx, rlbl) == IUI_NODE_TEXT) {
-                                                iui_node_set_text_style(ctx, rlbl, IUI_TYPE_SMALL, IUI_TOK_FG_SECONDARY,
-                                                                        iui_rgba(0.0f, 0.0f, 0.0f, 0.0f), false);
-                                            }
-                                        }
-                                        iui_node_t cmp_btn = IUI_BUTTON(&(iui_btn_t){
-                                            .label = "Compile & Run",
-                                            .a11y_label = "Compile and run Home C11 playground (Ctrl+Enter)",
-                                            .icon = IUI_ICON_PLAY,
-                                            .variant = IUI_BTN_SOLID,
-                                            .on_click = home_play_on_compile_click, .ud = app,
-                                        });
-                                        {
-                                            iui_layout_in_t cli = *iui_node_get_layout(ctx, cmp_btn);
-                                            cli.pad   = iui_pad_xy_rem(0.60f, 0.20f);
-                                            cli.min_h = iui_rem(2.05f);
-                                            iui_node_set_layout(ctx, cmp_btn, &cli);
-                                            iui_node_t clbl = iui_node_last_child(ctx, cmp_btn);
-                                            if (iui_node_is_alive(ctx, clbl) && iui_node_kind(ctx, clbl) == IUI_NODE_TEXT) {
-                                                iui_node_set_text_style(ctx, clbl, IUI_TYPE_SMALL, IUI_TOK_SURFACE_BASE,
-                                                                        iui_rgba(0.0f, 0.0f, 0.0f, 0.0f), false);
-                                            }
-                                        }
-                                    }
-                                }
-                                IUI_BOX(&(iui_box_t){
-                                    .layout = { .w = iui_pct(100.0f), .h = iui_px(1.0f) },
-                                    .style  = { .bg_tok = IUI_TOK_BORDER_SUBTLE },
-                                }) {}
-                                IUI_BOX(&(iui_box_t){
-                                    .layout = { .dir = IUI_DIR_COL, .w = iui_pct(100.0f),
-                                                .pad = iui_pad_rem(0.0f), .gap = iui_rem(0.45f) },
-                                }) {
-                                    app->home_play_editor_node = IUI_CODE_EDITOR(&(iui_editor_t){
-                                        .doc          = app->home_play_doc,
-                                        .lang         = IUI_LANG_C11,
-                                        .line_numbers = true,
-                                        .w            = iui_pct(100.0f),
-                                        .h            = iui_rem(18.0f),
-                                        .a11y_label   = "Home inline C11 playground editor",
-                                    });
-                                    IUI_SHOW(app->home_play_has_err, home_play_mount_diag, NULL, app);
-                                }
-                            }
-
-                            /* Right Panel: Live Surface + Centered Interactive Tonal Card + Telemetry Strip */
-                            IUI_BOX(&(iui_box_t){
-                                .layout = { .dir = IUI_DIR_COL, .align_y = IUI_SPACE_BETWEEN,
-                                            .w = iui_pct(100.0f), .clip_overflow = true },
-                                .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_NONE,
-                                            .border_w = 0.0f, .radius_rem = 0.75f, .elev = IUI_ELEV_2,
-                                            .inner_rim = 0.145f,
-                                            .backdrop_blur = 20.0f },
-                            }) {
-                                IUI_ROW(&(iui_row_t){
-                                    .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER,
-                                    .wrap = true, .gap = iui_rem(0.45f), .w = iui_pct(100.0f),
-                                    .pad = iui_pad_xy_rem(1.00f, 0.72f),
-                                }) {
-                                    IUI_TEXT("Live Surface", &(iui_text_t){
-                                        .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .non_selectable = true,
-                                    });
-                                    IUI_BOX(&(iui_box_t){
-                                        .layout = { .dir = IUI_DIR_ROW, .align_y = IUI_CENTER, .gap = iui_rem(0.38f),
-                                                    .pad = iui_pad_xy_rem(0.55f, 0.18f) },
-                                        .style  = { .bg_tok = IUI_TOK_SURFACE_TINTED, .radius_rem = 9.0f },
-                                    }) {
-                                        IUI_BOX(&(iui_box_t){
-                                            .layout = { .w = iui_rem(0.40f), .h = iui_rem(0.40f), .no_shrink = true },
-                                            .style  = { .bg_tok = IUI_TOK_ACCENT, .radius_rem = 0.25f },
-                                        }) {
-                                            app->home_play_status_dot = iui_builder_parent(ctx);
-                                        }
-                                        IUI_TEXT_BIND(app->home_play_status, &(iui_text_t){
-                                            .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_ACCENT_FG,
-                                            .monospace = true, .no_shrink = true,
-                                        });
-                                    }
-                                }
-
-                                /* Centered Preview Host */
-                                IUI_BOX(&(iui_box_t){
-                                    .layout = { .dir = IUI_DIR_COL, .align_x = IUI_CENTER, .align_y = IUI_CENTER,
-                                                .w = iui_pct(100.0f), .h = iui_grow(1.0f),
-                                                .pad = iui_pad_xy_rem(1.15f, 1.00f), .clip_overflow = true },
-                                }) {
-                                    app->home_play_preview_root = iui_build_box(ctx, &(iui_box_t){
-                                        .layout = { .dir = IUI_DIR_COL, .w = iui_pct(100.0f),
-                                                    .align_x = IUI_START, .align_y = IUI_CENTER,
-                                                    .gap = iui_rem(0.50f), .clip_overflow = true, .portal_root = true },
-                                        .role   = IUI_A11Y_ROLE_REGION,
-                                        .a11y_label = "Home live C11 preview",
-                                    });
-                                    iui_node_set_portal_root(ctx, app->home_play_preview_root, true);
-                                }
-
-                                /* Bottom Hairline + Clean Telemetry Strip */
-                                IUI_COL(&(iui_col_t){ .w = iui_pct(100.0f) }) {
-                                    IUI_BOX(&(iui_box_t){
-                                        .layout = { .w = iui_pct(100.0f), .h = iui_px(1.0f) },
-                                        .style  = { .bg_tok = IUI_TOK_BORDER_SUBTLE },
-                                    }) {}
-                                    IUI_ROW(&(iui_row_t){
-                                        .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER,
-                                        .wrap = true, .gap = iui_rem(0.45f), .w = iui_pct(100.0f),
-                                        .pad = iui_pad_xy_rem(1.00f, 0.65f),
-                                    }) {
-                                        if (lp_rt) {
-                                            IUI_TEXT_BIND(lp_rt->lp_str, &(iui_text_t){
-                                                .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY,
-                                                .monospace = true, .fixed_box = true,
-                                            });
-                                        }
-#ifdef __wasm__
-                                        IUI_TEXT("Local WASM runtime", &(iui_text_t){
-                                            .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY,
-                                            .monospace = true, .no_shrink = true,
-                                        });
-#else
-                                        IUI_TEXT("Local native runtime", &(iui_text_t){
-                                            .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY,
-                                            .monospace = true, .no_shrink = true,
-                                        });
-#endif
-                                    }
-                                }
+                        iui_node_t hdr_studio_btn = IUI_BUTTON(&(iui_btn_t){
+                            .label      = "Open Full Studio \xE2\x86\x92",
+                            .a11y_label = "Open Full C11 Studio workspace",
+                            .variant    = IUI_BTN_GHOST,
+                            .on_click   = home_on_go_studio,
+                            .ud         = app,
+                        });
+                        {
+                            iui_layout_in_t hli = *iui_node_get_layout(ctx, hdr_studio_btn);
+                            hli.pad   = iui_pad_xy_rem(0.55f, 0.24f);
+                            hli.min_h = iui_rem(2.05f);
+                            iui_node_set_layout(ctx, hdr_studio_btn, &hli);
+                            iui_node_t hlbl = iui_node_last_child(ctx, hdr_studio_btn);
+                            if (iui_node_is_alive(ctx, hlbl) && iui_node_kind(ctx, hlbl) == IUI_NODE_TEXT) {
+                                iui_node_set_text_style(ctx, hlbl, IUI_TYPE_SMALL, IUI_TOK_ACCENT_FG,
+                                                        iui_rgba(0.0f, 0.0f, 0.0f, 0.0f), false);
                             }
                         }
                     }
+
+                    /* Unified Single-Frame Studio Window (Stonebreak Core borderless stepped-tonal card;
+                     * opaque editor + preview stage body needs 0 extra full-screen Kawase blur passes) */
+                    IUI_BOX(&(iui_box_t){
+                        .layout = { .dir = IUI_DIR_COL, .w = iui_pct(100.0f), .clip_overflow = true },
+                        .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_NONE,
+                                    .border_w = 0.0f, .radius_rem = 0.75f, .elev = IUI_ELEV_2,
+                                    .inner_rim = 0.145f },
+                    }) {
+                        if (play_rt) play_rt->frame_box = iui_builder_parent(ctx);
+
+                        /* Responsive Body Slot: Side-by-side Studio (>= 52rem) vs Preview-first + Collapsible Source (< 52rem) */
+                        IUI_BOX(&(iui_box_t){
+                            .layout = { .dir = IUI_DIR_COL, .w = iui_pct(100.0f) },
+                        }) {
+                            if (play_rt) {
+                                IUI_SHOW(play_rt->wide_sig, home_play_mount_wide, home_play_mount_narrow, play_rt);
+                            }
+                        }
+
+                        /* 1px Bottom Hairline */
+                        IUI_BOX(&(iui_box_t){
+                            .layout = { .w = iui_pct(100.0f), .h = iui_px(1.0f) },
+                            .style  = { .bg_tok = IUI_TOK_BORDER_SUBTLE },
+                        }) {}
+
+                        /* Slim Full-Width Bottom Status Bar (Contextual Human Guidance + Concise Live Cue) */
+                        IUI_ROW(&(iui_row_t){
+                            .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER,
+                            .wrap = true, .gap = iui_rem(0.60f), .w = iui_pct(100.0f),
+                            .pad = iui_pad_xy_rem(1.00f, 0.52f),
+                        }) {
+                            if (play_rt) {
+                                IUI_TEXT_BIND(play_rt->status_hint_sig, &(iui_text_t){
+                                    .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY,
+                                    .wrap = true,
+                                });
+                                IUI_TEXT_BIND(play_rt->lp_str, &(iui_text_t){
+                                    .role = IUI_TYPE_CODE_SM, .fg_tok = IUI_TOK_FG_TERTIARY,
+                                    .monospace = true, .wrap = true,
+                                });
+                            }
+                        }
+                    }
+                }
+
+                /* Centered Editorial Body Below Playground (capped at 66rem on wide monitors) */
+                IUI_BOX(&(iui_box_t){
+                    .layout = { .dir = IUI_DIR_COL, .gap = iui_rem(compact ? 2.0f : 3.25f),
+                                .w = iui_pct(100.0f), .max_w = iui_rem(66.0f) },
+                }) {
 
                     /* ── 3. ARCHITECTURE BENCHMARKS / HOW IGNITE UI COMPARES (Right-Aligned Pill Segmented) ── */
                     IUI_COL(&(iui_col_t){ .gap = iui_rem(1.10f), .w = iui_pct(100.0f) }) {
@@ -1559,7 +2200,7 @@ static void home_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                                          &(iui_text_t){ .role = IUI_TYPE_CODE, .fg_tok = IUI_TOK_ACCENT_FG, .monospace = true, .wrap = true });
                             }
                             IUI_TEXT(
-                                "Pure grayscale rendering avoids the red and green fringes subpixel text leaves on modern OLED monitors, while matching stroke weight cleanly across dark and light themes.",
+                                "Pure grayscale rendering avoids the red and green fringes subpixel text leaves on modern OLED monitors, while matching stroke weight and physical-pixel sizing across dark, light, and fractional-DPI displays.",
                                 &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true });
                         }
 
@@ -1648,7 +2289,7 @@ static void home_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                                 IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.40f), .wrap = true, .align_y = IUI_CENTER }) {
                                     IUI_BADGE(&(iui_badge_t){ .text = IUI_BENCH_IGNI_MUSL_STR " static", .tone = IUI_TONE_ACCENT });
                                     IUI_BADGE(&(iui_badge_t){ .text = "0 deps", .tone = IUI_TONE_SUCCESS });
-                                    IUI_BADGE(&(iui_badge_t){ .text = "< 1s build", .tone = IUI_TONE_WARNING });
+                                    IUI_BADGE(&(iui_badge_t){ .text = IUI_BENCH_IGNI_BUILD_S_STR " build", .tone = IUI_TONE_WARNING });
                                 }
                             }
 
@@ -1670,13 +2311,13 @@ static void home_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                                 };
                                 static const char *const k_igni_desc[10] = {
                                     "Scaffold a hello, dashboard, or editor project",
-                                    "Hot-reload .so modules on save with live Inspector",
+                                    "Live .so hot-reload studio with breakpoints, zoom, Inspector & review pins",
                                     "Catch raw pixels, hard-coded colors, and OS leaks",
-                                    "Test viewports, font scales, and themes in parallel",
+                                    "Test viewports, fractional DPI, font scales, and themes in parallel",
                                     "Explore controls, WCAG rules, flicker, and roundtrip",
-                                    "Drive live windows over a socket and diff PNGs",
+                                    "Drive live windows (pointer, touch swipe, keys) and diff PNGs",
                                     "Read offline API docs, widgets, and skills in <2 ms",
-                                    "Verify your toolchain and catch header or doc drift",
+                                    "Verify your toolchain and catch header, doc, or web-shell drift",
                                     "Export a JSON catalog of all " IUI_BENCH_COMPONENT_COUNT_STR " widgets and " IUI_BENCH_AUDIT_RULE_COUNT_STR " rules",
                                     "Turn failed audits into reusable lint guardrails",
                                 };
@@ -1708,7 +2349,7 @@ static void home_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                                 "igni init dashboard my_dash && make -C my_dash\n"
                                 "igni lint --json my_dash/main.c\n"
                                 "igni verify --bin ./my_dash/my_dash --view default: \\\n"
-                                "  --viewports 310x620,450x540,760x620,1040x700,1280x760 --fonts 12,16,20 --themes dark,light\n"
+                                "  --viewports 310x620,450x540,760x620,1040x700,1280x760 --dpi 1.0,1.25,1.5 --fonts 12,16,20 --themes dark,light\n"
                                 "igni audit --bin ./my_dash/my_dash --explore --json",
                                 "sh");
                         }
@@ -1718,21 +2359,12 @@ static void home_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
         }
     }
 
-    if (!iui_node_is_null(play_card_node)) {
-        iui_node_on(ctx, play_card_node, IUI_EV_KEY_DOWN, true, home_play_on_key_capture, app);
+    if (!iui_node_is_null(play_card_node) && play_rt) {
+        iui_node_on(ctx, play_card_node, IUI_EV_KEY_DOWN, true, home_play_on_key_capture, play_rt);
     }
-    if (lp_rt && !iui_node_is_null(app->home_play_preview_root)) {
-        iui_node_on_layout(ctx, app->home_play_preview_root, home_play_lp_on_layout, lp_rt);
-        iui_node_on(ctx, app->home_play_preview_root, IUI_EV_CLICK,      false, home_play_lp_on_ev, lp_rt);
-        iui_node_on(ctx, app->home_play_preview_root, IUI_EV_POINTER_UP, false, home_play_lp_on_ev, lp_rt);
-        iui_node_on(ctx, app->home_play_preview_root, IUI_EV_KEY_DOWN,   false, home_play_lp_on_ev, lp_rt);
-        (void)iui_effect_create(ctx, home_play_lp_on_status, lp_rt);
+    if (play_rt) {
+        (void)iui_effect_create(ctx, home_play_layout_sync, play_rt);
     }
-    (void)iui_effect_create(ctx, home_status_dot_sync, app);
-
-    /* Zero-latency initial mount via normal compiled C11 (0 KB compiler fetched on #/!) */
-    site_studio_mount_native_fn(ctx, app, app->home_play_host_scope,
-                                app->home_play_preview_root, home_play_default_mount);
 }
 
 /* ── Section 6 Helper: Built for AI Coding Agents + 4 Bundled Skills + 9 Monochrome Vector Marks ── */

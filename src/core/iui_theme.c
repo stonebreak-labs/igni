@@ -181,7 +181,7 @@ void iui_tokens_build(iui_tokens_t *tok, const iui_theme_t *th,
     tok->rem_px     = rem;
     tok->font_scale = rem / 14.0f;
 
-    /* 7-step typographic scale */
+    /* 8-step typographic scale */
     tok->fs_display = roundf(rem * 2.78f);
     tok->fs_h1      = roundf(rem * 1.85f);
     tok->fs_h2      = roundf(rem * 1.375f);
@@ -189,6 +189,7 @@ void iui_tokens_build(iui_tokens_t *tok, const iui_theme_t *th,
     tok->fs_body    = roundf(rem * 1.00f);
     tok->fs_small   = fmaxf(10.0f, roundf(rem * 0.875f));
     tok->fs_code    = fmaxf(10.0f, roundf(rem * 0.9375f));
+    tok->fs_code_sm = fmaxf(10.0f, roundf(rem * 0.785f));
 
     iui_rgba_t accent = accent_override_or_null ? *accent_override_or_null : th->accent;
     accent.a = 1.0f;
@@ -314,6 +315,7 @@ float iui_tok_font_px(const iui_tokens_t *tok, iui_type_role_t role) {
         case IUI_TYPE_H3:      return tok->fs_h3;
         case IUI_TYPE_SMALL:   return tok->fs_small;
         case IUI_TYPE_CODE:    return tok->fs_code;
+        case IUI_TYPE_CODE_SM: return tok->fs_code_sm;
         case IUI_TYPE_BODY:
         default:               return tok->fs_body;
     }

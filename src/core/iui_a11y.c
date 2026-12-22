@@ -498,6 +498,8 @@ static bool iui_audit_node_flow_visible(const iui_ctx_t *ctx, uint32_t idx) {
 static void iui_audit_walk(const iui_ctx_t *ctx, uint32_t idx, uint32_t pidx,
                            float win_w, float clip_r_x, iui_rgba_t eff_bg,
                            bool inside_scroll_x, bool can_scroll_x, bool inside_scroll_y,
+                           bool has_portal_bounds, iui_rect_t portal_r,
+                           bool portal_scroll_x, bool portal_scroll_y,
                            bool inside_transform, bool inside_disabled,
                            uint8_t *prev_heading_level, iui_audit_report_t *rep) {
     const iui_nodes_soa_t *n = &ctx->nodes;
@@ -527,11 +529,55 @@ static void iui_audit_walk(const iui_ctx_t *ctx, uint32_t idx, uint32_t pidx,
                        "Node overflows viewport width");
     }
 
-    /* 2. Child-vs-parent horizontal and vertical overflow checks */
+    /* 2a. Universal Portal-Root Containment Audit:
+     * Any visible descendant inside an enclosing portal_root (e.g. Workbench stage_node,
+     * embedded preview stage, or app-level portal canvas) must stay within portal_r
+     * unless legitimately scrolled along that axis inside a scroll container within portal_r. */
+    bool portal_ov_x = false;
+    bool portal_ov_y = false;
+    if (has_portal_bounds && visible_box && !has_xf) {
+        bool is_anchored = (li->pos == (uint8_t)IUI_POS_ANCHORED);
+        bool check_px    = is_anchored || !portal_scroll_x;
+        bool check_py    = is_anchored || !portal_scroll_y;
+        if (check_px) {
+            float over_l = portal_r.x - lo->rect.x;
+            float over_r = (lo->rect.x + lo->rect.w) - (portal_r.x + portal_r.w);
+            float over_x = fmaxf(over_l, over_r);
+            if (over_x > 1.5f) {
+                char tag[32], msg[128];
+                iui_audit_node_tag(ctx, idx, tag, sizeof(tag));
+                snprintf(msg, sizeof(msg),
+                         "Escapes portal/page container (%s X by %.1fpx; '%s' [%.0f..%.0f] vs [%.0f..%.0f])",
+                         over_l >= over_r ? "left" : "right", (double)over_x, tag,
+                         (double)lo->rect.x, (double)(lo->rect.x + lo->rect.w),
+                         (double)portal_r.x, (double)(portal_r.x + portal_r.w));
+                iui_audit_push(rep, IUI_AUDIT_CHILD_OVERFLOW_X, h, over_x, 1.5f, msg);
+                portal_ov_x = true;
+            }
+        }
+        if (check_py) {
+            float over_t = portal_r.y - lo->rect.y;
+            float over_b = (lo->rect.y + lo->rect.h) - (portal_r.y + portal_r.h);
+            float over_y = fmaxf(over_t, over_b);
+            if (over_y > 1.5f) {
+                char tag[32], msg[128];
+                iui_audit_node_tag(ctx, idx, tag, sizeof(tag));
+                snprintf(msg, sizeof(msg),
+                         "Escapes portal/page container (%s Y by %.1fpx; '%s' [%.0f..%.0f] vs [%.0f..%.0f])",
+                         over_t >= over_b ? "top" : "bottom", (double)over_y, tag,
+                         (double)lo->rect.y, (double)(lo->rect.y + lo->rect.h),
+                         (double)portal_r.y, (double)(portal_r.y + portal_r.h));
+                iui_audit_push(rep, IUI_AUDIT_CHILD_OVERFLOW_Y, h, over_y, 1.5f, msg);
+                portal_ov_y = true;
+            }
+        }
+    }
+
+    /* 2b. Child-vs-parent horizontal and vertical overflow checks */
     if (pidx != IUI_INVALID_IDX && visible_box && li->pos == (uint8_t)IUI_POS_RELATIVE && !has_xf) {
         const iui_layout_hot_t *pli = &n->layout_hot[pidx];
         const iui_layout_out_t *plo = &n->layout_out[pidx];
-        if (!(pli->flags & IUI_LH_SCROLL_X) && plo->rect.w > 0.5f) {
+        if (!portal_ov_x && !(pli->flags & IUI_LH_SCROLL_X) && plo->rect.w > 0.5f) {
             float over_l = plo->rect.x - lo->rect.x;
             float over_r = (lo->rect.x + lo->rect.w) - (plo->rect.x + plo->rect.w);
             float over_x = fmaxf(over_l, over_r);
@@ -544,7 +590,7 @@ static void iui_audit_walk(const iui_ctx_t *ctx, uint32_t idx, uint32_t pidx,
                 iui_audit_push(rep, IUI_AUDIT_CHILD_OVERFLOW_X, h, over_x, 1.5f, msg);
             }
         }
-        if (!(pli->flags & IUI_LH_SCROLL_Y) && plo->rect.h > 0.5f) {
+        if (!portal_ov_y && !(pli->flags & IUI_LH_SCROLL_Y) && plo->rect.h > 0.5f) {
             float over_t = plo->rect.y - lo->rect.y;
             float over_b = (lo->rect.y + lo->rect.h) - (plo->rect.y + plo->rect.h);
             float over_y = fmaxf(over_t, over_b);
@@ -572,6 +618,39 @@ static void iui_audit_walk(const iui_ctx_t *ctx, uint32_t idx, uint32_t pidx,
             if (cr + 0.02f < req) {
                 iui_audit_push(rep, IUI_AUDIT_CONTRAST_LOW, h, cr, req,
                                "Text contrast below WCAG 2.2 AA threshold");
+            }
+            if (cn->spans && cn->span_count > 0u) {
+                for (uint32_t si = 0u; si < cn->span_count; si++) {
+                    const iui_text_span_t *sp = &cn->spans[si];
+                    if (sp->len == 0u) continue;
+                    iui_rgba_t span_bg = cur_bg;
+                    if (sp->bg_tok != IUI_TOK_NONE) {
+                        iui_rgba_t sbg = iui_tok_color(&ctx->tokens, sp->bg_tok);
+                        sbg.a *= st->opacity;
+                        span_bg = iui_rgba_over(sbg, cur_bg);
+                    } else if (sp->bg_color.a > 0.001f) {
+                        iui_rgba_t sbg = sp->bg_color;
+                        sbg.a *= st->opacity;
+                        span_bg = iui_rgba_over(sbg, cur_bg);
+                    }
+                    iui_rgba_t span_fg = fg;
+                    if (sp->fg_tok != IUI_TOK_NONE) {
+                        span_fg = iui_tok_color(&ctx->tokens, sp->fg_tok);
+                        span_fg.a *= st->opacity;
+                    } else if (sp->fg_color.a > 0.001f) {
+                        span_fg = sp->fg_color;
+                        span_fg.a *= st->opacity;
+                    }
+                    iui_rgba_t eff_sp_fg = iui_rgba_over(span_fg, span_bg);
+                    float sp_cr = iui_wcag_contrast(eff_sp_fg, span_bg);
+                    if (sp_cr + 0.02f < req) {
+                        char smsg[128];
+                        snprintf(smsg, sizeof(smsg),
+                                 "Inline span %u contrast %.2f:1 below WCAG 2.2 AA threshold",
+                                 (unsigned)si, (double)sp_cr);
+                        iui_audit_push(rep, IUI_AUDIT_CONTRAST_LOW, h, sp_cr, req, smsg);
+                    }
+                }
             }
         }
 
@@ -857,19 +936,32 @@ static void iui_audit_walk(const iui_ctx_t *ctx, uint32_t idx, uint32_t pidx,
         }
     }
 
-    bool next_scroll_x = inside_scroll_x || ((li->flags & IUI_LH_SCROLL_X) != 0u);
-    bool self_can_sx   = ((li->flags & IUI_LH_SCROLL_X) != 0u) && (lo->content_w > lo->rect.w + 1.0f);
+    bool self_sx       = ((li->flags & IUI_LH_SCROLL_X) != 0u);
+    bool self_sy       = ((li->flags & IUI_LH_SCROLL_Y) != 0u);
+    bool next_scroll_x = inside_scroll_x || self_sx;
+    bool self_can_sx   = self_sx && (lo->content_w > lo->rect.w + 1.0f);
     bool next_can_sx   = can_scroll_x || self_can_sx;
-    bool next_scroll_y = inside_scroll_y || ((li->flags & IUI_LH_SCROLL_Y) != 0u);
+    bool next_scroll_y = inside_scroll_y || self_sy;
+    bool self_portal   = iui_node_is_portal_root(ctx, h) && lo->rect.w > 1.0f && lo->rect.h > 1.0f;
+    bool next_has_portal = self_portal ? true : has_portal_bounds;
+    iui_rect_t next_portal_r = self_portal ? lo->rect : portal_r;
     float next_clip_r_x = clip_r_x;
     if ((li->flags & (IUI_LH_CLIP_OVERFLOW | IUI_LH_SCROLL_X | IUI_LH_SCROLL_Y)) && lo->rect.w > 0.5f) {
         float cr = lo->rect.x + lo->rect.w;
         if (cr < next_clip_r_x) next_clip_r_x = cr;
     }
     for (uint32_t c = n->first_child[idx]; c != IUI_INVALID_IDX; c = n->next_sib[c]) {
+        bool c_portal_sx = portal_scroll_x || self_sx;
+        bool c_portal_sy = portal_scroll_y || self_sy;
+        if (self_portal) {
+            bool c_rel = (n->layout_hot[c].pos == (uint8_t)IUI_POS_RELATIVE);
+            c_portal_sx = c_rel ? self_sx : false;
+            c_portal_sy = c_rel ? self_sy : false;
+        }
         iui_audit_walk(ctx, c, idx, win_w, next_clip_r_x, cur_bg,
-                       next_scroll_x, next_can_sx, next_scroll_y, has_xf,
-                       is_disabled, prev_heading_level, rep);
+                       next_scroll_x, next_can_sx, next_scroll_y,
+                       next_has_portal, next_portal_r, c_portal_sx, c_portal_sy,
+                       has_xf, is_disabled, prev_heading_level, rep);
     }
 }
 
@@ -949,8 +1041,10 @@ bool iui_audit_window(const iui_ctx_t *ctx, iui_win_t win, iui_audit_report_t *r
     iui_rgba_t base_bg = ctx->tokens.surface_base;
     base_bg.a = 1.0f;
     uint8_t prev_heading = 0u;
+    iui_rect_t no_portal = { 0.0f, 0.0f, 0.0f, 0.0f };
     iui_audit_walk(ctx, ridx, IUI_INVALID_IDX, ctx->wins.w[widx], ctx->wins.w[widx],
-                   base_bg, false, false, false, false, false, &prev_heading, rep);
+                   base_bg, false, false, false, false, no_portal, false, false,
+                   false, false, &prev_heading, rep);
 
     /* WCAG 2.4.11 Focus Not Obscured: check active live focus node against higher-z unrelated overlays */
     iui_node_t obscured_focus = IUI_NODE_NULL;

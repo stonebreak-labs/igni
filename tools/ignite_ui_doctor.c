@@ -2,9 +2,10 @@
  * igni doctor — Pure-C11 Toolchain Diagnostics & Zero-Drift Auditor
  *
  * Checks local C11/Wayland/Vulkan/WASM toolchain availability AND (--check-drift)
- * verifies ZERO retired Clay symbols, ZERO legacy separate-CLI references, and
+ * verifies ZERO retired Clay symbols, ZERO legacy separate-CLI references,
  * ZERO header/doc/skill/schema drift across include/igniteui/core headers,
- * skills SKILL.md files, DESIGN-SYSTEM.md, BACKEND-GUIDE.md, and `igni schema`.
+ * skills SKILL.md files, DESIGN-SYSTEM.md, BACKEND-GUIDE.md, `igni schema`,
+ * and pure-C11 Web-Shell structural hygiene on site/index.html + site/ignite_host.js.
  * Zero Python, zero system()/popen().
  *
  * Usage:
@@ -379,6 +380,256 @@ static char *concat_core_headers(const char *root) {
     return all;
 }
 
+static int line_number_at(const char *buf, const char *pos) {
+    if (!buf || !pos || pos < buf) return 0;
+    int line = 1;
+    for (const char *p = buf; p < pos; p++) {
+        if (*p == '\n') line++;
+    }
+    return line;
+}
+
+static bool has_css_prop_val(const char *src, const char *prop, const char *val) {
+    size_t plen = strlen(prop);
+    size_t vlen = strlen(val);
+    const char *p = strstr(src, prop);
+    while (p) {
+        bool lb = (p == src) || (!is_ident_c(p[-1]) && p[-1] != '-');
+        if (lb) {
+            const char *q = p + plen;
+            while (*q == ' ' || *q == '\t') q++;
+            if (*q == ':') {
+                q++;
+                while (*q == ' ' || *q == '\t') q++;
+                if (strncmp(q, val, vlen) == 0 && !is_ident_c(q[vlen]) && q[vlen] != '-') {
+                    return true;
+                }
+            }
+        }
+        p = strstr(p + 1, prop);
+    }
+    return false;
+}
+
+static bool pos_in_js_line_comment(const char *buf, const char *pos) {
+    const char *ls = pos;
+    while (ls > buf && ls[-1] != '\n') ls--;
+    const char *trim = ls;
+    while (trim < pos && (*trim == ' ' || *trim == '\t' || *trim == '\r')) trim++;
+    if (trim + 1 < pos && trim[0] == '/' && (trim[1] == '/' || trim[1] == '*')) return true;
+    if (trim < pos && trim[0] == '*') return true;
+    for (const char *c = trim; c + 1 < pos; c++) {
+        if (c[0] == '/' && c[1] == '/' && (c == trim || (c[-1] != ':' && c[-1] != '\\'))) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static int find_code_symbol_line(const char *src, const char *sym) {
+    size_t slen = strlen(sym);
+    int lno = 1;
+    const char *line = src;
+    while (line && *line) {
+        const char *nl = strchr(line, '\n');
+        size_t llen = nl ? (size_t)(nl - line) : strlen(line);
+        const char *trim = line;
+        while (trim < line + llen && (*trim == ' ' || *trim == '\t' || *trim == '\r')) trim++;
+        size_t rem = (size_t)((line + llen) - trim);
+        bool is_comment = (rem >= 2u && trim[0] == '/' && (trim[1] == '/' || trim[1] == '*')) ||
+                          (rem >= 1u && trim[0] == '*');
+        if (!is_comment && rem >= slen) {
+            for (const char *p = trim; p + slen <= line + llen; p++) {
+                if (memcmp(p, sym, slen) == 0) {
+                    bool lb = (p == trim) || !is_ident_c(p[-1]);
+                    bool rb = (p + slen == line + llen) || !is_ident_c(p[slen]);
+                    if (lb && rb && !pos_in_js_line_comment(line, p)) return lno;
+                }
+            }
+        }
+        if (!nl) break;
+        line = nl + 1;
+        lno++;
+    }
+    return 0;
+}
+
+static const char *find_js_method_body(const char *js, const char *name,
+                                       const char **out_sig_start,
+                                       const char **out_sig_end,
+                                       const char **out_body_end) {
+    size_t nlen = strlen(name);
+    const char *p = strstr(js, name);
+    while (p) {
+        bool lb = (p == js) || (!is_ident_c(p[-1]) && p[-1] != '.');
+        if (lb && p[nlen] == '(' && !pos_in_js_line_comment(js, p)) {
+            const char *rp = strchr(p + nlen + 1, ')');
+            if (rp) {
+                const char *q = rp + 1;
+                while (*q == ' ' || *q == '\t' || *q == '\r' || *q == '\n') q++;
+                if (*q == '{') {
+                    int depth = 0;
+                    const char *cur = q;
+                    while (*cur) {
+                        if (*cur == '{') {
+                            depth++;
+                        } else if (*cur == '}') {
+                            depth--;
+                            if (depth == 0) {
+                                if (out_sig_start) *out_sig_start = p;
+                                if (out_sig_end)   *out_sig_end = rp + 1;
+                                if (out_body_end)  *out_body_end = cur + 1;
+                                return q;
+                            }
+                        }
+                        cur++;
+                    }
+                    return NULL;
+                }
+            }
+        }
+        p = strstr(p + 1, name);
+    }
+    return NULL;
+}
+
+static bool has_fontcss_logical_px(const char *src) {
+    const char *p = strstr(src, "fontCss(");
+    while (p) {
+        if (!pos_in_js_line_comment(src, p)) {
+            const char *comma = strchr(p + 8, ',');
+            const char *rp = strchr(p + 8, ')');
+            if (comma && rp && comma < rp) {
+                const char *arg = comma + 1;
+                while (arg < rp && (*arg == ' ' || *arg == '\t')) arg++;
+                if ((size_t)(rp - arg) >= 9u && memcmp(arg, "logicalPx", 9u) == 0) {
+                    const char *after = arg + 9;
+                    while (after < rp && (*after == ' ' || *after == '\t')) after++;
+                    if (after == rp) return true;
+                }
+            }
+        }
+        p = strstr(p + 1, "fontCss(");
+    }
+    return false;
+}
+
+static void check_web_shell_hygiene(const char *root) {
+    char html_path[512];
+    snprintf(html_path, sizeof(html_path), "%s/site/index.html", root);
+    char *html = read_file_text(html_path);
+    if (html) {
+        /* 1. Static 100vh without 100dvh clips mobile browser bottoms behind OS toolbars */
+        const char *vh = strstr(html, "100vh");
+        if (vh != NULL && strstr(html, "100dvh") == NULL) {
+            add_drift(html_path, line_number_at(html, vh), "WEB_STATIC_100VH",
+                      "Static '100vh' used without '100dvh' (clips mobile browser bottoms behind OS toolbars)");
+        }
+        /* 2. Missing overscroll-behavior: none allows mobile rubber-band / pull-to-refresh */
+        if (!has_css_prop_val(html, "overscroll-behavior", "none")) {
+            add_drift(html_path, 0, "WEB_NO_OVERSCROLL_LOCK",
+                      "Missing 'overscroll-behavior: none' in site/index.html (allows mobile pull-to-refresh/bounce)");
+        }
+        free(html);
+    }
+
+    char js_path[512];
+    snprintf(js_path, sizeof(js_path), "%s/site/ignite_host.js", root);
+    char *js = read_file_text(js_path);
+    if (js) {
+        /* 3. Missing visualViewport tracking misses mobile address bar & virtual keyboard resizes */
+        if (find_code_symbol_line(js, "visualViewport") == 0) {
+            add_drift(js_path, 0, "WEB_NO_VISUAL_VIEWPORT",
+                      "Missing 'visualViewport' resize tracking in site/ignite_host.js (mobile toolbar & keyboard layout)");
+        }
+
+        /* 4. Text measurement/rasterization scale drift: measureRun vs getRun physical-pixel rounding */
+        {
+            const char *mr_sig_s = NULL, *mr_sig_e = NULL, *mr_end = NULL;
+            const char *mr_body = find_js_method_body(js, "measureRun", &mr_sig_s, &mr_sig_e, &mr_end);
+            const char *gr_end = NULL;
+            const char *gr_body = find_js_method_body(js, "getRun", NULL, NULL, &gr_end);
+            if (mr_body && mr_end && mr_end > mr_body) {
+                size_t mr_len = (size_t)(mr_end - mr_body);
+                char *mr_src = (char *)malloc(mr_len + 1u);
+                if (mr_src) {
+                    memcpy(mr_src, mr_body, mr_len);
+                    mr_src[mr_len] = '\0';
+
+                    bool uses_logical_font = has_fontcss_logical_px(mr_src);
+                    bool gr_uses_phys = false;
+                    if (gr_body && gr_end && gr_end > gr_body) {
+                        size_t gr_len = (size_t)(gr_end - gr_body);
+                        char *gr_src = (char *)malloc(gr_len + 1u);
+                        if (gr_src) {
+                            memcpy(gr_src, gr_body, gr_len);
+                            gr_src[gr_len] = '\0';
+                            gr_uses_phys = (strstr(gr_src, "physPx") != NULL) ||
+                                           (strstr(gr_src, "Math.round") != NULL);
+                            free(gr_src);
+                        }
+                    }
+
+                    bool mr_sig_has_scale = false;
+                    if (mr_sig_s && mr_sig_e && mr_sig_e > mr_sig_s) {
+                        size_t sig_len = (size_t)(mr_sig_e - mr_sig_s);
+                        char sig_buf[256];
+                        if (sig_len >= sizeof(sig_buf)) sig_len = sizeof(sig_buf) - 1u;
+                        memcpy(sig_buf, mr_sig_s, sig_len);
+                        sig_buf[sig_len] = '\0';
+                        mr_sig_has_scale = line_has_symbol(sig_buf, "scale");
+                    }
+
+                    bool mr_uses_phys = (strstr(mr_src, "physPx") != NULL) ||
+                                        (strstr(mr_src, "PhysPx") != NULL) ||
+                                        (strstr(mr_src, "Math.round") != NULL) ||
+                                        (strstr(mr_src, "getRun(") != NULL);
+                    bool mr_uses_scale = !mr_sig_has_scale || line_has_symbol(mr_src, "scale");
+
+                    if (uses_logical_font) {
+                        add_drift(js_path, line_number_at(js, mr_body), "WEB_TEXT_SCALE_DRIFT",
+                                  "GlyphAtlas.measureRun uses fontCss(slot, logicalPx) instead of rounded physical px (physPx)");
+                    } else if (gr_uses_phys && (!mr_uses_phys || !mr_uses_scale)) {
+                        add_drift(js_path, line_number_at(js, mr_body), "WEB_TEXT_SCALE_DRIFT",
+                                  "GlyphAtlas.measureRun does not match getRun physical-pixel (physPx) rounding & scale");
+                    }
+                    free(mr_src);
+                }
+            }
+        }
+
+        /* 5. Thin-Host law: touch drag & momentum physics belong in C11 core, not JS */
+        {
+            int mom_fn_line  = find_code_symbol_line(js, "startTouchMomentum");
+            int mom_raf_line = find_code_symbol_line(js, "momentumRaf");
+            if (mom_fn_line > 0 || mom_raf_line > 0) {
+                int line = (mom_fn_line > 0 && (mom_raf_line == 0 || mom_fn_line < mom_raf_line))
+                           ? mom_fn_line : mom_raf_line;
+                add_drift(js_path, line, "WEB_JS_TOUCH_PHYSICS",
+                          "Duplicated JS touch momentum physics (startTouchMomentum/momentumRaf) violates Thin-Host law; move to C11 core");
+            }
+        }
+
+        free(js);
+    }
+}
+
+static void check_file_contains_version(const char *root, const char *relpath, const char *needle) {
+    char fpath[512];
+    snprintf(fpath, sizeof(fpath), "%s/%s", root, relpath);
+    char *txt = read_file_text(fpath);
+    if (!txt) {
+        add_drift(relpath, 0, "MISSING_FILE", "Expected release file does not exist");
+        return;
+    }
+    if (strstr(txt, needle) == NULL) {
+        char msg[256];
+        snprintf(msg, sizeof(msg), "%s missing current release tag '%s'", relpath, needle);
+        add_drift(relpath, 0, "VERSION_DRIFT", msg);
+    }
+    free(txt);
+}
+
 static void run_drift_checks(const char *root) {
     char *core_hdrs = concat_core_headers(root);
 
@@ -396,7 +647,11 @@ static void run_drift_checks(const char *root) {
         scan_file_for_retired_clay(fpath, false);
     }
 
-    /* Verify key v0.1.0 APIs documented in skills/docs actually exist in core headers */
+    /* Verify release-facing surfaces match IGNITE_UI_VERSION_TAG */
+    check_file_contains_version(root, "README.md", IGNITE_UI_VERSION_TAG);
+    check_file_contains_version(root, "ROADMAP.md", IGNITE_UI_VERSION_TAG);
+
+    /* Verify key core APIs documented in skills/docs actually exist in core headers */
     static const char *const k_required_core_syms[] = {
         "IUI_MOUNT", "IUI_BOX", "IUI_GRID", "IUI_CARD", "IUI_BUTTON", "IUI_ICON_BUTTON",
         "IUI_CODE_BLOCK", "IUI_SHELL_CMD", "IUI_SPLIT_PANE", "IUI_VLIST", "IUI_REACTIVE_SLOT",
@@ -413,17 +668,18 @@ static void run_drift_checks(const char *root) {
         for (size_t i = 0u; i < sizeof(k_required_core_syms) / sizeof(k_required_core_syms[0]); i++) {
             if (strstr(core_hdrs, k_required_core_syms[i]) == NULL) {
                 char msg[256];
-                snprintf(msg, sizeof(msg), "Documented v0.1.0 core API '%s' missing from include/igniteui/core/*.h",
+                snprintf(msg, sizeof(msg), "Documented " IGNITE_UI_VERSION_TAG " core API '%s' missing from include/igniteui/core/*.h",
                          k_required_core_syms[i]);
                 add_drift("include/igniteui/core", 0, "HEADER_DRIFT", msg);
             }
         }
     }
 
-    /* Verify `igni schema` consistency against v0.1.0 & core headers */
+    /* Verify `igni schema` consistency against IGNI_VERSION & core headers */
     char igni_path[512];
     snprintf(igni_path, sizeof(igni_path), "%s/bin/igni", root);
     char *schema_txt = NULL;
+    bool schema_from_src = false;
     if (access(igni_path, X_OK) != 0) {
         ssize_t n = readlink("/proc/self/exe", igni_path, sizeof(igni_path) - 1u);
         if (n > 0) igni_path[n] = '\0';
@@ -441,13 +697,19 @@ static void run_drift_checks(const char *root) {
         char src_p[512];
         snprintf(src_p, sizeof(src_p), "%s/tools/ignite_ui_schema.c", root);
         schema_txt = read_file_text(src_p);
+        schema_from_src = true;
     }
 
     if (!schema_txt) {
         add_drift("tools/ignite_ui_schema.c", 0, "SCHEMA_MISSING", "Unable to inspect igni schema");
     } else {
-        if (strstr(schema_txt, "0.1.0") == NULL) {
-            add_drift("igni schema", 0, "VERSION_DRIFT", "igni schema version is not 0.1.0");
+        bool has_ver = schema_from_src
+            ? (strstr(schema_txt, "IGNI_VERSION") != NULL || strstr(schema_txt, IGNI_VERSION) != NULL)
+            : (strstr(schema_txt, "\"version\": \"" IGNI_VERSION "\"") != NULL ||
+               strstr(schema_txt, IGNI_VERSION) != NULL);
+        if (!has_ver) {
+            add_drift("igni schema", 0, "VERSION_DRIFT",
+                      "igni schema version is not " IGNI_VERSION);
         }
         static const char *const k_schema_must_have[] = {
             "iui_scope_alloc", "IUI_REACTIVE_SLOT", "iui_app_run",
@@ -462,7 +724,7 @@ static void run_drift_checks(const char *root) {
         for (size_t i = 0u; i < sizeof(k_schema_must_have) / sizeof(k_schema_must_have[0]); i++) {
             if (strstr(schema_txt, k_schema_must_have[i]) == NULL) {
                 char msg[256];
-                snprintf(msg, sizeof(msg), "igni schema missing v0.1.0 item '%s'", k_schema_must_have[i]);
+                snprintf(msg, sizeof(msg), "igni schema missing " IGNITE_UI_VERSION_TAG " item '%s'", k_schema_must_have[i]);
                 add_drift("igni schema", 0, "SCHEMA_DRIFT", msg);
             }
         }
@@ -524,6 +786,8 @@ static void run_drift_checks(const char *root) {
         }
     }
 
+    check_web_shell_hygiene(root);
+
     free(core_hdrs);
 }
 
@@ -561,7 +825,7 @@ int igni_cmd_doctor(int argc, char **argv) {
     bool overall_ok = req_ok && (!check_drift || g_drift_count == 0);
 
     if (json) {
-        printf("{\"ok\":%s,\"version\":\"0.1.0\",\"toolchain_ok\":%s,\"drift_checked\":%s,\"drift_count\":%d,\"checks\":[",
+        printf("{\"ok\":%s,\"version\":\"" IGNI_VERSION "\",\"toolchain_ok\":%s,\"drift_checked\":%s,\"drift_count\":%d,\"checks\":[",
                overall_ok ? "true" : "false",
                req_ok ? "true" : "false",
                check_drift ? "true" : "false",
@@ -586,7 +850,7 @@ int igni_cmd_doctor(int argc, char **argv) {
         }
         printf("]}\n");
     } else {
-        printf("Ignite UI v0.1.0 Doctor\n\nToolchain:\n");
+        printf("Ignite UI " IGNITE_UI_VERSION_TAG " Doctor\n\nToolchain:\n");
         for (int i = 0; i < g_check_count; i++) {
             printf("  [%-4s] %-22s %s\n",
                    g_checks[i].ok ? "OK" : (g_checks[i].required ? "FAIL" : "WARN"),

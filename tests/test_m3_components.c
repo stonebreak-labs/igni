@@ -1,4 +1,7 @@
 #include <igniteui/igniteui.h>
+#ifndef IGNITE_UI_VERSION_TAG
+#define IGNITE_UI_VERSION_TAG "v" IGNITE_UI_VERSION_STRING
+#endif
 
 #include <math.h>
 #include <stdio.h>
@@ -193,7 +196,7 @@ static void test_cursor_inheritance_and_selectable_text(void) {
             btn = IUI_BUTTON(&(iui_btn_t){
                 .label = "Hover Me", .icon = IUI_ICON_ZAP, .variant = IUI_BTN_SOLID,
             });
-            sel_txt = IUI_TEXT("Draggable selectable prose in Ignite UI v0.1.0", &(iui_text_t){
+            sel_txt = IUI_TEXT("Draggable selectable prose in Ignite UI " IGNITE_UI_VERSION_TAG, &(iui_text_t){
                 .role = IUI_TYPE_BODY, .fg_tok = IUI_TOK_FG_PRIMARY, .selectable = true,
             });
             auto_txt = IUI_TEXT("Automatic readable prose without boilerplate", &(iui_text_t){
@@ -202,7 +205,7 @@ static void test_cursor_inheritance_and_selectable_text(void) {
             nonsel_txt = IUI_TEXT("Explicitly non-selectable chrome label", &(iui_text_t){
                 .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .non_selectable = true,
             });
-            badge = IUI_BADGE(&(iui_badge_t){ .text = "v0.1.0", .tone = IUI_TONE_ACCENT });
+            badge = IUI_BADGE(&(iui_badge_t){ .text = IGNITE_UI_VERSION_TAG, .tone = IUI_TONE_ACCENT });
             code_blk = iui_build_code_block(ctx, "int answer = 42;", IUI_LANG_C11, "Code block");
         }
     }
@@ -393,7 +396,7 @@ static void test_all_components_and_overlays(void) {
             btn_main = IUI_BUTTON(&(iui_btn_t){ .label = "Trigger", .variant = IUI_BTN_SOLID, .on_click = cb_btn_click });
             iui_tooltip_attach(tips, btn_main, "Main trigger");
             IUI_ICON_BUTTON(&(iui_icon_btn_t){ .icon = IUI_ICON_SETTINGS, .a11y_label = "Settings" });
-            IUI_BADGE(&(iui_badge_t){ .text = "v0.1.0", .tone = IUI_TONE_SUCCESS });
+            IUI_BADGE(&(iui_badge_t){ .text = IGNITE_UI_VERSION_TAG, .tone = IUI_TONE_SUCCESS });
             IUI_CHIP_FLOW(&(iui_chip_flow_t){ .labels = k_opts, .count = 3u, .active_sig = chip_sig });
             cb_node  = IUI_CHECKBOX(&(iui_checkbox_t){ .label = "Enable AA", .checked = cb_sig });
             sw_node  = IUI_TOGGLE_SWITCH(&(iui_switch_t){ .label = "Springs", .checked = sw_sig });
@@ -3370,6 +3373,572 @@ static void test_textarea_multiline_editing_and_lifecycle(void) {
     iui_ctx_destroy(ctx);
 }
 
+static uint32_t prose_contrast_resolve_link(const char *sym, uint32_t len, void *ud) {
+    (void)ud;
+    if (len == 15u && memcmp(sym, "iui_scope_alloc", 15u) == 0) return 1u;
+    return 0u;
+}
+
+static void test_prose_span_contrast_audit(void) {
+    iui_ctx_t *ctx = iui_ctx_create();
+    iui_win_t  win = iui_win_create(ctx, "ProseSpanContrast", 640.0f, 480.0f, 1.0f);
+    iui_node_t root = iui_win_root(ctx, win);
+
+    iui_node_t custom_txt = IUI_NODE_NULL;
+
+    IUI_MOUNT(ctx, root) {
+        IUI_BOX(&(iui_box_t){
+            .layout = { .dir = IUI_DIR_COL, .fill = true, .pad = iui_pad_rem(1.0f), .gap = iui_rem(0.75f) },
+            .style  = { .bg_tok = IUI_TOK_SURFACE_BASE },
+        }) {
+            /* (a) Default IUI_PROSE with both plain inline code chip and linked API chip */
+            IUI_PROSE(&(iui_prose_t){
+                .text         = "Allocate view state via `iui_scope_alloc` and keep `src/core/` pure ISO C11.",
+                .resolve_link = prose_contrast_resolve_link,
+            });
+            /* Also inside an elevated card surface */
+            IUI_BOX(&(iui_box_t){
+                .layout = { .dir = IUI_DIR_COL, .w = iui_pct(100.0f), .pad = iui_pad_rem(0.75f) },
+                .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .radius_rem = 0.5f },
+            }) {
+                IUI_PROSE(&(iui_prose_t){
+                    .text         = "Linked chip `iui_scope_alloc` and plain chip `IUI_MOUNT` on card surface.",
+                    .resolve_link = prose_contrast_resolve_link,
+                });
+            }
+            /* (b) Custom text node (initially plain high-contrast text) */
+            custom_txt = IUI_TEXT("Status: low contrast inline span check", &(iui_text_t){
+                .role   = IUI_TYPE_BODY,
+                .fg_tok = IUI_TOK_FG_PRIMARY,
+                .wrap   = true,
+            });
+        }
+    }
+
+    iui_audit_report_t rep;
+    iui_audit_report_init(&rep, iui_alloc_default());
+
+    /* (a) Verify IUI_PROSE passes with 0 CONTRAST_LOW issues in both Dark and Light themes */
+    for (int dark = 1; dark >= 0; dark--) {
+        iui_theme_set_dark(ctx, dark != 0);
+        iui_layout_solve(ctx, win);
+        (void)iui_audit_window(ctx, win, &rep);
+        uint32_t low_cnt = 0u;
+        for (uint32_t i = 0u; i < rep.count; i++) {
+            if (rep.issues[i].code == IUI_AUDIT_CONTRAST_LOW) low_cnt++;
+        }
+        CHECK(low_cnt == 0u,
+              dark ? "prose_span_contrast: default IUI_PROSE passes Dark theme with 0 CONTRAST_LOW"
+                   : "prose_span_contrast: default IUI_PROSE passes Light theme with 0 CONTRAST_LOW");
+    }
+
+    /* (b) Attach a low-contrast inline span (fg_color nearly matching bg_color) -> MUST be caught */
+    iui_theme_set_dark(ctx, true);
+    iui_text_span_t bad_span;
+    memset(&bad_span, 0, sizeof(bad_span));
+    bad_span.start    = 8u;
+    bad_span.len      = 12u; /* "low contrast" */
+    bad_span.fg_tok   = IUI_TOK_NONE;
+    bad_span.fg_color = iui_rgba(0.22f, 0.24f, 0.28f, 1.0f);
+    bad_span.bg_tok   = IUI_TOK_NONE;
+    bad_span.bg_color = iui_rgba(0.20f, 0.22f, 0.26f, 1.0f);
+    iui_node_set_text_spans(ctx, custom_txt, &bad_span, 1u);
+    iui_layout_solve(ctx, win);
+
+    (void)iui_audit_window(ctx, win, &rep);
+    bool caught_span_contrast = false;
+    for (uint32_t i = 0u; i < rep.count; i++) {
+        if (rep.issues[i].code == IUI_AUDIT_CONTRAST_LOW &&
+            iui_node_eq(rep.issues[i].node, custom_txt) &&
+            strstr(rep.issues[i].detail, "span") != NULL) {
+            caught_span_contrast = true;
+        }
+    }
+    CHECK(caught_span_contrast,
+          "prose_span_contrast: iui_audit_window() catches low-contrast inline span with IUI_AUDIT_CONTRAST_LOW");
+
+    /* Fixing the span to semantic high-contrast tokens clears the CONTRAST_LOW issue */
+    iui_text_span_t good_span;
+    memset(&good_span, 0, sizeof(good_span));
+    good_span.start  = 8u;
+    good_span.len    = 12u;
+    good_span.fg_tok = IUI_TOK_FG_PRIMARY;
+    good_span.bg_tok = IUI_TOK_SURFACE_ELEVATED;
+    iui_node_set_text_spans(ctx, custom_txt, &good_span, 1u);
+    iui_layout_solve(ctx, win);
+
+    (void)iui_audit_window(ctx, win, &rep);
+    uint32_t remaining_low = 0u;
+    for (uint32_t i = 0u; i < rep.count; i++) {
+        if (rep.issues[i].code == IUI_AUDIT_CONTRAST_LOW) remaining_low++;
+    }
+    CHECK(remaining_low == 0u,
+          "prose_span_contrast: replacing low-contrast span with semantic tokens clears CONTRAST_LOW");
+
+    iui_audit_report_free(&rep);
+    iui_ctx_destroy(ctx);
+}
+
+static bool audit_has_portal_escape(const iui_audit_report_t *rep, iui_audit_code_t want_code) {
+    if (!rep) return false;
+    for (uint32_t i = 0u; i < rep->count; i++) {
+        if (rep->issues[i].code == want_code &&
+            strstr(rep->issues[i].detail, "Escapes portal/page container") != NULL) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static void test_portal_root_containment_audit(void) {
+    iui_ctx_t *ctx = iui_ctx_create();
+    iui_win_t win = iui_win_create(ctx, "PortalContainmentAudit", 1280.0f, 800.0f, 1.0f);
+    iui_node_t root = iui_win_root(ctx, win);
+
+    iui_node_t stage   = IUI_NODE_NULL;
+    iui_node_t popover = IUI_NODE_NULL;
+    iui_node_t tip_btn = IUI_NODE_NULL;
+
+    IUI_MOUNT(ctx, root) {
+        IUI_BOX(&(iui_box_t){
+            .layout = { .dir = IUI_DIR_COL, .w = iui_px(1280.0f), .h = iui_px(800.0f) },
+        }) {
+            /* Mock Workbench top bar (y=0..80) */
+            IUI_BOX(&(iui_box_t){
+                .layout = { .w = iui_pct(100.0f), .h = iui_px(80.0f), .no_shrink = true },
+                .style  = { .bg_tok = IUI_TOK_SURFACE_CARD },
+            }) {
+                IUI_TEXT("Workbench Bar", &(iui_text_t){ .role = IUI_TYPE_BODY, .fg_tok = IUI_TOK_FG_PRIMARY });
+            }
+
+            IUI_BOX(&(iui_box_t){
+                .layout = { .dir = IUI_DIR_ROW, .w = iui_pct(100.0f), .h = iui_px(720.0f) },
+            }) {
+                /* Mock Workbench left sidebar (x=0..120) */
+                IUI_BOX(&(iui_box_t){
+                    .layout = { .w = iui_px(120.0f), .h = iui_pct(100.0f), .no_shrink = true },
+                    .style  = { .bg_tok = IUI_TOK_SURFACE_CARD },
+                }) {}
+
+                /* Mock Workbench stage_node at exact [120..480, 80..580] */
+                stage = iui_build_box(ctx, &(iui_box_t){
+                    .layout = { .dir = IUI_DIR_COL, .w = iui_px(360.0f), .h = iui_px(500.0f),
+                                .clip_overflow = true },
+                    .style  = { .bg_tok = IUI_TOK_SURFACE_BASE },
+                    .role   = IUI_A11Y_ROLE_REGION, .a11y_label = "Mock Workbench Stage",
+                });
+                iui_node_set_portal_root(ctx, stage, true);
+
+                IUI_INTO(stage) {
+                    /* Legitimate scrollable content inside stage (tall child must NOT false-positive!) */
+                    IUI_BOX(&(iui_box_t){
+                        .layout = { .dir = IUI_DIR_COL, .pad = iui_pad_px(12.0f), .gap = iui_px(8.0f),
+                                    .w = iui_pct(100.0f), .h = iui_pct(100.0f),
+                                    .scroll_y = true, .clip_overflow = true, .auto_gutter = true },
+                    }) {
+                        IUI_ROW(&(iui_row_t){ .w = iui_pct(100.0f), .align_x = IUI_END }) {
+                            tip_btn = IUI_BUTTON(&(iui_btn_t){
+                                .label = "Inspect", .variant = IUI_BTN_SOLID,
+                            });
+                        }
+                        IUI_BOX(&(iui_box_t){
+                            .layout = { .w = iui_pct(100.0f), .h = iui_px(900.0f), .no_shrink = true },
+                            .style  = { .bg_tok = IUI_TOK_SURFACE_CARD },
+                        }) {
+                            IUI_TEXT("Tall scrollable page body", &(iui_text_t){
+                                .role = IUI_TYPE_BODY, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true,
+                            });
+                        }
+                    }
+
+                    /* Floating IUI_POS_ABSOLUTE overlay mounted inside stage */
+                    popover = iui_node_create(ctx, IUI_NODE_BOX);
+                    iui_node_append(ctx, stage, popover);
+                    {
+                        iui_layout_in_t li = iui_layout_in_default();
+                        li.pos     = IUI_POS_ABSOLUTE;
+                        li.inset_x = iui_px(20.0f);
+                        li.inset_y = iui_px(20.0f);
+                        li.width   = iui_px(200.0f);
+                        li.height  = iui_px(120.0f);
+                        li.pad     = iui_pad_px(12.0f);
+                        iui_node_set_layout(ctx, popover, &li);
+                        iui_style_t st = iui_style_default();
+                        st.bg_kind = IUI_BG_SOLID;
+                        st.bg_tok  = IUI_TOK_SURFACE_POPOVER;
+                        st.z_index = 580;
+                        iui_node_set_style(ctx, popover, &st);
+                        iui_a11y_set_role(ctx, popover, IUI_A11Y_ROLE_DIALOG);
+                        iui_a11y_set_label(ctx, popover, "Quick-Doc Popover");
+                    }
+                    IUI_INTO(popover) {
+                        IUI_TEXT("Contained popover", &(iui_text_t){
+                            .role = IUI_TYPE_BODY, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true,
+                        });
+                    }
+                }
+            }
+        }
+    }
+
+    iui_layout_solve(ctx, win);
+    iui_rect_t stage_r = iui_node_rect(ctx, stage);
+    CHECK(fabsf(stage_r.x - 120.0f) < 0.5f && fabsf(stage_r.y - 80.0f) < 0.5f &&
+          fabsf(stage_r.w - 360.0f) < 0.5f && fabsf(stage_r.h - 500.0f) < 0.5f,
+          "portal_audit: mock stage_node solves to exact [120, 80, 360, 500]");
+
+    iui_audit_report_t rep;
+    iui_audit_report_init(&rep, iui_alloc_default());
+
+    /* (a) Cleanly inside [120..480, 80..580] + tall scrolled body -> 0 audit issues */
+    CHECK(iui_audit_window(ctx, win, &rep) && rep.count == 0u,
+          "portal_audit: contained popover + scrolled body yields 0 audit issues");
+
+    /* (b) Escapes right: local left=300, w=200 -> local right=500 > 360 (global 620 > 480) */
+    {
+        iui_layout_in_t li = *iui_node_get_layout(ctx, popover);
+        li.inset_x = iui_px(300.0f);
+        li.inset_y = iui_px(20.0f);
+        li.width   = iui_px(200.0f);
+        li.height  = iui_px(120.0f);
+        iui_node_set_layout(ctx, popover, &li);
+        iui_layout_solve(ctx, win);
+        bool ok = iui_audit_window(ctx, win, &rep);
+        CHECK(!ok && audit_has_portal_escape(&rep, IUI_AUDIT_CHILD_OVERFLOW_X),
+              "portal_audit: catches popover escaping right edge of portal_root");
+    }
+
+    /* (c) Escapes bottom: local top=420, h=150 -> local bottom=570 > 500 */
+    {
+        iui_layout_in_t li = *iui_node_get_layout(ctx, popover);
+        li.inset_x = iui_px(20.0f);
+        li.inset_y = iui_px(420.0f);
+        li.width   = iui_px(200.0f);
+        li.height  = iui_px(150.0f);
+        iui_node_set_layout(ctx, popover, &li);
+        iui_layout_solve(ctx, win);
+        bool ok = iui_audit_window(ctx, win, &rep);
+        CHECK(!ok && audit_has_portal_escape(&rep, IUI_AUDIT_CHILD_OVERFLOW_Y),
+              "portal_audit: catches popover escaping bottom edge of portal_root");
+    }
+
+    /* (d) Escapes top: local top=-20 < 0 */
+    {
+        iui_layout_in_t li = *iui_node_get_layout(ctx, popover);
+        li.inset_x = iui_px(20.0f);
+        li.inset_y = iui_px(-20.0f);
+        li.width   = iui_px(200.0f);
+        li.height  = iui_px(120.0f);
+        iui_node_set_layout(ctx, popover, &li);
+        iui_layout_solve(ctx, win);
+        bool ok = iui_audit_window(ctx, win, &rep);
+        CHECK(!ok && audit_has_portal_escape(&rep, IUI_AUDIT_CHILD_OVERFLOW_Y),
+              "portal_audit: catches popover escaping top edge of portal_root");
+    }
+
+    /* (e) Escapes left: local left=-20 < 0 */
+    {
+        iui_layout_in_t li = *iui_node_get_layout(ctx, popover);
+        li.inset_x = iui_px(-20.0f);
+        li.inset_y = iui_px(20.0f);
+        li.width   = iui_px(200.0f);
+        li.height  = iui_px(120.0f);
+        iui_node_set_layout(ctx, popover, &li);
+        iui_layout_solve(ctx, win);
+        bool ok = iui_audit_window(ctx, win, &rep);
+        CHECK(!ok && audit_has_portal_escape(&rep, IUI_AUDIT_CHILD_OVERFLOW_X),
+              "portal_audit: catches popover escaping left edge of portal_root");
+    }
+
+    /* (f) Hide custom popover and verify built-in iui_win_menu + iui_win_tooltips clamp strictly inside stage */
+    iui_node_set_display(ctx, popover, IUI_DISPLAY_NONE);
+    iui_layout_solve(ctx, win);
+
+    iui_context_menu_t *menu = iui_win_menu(ctx, win);
+    iui_menu_item_t mitems[2] = {
+        { .label = "Copy Path",   .shortcut = "Ctrl+C" },
+        { .label = "Reveal Node", .shortcut = "Ctrl+I" },
+    };
+    iui_context_menu_open(menu, 470.0f, 565.0f, mitems, 2u);
+    iui_layout_solve(ctx, win);
+    CHECK(iui_audit_window(ctx, win, &rep) && rep.count == 0u,
+          "portal_audit: iui_win_menu opened near bottom-right of stage clamps inside portal_root with 0 issues");
+    iui_context_menu_close(menu);
+
+    iui_tooltip_mgr_t *tips = iui_win_tooltips(ctx, win);
+    iui_tooltip_mgr_set_delay_ms(tips, 0u);
+    iui_tooltip_attach(tips, tip_btn, "Inspect this node in the live stage viewport");
+    iui_rect_t br = iui_node_rect(ctx, tip_btn);
+    iui_input_pointer_move(ctx, win, br.x + br.w * 0.5f, br.y + br.h * 0.5f, 100u);
+    iui_layout_solve(ctx, win);
+    CHECK(iui_tooltip_is_visible(tips) && rect_inside(iui_tooltip_active_rect(tips), stage_r),
+          "portal_audit: iui_win_tooltips stays strictly inside enclosing portal_root");
+    CHECK(iui_audit_window(ctx, win, &rep) && rep.count == 0u,
+          "portal_audit: visible tooltip inside stage produces 0 audit issues");
+    iui_input_pointer_move(ctx, win, 10.0f, 10.0f, 120u);
+    CHECK(!iui_tooltip_is_visible(tips),
+          "portal_audit: leaving tip_btn hides tooltip cleanly");
+
+    iui_audit_report_free(&rep);
+    iui_ctx_destroy(ctx);
+}
+
+static void test_code_editor_soft_wrap(void) {
+    iui_ctx_t *ctx = iui_ctx_create();
+    iui_win_t win = iui_win_create(ctx, "Code Editor Soft Wrap", 400.0f, 320.0f, 1.0f);
+
+    const char *src =
+        "int compute_signal_delta(iui_ctx_t *ctx, uint32_t node_id, float rem_scale, bool wrapped_ok);\n"
+        "return 0;";
+    iui_doc_t doc = iui_doc_create(ctx, src);
+
+    iui_node_t ed_box = IUI_NODE_NULL;
+    IUI_MOUNT(ctx, iui_win_root(ctx, win)) {
+        IUI_COL(&(iui_col_t){ .w = iui_pct(100.0f) }) {
+            ed_box = IUI_CODE_EDITOR(&(iui_editor_t){
+                .doc          = doc,
+                .lang         = IUI_LANG_C11,
+                .line_numbers = true,
+                .wrap         = true,
+                .w            = iui_px(240.0f),
+                .h            = iui_px(220.0f),
+                .a11y_label   = "Soft wrap editor",
+            });
+        }
+    }
+
+    CHECK(iui_layout_solve(ctx, win), "soft_wrap: initial layout solve ran");
+
+    iui_node_t spacer = iui_node_first_child(ctx, ed_box);
+    CHECK(!iui_node_is_null(spacer), "soft_wrap: spacer child exists");
+
+    iui_node_t rows[32];
+    uint32_t row_count = 0u;
+    for (iui_node_t c = iui_node_first_child(ctx, spacer);
+         !iui_node_is_null(c) && row_count < 32u;
+         c = iui_node_next_sibling(ctx, c)) {
+        if (iui_node_child_count(ctx, c) < 3u) continue;
+        if (!iui_node_is_visible(ctx, c)) continue;
+        rows[row_count++] = c;
+    }
+
+    /* 93-char line 0 in a 240px editor must wrap into >= 2 visual rows, plus line 1 ("return 0;") => >= 3 rows */
+    CHECK(row_count >= 3u, "soft_wrap: 93-char C11 line wraps into >= 2 visual rows plus logical line 2");
+
+    if (row_count >= 3u) {
+        iui_node_t r0_sel = iui_node_first_child(ctx, rows[0]);
+        iui_node_t r0_gut = iui_node_next_sibling(ctx, r0_sel);
+        iui_node_t r0_cod = iui_node_next_sibling(ctx, r0_gut);
+        const char *g0 = iui_node_get_text(ctx, r0_gut);
+        const char *c0 = iui_node_get_text(ctx, r0_cod);
+        CHECK(g0 && strstr(g0, "1") != NULL, "soft_wrap: visual row 0 shows line number 1 in gutter");
+        CHECK(c0 && strlen(c0) > 0u, "soft_wrap: visual row 0 has non-empty code text");
+
+        iui_node_t r1_sel = iui_node_first_child(ctx, rows[1]);
+        iui_node_t r1_gut = iui_node_next_sibling(ctx, r1_sel);
+        iui_node_t r1_cod = iui_node_next_sibling(ctx, r1_gut);
+        const char *g1 = iui_node_get_text(ctx, r1_gut);
+        const char *c1 = iui_node_get_text(ctx, r1_cod);
+        CHECK(!g1 || g1[0] == '\0', "soft_wrap: wrapped continuation row 1 leaves gutter blank");
+        CHECK(c1 && strlen(c1) > 0u, "soft_wrap: wrapped continuation row 1 carries wrapped text");
+
+        bool all_cont_blank = true;
+        for (uint32_t ri = 1u; ri + 1u < row_count; ri++) {
+            iui_node_t rs = iui_node_first_child(ctx, rows[ri]);
+            iui_node_t rg = iui_node_next_sibling(ctx, rs);
+            const char *gt = iui_node_get_text(ctx, rg);
+            if (gt && gt[0] != '\0') all_cont_blank = false;
+        }
+        CHECK(all_cont_blank, "soft_wrap: all continuation rows of line 1 have blank gutters");
+
+        iui_node_t rl_sel = iui_node_first_child(ctx, rows[row_count - 1u]);
+        iui_node_t rl_gut = iui_node_next_sibling(ctx, rl_sel);
+        iui_node_t rl_cod = iui_node_next_sibling(ctx, rl_gut);
+        const char *gl = iui_node_get_text(ctx, rl_gut);
+        const char *cl = iui_node_get_text(ctx, rl_cod);
+        CHECK(gl && strstr(gl, "2") != NULL && strstr(gl, "3") == NULL,
+              "soft_wrap: logical line 2 displays gutter number 2 (not visual row index)");
+        CHECK(cl && strcmp(cl, "return 0;") == 0,
+              "soft_wrap: logical line 2 displays exact line 2 code text");
+
+        /* Click inside wrapped continuation row 1 and verify cursor lands in line 0's continuation segment */
+        iui_rect_t r1_rect  = iui_node_rect(ctx, rows[1]);
+        iui_rect_t r1_grect = iui_node_rect(ctx, r1_gut);
+        float click_x = r1_grect.x + r1_grect.w + 24.0f;
+        float click_y = r1_rect.y + r1_rect.h * 0.5f;
+        iui_input_pointer_move(ctx, win, click_x, click_y, 10u);
+        iui_input_pointer_down(ctx, win, click_x, click_y, 0u, 15u);
+        iui_input_pointer_up(ctx, win, click_x, click_y, 0u, 20u);
+
+        uint32_t cur = iui_doc_cursor(ctx, doc);
+        iui_doc_loc_t loc = iui_doc_pos_to_loc(ctx, doc, cur);
+        uint32_t ls0 = 0u, le0 = 0u;
+        iui_doc_line_range(ctx, doc, 0u, &ls0, &le0);
+        uint32_t row0_len = c0 ? (uint32_t)strlen(c0) : 0u;
+        CHECK(loc.line == 0u && cur > ls0 && cur < le0 && cur >= row0_len,
+              "soft_wrap: clicking wrapped continuation row 1 places cursor inside line 0 continuation segment");
+    }
+
+    iui_doc_destroy(ctx, doc);
+    iui_ctx_destroy(ctx);
+}
+
+static void test_code_editor_fractional_dpi_lockstep(void) {
+    const float dpis[2] = { 1.25f, 1.50f };
+    const float scroll_steps[12] = {
+        0.0f, 0.37f, 1.13f, 2.41f, 3.89f, 5.17f,
+        7.63f, 11.29f, 17.53f, 23.71f, 31.07f, 44.83f
+    };
+
+    char buf[1536];
+    size_t pos = 0u;
+    for (uint32_t i = 1u; i <= 20u; i++) {
+        pos += (size_t)snprintf(buf + pos, sizeof(buf) - pos,
+                                "const float pitch_%02u = %u.0f; /* lockstep */\n", i, i);
+    }
+
+    for (uint32_t di = 0u; di < 2u; di++) {
+        float dpi = dpis[di];
+        iui_ctx_t *ctx = iui_ctx_create();
+        iui_win_t win = iui_win_create(ctx, "Fractional DPI Lockstep", 500.0f, 300.0f, dpi);
+        iui_doc_t doc = iui_doc_create(ctx, buf);
+
+        iui_node_t ed_box = IUI_NODE_NULL;
+        IUI_MOUNT(ctx, iui_win_root(ctx, win)) {
+            IUI_COL(&(iui_col_t){ .w = iui_pct(100.0f) }) {
+                ed_box = IUI_CODE_EDITOR(&(iui_editor_t){
+                    .doc          = doc,
+                    .lang         = IUI_LANG_C11,
+                    .line_numbers = true,
+                    .compact      = true,
+                    .w            = iui_px(420.0f),
+                    .h            = iui_px(180.0f),
+                    .a11y_label   = "Fractional DPI test editor",
+                });
+            }
+        }
+
+        CHECK(iui_layout_solve(ctx, win), "dpi_lockstep: initial layout solve ran");
+        iui_node_t spacer = iui_node_first_child(ctx, ed_box);
+        CHECK(!iui_node_is_null(spacer), "dpi_lockstep: spacer exists");
+
+        int min_gap = 1000000;
+        int max_gap = -1000000;
+        bool enough_rows = true;
+
+        for (uint32_t si = 0u; si < 12u; si++) {
+            iui_node_set_scroll(ctx, ed_box, 0.0f, scroll_steps[si]);
+            bool did_layout = iui_layout_solve(ctx, win);
+            if (si == 1u) {
+                CHECK(!did_layout, "dpi_lockstep: sub-line scroll triggers 0 layout passes");
+            }
+
+            float ys[32];
+            uint32_t ycnt = 0u;
+            for (iui_node_t c = iui_node_first_child(ctx, spacer);
+                 !iui_node_is_null(c) && ycnt < 32u;
+                 c = iui_node_next_sibling(ctx, c)) {
+                if (iui_node_child_count(ctx, c) < 3u) continue;
+                if (!iui_node_is_visible(ctx, c)) continue;
+                iui_rect_t rr = iui_node_rect(ctx, c);
+                if (rr.h > 1.0f) ys[ycnt++] = rr.y;
+            }
+            if (ycnt < 8u) {
+                enough_rows = false;
+                continue;
+            }
+            /* Sort visible row y positions ascending */
+            for (uint32_t a = 0u; a < ycnt; a++) {
+                for (uint32_t b = a + 1u; b < ycnt; b++) {
+                    if (ys[b] < ys[a]) { float tmp = ys[a]; ys[a] = ys[b]; ys[b] = tmp; }
+                }
+            }
+            for (uint32_t i = 0u; i + 1u < ycnt; i++) {
+                int gap = (int)roundf(ys[i + 1u] * dpi) - (int)roundf(ys[i] * dpi);
+                if (gap < min_gap) min_gap = gap;
+                if (gap > max_gap) max_gap = gap;
+            }
+        }
+
+        CHECK(enough_rows, "dpi_lockstep: >= 8 visible rows sampled at every fractional scroll step");
+        CHECK(min_gap > 0 && min_gap == max_gap,
+              "dpi_lockstep: roundf(row[i+1].y * dpi) - roundf(row[i].y * dpi) is strictly constant across all 12 fractional scroll offsets");
+
+        iui_doc_destroy(ctx, doc);
+        iui_ctx_destroy(ctx);
+    }
+}
+
+static void test_inspector_hud_close_button(void) {
+    iui_ctx_t *ctx = iui_ctx_create();
+    iui_win_t win = iui_win_create(ctx, "Inspector Mobile HUD", 360.0f, 640.0f, 1.0f);
+    iui_node_t root = iui_win_root(ctx, win);
+
+    IUI_MOUNT(ctx, root) {
+        IUI_COL(&(iui_col_t){ .w = iui_pct(100.0f), .pad = iui_pad_rem(1.0f), .gap = iui_rem(0.75f) }) {
+            IUI_TEXT("Mobile Inspector Demo", &(iui_text_t){
+                .role = IUI_TYPE_H2, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true,
+            });
+            IUI_BUTTON(&(iui_btn_t){
+                .label = "Inspectable Action", .a11y_label = "Inspectable Action",
+                .variant = IUI_BTN_SURFACE,
+            });
+        }
+    }
+
+    iui_inspector_t *insp = iui_win_inspector(ctx, win);
+    CHECK(insp != NULL, "insp_hud_close: iui_win_inspector created");
+    iui_inspector_set_enabled(insp, true);
+    CHECK(iui_inspector_is_enabled(insp), "insp_hud_close: inspector enabled");
+
+    iui_layout_solve(ctx, win);
+
+    /* Audit mobile 360x640 window with active Inspector HUD (0 overflow/contrast/hit-target issues) */
+    iui_audit_report_t rep;
+    iui_audit_report_init(&rep, iui_alloc_default());
+    (void)iui_audit_window(ctx, win, &rep);
+    CHECK(rep.count == 0u, "insp_hud_close: active Inspector HUD on 360x640 passes iui_audit_window with 0 issues");
+    iui_audit_report_free(&rep);
+
+    /* Locate overlay -> hud_card (last child of overlay) -> hud_close_btn (last child of hud_card) */
+    iui_node_t overlay   = iui_node_last_child(ctx, root);
+    iui_node_t hud_card  = iui_node_last_child(ctx, overlay);
+    iui_node_t close_btn = iui_node_last_child(ctx, hud_card);
+    CHECK(!iui_node_is_null(hud_card) && !iui_node_is_null(close_btn),
+          "insp_hud_close: hud_card and Close icon button exist");
+
+    iui_rect_t cr = iui_node_rect(ctx, hud_card);
+    iui_rect_t br = iui_node_rect(ctx, close_btn);
+    CHECK(cr.x >= 11.5f && cr.x + cr.w <= 360.0f - 11.5f &&
+          cr.y >= 11.5f && cr.y + cr.h <= 640.0f - 11.5f,
+          "insp_hud_close: hud_card stays strictly clamped inside 360x640 mobile viewport");
+    CHECK(br.w >= 28.0f && br.h >= 28.0f,
+          "insp_hud_close: Close button meets >= 28x28 touch target");
+
+    /* Simulate a real touch tap (iui_input_touch_down + iui_input_touch_up) at Close button center */
+    float tx = br.x + br.w * 0.5f;
+    float ty = br.y + br.h * 0.5f;
+    iui_input_touch_down(ctx, win, 1, tx, ty, 100u);
+    iui_input_touch_up(ctx, win, 1, tx, ty, 140u);
+    CHECK(!iui_inspector_is_enabled(insp),
+          "insp_hud_close: single touch tap on HUD Close button exits Inspector cleanly");
+
+    /* Re-enable and verify desktop pointer click also closes cleanly */
+    iui_inspector_set_enabled(insp, true);
+    iui_layout_solve(ctx, win);
+    CHECK(iui_inspector_is_enabled(insp), "insp_hud_close: re-enabled before pointer click check");
+    br = iui_node_rect(ctx, close_btn);
+    tx = br.x + br.w * 0.5f;
+    ty = br.y + br.h * 0.5f;
+    iui_input_pointer_move(ctx, win, tx, ty, 200u);
+    iui_input_pointer_down(ctx, win, tx, ty, 0u, 210u);
+    iui_input_pointer_up(ctx, win, tx, ty, 0u, 230u);
+    CHECK(!iui_inspector_is_enabled(insp),
+          "insp_hud_close: desktop pointer click on HUD Close button exits Inspector cleanly");
+
+    iui_ctx_destroy(ctx);
+}
+
 int main(void) {
     test_doc_megabyte_and_lines();
     test_doc_editing_ime_clipboard_undo();
@@ -3391,6 +3960,11 @@ int main(void) {
     test_textfield_horizontal_scroll_and_caret();
     test_p0_overlays_craft_and_safety();
     test_textarea_multiline_editing_and_lifecycle();
+    test_prose_span_contrast_audit();
+    test_portal_root_containment_audit();
+    test_code_editor_soft_wrap();
+    test_code_editor_fractional_dpi_lockstep();
+    test_inspector_hud_close_button();
 
     printf("test_m3_components: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;

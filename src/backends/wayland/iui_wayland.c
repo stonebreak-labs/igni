@@ -419,6 +419,196 @@ static const struct wl_keyboard_listener k_kbd_l = {
     .key = kbd_key, .modifiers = kbd_mods, .repeat_info = kbd_repeat_info,
 };
 
+#define IUI_WL_MAX_TOUCH_POINTS 16u
+
+typedef struct {
+    bool      active;
+    int32_t   id;
+    iui_win_t win;
+    float     x;
+    float     y;
+} wl_touch_pt_t;
+
+typedef struct wl_touch_state {
+    iui_wl_backend_t      *be;
+    struct wl_touch       *touch;
+    wl_touch_pt_t          pts[IUI_WL_MAX_TOUCH_POINTS];
+    struct wl_touch_state *next;
+} wl_touch_state_t;
+
+static wl_touch_state_t *g_wl_touch_states = NULL;
+
+static wl_touch_state_t *wl_touch_state_find(iui_wl_backend_t *be) {
+    for (wl_touch_state_t *cur = g_wl_touch_states; cur; cur = cur->next) {
+        if (cur->be == be) return cur;
+    }
+    return NULL;
+}
+
+static wl_touch_state_t *wl_touch_state_get_or_create(iui_wl_backend_t *be) {
+    wl_touch_state_t *st = wl_touch_state_find(be);
+    if (st) return st;
+    st = (wl_touch_state_t *)calloc(1u, sizeof(wl_touch_state_t));
+    if (!st) return NULL;
+    st->be = be;
+    st->next = g_wl_touch_states;
+    g_wl_touch_states = st;
+    return st;
+}
+
+static void wl_touch_state_clear_win(iui_wl_backend_t *be, iui_win_t win) {
+    wl_touch_state_t *st = wl_touch_state_find(be);
+    if (!st) return;
+    for (uint32_t i = 0u; i < IUI_WL_MAX_TOUCH_POINTS; i++) {
+        if (st->pts[i].active && iui_win_eq(st->pts[i].win, win)) {
+            st->pts[i].active = false;
+            st->pts[i].win = IUI_WIN_NULL;
+        }
+    }
+}
+
+static void wl_touch_state_release_device(iui_wl_backend_t *be) {
+    wl_touch_state_t *st = wl_touch_state_find(be);
+    if (!st) return;
+    uint64_t now = wl_now_ms(be);
+    for (uint32_t i = 0u; i < IUI_WL_MAX_TOUCH_POINTS; i++) {
+        if (st->pts[i].active) {
+            iui_win_t tw = st->pts[i].win;
+            int32_t tid = st->pts[i].id;
+            st->pts[i].active = false;
+            st->pts[i].win = IUI_WIN_NULL;
+            if (be && be->ctx && !iui_win_is_null(tw)) {
+                iui_input_touch_cancel(be->ctx, tw, tid, now);
+            }
+        }
+    }
+    if (st->touch) {
+        wl_touch_destroy(st->touch);
+        st->touch = NULL;
+    }
+}
+
+static void wl_touch_state_destroy_for(iui_wl_backend_t *be) {
+    wl_touch_state_t **pp = &g_wl_touch_states;
+    while (*pp) {
+        wl_touch_state_t *cur = *pp;
+        if (cur->be == be) {
+            *pp = cur->next;
+            if (cur->touch) wl_touch_destroy(cur->touch);
+            free(cur);
+            return;
+        }
+        pp = &cur->next;
+    }
+}
+
+static void touch_down(void *data, struct wl_touch *touch, uint32_t serial, uint32_t t,
+                       struct wl_surface *surf, int32_t id, wl_fixed_t sx, wl_fixed_t sy) {
+    (void)touch; (void)t;
+    iui_wl_backend_t *be = (iui_wl_backend_t *)data;
+    if (!be || !be->ctx) return;
+    wl_flush_pending_motion(be);
+    be->last_input_serial = serial;
+    iui_wl_win_t *w = find_win_by_surface(be, surf);
+    if (!w) return;
+    float x = (float)wl_fixed_to_double(sx);
+    float y = (float)wl_fixed_to_double(sy);
+    wl_touch_state_t *st = wl_touch_state_get_or_create(be);
+    if (st) {
+        wl_touch_pt_t *slot = NULL;
+        for (uint32_t i = 0u; i < IUI_WL_MAX_TOUCH_POINTS; i++) {
+            if (st->pts[i].active && st->pts[i].id == id) { slot = &st->pts[i]; break; }
+            if (!st->pts[i].active && !slot) slot = &st->pts[i];
+        }
+        if (slot) {
+            slot->active = true;
+            slot->id = id;
+            slot->win = w->handle;
+            slot->x = x;
+            slot->y = y;
+        }
+    }
+    iui_input_touch_down(be->ctx, w->handle, id, x, y, wl_now_ms(be));
+}
+
+static void touch_up(void *data, struct wl_touch *touch, uint32_t serial, uint32_t t, int32_t id) {
+    (void)touch; (void)t;
+    iui_wl_backend_t *be = (iui_wl_backend_t *)data;
+    if (!be || !be->ctx) return;
+    be->last_input_serial = serial;
+    wl_touch_state_t *st = wl_touch_state_find(be);
+    if (!st) return;
+    for (uint32_t i = 0u; i < IUI_WL_MAX_TOUCH_POINTS; i++) {
+        if (st->pts[i].active && st->pts[i].id == id) {
+            iui_win_t tw = st->pts[i].win;
+            float x = st->pts[i].x;
+            float y = st->pts[i].y;
+            st->pts[i].active = false;
+            st->pts[i].win = IUI_WIN_NULL;
+            if (!iui_win_is_null(tw)) {
+                iui_input_touch_up(be->ctx, tw, id, x, y, wl_now_ms(be));
+            }
+            return;
+        }
+    }
+}
+
+static void touch_motion(void *data, struct wl_touch *touch, uint32_t t,
+                         int32_t id, wl_fixed_t sx, wl_fixed_t sy) {
+    (void)touch; (void)t;
+    iui_wl_backend_t *be = (iui_wl_backend_t *)data;
+    if (!be || !be->ctx) return;
+    wl_touch_state_t *st = wl_touch_state_find(be);
+    if (!st) return;
+    float x = (float)wl_fixed_to_double(sx);
+    float y = (float)wl_fixed_to_double(sy);
+    for (uint32_t i = 0u; i < IUI_WL_MAX_TOUCH_POINTS; i++) {
+        if (st->pts[i].active && st->pts[i].id == id) {
+            st->pts[i].x = x;
+            st->pts[i].y = y;
+            if (!iui_win_is_null(st->pts[i].win)) {
+                iui_input_touch_move(be->ctx, st->pts[i].win, id, x, y, wl_now_ms(be));
+            }
+            return;
+        }
+    }
+}
+
+static void touch_frame(void *data, struct wl_touch *touch) { (void)data; (void)touch; }
+
+static void touch_cancel(void *data, struct wl_touch *touch) {
+    (void)touch;
+    iui_wl_backend_t *be = (iui_wl_backend_t *)data;
+    if (!be || !be->ctx) return;
+    wl_touch_state_t *st = wl_touch_state_find(be);
+    if (!st) return;
+    uint64_t now = wl_now_ms(be);
+    for (uint32_t i = 0u; i < IUI_WL_MAX_TOUCH_POINTS; i++) {
+        if (st->pts[i].active) {
+            iui_win_t tw = st->pts[i].win;
+            int32_t tid = st->pts[i].id;
+            st->pts[i].active = false;
+            st->pts[i].win = IUI_WIN_NULL;
+            if (!iui_win_is_null(tw)) {
+                iui_input_touch_cancel(be->ctx, tw, tid, now);
+            }
+        }
+    }
+}
+
+static void touch_shape(void *d, struct wl_touch *touch, int32_t id, wl_fixed_t maj, wl_fixed_t min) {
+    (void)d; (void)touch; (void)id; (void)maj; (void)min;
+}
+static void touch_orientation(void *d, struct wl_touch *touch, int32_t id, wl_fixed_t ori) {
+    (void)d; (void)touch; (void)id; (void)ori;
+}
+
+static const struct wl_touch_listener k_touch_l = {
+    .down = touch_down, .up = touch_up, .motion = touch_motion,
+    .frame = touch_frame, .cancel = touch_cancel,
+    .shape = touch_shape, .orientation = touch_orientation,
+};
+
 static void seat_caps(void *data, struct wl_seat *seat, uint32_t caps) {
     iui_wl_backend_t *be = (iui_wl_backend_t *)data;
     if ((caps & WL_SEAT_CAPABILITY_POINTER) && !be->ptr) {
@@ -431,6 +621,15 @@ static void seat_caps(void *data, struct wl_seat *seat, uint32_t caps) {
     if ((caps & WL_SEAT_CAPABILITY_KEYBOARD) && !be->kbd) {
         be->kbd = wl_seat_get_keyboard(seat);
         wl_keyboard_add_listener(be->kbd, &k_kbd_l, be);
+    }
+    if (caps & WL_SEAT_CAPABILITY_TOUCH) {
+        wl_touch_state_t *tst = wl_touch_state_get_or_create(be);
+        if (tst && !tst->touch) {
+            tst->touch = wl_seat_get_touch(seat);
+            if (tst->touch) wl_touch_add_listener(tst->touch, &k_touch_l, be);
+        }
+    } else {
+        wl_touch_state_release_device(be);
     }
 }
 static void seat_name(void *d, struct wl_seat *s, const char *n) { (void)d; (void)s; (void)n; }
@@ -735,6 +934,7 @@ static bool wl_vtable_win_create(void *ud, iui_win_t win, const char *title, flo
 
     if (be->headless) {
         slot->configured = true;
+        be->atlas.measure_dpi_scale = slot->dpi_scale;
         if (!iui_vk_surf_init_headless(&be->vk, &slot->vk_surf, slot->phys_w, slot->phys_h)) {
             wl_vtable_win_destroy(be, win);
             return false;
@@ -799,6 +999,7 @@ static bool wl_vtable_popup_create(void *ud, iui_win_t win, iui_win_t parent_win
 
     if (be->headless) {
         slot->configured = true;
+        be->atlas.measure_dpi_scale = slot->dpi_scale;
         if (!iui_vk_surf_init_headless(&be->vk, &slot->vk_surf, slot->phys_w, slot->phys_h)) {
             wl_vtable_win_destroy(be, win);
             return false;
@@ -899,6 +1100,7 @@ static void wl_vtable_win_destroy(void *ud, iui_win_t win) {
     if (w->wl_surf)    wl_surface_destroy(w->wl_surf);
     if (iui_win_eq(be->ptr_win, win)) be->ptr_win = IUI_WIN_NULL;
     if (iui_win_eq(be->kbd_win, win)) be->kbd_win = IUI_WIN_NULL;
+    wl_touch_state_clear_win(be, win);
     memset(w, 0, sizeof(*w));
     if (be->win_count > 0u) be->win_count--;
 }
@@ -945,7 +1147,7 @@ static float wl_vtable_measure_advance(const char *text, size_t len, float font_
     if (!be || !text || len == 0u) return 0.0f;
     float fpx = font_px > 1.0f ? font_px : 14.0f;
     uint16_t slot = iui_text_atlas_slot(monospace, 0u);
-    float sc = be->atlas.measure_dpi_scale > 0.5f ? be->atlas.measure_dpi_scale : 1.0f;
+    float sc = be->atlas.measure_dpi_scale >= 0.5f ? be->atlas.measure_dpi_scale : 1.0f;
     return iui_text_atlas_measure_run(&be->atlas, slot, fpx, sc, text, len);
 }
 
@@ -1261,6 +1463,7 @@ void iui_wl_backend_destroy(iui_wl_backend_t *be) {
     if (be->xdg_base)   xdg_wm_base_destroy(be->xdg_base);
     if (be->ptr)        wl_pointer_destroy(be->ptr);
     if (be->kbd)        wl_keyboard_destroy(be->kbd);
+    wl_touch_state_destroy_for(be);
     if (be->seat)       wl_seat_destroy(be->seat);
     if (be->comp)       wl_compositor_destroy(be->comp);
     if (be->reg)        wl_registry_destroy(be->reg);
@@ -1788,9 +1991,10 @@ static void wl_handle_ctl_client(iui_wl_backend_t *be, int cfd) {
         iui_layout_stats_t ls = iui_layout_stats(ctx);
         iui_cursor_t cur = iui_effective_cursor(ctx);
         iui_str_fmt(&resp,
-                    "{\"ok\":true,\"w\":%.1f,\"h\":%.1f,\"dark\":%s,\"preset\":%u,\"font_px\":%.1f,"
+                    "{\"ok\":true,\"w\":%.1f,\"h\":%.1f,\"dpi\":%.3f,\"dark\":%s,\"preset\":%u,\"font_px\":%.1f,"
                     "\"nodes\":%u,\"focused\":%u,\"cursor\":%u,\"cursor_name\":\"%s\",\"route\":",
-                    (double)w, (double)h, tok->is_dark ? "true" : "false",
+                    (double)w, (double)h, (double)iui_win_dpi_scale(ctx, win),
+                    tok->is_dark ? "true" : "false",
                     (unsigned)iui_theme_get_preset(ctx), (double)tok->rem_px,
                     iui_node_alive_count(ctx), iui_focus_get(ctx).raw,
                     (unsigned)cur, iui_cursor_name(cur));
@@ -2068,6 +2272,98 @@ static void wl_handle_ctl_client(iui_wl_backend_t *be, int cfd) {
             iui_str_fmt(&resp, "{\"ok\":true,\"focused\":%u}\n", iui_focus_get(ctx).raw);
         } else {
             iui_str_buf_set_cstr(&resp, "{\"ok\":false,\"error\":\"bad mouse-down/up args\"}\n");
+        }
+    } else if (strncmp(line, "touch-down ", 11) == 0) {
+        int tid = 0;
+        float tx = 0.0f, ty = 0.0f;
+        if (sscanf(line + 11, "%d %f %f", &tid, &tx, &ty) == 3) {
+            be->sim_time_ms += 16u;
+            iui_input_touch_down(ctx, win, (int32_t)tid, tx, ty, be->sim_time_ms);
+            iui_frame_begin(ctx);
+            iui_layout_solve(ctx, win);
+            iui_frame_end(ctx);
+            iui_str_fmt(&resp, "{\"ok\":true,\"id\":%d,\"focused\":%u}\n", tid, iui_focus_get(ctx).raw);
+        } else {
+            iui_str_buf_set_cstr(&resp, "{\"ok\":false,\"error\":\"bad touch-down args\"}\n");
+        }
+    } else if (strncmp(line, "touch-move ", 11) == 0) {
+        int tid = 0;
+        float tx = 0.0f, ty = 0.0f;
+        if (sscanf(line + 11, "%d %f %f", &tid, &tx, &ty) == 3) {
+            be->sim_time_ms += 16u;
+            iui_input_touch_move(ctx, win, (int32_t)tid, tx, ty, be->sim_time_ms);
+            iui_frame_begin(ctx);
+            iui_layout_solve(ctx, win);
+            iui_frame_end(ctx);
+            iui_str_fmt(&resp, "{\"ok\":true,\"id\":%d}\n", tid);
+        } else {
+            iui_str_buf_set_cstr(&resp, "{\"ok\":false,\"error\":\"bad touch-move args\"}\n");
+        }
+    } else if (strncmp(line, "touch-up ", 9) == 0) {
+        int tid = 0;
+        float tx = 0.0f, ty = 0.0f;
+        if (sscanf(line + 9, "%d %f %f", &tid, &tx, &ty) == 3) {
+            be->sim_time_ms += 16u;
+            iui_input_touch_up(ctx, win, (int32_t)tid, tx, ty, be->sim_time_ms);
+            iui_frame_begin(ctx);
+            iui_layout_solve(ctx, win);
+            iui_frame_end(ctx);
+            iui_str_fmt(&resp, "{\"ok\":true,\"id\":%d,\"focused\":%u}\n", tid, iui_focus_get(ctx).raw);
+        } else {
+            iui_str_buf_set_cstr(&resp, "{\"ok\":false,\"error\":\"bad touch-up args\"}\n");
+        }
+    } else if (strcmp(line, "touch-cancel") == 0 || strncmp(line, "touch-cancel ", 13) == 0) {
+        int tid = 0;
+        bool parsed = (strcmp(line, "touch-cancel") == 0) || (sscanf(line + 13, "%d", &tid) == 1);
+        if (parsed) {
+            be->sim_time_ms += 16u;
+            iui_input_touch_cancel(ctx, win, (int32_t)tid, be->sim_time_ms);
+            ctl_settle_frame(be);
+            iui_str_fmt(&resp, "{\"ok\":true,\"id\":%d}\n", tid);
+        } else {
+            iui_str_buf_set_cstr(&resp, "{\"ok\":false,\"error\":\"bad touch-cancel args\"}\n");
+        }
+    } else if (strncmp(line, "touch-tap ", 10) == 0) {
+        float tx = 0.0f, ty = 0.0f;
+        if (sscanf(line + 10, "%f %f", &tx, &ty) == 2) {
+            be->sim_time_ms += 450u;
+            iui_input_touch_down(ctx, win, 0, tx, ty, be->sim_time_ms);
+            be->sim_time_ms += 32u;
+            iui_input_touch_up(ctx, win, 0, tx, ty, be->sim_time_ms);
+            ctl_settle_frame(be);
+            iui_str_fmt(&resp, "{\"ok\":true,\"focused\":%u}\n", iui_focus_get(ctx).raw);
+        } else {
+            iui_str_buf_set_cstr(&resp, "{\"ok\":false,\"error\":\"bad touch-tap args\"}\n");
+        }
+    } else if (strncmp(line, "touch-swipe ", 12) == 0) {
+        float sx0 = 0.0f, sy0 = 0.0f, sx1 = 0.0f, sy1 = 0.0f;
+        int steps = 10, step_ms = 16;
+        if (sscanf(line + 12, "%f %f %f %f %d %d", &sx0, &sy0, &sx1, &sy1, &steps, &step_ms) >= 4) {
+            if (steps < 2) steps = 2;
+            if (steps > 200) steps = 200;
+            if (step_ms < 1) step_ms = 1;
+            if (step_ms > 500) step_ms = 500;
+            be->sim_time_ms += 450u;
+            iui_input_touch_down(ctx, win, 0, sx0, sy0, be->sim_time_ms);
+            for (int s = 1; s <= steps; s++) {
+                float u = (float)s / (float)steps;
+                be->sim_time_ms += (uint64_t)step_ms;
+                iui_input_touch_move(ctx, win, 0, sx0 + (sx1 - sx0) * u, sy0 + (sy1 - sy0) * u, be->sim_time_ms);
+                iui_frame_begin(ctx);
+                iui_layout_solve(ctx, win);
+                iui_frame_end(ctx);
+            }
+            be->sim_time_ms += 1u;
+            iui_input_touch_up(ctx, win, 0, sx1, sy1, be->sim_time_ms);
+            (void)iui_async_drain(ctx);
+            (void)iui_timers_tick(ctx, wl_now_ms(be));
+            iui_frame_begin(ctx);
+            iui_layout_solve(ctx, win);
+            iui_frame_end(ctx);
+            wl_sync_cursor(be);
+            iui_str_fmt(&resp, "{\"ok\":true,\"steps\":%d,\"step_ms\":%d}\n", steps, step_ms);
+        } else {
+            iui_str_buf_set_cstr(&resp, "{\"ok\":false,\"error\":\"bad touch-swipe args\"}\n");
         }
     } else if (strncmp(line, "click ", 6) == 0 || strncmp(line, "rclick ", 7) == 0 ||
                strncmp(line, "mclick ", 7) == 0 ||
@@ -2443,6 +2739,33 @@ static void wl_handle_ctl_client(iui_wl_backend_t *be, int cfd) {
             iui_str_buf_set_cstr(&resp, "{\"ok\":true}\n");
         } else {
             iui_str_buf_set_cstr(&resp, "{\"ok\":false,\"error\":\"bad resize args\"}\n");
+        }
+    } else if (strcmp(line, "dpi") == 0) {
+        iui_str_fmt(&resp, "{\"ok\":true,\"dpi\":%.3f}\n", (double)iui_win_dpi_scale(ctx, win));
+    } else if (strncmp(line, "dpi ", 4) == 0) {
+        float sc = 0.0f;
+        if (sscanf(line + 4, "%f", &sc) == 1 && isfinite(sc) && sc > 0.0f) {
+            sc = iui_clampf(sc, 0.5f, 4.0f);
+            float lw = 0.0f, lh = 0.0f;
+            iui_win_size(ctx, win, &lw, &lh);
+            be->atlas.measure_dpi_scale = sc;
+            iui_wl_win_t *wlw = find_win_by_handle(be, win);
+            if (wlw) {
+                if (lw >= 1.0f) wlw->logical_w = lw;
+                if (lh >= 1.0f) wlw->logical_h = lh;
+                wlw->dpi_scale = sc;
+                sync_win_surface_scale(wlw);
+            } else {
+                iui_win_resize(ctx, win, lw, lh, sc);
+            }
+            iui_node_t root = iui_win_root(ctx, win);
+            if (!iui_node_is_null(root)) {
+                iui_node_mark_dirty(ctx, root, IUI_DIRTY_LAYOUT | IUI_DIRTY_SUBTREE | IUI_DIRTY_PAINT);
+            }
+            ctl_settle_frame(be);
+            iui_str_fmt(&resp, "{\"ok\":true,\"dpi\":%.3f}\n", (double)iui_win_dpi_scale(ctx, win));
+        } else {
+            iui_str_buf_set_cstr(&resp, "{\"ok\":false,\"error\":\"bad dpi args\"}\n");
         }
     } else if (strncmp(line, "theme ", 6) == 0) {
         const char *m = line + 6;
@@ -2951,7 +3274,7 @@ void iui_wl_cli_parse(iui_wl_cli_t *cli, int argc, char **argv) {
             if (h >= 100.0f) cli->height = h;
         } else if (strcmp(argv[i], "--dpi") == 0 && i + 1 < argc) {
             float d = (float)atof(argv[++i]);
-            if (d >= 0.5f && d <= 4.0f) cli->dpi = d;
+            if (isfinite(d) && d > 0.0f) cli->dpi = iui_clampf(d, 0.5f, 4.0f);
         } else if (strcmp(argv[i], "--font-size") == 0 && i + 1 < argc) {
             float f = (float)atof(argv[++i]);
             if (f >= 10.0f && f <= 36.0f) cli->font_size = f;

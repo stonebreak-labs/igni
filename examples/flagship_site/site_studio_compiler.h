@@ -3,7 +3,7 @@
 
 #include "site_state.h"
 
-typedef void (*site_studio_mount_fn)(iui_ctx_t *ctx, iui_node_t root);
+typedef void (*site_studio_mount_fn)(iui_ctx_t *ctx, iui_win_t win, iui_node_t root, void *ud);
 
 #ifndef __wasm__
 
@@ -252,11 +252,11 @@ static site_studio_native_res_t site_studio_compile_native(const char *src, size
         return res;
     }
 
-    void *sym = dlsym(dl, "studio_mount");
+    void *sym = dlsym(dl, "on_mount");
     if (!sym) {
         dlclose(dl);
         snprintf(res.diagnostics, sizeof(res.diagnostics),
-                 "Missing entry point: void studio_mount(iui_ctx_t *ctx, iui_node_t root)");
+                 "Missing entry point: void on_mount(iui_ctx_t *ctx, iui_win_t win, iui_node_t root, void *ud)");
         return res;
     }
 
@@ -359,7 +359,7 @@ static void site_studio_mount_native_fn(iui_ctx_t *ctx, site_app_t *app,
     app->studio_guest_scope = iui_scope_create(ctx, parent_sc);
     iui_scope_push(ctx, app->studio_guest_scope);
     app->studio_guest_scope_pushed = true;
-    mount_fn(ctx, preview_root);
+    mount_fn(ctx, app->win, preview_root, NULL);
     if (app->studio_guest_scope_pushed) {
         iui_scope_pop(ctx);
         app->studio_guest_scope_pushed = false;
@@ -457,7 +457,7 @@ static void site_studio_compile_and_mount(iui_ctx_t *ctx, site_app_t *app,
         app->studio_guest_scope = iui_scope_create(ctx, parent_sc);
         iui_scope_push(ctx, app->studio_guest_scope);
         app->studio_guest_scope_pushed = true;
-        res.mount_fn(ctx, preview_root);
+        res.mount_fn(ctx, app->win, preview_root, NULL);
         if (app->studio_guest_scope_pushed) {
             iui_scope_pop(ctx);
             app->studio_guest_scope_pushed = false;

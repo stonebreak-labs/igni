@@ -23,6 +23,7 @@ typedef struct {
     iui_sig_i32_t  qd_sym_idx;      /* -1 = closed, 0..SITE_API_SYM_COUNT-1 = open */
     iui_node_t     qd_anchor_node;
     iui_node_t     qd_card_node;
+    iui_node_t     qd_portal_root;
     iui_node_t     qd_portal_host;
     float          qd_click_x;
     float          qd_click_y;
@@ -289,6 +290,217 @@ static void docs_qd_on_wroot_down(iui_ev_t *ev, void *ud) {
     iui_set(ev->ctx, drt->qd_sym_idx, -1);
 }
 
+static iui_node_t docs_find_portal_root(const iui_ctx_t *ctx, iui_node_t start,
+                                        const site_app_t *app) {
+    iui_node_t cur = start;
+    uint32_t guard = 0u;
+    while (!iui_node_is_null(cur) && guard++ < 256u) {
+        if (iui_node_is_portal_root(ctx, cur)) return cur;
+        cur = iui_node_parent(ctx, cur);
+    }
+    iui_node_t wroot = app ? iui_win_root(ctx, app->win) : IUI_NODE_NULL;
+    if (app && iui_node_is_alive(ctx, app->topbar_node)) {
+        iui_node_t site_box = iui_node_parent(ctx, app->topbar_node);
+        if (iui_node_is_alive(ctx, site_box)) {
+            iui_node_t host = iui_node_parent(ctx, site_box);
+            if (iui_node_is_alive(ctx, host) && !iui_node_eq(host, wroot)) {
+                return host;
+            }
+        }
+    }
+    return wroot;
+}
+
+typedef struct {
+    float pos_x;
+    float pos_y;
+    float pop_w_px;
+    float card_max_h;
+    float rem_px;
+    bool  any_rel;
+} docs_qd_geom_t;
+
+static docs_qd_geom_t docs_qd_compute_geom(iui_ctx_t *ctx, const docs_rt_t *drt,
+                                           const site_api_sym_t *sym) {
+    docs_qd_geom_t g;
+    memset(&g, 0, sizeof(g));
+    const iui_tokens_t *tok = iui_ctx_tokens(ctx);
+    float rem_px = (tok && tok->rem_px > 4.0f) ? tok->rem_px : 15.0f;
+    g.rem_px = rem_px;
+
+    iui_rect_t host_r = { 0.0f, 0.0f, 0.0f, 0.0f };
+    if (iui_node_is_alive(ctx, drt->qd_portal_root)) {
+        host_r = iui_node_rect(ctx, drt->qd_portal_root);
+    }
+    if (host_r.w < 1.0f || host_r.h < 1.0f) {
+        if (iui_node_is_alive(ctx, drt->qd_portal_host)) {
+            host_r = iui_node_rect(ctx, drt->qd_portal_host);
+        }
+    }
+    if (host_r.w < 1.0f || host_r.h < 1.0f) {
+        float win_w = 1280.0f, win_h = 800.0f;
+        iui_win_size(ctx, drt->app->win, &win_w, &win_h);
+        host_r.x = 0.0f;
+        host_r.y = 0.0f;
+        host_r.w = win_w;
+        host_r.h = win_h;
+    }
+    float avail_w = host_r.w;
+    float avail_h = host_r.h;
+
+    float margin_px = rem_px * 0.75f;
+    if (margin_px > avail_w * 0.08f) margin_px = avail_w * 0.08f;
+    if (margin_px > avail_h * 0.08f) margin_px = avail_h * 0.08f;
+
+    float top_guard = rem_px * 3.85f;
+    if (iui_node_is_alive(ctx, drt->app->topbar_node)) {
+        iui_rect_t tb_r = iui_node_rect(ctx, drt->app->topbar_node);
+        if (tb_r.h > 1.0f) {
+            float tb_bot = (tb_r.y + tb_r.h) - host_r.y;
+            if (tb_bot > 0.0f && tb_bot < avail_h * 0.45f) {
+                top_guard = tb_bot + rem_px * 0.45f;
+            }
+        }
+    }
+    float max_top_guard = avail_h - margin_px - rem_px * 8.0f;
+    if (max_top_guard < margin_px) max_top_guard = margin_px;
+    if (top_guard > max_top_guard) top_guard = max_top_guard;
+    if (top_guard < margin_px)     top_guard = margin_px;
+
+    float max_pop_w = avail_w - 2.0f * margin_px;
+    if (max_pop_w < 1.0f) max_pop_w = fmaxf(1.0f, avail_w);
+    float pop_w_px = rem_px * 34.0f;
+    if (pop_w_px > max_pop_w) pop_w_px = max_pop_w;
+
+    float max_h_px = avail_h - top_guard - margin_px;
+    if (max_h_px < 1.0f) max_h_px = fmaxf(1.0f, avail_h - 2.0f * margin_px);
+
+    /* Anchor tightly to the exact clicked symbol coordinates inside host_r */
+    bool any_rel = false;
+    for (int r = 0; r < 3; r++) {
+        if (sym->related[r] >= 0 && (uint32_t)sym->related[r] < SITE_API_SYM_COUNT) {
+            any_rel = true; break;
+        }
+    }
+    g.any_rel = any_rel;
+
+    float pos_x = (avail_w - pop_w_px) * 0.5f;
+    float pos_y = top_guard + rem_px * 0.65f;
+    float card_max_h = max_h_px;
+    float est_h = rem_px * (16.5f + (float)sym->param_count * 3.1f + (any_rel ? 3.5f : 0.0f));
+    if (est_h > max_h_px) est_h = max_h_px;
+
+    if (drt->qd_has_click) {
+        float click_lx = drt->qd_click_x - host_r.x;
+        float click_ly = drt->qd_click_y - host_r.y;
+        float gap_px = rem_px * 1.15f;
+        float avail_below = (avail_h - margin_px) - (click_ly + gap_px);
+        float avail_above = (click_ly - gap_px) - top_guard;
+        pos_x = click_lx - pop_w_px * 0.25f;
+        if (avail_below >= est_h) {
+            pos_y      = click_ly + gap_px;
+            card_max_h = avail_below;
+        } else if (avail_above >= fminf(est_h, rem_px * 12.0f) && avail_above > avail_below) {
+            float use_h = (est_h < avail_above) ? est_h : avail_above;
+            pos_y      = click_ly - gap_px - use_h;
+            card_max_h = use_h;
+        } else if (avail_below >= rem_px * 10.0f) {
+            pos_y      = click_ly + gap_px;
+            card_max_h = avail_below;
+        } else {
+            pos_y      = fmaxf(top_guard, avail_h - margin_px - est_h);
+            card_max_h = avail_h - margin_px - pos_y;
+        }
+    } else if (iui_node_is_alive(ctx, drt->qd_anchor_node)) {
+        iui_rect_t ar = iui_node_rect(ctx, drt->qd_anchor_node);
+        if (ar.w > 1.0f && ar.h > 1.0f) {
+            float ax = ar.x - host_r.x;
+            float ay = ar.y - host_r.y;
+            float gap_px = rem_px * 0.65f;
+            float avail_below = (avail_h - margin_px) - (ay + ar.h + gap_px);
+            float avail_above = (ay - gap_px) - top_guard;
+            pos_x = ax + rem_px * 1.25f;
+            if (avail_below >= est_h) {
+                pos_y      = ay + ar.h + gap_px;
+                card_max_h = avail_below;
+            } else if (avail_above >= fminf(est_h, rem_px * 12.0f) && avail_above > avail_below) {
+                float use_h = (est_h < avail_above) ? est_h : avail_above;
+                pos_y      = ay - gap_px - use_h;
+                card_max_h = use_h;
+            } else if (avail_below >= rem_px * 10.0f) {
+                pos_y      = ay + ar.h + gap_px;
+                card_max_h = avail_below;
+            } else {
+                pos_y      = fmaxf(top_guard, avail_h - margin_px - est_h);
+                card_max_h = avail_h - margin_px - pos_y;
+            }
+        }
+    }
+
+    /* Strict horizontal containment inside [margin_px, avail_w - margin_px] */
+    if (pos_x + pop_w_px > avail_w - margin_px) pos_x = avail_w - margin_px - pop_w_px;
+    if (pos_x < margin_px)                      pos_x = margin_px;
+
+    /* Strict vertical containment inside [top_guard, avail_h - margin_px] */
+    if (pos_y < top_guard) pos_y = top_guard;
+    float min_card_h = fminf(rem_px * 10.0f, max_h_px);
+    if (pos_y > avail_h - margin_px - min_card_h) {
+        pos_y = avail_h - margin_px - min_card_h;
+        if (pos_y < top_guard) pos_y = top_guard;
+    }
+    float max_fit_h = avail_h - margin_px - pos_y;
+    if (max_fit_h < 1.0f) max_fit_h = 1.0f;
+    if (card_max_h > max_fit_h) card_max_h = max_fit_h;
+    if (card_max_h < min_card_h) card_max_h = fminf(min_card_h, max_fit_h);
+
+    g.pos_x      = pos_x;
+    g.pos_y      = pos_y;
+    g.pop_w_px   = pop_w_px;
+    g.card_max_h = card_max_h;
+    return g;
+}
+
+static void docs_qd_sync_card_layout(iui_ctx_t *ctx, docs_rt_t *drt) {
+    if (!ctx || !drt || !drt->app) return;
+    int32_t sym_idx = iui_get(ctx, drt->qd_sym_idx);
+    if (sym_idx < 0 || (uint32_t)sym_idx >= SITE_API_SYM_COUNT) return;
+    if (!iui_node_is_alive(ctx, drt->qd_card_node)) return;
+
+    docs_qd_geom_t g = docs_qd_compute_geom(ctx, drt, &k_site_api_syms[sym_idx]);
+    float w_rem = g.pop_w_px / g.rem_px;
+    float h_rem = g.card_max_h / g.rem_px;
+    float x_rem = g.pos_x / g.rem_px;
+    float y_rem = g.pos_y / g.rem_px;
+
+    iui_layout_in_t li = *iui_node_get_layout(ctx, drt->qd_card_node);
+    if (fabsf(li.width.val - w_rem) > 1e-3f ||
+        fabsf(li.max_w.val - w_rem) > 1e-3f ||
+        fabsf(li.max_h.val - h_rem) > 1e-3f ||
+        fabsf(li.inset_x.val - x_rem) > 1e-3f ||
+        fabsf(li.inset_y.val - y_rem) > 1e-3f) {
+        li.width   = iui_rem(w_rem);
+        li.max_w   = iui_rem(w_rem);
+        li.max_h   = iui_rem(h_rem);
+        li.inset_x = iui_rem(x_rem);
+        li.inset_y = iui_rem(y_rem);
+        iui_node_set_layout(ctx, drt->qd_card_node, &li);
+    }
+}
+
+static void docs_qd_on_portal_layout(iui_ctx_t *ctx, iui_node_t node, iui_rect_t rect, void *ud) {
+    (void)node; (void)rect;
+    docs_qd_sync_card_layout(ctx, (docs_rt_t *)ud);
+}
+
+static void docs_qd_theme_sync_effect(iui_ctx_t *ctx, void *ud) {
+    docs_rt_t *drt = (docs_rt_t *)ud;
+    if (!ctx || !drt) return;
+    (void)iui_sig_get_i32(ctx, iui_theme_signal(ctx));
+    IUI_UNTRACK(ctx) {
+        docs_qd_sync_card_layout(ctx, drt);
+    }
+}
+
 static void docs_mount_quickdoc_slot(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
     docs_rt_t *drt = (docs_rt_t *)ud;
     if (!drt || !drt->app) return;
@@ -299,72 +511,12 @@ static void docs_mount_quickdoc_slot(iui_ctx_t *ctx, iui_node_t parent, void *ud
     }
 
     const site_api_sym_t *sym = &k_site_api_syms[sym_idx];
-    const iui_tokens_t   *tok = iui_ctx_tokens(ctx);
-    float rem_px = (tok && tok->rem_px > 4.0f) ? tok->rem_px : 15.0f;
-    float win_w = 1280.0f, win_h = 800.0f;
-    iui_win_size(ctx, drt->app->win, &win_w, &win_h);
-
-    float margin_px = rem_px * 0.90f;
-    float top_guard = rem_px * 4.25f;
-    float pop_w_px  = rem_px * 34.0f;
-    if (pop_w_px > win_w - 2.0f * margin_px) pop_w_px = win_w - 2.0f * margin_px;
-    if (pop_w_px < rem_px * 14.0f)           pop_w_px = win_w - 2.0f * margin_px;
-
-    float max_h_px = win_h - top_guard - margin_px;
-    if (max_h_px < rem_px * 12.0f) max_h_px = win_h - 2.0f * margin_px;
-
-    /* Anchor tightly to the exact clicked symbol coordinates (flipping above if near bottom edge) */
-    bool any_rel = false;
-    for (int r = 0; r < 3; r++) {
-        if (sym->related[r] >= 0 && (uint32_t)sym->related[r] < SITE_API_SYM_COUNT) {
-            any_rel = true; break;
-        }
-    }
-    float pos_x = (win_w - pop_w_px) * 0.5f;
-    float pos_y = top_guard + rem_px * 0.65f;
-    float card_max_h = max_h_px;
-    float est_h = rem_px * (16.5f + (float)sym->param_count * 3.1f + (any_rel ? 3.5f : 0.0f));
-    if (est_h > max_h_px) est_h = max_h_px;
-    if (drt->qd_has_click) {
-        float gap_px = rem_px * 1.15f;
-        float avail_below = (win_h - margin_px) - (drt->qd_click_y + gap_px);
-        float avail_above = (drt->qd_click_y - gap_px) - top_guard;
-        pos_x = drt->qd_click_x - pop_w_px * 0.25f;
-        if (avail_below >= est_h) {
-            pos_y      = drt->qd_click_y + gap_px;
-            card_max_h = avail_below;
-        } else if (avail_above >= rem_px * 12.0f) {
-            float use_h = (est_h < avail_above) ? est_h : avail_above;
-            pos_y      = drt->qd_click_y - gap_px - use_h;
-            card_max_h = use_h;
-        } else {
-            pos_y      = fmaxf(top_guard, win_h - margin_px - est_h);
-            card_max_h = max_h_px;
-        }
-    } else if (iui_node_is_alive(ctx, drt->qd_anchor_node)) {
-        iui_rect_t ar = iui_node_rect(ctx, drt->qd_anchor_node);
-        if (ar.w > 1.0f && ar.h > 1.0f) {
-            float gap_px = rem_px * 0.65f;
-            float avail_below = (win_h - margin_px) - (ar.y + ar.h + gap_px);
-            float avail_above = (ar.y - gap_px) - top_guard;
-            pos_x = ar.x + rem_px * 1.25f;
-            if (avail_below >= est_h) {
-                pos_y      = ar.y + ar.h + gap_px;
-                card_max_h = avail_below;
-            } else if (avail_above >= rem_px * 12.0f) {
-                float use_h = (est_h < avail_above) ? est_h : avail_above;
-                pos_y      = ar.y - gap_px - use_h;
-                card_max_h = use_h;
-            } else {
-                pos_y      = top_guard + rem_px * 0.5f;
-                card_max_h = max_h_px;
-            }
-        }
-    }
-    if (pos_x + pop_w_px > win_w - margin_px) pos_x = win_w - margin_px - pop_w_px;
-    if (pos_x < margin_px)                    pos_x = margin_px;
-    if (pos_y + card_max_h > win_h - margin_px) card_max_h = fmaxf(rem_px * 10.0f, win_h - margin_px - pos_y);
-    if (pos_y < top_guard)                    pos_y = top_guard;
+    docs_qd_geom_t g = docs_qd_compute_geom(ctx, drt, sym);
+    bool any_rel = g.any_rel;
+    float w_rem = g.pop_w_px / g.rem_px;
+    float h_rem = g.card_max_h / g.rem_px;
+    float x_rem = g.pos_x / g.rem_px;
+    float y_rem = g.pos_y / g.rem_px;
 
     int32_t cur_doc_idx = iui_sig_get_i32(ctx, drt->app->doc_idx_sig);
     int32_t sym_ch_idx  = docs_find_chapter_by_slug(sym->chapter_slug);
@@ -374,9 +526,9 @@ static void docs_mount_quickdoc_slot(iui_ctx_t *ctx, iui_node_t parent, void *ud
         iui_node_t card = iui_build_box(ctx, &(iui_box_t){
             .layout = { .dir = IUI_DIR_COL, .gap = iui_rem(0.65f),
                         .pad = iui_pad_xy_rem(1.05f, 0.90f),
-                        .w = iui_rem(pop_w_px / rem_px),
-                        .max_w = iui_rem(34.0f),
-                        .max_h = iui_rem(card_max_h / rem_px),
+                        .w = iui_rem(w_rem),
+                        .max_w = iui_rem(w_rem),
+                        .max_h = iui_rem(h_rem),
                         .scroll_y = true, .auto_gutter = true, .clip_overflow = true },
             .style  = { .bg_tok = IUI_TOK_SURFACE_POPOVER,
                         .border_tok = IUI_TOK_BORDER_SUBTLE, .border_w = 1.0f,
@@ -388,8 +540,8 @@ static void docs_mount_quickdoc_slot(iui_ctx_t *ctx, iui_node_t parent, void *ud
         if (!iui_node_is_null(card)) {
             iui_layout_in_t li = *iui_node_get_layout(ctx, card);
             li.pos     = IUI_POS_ABSOLUTE;
-            li.inset_x = iui_rem(pos_x / rem_px);
-            li.inset_y = iui_rem(pos_y / rem_px);
+            li.inset_x = iui_rem(x_rem);
+            li.inset_y = iui_rem(y_rem);
             iui_node_set_layout(ctx, card, &li);
             iui_node_set_pointer_events(ctx, card, IUI_PE_AUTO);
             drt->qd_card_node = card;
@@ -1604,7 +1756,7 @@ static void docs_api_mount_results(iui_ctx_t *ctx, iui_node_t parent, void *ud) 
     IUI_MOUNT(ctx, parent) {
         IUI_COL(&(iui_col_t){ .gap = iui_rem(1.10f), .w = iui_pct(100.0f) }) {
             IUI_TEXT(count_buf, &(iui_text_t){
-                .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY, .monospace = true,
+                .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY, .monospace = true, .wrap = true,
             });
 
             if (match_count == 0u) {
@@ -2409,24 +2561,38 @@ static void docs_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
         iui_on_cleanup(ctx, docs_rt_cleanup, drt);
         iui_provide(ctx, docs_rt_ctx_key(), drt);
 
-        /* Mount floating Quick-Doc portal layer on window root (auto-cleaned on leave!) */
+        /* Mount floating Quick-Doc portal layer on hosted portal root (auto-cleaned on leave!) */
         iui_node_t wroot = iui_win_root(ctx, app->win);
-        if (iui_node_is_alive(ctx, wroot)) {
+        iui_node_t proot = docs_find_portal_root(ctx, parent, app);
+        if (!iui_node_is_alive(ctx, proot)) proot = wroot;
+        if (iui_node_is_alive(ctx, proot)) {
             iui_node_t portal = iui_node_create(ctx, IUI_NODE_BOX);
-            iui_node_append(ctx, wroot, portal);
+            iui_node_append(ctx, proot, portal);
             iui_layout_in_t pli = iui_layout_in_default();
-            pli.pos     = IUI_POS_ABSOLUTE;
-            pli.inset_x = iui_px(0.0f);
-            pli.inset_y = iui_px(0.0f);
-            pli.width   = iui_pct(100.0f);
-            pli.height  = iui_pct(100.0f);
+            pli.pos           = IUI_POS_ABSOLUTE;
+            pli.inset_x       = iui_px(0.0f);
+            pli.inset_y       = iui_px(0.0f);
+            pli.width         = iui_pct(100.0f);
+            pli.height        = iui_pct(100.0f);
+            pli.clip_overflow = true;
             iui_node_set_layout(ctx, portal, &pli);
             iui_node_set_z_index(ctx, portal, 580);
             iui_node_set_pointer_events(ctx, portal, IUI_PE_NONE);
+            drt->qd_portal_root = proot;
             drt->qd_portal_host = portal;
-            (void)iui_reactive_slot(ctx, portal, drt->qd_sym_idx.sig, docs_mount_quickdoc_slot, drt);
-            iui_node_on(ctx, wroot, IUI_EV_KEY_DOWN,     true, docs_qd_on_wroot_key,  drt);
-            iui_node_on(ctx, wroot, IUI_EV_POINTER_DOWN, true, docs_qd_on_wroot_down, drt);
+            iui_node_t slot = iui_reactive_slot(ctx, portal, drt->qd_sym_idx.sig, docs_mount_quickdoc_slot, drt);
+            if (iui_node_is_alive(ctx, slot)) {
+                iui_layout_in_t sli = *iui_node_get_layout(ctx, slot);
+                sli.width  = iui_pct(100.0f);
+                sli.height = iui_pct(100.0f);
+                iui_node_set_layout(ctx, slot, &sli);
+                iui_node_set_pointer_events(ctx, slot, IUI_PE_NONE);
+            }
+            iui_node_on_layout(ctx, portal, docs_qd_on_portal_layout, drt);
+            (void)iui_effect_create(ctx, docs_qd_theme_sync_effect, drt);
+            iui_node_t ev_root = iui_node_is_alive(ctx, wroot) ? wroot : proot;
+            iui_node_on(ctx, ev_root, IUI_EV_KEY_DOWN,     true, docs_qd_on_wroot_key,  drt);
+            iui_node_on(ctx, ev_root, IUI_EV_POINTER_DOWN, true, docs_qd_on_wroot_down, drt);
         }
     }
 

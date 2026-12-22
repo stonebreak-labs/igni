@@ -265,7 +265,7 @@ typedef enum {
     IUI_TONE_MUTED
 } iui_tone_t;
 
-/* 7-step typographic scale */
+/* 8-step typographic scale */
 typedef enum {
     IUI_TYPE_BODY = 0,
     IUI_TYPE_DISPLAY,
@@ -273,8 +273,13 @@ typedef enum {
     IUI_TYPE_H2,
     IUI_TYPE_H3,
     IUI_TYPE_SMALL,
-    IUI_TYPE_CODE
+    IUI_TYPE_CODE,
+    IUI_TYPE_CODE_SM
 } iui_type_role_t;
+
+static inline bool iui_type_role_is_mono(iui_type_role_t r) {
+    return r == IUI_TYPE_CODE || r == IUI_TYPE_CODE_SM;
+}
 
 typedef enum {
     IUI_TOK_NONE = 0,

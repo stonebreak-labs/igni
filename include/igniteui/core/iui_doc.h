@@ -138,6 +138,9 @@ typedef struct {
     const char        *lang_name;    /* optional registered language name (e.g. "json", "rust") */
     bool               line_numbers;
     bool               read_only;
+    bool               compact;      /* IDE-dense code scale (IUI_TYPE_CODE_SM), tighter line height & slimmer gutter */
+    bool               flush;        /* radius=0, transparent bg for seamless embedding inside parent cards */
+    bool               wrap;         /* soft-wrap long lines to editor width; continuation rows leave the line-number gutter blank */
     const char        *a11y_label;
     iui_len_t          w;
     iui_len_t          h;

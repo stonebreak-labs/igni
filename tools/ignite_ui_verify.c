@@ -1,7 +1,7 @@
 /*
  * igni verify — Standalone Pure-C11 Warm-Worker Parallel Matrix Auditor for libigniteui.
  *
- * Fans out view x viewport x font-size x theme audit cases across a persistent pool of
+ * Fans out view x viewport x dpi x font-size x theme audit cases across a persistent pool of
  * warm headless `--ctl-sock` workers with AF_UNIX sliding-window command pipelining
  * (eliminating both repeated Vulkan/FreeType/Fontconfig cold startups AND intermediate
  * offscreen frame stalls), with automatic fallback to one-shot `--audit-json` for
@@ -11,6 +11,7 @@
  *   igni verify --bin ./bin/my-app \
  *     --view "home:" --view "docs:--route #/docs" ... \
  *     --viewports 310x620,760x620 \
+ *     --dpi 1.0,1.25 \
  *     --fonts 12,16,20 \
  *     --themes dark,light \
  *     [--wcag-200] [--out-dir /tmp/pngs] [--jobs N] [--one-shot] [--quiet] [--json]
@@ -41,7 +42,7 @@
 
 #define MAX_VIEWS    64
 #define MAX_ITEMS    16
-#define MAX_CASES    2048
+#define MAX_CASES    8192
 #define MAX_ARGS     48
 #define MAX_WORKERS  32
 #define OUT_BUF_CAP  16384
@@ -63,6 +64,7 @@ typedef struct {
     char base_extra[256];
     bool has_route_flag;
     char vp[32];
+    char dpi[16];
     char font[16];
     char theme[16];
     char png_path[512];
@@ -76,9 +78,11 @@ typedef struct {
 } case_result_t;
 
 typedef struct {
-    int  case_indices[MAX_CASES];
+    int *case_indices;
     int  count;
+    int  cap;
     char vp[32];
+    char dpi[16];
     char font[16];
     char base_extra[256];
 } work_group_t;
@@ -350,9 +354,13 @@ static void run_one_shot_case(int case_idx) {
         char *argv[MAX_ARGS];
         int argc = 0;
         argv[argc++] = (char *)c->bin;
-        argc += split_words(extra_copy, argv + argc, MAX_ARGS - 12);
+        argc += split_words(extra_copy, argv + argc, MAX_ARGS - 14);
         argv[argc++] = "--size";
         argv[argc++] = (char *)c->vp;
+        if (c->dpi[0]) {
+            argv[argc++] = "--dpi";
+            argv[argc++] = (char *)c->dpi;
+        }
         argv[argc++] = "--font-size";
         argv[argc++] = (char *)c->font;
         argv[argc++] = "--theme";
@@ -411,6 +419,7 @@ typedef struct {
     char  bin[256];
     char  base_extra[256];
     char  cur_vp[32];
+    char  cur_dpi[16];
     char  cur_font[16];
     char  cur_theme[16];
     char  cur_route[192];
@@ -474,10 +483,14 @@ static bool warm_worker_start(warm_worker_t *w, const matrix_case_t *seed) {
         char *argv[MAX_ARGS];
         int argc = 0;
         argv[argc++] = (char *)seed->bin;
-        argc += split_words(extra_copy, argv + argc, MAX_ARGS - 16);
+        argc += split_words(extra_copy, argv + argc, MAX_ARGS - 18);
         argv[argc++] = "--headless";
         argv[argc++] = "--size";
         argv[argc++] = (char *)seed->vp;
+        if (seed->dpi[0]) {
+            argv[argc++] = "--dpi";
+            argv[argc++] = (char *)seed->dpi;
+        }
         argv[argc++] = "--font-size";
         argv[argc++] = (char *)seed->font;
         argv[argc++] = "--theme";
@@ -523,6 +536,7 @@ static bool warm_worker_start(warm_worker_t *w, const matrix_case_t *seed) {
     snprintf(w->bin, sizeof(w->bin), "%s", seed->bin);
     snprintf(w->base_extra, sizeof(w->base_extra), "%s", seed->base_extra);
     snprintf(w->cur_vp, sizeof(w->cur_vp), "%s", seed->vp);
+    snprintf(w->cur_dpi, sizeof(w->cur_dpi), "%s", seed->dpi);
     snprintf(w->cur_font, sizeof(w->cur_font), "%s", seed->font);
     snprintf(w->cur_theme, sizeof(w->cur_theme), "%s", seed->theme);
 
@@ -557,7 +571,7 @@ static bool warm_worker_run_group(warm_worker_t *w, const work_group_t *grp) {
         }
     }
 
-    int cap = grp->count * 6 + 4;
+    int cap = grp->count * 7 + 4;
     pipe_cmd_t *cmds = (pipe_cmd_t *)malloc((size_t)cap * sizeof(pipe_cmd_t));
     int *fds         = (int *)malloc((size_t)cap * sizeof(int));
     bool *need_one   = (bool *)calloc((size_t)grp->count, sizeof(bool));
@@ -583,6 +597,14 @@ static bool warm_worker_run_group(warm_worker_t *w, const work_group_t *grp) {
             pc->case_idx = k;
             snprintf(pc->text, sizeof(pc->text), "resize %d %d", vw, vh);
             snprintf(w->cur_vp, sizeof(w->cur_vp), "%s", c->vp);
+        }
+
+        if (c->dpi[0] && strcmp(w->cur_dpi, c->dpi) != 0) {
+            pipe_cmd_t *pc = &cmds[ncmds++];
+            pc->kind = PCMD_SETUP;
+            pc->case_idx = k;
+            snprintf(pc->text, sizeof(pc->text), "dpi %s", c->dpi);
+            snprintf(w->cur_dpi, sizeof(w->cur_dpi), "%s", c->dpi);
         }
 
         if (strcmp(w->cur_font, c->font) != 0) {
@@ -749,23 +771,45 @@ static void *worker_thread_main(void *arg) {
 
 /* ==================== Group Partitioning ==================== */
 
-static void build_work_groups(int nviews, int max_jobs) {
+static void free_work_groups(void) {
+    for (int g = 0; g < g_ngroups; g++) {
+        free(g_groups[g].case_indices);
+        g_groups[g].case_indices = NULL;
+        g_groups[g].count = 0;
+        g_groups[g].cap = 0;
+    }
     g_ngroups = 0;
     g_next_group = 0;
+}
+
+static bool group_push_case(work_group_t *g, int case_idx) {
+    if (g->count >= g->cap) {
+        int ncap = g->cap > 0 ? g->cap * 2 : 16;
+        int *ni = (int *)realloc(g->case_indices, (size_t)ncap * sizeof(int));
+        if (!ni) return false;
+        g->case_indices = ni;
+        g->cap = ncap;
+    }
+    g->case_indices[g->count++] = case_idx;
+    return true;
+}
+
+static void build_work_groups(int nviews, int max_jobs) {
+    free_work_groups();
 
     if (g_force_oneshot) {
         for (int i = 0; i < g_ncases; i++) {
             work_group_t *g = &g_groups[g_ngroups++];
-            g->count = 1;
-            g->case_indices[0] = i;
+            memset(g, 0, sizeof(*g));
+            (void)group_push_case(g, i);
         }
         return;
     }
 
     if (nviews >= 2) {
         /*
-         * Multi-view routed apps: group by (base_extra, vp, font) so every warm worker
-         * boots ONCE at the exact (vp, font) and sweeps all views x themes with 0 mount-time
+         * Multi-view routed apps: group by (base_extra, vp, dpi, font) so every warm worker
+         * boots ONCE at the exact (vp, dpi, font) and sweeps all views x themes with 0 mount-time
          * breakpoint drift! Split large groups when we have spare worker cores.
          */
         for (int i = 0; i < g_ncases; i++) {
@@ -773,6 +817,7 @@ static void build_work_groups(int nviews, int max_jobs) {
             int found = -1;
             for (int g = 0; g < g_ngroups; g++) {
                 if (strcmp(g_groups[g].vp, c->vp) == 0 &&
+                    strcmp(g_groups[g].dpi, c->dpi) == 0 &&
                     strcmp(g_groups[g].font, c->font) == 0 &&
                     strcmp(g_groups[g].base_extra, c->base_extra) == 0) {
                     found = g;
@@ -781,12 +826,13 @@ static void build_work_groups(int nviews, int max_jobs) {
             }
             if (found < 0) {
                 found = g_ngroups++;
-                g_groups[found].count = 0;
+                memset(&g_groups[found], 0, sizeof(g_groups[found]));
                 snprintf(g_groups[found].vp, sizeof(g_groups[found].vp), "%s", c->vp);
+                snprintf(g_groups[found].dpi, sizeof(g_groups[found].dpi), "%s", c->dpi);
                 snprintf(g_groups[found].font, sizeof(g_groups[found].font), "%s", c->font);
                 snprintf(g_groups[found].base_extra, sizeof(g_groups[found].base_extra), "%s", c->base_extra);
             }
-            g_groups[found].case_indices[g_groups[found].count++] = i;
+            (void)group_push_case(&g_groups[found], i);
         }
 
         /* Split hefty groups across spare worker slots for maximum parallelism */
@@ -801,13 +847,15 @@ static void build_work_groups(int nviews, int max_jobs) {
             if (best < 0) break;
             work_group_t *src = &g_groups[best];
             work_group_t *dst = &g_groups[g_ngroups++];
+            memset(dst, 0, sizeof(*dst));
             int half = src->count / 2;
-            dst->count = src->count - half;
+            int tail = src->count - half;
             memcpy(dst->vp, src->vp, sizeof(dst->vp));
+            memcpy(dst->dpi, src->dpi, sizeof(dst->dpi));
             memcpy(dst->font, src->font, sizeof(dst->font));
             memcpy(dst->base_extra, src->base_extra, sizeof(dst->base_extra));
-            for (int k = 0; k < dst->count; k++) {
-                dst->case_indices[k] = src->case_indices[half + k];
+            for (int k = 0; k < tail; k++) {
+                (void)group_push_case(dst, src->case_indices[half + k]);
             }
             src->count = half;
         }
@@ -815,7 +863,7 @@ static void build_work_groups(int nviews, int max_jobs) {
         /*
          * Single-view apps (e.g. 30-case hello, 36-case sysmon/notes):
          * Partition across warm workers (target ~6 cases per warm worker, capped at max_jobs)
-         * so each worker boots ONCE and pipelines resize/font/theme/audit!
+         * so each worker boots ONCE and pipelines resize/dpi/font/theme/audit!
          */
         int target_workers = (g_ncases + 5) / 6;
         if (target_workers < 1) target_workers = 1;
@@ -825,9 +873,9 @@ static void build_work_groups(int nviews, int max_jobs) {
         int per = (g_ncases + target_workers - 1) / target_workers;
         for (int start = 0; start < g_ncases; start += per) {
             work_group_t *g = &g_groups[g_ngroups++];
-            g->count = 0;
+            memset(g, 0, sizeof(*g));
             for (int i = start; i < start + per && i < g_ncases; i++) {
-                g->case_indices[g->count++] = i;
+                (void)group_push_case(g, i);
             }
         }
     }
@@ -837,11 +885,12 @@ static void build_work_groups(int nviews, int max_jobs) {
 
 int igni_cmd_verify(int argc, char **argv) {
     g_force_oneshot = false;
+    g_ctl_unsupported = false;
     g_ncases = 0;
-    g_ngroups = 0;
-    g_next_group = 0;
+    free_work_groups();
     const char *bin_path = NULL;
     const char *vp_csv = "310x620,450x540,760x620,1280x900";
+    const char *dpi_csv = "1.0";
     const char *font_csv = "12,16,20";
     const char *theme_csv = "dark,light";
     const char *out_dir = "";
@@ -876,6 +925,8 @@ int igni_cmd_verify(int argc, char **argv) {
             }
         } else if (strcmp(argv[i], "--viewports") == 0 && i + 1 < argc) {
             vp_csv = argv[++i];
+        } else if ((strcmp(argv[i], "--dpi") == 0 || strcmp(argv[i], "--dpis") == 0) && i + 1 < argc) {
+            dpi_csv = argv[++i];
         } else if (strcmp(argv[i], "--fonts") == 0 && i + 1 < argc) {
             font_csv = argv[++i];
         } else if (strcmp(argv[i], "--themes") == 0 && i + 1 < argc) {
@@ -896,7 +947,7 @@ int igni_cmd_verify(int argc, char **argv) {
             wcag_200 = true;
         } else if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0) {
             printf("Usage: igni verify --bin <app> --view \"name:args\" ... "
-                   "[--viewports ...] [--fonts ...] [--themes ...] [--wcag-200] "
+                   "[--viewports ...] [--dpi 1.0,1.25] [--fonts ...] [--themes ...] [--wcag-200] "
                    "[--out-dir dir] [--jobs N] [--one-shot] [--json]\n");
             return 0;
         }
@@ -907,8 +958,13 @@ int igni_cmd_verify(int argc, char **argv) {
         return 2;
     }
 
-    char vps[MAX_ITEMS][32], fonts[MAX_ITEMS][32], themes[MAX_ITEMS][32];
+    char vps[MAX_ITEMS][32], dpis[MAX_ITEMS][32], fonts[MAX_ITEMS][32], themes[MAX_ITEMS][32];
     int nvps = split_csv(vp_csv, vps, MAX_ITEMS);
+    int ndpis = split_csv(dpi_csv, dpis, MAX_ITEMS);
+    if (ndpis <= 0) {
+        snprintf(dpis[0], sizeof(dpis[0]), "1.0");
+        ndpis = 1;
+    }
     int nfonts = split_csv(font_csv, fonts, MAX_ITEMS);
     if (wcag_200) {
         bool has_28 = false;
@@ -923,29 +979,37 @@ int igni_cmd_verify(int argc, char **argv) {
 
     if (out_dir[0]) (void)mkdir(out_dir, 0755);
 
+    bool include_dpi_in_id = (ndpis > 1) || (strcmp(dpis[0], "1.0") != 0);
     g_ncases = 0;
     g_multi_view = (nviews > 1);
-    for (int v = 0; v < nviews; v++) {
-        for (int p = 0; p < nvps; p++) {
-            for (int f = 0; f < nfonts; f++) {
-                for (int t = 0; t < nthemes; t++) {
-                    if (g_ncases >= MAX_CASES) break;
-                    matrix_case_t *c = &g_cases[g_ncases++];
-                    memset(c, 0, sizeof(*c));
-                    snprintf(c->id, sizeof(c->id), "%.60s_%.30s_f%.15s_%.15s",
-                             views[v].name, vps[p], fonts[f], themes[t]);
-                    snprintf(c->bin, sizeof(c->bin), "%.255s", bin_path);
-                    snprintf(c->extra, sizeof(c->extra), "%.255s", views[v].extra);
-                    snprintf(c->route_arg, sizeof(c->route_arg), "%.191s", views[v].route_arg);
-                    snprintf(c->base_extra, sizeof(c->base_extra), "%.255s", views[v].base_extra);
-                    c->has_route_flag = views[v].has_route_flag;
-                    snprintf(c->vp, sizeof(c->vp), "%.31s", vps[p]);
-                    snprintf(c->font, sizeof(c->font), "%.15s", fonts[f]);
-                    snprintf(c->theme, sizeof(c->theme), "%.15s", themes[t]);
-                    if (out_dir[0]) {
-                        char id_copy[160];
-                        memcpy(id_copy, c->id, sizeof(id_copy));
-                        snprintf(c->png_path, sizeof(c->png_path), "%.340s/%.159s.png", out_dir, id_copy);
+    for (int v = 0; v < nviews && g_ncases < MAX_CASES; v++) {
+        for (int p = 0; p < nvps && g_ncases < MAX_CASES; p++) {
+            for (int d = 0; d < ndpis && g_ncases < MAX_CASES; d++) {
+                for (int f = 0; f < nfonts && g_ncases < MAX_CASES; f++) {
+                    for (int t = 0; t < nthemes && g_ncases < MAX_CASES; t++) {
+                        matrix_case_t *c = &g_cases[g_ncases++];
+                        memset(c, 0, sizeof(*c));
+                        if (include_dpi_in_id) {
+                            snprintf(c->id, sizeof(c->id), "%.52s_%.28s_d%.12s_f%.14s_%.14s",
+                                     views[v].name, vps[p], dpis[d], fonts[f], themes[t]);
+                        } else {
+                            snprintf(c->id, sizeof(c->id), "%.60s_%.30s_f%.15s_%.15s",
+                                     views[v].name, vps[p], fonts[f], themes[t]);
+                        }
+                        snprintf(c->bin, sizeof(c->bin), "%.255s", bin_path);
+                        snprintf(c->extra, sizeof(c->extra), "%.255s", views[v].extra);
+                        snprintf(c->route_arg, sizeof(c->route_arg), "%.191s", views[v].route_arg);
+                        snprintf(c->base_extra, sizeof(c->base_extra), "%.255s", views[v].base_extra);
+                        c->has_route_flag = views[v].has_route_flag;
+                        snprintf(c->vp, sizeof(c->vp), "%.31s", vps[p]);
+                        snprintf(c->dpi, sizeof(c->dpi), "%.15s", dpis[d]);
+                        snprintf(c->font, sizeof(c->font), "%.15s", fonts[f]);
+                        snprintf(c->theme, sizeof(c->theme), "%.15s", themes[t]);
+                        if (out_dir[0]) {
+                            char id_copy[160];
+                            memcpy(id_copy, c->id, sizeof(id_copy));
+                            snprintf(c->png_path, sizeof(c->png_path), "%.340s/%.159s.png", out_dir, id_copy);
+                        }
                     }
                 }
             }
@@ -974,6 +1038,7 @@ int igni_cmd_verify(int argc, char **argv) {
     for (int i = 0; i < started; i++) {
         (void)pthread_join(threads[i], NULL);
     }
+    free_work_groups();
 
     int passed = 0;
     int failed = 0;

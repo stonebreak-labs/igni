@@ -6,7 +6,7 @@
 #include <string.h>
 
 /*
- * igni schema — Machine-Readable v0.1.0 Queryable JSON Design System & 38-Component Catalog
+ * igni schema — Machine-Readable Queryable JSON Design System & 40-Component Catalog
  *
  * Emits strict RFC 8259 JSON for AI coding agents, IDEs, and automated tooling.
  *
@@ -27,7 +27,7 @@ typedef struct {
     const char *summary;
 } schema_comp_t;
 
-static const schema_comp_t k_catalog[38] = {
+static const schema_comp_t k_catalog[40] = {
     { "Button",            "IUI_BUTTON",              "Controls",     "buttons",      "button",      "6 semantic variants with WCAG auto-ink, reactive label_sig/tone_sig/disabled_sig & tactile states" },
     { "Icon Button",       "IUI_ICON_BUTTON",         "Controls",     "buttons",      "button",      "Square icon action enforcing WCAG 2.5.8 target sizing and mandatory a11y_label" },
     { "Badge",             "IUI_BADGE",               "Controls",     "buttons",      "text",        "Semantic tone pill supporting static text or reactive label_sig/tone_sig bindings" },
@@ -41,9 +41,11 @@ static const schema_comp_t k_catalog[38] = {
     { "Progress Bar",      "IUI_PROGRESS_BAR",        "Range",        "sliders",      "progressbar", "Smooth linear progress meter updating cleanly from any f32 signal" },
     { "Progress Ring",     "IUI_PROGRESS_RING",       "Range",        "sliders",      "progressbar", "4x MSAA analytical 2D vector arc gauge at any DPI scale" },
     { "TextField",         "IUI_TEXTFIELD",           "Text & Code",  "text-inputs",  "textbox",     "Single-line UTF-8 gap-buffer input with 2px SDF caret, IME & clipboard" },
-    { "Code Editor",       "IUI_CODE_EDITOR",         "Text & Code",  "text-inputs",  "textbox",     "Virtualized multiline syntax-highlighted editor (C11/JSON/pluggable) with undo/redo" },
+    { "TextArea",          "IUI_TEXTAREA",            "Text & Code",  "text-inputs",  "textbox",     "Soft-wrapping proportional multi-line text area backed by growable UTF-8 gap-buffer iui_doc_t with auto-grow rows & submit-on-enter" },
+    { "Code Editor",       "IUI_CODE_EDITOR",         "Text & Code",  "text-inputs",  "textbox",     "Virtualized multiline syntax-highlighted editor (C11/JSON/Shell/pluggable) with soft line wrap (.wrap, blank continuation gutters), .compact (IUI_TYPE_CODE_SM), .flush card embedding & undo/redo" },
     { "Code Block",        "IUI_CODE_BLOCK",          "Text & Code",  "text-inputs",  "region",      "Drag-selectable copyable syntax-highlighted code block with WCAG AA+ tokens" },
     { "Shell Command",     "IUI_SHELL_CMD",           "Text & Code",  "text-inputs",  "region",      "Compact terminal strip with shell syntax highlighting, horizontal scroll & one-click copy" },
+    { "Prose",             "IUI_PROSE",               "Text & Code",  "text-inputs",  "text",        "Inline backtick code-chip prose with 88% optical scale, reserved pill insets, clickable Quick-Doc links & per-span WCAG contrast audit" },
     { "Responsive Nav Menu","IUI_NAV_MENU",           "Layout & Nav", "layout-nav",   "menu",        "Single-row inline nav bar that swaps cleanly to an accessible Hamburger popover below collapse_rem or breakpoint" },
     { "Tabs",              "IUI_TABS",                "Layout & Nav", "layout-nav",   "tablist",     "ARIA tab bar driving IUI_SWITCH scopes cleanly on selection" },
     { "Breadcrumbs",       "IUI_BREADCRUMBS",         "Layout & Nav", "layout-nav",   "region",      "Interactive hierarchical path strip with click callbacks per segment" },
@@ -70,7 +72,7 @@ static const schema_comp_t k_catalog[38] = {
 
 static const char *const k_tokens_json =
     "{\n"
-    "  \"version\": \"0.1.0\",\n"
+    "  \"version\": \"" IGNI_VERSION "\",\n"
     "  \"color_tokens\": [\n"
     "    \"IUI_TOK_SURFACE_BASE\", \"IUI_TOK_SURFACE_CARD\", \"IUI_TOK_SURFACE_ELEVATED\",\n"
     "    \"IUI_TOK_SURFACE_POPOVER\", \"IUI_TOK_SURFACE_HOVER\", \"IUI_TOK_SURFACE_TINTED\",\n"
@@ -80,7 +82,7 @@ static const char *const k_tokens_json =
     "    \"IUI_TOK_SUCCESS_FG\", \"IUI_TOK_WARNING_FG\", \"IUI_TOK_WARNING_BG\", \"IUI_TOK_WARNING_ON\",\n"
     "    \"IUI_TOK_DANGER_FG\", \"IUI_TOK_DANGER_BG\", \"IUI_TOK_DANGER_ON\", \"IUI_TOK_FOCUS_RING\"\n"
     "  ],\n"
-    "  \"type_roles\": [\"IUI_TYPE_DISPLAY\", \"IUI_TYPE_H1\", \"IUI_TYPE_H2\", \"IUI_TYPE_H3\", \"IUI_TYPE_BODY\", \"IUI_TYPE_SMALL\", \"IUI_TYPE_CODE\"],\n"
+    "  \"type_roles\": [\"IUI_TYPE_DISPLAY\", \"IUI_TYPE_H1\", \"IUI_TYPE_H2\", \"IUI_TYPE_H3\", \"IUI_TYPE_BODY\", \"IUI_TYPE_SMALL\", \"IUI_TYPE_CODE\", \"IUI_TYPE_CODE_SM\"],\n"
     "  \"tones\": [\"IUI_TONE_DEFAULT\", \"IUI_TONE_ACCENT\", \"IUI_TONE_SUCCESS\", \"IUI_TONE_WARNING\", \"IUI_TONE_DANGER\", \"IUI_TONE_MUTED\"],\n"
     "  \"breakpoints_rem\": {\"XS\": \"<24\", \"SM\": \"24..34\", \"MD\": \"34..48\", \"LG\": \"48..64\", \"XL\": \">=64\"},\n"
     "  \"theme_presets\": [\n"
@@ -93,7 +95,7 @@ static const char *const k_tokens_json =
 
 static const char *const k_audit_rules_json =
     "{\n"
-    "  \"version\": \"0.1.0\",\n"
+    "  \"version\": \"" IGNI_VERSION "\",\n"
     "  \"audit_rule_count\": 15,\n"
     "  \"audit_rules\": [\n"
     "    {\"code\": \"OVERFLOW_X\", \"category\": \"geometry\", \"description\": \"Element extends beyond window horizontal viewport bounds\"},\n"
@@ -116,20 +118,20 @@ static const char *const k_audit_rules_json =
 
 static const char *const k_cli_json =
     "{\n"
-    "  \"version\": \"0.1.0\",\n"
+    "  \"version\": \"" IGNI_VERSION "\",\n"
     "  \"cli\": \"igni\",\n"
     "  \"cli_flags\": [\"--size WxH\", \"--font-size N\", \"--zoom F\", \"--reduced-motion\", \"--dark\", \"--light\", \"--theme dark|light\", \"--dpi S\", \"--route HASH\", \"--headless\", \"--audit-json\", \"--dump-tree\", \"--trace-json\", \"--render-png PATH\", \"--ctl-sock PATH\"],\n"
     "  \"tool_count\": 10,\n"
     "  \"tools\": [\n"
     "    {\"name\": \"igni init\", \"summary\": \"Pure-.c project scaffolder (<hello|dashboard|editor> <dir>)\"},\n"
     "    {\"name\": \"igni lint\", \"summary\": \"Token-aware multi-line C11 static design-system & core-isolation linter (--json)\"},\n"
-    "    {\"name\": \"igni verify\", \"summary\": \"Parallel multi-core matrix auditor across views x viewports x fonts x themes (--wcag-200, --json)\"},\n"
+    "    {\"name\": \"igni verify\", \"summary\": \"Parallel multi-core matrix auditor across views x viewports x fractional DPI (--dpi) x fonts x themes (--wcag-200, --json)\"},\n"
     "    {\"name\": \"igni audit\", \"summary\": \"1-command multi-route headless audit + Dark<->Light roundtrip + anti-flicker + --explore zero-script stateful WCAG 2.2 AA UI explorer\"},\n"
-    "    {\"name\": \"igni ctl\", \"summary\": \"Playwright-grade pure-C11 live driver & one-command headless runner (run, locators, hover-label, move-sweep, drag-label, wait, screenshot-node, screenshot-full, assertions, trace, PNG diff/filmstrip)\"},\n"
-    "    {\"name\": \"igni workbench\", \"summary\": \"Sub-second .so hot-reload host with inotify auto-rebuild, breakpoint/DPI toggles, Inspector & live --ctl-sock collaboration (reload, workbench-status)\"},\n"
-    "    {\"name\": \"igni doc\", \"summary\": \"<2ms terminal reference for docs, all 38 components & all 4 agent skills (list, show, search, skills)\"},\n"
-    "    {\"name\": \"igni schema\", \"summary\": \"Queryable RFC 8259 JSON schema & 38-component catalog (--component, --tokens, --cli, --audit-rules, --compact)\"},\n"
-    "    {\"name\": \"igni doctor\", \"summary\": \"Local toolchain diagnostics & --check-drift zero-Clay / zero-drift auditor\"},\n"
+    "    {\"name\": \"igni ctl\", \"summary\": \"Playwright-grade pure-C11 live driver & one-command headless runner (run, dpi, locators, hover-label, move-sweep, drag-label, touch-down/move/up/cancel, touch-tap, touch-swipe, wait, screenshot-node, screenshot-full, comments, assertions, trace, PNG diff/filmstrip)\"},\n"
+    "    {\"name\": \"igni workbench\", \"summary\": \"Primary igni workbench-first live hot-reload co-development studio (<2ms .so reloads, inotify auto-rebuild, breakpoint/zoom/theme toggles, Element Inspector, inline review comments & live --ctl-sock collaboration)\"},\n"
+    "    {\"name\": \"igni doc\", \"summary\": \"<2ms terminal reference for docs, all 40 components & all 4 agent skills (list, api, show, search, skills)\"},\n"
+    "    {\"name\": \"igni schema\", \"summary\": \"Queryable RFC 8259 JSON schema & 40-component catalog (--component, --tokens, --cli, --audit-rules, --compact)\"},\n"
+    "    {\"name\": \"igni doctor\", \"summary\": \"Local toolchain diagnostics, --check-drift zero-Clay/zero-drift auditor & Web-Shell structural hygiene checks (100dvh, visualViewport, overscroll-behavior, physPx text parity, Thin-Host touch law)\"},\n"
     "    {\"name\": \"igni learn\", \"summary\": \"Failure-to-guardrail JSONL ledger (ingest, propose) generating SKILL.md & test proposals\"}\n"
     "  ]\n"
     "}\n";
@@ -137,7 +139,7 @@ static const char *const k_cli_json =
 static const char *const k_full_head_parts[] = {
     "{\n"
     "  \"name\": \"ignite-ui\",\n"
-    "  \"version\": \"0.1.0\",\n"
+    "  \"version\": \"" IGNI_VERSION "\",\n"
     "  \"architecture\": \"DOD Retained SoA Scene Graph + SolidJS-Inspired Fine-Grained Signals\",\n"
     "  \"language\": \"ISO C11\",\n"
     "  \"authoring_model\": \"100% pure .c files (zero templating DSL, zero external codegen, zero Python)\",\n"
@@ -149,7 +151,7 @@ static const char *const k_full_head_parts[] = {
     "    \"typed_signals\": [\"iui_tsig_bool\", \"iui_tsig_i32\", \"iui_tsig_f32\", \"iui_tsig_str\", \"iui_tsig_rgba\", \"iui_tmemo_*\", \"iui_get\", \"iui_set\"],\n"
     "    \"reactive_slots\": [\"IUI_REACTIVE_SLOT\", \"IUI_SHOW\", \"IUI_SWITCH\", \"IUI_MATCH\", \"IUI_FOR\"],\n"
     "    \"lazy_window_services\": [\"iui_win_toasts\", \"iui_win_tooltips\", \"iui_win_palette\", \"iui_win_menu\", \"iui_win_hints\", \"iui_win_inspector\"],\n"
-    "    \"layout_text_polish\": [\"IUI_TEXT_ELLIPSIS\", \"auto_gutter\", \"IUI_CODE_BLOCK\", \"IUI_SHELL_CMD\", \"IUI_SPLIT_PANE\", \"IUI_VLIST\", \"iui_syntax_register_lang\", \"IUI_LANG_JSON\", \"IUI_LANG_SH\"],\n"
+    "    \"layout_text_polish\": [\"IUI_TEXT_ELLIPSIS\", \"auto_gutter\", \"IUI_CODE_BLOCK\", \"IUI_SHELL_CMD\", \"IUI_PROSE\", \"IUI_TEXTAREA\", \"IUI_SPLIT_PANE\", \"IUI_VLIST\", \"iui_syntax_register_lang\", \"IUI_LANG_JSON\", \"IUI_LANG_SH\"],\n"
     "    \"causal_trace\": [\"iui_trace_set_enabled\", \"iui_trace_clear\", \"iui_trace_write_json\", \"--trace-json\"]\n"
     "  },\n"
     "  \"reactivity\": {\n"
@@ -165,18 +167,20 @@ static const char *const k_full_head_parts[] = {
     "    \"breakpoints_rem\": {\"XS\": \"<24\", \"SM\": \"24..34\", \"MD\": \"34..48\", \"LG\": \"48..64\", \"XL\": \">=64\"},\n"
     "    \"breakpoint_rules\": [\"show_from_bp\", \"show_until_bp\", \"stack_below_bp\", \"IUI_FROM_BP\", \"IUI_UNTIL_BP\", \"IUI_BELOW_BP\", \"iui_win_bp_signal\", \"iui_win_width_rem\", \"iui_node_set_bp_scope_width\"],\n"
     "    \"portal_containment\": [\"iui_node_set_portal_root\", \"iui_node_is_portal_root\", \"portal_root\"],\n"
-    "    \"scroll\": \"144Hz smooth damped zero-layout scroll + auto_gutter pill scrollbars + 220ms anti-hijack latch\"\n"
+    "    \"touch_input\": [\"iui_input_touch_down\", \"iui_input_touch_move\", \"iui_input_touch_up\", \"iui_input_touch_cancel\"],\n"
+    "    \"scroll\": \"144Hz smooth damped zero-layout scroll + native core touch drag/fling momentum + auto_gutter pill scrollbars + 220ms anti-hijack latch\"\n"
     "  },\n"
     "  \"typography_rendering\": {\n"
     "    \"hinting\": \"FT_LOAD_TARGET_LIGHT vertical-only + FreeType stem darkening\",\n"
     "    \"subpixel_positioning\": \"4-phase fractional horizontal placement (0.00, 0.25, 0.50, 0.75 px), OLED-safe grayscale\",\n"
+    "    \"physical_pixel_parity\": \"Exact phys_px = max(8, round(logical_px * scale)) measurement & rasterization across Vulkan & WASM; 88% optical inline code chips with reserved pill insets\",\n"
     "    \"luminance_calibration\": \"Continuous CIE L* dual-envelope foreground coverage curve across Vulkan, WebGPU WGSL & WebGL2\",\n"
     "    \"post_fx\": [\"4x MSAA\", \"RGBA16F linear light\", \"analytical erf SDF shadows\", \"Dual Kawase backdrop blur\", \"2D vector tessellation\", \"blue-noise dithered gradients\"]\n"
     "  },\n"
     "  \"text_engine\": {\n"
     "    \"storage\": \"Dynamic growable UTF-8 gap buffer + incremental line-offset index\",\n"
-    "    \"features\": [\"utf8_nav\", \"word_line_selection\", \"ime_preedit\", \"clipboard\", \"coalesced_undo_redo\", \"c11_syntax_highlighter\", \"json_syntax_highlighter\", \"sh_syntax_highlighter\", \"iui_syntax_register_lang\", \"selectable_static_text\", \"IUI_TEXT_ELLIPSIS\"],\n"
-    "    \"widgets\": [\"IUI_TEXTFIELD\", \"IUI_CODE_EDITOR\", \"IUI_CODE_BLOCK\", \"IUI_SHELL_CMD\"]\n"
+    "    \"features\": [\"utf8_nav\", \"word_line_selection\", \"ime_preedit\", \"clipboard\", \"coalesced_undo_redo\", \"c11_syntax_highlighter\", \"json_syntax_highlighter\", \"sh_syntax_highlighter\", \"iui_syntax_register_lang\", \"selectable_static_text\", \"IUI_TEXT_ELLIPSIS\", \"inline_code_chips_88pct\", \"soft_wrap_textarea\", \"soft_wrap_code_editor\", \"compact_code_editor\", \"flush_code_editor\", \"IUI_TYPE_CODE_SM\"],\n"
+    "    \"widgets\": [\"IUI_TEXTFIELD\", \"IUI_TEXTAREA\", \"IUI_CODE_EDITOR\", \"IUI_CODE_BLOCK\", \"IUI_SHELL_CMD\", \"IUI_PROSE\"]\n"
     "  },\n",
 
     "  \"theme_presets\": [\n"
@@ -185,11 +189,11 @@ static const char *const k_full_head_parts[] = {
     "    {\"id\": \"IUI_PRESET_STONEBREAK_LIGHT\", \"alias\": \"IUI_PRESET_ALABASTER_LIGHT\", \"name\": \"Stonebreak Light\", \"mode\": \"light\", \"base\": \"#f8f9ff\", \"card\": \"#ffffff\", \"elevated\": \"#e6e8ef\", \"accent\": \"#006689\", \"description\": \"Cool Alabaster surfaces with Deep Cyan & Burnt Amber accents (default light)\"},\n"
     "    {\"id\": \"IUI_PRESET_WARM_PAPER\", \"name\": \"Warm Paper\", \"mode\": \"light\", \"base\": \"#f5f2eb\", \"card\": \"#fffdf9\", \"elevated\": \"#ede8de\", \"accent\": \"#b43e14\", \"description\": \"Editorial warm ivory surfaces with terracotta ink\"}\n"
     "  ],\n"
-    "  \"component_count\": 38,\n"
+    "  \"component_count\": 40,\n"
     "  \"components\": {\n"
     "    \"containers\": [\"IUI_BOX\", \"IUI_ROW\", \"IUI_COL\", \"IUI_GRID\", \"IUI_SCROLL\", \"IUI_CARD\", \"IUI_ACCORDION\", \"IUI_SPLIT_PANE\"],\n"
     "    \"controls\": [\"IUI_BUTTON\", \"IUI_ICON_BUTTON\", \"IUI_BADGE\", \"IUI_CHIP_FLOW\", \"IUI_CHECKBOX\", \"IUI_TOGGLE_SWITCH\", \"IUI_RADIO_GROUP\", \"IUI_SLIDER\", \"IUI_SLIDER_V\", \"IUI_NAV_MENU\", \"IUI_TABS\", \"IUI_SEGMENTED\", \"IUI_SELECT\", \"IUI_PROGRESS_BAR\", \"IUI_PROGRESS_RING\", \"IUI_BREADCRUMBS\"],\n"
-    "    \"text\": [\"IUI_TEXTFIELD\", \"IUI_CODE_EDITOR\", \"IUI_CODE_BLOCK\", \"IUI_SHELL_CMD\"],\n"
+    "    \"text\": [\"IUI_TEXTFIELD\", \"IUI_TEXTAREA\", \"IUI_CODE_EDITOR\", \"IUI_CODE_BLOCK\", \"IUI_SHELL_CMD\", \"IUI_PROSE\"],\n"
     "    \"data\": [\"IUI_KV_ROW\", \"IUI_TABLE\", \"IUI_SPARKLINE\", \"IUI_VLIST\", \"IUI_TREE\", \"IUI_DND_LIST\"],\n"
     "    \"overlays_nav\": [\"IUI_MODAL\", \"IUI_DRAWER\", \"IUI_POPOVER\", \"iui_win_menu\", \"iui_win_tooltips\", \"iui_win_toasts\", \"iui_win_palette\", \"iui_win_hints\", \"iui_win_inspector\"],\n"
     "    \"gpu_shaders\": [\"IUI_SHADER_CANVAS\", \"iui_shader_register\", \"iui_shader_canvas_set_params\", \"iui_on_frame\"]\n"
@@ -261,7 +265,7 @@ static void emit_text(const char *s, bool compact) {
 }
 
 static void emit_comp_item(const schema_comp_t *c, bool comma, bool compact) {
-    char buf[512];
+    char buf[768];
     snprintf(buf, sizeof(buf),
              "    {\"name\": \"%s\", \"macro\": \"%s\", \"category\": \"%s\", \"wiki_slug\": \"%s\", \"role\": \"%s\", \"summary\": \"%s\"}%s\n",
              c->name, c->macro, c->category, c->wiki_slug, c->role, c->summary,
@@ -291,7 +295,7 @@ int igni_cmd_schema(int argc, char **argv) {
             comp_q = argv[++i];
         } else if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0) {
             printf("Usage: igni schema [--compact|--json] [--tokens|--cli|--audit-rules|--component <name>]\n"
-                   "Prints the Ignite UI v0.1.0 machine-readable JSON catalog to stdout.\n");
+                   "Prints the Ignite UI " IGNITE_UI_VERSION_TAG " machine-readable JSON catalog to stdout.\n");
             return 0;
         }
     }
@@ -325,7 +329,7 @@ int igni_cmd_schema(int argc, char **argv) {
         }
         char hdr[256];
         snprintf(hdr, sizeof(hdr),
-                 "{\n  \"ok\": %s,\n  \"version\": \"0.1.0\",\n  \"query\": \"%s\",\n  \"count\": %d,\n  \"components\": [\n",
+                 "{\n  \"ok\": %s,\n  \"version\": \"" IGNI_VERSION "\",\n  \"query\": \"%s\",\n  \"count\": %d,\n  \"components\": [\n",
                  nm > 0 ? "true" : "false", comp_q, nm);
         emit_text(hdr, compact);
         for (int i = 0; i < nm; i++) {

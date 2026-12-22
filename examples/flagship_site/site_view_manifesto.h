@@ -852,7 +852,7 @@ static void manifesto_build_igni_strip(iui_ctx_t *ctx) {
     }
 }
 
-/* ── Breakout Visual (Ch 07): Shipping in v0.1.0 vs. Next in v0.2.0 Strip (56rem) ── */
+/* ── Breakout Visual (Ch 07): Shipping in current release vs. Next in v0.2.0 Strip (56rem) ── */
 static void manifesto_build_status_strip(iui_ctx_t *ctx, iui_bp_t bp) {
     iui_ctx_t *_iui_ctx = ctx;
     static const char *const k_shipped[4] = {
@@ -872,7 +872,7 @@ static void manifesto_build_status_strip(iui_ctx_t *ctx, iui_bp_t bp) {
         .cols = (bp <= IUI_BP_SM) ? "1fr" : "repeat(auto-fit, minmax(21rem, 1fr))",
         .gap  = iui_rem(0.75f),
     }) {
-        /* Left card: Shipping in v0.1.0 */
+        /* Left card: Shipping in current release */
         IUI_BOX(&(iui_box_t){
             .layout = { .dir = IUI_DIR_ROW, .pad = iui_pad_xy_rem(1.00f, 0.90f),
                         .gap = iui_rem(0.75f), .w = iui_pct(100.0f), .align_y = IUI_STRETCH },
@@ -884,7 +884,7 @@ static void manifesto_build_status_strip(iui_ctx_t *ctx, iui_bp_t bp) {
                 .style  = { .bg_tok = IUI_TOK_ACCENT, .radius_rem = 0.15f },
             }) {}
             IUI_COL(&(iui_col_t){ .gap = iui_rem(0.50f), .w = iui_grow(1.0f) }) {
-                IUI_TEXT("Shipping in v0.1.0", &(iui_text_t){
+                IUI_TEXT("Shipping in " IGNITE_UI_VERSION_TAG, &(iui_text_t){
                     .role = IUI_TYPE_H3, .fg_tok = IUI_TOK_ACCENT_FG, .wrap = true,
                 });
                 for (int si = 0; si < 4; si++) {
@@ -1409,15 +1409,15 @@ static void manifesto_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud)
 
                     manifesto_build_divider(ctx);
 
-                    /* ── CHAPTER 07: HONEST v0.1.0 STATUS & CLOSING SIGN-OFF ── */
+                    /* ── CHAPTER 07: HONEST RELEASE STATUS & CLOSING SIGN-OFF ── */
                     IUI_COL(&(iui_col_t){ .gap = iui_rem(1.15f), .align_x = IUI_CENTER, .w = iui_pct(100.0f) }) {
                         IUI_BOX(&(iui_box_t){
                             .layout = { .dir = IUI_DIR_COL, .gap = iui_rem(0.50f),
                                         .w = iui_pct(100.0f), .max_w = iui_rem(44.0f) },
                         }) {
                             manifesto_build_chapter_head(ctx,
-                                "07 \xC2\xB7 WHERE v0.1.0 STANDS",
-                                "Where v0.1.0 stands today, and what comes next");
+                                "07 \xC2\xB7 WHERE " IGNITE_UI_VERSION_TAG " STANDS",
+                                "Where " IGNITE_UI_VERSION_TAG " stands today, and what comes next");
                         }
 
                         manifesto_build_status_strip(ctx, bp);
@@ -1431,7 +1431,7 @@ static void manifesto_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud)
                                 "Software does not need a gigabyte of runtime scaffolding to feel fast, legible, and accessible. Plain C11, direct GPU math, and build-time verification are enough to ship native software that runs everywhere.",
                                 &(iui_text_t){ .role = IUI_TYPE_H3, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true, .selectable = true });
                             IUI_TEXT(
-                                "Stonebreak Labs \xC2\xB7 Ignite UI v0.1.0",
+                                "Stonebreak Labs \xC2\xB7 Ignite UI " IGNITE_UI_VERSION_TAG,
                                 &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY, .wrap = true });
                         }
                     }

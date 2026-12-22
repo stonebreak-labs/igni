@@ -1,4 +1,4 @@
-// Ignite UI v0.1.0 — Minimal Browser Host for Freestanding WebAssembly (Stonebreak Labs)
+// Ignite UI — Minimal Browser Host for Freestanding WebAssembly (Stonebreak Labs)
 // Full Post-FX & Vector parity: WebGPU (WGSL primary) + automatic WebGL2 (GLSL ES 3.00 fallback).
 // Zero npm dependencies; runs the exact same pure-C11 app as native Wayland+Vulkan.
 
@@ -603,26 +603,34 @@ class GlyphAtlas {
   }
 
   measureRun(slot, logicalPx, scale, str) {
-    const key = `${slot}:${logicalPx}:${str}`;
-    let w = this.measureCache.get(key);
-    if (w !== undefined) return w;
-    this.ctx.font = fontCss(slot, logicalPx);
-    w = this.ctx.measureText(str).width;
-    if (this.measureCache.size > 8192) this.measureCache.clear();
-    this.measureCache.set(key, w);
-    return w;
+    const sc = (scale && scale >= 0.5) ? scale : 1;
+    const physPx = Math.max(8, Math.round(logicalPx * sc));
+    const key = `${slot}:${physPx}:${str}`;
+    let physW = this.measureCache.get(key);
+    if (physW === undefined) {
+      this.ctx.font = fontCss(slot, physPx);
+      physW = this.ctx.measureText(str).width;
+      if (this.measureCache.size > 8192) this.measureCache.clear();
+      this.measureCache.set(key, physW);
+    }
+    return physW / sc;
   }
 
   getRun(slot, logicalPx, scale, str) {
-    const physPx = Math.max(8, Math.round(logicalPx * scale));
+    const sc = (scale && scale >= 0.5) ? scale : 1;
+    const physPx = Math.max(8, Math.round(logicalPx * sc));
     const key = `${slot}:${physPx}:${str}`;
     let g = this.cache.get(key);
     if (g) return g;
 
     this.ctx.font = fontCss(slot, physPx);
     const tm = this.ctx.measureText(str);
-    const w = Math.min(ATLAS_W - 4, Math.max(1, Math.ceil(tm.width) + 4));
-    const lineH = Math.max(6, Math.round(Math.ceil(logicalPx * 1.38) * scale));
+    const bbL = Number.isFinite(tm.actualBoundingBoxLeft) ? Math.max(0, tm.actualBoundingBoxLeft) : 0;
+    const bbR = Number.isFinite(tm.actualBoundingBoxRight) ? Math.max(tm.width, tm.actualBoundingBoxRight) : tm.width;
+    const padL = Math.max(2, Math.min(16, Math.ceil(bbL) + 1));
+    const padR = Math.max(2, Math.min(16, Math.ceil(Math.max(0, bbR - tm.width)) + 1));
+    const w = Math.min(ATLAS_W - 4, Math.max(1, Math.ceil(tm.width) + padL + padR));
+    const lineH = Math.max(6, Math.round(Math.ceil(logicalPx * 1.38) * sc));
     const asc = (tm.fontBoundingBoxAscent > 0) ? tm.fontBoundingBoxAscent : (physPx * 0.78);
     const desc = (tm.fontBoundingBoxDescent > 0) ? tm.fontBoundingBoxDescent : (physPx * 0.22);
     const halfLead = Math.max(0, (lineH - (asc + desc)) * 0.5);
@@ -652,13 +660,13 @@ class GlyphAtlas {
 
     this.ctx.fillStyle = "#ffffff";
     this.ctx.textBaseline = "alphabetic";
-    this.ctx.fillText(str, x + 2, y + baselineOff);
+    this.ctx.fillText(str, x + padL, y + baselineOff);
     this.dirtyY0 = Math.min(this.dirtyY0, y);
     this.dirtyY1 = Math.max(this.dirtyY1, Math.min(ATLAS_H, y + h + 2));
     this.dirty = true;
 
     g = {
-      w, h,
+      w, h, padL,
       u0: x / ATLAS_W, v0: y / ATLAS_H,
       u1: (x + w) / ATLAS_W, v1: (y + h) / ATLAS_H,
     };
@@ -1818,7 +1826,7 @@ export async function mountIgniteUI(canvas, opts = {}) {
     a11yRoot = document.createElement("div");
     a11yRoot.id = "iui-a11y-root";
     a11yRoot.className = "iui-a11y-overlay";
-    a11yRoot.style.cssText = "position:fixed;left:0;top:0;width:100vw;height:100vh;pointer-events:none;overflow:hidden;margin:0;padding:0;border:0;";
+    a11yRoot.style.cssText = "position:fixed;inset:0;width:100%;height:100%;pointer-events:none;overflow:hidden;margin:0;padding:0;border:0;";
     hostParent.appendChild(a11yRoot);
   }
   const a11yBridge = new AriaBridge(canvas, a11yRoot);
@@ -1939,8 +1947,9 @@ export async function mountIgniteUI(canvas, opts = {}) {
         if (msg.id !== studioSeq) return;
 
         const infoPtr = wasm.iui_wasm_studio_sandbox_info();
-        const infoView = new Uint32Array(mem.buffer, infoPtr, 4);
+        const infoView = new Uint32Array(mem.buffer, infoPtr, 5);
         const ctxPtr = infoView[2];
+        const winRaw = infoView[4];
 
         const guestEnv = buildGuestEnv();
         const missing = [];
@@ -1964,14 +1973,14 @@ export async function mountIgniteUI(canvas, opts = {}) {
         if (!rootRaw) return; // user navigated away from #/studio mid-compile
 
         const inst = new WebAssembly.Instance(mod, { env: guestEnv });
-        if (typeof inst.exports.studio_mount !== "function") {
-          sendStudioFinish(false, msg.compileMs, 0, "Missing entry point: void studio_mount(iui_ctx_t *ctx, iui_node_t root)");
+        if (typeof inst.exports.on_mount !== "function") {
+          sendStudioFinish(false, msg.compileMs, 0, "Missing entry point: void on_mount(iui_ctx_t *ctx, iui_win_t win, iui_node_t root, void *ud)");
           return;
         }
-        inst.exports.studio_mount(ctxPtr, rootRaw);
+        inst.exports.on_mount(ctxPtr, winRaw, rootRaw, 0);
         sendStudioFinish(true, msg.compileMs, guestBytes.length, msg.diagnostics || "");
       } catch (err) {
-        sendStudioFinish(false, msg.compileMs, 0, `Runtime error in studio_mount: ${err && err.message ? err.message : String(err)}`);
+        sendStudioFinish(false, msg.compileMs, 0, `Runtime error in on_mount: ${err && err.message ? err.message : String(err)}`);
       }
     };
     studioWorker.onerror = (err) => {
@@ -1988,7 +1997,7 @@ export async function mountIgniteUI(canvas, opts = {}) {
         if (!wasm || !wasm.iui_wasm_studio_sandbox_info) return;
         const source = dec.decode(new Uint8Array(mem.buffer, srcPtr, srcLen));
         const infoPtr = wasm.iui_wasm_studio_sandbox_info();
-        const infoView = new Uint32Array(mem.buffer, infoPtr, 4);
+        const infoView = new Uint32Array(mem.buffer, infoPtr, 5);
         const sandboxBase = infoView[0];
         const sandboxSize = infoView[1];
         const id = ++studioSeq;
@@ -2050,7 +2059,7 @@ export async function mountIgniteUI(canvas, opts = {}) {
         const str = dec.decode(new Uint8Array(mem.buffer, ptr, len));
         const run = atlas.getRun(slot, logicalPx, scale, str);
         wasm.iui_wasm_push_glyph_quad(
-          Math.round(pxX) - 2, Math.round(pxY), run.w, run.h,
+          Math.round(pxX) - run.padL, Math.round(pxY), run.w, run.h,
           run.u0, run.v0, run.u1, run.v1, r, g, b, a, stemDark
         );
       },
@@ -2076,14 +2085,58 @@ export async function mountIgniteUI(canvas, opts = {}) {
   const inst = await WebAssembly.instantiate(bytes, imports);
   wasm = inst.instance.exports;
   mem  = wasm.memory;
+  const readCString = (ptr) => {
+    if (!ptr || !mem) return "";
+    const maxLen = Math.min(128, mem.buffer.byteLength - ptr);
+    if (maxLen <= 0) return "";
+    const bytes = new Uint8Array(mem.buffer, ptr, maxLen);
+    let end = 0;
+    while (end < bytes.length && bytes[end] !== 0) end++;
+    return end > 0 ? dec.decode(bytes.subarray(0, end)) : "";
+  };
+  const appVersion = wasm.iui_wasm_version ? readCString(wasm.iui_wasm_version()) : "";
   studioTableBase = wasm.__indirect_function_table ? wasm.__indirect_function_table.length : 512;
 
   const maxTexDim = renderer.maxTexDim || 8192;
+  const mainEl = document.getElementById("ignite-main");
+  const syncVisualViewport = () => {
+    if (!mainEl || !window.visualViewport) return;
+    const vv = window.visualViewport;
+    const isPinchZoom = (vv.scale || 1) > 1.01;
+    const vw = Math.round(vv.width || 0);
+    const vh = Math.round(vv.height || 0);
+    const layoutW = Math.round(document.documentElement.clientWidth || window.innerWidth || vw);
+    const layoutH = Math.round(document.documentElement.clientHeight || window.innerHeight || vh);
+    const top = Math.max(0, Math.round(vv.offsetTop || 0));
+    const left = Math.max(0, Math.round(vv.offsetLeft || 0));
+    if (!isPinchZoom && vw > 0 && vh > 0 && (vh < layoutH - 1 || vw < layoutW - 1 || top > 0 || left > 0)) {
+      mainEl.style.top = `${top}px`;
+      mainEl.style.left = `${left}px`;
+      mainEl.style.right = "auto";
+      mainEl.style.bottom = "auto";
+      mainEl.style.width = `${vw}px`;
+      mainEl.style.height = `${vh}px`;
+    } else {
+      mainEl.style.top = "";
+      mainEl.style.left = "";
+      mainEl.style.right = "";
+      mainEl.style.bottom = "";
+      mainEl.style.width = "";
+      mainEl.style.height = "";
+    }
+  };
   const measureViewport = () => {
+    syncVisualViewport();
     const r = canvas.getBoundingClientRect();
     const curDpr = Math.max(1, window.devicePixelRatio || 1);
-    const rawW = Math.round(r.width || canvas.clientWidth || window.innerWidth || 0);
-    const rawH = Math.round(r.height || canvas.clientHeight || window.innerHeight || 0);
+    const vv = window.visualViewport;
+    const isPinchZoom = Boolean(vv && (vv.scale || 1) > 1.01);
+    const vvW = (vv && !isPinchZoom && vv.width > 0) ? Math.round(vv.width) : 0;
+    const vvH = (vv && !isPinchZoom && vv.height > 0) ? Math.round(vv.height) : 0;
+    let rawW = Math.round(r.width || canvas.clientWidth || vvW || window.innerWidth || 0);
+    let rawH = Math.round(r.height || canvas.clientHeight || vvH || window.innerHeight || 0);
+    if (vvW > 0 && rawW > vvW) rawW = vvW;
+    if (vvH > 0 && rawH > vvH) rawH = vvH;
     return { w: rawW, h: rawH, dpr: curDpr };
   };
 
@@ -2282,6 +2335,38 @@ export async function mountIgniteUI(canvas, opts = {}) {
   };
   window.addEventListener("resize", markResize);
   window.addEventListener("scroll", () => { cachedRect = null; }, { passive: true });
+  if (window.visualViewport) {
+    const onVisualViewport = () => {
+      cachedRect = null;
+      markResize();
+    };
+    window.visualViewport.addEventListener("resize", onVisualViewport);
+    window.visualViewport.addEventListener("scroll", onVisualViewport);
+  }
+  if (typeof window.matchMedia === "function") {
+    let dprMql = null;
+    const onDprChange = () => {
+      watchDpr();
+      markResize();
+    };
+    const watchDpr = () => {
+      if (dprMql) {
+        if (typeof dprMql.removeEventListener === "function") {
+          dprMql.removeEventListener("change", onDprChange);
+        } else if (typeof dprMql.removeListener === "function") {
+          dprMql.removeListener(onDprChange);
+        }
+      }
+      const cur = window.devicePixelRatio || 1;
+      dprMql = window.matchMedia(`(resolution: ${cur}dppx)`);
+      if (typeof dprMql.addEventListener === "function") {
+        dprMql.addEventListener("change", onDprChange, { once: true });
+      } else if (typeof dprMql.addListener === "function") {
+        dprMql.addListener(onDprChange);
+      }
+    };
+    watchDpr();
+  }
   if (typeof ResizeObserver === "function") {
     const ro = new ResizeObserver(markResize);
     ro.observe(canvas);
@@ -2292,7 +2377,7 @@ export async function mountIgniteUI(canvas, opts = {}) {
     return [ev.clientX - cachedRect.left, ev.clientY - cachedRect.top];
   };
 
-  // ==================== Mobile Touch Scroll, Momentum & Virtual Keyboard Bridge ====================
+  // ==================== Thin-Host Touch Forwarder & Virtual Keyboard Bridge ====================
   const isCoarsePointer = () => Boolean(window.matchMedia && window.matchMedia("(pointer: coarse)").matches);
   let lastInputWasTouch = false;
   let vkComposing = false;
@@ -2380,106 +2465,8 @@ export async function mountIgniteUI(canvas, opts = {}) {
     if (txt) sendTextToWasm(txt);
   });
 
-  const TAP_SLOP_PX = 8.0;
-  const touchState = {
-    mode: "none", // "none" | "pointer" | "touch"
-    id: -1,
-    startX: 0, startY: 0,
-    lastX: 0, lastY: 0,
-    lastMs: 0,
-    vx: 0, vy: 0,
-    isScrolling: false,
-    momentumRaf: 0,
-    momentumPrevMs: 0,
-  };
-
-  function cancelTouchMomentum() {
-    if (touchState.momentumRaf) {
-      cancelAnimationFrame(touchState.momentumRaf);
-      touchState.momentumRaf = 0;
-    }
-    touchState.vx = 0;
-    touchState.vy = 0;
-  }
-
-  function startTouchMomentum() {
-    cancelTouchMomentum();
-    const speed = Math.hypot(touchState.vx, touchState.vy);
-    if (speed < 0.08) return;
-    let vx = touchState.vx;
-    let vy = touchState.vy;
-    const anchorX = touchState.lastX;
-    const anchorY = touchState.lastY;
-    touchState.momentumPrevMs = performance.now();
-
-    const step = (now) => {
-      touchState.momentumRaf = 0;
-      const dt = Math.min(32, Math.max(1, now - touchState.momentumPrevMs));
-      touchState.momentumPrevMs = now;
-      wasm.iui_wasm_wheel(anchorX, anchorY, vx * dt, vy * dt, 1, now);
-      schedule();
-      const decay = Math.exp(-dt / 260);
-      vx *= decay;
-      vy *= decay;
-      if (Math.hypot(vx, vy) >= 0.04) {
-        touchState.momentumRaf = requestAnimationFrame(step);
-      }
-    };
-    touchState.momentumRaf = requestAnimationFrame(step);
-  }
-
-  function onTouchBegin(x, y, id, mode, now) {
-    lastInputWasTouch = true;
-    cancelTouchMomentum();
-    touchState.mode = mode;
-    touchState.id = id;
-    touchState.startX = touchState.lastX = x;
-    touchState.startY = touchState.lastY = y;
-    touchState.lastMs = now;
-    touchState.vx = 0;
-    touchState.vy = 0;
-    touchState.isScrolling = false;
-    wasm.iui_wasm_pointer_move(x, y, now);
-  }
-
-  function onTouchMove(x, y, now) {
-    if (!touchState.isScrolling) {
-      if (Math.hypot(x - touchState.startX, y - touchState.startY) >= TAP_SLOP_PX) {
-        touchState.isScrolling = true;
-      }
-    }
-    if (touchState.isScrolling) {
-      const stepX = touchState.lastX - x;
-      const stepY = touchState.lastY - y;
-      const dt = Math.max(1, now - touchState.lastMs);
-      touchState.vx = touchState.vx * 0.4 + (stepX / dt) * 0.6;
-      touchState.vy = touchState.vy * 0.4 + (stepY / dt) * 0.6;
-      wasm.iui_wasm_wheel(x, y, stepX, stepY, 1, now);
-      schedule();
-    }
-    touchState.lastX = x;
-    touchState.lastY = y;
-    touchState.lastMs = now;
-  }
-
-  function onTouchEnd(x, y, now, cancelled) {
-    const wasScrolling = touchState.isScrolling;
-    const sinceMove = now - touchState.lastMs;
-    touchState.mode = "none";
-    touchState.id = -1;
-    touchState.isScrolling = false;
-    if (cancelled) return;
-    if (!wasScrolling) {
-      // Clean tap (< 8px drag): dispatch focus/click and open mobile virtual keyboard if textbox focused
-      wasm.iui_wasm_pointer_move(x, y, now);
-      wasm.iui_wasm_pointer_button(x, y, 0, 1, now);
-      wasm.iui_wasm_pointer_button(x, y, 0, 0, now);
-      syncVirtualKeyboard(true);
-      schedule();
-    } else if (sinceMove < 100) {
-      startTouchMomentum();
-    }
-  }
+  let activeTouchMode = "none"; // "none" | "pointer" | "touch"
+  let activeTouchId = -1;
 
   canvas.addEventListener("pointerenter", () => {
     cachedRect = canvas.getBoundingClientRect();
@@ -2487,8 +2474,9 @@ export async function mountIgniteUI(canvas, opts = {}) {
   canvas.addEventListener("pointermove", (ev) => {
     const [x, y] = relPos(ev);
     if (ev.pointerType === "touch") {
-      if (touchState.mode === "pointer" && ev.pointerId === touchState.id) {
-        onTouchMove(x, y, performance.now());
+      if (activeTouchMode === "pointer" && ev.pointerId === activeTouchId) {
+        if (wasm.iui_wasm_touch_move) wasm.iui_wasm_touch_move(ev.pointerId, x, y, performance.now());
+        schedule();
       }
       return;
     }
@@ -2508,14 +2496,20 @@ export async function mountIgniteUI(canvas, opts = {}) {
   });
   canvas.addEventListener("pointerdown", (ev) => {
     flushPendingPtr();
-    const [x, y] = relPos(ev);
     if (ev.pointerType === "touch") {
-      if (touchState.mode === "none") {
+      if (activeTouchMode === "none") {
+        cachedRect = canvas.getBoundingClientRect();
+        const [x, y] = relPos(ev);
         try { canvas.setPointerCapture(ev.pointerId); } catch {}
-        onTouchBegin(x, y, ev.pointerId, "pointer", performance.now());
+        activeTouchMode = "pointer";
+        activeTouchId = ev.pointerId;
+        lastInputWasTouch = true;
+        if (wasm.iui_wasm_touch_down) wasm.iui_wasm_touch_down(ev.pointerId, x, y, performance.now());
+        schedule();
       }
       return;
     }
+    const [x, y] = relPos(ev);
     lastInputWasTouch = false;
     if (document.activeElement === vkProxy) vkProxy.blur();
     canvas.focus();
@@ -2526,8 +2520,12 @@ export async function mountIgniteUI(canvas, opts = {}) {
     flushPendingPtr();
     const [x, y] = relPos(ev);
     if (ev.pointerType === "touch") {
-      if (touchState.mode === "pointer" && ev.pointerId === touchState.id) {
-        onTouchEnd(x, y, performance.now(), false);
+      if (activeTouchMode === "pointer" && ev.pointerId === activeTouchId) {
+        activeTouchMode = "none";
+        activeTouchId = -1;
+        if (wasm.iui_wasm_touch_up) wasm.iui_wasm_touch_up(ev.pointerId, x, y, performance.now());
+        syncVirtualKeyboard(true);
+        schedule();
       }
       return;
     }
@@ -2535,9 +2533,11 @@ export async function mountIgniteUI(canvas, opts = {}) {
     schedule();
   });
   window.addEventListener("pointercancel", (ev) => {
-    if (ev.pointerType === "touch" && touchState.mode === "pointer" && ev.pointerId === touchState.id) {
-      const [x, y] = relPos(ev);
-      onTouchEnd(x, y, performance.now(), true);
+    if (ev.pointerType === "touch" && activeTouchMode === "pointer" && ev.pointerId === activeTouchId) {
+      activeTouchMode = "none";
+      activeTouchId = -1;
+      if (wasm.iui_wasm_touch_cancel) wasm.iui_wasm_touch_cancel(ev.pointerId, performance.now());
+      schedule();
     }
   });
 
@@ -2548,33 +2548,42 @@ export async function mountIgniteUI(canvas, opts = {}) {
     }
   });
 
-  // TouchEvent fallback (supports synthetic TouchEvent dispatch & older Safari/WebKit)
+  // TouchEvent fallback (older Safari/WebKit & synthetic TouchEvents)
   canvas.addEventListener("touchstart", (ev) => {
-    if (touchState.mode !== "none" || !ev.touches || ev.touches.length !== 1) return;
+    if (activeTouchMode !== "none" || !ev.touches || ev.touches.length !== 1) return;
+    cachedRect = canvas.getBoundingClientRect();
     const t = ev.touches[0];
-    const r = canvas.getBoundingClientRect();
-    onTouchBegin(t.clientX - r.left, t.clientY - r.top, t.identifier, "touch", performance.now());
+    const [x, y] = relPos(t);
+    activeTouchMode = "touch";
+    activeTouchId = t.identifier;
+    lastInputWasTouch = true;
+    if (wasm.iui_wasm_touch_down) wasm.iui_wasm_touch_down(t.identifier, x, y, performance.now());
+    schedule();
   }, { passive: true });
   canvas.addEventListener("touchmove", (ev) => {
-    if (touchState.isScrolling) ev.preventDefault();
-    if (touchState.mode !== "touch") return;
+    if (activeTouchMode !== "none") ev.preventDefault();
+    if (activeTouchMode !== "touch") return;
     for (let i = 0; i < ev.changedTouches.length; i++) {
       const t = ev.changedTouches[i];
-      if (t.identifier === touchState.id) {
-        const r = canvas.getBoundingClientRect();
-        onTouchMove(t.clientX - r.left, t.clientY - r.top, performance.now());
-        if (touchState.isScrolling) ev.preventDefault();
+      if (t.identifier === activeTouchId) {
+        const [x, y] = relPos(t);
+        if (wasm.iui_wasm_touch_move) wasm.iui_wasm_touch_move(t.identifier, x, y, performance.now());
+        schedule();
         break;
       }
     }
   }, { passive: false });
   canvas.addEventListener("touchend", (ev) => {
-    if (touchState.mode === "touch") {
+    if (activeTouchMode === "touch") {
       for (let i = 0; i < ev.changedTouches.length; i++) {
         const t = ev.changedTouches[i];
-        if (t.identifier === touchState.id) {
-          const r = canvas.getBoundingClientRect();
-          onTouchEnd(t.clientX - r.left, t.clientY - r.top, performance.now(), false);
+        if (t.identifier === activeTouchId) {
+          const [x, y] = relPos(t);
+          activeTouchMode = "none";
+          activeTouchId = -1;
+          if (wasm.iui_wasm_touch_up) wasm.iui_wasm_touch_up(t.identifier, x, y, performance.now());
+          syncVirtualKeyboard(true);
+          schedule();
           break;
         }
       }
@@ -2585,12 +2594,14 @@ export async function mountIgniteUI(canvas, opts = {}) {
     }
   }, { passive: false });
   canvas.addEventListener("touchcancel", (ev) => {
-    if (touchState.mode !== "touch") return;
+    if (activeTouchMode !== "touch") return;
     for (let i = 0; i < ev.changedTouches.length; i++) {
       const t = ev.changedTouches[i];
-      if (t.identifier === touchState.id) {
-        const r = canvas.getBoundingClientRect();
-        onTouchEnd(t.clientX - r.left, t.clientY - r.top, performance.now(), true);
+      if (t.identifier === activeTouchId) {
+        activeTouchMode = "none";
+        activeTouchId = -1;
+        if (wasm.iui_wasm_touch_cancel) wasm.iui_wasm_touch_cancel(t.identifier, performance.now());
+        schedule();
         break;
       }
     }
@@ -2599,7 +2610,6 @@ export async function mountIgniteUI(canvas, opts = {}) {
   canvas.addEventListener("wheel", (ev) => {
     ev.preventDefault();
     flushPendingPtr();
-    cancelTouchMomentum();
     const [x, y] = relPos(ev);
     let dx = ev.deltaX, dy = ev.deltaY;
     if (ev.deltaMode === 1) { dx *= 32; dy *= 32; }
@@ -2662,6 +2672,7 @@ export async function mountIgniteUI(canvas, opts = {}) {
   schedule();
   window.__ignite = {
     renderer: renderer.name,
+    version: appVersion,
     wasm,
     frameCount,
     gpuTier: currentGpuTier,
@@ -2678,5 +2689,5 @@ export async function mountIgniteUI(canvas, opts = {}) {
     toggleTheme: () => { wasm.iui_wasm_toggle_theme(); schedule(); },
     setHash: (h) => { window.location.hash = h; pushHashToWasm(); },
   };
-  return { renderer: renderer.name, wasm, gpuTier: currentGpuTier };
+  return { renderer: renderer.name, version: appVersion, wasm, gpuTier: currentGpuTier };
 }

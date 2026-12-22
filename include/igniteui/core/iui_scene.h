@@ -272,6 +272,52 @@ typedef struct {
     uint32_t        link_id;      /* 0 = plain styled text, != 0 = clickable inline link */
 } iui_text_span_t;
 
+typedef struct {
+    float left_outer;   /* horizontal breathing gap before pill left edge (logical px) */
+    float left_inner;   /* horizontal inner padding between pill left edge and text (logical px) */
+    float right_inner;  /* horizontal inner padding between text and pill right edge (logical px) */
+    float right_outer;  /* horizontal breathing gap after pill right edge (logical px) */
+} iui_span_pill_insets_t;
+
+static inline bool iui_span_has_pill(const iui_text_span_t *sp) {
+    return sp != NULL && (sp->bg_tok != IUI_TOK_NONE || sp->bg_color.a > 0.001f);
+}
+
+/* Single source of truth for optically balanced inline monospace code-chip sizing
+ * (0.88x of base font size when monospace sits inside proportional prose), shared across
+ * core layout measurement, event hit-testing/selection, Vulkan, and WebAssembly renderers. */
+static inline float iui_span_font_px(const iui_text_span_t *sp, float base_fpx, bool base_mono) {
+    if (sp && sp->monospace && !base_mono) {
+        float s = (float)(int)(base_fpx * 0.88f + 0.5f);
+        return s < 10.0f ? 10.0f : s;
+    }
+    return base_fpx;
+}
+
+/* Single source of truth for inline pill-backed span horizontal insets shared across
+ * core layout measurement, event hit-testing/selection, Vulkan, and WebAssembly renderers. */
+static inline iui_span_pill_insets_t iui_span_pill_insets(const iui_text_span_t *sp,
+                                                          uint32_t run_start,
+                                                          uint32_t run_end,
+                                                          float rfpx) {
+    iui_span_pill_insets_t out = { 0.0f, 0.0f, 0.0f, 0.0f };
+    if (!iui_span_has_pill(sp) || run_end <= run_start) return out;
+    float eff = rfpx > 1.0f ? (rfpx < 256.0f ? rfpx : 256.0f) : 14.0f;
+    float inner = (float)(int)(eff * 0.22f + 0.5f);
+    if (inner < 2.5f) inner = 2.5f;
+    float outer = (float)(int)(eff * 0.08f + 0.5f);
+    if (outer < 1.0f) outer = 1.0f;
+    if (run_start == sp->start) {
+        out.left_outer = outer;
+        out.left_inner = inner;
+    }
+    if (run_end == sp->start + sp->len) {
+        out.right_inner = inner;
+        out.right_outer = outer;
+    }
+    return out;
+}
+
 typedef void (*iui_span_click_fn)(iui_ctx_t *ctx, iui_node_t node, uint32_t link_id, void *ud);
 
 typedef enum {

@@ -20,7 +20,7 @@
 #include <unistd.h>
 
 /*
- * igni workbench — Ignite UI v0.1.0 Sub-Second .so Hot-Reload Host
+ * igni workbench — Ignite UI Sub-Second .so Hot-Reload Host
  *
  * Zero-idle OS poll() inotify file & directory watcher (0% idle CPU, 0 polling timers!).
  *
@@ -69,6 +69,7 @@ typedef struct {
     iui_node_t node;
     iui_node_t anchor_node;
     bool       anchor_resolved;
+    uint32_t   resolve_gen;
     float      last_x;
     float      last_y;
     bool       last_vis;
@@ -163,6 +164,17 @@ typedef struct {
     float                         drawer_last_w;
     float                         drawer_last_max_h;
     bool                          drawer_last_open;
+
+    /* Live scroll & route/subtree pin synchronization */
+    iui_node_t                    scroll_watch_nodes[32];
+    uint32_t                      scroll_watch_count;
+    uint32_t                      tree_change_gen;
+    uint32_t                      pending_jump_cid;
+    uint8_t                       pins_need_sync_frames;
+    bool                          pin_sync_posted;
+    bool                          pin_sync_force_rebuild;
+    bool                          pin_sync_needs_layout;
+    bool                          in_layout_cb;
 } wb_host_t;
 
 typedef struct {
@@ -181,6 +193,7 @@ static void wb_comments_close_composer(wb_host_t *wb);
 static void wb_comments_set_drawer_open(wb_host_t *wb, bool open);
 static void wb_comments_update_pins_badge(wb_host_t *wb);
 static void wb_comments_sync_route(wb_host_t *wb, bool force_rebuild);
+static void wb_schedule_pin_sync(wb_host_t *wb, bool force_rebuild, bool needs_layout, uint32_t jump_cid);
 
 static double wb_now_ms(void) {
     struct timespec ts;
@@ -395,7 +408,10 @@ static bool wb_load_module(wb_host_t *wb, bool is_reload) {
     }
 
     if (is_reload && !iui_node_is_null(wb->comment_overlay)) {
+        wb->tree_change_gen++;
+        wb->pins_need_sync_frames = 2u;
         wb_comments_rebuild_pins(wb);
+        wb_schedule_pin_sync(wb, true, true, 0u);
     }
 
     wb_update_status(wb);
@@ -1218,29 +1234,140 @@ static void wb_comments_load(wb_host_t *wb) {
 
 /* ==================== Smart Pin Re-Anchoring & Overlay Positioning ==================== */
 
-static void wb_find_anchor_walk(const iui_ctx_t *ctx, iui_node_t node, const wb_comment_t *c,
-                                iui_node_t *best_node, int *best_score, float *best_dist) {
+static void wb_scroll_watch_noop(iui_ev_t *ev, void *ud) {
+    (void)ev; (void)ud;
+}
+
+/*
+ * Attach a scope-owned IUI_EV_SCROLL observer to every scrollable ancestor of a
+ * pinned element (owned by wb->pins_scope so it auto-cleans on rebuild/route change).
+ * iui_scroll_apply_offset() only dispatches IUI_EV_SCROLL when ev_head != INVALID,
+ * so this guarantees live scroll capture on wb->stage_node fires for every scroll
+ * container (wheel, smooth-scroll, scrollbar drag, keyboard, and ctl scroll).
+ */
+static void wb_watch_pin_scroll_ancestors(wb_host_t *wb, iui_node_t anchor) {
+    if (!wb || !wb->ctx || iui_node_is_null(anchor) || iui_scope_is_null(wb->pins_scope)) return;
+    iui_node_t cur = iui_node_parent(wb->ctx, anchor);
+    for (int depth = 0; depth < 256 && !iui_node_is_null(cur); depth++) {
+        if (!iui_node_is_alive(wb->ctx, cur)) break;
+        const iui_layout_in_t *li = iui_node_get_layout(wb->ctx, cur);
+        if (li && (li->scroll_x || li->scroll_y)) {
+            bool seen = false;
+            for (uint32_t i = 0u; i < wb->scroll_watch_count; i++) {
+                if (iui_node_eq(wb->scroll_watch_nodes[i], cur)) { seen = true; break; }
+            }
+            if (!seen && wb->scroll_watch_count < 32u) {
+                wb->scroll_watch_nodes[wb->scroll_watch_count++] = cur;
+                iui_scope_push(wb->ctx, wb->pins_scope);
+                (void)iui_node_on(wb->ctx, cur, IUI_EV_SCROLL, false, wb_scroll_watch_noop, wb);
+                iui_scope_pop(wb->ctx);
+            }
+        }
+        if (iui_node_eq(cur, wb->stage_node)) break;
+        cur = iui_node_parent(wb->ctx, cur);
+    }
+}
+
+static bool wb_node_chain_is_visible(const iui_ctx_t *ctx, iui_node_t node, iui_node_t stage_node) {
+    if (!ctx || iui_node_is_null(node) || iui_node_is_null(stage_node)) return false;
+    iui_node_t cur = node;
+    for (int depth = 0; depth < 256 && !iui_node_is_null(cur); depth++) {
+        if (!iui_node_is_alive(ctx, cur)) return false;
+        const iui_layout_in_t *li = iui_node_get_layout(ctx, cur);
+        if (li && li->display == IUI_DISPLAY_NONE) return false;
+        const iui_style_t *st = iui_node_get_style(ctx, cur);
+        if (st && st->opacity <= 0.01f) return false;
+        if (iui_node_eq(cur, stage_node)) return true;
+        cur = iui_node_parent(ctx, cur);
+    }
+    return false;
+}
+
+/*
+ * Compute an element's true screen rect (iui_layout_out_t.rect is already shifted
+ * in-place by iui_scroll_apply_offset / iui_shift_subtree) and its true visible clip
+ * box intersected with stage_node, lo->clip_rect, and every intermediate scrolling /
+ * clipping ancestor up to stage_node (which excludes sibling sticky headers).
+ */
+static bool wb_node_visible_clip_rect(const iui_ctx_t *ctx, iui_node_t node, iui_node_t stage_node,
+                                      iui_rect_t *out_rect, iui_rect_t *out_clip) {
+    if (!ctx || iui_node_is_null(node) || iui_node_is_null(stage_node)) return false;
+    if (!iui_node_is_alive(ctx, node) || !iui_node_is_alive(ctx, stage_node)) return false;
+
+    iui_rect_t sr = iui_node_rect(ctx, stage_node);
+    if (sr.w <= 1.0f || sr.h <= 1.0f) return false;
+
+    const iui_layout_out_t *nlo = iui_node_get_rect_out(ctx, node);
+    if (!nlo) return false;
+    iui_rect_t nr = nlo->rect;
+    if (nr.w <= 1.0f || nr.h <= 1.0f) return false;
+
+    const iui_layout_in_t *nli = iui_node_get_layout(ctx, node);
+    if (nli && nli->display == IUI_DISPLAY_NONE) return false;
+    const iui_style_t *nst = iui_node_get_style(ctx, node);
+    if (nst && nst->opacity <= 0.01f) return false;
+
+    iui_rect_t clip_r = iui_rect_intersect(sr, nlo->clip_rect);
+    bool reached_stage = iui_node_eq(node, stage_node);
+
+    if (!reached_stage) {
+        iui_node_t cur = iui_node_parent(ctx, node);
+        for (int depth = 0; depth < 256 && !iui_node_is_null(cur); depth++) {
+            if (!iui_node_is_alive(ctx, cur)) return false;
+            const iui_layout_in_t *ali = iui_node_get_layout(ctx, cur);
+            if (ali && ali->display == IUI_DISPLAY_NONE) return false;
+            const iui_style_t *ast = iui_node_get_style(ctx, cur);
+            if (ast && ast->opacity <= 0.01f) return false;
+            iui_rect_t ar = iui_node_rect(ctx, cur);
+            if (ar.w <= 0.5f || ar.h <= 0.5f) return false;
+            if (iui_node_eq(cur, stage_node)) {
+                clip_r = iui_rect_intersect(clip_r, ar);
+                reached_stage = true;
+                break;
+            }
+            if (ali && (ali->clip_overflow || ali->scroll_x || ali->scroll_y)) {
+                clip_r = iui_rect_intersect(clip_r, ar);
+            }
+            cur = iui_node_parent(ctx, cur);
+        }
+    }
+
+    if (!reached_stage || clip_r.w <= 1.0f || clip_r.h <= 1.0f) return false;
+    if (out_rect) *out_rect = nr;
+    if (out_clip) *out_clip = clip_r;
+    return true;
+}
+
+static void wb_find_anchor_walk(const iui_ctx_t *ctx, iui_node_t node, int depth,
+                                const wb_comment_t *c,
+                                iui_node_t *best_node, int *best_score, float *best_dist,
+                                uint32_t *laid_out_seen) {
     if (iui_node_is_null(node) || !iui_node_is_alive(ctx, node)) return;
     const iui_layout_in_t *li = iui_node_get_layout(ctx, node);
     if (li && li->display == IUI_DISPLAY_NONE) return;
+    const iui_style_t *st = iui_node_get_style(ctx, node);
+    if (st && st->opacity <= 0.01f) return;
 
     iui_rect_t r = iui_node_rect(ctx, node);
-    if (r.w > 1.0f && r.h > 1.0f && c->target_label[0]) {
-        char kind[24], role[32], label[128];
-        wb_extract_node_identity(ctx, node, kind, sizeof(kind), role, sizeof(role), label, sizeof(label));
-        if (label[0] && strcmp(label, c->target_label) == 0) {
-            int score = 150;
-            if (strcmp(role, c->target_role) == 0) score += 70;
-            if (strcmp(kind, c->target_kind) == 0) score += 80;
-            float cx = r.x + r.w * 0.5f;
-            float cy = r.y + r.h * 0.5f;
-            float sx = c->target_rect[0] + c->target_rect[2] * 0.5f;
-            float sy = c->target_rect[1] + c->target_rect[3] * 0.5f;
-            float dist = hypotf(cx - sx, cy - sy);
-            if (score > *best_score || (score == *best_score && dist < *best_dist)) {
-                *best_score = score;
-                *best_dist  = dist;
-                *best_node  = node;
+    if (depth > 0 && r.w > 1.0f && r.h > 1.0f) {
+        if (laid_out_seen) (*laid_out_seen)++;
+        if (c->target_label[0]) {
+            char kind[24], role[32], label[128];
+            wb_extract_node_identity(ctx, node, kind, sizeof(kind), role, sizeof(role), label, sizeof(label));
+            if (label[0] && strcmp(label, c->target_label) == 0) {
+                int score = 150;
+                if (strcmp(role, c->target_role) == 0) score += 70;
+                if (strcmp(kind, c->target_kind) == 0) score += 80;
+                float cx = r.x + r.w * 0.5f;
+                float cy = r.y + r.h * 0.5f;
+                float sx = c->target_rect[0] + c->target_rect[2] * 0.5f;
+                float sy = c->target_rect[1] + c->target_rect[3] * 0.5f;
+                float dist = hypotf(cx - sx, cy - sy);
+                if (score > *best_score || (score == *best_score && dist < *best_dist)) {
+                    *best_score = score;
+                    *best_dist  = dist;
+                    *best_node  = node;
+                }
             }
         }
     }
@@ -1248,73 +1375,93 @@ static void wb_find_anchor_walk(const iui_ctx_t *ctx, iui_node_t node, const wb_
     for (iui_node_t ch = iui_node_first_child(ctx, node);
          !iui_node_is_null(ch);
          ch = iui_node_next_sibling(ctx, ch)) {
-        wb_find_anchor_walk(ctx, ch, c, best_node, best_score, best_dist);
+        wb_find_anchor_walk(ctx, ch, depth + 1, c, best_node, best_score, best_dist, laid_out_seen);
     }
 }
 
 static bool wb_compute_pin_screen_pos(const wb_host_t *wb, const wb_comment_t *c,
                                       iui_node_t *anchor_io, bool *resolved_io,
+                                      uint32_t *resolve_gen_io,
                                       float *out_x, float *out_y) {
     if (!wb || !wb->ctx || !c || !iui_node_is_alive(wb->ctx, wb->stage_node)) return false;
     iui_rect_t sr = iui_node_rect(wb->ctx, wb->stage_node);
     if (sr.w <= 1.0f || sr.h <= 1.0f) return false;
 
+    iui_rect_t clip_r = sr;
     float ax = sr.x + c->stage_x;
     float ay = sr.y + c->stage_y;
 
     if (c->target_label[0]) {
         iui_node_t anchor = IUI_NODE_NULL;
-        bool use_cached = (anchor_io && resolved_io && *resolved_io);
-        if (use_cached) {
+        bool need_resolve = true;
+        if (anchor_io && resolved_io && *resolved_io) {
             if (!iui_node_is_null(*anchor_io)) {
-                const iui_layout_in_t *ali = iui_node_is_alive(wb->ctx, *anchor_io)
-                                           ? iui_node_get_layout(wb->ctx, *anchor_io) : NULL;
-                if (ali && ali->display != IUI_DISPLAY_NONE &&
-                    wb_node_is_descendant(wb->ctx, *anchor_io, wb->stage_node)) {
-                    anchor = *anchor_io;
+                bool valid = wb_node_chain_is_visible(wb->ctx, *anchor_io, wb->stage_node);
+                if (valid) {
+                    iui_rect_t ar = iui_node_rect(wb->ctx, *anchor_io);
+                    if (ar.w <= 1.0f || ar.h <= 1.0f) valid = false;
+                }
+                if (valid) {
+                    char kind[24], role[32], label[128];
+                    wb_extract_node_identity(wb->ctx, *anchor_io,
+                                             kind, sizeof(kind), role, sizeof(role),
+                                             label, sizeof(label));
+                    if (strcmp(label, c->target_label) != 0) valid = false;
+                }
+                if (valid) {
+                    anchor       = *anchor_io;
+                    need_resolve = false;
                 } else {
-                    /* Cached handle died or was detached: re-resolve once */
+                    /* Cached handle died, hid, detached, or changed label: invalidate & re-resolve once */
                     *anchor_io   = IUI_NODE_NULL;
                     *resolved_io = false;
-                    use_cached   = false;
+                    need_resolve = true;
                 }
+            } else if (resolve_gen_io && *resolve_gen_io == wb->tree_change_gen) {
+                /* Already searched this exact scene-graph generation; avoid per-frame walk */
+                need_resolve = false;
             }
         }
-        if (!use_cached) {
+        if (need_resolve) {
             iui_node_t best = IUI_NODE_NULL;
             int best_score = 0;
             float best_dist = 1e9f;
-            wb_find_anchor_walk(wb->ctx, wb->stage_node, c, &best, &best_score, &best_dist);
+            uint32_t laid_out_seen = 0u;
+            wb_find_anchor_walk(wb->ctx, wb->stage_node, 0, c, &best, &best_score, &best_dist, &laid_out_seen);
             if (!iui_node_is_null(best) && best_score >= 150) {
                 anchor = best;
             }
             if (anchor_io && resolved_io) {
                 *anchor_io   = anchor;
-                *resolved_io = true;
+                /* Never poison negative cache before newly mounted children have been laid out */
+                *resolved_io = (!iui_node_is_null(anchor) || laid_out_seen > 0u);
+                if (resolve_gen_io) *resolve_gen_io = wb->tree_change_gen;
             }
         }
-        if (!iui_node_is_null(anchor)) {
-            iui_rect_t nr = iui_node_rect(wb->ctx, anchor);
-            /* Hide pin if its anchored element is currently scrolled out of the stage */
-            iui_rect_t vis = iui_rect_intersect(nr, sr);
-            if (vis.w <= 1.0f || vis.h <= 1.0f) return false;
-            ax = nr.x + c->rel_x * nr.w;
-            ay = nr.y + c->rel_y * nr.h;
+        /* Zero orphan pins: if a labeled target isn't currently mounted, hide the canvas pin */
+        if (iui_node_is_null(anchor)) return false;
+
+        iui_rect_t nr, vis_clip;
+        if (!wb_node_visible_clip_rect(wb->ctx, anchor, wb->stage_node, &nr, &vis_clip)) {
+            return false;
         }
+        clip_r = vis_clip;
+        ax = nr.x + c->rel_x * nr.w;
+        ay = nr.y + c->rel_y * nr.h;
     }
 
-    if (ay < sr.y - 8.0f || ay > sr.y + sr.h + 8.0f || ax < sr.x - 8.0f || ax > sr.x + sr.w + 8.0f) {
+    /* Hide cleanly when anchor point scrolls outside visible ancestor clip box (zero edge-sticking) */
+    if (ax < clip_r.x - 2.0f || ax > clip_r.x + clip_r.w + 2.0f ||
+        ay < clip_r.y - 2.0f || ay > clip_r.y + clip_r.h + 2.0f) {
         return false;
     }
 
     const iui_tokens_t *tok = iui_ctx_tokens(wb->ctx);
     float rem = (tok && tok->rem_px > 1.0f) ? tok->rem_px : 14.0f;
-    float pw = fmaxf(30.0f, rem * 2.15f);
-    float ph = fmaxf(26.0f, rem * 1.90f);
-    float px = iui_clampf(ax - pw * 0.5f, sr.x + 4.0f, fmaxf(sr.x + 4.0f, sr.x + sr.w - pw - 4.0f));
-    float py = iui_clampf(ay - ph * 0.5f, sr.y + 4.0f, fmaxf(sr.y + 4.0f, sr.y + sr.h - ph - 4.0f));
-    *out_x = px;
-    *out_y = py;
+    float pw = fmaxf(28.0f, rem * 2.05f);
+    float ph = fmaxf(26.0f, rem * 1.85f);
+    *out_x = ax - pw * 0.5f;
+    *out_y = ay - ph * 0.5f;
     return true;
 }
 
@@ -1454,9 +1601,12 @@ static void wb_update_comment_hover(wb_host_t *wb, iui_node_t raw_target) {
         return;
     }
 
-    iui_rect_t sr = iui_node_rect(wb->ctx, wb->stage_node);
-    iui_rect_t tr = iui_node_rect(wb->ctx, target);
-    iui_rect_t vis = iui_rect_intersect(tr, sr);
+    iui_rect_t tr, clip_r;
+    if (!wb_node_visible_clip_rect(wb->ctx, target, wb->stage_node, &tr, &clip_r)) {
+        wb_hide_comment_hover(wb);
+        return;
+    }
+    iui_rect_t vis = iui_rect_intersect(tr, clip_r);
     if (vis.w <= 1.0f || vis.h <= 1.0f) {
         wb_hide_comment_hover(wb);
         return;
@@ -1576,10 +1726,18 @@ static void wb_comments_open_composer(wb_host_t *wb, iui_node_t raw_target, floa
     float rem = (tok && tok->rem_px > 1.0f) ? tok->rem_px : 14.0f;
 
     /* Show subtle draft highlight on the target element and a draft pin at click point */
-    iui_rect_t sr = iui_node_rect(wb->ctx, wb->stage_node);
+    iui_node_t sem_target = wb_resolve_semantic_target(wb, raw_target);
     iui_rect_t dr = { wb->draft_meta.target_rect[0], wb->draft_meta.target_rect[1],
                       wb->draft_meta.target_rect[2], wb->draft_meta.target_rect[3] };
-    iui_rect_t vis = iui_rect_intersect(dr, sr);
+    iui_rect_t clip_r = iui_node_rect(wb->ctx, wb->stage_node);
+    if (!iui_node_is_null(sem_target)) {
+        iui_rect_t sr_rect, sr_clip;
+        if (wb_node_visible_clip_rect(wb->ctx, sem_target, wb->stage_node, &sr_rect, &sr_clip)) {
+            dr     = sr_rect;
+            clip_r = sr_clip;
+        }
+    }
+    iui_rect_t vis = iui_rect_intersect(dr, clip_r);
     if (vis.w > 1.0f && vis.h > 1.0f && iui_node_is_alive(wb->ctx, wb->comment_hl_box)) {
         iui_layout_in_t hli = *iui_node_get_layout(wb->ctx, wb->comment_hl_box);
         hli.display = IUI_DISPLAY_FLEX;
@@ -1593,8 +1751,8 @@ static void wb_comments_open_composer(wb_host_t *wb, iui_node_t raw_target, floa
 
     if (iui_node_is_alive(wb->ctx, wb->draft_pin)) {
         float dp_sz = fmaxf(26.0f, rem * 1.9f);
-        float dx = iui_clampf(x - dp_sz * 0.5f, sr.x + 4.0f, fmaxf(sr.x + 4.0f, sr.x + sr.w - dp_sz - 4.0f));
-        float dy = iui_clampf(y - dp_sz * 0.5f, sr.y + 4.0f, fmaxf(sr.y + 4.0f, sr.y + sr.h - dp_sz - 4.0f));
+        float dx = x - dp_sz * 0.5f;
+        float dy = y - dp_sz * 0.5f;
         iui_layout_in_t pli = *iui_node_get_layout(wb->ctx, wb->draft_pin);
         pli.display = IUI_DISPLAY_FLEX;
         pli.pos     = IUI_POS_ABSOLUTE;
@@ -1676,12 +1834,15 @@ static void wb_navigate_to_route(wb_host_t *wb, const char *route) {
     if (wb->mod && wb->mod->on_route) {
         wb->mod->on_route(wb->ctx, norm, wb->mod_state);
     }
-    if (!iui_win_is_null(wb->win)) {
+    wb->tree_change_gen++;
+    wb->pins_need_sync_frames = 2u;
+    if (!iui_win_is_null(wb->win) && !wb->in_layout_cb) {
         iui_frame_begin(wb->ctx);
         iui_layout_solve(wb->ctx, wb->win);
         iui_frame_end(wb->ctx);
     }
     wb_comments_rebuild_pins(wb);
+    wb_schedule_pin_sync(wb, true, true, 0u);
 }
 
 static void wb_comment_toggle_resolve_by_id(wb_host_t *wb, uint32_t id, bool resolved, const char *reply_or_null) {
@@ -1772,10 +1933,23 @@ static void wb_on_drawer_jump_btn(iui_ev_t *ev, void *ud) {
     wb_current_route(wb, cur_r, sizeof(cur_r));
     if (!wb_routes_equal(cur_r, target_route)) {
         wb_navigate_to_route(wb, target_route);
+        /* Inside IUI_EV_CLICK's IUI_BATCH, the hosted app's IUI_SWITCH will mount the
+         * target route when the batch ends; finalize layout, pin anchoring, scroll-into-view,
+         * and thread popover placement in the immediate post-batch async drain. */
+        wb_schedule_pin_sync(wb, true, true, cid);
     } else {
         wb_comments_rebuild_pins(wb);
+        for (uint32_t i = 0u; i < wb->pin_view_count; i++) {
+            if (wb->pin_views[i].comment_id == cid &&
+                !iui_node_is_null(wb->pin_views[i].anchor_node) &&
+                iui_node_is_alive(wb->ctx, wb->pin_views[i].anchor_node)) {
+                (void)iui_node_scroll_into_view(wb->ctx, wb->pin_views[i].anchor_node, NULL);
+                wb_comments_position_pins(wb);
+                break;
+            }
+        }
+        wb_comments_open_thread(wb, cid);
     }
-    wb_comments_open_thread(wb, cid);
 }
 
 static void wb_on_drawer_close_btn(iui_ev_t *ev, void *ud) {
@@ -1834,6 +2008,7 @@ static void wb_comments_open_thread(wb_host_t *wb, uint32_t id) {
     if (!wb_compute_pin_screen_pos(wb, c,
                                    pv_match ? &pv_match->anchor_node : NULL,
                                    pv_match ? &pv_match->anchor_resolved : NULL,
+                                   pv_match ? &pv_match->resolve_gen : NULL,
                                    &px, &py)) {
         iui_rect_t sr = iui_node_rect(wb->ctx, wb->stage_node);
         px = sr.x + 40.0f;
@@ -2130,7 +2305,14 @@ static void wb_comments_position_pins(wb_host_t *wb) {
         if (!iui_node_is_alive(wb->ctx, pv->node)) continue;
         const wb_comment_t *c = wb_find_comment(wb, pv->comment_id);
         float px = 0.0f, py = 0.0f;
-        bool vis = (c != NULL) && wb_compute_pin_screen_pos(wb, c, &pv->anchor_node, &pv->anchor_resolved, &px, &py);
+        bool vis = (c != NULL) && wb_compute_pin_screen_pos(wb, c,
+                                                            &pv->anchor_node,
+                                                            &pv->anchor_resolved,
+                                                            &pv->resolve_gen,
+                                                            &px, &py);
+        if (!iui_node_is_null(pv->anchor_node)) {
+            wb_watch_pin_scroll_ancestors(wb, pv->anchor_node);
+        }
         if (vis) {
             /* Gentle nudge if an earlier visible pin sits on the exact same pixel */
             for (uint32_t j = 0u; j < i; j++) {
@@ -2166,7 +2348,9 @@ static void wb_comments_rebuild_pins(wb_host_t *wb) {
         wb->pins_scope = IUI_SCOPE_NULL;
     }
     iui_node_clear_children(wb->ctx, wb->pins_layer);
-    wb->pin_view_count = 0u;
+    wb->pin_view_count     = 0u;
+    wb->scroll_watch_count = 0u;
+    wb->tree_change_gen++;
 
     char cur_route[128];
     wb_current_route(wb, cur_route, sizeof(cur_route));
@@ -2235,6 +2419,7 @@ static void wb_comments_rebuild_pins(wb_host_t *wb) {
                 pv->node            = pin;
                 pv->anchor_node     = IUI_NODE_NULL;
                 pv->anchor_resolved = false;
+                pv->resolve_gen     = 0u;
                 pv->last_x          = -9999.0f;
                 pv->last_y          = -9999.0f;
                 pv->last_vis        = false;
@@ -2260,11 +2445,90 @@ static void wb_comments_sync_route(wb_host_t *wb, bool force_rebuild) {
     }
 }
 
+static void wb_on_async_pin_sync(iui_ctx_t *ctx, void *payload, void *ud) {
+    (void)payload;
+    wb_host_t *wb = (wb_host_t *)ud;
+    if (!wb || !ctx || iui_win_is_null(wb->win)) return;
+    bool force_rebuild = wb->pin_sync_force_rebuild;
+    bool needs_layout  = wb->pin_sync_needs_layout;
+    uint32_t jump_cid  = wb->pending_jump_cid;
+    wb->pin_sync_posted        = false;
+    wb->pin_sync_force_rebuild = false;
+    wb->pin_sync_needs_layout  = false;
+    wb->pending_jump_cid       = 0u;
+
+    if (wb->comment_count == 0u) return;
+
+    char cur[128];
+    wb_current_route(wb, cur, sizeof(cur));
+    bool route_changed = (strcmp(cur, wb->last_route) != 0);
+    wb->tree_change_gen++;
+    if (!wb->in_layout_cb && (needs_layout || route_changed || force_rebuild)) {
+        iui_frame_begin(ctx);
+        iui_layout_solve(ctx, wb->win);
+        iui_frame_end(ctx);
+    }
+    wb_comments_sync_route(wb, force_rebuild || route_changed);
+
+    if (jump_cid != 0u) {
+        for (uint32_t i = 0u; i < wb->pin_view_count; i++) {
+            if (wb->pin_views[i].comment_id == jump_cid &&
+                !iui_node_is_null(wb->pin_views[i].anchor_node) &&
+                iui_node_is_alive(ctx, wb->pin_views[i].anchor_node)) {
+                (void)iui_node_scroll_into_view(ctx, wb->pin_views[i].anchor_node, NULL);
+                wb_comments_position_pins(wb);
+                break;
+            }
+        }
+        wb_comments_open_thread(wb, jump_cid);
+    }
+    wb->pins_need_sync_frames = 0u;
+}
+
+static void wb_schedule_pin_sync(wb_host_t *wb, bool force_rebuild, bool needs_layout, uint32_t jump_cid) {
+    if (!wb || !wb->ctx || wb->comment_count == 0u) return;
+    if (force_rebuild)  wb->pin_sync_force_rebuild = true;
+    if (needs_layout)   wb->pin_sync_needs_layout  = true;
+    if (jump_cid != 0u) wb->pending_jump_cid       = jump_cid;
+    if (!wb->pin_sync_posted) {
+        wb->pin_sync_posted = iui_async_post(wb->ctx, wb_on_async_pin_sync, NULL, wb);
+    }
+}
+
 static void wb_on_stage_layout(iui_ctx_t *ctx, iui_node_t node, iui_rect_t rect, void *ud) {
     (void)ctx; (void)node; (void)rect;
     wb_host_t *wb = (wb_host_t *)ud;
     if (!wb) return;
+    wb->in_layout_cb = true;
+    wb->tree_change_gen++;
     wb_comments_sync_route(wb, false);
+    wb->in_layout_cb = false;
+}
+
+static void wb_on_stage_scroll_cap(iui_ev_t *ev, void *ud) {
+    (void)ev;
+    wb_host_t *wb = (wb_host_t *)ud;
+    if (wb && wb->pin_view_count > 0u) {
+        wb_comments_position_pins(wb);
+    }
+}
+
+static void wb_on_stage_wheel_bubble(iui_ev_t *ev, void *ud) {
+    (void)ev;
+    wb_host_t *wb = (wb_host_t *)ud;
+    if (wb && wb->comment_count > 0u) {
+        wb->pins_need_sync_frames = 2u;
+    }
+}
+
+static void wb_on_stage_click_cap(iui_ev_t *ev, void *ud) {
+    (void)ev;
+    wb_host_t *wb = (wb_host_t *)ud;
+    if (wb && wb->comment_count > 0u) {
+        wb->tree_change_gen++;
+        wb->pins_need_sync_frames = 2u;
+        wb_schedule_pin_sync(wb, false, true, 0u);
+    }
 }
 
 static void wb_on_comment_btn(iui_ev_t *ev, void *ud) {
@@ -2335,17 +2599,23 @@ static void wb_on_ptr_leave(iui_ev_t *ev, void *ud) {
 static void wb_on_win_click_bubble(iui_ev_t *ev, void *ud) {
     (void)ev;
     wb_host_t *wb = (wb_host_t *)ud;
-    if (!wb) return;
-    /* Hosted app navigation clicks may update be->current_route via iui_win_set_route() */
+    if (!wb || wb->comment_count == 0u) return;
+    /* Hosted app clicks may switch routes or sub-tabs inside IUI_BATCH; sync immediately
+     * for synchronous route updates and schedule a post-batch sync via async drain + wb_tick. */
+    wb->tree_change_gen++;
+    wb->pins_need_sync_frames = 2u;
     wb_comments_sync_route(wb, false);
+    wb_schedule_pin_sync(wb, false, true, 0u);
 }
 
-static void wb_on_win_scroll_bubble(iui_ev_t *ev, void *ud) {
+static void wb_on_win_nav_bubble(iui_ev_t *ev, void *ud) {
     (void)ev;
     wb_host_t *wb = (wb_host_t *)ud;
-    if (wb && wb->pin_view_count > 0u) {
-        wb_comments_position_pins(wb);
-    }
+    if (!wb || wb->comment_count == 0u) return;
+    wb->tree_change_gen++;
+    wb->pins_need_sync_frames = 2u;
+    wb_comments_sync_route(wb, false);
+    wb_schedule_pin_sync(wb, false, true, 0u);
 }
 
 static void wb_on_backend_ready(iui_wl_backend_t *be, iui_ctx_t *ctx, iui_win_t win, void *ud) {
@@ -2355,6 +2625,10 @@ static void wb_on_backend_ready(iui_wl_backend_t *be, iui_ctx_t *ctx, iui_win_t 
     wb->be = be;
     if (be && wb->inotify_fd >= 0) {
         (void)iui_wl_backend_add_fd(be, wb->inotify_fd, POLLIN, wb_on_inotify_fd, wb);
+    }
+    if (wb->comment_count > 0u) {
+        wb->pins_need_sync_frames = 2u;
+        wb_schedule_pin_sync(wb, true, true, 0u);
     }
     wb_comments_sync_route(wb, true);
     wb_comments_update_pins_badge(wb);
@@ -2482,6 +2756,11 @@ static void wb_sync_viewport_effect(iui_ctx_t *ctx, void *ud) {
         }
         iui_node_set_style(ctx, wb->stage_node, &sst);
     }
+    if (wb->comment_count > 0u) {
+        wb->tree_change_gen++;
+        wb->pins_need_sync_frames = 2u;
+        wb_schedule_pin_sync(wb, false, true, 0u);
+    }
 }
 
 static void wb_on_key_cap(iui_ev_t *ev, void *ud) {
@@ -2526,6 +2805,13 @@ static void wb_on_key_cap(iui_ev_t *ev, void *ud) {
             (void)wb_load_module(wb, true);
         }
         ev->prevent_default = true;
+        return;
+    }
+    if (wb && wb->comment_count > 0u) {
+        /* Keyboard nav/tabs/Enter/Space/PageDown may change route, sub-tab, or scroll */
+        wb->tree_change_gen++;
+        wb->pins_need_sync_frames = 2u;
+        wb_schedule_pin_sync(wb, false, true, 0u);
     }
 }
 
@@ -2832,12 +3118,16 @@ static void wb_mount(iui_ctx_t *ctx, iui_win_t win, void *ud) {
     (void)iui_effect_create(ctx, wb_sync_insp_effect,     wb);
     (void)iui_effect_create(ctx, wb_sync_comment_effect,  wb);
     iui_node_on_layout(ctx, wb->stage_node, wb_on_stage_layout, wb);
+    iui_node_on(ctx, wb->stage_node, IUI_EV_SCROLL,  true,  wb_on_stage_scroll_cap,   wb);
+    iui_node_on(ctx, wb->stage_node, IUI_EV_CLICK,   true,  wb_on_stage_click_cap,    wb);
+    iui_node_on(ctx, wb->stage_node, IUI_EV_CLICK,   false, wb_on_win_click_bubble,   wb);
+    iui_node_on(ctx, wb->stage_node, IUI_EV_WHEEL,   false, wb_on_stage_wheel_bubble, wb);
     iui_node_on(ctx, root, IUI_EV_KEY_DOWN,      true,  wb_on_key_cap,           wb);
     iui_node_on(ctx, root, IUI_EV_POINTER_MOVE,  true,  wb_on_ptr_move_cap,      wb);
     iui_node_on(ctx, root, IUI_EV_POINTER_DOWN,  true,  wb_on_ptr_down_cap,      wb);
     iui_node_on(ctx, root, IUI_EV_POINTER_LEAVE, false, wb_on_ptr_leave,         wb);
-    iui_node_on(ctx, root, IUI_EV_CLICK,         false, wb_on_win_click_bubble,  wb);
-    iui_node_on(ctx, root, IUI_EV_SCROLL,        false, wb_on_win_scroll_bubble, wb);
+    iui_node_on(ctx, root, IUI_EV_NAV_BACK,      false, wb_on_win_nav_bubble,    wb);
+    iui_node_on(ctx, root, IUI_EV_NAV_FORWARD,   false, wb_on_win_nav_bubble,    wb);
     wb_init_inotify(wb);
     (void)wb_load_module(wb, false);
     wb_comments_update_pins_badge(wb);
@@ -2899,6 +3189,7 @@ static bool wb_on_ctl_cmd(iui_ctx_t *ctx, const char *line, iui_str_buf_t *resp,
 
     if (strcmp(line, "comments") == 0 || strcmp(line, "comments --open") == 0) {
         bool only_open = (strstr(line, "--open") != NULL);
+        wb->tree_change_gen++;
         wb_comments_sync_route(wb, false);
         char cur_r[128];
         wb_current_route(wb, cur_r, sizeof(cur_r));
@@ -3095,7 +3386,15 @@ static void wb_on_route(iui_ctx_t *ctx, const char *hash, void *ud) {
         wb->mod->on_route(ctx, hash, wb->mod_state);
     }
     if (hash) wb_normalize_route(hash, wb->last_route, sizeof(wb->last_route));
+    wb->tree_change_gen++;
+    wb->pins_need_sync_frames = 2u;
+    if (!wb->in_layout_cb && wb->ctx && !iui_win_is_null(wb->win)) {
+        iui_frame_begin(wb->ctx);
+        iui_layout_solve(wb->ctx, wb->win);
+        iui_frame_end(wb->ctx);
+    }
     wb_comments_sync_route(wb, true);
+    wb_schedule_pin_sync(wb, true, true, 0u);
 }
 
 static bool wb_tick(iui_ctx_t *ctx, float dt_sec, void *ud) {
@@ -3108,10 +3407,18 @@ static bool wb_tick(iui_ctx_t *ctx, float dt_sec, void *ud) {
     if (wb->comment_count > 0u) {
         char cur[128];
         wb_current_route(wb, cur, sizeof(cur));
-        if (strcmp(cur, wb->last_route) != 0) {
-            wb_comments_sync_route(wb, true);
+        bool route_changed = (strcmp(cur, wb->last_route) != 0);
+        if (route_changed || wb->pins_need_sync_frames > 0u) {
+            if (wb->pins_need_sync_frames > 0u) wb->pins_need_sync_frames--;
+            wb->tree_change_gen++;
+            if (!wb->in_layout_cb && ctx && !iui_win_is_null(wb->win)) {
+                /* Settle newly mounted route/tab subtrees before resolving anchor rects */
+                iui_layout_solve(ctx, wb->win);
+            }
+            wb_comments_sync_route(wb, route_changed);
+            if (wb->pins_need_sync_frames > 0u) wants = true;
         } else if (wb->pin_view_count > 0u) {
-            /* O(P) cached-handle rect update only (zero scene-graph walk per tick!) */
+            /* O(P) cached-handle rect & clip check (zero scene-graph walk, zero layout!) */
             wb_comments_position_pins(wb);
         }
     }
@@ -3183,7 +3490,7 @@ int igni_cmd_workbench(int argc, char **argv) {
     }
 
     iui_wl_app_desc_t desc = {
-        .title            = "Ignite UI v0.1.0 — Hot-Reload Workbench",
+        .title            = "Ignite UI " IGNITE_UI_VERSION_TAG " — Hot-Reload Workbench",
         .app_id           = "ignite-ui-workbench",
         .default_w        = 960.0f,
         .default_h        = 680.0f,

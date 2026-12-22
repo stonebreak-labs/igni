@@ -9,7 +9,7 @@ SolidJS-style fine-grained signals, scope-owned memory, Flexbox & CSS Grid, and 
 
 [![ISO C11](https://img.shields.io/badge/ISO_C11-pure_core-00a3d9?style=flat-square)](#architecture-docs)
 [![Platforms](https://img.shields.io/badge/Wayland%2BVulkan_%7C_WebGPU_%7C_WebGL2-272a2f?style=flat-square)](BACKEND-GUIDE.md)
-[![Version](https://img.shields.io/badge/v0.1.0-191c21?style=flat-square)](ROADMAP.md)
+[![Version](https://img.shields.io/badge/v0.1.1-191c21?style=flat-square)](ROADMAP.md)
 [![License](https://img.shields.io/badge/MIT-2ea043?style=flat-square)](LICENSE)
 
 **[⚡ Live WASM Demo & Studio →](https://ignite-ui.dev/)** · **[Quick Start](#quick-start)** · **[Benchmarks](#benchmarks)** · **[AI Agent Skills](#ai-agents)** · **[Docs](#architecture-docs)**
@@ -25,17 +25,17 @@ SolidJS-style fine-grained signals, scope-owned memory, Flexbox & CSS Grid, and 
 | **Standalone Native Desktop Notes (`./bin/ignite-ui-notes`)** | **Live Controls in Stonebreak Light (`#/components/sliders`)** |
 | File-backed UTF-8 gap-buffer editor, sidebar search & `Ctrl+K` palette | Horizontal/vertical sliders, bars & vector ring synced to one signal |
 
-## 🖥️ Platform Support & `v0.1.0` Status
+## 🖥️ Platform Support & `v0.1.1` Status
 
 - **Works today:** Linux desktop (Wayland + Vulkan 1.1+) and modern browsers (freestanding WebAssembly + WebGPU with automatic WebGL2 fallback).
 - **In progress (`v0.2.0` / `1.0`):** Native Windows (Win32 + Vulkan/D3D12), macOS (Cocoa + Metal), GPU raster image widget (`IUI_IMAGE`), and native OS screen-reader bridges (AT-SPI2 / UIA / NSAccessibility). See [ROADMAP.md](ROADMAP.md).
 
 ## ⚡ What Makes It Different
 
-- **Fine-grained retained signals instead of per-frame rebuilds:** Unlike immediate-mode libraries (Dear ImGui, Clay, Raylib) that re-run layout and widget construction every frame, Ignite UI mounts views once into flat Struct-of-Arrays pools. Updating a slider, progress fill, color, or theme mutates only the affected leaf with zero layout passes.
+- **Fine-grained retained signals instead of per-frame rebuilds:** Unlike immediate-mode libraries (Dear ImGui, Raylib) that re-run layout and widget construction every frame, Ignite UI mounts views once into flat Struct-of-Arrays pools. Updating a slider, progress fill, color, or theme mutates only the affected leaf with zero layout passes.
 - **Scope-owned memory (`iui_scope_alloc`):** Every window, conditional branch (`IUI_SHOW`), and keyed list row (`IUI_FOR`) owns a reactive scope. Unmounting a view frees its nodes, signals, memos, event listeners, and `iui_scope_alloc` state in one sweep via 32-bit generational handles — no per-widget `free()` and no dangling callbacks.
-- **One `.c` file to native Linux and freestanding WASM:** Write one `main()` with `iui_app_run()` and zero `#ifdef __wasm__` guards. The exact same source compiles to a stripped Linux Wayland + Vulkan binary or a freestanding `wasm32` (`-nostdlib`, no Emscripten or npm) module.
-- **Batteries included in plain C11:** Owned Flexbox, Flex-Wrap, and CSS Grid layout in `rem`; 38 retained widgets; growable UTF-8 gap-buffer text/code editor; 100k-row virtualized list; OLED-calibrated grayscale typography (HarfBuzz + FreeType); custom GPU fragment shaders (`IUI_SHADER_CANVAS`); and built-in WCAG/overflow auditing.
+- **One `.c` file to native Linux and freestanding WASM (Thin-Host law):** Write one `main()` with `iui_app_run()` and zero `#ifdef __wasm__` guards. Both Wayland+Vulkan and browser WebGPU/WebGL2 share one pure-C11 core for touch drag & inertial scroll momentum (`iui_input_touch_*`), physical-pixel fractional-DPI text parity, and universal portal-root containment.
+- **Batteries included in plain C11:** Owned Flexbox, Flex-Wrap, and CSS Grid layout in `rem`; 40 retained widgets (including `IUI_PROSE` optically scaled inline code chips and proportional `IUI_TEXTAREA`); growable UTF-8 gap-buffer text/code editor; 100k-row virtualized list; OLED-calibrated grayscale typography (HarfBuzz + FreeType); custom GPU fragment shaders (`IUI_SHADER_CANVAS`); and built-in WCAG/overflow/portal auditing.
 
 <a id="quick-start"></a>
 ## 🚀 Quick Start
@@ -148,39 +148,39 @@ int main(int argc, char **argv) {
 Additional repo build targets:
 
 ```bash
-make -j release       # Stripped native Linux binaries (340 KB Hello, 1.2 MB Site)
+make -j release       # Stripped native Linux binaries (348 KB Hello, 1.2 MB Site)
 make -j wasm          # Freestanding clang --target=wasm32 -nostdlib (no Emscripten, no npm)
-make -j musl-tools    # Static zero-dependency CLI -> bin/musl/igni (382 KB)
+make -j musl-tools    # Static zero-dependency CLI -> bin/musl/igni (410 KB)
 ```
 
 <a id="ai-agents"></a>
-## 🤖 For AI Coding Agents
+## 🤖 Workbench-First Workflow & AI Coding Agents
 
 Start by reading the 4 bundled engineering skills in `skills/`:
-- **[ignite-ui-craft](skills/ignite-ui-craft/SKILL.md)** — reactive signals, `rem` responsive layout, WCAG 2.2 AA+, OLED typography
-- **[ignite-ui-components](skills/ignite-ui-components/SKILL.md)** — all 38 widgets, custom shaders, keyboard contracts
-- **[ignite-ui-testing](skills/ignite-ui-testing/SKILL.md)** — `igni` CLI workflow, `ctl` driver, Workbench review pins
-- **[ignite-ui-backends](skills/ignite-ui-backends/SKILL.md)** — `iui_backend_vtable_t`, GPU capability tiering, porting
+- **[ignite-ui-craft](skills/ignite-ui-craft/SKILL.md)** — `igni workbench`-first co-development, reactive signals, `rem` layout, portal containment, WCAG 2.2 AA+, OLED physical-pixel typography
+- **[ignite-ui-components](skills/ignite-ui-components/SKILL.md)** — all 40 widgets (`IUI_PROSE`, `IUI_TEXTAREA`, custom shaders, keyboard contracts)
+- **[ignite-ui-testing](skills/ignite-ui-testing/SKILL.md)** — zero-browser `igni` CLI loop (`verify --dpi`, native `touch-swipe`, `ctl`, Workbench review pins)
+- **[ignite-ui-backends](skills/ignite-ui-backends/SKILL.md)** — Thin-Host law, `iui_backend_vtable_t`, GPU capability tiering, porting
 
-All developer, doc, and verification commands ship inside one `382 KB` static C11 binary (`igni`) with machine-readable `--json` output — no Node, Playwright, or Python required.
+All live studio, documentation, and verification commands ship inside one `410 KB` static C11 binary (`igni`) with machine-readable `--json` output — zero browser, zero Node, zero Playwright, and zero Python required.
 
-### 3-Step App Workflow
+### Workbench-First 3-Step Workflow
 
 ```bash
-# 1. Query exact widget APIs and tokens offline (no web search needed)
-igni doc list
-igni doc show button
+# 1. Start in live Workbench (< 2 ms .so hot-reloads, breakpoints, zoom, Inspector, review pins)
+igni workbench --module build/flagship_site_mod.so --live
+igni ctl --sock /tmp/ignite-workbench.sock comments --open
+
+# 2. Query exact widget APIs and tokens offline in < 2 ms (no web search needed)
+igni doc list && igni doc show button
 igni schema --compact
 
-# 2. Lint, verify across viewports/fonts/themes, and run stateful WCAG audit
+# 3. Lock results with zero-browser pure-C11 verification (fractional DPI, touch, WCAG, drift)
 igni lint --json main.c
 igni verify --json --bin ./my-app --view "default:" \
-  --viewports 310x620,760x620,1280x760 --fonts 12,16,20 --themes dark,light
+  --viewports 310x620,760x620,1280x760 --dpi 1.0,1.25,1.5 --fonts 12,16,20 --themes dark,light
 igni audit --bin ./my-app --size 1280x760 --explore --json
-
-# 3. Live hot-reload (.so) and inline review comments over Unix socket
-igni workbench --module ./my_app_mod.so --live
-igni ctl --sock /tmp/ignite-workbench.sock comments --open
+igni doctor --check-drift --json
 ```
 
 <details>
@@ -188,15 +188,15 @@ igni ctl --sock /tmp/ignite-workbench.sock comments --open
 
 | Command | Purpose |
 | :--- | :--- |
+| `igni workbench --module <mod.so> --live` | Sub-2 ms `.so` hot-reload studio with breakpoints, zoom, Dark/Light, Inspector & review pins |
 | `igni init <hello\|dashboard\|editor> <dir>` | Scaffold a standalone pure-C11 app with `Makefile` and lint/verify targets |
 | `igni doc [list\|show\|search\|skills]` | Offline terminal docs for every widget, guide, and agent skill |
-| `igni schema [--component\|--tokens\|--compact]` | RFC 8259 JSON catalog of widgets, theme tokens, and audit rules |
+| `igni schema [--component\|--tokens\|--compact]` | RFC 8259 JSON catalog of all 40 widgets, theme tokens, and audit rules |
 | `igni lint [--json] <files...>` | Token-aware C11 linter (`rem` sizing, tokens, `.a11y_label`, core isolation) |
-| `igni verify [--json] --bin <app> ...` | Parallel viewport × font × theme overflow and WCAG matrix runner |
+| `igni verify [--json] --bin <app> --dpi ...` | Parallel viewport × fractional DPI × font × theme overflow, portal & WCAG matrix |
 | `igni audit --bin <app> [--explore] [--json]` | Headless audit, `0.0000%` Dark↔Light roundtrip, anti-flicker, stateful crawl |
-| `igni ctl run --bin <app> --cmd '...'` | Live headless/desktop driver (locators, clicks, drags, screenshots, diffs) |
-| `igni workbench --module <mod.so> --live` | Sub-millisecond `.so` hot-reload host with Inspector and review pins |
-| `igni doctor [--check-drift] [--json]` | Toolchain diagnostics and header/doc/skill/schema drift checks |
+| `igni ctl run --bin <app> --cmd '...'` | Zero-browser driver (pointer, native `touch-swipe`, keyboard, screenshots, PNG diffs) |
+| `igni doctor [--check-drift] [--json]` | Toolchain diagnostics and header, doc, skill, schema & mobile web-shell drift checks |
 | `igni learn <ingest\|propose>` | Failure-to-guardrail JSONL ledger generating skill and test proposals |
 
 </details>
@@ -204,22 +204,22 @@ igni ctl --sock /tmp/ignite-workbench.sock comments --open
 <a id="benchmarks"></a>
 ## 📊 Performance & Footprint
 
-Measured on **AMD Ryzen 9 8940HX**, `gcc 16.2.1 -O2`, Linux `x86_64` via `make update-benchmarks` (`9854389`).
+Measured on **AMD Ryzen 9 8940HX**, `gcc -O2`, Linux `x86_64` via `make update-benchmarks` (`a4a5b92`, `2026-12-22`).
 
 | Metric | Measured | Notes |
 | :--- | :---: | :--- |
-| **100,000-Node SoA Mount** | `10.6 ms` | `25.6 MB` live RAM (`268.5 B/node`) |
-| **Paint-Only Signal Update (100k tree)** | `40 ns` | `0` layout passes (`IUI_DIRTY_PAINT` only) |
-| **Dirty-Subtree Layout (100k tree)** | `0.03 ms` | `3` nodes visited via intrinsic measure cache |
-| **100,000-Row Virtualized Scroll** | `3.21 µs/frame` | `O(visible)`, `27` row scopes mounted |
-| **Headless Core WASM** | `74 KB` (`29 KB` Br) | Freestanding `wasm32`, `-nostdlib` |
-| **Hello App (WASM)** | `199 KB` (`79 KB` Br) | `109 KB` Br total incl. `ignite_host.js` + shaders |
-| **Hello App (Native Linux)** | `340 KB` | Stripped Wayland + Vulkan + embedded SPIR-V |
-| **Static `igni` CLI (`musl`)** | `382 KB` | All 10 dev, audit & test tools (`0` `.so` deps) |
+| **100,000-Node SoA Mount** | `11.9 ms` | `25.6 MB` live RAM (`268.5 B/node`) |
+| **Paint-Only Signal Update (100k tree)** | `42 ns` | `0` layout passes (`IUI_DIRTY_PAINT` only) |
+| **Dirty-Subtree Layout (100k tree)** | `0.04 ms` | `3` nodes visited via intrinsic measure cache |
+| **100,000-Row Virtualized Scroll** | `3.37 µs/frame` | `O(visible)`, `27` row scopes mounted |
+| **Headless Core WASM** | `78 KB` (`31 KB` Br) | Freestanding `wasm32`, `-nostdlib` |
+| **Hello App (WASM)** | `206 KB` (`82 KB` Br) | `112 KB` Br total incl. `ignite_host.js` + shaders |
+| **Hello App (Native Linux)** | `348 KB` | Stripped Wayland + Vulkan + embedded SPIR-V |
+| **Static `igni` CLI (`musl`)** | `410 KB` | All 10 dev, audit & test tools (`0` `.so` deps) |
 
-Native Linux binaries dynamically link system Wayland, Vulkan, FreeType, HarfBuzz, Fontconfig, and xkbcommon; WebAssembly builds are freestanding (no Emscripten or libc runtime; browser shell + shaders add `29 KB` Brotli).
+Native Linux binaries dynamically link system Wayland, Vulkan, FreeType, HarfBuzz, Fontconfig, and xkbcommon; WebAssembly builds are freestanding (no Emscripten or libc runtime; browser shell + shaders add `30 KB` Brotli).
 
-See [examples/flagship_site/site_benchmarks_data.h](examples/flagship_site/site_benchmarks_data.h) or the live [`#/benchmarks` view](https://ignite-ui.dev/#/benchmarks) for full toolkit comparisons (GPUI, Qt 6, Electron) and exact codebase line counts (`~46.9k` framework + `15.4k` CLI lines).
+See [examples/flagship_site/site_benchmarks_data.h](examples/flagship_site/site_benchmarks_data.h) or the live [`#/benchmarks` view](https://ignite-ui.dev/#/benchmarks) for full toolkit comparisons (GPUI, Qt 6, Electron) and exact codebase line counts (`~48.5k` framework / `29.1k` core + `16.4k` CLI lines).
 
 <a id="architecture-docs"></a>
 ## 🏗️ Architecture & Docs

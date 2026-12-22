@@ -34,6 +34,7 @@ typedef struct {
     uint32_t sandbox_size;
     uint32_t ctx_ptr;
     uint32_t preview_root_raw;
+    uint32_t win_raw;
 } iui_wasm_studio_info_t;
 
 typedef struct {

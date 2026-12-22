@@ -23,7 +23,7 @@ static const site_comp_catalog_item_t g_comp_catalog[SITE_COMP_CATALOG_MAX] = {
     { "Progress Ring",     "Range",         3u, "4x MSAA",    "Analytical 2D vector arc gauge tessellated smoothly at any DPI scale.",        IUI_ICON_SPARKLES },
     /* Text Inputs (Page 4: text-inputs) */
     { "TextField",         "Text & Code",   4u, "Gap Buffer", "Single-line UTF-8 input with 2px analytical SDF caret, IME & clipboard.",      IUI_ICON_SEARCH },
-    { "Code Editor",       "Text & Code",   4u, "C11 Syntax", "Virtualized multiline gap-buffer editor with line numbers and undo/redo.",     IUI_ICON_CODE },
+    { "Code Editor",       "Text & Code",   4u, "C11 Syntax", "Virtualized multiline gap-buffer editor with soft line wrap (.wrap), .compact (IUI_TYPE_CODE_SM), .flush embedding, line numbers & undo/redo.", IUI_ICON_CODE },
     { "Code Block",        "Text & Code",   4u, "Selectable", "Drag-selectable syntax-highlighted C11/JSON/Shell block with Copy button.",  IUI_ICON_TERMINAL },
     { "Shell Command",     "Text & Code",   4u, "Copy+Sh",    "Compact terminal strip with shell syntax highlighting and one-click copy.",  IUI_ICON_TERMINAL },
     /* Layout & Navigation (Page 5: layout-nav) */
@@ -85,12 +85,15 @@ static const site_comp_prop_t g_props_sliders[] = {
 };
 
 static const site_comp_prop_t g_props_text[] = {
-    { "doc",        "iui_doc_t",         "auto-created",    "Generational UTF-8 gap-buffer document handle (unlimited size)." },
-    { "value_sig",  "iui_sig_t (str)",   "IUI_SIG_NULL",    "Optional bidirectional string signal for TextField." },
-    { "placeholder","const char *",      "NULL",            "Muted hint text displayed when TextField is empty." },
-    { "lang",       "iui_lang_t",        "IUI_LANG_NONE",   "IUI_LANG_C11 enables WCAG AA+ syntax highlighting." },
-    { "line_numbers","bool",             "false",           "Renders aligned monospace gutter in Code Editor." },
-    { "on_change",  "iui_text_change_fn","NULL",            "Fires whenever text, undo, redo, or paste modifies the doc." },
+    { "doc",         "iui_doc_t",          "auto-created",    "Generational UTF-8 gap-buffer document handle (unlimited size)." },
+    { "value_sig",   "iui_sig_t (str)",    "IUI_SIG_NULL",    "Optional bidirectional string signal for TextField." },
+    { "placeholder", "const char *",       "NULL",            "Muted hint text displayed when TextField is empty." },
+    { "lang",        "iui_lang_t",         "IUI_LANG_NONE",   "IUI_LANG_C11, IUI_LANG_JSON, or IUI_LANG_SH WCAG AA+ highlighting." },
+    { "line_numbers","bool",               "false",           "Renders aligned monospace gutter in Code Editor." },
+    { "wrap",        "bool",               "false",           "Soft-wraps long lines to editor width with blank continuation gutters, zero horizontal scrollbar & accurate caret/selection hit-testing." },
+    { "compact",     "bool",               "false",           "Compact IDE density using IUI_TYPE_CODE_SM (0.785rem), 1.38x line height & slim 2-digit gutter." },
+    { "flush",       "bool",               "false",           "Zero-radius transparent background for seamless edge-to-edge embedding inside parent cards." },
+    { "on_change",   "iui_text_change_fn", "NULL",            "Fires whenever text, undo, redo, or paste modifies the doc." },
 };
 
 static const site_comp_prop_t g_props_layout[] = {
@@ -253,7 +256,9 @@ static const site_comp_page_t g_comp_pages[SITE_COMP_COUNT] = {
         .subtitle     = "Single-line TextField, multiline C11 Syntax-Highlighted Code Editor, and selectable copyable Code Blocks.",
         .badge        = "Gap Buffer",
         .overview     = "Powered by iui_doc_t — a growable UTF-8 gap buffer (no 4 KB cap) with incremental line indexing, mouse drag/word/line "
-                        "selection, 2px analytical SDF caret (zero '|' string hacks), IME preedit underline, clipboard, and coalesced Undo/Redo.",
+                        "selection, 2px analytical SDF caret (zero '|' string hacks), IME preedit underline, clipboard, and coalesced Undo/Redo. "
+                        "IUI_CODE_EDITOR supports .wrap = true (soft line wrapping with blank continuation gutters and zero horizontal scrollbar), "
+                        ".compact = true (IUI_TYPE_CODE_SM 0.785rem density, 1.38x line height, slim 2-digit gutter), and .flush = true (zero-radius edge-to-edge card embedding).",
         .code_title   = "components/text_inputs_example.c",
         .code_snippet =
             "IUI_TEXTFIELD(&(iui_textfield_t){\n"
@@ -262,6 +267,7 @@ static const site_comp_page_t g_comp_pages[SITE_COMP_COUNT] = {
             "});\n"
             "IUI_CODE_EDITOR(&(iui_editor_t){\n"
             "    .doc = src_doc, .lang = IUI_LANG_C11, .line_numbers = true,\n"
+            "    .wrap = true, .compact = true, .flush = true,\n"
             "    .w = iui_pct(100.0f), .h = iui_rem(11.0f), .a11y_label = \"C11 editor\",\n"
             "});\n"
             "IUI_CODE_BLOCK(&(iui_code_block_t){\n"

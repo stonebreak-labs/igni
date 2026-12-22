@@ -9,7 +9,7 @@ MUSL_CC         ?= musl-gcc
 WASM_LD         ?= $(shell command -v wasm-ld || { S=$$(rustc --print sysroot 2>/dev/null); [ -x "$$S/lib/rustlib/x86_64-unknown-linux-gnu/bin/rust-lld" ] && echo "$$S/lib/rustlib/x86_64-unknown-linux-gnu/bin/rust-lld -flavor wasm"; })
 PREFIX          ?= /usr/local
 DESTDIR         ?=
-VERSION         := 0.1.0
+VERSION         := $(shell awk '/define IGNITE_UI_VERSION_MAJOR/{M=$$3}/define IGNITE_UI_VERSION_MINOR/{m=$$3}/define IGNITE_UI_VERSION_PATCH/{p=$$3}END{printf "%s.%s.%s",M,m,p}' include/igniteui/core/iui_version.h)
 
 BUILD_DIR  := build
 BIN_DIR    := bin
@@ -49,6 +49,7 @@ BENCH_M1_BIN   := $(BIN_DIR)/bench_m1_core
 
 CORE_HEADERS := \
 	include/igniteui/igniteui.h \
+	include/igniteui/core/iui_version.h \
 	include/igniteui/core/iui_types.h \
 	include/igniteui/core/iui_theme.h \
 	include/igniteui/core/iui_scene.h \
@@ -309,7 +310,7 @@ $(NATIVE_LIB): $(NATIVE_OBJS) | $(BUILD_DIR)
 $(FULL_LIB): $(NATIVE_OBJS) $(CORE_OBJS) | $(BUILD_DIR)
 	rm -f $@ && ar rcs $@ $(NATIVE_OBJS) $(CORE_OBJS)
 
-$(PC_FILE): Makefile | $(BUILD_DIR)
+$(PC_FILE): Makefile include/igniteui/core/iui_version.h | $(BUILD_DIR)
 	@printf '%s\n' \
 		'prefix=$(PREFIX)' \
 		'exec_prefix=$${prefix}' \
@@ -328,7 +329,7 @@ pkgconfig: $(PC_FILE)
 # ── M12c: Unified Pure-C11 `igni` CLI (All 10 Commands in ONE Executable) ────
 IGNI_BIN       := $(BIN_DIR)/igni
 IGNI_OBJ_DIR   := $(CORE_OBJ_DIR)/tools
-IGNI_HDR       := tools/igni_cmds.h
+IGNI_HDR       := tools/igni_cmds.h include/igniteui/core/iui_version.h
 
 IGNI_OBJS := \
 	$(IGNI_OBJ_DIR)/igni.o \
@@ -490,11 +491,13 @@ $(EMBED_STR_BIN): tools/iui_embed_str.c | $(BIN_DIR)
 
 SITE_NATIVE_SHADER_HDRS := \
 	$(SHADER_OUT)/music_viz.frag.spv.h \
-	$(SHADER_OUT)/stonebreak_bg.frag.spv.h
+	$(SHADER_OUT)/stonebreak_bg.frag.spv.h \
+	$(SHADER_OUT)/stage_dots.frag.spv.h
 
 SITE_WASM_SHADER_HDRS := \
 	$(SHADER_OUT)/music_viz_web.h \
-	$(SHADER_OUT)/stonebreak_bg_web.h
+	$(SHADER_OUT)/stonebreak_bg_web.h \
+	$(SHADER_OUT)/stage_dots_web.h
 
 M2_TEST_SHADER_HDRS := \
 	$(SHADER_OUT)/music_viz.frag.spv.h \
@@ -518,12 +521,19 @@ $(SHADER_OUT)/stonebreak_bg.frag.spv.h: examples/flagship_site/shaders/stonebrea
 $(SHADER_OUT)/stonebreak_bg_web.h: $(EMBED_STR_BIN) examples/flagship_site/shaders/stonebreak_bg.wgsl examples/flagship_site/shaders/stonebreak_bg_webgl2.frag | $(SHADER_OUT)
 	./$(EMBED_STR_BIN) $@ k_stonebreak_bg_wgsl examples/flagship_site/shaders/stonebreak_bg.wgsl k_stonebreak_bg_webgl2 examples/flagship_site/shaders/stonebreak_bg_webgl2.frag
 
+$(SHADER_OUT)/stage_dots.frag.spv.h: examples/flagship_site/shaders/stage_dots.frag | $(SHADER_OUT)
+	$(GLSLC) -Os -mfmt=c $< -o $@
+
+$(SHADER_OUT)/stage_dots_web.h: $(EMBED_STR_BIN) examples/flagship_site/shaders/stage_dots.wgsl examples/flagship_site/shaders/stage_dots_webgl2.frag | $(SHADER_OUT)
+	./$(EMBED_STR_BIN) $@ k_stage_dots_wgsl examples/flagship_site/shaders/stage_dots.wgsl k_stage_dots_webgl2 examples/flagship_site/shaders/stage_dots_webgl2.frag
+
 SITE_SRCS := \
 	examples/flagship_site/main.c \
 	examples/flagship_site/site_state.h \
 	examples/flagship_site/site_music_viz.h \
 	examples/flagship_site/site_nocturne.h \
 	examples/flagship_site/site_stonebreak_bg.h \
+	examples/flagship_site/site_stage_dots.h \
 	examples/flagship_site/site_docs_data.h \
 	examples/flagship_site/site_api_data.h \
 	examples/flagship_site/site_components_data.h \
@@ -678,8 +688,8 @@ $(TEST_M3_MUSL): tests/test_m3_components.c $(MUSL_CORE_OBJ) $(CORE_HEADERS) | $
 $(TEST_M3_ASAN): tests/test_m3_components.c $(ASAN_CORE_OBJ) $(CORE_HEADERS) | $(BIN_DIR)
 	$(CLANG) $(ASAN_CFLAGS) $< $(ASAN_CORE_OBJ) -o $@ -lm
 
-$(TEST_M3_J_BIN): tests/test_m3_journeys.c | $(BIN_DIR)
-	$(CC) $(STRICT_C11) $(OPT) $(PNG_CFLAGS) $< -o $@ $(PNG_LIBS) -lm
+$(TEST_M3_J_BIN): tests/test_m3_journeys.c include/igniteui/core/iui_version.h | $(BIN_DIR)
+	$(CC) $(STRICT_C11) $(OPT) -Iinclude $(PNG_CFLAGS) $< -o $@ $(PNG_LIBS) -lm
 
 test-m3-unit: $(TEST_M3_BIN) $(TEST_M3_CLANG) $(TEST_M3_MUSL) $(TEST_M3_ASAN)
 	./$(TEST_M3_BIN)
@@ -868,7 +878,7 @@ check-fast: core $(NATIVE_LIB) tools $(SITE_APP_BIN) $(TEST_M1_BIN) $(TEST_WASM_
 		--view "home:" --view "components:--route #/components" \
 		--view "examples:--route #/examples" \
 		--view "docs:--route #/docs" --view "studio:--route #/studio" \
-		--viewports 310x620,1280x760 --fonts 14 --themes dark,light
+		--viewports 310x620,1280x760 --dpi 1.0,1.25 --fonts 14 --themes dark,light
 
 check-explore-hello: $(IGNI_BIN) $(HELLO_APP_BIN)
 	./$(IGNI_BIN) audit --bin ./$(HELLO_APP_BIN) --explore --json

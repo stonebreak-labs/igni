@@ -163,6 +163,10 @@ static const curated_meta_t k_curated[] = {
       "Registers a callback fired when the reader clicks a text span with a non-zero link_id." },
     { "iui_node_rect", "Layout", "layout",
       "Returns a node's latest solved logical pixel rectangle (x, y, w, h)." },
+    { "iui_node_set_portal_root", "Layout", "layout",
+      "Marks a container as an overlay portal root so modals, drawers, popovers, menus, tooltips, and toasts mount inside and clamp to its bounds." },
+    { "iui_node_is_portal_root", "Layout", "layout",
+      "Returns true if a node is configured as an enclosing overlay portal-root stage (checked by overlays and iui_audit_window())." },
     { "iui_str_fmt", NULL, "signals",
       "Formats printf-style UTF-8 text into a growable iui_str_buf_t (commonly used inside string memos)." },
     { "iui_hash_str", NULL, "control-flow",
@@ -315,9 +319,11 @@ static const curated_meta_t k_curated[] = {
     { "IUI_LANG_JSON",    "Text", "text-engine", "Built-in JSON syntax highlighter enum value for IUI_CODE_EDITOR and IUI_CODE_BLOCK." },
     { "IUI_LANG_SH",      "Text", "text-engine", "Built-in POSIX shell syntax highlighter enum value for IUI_SHELL_CMD and code blocks." },
     { "IUI_TEXTFIELD",    "Text", "text-engine", "Single-line form input bidirectionally synced to a string signal with drag/word selection, clipboard, and IME." },
+    { "IUI_TEXTAREA",     "Text", "text-engine", "Soft-wrapping proportional multi-line text area backed by growable UTF-8 gap-buffer iui_doc_t with auto-grow rows and submit-on-enter." },
     { "IUI_CODE_EDITOR",  "Text", "text-engine", "Virtualized multi-line gap-buffer code editor with line numbers, syntax highlighting, and coalesced Undo/Redo." },
     { "IUI_CODE_BLOCK",   "Text", "text-engine", "Read-only syntax-highlighted code viewer with optional Copy button and confirmation toast." },
     { "IUI_SHELL_CMD",    "Text", "text-engine", "Compact terminal command bar with Shell syntax highlighting and one-click copy." },
+    { "IUI_PROSE",        "Text", "text-engine", "Proportional prose with 88% optical inline backtick code chips, reserved pill insets, clickable Quick-Doc links, and per-span WCAG contrast checks." },
 
     { "iui_doc_create",      "Text", "text-engine", "Creates a growable UTF-8 gap-buffer document initialized with optional UTF-8 text." },
     { "iui_doc_destroy",     "Text", "text-engine", "Destroys a document handle, freeing its gap buffer, line index, and undo history." },
@@ -378,6 +384,10 @@ static const curated_meta_t k_curated[] = {
     { "iui_ctx_history_can_forward_sig", "App & Events", "routing", "Returns an untyped bool signal that is true whenever history can step forward." },
     { "iui_win_set_route",  "App & Events", "routing",     "Synchronizes the active route hash and window/document title across native desktop and browser." },
     { "iui_node_on",        "App & Events", "components",  "Registers a scope-owned Capture or Bubble event listener on a node (auto-cancelled on scope dispose)." },
+    { "iui_input_touch_down",   "App & Events", "backends", "Forwards a raw OS or browser touch-start point into core touch tracking (tap/scroll/drag physics live once in pure C11 core)." },
+    { "iui_input_touch_move",   "App & Events", "backends", "Forwards a raw OS or browser touch-move point into core touch slop, axis-locked drag scrolling, and rolling velocity tracking." },
+    { "iui_input_touch_up",     "App & Events", "backends", "Completes a touch contact in core, dispatching tap click/focus or launching inertial fling momentum scroll." },
+    { "iui_input_touch_cancel", "App & Events", "backends", "Cancels an active touch contact cleanly without synthesizing a click or leaving stuck scroll/press state." },
     { "iui_clipboard_set",  "App & Events", "text-engine", "Copies UTF-8 text to the OS clipboard on Wayland or browser clipboard in WebAssembly." },
     { "iui_focus_set",      "App & Events", "wcag",        "Moves keyboard focus to a focusable node and fires blur/focus events cleanly." },
     { "iui_timer_after",    "App & Events", "components",  "Schedules a scope-owned one-shot timer automatically cancelled when its scope disposes." },
@@ -556,6 +566,8 @@ static const char *param_desc_for(const char *pname, const char *ptype) {
     if (strcmp(pname, "delay_ms") == 0)     return "Delay before firing in milliseconds.";
     if (strcmp(pname, "interval_ms") == 0)  return "Repeating interval in milliseconds.";
     if (strcmp(pname, "duration_ms") == 0)  return "Display duration before auto-dismiss (ms).";
+    if (strcmp(pname, "touch_id") == 0)     return "OS or browser touch-point identifier (e.g. PointerEvent.pointerId / wl_touch id).";
+    if (strcmp(pname, "time_ms") == 0)      return "Monotonic event timestamp in milliseconds.";
     if (strcmp(pname, "tone") == 0)         return "Semantic tone (Accent, Success, Warning, Danger).";
     if (strcmp(pname, "type") == 0)         return "Event type to listen for (e.g. IUI_EV_CLICK).";
     if (strcmp(pname, "capture") == 0)      return "True for top-down capture phase, false for bubble phase.";
@@ -778,6 +790,8 @@ static const char *friendly_variadic_params(const char *mname) {
     if (strcmp(mname, "IUI_NAV_MENU") == 0)  return "const iui_nav_menu_spec_t *spec";
     if (strcmp(mname, "IUI_CODE_BLOCK") == 0) return "const iui_code_block_t *spec";
     if (strcmp(mname, "IUI_SHELL_CMD") == 0) return "const iui_shell_cmd_t *spec";
+    if (strcmp(mname, "IUI_PROSE") == 0)     return "const iui_prose_t *spec";
+    if (strcmp(mname, "IUI_TEXTAREA") == 0)  return "const iui_textarea_t *spec";
     if (strcmp(mname, "IUI_SPLIT_PANE") == 0) return "const iui_split_pane_t *spec";
     if (strcmp(mname, "IUI_KV_ROW") == 0)    return "const iui_kv_row_t *spec";
     if (strcmp(mname, "IUI_TABLE") == 0)     return "const iui_table_t *spec";

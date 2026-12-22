@@ -1,8 +1,8 @@
-# Ignite UI Backend Authoring Guide — `v0.1.0`
+# Ignite UI Backend Authoring Guide
 
 Ignite UI's core (`include/igniteui/core/` + `src/core/`, compiled into `libigniteui_core.a`) is **100% pure ISO C11** (`-std=c11 -Wall -Wextra -Werror -Wshadow -Wstrict-prototypes`) with zero OS, windowing, GPU, font, image, or networking dependencies. It builds identically with `gcc`, `clang`, static `musl-gcc` single-TU unity builds (`src/core/iui_core_unity.c`), and freestanding `clang --target=wasm32 -nostdlib`.
 
-Porting Ignite UI `v0.1.0` to any new platform (SDL3, macOS Metal+Cocoa, Windows D3D12/Vulkan+Win32, Android, or embedded framebuffers) requires implementing ONE clean vtable (`iui_backend_vtable_t`), consuming flat `iui_render_plan_t` command streams, and forwarding OS events into `iui_input_*`.
+Porting Ignite UI to any new platform (SDL3, macOS Metal+Cocoa, Windows D3D12/Vulkan+Win32, Android, or embedded framebuffers) requires implementing ONE clean vtable (`iui_backend_vtable_t`), consuming flat `iui_render_plan_t` command streams, and forwarding OS events into `iui_input_*`.
 
 ---
 
@@ -75,20 +75,24 @@ If `compiled == false`, nothing in `win` is paint- or layout-dirty — skip GPU 
 
 ### Optical & Color-Space Parity Requirements
 1. **Linear-Light `RGBA16F` Offscreen + 4× MSAA:** Composite premultiplied alpha (`ONE, ONE_MINUS_SRC_ALPHA`) in linear light (`VK_FORMAT_R16G16B16A16_SFLOAT` + `VK_SAMPLE_COUNT_4_BIT` resolve on Vulkan) before final sRGB swapchain resolve.
-2. **OLED 4-Phase CIE $L^*$ Typography:** Rasterize grayscale coverage with `FT_LOAD_TARGET_LIGHT` + stem darkening across 4 horizontal phases, snap glyph quads to integer physical pixels, and apply the continuous CIE $L^*$ foreground-luminance curve (`mix(1 - (1 - cov)^1.95, cov^1.48, Y^(1/3))`) across all shader targets.
-3. **Reference Shaders:**
+2. **Physical-Pixel Text Parity Law:** Every backend (Vulkan `iui_text_atlas.c` and WASM `GlyphAtlas`) MUST measure and rasterize text at the exact same rounded physical pixel size (`phys_px = max(8, round(logical_px * scale))`) with dynamic overhang padding so fractional DPI scales (`1.0×`, `1.25×`, `1.5×`, `2.0×`) produce identical wrapping, caret hit-testing, and glyph bounds with zero right-edge clipping. Inline monospace spans in `IUI_PROSE` MUST share `iui_span_font_px()` (`88%` optical scale) and `iui_span_pill_insets()` across layout, hit-testing, Vulkan, and WASM.
+3. **OLED 4-Phase CIE $L^*$ Typography:** Rasterize grayscale coverage with `FT_LOAD_TARGET_LIGHT` + stem darkening across 4 horizontal phases, snap glyph quads to integer physical pixels, and apply the continuous CIE $L^*$ foreground-luminance curve (`mix(1 - (1 - cov)^1.95, cov^1.48, Y^(1/3))`) across all shader targets.
+4. **Reference Shaders:**
    - **Vulkan SPIR-V (GLSL 450):** `shaders/ui_sdf.{vert,frag}`, `shaders/ui_vector.{vert,frag}`, `shaders/ui_blur.{vert,frag}`, `shaders/ui_shader.vert` (shared custom-shader VS)
    - **WebGPU (WGSL):** `shaders/webgpu/ui_sdf.wgsl`, `ui_vector.wgsl`, `ui_blur.wgsl` (plus host `WGSL_SHADER_VS` prefix in `site/ignite_host.js`)
    - **WebGL2 (GLSL ES 3.00):** `shaders/webgl2/ui_sdf.{vert,frag}`, `ui_vector.{vert,frag}`, `ui_blur.{vert,frag}` (plus host `GLSL_SHADER_VS` prefix in `site/ignite_host.js`)
 
 ---
 
-## 3. Event Loop & Input Forwarding (`include/igniteui/core/iui_event.h`)
+## 3. Thin-Host Law, Event Loop & Input Forwarding (`include/igniteui/core/iui_event.h`)
 
-Forward platform events directly into the retained scene graph (which executes live-geometry Capture → Target → Bubble routing):
+**Thin-Host / Core-First Law:** Platform hosts (`wayland`, `wasm`, `site/ignite_host.js`) ONLY forward raw OS events and execute pre-computed `iui_render_plan_t` draw commands. **Never duplicate interaction physics** (touch drag slop, rolling-window fling velocity, inertial momentum, axis locking) **or font-size rounding** in JavaScript or platform glue — keep that behavior once in pure C11 core (`src/core/iui_event.c`, `src/core/iui_anim.c`) so `igni` verifies it 100% natively without a browser, Node, or Python.
+
+Forward platform events directly into the retained scene graph (which executes live-geometry Capture → Target → Bubble routing and native touch/fling physics):
 - `iui_win_resize(ctx, win, logical_w, logical_h, dpi_scale)`
 - `iui_input_pointer_move(ctx, win, lx, ly, now_ms)`
 - `iui_input_pointer_down(ctx, win, lx, ly, btn, now_ms)` / `iui_input_pointer_up(...)` (`0` = left, `1` = middle, `2` = right)
+- `iui_input_touch_down(ctx, win, touch_id, lx, ly, now_ms)` / `iui_input_touch_move(...)` / `iui_input_touch_up(...)` / `iui_input_touch_cancel(ctx, win, touch_id, now_ms)`
 - `iui_input_wheel(ctx, win, lx, ly, dx, dy, now_ms)`
 - `iui_input_key(ctx, win, key, mods, pressed, now_ms)`
 - `iui_input_text(ctx, win, utf8, now_ms)` / `iui_input_ime_preedit(ctx, win, utf8, cursor, now_ms)`
@@ -121,15 +125,17 @@ Ignite UI provides a built-in pure-C11 64-entry route history stack (`iui_histor
 - **Core Helpers:** `iui_ctx_history_push()`, `iui_ctx_history_back()`, `iui_ctx_history_forward()`, `iui_ctx_history_current()`.
 - **Platform Input Parity:** Native Linux Wayland wires `Alt+Left`/`Alt+Right` keyboard shortcuts and mouse side buttons (`BTN_SIDE` / `BTN_EXTRA`) directly into route back/forward; WebAssembly unifies seamlessly with browser `window.history` and URL hash routing via `win_set_route()`.
 
-### 4.3 WebAssembly Mobile Touch, Virtual Keyboard & Zero-`glslc` Builds
-- **Touch & Virtual Keyboard (`site/ignite_host.js`):** Enforces `touch-action: none` on the canvas, handles single-finger momentum scroll and tap discrimination cleanly, and bridges focused text inputs to an accessible off-screen `<textarea>` virtual keyboard + IME proxy (`0` `axe-core` violations alongside the WAI-ARIA DOM mirror).
+### 4.3 Mobile Web Shell Contract & Zero-`glslc` WebAssembly Builds
+- **Mobile Web Shell Contract (mechanically enforced by `igni doctor --check-drift`):**
+  - `site/index.html` sizes the root stage with dynamic `100dvh` (never static `100vh`, which clips mobile bottoms behind OS toolbars) and locks `overscroll-behavior: none` to prevent browser pull-to-refresh bounce.
+  - `site/ignite_host.js` tracks `window.visualViewport` resize events for mobile address bars and virtual keyboards, sets `touch-action: none` on the canvas, forwards raw touch events directly into C11 core (`iui_input_touch_down/move/up/cancel`) with zero duplicated JS momentum physics, matches `GlyphAtlas.measureRun` to `getRun` physical-pixel rounding (`phys_px = max(8, round(logical_px * scale))`), and bridges focused text inputs to an accessible off-screen `<textarea>` virtual keyboard + IME proxy alongside the WAI-ARIA DOM mirror.
 - **Zero-`glslc` WebAssembly Builds (`make wasm-site` / `make wasm`):** Embedded SPIR-V payloads are backend-guarded so `make wasm-site` and `make wasm` require **only `clang` + `wasm-ld`/`rust-lld`** (zero `glslc`, zero Vulkan SDK, zero Wayland headers, zero Emscripten, zero Node/npm), copying pure-text `shaders/webgpu/*.wgsl` and `shaders/webgl2/*.{vert,frag}` directly into `site/shaders/`.
 
 ---
 
-## 5. Reference Implementations & Agent CLI Contract
+## 5. Reference Implementations & Zero-Browser Agent CLI Contract
 
-Every desktop backend should wire the standard agent-native CLI flags (`--size WxH`, `--font-size N`, `--theme dark|light`, `--dpi S`, `--route HASH`, `--headless`, `--audit-json`, `--dump-tree`, `--trace-json`, `--render-png PATH`, `--ctl-sock PATH`) so `igni verify`, `igni audit`, and `igni ctl` work out of the box on every app.
+Every desktop backend should wire the standard agent-native CLI flags (`--size WxH`, `--font-size N`, `--theme dark|light`, `--dpi S`, `--route HASH`, `--headless`, `--audit-json`, `--dump-tree`, `--trace-json`, `--render-png PATH`, `--ctl-sock PATH`) so `igni verify` (including `--dpi 1.0,1.25,1.5`), `igni audit`, and `igni ctl` (including `dpi <scale>`, `touch-tap`, and `touch-swipe`) validate every app 100% natively in pure C11 without a browser, Node, or Python.
 
 - **Native Linux Wayland + Vulkan:** `src/backends/wayland/iui_wayland.c`, `src/backends/vulkan/iui_vk.c`, `src/backends/vulkan/iui_text_atlas.c`
-- **Freestanding WASM + WebGPU/WebGL2:** `src/backends/wasm/iui_wasm.c`, `src/backends/wasm/wasm_libc.c`, `site/ignite_host.js`
+- **Freestanding WASM + WebGPU/WebGL2:** `src/backends/wasm/iui_wasm.c`, `src/backends/wasm/wasm_libc.c`, `site/ignite_host.js`, `site/index.html`

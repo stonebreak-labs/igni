@@ -1,4 +1,7 @@
 #include <igniteui/igniteui.h>
+#ifndef IGNITE_UI_VERSION_TAG
+#define IGNITE_UI_VERSION_TAG "v" IGNITE_UI_VERSION_STRING
+#endif
 
 #include <math.h>
 #include <stdio.h>
@@ -644,7 +647,7 @@ static void test_theme_anim_async_a11y_render_plan(void) {
             .style  = { .bg_tok = IUI_TOK_SURFACE_BASE }
         }) {
             IUI_CARD(&(iui_card_t){
-                .title = "Ignite UI v0.1.0", .badge = "Pure C11 DOD",
+                .title = "Ignite UI " IGNITE_UI_VERSION_TAG, .badge = "Pure C11 DOD",
                 .max_w = iui_rem(32.0f), .elev = IUI_ELEV_2, .backdrop_blur = 16.0f
             }) {
                 card_node = iui_builder_parent(ctx);
@@ -3554,6 +3557,209 @@ static void test_prose_chips_and_weighted_measurer(void) {
     }
 }
 
+static void test_scroll_x_min_w_measure_height(void) {
+    iui_ctx_t *ctx = iui_ctx_create();
+    iui_win_t  win = iui_win_create(ctx, "ScrollXMinW", 360.0f, 600.0f, 1.0f);
+    iui_node_t root = iui_win_root(ctx, win);
+
+    iui_node_t scroller  = IUI_NODE_NULL;
+    iui_node_t child_box = IUI_NODE_NULL;
+    iui_node_t wrapped   = IUI_NODE_NULL;
+
+    /* 6 x 23-char words: at 14px default measurer (adv=7.84px, line_h=20px):
+     * - at 360px: 2 words = 368.5px > 360px -> 1 word/line = 6 lines (120px)
+     * - at 588px (42rem): 3 words = 556.6px <= 588px -> 3 words/line = 2 lines (40px) */
+    const char *sample =
+        "scroll_layout_container scroll_layout_container scroll_layout_container "
+        "scroll_layout_container scroll_layout_container scroll_layout_container";
+
+    IUI_MOUNT(ctx, root) {
+        IUI_COL(&(iui_col_t){ .w = iui_pct(100.0f) }) {
+            scroller = iui_build_box(ctx, &(iui_box_t){
+                .layout = { .dir = IUI_DIR_COL, .w = iui_pct(100.0f), .scroll_x = true },
+                .style  = { .bg_tok = IUI_TOK_SURFACE_BASE },
+            });
+            IUI_INTO(scroller) {
+                child_box = iui_build_box(ctx, &(iui_box_t){
+                    .layout = { .dir = IUI_DIR_COL, .w = iui_pct(100.0f), .min_w = iui_rem(42.0f) },
+                    .style  = { .bg_tok = IUI_TOK_SURFACE_CARD },
+                });
+                IUI_INTO(child_box) {
+                    wrapped = IUI_TEXT(sample, &(iui_text_t){
+                        .role   = IUI_TYPE_BODY,
+                        .fg_tok = IUI_TOK_FG_PRIMARY,
+                        .wrap   = true,
+                    });
+                }
+            }
+        }
+    }
+
+    iui_layout_solve(ctx, win);
+    float line_h = ceilf(iui_ctx_tokens(ctx)->fs_body * 1.38f);
+    iui_rect_t cr = iui_node_rect(ctx, child_box);
+    iui_rect_t tr = iui_node_rect(ctx, wrapped);
+
+    CHECK(cr.w >= 587.5f,
+          "scroll_x_min_w: child box expands to min_w (42rem = 588px) inside 360px scroll_x parent");
+    CHECK(tr.h <= line_h * 3.0f + 1.0f,
+          "scroll_x_min_w: wrapped text inside min_w child wraps for 588px width (<= 3 lines)");
+    CHECK(cr.h <= line_h * 3.0f + 1.0f,
+          "scroll_x_min_w: solved child box height reflects 588px placed width (<= 3 lines, not 6+ lines)");
+
+    iui_ctx_destroy(ctx);
+}
+
+static void touch_btn_click_cb(iui_ev_t *ev, void *ud) {
+    (void)ev;
+    int *clicks = (int *)ud;
+    (*clicks)++;
+}
+
+static void test_touch_scroll_and_momentum(void) {
+    iui_ctx_t *ctx = iui_ctx_create();
+    iui_win_t  win = iui_win_create(ctx, "TouchMomentum", 400.0f, 360.0f, 1.0f);
+    iui_node_t root = iui_win_root(ctx, win);
+
+    int clicks = 0;
+    iui_node_t fixed_btn = IUI_NODE_NULL;
+    iui_node_t scroller  = IUI_NODE_NULL;
+
+    IUI_MOUNT(ctx, root) {
+        IUI_COL(&(iui_col_t){ .w = iui_pct(100.0f), .h = iui_pct(100.0f) }) {
+            fixed_btn = IUI_BUTTON(&(iui_btn_t){
+                .label    = "Tap Target",
+                .variant  = IUI_BTN_SOLID,
+                .on_click = touch_btn_click_cb,
+                .ud       = &clicks,
+            });
+            scroller = iui_build_box(ctx, &(iui_box_t){
+                .layout = { .dir = IUI_DIR_COL, .w = iui_pct(100.0f), .h = iui_grow(1.0f),
+                            .scroll_x = true, .scroll_y = true, .clip_overflow = true },
+                .style  = { .bg_tok = IUI_TOK_SURFACE_BASE },
+            });
+            IUI_INTO(scroller) {
+                iui_build_box(ctx, &(iui_box_t){
+                    .layout = { .w = iui_px(1200.0f), .h = iui_px(3000.0f), .no_shrink = true },
+                    .style  = { .bg_tok = IUI_TOK_SURFACE_CARD },
+                });
+            }
+        }
+    }
+    iui_layout_solve(ctx, win);
+
+    iui_rect_t sr = iui_node_rect(ctx, scroller);
+    iui_rect_t br = iui_node_rect(ctx, fixed_btn);
+    float sx = sr.x + sr.w * 0.5f;
+    float sy = sr.y + sr.h * 0.75f;
+    float bx = br.x + br.w * 0.5f;
+    float by = br.y + br.h * 0.5f;
+
+    /* 1. 1:1 direct touch drag (120px drag -> exact 120px scroll_y, zero smooth-scroll lag, 0 layout passes) */
+    uint64_t lp_before = iui_layout_stats(ctx).layout_pass_count;
+    iui_input_touch_down(ctx, win, 1, sx, sy, 100u);
+    /* Secondary touch id=99 must be ignored cleanly while id=1 is active */
+    iui_input_touch_down(ctx, win, 99, bx, by, 105u);
+    iui_input_touch_up(ctx, win, 99, bx, by, 110u);
+    CHECK(clicks == 0, "touch: secondary touch ignored while primary touch active");
+
+    iui_input_touch_move(ctx, win, 1, sx, sy - 4.0f, 116u); /* < 8px slop */
+    CHECK(fabsf(iui_node_get_rect_out(ctx, scroller)->scroll_y) < 0.01f,
+          "touch: sub-8px drift does not initiate scroll");
+    iui_input_touch_move(ctx, win, 1, sx, sy - 20.0f, 132u);
+    iui_input_touch_move(ctx, win, 1, sx, sy - 70.0f, 148u);
+    iui_input_touch_move(ctx, win, 1, sx, sy - 120.0f, 164u);
+    /* Hold still for >80ms before release so no fling momentum fires */
+    iui_input_touch_up(ctx, win, 1, sx, sy - 120.0f, 300u);
+
+    const iui_layout_out_t *slo = iui_node_get_rect_out(ctx, scroller);
+    CHECK(fabsf(slo->scroll_y - 120.0f) < 0.5f && !slo->scroll_anim_active,
+          "touch: 120px direct touch drag moves scroll_y 1:1 with zero smooth-scroll lag");
+    CHECK(!iui_anim_tick(ctx, 1.0f / 60.0f),
+          "touch: stationary release after drag does not arm momentum");
+    CHECK(iui_layout_stats(ctx).layout_pass_count == lp_before,
+          "touch: 1:1 touch scroll causes 0 layout passes");
+
+    /* 2. Fast touch flick launches inertial momentum, glides across frames, and settles to idle */
+    iui_node_set_scroll(ctx, scroller, 0.0f, 0.0f);
+    iui_input_touch_down(ctx, win, 2, sx, sy, 1000u);
+    iui_input_touch_move(ctx, win, 2, sx, sy - 30.0f, 1016u);
+    iui_input_touch_move(ctx, win, 2, sx, sy - 65.0f, 1032u);
+    iui_input_touch_move(ctx, win, 2, sx, sy - 105.0f, 1048u);
+    iui_input_touch_up(ctx, win, 2, sx, sy - 105.0f, 1052u);
+
+    float y_release = iui_node_get_rect_out(ctx, scroller)->scroll_y;
+    CHECK(fabsf(y_release - 105.0f) < 0.5f, "touch: fast flick direct drag reaches 105px at release");
+    bool tick1 = iui_anim_tick(ctx, 1.0f / 60.0f);
+    float y_after_1 = iui_node_get_rect_out(ctx, scroller)->scroll_y;
+    CHECK(tick1 && y_after_1 > y_release + 10.0f,
+          "touch: fast flick launches inertial momentum and advances scroll_y on tick 1");
+
+    int mom_frames = 1;
+    while (mom_frames < 300 && iui_anim_tick(ctx, 1.0f / 60.0f)) {
+        mom_frames++;
+    }
+    float y_settled = iui_node_get_rect_out(ctx, scroller)->scroll_y;
+    CHECK(mom_frames >= 15 && mom_frames < 300 && y_settled > y_release + 250.0f,
+          "touch: inertial momentum glides smoothly across multiple frames and settles");
+    CHECK(!iui_anim_tick(ctx, 1.0f / 60.0f),
+          "touch: settled momentum returns false on subsequent iui_anim_tick (0% idle CPU)");
+
+    /* 3. Tap-to-stop: tapping a button during active momentum stops glide WITHOUT firing IUI_EV_CLICK */
+    iui_node_set_scroll(ctx, scroller, 0.0f, 0.0f);
+    iui_input_touch_down(ctx, win, 3, sx, sy, 2000u);
+    iui_input_touch_move(ctx, win, 3, sx, sy - 40.0f, 2016u);
+    iui_input_touch_move(ctx, win, 3, sx, sy - 90.0f, 2032u);
+    iui_input_touch_up(ctx, win, 3, sx, sy - 90.0f, 2036u);
+    CHECK(iui_anim_tick(ctx, 1.0f / 60.0f), "touch: momentum active before tap-to-stop");
+
+    iui_input_touch_down(ctx, win, 4, bx, by, 2060u);
+    iui_input_touch_up(ctx, win, 4, bx + 1.0f, by + 1.0f, 2090u);
+    CHECK(!iui_anim_tick(ctx, 1.0f / 60.0f), "touch: tap-to-stop cancels active momentum immediately");
+    CHECK(clicks == 0, "touch: tap-to-stop suppresses IUI_EV_CLICK on underlying button");
+
+    /* 4. Clean tap (< 8px drift) once stationary fires IUI_EV_CLICK */
+    iui_input_touch_down(ctx, win, 5, bx, by, 2200u);
+    iui_input_touch_move(ctx, win, 5, bx + 3.0f, by + 2.0f, 2220u);
+    iui_input_touch_up(ctx, win, 5, bx + 3.0f, by + 2.0f, 2240u);
+    CHECK(clicks == 1, "touch: clean tap (< 8px drift) fires IUI_EV_CLICK");
+
+    /* 5. Primary-axis lock suppresses tiny horizontal jitter during vertical swipe (and vice versa) */
+    iui_node_set_scroll(ctx, scroller, 0.0f, 0.0f);
+    iui_input_touch_down(ctx, win, 6, sx, sy, 3000u);
+    iui_input_touch_move(ctx, win, 6, sx + 4.0f, sy - 16.0f, 3016u);  /* |dy|=16 > |dx|*1.5 -> vertical lock */
+    iui_input_touch_move(ctx, win, 6, sx + 18.0f, sy - 60.0f, 3032u);
+    iui_input_touch_move(ctx, win, 6, sx + 30.0f, sy - 100.0f, 3048u);
+    iui_input_touch_up(ctx, win, 6, sx + 30.0f, sy - 100.0f, 3200u);
+    slo = iui_node_get_rect_out(ctx, scroller);
+    CHECK(fabsf(slo->scroll_y - 100.0f) < 0.5f && fabsf(slo->scroll_x) < 0.01f,
+          "touch: vertical axis lock moves scroll_y=100px while suppressing horizontal jitter");
+
+    iui_input_touch_down(ctx, win, 7, sx, sy, 3300u);
+    iui_input_touch_move(ctx, win, 7, sx - 20.0f, sy + 4.0f, 3316u);  /* |dx|=20 > |dy|*1.5 -> horizontal lock */
+    iui_input_touch_move(ctx, win, 7, sx - 80.0f, sy + 20.0f, 3332u);
+    iui_input_touch_up(ctx, win, 7, sx - 80.0f, sy + 20.0f, 3500u);
+    slo = iui_node_get_rect_out(ctx, scroller);
+    CHECK(fabsf(slo->scroll_x - 80.0f) < 0.5f && fabsf(slo->scroll_y - 100.0f) < 0.5f,
+          "touch: horizontal axis lock moves scroll_x=80px while suppressing vertical jitter");
+
+    /* 6. touch_cancel aborts tap and cancels momentum cleanly */
+    iui_input_touch_down(ctx, win, 8, bx, by, 4000u);
+    iui_input_touch_cancel(ctx, win, 8, 4020u);
+    CHECK(clicks == 1, "touch: touch_cancel does not dispatch IUI_EV_CLICK");
+
+    /* 7. calm_motion disables inertial momentum */
+    iui_set_calm_motion(ctx, true);
+    iui_node_set_scroll(ctx, scroller, 0.0f, 0.0f);
+    iui_input_touch_down(ctx, win, 9, sx, sy, 5000u);
+    iui_input_touch_move(ctx, win, 9, sx, sy - 40.0f, 5016u);
+    iui_input_touch_move(ctx, win, 9, sx, sy - 90.0f, 5032u);
+    iui_input_touch_up(ctx, win, 9, sx, sy - 90.0f, 5036u);
+    CHECK(!iui_anim_tick(ctx, 1.0f / 60.0f), "touch: calm_motion suppresses inertial momentum launch");
+
+    iui_ctx_destroy(ctx);
+}
+
 int main(void) {
     test_scene_generational_soa();
     test_signals_memos_scopes_context();
@@ -3581,6 +3787,8 @@ int main(void) {
     test_m12c_gpu_capability_tiering();
     test_lane_a_p0_stability_and_perf();
     test_prose_chips_and_weighted_measurer();
+    test_scroll_x_min_w_measure_height();
+    test_touch_scroll_and_momentum();
 
     printf("test_m1_core: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;

@@ -52,6 +52,17 @@ static iui_node_t find_portal_root_for_node(const iui_ctx_t *ctx, iui_node_t nod
     return find_win_root_for_node(ctx, node);
 }
 
+static iui_rect_t portal_bounds_for_node(const iui_ctx_t *ctx, iui_win_t win, iui_node_t proot) {
+    if (ctx && iui_node_is_alive(ctx, proot)) {
+        iui_rect_t pr = iui_node_rect(ctx, proot);
+        if (pr.w >= 1.0f && pr.h >= 1.0f) return pr;
+    }
+    float ww = 800.0f, wh = 600.0f;
+    if (ctx && !iui_win_is_null(win)) iui_win_size(ctx, win, &ww, &wh);
+    iui_rect_t r = { 0.0f, 0.0f, ww, wh };
+    return r;
+}
+
 static iui_win_t find_win_handle_for_node(const iui_ctx_t *ctx, iui_node_t node) {
     uint32_t idx = 0u;
     if (!iui_node_resolve(ctx, node, &idx)) return IUI_WIN_NULL;
@@ -4042,8 +4053,17 @@ static void iui_dnd_on_start(iui_ev_t *ev, void *ud) {
         iui_layout_ext_t *glx = iui_node_layout_ext_ensure(ev->ctx, gidx);
         if (glx) {
             iui_rect_t pr = iui_node_rect(ev->ctx, iui_node_parent(ev->ctx, rt->ghost));
-            glx->inset_x = iui_px(ev->x - pr.x + 10.0f);
-            glx->inset_y = iui_px(ev->y - pr.y - 16.0f);
+            float gx = ev->x - pr.x + 10.0f;
+            float gy = ev->y - pr.y - 16.0f;
+            if (pr.w > 1.0f && pr.h > 1.0f) {
+                iui_rect_t gr = iui_node_rect(ev->ctx, rt->ghost);
+                float gw = gr.w > 1.0f ? gr.w : fminf(120.0f, pr.w);
+                float gh = gr.h > 1.0f ? gr.h : fminf(32.0f, pr.h);
+                gx = iui_clampf(gx, 0.0f, fmaxf(0.0f, pr.w - gw));
+                gy = iui_clampf(gy, 0.0f, fmaxf(0.0f, pr.h - gh));
+            }
+            glx->inset_x = iui_px(gx);
+            glx->inset_y = iui_px(gy);
         }
         iui_node_mark_dirty(ev->ctx, rt->ghost, IUI_DIRTY_LAYOUT | IUI_DIRTY_PAINT);
     }
@@ -4058,8 +4078,17 @@ static void iui_dnd_on_move_over(iui_ev_t *ev, void *ud) {
         iui_layout_ext_t *glx = iui_node_layout_ext_ensure(ev->ctx, gidx);
         if (glx) {
             iui_rect_t pr = iui_node_rect(ev->ctx, iui_node_parent(ev->ctx, rt->ghost));
-            glx->inset_x = iui_px(ev->x - pr.x + 10.0f);
-            glx->inset_y = iui_px(ev->y - pr.y - 16.0f);
+            float gx = ev->x - pr.x + 10.0f;
+            float gy = ev->y - pr.y - 16.0f;
+            if (pr.w > 1.0f && pr.h > 1.0f) {
+                iui_rect_t gr = iui_node_rect(ev->ctx, rt->ghost);
+                float gw = gr.w > 1.0f ? gr.w : fminf(120.0f, pr.w);
+                float gh = gr.h > 1.0f ? gr.h : fminf(32.0f, pr.h);
+                gx = iui_clampf(gx, 0.0f, fmaxf(0.0f, pr.w - gw));
+                gy = iui_clampf(gy, 0.0f, fmaxf(0.0f, pr.h - gh));
+            }
+            glx->inset_x = iui_px(gx);
+            glx->inset_y = iui_px(gy);
         }
         iui_node_mark_dirty(ev->ctx, rt->ghost, IUI_DIRTY_LAYOUT | IUI_DIRTY_PAINT);
     }
@@ -4859,14 +4888,29 @@ static void cmenu_open_level(iui_context_menu_t *m, uint32_t lvl, float x, float
     iui_scope_t sc = iui_scope_create(ctx, ctx->root_scope);
     iui_scope_push(ctx, sc);
 
+    iui_node_t proot = m->win_root;
+    if (!iui_node_is_null(anchor_row)) {
+        iui_node_t pr = find_portal_root_for_node(ctx, anchor_row);
+        if (iui_node_is_alive(ctx, pr)) proot = pr;
+    } else {
+        iui_node_t hit = iui_hit_test(ctx, m->win, x, y, NULL);
+        if (!iui_node_is_null(hit)) {
+            iui_node_t pr = find_portal_root_for_node(ctx, hit);
+            if (iui_node_is_alive(ctx, pr)) proot = pr;
+        } else {
+            iui_node_t pr = find_portal_root_for_node(ctx, iui_builder_parent(ctx));
+            if (iui_node_is_alive(ctx, pr)) proot = pr;
+        }
+    }
+
     iui_node_t panel = iui_node_create(ctx, IUI_NODE_BOX);
-    iui_node_append(ctx, m->win_root, panel);
+    iui_node_append(ctx, proot, panel);
     {
         float rem = (ctx->tokens.rem_px > 1.0f) ? ctx->tokens.rem_px : 16.0f;
         float small_fpx = iui_tok_font_px(&ctx->tokens, IUI_TYPE_SMALL);
         float gap_px = rem * 0.5f;
         float best_w = rem * 15.5f;
-        float est_h  = rem * 0.70f;
+        float est_h  = rem * 0.70f + 4.0f;
         for (uint32_t i = 0u; i < count; i++) {
             const iui_cmenu_owned_item_t *it = &items[i];
             if (it->separator) {
@@ -4890,17 +4934,18 @@ static void cmenu_open_level(iui_context_menu_t *m, uint32_t lvl, float x, float
         float menu_w_rem = best_w / rem;
         if (menu_w_rem > 30.0f) menu_w_rem = 30.0f;
 
-        float ww = 800.0f, wh = 600.0f;
-        iui_win_size(ctx, m->win, &ww, &wh);
-        float max_menu_h = fmaxf(rem * 8.0f, wh - 16.0f);
+        iui_rect_t bounds = portal_bounds_for_node(ctx, m->win, proot);
+        float ww = bounds.w, wh = bounds.h;
+        float max_menu_h = fmaxf(16.0f, wh - 16.0f);
         if (est_h > max_menu_h) est_h = max_menu_h;
+        float min_w_px = fminf(rem * 12.5f, fmaxf(16.0f, ww - 16.0f));
 
         iui_layout_in_t li = iui_layout_in_default();
         li.dir           = IUI_DIR_COL;
         li.pad           = iui_pad_rem(0.35f);
         li.gap_y         = iui_rem(0.15f);
         li.width         = iui_rem(menu_w_rem);
-        li.min_w         = iui_rem(12.5f);
+        li.min_w         = iui_px(min_w_px);
         li.max_w         = iui_pct(90.0f);
         li.max_h         = iui_px(max_menu_h);
         li.scroll_y      = true;
@@ -4914,10 +4959,14 @@ static void cmenu_open_level(iui_context_menu_t *m, uint32_t lvl, float x, float
             li.flip_clamp       = true;
         } else {
             float est_w = fminf(rem * menu_w_rem, ww * 0.90f);
-            float px = x, py = y;
-            if (px + est_w > ww - 8.0f) px = x - est_w;
+            float max_w_avail = fmaxf(16.0f, ww - 16.0f);
+            if (est_w > max_w_avail) est_w = max_w_avail;
+            float lx = x - bounds.x;
+            float ly = y - bounds.y;
+            float px = lx, py = ly;
+            if (px + est_w > ww - 8.0f) px = lx - est_w;
             px = iui_clampf(px, 8.0f, fmaxf(8.0f, ww - est_w - 8.0f));
-            if (py + est_h > wh - 8.0f) py = y - est_h;
+            if (py + est_h > wh - 8.0f) py = ly - est_h;
             py = iui_clampf(py, 8.0f, fmaxf(8.0f, wh - est_h - 8.0f));
             li.pos     = IUI_POS_ABSOLUTE;
             li.inset_x = iui_px(px);
@@ -5158,6 +5207,8 @@ bool iui_context_menu_is_open(const iui_context_menu_t *menu) {
 struct iui_tooltip_mgr {
     iui_alloc_t alloc;
     iui_ctx_t  *ctx;
+    iui_win_t   win;
+    iui_node_t  win_root;
     iui_node_t  tip_box;
     iui_node_t  tip_txt;
     iui_node_t  active_target;
@@ -5233,6 +5284,10 @@ static void tip_schedule_show(iui_tooltip_mgr_t *m, iui_node_t target, const cha
     if (!iui_node_is_null(m->active_target) && !iui_node_eq(m->active_target, target)) {
         m->active_target = IUI_NODE_NULL;
         iui_node_set_display(m->ctx, m->tip_box, IUI_DISPLAY_NONE);
+        if (iui_node_is_alive(m->ctx, m->tip_box) && iui_node_is_alive(m->ctx, m->win_root) &&
+            !iui_node_eq(iui_node_parent(m->ctx, m->tip_box), m->win_root)) {
+            iui_node_append(m->ctx, m->win_root, m->tip_box);
+        }
     }
     m->pending_target = target;
     m->pending_text   = iui_strdup_alloc(&m->alloc, text);
@@ -5260,17 +5315,27 @@ static void tip_hide(iui_ev_t *ev, void *ud) {
     iui_tooltip_hide_for(b->mgr, b->target);
 }
 
-iui_tooltip_mgr_t *iui_tooltip_mgr_create(iui_ctx_t *ctx, iui_win_t win) {
-    if (!ctx) return NULL;
-    iui_node_t wroot = iui_win_root(ctx, win);
-    if (iui_node_is_null(wroot)) return NULL;
-    iui_tooltip_mgr_t *m = (iui_tooltip_mgr_t *)iui_mem_calloc(&ctx->alloc, 1u, sizeof(iui_tooltip_mgr_t));
-    if (!m) return NULL;
-    m->alloc    = ctx->alloc;
-    m->ctx      = ctx;
-    m->delay_ms = 450u;
-    m->tip_box  = iui_node_create(ctx, IUI_NODE_BOX);
-    iui_node_append(ctx, wroot, m->tip_box);
+static bool tip_ensure_nodes(iui_tooltip_mgr_t *m, iui_node_t host) {
+    if (!m || !m->ctx || !iui_node_is_alive(m->ctx, host)) return false;
+    iui_ctx_t *ctx = m->ctx;
+    if (iui_node_is_alive(ctx, m->tip_box) && iui_node_is_alive(ctx, m->tip_txt)) {
+        if (!iui_node_eq(iui_node_parent(ctx, m->tip_box), host)) {
+            iui_node_append(ctx, host, m->tip_box);
+        }
+        return true;
+    }
+    if (iui_node_is_alive(ctx, m->tip_box)) iui_node_destroy(ctx, m->tip_box);
+    iui_scope_t sc = ctx->root_scope;
+    uint32_t widx = 0u;
+    if (iui_win_resolve(ctx, m->win, &widx) &&
+        !iui_scope_is_null(ctx->wins.svc_scope[widx]) &&
+        iui_scope_is_alive(ctx, ctx->wins.svc_scope[widx])) {
+        sc = ctx->wins.svc_scope[widx];
+    }
+    iui_node_t saved_last = ctx->build_last;
+    iui_scope_push(ctx, sc);
+    m->tip_box = iui_node_create(ctx, IUI_NODE_BOX);
+    iui_node_append(ctx, host, m->tip_box);
     {
         iui_layout_in_t li = iui_layout_in_default();
         li.display          = IUI_DISPLAY_NONE;
@@ -5298,6 +5363,23 @@ iui_tooltip_mgr_t *iui_tooltip_mgr_create(iui_ctx_t *ctx, iui_win_t win) {
     IUI_MOUNT(ctx, m->tip_box) {
         m->tip_txt = iui_build_text(ctx, "", &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true });
     }
+    iui_scope_pop(ctx);
+    ctx->build_last = saved_last;
+    return iui_node_is_alive(ctx, m->tip_box) && iui_node_is_alive(ctx, m->tip_txt);
+}
+
+iui_tooltip_mgr_t *iui_tooltip_mgr_create(iui_ctx_t *ctx, iui_win_t win) {
+    if (!ctx) return NULL;
+    iui_node_t wroot = iui_win_root(ctx, win);
+    if (iui_node_is_null(wroot)) return NULL;
+    iui_tooltip_mgr_t *m = (iui_tooltip_mgr_t *)iui_mem_calloc(&ctx->alloc, 1u, sizeof(iui_tooltip_mgr_t));
+    if (!m) return NULL;
+    m->alloc    = ctx->alloc;
+    m->ctx      = ctx;
+    m->win      = win;
+    m->win_root = wroot;
+    m->delay_ms = 450u;
+    (void)tip_ensure_nodes(m, wroot);
     iui_on_cleanup(ctx, tip_mgr_cleanup, m);
     return m;
 }
@@ -5309,6 +5391,9 @@ void iui_tooltip_mgr_set_delay_ms(iui_tooltip_mgr_t *mgr, uint64_t delay_ms) {
 void iui_tooltip_show_for(iui_tooltip_mgr_t *mgr, iui_node_t target, const char *text) {
     if (!mgr || !text || !text[0] || !iui_node_is_alive(mgr->ctx, target)) return;
     tip_cancel_pending(mgr);
+    iui_node_t proot = find_portal_root_for_node(mgr->ctx, target);
+    if (!iui_node_is_alive(mgr->ctx, proot)) proot = mgr->win_root;
+    if (!tip_ensure_nodes(mgr, proot)) return;
     mgr->active_target = target;
     iui_node_set_text(mgr->ctx, mgr->tip_txt, text);
     uint32_t tidx = 0u;
@@ -5328,6 +5413,10 @@ void iui_tooltip_hide_for(iui_tooltip_mgr_t *mgr, iui_node_t target) {
     if (iui_node_eq(mgr->active_target, target)) {
         mgr->active_target = IUI_NODE_NULL;
         iui_node_set_display(mgr->ctx, mgr->tip_box, IUI_DISPLAY_NONE);
+        if (iui_node_is_alive(mgr->ctx, mgr->tip_box) && iui_node_is_alive(mgr->ctx, mgr->win_root) &&
+            !iui_node_eq(iui_node_parent(mgr->ctx, mgr->tip_box), mgr->win_root)) {
+            iui_node_append(mgr->ctx, mgr->win_root, mgr->tip_box);
+        }
     }
 }
 
@@ -5435,6 +5524,7 @@ struct iui_toast_mgr {
     iui_ctx_t       *ctx;
     iui_win_t        win;
     iui_node_t       win_root;
+    iui_node_t       host_root;
     iui_node_t       stack;
     uint32_t         focus_lid;
     iui_toast_item_t items[8];
@@ -5468,8 +5558,9 @@ static void toast_close_cb(iui_ev_t *ev, void *ud) {
 
 static void toast_avoid_focus(iui_toast_mgr_t *m) {
     if (!m || !m->ctx || !iui_node_is_alive(m->ctx, m->stack)) return;
-    float ww = 800.0f, wh = 600.0f;
-    iui_win_size(m->ctx, m->win, &ww, &wh);
+    iui_node_t host = iui_node_parent(m->ctx, m->stack);
+    iui_rect_t bounds = portal_bounds_for_node(m->ctx, m->win, host);
+    float ww = bounds.w, wh = bounds.h;
     float rem = (m->ctx->tokens.rem_px > 1.0f) ? m->ctx->tokens.rem_px : 16.0f;
     iui_align_t want_just  = IUI_END;
     iui_align_t want_align = IUI_END;
@@ -5480,10 +5571,12 @@ static void toast_avoid_focus(iui_toast_mgr_t *m) {
         float zone_w = fminf(rem * 24.0f, ww * 0.52f);
         float zone_h = fminf(rem * 12.0f, wh * 0.42f);
         if (fr.w > 0.5f && fr.h > 0.5f) {
-            bool in_r = (fr.x + fr.w) > (ww - zone_w);
-            bool in_l = fr.x < zone_w;
-            bool in_b = (fr.y + fr.h) > (wh - zone_h);
-            bool in_t = fr.y < (rem * 4.25f + zone_h);
+            float fx0 = fr.x - bounds.x;
+            float fy0 = fr.y - bounds.y;
+            bool in_r = (fx0 + fr.w) > (ww - zone_w);
+            bool in_l = fx0 < zone_w;
+            bool in_b = (fy0 + fr.h) > (wh - zone_h);
+            bool in_t = fy0 < (rem * 4.25f + zone_h);
             if (in_b && in_r) {
                 if (!in_t)      { want_just = IUI_START; want_align = IUI_END;   }
                 else if (!in_l) { want_just = IUI_END;   want_align = IUI_START; }
@@ -5534,18 +5627,22 @@ static void toast_mgr_cleanup(void *ud) {
     iui_mem_free(&a, m);
 }
 
-iui_toast_mgr_t *iui_toast_mgr_create(iui_ctx_t *ctx, iui_win_t win) {
-    if (!ctx) return NULL;
-    iui_node_t wroot = iui_win_root(ctx, win);
-    if (iui_node_is_null(wroot)) return NULL;
-    iui_toast_mgr_t *m = (iui_toast_mgr_t *)iui_mem_calloc(&ctx->alloc, 1u, sizeof(iui_toast_mgr_t));
-    if (!m) return NULL;
-    m->alloc    = ctx->alloc;
-    m->ctx      = ctx;
-    m->win      = win;
-    m->win_root = wroot;
-    m->stack    = iui_node_create(ctx, IUI_NODE_BOX);
-    iui_node_append(ctx, wroot, m->stack);
+static bool toast_ensure_stack(iui_toast_mgr_t *m) {
+    if (!m || !m->ctx) return false;
+    iui_ctx_t *ctx = m->ctx;
+    if (iui_node_is_alive(ctx, m->stack)) return true;
+    iui_node_t host = iui_node_is_alive(ctx, m->host_root) ? m->host_root : m->win_root;
+    if (!iui_node_is_alive(ctx, host)) return false;
+    iui_scope_t sc = ctx->root_scope;
+    uint32_t widx = 0u;
+    if (iui_win_resolve(ctx, m->win, &widx) &&
+        !iui_scope_is_null(ctx->wins.svc_scope[widx]) &&
+        iui_scope_is_alive(ctx, ctx->wins.svc_scope[widx])) {
+        sc = ctx->wins.svc_scope[widx];
+    }
+    iui_scope_push(ctx, sc);
+    m->stack = iui_node_create(ctx, IUI_NODE_BOX);
+    iui_node_append(ctx, host, m->stack);
     {
         iui_layout_in_t li = iui_layout_in_default();
         li.pos         = IUI_POS_ABSOLUTE;
@@ -5564,6 +5661,24 @@ iui_toast_mgr_t *iui_toast_mgr_create(iui_ctx_t *ctx, iui_win_t win) {
         st.pointer_events = IUI_PE_NONE;
         iui_node_set_style(ctx, m->stack, &st);
     }
+    iui_scope_pop(ctx);
+    return iui_node_is_alive(ctx, m->stack);
+}
+
+iui_toast_mgr_t *iui_toast_mgr_create(iui_ctx_t *ctx, iui_win_t win) {
+    if (!ctx) return NULL;
+    iui_node_t wroot = iui_win_root(ctx, win);
+    if (iui_node_is_null(wroot)) return NULL;
+    iui_node_t proot = find_portal_root_for_node(ctx, iui_builder_parent(ctx));
+    if (!iui_node_is_alive(ctx, proot)) proot = wroot;
+    iui_toast_mgr_t *m = (iui_toast_mgr_t *)iui_mem_calloc(&ctx->alloc, 1u, sizeof(iui_toast_mgr_t));
+    if (!m) return NULL;
+    m->alloc     = ctx->alloc;
+    m->ctx       = ctx;
+    m->win       = win;
+    m->win_root  = wroot;
+    m->host_root = proot;
+    (void)toast_ensure_stack(m);
     m->focus_lid = iui_node_on(ctx, wroot, IUI_EV_FOCUS, true, toast_focus_cap, m);
     iui_on_cleanup(ctx, toast_mgr_cleanup, m);
     return m;
@@ -5571,6 +5686,7 @@ iui_toast_mgr_t *iui_toast_mgr_create(iui_ctx_t *ctx, iui_win_t win) {
 
 void iui_toast_push(iui_toast_mgr_t *mgr, const char *message, iui_tone_t tone, uint64_t duration_ms) {
     if (!mgr || !message || !message[0]) return;
+    if (!toast_ensure_stack(mgr)) return;
     /* Cap simultaneous visible toasts so stacked notifications never obscure focused controls (WCAG 2.4.11) */
     while (mgr->active_count >= IUI_TOAST_MAX_VISIBLE) {
         int oldest = -1;
@@ -5594,10 +5710,13 @@ void iui_toast_push(iui_toast_mgr_t *mgr, const char *message, iui_tone_t tone, 
     mgr->active_count++;
 
     iui_ctx_t *ctx = mgr->ctx;
+    iui_rect_t bounds = portal_bounds_for_node(ctx, mgr->win, iui_node_parent(ctx, mgr->stack));
+    float rem = (ctx->tokens.rem_px > 1.0f) ? ctx->tokens.rem_px : 16.0f;
+    float max_card_w = fminf(rem * 22.0f, fmaxf(rem * 10.0f, bounds.w - rem * 2.0f));
     IUI_MOUNT(ctx, mgr->stack) {
         it->card = iui_build_box(ctx, &(iui_box_t){
             .layout = { .dir = IUI_DIR_ROW, .align_y = IUI_CENTER, .gap = iui_rem(0.6f),
-                        .pad = iui_pad_xy_rem(0.85f, 0.55f), .max_w = iui_rem(22.0f) },
+                        .pad = iui_pad_xy_rem(0.85f, 0.55f), .max_w = iui_px(max_card_w) },
             .style  = { .bg_tok = IUI_TOK_SURFACE_POPOVER, .border_tok = IUI_TOK_BORDER_SUBTLE,
                         .border_w = 1.0f, .radius_rem = 0.60f, .elev = IUI_ELEV_3,
                         .inner_rim = 0.15f, .backdrop_blur = 18.0f },
@@ -5970,6 +6089,8 @@ iui_palette_t *iui_palette_create(iui_ctx_t *ctx, iui_win_t win) {
     if (!ctx) return NULL;
     iui_node_t wroot = iui_win_root(ctx, win);
     if (iui_node_is_null(wroot)) return NULL;
+    iui_node_t proot = find_portal_root_for_node(ctx, iui_builder_parent(ctx));
+    if (!iui_node_is_alive(ctx, proot)) proot = wroot;
     iui_palette_t *p = (iui_palette_t *)iui_mem_calloc(&ctx->alloc, 1u, sizeof(iui_palette_t));
     if (!p) return NULL;
     p->alloc     = ctx->alloc;
@@ -5979,7 +6100,7 @@ iui_palette_t *iui_palette_create(iui_ctx_t *ctx, iui_win_t win) {
     p->query_doc = iui_doc_create(ctx, "");
 
     p->scrim = iui_node_create(ctx, IUI_NODE_BOX);
-    iui_node_append(ctx, wroot, p->scrim);
+    iui_node_append(ctx, proot, p->scrim);
     {
         iui_layout_in_t li = iui_layout_in_default();
         li.display     = IUI_DISPLAY_NONE;
@@ -6449,6 +6570,7 @@ struct iui_inspector {
     iui_node_t  hover_tag_txt;
     iui_node_t  hud_card;
     iui_node_t  hud_txt;
+    iui_node_t  hud_close_btn;
     iui_sig_t   enabled_sig;
     uint32_t    key_lid;
     uint32_t    move_lid;
@@ -6610,16 +6732,22 @@ static void insp_position_hud(iui_inspector_t *in, bool target_in_bottom_left) {
     iui_win_size(in->ctx, in->win, &ww, &wh);
     const iui_tokens_t *tok = iui_ctx_tokens(in->ctx);
     float rem = (tok && tok->rem_px > 1.0f) ? tok->rem_px : 14.0f;
-    float pad = fmaxf(10.0f, rem * 0.75f);
-    float max_w = fmaxf(160.0f, fminf(rem * 46.0f, ww - pad * 2.0f));
+    float pad = 12.0f;
+    float max_w = fminf(rem * 46.0f, fmaxf(140.0f, ww - pad * 2.0f));
     float pad_x = rem * 0.75f;
     float pad_y = rem * 0.45f;
-    float est_h = fmaxf(38.0f, rem * 2.4f);
+    float gap_x = rem * 0.55f;
+    float btn_w = fmaxf(28.0f, rem * 2.4f);
+    float est_w = max_w;
+    float est_h = fmaxf(btn_w + pad_y * 2.0f + 2.0f, rem * 2.4f);
     uint32_t tidx = 0u;
     if (iui_node_resolve(in->ctx, in->hud_txt, &tidx)) {
-        float inner_w = max_w > pad_x * 2.0f + 8.0f ? (max_w - pad_x * 2.0f - 4.0f) : 80.0f;
+        float inner_w = max_w - pad_x * 2.0f - gap_x - btn_w - 2.0f;
+        if (inner_w < 48.0f) inner_w = 48.0f;
         iui_vec2_t ts = iui_layout_measure_text_node(in->ctx, tidx, inner_w);
-        float mh = ceilf(ts.y + pad_y * 2.0f + 4.0f);
+        float mw = ceilf(ts.x + pad_x * 2.0f + gap_x + btn_w + 4.0f);
+        if (mw < est_w) est_w = mw;
+        float mh = ceilf(fmaxf(btn_w, ts.y) + pad_y * 2.0f + 4.0f);
         if (mh > est_h) est_h = mh;
     }
 
@@ -6630,14 +6758,17 @@ static void insp_position_hud(iui_inspector_t *in, bool target_in_bottom_left) {
             top_y = ir.y + ir.h + pad;
         }
     }
-    float bot_y = fmaxf(top_y, wh - est_h - pad);
+    float max_x = fmaxf(pad, ww - est_w - pad);
+    float max_y = fmaxf(pad, wh - est_h - pad);
+    float ix = iui_clampf(pad, pad, max_x);
+    float iy = iui_clampf(target_in_bottom_left ? top_y : (wh - est_h - pad), pad, max_y);
 
     uint32_t cidx = 0u;
     if (iui_node_resolve(in->ctx, in->hud_card, &cidx)) {
         iui_layout_ext_t *lx = iui_node_layout_ext_ensure(in->ctx, cidx);
         if (lx) {
-            lx->inset_x = iui_px(pad);
-            lx->inset_y = iui_px(target_in_bottom_left ? top_y : bot_y);
+            lx->inset_x = iui_px(ix);
+            lx->inset_y = iui_px(iy);
             lx->max_w   = iui_px(max_w);
         }
         iui_node_mark_dirty(in->ctx, in->hud_card, IUI_DIRTY_LAYOUT | IUI_DIRTY_PAINT);
@@ -6762,7 +6893,7 @@ static void insp_update_visual(iui_inspector_t *in) {
     bool in_bottom = false;
     if (iui_node_is_null(cur)) {
         snprintf(buf, sizeof(buf),
-                 "Inspector Active \xE2\x80\x94 Hover to inspect, click to pin (Esc to close)");
+                 "Inspector Active \xE2\x80\x94 Tap or hover to inspect (Esc or \xE2\x9C\x95 to close)");
     } else {
         iui_rect_t r = iui_node_rect(in->ctx, cur);
         iui_a11y_info_t ai;
@@ -6837,6 +6968,16 @@ static void insp_down_cap(iui_ev_t *ev, void *ud) {
         }
         in->hovered = ev->target;
         insp_update_visual(in);
+        ev->stop_propagation = true;
+        ev->prevent_default  = true;
+    }
+}
+
+static void insp_on_close_btn(iui_ev_t *ev, void *ud) {
+    iui_inspector_t *in = (iui_inspector_t *)ud;
+    if (!in) return;
+    iui_inspector_set_enabled(in, false);
+    if (ev) {
         ev->stop_propagation = true;
         ev->prevent_default  = true;
     }
@@ -6966,16 +7107,19 @@ iui_inspector_t *iui_inspector_create(iui_ctx_t *ctx, iui_win_t win) {
         iui_node_set_pointer_events(ctx, in->hover_tag_txt, IUI_PE_NONE);
     }
 
-    /* Bottom-left HUD pill */
+    /* Bottom-left HUD pill with tappable Close (✕) button so touch users can always exit */
     in->hud_card = iui_node_create(ctx, IUI_NODE_BOX);
     iui_node_append(ctx, in->overlay, in->hud_card);
     {
         iui_layout_in_t li = iui_layout_in_default();
-        li.pos     = IUI_POS_ABSOLUTE;
-        li.inset_x = iui_rem(0.75f);
-        li.inset_y = iui_rem(0.75f);
-        li.pad     = iui_pad_xy_rem(0.75f, 0.45f);
-        li.max_w   = iui_rem(46.0f);
+        li.pos         = IUI_POS_ABSOLUTE;
+        li.dir         = IUI_DIR_ROW;
+        li.align_items = IUI_CENTER;
+        li.gap_x       = iui_rem(0.55f);
+        li.inset_x     = iui_rem(0.75f);
+        li.inset_y     = iui_rem(0.75f);
+        li.pad         = iui_pad_xy_rem(0.75f, 0.45f);
+        li.max_w       = iui_rem(46.0f);
         iui_node_set_layout(ctx, in->hud_card, &li);
         iui_style_t st = iui_style_default();
         st.bg_kind          = IUI_BG_SOLID;
@@ -6986,15 +7130,41 @@ iui_inspector_t *iui_inspector_create(iui_ctx_t *ctx, iui_win_t win) {
         st.elev             = IUI_ELEV_3;
         st.inner_rim        = 0.15f;
         /* Keep Inspector HUD pill crisp opaque popover (0 extra full-screen Kawase blur passes at z=960) */
-        st.pointer_events   = IUI_PE_NONE;
+        st.pointer_events   = IUI_PE_AUTO;
         iui_node_set_style(ctx, in->hud_card, &st);
     }
     IUI_MOUNT(ctx, in->hud_card) {
         in->hud_txt = iui_build_text(ctx, "Inspector Active", &(iui_text_t){
-            .role = IUI_TYPE_CODE, .fg_tok = IUI_TOK_FG_PRIMARY, .monospace = true,
+            .role = IUI_TYPE_CODE_SM, .fg_tok = IUI_TOK_FG_PRIMARY, .monospace = true,
             .wrap = true, .non_selectable = true,
         });
         iui_node_set_pointer_events(ctx, in->hud_txt, IUI_PE_NONE);
+        {
+            uint32_t tidx = 0u;
+            if (iui_node_resolve(ctx, in->hud_txt, &tidx)) {
+                ctx->nodes.layout_hot[tidx].flex_shrink = 1.0f;
+                iui_layout_ext_t *tlx = iui_node_layout_ext_ensure(ctx, tidx);
+                if (tlx) tlx->min_w = iui_px(0.0f);
+            }
+        }
+        in->hud_close_btn = iui_build_icon_button(ctx, &(iui_icon_btn_t){
+            .icon       = IUI_ICON_CLOSE,
+            .a11y_label = "Close Element Inspector",
+            .variant    = IUI_BTN_GHOST,
+            .on_click   = insp_on_close_btn,
+            .ud         = in,
+        });
+        {
+            uint32_t bidx = 0u;
+            if (iui_node_resolve(ctx, in->hud_close_btn, &bidx)) {
+                ctx->nodes.layout_hot[bidx].flex_shrink = 0.0f;
+                iui_layout_ext_t *blx = iui_node_layout_ext_ensure(ctx, bidx);
+                if (blx) {
+                    blx->min_w = iui_rem(2.4f);
+                    blx->min_h = iui_rem(2.4f);
+                }
+            }
+        }
     }
     insp_position_hud(in, false);
 
@@ -7487,6 +7657,7 @@ typedef struct {
     float              pref_x;
     float              last_wrap_w;
     float              last_box_h;
+    float              last_dpi;
     float              scroll_y;
     iui_ta_vline_t    *lines;
     uint32_t           line_count;
@@ -7752,13 +7923,21 @@ static float ta_inner_wrap_w(iui_ctx_t *ctx, const iui_ta_rt_t *rt) {
     return rem * 20.0f;
 }
 
+static float ta_line_height(const iui_ctx_t *ctx, iui_node_t box, float fpx) {
+    return iui_snap_phys_px(ceilf(fpx * 1.38f), iui_node_dpi_scale(ctx, box));
+}
+
 static void iui_ta_sync_view(iui_ctx_t *ctx, iui_ta_rt_t *rt) {
     if (!ctx || !rt || !iui_node_is_alive(ctx, rt->box)) return;
     const iui_tokens_t *tok = iui_ctx_tokens(ctx);
     float rem    = (tok && tok->rem_px > 1.0f) ? tok->rem_px : 14.0f;
     float fpx    = rt->monospace ? tok->fs_code : tok->fs_body;
-    float line_h = ceilf(fpx * 1.38f);
+    float dpi    = iui_node_dpi_scale(ctx, rt->box);
+    float raw_lh = ceilf(fpx * 1.38f);
+    float lh_phys = (dpi >= 0.5f) ? roundf(raw_lh * dpi) : raw_lh;
+    float line_h = ta_line_height(ctx, rt->box, fpx);
     float pad_y  = ceilf(rem * 0.45f);
+    rt->last_dpi = dpi;
 
     ta_sync_border(ctx, rt);
 
@@ -7850,7 +8029,7 @@ static void iui_ta_sync_view(iui_ctx_t *ctx, iui_ta_rt_t *rt) {
             continue;
         }
         const iui_ta_vline_t *vl = &rt->lines[r];
-        float ly = (float)r * line_h;
+        float ly = (dpi >= 0.5f) ? (((float)r * lh_phys) / dpi) : ((float)r * line_h);
 
         uint32_t tidx = 0u;
         if (iui_node_resolve(ctx, sl->txt_node, &tidx)) {
@@ -7930,7 +8109,7 @@ static void iui_ta_sync_view(iui_ctx_t *ctx, iui_ta_rt_t *rt) {
     float caret_x = (cl_off > 0u)
                   ? iui_measure_advance_px(ctx, vstr + cvl->byte_start, cl_off, fpx, rt->monospace)
                   : 0.0f;
-    float caret_y = (float)crow * line_h;
+    float caret_y = (dpi >= 0.5f) ? (((float)crow * lh_phys) / dpi) : ((float)crow * line_h);
 
     iui_rect_t brect = iui_node_rect(ctx, rt->box);
     rt->last_box_h = brect.h;
@@ -8004,7 +8183,7 @@ static uint32_t iui_ta_hit_pos(iui_ctx_t *ctx, iui_ta_rt_t *rt, float world_x, f
     const iui_tokens_t *tok = iui_ctx_tokens(ctx);
     float rem    = (tok && tok->rem_px > 1.0f) ? tok->rem_px : 14.0f;
     float fpx    = rt->monospace ? tok->fs_code : tok->fs_body;
-    float line_h = ceilf(fpx * 1.38f);
+    float line_h = ta_line_height(ctx, rt->box, fpx);
     float pad_x  = rem * 0.65f;
     float pad_y  = ceilf(rem * 0.45f);
 
@@ -8281,7 +8460,9 @@ static void iui_ta_on_layout(iui_ctx_t *ctx, iui_node_t node, iui_rect_t rect, v
     iui_ta_rt_t *rt = (iui_ta_rt_t *)ud;
     if (!rt || rt->in_layout_sync) return;
     float nw = ta_inner_wrap_w(ctx, rt);
-    if (fabsf(nw - rt->last_wrap_w) > 0.5f || fabsf(rect.h - rt->last_box_h) > 0.5f) {
+    float dpi = iui_node_dpi_scale(ctx, rt->box);
+    if (fabsf(dpi - rt->last_dpi) > 0.005f ||
+        fabsf(nw - rt->last_wrap_w) > 0.5f || fabsf(rect.h - rt->last_box_h) > 0.5f) {
         rt->in_layout_sync = true;
         iui_ta_sync_view(ctx, rt);
         rt->in_layout_sync = false;
@@ -8297,7 +8478,7 @@ iui_node_t iui_build_textarea(iui_ctx_t *ctx, const iui_textarea_t *spec) {
     float rem    = (tok && tok->rem_px > 1.0f) ? tok->rem_px : 14.0f;
     bool  mono   = spec ? spec->monospace : false;
     float fpx    = mono ? tok->fs_code : tok->fs_body;
-    float line_h = ceilf(fpx * 1.38f);
+    float line_h = ta_line_height(ctx, IUI_NODE_NULL, fpx);
     float pad_y  = ceilf(rem * 0.45f);
 
     iui_node_t box = iui_build_box(ctx, &(iui_box_t){

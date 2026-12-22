@@ -97,6 +97,193 @@ typedef struct {
 #include "../examples/flagship_site/site_api_data.h"
 #include "../examples/flagship_site/site_components_data.h"
 
+/* ==================== Supplemental Component & Topic Docs ==================== */
+
+static const site_comp_prop_t k_props_prose[] = {
+    { "text",           "const char *",             "required",              "Plain UTF-8 prose; backticked `code` spans render as 88% optical pills." },
+    { "role",           "iui_type_role_t",          "IUI_TYPE_BODY",         "Typographic role controlling base font size and line-height." },
+    { "fg_tok",         "iui_color_tok_t",          "IUI_TOK_FG_SECONDARY",  "Semantic foreground color token resolved atomically per theme." },
+    { "wrap / no_wrap", "bool",                     "wrap=true",             "Prose wraps by default; set .no_wrap = true for single-line spans." },
+    { "selectable",     "bool",                     "true",                  "Drag-selectable by default; set .non_selectable = true to disable." },
+    { "resolve_link",   "iui_prose_link_resolve_fn","NULL",                  "Optional resolver returning non-zero link_id for clickable Quick-Doc chips." },
+    { "on_link_click",  "iui_span_click_fn",        "NULL",                  "Callback invoked when the reader clicks a resolved code-chip link." },
+    { "a11y_label",     "const char *",             "NULL",                  "Optional explicit accessible name override." },
+};
+
+static const site_comp_prop_t k_props_textarea[] = {
+    { "doc",            "iui_doc_t",                "auto-created",          "Optional UTF-8 gap-buffer handle; auto-created & scope-owned if NULL." },
+    { "value_sig",      "iui_sig_t (str)",          "IUI_SIG_NULL",          "Optional bidirectional UTF-8 string signal synced on edit." },
+    { "placeholder",    "const char *",             "NULL",                  "Hint text shown when the document is empty." },
+    { "a11y_label",     "const char *",             "required",              "Accessible label announced by screen readers and igni ctl locators." },
+    { "min_rows",       "uint32_t",                 "3u",                    "Minimum visible soft-wrapped text rows." },
+    { "max_rows",       "uint32_t",                 "6u",                    "Maximum auto-grow rows before switching to smooth vertical scroll." },
+    { "monospace",      "bool",                     "false",                 "false = proportional body font, true = monospace font." },
+    { "submit_on_enter","bool",                     "false",                 "true: Enter submits & Shift+Enter inserts newline; false: Ctrl+Enter submits." },
+    { "on_change",      "iui_text_change_fn",       "NULL",                  "Callback fired on insert, delete, paste, undo, or redo." },
+    { "on_submit",      "iui_text_change_fn",       "NULL",                  "Callback fired on Enter (submit_on_enter=true) or Ctrl+Enter." },
+};
+
+static const site_comp_page_t k_extra_comp_pages[2] = {
+    {
+        .slug         = "prose",
+        .category     = "Text & Code",
+        .title        = "Prose (Inline Code Chips)",
+        .short_label  = "IUI_PROSE",
+        .subtitle     = "Proportional UTF-8 prose with 88% optical inline backtick code chips, reserved pill insets, and clickable Quick-Doc links.",
+        .badge        = "88% Chips",
+        .overview     = "IUI_PROSE parses inline `backtick` tokens in pure C11 with zero templating DSL, rendering monospace chips at 88% optical scale "
+                        "(iui_span_font_px) with reserved inner padding plus outer breathing gaps (iui_span_pill_insets) so adjacent punctuation "
+                        "never collides with pill edges. Optional resolve_link / on_link_click callbacks wire clickable API Quick-Doc popovers.",
+        .code_title   = "components/prose_example.c",
+        .code_snippet =
+            "IUI_PROSE(&(iui_prose_t){\n"
+            "    .text          = \"Call `iui_scope_alloc()` inside `on_mount()` for zero-leak state.\",\n"
+            "    .role          = IUI_TYPE_BODY,\n"
+            "    .fg_tok        = IUI_TOK_FG_SECONDARY,\n"
+            "    .resolve_link  = resolve_api_symbol,\n"
+            "    .on_link_click = open_quick_doc,\n"
+            "    .ud            = app,\n"
+            "});",
+        .kb_contract  = "Drag-selectable and copyable by default (Ctrl+C). Clickable code chips expose pointer cursor and invoke on_link_click with their resolved link_id.",
+        .wcag_contract= "iui_audit_window() checks every inline code-chip span for >= 4.5:1 WCAG AA contrast against its pill background across all Dark and Light presets.",
+        .props        = k_props_prose,
+        .prop_count   = (uint32_t)(sizeof(k_props_prose) / sizeof(k_props_prose[0])),
+    },
+    {
+        .slug         = "textarea",
+        .category     = "Text & Code",
+        .title        = "TextArea (Soft-Wrapping Multi-Line Input)",
+        .short_label  = "IUI_TEXTAREA",
+        .subtitle     = "Proportional multi-line soft-wrapping text area backed by growable UTF-8 gap-buffer iui_doc_t.",
+        .badge        = "Soft-Wrap",
+        .overview     = "IUI_TEXTAREA provides soft-wrapping multi-line text editing for comments, notes, and prompts without fixed 4 KB caps. "
+                        "It grows smoothly between min_rows and max_rows before scrolling, shares iui_doc_t undo/redo, clipboard, IME preedit, "
+                        "and crisp 2px physical-pixel SDF carets, and auto-owns its document when .doc is omitted.",
+        .code_title   = "components/textarea_example.c",
+        .code_snippet =
+            "IUI_TEXTAREA(&(iui_textarea_t){\n"
+            "    .value_sig       = note_sig.sig,\n"
+            "    .placeholder     = \"Write review feedback...\",\n"
+            "    .a11y_label      = \"Review comment\",\n"
+            "    .min_rows        = 3u,\n"
+            "    .max_rows        = 6u,\n"
+            "    .submit_on_enter = true,\n"
+            "    .on_submit       = on_post_comment,\n"
+            "    .ud              = app,\n"
+            "});",
+        .kb_contract  = "Arrows, Shift+Arrows, Ctrl+Left/Right word jump, Home/End, Ctrl+A/C/X/V, Ctrl+Z/Y undo/redo. Enter submits and Shift+Enter inserts a newline when submit_on_enter=true; otherwise Enter inserts a newline and Ctrl+Enter submits.",
+        .wcag_contract= "Exposes IUI_A11Y_ROLE_TEXTBOX with required a11y_label, visible 2px focus ring, >= 4.5:1 text contrast, and physical-pixel caret alignment at 1.0x/1.25x/1.5x DPI.",
+        .props        = k_props_textarea,
+        .prop_count   = (uint32_t)(sizeof(k_props_textarea) / sizeof(k_props_textarea[0])),
+    },
+};
+
+static const site_comp_catalog_item_t k_extra_comp_catalog[2] = {
+    { "Prose",    "Text & Code", 4u, "88% Chips", "Inline backtick code-chip prose with 88% optical scale, reserved pill insets & Quick-Doc links.", IUI_ICON_FILE },
+    { "TextArea", "Text & Code", 4u, "Soft-Wrap", "Soft-wrapping proportional multi-line text area backed by growable UTF-8 gap-buffer iui_doc_t.", IUI_ICON_CODE },
+};
+
+static const site_doc_page_t k_extra_docs[3] = {
+    {
+        .slug         = "workbench",
+        .section      = "Quality & Tooling",
+        .title        = "Workbench-First Live Co-Development (igni workbench)",
+        .subtitle     = "Sub-2ms route-preserving .so hot-reload studio with Breakpoint/Zoom/Theme switches, Element Inspector, and Figma-style Inline Review Comments.",
+        .badge        = "Studio",
+        .lead         = "Start every UI design, layout, component, and visual polish task inside `igni workbench` instead of editing blind. Humans and AI agents share the exact same live canvas over `--ctl-sock` with `< 2 ms` route-preserving `.so` hot-reloads.",
+        .body_a       = "Toggle Breakpoints (`Full`/`XS`/`SM`/`MD`/`LG`), Zoom (`100%`/`125%`/`150%`), Dark/Light themes, the Element Inspector (`Ctrl+Shift+I`), and Figma-style Inline Review Comments (`Ctrl+Shift+C`). Universal Portal-Root Containment (`iui_node_set_portal_root()`) clamps every modal, drawer, popover, menu, tooltip, and toast cleanly inside the preview stage.",
+        .heading_b    = "Live Co-Development & Inline Comment Loop",
+        .body_b       = "Launch the live studio with `--live`, inspect open review pins with `igni ctl comments --open`, save your C11 edit to trigger `inotify` rebuild + reload, verify zero issues with `assert-audit`, and resolve pins in place.",
+        .code_title   = "workbench_loop.sh",
+        .code_snippet =
+            "# 1. Launch live hot-reloading Workbench (--live exposes /tmp/ignite-workbench.sock)\n"
+            "./bin/igni workbench --module build/flagship_site_mod.so \\\n"
+            "  --watch examples/flagship_site --build-cmd \"make flagship-mod\" --live\n"
+            "\n"
+            "# 2. Read pins, hot-reload edits (< 2 ms), audit & resolve\n"
+            "./bin/igni ctl --sock /tmp/ignite-workbench.sock comments --open\n"
+            "./bin/igni ctl --sock /tmp/ignite-workbench.sock reload\n"
+            "./bin/igni ctl --sock /tmp/ignite-workbench.sock assert-audit\n"
+            "./bin/igni ctl --sock /tmp/ignite-workbench.sock comment-resolve 1 \"Fixed & verified.\"",
+        .demo_title   = "Workbench Studio",
+        .demo_caption = "Live .so hot-reload studio with universal portal-root containment.",
+    },
+    {
+        .slug         = "testing",
+        .section      = "Quality & Tooling",
+        .title        = "Zero-Browser Pure-C11 Verification & Testing",
+        .subtitle     = "Workbench-first co-development backed by igni lint, multi-DPI igni verify --dpi, igni audit --explore, Playwright-grade igni ctl, and igni doctor --check-drift.",
+        .badge        = "Testing",
+        .lead         = "Every test, layout/WCAG matrix, touch gesture, and pixel-diff runs natively inside one compiled pure-C11 binary (`bin/igni`, plus static `bin/musl/igni`) with zero browser, zero Node, and zero Python.",
+        .body_a       = "`igni verify --dpi 1.0,1.25,1.5` fans out warm headless workers across viewports, fractional DPI scales, font sizes, and Dark/Light themes — mechanically enforcing all 15 WCAG/layout rules, Universal Portal-Root Containment (`iui_node_is_portal_root()`), and per-span `IUI_PROSE` code-chip contrast. `igni ctl` exercises real desktop & core touch input (`dpi`, `touch-down/move/up/cancel`, `touch-tap`, `touch-swipe`, `hover-label`, `drag-label`, `screenshot-node`, `screenshot-full`).",
+        .heading_b    = "The Automated Mechanical Safety Net",
+        .body_b       = "Run these four zero-browser gates around your live `igni workbench` session before signing off any UI change.",
+        .code_title   = "verify_loop.sh",
+        .code_snippet =
+            "# 1. Token-aware design-system & core-isolation static lint\n"
+            "./bin/igni lint --json examples/hello_app/main.c\n"
+            "\n"
+            "# 2. Parallel multi-viewport x fractional-DPI x font x theme matrix\n"
+            "./bin/igni verify --json --bin ./bin/ignite-ui-site --view \"home:\" \\\n"
+            "  --viewports 310x620,450x540,760x620,1040x700,1280x760 \\\n"
+            "  --dpi 1.0,1.25,1.5 --fonts 12,16,20 --themes dark,light\n"
+            "\n"
+            "# 3. Stateful exploration + 0.0000% Dark<->Light roundtrip + anti-flicker\n"
+            "./bin/igni audit --bin ./bin/ignite-ui-site --explore --json\n"
+            "\n"
+            "# 4. Core touch swipe & DPI journey + zero-drift / web-shell hygiene gate\n"
+            "./bin/igni ctl run --bin ./bin/ignite-ui-site --size 390x844 --dpi 1.25 \\\n"
+            "  --cmd 'assert-audit; touch-swipe 195 620 195 220 10 16; assert-audit'\n"
+            "./bin/igni doctor --check-drift --json",
+        .demo_title   = "Pure-C11 Verification",
+        .demo_caption = "Zero-browser automated mechanical gates.",
+    },
+    {
+        .slug         = "backends",
+        .section      = "Quality & Tooling",
+        .title        = "Native Linux, WebAssembly & Thin-Host Core-First Law",
+        .subtitle     = "Pluggable iui_backend_vtable_t, core touch input (iui_input_touch_*), Physical-Pixel Text Parity, Universal Portal-Root Containment, and Mobile Web Shell hygiene.",
+        .badge        = "Ch. 12",
+        .lead         = "Ignite UI keeps its entire core engine in pure ISO C11 with zero OS or GPU headers. Under the Thin-Host / Core-First Law, platform hosts (`wayland`, `wasm`, `site/ignite_host.js`) ONLY forward raw OS events (`iui_input_pointer_*`, `iui_input_touch_down/move/up/cancel`, `iui_input_wheel`, `iui_input_key`, `iui_input_text`) and execute pre-computed render plans — never duplicating touch momentum physics or font-size rounding in JS or platform glue.",
+        .body_a       = "Every backend enforces Physical-Pixel Text Parity (`phys_px = max(8, round(logical_px * scale))`) with dynamic overhang padding so fractional DPI scales (`1.25x`, `1.5x`) wrap, hit-test, and render identically across Vulkan and WASM. Universal Portal-Root Containment (`iui_node_set_portal_root()` / `iui_node_is_portal_root()`) clamps all overlays inside their enclosing stage. `site/index.html` and `site/ignite_host.js` follow the Mobile Web Shell contract (`100dvh`, `visualViewport`, `overscroll-behavior: none`), mechanically audited by `igni doctor --check-drift`.",
+        .heading_b    = "Build & Verify Across Native, Fractional DPI & WASM",
+        .body_b       = "Compile one pure `.c` app to native Linux Wayland+Vulkan and freestanding `wasm32` (WebGPU + WebGL2), then verify touch scrolling, fractional DPI parity, and Web-Shell hygiene natively with zero browser required.",
+        .code_title   = "deploy/build_and_verify_backends.sh",
+        .code_snippet =
+            "# 1. Linux native build against installed Ignite UI SDK\n"
+            "cc -std=c11 -O2 main.c $(pkg-config --static --cflags --libs igniteui) -o my_app\n"
+            "\n"
+            "# 2. Freestanding WebAssembly build (Clang + wasm-ld, zero Emscripten/Node)\n"
+            "make wasm-site\n"
+            "\n"
+            "# 3. Verify fractional DPI parity, core touch physics & Web-Shell hygiene natively\n"
+            "./bin/igni verify --bin ./bin/ignite-ui-site --view \"home:\" \\\n"
+            "  --viewports 310x620,1280x760 --dpi 1.0,1.25,1.5 --fonts 14 --themes dark,light\n"
+            "./bin/igni ctl run --bin ./bin/ignite-ui-site --size 390x844 \\\n"
+            "  --cmd 'touch-swipe 195 620 195 220 10 16; assert-audit'\n"
+            "./bin/igni doctor --check-drift --json",
+        .demo_title   = "Targets & Thin-Host Contract",
+        .demo_caption = "Pure-C11 core isolation across Linux Wayland+Vulkan and freestanding WASM.",
+    },
+};
+
+#define EXTRA_COMP_COUNT ((uint32_t)(sizeof(k_extra_comp_pages) / sizeof(k_extra_comp_pages[0])))
+#define EXTRA_DOC_COUNT  ((uint32_t)(sizeof(k_extra_docs) / sizeof(k_extra_docs[0])))
+
+static const site_doc_page_t *find_extra_doc_by_slug(const char *slug) {
+    for (uint32_t i = 0u; i < EXTRA_DOC_COUNT; i++) {
+        if (strcmp(k_extra_docs[i].slug, slug) == 0) return &k_extra_docs[i];
+    }
+    return NULL;
+}
+
+static bool catalog_has_comp_name(const site_comp_catalog_item_t *cat, uint32_t cat_n, const char *name) {
+    for (uint32_t i = 0u; i < cat_n; i++) {
+        if (strcmp(cat[i].name, name) == 0) return true;
+    }
+    return false;
+}
+
 static const char *api_kind_name(site_api_kind_t k) {
     switch (k) {
         case SITE_API_MACRO: return "macro";
@@ -135,6 +322,20 @@ static bool str_ieq(const char *a, const char *b) {
         if (tolower((unsigned char)*a) != tolower((unsigned char)*b)) return false;
         a++; b++;
     }
+    return *a == '\0' && *b == '\0';
+}
+
+static bool str_norm_ieq(const char *a, const char *b) {
+    if (!a || !b) return false;
+    while (*a || *b) {
+        while (*a && (*a == ' ' || *a == '_' || *a == '-')) a++;
+        while (*b && (*b == ' ' || *b == '_' || *b == '-')) b++;
+        if (!*a || !*b) break;
+        if (tolower((unsigned char)*a) != tolower((unsigned char)*b)) return false;
+        a++; b++;
+    }
+    while (*a && (*a == ' ' || *a == '_' || *a == '-')) a++;
+    while (*b && (*b == ' ' || *b == '_' || *b == '-')) b++;
     return *a == '\0' && *b == '\0';
 }
 
@@ -327,11 +528,44 @@ static int cmd_list(bool json) {
     const site_studio_file_t *sf0 = site_get_studio_file(0u);
     (void)sf0;
 
+    uint32_t extra_comp_add = 0u;
+    for (uint32_t i = 0u; i < EXTRA_COMP_COUNT; i++) {
+        if (!catalog_has_comp_name(cat, cat_n, k_extra_comp_catalog[i].name)) extra_comp_add++;
+    }
+    uint32_t total_comps = cat_n + extra_comp_add;
+
+    uint32_t extra_doc_add = 0u;
+    for (uint32_t i = 0u; i < EXTRA_DOC_COUNT; i++) {
+        bool in_base = false;
+        for (uint32_t j = 0u; j < SITE_DOC_COUNT; j++) {
+            if (strcmp(site_get_doc_page(j)->slug, k_extra_docs[i].slug) == 0) { in_base = true; break; }
+        }
+        if (!in_base) extra_doc_add++;
+    }
+    uint32_t total_docs = SITE_DOC_COUNT + extra_doc_add;
+
     if (json) {
-        printf("{\"ok\":true,\"version\":\"0.1.0\",\"docs\":[");
+        printf("{\"ok\":true,\"version\":\"" IGNI_VERSION "\",\"docs\":[");
+        uint32_t d_out = 0u;
         for (uint32_t i = 0u; i < SITE_DOC_COUNT; i++) {
             const site_doc_page_t *p = site_get_doc_page(i);
-            if (i > 0u) putchar(',');
+            const site_doc_page_t *ov = find_extra_doc_by_slug(p->slug);
+            if (ov) p = ov;
+            if (d_out++ > 0u) putchar(',');
+            printf("{\"slug\":"); json_str(p->slug);
+            printf(",\"section\":"); json_str(p->section);
+            printf(",\"title\":"); json_str(p->title);
+            printf(",\"badge\":"); json_str(p->badge);
+            putchar('}');
+        }
+        for (uint32_t i = 0u; i < EXTRA_DOC_COUNT; i++) {
+            bool in_base = false;
+            for (uint32_t j = 0u; j < SITE_DOC_COUNT; j++) {
+                if (strcmp(site_get_doc_page(j)->slug, k_extra_docs[i].slug) == 0) { in_base = true; break; }
+            }
+            if (in_base) continue;
+            const site_doc_page_t *p = &k_extra_docs[i];
+            if (d_out++ > 0u) putchar(',');
             printf("{\"slug\":"); json_str(p->slug);
             printf(",\"section\":"); json_str(p->section);
             printf(",\"title\":"); json_str(p->title);
@@ -348,15 +582,35 @@ static int cmd_list(bool json) {
             printf(",\"badge\":"); json_str(p->badge);
             putchar('}');
         }
+        for (uint32_t i = 0u; i < EXTRA_COMP_COUNT; i++) {
+            const site_comp_page_t *p = &k_extra_comp_pages[i];
+            putchar(',');
+            printf("{\"slug\":"); json_str(p->slug);
+            printf(",\"category\":"); json_str(p->category);
+            printf(",\"title\":"); json_str(p->title);
+            printf(",\"badge\":"); json_str(p->badge);
+            putchar('}');
+        }
         printf("],\"components\":[");
+        uint32_t c_out = 0u;
         for (uint32_t i = 0u; i < cat_n; i++) {
             const site_comp_page_t *pg = site_get_comp_page(cat[i].page_idx);
-            if (i > 0u) putchar(',');
+            if (c_out++ > 0u) putchar(',');
             printf("{\"name\":"); json_str(cat[i].name);
             printf(",\"category\":"); json_str(cat[i].category);
             printf(",\"page\":"); json_str(pg->slug);
             printf(",\"badge\":"); json_str(cat[i].badge);
             printf(",\"summary\":"); json_str(cat[i].summary);
+            putchar('}');
+        }
+        for (uint32_t i = 0u; i < EXTRA_COMP_COUNT; i++) {
+            if (catalog_has_comp_name(cat, cat_n, k_extra_comp_catalog[i].name)) continue;
+            if (c_out++ > 0u) putchar(',');
+            printf("{\"name\":"); json_str(k_extra_comp_catalog[i].name);
+            printf(",\"category\":"); json_str(k_extra_comp_catalog[i].category);
+            printf(",\"page\":"); json_str(k_extra_comp_pages[i].slug);
+            printf(",\"badge\":"); json_str(k_extra_comp_catalog[i].badge);
+            printf(",\"summary\":"); json_str(k_extra_comp_catalog[i].summary);
             putchar('}');
         }
         printf("],\"api_symbol_count\":%u,\"skills\":[", (unsigned)SITE_API_SYM_COUNT);
@@ -371,15 +625,29 @@ static int cmd_list(bool json) {
         return 0;
     }
 
-    printf("Ignite UI v0.1.0 Documentation Index\n\n");
-    printf("Guides (%u):\n", SITE_DOC_COUNT);
+    printf("Ignite UI " IGNITE_UI_VERSION_TAG " Documentation Index\n\n");
+    printf("Guides (%u):\n", total_docs);
     for (uint32_t i = 0u; i < SITE_DOC_COUNT; i++) {
         const site_doc_page_t *p = site_get_doc_page(i);
+        const site_doc_page_t *ov = find_extra_doc_by_slug(p->slug);
+        if (ov) p = ov;
         printf("  %-18s  [%s] %s\n", p->slug, p->section, p->title);
     }
-    printf("\nComponent Wiki Pages (%u pages, %u components):\n", SITE_COMP_COUNT, cat_n);
+    for (uint32_t i = 0u; i < EXTRA_DOC_COUNT; i++) {
+        bool in_base = false;
+        for (uint32_t j = 0u; j < SITE_DOC_COUNT; j++) {
+            if (strcmp(site_get_doc_page(j)->slug, k_extra_docs[i].slug) == 0) { in_base = true; break; }
+        }
+        if (in_base) continue;
+        printf("  %-18s  [%s] %s\n", k_extra_docs[i].slug, k_extra_docs[i].section, k_extra_docs[i].title);
+    }
+    printf("\nComponent Wiki Pages (%u pages, %u components):\n", SITE_COMP_COUNT + EXTRA_COMP_COUNT, total_comps);
     for (uint32_t i = 0u; i < SITE_COMP_COUNT; i++) {
         const site_comp_page_t *p = site_get_comp_page(i);
+        printf("  %-18s  [%s] %s\n", p->slug, p->category, p->title);
+    }
+    for (uint32_t i = 0u; i < EXTRA_COMP_COUNT; i++) {
+        const site_comp_page_t *p = &k_extra_comp_pages[i];
         printf("  %-18s  [%s] %s\n", p->slug, p->category, p->title);
     }
     printf("\nC11 API Reference (%u auto-generated symbols — run `igni doc api`)\n", (unsigned)SITE_API_SYM_COUNT);
@@ -452,7 +720,7 @@ static void print_api_sym(const site_api_sym_t *s, bool json) {
 static int cmd_api(const char *cat_filter, bool json) {
     uint32_t matched = 0u;
     if (json) {
-        printf("{\"ok\":true,\"version\":\"0.1.0\",\"total\":%u,\"symbols\":[",
+        printf("{\"ok\":true,\"version\":\"" IGNI_VERSION "\",\"total\":%u,\"symbols\":[",
                (unsigned)SITE_API_SYM_COUNT);
         for (uint32_t i = 0u; i < SITE_API_SYM_COUNT; i++) {
             const site_api_sym_t *s = &k_site_api_syms[i];
@@ -472,7 +740,7 @@ static int cmd_api(const char *cat_filter, bool json) {
         return 0;
     }
 
-    printf("Ignite UI v0.1.0 C11 API Reference (%u symbols, auto-generated from core headers)\n",
+    printf("Ignite UI " IGNITE_UI_VERSION_TAG " C11 API Reference (%u symbols, auto-generated from core headers)\n",
            (unsigned)SITE_API_SYM_COUNT);
     const char *prev_cat = NULL;
     for (uint32_t i = 0u; i < SITE_API_SYM_COUNT; i++) {
@@ -506,7 +774,7 @@ static int cmd_skills(bool json) {
         printf("]}\n");
         return 0;
     }
-    printf("Ignite UI v0.1.0 Agent Skills (%d):\n", g_skill_count);
+    printf("Ignite UI " IGNITE_UI_VERSION_TAG " Agent Skills (%d):\n", g_skill_count);
     for (int i = 0; i < g_skill_count; i++) {
         printf("  %s\n    Path: %s\n    Desc: %s\n",
                g_skills[i].name, g_skills[i].path, g_skills[i].description);
@@ -561,31 +829,42 @@ static void print_comp_page(const site_comp_page_t *p, const site_comp_catalog_i
     if (p->wcag_contract && p->wcag_contract[0]) printf("WCAG:     %s\n", p->wcag_contract);
 }
 
+static void print_doc_page(const site_doc_page_t *p, bool json) {
+    if (json) {
+        printf("{\"ok\":true,\"kind\":\"doc\",\"slug\":"); json_str(p->slug);
+        printf(",\"section\":"); json_str(p->section);
+        printf(",\"title\":"); json_str(p->title);
+        printf(",\"subtitle\":"); json_str(p->subtitle);
+        printf(",\"lead\":"); json_str(p->lead);
+        printf(",\"body_a\":"); json_str(p->body_a);
+        printf(",\"heading_b\":"); json_str(p->heading_b);
+        printf(",\"body_b\":"); json_str(p->body_b);
+        printf(",\"code_title\":"); json_str(p->code_title);
+        printf(",\"code_snippet\":"); json_str(p->code_snippet);
+        printf("}\n");
+    } else {
+        printf("# %s [%s]\n%s\n\n%s\n\n%s\n\n## %s\n%s\n",
+               p->title, p->section, p->subtitle, p->lead, p->body_a, p->heading_b, p->body_b);
+        if (p->code_snippet && p->code_snippet[0]) {
+            printf("\n## Example (%s)\n```c\n%s\n```\n",
+                   p->code_title ? p->code_title : "example.c", p->code_snippet);
+        }
+    }
+}
+
 static int cmd_show(const char *topic, bool json) {
-    /* 1. Exact doc page slug */
+    /* 1. Exact doc page slug (supplemental topics first, then handbook pages) */
+    for (uint32_t i = 0u; i < EXTRA_DOC_COUNT; i++) {
+        const site_doc_page_t *p = &k_extra_docs[i];
+        if (str_ieq(p->slug, topic) || str_ieq(p->title, topic)) {
+            print_doc_page(p, json);
+            return 0;
+        }
+    }
     for (uint32_t i = 0u; i < SITE_DOC_COUNT; i++) {
         const site_doc_page_t *p = site_get_doc_page(i);
         if (str_ieq(p->slug, topic) || str_ieq(p->title, topic)) {
-            if (json) {
-                printf("{\"ok\":true,\"kind\":\"doc\",\"slug\":"); json_str(p->slug);
-                printf(",\"section\":"); json_str(p->section);
-                printf(",\"title\":"); json_str(p->title);
-                printf(",\"subtitle\":"); json_str(p->subtitle);
-                printf(",\"lead\":"); json_str(p->lead);
-                printf(",\"body_a\":"); json_str(p->body_a);
-                printf(",\"heading_b\":"); json_str(p->heading_b);
-                printf(",\"body_b\":"); json_str(p->body_b);
-                printf(",\"code_title\":"); json_str(p->code_title);
-                printf(",\"code_snippet\":"); json_str(p->code_snippet);
-                printf("}\n");
-            } else {
-                printf("# %s [%s]\n%s\n\n%s\n\n%s\n\n## %s\n%s\n",
-                       p->title, p->section, p->subtitle, p->lead, p->body_a, p->heading_b, p->body_b);
-                if (p->code_snippet && p->code_snippet[0]) {
-                    printf("\n## Example (%s)\n```c\n%s\n```\n",
-                           p->code_title ? p->code_title : "example.c", p->code_snippet);
-                }
-            }
+            print_doc_page(p, json);
             return 0;
         }
     }
@@ -606,7 +885,15 @@ static int cmd_show(const char *topic, bool json) {
         }
     }
 
-    /* 2. Exact component page slug */
+    /* 2. Exact component page slug (including Prose & TextArea component docs) */
+    for (uint32_t i = 0u; i < EXTRA_COMP_COUNT; i++) {
+        const site_comp_page_t *p = &k_extra_comp_pages[i];
+        if (str_ieq(p->slug, topic) || str_ieq(p->title, topic) ||
+            str_ieq(p->short_label, topic) || str_ieq(k_extra_comp_catalog[i].name, topic)) {
+            print_comp_page(p, &k_extra_comp_catalog[i], json);
+            return 0;
+        }
+    }
     for (uint32_t i = 0u; i < SITE_COMP_COUNT; i++) {
         const site_comp_page_t *p = site_get_comp_page(i);
         if (str_ieq(p->slug, topic) || str_ieq(p->title, topic) || str_ieq(p->short_label, topic)) {
@@ -615,11 +902,11 @@ static int cmd_show(const char *topic, bool json) {
         }
     }
 
-    /* 3. Individual component name (exact or substring) */
+    /* 3. Individual component name (exact or space/hyphen/underscore-normalized, e.g. codeeditor) */
     uint32_t cat_n = 0u;
     const site_comp_catalog_item_t *cat = site_get_comp_catalog(&cat_n);
     for (uint32_t i = 0u; i < cat_n; i++) {
-        if (str_ieq(cat[i].name, topic)) {
+        if (str_ieq(cat[i].name, topic) || str_norm_ieq(cat[i].name, topic)) {
             print_comp_page(site_get_comp_page(cat[i].page_idx), &cat[i], json);
             return 0;
         }
@@ -647,6 +934,13 @@ static int cmd_show(const char *topic, bool json) {
     for (uint32_t i = 0u; i < SITE_API_SYM_COUNT; i++) {
         if (str_icontains(k_site_api_syms[i].name, topic)) {
             print_api_sym(&k_site_api_syms[i], json);
+            return 0;
+        }
+    }
+    for (uint32_t i = 0u; i < EXTRA_COMP_COUNT; i++) {
+        if (str_icontains(k_extra_comp_catalog[i].name, topic) ||
+            str_icontains(k_extra_comp_pages[i].short_label, topic)) {
+            print_comp_page(&k_extra_comp_pages[i], &k_extra_comp_catalog[i], json);
             return 0;
         }
     }
@@ -679,6 +973,31 @@ static int cmd_search(const char *query, bool json) {
 
     for (uint32_t i = 0u; i < SITE_DOC_COUNT; i++) {
         const site_doc_page_t *p = site_get_doc_page(i);
+        const site_doc_page_t *ov = find_extra_doc_by_slug(p->slug);
+        if (ov) p = ov;
+        if (str_icontains(p->slug, query) || str_icontains(p->title, query) ||
+            str_icontains(p->subtitle, query) || str_icontains(p->lead, query) ||
+            str_icontains(p->body_a, query) || str_icontains(p->body_b, query) ||
+            str_icontains(p->code_snippet, query)) {
+            if (json) {
+                if (hits > 0) putchar(',');
+                printf("{\"kind\":\"doc\",\"id\":"); json_str(p->slug);
+                printf(",\"title\":"); json_str(p->title);
+                printf(",\"summary\":"); json_str(p->subtitle);
+                putchar('}');
+            } else {
+                printf("[doc]       %-20s  %s\n", p->slug, p->title);
+            }
+            hits++;
+        }
+    }
+    for (uint32_t i = 0u; i < EXTRA_DOC_COUNT; i++) {
+        bool in_base = false;
+        for (uint32_t j = 0u; j < SITE_DOC_COUNT; j++) {
+            if (strcmp(site_get_doc_page(j)->slug, k_extra_docs[i].slug) == 0) { in_base = true; break; }
+        }
+        if (in_base) continue;
+        const site_doc_page_t *p = &k_extra_docs[i];
         if (str_icontains(p->slug, query) || str_icontains(p->title, query) ||
             str_icontains(p->subtitle, query) || str_icontains(p->lead, query) ||
             str_icontains(p->body_a, query) || str_icontains(p->body_b, query) ||
@@ -709,6 +1028,28 @@ static int cmd_search(const char *query, bool json) {
                 putchar('}');
             } else {
                 printf("[component] %-20s  (%s) %s\n", cat[i].name, pg->slug, cat[i].summary);
+            }
+            hits++;
+        }
+    }
+    for (uint32_t i = 0u; i < EXTRA_COMP_COUNT; i++) {
+        if (catalog_has_comp_name(cat, cat_n, k_extra_comp_catalog[i].name)) continue;
+        const site_comp_page_t *pg = &k_extra_comp_pages[i];
+        if (str_icontains(k_extra_comp_catalog[i].name, query) ||
+            str_icontains(k_extra_comp_catalog[i].category, query) ||
+            str_icontains(k_extra_comp_catalog[i].summary, query) ||
+            str_icontains(pg->slug, query) || str_icontains(pg->short_label, query) ||
+            str_icontains(pg->overview, query)) {
+            if (json) {
+                if (hits > 0) putchar(',');
+                printf("{\"kind\":\"component\",\"id\":"); json_str(k_extra_comp_catalog[i].name);
+                printf(",\"page\":"); json_str(pg->slug);
+                printf(",\"title\":"); json_str(k_extra_comp_catalog[i].name);
+                printf(",\"summary\":"); json_str(k_extra_comp_catalog[i].summary);
+                putchar('}');
+            } else {
+                printf("[component] %-20s  (%s) %s\n",
+                       k_extra_comp_catalog[i].name, pg->slug, k_extra_comp_catalog[i].summary);
             }
             hits++;
         }

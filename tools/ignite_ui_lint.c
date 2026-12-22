@@ -1,5 +1,5 @@
 /*
- * igni lint — Standalone Pure-C11 Token-Aware Design-System & Core-Isolation Linter (v0.1.0)
+ * igni lint — Standalone Pure-C11 Token-Aware Design-System & Core-Isolation Linter
  *
  * Multi-line ISO C11 lexer/token scanner (zero false positives in comments or strings):
  *   - CORE_ISOLATION:   include/igniteui/core/ and src/core/ must never include OS/POSIX/GPU/font/image headers.
@@ -397,7 +397,7 @@ static void lint_file(const char *path) {
              tok_eq(t, "Clay_Layout") || tok_eq(t, "iui_w_button"))) {
             add_finding(path, t->line, "NO_LEGACY_CLAY",
                         "Legacy v0.3.0 Clay or immediate-mode API reference detected",
-                        "Migrate cleanly onto v0.1.0 DOD retained builder API (IUI_BOX, IUI_CARD, IUI_BUTTON, etc.).");
+                        "Migrate cleanly onto " IGNITE_UI_VERSION_TAG " DOD retained builder API (IUI_BOX, IUI_CARD, IUI_BUTTON, etc.).");
         }
 
         /* 2. Self-overlapping snprintf(buf, ..., buf) (multi-line safe) */

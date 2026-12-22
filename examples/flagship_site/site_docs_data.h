@@ -344,7 +344,7 @@ static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
         .title        = "Themes, Surfaces & Custom GPU Shaders",
         .subtitle     = "Semantic tokens, all 4 theme presets, host palette loaders, frosted glass, vectors, and custom fragment shaders.",
         .badge        = "Ch. 07",
-        .lead         = "Native Linux (Vulkan) and WebAssembly (WebGPU/WebGL2) consume the exact same compiled render plan. Blending runs in linear light so anti-aliased edges stay clean, and 4-phase grayscale text positioning avoids subpixel fringing on OLED displays.",
+        .lead         = "Native Linux (Vulkan) and WebAssembly (WebGPU/WebGL2) consume the exact same compiled render plan. Blending runs in linear light so anti-aliased edges stay clean, and 4-phase grayscale text matches physical-pixel sizing across OLED panels and fractional DPI scales (`1.25x`, `1.5x`).",
         .body_a       = "Use semantic tokens for automatic Dark and Light parity, add depth with analytical shadows and frosted glass, draw resolution-independent vectors with `iui_path_t`, or attach your own cross-backend fragment shader with `IUI_SHADER_CANVAS`.",
         .heading_b    = "Registering a Custom GPU Fragment Shader",
         .body_b       = "Pair SPIR-V, WGSL, and GLSL ES 3.00 inside `iui_shader_desc_t`, register it once with `iui_shader_register()`, and push up to 96 custom floats per frame into the shared 512-byte `u_ubo` block from your frame callback.",
@@ -383,10 +383,10 @@ static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
         .slug         = "text-engine",
         .section      = "Building Real Apps",
         .title        = "Text, Forms & Code Editing",
-        .subtitle     = "Growable UTF-8 gap-buffer documents, form submission, syntax highlighters, clipboard, and mobile IME.",
+        .subtitle     = "Growable UTF-8 gap-buffer documents, multi-line text areas, inline prose chips, syntax highlighters, and mobile IME.",
         .badge        = "Ch. 08",
-        .lead         = "Single-line form fields and multi-line code editors share one growable UTF-8 gap-buffer document (`iui_doc_t`) built directly into core. There is no 4 KB text ceiling: documents grow to megabytes with an incremental line index, UTF-8 word and line selection, IME preedit, and grouped undo/redo.",
-        .body_a       = "Built-in pure-C11 tokenizers cover C11 (`IUI_LANG_C11`), JSON (`IUI_LANG_JSON`), and Shell (`IUI_LANG_SH`), and you can register custom language highlighters at runtime via the syntax API.",
+        .lead         = "Single-line fields (`IUI_TEXTFIELD`), multi-line prose inputs (`IUI_TEXTAREA`), and code editors (`IUI_CODE_EDITOR`) share one growable UTF-8 gap-buffer document (`iui_doc_t`) built directly into core. There is no 4 KB text ceiling: documents grow to megabytes with an incremental line index, UTF-8 word and line selection, IME preedit, and grouped undo/redo.",
+        .body_a       = "For documentation and mixed copy, `IUI_PROSE` renders backtick spans as optically scaled inline code chips (88% body size with breathing insets so punctuation never crowds pill edges) and audits every chip's pill contrast automatically. Built-in tokenizers cover C11 (`IUI_LANG_C11`), JSON (`IUI_LANG_JSON`), and Shell (`IUI_LANG_SH`).",
         .heading_b    = "Leak-Free Document Lifecycle & Live Version Memo",
         .body_b       = "Notice two critical habits below: register `iui_doc_destroy()` inside `iui_on_cleanup()` so closing the view never leaks the document, and read `iui_doc_version_sig()` with `iui_sig_get_i32()` because it returns an untyped `iui_sig_t`.",
         .code_title   = "text/form_and_editor.c",
@@ -422,7 +422,7 @@ static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
             "    IUI_MOUNT(ctx, root) {\n"
             "        IUI_TEXT_BIND(e->status.sig, &(iui_text_t){ .role = IUI_TYPE_SMALL });\n"
             "        IUI_CODE_EDITOR(&(iui_editor_t){\n"
-            "            .doc = e->doc, .lang = IUI_LANG_C11, .line_numbers = true,\n"
+            "            .doc = e->doc, .lang = IUI_LANG_C11, .line_numbers = true, .wrap = true,\n"
             "            .w = iui_pct(100.0f), .h = iui_rem(12.0f), .a11y_label = \"Source editor\",\n"
             "        });\n"
             "    }\n"
@@ -523,8 +523,8 @@ static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
         .title        = "Accessibility & Mechanical Auditing",
         .subtitle     = "Persistent accessibility metadata, " IUI_BENCH_AUDIT_RULE_COUNT_STR " built-in runtime checks, 200% zoom testing, and the 1.0 WCAG 2.2 AA gate.",
         .badge        = "Ch. 11",
-        .lead         = "Accessibility breaks down when teams treat it as a last-minute manual checklist. Ignite UI keeps a persistent accessibility tree alongside every node and ships " IUI_BENCH_AUDIT_RULE_COUNT_STR " runtime checks straight inside core to inspect geometry, text wrapping, focus rings, and contrast.",
-        .body_a       = "Every check runs identically inside unit tests, headless CI (`igni verify` and `igni audit --explore`), and the browser WASM ARIA bridge (verified at 0 `axe-core` violations across this site).",
+        .lead         = "Accessibility breaks down when teams treat it as a last-minute manual checklist. Ignite UI keeps a persistent accessibility tree alongside every node and ships " IUI_BENCH_AUDIT_RULE_COUNT_STR " runtime checks straight inside core to verify geometry, inline-span contrast, portal containment, focus rings, and keyboard targets.",
+        .body_a       = "Every check runs identically in unit tests, zero-browser CI (`igni verify` and `igni audit --explore`), and the browser WASM ARIA bridge (verified at 0 `axe-core` violations across this site).",
         .heading_b    = "Running the Runtime Auditor in C11",
         .body_b       = "Call `iui_audit_window()` directly in C tests, serialize the findings to JSON with `iui_audit_write_json()`, and print or assert against `iui_str_buf_cstr()`.",
         .code_title   = "a11y/contrast_audit.c",
@@ -558,8 +558,8 @@ static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
         .title        = "Native Linux & WebAssembly",
         .subtitle     = "Compiling your own C11 app to both a small Linux desktop binary and a zero-bundler WebAssembly package.",
         .badge        = "Ch. 12",
-        .lead         = "Ignite UI keeps its entire core engine in plain ISO C11 with zero operating-system or graphics headers. One compact adapter table (`iui_backend_vtable_t`) plugs in Linux Wayland+Vulkan or browser WebGPU/WebGL2 at link time.",
-        .body_a       = "Because view code only calls core APIs, one `main.c` builds into a stripped native Linux executable (" IUI_BENCH_HELLO_LINUX_STR " for Hello) and a freestanding WebAssembly module (" IUI_BENCH_HELLO_WASM_BR_FULL_STR ") with no Electron, no Emscripten, and no JavaScript bundler.",
+        .lead         = "Ignite UI keeps its entire core engine in plain ISO C11 with zero operating-system or graphics headers. Both Linux Wayland+Vulkan and browser WebGPU/WebGL2 follow a strict Thin-Host law behind `iui_backend_vtable_t`: hosts only forward raw OS events and execute pre-computed draw commands, never duplicating interaction physics.",
+        .body_a       = "Touch drag slop, rolling-window fling velocity, and inertial scroll momentum live once in pure C11 via `iui_input_touch_*`, so Wayland touchscreens and mobile browsers behave identically. One `main.c` builds into a stripped native Linux executable (" IUI_BENCH_HELLO_LINUX_STR " for Hello) and freestanding WebAssembly (" IUI_BENCH_HELLO_WASM_BR_FULL_STR ") with no Electron or bundler.",
         .heading_b    = "Building & Deploying Your Own App",
         .body_b       = "Install the SDK once with `make install` (or use the `Makefile` created by `igni init`), compile native Linux via `pkg-config`, compile WebAssembly with `make wasm`, and upload the 4 static web files anywhere.",
         .code_title   = "deploy/build_user_app.sh",
@@ -585,31 +585,32 @@ static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
         .slug         = "igni-cli",
         .section      = "Quality & Tooling",
         .title        = "The igni CLI, Workbench & Agent Workflow",
-        .subtitle     = "One " IUI_BENCH_IGNI_MUSL_STR " compiled C binary for scaffolding, linting, visual testing, .so hot-reload, debugging, and inline reviews.",
+        .subtitle     = "Workbench-first live hot-reload, fractional-DPI verification, native touch testing, and agent automation in one " IUI_BENCH_IGNI_MUSL_STR " C binary.",
         .badge        = "Ch. 13",
-        .lead         = "All " IUI_BENCH_TOOL_COUNT_STR " Ignite UI developer tools live inside one native executable (`bin/igni`, plus a zero-dependency " IUI_BENCH_IGNI_MUSL_STR " static `musl` CI build). There is no Python environment, no Node toolchain, and no headless browser install required for testing.",
-        .body_a       = "Every subcommand supports structured `--json` output, runs in milliseconds, and shares one Unix-socket control protocol so humans reviewing screens in `igni workbench` and AI agents driving `igni ctl` operate on the exact same live window.",
-        .heading_b    = "Headless Journeys, Hot-Reload & Inline Review Loop",
-        .body_b       = "Script interaction checks in one command, or launch `igni workbench` with `--watch` and `--build-cmd` so file saves rebuild and swap the live `.so` automatically while preserving route and review pins.",
+        .lead         = "Start every UI change inside `igni workbench`: edit pure C11, save, and watch route-preserving `.so` hot-reloads in under 2 ms alongside live Breakpoint (`Full`, `XS`, `SM`, `MD`, `LG`), Zoom (`100%`, `125%`, `150%`), and Dark/Light switches, the Element Inspector (`Ctrl+Shift+I`), and Figma-style inline review pins (`Ctrl+Shift+C`).",
+        .body_a       = "All " IUI_BENCH_TOOL_COUNT_STR " tools live inside one zero-dependency C11 executable (`bin/igni`, " IUI_BENCH_IGNI_MUSL_STR " static `musl` for CI) with zero Python, zero Node, and zero headless browser install. Every subcommand emits `--json` so humans in `igni workbench` and coding agents driving `igni ctl` share one live window.",
+        .heading_b    = "Workbench-First Live Loop & Zero-Browser Verification",
+        .body_b       = "Co-develop live with `igni workbench --live`, pull open review pins via `igni ctl`, then lock the result mechanically with fractional-DPI `igni verify`, native `touch-swipe` journeys, and `igni doctor --check-drift`.",
         .code_title   = "tools/agent_workbench_loop.sh",
         .code_snippet =
-            "# 1. One-command headless interaction, hover-delay & audit verification\n"
-            "igni ctl run --bin ./bin/ignite-ui-site --size 1280x760 --cmd '\n"
-            "  assert-audit; assert-cursor \"Theme preset picker\" pointer;\n"
-            "  wait 100; assert-tooltip-hidden; wait 400; assert-tooltip-visible \"palettes\";\n"
-            "  screenshot-full /tmp/site_full.png\n"
-            "'\n"
-            "\n"
-            "# 2. Shared live hot-reload window with automatic rebuild on file save\n"
+            "# 1. Start in live Workbench (hot-reload, breakpoints, zoom, Inspector & review pins)\n"
             "make flagship-mod\n"
-            "igni workbench --module build/flagship_site_mod.so \\\n"
+            "igni workbench --module build/flagship_site_mod.so --live \\\n"
             "  --watch examples/flagship_site --build-cmd \"make flagship-mod\" \\\n"
             "  --ctl-sock /tmp/app.sock &\n"
             "\n"
-            "# 3. Read inline review pins dropped in Workbench, reload edits & resolve\n"
+            "# 2. Read inline review pins dropped in Workbench, reload edits & resolve\n"
             "igni ctl --sock /tmp/app.sock comments --open\n"
             "igni ctl --sock /tmp/app.sock reload\n"
-            "igni ctl --sock /tmp/app.sock comment-resolve 1 \"Aligned card padding & verified 0 audit issues\"",
+            "igni ctl --sock /tmp/app.sock comment-resolve 1 \"Aligned card padding & verified 0 issues\"\n"
+            "\n"
+            "# 3. Zero-browser pure-C11 verification: fractional DPI, native touch swipe & drift\n"
+            "igni verify --json --bin ./bin/ignite-ui-site --view \"default:\" \\\n"
+            "  --viewports 310x620,760x620,1280x760 --dpi 1.0,1.25,1.5 --fonts 12,16,20 --themes dark,light\n"
+            "igni ctl run --bin ./bin/ignite-ui-site --size 390x844 --cmd '\n"
+            "  touch-swipe 195 620 195 220 10 16; wait 250; assert-audit\n"
+            "'\n"
+            "igni doctor --check-drift --json",
         .demo_title   = "Try It Live: igni Workflow & Speed Explorer",
         .demo_caption = "Switch between the four core igni workflows to inspect ready-to-copy commands and live measured timings.",
     },
@@ -704,9 +705,9 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
             },
             {
                 .num       = "04",
-                .title     = "Lint and verify across screen sizes",
-                .body      = "Run `igni lint` to check token and accessibility hygiene, then run `igni verify` with `--view` to sweep viewports, font scales, and themes mechanically before shipping.",
-                .shell_cmd = "igni lint my_app/main.c && igni verify --bin ./my_app/my_app --view \"default:\"",
+                .title     = "Lint and verify across screen sizes & DPI",
+                .body      = "Run `igni lint` to check token and accessibility hygiene, then run `igni verify` with `--view` and `--dpi 1.0,1.25,1.5` to sweep viewports, fractional DPI, font scales, and themes mechanically before shipping.",
+                .shell_cmd = "igni lint my_app/main.c && igni verify --bin ./my_app/my_app --view \"default:\" --dpi 1.0,1.25,1.5",
             },
         },
         .gotcha_title = "Never store app state on main()'s stack",
@@ -1000,8 +1001,8 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
             },
             {
                 .num        = "02",
-                .title      = "Wire single-line forms & Enter submission with `IUI_TEXTFIELD`",
-                .body       = "Bind `.value_sig` for live string sync and attach `.on_submit` to handle Enter. Read the committed UTF-8 string cleanly with `iui_doc_get_text()`.",
+                .title      = "Wire forms (`IUI_TEXTFIELD`) & multi-line prose (`IUI_TEXTAREA`)",
+                .body       = "Use `IUI_TEXTFIELD` with `.value_sig` and `.on_submit` for single-line forms and search bars, or `IUI_TEXTAREA` for proportional multi-line notes and comments with full selection, undo, and scroll gutters. Read committed UTF-8 text cleanly with `iui_doc_get_text()`.",
                 .code_title = "form_submit.c",
                 .code       =
                     "static void on_search_submit(iui_ctx_t *ctx, iui_doc_t doc, void *ud) {\n"
@@ -1020,8 +1021,8 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
             },
             {
                 .num   = "03",
-                .title = "Choose `.lang` for built-ins vs. `.lang_name` for custom languages",
-                .body  = "Use `IUI_CODE_BLOCK` for copyable snippets, `IUI_SHELL_CMD` for terminal commands, and `IUI_CODE_EDITOR` for full editing. Set `.lang =` `IUI_LANG_C11`, `IUI_LANG_JSON`, or `IUI_LANG_SH` for built-in highlighters, or pass `.lang_name = \"rust\"` for a custom registered tokenizer.",
+                .title = "Format inline chips (`IUI_PROSE`), soft wrap & highlighters",
+                .body  = "Use `IUI_PROSE` for paragraphs with optically scaled inline code chips (pill contrast checked by `iui_audit_window()`), `IUI_CODE_BLOCK` for copyable snippets, `IUI_SHELL_CMD` for terminal commands, and `IUI_CODE_EDITOR` for code editing. Enable `.wrap = true` on `IUI_CODE_EDITOR` to soft-wrap long lines with blank continuation gutters and zero horizontal scroll, or pair `.compact = true` (`IUI_TYPE_CODE_SM`) and `.flush = true` for dense edge-to-edge embedded cards. Set `.lang =` `IUI_LANG_C11`, `IUI_LANG_JSON`, or `IUI_LANG_SH`, or pass `.lang_name` for custom highlighters.",
             },
             {
                 .num   = "04",
@@ -1077,8 +1078,8 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
             },
             {
                 .num   = "04",
-                .title = "Rely on one strict Escape stack & modal focus traps",
-                .body  = "Pressing `Escape` always closes the topmost floating layer in predictable order: Hints or Command Palette -> Context Menu -> `IUI_MODAL` -> `IUI_DRAWER` -> `IUI_POPOVER`. Modals trap `Tab` inside the dialog and return focus to the trigger control on close.",
+                .title = "Rely on one Escape stack, focus traps & portal containment",
+                .body  = "Pressing `Escape` closes the topmost floating layer in predictable order: Hints or Command Palette -> Context Menu -> `IUI_MODAL` -> `IUI_DRAWER` -> `IUI_POPOVER`. Modals trap `Tab` and restore focus on close, and every overlay clamps inside its nearest `.portal_root` container.",
             },
         },
         .gotcha_title = "Never add tooltips that just repeat visible button text",
@@ -1142,8 +1143,8 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
             },
             {
                 .num   = "02",
-                .title = "15 mechanical checks run on every live solved frame",
-                .body  = "`iui_audit_window()` verifies text contrast (`>= 4.5:1` via `iui_wcag_contrast()`), control and focus-ring contrast (`>= 3:1`), `>= 24x24 px` hit targets, non-empty icon labels, horizontal and vertical overflow, clipped wrapped text, overlapping siblings, obscured focus, heading order, and duplicate labels.",
+                .title = IUI_BENCH_AUDIT_RULE_COUNT_STR " mechanical checks run on every live solved frame",
+                .body  = "`iui_audit_window()` verifies text and inline-span code chip contrast (`>= 4.5:1` against each pill background via `iui_wcag_contrast()`), control and focus-ring contrast (`>= 3:1`), `>= 24x24 px` hit targets, non-empty icon labels, horizontal and vertical overflow, universal portal-root containment (no modal, drawer, popover, or tooltip can escape its `.portal_root` container), clipped wrapped text, overlapping siblings, obscured focus, heading order, and duplicate labels.",
             },
             {
                 .num   = "03",
@@ -1152,9 +1153,9 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
             },
             {
                 .num        = "04",
-                .title      = "Gate releases with `lint` -> `verify` -> `audit --explore`",
-                .body       = "Run `igni lint` (" IUI_BENCH_LINT_MS_STR ") for static hygiene, `igni verify --view` (" IUI_BENCH_VERIFY_FAST_S_STR ") across viewports, font scales, and themes, and `igni audit --explore` (" IUI_BENCH_AUDIT_EXPLORE_S_STR ") to exercise clicks, `Tab`, overlays, and `--reduced-motion`.",
-                .shell_cmd  = "igni lint my_app/main.c && igni verify --bin ./my_app/my_app --view \"default:\" --wcag-200 && igni audit --bin ./my_app/my_app --explore --reduced-motion",
+                .title      = "Gate releases with `lint` -> `verify --dpi` -> `audit --explore`",
+                .body       = "Run `igni lint` (" IUI_BENCH_LINT_MS_STR ") for static hygiene, `igni verify` (" IUI_BENCH_VERIFY_FAST_S_STR ") across viewports, fractional DPI (`1.0`, `1.25`, `1.5`), font scales, and themes, and `igni audit --explore` (" IUI_BENCH_AUDIT_EXPLORE_S_STR ") to exercise clicks, `Tab`, overlays, and `--reduced-motion`.",
+                .shell_cmd  = "igni lint my_app/main.c && igni verify --bin ./my_app/my_app --view \"default:\" --dpi 1.0,1.25,1.5 --wcag-200 && igni audit --bin ./my_app/my_app --explore --reduced-motion",
                 .code_title = "reduced_motion.c",
                 .code       =
                     "/* Query or toggle prefers-reduced-motion in C11 to snap custom springs */\n"
@@ -1177,18 +1178,18 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
         .steps = {
             {
                 .num   = "01",
-                .title = "Keep UI isolated behind the backend vtable",
-                .body  = "Ignite UI's core library compiles as plain ISO C11 (`-std=c11`) with zero OS, Wayland, Vulkan, or font headers. `iui_backend_vtable_t` handles windowing, text metrics, clipboard, and submitting compiled draw plans.",
+                .title = "Thin-Host law: raw events in, shared physics & text parity in core",
+                .body  = "Core compiles as plain ISO C11 (`-std=c11`) with zero OS, Wayland, Vulkan, or font headers. Both hosts feed raw touch events (`iui_input_touch_*`) into one shared drag-slop and inertial momentum-scroll engine, and measure glyphs at the exact same rounded physical pixel size so wrapping and hit-testing match at `1.0x`, `1.25x`, and `1.5x` DPI.",
             },
             {
                 .num   = "02",
                 .title = "Native Linux: Wayland + Vulkan via `pkg-config`",
-                .body  = "On Linux, Ignite UI talks directly to Wayland and Vulkan with system font discovery and fractional HiDPI support (" IUI_BENCH_HELLO_LINUX_STR " stripped for Hello). Install system dev packages (`wayland-client`, `xkbcommon`, `vulkan`, `freetype2`, `harfbuzz`, `fontconfig`, `libpng`), run `make install` once, and link user apps with `pkg-config --static --cflags --libs igniteui`.",
+                .body  = "On Linux, Ignite UI talks directly to Wayland (pointer, touchscreens, keyboard, fractional scaling) and Vulkan with system font discovery (" IUI_BENCH_HELLO_LINUX_STR " stripped for Hello). Install system dev packages (`wayland-client`, `xkbcommon`, `vulkan`, `freetype2`, `harfbuzz`, `fontconfig`, `libpng`), run `make install` once, and link user apps with `pkg-config --static --cflags --libs igniteui`.",
             },
             {
                 .num   = "03",
-                .title = "WebAssembly: Clang to `.wasm` + 4 static deploy files",
-                .body  = "For the web, `clang --target=wasm32 -nostdlib` + `wasm-ld` compiles your exact same C11 files straight to a freestanding `.wasm` (" IUI_BENCH_HELLO_WASM_BR_FULL_STR " for Hello, " IUI_BENCH_CORE_WASM_PAIR_STR " for core). Deploy 4 static items to any bucket or GitHub Pages: `index.html` (setting `wasmUrl`), `ignite_host.js`, `shaders/`, and your `.wasm` file.",
+                .title = "WebAssembly: Clang to `.wasm` & mobile-safe static web shell",
+                .body  = "For the web, `clang --target=wasm32 -nostdlib` + `wasm-ld` compiles your exact same C11 files straight to a freestanding `.wasm` (" IUI_BENCH_HELLO_WASM_BR_FULL_STR " for Hello, " IUI_BENCH_CORE_WASM_PAIR_STR " for core). The thin web shell sizes with dynamic `100dvh`, tracks `visualViewport` for mobile browser chrome and virtual keyboards, locks `overscroll-behavior`, and deploys as 4 static items: `index.html`, `ignite_host.js`, `shaders/`, and your `.wasm` file.",
             },
             {
                 .num        = "04",
@@ -1217,20 +1218,15 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
     {
         .chapter_num   = "13",
         .sidebar_label = "13. igni CLI & Agents",
-        .shell_cmd     = "igni workbench --module build/flagship_site_mod.so --watch examples/flagship_site --build-cmd \"make flagship-mod\" --ctl-sock /tmp/app.sock",
-        .shell_desc    = "Launch a shared hot-reload window that rebuilds on save and accepts live igni ctl commands.",
-        .steps_heading = "One Fast Binary for Humans & AI Coding Agents",
+        .shell_cmd     = "igni workbench --module build/flagship_site_mod.so --live",
+        .shell_desc    = "Launch the live hot-reload Workbench with Breakpoint, Zoom, Dark/Light, Inspector, and inline review pins.",
+        .steps_heading = "Workbench-First Studio & Zero-Browser Pure-C11 Verification",
         .step_count    = 5u,
         .steps = {
             {
-                .num   = "01",
-                .title = "All " IUI_BENCH_TOOL_COUNT_STR " tools inside one " IUI_BENCH_IGNI_MUSL_STR " binary",
-                .body  = "`bin/igni` (and its static `musl` twin `bin/musl/igni` for CI) bundles `init`, `lint` (" IUI_BENCH_LINT_MS_STR "), `verify` (" IUI_BENCH_VERIFY_FAST_S_STR "), `audit`, `ctl`, `workbench`, `doc` (~" IUI_BENCH_DOC_MS_STR "), `schema` (~" IUI_BENCH_SCHEMA_MS_STR "), `doctor`, and `learn`.",
-            },
-            {
-                .num        = "02",
-                .title      = "Export a hot-reloadable `.so` view for `igni workbench`",
-                .body       = "Export the module entry point (`iui_workbench_entry_fn`, marked with `IUI_WORKBENCH_EXPORT`) returning an `iui_workbench_module_t`, compile with `-shared -fPIC`, and pass `--watch` plus `--build-cmd` to `igni workbench`. Saving a file recompiles and reloads the live view while preserving route, theme, and state.",
+                .num        = "01",
+                .title      = "Co-develop live in `igni workbench` (`< 2 ms` hot-reload)",
+                .body       = "Export an `iui_workbench_module_t` entry with `IUI_WORKBENCH_EXPORT`, compile `-shared -fPIC`, and run `igni workbench --live`. Flip `Full`, `XS`, `SM`, `MD`, or `LG` breakpoints, `100%`, `125%`, or `150%` zoom, Dark/Light themes, `Ctrl+Shift+I` Inspector, and `Ctrl+Shift+C` inline review pins while saves hot-swap your `.so` without losing route state.",
                 .code_title = "my_view_mod.c",
                 .code       =
                     "/* Compile: cc -std=c11 -shared -fPIC my_view_mod.c -o build/my_view_mod.so */\n"
@@ -1246,26 +1242,32 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
                     "}",
             },
             {
+                .num       = "02",
+                .title     = "Sweep viewports & fractional DPI with `igni verify`",
+                .body      = "Lock every layout change with parallel zero-browser `igni verify` (" IUI_BENCH_VERIFY_FAST_S_STR " fast sweep). Pass `--dpi 1.0,1.25,1.5` alongside `--viewports`, `--fonts`, and `--themes` to verify physical-pixel text wrapping, portal containment, and inline-span WCAG contrast automatically.",
+                .shell_cmd = "igni verify --json --bin ./bin/ignite-ui-site --view \"default:\" --viewports 310x620,760x620,1280x760 --dpi 1.0,1.25,1.5 --fonts 12,16,20 --themes dark,light",
+            },
+            {
                 .num       = "03",
-                .title     = "Test real pointer & keyboard journeys with `igni ctl`",
-                .body      = "Drive any headless binary or live window like Playwright without booting a browser. Inspect visible locators, verify real hover delays with `wait`, drag sliders, check cursors and clipboard, run `assert-audit`, and capture full-page screenshots.",
-                .shell_cmd = "igni ctl run --bin ./bin/ignite-ui-site --cmd 'assert-audit; assert-cursor \"Theme preset picker\" pointer'",
+                .title     = "Test pointer, keyboard & native touch with `igni ctl`",
+                .body      = "Drive headless or live windows natively without booting a browser. Check hover delays (`wait`), drag sliders, verify mobile momentum scrolling with `touch-swipe`, inspect cursors and clipboard, run `assert-audit`, and capture full-page screenshots.",
+                .shell_cmd = "igni ctl run --bin ./bin/ignite-ui-site --size 390x844 --cmd 'touch-swipe 195 620 195 220 10 16; wait 250; assert-audit'",
             },
             {
                 .num       = "04",
-                .title     = "Debug live scenes with `--dump-tree`, `--trace-json` & Inspector",
-                .body      = "Press `Ctrl+Shift+I` (via `iui_win_inspector()`) to hover any live node's box, tokens, and handle. From the terminal, pass `--dump-tree` to inspect solved bounds and ARIA roles, or enable `iui_trace_set_enabled()` / `--trace-json` (`iui_trace_write_json()`) to trace every signal write -> dirty flag -> layout pass.",
+                .title     = "Debug scenes with `--dump-tree`, `--trace-json` & Inspector",
+                .body      = "Press `Ctrl+Shift+I` (`iui_win_inspector()`) to inspect live boxes, tokens, and handles. From the terminal, pass `--dump-tree` for solved bounds and ARIA roles, or enable `--trace-json` (`iui_trace_write_json()`) to trace every signal write -> dirty flag -> layout pass.",
                 .shell_cmd = "./bin/ignite-ui-site --route #/docs/signals --dump-tree --trace-json",
             },
             {
                 .num       = "05",
-                .title     = "Review with inline pins & query docs in ~" IUI_BENCH_DOC_MS_STR,
-                .body      = "Drop review pins onto any element inside `igni workbench`; agents list open pins with `igni ctl comments --open`, reload fixes, and close threads with `comment-resolve`. Query signatures in ~" IUI_BENCH_DOC_MS_STR " via `igni doc show` or `igni schema --compact`, and gate CI against stale docs with `igni doctor --check-drift`.",
-                .shell_cmd = "igni doc show iui_scope_alloc && igni doctor --check-drift",
+                .title     = "Resolve review pins, query docs & check web-shell drift",
+                .body      = "All " IUI_BENCH_TOOL_COUNT_STR " tools ship in one " IUI_BENCH_IGNI_MUSL_STR " static binary (`igni`: `lint` " IUI_BENCH_LINT_MS_STR ", `doc` ~" IUI_BENCH_DOC_MS_STR ", `schema` ~" IUI_BENCH_SCHEMA_MS_STR "). Agents pull Workbench pins with `igni ctl comments --open`, reload fixes, and run `igni doctor --check-drift` to guard headers, docs, skills, and mobile web-shell rules (`100dvh`, `visualViewport`, `overscroll-behavior`).",
+                .shell_cmd = "igni doc show iui_scope_alloc && igni doctor --check-drift --json",
             },
         },
         .gotcha_title = "Static screenshots alone never prove interactive polish",
-        .gotcha_body  = "A screen can pass static overflow and contrast checks while still dropping clicks, popping tooltips too early, or flickering during scroll. Pair `igni verify --view` (responsive matrix) with `igni audit --explore` and targeted `igni ctl run` interaction journeys before shipping.",
+        .gotcha_body  = "A screen can pass static checks while dropping clicks, clipping at `1.25x` DPI, or breaking touch momentum. Pair `igni workbench --live` with `igni verify --dpi`, `igni audit --explore`, and targeted `igni ctl run` pointer and `touch-swipe` journeys before shipping.",
     },
 
     /* 13: api — Central Auto-Generated Searchable API Reference */
@@ -1288,7 +1290,7 @@ static const site_doc_guide_t *site_get_doc_guide(uint32_t idx) {
 
 #endif /* SITE_NAV_COUNT */
 
-/* ==================== 5 Real v0.1.0 C11 Source Examples for Developer Studio ==================== */
+/* ==================== 5 Real C11 Source Examples for Developer Studio ==================== */
 
 static const site_studio_file_t g_studio_files[SITE_STUDIO_FILE_COUNT] = {
     {
@@ -1297,7 +1299,7 @@ static const site_studio_file_t g_studio_files[SITE_STUDIO_FILE_COUNT] = {
         .path   = "examples/hello_app/main.c",
         .badge  = "C11",
         .source =
-            "/* Ignite UI v0.1.0 — Unified Native + WASM Hello App (M9 Ergonomics) */\n"
+            "/* Ignite UI — Unified Native + WASM Hello App (M9 Ergonomics) */\n"
             "#include <igniteui/igniteui.h>\n"
             "\n"
             "typedef struct {\n"
@@ -1333,7 +1335,7 @@ static const site_studio_file_t g_studio_files[SITE_STUDIO_FILE_COUNT] = {
             "            .layout = { .fill = true, .align_x = IUI_CENTER, .align_y = IUI_CENTER, .pad = iui_pad_rem(1.0f) },\n"
             "            .style  = { .bg_tok = IUI_TOK_SURFACE_BASE },\n"
             "        }) {\n"
-            "            IUI_CARD(&(iui_card_t){ .title = \"Ignite UI v0.1.0\", .max_w = iui_rem(32.0f), .elev = IUI_ELEV_2 }) {\n"
+            "            IUI_CARD(&(iui_card_t){ .title = \"Ignite UI " IGNITE_UI_VERSION_TAG "\", .max_w = iui_rem(32.0f), .elev = IUI_ELEV_2 }) {\n"
             "                IUI_TEXT_BIND(s->status_txt.sig, &(iui_text_t){ .role = IUI_TYPE_H3, .wrap = true });\n"
             "                IUI_SLIDER(&(iui_slider_t){ .label = \"Opacity\", .value = s->opacity.sig });\n"
             "                IUI_BUTTON(&(iui_btn_t){ .label = \"Increment\", .variant = IUI_BTN_SOLID, .on_click = on_inc, .ud = s });\n"
@@ -1343,7 +1345,7 @@ static const site_studio_file_t g_studio_files[SITE_STUDIO_FILE_COUNT] = {
             "}\n"
             "\n"
             "int main(int argc, char **argv) {\n"
-            "    iui_app_desc_t d = { .title = \"Ignite UI v0.1.0 — Hello\", .default_w = 560.0f, .default_h = 460.0f, .on_mount = mount_hello };\n"
+            "    iui_app_desc_t d = { .title = \"Ignite UI " IGNITE_UI_VERSION_TAG " — Hello\", .default_w = 560.0f, .default_h = 460.0f, .on_mount = mount_hello };\n"
             "    return iui_app_run(&d, argc, argv);\n"
             "}\n",
     },
@@ -1353,7 +1355,7 @@ static const site_studio_file_t g_studio_files[SITE_STUDIO_FILE_COUNT] = {
         .path   = "examples/sysmon/main.c",
         .badge  = "Linux",
         .source =
-            "/* Ignite UI v0.1.0 — Linux System Monitor (/proc/stat, /proc/meminfo, /proc/<pid>) */\n"
+            "/* Ignite UI — Linux System Monitor (/proc/stat, /proc/meminfo, /proc/<pid>) */\n"
             "#include <igniteui/igniteui.h>\n"
             "\n"
             "static void on_sample_timer(iui_ctx_t *ctx, void *ud) {\n"
@@ -1380,7 +1382,7 @@ static const site_studio_file_t g_studio_files[SITE_STUDIO_FILE_COUNT] = {
         .path   = "examples/notes/main.c",
         .badge  = "App",
         .source =
-            "/* Ignite UI v0.1.0 — File-Backed Gap-Buffer Notes Editor */\n"
+            "/* Ignite UI — File-Backed Gap-Buffer Notes Editor */\n"
             "#include <igniteui/igniteui.h>\n"
             "\n"
             "static void compute_stats(iui_ctx_t *ctx, iui_str_buf_t *out, void *ud) {\n"
@@ -1431,7 +1433,7 @@ static const site_studio_file_t g_studio_files[SITE_STUDIO_FILE_COUNT] = {
         .path   = "Makefile",
         .badge  = "Build",
         .source =
-            "# Ignite UI v0.1.0 — Zero-Python Pure-C11 Multi-Target Build\n"
+            "# Ignite UI — Zero-Python Pure-C11 Multi-Target Build\n"
             "STRICT_C11 := -std=c11 -Wall -Wextra -Werror -Wshadow -Wstrict-prototypes\n"
             "\n"
             "# 1. Build against installed SDK (after `make install`)\n"

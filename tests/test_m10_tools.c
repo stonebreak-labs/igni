@@ -1,10 +1,13 @@
 /*
- * Ignite UI v0.1.0 — M10 Pure-C11 Agent-Native CLI Toolchain, Causal Trace & SDK Packaging Test Suite
+ * Ignite UI — M10 Pure-C11 Agent-Native CLI Toolchain, Causal Trace & SDK Packaging Test Suite
  * Zero Python, zero system()/popen() — direct POSIX fork/execvp + strict RFC 8259 JSON verification.
  */
 #define _POSIX_C_SOURCE 200809L
 
 #include <igniteui/igniteui.h>
+#ifndef IGNITE_UI_VERSION_TAG
+#define IGNITE_UI_VERSION_TAG "v" IGNITE_UI_VERSION_STRING
+#endif
 
 #include <ctype.h>
 #include <errno.h>
@@ -261,14 +264,14 @@ static void test_igni_unified_dispatch(void) {
         char *av[] = { "./bin/igni", "--version", NULL };
         proc_res_t r = run_exec(av);
         CHECK(r.rc == 0 && r.out &&
-              strstr(r.out, "igni 0.1.0 (Ignite UI pure-C11 toolchain") != NULL,
+              strstr(r.out, "igni " IGNITE_UI_VERSION_STRING " (Ignite UI pure-C11 toolchain") != NULL,
               "igni --version prints canonical version banner");
         proc_free(&r);
     }
     {
         char *av[] = { "./bin/igni", "-V", NULL };
         proc_res_t r = run_exec(av);
-        CHECK(r.rc == 0 && r.out && strstr(r.out, "igni 0.1.0") != NULL,
+        CHECK(r.rc == 0 && r.out && strstr(r.out, "igni " IGNITE_UI_VERSION_STRING) != NULL,
               "igni -V prints canonical version banner");
         proc_free(&r);
     }
@@ -344,7 +347,7 @@ static void test_doc_cli(void) {
               strstr(r.out, "ignite-ui-testing") != NULL &&
               strstr(r.out, "ignite-ui-components") != NULL &&
               strstr(r.out, "ignite-ui-backends") != NULL,
-              "igni doc skills --json discovers all 4 v0.1.0 agent skills");
+              "igni doc skills --json discovers all 4 " IGNITE_UI_VERSION_TAG " agent skills");
         proc_free(&r);
     }
     {
@@ -442,7 +445,7 @@ static void test_doctor_cli(void) {
     CHECK(r.rc == 0 && r.out && is_valid_json(r.out) &&
           strstr(r.out, "\"ok\":true") != NULL &&
           strstr(r.out, "\"drift_count\":0") != NULL &&
-          strstr(r.out, "\"version\":\"0.1.0\"") != NULL,
+          strstr(r.out, "\"version\":\"" IGNITE_UI_VERSION_STRING "\"") != NULL,
           "igni doctor --check-drift --json PASS (0 drift, 0 stale Clay/CLI refs)");
     if (r.rc != 0 && r.out) fprintf(stderr, "doctor output:\n%s\n", r.out);
     proc_free(&r);
@@ -753,11 +756,11 @@ static void test_schema_cli(void) {
         char *av[] = { "./bin/igni", "schema", "--compact", NULL };
         proc_res_t r = run_exec(av);
         CHECK(r.rc == 0 && r.out && is_valid_json(r.out) &&
-              strstr(r.out, "\"version\":\"0.1.0\"") != NULL &&
+              strstr(r.out, "\"version\":\"" IGNITE_UI_VERSION_STRING "\"") != NULL &&
               strstr(r.out, "iui_scope_alloc") != NULL &&
               strstr(r.out, "igni doc") != NULL &&
               strstr(r.out, "igni learn") != NULL,
-              "igni schema --compact emits valid v0.1.0 JSON with M9/M10/igni entries");
+              "igni schema --compact emits valid " IGNITE_UI_VERSION_TAG " JSON with M9/M10/igni entries");
         proc_free(&r);
     }
     {
@@ -885,7 +888,7 @@ static void test_sdk_install(void) {
           !file_exists("/tmp/iui_m10_pkg/usr/local/bin/ignite-ui-verify"),
           "legacy ignite-ui-* binaries are retired and not installed");
 
-    /* Verify igniteui.pc version 0.1.0 */
+    /* Verify igniteui.pc version matches IGNITE_UI_VERSION_STRING */
     FILE *pc = fopen("/tmp/iui_m10_pkg/usr/local/lib/pkgconfig/igniteui.pc", "rb");
     char pcbuf[1024] = "";
     if (pc) {
@@ -893,8 +896,8 @@ static void test_sdk_install(void) {
         pcbuf[n] = '\0';
         fclose(pc);
     }
-    CHECK(strstr(pcbuf, "Version: 0.1.0") != NULL && strstr(pcbuf, "-ligniteui") != NULL,
-          "installed igniteui.pc declares Version: 0.1.0 and -ligniteui");
+    CHECK(strstr(pcbuf, "Version: " IGNITE_UI_VERSION_STRING) != NULL && strstr(pcbuf, "-ligniteui") != NULL,
+          "installed igniteui.pc declares Version: " IGNITE_UI_VERSION_STRING " and -ligniteui");
 
     proc_res_t rm2 = run_exec(rm_argv);
     proc_free(&rm2);
@@ -1763,7 +1766,7 @@ static void test_gen_benchmarks(void) {
 }
 
 int main(void) {
-    printf("=== Ignite UI v0.1.0 M10 Unified `igni` CLI Toolchain & SDK Packaging Suite ===\n");
+    printf("=== Ignite UI " IGNITE_UI_VERSION_TAG " M10 Unified `igni` CLI Toolchain & SDK Packaging Suite ===\n");
     test_igni_unified_dispatch();
     test_causal_trace();
     test_doc_cli();

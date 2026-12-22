@@ -1,5 +1,5 @@
 /*
- * Ignite UI v0.1.0 — M3 Complete Component Library & Text Engine Showcase
+ * Ignite UI — M3 Complete Component Library & Text Engine Showcase
  * Compiles from this single pure-C11 source to BOTH:
  *   1. Native Linux Wayland + Vulkan (`bin/ignite-m3-showcase`)
  *   2. Freestanding WebAssembly WebGPU/WebGL2 (`site/ignite_m3.wasm`)
@@ -19,7 +19,7 @@ static void wasm_mount(iui_ctx_t *ctx, iui_win_t win, void *ud) {
 
 void iui_wasm_app_entry(void) {
     iui_wasm_app_t app = {
-        .title    = "Ignite UI v0.1.0 — M3 Showcase",
+        .title    = "Ignite UI " IGNITE_UI_VERSION_TAG " — M3 Showcase",
         .on_mount = wasm_mount,
         .on_tick  = m3_showcase_tick,
         .ud       = &g_m3,
@@ -37,7 +37,7 @@ static void native_mount(iui_ctx_t *ctx, iui_win_t win, void *ud) {
 
 int main(int argc, char **argv) {
     iui_wl_app_desc_t desc = {
-        .title     = "Ignite UI v0.1.0 — M3 Component & Text Showcase",
+        .title     = "Ignite UI " IGNITE_UI_VERSION_TAG " — M3 Component & Text Showcase",
         .app_id    = "ignite-m3-showcase",
         .default_w = 1280.0f,
         .default_h = 760.0f,

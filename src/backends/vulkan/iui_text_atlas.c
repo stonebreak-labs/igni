@@ -648,7 +648,7 @@ iui_vec2_t iui_text_atlas_measure_v1_w(const char *text, size_t len, float font_
     }
 
     uint16_t slot = iui_text_atlas_slot(monospace, weight);
-    float sc = a->measure_dpi_scale > 0.5f ? a->measure_dpi_scale : 1.0f;
+    float sc = a->measure_dpi_scale >= 0.5f ? a->measure_dpi_scale : 1.0f;
     float space_w = iui_text_atlas_measure_run(a, slot, fpx, sc, " ", 1u);
 
     float max_line_w = 0.0f;

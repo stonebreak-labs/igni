@@ -3,6 +3,8 @@
 
 #include "igniteui/igniteui.h"
 
+#include <math.h>
+
 /* ==================== Shared Internal Constants ==================== */
 
 #define IUI_INVALID_IDX  0xFFFFFFFFu
@@ -537,6 +539,12 @@ typedef struct {
     iui_node_t restore_focus;
 } iui_focus_trap_t;
 
+typedef struct {
+    float    x;
+    float    y;
+    uint64_t time_ms;
+} iui_touch_sample_t;
+
 typedef enum {
     IUI_OVL_HINTS = 0,
     IUI_OVL_INSPECTOR = 1,
@@ -765,6 +773,29 @@ struct iui_ctx {
     float                sb_drag_grab_px;
     iui_node_t           last_wheel_node;
     uint64_t             last_wheel_ms;
+
+    /* Single-touch drag, tap discrimination, axis lock, fling & inertial momentum (0 heap allocs) */
+    bool                 touch_active;
+    int32_t              touch_id;
+    iui_win_t            touch_win;
+    float                touch_start_x;
+    float                touch_start_y;
+    float                touch_last_x;
+    float                touch_last_y;
+    uint64_t             touch_last_ms;
+    bool                 touch_is_scrolling;
+    uint8_t              touch_axis_lock;        /* 0 = none, 1 = x, 2 = y */
+    bool                 touch_stopped_momentum;
+    iui_touch_sample_t   touch_samples[12];
+    uint8_t              touch_sample_head;
+    uint8_t              touch_sample_count;
+
+    bool                 touch_mom_active;
+    iui_win_t            touch_mom_win;
+    float                touch_mom_x;
+    float                touch_mom_y;
+    float                touch_mom_vx;           /* px/sec scroll delta direction */
+    float                touch_mom_vy;
 
     /* Async & Timers */
     uint64_t             now_ms;
@@ -1072,6 +1103,27 @@ void  iui_signal_attach_owned_scope(iui_ctx_t *ctx, iui_node_t node, iui_scope_t
 void  iui_sig_dispose(iui_ctx_t *ctx, iui_sig_t sig);
 void  iui_memo_ensure_fresh(iui_ctx_t *ctx, uint32_t idx);
 
+static inline float iui_node_dpi_scale(const iui_ctx_t *ctx, iui_node_t node) {
+    if (!ctx) return 1.0f;
+    if (!iui_node_is_null(node)) {
+        iui_win_t win = iui_node_window(ctx, node);
+        if (!iui_win_is_null(win)) {
+            float sc = iui_win_dpi_scale(ctx, win);
+            if (sc >= 0.5f) return sc;
+        }
+    }
+    for (uint32_t i = 0u; i < ctx->wins.count; i++) {
+        if (ctx->wins.alive[i] && ctx->wins.dpi_scale[i] >= 0.5f) {
+            return ctx->wins.dpi_scale[i];
+        }
+    }
+    return 1.0f;
+}
+
+static inline float iui_snap_phys_px(float logical_px, float dpi_scale) {
+    return (dpi_scale >= 0.5f) ? (roundf(logical_px * dpi_scale) / dpi_scale) : logical_px;
+}
+
 /* Overflow-safe geometric uint32_t capacity doubling */
 static inline uint32_t iui_next_cap_u32(uint32_t cur, uint32_t min_cap, uint32_t initial, uint32_t max_cap) {
     if (min_cap > max_cap) return 0u;
@@ -1099,6 +1151,8 @@ void  iui_anim_cancel_for_node(iui_ctx_t *ctx, iui_node_t node);
 void  iui_event_shutdown_ctx(iui_ctx_t *ctx);
 void  iui_event_on_node_destroyed(iui_ctx_t *ctx, uint32_t node_idx, iui_node_t handle, iui_node_t parent_hint);
 void  iui_event_cancel_scope_listeners(iui_ctx_t *ctx, uint32_t scope_idx);
+bool  iui_touch_momentum_tick(iui_ctx_t *ctx, float dt_sec);
+void  iui_touch_cancel_momentum(iui_ctx_t *ctx);
 bool  iui_node_is_tactile(const iui_ctx_t *ctx, uint32_t node_idx);
 bool  iui_node_is_text_selectable(const iui_ctx_t *ctx, uint32_t idx);
 bool  iui_node_is_effectively_visible(const iui_ctx_t *ctx, iui_node_t node);

@@ -132,6 +132,10 @@ void iui_input_pointer_up(iui_ctx_t *ctx, iui_win_t win, float x, float y, uint8
 void iui_input_wheel(iui_ctx_t *ctx, iui_win_t win, float x, float y, float wx, float wy, uint64_t time_ms);
 void iui_input_wheel_ex(iui_ctx_t *ctx, iui_win_t win, float x, float y, float wx, float wy,
                         bool smooth, uint64_t time_ms);
+void iui_input_touch_down(iui_ctx_t *ctx, iui_win_t win, int32_t touch_id, float x, float y, uint64_t time_ms);
+void iui_input_touch_move(iui_ctx_t *ctx, iui_win_t win, int32_t touch_id, float x, float y, uint64_t time_ms);
+void iui_input_touch_up(iui_ctx_t *ctx, iui_win_t win, int32_t touch_id, float x, float y, uint64_t time_ms);
+void iui_input_touch_cancel(iui_ctx_t *ctx, iui_win_t win, int32_t touch_id, uint64_t time_ms);
 void iui_input_key(iui_ctx_t *ctx, iui_win_t win, uint32_t key, uint32_t mods, bool pressed, uint64_t time_ms);
 void iui_input_text(iui_ctx_t *ctx, iui_win_t win, const char *utf8_text, uint64_t time_ms);
 void iui_input_ime_preedit(iui_ctx_t *ctx, iui_win_t win, const char *utf8_preedit,

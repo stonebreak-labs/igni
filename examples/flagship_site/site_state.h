@@ -462,43 +462,43 @@ static void site_sync_browser_route(site_app_t *app, site_route_t r,
     switch (r) {
         case SITE_ROUTE_MANIFESTO:
             snprintf(hash, sizeof(hash), "#/manifesto");
-            snprintf(win_title, sizeof(win_title), "Manifesto — Ignite UI v0.1.0");
+            snprintf(win_title, sizeof(win_title), "Manifesto — Ignite UI " IGNITE_UI_VERSION_TAG);
             break;
         case SITE_ROUTE_COMPONENTS: {
             const site_comp_page_t *cp = site_get_comp_page(comp_idx);
             if (comp_idx == 0u || !cp) {
                 snprintf(hash, sizeof(hash), "#/components");
-                snprintf(win_title, sizeof(win_title), "Component Wiki — Ignite UI v0.1.0");
+                snprintf(win_title, sizeof(win_title), "Component Wiki — Ignite UI " IGNITE_UI_VERSION_TAG);
             } else {
                 snprintf(hash, sizeof(hash), "#/components/%s", cp->slug);
-                snprintf(win_title, sizeof(win_title), "%s — Ignite UI v0.1.0 Components", cp->title);
+                snprintf(win_title, sizeof(win_title), "%s — Ignite UI " IGNITE_UI_VERSION_TAG " Components", cp->title);
             }
             break;
         }
         case SITE_ROUTE_EXAMPLES: {
             const site_ex_page_t *ep = site_get_ex_page(ex_idx);
             snprintf(hash, sizeof(hash), "#/examples/%s", ep ? ep->slug : "topology");
-            snprintf(win_title, sizeof(win_title), "%s — Ignite UI v0.1.0 Examples", ep ? ep->title : "Examples");
+            snprintf(win_title, sizeof(win_title), "%s — Ignite UI " IGNITE_UI_VERSION_TAG " Examples", ep ? ep->title : "Examples");
             break;
         }
         case SITE_ROUTE_DOCS: {
             const site_doc_page_t *pg = site_get_doc_page(doc_idx);
             snprintf(hash, sizeof(hash), "#/docs/%s", pg ? pg->slug : "quick-start");
-            snprintf(win_title, sizeof(win_title), "%s — Ignite UI v0.1.0 Docs", pg ? pg->title : "Docs");
+            snprintf(win_title, sizeof(win_title), "%s — Ignite UI " IGNITE_UI_VERSION_TAG " Docs", pg ? pg->title : "Docs");
             break;
         }
         case SITE_ROUTE_BENCHMARKS:
             snprintf(hash, sizeof(hash), "#/benchmarks");
-            snprintf(win_title, sizeof(win_title), "Benchmarks — Ignite UI v0.1.0");
+            snprintf(win_title, sizeof(win_title), "Benchmarks — Ignite UI " IGNITE_UI_VERSION_TAG);
             break;
         case SITE_ROUTE_STUDIO:
             snprintf(hash, sizeof(hash), "#/studio");
-            snprintf(win_title, sizeof(win_title), "Developer Studio — Ignite UI v0.1.0");
+            snprintf(win_title, sizeof(win_title), "Developer Studio — Ignite UI " IGNITE_UI_VERSION_TAG);
             break;
         case SITE_ROUTE_HOME:
         default:
             snprintf(hash, sizeof(hash), "#/");
-            snprintf(win_title, sizeof(win_title), "Ignite UI v0.1.0 — Native & WebAssembly UI in Plain C11");
+            snprintf(win_title, sizeof(win_title), "Ignite UI " IGNITE_UI_VERSION_TAG " — Native & WebAssembly UI in Plain C11");
             break;
     }
 

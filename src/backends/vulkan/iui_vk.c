@@ -1425,14 +1425,15 @@ typedef struct {
     float      baseline_off;
     float      ascent_phys;
     float      descent_phys;
+    float      pad_l_phys;
+    float      pad_r_phys;
 } vk_span_pill_t;
 
-static void vk_emit_span_pill_bg(iui_vk_t *v, float pen_x, float adv_phys, float base_x_phys,
+static void vk_emit_span_pill_bg(iui_vk_t *v, float text_x, float adv_phys, float base_x_phys,
                                  float pen_y, float line_h_phys, float scale,
                                  const vk_span_pill_t *pill,
                                  const float clip[4], vk_mat2d_t mat, float opacity) {
     if (!pill || pill->bg.a <= 0.001f || adv_phys <= 0.5f) return;
-    float pad_x = 2.5f * scale;
     float pad_y = 1.5f * scale;
     float line_top = pen_y - pill->baseline_off;
     float line_bot = line_top + line_h_phys;
@@ -1442,9 +1443,9 @@ static void vk_emit_span_pill_bg(iui_vk_t *v, float pen_x, float adv_phys, float
     if (py1 > line_bot - 0.5f * scale) py1 = line_bot - 0.5f * scale;
     if (py1 <= py0 + 0.5f) return;
 
-    float px0 = pen_x - pad_x;
-    if (px0 < base_x_phys - 1.0f * scale) px0 = base_x_phys - 1.0f * scale;
-    float px1 = pen_x + adv_phys + pad_x;
+    float px0 = text_x - pill->pad_l_phys;
+    if (px0 < base_x_phys) px0 = base_x_phys;
+    float px1 = text_x + adv_phys + pill->pad_r_phys;
     float pw  = px1 - px0;
     float ph  = py1 - py0;
     float rad = (pill->radius_px > 0.0f ? pill->radius_px : 4.0f) * scale;
@@ -1496,7 +1497,11 @@ static float vk_measure_spanned_range(iui_text_atlas_t *atlas, const iui_render_
             uint8_t wt = sp->bold ? 3u : cmd->font_weight;
             slot = iui_text_atlas_slot(sp->monospace || cmd->monospace, wt);
         }
-        total += iui_text_atlas_measure_run(atlas, slot, fpx, scale, txt + p, run_end - p) * scale;
+        float rfpx = iui_span_font_px(sp, fpx, cmd->monospace);
+        iui_span_pill_insets_t ins = iui_span_pill_insets(sp, p, run_end, rfpx);
+        total += (ins.left_outer + ins.left_inner) * scale
+               + iui_text_atlas_measure_run(atlas, slot, rfpx, scale, txt + p, run_end - p) * scale
+               + (ins.right_inner + ins.right_outer) * scale;
         p = run_end;
     }
     return total;
@@ -1601,24 +1606,31 @@ static void vk_emit_text_cmd(iui_vk_t *v, const iui_render_plan_t *plan, const i
                         rdark = is_dark && (rcol.r * 0.2126f + rcol.g * 0.7152f + rcol.b * 0.0722f > 0.35f);
                         rul = sp->underline;
                     }
-                    if (sp && sp->bg_color.a > 0.001f) {
+                    float rfpx = iui_span_font_px(sp, fpx, cmd->monospace);
+                    iui_span_pill_insets_t ins = iui_span_pill_insets(sp, p, run_end, rfpx);
+                    float text_x = pen_x + (ins.left_outer + ins.left_inner) * scale;
+                    if (sp && iui_span_has_pill(sp) && sp->bg_color.a > 0.001f) {
+                        float pad_l = (ins.left_inner  > 0.0f) ? (ins.left_inner  * scale) : (2.0f * scale);
+                        float pad_r = (ins.right_inner > 0.0f) ? (ins.right_inner * scale) : (2.0f * scale);
                         vk_span_pill_t pill = {
                             .bg           = sp->bg_color,
                             .radius_px    = sp->bg_radius_px,
                             .baseline_off = baseline_off,
                             .ascent_phys  = ascent_phys,
                             .descent_phys = descent_phys,
+                            .pad_l_phys   = pad_l,
+                            .pad_r_phys   = pad_r,
                         };
-                        float adv_est = iui_text_atlas_measure_run(atlas, rslot, fpx, scale,
+                        float adv_est = iui_text_atlas_measure_run(atlas, rslot, rfpx, scale,
                                                                    txt + p, run_end - p) * scale;
-                        vk_emit_span_pill_bg(v, pen_x, adv_est, base_x_phys, pen_y,
+                        vk_emit_span_pill_bg(v, text_x, adv_est, base_x_phys, pen_y,
                                              line_h_phys, scale, &pill, clip, mat, opacity);
                     }
                     float adv = 0.0f;
-                    vk_emit_shaped_run(v, atlas, rslot, fpx, scale, pen_x, pen_y,
+                    vk_emit_shaped_run(v, atlas, rslot, rfpx, scale, text_x, pen_y,
                                        rcol, rdark, rul, clip, mat, opacity,
                                        txt + p, run_end - p, &adv);
-                    pen_x += adv;
+                    pen_x = text_x + adv + (ins.right_inner + ins.right_outer) * scale;
                     p = run_end;
                 }
             }

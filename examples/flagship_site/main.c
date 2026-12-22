@@ -1,5 +1,5 @@
 /*
- * Ignite UI v0.1.0 — 100% Dogfooded Flagship Website, Component Wiki, Docs & Developer Studio
+ * Ignite UI — 100% Dogfooded Flagship Website, Component Wiki, Docs & Developer Studio
  *
  * Compiles from this single pure ISO C11 codebase to BOTH:
  *   1. Native Linux Wayland + Vulkan (`bin/ignite-ui-site`)
@@ -26,7 +26,7 @@ static void wasm_hash_change(iui_ctx_t *ctx, const char *hash, void *ud) {
 
 void iui_wasm_app_entry(void) {
     iui_wasm_app_t app = {
-        .title          = "Ignite UI v0.1.0 — Pure ISO C11 DOD Retained UI Framework",
+        .title          = "Ignite UI " IGNITE_UI_VERSION_TAG " — Pure ISO C11 DOD Retained UI Framework",
         .on_mount       = wasm_mount,
         .on_tick        = site_app_tick,
         .on_hash_change = wasm_hash_change,
@@ -57,7 +57,7 @@ int main(int argc, char **argv) {
     }
 
     iui_wl_app_desc_t desc = {
-        .title     = "Ignite UI v0.1.0 — Pure ISO C11 DOD Retained UI Framework",
+        .title     = "Ignite UI " IGNITE_UI_VERSION_TAG " — Pure ISO C11 DOD Retained UI Framework",
         .app_id    = "ignite-ui-site",
         .default_w = 1440.0f,
         .default_h = 900.0f,

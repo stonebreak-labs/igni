@@ -31,7 +31,7 @@ typedef struct {
     int16_t          related[3];
 } site_api_sym_t;
 
-#define SITE_API_SYM_COUNT 229u
+#define SITE_API_SYM_COUNT 237u
 
 static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
     /* 000 */ {
@@ -151,7 +151,7 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "typedef struct { float x, y, w, h; } iui_rect_t;",
         .summary = "Axis-aligned logical pixel rectangle (x, y, w, h) produced by layout solving and hit-testing.",
         .param_count = 0u,
-        .related = { 93, 79, 82 },
+        .related = { 95, 79, 82 },
     },
     /* 009 */ {
         .name = "iui_str_buf_cstr",
@@ -206,7 +206,7 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "ctx", "const iui_ctx_t *", "Active Ignite UI context." },
             { "win", "iui_win_t", "Target window handle." },
         },
-        .related = { 96, 0, 3 },
+        .related = { 98, 0, 3 },
     },
     /* 013 */ {
         .name = "iui_win_t",
@@ -1127,7 +1127,7 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "enum iui_text_overflow_t { ..., IUI_TEXT_ELLIPSIS, ... };",
         .summary = "Single-line text overflow mode that clips with an ellipsis and auto-attaches a truncation tooltip.",
         .param_count = 0u,
-        .related = { 81, 88, 96 },
+        .related = { 81, 87, 89 },
     },
     /* 078 */ {
         .name = "IUI_UNTIL_BP",
@@ -1167,7 +1167,7 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "tok", "const iui_tokens_t *", "Active semantic token table." },
             { "avail_w", "float", "Available width in logical pixels." },
         },
-        .related = { 94, 192, 174 },
+        .related = { 96, 196, 178 },
     },
     /* 081 */ {
         .name = "iui_grid_parse_tracks",
@@ -1185,7 +1185,7 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "out_auto_fit", "bool *", "Output flag set true when repeat(auto-fit, ...) is used." },
             { "out_auto_fit_track", "iui_grid_track_t *", "Output track spec for auto-fit columns." },
         },
-        .related = { 88, 96, 0 },
+        .related = { 87, 89, 90 },
     },
     /* 082 */ {
         .name = "iui_grow",
@@ -1214,7 +1214,7 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "ctx", "iui_ctx_t *", "Active Ignite UI context." },
             { "win", "iui_win_t", "Target window handle." },
         },
-        .related = { 84, 85, 87 },
+        .related = { 84, 85, 88 },
     },
     /* 084 */ {
         .name = "iui_layout_stats",
@@ -1228,7 +1228,7 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "ctx", "const iui_ctx_t *", "Active Ignite UI context." },
         },
-        .related = { 85, 83, 87 },
+        .related = { 85, 83, 88 },
     },
     /* 085 */ {
         .name = "iui_layout_stats_t",
@@ -1239,7 +1239,7 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "typedef struct { ... } iui_layout_stats_t;",
         .summary = "Deterministic layout instrumentation counters: pass count, recent node visits, total visits, and O(1) cache hits.",
         .param_count = 0u,
-        .related = { 84, 83, 87 },
+        .related = { 84, 83, 88 },
     },
     /* 086 */ {
         .name = "iui_len_t",
@@ -1253,6 +1253,21 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .related = { 8, 79, 82 },
     },
     /* 087 */ {
+        .name = "iui_node_is_portal_root",
+        .kind = SITE_API_FUNC,
+        .category = "Layout",
+        .header = "<igniteui/core/iui_scene.h>",
+        .chapter_slug = "layout",
+        .signature = "bool iui_node_is_portal_root(const iui_ctx_t *ctx, iui_node_t node)",
+        .summary = "Returns true if a node is configured as an enclosing overlay portal-root stage (checked by overlays and iui_audit_window()).",
+        .param_count = 2u,
+        .params = {
+            { "ctx", "const iui_ctx_t *", "Active Ignite UI context." },
+            { "node", "iui_node_t", "Target retained scene node handle." },
+        },
+        .related = { 89, 90, 5 },
+    },
+    /* 088 */ {
         .name = "iui_node_on_layout",
         .kind = SITE_API_FUNC,
         .category = "Layout",
@@ -1269,7 +1284,7 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         },
         .related = { 83, 84, 85 },
     },
-    /* 088 */ {
+    /* 089 */ {
         .name = "iui_node_rect",
         .kind = SITE_API_FUNC,
         .category = "Layout",
@@ -1282,9 +1297,25 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "ctx", "const iui_ctx_t *", "Active Ignite UI context." },
             { "node", "iui_node_t", "Target retained scene node handle." },
         },
-        .related = { 3, 4, 5 },
+        .related = { 87, 90, 3 },
     },
-    /* 089 */ {
+    /* 090 */ {
+        .name = "iui_node_set_portal_root",
+        .kind = SITE_API_FUNC,
+        .category = "Layout",
+        .header = "<igniteui/core/iui_scene.h>",
+        .chapter_slug = "layout",
+        .signature = "void iui_node_set_portal_root(iui_ctx_t *ctx, iui_node_t node, bool enabled)",
+        .summary = "Marks a container as an overlay portal root so modals, drawers, popovers, menus, tooltips, and toasts mount inside and clamp to its bounds.",
+        .param_count = 3u,
+        .params = {
+            { "ctx", "iui_ctx_t *", "Active Ignite UI context." },
+            { "node", "iui_node_t", "Target retained scene node handle." },
+            { "enabled", "bool", "True to enable, false to disable." },
+        },
+        .related = { 87, 89, 157 },
+    },
+    /* 091 */ {
         .name = "iui_pad_rem",
         .kind = SITE_API_FUNC,
         .category = "Layout",
@@ -1296,9 +1327,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "all", "float", "Value or numeric extent." },
         },
-        .related = { 90, 91, 92 },
+        .related = { 92, 93, 94 },
     },
-    /* 090 */ {
+    /* 092 */ {
         .name = "iui_pad_xy_rem",
         .kind = SITE_API_FUNC,
         .category = "Layout",
@@ -1311,9 +1342,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "x", "float", "Logical coordinate or padding extent." },
             { "y", "float", "Logical coordinate or padding extent." },
         },
-        .related = { 89, 91, 92 },
+        .related = { 91, 93, 94 },
     },
-    /* 091 */ {
+    /* 093 */ {
         .name = "iui_pct",
         .kind = SITE_API_FUNC,
         .category = "Layout",
@@ -1325,9 +1356,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "v", "float", "Value or numeric extent." },
         },
-        .related = { 89, 90, 92 },
+        .related = { 91, 92, 94 },
     },
-    /* 092 */ {
+    /* 094 */ {
         .name = "iui_px",
         .kind = SITE_API_FUNC,
         .category = "Layout",
@@ -1339,9 +1370,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "v", "float", "Value or numeric extent." },
         },
-        .related = { 89, 90, 91 },
+        .related = { 91, 92, 93 },
     },
-    /* 093 */ {
+    /* 095 */ {
         .name = "iui_rem",
         .kind = SITE_API_FUNC,
         .category = "Layout",
@@ -1355,7 +1386,7 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         },
         .related = { 8, 79, 82 },
     },
-    /* 094 */ {
+    /* 096 */ {
         .name = "iui_rem_px",
         .kind = SITE_API_FUNC,
         .category = "Layout",
@@ -1368,9 +1399,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "tok", "const iui_tokens_t *", "Active semantic token table." },
             { "rem_val", "float", "Length in rem units." },
         },
-        .related = { 80, 192, 174 },
+        .related = { 80, 196, 178 },
     },
-    /* 095 */ {
+    /* 097 */ {
         .name = "iui_scroll_by_smooth",
         .kind = SITE_API_FUNC,
         .category = "Layout",
@@ -1387,7 +1418,7 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         },
         .related = { 83, 84, 85 },
     },
-    /* 096 */ {
+    /* 098 */ {
         .name = "iui_win_bp_signal",
         .kind = SITE_API_FUNC,
         .category = "Layout",
@@ -1400,9 +1431,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "ctx", "const iui_ctx_t *", "Active Ignite UI context." },
             { "win", "iui_win_t", "Target window handle." },
         },
-        .related = { 12, 81, 88 },
+        .related = { 12, 81, 87 },
     },
-    /* 097 */ {
+    /* 099 */ {
         .name = "IUI_ACCORDION",
         .kind = SITE_API_MACRO,
         .category = "Components",
@@ -1414,9 +1445,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "spec", "const iui_accordion_t *", "Designated-initializer configuration struct." },
         },
-        .related = { 98, 102, 103 },
+        .related = { 100, 104, 105 },
     },
-    /* 098 */ {
+    /* 100 */ {
         .name = "IUI_BADGE",
         .kind = SITE_API_MACRO,
         .category = "Components",
@@ -1428,9 +1459,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "spec", "const iui_badge_t *", "Designated-initializer configuration struct." },
         },
-        .related = { 97, 102, 103 },
+        .related = { 99, 104, 105 },
     },
-    /* 099 */ {
+    /* 101 */ {
         .name = "IUI_BREADCRUMBS",
         .kind = SITE_API_MACRO,
         .category = "Components",
@@ -1442,9 +1473,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "spec", "const iui_breadcrumbs_t *", "Designated-initializer configuration struct." },
         },
-        .related = { 111, 98, 97 },
+        .related = { 113, 100, 99 },
     },
-    /* 100 */ {
+    /* 102 */ {
         .name = "IUI_BUTTON",
         .kind = SITE_API_MACRO,
         .category = "Components",
@@ -1456,9 +1487,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "spec", "const iui_btn_t *", "Designated-initializer configuration struct." },
         },
-        .related = { 101, 108, 118 },
+        .related = { 103, 110, 120 },
     },
-    /* 101 */ {
+    /* 103 */ {
         .name = "IUI_CARD",
         .kind = SITE_API_MACRO,
         .category = "Components",
@@ -1470,9 +1501,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "spec", "const iui_card_t *", "Designated-initializer configuration struct." },
         },
-        .related = { 100, 108, 118 },
+        .related = { 102, 110, 120 },
     },
-    /* 102 */ {
+    /* 104 */ {
         .name = "IUI_CHECKBOX",
         .kind = SITE_API_MACRO,
         .category = "Components",
@@ -1484,9 +1515,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "spec", "const iui_checkbox_t *", "Designated-initializer configuration struct." },
         },
-        .related = { 103, 97, 98 },
+        .related = { 105, 99, 100 },
     },
-    /* 103 */ {
+    /* 105 */ {
         .name = "IUI_CHIP_FLOW",
         .kind = SITE_API_MACRO,
         .category = "Components",
@@ -1498,9 +1529,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "spec", "const iui_chip_flow_t *", "Designated-initializer configuration struct." },
         },
-        .related = { 102, 97, 98 },
+        .related = { 104, 99, 100 },
     },
-    /* 104 */ {
+    /* 106 */ {
         .name = "IUI_DND_LIST",
         .kind = SITE_API_MACRO,
         .category = "Components",
@@ -1512,9 +1543,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "spec", "const iui_dnd_list_t *", "Designated-initializer configuration struct." },
         },
-        .related = { 105, 97, 98 },
+        .related = { 107, 99, 100 },
     },
-    /* 105 */ {
+    /* 107 */ {
         .name = "IUI_DRAWER",
         .kind = SITE_API_MACRO,
         .category = "Components",
@@ -1526,9 +1557,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "spec", "const iui_drawer_t *", "Designated-initializer configuration struct." },
         },
-        .related = { 104, 97, 98 },
+        .related = { 106, 99, 100 },
     },
-    /* 106 */ {
+    /* 108 */ {
         .name = "IUI_ICON",
         .kind = SITE_API_MACRO,
         .category = "Components",
@@ -1541,9 +1572,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "icon", "iui_icon_t", "Built-in 24x24 vector icon enum." },
             { "spec", "const iui_icon_spec_t *", "Designated-initializer configuration struct." },
         },
-        .related = { 108, 16, 17 },
+        .related = { 110, 16, 17 },
     },
-    /* 107 */ {
+    /* 109 */ {
         .name = "IUI_ICON_BUTTON",
         .kind = SITE_API_MACRO,
         .category = "Components",
@@ -1555,9 +1586,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "spec", "const iui_icon_btn_t *", "Designated-initializer configuration struct." },
         },
-        .related = { 97, 98, 102 },
+        .related = { 99, 100, 104 },
     },
-    /* 108 */ {
+    /* 110 */ {
         .name = "IUI_INTO",
         .kind = SITE_API_MACRO,
         .category = "Components",
@@ -1569,9 +1600,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "node", "arg", "Target retained scene node handle." },
         },
-        .related = { 100, 101, 118 },
+        .related = { 102, 103, 120 },
     },
-    /* 109 */ {
+    /* 111 */ {
         .name = "IUI_MODAL",
         .kind = SITE_API_MACRO,
         .category = "Components",
@@ -1583,9 +1614,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "spec", "const iui_modal_t *", "Designated-initializer configuration struct." },
         },
-        .related = { 97, 98, 102 },
+        .related = { 99, 100, 104 },
     },
-    /* 110 */ {
+    /* 112 */ {
         .name = "IUI_MOUNT",
         .kind = SITE_API_MACRO,
         .category = "Components",
@@ -1600,7 +1631,7 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         },
         .related = { 17, 18, 16 },
     },
-    /* 111 */ {
+    /* 113 */ {
         .name = "IUI_NAV_MENU",
         .kind = SITE_API_MACRO,
         .category = "Components",
@@ -1612,9 +1643,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "spec", "const iui_nav_menu_spec_t *", "Designated-initializer configuration struct." },
         },
-        .related = { 99, 97, 98 },
+        .related = { 101, 99, 100 },
     },
-    /* 112 */ {
+    /* 114 */ {
         .name = "IUI_POPOVER",
         .kind = SITE_API_MACRO,
         .category = "Components",
@@ -1626,9 +1657,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "spec", "const iui_popover_t *", "Designated-initializer configuration struct." },
         },
-        .related = { 113, 114, 97 },
+        .related = { 115, 116, 99 },
     },
-    /* 113 */ {
+    /* 115 */ {
         .name = "IUI_PROGRESS_BAR",
         .kind = SITE_API_MACRO,
         .category = "Components",
@@ -1640,9 +1671,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "spec", "const iui_progress_t *", "Designated-initializer configuration struct." },
         },
-        .related = { 114, 112, 97 },
+        .related = { 116, 114, 99 },
     },
-    /* 114 */ {
+    /* 116 */ {
         .name = "IUI_PROGRESS_RING",
         .kind = SITE_API_MACRO,
         .category = "Components",
@@ -1654,9 +1685,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "spec", "const iui_progress_ring_t *", "Designated-initializer configuration struct." },
         },
-        .related = { 113, 112, 97 },
+        .related = { 115, 114, 99 },
     },
-    /* 115 */ {
+    /* 117 */ {
         .name = "IUI_RADIO_GROUP",
         .kind = SITE_API_MACRO,
         .category = "Components",
@@ -1668,9 +1699,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "spec", "const iui_radio_group_t *", "Designated-initializer configuration struct." },
         },
-        .related = { 97, 98, 102 },
+        .related = { 99, 100, 104 },
     },
-    /* 116 */ {
+    /* 118 */ {
         .name = "IUI_SEGMENTED",
         .kind = SITE_API_MACRO,
         .category = "Components",
@@ -1682,9 +1713,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "spec", "const iui_segmented_t *", "Designated-initializer configuration struct." },
         },
-        .related = { 117, 119, 120 },
+        .related = { 119, 121, 122 },
     },
-    /* 117 */ {
+    /* 119 */ {
         .name = "IUI_SELECT",
         .kind = SITE_API_MACRO,
         .category = "Components",
@@ -1696,9 +1727,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "spec", "const iui_select_t *", "Designated-initializer configuration struct." },
         },
-        .related = { 116, 119, 120 },
+        .related = { 118, 121, 122 },
     },
-    /* 118 */ {
+    /* 120 */ {
         .name = "IUI_SLIDER",
         .kind = SITE_API_MACRO,
         .category = "Components",
@@ -1710,9 +1741,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "spec", "const iui_slider_t *", "Designated-initializer configuration struct." },
         },
-        .related = { 100, 101, 108 },
+        .related = { 102, 103, 110 },
     },
-    /* 119 */ {
+    /* 121 */ {
         .name = "IUI_SPARKLINE",
         .kind = SITE_API_MACRO,
         .category = "Components",
@@ -1724,9 +1755,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "spec", "const iui_sparkline_t *", "Designated-initializer configuration struct." },
         },
-        .related = { 120, 116, 117 },
+        .related = { 122, 118, 119 },
     },
-    /* 120 */ {
+    /* 122 */ {
         .name = "IUI_SPLIT_PANE",
         .kind = SITE_API_MACRO,
         .category = "Components",
@@ -1738,9 +1769,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "spec", "const iui_split_pane_t *", "Designated-initializer configuration struct." },
         },
-        .related = { 119, 116, 117 },
+        .related = { 121, 118, 119 },
     },
-    /* 121 */ {
+    /* 123 */ {
         .name = "IUI_TABLE",
         .kind = SITE_API_MACRO,
         .category = "Components",
@@ -1752,9 +1783,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "spec", "const iui_table_t *", "Designated-initializer configuration struct." },
         },
-        .related = { 122, 125, 126 },
+        .related = { 124, 127, 128 },
     },
-    /* 122 */ {
+    /* 124 */ {
         .name = "IUI_TABS",
         .kind = SITE_API_MACRO,
         .category = "Components",
@@ -1766,9 +1797,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "spec", "const iui_tabs_t *", "Designated-initializer configuration struct." },
         },
-        .related = { 121, 125, 126 },
+        .related = { 123, 127, 128 },
     },
-    /* 123 */ {
+    /* 125 */ {
         .name = "IUI_TEXT",
         .kind = SITE_API_MACRO,
         .category = "Components",
@@ -1781,9 +1812,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "str", "const char *", "UTF-8 text string." },
             { "spec", "const iui_text_t *", "Designated-initializer configuration struct." },
         },
-        .related = { 124, 16, 17 },
+        .related = { 126, 16, 17 },
     },
-    /* 124 */ {
+    /* 126 */ {
         .name = "IUI_TEXT_BIND",
         .kind = SITE_API_MACRO,
         .category = "Components",
@@ -1796,9 +1827,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "str_sig", "iui_sig_t", "Reactive UTF-8 string signal." },
             { "spec", "const iui_text_t *", "Designated-initializer configuration struct." },
         },
-        .related = { 123, 16, 17 },
+        .related = { 125, 16, 17 },
     },
-    /* 125 */ {
+    /* 127 */ {
         .name = "IUI_TOGGLE_SWITCH",
         .kind = SITE_API_MACRO,
         .category = "Components",
@@ -1810,9 +1841,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "spec", "const iui_switch_t *", "Designated-initializer configuration struct." },
         },
-        .related = { 121, 122, 126 },
+        .related = { 123, 124, 128 },
     },
-    /* 126 */ {
+    /* 128 */ {
         .name = "IUI_TREE",
         .kind = SITE_API_MACRO,
         .category = "Components",
@@ -1824,9 +1855,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "spec", "const iui_tree_t *", "Designated-initializer configuration struct." },
         },
-        .related = { 121, 122, 125 },
+        .related = { 123, 124, 127 },
     },
-    /* 127 */ {
+    /* 129 */ {
         .name = "IUI_VLIST",
         .kind = SITE_API_MACRO,
         .category = "Components",
@@ -1838,9 +1869,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "spec", "const iui_vlist_t *", "Designated-initializer configuration struct." },
         },
-        .related = { 97, 98, 99 },
+        .related = { 99, 100, 101 },
     },
-    /* 128 */ {
+    /* 130 */ {
         .name = "iui_builder_parent",
         .kind = SITE_API_FUNC,
         .category = "Components",
@@ -1852,9 +1883,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "ctx", "const iui_ctx_t *", "Active Ignite UI context." },
         },
-        .related = { 100, 101, 108 },
+        .related = { 102, 103, 110 },
     },
-    /* 129 */ {
+    /* 131 */ {
         .name = "iui_palette_add_cmd",
         .kind = SITE_API_FUNC,
         .category = "Components",
@@ -1871,9 +1902,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "shortcut", "const char *", "Optional shortcut hint string (e.g. \"Ctrl+K\")." },
             { "fn", "iui_palette_cmd_fn", "Callback function pointer." },
         },
-        .related = { 132, 135, 99 },
+        .related = { 134, 137, 101 },
     },
-    /* 130 */ {
+    /* 132 */ {
         .name = "iui_toast_push",
         .kind = SITE_API_FUNC,
         .category = "Components",
@@ -1888,9 +1919,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "tone", "iui_tone_t", "Semantic tone (Accent, Success, Warning, Danger)." },
             { "duration_ms", "uint64_t", "Display duration before auto-dismiss (ms)." },
         },
-        .related = { 131, 134, 136 },
+        .related = { 133, 136, 138 },
     },
-    /* 131 */ {
+    /* 133 */ {
         .name = "iui_tooltip_attach",
         .kind = SITE_API_FUNC,
         .category = "Components",
@@ -1904,9 +1935,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "target", "iui_node_t", "Target node or numeric animation target." },
             { "text", "const char *", "UTF-8 text string." },
         },
-        .related = { 130, 134, 136 },
+        .related = { 132, 136, 138 },
     },
-    /* 132 */ {
+    /* 134 */ {
         .name = "iui_win_hints",
         .kind = SITE_API_FUNC,
         .category = "Components",
@@ -1919,9 +1950,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "ctx", "iui_ctx_t *", "Active Ignite UI context." },
             { "win", "iui_win_t", "Target window handle." },
         },
-        .related = { 135, 129, 133 },
+        .related = { 137, 131, 135 },
     },
-    /* 133 */ {
+    /* 135 */ {
         .name = "iui_win_inspector",
         .kind = SITE_API_FUNC,
         .category = "Components",
@@ -1934,9 +1965,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "ctx", "iui_ctx_t *", "Active Ignite UI context." },
             { "win", "iui_win_t", "Target window handle." },
         },
-        .related = { 132, 134, 135 },
+        .related = { 134, 136, 137 },
     },
-    /* 134 */ {
+    /* 136 */ {
         .name = "iui_win_menu",
         .kind = SITE_API_FUNC,
         .category = "Components",
@@ -1949,9 +1980,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "ctx", "iui_ctx_t *", "Active Ignite UI context." },
             { "win", "iui_win_t", "Target window handle." },
         },
-        .related = { 136, 137, 130 },
+        .related = { 138, 139, 132 },
     },
-    /* 135 */ {
+    /* 137 */ {
         .name = "iui_win_palette",
         .kind = SITE_API_FUNC,
         .category = "Components",
@@ -1964,9 +1995,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "ctx", "iui_ctx_t *", "Active Ignite UI context." },
             { "win", "iui_win_t", "Target window handle." },
         },
-        .related = { 132, 129, 133 },
+        .related = { 134, 131, 135 },
     },
-    /* 136 */ {
+    /* 138 */ {
         .name = "iui_win_toasts",
         .kind = SITE_API_FUNC,
         .category = "Components",
@@ -1979,9 +2010,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "ctx", "iui_ctx_t *", "Active Ignite UI context." },
             { "win", "iui_win_t", "Target window handle." },
         },
-        .related = { 137, 134, 130 },
+        .related = { 139, 136, 132 },
     },
-    /* 137 */ {
+    /* 139 */ {
         .name = "iui_win_tooltips",
         .kind = SITE_API_FUNC,
         .category = "Components",
@@ -1994,9 +2025,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "ctx", "iui_ctx_t *", "Active Ignite UI context." },
             { "win", "iui_win_t", "Target window handle." },
         },
-        .related = { 136, 134, 130 },
+        .related = { 138, 136, 132 },
     },
-    /* 138 */ {
+    /* 140 */ {
         .name = "IUI_CODE_BLOCK",
         .kind = SITE_API_MACRO,
         .category = "Text",
@@ -2008,9 +2039,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "spec", "const iui_code_block_t *", "Designated-initializer configuration struct." },
         },
-        .related = { 143, 102, 103 },
+        .related = { 145, 146, 147 },
     },
-    /* 139 */ {
+    /* 141 */ {
         .name = "IUI_CODE_EDITOR",
         .kind = SITE_API_MACRO,
         .category = "Text",
@@ -2022,9 +2053,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "spec", "const iui_editor_t *", "Designated-initializer configuration struct." },
         },
-        .related = { 140, 141, 142 },
+        .related = { 142, 143, 144 },
     },
-    /* 140 */ {
+    /* 142 */ {
         .name = "IUI_LANG_C11",
         .kind = SITE_API_TYPE,
         .category = "Text",
@@ -2033,9 +2064,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "enum iui_lang_t { ..., IUI_LANG_C11, ... };",
         .summary = "Built-in ISO C11 syntax highlighter enum value for IUI_CODE_EDITOR and IUI_CODE_BLOCK.",
         .param_count = 0u,
-        .related = { 141, 142, 139 },
+        .related = { 143, 144, 141 },
     },
-    /* 141 */ {
+    /* 143 */ {
         .name = "IUI_LANG_JSON",
         .kind = SITE_API_TYPE,
         .category = "Text",
@@ -2044,9 +2075,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "enum iui_lang_t { ..., IUI_LANG_JSON, ... };",
         .summary = "Built-in JSON syntax highlighter enum value for IUI_CODE_EDITOR and IUI_CODE_BLOCK.",
         .param_count = 0u,
-        .related = { 140, 142, 139 },
+        .related = { 142, 144, 141 },
     },
-    /* 142 */ {
+    /* 144 */ {
         .name = "IUI_LANG_SH",
         .kind = SITE_API_TYPE,
         .category = "Text",
@@ -2055,9 +2086,23 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "enum iui_lang_t { ..., IUI_LANG_SH, ... };",
         .summary = "Built-in POSIX shell syntax highlighter enum value for IUI_SHELL_CMD and code blocks.",
         .param_count = 0u,
-        .related = { 140, 141, 139 },
+        .related = { 142, 143, 141 },
     },
-    /* 143 */ {
+    /* 145 */ {
+        .name = "IUI_PROSE",
+        .kind = SITE_API_MACRO,
+        .category = "Text",
+        .header = "<igniteui/core/iui_components.h>",
+        .chapter_slug = "text-engine",
+        .signature = "#define IUI_PROSE(const iui_prose_t *spec)",
+        .summary = "Proportional prose with 88% optical inline backtick code chips, reserved pill insets, clickable Quick-Doc links, and per-span WCAG contrast checks.",
+        .param_count = 1u,
+        .params = {
+            { "spec", "const iui_prose_t *", "Designated-initializer configuration struct." },
+        },
+        .related = { 140, 146, 147 },
+    },
+    /* 146 */ {
         .name = "IUI_SHELL_CMD",
         .kind = SITE_API_MACRO,
         .category = "Text",
@@ -2069,9 +2114,23 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "spec", "const iui_shell_cmd_t *", "Designated-initializer configuration struct." },
         },
-        .related = { 138, 168, 116 },
+        .related = { 140, 145, 147 },
     },
-    /* 144 */ {
+    /* 147 */ {
+        .name = "IUI_TEXTAREA",
+        .kind = SITE_API_MACRO,
+        .category = "Text",
+        .header = "<igniteui/core/iui_components.h>",
+        .chapter_slug = "text-engine",
+        .signature = "#define IUI_TEXTAREA(const iui_textarea_t *spec)",
+        .summary = "Soft-wrapping proportional multi-line text area backed by growable UTF-8 gap-buffer iui_doc_t with auto-grow rows and submit-on-enter.",
+        .param_count = 1u,
+        .params = {
+            { "spec", "const iui_textarea_t *", "Designated-initializer configuration struct." },
+        },
+        .related = { 140, 145, 146 },
+    },
+    /* 148 */ {
         .name = "IUI_TEXTFIELD",
         .kind = SITE_API_MACRO,
         .category = "Text",
@@ -2083,9 +2142,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "spec", "const iui_textfield_t *", "Designated-initializer configuration struct." },
         },
-        .related = { 139, 140, 141 },
+        .related = { 141, 142, 143 },
     },
-    /* 145 */ {
+    /* 149 */ {
         .name = "iui_doc_create",
         .kind = SITE_API_FUNC,
         .category = "Text",
@@ -2098,9 +2157,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "ctx", "iui_ctx_t *", "Active Ignite UI context." },
             { "initial_utf8", "const char *", "Initial value stored on creation." },
         },
-        .related = { 146, 147, 148 },
+        .related = { 150, 151, 152 },
     },
-    /* 146 */ {
+    /* 150 */ {
         .name = "iui_doc_destroy",
         .kind = SITE_API_FUNC,
         .category = "Text",
@@ -2113,9 +2172,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "ctx", "iui_ctx_t *", "Active Ignite UI context." },
             { "doc", "iui_doc_t", "Target gap-buffer document handle." },
         },
-        .related = { 145, 147, 148 },
+        .related = { 149, 151, 152 },
     },
-    /* 147 */ {
+    /* 151 */ {
         .name = "iui_doc_get_text",
         .kind = SITE_API_FUNC,
         .category = "Text",
@@ -2129,9 +2188,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "doc", "iui_doc_t", "Target gap-buffer document handle." },
             { "out", "iui_str_buf_t *", "Output buffer populated by the call." },
         },
-        .related = { 145, 146, 148 },
+        .related = { 149, 150, 152 },
     },
-    /* 148 */ {
+    /* 152 */ {
         .name = "iui_doc_redo",
         .kind = SITE_API_FUNC,
         .category = "Text",
@@ -2144,9 +2203,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "ctx", "iui_ctx_t *", "Active Ignite UI context." },
             { "doc", "iui_doc_t", "Target gap-buffer document handle." },
         },
-        .related = { 145, 146, 147 },
+        .related = { 149, 150, 151 },
     },
-    /* 149 */ {
+    /* 153 */ {
         .name = "iui_doc_t",
         .kind = SITE_API_TYPE,
         .category = "Text",
@@ -2157,7 +2216,7 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .param_count = 0u,
         .related = { 1, 2, 6 },
     },
-    /* 150 */ {
+    /* 154 */ {
         .name = "iui_doc_undo",
         .kind = SITE_API_FUNC,
         .category = "Text",
@@ -2170,9 +2229,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "ctx", "iui_ctx_t *", "Active Ignite UI context." },
             { "doc", "iui_doc_t", "Target gap-buffer document handle." },
         },
-        .related = { 145, 146, 147 },
+        .related = { 149, 150, 151 },
     },
-    /* 151 */ {
+    /* 155 */ {
         .name = "iui_doc_version_sig",
         .kind = SITE_API_FUNC,
         .category = "Text",
@@ -2185,9 +2244,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "ctx", "const iui_ctx_t *", "Active Ignite UI context." },
             { "doc", "iui_doc_t", "Target gap-buffer document handle." },
         },
-        .related = { 145, 146, 147 },
+        .related = { 149, 150, 151 },
     },
-    /* 152 */ {
+    /* 156 */ {
         .name = "iui_lang_t",
         .kind = SITE_API_TYPE,
         .category = "Text",
@@ -2196,9 +2255,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "typedef enum { ... } iui_lang_t;",
         .summary = "Built-in syntax highlighting language ID: None, C11, JSON, or Shell.",
         .param_count = 0u,
-        .related = { 145, 146, 147 },
+        .related = { 149, 150, 151 },
     },
-    /* 153 */ {
+    /* 157 */ {
         .name = "iui_node_set_span_click",
         .kind = SITE_API_FUNC,
         .category = "Text",
@@ -2213,9 +2272,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "fn", "iui_span_click_fn", "Callback function pointer." },
             { "ud", "void *", "Opaque user data pointer forwarded to callbacks." },
         },
-        .related = { 154, 155, 3 },
+        .related = { 90, 158, 159 },
     },
-    /* 154 */ {
+    /* 158 */ {
         .name = "iui_node_set_text_paint_only",
         .kind = SITE_API_FUNC,
         .category = "Text",
@@ -2229,9 +2288,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "node", "iui_node_t", "Target retained scene node handle." },
             { "text", "const char *", "UTF-8 text string." },
         },
-        .related = { 155, 153, 3 },
+        .related = { 159, 90, 157 },
     },
-    /* 155 */ {
+    /* 159 */ {
         .name = "iui_node_set_text_spans",
         .kind = SITE_API_FUNC,
         .category = "Text",
@@ -2246,9 +2305,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "spans", "const iui_text_span_t *", "Array of inline styled iui_text_span_t runs." },
             { "count", "uint32_t", "Element or item count." },
         },
-        .related = { 154, 153, 3 },
+        .related = { 158, 90, 157 },
     },
-    /* 156 */ {
+    /* 160 */ {
         .name = "iui_syntax_register_lang",
         .kind = SITE_API_FUNC,
         .category = "Text",
@@ -2262,9 +2321,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "fn", "iui_syntax_fn", "Callback function pointer." },
             { "ud", "void *", "Opaque user data pointer forwarded to callbacks." },
         },
-        .related = { 145, 146, 147 },
+        .related = { 149, 150, 151 },
     },
-    /* 157 */ {
+    /* 161 */ {
         .name = "iui_text_span_t",
         .kind = SITE_API_TYPE,
         .category = "Text",
@@ -2273,9 +2332,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "typedef struct { ... } iui_text_span_t;",
         .summary = "Inline rich-text styling run specifying byte range, color token, bold, italic, underline, or monospace flags, and optional clickable link_id.",
         .param_count = 0u,
-        .related = { 155, 0, 3 },
+        .related = { 159, 0, 3 },
     },
-    /* 158 */ {
+    /* 162 */ {
         .name = "IUI_ELEV_1",
         .kind = SITE_API_TYPE,
         .category = "Rendering",
@@ -2284,9 +2343,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "enum iui_elev_t { ..., IUI_ELEV_1, ... };",
         .summary = "Subtle analytical SDF elevation shadow for inline cards and panels.",
         .param_count = 0u,
-        .related = { 159, 160, 161 },
+        .related = { 163, 164, 165 },
     },
-    /* 159 */ {
+    /* 163 */ {
         .name = "IUI_ELEV_2",
         .kind = SITE_API_TYPE,
         .category = "Rendering",
@@ -2295,9 +2354,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "enum iui_elev_t { ..., IUI_ELEV_2, ... };",
         .summary = "Medium analytical SDF elevation shadow for floating surfaces and hero cards.",
         .param_count = 0u,
-        .related = { 158, 160, 161 },
+        .related = { 162, 164, 165 },
     },
-    /* 160 */ {
+    /* 164 */ {
         .name = "IUI_ELEV_3",
         .kind = SITE_API_TYPE,
         .category = "Rendering",
@@ -2306,9 +2365,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "enum iui_elev_t { ..., IUI_ELEV_3, ... };",
         .summary = "Deep analytical SDF elevation shadow for popovers, modals, and drawers.",
         .param_count = 0u,
-        .related = { 158, 159, 161 },
+        .related = { 162, 163, 165 },
     },
-    /* 161 */ {
+    /* 165 */ {
         .name = "IUI_GPU_TIER_FULL",
         .kind = SITE_API_TYPE,
         .category = "Rendering",
@@ -2317,9 +2376,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "enum iui_gpu_tier_t { ..., IUI_GPU_TIER_FULL, ... };",
         .summary = "Hardware GPU tier meeting frame budget with full 4x MSAA, Dual Kawase blur, and ambient shaders.",
         .param_count = 0u,
-        .related = { 162, 163, 158 },
+        .related = { 166, 167, 162 },
     },
-    /* 162 */ {
+    /* 166 */ {
         .name = "IUI_GPU_TIER_LOW_POWER",
         .kind = SITE_API_TYPE,
         .category = "Rendering",
@@ -2328,9 +2387,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "enum iui_gpu_tier_t { ..., IUI_GPU_TIER_LOW_POWER, ... };",
         .summary = "Constrained integrated GPU tier that simplifies blur passes and pauses ambient backdrops at rest.",
         .param_count = 0u,
-        .related = { 161, 163, 158 },
+        .related = { 165, 167, 162 },
     },
-    /* 163 */ {
+    /* 167 */ {
         .name = "IUI_GPU_TIER_SOFTWARE",
         .kind = SITE_API_TYPE,
         .category = "Rendering",
@@ -2339,9 +2398,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "enum iui_gpu_tier_t { ..., IUI_GPU_TIER_SOFTWARE, ... };",
         .summary = "CPU software renderer tier (llvmpipe, SwiftShader, Lavapipe) using 1x MSAA and tonal glass without blur thrash.",
         .param_count = 0u,
-        .related = { 161, 162, 158 },
+        .related = { 165, 166, 162 },
     },
-    /* 164 */ {
+    /* 168 */ {
         .name = "IUI_PRESET_STONEBREAK_DARK",
         .kind = SITE_API_TYPE,
         .category = "Rendering",
@@ -2350,9 +2409,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "enum iui_theme_preset_t { ..., IUI_PRESET_STONEBREAK_DARK, ... };",
         .summary = "Default dark preset: Basalt Obsidian surfaces with Electric Cyan and Molten Amber accents.",
         .param_count = 0u,
-        .related = { 165, 166, 167 },
+        .related = { 169, 170, 171 },
     },
-    /* 165 */ {
+    /* 169 */ {
         .name = "IUI_PRESET_STONEBREAK_LIGHT",
         .kind = SITE_API_TYPE,
         .category = "Rendering",
@@ -2361,9 +2420,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "enum iui_theme_preset_t { ..., IUI_PRESET_STONEBREAK_LIGHT, ... };",
         .summary = "Default light preset: Cool Alabaster surfaces with Deep Cyan and Burnt Amber accents.",
         .param_count = 0u,
-        .related = { 164, 166, 167 },
+        .related = { 168, 170, 171 },
     },
-    /* 166 */ {
+    /* 170 */ {
         .name = "IUI_PRESET_STUDIO_INDIGO",
         .kind = SITE_API_TYPE,
         .category = "Rendering",
@@ -2372,9 +2431,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "enum iui_theme_preset_t { ..., IUI_PRESET_STUDIO_INDIGO, ... };",
         .summary = "Optional dark studio graphite preset paired with crisp Indigo accents.",
         .param_count = 0u,
-        .related = { 164, 165, 167 },
+        .related = { 168, 169, 171 },
     },
-    /* 167 */ {
+    /* 171 */ {
         .name = "IUI_PRESET_WARM_PAPER",
         .kind = SITE_API_TYPE,
         .category = "Rendering",
@@ -2383,9 +2442,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "enum iui_theme_preset_t { ..., IUI_PRESET_WARM_PAPER, ... };",
         .summary = "Optional editorial warm ivory paper preset with high-contrast terracotta ink.",
         .param_count = 0u,
-        .related = { 164, 165, 166 },
+        .related = { 168, 169, 170 },
     },
-    /* 168 */ {
+    /* 172 */ {
         .name = "IUI_SHADER_CANVAS",
         .kind = SITE_API_MACRO,
         .category = "Rendering",
@@ -2397,9 +2456,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "spec", "const iui_shader_canvas_spec_t *", "Designated-initializer configuration struct." },
         },
-        .related = { 143, 116, 117 },
+        .related = { 146, 118, 119 },
     },
-    /* 169 */ {
+    /* 173 */ {
         .name = "IUI_TOK_ACCENT_FG",
         .kind = SITE_API_TYPE,
         .category = "Rendering",
@@ -2408,9 +2467,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "enum iui_color_tok_t { ..., IUI_TOK_ACCENT_FG, ... };",
         .summary = "Accent text and icon token tuned for >= 4.5:1 WCAG AA readability across all 4 presets.",
         .param_count = 0u,
-        .related = { 170, 171, 172 },
+        .related = { 174, 175, 176 },
     },
-    /* 170 */ {
+    /* 174 */ {
         .name = "IUI_TOK_FG_PRIMARY",
         .kind = SITE_API_TYPE,
         .category = "Rendering",
@@ -2419,9 +2478,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "enum iui_color_tok_t { ..., IUI_TOK_FG_PRIMARY, ... };",
         .summary = "Primary high-contrast foreground text token (>= 10:1 WCAG AAA on base and card surfaces).",
         .param_count = 0u,
-        .related = { 169, 171, 172 },
+        .related = { 173, 175, 176 },
     },
-    /* 171 */ {
+    /* 175 */ {
         .name = "IUI_TOK_SURFACE_BASE",
         .kind = SITE_API_TYPE,
         .category = "Rendering",
@@ -2430,9 +2489,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "enum iui_color_tok_t { ..., IUI_TOK_SURFACE_BASE, ... };",
         .summary = "Primary window background semantic color token resolved atomically for Dark and Light themes.",
         .param_count = 0u,
-        .related = { 172, 169, 170 },
+        .related = { 176, 173, 174 },
     },
-    /* 172 */ {
+    /* 176 */ {
         .name = "IUI_TOK_SURFACE_CARD",
         .kind = SITE_API_TYPE,
         .category = "Rendering",
@@ -2441,9 +2500,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "enum iui_color_tok_t { ..., IUI_TOK_SURFACE_CARD, ... };",
         .summary = "Elevated card surface semantic color token stepped cleanly above IUI_TOK_SURFACE_BASE.",
         .param_count = 0u,
-        .related = { 171, 169, 170 },
+        .related = { 175, 173, 174 },
     },
-    /* 173 */ {
+    /* 177 */ {
         .name = "iui_color_tok_t",
         .kind = SITE_API_TYPE,
         .category = "Rendering",
@@ -2452,9 +2511,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "typedef enum { ... } iui_color_tok_t;",
         .summary = "Semantic color token ID resolved atomically across Dark and Light themes without hardcoded hex colors.",
         .param_count = 0u,
-        .related = { 176, 177, 181 },
+        .related = { 180, 181, 185 },
     },
-    /* 174 */ {
+    /* 178 */ {
         .name = "iui_ctx_gpu_tier",
         .kind = SITE_API_FUNC,
         .category = "Rendering",
@@ -2466,9 +2525,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "ctx", "const iui_ctx_t *", "Active Ignite UI context." },
         },
-        .related = { 175, 187, 188 },
+        .related = { 179, 191, 192 },
     },
-    /* 175 */ {
+    /* 179 */ {
         .name = "iui_ctx_tokens",
         .kind = SITE_API_FUNC,
         .category = "Rendering",
@@ -2480,9 +2539,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "ctx", "const iui_ctx_t *", "Active Ignite UI context." },
         },
-        .related = { 174, 187, 188 },
+        .related = { 178, 191, 192 },
     },
-    /* 176 */ {
+    /* 180 */ {
         .name = "iui_elev_t",
         .kind = SITE_API_TYPE,
         .category = "Rendering",
@@ -2491,9 +2550,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "typedef enum { ... } iui_elev_t;",
         .summary = "Four analytical SDF shadow elevation tiers (IUI_ELEV_0 through IUI_ELEV_3) rendered in a single GPU pass.",
         .param_count = 0u,
-        .related = { 173, 177, 181 },
+        .related = { 177, 181, 185 },
     },
-    /* 177 */ {
+    /* 181 */ {
         .name = "iui_gpu_tier_t",
         .kind = SITE_API_TYPE,
         .category = "Rendering",
@@ -2502,9 +2561,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "typedef enum { ... } iui_gpu_tier_t;",
         .summary = "Runtime GPU capability tier (FULL, LOW_POWER, or SOFTWARE) used to scale blur and ambient shaders.",
         .param_count = 0u,
-        .related = { 173, 176, 181 },
+        .related = { 177, 180, 185 },
     },
-    /* 178 */ {
+    /* 182 */ {
         .name = "iui_on_frame",
         .kind = SITE_API_FUNC,
         .category = "Rendering",
@@ -2519,9 +2578,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "cb", "iui_frame_cb_t", "Callback function pointer." },
             { "ud", "void *", "Opaque user data pointer forwarded to callbacks." },
         },
-        .related = { 182, 183, 184 },
+        .related = { 186, 187, 188 },
     },
-    /* 179 */ {
+    /* 183 */ {
         .name = "iui_path_t",
         .kind = SITE_API_TYPE,
         .category = "Rendering",
@@ -2530,9 +2589,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "typedef struct { ... } iui_path_t;",
         .summary = "Growable pure-C11 2D vector path builder supporting lines, quadratics, cubics, arcs, and shapes.",
         .param_count = 0u,
-        .related = { 173, 174, 175 },
+        .related = { 177, 178, 179 },
     },
-    /* 180 */ {
+    /* 184 */ {
         .name = "iui_render_plan_compile",
         .kind = SITE_API_FUNC,
         .category = "Rendering",
@@ -2547,9 +2606,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "plan", "iui_render_plan_t *", "Output render plan populated by compilation." },
             { "force", "bool", "Force full recompilation even if no nodes are dirty." },
         },
-        .related = { 181, 173, 174 },
+        .related = { 185, 177, 178 },
     },
-    /* 181 */ {
+    /* 185 */ {
         .name = "iui_rgba_t",
         .kind = SITE_API_TYPE,
         .category = "Rendering",
@@ -2558,9 +2617,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "typedef struct { float r, g, b, a; } iui_rgba_t;",
         .summary = "Floating-point sRGB color with alpha channel in [0.0..1.0].",
         .param_count = 0u,
-        .related = { 173, 176, 177 },
+        .related = { 177, 180, 181 },
     },
-    /* 182 */ {
+    /* 186 */ {
         .name = "iui_shader_canvas_set_params",
         .kind = SITE_API_FUNC,
         .category = "Rendering",
@@ -2575,9 +2634,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "params", "const float *", "Array of custom float uniforms uploaded to u_params." },
             { "float_count", "uint32_t", "Number of float uniforms (up to 96)." },
         },
-        .related = { 183, 184, 178 },
+        .related = { 187, 188, 182 },
     },
-    /* 183 */ {
+    /* 187 */ {
         .name = "iui_shader_desc_t",
         .kind = SITE_API_TYPE,
         .category = "Rendering",
@@ -2586,9 +2645,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "typedef struct { ... } iui_shader_desc_t;",
         .summary = "Cross-backend fragment shader bundle pairing Vulkan SPIR-V words, WebGPU WGSL, and WebGL2 GLSL ES 3.00.",
         .param_count = 0u,
-        .related = { 182, 184, 178 },
+        .related = { 186, 188, 182 },
     },
-    /* 184 */ {
+    /* 188 */ {
         .name = "iui_shader_register",
         .kind = SITE_API_FUNC,
         .category = "Rendering",
@@ -2601,9 +2660,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "ctx", "iui_ctx_t *", "Active Ignite UI context." },
             { "desc", "const iui_shader_desc_t *", "Configuration descriptor struct." },
         },
-        .related = { 182, 183, 178 },
+        .related = { 186, 187, 182 },
     },
-    /* 185 */ {
+    /* 189 */ {
         .name = "iui_shader_t",
         .kind = SITE_API_TYPE,
         .category = "Rendering",
@@ -2612,9 +2671,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "typedef struct { uint32_t raw; } iui_shader_t;",
         .summary = "32-bit generational handle to a registered cross-backend custom GPU fragment shader.",
         .param_count = 0u,
-        .related = { 173, 176, 177 },
+        .related = { 177, 180, 181 },
     },
-    /* 186 */ {
+    /* 190 */ {
         .name = "iui_spring_node",
         .kind = SITE_API_FUNC,
         .category = "Rendering",
@@ -2630,9 +2689,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "target", "float", "Target node or numeric animation target." },
             { "cfg", "iui_spring_cfg_t", "Spring stiffness/damping configuration." },
         },
-        .related = { 182, 183, 184 },
+        .related = { 186, 187, 188 },
     },
-    /* 187 */ {
+    /* 191 */ {
         .name = "iui_theme_apply_preset",
         .kind = SITE_API_FUNC,
         .category = "Rendering",
@@ -2645,9 +2704,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "ctx", "iui_ctx_t *", "Active Ignite UI context." },
             { "preset", "iui_theme_preset_t", "Built-in theme preset enum." },
         },
-        .related = { 188, 189, 193 },
+        .related = { 192, 193, 197 },
     },
-    /* 188 */ {
+    /* 192 */ {
         .name = "iui_theme_load_with",
         .kind = SITE_API_FUNC,
         .category = "Rendering",
@@ -2662,9 +2721,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "loader_or_null", "iui_theme_loader_fn", "Optional host callback to override default theme colors." },
             { "ud", "void *", "Opaque user data pointer forwarded to callbacks." },
         },
-        .related = { 187, 189, 193 },
+        .related = { 191, 193, 197 },
     },
-    /* 189 */ {
+    /* 193 */ {
         .name = "iui_theme_preset_t",
         .kind = SITE_API_TYPE,
         .category = "Rendering",
@@ -2673,9 +2732,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "typedef enum { ... } iui_theme_preset_t;",
         .summary = "Built-in curated palette presets: Stonebreak Dark, Studio Indigo, Stonebreak Light, and Warm Paper.",
         .param_count = 0u,
-        .related = { 187, 188, 193 },
+        .related = { 191, 192, 197 },
     },
-    /* 190 */ {
+    /* 194 */ {
         .name = "iui_theme_reduced_motion",
         .kind = SITE_API_FUNC,
         .category = "Rendering",
@@ -2687,9 +2746,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "ctx", "const iui_ctx_t *", "Active Ignite UI context." },
         },
-        .related = { 191, 187, 188 },
+        .related = { 195, 191, 192 },
     },
-    /* 191 */ {
+    /* 195 */ {
         .name = "iui_theme_set_reduced_motion",
         .kind = SITE_API_FUNC,
         .category = "Rendering",
@@ -2702,9 +2761,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "ctx", "iui_ctx_t *", "Active Ignite UI context." },
             { "enabled", "bool", "True to enable, false to disable." },
         },
-        .related = { 190, 192, 193 },
+        .related = { 194, 196, 197 },
     },
-    /* 192 */ {
+    /* 196 */ {
         .name = "iui_theme_set_zoom",
         .kind = SITE_API_FUNC,
         .category = "Rendering",
@@ -2717,9 +2776,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "ctx", "iui_ctx_t *", "Active Ignite UI context." },
             { "zoom", "float", "Runtime font zoom multiplier (0.5..2.5)." },
         },
-        .related = { 191, 193, 187 },
+        .related = { 195, 197, 191 },
     },
-    /* 193 */ {
+    /* 197 */ {
         .name = "iui_theme_signal",
         .kind = SITE_API_FUNC,
         .category = "Rendering",
@@ -2731,9 +2790,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "ctx", "const iui_ctx_t *", "Active Ignite UI context." },
         },
-        .related = { 187, 188, 189 },
+        .related = { 191, 192, 193 },
     },
-    /* 194 */ {
+    /* 198 */ {
         .name = "iui_theme_t",
         .kind = SITE_API_TYPE,
         .category = "Rendering",
@@ -2742,9 +2801,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "typedef struct { ... } iui_theme_t;",
         .summary = "Single source-of-truth base palette, font size, zoom, and radius registers.",
         .param_count = 0u,
-        .related = { 195, 187, 188 },
+        .related = { 199, 191, 192 },
     },
-    /* 195 */ {
+    /* 199 */ {
         .name = "iui_theme_toggle",
         .kind = SITE_API_FUNC,
         .category = "Rendering",
@@ -2756,9 +2815,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "ctx", "iui_ctx_t *", "Active Ignite UI context." },
         },
-        .related = { 194, 187, 188 },
+        .related = { 198, 191, 192 },
     },
-    /* 196 */ {
+    /* 200 */ {
         .name = "iui_tokens_t",
         .kind = SITE_API_TYPE,
         .category = "Rendering",
@@ -2767,9 +2826,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "typedef struct { ... } iui_tokens_t;",
         .summary = "Deterministically computed WCAG 2.2 AA+ semantic colors, 7-step type sizes, and spatial tokens.",
         .param_count = 0u,
-        .related = { 187, 188, 189 },
+        .related = { 191, 192, 193 },
     },
-    /* 197 */ {
+    /* 201 */ {
         .name = "iui_wcag_contrast",
         .kind = SITE_API_FUNC,
         .category = "Rendering",
@@ -2782,9 +2841,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "a", "iui_rgba_t", "First RGBA color." },
             { "b", "iui_rgba_t", "Second RGBA color." },
         },
-        .related = { 198, 190, 191 },
+        .related = { 202, 194, 195 },
     },
-    /* 198 */ {
+    /* 202 */ {
         .name = "iui_wcag_on_color",
         .kind = SITE_API_FUNC,
         .category = "Rendering",
@@ -2796,9 +2855,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "bg", "iui_rgba_t", "Background RGBA color." },
         },
-        .related = { 197, 190, 191 },
+        .related = { 201, 194, 195 },
     },
-    /* 199 */ {
+    /* 203 */ {
         .name = "IUI_EV_NAV_BACK",
         .kind = SITE_API_TYPE,
         .category = "App & Events",
@@ -2807,9 +2866,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "enum iui_ev_type_t { ..., IUI_EV_NAV_BACK, ... };",
         .summary = "Navigation back event dispatched on Linux Alt+Left or Wayland mouse side Back button.",
         .param_count = 0u,
-        .related = { 200, 212, 218 },
+        .related = { 204, 216, 222 },
     },
-    /* 200 */ {
+    /* 204 */ {
         .name = "IUI_EV_NAV_FORWARD",
         .kind = SITE_API_TYPE,
         .category = "App & Events",
@@ -2818,9 +2877,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "enum iui_ev_type_t { ..., IUI_EV_NAV_FORWARD, ... };",
         .summary = "Navigation forward event dispatched on Linux Alt+Right or Wayland mouse side Forward button.",
         .param_count = 0u,
-        .related = { 199, 212, 218 },
+        .related = { 203, 216, 222 },
     },
-    /* 201 */ {
+    /* 205 */ {
         .name = "IUI_WORKBENCH_EXPORT",
         .kind = SITE_API_MACRO,
         .category = "App & Events",
@@ -2829,9 +2888,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "#define IUI_WORKBENCH_EXPORT",
         .summary = "Marks iui_workbench_entry() with default ELF symbol visibility for igni workbench .so hot-reload.",
         .param_count = 0u,
-        .related = { 227, 228, 199 },
+        .related = { 235, 236, 203 },
     },
-    /* 202 */ {
+    /* 206 */ {
         .name = "iui_a11y_set_heading_level",
         .kind = SITE_API_FUNC,
         .category = "App & Events",
@@ -2845,9 +2904,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "node", "iui_node_t", "Target retained scene node handle." },
             { "level", "uint8_t", "Semantic heading level (1 through 6)." },
         },
-        .related = { 203, 204, 208 },
+        .related = { 207, 208, 212 },
     },
-    /* 203 */ {
+    /* 207 */ {
         .name = "iui_a11y_set_label",
         .kind = SITE_API_FUNC,
         .category = "App & Events",
@@ -2861,9 +2920,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "node", "iui_node_t", "Target retained scene node handle." },
             { "label", "const char *", "Human-readable accessible label string." },
         },
-        .related = { 202, 204, 208 },
+        .related = { 206, 208, 212 },
     },
-    /* 204 */ {
+    /* 208 */ {
         .name = "iui_a11y_set_role",
         .kind = SITE_API_FUNC,
         .category = "App & Events",
@@ -2877,9 +2936,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "node", "iui_node_t", "Target retained scene node handle." },
             { "role", "iui_a11y_role_t", "Semantic accessibility role enum." },
         },
-        .related = { 202, 203, 208 },
+        .related = { 206, 207, 212 },
     },
-    /* 205 */ {
+    /* 209 */ {
         .name = "iui_app_desc_t",
         .kind = SITE_API_TYPE,
         .category = "App & Events",
@@ -2888,9 +2947,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "typedef struct { ... } iui_app_desc_t;",
         .summary = "Application descriptor passed to iui_app_run() specifying title, default size, on_mount, on_tick, and on_route.",
         .param_count = 0u,
-        .related = { 206, 213, 214 },
+        .related = { 210, 217, 218 },
     },
-    /* 206 */ {
+    /* 210 */ {
         .name = "iui_app_run",
         .kind = SITE_API_FUNC,
         .category = "App & Events",
@@ -2904,9 +2963,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "argc", "int", "Command-line argument count from main()." },
             { "argv", "char **", "Command-line argument vector from main()." },
         },
-        .related = { 205, 213, 214 },
+        .related = { 209, 217, 218 },
     },
-    /* 207 */ {
+    /* 211 */ {
         .name = "iui_async_post",
         .kind = SITE_API_FUNC,
         .category = "App & Events",
@@ -2921,9 +2980,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "payload", "void *", "Opaque data pointer passed to consumer." },
             { "ud", "void *", "Opaque user data pointer forwarded to callbacks." },
         },
-        .related = { 222, 223, 211 },
+        .related = { 230, 231, 215 },
     },
-    /* 208 */ {
+    /* 212 */ {
         .name = "iui_audit_report_t",
         .kind = SITE_API_TYPE,
         .category = "App & Events",
@@ -2932,9 +2991,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "typedef struct { ... } iui_audit_report_t;",
         .summary = "Report container collecting geometric overflow, overlap, hit-target, and WCAG contrast audit issues.",
         .param_count = 0u,
-        .related = { 209, 210, 202 },
+        .related = { 213, 214, 206 },
     },
-    /* 209 */ {
+    /* 213 */ {
         .name = "iui_audit_window",
         .kind = SITE_API_FUNC,
         .category = "App & Events",
@@ -2948,9 +3007,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "win", "iui_win_t", "Target window handle." },
             { "rep", "iui_audit_report_t *", "Audit report collecting detected issues." },
         },
-        .related = { 210, 208, 202 },
+        .related = { 214, 212, 206 },
     },
-    /* 210 */ {
+    /* 214 */ {
         .name = "iui_audit_write_json",
         .kind = SITE_API_FUNC,
         .category = "App & Events",
@@ -2963,9 +3022,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "rep", "const iui_audit_report_t *", "Audit report collecting detected issues." },
             { "out", "iui_str_buf_t *", "Output buffer populated by the call." },
         },
-        .related = { 209, 208, 202 },
+        .related = { 213, 212, 206 },
     },
-    /* 211 */ {
+    /* 215 */ {
         .name = "iui_backend_vtable_t",
         .kind = SITE_API_TYPE,
         .category = "App & Events",
@@ -2974,9 +3033,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "typedef struct { ... } iui_backend_vtable_t;",
         .summary = "Compact platform adapter function table decoupling pure C11 core from Linux Wayland+Vulkan and WebAssembly.",
         .param_count = 0u,
-        .related = { 226, 207, 202 },
+        .related = { 234, 211, 225 },
     },
-    /* 212 */ {
+    /* 216 */ {
         .name = "iui_clipboard_set",
         .kind = SITE_API_FUNC,
         .category = "App & Events",
@@ -2990,9 +3049,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "utf8", "const char *", "UTF-8 text string." },
             { "len", "size_t", "Byte length of the UTF-8 buffer." },
         },
-        .related = { 218, 219, 221 },
+        .related = { 222, 223, 225 },
     },
-    /* 213 */ {
+    /* 217 */ {
         .name = "iui_ctx_history_back",
         .kind = SITE_API_FUNC,
         .category = "App & Events",
@@ -3004,9 +3063,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "ctx", "iui_ctx_t *", "Active Ignite UI context." },
         },
-        .related = { 214, 215, 216 },
+        .related = { 218, 219, 220 },
     },
-    /* 214 */ {
+    /* 218 */ {
         .name = "iui_ctx_history_can_back_sig",
         .kind = SITE_API_FUNC,
         .category = "App & Events",
@@ -3018,9 +3077,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "ctx", "iui_ctx_t *", "Active Ignite UI context." },
         },
-        .related = { 215, 213, 216 },
+        .related = { 219, 217, 220 },
     },
-    /* 215 */ {
+    /* 219 */ {
         .name = "iui_ctx_history_can_forward_sig",
         .kind = SITE_API_FUNC,
         .category = "App & Events",
@@ -3032,9 +3091,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "ctx", "iui_ctx_t *", "Active Ignite UI context." },
         },
-        .related = { 214, 213, 216 },
+        .related = { 218, 217, 220 },
     },
-    /* 216 */ {
+    /* 220 */ {
         .name = "iui_ctx_history_forward",
         .kind = SITE_API_FUNC,
         .category = "App & Events",
@@ -3046,9 +3105,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "ctx", "iui_ctx_t *", "Active Ignite UI context." },
         },
-        .related = { 213, 214, 215 },
+        .related = { 217, 218, 219 },
     },
-    /* 217 */ {
+    /* 221 */ {
         .name = "iui_ctx_history_push",
         .kind = SITE_API_FUNC,
         .category = "App & Events",
@@ -3061,9 +3120,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "ctx", "iui_ctx_t *", "Active Ignite UI context." },
             { "route", "const char *", "URL hash route string (e.g. \"#/docs/api\")." },
         },
-        .related = { 213, 214, 215 },
+        .related = { 217, 218, 219 },
     },
-    /* 218 */ {
+    /* 222 */ {
         .name = "iui_ev_t",
         .kind = SITE_API_TYPE,
         .category = "App & Events",
@@ -3072,9 +3131,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "typedef struct { ... } iui_ev_t;",
         .summary = "Event payload delivered through Capture -> Target -> Bubble with coordinates, keys, modifiers, and stop_propagation.",
         .param_count = 0u,
-        .related = { 221, 212, 219 },
+        .related = { 229, 216, 223 },
     },
-    /* 219 */ {
+    /* 223 */ {
         .name = "iui_focus_set",
         .kind = SITE_API_FUNC,
         .category = "App & Events",
@@ -3087,9 +3146,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "ctx", "iui_ctx_t *", "Active Ignite UI context." },
             { "node", "iui_node_t", "Target retained scene node handle." },
         },
-        .related = { 212, 218, 221 },
+        .related = { 216, 222, 225 },
     },
-    /* 220 */ {
+    /* 224 */ {
         .name = "iui_history_t",
         .kind = SITE_API_TYPE,
         .category = "App & Events",
@@ -3098,9 +3157,83 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "typedef struct { ... } iui_history_t;",
         .summary = "64-entry reactive route history stack with can_back_sig and can_forward_sig signals.",
         .param_count = 0u,
-        .related = { 213, 214, 215 },
+        .related = { 217, 218, 219 },
     },
-    /* 221 */ {
+    /* 225 */ {
+        .name = "iui_input_touch_cancel",
+        .kind = SITE_API_FUNC,
+        .category = "App & Events",
+        .header = "<igniteui/core/iui_event.h>",
+        .chapter_slug = "backends",
+        .signature = "void iui_input_touch_cancel(iui_ctx_t *ctx, iui_win_t win, int32_t touch_id, uint64_t time_ms)",
+        .summary = "Cancels an active touch contact cleanly without synthesizing a click or leaving stuck scroll/press state.",
+        .param_count = 4u,
+        .params = {
+            { "ctx", "iui_ctx_t *", "Active Ignite UI context." },
+            { "win", "iui_win_t", "Target window handle." },
+            { "touch_id", "int32_t", "OS or browser touch-point identifier (e.g. PointerEvent.pointerId / wl_touch id)." },
+            { "time_ms", "uint64_t", "Monotonic event timestamp in milliseconds." },
+        },
+        .related = { 226, 227, 228 },
+    },
+    /* 226 */ {
+        .name = "iui_input_touch_down",
+        .kind = SITE_API_FUNC,
+        .category = "App & Events",
+        .header = "<igniteui/core/iui_event.h>",
+        .chapter_slug = "backends",
+        .signature = "void iui_input_touch_down(iui_ctx_t *ctx, iui_win_t win, int32_t touch_id, float x, float y, uint64_t time_ms)",
+        .summary = "Forwards a raw OS or browser touch-start point into core touch tracking (tap/scroll/drag physics live once in pure C11 core).",
+        .param_count = 6u,
+        .params = {
+            { "ctx", "iui_ctx_t *", "Active Ignite UI context." },
+            { "win", "iui_win_t", "Target window handle." },
+            { "touch_id", "int32_t", "OS or browser touch-point identifier (e.g. PointerEvent.pointerId / wl_touch id)." },
+            { "x", "float", "Logical coordinate or padding extent." },
+            { "y", "float", "Logical coordinate or padding extent." },
+            { "time_ms", "uint64_t", "Monotonic event timestamp in milliseconds." },
+        },
+        .related = { 225, 227, 228 },
+    },
+    /* 227 */ {
+        .name = "iui_input_touch_move",
+        .kind = SITE_API_FUNC,
+        .category = "App & Events",
+        .header = "<igniteui/core/iui_event.h>",
+        .chapter_slug = "backends",
+        .signature = "void iui_input_touch_move(iui_ctx_t *ctx, iui_win_t win, int32_t touch_id, float x, float y, uint64_t time_ms)",
+        .summary = "Forwards a raw OS or browser touch-move point into core touch slop, axis-locked drag scrolling, and rolling velocity tracking.",
+        .param_count = 6u,
+        .params = {
+            { "ctx", "iui_ctx_t *", "Active Ignite UI context." },
+            { "win", "iui_win_t", "Target window handle." },
+            { "touch_id", "int32_t", "OS or browser touch-point identifier (e.g. PointerEvent.pointerId / wl_touch id)." },
+            { "x", "float", "Logical coordinate or padding extent." },
+            { "y", "float", "Logical coordinate or padding extent." },
+            { "time_ms", "uint64_t", "Monotonic event timestamp in milliseconds." },
+        },
+        .related = { 225, 226, 228 },
+    },
+    /* 228 */ {
+        .name = "iui_input_touch_up",
+        .kind = SITE_API_FUNC,
+        .category = "App & Events",
+        .header = "<igniteui/core/iui_event.h>",
+        .chapter_slug = "backends",
+        .signature = "void iui_input_touch_up(iui_ctx_t *ctx, iui_win_t win, int32_t touch_id, float x, float y, uint64_t time_ms)",
+        .summary = "Completes a touch contact in core, dispatching tap click/focus or launching inertial fling momentum scroll.",
+        .param_count = 6u,
+        .params = {
+            { "ctx", "iui_ctx_t *", "Active Ignite UI context." },
+            { "win", "iui_win_t", "Target window handle." },
+            { "touch_id", "int32_t", "OS or browser touch-point identifier (e.g. PointerEvent.pointerId / wl_touch id)." },
+            { "x", "float", "Logical coordinate or padding extent." },
+            { "y", "float", "Logical coordinate or padding extent." },
+            { "time_ms", "uint64_t", "Monotonic event timestamp in milliseconds." },
+        },
+        .related = { 225, 226, 227 },
+    },
+    /* 229 */ {
         .name = "iui_node_on",
         .kind = SITE_API_FUNC,
         .category = "App & Events",
@@ -3117,9 +3250,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "fn", "iui_ev_fn", "Callback function pointer." },
             { "ud", "void *", "Opaque user data pointer forwarded to callbacks." },
         },
-        .related = { 218, 212, 219 },
+        .related = { 222, 216, 223 },
     },
-    /* 222 */ {
+    /* 230 */ {
         .name = "iui_timer_after",
         .kind = SITE_API_FUNC,
         .category = "App & Events",
@@ -3134,9 +3267,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "fn", "iui_timer_fn", "Callback function pointer." },
             { "ud", "void *", "Opaque user data pointer forwarded to callbacks." },
         },
-        .related = { 223, 207, 218 },
+        .related = { 231, 211, 222 },
     },
-    /* 223 */ {
+    /* 231 */ {
         .name = "iui_timer_every",
         .kind = SITE_API_FUNC,
         .category = "App & Events",
@@ -3151,9 +3284,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "fn", "iui_timer_fn", "Callback function pointer." },
             { "ud", "void *", "Opaque user data pointer forwarded to callbacks." },
         },
-        .related = { 222, 207, 218 },
+        .related = { 230, 211, 222 },
     },
-    /* 224 */ {
+    /* 232 */ {
         .name = "iui_trace_set_enabled",
         .kind = SITE_API_FUNC,
         .category = "App & Events",
@@ -3166,9 +3299,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "ctx", "iui_ctx_t *", "Active Ignite UI context." },
             { "enabled", "bool", "True to enable, false to disable." },
         },
-        .related = { 225, 227, 228 },
+        .related = { 233, 235, 236 },
     },
-    /* 225 */ {
+    /* 233 */ {
         .name = "iui_trace_write_json",
         .kind = SITE_API_FUNC,
         .category = "App & Events",
@@ -3181,9 +3314,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "ctx", "const iui_ctx_t *", "Active Ignite UI context." },
             { "out", "iui_str_buf_t *", "Output buffer populated by the call." },
         },
-        .related = { 224, 227, 228 },
+        .related = { 232, 235, 236 },
     },
-    /* 226 */ {
+    /* 234 */ {
         .name = "iui_win_set_route",
         .kind = SITE_API_FUNC,
         .category = "App & Events",
@@ -3198,9 +3331,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "hash", "const char *", "URL hash route string (e.g. \"#/docs/api\")." },
             { "title", "const char *", "Window or document title string." },
         },
-        .related = { 211, 213, 214 },
+        .related = { 215, 217, 218 },
     },
-    /* 227 */ {
+    /* 235 */ {
         .name = "iui_workbench_entry_fn",
         .kind = SITE_API_TYPE,
         .category = "App & Events",
@@ -3209,9 +3342,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "typedef const iui_workbench_module_t *(*iui_workbench_entry_fn)(void);",
         .summary = "Function pointer signature for the module entry exported by hot-reloadable .so views.",
         .param_count = 0u,
-        .related = { 228, 201, 224 },
+        .related = { 236, 205, 232 },
     },
-    /* 228 */ {
+    /* 236 */ {
         .name = "iui_workbench_module_t",
         .kind = SITE_API_TYPE,
         .category = "App & Events",
@@ -3220,7 +3353,7 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "typedef struct { ... } iui_workbench_module_t;",
         .summary = "Hot-reloadable .so module descriptor exported by views running inside igni workbench.",
         .param_count = 0u,
-        .related = { 227, 201, 224 },
+        .related = { 235, 205, 232 },
     },
 };
 

@@ -47,6 +47,7 @@ typedef struct {
     float      fs_body;
     float      fs_small;
     float      fs_code;
+    float      fs_code_sm;
 
     /* Semantic WCAG 2.2 AA+ color tokens */
     iui_rgba_t surface_base;

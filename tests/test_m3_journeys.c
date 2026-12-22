@@ -8,6 +8,8 @@
 #define _POSIX_C_SOURCE 200809L
 #define _GNU_SOURCE
 
+#include <igniteui/core/iui_version.h>
+
 #include <ctype.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -787,7 +789,8 @@ static void test_live_m3_journeys(void) {
 
         /* Regression: top-left badge/header area MUST hit underlying header, NOT Inspector HUD */
         rect_f_t r_badge = {0};
-        CHECK(find_label_rect(rt.out, "IGNITE v0.1.0", &r_badge), "locate top-left IGNITE v0.1.0 badge");
+        CHECK(find_label_rect(rt.out, "IGNITE " IGNITE_UI_VERSION_TAG, &r_badge),
+              "locate top-left IGNITE " IGNITE_UI_VERSION_TAG " badge");
         char bx[32], by[32];
         snprintf(bx, sizeof(bx), "%.1f", (double)(r_badge.x + r_badge.w * 0.5f));
         snprintf(by, sizeof(by), "%.1f", (double)(r_badge.y + r_badge.h * 0.5f));
@@ -796,8 +799,8 @@ static void test_live_m3_journeys(void) {
         proc_res_t ins_top = ctl1(sock, "inspect");
         CHECK(ins_top.rc == 0 && ins_top.out &&
               strstr(ins_top.out, "\"pinned\":true") != NULL &&
-              strstr(ins_top.out, "IGNITE v0.1.0") != NULL,
-              "Inspector click in top-left header hits IGNITE v0.1.0 badge (HUD does not intercept)");
+              strstr(ins_top.out, "IGNITE " IGNITE_UI_VERSION_TAG) != NULL,
+              "Inspector click in top-left header hits IGNITE " IGNITE_UI_VERSION_TAG " badge (HUD does not intercept)");
         proc_res_free(&ins_top);
 
         char sx[32], sy[32];
@@ -964,9 +967,9 @@ static void test_devtools_and_verify_matrices(void) {
     {
         char *argv[] = { "./bin/igni", "schema", NULL };
         proc_res_t r = run_exec_capture(argv);
-        CHECK(r.rc == 0 && r.out && strstr(r.out, "\"version\": \"0.1.0\"") != NULL &&
+        CHECK(r.rc == 0 && r.out && strstr(r.out, "\"version\": \"" IGNITE_UI_VERSION_STRING "\"") != NULL &&
               strstr(r.out, "IUI_CODE_EDITOR") != NULL,
-              "igni schema emits valid v0.1.0 component catalog");
+              "igni schema emits valid " IGNITE_UI_VERSION_TAG " component catalog");
         proc_res_free(&r);
     }
 
@@ -1006,7 +1009,7 @@ static void test_devtools_and_verify_matrices(void) {
         proc_res_free(&r);
     }
 
-    /* 5. igni lint static v0.1.0 core-isolation + design-system lint (0 findings) */
+    /* 5. igni lint static core-isolation + design-system lint (0 findings) */
     {
         char *argv[] = {
             "./bin/igni", "lint",

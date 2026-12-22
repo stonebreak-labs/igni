@@ -364,11 +364,13 @@ static void test_schema_catalog(void) {
         json_skip_ws(&p);
         CHECK(valid && *p == '\0', "ignite-ui-schema output is strictly valid RFC 8259 JSON");
 
-        /* Verify all 38 components in catalog (including Shader Canvas & Responsive Nav Menu) */
-        CHECK(strstr(sr.out, "\"component_count\": 38") != NULL, "schema declares component_count: 38");
-        CHECK(count_substr(sr.out, "\"wiki_slug\":") == 38u, "schema catalog exposes exact 38 retained components");
+        /* Verify all 40 components in catalog (including IUI_PROSE, IUI_TEXTAREA, Shader Canvas & Responsive Nav Menu) */
+        CHECK(strstr(sr.out, "\"component_count\": 40") != NULL, "schema declares component_count: 40");
+        CHECK(count_substr(sr.out, "\"wiki_slug\":") == 40u, "schema catalog exposes exact 40 retained components");
         CHECK(strstr(sr.out, "\"IUI_SHADER_CANVAS\"") != NULL, "schema exposes IUI_SHADER_CANVAS");
         CHECK(strstr(sr.out, "\"IUI_NAV_MENU\"") != NULL, "schema exposes IUI_NAV_MENU");
+        CHECK(strstr(sr.out, "\"IUI_PROSE\"") != NULL, "schema exposes IUI_PROSE");
+        CHECK(strstr(sr.out, "\"IUI_TEXTAREA\"") != NULL, "schema exposes IUI_TEXTAREA");
 
         /* Verify all 4 curated theme presets */
         CHECK(strstr(sr.out, "IUI_PRESET_IGNITE_CARBON") != NULL &&
@@ -454,8 +456,8 @@ static void test_m4_live_journey(void) {
     proc_res_free(&r);
 
     r = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
-    CHECK(r.rc == 0 && r.out && strstr(r.out, "Clicks: 1") && strstr(r.out, "0 layout passes"),
-          "Home: live preview card updated to Clicks: 1 with 0 layout passes");
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "PULSE COUNTER") && strstr(r.out, "\"1\"") && strstr(r.out, "0 layout passes"),
+          "Home: live preview card updated pulse counter to 1 with 0 layout passes");
     proc_res_free(&r);
 
     /* Click Compile & Run right on Home (#/) to live-compile & hot-swap the inline C11 card! */
@@ -463,14 +465,15 @@ static void test_m4_live_journey(void) {
     CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Home: click Compile & Run on inline C11 playground");
     proc_res_free(&r);
     r = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
-    CHECK(r.rc == 0 && r.out && strstr(r.out, "Compiled ") && strstr(r.out, " ms") && strstr(r.out, "WCAG)") == NULL,
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "\xE2\x9C\x93 ") && strstr(r.out, " ms") &&
+          strstr(r.out, "0 WCAG issues") && strstr(r.out, "WCAG 2.2 AA"),
           "Home: inline Compile & Run succeeded cleanly with 0 WCAG issues");
     proc_res_free(&r);
     r = ctl_va(sock, "click-label", "Pulse +1", NULL, NULL, NULL);
     CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Home: click Pulse +1 on newly compiled card");
     proc_res_free(&r);
     r = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
-    CHECK(r.rc == 0 && r.out && strstr(r.out, "Clicks: 1") && strstr(r.out, "0 layout passes"),
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "PULSE COUNTER") && strstr(r.out, "\"1\"") && strstr(r.out, "0 layout passes"),
           "Home: newly compiled inline C11 card responds live with 0 layout passes");
     proc_res_free(&r);
     r = ctl_va(sock, "click-label", "Reset Home C11 playground to default", NULL, NULL, NULL);
@@ -1389,7 +1392,7 @@ static void test_keyboard_wcag_live_journeys(void) {
               strstr(r.out, "\"label\":\"Inspector\"") != NULL &&
               strstr(r.out, "\"label\":\"Comment") != NULL &&
               strstr(r.out, "\"label\":\"Theme\"") != NULL &&
-              strstr(r.out, "\"label\":\"Reset Home C11 playground to default\"") != NULL,
+              strstr(r.out, "\"label\":\"Open Full C11 Studio workspace\"") != NULL,
               "kb_live: Workbench toolbar roving tabindex + app preview click anchors Tab inside hosted app");
         if (r.rc != 0 && r.out) fprintf(stderr, "%s\n", r.out);
         proc_res_free(&r);
@@ -2175,11 +2178,11 @@ static void test_docs_quickdoc_and_api_reference(void) {
             /* Jump straight to #/docs/api pre-filtered to that symbol */
             "click-label \"Open symbol in API Reference\"; "
             "assert-visible \"C11 API Reference\"; "
-            "assert-visible \"Showing 1 of 229 symbols\"; "
+            "assert-visible \"Showing 1 of 237 symbols\"; "
             "assert-audit; "
-            /* Clear filter -> verify full 229-symbol catalog */
+            /* Clear filter -> verify full 237-symbol catalog */
             "click-label \"Clear API search filter\"; "
-            "assert-visible \"Showing 229 of 229 symbols\"; "
+            "assert-visible \"Showing 237 of 237 symbols\"; "
             "assert-audit; "
             /* Filter by category chip */
             "click-label --exact \"Signals\"; "

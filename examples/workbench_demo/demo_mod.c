@@ -2,7 +2,7 @@
 #include <igniteui/core/iui_workbench.h>
 
 /*
- * Hot-reloadable Ignite UI v0.1.0 Workbench Demo Module (.so).
+ * Hot-reloadable Ignite UI Workbench Demo Module (.so).
  * Edit and recompile into build/demo_mod.so while `igni workbench` is running:
  * clicks, slider value, and switch state survive every reload intact!
  */
@@ -82,7 +82,7 @@ static void demo_mount(iui_ctx_t *ctx, iui_node_t root, void *st_raw) {
 static const iui_workbench_module_t k_demo_mod = {
     .abi_version = IGNITE_UI_WORKBENCH_ABI_VERSION,
     .state_size  = (uint32_t)sizeof(demo_state_t),
-    .title       = "Ignite UI v0.1.0 Hot-Reload Demo",
+    .title       = "Ignite UI " IGNITE_UI_VERSION_TAG " Hot-Reload Demo",
     .on_init     = demo_init,
     .on_mount    = demo_mount,
     .on_reload   = demo_reload,

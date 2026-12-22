@@ -4,10 +4,17 @@
 
 ---
 
-## Active Phase: `v0.1.0` Public Launch Live ([ignite-ui.dev](https://ignite-ui.dev/)) — Next Up: Zero-Bundler Web Code-Splitting (M12c Track B) & GPU Image Pipeline (M13)
+## Active Phase: `v0.1.1` Patch Release Live ([ignite-ui.dev](https://ignite-ui.dev/)) — Next Up: Zero-Bundler Web Code-Splitting (M12c Track B) & GPU Image Pipeline (M13)
 
 > **Architecture Specification:** See [docs/architecture-v1.md](docs/architecture-v1.md) for the locked DOD Retained Scene Graph, Solid-style Signals, Post-FX & Vector GPU pipeline, and verification gates.
-> **Release & Stability Snapshot:** **`v0.1.0`** is live publicly under the MIT License ([Release](https://github.com/stonebreak-labs/ignite-ui/releases/tag/v0.1.0) · [Live Site](https://ignite-ui.dev/)) with native `linux-x86_64` and `linux-arm64` artifacts. Pre-rewrite Clay `v0.3.0` is permanently archived at **`legacy-clay-v0.3.0`** for existing Ogreland consumers (`Multicast`, `Sentry Ward`, `Swampbox`, `ogre-bar`). *(Never `git push` without explicit user approval.)*
+> **Release & Stability Snapshot:** **`v0.1.1`** (patch release over the **`v0.1.0`** public launch) is live publicly under the MIT License ([Release](https://github.com/stonebreak-labs/ignite-ui/releases/tag/v0.1.1) · [`v0.1.0`](https://github.com/stonebreak-labs/ignite-ui/releases/tag/v0.1.0) · [Live Site](https://ignite-ui.dev/)) with native `linux-x86_64` and `linux-arm64` artifacts. Pre-rewrite Clay `v0.3.0` is permanently archived at **`legacy-clay-v0.3.0`** for existing Ogreland consumers (`Multicast`, `Sentry Ward`, `Swampbox`, `ogre-bar`). *(Never `git push` without explicit user approval.)*
+
+### `v0.1.1` Patch Release
+- **Mobile Touch, Typography Parity, Workbench & Unified Studio Polish *(Done — Independently Verified)*:**
+  - Moved touch drag slop, axis locking, and inertial scroll momentum into the pure-C11 core (`iui_input_touch_*`), paired with a `100dvh`, `visualViewport`, and `overscroll-behavior: none` mobile web shell verified natively by `igni doctor --check-drift` and `igni ctl touch-swipe`.
+  - Enforced shared physical-pixel rounding (`round(logical_px * scale)`) with dynamic glyph overhang padding and integer scroll lockstep across Vulkan and WebAssembly, eliminating fractional-DPI wrapping drift, right-edge clipping, and anti-wave baseline jitter (`igni verify --dpi 1.0,1.25,1.5`).
+  - Refined `IUI_PROSE` inline monospace code chips (`88%` optical scale, clean inner pill padding, outer breathing insets, per-span WCAG AA check), universal portal-root containment (`iui_node_is_portal_root()`) with stable Workbench review pins, and a touch-friendly close button for the mobile Inspector.
+  - Added soft-wrapping (`wrap`), compact IDE density (`IUI_TYPE_CODE_SM`), and flush card embedding to `IUI_CODE_EDITOR`, shipped the Unified Studio Home Playground (real `on_mount` live code over a GPU dot-grid stage), and locked the `igni workbench`-first co-development workflow across docs and skills.
 
 ### `v0.1.0` Milestones
 1. **M0 — Snapshot & Spec *(Done)*:** Tagged `v0.3.0`; committed [docs/architecture-v1.md](docs/architecture-v1.md).
@@ -111,9 +118,9 @@
      - **WebAssembly Mobile Touch & Virtual Keyboard Parity *(Done — Verified Chromium Touch)*:** `touch-action: none`, single-finger momentum scroll, tap discrimination, and accessible `<textarea>` virtual keyboard + IME proxy (`0` `axe-core` violations), plus **Toolchain & CI Speed** comparison table on `#/benchmarks`.
      - **Public `v0.1.0` Launch, Docs Overhaul & `x86_64`/`arm64` Release Pipeline *(Done — Verified Live)*:** Shipped MIT-licensed public repo, live WebAssembly site at **`https://ignite-ui.dev/`**, 4-job parallel push CI (`.github/workflows/ci.yml`), and coordinated tag-driven Release + GitHub Pages deployment (`.github/workflows/release.yml`) building `linux-x86_64` and `linux-arm64` (64 KB page-aligned for Apple Silicon Linux) static `igni` CLI, C11 SDK + Agent Skills, and stripped demos; added 13-chapter Docs Handbook + **229 auto-generated API docs** (`tools/gen_api_docs.c`) with clickable inline code chips (`IUI_PROSE`), proportional multi-line `IUI_TEXTAREA`, auto-generated live Hero proof strip (`tools/gen_benchmarks.c`), and zero-lag Element Inspector across native Vulkan & WebAssembly.
      - **Next in Track B:** True **Zero-Bundler WebAssembly Route Code Splitting** (shared-memory + shared-table `.wasm` route chunks, hover-prefetched, `< 1 ms` instantiation — zero Webpack/Vite/`node_modules`).
-6. **M13 — Direct-to-Metal GPU Image Pipeline & Native OS File Portals *(Unblocks Steam Island & Ogreland)*:**
-   - Wire `IUI_IMAGE` RGBA8 texture upload + SDF rounded-rect clipping + `contain`/`cover`/`fill` across Vulkan, WebGPU WGSL, and WebGL2 GLSL ES 3.00 (zero heavy image deps in `src/core/`).
-   - Add thin native file Open/Save portals (`xdg-desktop-portal` on Linux, `<input type="file">` in WASM) and `wl_data_device` external file-drop events behind `iui_backend_vtable_t`.
+6. **M13 — Direct-to-Metal GPU Image Pipeline, External Surfaces & Everyday OS Plumbing *(Unblocks Steam Island & Ogreland)*:**
+   - Wire `IUI_IMAGE` RGBA8 texture upload + SDF rounded-rect clipping + `contain`/`cover`/`fill` across Vulkan, WebGPU WGSL, and WebGL2 GLSL ES 3.00 (zero heavy image deps in `src/core/`), plus **zero-copy external GPU surfaces** (`DMA-BUF` / `VkImage` / `GPUExternalTexture`) for video playback, live capture, and game overlays.
+   - Add thin native OS plumbing behind `iui_backend_vtable_t`: file Open/Save portals (`xdg-desktop-portal` on Linux, `<input type="file">` in WASM), `wl_data_device` external file-drop events, native/custom window chrome (`xdg-decoration` SSD/CSD frameless titlebars & window state), external URL open, desktop notifications, system tray (`StatusNotifierItem`), and lightweight cross-platform persistent app settings (`XDG_CONFIG_HOME` / `localStorage`).
 7. **M14 — Zero-Churn Fine-Grained App DX & Reactive Data Tables:**
    - Add fine-grained reactive cell/row bindings to `IUI_TABLE` & 100k-row virtualized `IUI_DATA_GRID` (`0` node churn on live updates), add `.icon_sig` to buttons, make `iui_doc_t` scope-owned automatically, and tighten `_Generic` typed-signal widget ergonomics.
 8. **M15 — Pure-C11 Component Library Expansion (38 → 48+ Components, Dead-Code Stripped):**
@@ -131,8 +138,17 @@
    - **Native OS Screen-Reader Bridges (`4.1.2` / `4.1.3`):** Optional Linux **AT-SPI2** (D-Bus) bridge draining `iui_a11y_drain_changes()`, plus Windows UIA and macOS NSAccessibility hooks.
    - **Optional Local-AI Semantic WCAG Audit (`igni audit --semantic`):** Opt-in local vision/LLM pass (e.g. local `llama.cpp` / Ollama OpenAI-compatible endpoint, zero cloud requirement, zero core bloat) inspecting rendered PNGs + accessibility tree JSON to catch the ~20% human-judgment WCAG criteria traditional deterministic linters miss (alt-text accuracy, color-only meaning, plain-language errors, contextual heading clarity) inside the same JSON build report.
    - **Direct Native Cross-Platform Backends *(Zero Middleware Bloat)*:** Direct **Windows** (Win32 + Vulkan/D3D12) and **macOS** (Cocoa + Metal) behind `iui_backend_vtable_t` (zero SDL3/GLFW wrapper tax).
-10. **Ogreland Migration, Steam Island & Reproducible Peer Benchmarks (`v0.2.0+`):**
-   - Power **Steam Island** directly on `ignite-ui`, migrate Ogreland apps off archived `legacy-clay-v0.3.0`, and publish reproducible peer benchmarks vs. GPUI/Qt/React/SolidJS *(Public GitHub, `https://ignite-ui.dev/`, and `v0.1.0` Releases shipped)*.
+10. **M17 — Global Internationalization (i18n), BiDi/RTL, CJK, Color Emoji & Native IME:**
+    - **Unicode & Multi-Script Typography:** UAX #9 BiDi reordering & mixed-script caret/selection (Arabic, Hebrew), UAX #14 CJK & Unicode line-breaking, multi-font system fallback chains (CJK, Devanagari, Cyrillic, Arabic), and a dedicated RGBA **Color Emoji** atlas (`COLRv1`/`CBDT`/system emoji) composited cleanly alongside the OLED 4-phase grayscale text atlas.
+    - **Logical Layout & Automatic RTL Mirroring:** Logical `start`/`end` padding, alignment, and flex/grid direction driven by a reactive `dir` (`LTR`/`RTL`) signal so layouts, scrollbars, breadcrumbs, and directional icons flip automatically without duplicating views — verified mechanically via `igni verify --dir ltr,rtl`.
+    - **Native OS Input Methods (IME):** Full Wayland `zwp_text_input_v3` protocol with live cursor-rect reporting so CJK and dead-key candidate popups anchor cleanly at the caret, matching the browser WebAssembly IME proxy.
+    - **Zero-Bloat Reactive Localization:** Pure-C11 reactive locale signal, message catalogs with CLDR-style pluralization (`zero`/`one`/`two`/`few`/`many`/`other`), and lightweight locale-aware number/date/unit formatting (zero multi-megabyte ICU runtime dependency in core).
+11. **M18 — Deep Hardening, Live Signal/Frame Profiler & Language Ecosystem:**
+    - **Continuous Fuzzing & Property Testing:** LibFuzzer/AFL++ harnesses targeting the layout solver, UTF-8 gap buffer (`iui_doc_t`), vector path tessellator, and render-plan compiler against corrupt UTF-8, degenerate Beziers, and pathological deeply-nested trees (`0` crashes/UB/hangs).
+    - **Live Performance & Signal Profiler (`Ctrl+Shift+I`):** Built-in Inspector frame-time waterfall (event → signal flush → layout → render compile → GPU), dirty-node paint/layout heatmaps, and reactive dependency tracing (*"why did this node repaint?"*).
+    - **Zero-Overhead Language Bindings & Turnkey Packaging:** Thin ABI-native bindings for **Zig, Rust, C++, and Odin** directly over Ignite UI's generational-handle C11 ABI, plus drop-in CMake (`find_package`), Meson subproject, and distro packaging (AUR / Homebrew).
+12. **Ogreland Migration, Steam Island & Reproducible Peer Benchmarks (`v0.2.0+`):**
+    - Power **Steam Island** directly on `ignite-ui`, migrate Ogreland apps (`Multicast`, `Sentry Ward`, `Swampbox`, `ogre-bar`) off archived `legacy-clay-v0.3.0`, and publish an open, reproducible head-to-head benchmark kit anyone can run locally vs. GPUI, Qt 6, GTK4, egui, and Electron/React *(Public GitHub, `https://ignite-ui.dev/`, and `v0.1.0` Releases shipped)*.
 
 ---
 
