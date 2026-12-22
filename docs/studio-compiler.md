@@ -1,6 +1,6 @@
-# Ignite UI Studio — In-Browser C11 Compiler (`cc.wasm`)
+# Igni Studio — In-Browser C11 Compiler (`cc.wasm`)
 
-Ignite Studio compiles arbitrary ISO C11 directly in the browser with **zero server**, using a minimal ~50-line patch on top of MIT-licensed [`tyfkda/xcc`](https://github.com/tyfkda/xcc) (`wcc-gen2`).
+Igni Studio compiles arbitrary ISO C11 directly in the browser with **zero server**, using a minimal ~50-line patch on top of MIT-licensed [`tyfkda/xcc`](https://github.com/tyfkda/xcc) (`wcc-gen2`).
 
 - **Lazy-loaded only on `#/studio`:** `0 KB` added to initial site load.
 - **Off-main-thread Web Worker:** `site/studio/studio_worker.js` runs `cc.wasm` inside an in-memory WASI `snapshot_preview1` VFS so 144 Hz UI rendering never drops a frame.
@@ -13,8 +13,8 @@ git clone --depth 1 https://github.com/tyfkda/xcc /tmp/xcc_build_studio
 cd /tmp/xcc_build_studio
 # Apply the patch below to src/wcc/{wasm_linker.h,wasm_linker.c,wcc.c}
 make -j OPTIMIZE="-O2 -DNDEBUG" wcc-gen2
-cp cc.wasm /path/to/ignite-ui/site/studio/cc.wasm
-cp LICENSE /path/to/ignite-ui/site/studio/LICENSE-xcc.txt
+cp cc.wasm /path/to/igni/site/studio/cc.wasm
+cp LICENSE /path/to/igni/site/studio/LICENSE-xcc.txt
 ```
 
 Regenerate the bundled SDK header archive (pure ISO C11, zero Python):

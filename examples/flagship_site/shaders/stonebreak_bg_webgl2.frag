@@ -2,7 +2,7 @@
 precision highp float;
 
 /*
- * Ignite UI — Stonebreak Atmospheric Ambient Backdrop (WebGL2 GLSL ES 3.00)
+ * Igni — Stonebreak Atmospheric Ambient Backdrop (WebGL2 GLSL ES 3.00)
  * Mathematically identical to stonebreak_bg.frag (Vulkan SPIR-V) and stonebreak_bg.wgsl (WebGPU).
  */
 

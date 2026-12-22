@@ -1,4 +1,4 @@
-// Ignite UI v1.0 — WebGPU WGSL Full Post-FX SDF Shader (100% Parity with Vulkan GLSL 450)
+// Igni v1.0 — WebGPU WGSL Full Post-FX SDF Shader (100% Parity with Vulkan GLSL 450)
 
 struct Uniforms {
     viewport    : vec2<f32>,

@@ -1,7 +1,7 @@
 #version 450
 
 /*
- * Ignite UI v1.0 — Dedicated Minimal-VGPR 2D Vector & Icon Vertex Shader
+ * Igni v1.0 — Dedicated Minimal-VGPR 2D Vector & Icon Vertex Shader
  * Renders ear-clipped fills + AA stroke fringes with full 2D affine & clip support.
  */
 

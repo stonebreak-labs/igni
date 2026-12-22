@@ -1,7 +1,7 @@
 #version 450
 
 /*
- * Ignite UI v1.0 — First-Principles Linear-Light SDF & Post-FX Fragment Shader
+ * Igni v1.0 — First-Principles Linear-Light SDF & Post-FX Fragment Shader
  * Renders directly into RGBA16F linear light; final OETF + blue-noise dither
  * happens once in ui_blur.frag (Mode 2: Present).
  *

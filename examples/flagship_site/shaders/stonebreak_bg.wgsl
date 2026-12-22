@@ -1,5 +1,5 @@
 /*
- * Ignite UI — Stonebreak Atmospheric Ambient Backdrop (WebGPU WGSL, RGBA16F Linear Light)
+ * Igni — Stonebreak Atmospheric Ambient Backdrop (WebGPU WGSL, RGBA16F Linear Light)
  * Mathematically identical to stonebreak_bg.frag (Vulkan SPIR-V).
  */
 
@@ -55,7 +55,7 @@ fn blue_dither(p: vec2<f32>) -> f32 {
   return clamp((c - n) * 1.15, -0.5, 0.5);
 }
 
-@fragment fn fs_main(in: IuiShaderOut) -> @location(0) vec4<f32> {
+@fragment fn fs_main(in: IgShaderOut) -> @location(0) vec4<f32> {
   let v_uv = in.v_uv;
   let v_local_px = in.v_local_px;
   let v_screen_px = in.v_screen_px;

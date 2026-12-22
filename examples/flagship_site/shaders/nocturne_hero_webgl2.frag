@@ -2,7 +2,7 @@
 precision highp float;
 
 /*
- * Ignite UI — Nocturne Calligraphic Silk-Filament Shader (WebGL2 GLSL ES 3.00)
+ * Igni — Nocturne Calligraphic Silk-Filament Shader (WebGL2 GLSL ES 3.00)
  * Mathematically identical to nocturne_hero.frag (Vulkan SPIR-V) and nocturne_hero.wgsl (WebGPU).
  */
 

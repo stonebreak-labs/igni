@@ -1,7 +1,7 @@
 /*
  * tools/gen_api_docs.c — Pure ISO C11 Auto-Generated API Reference Extractor
  *
- * Parses public headers under include/igniteui/core/ (and igniteui.h) to emit
+ * Parses public headers under include/igni/core/, igni.h, and short.h to emit
  * examples/flagship_site/site_api_data.h with exact C11 signatures, parameters,
  * header paths, categories, chapter links, descriptions, and related symbols.
  *
@@ -59,8 +59,8 @@ static api_sym_t g_syms[MAX_SYMS];
 static int       g_sym_count = 0;
 
 /* ==================== Curated High-Value Public API Registry ====================
- * Every symbol listed here MUST be parsed live from include/igniteui/core/ headers.
- * Keeping the catalog focused (~165 symbols) keeps ignite_site.wasm crisp and
+ * Every symbol listed here MUST be parsed live from include/igni/core/ headers.
+ * Keeping the catalog focused (~165 symbols) keeps igni_site.wasm crisp and
  * guarantees every symbol cited in Docs & CLI has exact header-extracted signatures.
  */
 typedef struct {
@@ -72,334 +72,370 @@ typedef struct {
 
 static const curated_meta_t k_curated[] = {
     /* ---- Core & Scene ---- */
-    { "iui_ctx_t", NULL, "architecture",
+    { "ig_ctx_t", NULL, "architecture",
       "Opaque root context owning all growable node, signal, scope, timer, and window pools." },
-    { "iui_node_t", NULL, "architecture",
+    { "ig_node_t", NULL, "architecture",
       "32-bit generational handle (20-bit index + 12-bit generation) addressing a retained scene node safely." },
-    { "iui_scope_t", "Signals", "architecture",
+    { "ig_scope_t", "Signals", "architecture",
       "32-bit generational handle to an owned reactive lifetime that auto-disposes child nodes, signals, effects, timers, and allocations." },
-    { "iui_sig_t", "Signals", "signals",
+    { "ig_sig_t", "Signals", "signals",
       "32-bit generational handle to an untyped reactive signal or derived memo inside a context." },
-    { "iui_effect_t", "Signals", "signals",
+    { "ig_effect_t", "Signals", "signals",
       "32-bit generational handle to a reactive effect that re-runs automatically when tracked signals change." },
-    { "iui_win_t", NULL, "architecture",
+    { "ig_win_t", NULL, "architecture",
       "32-bit generational handle representing a native window, secondary toplevel, or escaping popup." },
-    { "iui_doc_t", "Text", "text-engine",
+    { "ig_doc_t", "Text", "text-engine",
       "32-bit generational handle to a growable UTF-8 gap-buffer document with undo/redo and line indexing." },
-    { "iui_shader_t", "Rendering", "rendering",
+    { "ig_shader_t", "Rendering", "rendering",
       "32-bit generational handle to a registered cross-backend custom GPU fragment shader." },
-    { "iui_len_t", "Layout", "layout",
+    { "ig_len_t", "Layout", "layout",
       "First-class CSS length value supporting auto, px, rem, percent, fr, grow, fit, and minmax." },
-    { "iui_rect_t", NULL, "layout",
+    { "ig_rect_t", NULL, "layout",
       "Axis-aligned logical pixel rectangle (x, y, w, h) produced by layout solving and hit-testing." },
-    { "iui_rgba_t", "Rendering", "rendering",
+    { "ig_rgba_t", "Rendering", "rendering",
       "Floating-point sRGB color with alpha channel in [0.0..1.0]." },
-    { "iui_bp_t", "Layout", "layout",
+    { "ig_bp_t", "Layout", "layout",
       "Five rem-based responsive viewport breakpoints: XS (<24rem), SM (<34rem), MD (<48rem), LG (<64rem), and XL (>=64rem)." },
-    { "iui_color_tok_t", "Rendering", "rendering",
+    { "ig_color_tok_t", "Rendering", "rendering",
       "Semantic color token ID resolved atomically across Dark and Light themes without hardcoded hex colors." },
-    { "IUI_TOK_SURFACE_BASE", "Rendering", "rendering",
+    { "IG_TOK_SURFACE_BASE", "Rendering", "rendering",
       "Primary window background semantic color token resolved atomically for Dark and Light themes." },
-    { "IUI_TOK_SURFACE_CARD", "Rendering", "rendering",
-      "Elevated card surface semantic color token stepped cleanly above IUI_TOK_SURFACE_BASE." },
-    { "IUI_TOK_FG_PRIMARY", "Rendering", "rendering",
+    { "IG_TOK_SURFACE_CARD", "Rendering", "rendering",
+      "Elevated card surface semantic color token stepped cleanly above IG_TOK_SURFACE_BASE." },
+    { "IG_TOK_FG_PRIMARY", "Rendering", "rendering",
       "Primary high-contrast foreground text token (>= 10:1 WCAG AAA on base and card surfaces)." },
-    { "IUI_TOK_ACCENT_FG", "Rendering", "rendering",
+    { "IG_TOK_ACCENT_FG", "Rendering", "rendering",
       "Accent text and icon token tuned for >= 4.5:1 WCAG AA readability across all 4 presets." },
-    { "iui_elev_t", "Rendering", "rendering",
-      "Four analytical SDF shadow elevation tiers (IUI_ELEV_0 through IUI_ELEV_3) rendered in a single GPU pass." },
-    { "IUI_ELEV_1", "Rendering", "rendering",
+    { "ig_elev_t", "Rendering", "rendering",
+      "Four analytical SDF shadow elevation tiers (IG_ELEV_0 through IG_ELEV_3) rendered in a single GPU pass." },
+    { "IG_ELEV_1", "Rendering", "rendering",
       "Subtle analytical SDF elevation shadow for inline cards and panels." },
-    { "IUI_ELEV_2", "Rendering", "rendering",
+    { "IG_ELEV_2", "Rendering", "rendering",
       "Medium analytical SDF elevation shadow for floating surfaces and hero cards." },
-    { "IUI_ELEV_3", "Rendering", "rendering",
+    { "IG_ELEV_3", "Rendering", "rendering",
       "Deep analytical SDF elevation shadow for popovers, modals, and drawers." },
-    { "IUI_TEXT_ELLIPSIS", "Layout", "layout",
+    { "IG_TEXT_ELLIPSIS", "Layout", "layout",
       "Single-line text overflow mode that clips with an ellipsis and auto-attaches a truncation tooltip." },
-    { "IUI_BP_XS", "Layout", "layout",
+    { "IG_BP_XS", "Layout", "layout",
       "Narrow tile breakpoint (< 24rem, e.g. 310px phone or compact sidebar)." },
-    { "IUI_BP_SM", "Layout", "layout",
+    { "IG_BP_SM", "Layout", "layout",
       "Compact popout breakpoint (24rem to 34rem)." },
-    { "IUI_BP_MD", "Layout", "layout",
+    { "IG_BP_MD", "Layout", "layout",
       "Half-screen and tablet breakpoint (34rem to 48rem)." },
-    { "IUI_BP_LG", "Layout", "layout",
+    { "IG_BP_LG", "Layout", "layout",
       "Standard desktop window breakpoint (48rem to 64rem)." },
-    { "IUI_BP_XL", "Layout", "layout",
+    { "IG_BP_XL", "Layout", "layout",
       "Wide and maximized viewport breakpoint (>= 64rem)." },
-    { "iui_text_span_t", "Text", "text-engine",
+    { "ig_text_span_t", "Text", "text-engine",
       "Inline rich-text styling run specifying byte range, color token, bold, italic, underline, or monospace flags, and optional clickable link_id." },
-    { "iui_str_buf_t", NULL, "signals",
+    { "ig_str_buf_t", NULL, "signals",
       "Growable heap-backed UTF-8 string buffer used by string memos, JSON serializers, and document exports." },
-    { "iui_str_buf_cstr", NULL, "wcag",
-      "Returns a guaranteed non-NULL null-terminated C string view into an iui_str_buf_t." },
-    { "iui_gpu_tier_t", "Rendering", "rendering",
+    { "ig_str_buf_cstr", NULL, "wcag",
+      "Returns a guaranteed non-NULL null-terminated C string view into an ig_str_buf_t." },
+    { "ig_gpu_tier_t", "Rendering", "rendering",
       "Runtime GPU capability tier (FULL, LOW_POWER, or SOFTWARE) used to scale blur and ambient shaders." },
-    { "IUI_GPU_TIER_FULL", "Rendering", "rendering",
+    { "IG_GPU_TIER_FULL", "Rendering", "rendering",
       "Hardware GPU tier meeting frame budget with full 4x MSAA, Dual Kawase blur, and ambient shaders." },
-    { "IUI_GPU_TIER_LOW_POWER", "Rendering", "rendering",
+    { "IG_GPU_TIER_LOW_POWER", "Rendering", "rendering",
       "Constrained integrated GPU tier that simplifies blur passes and pauses ambient backdrops at rest." },
-    { "IUI_GPU_TIER_SOFTWARE", "Rendering", "rendering",
+    { "IG_GPU_TIER_SOFTWARE", "Rendering", "rendering",
       "CPU software renderer tier (llvmpipe, SwiftShader, Lavapipe) using 1x MSAA and tonal glass without blur thrash." },
 
-    { "iui_ctx_create", NULL, "architecture",
-      "Allocates and initializes a new Ignite UI context with default allocator, root scope, and Stonebreak Dark tokens." },
-    { "iui_win_root", NULL, "quick-start",
-      "Returns the root container node handle for a window, typically passed to IUI_MOUNT()." },
-    { "iui_win_bp_signal", "Layout", "layout",
-      "Returns a reactive i32 signal holding the window's active iui_bp_t responsive breakpoint." },
-    { "iui_nodes_reserve", NULL, "architecture",
+    { "ig_ctx_create", NULL, "architecture",
+      "Allocates and initializes a new Igni context with default allocator, root scope, and Stonebreak Dark tokens." },
+    { "ig_win_root", NULL, "quick-start",
+      "Returns the root container node handle for a window, typically passed to IG_MOUNT()." },
+    { "ig_win_bp_signal", "Layout", "layout",
+      "Returns a reactive i32 signal holding the window's active ig_bp_t responsive breakpoint." },
+    { "ig_nodes_reserve", NULL, "architecture",
       "Pre-allocates contiguous SoA node pools to avoid reallocations when mounting large subtrees." },
-    { "iui_node_create", NULL, "architecture",
+    { "ig_node_create", NULL, "architecture",
       "Allocates a retained node of the given kind inside the active scope and returns its 32-bit generational handle." },
-    { "iui_node_is_alive", NULL, "architecture",
+    { "ig_node_is_alive", NULL, "architecture",
       "Checks in O(1) whether a 32-bit node handle still matches its slot's live generation counter." },
-    { "iui_node_append", NULL, "architecture",
+    { "ig_node_append", NULL, "architecture",
       "Appends a child node to the end of a parent's child list and marks layout dirty." },
-    { "iui_node_set_text_paint_only", "Text", "signals",
+    { "ig_node_set_text_paint_only", "Text", "signals",
       "Updates a text node's string inside its existing solved box without triggering layout (0 layout passes)." },
-    { "iui_node_set_text_spans", "Text", "text-engine",
+    { "ig_node_set_text_spans", "Text", "text-engine",
       "Attaches inline styled runs (monospace, color tokens, underlines, clickable link IDs) to a text node." },
-    { "iui_node_set_span_click", "Text", "components",
+    { "ig_node_set_span_click", "Text", "components",
       "Registers a callback fired when the reader clicks a text span with a non-zero link_id." },
-    { "iui_node_rect", "Layout", "layout",
+    { "ig_node_rect", "Layout", "layout",
       "Returns a node's latest solved logical pixel rectangle (x, y, w, h)." },
-    { "iui_node_set_portal_root", "Layout", "layout",
+    { "ig_node_set_portal_root", "Layout", "layout",
       "Marks a container as an overlay portal root so modals, drawers, popovers, menus, tooltips, and toasts mount inside and clamp to its bounds." },
-    { "iui_node_is_portal_root", "Layout", "layout",
-      "Returns true if a node is configured as an enclosing overlay portal-root stage (checked by overlays and iui_audit_window())." },
-    { "iui_str_fmt", NULL, "signals",
-      "Formats printf-style UTF-8 text into a growable iui_str_buf_t (commonly used inside string memos)." },
-    { "iui_hash_str", NULL, "control-flow",
-      "Computes a deterministic 64-bit FNV-1a hash of a C string—ideal for stable IUI_FOR keys and context keys." },
+    { "ig_node_is_portal_root", "Layout", "layout",
+      "Returns true if a node is configured as an enclosing overlay portal-root stage (checked by overlays and ig_audit_window())." },
+    { "ig_str_fmt", NULL, "signals",
+      "Formats printf-style UTF-8 text into a growable ig_str_buf_t (commonly used inside string memos)." },
+    { "ig_hash_str", NULL, "control-flow",
+      "Computes a deterministic 64-bit FNV-1a hash of a C string—ideal for stable IG_FOR keys and context keys." },
 
     /* ---- Signals & Scopes ---- */
-    { "iui_sig_bool_t", "Signals", "signals", "Compile-time type-safe wrapper around iui_sig_t holding a bool value for iui_get()/iui_set()." },
-    { "iui_sig_i32_t",  "Signals", "signals", "Compile-time type-safe wrapper around iui_sig_t holding a 32-bit signed integer." },
-    { "iui_sig_f32_t",  "Signals", "signals", "Compile-time type-safe wrapper around iui_sig_t holding a 32-bit float." },
-    { "iui_sig_str_t",  "Signals", "signals", "Compile-time type-safe wrapper around iui_sig_t holding a UTF-8 string." },
-    { "iui_sig_rgba_t", "Signals", "signals", "Compile-time type-safe wrapper around iui_sig_t holding an iui_rgba_t color." },
+    { "ig_sig_bool_t", "Signals", "signals", "Compile-time type-safe wrapper around ig_sig_t holding a bool value for ig_get()/ig_set()." },
+    { "ig_sig_i32_t",  "Signals", "signals", "Compile-time type-safe wrapper around ig_sig_t holding a 32-bit signed integer." },
+    { "ig_sig_f32_t",  "Signals", "signals", "Compile-time type-safe wrapper around ig_sig_t holding a 32-bit float." },
+    { "ig_sig_str_t",  "Signals", "signals", "Compile-time type-safe wrapper around ig_sig_t holding a UTF-8 string." },
+    { "ig_sig_rgba_t", "Signals", "signals", "Compile-time type-safe wrapper around ig_sig_t holding an ig_rgba_t color." },
 
-    { "iui_get", "Signals", "signals",
+    { "ig_get", "Signals", "signals",
       "ISO C11 _Generic macro reading any typed signal (bool, i32, f32, str, or rgba) and subscribing the active observer." },
-    { "iui_set", "Signals", "signals",
+    { "ig_set", "Signals", "signals",
       "ISO C11 _Generic macro writing a new value to a typed signal with equality short-circuiting and topological flush." },
-    { "IUI_BATCH", "Signals", "signals",
+    { "IG_BATCH", "Signals", "signals",
       "Scoped block coalescing multiple signal writes so downstream memos and effects flush once with zero diamond glitches." },
-    { "IUI_UNTRACK", "Signals", "signals",
+    { "IG_UNTRACK", "Signals", "signals",
       "Scoped block reading signals without subscribing the currently running memo or effect." },
-    { "IUI_SHOW", "Signals", "control-flow",
+    { "IG_SHOW", "Signals", "control-flow",
       "Declarative conditional branch that mounts mount_then or mount_else in an owned scope only when a bool signal flips." },
-    { "IUI_REACTIVE_SLOT", "Signals", "control-flow",
+    { "IG_REACTIVE_SLOT", "Signals", "control-flow",
       "Declarative reactive slot that disposes its prior child scope and remounts whenever a signal changes." },
-    { "IUI_SWITCH", "Signals", "control-flow",
-      "Declarative multi-branch switcher pairing IUI_MATCH() cases to an integer signal—ideal for tabs and page routing." },
-    { "IUI_MATCH", "Signals", "control-flow",
-      "Declares a matched branch inside an IUI_SWITCH() block with its own auto-disposed scope." },
-    { "IUI_MATCH_DEFAULT", "Signals", "control-flow",
-      "Declares the fallback branch inside an IUI_SWITCH() block when no integer case matches." },
-    { "IUI_FOR", "Signals", "control-flow",
+    { "IG_SWITCH", "Signals", "control-flow",
+      "Declarative multi-branch switcher pairing IG_MATCH() cases to an integer signal—ideal for tabs and page routing." },
+    { "IG_MATCH", "Signals", "control-flow",
+      "Declares a matched branch inside an IG_SWITCH() block with its own auto-disposed scope." },
+    { "IG_MATCH_DEFAULT", "Signals", "control-flow",
+      "Declares the fallback branch inside an IG_SWITCH() block when no integer case matches." },
+    { "IG_FOR", "Signals", "control-flow",
       "64-bit keyed list reconciler that mounts each key once and moves or disposes only changed rows." },
 
-    { "iui_scope_create", "Signals", "architecture",
+    { "ig_scope_create", "Signals", "architecture",
       "Creates a child reactive scope under parent; disposing the parent automatically disposes all child scopes." },
-    { "iui_scope_push", "Signals", "architecture",
+    { "ig_scope_push", "Signals", "architecture",
       "Makes a scope active so subsequent nodes, signals, effects, timers, and allocations attach to it." },
-    { "iui_scope_pop", "Signals", "architecture",
+    { "ig_scope_pop", "Signals", "architecture",
       "Restores the previously active reactive scope on the scope stack." },
-    { "iui_scope_current", "Signals", "architecture",
+    { "ig_scope_current", "Signals", "architecture",
       "Returns the currently active reactive scope handle." },
-    { "iui_scope_dispose", "Signals", "architecture",
+    { "ig_scope_dispose", "Signals", "architecture",
       "Cancels listeners, runs LIFO cleanup hooks, frees scope allocations, destroys child nodes/signals, and bumps generations in O(k)." },
-    { "iui_scope_alloc", "Signals", "quick-start",
+    { "ig_scope_alloc", "Signals", "quick-start",
       "Allocates zero-initialized state owned by the active scope; freed automatically when the scope disposes (safe on native and WASM)." },
-    { "iui_scope_calloc", "Signals", "architecture",
+    { "ig_scope_calloc", "Signals", "architecture",
       "Allocates a zero-initialized array owned by the active scope; auto-freed on scope disposal." },
-    { "iui_on_cleanup", "Signals", "architecture",
+    { "ig_on_cleanup", "Signals", "architecture",
       "Registers a LIFO destructor callback on the active scope to release external handles or documents on unmount." },
-    { "IUI_CONTEXT_KEY", "Signals", "architecture",
-      "Hashes a literal string into a 64-bit iui_ctx_key_t for iui_provide() and iui_use_context()." },
-    { "iui_provide", "Signals", "architecture",
+    { "IG_CONTEXT_KEY", "Signals", "architecture",
+      "Hashes a literal string into a 64-bit ig_ctx_key_t for ig_provide() and ig_use_context()." },
+    { "ig_provide", "Signals", "architecture",
       "Binds a pointer to a 64-bit key on the active scope so descendants can retrieve it without globals or prop-drilling." },
-    { "iui_use_context", "Signals", "architecture",
-      "Walks active ancestor scopes to look up a value registered with iui_provide()." },
-    { "iui_sig_ptr", "Signals", "control-flow", "Creates an untyped pointer signal (often paired with iui_sig_notify() for keyed lists)." },
-    { "iui_sig_get_bool", "Signals", "signals", "Reads an untyped bool iui_sig_t directly (for signals returned by core APIs rather than iui_tsig_*)." },
-    { "iui_sig_get_i32",  "Signals", "signals", "Reads an untyped int32 iui_sig_t directly (required for iui_doc_version_sig(), iui_theme_signal(), etc.)." },
-    { "iui_sig_get_f32",  "Signals", "signals", "Reads an untyped float iui_sig_t directly and subscribes the active observer." },
-    { "iui_sig_get_str",  "Signals", "signals", "Reads an untyped UTF-8 string iui_sig_t directly and subscribes the active observer." },
-    { "iui_sig_get_ptr",  "Signals", "control-flow", "Reads an untyped pointer iui_sig_t directly and subscribes the active observer." },
-    { "iui_sig_set_i32",  "Signals", "signals", "Writes a new int32 value to an untyped iui_sig_t with equality short-circuiting." },
-    { "iui_sig_notify", "Signals", "control-flow", "Forces downstream observers of an in-place mutated pointer/list signal to re-run." },
-    { "iui_tsig_bool", "Signals", "signals", "Creates a compile-time typed bool signal usable with iui_get() and iui_set()." },
-    { "iui_tsig_i32",  "Signals", "signals", "Creates a compile-time typed int32 signal usable with iui_get() and iui_set()." },
-    { "iui_tsig_f32",  "Signals", "signals", "Creates a compile-time typed float signal usable with iui_get() and iui_set()." },
-    { "iui_tsig_str",  "Signals", "signals", "Creates a compile-time typed UTF-8 string signal usable with iui_get() and iui_set()." },
-    { "iui_tsig_rgba", "Signals", "signals", "Creates a compile-time typed RGBA color signal usable with iui_get() and iui_set()." },
-    { "iui_tmemo_i32", "Signals", "signals", "Creates a lazy, diamond-glitch-free typed derived int32 memo usable directly with iui_get()." },
-    { "iui_tmemo_str", "Signals", "signals", "Creates a lazy, diamond-glitch-free typed derived string memo usable with iui_get() and .sig bindings." },
-    { "iui_effect_create", "Signals", "signals", "Runs a side-effect immediately and re-runs it whenever any signal it read changes." },
-    { "iui_bind_text",     "Signals", "signals", "Binds a string signal directly to a text node." },
-    { "iui_bind_bg_color", "Signals", "signals", "Binds an RGBA signal to a node's background color (paint-only, 0 layout passes)." },
-    { "iui_bind_opacity",  "Signals", "signals", "Binds a float signal to a node's opacity (paint-only, 0 layout passes)." },
-    { "iui_bind_visible",  "Signals", "signals", "Binds a bool signal to toggle a node between visible and display:none." },
-    { "iui_virtual_list_create", "Signals", "control-flow", "Creates an O(visible) virtualized list engine inside a scroll container for 100k+ rows." },
+    { "ig_use_context", "Signals", "architecture",
+      "Walks active ancestor scopes to look up a value registered with ig_provide()." },
+    { "ig_sig_ptr", "Signals", "control-flow", "Creates an untyped pointer signal (often paired with ig_sig_notify() for keyed lists)." },
+    { "ig_sig_get_bool", "Signals", "signals", "Reads an untyped bool ig_sig_t directly (for signals returned by core APIs rather than ig_tsig_*)." },
+    { "ig_sig_get_i32",  "Signals", "signals", "Reads an untyped int32 ig_sig_t directly (required for ig_doc_version_sig(), ig_theme_signal(), etc.)." },
+    { "ig_sig_get_f32",  "Signals", "signals", "Reads an untyped float ig_sig_t directly and subscribes the active observer." },
+    { "ig_sig_get_str",  "Signals", "signals", "Reads an untyped UTF-8 string ig_sig_t directly and subscribes the active observer." },
+    { "ig_sig_get_ptr",  "Signals", "control-flow", "Reads an untyped pointer ig_sig_t directly and subscribes the active observer." },
+    { "ig_sig_set_i32",  "Signals", "signals", "Writes a new int32 value to an untyped ig_sig_t with equality short-circuiting." },
+    { "ig_sig_notify", "Signals", "control-flow", "Forces downstream observers of an in-place mutated pointer/list signal to re-run." },
+    { "ig_tsig_bool", "Signals", "signals", "Creates a compile-time typed bool signal usable with ig_get() and ig_set()." },
+    { "ig_tsig_i32",  "Signals", "signals", "Creates a compile-time typed int32 signal usable with ig_get() and ig_set()." },
+    { "ig_tsig_f32",  "Signals", "signals", "Creates a compile-time typed float signal usable with ig_get() and ig_set()." },
+    { "ig_tsig_str",  "Signals", "signals", "Creates a compile-time typed UTF-8 string signal usable with ig_get() and ig_set()." },
+    { "ig_tsig_rgba", "Signals", "signals", "Creates a compile-time typed RGBA color signal usable with ig_get() and ig_set()." },
+    { "ig_tmemo_i32", "Signals", "signals", "Creates a lazy, diamond-glitch-free typed derived int32 memo usable directly with ig_get()." },
+    { "ig_tmemo_str", "Signals", "signals", "Creates a lazy, diamond-glitch-free typed derived string memo usable with ig_get() and .sig bindings." },
+    { "ig_effect_create", "Signals", "signals", "Runs a side-effect immediately and re-runs it whenever any signal it read changes." },
+    { "ig_bind_text",     "Signals", "signals", "Binds a string signal directly to a text node." },
+    { "ig_bind_bg_color", "Signals", "signals", "Binds an RGBA signal to a node's background color (paint-only, 0 layout passes)." },
+    { "ig_bind_opacity",  "Signals", "signals", "Binds a float signal to a node's opacity (paint-only, 0 layout passes)." },
+    { "ig_bind_visible",  "Signals", "signals", "Binds a bool signal to toggle a node between visible and display:none." },
+    { "ig_virtual_list_create", "Signals", "control-flow", "Creates an O(visible) virtualized list engine inside a scroll container for 100k+ rows." },
 
     /* ---- Layout ---- */
-    { "iui_layout_stats_t", "Layout", "layout",
+    { "ig_layout_stats_t", "Layout", "layout",
       "Deterministic layout instrumentation counters: pass count, recent node visits, total visits, and O(1) cache hits." },
-    { "IUI_BOX",    "Layout", "layout", "Generic container scope accepting full layout, style, scroll, responsive breakpoint, and ARIA specs." },
-    { "IUI_ROW",    "Layout", "layout", "Horizontal flex container with gap, alignment, wrap, and optional .stack_below_bp responsive stacking." },
-    { "IUI_COL",    "Layout", "layout", "Vertical flex container with gap, padding, fill, and breakpoint visibility rules." },
-    { "IUI_GRID",   "Layout", "layout", "CSS Grid container supporting px, rem, fr, minmax(), and repeat(auto-fit, ...) track strings." },
-    { "IUI_SCROLL", "Layout", "layout", "Smooth-scrolling viewport container with automatic pill scrollbar gutter reservation." },
-    { "IUI_SPACER", "Layout", "layout", "Flexible empty spacer node that expands to push sibling items apart inside a row or column." },
-    { "IUI_FROM_BP",  "Layout", "layout", "Declarative visibility rule: show node only when viewport breakpoint >= bp." },
-    { "IUI_UNTIL_BP", "Layout", "layout", "Declarative visibility rule: show node only when viewport breakpoint <= bp." },
-    { "IUI_BELOW_BP", "Layout", "layout", "Declarative stacking rule: flip a horizontal row into a vertical column when breakpoint < bp." },
+    { "IG_BOX",    "Layout", "layout", "Generic container scope accepting full layout, style, scroll, responsive breakpoint, and ARIA specs." },
+    { "IG_ROW",    "Layout", "layout", "Horizontal flex container with gap, alignment, wrap, and optional .stack_below_bp responsive stacking." },
+    { "IG_COL",    "Layout", "layout", "Vertical flex container with gap, padding, fill, and breakpoint visibility rules." },
+    { "IG_GRID",   "Layout", "layout", "CSS Grid container supporting px, rem, fr, minmax(), and repeat(auto-fit, ...) track strings." },
+    { "IG_SCROLL", "Layout", "layout", "Smooth-scrolling viewport container with automatic pill scrollbar gutter reservation." },
+    { "IG_SPACER", "Layout", "layout", "Flexible empty spacer node that expands to push sibling items apart inside a row or column." },
+    { "IG_FROM_BP",  "Layout", "layout", "Declarative visibility rule: show node only when viewport breakpoint >= bp." },
+    { "IG_UNTIL_BP", "Layout", "layout", "Declarative visibility rule: show node only when viewport breakpoint <= bp." },
+    { "IG_BELOW_BP", "Layout", "layout", "Declarative stacking rule: flip a horizontal row into a vertical column when breakpoint < bp." },
 
-    { "iui_rem",          "Layout", "layout", "Creates a length scaled by the active root font size (1rem = base_font_px * zoom)." },
-    { "iui_px",           "Layout", "layout", "Creates a fixed logical pixel length (reserve for <= 6px hairlines and focus rings)." },
-    { "iui_pct",          "Layout", "layout", "Creates a percentage length relative to the parent container's inner axis." },
-    { "iui_grow",         "Layout", "layout", "Creates a flexible length with the given flex-grow weight to fill remaining space." },
-    { "iui_pad_rem",      "Layout", "layout", "Creates uniform rem padding on all four edges." },
-    { "iui_pad_xy_rem",   "Layout", "layout", "Creates symmetric horizontal (x) and vertical (y) rem padding." },
-    { "iui_layout_solve", "Layout", "layout", "Solves only dirty subtrees for a window; returns false immediately when updates are paint-only." },
-    { "iui_layout_stats", "Layout", "layout", "Reads layout pass count, node visits, and cache hit counters for verification and telemetry." },
-    { "iui_node_on_layout",    "Layout", "layout", "Registers a scope-owned callback fired whenever a node's solved rectangle changes." },
-    { "iui_grid_parse_tracks", "Layout", "layout", "Parses a CSS Grid track string like \"repeat(auto-fit, minmax(14rem, 1fr))\" into track descriptors." },
-    { "iui_scroll_by_smooth",  "Layout", "layout", "Applies 144Hz critically-damped smooth scrolling with 0 layout passes." },
+    { "ig_rem",          "Layout", "layout", "Creates a length scaled by the active root font size (1rem = base_font_px * zoom)." },
+    { "ig_px",           "Layout", "layout", "Creates a fixed logical pixel length (reserve for <= 6px hairlines and focus rings)." },
+    { "ig_pct",          "Layout", "layout", "Creates a percentage length relative to the parent container's inner axis." },
+    { "ig_grow",         "Layout", "layout", "Creates a flexible length with the given flex-grow weight to fill remaining space." },
+    { "ig_pad_rem",      "Layout", "layout", "Creates uniform rem padding on all four edges." },
+    { "ig_pad_xy_rem",   "Layout", "layout", "Creates symmetric horizontal (x) and vertical (y) rem padding." },
+    { "ig_pad_trbl_rem", "Layout", "layout", "Creates individual top, right, bottom, and left padding extents in rem." },
+    { "ig_layout_solve", "Layout", "layout", "Solves only dirty subtrees for a window; returns false immediately when updates are paint-only." },
+    { "ig_layout_stats", "Layout", "layout", "Reads layout pass count, node visits, and cache hit counters for verification and telemetry." },
+    { "ig_node_on_layout",    "Layout", "layout", "Registers a scope-owned callback fired whenever a node's solved rectangle changes." },
+    { "ig_grid_parse_tracks", "Layout", "layout", "Parses a CSS Grid track string like \"repeat(auto-fit, minmax(14rem, 1fr))\" into track descriptors." },
+    { "ig_scroll_by_smooth",  "Layout", "layout", "Applies 144Hz critically-damped smooth scrolling with 0 layout passes." },
 
     /* ---- Components ---- */
-    { "IUI_MOUNT", "Components", "quick-start", "Enters a declarative builder scope binding child widgets under root inside on_mount()." },
-    { "IUI_INTO",  "Components", "components",  "Temporarily pushes an existing container node onto the builder stack to append children into it." },
-    { "IUI_CARD",  "Components", "components",  "Elevated tonal surface card with optional title, subtitle, badge, shadow elevation, and frosted blur." },
-    { "IUI_TEXT",  "Components", "text-engine", "Mounts a static UTF-8 text node with typographic role, semantic color token, wrapping, and selection." },
-    { "IUI_TEXT_BIND", "Components", "signals", "Mounts a text node bound directly to a string signal; set .fixed_box = true for 0-layout live counters." },
-    { "IUI_BUTTON",    "Components", "components", "Accessible tactile button supporting 6 variants, icons, reactive label/tone/disabled signals, and keyboard activation." },
-    { "IUI_ICON_BUTTON", "Components", "components", "Compact icon-only button requiring .a11y_label for WCAG 2.2 AA compliance." },
-    { "IUI_BADGE",     "Components", "components", "Compact semantic pill badge supporting static text or reactive .label_sig and .tone_sig." },
-    { "IUI_CHIP_FLOW", "Components", "components", "Wrapping filter chip strip bound to an active index signal." },
-    { "IUI_CHECKBOX",  "Components", "components", "Spring-animated checkbox bound to a bool signal with full keyboard Space/Enter support." },
-    { "IUI_TOGGLE_SWITCH", "Components", "components", "Tactile sliding toggle switch bound to a bool signal (paint-only spring motion)." },
-    { "IUI_RADIO_GROUP",   "Components", "components", "Roving-tabindex radio option group bound to an integer index signal." },
-    { "IUI_SLIDER",    "Components", "components", "Horizontal tactile slider with circular thumb, live value readout, keyboard stepping, and 0-layout drag." },
-    { "IUI_TABS",      "Components", "components", "Horizontal tab bar with electric-cyan active underline and roving Left/Right keyboard focus." },
-    { "IUI_SEGMENTED", "Components", "components", "Compact pill segmented control with roving arrow navigation bound to an integer signal." },
-    { "IUI_SELECT",    "Components", "components", "Accessible dropdown select button with flip-clamped floating option menu and Escape dismissal." },
-    { "IUI_PROGRESS_BAR",  "Components", "components", "Paint-only horizontal progress bar driven by a [0..1] float signal (0 layout passes)." },
-    { "IUI_PROGRESS_RING", "Components", "components", "4x MSAA vector circular progress gauge driven by a [0..1] float signal." },
-    { "IUI_ACCORDION",     "Components", "components", "Collapsible section header mounting its body inside a scope-owned conditional branch." },
-    { "IUI_BREADCRUMBS",   "Components", "routing",    "Clickable hierarchical breadcrumb trail for nested views and docs navigation." },
-    { "IUI_NAV_MENU",      "Components", "routing",    "Responsive top navigation bar that collapses automatically into a hamburger drawer on narrow screens." },
-    { "IUI_SPLIT_PANE",    "Components", "components", "Draggable horizontal or vertical split pane bound to a float ratio signal (double-click resets)." },
-    { "IUI_TABLE",         "Components", "components", "Spacious hairline-divided table with unit-aware column sorting and row selection." },
-    { "IUI_SPARKLINE",     "Components", "components", "Normalized-viewBox 4x MSAA vector sparkline chart updated via a paint-only version signal." },
-    { "IUI_VLIST",         "Components", "control-flow", "Ergonomic wrapper mounting an O(visible) 100k-row virtualized list with wheel and keyboard navigation." },
-    { "IUI_TREE",          "Components", "components", "Collapsible hierarchical tree view with keyboard expand/collapse and selection." },
-    { "IUI_DND_LIST",      "Components", "components", "Pointer drag-and-drop reorderable list with floating ghost preview." },
-    { "IUI_MODAL",         "Components", "components", "Frosted modal dialog with scrim, automatic Tab focus trap, focus restoration, and Escape dismissal." },
-    { "IUI_DRAWER",        "Components", "components", "Slide-in left or right frosted side drawer with Escape and scrim dismissal." },
-    { "IUI_POPOVER",       "Components", "components", "Flip-clamped anchored frosted popover with click-outside and Escape dismissal." },
-    { "IUI_ICON",          "Components", "rendering",  "Renders one of 34 built-in 24x24 crisp 4x MSAA vector icons scaled in rem." },
+    { "IG_MOUNT", "Components", "quick-start", "Enters a declarative builder scope binding child widgets under root inside on_mount()." },
+    { "IG_INTO",  "Components", "components",  "Temporarily pushes an existing container node onto the builder stack to append children into it." },
+    { "IG_CARD",  "Components", "components",  "Elevated tonal surface card with optional title, subtitle, badge, shadow elevation, and frosted blur." },
+    { "IG_TEXT",  "Components", "text-engine", "Mounts a static UTF-8 text node with typographic role, semantic color token, wrapping, and selection." },
+    { "IG_TEXT_BIND", "Components", "signals", "Mounts a text node bound directly to a string signal; set .fixed_box = true for 0-layout live counters." },
+    { "IG_BUTTON",    "Components", "components", "Accessible tactile button supporting 6 variants, icons, reactive label/tone/disabled signals, and keyboard activation." },
+    { "IG_ICON_BUTTON", "Components", "components", "Compact icon-only button requiring .a11y_label for WCAG 2.2 AA compliance." },
+    { "IG_BADGE",     "Components", "components", "Compact semantic pill badge supporting static text or reactive .label_sig and .tone_sig." },
+    { "IG_CHIP_FLOW", "Components", "components", "Wrapping filter chip strip bound to an active index signal." },
+    { "IG_CHECKBOX",  "Components", "components", "Spring-animated checkbox bound to a bool signal with full keyboard Space/Enter support." },
+    { "IG_TOGGLE_SWITCH", "Components", "components", "Tactile sliding toggle switch bound to a bool signal (paint-only spring motion)." },
+    { "IG_RADIO_GROUP",   "Components", "components", "Roving-tabindex radio option group bound to an integer index signal." },
+    { "IG_SLIDER",    "Components", "components", "Horizontal tactile slider with circular thumb, live value readout, keyboard stepping, and 0-layout drag." },
+    { "IG_TABS",      "Components", "components", "Horizontal tab bar with electric-cyan active underline and roving Left/Right keyboard focus." },
+    { "IG_SEGMENTED", "Components", "components", "Compact pill segmented control with roving arrow navigation bound to an integer signal." },
+    { "IG_SELECT",    "Components", "components", "Accessible dropdown select button with flip-clamped floating option menu and Escape dismissal." },
+    { "IG_PROGRESS_BAR",  "Components", "components", "Paint-only horizontal progress bar driven by a [0..1] float signal (0 layout passes)." },
+    { "IG_PROGRESS_RING", "Components", "components", "4x MSAA vector circular progress gauge driven by a [0..1] float signal." },
+    { "IG_ACCORDION",     "Components", "components", "Collapsible section header mounting its body inside a scope-owned conditional branch." },
+    { "IG_BREADCRUMBS",   "Components", "routing",    "Clickable hierarchical breadcrumb trail for nested views and docs navigation." },
+    { "IG_NAV_MENU",      "Components", "routing",    "Responsive top navigation bar that collapses automatically into a hamburger drawer on narrow screens." },
+    { "IG_SPLIT_PANE",    "Components", "components", "Draggable horizontal or vertical split pane bound to a float ratio signal (double-click resets)." },
+    { "IG_TABLE",         "Components", "components", "Spacious hairline-divided table with unit-aware column sorting and row selection." },
+    { "IG_SPARKLINE",     "Components", "components", "Normalized-viewBox 4x MSAA vector sparkline chart updated via a paint-only version signal." },
+    { "IG_VLIST",         "Components", "control-flow", "Ergonomic wrapper mounting an O(visible) 100k-row virtualized list with wheel and keyboard navigation." },
+    { "IG_TREE",          "Components", "components", "Collapsible hierarchical tree view with keyboard expand/collapse and selection." },
+    { "IG_DND_LIST",      "Components", "components", "Pointer drag-and-drop reorderable list with floating ghost preview." },
+    { "IG_MODAL",         "Components", "components", "Frosted modal dialog with scrim, automatic Tab focus trap, focus restoration, and Escape dismissal." },
+    { "IG_DRAWER",        "Components", "components", "Slide-in left or right frosted side drawer with Escape and scrim dismissal." },
+    { "IG_POPOVER",       "Components", "components", "Flip-clamped anchored frosted popover with click-outside and Escape dismissal." },
+    { "IG_ICON",          "Components", "rendering",  "Renders one of 34 built-in 24x24 crisp 4x MSAA vector icons scaled in rem." },
 
-    { "iui_win_toasts",    "Components", "components", "Lazily fetches the window's built-in toast notification manager (auto-cleaned on window destroy)." },
-    { "iui_win_tooltips",  "Components", "components", "Lazily fetches the window's viewport-clamped hover tooltip manager (450 ms desktop hover delay)." },
-    { "iui_win_palette",   "Components", "routing",    "Lazily fetches the window's built-in Ctrl+K fuzzy Command Palette." },
-    { "iui_win_menu",      "Components", "components", "Lazily fetches the window's built-in cascading right-click context menu manager." },
-    { "iui_win_hints",     "Components", "routing",    "Lazily fetches the window's built-in Ctrl+J Vimium-style keyboard jump hints overlay." },
-    { "iui_win_inspector", "Components", "igni-cli",   "Lazily fetches the window's built-in Ctrl+Shift+I live Element Inspector." },
-    { "iui_toast_push",    "Components", "components", "Pushes a transient notification toast with semantic tone and auto-dismiss duration." },
-    { "iui_tooltip_attach","Components", "components", "Attaches a hover/focus tooltip to a target node (use only to add genuinely new info)." },
-    { "iui_palette_add_cmd","Components","routing",    "Registers a searchable command or route entry in the window's Ctrl+K Command Palette." },
-    { "iui_builder_parent","Components", "components", "Returns the currently active container node at the top of the IUI_MOUNT builder stack." },
+    { "ig_win_toasts",    "Components", "components", "Lazily fetches the window's built-in toast notification manager (auto-cleaned on window destroy)." },
+    { "ig_win_tooltips",  "Components", "components", "Lazily fetches the window's viewport-clamped hover tooltip manager (450 ms desktop hover delay)." },
+    { "ig_win_palette",   "Components", "routing",    "Lazily fetches the window's built-in Ctrl+K fuzzy Command Palette." },
+    { "ig_win_menu",      "Components", "components", "Lazily fetches the window's built-in cascading right-click context menu manager." },
+    { "ig_win_hints",     "Components", "routing",    "Lazily fetches the window's built-in Ctrl+J Vimium-style keyboard jump hints overlay." },
+    { "ig_win_inspector", "Components", "igni-cli",   "Lazily fetches the window's built-in Ctrl+Shift+I live Element Inspector." },
+    { "ig_toast_push",    "Components", "components", "Pushes a transient notification toast with semantic tone and auto-dismiss duration." },
+    { "ig_tooltip_attach","Components", "components", "Attaches a hover/focus tooltip to a target node (use only to add genuinely new info)." },
+    { "ig_palette_add_cmd","Components","routing",    "Registers a searchable command or route entry in the window's Ctrl+K Command Palette." },
+    { "ig_builder_parent","Components", "components", "Returns the currently active container node at the top of the IG_MOUNT builder stack." },
 
     /* ---- Text Engine ---- */
-    { "iui_lang_t",       "Text", "text-engine", "Built-in syntax highlighting language ID: None, C11, JSON, or Shell." },
-    { "IUI_LANG_C11",     "Text", "text-engine", "Built-in ISO C11 syntax highlighter enum value for IUI_CODE_EDITOR and IUI_CODE_BLOCK." },
-    { "IUI_LANG_JSON",    "Text", "text-engine", "Built-in JSON syntax highlighter enum value for IUI_CODE_EDITOR and IUI_CODE_BLOCK." },
-    { "IUI_LANG_SH",      "Text", "text-engine", "Built-in POSIX shell syntax highlighter enum value for IUI_SHELL_CMD and code blocks." },
-    { "IUI_TEXTFIELD",    "Text", "text-engine", "Single-line form input bidirectionally synced to a string signal with drag/word selection, clipboard, and IME." },
-    { "IUI_TEXTAREA",     "Text", "text-engine", "Soft-wrapping proportional multi-line text area backed by growable UTF-8 gap-buffer iui_doc_t with auto-grow rows and submit-on-enter." },
-    { "IUI_CODE_EDITOR",  "Text", "text-engine", "Virtualized multi-line gap-buffer code editor with line numbers, syntax highlighting, and coalesced Undo/Redo." },
-    { "IUI_CODE_BLOCK",   "Text", "text-engine", "Read-only syntax-highlighted code viewer with optional Copy button and confirmation toast." },
-    { "IUI_SHELL_CMD",    "Text", "text-engine", "Compact terminal command bar with Shell syntax highlighting and one-click copy." },
-    { "IUI_PROSE",        "Text", "text-engine", "Proportional prose with 88% optical inline backtick code chips, reserved pill insets, clickable Quick-Doc links, and per-span WCAG contrast checks." },
+    { "ig_lang_t",       "Text", "text-engine", "Built-in syntax highlighting language ID: None, C11, JSON, or Shell." },
+    { "IG_LANG_C11",     "Text", "text-engine", "Built-in ISO C11 syntax highlighter enum value for IG_CODE_EDITOR and IG_CODE_BLOCK." },
+    { "IG_LANG_JSON",    "Text", "text-engine", "Built-in JSON syntax highlighter enum value for IG_CODE_EDITOR and IG_CODE_BLOCK." },
+    { "IG_LANG_SH",      "Text", "text-engine", "Built-in POSIX shell syntax highlighter enum value for IG_SHELL_CMD and code blocks." },
+    { "IG_TEXTFIELD",    "Text", "text-engine", "Single-line form input bidirectionally synced to a string signal with drag/word selection, clipboard, and IME." },
+    { "IG_TEXTAREA",     "Text", "text-engine", "Soft-wrapping proportional multi-line text area backed by growable UTF-8 gap-buffer ig_doc_t with auto-grow rows and submit-on-enter." },
+    { "IG_CODE_EDITOR",  "Text", "text-engine", "Virtualized multi-line gap-buffer code editor with line numbers, syntax highlighting, and coalesced Undo/Redo." },
+    { "IG_CODE_BLOCK",   "Text", "text-engine", "Read-only syntax-highlighted code viewer with optional Copy button and confirmation toast." },
+    { "IG_SHELL_CMD",    "Text", "text-engine", "Compact terminal command bar with Shell syntax highlighting and one-click copy." },
+    { "IG_PROSE",        "Text", "text-engine", "Proportional prose with 88% optical inline backtick code chips, reserved pill insets, clickable Quick-Doc links, and per-span WCAG contrast checks." },
 
-    { "iui_doc_create",      "Text", "text-engine", "Creates a growable UTF-8 gap-buffer document initialized with optional UTF-8 text." },
-    { "iui_doc_destroy",     "Text", "text-engine", "Destroys a document handle, freeing its gap buffer, line index, and undo history." },
-    { "iui_doc_get_text",    "Text", "text-engine", "Copies the full UTF-8 contents of an iui_doc_t into a growable iui_str_buf_t." },
-    { "iui_doc_version_sig", "Text", "text-engine", "Returns an untyped i32 iui_sig_t incremented on every edit, cursor move, or selection change (read via iui_sig_get_i32())." },
-    { "iui_doc_undo",        "Text", "text-engine", "Reverts the last coalesced edit group in the document's undo stack." },
-    { "iui_doc_redo",        "Text", "text-engine", "Re-applies the last undone edit group." },
-    { "iui_syntax_register_lang", "Text", "text-engine", "Registers a custom pure-C11 syntax highlighter callback by language name at runtime." },
+    { "ig_doc_create",      "Text", "text-engine", "Creates a growable UTF-8 gap-buffer document initialized with optional UTF-8 text." },
+    { "ig_doc_destroy",     "Text", "text-engine", "Destroys a document handle, freeing its gap buffer, line index, and undo history." },
+    { "ig_doc_get_text",    "Text", "text-engine", "Copies the full UTF-8 contents of an ig_doc_t into a growable ig_str_buf_t." },
+    { "ig_doc_version_sig", "Text", "text-engine", "Returns an untyped i32 ig_sig_t incremented on every edit, cursor move, or selection change (read via ig_sig_get_i32())." },
+    { "ig_doc_undo",        "Text", "text-engine", "Reverts the last coalesced edit group in the document's undo stack." },
+    { "ig_doc_redo",        "Text", "text-engine", "Re-applies the last undone edit group." },
+    { "ig_syntax_register_lang", "Text", "text-engine", "Registers a custom pure-C11 syntax highlighter callback by language name at runtime." },
 
     /* ---- Rendering, Themes & Shaders ---- */
-    { "iui_theme_t",        "Rendering", "rendering", "Single source-of-truth base palette, font size, zoom, and radius registers." },
-    { "iui_theme_preset_t", "Rendering", "rendering", "Built-in curated palette presets: Stonebreak Dark, Studio Indigo, Stonebreak Light, and Warm Paper." },
-    { "IUI_PRESET_STONEBREAK_DARK",  "Rendering", "rendering", "Default dark preset: Basalt Obsidian surfaces with Electric Cyan and Molten Amber accents." },
-    { "IUI_PRESET_STUDIO_INDIGO",    "Rendering", "rendering", "Optional dark studio graphite preset paired with crisp Indigo accents." },
-    { "IUI_PRESET_STONEBREAK_LIGHT", "Rendering", "rendering", "Default light preset: Cool Alabaster surfaces with Deep Cyan and Burnt Amber accents." },
-    { "IUI_PRESET_WARM_PAPER",       "Rendering", "rendering", "Optional editorial warm ivory paper preset with high-contrast terracotta ink." },
-    { "iui_tokens_t",       "Rendering", "rendering", "Deterministically computed WCAG 2.2 AA+ semantic colors, 7-step type sizes, and spatial tokens." },
-    { "iui_path_t",         "Rendering", "rendering", "Growable pure-C11 2D vector path builder supporting lines, quadratics, cubics, arcs, and shapes." },
-    { "iui_shader_desc_t",  "Rendering", "rendering", "Cross-backend fragment shader bundle pairing Vulkan SPIR-V words, WebGPU WGSL, and WebGL2 GLSL ES 3.00." },
-    { "IUI_SHADER_CANVAS",  "Rendering", "rendering", "Mounts a custom GPU fragment shader surface with a shared 512-byte uniform block and idle-gated animation." },
+    { "ig_theme_t",        "Rendering", "rendering", "Single source-of-truth base palette, font size, zoom, and radius registers." },
+    { "ig_theme_preset_t", "Rendering", "rendering", "Built-in curated palette presets: Stonebreak Dark, Studio Indigo, Stonebreak Light, and Warm Paper." },
+    { "IG_PRESET_STONEBREAK_DARK",  "Rendering", "rendering", "Default dark preset: Basalt Obsidian surfaces with Electric Cyan and Molten Amber accents." },
+    { "IG_PRESET_STUDIO_INDIGO",    "Rendering", "rendering", "Optional dark studio graphite preset paired with crisp Indigo accents." },
+    { "IG_PRESET_STONEBREAK_LIGHT", "Rendering", "rendering", "Default light preset: Cool Alabaster surfaces with Deep Cyan and Burnt Amber accents." },
+    { "IG_PRESET_WARM_PAPER",       "Rendering", "rendering", "Optional editorial warm ivory paper preset with high-contrast terracotta ink." },
+    { "ig_tokens_t",       "Rendering", "rendering", "Deterministically computed WCAG 2.2 AA+ semantic colors, 7-step type sizes, and spatial tokens." },
+    { "ig_path_t",         "Rendering", "rendering", "Growable pure-C11 2D vector path builder supporting lines, quadratics, cubics, arcs, and shapes." },
+    { "ig_shader_desc_t",  "Rendering", "rendering", "Cross-backend fragment shader bundle pairing Vulkan SPIR-V words, WebGPU WGSL, and WebGL2 GLSL ES 3.00." },
+    { "IG_SHADER_CANVAS",  "Rendering", "rendering", "Mounts a custom GPU fragment shader surface with a shared 512-byte uniform block and idle-gated animation." },
 
-    { "iui_theme_toggle",       "Rendering", "rendering", "Atomically flips between Dark and Light themes between frames (0 layout passes, 0.0000% drift)." },
-    { "iui_theme_apply_preset", "Rendering", "rendering", "Applies one of the 4 built-in theme presets atomically with 0 layout passes." },
-    { "iui_theme_set_zoom",     "Rendering", "layout",    "Sets the runtime font zoom multiplier (e.g. 1.0x, 1.25x, 1.5x, 2.0x)." },
-    { "iui_theme_set_reduced_motion", "Rendering", "wcag", "Enables or disables prefers-reduced-motion mode, snapping springs and pausing ambient shaders." },
-    { "iui_theme_reduced_motion",     "Rendering", "wcag", "Returns true when prefers-reduced-motion is active so custom motion can snap cleanly." },
-    { "iui_theme_load_with",    "Rendering", "rendering", "Initializes theme defaults and optionally runs a pluggable host callback to import OS colors." },
-    { "iui_ctx_tokens",         "Rendering", "rendering", "Returns the read-only active semantic iui_tokens_t table for the context." },
-    { "iui_theme_signal",       "Rendering", "rendering", "Returns a reactive i32 revision signal bumped on every theme, preset, or font-scale change." },
-    { "iui_breakpoint",         "Layout",    "layout",    "Classifies an available pixel width into XS, SM, MD, LG, or XL strictly in rem." },
-    { "iui_rem_px",             "Layout",    "layout",    "Converts a rem value into logical pixels using the active token scale." },
-    { "iui_wcag_contrast",      "Rendering", "wcag",      "Computes the exact linearized WCAG 2.2 contrast ratio [1..21] between two RGBA colors." },
-    { "iui_wcag_on_color",      "Rendering", "wcag",      "Chooses high-contrast dark or light ink automatically for any solid fill color." },
-    { "iui_ctx_gpu_tier",       "Rendering", "rendering", "Queries the active runtime GPU capability tier (SOFTWARE, LOW_POWER, or FULL)." },
-    { "iui_shader_register",    "Rendering", "rendering", "Registers a custom fragment shader (deduplicated by name) for use with IUI_SHADER_CANVAS." },
-    { "iui_shader_canvas_set_params", "Rendering", "rendering", "Uploads up to 96 custom float uniforms to a shader canvas node (paint-only, 0 layout passes)." },
-    { "iui_on_frame",           "Rendering", "rendering", "Subscribes a scope-owned display-rate frame callback gated by active_sig (0% CPU when paused)." },
-    { "iui_spring_node",        "Rendering", "rendering", "Starts or smoothly retargets a 144Hz physical spring on a node's paint-only property." },
-    { "iui_render_plan_compile","Rendering", "backends",  "Compiles a window's retained scene graph into a flat backend-neutral GPU command plan." },
+    { "ig_theme_toggle",       "Rendering", "rendering", "Atomically flips between Dark and Light themes between frames (0 layout passes, 0.0000% drift)." },
+    { "ig_theme_apply_preset", "Rendering", "rendering", "Applies one of the 4 built-in theme presets atomically with 0 layout passes." },
+    { "ig_theme_set_zoom",     "Rendering", "layout",    "Sets the runtime font zoom multiplier (e.g. 1.0x, 1.25x, 1.5x, 2.0x)." },
+    { "ig_theme_set_reduced_motion", "Rendering", "wcag", "Enables or disables prefers-reduced-motion mode, snapping springs and pausing ambient shaders." },
+    { "ig_theme_reduced_motion",     "Rendering", "wcag", "Returns true when prefers-reduced-motion is active so custom motion can snap cleanly." },
+    { "ig_theme_load_with",    "Rendering", "rendering", "Initializes theme defaults and optionally runs a pluggable host callback to import OS colors." },
+    { "ig_ctx_tokens",         "Rendering", "rendering", "Returns the read-only active semantic ig_tokens_t table for the context." },
+    { "ig_theme_signal",       "Rendering", "rendering", "Returns a reactive i32 revision signal bumped on every theme, preset, or font-scale change." },
+    { "ig_breakpoint",         "Layout",    "layout",    "Classifies an available pixel width into XS, SM, MD, LG, or XL strictly in rem." },
+    { "ig_rem_px",             "Layout",    "layout",    "Converts a rem value into logical pixels using the active token scale." },
+    { "ig_wcag_contrast",      "Rendering", "wcag",      "Computes the exact linearized WCAG 2.2 contrast ratio [1..21] between two RGBA colors." },
+    { "ig_wcag_on_color",      "Rendering", "wcag",      "Chooses high-contrast dark or light ink automatically for any solid fill color." },
+    { "ig_ctx_gpu_tier",       "Rendering", "rendering", "Queries the active runtime GPU capability tier (SOFTWARE, LOW_POWER, or FULL)." },
+    { "ig_shader_register",    "Rendering", "rendering", "Registers a custom fragment shader (deduplicated by name) for use with IG_SHADER_CANVAS." },
+    { "ig_shader_canvas_set_params", "Rendering", "rendering", "Uploads up to 96 custom float uniforms to a shader canvas node (paint-only, 0 layout passes)." },
+    { "ig_on_frame",           "Rendering", "rendering", "Subscribes a scope-owned display-rate frame callback gated by active_sig (0% CPU when paused)." },
+    { "ig_spring_node",        "Rendering", "rendering", "Starts or smoothly retargets a 144Hz physical spring on a node's paint-only property." },
+    { "ig_render_plan_compile","Rendering", "backends",  "Compiles a window's retained scene graph into a flat backend-neutral GPU command plan." },
 
     /* ---- App, Events, Routing, Async, A11y & Backends ---- */
-    { "iui_app_desc_t",  "App & Events", "quick-start", "Application descriptor passed to iui_app_run() specifying title, default size, on_mount, on_tick, and on_route." },
-    { "iui_history_t",   "App & Events", "routing",     "64-entry reactive route history stack with can_back_sig and can_forward_sig signals." },
-    { "iui_ev_t",        "App & Events", "components",  "Event payload delivered through Capture -> Target -> Bubble with coordinates, keys, modifiers, and stop_propagation." },
-    { "iui_audit_report_t", "App & Events", "wcag",     "Report container collecting geometric overflow, overlap, hit-target, and WCAG contrast audit issues." },
-    { "iui_backend_vtable_t", "App & Events", "backends", "Compact platform adapter function table decoupling pure C11 core from Linux Wayland+Vulkan and WebAssembly." },
-    { "iui_workbench_module_t", "App & Events", "igni-cli", "Hot-reloadable .so module descriptor exported by views running inside igni workbench." },
-    { "iui_workbench_entry_fn", "App & Events", "igni-cli", "Function pointer signature for the module entry exported by hot-reloadable .so views." },
-    { "IUI_WORKBENCH_EXPORT",   "App & Events", "igni-cli", "Marks iui_workbench_entry() with default ELF symbol visibility for igni workbench .so hot-reload." },
-    { "IUI_EV_NAV_BACK",        "App & Events", "routing",  "Navigation back event dispatched on Linux Alt+Left or Wayland mouse side Back button." },
-    { "IUI_EV_NAV_FORWARD",     "App & Events", "routing",  "Navigation forward event dispatched on Linux Alt+Right or Wayland mouse side Forward button." },
+    { "ig_app_desc_t",  "App & Events", "quick-start", "Application descriptor passed to ig_app_run() specifying title, default size, on_mount, on_tick, and on_route." },
+    { "ig_history_t",   "App & Events", "routing",     "64-entry reactive route history stack with can_back_sig and can_forward_sig signals." },
+    { "ig_ev_t",        "App & Events", "components",  "Event payload delivered through Capture -> Target -> Bubble with coordinates, keys, modifiers, and stop_propagation." },
+    { "ig_audit_report_t", "App & Events", "wcag",     "Report container collecting geometric overflow, overlap, hit-target, and WCAG contrast audit issues." },
+    { "ig_backend_vtable_t", "App & Events", "backends", "Compact platform adapter function table decoupling pure C11 core from Linux Wayland+Vulkan and WebAssembly." },
+    { "ig_workbench_module_t", "App & Events", "igni-cli", "Hot-reloadable .so module descriptor exported by views running inside igni workbench." },
+    { "ig_workbench_entry_fn", "App & Events", "igni-cli", "Function pointer signature for the module entry exported by hot-reloadable .so views." },
+    { "IG_WORKBENCH_EXPORT",   "App & Events", "igni-cli", "Marks ig_workbench_entry() with default ELF symbol visibility for igni workbench .so hot-reload." },
+    { "IG_EV_NAV_BACK",        "App & Events", "routing",  "Navigation back event dispatched on Linux Alt+Left or Wayland mouse side Back button." },
+    { "IG_EV_NAV_FORWARD",     "App & Events", "routing",  "Navigation forward event dispatched on Linux Alt+Right or Wayland mouse side Forward button." },
 
-    { "iui_app_run",        "App & Events", "quick-start", "Unified cross-platform entry point wiring Wayland+Vulkan on Linux or WebGPU/WebGL2 in WebAssembly with zero #ifdefs." },
-    { "iui_ctx_history_push",    "App & Events", "routing", "Pushes a route onto the context's built-in history stack for Alt+Left/Right and mouse side buttons." },
-    { "iui_ctx_history_back",    "App & Events", "routing", "Steps backward in the context's built-in route history stack." },
-    { "iui_ctx_history_forward", "App & Events", "routing", "Steps forward in the context's built-in route history stack." },
-    { "iui_ctx_history_can_back_sig",    "App & Events", "routing", "Returns an untyped bool signal that is true whenever history can step backward." },
-    { "iui_ctx_history_can_forward_sig", "App & Events", "routing", "Returns an untyped bool signal that is true whenever history can step forward." },
-    { "iui_win_set_route",  "App & Events", "routing",     "Synchronizes the active route hash and window/document title across native desktop and browser." },
-    { "iui_node_on",        "App & Events", "components",  "Registers a scope-owned Capture or Bubble event listener on a node (auto-cancelled on scope dispose)." },
-    { "iui_input_touch_down",   "App & Events", "backends", "Forwards a raw OS or browser touch-start point into core touch tracking (tap/scroll/drag physics live once in pure C11 core)." },
-    { "iui_input_touch_move",   "App & Events", "backends", "Forwards a raw OS or browser touch-move point into core touch slop, axis-locked drag scrolling, and rolling velocity tracking." },
-    { "iui_input_touch_up",     "App & Events", "backends", "Completes a touch contact in core, dispatching tap click/focus or launching inertial fling momentum scroll." },
-    { "iui_input_touch_cancel", "App & Events", "backends", "Cancels an active touch contact cleanly without synthesizing a click or leaving stuck scroll/press state." },
-    { "iui_clipboard_set",  "App & Events", "text-engine", "Copies UTF-8 text to the OS clipboard on Wayland or browser clipboard in WebAssembly." },
-    { "iui_focus_set",      "App & Events", "wcag",        "Moves keyboard focus to a focusable node and fires blur/focus events cleanly." },
-    { "iui_timer_after",    "App & Events", "components",  "Schedules a scope-owned one-shot timer automatically cancelled when its scope disposes." },
-    { "iui_timer_every",    "App & Events", "components",  "Schedules a scope-owned repeating timer automatically cancelled when its scope disposes." },
-    { "iui_async_post",     "App & Events", "backends",    "Posts a background worker completion safely to the UI thread and wakes the sleeping event loop." },
-    { "iui_a11y_set_role",  "App & Events", "wcag",        "Assigns a semantic accessibility role (heading, button, dialog, region, etc.) to a node." },
-    { "iui_a11y_set_label", "App & Events", "wcag",        "Sets the accessible name read by screen readers, igni ctl locators, and WCAG audits." },
-    { "iui_a11y_set_heading_level", "App & Events", "wcag","Sets the semantic heading level (1..6) checked by heading-order audits and browser ARIA." },
-    { "iui_audit_window",   "App & Events", "wcag",        "Runs all 15 geometric overflow, overlap, hit-target, and WCAG 2.2 AA contrast checks on a live window." },
-    { "iui_audit_write_json","App & Events","wcag",        "Serializes an audit report to RFC 8259 JSON for CI pipelines and AI agents (--audit-json)." },
-    { "iui_trace_set_enabled","App & Events","igni-cli",   "Enables or disables the causal signal -> dirty -> layout -> render ring buffer (0 overhead when off)." },
-    { "iui_trace_write_json","App & Events","igni-cli",    "Serializes captured causal trace events to JSON for --trace-json and Studio diagnostics." },
+    { "ig_app_run",        "App & Events", "quick-start", "Unified cross-platform entry point wiring Wayland+Vulkan on Linux or WebGPU/WebGL2 in WebAssembly with zero #ifdefs." },
+    { "ig_ctx_history_push",    "App & Events", "routing", "Pushes a route onto the context's built-in history stack for Alt+Left/Right and mouse side buttons." },
+    { "ig_ctx_history_back",    "App & Events", "routing", "Steps backward in the context's built-in route history stack." },
+    { "ig_ctx_history_forward", "App & Events", "routing", "Steps forward in the context's built-in route history stack." },
+    { "ig_ctx_history_can_back_sig",    "App & Events", "routing", "Returns an untyped bool signal that is true whenever history can step backward." },
+    { "ig_ctx_history_can_forward_sig", "App & Events", "routing", "Returns an untyped bool signal that is true whenever history can step forward." },
+    { "ig_win_set_route",  "App & Events", "routing",     "Synchronizes the active route hash and window/document title across native desktop and browser." },
+    { "ig_node_on",        "App & Events", "components",  "Registers a scope-owned Capture or Bubble event listener on a node (auto-cancelled on scope dispose)." },
+    { "ig_input_touch_down",   "App & Events", "backends", "Forwards a raw OS or browser touch-start point into core touch tracking (tap/scroll/drag physics live once in pure C11 core)." },
+    { "ig_input_touch_move",   "App & Events", "backends", "Forwards a raw OS or browser touch-move point into core touch slop, axis-locked drag scrolling, and rolling velocity tracking." },
+    { "ig_input_touch_up",     "App & Events", "backends", "Completes a touch contact in core, dispatching tap click/focus or launching inertial fling momentum scroll." },
+    { "ig_input_touch_cancel", "App & Events", "backends", "Cancels an active touch contact cleanly without synthesizing a click or leaving stuck scroll/press state." },
+    { "ig_clipboard_set",  "App & Events", "text-engine", "Copies UTF-8 text to the OS clipboard on Wayland or browser clipboard in WebAssembly." },
+    { "ig_focus_set",      "App & Events", "wcag",        "Moves keyboard focus to a focusable node and fires blur/focus events cleanly." },
+    { "ig_timer_after",    "App & Events", "components",  "Schedules a scope-owned one-shot timer automatically cancelled when its scope disposes." },
+    { "ig_timer_every",    "App & Events", "components",  "Schedules a scope-owned repeating timer automatically cancelled when its scope disposes." },
+    { "ig_async_post",     "App & Events", "backends",    "Posts a background worker completion safely to the UI thread and wakes the sleeping event loop." },
+    { "ig_a11y_set_role",  "App & Events", "wcag",        "Assigns a semantic accessibility role (heading, button, dialog, region, etc.) to a node." },
+    { "ig_a11y_set_label", "App & Events", "wcag",        "Sets the accessible name read by screen readers, igni ctl locators, and WCAG audits." },
+    { "ig_a11y_set_heading_level", "App & Events", "wcag","Sets the semantic heading level (1..6) checked by heading-order audits and browser ARIA." },
+    { "ig_audit_window",   "App & Events", "wcag",        "Runs all 15 geometric overflow, overlap, hit-target, and WCAG 2.2 AA contrast checks on a live window." },
+    { "ig_audit_write_json","App & Events","wcag",        "Serializes an audit report to RFC 8259 JSON for CI pipelines and AI agents (--audit-json)." },
+    { "ig_trace_set_enabled","App & Events","igni-cli",   "Enables or disables the causal signal -> dirty -> layout -> render ring buffer (0 overhead when off)." },
+    { "ig_trace_write_json","App & Events","igni-cli",    "Serializes captured causal trace events to JSON for --trace-json and Studio diagnostics." },
+
+    /* ---- Opt-In Short Declarative Syntax (<igni/short.h>) ---- */
+    { "MOUNT",        "Components",  "short-syntax", "Short alias for IG_MOUNT: enters a declarative builder scope binding children under root." },
+    { "MOUNT_WIN",    "Components",  "short-syntax", "Mounts directly into a window root container via IG_MOUNT and ig_win_root." },
+    { "INTO",         "Components",  "short-syntax", "Short alias for IG_INTO: temporarily pushes an existing container node onto the builder stack." },
+    { "STATE",        "Signals",     "short-syntax", "Allocates zero-initialized scope-owned state of type T via ig_scope_calloc." },
+    { "DIVIDER",      "Components",  "short-syntax", "Mounts a 1px full-width semantic hairline divider box; statement-safe in if/else." },
+    { "APP_MAIN",     "App & Events","short-syntax", "Generates main(argc, argv) wrapping ig_app_run with ig_app_desc_t designated initializers." },
+    { "BOX",          "Layout",      "short-syntax", "Struct-free IG_BOX container scope wrapping ig_box_t; accepts 0 args or layout/style fields." },
+    { "ROW",          "Layout",      "short-syntax", "Struct-free IG_ROW horizontal flex container wrapping ig_row_t; accepts 0 args or fields." },
+    { "COL",          "Layout",      "short-syntax", "Struct-free IG_COL vertical flex container wrapping ig_col_t; accepts 0 args or fields." },
+    { "GRID",         "Layout",      "short-syntax", "Struct-free IG_GRID CSS Grid container wrapping ig_grid_t with rem, fr, and auto-fit tracks." },
+    { "CARD",         "Components",  "short-syntax", "Struct-free IG_CARD elevated tonal surface card container wrapping ig_card_t." },
+    { "TEXT",         "Components",  "short-syntax", "Struct-free IG_TEXT leaf text node wrapping ig_text_t; trailing options are optional." },
+    { "TEXT_BIND",    "Components",  "short-syntax", "Struct-free IG_TEXT_BIND reactive text node wrapping ig_text_t; trailing options are optional." },
+    { "PROSE",        "Text",        "short-syntax", "Struct-free IG_PROSE proportional prose wrapping ig_prose_t with 88% optical inline code chips." },
+    { "ICON",         "Components",  "short-syntax", "Struct-free IG_ICON 4x MSAA vector icon wrapping ig_icon_spec_t; trailing options are optional." },
+    { "BUTTON",       "Components",  "short-syntax", "Struct-free IG_BUTTON accessible tactile button wrapping ig_btn_t automatically." },
+    { "ICON_BUTTON",  "Components",  "short-syntax", "Struct-free IG_ICON_BUTTON icon button wrapping ig_icon_btn_t (requires .a11y_label)." },
+    { "SLIDER",       "Components",  "short-syntax", "Struct-free IG_SLIDER paint-only tactile horizontal slider wrapping ig_slider_t." },
+    { "TOGGLE",       "Components",  "short-syntax", "Struct-free IG_TOGGLE_SWITCH spring-animated toggle switch wrapping ig_switch_t." },
+    { "BADGE",        "Components",  "short-syntax", "Struct-free IG_BADGE compact semantic pill badge wrapping ig_badge_t." },
+    { "SHOW",         "Signals",     "short-syntax", "Short alias for IG_SHOW: scope-owned boolean conditional branch." },
+    { "SWITCH",       "Signals",     "short-syntax", "Short alias for IG_SWITCH: declarative multi-branch switcher paired with MATCH cases." },
+    { "MATCH",        "Signals",     "short-syntax", "Short alias for IG_MATCH: declares a scope-owned branch inside a SWITCH block." },
+    { "FOR",          "Signals",     "short-syntax", "Short alias for IG_FOR: 64-bit keyed list reconciler." },
+    { "BATCH",        "Signals",     "short-syntax", "Short alias for IG_BATCH: coalesces multiple signal writes into one topological flush." },
+    { "UNTRACK",      "Signals",     "short-syntax", "Short alias for IG_UNTRACK: reads signals inside memos or effects without subscribing." },
+    { "rem",          "Layout",      "short-syntax", "Function-like alias for ig_rem: scales with root font size; never collides with local variables." },
+    { "px",           "Layout",      "short-syntax", "Function-like alias for ig_px: fixed logical pixels (reserve for <= 6px hairlines)." },
+    { "pct",          "Layout",      "short-syntax", "Function-like alias for ig_pct: percentage extent relative to parent container inner axis." },
+    { "grow",         "Layout",      "short-syntax", "Function-like alias for ig_grow: flexible length filling remaining space with weight w." },
+    { "pad_rem",      "Layout",      "short-syntax", "Function-like alias for ig_pad_rem: uniform rem padding on all four edges." },
+    { "pad_xy_rem",   "Layout",      "short-syntax", "Function-like alias for ig_pad_xy_rem: symmetric horizontal (x) and vertical (y) rem padding." },
+    { "pad_trbl_rem", "Layout",      "short-syntax", "Function-like alias for ig_pad_trbl_rem: per-edge top, right, bottom, and left padding in rem." },
 };
 
 static const int k_curated_count = (int)(sizeof(k_curated) / sizeof(k_curated[0]));
@@ -424,26 +460,28 @@ static int category_order(const char *cat) {
 }
 
 static void default_cat_and_chapter(const char *hdr_file, const char **out_cat, const char **out_chap) {
-    if (strcmp(hdr_file, "iui_types.h") == 0 || strcmp(hdr_file, "iui_scene.h") == 0) {
+    if (strcmp(hdr_file, "ig_types.h") == 0 || strcmp(hdr_file, "ig_scene.h") == 0) {
         *out_cat = "Core & Scene"; *out_chap = "architecture";
-    } else if (strcmp(hdr_file, "iui_signal.h") == 0) {
+    } else if (strcmp(hdr_file, "ig_signal.h") == 0) {
         *out_cat = "Signals"; *out_chap = "signals";
-    } else if (strcmp(hdr_file, "iui_layout.h") == 0) {
+    } else if (strcmp(hdr_file, "ig_layout.h") == 0) {
         *out_cat = "Layout"; *out_chap = "layout";
-    } else if (strcmp(hdr_file, "iui_builder.h") == 0 || strcmp(hdr_file, "iui_components.h") == 0) {
+    } else if (strcmp(hdr_file, "ig_builder.h") == 0 || strcmp(hdr_file, "ig_components.h") == 0) {
         *out_cat = "Components"; *out_chap = "components";
-    } else if (strcmp(hdr_file, "iui_doc.h") == 0) {
+    } else if (strcmp(hdr_file, "ig_doc.h") == 0) {
         *out_cat = "Text"; *out_chap = "text-engine";
-    } else if (strcmp(hdr_file, "iui_theme.h") == 0 || strcmp(hdr_file, "iui_vector.h") == 0 ||
-               strcmp(hdr_file, "iui_shader.h") == 0 || strcmp(hdr_file, "iui_anim.h") == 0 ||
-               strcmp(hdr_file, "iui_render_plan.h") == 0) {
+    } else if (strcmp(hdr_file, "ig_theme.h") == 0 || strcmp(hdr_file, "ig_vector.h") == 0 ||
+               strcmp(hdr_file, "ig_shader.h") == 0 || strcmp(hdr_file, "ig_anim.h") == 0 ||
+               strcmp(hdr_file, "ig_render_plan.h") == 0) {
         *out_cat = "Rendering"; *out_chap = "rendering";
-    } else if (strcmp(hdr_file, "iui_a11y.h") == 0) {
+    } else if (strcmp(hdr_file, "ig_a11y.h") == 0) {
         *out_cat = "App & Events"; *out_chap = "wcag";
-    } else if (strcmp(hdr_file, "iui_backend.h") == 0) {
+    } else if (strcmp(hdr_file, "ig_backend.h") == 0) {
         *out_cat = "App & Events"; *out_chap = "backends";
-    } else if (strcmp(hdr_file, "iui_trace.h") == 0 || strcmp(hdr_file, "iui_workbench.h") == 0) {
+    } else if (strcmp(hdr_file, "ig_trace.h") == 0 || strcmp(hdr_file, "ig_workbench.h") == 0) {
         *out_cat = "App & Events"; *out_chap = "igni-cli";
+    } else if (strcmp(hdr_file, "short.h") == 0) {
+        *out_cat = "Components"; *out_chap = "short-syntax";
     } else {
         *out_cat = "App & Events"; *out_chap = "quick-start";
     }
@@ -482,7 +520,7 @@ static const char *param_desc_for(const char *pname, const char *ptype) {
     if (strcmp(pname, "b") == 0 && ptype && strstr(ptype, "rgba")) return "Second RGBA color.";
     if (strcmp(pname, "a") == 0 && ptype && strstr(ptype, "rgba")) return "First RGBA color.";
     if (strcmp(pname, "bg") == 0 && ptype && strstr(ptype, "rgba")) return "Background RGBA color.";
-    if (strcmp(pname, "ctx") == 0)          return "Active Ignite UI context.";
+    if (strcmp(pname, "ctx") == 0)          return "Active Igni context.";
     if (strcmp(pname, "win") == 0)          return "Target window handle.";
     if (strcmp(pname, "parent_win") == 0)   return "Parent window that owns the popup.";
     if (strcmp(pname, "root") == 0)         return "Root container node to mount children into.";
@@ -511,11 +549,11 @@ static const char *param_desc_for(const char *pname, const char *ptype) {
     if (strcmp(pname, "style") == 0)        return "Visual style struct (fill, border, shadow, blur).";
     if (strcmp(pname, "kind") == 0)         return "Retained node kind (box, text, icon, vector, shader).";
     if (strcmp(pname, "role") == 0)         return "Semantic accessibility role enum.";
-    if (strcmp(pname, "state_mask") == 0)   return "Bitmask of IUI_A11Y_STATE_* flags.";
+    if (strcmp(pname, "state_mask") == 0)   return "Bitmask of IG_A11Y_STATE_* flags.";
     if (strcmp(pname, "on") == 0)           return "True to set the state bits, false to clear them.";
     if (strcmp(pname, "level") == 0)        return "Semantic heading level (1 through 6).";
-    if (strcmp(pname, "display") == 0)      return "Display mode (IUI_DISPLAY_FLEX, GRID, or NONE).";
-    if (strcmp(pname, "spans") == 0)        return "Array of inline styled iui_text_span_t runs.";
+    if (strcmp(pname, "display") == 0)      return "Display mode (IG_DISPLAY_FLEX, GRID, or NONE).";
+    if (strcmp(pname, "spans") == 0)        return "Array of inline styled ig_text_span_t runs.";
     if (strcmp(pname, "ud") == 0)           return "Opaque user data pointer forwarded to callbacks.";
     if (strcmp(pname, "fn") == 0 || strcmp(pname, "cb") == 0) return "Callback function pointer.";
     if (strcmp(pname, "mount_then") == 0)   return "Mount callback invoked when condition is true.";
@@ -529,7 +567,7 @@ static const char *param_desc_for(const char *pname, const char *ptype) {
     if (strcmp(pname, "size") == 0)         return "Allocation size in bytes.";
     if (strcmp(pname, "count") == 0)        return "Element or item count.";
     if (strcmp(pname, "capacity") == 0)     return "Number of slots to pre-allocate.";
-    if (strcmp(pname, "alloc") == 0)        return "Pluggable memory allocator (e.g. iui_alloc_default()).";
+    if (strcmp(pname, "alloc") == 0)        return "Pluggable memory allocator (e.g. ig_alloc_default()).";
     if (strcmp(pname, "out") == 0)          return "Output buffer populated by the call.";
     if (strcmp(pname, "out_w") == 0)        return "Optional output pointer receiving logical width.";
     if (strcmp(pname, "out_h") == 0)        return "Optional output pointer receiving logical height.";
@@ -545,7 +583,7 @@ static const char *param_desc_for(const char *pname, const char *ptype) {
     if (strcmp(pname, "text") == 0 || strcmp(pname, "str") == 0 || strcmp(pname, "utf8") == 0) return "UTF-8 text string.";
     if (strcmp(pname, "len") == 0)          return "Byte length of the UTF-8 buffer.";
     if (strcmp(pname, "line") == 0)         return "Single line of source text to tokenize.";
-    if (strcmp(pname, "lang") == 0)         return "Built-in language enum (IUI_LANG_C11, JSON, SH).";
+    if (strcmp(pname, "lang") == 0)         return "Built-in language enum (IG_LANG_C11, JSON, SH).";
     if (strcmp(pname, "name") == 0)         return "Language or identifier name string.";
     if (strcmp(pname, "name_str") == 0)     return "Unique string literal hashed to a 64-bit context key.";
     if (strcmp(pname, "label") == 0)        return "Human-readable accessible label string.";
@@ -562,18 +600,18 @@ static const char *param_desc_for(const char *pname, const char *ptype) {
     if (strcmp(pname, "rem_val") == 0)      return "Length in rem units.";
     if (strcmp(pname, "base_font_px") == 0) return "Root font size in logical pixels (10..36 px).";
     if (strcmp(pname, "zoom") == 0)         return "Runtime font zoom multiplier (0.5..2.5).";
-    if (strcmp(pname, "bp") == 0)           return "Responsive breakpoint threshold (IUI_BP_XS..IUI_BP_XL).";
+    if (strcmp(pname, "bp") == 0)           return "Responsive breakpoint threshold (IG_BP_XS..IG_BP_XL).";
     if (strcmp(pname, "delay_ms") == 0)     return "Delay before firing in milliseconds.";
     if (strcmp(pname, "interval_ms") == 0)  return "Repeating interval in milliseconds.";
     if (strcmp(pname, "duration_ms") == 0)  return "Display duration before auto-dismiss (ms).";
     if (strcmp(pname, "touch_id") == 0)     return "OS or browser touch-point identifier (e.g. PointerEvent.pointerId / wl_touch id).";
     if (strcmp(pname, "time_ms") == 0)      return "Monotonic event timestamp in milliseconds.";
     if (strcmp(pname, "tone") == 0)         return "Semantic tone (Accent, Success, Warning, Danger).";
-    if (strcmp(pname, "type") == 0)         return "Event type to listen for (e.g. IUI_EV_CLICK).";
+    if (strcmp(pname, "type") == 0)         return "Event type to listen for (e.g. IG_EV_CLICK).";
     if (strcmp(pname, "capture") == 0)      return "True for top-down capture phase, false for bubble phase.";
     if (strcmp(pname, "argc") == 0)         return "Command-line argument count from main().";
     if (strcmp(pname, "argv") == 0)         return "Command-line argument vector from main().";
-    if (strcmp(pname, "key") == 0)          return "64-bit context key created via IUI_CONTEXT_KEY().";
+    if (strcmp(pname, "key") == 0)          return "64-bit context key created via IG_CONTEXT_KEY().";
     if (strcmp(pname, "value") == 0 || strcmp(pname, "payload") == 0) return "Opaque data pointer passed to consumer.";
     if (strcmp(pname, "target") == 0)       return "Target node or numeric animation target.";
     if (strcmp(pname, "prop") == 0)         return "Paint-only visual property to animate.";
@@ -601,6 +639,12 @@ static const char *param_desc_for(const char *pname, const char *ptype) {
     if (strcmp(pname, "in_block_comment") == 0) return "True if line starts inside a /* ... */ block comment.";
     if (strcmp(pname, "out_in_block_comment") == 0) return "Output block-comment state at end of line.";
     if (strcmp(pname, "out_spans") == 0)    return "Output array receiving highlighted text spans.";
+    if (strcmp(pname, "T") == 0)            return "C struct type to allocate zero-initialized inside the active scope.";
+    if (strcmp(pname, "t") == 0)            return "Top padding extent in rem.";
+    if (strcmp(pname, "r") == 0)            return "Right padding extent in rem.";
+    if (strcmp(pname, "l") == 0)            return "Left padding extent in rem.";
+    if (strcmp(pname, "b") == 0 && (!ptype || !strstr(ptype, "rgba"))) return "Bottom padding extent in rem.";
+    if (strcmp(pname, "fields") == 0)       return "Optional C11 designated initializers wrapped automatically into a compound literal.";
     if (strcmp(pname, "max_spans") == 0)    return "Capacity of out_spans array.";
     return "Parameter value.";
 }
@@ -686,10 +730,12 @@ static void register_symbol(const char *name, api_kind_t kind, const char *hdr_f
     snprintf(s->name, sizeof(s->name), "%s", name);
     s->kind = kind;
     snprintf(s->header_file, sizeof(s->header_file), "%s", hdr_file);
-    if (strcmp(hdr_file, "igniteui.h") == 0) {
-        snprintf(s->header, sizeof(s->header), "<igniteui/igniteui.h>");
+    if (strcmp(hdr_file, "igni.h") == 0) {
+        snprintf(s->header, sizeof(s->header), "<igni/igni.h>");
+    } else if (strcmp(hdr_file, "short.h") == 0) {
+        snprintf(s->header, sizeof(s->header), "<igni/short.h>");
     } else {
-        snprintf(s->header, sizeof(s->header), "<igniteui/core/%s>", hdr_file);
+        snprintf(s->header, sizeof(s->header), "<igni/core/%s>", hdr_file);
     }
 
     const char *cat = NULL;
@@ -711,7 +757,7 @@ static void register_symbol(const char *name, api_kind_t kind, const char *hdr_f
     } else if (is_clean_doc_comment(doc_comment)) {
         snprintf(s->summary, sizeof(s->summary), "%s", doc_comment);
     } else {
-        snprintf(s->summary, sizeof(s->summary), "Public Ignite UI C11 symbol declared in %s.", hdr_copy);
+        snprintf(s->summary, sizeof(s->summary), "Public Igni C11 symbol declared in %s.", hdr_copy);
     }
 
     if (kind == KIND_FUNC || kind == KIND_MACRO) {
@@ -761,50 +807,71 @@ static void clean_comment_block(const char *raw, char *out, size_t cap) {
 }
 
 static const char *friendly_variadic_params(const char *mname) {
-    if (strcmp(mname, "IUI_TEXT") == 0)      return "const char *str, const iui_text_t *spec";
-    if (strcmp(mname, "IUI_TEXT_BIND") == 0) return "iui_sig_t str_sig, const iui_text_t *spec";
-    if (strcmp(mname, "IUI_ICON") == 0)      return "iui_icon_t icon, const iui_icon_spec_t *spec";
-    if (strcmp(mname, "IUI_IMAGE") == 0)     return "uint32_t img_id, const iui_image_spec_t *spec";
-    if (strcmp(mname, "IUI_BOX") == 0)       return "const iui_box_t *spec";
-    if (strcmp(mname, "IUI_ROW") == 0)       return "const iui_row_t *spec";
-    if (strcmp(mname, "IUI_COL") == 0)       return "const iui_col_t *spec";
-    if (strcmp(mname, "IUI_GRID") == 0)      return "const iui_grid_t *spec";
-    if (strcmp(mname, "IUI_SCROLL") == 0)    return "const iui_scroll_t *spec";
-    if (strcmp(mname, "IUI_CARD") == 0)      return "const iui_card_t *spec";
-    if (strcmp(mname, "IUI_BUTTON") == 0)    return "const iui_btn_t *spec";
-    if (strcmp(mname, "IUI_ICON_BUTTON") == 0) return "const iui_icon_btn_t *spec";
-    if (strcmp(mname, "IUI_BADGE") == 0)     return "const iui_badge_t *spec";
-    if (strcmp(mname, "IUI_CHIP_FLOW") == 0) return "const iui_chip_flow_t *spec";
-    if (strcmp(mname, "IUI_CHECKBOX") == 0)  return "const iui_checkbox_t *spec";
-    if (strcmp(mname, "IUI_TOGGLE_SWITCH") == 0) return "const iui_switch_t *spec";
-    if (strcmp(mname, "IUI_RADIO_GROUP") == 0)   return "const iui_radio_group_t *spec";
-    if (strcmp(mname, "IUI_SLIDER") == 0)    return "const iui_slider_t *spec";
-    if (strcmp(mname, "IUI_SLIDER_V") == 0)  return "const iui_slider_v_t *spec";
-    if (strcmp(mname, "IUI_TABS") == 0)      return "const iui_tabs_t *spec";
-    if (strcmp(mname, "IUI_SEGMENTED") == 0) return "const iui_segmented_t *spec";
-    if (strcmp(mname, "IUI_SELECT") == 0)    return "const iui_select_t *spec";
-    if (strcmp(mname, "IUI_PROGRESS_BAR") == 0)  return "const iui_progress_t *spec";
-    if (strcmp(mname, "IUI_PROGRESS_RING") == 0) return "const iui_progress_ring_t *spec";
-    if (strcmp(mname, "IUI_ACCORDION") == 0) return "const iui_accordion_t *spec";
-    if (strcmp(mname, "IUI_BREADCRUMBS") == 0) return "const iui_breadcrumbs_t *spec";
-    if (strcmp(mname, "IUI_NAV_MENU") == 0)  return "const iui_nav_menu_spec_t *spec";
-    if (strcmp(mname, "IUI_CODE_BLOCK") == 0) return "const iui_code_block_t *spec";
-    if (strcmp(mname, "IUI_SHELL_CMD") == 0) return "const iui_shell_cmd_t *spec";
-    if (strcmp(mname, "IUI_PROSE") == 0)     return "const iui_prose_t *spec";
-    if (strcmp(mname, "IUI_TEXTAREA") == 0)  return "const iui_textarea_t *spec";
-    if (strcmp(mname, "IUI_SPLIT_PANE") == 0) return "const iui_split_pane_t *spec";
-    if (strcmp(mname, "IUI_KV_ROW") == 0)    return "const iui_kv_row_t *spec";
-    if (strcmp(mname, "IUI_TABLE") == 0)     return "const iui_table_t *spec";
-    if (strcmp(mname, "IUI_SPARKLINE") == 0) return "const iui_sparkline_t *spec";
-    if (strcmp(mname, "IUI_SHADER_CANVAS") == 0) return "const iui_shader_canvas_spec_t *spec";
-    if (strcmp(mname, "IUI_VLIST") == 0)     return "const iui_vlist_t *spec";
-    if (strcmp(mname, "IUI_TREE") == 0)      return "const iui_tree_t *spec";
-    if (strcmp(mname, "IUI_DND_LIST") == 0)  return "const iui_dnd_list_t *spec";
-    if (strcmp(mname, "IUI_MODAL") == 0)     return "const iui_modal_t *spec";
-    if (strcmp(mname, "IUI_DRAWER") == 0)    return "const iui_drawer_t *spec";
-    if (strcmp(mname, "IUI_POPOVER") == 0)   return "const iui_popover_t *spec";
-    if (strcmp(mname, "IUI_TEXTFIELD") == 0) return "const iui_textfield_t *spec";
-    if (strcmp(mname, "IUI_CODE_EDITOR") == 0) return "const iui_editor_t *spec";
+    if (strcmp(mname, "IG_TEXT") == 0)      return "const char *str, const ig_text_t *spec";
+    if (strcmp(mname, "IG_TEXT_BIND") == 0) return "ig_sig_t str_sig, const ig_text_t *spec";
+    if (strcmp(mname, "IG_ICON") == 0)      return "ig_icon_t icon, const ig_icon_spec_t *spec";
+    if (strcmp(mname, "IG_IMAGE") == 0)     return "uint32_t img_id, const ig_image_spec_t *spec";
+    if (strcmp(mname, "IG_BOX") == 0)       return "const ig_box_t *spec";
+    if (strcmp(mname, "IG_ROW") == 0)       return "const ig_row_t *spec";
+    if (strcmp(mname, "IG_COL") == 0)       return "const ig_col_t *spec";
+    if (strcmp(mname, "IG_GRID") == 0)      return "const ig_grid_t *spec";
+    if (strcmp(mname, "IG_SCROLL") == 0)    return "const ig_scroll_t *spec";
+    if (strcmp(mname, "IG_CARD") == 0)      return "const ig_card_t *spec";
+    if (strcmp(mname, "IG_BUTTON") == 0)    return "const ig_btn_t *spec";
+    if (strcmp(mname, "IG_ICON_BUTTON") == 0) return "const ig_icon_btn_t *spec";
+    if (strcmp(mname, "IG_BADGE") == 0)     return "const ig_badge_t *spec";
+    if (strcmp(mname, "IG_CHIP_FLOW") == 0) return "const ig_chip_flow_t *spec";
+    if (strcmp(mname, "IG_CHECKBOX") == 0)  return "const ig_checkbox_t *spec";
+    if (strcmp(mname, "IG_TOGGLE_SWITCH") == 0) return "const ig_switch_t *spec";
+    if (strcmp(mname, "IG_RADIO_GROUP") == 0)   return "const ig_radio_group_t *spec";
+    if (strcmp(mname, "IG_SLIDER") == 0)    return "const ig_slider_t *spec";
+    if (strcmp(mname, "IG_SLIDER_V") == 0)  return "const ig_slider_v_t *spec";
+    if (strcmp(mname, "IG_TABS") == 0)      return "const ig_tabs_t *spec";
+    if (strcmp(mname, "IG_SEGMENTED") == 0) return "const ig_segmented_t *spec";
+    if (strcmp(mname, "IG_SELECT") == 0)    return "const ig_select_t *spec";
+    if (strcmp(mname, "IG_PROGRESS_BAR") == 0)  return "const ig_progress_t *spec";
+    if (strcmp(mname, "IG_PROGRESS_RING") == 0) return "const ig_progress_ring_t *spec";
+    if (strcmp(mname, "IG_ACCORDION") == 0) return "const ig_accordion_t *spec";
+    if (strcmp(mname, "IG_BREADCRUMBS") == 0) return "const ig_breadcrumbs_t *spec";
+    if (strcmp(mname, "IG_NAV_MENU") == 0)  return "const ig_nav_menu_spec_t *spec";
+    if (strcmp(mname, "IG_CODE_BLOCK") == 0) return "const ig_code_block_t *spec";
+    if (strcmp(mname, "IG_SHELL_CMD") == 0) return "const ig_shell_cmd_t *spec";
+    if (strcmp(mname, "IG_PROSE") == 0)     return "const ig_prose_t *spec";
+    if (strcmp(mname, "IG_TEXTAREA") == 0)  return "const ig_textarea_t *spec";
+    if (strcmp(mname, "IG_SPLIT_PANE") == 0) return "const ig_split_pane_t *spec";
+    if (strcmp(mname, "IG_KV_ROW") == 0)    return "const ig_kv_row_t *spec";
+    if (strcmp(mname, "IG_TABLE") == 0)     return "const ig_table_t *spec";
+    if (strcmp(mname, "IG_SPARKLINE") == 0) return "const ig_sparkline_t *spec";
+    if (strcmp(mname, "IG_SHADER_CANVAS") == 0) return "const ig_shader_canvas_spec_t *spec";
+    if (strcmp(mname, "IG_VLIST") == 0)     return "const ig_vlist_t *spec";
+    if (strcmp(mname, "IG_TREE") == 0)      return "const ig_tree_t *spec";
+    if (strcmp(mname, "IG_DND_LIST") == 0)  return "const ig_dnd_list_t *spec";
+    if (strcmp(mname, "IG_MODAL") == 0)     return "const ig_modal_t *spec";
+    if (strcmp(mname, "IG_DRAWER") == 0)    return "const ig_drawer_t *spec";
+    if (strcmp(mname, "IG_POPOVER") == 0)   return "const ig_popover_t *spec";
+    if (strcmp(mname, "IG_TEXTFIELD") == 0) return "const ig_textfield_t *spec";
+    if (strcmp(mname, "IG_CODE_EDITOR") == 0) return "const ig_editor_t *spec";
+    if (strcmp(mname, "APP_MAIN") == 0)     return "ig_app_desc_t fields";
+    if (strcmp(mname, "BOX") == 0)          return "ig_box_t fields";
+    if (strcmp(mname, "ROW") == 0)          return "ig_row_t fields";
+    if (strcmp(mname, "COL") == 0)          return "ig_col_t fields";
+    if (strcmp(mname, "GRID") == 0)         return "ig_grid_t fields";
+    if (strcmp(mname, "CARD") == 0)         return "ig_card_t fields";
+    if (strcmp(mname, "TEXT") == 0)         return "const char *str, ig_text_t fields";
+    if (strcmp(mname, "TEXT_BIND") == 0)    return "ig_sig_t str_sig, ig_text_t fields";
+    if (strcmp(mname, "PROSE") == 0)        return "ig_prose_t fields";
+    if (strcmp(mname, "ICON") == 0)         return "ig_icon_t icon, ig_icon_spec_t fields";
+    if (strcmp(mname, "BUTTON") == 0)       return "ig_btn_t fields";
+    if (strcmp(mname, "ICON_BUTTON") == 0)  return "ig_icon_btn_t fields";
+    if (strcmp(mname, "SLIDER") == 0)       return "ig_slider_t fields";
+    if (strcmp(mname, "TOGGLE") == 0)       return "ig_switch_t fields";
+    if (strcmp(mname, "BADGE") == 0)        return "ig_badge_t fields";
+    if (strcmp(mname, "SHOW") == 0)         return "ig_sig_t cond_sig, ig_mount_fn mount_then, ig_mount_fn mount_else, void *ud";
+    if (strcmp(mname, "SWITCH") == 0)       return "ig_sig_t key_sig";
+    if (strcmp(mname, "MATCH") == 0)        return "int32_t val, ig_mount_fn mount_fn, void *ud";
+    if (strcmp(mname, "FOR") == 0)          return "ig_sig_t list_sig, ig_list_count_fn count_fn, ig_list_key_fn key_fn, ig_list_mount_fn mount_row, void *ud";
+    if (strcmp(mname, "BATCH") == 0)        return "ig_ctx_t *ctx";
+    if (strcmp(mname, "UNTRACK") == 0)      return "ig_ctx_t *ctx";
     return NULL;
 }
 
@@ -1103,7 +1170,7 @@ static void parse_header_file(const char *full_path, const char *hdr_file) {
                     char *ns = ne;
                     while (ns > sig_start && (isalnum((unsigned char)ns[-1]) || ns[-1] == '_')) ns--;
                     size_t nlen = (size_t)(ne - ns);
-                    if (nlen > 4u && nlen < MAX_NAME_LEN && strncmp(ns, "iui_", 4) == 0) {
+                    if (nlen > 3u && nlen < MAX_NAME_LEN && strncmp(ns, "ig_", 3) == 0) {
                         char fname[MAX_NAME_LEN];
                         memcpy(fname, ns, nlen);
                         fname[nlen] = '\0';
@@ -1157,9 +1224,64 @@ static int prefix_match_score(const char *a, const char *b) {
     return score;
 }
 
+static int find_sym_idx(const char *name) {
+    if (!name) return -1;
+    for (int i = 0; i < g_sym_count; i++) {
+        if (strcmp(g_syms[i].name, name) == 0) return i;
+    }
+    return -1;
+}
+
 static void link_related_symbols(void) {
+    static const struct { const char *short_name; const char *canon_a; const char *canon_b; } k_short_links[] = {
+        { "MOUNT",        "IG_MOUNT",         "MOUNT_WIN" },
+        { "MOUNT_WIN",    "IG_MOUNT",         "ig_win_root" },
+        { "INTO",         "IG_INTO",          "MOUNT" },
+        { "STATE",        "ig_scope_calloc",  "ig_scope_alloc" },
+        { "DIVIDER",      "IG_BOX",           "BOX" },
+        { "APP_MAIN",     "ig_app_run",       "ig_app_desc_t" },
+        { "BOX",          "IG_BOX",           "ROW" },
+        { "ROW",          "IG_ROW",           "COL" },
+        { "COL",          "IG_COL",           "ROW" },
+        { "GRID",         "IG_GRID",          "BOX" },
+        { "CARD",         "IG_CARD",          "BOX" },
+        { "TEXT",         "IG_TEXT",          "TEXT_BIND" },
+        { "TEXT_BIND",    "IG_TEXT_BIND",     "TEXT" },
+        { "PROSE",        "IG_PROSE",         "TEXT" },
+        { "ICON",         "IG_ICON",          "ICON_BUTTON" },
+        { "BUTTON",       "IG_BUTTON",        "ICON_BUTTON" },
+        { "ICON_BUTTON",  "IG_ICON_BUTTON",   "BUTTON" },
+        { "SLIDER",       "IG_SLIDER",        "TOGGLE" },
+        { "TOGGLE",       "IG_TOGGLE_SWITCH", "SLIDER" },
+        { "BADGE",        "IG_BADGE",         "CARD" },
+        { "SHOW",         "IG_SHOW",          "SWITCH" },
+        { "SWITCH",       "IG_SWITCH",        "MATCH" },
+        { "MATCH",        "IG_MATCH",         "SWITCH" },
+        { "FOR",          "IG_FOR",           "SHOW" },
+        { "BATCH",        "IG_BATCH",         "UNTRACK" },
+        { "UNTRACK",      "IG_UNTRACK",       "BATCH" },
+        { "rem",          "ig_rem",           "pad_rem" },
+        { "px",           "ig_px",            "rem" },
+        { "pct",          "ig_pct",           "rem" },
+        { "grow",         "ig_grow",          "pct" },
+        { "pad_rem",      "ig_pad_rem",       "pad_xy_rem" },
+        { "pad_xy_rem",   "ig_pad_xy_rem",    "pad_trbl_rem" },
+        { "pad_trbl_rem", "ig_pad_trbl_rem",  "pad_rem" },
+    };
+    const int n_sl = (int)(sizeof(k_short_links) / sizeof(k_short_links[0]));
+
     for (int i = 0; i < g_sym_count; i++) {
         int picked = 0;
+        /* Seed canonical counterpart links first for <igni/short.h> aliases */
+        for (int s = 0; s < n_sl && picked < 3; s++) {
+            if (strcmp(g_syms[i].name, k_short_links[s].short_name) == 0) {
+                int idx_a = find_sym_idx(k_short_links[s].canon_a);
+                int idx_b = find_sym_idx(k_short_links[s].canon_b);
+                if (idx_a >= 0 && idx_a != i && picked < 3) g_syms[i].related[picked++] = idx_a;
+                if (idx_b >= 0 && idx_b != i && idx_b != idx_a && picked < 3) g_syms[i].related[picked++] = idx_b;
+                break;
+            }
+        }
         /* Pass 1: strongest shared prefix in same header */
         for (int pass = 0; pass < 2 && picked < 3; pass++) {
             int best_idx = -1;
@@ -1245,11 +1367,11 @@ static void ob_c_escaped(out_buf_t *b, const char *s) {
 static void emit_header(out_buf_t *ob) {
     char line[512];
     ob_cstr(ob,
-        "/* AUTO-GENERATED by bin/gen_api_docs from include/igniteui/core/ headers — DO NOT EDIT BY HAND.\n"
+        "/* AUTO-GENERATED by bin/gen_api_docs from include/igni/core/ headers — DO NOT EDIT BY HAND.\n"
         " * Regenerate with: make update-api-docs\n"
         " */\n"
-        "#ifndef IGNITE_FLAGSHIP_SITE_API_DATA_H\n"
-        "#define IGNITE_FLAGSHIP_SITE_API_DATA_H\n\n"
+        "#ifndef IGNI_FLAGSHIP_SITE_API_DATA_H\n"
+        "#define IGNI_FLAGSHIP_SITE_API_DATA_H\n\n"
         "#include <stdint.h>\n\n"
         "typedef enum {\n"
         "    SITE_API_FUNC  = 0,\n"
@@ -1312,7 +1434,7 @@ static void emit_header(out_buf_t *ob) {
         ob_cstr(ob, "    },\n");
     }
 
-    ob_cstr(ob, "};\n\n#endif /* IGNITE_FLAGSHIP_SITE_API_DATA_H */\n");
+    ob_cstr(ob, "};\n\n#endif /* IGNI_FLAGSHIP_SITE_API_DATA_H */\n");
 }
 
 int main(int argc, char **argv) {
@@ -1334,7 +1456,7 @@ int main(int argc, char **argv) {
     }
 
     char core_dir[512];
-    snprintf(core_dir, sizeof(core_dir), "%s/include/igniteui/core", root);
+    snprintf(core_dir, sizeof(core_dir), "%s/include/igni/core", root);
     DIR *d = opendir(core_dir);
     if (!d) {
         fprintf(stderr, "gen_api_docs: cannot open %s\n", core_dir);
@@ -1354,8 +1476,12 @@ int main(int argc, char **argv) {
     qsort(hdr_names, (size_t)hdr_count, sizeof(char *), cmp_str_ptr);
 
     char top_hdr[512];
-    snprintf(top_hdr, sizeof(top_hdr), "%s/include/igniteui/igniteui.h", root);
-    parse_header_file(top_hdr, "igniteui.h");
+    snprintf(top_hdr, sizeof(top_hdr), "%s/include/igni/igni.h", root);
+    parse_header_file(top_hdr, "igni.h");
+
+    char short_hdr[512];
+    snprintf(short_hdr, sizeof(short_hdr), "%s/include/igni/short.h", root);
+    parse_header_file(short_hdr, "short.h");
 
     for (int i = 0; i < hdr_count; i++) {
         char fpath[768];

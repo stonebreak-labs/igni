@@ -6,13 +6,13 @@
  * and 237+ auto-generated C11 API symbols into ONE flat offset-indexed POD binary blob,
  * compresses it with a self-contained pure-C11 RFC 1951 DEFLATE encoder (LZ77 + Dynamic
  * Huffman, zero external host deps such as zlib), roundtrip-verifies via
- * iui_minipng_inflate_raw(), and emits build/igni_doc_blob_z.h.
+ * ig_minipng_inflate_raw(), and emits build/igni_doc_blob_z.h.
  *
  * Usage:
  *   ./bin/gen_doc_blob <out_header.h>
  */
-#include "iui_doc_blob.h"
-#include "iui_minipng.h"
+#include "ig_doc_blob.h"
+#include "ig_minipng.h"
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -21,13 +21,13 @@
 #include <string.h>
 
 /* Minimal data-only types so site_*_data.h compile cleanly standalone */
-#include <igniteui/core/iui_types.h>
-#include <igniteui/core/iui_vector.h>
+#include <igni/core/ig_types.h>
+#include <igni/core/ig_vector.h>
 
-#define IGNITE_FLAGSHIP_SITE_STATE_H
+#define IGNI_FLAGSHIP_SITE_STATE_H
 #define SITE_COMP_COUNT        11u
 #define SITE_COMP_CATALOG_MAX  40u
-#define SITE_DOC_COUNT         14u
+#define SITE_DOC_COUNT         15u
 #define SITE_STUDIO_FILE_COUNT 5u
 
 typedef struct {
@@ -43,7 +43,7 @@ typedef struct {
     uint32_t    page_idx;
     const char *badge;
     const char *summary;
-    iui_icon_t  icon;
+    ig_icon_t  icon;
 } site_comp_catalog_item_t;
 
 typedef struct {
@@ -91,20 +91,20 @@ static const site_doc_page_t k_extra_docs[3] = {
         .subtitle     = "Sub-2ms route-preserving .so hot-reload studio with Breakpoint/Zoom/Theme switches, Element Inspector, and Figma-style Inline Review Comments.",
         .badge        = "Studio",
         .lead         = "Start every UI design, layout, component, and visual polish task inside `igni workbench` instead of editing blind. Humans and AI agents share the exact same live canvas over `--ctl-sock` with `< 2 ms` route-preserving `.so` hot-reloads.",
-        .body_a       = "Toggle Breakpoints (`Full`/`XS`/`SM`/`MD`/`LG`), Zoom (`100%`/`125%`/`150%`), Dark/Light themes, the Element Inspector (`Ctrl+Shift+I`), and Figma-style Inline Review Comments (`Ctrl+Shift+C`). Universal Portal-Root Containment (`iui_node_set_portal_root()`) clamps every modal, drawer, popover, menu, tooltip, and toast cleanly inside the preview stage.",
+        .body_a       = "Toggle Breakpoints (`Full`/`XS`/`SM`/`MD`/`LG`), Zoom (`100%`/`125%`/`150%`), Dark/Light themes, the Element Inspector (`Ctrl+Shift+I`), and Figma-style Inline Review Comments (`Ctrl+Shift+C`). Universal Portal-Root Containment (`ig_node_set_portal_root()`) clamps every modal, drawer, popover, menu, tooltip, and toast cleanly inside the preview stage.",
         .heading_b    = "Live Co-Development & Inline Comment Loop",
         .body_b       = "Launch the live studio with `--live`, inspect open review pins with `igni ctl comments --open`, save your C11 edit to trigger `inotify` rebuild + reload, verify zero issues with `assert-audit`, and resolve pins in place.",
         .code_title   = "workbench_loop.sh",
         .code_snippet =
-            "# 1. Launch live hot-reloading Workbench (--live exposes /tmp/ignite-workbench.sock)\n"
+            "# 1. Launch live hot-reloading Workbench (--live exposes /tmp/igni-workbench.sock)\n"
             "./bin/igni workbench --module build/flagship_site_mod.so \\\n"
             "  --watch examples/flagship_site --build-cmd \"make flagship-mod\" --live\n"
             "\n"
             "# 2. Read pins, hot-reload edits (< 2 ms), audit & resolve\n"
-            "./bin/igni ctl --sock /tmp/ignite-workbench.sock comments --open\n"
-            "./bin/igni ctl --sock /tmp/ignite-workbench.sock reload\n"
-            "./bin/igni ctl --sock /tmp/ignite-workbench.sock assert-audit\n"
-            "./bin/igni ctl --sock /tmp/ignite-workbench.sock comment-resolve 1 \"Fixed & verified.\"",
+            "./bin/igni ctl --sock /tmp/igni-workbench.sock comments --open\n"
+            "./bin/igni ctl --sock /tmp/igni-workbench.sock reload\n"
+            "./bin/igni ctl --sock /tmp/igni-workbench.sock assert-audit\n"
+            "./bin/igni ctl --sock /tmp/igni-workbench.sock comment-resolve 1 \"Fixed & verified.\"",
         .demo_title   = "Workbench Studio",
         .demo_caption = "Live .so hot-reload studio with universal portal-root containment.",
     },
@@ -115,7 +115,7 @@ static const site_doc_page_t k_extra_docs[3] = {
         .subtitle     = "Workbench-first co-development backed by igni lint, multi-DPI igni verify (--dpi, --wasm), igni audit --explore, Playwright-grade igni ctl, and igni doctor --check-drift.",
         .badge        = "Testing",
         .lead         = "Every test, layout/WCAG matrix, touch gesture, pixel-diff, and optional Native-vs-Browser WASM parity check runs inside one compiled pure-C11 binary (`bin/igni`, plus static `bin/musl/igni`) with zero Node and zero Python.",
-        .body_a       = "`igni verify --dpi 1.0,1.25,1.5` fans out warm headless workers across viewports, fractional DPI scales, font sizes, and Dark/Light themes — mechanically enforcing all 15 WCAG/layout rules, Universal Portal-Root Containment (`iui_node_is_portal_root()`), and per-span `IUI_PROSE` code-chip contrast. Add `--wasm <site_dir>` (`--browser auto|chromium|zen|all`, `--settled-hash`, `--max-rect-delta`, `--max-mae`, `--max-region-mae`, `--no-zoom-out`, `--require-webgpu`, `--require-zen`) to verify Native Vulkan vs. Browser WASM geometry lockstep, 5800x3200@0.375x zoom-out DPR clamping, in-RAM PNG pixel MAE, and zero-error WebGL2/WebGPU/BiDi runtime over a built-in loopback HTTP/1.1 + RFC 6455 WebSocket bridge. `igni ctl` exercises real desktop & core touch input (`dpi`, `touch-down/move/up/cancel`, `touch-tap`, `touch-swipe`, `hover-label`, `drag-label`, `screenshot-node`, `screenshot-full`).",
+        .body_a       = "`igni verify --dpi 1.0,1.25,1.5` fans out warm headless workers across viewports, fractional DPI scales, font sizes, and Dark/Light themes — mechanically enforcing all 15 WCAG/layout rules, Universal Portal-Root Containment (`ig_node_is_portal_root()`), and per-span `IG_PROSE` code-chip contrast. Add `--wasm <site_dir>` (`--browser auto|chromium|zen|all`, `--settled-hash`, `--max-rect-delta`, `--max-mae`, `--max-region-mae`, `--no-zoom-out`, `--require-webgpu`, `--require-zen`) to verify Native Vulkan vs. Browser WASM geometry lockstep, 5800x3200@0.375x zoom-out DPR clamping, in-RAM PNG pixel MAE, and zero-error WebGL2/WebGPU/BiDi runtime over a built-in loopback HTTP/1.1 + RFC 6455 WebSocket bridge. `igni ctl` exercises real desktop & core touch input (`dpi`, `touch-down/move/up/cancel`, `touch-tap`, `touch-swipe`, `hover-label`, `drag-label`, `screenshot-node`, `screenshot-full`).",
         .heading_b    = "The Automated Mechanical Safety Net",
         .body_b       = "Run these zero-Node, zero-Python pure-C11 gates around your live `igni workbench` session before signing off any UI or WASM change.",
         .code_title   = "verify_loop.sh",
@@ -124,18 +124,18 @@ static const site_doc_page_t k_extra_docs[3] = {
             "./bin/igni lint --json examples/hello_app/main.c\n"
             "\n"
             "# 2. Parallel multi-viewport x fractional-DPI x font x theme matrix\n"
-            "./bin/igni verify --json --bin ./bin/ignite-ui-site --view \"home:\" \\\n"
+            "./bin/igni verify --json --bin ./bin/igni-site --view \"home:\" \\\n"
             "  --viewports 310x620,450x540,760x620,1040x700,1280x760 \\\n"
             "  --dpi 1.0,1.25,1.5 --fonts 12,16,20 --themes dark,light\n"
             "\n"
             "# 3. Native-vs-Browser WASM parity (geometry lockstep, zoom-out DPR, PNG MAE, WebGL2/WebGPU/Zen)\n"
-            "./bin/igni verify --bin ./bin/ignite-ui-site --wasm ./site --json\n"
+            "./bin/igni verify --bin ./bin/igni-site --wasm ./site --json\n"
             "\n"
             "# 4. Stateful exploration + 0.0000% Dark<->Light roundtrip + anti-flicker\n"
-            "./bin/igni audit --bin ./bin/ignite-ui-site --explore --json\n"
+            "./bin/igni audit --bin ./bin/igni-site --explore --json\n"
             "\n"
             "# 5. Core touch swipe & DPI journey + zero-drift / web-shell hygiene gate\n"
-            "./bin/igni ctl run --bin ./bin/ignite-ui-site --size 390x844 --dpi 1.25 \\\n"
+            "./bin/igni ctl run --bin ./bin/igni-site --size 390x844 --dpi 1.25 \\\n"
             "  --cmd 'assert-audit; touch-swipe 195 620 195 220 10 16; assert-audit'\n"
             "./bin/igni doctor --check-drift --json",
         .demo_title   = "Pure-C11 Verification",
@@ -145,25 +145,25 @@ static const site_doc_page_t k_extra_docs[3] = {
         .slug         = "backends",
         .section      = "Quality & Tooling",
         .title        = "Native Linux, WebAssembly & Thin-Host Core-First Law",
-        .subtitle     = "Pluggable iui_backend_vtable_t, core touch input (iui_input_touch_*), Physical-Pixel Text Parity, Universal Portal-Root Containment, and Mobile Web Shell hygiene.",
+        .subtitle     = "Pluggable ig_backend_vtable_t, core touch input (ig_input_touch_*), Physical-Pixel Text Parity, Universal Portal-Root Containment, and Mobile Web Shell hygiene.",
         .badge        = "Ch. 12",
-        .lead         = "Ignite UI keeps its entire core engine in pure ISO C11 with zero OS or GPU headers. Under the Thin-Host / Core-First Law, platform hosts (`wayland`, `wasm`, `site/ignite_host.js`) ONLY forward raw OS events (`iui_input_pointer_*`, `iui_input_touch_down/move/up/cancel`, `iui_input_wheel`, `iui_input_key`, `iui_input_text`) and execute pre-computed render plans — never duplicating touch momentum physics or font-size rounding in JS or platform glue.",
-        .body_a       = "Every backend enforces Physical-Pixel Text Parity (`phys_px = max(8, round(logical_px * scale))`) with dynamic overhang padding so fractional DPI scales (`1.25x`, `1.5x`) wrap, hit-test, and render identically across Vulkan and WASM. Universal Portal-Root Containment (`iui_node_set_portal_root()` / `iui_node_is_portal_root()`) clamps all overlays inside their enclosing stage. `site/index.html` and `site/ignite_host.js` follow the Mobile Web Shell contract (`100dvh`, `visualViewport`, `overscroll-behavior: none`), mechanically audited by `igni doctor --check-drift`.",
+        .lead         = "Igni keeps its entire core engine in pure ISO C11 with zero OS or GPU headers. Under the Thin-Host / Core-First Law, platform hosts (`wayland`, `wasm`, `site/igni_host.js`) ONLY forward raw OS events (`ig_input_pointer_*`, `ig_input_touch_down/move/up/cancel`, `ig_input_wheel`, `ig_input_key`, `ig_input_text`) and execute pre-computed render plans — never duplicating touch momentum physics or font-size rounding in JS or platform glue.",
+        .body_a       = "Every backend enforces Physical-Pixel Text Parity (`phys_px = max(8, round(logical_px * scale))`) with dynamic overhang padding so fractional DPI scales (`1.25x`, `1.5x`) wrap, hit-test, and render identically across Vulkan and WASM. Universal Portal-Root Containment (`ig_node_set_portal_root()` / `ig_node_is_portal_root()`) clamps all overlays inside their enclosing stage. `site/index.html` and `site/igni_host.js` follow the Mobile Web Shell contract (`100dvh`, `visualViewport`, `overscroll-behavior: none`), mechanically audited by `igni doctor --check-drift`.",
         .heading_b    = "Build & Verify Across Native, Fractional DPI & WASM",
         .body_b       = "Compile one pure `.c` app to native Linux Wayland+Vulkan and freestanding `wasm32` (WebGPU + WebGL2), verify touch scrolling, fractional DPI, and Web-Shell hygiene natively, and optionally gate Native-vs-Browser geometry & pixel parity with `igni verify --wasm <site_dir>` (pure C11 CDP/BiDi, zero Node/Python).",
         .code_title   = "deploy/build_and_verify_backends.sh",
         .code_snippet =
-            "# 1. Linux native build against installed Ignite UI SDK\n"
-            "cc -std=c11 -O2 main.c $(pkg-config --static --cflags --libs igniteui) -o my_app\n"
+            "# 1. Linux native build against installed Igni SDK\n"
+            "cc -std=c11 -O2 main.c $(pkg-config --static --cflags --libs igni) -o my_app\n"
             "\n"
             "# 2. Freestanding WebAssembly build (Clang + wasm-ld, zero Emscripten/Node)\n"
             "make wasm-site\n"
             "\n"
             "# 3. Verify fractional DPI parity, Native-vs-Browser WASM parity, touch & drift\n"
-            "./bin/igni verify --bin ./bin/ignite-ui-site --view \"home:\" \\\n"
+            "./bin/igni verify --bin ./bin/igni-site --view \"home:\" \\\n"
             "  --viewports 310x620,1280x760 --dpi 1.0,1.25,1.5 --fonts 14 --themes dark,light\n"
-            "./bin/igni verify --bin ./bin/ignite-ui-site --wasm ./site\n"
-            "./bin/igni ctl run --bin ./bin/ignite-ui-site --size 390x844 \\\n"
+            "./bin/igni verify --bin ./bin/igni-site --wasm ./site\n"
+            "./bin/igni ctl run --bin ./bin/igni-site --size 390x844 \\\n"
             "  --cmd 'touch-swipe 195 620 195 220 10 16; assert-audit'\n"
             "./bin/igni doctor --check-drift --json",
         .demo_title   = "Targets & Thin-Host Contract",
@@ -196,7 +196,7 @@ static void sp_init(strpool_t *sp) {
 }
 
 static uint32_t sp_intern(strpool_t *sp, const char *s) {
-    if (!s) return IUI_DOC_STR_NULL;
+    if (!s) return IG_DOC_STR_NULL;
     if (s[0] == '\0') return 0u;
     for (uint32_t i = 0u; i < sp->count; i++) {
         if (strcmp(sp->data + sp->offs[i], s) == 0) return sp->offs[i];
@@ -752,7 +752,7 @@ int main(int argc, char **argv) {
     strpool_t sp;
     sp_init(&sp);
 
-    iui_doc_rec_t *doc_recs = (iui_doc_rec_t *)calloc(doc_n, sizeof(iui_doc_rec_t));
+    ig_doc_rec_t *doc_recs = (ig_doc_rec_t *)calloc(doc_n, sizeof(ig_doc_rec_t));
     for (uint32_t i = 0u; i < doc_n; i++) {
         const site_doc_page_t *p = merged_docs[i];
         doc_recs[i].slug         = sp_intern(&sp, p->slug);
@@ -770,8 +770,8 @@ int main(int argc, char **argv) {
         doc_recs[i].demo_caption = sp_intern(&sp, p->demo_caption);
     }
 
-    iui_comp_page_rec_t *cp_recs = (iui_comp_page_rec_t *)calloc(SITE_COMP_COUNT, sizeof(iui_comp_page_rec_t));
-    iui_comp_prop_rec_t *pr_recs = (iui_comp_prop_rec_t *)calloc(total_props ? total_props : 1u, sizeof(iui_comp_prop_rec_t));
+    ig_comp_page_rec_t *cp_recs = (ig_comp_page_rec_t *)calloc(SITE_COMP_COUNT, sizeof(ig_comp_page_rec_t));
+    ig_comp_prop_rec_t *pr_recs = (ig_comp_prop_rec_t *)calloc(total_props ? total_props : 1u, sizeof(ig_comp_prop_rec_t));
     uint32_t pr_pos = 0u;
     for (uint32_t i = 0u; i < SITE_COMP_COUNT; i++) {
         const site_comp_page_t *p = site_get_comp_page(i);
@@ -797,7 +797,7 @@ int main(int argc, char **argv) {
         }
     }
 
-    iui_comp_cat_rec_t *cat_recs = (iui_comp_cat_rec_t *)calloc(cat_n, sizeof(iui_comp_cat_rec_t));
+    ig_comp_cat_rec_t *cat_recs = (ig_comp_cat_rec_t *)calloc(cat_n, sizeof(ig_comp_cat_rec_t));
     for (uint32_t i = 0u; i < cat_n; i++) {
         cat_recs[i].name     = sp_intern(&sp, cat[i].name);
         cat_recs[i].category = sp_intern(&sp, cat[i].category);
@@ -807,8 +807,8 @@ int main(int argc, char **argv) {
         cat_recs[i].icon     = (uint32_t)cat[i].icon;
     }
 
-    iui_api_sym_rec_t   *api_recs   = (iui_api_sym_rec_t *)calloc(SITE_API_SYM_COUNT, sizeof(iui_api_sym_rec_t));
-    iui_api_param_rec_t *ap_recs    = (iui_api_param_rec_t *)calloc(total_api_params ? total_api_params : 1u, sizeof(iui_api_param_rec_t));
+    ig_api_sym_rec_t   *api_recs   = (ig_api_sym_rec_t *)calloc(SITE_API_SYM_COUNT, sizeof(ig_api_sym_rec_t));
+    ig_api_param_rec_t *ap_recs    = (ig_api_param_rec_t *)calloc(total_api_params ? total_api_params : 1u, sizeof(ig_api_param_rec_t));
     uint32_t ap_pos = 0u;
     for (uint32_t i = 0u; i < SITE_API_SYM_COUNT; i++) {
         const site_api_sym_t *s = &k_site_api_syms[i];
@@ -833,10 +833,10 @@ int main(int argc, char **argv) {
     }
 
     /* 3. Assemble contiguous aligned flat binary blob */
-    iui_doc_blob_hdr_t hdr;
+    ig_doc_blob_hdr_t hdr;
     memset(&hdr, 0, sizeof(hdr));
-    hdr.magic           = IUI_DOC_BLOB_MAGIC;
-    hdr.version         = IUI_DOC_BLOB_VERSION;
+    hdr.magic           = IG_DOC_BLOB_MAGIC;
+    hdr.version         = IG_DOC_BLOB_VERSION;
     hdr.doc_count       = doc_n;
     hdr.comp_page_count = SITE_COMP_COUNT;
     hdr.comp_prop_count = total_props;
@@ -845,24 +845,24 @@ int main(int argc, char **argv) {
     hdr.api_param_count = total_api_params;
 
     uint32_t off = align4((uint32_t)sizeof(hdr));
-    hdr.docs_off       = off; off += align4(doc_n * (uint32_t)sizeof(iui_doc_rec_t));
-    hdr.comp_pages_off = off; off += align4(SITE_COMP_COUNT * (uint32_t)sizeof(iui_comp_page_rec_t));
-    hdr.comp_props_off = off; off += align4(total_props * (uint32_t)sizeof(iui_comp_prop_rec_t));
-    hdr.comp_cat_off   = off; off += align4(cat_n * (uint32_t)sizeof(iui_comp_cat_rec_t));
-    hdr.api_syms_off   = off; off += align4(SITE_API_SYM_COUNT * (uint32_t)sizeof(iui_api_sym_rec_t));
-    hdr.api_params_off = off; off += align4(total_api_params * (uint32_t)sizeof(iui_api_param_rec_t));
+    hdr.docs_off       = off; off += align4(doc_n * (uint32_t)sizeof(ig_doc_rec_t));
+    hdr.comp_pages_off = off; off += align4(SITE_COMP_COUNT * (uint32_t)sizeof(ig_comp_page_rec_t));
+    hdr.comp_props_off = off; off += align4(total_props * (uint32_t)sizeof(ig_comp_prop_rec_t));
+    hdr.comp_cat_off   = off; off += align4(cat_n * (uint32_t)sizeof(ig_comp_cat_rec_t));
+    hdr.api_syms_off   = off; off += align4(SITE_API_SYM_COUNT * (uint32_t)sizeof(ig_api_sym_rec_t));
+    hdr.api_params_off = off; off += align4(total_api_params * (uint32_t)sizeof(ig_api_param_rec_t));
     hdr.strtab_off     = off;
     hdr.strtab_size    = sp.size;
     uint32_t raw_size  = off + sp.size;
 
     uint8_t *raw = (uint8_t *)calloc(1u, raw_size);
     memcpy(raw,                      &hdr,     sizeof(hdr));
-    memcpy(raw + hdr.docs_off,       doc_recs, doc_n * sizeof(iui_doc_rec_t));
-    memcpy(raw + hdr.comp_pages_off, cp_recs,  SITE_COMP_COUNT * sizeof(iui_comp_page_rec_t));
-    if (total_props > 0u) memcpy(raw + hdr.comp_props_off, pr_recs, total_props * sizeof(iui_comp_prop_rec_t));
-    memcpy(raw + hdr.comp_cat_off,   cat_recs, cat_n * sizeof(iui_comp_cat_rec_t));
-    memcpy(raw + hdr.api_syms_off,   api_recs, SITE_API_SYM_COUNT * sizeof(iui_api_sym_rec_t));
-    if (total_api_params > 0u) memcpy(raw + hdr.api_params_off, ap_recs, total_api_params * sizeof(iui_api_param_rec_t));
+    memcpy(raw + hdr.docs_off,       doc_recs, doc_n * sizeof(ig_doc_rec_t));
+    memcpy(raw + hdr.comp_pages_off, cp_recs,  SITE_COMP_COUNT * sizeof(ig_comp_page_rec_t));
+    if (total_props > 0u) memcpy(raw + hdr.comp_props_off, pr_recs, total_props * sizeof(ig_comp_prop_rec_t));
+    memcpy(raw + hdr.comp_cat_off,   cat_recs, cat_n * sizeof(ig_comp_cat_rec_t));
+    memcpy(raw + hdr.api_syms_off,   api_recs, SITE_API_SYM_COUNT * sizeof(ig_api_sym_rec_t));
+    if (total_api_params > 0u) memcpy(raw + hdr.api_params_off, ap_recs, total_api_params * sizeof(ig_api_param_rec_t));
     memcpy(raw + hdr.strtab_off,     sp.data,  sp.size);
 
     free(doc_recs); free(cp_recs); free(pr_recs); free(cat_recs); free(api_recs); free(ap_recs);
@@ -874,7 +874,7 @@ int main(int argc, char **argv) {
 
     uint8_t *check = (uint8_t *)malloc(raw_size);
     size_t check_len = 0u;
-    bool ok = iui_minipng_inflate_raw(zbuf, zlen, check, raw_size, &check_len) &&
+    bool ok = ig_minipng_inflate_raw(zbuf, zlen, check, raw_size, &check_len) &&
               check_len == raw_size && memcmp(raw, check, raw_size) == 0;
     free(check);
     free(raw);

@@ -1,0 +1,71 @@
+#ifndef IGNI_BACKEND_H
+#define IGNI_BACKEND_H
+
+#include "ig_types.h"
+#include "ig_theme.h"
+#include "ig_layout.h"
+#include "ig_a11y.h"
+#include "ig_render_plan.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* ==================== Clean v1.0 Platform & GPU Backend ABI ====================
+ * Pure ISO C11 vtable separating src/core/ from Wayland+Vulkan, WASM WebGPU/WebGL2,
+ * and future macOS/Windows/SDL3 backends.
+ */
+typedef struct ig_backend_vtable {
+    const char *name;
+    void       *ud;
+
+    /* Monotonic clock in milliseconds (u64 + optional high-precision f64) */
+    uint64_t (*now_ms)(void *ud);
+    double   (*now_ms_f64)(void *ud);
+
+    /* Wake sleeping event loop from async worker thread */
+    void (*wake)(void *ud);
+
+    /* Native window / compositor-positioned popup lifecycle */
+    bool (*win_create)(void *ud, ig_win_t win, const char *title, float w, float h, float dpi);
+    bool (*popup_create)(void *ud, ig_win_t win, ig_win_t parent_win, ig_rect_t anchor, float w, float h);
+    void (*win_destroy)(void *ud, ig_win_t win);
+    void (*win_set_title)(void *ud, ig_win_t win, const char *title);
+    void (*win_set_size)(void *ud, ig_win_t win, float w, float h);
+    void (*win_set_route)(void *ud, ig_win_t win, const char *hash, const char *title);
+
+    /* Text measurement (FreeType/HarfBuzz on Linux, Canvas/FontMetrics on WASM) */
+    ig_measure_text_fn    measure_text;
+    ig_measure_text_w_fn  measure_text_w;  /* Optional exact-weight measurer (0=400..3=700) */
+    ig_measure_advance_fn measure_advance; /* Optional exact unpadded advance for carets/selection */
+
+    /* GPU render plan submission & presentation */
+    bool (*submit_render_plan)(void *ud, ig_win_t win, const ig_render_plan_t *plan);
+    void (*present)(void *ud, ig_win_t win);
+
+    /* System clipboard */
+    bool (*clipboard_get)(void *ud, ig_str_buf_t *out);
+    bool (*clipboard_set)(void *ud, const char *utf8, size_t len);
+
+    /* Open validated external http/https URL in OS browser or new tab */
+    bool (*open_url)(void *ud, const char *url);
+
+    /* System font & theme discovery */
+    ig_theme_loader_fn load_system_theme;
+
+    /* Incremental OS accessibility mirror (AT-SPI2 on Linux, ARIA on WASM) */
+    void (*sync_a11y_changes)(void *ud, const ig_a11y_change_t *changes, uint32_t count);
+} ig_backend_vtable_t;
+
+void                        ig_ctx_set_backend(ig_ctx_t *ctx, const ig_backend_vtable_t *backend);
+const ig_backend_vtable_t *ig_ctx_backend(const ig_ctx_t *ctx);
+
+/* Cross-platform backend convenience helpers (work seamlessly on Native + WASM) */
+double                      ig_now_ms_f64(ig_ctx_t *ctx);
+void                        ig_win_set_route(ig_ctx_t *ctx, ig_win_t win, const char *hash, const char *title);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* IGNI_BACKEND_H */

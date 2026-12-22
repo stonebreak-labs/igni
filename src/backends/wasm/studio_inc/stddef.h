@@ -17,5 +17,5 @@ typedef unsigned int wchar_t;
 #endif
 
 #if defined(__XCC) && !defined(_Static_assert)
-#define _Static_assert(cond, msg) typedef char _iui_static_assert_shim[(cond) ? 1 : -1]
+#define _Static_assert(cond, msg) typedef char _ig_static_assert_shim[(cond) ? 1 : -1]
 #endif

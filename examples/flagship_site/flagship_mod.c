@@ -1,18 +1,18 @@
 /*
- * Ignite UI — Hot-Reloadable Flagship Website Workbench Module (.so)
+ * Igni — Hot-Reloadable Flagship Website Workbench Module (.so)
  *
  * Run live with human + agent collaboration:
  *   ./bin/igni workbench --module build/flagship_site_mod.so \
  *       --watch examples/flagship_site/site_view_home.h \
  *       --build-cmd "make flagship-mod" \
- *       --ctl-sock /tmp/ignite-live.sock --size 1440x900
+ *       --ctl-sock /tmp/igni-live.sock --size 1440x900
  *
  * Preserves the active route across every sub-second .so hot-reload!
  */
 #define _POSIX_C_SOURCE 200809L
 
 #include "site_scene.h"
-#include <igniteui/core/iui_workbench.h>
+#include <igni/core/ig_workbench.h>
 
 typedef struct {
     site_app_t app;
@@ -20,20 +20,20 @@ typedef struct {
     uint32_t   reloads;
 } flagship_mod_state_t;
 
-static void flagship_mod_init(iui_ctx_t *ctx, void *st_raw) {
+static void flagship_mod_init(ig_ctx_t *ctx, void *st_raw) {
     (void)ctx;
     flagship_mod_state_t *s = (flagship_mod_state_t *)st_raw;
     memset(s, 0, sizeof(*s));
     snprintf(s->saved_route, sizeof(s->saved_route), "#/");
 }
 
-static void flagship_mod_save_route(flagship_mod_state_t *s, iui_ctx_t *ctx) {
+static void flagship_mod_save_route(flagship_mod_state_t *s, ig_ctx_t *ctx) {
     if (!s || !ctx) return;
-    if (iui_sig_is_alive(ctx, s->app.route_sig)) {
-        int32_t r = iui_sig_get_i32(ctx, s->app.route_sig);
-        int32_t c = iui_sig_is_alive(ctx, s->app.comp_idx_sig) ? iui_sig_get_i32(ctx, s->app.comp_idx_sig) : 0;
-        int32_t e = iui_sig_is_alive(ctx, s->app.ex_idx_sig)   ? iui_sig_get_i32(ctx, s->app.ex_idx_sig)   : 0;
-        int32_t d = iui_sig_is_alive(ctx, s->app.doc_idx_sig)  ? iui_sig_get_i32(ctx, s->app.doc_idx_sig)  : 0;
+    if (ig_sig_is_alive(ctx, s->app.route_sig)) {
+        int32_t r = ig_sig_get_i32(ctx, s->app.route_sig);
+        int32_t c = ig_sig_is_alive(ctx, s->app.comp_idx_sig) ? ig_sig_get_i32(ctx, s->app.comp_idx_sig) : 0;
+        int32_t e = ig_sig_is_alive(ctx, s->app.ex_idx_sig)   ? ig_sig_get_i32(ctx, s->app.ex_idx_sig)   : 0;
+        int32_t d = ig_sig_is_alive(ctx, s->app.doc_idx_sig)  ? ig_sig_get_i32(ctx, s->app.doc_idx_sig)  : 0;
         if (r == (int32_t)SITE_ROUTE_MANIFESTO) {
             snprintf(s->saved_route, sizeof(s->saved_route), "#/manifesto");
         } else if (r == (int32_t)SITE_ROUTE_COMPONENTS) {
@@ -55,34 +55,34 @@ static void flagship_mod_save_route(flagship_mod_state_t *s, iui_ctx_t *ctx) {
     }
 }
 
-static void flagship_mod_reload(iui_ctx_t *ctx, void *st_raw, uint32_t gen) {
+static void flagship_mod_reload(ig_ctx_t *ctx, void *st_raw, uint32_t gen) {
     (void)ctx;
     flagship_mod_state_t *s = (flagship_mod_state_t *)st_raw;
     if (!s) return;
     s->reloads = gen;
 }
 
-static void flagship_mod_route_effect(iui_ctx_t *ctx, void *ud) {
+static void flagship_mod_route_effect(ig_ctx_t *ctx, void *ud) {
     flagship_mod_state_t *s = (flagship_mod_state_t *)ud;
     if (!s) return;
-    (void)iui_sig_get_i32(ctx, s->app.route_sig);
-    (void)iui_sig_get_i32(ctx, s->app.comp_idx_sig);
-    (void)iui_sig_get_i32(ctx, s->app.ex_idx_sig);
-    (void)iui_sig_get_i32(ctx, s->app.doc_idx_sig);
+    (void)ig_sig_get_i32(ctx, s->app.route_sig);
+    (void)ig_sig_get_i32(ctx, s->app.comp_idx_sig);
+    (void)ig_sig_get_i32(ctx, s->app.ex_idx_sig);
+    (void)ig_sig_get_i32(ctx, s->app.doc_idx_sig);
     flagship_mod_save_route(s, ctx);
 }
 
-static void flagship_mod_mount(iui_ctx_t *ctx, iui_node_t root, void *st_raw) {
+static void flagship_mod_mount(ig_ctx_t *ctx, ig_node_t root, void *st_raw) {
     flagship_mod_state_t *s = (flagship_mod_state_t *)st_raw;
     if (!s) return;
-    iui_win_t win = iui_node_window(ctx, root);
+    ig_win_t win = ig_node_window(ctx, root);
     snprintf(s->app.initial_route, sizeof(s->app.initial_route), "%s",
              s->saved_route[0] ? s->saved_route : "#/");
     site_app_mount_into(ctx, win, root, &s->app);
-    (void)iui_effect_create(ctx, flagship_mod_route_effect, s);
+    (void)ig_effect_create(ctx, flagship_mod_route_effect, s);
 }
 
-static void flagship_mod_on_route(iui_ctx_t *ctx, const char *hash, void *st_raw) {
+static void flagship_mod_on_route(ig_ctx_t *ctx, const char *hash, void *st_raw) {
     (void)ctx;
     flagship_mod_state_t *s = (flagship_mod_state_t *)st_raw;
     if (!s || !hash) return;
@@ -90,10 +90,10 @@ static void flagship_mod_on_route(iui_ctx_t *ctx, const char *hash, void *st_raw
     site_apply_hash(&s->app, hash);
 }
 
-static const iui_workbench_module_t k_flagship_mod = {
-    .abi_version = IGNITE_UI_WORKBENCH_ABI_VERSION,
+static const ig_workbench_module_t k_flagship_mod = {
+    .abi_version = IGNI_WORKBENCH_ABI_VERSION,
     .state_size  = (uint32_t)sizeof(flagship_mod_state_t),
-    .title       = "Ignite UI " IGNITE_UI_VERSION_TAG " Flagship Site",
+    .title       = "Igni " IGNI_VERSION_TAG " Flagship Site",
     .on_init     = flagship_mod_init,
     .on_mount    = flagship_mod_mount,
     .on_reload   = flagship_mod_reload,
@@ -101,6 +101,6 @@ static const iui_workbench_module_t k_flagship_mod = {
     .on_route    = flagship_mod_on_route,
 };
 
-IUI_WORKBENCH_EXPORT const iui_workbench_module_t *iui_workbench_entry(void) {
+IG_WORKBENCH_EXPORT const ig_workbench_module_t *ig_workbench_entry(void) {
     return &k_flagship_mod;
 }

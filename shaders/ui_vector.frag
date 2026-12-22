@@ -1,7 +1,7 @@
 #version 450
 
 /*
- * Ignite UI v1.0 — Linear-Light 2D Vector & Icon Fragment Shader
+ * Igni v1.0 — Linear-Light 2D Vector & Icon Fragment Shader
  */
 
 layout(push_constant) uniform VecPC {

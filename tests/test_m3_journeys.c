@@ -8,7 +8,7 @@
 #define _POSIX_C_SOURCE 200809L
 #define _GNU_SOURCE
 
-#include <igniteui/core/iui_version.h>
+#include <igni/core/ig_version.h>
 
 #include <ctype.h>
 #include <errno.h>
@@ -186,11 +186,11 @@ static void sleep_ms(int ms) {
 
 /* ── Rotated-Quad AA Smoothness Regression Check (M2 Showcase PNG) ── */
 static void test_rotated_quad_aa_smoothness(void) {
-    const char *png_path = "/tmp/iui_m3_test_m2_aa.png";
+    const char *png_path = "/tmp/ig_m3_test_m2_aa.png";
     unlink(png_path);
     /* Test --render-png alias on m2-showcase as well */
     char *argv[] = {
-        "./bin/ignite-m2-showcase", "--size", "960x720", "--dpi", "1.25",
+        "./bin/igni-m2-showcase", "--size", "960x720", "--dpi", "1.25",
         "--render-png", (char *)png_path, NULL
     };
     proc_res_t r = run_exec_capture(argv);
@@ -254,7 +254,7 @@ static void test_rotated_quad_aa_smoothness(void) {
 /* ── Live Headless Vulkan + --ctl-sock Interactive Journey Suite ── */
 static void test_live_m3_journeys(void) {
     char sock[128];
-    snprintf(sock, sizeof(sock), "/tmp/iui_m3_journey_%d.sock", (int)getpid());
+    snprintf(sock, sizeof(sock), "/tmp/ig_m3_journey_%d.sock", (int)getpid());
     unlink(sock);
 
     int err_pipe[2];
@@ -263,13 +263,13 @@ static void test_live_m3_journeys(void) {
     (void)fcntl(err_pipe[0], F_SETFL, O_NONBLOCK);
 
     pid_t pid = fork();
-    CHECK(pid >= 0, "fork ignite-m3-showcase headless server");
+    CHECK(pid >= 0, "fork igni-m3-showcase headless server");
     if (pid == 0) {
         (void)prctl(PR_SET_PDEATHSIG, SIGTERM);
         (void)dup2(err_pipe[1], STDERR_FILENO);
         close(err_pipe[0]); close(err_pipe[1]);
         char *argv[] = {
-            "./bin/ignite-m3-showcase", "--headless", "--size", "1280x960",
+            "./bin/igni-m3-showcase", "--headless", "--size", "1280x960",
             "--dark", "--ctl-sock", sock, NULL
         };
         execvp(argv[0], argv);
@@ -292,7 +292,7 @@ static void test_live_m3_journeys(void) {
         }
         sleep_ms(25);
     }
-    CHECK(ready, "ignite-m3-showcase headless server responds to ping");
+    CHECK(ready, "igni-m3-showcase headless server responds to ping");
     if (!ready) {
         kill(pid, SIGTERM);
         waitpid(pid, NULL, 0);
@@ -308,9 +308,9 @@ static void test_live_m3_journeys(void) {
 
     /* 1b. Dark -> Light -> Dark 100% Idempotent Roundtrip Pixel-Diff (clean state, no transient toast) */
     {
-        const char *p_d1 = "/tmp/iui_m3_dark1.png";
-        const char *p_lt = "/tmp/iui_m3_light.png";
-        const char *p_d2 = "/tmp/iui_m3_dark2.png";
+        const char *p_d1 = "/tmp/ig_m3_dark1.png";
+        const char *p_lt = "/tmp/ig_m3_light.png";
+        const char *p_d2 = "/tmp/ig_m3_dark2.png";
         unlink(p_d1); unlink(p_lt); unlink(p_d2);
 
         proc_res_t s1 = ctl2(sock, "screenshot", p_d1); CHECK(s1.rc == 0, "screenshot dark1"); proc_res_free(&s1);
@@ -336,9 +336,9 @@ static void test_live_m3_journeys(void) {
     }
 
     proc_res_t rt = ctl1(sock, "tree");
-    CHECK(rt.rc == 0 && rt.out && strstr(rt.out, "tf=Ignite") != NULL, "initial telemetry shows tf=Ignite");
+    CHECK(rt.rc == 0 && rt.out && strstr(rt.out, "tf=Igni") != NULL, "initial telemetry shows tf=Igni");
 
-    /* 2. Cursor Inheritance Regression: hovering center of Pulse button (hits child text) -> IUI_CURSOR_POINTER (2) */
+    /* 2. Cursor Inheritance Regression: hovering center of Pulse button (hits child text) -> IG_CURSOR_POINTER (2) */
     rect_f_t r_pulse = {0};
     CHECK(find_label_rect(rt.out, "Pulse", &r_pulse), "locate Pulse button in tree");
     {
@@ -348,7 +348,7 @@ static void test_live_m3_journeys(void) {
         proc_res_t rh = ctl3(sock, "hover", sx, sy);
         uint32_t cur = 0u;
         CHECK(rh.rc == 0 && extract_json_u32(rh.out, "cursor", &cur) && cur == 2u,
-              "hovering child text inside Button resolves inherited IUI_CURSOR_POINTER (2)");
+              "hovering child text inside Button resolves inherited IG_CURSOR_POINTER (2)");
         proc_res_free(&rh);
     }
 
@@ -359,9 +359,9 @@ static void test_live_m3_journeys(void) {
         proc_res_free(&c);
 
         c = ctl2(sock, "key", "End"); proc_res_free(&c);
-        c = ctl2(sock, "type", "UI"); CHECK(c.rc == 0, "type into TextField"); proc_res_free(&c);
+        c = ctl2(sock, "type", "C11"); CHECK(c.rc == 0, "type into TextField"); proc_res_free(&c);
         proc_res_t t1 = ctl1(sock, "tree");
-        CHECK(t1.out && strstr(t1.out, "tf=IgniteUI") != NULL, "TextField updated to IgniteUI");
+        CHECK(t1.out && strstr(t1.out, "tf=IgniC11") != NULL, "TextField updated to IgniC11");
         proc_res_free(&t1);
 
         c = ctl2(sock, "key", "Ctrl+a"); proc_res_free(&c);
@@ -369,17 +369,17 @@ static void test_live_m3_journeys(void) {
         c = ctl2(sock, "key", "Right");  proc_res_free(&c);
         c = ctl2(sock, "key", "Ctrl+v"); proc_res_free(&c);
         proc_res_t t2 = ctl1(sock, "tree");
-        CHECK(t2.out && strstr(t2.out, "tf=IgniteUIIgniteUI") != NULL, "TextField Ctrl+A/C/V duplicated text");
+        CHECK(t2.out && strstr(t2.out, "tf=IgniC11IgniC11") != NULL, "TextField Ctrl+A/C/V duplicated text");
         proc_res_free(&t2);
 
         c = ctl2(sock, "key", "Ctrl+z"); proc_res_free(&c);
         proc_res_t t3 = ctl1(sock, "tree");
-        CHECK(t3.out && strstr(t3.out, "tf=IgniteUI |") != NULL, "TextField Ctrl+Z undone paste");
+        CHECK(t3.out && strstr(t3.out, "tf=IgniC11 |") != NULL, "TextField Ctrl+Z undone paste");
         proc_res_free(&t3);
 
         c = ctl2(sock, "key", "Ctrl+y"); proc_res_free(&c);
         proc_res_t t4 = ctl1(sock, "tree");
-        CHECK(t4.out && strstr(t4.out, "tf=IgniteUIIgniteUI") != NULL, "TextField Ctrl+Y redone paste");
+        CHECK(t4.out && strstr(t4.out, "tf=IgniC11IgniC11") != NULL, "TextField Ctrl+Y redone paste");
         proc_res_free(&t4);
     }
 
@@ -789,8 +789,8 @@ static void test_live_m3_journeys(void) {
 
         /* Regression: top-left badge/header area MUST hit underlying header, NOT Inspector HUD */
         rect_f_t r_badge = {0};
-        CHECK(find_label_rect(rt.out, "IGNITE " IGNITE_UI_VERSION_TAG, &r_badge),
-              "locate top-left IGNITE " IGNITE_UI_VERSION_TAG " badge");
+        CHECK(find_label_rect(rt.out, "IGNI " IGNI_VERSION_TAG, &r_badge),
+              "locate top-left IGNI " IGNI_VERSION_TAG " badge");
         char bx[32], by[32];
         snprintf(bx, sizeof(bx), "%.1f", (double)(r_badge.x + r_badge.w * 0.5f));
         snprintf(by, sizeof(by), "%.1f", (double)(r_badge.y + r_badge.h * 0.5f));
@@ -799,8 +799,8 @@ static void test_live_m3_journeys(void) {
         proc_res_t ins_top = ctl1(sock, "inspect");
         CHECK(ins_top.rc == 0 && ins_top.out &&
               strstr(ins_top.out, "\"pinned\":true") != NULL &&
-              strstr(ins_top.out, "IGNITE " IGNITE_UI_VERSION_TAG) != NULL,
-              "Inspector click in top-left header hits IGNITE " IGNITE_UI_VERSION_TAG " badge (HUD does not intercept)");
+              strstr(ins_top.out, "IGNI " IGNI_VERSION_TAG) != NULL,
+              "Inspector click in top-left header hits IGNI " IGNI_VERSION_TAG " badge (HUD does not intercept)");
         proc_res_free(&ins_top);
 
         char sx[32], sy[32];
@@ -823,7 +823,7 @@ static void test_live_m3_journeys(void) {
     /* 14b. Visual pixel regressions: Full-width Sparkline + Multi-line Multi-span C11 Code Block */
     {
         proc_res_t sc = ctl5(sock, "scroll", "20", "600", "0", "900"); proc_res_free(&sc);
-        const char *p_low = "/tmp/iui_m3_low_check.png";
+        const char *p_low = "/tmp/ig_m3_low_check.png";
         unlink(p_low);
         proc_res_t ts = ctl1(sock, "tree");
         rect_f_t r_spk = {0}, r_cb = {0};
@@ -967,17 +967,17 @@ static void test_devtools_and_verify_matrices(void) {
     {
         char *argv[] = { "./bin/igni", "schema", NULL };
         proc_res_t r = run_exec_capture(argv);
-        CHECK(r.rc == 0 && r.out && strstr(r.out, "\"version\": \"" IGNITE_UI_VERSION_STRING "\"") != NULL &&
-              strstr(r.out, "IUI_CODE_EDITOR") != NULL,
-              "igni schema emits valid " IGNITE_UI_VERSION_TAG " component catalog");
+        CHECK(r.rc == 0 && r.out && strstr(r.out, "\"version\": \"" IGNI_VERSION_STRING "\"") != NULL &&
+              strstr(r.out, "IG_CODE_EDITOR") != NULL,
+              "igni schema emits valid " IGNI_VERSION_TAG " component catalog");
         proc_res_free(&r);
     }
 
-    /* 3. igni verify 30-case matrix on ignite-m3-showcase */
+    /* 3. igni verify 30-case matrix on igni-m3-showcase */
     {
         char *argv[] = {
             "./bin/igni", "verify",
-            "--bin", "./bin/ignite-m3-showcase",
+            "--bin", "./bin/igni-m3-showcase",
             "--view", "default:",
             "--viewports", "310x620,450x540,760x620,1040x700,1280x760",
             "--fonts", "12,16,20",
@@ -987,15 +987,15 @@ static void test_devtools_and_verify_matrices(void) {
         proc_res_t r = run_exec_capture(argv);
         printf("%s", r.out ? r.out : "");
         CHECK(r.rc == 0 && r.out && strstr(r.out, "30/30 matrix cases passed") != NULL,
-              "igni verify 30/30 matrix PASS on ignite-m3-showcase (0 WCAG violations)");
+              "igni verify 30/30 matrix PASS on igni-m3-showcase (0 WCAG violations)");
         proc_res_free(&r);
     }
 
-    /* 4. igni verify 30-case matrix on ignite-ui-hello */
+    /* 4. igni verify 30-case matrix on igni-hello */
     {
         char *argv[] = {
             "./bin/igni", "verify",
-            "--bin", "./bin/ignite-ui-hello",
+            "--bin", "./bin/igni-hello",
             "--view", "default:",
             "--viewports", "310x620,450x540,760x620,1040x700,1280x760",
             "--fonts", "12,16,20",
@@ -1005,7 +1005,7 @@ static void test_devtools_and_verify_matrices(void) {
         proc_res_t r = run_exec_capture(argv);
         printf("%s", r.out ? r.out : "");
         CHECK(r.rc == 0 && r.out && strstr(r.out, "30/30 matrix cases passed") != NULL,
-              "igni verify 30/30 matrix PASS on ignite-ui-hello (0 WCAG violations)");
+              "igni verify 30/30 matrix PASS on igni-hello (0 WCAG violations)");
         proc_res_free(&r);
     }
 
@@ -1013,37 +1013,37 @@ static void test_devtools_and_verify_matrices(void) {
     {
         char *argv[] = {
             "./bin/igni", "lint",
-            "include/igniteui/igniteui.h",
-            "include/igniteui/core/iui_types.h",
-            "include/igniteui/core/iui_theme.h",
-            "include/igniteui/core/iui_scene.h",
-            "include/igniteui/core/iui_signal.h",
-            "include/igniteui/core/iui_layout.h",
-            "include/igniteui/core/iui_event.h",
-            "include/igniteui/core/iui_anim.h",
-            "include/igniteui/core/iui_async.h",
-            "include/igniteui/core/iui_a11y.h",
-            "include/igniteui/core/iui_vector.h",
-            "include/igniteui/core/iui_render_plan.h",
-            "include/igniteui/core/iui_backend.h",
-            "include/igniteui/core/iui_builder.h",
-            "include/igniteui/core/iui_doc.h",
-            "include/igniteui/core/iui_components.h",
-            "include/igniteui/core/iui_workbench.h",
-            "src/core/iui_types.c",
-            "src/core/iui_theme.c",
-            "src/core/iui_scene.c",
-            "src/core/iui_signal.c",
-            "src/core/iui_layout.c",
-            "src/core/iui_event.c",
-            "src/core/iui_anim.c",
-            "src/core/iui_async.c",
-            "src/core/iui_a11y.c",
-            "src/core/iui_vector.c",
-            "src/core/iui_render_plan.c",
-            "src/core/iui_builder.c",
-            "src/core/iui_doc.c",
-            "src/core/iui_components.c",
+            "include/igni/igni.h",
+            "include/igni/core/ig_types.h",
+            "include/igni/core/ig_theme.h",
+            "include/igni/core/ig_scene.h",
+            "include/igni/core/ig_signal.h",
+            "include/igni/core/ig_layout.h",
+            "include/igni/core/ig_event.h",
+            "include/igni/core/ig_anim.h",
+            "include/igni/core/ig_async.h",
+            "include/igni/core/ig_a11y.h",
+            "include/igni/core/ig_vector.h",
+            "include/igni/core/ig_render_plan.h",
+            "include/igni/core/ig_backend.h",
+            "include/igni/core/ig_builder.h",
+            "include/igni/core/ig_doc.h",
+            "include/igni/core/ig_components.h",
+            "include/igni/core/ig_workbench.h",
+            "src/core/ig_types.c",
+            "src/core/ig_theme.c",
+            "src/core/ig_scene.c",
+            "src/core/ig_signal.c",
+            "src/core/ig_layout.c",
+            "src/core/ig_event.c",
+            "src/core/ig_anim.c",
+            "src/core/ig_async.c",
+            "src/core/ig_a11y.c",
+            "src/core/ig_vector.c",
+            "src/core/ig_render_plan.c",
+            "src/core/ig_builder.c",
+            "src/core/ig_doc.c",
+            "src/core/ig_components.c",
             "examples/hello_app/main.c",
             "examples/workbench_demo/demo_mod.c",
             "examples/m3_showcase.c",
@@ -1052,16 +1052,16 @@ static void test_devtools_and_verify_matrices(void) {
         };
         proc_res_t r = run_exec_capture(argv);
         printf("%s", r.out ? r.out : "");
-        CHECK(r.rc == 0, "ignite-ui-lint PASS (0 findings across core + M3 examples)");
+        CHECK(r.rc == 0, "igni lint PASS (0 findings across core + M3 examples)");
         proc_res_free(&r);
     }
 }
 
-/* ── Live Workbench Multi-Line IUI_TEXTAREA Composer & Clean Route JSON Journey ── */
+/* ── Live Workbench Multi-Line IG_TEXTAREA Composer & Clean Route JSON Journey ── */
 static void test_workbench_textarea_composer_and_route_journey(void) {
     char sock[128], cfile[128];
-    snprintf(sock, sizeof(sock), "/tmp/iui_wb_ta_%ld.sock", (long)getpid());
-    snprintf(cfile, sizeof(cfile), "/tmp/iui_wb_ta_%ld_comments.json", (long)getpid());
+    snprintf(sock, sizeof(sock), "/tmp/ig_wb_ta_%ld.sock", (long)getpid());
+    snprintf(cfile, sizeof(cfile), "/tmp/ig_wb_ta_%ld_comments.json", (long)getpid());
     unlink(sock);
     unlink(cfile);
 
@@ -1121,20 +1121,20 @@ static void test_workbench_textarea_composer_and_route_journey(void) {
         proc_res_free(&rc);
     }
 
-    /* 2. Toggle Comment mode (Ctrl+Shift+C), click inside stage to open multi-line IUI_TEXTAREA composer */
+    /* 2. Toggle Comment mode (Ctrl+Shift+C), click inside stage to open multi-line IG_TEXTAREA composer */
     {
         proc_res_t r1 = ctl2(sock, "key", "Ctrl+Shift+c");
         CHECK(r1.rc == 0, "wb_ta: Ctrl+Shift+C enables comment mode");
         proc_res_free(&r1);
 
         proc_res_t r2 = ctl3(sock, "click", "340", "260");
-        CHECK(r2.rc == 0, "wb_ta: clicking stage opens multi-line IUI_TEXTAREA composer");
+        CHECK(r2.rc == 0, "wb_ta: clicking stage opens multi-line IG_TEXTAREA composer");
         proc_res_free(&r2);
 
         /* Verify composer textarea is focused and exposes Review comment note */
         proc_res_t rf = ctl1(sock, "focus");
         CHECK(rf.rc == 0 && rf.out && strstr(rf.out, "Review comment note") != NULL,
-              "wb_ta: composer auto-focuses multi-line IUI_TEXTAREA");
+              "wb_ta: composer auto-focuses multi-line IG_TEXTAREA");
         proc_res_free(&rf);
 
         /* Type multi-line soft-wrapped note using Shift+Enter newlines (must NOT submit early!) */
@@ -1144,10 +1144,10 @@ static void test_workbench_textarea_composer_and_route_journey(void) {
         proc_res_t nl2 = ctl2(sock, "key", "Shift+Enter");
         proc_res_t t3  = ctl2(sock, "type", "Third line with Up/Down navigation and selection support.");
         CHECK(t1.rc == 0 && nl1.rc == 0 && t2.rc == 0 && nl2.rc == 0 && t3.rc == 0,
-              "wb_ta: typed 3 wrapped lines with Shift+Enter newlines inside IUI_TEXTAREA");
+              "wb_ta: typed 3 wrapped lines with Shift+Enter newlines inside IG_TEXTAREA");
         proc_res_free(&t1); proc_res_free(&nl1); proc_res_free(&t2); proc_res_free(&nl2); proc_res_free(&t3);
 
-        /* Capture Dark & Light PNGs of the live multi-line IUI_TEXTAREA composer for visual inspection */
+        /* Capture Dark & Light PNGs of the live multi-line IG_TEXTAREA composer for visual inspection */
         (void)mkdir("/tmp/prose_textarea_verify", 0755);
         proc_res_t sd = ctl2(sock, "screenshot", "/tmp/prose_textarea_verify/workbench_textarea_dark.png");
         proc_res_t tl = ctl2(sock, "theme", "light");
@@ -1161,7 +1161,7 @@ static void test_workbench_textarea_composer_and_route_journey(void) {
         proc_res_t ra = ctl2(sock, "key", "Ctrl+a");
         proc_res_t rd = ctl1(sock, "audit");
         CHECK(ra.rc == 0 && rd.rc == 0 && rd.out && strstr(rd.out, "\"ok\":true") != NULL,
-              "wb_ta: multi-line IUI_TEXTAREA composer with active selection passes WCAG/layout audit");
+              "wb_ta: multi-line IG_TEXTAREA composer with active selection passes WCAG/layout audit");
         proc_res_free(&ra); proc_res_free(&rd);
 
         /* Clear selection with End and submit with plain Enter */

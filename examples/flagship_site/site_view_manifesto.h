@@ -1,5 +1,5 @@
-#ifndef IGNITE_FLAGSHIP_SITE_VIEW_MANIFESTO_H
-#define IGNITE_FLAGSHIP_SITE_VIEW_MANIFESTO_H
+#ifndef IGNI_FLAGSHIP_SITE_VIEW_MANIFESTO_H
+#define IGNI_FLAGSHIP_SITE_VIEW_MANIFESTO_H
 
 #include "site_state.h"
 #include "site_benchmarks_data.h"
@@ -8,12 +8,12 @@
 
 typedef struct {
     site_app_t *app;
-    iui_node_t  bypass_vec;
-    iui_node_t  bypass_txt;
-    iui_node_t  stage_cards[5];
-    iui_node_t  stage3_sub;
-    iui_sig_t   pulse_sig;
-    iui_timer_t pulse_timer;
+    ig_node_t  bypass_vec;
+    ig_node_t  bypass_txt;
+    ig_node_t  stage_cards[5];
+    ig_node_t  stage3_sub;
+    ig_sig_t   pulse_sig;
+    ig_timer_t pulse_timer;
     int32_t     last_mode;
     bool        mode_inited;
 } manifesto_pipe_rt_t;
@@ -58,7 +58,7 @@ static const manifesto_ref_t k_manifesto_refs[MANIFESTO_REF_COUNT] = {
       "GPU-accelerated Rust UI framework proving native rendering beats browser runtimes.",
       "https://www.gpui.rs/" },
     { "\xC2\xA7" "10", "Evan Wallace \xE2\x80\x94 erf", "Evan Wallace \xE2\x80\x94 Fast Rounded Rectangle Shadows",
-      "Closed-form analytical erf integral used for Ignite UI's single-quad drop shadows.",
+      "Closed-form analytical erf integral used for Igni's single-quad drop shadows.",
       "https://madebyevan.com/shaders/fast-rounded-rectangle-shadows/" },
     { "\xC2\xA7" "11", "FreeType Hinting", "FreeType \xE2\x80\x94 Text Rendering & Stem Darkening",
       "Vertical-only hinting, stem darkening, and grayscale text without OLED RGB fringing.",
@@ -82,11 +82,11 @@ static const manifesto_ref_t k_manifesto_refs[MANIFESTO_REF_COUNT] = {
 
 typedef struct {
     site_app_t *app;
-    iui_sig_t   active_ref;      /* i32: -1 = none, 0..15 = highlighted source card */
-    iui_node_t  ref_cards[MANIFESTO_REF_COUNT];
-    iui_node_t  ref_badges[MANIFESTO_REF_COUNT];
-    iui_node_t  ref_badge_txts[MANIFESTO_REF_COUNT];
-    iui_node_t  ref_open_btns[MANIFESTO_REF_COUNT];
+    ig_sig_t   active_ref;      /* i32: -1 = none, 0..15 = highlighted source card */
+    ig_node_t  ref_cards[MANIFESTO_REF_COUNT];
+    ig_node_t  ref_badges[MANIFESTO_REF_COUNT];
+    ig_node_t  ref_badge_txts[MANIFESTO_REF_COUNT];
+    ig_node_t  ref_open_btns[MANIFESTO_REF_COUNT];
 } manifesto_cite_rt_t;
 
 typedef struct {
@@ -95,18 +95,18 @@ typedef struct {
     const char *url;
 } manifesto_src_ud_t;
 
-static void manifesto_pipe_stop_timer(iui_ctx_t *ctx, manifesto_pipe_rt_t *rt) {
+static void manifesto_pipe_stop_timer(ig_ctx_t *ctx, manifesto_pipe_rt_t *rt) {
     if (!rt) return;
-    if (!iui_timer_is_null(rt->pulse_timer)) {
-        iui_timer_cancel(ctx, rt->pulse_timer);
-        rt->pulse_timer = IUI_TIMER_NULL;
+    if (!ig_timer_is_null(rt->pulse_timer)) {
+        ig_timer_cancel(ctx, rt->pulse_timer);
+        rt->pulse_timer = IG_TIMER_NULL;
     }
 }
 
-static void manifesto_pipe_tick(iui_ctx_t *ctx, void *ud) {
+static void manifesto_pipe_tick(ig_ctx_t *ctx, void *ud) {
     manifesto_pipe_rt_t *rt = (manifesto_pipe_rt_t *)ud;
     if (!rt) return;
-    float p = iui_sig_get_f32(ctx, rt->pulse_sig);
+    float p = ig_sig_get_f32(ctx, rt->pulse_sig);
     if (p < 0.0f) {
         manifesto_pipe_stop_timer(ctx, rt);
         return;
@@ -114,125 +114,125 @@ static void manifesto_pipe_tick(iui_ctx_t *ctx, void *ud) {
     p += 0.024f; /* ~660 ms total at 16 ms cadence, then settles cleanly to 0% idle CPU */
     if (p >= 1.0f) {
         manifesto_pipe_stop_timer(ctx, rt);
-        iui_sig_set_f32(ctx, rt->pulse_sig, -1.0f);
+        ig_sig_set_f32(ctx, rt->pulse_sig, -1.0f);
     } else {
-        iui_sig_set_f32(ctx, rt->pulse_sig, p);
+        ig_sig_set_f32(ctx, rt->pulse_sig, p);
     }
 }
 
-static void manifesto_pipe_trigger_pulse(iui_ctx_t *ctx, manifesto_pipe_rt_t *rt) {
+static void manifesto_pipe_trigger_pulse(ig_ctx_t *ctx, manifesto_pipe_rt_t *rt) {
     if (!ctx || !rt) return;
     manifesto_pipe_stop_timer(ctx, rt);
-    iui_sig_set_f32(ctx, rt->pulse_sig, 0.001f);
-    rt->pulse_timer = iui_timer_every(ctx, 16u, manifesto_pipe_tick, rt);
+    ig_sig_set_f32(ctx, rt->pulse_sig, 0.001f);
+    rt->pulse_timer = ig_timer_every(ctx, 16u, manifesto_pipe_tick, rt);
 }
 
-static void manifesto_on_send_pulse(iui_ev_t *ev, void *ud) {
+static void manifesto_on_send_pulse(ig_ev_t *ev, void *ud) {
     manifesto_pipe_rt_t *rt = (manifesto_pipe_rt_t *)ud;
     if (!ev || !ev->ctx || !rt) return;
     manifesto_pipe_trigger_pulse(ev->ctx, rt);
 }
 
-static void manifesto_on_open_source(iui_ev_t *ev, void *ud) {
+static void manifesto_on_open_source(ig_ev_t *ev, void *ud) {
     const manifesto_src_ud_t *su = (const manifesto_src_ud_t *)ud;
     if (!ev || !ev->ctx || !su || !su->url) return;
-    bool opened = iui_open_url(ev->ctx, su->url);
+    bool opened = ig_open_url(ev->ctx, su->url);
     if (opened) {
         if (su->app && su->app->toasts) {
             char msg[128];
             snprintf(msg, sizeof(msg), "Opened %s", su->label ? su->label : su->url);
-            iui_toast_push(su->app->toasts, msg, IUI_TONE_SUCCESS, 1900u);
+            ig_toast_push(su->app->toasts, msg, IG_TONE_SUCCESS, 1900u);
         }
     } else {
-        iui_clipboard_set(ev->ctx, su->url, strlen(su->url));
+        ig_clipboard_set(ev->ctx, su->url, strlen(su->url));
         if (su->app && su->app->toasts) {
             char msg[128];
             snprintf(msg, sizeof(msg), "Copied URL: %s", su->label ? su->label : su->url);
-            iui_toast_push(su->app->toasts, msg, IUI_TONE_ACCENT, 1900u);
+            ig_toast_push(su->app->toasts, msg, IG_TONE_ACCENT, 1900u);
         }
     }
 }
 
-static void manifesto_on_copy_source(iui_ev_t *ev, void *ud) {
+static void manifesto_on_copy_source(ig_ev_t *ev, void *ud) {
     const manifesto_src_ud_t *su = (const manifesto_src_ud_t *)ud;
     if (!ev || !ev->ctx || !su || !su->url) return;
-    iui_clipboard_set(ev->ctx, su->url, strlen(su->url));
+    ig_clipboard_set(ev->ctx, su->url, strlen(su->url));
     if (su->app && su->app->toasts) {
         char msg[128];
         snprintf(msg, sizeof(msg), "Copied URL: %s", su->label ? su->label : su->url);
-        iui_toast_push(su->app->toasts, msg, IUI_TONE_SUCCESS, 1900u);
+        ig_toast_push(su->app->toasts, msg, IG_TONE_SUCCESS, 1900u);
     }
 }
 
-static void manifesto_jump_to_ref(iui_ctx_t *ctx, manifesto_cite_rt_t *crt, uint32_t ref_idx) {
+static void manifesto_jump_to_ref(ig_ctx_t *ctx, manifesto_cite_rt_t *crt, uint32_t ref_idx) {
     if (!ctx || !crt || ref_idx >= MANIFESTO_REF_COUNT) return;
-    iui_sig_set_i32(ctx, crt->active_ref, (int32_t)ref_idx);
-    iui_node_t target = crt->ref_cards[ref_idx];
-    if (iui_node_is_alive(ctx, target)) {
-        (void)iui_node_scroll_into_view(ctx, target, NULL);
+    ig_sig_set_i32(ctx, crt->active_ref, (int32_t)ref_idx);
+    ig_node_t target = crt->ref_cards[ref_idx];
+    if (ig_node_is_alive(ctx, target)) {
+        (void)ig_node_scroll_into_view(ctx, target, NULL);
     }
-    iui_node_t open_btn = crt->ref_open_btns[ref_idx];
-    if (iui_node_is_alive(ctx, open_btn)) {
-        iui_focus_set(ctx, open_btn);
+    ig_node_t open_btn = crt->ref_open_btns[ref_idx];
+    if (ig_node_is_alive(ctx, open_btn)) {
+        ig_focus_set(ctx, open_btn);
     }
     if (crt->app && crt->app->toasts) {
         char msg[128];
         snprintf(msg, sizeof(msg), "Jumped to %s \xC2\xB7 %s",
                  k_manifesto_refs[ref_idx].sym,
                  k_manifesto_refs[ref_idx].short_lbl);
-        iui_toast_push(crt->app->toasts, msg, IUI_TONE_ACCENT, 1700u);
+        ig_toast_push(crt->app->toasts, msg, IG_TONE_ACCENT, 1700u);
     }
 }
 
-static void manifesto_on_inline_cite_click(iui_ctx_t *ctx, iui_node_t node, uint32_t link_id, void *ud) {
+static void manifesto_on_inline_cite_click(ig_ctx_t *ctx, ig_node_t node, uint32_t link_id, void *ud) {
     (void)node;
     manifesto_cite_rt_t *crt = (manifesto_cite_rt_t *)ud;
     if (!ctx || !crt || link_id == 0u || link_id > MANIFESTO_REF_COUNT) return;
     manifesto_jump_to_ref(ctx, crt, link_id - 1u);
 }
 
-static void manifesto_cite_sync(iui_ctx_t *ctx, void *ud) {
+static void manifesto_cite_sync(ig_ctx_t *ctx, void *ud) {
     manifesto_cite_rt_t *crt = (manifesto_cite_rt_t *)ud;
     if (!crt) return;
-    (void)iui_sig_get_i32(ctx, iui_theme_signal(ctx));
-    int32_t act = iui_sig_get_i32(ctx, crt->active_ref);
+    (void)ig_sig_get_i32(ctx, ig_theme_signal(ctx));
+    int32_t act = ig_sig_get_i32(ctx, crt->active_ref);
     for (uint32_t ri = 0u; ri < MANIFESTO_REF_COUNT; ri++) {
         bool is_act = ((int32_t)ri == act);
-        if (iui_node_is_alive(ctx, crt->ref_cards[ri])) {
-            iui_style_t cst = *iui_node_get_style(ctx, crt->ref_cards[ri]);
-            cst.bg_tok     = is_act ? IUI_TOK_SURFACE_TINTED : IUI_TOK_SURFACE_CARD;
-            cst.border_tok = is_act ? IUI_TOK_ACCENT : IUI_TOK_NONE;
+        if (ig_node_is_alive(ctx, crt->ref_cards[ri])) {
+            ig_style_t cst = *ig_node_get_style(ctx, crt->ref_cards[ri]);
+            cst.bg_tok     = is_act ? IG_TOK_SURFACE_TINTED : IG_TOK_SURFACE_CARD;
+            cst.border_tok = is_act ? IG_TOK_ACCENT : IG_TOK_NONE;
             cst.border_w   = is_act ? 1.25f : 0.0f;
-            iui_node_set_style(ctx, crt->ref_cards[ri], &cst);
+            ig_node_set_style(ctx, crt->ref_cards[ri], &cst);
         }
-        if (iui_node_is_alive(ctx, crt->ref_badges[ri])) {
-            iui_style_t bst = *iui_node_get_style(ctx, crt->ref_badges[ri]);
-            bst.bg_tok     = is_act ? IUI_TOK_ACCENT : IUI_TOK_SURFACE_TINTED;
+        if (ig_node_is_alive(ctx, crt->ref_badges[ri])) {
+            ig_style_t bst = *ig_node_get_style(ctx, crt->ref_badges[ri]);
+            bst.bg_tok     = is_act ? IG_TOK_ACCENT : IG_TOK_SURFACE_TINTED;
             bst.border_w   = 0.0f;
-            bst.border_tok = IUI_TOK_NONE;
-            iui_node_set_style(ctx, crt->ref_badges[ri], &bst);
+            bst.border_tok = IG_TOK_NONE;
+            ig_node_set_style(ctx, crt->ref_badges[ri], &bst);
         }
-        if (iui_node_is_alive(ctx, crt->ref_badge_txts[ri])) {
-            iui_color_tok_t fg = is_act ? IUI_TOK_ACCENT_ON : IUI_TOK_ACCENT_FG;
-            iui_node_set_text_style(ctx, crt->ref_badge_txts[ri], IUI_TYPE_SMALL,
-                                    fg, iui_rgba(0.0f, 0.0f, 0.0f, 0.0f), false);
-            iui_text_span_t bsp;
+        if (ig_node_is_alive(ctx, crt->ref_badge_txts[ri])) {
+            ig_color_tok_t fg = is_act ? IG_TOK_ACCENT_ON : IG_TOK_ACCENT_FG;
+            ig_node_set_text_style(ctx, crt->ref_badge_txts[ri], IG_TYPE_SMALL,
+                                    fg, ig_rgba(0.0f, 0.0f, 0.0f, 0.0f), false);
+            ig_text_span_t bsp;
             memset(&bsp, 0, sizeof(bsp));
             bsp.start  = 0u;
             bsp.len    = (uint32_t)strlen(k_manifesto_refs[ri].sym);
             bsp.fg_tok = fg;
             bsp.bold   = true;
-            iui_node_set_text_spans(ctx, crt->ref_badge_txts[ri], &bsp, 1u);
+            ig_node_set_text_spans(ctx, crt->ref_badge_txts[ri], &bsp, 1u);
         }
     }
 }
 
 /* Build a wrapped paragraph and automatically highlight every inline UTF-8
    "§N" section-symbol citation as a clickable, bold, underlined accent link span. */
-static iui_node_t manifesto_build_cited_text_ex(iui_ctx_t *ctx, manifesto_cite_rt_t *crt,
-                                                const char *text, iui_type_role_t role,
-                                                iui_color_tok_t fg_tok) {
-    iui_node_t n = iui_build_text(ctx, text, &(iui_text_t){
+static ig_node_t manifesto_build_cited_text_ex(ig_ctx_t *ctx, manifesto_cite_rt_t *crt,
+                                                const char *text, ig_type_role_t role,
+                                                ig_color_tok_t fg_tok) {
+    ig_node_t n = ig_build_text(ctx, text, &(ig_text_t){
         .role       = role,
         .fg_tok     = fg_tok,
         .wrap       = true,
@@ -240,7 +240,7 @@ static iui_node_t manifesto_build_cited_text_ex(iui_ctx_t *ctx, manifesto_cite_r
     });
     if (!text) return n;
 
-    iui_text_span_t spans[16];
+    ig_text_span_t spans[16];
     uint32_t count = 0u;
     size_t len = strlen(text);
     for (size_t pos = 0u; pos + 2u < len && count < 16u; ) {
@@ -252,11 +252,11 @@ static iui_node_t manifesto_build_cited_text_ex(iui_ctx_t *ctx, manifesto_cite_r
                 num = num * 10u + (uint32_t)(text[end] - '0');
                 end++;
             }
-            iui_text_span_t sp;
+            ig_text_span_t sp;
             memset(&sp, 0, sizeof(sp));
             sp.start     = (uint32_t)pos;
             sp.len       = (uint32_t)(end - pos);
-            sp.fg_tok    = IUI_TOK_ACCENT_FG;
+            sp.fg_tok    = IG_TOK_ACCENT_FG;
             sp.bold      = true;
             sp.underline = true;
             sp.link_id   = (num >= 1u && num <= MANIFESTO_REF_COUNT) ? num : 0u;
@@ -267,16 +267,16 @@ static iui_node_t manifesto_build_cited_text_ex(iui_ctx_t *ctx, manifesto_cite_r
         }
     }
     if (count > 0u) {
-        iui_node_set_text_spans(ctx, n, spans, count);
+        ig_node_set_text_spans(ctx, n, spans, count);
         if (crt) {
-            iui_node_set_span_click(ctx, n, manifesto_on_inline_cite_click, crt);
+            ig_node_set_span_click(ctx, n, manifesto_on_inline_cite_click, crt);
         }
     }
     return n;
 }
 
-static iui_node_t manifesto_build_cited_text(iui_ctx_t *ctx, manifesto_cite_rt_t *crt, const char *text) {
-    return manifesto_build_cited_text_ex(ctx, crt, text, IUI_TYPE_BODY, IUI_TOK_FG_SECONDARY);
+static ig_node_t manifesto_build_cited_text(ig_ctx_t *ctx, manifesto_cite_rt_t *crt, const char *text) {
+    return manifesto_build_cited_text_ex(ctx, crt, text, IG_TYPE_BODY, IG_TOK_FG_SECONDARY);
 }
 
 static float manifesto_stage_glow(float pulse, float center, float radius) {
@@ -288,13 +288,13 @@ static float manifesto_stage_glow(float pulse, float center, float radius) {
 }
 
 /* Interactive Architecture Diagram: animated glowing pulse + stroke-only bypass arc + 5 lifting stage cards */
-static void manifesto_pipe_sync(iui_ctx_t *ctx, void *ud) {
+static void manifesto_pipe_sync(ig_ctx_t *ctx, void *ud) {
     manifesto_pipe_rt_t *rt = (manifesto_pipe_rt_t *)ud;
-    (void)iui_sig_get_i32(ctx, iui_theme_signal(ctx));
-    int32_t mode = iui_sig_get_i32(ctx, rt->app->man_pipe_mode);
-    float pulse  = iui_sig_get_f32(ctx, rt->pulse_sig);
+    (void)ig_sig_get_i32(ctx, ig_theme_signal(ctx));
+    int32_t mode = ig_sig_get_i32(ctx, rt->app->man_pipe_mode);
+    float pulse  = ig_sig_get_f32(ctx, rt->pulse_sig);
     bool paint_only = (mode == 0);
-    const iui_tokens_t *tok = iui_ctx_tokens(ctx);
+    const ig_tokens_t *tok = ig_ctx_tokens(ctx);
     if (!tok) return;
 
     bool mode_changed = false;
@@ -306,25 +306,25 @@ static void manifesto_pipe_sync(iui_ctx_t *ctx, void *ud) {
     } else if (rt->last_mode != mode) {
         rt->last_mode = mode;
         mode_changed  = true;
-        IUI_UNTRACK(ctx) {
+        IG_UNTRACK(ctx) {
             manifesto_pipe_trigger_pulse(ctx, rt);
         }
         pulse = 0.001f;
     }
 
     /* 1. Stroke-only curved bypass arc + closed glowing pulse orb (open paths never auto-fill!) */
-    if (iui_node_is_alive(ctx, rt->bypass_vec)) {
+    if (ig_node_is_alive(ctx, rt->bypass_vec)) {
         if (paint_only) {
-            iui_path_t p;
-            iui_path_init(&p, iui_alloc_default());
+            ig_path_t p;
+            ig_path_init(&p, ig_alloc_default());
 
             /* Open quadratic Bezier from Stage 2 (~30%) to Stage 4 (~70%) in 600x44 viewBox */
-            iui_path_move_to(&p, 180.0f, 38.0f);
-            iui_path_quad_to(&p, 300.0f, 4.0f, 420.0f, 38.0f);
+            ig_path_move_to(&p, 180.0f, 38.0f);
+            ig_path_quad_to(&p, 300.0f, 4.0f, 420.0f, 38.0f);
             /* Tangent-aligned arrowhead at t=1 */
-            iui_path_move_to(&p, 408.9f, 40.6f);
-            iui_path_line_to(&p, 420.0f, 38.0f);
-            iui_path_line_to(&p, 411.9f, 30.0f);
+            ig_path_move_to(&p, 408.9f, 40.6f);
+            ig_path_line_to(&p, 420.0f, 38.0f);
+            ig_path_line_to(&p, 411.9f, 30.0f);
 
             /* Glowing closed circle zipping along the bypass arc when pulse is in [0.30 .. 0.72] */
             if (pulse >= 0.30f && pulse <= 0.72f) {
@@ -332,27 +332,27 @@ static void manifesto_pipe_sync(iui_ctx_t *ctx, void *ud) {
                 float inv = 1.0f - u;
                 float ox = inv * inv * 180.0f + 2.0f * inv * u * 300.0f + u * u * 420.0f;
                 float oy = inv * inv * 38.0f  + 2.0f * inv * u * 4.0f   + u * u * 38.0f;
-                iui_path_circle(&p, ox, oy, 5.2f);
+                ig_path_circle(&p, ox, oy, 5.2f);
             }
 
-            iui_node_set_vector(ctx, rt->bypass_vec, p.cmds, p.count,
+            ig_node_set_vector(ctx, rt->bypass_vec, p.cmds, p.count,
                                 tok->accent, tok->accent_fg, 2.4f);
-            iui_node_set_vector_viewbox(ctx, rt->bypass_vec, 600.0f, 44.0f);
-            iui_node_set_opacity(ctx, rt->bypass_vec, 1.0f);
-            iui_path_free(&p);
+            ig_node_set_vector_viewbox(ctx, rt->bypass_vec, 600.0f, 44.0f);
+            ig_node_set_opacity(ctx, rt->bypass_vec, 1.0f);
+            ig_path_free(&p);
         } else {
-            iui_node_set_opacity(ctx, rt->bypass_vec, 0.0f);
+            ig_node_set_opacity(ctx, rt->bypass_vec, 0.0f);
         }
     }
 
-    if (mode_changed && iui_node_is_alive(ctx, rt->bypass_txt)) {
-        iui_node_set_text(ctx, rt->bypass_txt,
+    if (mode_changed && ig_node_is_alive(ctx, rt->bypass_txt)) {
+        ig_node_set_text(ctx, rt->bypass_txt,
                           paint_only
                           ? "Skip layout -> paint only (0 layout passes)"
                           : "Layout needed -> runs dirty-subtree pass before painting");
-        iui_node_set_text_style(ctx, rt->bypass_txt, IUI_TYPE_SMALL,
-                                paint_only ? IUI_TOK_ACCENT_FG : IUI_TOK_FG_SECONDARY,
-                                iui_rgba(0.0f, 0.0f, 0.0f, 0.0f), true);
+        ig_node_set_text_style(ctx, rt->bypass_txt, IG_TYPE_SMALL,
+                                paint_only ? IG_TOK_ACCENT_FG : IG_TOK_FG_SECONDARY,
+                                ig_rgba(0.0f, 0.0f, 0.0f, 0.0f), true);
     }
 
     /* 2. Stage timing centers & tactile paint-only lift + accent glow as the pulse travels */
@@ -360,79 +360,79 @@ static void manifesto_pipe_sync(iui_ctx_t *ctx, void *ud) {
     static const float k_centers_layout[5] = { 0.10f, 0.30f, 0.50f, 0.70f, 0.90f };
 
     for (int i = 0; i < 5; i++) {
-        if (!iui_node_is_alive(ctx, rt->stage_cards[i])) continue;
+        if (!ig_node_is_alive(ctx, rt->stage_cards[i])) continue;
         float center = paint_only ? k_centers_paint[i] : k_centers_layout[i];
         float glow   = (center > 0.0f) ? manifesto_stage_glow(pulse, center, 0.17f) : 0.0f;
 
-        iui_style_t st = *iui_node_get_style(ctx, rt->stage_cards[i]);
+        ig_style_t st = *ig_node_get_style(ctx, rt->stage_cards[i]);
         if (i == 2) {
             st.opacity    = paint_only ? 0.56f : 1.0f;
-            st.bg_kind    = IUI_BG_SOLID;
-            st.bg_tok     = (paint_only) ? IUI_TOK_SURFACE_ELEVATED
-                          : (glow > 0.25f ? IUI_TOK_SURFACE_TINTED : IUI_TOK_SURFACE_ELEVATED);
-            st.border_tok = paint_only ? IUI_TOK_NONE
-                          : (glow > 0.20f ? IUI_TOK_WARNING_FG : IUI_TOK_WARNING_FG);
+            st.bg_kind    = IG_BG_SOLID;
+            st.bg_tok     = (paint_only) ? IG_TOK_SURFACE_ELEVATED
+                          : (glow > 0.25f ? IG_TOK_SURFACE_TINTED : IG_TOK_SURFACE_ELEVATED);
+            st.border_tok = paint_only ? IG_TOK_NONE
+                          : (glow > 0.20f ? IG_TOK_WARNING_FG : IG_TOK_WARNING_FG);
             st.border_w   = paint_only ? 0.0f : (glow > 0.25f ? 2.0f : 1.25f);
         } else {
             bool is_endpoint = (i == 1 || i == 3) && paint_only;
             st.opacity    = 1.0f;
-            st.bg_kind    = IUI_BG_SOLID;
-            st.bg_tok     = (glow > 0.25f || is_endpoint) ? IUI_TOK_SURFACE_TINTED : IUI_TOK_SURFACE_ELEVATED;
-            st.border_tok = (glow > 0.20f) ? IUI_TOK_ACCENT_FG
-                          : (is_endpoint ? IUI_TOK_ACCENT : IUI_TOK_NONE);
+            st.bg_kind    = IG_BG_SOLID;
+            st.bg_tok     = (glow > 0.25f || is_endpoint) ? IG_TOK_SURFACE_TINTED : IG_TOK_SURFACE_ELEVATED;
+            st.border_tok = (glow > 0.20f) ? IG_TOK_ACCENT_FG
+                          : (is_endpoint ? IG_TOK_ACCENT : IG_TOK_NONE);
             st.border_w   = (glow > 0.25f) ? 2.0f : (is_endpoint ? 1.25f : 0.0f);
         }
-        iui_node_set_style(ctx, rt->stage_cards[i], &st);
+        ig_node_set_style(ctx, rt->stage_cards[i], &st);
 
-        iui_affine2d_t tf = iui_affine_identity();
+        ig_affine2d_t tf = ig_affine_identity();
         if (glow > 0.01f) {
             tf.ty = -3.5f * glow;
             tf.sx = 1.0f + 0.014f * glow;
             tf.sy = 1.0f + 0.014f * glow;
         }
-        iui_node_set_transform(ctx, rt->stage_cards[i], tf);
+        ig_node_set_transform(ctx, rt->stage_cards[i], tf);
     }
 
-    if (mode_changed && iui_node_is_alive(ctx, rt->stage3_sub)) {
-        iui_node_set_text(ctx, rt->stage3_sub,
+    if (mode_changed && ig_node_is_alive(ctx, rt->stage3_sub)) {
+        ig_node_set_text(ctx, rt->stage3_sub,
                           paint_only ? "Skipped \xC2\xB7 0 passes" : "Re-measures dirty subtree");
     }
 }
 
 /* ── Live Interactive Self-Audit Handler (Works identically in Vulkan & WASM!) ── */
-static void manifesto_on_run_audit(iui_ev_t *ev, void *ud) {
+static void manifesto_on_run_audit(ig_ev_t *ev, void *ud) {
     site_app_t *app = (site_app_t *)ud;
-    iui_ctx_t  *ctx = ev->ctx;
+    ig_ctx_t  *ctx = ev->ctx;
     if (!app || !ctx) return;
 
-    (void)iui_layout_solve(ctx, app->win);
+    (void)ig_layout_solve(ctx, app->win);
 
     double t0 = site_now_ms_f64(ctx);
-    iui_audit_report_t rep;
-    iui_audit_report_init(&rep, iui_alloc_default());
-    bool pass = iui_audit_window(ctx, app->win, &rep);
+    ig_audit_report_t rep;
+    ig_audit_report_init(&rep, ig_alloc_default());
+    bool pass = ig_audit_window(ctx, app->win, &rep);
     double elapsed_ms = site_now_ms_f64(ctx) - t0;
     if (elapsed_ms < 0.001) elapsed_ms = 0.001;
 
     uint32_t c_overflow = 0u, c_text = 0u, c_overlap = 0u, c_contrast = 0u, c_target = 0u;
     for (uint32_t i = 0u; i < rep.count; i++) {
         switch (rep.issues[i].code) {
-            case IUI_AUDIT_OVERFLOW_X:
-            case IUI_AUDIT_CHILD_OVERFLOW_X:
-            case IUI_AUDIT_CHILD_OVERFLOW_Y:
+            case IG_AUDIT_OVERFLOW_X:
+            case IG_AUDIT_CHILD_OVERFLOW_X:
+            case IG_AUDIT_CHILD_OVERFLOW_Y:
                 c_overflow++;
                 break;
-            case IUI_AUDIT_TEXT_OVERFLOW:
+            case IG_AUDIT_TEXT_OVERFLOW:
                 c_text++;
                 break;
-            case IUI_AUDIT_SIBLING_OVERLAP:
+            case IG_AUDIT_SIBLING_OVERLAP:
                 c_overlap++;
                 break;
-            case IUI_AUDIT_CONTRAST_LOW:
+            case IG_AUDIT_CONTRAST_LOW:
                 c_contrast++;
                 break;
-            case IUI_AUDIT_HIT_TARGET_SMALL:
-            case IUI_AUDIT_A11Y_LABEL_EMPTY:
+            case IG_AUDIT_HIT_TARGET_SMALL:
+            case IG_AUDIT_A11Y_LABEL_EMPTY:
                 c_target++;
                 break;
             default:
@@ -440,9 +440,9 @@ static void manifesto_on_run_audit(iui_ev_t *ev, void *ud) {
         }
     }
 
-    iui_str_buf_t jbuf;
-    iui_str_buf_init(&jbuf, iui_alloc_default());
-    (void)iui_audit_write_json(&rep, &jbuf);
+    ig_str_buf_t jbuf;
+    ig_str_buf_init(&jbuf, ig_alloc_default());
+    (void)ig_audit_write_json(&rep, &jbuf);
 
     char b_nodes[32], b_ov[32], b_txt[32], b_ovl[32], b_cr[32], b_tgt[32], b_sum[192];
     snprintf(b_nodes, sizeof(b_nodes), "%u", rep.nodes_checked);
@@ -451,116 +451,116 @@ static void manifesto_on_run_audit(iui_ev_t *ev, void *ud) {
     snprintf(b_ovl,   sizeof(b_ovl),   "%u", c_overlap);
     snprintf(b_cr,    sizeof(b_cr),    "%u", c_contrast);
     snprintf(b_tgt,   sizeof(b_tgt),   "%u", c_target);
-    int32_t run_no = iui_sig_get_i32(ctx, app->man_audit_runs) + 1;
+    int32_t run_no = ig_sig_get_i32(ctx, app->man_audit_runs) + 1;
     snprintf(b_sum, sizeof(b_sum),
              "Audit #%d %s in %.2f ms \xC2\xB7 %u nodes audited \xC2\xB7 %u issues detected",
              (int)run_no, pass ? "PASS" : "ISSUES FOUND", elapsed_ms,
              rep.nodes_checked, rep.count);
 
-    IUI_BATCH(ctx) {
-        iui_sig_set_i32(ctx, app->man_audit_runs, run_no);
-        iui_sig_set_str(ctx, app->man_audit_nodes, b_nodes);
-        iui_sig_set_str(ctx, app->man_audit_overflows, b_ov);
-        iui_sig_set_str(ctx, app->man_audit_text_ov, b_txt);
-        iui_sig_set_str(ctx, app->man_audit_overlaps, b_ovl);
-        iui_sig_set_str(ctx, app->man_audit_contrast, b_cr);
-        iui_sig_set_str(ctx, app->man_audit_targets, b_tgt);
-        iui_sig_set_str(ctx, app->man_audit_summary, b_sum);
-        iui_sig_set_str(ctx, app->man_audit_json, iui_str_buf_cstr(&jbuf));
+    IG_BATCH(ctx) {
+        ig_sig_set_i32(ctx, app->man_audit_runs, run_no);
+        ig_sig_set_str(ctx, app->man_audit_nodes, b_nodes);
+        ig_sig_set_str(ctx, app->man_audit_overflows, b_ov);
+        ig_sig_set_str(ctx, app->man_audit_text_ov, b_txt);
+        ig_sig_set_str(ctx, app->man_audit_overlaps, b_ovl);
+        ig_sig_set_str(ctx, app->man_audit_contrast, b_cr);
+        ig_sig_set_str(ctx, app->man_audit_targets, b_tgt);
+        ig_sig_set_str(ctx, app->man_audit_summary, b_sum);
+        ig_sig_set_str(ctx, app->man_audit_json, ig_str_buf_cstr(&jbuf));
     }
 
     if (app->toasts) {
         char tmsg[96];
         snprintf(tmsg, sizeof(tmsg), "Live audit: %u nodes checked, %u issues (%.2f ms)",
                  rep.nodes_checked, rep.count, elapsed_ms);
-        iui_toast_push(app->toasts, tmsg, pass ? IUI_TONE_SUCCESS : IUI_TONE_WARNING, 2200u);
+        ig_toast_push(app->toasts, tmsg, pass ? IG_TONE_SUCCESS : IG_TONE_WARNING, 2200u);
     }
 
-    iui_str_buf_free(&jbuf);
-    iui_audit_report_free(&rep);
+    ig_str_buf_free(&jbuf);
+    ig_audit_report_free(&rep);
 }
 
-static void manifesto_on_copy_json(iui_ev_t *ev, void *ud) {
+static void manifesto_on_copy_json(ig_ev_t *ev, void *ud) {
     site_app_t *app = (site_app_t *)ud;
-    const char *js = iui_sig_get_str(ev->ctx, app->man_audit_json);
+    const char *js = ig_sig_get_str(ev->ctx, app->man_audit_json);
     if (js && js[0]) {
-        iui_clipboard_set(ev->ctx, js, strlen(js));
-        if (app->toasts) iui_toast_push(app->toasts, "Copied live audit JSON to clipboard", IUI_TONE_SUCCESS, 1800u);
+        ig_clipboard_set(ev->ctx, js, strlen(js));
+        if (app->toasts) ig_toast_push(app->toasts, "Copied live audit JSON to clipboard", IG_TONE_SUCCESS, 1800u);
     }
 }
 
-static void manifesto_on_go_comp(iui_ev_t *ev, void *ud)  { (void)ev; site_navigate_comp((site_app_t *)ud, 0); }
-static void manifesto_on_go_docs(iui_ev_t *ev, void *ud)  { (void)ev; site_navigate((site_app_t *)ud, SITE_ROUTE_DOCS, 0); }
-static void manifesto_on_go_bench(iui_ev_t *ev, void *ud) { (void)ev; site_navigate((site_app_t *)ud, SITE_ROUTE_BENCHMARKS, -1); }
+static void manifesto_on_go_comp(ig_ev_t *ev, void *ud)  { (void)ev; site_navigate_comp((site_app_t *)ud, 0); }
+static void manifesto_on_go_docs(ig_ev_t *ev, void *ud)  { (void)ev; site_navigate((site_app_t *)ud, SITE_ROUTE_DOCS, 0); }
+static void manifesto_on_go_bench(ig_ev_t *ev, void *ud) { (void)ev; site_navigate((site_app_t *)ud, SITE_ROUTE_BENCHMARKS, -1); }
 
-static void manifesto_build_divider(iui_ctx_t *ctx) {
-    (void)iui_build_box(ctx, &(iui_box_t){
-        .layout = { .w = iui_pct(100.0f), .h = iui_px(1.0f) },
-        .style  = { .bg_tok = IUI_TOK_BORDER_SUBTLE },
+static void manifesto_build_divider(ig_ctx_t *ctx) {
+    (void)ig_build_box(ctx, &(ig_box_t){
+        .layout = { .w = ig_pct(100.0f), .h = ig_px(1.0f) },
+        .style  = { .bg_tok = IG_TOK_BORDER_SUBTLE },
     });
 }
 
-static void manifesto_build_chapter_head(iui_ctx_t *ctx, const char *eyebrow, const char *title) {
-    (void)iui_build_text(ctx, eyebrow, &(iui_text_t){
-        .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_ACCENT_FG, .wrap = true,
+static void manifesto_build_chapter_head(ig_ctx_t *ctx, const char *eyebrow, const char *title) {
+    (void)ig_build_text(ctx, eyebrow, &(ig_text_t){
+        .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_ACCENT_FG, .wrap = true,
     });
-    iui_node_t ch = iui_build_text(ctx, title, &(iui_text_t){
-        .role = IUI_TYPE_H2, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true,
+    ig_node_t ch = ig_build_text(ctx, title, &(ig_text_t){
+        .role = IG_TYPE_H2, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true,
     });
-    iui_a11y_set_role(ctx, ch, IUI_A11Y_ROLE_HEADING);
-    iui_a11y_set_heading_level(ctx, ch, 2u);
+    ig_a11y_set_role(ctx, ch, IG_A11Y_ROLE_HEADING);
+    ig_a11y_set_heading_level(ctx, ch, 2u);
 }
 
 /* ── Breakout Visual (Ch 02): Interactive Signal Pipeline Diagram (56rem) ── */
-static void manifesto_build_pipeline_card(iui_ctx_t *ctx, site_app_t *app,
-                                          manifesto_pipe_rt_t *pipe_rt, iui_bp_t bp, bool compact) {
-    iui_ctx_t *_iui_ctx = ctx;
+static void manifesto_build_pipeline_card(ig_ctx_t *ctx, site_app_t *app,
+                                          manifesto_pipe_rt_t *pipe_rt, ig_bp_t bp, bool compact) {
+    ig_ctx_t *_ig_ctx = ctx;
     static const char *const k_pipe_modes[2]    = { "Paint-Only Signal", "Layout-Affecting Change" };
     static const char *const k_pipe_modes_sm[2] = { "Paint-Only", "Layout Change" };
 
-    IUI_CARD(&(iui_card_t){
+    IG_CARD(&(ig_card_t){
         .title         = "How an Update Reaches the Screen",
         .subtitle      = "Toggle modes or send a pulse to watch paint-only changes jump straight over layout at 144 Hz with zero layout passes.",
-        .elev          = IUI_ELEV_2,
+        .elev          = IG_ELEV_2,
         .backdrop_blur = 20.0f,
-        .gap           = iui_rem(0.85f),
+        .gap           = ig_rem(0.85f),
     }) {
-        IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.60f), .align_x = IUI_SPACE_BETWEEN,
-                              .align_y = IUI_CENTER, .wrap = true, .w = iui_pct(100.0f) }) {
-            iui_node_t mseg = IUI_SEGMENTED(&(iui_segmented_t){
-                .labels = (bp <= IUI_BP_SM) ? k_pipe_modes_sm : k_pipe_modes, .count = 2u,
+        IG_ROW(&(ig_row_t){ .gap = ig_rem(0.60f), .align_x = IG_SPACE_BETWEEN,
+                              .align_y = IG_CENTER, .wrap = true, .w = ig_pct(100.0f) }) {
+            ig_node_t mseg = IG_SEGMENTED(&(ig_segmented_t){
+                .labels = (bp <= IG_BP_SM) ? k_pipe_modes_sm : k_pipe_modes, .count = 2u,
                 .active = app->man_pipe_mode,
                 .a11y_label = "Pipeline update mode",
             });
-            iui_node_set_bg_tok(ctx, mseg, IUI_TOK_SURFACE_BASE);
-            IUI_BUTTON(&(iui_btn_t){
+            ig_node_set_bg_tok(ctx, mseg, IG_TOK_SURFACE_BASE);
+            IG_BUTTON(&(ig_btn_t){
                 .label      = "Send Signal Pulse",
                 .a11y_label = "Animate a signal pulse through the pipeline",
-                .icon       = IUI_ICON_ZAP,
-                .variant    = IUI_BTN_TINTED,
+                .icon       = IG_ICON_ZAP,
+                .variant    = IG_BTN_TINTED,
                 .on_click   = manifesto_on_send_pulse,
                 .ud         = pipe_rt,
             });
         }
 
-        iui_node_t bypass_vec = IUI_NODE_NULL;
-        iui_node_t bypass_txt = IUI_NODE_NULL;
-        iui_node_t stage_cards[5] = {
-            IUI_NODE_NULL, IUI_NODE_NULL, IUI_NODE_NULL, IUI_NODE_NULL, IUI_NODE_NULL
+        ig_node_t bypass_vec = IG_NODE_NULL;
+        ig_node_t bypass_txt = IG_NODE_NULL;
+        ig_node_t stage_cards[5] = {
+            IG_NODE_NULL, IG_NODE_NULL, IG_NODE_NULL, IG_NODE_NULL, IG_NODE_NULL
         };
-        iui_node_t stage3_sub = IUI_NODE_NULL;
+        ig_node_t stage3_sub = IG_NODE_NULL;
 
-        IUI_COL(&(iui_col_t){ .gap = iui_rem(0.20f), .align_x = IUI_CENTER, .w = iui_pct(100.0f) }) {
-            bypass_txt = IUI_TEXT("Skip layout -> paint only (0 layout passes)", &(iui_text_t){
-                .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_ACCENT_FG, .wrap = true,
+        IG_COL(&(ig_col_t){ .gap = ig_rem(0.20f), .align_x = IG_CENTER, .w = ig_pct(100.0f) }) {
+            bypass_txt = IG_TEXT("Skip layout -> paint only (0 layout passes)", &(ig_text_t){
+                .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_ACCENT_FG, .wrap = true,
             });
             if (!compact) {
-                bypass_vec = iui_node_create(ctx, IUI_NODE_VECTOR);
-                iui_node_append(ctx, iui_builder_parent(ctx), bypass_vec);
-                iui_layout_in_t vli = iui_layout_in_default();
-                vli.width  = iui_pct(100.0f);
-                vli.height = iui_rem(2.6f);
-                iui_node_set_layout(ctx, bypass_vec, &vli);
+                bypass_vec = ig_node_create(ctx, IG_NODE_VECTOR);
+                ig_node_append(ctx, ig_builder_parent(ctx), bypass_vec);
+                ig_layout_in_t vli = ig_layout_in_default();
+                vli.width  = ig_pct(100.0f);
+                vli.height = ig_rem(2.6f);
+                ig_node_set_layout(ctx, bypass_vec, &vli);
             }
         }
 
@@ -576,51 +576,51 @@ static void manifesto_build_pipeline_card(iui_ctx_t *ctx, site_app_t *app,
         };
 
         if (!compact) {
-            IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.30f), .align_y = IUI_CENTER, .w = iui_pct(100.0f) }) {
+            IG_ROW(&(ig_row_t){ .gap = ig_rem(0.30f), .align_y = IG_CENTER, .w = ig_pct(100.0f) }) {
                 for (int i = 0; i < 5; i++) {
                     if (i > 0) {
-                        IUI_ICON(IUI_ICON_ARROW_RIGHT, &(iui_icon_spec_t){
-                            .size_rem = 0.90f, .fg_tok = IUI_TOK_FG_TERTIARY,
+                        IG_ICON(IG_ICON_ARROW_RIGHT, &(ig_icon_spec_t){
+                            .size_rem = 0.90f, .fg_tok = IG_TOK_FG_TERTIARY,
                         });
                     }
-                    IUI_BOX(&(iui_box_t){
-                        .layout = { .dir = IUI_DIR_COL, .pad = iui_pad_xy_rem(0.60f, 0.55f),
-                                    .gap = iui_rem(0.18f), .w = iui_grow(1.0f), .min_h = iui_rem(4.3f),
-                                    .align_y = IUI_CENTER },
-                        .style  = { .bg_tok = IUI_TOK_SURFACE_ELEVATED,
-                                    .border_tok = IUI_TOK_NONE,
+                    IG_BOX(&(ig_box_t){
+                        .layout = { .dir = IG_DIR_COL, .pad = ig_pad_xy_rem(0.60f, 0.55f),
+                                    .gap = ig_rem(0.18f), .w = ig_grow(1.0f), .min_h = ig_rem(4.3f),
+                                    .align_y = IG_CENTER },
+                        .style  = { .bg_tok = IG_TOK_SURFACE_ELEVATED,
+                                    .border_tok = IG_TOK_NONE,
                                     .border_w = 0.0f, .radius_rem = 0.50f },
                     }) {
-                        stage_cards[i] = iui_builder_parent(ctx);
-                        IUI_TEXT(k_stage_titles[i], &(iui_text_t){
-                            .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true,
+                        stage_cards[i] = ig_builder_parent(ctx);
+                        IG_TEXT(k_stage_titles[i], &(ig_text_t){
+                            .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true,
                         });
-                        iui_node_t sub = IUI_TEXT(k_stage_subs[i], &(iui_text_t){
-                            .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true,
+                        ig_node_t sub = IG_TEXT(k_stage_subs[i], &(ig_text_t){
+                            .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true,
                         });
                         if (i == 2) stage3_sub = sub;
                     }
                 }
             }
         } else {
-            IUI_GRID(&(iui_grid_t){
-                .cols = (bp <= IUI_BP_SM) ? "1fr" : "repeat(auto-fit, minmax(11rem, 1fr))",
-                .gap  = iui_rem(0.50f),
+            IG_GRID(&(ig_grid_t){
+                .cols = (bp <= IG_BP_SM) ? "1fr" : "repeat(auto-fit, minmax(11rem, 1fr))",
+                .gap  = ig_rem(0.50f),
             }) {
                 for (int i = 0; i < 5; i++) {
-                    IUI_BOX(&(iui_box_t){
-                        .layout = { .dir = IUI_DIR_COL, .pad = iui_pad_xy_rem(0.75f, 0.60f),
-                                    .gap = iui_rem(0.15f), .w = iui_pct(100.0f) },
-                        .style  = { .bg_tok = IUI_TOK_SURFACE_ELEVATED,
-                                    .border_tok = IUI_TOK_NONE,
+                    IG_BOX(&(ig_box_t){
+                        .layout = { .dir = IG_DIR_COL, .pad = ig_pad_xy_rem(0.75f, 0.60f),
+                                    .gap = ig_rem(0.15f), .w = ig_pct(100.0f) },
+                        .style  = { .bg_tok = IG_TOK_SURFACE_ELEVATED,
+                                    .border_tok = IG_TOK_NONE,
                                     .border_w = 0.0f, .radius_rem = 0.50f },
                     }) {
-                        stage_cards[i] = iui_builder_parent(ctx);
-                        IUI_TEXT(k_stage_titles[i], &(iui_text_t){
-                            .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true,
+                        stage_cards[i] = ig_builder_parent(ctx);
+                        IG_TEXT(k_stage_titles[i], &(ig_text_t){
+                            .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true,
                         });
-                        iui_node_t sub = IUI_TEXT(k_stage_subs[i], &(iui_text_t){
-                            .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true,
+                        ig_node_t sub = IG_TEXT(k_stage_subs[i], &(ig_text_t){
+                            .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true,
                         });
                         if (i == 2) stage3_sub = sub;
                     }
@@ -633,43 +633,43 @@ static void manifesto_build_pipeline_card(iui_ctx_t *ctx, site_app_t *app,
             pipe_rt->bypass_txt = bypass_txt;
             pipe_rt->stage3_sub = stage3_sub;
             for (int i = 0; i < 5; i++) pipe_rt->stage_cards[i] = stage_cards[i];
-            iui_effect_create(ctx, manifesto_pipe_sync, pipe_rt);
+            ig_effect_create(ctx, manifesto_pipe_sync, pipe_rt);
         }
     }
 }
 
 /* ── Breakout Visual (Ch 05): Live Interactive Self-Auditor + verify_window.c (56rem) ── */
-static void manifesto_build_audit_section(iui_ctx_t *ctx, site_app_t *app, iui_bp_t bp) {
-    iui_ctx_t *_iui_ctx = ctx;
-    IUI_COL(&(iui_col_t){ .gap = iui_rem(0.95f), .w = iui_pct(100.0f) }) {
-        IUI_CARD(&(iui_card_t){
+static void manifesto_build_audit_section(ig_ctx_t *ctx, site_app_t *app, ig_bp_t bp) {
+    ig_ctx_t *_ig_ctx = ctx;
+    IG_COL(&(ig_col_t){ .gap = ig_rem(0.95f), .w = ig_pct(100.0f) }) {
+        IG_CARD(&(ig_card_t){
             .title    = "Run the Built-In Auditor on This Window",
-            .subtitle = "Executes iui_audit_window() right now on the live page you are reading. Checks overflow, clipped text, overlapping siblings, hit targets, and contrast.",
-            .elev     = IUI_ELEV_2,
-            .gap      = iui_rem(0.85f),
+            .subtitle = "Executes ig_audit_window() right now on the live page you are reading. Checks overflow, clipped text, overlapping siblings, hit targets, and contrast.",
+            .elev     = IG_ELEV_2,
+            .gap      = ig_rem(0.85f),
         }) {
-            IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.55f), .wrap = true }) {
-                IUI_BUTTON(&(iui_btn_t){
+            IG_ROW(&(ig_row_t){ .gap = ig_rem(0.55f), .wrap = true }) {
+                IG_BUTTON(&(ig_btn_t){
                     .label = "Run Live Audit",
                     .a11y_label = "Run Live WCAG & Overflow Audit",
-                    .icon = IUI_ICON_CHECK, .variant = IUI_BTN_SOLID,
+                    .icon = IG_ICON_CHECK, .variant = IG_BTN_SOLID,
                     .on_click = manifesto_on_run_audit, .ud = app,
                 });
-                IUI_BUTTON(&(iui_btn_t){
+                IG_BUTTON(&(ig_btn_t){
                     .label = "Copy Audit JSON", .a11y_label = "Copy live audit JSON",
-                    .icon = IUI_ICON_COPY, .variant = IUI_BTN_SURFACE,
+                    .icon = IG_ICON_COPY, .variant = IG_BTN_SURFACE,
                     .on_click = manifesto_on_copy_json, .ud = app,
                 });
             }
 
-            IUI_TEXT_BIND(app->man_audit_summary,
-                          &(iui_text_t){ .role = IUI_TYPE_CODE, .fg_tok = IUI_TOK_SUCCESS_FG, .wrap = true });
+            IG_TEXT_BIND(app->man_audit_summary,
+                          &(ig_text_t){ .role = IG_TYPE_CODE, .fg_tok = IG_TOK_SUCCESS_FG, .wrap = true });
 
-            IUI_GRID(&(iui_grid_t){
-                .cols = (bp <= IUI_BP_SM) ? "1fr" : "repeat(auto-fit, minmax(14.5rem, 1fr))",
-                .gap  = iui_rem(0.55f),
+            IG_GRID(&(ig_grid_t){
+                .cols = (bp <= IG_BP_SM) ? "1fr" : "repeat(auto-fit, minmax(14.5rem, 1fr))",
+                .gap  = ig_rem(0.55f),
             }) {
-                const iui_sig_t k_sigs[6] = {
+                const ig_sig_t k_sigs[6] = {
                     app->man_audit_nodes,
                     app->man_audit_overflows,
                     app->man_audit_text_ov,
@@ -686,39 +686,39 @@ static void manifesto_build_audit_section(iui_ctx_t *ctx, site_app_t *app, iui_b
                     "Small Hit Targets",
                 };
                 for (int m = 0; m < 6; m++) {
-                    IUI_BOX(&(iui_box_t){
-                        .layout = { .dir = IUI_DIR_COL, .pad = iui_pad_xy_rem(0.75f, 0.55f),
-                                    .gap = iui_rem(0.15f) },
-                        .style  = { .bg_tok = IUI_TOK_SURFACE_ELEVATED,
-                                    .border_tok = IUI_TOK_NONE,
+                    IG_BOX(&(ig_box_t){
+                        .layout = { .dir = IG_DIR_COL, .pad = ig_pad_xy_rem(0.75f, 0.55f),
+                                    .gap = ig_rem(0.15f) },
+                        .style  = { .bg_tok = IG_TOK_SURFACE_ELEVATED,
+                                    .border_tok = IG_TOK_NONE,
                                     .border_w = 0.0f, .radius_rem = 0.50f },
                     }) {
-                        IUI_TEXT_BIND(k_sigs[m], &(iui_text_t){
-                            .role = IUI_TYPE_H2,
-                            .fg_tok = (m == 0) ? IUI_TOK_ACCENT_FG : IUI_TOK_SUCCESS_FG,
+                        IG_TEXT_BIND(k_sigs[m], &(ig_text_t){
+                            .role = IG_TYPE_H2,
+                            .fg_tok = (m == 0) ? IG_TOK_ACCENT_FG : IG_TOK_SUCCESS_FG,
                         });
-                        IUI_TEXT(k_lbls[m], &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true });
+                        IG_TEXT(k_lbls[m], &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true });
                     }
                 }
             }
 
-            IUI_BOX(&(iui_box_t){
-                .layout = { .dir = IUI_DIR_COL, .w = iui_pct(100.0f),
-                            .pad = iui_pad_xy_rem(0.85f, 0.65f), .gap = iui_rem(0.25f) },
-                .style  = { .bg_tok = IUI_TOK_SURFACE_BASE, .border_tok = IUI_TOK_NONE,
+            IG_BOX(&(ig_box_t){
+                .layout = { .dir = IG_DIR_COL, .w = ig_pct(100.0f),
+                            .pad = ig_pad_xy_rem(0.85f, 0.65f), .gap = ig_rem(0.25f) },
+                .style  = { .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_NONE,
                             .border_w = 0.0f, .radius_rem = 0.45f },
             }) {
-                IUI_TEXT("LIVE AUDIT JSON", &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY, .wrap = true });
-                iui_node_t jsc = iui_build_box(ctx, &(iui_box_t){
-                    .layout = { .w = iui_pct(100.0f), .pad = iui_pad_trbl_rem(0.0f, 0.0f, 0.75f, 0.0f) },
+                IG_TEXT("LIVE AUDIT JSON", &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY, .wrap = true });
+                ig_node_t jsc = ig_build_box(ctx, &(ig_box_t){
+                    .layout = { .w = ig_pct(100.0f), .pad = ig_pad_trbl_rem(0.0f, 0.0f, 0.75f, 0.0f) },
                 });
-                iui_layout_in_t jli = *iui_node_get_layout(ctx, jsc);
+                ig_layout_in_t jli = *ig_node_get_layout(ctx, jsc);
                 jli.scroll_x = true;
                 jli.clip_overflow = true;
-                iui_node_set_layout(ctx, jsc, &jli);
-                IUI_INTO(jsc) {
-                    IUI_TEXT_BIND(app->man_audit_json,
-                                  &(iui_text_t){ .role = IUI_TYPE_CODE, .fg_tok = IUI_TOK_FG_PRIMARY,
+                ig_node_set_layout(ctx, jsc, &jli);
+                IG_INTO(jsc) {
+                    IG_TEXT_BIND(app->man_audit_json,
+                                  &(ig_text_t){ .role = IG_TYPE_CODE, .fg_tok = IG_TOK_FG_PRIMARY,
                                                  .monospace = true, .selectable = true });
                 }
             }
@@ -726,22 +726,22 @@ static void manifesto_build_audit_section(iui_ctx_t *ctx, site_app_t *app, iui_b
 
         site_build_code_card(ctx, app, "manifesto/verify_window.c",
             "/* Audit any live window in plain C11 (native Vulkan or WebAssembly) */\n"
-            "static bool verify_ui_frame(iui_ctx_t *ctx, iui_win_t win) {\n"
-            "    iui_layout_solve(ctx, win);\n"
-            "    iui_audit_report_t rep;\n"
-            "    iui_audit_report_init(&rep, iui_alloc_default());\n"
-            "    bool clean = iui_audit_window(ctx, win, &rep);\n"
+            "static bool verify_ui_frame(ig_ctx_t *ctx, ig_win_t win) {\n"
+            "    ig_layout_solve(ctx, win);\n"
+            "    ig_audit_report_t rep;\n"
+            "    ig_audit_report_init(&rep, ig_alloc_default());\n"
+            "    bool clean = ig_audit_window(ctx, win, &rep);\n"
             "    /* Checks overflow, clipped text, overlapping siblings,\n"
             "       WCAG contrast ratios, and minimum hit-target sizes */\n"
-            "    iui_audit_report_free(&rep);\n"
+            "    ig_audit_report_free(&rep);\n"
             "    return clean;\n"
             "}");
     }
 }
 
 /* ── Breakout Visual (Ch 06): Sleek 5-Row Monospace `igni` Command Strip (56rem) ── */
-static void manifesto_build_igni_strip(iui_ctx_t *ctx) {
-    iui_ctx_t *_iui_ctx = ctx;
+static void manifesto_build_igni_strip(ig_ctx_t *ctx) {
+    ig_ctx_t *_ig_ctx = ctx;
     typedef struct {
         const char *cmd;
         const char *desc;
@@ -750,14 +750,14 @@ static void manifesto_build_igni_strip(iui_ctx_t *ctx) {
 
     static const igni_row_t k_rows[5] = {
         { "igni lint",
-          "Token-aware static lint and pure-C11 core isolation check (" IUI_BENCH_LINT_FILES_STR " files)",
-          IUI_BENCH_LINT_MS_STR },
+          "Token-aware static lint and pure-C11 core isolation check (" IG_BENCH_LINT_FILES_STR " files)",
+          IG_BENCH_LINT_MS_STR },
         { "igni verify",
           "Parallel viewport, font-size, and Dark/Light WCAG + overflow matrix",
-          IUI_BENCH_VERIFY_FAST_S_STR },
+          IG_BENCH_VERIFY_FAST_S_STR },
         { "igni audit",
           "Stateful multi-route exploration, 0.0000% roundtrip diff, and anti-flicker",
-          IUI_BENCH_AUDIT_EXPLORE_S_STR },
+          IG_BENCH_AUDIT_EXPLORE_S_STR },
         { "igni ctl",
           "Playwright-grade live window automation and inspection over a local socket",
           "< 1 ms" },
@@ -766,85 +766,85 @@ static void manifesto_build_igni_strip(iui_ctx_t *ctx) {
           "~0.5 ms" },
     };
 
-    IUI_BOX(&(iui_box_t){
-        .layout = { .dir = IUI_DIR_COL, .w = iui_pct(100.0f), .clip_overflow = true },
-        .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_NONE,
-                    .border_w = 0.0f, .radius_rem = 0.65f, .elev = IUI_ELEV_1,
+    IG_BOX(&(ig_box_t){
+        .layout = { .dir = IG_DIR_COL, .w = ig_pct(100.0f), .clip_overflow = true },
+        .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
+                    .border_w = 0.0f, .radius_rem = 0.65f, .elev = IG_ELEV_1,
                     .backdrop_blur = 20.0f },
     }) {
         /* Header strip */
-        IUI_BOX(&(iui_box_t){
-            .layout = { .dir = IUI_DIR_ROW, .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER,
-                        .gap = iui_rem(0.50f), .wrap = true, .w = iui_pct(100.0f),
-                        .pad = iui_pad_xy_rem(0.95f, 0.65f) },
-            .style  = { .bg_tok = IUI_TOK_SURFACE_ELEVATED },
+        IG_BOX(&(ig_box_t){
+            .layout = { .dir = IG_DIR_ROW, .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER,
+                        .gap = ig_rem(0.50f), .wrap = true, .w = ig_pct(100.0f),
+                        .pad = ig_pad_xy_rem(0.95f, 0.65f) },
+            .style  = { .bg_tok = IG_TOK_SURFACE_ELEVATED },
         }) {
-            IUI_TEXT("IGNI CLI \xC2\xB7 UNIFIED TERMINAL LOOP", &(iui_text_t){
-                .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_ACCENT_FG, .wrap = true,
+            IG_TEXT("IGNI CLI \xC2\xB7 UNIFIED TERMINAL LOOP", &(ig_text_t){
+                .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_ACCENT_FG, .wrap = true,
             });
-            IUI_TEXT(IUI_BENCH_IGNI_MUSL_STR " static musl \xC2\xB7 " IUI_BENCH_TOOL_COUNT_STR " subcommands \xC2\xB7 doc/schema " IUI_BENCH_DOC_MS_STR,
-                     &(iui_text_t){ .role = IUI_TYPE_CODE, .fg_tok = IUI_TOK_FG_TERTIARY, .monospace = true, .wrap = true });
+            IG_TEXT(IG_BENCH_IGNI_MUSL_STR " static musl \xC2\xB7 " IG_BENCH_TOOL_COUNT_STR " subcommands \xC2\xB7 doc/schema " IG_BENCH_DOC_MS_STR,
+                     &(ig_text_t){ .role = IG_TYPE_CODE, .fg_tok = IG_TOK_FG_TERTIARY, .monospace = true, .wrap = true });
         }
 
         for (int r = 0; r < 5; r++) {
             manifesto_build_divider(ctx);
             /* Desktop & tablet (>= MD): sleek 3-column single row */
-            IUI_BOX(&(iui_box_t){
-                .layout = { .dir = IUI_DIR_ROW, .align_y = IUI_CENTER, .gap = iui_rem(0.85f),
-                            .pad = iui_pad_xy_rem(0.95f, 0.65f), .w = iui_pct(100.0f),
-                            .show_from_bp = IUI_FROM_BP(IUI_BP_MD) },
+            IG_BOX(&(ig_box_t){
+                .layout = { .dir = IG_DIR_ROW, .align_y = IG_CENTER, .gap = ig_rem(0.85f),
+                            .pad = ig_pad_xy_rem(0.95f, 0.65f), .w = ig_pct(100.0f),
+                            .show_from_bp = IG_FROM_BP(IG_BP_MD) },
             }) {
-                IUI_BOX(&(iui_box_t){
-                    .layout = { .w = iui_rem(9.6f), .no_shrink = true },
+                IG_BOX(&(ig_box_t){
+                    .layout = { .w = ig_rem(9.6f), .no_shrink = true },
                 }) {
-                    IUI_TEXT(k_rows[r].cmd, &(iui_text_t){
-                        .role = IUI_TYPE_CODE, .fg_tok = IUI_TOK_ACCENT_FG,
+                    IG_TEXT(k_rows[r].cmd, &(ig_text_t){
+                        .role = IG_TYPE_CODE, .fg_tok = IG_TOK_ACCENT_FG,
                         .monospace = true, .selectable = true,
                     });
                 }
-                IUI_BOX(&(iui_box_t){
-                    .layout = { .w = iui_grow(1.0f) },
+                IG_BOX(&(ig_box_t){
+                    .layout = { .w = ig_grow(1.0f) },
                 }) {
-                    IUI_TEXT(k_rows[r].desc, &(iui_text_t){
-                        .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY,
+                    IG_TEXT(k_rows[r].desc, &(ig_text_t){
+                        .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY,
                         .wrap = true, .selectable = true,
                     });
                 }
-                IUI_BOX(&(iui_box_t){
-                    .layout = { .dir = IUI_DIR_ROW, .align_x = IUI_CENTER, .align_y = IUI_CENTER,
-                                .min_w = iui_rem(4.8f), .pad = iui_pad_xy_rem(0.50f, 0.16f), .no_shrink = true },
-                    .style  = { .bg_tok = IUI_TOK_SURFACE_BASE, .radius_rem = 0.40f },
+                IG_BOX(&(ig_box_t){
+                    .layout = { .dir = IG_DIR_ROW, .align_x = IG_CENTER, .align_y = IG_CENTER,
+                                .min_w = ig_rem(4.8f), .pad = ig_pad_xy_rem(0.50f, 0.16f), .no_shrink = true },
+                    .style  = { .bg_tok = IG_TOK_SURFACE_BASE, .radius_rem = 0.40f },
                 }) {
-                    IUI_TEXT(k_rows[r].timing, &(iui_text_t){
-                        .role = IUI_TYPE_CODE, .fg_tok = IUI_TOK_SUCCESS_FG,
+                    IG_TEXT(k_rows[r].timing, &(ig_text_t){
+                        .role = IG_TYPE_CODE, .fg_tok = IG_TOK_SUCCESS_FG,
                         .monospace = true, .no_shrink = true,
                     });
                 }
             }
             /* Compact & mobile (<= SM): 2-line stacked row, live on font zoom & resize */
-            IUI_BOX(&(iui_box_t){
-                .layout = { .dir = IUI_DIR_COL, .gap = iui_rem(0.28f),
-                            .pad = iui_pad_xy_rem(0.85f, 0.65f), .w = iui_pct(100.0f),
-                            .show_until_bp = IUI_UNTIL_BP(IUI_BP_SM) },
+            IG_BOX(&(ig_box_t){
+                .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.28f),
+                            .pad = ig_pad_xy_rem(0.85f, 0.65f), .w = ig_pct(100.0f),
+                            .show_until_bp = IG_UNTIL_BP(IG_BP_SM) },
             }) {
-                IUI_ROW(&(iui_row_t){ .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER,
-                                      .gap = iui_rem(0.45f), .wrap = true, .w = iui_pct(100.0f) }) {
-                    IUI_TEXT(k_rows[r].cmd, &(iui_text_t){
-                        .role = IUI_TYPE_CODE, .fg_tok = IUI_TOK_ACCENT_FG,
+                IG_ROW(&(ig_row_t){ .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER,
+                                      .gap = ig_rem(0.45f), .wrap = true, .w = ig_pct(100.0f) }) {
+                    IG_TEXT(k_rows[r].cmd, &(ig_text_t){
+                        .role = IG_TYPE_CODE, .fg_tok = IG_TOK_ACCENT_FG,
                         .monospace = true, .selectable = true,
                     });
-                    IUI_BOX(&(iui_box_t){
-                        .layout = { .pad = iui_pad_xy_rem(0.45f, 0.14f), .no_shrink = true },
-                        .style  = { .bg_tok = IUI_TOK_SURFACE_BASE, .radius_rem = 0.40f },
+                    IG_BOX(&(ig_box_t){
+                        .layout = { .pad = ig_pad_xy_rem(0.45f, 0.14f), .no_shrink = true },
+                        .style  = { .bg_tok = IG_TOK_SURFACE_BASE, .radius_rem = 0.40f },
                     }) {
-                        IUI_TEXT(k_rows[r].timing, &(iui_text_t){
-                            .role = IUI_TYPE_CODE, .fg_tok = IUI_TOK_SUCCESS_FG,
+                        IG_TEXT(k_rows[r].timing, &(ig_text_t){
+                            .role = IG_TYPE_CODE, .fg_tok = IG_TOK_SUCCESS_FG,
                             .monospace = true, .no_shrink = true,
                         });
                     }
                 }
-                IUI_TEXT(k_rows[r].desc, &(iui_text_t){
-                    .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY,
+                IG_TEXT(k_rows[r].desc, &(ig_text_t){
+                    .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY,
                     .wrap = true, .selectable = true,
                 });
             }
@@ -853,13 +853,13 @@ static void manifesto_build_igni_strip(iui_ctx_t *ctx) {
 }
 
 /* ── Breakout Visual (Ch 07): Shipping in current release vs. Next in v0.2.0 Strip (56rem) ── */
-static void manifesto_build_status_strip(iui_ctx_t *ctx, iui_bp_t bp) {
-    iui_ctx_t *_iui_ctx = ctx;
+static void manifesto_build_status_strip(ig_ctx_t *ctx, ig_bp_t bp) {
+    ig_ctx_t *_ig_ctx = ctx;
     static const char *const k_shipped[4] = {
         "Linux Wayland + Vulkan and freestanding WebAssembly (WebGPU + WebGL2)",
-        IUI_BENCH_COMPONENT_COUNT_STR " retained components, growable UTF-8 editor, 2D vectors, and custom GPU shaders",
-        IUI_BENCH_AUDIT_RULE_COUNT_STR " deterministic WCAG 2.2 AA and geometric audit rules built into the runtime",
-        "Unified igni CLI (" IUI_BENCH_TOOL_COUNT_STR " subcommands in a single " IUI_BENCH_IGNI_MUSL_STR " static musl binary)",
+        IG_BENCH_COMPONENT_COUNT_STR " retained components, growable UTF-8 editor, 2D vectors, and custom GPU shaders",
+        IG_BENCH_AUDIT_RULE_COUNT_STR " deterministic WCAG 2.2 AA and geometric audit rules built into the runtime",
+        "Unified igni CLI (" IG_BENCH_TOOL_COUNT_STR " subcommands in a single " IG_BENCH_IGNI_MUSL_STR " static musl binary)",
     };
     static const char *const k_next[4] = {
         "Direct native macOS (Cocoa + Metal) and Windows (Win32 + D3D12 / Vulkan) backends",
@@ -868,33 +868,33 @@ static void manifesto_build_status_strip(iui_ctx_t *ctx, iui_bp_t bp) {
         "Zero-bundler lazy WebAssembly route chunks instantiated in under a millisecond",
     };
 
-    IUI_GRID(&(iui_grid_t){
-        .cols = (bp <= IUI_BP_SM) ? "1fr" : "repeat(auto-fit, minmax(21rem, 1fr))",
-        .gap  = iui_rem(0.75f),
+    IG_GRID(&(ig_grid_t){
+        .cols = (bp <= IG_BP_SM) ? "1fr" : "repeat(auto-fit, minmax(21rem, 1fr))",
+        .gap  = ig_rem(0.75f),
     }) {
         /* Left card: Shipping in current release */
-        IUI_BOX(&(iui_box_t){
-            .layout = { .dir = IUI_DIR_ROW, .pad = iui_pad_xy_rem(1.00f, 0.90f),
-                        .gap = iui_rem(0.75f), .w = iui_pct(100.0f), .align_y = IUI_STRETCH },
-            .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_NONE,
-                        .border_w = 0.0f, .radius_rem = 0.60f, .elev = IUI_ELEV_1 },
+        IG_BOX(&(ig_box_t){
+            .layout = { .dir = IG_DIR_ROW, .pad = ig_pad_xy_rem(1.00f, 0.90f),
+                        .gap = ig_rem(0.75f), .w = ig_pct(100.0f), .align_y = IG_STRETCH },
+            .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
+                        .border_w = 0.0f, .radius_rem = 0.60f, .elev = IG_ELEV_1 },
         }) {
-            IUI_BOX(&(iui_box_t){
-                .layout = { .w = iui_px(3.0f), .no_shrink = true },
-                .style  = { .bg_tok = IUI_TOK_ACCENT, .radius_rem = 0.15f },
+            IG_BOX(&(ig_box_t){
+                .layout = { .w = ig_px(3.0f), .no_shrink = true },
+                .style  = { .bg_tok = IG_TOK_ACCENT, .radius_rem = 0.15f },
             }) {}
-            IUI_COL(&(iui_col_t){ .gap = iui_rem(0.50f), .w = iui_grow(1.0f) }) {
-                IUI_TEXT("Shipping in " IGNITE_UI_VERSION_TAG, &(iui_text_t){
-                    .role = IUI_TYPE_H3, .fg_tok = IUI_TOK_ACCENT_FG, .wrap = true,
+            IG_COL(&(ig_col_t){ .gap = ig_rem(0.50f), .w = ig_grow(1.0f) }) {
+                IG_TEXT("Shipping in " IGNI_VERSION_TAG, &(ig_text_t){
+                    .role = IG_TYPE_H3, .fg_tok = IG_TOK_ACCENT_FG, .wrap = true,
                 });
                 for (int si = 0; si < 4; si++) {
-                    IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.45f), .align_y = IUI_START, .w = iui_pct(100.0f) }) {
-                        IUI_ICON(IUI_ICON_CHECK, &(iui_icon_spec_t){
-                            .size_rem = 0.82f, .fg_tok = IUI_TOK_SUCCESS_FG,
+                    IG_ROW(&(ig_row_t){ .gap = ig_rem(0.45f), .align_y = IG_START, .w = ig_pct(100.0f) }) {
+                        IG_ICON(IG_ICON_CHECK, &(ig_icon_spec_t){
+                            .size_rem = 0.82f, .fg_tok = IG_TOK_SUCCESS_FG,
                         });
-                        IUI_BOX(&(iui_box_t){ .layout = { .w = iui_grow(1.0f) } }) {
-                            IUI_TEXT(k_shipped[si], &(iui_text_t){
-                                .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY,
+                        IG_BOX(&(ig_box_t){ .layout = { .w = ig_grow(1.0f) } }) {
+                            IG_TEXT(k_shipped[si], &(ig_text_t){
+                                .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY,
                                 .wrap = true, .selectable = true,
                             });
                         }
@@ -904,23 +904,23 @@ static void manifesto_build_status_strip(iui_ctx_t *ctx, iui_bp_t bp) {
         }
 
         /* Right card: Next in v0.2.0 */
-        IUI_BOX(&(iui_box_t){
-            .layout = { .dir = IUI_DIR_COL, .pad = iui_pad_xy_rem(1.00f, 0.90f),
-                        .gap = iui_rem(0.50f), .w = iui_pct(100.0f) },
-            .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_NONE,
-                        .border_w = 0.0f, .radius_rem = 0.60f, .elev = IUI_ELEV_1 },
+        IG_BOX(&(ig_box_t){
+            .layout = { .dir = IG_DIR_COL, .pad = ig_pad_xy_rem(1.00f, 0.90f),
+                        .gap = ig_rem(0.50f), .w = ig_pct(100.0f) },
+            .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
+                        .border_w = 0.0f, .radius_rem = 0.60f, .elev = IG_ELEV_1 },
         }) {
-            IUI_TEXT("Next in v0.2.0", &(iui_text_t){
-                .role = IUI_TYPE_H3, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true,
+            IG_TEXT("Next in v0.2.0", &(ig_text_t){
+                .role = IG_TYPE_H3, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true,
             });
             for (int ni = 0; ni < 4; ni++) {
-                IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.45f), .align_y = IUI_START, .w = iui_pct(100.0f) }) {
-                    IUI_ICON(IUI_ICON_ARROW_RIGHT, &(iui_icon_spec_t){
-                        .size_rem = 0.82f, .fg_tok = IUI_TOK_FG_TERTIARY,
+                IG_ROW(&(ig_row_t){ .gap = ig_rem(0.45f), .align_y = IG_START, .w = ig_pct(100.0f) }) {
+                    IG_ICON(IG_ICON_ARROW_RIGHT, &(ig_icon_spec_t){
+                        .size_rem = 0.82f, .fg_tok = IG_TOK_FG_TERTIARY,
                     });
-                    IUI_BOX(&(iui_box_t){ .layout = { .w = iui_grow(1.0f) } }) {
-                        IUI_TEXT(k_next[ni], &(iui_text_t){
-                            .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY,
+                    IG_BOX(&(ig_box_t){ .layout = { .w = ig_grow(1.0f) } }) {
+                        IG_TEXT(k_next[ni], &(ig_text_t){
+                            .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY,
                             .wrap = true, .selectable = true,
                         });
                     }
@@ -931,27 +931,27 @@ static void manifesto_build_status_strip(iui_ctx_t *ctx, iui_bp_t bp) {
 }
 
 /* ── Compact Responsive 2-Column Sources Cited Grid (56rem, collapses to 1-col on narrow mobile) ── */
-static void manifesto_build_sources_grid(iui_ctx_t *ctx, site_app_t *app,
-                                         manifesto_cite_rt_t *cite_rt, iui_bp_t bp) {
-    iui_ctx_t *_iui_ctx = ctx;
-    IUI_COL(&(iui_col_t){ .gap = iui_rem(0.85f), .w = iui_pct(100.0f) }) {
-        IUI_COL(&(iui_col_t){ .gap = iui_rem(0.30f), .w = iui_pct(100.0f) }) {
-            IUI_TEXT("REFERENCES \xC2\xB7 CITATIONS", &(iui_text_t){
-                .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_ACCENT_FG, .wrap = true,
+static void manifesto_build_sources_grid(ig_ctx_t *ctx, site_app_t *app,
+                                         manifesto_cite_rt_t *cite_rt, ig_bp_t bp) {
+    ig_ctx_t *_ig_ctx = ctx;
+    IG_COL(&(ig_col_t){ .gap = ig_rem(0.85f), .w = ig_pct(100.0f) }) {
+        IG_COL(&(ig_col_t){ .gap = ig_rem(0.30f), .w = ig_pct(100.0f) }) {
+            IG_TEXT("REFERENCES \xC2\xB7 CITATIONS", &(ig_text_t){
+                .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_ACCENT_FG, .wrap = true,
             });
-            iui_node_t pa_h = IUI_TEXT("Sources Cited in This Essay", &(iui_text_t){
-                .role = IUI_TYPE_H2, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true,
+            ig_node_t pa_h = IG_TEXT("Sources Cited in This Essay", &(ig_text_t){
+                .role = IG_TYPE_H2, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true,
             });
-            iui_a11y_set_role(ctx, pa_h, IUI_A11Y_ROLE_HEADING);
-            iui_a11y_set_heading_level(ctx, pa_h, 2u);
+            ig_a11y_set_role(ctx, pa_h, IG_A11Y_ROLE_HEADING);
+            ig_a11y_set_heading_level(ctx, pa_h, 2u);
         }
 
-        manifesto_src_ud_t *src_uds = (manifesto_src_ud_t *)iui_scope_calloc(
+        manifesto_src_ud_t *src_uds = (manifesto_src_ud_t *)ig_scope_calloc(
             ctx, MANIFESTO_REF_COUNT, sizeof(manifesto_src_ud_t));
 
-        IUI_GRID(&(iui_grid_t){
-            .cols = (bp <= IUI_BP_SM) ? "1fr" : "repeat(auto-fit, minmax(22rem, 1fr))",
-            .gap  = iui_rem(0.65f),
+        IG_GRID(&(ig_grid_t){
+            .cols = (bp <= IG_BP_SM) ? "1fr" : "repeat(auto-fit, minmax(22rem, 1fr))",
+            .gap  = ig_rem(0.65f),
         }) {
             for (uint32_t r = 0u; r < MANIFESTO_REF_COUNT; r++) {
                 manifesto_src_ud_t *su = src_uds ? &src_uds[r] : NULL;
@@ -960,69 +960,69 @@ static void manifesto_build_sources_grid(iui_ctx_t *ctx, site_app_t *app,
                     su->label = k_manifesto_refs[r].title;
                     su->url   = k_manifesto_refs[r].url;
                 }
-                IUI_BOX(&(iui_box_t){
-                    .layout = { .dir = IUI_DIR_COL, .gap = iui_rem(0.40f),
-                                .pad = iui_pad_xy_rem(0.85f, 0.72f), .w = iui_pct(100.0f) },
-                    .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_NONE,
-                                .border_w = 0.0f, .radius_rem = 0.60f, .elev = IUI_ELEV_1 },
+                IG_BOX(&(ig_box_t){
+                    .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.40f),
+                                .pad = ig_pad_xy_rem(0.85f, 0.72f), .w = ig_pct(100.0f) },
+                    .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
+                                .border_w = 0.0f, .radius_rem = 0.60f, .elev = IG_ELEV_1 },
                 }) {
-                    if (cite_rt) cite_rt->ref_cards[r] = iui_builder_parent(ctx);
+                    if (cite_rt) cite_rt->ref_cards[r] = ig_builder_parent(ctx);
 
-                    IUI_ROW(&(iui_row_t){ .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER,
-                                          .gap = iui_rem(0.40f), .wrap = true, .w = iui_pct(100.0f) }) {
-                        IUI_BOX(&(iui_box_t){
-                            .layout = { .dir = IUI_DIR_ROW, .align_x = IUI_CENTER, .align_y = IUI_CENTER,
-                                        .pad = iui_pad_xy_rem(0.44f, 0.14f), .no_shrink = true },
-                            .style  = { .bg_tok = IUI_TOK_SURFACE_TINTED,
-                                        .border_tok = IUI_TOK_NONE,
+                    IG_ROW(&(ig_row_t){ .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER,
+                                          .gap = ig_rem(0.40f), .wrap = true, .w = ig_pct(100.0f) }) {
+                        IG_BOX(&(ig_box_t){
+                            .layout = { .dir = IG_DIR_ROW, .align_x = IG_CENTER, .align_y = IG_CENTER,
+                                        .pad = ig_pad_xy_rem(0.44f, 0.14f), .no_shrink = true },
+                            .style  = { .bg_tok = IG_TOK_SURFACE_TINTED,
+                                        .border_tok = IG_TOK_NONE,
                                         .border_w = 0.0f, .radius_rem = 0.75f },
                         }) {
-                            if (cite_rt) cite_rt->ref_badges[r] = iui_builder_parent(ctx);
-                            iui_node_t bt = IUI_TEXT(k_manifesto_refs[r].sym, &(iui_text_t){
-                                .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_ACCENT_FG, .no_shrink = true,
+                            if (cite_rt) cite_rt->ref_badges[r] = ig_builder_parent(ctx);
+                            ig_node_t bt = IG_TEXT(k_manifesto_refs[r].sym, &(ig_text_t){
+                                .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_ACCENT_FG, .no_shrink = true,
                             });
                             if (cite_rt) cite_rt->ref_badge_txts[r] = bt;
                             {
-                                iui_text_span_t bsp;
+                                ig_text_span_t bsp;
                                 memset(&bsp, 0, sizeof(bsp));
                                 bsp.start  = 0u;
                                 bsp.len    = (uint32_t)strlen(k_manifesto_refs[r].sym);
-                                bsp.fg_tok = IUI_TOK_ACCENT_FG;
+                                bsp.fg_tok = IG_TOK_ACCENT_FG;
                                 bsp.bold   = true;
-                                iui_node_set_text_spans(ctx, bt, &bsp, 1u);
+                                ig_node_set_text_spans(ctx, bt, &bsp, 1u);
                             }
                         }
-                        IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.30f), .align_y = IUI_CENTER }) {
+                        IG_ROW(&(ig_row_t){ .gap = ig_rem(0.30f), .align_y = IG_CENTER }) {
                             char open_a11y[128];
                             char copy_a11y[128];
                             snprintf(open_a11y, sizeof(open_a11y), "Open %s", k_manifesto_refs[r].title);
                             snprintf(copy_a11y, sizeof(copy_a11y), "Copy URL for %s", k_manifesto_refs[r].title);
-                            iui_node_t obtn = IUI_BUTTON(&(iui_btn_t){
+                            ig_node_t obtn = IG_BUTTON(&(ig_btn_t){
                                 .label      = "Open",
                                 .a11y_label = open_a11y,
-                                .icon       = IUI_ICON_ARROW_RIGHT,
-                                .variant    = IUI_BTN_TINTED,
+                                .icon       = IG_ICON_ARROW_RIGHT,
+                                .variant    = IG_BTN_TINTED,
                                 .on_click   = manifesto_on_open_source,
                                 .ud         = su,
                             });
                             if (cite_rt) cite_rt->ref_open_btns[r] = obtn;
-                            IUI_ICON_BUTTON(&(iui_icon_btn_t){
-                                .icon       = IUI_ICON_COPY,
+                            IG_ICON_BUTTON(&(ig_icon_btn_t){
+                                .icon       = IG_ICON_COPY,
                                 .a11y_label = copy_a11y,
                                 .tooltip    = "Copy URL",
-                                .variant    = IUI_BTN_GHOST,
+                                .variant    = IG_BTN_GHOST,
                                 .on_click   = manifesto_on_copy_source,
                                 .ud         = su,
                             });
                         }
                     }
 
-                    IUI_TEXT(k_manifesto_refs[r].title, &(iui_text_t){
-                        .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_PRIMARY,
+                    IG_TEXT(k_manifesto_refs[r].title, &(ig_text_t){
+                        .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY,
                         .wrap = true, .selectable = true,
                     });
-                    IUI_TEXT(k_manifesto_refs[r].note, &(iui_text_t){
-                        .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY,
+                    IG_TEXT(k_manifesto_refs[r].note, &(ig_text_t){
+                        .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY,
                         .wrap = true, .selectable = true,
                     });
                 }
@@ -1030,57 +1030,57 @@ static void manifesto_build_sources_grid(iui_ctx_t *ctx, site_app_t *app,
         }
 
         if (cite_rt) {
-            iui_effect_create(ctx, manifesto_cite_sync, cite_rt);
+            ig_effect_create(ctx, manifesto_cite_sync, cite_rt);
         }
     }
 }
 
-static void manifesto_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
+static void manifesto_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
     site_app_t *app = (site_app_t *)ud;
     float win_w = 1280.0f, win_h = 800.0f;
-    iui_win_size(ctx, app->win, &win_w, &win_h);
-    iui_bp_t bp = iui_breakpoint(iui_ctx_tokens(ctx), win_w);
-    bool compact = (bp <= IUI_BP_MD);
-    iui_len_t ch_gap = (bp <= IUI_BP_SM) ? iui_rem(1.05f) : iui_rem(1.35f); /* 2.70rem rhythm across dividers */
+    ig_win_size(ctx, app->win, &win_w, &win_h);
+    ig_bp_t bp = ig_breakpoint(ig_ctx_tokens(ctx), win_w);
+    bool compact = (bp <= IG_BP_MD);
+    ig_len_t ch_gap = (bp <= IG_BP_SM) ? ig_rem(1.05f) : ig_rem(1.35f); /* 2.70rem rhythm across dividers */
 
-    manifesto_pipe_rt_t *pipe_rt = (manifesto_pipe_rt_t *)iui_scope_calloc(ctx, 1u, sizeof(manifesto_pipe_rt_t));
+    manifesto_pipe_rt_t *pipe_rt = (manifesto_pipe_rt_t *)ig_scope_calloc(ctx, 1u, sizeof(manifesto_pipe_rt_t));
     if (pipe_rt) {
         pipe_rt->app         = app;
-        pipe_rt->pulse_sig   = iui_sig_f32(ctx, -1.0f);
-        pipe_rt->pulse_timer = IUI_TIMER_NULL;
+        pipe_rt->pulse_sig   = ig_sig_f32(ctx, -1.0f);
+        pipe_rt->pulse_timer = IG_TIMER_NULL;
     }
 
-    manifesto_cite_rt_t *cite_rt = (manifesto_cite_rt_t *)iui_scope_calloc(ctx, 1u, sizeof(manifesto_cite_rt_t));
+    manifesto_cite_rt_t *cite_rt = (manifesto_cite_rt_t *)ig_scope_calloc(ctx, 1u, sizeof(manifesto_cite_rt_t));
     if (cite_rt) {
         cite_rt->app        = app;
-        cite_rt->active_ref = iui_sig_i32(ctx, -1);
+        cite_rt->active_ref = ig_sig_i32(ctx, -1);
     }
 
-    IUI_MOUNT(ctx, parent) {
-        IUI_SCROLL(&(iui_scroll_t){
+    IG_MOUNT(ctx, parent) {
+        IG_SCROLL(&(ig_scroll_t){
             .scroll_y = true, .fill = true,
-            .pad = (bp <= IUI_BP_SM) ? iui_pad_trbl_rem(0.95f, 0.95f, 2.00f, 0.45f)
-                                     : iui_pad_trbl_rem(2.00f, 1.25f, 3.25f, 1.25f),
+            .pad = (bp <= IG_BP_SM) ? ig_pad_trbl_rem(0.95f, 0.95f, 2.00f, 0.45f)
+                                     : ig_pad_trbl_rem(2.00f, 1.25f, 3.25f, 1.25f),
         }) {
-            IUI_COL(&(iui_col_t){ .gap = iui_rem(1.5f), .align_x = IUI_CENTER, .w = iui_pct(100.0f) }) {
+            IG_COL(&(ig_col_t){ .gap = ig_rem(1.5f), .align_x = IG_CENTER, .w = ig_pct(100.0f) }) {
                 /* 56rem visual breakout stage with centered 44rem editorial prose tracks inside */
-                IUI_BOX(&(iui_box_t){
-                    .layout = { .dir = IUI_DIR_COL, .gap = ch_gap, .align_x = IUI_CENTER,
-                                .w = iui_pct(100.0f), .max_w = iui_rem(56.0f) },
-                    .role   = IUI_A11Y_ROLE_REGION, .a11y_label = "Ignite UI Manifesto",
+                IG_BOX(&(ig_box_t){
+                    .layout = { .dir = IG_DIR_COL, .gap = ch_gap, .align_x = IG_CENTER,
+                                .w = ig_pct(100.0f), .max_w = ig_rem(56.0f) },
+                    .role   = IG_A11Y_ROLE_REGION, .a11y_label = "Igni Manifesto",
                 }) {
                     /* ── HERO & STONEBREAK LABS PULL-QUOTE (44rem editorial track) ── */
-                    IUI_BOX(&(iui_box_t){
-                        .layout = { .dir = IUI_DIR_COL, .gap = iui_rem(0.95f),
-                                    .w = iui_pct(100.0f), .max_w = iui_rem(44.0f) },
+                    IG_BOX(&(ig_box_t){
+                        .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.95f),
+                                    .w = ig_pct(100.0f), .max_w = ig_rem(44.0f) },
                     }) {
-                        IUI_TEXT("MANIFESTO \xC2\xB7 STONEBREAK LABS",
-                                 &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_ACCENT_FG, .wrap = true });
-                        iui_node_t title = IUI_TEXT(
+                        IG_TEXT("MANIFESTO \xC2\xB7 STONEBREAK LABS",
+                                 &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_ACCENT_FG, .wrap = true });
+                        ig_node_t title = IG_TEXT(
                             "Why We Built a UI Framework in Plain C11",
-                            &(iui_text_t){ .role = IUI_TYPE_H1, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true });
-                        iui_a11y_set_role(ctx, title, IUI_A11Y_ROLE_HEADING);
-                        iui_a11y_set_heading_level(ctx, title, 1u);
+                            &(ig_text_t){ .role = IG_TYPE_H1, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true });
+                        ig_a11y_set_role(ctx, title, IG_A11Y_ROLE_HEADING);
+                        ig_a11y_set_heading_level(ctx, title, 1u);
 
                         (void)manifesto_build_cited_text(ctx, cite_rt,
                             "Building fast desktop software today usually forces a bad trade-off. "
@@ -1092,24 +1092,24 @@ static void manifesto_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud)
                             "packages, multi-megabyte binaries, and slow rebuild loops.");
 
                         /* Crisp Pull-Quote Callout with 3px left accent stripe */
-                        IUI_BOX(&(iui_box_t){
-                            .layout = { .dir = IUI_DIR_ROW, .w = iui_pct(100.0f), .gap = iui_rem(0.95f),
-                                        .pad = iui_pad_xy_rem(1.05f, 0.95f), .align_y = IUI_STRETCH },
-                            .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_NONE,
-                                        .border_w = 0.0f, .radius_rem = 0.70f, .elev = IUI_ELEV_1,
+                        IG_BOX(&(ig_box_t){
+                            .layout = { .dir = IG_DIR_ROW, .w = ig_pct(100.0f), .gap = ig_rem(0.95f),
+                                        .pad = ig_pad_xy_rem(1.05f, 0.95f), .align_y = IG_STRETCH },
+                            .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
+                                        .border_w = 0.0f, .radius_rem = 0.70f, .elev = IG_ELEV_1,
                                         .backdrop_blur = 20.0f },
                         }) {
-                            IUI_BOX(&(iui_box_t){
-                                .layout = { .w = iui_px(3.0f), .no_shrink = true },
-                                .style  = { .bg_tok = IUI_TOK_ACCENT, .radius_rem = 0.15f },
+                            IG_BOX(&(ig_box_t){
+                                .layout = { .w = ig_px(3.0f), .no_shrink = true },
+                                .style  = { .bg_tok = IG_TOK_ACCENT, .radius_rem = 0.15f },
                             }) {}
-                            IUI_COL(&(iui_col_t){ .gap = iui_rem(0.35f), .w = iui_grow(1.0f) }) {
-                                IUI_TEXT(
+                            IG_COL(&(ig_col_t){ .gap = ig_rem(0.35f), .w = ig_grow(1.0f) }) {
+                                IG_TEXT(
                                     "\"Handmade shouldn't take years, modern shouldn't be bloated, strict shouldn't be slow, and AI shouldn't be slop.\"",
-                                    &(iui_text_t){ .role = IUI_TYPE_H3, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true, .selectable = true });
-                                IUI_TEXT(
-                                    "Stonebreak Labs \xC2\xB7 Ignite UI brings fine-grained reactivity, GPU rendering, and automated verification down to plain C11.",
-                                    &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY, .wrap = true });
+                                    &(ig_text_t){ .role = IG_TYPE_H3, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true, .selectable = true });
+                                IG_TEXT(
+                                    "Stonebreak Labs \xC2\xB7 Igni brings fine-grained reactivity, GPU rendering, and automated verification down to plain C11.",
+                                    &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY, .wrap = true });
                             }
                         }
                     }
@@ -1117,9 +1117,9 @@ static void manifesto_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud)
                     manifesto_build_divider(ctx);
 
                     /* ── CHAPTER 01: STACK COLLAPSE & WHY NATIVE WINS ── */
-                    IUI_BOX(&(iui_box_t){
-                        .layout = { .dir = IUI_DIR_COL, .gap = iui_rem(0.75f),
-                                    .w = iui_pct(100.0f), .max_w = iui_rem(44.0f) },
+                    IG_BOX(&(ig_box_t){
+                        .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.75f),
+                                    .w = ig_pct(100.0f), .max_w = ig_rem(44.0f) },
                     }) {
                         manifesto_build_chapter_head(ctx,
                             "01 \xC2\xB7 STACK COLLAPSE & WHY NATIVE WINS",
@@ -1130,7 +1130,7 @@ static void manifesto_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud)
                             "wire beat native installers, and maintaining separate Win32, Cocoa, GTK, and browser "
                             "codebases cost more than the Electron tax. That moat is collapsing from both ends:");
 
-                        /* 4-row evidence card with uniform IUI_TOK_ACCENT_FG left bars */
+                        /* 4-row evidence card with uniform IG_TOK_ACCENT_FG left bars */
                         static const char *const k_sc_titles[4] = {
                             "Ahead-of-time native collapse",
                             "Compiled native over the wire",
@@ -1143,27 +1143,27 @@ static void manifesto_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud)
                             "Phoenix LiveView Native \xC2\xA7" "4 pioneered pushing lightweight UI updates over the wire to real native views instead of sluggish WebViews.",
                             "Native GPU-accelerated tools like Ghostty \xC2\xA7" "5 crush Electron on input latency, memory footprint, and frame pacing.",
                         };
-                        IUI_BOX(&(iui_box_t){
-                            .layout = { .dir = IUI_DIR_COL, .gap = iui_rem(0.60f),
-                                        .pad = iui_pad_xy_rem(0.95f, 0.85f), .w = iui_pct(100.0f) },
-                            .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_NONE,
-                                        .border_w = 0.0f, .radius_rem = 0.60f, .elev = IUI_ELEV_1 },
+                        IG_BOX(&(ig_box_t){
+                            .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.60f),
+                                        .pad = ig_pad_xy_rem(0.95f, 0.85f), .w = ig_pct(100.0f) },
+                            .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
+                                        .border_w = 0.0f, .radius_rem = 0.60f, .elev = IG_ELEV_1 },
                         }) {
                             for (int bi = 0; bi < 4; bi++) {
-                                IUI_BOX(&(iui_box_t){
-                                    .layout = { .dir = IUI_DIR_ROW, .align_y = IUI_STRETCH,
-                                                .gap = iui_rem(0.65f), .w = iui_pct(100.0f) },
+                                IG_BOX(&(ig_box_t){
+                                    .layout = { .dir = IG_DIR_ROW, .align_y = IG_STRETCH,
+                                                .gap = ig_rem(0.65f), .w = ig_pct(100.0f) },
                                 }) {
-                                    IUI_BOX(&(iui_box_t){
-                                        .layout = { .w = iui_px(2.0f), .min_h = iui_rem(1.1f), .no_shrink = true },
-                                        .style  = { .bg_tok = IUI_TOK_ACCENT_FG, .radius_rem = 0.10f },
+                                    IG_BOX(&(ig_box_t){
+                                        .layout = { .w = ig_px(2.0f), .min_h = ig_rem(1.1f), .no_shrink = true },
+                                        .style  = { .bg_tok = IG_TOK_ACCENT_FG, .radius_rem = 0.10f },
                                     }) {}
-                                    IUI_COL(&(iui_col_t){ .gap = iui_rem(0.14f), .w = iui_grow(1.0f) }) {
-                                        IUI_TEXT(k_sc_titles[bi], &(iui_text_t){
-                                            .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true,
+                                    IG_COL(&(ig_col_t){ .gap = ig_rem(0.14f), .w = ig_grow(1.0f) }) {
+                                        IG_TEXT(k_sc_titles[bi], &(ig_text_t){
+                                            .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true,
                                         });
                                         (void)manifesto_build_cited_text_ex(ctx, cite_rt, k_sc_bodies[bi],
-                                                                            IUI_TYPE_SMALL, IUI_TOK_FG_SECONDARY);
+                                                                            IG_TYPE_SMALL, IG_TOK_FG_SECONDARY);
                                     }
                                 }
                             }
@@ -1180,10 +1180,10 @@ static void manifesto_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud)
                     manifesto_build_divider(ctx);
 
                     /* ── CHAPTER 02: REACTIVITY & MEMORY (+ Interactive Pipeline Diagram Breakout) ── */
-                    IUI_COL(&(iui_col_t){ .gap = iui_rem(1.25f), .align_x = IUI_CENTER, .w = iui_pct(100.0f) }) {
-                        IUI_BOX(&(iui_box_t){
-                            .layout = { .dir = IUI_DIR_COL, .gap = iui_rem(0.65f),
-                                        .w = iui_pct(100.0f), .max_w = iui_rem(44.0f) },
+                    IG_COL(&(ig_col_t){ .gap = ig_rem(1.25f), .align_x = IG_CENTER, .w = ig_pct(100.0f) }) {
+                        IG_BOX(&(ig_box_t){
+                            .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.65f),
+                                        .w = ig_pct(100.0f), .max_w = ig_rem(44.0f) },
                         }) {
                             manifesto_build_chapter_head(ctx,
                                 "02 \xC2\xB7 REACTIVITY & MEMORY",
@@ -1204,69 +1204,69 @@ static void manifesto_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud)
                     manifesto_build_divider(ctx);
 
                     /* ── CHAPTER 03: C11 VS. RUST & GPUI (+ 2-Col Comparison Breakout) ── */
-                    IUI_COL(&(iui_col_t){ .gap = iui_rem(1.15f), .align_x = IUI_CENTER, .w = iui_pct(100.0f) }) {
-                        IUI_BOX(&(iui_box_t){
-                            .layout = { .dir = IUI_DIR_COL, .gap = iui_rem(0.65f),
-                                        .w = iui_pct(100.0f), .max_w = iui_rem(44.0f) },
+                    IG_COL(&(ig_col_t){ .gap = ig_rem(1.15f), .align_x = IG_CENTER, .w = ig_pct(100.0f) }) {
+                        IG_BOX(&(ig_box_t){
+                            .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.65f),
+                                        .w = ig_pct(100.0f), .max_w = ig_rem(44.0f) },
                         }) {
                             manifesto_build_chapter_head(ctx,
                                 "03 \xC2\xB7 C11 VS. RUST & GPUI",
                                 "Why C11 instead of Rust and GPUI?");
                             (void)manifesto_build_cited_text(ctx, cite_rt,
                                 "GPUI \xC2\xA7" "9 and Zed proved that a native GPU-first UI can match browser ergonomics while "
-                                "running far faster than Electron. We respect that work enormously. GPUI leads Ignite UI today "
-                                "on cross-platform maturity across macOS, Windows, and Linux. Ignite UI takes a different bet "
+                                "running far faster than Electron. We respect that work enormously. GPUI leads Igni today "
+                                "on cross-platform maturity across macOS, Windows, and Linux. Igni takes a different bet "
                                 "in plain ISO C11: zero crate bloat, instant rebuilds, a universal C ABI, and fine-grained leaf "
                                 "signals that skip layout altogether. The entire framework (retained core, Wayland and Vulkan "
                                 "backend, freestanding WebAssembly host, and all three GPU shader targets) measures "
-                                IUI_BENCH_LOC_FRAMEWORK_STR " lines with zero external core dependencies. The pure-C11 core is "
-                                IUI_BENCH_LOC_CORE_STR " lines. One engineer can read it in a day.");
+                                IG_BENCH_LOC_FRAMEWORK_STR " lines with zero external core dependencies. The pure-C11 core is "
+                                IG_BENCH_LOC_CORE_STR " lines. One engineer can read it in a day.");
                         }
 
-                        IUI_COL(&(iui_col_t){ .gap = iui_rem(0.65f), .w = iui_pct(100.0f) }) {
-                            IUI_GRID(&(iui_grid_t){
-                                .cols = (bp <= IUI_BP_SM) ? "1fr" : "repeat(auto-fit, minmax(21rem, 1fr))",
-                                .gap  = iui_rem(0.75f),
+                        IG_COL(&(ig_col_t){ .gap = ig_rem(0.65f), .w = ig_pct(100.0f) }) {
+                            IG_GRID(&(ig_grid_t){
+                                .cols = (bp <= IG_BP_SM) ? "1fr" : "repeat(auto-fit, minmax(21rem, 1fr))",
+                                .gap  = ig_rem(0.75f),
                             }) {
-                                IUI_BOX(&(iui_box_t){
-                                    .layout = { .dir = IUI_DIR_COL, .pad = iui_pad_xy_rem(1.00f, 0.85f),
-                                                .gap = iui_rem(0.35f), .w = iui_pct(100.0f) },
-                                    .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_NONE,
-                                                .border_w = 0.0f, .radius_rem = 0.55f, .elev = IUI_ELEV_1 },
+                                IG_BOX(&(ig_box_t){
+                                    .layout = { .dir = IG_DIR_COL, .pad = ig_pad_xy_rem(1.00f, 0.85f),
+                                                .gap = ig_rem(0.35f), .w = ig_pct(100.0f) },
+                                    .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
+                                                .border_w = 0.0f, .radius_rem = 0.55f, .elev = IG_ELEV_1 },
                                 }) {
-                                    IUI_TEXT("Where GPUI leads today", &(iui_text_t){
-                                        .role = IUI_TYPE_H3, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true,
+                                    IG_TEXT("Where GPUI leads today", &(ig_text_t){
+                                        .role = IG_TYPE_H3, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true,
                                     });
-                                    IUI_TEXT(
+                                    IG_TEXT(
                                         "Battle-tested daily inside Zed across macOS, Windows, and Linux, with mature native OS integration and a rich Rust ecosystem.",
-                                        &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true });
+                                        &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true });
                                 }
-                                IUI_BOX(&(iui_box_t){
-                                    .layout = { .dir = IUI_DIR_ROW, .pad = iui_pad_xy_rem(1.00f, 0.85f),
-                                                .gap = iui_rem(0.75f), .w = iui_pct(100.0f), .align_y = IUI_STRETCH },
-                                    .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_NONE,
-                                                .border_w = 0.0f, .radius_rem = 0.55f, .elev = IUI_ELEV_1 },
+                                IG_BOX(&(ig_box_t){
+                                    .layout = { .dir = IG_DIR_ROW, .pad = ig_pad_xy_rem(1.00f, 0.85f),
+                                                .gap = ig_rem(0.75f), .w = ig_pct(100.0f), .align_y = IG_STRETCH },
+                                    .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
+                                                .border_w = 0.0f, .radius_rem = 0.55f, .elev = IG_ELEV_1 },
                                 }) {
-                                    IUI_BOX(&(iui_box_t){
-                                        .layout = { .w = iui_px(3.0f), .no_shrink = true },
-                                        .style  = { .bg_tok = IUI_TOK_ACCENT, .radius_rem = 0.15f },
+                                    IG_BOX(&(ig_box_t){
+                                        .layout = { .w = ig_px(3.0f), .no_shrink = true },
+                                        .style  = { .bg_tok = IG_TOK_ACCENT, .radius_rem = 0.15f },
                                     }) {}
-                                    IUI_COL(&(iui_col_t){ .gap = iui_rem(0.35f), .w = iui_grow(1.0f) }) {
-                                        IUI_TEXT("Why Ignite UI bets on C11", &(iui_text_t){
-                                            .role = IUI_TYPE_H3, .fg_tok = IUI_TOK_ACCENT_FG, .wrap = true,
+                                    IG_COL(&(ig_col_t){ .gap = ig_rem(0.35f), .w = ig_grow(1.0f) }) {
+                                        IG_TEXT("Why Igni bets on C11", &(ig_text_t){
+                                            .role = IG_TYPE_H3, .fg_tok = IG_TOK_ACCENT_FG, .wrap = true,
                                         });
-                                        IUI_TEXT(
-                                            IUI_BENCH_CORE_WASM_RAW_STR " freestanding WebAssembly core (" IUI_BENCH_CORE_WASM_BR_STR " Brotli), ~0.5 ms shared-library hot-reloading, direct C ABI for any language, and 0-layout leaf signals.",
-                                            &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true });
+                                        IG_TEXT(
+                                            IG_BENCH_CORE_WASM_RAW_STR " freestanding WebAssembly core (" IG_BENCH_CORE_WASM_BR_STR " Brotli), ~0.5 ms shared-library hot-reloading, direct C ABI for any language, and 0-layout leaf signals.",
+                                            &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true });
                                     }
                                 }
                             }
-                            IUI_ROW(&(iui_row_t){ .align_x = IUI_START, .w = iui_pct(100.0f) }) {
-                                IUI_BUTTON(&(iui_btn_t){
+                            IG_ROW(&(ig_row_t){ .align_x = IG_START, .w = ig_pct(100.0f) }) {
+                                IG_BUTTON(&(ig_btn_t){
                                     .label      = "Inspect full codebase breakdown",
                                     .a11y_label = "Inspect full codebase breakdown in Benchmarks",
-                                    .icon       = IUI_ICON_ARROW_RIGHT,
-                                    .variant    = IUI_BTN_GHOST,
+                                    .icon       = IG_ICON_ARROW_RIGHT,
+                                    .variant    = IG_BTN_GHOST,
                                     .on_click   = manifesto_on_go_bench,
                                     .ud         = app,
                                 });
@@ -1277,10 +1277,10 @@ static void manifesto_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud)
                     manifesto_build_divider(ctx);
 
                     /* ── CHAPTER 04: PLAIN .C OVER UI LANGUAGES (+ Distinct GPU Math Beat) ── */
-                    IUI_COL(&(iui_col_t){ .gap = iui_rem(1.15f), .align_x = IUI_CENTER, .w = iui_pct(100.0f) }) {
-                        IUI_BOX(&(iui_box_t){
-                            .layout = { .dir = IUI_DIR_COL, .gap = iui_rem(0.65f),
-                                        .w = iui_pct(100.0f), .max_w = iui_rem(44.0f) },
+                    IG_COL(&(ig_col_t){ .gap = ig_rem(1.15f), .align_x = IG_CENTER, .w = ig_pct(100.0f) }) {
+                        IG_BOX(&(ig_box_t){
+                            .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.65f),
+                                        .w = ig_pct(100.0f), .max_w = ig_rem(44.0f) },
                         }) {
                             manifesto_build_chapter_head(ctx,
                                 "04 \xC2\xB7 PLAIN .C OVER UI LANGUAGES",
@@ -1288,67 +1288,67 @@ static void manifesto_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud)
                             (void)manifesto_build_cited_text(ctx, cite_rt,
                                 "Every custom UI language or template preprocessor adds friction. You inherit extra build "
                                 "steps, opaque compiler errors, broken debuggers, and another dialect for both engineers "
-                                "and coding agents to misread. Ignite UI keeps every screen, component, and reactive binding "
+                                "and coding agents to misread. Igni keeps every screen, component, and reactive binding "
                                 "in plain ISO C11 using designated initializers and a handful of small macros. Your compiler "
                                 "type-checks every prop, your debugger steps straight into layout code, and every standard "
                                 "C tool works out of the box.");
                         }
 
                         /* Distinct visual sub-beat: Direct Math over Heavy Rendering Stacks (56rem) */
-                        IUI_COL(&(iui_col_t){ .gap = iui_rem(0.75f), .align_x = IUI_CENTER, .w = iui_pct(100.0f) }) {
-                            IUI_BOX(&(iui_box_t){
-                                .layout = { .dir = IUI_DIR_COL, .gap = iui_rem(0.25f),
-                                            .w = iui_pct(100.0f), .max_w = iui_rem(44.0f) },
+                        IG_COL(&(ig_col_t){ .gap = ig_rem(0.75f), .align_x = IG_CENTER, .w = ig_pct(100.0f) }) {
+                            IG_BOX(&(ig_box_t){
+                                .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.25f),
+                                            .w = ig_pct(100.0f), .max_w = ig_rem(44.0f) },
                             }) {
-                                IUI_TEXT("DIRECT MATH OVER HEAVY RENDERING STACKS", &(iui_text_t){
-                                    .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_ACCENT_FG, .wrap = true,
+                                IG_TEXT("DIRECT MATH OVER HEAVY RENDERING STACKS", &(ig_text_t){
+                                    .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_ACCENT_FG, .wrap = true,
                                 });
-                                IUI_TEXT(
+                                IG_TEXT(
                                     "The same refusal to pile on abstraction shapes the GPU renderer. Instead of multi-pass shadow atlases or brittle subpixel hacks, two closed-form techniques handle depth and typography.",
-                                    &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true, .selectable = true });
+                                    &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true, .selectable = true });
                             }
 
-                            IUI_GRID(&(iui_grid_t){
-                                .cols = (bp <= IUI_BP_SM) ? "1fr" : "repeat(auto-fit, minmax(21rem, 1fr))",
-                                .gap  = iui_rem(0.75f),
+                            IG_GRID(&(ig_grid_t){
+                                .cols = (bp <= IG_BP_SM) ? "1fr" : "repeat(auto-fit, minmax(21rem, 1fr))",
+                                .gap  = ig_rem(0.75f),
                             }) {
-                                IUI_BOX(&(iui_box_t){
-                                    .layout = { .dir = IUI_DIR_ROW, .pad = iui_pad_xy_rem(1.00f, 0.85f),
-                                                .gap = iui_rem(0.75f), .w = iui_pct(100.0f), .align_y = IUI_STRETCH },
-                                    .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_NONE,
-                                                .border_w = 0.0f, .radius_rem = 0.55f, .elev = IUI_ELEV_1 },
+                                IG_BOX(&(ig_box_t){
+                                    .layout = { .dir = IG_DIR_ROW, .pad = ig_pad_xy_rem(1.00f, 0.85f),
+                                                .gap = ig_rem(0.75f), .w = ig_pct(100.0f), .align_y = IG_STRETCH },
+                                    .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
+                                                .border_w = 0.0f, .radius_rem = 0.55f, .elev = IG_ELEV_1 },
                                 }) {
-                                    IUI_BOX(&(iui_box_t){
-                                        .layout = { .w = iui_px(2.0f), .no_shrink = true },
-                                        .style  = { .bg_tok = IUI_TOK_ACCENT_FG, .radius_rem = 0.10f },
+                                    IG_BOX(&(ig_box_t){
+                                        .layout = { .w = ig_px(2.0f), .no_shrink = true },
+                                        .style  = { .bg_tok = IG_TOK_ACCENT_FG, .radius_rem = 0.10f },
                                     }) {}
-                                    IUI_COL(&(iui_col_t){ .gap = iui_rem(0.32f), .w = iui_grow(1.0f) }) {
-                                        IUI_TEXT("Single-Quad Analytical Shadows", &(iui_text_t){
-                                            .role = IUI_TYPE_H3, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true,
+                                    IG_COL(&(ig_col_t){ .gap = ig_rem(0.32f), .w = ig_grow(1.0f) }) {
+                                        IG_TEXT("Single-Quad Analytical Shadows", &(ig_text_t){
+                                            .role = IG_TYPE_H3, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true,
                                         });
                                         (void)manifesto_build_cited_text_ex(ctx, cite_rt,
                                             "Evan Wallace's closed-form Gaussian integral \xC2\xA7" "10 evaluates smooth rounded-rectangle drop shadows in a single fragment pass. Zero offscreen blur targets and zero shadow atlas memory.",
-                                            IUI_TYPE_SMALL, IUI_TOK_FG_SECONDARY);
+                                            IG_TYPE_SMALL, IG_TOK_FG_SECONDARY);
                                     }
                                 }
 
-                                IUI_BOX(&(iui_box_t){
-                                    .layout = { .dir = IUI_DIR_ROW, .pad = iui_pad_xy_rem(1.00f, 0.85f),
-                                                .gap = iui_rem(0.75f), .w = iui_pct(100.0f), .align_y = IUI_STRETCH },
-                                    .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_NONE,
-                                                .border_w = 0.0f, .radius_rem = 0.55f, .elev = IUI_ELEV_1 },
+                                IG_BOX(&(ig_box_t){
+                                    .layout = { .dir = IG_DIR_ROW, .pad = ig_pad_xy_rem(1.00f, 0.85f),
+                                                .gap = ig_rem(0.75f), .w = ig_pct(100.0f), .align_y = IG_STRETCH },
+                                    .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
+                                                .border_w = 0.0f, .radius_rem = 0.55f, .elev = IG_ELEV_1 },
                                 }) {
-                                    IUI_BOX(&(iui_box_t){
-                                        .layout = { .w = iui_px(2.0f), .no_shrink = true },
-                                        .style  = { .bg_tok = IUI_TOK_ACCENT_FG, .radius_rem = 0.10f },
+                                    IG_BOX(&(ig_box_t){
+                                        .layout = { .w = ig_px(2.0f), .no_shrink = true },
+                                        .style  = { .bg_tok = IG_TOK_ACCENT_FG, .radius_rem = 0.10f },
                                     }) {}
-                                    IUI_COL(&(iui_col_t){ .gap = iui_rem(0.32f), .w = iui_grow(1.0f) }) {
-                                        IUI_TEXT("OLED-Safe Grayscale Text", &(iui_text_t){
-                                            .role = IUI_TYPE_H3, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true,
+                                    IG_COL(&(ig_col_t){ .gap = ig_rem(0.32f), .w = ig_grow(1.0f) }) {
+                                        IG_TEXT("OLED-Safe Grayscale Text", &(ig_text_t){
+                                            .role = IG_TYPE_H3, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true,
                                         });
                                         (void)manifesto_build_cited_text_ex(ctx, cite_rt,
                                             "FreeType vertical-only hinting and native stem darkening \xC2\xA7" "11 pair with 4-phase horizontal positioning and linear-light coverage calibration. Text stays crisp on QD-OLED and WOLED panels with zero RGB fringing.",
-                                            IUI_TYPE_SMALL, IUI_TOK_FG_SECONDARY);
+                                            IG_TYPE_SMALL, IG_TOK_FG_SECONDARY);
                                     }
                                 }
                             }
@@ -1358,10 +1358,10 @@ static void manifesto_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud)
                     manifesto_build_divider(ctx);
 
                     /* ── CHAPTER 05: BUILT-IN VERIFICATION (+ Live Self-Auditor & verify_window.c) ── */
-                    IUI_COL(&(iui_col_t){ .gap = iui_rem(1.25f), .align_x = IUI_CENTER, .w = iui_pct(100.0f) }) {
-                        IUI_BOX(&(iui_box_t){
-                            .layout = { .dir = IUI_DIR_COL, .gap = iui_rem(0.65f),
-                                        .w = iui_pct(100.0f), .max_w = iui_rem(44.0f) },
+                    IG_COL(&(ig_col_t){ .gap = ig_rem(1.25f), .align_x = IG_CENTER, .w = ig_pct(100.0f) }) {
+                        IG_BOX(&(ig_box_t){
+                            .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.65f),
+                                        .w = ig_pct(100.0f), .max_w = ig_rem(44.0f) },
                         }) {
                             manifesto_build_chapter_head(ctx,
                                 "05 \xC2\xB7 BUILT-IN VERIFICATION",
@@ -1371,8 +1371,8 @@ static void manifesto_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud)
                                 "unreadable low-contrast text misses the point. Borrowing from SQLite's testing discipline "
                                 "\xC2\xA7" "12 and TigerBeetle's TigerStyle budgets \xC2\xA7" "13, verification belongs inside "
                                 "the build itself. W3C WCAG 2.2 and axe-core \xC2\xA7" "14 showed accessibility can be checked "
-                                "mechanically. Because Ignite UI owns its layout solver and color tokens, the runtime runs "
-                                IUI_BENCH_AUDIT_RULE_COUNT_STR " deterministic WCAG 2.2 AA and geometric checks on any live "
+                                "mechanically. Because Igni owns its layout solver and color tokens, the runtime runs "
+                                IG_BENCH_AUDIT_RULE_COUNT_STR " deterministic WCAG 2.2 AA and geometric checks on any live "
                                 "window in under a millisecond and outputs exact coordinates and contrast ratios as JSON.");
                         }
 
@@ -1382,10 +1382,10 @@ static void manifesto_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud)
                     manifesto_build_divider(ctx);
 
                     /* ── CHAPTER 06: AGENT-NATIVE CLI TOOLING (+ 5-Row Monospace igni Strip) ── */
-                    IUI_COL(&(iui_col_t){ .gap = iui_rem(1.20f), .align_x = IUI_CENTER, .w = iui_pct(100.0f) }) {
-                        IUI_BOX(&(iui_box_t){
-                            .layout = { .dir = IUI_DIR_COL, .gap = iui_rem(0.65f),
-                                        .w = iui_pct(100.0f), .max_w = iui_rem(44.0f) },
+                    IG_COL(&(ig_col_t){ .gap = ig_rem(1.20f), .align_x = IG_CENTER, .w = ig_pct(100.0f) }) {
+                        IG_BOX(&(ig_box_t){
+                            .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.65f),
+                                        .w = ig_pct(100.0f), .max_w = ig_rem(44.0f) },
                         }) {
                             manifesto_build_chapter_head(ctx,
                                 "06 \xC2\xB7 AGENT-NATIVE CLI TOOLING",
@@ -1398,8 +1398,8 @@ static void manifesto_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud)
                                 "Both Armin Ronacher \xC2\xA7" "15 and Anthropic's agent engineering team \xC2\xA7" "16 "
                                 "reached the same conclusion: composable command-line tools beat bloated GUI wrappers and "
                                 "heavy MCP plumbing on token cost, speed, and reliability. Text in, JSON out, self-describing "
-                                "via --help, and scriptable from any shell. Ignite UI compiles its entire toolchain into one "
-                                IUI_BENCH_IGNI_MUSL_STR " static executable, igni (" IUI_BENCH_TOOL_COUNT_STR " subcommands), "
+                                "via --help, and scriptable from any shell. Igni compiles its entire toolchain into one "
+                                IG_BENCH_IGNI_MUSL_STR " static executable, igni (" IG_BENCH_TOOL_COUNT_STR " subcommands), "
                                 "wired directly into the scene graph so humans and agents share the exact same deterministic "
                                 "terminal loop.");
                         }
@@ -1410,29 +1410,29 @@ static void manifesto_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud)
                     manifesto_build_divider(ctx);
 
                     /* ── CHAPTER 07: HONEST RELEASE STATUS & CLOSING SIGN-OFF ── */
-                    IUI_COL(&(iui_col_t){ .gap = iui_rem(1.15f), .align_x = IUI_CENTER, .w = iui_pct(100.0f) }) {
-                        IUI_BOX(&(iui_box_t){
-                            .layout = { .dir = IUI_DIR_COL, .gap = iui_rem(0.50f),
-                                        .w = iui_pct(100.0f), .max_w = iui_rem(44.0f) },
+                    IG_COL(&(ig_col_t){ .gap = ig_rem(1.15f), .align_x = IG_CENTER, .w = ig_pct(100.0f) }) {
+                        IG_BOX(&(ig_box_t){
+                            .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.50f),
+                                        .w = ig_pct(100.0f), .max_w = ig_rem(44.0f) },
                         }) {
                             manifesto_build_chapter_head(ctx,
-                                "07 \xC2\xB7 WHERE " IGNITE_UI_VERSION_TAG " STANDS",
-                                "Where " IGNITE_UI_VERSION_TAG " stands today, and what comes next");
+                                "07 \xC2\xB7 WHERE " IGNI_VERSION_TAG " STANDS",
+                                "Where " IGNI_VERSION_TAG " stands today, and what comes next");
                         }
 
                         manifesto_build_status_strip(ctx, bp);
 
                         /* Crisp 2-sentence closing manifesto sign-off (44rem editorial track) */
-                        IUI_BOX(&(iui_box_t){
-                            .layout = { .dir = IUI_DIR_COL, .gap = iui_rem(0.45f),
-                                        .w = iui_pct(100.0f), .max_w = iui_rem(44.0f) },
+                        IG_BOX(&(ig_box_t){
+                            .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.45f),
+                                        .w = ig_pct(100.0f), .max_w = ig_rem(44.0f) },
                         }) {
-                            IUI_TEXT(
+                            IG_TEXT(
                                 "Software does not need a gigabyte of runtime scaffolding to feel fast, legible, and accessible. Plain C11, direct GPU math, and build-time verification are enough to ship native software that runs everywhere.",
-                                &(iui_text_t){ .role = IUI_TYPE_H3, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true, .selectable = true });
-                            IUI_TEXT(
-                                "Stonebreak Labs \xC2\xB7 Ignite UI " IGNITE_UI_VERSION_TAG,
-                                &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY, .wrap = true });
+                                &(ig_text_t){ .role = IG_TYPE_H3, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true, .selectable = true });
+                            IG_TEXT(
+                                "Stonebreak Labs \xC2\xB7 Igni " IGNI_VERSION_TAG,
+                                &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY, .wrap = true });
                         }
                     }
 
@@ -1442,24 +1442,24 @@ static void manifesto_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud)
                     manifesto_build_sources_grid(ctx, app, cite_rt, bp);
 
                     /* ── NEXT STEPS FOOTER ── */
-                    IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.60f), .wrap = true, .w = iui_pct(100.0f) }) {
-                        IUI_BUTTON(&(iui_btn_t){
+                    IG_ROW(&(ig_row_t){ .gap = ig_rem(0.60f), .wrap = true, .w = ig_pct(100.0f) }) {
+                        IG_BUTTON(&(ig_btn_t){
                             .label = compact ? "Components" : "Explore Component Wiki",
                             .a11y_label = "Explore Component Wiki",
-                            .icon = IUI_ICON_LAYERS,
-                            .variant = IUI_BTN_SOLID, .on_click = manifesto_on_go_comp, .ud = app,
+                            .icon = IG_ICON_LAYERS,
+                            .variant = IG_BTN_SOLID, .on_click = manifesto_on_go_comp, .ud = app,
                         });
-                        IUI_BUTTON(&(iui_btn_t){
+                        IG_BUTTON(&(ig_btn_t){
                             .label = compact ? "Docs Wiki" : "Read Documentation",
                             .a11y_label = "Read Documentation Wiki",
-                            .icon = IUI_ICON_ARROW_RIGHT,
-                            .variant = IUI_BTN_TINTED, .on_click = manifesto_on_go_docs, .ud = app,
+                            .icon = IG_ICON_ARROW_RIGHT,
+                            .variant = IG_BTN_TINTED, .on_click = manifesto_on_go_docs, .ud = app,
                         });
-                        IUI_BUTTON(&(iui_btn_t){
+                        IG_BUTTON(&(ig_btn_t){
                             .label = compact ? "Benchmarks" : "Measured Benchmarks",
                             .a11y_label = "View Verified Benchmarks",
-                            .icon = IUI_ICON_ZAP,
-                            .variant = IUI_BTN_SURFACE, .on_click = manifesto_on_go_bench, .ud = app,
+                            .icon = IG_ICON_ZAP,
+                            .variant = IG_BTN_SURFACE, .on_click = manifesto_on_go_bench, .ud = app,
                         });
                     }
                 }
@@ -1468,4 +1468,4 @@ static void manifesto_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud)
     }
 }
 
-#endif /* IGNITE_FLAGSHIP_SITE_VIEW_MANIFESTO_H */
+#endif /* IGNI_FLAGSHIP_SITE_VIEW_MANIFESTO_H */

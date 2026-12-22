@@ -1,12 +1,12 @@
 /*
- * Ignite UI — Linux System Monitor (examples/sysmon/main.c)
+ * Igni — Linux System Monitor (examples/sysmon/main.c)
  *
  * Practical everyday desktop monitor reading live /proc/stat, /proc/meminfo,
  * /proc/loadavg, and /proc/<pid>/stat on a 1000ms scope-owned timer.
  */
 #define _POSIX_C_SOURCE 200809L
 
-#include <igniteui/igniteui.h>
+#include <igni/igni.h>
 
 #include <ctype.h>
 #include <dirent.h>
@@ -30,7 +30,7 @@ typedef struct {
 } proc_entry_t;
 
 typedef struct {
-    iui_win_t      win;
+    ig_win_t      win;
     bool           has_prev_cpu;
     uint64_t       prev_idle;
     uint64_t       prev_total;
@@ -45,26 +45,26 @@ typedef struct {
     const char    *cell_ptrs[SYSMON_SHOW_ROWS * 5u];
     uint32_t       shown_rows;
     int32_t        selected_pid;
-    iui_node_t     pause_icon_node;
-    iui_node_t     table_node;
+    ig_node_t     pause_icon_node;
+    ig_node_t     table_node;
     int32_t        focused_row_idx;
     bool           restore_table_focus;
 
     /* Compile-time type-safe M9 signals */
-    iui_sig_bool_t paused;
-    iui_sig_f32_t  cpu_frac;
-    iui_sig_f32_t  mem_frac;
-    iui_sig_str_t  cpu_label;
-    iui_sig_str_t  mem_label;
-    iui_sig_str_t  load_label;
-    iui_sig_str_t  pause_label;
-    iui_sig_str_t  proc_detail;
-    iui_sig_i32_t  spark_ver;
-    iui_sig_i32_t  sort_mode;  /* 0=Memory, 1=CPU, 2=PID, 3=Name */
-    iui_sig_i32_t  table_ver;
-    iui_sig_i32_t  sel_row;
-    iui_doc_t      filter_doc;
-    iui_sig_str_t  filter_str;
+    ig_sig_bool_t paused;
+    ig_sig_f32_t  cpu_frac;
+    ig_sig_f32_t  mem_frac;
+    ig_sig_str_t  cpu_label;
+    ig_sig_str_t  mem_label;
+    ig_sig_str_t  load_label;
+    ig_sig_str_t  pause_label;
+    ig_sig_str_t  proc_detail;
+    ig_sig_i32_t  spark_ver;
+    ig_sig_i32_t  sort_mode;  /* 0=Memory, 1=CPU, 2=PID, 3=Name */
+    ig_sig_i32_t  table_ver;
+    ig_sig_i32_t  sel_row;
+    ig_doc_t      filter_doc;
+    ig_sig_str_t  filter_str;
 } sysmon_state_t;
 
 static bool str_icontains(const char *hay, const char *needle) {
@@ -260,9 +260,9 @@ static const char *proc_state_name(char st) {
     }
 }
 
-static void update_proc_inspector(iui_ctx_t *ctx, sysmon_state_t *s) {
+static void update_proc_inspector(ig_ctx_t *ctx, sysmon_state_t *s) {
     if (s->selected_pid <= 0) {
-        iui_set(ctx, s->proc_detail, "Click any process row to inspect PID, state, memory, threads, and command.");
+        ig_set(ctx, s->proc_detail, "Click any process row to inspect PID, state, memory, threads, and command.");
         return;
     }
     const proc_entry_t *found = NULL;
@@ -270,7 +270,7 @@ static void update_proc_inspector(iui_ctx_t *ctx, sysmon_state_t *s) {
         if (s->procs[i].pid == s->selected_pid) { found = &s->procs[i]; break; }
     }
     if (!found) {
-        iui_set(ctx, s->proc_detail, "Selected process exited — click another row to inspect.");
+        ig_set(ctx, s->proc_detail, "Selected process exited — click another row to inspect.");
         return;
     }
     char detail[320];
@@ -280,67 +280,67 @@ static void update_proc_inspector(iui_ctx_t *ctx, sysmon_state_t *s) {
              (double)found->rss_mib, (int)found->threads,
              found->threads == 1 ? "thread" : "threads",
              (double)found->cpu_sec, found->cmdline);
-    iui_set(ctx, s->proc_detail, detail);
+    ig_set(ctx, s->proc_detail, detail);
 }
 
-static void on_select_proc(iui_ctx_t *ctx, int32_t orig_row, void *ud) {
+static void on_select_proc(ig_ctx_t *ctx, int32_t orig_row, void *ud) {
     sysmon_state_t *s = (sysmon_state_t *)ud;
     if (orig_row < 0 || (uint32_t)orig_row >= s->shown_rows) return;
     s->selected_pid = s->shown_procs[orig_row].pid;
     update_proc_inspector(ctx, s);
 }
 
-static int32_t sysmon_find_focused_row(iui_ctx_t *ctx, iui_node_t table_node, iui_node_t focus) {
-    if (iui_node_is_null(table_node) || iui_node_is_null(focus) ||
-        !iui_node_is_alive(ctx, table_node) || !iui_node_is_alive(ctx, focus)) {
+static int32_t sysmon_find_focused_row(ig_ctx_t *ctx, ig_node_t table_node, ig_node_t focus) {
+    if (ig_node_is_null(table_node) || ig_node_is_null(focus) ||
+        !ig_node_is_alive(ctx, table_node) || !ig_node_is_alive(ctx, focus)) {
         return -1;
     }
-    iui_node_t inner = iui_node_first_child(ctx, table_node);
-    if (iui_node_is_null(inner)) return -1;
+    ig_node_t inner = ig_node_first_child(ctx, table_node);
+    if (ig_node_is_null(inner)) return -1;
     int32_t row_idx = -1;
-    for (iui_node_t c = iui_node_first_child(ctx, inner);
-         !iui_node_is_null(c);
-         c = iui_node_next_sibling(ctx, c)) {
-        iui_a11y_info_t info;
-        if (!iui_a11y_get_info(ctx, c, &info)) continue;
-        if (info.role != IUI_A11Y_ROLE_ROW) continue;
-        if ((info.states & IUI_A11Y_STATE_FOCUSABLE) == 0u) continue;
+    for (ig_node_t c = ig_node_first_child(ctx, inner);
+         !ig_node_is_null(c);
+         c = ig_node_next_sibling(ctx, c)) {
+        ig_a11y_info_t info;
+        if (!ig_a11y_get_info(ctx, c, &info)) continue;
+        if (info.role != IG_A11Y_ROLE_ROW) continue;
+        if ((info.states & IG_A11Y_STATE_FOCUSABLE) == 0u) continue;
         row_idx++;
-        if (iui_node_eq(c, focus)) return row_idx;
+        if (ig_node_eq(c, focus)) return row_idx;
     }
     return -1;
 }
 
-static iui_node_t sysmon_get_table_row_node(iui_ctx_t *ctx, iui_node_t table_node, int32_t target_idx) {
-    if (target_idx < 0 || iui_node_is_null(table_node) || !iui_node_is_alive(ctx, table_node)) {
-        return IUI_NODE_NULL;
+static ig_node_t sysmon_get_table_row_node(ig_ctx_t *ctx, ig_node_t table_node, int32_t target_idx) {
+    if (target_idx < 0 || ig_node_is_null(table_node) || !ig_node_is_alive(ctx, table_node)) {
+        return IG_NODE_NULL;
     }
-    iui_node_t inner = iui_node_first_child(ctx, table_node);
-    if (iui_node_is_null(inner)) return IUI_NODE_NULL;
+    ig_node_t inner = ig_node_first_child(ctx, table_node);
+    if (ig_node_is_null(inner)) return IG_NODE_NULL;
     int32_t row_idx = -1;
-    for (iui_node_t c = iui_node_first_child(ctx, inner);
-         !iui_node_is_null(c);
-         c = iui_node_next_sibling(ctx, c)) {
-        iui_a11y_info_t info;
-        if (!iui_a11y_get_info(ctx, c, &info)) continue;
-        if (info.role != IUI_A11Y_ROLE_ROW) continue;
-        if ((info.states & IUI_A11Y_STATE_FOCUSABLE) == 0u) continue;
+    for (ig_node_t c = ig_node_first_child(ctx, inner);
+         !ig_node_is_null(c);
+         c = ig_node_next_sibling(ctx, c)) {
+        ig_a11y_info_t info;
+        if (!ig_a11y_get_info(ctx, c, &info)) continue;
+        if (info.role != IG_A11Y_ROLE_ROW) continue;
+        if ((info.states & IG_A11Y_STATE_FOCUSABLE) == 0u) continue;
         row_idx++;
         if (row_idx == target_idx) return c;
     }
-    return IUI_NODE_NULL;
+    return IG_NODE_NULL;
 }
 
-static void rebuild_process_cells(iui_ctx_t *ctx, sysmon_state_t *s) {
+static void rebuild_process_cells(ig_ctx_t *ctx, sysmon_state_t *s) {
     /* Preserve active keyboard/pointer focus across 1s /proc table remounts */
-    int32_t frow = sysmon_find_focused_row(ctx, s->table_node, iui_focus_get(ctx));
+    int32_t frow = sysmon_find_focused_row(ctx, s->table_node, ig_focus_get(ctx));
     if (frow >= 0) {
         s->focused_row_idx     = frow;
         s->restore_table_focus = true;
     }
 
-    const char *q = iui_get(ctx, s->filter_str);
-    g_sort_mode = iui_get(ctx, s->sort_mode);
+    const char *q = ig_get(ctx, s->filter_str);
+    g_sort_mode = ig_get(ctx, s->sort_mode);
     if (s->proc_count > 1u) {
         qsort(s->procs, s->proc_count, sizeof(proc_entry_t), cmp_proc);
     }
@@ -365,12 +365,12 @@ static void rebuild_process_cells(iui_ctx_t *ctx, sysmon_state_t *s) {
         out++;
     }
     s->shown_rows = out;
-    iui_set(ctx, s->sel_row, sel_idx);
+    ig_set(ctx, s->sel_row, sel_idx);
     update_proc_inspector(ctx, s);
-    iui_set(ctx, s->table_ver, iui_get(ctx, s->table_ver) + 1);
+    ig_set(ctx, s->table_ver, ig_get(ctx, s->table_ver) + 1);
 }
 
-static void sample_all(iui_ctx_t *ctx, sysmon_state_t *s) {
+static void sample_all(ig_ctx_t *ctx, sysmon_state_t *s) {
     float cpu = sample_cpu_pct(s);
     float used_g = 0.0f, tot_g = 0.0f, mem_pct = 0.0f, swap_g = 0.0f;
     sample_memory(&used_g, &tot_g, &mem_pct, &swap_g);
@@ -384,82 +384,82 @@ static void sample_all(iui_ctx_t *ctx, sysmon_state_t *s) {
     sample_loadavg(l_lbl, sizeof(l_lbl));
     scan_processes(s);
 
-    IUI_BATCH(ctx) {
-        iui_set(ctx, s->cpu_frac, cpu / 100.0f);
-        iui_set(ctx, s->mem_frac, mem_pct / 100.0f);
-        iui_set(ctx, s->cpu_label, c_lbl);
-        iui_set(ctx, s->mem_label, m_lbl);
-        iui_set(ctx, s->load_label, l_lbl);
-        iui_set(ctx, s->spark_ver, iui_get(ctx, s->spark_ver) + 1);
+    IG_BATCH(ctx) {
+        ig_set(ctx, s->cpu_frac, cpu / 100.0f);
+        ig_set(ctx, s->mem_frac, mem_pct / 100.0f);
+        ig_set(ctx, s->cpu_label, c_lbl);
+        ig_set(ctx, s->mem_label, m_lbl);
+        ig_set(ctx, s->load_label, l_lbl);
+        ig_set(ctx, s->spark_ver, ig_get(ctx, s->spark_ver) + 1);
         rebuild_process_cells(ctx, s);
     }
 }
 
-static void on_sample_timer(iui_ctx_t *ctx, void *ud) {
+static void on_sample_timer(ig_ctx_t *ctx, void *ud) {
     sysmon_state_t *s = (sysmon_state_t *)ud;
-    if (!iui_get(ctx, s->paused)) sample_all(ctx, s);
+    if (!ig_get(ctx, s->paused)) sample_all(ctx, s);
 }
 
-static void on_toggle_pause(iui_ev_t *ev, void *ud) {
+static void on_toggle_pause(ig_ev_t *ev, void *ud) {
     sysmon_state_t *s = (sysmon_state_t *)ud;
-    bool next = !iui_get(ev->ctx, s->paused);
-    iui_set(ev->ctx, s->paused, next);
-    iui_toast_push(iui_win_toasts(ev->ctx, s->win),
+    bool next = !ig_get(ev->ctx, s->paused);
+    ig_set(ev->ctx, s->paused, next);
+    ig_toast_push(ig_win_toasts(ev->ctx, s->win),
                    next ? "Sampling paused" : "Live 1s sampling resumed",
-                   next ? IUI_TONE_DEFAULT : IUI_TONE_SUCCESS, 1400u);
+                   next ? IG_TONE_DEFAULT : IG_TONE_SUCCESS, 1400u);
 }
 
-static void on_refresh_now(iui_ev_t *ev, void *ud) { sample_all(ev->ctx, (sysmon_state_t *)ud); }
-static void on_theme(iui_ev_t *ev, void *ud)       { (void)ud; iui_theme_toggle(ev->ctx); }
+static void on_refresh_now(ig_ev_t *ev, void *ud) { sample_all(ev->ctx, (sysmon_state_t *)ud); }
+static void on_theme(ig_ev_t *ev, void *ud)       { (void)ud; ig_theme_toggle(ev->ctx); }
 
-static void compute_pause_label(iui_ctx_t *ctx, iui_str_buf_t *out, void *ud) {
+static void compute_pause_label(ig_ctx_t *ctx, ig_str_buf_t *out, void *ud) {
     sysmon_state_t *s = (sysmon_state_t *)ud;
-    iui_str_buf_set_cstr(out, iui_get(ctx, s->paused) ? "Resume" : "Pause");
+    ig_str_buf_set_cstr(out, ig_get(ctx, s->paused) ? "Resume" : "Pause");
 }
 
-static void on_pause_icon_effect(iui_ctx_t *ctx, void *ud) {
+static void on_pause_icon_effect(ig_ctx_t *ctx, void *ud) {
     sysmon_state_t *s = (sysmon_state_t *)ud;
-    bool paused = iui_get(ctx, s->paused);
-    if (iui_node_is_alive(ctx, s->pause_icon_node)) {
-        iui_node_set_icon(ctx, s->pause_icon_node,
-                          paused ? IUI_ICON_PLAY : IUI_ICON_PAUSE,
-                          1.05f, IUI_TOK_FG_PRIMARY, iui_rgba(0.0f, 0.0f, 0.0f, 0.0f));
+    bool paused = ig_get(ctx, s->paused);
+    if (ig_node_is_alive(ctx, s->pause_icon_node)) {
+        ig_node_set_icon(ctx, s->pause_icon_node,
+                          paused ? IG_ICON_PLAY : IG_ICON_PAUSE,
+                          1.05f, IG_TOK_FG_PRIMARY, ig_rgba(0.0f, 0.0f, 0.0f, 0.0f));
     }
 }
 
-static void on_filter_or_sort_effect(iui_ctx_t *ctx, void *ud) {
+static void on_filter_or_sort_effect(ig_ctx_t *ctx, void *ud) {
     sysmon_state_t *s = (sysmon_state_t *)ud;
-    (void)iui_get(ctx, s->filter_str);
-    (void)iui_get(ctx, s->sort_mode);
-    IUI_UNTRACK(ctx) { rebuild_process_cells(ctx, s); }
+    (void)ig_get(ctx, s->filter_str);
+    (void)ig_get(ctx, s->sort_mode);
+    IG_UNTRACK(ctx) { rebuild_process_cells(ctx, s); }
 }
 
-static void on_palette_cmd(iui_ctx_t *ctx, uint32_t id, void *ud) {
+static void on_palette_cmd(ig_ctx_t *ctx, uint32_t id, void *ud) {
     sysmon_state_t *s = (sysmon_state_t *)ud;
     if (id == 1u) sample_all(ctx, s);
-    else if (id == 2u) iui_set(ctx, s->paused, !iui_get(ctx, s->paused));
-    else if (id == 3u) iui_theme_toggle(ctx);
+    else if (id == 2u) ig_set(ctx, s->paused, !ig_get(ctx, s->paused));
+    else if (id == 3u) ig_theme_toggle(ctx);
 }
 
-static void mount_proc_table(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
+static void mount_proc_table(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
     sysmon_state_t *s = (sysmon_state_t *)ud;
-    static const iui_table_col_t k_cols[5] = {
+    static const ig_table_col_t k_cols[5] = {
         { "PID",     0.65f, false },
         { "Process", 1.70f, false },
         { "State",   0.55f, false },
         { "Memory",  0.95f, false },
         { "CPU",     0.75f, false },
     };
-    IUI_MOUNT(ctx, parent) {
+    IG_MOUNT(ctx, parent) {
         if (s->shown_rows == 0u) {
-            IUI_TEXT("No processes match the current filter.",
-                     &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true });
+            IG_TEXT("No processes match the current filter.",
+                     &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true });
         } else {
-            IUI_BOX(&(iui_box_t){
-                .layout = { .w = iui_pct(100.0f), .scroll_x = true, .clip_overflow = true },
+            IG_BOX(&(ig_box_t){
+                .layout = { .w = ig_pct(100.0f), .scroll_x = true, .clip_overflow = true },
             }) {
-                IUI_BOX(&(iui_box_t){ .layout = { .w = iui_pct(100.0f), .min_w = iui_rem(30.0f) } }) {
-                    s->table_node = IUI_TABLE(&(iui_table_t){
+                IG_BOX(&(ig_box_t){ .layout = { .w = ig_pct(100.0f), .min_w = ig_rem(30.0f) } }) {
+                    s->table_node = IG_TABLE(&(ig_table_t){
                         .cols         = k_cols,
                         .col_count    = 5u,
                         .cells        = s->cell_ptrs,
@@ -473,9 +473,9 @@ static void mount_proc_table(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                         s->restore_table_focus = false;
                         int32_t idx = s->focused_row_idx;
                         if (idx >= (int32_t)s->shown_rows) idx = (int32_t)s->shown_rows - 1;
-                        iui_node_t rnode = sysmon_get_table_row_node(ctx, s->table_node, idx);
-                        if (!iui_node_is_null(rnode)) {
-                            iui_focus_set(ctx, rnode);
+                        ig_node_t rnode = sysmon_get_table_row_node(ctx, s->table_node, idx);
+                        if (!ig_node_is_null(rnode)) {
+                            ig_focus_set(ctx, rnode);
                         }
                     }
                 }
@@ -484,25 +484,25 @@ static void mount_proc_table(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
     }
 }
 
-static void mount_sysmon(iui_ctx_t *ctx, iui_win_t win, void *ud) {
+static void mount_sysmon(ig_ctx_t *ctx, ig_win_t win, void *ud) {
     (void)ud;
-    sysmon_state_t *s = (sysmon_state_t *)iui_scope_alloc(ctx, sizeof(sysmon_state_t));
+    sysmon_state_t *s = (sysmon_state_t *)ig_scope_alloc(ctx, sizeof(sysmon_state_t));
     if (!s) return;
     s->win         = win;
-    s->paused      = iui_tsig_bool(ctx, g_start_paused);
-    s->cpu_frac    = iui_tsig_f32(ctx, 0.0f);
-    s->mem_frac    = iui_tsig_f32(ctx, 0.0f);
-    s->cpu_label   = iui_tsig_str(ctx, "CPU");
-    s->mem_label   = iui_tsig_str(ctx, "Memory");
-    s->load_label  = iui_tsig_str(ctx, "Sampling /proc...");
-    s->pause_label = iui_tmemo_str(ctx, compute_pause_label, s);
-    s->proc_detail = iui_tsig_str(ctx, "Click any process row to inspect PID, state, memory, threads, and command.");
-    s->spark_ver   = iui_tsig_i32(ctx, 1);
-    s->sort_mode   = iui_tsig_i32(ctx, 0);
-    s->table_ver   = iui_tsig_i32(ctx, 1);
-    s->sel_row     = iui_tsig_i32(ctx, -1);
-    s->filter_doc  = iui_doc_create(ctx, "");
-    s->filter_str  = iui_tsig_str(ctx, "");
+    s->paused      = ig_tsig_bool(ctx, g_start_paused);
+    s->cpu_frac    = ig_tsig_f32(ctx, 0.0f);
+    s->mem_frac    = ig_tsig_f32(ctx, 0.0f);
+    s->cpu_label   = ig_tsig_str(ctx, "CPU");
+    s->mem_label   = ig_tsig_str(ctx, "Memory");
+    s->load_label  = ig_tsig_str(ctx, "Sampling /proc...");
+    s->pause_label = ig_tmemo_str(ctx, compute_pause_label, s);
+    s->proc_detail = ig_tsig_str(ctx, "Click any process row to inspect PID, state, memory, threads, and command.");
+    s->spark_ver   = ig_tsig_i32(ctx, 1);
+    s->sort_mode   = ig_tsig_i32(ctx, 0);
+    s->table_ver   = ig_tsig_i32(ctx, 1);
+    s->sel_row     = ig_tsig_i32(ctx, -1);
+    s->filter_doc  = ig_doc_create(ctx, "");
+    s->filter_str  = ig_tsig_str(ctx, "");
 
     /* Seed initial real snapshot with subtle warm-start variation around live reading so sparkline never flattens */
     sample_all(ctx, s);
@@ -514,144 +514,144 @@ static void mount_sysmon(iui_ctx_t *ctx, iui_win_t win, void *ud) {
             float decay = (float)(SYSMON_HIST_LEN - 1u - i) / (float)SYSMON_HIST_LEN;
             float cj = k_jitter[i & 7u] * (1.2f + decay * 2.0f);
             float mj = k_jitter[(i + 3u) & 7u] * (0.4f + decay * 0.8f);
-            s->cpu_hist[i] = iui_clampf(base_cpu + cj, 1.0f, 99.0f);
-            s->mem_hist[i] = iui_clampf(base_mem + mj, 1.0f, 99.0f);
+            s->cpu_hist[i] = ig_clampf(base_cpu + cj, 1.0f, 99.0f);
+            s->mem_hist[i] = ig_clampf(base_mem + mj, 1.0f, 99.0f);
         }
     }
-    iui_set(ctx, s->spark_ver, iui_get(ctx, s->spark_ver) + 1);
+    ig_set(ctx, s->spark_ver, ig_get(ctx, s->spark_ver) + 1);
     if (!g_start_paused) {
-        (void)iui_timer_every(ctx, 1500u, on_sample_timer, s);
+        (void)ig_timer_every(ctx, 1500u, on_sample_timer, s);
     }
-    (void)iui_effect_create(ctx, on_filter_or_sort_effect, s);
+    (void)ig_effect_create(ctx, on_filter_or_sort_effect, s);
 
     /* Lazy per-window services */
-    iui_palette_t *pal = iui_win_palette(ctx, win);
-    iui_palette_add_cmd(pal, 1u, "Monitor", "Refresh /proc Now",   "R",     on_palette_cmd, s);
-    iui_palette_add_cmd(pal, 2u, "Monitor", "Pause / Resume Poll", "Space", on_palette_cmd, s);
-    iui_palette_add_cmd(pal, 3u, "Theme",   "Toggle Dark / Light", "T",     on_palette_cmd, s);
-    (void)iui_win_inspector(ctx, win);
+    ig_palette_t *pal = ig_win_palette(ctx, win);
+    ig_palette_add_cmd(pal, 1u, "Monitor", "Refresh /proc Now",   "R",     on_palette_cmd, s);
+    ig_palette_add_cmd(pal, 2u, "Monitor", "Pause / Resume Poll", "Space", on_palette_cmd, s);
+    ig_palette_add_cmd(pal, 3u, "Theme",   "Toggle Dark / Light", "T",     on_palette_cmd, s);
+    (void)ig_win_inspector(ctx, win);
 
     float win_w = 1100.0f, win_h = 720.0f;
-    iui_win_size(ctx, win, &win_w, &win_h);
-    bool compact = (iui_breakpoint(iui_ctx_tokens(ctx), win_w) <= IUI_BP_SM);
+    ig_win_size(ctx, win, &win_w, &win_h);
+    bool compact = (ig_breakpoint(ig_ctx_tokens(ctx), win_w) <= IG_BP_SM);
     static const char *const k_sort_labels[4] = { "Memory", "CPU", "PID", "Name" };
 
-    IUI_MOUNT(ctx, iui_win_root(ctx, win)) {
-        IUI_BOX(&(iui_box_t){
-            .layout = { .dir = IUI_DIR_COL, .fill = true },
-            .style  = { .bg_tok = IUI_TOK_SURFACE_BASE },
-            .role   = IUI_A11Y_ROLE_REGION, .a11y_label = "Ignite UI System Monitor",
+    IG_MOUNT(ctx, ig_win_root(ctx, win)) {
+        IG_BOX(&(ig_box_t){
+            .layout = { .dir = IG_DIR_COL, .fill = true },
+            .style  = { .bg_tok = IG_TOK_SURFACE_BASE },
+            .role   = IG_A11Y_ROLE_REGION, .a11y_label = "Igni System Monitor",
         }) {
             /* Header Toolbar */
-            IUI_BOX(&(iui_box_t){
-                .layout = { .dir = IUI_DIR_ROW, .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER,
-                            .wrap = true, .gap = iui_rem(0.55f), .pad = iui_pad_xy_rem(1.0f, 0.60f),
-                            .w = iui_pct(100.0f), .no_shrink = true },
-                .style  = { .bg_tok = IUI_TOK_SURFACE_CARD, .border_tok = IUI_TOK_BORDER_SUBTLE, .border_w = 1.0f },
-                .role   = IUI_A11Y_ROLE_TOOLBAR, .a11y_label = "System monitor toolbar",
+            IG_BOX(&(ig_box_t){
+                .layout = { .dir = IG_DIR_ROW, .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER,
+                            .wrap = true, .gap = ig_rem(0.55f), .pad = ig_pad_xy_rem(1.0f, 0.60f),
+                            .w = ig_pct(100.0f), .no_shrink = true },
+                .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_BORDER_SUBTLE, .border_w = 1.0f },
+                .role   = IG_A11Y_ROLE_TOOLBAR, .a11y_label = "System monitor toolbar",
             }) {
-                IUI_COL(&(iui_col_t){ .gap = iui_rem(0.10f) }) {
-                    IUI_TEXT("System Monitor", &(iui_text_t){ .role = IUI_TYPE_H2, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true });
-                    IUI_TEXT_BIND(s->load_label.sig, &(iui_text_t){
-                        .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .monospace = true, .wrap = true,
+                IG_COL(&(ig_col_t){ .gap = ig_rem(0.10f) }) {
+                    IG_TEXT("System Monitor", &(ig_text_t){ .role = IG_TYPE_H2, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true });
+                    IG_TEXT_BIND(s->load_label.sig, &(ig_text_t){
+                        .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .monospace = true, .wrap = true,
                     });
                 }
-                IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.40f), .align_y = IUI_CENTER, .wrap = true }) {
-                    iui_node_t pbtn = IUI_BUTTON(&(iui_btn_t){
+                IG_ROW(&(ig_row_t){ .gap = ig_rem(0.40f), .align_y = IG_CENTER, .wrap = true }) {
+                    ig_node_t pbtn = IG_BUTTON(&(ig_btn_t){
                         .label_sig = s->pause_label.sig, .a11y_label = "Pause or resume sampling",
-                        .icon = IUI_ICON_PAUSE, .variant = IUI_BTN_SURFACE, .on_click = on_toggle_pause, .ud = s,
+                        .icon = IG_ICON_PAUSE, .variant = IG_BTN_SURFACE, .on_click = on_toggle_pause, .ud = s,
                     });
-                    s->pause_icon_node = iui_node_first_child(ctx, pbtn);
-                    (void)iui_effect_create(ctx, on_pause_icon_effect, s);
-                    IUI_BUTTON(&(iui_btn_t){
-                        .label = "Refresh", .icon = IUI_ICON_ZAP,
-                        .variant = IUI_BTN_TINTED, .on_click = on_refresh_now, .ud = s,
+                    s->pause_icon_node = ig_node_first_child(ctx, pbtn);
+                    (void)ig_effect_create(ctx, on_pause_icon_effect, s);
+                    IG_BUTTON(&(ig_btn_t){
+                        .label = "Refresh", .icon = IG_ICON_ZAP,
+                        .variant = IG_BTN_TINTED, .on_click = on_refresh_now, .ud = s,
                     });
-                    IUI_ICON_BUTTON(&(iui_icon_btn_t){
-                        .icon = IUI_ICON_SUN_MOON, .a11y_label = "Toggle dark or light theme",
-                        .tooltip = "Toggle Dark / Light Theme", .variant = IUI_BTN_SURFACE,
+                    IG_ICON_BUTTON(&(ig_icon_btn_t){
+                        .icon = IG_ICON_SUN_MOON, .a11y_label = "Toggle dark or light theme",
+                        .tooltip = "Toggle Dark / Light Theme", .variant = IG_BTN_SURFACE,
                         .on_click = on_theme,
                     });
                 }
             }
 
             /* Scrollable Main Dashboard */
-            IUI_SCROLL(&(iui_scroll_t){
+            IG_SCROLL(&(ig_scroll_t){
                 .scroll_y = true, .fill = true,
-                .pad = compact ? iui_pad_trbl_rem(0.65f, 1.0f, 1.25f, 0.50f)
-                               : iui_pad_trbl_rem(1.0f, 1.15f, 1.75f, 1.0f),
+                .pad = compact ? ig_pad_trbl_rem(0.65f, 1.0f, 1.25f, 0.50f)
+                               : ig_pad_trbl_rem(1.0f, 1.15f, 1.75f, 1.0f),
             }) {
-                IUI_COL(&(iui_col_t){ .gap = iui_rem(1.0f), .align_x = IUI_CENTER, .w = iui_pct(100.0f) }) {
-                    IUI_BOX(&(iui_box_t){
-                        .layout = { .dir = IUI_DIR_COL, .gap = iui_rem(1.0f),
-                                    .w = iui_pct(100.0f), .max_w = iui_rem(68.0f) },
+                IG_COL(&(ig_col_t){ .gap = ig_rem(1.0f), .align_x = IG_CENTER, .w = ig_pct(100.0f) }) {
+                    IG_BOX(&(ig_box_t){
+                        .layout = { .dir = IG_DIR_COL, .gap = ig_rem(1.0f),
+                                    .w = ig_pct(100.0f), .max_w = ig_rem(68.0f) },
                     }) {
                         /* Live CPU + Memory Sparkline Cards */
-                        IUI_GRID(&(iui_grid_t){
+                        IG_GRID(&(ig_grid_t){
                             .cols = compact ? "1fr" : "repeat(auto-fit, minmax(18rem, 1fr))",
-                            .gap  = iui_rem(0.85f),
+                            .gap  = ig_rem(0.85f),
                         }) {
-                            IUI_CARD(&(iui_card_t){ .title = "Processor", .elev = IUI_ELEV_1, .gap = iui_rem(0.55f) }) {
-                                IUI_TEXT_BIND(s->cpu_label.sig, &(iui_text_t){ .role = IUI_TYPE_H3, .fg_tok = IUI_TOK_ACCENT_FG, .wrap = true });
-                                IUI_PROGRESS_BAR(&(iui_progress_t){ .value = s->cpu_frac.sig, .tone = IUI_TONE_ACCENT, .w = iui_pct(100.0f) });
-                                IUI_SPARKLINE(&(iui_sparkline_t){
+                            IG_CARD(&(ig_card_t){ .title = "Processor", .elev = IG_ELEV_1, .gap = ig_rem(0.55f) }) {
+                                IG_TEXT_BIND(s->cpu_label.sig, &(ig_text_t){ .role = IG_TYPE_H3, .fg_tok = IG_TOK_ACCENT_FG, .wrap = true });
+                                IG_PROGRESS_BAR(&(ig_progress_t){ .value = s->cpu_frac.sig, .tone = IG_TONE_ACCENT, .w = ig_pct(100.0f) });
+                                IG_SPARKLINE(&(ig_sparkline_t){
                                     .samples = s->cpu_hist, .count = SYSMON_HIST_LEN,
-                                    .version_sig = s->spark_ver.sig, .tone = IUI_TONE_ACCENT,
+                                    .version_sig = s->spark_ver.sig, .tone = IG_TONE_ACCENT,
                                     .area_fill = true, .fixed_range = true,
                                     .range_min = 0.0f, .range_max = 100.0f,
-                                    .w = iui_pct(100.0f), .h = iui_rem(5.0f),
+                                    .w = ig_pct(100.0f), .h = ig_rem(5.0f),
                                     .a11y_label = "CPU usage history sparkline",
                                 });
                             }
-                            IUI_CARD(&(iui_card_t){ .title = "Memory & Swap", .elev = IUI_ELEV_1, .gap = iui_rem(0.55f) }) {
-                                IUI_TEXT_BIND(s->mem_label.sig, &(iui_text_t){ .role = IUI_TYPE_H3, .fg_tok = IUI_TOK_SUCCESS_FG, .wrap = true });
-                                IUI_PROGRESS_BAR(&(iui_progress_t){ .value = s->mem_frac.sig, .tone = IUI_TONE_SUCCESS, .w = iui_pct(100.0f) });
-                                IUI_SPARKLINE(&(iui_sparkline_t){
+                            IG_CARD(&(ig_card_t){ .title = "Memory & Swap", .elev = IG_ELEV_1, .gap = ig_rem(0.55f) }) {
+                                IG_TEXT_BIND(s->mem_label.sig, &(ig_text_t){ .role = IG_TYPE_H3, .fg_tok = IG_TOK_SUCCESS_FG, .wrap = true });
+                                IG_PROGRESS_BAR(&(ig_progress_t){ .value = s->mem_frac.sig, .tone = IG_TONE_SUCCESS, .w = ig_pct(100.0f) });
+                                IG_SPARKLINE(&(ig_sparkline_t){
                                     .samples = s->mem_hist, .count = SYSMON_HIST_LEN,
-                                    .version_sig = s->spark_ver.sig, .tone = IUI_TONE_SUCCESS,
+                                    .version_sig = s->spark_ver.sig, .tone = IG_TONE_SUCCESS,
                                     .area_fill = true, .fixed_range = true,
                                     .range_min = 0.0f, .range_max = 100.0f,
-                                    .w = iui_pct(100.0f), .h = iui_rem(5.0f),
+                                    .w = ig_pct(100.0f), .h = ig_rem(5.0f),
                                     .a11y_label = "Memory usage history sparkline",
                                 });
                             }
                         }
 
                         /* Live Process Table with Filter & Sort Controls */
-                        IUI_CARD(&(iui_card_t){
+                        IG_CARD(&(ig_card_t){
                             .title    = "Top Processes",
                             .subtitle = "Live /proc snapshot — filter by name or PID and sort by memory, CPU time, PID, or name.",
-                            .elev     = IUI_ELEV_1,
-                            .gap      = iui_rem(0.65f),
+                            .elev     = IG_ELEV_1,
+                            .gap      = ig_rem(0.65f),
                         }) {
-                            IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.55f), .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER, .wrap = true, .w = iui_pct(100.0f) }) {
-                                IUI_TEXTFIELD(&(iui_textfield_t){
+                            IG_ROW(&(ig_row_t){ .gap = ig_rem(0.55f), .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER, .wrap = true, .w = ig_pct(100.0f) }) {
+                                IG_TEXTFIELD(&(ig_textfield_t){
                                     .doc         = s->filter_doc,
                                     .value_sig   = s->filter_str.sig,
                                     .placeholder = "Filter processes or PID...",
                                     .a11y_label  = "Filter processes by name or PID",
-                                    .w           = compact ? iui_pct(100.0f) : iui_rem(18.0f),
+                                    .w           = compact ? ig_pct(100.0f) : ig_rem(18.0f),
                                 });
-                                IUI_SEGMENTED(&(iui_segmented_t){
+                                IG_SEGMENTED(&(ig_segmented_t){
                                     .labels     = k_sort_labels,
                                     .count      = 4u,
                                     .active     = s->sort_mode.sig,
                                     .a11y_label = "Sort processes by",
                                 });
                             }
-                            IUI_BOX(&(iui_box_t){
-                                .layout = { .dir = IUI_DIR_ROW, .align_y = IUI_CENTER,
-                                            .pad = iui_pad_xy_rem(0.75f, 0.45f), .w = iui_pct(100.0f) },
-                                .style  = { .bg_tok = IUI_TOK_SURFACE_ELEVATED, .border_tok = IUI_TOK_BORDER_SUBTLE,
+                            IG_BOX(&(ig_box_t){
+                                .layout = { .dir = IG_DIR_ROW, .align_y = IG_CENTER,
+                                            .pad = ig_pad_xy_rem(0.75f, 0.45f), .w = ig_pct(100.0f) },
+                                .style  = { .bg_tok = IG_TOK_SURFACE_ELEVATED, .border_tok = IG_TOK_BORDER_SUBTLE,
                                             .border_w = 1.0f, .radius_rem = 0.45f },
-                                .role   = IUI_A11Y_ROLE_REGION, .a11y_label = "Selected process inspector",
+                                .role   = IG_A11Y_ROLE_REGION, .a11y_label = "Selected process inspector",
                             }) {
-                                IUI_TEXT_BIND(s->proc_detail.sig, &(iui_text_t){
-                                    .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY,
+                                IG_TEXT_BIND(s->proc_detail.sig, &(ig_text_t){
+                                    .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY,
                                     .monospace = true, .wrap = true, .fixed_box = true,
                                 });
                             }
-                            IUI_REACTIVE_SLOT(s->table_ver.sig, mount_proc_table, s);
+                            IG_REACTIVE_SLOT(s->table_ver.sig, mount_proc_table, s);
                         }
                     }
                 }
@@ -667,12 +667,12 @@ int main(int argc, char **argv) {
             g_start_paused = true;
         }
     }
-    iui_app_desc_t desc = {
-        .title     = "Ignite UI " IGNITE_UI_VERSION_TAG " — System Monitor",
-        .app_id    = "ignite-ui-sysmon",
+    ig_app_desc_t desc = {
+        .title     = "Igni " IGNI_VERSION_TAG " — System Monitor",
+        .app_id    = "igni-sysmon",
         .default_w = 1100.0f,
         .default_h = 720.0f,
         .on_mount  = mount_sysmon,
     };
-    return iui_app_run(&desc, argc, argv);
+    return ig_app_run(&desc, argc, argv);
 }

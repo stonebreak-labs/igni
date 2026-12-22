@@ -7,7 +7,7 @@
  *        2 = Radial   (Celestial Corona: 2 counter-rotating waves + 48 rays + peak pearls)
  */
 
-layout(std140, set = 0, binding = 0) uniform IuiShaderUbo {
+layout(std140, set = 0, binding = 0) uniform IgShaderUbo {
     vec4 u_rect_px;       /* 0: x, y, w, h physical px */
     vec4 u_clip_rect;     /* 1: x0, y0, x1, y1 physical px */
     vec4 u_clip_radii;    /* 2: tl, tr, br, bl physical px */

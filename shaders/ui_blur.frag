@@ -1,7 +1,7 @@
 #version 450
 
 /*
- * Ignite UI v1.0 — Dual Kawase Blur & Single Linear->sRGB OETF Present Pass
+ * Igni v1.0 — Dual Kawase Blur & Single Linear->sRGB OETF Present Pass
  * mode:
  *   0 = Dual Kawase 5-tap Downsample (full -> half -> quarter in linear RGBA16F)
  *   1 = Dual Kawase 8-tap Tent Upsample (quarter -> half in linear RGBA16F)

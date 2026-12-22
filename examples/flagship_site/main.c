@@ -1,9 +1,9 @@
 /*
- * Ignite UI — 100% Dogfooded Flagship Website, Component Wiki, Docs & Developer Studio
+ * Igni — 100% Dogfooded Flagship Website, Component Wiki, Docs & Developer Studio
  *
  * Compiles from this single pure ISO C11 codebase to BOTH:
- *   1. Native Linux Wayland + Vulkan (`bin/ignite-ui-site`)
- *   2. Freestanding zero-Emscripten WebAssembly (`site/ignite_site.wasm`, WebGPU WGSL + WebGL2)
+ *   1. Native Linux Wayland + Vulkan (`bin/igni-site`)
+ *   2. Freestanding zero-Emscripten WebAssembly (`site/igni_site.wasm`, WebGPU WGSL + WebGL2)
  */
 #define _POSIX_C_SOURCE 200809L
 
@@ -13,37 +13,37 @@ static site_app_t g_site_app;
 
 #ifdef __wasm__
 
-#include <igniteui/backends/wasm/iui_wasm.h>
+#include <igni/backends/wasm/ig_wasm.h>
 
-static void wasm_mount(iui_ctx_t *ctx, iui_win_t win, void *ud) {
+static void wasm_mount(ig_ctx_t *ctx, ig_win_t win, void *ud) {
     site_app_mount(ctx, win, (site_app_t *)ud);
 }
 
-static void wasm_hash_change(iui_ctx_t *ctx, const char *hash, void *ud) {
+static void wasm_hash_change(ig_ctx_t *ctx, const char *hash, void *ud) {
     (void)ctx;
     site_apply_hash((site_app_t *)ud, hash);
 }
 
-void iui_wasm_app_entry(void) {
-    iui_wasm_app_t app = {
-        .title          = "Ignite UI " IGNITE_UI_VERSION_TAG " — Pure ISO C11 DOD Retained UI Framework",
+void ig_wasm_app_entry(void) {
+    ig_wasm_app_t app = {
+        .title          = "Igni " IGNI_VERSION_TAG " — Pure ISO C11 DOD Retained UI Framework",
         .on_mount       = wasm_mount,
         .on_tick        = site_app_tick,
         .on_hash_change = wasm_hash_change,
         .ud             = &g_site_app,
     };
-    iui_wasm_register_v1_app(&app);
+    ig_wasm_register_v1_app(&app);
 }
 
 #else
 
-#include <igniteui/backends/wayland/iui_wayland.h>
+#include <igni/backends/wayland/ig_wayland.h>
 
-static void native_mount(iui_ctx_t *ctx, iui_win_t win, void *ud) {
+static void native_mount(ig_ctx_t *ctx, ig_win_t win, void *ud) {
     site_app_mount(ctx, win, (site_app_t *)ud);
 }
 
-static void native_route(iui_ctx_t *ctx, const char *hash, void *ud) {
+static void native_route(ig_ctx_t *ctx, const char *hash, void *ud) {
     (void)ctx;
     site_apply_hash((site_app_t *)ud, hash);
 }
@@ -56,9 +56,9 @@ int main(int argc, char **argv) {
         }
     }
 
-    iui_wl_app_desc_t desc = {
-        .title     = "Ignite UI " IGNITE_UI_VERSION_TAG " — Pure ISO C11 DOD Retained UI Framework",
-        .app_id    = "ignite-ui-site",
+    ig_wl_app_desc_t desc = {
+        .title     = "Igni " IGNI_VERSION_TAG " — Pure ISO C11 DOD Retained UI Framework",
+        .app_id    = "igni-site",
         .default_w = 1440.0f,
         .default_h = 900.0f,
         .on_mount  = native_mount,
@@ -66,7 +66,7 @@ int main(int argc, char **argv) {
         .on_route  = native_route,
         .ud        = &g_site_app,
     };
-    return iui_wl_app_run(&desc, argc, argv);
+    return ig_wl_app_run(&desc, argc, argv);
 }
 
 #endif

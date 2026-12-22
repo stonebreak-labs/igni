@@ -1,4 +1,4 @@
-// Ignite UI — Off-Main-Thread In-Browser C11 Compiler Worker (tyfkda/xcc)
+// Igni — Off-Main-Thread In-Browser C11 Compiler Worker (tyfkda/xcc)
 // Lazy-loaded ONLY when the user visits #/studio. Runs cc.wasm inside a minimal
 // in-memory WASI snapshot_preview1 VFS so 144 Hz UI rendering never drops a frame.
 
@@ -205,7 +205,7 @@ function inspectGuestWasm(bytes) {
         const name = readStr();
         const kind = bytes[pos++];
         const idx = readUleb();
-        if (kind === 0 && name === "__iui_studio_heap_end") {
+        if (kind === 0 && name === "__ig_studio_heap_end") {
           heapEndFuncIdx = idx;
         }
       }
@@ -267,9 +267,9 @@ function compileC11({ source, sandboxBase, sandboxSize, tableBase }) {
   rwFiles.set("tmp/snippet.c", new MemFile(enc.encode(source)));
   // Linker __heap_base probe captures exact stack + .data + zero-initialized .bss end
   // without executing guest code (statically decoded from SEC_CODE in inspectGuestWasm).
-  rwFiles.set("tmp/__iui_bounds.c", new MemFile(enc.encode(
+  rwFiles.set("tmp/__ig_bounds.c", new MemFile(enc.encode(
     "extern unsigned char __heap_base[];\n" +
-    "unsigned int __iui_studio_heap_end(void) { return (unsigned int)(unsigned long)__heap_base; }\n"
+    "unsigned int __ig_studio_heap_end(void) { return (unsigned int)(unsigned long)__heap_base; }\n"
   )));
 
   const getFile = (np) => {
@@ -288,8 +288,8 @@ function compileC11({ source, sandboxBase, sandboxSize, tableBase }) {
   const argv = [
     "cc",
     "-I/usr/include",
-    "-I/usr/include/igniteui",
-    "-I/usr/include/igniteui/core",
+    "-I/usr/include/igni",
+    "-I/usr/include/igni/core",
     "-nostdlib",
     "-Wl,--allow-undefined",
     "-Wl,--import-memory",
@@ -298,10 +298,10 @@ function compileC11({ source, sandboxBase, sandboxSize, tableBase }) {
     `--stack-size=${stackTop}`,
     "--entry-point=",
     "-e", "on_mount",
-    "-e", "__iui_studio_heap_end",
+    "-e", "__ig_studio_heap_end",
     "-o", "/tmp/out.wasm",
     "/tmp/snippet.c",
-    "/tmp/__iui_bounds.c",
+    "/tmp/__ig_bounds.c",
   ];
 
   const openFds = new Map();

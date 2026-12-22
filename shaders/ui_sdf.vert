@@ -1,7 +1,7 @@
 #version 450
 
 /*
- * Ignite UI v1.0 — Instanced Full Post-FX SDF Vertex Shader
+ * Igni v1.0 — Instanced Full Post-FX SDF Vertex Shader
  * Shared 256-byte (16 x vec4) std430 UiQuad layout across Vulkan, WebGPU & WebGL2.
  * Supports arbitrary 2D affine transforms, per-corner radii, gradients, analytical
  * drop shadows, gamma-correct linear-light glyphs, and frosted Kawase backdrops.

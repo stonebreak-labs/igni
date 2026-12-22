@@ -132,7 +132,7 @@ fn sample_peak_lin(f: f32) -> f32 {
   return mix(get_peak(i0), get_peak(min(i0 + 1, 23)), fract(x));
 }
 
-@fragment fn fs_main(in: IuiShaderOut) -> @location(0) vec4<f32> {
+@fragment fn fs_main(in: IgShaderOut) -> @location(0) vec4<f32> {
   let v_uv = in.v_uv;
   let v_local_px = in.v_local_px;
   let v_screen_px = in.v_screen_px;

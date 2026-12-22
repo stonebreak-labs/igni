@@ -9,7 +9,7 @@ MUSL_CC         ?= musl-gcc
 WASM_LD         ?= $(shell command -v wasm-ld || { S=$$(rustc --print sysroot 2>/dev/null); [ -x "$$S/lib/rustlib/x86_64-unknown-linux-gnu/bin/rust-lld" ] && echo "$$S/lib/rustlib/x86_64-unknown-linux-gnu/bin/rust-lld -flavor wasm"; })
 PREFIX          ?= /usr/local
 DESTDIR         ?=
-VERSION         := $(shell awk '/define IGNITE_UI_VERSION_MAJOR/{M=$$3}/define IGNITE_UI_VERSION_MINOR/{m=$$3}/define IGNITE_UI_VERSION_PATCH/{p=$$3}END{printf "%s.%s.%s",M,m,p}' include/igniteui/core/iui_version.h)
+VERSION         := $(shell awk '/define IGNI_VERSION_MAJOR/{M=$$3}/define IGNI_VERSION_MINOR/{m=$$3}/define IGNI_VERSION_PATCH/{p=$$3}END{printf "%s.%s.%s",M,m,p}' include/igni/core/ig_version.h)
 
 BUILD_DIR  := build
 BIN_DIR    := bin
@@ -27,16 +27,16 @@ CORE_OBJ_DIR := $(BUILD_DIR)/$(CC_TAG)
 
 OPT ?= -O2 -g
 STRICT_C11 := -std=c11 -Wall -Wextra -Werror -Wshadow -Wstrict-prototypes
-CORE_CFLAGS := $(STRICT_C11) $(OPT) -fPIC -Iinclude -Iinclude/igniteui/core $(CFLAGS)
+CORE_CFLAGS := $(STRICT_C11) $(OPT) -fPIC -Iinclude -Iinclude/igni/core $(CFLAGS)
 ASAN_CFLAGS := $(STRICT_C11) -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer \
-               -Iinclude -Iinclude/igniteui/core
+               -Iinclude -Iinclude/igni/core
 
-CORE_LIB       := $(BUILD_DIR)/libigniteui_core.a
-GCC_CORE_LIB   := $(GCC_DIR)/libigniteui_core.a
-CLANG_CORE_LIB := $(CLANG_DIR)/libigniteui_core.a
+CORE_LIB       := $(BUILD_DIR)/libigni_core.a
+GCC_CORE_LIB   := $(GCC_DIR)/libigni_core.a
+CLANG_CORE_LIB := $(CLANG_DIR)/libigni_core.a
 MUSL_CORE_OBJ  := $(MUSL_DIR)/musl_core_unity.o
 ASAN_CORE_OBJ  := $(ASAN_DIR)/asan_core_unity.o
-WASM_CORE_OUT  := $(BUILD_DIR)/igniteui_core.wasm
+WASM_CORE_OUT  := $(BUILD_DIR)/igni_core.wasm
 WASM_CORE_MAX_BYTES := 81920
 
 TEST_M1_BIN    := $(BIN_DIR)/test_m1_core
@@ -48,47 +48,48 @@ TEST_WASM_ALLOC_ASAN := $(BIN_DIR)/test_wasm_alloc_asan
 BENCH_M1_BIN   := $(BIN_DIR)/bench_m1_core
 
 CORE_HEADERS := \
-	include/igniteui/igniteui.h \
-	include/igniteui/core/iui_version.h \
-	include/igniteui/core/iui_types.h \
-	include/igniteui/core/iui_theme.h \
-	include/igniteui/core/iui_scene.h \
-	include/igniteui/core/iui_signal.h \
-	include/igniteui/core/iui_layout.h \
-	include/igniteui/core/iui_event.h \
-	include/igniteui/core/iui_anim.h \
-	include/igniteui/core/iui_async.h \
-	include/igniteui/core/iui_a11y.h \
-	include/igniteui/core/iui_vector.h \
-	include/igniteui/core/iui_render_plan.h \
-	include/igniteui/core/iui_backend.h \
-	include/igniteui/core/iui_builder.h \
-	include/igniteui/core/iui_doc.h \
-	include/igniteui/core/iui_shader.h \
-	include/igniteui/core/iui_components.h \
-	include/igniteui/core/iui_trace.h \
-	include/igniteui/core/iui_app.h \
-	include/igniteui/core/iui_workbench.h
+	include/igni/igni.h \
+	include/igni/short.h \
+	include/igni/core/ig_version.h \
+	include/igni/core/ig_types.h \
+	include/igni/core/ig_theme.h \
+	include/igni/core/ig_scene.h \
+	include/igni/core/ig_signal.h \
+	include/igni/core/ig_layout.h \
+	include/igni/core/ig_event.h \
+	include/igni/core/ig_anim.h \
+	include/igni/core/ig_async.h \
+	include/igni/core/ig_a11y.h \
+	include/igni/core/ig_vector.h \
+	include/igni/core/ig_render_plan.h \
+	include/igni/core/ig_backend.h \
+	include/igni/core/ig_builder.h \
+	include/igni/core/ig_doc.h \
+	include/igni/core/ig_shader.h \
+	include/igni/core/ig_components.h \
+	include/igni/core/ig_trace.h \
+	include/igni/core/ig_app.h \
+	include/igni/core/ig_workbench.h
 
-CORE_INTERNAL := src/core/iui_internal.h
+CORE_INTERNAL := src/core/ig_internal.h
 
 CORE_SRCS := \
-	src/core/iui_types.c \
-	src/core/iui_theme.c \
-	src/core/iui_scene.c \
-	src/core/iui_signal.c \
-	src/core/iui_layout.c \
-	src/core/iui_event.c \
-	src/core/iui_anim.c \
-	src/core/iui_async.c \
-	src/core/iui_a11y.c \
-	src/core/iui_vector.c \
-	src/core/iui_render_plan.c \
-	src/core/iui_builder.c \
-	src/core/iui_doc.c \
-	src/core/iui_shader.c \
-	src/core/iui_components.c \
-	src/core/iui_trace.c
+	src/core/ig_types.c \
+	src/core/ig_theme.c \
+	src/core/ig_scene.c \
+	src/core/ig_signal.c \
+	src/core/ig_layout.c \
+	src/core/ig_event.c \
+	src/core/ig_anim.c \
+	src/core/ig_async.c \
+	src/core/ig_a11y.c \
+	src/core/ig_vector.c \
+	src/core/ig_render_plan.c \
+	src/core/ig_builder.c \
+	src/core/ig_doc.c \
+	src/core/ig_shader.c \
+	src/core/ig_components.c \
+	src/core/ig_trace.c
 
 CORE_BASES      := $(notdir $(CORE_SRCS:.c=.o))
 CORE_OBJS       := $(addprefix $(CORE_OBJ_DIR)/,$(CORE_BASES))
@@ -98,7 +99,7 @@ CLANG_CORE_OBJS := $(addprefix $(CLANG_DIR)/,$(CORE_BASES))
 WASM_CORE_CFLAGS := --target=wasm32 -std=c11 -Oz -ffunction-sections -fdata-sections -flto \
                     -fmerge-all-constants -nostdlib -fno-builtin -ffreestanding \
                     -Wall -Wextra -Werror -Wshadow -Wstrict-prototypes \
-                    -Isrc/backends/wasm/wasm_libc -Iinclude -Iinclude/igniteui/core
+                    -Isrc/backends/wasm/wasm_libc -Iinclude -Iinclude/igni/core
 WASM_OPT_LDFLAGS := --no-entry --allow-undefined --gc-sections --strip-all \
                     --compress-relocations --merge-data-segments -O2 --lto-O2
 WASM_OPT_FLAGS   := -Oz --enable-bulk-memory --enable-sign-ext --enable-nontrapping-float-to-int \
@@ -138,23 +139,23 @@ $(CORE_OBJ_DIR):
 	@mkdir -p $@
 $(CORE_OBJ_DIR)/%.o: src/core/%.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(CORE_OBJ_DIR)
 	$(CC) $(CORE_CFLAGS) -c $< -o $@
-$(CORE_OBJ_DIR)/libigniteui_core.a: $(CORE_OBJS) | $(CORE_OBJ_DIR)
+$(CORE_OBJ_DIR)/libigni_core.a: $(CORE_OBJS) | $(CORE_OBJ_DIR)
 	rm -f $@ && ar rcs $@ $(CORE_OBJS)
 endif
 
-$(CORE_LIB): $(CORE_OBJ_DIR)/libigniteui_core.a | $(BUILD_DIR)
+$(CORE_LIB): $(CORE_OBJ_DIR)/libigni_core.a | $(BUILD_DIR)
 	cp -f $< $@
 
 # ── M1: Static musl-gcc Single-TU Unity Build ───────────────────────────────
 core-musl: $(MUSL_CORE_OBJ)
 
-$(MUSL_CORE_OBJ): src/core/iui_core_unity.c $(CORE_SRCS) $(CORE_HEADERS) $(CORE_INTERNAL) | $(MUSL_DIR)
-	$(MUSL_CC) $(STRICT_C11) -O2 -Iinclude -Iinclude/igniteui/core -c src/core/iui_core_unity.c -o $@
+$(MUSL_CORE_OBJ): src/core/ig_core_unity.c $(CORE_SRCS) $(CORE_HEADERS) $(CORE_INTERNAL) | $(MUSL_DIR)
+	$(MUSL_CC) $(STRICT_C11) -O2 -Iinclude -Iinclude/igni/core -c src/core/ig_core_unity.c -o $@
 	@ls -lh $@
 
 # ── M1: Clang ASan+UBSan+LSan Core Unity Object (shared by ASan test suites) ──
-$(ASAN_CORE_OBJ): src/core/iui_core_unity.c $(CORE_SRCS) $(CORE_HEADERS) $(CORE_INTERNAL) | $(ASAN_DIR)
-	$(CLANG) $(ASAN_CFLAGS) -c src/core/iui_core_unity.c -o $@
+$(ASAN_CORE_OBJ): src/core/ig_core_unity.c $(CORE_SRCS) $(CORE_HEADERS) $(CORE_INTERNAL) | $(ASAN_DIR)
+	$(CLANG) $(ASAN_CFLAGS) -c src/core/ig_core_unity.c -o $@
 
 # ── M1: Freestanding wasm32 Core Build + Link + 90 KB Size Budget ───────────
 core-wasm: $(WASM_CORE_OUT)
@@ -162,10 +163,10 @@ core-wasm: $(WASM_CORE_OUT)
 $(WASM_DIR)/wasm_libc.o: src/backends/wasm/wasm_libc.c | $(WASM_DIR)
 	$(CLANG) $(WASM_CORE_CFLAGS) -c $< -o $@
 
-$(WASM_DIR)/wasm_core_unity.o: src/core/iui_core_unity.c $(CORE_SRCS) $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_DIR)
+$(WASM_DIR)/wasm_core_unity.o: src/core/ig_core_unity.c $(CORE_SRCS) $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_DIR)
 	$(CLANG) $(WASM_CORE_CFLAGS) -c $< -o $@
 
-$(WASM_DIR)/wasm_backend.o: src/backends/wasm/iui_wasm.c include/igniteui/backends/wasm/iui_wasm.h $(CORE_HEADERS) | $(WASM_DIR)
+$(WASM_DIR)/wasm_backend.o: src/backends/wasm/ig_wasm.c include/igni/backends/wasm/ig_wasm.h $(CORE_HEADERS) | $(WASM_DIR)
 	$(CLANG) $(WASM_CORE_CFLAGS) -c $< -o $@
 
 $(WASM_CORE_OUT): $(WASM_DIR)/wasm_libc.o $(WASM_DIR)/wasm_core_unity.o tests/wasm_core_smoke.c | $(WASM_DIR) $(BUILD_DIR)
@@ -180,13 +181,13 @@ $(WASM_CORE_OUT): $(WASM_DIR)/wasm_libc.o $(WASM_DIR)/wasm_core_unity.o tests/wa
 
 # ── M1: Pure-C11 Unit Tests & 100k-Node TigerStyle Budget Benchmark ─────────
 $(TEST_M1_BIN): tests/test_m1_core.c $(GCC_CORE_LIB) $(CORE_HEADERS) | $(BIN_DIR)
-	gcc $(STRICT_C11) $(OPT) -Iinclude -Iinclude/igniteui/core $< $(GCC_CORE_LIB) -o $@ -lm
+	gcc $(STRICT_C11) $(OPT) -Iinclude -Iinclude/igni/core $< $(GCC_CORE_LIB) -o $@ -lm
 
 $(TEST_M1_CLANG): tests/test_m1_core.c $(CLANG_CORE_LIB) $(CORE_HEADERS) | $(BIN_DIR)
-	$(CLANG) $(STRICT_C11) $(OPT) -Iinclude -Iinclude/igniteui/core $< $(CLANG_CORE_LIB) -o $@ -lm
+	$(CLANG) $(STRICT_C11) $(OPT) -Iinclude -Iinclude/igni/core $< $(CLANG_CORE_LIB) -o $@ -lm
 
 $(TEST_M1_MUSL): tests/test_m1_core.c $(MUSL_CORE_OBJ) $(CORE_HEADERS) | $(BIN_DIR)
-	$(MUSL_CC) $(STRICT_C11) -O2 -static -Iinclude -Iinclude/igniteui/core $< $(MUSL_CORE_OBJ) -o $@ -lm
+	$(MUSL_CC) $(STRICT_C11) -O2 -static -Iinclude -Iinclude/igni/core $< $(MUSL_CORE_OBJ) -o $@ -lm
 
 $(TEST_M1_ASAN): tests/test_m1_core.c $(ASAN_CORE_OBJ) $(CORE_HEADERS) | $(BIN_DIR)
 	$(CLANG) $(ASAN_CFLAGS) $< $(ASAN_CORE_OBJ) -o $@ -lm
@@ -195,7 +196,7 @@ test-m1: $(TEST_M1_BIN)
 	./$(TEST_M1_BIN)
 
 $(BENCH_M1_BIN): tests/bench_m1_core.c $(GCC_CORE_LIB) $(CORE_HEADERS) | $(BIN_DIR)
-	gcc $(STRICT_C11) -O2 -D_POSIX_C_SOURCE=200809L -Iinclude -Iinclude/igniteui/core $< $(GCC_CORE_LIB) -o $@ -lm
+	gcc $(STRICT_C11) -O2 -D_POSIX_C_SOURCE=200809L -Iinclude -Iinclude/igni/core $< $(GCC_CORE_LIB) -o $@ -lm
 
 bench-m1: $(BENCH_M1_BIN)
 	./$(BENCH_M1_BIN) --check-budgets
@@ -289,23 +290,23 @@ $(PROTO_OUT)/text-input-unstable-v3-protocol.c: $(WL_PROTO_DIR)/unstable/text-in
 $(CORE_OBJ_DIR)/%-protocol.o: $(PROTO_OUT)/%-protocol.c $(PROTO_HDRS) | $(CORE_OBJ_DIR)
 	$(CC) -std=c11 $(OPT) -fPIC -I$(PROTO_OUT) $(WL_CFLAGS) -c $< -o $@
 
-NATIVE_CFLAGS := $(STRICT_C11) $(OPT) -fPIC -Iinclude -Iinclude/igniteui/core \
-                 -Iinclude/igniteui/backends/vulkan -Iinclude/igniteui/backends/wayland \
+NATIVE_CFLAGS := $(STRICT_C11) $(OPT) -fPIC -Iinclude -Iinclude/igni/core \
+                 -Iinclude/igni/backends/vulkan -Iinclude/igni/backends/wayland \
                  -I$(BUILD_DIR) -I$(PROTO_OUT) $(WL_CFLAGS) $(CFLAGS)
 
-$(CORE_OBJ_DIR)/iui_text_atlas.o: src/backends/vulkan/iui_text_atlas.c include/igniteui/backends/vulkan/iui_text_atlas.h $(CORE_HEADERS) | $(CORE_OBJ_DIR)
+$(CORE_OBJ_DIR)/ig_text_atlas.o: src/backends/vulkan/ig_text_atlas.c include/igni/backends/vulkan/ig_text_atlas.h $(CORE_HEADERS) | $(CORE_OBJ_DIR)
 	$(CC) $(NATIVE_CFLAGS) -c $< -o $@
 
-$(CORE_OBJ_DIR)/iui_vk.o: src/backends/vulkan/iui_vk.c include/igniteui/backends/vulkan/iui_vk.h include/igniteui/backends/vulkan/iui_text_atlas.h $(M2_SPV_HEADERS) $(CORE_HEADERS) | $(CORE_OBJ_DIR)
+$(CORE_OBJ_DIR)/ig_vk.o: src/backends/vulkan/ig_vk.c include/igni/backends/vulkan/ig_vk.h include/igni/backends/vulkan/ig_text_atlas.h $(M2_SPV_HEADERS) $(CORE_HEADERS) | $(CORE_OBJ_DIR)
 	$(CC) $(NATIVE_CFLAGS) -c $< -o $@
 
-$(CORE_OBJ_DIR)/iui_wayland.o: src/backends/wayland/iui_wayland.c include/igniteui/backends/wayland/iui_wayland.h include/igniteui/backends/vulkan/iui_vk.h include/igniteui/backends/vulkan/iui_text_atlas.h $(PROTO_HDRS) $(CORE_HEADERS) | $(CORE_OBJ_DIR)
+$(CORE_OBJ_DIR)/ig_wayland.o: src/backends/wayland/ig_wayland.c include/igni/backends/wayland/ig_wayland.h include/igni/backends/vulkan/ig_vk.h include/igni/backends/vulkan/ig_text_atlas.h $(PROTO_HDRS) $(CORE_HEADERS) | $(CORE_OBJ_DIR)
 	$(CC) $(NATIVE_CFLAGS) -c $< -o $@
 
-NATIVE_LIB := $(BUILD_DIR)/libigniteui_native.a
-FULL_LIB   := $(BUILD_DIR)/libigniteui.a
-PC_FILE    := $(BUILD_DIR)/igniteui.pc
-NATIVE_OBJS := $(CORE_OBJ_DIR)/iui_text_atlas.o $(CORE_OBJ_DIR)/iui_vk.o $(CORE_OBJ_DIR)/iui_wayland.o $(PROTO_OBJS)
+NATIVE_LIB := $(BUILD_DIR)/libigni_native.a
+FULL_LIB   := $(BUILD_DIR)/libigni.a
+PC_FILE    := $(BUILD_DIR)/igni.pc
+NATIVE_OBJS := $(CORE_OBJ_DIR)/ig_text_atlas.o $(CORE_OBJ_DIR)/ig_vk.o $(CORE_OBJ_DIR)/ig_wayland.o $(PROTO_OBJS)
 
 $(NATIVE_LIB): $(NATIVE_OBJS) | $(BUILD_DIR)
 	rm -f $@ && ar rcs $@ $(NATIVE_OBJS)
@@ -313,18 +314,18 @@ $(NATIVE_LIB): $(NATIVE_OBJS) | $(BUILD_DIR)
 $(FULL_LIB): $(NATIVE_OBJS) $(CORE_OBJS) | $(BUILD_DIR)
 	rm -f $@ && ar rcs $@ $(NATIVE_OBJS) $(CORE_OBJS)
 
-$(PC_FILE): Makefile include/igniteui/core/iui_version.h | $(BUILD_DIR)
+$(PC_FILE): Makefile include/igni/core/ig_version.h | $(BUILD_DIR)
 	@printf '%s\n' \
 		'prefix=$(PREFIX)' \
 		'exec_prefix=$${prefix}' \
 		'libdir=$${exec_prefix}/lib' \
 		'includedir=$${prefix}/include' \
 		'' \
-		'Name: igniteui' \
+		'Name: igni' \
 		'Description: Pure ISO C11 Data-Oriented Retained UI Framework (Stonebreak Labs)' \
 		'Version: $(VERSION)' \
 		'Requires.private: $(WL_PKGS)' \
-		'Libs: -L$${libdir} -ligniteui -lm' \
+		'Libs: -L$${libdir} -ligni -lm' \
 		'Cflags: -I$${includedir}' > $@
 
 pkgconfig: $(PC_FILE)
@@ -332,7 +333,7 @@ pkgconfig: $(PC_FILE)
 # ── M12c: Unified Pure-C11 `igni` CLI (All 10 Commands in ONE Executable) ────
 IGNI_BIN       := $(BIN_DIR)/igni
 IGNI_OBJ_DIR   := $(CORE_OBJ_DIR)/tools
-IGNI_HDR       := tools/igni_cmds.h include/igniteui/core/iui_version.h
+IGNI_HDR       := tools/igni_cmds.h include/igni/core/ig_version.h
 
 GEN_DOC_BLOB_BIN := $(BIN_DIR)/gen_doc_blob
 DOC_BLOB_HDR     := $(BUILD_DIR)/igni_doc_blob_z.h
@@ -340,27 +341,27 @@ DOC_BLOB_DEPS    := examples/flagship_site/site_docs_data.h \
                     examples/flagship_site/site_components_data.h \
                     examples/flagship_site/site_api_data.h \
                     examples/flagship_site/site_benchmarks_data.h \
-                    tools/iui_doc_blob.h tools/iui_minipng.h
+                    tools/ig_doc_blob.h tools/ig_minipng.h
 
-$(GEN_DOC_BLOB_BIN): tools/gen_doc_blob.c tools/iui_minipng.c $(DOC_BLOB_DEPS) $(CORE_HEADERS) | $(BIN_DIR)
-	$(CC) $(STRICT_C11) -O2 -Iinclude -Iinclude/igniteui/core tools/gen_doc_blob.c tools/iui_minipng.c -o $@
+$(GEN_DOC_BLOB_BIN): tools/gen_doc_blob.c tools/ig_minipng.c $(DOC_BLOB_DEPS) $(CORE_HEADERS) | $(BIN_DIR)
+	$(CC) $(STRICT_C11) -O2 -Iinclude -Iinclude/igni/core tools/gen_doc_blob.c tools/ig_minipng.c -o $@
 
 $(DOC_BLOB_HDR): $(GEN_DOC_BLOB_BIN) | $(BUILD_DIR)
 	./$(GEN_DOC_BLOB_BIN) $@
 
 IGNI_OBJS := \
 	$(IGNI_OBJ_DIR)/igni.o \
-	$(IGNI_OBJ_DIR)/iui_minipng.o \
-	$(IGNI_OBJ_DIR)/ignite_ui_init.o \
-	$(IGNI_OBJ_DIR)/ignite_ui_lint.o \
-	$(IGNI_OBJ_DIR)/ignite_ui_verify.o \
-	$(IGNI_OBJ_DIR)/ignite_ui_audit.o \
-	$(IGNI_OBJ_DIR)/ignite_ui_ctl.o \
-	$(IGNI_OBJ_DIR)/ignite_ui_doc.o \
-	$(IGNI_OBJ_DIR)/ignite_ui_schema.o \
-	$(IGNI_OBJ_DIR)/ignite_ui_doctor.o \
-	$(IGNI_OBJ_DIR)/ignite_ui_learn.o \
-	$(IGNI_OBJ_DIR)/ignite_ui_workbench.o
+	$(IGNI_OBJ_DIR)/ig_minipng.o \
+	$(IGNI_OBJ_DIR)/igni_init.o \
+	$(IGNI_OBJ_DIR)/igni_lint.o \
+	$(IGNI_OBJ_DIR)/igni_verify.o \
+	$(IGNI_OBJ_DIR)/igni_audit.o \
+	$(IGNI_OBJ_DIR)/igni_ctl.o \
+	$(IGNI_OBJ_DIR)/igni_doc.o \
+	$(IGNI_OBJ_DIR)/igni_schema.o \
+	$(IGNI_OBJ_DIR)/igni_doctor.o \
+	$(IGNI_OBJ_DIR)/igni_learn.o \
+	$(IGNI_OBJ_DIR)/igni_workbench.o
 
 $(IGNI_OBJ_DIR):
 	@mkdir -p $@
@@ -368,42 +369,42 @@ $(IGNI_OBJ_DIR):
 $(IGNI_OBJ_DIR)/igni.o: tools/igni.c $(IGNI_HDR) examples/flagship_site/site_benchmarks_data.h | $(IGNI_OBJ_DIR)
 	$(CC) $(STRICT_C11) $(OPT) -c $< -o $@
 
-$(IGNI_OBJ_DIR)/iui_minipng.o: tools/iui_minipng.c tools/iui_minipng.h | $(IGNI_OBJ_DIR)
+$(IGNI_OBJ_DIR)/ig_minipng.o: tools/ig_minipng.c tools/ig_minipng.h | $(IGNI_OBJ_DIR)
 	$(CC) $(STRICT_C11) $(OPT) -c $< -o $@
 
-$(IGNI_OBJ_DIR)/ignite_ui_init.o: tools/ignite_ui_init.c $(IGNI_HDR) | $(IGNI_OBJ_DIR)
+$(IGNI_OBJ_DIR)/igni_init.o: tools/igni_init.c $(IGNI_HDR) | $(IGNI_OBJ_DIR)
 	$(CC) $(STRICT_C11) $(OPT) -c $< -o $@
 
-$(IGNI_OBJ_DIR)/ignite_ui_lint.o: tools/ignite_ui_lint.c $(IGNI_HDR) | $(IGNI_OBJ_DIR)
+$(IGNI_OBJ_DIR)/igni_lint.o: tools/igni_lint.c $(IGNI_HDR) | $(IGNI_OBJ_DIR)
 	$(CC) $(STRICT_C11) $(OPT) -c $< -o $@
 
-$(IGNI_OBJ_DIR)/ignite_ui_verify.o: tools/ignite_ui_verify.c $(IGNI_HDR) tools/iui_minipng.h tools/iui_cdp_bridge.h tools/iui_wasm_verify.h | $(IGNI_OBJ_DIR)
+$(IGNI_OBJ_DIR)/igni_verify.o: tools/igni_verify.c $(IGNI_HDR) tools/ig_minipng.h tools/ig_cdp_bridge.h tools/ig_wasm_verify.h | $(IGNI_OBJ_DIR)
 	$(CC) $(STRICT_C11) $(OPT) -pthread -c $< -o $@
 
-$(IGNI_OBJ_DIR)/ignite_ui_audit.o: tools/ignite_ui_audit.c $(IGNI_HDR) | $(IGNI_OBJ_DIR)
+$(IGNI_OBJ_DIR)/igni_audit.o: tools/igni_audit.c $(IGNI_HDR) | $(IGNI_OBJ_DIR)
 	$(CC) $(STRICT_C11) $(OPT) $(PNG_CFLAGS) -c $< -o $@
 
-$(IGNI_OBJ_DIR)/ignite_ui_ctl.o: tools/ignite_ui_ctl.c $(IGNI_HDR) | $(IGNI_OBJ_DIR)
+$(IGNI_OBJ_DIR)/igni_ctl.o: tools/igni_ctl.c $(IGNI_HDR) | $(IGNI_OBJ_DIR)
 	$(CC) $(STRICT_C11) $(OPT) $(PNG_CFLAGS) -c $< -o $@
 
-$(IGNI_OBJ_DIR)/ignite_ui_doc.o: tools/ignite_ui_doc.c $(IGNI_HDR) tools/iui_doc_blob.h tools/iui_minipng.h $(DOC_BLOB_HDR) | $(IGNI_OBJ_DIR)
+$(IGNI_OBJ_DIR)/igni_doc.o: tools/igni_doc.c $(IGNI_HDR) tools/ig_doc_blob.h tools/ig_minipng.h $(DOC_BLOB_HDR) | $(IGNI_OBJ_DIR)
 	$(CC) $(STRICT_C11) $(OPT) -I$(BUILD_DIR) -c $< -o $@
 
-$(IGNI_OBJ_DIR)/ignite_ui_schema.o: tools/ignite_ui_schema.c $(IGNI_HDR) examples/flagship_site/site_benchmarks_data.h | $(IGNI_OBJ_DIR)
+$(IGNI_OBJ_DIR)/igni_schema.o: tools/igni_schema.c $(IGNI_HDR) examples/flagship_site/site_benchmarks_data.h | $(IGNI_OBJ_DIR)
 	$(CC) $(STRICT_C11) $(OPT) -c $< -o $@
 
-$(IGNI_OBJ_DIR)/ignite_ui_doctor.o: tools/ignite_ui_doctor.c $(IGNI_HDR) | $(IGNI_OBJ_DIR)
+$(IGNI_OBJ_DIR)/igni_doctor.o: tools/igni_doctor.c $(IGNI_HDR) | $(IGNI_OBJ_DIR)
 	$(CC) $(STRICT_C11) $(OPT) -c $< -o $@
 
-$(IGNI_OBJ_DIR)/ignite_ui_learn.o: tools/ignite_ui_learn.c $(IGNI_HDR) | $(IGNI_OBJ_DIR)
+$(IGNI_OBJ_DIR)/igni_learn.o: tools/igni_learn.c $(IGNI_HDR) | $(IGNI_OBJ_DIR)
 	$(CC) $(STRICT_C11) $(OPT) -c $< -o $@
 
 NATIVE_HEADERS := \
-	include/igniteui/backends/wayland/iui_wayland.h \
-	include/igniteui/backends/vulkan/iui_vk.h \
-	include/igniteui/backends/vulkan/iui_text_atlas.h
+	include/igni/backends/wayland/ig_wayland.h \
+	include/igni/backends/vulkan/ig_vk.h \
+	include/igni/backends/vulkan/ig_text_atlas.h
 
-$(IGNI_OBJ_DIR)/ignite_ui_workbench.o: tools/ignite_ui_workbench.c $(IGNI_HDR) $(CORE_HEADERS) $(NATIVE_HEADERS) | $(IGNI_OBJ_DIR)
+$(IGNI_OBJ_DIR)/igni_workbench.o: tools/igni_workbench.c $(IGNI_HDR) $(CORE_HEADERS) $(NATIVE_HEADERS) | $(IGNI_OBJ_DIR)
 	$(CC) $(NATIVE_CFLAGS) -c $< -o $@
 
 $(IGNI_BIN): $(IGNI_OBJS) $(CORE_LIB) $(NATIVE_LIB) | $(BIN_DIR)
@@ -429,16 +430,16 @@ MUSL_TOOL_LDFLAGS := -static -pthread -Wl,--gc-sections -Wl,--build-id=none $(AR
 
 MUSL_IGNI_OBJS := \
 	$(MUSL_TOOL_OBJ_DIR)/igni.o \
-	$(MUSL_TOOL_OBJ_DIR)/iui_minipng.o \
-	$(MUSL_TOOL_OBJ_DIR)/ignite_ui_init.o \
-	$(MUSL_TOOL_OBJ_DIR)/ignite_ui_lint.o \
-	$(MUSL_TOOL_OBJ_DIR)/ignite_ui_verify.o \
-	$(MUSL_TOOL_OBJ_DIR)/ignite_ui_audit.o \
-	$(MUSL_TOOL_OBJ_DIR)/ignite_ui_ctl.o \
-	$(MUSL_TOOL_OBJ_DIR)/ignite_ui_doc.o \
-	$(MUSL_TOOL_OBJ_DIR)/ignite_ui_schema.o \
-	$(MUSL_TOOL_OBJ_DIR)/ignite_ui_doctor.o \
-	$(MUSL_TOOL_OBJ_DIR)/ignite_ui_learn.o
+	$(MUSL_TOOL_OBJ_DIR)/ig_minipng.o \
+	$(MUSL_TOOL_OBJ_DIR)/igni_init.o \
+	$(MUSL_TOOL_OBJ_DIR)/igni_lint.o \
+	$(MUSL_TOOL_OBJ_DIR)/igni_verify.o \
+	$(MUSL_TOOL_OBJ_DIR)/igni_audit.o \
+	$(MUSL_TOOL_OBJ_DIR)/igni_ctl.o \
+	$(MUSL_TOOL_OBJ_DIR)/igni_doc.o \
+	$(MUSL_TOOL_OBJ_DIR)/igni_schema.o \
+	$(MUSL_TOOL_OBJ_DIR)/igni_doctor.o \
+	$(MUSL_TOOL_OBJ_DIR)/igni_learn.o
 
 $(MUSL_BIN_DIR) $(MUSL_TOOL_OBJ_DIR):
 	@mkdir -p $@
@@ -446,34 +447,34 @@ $(MUSL_BIN_DIR) $(MUSL_TOOL_OBJ_DIR):
 $(MUSL_TOOL_OBJ_DIR)/igni.o: tools/igni.c $(IGNI_HDR) examples/flagship_site/site_benchmarks_data.h | $(MUSL_TOOL_OBJ_DIR)
 	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) -DIGNI_HEADLESS_ONLY -c $< -o $@
 
-$(MUSL_TOOL_OBJ_DIR)/iui_minipng.o: tools/iui_minipng.c tools/iui_minipng.h | $(MUSL_TOOL_OBJ_DIR)
+$(MUSL_TOOL_OBJ_DIR)/ig_minipng.o: tools/ig_minipng.c tools/ig_minipng.h | $(MUSL_TOOL_OBJ_DIR)
 	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) -c $< -o $@
 
-$(MUSL_TOOL_OBJ_DIR)/ignite_ui_init.o: tools/ignite_ui_init.c $(IGNI_HDR) | $(MUSL_TOOL_OBJ_DIR)
+$(MUSL_TOOL_OBJ_DIR)/igni_init.o: tools/igni_init.c $(IGNI_HDR) | $(MUSL_TOOL_OBJ_DIR)
 	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) -c $< -o $@
 
-$(MUSL_TOOL_OBJ_DIR)/ignite_ui_lint.o: tools/ignite_ui_lint.c $(IGNI_HDR) | $(MUSL_TOOL_OBJ_DIR)
+$(MUSL_TOOL_OBJ_DIR)/igni_lint.o: tools/igni_lint.c $(IGNI_HDR) | $(MUSL_TOOL_OBJ_DIR)
 	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) -c $< -o $@
 
-$(MUSL_TOOL_OBJ_DIR)/ignite_ui_verify.o: tools/ignite_ui_verify.c $(IGNI_HDR) tools/iui_minipng.h tools/iui_cdp_bridge.h tools/iui_wasm_verify.h | $(MUSL_TOOL_OBJ_DIR)
+$(MUSL_TOOL_OBJ_DIR)/igni_verify.o: tools/igni_verify.c $(IGNI_HDR) tools/ig_minipng.h tools/ig_cdp_bridge.h tools/ig_wasm_verify.h | $(MUSL_TOOL_OBJ_DIR)
 	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) -pthread -c $< -o $@
 
-$(MUSL_TOOL_OBJ_DIR)/ignite_ui_audit.o: tools/ignite_ui_audit.c $(IGNI_HDR) tools/iui_minipng.h | $(MUSL_TOOL_OBJ_DIR)
-	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) -DIUI_MINIPNG -c $< -o $@
+$(MUSL_TOOL_OBJ_DIR)/igni_audit.o: tools/igni_audit.c $(IGNI_HDR) tools/ig_minipng.h | $(MUSL_TOOL_OBJ_DIR)
+	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) -DIG_MINIPNG -c $< -o $@
 
-$(MUSL_TOOL_OBJ_DIR)/ignite_ui_ctl.o: tools/ignite_ui_ctl.c $(IGNI_HDR) tools/iui_minipng.h | $(MUSL_TOOL_OBJ_DIR)
-	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) -DIUI_MINIPNG -c $< -o $@
+$(MUSL_TOOL_OBJ_DIR)/igni_ctl.o: tools/igni_ctl.c $(IGNI_HDR) tools/ig_minipng.h | $(MUSL_TOOL_OBJ_DIR)
+	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) -DIG_MINIPNG -c $< -o $@
 
-$(MUSL_TOOL_OBJ_DIR)/ignite_ui_doc.o: tools/ignite_ui_doc.c $(IGNI_HDR) tools/iui_doc_blob.h tools/iui_minipng.h $(DOC_BLOB_HDR) | $(MUSL_TOOL_OBJ_DIR)
+$(MUSL_TOOL_OBJ_DIR)/igni_doc.o: tools/igni_doc.c $(IGNI_HDR) tools/ig_doc_blob.h tools/ig_minipng.h $(DOC_BLOB_HDR) | $(MUSL_TOOL_OBJ_DIR)
 	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) -I$(BUILD_DIR) -c $< -o $@
 
-$(MUSL_TOOL_OBJ_DIR)/ignite_ui_schema.o: tools/ignite_ui_schema.c $(IGNI_HDR) examples/flagship_site/site_benchmarks_data.h | $(MUSL_TOOL_OBJ_DIR)
+$(MUSL_TOOL_OBJ_DIR)/igni_schema.o: tools/igni_schema.c $(IGNI_HDR) examples/flagship_site/site_benchmarks_data.h | $(MUSL_TOOL_OBJ_DIR)
 	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) -c $< -o $@
 
-$(MUSL_TOOL_OBJ_DIR)/ignite_ui_doctor.o: tools/ignite_ui_doctor.c $(IGNI_HDR) | $(MUSL_TOOL_OBJ_DIR)
+$(MUSL_TOOL_OBJ_DIR)/igni_doctor.o: tools/igni_doctor.c $(IGNI_HDR) | $(MUSL_TOOL_OBJ_DIR)
 	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) -c $< -o $@
 
-$(MUSL_TOOL_OBJ_DIR)/ignite_ui_learn.o: tools/ignite_ui_learn.c $(IGNI_HDR) | $(MUSL_TOOL_OBJ_DIR)
+$(MUSL_TOOL_OBJ_DIR)/igni_learn.o: tools/igni_learn.c $(IGNI_HDR) | $(MUSL_TOOL_OBJ_DIR)
 	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) -c $< -o $@
 
 $(MUSL_IGNI_BIN): $(MUSL_IGNI_OBJS) | $(MUSL_BIN_DIR)
@@ -494,14 +495,14 @@ bench-tools: tools $(HELLO_APP_BIN) $(SITE_APP_BIN) $(BENCH_TOOLS_BIN)
 	./$(BENCH_TOOLS_BIN)
 
 # ── M2 & M3: Native Examples & Hot-Reload Workbench Module ────────────────────
-HELLO_APP_BIN   := $(BIN_DIR)/ignite-ui-hello
-SYSMON_APP_BIN  := $(BIN_DIR)/ignite-ui-sysmon
-NOTES_APP_BIN   := $(BIN_DIR)/ignite-ui-notes
+HELLO_APP_BIN   := $(BIN_DIR)/igni-hello
+SYSMON_APP_BIN  := $(BIN_DIR)/igni-sysmon
+NOTES_APP_BIN   := $(BIN_DIR)/igni-notes
 DEMO_MOD_SO     := $(BUILD_DIR)/demo_mod.so
 FLAGSHIP_MOD_SO := $(BUILD_DIR)/flagship_site_mod.so
-M2_SHOWCASE_BIN := $(BIN_DIR)/ignite-m2-showcase
-M3_SHOWCASE_BIN := $(BIN_DIR)/ignite-m3-showcase
-SITE_APP_BIN    := $(BIN_DIR)/ignite-ui-site
+M2_SHOWCASE_BIN := $(BIN_DIR)/igni-m2-showcase
+M3_SHOWCASE_BIN := $(BIN_DIR)/igni-m3-showcase
+SITE_APP_BIN    := $(BIN_DIR)/igni-site
 TEST_M2_BIN     := $(BIN_DIR)/test_m2_render
 TEST_M3_BIN     := $(BIN_DIR)/test_m3_components
 TEST_M3_CLANG   := $(BIN_DIR)/test_m3_components_clang
@@ -511,8 +512,8 @@ TEST_M3_J_BIN   := $(BIN_DIR)/test_m3_journeys
 TEST_M4_BIN     := $(BIN_DIR)/test_m4_site
 TEST_SITE_ASAN  := $(BIN_DIR)/test_site_churn_asan
 
-EMBED_STR_BIN := $(BIN_DIR)/iui-embed-str
-$(EMBED_STR_BIN): tools/iui_embed_str.c | $(BIN_DIR)
+EMBED_STR_BIN := $(BIN_DIR)/ig-embed-str
+$(EMBED_STR_BIN): tools/ig_embed_str.c | $(BIN_DIR)
 	$(CC) $(STRICT_C11) $(OPT) $< -o $@
 
 SITE_NATIVE_SHADER_HDRS := \
@@ -589,10 +590,10 @@ $(NOTES_APP_BIN): examples/notes/main.c $(CORE_LIB) $(NATIVE_LIB) | $(BIN_DIR)
 	$(CC) $(NATIVE_CFLAGS) $< $(NATIVE_LIB) $(CORE_LIB) -o $@ $(WL_LIBS)
 
 $(DEMO_MOD_SO): examples/workbench_demo/demo_mod.c $(CORE_HEADERS) | $(BUILD_DIR)
-	$(CC) $(STRICT_C11) $(OPT) -fPIC -shared -Iinclude -Iinclude/igniteui/core $< -o $@
+	$(CC) $(STRICT_C11) $(OPT) -fPIC -shared -Iinclude -Iinclude/igni/core $< -o $@
 
 $(FLAGSHIP_MOD_SO): examples/flagship_site/flagship_mod.c $(SITE_SRCS) $(SITE_NATIVE_SHADER_HDRS) $(CORE_HEADERS) | $(BUILD_DIR)
-	$(CC) $(STRICT_C11) $(OPT) -fPIC -shared -Iinclude -Iinclude/igniteui/core -I$(BUILD_DIR) $< -o $@ -lm -ldl
+	$(CC) $(STRICT_C11) $(OPT) -fPIC -shared -Iinclude -Iinclude/igni/core -I$(BUILD_DIR) $< -o $@ -lm -ldl
 
 $(M2_SHOWCASE_BIN): examples/m2_showcase.c examples/m2_showcase_scene.h $(CORE_LIB) $(NATIVE_LIB) | $(BIN_DIR)
 	$(CC) $(NATIVE_CFLAGS) examples/m2_showcase.c $(NATIVE_LIB) $(CORE_LIB) -o $@ $(WL_LIBS)
@@ -610,22 +611,22 @@ REL_DIR        := $(BUILD_DIR)/release
 REL_BIN_DIR    := $(BIN_DIR)/release
 REL_CORE_FLAGS := $(STRICT_C11) -Os -flto=auto -ffunction-sections -fdata-sections \
                   -fno-asynchronous-unwind-tables -fno-unwind-tables -fmerge-all-constants -fomit-frame-pointer \
-                  -Iinclude -Iinclude/igniteui/core
+                  -Iinclude -Iinclude/igni/core
 REL_NAT_FLAGS  := $(STRICT_C11) -Os -flto=auto -ffunction-sections -fdata-sections \
-                  -fno-asynchronous-unwind-tables -fno-unwind-tables -fmerge-all-constants -fomit-frame-pointer -DIUI_NO_CTL \
-                  -Iinclude -Iinclude/igniteui/core \
-                  -Iinclude/igniteui/backends/vulkan -Iinclude/igniteui/backends/wayland \
+                  -fno-asynchronous-unwind-tables -fno-unwind-tables -fmerge-all-constants -fomit-frame-pointer -DIG_NO_CTL \
+                  -Iinclude -Iinclude/igni/core \
+                  -Iinclude/igni/backends/vulkan -Iinclude/igni/backends/wayland \
                   -I$(BUILD_DIR) -I$(PROTO_OUT) $(WL_NO_PNG_CFLAGS)
 REL_LDFLAGS    := -Os -flto=auto -Wl,--gc-sections -Wl,--as-needed -Wl,--build-id=none $(ARM64_PAGE_LDFLAG) -s
 
 REL_PROTO_OBJS := $(patsubst $(PROTO_OUT)/%.c,$(REL_DIR)/%.o,$(PROTO_SRCS))
-REL_CORE_OBJ   := $(REL_DIR)/iui_core_unity.o
-REL_NAT_OBJS   := $(REL_DIR)/iui_text_atlas.o $(REL_DIR)/iui_vk.o $(REL_DIR)/iui_wayland.o $(REL_PROTO_OBJS)
+REL_CORE_OBJ   := $(REL_DIR)/ig_core_unity.o
+REL_NAT_OBJS   := $(REL_DIR)/ig_text_atlas.o $(REL_DIR)/ig_vk.o $(REL_DIR)/ig_wayland.o $(REL_PROTO_OBJS)
 
-REL_HELLO_BIN  := $(REL_BIN_DIR)/ignite-ui-hello
-REL_SITE_BIN   := $(REL_BIN_DIR)/ignite-ui-site
-REL_NOTES_BIN  := $(REL_BIN_DIR)/ignite-ui-notes
-REL_SYSMON_BIN := $(REL_BIN_DIR)/ignite-ui-sysmon
+REL_HELLO_BIN  := $(REL_BIN_DIR)/igni-hello
+REL_SITE_BIN   := $(REL_BIN_DIR)/igni-site
+REL_NOTES_BIN  := $(REL_BIN_DIR)/igni-notes
+REL_SYSMON_BIN := $(REL_BIN_DIR)/igni-sysmon
 
 $(REL_DIR) $(REL_BIN_DIR):
 	@mkdir -p $@
@@ -633,16 +634,16 @@ $(REL_DIR) $(REL_BIN_DIR):
 $(REL_DIR)/%-protocol.o: $(PROTO_OUT)/%-protocol.c $(PROTO_HDRS) | $(REL_DIR)
 	$(CC) -std=c11 -Os -flto=auto -ffunction-sections -fdata-sections -fno-asynchronous-unwind-tables -fno-unwind-tables -I$(PROTO_OUT) $(WL_NO_PNG_CFLAGS) -c $< -o $@
 
-$(REL_CORE_OBJ): src/core/iui_core_unity.c $(CORE_SRCS) $(CORE_HEADERS) $(CORE_INTERNAL) | $(REL_DIR)
+$(REL_CORE_OBJ): src/core/ig_core_unity.c $(CORE_SRCS) $(CORE_HEADERS) $(CORE_INTERNAL) | $(REL_DIR)
 	$(CC) $(REL_CORE_FLAGS) -c $< -o $@
 
-$(REL_DIR)/iui_text_atlas.o: src/backends/vulkan/iui_text_atlas.c include/igniteui/backends/vulkan/iui_text_atlas.h $(CORE_HEADERS) | $(REL_DIR)
+$(REL_DIR)/ig_text_atlas.o: src/backends/vulkan/ig_text_atlas.c include/igni/backends/vulkan/ig_text_atlas.h $(CORE_HEADERS) | $(REL_DIR)
 	$(CC) $(REL_NAT_FLAGS) -c $< -o $@
 
-$(REL_DIR)/iui_vk.o: src/backends/vulkan/iui_vk.c include/igniteui/backends/vulkan/iui_vk.h include/igniteui/backends/vulkan/iui_text_atlas.h $(M2_SPV_HEADERS) $(CORE_HEADERS) | $(REL_DIR)
+$(REL_DIR)/ig_vk.o: src/backends/vulkan/ig_vk.c include/igni/backends/vulkan/ig_vk.h include/igni/backends/vulkan/ig_text_atlas.h $(M2_SPV_HEADERS) $(CORE_HEADERS) | $(REL_DIR)
 	$(CC) $(REL_NAT_FLAGS) -c $< -o $@
 
-$(REL_DIR)/iui_wayland.o: src/backends/wayland/iui_wayland.c include/igniteui/backends/wayland/iui_wayland.h include/igniteui/backends/vulkan/iui_vk.h include/igniteui/backends/vulkan/iui_text_atlas.h $(PROTO_HDRS) $(CORE_HEADERS) | $(REL_DIR)
+$(REL_DIR)/ig_wayland.o: src/backends/wayland/ig_wayland.c include/igni/backends/wayland/ig_wayland.h include/igni/backends/vulkan/ig_vk.h include/igni/backends/vulkan/ig_text_atlas.h $(PROTO_HDRS) $(CORE_HEADERS) | $(REL_DIR)
 	$(CC) $(REL_NAT_FLAGS) -c $< -o $@
 
 $(REL_HELLO_BIN): examples/hello_app/main.c $(REL_CORE_OBJ) $(REL_NAT_OBJS) | $(REL_BIN_DIR)
@@ -684,7 +685,7 @@ update-benchmarks-ci: $(GEN_BENCH_BIN) $(BENCH_M1_BIN) $(MUSL_IGNI_BIN) \
 	./$(GEN_BENCH_BIN) --ci
 
 $(TEST_M4_BIN): tests/test_m4_site.c $(CORE_LIB) $(CORE_HEADERS) | $(BIN_DIR)
-	$(CC) $(STRICT_C11) $(OPT) -Iinclude -Iinclude/igniteui/core $(PNG_CFLAGS) $< $(CORE_LIB) -o $@ $(PNG_LIBS) -lm
+	$(CC) $(STRICT_C11) $(OPT) -Iinclude -Iinclude/igni/core $(PNG_CFLAGS) $< $(CORE_LIB) -o $@ $(PNG_LIBS) -lm
 
 $(TEST_SITE_ASAN): tests/test_site_churn_asan.c $(SITE_SRCS) $(SITE_NATIVE_SHADER_HDRS) $(ASAN_CORE_OBJ) $(CORE_HEADERS) | $(BIN_DIR)
 	$(CLANG) $(ASAN_CFLAGS) -I$(BUILD_DIR) -rdynamic tests/test_site_churn_asan.c $(ASAN_CORE_OBJ) -o $@ -lm -ldl
@@ -703,18 +704,18 @@ test-m2: $(TEST_M2_BIN)
 
 # ── M3: Pure-C11 Unit Tests (gcc, clang, static musl-gcc, ASan+UBSan+LSan) ───
 $(TEST_M3_BIN): tests/test_m3_components.c $(GCC_CORE_LIB) $(CORE_HEADERS) | $(BIN_DIR)
-	gcc $(STRICT_C11) $(OPT) -Iinclude -Iinclude/igniteui/core $< $(GCC_CORE_LIB) -o $@ -lm
+	gcc $(STRICT_C11) $(OPT) -Iinclude -Iinclude/igni/core $< $(GCC_CORE_LIB) -o $@ -lm
 
 $(TEST_M3_CLANG): tests/test_m3_components.c $(CLANG_CORE_LIB) $(CORE_HEADERS) | $(BIN_DIR)
-	$(CLANG) $(STRICT_C11) $(OPT) -Iinclude -Iinclude/igniteui/core $< $(CLANG_CORE_LIB) -o $@ -lm
+	$(CLANG) $(STRICT_C11) $(OPT) -Iinclude -Iinclude/igni/core $< $(CLANG_CORE_LIB) -o $@ -lm
 
 $(TEST_M3_MUSL): tests/test_m3_components.c $(MUSL_CORE_OBJ) $(CORE_HEADERS) | $(BIN_DIR)
-	$(MUSL_CC) $(STRICT_C11) -O2 -static -Iinclude -Iinclude/igniteui/core $< $(MUSL_CORE_OBJ) -o $@ -lm
+	$(MUSL_CC) $(STRICT_C11) -O2 -static -Iinclude -Iinclude/igni/core $< $(MUSL_CORE_OBJ) -o $@ -lm
 
 $(TEST_M3_ASAN): tests/test_m3_components.c $(ASAN_CORE_OBJ) $(CORE_HEADERS) | $(BIN_DIR)
 	$(CLANG) $(ASAN_CFLAGS) $< $(ASAN_CORE_OBJ) -o $@ -lm
 
-$(TEST_M3_J_BIN): tests/test_m3_journeys.c include/igniteui/core/iui_version.h | $(BIN_DIR)
+$(TEST_M3_J_BIN): tests/test_m3_journeys.c include/igni/core/ig_version.h | $(BIN_DIR)
 	$(CC) $(STRICT_C11) $(OPT) -Iinclude $(PNG_CFLAGS) $< -o $@ $(PNG_LIBS) -lm
 
 test-m3-unit: $(TEST_M3_BIN) $(TEST_M3_CLANG) $(TEST_M3_MUSL) $(TEST_M3_ASAN)
@@ -729,10 +730,10 @@ test-m3-journeys: tools examples $(TEST_M3_J_BIN)
 test-m3: test-m3-unit test-m3-journeys
 
 # ── Freestanding wasm32 Showcases (WebGPU WGSL + WebGL2 GLSL ES 3.00) ────────
-WASM_HELLO_OUT := site/ignite_hello.wasm
-WASM_M2_OUT    := site/ignite_m2.wasm
-WASM_M3_OUT    := site/ignite_m3.wasm
-WASM_SITE_OUT  := site/ignite_site.wasm
+WASM_HELLO_OUT := site/igni_hello.wasm
+WASM_M2_OUT    := site/igni_m2.wasm
+WASM_M3_OUT    := site/igni_m3.wasm
+WASM_SITE_OUT  := site/igni_site.wasm
 
 wasm-hello: $(WASM_HELLO_OUT)
 	@ls -lh $(WASM_HELLO_OUT)
@@ -759,8 +760,9 @@ $(STUDIO_PACK_BIN): tools/studio_pack_sdk.c | $(BIN_DIR)
 $(STUDIO_SDK_JSON): $(STUDIO_PACK_BIN) $(CORE_HEADERS) $(STUDIO_INC_HDRS)
 	@mkdir -p site/studio
 	./$(STUDIO_PACK_BIN) $@ \
-		usr/include/igniteui/igniteui.h=include/igniteui/igniteui.h \
-		$(foreach f,$(wildcard include/igniteui/core/*.h),usr/include/igniteui/core/$(notdir $(f))=$(f)) \
+		usr/include/igni/igni.h=include/igni/igni.h \
+		usr/include/igni/short.h=include/igni/short.h \
+		$(foreach f,$(wildcard include/igni/core/*.h),usr/include/igni/core/$(notdir $(f))=$(f)) \
 		$(foreach f,$(wildcard src/backends/wasm/studio_inc/*.h),usr/include/$(notdir $(f))=$(f)) \
 		usr/include/sys/types.h=src/backends/wasm/studio_inc/sys/types.h
 
@@ -804,43 +806,43 @@ $(WASM_M3_OUT): $(WASM_DIR)/wasm_libc.o $(WASM_DIR)/wasm_core_unity.o $(WASM_DIR
 		$(WASM_DIR)/wasm_backend.o $(WASM_DIR)/wasm_m3_showcase.o -o $@
 	@if command -v wasm-opt >/dev/null 2>&1; then wasm-opt $(WASM_OPT_FLAGS) "$@" -o "$@.opt" && mv "$@.opt" "$@"; fi
 
-# Explicit export list for site/ignite_site.wasm: enables --gc-sections dead-code stripping
-# while preserving 100% of public Studio SDK C11 APIs + freestanding libc (host iui_wasm_*
-# entry points are already exported via __attribute__((export_name(...))) in iui_wasm.c).
+# Explicit export list for site/igni_site.wasm: enables --gc-sections dead-code stripping
+# while preserving 100% of public Studio SDK C11 APIs + freestanding libc (host ig_wasm_*
+# entry points are already exported via __attribute__((export_name(...))) in ig_wasm.c).
 WASM_SITE_EXPORTS := $(WASM_DIR)/site_exports.rsp
 WASM_STUDIO_LIBC_EXPORTS := \
 	abs atoi calloc free getenv malloc memchr memcmp memcpy memmove memset \
 	qsort realloc snprintf strchr strcmp strlen strncmp strstr strtoul vsnprintf
 WASM_SITE_EXCLUDE_REGEX := ^(\
-iui_app_run|\
-iui_a11y_dump_json|iui_a11y_dump_locators_json|iui_a11y_dump_scroll_info_json|\
-iui_a11y_find_by_label|iui_a11y_find_by_label_exact|iui_a11y_find_focusable_by_label|\
-iui_a11y_pending_changes|iui_a11y_drain_changes|\
-iui_inspector_dump_json|\
-iui_trace_write_json|iui_trace_kind_name|iui_trace_set_enabled|iui_trace_is_enabled|\
-iui_trace_clear|iui_trace_count|iui_trace_total|iui_trace_get|\
-iui_render_plan_init|iui_render_plan_free|iui_render_plan_compile|\
-iui_ctx_create|iui_ctx_create_with_alloc|iui_ctx_destroy|iui_ctx_set_backend|iui_ctx_backend|iui_ctx_set_pointer_intercept|\
-iui_win_create|iui_win_create_popup|iui_win_destroy|\
-iui_input_pointer_move|iui_input_pointer_leave|iui_input_pointer_button|iui_input_wheel|iui_input_key|iui_input_ime_preedit|\
-iui_frame_begin|iui_frame_end|\
-iui_async_set_hooks|iui_async_drain|iui_timers_tick|iui_timers_next_wake_ms|iui_anim_tick|\
-iui_layout_set_measurer|\
-iui_theme_commit_pending|iui_theme_set_loader|iui_theme_load_with|iui_theme_init_defaults|\
-iui_find_primary_scroll_y|iui_find_primary_scroll_rec|\
-iui_win_tooltips_peek|iui_tooltip_is_visible|iui_tooltip_active_text|iui_tooltip_active_rect|iui_tooltip_active_target|\
-iui_vec_tessellate_fill|iui_vec_tessellate_stroke|\
-iui_history_init|iui_history_free|iui_history_push|iui_history_back|iui_history_forward|\
-iui_history_current|iui_history_can_back|iui_history_can_forward|iui_history_count|\
-iui_ctx_history|iui_ctx_history_push|iui_ctx_history_back|iui_ctx_history_forward|\
-iui_ctx_history_current|iui_ctx_history_can_back_sig|iui_ctx_history_can_forward_sig\
+ig_app_run|\
+ig_a11y_dump_json|ig_a11y_dump_locators_json|ig_a11y_dump_scroll_info_json|\
+ig_a11y_find_by_label|ig_a11y_find_by_label_exact|ig_a11y_find_focusable_by_label|\
+ig_a11y_pending_changes|ig_a11y_drain_changes|\
+ig_inspector_dump_json|\
+ig_trace_write_json|ig_trace_kind_name|ig_trace_set_enabled|ig_trace_is_enabled|\
+ig_trace_clear|ig_trace_count|ig_trace_total|ig_trace_get|\
+ig_render_plan_init|ig_render_plan_free|ig_render_plan_compile|\
+ig_ctx_create|ig_ctx_create_with_alloc|ig_ctx_destroy|ig_ctx_set_backend|ig_ctx_backend|ig_ctx_set_pointer_intercept|\
+ig_win_create|ig_win_create_popup|ig_win_destroy|\
+ig_input_pointer_move|ig_input_pointer_leave|ig_input_pointer_button|ig_input_wheel|ig_input_key|ig_input_ime_preedit|\
+ig_frame_begin|ig_frame_end|\
+ig_async_set_hooks|ig_async_drain|ig_timers_tick|ig_timers_next_wake_ms|ig_anim_tick|\
+ig_layout_set_measurer|\
+ig_theme_commit_pending|ig_theme_set_loader|ig_theme_load_with|ig_theme_init_defaults|\
+ig_find_primary_scroll_y|ig_find_primary_scroll_rec|\
+ig_win_tooltips_peek|ig_tooltip_is_visible|ig_tooltip_active_text|ig_tooltip_active_rect|ig_tooltip_active_target|\
+ig_vec_tessellate_fill|ig_vec_tessellate_stroke|\
+ig_history_init|ig_history_free|ig_history_push|ig_history_back|ig_history_forward|\
+ig_history_current|ig_history_can_back|ig_history_can_forward|ig_history_count|\
+ig_ctx_history|ig_ctx_history_push|ig_ctx_history_back|ig_ctx_history_forward|\
+ig_ctx_history_current|ig_ctx_history_can_back_sig|ig_ctx_history_can_forward_sig\
 )$$
 
 $(WASM_SITE_EXPORTS): $(CORE_HEADERS) Makefile | $(WASM_DIR)
 	@{ \
-		grep -hE '^[a-zA-Z_][a-zA-Z0-9_ *]*iui_[a-zA-Z0-9_]+[[:space:]]*\(' $(CORE_HEADERS) \
+		grep -hE '^[a-zA-Z_][a-zA-Z0-9_ *]*ig_[a-zA-Z0-9_]+[[:space:]]*\(' $(CORE_HEADERS) \
 			| grep -vE '^[[:space:]]*(static|#|typedef|/\*|\*)' \
-			| grep -oE 'iui_[a-zA-Z0-9_]+[[:space:]]*\(' \
+			| grep -oE 'ig_[a-zA-Z0-9_]+[[:space:]]*\(' \
 			| sed 's/[[:space:]]*($$//' \
 			| grep -vE '$(WASM_SITE_EXCLUDE_REGEX)'; \
 		for fn in $(WASM_STUDIO_LIBC_EXPORTS); do echo "$$fn"; done; \
@@ -859,34 +861,34 @@ $(WASM_SITE_OUT): $(WASM_DIR)/wasm_libc.o $(WASM_DIR)/wasm_core_unity.o $(WASM_D
 
 # ── M10: SDK Packaging (make install PREFIX=... DESTDIR=...) ──────────────────
 install: $(CORE_LIB) $(NATIVE_LIB) $(FULL_LIB) $(PC_FILE) $(IGNI_BIN)
-	@install -d $(DESTDIR)$(PREFIX)/include/igniteui/core \
-		$(DESTDIR)$(PREFIX)/include/igniteui/backends/vulkan \
-		$(DESTDIR)$(PREFIX)/include/igniteui/backends/wayland \
-		$(DESTDIR)$(PREFIX)/include/igniteui/backends/wasm \
+	@install -d $(DESTDIR)$(PREFIX)/include/igni/core \
+		$(DESTDIR)$(PREFIX)/include/igni/backends/vulkan \
+		$(DESTDIR)$(PREFIX)/include/igni/backends/wayland \
+		$(DESTDIR)$(PREFIX)/include/igni/backends/wasm \
 		$(DESTDIR)$(PREFIX)/lib/pkgconfig \
 		$(DESTDIR)$(PREFIX)/bin \
-		$(DESTDIR)$(PREFIX)/share/ignite-ui/skills/ignite-ui-craft \
-		$(DESTDIR)$(PREFIX)/share/ignite-ui/skills/ignite-ui-testing \
-		$(DESTDIR)$(PREFIX)/share/ignite-ui/skills/ignite-ui-components \
-		$(DESTDIR)$(PREFIX)/share/ignite-ui/skills/ignite-ui-backends
-	@install -m 644 include/igniteui/igniteui.h $(DESTDIR)$(PREFIX)/include/igniteui/
-	@install -m 644 include/igniteui/core/*.h $(DESTDIR)$(PREFIX)/include/igniteui/core/
-	@install -m 644 include/igniteui/backends/vulkan/*.h $(DESTDIR)$(PREFIX)/include/igniteui/backends/vulkan/
-	@install -m 644 include/igniteui/backends/wayland/*.h $(DESTDIR)$(PREFIX)/include/igniteui/backends/wayland/
-	@install -m 644 include/igniteui/backends/wasm/*.h $(DESTDIR)$(PREFIX)/include/igniteui/backends/wasm/
+		$(DESTDIR)$(PREFIX)/share/igni/skills/igni-craft \
+		$(DESTDIR)$(PREFIX)/share/igni/skills/igni-testing \
+		$(DESTDIR)$(PREFIX)/share/igni/skills/igni-components \
+		$(DESTDIR)$(PREFIX)/share/igni/skills/igni-backends
+	@install -m 644 include/igni/igni.h include/igni/short.h $(DESTDIR)$(PREFIX)/include/igni/
+	@install -m 644 include/igni/core/*.h $(DESTDIR)$(PREFIX)/include/igni/core/
+	@install -m 644 include/igni/backends/vulkan/*.h $(DESTDIR)$(PREFIX)/include/igni/backends/vulkan/
+	@install -m 644 include/igni/backends/wayland/*.h $(DESTDIR)$(PREFIX)/include/igni/backends/wayland/
+	@install -m 644 include/igni/backends/wasm/*.h $(DESTDIR)$(PREFIX)/include/igni/backends/wasm/
 	@install -m 644 $(CORE_LIB) $(NATIVE_LIB) $(FULL_LIB) $(DESTDIR)$(PREFIX)/lib/
-	@install -m 644 $(PC_FILE) $(DESTDIR)$(PREFIX)/lib/pkgconfig/igniteui.pc
+	@install -m 644 $(PC_FILE) $(DESTDIR)$(PREFIX)/lib/pkgconfig/igni.pc
 	@install -m 755 $(IGNI_BIN) $(DESTDIR)$(PREFIX)/bin/
-	@install -m 644 skills/ignite-ui-craft/SKILL.md $(DESTDIR)$(PREFIX)/share/ignite-ui/skills/ignite-ui-craft/
-	@install -m 644 skills/ignite-ui-testing/SKILL.md $(DESTDIR)$(PREFIX)/share/ignite-ui/skills/ignite-ui-testing/
-	@install -m 644 skills/ignite-ui-components/SKILL.md $(DESTDIR)$(PREFIX)/share/ignite-ui/skills/ignite-ui-components/
-	@install -m 644 skills/ignite-ui-backends/SKILL.md $(DESTDIR)$(PREFIX)/share/ignite-ui/skills/ignite-ui-backends/
+	@install -m 644 skills/igni-craft/SKILL.md $(DESTDIR)$(PREFIX)/share/igni/skills/igni-craft/
+	@install -m 644 skills/igni-testing/SKILL.md $(DESTDIR)$(PREFIX)/share/igni/skills/igni-testing/
+	@install -m 644 skills/igni-components/SKILL.md $(DESTDIR)$(PREFIX)/share/igni/skills/igni-components/
+	@install -m 644 skills/igni-backends/SKILL.md $(DESTDIR)$(PREFIX)/share/igni/skills/igni-backends/
 
 # ── M10: Comprehensive Pure-C11 CLI Toolchain & SDK Packaging Suite ───────────
 TEST_M10_BIN := $(BIN_DIR)/test_m10_tools
 
-$(TEST_M10_BIN): tests/test_m10_tools.c tools/iui_minipng.c tools/iui_minipng.h tools/iui_cdp_bridge.h $(CORE_LIB) $(CORE_HEADERS) | $(BIN_DIR)
-	$(CC) $(STRICT_C11) $(OPT) -pthread -Iinclude -Iinclude/igniteui/core tests/test_m10_tools.c tools/iui_minipng.c $(CORE_LIB) -o $@ -lm
+$(TEST_M10_BIN): tests/test_m10_tools.c tools/ig_minipng.c tools/ig_minipng.h tools/ig_cdp_bridge.h $(CORE_LIB) $(CORE_HEADERS) | $(BIN_DIR)
+	$(CC) $(STRICT_C11) $(OPT) -pthread -Iinclude -Iinclude/igni/core tests/test_m10_tools.c tools/ig_minipng.c $(CORE_LIB) -o $@ -lm
 
 test-m10: tools examples $(FULL_LIB) $(PC_FILE) $(GEN_API_DOCS_BIN) $(GEN_BENCH_BIN) $(TEST_M10_BIN)
 	./$(TEST_M10_BIN)
@@ -920,7 +922,7 @@ check-explore-sysmon: $(IGNI_BIN) $(SYSMON_APP_BIN)
 	./$(IGNI_BIN) audit --bin ./$(SYSMON_APP_BIN) --paused --explore --json
 
 check-explore-site: $(IGNI_BIN) $(SITE_APP_BIN)
-	./$(IGNI_BIN) audit --bin ./$(SITE_APP_BIN) --explore --routes "/,#/manifesto,#/components,#/components/buttons,#/components/selection,#/components/sliders,#/components/text-inputs,#/components/prose,#/components/textarea,#/components/layout-nav,#/components/data-views,#/components/overlays-nav,#/components/shader-canvas,#/examples,#/examples/topology,#/examples/music-player,#/docs,#/benchmarks,#/studio" --json
+	./$(IGNI_BIN) audit --bin ./$(SITE_APP_BIN) --explore --routes "/,#/manifesto,#/components,#/components/buttons,#/components/selection,#/components/sliders,#/components/text-inputs,#/components/prose,#/components/textarea,#/components/layout-nav,#/components/data-views,#/components/overlays-nav,#/components/shader-canvas,#/examples,#/examples/topology,#/examples/music-player,#/docs,#/docs/short-syntax,#/benchmarks,#/studio" --json
 
 check-explore: check-explore-hello check-explore-notes check-explore-sysmon check-explore-site
 

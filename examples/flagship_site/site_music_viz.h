@@ -1,7 +1,7 @@
 #ifndef SITE_MUSIC_VIZ_H
 #define SITE_MUSIC_VIZ_H
 
-#include <igniteui/igniteui.h>
+#include <igni/igni.h>
 #include <math.h>
 #include <string.h>
 
@@ -26,8 +26,8 @@ typedef struct {
     double song_sec;
 } site_viz_sim_t;
 
-static inline iui_shader_t site_music_viz_register(iui_ctx_t *ctx) {
-    iui_shader_desc_t desc = {
+static inline ig_shader_t site_music_viz_register(ig_ctx_t *ctx) {
+    ig_shader_desc_t desc = {
         .name             = "swampbox.music_viz",
 #ifdef __wasm__
         .spirv_words      = NULL,
@@ -41,7 +41,7 @@ static inline iui_shader_t site_music_viz_register(iui_ctx_t *ctx) {
         .glsl_es300_src   = NULL,
 #endif
     };
-    return iui_shader_register(ctx, &desc);
+    return ig_shader_register(ctx, &desc);
 }
 
 /* Synthesize musical 24-band FFT spectrum + 32-sample oscilloscope waveform at song time `t` */
@@ -86,7 +86,7 @@ static inline void site_viz_synth_target(double t, int track_idx, float intensit
         float w = 0.46f * sinf(u * 6.2831853f * 2.0f + tf * 4.2f) * (0.55f + 0.55f * kick)
                 + 0.28f * sinf(u * 6.2831853f * 3.5f - tf * 6.8f + (float)ti) * (0.45f + 0.55f * snare)
                 + 0.16f * cosf(u * 6.2831853f * 6.0f + tf * 10.5f) * (0.35f + 0.65f * hihat);
-        out_wave[i] = iui_clampf(w * intensity, -0.96f, 0.96f);
+        out_wave[i] = ig_clampf(w * intensity, -0.96f, 0.96f);
     }
 }
 
@@ -100,7 +100,7 @@ static inline void site_viz_init_frozen_pose(site_viz_sim_t *sim, int track_idx,
     float bass_sum = 0.0f, max_e = 0.0f;
     for (int i = 0; i < 24; i++) {
         sim->bars[i]     = tb[i];
-        sim->peaks[i]    = iui_clampf(tb[i] + 0.07f + 0.05f * sinf((float)i * 0.9f), tb[i], 0.99f);
+        sim->peaks[i]    = ig_clampf(tb[i] + 0.07f + 0.05f * sinf((float)i * 0.9f), tb[i], 0.99f);
         sim->peak_vel[i] = 0.0f;
         if (i < 5) bass_sum += tb[i];
         if (tb[i] > max_e) max_e = tb[i];
@@ -174,10 +174,10 @@ static inline void site_viz_step(site_viz_sim_t *sim, double dt_sec, int track_i
 static inline void site_viz_pack_params(const site_viz_sim_t *sim,
                                         int mode, bool showcase,
                                         float radial_cy_norm, float intensity,
-                                        bool use_custom_accent, iui_rgba_t custom_accent,
+                                        bool use_custom_accent, ig_rgba_t custom_accent,
                                         float alpha_scale, float radial_inner_r,
-                                        float out_params[IUI_SHADER_MAX_PARAMS]) {
-    memset(out_params, 0, sizeof(float) * IUI_SHADER_MAX_PARAMS);
+                                        float out_params[IG_SHADER_MAX_PARAMS]) {
+    memset(out_params, 0, sizeof(float) * IG_SHADER_MAX_PARAMS);
     if (!sim) return;
     memcpy(out_params + 0,  sim->bars,  sizeof(float) * 24u);
     memcpy(out_params + 24, sim->peaks, sizeof(float) * 24u);

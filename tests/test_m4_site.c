@@ -8,7 +8,7 @@
 #define _POSIX_C_SOURCE 200809L
 #define _GNU_SOURCE
 
-#include <igniteui/igniteui.h>
+#include <igni/igni.h>
 
 #include <errno.h>
 #include <fcntl.h>
@@ -127,141 +127,141 @@ static bool extract_json_str(const char *json, const char *key, char *out, size_
 /* ==================== 1. Core Smooth Zero-Layout Scroll, Scrollbar Drag & Latching ==================== */
 
 static void test_smooth_scroll_and_latching(void) {
-    iui_ctx_t *ctx = iui_ctx_create();
-    iui_win_t  win = iui_win_create(ctx, "scroll-test", 800.0f, 600.0f, 1.0f);
-    iui_node_t root = iui_win_root(ctx, win);
+    ig_ctx_t *ctx = ig_ctx_create();
+    ig_win_t  win = ig_win_create(ctx, "scroll-test", 800.0f, 600.0f, 1.0f);
+    ig_node_t root = ig_win_root(ctx, win);
 
-    iui_node_t outer = IUI_NODE_NULL;
-    iui_node_t inner = IUI_NODE_NULL;
-    IUI_MOUNT(ctx, root) {
-        IUI_SCROLL(&(iui_scroll_t){ .scroll_y = true, .fill = true }) {
-            outer = iui_builder_parent(ctx);
-            IUI_COL(&(iui_col_t){ .gap = iui_rem(0.5f), .w = iui_pct(100.0f) }) {
+    ig_node_t outer = IG_NODE_NULL;
+    ig_node_t inner = IG_NODE_NULL;
+    IG_MOUNT(ctx, root) {
+        IG_SCROLL(&(ig_scroll_t){ .scroll_y = true, .fill = true }) {
+            outer = ig_builder_parent(ctx);
+            IG_COL(&(ig_col_t){ .gap = ig_rem(0.5f), .w = ig_pct(100.0f) }) {
                 for (int i = 0; i < 10; i++) {
-                    IUI_BOX(&(iui_box_t){ .layout = { .w = iui_pct(100.0f), .h = iui_rem(4.0f) } }) {}
+                    IG_BOX(&(ig_box_t){ .layout = { .w = ig_pct(100.0f), .h = ig_rem(4.0f) } }) {}
                 }
-                IUI_SCROLL(&(iui_scroll_t){ .scroll_y = true, .w = iui_pct(100.0f), .h = iui_rem(10.0f) }) {
-                    inner = iui_builder_parent(ctx);
-                    IUI_COL(&(iui_col_t){ .gap = iui_rem(0.35f), .w = iui_pct(100.0f) }) {
+                IG_SCROLL(&(ig_scroll_t){ .scroll_y = true, .w = ig_pct(100.0f), .h = ig_rem(10.0f) }) {
+                    inner = ig_builder_parent(ctx);
+                    IG_COL(&(ig_col_t){ .gap = ig_rem(0.35f), .w = ig_pct(100.0f) }) {
                         for (int j = 0; j < 20; j++) {
-                            IUI_BOX(&(iui_box_t){ .layout = { .w = iui_pct(100.0f), .h = iui_rem(2.0f) } }) {}
+                            IG_BOX(&(ig_box_t){ .layout = { .w = ig_pct(100.0f), .h = ig_rem(2.0f) } }) {}
                         }
                     }
                 }
                 for (int i = 0; i < 20; i++) {
-                    IUI_BOX(&(iui_box_t){ .layout = { .w = iui_pct(100.0f), .h = iui_rem(4.0f) } }) {}
+                    IG_BOX(&(ig_box_t){ .layout = { .w = ig_pct(100.0f), .h = ig_rem(4.0f) } }) {}
                 }
             }
         }
     }
 
-    iui_layout_solve(ctx, win);
-    uint64_t lp_base = iui_layout_stats(ctx).layout_pass_count;
+    ig_layout_solve(ctx, win);
+    uint64_t lp_base = ig_layout_stats(ctx).layout_pass_count;
 
     /* A. Smooth wheel notch (~90px) advances over 144Hz ticks with ZERO layout passes */
-    iui_input_wheel_ex(ctx, win, 100.0f, 100.0f, 0.0f, 90.0f, true, 1000u);
-    float y_first = iui_node_get_rect_out(ctx, outer)->scroll_y;
+    ig_input_wheel_ex(ctx, win, 100.0f, 100.0f, 0.0f, 90.0f, true, 1000u);
+    float y_first = ig_node_get_rect_out(ctx, outer)->scroll_y;
     CHECK(y_first > 10.0f && y_first < 90.0f, "smooth scroll takes crisp immediate first-frame impulse");
     for (int f = 0; f < 120; f++) {
-        (void)iui_anim_tick(ctx, 1.0f / 144.0f);
+        (void)ig_anim_tick(ctx, 1.0f / 144.0f);
     }
-    float y_settled = iui_node_get_rect_out(ctx, outer)->scroll_y;
+    float y_settled = ig_node_get_rect_out(ctx, outer)->scroll_y;
     CHECK(y_settled >= 89.0f && y_settled <= 91.0f, "smooth wheel notch settles cleanly at ~90px (>= 60px)");
-    (void)iui_layout_solve(ctx, win);
-    CHECK(iui_layout_stats(ctx).layout_pass_count == lp_base,
+    (void)ig_layout_solve(ctx, win);
+    CHECK(ig_layout_stats(ctx).layout_pass_count == lp_base,
           "ZERO layout passes during smooth wheel scrolling");
 
     /* B. Anti-scroll-hijack latching: within 220ms, scrolling over inner box keeps scrolling outer! */
-    iui_rect_t in_r = iui_node_rect(ctx, inner);
-    float inner_before = iui_node_get_rect_out(ctx, inner)->scroll_y;
-    float outer_before = iui_node_get_rect_out(ctx, outer)->scroll_y;
-    iui_input_wheel_ex(ctx, win, in_r.x + 20.0f, in_r.y + 20.0f, 0.0f, 90.0f, false, 1100u);
-    CHECK(iui_node_get_rect_out(ctx, outer)->scroll_y > outer_before + 60.0f,
+    ig_rect_t in_r = ig_node_rect(ctx, inner);
+    float inner_before = ig_node_get_rect_out(ctx, inner)->scroll_y;
+    float outer_before = ig_node_get_rect_out(ctx, outer)->scroll_y;
+    ig_input_wheel_ex(ctx, win, in_r.x + 20.0f, in_r.y + 20.0f, 0.0f, 90.0f, false, 1100u);
+    CHECK(ig_node_get_rect_out(ctx, outer)->scroll_y > outer_before + 60.0f,
           "anti-hijack latch keeps routing wheel to outer container within 220ms");
-    CHECK(iui_node_get_rect_out(ctx, inner)->scroll_y == inner_before,
+    CHECK(ig_node_get_rect_out(ctx, inner)->scroll_y == inner_before,
           "nested inner scroll box does NOT hijack active outer scroll");
 
     /* After 300ms pause, scrolling over inner box naturally targets inner box */
-    iui_input_wheel_ex(ctx, win, in_r.x + 20.0f, in_r.y + 20.0f, 0.0f, 80.0f, false, 1500u);
-    CHECK(iui_node_get_rect_out(ctx, inner)->scroll_y >= 75.0f,
+    ig_input_wheel_ex(ctx, win, in_r.x + 20.0f, in_r.y + 20.0f, 0.0f, 80.0f, false, 1500u);
+    CHECK(ig_node_get_rect_out(ctx, inner)->scroll_y >= 75.0f,
           "after latch timeout (>220ms), wheel targets nested scroll box normally");
 
     /* C. Interactive scrollbar thumb drag moves scroll smoothly with ZERO layout passes */
-    iui_rect_t out_r = iui_node_rect(ctx, outer);
+    ig_rect_t out_r = ig_node_rect(ctx, outer);
     float sb_x = out_r.x + out_r.w - 5.0f;
-    float before_drag = iui_node_get_rect_out(ctx, outer)->scroll_y;
+    float before_drag = ig_node_get_rect_out(ctx, outer)->scroll_y;
     /* Click track lower down to jump & drag thumb */
-    iui_input_pointer_down(ctx, win, sb_x, out_r.y + out_r.h * 0.60f, 0u, 1600u);
-    iui_input_pointer_move(ctx, win, sb_x, out_r.y + out_r.h * 0.80f, 1620u);
-    iui_input_pointer_up(ctx, win, sb_x, out_r.y + out_r.h * 0.80f, 0u, 1640u);
-    CHECK(iui_node_get_rect_out(ctx, outer)->scroll_y > before_drag + 100.0f,
+    ig_input_pointer_down(ctx, win, sb_x, out_r.y + out_r.h * 0.60f, 0u, 1600u);
+    ig_input_pointer_move(ctx, win, sb_x, out_r.y + out_r.h * 0.80f, 1620u);
+    ig_input_pointer_up(ctx, win, sb_x, out_r.y + out_r.h * 0.80f, 0u, 1640u);
+    CHECK(ig_node_get_rect_out(ctx, outer)->scroll_y > before_drag + 100.0f,
           "scrollbar thumb drag + track jump moves scroll offset substantially");
-    (void)iui_layout_solve(ctx, win);
-    CHECK(iui_layout_stats(ctx).layout_pass_count == lp_base,
+    (void)ig_layout_solve(ctx, win);
+    CHECK(ig_layout_stats(ctx).layout_pass_count == lp_base,
           "ZERO layout passes during scrollbar thumb drag");
 
-    iui_ctx_destroy(ctx);
+    ig_ctx_destroy(ctx);
 }
 
 /* ==================== 2. Curated Flagship Theme Presets & WCAG AA+ Verification ==================== */
 
 static void test_theme_presets_wcag(void) {
-    iui_ctx_t *ctx = iui_ctx_create();
-    const iui_theme_preset_t presets[4] = {
-        IUI_PRESET_IGNITE_CARBON,
-        IUI_PRESET_STUDIO_INDIGO,
-        IUI_PRESET_ALABASTER_LIGHT,
-        IUI_PRESET_WARM_PAPER,
+    ig_ctx_t *ctx = ig_ctx_create();
+    const ig_theme_preset_t presets[4] = {
+        IG_PRESET_STONEBREAK_DARK,
+        IG_PRESET_STUDIO_INDIGO,
+        IG_PRESET_ALABASTER_LIGHT,
+        IG_PRESET_WARM_PAPER,
     };
     for (int i = 0; i < 4; i++) {
-        iui_theme_apply_preset(ctx, presets[i]);
-        const iui_tokens_t *tok = iui_ctx_tokens(ctx);
-        iui_rgba_t card = iui_rgba_over(tok->surface_card, tok->surface_base);
-        float cr_pri = iui_wcag_contrast(iui_rgba_over(tok->fg_primary, card), card);
-        float cr_sec = iui_wcag_contrast(iui_rgba_over(tok->fg_secondary, card), card);
-        float cr_acc = iui_wcag_contrast(iui_rgba_over(tok->accent_fg, card), card);
-        float cr_btn = iui_wcag_contrast(tok->accent_on, tok->accent);
+        ig_theme_apply_preset(ctx, presets[i]);
+        const ig_tokens_t *tok = ig_ctx_tokens(ctx);
+        ig_rgba_t card = ig_rgba_over(tok->surface_card, tok->surface_base);
+        float cr_pri = ig_wcag_contrast(ig_rgba_over(tok->fg_primary, card), card);
+        float cr_sec = ig_wcag_contrast(ig_rgba_over(tok->fg_secondary, card), card);
+        float cr_acc = ig_wcag_contrast(ig_rgba_over(tok->accent_fg, card), card);
+        float cr_btn = ig_wcag_contrast(tok->accent_on, tok->accent);
         CHECK(cr_pri >= 10.0f, "preset primary text contrast >= 10:1");
         CHECK(cr_sec >= 4.5f,  "preset secondary text contrast >= 4.5:1");
         CHECK(cr_acc >= 4.5f,  "preset accent text contrast >= 4.5:1");
         CHECK(cr_btn >= 4.5f,  "preset solid button contrast >= 4.5:1");
     }
-    iui_ctx_destroy(ctx);
+    ig_ctx_destroy(ctx);
 }
 
-/* ==================== 2b. Nested Reactivity Inside IUI_SWITCH / IUI_SHOW Regression ==================== */
+/* ==================== 2b. Nested Reactivity Inside IG_SWITCH / IG_SHOW Regression ==================== */
 
 typedef struct {
-    iui_sig_t inner_sig;
+    ig_sig_t inner_sig;
     int32_t   seen_val;
     int32_t   runs;
 } sw_nest_t;
 
-static void sw_nest_eff(iui_ctx_t *ctx, void *ud) {
+static void sw_nest_eff(ig_ctx_t *ctx, void *ud) {
     sw_nest_t *st = (sw_nest_t *)ud;
-    st->seen_val = iui_sig_get_i32(ctx, st->inner_sig);
+    st->seen_val = ig_sig_get_i32(ctx, st->inner_sig);
     st->runs++;
 }
 
-static void sw_nest_mount(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
+static void sw_nest_mount(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
     (void)parent;
-    iui_effect_create(ctx, sw_nest_eff, ud);
+    ig_effect_create(ctx, sw_nest_eff, ud);
 }
 
 static void test_nested_reactivity_inside_switch(void) {
-    iui_ctx_t *ctx = iui_ctx_create();
-    iui_win_t win = iui_win_create(ctx, "nest", 400.0f, 300.0f, 1.0f);
-    iui_sig_t route = iui_sig_i32(ctx, 0);
-    sw_nest_t st = { .inner_sig = iui_sig_i32(ctx, 10), .seen_val = 0, .runs = 0 };
-    const iui_switch_case_t cases[1] = {
+    ig_ctx_t *ctx = ig_ctx_create();
+    ig_win_t win = ig_win_create(ctx, "nest", 400.0f, 300.0f, 1.0f);
+    ig_sig_t route = ig_sig_i32(ctx, 0);
+    sw_nest_t st = { .inner_sig = ig_sig_i32(ctx, 10), .seen_val = 0, .runs = 0 };
+    const ig_switch_case_t cases[1] = {
         { .match_val = 0, .is_default = false, .mount_fn = sw_nest_mount, .ud = &st },
     };
-    (void)iui_switch(ctx, iui_win_root(ctx, win), route, cases, 1u);
-    CHECK(st.seen_val == 10 && st.runs == 1, "effect inside IUI_SWITCH runs on initial mount");
-    iui_sig_set_i32(ctx, st.inner_sig, 42);
+    (void)ig_switch(ctx, ig_win_root(ctx, win), route, cases, 1u);
+    CHECK(st.seen_val == 10 && st.runs == 1, "effect inside IG_SWITCH runs on initial mount");
+    ig_sig_set_i32(ctx, st.inner_sig, 42);
     CHECK(st.seen_val == 42 && st.runs == 2,
-          "effect mounted inside IUI_SWITCH tracks its own signals despite outer untrack");
-    iui_ctx_destroy(ctx);
+          "effect mounted inside IG_SWITCH tracks its own signals despite outer untrack");
+    ig_ctx_destroy(ctx);
 }
 
 /* ==================== 2c. Pure-C11 RFC 8259 JSON Validator & Schema Catalog Test ==================== */
@@ -362,21 +362,21 @@ static void test_schema_catalog(void) {
         const char *p = sr.out;
         bool valid = json_parse_val(&p, 0);
         json_skip_ws(&p);
-        CHECK(valid && *p == '\0', "ignite-ui-schema output is strictly valid RFC 8259 JSON");
+        CHECK(valid && *p == '\0', "igni schema output is strictly valid RFC 8259 JSON");
 
-        /* Verify all 40 components in catalog (including IUI_PROSE, IUI_TEXTAREA, Shader Canvas & Responsive Nav Menu) */
+        /* Verify all 40 components in catalog (including IG_PROSE, IG_TEXTAREA, Shader Canvas & Responsive Nav Menu) */
         CHECK(strstr(sr.out, "\"component_count\": 40") != NULL, "schema declares component_count: 40");
         CHECK(count_substr(sr.out, "\"wiki_slug\":") == 40u, "schema catalog exposes exact 40 retained components");
-        CHECK(strstr(sr.out, "\"IUI_SHADER_CANVAS\"") != NULL, "schema exposes IUI_SHADER_CANVAS");
-        CHECK(strstr(sr.out, "\"IUI_NAV_MENU\"") != NULL, "schema exposes IUI_NAV_MENU");
-        CHECK(strstr(sr.out, "\"IUI_PROSE\"") != NULL, "schema exposes IUI_PROSE");
-        CHECK(strstr(sr.out, "\"IUI_TEXTAREA\"") != NULL, "schema exposes IUI_TEXTAREA");
+        CHECK(strstr(sr.out, "\"IG_SHADER_CANVAS\"") != NULL, "schema exposes IG_SHADER_CANVAS");
+        CHECK(strstr(sr.out, "\"IG_NAV_MENU\"") != NULL, "schema exposes IG_NAV_MENU");
+        CHECK(strstr(sr.out, "\"IG_PROSE\"") != NULL, "schema exposes IG_PROSE");
+        CHECK(strstr(sr.out, "\"IG_TEXTAREA\"") != NULL, "schema exposes IG_TEXTAREA");
 
         /* Verify all 4 curated theme presets */
-        CHECK(strstr(sr.out, "IUI_PRESET_IGNITE_CARBON") != NULL &&
-              strstr(sr.out, "IUI_PRESET_STUDIO_INDIGO") != NULL &&
-              strstr(sr.out, "IUI_PRESET_ALABASTER_LIGHT") != NULL &&
-              strstr(sr.out, "IUI_PRESET_WARM_PAPER") != NULL,
+        CHECK(strstr(sr.out, "IG_PRESET_STONEBREAK_DARK") != NULL &&
+              strstr(sr.out, "IG_PRESET_STUDIO_INDIGO") != NULL &&
+              strstr(sr.out, "IG_PRESET_STONEBREAK_LIGHT") != NULL &&
+              strstr(sr.out, "IG_PRESET_WARM_PAPER") != NULL,
               "schema exposes all 4 curated theme presets");
 
         /* Verify all 15 runtime WCAG 2.2 AA & geometric audit rules */
@@ -404,15 +404,15 @@ static void test_schema_catalog(void) {
 /* ==================== 3. Live Headless Vulkan + Control-Socket M4 Flagship Journey ==================== */
 
 static void test_m4_live_journey(void) {
-    const char *sock = "/tmp/iui_m4_site_test.sock";
-    const char *err_log = "/tmp/iui_m4_site_stderr.log";
-    const char *png_dark1 = "/tmp/iui_m4_dark1.png";
-    const char *png_light = "/tmp/iui_m4_light.png";
-    const char *png_dark2 = "/tmp/iui_m4_dark2.png";
+    const char *sock = "/tmp/ig_m4_site_test.sock";
+    const char *err_log = "/tmp/ig_m4_site_stderr.log";
+    const char *png_dark1 = "/tmp/ig_m4_dark1.png";
+    const char *png_light = "/tmp/ig_m4_light.png";
+    const char *png_dark2 = "/tmp/ig_m4_dark2.png";
     unlink(sock); unlink(err_log); unlink(png_dark1); unlink(png_light); unlink(png_dark2);
 
     pid_t pid = fork();
-    CHECK(pid >= 0, "fork ignite-ui-site headless server");
+    CHECK(pid >= 0, "fork igni-site headless server");
     if (pid < 0) return;
 
     if (pid == 0) {
@@ -420,7 +420,7 @@ static void test_m4_live_journey(void) {
         int efd = open(err_log, O_WRONLY | O_CREAT | O_TRUNC, 0644);
         if (efd >= 0) { (void)dup2(efd, STDERR_FILENO); close(efd); }
         char *argv[] = {
-            "./bin/ignite-ui-site", "--headless", "--size", "1280x800",
+            "./bin/igni-site", "--headless", "--size", "1280x800",
             "--font-size", "15", "--dark", "--ctl-sock", (char *)sock, NULL
         };
         execvp(argv[0], argv);
@@ -441,7 +441,7 @@ static void test_m4_live_journey(void) {
         }
         sleep_ms(30);
     }
-    CHECK(ready, "ignite-ui-site control socket ready");
+    CHECK(ready, "igni-site control socket ready");
     if (!ready) { kill(pid, SIGTERM); (void)waitpid(pid, NULL, 0); return; }
 
     /* A. Home Landing Page + Live Reactivity Proof (0 layout passes!) */
@@ -637,15 +637,15 @@ static void test_m4_live_journey(void) {
     r = ctl_va(sock, "click-label", "Close Popover", NULL, NULL, NULL);
     CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Components Overlays: close Anchored Popover"); proc_res_free(&r);
 
-    /* D. Navigate to Docs Wiki + Switch Doc Pages + Embedded Signals Cart Memo & IUI_BATCH Demo */
+    /* D. Navigate to Docs Wiki + Switch Doc Pages + Embedded Signals Cart Memo & IG_BATCH Demo */
     r = ctl_va(sock, "click-label", "Docs", NULL, NULL, NULL);
     CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "navigate to Docs Wiki"); proc_res_free(&r);
     r = ctl_va(sock, "click-label", "Signals, Memos & Effects", NULL, NULL, NULL);
     CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "open Signals docs page"); proc_res_free(&r);
-    r = ctl_va(sock, "scroll-to-label", "Apply Bundle (IUI_BATCH)", NULL, NULL, NULL);
+    r = ctl_va(sock, "scroll-to-label", "Apply Bundle (IG_BATCH)", NULL, NULL, NULL);
     CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "scroll embedded Signals Cart Memo demo into view"); proc_res_free(&r);
-    r = ctl_va(sock, "click-label", "Apply Bundle (IUI_BATCH)", NULL, NULL, NULL);
-    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "trigger embedded Signals Cart Memo IUI_BATCH"); proc_res_free(&r);
+    r = ctl_va(sock, "click-label", "Apply Bundle (IG_BATCH)", NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "trigger embedded Signals Cart Memo IG_BATCH"); proc_res_free(&r);
     r = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
     CHECK(r.rc == 0 && r.out && strstr(r.out, "Subtotal: $60") &&
           strstr(r.out, "Memo runs: 2") && strstr(r.out, "Layout passes delta: 0"),
@@ -677,7 +677,7 @@ static void test_m4_live_journey(void) {
 
     /* F. Navigate to Real Live C11 Studio + Compile/Run All 4 Templates + Syntax Error + Live WCAG Bug Audit */
     r = ctl_va(sock, "click-label", "Studio", NULL, NULL, NULL);
-    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "navigate to Ignite C11 Studio"); proc_res_free(&r);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "navigate to Igni C11 Studio"); proc_res_free(&r);
     r = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
     CHECK(r.rc == 0 && r.out && strstr(r.out, "Live Signal Counter") && strstr(r.out, "Clicks: 3") &&
           strstr(r.out, "PASS \xC2\xB7 0 issues"),
@@ -815,12 +815,12 @@ static void fuzz_verify_current_route(const char *sock, const char *route_name) 
 }
 
 static void test_m4_all_21_routes_fuzz(void) {
-    const char *sock    = "/tmp/iui_m8_21routes.sock";
-    const char *err_log = "/tmp/iui_m8_21routes_stderr.log";
+    const char *sock    = "/tmp/ig_m8_21routes.sock";
+    const char *err_log = "/tmp/ig_m8_21routes_stderr.log";
     unlink(sock); unlink(err_log);
 
     pid_t pid = fork();
-    CHECK(pid >= 0, "fork ignite-ui-site for All-21-Route churn fuzz");
+    CHECK(pid >= 0, "fork igni-site for All-21-Route churn fuzz");
     if (pid < 0) return;
 
     if (pid == 0) {
@@ -828,7 +828,7 @@ static void test_m4_all_21_routes_fuzz(void) {
         int efd = open(err_log, O_WRONLY | O_CREAT | O_TRUNC, 0644);
         if (efd >= 0) { (void)dup2(efd, STDERR_FILENO); close(efd); }
         char *argv[] = {
-            "./bin/ignite-ui-site", "--headless", "--size", "1280x800",
+            "./bin/igni-site", "--headless", "--size", "1280x800",
             "--font-size", "15", "--dark", "--ctl-sock", (char *)sock, NULL
         };
         execvp(argv[0], argv);
@@ -962,7 +962,7 @@ static void test_m4_all_21_routes_fuzz(void) {
 static void test_m4_verify_and_lint(void) {
     char *v_argv[] = {
         "./bin/igni", "verify",
-        "--bin", "./bin/ignite-ui-site",
+        "--bin", "./bin/igni-site",
         "--view", "home:",
         "--view", "manifesto:--route #/manifesto",
         "--view", "comp_overview:--route #/components",
@@ -979,6 +979,7 @@ static void test_m4_verify_and_lint(void) {
         "--view", "benchmarks:--route #/benchmarks",
         "--view", "studio:--route #/studio",
         "--view", "doc_qs:--route #/docs/quick-start",
+        "--view", "doc_short:--route #/docs/short-syntax",
         "--view", "doc_mm:--route #/docs/mental-model",
         "--view", "doc_arch:--route #/docs/architecture",
         "--view", "doc_sig:--route #/docs/signals",
@@ -998,15 +999,15 @@ static void test_m4_verify_and_lint(void) {
         NULL
     };
     proc_res_t vr = run_exec_capture(v_argv);
-    CHECK(vr.rc == 0 && vr.out && strstr(vr.out, "1044/1044"),
-          "ignite-ui-verify 1044/1044 ruthless overflow+WCAG matrix PASS across all 29 routes on bin/ignite-ui-site");
+    CHECK(vr.rc == 0 && vr.out && strstr(vr.out, "1080/1080"),
+          "igni verify 1080/1080 ruthless overflow+WCAG matrix PASS across all 30 routes on bin/igni-site");
     if (vr.rc != 0 && vr.out) fprintf(stderr, "%s\n", vr.out);
     proc_res_free(&vr);
 
-    /* Also audit ignite-m2-showcase, ignite-ui-sysmon & ignite-ui-notes across full 36-case matrices */
+    /* Also audit igni-m2-showcase, igni-sysmon & igni-notes across full 36-case matrices */
     char *m2_argv[] = {
         "./bin/igni", "verify",
-        "--bin", "./bin/ignite-m2-showcase",
+        "--bin", "./bin/igni-m2-showcase",
         "--view", "m2:",
         "--viewports", "310x620,450x540,720x900,1040x700,1280x760,1440x900",
         "--fonts", "12,16,20",
@@ -1015,13 +1016,13 @@ static void test_m4_verify_and_lint(void) {
     };
     proc_res_t m2r = run_exec_capture(m2_argv);
     CHECK(m2r.rc == 0 && m2r.out && strstr(m2r.out, "36/36"),
-          "ignite-ui-verify 36/36 ruthless overflow+WCAG matrix PASS on bin/ignite-m2-showcase");
+          "igni verify 36/36 ruthless overflow+WCAG matrix PASS on bin/igni-m2-showcase");
     if (m2r.rc != 0 && m2r.out) fprintf(stderr, "%s\n", m2r.out);
     proc_res_free(&m2r);
 
     char *sys_argv[] = {
         "./bin/igni", "verify",
-        "--bin", "./bin/ignite-ui-sysmon",
+        "--bin", "./bin/igni-sysmon",
         "--view", "sysmon:",
         "--viewports", "310x620,450x540,720x900,1040x700,1280x760,1440x900",
         "--fonts", "12,16,20",
@@ -1030,13 +1031,13 @@ static void test_m4_verify_and_lint(void) {
     };
     proc_res_t sysr = run_exec_capture(sys_argv);
     CHECK(sysr.rc == 0 && sysr.out && strstr(sysr.out, "36/36"),
-          "ignite-ui-verify 36/36 ruthless overflow+WCAG matrix PASS on bin/ignite-ui-sysmon");
+          "igni verify 36/36 ruthless overflow+WCAG matrix PASS on bin/igni-sysmon");
     if (sysr.rc != 0 && sysr.out) fprintf(stderr, "%s\n", sysr.out);
     proc_res_free(&sysr);
 
     char *sys_aud_argv[] = {
         "./bin/igni", "audit",
-        "--bin", "./bin/ignite-ui-sysmon",
+        "--bin", "./bin/igni-sysmon",
         "--size", "1100x720",
         "--json",
         NULL
@@ -1045,13 +1046,13 @@ static void test_m4_verify_and_lint(void) {
     CHECK(sysa.rc == 0 && sysa.out && strstr(sysa.out, "\"ok\":true") &&
           strstr(sysa.out, "\"total_issues\":0") && strstr(sysa.out, "\"max_roundtrip_pct\":0.0000") &&
           strstr(sysa.out, "\"flicker_frames\":0"),
-          "ignite-ui-audit PASS on bin/ignite-ui-sysmon (0 issues, 0.0000% roundtrip, 0 flicker)");
+          "igni audit PASS on bin/igni-sysmon (0 issues, 0.0000% roundtrip, 0 flicker)");
     if (sysa.rc != 0 && sysa.out) fprintf(stderr, "%s\n", sysa.out);
     proc_res_free(&sysa);
 
     char *notes_argv[] = {
         "./bin/igni", "verify",
-        "--bin", "./bin/ignite-ui-notes",
+        "--bin", "./bin/igni-notes",
         "--view", "notes:",
         "--viewports", "310x620,450x540,720x900,1040x700,1280x760,1440x900",
         "--fonts", "12,16,20",
@@ -1060,13 +1061,13 @@ static void test_m4_verify_and_lint(void) {
     };
     proc_res_t notesr = run_exec_capture(notes_argv);
     CHECK(notesr.rc == 0 && notesr.out && strstr(notesr.out, "36/36"),
-          "ignite-ui-verify 36/36 ruthless overflow+WCAG matrix PASS on bin/ignite-ui-notes");
+          "igni verify 36/36 ruthless overflow+WCAG matrix PASS on bin/igni-notes");
     if (notesr.rc != 0 && notesr.out) fprintf(stderr, "%s\n", notesr.out);
     proc_res_free(&notesr);
 
     char *notes_aud_argv[] = {
         "./bin/igni", "audit",
-        "--bin", "./bin/ignite-ui-notes",
+        "--bin", "./bin/igni-notes",
         "--size", "1100x720",
         "--json",
         NULL
@@ -1075,22 +1076,22 @@ static void test_m4_verify_and_lint(void) {
     CHECK(notesa.rc == 0 && notesa.out && strstr(notesa.out, "\"ok\":true") &&
           strstr(notesa.out, "\"total_issues\":0") && strstr(notesa.out, "\"max_roundtrip_pct\":0.0000") &&
           strstr(notesa.out, "\"flicker_frames\":0"),
-          "ignite-ui-audit PASS on bin/ignite-ui-notes (0 issues, 0.0000% roundtrip, 0 flicker)");
+          "igni audit PASS on bin/igni-notes (0 issues, 0.0000% roundtrip, 0 flicker)");
     if (notesa.rc != 0 && notesa.out) fprintf(stderr, "%s\n", notesa.out);
     proc_res_free(&notesa);
 
     char *l_argv[] = {
         "./bin/igni", "lint",
-        "include/igniteui/core/iui_types.h",
-        "include/igniteui/core/iui_theme.h",
-        "include/igniteui/core/iui_scene.h",
-        "include/igniteui/core/iui_signal.h",
-        "include/igniteui/core/iui_layout.h",
-        "include/igniteui/core/iui_event.h",
-        "src/core/iui_theme.c",
-        "src/core/iui_layout.c",
-        "src/core/iui_event.c",
-        "src/core/iui_render_plan.c",
+        "include/igni/core/ig_types.h",
+        "include/igni/core/ig_theme.h",
+        "include/igni/core/ig_scene.h",
+        "include/igni/core/ig_signal.h",
+        "include/igni/core/ig_layout.h",
+        "include/igni/core/ig_event.h",
+        "src/core/ig_theme.c",
+        "src/core/ig_layout.c",
+        "src/core/ig_event.c",
+        "src/core/ig_render_plan.c",
         "examples/flagship_site/main.c",
         "examples/flagship_site/site_state.h",
         "examples/flagship_site/site_docs_data.h",
@@ -1111,7 +1112,7 @@ static void test_m4_verify_and_lint(void) {
     };
     proc_res_t lr = run_exec_capture(l_argv);
     CHECK(lr.rc == 0 && lr.out && strstr(lr.out, "0 findings"),
-          "ignite-ui-lint PASS (0 findings across core + flagship_site + sysmon + notes)");
+          "igni lint PASS (0 findings across core + flagship_site + sysmon + notes)");
     if (lr.rc != 0 && lr.out) fprintf(stderr, "%s\n", lr.out);
     proc_res_free(&lr);
 }
@@ -1123,7 +1124,7 @@ static void test_m11e_live_zoom_and_ctl_journeys(void) {
     {
         char *argv[] = {
             "./bin/igni", "ctl", "run",
-            "--bin", "./bin/ignite-ui-site",
+            "--bin", "./bin/igni-site",
             "--size", "1280x800", "--font-px", "15", "--route", "#/home",
             "--cmd",
             "assert-audit; "
@@ -1145,7 +1146,7 @@ static void test_m11e_live_zoom_and_ctl_journeys(void) {
     {
         char *argv[] = {
             "./bin/igni", "ctl", "run",
-            "--bin", "./bin/ignite-ui-site",
+            "--bin", "./bin/igni-site",
             "--size", "1280x800", "--font-px", "15", "--route", "#/components",
             "--cmd",
             "assert-audit; "
@@ -1166,7 +1167,7 @@ static void test_m11e_live_zoom_and_ctl_journeys(void) {
     {
         char *argv[] = {
             "./bin/igni", "ctl", "run",
-            "--bin", "./bin/ignite-ui-site",
+            "--bin", "./bin/igni-site",
             "--size", "1280x800", "--font-px", "15", "--route", "#/studio",
             "--cmd",
             "assert-audit; "
@@ -1185,11 +1186,11 @@ static void test_m11e_live_zoom_and_ctl_journeys(void) {
         proc_res_free(&r);
     }
 
-    /* 4. ignite-ui-notes: search matches note body text + ctl --exact assertions */
+    /* 4. igni-notes: search matches note body text + ctl --exact assertions */
     {
         char *argv[] = {
             "./bin/igni", "ctl", "run",
-            "--bin", "./bin/ignite-ui-notes",
+            "--bin", "./bin/igni-notes",
             "--size", "1100x720",
             "--cmd",
             "assert-audit; "
@@ -1204,7 +1205,7 @@ static void test_m11e_live_zoom_and_ctl_journeys(void) {
         };
         proc_res_t r = run_exec_capture(argv);
         CHECK(r.rc == 0 && r.out && strstr(r.out, "\"failures\":0"),
-              "m11e: ignite-ui-notes search matches body text & ctl --exact works");
+              "m11e: igni-notes search matches body text & ctl --exact works");
         if (r.rc != 0 && r.out) fprintf(stderr, "%s\n", r.out);
         proc_res_free(&r);
     }
@@ -1215,7 +1216,7 @@ static void test_keyboard_wcag_live_journeys(void) {
     {
         char *argv[] = {
             "./bin/igni", "ctl", "run",
-            "--bin", "./bin/ignite-ui-site",
+            "--bin", "./bin/igni-site",
             "--size", "1280x760",
             "--cmd",
             "focus-label \"Theme preset picker\"; "
@@ -1242,7 +1243,7 @@ static void test_keyboard_wcag_live_journeys(void) {
     {
         char *argv[] = {
             "./bin/igni", "ctl", "run",
-            "--bin", "./bin/ignite-ui-site",
+            "--bin", "./bin/igni-site",
             "--size", "1280x760", "--route", "#/components/overlays-nav",
             "--cmd",
             "focus-label \"Side Drawer\"; key Enter; assert-audit; key Escape; focus; "
@@ -1265,7 +1266,7 @@ static void test_keyboard_wcag_live_journeys(void) {
     {
         char *argv[] = {
             "./bin/igni", "ctl", "run",
-            "--bin", "./bin/ignite-ui-site",
+            "--bin", "./bin/igni-site",
             "--size", "1280x760", "--route", "#/studio",
             "--cmd",
             "focus-label \"Studio C11 code editor\"; key Escape; focus; assert-audit",
@@ -1280,11 +1281,11 @@ static void test_keyboard_wcag_live_journeys(void) {
         proc_res_free(&r);
     }
 
-    /* 4. ignite-ui-notes: sidebar note list keyboard Down/Up/Enter navigation */
+    /* 4. igni-notes: sidebar note list keyboard Down/Up/Enter navigation */
     {
         char *argv[] = {
             "./bin/igni", "ctl", "run",
-            "--bin", "./bin/ignite-ui-notes",
+            "--bin", "./bin/igni-notes",
             "--size", "1100x720",
             "--cmd",
             "focus-label \"Quick Scratchpad\"; focus; key Down; focus; key Up; focus; key Enter; assert-audit",
@@ -1295,16 +1296,16 @@ static void test_keyboard_wcag_live_journeys(void) {
               strstr(r.out, "\"failures\":0") != NULL &&
               strstr(r.out, "\"role\":\"listitem\",\"label\":\"Checklist\"") != NULL &&
               strstr(r.out, "\"role\":\"listitem\",\"label\":\"Quick Scratchpad\"") != NULL,
-              "kb_live: ignite-ui-notes sidebar supports keyboard Down/Up/Enter selection");
+              "kb_live: igni-notes sidebar supports keyboard Down/Up/Enter selection");
         if (r.rc != 0 && r.out) fprintf(stderr, "%s\n", r.out);
         proc_res_free(&r);
     }
 
-    /* 5. ignite-ui-sysmon: table row keyboard Enter inspects process + synthesized focus label */
+    /* 5. igni-sysmon: table row keyboard Enter inspects process + synthesized focus label */
     {
         char *argv[] = {
             "./bin/igni", "ctl", "run",
-            "--bin", "./bin/ignite-ui-sysmon",
+            "--bin", "./bin/igni-sysmon",
             "--size", "1280x760",
             "--cmd",
             "key Tab; key Tab; key Tab; key Tab; key Tab; key Tab; key Tab; key Tab; key Tab; "
@@ -1316,7 +1317,7 @@ static void test_keyboard_wcag_live_journeys(void) {
               strstr(r.out, "\"failures\":0") != NULL &&
               strstr(r.out, "\"role\":\"row\"") != NULL &&
               strstr(r.out, "\"label\":\"\"") == NULL,
-              "kb_live: ignite-ui-sysmon table row responds to Enter with non-empty synthesized focus label");
+              "kb_live: igni-sysmon table row responds to Enter with non-empty synthesized focus label");
         if (r.rc != 0 && r.out) fprintf(stderr, "%s\n", r.out);
         proc_res_free(&r);
     }
@@ -1325,7 +1326,7 @@ static void test_keyboard_wcag_live_journeys(void) {
     {
         char *argv[] = {
             "./bin/igni", "ctl", "run",
-            "--bin", "./bin/ignite-ui-site",
+            "--bin", "./bin/igni-site",
             "--size", "1280x760", "--route", "#/components/overlays-nav",
             "--cmd",
             "click-label \"Open Popover\"; focus; "
@@ -1352,11 +1353,11 @@ static void test_keyboard_wcag_live_journeys(void) {
     {
         char *argv[] = {
             "./bin/igni", "ctl", "run",
-            "--bin", "./bin/ignite-ui-site",
+            "--bin", "./bin/igni-site",
             "--size", "1280x760",
             "--cmd",
-            "scroll-to-label \"How Ignite UI Compares\"; "
-            "click-label \"How Ignite UI Compares\"; "
+            "scroll-to-label \"How Igni Compares\"; "
+            "click-label \"How Igni Compares\"; "
             "key Tab; focus; assert-audit",
             NULL
         };
@@ -1364,7 +1365,7 @@ static void test_keyboard_wcag_live_journeys(void) {
         CHECK(r.rc == 0 && r.out &&
               strstr(r.out, "\"failures\":0") != NULL &&
               strstr(r.out, "\"label\":\"vs. GPUI\"") != NULL &&
-              strstr(r.out, "\"label\":\"Ignite UI\"") == NULL &&
+              strstr(r.out, "\"label\":\"Igni\"") == NULL &&
               strstr(r.out, "\"keyboard_mode\":true") != NULL,
               "kb_live: Home mid-page heading click anchors Tab directly into that section (vs. GPUI, never top-left)");
         if (r.rc != 0 && r.out) fprintf(stderr, "%s\n", r.out);
@@ -1403,10 +1404,10 @@ static void test_examples_showcase_journeys(void) {
     /* Interactive E2E across Home teaser -> Hardware Topology (live re-routing) -> Music Player (CD wheel, play, drawers) */
     char *argv[] = {
         "./bin/igni", "ctl", "run",
-        "--bin", "./bin/ignite-ui-site",
+        "--bin", "./bin/igni-site",
         "--size", "1280x820",
         "--cmd",
-        "scroll-to-label \"Built With Ignite UI\"; "
+        "scroll-to-label \"Built With Igni\"; "
         "click-label \"Launch Hardware Topology interactive app example\"; "
         "assert-visible \"HARDWARE TOPOLOGY\"; "
         "assert-visible \"Direct Bypass Active\"; "
@@ -1497,7 +1498,7 @@ static void test_responsive_topbar_and_hamburger_nav(void) {
     {
         char *argv[] = {
             "./bin/igni", "ctl", "run",
-            "--bin", "./bin/ignite-ui-site",
+            "--bin", "./bin/igni-site",
             "--size", "1280x820",
             "--cmd", "tree; assert-visible \"Examples\"; assert-visible \"Studio\"; assert-audit",
             NULL
@@ -1515,7 +1516,7 @@ static void test_responsive_topbar_and_hamburger_nav(void) {
     {
         char *argv[] = {
             "./bin/igni", "ctl", "run",
-            "--bin", "./bin/ignite-ui-site",
+            "--bin", "./bin/igni-site",
             "--size", "999x1077",
             "--cmd", "tree; assert-visible \"Home\"; assert-visible \"Examples\"; assert-visible \"Studio\"; assert-audit",
             NULL
@@ -1533,7 +1534,7 @@ static void test_responsive_topbar_and_hamburger_nav(void) {
     {
         char *argv[] = {
             "./bin/igni", "ctl", "run",
-            "--bin", "./bin/ignite-ui-site",
+            "--bin", "./bin/igni-site",
             "--size", "820x900",
             "--cmd",
             "tree; "
@@ -1558,7 +1559,7 @@ static void test_responsive_topbar_and_hamburger_nav(void) {
     {
         char *argv[] = {
             "./bin/igni", "ctl", "run",
-            "--bin", "./bin/ignite-ui-site",
+            "--bin", "./bin/igni-site",
             "--size", "310x620",
             "--cmd",
             "tree; "
@@ -1605,7 +1606,7 @@ static void test_studio_tall_unclicked_and_topology_responsive(void) {
     {
         char *argv[] = {
             "./bin/igni", "ctl", "run",
-            "--bin", "./bin/ignite-ui-site",
+            "--bin", "./bin/igni-site",
             "--size", "1280x960",
             "--route", "#/studio",
             "--cmd", "tree; assert-audit",
@@ -1626,7 +1627,7 @@ static void test_studio_tall_unclicked_and_topology_responsive(void) {
     {
         char *argv[] = {
             "./bin/igni", "ctl", "run",
-            "--bin", "./bin/ignite-ui-site",
+            "--bin", "./bin/igni-site",
             "--size", "999x900",
             "--route", "#/examples/topology",
             "--cmd",
@@ -1656,7 +1657,7 @@ static void test_studio_tall_unclicked_and_topology_responsive(void) {
     {
         char *argv[] = {
             "./bin/igni", "ctl", "run",
-            "--bin", "./bin/ignite-ui-site",
+            "--bin", "./bin/igni-site",
             "--size", "640x820",
             "--route", "#/examples/topology",
             "--cmd",
@@ -1674,7 +1675,7 @@ static void test_studio_tall_unclicked_and_topology_responsive(void) {
     {
         char *argv[] = {
             "./bin/igni", "ctl", "run",
-            "--bin", "./bin/ignite-ui-site",
+            "--bin", "./bin/igni-site",
             "--size", "360x720",
             "--route", "#/examples/topology",
             "--cmd",
@@ -1692,7 +1693,7 @@ static void test_studio_tall_unclicked_and_topology_responsive(void) {
     {
         char *argv[] = {
             "./bin/igni", "ctl", "run",
-            "--bin", "./bin/ignite-ui-site",
+            "--bin", "./bin/igni-site",
             "--size", "1280x420",
             "--route", "#/examples/topology",
             "--cmd", "tree; assert-visible \"Core Group 1\"; assert-audit",
@@ -1712,7 +1713,7 @@ static void test_round4_ux_regressions(void) {
     {
         char *argv[] = {
             "./bin/igni", "ctl", "run",
-            "--bin", "./bin/ignite-ui-site",
+            "--bin", "./bin/igni-site",
             "--size", "360x720",
             "--route", "#/components",
             "--cmd",
@@ -1738,11 +1739,11 @@ static void test_round4_ux_regressions(void) {
         proc_res_free(&r);
     }
 
-    /* 2. ignite-ui-notes at 360x720: full usable editor width (>= 240px) + collapsible Notes drawer */
+    /* 2. igni-notes at 360x720: full usable editor width (>= 240px) + collapsible Notes drawer */
     {
         char *argv[] = {
             "./bin/igni", "ctl", "run",
-            "--bin", "./bin/ignite-ui-notes",
+            "--bin", "./bin/igni-notes",
             "--size", "360x720",
             "--cmd",
             "tree; assert-audit; "
@@ -1754,7 +1755,7 @@ static void test_round4_ux_regressions(void) {
         float ed_w = 0.0f;
         if (r.out) (void)extract_rect_wh_for_label(r.out, "Note body editor", &ed_w, NULL);
         CHECK(r.rc == 0 && r.out && strstr(r.out, "\"failures\":0") && ed_w >= 240.0f,
-              "r4: ignite-ui-notes(360x720) passes audit with usable editor width >= 240px and working Notes drawer");
+              "r4: igni-notes(360x720) passes audit with usable editor width >= 240px and working Notes drawer");
         if (r.rc != 0 || ed_w < 240.0f) fprintf(stderr, "r4 notes 360 failed: rc=%d ed_w=%.1f\n", r.rc, ed_w);
         proc_res_free(&r);
     }
@@ -1763,7 +1764,7 @@ static void test_round4_ux_regressions(void) {
     {
         char *argv[] = {
             "./bin/igni", "ctl", "run",
-            "--bin", "./bin/ignite-ui-site",
+            "--bin", "./bin/igni-site",
             "--size", "310x620",
             "--route", "#/examples/music-player",
             "--cmd", "scroll-to-label \"Play or pause music playback\"; assert-visible \"Play or pause music playback\"; assert-audit",
@@ -1778,7 +1779,7 @@ static void test_round4_ux_regressions(void) {
     {
         char *argv[] = {
             "./bin/igni", "ctl", "run",
-            "--bin", "./bin/ignite-ui-site",
+            "--bin", "./bin/igni-site",
             "--size", "1280x820",
             "--route", "#/examples/music-player",
             "--cmd",
@@ -1875,7 +1876,7 @@ static proc_res_t wb_ctl_batch(const char *sock, const char *batch) {
 
 static void test_workbench_portal_containment_and_topology_stress(void) {
     char sock_path[128];
-    snprintf(sock_path, sizeof(sock_path), "/tmp/iui_test_wb_portal_%d.sock", (int)getpid());
+    snprintf(sock_path, sizeof(sock_path), "/tmp/ig_test_wb_portal_%d.sock", (int)getpid());
     unlink(sock_path);
 
     pid_t wb_pid = fork();
@@ -1898,7 +1899,7 @@ static void test_workbench_portal_containment_and_topology_stress(void) {
         execvp(argv[0], argv);
         _exit(127);
     }
-    CHECK(wb_pid > 0, "wb_portal: launched headless ignite-ui-workbench on isolated ctl sock");
+    CHECK(wb_pid > 0, "wb_portal: launched headless igni workbench on isolated ctl sock");
     if (wb_pid <= 0) return;
 
     /* Wait for ctl socket to come online (up to 5s) */
@@ -2042,14 +2043,14 @@ static void test_workbench_portal_containment_and_topology_stress(void) {
 static void test_topology_interactive_dnd_and_inspectors(void) {
     /* 1. Real DnD App-to-GPU & App-to-CCD routing + Zero-Layout Hover Ribbon Spotlighting (Wide 1280x820) */
     {
-        const char *p_idle  = "/tmp/iui_topo_hover_idle.png";
-        const char *p_hover = "/tmp/iui_topo_hover_rtx.png";
+        const char *p_idle  = "/tmp/ig_topo_hover_idle.png";
+        const char *p_hover = "/tmp/ig_topo_hover_rtx.png";
         unlink(p_idle);
         unlink(p_hover);
 
         char *argv[] = {
             "./bin/igni", "ctl", "run",
-            "--bin", "./bin/ignite-ui-site",
+            "--bin", "./bin/igni-site",
             "--size", "1280x820",
             "--route", "#/examples/topology",
             "--cmd",
@@ -2058,10 +2059,10 @@ static void test_topology_interactive_dnd_and_inspectors(void) {
             "assert-visible \"2 Apps Saving Gaming GPU\"; "
             "assert-visible \"1 app\"; "
             "hover 10 10; "
-            "screenshot /tmp/iui_topo_hover_idle.png; "
+            "screenshot /tmp/ig_topo_hover_idle.png; "
             "assert-zero-layout hover-label \"Inspect RTX 5060 Gaming GPU\"; "
-            "screenshot /tmp/iui_topo_hover_rtx.png; "
-            "assert-pixel-changed /tmp/iui_topo_hover_idle.png /tmp/iui_topo_hover_rtx.png --min-pct 0.02; "
+            "screenshot /tmp/ig_topo_hover_rtx.png; "
+            "assert-pixel-changed /tmp/ig_topo_hover_idle.png /tmp/ig_topo_hover_rtx.png --min-pct 0.02; "
             "assert-zero-layout hover-label \"Select Zen Browser for GPU and CPU routing\"; "
             "assert-zero-layout hover 10 10; "
             "assert-audit; "
@@ -2092,7 +2093,7 @@ static void test_topology_interactive_dnd_and_inspectors(void) {
     {
         char *argv[] = {
             "./bin/igni", "ctl", "run",
-            "--bin", "./bin/ignite-ui-site",
+            "--bin", "./bin/igni-site",
             "--size", "999x900",
             "--route", "#/examples/topology",
             "--cmd",
@@ -2158,22 +2159,22 @@ static void test_docs_quickdoc_and_api_reference(void) {
     {
         char *argv[] = {
             "./bin/igni", "ctl", "run",
-            "--bin", "./bin/ignite-ui-site",
+            "--bin", "./bin/igni-site",
             "--size", "1280x860",
             "--route", "#/docs/quick-start",
             "--cmd",
             "assert-visible \"Quick Start & Your First App\"; "
             "assert-audit; "
-            /* Click the inline clickable API symbol iui_scope_alloc() inside rendered intro prose */
+            /* Click the inline clickable API symbol ig_scope_alloc() inside rendered intro prose */
             "click 900 284; "
             "assert-visible \"Quick API Documentation\"; "
-            "assert-visible \"void *iui_scope_alloc(iui_ctx_t *ctx, size_t size)\"; "
+            "assert-visible \"void *ig_scope_alloc(ig_ctx_t *ctx, size_t size)\"; "
             "assert-visible \"PARAMETERS\"; "
             "assert-visible \"RELATED\"; "
             "assert-audit; "
             /* Switch live to related symbol inside Quick-Doc popover */
-            "click-label \"Inspect related symbol iui_scope_create\"; "
-            "assert-visible \"iui_scope_create\"; "
+            "click-label \"Inspect related symbol ig_scope_create\"; "
+            "assert-visible \"ig_scope_create\"; "
             "assert-audit; "
             /* Jump straight to #/docs/api pre-filtered to that symbol */
             "click-label \"Open symbol in API Reference\"; "
@@ -2186,13 +2187,13 @@ static void test_docs_quickdoc_and_api_reference(void) {
             "assert-audit; "
             /* Filter by category chip */
             "click-label --exact \"Signals\"; "
-            "assert-visible \"iui_scope_alloc\"; "
+            "assert-visible \"ig_scope_alloc\"; "
             "assert-audit; "
             /* Filter by live search input + open Quick Doc from API card + Esc dismiss */
             "click-label \"Search C11 API reference\"; "
-            "type \"IUI_SHOW\"; "
-            "assert-visible \"IUI_SHOW\"; "
-            "click-label \"Open quick docs for IUI_SHOW\"; "
+            "type \"IG_SHOW\"; "
+            "assert-visible \"IG_SHOW\"; "
+            "click-label \"Open quick docs for IG_SHOW\"; "
             "assert-visible \"Quick API Documentation\"; "
             "assert-audit; "
             "key Escape; "
@@ -2210,12 +2211,12 @@ static void test_docs_quickdoc_and_api_reference(void) {
     {
         char *argv[] = {
             "./bin/igni", "ctl", "run",
-            "--bin", "./bin/ignite-ui-site",
+            "--bin", "./bin/igni-site",
             "--size", "1280x860",
             "--route", "#/docs/backends",
             "--cmd",
             "assert-visible \"Native Linux & WebAssembly\"; "
-            "assert-visible \"iui_backend_vtable_t\"; "
+            "assert-visible \"ig_backend_vtable_t\"; "
             "assert-audit; "
             "theme light; "
             "assert-audit",
@@ -2228,11 +2229,11 @@ static void test_docs_quickdoc_and_api_reference(void) {
         proc_res_free(&r);
     }
 
-    /* 3. Chapter 09 (Components) live IUI_TABS demo switches panels cleanly via IUI_SWITCH */
+    /* 3. Chapter 09 (Components) live IG_TABS demo switches panels cleanly via IG_SWITCH */
     {
         char *argv[] = {
             "./bin/igni", "ctl", "run",
-            "--bin", "./bin/ignite-ui-site",
+            "--bin", "./bin/igni-site",
             "--size", "1280x860",
             "--route", "#/docs/components",
             "--cmd",
@@ -2252,7 +2253,7 @@ static void test_docs_quickdoc_and_api_reference(void) {
         };
         proc_res_t r = run_exec_capture(argv);
         CHECK(r.rc == 0 && r.out && strstr(r.out, "\"failures\":0"),
-              "docs_components_tabs: Ch. 09 live IUI_TABS switches Controls -> Progress -> Overlays + Modal cleanly (0 audit issues)");
+              "docs_components_tabs: Ch. 09 live IG_TABS switches Controls -> Progress -> Overlays + Modal cleanly (0 audit issues)");
         if (r.rc != 0 && r.out) fprintf(stderr, "docs_components_tabs out=%s\n", r.out);
         proc_res_free(&r);
     }

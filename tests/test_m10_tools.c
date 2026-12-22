@@ -1,14 +1,14 @@
 /*
- * Ignite UI — M10 Pure-C11 Agent-Native CLI Toolchain, Causal Trace & SDK Packaging Test Suite
+ * Igni — M10 Pure-C11 Agent-Native CLI Toolchain, Causal Trace & SDK Packaging Test Suite
  * Zero Python, zero system()/popen() — direct POSIX fork/execvp + strict RFC 8259 JSON verification.
  */
 #define _XOPEN_SOURCE 700
 
-#include <igniteui/igniteui.h>
-#include "../tools/iui_minipng.h"
-#include "../tools/iui_cdp_bridge.h"
-#ifndef IGNITE_UI_VERSION_TAG
-#define IGNITE_UI_VERSION_TAG "v" IGNITE_UI_VERSION_STRING
+#include <igni/igni.h>
+#include "../tools/ig_minipng.h"
+#include "../tools/ig_cdp_bridge.h"
+#ifndef IGNI_VERSION_TAG
+#define IGNI_VERSION_TAG "v" IGNI_VERSION_STRING
 #endif
 
 #include <ctype.h>
@@ -201,35 +201,35 @@ static void sleep_ms(int ms) {
 /* ==================== 1. Causal Trace Ring Buffer (Core + CLI) ==================== */
 
 static void test_causal_trace(void) {
-    iui_ctx_t *ctx = iui_ctx_create();
-    iui_win_t  win = iui_win_create(ctx, "TraceTest", 640.0f, 480.0f, 1.0f);
-    iui_sig_t  sig = iui_sig_i32(ctx, 1);
+    ig_ctx_t *ctx = ig_ctx_create();
+    ig_win_t  win = ig_win_create(ctx, "TraceTest", 640.0f, 480.0f, 1.0f);
+    ig_sig_t  sig = ig_sig_i32(ctx, 1);
 
-    CHECK(!iui_trace_is_enabled(ctx), "causal trace disabled by default (0 overhead)");
-    iui_sig_set_i32(ctx, sig, 2);
-    iui_layout_solve(ctx, win);
-    CHECK(iui_trace_count(ctx) == 0u && iui_trace_total(ctx) == 0u,
+    CHECK(!ig_trace_is_enabled(ctx), "causal trace disabled by default (0 overhead)");
+    ig_sig_set_i32(ctx, sig, 2);
+    ig_layout_solve(ctx, win);
+    CHECK(ig_trace_count(ctx) == 0u && ig_trace_total(ctx) == 0u,
           "disabled trace records 0 events");
 
-    iui_trace_set_enabled(ctx, true);
-    CHECK(iui_trace_is_enabled(ctx), "iui_trace_set_enabled turns tracing on");
+    ig_trace_set_enabled(ctx, true);
+    CHECK(ig_trace_is_enabled(ctx), "ig_trace_set_enabled turns tracing on");
 
-    iui_node_t box = iui_node_create(ctx, IUI_NODE_BOX);
-    iui_node_append(ctx, iui_win_root(ctx, win), box);
-    iui_sig_set_i32(ctx, sig, 42);
-    iui_node_mark_dirty(ctx, box, IUI_DIRTY_LAYOUT | IUI_DIRTY_PAINT);
-    iui_layout_solve(ctx, win);
+    ig_node_t box = ig_node_create(ctx, IG_NODE_BOX);
+    ig_node_append(ctx, ig_win_root(ctx, win), box);
+    ig_sig_set_i32(ctx, sig, 42);
+    ig_node_mark_dirty(ctx, box, IG_DIRTY_LAYOUT | IG_DIRTY_PAINT);
+    ig_layout_solve(ctx, win);
 
-    iui_render_plan_t plan;
-    iui_render_plan_init(&plan, iui_alloc_default());
-    (void)iui_render_plan_compile(ctx, win, &plan, true);
-    iui_render_plan_free(&plan);
+    ig_render_plan_t plan;
+    ig_render_plan_init(&plan, ig_alloc_default());
+    (void)ig_render_plan_compile(ctx, win, &plan, true);
+    ig_render_plan_free(&plan);
 
-    iui_str_buf_t json;
-    iui_str_buf_init(&json, iui_alloc_default());
-    CHECK(iui_trace_write_json(ctx, &json), "iui_trace_write_json succeeds");
-    const char *js = iui_str_buf_cstr(&json);
-    CHECK(is_valid_json(js), "iui_trace_write_json emits strictly valid RFC 8259 JSON");
+    ig_str_buf_t json;
+    ig_str_buf_init(&json, ig_alloc_default());
+    CHECK(ig_trace_write_json(ctx, &json), "ig_trace_write_json succeeds");
+    const char *js = ig_str_buf_cstr(&json);
+    CHECK(is_valid_json(js), "ig_trace_write_json emits strictly valid RFC 8259 JSON");
     CHECK(strstr(js, "\"signal_write\"") != NULL &&
           strstr(js, "\"node_dirty\"") != NULL &&
           strstr(js, "\"layout_solve\"") != NULL &&
@@ -237,25 +237,25 @@ static void test_causal_trace(void) {
           "causal trace captures signal_write -> node_dirty -> layout_solve -> render_compile");
 
     /* Ring wrap test (> 300 events) */
-    for (int i = 0; i < 300; i++) iui_sig_set_i32(ctx, sig, 100 + i);
-    CHECK(iui_trace_count(ctx) == 256u && iui_trace_total(ctx) >= 300u,
+    for (int i = 0; i < 300; i++) ig_sig_set_i32(ctx, sig, 100 + i);
+    CHECK(ig_trace_count(ctx) == 256u && ig_trace_total(ctx) >= 300u,
           "causal trace ring buffer wraps cleanly at fixed capacity");
 
-    iui_trace_clear(ctx);
-    CHECK(iui_trace_count(ctx) == 0u && iui_trace_total(ctx) == 0u,
-          "iui_trace_clear resets ring cleanly");
+    ig_trace_clear(ctx);
+    CHECK(ig_trace_count(ctx) == 0u && ig_trace_total(ctx) == 0u,
+          "ig_trace_clear resets ring cleanly");
 
-    iui_str_buf_free(&json);
-    iui_ctx_destroy(ctx);
+    ig_str_buf_free(&json);
+    ig_ctx_destroy(ctx);
 
-    /* CLI --trace-json on ignite-ui-hello */
-    char *argv[] = { "./bin/ignite-ui-hello", "--trace-json", "--size", "640x480", NULL };
+    /* CLI --trace-json on igni-hello */
+    char *argv[] = { "./bin/igni-hello", "--trace-json", "--size", "640x480", NULL };
     proc_res_t r = run_exec(argv);
     CHECK(r.rc == 0 && r.out && is_valid_json(r.out) &&
           strstr(r.out, "\"node_dirty\"") != NULL &&
           strstr(r.out, "\"layout_solve\"") != NULL &&
           strstr(r.out, "\"render_compile\"") != NULL,
-          "ignite-ui-hello --trace-json emits valid causal trace JSON");
+          "igni-hello --trace-json emits valid causal trace JSON");
     proc_free(&r);
 }
 
@@ -266,14 +266,14 @@ static void test_igni_unified_dispatch(void) {
         char *av[] = { "./bin/igni", "--version", NULL };
         proc_res_t r = run_exec(av);
         CHECK(r.rc == 0 && r.out &&
-              strstr(r.out, "igni " IGNITE_UI_VERSION_STRING " (Ignite UI pure-C11 toolchain") != NULL,
+              strstr(r.out, "igni " IGNI_VERSION_STRING " (Igni pure-C11 toolchain") != NULL,
               "igni --version prints canonical version banner");
         proc_free(&r);
     }
     {
         char *av[] = { "./bin/igni", "-V", NULL };
         proc_res_t r = run_exec(av);
-        CHECK(r.rc == 0 && r.out && strstr(r.out, "igni " IGNITE_UI_VERSION_STRING) != NULL,
+        CHECK(r.rc == 0 && r.out && strstr(r.out, "igni " IGNI_VERSION_STRING) != NULL,
               "igni -V prints canonical version banner");
         proc_free(&r);
     }
@@ -309,7 +309,7 @@ static void test_igni_unified_dispatch(void) {
         proc_free(&r);
     }
     {
-        const char *short_dir = "/tmp/iui_m10_init_shorthand";
+        const char *short_dir = "/tmp/ig_m10_init_shorthand";
         char *rm_av[] = { "rm", "-rf", (char *)short_dir, NULL };
         proc_res_t rm1 = run_exec(rm_av);
         proc_free(&rm1);
@@ -318,7 +318,7 @@ static void test_igni_unified_dispatch(void) {
         proc_res_t r = run_exec(av);
         CHECK(r.rc == 0 && r.out && is_valid_json(r.out) &&
               strstr(r.out, "\"template\":\"hello\"") != NULL &&
-              file_exists("/tmp/iui_m10_init_shorthand/main.c"),
+              file_exists("/tmp/ig_m10_init_shorthand/main.c"),
               "igni init <template> <dir> positional shorthand scaffolds cleanly");
         proc_free(&r);
 
@@ -336,7 +336,7 @@ static void test_doc_cli(void) {
         CHECK(r.rc == 0 && r.out && is_valid_json(r.out) &&
               strstr(r.out, "\"quick-start\"") != NULL &&
               strstr(r.out, "\"buttons\"") != NULL &&
-              strstr(r.out, "\"ignite-ui-craft\"") != NULL,
+              strstr(r.out, "\"igni-craft\"") != NULL,
               "igni doc list --json emits valid JSON with docs, components & skills");
         proc_free(&r);
     }
@@ -345,11 +345,11 @@ static void test_doc_cli(void) {
         proc_res_t r = run_exec(argv);
         CHECK(r.rc == 0 && r.out && is_valid_json(r.out) &&
               strstr(r.out, "\"count\":4") != NULL &&
-              strstr(r.out, "ignite-ui-craft") != NULL &&
-              strstr(r.out, "ignite-ui-testing") != NULL &&
-              strstr(r.out, "ignite-ui-components") != NULL &&
-              strstr(r.out, "ignite-ui-backends") != NULL,
-              "igni doc skills --json discovers all 4 " IGNITE_UI_VERSION_TAG " agent skills");
+              strstr(r.out, "igni-craft") != NULL &&
+              strstr(r.out, "igni-testing") != NULL &&
+              strstr(r.out, "igni-components") != NULL &&
+              strstr(r.out, "igni-backends") != NULL,
+              "igni doc skills --json discovers all 4 " IGNI_VERSION_TAG " agent skills");
         proc_free(&r);
     }
     {
@@ -370,7 +370,7 @@ static void test_doc_cli(void) {
         proc_free(&r);
     }
     {
-        char *argv[] = { "./bin/igni", "doc", "show", "ignite-ui-testing", "--json", NULL };
+        char *argv[] = { "./bin/igni", "doc", "show", "igni-testing", "--json", NULL };
         proc_res_t r = run_exec(argv);
         CHECK(r.rc == 0 && r.out && is_valid_json(r.out) &&
               strstr(r.out, "\"kind\":\"skill\"") != NULL &&
@@ -399,42 +399,42 @@ static void test_doc_cli(void) {
         proc_res_t r = run_exec(argv);
         CHECK(r.rc == 0 && r.out && is_valid_json(r.out) &&
               strstr(r.out, "\"symbols\":[") != NULL &&
-              strstr(r.out, "\"iui_scope_alloc\"") != NULL &&
-              strstr(r.out, "\"IUI_SHOW\"") != NULL &&
-              strstr(r.out, "\"iui_ctx_t\"") != NULL,
+              strstr(r.out, "\"ig_scope_alloc\"") != NULL &&
+              strstr(r.out, "\"IG_SHOW\"") != NULL &&
+              strstr(r.out, "\"ig_ctx_t\"") != NULL,
               "igni doc api --json emits valid auto-generated C11 API catalog");
         proc_free(&r);
     }
     {
-        char *argv[] = { "./bin/igni", "doc", "show", "iui_scope_alloc", "--json", NULL };
+        char *argv[] = { "./bin/igni", "doc", "show", "ig_scope_alloc", "--json", NULL };
         proc_res_t r = run_exec(argv);
         CHECK(r.rc == 0 && r.out && is_valid_json(r.out) &&
               strstr(r.out, "\"kind\":\"api\"") != NULL &&
-              strstr(r.out, "\"name\":\"iui_scope_alloc\"") != NULL &&
-              strstr(r.out, "void *iui_scope_alloc(iui_ctx_t *ctx, size_t size)") != NULL &&
-              strstr(r.out, "<igniteui/core/iui_signal.h>") != NULL &&
+              strstr(r.out, "\"name\":\"ig_scope_alloc\"") != NULL &&
+              strstr(r.out, "void *ig_scope_alloc(ig_ctx_t *ctx, size_t size)") != NULL &&
+              strstr(r.out, "<igni/core/ig_signal.h>") != NULL &&
               strstr(r.out, "\"params\":[") != NULL &&
               strstr(r.out, "\"related\":[") != NULL,
-              "igni doc show iui_scope_alloc --json prints exact C11 signature, header, params & related");
+              "igni doc show ig_scope_alloc --json prints exact C11 signature, header, params & related");
         proc_free(&r);
     }
     {
-        char *argv[] = { "./bin/igni", "doc", "show", "IUI_SHOW", "--json", NULL };
+        char *argv[] = { "./bin/igni", "doc", "show", "IG_SHOW", "--json", NULL };
         proc_res_t r = run_exec(argv);
         CHECK(r.rc == 0 && r.out && is_valid_json(r.out) &&
               strstr(r.out, "\"kind\":\"api\"") != NULL &&
               strstr(r.out, "\"symbol_kind\":\"macro\"") != NULL &&
-              strstr(r.out, "\"name\":\"IUI_SHOW\"") != NULL,
-              "igni doc show IUI_SHOW --json resolves auto-generated C11 control-flow macro");
+              strstr(r.out, "\"name\":\"IG_SHOW\"") != NULL,
+              "igni doc show IG_SHOW --json resolves auto-generated C11 control-flow macro");
         proc_free(&r);
     }
     {
-        char *argv[] = { "./bin/igni", "doc", "search", "iui_scope_alloc", "--json", NULL };
+        char *argv[] = { "./bin/igni", "doc", "search", "ig_scope_alloc", "--json", NULL };
         proc_res_t r = run_exec(argv);
         CHECK(r.rc == 0 && r.out && is_valid_json(r.out) &&
               strstr(r.out, "\"kind\":\"api\"") != NULL &&
-              strstr(r.out, "\"iui_scope_alloc\"") != NULL,
-              "igni doc search iui_scope_alloc --json matches API reference symbol");
+              strstr(r.out, "\"ig_scope_alloc\"") != NULL,
+              "igni doc search ig_scope_alloc --json matches API reference symbol");
         proc_free(&r);
     }
 }
@@ -447,7 +447,7 @@ static void test_doctor_cli(void) {
     CHECK(r.rc == 0 && r.out && is_valid_json(r.out) &&
           strstr(r.out, "\"ok\":true") != NULL &&
           strstr(r.out, "\"drift_count\":0") != NULL &&
-          strstr(r.out, "\"version\":\"" IGNITE_UI_VERSION_STRING "\"") != NULL,
+          strstr(r.out, "\"version\":\"" IGNI_VERSION_STRING "\"") != NULL,
           "igni doctor --check-drift --json PASS (0 drift, 0 stale Clay/CLI refs)");
     if (r.rc != 0 && r.out) fprintf(stderr, "doctor output:\n%s\n", r.out);
     proc_free(&r);
@@ -462,8 +462,8 @@ static void test_init_templates(void) {
 
     for (int i = 0; i < 3; i++) {
         char out_dir[256], app_name[64], main_c[320], app_bin[320];
-        snprintf(out_dir, sizeof(out_dir), "/tmp/iui_m10_init_%s", k_tmpls[i]);
-        snprintf(app_name, sizeof(app_name), "iui_m10_%s", k_tmpls[i]);
+        snprintf(out_dir, sizeof(out_dir), "/tmp/ig_m10_init_%s", k_tmpls[i]);
+        snprintf(app_name, sizeof(app_name), "ig_m10_%s", k_tmpls[i]);
         snprintf(main_c, sizeof(main_c), "%s/main.c", out_dir);
         snprintf(app_bin, sizeof(app_bin), "%s/%s", out_dir, app_name);
 
@@ -476,7 +476,7 @@ static void test_init_templates(void) {
             "./bin/igni", "init", app_name,
             "--template", (char *)k_tmpls[i],
             "--out", out_dir,
-            "--ignite-dir", cwd,
+            "--igni-dir", cwd,
             "--json", NULL
         };
         proc_res_t ir = run_exec(init_argv);
@@ -516,14 +516,14 @@ static void test_init_templates(void) {
 /* ==================== 5. ignite-ui-audit ==================== */
 
 static void test_audit_cli(void) {
-    const char *sdir = "/tmp/iui_m10_audit_pngs";
+    const char *sdir = "/tmp/ig_m10_audit_pngs";
     char *rm_argv[] = { "rm", "-rf", (char *)sdir, NULL };
     proc_res_t rmr = run_exec(rm_argv);
     proc_free(&rmr);
 
     char *argv[] = {
         "./bin/igni", "audit",
-        "--bin", "./bin/ignite-ui-hello",
+        "--bin", "./bin/igni-hello",
         "--size", "1280x760",
         "--json",
         "--screenshots-dir", (char *)sdir,
@@ -539,8 +539,8 @@ static void test_audit_cli(void) {
     if (r.rc != 0 && r.out) fprintf(stderr, "audit output:\n%s\n", r.out);
     proc_free(&r);
 
-    CHECK(file_exists("/tmp/iui_m10_audit_pngs/default_dark.png") &&
-          file_exists("/tmp/iui_m10_audit_pngs/default_light.png"),
+    CHECK(file_exists("/tmp/ig_m10_audit_pngs/default_dark.png") &&
+          file_exists("/tmp/ig_m10_audit_pngs/default_light.png"),
           "ignite-ui-audit exports dark & light screenshots");
 
     proc_res_t rm2 = run_exec(rm_argv);
@@ -550,8 +550,8 @@ static void test_audit_cli(void) {
 /* ==================== 6. ignite-ui-learn ==================== */
 
 static void test_learn_cli(void) {
-    const char *sample_json = "/tmp/iui_m10_learn_in.json";
-    const char *ledger      = "/tmp/iui_m10_learn.jsonl";
+    const char *sample_json = "/tmp/ig_m10_learn_in.json";
+    const char *ledger      = "/tmp/ig_m10_learn.jsonl";
     unlink(sample_json);
     unlink(ledger);
 
@@ -559,7 +559,7 @@ static void test_learn_cli(void) {
     CHECK(fp != NULL, "create sample failure JSON for ignite-ui-learn");
     if (fp) {
         fputs("{\"ok\":false,\"files\":1,\"findings\":["
-              "{\"file\":\"bad.c\",\"line\":10,\"rule\":\"RAW_FIXED_PX\",\"message\":\"Hardcoded layout > 6px\",\"fix\":\"Use iui_rem\"},"
+              "{\"file\":\"bad.c\",\"line\":10,\"rule\":\"RAW_FIXED_PX\",\"message\":\"Hardcoded layout > 6px\",\"fix\":\"Use ig_rem\"},"
               "{\"file\":\"bad.c\",\"line\":20,\"rule\":\"ICON_BTN_NO_A11Y\",\"message\":\"Missing a11y_label\",\"fix\":\"Add a11y_label\"}"
               "]}\n", fp);
         fclose(fp);
@@ -583,8 +583,8 @@ static void test_learn_cli(void) {
     CHECK(rp.rc == 0 && rp.out && is_valid_json(rp.out) &&
           strstr(rp.out, "RAW_FIXED_PX") != NULL &&
           strstr(rp.out, "ICON_BTN_NO_A11Y") != NULL &&
-          strstr(rp.out, "skills/ignite-ui-craft/SKILL.md") != NULL &&
-          strstr(rp.out, "skills/ignite-ui-components/SKILL.md") != NULL,
+          strstr(rp.out, "skills/igni-craft/SKILL.md") != NULL &&
+          strstr(rp.out, "skills/igni-components/SKILL.md") != NULL,
           "ignite-ui-learn propose --json generates concrete SKILL.md & regression test proposals");
     proc_free(&rp);
 
@@ -595,25 +595,25 @@ static void test_learn_cli(void) {
 /* ==================== 7. ignite-ui-lint (Multi-Line Lexer + ICON_BTN_NO_A11Y) ==================== */
 
 static void test_lint_cli(void) {
-    const char *bad_file = "/tmp/iui_m10_lint_test.c";
+    const char *bad_file = "/tmp/ig_m10_lint_test.c";
     FILE *fp = fopen(bad_file, "wb");
     CHECK(fp != NULL, "create temp C11 lint test file");
     if (fp) {
         fputs(
-            "/* Comment mentioning iui_px(99.0f), iui_rgba(1,0,0,1), CLAY(x), fg_muted — MUST be ignored! */\n"
-            "static const char *k_str = \"iui_px(99.0f) fg_muted CLAY(x)\";\n"
+            "/* Comment mentioning ig_px(99.0f), ig_rgba(1,0,0,1), CLAY(x), fg_muted — MUST be ignored! */\n"
+            "static const char *k_str = \"ig_px(99.0f) fg_muted CLAY(x)\";\n"
             "static void test_view(void) {\n"
-            "    iui_len_t bad_w = iui_px(\n"
+            "    ig_len_t bad_w = ig_px(\n"
             "        48.0f\n"
             "    );\n"
-            "    iui_rgba_t bad_col = iui_rgba(\n"
+            "    ig_rgba_t bad_col = ig_rgba(\n"
             "        1.0f, 0.2f, 0.2f, 1.0f\n"
             "    );\n"
-            "    IUI_ICON_BUTTON(&(iui_icon_btn_t){\n"
-            "        .icon = IUI_ICON_ZAP,\n"
+            "    IG_ICON_BUTTON(&(ig_icon_btn_t){\n"
+            "        .icon = IG_ICON_ZAP,\n"
             "    });\n"
-            "    IUI_ICON_BUTTON(&(iui_icon_btn_t){\n"
-            "        .icon = IUI_ICON_ZAP,\n"
+            "    IG_ICON_BUTTON(&(ig_icon_btn_t){\n"
+            "        .icon = IG_ICON_ZAP,\n"
             "        .a11y_label = \"Zap action\",\n"
             "    });\n"
             "}\n", fp);
@@ -629,35 +629,60 @@ static void test_lint_cli(void) {
           strstr(r.out, "\"ICON_BTN_NO_A11Y\"") != NULL &&
           strstr(r.out, "\"NO_LEGACY_CLAY\"") == NULL &&
           strstr(r.out, "\"DIM_FG_MUTED\"") == NULL,
-          "ignite-ui-lint multi-line lexer catches multi-line iui_px/iui_rgba & missing a11y_label with 0 comment/string false positives");
+          "ignite-ui-lint multi-line lexer catches multi-line ig_px/ig_rgba & missing a11y_label with 0 comment/string false positives");
     if (r.out && (r.rc != 1 || strstr(r.out, "NO_LEGACY_CLAY") != NULL)) {
         fprintf(stderr, "lint test output:\n%s\n", r.out);
     }
     proc_free(&r);
     unlink(bad_file);
 
+    /* Verify igni lint also catches struct-free <igni/short.h> ICON_BUTTON missing .a11y_label & px(16) */
+    const char *short_bad_file = "/tmp/ig_m10_short_lint_test.c";
+    fp = fopen(short_bad_file, "wb");
+    if (fp) {
+        fputs(
+            "#include <igni/short.h>\n"
+            "static void short_view(ig_ctx_t *ctx, ig_node_t root) {\n"
+            "    MOUNT(ctx, root) {\n"
+            "        ROW(.w = px(16)) {\n"
+            "            ICON_BUTTON(.icon = IG_ICON_CLOSE);\n"
+            "            ICON_BUTTON(.icon = IG_ICON_CLOSE, .a11y_label = \"Close\");\n"
+            "        }\n"
+            "    }\n"
+            "}\n", fp);
+        fclose(fp);
+    }
+    char *sargv[] = { "./bin/igni", "lint", "--json", (char *)short_bad_file, NULL };
+    proc_res_t sr = run_exec(sargv);
+    CHECK(sr.rc == 1 && sr.out && is_valid_json(sr.out) &&
+          strstr(sr.out, "\"RAW_FIXED_PX\"") != NULL &&
+          strstr(sr.out, "\"ICON_BTN_NO_A11Y\"") != NULL,
+          "igni lint catches struct-free <igni/short.h> ICON_BUTTON missing .a11y_label and px(16)");
+    proc_free(&sr);
+    unlink(short_bad_file);
+
     /* Verify repo core + hello_app has 0 findings */
     char *repo_argv[] = {
         "./bin/igni", "lint", "--json",
-        "src/core/iui_trace.c",
-        "include/igniteui/core/iui_trace.h",
+        "src/core/ig_trace.c",
+        "include/igni/core/ig_trace.h",
         "examples/hello_app/main.c",
         NULL
     };
     proc_res_t rr = run_exec(repo_argv);
     CHECK(rr.rc == 0 && rr.out && is_valid_json(rr.out) && strstr(rr.out, "\"ok\":true") != NULL,
-          "ignite-ui-lint --json PASS (0 findings on iui_trace + hello_app)");
+          "ignite-ui-lint --json PASS (0 findings on ig_trace + hello_app)");
     proc_free(&rr);
 }
 
 /* ==================== 8. ignite-ui-ctl (assertions, batch, trace) ==================== */
 
 static void test_ctl_cli(void) {
-    const char *sock = "/tmp/iui_m10_ctl.sock";
+    const char *sock = "/tmp/ig_m10_ctl.sock";
     unlink(sock);
 
     pid_t pid = fork();
-    CHECK(pid >= 0, "fork ignite-ui-hello for ignite-ui-ctl tests");
+    CHECK(pid >= 0, "fork igni-hello for ignite-ui-ctl tests");
     if (pid == 0) {
         (void)prctl(PR_SET_PDEATHSIG, SIGTERM);
         FILE *dn = fopen("/dev/null", "wb");
@@ -667,7 +692,7 @@ static void test_ctl_cli(void) {
             fclose(dn);
         }
         char *argv[] = {
-            "./bin/ignite-ui-hello", "--headless", "--size", "800x600",
+            "./bin/igni-hello", "--headless", "--size", "800x600",
             "--ctl-sock", (char *)sock, NULL
         };
         execvp(argv[0], argv);
@@ -683,7 +708,7 @@ static void test_ctl_cli(void) {
         if (ok) { ready = true; break; }
         sleep_ms(20);
     }
-    CHECK(ready, "ignite-ui-hello control socket ready");
+    CHECK(ready, "igni-hello control socket ready");
 
     if (ready) {
         {
@@ -722,7 +747,7 @@ static void test_ctl_cli(void) {
             proc_free(&r);
         }
         {
-            const char *bfile = "/tmp/iui_m10_batch.ctl";
+            const char *bfile = "/tmp/ig_m10_batch.ctl";
             FILE *bf = fopen(bfile, "wb");
             if (bf) {
                 fputs("# M10 ctl batch script\n"
@@ -758,11 +783,11 @@ static void test_schema_cli(void) {
         char *av[] = { "./bin/igni", "schema", "--compact", NULL };
         proc_res_t r = run_exec(av);
         CHECK(r.rc == 0 && r.out && is_valid_json(r.out) &&
-              strstr(r.out, "\"version\":\"" IGNITE_UI_VERSION_STRING "\"") != NULL &&
-              strstr(r.out, "iui_scope_alloc") != NULL &&
+              strstr(r.out, "\"version\":\"" IGNI_VERSION_STRING "\"") != NULL &&
+              strstr(r.out, "ig_scope_alloc") != NULL &&
               strstr(r.out, "igni doc") != NULL &&
               strstr(r.out, "igni learn") != NULL,
-              "igni schema --compact emits valid " IGNITE_UI_VERSION_TAG " JSON with M9/M10/igni entries");
+              "igni schema --compact emits valid " IGNI_VERSION_TAG " JSON with M9/M10/igni entries");
         proc_free(&r);
     }
     {
@@ -770,7 +795,7 @@ static void test_schema_cli(void) {
         proc_res_t r = run_exec(av);
         CHECK(r.rc == 0 && r.out && is_valid_json(r.out) &&
               strstr(r.out, "\"count\": 3") != NULL &&
-              strstr(r.out, "IUI_ICON_BUTTON") != NULL,
+              strstr(r.out, "IG_ICON_BUTTON") != NULL,
               "igni schema --component buttons returns filtered valid JSON");
         proc_free(&r);
     }
@@ -778,9 +803,9 @@ static void test_schema_cli(void) {
         char *av[] = { "./bin/igni", "schema", "--tokens", NULL };
         proc_res_t r = run_exec(av);
         CHECK(r.rc == 0 && r.out && is_valid_json(r.out) &&
-              strstr(r.out, "IUI_PRESET_STONEBREAK_DARK") != NULL &&
-              strstr(r.out, "IUI_PRESET_IGNITE_CARBON") != NULL &&
-              strstr(r.out, "IUI_TOK_FOCUS_RING") != NULL,
+              strstr(r.out, "IG_PRESET_STONEBREAK_DARK") != NULL &&
+              strstr(r.out, "IG_PRESET_STONEBREAK_DARK") != NULL &&
+              strstr(r.out, "IG_TOK_FOCUS_RING") != NULL,
               "igni schema --tokens returns valid tokens & presets JSON");
         proc_free(&r);
     }
@@ -816,7 +841,7 @@ static void test_verify_and_workbench(void) {
     {
         char *av[] = {
             "./bin/igni", "verify", "--json",
-            "--bin", "./bin/ignite-ui-hello",
+            "--bin", "./bin/igni-hello",
             "--view", "default:",
             "--viewports", "310x620,1280x760",
             "--fonts", "12,16",
@@ -851,32 +876,32 @@ static void test_verify_and_workbench(void) {
 /* ==================== 11. SDK Packaging (make install DESTDIR=...) ==================== */
 
 static void test_sdk_install(void) {
-    const char *dest = "/tmp/iui_m10_pkg";
+    const char *dest = "/tmp/ig_m10_pkg";
     char *rm_argv[] = { "rm", "-rf", (char *)dest, NULL };
     proc_res_t rm1 = run_exec(rm_argv);
     proc_free(&rm1);
 
-    char *inst_argv[] = { "make", "install", "DESTDIR=/tmp/iui_m10_pkg", "PREFIX=/usr/local", NULL };
+    char *inst_argv[] = { "make", "install", "DESTDIR=/tmp/ig_m10_pkg", "PREFIX=/usr/local", NULL };
     proc_res_t ir = run_exec(inst_argv);
-    CHECK(ir.rc == 0, "make install DESTDIR=/tmp/iui_m10_pkg PREFIX=/usr/local succeeds");
+    CHECK(ir.rc == 0, "make install DESTDIR=/tmp/ig_m10_pkg PREFIX=/usr/local succeeds");
     if (ir.rc != 0 && ir.out) fprintf(stderr, "make install output:\n%s\n", ir.out);
     proc_free(&ir);
 
     static const char *const k_expected[] = {
-        "/tmp/iui_m10_pkg/usr/local/include/igniteui/igniteui.h",
-        "/tmp/iui_m10_pkg/usr/local/include/igniteui/core/iui_types.h",
-        "/tmp/iui_m10_pkg/usr/local/include/igniteui/core/iui_trace.h",
-        "/tmp/iui_m10_pkg/usr/local/include/igniteui/core/iui_app.h",
-        "/tmp/iui_m10_pkg/usr/local/include/igniteui/backends/wayland/iui_wayland.h",
-        "/tmp/iui_m10_pkg/usr/local/lib/libigniteui_core.a",
-        "/tmp/iui_m10_pkg/usr/local/lib/libigniteui_native.a",
-        "/tmp/iui_m10_pkg/usr/local/lib/libigniteui.a",
-        "/tmp/iui_m10_pkg/usr/local/lib/pkgconfig/igniteui.pc",
-        "/tmp/iui_m10_pkg/usr/local/bin/igni",
-        "/tmp/iui_m10_pkg/usr/local/share/ignite-ui/skills/ignite-ui-craft/SKILL.md",
-        "/tmp/iui_m10_pkg/usr/local/share/ignite-ui/skills/ignite-ui-testing/SKILL.md",
-        "/tmp/iui_m10_pkg/usr/local/share/ignite-ui/skills/ignite-ui-components/SKILL.md",
-        "/tmp/iui_m10_pkg/usr/local/share/ignite-ui/skills/ignite-ui-backends/SKILL.md",
+        "/tmp/ig_m10_pkg/usr/local/include/igni/igni.h",
+        "/tmp/ig_m10_pkg/usr/local/include/igni/core/ig_types.h",
+        "/tmp/ig_m10_pkg/usr/local/include/igni/core/ig_trace.h",
+        "/tmp/ig_m10_pkg/usr/local/include/igni/core/ig_app.h",
+        "/tmp/ig_m10_pkg/usr/local/include/igni/backends/wayland/ig_wayland.h",
+        "/tmp/ig_m10_pkg/usr/local/lib/libigni_core.a",
+        "/tmp/ig_m10_pkg/usr/local/lib/libigni_native.a",
+        "/tmp/ig_m10_pkg/usr/local/lib/libigni.a",
+        "/tmp/ig_m10_pkg/usr/local/lib/pkgconfig/igni.pc",
+        "/tmp/ig_m10_pkg/usr/local/bin/igni",
+        "/tmp/ig_m10_pkg/usr/local/share/igni/skills/igni-craft/SKILL.md",
+        "/tmp/ig_m10_pkg/usr/local/share/igni/skills/igni-testing/SKILL.md",
+        "/tmp/ig_m10_pkg/usr/local/share/igni/skills/igni-components/SKILL.md",
+        "/tmp/ig_m10_pkg/usr/local/share/igni/skills/igni-backends/SKILL.md",
     };
     int missing = 0;
     for (size_t i = 0u; i < sizeof(k_expected) / sizeof(k_expected[0]); i++) {
@@ -885,21 +910,21 @@ static void test_sdk_install(void) {
             missing++;
         }
     }
-    CHECK(missing == 0, "all headers, 3 static libs, igniteui.pc, unified igni CLI & 4 skills installed cleanly");
-    CHECK(!file_exists("/tmp/iui_m10_pkg/usr/local/bin/ignite-ui-lint") &&
-          !file_exists("/tmp/iui_m10_pkg/usr/local/bin/ignite-ui-verify"),
+    CHECK(missing == 0, "all headers, 3 static libs, igni.pc, unified igni CLI & 4 skills installed cleanly");
+    CHECK(!file_exists("/tmp/ig_m10_pkg/usr/local/bin/ignite-ui-lint") &&
+          !file_exists("/tmp/ig_m10_pkg/usr/local/bin/ignite-ui-verify"),
           "legacy ignite-ui-* binaries are retired and not installed");
 
-    /* Verify igniteui.pc version matches IGNITE_UI_VERSION_STRING */
-    FILE *pc = fopen("/tmp/iui_m10_pkg/usr/local/lib/pkgconfig/igniteui.pc", "rb");
+    /* Verify igni.pc version matches IGNI_VERSION_STRING */
+    FILE *pc = fopen("/tmp/ig_m10_pkg/usr/local/lib/pkgconfig/igni.pc", "rb");
     char pcbuf[1024] = "";
     if (pc) {
         size_t n = fread(pcbuf, 1u, sizeof(pcbuf) - 1u, pc);
         pcbuf[n] = '\0';
         fclose(pc);
     }
-    CHECK(strstr(pcbuf, "Version: " IGNITE_UI_VERSION_STRING) != NULL && strstr(pcbuf, "-ligniteui") != NULL,
-          "installed igniteui.pc declares Version: " IGNITE_UI_VERSION_STRING " and -ligniteui");
+    CHECK(strstr(pcbuf, "Version: " IGNI_VERSION_STRING) != NULL && strstr(pcbuf, "-ligni") != NULL,
+          "installed igni.pc declares Version: " IGNI_VERSION_STRING " and -ligni");
 
     proc_res_t rm2 = run_exec(rm_argv);
     proc_free(&rm2);
@@ -908,11 +933,11 @@ static void test_sdk_install(void) {
 /* ==================== 12. M11c: Playwright-Grade ignite-ui-ctl & Live Hot-Reload Workbench ==================== */
 
 static void test_m11c_playwright_ctl_and_live_workbench(void) {
-    const char *p_before = "/tmp/iui_m11c_t_before.png";
-    const char *p_after  = "/tmp/iui_m11c_t_after.png";
-    const char *p_node   = "/tmp/iui_m11c_t_node.png";
-    const char *p_full   = "/tmp/iui_m11c_t_full.png";
-    const char *p_wb     = "/tmp/iui_m11c_t_wb.png";
+    const char *p_before = "/tmp/ig_m11c_t_before.png";
+    const char *p_after  = "/tmp/ig_m11c_t_after.png";
+    const char *p_node   = "/tmp/ig_m11c_t_node.png";
+    const char *p_full   = "/tmp/ig_m11c_t_full.png";
+    const char *p_wb     = "/tmp/ig_m11c_t_wb.png";
     unlink(p_before); unlink(p_after); unlink(p_node); unlink(p_full); unlink(p_wb);
 
     /* 1. Full Playwright-grade `ignite-ui-ctl run` journey against Flagship Website */
@@ -920,7 +945,7 @@ static void test_m11c_playwright_ctl_and_live_workbench(void) {
         char cmd_script[2048];
         snprintf(cmd_script, sizeof(cmd_script),
                  "locators interactive; "
-                 "assert-visible \"Ignite UI\"; "
+                 "assert-visible \"Igni\"; "
                  "assert-not-visible \"NonexistentWidgetXYZ\"; "
                  "hover-label \"Theme preset picker\"; "
                  "wait 100; "
@@ -953,7 +978,7 @@ static void test_m11c_playwright_ctl_and_live_workbench(void) {
 
         char *av[] = {
             "./bin/igni", "ctl", "run",
-            "--bin", "./bin/ignite-ui-site",
+            "--bin", "./bin/igni-site",
             "--size", "1280x760",
             "--cmd", cmd_script,
             NULL
@@ -967,7 +992,7 @@ static void test_m11c_playwright_ctl_and_live_workbench(void) {
               strstr(r.out, "\"text\":\"Ignite C11 Clipboard\"") != NULL &&
               strstr(r.out, "\"route\":\"#/studio\"") != NULL &&
               strstr(r.out, "\"preset\":2") != NULL,
-              "ignite-ui-ctl run executes full Playwright-grade journey on ignite-ui-site with 0 failures");
+              "ignite-ui-ctl run executes full Playwright-grade journey on igni-site with 0 failures");
         if (r.rc != 0 && r.out) fprintf(stderr, "m11c site run output:\n%s\n", r.out);
         proc_free(&r);
 
@@ -1103,7 +1128,7 @@ static void test_m11c_playwright_ctl_and_live_workbench(void) {
     {
         char *av[] = {
             "./bin/igni", "ctl", "run",
-            "--bin", "./bin/ignite-ui-site",
+            "--bin", "./bin/igni-site",
             "--size", "1280x760",
             "--cmd", "focus-label \"Theme preset picker\"; focus; key Enter; focus; key Escape; focus",
             NULL
@@ -1126,11 +1151,11 @@ static void test_m11c_playwright_ctl_and_live_workbench(void) {
 static void test_m12_workbench_dir_watch_and_pinned_state(void) {
     char dir[128], hdr[256], src[256], so[256], sock[128], bcmd[640];
     int pid_me = (int)getpid();
-    snprintf(dir,  sizeof(dir),  "/tmp/iui_m12_wb_%d", pid_me);
+    snprintf(dir,  sizeof(dir),  "/tmp/ig_m12_wb_%d", pid_me);
     snprintf(hdr,  sizeof(hdr),  "%s/sub_banner.h", dir);
     snprintf(src,  sizeof(src),  "%s/dir_mod.c", dir);
     snprintf(so,   sizeof(so),   "%s/dir_mod.so", dir);
-    snprintf(sock, sizeof(sock), "/tmp/iui_m12_wb_%d.sock", pid_me);
+    snprintf(sock, sizeof(sock), "/tmp/ig_m12_wb_%d.sock", pid_me);
     unlink(sock);
     (void)mkdir(dir, 0700);
 
@@ -1141,37 +1166,37 @@ static void test_m12_workbench_dir_watch_and_pinned_state(void) {
     }
     FILE *sf = fopen(src, "wb");
     if (sf) {
-        fputs("#include <igniteui/igniteui.h>\n"
-              "#include <igniteui/core/iui_workbench.h>\n"
+        fputs("#include <igni/igni.h>\n"
+              "#include <igni/core/ig_workbench.h>\n"
               "#include \"sub_banner.h\"\n"
-              "static void m_mount(iui_ctx_t *ctx, iui_node_t root, void *st) {\n"
+              "static void m_mount(ig_ctx_t *ctx, ig_node_t root, void *st) {\n"
               "    (void)st;\n"
-              "    IUI_MOUNT(ctx, root) {\n"
-              "        IUI_BOX(&(iui_box_t){ .layout = { .dir = IUI_DIR_COL, .pad = iui_pad_rem(1.0f), .gap = iui_rem(0.5f) } }) {\n"
-              "            IUI_BUTTON(&(iui_btn_t){ .label = M12_BANNER_TEXT, .variant = IUI_BTN_SOLID });\n"
+              "    IG_MOUNT(ctx, root) {\n"
+              "        IG_BOX(&(ig_box_t){ .layout = { .dir = IG_DIR_COL, .pad = ig_pad_rem(1.0f), .gap = ig_rem(0.5f) } }) {\n"
+              "            IG_BUTTON(&(ig_btn_t){ .label = M12_BANNER_TEXT, .variant = IG_BTN_SOLID });\n"
               "        }\n"
               "    }\n"
               "}\n"
-              "static const iui_workbench_module_t k_mod = {\n"
-              "    .abi_version = IGNITE_UI_WORKBENCH_ABI_VERSION,\n"
+              "static const ig_workbench_module_t k_mod = {\n"
+              "    .abi_version = IGNI_WORKBENCH_ABI_VERSION,\n"
               "    .title = \"M12 DirWatch\",\n"
               "    .state_size = 4u,\n"
               "    .on_mount = m_mount,\n"
               "};\n"
-              "const iui_workbench_module_t *iui_workbench_entry(void) { return &k_mod; }\n", sf);
+              "const ig_workbench_module_t *ig_workbench_entry(void) { return &k_mod; }\n", sf);
         fclose(sf);
     }
 
     char *cc_av[] = {
         "gcc", "-std=c11", "-O1", "-fPIC", "-shared",
-        "-Iinclude", "-Iinclude/igniteui/core", src, "-o", so, NULL
+        "-Iinclude", "-Iinclude/igni/core", src, "-o", so, NULL
     };
     proc_res_t ccr = run_exec(cc_av);
     CHECK(ccr.rc == 0 && file_exists(so), "m12: compiled temporary directory-watched workbench module");
     proc_free(&ccr);
 
     snprintf(bcmd, sizeof(bcmd),
-             "gcc -std=c11 -O1 -fPIC -shared -Iinclude -Iinclude/igniteui/core %s -o %s",
+             "gcc -std=c11 -O1 -fPIC -shared -Iinclude -Iinclude/igni/core %s -o %s",
              src, so);
 
     pid_t pid = fork();
@@ -1299,7 +1324,7 @@ static void test_m12_workbench_dir_watch_and_pinned_state(void) {
     rmdir(dir);
 }
 
-static bool report_has_code(const iui_audit_report_t *rep, iui_audit_code_t code) {
+static bool report_has_code(const ig_audit_report_t *rep, ig_audit_code_t code) {
     for (uint32_t i = 0u; i < rep->count; i++) {
         if (rep->issues[i].code == code) return true;
     }
@@ -1309,118 +1334,118 @@ static bool report_has_code(const iui_audit_report_t *rep, iui_audit_code_t code
 static void test_wcag22_mechanical_and_explorer(void) {
     /* 1. Core Mechanical WCAG 2.2 AA Auditor rules */
     {
-        iui_ctx_t *ctx = iui_ctx_create();
-        iui_win_t  win = iui_win_create(ctx, "WCAGTest", 800.0f, 600.0f, 1.0f);
-        iui_node_t root = iui_win_root(ctx, win);
+        ig_ctx_t *ctx = ig_ctx_create();
+        ig_win_t  win = ig_win_create(ctx, "WCAGTest", 800.0f, 600.0f, 1.0f);
+        ig_node_t root = ig_win_root(ctx, win);
 
         /* Reduced motion preference (WCAG 2.3.3) snaps smooth scroll immediately */
-        CHECK(!iui_theme_reduced_motion(ctx), "wcag22: reduced_motion defaults to false");
-        iui_theme_set_reduced_motion(ctx, true);
-        CHECK(iui_theme_reduced_motion(ctx), "wcag22: iui_theme_set_reduced_motion enables reduced motion");
+        CHECK(!ig_theme_reduced_motion(ctx), "wcag22: reduced_motion defaults to false");
+        ig_theme_set_reduced_motion(ctx, true);
+        CHECK(ig_theme_reduced_motion(ctx), "wcag22: ig_theme_set_reduced_motion enables reduced motion");
 
-        iui_node_t sc = IUI_NODE_NULL;
-        iui_node_t btn_cov = IUI_NODE_NULL;
-        iui_node_t btn_ok  = IUI_NODE_NULL;
-        iui_node_t obs_bar = IUI_NODE_NULL;
+        ig_node_t sc = IG_NODE_NULL;
+        ig_node_t btn_cov = IG_NODE_NULL;
+        ig_node_t btn_ok  = IG_NODE_NULL;
+        ig_node_t obs_bar = IG_NODE_NULL;
 
-        IUI_MOUNT(ctx, root) {
-            sc = iui_build_scroll(ctx, &(iui_scroll_t){ .scroll_y = true, .fill = true, .pad = iui_pad_rem(1.0f) });
-            IUI_INTO(sc) {
-                IUI_COL(&(iui_col_t){ .gap = iui_rem(0.75f), .w = iui_pct(100.0f) }) {
+        IG_MOUNT(ctx, root) {
+            sc = ig_build_scroll(ctx, &(ig_scroll_t){ .scroll_y = true, .fill = true, .pad = ig_pad_rem(1.0f) });
+            IG_INTO(sc) {
+                IG_COL(&(ig_col_t){ .gap = ig_rem(0.75f), .w = ig_pct(100.0f) }) {
                     /* H1 followed by H4 (dramatic heading level skip -> HEADING_ORDER) */
-                    iui_node_t h1 = IUI_TEXT("Main Title", &(iui_text_t){ .role = IUI_TYPE_H1, .fg_tok = IUI_TOK_FG_PRIMARY });
-                    iui_a11y_set_role(ctx, h1, IUI_A11Y_ROLE_HEADING);
-                    iui_a11y_set_heading_level(ctx, h1, 1u);
+                    ig_node_t h1 = IG_TEXT("Main Title", &(ig_text_t){ .role = IG_TYPE_H1, .fg_tok = IG_TOK_FG_PRIMARY });
+                    ig_a11y_set_role(ctx, h1, IG_A11Y_ROLE_HEADING);
+                    ig_a11y_set_heading_level(ctx, h1, 1u);
 
-                    iui_node_t h4 = IUI_TEXT("Skipped Heading", &(iui_text_t){ .role = IUI_TYPE_H3, .fg_tok = IUI_TOK_FG_PRIMARY });
-                    iui_a11y_set_role(ctx, h4, IUI_A11Y_ROLE_HEADING);
-                    iui_a11y_set_heading_level(ctx, h4, 4u);
+                    ig_node_t h4 = IG_TEXT("Skipped Heading", &(ig_text_t){ .role = IG_TYPE_H3, .fg_tok = IG_TOK_FG_PRIMARY });
+                    ig_a11y_set_role(ctx, h4, IG_A11Y_ROLE_HEADING);
+                    ig_a11y_set_heading_level(ctx, h4, 4u);
 
                     /* Low-contrast icon (NON_TEXT_CONTRAST) */
-                    IUI_ICON(IUI_ICON_ZAP, &(iui_icon_spec_t){
-                        .size_rem = 1.2f, .fg_color = iui_rgba(0.08f, 0.09f, 0.12f, 1.0f)
+                    IG_ICON(IG_ICON_ZAP, &(ig_icon_spec_t){
+                        .size_rem = 1.2f, .fg_color = ig_rgba(0.08f, 0.09f, 0.12f, 1.0f)
                     });
 
                     /* Form control missing programmatic a11y_label (A11Y_LABEL_EMPTY) */
-                    iui_node_t bad_tb = iui_build_box(ctx, &(iui_box_t){
-                        .layout = { .w = iui_rem(14.0f), .h = iui_rem(2.4f) },
-                        .style  = { .bg_tok = IUI_TOK_SURFACE_ELEVATED, .border_tok = IUI_TOK_BORDER_STRONG, .border_w = 1.0f },
-                        .role   = IUI_A11Y_ROLE_TEXTBOX,
+                    ig_node_t bad_tb = ig_build_box(ctx, &(ig_box_t){
+                        .layout = { .w = ig_rem(14.0f), .h = ig_rem(2.4f) },
+                        .style  = { .bg_tok = IG_TOK_SURFACE_ELEVATED, .border_tok = IG_TOK_BORDER_STRONG, .border_w = 1.0f },
+                        .role   = IG_A11Y_ROLE_TEXTBOX,
                     });
-                    iui_a11y_set_states(ctx, bad_tb, IUI_A11Y_STATE_FOCUSABLE, true);
+                    ig_a11y_set_states(ctx, bad_tb, IG_A11Y_STATE_FOCUSABLE, true);
 
                     /* Duplicate identical sibling button labels in same container (DUPLICATE_LABEL) */
-                    IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.5f) }) {
-                        btn_cov = IUI_BUTTON(&(iui_btn_t){ .label = "Action", .variant = IUI_BTN_SURFACE });
-                        btn_ok  = IUI_BUTTON(&(iui_btn_t){ .label = "Action", .variant = IUI_BTN_SURFACE });
+                    IG_ROW(&(ig_row_t){ .gap = ig_rem(0.5f) }) {
+                        btn_cov = IG_BUTTON(&(ig_btn_t){ .label = "Action", .variant = IG_BTN_SURFACE });
+                        btn_ok  = IG_BUTTON(&(ig_btn_t){ .label = "Action", .variant = IG_BTN_SURFACE });
                     }
 
                     /* Tall spacer to test reduced-motion smooth scroll snap */
-                    IUI_BOX(&(iui_box_t){ .layout = { .w = iui_pct(100.0f), .h = iui_rem(60.0f) } }) {}
+                    IG_BOX(&(ig_box_t){ .layout = { .w = ig_pct(100.0f), .h = ig_rem(60.0f) } }) {}
                 }
             }
             /* High-z floating sticky bar overlapping the top 280px to obscure btn_cov */
-            obs_bar = iui_build_box(ctx, &(iui_box_t){
-                .style  = { .bg_tok = IUI_TOK_SURFACE_ELEVATED, .z_index = 400 },
+            obs_bar = ig_build_box(ctx, &(ig_box_t){
+                .style  = { .bg_tok = IG_TOK_SURFACE_ELEVATED, .z_index = 400 },
                 .a11y_label = "Sticky Overlay",
             });
             {
-                iui_layout_in_t oli = iui_layout_in_default();
-                oli.pos     = IUI_POS_ABSOLUTE;
-                oli.inset_x = iui_px(0.0f);
-                oli.inset_y = iui_px(0.0f);
-                oli.width   = iui_pct(100.0f);
-                oli.height  = iui_rem(22.0f);
-                iui_node_set_layout(ctx, obs_bar, &oli);
+                ig_layout_in_t oli = ig_layout_in_default();
+                oli.pos     = IG_POS_ABSOLUTE;
+                oli.inset_x = ig_px(0.0f);
+                oli.inset_y = ig_px(0.0f);
+                oli.width   = ig_pct(100.0f);
+                oli.height  = ig_rem(22.0f);
+                ig_node_set_layout(ctx, obs_bar, &oli);
             }
         }
-        iui_layout_solve(ctx, win);
+        ig_layout_solve(ctx, win);
 
         /* Reduced-motion smooth scroll snaps immediately with scroll_anim_active == false */
-        CHECK(iui_scroll_by_smooth(ctx, sc, 0.0f, 120.0f), "wcag22: smooth scroll succeeds under reduced motion");
-        const iui_layout_out_t *slo = iui_node_get_rect_out(ctx, sc);
+        CHECK(ig_scroll_by_smooth(ctx, sc, 0.0f, 120.0f), "wcag22: smooth scroll succeeds under reduced motion");
+        const ig_layout_out_t *slo = ig_node_get_rect_out(ctx, sc);
         CHECK(slo && slo->scroll_y >= 119.0f && !slo->scroll_anim_active,
               "wcag22: reduced motion snaps smooth scroll immediately without easing tail");
-        iui_node_set_scroll(ctx, sc, 0.0f, 0.0f);
-        iui_layout_solve(ctx, win);
+        ig_node_set_scroll(ctx, sc, 0.0f, 0.0f);
+        ig_layout_solve(ctx, win);
 
         /* Focus btn_cov which sits under obs_bar (z=400) */
-        iui_focus_set(ctx, btn_cov);
-        iui_node_t obs_hit = IUI_NODE_NULL;
-        CHECK(iui_a11y_check_focus_obscured(ctx, win, btn_cov, &obs_hit) &&
-              iui_node_eq(obs_hit, obs_bar),
-              "wcag22: iui_a11y_check_focus_obscured detects higher-z unrelated sticky bar covering focus");
+        ig_focus_set(ctx, btn_cov);
+        ig_node_t obs_hit = IG_NODE_NULL;
+        CHECK(ig_a11y_check_focus_obscured(ctx, win, btn_cov, &obs_hit) &&
+              ig_node_eq(obs_hit, obs_bar),
+              "wcag22: ig_a11y_check_focus_obscured detects higher-z unrelated sticky bar covering focus");
 
-        iui_audit_report_t rep;
-        iui_audit_report_init(&rep, iui_alloc_default());
-        CHECK(!iui_audit_window(ctx, win, &rep), "wcag22: intentionally broken scene fails iui_audit_window");
-        CHECK(report_has_code(&rep, IUI_AUDIT_HEADING_ORDER),
+        ig_audit_report_t rep;
+        ig_audit_report_init(&rep, ig_alloc_default());
+        CHECK(!ig_audit_window(ctx, win, &rep), "wcag22: intentionally broken scene fails ig_audit_window");
+        CHECK(report_has_code(&rep, IG_AUDIT_HEADING_ORDER),
               "wcag22: catches dramatic heading skip H1->H4 (HEADING_ORDER)");
-        CHECK(report_has_code(&rep, IUI_AUDIT_NON_TEXT_CONTRAST),
+        CHECK(report_has_code(&rep, IG_AUDIT_NON_TEXT_CONTRAST),
               "wcag22: catches low-contrast icon (NON_TEXT_CONTRAST)");
-        CHECK(report_has_code(&rep, IUI_AUDIT_A11Y_LABEL_EMPTY),
+        CHECK(report_has_code(&rep, IG_AUDIT_A11Y_LABEL_EMPTY),
               "wcag22: catches form control missing programmatic a11y_label (A11Y_LABEL_EMPTY)");
-        CHECK(report_has_code(&rep, IUI_AUDIT_DUPLICATE_LABEL),
+        CHECK(report_has_code(&rep, IG_AUDIT_DUPLICATE_LABEL),
               "wcag22: catches duplicate sibling button label in same row (DUPLICATE_LABEL)");
-        CHECK(report_has_code(&rep, IUI_AUDIT_FOCUS_OBSCURED),
+        CHECK(report_has_code(&rep, IG_AUDIT_FOCUS_OBSCURED),
               "wcag22: catches focused control covered by sticky bar (FOCUS_OBSCURED)");
 
         /* Hide sticky bar -> focus is no longer obscured */
-        iui_node_set_display(ctx, obs_bar, IUI_DISPLAY_NONE);
-        iui_layout_solve(ctx, win);
-        CHECK(!iui_a11y_check_focus_obscured(ctx, win, btn_cov, &obs_hit),
-              "wcag22: unobstructed focused button returns false from iui_a11y_check_focus_obscured");
+        ig_node_set_display(ctx, obs_bar, IG_DISPLAY_NONE);
+        ig_layout_solve(ctx, win);
+        CHECK(!ig_a11y_check_focus_obscured(ctx, win, btn_cov, &obs_hit),
+              "wcag22: unobstructed focused button returns false from ig_a11y_check_focus_obscured");
         (void)btn_ok;
 
-        iui_audit_report_free(&rep);
-        iui_ctx_destroy(ctx);
+        ig_audit_report_free(&rep);
+        ig_ctx_destroy(ctx);
     }
 
     /* 2. igni verify --wcag-200 (WCAG 1.4.4 200% zoom / 28px) */
     {
         char *av[] = {
             "./bin/igni", "verify", "--json",
-            "--bin", "./bin/ignite-ui-hello",
+            "--bin", "./bin/igni-hello",
             "--view", "default:",
             "--viewports", "1280x760",
             "--fonts", "14",
@@ -1432,16 +1457,16 @@ static void test_wcag22_mechanical_and_explorer(void) {
         CHECK(r.rc == 0 && r.out && is_valid_json(r.out) &&
               strstr(r.out, "\"ok\":true") != NULL &&
               strstr(r.out, "\"passed\":4,\"total\":4,\"failed\":0") != NULL,
-              "wcag22: ignite-ui-verify --wcag-200 appends 28px (200% zoom) and passes 4/4 on ignite-ui-hello");
+              "wcag22: ignite-ui-verify --wcag-200 appends 28px (200% zoom) and passes 4/4 on igni-hello");
         if (r.rc != 0 && r.out) fprintf(stderr, "verify --wcag-200 output:\n%s\n", r.out);
         proc_free(&r);
     }
 
-    /* 3. igni audit --explore PASSES on clean ignite-ui-hello */
+    /* 3. igni audit --explore PASSES on clean igni-hello */
     {
         char *av[] = {
             "./bin/igni", "audit",
-            "--bin", "./bin/ignite-ui-hello",
+            "--bin", "./bin/igni-hello",
             "--explore", "--json", NULL
         };
         proc_res_t r = run_exec(av);
@@ -1449,15 +1474,15 @@ static void test_wcag22_mechanical_and_explorer(void) {
               strstr(r.out, "\"ok\":true") != NULL &&
               strstr(r.out, "\"explore\":true") != NULL &&
               strstr(r.out, "\"defect_count\":0") != NULL,
-              "wcag22: ignite-ui-audit --explore PASS (0 defects) on clean ignite-ui-hello");
+              "wcag22: ignite-ui-audit --explore PASS (0 defects) on clean igni-hello");
         if (r.rc != 0 && r.out) fprintf(stderr, "explore hello output:\n%s\n", r.out);
         proc_free(&r);
     }
 
     /* 4. ignite-ui-audit --explore CATCHES an intentionally broken trap + obscured focus app */
     {
-        const char *dir  = "/tmp/iui_m10_broken_explore";
-        const char *pngs = "/tmp/iui_m10_broken_pngs";
+        const char *dir  = "/tmp/ig_m10_broken_explore";
+        const char *pngs = "/tmp/ig_m10_broken_pngs";
         char *rm_d[] = { "rm", "-rf", (char *)dir, (char *)pngs, NULL };
         proc_res_t rm1 = run_exec(rm_d);
         proc_free(&rm1);
@@ -1471,55 +1496,55 @@ static void test_wcag22_mechanical_and_explorer(void) {
         CHECK(fp != NULL, "wcag22: create intentionally broken trap+obscured test app source");
         if (fp) {
             fputs(
-                "#include <igniteui/igniteui.h>\n"
-                "typedef struct { iui_node_t trap_box; bool open; } st_t;\n"
-                "static void on_open(iui_ev_t *ev, void *ud) {\n"
+                "#include <igni/igni.h>\n"
+                "typedef struct { ig_node_t trap_box; bool open; } st_t;\n"
+                "static void on_open(ig_ev_t *ev, void *ud) {\n"
                 "    st_t *s = (st_t *)ud;\n"
                 "    s->open = !s->open;\n"
-                "    iui_node_set_display(ev->ctx, s->trap_box, s->open ? IUI_DISPLAY_FLEX : IUI_DISPLAY_NONE);\n"
+                "    ig_node_set_display(ev->ctx, s->trap_box, s->open ? IG_DISPLAY_FLEX : IG_DISPLAY_NONE);\n"
                 "    if (s->open) {\n"
-                "        iui_focus_trap_push(ev->ctx, s->trap_box, ev->current_target);\n"
-                "        (void)iui_focus_first_in(ev->ctx, s->trap_box);\n"
+                "        ig_focus_trap_push(ev->ctx, s->trap_box, ev->current_target);\n"
+                "        (void)ig_focus_first_in(ev->ctx, s->trap_box);\n"
                 "    } else {\n"
-                "        iui_focus_trap_pop(ev->ctx);\n"
+                "        ig_focus_trap_pop(ev->ctx);\n"
                 "    }\n"
                 "}\n"
-                "static void mount_broken(iui_ctx_t *ctx, iui_win_t win, void *ud) {\n"
+                "static void mount_broken(ig_ctx_t *ctx, ig_win_t win, void *ud) {\n"
                 "    (void)ud;\n"
-                "    st_t *s = (st_t *)iui_scope_calloc(ctx, 1u, sizeof(st_t));\n"
-                "    IUI_MOUNT(ctx, iui_win_root(ctx, win)) {\n"
-                "        IUI_BOX(&(iui_box_t){ .layout = { .fill = true, .dir = IUI_DIR_COL, .pad = iui_pad_rem(1.5f), .gap = iui_rem(1.0f) }, .style = { .bg_tok = IUI_TOK_SURFACE_BASE } }) {\n"
-                "            IUI_BUTTON(&(iui_btn_t){ .label = \"Covered Top Button\", .variant = IUI_BTN_SOLID });\n"
-                "            IUI_BUTTON(&(iui_btn_t){ .label = \"Open Popover\", .variant = IUI_BTN_SURFACE, .on_click = on_open, .ud = s });\n"
-                "            IUI_BUTTON(&(iui_btn_t){ .label = \"Bottom Button\", .variant = IUI_BTN_SURFACE });\n"
+                "    st_t *s = (st_t *)ig_scope_calloc(ctx, 1u, sizeof(st_t));\n"
+                "    IG_MOUNT(ctx, ig_win_root(ctx, win)) {\n"
+                "        IG_BOX(&(ig_box_t){ .layout = { .fill = true, .dir = IG_DIR_COL, .pad = ig_pad_rem(1.5f), .gap = ig_rem(1.0f) }, .style = { .bg_tok = IG_TOK_SURFACE_BASE } }) {\n"
+                "            IG_BUTTON(&(ig_btn_t){ .label = \"Covered Top Button\", .variant = IG_BTN_SOLID });\n"
+                "            IG_BUTTON(&(ig_btn_t){ .label = \"Open Popover\", .variant = IG_BTN_SURFACE, .on_click = on_open, .ud = s });\n"
+                "            IG_BUTTON(&(ig_btn_t){ .label = \"Bottom Button\", .variant = IG_BTN_SURFACE });\n"
                 "        }\n"
-                "        iui_node_t obs = iui_build_box(ctx, &(iui_box_t){\n"
-                "            .style = { .bg_tok = IUI_TOK_SURFACE_CARD, .z_index = 400 },\n"
+                "        ig_node_t obs = ig_build_box(ctx, &(ig_box_t){\n"
+                "            .style = { .bg_tok = IG_TOK_SURFACE_CARD, .z_index = 400 },\n"
                 "            .a11y_label = \"Obscuring Sticky Header\",\n"
                 "        });\n"
-                "        { iui_layout_in_t li = iui_layout_in_default(); li.pos = IUI_POS_ABSOLUTE; li.inset_x = iui_px(0.0f); li.inset_y = iui_px(0.0f); li.width = iui_pct(100.0f); li.height = iui_rem(5.0f); iui_node_set_layout(ctx, obs, &li); }\n"
-                "        s->trap_box = iui_build_box(ctx, &(iui_box_t){\n"
-                "            .style = { .bg_tok = IUI_TOK_SURFACE_POPOVER, .border_tok = IUI_TOK_BORDER_STRONG, .border_w = 1.0f, .z_index = 500 },\n"
-                "            .role  = IUI_A11Y_ROLE_DIALOG, .a11y_label = \"Broken Non-Modal Trap\",\n"
+                "        { ig_layout_in_t li = ig_layout_in_default(); li.pos = IG_POS_ABSOLUTE; li.inset_x = ig_px(0.0f); li.inset_y = ig_px(0.0f); li.width = ig_pct(100.0f); li.height = ig_rem(5.0f); ig_node_set_layout(ctx, obs, &li); }\n"
+                "        s->trap_box = ig_build_box(ctx, &(ig_box_t){\n"
+                "            .style = { .bg_tok = IG_TOK_SURFACE_POPOVER, .border_tok = IG_TOK_BORDER_STRONG, .border_w = 1.0f, .z_index = 500 },\n"
+                "            .role  = IG_A11Y_ROLE_DIALOG, .a11y_label = \"Broken Non-Modal Trap\",\n"
                 "        });\n"
-                "        { iui_layout_in_t li = iui_layout_in_default(); li.display = IUI_DISPLAY_NONE; li.pos = IUI_POS_ABSOLUTE; li.inset_x = iui_rem(10.0f); li.inset_y = iui_rem(10.0f); li.dir = IUI_DIR_COL; li.pad = iui_pad_rem(0.75f); li.gap_y = iui_rem(0.5f); iui_node_set_layout(ctx, s->trap_box, &li); }\n"
-                "        IUI_INTO(s->trap_box) {\n"
-                "            IUI_BUTTON(&(iui_btn_t){ .label = \"Choice Alpha\", .variant = IUI_BTN_GHOST });\n"
-                "            IUI_BUTTON(&(iui_btn_t){ .label = \"Choice Beta\", .variant = IUI_BTN_GHOST });\n"
+                "        { ig_layout_in_t li = ig_layout_in_default(); li.display = IG_DISPLAY_NONE; li.pos = IG_POS_ABSOLUTE; li.inset_x = ig_rem(10.0f); li.inset_y = ig_rem(10.0f); li.dir = IG_DIR_COL; li.pad = ig_pad_rem(0.75f); li.gap_y = ig_rem(0.5f); ig_node_set_layout(ctx, s->trap_box, &li); }\n"
+                "        IG_INTO(s->trap_box) {\n"
+                "            IG_BUTTON(&(ig_btn_t){ .label = \"Choice Alpha\", .variant = IG_BTN_GHOST });\n"
+                "            IG_BUTTON(&(ig_btn_t){ .label = \"Choice Beta\", .variant = IG_BTN_GHOST });\n"
                 "        }\n"
                 "    }\n"
                 "}\n"
                 "int main(int argc, char **argv) {\n"
-                "    iui_app_desc_t d = { .title = \"Broken\", .app_id = \"broken\", .default_w = 800, .default_h = 600, .on_mount = mount_broken };\n"
-                "    return iui_app_run(&d, argc, argv);\n"
+                "    ig_app_desc_t d = { .title = \"Broken\", .app_id = \"broken\", .default_w = 800, .default_h = 600, .on_mount = mount_broken };\n"
+                "    return ig_app_run(&d, argc, argv);\n"
                 "}\n", fp);
             fclose(fp);
         }
 
-        /* Compile broken test app against built libigniteui.a */
+        /* Compile broken test app against built libigni.a */
         char *cc_av[] = {
-            "gcc", "-std=c11", "-O1", "-Iinclude", "-Iinclude/igniteui/core",
-            src, "build/libigniteui.a", "-o", bin,
+            "gcc", "-std=c11", "-O1", "-Iinclude", "-Iinclude/igni/core",
+            src, "build/libigni.a", "-o", bin,
             "-lwayland-client", "-lxkbcommon", "-lvulkan", "-lharfbuzz",
             "-lfontconfig", "-lfreetype", "-lpng16", "-lm", NULL
         };
@@ -1543,7 +1568,7 @@ static void test_wcag22_mechanical_and_explorer(void) {
                   strstr(er.out, "\"FOCUS_OBSCURED\"") != NULL &&
                   strstr(er.out, "\"OVERLAY_NONMODAL_TRAP\"") != NULL &&
                   strstr(er.out, "\"repro_steps\":[") != NULL &&
-                  strstr(er.out, "\"screenshot\":\"/tmp/iui_m10_broken_pngs/") != NULL,
+                  strstr(er.out, "\"screenshot\":\"/tmp/ig_m10_broken_pngs/") != NULL,
                   "wcag22: --explore catches BOTH obscured focus (FOCUS_OBSCURED) and non-modal trap (OVERLAY_NONMODAL_TRAP) with JSON repro & PNG screenshot");
             if (!er.out || !strstr(er.out, "FOCUS_OBSCURED") || !strstr(er.out, "OVERLAY_NONMODAL_TRAP")) {
                 fprintf(stderr, "broken explore output:\n%s\n", er.out ? er.out : "(null)");
@@ -1767,11 +1792,11 @@ static void test_gen_benchmarks(void) {
     proc_free(&lr);
 }
 
-/* ==================== 16. Pure-C11 iui_minipng_read_rgba_mem & `igni verify --wasm` ==================== */
+/* ==================== 16. Pure-C11 ig_minipng_read_rgba_mem & `igni verify --wasm` ==================== */
 
 static void test_minipng_mem_and_verify_wasm(void) {
-    /* 1. Roundtrip iui_minipng_write_rgba -> read bytes -> iui_minipng_read_rgba_mem (0 disk decode!) */
-    const char *tmp_png = "/tmp/iui_m10_mem_test.png";
+    /* 1. Roundtrip ig_minipng_write_rgba -> read bytes -> ig_minipng_read_rgba_mem (0 disk decode!) */
+    const char *tmp_png = "/tmp/ig_m10_mem_test.png";
     uint8_t src_px[4u * 2u * 4u];
     for (uint32_t i = 0u; i < 8u; i++) {
         src_px[i * 4u + 0u] = (uint8_t)(20u + i * 25u);
@@ -1779,8 +1804,8 @@ static void test_minipng_mem_and_verify_wasm(void) {
         src_px[i * 4u + 2u] = (uint8_t)(50u + i * 17u);
         src_px[i * 4u + 3u] = 255u;
     }
-    CHECK(iui_minipng_write_rgba(tmp_png, src_px, 4u, 2u),
-          "iui_minipng_write_rgba writes 4x2 test PNG");
+    CHECK(ig_minipng_write_rgba(tmp_png, src_px, 4u, 2u),
+          "ig_minipng_write_rgba writes 4x2 test PNG");
 
     FILE *fp = fopen(tmp_png, "rb");
     uint8_t *file_buf = NULL;
@@ -1800,10 +1825,10 @@ static void test_minipng_mem_and_verify_wasm(void) {
     uint32_t dw = 0u, dh = 0u;
     uint8_t *dec_px = NULL;
     bool dec_ok = (file_buf != NULL && file_len > 32u &&
-                   iui_minipng_read_rgba_mem(file_buf, file_len, &dw, &dh, &dec_px));
+                   ig_minipng_read_rgba_mem(file_buf, file_len, &dw, &dh, &dec_px));
     CHECK(dec_ok && dw == 4u && dh == 2u && dec_px != NULL &&
           memcmp(src_px, dec_px, sizeof(src_px)) == 0,
-          "iui_minipng_read_rgba_mem decodes in-memory PNG bytes with exact bit-for-bit RGBA parity");
+          "ig_minipng_read_rgba_mem decodes in-memory PNG bytes with exact bit-for-bit RGBA parity");
     free(dec_px);
     free(file_buf);
 
@@ -1811,14 +1836,14 @@ static void test_minipng_mem_and_verify_wasm(void) {
     uint8_t bad_png[16] = { 0 };
     uint8_t *bad_out = NULL;
     uint32_t bw = 0u, bh = 0u;
-    CHECK(!iui_minipng_read_rgba_mem(bad_png, sizeof(bad_png), &bw, &bh, &bad_out) && bad_out == NULL,
-          "iui_minipng_read_rgba_mem cleanly rejects corrupt/truncated PNG buffer");
+    CHECK(!ig_minipng_read_rgba_mem(bad_png, sizeof(bad_png), &bw, &bh, &bad_out) && bad_out == NULL,
+          "ig_minipng_read_rgba_mem cleanly rejects corrupt/truncated PNG buffer");
 
     /* P0.2: Valid 1x1 PNG with leading 0-byte IDAT chunk must decode with 0 UBSan memcpy(NULL,..,0) */
     {
-        const char *one_png = "/tmp/iui_m10_1x1_zero_idat.png";
+        const char *one_png = "/tmp/ig_m10_1x1_zero_idat.png";
         uint8_t px1[4] = { 11u, 22u, 33u, 255u };
-        CHECK(iui_minipng_write_rgba(one_png, px1, 1u, 1u), "write 1x1 PNG for 0-byte IDAT test");
+        CHECK(ig_minipng_write_rgba(one_png, px1, 1u, 1u), "write 1x1 PNG for 0-byte IDAT test");
         FILE *f1 = fopen(one_png, "rb");
         uint8_t *orig = NULL;
         size_t orig_len = 0u;
@@ -1845,9 +1870,9 @@ static void test_minipng_mem_and_verify_wasm(void) {
                 memcpy(spliced + 33u + sizeof(k_zero_idat), orig + 33u, orig_len - 33u);
                 uint32_t w1 = 0u, h1 = 0u;
                 uint8_t *dec1 = NULL;
-                bool ok1 = iui_minipng_read_rgba_mem(spliced, orig_len + sizeof(k_zero_idat), &w1, &h1, &dec1);
+                bool ok1 = ig_minipng_read_rgba_mem(spliced, orig_len + sizeof(k_zero_idat), &w1, &h1, &dec1);
                 CHECK(ok1 && w1 == 1u && h1 == 1u && dec1 != NULL && memcmp(dec1, px1, 4u) == 0,
-                      "P0.2: iui_minipng_read_rgba_mem decodes leading 0-byte IDAT cleanly (0 UBSan UB)");
+                      "P0.2: ig_minipng_read_rgba_mem decodes leading 0-byte IDAT cleanly (0 UBSan UB)");
                 free(dec1);
 
                 /* P2.1: Mutate IHDR to color_type=3, bit_depth=16 -> must reject cleanly */
@@ -1855,32 +1880,32 @@ static void test_minipng_mem_and_verify_wasm(void) {
                 spliced[25] = 3u;  /* color_type = indexed */
                 uint8_t *dec2 = NULL;
                 uint32_t w2 = 0u, h2 = 0u;
-                CHECK(!iui_minipng_read_rgba_mem(spliced, orig_len + sizeof(k_zero_idat), &w2, &h2, &dec2) &&
+                CHECK(!ig_minipng_read_rgba_mem(spliced, orig_len + sizeof(k_zero_idat), &w2, &h2, &dec2) &&
                       dec2 == NULL,
-                      "P2.1: iui_minipng_read_rgba_mem rejects color_type=3 with bit_depth=16");
+                      "P2.1: ig_minipng_read_rgba_mem rejects color_type=3 with bit_depth=16");
                 free(spliced);
             }
         }
         free(orig);
     }
 
-    /* P0.1: iui_ws_connect rejects >1024B path cleanly without stack buffer OOB read */
+    /* P0.1: ig_ws_connect rejects >1024B path cleanly without stack buffer OOB read */
     {
         char huge_path[1502];
         huge_path[0] = '/';
         memset(huge_path + 1, 'a', 1500u);
         huge_path[1501] = '\0';
-        iui_ws_t ws;
+        ig_ws_t ws;
         memset(&ws, 0, sizeof(ws));
         ws.fd = -1;
-        CHECK(!iui_ws_connect(&ws, 1u, huge_path, 200) && ws.fd < 0,
-              "P0.1: iui_ws_connect rejects 1500B path cleanly without stack OOB read");
+        CHECK(!ig_ws_connect(&ws, 1u, huge_path, 200) && ws.fd < 0,
+              "P0.1: ig_ws_connect rejects 1500B path cleanly without stack OOB read");
     }
 
     /* P1.5 + P2.2: HTTP server immediately returns 400 on embedded NUL byte (<500ms) & Base64 padding check */
     {
-        iui_http_srv_t srv;
-        bool started = iui_http_srv_start(&srv, "/tmp");
+        ig_http_srv_t srv;
+        bool started = ig_http_srv_start(&srv, "/tmp");
         CHECK(started && srv.port > 0u, "P1.5: loopback HTTP server starts cleanly");
         if (started) {
             int sfd = socket(AF_INET, SOCK_STREAM, 0);
@@ -1906,7 +1931,7 @@ static void test_minipng_mem_and_verify_wasm(void) {
             }
             if (sfd >= 0) close(sfd);
             double dt = cdp_now_ms() - t0;
-            iui_http_srv_stop(&srv);
+            ig_http_srv_stop(&srv);
             CHECK(got_400 && dt < 500.0,
                   "P1.5: HTTP server immediately rejects embedded NUL request with 400 (<500ms, no 3s stall)");
         }
@@ -1939,8 +1964,8 @@ static void test_minipng_mem_and_verify_wasm(void) {
     }
     {
         char *av[] = {
-            "./bin/igni", "verify", "--bin", "./bin/ignite-ui-site",
-            "--wasm", "/tmp/iui_nonexistent_site_dir_xyz", "--json", NULL
+            "./bin/igni", "verify", "--bin", "./bin/igni-site",
+            "--wasm", "/tmp/ig_nonexistent_site_dir_xyz", "--json", NULL
         };
         proc_res_t r = run_exec(av);
         CHECK(r.rc != 0 && r.out && is_valid_json(r.out) &&
@@ -1957,7 +1982,7 @@ static void test_minipng_mem_and_verify_wasm(void) {
     }
     {
         char *av[] = {
-            "./bin/igni", "verify", "--bin", "./bin/ignite-ui-site",
+            "./bin/igni", "verify", "--bin", "./bin/igni-site",
             "--wasm", "./site", "--browser", "bogus_engine", NULL
         };
         proc_res_t r = run_exec(av);
@@ -1967,7 +1992,7 @@ static void test_minipng_mem_and_verify_wasm(void) {
     }
     {
         char *av[] = {
-            "./bin/igni", "verify", "--bin", "./bin/ignite-ui-site",
+            "./bin/igni", "verify", "--bin", "./bin/igni-site",
             "--wasm", "./site", "--require-webgu", NULL
         };
         proc_res_t r = run_exec(av);
@@ -1977,7 +2002,7 @@ static void test_minipng_mem_and_verify_wasm(void) {
     }
     {
         char *av[] = {
-            "./bin/igni", "verify", "--bin", "./bin/ignite-ui-site", "--wasm", NULL
+            "./bin/igni", "verify", "--bin", "./bin/igni-site", "--wasm", NULL
         };
         proc_res_t r = run_exec(av);
         CHECK(r.rc == 2 && r.out && strstr(r.out, "requires a value") != NULL,
@@ -1986,7 +2011,7 @@ static void test_minipng_mem_and_verify_wasm(void) {
     }
     {
         char *av[] = {
-            "./bin/igni", "verify", "--bin", "./bin/ignite-ui-site",
+            "./bin/igni", "verify", "--bin", "./bin/igni-site",
             "--wasm", "./site", "--max-mae", "nope", NULL
         };
         proc_res_t r = run_exec(av);
@@ -1996,7 +2021,7 @@ static void test_minipng_mem_and_verify_wasm(void) {
     }
     {
         char *av[] = {
-            "./bin/igni", "verify", "--bin", "./bin/ignite-ui-site",
+            "./bin/igni", "verify", "--bin", "./bin/igni-site",
             "--wasm", "./site", "--viewports", "1280x720@abc", NULL
         };
         proc_res_t r = run_exec(av);
@@ -2005,14 +2030,14 @@ static void test_minipng_mem_and_verify_wasm(void) {
         proc_free(&r);
     }
 
-    /* 3. Live `igni verify --wasm` parity test on ignite-ui-site when Chromium & site WASM exist */
+    /* 3. Live `igni verify --wasm` parity test on igni-site when Chromium & site WASM exist */
     bool has_chr = (access("/usr/lib/chromium/chromium", X_OK) == 0 ||
                     access("/usr/bin/chromium", X_OK) == 0 ||
                     access("/usr/bin/google-chrome", X_OK) == 0);
-    if (has_chr && file_exists("./site/ignite_site.wasm") && file_exists("./bin/ignite-ui-site")) {
+    if (has_chr && file_exists("./site/igni_site.wasm") && file_exists("./bin/igni-site")) {
         char *av[] = {
             "./bin/igni", "verify", "--json",
-            "--bin", "./bin/ignite-ui-site",
+            "--bin", "./bin/igni-site",
             "--wasm", "./site",
             "--browser", "chromium",
             "--viewports", "1280x720,390x844",
@@ -2025,14 +2050,14 @@ static void test_minipng_mem_and_verify_wasm(void) {
               strstr(r.out, "\"wasm_parity\":{\"ok\":true") != NULL &&
               strstr(r.out, "\"zoom_out\":{\"enabled\":true,\"ok\":true") != NULL &&
               strstr(r.out, "\"visual\":{\"enabled\":true,\"ok\":true") != NULL,
-              "igni verify --wasm --json live Native-vs-Browser parity PASS on ignite-ui-site");
+              "igni verify --wasm --json live Native-vs-Browser parity PASS on igni-site");
         if (r.rc != 0 && r.out) fprintf(stderr, "verify --wasm output:\n%s\n", r.out);
         proc_free(&r);
     }
 }
 
 int main(void) {
-    printf("=== Ignite UI " IGNITE_UI_VERSION_TAG " M10 Unified `igni` CLI Toolchain & SDK Packaging Suite ===\n");
+    printf("=== Igni " IGNI_VERSION_TAG " M10 Unified `igni` CLI Toolchain & SDK Packaging Suite ===\n");
     test_igni_unified_dispatch();
     test_causal_trace();
     test_doc_cli();

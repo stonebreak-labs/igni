@@ -1,4 +1,4 @@
-// Ignite UI v1.0 — WebGPU WGSL Dual Kawase Blur & Single Linear->sRGB Present Pass
+// Igni v1.0 — WebGPU WGSL Dual Kawase Blur & Single Linear->sRGB Present Pass
 
 struct BlurPC {
     texel_size : vec2<f32>,

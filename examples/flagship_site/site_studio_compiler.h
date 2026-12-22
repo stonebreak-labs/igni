@@ -1,9 +1,9 @@
-#ifndef IGNITE_FLAGSHIP_SITE_STUDIO_COMPILER_H
-#define IGNITE_FLAGSHIP_SITE_STUDIO_COMPILER_H
+#ifndef IGNI_FLAGSHIP_SITE_STUDIO_COMPILER_H
+#define IGNI_FLAGSHIP_SITE_STUDIO_COMPILER_H
 
 #include "site_state.h"
 
-typedef void (*site_studio_mount_fn)(iui_ctx_t *ctx, iui_win_t win, iui_node_t root, void *ud);
+typedef void (*site_studio_mount_fn)(ig_ctx_t *ctx, ig_win_t win, ig_node_t root, void *ud);
 
 #ifndef __wasm__
 
@@ -144,7 +144,7 @@ static site_studio_native_res_t site_studio_compile_native(const char *src, size
     }
 
     double t0 = studio_native_now_ms();
-    char tmp_dir[64] = "/tmp/iui_studio_XXXXXX";
+    char tmp_dir[64] = "/tmp/ig_studio_XXXXXX";
     if (!mkdtemp(tmp_dir)) {
         snprintf(res.diagnostics, sizeof(res.diagnostics), "Failed to create private temp directory.");
         return res;
@@ -176,16 +176,16 @@ static site_studio_native_res_t site_studio_compile_native(const char *src, size
         return res;
     }
 
-    /* Locate Ignite UI include root cleanly across repo / build / installed PREFIX */
+    /* Locate Igni include root cleanly across repo / build / installed PREFIX */
     const char *inc_root = "include";
-    const char *inc_core = "include/igniteui/core";
-    if (!studio_file_exists("include/igniteui/igniteui.h")) {
-        if (studio_file_exists("../include/igniteui/igniteui.h")) {
+    const char *inc_core = "include/igni/core";
+    if (!studio_file_exists("include/igni/igni.h")) {
+        if (studio_file_exists("../include/igni/igni.h")) {
             inc_root = "../include";
-            inc_core = "../include/igniteui/core";
+            inc_core = "../include/igni/core";
         } else {
             inc_root = "/usr/local/include";
-            inc_core = "/usr/local/include/igniteui/core";
+            inc_core = "/usr/local/include/igni/core";
         }
     }
     char inc_a[160], inc_b[160];
@@ -199,7 +199,7 @@ static site_studio_native_res_t site_studio_compile_native(const char *src, size
     char *cc_argv[] = {
         (char *)cc_bin,
         "-O0", "-shared", "-fPIC", "-std=c11",
-        "-Wall", "-Wextra",
+        "-Wall", "-Wextra", "-Wno-unused-parameter",
         inc_a, inc_b,
         c_path, "-o", so_path, "-lm",
         NULL
@@ -256,7 +256,7 @@ static site_studio_native_res_t site_studio_compile_native(const char *src, size
     if (!sym) {
         dlclose(dl);
         snprintf(res.diagnostics, sizeof(res.diagnostics),
-                 "Missing entry point: void on_mount(iui_ctx_t *ctx, iui_win_t win, iui_node_t root, void *ud)");
+                 "Missing entry point: void on_mount(ig_ctx_t *ctx, ig_win_t win, ig_node_t root, void *ud)");
         return res;
     }
 
@@ -278,45 +278,45 @@ static site_studio_native_res_t site_studio_compile_native(const char *src, size
 
 /* ==================== Unified Isolated Guest Sandbox & Compiler Hook (Home + Studio) ==================== */
 
-static uint32_t site_studio_count_subtree_nodes(const iui_ctx_t *ctx, iui_node_t root) {
-    if (!ctx || !iui_node_is_alive(ctx, root)) return 0u;
+static uint32_t site_studio_count_subtree_nodes(const ig_ctx_t *ctx, ig_node_t root) {
+    if (!ctx || !ig_node_is_alive(ctx, root)) return 0u;
     uint32_t total = 0u;
-    iui_node_t c = iui_node_first_child(ctx, root);
-    while (!iui_node_is_null(c)) {
+    ig_node_t c = ig_node_first_child(ctx, root);
+    while (!ig_node_is_null(c)) {
         total += 1u + site_studio_count_subtree_nodes(ctx, c);
-        c = iui_node_next_sibling(ctx, c);
+        c = ig_node_next_sibling(ctx, c);
     }
     return total;
 }
 
-static bool site_studio_node_in_subtree(const iui_ctx_t *ctx, iui_node_t node, iui_node_t root) {
-    if (!ctx || !iui_node_is_alive(ctx, node) || !iui_node_is_alive(ctx, root)) return false;
-    iui_node_t cur = node;
-    for (uint32_t depth = 0u; depth < 128u && !iui_node_is_null(cur); depth++) {
-        if (iui_node_eq(cur, root)) return true;
-        cur = iui_node_parent(ctx, cur);
+static bool site_studio_node_in_subtree(const ig_ctx_t *ctx, ig_node_t node, ig_node_t root) {
+    if (!ctx || !ig_node_is_alive(ctx, node) || !ig_node_is_alive(ctx, root)) return false;
+    ig_node_t cur = node;
+    for (uint32_t depth = 0u; depth < 128u && !ig_node_is_null(cur); depth++) {
+        if (ig_node_eq(cur, root)) return true;
+        cur = ig_node_parent(ctx, cur);
     }
     return false;
 }
 
-static void site_studio_dispose_guest(iui_ctx_t *ctx, site_app_t *app) {
+static void site_studio_dispose_guest(ig_ctx_t *ctx, site_app_t *app) {
     if (!ctx || !app) return;
     if (app->studio_guest_scope_pushed) {
-        iui_scope_pop(ctx);
+        ig_scope_pop(ctx);
         app->studio_guest_scope_pushed = false;
     }
     /* Step 1: Dispose isolated guest scope FIRST so all guest cleanup callbacks run safely */
-    if (iui_scope_is_alive(ctx, app->studio_guest_scope)) {
-        iui_scope_dispose(ctx, app->studio_guest_scope);
+    if (ig_scope_is_alive(ctx, app->studio_guest_scope)) {
+        ig_scope_dispose(ctx, app->studio_guest_scope);
     }
-    app->studio_guest_scope = IUI_SCOPE_NULL;
+    app->studio_guest_scope = IG_SCOPE_NULL;
 
     /* Destroy any stray direct children left inside the active guest root */
-    if (iui_node_is_alive(ctx, app->studio_guest_root)) {
-        iui_node_t ch = iui_node_first_child(ctx, app->studio_guest_root);
-        while (!iui_node_is_null(ch)) {
-            iui_node_t nxt = iui_node_next_sibling(ctx, ch);
-            iui_node_destroy(ctx, ch);
+    if (ig_node_is_alive(ctx, app->studio_guest_root)) {
+        ig_node_t ch = ig_node_first_child(ctx, app->studio_guest_root);
+        while (!ig_node_is_null(ch)) {
+            ig_node_t nxt = ig_node_next_sibling(ctx, ch);
+            ig_node_destroy(ctx, ch);
             ch = nxt;
         }
     }
@@ -330,38 +330,38 @@ static void site_studio_dispose_guest(iui_ctx_t *ctx, site_app_t *app) {
 #endif
 }
 
-static void site_studio_detach_target(iui_ctx_t *ctx, site_app_t *app, iui_node_t expected_root) {
+static void site_studio_detach_target(ig_ctx_t *ctx, site_app_t *app, ig_node_t expected_root) {
     if (!ctx || !app) return;
-    bool matches = iui_node_is_null(expected_root) ||
-                   iui_node_eq(app->studio_guest_root, expected_root) ||
-                   !iui_node_is_alive(ctx, app->studio_guest_root);
+    bool matches = ig_node_is_null(expected_root) ||
+                   ig_node_eq(app->studio_guest_root, expected_root) ||
+                   !ig_node_is_alive(ctx, app->studio_guest_root);
     if (!matches) return;
 #ifdef __wasm__
-    iui_wasm_studio_register(NULL);
+    ig_wasm_studio_register(NULL);
 #endif
     site_studio_dispose_guest(ctx, app);
-    app->studio_guest_root       = IUI_NODE_NULL;
-    app->studio_guest_host_scope = IUI_SCOPE_NULL;
+    app->studio_guest_root       = IG_NODE_NULL;
+    app->studio_guest_host_scope = IG_SCOPE_NULL;
     app->studio_result_cb        = NULL;
     app->studio_result_ud        = NULL;
 }
 
-static void site_studio_mount_native_fn(iui_ctx_t *ctx, site_app_t *app,
-                                        iui_scope_t host_scope, iui_node_t preview_root,
+static void site_studio_mount_native_fn(ig_ctx_t *ctx, site_app_t *app,
+                                        ig_scope_t host_scope, ig_node_t preview_root,
                                         site_studio_mount_fn mount_fn) {
-    if (!ctx || !app || !mount_fn || !iui_node_is_alive(ctx, preview_root)) return;
+    if (!ctx || !app || !mount_fn || !ig_node_is_alive(ctx, preview_root)) return;
     site_studio_dispose_guest(ctx, app);
     app->studio_guest_host_scope = host_scope;
     app->studio_guest_root       = preview_root;
 
-    iui_scope_t parent_sc = iui_scope_is_alive(ctx, host_scope)
-                          ? host_scope : iui_scope_current(ctx);
-    app->studio_guest_scope = iui_scope_create(ctx, parent_sc);
-    iui_scope_push(ctx, app->studio_guest_scope);
+    ig_scope_t parent_sc = ig_scope_is_alive(ctx, host_scope)
+                          ? host_scope : ig_scope_current(ctx);
+    app->studio_guest_scope = ig_scope_create(ctx, parent_sc);
+    ig_scope_push(ctx, app->studio_guest_scope);
     app->studio_guest_scope_pushed = true;
     mount_fn(ctx, app->win, preview_root, NULL);
     if (app->studio_guest_scope_pushed) {
-        iui_scope_pop(ctx);
+        ig_scope_pop(ctx);
         app->studio_guest_scope_pushed = false;
     }
 }
@@ -370,19 +370,19 @@ static void site_studio_mount_native_fn(iui_ctx_t *ctx, site_app_t *app,
 
 static uint32_t site_studio_wasm_get_root(void *ud) {
     site_app_t *app = (site_app_t *)ud;
-    if (!app || !app->ctx || !iui_node_is_alive(app->ctx, app->studio_guest_root)) return 0u;
+    if (!app || !app->ctx || !ig_node_is_alive(app->ctx, app->studio_guest_root)) return 0u;
     return app->studio_guest_root.raw;
 }
 
 static uint32_t site_studio_wasm_prepare_remount(void *ud) {
     site_app_t *app = (site_app_t *)ud;
-    if (!app || !app->ctx || !iui_node_is_alive(app->ctx, app->studio_guest_root)) return 0u;
+    if (!app || !app->ctx || !ig_node_is_alive(app->ctx, app->studio_guest_root)) return 0u;
     site_studio_dispose_guest(app->ctx, app);
 
-    iui_scope_t parent_sc = iui_scope_is_alive(app->ctx, app->studio_guest_host_scope)
-                          ? app->studio_guest_host_scope : iui_scope_current(app->ctx);
-    app->studio_guest_scope = iui_scope_create(app->ctx, parent_sc);
-    iui_scope_push(app->ctx, app->studio_guest_scope);
+    ig_scope_t parent_sc = ig_scope_is_alive(app->ctx, app->studio_guest_host_scope)
+                          ? app->studio_guest_host_scope : ig_scope_current(app->ctx);
+    app->studio_guest_scope = ig_scope_create(app->ctx, parent_sc);
+    ig_scope_push(app->ctx, app->studio_guest_scope);
     app->studio_guest_scope_pushed = true;
     return app->studio_guest_root.raw;
 }
@@ -393,17 +393,17 @@ static void site_studio_wasm_finish_remount(int ok, float compile_ms, uint32_t w
     if (!app || !app->ctx) return;
     bool was_remounting = app->studio_guest_scope_pushed;
     if (app->studio_guest_scope_pushed) {
-        iui_scope_pop(app->ctx);
+        ig_scope_pop(app->ctx);
         app->studio_guest_scope_pushed = false;
     }
     if (!ok && was_remounting) {
-        /* Unwind any builder frames left pushed if guest trapped mid-IUI_MOUNT / IUI_BOX */
+        /* Unwind any builder frames left pushed if guest trapped mid-IG_MOUNT / IG_BOX */
         for (uint32_t g = 0u; g < 64u; g++) {
-            iui_node_t cur = iui_builder_parent(app->ctx);
-            if (iui_node_is_null(cur)) break;
-            if (!iui_node_is_alive(app->ctx, cur) ||
+            ig_node_t cur = ig_builder_parent(app->ctx);
+            if (ig_node_is_null(cur)) break;
+            if (!ig_node_is_alive(app->ctx, cur) ||
                 site_studio_node_in_subtree(app->ctx, cur, app->studio_guest_root)) {
-                iui_builder_pop(app->ctx);
+                ig_builder_pop(app->ctx);
             } else {
                 break;
             }
@@ -419,11 +419,11 @@ static void site_studio_wasm_finish_remount(int ok, float compile_ms, uint32_t w
 
 #endif /* __wasm__ */
 
-static void site_studio_compile_and_mount(iui_ctx_t *ctx, site_app_t *app,
-                                          iui_scope_t host_scope, iui_node_t preview_root,
+static void site_studio_compile_and_mount(ig_ctx_t *ctx, site_app_t *app,
+                                          ig_scope_t host_scope, ig_node_t preview_root,
                                           const char *src, size_t src_len,
                                           site_studio_result_fn on_result, void *ud) {
-    if (!ctx || !app || !src || src_len == 0u || !iui_node_is_alive(ctx, preview_root)) return;
+    if (!ctx || !app || !src || src_len == 0u || !ig_node_is_alive(ctx, preview_root)) return;
 
     app->studio_guest_host_scope = host_scope;
     app->studio_guest_root       = preview_root;
@@ -432,15 +432,15 @@ static void site_studio_compile_and_mount(iui_ctx_t *ctx, site_app_t *app,
 
 #ifdef __wasm__
     {
-        iui_wasm_studio_hooks_t hooks = {
+        ig_wasm_studio_hooks_t hooks = {
             .on_prepare_remount   = site_studio_wasm_prepare_remount,
             .on_finish_remount    = site_studio_wasm_finish_remount,
             .get_preview_root_raw = site_studio_wasm_get_root,
             .ud                   = app,
         };
-        iui_wasm_studio_register(&hooks);
+        ig_wasm_studio_register(&hooks);
     }
-    iui_wasm_studio_compile_run(src, (uint32_t)src_len);
+    ig_wasm_studio_compile_run(src, (uint32_t)src_len);
 #else
     app->studio_compile_gen++;
     site_studio_native_res_t res = site_studio_compile_native(src, src_len, app->studio_compile_gen);
@@ -452,14 +452,14 @@ static void site_studio_compile_and_mount(iui_ctx_t *ctx, site_app_t *app,
         site_studio_dispose_guest(ctx, app);
         app->studio_dl_handle = res.dl_handle;
 
-        iui_scope_t parent_sc = iui_scope_is_alive(ctx, host_scope)
-                              ? host_scope : iui_scope_current(ctx);
-        app->studio_guest_scope = iui_scope_create(ctx, parent_sc);
-        iui_scope_push(ctx, app->studio_guest_scope);
+        ig_scope_t parent_sc = ig_scope_is_alive(ctx, host_scope)
+                              ? host_scope : ig_scope_current(ctx);
+        app->studio_guest_scope = ig_scope_create(ctx, parent_sc);
+        ig_scope_push(ctx, app->studio_guest_scope);
         app->studio_guest_scope_pushed = true;
         res.mount_fn(ctx, app->win, preview_root, NULL);
         if (app->studio_guest_scope_pushed) {
-            iui_scope_pop(ctx);
+            ig_scope_pop(ctx);
             app->studio_guest_scope_pushed = false;
         }
 
@@ -471,4 +471,4 @@ static void site_studio_compile_and_mount(iui_ctx_t *ctx, site_app_t *app,
 #endif
 }
 
-#endif /* IGNITE_FLAGSHIP_SITE_STUDIO_COMPILER_H */
+#endif /* IGNI_FLAGSHIP_SITE_STUDIO_COMPILER_H */

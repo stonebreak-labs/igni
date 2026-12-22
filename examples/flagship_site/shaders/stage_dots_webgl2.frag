@@ -2,7 +2,7 @@
 precision highp float;
 
 /*
- * Ignite UI — Architectural Dot-Grid Stage Backdrop (WebGL2 GLSL ES 3.00)
+ * Igni — Architectural Dot-Grid Stage Backdrop (WebGL2 GLSL ES 3.00)
  * Mathematically identical to stage_dots.frag (Vulkan SPIR-V) and stage_dots.wgsl (WebGPU).
  */
 

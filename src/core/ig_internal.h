@@ -1,0 +1,1219 @@
+#ifndef IGNI_INTERNAL_H
+#define IGNI_INTERNAL_H
+
+#include "igni/igni.h"
+
+#include <math.h>
+
+/* ==================== Shared Internal Constants ==================== */
+
+#define IG_INVALID_IDX  0xFFFFFFFFu
+#define IG_OBS_EFFECT   0x80000000u  /* high bit tags observer handle as ig_effect_t vs ig_sig_t memo */
+
+/* ==================== Hot/Cold Split Node Payloads ==================== */
+
+#define IG_LH_WRAP          (1u << 0)
+#define IG_LH_FLIP_CLAMP    (1u << 1)
+#define IG_LH_SCROLL_X      (1u << 2)
+#define IG_LH_SCROLL_Y      (1u << 3)
+#define IG_LH_CLIP_OVERFLOW (1u << 4)
+#define IG_LH_AUTO_GUTTER   (1u << 5)
+#define IG_LH_BP_SCOPE      (1u << 6)
+#define IG_LH_PORTAL_ROOT   (1u << 7)
+
+/* Compact cache-hot layout input (EXACTLY 64 bytes — 1 CPU cache line vs ~984 bytes before!) */
+typedef struct {
+    float       width_val;
+    float       height_val;
+    float       flex_grow;
+    float       flex_shrink;     /* default 1.0f */
+    float       gap_x_val;
+    float       gap_y_val;
+    float       pad_t;
+    float       pad_r;
+    float       pad_b;
+    float       pad_l;
+    uint8_t     width_u;         /* ig_len_unit_t */
+    uint8_t     height_u;        /* ig_len_unit_t */
+    uint8_t     gap_x_u;
+    uint8_t     gap_y_u;
+    uint8_t     pad_t_u;
+    uint8_t     pad_r_u;
+    uint8_t     pad_b_u;
+    uint8_t     pad_l_u;
+    uint8_t     display;         /* ig_display_t */
+    uint8_t     dir;             /* ig_flex_dir_t */
+    uint8_t     justify;         /* ig_align_t */
+    uint8_t     align_items;     /* ig_align_t */
+    uint8_t     align_self;      /* ig_align_t */
+    uint8_t     align_content;   /* ig_align_t */
+    uint8_t     pos;             /* ig_pos_mode_t */
+    uint8_t     flags;           /* IG_LH_* bitmask */
+    uint8_t     grid_col_start;  /* 0 = auto, 1-based */
+    uint8_t     grid_row_start;  /* 0 = auto, 1-based */
+    uint8_t     grid_col_span;   /* 0 or 1 = 1 */
+    uint8_t     grid_row_span;   /* 0 or 1 = 1 */
+    uint8_t     show_from_bp;    /* 0 = any; 1+bp = show when cur_bp >= bp */
+    uint8_t     show_until_bp;   /* 0 = any; 1+bp = show when cur_bp <= bp */
+    uint8_t     stack_below_bp;  /* 0 = never; 1+bp = flip ROW->COL when cur_bp < bp */
+    uint8_t     _pad;
+} ig_layout_hot_t;
+_Static_assert(sizeof(ig_layout_hot_t) == 64u, "ig_layout_hot_t must remain 64 bytes (1 cache line)");
+
+/* Cold layout extensions (allocated ONLY when margin/min/max/flex_basis/inset/anchor/grid/bp_scope used) */
+typedef struct {
+    ig_len_t   flex_basis;
+    ig_len_t   min_w;
+    ig_len_t   max_w;
+    ig_len_t   min_h;
+    ig_len_t   max_h;
+    ig_edges_t margin;
+    ig_len_t   inset_x;
+    ig_len_t   inset_y;
+    ig_node_t  anchor;
+    float       anchor_offset_px;
+    float       bp_scope_w;      /* > 0 = subtree breakpoint width override in px */
+    uint8_t     anchor_side;     /* ig_side_t */
+    uint8_t     anchor_align;    /* ig_align_t */
+    uint32_t    grid_pool_idx;   /* IG_INVALID_IDX unless grid tracks defined */
+} ig_layout_ext_t;
+
+/* Cold CSS Grid track definition pool (allocated ONLY for grid containers) */
+typedef struct {
+    uint8_t          grid_col_count;
+    uint8_t          grid_row_count;
+    bool             grid_auto_fit;
+    ig_grid_track_t grid_auto_fit_track;
+    ig_grid_track_t grid_cols[IG_GRID_MAX_TRACKS];
+    ig_grid_track_t grid_rows[IG_GRID_MAX_TRACKS];
+} ig_grid_data_t;
+
+#define IG_SH_FOCUS_RING    (1u << 0)
+#define IG_SH_CUSTOM_RADII  (1u << 1)
+#define IG_SH_BORDER_COLOR  (1u << 2)
+#define IG_SH_TACTILE_SHEEN (1u << 3)
+
+/* Compact cache-hot visual style (EXACTLY 40 bytes vs 264 bytes before!) */
+typedef struct {
+    ig_rgba_t  bg_color;
+    float       border_w;
+    float       radius_all;         /* uniform radius when !(flags & IG_SH_CUSTOM_RADII) */
+    float       opacity;            /* 0..1, default 1.0f */
+    int16_t     z_index;
+    uint8_t     bg_kind;            /* ig_bg_kind_t */
+    uint8_t     bg_tok;             /* ig_color_tok_t */
+    uint8_t     border_tok;         /* ig_color_tok_t */
+    uint8_t     elev;               /* ig_elev_t */
+    uint8_t     pointer_events;     /* ig_pointer_events_t */
+    uint8_t     cursor;             /* ig_cursor_t */
+    uint8_t     flags;              /* IG_SH_* bitmask */
+    uint8_t     inner_rim_q;        /* quantized 0..255 -> 0.0..1.0 curved inner top specular rim */
+} ig_style_hot_t;
+_Static_assert(sizeof(ig_style_hot_t) == 40u, "ig_style_hot_t must remain 40 bytes");
+
+/* Cold extended style pool (gradients, shadows, transforms, blur, paint modulation, custom border/radii) */
+typedef struct {
+    ig_rgba_t      border_color;
+    ig_radii_t     radius;
+    float           grad_angle_deg;
+    uint8_t         grad_stop_count;
+    ig_grad_stop_t grad_stops[4];
+    ig_shadow_t    shadow;
+    bool            has_transform;
+    ig_affine2d_t  transform;
+    float           backdrop_blur_px;
+    bool            glass_crystal;
+    float           glass_bevel_px;
+    bool            use_paint_frac;
+    bool            paint_from_bottom;
+    float           paint_w_frac;
+    float           paint_h_frac;
+    bool            use_paint_slide;
+    float           paint_slide_x;
+    float           paint_slide_y;
+} ig_style_ext_t;
+
+/* Cold optional node metadata (user_id, drag_type, drag_payload — 0 B for plain nodes!) */
+typedef struct {
+    uint64_t user_id;
+    uint64_t drag_type;
+    void    *drag_payload;
+} ig_node_meta_t;
+
+/* ==================== Internal Per-Node Auxiliary Records ==================== */
+
+typedef struct {
+    char            *text;
+    uint32_t         text_len;
+    uint32_t         text_cap;
+    ig_type_role_t  type_role;
+    ig_color_tok_t  fg_tok;
+    ig_rgba_t       fg_color;
+    bool             has_fg_color;
+    bool                wrap;
+    bool                monospace;
+    bool                selectable;
+    bool                non_selectable;
+    bool                fixed_box;
+    ig_text_overflow_t overflow;
+    uint8_t             text_align;
+    bool                is_truncated;
+    bool                ellipsis_tip_wired;
+    uint32_t            sel_anchor;
+    uint32_t            sel_cursor;
+
+    ig_text_span_t  *spans;
+    uint32_t          span_count;
+    uint32_t          span_cap;
+    ig_span_click_fn span_click_fn;
+    void             *span_click_ud;
+
+    ig_icon_t       icon;
+    float            icon_size_rem;
+
+    uint32_t         image_id;
+    ig_rgba_t       image_tint;
+    ig_image_fit_t  image_fit;
+    bool             image_dimmed;
+
+    ig_path_cmd_t  *path_cmds;
+    uint32_t         path_count;
+    uint32_t         path_cap;
+    ig_rgba_t       vec_fill;
+    ig_rgba_t       vec_stroke;
+    float            vec_stroke_w;
+    float            vec_viewbox_w; /* 0 = 1:1 logical pixels; >0 = scale path to solved rect */
+    float            vec_viewbox_h;
+    uint32_t         vec_path_gen;
+
+    /* Cached tessellated mesh for ICON & VECTOR (translated O(V) on scroll/move, 0 Bezier work!) */
+    ig_vec_vtx_t   *vec_cache_verts;
+    uint32_t        *vec_cache_indices;
+    uint32_t         vec_cache_vtx_count;
+    uint32_t         vec_cache_vtx_cap;
+    uint32_t         vec_cache_idx_count;
+    uint32_t         vec_cache_idx_cap;
+    uint32_t         vec_cache_gen;
+    float            vec_cache_ox;
+    float            vec_cache_oy;
+    float            vec_cache_w;
+    float            vec_cache_h;
+    float            vec_cache_vb_w;
+    float            vec_cache_vb_h;
+    float            vec_cache_stroke_w;
+    ig_rgba_t       vec_cache_fill;
+    ig_rgba_t       vec_cache_stroke;
+    bool             vec_cache_valid;
+
+    /* Custom GPU Shader Canvas payload (cold, allocated only on IG_NODE_SHADER) */
+    ig_shader_t     shader;
+    float           *shader_params;
+    uint32_t         shader_param_count;
+} ig_node_content_t;
+
+typedef struct {
+    ig_a11y_role_t role;
+    uint32_t        states;
+    char           *label;
+    char           *desc;
+    char           *value_str;
+    float           value_num;
+    float           value_min;
+    float           value_max;
+    uint8_t         heading_level;
+} ig_node_a11y_t;
+
+typedef struct {
+    bool          alive;
+    uint32_t      id;
+    ig_ev_type_t type;
+    bool          capture;
+    ig_ev_fn     fn;
+    void         *ud;
+    uint32_t      next;
+    ig_node_t    node;
+    ig_scope_t   owner_scope;
+    uint32_t      scope_prev;
+    uint32_t      scope_next;
+} ig_ev_listener_t;
+
+/* ==================== SoA Pools ==================== */
+
+typedef struct {
+    uint32_t           cap;
+    uint32_t           count;
+    uint32_t           alive_count;
+    uint32_t          *free_stack;
+    uint32_t           free_count;
+    uint32_t           free_cap;
+
+    /* Single contiguous 64-byte-aligned backing slab for ALL hot SoA arrays (1 alloc vs 27!) */
+    void              *hot_slab;
+
+    /* Topology SoA (sub-slices of hot_slab) */
+    uint32_t          *parent;
+    uint32_t          *first_child;
+    uint32_t          *last_child;
+    uint32_t          *prev_sib;
+    uint32_t          *next_sib;
+    uint32_t          *child_count;
+    ig_scope_t       *scope;
+    uint32_t          *scope_prev;
+    uint32_t          *scope_next;
+    ig_scope_t       *owned_scope;
+    uint16_t          *generation;
+    uint16_t          *window_idx; /* 0xFFFFu = invalid */
+    uint8_t           *alive;
+    uint8_t           *dirty;
+    uint8_t           *kind;       /* ig_node_kind_t */
+    uint8_t           *draggable;
+
+    /* Hot Layout / Style SoA (sub-slices of hot_slab) */
+    ig_layout_hot_t  *layout_hot;
+    ig_layout_out_t  *layout_out;
+    ig_style_hot_t   *style_hot;
+
+    /* Sparse Cold Side-Pool Indices (IG_INVALID_IDX = unallocated; sub-slices of hot_slab) */
+    uint32_t          *ev_head;
+    uint32_t          *content_idx;
+    uint32_t          *a11y_idx;
+    uint32_t          *style_ext_idx;
+    uint32_t          *layout_ext_idx;
+    uint32_t          *meta_idx;
+
+    /* Cold Side Pools with Free-Lists (reclaimed on node destroy -> 0 leaks) */
+    ig_node_content_t *content_pool;
+    uint32_t            content_count;
+    uint32_t            content_cap;
+    uint32_t           *content_free;
+    uint32_t            content_free_count;
+    uint32_t            content_free_cap;
+
+    ig_node_a11y_t    *a11y_pool;
+    uint32_t            a11y_count;
+    uint32_t            a11y_cap;
+    uint32_t           *a11y_free;
+    uint32_t            a11y_free_count;
+    uint32_t            a11y_free_cap;
+
+    ig_style_ext_t    *style_ext_pool;
+    uint32_t            style_ext_count;
+    uint32_t            style_ext_cap;
+    uint32_t           *style_ext_free;
+    uint32_t            style_ext_free_count;
+    uint32_t            style_ext_free_cap;
+
+    ig_layout_ext_t   *layout_ext_pool;
+    uint32_t            layout_ext_count;
+    uint32_t            layout_ext_cap;
+    uint32_t           *layout_ext_free;
+    uint32_t            layout_ext_free_count;
+    uint32_t            layout_ext_free_cap;
+
+    ig_grid_data_t    *grid_pool;
+    uint32_t            grid_count;
+    uint32_t            grid_cap;
+    uint32_t           *grid_free;
+    uint32_t            grid_free_count;
+    uint32_t            grid_free_cap;
+
+    ig_node_meta_t    *meta_pool;
+    uint32_t            meta_count;
+    uint32_t            meta_cap;
+    uint32_t           *meta_free;
+    uint32_t            meta_free_count;
+    uint32_t            meta_free_cap;
+} ig_nodes_soa_t;
+
+#define IG_INVALID_WIN_IDX 0xFFFFu
+
+typedef struct {
+    uint32_t    cap;
+    uint32_t    count;
+    uint32_t   *free_stack;
+    uint32_t    free_count;
+    uint32_t    free_cap;
+
+    uint8_t    *alive;
+    uint16_t   *generation;
+    ig_node_t *root;
+    ig_win_t  *parent_win;
+    uint8_t    *is_popup;
+    ig_rect_t *anchor_rect;
+    float      *w;
+    float      *h;
+    float       *dpi_scale;
+    char       **title;
+    ig_scope_t *svc_scope;
+    void       **svc_toasts;
+    void       **svc_tooltips;
+    void       **svc_palette;
+    void       **svc_menu;
+    void       **svc_hints;
+    void       **svc_inspector;
+    ig_sig_t   *size_sig;
+    ig_sig_t   *bp_sig;
+} ig_wins_soa_t;
+
+/* Reactive Scopes & Cleanups & Context KVs */
+typedef struct {
+    ig_cleanup_fn fn;
+    void          *ud;
+    uint32_t       next;
+} ig_cleanup_rec_t;
+
+typedef struct {
+    ig_ctx_key_t key;
+    void         *value;
+    uint32_t      next;
+} ig_ctx_kv_t;
+
+typedef struct {
+    uint32_t   cap;
+    uint32_t   count;
+    uint32_t   alive_count;
+    uint32_t  *free_stack;
+    uint32_t   free_count;
+    uint32_t   free_cap;
+
+    uint8_t   *alive;
+    uint16_t  *generation;
+    uint32_t  *parent;
+    uint32_t  *first_child;
+    uint32_t  *last_child;
+    uint32_t  *prev_sib;
+    uint32_t  *next_sib;
+
+    uint32_t  *first_sig;
+    uint32_t  *first_eff;
+    uint32_t  *first_cleanup;
+    uint32_t  *first_timer;
+    uint32_t  *first_kv;
+    uint32_t  *first_node;
+    uint32_t  *first_listener;
+    uint32_t  *first_frame_sub;
+    uint32_t  *first_layout_obs;
+} ig_scopes_soa_t;
+
+/* Reactive Signals & Memos */
+typedef enum {
+    IG_REACT_CLEAN     = 0,
+    IG_REACT_CHECK     = 1,
+    IG_REACT_DIRTY     = 2,
+    IG_REACT_COMPUTING = 3
+} ig_react_state_t;
+
+typedef struct {
+    ig_sig_t sig;
+    uint64_t  seen_ver;
+} ig_dep_edge_t;
+
+typedef struct {
+    uint32_t *data;
+    uint32_t  count;
+    uint32_t  cap;
+} ig_u32_vec_t;
+
+typedef struct {
+    ig_dep_edge_t *data;
+    uint32_t        count;
+    uint32_t        cap;
+} ig_dep_vec_t;
+
+typedef union {
+    ig_memo_bool_fn fn_bool;
+    ig_memo_i32_fn  fn_i32;
+    ig_memo_f32_fn  fn_f32;
+    ig_memo_rgba_fn fn_rgba;
+    ig_memo_str_fn  fn_str;
+    ig_memo_ptr_fn  fn_ptr;
+} ig_memo_fn_u;
+
+typedef struct {
+    uint32_t          cap;
+    uint32_t          count;
+    uint32_t          alive_count;
+    uint32_t         *free_stack;
+    uint32_t          free_count;
+    uint32_t          free_cap;
+
+    uint8_t          *alive;
+    uint16_t         *generation;
+    ig_val_kind_t   *kind;
+    uint8_t          *is_memo;
+    uint8_t          *state;
+    uint64_t         *version;
+    uint32_t         *depth;
+    uint32_t         *owner_scope;
+    uint32_t         *scope_next;
+
+    uint8_t          *val_bool;
+    int32_t          *val_i32;
+    float            *val_f32;
+    ig_rgba_t       *val_rgba;
+    ig_str_buf_t    *val_str;
+    void            **val_ptr;
+
+    ig_memo_fn_u    *memo_fn;
+    void            **memo_ud;
+    ig_u32_vec_t    *subs;
+    ig_dep_vec_t    *deps;
+} ig_sigs_soa_t;
+
+typedef struct {
+    uint32_t       cap;
+    uint32_t       count;
+    uint32_t       alive_count;
+    uint32_t      *free_stack;
+    uint32_t       free_count;
+    uint32_t       free_cap;
+
+    uint8_t       *alive;
+    uint16_t      *generation;
+    uint8_t       *state;
+    uint8_t       *queued;
+    uint32_t      *depth;
+    ig_effect_fn *fn;
+    void         **ud;
+    uint32_t      *owner_scope;
+    ig_scope_t   *inner_scope;
+    uint32_t      *scope_next;
+    ig_dep_vec_t *deps;
+} ig_effs_soa_t;
+
+/* Timers & Async Queue */
+typedef struct {
+    uint32_t       cap;
+    uint32_t       count;
+    uint32_t       active_count;
+    uint32_t      *free_stack;
+    uint32_t       free_count;
+    uint32_t       free_cap;
+
+    uint8_t       *alive;
+    uint16_t      *generation;
+    uint32_t      *owner_scope;
+    uint32_t      *scope_next;
+    uint64_t      *fire_at_ms;
+    uint64_t      *interval_ms;
+    uint8_t       *repeating;
+    ig_timer_fn  *fn;
+    void         **ud;
+} ig_timers_soa_t;
+
+typedef struct {
+    ig_async_fn fn;
+    void        *payload;
+    void        *ud;
+} ig_async_item_t;
+
+/* Animations */
+typedef struct {
+    uint32_t          cap;
+    uint32_t          count;
+    uint32_t          active_count;
+    uint32_t         *free_stack;
+    uint32_t          free_count;
+    uint32_t          free_cap;
+
+    uint8_t          *alive;
+    uint16_t         *generation;
+    uint8_t          *is_spring;
+    ig_anim_prop_t  *prop;
+    ig_node_t       *node;
+    ig_sig_t        *sig;
+    float            *val;
+    float            *vel;
+    float            *start_val;
+    float            *target_val;
+    ig_rgba_t       *start_rgba;
+    ig_rgba_t       *target_rgba;
+    float            *elapsed;
+    float            *duration;
+    ig_ease_t       *ease;
+    ig_spring_cfg_t *cfg;
+} ig_anims_soa_t;
+
+typedef struct {
+    ig_node_t modal_root;
+    ig_node_t restore_focus;
+} ig_focus_trap_t;
+
+typedef struct {
+    float    x;
+    float    y;
+    uint64_t time_ms;
+} ig_touch_sample_t;
+
+typedef enum {
+    IG_OVL_HINTS = 0,
+    IG_OVL_INSPECTOR = 1,
+    IG_OVL_PALETTE = 2,
+    IG_OVL_MENU = 3,
+    IG_OVL_SELECT = 4,
+    IG_OVL_MODAL = 5,
+    IG_OVL_DRAWER = 6,
+    IG_OVL_POPOVER = 7,
+    IG_OVL_COUNT = 8
+} ig_overlay_layer_t;
+
+typedef struct ig_doc_rec ig_doc_rec_t;
+
+typedef struct {
+    ig_doc_rec_t *items;
+    uint32_t       count;
+    uint32_t       cap;
+    uint32_t       alive_count;
+    uint32_t      *free_stack;
+    uint32_t       free_count;
+    uint32_t       free_cap;
+} ig_docs_pool_t;
+
+/* Custom GPU Shader Registry & Display-Rate Frame Subscriptions */
+typedef struct {
+    bool              alive;
+    uint16_t          generation;
+    uint32_t          version;
+    char             *name;
+    uint32_t         *spirv_words;
+    uint32_t          spirv_word_count;
+    char             *wgsl_src;
+    char             *glsl_es300_src;
+    ig_shader_desc_t desc;
+} ig_shader_rec_t;
+
+typedef struct {
+    ig_shader_rec_t *items;
+    uint32_t          count;
+    uint32_t          cap;
+    uint32_t          alive_count;
+    uint32_t         *free_stack;
+    uint32_t          free_count;
+    uint32_t          free_cap;
+} ig_shaders_pool_t;
+
+typedef struct {
+    bool           alive;
+    uint16_t       generation;
+    uint32_t       owner_scope;
+    uint32_t       scope_next;
+    ig_sig_t      active_sig;
+    ig_frame_cb_t cb;
+    void          *ud;
+} ig_frame_sub_rec_t;
+
+typedef struct {
+    ig_frame_sub_rec_t *items;
+    uint32_t             count;
+    uint32_t             cap;
+    uint32_t             alive_count;
+    uint32_t            *free_stack;
+    uint32_t             free_count;
+    uint32_t             free_cap;
+    double               last_ms;
+    double               time_sec;
+    double               dt_sec;
+    bool                 clock_inited;
+} ig_frame_subs_pool_t;
+
+/* Scope-Owned Post-Layout Geometry Observers */
+typedef struct {
+    bool            alive;
+    uint16_t        generation;
+    uint32_t        owner_scope;
+    uint32_t        scope_next;
+    ig_node_t      node;
+    ig_layout_cb_t cb;
+    void           *ud;
+    ig_rect_t      last_rect;
+    bool            has_fired;
+} ig_layout_obs_rec_t;
+
+typedef struct {
+    ig_layout_obs_rec_t *items;
+    uint32_t              count;
+    uint32_t              cap;
+    uint32_t              alive_count;
+    uint32_t             *free_stack;
+    uint32_t              free_count;
+    uint32_t              free_cap;
+} ig_layout_obs_pool_t;
+
+/* ==================== Master Context Structure ==================== */
+
+struct ig_ctx {
+    ig_alloc_t          alloc;
+    ig_backend_vtable_t backend;
+    bool                 has_backend;
+
+    /* Core SoA Pools */
+    ig_nodes_soa_t      nodes;
+    ig_wins_soa_t       wins;
+    ig_scopes_soa_t     scopes;
+    ig_sigs_soa_t       sigs;
+    ig_effs_soa_t       effs;
+    ig_timers_soa_t     timers;
+    ig_anims_soa_t       anims;
+    ig_docs_pool_t       docs;
+    ig_shaders_pool_t    shaders;
+    ig_frame_subs_pool_t frame_subs;
+
+    /* Pooled Cleanups, Context KVs, Event Listeners */
+    ig_cleanup_rec_t   *cleanups;
+    uint32_t             cleanup_count;
+    uint32_t             cleanup_cap;
+    uint32_t            *cleanup_free;
+    uint32_t             cleanup_free_count;
+    uint32_t             cleanup_free_cap;
+
+    ig_ctx_kv_t        *kvs;
+    uint32_t             kv_count;
+    uint32_t             kv_cap;
+    uint32_t            *kv_free;
+    uint32_t             kv_free_count;
+    uint32_t             kv_free_cap;
+
+    ig_ev_listener_t   *listeners;
+    uint32_t             listener_count;
+    uint32_t             listener_cap;
+    uint32_t            *listener_free;
+    uint32_t             listener_free_count;
+    uint32_t             listener_free_cap;
+    uint32_t             next_listener_id;
+
+    /* Reactive Runtime State */
+    ig_scope_t          root_scope;
+    ig_scope_t         *scope_stack;
+    uint32_t             scope_stack_len;
+    uint32_t             scope_stack_cap;
+
+    uint32_t            *obs_stack; /* raw sig handle, or IG_OBS_EFFECT | eff_idx */
+    uint32_t             obs_stack_len;
+    uint32_t             obs_stack_cap;
+
+    uint32_t            *pending_effs;
+    uint32_t             pending_effs_len;
+    uint32_t             pending_effs_cap;
+
+    uint32_t             batch_depth;
+    uint32_t             untrack_depth;
+    bool                 flushing;
+
+    /* Theme & Tokens (Atomic Idempotent Engine) */
+    ig_theme_t          theme;
+    ig_tokens_t         tokens;
+    ig_theme_preset_t   theme_preset;
+    ig_theme_preset_t   pending_preset;
+    ig_theme_loader_fn  theme_loader;
+    void                *theme_loader_ud;
+    ig_sig_t            theme_ver_sig;
+    ig_sig_t            theme_dark_sig;
+    bool                 in_frame;
+    bool                 pending_theme_change;
+    bool                 pending_theme_layout_dirty;
+    bool                 pending_dark;
+    float                pending_base_font;
+    float                pending_zoom;
+    float                pending_corner_radius;
+
+    /* Layout Engine State */
+    ig_measure_text_fn    measure_text;
+    ig_measure_text_w_fn  measure_text_w;
+    ig_measure_advance_fn measure_advance;
+    void                  *measure_text_ud;
+    ig_layout_stats_t    layout_stats;
+    uint32_t              bp_scope_count;
+    uint32_t              active_scroll_anims;
+    ig_layout_obs_pool_t layout_obs;
+    bool                  in_layout_obs_notify;
+
+    /* Event / Focus / Pointer / Drag State */
+    ig_node_t          *hover_chain;
+    uint32_t             hover_chain_len;
+    uint32_t             hover_chain_cap;
+    float                hover_x;
+    float                hover_y;
+    bool                 has_hover_pos;
+    ig_node_t           pointer_capture;
+    ig_node_t           press_target;
+    uint8_t              press_button;
+    bool                 insp_suppressed_press;
+    float                press_x;
+    float                press_y;
+    ig_node_t           last_click_target;
+    uint64_t             last_click_ms;
+    float                last_click_x;
+    float                last_click_y;
+    uint8_t              click_streak;
+
+    bool                 drag_candidate;
+    bool                 drag_active;
+    ig_node_t           drag_source;
+    ig_node_t           drag_over;
+    uint64_t             drag_type;
+    void                *drag_payload;
+
+    ig_node_t           focus_node;
+    ig_node_t           focus_anchor_node;
+    bool                 keyboard_mode;
+    bool                 key_entered_kb_mode;
+    ig_focus_trap_t    *focus_traps;
+    uint32_t             focus_trap_len;
+    uint32_t             focus_trap_cap;
+
+    /* Selectable static/rich text drag-highlight state */
+    ig_node_t           active_text_sel_node;
+    bool                 text_sel_dragging;
+
+    /* Interactive scrollbar hover/drag + anti-scroll-hijack latching */
+    ig_node_t           sb_hover_node;
+    bool                 sb_hover_horiz;
+    ig_node_t           sb_drag_node;
+    bool                 sb_drag_horiz;
+    float                sb_drag_grab_px;
+    ig_node_t           last_wheel_node;
+    uint64_t             last_wheel_ms;
+
+    /* Single-touch drag, tap discrimination, axis lock, fling & inertial momentum (0 heap allocs) */
+    bool                 touch_active;
+    int32_t              touch_id;
+    ig_win_t            touch_win;
+    float                touch_start_x;
+    float                touch_start_y;
+    float                touch_last_x;
+    float                touch_last_y;
+    uint64_t             touch_last_ms;
+    bool                 touch_is_scrolling;
+    uint8_t              touch_axis_lock;        /* 0 = none, 1 = x, 2 = y */
+    bool                 touch_stopped_momentum;
+    ig_touch_sample_t   touch_samples[12];
+    uint8_t              touch_sample_head;
+    uint8_t              touch_sample_count;
+
+    bool                 touch_mom_active;
+    ig_win_t            touch_mom_win;
+    float                touch_mom_x;
+    float                touch_mom_y;
+    float                touch_mom_vx;           /* px/sec scroll delta direction */
+    float                touch_mom_vy;
+
+    /* Async & Timers */
+    uint64_t             now_ms;
+    ig_async_item_t    *async_q;
+    uint32_t             async_head;
+    uint32_t             async_count;
+    uint32_t             async_cap;
+    ig_wake_fn          wake_fn;
+    void                *wake_ud;
+    ig_lock_fn          lock_fn;
+    ig_lock_fn          unlock_fn;
+    void                *lock_ud;
+
+    /* Motion & Runtime GPU Capability Tiering */
+    bool                 calm_motion;
+    ig_gpu_tier_t       gpu_tier;
+    ig_sig_t            gpu_tier_sig;
+
+    /* Dynamic Resolution Scaling (DRS) for IG_SHADER_CANVAS */
+    float                shader_render_scale;
+    bool                 drs_enabled;
+    float                drs_target_ms;
+    float                drs_min_scale;
+    float                drs_ema_ms;
+    uint16_t             drs_slow_streak;
+    uint16_t             drs_fast_streak;
+
+    /* Lazily-initialized Built-in Route History Stack */
+    bool                 history_inited;
+    ig_history_t        history;
+
+    /* Persistent A11y Incremental Change Log (bounded ring buffer, max 4096 entries) */
+    ig_a11y_change_t   *a11y_changes;
+    uint32_t             a11y_change_head;
+    uint32_t             a11y_change_count;
+    uint32_t             a11y_change_cap;
+    bool                 a11y_change_overflow;
+
+    /* Builder Stack State */
+    ig_node_t          *build_stack;
+    uint32_t             build_stack_len;
+    uint32_t             build_stack_cap;
+    ig_node_t           build_last;
+
+    ig_sig_t            sw_key_sig;
+    ig_switch_case_t   *sw_cases;
+    uint32_t             sw_case_count;
+    uint32_t             sw_case_cap;
+
+    /* Reusable scratch index stack for iterative traversal */
+    uint32_t            *scratch_u32;
+    uint32_t             scratch_u32_cap;
+
+    /* Portable fallback clipboard, registered Element Inspector & host pointer intercept */
+    ig_str_buf_t            clipboard_buf;
+    void                    *inspector_ptr;
+    ig_pointer_intercept_fn pointer_intercept_fn;
+    void                    *pointer_intercept_ud;
+
+    /* Per-layer active overlay counts for strict single-layer Escape dismissal hierarchy */
+    uint16_t             overlay_open[IG_OVL_COUNT];
+
+    /* Optional causal trace ring buffer (0 overhead when disabled) */
+    bool                 trace_enabled;
+    ig_trace_ev_t      *trace_ring;
+    uint32_t             trace_cap;
+    uint32_t             trace_head;
+    uint32_t             trace_count;
+    uint64_t             trace_total;
+
+    /* Scratch ring buffers for API-compatible ig_node_get_layout / ig_node_get_style */
+    ig_layout_in_t      layout_scratch[4];
+    uint8_t              layout_scratch_cursor;
+    ig_style_t          style_scratch[4];
+    uint8_t              style_scratch_cursor;
+};
+
+/* ==================== Internal Cross-Module Helpers ==================== */
+
+static inline bool ig_node_resolve(const ig_ctx_t *ctx, ig_node_t h, uint32_t *out_idx) {
+    if (!ctx || h.raw == 0u) return false;
+    uint32_t idx = ig_handle_idx(h.raw);
+    if (idx >= ctx->nodes.count || !ctx->nodes.alive[idx]) return false;
+    if (ctx->nodes.generation[idx] != ig_handle_gen(h.raw)) return false;
+    if (out_idx) *out_idx = idx;
+    return true;
+}
+
+static inline ig_node_t ig_node_from_idx(const ig_ctx_t *ctx, uint32_t idx) {
+    if (!ctx || idx >= ctx->nodes.count || !ctx->nodes.alive[idx]) return IG_NODE_NULL;
+    ig_node_t h = { ig_handle_make(idx, ctx->nodes.generation[idx]) };
+    return h;
+}
+
+static inline bool ig_win_resolve(const ig_ctx_t *ctx, ig_win_t h, uint32_t *out_idx) {
+    if (!ctx || h.raw == 0u) return false;
+    uint32_t idx = ig_handle_idx(h.raw);
+    if (idx >= ctx->wins.count || !ctx->wins.alive[idx]) return false;
+    if (ctx->wins.generation[idx] != ig_handle_gen(h.raw)) return false;
+    if (out_idx) *out_idx = idx;
+    return true;
+}
+
+static inline bool ig_scope_resolve(const ig_ctx_t *ctx, ig_scope_t h, uint32_t *out_idx) {
+    if (!ctx || h.raw == 0u) return false;
+    uint32_t idx = ig_handle_idx(h.raw);
+    if (idx >= ctx->scopes.count || !ctx->scopes.alive[idx]) return false;
+    if (ctx->scopes.generation[idx] != ig_handle_gen(h.raw)) return false;
+    if (out_idx) *out_idx = idx;
+    return true;
+}
+
+static inline bool ig_sig_resolve(const ig_ctx_t *ctx, ig_sig_t h, uint32_t *out_idx) {
+    if (!ctx || h.raw == 0u) return false;
+    uint32_t idx = ig_handle_idx(h.raw);
+    if (idx >= ctx->sigs.count || !ctx->sigs.alive[idx]) return false;
+    if (ctx->sigs.generation[idx] != ig_handle_gen(h.raw)) return false;
+    if (out_idx) *out_idx = idx;
+    return true;
+}
+
+static inline bool ig_eff_resolve(const ig_ctx_t *ctx, ig_effect_t h, uint32_t *out_idx) {
+    if (!ctx || h.raw == 0u) return false;
+    uint32_t idx = ig_handle_idx(h.raw);
+    if (idx >= ctx->effs.count || !ctx->effs.alive[idx]) return false;
+    if (ctx->effs.generation[idx] != ig_handle_gen(h.raw)) return false;
+    if (out_idx) *out_idx = idx;
+    return true;
+}
+
+/* ==================== Hot/Cold Side-Pool Accessors ==================== */
+
+static inline const ig_node_content_t *ig_node_content_ro(const ig_ctx_t *ctx, uint32_t idx) {
+    uint32_t cidx = ctx->nodes.content_idx[idx];
+    return (cidx != IG_INVALID_IDX) ? &ctx->nodes.content_pool[cidx] : NULL;
+}
+
+static inline ig_node_content_t *ig_node_content_mut_if(ig_ctx_t *ctx, uint32_t idx) {
+    uint32_t cidx = ctx->nodes.content_idx[idx];
+    return (cidx != IG_INVALID_IDX) ? &ctx->nodes.content_pool[cidx] : NULL;
+}
+
+static inline const char *ig_node_text_ro(const ig_ctx_t *ctx, uint32_t idx) {
+    const ig_node_content_t *c = ig_node_content_ro(ctx, idx);
+    return (c && c->text) ? c->text : NULL;
+}
+
+static inline const ig_node_a11y_t *ig_node_a11y_ro(const ig_ctx_t *ctx, uint32_t idx) {
+    uint32_t aidx = ctx->nodes.a11y_idx[idx];
+    return (aidx != IG_INVALID_IDX) ? &ctx->nodes.a11y_pool[aidx] : NULL;
+}
+
+static inline ig_node_a11y_t *ig_node_a11y_mut_if(ig_ctx_t *ctx, uint32_t idx) {
+    uint32_t aidx = ctx->nodes.a11y_idx[idx];
+    return (aidx != IG_INVALID_IDX) ? &ctx->nodes.a11y_pool[aidx] : NULL;
+}
+
+static inline ig_a11y_role_t ig_node_a11y_role(const ig_ctx_t *ctx, uint32_t idx) {
+    uint32_t aidx = ctx->nodes.a11y_idx[idx];
+    if (aidx != IG_INVALID_IDX) return ctx->nodes.a11y_pool[aidx].role;
+    ig_node_kind_t k = ctx->nodes.kind[idx];
+    if (k == IG_NODE_TEXT)  return IG_A11Y_ROLE_TEXT;
+    if (k == IG_NODE_IMAGE) return IG_A11Y_ROLE_IMAGE;
+    return IG_A11Y_ROLE_NONE;
+}
+
+static inline uint32_t ig_node_a11y_states(const ig_ctx_t *ctx, uint32_t idx) {
+    uint32_t aidx = ctx->nodes.a11y_idx[idx];
+    return (aidx != IG_INVALID_IDX) ? ctx->nodes.a11y_pool[aidx].states : 0u;
+}
+
+static inline const char *ig_node_a11y_label_ro(const ig_ctx_t *ctx, uint32_t idx) {
+    uint32_t aidx = ctx->nodes.a11y_idx[idx];
+    return (aidx != IG_INVALID_IDX) ? ctx->nodes.a11y_pool[aidx].label : NULL;
+}
+
+static inline const ig_style_ext_t *ig_node_style_ext_ro(const ig_ctx_t *ctx, uint32_t idx) {
+    uint32_t sidx = ctx->nodes.style_ext_idx[idx];
+    return (sidx != IG_INVALID_IDX) ? &ctx->nodes.style_ext_pool[sidx] : NULL;
+}
+
+static inline ig_style_ext_t *ig_node_style_ext_mut_if(ig_ctx_t *ctx, uint32_t idx) {
+    uint32_t sidx = ctx->nodes.style_ext_idx[idx];
+    return (sidx != IG_INVALID_IDX) ? &ctx->nodes.style_ext_pool[sidx] : NULL;
+}
+
+static inline bool ig_node_has_transform(const ig_ctx_t *ctx, uint32_t idx) {
+    const ig_style_ext_t *ext = ig_node_style_ext_ro(ctx, idx);
+    return ext != NULL && ext->has_transform;
+}
+
+static inline ig_len_t ig_lh_len(float val, uint8_t unit) {
+    ig_len_t l = { (ig_len_unit_t)unit, val, 0.0f, 0u };
+    return l;
+}
+
+static inline void ig_lh_set_w(ig_layout_hot_t *lh, ig_len_t l) {
+    lh->width_val = l.val; lh->width_u = (uint8_t)l.unit;
+}
+
+static inline void ig_lh_set_h(ig_layout_hot_t *lh, ig_len_t l) {
+    lh->height_val = l.val; lh->height_u = (uint8_t)l.unit;
+}
+
+static inline void ig_lh_set_pad(ig_layout_hot_t *lh, ig_edges_t e) {
+    lh->pad_t = e.top.val;    lh->pad_t_u = (uint8_t)e.top.unit;
+    lh->pad_r = e.right.val;  lh->pad_r_u = (uint8_t)e.right.unit;
+    lh->pad_b = e.bottom.val; lh->pad_b_u = (uint8_t)e.bottom.unit;
+    lh->pad_l = e.left.val;   lh->pad_l_u = (uint8_t)e.left.unit;
+}
+
+static inline ig_edges_t ig_lh_pad(const ig_layout_hot_t *lh) {
+    ig_edges_t e = {
+        ig_lh_len(lh->pad_t, lh->pad_t_u),
+        ig_lh_len(lh->pad_r, lh->pad_r_u),
+        ig_lh_len(lh->pad_b, lh->pad_b_u),
+        ig_lh_len(lh->pad_l, lh->pad_l_u),
+    };
+    return e;
+}
+
+static inline ig_len_t ig_lh_width(const ig_layout_hot_t *lh)  { return ig_lh_len(lh->width_val, lh->width_u); }
+static inline ig_len_t ig_lh_height(const ig_layout_hot_t *lh) { return ig_lh_len(lh->height_val, lh->height_u); }
+static inline ig_len_t ig_lh_gap_x(const ig_layout_hot_t *lh)  { return ig_lh_len(lh->gap_x_val, lh->gap_x_u); }
+static inline ig_len_t ig_lh_gap_y(const ig_layout_hot_t *lh)  { return ig_lh_len(lh->gap_y_val, lh->gap_y_u); }
+
+static inline ig_radii_t ig_node_radii(const ig_ctx_t *ctx, uint32_t idx) {
+    const ig_style_hot_t *sh = &ctx->nodes.style_hot[idx];
+    if (sh->flags & IG_SH_CUSTOM_RADII) {
+        uint32_t sidx = ctx->nodes.style_ext_idx[idx];
+        if (sidx != IG_INVALID_IDX) return ctx->nodes.style_ext_pool[sidx].radius;
+    }
+    return ig_radii_all(sh->radius_all);
+}
+
+static inline ig_rgba_t ig_node_border_color_raw(const ig_ctx_t *ctx, uint32_t idx) {
+    const ig_style_hot_t *sh = &ctx->nodes.style_hot[idx];
+    if (sh->flags & IG_SH_BORDER_COLOR) {
+        uint32_t sidx = ctx->nodes.style_ext_idx[idx];
+        if (sidx != IG_INVALID_IDX) return ctx->nodes.style_ext_pool[sidx].border_color;
+    }
+    return ig_rgba(0.0f, 0.0f, 0.0f, 0.0f);
+}
+
+static inline const ig_layout_ext_t *ig_node_layout_ext_ro(const ig_ctx_t *ctx, uint32_t idx) {
+    uint32_t lidx = ctx->nodes.layout_ext_idx[idx];
+    return (lidx != IG_INVALID_IDX) ? &ctx->nodes.layout_ext_pool[lidx] : NULL;
+}
+
+static inline ig_layout_ext_t *ig_node_layout_ext_mut_if(ig_ctx_t *ctx, uint32_t idx) {
+    uint32_t lidx = ctx->nodes.layout_ext_idx[idx];
+    return (lidx != IG_INVALID_IDX) ? &ctx->nodes.layout_ext_pool[lidx] : NULL;
+}
+
+static inline const ig_grid_data_t *ig_node_grid_ro(const ig_ctx_t *ctx, uint32_t idx) {
+    const ig_layout_ext_t *lx = ig_node_layout_ext_ro(ctx, idx);
+    return (lx && lx->grid_pool_idx != IG_INVALID_IDX) ? &ctx->nodes.grid_pool[lx->grid_pool_idx] : NULL;
+}
+
+static inline const ig_node_meta_t *ig_node_meta_ro(const ig_ctx_t *ctx, uint32_t idx) {
+    uint32_t midx = ctx->nodes.meta_idx[idx];
+    return (midx != IG_INVALID_IDX) ? &ctx->nodes.meta_pool[midx] : NULL;
+}
+
+float    ig_node_bp_width_idx(const ig_ctx_t *ctx, uint32_t idx);
+bool     ig_node_is_display_hidden(const ig_ctx_t *ctx, uint32_t idx);
+
+static inline ig_bp_t ig_node_cur_bp(const ig_ctx_t *ctx, uint32_t idx) {
+    if (!ctx) return IG_BP_XL;
+    return ig_breakpoint(&ctx->tokens, ig_node_bp_width_idx(ctx, idx));
+}
+
+static inline bool ig_node_bp_hidden_at(const ig_layout_hot_t *lh, ig_bp_t cur_bp) {
+    if (!lh) return false;
+    if (lh->show_from_bp > 0u && (uint32_t)cur_bp < (uint32_t)(lh->show_from_bp - 1u)) return true;
+    if (lh->show_until_bp > 0u && (uint32_t)cur_bp > (uint32_t)(lh->show_until_bp - 1u)) return true;
+    return false;
+}
+
+static inline bool ig_node_bp_hidden(const ig_ctx_t *ctx, uint32_t idx) {
+    const ig_layout_hot_t *lh = &ctx->nodes.layout_hot[idx];
+    if (lh->show_from_bp == 0u && lh->show_until_bp == 0u) return false;
+    return ig_node_bp_hidden_at(lh, ig_node_cur_bp(ctx, idx));
+}
+
+static inline uint8_t ig_layout_eff_dir(const ig_layout_hot_t *lh, ig_bp_t cur_bp) {
+    uint8_t d = lh->dir;
+    if (lh->stack_below_bp > 0u && (uint32_t)cur_bp < (uint32_t)(lh->stack_below_bp - 1u)) {
+        if (d == (uint8_t)IG_DIR_ROW)     return (uint8_t)IG_DIR_COL;
+        if (d == (uint8_t)IG_DIR_ROW_REV) return (uint8_t)IG_DIR_COL_REV;
+    }
+    return d;
+}
+
+ig_node_content_t *ig_node_content_ensure(ig_ctx_t *ctx, uint32_t idx);
+void                ig_node_content_release(ig_ctx_t *ctx, uint32_t idx);
+ig_node_a11y_t    *ig_node_a11y_ensure(ig_ctx_t *ctx, uint32_t idx);
+void                ig_node_a11y_release(ig_ctx_t *ctx, uint32_t idx);
+ig_style_ext_t    *ig_node_style_ext_ensure(ig_ctx_t *ctx, uint32_t idx);
+void                ig_node_style_ext_release(ig_ctx_t *ctx, uint32_t idx);
+ig_layout_ext_t   *ig_node_layout_ext_ensure(ig_ctx_t *ctx, uint32_t idx);
+void                ig_node_layout_ext_release(ig_ctx_t *ctx, uint32_t idx);
+ig_grid_data_t    *ig_node_grid_ensure(ig_ctx_t *ctx, uint32_t idx);
+void                ig_node_grid_release(ig_ctx_t *ctx, uint32_t idx);
+ig_node_meta_t    *ig_node_meta_ensure(ig_ctx_t *ctx, uint32_t idx);
+void                ig_node_meta_release(ig_ctx_t *ctx, uint32_t idx);
+
+/* Internal module init/shutdown/cleanup hooks */
+void  ig_signal_init_ctx(ig_ctx_t *ctx);
+void  ig_signal_shutdown_ctx(ig_ctx_t *ctx);
+void  ig_signal_register_node(ig_ctx_t *ctx, uint32_t node_idx);
+void  ig_signal_unregister_node(ig_ctx_t *ctx, uint32_t node_idx);
+void  ig_signal_attach_owned_scope(ig_ctx_t *ctx, ig_node_t node, ig_scope_t scope);
+void  ig_sig_dispose(ig_ctx_t *ctx, ig_sig_t sig);
+void  ig_memo_ensure_fresh(ig_ctx_t *ctx, uint32_t idx);
+
+static inline float ig_node_dpi_scale(const ig_ctx_t *ctx, ig_node_t node) {
+    if (!ctx) return 1.0f;
+    if (!ig_node_is_null(node)) {
+        ig_win_t win = ig_node_window(ctx, node);
+        if (!ig_win_is_null(win)) {
+            float sc = ig_win_dpi_scale(ctx, win);
+            if (sc >= 0.5f) return sc;
+        }
+    }
+    for (uint32_t i = 0u; i < ctx->wins.count; i++) {
+        if (ctx->wins.alive[i] && ctx->wins.dpi_scale[i] >= 0.5f) {
+            return ctx->wins.dpi_scale[i];
+        }
+    }
+    return 1.0f;
+}
+
+static inline float ig_snap_phys_px(float logical_px, float dpi_scale) {
+    return (dpi_scale >= 0.5f) ? (roundf(logical_px * dpi_scale) / dpi_scale) : logical_px;
+}
+
+/* Overflow-safe geometric uint32_t capacity doubling */
+static inline uint32_t ig_next_cap_u32(uint32_t cur, uint32_t min_cap, uint32_t initial, uint32_t max_cap) {
+    if (min_cap > max_cap) return 0u;
+    uint32_t ncap = cur ? cur : initial;
+    if (ncap < min_cap) {
+        while (ncap < min_cap) {
+            if (ncap > max_cap / 2u) { ncap = max_cap; break; }
+            ncap *= 2u;
+        }
+    } else if (cur > 0u) {
+        if (cur >= max_cap) return 0u;
+        ncap = (cur > max_cap / 2u) ? max_cap : (cur * 2u);
+    }
+    return (ncap >= min_cap && ncap <= max_cap) ? ncap : 0u;
+}
+
+void  ig_async_init_ctx(ig_ctx_t *ctx);
+void  ig_async_shutdown_ctx(ig_ctx_t *ctx);
+void  ig_async_cancel_scope_timers(ig_ctx_t *ctx, uint32_t scope_idx);
+
+void  ig_anim_init_ctx(ig_ctx_t *ctx);
+void  ig_anim_shutdown_ctx(ig_ctx_t *ctx);
+void  ig_anim_cancel_for_node(ig_ctx_t *ctx, ig_node_t node);
+
+void  ig_event_shutdown_ctx(ig_ctx_t *ctx);
+void  ig_event_on_node_destroyed(ig_ctx_t *ctx, uint32_t node_idx, ig_node_t handle, ig_node_t parent_hint);
+void  ig_event_cancel_scope_listeners(ig_ctx_t *ctx, uint32_t scope_idx);
+bool  ig_touch_momentum_tick(ig_ctx_t *ctx, float dt_sec);
+void  ig_touch_cancel_momentum(ig_ctx_t *ctx);
+bool  ig_node_is_tactile(const ig_ctx_t *ctx, uint32_t node_idx);
+bool  ig_node_is_text_selectable(const ig_ctx_t *ctx, uint32_t idx);
+bool  ig_node_is_effectively_visible(const ig_ctx_t *ctx, ig_node_t node);
+void  ig_focus_enter_keyboard_mode(ig_ctx_t *ctx);
+void  ig_event_collect_focusables(const ig_ctx_t *ctx, uint32_t root_idx, bool respect_roving,
+                                   ig_node_t **list, uint32_t *count, uint32_t *cap);
+void  ig_focus_trap_pop_node(ig_ctx_t *ctx, ig_node_t modal_root, bool restore);
+void  ig_virtual_list_set_selected(ig_ctx_t *ctx, ig_virtual_list_t *vl, int32_t sel_idx);
+
+void  ig_a11y_push_change(ig_ctx_t *ctx, ig_a11y_change_kind_t kind,
+                           ig_node_t node, ig_node_t parent,
+                           ig_a11y_role_t role, uint32_t states);
+void  ig_a11y_free_node_strings(ig_ctx_t *ctx, uint32_t node_idx);
+void  ig_a11y_shutdown_ctx(ig_ctx_t *ctx);
+
+/* Zero-layout-cost scroll offset application, 144Hz smooth scroll tick & scrollbar geometry */
+bool       ig_scroll_apply_offset(ig_ctx_t *ctx, uint32_t idx, float nx, float ny, bool sync_target);
+bool       ig_scroll_tick_all(ig_ctx_t *ctx, float dt_sec);
+bool       ig_sb_compute_geom(const ig_ctx_t *ctx, uint32_t idx, bool horiz,
+                               ig_rect_t *out_track, ig_rect_t *out_thumb);
+ig_vec2_t ig_layout_measure_text_node(const ig_ctx_t *ctx, uint32_t idx, float max_w);
+float      ig_measure_str_px_w(const ig_ctx_t *ctx, const char *s, size_t len,
+                                float font_px, bool mono, uint8_t weight);
+float      ig_measure_advance_px(const ig_ctx_t *ctx, const char *s, size_t len,
+                                  float font_px, bool mono);
+bool       ig_text_node_is_truncated(const ig_ctx_t *ctx, uint32_t idx);
+void       ig_tooltip_show_for(ig_tooltip_mgr_t *mgr, ig_node_t target, const char *text);
+void       ig_tooltip_hide_for(ig_tooltip_mgr_t *mgr, ig_node_t target);
+void       ig_ellipsis_wire_tooltip(ig_ctx_t *ctx, ig_node_t node);
+bool       ig_inspector_should_intercept(const ig_ctx_t *ctx, ig_node_t target);
+
+void  ig_theme_init_ctx(ig_ctx_t *ctx);
+void  ig_win_sync_breakpoints(ig_ctx_t *ctx);
+
+void  ig_doc_init_ctx(ig_ctx_t *ctx);
+void  ig_doc_shutdown_ctx(ig_ctx_t *ctx);
+
+void  ig_shader_init_ctx(ig_ctx_t *ctx);
+void  ig_shader_shutdown_ctx(ig_ctx_t *ctx);
+void  ig_shader_cancel_scope_frames(ig_ctx_t *ctx, uint32_t scope_idx);
+
+void  ig_layout_cancel_scope_obs(ig_ctx_t *ctx, uint32_t scope_idx);
+void  ig_layout_cancel_node_obs(ig_ctx_t *ctx, ig_node_t node);
+void  ig_layout_shutdown_ctx(ig_ctx_t *ctx);
+
+void  ig_trace_record(ig_ctx_t *ctx, ig_trace_kind_t kind, uint32_t handle_raw,
+                       uint32_t a, uint32_t b, uint64_t c);
+void  ig_trace_shutdown_ctx(ig_ctx_t *ctx);
+
+char *ig_strdup_alloc(const ig_alloc_t *a, const char *s);
+char *ig_strndup_alloc(const ig_alloc_t *a, const char *s, size_t len);
+bool  ig_u32_vec_push(const ig_alloc_t *a, ig_u32_vec_t *v, uint32_t val);
+void  ig_u32_vec_remove_swap(ig_u32_vec_t *v, uint32_t val);
+
+#endif /* IGNI_INTERNAL_H */

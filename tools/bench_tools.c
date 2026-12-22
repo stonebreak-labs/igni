@@ -1,7 +1,7 @@
 /*
  * tools/bench_tools.c — Pure-C11 CLI Toolchain Latency Benchmark & Budget Gate (`make bench-tools`)
  *
- * Measures wall-clock latency of Ignite UI's pure-C11 developer & verification CLIs
+ * Measures wall-clock latency of Igni's pure-C11 developer & verification CLIs
  * (zero Python, zero /bin/sh — direct POSIX fork/execvp + PR_SET_PDEATHSIG) and
  * enforces hard CI latency budgets.
  *
@@ -120,7 +120,7 @@ static bench_row_t measure_ctl_roundtrip(double budget_ms) {
             close(devnull);
         }
         char *av[] = {
-            "./bin/ignite-ui-hello", "--headless", "--size", "640x480",
+            "./bin/igni-hello", "--headless", "--size", "640x480",
             "--ctl-sock", sock, NULL
         };
         execvp(av[0], av);
@@ -189,23 +189,23 @@ int main(int argc, char **argv) {
 
     char *lint_argv[] = {
         "./bin/igni", "lint",
-        "include/igniteui/igniteui.h",
-        "include/igniteui/core/iui_types.h", "include/igniteui/core/iui_theme.h",
-        "include/igniteui/core/iui_scene.h", "include/igniteui/core/iui_signal.h",
-        "include/igniteui/core/iui_layout.h", "include/igniteui/core/iui_event.h",
-        "include/igniteui/core/iui_anim.h", "include/igniteui/core/iui_async.h",
-        "include/igniteui/core/iui_a11y.h", "include/igniteui/core/iui_vector.h",
-        "include/igniteui/core/iui_render_plan.h", "include/igniteui/core/iui_backend.h",
-        "include/igniteui/core/iui_builder.h", "include/igniteui/core/iui_doc.h",
-        "include/igniteui/core/iui_shader.h", "include/igniteui/core/iui_components.h",
-        "include/igniteui/core/iui_trace.h", "include/igniteui/core/iui_app.h",
-        "include/igniteui/core/iui_workbench.h",
-        "src/core/iui_types.c", "src/core/iui_theme.c", "src/core/iui_scene.c",
-        "src/core/iui_signal.c", "src/core/iui_layout.c", "src/core/iui_event.c",
-        "src/core/iui_anim.c", "src/core/iui_async.c", "src/core/iui_a11y.c",
-        "src/core/iui_vector.c", "src/core/iui_render_plan.c", "src/core/iui_builder.c",
-        "src/core/iui_doc.c", "src/core/iui_shader.c", "src/core/iui_components.c",
-        "src/core/iui_trace.c",
+        "include/igni/igni.h",
+        "include/igni/core/ig_types.h", "include/igni/core/ig_theme.h",
+        "include/igni/core/ig_scene.h", "include/igni/core/ig_signal.h",
+        "include/igni/core/ig_layout.h", "include/igni/core/ig_event.h",
+        "include/igni/core/ig_anim.h", "include/igni/core/ig_async.h",
+        "include/igni/core/ig_a11y.h", "include/igni/core/ig_vector.h",
+        "include/igni/core/ig_render_plan.h", "include/igni/core/ig_backend.h",
+        "include/igni/core/ig_builder.h", "include/igni/core/ig_doc.h",
+        "include/igni/core/ig_shader.h", "include/igni/core/ig_components.h",
+        "include/igni/core/ig_trace.h", "include/igni/core/ig_app.h",
+        "include/igni/core/ig_workbench.h",
+        "src/core/ig_types.c", "src/core/ig_theme.c", "src/core/ig_scene.c",
+        "src/core/ig_signal.c", "src/core/ig_layout.c", "src/core/ig_event.c",
+        "src/core/ig_anim.c", "src/core/ig_async.c", "src/core/ig_a11y.c",
+        "src/core/ig_vector.c", "src/core/ig_render_plan.c", "src/core/ig_builder.c",
+        "src/core/ig_doc.c", "src/core/ig_shader.c", "src/core/ig_components.c",
+        "src/core/ig_trace.c",
         "examples/hello_app/main.c", "examples/sysmon/main.c", "examples/notes/main.c",
         "examples/flagship_site/main.c", "examples/flagship_site/site_scene.h",
         NULL
@@ -214,7 +214,7 @@ int main(int argc, char **argv) {
     char *doc_argv[]    = { "./bin/igni", "doc", "list", "--json", NULL };
     char *doctor_argv[] = { "./bin/igni", "doctor", "--check-drift", NULL };
     char *v20_argv[] = {
-        "./bin/igni", "verify", "--bin", "./bin/ignite-ui-site",
+        "./bin/igni", "verify", "--bin", "./bin/igni-site",
         "--view", "home:", "--view", "components:--route #/components",
         "--view", "examples:--route #/examples",
         "--view", "docs:--route #/docs", "--view", "studio:--route #/studio",
@@ -222,17 +222,17 @@ int main(int argc, char **argv) {
         NULL
     };
     char *v30_argv[] = {
-        "./bin/igni", "verify", "--bin", "./bin/ignite-ui-hello",
+        "./bin/igni", "verify", "--bin", "./bin/igni-hello",
         "--view", "default:",
         "--viewports", "310x620,450x540,760x620,1040x700,1280x760",
         "--fonts", "12,16,20", "--themes", "dark,light",
         NULL
     };
     char *aud_hello_argv[] = {
-        "./bin/igni", "audit", "--bin", "./bin/ignite-ui-hello", "--explore", "--json", NULL
+        "./bin/igni", "audit", "--bin", "./bin/igni-hello", "--explore", "--json", NULL
     };
     char *aud_site_argv[] = {
-        "./bin/igni", "audit", "--bin", "./bin/ignite-ui-site", "--explore",
+        "./bin/igni", "audit", "--bin", "./bin/igni-site", "--explore",
         "--routes", "/,#/manifesto,#/components,#/components/buttons,#/components/selection,"
                     "#/components/layout-nav,#/components/data-views,#/components/overlays-nav,"
                     "#/examples,#/examples/topology,#/examples/music-player,#/docs,#/benchmarks,#/studio",
@@ -240,7 +240,7 @@ int main(int argc, char **argv) {
     };
 
     char *wasm_site_argv[] = {
-        "./bin/igni", "verify", "--bin", "./bin/ignite-ui-site",
+        "./bin/igni", "verify", "--bin", "./bin/igni-site",
         "--wasm", "./site", "--json", NULL
     };
 
@@ -248,7 +248,7 @@ int main(int argc, char **argv) {
                         has_exe_in_path("chromium") ||
                         has_exe_in_path("google-chrome") ||
                         has_exe_in_path("chromium-browser");
-    bool has_site_wasm = (access("./site/ignite_site.wasm", R_OK) == 0);
+    bool has_site_wasm = (access("./site/igni_site.wasm", R_OK) == 0);
 
     bench_row_t rows[10];
     int n = 0;
@@ -280,7 +280,7 @@ int main(int argc, char **argv) {
         }
         printf("]}\n");
     } else {
-        printf("\n=== Ignite UI Pure-C11 CLI Toolchain Latency Benchmarks ===\n");
+        printf("\n=== Igni Pure-C11 CLI Toolchain Latency Benchmarks ===\n");
         printf("%-36s %10s %10s %8s\n", "CLI / Workload", "Measured", "Budget", "Status");
         printf("--------------------------------------------------------------------\n");
         for (int i = 0; i < n; i++) {

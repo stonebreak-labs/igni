@@ -3,7 +3,7 @@ precision highp float;
 precision highp int;
 
 /*
- * Ignite UI v1.0 — WebGL2 GLSL ES 3.00 Instanced Full Post-FX SDF Vertex Shader
+ * Igni v1.0 — WebGL2 GLSL ES 3.00 Instanced Full Post-FX SDF Vertex Shader
  * Reads 256-byte (16 x vec4) UiQuad records from RGBA32F data texture (1024 x 128).
  */
 

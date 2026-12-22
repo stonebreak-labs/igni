@@ -76,18 +76,18 @@ static void fmt_mb(uint64_t bytes, char *out, size_t cap) {
 }
 
 static uint32_t count_builtin_icons(void) {
-    FILE *fp = fopen("include/igniteui/core/iui_types.h", "r");
+    FILE *fp = fopen("include/igni/core/ig_types.h", "r");
     if (!fp) return 33u;
     char line[512];
     bool in_enum = false;
     uint32_t count = 0u;
     while (fgets(line, (int)sizeof(line), fp)) {
         if (!in_enum) {
-            if (strstr(line, "IUI_ICON_NONE") != NULL) in_enum = true;
+            if (strstr(line, "IG_ICON_NONE") != NULL) in_enum = true;
             continue;
         }
-        if (strstr(line, "IUI_ICON_USER_BASE") != NULL) break;
-        if (strstr(line, "IUI_ICON_") != NULL) count++;
+        if (strstr(line, "IG_ICON_USER_BASE") != NULL) break;
+        if (strstr(line, "IG_ICON_") != NULL) count++;
     }
     fclose(fp);
     return count > 0u ? count : 33u;
@@ -312,7 +312,7 @@ static uint64_t measure_stripped_copy_bytes(const char *src_path) {
     if (!find_in_path("strip")) return raw;
 
     char tmp[128];
-    snprintf(tmp, sizeof(tmp), "/tmp/iui_gen_strip_%d", (int)getpid());
+    snprintf(tmp, sizeof(tmp), "/tmp/ig_gen_strip_%d", (int)getpid());
     FILE *in = fopen(src_path, "rb");
     if (!in) return raw;
     FILE *out = fopen(tmp, "wb");
@@ -404,12 +404,12 @@ static loc_counts_t measure_codebase_loc(void) {
 
     loc_counts_t loc;
     memset(&loc, 0, sizeof(loc));
-    loc.headers   = count_dir_lines_rec("include/igniteui", k_h_ext, 1u, true);
+    loc.headers   = count_dir_lines_rec("include/igni", k_h_ext, 1u, true);
     loc.core      = count_dir_lines_rec("src/core", k_ch_ext, 2u, false);
     loc.native_be = count_dir_lines_rec("src/backends/wayland", k_ch_ext, 2u, true)
                   + count_dir_lines_rec("src/backends/vulkan",  k_ch_ext, 2u, true);
     loc.wasm_be   = count_dir_lines_rec("src/backends/wasm", k_ch_ext, 2u, true)
-                  + count_file_lines("site/ignite_host.js");
+                  + count_file_lines("site/igni_host.js");
     loc.shaders   = count_dir_lines_rec("shaders", k_sh_ext, 3u, true);
     loc.framework = loc.headers + loc.core + loc.native_be + loc.wasm_be + loc.shaders;
     loc.tools     = count_dir_lines_rec("tools", k_ch_ext, 2u, false);
@@ -506,29 +506,29 @@ static baseline_t load_baseline(const char *path) {
     fclose(fp);
 
     b.loaded = true;
-    (void)parse_define_u64(buf, "IUI_BENCH_HELLO_LINUX_BYTES",    &b.hello_linux_bytes);
-    (void)parse_define_u64(buf, "IUI_BENCH_SITE_LINUX_BYTES",     &b.site_linux_bytes);
-    (void)parse_define_u64(buf, "IUI_BENCH_CORE_WASM_RAW_BYTES",  &b.core_wasm_raw);
-    (void)parse_define_u64(buf, "IUI_BENCH_CORE_WASM_GZ_BYTES",   &b.core_wasm_gz);
-    (void)parse_define_u64(buf, "IUI_BENCH_CORE_WASM_BR_BYTES",   &b.core_wasm_br);
-    (void)parse_define_u64(buf, "IUI_BENCH_HELLO_WASM_RAW_BYTES", &b.hello_wasm_raw);
-    (void)parse_define_u64(buf, "IUI_BENCH_HELLO_WASM_GZ_BYTES",  &b.hello_wasm_gz);
-    (void)parse_define_u64(buf, "IUI_BENCH_HELLO_WASM_BR_BYTES",  &b.hello_wasm_br);
-    (void)parse_define_u64(buf, "IUI_BENCH_SITE_WASM_RAW_BYTES",  &b.site_wasm_raw);
-    (void)parse_define_u64(buf, "IUI_BENCH_SITE_WASM_GZ_BYTES",   &b.site_wasm_gz);
-    (void)parse_define_u64(buf, "IUI_BENCH_SITE_WASM_BR_BYTES",   &b.site_wasm_br);
-    (void)parse_define_u64(buf, "IUI_BENCH_IGNI_MUSL_BYTES",      &b.igni_musl_bytes);
-    (void)parse_define_f64(buf, "IUI_BENCH_IGNI_BUILD_S",         &b.igni_build_s);
-    (void)parse_define_f64(buf, "IUI_BENCH_VERIFY_FAST_MS",       &b.verify_fast_ms);
+    (void)parse_define_u64(buf, "IG_BENCH_HELLO_LINUX_BYTES",    &b.hello_linux_bytes);
+    (void)parse_define_u64(buf, "IG_BENCH_SITE_LINUX_BYTES",     &b.site_linux_bytes);
+    (void)parse_define_u64(buf, "IG_BENCH_CORE_WASM_RAW_BYTES",  &b.core_wasm_raw);
+    (void)parse_define_u64(buf, "IG_BENCH_CORE_WASM_GZ_BYTES",   &b.core_wasm_gz);
+    (void)parse_define_u64(buf, "IG_BENCH_CORE_WASM_BR_BYTES",   &b.core_wasm_br);
+    (void)parse_define_u64(buf, "IG_BENCH_HELLO_WASM_RAW_BYTES", &b.hello_wasm_raw);
+    (void)parse_define_u64(buf, "IG_BENCH_HELLO_WASM_GZ_BYTES",  &b.hello_wasm_gz);
+    (void)parse_define_u64(buf, "IG_BENCH_HELLO_WASM_BR_BYTES",  &b.hello_wasm_br);
+    (void)parse_define_u64(buf, "IG_BENCH_SITE_WASM_RAW_BYTES",  &b.site_wasm_raw);
+    (void)parse_define_u64(buf, "IG_BENCH_SITE_WASM_GZ_BYTES",   &b.site_wasm_gz);
+    (void)parse_define_u64(buf, "IG_BENCH_SITE_WASM_BR_BYTES",   &b.site_wasm_br);
+    (void)parse_define_u64(buf, "IG_BENCH_IGNI_MUSL_BYTES",      &b.igni_musl_bytes);
+    (void)parse_define_f64(buf, "IG_BENCH_IGNI_BUILD_S",         &b.igni_build_s);
+    (void)parse_define_f64(buf, "IG_BENCH_VERIFY_FAST_MS",       &b.verify_fast_ms);
     uint64_t vcases = 0u;
-    if (parse_define_u64(buf, "IUI_BENCH_VERIFY_FAST_CASES", &vcases) && vcases > 0u) {
+    if (parse_define_u64(buf, "IG_BENCH_VERIFY_FAST_CASES", &vcases) && vcases > 0u) {
         b.verify_fast_cases = (uint32_t)vcases;
     }
-    (void)parse_define_f64(buf, "IUI_BENCH_AUDIT_EXPLORE_S",      &b.audit_explore_s);
-    (void)parse_define_u64(buf, "IUI_BENCH_LOC_FRAMEWORK_TOTAL",  &b.loc_framework);
-    (void)parse_define_u64(buf, "IUI_BENCH_LOC_COMBINED_TOTAL",   &b.loc_combined);
-    if (!parse_define_str(buf, "IUI_BENCH_HW_STAMP_STR", b.hw_stamp, sizeof(b.hw_stamp))) {
-        (void)parse_define_str(buf, "IUI_BENCH_STAMP_STR", b.hw_stamp, sizeof(b.hw_stamp));
+    (void)parse_define_f64(buf, "IG_BENCH_AUDIT_EXPLORE_S",      &b.audit_explore_s);
+    (void)parse_define_u64(buf, "IG_BENCH_LOC_FRAMEWORK_TOTAL",  &b.loc_framework);
+    (void)parse_define_u64(buf, "IG_BENCH_LOC_COMBINED_TOTAL",   &b.loc_combined);
+    if (!parse_define_str(buf, "IG_BENCH_HW_STAMP_STR", b.hw_stamp, sizeof(b.hw_stamp))) {
+        (void)parse_define_str(buf, "IG_BENCH_STAMP_STR", b.hw_stamp, sizeof(b.hw_stamp));
     }
 
     free(buf);
@@ -701,19 +701,19 @@ static double measure_cold_musl_build_s(void) {
 
     static const char *const k_srcs[11] = {
         "tools/igni.c",
-        "tools/iui_minipng.c",
-        "tools/ignite_ui_init.c",
-        "tools/ignite_ui_lint.c",
-        "tools/ignite_ui_verify.c",
-        "tools/ignite_ui_audit.c",
-        "tools/ignite_ui_ctl.c",
-        "tools/ignite_ui_doc.c",
-        "tools/ignite_ui_schema.c",
-        "tools/ignite_ui_doctor.c",
-        "tools/ignite_ui_learn.c"
+        "tools/ig_minipng.c",
+        "tools/igni_init.c",
+        "tools/igni_lint.c",
+        "tools/igni_verify.c",
+        "tools/igni_audit.c",
+        "tools/igni_ctl.c",
+        "tools/igni_doc.c",
+        "tools/igni_schema.c",
+        "tools/igni_doctor.c",
+        "tools/igni_learn.c"
     };
     char tmpdir[128];
-    snprintf(tmpdir, sizeof(tmpdir), "/tmp/iui_gen_musl_%d", (int)getpid());
+    snprintf(tmpdir, sizeof(tmpdir), "/tmp/ig_gen_musl_%d", (int)getpid());
     if (mkdir(tmpdir, 0755) != 0 && errno != EEXIST) return 0.0;
 
     char objs[11][192];
@@ -748,7 +748,7 @@ static double measure_cold_musl_build_s(void) {
             av[k++] = "-fmerge-all-constants";
             if (i == 0) av[k++] = "-DIGNI_HEADLESS_ONLY";
             if (i == 4) av[k++] = "-pthread";
-            if (i == 5 || i == 6) av[k++] = "-DIUI_MINIPNG";
+            if (i == 5 || i == 6) av[k++] = "-DIG_MINIPNG";
             if (i == 7) av[k++] = "-Ibuild";
             av[k++] = "-c";
             av[k++] = (char *)k_srcs[i];
@@ -847,7 +847,7 @@ static double measure_cmd_median3(char *const argv[], int *out_rc) {
 static int run_check_loc(const char *out_path) {
     baseline_t base = load_baseline(out_path);
     if (!base.loaded || base.loc_framework == 0u || base.loc_combined == 0u) {
-        fprintf(stderr, "FAIL: %s missing or lacks IUI_BENCH_LOC_FRAMEWORK_TOTAL — run 'make update-benchmarks'\n",
+        fprintf(stderr, "FAIL: %s missing or lacks IG_BENCH_LOC_FRAMEWORK_TOTAL — run 'make update-benchmarks'\n",
                 out_path);
         return 1;
     }
@@ -941,9 +941,9 @@ int main(int argc, char **argv) {
 
     /* 3. Exact Binary Footprints */
     uint64_t core_wasm_raw = 0u, core_wasm_gz = 0u, core_wasm_br = 0u;
-    if (file_exists_nonempty("build/igniteui_core.wasm", &core_wasm_raw)) {
-        core_wasm_gz = measure_compressed_bytes("gzip", "build/igniteui_core.wasm");
-        core_wasm_br = measure_compressed_bytes("brotli", "build/igniteui_core.wasm");
+    if (file_exists_nonempty("build/igni_core.wasm", &core_wasm_raw)) {
+        core_wasm_gz = measure_compressed_bytes("gzip", "build/igni_core.wasm");
+        core_wasm_br = measure_compressed_bytes("brotli", "build/igni_core.wasm");
     } else if (base.core_wasm_raw > 0u) {
         core_wasm_raw = base.core_wasm_raw;
         core_wasm_gz  = base.core_wasm_gz;
@@ -951,9 +951,9 @@ int main(int argc, char **argv) {
     }
 
     uint64_t hello_wasm_raw = 0u, hello_wasm_gz = 0u, hello_wasm_br = 0u;
-    if (file_exists_nonempty("site/ignite_hello.wasm", &hello_wasm_raw)) {
-        hello_wasm_gz = measure_compressed_bytes("gzip", "site/ignite_hello.wasm");
-        hello_wasm_br = measure_compressed_bytes("brotli", "site/ignite_hello.wasm");
+    if (file_exists_nonempty("site/igni_hello.wasm", &hello_wasm_raw)) {
+        hello_wasm_gz = measure_compressed_bytes("gzip", "site/igni_hello.wasm");
+        hello_wasm_br = measure_compressed_bytes("brotli", "site/igni_hello.wasm");
     } else if (base.hello_wasm_raw > 0u) {
         hello_wasm_raw = base.hello_wasm_raw;
         hello_wasm_gz  = base.hello_wasm_gz;
@@ -961,9 +961,9 @@ int main(int argc, char **argv) {
     }
 
     uint64_t site_wasm_raw = 0u, site_wasm_gz = 0u, site_wasm_br = 0u;
-    if (file_exists_nonempty("site/ignite_site.wasm", &site_wasm_raw)) {
-        site_wasm_gz = measure_compressed_bytes("gzip", "site/ignite_site.wasm");
-        site_wasm_br = measure_compressed_bytes("brotli", "site/ignite_site.wasm");
+    if (file_exists_nonempty("site/igni_site.wasm", &site_wasm_raw)) {
+        site_wasm_gz = measure_compressed_bytes("gzip", "site/igni_site.wasm");
+        site_wasm_br = measure_compressed_bytes("brotli", "site/igni_site.wasm");
     } else if (base.site_wasm_raw > 0u) {
         site_wasm_raw = base.site_wasm_raw;
         site_wasm_gz  = base.site_wasm_gz;
@@ -972,13 +972,13 @@ int main(int argc, char **argv) {
 
     uint64_t hello_linux = 0u, site_linux = 0u;
     bool native_live = false;
-    if (!ci_mode && file_exists_nonempty("bin/release/ignite-ui-hello", &hello_linux) &&
-        file_exists_nonempty("bin/release/ignite-ui-site", &site_linux)) {
+    if (!ci_mode && file_exists_nonempty("bin/release/igni-hello", &hello_linux) &&
+        file_exists_nonempty("bin/release/igni-site", &site_linux)) {
         native_live = true;
-    } else if (!ci_mode && file_exists_nonempty("bin/ignite-ui-hello", NULL) &&
-               file_exists_nonempty("bin/ignite-ui-site", NULL)) {
-        hello_linux = measure_stripped_copy_bytes("bin/ignite-ui-hello");
-        site_linux  = measure_stripped_copy_bytes("bin/ignite-ui-site");
+    } else if (!ci_mode && file_exists_nonempty("bin/igni-hello", NULL) &&
+               file_exists_nonempty("bin/igni-site", NULL)) {
+        hello_linux = measure_stripped_copy_bytes("bin/igni-hello");
+        site_linux  = measure_stripped_copy_bytes("bin/igni-site");
         native_live = (hello_linux > 0u && site_linux > 0u);
     } else {
         hello_linux = base.hello_linux_bytes;
@@ -1005,9 +1005,9 @@ int main(int argc, char **argv) {
 
     /* Measure browser host JS + WebGPU shader transfer (included in real browser first-load!) */
     uint64_t host_js_raw = 0u, host_js_gz = 0u, host_js_br = 0u;
-    if (file_exists_nonempty("site/ignite_host.js", &host_js_raw)) {
-        host_js_gz = measure_compressed_bytes("gzip", "site/ignite_host.js");
-        host_js_br = measure_compressed_bytes("brotli", "site/ignite_host.js");
+    if (file_exists_nonempty("site/igni_host.js", &host_js_raw)) {
+        host_js_gz = measure_compressed_bytes("gzip", "site/igni_host.js");
+        host_js_br = measure_compressed_bytes("brotli", "site/igni_host.js");
     }
     uint64_t wgsl_raw = 0u, wgsl_gz = 0u, wgsl_br = 0u;
     measure_dir_transfer("site/shaders/webgpu", ".wgsl", &wgsl_raw, &wgsl_gz, &wgsl_br);
@@ -1051,8 +1051,8 @@ int main(int argc, char **argv) {
     if (igni_bin) {
         /* Build live file list for `igni lint` */
         char lint_paths[128][512];
-        snprintf(lint_paths[lint_files++], 512u, "include/igniteui/igniteui.h");
-        collect_dir_files("include/igniteui/core", ".h", lint_paths, &lint_files, 128u);
+        snprintf(lint_paths[lint_files++], 512u, "include/igni/igni.h");
+        collect_dir_files("include/igni/core", ".h", lint_paths, &lint_files, 128u);
         collect_dir_files("src/core", ".c", lint_paths, &lint_files, 128u);
         if (file_exists_nonempty("examples/hello_app/main.c", NULL))
             snprintf(lint_paths[lint_files++], 512u, "examples/hello_app/main.c");
@@ -1116,9 +1116,9 @@ int main(int argc, char **argv) {
     double   audit_explore_s   = base.audit_explore_s;
     bool     gpu_timings_live  = false;
 
-    if (!ci_mode && igni_bin && is_executable("./bin/ignite-ui-site") && has_vulkan_icd()) {
+    if (!ci_mode && igni_bin && is_executable("./bin/igni-site") && has_vulkan_icd()) {
         char *v20_av[] = {
-            (char *)igni_bin, "verify", "--bin", "./bin/ignite-ui-site",
+            (char *)igni_bin, "verify", "--bin", "./bin/igni-site",
             "--view", "home:", "--view", "components:--route #/components",
             "--view", "examples:--route #/examples",
             "--view", "docs:--route #/docs", "--view", "studio:--route #/studio",
@@ -1137,7 +1137,7 @@ int main(int argc, char **argv) {
         gpu_timings_live  = true;
 
         char *aud_av[] = {
-            (char *)igni_bin, "audit", "--bin", "./bin/ignite-ui-site", "--explore",
+            (char *)igni_bin, "audit", "--bin", "./bin/igni-site", "--explore",
             "--routes", "/,#/manifesto,#/components,#/components/buttons,#/components/selection,"
                         "#/components/sliders,#/components/text-inputs,#/components/prose,#/components/textarea,"
                         "#/components/layout-nav,#/components/data-views,#/components/overlays-nav,#/components/shader-canvas,"
@@ -1295,8 +1295,8 @@ int main(int argc, char **argv) {
     }
 
     fprintf(fp,
-        "#ifndef IGNITE_FLAGSHIP_SITE_BENCHMARKS_DATA_H\n"
-        "#define IGNITE_FLAGSHIP_SITE_BENCHMARKS_DATA_H\n"
+        "#ifndef IGNI_FLAGSHIP_SITE_BENCHMARKS_DATA_H\n"
+        "#define IGNI_FLAGSHIP_SITE_BENCHMARKS_DATA_H\n"
         "\n"
         "/*\n"
         " * AUTO-GENERATED by tools/gen_benchmarks.c (%s).\n"
@@ -1304,93 +1304,93 @@ int main(int argc, char **argv) {
         " */\n"
         "\n"
         "/* ==================== 1. Provenance & Environment ==================== */\n"
-        "#define IUI_BENCH_MODE                  \"%s\"\n"
-        "#define IUI_BENCH_ENV_LABEL             \"%s\"\n"
-        "#define IUI_BENCH_GIT_SHA               \"%s\"\n"
-        "#define IUI_BENCH_DATE_UTC              \"%s\"\n"
-        "#define IUI_BENCH_STAMP_STR             \"%s\"\n"
-        "#define IUI_BENCH_CI_STAMP_STR          \"%s\"\n"
-        "#define IUI_BENCH_HW_STAMP_STR          \"%s\"\n"
+        "#define IG_BENCH_MODE                  \"%s\"\n"
+        "#define IG_BENCH_ENV_LABEL             \"%s\"\n"
+        "#define IG_BENCH_GIT_SHA               \"%s\"\n"
+        "#define IG_BENCH_DATE_UTC              \"%s\"\n"
+        "#define IG_BENCH_STAMP_STR             \"%s\"\n"
+        "#define IG_BENCH_CI_STAMP_STR          \"%s\"\n"
+        "#define IG_BENCH_HW_STAMP_STR          \"%s\"\n"
         "\n"
         "/* ==================== 2. Binary Footprints (Raw / gzip-9 / Brotli-9) ==================== */\n"
-        "#define IUI_BENCH_CORE_WASM_RAW_BYTES   %lluu\n"
-        "#define IUI_BENCH_CORE_WASM_GZ_BYTES    %lluu\n"
-        "#define IUI_BENCH_CORE_WASM_BR_BYTES    %lluu\n"
-        "#define IUI_BENCH_CORE_WASM_RAW_STR     \"%s\"\n"
-        "#define IUI_BENCH_CORE_WASM_GZ_STR      \"%s\"\n"
-        "#define IUI_BENCH_CORE_WASM_BR_STR      \"%s\"\n"
-        "#define IUI_BENCH_CORE_WASM_PAIR_STR    \"%s\"\n"
-        "#define IUI_BENCH_CORE_WASM_PAREN_STR   \"%s\"\n"
+        "#define IG_BENCH_CORE_WASM_RAW_BYTES   %lluu\n"
+        "#define IG_BENCH_CORE_WASM_GZ_BYTES    %lluu\n"
+        "#define IG_BENCH_CORE_WASM_BR_BYTES    %lluu\n"
+        "#define IG_BENCH_CORE_WASM_RAW_STR     \"%s\"\n"
+        "#define IG_BENCH_CORE_WASM_GZ_STR      \"%s\"\n"
+        "#define IG_BENCH_CORE_WASM_BR_STR      \"%s\"\n"
+        "#define IG_BENCH_CORE_WASM_PAIR_STR    \"%s\"\n"
+        "#define IG_BENCH_CORE_WASM_PAREN_STR   \"%s\"\n"
         "\n"
-        "#define IUI_BENCH_HELLO_WASM_RAW_BYTES  %lluu\n"
-        "#define IUI_BENCH_HELLO_WASM_GZ_BYTES   %lluu\n"
-        "#define IUI_BENCH_HELLO_WASM_BR_BYTES   %lluu\n"
-        "#define IUI_BENCH_HELLO_WASM_RAW_STR    \"%s\"\n"
-        "#define IUI_BENCH_HELLO_WASM_GZ_STR     \"%s\"\n"
-        "#define IUI_BENCH_HELLO_WASM_BR_STR     \"%s\"\n"
-        "#define IUI_BENCH_HELLO_WASM_FULL_STR   \"%s\"\n"
-        "#define IUI_BENCH_HELLO_WASM_BR_FULL_STR \"%s\"\n"
+        "#define IG_BENCH_HELLO_WASM_RAW_BYTES  %lluu\n"
+        "#define IG_BENCH_HELLO_WASM_GZ_BYTES   %lluu\n"
+        "#define IG_BENCH_HELLO_WASM_BR_BYTES   %lluu\n"
+        "#define IG_BENCH_HELLO_WASM_RAW_STR    \"%s\"\n"
+        "#define IG_BENCH_HELLO_WASM_GZ_STR     \"%s\"\n"
+        "#define IG_BENCH_HELLO_WASM_BR_STR     \"%s\"\n"
+        "#define IG_BENCH_HELLO_WASM_FULL_STR   \"%s\"\n"
+        "#define IG_BENCH_HELLO_WASM_BR_FULL_STR \"%s\"\n"
         "\n"
-        "#define IUI_BENCH_SITE_WASM_RAW_BYTES   %lluu\n"
-        "#define IUI_BENCH_SITE_WASM_GZ_BYTES    %lluu\n"
-        "#define IUI_BENCH_SITE_WASM_BR_BYTES    %lluu\n"
-        "#define IUI_BENCH_SITE_WASM_RAW_STR     \"%s\"\n"
-        "#define IUI_BENCH_SITE_WASM_GZ_STR      \"%s\"\n"
-        "#define IUI_BENCH_SITE_WASM_BR_STR      \"%s\"\n"
-        "#define IUI_BENCH_SITE_WASM_FULL_STR    \"%s\"\n"
-        "#define IUI_BENCH_SITE_WASM_BR_FULL_STR \"%s\"\n"
+        "#define IG_BENCH_SITE_WASM_RAW_BYTES   %lluu\n"
+        "#define IG_BENCH_SITE_WASM_GZ_BYTES    %lluu\n"
+        "#define IG_BENCH_SITE_WASM_BR_BYTES    %lluu\n"
+        "#define IG_BENCH_SITE_WASM_RAW_STR     \"%s\"\n"
+        "#define IG_BENCH_SITE_WASM_GZ_STR      \"%s\"\n"
+        "#define IG_BENCH_SITE_WASM_BR_STR      \"%s\"\n"
+        "#define IG_BENCH_SITE_WASM_FULL_STR    \"%s\"\n"
+        "#define IG_BENCH_SITE_WASM_BR_FULL_STR \"%s\"\n"
         "\n"
-        "#define IUI_BENCH_HOST_JS_RAW_BYTES     %lluu\n"
-        "#define IUI_BENCH_HOST_JS_BR_BYTES      %lluu\n"
-        "#define IUI_BENCH_HOST_JS_RAW_STR       \"%s\"\n"
-        "#define IUI_BENCH_HOST_JS_BR_STR        \"%s\"\n"
-        "#define IUI_BENCH_WEBGPU_SHADERS_RAW_BYTES %lluu\n"
-        "#define IUI_BENCH_WEBGPU_SHADERS_BR_BYTES  %lluu\n"
-        "#define IUI_BENCH_WEB_SHELL_RAW_BYTES   %lluu\n"
-        "#define IUI_BENCH_WEB_SHELL_GZ_BYTES    %lluu\n"
-        "#define IUI_BENCH_WEB_SHELL_BR_BYTES    %lluu\n"
-        "#define IUI_BENCH_WEB_SHELL_RAW_STR     \"%s\"\n"
-        "#define IUI_BENCH_WEB_SHELL_GZ_STR      \"%s\"\n"
-        "#define IUI_BENCH_WEB_SHELL_BR_STR      \"%s\"\n"
-        "#define IUI_BENCH_HELLO_WEB_TOTAL_RAW_STR \"%s\"\n"
-        "#define IUI_BENCH_HELLO_WEB_TOTAL_GZ_STR  \"%s\"\n"
-        "#define IUI_BENCH_HELLO_WEB_TOTAL_BR_STR  \"%s\"\n"
-        "#define IUI_BENCH_SITE_WEB_TOTAL_RAW_STR  \"%s\"\n"
-        "#define IUI_BENCH_SITE_WEB_TOTAL_GZ_STR   \"%s\"\n"
-        "#define IUI_BENCH_SITE_WEB_TOTAL_BR_STR   \"%s\"\n"
+        "#define IG_BENCH_HOST_JS_RAW_BYTES     %lluu\n"
+        "#define IG_BENCH_HOST_JS_BR_BYTES      %lluu\n"
+        "#define IG_BENCH_HOST_JS_RAW_STR       \"%s\"\n"
+        "#define IG_BENCH_HOST_JS_BR_STR        \"%s\"\n"
+        "#define IG_BENCH_WEBGPU_SHADERS_RAW_BYTES %lluu\n"
+        "#define IG_BENCH_WEBGPU_SHADERS_BR_BYTES  %lluu\n"
+        "#define IG_BENCH_WEB_SHELL_RAW_BYTES   %lluu\n"
+        "#define IG_BENCH_WEB_SHELL_GZ_BYTES    %lluu\n"
+        "#define IG_BENCH_WEB_SHELL_BR_BYTES    %lluu\n"
+        "#define IG_BENCH_WEB_SHELL_RAW_STR     \"%s\"\n"
+        "#define IG_BENCH_WEB_SHELL_GZ_STR      \"%s\"\n"
+        "#define IG_BENCH_WEB_SHELL_BR_STR      \"%s\"\n"
+        "#define IG_BENCH_HELLO_WEB_TOTAL_RAW_STR \"%s\"\n"
+        "#define IG_BENCH_HELLO_WEB_TOTAL_GZ_STR  \"%s\"\n"
+        "#define IG_BENCH_HELLO_WEB_TOTAL_BR_STR  \"%s\"\n"
+        "#define IG_BENCH_SITE_WEB_TOTAL_RAW_STR  \"%s\"\n"
+        "#define IG_BENCH_SITE_WEB_TOTAL_GZ_STR   \"%s\"\n"
+        "#define IG_BENCH_SITE_WEB_TOTAL_BR_STR   \"%s\"\n"
         "\n"
-        "#define IUI_BENCH_HELLO_LINUX_BYTES     %lluu\n"
-        "#define IUI_BENCH_HELLO_LINUX_STR       \"%s\"\n"
-        "#define IUI_BENCH_SITE_LINUX_BYTES      %lluu\n"
-        "#define IUI_BENCH_SITE_LINUX_STR        \"%s\"\n"
-        "#define IUI_BENCH_SITE_LINUX_MB_STR     \"%s\"\n"
-        "#define IUI_BENCH_NATIVE_LIVE           %d\n"
+        "#define IG_BENCH_HELLO_LINUX_BYTES     %lluu\n"
+        "#define IG_BENCH_HELLO_LINUX_STR       \"%s\"\n"
+        "#define IG_BENCH_SITE_LINUX_BYTES      %lluu\n"
+        "#define IG_BENCH_SITE_LINUX_STR        \"%s\"\n"
+        "#define IG_BENCH_SITE_LINUX_MB_STR     \"%s\"\n"
+        "#define IG_BENCH_NATIVE_LIVE           %d\n"
         "\n"
-        "#define IUI_BENCH_IGNI_MUSL_BYTES       %lluu\n"
-        "#define IUI_BENCH_IGNI_MUSL_STR         \"%s\"\n"
+        "#define IG_BENCH_IGNI_MUSL_BYTES       %lluu\n"
+        "#define IG_BENCH_IGNI_MUSL_STR         \"%s\"\n"
         "\n"
-        "#define IUI_BENCH_CC_WASM_RAW_BYTES     %lluu\n"
-        "#define IUI_BENCH_CC_WASM_GZ_BYTES      %lluu\n"
-        "#define IUI_BENCH_CC_WASM_BR_BYTES      %lluu\n"
-        "#define IUI_BENCH_CC_WASM_RAW_STR       \"%s\"\n"
-        "#define IUI_BENCH_CC_WASM_GZ_STR        \"%s\"\n"
-        "#define IUI_BENCH_CC_WASM_BR_STR        \"%s\"\n"
-        "#define IUI_BENCH_STUDIO_SDK_RAW_BYTES  %lluu\n"
-        "#define IUI_BENCH_STUDIO_SDK_BR_BYTES   %lluu\n"
-        "#define IUI_BENCH_STUDIO_TOTAL_BR_BYTES %lluu\n"
-        "#define IUI_BENCH_STUDIO_TOTAL_BR_STR   \"%s\"\n"
+        "#define IG_BENCH_CC_WASM_RAW_BYTES     %lluu\n"
+        "#define IG_BENCH_CC_WASM_GZ_BYTES      %lluu\n"
+        "#define IG_BENCH_CC_WASM_BR_BYTES      %lluu\n"
+        "#define IG_BENCH_CC_WASM_RAW_STR       \"%s\"\n"
+        "#define IG_BENCH_CC_WASM_GZ_STR        \"%s\"\n"
+        "#define IG_BENCH_CC_WASM_BR_STR        \"%s\"\n"
+        "#define IG_BENCH_STUDIO_SDK_RAW_BYTES  %lluu\n"
+        "#define IG_BENCH_STUDIO_SDK_BR_BYTES   %lluu\n"
+        "#define IG_BENCH_STUDIO_TOTAL_BR_BYTES %lluu\n"
+        "#define IG_BENCH_STUDIO_TOTAL_BR_STR   \"%s\"\n"
         "\n"
-        "#define IUI_BENCH_HELLO_PAIR_STR        IUI_BENCH_HELLO_WASM_FULL_STR \" / \" IUI_BENCH_HELLO_LINUX_STR\n"
-        "#define IUI_BENCH_SITE_PAIR_STR         IUI_BENCH_SITE_WASM_FULL_STR \" / \" IUI_BENCH_SITE_LINUX_STR\n"
+        "#define IG_BENCH_HELLO_PAIR_STR        IG_BENCH_HELLO_WASM_FULL_STR \" / \" IG_BENCH_HELLO_LINUX_STR\n"
+        "#define IG_BENCH_SITE_PAIR_STR         IG_BENCH_SITE_WASM_FULL_STR \" / \" IG_BENCH_SITE_LINUX_STR\n"
         "\n"
         "/* Logarithmic footprint bar widths (64 KB floor -> 150 MB Electron reference = 100%%) */\n"
-        "#define IUI_BENCH_BAR_HELLO_WASM_PCT    %.1ff\n"
-        "#define IUI_BENCH_BAR_HELLO_LINUX_PCT   %.1ff\n"
-        "#define IUI_BENCH_BAR_SITE_WASM_PCT     %.1ff\n"
-        "#define IUI_BENCH_BAR_SITE_LINUX_PCT    %.1ff\n"
-        "#define IUI_BENCH_BAR_GPUI_PCT          %.1ff\n"
-        "#define IUI_BENCH_BAR_QT6_PCT           %.1ff\n"
-        "#define IUI_BENCH_BAR_ELECTRON_PCT      %.1ff\n"
+        "#define IG_BENCH_BAR_HELLO_WASM_PCT    %.1ff\n"
+        "#define IG_BENCH_BAR_HELLO_LINUX_PCT   %.1ff\n"
+        "#define IG_BENCH_BAR_SITE_WASM_PCT     %.1ff\n"
+        "#define IG_BENCH_BAR_SITE_LINUX_PCT    %.1ff\n"
+        "#define IG_BENCH_BAR_GPUI_PCT          %.1ff\n"
+        "#define IG_BENCH_BAR_QT6_PCT           %.1ff\n"
+        "#define IG_BENCH_BAR_ELECTRON_PCT      %.1ff\n"
         "\n",
         ci_mode ? "make update-benchmarks-ci" : "make update-benchmarks",
         ci_mode ? "ci" : "local",
@@ -1420,35 +1420,35 @@ int main(int argc, char **argv) {
 
     fprintf(fp,
         "/* ==================== 3. Core Engine Benchmarks (bench_m1_core, median of 3) ==================== */\n"
-        "#define IUI_BENCH_MOUNT_MS              %.2ff\n"
-        "#define IUI_BENCH_MOUNT_MS_STR          \"%.1f ms\"\n"
-        "#define IUI_BENCH_MOUNT_RAM_MB          %.2ff\n"
-        "#define IUI_BENCH_MOUNT_RAM_STR         \"%.1f MB\"\n"
-        "#define IUI_BENCH_MOUNT_BYTES_NODE_STR  \"%.1f B\"\n"
-        "#define IUI_BENCH_LAYOUT_MS             %.2ff\n"
-        "#define IUI_BENCH_LAYOUT_MS_STR         \"%.1f ms\"\n"
-        "#define IUI_BENCH_SUBTREE_MS            %.2ff\n"
-        "#define IUI_BENCH_SUBTREE_MS_STR        \"%.2f ms\"\n"
-        "#define IUI_BENCH_SUBTREE_VISITS        %uu\n"
-        "#define IUI_BENCH_SUBTREE_VISITS_STR    \"%u\"\n"
-        "#define IUI_BENCH_PAINT_NS              %.1ff\n"
-        "#define IUI_BENCH_PAINT_NS_STR          \"%.0f ns\"\n"
-        "#define IUI_BENCH_PAINT_LAYOUT_DELTA    %uu\n"
-        "#define IUI_BENCH_DIAMOND_NS            %.1ff\n"
-        "#define IUI_BENCH_DIAMOND_NS_STR        \"%.0f ns\"\n"
-        "#define IUI_BENCH_TEARDOWN_MS           %.2ff\n"
-        "#define IUI_BENCH_TEARDOWN_MS_STR       \"%.1f ms\"\n"
-        "#define IUI_BENCH_VSCROLL_US            %.2ff\n"
-        "#define IUI_BENCH_VSCROLL_US_STR        \"%.2f us/fr\"\n"
-        "#define IUI_BENCH_VSCROLL_MOUNTED_STR   \"%u\"\n"
-        "#define IUI_BENCH_MIXED_NODES           %uu\n"
-        "#define IUI_BENCH_MIXED_NODES_STR       \"%s\"\n"
-        "#define IUI_BENCH_MIXED_LAYOUT_MS       %.2ff\n"
-        "#define IUI_BENCH_MIXED_LAYOUT_MS_STR   \"%.2f ms\"\n"
-        "#define IUI_BENCH_RENDER_PLAN_NODES     %uu\n"
-        "#define IUI_BENCH_RENDER_PLAN_NODES_STR \"%s\"\n"
-        "#define IUI_BENCH_RENDER_PLAN_US        %.2ff\n"
-        "#define IUI_BENCH_RENDER_PLAN_US_STR    \"%.1f us\"\n"
+        "#define IG_BENCH_MOUNT_MS              %.2ff\n"
+        "#define IG_BENCH_MOUNT_MS_STR          \"%.1f ms\"\n"
+        "#define IG_BENCH_MOUNT_RAM_MB          %.2ff\n"
+        "#define IG_BENCH_MOUNT_RAM_STR         \"%.1f MB\"\n"
+        "#define IG_BENCH_MOUNT_BYTES_NODE_STR  \"%.1f B\"\n"
+        "#define IG_BENCH_LAYOUT_MS             %.2ff\n"
+        "#define IG_BENCH_LAYOUT_MS_STR         \"%.1f ms\"\n"
+        "#define IG_BENCH_SUBTREE_MS            %.2ff\n"
+        "#define IG_BENCH_SUBTREE_MS_STR        \"%.2f ms\"\n"
+        "#define IG_BENCH_SUBTREE_VISITS        %uu\n"
+        "#define IG_BENCH_SUBTREE_VISITS_STR    \"%u\"\n"
+        "#define IG_BENCH_PAINT_NS              %.1ff\n"
+        "#define IG_BENCH_PAINT_NS_STR          \"%.0f ns\"\n"
+        "#define IG_BENCH_PAINT_LAYOUT_DELTA    %uu\n"
+        "#define IG_BENCH_DIAMOND_NS            %.1ff\n"
+        "#define IG_BENCH_DIAMOND_NS_STR        \"%.0f ns\"\n"
+        "#define IG_BENCH_TEARDOWN_MS           %.2ff\n"
+        "#define IG_BENCH_TEARDOWN_MS_STR       \"%.1f ms\"\n"
+        "#define IG_BENCH_VSCROLL_US            %.2ff\n"
+        "#define IG_BENCH_VSCROLL_US_STR        \"%.2f us/fr\"\n"
+        "#define IG_BENCH_VSCROLL_MOUNTED_STR   \"%u\"\n"
+        "#define IG_BENCH_MIXED_NODES           %uu\n"
+        "#define IG_BENCH_MIXED_NODES_STR       \"%s\"\n"
+        "#define IG_BENCH_MIXED_LAYOUT_MS       %.2ff\n"
+        "#define IG_BENCH_MIXED_LAYOUT_MS_STR   \"%.2f ms\"\n"
+        "#define IG_BENCH_RENDER_PLAN_NODES     %uu\n"
+        "#define IG_BENCH_RENDER_PLAN_NODES_STR \"%s\"\n"
+        "#define IG_BENCH_RENDER_PLAN_US        %.2ff\n"
+        "#define IG_BENCH_RENDER_PLAN_US_STR    \"%.1f us\"\n"
         "\n",
         cb.mount_ms, cb.mount_ms,
         cb.mount_ram_mb, cb.mount_ram_mb, cb.mount_bytes_per_node,
@@ -1464,29 +1464,29 @@ int main(int argc, char **argv) {
 
     fprintf(fp,
         "/* ==================== 4. Toolchain & CI Speeds (live igni timings) ==================== */\n"
-        "#define IUI_BENCH_IGNI_BUILD_S          %.2ff\n"
-        "#define IUI_BENCH_IGNI_BUILD_S_STR      \"%s\"\n"
-        "#define IUI_BENCH_IGNI_BUILD_CELL_STR   \"%s\"\n"
-        "#define IUI_BENCH_LINT_MS               %.1ff\n"
-        "#define IUI_BENCH_LINT_FILES            %uu\n"
-        "#define IUI_BENCH_LINT_MS_STR           \"%s\"\n"
-        "#define IUI_BENCH_LINT_FILES_STR        \"%u\"\n"
-        "#define IUI_BENCH_LINT_CELL_STR         \"%s (%u files)\"\n"
-        "#define IUI_BENCH_DOC_MS                %.1ff\n"
-        "#define IUI_BENCH_SCHEMA_MS             %.1ff\n"
-        "#define IUI_BENCH_DOC_MS_STR            \"%s\"\n"
-        "#define IUI_BENCH_SCHEMA_MS_STR         \"%s\"\n"
-        "#define IUI_BENCH_DOC_SCHEMA_CELL_STR   \"%s\"\n"
-        "#define IUI_BENCH_DOCTOR_MS             %.1ff\n"
-        "#define IUI_BENCH_DOCTOR_MS_STR         \"%s\"\n"
-        "#define IUI_BENCH_VERIFY_FAST_MS        %.1ff\n"
-        "#define IUI_BENCH_VERIFY_FAST_CASES     %uu\n"
-        "#define IUI_BENCH_VERIFY_FAST_S_STR     \"%s\"\n"
-        "#define IUI_BENCH_VERIFY_CELL_STR       \"%s\"\n"
-        "#define IUI_BENCH_AUDIT_EXPLORE_S       %.2ff\n"
-        "#define IUI_BENCH_AUDIT_EXPLORE_S_STR   \"%s\"\n"
-        "#define IUI_BENCH_AUDIT_CELL_STR        \"%s\"\n"
-        "#define IUI_BENCH_GPU_TIMINGS_LIVE      %d\n"
+        "#define IG_BENCH_IGNI_BUILD_S          %.2ff\n"
+        "#define IG_BENCH_IGNI_BUILD_S_STR      \"%s\"\n"
+        "#define IG_BENCH_IGNI_BUILD_CELL_STR   \"%s\"\n"
+        "#define IG_BENCH_LINT_MS               %.1ff\n"
+        "#define IG_BENCH_LINT_FILES            %uu\n"
+        "#define IG_BENCH_LINT_MS_STR           \"%s\"\n"
+        "#define IG_BENCH_LINT_FILES_STR        \"%u\"\n"
+        "#define IG_BENCH_LINT_CELL_STR         \"%s (%u files)\"\n"
+        "#define IG_BENCH_DOC_MS                %.1ff\n"
+        "#define IG_BENCH_SCHEMA_MS             %.1ff\n"
+        "#define IG_BENCH_DOC_MS_STR            \"%s\"\n"
+        "#define IG_BENCH_SCHEMA_MS_STR         \"%s\"\n"
+        "#define IG_BENCH_DOC_SCHEMA_CELL_STR   \"%s\"\n"
+        "#define IG_BENCH_DOCTOR_MS             %.1ff\n"
+        "#define IG_BENCH_DOCTOR_MS_STR         \"%s\"\n"
+        "#define IG_BENCH_VERIFY_FAST_MS        %.1ff\n"
+        "#define IG_BENCH_VERIFY_FAST_CASES     %uu\n"
+        "#define IG_BENCH_VERIFY_FAST_S_STR     \"%s\"\n"
+        "#define IG_BENCH_VERIFY_CELL_STR       \"%s\"\n"
+        "#define IG_BENCH_AUDIT_EXPLORE_S       %.2ff\n"
+        "#define IG_BENCH_AUDIT_EXPLORE_S_STR   \"%s\"\n"
+        "#define IG_BENCH_AUDIT_CELL_STR        \"%s\"\n"
+        "#define IG_BENCH_GPU_TIMINGS_LIVE      %d\n"
         "\n",
         igni_build_s, build_s_str, build_cell,
         lint_ms, lint_files, lint_ms_s, lint_files, lint_ms_s, lint_files,
@@ -1498,41 +1498,41 @@ int main(int argc, char **argv) {
 
     fprintf(fp,
         "/* ==================== 5. Catalog & Framework Counts (igni schema + headers) ==================== */\n"
-        "#define IUI_BENCH_COMPONENT_COUNT       %uu\n"
-        "#define IUI_BENCH_COMPONENT_COUNT_STR   \"%u\"\n"
-        "#define IUI_BENCH_TOOL_COUNT            %uu\n"
-        "#define IUI_BENCH_TOOL_COUNT_STR        \"%u\"\n"
-        "#define IUI_BENCH_AUDIT_RULE_COUNT      %uu\n"
-        "#define IUI_BENCH_AUDIT_RULE_COUNT_STR  \"%u\"\n"
-        "#define IUI_BENCH_ICON_COUNT            %uu\n"
-        "#define IUI_BENCH_ICON_COUNT_STR        \"%u\"\n"
-        "#define IUI_BENCH_SKILL_COUNT           %uu\n"
-        "#define IUI_BENCH_SKILL_COUNT_STR       \"%u\"\n"
-        "#define IUI_BENCH_API_SYM_COUNT         %uu\n"
-        "#define IUI_BENCH_API_SYM_COUNT_STR     \"%u\"\n"
-        "#define IUI_BENCH_MATRIX_CASES          %uu\n"
-        "#define IUI_BENCH_MATRIX_CASES_STR      \"%u\"\n"
+        "#define IG_BENCH_COMPONENT_COUNT       %uu\n"
+        "#define IG_BENCH_COMPONENT_COUNT_STR   \"%u\"\n"
+        "#define IG_BENCH_TOOL_COUNT            %uu\n"
+        "#define IG_BENCH_TOOL_COUNT_STR        \"%u\"\n"
+        "#define IG_BENCH_AUDIT_RULE_COUNT      %uu\n"
+        "#define IG_BENCH_AUDIT_RULE_COUNT_STR  \"%u\"\n"
+        "#define IG_BENCH_ICON_COUNT            %uu\n"
+        "#define IG_BENCH_ICON_COUNT_STR        \"%u\"\n"
+        "#define IG_BENCH_SKILL_COUNT           %uu\n"
+        "#define IG_BENCH_SKILL_COUNT_STR       \"%u\"\n"
+        "#define IG_BENCH_API_SYM_COUNT         %uu\n"
+        "#define IG_BENCH_API_SYM_COUNT_STR     \"%u\"\n"
+        "#define IG_BENCH_MATRIX_CASES          %uu\n"
+        "#define IG_BENCH_MATRIX_CASES_STR      \"%u\"\n"
         "\n"
         "/* ==================== 6. Exact Codebase Line Counts (Pure-C11 newline counter) ==================== */\n"
-        "#define IUI_BENCH_LOC_HEADERS           %lluu\n"
-        "#define IUI_BENCH_LOC_HEADERS_STR       \"%s\"\n"
-        "#define IUI_BENCH_LOC_CORE              %lluu\n"
-        "#define IUI_BENCH_LOC_CORE_STR          \"%s\"\n"
-        "#define IUI_BENCH_LOC_NATIVE            %lluu\n"
-        "#define IUI_BENCH_LOC_NATIVE_STR        \"%s\"\n"
-        "#define IUI_BENCH_LOC_WASM              %lluu\n"
-        "#define IUI_BENCH_LOC_WASM_STR          \"%s\"\n"
-        "#define IUI_BENCH_LOC_SHADERS           %lluu\n"
-        "#define IUI_BENCH_LOC_SHADERS_STR       \"%s\"\n"
-        "#define IUI_BENCH_LOC_FRAMEWORK_TOTAL   %lluu\n"
-        "#define IUI_BENCH_LOC_FRAMEWORK_STR     \"%s\"\n"
-        "#define IUI_BENCH_LOC_FRAMEWORK_SHORT   \"%s\"\n"
-        "#define IUI_BENCH_LOC_FRAMEWORK_ROUNDK  \"%s\"\n"
-        "#define IUI_BENCH_LOC_TOOLS             %lluu\n"
-        "#define IUI_BENCH_LOC_TOOLS_STR         \"%s\"\n"
-        "#define IUI_BENCH_LOC_COMBINED_TOTAL    %lluu\n"
-        "#define IUI_BENCH_LOC_COMBINED_STR      \"%s\"\n"
-        "#define IUI_BENCH_LOC_COMBINED_SHORT    \"%s\"\n"
+        "#define IG_BENCH_LOC_HEADERS           %lluu\n"
+        "#define IG_BENCH_LOC_HEADERS_STR       \"%s\"\n"
+        "#define IG_BENCH_LOC_CORE              %lluu\n"
+        "#define IG_BENCH_LOC_CORE_STR          \"%s\"\n"
+        "#define IG_BENCH_LOC_NATIVE            %lluu\n"
+        "#define IG_BENCH_LOC_NATIVE_STR        \"%s\"\n"
+        "#define IG_BENCH_LOC_WASM              %lluu\n"
+        "#define IG_BENCH_LOC_WASM_STR          \"%s\"\n"
+        "#define IG_BENCH_LOC_SHADERS           %lluu\n"
+        "#define IG_BENCH_LOC_SHADERS_STR       \"%s\"\n"
+        "#define IG_BENCH_LOC_FRAMEWORK_TOTAL   %lluu\n"
+        "#define IG_BENCH_LOC_FRAMEWORK_STR     \"%s\"\n"
+        "#define IG_BENCH_LOC_FRAMEWORK_SHORT   \"%s\"\n"
+        "#define IG_BENCH_LOC_FRAMEWORK_ROUNDK  \"%s\"\n"
+        "#define IG_BENCH_LOC_TOOLS             %lluu\n"
+        "#define IG_BENCH_LOC_TOOLS_STR         \"%s\"\n"
+        "#define IG_BENCH_LOC_COMBINED_TOTAL    %lluu\n"
+        "#define IG_BENCH_LOC_COMBINED_STR      \"%s\"\n"
+        "#define IG_BENCH_LOC_COMBINED_SHORT    \"%s\"\n"
         "\n",
         comp_count, comp_count,
         tool_count, tool_count,
@@ -1552,33 +1552,33 @@ int main(int argc, char **argv) {
 
     fprintf(fp,
         "/* ==================== 7. Methodology & Provenance Footnotes ==================== */\n"
-        "#define IUI_BENCH_FOOTNOTE_FOOTPRINT \\\n"
+        "#define IG_BENCH_FOOTNOTE_FOOTPRINT \\\n"
         "    \"Native Linux binaries embed Wayland protocol glue, the Vulkan GPU renderer, and SPIR-V shaders while dynamically linking system Wayland, Vulkan, FreeType, and HarfBuzz libraries. \" \\\n"
-        "    \"Browser WebAssembly apps also load ignite_host.js + GPU shaders (\" IUI_BENCH_WEB_SHELL_RAW_STR \" raw / \" IUI_BENCH_WEB_SHELL_BR_STR \" Brotli), bringing full first-load transfer to \" \\\n"
-        "    IUI_BENCH_HELLO_WEB_TOTAL_BR_STR \" Brotli (Hello) or \" IUI_BENCH_SITE_WEB_TOTAL_BR_STR \" Brotli (Full Site). \" \\\n"
-        "    \"Headless core engine: \" IUI_BENCH_CORE_WASM_PAIR_STR \" WASM; lazy Studio C11 compiler (xcc + headers): \" IUI_BENCH_STUDIO_TOTAL_BR_STR \" Brotli. \" \\\n"
+        "    \"Browser WebAssembly apps also load igni_host.js + GPU shaders (\" IG_BENCH_WEB_SHELL_RAW_STR \" raw / \" IG_BENCH_WEB_SHELL_BR_STR \" Brotli), bringing full first-load transfer to \" \\\n"
+        "    IG_BENCH_HELLO_WEB_TOTAL_BR_STR \" Brotli (Hello) or \" IG_BENCH_SITE_WEB_TOTAL_BR_STR \" Brotli (Full Site). \" \\\n"
+        "    \"Headless core engine: \" IG_BENCH_CORE_WASM_PAIR_STR \" WASM; lazy Studio C11 compiler (xcc + headers): \" IG_BENCH_STUDIO_TOTAL_BR_STR \" Brotli. \" \\\n"
         "    \"%s\"\n"
         "\n"
-        "#define IUI_BENCH_FOOTNOTE_CORE \\\n"
-        "    \"Core timings are the median of 3 runs of bench_m1_core (gcc -O2). \" IUI_BENCH_CI_STAMP_STR \".\"\n"
+        "#define IG_BENCH_FOOTNOTE_CORE \\\n"
+        "    \"Core timings are the median of 3 runs of bench_m1_core (gcc -O2). \" IG_BENCH_CI_STAMP_STR \".\"\n"
         "\n"
-        "#define IUI_BENCH_FOOTNOTE_TOOLCHAIN \\\n"
+        "#define IG_BENCH_FOOTNOTE_TOOLCHAIN \\\n"
         "    \"Methodology: igni CLI timings are measured live (cold parallel static musl build, median-of-3 lint, doc, schema, and doctor). \" \\\n"
         "    \"%s\" \\\n"
         "    \"Typical Stack ranges reflect documented ecosystem norms for Playwright + Chromium, ESLint/Stylelint, Vite HMR, Storybook, and Cargo. \" \\\n"
-        "    \"CLI/WASM: \" IUI_BENCH_CI_STAMP_STR \".\"\n"
+        "    \"CLI/WASM: \" IG_BENCH_CI_STAMP_STR \".\"\n"
         "\n"
-        "#define IUI_BENCH_FOOTNOTE_CODEBASE \\\n"
-        "    \"Framework + complete unified igni CLI toolchain combined: \" IUI_BENCH_LOC_COMBINED_SHORT \" lines (\" IUI_BENCH_LOC_COMBINED_STR \" exact lines across include/, src/, framework shaders/, site/ignite_host.js, and tools/ — excluding example apps, example shaders, and test suites). \" \\\n"
-        "    \"Counted directly in pure C11 with zero external scripts. \" IUI_BENCH_CI_STAMP_STR \".\"\n"
+        "#define IG_BENCH_FOOTNOTE_CODEBASE \\\n"
+        "    \"Framework + complete unified igni CLI toolchain combined: \" IG_BENCH_LOC_COMBINED_SHORT \" lines (\" IG_BENCH_LOC_COMBINED_STR \" exact lines across include/, src/, framework shaders/, site/igni_host.js, and tools/ — excluding example apps, example shaders, and test suites). \" \\\n"
+        "    \"Counted directly in pure C11 with zero external scripts. \" IG_BENCH_CI_STAMP_STR \".\"\n"
         "\n"
-        "#endif /* IGNITE_FLAGSHIP_SITE_BENCHMARKS_DATA_H */\n",
+        "#endif /* IGNI_FLAGSHIP_SITE_BENCHMARKS_DATA_H */\n",
         native_live
-            ? "All WASM, CLI, and Native Linux release footprints: \" IUI_BENCH_HW_STAMP_STR \"."
-            : "WASM & CLI footprints: \" IUI_BENCH_CI_STAMP_STR \". Native Linux release sizes carried from baseline: \" IUI_BENCH_HW_STAMP_STR \".",
+            ? "All WASM, CLI, and Native Linux release footprints: \" IG_BENCH_HW_STAMP_STR \"."
+            : "WASM & CLI footprints: \" IG_BENCH_CI_STAMP_STR \". Native Linux release sizes carried from baseline: \" IG_BENCH_HW_STAMP_STR \".",
         gpu_timings_live
-            ? "Responsive verify & stateful 17-route audit rows were timed live on local Wayland+Vulkan (\" IUI_BENCH_HW_STAMP_STR \"). "
-            : "GPU-dependent verify & audit rows were carried from the last local Wayland+Vulkan baseline (\" IUI_BENCH_HW_STAMP_STR \") because this headless CI runner has no Vulkan GPU. ");
+            ? "Responsive verify & stateful 17-route audit rows were timed live on local Wayland+Vulkan (\" IG_BENCH_HW_STAMP_STR \"). "
+            : "GPU-dependent verify & audit rows were carried from the last local Wayland+Vulkan baseline (\" IG_BENCH_HW_STAMP_STR \") because this headless CI runner has no Vulkan GPU. ");
 
     if (fclose(fp) != 0) {
         fprintf(stderr, "ERROR: failed closing %s: %s\n", tmp_path, strerror(errno));

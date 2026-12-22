@@ -75,11 +75,11 @@ jobs:
       - name: Rebuild freestanding WebAssembly site with live CI benchmarks
         run: |
           make -j$(nproc) WASM_LD=wasm-ld wasm-site wasm-hello
-          test -s site/ignite_site.wasm
+          test -s site/igni_site.wasm
           test -f site/.nojekyll
           test -s site/index.html
-          test -s site/ignite_host.js
-          ls -lh site/ignite_site.wasm
+          test -s site/igni_host.js
+          ls -lh site/igni_site.wasm
 
       - name: Upload GitHub Pages site/ artifact
         uses: actions/upload-pages-artifact@v3
@@ -135,15 +135,15 @@ jobs:
 
           # 2. C11 SDK tarball (headers, static libraries, pkg-config, igni, skills)
           make install PREFIX=/usr/local DESTDIR="$PWD/dist/sdk-stage"
-          cp LICENSE README.md dist/sdk-stage/usr/local/share/ignite-ui/
-          tar -C dist/sdk-stage/usr/local -czf "dist/out/ignite-ui-sdk-${VER}-${ARCH}.tar.gz" .
+          cp LICENSE README.md dist/sdk-stage/usr/local/share/igni/
+          tar -C dist/sdk-stage/usr/local -czf "dist/out/igni-sdk-${VER}-${ARCH}.tar.gz" .
 
           # 3. Stripped native Linux demo apps
-          cp bin/release/ignite-ui-site bin/release/ignite-ui-sysmon \
-             bin/release/ignite-ui-notes bin/release/ignite-ui-hello \
+          cp bin/release/igni-site bin/release/igni-sysmon \
+             bin/release/igni-notes bin/release/igni-hello \
              dist/demos-stage/bin/
           cp LICENSE README.md dist/demos-stage/
-          tar -C dist/demos-stage -czf "dist/out/ignite-ui-demos-${VER}-${ARCH}.tar.gz" .
+          tar -C dist/demos-stage -czf "dist/out/igni-demos-${VER}-${ARCH}.tar.gz" .
 
           ls -lh dist/out
 
@@ -203,7 +203,7 @@ jobs:
           (cd dist/out && sha256sum * > SHA256SUMS.txt)
           cat dist/out/SHA256SUMS.txt
 
-          SITE_URL="${PAGES_URL:-https://ignite-ui.dev/}"
+          SITE_URL="${PAGES_URL:-https://igni.stonebreak.dev/}"
           SITE_URL="${SITE_URL%/}"
           DL_BASE="https://github.com/${REPO}/releases/download/${TAG}"
 
@@ -218,8 +218,8 @@ jobs:
           | Artifact | Linux \`x86_64\` | Linux \`arm64\` (Apple Silicon / Asahi / Pi) |
           | :--- | :--- | :--- |
           | **Static \`igni\` CLI** *(0 runtime deps)* | [\`igni-${TAG}-linux-x86_64\`](${DL_BASE}/igni-${TAG}-linux-x86_64) | [\`igni-${TAG}-linux-arm64\`](${DL_BASE}/igni-${TAG}-linux-arm64) |
-          | **C11 SDK + Agent Skills** *(headers, static libs, \`pkg-config\`, \`igni\`)* | [\`ignite-ui-sdk-${TAG}-linux-x86_64.tar.gz\`](${DL_BASE}/ignite-ui-sdk-${TAG}-linux-x86_64.tar.gz) | [\`ignite-ui-sdk-${TAG}-linux-arm64.tar.gz\`](${DL_BASE}/ignite-ui-sdk-${TAG}-linux-arm64.tar.gz) |
-          | **Native Linux Demos** *(site, sysmon, notes, hello)* | [\`ignite-ui-demos-${TAG}-linux-x86_64.tar.gz\`](${DL_BASE}/ignite-ui-demos-${TAG}-linux-x86_64.tar.gz) | [\`ignite-ui-demos-${TAG}-linux-arm64.tar.gz\`](${DL_BASE}/ignite-ui-demos-${TAG}-linux-arm64.tar.gz) |
+          | **C11 SDK + Agent Skills** *(headers, static libs, \`pkg-config\`, \`igni\`)* | [\`igni-sdk-${TAG}-linux-x86_64.tar.gz\`](${DL_BASE}/igni-sdk-${TAG}-linux-x86_64.tar.gz) | [\`igni-sdk-${TAG}-linux-arm64.tar.gz\`](${DL_BASE}/igni-sdk-${TAG}-linux-arm64.tar.gz) |
+          | **Native Linux Demos** *(site, sysmon, notes, hello)* | [\`igni-demos-${TAG}-linux-x86_64.tar.gz\`](${DL_BASE}/igni-demos-${TAG}-linux-x86_64.tar.gz) | [\`igni-demos-${TAG}-linux-arm64.tar.gz\`](${DL_BASE}/igni-demos-${TAG}-linux-arm64.tar.gz) |
 
           Checksums: [\`SHA256SUMS.txt\`](${DL_BASE}/SHA256SUMS.txt)
 
@@ -240,12 +240,12 @@ jobs:
             PRE_FLAG="--prerelease"
           fi
           if gh release view "${TAG}" --repo "${REPO}" >/dev/null 2>&1; then
-            gh release edit "${TAG}" --repo "${REPO}" --title "Ignite UI ${TAG}" --notes-file release_notes.md ${PRE_FLAG}
+            gh release edit "${TAG}" --repo "${REPO}" --title "Igni ${TAG}" --notes-file release_notes.md ${PRE_FLAG}
             gh release upload "${TAG}" dist/out/* --repo "${REPO}" --clobber
           else
             gh release create "${TAG}" dist/out/* \
               --repo "${REPO}" \
-              --title "Ignite UI ${TAG}" \
+              --title "Igni ${TAG}" \
               --notes-file release_notes.md \
               ${PRE_FLAG}
           fi

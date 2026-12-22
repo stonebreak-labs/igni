@@ -1,4 +1,4 @@
-// Ignite UI v1.0 — WebGPU WGSL 2D Vector & Icon Shader
+// Igni v1.0 — WebGPU WGSL 2D Vector & Icon Shader
 
 struct VecPC {
     viewport_scale_op : vec4<f32>, // xy = viewport, z = dpi_scale, w = opacity

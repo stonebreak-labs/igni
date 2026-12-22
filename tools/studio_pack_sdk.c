@@ -1,7 +1,7 @@
 /*
  * tools/studio_pack_sdk.c — Pure ISO C11 SDK Header Bundler (Zero Python!)
  *
- * Packs Ignite UI public headers + minimal xcc std headers into a single
+ * Packs Igni public headers + minimal xcc std headers into a single
  * RFC 8259 JSON map (`site/studio/sdk_headers.json`) mounted into the
  * in-memory WASI VFS of `site/studio/studio_worker.js`.
  *

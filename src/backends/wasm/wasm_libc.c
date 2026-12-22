@@ -9,7 +9,7 @@
 #include <string.h>
 
 /*
- * Freestanding minimal libc + math for Ignite UI wasm32 (-nostdlib).
+ * Freestanding minimal libc + math for Igni wasm32 (-nostdlib).
  * Zero Emscripten overhead; 16-byte-aligned segregated boundary-tag allocator
  * with splitting, O(1) bidirectional coalescing, in-place realloc, and
  * seamless wasm_memory_grow fallback within --max-memory.
@@ -204,30 +204,30 @@ static bool wasm_heap_grow(uint32_t min_bytes) {
 }
 #endif
 
-size_t iui_wasm_heap_used_bytes(void) {
+size_t ig_wasm_heap_used_bytes(void) {
     wasm_heap_ensure_init();
     return g_wasm_heap_used;
 }
 
-size_t iui_wasm_heap_high_water_bytes(void) {
+size_t ig_wasm_heap_high_water_bytes(void) {
     wasm_heap_ensure_init();
     return g_wasm_heap_high;
 }
 
-size_t iui_wasm_heap_cap_bytes(void) {
+size_t ig_wasm_heap_cap_bytes(void) {
     wasm_heap_ensure_init();
     return g_wasm_heap_cap;
 }
 
-uint32_t iui_wasm_heap_oom_count_raw(void) {
+uint32_t ig_wasm_heap_oom_count_raw(void) {
     return g_wasm_heap_oom;
 }
 
-#ifdef IUI_WASM_ALLOC_UNIT_TEST
-#define WASM_MALLOC  iui_wasm_test_malloc
-#define WASM_CALLOC  iui_wasm_test_calloc
-#define WASM_FREE    iui_wasm_test_free
-#define WASM_REALLOC iui_wasm_test_realloc
+#ifdef IG_WASM_ALLOC_UNIT_TEST
+#define WASM_MALLOC  ig_wasm_test_malloc
+#define WASM_CALLOC  ig_wasm_test_calloc
+#define WASM_FREE    ig_wasm_test_free
+#define WASM_REALLOC ig_wasm_test_realloc
 #else
 #define WASM_MALLOC  malloc
 #define WASM_CALLOC  calloc
@@ -651,19 +651,19 @@ static int wasm_vsnprintf_impl(char *buf, size_t cap, const char *fmt, va_list a
     return (int)pos;
 }
 
-#ifdef IUI_WASM_ALLOC_UNIT_TEST
-void iui_wasm_test_add_segment(uint8_t *base, uint32_t seg_size) {
+#ifdef IG_WASM_ALLOC_UNIT_TEST
+void ig_wasm_test_add_segment(uint8_t *base, uint32_t seg_size) {
     wasm_heap_ensure_init();
     wasm_heap_add_segment(base, seg_size);
 }
-void iui_wasm_test_qsort(void *base, size_t nmemb, size_t size,
+void ig_wasm_test_qsort(void *base, size_t nmemb, size_t size,
                          int (*cmp)(const void *, const void *)) {
     wasm_qsort_impl(base, nmemb, size, cmp);
 }
-float iui_wasm_test_fmodf(float x, float y) {
+float ig_wasm_test_fmodf(float x, float y) {
     return wasm_fmodf_impl(x, y);
 }
-int iui_wasm_test_snprintf(char *buf, size_t cap, const char *fmt, ...) {
+int ig_wasm_test_snprintf(char *buf, size_t cap, const char *fmt, ...) {
     va_list ap;
     va_start(ap, fmt);
     int n = wasm_vsnprintf_impl(buf, cap, fmt, ap);
@@ -672,7 +672,7 @@ int iui_wasm_test_snprintf(char *buf, size_t cap, const char *fmt, ...) {
 }
 #endif
 
-#ifndef IUI_WASM_ALLOC_UNIT_TEST
+#ifndef IG_WASM_ALLOC_UNIT_TEST
 
 int abs(int x) { return x < 0 ? -x : x; }
 
@@ -795,39 +795,39 @@ void qsort(void *base, size_t nmemb, size_t size, int (*cmp)(const void *, const
 
 /* ==================== Math Functions (Imported from JS Math / Inline) ==================== */
 
-extern float  iui_wasm_sinf(float x);
-extern float  iui_wasm_cosf(float x);
-extern float  iui_wasm_atan2f(float y, float x);
-extern float  iui_wasm_expf(float x);
-extern float  iui_wasm_powf(float x, float y);
+extern float  ig_wasm_sinf(float x);
+extern float  ig_wasm_cosf(float x);
+extern float  ig_wasm_atan2f(float y, float x);
+extern float  ig_wasm_expf(float x);
+extern float  ig_wasm_powf(float x, float y);
 
 float roundf(float x) {
     if (__builtin_isnan(x) || __builtin_isinf(x)) return x;
     return x >= 0.0f ? __builtin_floorf(x + 0.5f) : __builtin_ceilf(x - 0.5f);
 }
 float fmodf(float x, float y) { return wasm_fmodf_impl(x, y); }
-float sinf(float x) { return iui_wasm_sinf(x); }
-float cosf(float x) { return iui_wasm_cosf(x); }
-float atan2f(float y, float x) { return iui_wasm_atan2f(y, x); }
-float expf(float x) { return iui_wasm_expf(x); }
-float powf(float x, float y) { return iui_wasm_powf(x, y); }
+float sinf(float x) { return ig_wasm_sinf(x); }
+float cosf(float x) { return ig_wasm_cosf(x); }
+float atan2f(float y, float x) { return ig_wasm_atan2f(y, x); }
+float expf(float x) { return ig_wasm_expf(x); }
+float powf(float x, float y) { return ig_wasm_powf(x, y); }
 double floor(double x) { return __builtin_floor(x); }
 double fabs(double x) { return __builtin_fabs(x); }
 
 /* ==================== Compact vsnprintf / snprintf / FILE Buffer ==================== */
 
-struct iui_wasm_file {
+struct ig_wasm_file {
     char  *buf;
     size_t cap;
     size_t len;
 };
 
-static struct iui_wasm_file g_stdout_file = { NULL, 0, 0 };
-static struct iui_wasm_file g_stderr_file = { NULL, 0, 0 };
+static struct ig_wasm_file g_stdout_file = { NULL, 0, 0 };
+static struct ig_wasm_file g_stderr_file = { NULL, 0, 0 };
 FILE *stdout = &g_stdout_file;
 FILE *stderr = &g_stderr_file;
 
-void iui_wasm_file_bind(FILE *fp, char *buf, size_t cap) {
+void ig_wasm_file_bind(FILE *fp, char *buf, size_t cap) {
     if (!fp) return;
     fp->buf = buf;
     fp->cap = cap;
@@ -835,7 +835,7 @@ void iui_wasm_file_bind(FILE *fp, char *buf, size_t cap) {
     if (buf && cap > 0u) buf[0] = '\0';
 }
 
-size_t iui_wasm_file_len(const FILE *fp) {
+size_t ig_wasm_file_len(const FILE *fp) {
     return fp ? fp->len : 0u;
 }
 
@@ -885,4 +885,4 @@ int sscanf(const char *str, const char *fmt, ...) {
     return 0;
 }
 
-#endif /* !IUI_WASM_ALLOC_UNIT_TEST */
+#endif /* !IG_WASM_ALLOC_UNIT_TEST */

@@ -1,7 +1,7 @@
 #version 450
 
 /*
- * Ignite UI — Nocturne Calligraphic Silk-Filament Shader (Vulkan GLSL 450, RGBA16F Linear Light)
+ * Igni — Nocturne Calligraphic Silk-Filament Shader (Vulkan GLSL 450, RGBA16F Linear Light)
  *
  * Faithful linear-light port of Ogreland Style 1 (Nocturne):
  *   - Theme-adaptive obsidian-plum-indigo atmospheric nebula (Dark) + Frosted Alabaster silk canvas (Light)
@@ -16,7 +16,7 @@
  *                 mode_flags >= 0.5: focused Top Bar prism silk strip
  */
 
-layout(std140, set = 0, binding = 0) uniform IuiShaderUbo {
+layout(std140, set = 0, binding = 0) uniform IgShaderUbo {
     vec4 u_rect_px;
     vec4 u_clip_rect;
     vec4 u_clip_radii;

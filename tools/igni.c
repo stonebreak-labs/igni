@@ -1,5 +1,5 @@
 /*
- * bin/igni — Unified Pure-C11 Ignite UI CLI Toolchain (Stonebreak Labs)
+ * bin/igni — Unified Pure-C11 Igni CLI Toolchain (Stonebreak Labs)
  *
  * Single native executable (plus static zero-dependency `bin/musl/igni`)
  * dispatching all 10 developer, verification & agent-native commands directly
@@ -45,7 +45,7 @@ int igni_cmd_workbench(int argc, char **argv) {
 
 static const igni_cmd_entry_t k_cmds[] = {
     { "init",      "init <hello|dashboard|editor> <dir>",
-      "Scaffold a pure-C11 Ignite UI project (hello, dashboard, or editor)",
+      "Scaffold a pure-C11 Igni project (hello, dashboard, or editor)",
       igni_cmd_init },
     { "lint",      "lint [--json] <files...>",
       "Token-aware static design-system & core-isolation C11 linter",
@@ -63,7 +63,7 @@ static const igni_cmd_entry_t k_cmds[] = {
       "Sub-second .so hot-reload host with inotify rebuild & live Inspector",
       igni_cmd_workbench },
     { "doc",       "doc [list|show|search|skills] [query]",
-      "Offline <2ms terminal reference for API docs, " IUI_BENCH_COMPONENT_COUNT_STR " widgets & " IUI_BENCH_SKILL_COUNT_STR " skills",
+      "Offline <2ms terminal reference for API docs, " IG_BENCH_COMPONENT_COUNT_STR " widgets & " IG_BENCH_SKILL_COUNT_STR " skills",
       igni_cmd_doc },
     { "schema",    "schema [--compact|--json] [--component|--tokens|--cli]",
       "Queryable RFC 8259 JSON catalog of widgets, tokens, flags & audit rules",
@@ -87,11 +87,11 @@ static const igni_cmd_entry_t *find_cmd(const char *name) {
 }
 
 static void print_version(void) {
-    printf("igni %s (Ignite UI pure-C11 toolchain — Stonebreak Labs)\n", IGNI_VERSION);
+    printf("igni %s (Igni pure-C11 toolchain — Stonebreak Labs)\n", IGNI_VERSION);
 }
 
 static void print_help(void) {
-    printf("igni %s — Unified Pure-C11 Toolchain for Ignite UI (Stonebreak Labs)\n\n"
+    printf("igni %s — Unified Pure-C11 Toolchain for Igni (Stonebreak Labs)\n\n"
            "Usage:\n"
            "  igni <command> [args...]\n"
            "  igni help [command]\n"

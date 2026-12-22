@@ -1,7 +1,7 @@
 #version 450
 
 /*
- * Ignite UI — Stonebreak Atmospheric Ambient Backdrop (Vulkan GLSL 450, RGBA16F Linear Light)
+ * Igni — Stonebreak Atmospheric Ambient Backdrop (Vulkan GLSL 450, RGBA16F Linear Light)
  *
  * Whole-page hardware-accelerated atmospheric lighting behind translucent Kawase surfaces:
  *   - Wide-radius Electric Cyan & Molten Amber radial glows over deep Basalt Obsidian (Dark)
@@ -11,7 +11,7 @@
  *   - 0% idle CPU when static (tm stays constant until optional gentle drift is enabled)
  */
 
-layout(std140, set = 0, binding = 0) uniform IuiShaderUbo {
+layout(std140, set = 0, binding = 0) uniform IgShaderUbo {
     vec4 u_rect_px;
     vec4 u_clip_rect;
     vec4 u_clip_radii;

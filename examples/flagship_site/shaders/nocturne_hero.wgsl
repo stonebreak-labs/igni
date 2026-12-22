@@ -1,5 +1,5 @@
 /*
- * Ignite UI — Nocturne Calligraphic Silk-Filament Shader (WebGPU WGSL, RGBA16F Linear Light)
+ * Igni — Nocturne Calligraphic Silk-Filament Shader (WebGPU WGSL, RGBA16F Linear Light)
  * Mathematically identical to nocturne_hero.frag (Vulkan SPIR-V).
  */
 
@@ -54,7 +54,7 @@ fn apply_light_mode_canvas(dark_col: vec3<f32>, theme_bg_lin: vec3<f32>, pri: ve
   return mix(alabaster, mix(alabaster * 0.68, chroma, 0.56), energy);
 }
 
-@fragment fn fs_main(in: IuiShaderOut) -> @location(0) vec4<f32> {
+@fragment fn fs_main(in: IgShaderOut) -> @location(0) vec4<f32> {
   let v_uv = in.v_uv;
   let v_local_px = in.v_local_px;
   let v_screen_px = in.v_screen_px;

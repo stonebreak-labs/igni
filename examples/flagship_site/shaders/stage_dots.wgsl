@@ -1,5 +1,5 @@
 /*
- * Ignite UI — Architectural Dot-Grid Stage Backdrop (WebGPU WGSL, RGBA16F Linear Light)
+ * Igni — Architectural Dot-Grid Stage Backdrop (WebGPU WGSL, RGBA16F Linear Light)
  * Mathematically identical to stage_dots.frag (Vulkan SPIR-V).
  */
 
@@ -25,7 +25,7 @@ fn sd_rbox(p: vec2<f32>, b: vec2<f32>, r: vec4<f32>) -> f32 {
   return min(max(q.x, q.y), 0.0) + length(max(q, vec2<f32>(0.0))) - rad;
 }
 
-@fragment fn fs_main(in: IuiShaderOut) -> @location(0) vec4<f32> {
+@fragment fn fs_main(in: IgShaderOut) -> @location(0) vec4<f32> {
   let v_local_px = in.v_local_px;
   let v_screen_px = in.v_screen_px;
 

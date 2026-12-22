@@ -3,7 +3,7 @@ precision highp float;
 precision highp int;
 
 /*
- * Ignite UI v1.0 — WebGL2 GLSL ES 3.00 Full Post-FX SDF Fragment Shader
+ * Igni v1.0 — WebGL2 GLSL ES 3.00 Full Post-FX SDF Fragment Shader
  * 100% mathematical parity with Vulkan GLSL 450 & WebGPU WGSL.
  */
 

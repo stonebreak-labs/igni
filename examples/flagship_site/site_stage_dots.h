@@ -1,7 +1,7 @@
 #ifndef SITE_STAGE_DOTS_H
 #define SITE_STAGE_DOTS_H
 
-#include <igniteui/igniteui.h>
+#include <igni/igni.h>
 
 /* Backend-guarded shader payloads: WGSL/GLSL ES 3.00 only on __wasm__, SPIR-V only on native. */
 #ifdef __wasm__
@@ -12,9 +12,9 @@ static const uint32_t k_stage_dots_frag_spv[] =
 ;
 #endif
 
-static inline iui_shader_t site_stage_dots_register(iui_ctx_t *ctx) {
-    iui_shader_desc_t desc = {
-        .name             = "ignite.stage_dots",
+static inline ig_shader_t site_stage_dots_register(ig_ctx_t *ctx) {
+    ig_shader_desc_t desc = {
+        .name             = "igni.stage_dots",
 #ifdef __wasm__
         .spirv_words      = NULL,
         .spirv_word_count = 0u,
@@ -27,7 +27,7 @@ static inline iui_shader_t site_stage_dots_register(iui_ctx_t *ctx) {
         .glsl_es300_src   = NULL,
 #endif
     };
-    return iui_shader_register(ctx, &desc);
+    return ig_shader_register(ctx, &desc);
 }
 
 #endif /* SITE_STAGE_DOTS_H */

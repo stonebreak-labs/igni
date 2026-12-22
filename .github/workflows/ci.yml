@@ -33,9 +33,9 @@ jobs:
           ./bin/test_wasm_alloc
           ./bin/bench_m1_core --check-budgets
           ./bin/test_m3_components
-          test -s site/ignite_hello.wasm
-          test -s site/ignite_site.wasm
-          ls -lh build/igniteui_core.wasm site/ignite_hello.wasm site/ignite_site.wasm
+          test -s site/igni_hello.wasm
+          test -s site/igni_site.wasm
+          ls -lh build/igni_core.wasm site/igni_hello.wasm site/igni_site.wasm
 
   clang-musl-asan:
     name: Clang, Static musl, Sanitizers, Lint & Drift
@@ -66,7 +66,7 @@ jobs:
           ./bin/test_m3_components_clang
           ./bin/test_m3_components_musl
           ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 ./bin/test_m3_components_asan
-          ./bin/musl/igni lint src/core/*.c include/igniteui/core/*.h examples/flagship_site/*.h
+          ./bin/musl/igni lint src/core/*.c include/igni/core/*.h examples/flagship_site/*.h
           ./bin/gen_api_docs --check
           ./bin/musl/igni doctor --check-drift --skip-native-deps
 
@@ -113,6 +113,6 @@ jobs:
           make install PREFIX="$PWD/build/ci-sdk"
           PKG_CONFIG_PATH="$PWD/build/ci-sdk/lib/pkgconfig" \
             gcc -std=c11 -Wall -Wextra -Werror examples/hello_app/main.c \
-            $(PKG_CONFIG_PATH="$PWD/build/ci-sdk/lib/pkgconfig" pkg-config --static --cflags --libs igniteui) \
+            $(PKG_CONFIG_PATH="$PWD/build/ci-sdk/lib/pkgconfig" pkg-config --static --cflags --libs igni) \
             -o build/ci_hello_sdk
           test -x build/ci_hello_sdk

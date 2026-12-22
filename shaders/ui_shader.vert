@@ -1,7 +1,7 @@
 #version 450
 
 /*
- * Ignite UI v1.0 — Shared Custom GPU Shader Vertex Shader
+ * Igni v1.0 — Shared Custom GPU Shader Vertex Shader
  * Fixed 512-byte (32 x vec4, std140) cross-backend uniform contract:
  *   0: u_rect_px      (x, y, w, h physical px)
  *   1: u_clip_rect    (x0, y0, x1, y1 physical px)
@@ -14,7 +14,7 @@
  *   8..31: u_params[24] (96 custom floats)
  */
 
-layout(std140, set = 0, binding = 0) uniform IuiShaderUbo {
+layout(std140, set = 0, binding = 0) uniform IgShaderUbo {
     vec4 u_rect_px;
     vec4 u_clip_rect;
     vec4 u_clip_radii;
@@ -26,7 +26,7 @@ layout(std140, set = 0, binding = 0) uniform IuiShaderUbo {
     vec4 u_params[24];
 };
 
-layout(push_constant) uniform IuiShaderPC {
+layout(push_constant) uniform IgShaderPC {
     vec4 viewport_extra;
     vec4 xform_mat;
     vec4 xform_t;
