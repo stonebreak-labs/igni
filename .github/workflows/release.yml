@@ -60,7 +60,10 @@ jobs:
 
       - name: Run core verification & drift gates
         run: |
-          make -j$(nproc) WASM_LD=wasm-ld check-m1 test-m3-unit musl-tools bin/gen_api_docs
+          make -j$(nproc) WASM_LD=wasm-ld bin/test_m1_core bin/test_wasm_alloc bin/bench_m1_core test-m3-unit musl-tools bin/gen_api_docs
+          ./bin/test_m1_core
+          ./bin/test_wasm_alloc
+          ./bin/bench_m1_core --check-budgets
           ./bin/gen_api_docs --check
           ./bin/musl/igni doctor --check-drift --skip-native-deps
 

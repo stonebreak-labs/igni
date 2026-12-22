@@ -1147,9 +1147,10 @@ static void *wv_chromium_webgl2_thread(void *arg) {
 
     bool sw_gl = wv_use_swiftshader();
     bool no_sb = wv_needs_no_sandbox();
-    int  boot_to = sw_gl ? 15000 : 8000;
-    int  raf_to  = sw_gl ?  8000 : 4000;
-    int  png_to  = sw_gl ? 10000 : 5000;
+    int  boot_to = sw_gl ? 30000 : 8000;
+    int  raf_to  = sw_gl ? 25000 : 4000;
+    int  png_to  = sw_gl ? 25000 : 5000;
+    int  eval_to = sw_gl ? 20000 : 4000;
 
     char *argv[24];
     int ac = 0;
@@ -1317,7 +1318,7 @@ static void *wv_chromium_webgl2_thread(void *arg) {
             }
             int eid = next_id++;
             (void)wv_cdp_send_eval(&ws, eid, t->session_id, expr, false);
-            if (!wv_cdp_wait_for_id(&ws, &bp, eid, 2000, &resp, ctx->tabs, ctx->ntabs, &ctx->rt)) {
+            if (!wv_cdp_wait_for_id(&ws, &bp, eid, eval_to, &resp, ctx->tabs, ctx->ntabs, &ctx->rt)) {
                 continue;
             }
             char *val = NULL;
@@ -1360,7 +1361,7 @@ static void *wv_chromium_webgl2_thread(void *arg) {
             int hid = next_id++;
             (void)wv_cdp_send_eval(&ws, hid, t->session_id, hcmd.data, false);
             cdp_buf_free(&hcmd);
-            if (wv_cdp_wait_for_id(&ws, &bp, hid, 2500, &resp, ctx->tabs, ctx->ntabs, &ctx->rt)) {
+            if (wv_cdp_wait_for_id(&ws, &bp, hid, eval_to, &resp, ctx->tabs, ctx->ntabs, &ctx->rt)) {
                 free(resp);
             }
             int rid = next_id++;
@@ -1405,7 +1406,7 @@ static void *wv_chromium_webgl2_thread(void *arg) {
         {
             int sid_eval = next_id++;
             (void)wv_cdp_send_eval(&ws, sid_eval, t->session_id, k_wv_dom_snapshot_expr, false);
-            if (wv_cdp_wait_for_id(&ws, &bp, sid_eval, 4000, &resp, ctx->tabs, ctx->ntabs, &ctx->rt)) {
+            if (wv_cdp_wait_for_id(&ws, &bp, sid_eval, eval_to, &resp, ctx->tabs, ctx->ntabs, &ctx->rt)) {
                 char *snap_s = NULL;
                 if (wv_extract_eval_str(resp, &snap_s) && snap_s) {
                     t->has_snap = wv_parse_dom_snapshot(snap_s, t->width, t->height, &t->snap);
