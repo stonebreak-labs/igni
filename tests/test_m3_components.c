@@ -1205,6 +1205,16 @@ static void test_inline_span_links_and_open_url(void) {
           "open_url: rejects empty host");
     CHECK(!iui_open_url(ctx, "") && !iui_open_url(ctx, NULL) && st.open_calls == 2,
           "open_url: rejects empty and NULL URLs");
+    CHECK(iui_open_url(ctx, "mailto:hello@stonebreak.dev") && st.open_calls == 3 &&
+          strcmp(st.last_url, "mailto:hello@stonebreak.dev") == 0,
+          "open_url: accepts valid mailto: address");
+    CHECK(iui_open_url(ctx, "mailto:hello@stonebreak.dev?subject=Hello") && st.open_calls == 4,
+          "open_url: accepts valid mailto: address with query");
+    CHECK(!iui_open_url(ctx, "mailto:") && !iui_open_url(ctx, "mailto:notanemail") &&
+          !iui_open_url(ctx, "mailto:@stonebreak.dev") && !iui_open_url(ctx, "mailto:user@localhost") &&
+          !iui_open_url(ctx, "mailto:user@stonebreak.dev\"x") &&
+          !iui_open_url(ctx, "mailto:user@stonebreak.dev\nfoo") && st.open_calls == 4,
+          "open_url: rejects malformed or unsafe mailto: URIs");
 
     /* 2. Inline clickable rich-text spans: hover cursor, click, right-of-line guard & drag-selection */
     iui_win_t win = iui_win_create(ctx, "SpanLinks", 400.0f, 300.0f, 1.0f);

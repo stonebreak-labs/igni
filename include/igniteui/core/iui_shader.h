@@ -74,6 +74,19 @@ bool iui_ctx_has_active_frame_cbs(const iui_ctx_t *ctx);
 /* Advance display-rate frame subscriptions with clamped dt_sec in [0.0..0.05]. */
 void iui_ctx_tick_frames(iui_ctx_t *ctx, double now_ms);
 
+/* ==================== Dynamic Resolution Scaling (DRS) ====================
+ * Optional per-context render scale [0.25..1.0] for IUI_SHADER_CANVAS passes.
+ * UI typography, vectors, frosted glass, and controls remain at 100% native DPI
+ * while heavy custom fragment shaders automatically scale their offscreen target
+ * and bilinear-upsample in linear light to hold the requested target frame rate.
+ */
+void  iui_shader_set_render_scale(iui_ctx_t *ctx, float scale);
+float iui_shader_render_scale(const iui_ctx_t *ctx);
+void  iui_shader_set_dynamic_scale(iui_ctx_t *ctx, bool enabled,
+                                   float target_fps, float min_scale);
+bool  iui_shader_dynamic_scale_can_step_down(const iui_ctx_t *ctx);
+void  iui_ctx_report_frame_ms(iui_ctx_t *ctx, float frame_ms);
+
 #ifdef __cplusplus
 }
 #endif

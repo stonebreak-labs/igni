@@ -6,7 +6,7 @@
  * all derive their version automatically from these three integers. */
 #define IGNITE_UI_VERSION_MAJOR 0
 #define IGNITE_UI_VERSION_MINOR 1
-#define IGNITE_UI_VERSION_PATCH 1
+#define IGNITE_UI_VERSION_PATCH 2
 
 #define IUI_VER_STR_(x) #x
 #define IUI_VER_STR(x)  IUI_VER_STR_(x)

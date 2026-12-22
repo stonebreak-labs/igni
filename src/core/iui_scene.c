@@ -666,29 +666,55 @@ double iui_now_ms_f64(iui_ctx_t *ctx) {
     return (double)ctx->now_ms;
 }
 
-static bool iui_url_is_safe_http(const char *url) {
+static bool iui_url_is_safe(const char *url) {
     if (!url) return false;
-    size_t scheme_len = 0u;
-    if (strncmp(url, "https://", 8u) == 0)      scheme_len = 8u;
-    else if (strncmp(url, "http://", 7u) == 0)  scheme_len = 7u;
-    else return false;
-
     size_t len = strlen(url);
-    if (len <= scheme_len || len > 2048u) return false;
-    /* Host must start with a valid non-slash, non-whitespace character */
-    unsigned char h0 = (unsigned char)url[scheme_len];
-    if (h0 <= 0x20u || h0 == '/' || h0 == '?' || h0 == '#') return false;
+    if (len == 0u || len > 2048u) return false;
 
     for (size_t i = 0u; i < len; i++) {
         unsigned char c = (unsigned char)url[i];
         if (c <= 0x20u || c >= 0x7Fu) return false;
         if (c == '"' || c == '\'' || c == '`' || c == '\\' || c == '<' || c == '>') return false;
     }
-    return true;
+
+    if (strncmp(url, "https://", 8u) == 0 || strncmp(url, "http://", 7u) == 0) {
+        size_t scheme_len = (url[4] == 's') ? 8u : 7u;
+        if (len <= scheme_len) return false;
+        /* Host must start with a valid non-slash, non-whitespace character */
+        unsigned char h0 = (unsigned char)url[scheme_len];
+        if (h0 == '/' || h0 == '?' || h0 == '#') return false;
+        return true;
+    }
+
+    if (strncmp(url, "mailto:", 7u) == 0) {
+        const char *addr = url + 7u;
+        const char *q = strchr(addr, '?');
+        size_t addr_len = q ? (size_t)(q - addr) : (len - 7u);
+        if (addr_len < 5u) return false;
+        const char *at = NULL;
+        for (size_t i = 0u; i < addr_len; i++) {
+            if (addr[i] == '@') {
+                if (at) return false; /* multiple '@' */
+                at = addr + i;
+            }
+        }
+        if (!at || at == addr) return false;
+        const char *dom = at + 1u;
+        size_t dom_len = (size_t)((addr + addr_len) - dom);
+        if (dom_len < 3u || dom[0] == '.' || dom[dom_len - 1u] == '.') return false;
+        bool has_dot = false;
+        for (size_t i = 0u; i < dom_len; i++) {
+            if (dom[i] == '.') has_dot = true;
+            if (dom[i] == '/' || dom[i] == '#') return false;
+        }
+        return has_dot;
+    }
+
+    return false;
 }
 
 bool iui_open_url(iui_ctx_t *ctx, const char *url) {
-    if (!iui_url_is_safe_http(url)) return false;
+    if (!iui_url_is_safe(url)) return false;
     if (ctx && ctx->has_backend && ctx->backend.open_url) {
         return ctx->backend.open_url(ctx->backend.ud, url);
     }
@@ -1781,6 +1807,7 @@ void iui_node_set_style(iui_ctx_t *ctx, iui_node_t node, const iui_style_t *styl
                        fabsf(style->radius.tl - style->radius.bl) > 1e-4f);
     bool has_bcol   = (style->border_color.a > 1e-5f || style->border_color.r > 1e-5f ||
                        style->border_color.g > 1e-5f || style->border_color.b > 1e-5f);
+    float prev_opacity = sh->opacity;
     sh->bg_color       = style->bg_color;
     sh->border_w       = style->border_w;
     sh->radius_all     = style->radius.tl;
@@ -1832,6 +1859,12 @@ void iui_node_set_style(iui_ctx_t *ctx, iui_node_t node, const iui_style_t *styl
     }
 
     iui_node_mark_dirty(ctx, node, IUI_DIRTY_PAINT);
+    if ((prev_opacity <= 0.01f) != (sh->opacity <= 0.01f)) {
+        iui_a11y_push_change(ctx, IUI_A11Y_CHG_UPDATED, node,
+                             iui_node_parent(ctx, node),
+                             iui_node_a11y_role(ctx, idx),
+                             iui_node_a11y_states(ctx, idx));
+    }
 }
 
 const iui_style_t *iui_node_get_style(const iui_ctx_t *ctx, iui_node_t node) {
@@ -1907,9 +1940,16 @@ void iui_node_set_opacity(iui_ctx_t *ctx, iui_node_t node, float opacity) {
     uint32_t idx = 0u;
     if (!iui_node_resolve(ctx, node, &idx)) return;
     opacity = iui_clampf(opacity, 0.0f, 1.0f);
-    if (fabsf(ctx->nodes.style_hot[idx].opacity - opacity) < 1e-5f) return;
+    float prev = ctx->nodes.style_hot[idx].opacity;
+    if (fabsf(prev - opacity) < 1e-5f) return;
     ctx->nodes.style_hot[idx].opacity = opacity;
     iui_node_mark_dirty(ctx, node, IUI_DIRTY_PAINT);
+    if ((prev <= 0.01f) != (opacity <= 0.01f)) {
+        iui_a11y_push_change(ctx, IUI_A11Y_CHG_UPDATED, node,
+                             iui_node_parent(ctx, node),
+                             iui_node_a11y_role(ctx, idx),
+                             iui_node_a11y_states(ctx, idx));
+    }
 }
 
 void iui_node_set_transform(iui_ctx_t *ctx, iui_node_t node, iui_affine2d_t tf) {

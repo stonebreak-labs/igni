@@ -589,8 +589,8 @@ static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
         .badge        = "Ch. 13",
         .lead         = "Start every UI change inside `igni workbench`: edit pure C11, save, and watch route-preserving `.so` hot-reloads in under 2 ms alongside live Breakpoint (`Full`, `XS`, `SM`, `MD`, `LG`), Zoom (`100%`, `125%`, `150%`), and Dark/Light switches, the Element Inspector (`Ctrl+Shift+I`), and Figma-style inline review pins (`Ctrl+Shift+C`).",
         .body_a       = "All " IUI_BENCH_TOOL_COUNT_STR " tools live inside one zero-dependency C11 executable (`bin/igni`, " IUI_BENCH_IGNI_MUSL_STR " static `musl` for CI) with zero Python, zero Node, and zero headless browser install. Every subcommand emits `--json` so humans in `igni workbench` and coding agents driving `igni ctl` share one live window.",
-        .heading_b    = "Workbench-First Live Loop & Zero-Browser Verification",
-        .body_b       = "Co-develop live with `igni workbench --live`, pull open review pins via `igni ctl`, then lock the result mechanically with fractional-DPI `igni verify`, native `touch-swipe` journeys, and `igni doctor --check-drift`.",
+        .heading_b    = "Workbench-First Live Loop & Pure-C11 Verification",
+        .body_b       = "Co-develop live with `igni workbench --live`, pull open review pins via `igni ctl`, then lock the result mechanically with fractional-DPI `igni verify`, Native-vs-Browser `igni verify --wasm`, native `touch-swipe` journeys, and `igni doctor --check-drift`.",
         .code_title   = "tools/agent_workbench_loop.sh",
         .code_snippet =
             "# 1. Start in live Workbench (hot-reload, breakpoints, zoom, Inspector & review pins)\n"
@@ -604,9 +604,10 @@ static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
             "igni ctl --sock /tmp/app.sock reload\n"
             "igni ctl --sock /tmp/app.sock comment-resolve 1 \"Aligned card padding & verified 0 issues\"\n"
             "\n"
-            "# 3. Zero-browser pure-C11 verification: fractional DPI, native touch swipe & drift\n"
+            "# 3. Pure-C11 verification: fractional DPI, Native-vs-Browser WASM parity, touch & drift\n"
             "igni verify --json --bin ./bin/ignite-ui-site --view \"default:\" \\\n"
             "  --viewports 310x620,760x620,1280x760 --dpi 1.0,1.25,1.5 --fonts 12,16,20 --themes dark,light\n"
+            "igni verify --bin ./bin/ignite-ui-site --wasm ./site --json\n"
             "igni ctl run --bin ./bin/ignite-ui-site --size 390x844 --cmd '\n"
             "  touch-swipe 195 620 195 220 10 16; wait 250; assert-audit\n"
             "'\n"
@@ -1288,8 +1289,6 @@ static const site_doc_guide_t *site_get_doc_guide(uint32_t idx) {
     return &g_site_doc_guides[idx];
 }
 
-#endif /* SITE_NAV_COUNT */
-
 /* ==================== 5 Real C11 Source Examples for Developer Studio ==================== */
 
 static const site_studio_file_t g_studio_files[SITE_STUDIO_FILE_COUNT] = {
@@ -1452,5 +1451,7 @@ static const site_studio_file_t *site_get_studio_file(uint32_t idx) {
     if (idx >= SITE_STUDIO_FILE_COUNT) idx = 0u;
     return &g_studio_files[idx];
 }
+
+#endif /* SITE_NAV_COUNT */
 
 #endif /* IGNITE_FLAGSHIP_SITE_DOCS_DATA_H */

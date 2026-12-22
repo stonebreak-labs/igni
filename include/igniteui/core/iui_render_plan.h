@@ -118,6 +118,7 @@ typedef struct {
     bool              has_pointer;
     float             pointer_x;
     float             pointer_y;
+    float             shader_render_scale;
 
     uint64_t          compile_count;
     iui_alloc_t       alloc;

@@ -6,7 +6,8 @@
 void iui_render_plan_init(iui_render_plan_t *plan, iui_alloc_t alloc) {
     if (!plan) return;
     memset(plan, 0, sizeof(*plan));
-    plan->alloc = alloc.realloc_fn ? alloc : iui_alloc_default();
+    plan->alloc               = alloc.realloc_fn ? alloc : iui_alloc_default();
+    plan->shader_render_scale = 1.0f;
     iui_vec_mesh_init(&plan->vec_mesh, plan->alloc);
 }
 
@@ -1003,9 +1004,10 @@ bool iui_render_plan_compile(iui_ctx_t *ctx, iui_win_t win, iui_render_plan_t *p
     plan->theme_bg           = ctx->tokens.surface_base;
     plan->theme_accent       = ctx->tokens.accent;
     plan->reduced_motion     = ctx->calm_motion;
-    plan->has_pointer        = ctx->has_hover_pos;
-    plan->pointer_x          = ctx->hover_x;
-    plan->pointer_y          = ctx->hover_y;
+    plan->has_pointer         = ctx->has_hover_pos;
+    plan->pointer_x           = ctx->hover_x;
+    plan->pointer_y           = ctx->hover_y;
+    plan->shader_render_scale = iui_shader_render_scale(ctx);
     iui_vec_mesh_clear(&plan->vec_mesh);
 
     iui_compile_node(ctx, ridx, plan, false);

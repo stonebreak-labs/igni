@@ -8,7 +8,9 @@
 #define _POSIX_C_SOURCE 200809L
 
 #include "igni_cmds.h"
+#include "../examples/flagship_site/site_benchmarks_data.h"
 
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -48,8 +50,8 @@ static const igni_cmd_entry_t k_cmds[] = {
     { "lint",      "lint [--json] <files...>",
       "Token-aware static design-system & core-isolation C11 linter",
       igni_cmd_lint },
-    { "verify",    "verify --bin <app> --view \"name:args\" ...",
-      "Parallel warm-worker viewport x font x theme WCAG/overflow matrix",
+    { "verify",    "verify --bin <app> [--view \"name:args\" ...] [--dpi S,...] [--wasm <site_dir>]",
+      "Parallel warm-worker WCAG/overflow matrix (--dpi) & Native-vs-Browser WASM parity (--wasm)",
       igni_cmd_verify },
     { "audit",     "audit --bin <app> [--explore] [--routes ...]",
       "Multi-route headless audit, Dark<->Light roundtrip, flicker & --explore",
@@ -61,7 +63,7 @@ static const igni_cmd_entry_t k_cmds[] = {
       "Sub-second .so hot-reload host with inotify rebuild & live Inspector",
       igni_cmd_workbench },
     { "doc",       "doc [list|show|search|skills] [query]",
-      "Offline <2ms terminal reference for API docs, 38 widgets & 4 skills",
+      "Offline <2ms terminal reference for API docs, " IUI_BENCH_COMPONENT_COUNT_STR " widgets & " IUI_BENCH_SKILL_COUNT_STR " skills",
       igni_cmd_doc },
     { "schema",    "schema [--compact|--json] [--component|--tokens|--cli]",
       "Queryable RFC 8259 JSON catalog of widgets, tokens, flags & audit rules",
@@ -103,6 +105,7 @@ static void print_help(void) {
 }
 
 int main(int argc, char **argv) {
+    (void)signal(SIGPIPE, SIG_IGN);
     if (argc < 2) {
         print_help();
         return 0;

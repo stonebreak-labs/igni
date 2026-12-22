@@ -6,7 +6,7 @@ uniform sampler2D u_src;
 uniform vec2      u_texel_size;
 uniform vec2      u_uv_max;
 uniform float     u_offset;
-uniform int       u_mode;      /* 0=downsample, 1=upsample, 2=present */
+uniform int       u_mode;      /* 0=downsample, 1=upsample, 2=present, 3=drs_upsample */
 uniform int       u_linear_rt; /* 1=apply linear->sRGB OETF, 0=pass-through + dither */
 
 in  vec2 v_uv;
@@ -62,6 +62,11 @@ void main() {
         sum += texture(u_src, clamp(uv + vec2(-hp.x,  hp.y), uv_lo, uv_cl_hi)) * 2.0;
         sum += texture(u_src, clamp(uv + vec2( hp.x,  hp.y), uv_lo, uv_cl_hi)) * 2.0;
         o_color = sum / 12.0;
+        return;
+    }
+
+    if (u_mode == 3) {
+        o_color = texture(u_src, clamp(uv, uv_lo, uv_cl_hi));
         return;
     }
 

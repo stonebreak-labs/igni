@@ -1233,8 +1233,9 @@ static bool wl_vtable_clip_set(void *ud, const char *utf8, size_t len) {
 static bool wl_vtable_open_url(void *ud, const char *url) {
     iui_wl_backend_t *be = (iui_wl_backend_t *)ud;
     if (!be || !url || !url[0]) return false;
-    /* Strict allowlist: only http:// and https:// schemes with no control/whitespace characters */
-    if (strncmp(url, "https://", 8) != 0 && strncmp(url, "http://", 7) != 0) return false;
+    /* Strict allowlist: only http://, https://, and mailto: schemes with no control/whitespace characters */
+    if (strncmp(url, "https://", 8) != 0 && strncmp(url, "http://", 7) != 0 &&
+        strncmp(url, "mailto:", 7) != 0) return false;
     for (const unsigned char *p = (const unsigned char *)url; *p; p++) {
         if (*p <= 0x20u || *p == 0x7Fu) return false;
     }
@@ -1518,16 +1519,30 @@ static bool wl_backend_render_win_ex(iui_wl_backend_t *be, iui_win_t win, bool f
     double rt0 = wl_now_ms_f64(be);
     bool ok = iui_vk_render_plan(&be->vk, &w->vk_surf, &w->plan, w->dpi_scale, tok->is_dark, t_sec,
                                  clear, headless_png_out, out_rgba8_or_null);
-    double render_ms = wl_now_ms_f64(be) - rt0;
-    if (ok && !be->headless && !be->gpu_tier_locked && iui_ctx_gpu_tier(be->ctx) == IUI_GPU_TIER_FULL) {
-        if (render_ms > 28.0) {
-            be->slow_frame_streak++;
-            if (be->slow_frame_streak >= 20u) {
-                iui_ctx_set_gpu_tier(be->ctx, IUI_GPU_TIER_LOW_POWER);
+    double rt1 = wl_now_ms_f64(be);
+    double render_ms = rt1 - rt0;
+    if (ok && !be->headless) {
+        double sample_ms = render_ms;
+        if (w == &be->wins[0] && iui_ctx_has_active_frame_cbs(be->ctx)) {
+            if (be->last_anim_present_ms > 0.0) {
+                double wall_dt = rt1 - be->last_anim_present_ms;
+                if (wall_dt > sample_ms && wall_dt < 1000.0) sample_ms = wall_dt;
+            }
+            be->last_anim_present_ms = rt1;
+            iui_ctx_report_frame_ms(be->ctx, (float)sample_ms);
+        }
+        if (!be->gpu_tier_locked && iui_ctx_gpu_tier(be->ctx) == IUI_GPU_TIER_FULL) {
+            if (iui_shader_dynamic_scale_can_step_down(be->ctx)) {
+                be->slow_frame_streak = 0u;
+            } else if (render_ms > 28.0) {
+                be->slow_frame_streak++;
+                if (be->slow_frame_streak >= 20u) {
+                    iui_ctx_set_gpu_tier(be->ctx, IUI_GPU_TIER_LOW_POWER);
+                    be->slow_frame_streak = 0u;
+                }
+            } else {
                 be->slow_frame_streak = 0u;
             }
-        } else {
-            be->slow_frame_streak = 0u;
         }
     }
     if (w->vk_surf.swapchain_out_of_date) {
@@ -3046,6 +3061,7 @@ void iui_wl_backend_run(iui_wl_backend_t *be, iui_win_t primary_win) {
             }
         } else if (!be->headless) {
             be->frame_cb_fired = false;
+            be->last_anim_present_ms = 0.0;
             for (uint32_t i = 0u; i < IUI_WL_MAX_WINDOWS; i++) {
                 if (be->wins[i].active && be->wins[i].frame_cb) {
                     wl_callback_destroy(be->wins[i].frame_cb);

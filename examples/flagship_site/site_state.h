@@ -25,8 +25,8 @@ typedef enum {
 } site_route_t;
 
 #define SITE_NAV_COUNT         7u
-#define SITE_COMP_COUNT        9u
-#define SITE_COMP_CATALOG_MAX  38u
+#define SITE_COMP_COUNT        11u
+#define SITE_COMP_CATALOG_MAX  40u
 #define SITE_EX_COUNT          2u
 #define SITE_DOC_COUNT         14u
 #define SITE_STUDIO_FILE_COUNT 5u
@@ -186,12 +186,16 @@ typedef struct site_app {
     iui_sig_t           cw_sl_readout;       /* memo str */
     iui_sig_t           cw_sl_ring_lbl;      /* memo str */
 
-    /* Component Page 4: Text Inputs & Code Editor */
+    /* Component Page 4: Text Inputs & Code Editor + Page 5: Prose + Page 6: TextArea */
     iui_doc_t           cw_tf_doc;
     iui_sig_t           cw_tf_val;           /* str */
     iui_sig_t           cw_tf_stats;         /* memo str */
     iui_doc_t           cw_ed_doc;
     iui_sig_t           cw_ed_stats;         /* memo str */
+    iui_sig_t           cw_prose_status;     /* str: last clicked Quick-Doc chip */
+    iui_doc_t           cw_ta_doc;
+    iui_sig_t           cw_ta_val;           /* str */
+    iui_sig_t           cw_ta_stats;         /* memo str */
 
     /* Component Page 5: Layout & Navigation */
     iui_sig_t           cw_ln_tab;           /* i32 */

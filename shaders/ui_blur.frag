@@ -6,6 +6,7 @@
  *   0 = Dual Kawase 5-tap Downsample (full -> half -> quarter in linear RGBA16F)
  *   1 = Dual Kawase 8-tap Tent Upsample (quarter -> half in linear RGBA16F)
  *   2 = Final Present: Linear RGBA16F -> exact IEC 61966-2-1 sRGB + 2D Laplacian Blue-Noise Dither
+ *   3 = DRS Linear-Light Bilinear Upsample (pc.texel_size = valid UV sub-rect scale)
  */
 
 layout(set = 0, binding = 0) uniform sampler2D u_src;
@@ -70,6 +71,15 @@ void main() {
         sum += texture(u_src, clamp(v_uv + vec2(-hp.x,  hp.y), vec2(0.0), vec2(1.0))) * 2.0;
         sum += texture(u_src, clamp(v_uv + vec2( hp.x,  hp.y), vec2(0.0), vec2(1.0))) * 2.0;
         o_color = sum / 12.0;
+        return;
+    }
+
+    if (pc.mode == 3) {
+        /* DRS Linear-Light Bilinear Upsample from top-left [0..pc.texel_size] sub-rect */
+        vec2 half_px = 0.5 / max(vec2(textureSize(u_src, 0)), vec2(1.0));
+        vec2 uv_max  = max(half_px, pc.texel_size - half_px);
+        vec2 uv      = clamp(v_uv * pc.texel_size, half_px, uv_max);
+        o_color = texture(u_src, uv);
         return;
     }
 

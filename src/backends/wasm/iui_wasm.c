@@ -136,7 +136,8 @@ static bool            g_a11y_dirty_pending = false;
 static bool            g_a11y_force_sync    = false;
 static double          g_a11y_last_sync_ms  = 0.0;
 static double          g_last_resize_ms     = 0.0;
-static int             g_pending_gpu_tier   = -1;
+static int             g_pending_gpu_tier      = -1;
+static int             g_pending_reduced_motion = -1;
 
 extern size_t   iui_wasm_heap_used_bytes(void);
 extern size_t   iui_wasm_heap_high_water_bytes(void);
@@ -931,16 +932,18 @@ typedef struct {
 typedef struct {
     bool              has_blur;
     uint32_t          last_blur_q;
+    uint32_t          last_blur_op_idx;
     wasm_dirty_rect_t rects[64];
     uint32_t          count;
     bool              overflow;
 } wasm_blur_dirty_t;
 
-static void wasm_blur_dirty_reset(wasm_blur_dirty_t *bd, uint32_t blur_q) {
-    bd->has_blur    = true;
-    bd->last_blur_q = blur_q;
-    bd->count       = 0u;
-    bd->overflow    = false;
+static void wasm_blur_dirty_reset(wasm_blur_dirty_t *bd, uint32_t blur_q, uint32_t op_idx) {
+    bd->has_blur         = true;
+    bd->last_blur_q      = blur_q;
+    bd->last_blur_op_idx = op_idx;
+    bd->count            = 0u;
+    bd->overflow         = false;
 }
 
 static void wasm_blur_dirty_add(wasm_blur_dirty_t *bd, float x0, float y0, float x1, float y1,
@@ -1120,12 +1123,32 @@ static void wasm_flatten_win(const wasm_win_slot_t *ws, float phys_w, float phys
                 float qy1 = fminf(clip[3], by1);
                 bool need_blur = !bd || !bd->has_blur || bd->last_blur_q != blur_q ||
                                  wasm_blur_dirty_overlaps(bd, qx0, qy0, qx1, qy1, c->node.raw);
-                if (need_blur && g_op_count < WASM_MAX_OPS) {
-                    wasm_draw_op_t *bo = &g_ops[g_op_count++];
-                    memset(bo, 0, sizeof(*bo));
-                    bo->kind    = 2u; /* BLUR */
-                    bo->blur_px = b_px;
-                    if (bd) wasm_blur_dirty_reset(bd, blur_q);
+                if (qx1 > qx0 && qy1 > qy0) {
+                    float pad = ceilf(fminf(b_px, 32.0f) * 2.5f) + 24.0f;
+                    float px0 = fmaxf(0.0f, qx0 - pad);
+                    float py0 = fmaxf(0.0f, qy0 - pad);
+                    float px1 = fminf(phys_w, qx1 + pad);
+                    float py1 = fminf(phys_h, qy1 + pad);
+                    if (need_blur && g_op_count < WASM_MAX_OPS) {
+                        uint32_t op_idx = g_op_count++;
+                        wasm_draw_op_t *bo = &g_ops[op_idx];
+                        memset(bo, 0, sizeof(*bo));
+                        bo->kind         = 2u; /* BLUR */
+                        bo->blur_px      = b_px;
+                        bo->clip_rect[0] = px0;
+                        bo->clip_rect[1] = py0;
+                        bo->clip_rect[2] = px1;
+                        bo->clip_rect[3] = py1;
+                        if (bd) wasm_blur_dirty_reset(bd, blur_q, op_idx);
+                    } else if (!need_blur && bd && bd->has_blur && bd->last_blur_op_idx < g_op_count) {
+                        wasm_draw_op_t *bo = &g_ops[bd->last_blur_op_idx];
+                        if (bo->kind == 2u) {
+                            if (px0 < bo->clip_rect[0]) bo->clip_rect[0] = px0;
+                            if (py0 < bo->clip_rect[1]) bo->clip_rect[1] = py0;
+                            if (px1 > bo->clip_rect[2]) bo->clip_rect[2] = px1;
+                            if (py1 > bo->clip_rect[3]) bo->clip_rect[3] = py1;
+                        }
+                    }
                 }
                 wasm_gpu_quad_t q;
                 memset(&q, 0, sizeof(q));
@@ -1264,23 +1287,46 @@ static void wasm_flatten_win(const wasm_win_slot_t *ws, float phys_w, float phys
             case IUI_CMD_SHADER: {
                 if (c->shader_id != 0u && g_shader_ubo_count < WASM_MAX_SHADER_DRAWS &&
                     g_op_count < WASM_MAX_OPS) {
+                    float drs_req = plan->shader_render_scale;
+                    bool use_drs  = (drs_req >= 0.25f && drs_req < 0.99f && phys_w >= 64.0f && phys_h >= 64.0f);
+                    float drs_w = phys_w, drs_h = phys_h;
+                    float sx = 1.0f, sy = 1.0f, sr = 1.0f;
+                    if (use_drs) {
+                        drs_w = floorf(phys_w * drs_req + 0.5f);
+                        drs_h = floorf(phys_h * drs_req + 0.5f);
+                        if (drs_w < 64.0f) drs_w = 64.0f;
+                        if (drs_h < 64.0f) drs_h = 64.0f;
+                        if (drs_w >= phys_w && drs_h >= phys_h) {
+                            use_drs = false;
+                            drs_w = phys_w;
+                            drs_h = phys_h;
+                        } else {
+                            if (drs_w > phys_w) drs_w = phys_w;
+                            if (drs_h > phys_h) drs_h = phys_h;
+                            sx = drs_w / phys_w;
+                            sy = drs_h / phys_h;
+                            sr = 0.5f * (sx + sy);
+                        }
+                    }
+
                     uint32_t slot = g_shader_ubo_count++;
                     float *ubo = g_shader_ubos + (size_t)slot * 128u;
                     memset(ubo, 0, IUI_SHADER_UBO_BYTES);
                     /* 0: u_rect_px */
-                    ubo[0] = c->rect.x * scale; ubo[1] = c->rect.y * scale;
-                    ubo[2] = c->rect.w * scale; ubo[3] = c->rect.h * scale;
+                    ubo[0] = c->rect.x * scale * sx; ubo[1] = c->rect.y * scale * sy;
+                    ubo[2] = c->rect.w * scale * sx; ubo[3] = c->rect.h * scale * sy;
                     /* 1: u_clip_rect */
-                    ubo[4] = clip[0]; ubo[5] = clip[1]; ubo[6] = clip[2]; ubo[7] = clip[3];
+                    ubo[4] = clip[0] * sx; ubo[5] = clip[1] * sy;
+                    ubo[6] = clip[2] * sx; ubo[7] = clip[3] * sy;
                     /* 2: u_clip_radii */
-                    ubo[8]  = g_cur_clip_radii[0]; ubo[9]  = g_cur_clip_radii[1];
-                    ubo[10] = g_cur_clip_radii[2]; ubo[11] = g_cur_clip_radii[3];
+                    ubo[8]  = g_cur_clip_radii[0] * sr; ubo[9]  = g_cur_clip_radii[1] * sr;
+                    ubo[10] = g_cur_clip_radii[2] * sr; ubo[11] = g_cur_clip_radii[3] * sr;
                     /* 3: u_radii */
-                    ubo[12] = c->radius.tl * scale; ubo[13] = c->radius.tr * scale;
-                    ubo[14] = c->radius.br * scale; ubo[15] = c->radius.bl * scale;
+                    ubo[12] = c->radius.tl * scale * sr; ubo[13] = c->radius.tr * scale * sr;
+                    ubo[14] = c->radius.br * scale * sr; ubo[15] = c->radius.bl * scale * sr;
                     /* 4: u_time_dpi */
                     ubo[16] = c->shader_time_sec; ubo[17] = c->shader_dt_sec;
-                    ubo[18] = scale;              ubo[19] = is_dark ? 1.0f : 0.0f;
+                    ubo[18] = scale * sr;         ubo[19] = is_dark ? 1.0f : 0.0f;
                     /* 5: u_flags */
                     float plx = -1.0f, ply = -1.0f;
                     if (plan->has_pointer && c->rect.w > 0.5f && c->rect.h > 0.5f) {
@@ -1309,14 +1355,15 @@ static void wasm_flatten_win(const wasm_win_slot_t *ws, float phys_w, float phys
 
                     wasm_draw_op_t *so = &g_ops[g_op_count++];
                     memset(so, 0, sizeof(*so));
-                    so->kind  = 3u; /* SHADER */
-                    so->first = slot;
-                    so->count = c->shader_id;
-                    so->vp_scale_op[0] = phys_w; so->vp_scale_op[1] = phys_h;
-                    so->vp_scale_op[2] = scale;  so->vp_scale_op[3] = is_dark ? 1.0f : 0.0f;
+                    so->kind    = 3u; /* SHADER */
+                    so->first   = slot;
+                    so->count   = c->shader_id;
+                    so->blur_px = use_drs ? 1.0f : 0.0f; /* 1.0 signals offscreen 1x DRS pass */
+                    so->vp_scale_op[0] = drs_w;      so->vp_scale_op[1] = drs_h;
+                    so->vp_scale_op[2] = scale * sr; so->vp_scale_op[3] = is_dark ? 1.0f : 0.0f;
                     so->xform_mat[0] = mat.a; so->xform_mat[1] = mat.b;
                     so->xform_mat[2] = mat.c; so->xform_mat[3] = mat.d;
-                    so->xform_t[0]   = mat.tx; so->xform_t[1] = mat.ty;
+                    so->xform_t[0]   = mat.tx * sx; so->xform_t[1] = mat.ty * sy;
                     so->xform_t[2]   = op * c->opacity;
                     if (bd && bd->has_blur) {
                         float shx0, shy0, shx1, shy1;
@@ -1359,7 +1406,7 @@ __attribute__((export_name("iui_wasm_init")))
 int iui_wasm_init(float w, float h, float scale) {
     g_vp_w = w > 1.0f ? w : 1280.0f;
     g_vp_h = h > 1.0f ? h : 800.0f;
-    g_dpi  = scale > 0.25f ? scale : 1.0f;
+    g_dpi  = scale >= 0.24f ? scale : 1.0f;
     g_last_ms = iui_wasm_js_now_ms();
 
     if (!g_app_registered && iui_wasm_app_entry) {
@@ -1396,6 +1443,9 @@ int iui_wasm_init(float w, float h, float scale) {
     vt.load_system_theme = wasm_load_system_theme;
     vt.sync_a11y_changes = wasm_sync_a11y;
     iui_ctx_set_backend(g_ctx, &vt);
+    if (g_pending_reduced_motion >= 0) {
+        iui_theme_set_reduced_motion(g_ctx, g_pending_reduced_motion != 0);
+    }
 
     g_primary_win = iui_win_create(g_ctx, g_app_desc.title ? g_app_desc.title : "Ignite UI",
                                    g_vp_w, g_vp_h, g_dpi);
@@ -1410,7 +1460,7 @@ void iui_wasm_resize(float w, float h, float scale) {
     float prev_dpi = g_dpi;
     g_vp_w = w > 1.0f ? w : 1.0f;
     g_vp_h = h > 1.0f ? h : 1.0f;
-    g_dpi  = scale > 0.25f ? scale : 1.0f;
+    g_dpi  = scale >= 0.24f ? scale : 1.0f;
     bool dpi_changed = (fabsf(g_dpi - prev_dpi) > 0.005f);
     g_last_resize_ms = iui_wasm_js_now_ms();
     g_force_redraw = true;
@@ -1642,6 +1692,15 @@ void iui_wasm_set_gpu_tier(uint32_t tier) {
     if (g_ctx) iui_ctx_set_gpu_tier(g_ctx, (iui_gpu_tier_t)tier);
 }
 
+__attribute__((export_name("iui_wasm_set_reduced_motion")))
+void iui_wasm_set_reduced_motion(int enabled) {
+    g_pending_reduced_motion = enabled ? 1 : 0;
+    g_force_redraw = true;
+    if (g_ctx) {
+        iui_theme_set_reduced_motion(g_ctx, enabled != 0);
+    }
+}
+
 __attribute__((export_name("iui_wasm_force_redraw")))
 void iui_wasm_force_redraw(void) {
     g_force_redraw = true;
@@ -1809,6 +1868,21 @@ void iui_wasm_tick(double now_ms) {
     if (g_ctx && iui_ctx_has_active_frame_cbs(g_ctx)) {
         iui_ctx_tick_frames(g_ctx, now_ms);
     }
+}
+
+__attribute__((export_name("iui_wasm_report_frame_ms")))
+void iui_wasm_report_frame_ms(float frame_ms) {
+    if (g_ctx) iui_ctx_report_frame_ms(g_ctx, frame_ms);
+}
+
+__attribute__((export_name("iui_wasm_shader_render_scale")))
+float iui_wasm_shader_render_scale(void) {
+    return g_ctx ? iui_shader_render_scale(g_ctx) : 1.0f;
+}
+
+__attribute__((export_name("iui_wasm_drs_can_step_down")))
+int iui_wasm_drs_can_step_down(void) {
+    return (g_ctx && iui_shader_dynamic_scale_can_step_down(g_ctx)) ? 1 : 0;
 }
 
 __attribute__((export_name("iui_wasm_shader_ubo_ptr")))

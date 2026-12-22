@@ -70,6 +70,65 @@ static void fmt_kb(uint64_t bytes, char *out, size_t cap) {
     snprintf(out, cap, "%llu KB", (unsigned long long)kb);
 }
 
+static void fmt_mb(uint64_t bytes, char *out, size_t cap) {
+    double mb = (double)bytes / (1024.0 * 1024.0);
+    snprintf(out, cap, "%.1f MB", mb);
+}
+
+static uint32_t count_builtin_icons(void) {
+    FILE *fp = fopen("include/igniteui/core/iui_types.h", "r");
+    if (!fp) return 33u;
+    char line[512];
+    bool in_enum = false;
+    uint32_t count = 0u;
+    while (fgets(line, (int)sizeof(line), fp)) {
+        if (!in_enum) {
+            if (strstr(line, "IUI_ICON_NONE") != NULL) in_enum = true;
+            continue;
+        }
+        if (strstr(line, "IUI_ICON_USER_BASE") != NULL) break;
+        if (strstr(line, "IUI_ICON_") != NULL) count++;
+    }
+    fclose(fp);
+    return count > 0u ? count : 33u;
+}
+
+static uint32_t count_agent_skills(void) {
+    DIR *d = opendir("skills");
+    if (!d) return 4u;
+    uint32_t count = 0u;
+    struct dirent *ent;
+    while ((ent = readdir(d)) != NULL) {
+        if (ent->d_name[0] == '.') continue;
+        char p[512];
+        snprintf(p, sizeof(p), "skills/%.200s/SKILL.md", ent->d_name);
+        struct stat st;
+        if (stat(p, &st) == 0 && S_ISREG(st.st_mode)) count++;
+    }
+    closedir(d);
+    return count > 0u ? count : 4u;
+}
+
+static uint32_t parse_api_sym_count(void) {
+    FILE *fp = fopen("examples/flagship_site/site_api_data.h", "r");
+    if (!fp) return 237u;
+    char line[512];
+    uint32_t count = 237u;
+    while (fgets(line, (int)sizeof(line), fp)) {
+        const char *p = strstr(line, "#define SITE_API_SYM_COUNT");
+        if (p) {
+            p += strlen("#define SITE_API_SYM_COUNT");
+            while (*p == ' ' || *p == '\t') p++;
+            if (isdigit((unsigned char)*p)) {
+                count = (uint32_t)strtoul(p, NULL, 10);
+            }
+            break;
+        }
+    }
+    fclose(fp);
+    return count;
+}
+
 static void fmt_short_k(uint64_t lines, char *out, size_t cap) {
     double k = (double)lines / 1000.0;
     snprintf(out, cap, "~%.1fk", k);
@@ -640,8 +699,9 @@ static core_bench_t measure_core_bench(void) {
 static double measure_cold_musl_build_s(void) {
     if (!find_in_path("musl-gcc")) return 0.0;
 
-    static const char *const k_srcs[10] = {
+    static const char *const k_srcs[11] = {
         "tools/igni.c",
+        "tools/iui_minipng.c",
         "tools/ignite_ui_init.c",
         "tools/ignite_ui_lint.c",
         "tools/ignite_ui_verify.c",
@@ -656,11 +716,11 @@ static double measure_cold_musl_build_s(void) {
     snprintf(tmpdir, sizeof(tmpdir), "/tmp/iui_gen_musl_%d", (int)getpid());
     if (mkdir(tmpdir, 0755) != 0 && errno != EEXIST) return 0.0;
 
-    char objs[10][192];
-    pid_t pids[10];
+    char objs[11][192];
+    pid_t pids[11];
     double t0 = now_ms();
 
-    for (int i = 0; i < 10; i++) {
+    for (int i = 0; i < 11; i++) {
         snprintf(objs[i], sizeof(objs[i]), "%s/o%d.o", tmpdir, i);
         pid_t pid = fork();
         if (pid == 0) {
@@ -685,13 +745,11 @@ static double measure_cold_musl_build_s(void) {
             av[k++] = "-fdata-sections";
             av[k++] = "-fno-asynchronous-unwind-tables";
             av[k++] = "-fno-unwind-tables";
+            av[k++] = "-fmerge-all-constants";
             if (i == 0) av[k++] = "-DIGNI_HEADLESS_ONLY";
-            if (i == 3) av[k++] = "-pthread";
-            if (i == 4 || i == 5) av[k++] = "-DIUI_MINIPNG";
-            if (i == 6) {
-                av[k++] = "-Iinclude";
-                av[k++] = "-Iinclude/igniteui/core";
-            }
+            if (i == 4) av[k++] = "-pthread";
+            if (i == 5 || i == 6) av[k++] = "-DIUI_MINIPNG";
+            if (i == 7) av[k++] = "-Ibuild";
             av[k++] = "-c";
             av[k++] = (char *)k_srcs[i];
             av[k++] = "-o";
@@ -704,7 +762,7 @@ static double measure_cold_musl_build_s(void) {
     }
 
     bool ok = true;
-    for (int i = 0; i < 10; i++) {
+    for (int i = 0; i < 11; i++) {
         if (pids[i] < 0) { ok = false; continue; }
         int st = 0;
         while (waitpid(pids[i], &st, 0) < 0) {
@@ -716,13 +774,14 @@ static double measure_cold_musl_build_s(void) {
     char out_bin[192];
     snprintf(out_bin, sizeof(out_bin), "%s/igni", tmpdir);
     if (ok) {
-        char *link_av[20];
+        char *link_av[24];
         int k = 0;
         link_av[k++] = "musl-gcc";
-        for (int i = 0; i < 10; i++) link_av[k++] = objs[i];
+        for (int i = 0; i < 11; i++) link_av[k++] = objs[i];
         link_av[k++] = "-static";
         link_av[k++] = "-pthread";
         link_av[k++] = "-Wl,--gc-sections";
+        link_av[k++] = "-Wl,--build-id=none";
         link_av[k++] = "-s";
         link_av[k++] = "-o";
         link_av[k++] = out_bin;
@@ -732,7 +791,7 @@ static double measure_cold_musl_build_s(void) {
     }
     double elapsed_s = (now_ms() - t0) / 1000.0;
 
-    for (int i = 0; i < 10; i++) unlink(objs[i]);
+    for (int i = 0; i < 11; i++) unlink(objs[i]);
     unlink(out_bin);
     (void)rmdir(tmpdir);
     return ok ? elapsed_s : 0.0;
@@ -983,7 +1042,11 @@ int main(int argc, char **argv) {
 
     double   lint_ms = 0.0, doc_ms = 0.0, schema_ms = 0.0, doctor_ms = 0.0;
     uint32_t lint_files = 0u;
-    uint32_t comp_count = 38u, tool_count = 10u, audit_rule_count = 15u;
+    uint32_t comp_count = 40u, tool_count = 10u, audit_rule_count = 15u;
+    uint32_t icon_count = count_builtin_icons();
+    uint32_t skill_count = count_agent_skills();
+    uint32_t api_sym_count = parse_api_sym_count();
+    uint32_t matrix_cases = 864u;
 
     if (igni_bin) {
         /* Build live file list for `igni lint` */
@@ -1076,8 +1139,8 @@ int main(int argc, char **argv) {
         char *aud_av[] = {
             (char *)igni_bin, "audit", "--bin", "./bin/ignite-ui-site", "--explore",
             "--routes", "/,#/manifesto,#/components,#/components/buttons,#/components/selection,"
-                        "#/components/sliders,#/components/text-inputs,#/components/layout-nav,"
-                        "#/components/data-views,#/components/overlays-nav,#/components/shader-canvas,"
+                        "#/components/sliders,#/components/text-inputs,#/components/prose,#/components/textarea,"
+                        "#/components/layout-nav,#/components/data-views,#/components/overlays-nav,#/components/shader-canvas,"
                         "#/examples,#/examples/topology,#/examples/music-player,#/docs,#/benchmarks,#/studio",
             "--json", NULL
         };
@@ -1120,9 +1183,10 @@ int main(int argc, char **argv) {
     snprintf(site_w_br_full_s, sizeof(site_w_br_full_s), "%s (%s %s)",
              site_w_raw_s, site_w_br_s, site_wasm_br > 0u ? "br" : "gz");
 
-    char hello_lin_s[32], site_lin_s[32], igni_musl_s[32];
+    char hello_lin_s[32], site_lin_s[32], site_lin_mb_s[32], igni_musl_s[32];
     fmt_kb(hello_linux, hello_lin_s, sizeof(hello_lin_s));
     fmt_kb(site_linux,  site_lin_s,  sizeof(site_lin_s));
+    fmt_mb(site_linux,  site_lin_mb_s, sizeof(site_lin_mb_s));
     fmt_kb(igni_musl,   igni_musl_s, sizeof(igni_musl_s));
 
     char cc_raw_s[32], cc_gz_s[32], cc_br_s[32], studio_tot_br_s[32];
@@ -1299,6 +1363,7 @@ int main(int argc, char **argv) {
         "#define IUI_BENCH_HELLO_LINUX_STR       \"%s\"\n"
         "#define IUI_BENCH_SITE_LINUX_BYTES      %lluu\n"
         "#define IUI_BENCH_SITE_LINUX_STR        \"%s\"\n"
+        "#define IUI_BENCH_SITE_LINUX_MB_STR     \"%s\"\n"
         "#define IUI_BENCH_NATIVE_LIVE           %d\n"
         "\n"
         "#define IUI_BENCH_IGNI_MUSL_BYTES       %lluu\n"
@@ -1344,7 +1409,7 @@ int main(int argc, char **argv) {
         hello_wt_raw_s, hello_wt_gz_s, hello_wt_br_s,
         site_wt_raw_s,  site_wt_gz_s,  site_wt_br_s,
         (unsigned long long)hello_linux, hello_lin_s,
-        (unsigned long long)site_linux,  site_lin_s,
+        (unsigned long long)site_linux,  site_lin_s, site_lin_mb_s,
         native_live ? 1 : 0,
         (unsigned long long)igni_musl, igni_musl_s,
         (unsigned long long)cc_raw, (unsigned long long)cc_gz, (unsigned long long)cc_br,
@@ -1432,13 +1497,21 @@ int main(int argc, char **argv) {
         gpu_timings_live ? 1 : 0);
 
     fprintf(fp,
-        "/* ==================== 5. Catalog & Framework Counts (igni schema) ==================== */\n"
+        "/* ==================== 5. Catalog & Framework Counts (igni schema + headers) ==================== */\n"
         "#define IUI_BENCH_COMPONENT_COUNT       %uu\n"
         "#define IUI_BENCH_COMPONENT_COUNT_STR   \"%u\"\n"
         "#define IUI_BENCH_TOOL_COUNT            %uu\n"
         "#define IUI_BENCH_TOOL_COUNT_STR        \"%u\"\n"
         "#define IUI_BENCH_AUDIT_RULE_COUNT      %uu\n"
         "#define IUI_BENCH_AUDIT_RULE_COUNT_STR  \"%u\"\n"
+        "#define IUI_BENCH_ICON_COUNT            %uu\n"
+        "#define IUI_BENCH_ICON_COUNT_STR        \"%u\"\n"
+        "#define IUI_BENCH_SKILL_COUNT           %uu\n"
+        "#define IUI_BENCH_SKILL_COUNT_STR       \"%u\"\n"
+        "#define IUI_BENCH_API_SYM_COUNT         %uu\n"
+        "#define IUI_BENCH_API_SYM_COUNT_STR     \"%u\"\n"
+        "#define IUI_BENCH_MATRIX_CASES          %uu\n"
+        "#define IUI_BENCH_MATRIX_CASES_STR      \"%u\"\n"
         "\n"
         "/* ==================== 6. Exact Codebase Line Counts (Pure-C11 newline counter) ==================== */\n"
         "#define IUI_BENCH_LOC_HEADERS           %lluu\n"
@@ -1464,6 +1537,10 @@ int main(int argc, char **argv) {
         comp_count, comp_count,
         tool_count, tool_count,
         audit_rule_count, audit_rule_count,
+        icon_count, icon_count,
+        skill_count, skill_count,
+        api_sym_count, api_sym_count,
+        matrix_cases, matrix_cases,
         (unsigned long long)loc.headers,   loc_hdr_s,
         (unsigned long long)loc.core,      loc_core_s,
         (unsigned long long)loc.native_be, loc_nat_s,
@@ -1526,7 +1603,7 @@ int main(int argc, char **argv) {
     printf("  igni CLI:  lint=%s (%u files), doc=%s, schema=%s, doctor=%s, verify=%s, audit=%s (%s)\n",
            lint_ms_s, lint_files, doc_ms_s, schema_ms_s, doctor_ms_s,
            verify_s_str, audit_s_str, gpu_timings_live ? "live" : "baseline");
-    printf("  Catalog:   %u components, %u igni subcommands, %u audit rules (commit %s, %s)\n",
-           comp_count, tool_count, audit_rule_count, git_sha, date_utc);
+    printf("  Catalog:   %u components, %u icons, %u skills, %u API syms, %u igni subcommands, %u audit rules (commit %s, %s)\n",
+           comp_count, icon_count, skill_count, api_sym_count, tool_count, audit_rule_count, git_sha, date_utc);
     return 0;
 }

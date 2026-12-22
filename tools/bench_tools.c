@@ -157,6 +157,28 @@ static bench_row_t measure_ctl_roundtrip(double budget_ms) {
     return r;
 }
 
+static bool has_exe_in_path(const char *exe) {
+    if (!exe || !exe[0]) return false;
+    if (strchr(exe, '/')) return access(exe, X_OK) == 0;
+    const char *path = getenv("PATH");
+    if (!path) path = "/usr/local/bin:/usr/bin:/bin";
+    const char *p = path;
+    while (*p) {
+        const char *col = strchr(p, ':');
+        size_t dlen = col ? (size_t)(col - p) : strlen(p);
+        char cand[512];
+        if (dlen == 0u) snprintf(cand, sizeof(cand), "./%s", exe);
+        else {
+            if (dlen > 400u) dlen = 400u;
+            snprintf(cand, sizeof(cand), "%.*s/%s", (int)dlen, p, exe);
+        }
+        if (access(cand, X_OK) == 0) return true;
+        if (!col) break;
+        p = col + 1;
+    }
+    return false;
+}
+
 int main(int argc, char **argv) {
     bool json_mode = false;
     bool enforce_budgets = true;
@@ -217,7 +239,18 @@ int main(int argc, char **argv) {
         "--json", NULL
     };
 
-    bench_row_t rows[9];
+    char *wasm_site_argv[] = {
+        "./bin/igni", "verify", "--bin", "./bin/ignite-ui-site",
+        "--wasm", "./site", "--json", NULL
+    };
+
+    bool has_chromium = has_exe_in_path("/usr/lib/chromium/chromium") ||
+                        has_exe_in_path("chromium") ||
+                        has_exe_in_path("google-chrome") ||
+                        has_exe_in_path("chromium-browser");
+    bool has_site_wasm = (access("./site/ignite_site.wasm", R_OK) == 0);
+
+    bench_row_t rows[10];
     int n = 0;
     rows[n++] = measure_cmd("igni lint (41 files)",              lint_argv,      50.0);
     rows[n++] = measure_cmd("igni schema --compact",             schema_argv,    50.0);
@@ -228,6 +261,9 @@ int main(int argc, char **argv) {
     rows[n++] = measure_cmd("igni verify (30-case hello)",       v30_argv,     3000.0);
     rows[n++] = measure_cmd("igni audit --explore (hello)",      aud_hello_argv, 4000.0);
     rows[n++] = measure_cmd("igni audit --explore (14 routes)",  aud_site_argv, 12000.0);
+    if (has_chromium && has_site_wasm) {
+        rows[n++] = measure_cmd("igni verify --wasm (site parity)", wasm_site_argv, 4500.0);
+    }
 
     bool all_ok = true;
     for (int i = 0; i < n; i++) {

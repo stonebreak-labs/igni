@@ -449,7 +449,7 @@ static void bench_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                             iui_a11y_set_heading_level(ctx, th2, 2u);
                             IUI_TEXT(
                                 "One " IUI_BENCH_IGNI_MUSL_STR " static C11 binary (igni) replaces hundreds of megabytes of Node, Python, Playwright, Storybook, and axe-core pipelines — "
-                                "running design-system lint, offline API lookups, 864-case responsive matrices, and stateful accessibility exploration straight on native metal.",
+                                "running design-system lint, offline API lookups, " IUI_BENCH_MATRIX_CASES_STR "-case responsive matrices, and stateful accessibility exploration straight on native metal.",
                                 &(iui_text_t){ .role = IUI_TYPE_BODY, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true });
                         }
                         iui_node_t ttsc = iui_build_box(ctx, &(iui_box_t){

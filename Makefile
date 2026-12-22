@@ -101,6 +101,8 @@ WASM_CORE_CFLAGS := --target=wasm32 -std=c11 -Oz -ffunction-sections -fdata-sect
                     -Isrc/backends/wasm/wasm_libc -Iinclude -Iinclude/igniteui/core
 WASM_OPT_LDFLAGS := --no-entry --allow-undefined --gc-sections --strip-all \
                     --compress-relocations --merge-data-segments -O2 --lto-O2
+WASM_OPT_FLAGS   := -Oz --enable-bulk-memory --enable-sign-ext --enable-nontrapping-float-to-int \
+                    --enable-mutable-globals --enable-multivalue --enable-reference-types
 
 .PHONY: all core core-musl core-wasm tools musl-tools tools-musl bench-tools \
         update-api-docs update-benchmarks update-benchmarks-ci examples release flagship-mod \
@@ -172,6 +174,7 @@ $(WASM_CORE_OUT): $(WASM_DIR)/wasm_libc.o $(WASM_DIR)/wasm_core_unity.o tests/wa
 	$(WASM_LD) $(WASM_OPT_LDFLAGS) \
 		-z stack-size=1048576 --initial-memory=16777216 --max-memory=33554432 \
 		$(WASM_DIR)/wasm_libc.o $(WASM_DIR)/wasm_core_unity.o $(WASM_DIR)/wasm_core_smoke.o -o $@
+	@if command -v wasm-opt >/dev/null 2>&1; then wasm-opt $(WASM_OPT_FLAGS) "$@" -o "$@.opt" && mv "$@.opt" "$@"; fi
 	@SZ=$$(stat -c%s $@); echo "core-wasm size: $$SZ bytes (budget <= $(WASM_CORE_MAX_BYTES) bytes)"; \
 		test $$SZ -le $(WASM_CORE_MAX_BYTES) || { echo "FAIL: $@ exceeds 80 KB budget ($$SZ > $(WASM_CORE_MAX_BYTES))"; exit 1; }
 
@@ -331,8 +334,23 @@ IGNI_BIN       := $(BIN_DIR)/igni
 IGNI_OBJ_DIR   := $(CORE_OBJ_DIR)/tools
 IGNI_HDR       := tools/igni_cmds.h include/igniteui/core/iui_version.h
 
+GEN_DOC_BLOB_BIN := $(BIN_DIR)/gen_doc_blob
+DOC_BLOB_HDR     := $(BUILD_DIR)/igni_doc_blob_z.h
+DOC_BLOB_DEPS    := examples/flagship_site/site_docs_data.h \
+                    examples/flagship_site/site_components_data.h \
+                    examples/flagship_site/site_api_data.h \
+                    examples/flagship_site/site_benchmarks_data.h \
+                    tools/iui_doc_blob.h tools/iui_minipng.h
+
+$(GEN_DOC_BLOB_BIN): tools/gen_doc_blob.c tools/iui_minipng.c $(DOC_BLOB_DEPS) $(CORE_HEADERS) | $(BIN_DIR)
+	$(CC) $(STRICT_C11) -O2 -Iinclude -Iinclude/igniteui/core tools/gen_doc_blob.c tools/iui_minipng.c -o $@
+
+$(DOC_BLOB_HDR): $(GEN_DOC_BLOB_BIN) | $(BUILD_DIR)
+	./$(GEN_DOC_BLOB_BIN) $@
+
 IGNI_OBJS := \
 	$(IGNI_OBJ_DIR)/igni.o \
+	$(IGNI_OBJ_DIR)/iui_minipng.o \
 	$(IGNI_OBJ_DIR)/ignite_ui_init.o \
 	$(IGNI_OBJ_DIR)/ignite_ui_lint.o \
 	$(IGNI_OBJ_DIR)/ignite_ui_verify.o \
@@ -347,7 +365,10 @@ IGNI_OBJS := \
 $(IGNI_OBJ_DIR):
 	@mkdir -p $@
 
-$(IGNI_OBJ_DIR)/igni.o: tools/igni.c $(IGNI_HDR) | $(IGNI_OBJ_DIR)
+$(IGNI_OBJ_DIR)/igni.o: tools/igni.c $(IGNI_HDR) examples/flagship_site/site_benchmarks_data.h | $(IGNI_OBJ_DIR)
+	$(CC) $(STRICT_C11) $(OPT) -c $< -o $@
+
+$(IGNI_OBJ_DIR)/iui_minipng.o: tools/iui_minipng.c tools/iui_minipng.h | $(IGNI_OBJ_DIR)
 	$(CC) $(STRICT_C11) $(OPT) -c $< -o $@
 
 $(IGNI_OBJ_DIR)/ignite_ui_init.o: tools/ignite_ui_init.c $(IGNI_HDR) | $(IGNI_OBJ_DIR)
@@ -356,7 +377,7 @@ $(IGNI_OBJ_DIR)/ignite_ui_init.o: tools/ignite_ui_init.c $(IGNI_HDR) | $(IGNI_OB
 $(IGNI_OBJ_DIR)/ignite_ui_lint.o: tools/ignite_ui_lint.c $(IGNI_HDR) | $(IGNI_OBJ_DIR)
 	$(CC) $(STRICT_C11) $(OPT) -c $< -o $@
 
-$(IGNI_OBJ_DIR)/ignite_ui_verify.o: tools/ignite_ui_verify.c $(IGNI_HDR) | $(IGNI_OBJ_DIR)
+$(IGNI_OBJ_DIR)/ignite_ui_verify.o: tools/ignite_ui_verify.c $(IGNI_HDR) tools/iui_minipng.h tools/iui_cdp_bridge.h tools/iui_wasm_verify.h | $(IGNI_OBJ_DIR)
 	$(CC) $(STRICT_C11) $(OPT) -pthread -c $< -o $@
 
 $(IGNI_OBJ_DIR)/ignite_ui_audit.o: tools/ignite_ui_audit.c $(IGNI_HDR) | $(IGNI_OBJ_DIR)
@@ -365,10 +386,10 @@ $(IGNI_OBJ_DIR)/ignite_ui_audit.o: tools/ignite_ui_audit.c $(IGNI_HDR) | $(IGNI_
 $(IGNI_OBJ_DIR)/ignite_ui_ctl.o: tools/ignite_ui_ctl.c $(IGNI_HDR) | $(IGNI_OBJ_DIR)
 	$(CC) $(STRICT_C11) $(OPT) $(PNG_CFLAGS) -c $< -o $@
 
-$(IGNI_OBJ_DIR)/ignite_ui_doc.o: tools/ignite_ui_doc.c $(IGNI_HDR) examples/flagship_site/site_docs_data.h examples/flagship_site/site_components_data.h examples/flagship_site/site_api_data.h $(CORE_HEADERS) | $(IGNI_OBJ_DIR)
-	$(CC) $(STRICT_C11) $(OPT) -Iinclude -Iinclude/igniteui/core -c $< -o $@
+$(IGNI_OBJ_DIR)/ignite_ui_doc.o: tools/ignite_ui_doc.c $(IGNI_HDR) tools/iui_doc_blob.h tools/iui_minipng.h $(DOC_BLOB_HDR) | $(IGNI_OBJ_DIR)
+	$(CC) $(STRICT_C11) $(OPT) -I$(BUILD_DIR) -c $< -o $@
 
-$(IGNI_OBJ_DIR)/ignite_ui_schema.o: tools/ignite_ui_schema.c $(IGNI_HDR) | $(IGNI_OBJ_DIR)
+$(IGNI_OBJ_DIR)/ignite_ui_schema.o: tools/ignite_ui_schema.c $(IGNI_HDR) examples/flagship_site/site_benchmarks_data.h | $(IGNI_OBJ_DIR)
 	$(CC) $(STRICT_C11) $(OPT) -c $< -o $@
 
 $(IGNI_OBJ_DIR)/ignite_ui_doctor.o: tools/ignite_ui_doctor.c $(IGNI_HDR) | $(IGNI_OBJ_DIR)
@@ -397,16 +418,18 @@ MUSL_BIN_DIR      := $(BIN_DIR)/musl
 MUSL_TOOL_OBJ_DIR := $(MUSL_DIR)/tools
 MUSL_IGNI_BIN     := $(MUSL_BIN_DIR)/igni
 MUSL_TOOL_CFLAGS  := $(STRICT_C11) -Os -ffunction-sections -fdata-sections \
-                     -fno-asynchronous-unwind-tables -fno-unwind-tables
+                     -fno-asynchronous-unwind-tables -fno-unwind-tables \
+                     -fmerge-all-constants -fomit-frame-pointer -fno-ident
 HOST_ARCH         := $(shell uname -m)
 ARM64_PAGE_LDFLAG :=
 ifneq ($(filter aarch64 arm64,$(HOST_ARCH)),)
 ARM64_PAGE_LDFLAG := -Wl,-z,max-page-size=65536
 endif
-MUSL_TOOL_LDFLAGS := -static -pthread -Wl,--gc-sections $(ARM64_PAGE_LDFLAG) -s
+MUSL_TOOL_LDFLAGS := -static -pthread -Wl,--gc-sections -Wl,--build-id=none $(ARM64_PAGE_LDFLAG) -s
 
 MUSL_IGNI_OBJS := \
 	$(MUSL_TOOL_OBJ_DIR)/igni.o \
+	$(MUSL_TOOL_OBJ_DIR)/iui_minipng.o \
 	$(MUSL_TOOL_OBJ_DIR)/ignite_ui_init.o \
 	$(MUSL_TOOL_OBJ_DIR)/ignite_ui_lint.o \
 	$(MUSL_TOOL_OBJ_DIR)/ignite_ui_verify.o \
@@ -420,8 +443,11 @@ MUSL_IGNI_OBJS := \
 $(MUSL_BIN_DIR) $(MUSL_TOOL_OBJ_DIR):
 	@mkdir -p $@
 
-$(MUSL_TOOL_OBJ_DIR)/igni.o: tools/igni.c $(IGNI_HDR) | $(MUSL_TOOL_OBJ_DIR)
+$(MUSL_TOOL_OBJ_DIR)/igni.o: tools/igni.c $(IGNI_HDR) examples/flagship_site/site_benchmarks_data.h | $(MUSL_TOOL_OBJ_DIR)
 	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) -DIGNI_HEADLESS_ONLY -c $< -o $@
+
+$(MUSL_TOOL_OBJ_DIR)/iui_minipng.o: tools/iui_minipng.c tools/iui_minipng.h | $(MUSL_TOOL_OBJ_DIR)
+	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) -c $< -o $@
 
 $(MUSL_TOOL_OBJ_DIR)/ignite_ui_init.o: tools/ignite_ui_init.c $(IGNI_HDR) | $(MUSL_TOOL_OBJ_DIR)
 	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) -c $< -o $@
@@ -429,7 +455,7 @@ $(MUSL_TOOL_OBJ_DIR)/ignite_ui_init.o: tools/ignite_ui_init.c $(IGNI_HDR) | $(MU
 $(MUSL_TOOL_OBJ_DIR)/ignite_ui_lint.o: tools/ignite_ui_lint.c $(IGNI_HDR) | $(MUSL_TOOL_OBJ_DIR)
 	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) -c $< -o $@
 
-$(MUSL_TOOL_OBJ_DIR)/ignite_ui_verify.o: tools/ignite_ui_verify.c $(IGNI_HDR) | $(MUSL_TOOL_OBJ_DIR)
+$(MUSL_TOOL_OBJ_DIR)/ignite_ui_verify.o: tools/ignite_ui_verify.c $(IGNI_HDR) tools/iui_minipng.h tools/iui_cdp_bridge.h tools/iui_wasm_verify.h | $(MUSL_TOOL_OBJ_DIR)
 	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) -pthread -c $< -o $@
 
 $(MUSL_TOOL_OBJ_DIR)/ignite_ui_audit.o: tools/ignite_ui_audit.c $(IGNI_HDR) tools/iui_minipng.h | $(MUSL_TOOL_OBJ_DIR)
@@ -438,10 +464,10 @@ $(MUSL_TOOL_OBJ_DIR)/ignite_ui_audit.o: tools/ignite_ui_audit.c $(IGNI_HDR) tool
 $(MUSL_TOOL_OBJ_DIR)/ignite_ui_ctl.o: tools/ignite_ui_ctl.c $(IGNI_HDR) tools/iui_minipng.h | $(MUSL_TOOL_OBJ_DIR)
 	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) -DIUI_MINIPNG -c $< -o $@
 
-$(MUSL_TOOL_OBJ_DIR)/ignite_ui_doc.o: tools/ignite_ui_doc.c $(IGNI_HDR) examples/flagship_site/site_docs_data.h examples/flagship_site/site_components_data.h examples/flagship_site/site_api_data.h $(CORE_HEADERS) | $(MUSL_TOOL_OBJ_DIR)
-	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) -Iinclude -Iinclude/igniteui/core -c $< -o $@
+$(MUSL_TOOL_OBJ_DIR)/ignite_ui_doc.o: tools/ignite_ui_doc.c $(IGNI_HDR) tools/iui_doc_blob.h tools/iui_minipng.h $(DOC_BLOB_HDR) | $(MUSL_TOOL_OBJ_DIR)
+	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) -I$(BUILD_DIR) -c $< -o $@
 
-$(MUSL_TOOL_OBJ_DIR)/ignite_ui_schema.o: tools/ignite_ui_schema.c $(IGNI_HDR) | $(MUSL_TOOL_OBJ_DIR)
+$(MUSL_TOOL_OBJ_DIR)/ignite_ui_schema.o: tools/ignite_ui_schema.c $(IGNI_HDR) examples/flagship_site/site_benchmarks_data.h | $(MUSL_TOOL_OBJ_DIR)
 	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) -c $< -o $@
 
 $(MUSL_TOOL_OBJ_DIR)/ignite_ui_doctor.o: tools/ignite_ui_doctor.c $(IGNI_HDR) | $(MUSL_TOOL_OBJ_DIR)
@@ -756,6 +782,7 @@ $(WASM_HELLO_OUT): $(WASM_DIR)/wasm_libc.o $(WASM_DIR)/wasm_core_unity.o $(WASM_
 		-z stack-size=1048576 --initial-memory=25165824 --max-memory=67108864 \
 		$(WASM_DIR)/wasm_libc.o $(WASM_DIR)/wasm_core_unity.o \
 		$(WASM_DIR)/wasm_backend.o $(WASM_DIR)/wasm_hello.o -o $@
+	@if command -v wasm-opt >/dev/null 2>&1; then wasm-opt $(WASM_OPT_FLAGS) "$@" -o "$@.opt" && mv "$@.opt" "$@"; fi
 
 $(WASM_M2_OUT): $(WASM_DIR)/wasm_libc.o $(WASM_DIR)/wasm_core_unity.o $(WASM_DIR)/wasm_backend.o \
                 examples/m2_showcase.c examples/m2_showcase_scene.h | $(WASM_DIR)
@@ -765,6 +792,7 @@ $(WASM_M2_OUT): $(WASM_DIR)/wasm_libc.o $(WASM_DIR)/wasm_core_unity.o $(WASM_DIR
 		-z stack-size=1048576 --initial-memory=25165824 --max-memory=67108864 \
 		$(WASM_DIR)/wasm_libc.o $(WASM_DIR)/wasm_core_unity.o \
 		$(WASM_DIR)/wasm_backend.o $(WASM_DIR)/wasm_m2_showcase.o -o $@
+	@if command -v wasm-opt >/dev/null 2>&1; then wasm-opt $(WASM_OPT_FLAGS) "$@" -o "$@.opt" && mv "$@.opt" "$@"; fi
 
 $(WASM_M3_OUT): $(WASM_DIR)/wasm_libc.o $(WASM_DIR)/wasm_core_unity.o $(WASM_DIR)/wasm_backend.o \
                 examples/m3_showcase.c examples/m3_showcase_scene.h | $(WASM_DIR)
@@ -774,6 +802,7 @@ $(WASM_M3_OUT): $(WASM_DIR)/wasm_libc.o $(WASM_DIR)/wasm_core_unity.o $(WASM_DIR
 		-z stack-size=1048576 --initial-memory=25165824 --max-memory=67108864 \
 		$(WASM_DIR)/wasm_libc.o $(WASM_DIR)/wasm_core_unity.o \
 		$(WASM_DIR)/wasm_backend.o $(WASM_DIR)/wasm_m3_showcase.o -o $@
+	@if command -v wasm-opt >/dev/null 2>&1; then wasm-opt $(WASM_OPT_FLAGS) "$@" -o "$@.opt" && mv "$@.opt" "$@"; fi
 
 # Explicit export list for site/ignite_site.wasm: enables --gc-sections dead-code stripping
 # while preserving 100% of public Studio SDK C11 APIs + freestanding libc (host iui_wasm_*
@@ -826,6 +855,7 @@ $(WASM_SITE_OUT): $(WASM_DIR)/wasm_libc.o $(WASM_DIR)/wasm_core_unity.o $(WASM_D
 		-z stack-size=1048576 --initial-memory=33554432 --max-memory=67108864 \
 		$(WASM_DIR)/wasm_libc.o $(WASM_DIR)/wasm_core_unity.o \
 		$(WASM_DIR)/wasm_backend.o $(WASM_DIR)/wasm_site.o -o $@
+	@if command -v wasm-opt >/dev/null 2>&1; then wasm-opt $(WASM_OPT_FLAGS) "$@" -o "$@.opt" && mv "$@.opt" "$@"; fi
 
 # ── M10: SDK Packaging (make install PREFIX=... DESTDIR=...) ──────────────────
 install: $(CORE_LIB) $(NATIVE_LIB) $(FULL_LIB) $(PC_FILE) $(IGNI_BIN)
@@ -855,8 +885,8 @@ install: $(CORE_LIB) $(NATIVE_LIB) $(FULL_LIB) $(PC_FILE) $(IGNI_BIN)
 # ── M10: Comprehensive Pure-C11 CLI Toolchain & SDK Packaging Suite ───────────
 TEST_M10_BIN := $(BIN_DIR)/test_m10_tools
 
-$(TEST_M10_BIN): tests/test_m10_tools.c $(CORE_LIB) $(CORE_HEADERS) | $(BIN_DIR)
-	$(CC) $(STRICT_C11) $(OPT) -Iinclude -Iinclude/igniteui/core $< $(CORE_LIB) -o $@ -lm
+$(TEST_M10_BIN): tests/test_m10_tools.c tools/iui_minipng.c tools/iui_minipng.h tools/iui_cdp_bridge.h $(CORE_LIB) $(CORE_HEADERS) | $(BIN_DIR)
+	$(CC) $(STRICT_C11) $(OPT) -pthread -Iinclude -Iinclude/igniteui/core tests/test_m10_tools.c tools/iui_minipng.c $(CORE_LIB) -o $@ -lm
 
 test-m10: tools examples $(FULL_LIB) $(PC_FILE) $(GEN_API_DOCS_BIN) $(GEN_BENCH_BIN) $(TEST_M10_BIN)
 	./$(TEST_M10_BIN)
@@ -890,7 +920,7 @@ check-explore-sysmon: $(IGNI_BIN) $(SYSMON_APP_BIN)
 	./$(IGNI_BIN) audit --bin ./$(SYSMON_APP_BIN) --paused --explore --json
 
 check-explore-site: $(IGNI_BIN) $(SITE_APP_BIN)
-	./$(IGNI_BIN) audit --bin ./$(SITE_APP_BIN) --explore --routes "/,#/manifesto,#/components,#/components/buttons,#/components/selection,#/components/sliders,#/components/text-inputs,#/components/layout-nav,#/components/data-views,#/components/overlays-nav,#/components/shader-canvas,#/examples,#/examples/topology,#/examples/music-player,#/docs,#/benchmarks,#/studio" --json
+	./$(IGNI_BIN) audit --bin ./$(SITE_APP_BIN) --explore --routes "/,#/manifesto,#/components,#/components/buttons,#/components/selection,#/components/sliders,#/components/text-inputs,#/components/prose,#/components/textarea,#/components/layout-nav,#/components/data-views,#/components/overlays-nav,#/components/shader-canvas,#/examples,#/examples/topology,#/examples/music-player,#/docs,#/benchmarks,#/studio" --json
 
 check-explore: check-explore-hello check-explore-notes check-explore-sysmon check-explore-site
 

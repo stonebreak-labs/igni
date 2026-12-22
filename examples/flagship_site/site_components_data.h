@@ -2,8 +2,9 @@
 #define IGNITE_FLAGSHIP_SITE_COMPONENTS_DATA_H
 
 #include "site_state.h"
+#include "site_benchmarks_data.h"
 
-/* ==================== Searchable 38-Component Retained Catalog ==================== */
+/* ==================== Searchable 40-Component Retained Catalog ==================== */
 
 static const site_comp_catalog_item_t g_comp_catalog[SITE_COMP_CATALOG_MAX] = {
     /* Controls (Page 1: buttons) */
@@ -21,37 +22,39 @@ static const site_comp_catalog_item_t g_comp_catalog[SITE_COMP_CATALOG_MAX] = {
     { "Vertical Slider",   "Range",         3u, "Fader",      "Vertical rail and circular thumb with Up/Down stepping bound to an f32 signal.", IUI_ICON_SLIDERS },
     { "Progress Bar",      "Range",         3u, "0 Layout",   "Smooth linear progress meter updating fill width in paint-only path.",         IUI_ICON_ARROW_RIGHT },
     { "Progress Ring",     "Range",         3u, "4x MSAA",    "Analytical 2D vector arc gauge tessellated smoothly at any DPI scale.",        IUI_ICON_SPARKLES },
-    /* Text Inputs (Page 4: text-inputs) */
+    /* Text Inputs, Prose & TextArea (Pages 4..6: text-inputs, prose, textarea) */
     { "TextField",         "Text & Code",   4u, "Gap Buffer", "Single-line UTF-8 input with 2px analytical SDF caret, IME & clipboard.",      IUI_ICON_SEARCH },
     { "Code Editor",       "Text & Code",   4u, "C11 Syntax", "Virtualized multiline gap-buffer editor with soft line wrap (.wrap), .compact (IUI_TYPE_CODE_SM), .flush embedding, line numbers & undo/redo.", IUI_ICON_CODE },
     { "Code Block",        "Text & Code",   4u, "Selectable", "Drag-selectable syntax-highlighted C11/JSON/Shell block with Copy button.",  IUI_ICON_TERMINAL },
     { "Shell Command",     "Text & Code",   4u, "Copy+Sh",    "Compact terminal strip with shell syntax highlighting and one-click copy.",  IUI_ICON_TERMINAL },
-    /* Layout & Navigation (Page 5: layout-nav) */
-    { "Responsive Nav Menu","Layout & Nav", 5u, "Hamburger",  "Single-row inline nav tabs that swap cleanly to an accessible Hamburger menu below collapse_rem.", IUI_ICON_MENU },
-    { "Tabs",              "Layout & Nav",  5u, "ARIA Tabs",  "Active-indicator tab bar switching IUI_SWITCH scopes cleanly on selection.",   IUI_ICON_LAYERS },
-    { "Breadcrumbs",       "Layout & Nav",  5u, "Path Trail", "Interactive hierarchical path strip with click callbacks per segment.",        IUI_ICON_CHEVRON_RIGHT },
-    { "Accordion",         "Layout & Nav",  5u, "Scope-Safe", "Collapsible disclosure panel backed by a bool signal and clean scope swap.",   IUI_ICON_CHEVRON_DOWN },
-    { "Chip Flow",         "Layout & Nav",  5u, "Flex-Wrap",  "Variable-count wrapping filter pill strip with zero horizontal overflow.",     IUI_ICON_MENU },
-    { "Split Pane",        "Layout & Nav",  5u, "H & V Drag", "Draggable horizontal/vertical divider with double-click ratio reset.",         IUI_ICON_WINDOW },
-    { "Scroll Container",  "Layout & Nav",  5u, "0 Layout",   "144Hz smooth-damped viewport with pill scrollbars and anti-hijack latch.",     IUI_ICON_LAYERS },
-    /* Data Views (Page 6: data-views) */
-    { "Key-Value Row",     "Data Views",    6u, "Telemetry",  "Aligned label/value row with optional reactive value_sig and tone styling.",   IUI_ICON_FILE },
-    { "Sortable Table",    "Data Views",    6u, "Sort+Sel",   "Weighted multi-column data table with clickable asc/desc column sorting.",     IUI_ICON_MENU },
-    { "Vector Sparkline",  "Data Views",    6u, "ViewBox",    "Full-width normalized-viewBox 2D vector area chart driven by version_sig.",    IUI_ICON_ZAP },
-    { "100k Virtual List", "Data Views",    6u, "O(visible)", "100,000-row virtualized viewport mounting only visible rows at 2.72 us/fr.",   IUI_ICON_TERMINAL },
-    { "Tree & DnD List",   "Data Views",    6u, "Interactive","Collapsible hierarchical tree view + drag-and-drop reorderable list.",         IUI_ICON_FOLDER },
-    /* Overlays & Universal Nav (Page 7: overlays-nav) */
-    { "Frosted Modal",     "Overlays",      7u, "Focus Trap", "Focus-trapped frosted backdrop dialog with Escape & scrim dismissal.",         IUI_ICON_WINDOW },
-    { "Side Drawer",       "Overlays",      7u, "Slide-In",   "Contextual left/right frosted drawer with Kawase blur and smooth slide.",      IUI_ICON_LAYERS },
-    { "Anchored Popover",  "Overlays",      7u, "Auto-Flip",  "Node-anchored floating popover that flip-clamps cleanly inside viewport.",     IUI_ICON_SPARKLES },
-    { "Context Menu",      "Overlays",      7u, "Cascading",  "Multi-level cascading menu with submenus, icons, and shortcut hints.",         IUI_ICON_MENU },
-    { "Tooltip",           "Overlays",      7u, "450ms Delay","Viewport-clamped hover tooltip with 450 ms desktop delay and keyboard support.", IUI_ICON_EYE },
-    { "Toast",             "Overlays",      7u, "Alert",      "Auto-dismissing tone-coded notification stack with IUI_A11Y_ROLE_ALERT.",      IUI_ICON_ZAP },
-    { "Command Palette",   "Overlays",      7u, "Ctrl+K",     "Fuzzy-search global command launcher indexing routes, docs & actions.",        IUI_ICON_SEARCH },
-    { "Vimium Hints",      "Overlays",      7u, "Ctrl+J",     "Keyboard-only link/button hint overlay for zero-mouse navigation.",            IUI_ICON_ZAP },
-    { "Element Inspector", "Overlays",      7u, "Ctrl+Shift+I","Live interactive box-model, layout & WCAG contrast inspector overlay.",       IUI_ICON_EYE },
-    /* Custom GPU Shaders (Page 8: shader-canvas) */
-    { "Shader Canvas",     "GPU Shaders",   8u, "SPIR-V+WGSL", "First-class custom fragment shader surface (512B UBO, 0-layout, 144Hz/0% idle).", IUI_ICON_SPARKLES },
+    { "Prose",             "Text & Code",   5u, "88% Chips",  "Inline backtick code-chip prose with 88% optical scale, reserved pill insets & Quick-Doc links.", IUI_ICON_FILE },
+    { "TextArea",          "Text & Code",   6u, "Soft-Wrap",  "Soft-wrapping proportional multi-line text area backed by growable UTF-8 gap-buffer iui_doc_t.", IUI_ICON_CODE },
+    /* Layout & Navigation (Page 7: layout-nav) */
+    { "Responsive Nav Menu","Layout & Nav", 7u, "Hamburger",  "Single-row inline nav tabs that swap cleanly to an accessible Hamburger menu below collapse_rem.", IUI_ICON_MENU },
+    { "Tabs",              "Layout & Nav",  7u, "ARIA Tabs",  "Active-indicator tab bar switching IUI_SWITCH scopes cleanly on selection.",   IUI_ICON_LAYERS },
+    { "Breadcrumbs",       "Layout & Nav",  7u, "Path Trail", "Interactive hierarchical path strip with click callbacks per segment.",        IUI_ICON_CHEVRON_RIGHT },
+    { "Accordion",         "Layout & Nav",  7u, "Scope-Safe", "Collapsible disclosure panel backed by a bool signal and clean scope swap.",   IUI_ICON_CHEVRON_DOWN },
+    { "Chip Flow",         "Layout & Nav",  7u, "Flex-Wrap",  "Variable-count wrapping filter pill strip with zero horizontal overflow.",     IUI_ICON_MENU },
+    { "Split Pane",        "Layout & Nav",  7u, "H & V Drag", "Draggable horizontal/vertical divider with double-click ratio reset.",         IUI_ICON_WINDOW },
+    { "Scroll Container",  "Layout & Nav",  7u, "0 Layout",   "144Hz smooth-damped viewport with pill scrollbars and anti-hijack latch.",     IUI_ICON_LAYERS },
+    /* Data Views (Page 8: data-views) */
+    { "Key-Value Row",     "Data Views",    8u, "Telemetry",  "Aligned label/value row with optional reactive value_sig and tone styling.",   IUI_ICON_FILE },
+    { "Sortable Table",    "Data Views",    8u, "Sort+Sel",   "Weighted multi-column data table with clickable asc/desc column sorting.",     IUI_ICON_MENU },
+    { "Vector Sparkline",  "Data Views",    8u, "ViewBox",    "Full-width normalized-viewBox 2D vector area chart driven by version_sig.",    IUI_ICON_ZAP },
+    { "100k Virtual List", "Data Views",    8u, "O(visible)", "100,000-row virtualized viewport mounting only visible rows at " IUI_BENCH_VSCROLL_US_STR ".", IUI_ICON_TERMINAL },
+    { "Tree & DnD List",   "Data Views",    8u, "Interactive","Collapsible hierarchical tree view + drag-and-drop reorderable list.",         IUI_ICON_FOLDER },
+    /* Overlays & Universal Nav (Page 9: overlays-nav) */
+    { "Frosted Modal",     "Overlays",      9u, "Focus Trap", "Focus-trapped frosted backdrop dialog with Escape & scrim dismissal.",         IUI_ICON_WINDOW },
+    { "Side Drawer",       "Overlays",      9u, "Slide-In",   "Contextual left/right frosted drawer with Kawase blur and smooth slide.",      IUI_ICON_LAYERS },
+    { "Anchored Popover",  "Overlays",      9u, "Auto-Flip",  "Node-anchored floating popover that flip-clamps cleanly inside viewport.",     IUI_ICON_SPARKLES },
+    { "Context Menu",      "Overlays",      9u, "Cascading",  "Multi-level cascading menu with submenus, icons, and shortcut hints.",         IUI_ICON_MENU },
+    { "Tooltip",           "Overlays",      9u, "450ms Delay","Viewport-clamped hover tooltip with 450 ms desktop delay and keyboard support.", IUI_ICON_EYE },
+    { "Toast",             "Overlays",      9u, "Alert",      "Auto-dismissing tone-coded notification stack with IUI_A11Y_ROLE_ALERT.",      IUI_ICON_ZAP },
+    { "Command Palette",   "Overlays",      9u, "Ctrl+K",     "Fuzzy-search global command launcher indexing routes, docs & actions.",        IUI_ICON_SEARCH },
+    { "Vimium Hints",      "Overlays",      9u, "Ctrl+J",     "Keyboard-only link/button hint overlay for zero-mouse navigation.",            IUI_ICON_ZAP },
+    { "Element Inspector", "Overlays",      9u, "Ctrl+Shift+I","Live interactive box-model, layout & WCAG contrast inspector overlay.",       IUI_ICON_EYE },
+    /* Custom GPU Shaders (Page 10: shader-canvas) */
+    { "Shader Canvas",     "GPU Shaders",  10u, "SPIR-V+WGSL", "First-class custom fragment shader surface (512B UBO, 0-layout, 144Hz/0% idle).", IUI_ICON_SPARKLES },
 };
 
 /* ==================== Per-Page API Options Tables ==================== */
@@ -96,6 +99,30 @@ static const site_comp_prop_t g_props_text[] = {
     { "on_change",   "iui_text_change_fn", "NULL",            "Fires whenever text, undo, redo, or paste modifies the doc." },
 };
 
+static const site_comp_prop_t g_props_prose[] = {
+    { "text",           "const char *",             "required",              "Plain UTF-8 prose; backticked `code` spans render as 88% optical pills." },
+    { "role",           "iui_type_role_t",          "IUI_TYPE_BODY",         "Typographic role controlling base font size and line-height." },
+    { "fg_tok",         "iui_color_tok_t",          "IUI_TOK_FG_SECONDARY",  "Semantic foreground color token resolved atomically per theme." },
+    { "wrap / no_wrap", "bool",                     "wrap=true",             "Prose wraps by default; set .no_wrap = true for single-line spans." },
+    { "selectable",     "bool",                     "true",                  "Drag-selectable by default; set .non_selectable = true to disable." },
+    { "resolve_link",   "iui_prose_link_resolve_fn","NULL",                  "Optional resolver returning non-zero link_id for clickable Quick-Doc chips." },
+    { "on_link_click",  "iui_span_click_fn",        "NULL",                  "Callback invoked when the reader clicks a resolved code-chip link." },
+    { "a11y_label",     "const char *",             "NULL",                  "Optional explicit accessible name override." },
+};
+
+static const site_comp_prop_t g_props_textarea[] = {
+    { "doc",            "iui_doc_t",                "auto-created",          "Optional UTF-8 gap-buffer handle; auto-created & scope-owned if NULL." },
+    { "value_sig",      "iui_sig_t (str)",          "IUI_SIG_NULL",          "Optional bidirectional UTF-8 string signal synced on edit." },
+    { "placeholder",    "const char *",             "NULL",                  "Hint text shown when the document is empty." },
+    { "a11y_label",     "const char *",             "required",              "Accessible label announced by screen readers and igni ctl locators." },
+    { "min_rows",       "uint32_t",                 "3u",                    "Minimum visible soft-wrapped text rows." },
+    { "max_rows",       "uint32_t",                 "6u",                    "Maximum auto-grow rows before switching to smooth vertical scroll." },
+    { "monospace",      "bool",                     "false",                 "false = proportional body font, true = monospace font." },
+    { "submit_on_enter","bool",                     "false",                 "true: Enter submits & Shift+Enter inserts newline; false: Ctrl+Enter submits." },
+    { "on_change",      "iui_text_change_fn",       "NULL",                  "Callback fired on insert, delete, paste, undo, or redo." },
+    { "on_submit",      "iui_text_change_fn",       "NULL",                  "Callback fired on Enter (submit_on_enter=true) or Ctrl+Enter." },
+};
+
 static const site_comp_prop_t g_props_layout[] = {
     { "items",          "const iui_nav_item_t *","required",      "Navigation entries (label, icon, optional shortcut, on_select) for IUI_NAV_MENU." },
     { "collapse_rem",   "float",                "0 (uses bp)",    "Exact rem threshold below which IUI_NAV_MENU swaps to Hamburger (e.g. 72.0f)." },
@@ -112,7 +139,7 @@ static const site_comp_prop_t g_props_data[] = {
     { "sort_col",   "iui_sig_t (i32)",   "IUI_SIG_NULL",    "Reactive sorted column index (-1 = unsorted)." },
     { "samples",    "const float *",     "required",        "Sample buffer rendered via normalized-viewBox 2D vector path." },
     { "version_sig","iui_sig_t (i32)",   "IUI_SIG_NULL",    "Bump this signal to re-tessellate Sparkline in-place." },
-    { "total_count","iui_sig_t (i32)",   "required",        "Virtual row count (tested to 100,000+ rows at 2.72 us/fr)." },
+    { "total_count","iui_sig_t (i32)",   "required",        "Virtual row count (tested to 100,000+ rows at " IUI_BENCH_VSCROLL_US_STR ")." },
     { "on_reorder", "callback",          "NULL",            "Fired with (from_idx, to_idx) after DnD drop completes." },
 };
 
@@ -136,7 +163,7 @@ static const site_comp_prop_t g_props_shader_canvas[] = {
     { "decorative",     "bool",           "false",           "Marks ambient backdrops IUI_A11Y_STATE_HIDDEN + IUI_PE_NONE; on_click makes button." },
 };
 
-/* ==================== 9 Dedicated Component Wiki Pages ==================== */
+/* ==================== 11 Dedicated Component Wiki Pages ==================== */
 
 static const site_comp_page_t g_comp_pages[SITE_COMP_COUNT] = {
     /* 0: overview */
@@ -144,9 +171,9 @@ static const site_comp_page_t g_comp_pages[SITE_COMP_COUNT] = {
         .slug         = "overview",
         .category     = "Catalog",
         .title        = "Component Wiki",
-        .short_label  = "Overview (38)",
-        .subtitle     = "38 retained C11 components with interactive playgrounds, copyable examples, API tables, and keyboard/contrast contracts.",
-        .badge        = "38 Retained",
+        .short_label  = "Overview (" IUI_BENCH_COMPONENT_COUNT_STR ")",
+        .subtitle     = IUI_BENCH_COMPONENT_COUNT_STR " retained C11 components with interactive playgrounds, copyable examples, API tables, and keyboard/contrast contracts.",
+        .badge        = IUI_BENCH_COMPONENT_COUNT_STR " Retained",
         .overview     = "Every Ignite UI component mounts once into flat node pools, binds directly to reactive signals, "
                         "removes its own listeners when its scope closes, and enforces readable contrast and keyboard access automatically.",
         .code_title   = "components/overview_mount.c",
@@ -162,7 +189,7 @@ static const site_comp_page_t g_comp_pages[SITE_COMP_COUNT] = {
             "    });\n"
             "}",
         .kb_contract  = "Tab / Shift+Tab traverses all controls in strict visual reading order. Ctrl+K opens Command Palette, Ctrl+J toggles Vimium Hints, and Ctrl+Shift+I toggles the live Element Inspector.",
-        .wcag_contract= "All 38 components satisfy WCAG 2.2 AA+: >= 4.5:1 text contrast (linearized IEC 61966-2-1), >= 24x24 px interactive hit targets, visible 2px keyboard focus rings, and non-empty accessible labels.",
+        .wcag_contract= "All " IUI_BENCH_COMPONENT_COUNT_STR " components satisfy WCAG 2.2 AA+: >= 4.5:1 text contrast (linearized IEC 61966-2-1), >= 24x24 px interactive hit targets, visible 2px keyboard focus rings, and non-empty accessible labels.",
         .props        = NULL,
         .prop_count   = 0u,
     },
@@ -283,7 +310,61 @@ static const site_comp_page_t g_comp_pages[SITE_COMP_COUNT] = {
         .props        = g_props_text,
         .prop_count   = (uint32_t)(sizeof(g_props_text) / sizeof(g_props_text[0])),
     },
-    /* 5: layout-nav */
+    /* 5: prose */
+    {
+        .slug         = "prose",
+        .category     = "Text & Code",
+        .title        = "Prose (Inline Code Chips)",
+        .short_label  = "Prose (IUI_PROSE)",
+        .subtitle     = "Proportional UTF-8 prose with 88% optical inline backtick code chips, reserved pill insets, and clickable Quick-Doc links.",
+        .badge        = "88% Chips",
+        .overview     = "IUI_PROSE parses inline `backtick` tokens in pure C11 with zero templating DSL, rendering monospace chips at 88% optical scale "
+                        "(iui_span_font_px) with reserved inner padding plus outer breathing gaps (iui_span_pill_insets) so adjacent punctuation "
+                        "never collides with pill edges. Optional resolve_link / on_link_click callbacks wire clickable API Quick-Doc popovers.",
+        .code_title   = "components/prose_example.c",
+        .code_snippet =
+            "IUI_PROSE(&(iui_prose_t){\n"
+            "    .text          = \"Call `iui_scope_alloc()` inside `on_mount()` for zero-leak state.\",\n"
+            "    .role          = IUI_TYPE_BODY,\n"
+            "    .fg_tok        = IUI_TOK_FG_SECONDARY,\n"
+            "    .resolve_link  = resolve_api_symbol,\n"
+            "    .on_link_click = open_quick_doc,\n"
+            "    .ud            = app,\n"
+            "});",
+        .kb_contract  = "Drag-selectable and copyable by default (Ctrl+C). Clickable code chips expose pointer cursor and invoke on_link_click with their resolved link_id.",
+        .wcag_contract= "iui_audit_window() checks every inline code-chip span for >= 4.5:1 WCAG AA contrast against its pill background across all Dark and Light presets.",
+        .props        = g_props_prose,
+        .prop_count   = (uint32_t)(sizeof(g_props_prose) / sizeof(g_props_prose[0])),
+    },
+    /* 6: textarea */
+    {
+        .slug         = "textarea",
+        .category     = "Text & Code",
+        .title        = "TextArea (Soft-Wrapping Multi-Line Input)",
+        .short_label  = "TextArea (IUI_TEXTAREA)",
+        .subtitle     = "Proportional multi-line soft-wrapping text area backed by growable UTF-8 gap-buffer iui_doc_t.",
+        .badge        = "Soft-Wrap",
+        .overview     = "IUI_TEXTAREA provides soft-wrapping multi-line text editing for comments, notes, and prompts without fixed 4 KB caps. "
+                        "It grows smoothly between min_rows and max_rows before scrolling, shares iui_doc_t undo/redo, clipboard, IME preedit, "
+                        "and crisp 2px physical-pixel SDF carets, and auto-owns its document when .doc is omitted.",
+        .code_title   = "components/textarea_example.c",
+        .code_snippet =
+            "IUI_TEXTAREA(&(iui_textarea_t){\n"
+            "    .value_sig       = note_sig.sig,\n"
+            "    .placeholder     = \"Write review feedback...\",\n"
+            "    .a11y_label      = \"Review comment\",\n"
+            "    .min_rows        = 3u,\n"
+            "    .max_rows        = 6u,\n"
+            "    .submit_on_enter = true,\n"
+            "    .on_submit       = on_post_comment,\n"
+            "    .ud              = app,\n"
+            "});",
+        .kb_contract  = "Arrows, Shift+Arrows, Ctrl+Left/Right word jump, Home/End, Ctrl+A/C/X/V, Ctrl+Z/Y undo/redo. Enter submits and Shift+Enter inserts a newline when submit_on_enter=true; otherwise Enter inserts a newline and Ctrl+Enter submits.",
+        .wcag_contract= "Exposes IUI_A11Y_ROLE_TEXTBOX with required a11y_label, visible 2px focus ring, >= 4.5:1 text contrast, and physical-pixel caret alignment at 1.0x/1.25x/1.5x DPI.",
+        .props        = g_props_textarea,
+        .prop_count   = (uint32_t)(sizeof(g_props_textarea) / sizeof(g_props_textarea[0])),
+    },
+    /* 7: layout-nav */
     {
         .slug         = "layout-nav",
         .category     = "Layout",
@@ -311,7 +392,7 @@ static const site_comp_page_t g_comp_pages[SITE_COMP_COUNT] = {
         .props        = g_props_layout,
         .prop_count   = (uint32_t)(sizeof(g_props_layout) / sizeof(g_props_layout[0])),
     },
-    /* 6: data-views */
+    /* 8: data-views */
     {
         .slug         = "data-views",
         .category     = "Data",
@@ -320,10 +401,10 @@ static const site_comp_page_t g_comp_pages[SITE_COMP_COUNT] = {
         .subtitle     = "Key-Value Rows, Sortable Data Table, Vector Sparkline, 100k Virtual List, Collapsible Tree, and DnD Reorderable List.",
         .badge        = "100k Rows",
         .overview     = "Handle massive telemetry streams without dropping a frame at 144Hz. iui_build_vlist mounts only O(visible) row scopes "
-                        "(2.72 us/frame scroll), while Sparklines render crisp normalized-viewBox 2D vectors and Tables sort live in pure C11.",
+                        "(" IUI_BENCH_VSCROLL_US_STR " scroll), while Sparklines render crisp normalized-viewBox 2D vectors and Tables sort live in pure C11.",
         .code_title   = "components/data_views_example.c",
         .code_snippet =
-            "IUI_KV_ROW(&(iui_kv_row_t){ .key = \"Core WASM\", .value = \"69 KB (24 KB br)\", .tone = IUI_TONE_SUCCESS });\n"
+            "IUI_KV_ROW(&(iui_kv_row_t){ .key = \"Core WASM\", .value = \"" IUI_BENCH_CORE_WASM_RAW_STR " (" IUI_BENCH_CORE_WASM_BR_STR " br)\", .tone = IUI_TONE_SUCCESS });\n"
             "IUI_TABLE(&(iui_table_t){\n"
             "    .cols = cols, .col_count = 3u, .cells = cells, .row_count = 4u,\n"
             "    .sort_col = sort_sig, .sort_asc = asc_sig, .selected_row = sel_sig,\n"
@@ -337,7 +418,7 @@ static const site_comp_page_t g_comp_pages[SITE_COMP_COUNT] = {
         .props        = g_props_data,
         .prop_count   = (uint32_t)(sizeof(g_props_data) / sizeof(g_props_data[0])),
     },
-    /* 7: overlays-nav */
+    /* 9: overlays-nav */
     {
         .slug         = "overlays-nav",
         .category     = "Overlays",
@@ -361,7 +442,7 @@ static const site_comp_page_t g_comp_pages[SITE_COMP_COUNT] = {
         .props        = g_props_overlays,
         .prop_count   = (uint32_t)(sizeof(g_props_overlays) / sizeof(g_props_overlays[0])),
     },
-    /* 8: shader-canvas */
+    /* 10: shader-canvas */
     {
         .slug         = "shader-canvas",
         .category     = "GPU Shaders",

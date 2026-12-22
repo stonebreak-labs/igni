@@ -125,6 +125,9 @@ Start every UI design, layout, component, or visual polish task inside **`igni w
   --viewports 310x620,450x540,760x620,1040x700,1280x760 \
   --dpi 1.0,1.25,1.5 --fonts 12,16,20 --themes dark,light
 
+# 2b. Optional Native-vs-Browser WASM parity gate (pure C11 CDP/BiDi, zero Node/Python)
+./bin/igni verify --bin ./bin/<app> --wasm ./site --json
+
 # 3. 1-command headless audit + Dark<->Light roundtrip (0.0000%) + anti-flicker + stateful crawl
 ./bin/igni audit --bin ./bin/<app> --size 1280x760 --explore --json --screenshots-dir /tmp/audit_pngs
 

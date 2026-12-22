@@ -3760,6 +3760,120 @@ static void test_touch_scroll_and_momentum(void) {
     iui_ctx_destroy(ctx);
 }
 
+static void test_opacity_visibility_a11y_sync(void) {
+    iui_ctx_t *ctx = iui_ctx_create();
+    iui_win_t win  = iui_win_create(ctx, "OpacityA11y", 640.0f, 480.0f, 1.0f);
+    iui_node_t root = iui_win_root(ctx, win);
+
+    iui_node_t box = iui_node_create(ctx, IUI_NODE_BOX);
+    iui_node_append(ctx, root, box);
+    iui_node_set_opacity(ctx, box, 0.0f);
+    iui_layout_solve(ctx, win);
+
+    iui_a11y_change_t chgs[16];
+    while (iui_a11y_drain_changes(ctx, chgs, 16u) > 0u) {}
+
+    /* Crossing invisible (<=0.01) -> visible (>0.01) pushes a single a11y update with 0 layout passes */
+    uint64_t lp0 = iui_layout_stats(ctx).layout_pass_count;
+    iui_node_set_opacity(ctx, box, 0.15f);
+    uint32_t n1 = iui_a11y_drain_changes(ctx, chgs, 16u);
+    CHECK(n1 == 1u && chgs[0].kind == IUI_A11Y_CHG_UPDATED && iui_node_eq(chgs[0].node, box),
+          "opacity-a11y: crossing 0 -> 0.15 emits IUI_A11Y_CHG_UPDATED");
+
+    /* Normal fade progression (0.15 -> 0.60 -> 1.0) emits zero extra a11y churn */
+    iui_node_set_opacity(ctx, box, 0.60f);
+    iui_node_set_opacity(ctx, box, 1.0f);
+    CHECK(iui_a11y_drain_changes(ctx, chgs, 16u) == 0u,
+          "opacity-a11y: visible-to-visible fade emits 0 a11y events");
+
+    /* Crossing back visible -> invisible emits IUI_A11Y_CHG_UPDATED */
+    iui_node_set_opacity(ctx, box, 0.0f);
+    uint32_t n2 = iui_a11y_drain_changes(ctx, chgs, 16u);
+    CHECK(n2 == 1u && chgs[0].kind == IUI_A11Y_CHG_UPDATED,
+          "opacity-a11y: crossing 1.0 -> 0.0 emits IUI_A11Y_CHG_UPDATED");
+
+    iui_layout_solve(ctx, win);
+    CHECK(iui_layout_stats(ctx).layout_pass_count == lp0,
+          "opacity-a11y: paint-only opacity transitions keep layout_passes_delta == 0");
+
+    iui_ctx_destroy(ctx);
+}
+
+static void test_shader_dynamic_resolution_scaling(void) {
+    iui_ctx_t *ctx = iui_ctx_create();
+    iui_win_t win  = iui_win_create(ctx, "DRS", 800.0f, 600.0f, 1.0f);
+    iui_render_plan_t plan;
+    iui_render_plan_init(&plan, iui_alloc_default());
+    iui_layout_solve(ctx, win);
+
+    CHECK(fabsf(iui_shader_render_scale(ctx) - 1.0f) < 0.001f,
+          "drs: default render scale is 1.0");
+    CHECK(!iui_shader_dynamic_scale_can_step_down(ctx),
+          "drs: cannot step down when disabled");
+
+    iui_shader_set_dynamic_scale(ctx, true, 60.0f, 0.50f);
+    CHECK(iui_shader_dynamic_scale_can_step_down(ctx),
+          "drs: can step down when enabled above min_scale");
+
+    /* Ignore true suspend/background stall spikes > 1000ms */
+    for (int i = 0; i < 12; i++) iui_ctx_report_frame_ms(ctx, 1500.0f);
+    CHECK(fabsf(iui_shader_render_scale(ctx) - 1.0f) < 0.001f,
+          "drs: ignores suspend/stall spikes > 1000ms");
+
+    /* Genuine severe slow frames (300ms, clamped to 250ms) fast-converge in 3 frames (-0.30 max drop) */
+    uint64_t lp0 = iui_layout_stats(ctx).layout_pass_count;
+    for (int i = 0; i < 3; i++) iui_ctx_report_frame_ms(ctx, 300.0f);
+    float s_sev = iui_shader_render_scale(ctx);
+    CHECK(fabsf(s_sev - 0.70f) < 0.001f,
+          "drs: severe 300ms frames fast-converge after 3 frames (1.00 -> 0.70)");
+
+    /* Reset to 1.0 and verify moderate slow frames (25ms / 40 FPS) step down smoothly after 6 frames */
+    iui_shader_set_render_scale(ctx, 1.0f);
+    for (int i = 0; i < 6; i++) iui_ctx_report_frame_ms(ctx, 25.0f);
+    float s1 = iui_shader_render_scale(ctx);
+    CHECK(s1 <= 0.85f && s1 >= 0.75f,
+          "drs: moderate slow frames step down cleanly after 6 frames (~0.80)");
+
+    /* Continued slow frames step down further to min_scale=0.50 */
+    for (int i = 0; i < 24; i++) iui_ctx_report_frame_ms(ctx, 38.5f);
+    float s2 = iui_shader_render_scale(ctx);
+    CHECK(fabsf(s2 - 0.50f) < 0.001f,
+          "drs: clamps cleanly at configured min_scale (0.50)");
+    CHECK(!iui_shader_dynamic_scale_can_step_down(ctx),
+          "drs: reports cannot step down once at min_scale so GPU watchdog can engage");
+
+    /* Propagated cleanly into compiled render plan */
+    CHECK(iui_render_plan_compile(ctx, win, &plan, true),
+          "drs: render plan compiles");
+    CHECK(fabsf(plan.shader_render_scale - 0.50f) < 0.001f,
+          "drs: render plan carries current shader_render_scale");
+
+    /* Deadband (~16.6ms) holds scale rock-steady without hunting */
+    for (int i = 0; i < 100; i++) iui_ctx_report_frame_ms(ctx, 16.6f);
+    CHECK(fabsf(iui_shader_render_scale(ctx) - 0.50f) < 0.001f,
+          "drs: deadband (16.6ms) holds scale steady with zero oscillation");
+
+    /* Sustained fast frames (8.0ms) step back up to 1.0 */
+    for (int i = 0; i < 600; i++) iui_ctx_report_frame_ms(ctx, 8.0f);
+    CHECK(fabsf(iui_shader_render_scale(ctx) - 1.0f) < 0.001f,
+          "drs: sustained fast frames recover cleanly back to 1.0");
+
+    /* Manual scale override + disabling DRS restores 1.0 */
+    iui_shader_set_render_scale(ctx, 0.70f);
+    CHECK(fabsf(iui_shader_render_scale(ctx) - 0.70f) < 0.001f,
+          "drs: manual render scale sets exact value");
+    iui_shader_set_dynamic_scale(ctx, false, 60.0f, 0.50f);
+    CHECK(fabsf(iui_shader_render_scale(ctx) - 1.0f) < 0.001f,
+          "drs: disabling DRS restores 1.0");
+
+    iui_layout_solve(ctx, win);
+    CHECK(iui_layout_stats(ctx).layout_pass_count == lp0,
+          "drs: all scale transitions are paint-only (layout_passes_delta == 0)");
+
+    iui_render_plan_free(&plan);
+    iui_ctx_destroy(ctx);
+}
+
 int main(void) {
     test_scene_generational_soa();
     test_signals_memos_scopes_context();
@@ -3789,6 +3903,8 @@ int main(void) {
     test_prose_chips_and_weighted_measurer();
     test_scroll_x_min_w_measure_height();
     test_touch_scroll_and_momentum();
+    test_opacity_visibility_a11y_sync();
+    test_shader_dynamic_resolution_scaling();
 
     printf("test_m1_core: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;

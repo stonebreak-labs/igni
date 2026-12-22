@@ -1,5 +1,6 @@
 #include "iui_internal.h"
 
+#include <math.h>
 #include <string.h>
 
 /* ==================== Context Lifecycle ==================== */
@@ -8,6 +9,13 @@ void iui_shader_init_ctx(iui_ctx_t *ctx) {
     if (!ctx) return;
     memset(&ctx->shaders, 0, sizeof(ctx->shaders));
     memset(&ctx->frame_subs, 0, sizeof(ctx->frame_subs));
+    ctx->shader_render_scale = 1.0f;
+    ctx->drs_enabled         = false;
+    ctx->drs_target_ms       = 1000.0f / 60.0f;
+    ctx->drs_min_scale       = 0.50f;
+    ctx->drs_ema_ms          = 0.0f;
+    ctx->drs_slow_streak     = 0u;
+    ctx->drs_fast_streak     = 0u;
 }
 
 static void iui_shader_rec_free_payload(const iui_alloc_t *a, iui_shader_rec_t *r) {
@@ -434,4 +442,135 @@ void iui_ctx_tick_frames(iui_ctx_t *ctx, double now_ms) {
     }
 
     if (list != stack_subs) iui_mem_free(&ctx->alloc, list);
+}
+
+/* ==================== Dynamic Resolution Scaling (DRS) ==================== */
+
+static void iui_drs_mark_windows_paint_dirty(iui_ctx_t *ctx) {
+    for (uint32_t i = 0u; i < ctx->wins.count; i++) {
+        if (!ctx->wins.alive[i]) continue;
+        iui_node_mark_dirty(ctx, ctx->wins.root[i], (uint8_t)IUI_DIRTY_PAINT);
+    }
+}
+
+static float iui_drs_clamp_scale(float s, float min_s) {
+    if (!(s == s) || s <= 0.0f) return 1.0f;
+    if (s < min_s) return min_s;
+    if (s > 1.0f)  return 1.0f;
+    return s;
+}
+
+static float iui_drs_quantize(float s) {
+    float q = floorf(s * 20.0f + 0.5f) * 0.05f;
+    if (q >= 0.96f) q = 1.0f;
+    return q;
+}
+
+void iui_shader_set_render_scale(iui_ctx_t *ctx, float scale) {
+    if (!ctx) return;
+    float clamped = iui_drs_clamp_scale(scale, 0.25f);
+    if (fabsf(ctx->shader_render_scale - clamped) < 0.0005f) return;
+    ctx->shader_render_scale = clamped;
+    iui_drs_mark_windows_paint_dirty(ctx);
+}
+
+float iui_shader_render_scale(const iui_ctx_t *ctx) {
+    if (!ctx) return 1.0f;
+    return (ctx->shader_render_scale >= 0.25f && ctx->shader_render_scale <= 1.0f)
+               ? ctx->shader_render_scale : 1.0f;
+}
+
+void iui_shader_set_dynamic_scale(iui_ctx_t *ctx, bool enabled,
+                                  float target_fps, float min_scale) {
+    if (!ctx) return;
+    ctx->drs_enabled     = enabled;
+    ctx->drs_ema_ms      = 0.0f;
+    ctx->drs_slow_streak = 0u;
+    ctx->drs_fast_streak = 0u;
+
+    if (!enabled) {
+        if (fabsf(ctx->shader_render_scale - 1.0f) > 0.0005f) {
+            ctx->shader_render_scale = 1.0f;
+            iui_drs_mark_windows_paint_dirty(ctx);
+        }
+        return;
+    }
+
+    if (!(target_fps == target_fps) || target_fps <= 0.0f) target_fps = 60.0f;
+    if (target_fps < 15.0f)  target_fps = 15.0f;
+    if (target_fps > 240.0f) target_fps = 240.0f;
+    ctx->drs_target_ms = 1000.0f / target_fps;
+
+    if (!(min_scale == min_scale) || min_scale <= 0.0f) min_scale = 0.50f;
+    if (min_scale < 0.25f) min_scale = 0.25f;
+    if (min_scale > 1.0f)  min_scale = 1.0f;
+    ctx->drs_min_scale = min_scale;
+
+    if (ctx->shader_render_scale < ctx->drs_min_scale) {
+        ctx->shader_render_scale = ctx->drs_min_scale;
+        iui_drs_mark_windows_paint_dirty(ctx);
+    }
+}
+
+bool iui_shader_dynamic_scale_can_step_down(const iui_ctx_t *ctx) {
+    if (!ctx || !ctx->drs_enabled) return false;
+    return ctx->shader_render_scale > ctx->drs_min_scale + 0.005f;
+}
+
+void iui_ctx_report_frame_ms(iui_ctx_t *ctx, float frame_ms) {
+    if (!ctx || !ctx->drs_enabled) return;
+    /* Ignore invalid readings and true suspend/background stalls (> 1000ms). */
+    if (!(frame_ms == frame_ms) || frame_ms <= 0.0f || frame_ms > 1000.0f) return;
+    /* Clamp genuine slow frames (250..1000ms) so EMA remains bounded and responsive. */
+    if (frame_ms > 250.0f) frame_ms = 250.0f;
+
+    if (ctx->drs_ema_ms <= 0.0f) {
+        ctx->drs_ema_ms = frame_ms;
+    } else {
+        ctx->drs_ema_ms = ctx->drs_ema_ms * 0.80f + frame_ms * 0.20f;
+    }
+
+    float target_ms = (ctx->drs_target_ms > 1.0f) ? ctx->drs_target_ms : (1000.0f / 60.0f);
+    float cur       = iui_shader_render_scale(ctx);
+    float min_s     = ctx->drs_min_scale;
+
+    if (ctx->drs_ema_ms > target_ms * 1.12f) {
+        bool severe          = (ctx->drs_ema_ms > target_ms * 1.8f);
+        uint32_t need_streak = severe ? 3u : 6u;
+        float max_drop       = severe ? 0.30f : 0.20f;
+        ctx->drs_fast_streak = 0u;
+        if (ctx->drs_slow_streak < 60000u) ctx->drs_slow_streak++;
+        if (ctx->drs_slow_streak >= need_streak) {
+            ctx->drs_slow_streak = 0u;
+            if (cur > min_s + 0.005f) {
+                /* Pixel cost scales quadratically with linear render scale. */
+                float ratio = target_ms / ctx->drs_ema_ms;
+                float est   = cur * sqrtf(ratio > 0.05f ? ratio : 0.05f);
+                if (est > cur - 0.05f) est = cur - 0.05f;
+                if (est < cur - max_drop) est = cur - max_drop;
+                float next = iui_drs_clamp_scale(iui_drs_quantize(est), min_s);
+                if (next < cur - 0.005f) {
+                    ctx->shader_render_scale = next;
+                    ctx->drs_ema_ms          = 0.0f;
+                    iui_drs_mark_windows_paint_dirty(ctx);
+                }
+            }
+        }
+    } else if (cur < 0.995f && ctx->drs_ema_ms < target_ms * 0.72f) {
+        ctx->drs_slow_streak = 0u;
+        if (ctx->drs_fast_streak < 60000u) ctx->drs_fast_streak++;
+        if (ctx->drs_fast_streak >= 45u) {
+            ctx->drs_fast_streak = 0u;
+            float next = iui_drs_clamp_scale(iui_drs_quantize(cur + 0.05f), min_s);
+            if (next > cur + 0.005f) {
+                ctx->shader_render_scale = next;
+                ctx->drs_ema_ms          = 0.0f;
+                iui_drs_mark_windows_paint_dirty(ctx);
+            }
+        }
+    } else {
+        /* Inside deadband [0.72 * target .. 1.12 * target]: hold scale rock-steady. */
+        ctx->drs_slow_streak = 0u;
+        ctx->drs_fast_streak = 0u;
+    }
 }

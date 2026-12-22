@@ -2,9 +2,11 @@
  * Ignite UI — M10 Pure-C11 Agent-Native CLI Toolchain, Causal Trace & SDK Packaging Test Suite
  * Zero Python, zero system()/popen() — direct POSIX fork/execvp + strict RFC 8259 JSON verification.
  */
-#define _POSIX_C_SOURCE 200809L
+#define _XOPEN_SOURCE 700
 
 #include <igniteui/igniteui.h>
+#include "../tools/iui_minipng.h"
+#include "../tools/iui_cdp_bridge.h"
 #ifndef IGNITE_UI_VERSION_TAG
 #define IGNITE_UI_VERSION_TAG "v" IGNITE_UI_VERSION_STRING
 #endif
@@ -161,7 +163,7 @@ static proc_res_t run_exec(char *const argv[]) {
     if (r.out) {
         r.out[0] = '\0';
         for (;;) {
-            if (r.len + 2048u > cap) {
+            if (r.len + 2048u >= cap) {
                 cap *= 2u;
                 char *nb = (char *)realloc(r.out, cap);
                 if (!nb) break;
@@ -1765,6 +1767,270 @@ static void test_gen_benchmarks(void) {
     proc_free(&lr);
 }
 
+/* ==================== 16. Pure-C11 iui_minipng_read_rgba_mem & `igni verify --wasm` ==================== */
+
+static void test_minipng_mem_and_verify_wasm(void) {
+    /* 1. Roundtrip iui_minipng_write_rgba -> read bytes -> iui_minipng_read_rgba_mem (0 disk decode!) */
+    const char *tmp_png = "/tmp/iui_m10_mem_test.png";
+    uint8_t src_px[4u * 2u * 4u];
+    for (uint32_t i = 0u; i < 8u; i++) {
+        src_px[i * 4u + 0u] = (uint8_t)(20u + i * 25u);
+        src_px[i * 4u + 1u] = (uint8_t)(240u - i * 20u);
+        src_px[i * 4u + 2u] = (uint8_t)(50u + i * 17u);
+        src_px[i * 4u + 3u] = 255u;
+    }
+    CHECK(iui_minipng_write_rgba(tmp_png, src_px, 4u, 2u),
+          "iui_minipng_write_rgba writes 4x2 test PNG");
+
+    FILE *fp = fopen(tmp_png, "rb");
+    uint8_t *file_buf = NULL;
+    size_t file_len = 0u;
+    if (fp) {
+        (void)fseek(fp, 0, SEEK_END);
+        long sz = ftell(fp);
+        rewind(fp);
+        if (sz > 0) {
+            file_buf = (uint8_t *)malloc((size_t)sz);
+            if (file_buf) file_len = fread(file_buf, 1u, (size_t)sz, fp);
+        }
+        fclose(fp);
+    }
+    unlink(tmp_png);
+
+    uint32_t dw = 0u, dh = 0u;
+    uint8_t *dec_px = NULL;
+    bool dec_ok = (file_buf != NULL && file_len > 32u &&
+                   iui_minipng_read_rgba_mem(file_buf, file_len, &dw, &dh, &dec_px));
+    CHECK(dec_ok && dw == 4u && dh == 2u && dec_px != NULL &&
+          memcmp(src_px, dec_px, sizeof(src_px)) == 0,
+          "iui_minipng_read_rgba_mem decodes in-memory PNG bytes with exact bit-for-bit RGBA parity");
+    free(dec_px);
+    free(file_buf);
+
+    /* Reject truncated/corrupt memory buffers safely */
+    uint8_t bad_png[16] = { 0 };
+    uint8_t *bad_out = NULL;
+    uint32_t bw = 0u, bh = 0u;
+    CHECK(!iui_minipng_read_rgba_mem(bad_png, sizeof(bad_png), &bw, &bh, &bad_out) && bad_out == NULL,
+          "iui_minipng_read_rgba_mem cleanly rejects corrupt/truncated PNG buffer");
+
+    /* P0.2: Valid 1x1 PNG with leading 0-byte IDAT chunk must decode with 0 UBSan memcpy(NULL,..,0) */
+    {
+        const char *one_png = "/tmp/iui_m10_1x1_zero_idat.png";
+        uint8_t px1[4] = { 11u, 22u, 33u, 255u };
+        CHECK(iui_minipng_write_rgba(one_png, px1, 1u, 1u), "write 1x1 PNG for 0-byte IDAT test");
+        FILE *f1 = fopen(one_png, "rb");
+        uint8_t *orig = NULL;
+        size_t orig_len = 0u;
+        if (f1) {
+            (void)fseek(f1, 0, SEEK_END);
+            long sz1 = ftell(f1);
+            rewind(f1);
+            if (sz1 > 33) {
+                orig = (uint8_t *)malloc((size_t)sz1);
+                if (orig) orig_len = fread(orig, 1u, (size_t)sz1, f1);
+            }
+            fclose(f1);
+        }
+        unlink(one_png);
+        if (orig && orig_len > 33u) {
+            /* Splice 12-byte empty IDAT chunk right after 8-byte sig + 25-byte IHDR (offset 33) */
+            static const uint8_t k_zero_idat[12] = {
+                0x00, 0x00, 0x00, 0x00, 'I', 'D', 'A', 'T', 0x35, 0xAF, 0x06, 0x1E
+            };
+            uint8_t *spliced = (uint8_t *)malloc(orig_len + sizeof(k_zero_idat));
+            if (spliced) {
+                memcpy(spliced, orig, 33u);
+                memcpy(spliced + 33u, k_zero_idat, sizeof(k_zero_idat));
+                memcpy(spliced + 33u + sizeof(k_zero_idat), orig + 33u, orig_len - 33u);
+                uint32_t w1 = 0u, h1 = 0u;
+                uint8_t *dec1 = NULL;
+                bool ok1 = iui_minipng_read_rgba_mem(spliced, orig_len + sizeof(k_zero_idat), &w1, &h1, &dec1);
+                CHECK(ok1 && w1 == 1u && h1 == 1u && dec1 != NULL && memcmp(dec1, px1, 4u) == 0,
+                      "P0.2: iui_minipng_read_rgba_mem decodes leading 0-byte IDAT cleanly (0 UBSan UB)");
+                free(dec1);
+
+                /* P2.1: Mutate IHDR to color_type=3, bit_depth=16 -> must reject cleanly */
+                spliced[24] = 16u; /* bit_depth */
+                spliced[25] = 3u;  /* color_type = indexed */
+                uint8_t *dec2 = NULL;
+                uint32_t w2 = 0u, h2 = 0u;
+                CHECK(!iui_minipng_read_rgba_mem(spliced, orig_len + sizeof(k_zero_idat), &w2, &h2, &dec2) &&
+                      dec2 == NULL,
+                      "P2.1: iui_minipng_read_rgba_mem rejects color_type=3 with bit_depth=16");
+                free(spliced);
+            }
+        }
+        free(orig);
+    }
+
+    /* P0.1: iui_ws_connect rejects >1024B path cleanly without stack buffer OOB read */
+    {
+        char huge_path[1502];
+        huge_path[0] = '/';
+        memset(huge_path + 1, 'a', 1500u);
+        huge_path[1501] = '\0';
+        iui_ws_t ws;
+        memset(&ws, 0, sizeof(ws));
+        ws.fd = -1;
+        CHECK(!iui_ws_connect(&ws, 1u, huge_path, 200) && ws.fd < 0,
+              "P0.1: iui_ws_connect rejects 1500B path cleanly without stack OOB read");
+    }
+
+    /* P1.5 + P2.2: HTTP server immediately returns 400 on embedded NUL byte (<500ms) & Base64 padding check */
+    {
+        iui_http_srv_t srv;
+        bool started = iui_http_srv_start(&srv, "/tmp");
+        CHECK(started && srv.port > 0u, "P1.5: loopback HTTP server starts cleanly");
+        if (started) {
+            int sfd = socket(AF_INET, SOCK_STREAM, 0);
+            struct sockaddr_in sa;
+            memset(&sa, 0, sizeof(sa));
+            sa.sin_family = AF_INET;
+            sa.sin_port = htons(srv.port);
+            sa.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+            double t0 = cdp_now_ms();
+            bool got_400 = false;
+            if (sfd >= 0 && connect(sfd, (struct sockaddr *)&sa, sizeof(sa)) == 0) {
+                const char bad_req[20] = "GET / HTTP/1.1\r\n\0\r\n";
+                (void)send(sfd, bad_req, sizeof(bad_req), 0);
+                char resp[256];
+                memset(resp, 0, sizeof(resp));
+                struct pollfd pfd;
+                pfd.fd = sfd;
+                pfd.events = POLLIN;
+                if (poll(&pfd, 1, 500) > 0) {
+                    ssize_t r = recv(sfd, resp, sizeof(resp) - 1u, 0);
+                    if (r > 0 && strstr(resp, "400 Bad Request") != NULL) got_400 = true;
+                }
+            }
+            if (sfd >= 0) close(sfd);
+            double dt = cdp_now_ms() - t0;
+            iui_http_srv_stop(&srv);
+            CHECK(got_400 && dt < 500.0,
+                  "P1.5: HTTP server immediately rejects embedded NUL request with 400 (<500ms, no 3s stall)");
+        }
+        uint8_t *b64_out = NULL;
+        size_t b64_len = 0u;
+        CHECK(cdp_b64_decode("SGVsbG8=", 8u, &b64_out, &b64_len) && b64_len == 5u &&
+              memcmp(b64_out, "Hello", 5u) == 0,
+              "P2.2: cdp_b64_decode decodes valid padded Base64");
+        free(b64_out);
+        b64_out = NULL;
+        CHECK(!cdp_b64_decode("SGVsbG8=AAAA", 12u, &b64_out, &b64_len) && b64_out == NULL,
+              "P2.2: cdp_b64_decode rejects trailing non-whitespace data after '=' padding");
+    }
+
+    /* 2. CLI validation for `igni verify --wasm` (P0.4 + P1.2 + P2.3) */
+    {
+        char *av[] = { "./bin/igni", "verify", "--help", NULL };
+        proc_res_t r = run_exec(av);
+        CHECK(r.rc == 0 && r.out &&
+              strstr(r.out, "--wasm") != NULL &&
+              strstr(r.out, "--browser") != NULL &&
+              strstr(r.out, "--settled-hash") != NULL &&
+              strstr(r.out, "--max-rect-delta") != NULL &&
+              strstr(r.out, "--max-mae") != NULL &&
+              strstr(r.out, "--max-region-mae") != NULL &&
+              strstr(r.out, "--no-zoom-out") != NULL &&
+              strstr(r.out, "1-to-1") != NULL,
+              "igni verify --help documents all --wasm parity flags & 1-to-1 viewport/DPI rule");
+        proc_free(&r);
+    }
+    {
+        char *av[] = {
+            "./bin/igni", "verify", "--bin", "./bin/ignite-ui-site",
+            "--wasm", "/tmp/iui_nonexistent_site_dir_xyz", "--json", NULL
+        };
+        proc_res_t r = run_exec(av);
+        CHECK(r.rc != 0 && r.out && is_valid_json(r.out) &&
+              strstr(r.out, "\"ok\":false") != NULL &&
+              strstr(r.out, "\"passed\":0,\"total\":1,\"failed\":1") != NULL &&
+              strstr(r.out, "\"WASM_PARITY_FATAL\"") != NULL &&
+              strstr(r.out, "\"WASM_RUNTIME_FAIL\"") == NULL &&
+              strstr(r.out, "\"wasm_parity\":{") != NULL,
+              "P1.2: igni verify --wasm fatal error reports total=1, failed=1, WASM_PARITY_FATAL & 0 bogus WASM_RUNTIME_FAIL");
+        if (r.out && strstr(r.out, "\"WASM_RUNTIME_FAIL\"") != NULL) {
+            fprintf(stderr, "P1.2 failure output:\n%s\n", r.out);
+        }
+        proc_free(&r);
+    }
+    {
+        char *av[] = {
+            "./bin/igni", "verify", "--bin", "./bin/ignite-ui-site",
+            "--wasm", "./site", "--browser", "bogus_engine", NULL
+        };
+        proc_res_t r = run_exec(av);
+        CHECK(r.rc == 2 && r.out && strstr(r.out, "invalid --browser") != NULL,
+              "igni verify --wasm rejects invalid --browser mode with exit code 2");
+        proc_free(&r);
+    }
+    {
+        char *av[] = {
+            "./bin/igni", "verify", "--bin", "./bin/ignite-ui-site",
+            "--wasm", "./site", "--require-webgu", NULL
+        };
+        proc_res_t r = run_exec(av);
+        CHECK(r.rc == 2 && r.out && strstr(r.out, "unknown option") != NULL,
+              "P0.4: igni verify rejects typo flag --require-webgu with exit code 2");
+        proc_free(&r);
+    }
+    {
+        char *av[] = {
+            "./bin/igni", "verify", "--bin", "./bin/ignite-ui-site", "--wasm", NULL
+        };
+        proc_res_t r = run_exec(av);
+        CHECK(r.rc == 2 && r.out && strstr(r.out, "requires a value") != NULL,
+              "P0.4: igni verify rejects missing --wasm directory value with exit code 2");
+        proc_free(&r);
+    }
+    {
+        char *av[] = {
+            "./bin/igni", "verify", "--bin", "./bin/ignite-ui-site",
+            "--wasm", "./site", "--max-mae", "nope", NULL
+        };
+        proc_res_t r = run_exec(av);
+        CHECK(r.rc == 2 && r.out && strstr(r.out, "invalid --max-mae") != NULL,
+              "P2.3: igni verify rejects non-numeric --max-mae with exit code 2");
+        proc_free(&r);
+    }
+    {
+        char *av[] = {
+            "./bin/igni", "verify", "--bin", "./bin/ignite-ui-site",
+            "--wasm", "./site", "--viewports", "1280x720@abc", NULL
+        };
+        proc_res_t r = run_exec(av);
+        CHECK(r.rc == 2 && r.out && strstr(r.out, "invalid @DPR") != NULL,
+              "P2.3: igni verify rejects invalid @DPR suffix with exit code 2");
+        proc_free(&r);
+    }
+
+    /* 3. Live `igni verify --wasm` parity test on ignite-ui-site when Chromium & site WASM exist */
+    bool has_chr = (access("/usr/lib/chromium/chromium", X_OK) == 0 ||
+                    access("/usr/bin/chromium", X_OK) == 0 ||
+                    access("/usr/bin/google-chrome", X_OK) == 0);
+    if (has_chr && file_exists("./site/ignite_site.wasm") && file_exists("./bin/ignite-ui-site")) {
+        char *av[] = {
+            "./bin/igni", "verify", "--json",
+            "--bin", "./bin/ignite-ui-site",
+            "--wasm", "./site",
+            "--browser", "chromium",
+            "--viewports", "1280x720,390x844",
+            "--dpi", "1.0,2.0",
+            NULL
+        };
+        proc_res_t r = run_exec(av);
+        CHECK(r.rc == 0 && r.out && is_valid_json(r.out) &&
+              strstr(r.out, "\"ok\":true") != NULL &&
+              strstr(r.out, "\"wasm_parity\":{\"ok\":true") != NULL &&
+              strstr(r.out, "\"zoom_out\":{\"enabled\":true,\"ok\":true") != NULL &&
+              strstr(r.out, "\"visual\":{\"enabled\":true,\"ok\":true") != NULL,
+              "igni verify --wasm --json live Native-vs-Browser parity PASS on ignite-ui-site");
+        if (r.rc != 0 && r.out) fprintf(stderr, "verify --wasm output:\n%s\n", r.out);
+        proc_free(&r);
+    }
+}
+
 int main(void) {
     printf("=== Ignite UI " IGNITE_UI_VERSION_TAG " M10 Unified `igni` CLI Toolchain & SDK Packaging Suite ===\n");
     test_igni_unified_dispatch();
@@ -1784,6 +2050,7 @@ int main(void) {
     test_m12_workbench_inline_comments();
     test_wcag22_mechanical_and_explorer();
     test_gen_benchmarks();
+    test_minipng_mem_and_verify_wasm();
 
     printf("=== M10 Result: %d passed, %d failed ===\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;

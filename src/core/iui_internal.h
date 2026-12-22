@@ -814,6 +814,15 @@ struct iui_ctx {
     iui_gpu_tier_t       gpu_tier;
     iui_sig_t            gpu_tier_sig;
 
+    /* Dynamic Resolution Scaling (DRS) for IUI_SHADER_CANVAS */
+    float                shader_render_scale;
+    bool                 drs_enabled;
+    float                drs_target_ms;
+    float                drs_min_scale;
+    float                drs_ema_ms;
+    uint16_t             drs_slow_streak;
+    uint16_t             drs_fast_streak;
+
     /* Lazily-initialized Built-in Route History Stack */
     bool                 history_inited;
     iui_history_t        history;

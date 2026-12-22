@@ -16,13 +16,16 @@
  *     --themes dark,light \
  *     [--wcag-200] [--out-dir /tmp/pngs] [--jobs N] [--one-shot] [--quiet] [--json]
  */
-#define _POSIX_C_SOURCE 200809L
+#define _XOPEN_SOURCE 700
 
 #include "igni_cmds.h"
+#include "iui_wasm_verify.h"
 
 #include <ctype.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
+#include <math.h>
 #include <poll.h>
 #include <pthread.h>
 #include <signal.h>
@@ -245,7 +248,12 @@ static void fill_failure(case_result_t *r, int rc, const char *buf) {
 /* ==================== Pipelined AF_UNIX Control Socket Client ==================== */
 
 static int ctl_open_write(const char *sock, const char *cmd) {
+#ifdef SOCK_CLOEXEC
+    int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+#else
     int fd = socket(AF_UNIX, SOCK_STREAM, 0);
+    if (fd >= 0) (void)fcntl(fd, F_SETFD, FD_CLOEXEC);
+#endif
     if (fd < 0) return -1;
     struct timeval tv;
     tv.tv_sec  = 10;
@@ -264,9 +272,27 @@ static int ctl_open_write(const char *sock, const char *cmd) {
 
     char wire[1024];
     int wn = snprintf(wire, sizeof(wire), "%s\n", cmd);
-    if (wn <= 0 || write(fd, wire, (size_t)wn) != (ssize_t)wn) {
+    if (wn <= 0 || (size_t)wn >= sizeof(wire)) {
         close(fd);
         return -1;
+    }
+    size_t sent = 0u;
+    while (sent < (size_t)wn) {
+#ifdef MSG_NOSIGNAL
+        ssize_t n = send(fd, wire + sent, (size_t)wn - sent, MSG_NOSIGNAL);
+#else
+        ssize_t n = write(fd, wire + sent, (size_t)wn - sent);
+#endif
+        if (n < 0) {
+            if (errno == EINTR) continue;
+            close(fd);
+            return -1;
+        }
+        if (n == 0) {
+            close(fd);
+            return -1;
+        }
+        sent += (size_t)n;
     }
     return fd;
 }
@@ -881,6 +907,277 @@ static void build_work_groups(int nviews, int max_jobs) {
     }
 }
 
+/* ==================== WASM Parity JSON & Human Formatters ==================== */
+
+static void emit_wasm_rt_json(const wv_runtime_res_t *rt) {
+    printf("{\"browser\":"); json_str(rt->browser);
+    printf(",\"renderer\":"); json_str(rt->renderer);
+    printf(",\"available\":%s,\"skipped\":%s",
+           rt->available ? "true" : "false",
+           rt->skipped ? "true" : "false");
+    if (rt->skip_reason[0]) {
+        printf(",\"skip_reason\":"); json_str(rt->skip_reason);
+    }
+    printf(",\"frame_count\":%d,\"gpu_busy_deferrals\":%d,\"deferral_ratio\":%.4f",
+           rt->frame_count, rt->gpu_busy_deferrals, rt->deferral_ratio);
+    printf(",\"errors\":[");
+    int en = rt->error_count < WV_MAX_LOGS ? rt->error_count : WV_MAX_LOGS;
+    for (int i = 0; i < en; i++) {
+        if (i > 0) putchar(',');
+        json_str(rt->errors[i]);
+    }
+    printf("],\"warnings\":[");
+    int wn = rt->warning_count < WV_MAX_LOGS ? rt->warning_count : WV_MAX_LOGS;
+    for (int i = 0; i < wn; i++) {
+        if (i > 0) putchar(',');
+        json_str(rt->warnings[i]);
+    }
+    putchar(']');
+    if (rt->has_geom) {
+        printf(",\"geometry\":{\"viewport\":"); json_str(rt->geom.viewport);
+        printf(",\"matched_nodes\":%d,\"missing_required\":%d,\"max_rect_delta_px\":%.2f,\"ok\":%s}",
+               rt->geom.matched_nodes, rt->geom.missing_required,
+               rt->geom.max_rect_delta, rt->geom.ok ? "true" : "false");
+    }
+    printf(",\"ok\":%s}", rt->ok ? "true" : "false");
+}
+
+static void emit_wasm_parity_json(const wv_config_t *wcfg, const wv_report_t *wrep) {
+    printf(",\"wasm_parity\":{\"ok\":%s,\"site_dir\":", wrep->ok ? "true" : "false");
+    json_str(wcfg->site_dir);
+    printf(",\"elapsed_ms\":%.1f,\"thresholds\":{\"max_rect_delta_px\":%.2f,\"max_full_mae\":%.2f,\"max_region_mae\":%.2f}",
+           wrep->elapsed_ms, wcfg->max_rect_delta, wcfg->max_full_mae, wcfg->max_region_mae);
+    if (wrep->fatal_error[0]) {
+        printf(",\"fatal_error\":"); json_str(wrep->fatal_error);
+    }
+    printf(",\"geometry\":{\"ok\":%s,\"viewports\":[", wrep->geom_ok ? "true" : "false");
+    for (int i = 0; i < wrep->ngeom; i++) {
+        const wv_geom_res_t *g = &wrep->geom[i];
+        if (i > 0) putchar(',');
+        printf("{\"viewport\":"); json_str(g->viewport);
+        printf(",\"size\":\"%dx%d\",\"dpr\":%.3f,\"browser_dpr\":%.3f,\"canvas\":[%d,%d],"
+               "\"a11y_count\":%d,\"matched_nodes\":%d,\"missing_required\":%d,"
+               "\"max_rect_delta_px\":%.2f,\"ok\":%s",
+               g->width, g->height, g->dpr, g->browser_dpr, g->canvas_w, g->canvas_h,
+               g->a11y_count, g->matched_nodes, g->missing_required,
+               g->max_rect_delta, g->ok ? "true" : "false");
+        if (g->worst_node[0]) {
+            printf(",\"worst_node\":"); json_str(g->worst_node);
+        }
+        if (g->error[0]) {
+            printf(",\"error\":"); json_str(g->error);
+        }
+        putchar('}');
+    }
+    printf("]}");
+
+    printf(",\"zoom_out\":{\"enabled\":%s,\"ok\":%s",
+           wrep->zoom.enabled ? "true" : "false",
+           wrep->zoom_ok ? "true" : "false");
+    if (wrep->zoom.enabled) {
+        printf(",\"logical\":[%d,%d],\"dpr\":%.3f,\"browser_dpr\":%.3f,"
+               "\"canvas\":[%d,%d],\"max_allowed\":[%d,%d]",
+               wrep->zoom.logical_w, wrep->zoom.logical_h, wrep->zoom.dpr,
+               wrep->zoom.browser_dpr, wrep->zoom.canvas_w, wrep->zoom.canvas_h,
+               wrep->zoom.max_w, wrep->zoom.max_h);
+        if (wrep->zoom.error[0]) {
+            printf(",\"error\":"); json_str(wrep->zoom.error);
+        }
+    }
+    putchar('}');
+
+    printf(",\"visual\":{\"enabled\":%s,\"ok\":%s",
+           wrep->visual.enabled ? "true" : "false",
+           wrep->visual_ok ? "true" : "false");
+    if (wrep->visual.enabled) {
+        printf(",\"viewport\":"); json_str(wrep->visual.viewport);
+        printf(",\"native_dims\":[%u,%u],\"browser_dims\":[%u,%u],"
+               "\"region_label\":",
+               (unsigned)wrep->visual.native_w, (unsigned)wrep->visual.native_h,
+               (unsigned)wrep->visual.browser_w, (unsigned)wrep->visual.browser_h);
+        json_str(wrep->visual.region_label);
+        printf(",\"full_mae\":%.3f,\"region_mae\":%.3f",
+               wrep->visual.full_mae, wrep->visual.region_mae);
+        if (wrep->visual.error[0]) {
+            printf(",\"error\":"); json_str(wrep->visual.error);
+        }
+    }
+    putchar('}');
+
+    printf(",\"browsers\":{\"ok\":%s,\"chromium_webgl2\":", wrep->runtime_ok ? "true" : "false");
+    emit_wasm_rt_json(&wrep->chr_gl2);
+    printf(",\"chromium_webgpu\":");
+    emit_wasm_rt_json(&wrep->chr_webgpu);
+    printf(",\"zen\":");
+    emit_wasm_rt_json(&wrep->zen);
+    printf("}}");
+}
+
+static void emit_wasm_failures_into_array(const wv_report_t *wrep, bool *first_f) {
+    if (wrep->fatal_error[0]) {
+        if (!*first_f) putchar(',');
+        *first_f = false;
+        printf("{\"id\":\"wasm_fatal\",\"rc\":1,\"rule\":\"WASM_PARITY_FATAL\",\"message\":");
+        json_str(wrep->fatal_error);
+        putchar('}');
+    }
+    for (int i = 0; i < wrep->ngeom; i++) {
+        if (wrep->geom[i].ok) continue;
+        if (!*first_f) putchar(',');
+        *first_f = false;
+        printf("{\"id\":"); json_str(wrep->geom[i].viewport);
+        printf(",\"rc\":1,\"rule\":\"WASM_GEOM_DRIFT\",\"message\":");
+        json_str(wrep->geom[i].error[0] ? wrep->geom[i].error : "geometry parity mismatch");
+        putchar('}');
+    }
+    if (wrep->zoom.enabled && !wrep->zoom.ok) {
+        if (!*first_f) putchar(',');
+        *first_f = false;
+        printf("{\"id\":\"wasm_zoom_out\",\"rc\":1,\"rule\":\"WASM_ZOOM_OUT_DPR\",\"message\":");
+        json_str(wrep->zoom.error[0] ? wrep->zoom.error : "zoom-out DPR canvas exceeded bound");
+        putchar('}');
+    }
+    if (wrep->visual.enabled && !wrep->visual.ok) {
+        if (!*first_f) putchar(',');
+        *first_f = false;
+        printf("{\"id\":\"wasm_visual\",\"rc\":1,\"rule\":\"WASM_PIXEL_MAE\",\"message\":");
+        json_str(wrep->visual.error[0] ? wrep->visual.error : "visual MAE exceeded threshold");
+        putchar('}');
+    }
+    const wv_runtime_res_t *rts[3] = { &wrep->chr_gl2, &wrep->chr_webgpu, &wrep->zen };
+    for (int r = 0; r < 3; r++) {
+        if (rts[r]->skipped || rts[r]->ok) continue;
+        if (!*first_f) putchar(',');
+        *first_f = false;
+        char msg[256];
+        if (rts[r]->error_count > 0) {
+            snprintf(msg, sizeof(msg), "%s", rts[r]->errors[0]);
+        } else if (rts[r]->warning_count > 0) {
+            snprintf(msg, sizeof(msg), "%s", rts[r]->warnings[0]);
+        } else if (rts[r]->has_geom && !rts[r]->geom.ok) {
+            snprintf(msg, sizeof(msg), "%s", rts[r]->geom.error);
+        } else if (rts[r]->skip_reason[0]) {
+            snprintf(msg, sizeof(msg), "%s", rts[r]->skip_reason);
+        } else {
+            snprintf(msg, sizeof(msg), "frames=%d deferrals=%d (%.1f%%)",
+                     rts[r]->frame_count, rts[r]->gpu_busy_deferrals,
+                     rts[r]->deferral_ratio * 100.0);
+        }
+        printf("{\"id\":"); json_str(rts[r]->browser);
+        printf(",\"rc\":1,\"rule\":\"WASM_RUNTIME_FAIL\",\"message\":");
+        json_str(msg);
+        putchar('}');
+    }
+}
+
+static void print_wasm_parity_human(const wv_config_t *wcfg, const wv_report_t *wrep) {
+    printf("igni verify --wasm (%s, %.0f ms): %s\n",
+           wcfg->site_dir, wrep->elapsed_ms, wrep->ok ? "PASS" : "FAIL");
+    if (wrep->fatal_error[0]) {
+        fprintf(stderr, "  [FAIL] fatal: %s\n", wrep->fatal_error);
+    }
+    printf("  [%s] Geometry Lockstep (max_rect_delta <= %.1fpx):\n",
+           wrep->geom_ok ? "PASS" : "FAIL", wcfg->max_rect_delta);
+    for (int i = 0; i < wrep->ngeom; i++) {
+        const wv_geom_res_t *g = &wrep->geom[i];
+        printf("        %-24s matched=%d missing=%d max_delta=%.2fpx a11y=%d canvas=%dx%d [%s]\n",
+               g->viewport, g->matched_nodes, g->missing_required, g->max_rect_delta,
+               g->a11y_count, g->canvas_w, g->canvas_h, g->ok ? "PASS" : "FAIL");
+        if (!g->ok && g->error[0]) fprintf(stderr, "          -> %s\n", g->error);
+    }
+    if (wrep->zoom.enabled) {
+        printf("  [%s] Zoom-Out DPR Guard (%dx%d @ %.3fx): canvas=%dx%d <= %dx%d\n",
+               wrep->zoom.ok ? "PASS" : "FAIL",
+               wrep->zoom.logical_w, wrep->zoom.logical_h, wrep->zoom.dpr,
+               wrep->zoom.canvas_w, wrep->zoom.canvas_h, wrep->zoom.max_w, wrep->zoom.max_h);
+        if (!wrep->zoom.ok && wrep->zoom.error[0]) fprintf(stderr, "          -> %s\n", wrep->zoom.error);
+    }
+    if (wrep->visual.enabled) {
+        printf("  [%s] Visual Pixel Parity (%s): full_mae=%.3f (<=%.1f), region_mae=%.3f (<=%.1f) [%s]\n",
+               wrep->visual.ok ? "PASS" : "FAIL", wrep->visual.viewport,
+               wrep->visual.full_mae, wcfg->max_full_mae,
+               wrep->visual.region_mae, wcfg->max_region_mae,
+               wrep->visual.region_label);
+        if (!wrep->visual.ok && wrep->visual.error[0]) fprintf(stderr, "          -> %s\n", wrep->visual.error);
+    }
+    printf("  [%s] Zero-Error Runtime & Multi-Browser Parity:\n",
+           wrep->runtime_ok ? "PASS" : "FAIL");
+    const wv_runtime_res_t *rts[3] = { &wrep->chr_gl2, &wrep->chr_webgpu, &wrep->zen };
+    for (int r = 0; r < 3; r++) {
+        if (!rts[r]->browser[0]) continue;
+        if (rts[r]->skipped) {
+            printf("        %-16s SKIPPED (%s)\n", rts[r]->browser, rts[r]->skip_reason);
+        } else {
+            printf("        %-16s renderer=%-6s frames=%d deferrals=%d (%.1f%%) errors=%d warnings=%d",
+                   rts[r]->browser, rts[r]->renderer[0] ? rts[r]->renderer : "-",
+                   rts[r]->frame_count, rts[r]->gpu_busy_deferrals,
+                   rts[r]->deferral_ratio * 100.0, rts[r]->error_count, rts[r]->warning_count);
+            if (rts[r]->has_geom) {
+                printf(" geom_delta=%.2fpx", rts[r]->geom.max_rect_delta);
+            }
+            printf(" [%s]\n", rts[r]->ok ? "PASS" : "FAIL");
+            int en = rts[r]->error_count < WV_MAX_LOGS ? rts[r]->error_count : WV_MAX_LOGS;
+            for (int e = 0; e < en; e++) fprintf(stderr, "          err: %s\n", rts[r]->errors[e]);
+            int wn = rts[r]->warning_count < WV_MAX_LOGS ? rts[r]->warning_count : WV_MAX_LOGS;
+            for (int w = 0; w < wn; w++) fprintf(stderr, "          warn: %s\n", rts[r]->warnings[w]);
+            if (rts[r]->has_geom && !rts[r]->geom.ok && rts[r]->geom.error[0]) {
+                fprintf(stderr, "          geom: %s\n", rts[r]->geom.error);
+            }
+        }
+    }
+}
+
+/* ==================== Strict CLI Argument Helpers ==================== */
+
+static const char *need_opt_val(int argc, char **argv, int *idx, const char *flag) {
+    if (*idx + 1 >= argc) {
+        fprintf(stderr, "igni verify: %s requires a value\n", flag);
+        return NULL;
+    }
+    return argv[++(*idx)];
+}
+
+static bool parse_double_opt(const char *s, double min_v, double max_v, double *out) {
+    if (!s || !s[0]) return false;
+    errno = 0;
+    char *end = NULL;
+    double v = strtod(s, &end);
+    if (errno != 0 || end == s || !end || *end != '\0') return false;
+    if (!isfinite(v) || v < min_v || v > max_v) return false;
+    *out = v;
+    return true;
+}
+
+static bool parse_int_opt(const char *s, int min_v, int max_v, int *out) {
+    if (!s || !s[0]) return false;
+    errno = 0;
+    char *end = NULL;
+    long v = strtol(s, &end, 10);
+    if (errno != 0 || end == s || !end || *end != '\0') return false;
+    if (v < (long)min_v || v > (long)max_v) return false;
+    *out = (int)v;
+    return true;
+}
+
+static bool parse_vp_wh_at(const char *s, int *out_w, int *out_h, const char **out_at) {
+    if (!s || !s[0]) return false;
+    const char *at = strchr(s, '@');
+    const char *x  = strchr(s, 'x');
+    if (!x || (at && x > at)) return false;
+    char wbuf[16], hbuf[16];
+    size_t wl = (size_t)(x - s);
+    size_t hl = at ? (size_t)(at - (x + 1)) : strlen(x + 1);
+    if (wl == 0u || wl >= sizeof(wbuf) || hl == 0u || hl >= sizeof(hbuf)) return false;
+    memcpy(wbuf, s, wl); wbuf[wl] = '\0';
+    memcpy(hbuf, x + 1, hl); hbuf[hl] = '\0';
+    int w = 0, h = 0;
+    if (!parse_int_opt(wbuf, 100, 16384, &w) || !parse_int_opt(hbuf, 100, 16384, &h)) return false;
+    *out_w = w;
+    *out_h = h;
+    if (out_at) *out_at = at;
+    return true;
+}
+
 /* ==================== CLI Entrypoint ==================== */
 
 int igni_cmd_verify(int argc, char **argv) {
@@ -894,6 +1191,18 @@ int igni_cmd_verify(int argc, char **argv) {
     const char *font_csv = "12,16,20";
     const char *theme_csv = "dark,light";
     const char *out_dir = "";
+    const char *wasm_dir = NULL;
+    const char *settled_hash = "";
+    wv_browser_mode_t browser_mode = WV_BROWSER_AUTO;
+    double max_rect_delta = 4.0;
+    double max_full_mae = 9.0;
+    double max_region_mae = 7.0;
+    bool region_mae_set = false;
+    bool check_zoom_out = true;
+    bool require_webgpu = false;
+    bool require_zen = false;
+    bool vp_csv_set = false;
+    bool dpi_csv_set = false;
     bool quiet = false;
     bool json_mode = false;
     bool wcag_200 = false;
@@ -904,11 +1213,13 @@ int igni_cmd_verify(int argc, char **argv) {
     int nviews = 0;
 
     for (int i = 1; i < argc; i++) {
-        if (strcmp(argv[i], "--bin") == 0 && i + 1 < argc) {
-            bin_path = argv[++i];
-        } else if (strcmp(argv[i], "--view") == 0 && i + 1 < argc) {
+        if (strcmp(argv[i], "--bin") == 0) {
+            bin_path = need_opt_val(argc, argv, &i, "--bin");
+            if (!bin_path) return 2;
+        } else if (strcmp(argv[i], "--view") == 0) {
+            const char *spec = need_opt_val(argc, argv, &i, "--view");
+            if (!spec) return 2;
             if (nviews < MAX_VIEWS) {
-                const char *spec = argv[++i];
                 const char *col = strchr(spec, ':');
                 if (col) {
                     size_t nl = (size_t)(col - spec);
@@ -923,20 +1234,76 @@ int igni_cmd_verify(int argc, char **argv) {
                 parse_view_extra(&views[nviews]);
                 nviews++;
             }
-        } else if (strcmp(argv[i], "--viewports") == 0 && i + 1 < argc) {
-            vp_csv = argv[++i];
-        } else if ((strcmp(argv[i], "--dpi") == 0 || strcmp(argv[i], "--dpis") == 0) && i + 1 < argc) {
-            dpi_csv = argv[++i];
-        } else if (strcmp(argv[i], "--fonts") == 0 && i + 1 < argc) {
-            font_csv = argv[++i];
-        } else if (strcmp(argv[i], "--themes") == 0 && i + 1 < argc) {
-            theme_csv = argv[++i];
-        } else if (strcmp(argv[i], "--out-dir") == 0 && i + 1 < argc) {
-            out_dir = argv[++i];
-        } else if (strcmp(argv[i], "--jobs") == 0 && i + 1 < argc) {
-            max_jobs = atoi(argv[++i]);
-            if (max_jobs < 1) max_jobs = 1;
-            if (max_jobs > MAX_WORKERS) max_jobs = MAX_WORKERS;
+        } else if (strcmp(argv[i], "--viewports") == 0) {
+            vp_csv = need_opt_val(argc, argv, &i, "--viewports");
+            if (!vp_csv) return 2;
+            vp_csv_set = true;
+        } else if (strcmp(argv[i], "--dpi") == 0 || strcmp(argv[i], "--dpis") == 0) {
+            dpi_csv = need_opt_val(argc, argv, &i, argv[i]);
+            if (!dpi_csv) return 2;
+            dpi_csv_set = true;
+        } else if (strcmp(argv[i], "--fonts") == 0) {
+            font_csv = need_opt_val(argc, argv, &i, "--fonts");
+            if (!font_csv) return 2;
+        } else if (strcmp(argv[i], "--themes") == 0) {
+            theme_csv = need_opt_val(argc, argv, &i, "--themes");
+            if (!theme_csv) return 2;
+        } else if (strcmp(argv[i], "--out-dir") == 0) {
+            out_dir = need_opt_val(argc, argv, &i, "--out-dir");
+            if (!out_dir) return 2;
+        } else if (strcmp(argv[i], "--wasm") == 0) {
+            wasm_dir = need_opt_val(argc, argv, &i, "--wasm");
+            if (!wasm_dir) return 2;
+        } else if (strcmp(argv[i], "--browser") == 0) {
+            const char *bm = need_opt_val(argc, argv, &i, "--browser");
+            if (!bm) return 2;
+            if (strcmp(bm, "auto") == 0)          browser_mode = WV_BROWSER_AUTO;
+            else if (strcmp(bm, "chromium") == 0) browser_mode = WV_BROWSER_CHROMIUM;
+            else if (strcmp(bm, "zen") == 0)      browser_mode = WV_BROWSER_ZEN;
+            else if (strcmp(bm, "all") == 0)      browser_mode = WV_BROWSER_ALL;
+            else {
+                fprintf(stderr, "igni verify: invalid --browser '%s' (expected auto|chromium|zen|all)\n", bm);
+                return 2;
+            }
+        } else if (strcmp(argv[i], "--settled-hash") == 0) {
+            settled_hash = need_opt_val(argc, argv, &i, "--settled-hash");
+            if (!settled_hash) return 2;
+        } else if (strcmp(argv[i], "--max-rect-delta") == 0) {
+            const char *vs = need_opt_val(argc, argv, &i, "--max-rect-delta");
+            if (!vs) return 2;
+            if (!parse_double_opt(vs, 0.0, 10000.0, &max_rect_delta)) {
+                fprintf(stderr, "igni verify: invalid --max-rect-delta '%s' (expected finite number >= 0)\n", vs);
+                return 2;
+            }
+        } else if (strcmp(argv[i], "--max-mae") == 0) {
+            const char *vs = need_opt_val(argc, argv, &i, "--max-mae");
+            if (!vs) return 2;
+            if (!parse_double_opt(vs, 0.0, 255.0, &max_full_mae)) {
+                fprintf(stderr, "igni verify: invalid --max-mae '%s' (expected 0..255)\n", vs);
+                return 2;
+            }
+            if (!region_mae_set && max_full_mae < max_region_mae) max_region_mae = max_full_mae;
+        } else if (strcmp(argv[i], "--max-region-mae") == 0) {
+            const char *vs = need_opt_val(argc, argv, &i, "--max-region-mae");
+            if (!vs) return 2;
+            if (!parse_double_opt(vs, 0.0, 255.0, &max_region_mae)) {
+                fprintf(stderr, "igni verify: invalid --max-region-mae '%s' (expected 0..255)\n", vs);
+                return 2;
+            }
+            region_mae_set = true;
+        } else if (strcmp(argv[i], "--no-zoom-out") == 0) {
+            check_zoom_out = false;
+        } else if (strcmp(argv[i], "--require-webgpu") == 0) {
+            require_webgpu = true;
+        } else if (strcmp(argv[i], "--require-zen") == 0) {
+            require_zen = true;
+        } else if (strcmp(argv[i], "--jobs") == 0) {
+            const char *vs = need_opt_val(argc, argv, &i, "--jobs");
+            if (!vs) return 2;
+            if (!parse_int_opt(vs, 1, MAX_WORKERS, &max_jobs)) {
+                fprintf(stderr, "igni verify: invalid --jobs '%s' (expected 1..%d)\n", vs, MAX_WORKERS);
+                return 2;
+            }
         } else if (strcmp(argv[i], "--one-shot") == 0) {
             g_force_oneshot = true;
         } else if (strcmp(argv[i], "--quiet") == 0) {
@@ -946,15 +1313,41 @@ int igni_cmd_verify(int argc, char **argv) {
         } else if (strcmp(argv[i], "--wcag-200") == 0) {
             wcag_200 = true;
         } else if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0) {
-            printf("Usage: igni verify --bin <app> --view \"name:args\" ... "
-                   "[--viewports ...] [--dpi 1.0,1.25] [--fonts ...] [--themes ...] [--wcag-200] "
-                   "[--out-dir dir] [--jobs N] [--one-shot] [--json]\n");
+            printf("Usage: igni verify --bin <app> [--view \"name:args\" ...] [options]\n\n"
+                   "Native Matrix Audit Options:\n"
+                   "  --view \"name:args\"      Add a view/route to the native WCAG/overflow matrix\n"
+                   "  --viewports WxH,...     Comma-separated viewports (supports WxH@DPR in --wasm mode;\n"
+                   "                          when --viewports and --dpi have equal counts > 1 without @DPR,\n"
+                   "                          --wasm pairs them 1-to-1 instead of Cartesian product)\n"
+                   "  --dpi S,...             Comma-separated fractional DPI scales (default: 1.0)\n"
+                   "  --fonts N,...           Comma-separated base font sizes in px (default: 12,16,20)\n"
+                   "  --themes dark,light     Comma-separated themes (default: dark,light)\n"
+                   "  --wcag-200              Include 28px (200%% WCAG zoom) font size\n"
+                   "  --out-dir <dir>         Save rendered PNG screenshots for matrix cases\n"
+                   "  --jobs N                Parallel native worker count\n"
+                   "  --one-shot              Force cold one-shot --audit-json workers\n\n"
+                   "Native-vs-Browser WASM Mechanical Parity Gate:\n"
+                   "  --wasm <site_dir>       Verify native Vulkan vs browser WASM geometry, DPR, MAE & runtime\n"
+                   "  --browser <mode>        auto|chromium|zen|all (default: auto)\n"
+                   "  --settled-hash <hash>   Optional URL hash for deterministic settled state (e.g. #settled)\n"
+                   "  --max-rect-delta <px>   Max native-vs-browser a11y rect delta in px (default: 4.0)\n"
+                   "  --max-mae <val>         Max full-frame RGB MAE threshold (default: 9.0; region: 7.0)\n"
+                   "  --max-region-mae <val>  Max content region/card RGB MAE threshold (default: 7.0)\n"
+                   "  --no-zoom-out           Skip 5800x3200 @ 0.375x zoom-out DPR canvas clamp check\n"
+                   "  --require-webgpu        Fail if Chromium WebGPU adapter is unavailable\n"
+                   "  --require-zen           Fail if Zen/Firefox BiDi browser is unavailable\n\n"
+                   "Output Options:\n"
+                   "  --json                  Emit machine-readable RFC 8259 JSON summary\n"
+                   "  --quiet                 Suppress PASS summary line\n");
             return 0;
+        } else {
+            fprintf(stderr, "igni verify: unknown option '%s' (run `igni verify --help` for usage)\n", argv[i]);
+            return 2;
         }
     }
 
-    if (!bin_path || nviews == 0) {
-        fprintf(stderr, "igni verify: --bin and at least one --view are required\n");
+    if (!bin_path || (nviews == 0 && !wasm_dir)) {
+        fprintf(stderr, "igni verify: --bin and at least one --view (or --wasm <site_dir>) are required\n");
         return 2;
     }
 
@@ -979,87 +1372,228 @@ int igni_cmd_verify(int argc, char **argv) {
 
     if (out_dir[0]) (void)mkdir(out_dir, 0755);
 
-    bool include_dpi_in_id = (ndpis > 1) || (strcmp(dpis[0], "1.0") != 0);
-    g_ncases = 0;
-    g_multi_view = (nviews > 1);
-    for (int v = 0; v < nviews && g_ncases < MAX_CASES; v++) {
-        for (int p = 0; p < nvps && g_ncases < MAX_CASES; p++) {
-            for (int d = 0; d < ndpis && g_ncases < MAX_CASES; d++) {
-                for (int f = 0; f < nfonts && g_ncases < MAX_CASES; f++) {
-                    for (int t = 0; t < nthemes && g_ncases < MAX_CASES; t++) {
-                        matrix_case_t *c = &g_cases[g_ncases++];
-                        memset(c, 0, sizeof(*c));
-                        if (include_dpi_in_id) {
-                            snprintf(c->id, sizeof(c->id), "%.52s_%.28s_d%.12s_f%.14s_%.14s",
-                                     views[v].name, vps[p], dpis[d], fonts[f], themes[t]);
-                        } else {
-                            snprintf(c->id, sizeof(c->id), "%.60s_%.30s_f%.15s_%.15s",
-                                     views[v].name, vps[p], fonts[f], themes[t]);
-                        }
-                        snprintf(c->bin, sizeof(c->bin), "%.255s", bin_path);
-                        snprintf(c->extra, sizeof(c->extra), "%.255s", views[v].extra);
-                        snprintf(c->route_arg, sizeof(c->route_arg), "%.191s", views[v].route_arg);
-                        snprintf(c->base_extra, sizeof(c->base_extra), "%.255s", views[v].base_extra);
-                        c->has_route_flag = views[v].has_route_flag;
-                        snprintf(c->vp, sizeof(c->vp), "%.31s", vps[p]);
-                        snprintf(c->dpi, sizeof(c->dpi), "%.15s", dpis[d]);
-                        snprintf(c->font, sizeof(c->font), "%.15s", fonts[f]);
-                        snprintf(c->theme, sizeof(c->theme), "%.15s", themes[t]);
-                        if (out_dir[0]) {
-                            char id_copy[160];
-                            memcpy(id_copy, c->id, sizeof(id_copy));
-                            snprintf(c->png_path, sizeof(c->png_path), "%.340s/%.159s.png", out_dir, id_copy);
+    double t0 = now_ms();
+    int matrix_passed = 0;
+    int matrix_failed = 0;
+    int passed = 0;
+    int failed = 0;
+
+    if (nviews > 0) {
+        bool include_dpi_in_id = (ndpis > 1) || (strcmp(dpis[0], "1.0") != 0);
+        g_ncases = 0;
+        g_multi_view = (nviews > 1);
+        for (int v = 0; v < nviews && g_ncases < MAX_CASES; v++) {
+            for (int p = 0; p < nvps && g_ncases < MAX_CASES; p++) {
+                /* Strip optional @DPR suffix for native matrix */
+                char vp_clean[32];
+                snprintf(vp_clean, sizeof(vp_clean), "%.31s", vps[p]);
+                char *at = strchr(vp_clean, '@');
+                if (at) *at = '\0';
+                for (int d = 0; d < ndpis && g_ncases < MAX_CASES; d++) {
+                    for (int f = 0; f < nfonts && g_ncases < MAX_CASES; f++) {
+                        for (int t = 0; t < nthemes && g_ncases < MAX_CASES; t++) {
+                            matrix_case_t *c = &g_cases[g_ncases++];
+                            memset(c, 0, sizeof(*c));
+                            if (include_dpi_in_id) {
+                                snprintf(c->id, sizeof(c->id), "%.52s_%.28s_d%.12s_f%.14s_%.14s",
+                                         views[v].name, vp_clean, dpis[d], fonts[f], themes[t]);
+                            } else {
+                                snprintf(c->id, sizeof(c->id), "%.60s_%.30s_f%.15s_%.15s",
+                                         views[v].name, vp_clean, fonts[f], themes[t]);
+                            }
+                            snprintf(c->bin, sizeof(c->bin), "%.255s", bin_path);
+                            snprintf(c->extra, sizeof(c->extra), "%.255s", views[v].extra);
+                            snprintf(c->route_arg, sizeof(c->route_arg), "%.191s", views[v].route_arg);
+                            snprintf(c->base_extra, sizeof(c->base_extra), "%.255s", views[v].base_extra);
+                            c->has_route_flag = views[v].has_route_flag;
+                            snprintf(c->vp, sizeof(c->vp), "%.31s", vp_clean);
+                            snprintf(c->dpi, sizeof(c->dpi), "%.15s", dpis[d]);
+                            snprintf(c->font, sizeof(c->font), "%.15s", fonts[f]);
+                            snprintf(c->theme, sizeof(c->theme), "%.15s", themes[t]);
+                            if (out_dir[0]) {
+                                char id_copy[160];
+                                memcpy(id_copy, c->id, sizeof(id_copy));
+                                snprintf(c->png_path, sizeof(c->png_path), "%.340s/%.159s.png", out_dir, id_copy);
+                            }
                         }
                     }
                 }
             }
         }
-    }
 
-    memset(g_results, 0, sizeof(g_results));
-    build_work_groups(nviews, max_jobs);
+        memset(g_results, 0, sizeof(g_results));
+        build_work_groups(nviews, max_jobs);
 
-    double t0 = now_ms();
-    int nworkers = max_jobs;
-    if (nworkers > g_ngroups) nworkers = g_ngroups;
-    if (nworkers < 1) nworkers = 1;
+        int nworkers = max_jobs;
+        if (nworkers > g_ngroups) nworkers = g_ngroups;
+        if (nworkers < 1) nworkers = 1;
 
-    pthread_t threads[MAX_WORKERS];
-    thread_arg_t targs[MAX_WORKERS];
-    int started = 0;
-    for (int i = 0; i < nworkers; i++) {
-        targs[i].slot_id = i;
-        if (pthread_create(&threads[i], NULL, worker_thread_main, &targs[i]) == 0) {
-            started++;
-        } else {
-            worker_thread_main(&targs[i]);
-        }
-    }
-    for (int i = 0; i < started; i++) {
-        (void)pthread_join(threads[i], NULL);
-    }
-    free_work_groups();
-
-    int passed = 0;
-    int failed = 0;
-    for (int i = 0; i < g_ncases; i++) {
-        if (g_results[i].ok) {
-            passed++;
-        } else {
-            failed++;
-            if (!json_mode) {
-                fprintf(stderr, "FAIL %s (rc=%d):\n%s\n",
-                        g_cases[i].id, g_results[i].rc, g_results[i].message);
+        pthread_t threads[MAX_WORKERS];
+        thread_arg_t targs[MAX_WORKERS];
+        int started = 0;
+        for (int i = 0; i < nworkers; i++) {
+            targs[i].slot_id = i;
+            if (pthread_create(&threads[i], NULL, worker_thread_main, &targs[i]) == 0) {
+                started++;
+            } else {
+                worker_thread_main(&targs[i]);
             }
         }
+        for (int i = 0; i < started; i++) {
+            (void)pthread_join(threads[i], NULL);
+        }
+        free_work_groups();
+
+        for (int i = 0; i < g_ncases; i++) {
+            if (g_results[i].ok) {
+                matrix_passed++;
+            } else {
+                matrix_failed++;
+                if (!json_mode) {
+                    fprintf(stderr, "FAIL %s (rc=%d):\n%s\n",
+                            g_cases[i].id, g_results[i].rc, g_results[i].message);
+                }
+            }
+        }
+        passed += matrix_passed;
+        failed += matrix_failed;
     }
 
+    wv_config_t wcfg;
+    wv_report_t wrep;
+    memset(&wcfg, 0, sizeof(wcfg));
+    memset(&wrep, 0, sizeof(wrep));
+    bool ran_wasm = false;
+
+    if (wasm_dir) {
+        ran_wasm = true;
+        snprintf(wcfg.site_dir, sizeof(wcfg.site_dir), "%s", wasm_dir);
+        snprintf(wcfg.bin_path, sizeof(wcfg.bin_path), "%s", bin_path);
+        snprintf(wcfg.settled_hash, sizeof(wcfg.settled_hash), "%s", settled_hash);
+        wcfg.browser_mode   = browser_mode;
+        wcfg.max_rect_delta = max_rect_delta;
+        wcfg.max_full_mae   = max_full_mae;
+        wcfg.max_region_mae = max_region_mae;
+        wcfg.check_zoom_out = check_zoom_out;
+        wcfg.require_webgpu = require_webgpu;
+        wcfg.require_zen    = require_zen || (browser_mode == WV_BROWSER_ZEN);
+
+        if (!vp_csv_set && !dpi_csv_set) {
+            /* Default canonical WASM parity matrix: desktop 1x, HiDPI 1.25x, mobile 2x */
+            static const struct { int w, h; double d; } k_def[3] = {
+                { 1280,  720, 1.0  },
+                { 2048, 1152, 1.25 },
+                {  390,  844, 2.0  }
+            };
+            for (int i = 0; i < 3; i++) {
+                wv_vp_t *vp = &wcfg.vps[wcfg.nvps++];
+                vp->width  = k_def[i].w;
+                vp->height = k_def[i].h;
+                vp->dpr    = k_def[i].d;
+                vp->mobile = (vp->width <= 500);
+                snprintf(vp->name, sizeof(vp->name), "%dx%d@%.3gx", vp->width, vp->height, vp->dpr);
+            }
+        } else {
+            bool any_inline_dpr = false;
+            for (int p = 0; p < nvps; p++) {
+                if (strchr(vps[p], '@') != NULL) { any_inline_dpr = true; break; }
+            }
+            if (any_inline_dpr) {
+                for (int p = 0; p < nvps && wcfg.nvps < WV_MAX_VPS; p++) {
+                    int w = 0, h = 0;
+                    double d = 1.0;
+                    const char *at = NULL;
+                    if (!parse_vp_wh_at(vps[p], &w, &h, &at)) {
+                        fprintf(stderr, "igni verify: invalid viewport '%s' (expected WxH or WxH@DPR)\n", vps[p]);
+                        return 2;
+                    }
+                    if (at && !parse_double_opt(at + 1, 0.25, 4.0, &d)) {
+                        fprintf(stderr, "igni verify: invalid @DPR in viewport '%s' (expected 0.25..4.0)\n", vps[p]);
+                        return 2;
+                    }
+                    wv_vp_t *vp = &wcfg.vps[wcfg.nvps++];
+                    vp->width = w; vp->height = h; vp->dpr = d;
+                    vp->mobile = (w <= 500);
+                    snprintf(vp->name, sizeof(vp->name), "%dx%d@%.3gx", w, h, d);
+                }
+            } else if (nvps == ndpis && nvps > 1) {
+                /* 1-to-1 paired viewports x DPIs (e.g. 1280x720,2048x1152,390x844 with 1.0,1.25,2.0) */
+                for (int p = 0; p < nvps && wcfg.nvps < WV_MAX_VPS; p++) {
+                    int w = 0, h = 0;
+                    double d = 1.0;
+                    if (!parse_vp_wh_at(vps[p], &w, &h, NULL)) {
+                        fprintf(stderr, "igni verify: invalid viewport '%s' (expected WxH)\n", vps[p]);
+                        return 2;
+                    }
+                    if (!parse_double_opt(dpis[p], 0.25, 4.0, &d)) {
+                        fprintf(stderr, "igni verify: invalid --dpi '%s' (expected 0.25..4.0)\n", dpis[p]);
+                        return 2;
+                    }
+                    wv_vp_t *vp = &wcfg.vps[wcfg.nvps++];
+                    vp->width = w; vp->height = h; vp->dpr = d;
+                    vp->mobile = (w <= 500);
+                    snprintf(vp->name, sizeof(vp->name), "%dx%d@%.3gx", w, h, d);
+                }
+            } else {
+                for (int p = 0; p < nvps && wcfg.nvps < WV_MAX_VPS; p++) {
+                    int w = 0, h = 0;
+                    if (!parse_vp_wh_at(vps[p], &w, &h, NULL)) {
+                        fprintf(stderr, "igni verify: invalid viewport '%s' (expected WxH)\n", vps[p]);
+                        return 2;
+                    }
+                    for (int d = 0; d < ndpis && wcfg.nvps < WV_MAX_VPS; d++) {
+                        double dv = 1.0;
+                        if (!parse_double_opt(dpis[d], 0.25, 4.0, &dv)) {
+                            fprintf(stderr, "igni verify: invalid --dpi '%s' (expected 0.25..4.0)\n", dpis[d]);
+                            return 2;
+                        }
+                        wv_vp_t *vp = &wcfg.vps[wcfg.nvps++];
+                        vp->width = w; vp->height = h; vp->dpr = dv;
+                        vp->mobile = (w <= 500);
+                        snprintf(vp->name, sizeof(vp->name), "%dx%d@%.3gx", w, h, dv);
+                    }
+                }
+            }
+        }
+
+        if (wcfg.nvps == 0) {
+            fprintf(stderr, "igni verify: no valid --viewports for --wasm parity\n");
+            return 2;
+        }
+
+        /* Select visual PNG capture target (first 1.0x desktop viewport, else 0) */
+        wcfg.png_vp_idx = 0;
+        for (int i = 0; i < wcfg.nvps; i++) {
+            if (fabs(wcfg.vps[i].dpr - 1.0) < 0.01 && !wcfg.vps[i].mobile) {
+                wcfg.png_vp_idx = i;
+                break;
+            }
+        }
+        wcfg.vps[wcfg.png_vp_idx].capture_png = true;
+
+        /* Select Zen HiDPI target (first non-mobile DPR > 1.05x, else 0) */
+        wcfg.zen_vp_idx = 0;
+        for (int i = 0; i < wcfg.nvps; i++) {
+            if (wcfg.vps[i].dpr > 1.05 && !wcfg.vps[i].mobile) {
+                wcfg.zen_vp_idx = i;
+                break;
+            }
+        }
+
+        (void)wv_run_parity(&wcfg, &wrep);
+        passed += wrep.checks_passed;
+        failed += (wrep.checks_total - wrep.checks_passed);
+    }
+
+    int total_checks = g_ncases + (ran_wasm ? wrep.checks_total : 0);
+    bool overall_ok  = (failed == 0) && (!ran_wasm || wrep.ok);
     double elapsed_ms = now_ms() - t0;
+
     if (json_mode) {
-        printf("{\"ok\":%s,\"bin\":", failed == 0 ? "true" : "false");
+        printf("{\"ok\":%s,\"bin\":", overall_ok ? "true" : "false");
         json_str(bin_path);
         printf(",\"passed\":%d,\"total\":%d,\"failed\":%d,\"elapsed_ms\":%.1f,\"failures\":[",
-               passed, g_ncases, failed, elapsed_ms);
+               passed, total_checks, failed, elapsed_ms);
         bool first_f = true;
         for (int i = 0; i < g_ncases; i++) {
             if (g_results[i].ok) continue;
@@ -1070,10 +1604,19 @@ int igni_cmd_verify(int argc, char **argv) {
             printf(",\"message\":"); json_str(g_results[i].message);
             putchar('}');
         }
-        printf("]}\n");
-    } else if (!quiet || failed > 0) {
-        printf("igni verify: %s (%d/%d matrix cases passed, failures=%d, %.0f ms)\n",
-               failed == 0 ? "PASS" : "FAIL", passed, g_ncases, failed, elapsed_ms);
+        if (ran_wasm) emit_wasm_failures_into_array(&wrep, &first_f);
+        putchar(']');
+        if (ran_wasm) emit_wasm_parity_json(&wcfg, &wrep);
+        printf("}\n");
+    } else if (!quiet || !overall_ok) {
+        if (g_ncases > 0) {
+            printf("igni verify: %s (%d/%d matrix cases passed, failures=%d, %.0f ms)\n",
+                   (matrix_failed == 0) ? "PASS" : "FAIL",
+                   matrix_passed, g_ncases, matrix_failed, elapsed_ms);
+        }
+        if (ran_wasm) {
+            print_wasm_parity_human(&wcfg, &wrep);
+        }
     }
-    return failed == 0 ? 0 : 1;
+    return overall_ok ? 0 : 1;
 }

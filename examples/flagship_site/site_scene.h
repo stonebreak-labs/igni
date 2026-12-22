@@ -283,6 +283,8 @@ static void site_on_palette_cmd(iui_ctx_t *ctx, uint32_t id, void *ud) {
         iui_inspector_toggle(app->inspector);
     } else if (id == 222u) {
         (void)iui_open_url(ctx, "https://github.com/stonebreak-labs/ignite-ui");
+    } else if (id == 223u) {
+        (void)iui_open_url(ctx, "https://stonebreak.dev");
     }
 }
 
@@ -298,6 +300,7 @@ static void site_app_cleanup_docs(void *ud) {
     if (iui_doc_is_alive(app->ctx, app->cw_search_doc)) iui_doc_destroy(app->ctx, app->cw_search_doc);
     if (iui_doc_is_alive(app->ctx, app->cw_tf_doc))     iui_doc_destroy(app->ctx, app->cw_tf_doc);
     if (iui_doc_is_alive(app->ctx, app->cw_ed_doc))     iui_doc_destroy(app->ctx, app->cw_ed_doc);
+    if (iui_doc_is_alive(app->ctx, app->cw_ta_doc))     iui_doc_destroy(app->ctx, app->cw_ta_doc);
     if (iui_doc_is_alive(app->ctx, app->doc5_editor_doc)) iui_doc_destroy(app->ctx, app->doc5_editor_doc);
     if (iui_doc_is_alive(app->ctx, app->home_play_doc))   iui_doc_destroy(app->ctx, app->home_play_doc);
     if (iui_doc_is_alive(app->ctx, app->studio_doc))      iui_doc_destroy(app->ctx, app->studio_doc);
@@ -414,6 +417,14 @@ static void site_app_mount_into(iui_ctx_t *ctx, iui_win_t win, iui_node_t mount_
         "}\n");
     app->cw_ed_stats = iui_memo_str(ctx, cw_ed_compute_stats, app);
 
+    /* Component Page 5: Prose + Page 6: TextArea */
+    app->cw_prose_status = iui_sig_str(ctx, "Click any highlighted inline code chip above to inspect its signature.");
+    app->cw_ta_doc       = iui_doc_create(ctx,
+        "IUI_TEXTAREA soft-wraps proportional UTF-8 text cleanly across 310px mobile tiles and wide desktop panels.\n"
+        "Edit here, try Ctrl+Z / Ctrl+Y undo/redo, or press Ctrl+Enter to submit.");
+    app->cw_ta_val       = iui_sig_str(ctx, "");
+    app->cw_ta_stats     = iui_memo_str(ctx, cw_ta_compute_stats, app);
+
     /* Component Page 5: Layout & Nav */
     app->cw_ln_tab    = iui_sig_i32(ctx, 0);
     app->cw_ln_chip   = iui_sig_i32(ctx, 0);
@@ -433,7 +444,7 @@ static void site_app_mount_into(iui_ctx_t *ctx, iui_win_t win, iui_node_t mount_
     app->cw_dv_vlist_total = iui_sig_i32(ctx, 100000);
     app->cw_dv_vlist_sel   = iui_sig_i32(ctx, 0);
     app->cw_dv_tree_sel    = iui_sig_i32(ctx, 3);
-    app->cw_dv_tree_items[0] = (iui_tree_item_t){ 1u, 0u, "components",    "38",   IUI_ICON_FOLDER, true,  true  };
+    app->cw_dv_tree_items[0] = (iui_tree_item_t){ 1u, 0u, "components",    IUI_BENCH_COMPONENT_COUNT_STR, IUI_ICON_FOLDER, true,  true  };
     app->cw_dv_tree_items[1] = (iui_tree_item_t){ 2u, 1u, "controls",      "8",    IUI_ICON_FOLDER, true,  true  };
     app->cw_dv_tree_items[2] = (iui_tree_item_t){ 3u, 2u, "button.c",      "WCAG", IUI_ICON_CODE,   false, false };
     app->cw_dv_tree_items[3] = (iui_tree_item_t){ 4u, 2u, "slider.c",      "144Hz",IUI_ICON_CODE,   false, false };
@@ -442,7 +453,7 @@ static void site_app_mount_into(iui_ctx_t *ctx, iui_win_t win, iui_node_t mount_
     app->cw_dv_tree_items[6] = (iui_tree_item_t){ 7u, 5u, "palette.c",     "CtrlK",IUI_ICON_CODE,   false, false };
     app->cw_dv_dnd_items[0] = "1. Static Lint Gate";
     app->cw_dv_dnd_items[1] = "2. ASan + UBSan Suite";
-    app->cw_dv_dnd_items[2] = "3. 756x Overflow Matrix";
+    app->cw_dv_dnd_items[2] = "3. " IUI_BENCH_MATRIX_CASES_STR "x Overflow Matrix";
     app->cw_dv_dnd_items[3] = "4. Vulkan 4x MSAA Diff";
 
     /* Component Page 7: Overlays & Nav */
@@ -569,7 +580,7 @@ static void site_app_mount_into(iui_ctx_t *ctx, iui_win_t win, iui_node_t mount_
     iui_palette_clear_cmds(app->palette);
     iui_palette_add_cmd(app->palette, (uint32_t)SITE_ROUTE_HOME,       "Navigate", "Home — Overview",            "#/",           site_on_palette_cmd, app);
     iui_palette_add_cmd(app->palette, (uint32_t)SITE_ROUTE_MANIFESTO,  "Navigate", "Engineering Manifesto",      "#/manifesto",  site_on_palette_cmd, app);
-    iui_palette_add_cmd(app->palette, (uint32_t)SITE_ROUTE_COMPONENTS, "Navigate", "Component Wiki (38)",        "#/components", site_on_palette_cmd, app);
+    iui_palette_add_cmd(app->palette, (uint32_t)SITE_ROUTE_COMPONENTS, "Navigate", "Component Wiki (" IUI_BENCH_COMPONENT_COUNT_STR ")", "#/components", site_on_palette_cmd, app);
     iui_palette_add_cmd(app->palette, (uint32_t)SITE_ROUTE_EXAMPLES,   "Navigate", "Real App Examples (2)",      "#/examples",   site_on_palette_cmd, app);
     iui_palette_add_cmd(app->palette, (uint32_t)SITE_ROUTE_DOCS,       "Navigate", "Documentation Wiki",         "#/docs",       site_on_palette_cmd, app);
     iui_palette_add_cmd(app->palette, (uint32_t)SITE_ROUTE_BENCHMARKS, "Navigate", "Live Benchmarks & Stress",   "#/benchmarks", site_on_palette_cmd, app);
@@ -596,7 +607,8 @@ static void site_app_mount_into(iui_ctx_t *ctx, iui_win_t win, iui_node_t mount_
     iui_palette_add_cmd(app->palette, 212u, "Zoom",  "Font Scale 150%",                  "150%",         site_on_palette_cmd, app);
     iui_palette_add_cmd(app->palette, 220u, "DevTools", "Toggle Vimium Hints",           "Ctrl+J",       site_on_palette_cmd, app);
     iui_palette_add_cmd(app->palette, 221u, "DevTools", "Toggle Element Inspector",      "Ctrl+Shift+I", site_on_palette_cmd, app);
-    iui_palette_add_cmd(app->palette, 222u, "Links",    "Open GitHub Repository",        "GitHub",       site_on_palette_cmd, app);
+    iui_palette_add_cmd(app->palette, 222u, "Links",    "Open GitHub Repository",               "GitHub",         site_on_palette_cmd, app);
+    iui_palette_add_cmd(app->palette, 223u, "Links",    "Open Stonebreak Labs (stonebreak.dev)", "stonebreak.dev", site_on_palette_cmd, app);
 
     const iui_nav_item_t nav_items[SITE_NAV_COUNT] = {
         { "Home",       IUI_ICON_WINDOW,   NULL, nav_on_home,       app },

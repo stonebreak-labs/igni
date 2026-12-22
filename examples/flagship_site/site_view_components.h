@@ -2,6 +2,7 @@
 #define IGNITE_FLAGSHIP_SITE_VIEW_COMPONENTS_H
 
 #include "site_state.h"
+#include "site_benchmarks_data.h"
 #include "site_music_viz.h"
 
 /* ==================== Section 3: Dedicated Component Wiki (#/components/<slug>) ==================== */
@@ -246,6 +247,65 @@ static void cw_ed_on_copy(iui_ev_t *ev, void *ud) {
         if (app->toasts) iui_toast_push(app->toasts, "Copied editor C11 buffer", IUI_TONE_SUCCESS, 1600u);
     }
     iui_str_buf_free(&tmp);
+}
+
+/* ── Page 5 (Prose): Clickable Inline Code Chips ── */
+static uint32_t cw_prose_resolve(const char *sym, uint32_t len, void *ud) {
+    (void)ud;
+    if (len == 17u && memcmp(sym, "iui_scope_alloc()", 17u) == 0) return 1u;
+    if (len == 11u && memcmp(sym, "IUI_BATCH()", 11u) == 0)       return 2u;
+    if (len == 18u && memcmp(sym, "iui_audit_window()", 18u) == 0)return 3u;
+    return 0u;
+}
+
+static void cw_prose_on_link(iui_ctx_t *ctx, iui_node_t node, uint32_t link_id, void *ud) {
+    (void)node;
+    site_app_t *app = (site_app_t *)ud;
+    if (!app) return;
+    static const char *const k_msgs[4] = {
+        "Click any highlighted inline code chip above to inspect its signature.",
+        "void *iui_scope_alloc(iui_ctx_t *ctx, size_t size) — auto-freed on scope disposal.",
+        "IUI_BATCH(ctx) { ... } — coalesces multi-signal writes into one diamond-free flush.",
+        "bool iui_audit_window(iui_ctx_t *ctx, iui_win_t win, iui_audit_report_t *rep) — 15 WCAG & layout rules.",
+    };
+    uint32_t idx = (link_id < 4u) ? link_id : 0u;
+    iui_sig_set_str(ctx, app->cw_prose_status, k_msgs[idx]);
+    if (app->toasts && idx > 0u) {
+        iui_toast_push(app->toasts, "Resolved inline code chip link", IUI_TONE_ACCENT, 1500u);
+    }
+}
+
+/* ── Page 6 (TextArea): Live Soft-Wrap Multi-Line Metrics ── */
+static void cw_ta_compute_stats(iui_ctx_t *ctx, iui_str_buf_t *out, void *ud) {
+    site_app_t *app = (site_app_t *)ud;
+    if (!iui_doc_is_alive(ctx, app->cw_ta_doc)) {
+        iui_str_fmt(out, "Lines: 0  -  Bytes: 0");
+        return;
+    }
+    (void)iui_sig_get_i32(ctx, iui_doc_version_sig(ctx, app->cw_ta_doc));
+    iui_doc_loc_t loc = iui_doc_pos_to_loc(ctx, app->cw_ta_doc, iui_doc_cursor(ctx, app->cw_ta_doc));
+    iui_str_fmt(out, "Ln %u, Col %u  -  %u lines  -  %u bytes  -  Undo: %u",
+                loc.line + 1u, loc.col_chars + 1u,
+                iui_doc_line_count(ctx, app->cw_ta_doc),
+                iui_doc_len(ctx, app->cw_ta_doc),
+                iui_doc_undo_depth(ctx, app->cw_ta_doc));
+}
+
+static void cw_ta_on_undo(iui_ev_t *ev, void *ud) { (void)iui_doc_undo(ev->ctx, ((site_app_t *)ud)->cw_ta_doc); }
+static void cw_ta_on_redo(iui_ev_t *ev, void *ud) { (void)iui_doc_redo(ev->ctx, ((site_app_t *)ud)->cw_ta_doc); }
+static void cw_ta_on_clear(iui_ev_t *ev, void *ud) {
+    site_app_t *app = (site_app_t *)ud;
+    if (iui_doc_is_alive(ev->ctx, app->cw_ta_doc)) {
+        iui_doc_set_text(ev->ctx, app->cw_ta_doc, "", 0u);
+    }
+    iui_sig_set_str(ev->ctx, app->cw_ta_val, "");
+}
+static void cw_ta_on_submit(iui_ctx_t *ctx, iui_doc_t doc, void *ud) {
+    (void)ctx; (void)doc;
+    site_app_t *app = (site_app_t *)ud;
+    if (app && app->toasts) {
+        iui_toast_push(app->toasts, "TextArea submitted (Ctrl+Enter)", IUI_TONE_SUCCESS, 1600u);
+    }
 }
 
 /* ── Page 5 (Layout & Nav): Callbacks ── */
@@ -601,10 +661,10 @@ static void cw_mount_playground(iui_ctx_t *ctx, site_app_t *app, uint32_t idx, b
     iui_ctx_t *_iui_ctx = ctx;
 
     switch (idx) {
-        case 0u: { /* overview: Search + Category Filter + 37-Component Visual Catalog Grid */
+        case 0u: { /* overview: Search + Category Filter + 40-Component Visual Catalog Grid */
             IUI_CARD(&(iui_card_t){
                 .title    = "Interactive Component Catalog",
-                .subtitle = "Filter all 38 retained components by keyword or category, then click Inspect for live playgrounds and C11 API docs.",
+                .subtitle = "Filter all " IUI_BENCH_COMPONENT_COUNT_STR " retained components by keyword or category, then click Inspect for live playgrounds and C11 API docs.",
                 .elev     = IUI_ELEV_1,
                 .gap      = iui_rem(0.75f),
             }) {
@@ -612,7 +672,7 @@ static void cw_mount_playground(iui_ctx_t *ctx, site_app_t *app, uint32_t idx, b
                     IUI_TEXTFIELD(&(iui_textfield_t){
                         .doc         = app->cw_search_doc,
                         .value_sig   = app->cw_search_sig,
-                        .placeholder = "Filter 38 components...",
+                        .placeholder = "Filter " IUI_BENCH_COMPONENT_COUNT_STR " components...",
                         .a11y_label  = "Search component catalog",
                         .w           = compact ? iui_pct(100.0f) : iui_rem(22.0f),
                     });
@@ -944,7 +1004,66 @@ static void cw_mount_playground(iui_ctx_t *ctx, site_app_t *app, uint32_t idx, b
             break;
         }
 
-        case 5u: { /* layout-nav */
+        case 5u: { /* prose */
+            IUI_CARD(&(iui_card_t){
+                .title    = "Live Inline Code-Chip Prose (IUI_PROSE)",
+                .subtitle = "Backticked tokens render at 88% optical scale with reserved pill insets. Click any linked chip below to inspect its signature.",
+                .elev     = IUI_ELEV_2,
+                .gap      = iui_rem(0.75f),
+            }) {
+                IUI_PROSE(&(iui_prose_t){
+                    .text          = "Allocate per-view state with `iui_scope_alloc()`, coalesce multi-signal writes inside `IUI_BATCH()`, "
+                                     "and verify zero layout or contrast defects via `iui_audit_window()`. Adjacent `(`, `)`, and `,` punctuation "
+                                     "never collides with pill edges at 1.0x, 1.25x, or 1.5x DPI.",
+                    .role          = IUI_TYPE_BODY,
+                    .fg_tok        = IUI_TOK_FG_PRIMARY,
+                    .resolve_link  = cw_prose_resolve,
+                    .on_link_click = cw_prose_on_link,
+                    .ud            = app,
+                });
+                IUI_BOX(&(iui_box_t){
+                    .layout = { .dir = IUI_DIR_COL, .pad = iui_pad_xy_rem(0.85f, 0.55f), .w = iui_pct(100.0f) },
+                    .style  = { .bg_tok = IUI_TOK_SURFACE_BASE, .border_tok = IUI_TOK_NONE,
+                                .border_w = 0.0f, .radius_rem = 0.45f },
+                }) {
+                    IUI_TEXT_BIND(app->cw_prose_status, &(iui_text_t){
+                        .role = IUI_TYPE_CODE, .fg_tok = IUI_TOK_ACCENT_FG, .wrap = true, .selectable = true,
+                    });
+                }
+            }
+            break;
+        }
+
+        case 6u: { /* textarea */
+            IUI_CARD(&(iui_card_t){
+                .title    = "Live Multi-Line Soft-Wrapping TextArea (IUI_TEXTAREA)",
+                .subtitle = "Proportional UTF-8 gap-buffer input growing smoothly from 3 to 6 rows before scrolling. Press Ctrl+Enter to submit.",
+                .elev     = IUI_ELEV_2,
+                .gap      = iui_rem(0.65f),
+            }) {
+                IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.45f), .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER, .wrap = true, .w = iui_pct(100.0f) }) {
+                    IUI_TEXT_BIND(app->cw_ta_stats, &(iui_text_t){ .role = IUI_TYPE_CODE, .fg_tok = IUI_TOK_SUCCESS_FG, .wrap = true });
+                    IUI_ROW(&(iui_row_t){ .gap = iui_rem(0.35f), .wrap = true }) {
+                        IUI_BUTTON(&(iui_btn_t){ .label = "Undo",  .variant = IUI_BTN_SURFACE, .on_click = cw_ta_on_undo,  .ud = app });
+                        IUI_BUTTON(&(iui_btn_t){ .label = "Redo",  .variant = IUI_BTN_SURFACE, .on_click = cw_ta_on_redo,  .ud = app });
+                        IUI_BUTTON(&(iui_btn_t){ .label = "Clear", .icon = IUI_ICON_CLOSE, .variant = IUI_BTN_GHOST, .on_click = cw_ta_on_clear, .ud = app });
+                    }
+                }
+                IUI_TEXTAREA(&(iui_textarea_t){
+                    .doc        = app->cw_ta_doc,
+                    .value_sig  = app->cw_ta_val,
+                    .placeholder= "Write notes or review feedback (Ctrl+Enter submits)...",
+                    .a11y_label = "Component wiki soft-wrapping text area",
+                    .min_rows   = 3u,
+                    .max_rows   = 6u,
+                    .on_submit  = cw_ta_on_submit,
+                    .ud         = app,
+                });
+            }
+            break;
+        }
+
+        case 7u: { /* layout-nav */
             static const char *const k_ltabs[3] = { "Overview", "Constraints", "Scroll" };
             static const char *const k_lbc[4]   = { "Workspace", "src", "core", "iui_layout.c" };
             static const char *const k_lchips[6]= { "Flexbox", "Flex-Wrap", "CSS Grid", "rem Units", "Sticky", "Zero-Overflow" };
@@ -1079,16 +1198,16 @@ static void cw_mount_playground(iui_ctx_t *ctx, site_app_t *app, uint32_t idx, b
             break;
         }
 
-        case 6u: { /* data-views */
+        case 8u: { /* data-views */
             IUI_GRID(&(iui_grid_t){
                 .cols = compact ? "1fr" : "repeat(auto-fit, minmax(16rem, 1fr))",
                 .gap  = iui_rem(0.85f),
             }) {
                 IUI_CARD(&(iui_card_t){ .title = "Key-Value Telemetry Rows", .elev = IUI_ELEV_1, .gap = iui_rem(0.45f) }) {
-                    IUI_KV_ROW(&(iui_kv_row_t){ .key = "Core WASM",        .value = "69 KB raw (24 KB Brotli)", .tone = IUI_TONE_SUCCESS });
-                    IUI_KV_ROW(&(iui_kv_row_t){ .key = "Signal Flush",     .value = "35.5 ns / op",       .tone = IUI_TONE_ACCENT });
-                    IUI_KV_ROW(&(iui_kv_row_t){ .key = "100k Virtual List",.value = "2.72 us / frame",    .tone = IUI_TONE_DEFAULT });
-                    IUI_KV_ROW(&(iui_kv_row_t){ .key = "Idle dGPU VRAM",   .value = "0 MiB",              .tone = IUI_TONE_SUCCESS });
+                    IUI_KV_ROW(&(iui_kv_row_t){ .key = "Core WASM",        .value = IUI_BENCH_CORE_WASM_PAREN_STR,   .tone = IUI_TONE_SUCCESS });
+                    IUI_KV_ROW(&(iui_kv_row_t){ .key = "Signal Flush",     .value = IUI_BENCH_PAINT_NS_STR " / op",  .tone = IUI_TONE_ACCENT });
+                    IUI_KV_ROW(&(iui_kv_row_t){ .key = "100k Virtual List",.value = IUI_BENCH_VSCROLL_US_STR,        .tone = IUI_TONE_DEFAULT });
+                    IUI_KV_ROW(&(iui_kv_row_t){ .key = "Idle dGPU VRAM",   .value = "0 MiB",                         .tone = IUI_TONE_SUCCESS });
                 }
                 IUI_CARD(&(iui_card_t){ .title = "Vector Sparkline", .elev = IUI_ELEV_1, .gap = iui_rem(0.55f) }) {
                     IUI_SPARKLINE(&(iui_sparkline_t){
@@ -1121,10 +1240,10 @@ static void cw_mount_playground(iui_ctx_t *ctx, site_app_t *app, uint32_t idx, b
                             { "Memory",    1.0f, true }, { "Status",  0.9f, true },
                         };
                         static const char *const k_dr[4 * 4] = {
-                            "Signal Graph",    "0.035 us", "SoA flat",   "Verified",
-                            "Dirty Layout",    "80.0 us",  "3 visits",   "Verified",
-                            "Virtual List",    "2.72 us",  "O(visible)", "Verified",
-                            "Kawase Backdrop", "0.42 ms",  "Pooled RT",  "Verified",
+                            "Signal Graph",    IUI_BENCH_PAINT_NS_STR,   "SoA flat",   "Verified",
+                            "Dirty Layout",    IUI_BENCH_SUBTREE_MS_STR, IUI_BENCH_SUBTREE_VISITS_STR " visits", "Verified",
+                            "Virtual List",    IUI_BENCH_VSCROLL_US_STR, "O(visible)", "Verified",
+                            "Kawase Backdrop", "0.42 ms",                "Pooled RT",  "Verified",
                         };
                         IUI_TABLE(&(iui_table_t){
                             .cols = k_dc, .col_count = 4u, .cells = k_dr, .row_count = 4u,
@@ -1179,7 +1298,7 @@ static void cw_mount_playground(iui_ctx_t *ctx, site_app_t *app, uint32_t idx, b
             break;
         }
 
-        case 7u: /* overlays-nav */
+        case 9u: /* overlays-nav */
         default: {
             IUI_CARD(&(iui_card_t){
                 .title    = "Live Overlay & Universal Navigation Triggers",
@@ -1261,7 +1380,7 @@ static void cw_mount_playground(iui_ctx_t *ctx, site_app_t *app, uint32_t idx, b
             break;
         }
 
-        case 8u: { /* shader-canvas: Live 3-Mode Custom GPU Shader Playground */
+        case 10u: { /* shader-canvas: Live 3-Mode Custom GPU Shader Playground */
             cw_sh_rt_t *srt = (cw_sh_rt_t *)iui_scope_calloc(ctx, 1u, sizeof(cw_sh_rt_t));
             iui_shader_t sh = site_music_viz_register(ctx);
             if (srt) {
@@ -1435,8 +1554,8 @@ static void cw_mount_page_content(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                             .elev     = IUI_ELEV_1,
                             .gap      = iui_rem(0.60f),
                         }) {
-                            const char *cells[32];
-                            uint32_t rc = pg->prop_count > 8u ? 8u : pg->prop_count;
+                            const char *cells[48];
+                            uint32_t rc = pg->prop_count > 12u ? 12u : pg->prop_count;
                             for (uint32_t r = 0u; r < rc; r++) {
                                 cells[r * 4u + 0u] = pg->props[r].name;
                                 cells[r * 4u + 1u] = pg->props[r].type;
@@ -1676,7 +1795,7 @@ static void cw_mount_sidebar(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                     .layout = { .dir = IUI_DIR_ROW, .align_x = IUI_SPACE_BETWEEN, .align_y = IUI_CENTER,
                                 .w = iui_pct(100.0f), .no_shrink = true },
                 }) {
-                    IUI_TEXT("COMPONENTS (38)", &(iui_text_t){
+                    IUI_TEXT("COMPONENTS (" IUI_BENCH_COMPONENT_COUNT_STR ")", &(iui_text_t){
                         .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY, .monospace = true,
                     });
                     iui_node_t cbtn = IUI_ICON_BUTTON(&(iui_icon_btn_t){

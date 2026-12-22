@@ -245,6 +245,18 @@ static void run_toolchain_checks(bool skip_native_deps) {
     char vk_det[256] = "";
     bool vk_ok = has_vulkan_icd(vk_det, sizeof(vk_det));
     add_check("vulkan-icd", vk_ok, native_req, vk_det);
+
+    p[0] = '\0';
+    bool has_chr = find_in_path("/usr/lib/chromium/chromium", p, sizeof(p)) ||
+                   find_in_path("chromium", p, sizeof(p)) ||
+                   find_in_path("google-chrome", p, sizeof(p)) ||
+                   find_in_path("chromium-browser", p, sizeof(p));
+    add_check("chromium", has_chr, false, has_chr ? p : "not found (optional for `igni verify --wasm`)");
+
+    p[0] = '\0';
+    bool has_zen = find_in_path("zen-browser", p, sizeof(p)) ||
+                   find_in_path("firefox", p, sizeof(p));
+    add_check("zen-browser", has_zen, false, has_zen ? p : "not found (optional BiDi target for `igni verify --wasm`)");
 }
 
 /* ==================== Drift & Retired-Symbol Auditor ==================== */
@@ -614,6 +626,286 @@ static void check_web_shell_hygiene(const char *root) {
     }
 }
 
+static bool doc_parse_define_str(const char *buf, const char *macro, char *out, size_t cap) {
+    char pat[128];
+    snprintf(pat, sizeof(pat), "#define %s", macro);
+    const char *p = strstr(buf, pat);
+    if (!p) return false;
+    p += strlen(pat);
+    while (*p == ' ' || *p == '\t') p++;
+    if (*p != '"') return false;
+    p++;
+    size_t pos = 0u;
+    while (*p && *p != '"' && *p != '\n' && *p != '\r') {
+        if (*p == '\\' && p[1]) p++;
+        if (pos + 1u < cap) out[pos++] = *p;
+        p++;
+    }
+    if (cap > 0u) out[pos] = '\0';
+    return (*p == '"' && pos > 0u);
+}
+
+static bool doc_parse_define_u32(const char *buf, const char *macro, uint32_t *out) {
+    char pat[128];
+    snprintf(pat, sizeof(pat), "#define %s", macro);
+    const char *p = strstr(buf, pat);
+    if (!p) return false;
+    p += strlen(pat);
+    while (*p == ' ' || *p == '\t') p++;
+    if (!isdigit((unsigned char)*p)) return false;
+    *out = (uint32_t)strtoul(p, NULL, 10);
+    return true;
+}
+
+static uint32_t doc_count_icons(const char *root) {
+    char fpath[512];
+    snprintf(fpath, sizeof(fpath), "%s/include/igniteui/core/iui_types.h", root);
+    FILE *fp = fopen(fpath, "r");
+    if (!fp) return 0u;
+    char line[512];
+    bool in_enum = false;
+    uint32_t count = 0u;
+    while (fgets(line, (int)sizeof(line), fp)) {
+        if (!in_enum) {
+            if (strstr(line, "IUI_ICON_NONE") != NULL) in_enum = true;
+            continue;
+        }
+        if (strstr(line, "IUI_ICON_USER_BASE") != NULL) break;
+        if (strstr(line, "IUI_ICON_") != NULL) count++;
+    }
+    fclose(fp);
+    return count;
+}
+
+static uint32_t doc_count_skills(const char *root) {
+    char dpath[512];
+    snprintf(dpath, sizeof(dpath), "%s/skills", root);
+    DIR *d = opendir(dpath);
+    if (!d) return 0u;
+    uint32_t count = 0u;
+    struct dirent *ent;
+    while ((ent = readdir(d)) != NULL) {
+        if (ent->d_name[0] == '.') continue;
+        char p[768];
+        snprintf(p, sizeof(p), "%.460s/%.200s/SKILL.md", dpath, ent->d_name);
+        struct stat st;
+        if (stat(p, &st) == 0 && S_ISREG(st.st_mode)) count++;
+    }
+    closedir(d);
+    return count;
+}
+
+static void scan_file_for_stale_claims(const char *spath, const char *const *claims, size_t n_claims) {
+    FILE *sfp = fopen(spath, "r");
+    if (!sfp) return;
+    char sline[4096];
+    int slno = 0;
+    while (fgets(sline, (int)sizeof(sline), sfp)) {
+        slno++;
+        for (size_t ci = 0u; ci < n_claims; ci++) {
+            if (strstr(sline, claims[ci]) != NULL) {
+                char msg[256];
+                snprintf(msg, sizeof(msg),
+                         "Stale hardcoded stat/claim '%s' (wire to site_benchmarks_data.h or live value)",
+                         claims[ci]);
+                add_drift(spath, slno, "STALE_SITE_STAT", msg);
+            }
+        }
+    }
+    fclose(sfp);
+}
+
+static void check_live_metrics_and_docs(const char *root, uint32_t schema_comp_count) {
+    /* 1. Scan all flagship_site headers (except generated data headers) + tools/igni.c + tools/ignite_ui_schema.c */
+    static const char *const k_stale_code_claims[] = {
+        "41,776",
+        "~41.8k",
+        "304 KB native Linux",
+        "10 C11 CLIs",
+        "10 compiled command-line tools",
+        "readable in an afternoon",
+        "read and audit in an afternoon",
+        "\"Layout passes: 0\"",
+        "2.72 us",
+        "35.5 ns",
+        "0.035 us",
+        "80.0 us",
+        "69 KB",
+        "756x Overflow",
+        "Overview (38)",
+        "38 retained",
+        "38 Retained",
+        "All 38 components",
+        "Filter all 38",
+        "Filter 38",
+        "COMPONENTS (38)",
+        "Component Wiki (38)",
+        "32 resolution-independent",
+        "38 widgets"
+    };
+    const size_t n_code_claims = sizeof(k_stale_code_claims) / sizeof(k_stale_code_claims[0]);
+
+    char site_dir[512];
+    snprintf(site_dir, sizeof(site_dir), "%s/examples/flagship_site", root);
+    DIR *sd = opendir(site_dir);
+    if (sd) {
+        struct dirent *ent;
+        while ((ent = readdir(sd)) != NULL) {
+            size_t nl = strlen(ent->d_name);
+            if (nl < 3u || strcmp(ent->d_name + nl - 2u, ".h") != 0) continue;
+            if (strcmp(ent->d_name, "site_benchmarks_data.h") == 0 ||
+                strcmp(ent->d_name, "site_api_data.h") == 0) continue;
+            char fpath[768];
+            snprintf(fpath, sizeof(fpath), "%.450s/%.200s", site_dir, ent->d_name);
+            scan_file_for_stale_claims(fpath, k_stale_code_claims, n_code_claims);
+        }
+        closedir(sd);
+    }
+
+    static const char *const k_tool_files[] = {
+        "tools/igni.c",
+        "tools/ignite_ui_schema.c"
+    };
+    for (size_t i = 0u; i < sizeof(k_tool_files) / sizeof(k_tool_files[0]); i++) {
+        char fpath[512];
+        snprintf(fpath, sizeof(fpath), "%s/%s", root, k_tool_files[i]);
+        scan_file_for_stale_claims(fpath, k_stale_code_claims, n_code_claims);
+    }
+
+    /* 2. Parse live IUI_BENCH_* macros from site_benchmarks_data.h & cross-check source of truth */
+    char bench_path[512];
+    snprintf(bench_path, sizeof(bench_path), "%s/examples/flagship_site/site_benchmarks_data.h", root);
+    char *bench_txt = read_file_text(bench_path);
+    if (!bench_txt) {
+        add_drift(bench_path, 0, "BENCH_DATA_MISSING", "Missing site_benchmarks_data.h (run `make update-benchmarks`)");
+        return;
+    }
+
+    char musl_str[32] = "";
+    uint32_t bench_comps = 0u, bench_icons = 0u, bench_skills = 0u, bench_api_syms = 0u;
+    (void)doc_parse_define_str(bench_txt, "IUI_BENCH_IGNI_MUSL_STR", musl_str, sizeof(musl_str));
+    (void)doc_parse_define_u32(bench_txt, "IUI_BENCH_COMPONENT_COUNT", &bench_comps);
+    (void)doc_parse_define_u32(bench_txt, "IUI_BENCH_ICON_COUNT", &bench_icons);
+    (void)doc_parse_define_u32(bench_txt, "IUI_BENCH_SKILL_COUNT", &bench_skills);
+    (void)doc_parse_define_u32(bench_txt, "IUI_BENCH_API_SYM_COUNT", &bench_api_syms);
+    free(bench_txt);
+
+    /* Verify SITE_COMP_CATALOG_MAX == bench_comps == schema_comp_count */
+    {
+        char state_path[512];
+        snprintf(state_path, sizeof(state_path), "%s/examples/flagship_site/site_state.h", root);
+        char *st_txt = read_file_text(state_path);
+        if (st_txt) {
+            uint32_t cat_max = 0u;
+            if (doc_parse_define_u32(st_txt, "SITE_COMP_CATALOG_MAX", &cat_max)) {
+                if (bench_comps > 0u && cat_max != bench_comps) {
+                    char msg[256];
+                    snprintf(msg, sizeof(msg),
+                             "SITE_COMP_CATALOG_MAX (%u) != IUI_BENCH_COMPONENT_COUNT (%u)",
+                             cat_max, bench_comps);
+                    add_drift(state_path, 0, "METRIC_DRIFT", msg);
+                }
+                if (schema_comp_count > 0u && cat_max != schema_comp_count) {
+                    char msg[256];
+                    snprintf(msg, sizeof(msg),
+                             "SITE_COMP_CATALOG_MAX (%u) != igni schema component_count (%u)",
+                             cat_max, schema_comp_count);
+                    add_drift(state_path, 0, "METRIC_DRIFT", msg);
+                }
+            }
+            free(st_txt);
+        }
+    }
+
+    /* Verify live icon count, skill count, and API symbol count match site_benchmarks_data.h */
+    uint32_t live_icons  = doc_count_icons(root);
+    uint32_t live_skills = doc_count_skills(root);
+    if (live_icons > 0u && bench_icons != live_icons) {
+        char msg[256];
+        snprintf(msg, sizeof(msg),
+                 "IUI_BENCH_ICON_COUNT (%u) != iui_types.h built-in icon count (%u) — run `make update-benchmarks`",
+                 bench_icons, live_icons);
+        add_drift(bench_path, 0, "METRIC_DRIFT", msg);
+    }
+    if (live_skills > 0u && bench_skills != live_skills) {
+        char msg[256];
+        snprintf(msg, sizeof(msg),
+                 "IUI_BENCH_SKILL_COUNT (%u) != skills SKILL.md count (%u) — run `make update-benchmarks`",
+                 bench_skills, live_skills);
+        add_drift(bench_path, 0, "METRIC_DRIFT", msg);
+    }
+    {
+        char api_path[512];
+        snprintf(api_path, sizeof(api_path), "%s/examples/flagship_site/site_api_data.h", root);
+        char *api_txt = read_file_text(api_path);
+        if (api_txt) {
+            uint32_t live_syms = 0u;
+            if (doc_parse_define_u32(api_txt, "SITE_API_SYM_COUNT", &live_syms) &&
+                bench_api_syms != live_syms) {
+                char msg[256];
+                snprintf(msg, sizeof(msg),
+                         "IUI_BENCH_API_SYM_COUNT (%u) != SITE_API_SYM_COUNT (%u) — run `make update-benchmarks`",
+                         bench_api_syms, live_syms);
+                add_drift(bench_path, 0, "METRIC_DRIFT", msg);
+            }
+            free(api_txt);
+        }
+    }
+
+    /* 3. Verify README.md, DESIGN-SYSTEM.md, and skills/ match live IUI_BENCH_IGNI_MUSL_STR and have no stale numbers */
+    if (musl_str[0]) {
+        static const char *const k_musl_size_docs[] = {
+            "README.md",
+            "DESIGN-SYSTEM.md",
+            "skills/ignite-ui-testing/SKILL.md"
+        };
+        for (size_t i = 0u; i < sizeof(k_musl_size_docs) / sizeof(k_musl_size_docs[0]); i++) {
+            char fpath[512];
+            snprintf(fpath, sizeof(fpath), "%s/%s", root, k_musl_size_docs[i]);
+            char *txt = read_file_text(fpath);
+            if (!txt) continue;
+            if (strstr(txt, musl_str) == NULL) {
+                char msg[256];
+                snprintf(msg, sizeof(msg),
+                         "%s does not match live IUI_BENCH_IGNI_MUSL_STR ('%s')",
+                         k_musl_size_docs[i], musl_str);
+                add_drift(k_musl_size_docs[i], 0, "METRIC_DRIFT", msg);
+            }
+            free(txt);
+        }
+    }
+
+    static const char *const k_stale_doc_metrics[] = {
+        "278 KB",
+        "410 KB",
+        "478 KB",
+        "348 KB",
+        "206 KB",
+        "11.9 ms",
+        "2.4 ms",
+        "4.45",
+        "32 built-in",
+        "229 auto-generated",
+        "38 -> 48+",
+        "38 \xE2\x86\x92 48+"
+    };
+    const size_t n_doc_stale = sizeof(k_stale_doc_metrics) / sizeof(k_stale_doc_metrics[0]);
+    static const char *const k_metric_docs[] = {
+        "README.md",
+        "DESIGN-SYSTEM.md",
+        "ROADMAP.md",
+        "skills/ignite-ui-craft/SKILL.md",
+        "skills/ignite-ui-testing/SKILL.md",
+        "skills/ignite-ui-components/SKILL.md",
+        "skills/ignite-ui-backends/SKILL.md"
+    };
+    for (size_t i = 0u; i < sizeof(k_metric_docs) / sizeof(k_metric_docs[0]); i++) {
+        char fpath[512];
+        snprintf(fpath, sizeof(fpath), "%s/%s", root, k_metric_docs[i]);
+        scan_file_for_stale_claims(fpath, k_stale_doc_metrics, n_doc_stale);
+    }
+}
+
 static void check_file_contains_version(const char *root, const char *relpath, const char *needle) {
     char fpath[512];
     snprintf(fpath, sizeof(fpath), "%s/%s", root, relpath);
@@ -700,9 +992,21 @@ static void run_drift_checks(const char *root) {
         schema_from_src = true;
     }
 
+    uint32_t schema_comp_count = 0u;
     if (!schema_txt) {
         add_drift("tools/ignite_ui_schema.c", 0, "SCHEMA_MISSING", "Unable to inspect igni schema");
     } else {
+        const char *cc_p = strstr(schema_txt, "\"component_count\"");
+        if (cc_p) {
+            const char *colon = strchr(cc_p, ':');
+            if (colon) {
+                colon++;
+                while (*colon == ' ' || *colon == '\t') colon++;
+                if (isdigit((unsigned char)*colon)) {
+                    schema_comp_count = (uint32_t)strtoul(colon, NULL, 10);
+                }
+            }
+        }
         bool has_ver = schema_from_src
             ? (strstr(schema_txt, "IGNI_VERSION") != NULL || strstr(schema_txt, IGNI_VERSION) != NULL)
             : (strstr(schema_txt, "\"version\": \"" IGNI_VERSION "\"") != NULL ||
@@ -731,43 +1035,8 @@ static void run_drift_checks(const char *root) {
         free(schema_txt);
     }
 
-    /* Scan flagship site views for stale hardcoded benchmark numbers or retired claims */
-    static const char *const k_site_views[] = {
-        "examples/flagship_site/site_view_home.h",
-        "examples/flagship_site/site_view_manifesto.h",
-        "examples/flagship_site/site_view_benchmarks.h"
-    };
-    static const char *const k_stale_claims[] = {
-        "41,776",
-        "~41.8k",
-        "304 KB native Linux",
-        "10 C11 CLIs",
-        "10 compiled command-line tools",
-        "readable in an afternoon",
-        "read and audit in an afternoon",
-        "\"Layout passes: 0\""
-    };
-    for (size_t si = 0u; si < sizeof(k_site_views) / sizeof(k_site_views[0]); si++) {
-        char spath[512];
-        snprintf(spath, sizeof(spath), "%s/%s", root, k_site_views[si]);
-        FILE *sfp = fopen(spath, "r");
-        if (!sfp) continue;
-        char sline[4096];
-        int slno = 0;
-        while (fgets(sline, (int)sizeof(sline), sfp)) {
-            slno++;
-            for (size_t ci = 0u; ci < sizeof(k_stale_claims) / sizeof(k_stale_claims[0]); ci++) {
-                if (strstr(sline, k_stale_claims[ci]) != NULL) {
-                    char msg[256];
-                    snprintf(msg, sizeof(msg),
-                             "Stale hardcoded stat/claim '%s' (wire to site_benchmarks_data.h or honest wording)",
-                             k_stale_claims[ci]);
-                    add_drift(spath, slno, "STALE_SITE_STAT", msg);
-                }
-            }
-        }
-        fclose(sfp);
-    }
+    /* Scan all flagship site views, tools, benchmarks header & docs for metric drift */
+    check_live_metrics_and_docs(root, schema_comp_count);
 
     /* Verify auto-generated API docs (site_api_data.h) match core headers when bin/gen_api_docs is built */
     {

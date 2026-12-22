@@ -1,4 +1,5 @@
 #include "igni_cmds.h"
+#include "../examples/flagship_site/site_benchmarks_data.h"
 #include <ctype.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -41,11 +42,11 @@ static const schema_comp_t k_catalog[40] = {
     { "Progress Bar",      "IUI_PROGRESS_BAR",        "Range",        "sliders",      "progressbar", "Smooth linear progress meter updating cleanly from any f32 signal" },
     { "Progress Ring",     "IUI_PROGRESS_RING",       "Range",        "sliders",      "progressbar", "4x MSAA analytical 2D vector arc gauge at any DPI scale" },
     { "TextField",         "IUI_TEXTFIELD",           "Text & Code",  "text-inputs",  "textbox",     "Single-line UTF-8 gap-buffer input with 2px SDF caret, IME & clipboard" },
-    { "TextArea",          "IUI_TEXTAREA",            "Text & Code",  "text-inputs",  "textbox",     "Soft-wrapping proportional multi-line text area backed by growable UTF-8 gap-buffer iui_doc_t with auto-grow rows & submit-on-enter" },
+    { "TextArea",          "IUI_TEXTAREA",            "Text & Code",  "textarea",     "textbox",     "Soft-wrapping proportional multi-line text area backed by growable UTF-8 gap-buffer iui_doc_t with auto-grow rows & submit-on-enter" },
     { "Code Editor",       "IUI_CODE_EDITOR",         "Text & Code",  "text-inputs",  "textbox",     "Virtualized multiline syntax-highlighted editor (C11/JSON/Shell/pluggable) with soft line wrap (.wrap, blank continuation gutters), .compact (IUI_TYPE_CODE_SM), .flush card embedding & undo/redo" },
     { "Code Block",        "IUI_CODE_BLOCK",          "Text & Code",  "text-inputs",  "region",      "Drag-selectable copyable syntax-highlighted code block with WCAG AA+ tokens" },
     { "Shell Command",     "IUI_SHELL_CMD",           "Text & Code",  "text-inputs",  "region",      "Compact terminal strip with shell syntax highlighting, horizontal scroll & one-click copy" },
-    { "Prose",             "IUI_PROSE",               "Text & Code",  "text-inputs",  "text",        "Inline backtick code-chip prose with 88% optical scale, reserved pill insets, clickable Quick-Doc links & per-span WCAG contrast audit" },
+    { "Prose",             "IUI_PROSE",               "Text & Code",  "prose",        "text",        "Inline backtick code-chip prose with 88% optical scale, reserved pill insets, clickable Quick-Doc links & per-span WCAG contrast audit" },
     { "Responsive Nav Menu","IUI_NAV_MENU",           "Layout & Nav", "layout-nav",   "menu",        "Single-row inline nav bar that swaps cleanly to an accessible Hamburger popover below collapse_rem or breakpoint" },
     { "Tabs",              "IUI_TABS",                "Layout & Nav", "layout-nav",   "tablist",     "ARIA tab bar driving IUI_SWITCH scopes cleanly on selection" },
     { "Breadcrumbs",       "IUI_BREADCRUMBS",         "Layout & Nav", "layout-nav",   "region",      "Interactive hierarchical path strip with click callbacks per segment" },
@@ -56,7 +57,7 @@ static const schema_comp_t k_catalog[40] = {
     { "Key-Value Row",     "IUI_KV_ROW",              "Data Views",   "data-views",   "row",         "Aligned telemetry label/value row with optional reactive value_sig" },
     { "Sortable Table",    "IUI_TABLE",               "Data Views",   "data-views",   "table",       "Weighted multi-column table with asc/desc sorting and row selection" },
     { "Vector Sparkline",  "IUI_SPARKLINE",           "Data Views",   "data-views",   "image",       "Full-width normalized-viewBox 2D vector area chart driven by version_sig" },
-    { "100k Virtual List", "IUI_VLIST",               "Data Views",   "data-views",   "list",        "O(visible) virtualized viewport handling 100,000+ rows at 2.72 us/frame" },
+    { "100k Virtual List", "IUI_VLIST",               "Data Views",   "data-views",   "list",        "O(visible) virtualized viewport handling 100,000+ rows at " IUI_BENCH_VSCROLL_US_STR },
     { "Tree & DnD List",   "IUI_TREE / IUI_DND_LIST", "Data Views",   "data-views",   "tree",        "Collapsible virtualized hierarchical tree view + drag-and-drop reorderable list" },
     { "Frosted Modal",     "IUI_MODAL",               "Overlays",     "overlays-nav", "dialog",      "Focus-trapped Kawase frosted dialog with Escape and scrim dismissal" },
     { "Side Drawer",       "IUI_DRAWER",              "Overlays",     "overlays-nav", "dialog",      "Contextual left/right frosted drawer with smooth slide and Escape dismissal" },
@@ -125,7 +126,7 @@ static const char *const k_cli_json =
     "  \"tools\": [\n"
     "    {\"name\": \"igni init\", \"summary\": \"Pure-.c project scaffolder (<hello|dashboard|editor> <dir>)\"},\n"
     "    {\"name\": \"igni lint\", \"summary\": \"Token-aware multi-line C11 static design-system & core-isolation linter (--json)\"},\n"
-    "    {\"name\": \"igni verify\", \"summary\": \"Parallel multi-core matrix auditor across views x viewports x fractional DPI (--dpi) x fonts x themes (--wcag-200, --json)\"},\n"
+    "    {\"name\": \"igni verify\", \"summary\": \"Parallel multi-core matrix auditor across views x viewports x fractional DPI (--dpi) x fonts x themes (--wcag-200, --json) plus pure-C11 Native-vs-Browser mechanical parity gate (--wasm <site_dir>, --browser auto|chromium|zen|all, --settled-hash, --max-rect-delta, --max-mae, --no-zoom-out, --require-webgpu, --require-zen)\"},\n"
     "    {\"name\": \"igni audit\", \"summary\": \"1-command multi-route headless audit + Dark<->Light roundtrip + anti-flicker + --explore zero-script stateful WCAG 2.2 AA UI explorer\"},\n"
     "    {\"name\": \"igni ctl\", \"summary\": \"Playwright-grade pure-C11 live driver & one-command headless runner (run, dpi, locators, hover-label, move-sweep, drag-label, touch-down/move/up/cancel, touch-tap, touch-swipe, wait, screenshot-node, screenshot-full, comments, assertions, trace, PNG diff/filmstrip)\"},\n"
     "    {\"name\": \"igni workbench\", \"summary\": \"Primary igni workbench-first live hot-reload co-development studio (<2ms .so reloads, inotify auto-rebuild, breakpoint/zoom/theme toggles, Element Inspector, inline review comments & live --ctl-sock collaboration)\"},\n"

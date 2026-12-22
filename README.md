@@ -9,7 +9,7 @@ SolidJS-style fine-grained signals, scope-owned memory, Flexbox & CSS Grid, and 
 
 [![ISO C11](https://img.shields.io/badge/ISO_C11-pure_core-00a3d9?style=flat-square)](#architecture-docs)
 [![Platforms](https://img.shields.io/badge/Wayland%2BVulkan_%7C_WebGPU_%7C_WebGL2-272a2f?style=flat-square)](BACKEND-GUIDE.md)
-[![Version](https://img.shields.io/badge/v0.1.1-191c21?style=flat-square)](ROADMAP.md)
+[![Version](https://img.shields.io/badge/v0.1.2-191c21?style=flat-square)](ROADMAP.md)
 [![License](https://img.shields.io/badge/MIT-2ea043?style=flat-square)](LICENSE)
 
 **[⚡ Live WASM Demo & Studio →](https://ignite-ui.dev/)** · **[Quick Start](#quick-start)** · **[Benchmarks](#benchmarks)** · **[AI Agent Skills](#ai-agents)** · **[Docs](#architecture-docs)**
@@ -25,7 +25,7 @@ SolidJS-style fine-grained signals, scope-owned memory, Flexbox & CSS Grid, and 
 | **Standalone Native Desktop Notes (`./bin/ignite-ui-notes`)** | **Live Controls in Stonebreak Light (`#/components/sliders`)** |
 | File-backed UTF-8 gap-buffer editor, sidebar search & `Ctrl+K` palette | Horizontal/vertical sliders, bars & vector ring synced to one signal |
 
-## 🖥️ Platform Support & `v0.1.1` Status
+## 🖥️ Platform Support & `v0.1.2` Status
 
 - **Works today:** Linux desktop (Wayland + Vulkan 1.1+) and modern browsers (freestanding WebAssembly + WebGPU with automatic WebGL2 fallback).
 - **In progress (`v0.2.0` / `1.0`):** Native Windows (Win32 + Vulkan/D3D12), macOS (Cocoa + Metal), GPU raster image widget (`IUI_IMAGE`), and native OS screen-reader bridges (AT-SPI2 / UIA / NSAccessibility). See [ROADMAP.md](ROADMAP.md).
@@ -148,9 +148,9 @@ int main(int argc, char **argv) {
 Additional repo build targets:
 
 ```bash
-make -j release       # Stripped native Linux binaries (348 KB Hello, 1.2 MB Site)
+make -j release       # Stripped native Linux binaries (352 KB Hello, 1.2 MB Site)
 make -j wasm          # Freestanding clang --target=wasm32 -nostdlib (no Emscripten, no npm)
-make -j musl-tools    # Static zero-dependency CLI -> bin/musl/igni (410 KB)
+make -j musl-tools    # Static zero-dependency CLI -> bin/musl/igni (354 KB)
 ```
 
 <a id="ai-agents"></a>
@@ -162,7 +162,7 @@ Start by reading the 4 bundled engineering skills in `skills/`:
 - **[ignite-ui-testing](skills/ignite-ui-testing/SKILL.md)** — zero-browser `igni` CLI loop (`verify --dpi`, native `touch-swipe`, `ctl`, Workbench review pins)
 - **[ignite-ui-backends](skills/ignite-ui-backends/SKILL.md)** — Thin-Host law, `iui_backend_vtable_t`, GPU capability tiering, porting
 
-All live studio, documentation, and verification commands ship inside one `410 KB` static C11 binary (`igni`) with machine-readable `--json` output — zero browser, zero Node, zero Playwright, and zero Python required.
+All live studio, documentation, and verification commands ship inside one `354 KB` static C11 binary (`igni`) with machine-readable `--json` output — zero browser, zero Node, zero Playwright, and zero Python required.
 
 ### Workbench-First 3-Step Workflow
 
@@ -175,10 +175,11 @@ igni ctl --sock /tmp/ignite-workbench.sock comments --open
 igni doc list && igni doc show button
 igni schema --compact
 
-# 3. Lock results with zero-browser pure-C11 verification (fractional DPI, touch, WCAG, drift)
+# 3. Lock results with pure-C11 verification (fractional DPI, touch, WCAG, WASM parity, drift)
 igni lint --json main.c
 igni verify --json --bin ./my-app --view "default:" \
   --viewports 310x620,760x620,1280x760 --dpi 1.0,1.25,1.5 --fonts 12,16,20 --themes dark,light
+igni verify --bin ./my-app --wasm ./site --json
 igni audit --bin ./my-app --size 1280x760 --explore --json
 igni doctor --check-drift --json
 ```
@@ -193,7 +194,7 @@ igni doctor --check-drift --json
 | `igni doc [list\|show\|search\|skills]` | Offline terminal docs for every widget, guide, and agent skill |
 | `igni schema [--component\|--tokens\|--compact]` | RFC 8259 JSON catalog of all 40 widgets, theme tokens, and audit rules |
 | `igni lint [--json] <files...>` | Token-aware C11 linter (`rem` sizing, tokens, `.a11y_label`, core isolation) |
-| `igni verify [--json] --bin <app> --dpi ...` | Parallel viewport × fractional DPI × font × theme overflow, portal & WCAG matrix |
+| `igni verify [--json] --bin <app> [--dpi ...] [--wasm <site_dir>]` | Parallel viewport × fractional DPI × font × theme matrix + pure-C11 Native-vs-Browser WASM parity gate (geometry, zoom-out DPR, PNG MAE, WebGL2/WebGPU/BiDi) |
 | `igni audit --bin <app> [--explore] [--json]` | Headless audit, `0.0000%` Dark↔Light roundtrip, anti-flicker, stateful crawl |
 | `igni ctl run --bin <app> --cmd '...'` | Zero-browser driver (pointer, native `touch-swipe`, keyboard, screenshots, PNG diffs) |
 | `igni doctor [--check-drift] [--json]` | Toolchain diagnostics and header, doc, skill, schema & mobile web-shell drift checks |
@@ -204,22 +205,22 @@ igni doctor --check-drift --json
 <a id="benchmarks"></a>
 ## 📊 Performance & Footprint
 
-Measured on **AMD Ryzen 9 8940HX**, `gcc -O2`, Linux `x86_64` via `make update-benchmarks` (`a4a5b92`, `2026-12-22`).
+Measured on **AMD Ryzen 9 8940HX**, `gcc -O2`, Linux `x86_64` via `make update-benchmarks` (`8b42497`, `2026-12-22`).
 
 | Metric | Measured | Notes |
 | :--- | :---: | :--- |
-| **100,000-Node SoA Mount** | `11.9 ms` | `25.6 MB` live RAM (`268.5 B/node`) |
-| **Paint-Only Signal Update (100k tree)** | `42 ns` | `0` layout passes (`IUI_DIRTY_PAINT` only) |
-| **Dirty-Subtree Layout (100k tree)** | `0.04 ms` | `3` nodes visited via intrinsic measure cache |
-| **100,000-Row Virtualized Scroll** | `3.37 µs/frame` | `O(visible)`, `27` row scopes mounted |
+| **100,000-Node SoA Mount** | `11.6 ms` | `25.6 MB` live RAM (`268.5 B/node`) |
+| **Paint-Only Signal Update (100k tree)** | `41 ns` | `0` layout passes (`IUI_DIRTY_PAINT` only) |
+| **Dirty-Subtree Layout (100k tree)** | `0.03 ms` | `3` nodes visited via intrinsic measure cache |
+| **100,000-Row Virtualized Scroll** | `3.26 µs/frame` | `O(visible)`, `27` row scopes mounted |
 | **Headless Core WASM** | `78 KB` (`31 KB` Br) | Freestanding `wasm32`, `-nostdlib` |
-| **Hello App (WASM)** | `206 KB` (`82 KB` Br) | `112 KB` Br total incl. `ignite_host.js` + shaders |
-| **Hello App (Native Linux)** | `348 KB` | Stripped Wayland + Vulkan + embedded SPIR-V |
-| **Static `igni` CLI (`musl`)** | `410 KB` | All 10 dev, audit & test tools (`0` `.so` deps) |
+| **Hello App (WASM)** | `208 KB` (`83 KB` Br) | `115 KB` Br total incl. `ignite_host.js` + shaders |
+| **Hello App (Native Linux)** | `352 KB` | Stripped Wayland + Vulkan + embedded SPIR-V |
+| **Static `igni` CLI (`musl`)** | `354 KB` | All 10 dev, audit & test tools (`0` `.so` deps) |
 
-Native Linux binaries dynamically link system Wayland, Vulkan, FreeType, HarfBuzz, Fontconfig, and xkbcommon; WebAssembly builds are freestanding (no Emscripten or libc runtime; browser shell + shaders add `30 KB` Brotli).
+Native Linux binaries dynamically link system Wayland, Vulkan, FreeType, HarfBuzz, Fontconfig, and xkbcommon; WebAssembly builds are freestanding (no Emscripten or libc runtime; browser shell + shaders add `32 KB` Brotli).
 
-See [examples/flagship_site/site_benchmarks_data.h](examples/flagship_site/site_benchmarks_data.h) or the live [`#/benchmarks` view](https://ignite-ui.dev/#/benchmarks) for full toolkit comparisons (GPUI, Qt 6, Electron) and exact codebase line counts (`~48.5k` framework / `29.1k` core + `16.4k` CLI lines).
+See [examples/flagship_site/site_benchmarks_data.h](examples/flagship_site/site_benchmarks_data.h) or the live [`#/benchmarks` view](https://ignite-ui.dev/#/benchmarks) for full toolkit comparisons (GPUI, Qt 6, Electron) and exact codebase line counts.
 
 <a id="architecture-docs"></a>
 ## 🏗️ Architecture & Docs

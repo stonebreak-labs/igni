@@ -135,7 +135,7 @@ Ignite UI provides a built-in pure-C11 64-entry route history stack (`iui_histor
 
 ## 5. Reference Implementations & Zero-Browser Agent CLI Contract
 
-Every desktop backend should wire the standard agent-native CLI flags (`--size WxH`, `--font-size N`, `--theme dark|light`, `--dpi S`, `--route HASH`, `--headless`, `--audit-json`, `--dump-tree`, `--trace-json`, `--render-png PATH`, `--ctl-sock PATH`) so `igni verify` (including `--dpi 1.0,1.25,1.5`), `igni audit`, and `igni ctl` (including `dpi <scale>`, `touch-tap`, and `touch-swipe`) validate every app 100% natively in pure C11 without a browser, Node, or Python.
+Every desktop backend should wire the standard agent-native CLI flags (`--size WxH`, `--font-size N`, `--theme dark|light`, `--dpi S`, `--route HASH`, `--headless`, `--audit-json`, `--dump-tree`, `--trace-json`, `--render-png PATH`, `--ctl-sock PATH`) so `igni verify` (including `--dpi 1.0,1.25,1.5` and `--wasm <site_dir>` for pure-C11 Native-vs-Browser geometry/DPR/MAE/runtime parity), `igni audit`, and `igni ctl` (including `dpi <scale>`, `touch-tap`, and `touch-swipe`) validate every app in pure C11 with zero Node or Python.
 
 - **Native Linux Wayland + Vulkan:** `src/backends/wayland/iui_wayland.c`, `src/backends/vulkan/iui_vk.c`, `src/backends/vulkan/iui_text_atlas.c`
 - **Freestanding WASM + WebGPU/WebGL2:** `src/backends/wasm/iui_wasm.c`, `src/backends/wasm/wasm_libc.c`, `site/ignite_host.js`, `site/index.html`

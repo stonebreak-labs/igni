@@ -4,7 +4,7 @@ description: >-
   Complete zero-browser, zero-Python pure-C11 developer & agent testing playbook for
   Ignite UI. Centers on the live hot-reload igni workbench co-development workflow
   (breakpoints, zoom, Element Inspector, Figma-style inline review comments) backed by
-  igni lint, multi-DPI igni verify (--dpi 1.0,1.25,1.5), igni audit, Playwright-grade
+  igni lint, multi-DPI igni verify (--dpi 1.0,1.25,1.5 & optional --wasm <site_dir>), igni audit, Playwright-grade
   igni ctl (run, locators, hover-label, move-sweep, drag-label, touch-swipe, touch-tap,
   dpi, wait, screenshot-node, screenshot-full, comments, assertions, trace), igni learn,
   and igni doctor --check-drift.
@@ -12,7 +12,7 @@ description: >-
 
 # Ignite UI Testing Playbook
 
-Every test, hot-reload, and verification tool in Ignite UI ships inside **one compiled pure-C11 binary (`bin/igni`, plus `278 KB` static `bin/musl/igni` for CI)** with machine-readable `--json` output — **zero browser, zero Node, and zero Python**.
+Every test, hot-reload, and verification tool in Ignite UI ships inside **one compiled pure-C11 binary (`bin/igni`, plus `354 KB` static `bin/musl/igni` for CI)** with machine-readable `--json` output — **zero browser, zero Node, and zero Python**.
 
 Start UI work inside **`igni workbench`** so humans and agents share one live visual canvas, then let `igni lint`, `igni verify`, `igni audit`, `igni ctl`, and `igni doctor --check-drift` act as the automated mechanical safety net around the studio.
 
@@ -90,6 +90,27 @@ Fans out headless `--audit-json` executions across all CPU cores via POSIX `fork
 ```
 
 `iui_audit_window()` enforces all **15 runtime audit rules**: `OVERFLOW_X`, `CHILD_OVERFLOW_X`, `CHILD_OVERFLOW_Y`, `TEXT_OVERFLOW`, `SIBLING_OVERLAP`, `CONTRAST_LOW`, `HIT_TARGET_SMALL`, `A11Y_LABEL_EMPTY`, `ARTWORK_DIMMED`, `FOCUS_OUT_OF_VIEW`, `NON_TEXT_CONTRAST`, `FOCUS_RING_CONTRAST`, `FOCUS_OBSCURED`, `HEADING_ORDER`, and `DUPLICATE_LABEL` — including **Universal Portal-Root Containment** (flagging any overlay or anchored child that escapes its nearest `iui_node_is_portal_root()` ancestor) and **per-span WCAG AA contrast** for `IUI_PROSE` inline code chips against their pill background.
+
+### 3.1 Native-vs-Browser WASM Mechanical Parity Gate (`igni verify --wasm <site_dir>`)
+
+When shipping a freestanding WebAssembly bundle (`site/`), run the built-in pure-C11 parity gate inside the same `igni` binary (including zero-dependency static `bin/musl/igni` — zero Node, zero Python, zero external libraries):
+
+```bash
+# Generic parity gate on any Ignite UI app (1280x720@1x, 2048x1152@1.25x, 390x844@2x + zoom-out)
+./bin/igni verify --bin ./bin/ignite-ui-site --wasm ./site --json
+
+# Custom viewports, DPIs, deterministic settled hash, and strict browser flags
+./bin/igni verify --bin ./bin/my-app --wasm ./site \
+  --viewports 1280x720,2048x1152,390x844 --dpi 1.0,1.25,2.0 \
+  --settled-hash "#settled" --max-rect-delta 4.0 --max-mae 9.0 \
+  --browser auto
+```
+
+`igni verify --wasm` serves `<site_dir>` from an ephemeral `127.0.0.1:0` loopback HTTP/1.1 thread and drives one warm Chromium instance over pure-C11 RFC 6455 WebSocket CDP (plus optional WebGPU and Zen/Firefox BiDi) concurrently with native Vulkan `--dump-tree` / `--render-png` workers, mechanically enforcing:
+1. **Geometry Lockstep:** Matches all visible-in-viewport named/role-bearing nodes between native `--dump-tree` (`--reduced-motion`) and `#iui-a11y-root` by `(role, label, occurrence)` (`max_rect_delta <= 4.0px`, `0` missing interactive/landmark nodes).
+2. **Zoom-Out DPR Guard:** Verifies `5800x3200 @ 0.375x` keeps canvas backing dimensions within `ceil(w*dpr)+4 x ceil(h*dpr)+4` (disable only with `--no-zoom-out`).
+3. **Visual Pixel Parity:** Decodes both native and browser PNG screenshots purely in RAM (`iui_minipng_read_rgba_mem`), checking full-frame RGB MAE (`<= 9.0`) and largest content region/card RGB MAE (`<= 7.0`).
+4. **Zero-Error Runtime:** Fails on any console error, uncaught exception, WebGL/WGSL/Gecko warning, or `gpuBusyDeferrals` ratio `>= 10%`.
 
 ---
 
@@ -208,7 +229,7 @@ Feed JSON failures from `igni lint`, `igni verify`, or `igni audit` into a dedup
 
 ## 7. Zero-Browser Pure-C11 Verification Principle & Drift Gates
 
-**Zero-Browser Pure-C11 Verification Principle:** Everything in `igni` and `make check` MUST validate **100% natively in pure C11 with zero browser, zero Node, and zero Python**. Under the **Thin-Host Law**, platform glue (`wayland`, `wasm`, `site/ignite_host.js`) only forwards raw OS events (`iui_input_pointer_*`, `iui_input_touch_down/move/up/cancel`, `iui_input_wheel`, `iui_input_key`, `iui_input_text`) and executes pre-computed draw commands. If a bug ever seems to "need a browser to test", treat that as an architectural signal that logic leaked into JavaScript — collapse that logic back into core C11 and guard it mechanically inside `igni` (`igni verify --dpi`, `igni ctl touch-swipe`, `igni doctor --check-drift`).
+**Zero-Node / Zero-Python Pure-C11 Verification Principle:** Core layout, touch physics, fractional-DPI wrapping, and WCAG rules MUST validate **100% natively in pure C11 without a browser, Node, or Python** (`igni verify --dpi`, `igni ctl touch-swipe`, `igni audit --explore`, `igni doctor --check-drift`). Under the **Thin-Host Law**, platform glue (`wayland`, `wasm`, `site/ignite_host.js`) only forwards raw OS events and executes pre-computed draw commands. When verifying shipped WebAssembly builds end-to-end against real browser engines (Chromium WebGL2/WebGPU and Zen/Firefox BiDi), use the built-in pure-C11 `igni verify --wasm <site_dir>` parity gate — never Node, Playwright, or Python scripts.
 
 1. **Toolchain, API & Web-Shell zero-drift check:** `./bin/igni doctor --check-drift --json`
    - Verifies zero retired Clay or legacy CLI references, header/schema/API-doc sync, and Web-Shell hygiene on `site/index.html` + `site/ignite_host.js` (`100dvh` instead of static `100vh`, `visualViewport` resize tracking, `overscroll-behavior: none`, `GlyphAtlas` physical-pixel rounding parity, and zero duplicated JS touch-momentum physics).

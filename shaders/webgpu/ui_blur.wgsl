@@ -3,7 +3,7 @@
 struct BlurPC {
     texel_size : vec2<f32>,
     offset     : f32,
-    mode       : f32, // 0=downsample, 1=upsample, 2=present
+    mode       : f32, // 0=downsample, 1=upsample, 2=present, 3=drs_upsample
     uv_max     : vec2<f32>,
     _pad       : vec2<f32>,
 };
@@ -84,6 +84,10 @@ fn fs_main(in : VsOut) -> @location(0) vec4<f32> {
         sum = sum + textureSample(u_src, u_samp, clamp(uv + vec2<f32>(-hp.x,  hp.y), uv_lo, uv_cl_hi)) * 2.0;
         sum = sum + textureSample(u_src, u_samp, clamp(uv + vec2<f32>( hp.x,  hp.y), uv_lo, uv_cl_hi)) * 2.0;
         return sum / 12.0;
+    }
+
+    if (m == 3) {
+        return textureSample(u_src, u_samp, clamp(uv, uv_lo, uv_cl_hi));
     }
 
     let lin = textureSample(u_src, u_samp, clamp(uv, uv_lo, uv_cl_hi));

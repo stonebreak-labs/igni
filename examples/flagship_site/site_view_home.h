@@ -1263,6 +1263,30 @@ static void home_on_go_examples(iui_ev_t *ev, void *ud)  { (void)ev; site_naviga
 static void home_on_go_studio(iui_ev_t *ev, void *ud)    { (void)ev; site_navigate((site_app_t *)ud, SITE_ROUTE_STUDIO, -1); }
 static void home_on_go_manifesto(iui_ev_t *ev, void *ud) { (void)ev; site_navigate((site_app_t *)ud, SITE_ROUTE_MANIFESTO, -1); }
 
+static void home_on_open_stonebreak(iui_ev_t *ev, void *ud) {
+    site_app_t *app = (site_app_t *)ud;
+    if (!ev || !ev->ctx) return;
+    static const char k_sb_url[] = "https://stonebreak.dev";
+    if (!iui_open_url(ev->ctx, k_sb_url)) {
+        iui_clipboard_set(ev->ctx, k_sb_url, sizeof(k_sb_url) - 1u);
+        if (app && app->toasts) {
+            iui_toast_push(app->toasts, "Copied stonebreak.dev URL to clipboard", IUI_TONE_ACCENT, 1800u);
+        }
+    }
+}
+
+static void home_on_open_github(iui_ev_t *ev, void *ud) {
+    site_app_t *app = (site_app_t *)ud;
+    if (!ev || !ev->ctx) return;
+    static const char k_repo_url[] = "https://github.com/stonebreak-labs/ignite-ui";
+    if (!iui_open_url(ev->ctx, k_repo_url)) {
+        iui_clipboard_set(ev->ctx, k_repo_url, sizeof(k_repo_url) - 1u);
+        if (app && app->toasts) {
+            iui_toast_push(app->toasts, "Copied GitHub URL to clipboard", IUI_TONE_ACCENT, 1800u);
+        }
+    }
+}
+
 static void home_on_inspect_live(iui_ev_t *ev, void *ud) {
     site_app_t *app = (site_app_t *)ud;
     if (!ev || !ev->ctx || !app) return;
@@ -1541,8 +1565,8 @@ static void home_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                     /* Centered Liquid-Glass Eyebrow Pill + Subtle Motion Toggle */
                     IUI_BOX(&(iui_box_t){
                         .layout = { .dir = IUI_DIR_ROW, .align_x = IUI_CENTER, .align_y = IUI_CENTER,
-                                    .gap = iui_rem(compact ? 0.32f : 0.45f),
-                                    .pad = compact ? iui_pad_trbl_rem(0.18f, 0.25f, 0.18f, 0.55f)
+                                    .gap = iui_rem(compact ? 0.26f : 0.40f),
+                                    .pad = compact ? iui_pad_trbl_rem(0.18f, 0.25f, 0.18f, 0.52f)
                                                    : iui_pad_trbl_rem(0.22f, 0.35f, 0.22f, 0.72f),
                                     .max_w = iui_pct(100.0f) },
                         .style  = { .bg_tok = IUI_TOK_SURFACE_ELEVATED, .border_tok = IUI_TOK_NONE,
@@ -1553,16 +1577,55 @@ static void home_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                             .layout = { .w = iui_rem(0.42f), .h = iui_rem(0.42f), .no_shrink = true },
                             .style  = { .bg_tok = IUI_TOK_ACCENT, .radius_rem = 0.25f },
                         }) {}
-                        IUI_TEXT("STONEBREAK LABS  " IGNITE_UI_VERSION_TAG, &(iui_text_t){
-                            .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY,
-                            .monospace = true, .align = IUI_TEXT_CENTER,
-                            .show_from_bp = IUI_FROM_BP(IUI_BP_MD),
+                        iui_node_t sb_link = IUI_BUTTON(&(iui_btn_t){
+                            .a11y_label = "Visit Stonebreak Labs (stonebreak.dev)",
+                            .variant    = IUI_BTN_GHOST,
+                            .tone       = IUI_TONE_ACCENT,
+                            .on_click   = home_on_open_stonebreak,
+                            .ud         = app,
                         });
-                        IUI_TEXT("STONEBREAK  " IGNITE_UI_VERSION_TAG, &(iui_text_t){
-                            .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY,
+                        {
+                            iui_layout_in_t sbli = *iui_node_get_layout(ctx, sb_link);
+                            sbli.pad           = iui_pad_xy_rem(compact ? 0.30f : 0.42f, 0.12f);
+                            sbli.gap_x         = iui_rem(0.28f);
+                            sbli.align_items   = IUI_CENTER;
+                            sbli.min_w         = iui_rem(2.05f);
+                            sbli.min_h         = iui_rem(2.05f);
+                            sbli.clip_overflow = true;
+                            iui_node_set_layout(ctx, sb_link, &sbli);
+                            iui_style_t sbst = *iui_node_get_style(ctx, sb_link);
+                            sbst.radius = iui_radii_all(99.0f);
+                            iui_node_set_style(ctx, sb_link, &sbst);
+                            IUI_INTO(sb_link) {
+                                IUI_TEXT("STONEBREAK LABS", &(iui_text_t){
+                                    .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_ACCENT_FG,
+                                    .monospace = true, .align = IUI_TEXT_CENTER,
+                                    .non_selectable = true,
+                                    .show_from_bp = IUI_FROM_BP(IUI_BP_MD),
+                                });
+                                IUI_TEXT("STONEBREAK", &(iui_text_t){
+                                    .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_ACCENT_FG,
+                                    .monospace = true, .align = IUI_TEXT_CENTER,
+                                    .non_selectable = true, .overflow = IUI_TEXT_ELLIPSIS,
+                                    .show_until_bp = IUI_UNTIL_BP(IUI_BP_SM),
+                                });
+                                IUI_ICON(IUI_ICON_EXTERNAL_LINK, &(iui_icon_spec_t){
+                                    .size_rem = 0.76f, .fg_tok = IUI_TOK_ACCENT_FG,
+                                });
+                            }
+                        }
+                        if (app->tooltips) {
+                            iui_tooltip_attach(app->tooltips, sb_link,
+                                               "Visit Stonebreak Labs (stonebreak.dev)");
+                        }
+                        IUI_BOX(&(iui_box_t){
+                            .layout = { .w = iui_px(1.0f), .h = iui_rem(0.75f), .no_shrink = true },
+                            .style  = { .bg_tok = IUI_TOK_BORDER_SUBTLE, .opacity = 0.85f },
+                        }) {}
+                        IUI_TEXT(IGNITE_UI_VERSION_TAG, &(iui_text_t){
+                            .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY,
                             .monospace = true, .align = IUI_TEXT_CENTER,
-                            .overflow = IUI_TEXT_ELLIPSIS,
-                            .show_until_bp = IUI_UNTIL_BP(IUI_BP_SM),
+                            .no_shrink = true,
                         });
                         iui_node_t mbtn = IUI_ICON_BUTTON(&(iui_icon_btn_t){
                             .icon       = IUI_ICON_PAUSE,
@@ -1749,15 +1812,9 @@ static void home_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                             .gap = iui_rem(0.65f), .wrap = true, .align_x = IUI_CENTER, .align_y = IUI_CENTER,
                             .w = iui_pct(100.0f),
                         }) {
-#ifdef __wasm__
-                            IUI_TEXT("This entire site is pure C11 on WebAssembly (0 HTML UI nodes)", &(iui_text_t){
+                            IUI_TEXT("This entire site is pure C11 — Wayland + Vulkan & WebAssembly", &(iui_text_t){
                                 .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY, .wrap = true, .align = IUI_TEXT_CENTER,
                             });
-#else
-                            IUI_TEXT("This entire site is pure C11 on Wayland + Vulkan (0 browser)", &(iui_text_t){
-                                .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY, .wrap = true, .align = IUI_TEXT_CENTER,
-                            });
-#endif
                             iui_node_t insp_pill = iui_build_box(ctx, &(iui_box_t){
                                 .layout = { .dir = IUI_DIR_ROW, .align_x = IUI_CENTER, .align_y = IUI_CENTER,
                                             .gap = iui_rem(0.38f),
@@ -1804,28 +1861,17 @@ static void home_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                             .layout = { .dir = IUI_DIR_COL, .gap = iui_rem(0.24f),
                                         .flex_shrink_set = true, .flex_shrink = 1.0f },
                         }) {
-#ifdef __wasm__
-                            IUI_TEXT("LIVE WASM COMPILER", &(iui_text_t){
-                                .role = IUI_TYPE_CODE_SM, .fg_tok = IUI_TOK_ACCENT_FG, .monospace = true,
-                            });
-#else
                             IUI_TEXT("LIVE C11 COMPILER", &(iui_text_t){
                                 .role = IUI_TYPE_CODE_SM, .fg_tok = IUI_TOK_ACCENT_FG, .monospace = true,
                             });
-#endif
                             iui_node_t h2 = IUI_TEXT("Try Pure C11 Live", &(iui_text_t){
                                 .role = compact ? IUI_TYPE_H2 : IUI_TYPE_H1,
                                 .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true,
                             });
                             iui_a11y_set_role(ctx, h2, IUI_A11Y_ROLE_HEADING);
                             iui_a11y_set_heading_level(ctx, h2, 2u);
-#ifdef __wasm__
-                            IUI_TEXT("A real C11 compiler runs inside your browser tab \xE2\x80\x94 edit the code below to compile and hot-swap live GPU UI in milliseconds, with zero server.",
+                            IUI_TEXT("A real C11 compiler runs locally right here \xE2\x80\x94 edit the code below to compile and hot-swap live GPU UI in milliseconds, with zero server.",
                                      &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true });
-#else
-                            IUI_TEXT("A real C11 compiler is wired straight into this app \xE2\x80\x94 edit the code below to compile and hot-swap live GPU UI in milliseconds, with zero server.",
-                                     &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true });
-#endif
                         }
 
                         iui_node_t hdr_studio_btn = IUI_BUTTON(&(iui_btn_t){
@@ -2232,7 +2278,7 @@ static void home_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                                 }
                             }
                             IUI_TEXT(
-                                "32 resolution-independent icons drawn straight from C path commands — no icon font files or sprite sheets to bundle.",
+                                IUI_BENCH_ICON_COUNT_STR " resolution-independent icons drawn straight from C path commands — no icon font files or sprite sheets to bundle.",
                                 &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true });
                         }
                     }
@@ -2352,6 +2398,87 @@ static void home_mount_section(iui_ctx_t *ctx, iui_node_t parent, void *ud) {
                                 "  --viewports 310x620,450x540,760x620,1040x700,1280x760 --dpi 1.0,1.25,1.5 --fonts 12,16,20 --themes dark,light\n"
                                 "igni audit --bin ./my_dash/my_dash --explore --json",
                                 "sh");
+                        }
+                    }
+
+                    /* ── 7. QUIET MINIMAL FOOTER (Stonebreak Labs + License + External Links) ── */
+                    IUI_BOX(&(iui_box_t){
+                        .layout = { .dir = IUI_DIR_COL, .align_x = IUI_CENTER,
+                                    .gap = iui_rem(0.85f), .w = iui_pct(100.0f),
+                                    .pad = iui_pad_trbl_rem(0.50f, 0.0f, 0.25f, 0.0f) },
+                        .role   = IUI_A11Y_ROLE_REGION, .a11y_label = "Site Footer",
+                    }) {
+                        IUI_BOX(&(iui_box_t){
+                            .layout = { .w = iui_pct(100.0f), .h = iui_px(1.0f) },
+                            .style  = { .bg_tok = IUI_TOK_BORDER_SUBTLE, .opacity = 0.70f },
+                        }) {}
+
+                        IUI_ROW(&(iui_row_t){
+                            .gap = iui_rem(compact ? 0.55f : 0.90f),
+                            .wrap = true, .align_x = IUI_CENTER, .align_y = IUI_CENTER,
+                            .w = iui_pct(100.0f),
+                        }) {
+                            IUI_TEXT("\xC2\xA9 2026 Stonebreak Labs", &(iui_text_t){
+                                .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY,
+                                .wrap = true, .align = IUI_TEXT_CENTER,
+                            });
+
+                            iui_node_t ft_sb = IUI_BUTTON(&(iui_btn_t){
+                                .a11y_label = "Visit stonebreak.dev",
+                                .variant    = IUI_BTN_GHOST,
+                                .tone       = IUI_TONE_ACCENT,
+                                .on_click   = home_on_open_stonebreak,
+                                .ud         = app,
+                            });
+                            {
+                                iui_layout_in_t fli = *iui_node_get_layout(ctx, ft_sb);
+                                fli.pad     = iui_pad_xy_rem(0.48f, 0.16f);
+                                fli.gap_x       = iui_rem(0.28f);
+                                fli.align_items = IUI_CENTER;
+                                fli.min_w   = iui_rem(2.05f);
+                                fli.min_h   = iui_rem(2.05f);
+                                iui_node_set_layout(ctx, ft_sb, &fli);
+                                IUI_INTO(ft_sb) {
+                                    IUI_TEXT("stonebreak.dev", &(iui_text_t){
+                                        .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_ACCENT_FG,
+                                        .non_selectable = true,
+                                    });
+                                    IUI_ICON(IUI_ICON_EXTERNAL_LINK, &(iui_icon_spec_t){
+                                        .size_rem = 0.76f, .fg_tok = IUI_TOK_ACCENT_FG,
+                                    });
+                                }
+                            }
+
+                            IUI_TEXT("MIT License", &(iui_text_t){
+                                .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_TERTIARY,
+                                .align = IUI_TEXT_CENTER,
+                            });
+
+                            iui_node_t ft_gh = IUI_BUTTON(&(iui_btn_t){
+                                .a11y_label = "Open Ignite UI on GitHub",
+                                .variant    = IUI_BTN_GHOST,
+                                .tone       = IUI_TONE_ACCENT,
+                                .on_click   = home_on_open_github,
+                                .ud         = app,
+                            });
+                            {
+                                iui_layout_in_t fli = *iui_node_get_layout(ctx, ft_gh);
+                                fli.pad     = iui_pad_xy_rem(0.48f, 0.16f);
+                                fli.gap_x       = iui_rem(0.28f);
+                                fli.align_items = IUI_CENTER;
+                                fli.min_w   = iui_rem(2.05f);
+                                fli.min_h   = iui_rem(2.05f);
+                                iui_node_set_layout(ctx, ft_gh, &fli);
+                                IUI_INTO(ft_gh) {
+                                    IUI_TEXT("GitHub", &(iui_text_t){
+                                        .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_ACCENT_FG,
+                                        .non_selectable = true,
+                                    });
+                                    IUI_ICON(IUI_ICON_EXTERNAL_LINK, &(iui_icon_spec_t){
+                                        .size_rem = 0.76f, .fg_tok = IUI_TOK_ACCENT_FG,
+                                    });
+                                }
+                            }
                         }
                     }
                 }
@@ -2650,7 +2777,7 @@ void site_home_mount_igni_agents_(iui_ctx_t *ctx, site_app_t *app, iui_node_t pa
                     .role = IUI_TYPE_H3, .fg_tok = IUI_TOK_FG_PRIMARY, .wrap = true,
                 });
                 IUI_TEXT(
-                    "Every igni command returns structured JSON in milliseconds offline and ships with 4 built-in Agent Skills so coding agents write WCAG-clean, zero-overflow UI and verify every pixel without guessing.",
+                    "Every igni command returns structured JSON in milliseconds offline and ships with " IUI_BENCH_SKILL_COUNT_STR " built-in Agent Skills so coding agents write WCAG-clean, zero-overflow UI and verify every pixel without guessing.",
                     &(iui_text_t){ .role = IUI_TYPE_SMALL, .fg_tok = IUI_TOK_FG_SECONDARY, .wrap = true });
             }
 

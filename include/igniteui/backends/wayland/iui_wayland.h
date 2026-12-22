@@ -153,6 +153,7 @@ struct iui_wl_backend {
     /* Timing & Runtime GPU Frame-Time Watchdog */
     uint64_t                               start_ms;
     uint64_t                               last_frame_ms;
+    double                                 last_anim_present_ms;
     bool                                   gpu_tier_locked;
     uint32_t                               slow_frame_streak;
 

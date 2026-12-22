@@ -61,6 +61,7 @@ typedef struct {
     uint32_t   shader_id;
     uint32_t   version;
     VkPipeline pipeline;
+    VkPipeline pipeline_1x;
 } iui_vk_shader_entry_t;
 
 typedef enum {
@@ -75,6 +76,9 @@ typedef struct {
     uint32_t           first;
     uint32_t           count;
     float              blur_px;
+    float              blur_rect[4];
+    uint32_t           drs_w;
+    uint32_t           drs_h;
     iui_vk_vec_pc_t    vec_pc;
     iui_vk_shader_pc_t shader_pc;
     VkPipeline         shader_pipe;
@@ -126,11 +130,18 @@ typedef struct {
     VkImageView    quarter_view;
     VkFramebuffer  quarter_fb;
 
+    /* Pooled 1x linear RGBA16F Dynamic Resolution Scaling (DRS) shader target */
+    VkImage        drs_img;
+    VkDeviceMemory drs_mem;
+    VkImageView    drs_view;
+    VkFramebuffer  drs_fb;
+
     /* Per-surface descriptor sets (double-buffered SDF SSBO for 2 frames-in-flight) */
     VkDescriptorSet sdf_ds[IUI_VK_FRAMES_IN_FLIGHT];
     VkDescriptorSet blur_scene_ds;
     VkDescriptorSet blur_half_ds;
     VkDescriptorSet blur_quarter_ds;
+    VkDescriptorSet blur_drs_ds;
 } iui_vk_surf_t;
 
 typedef struct iui_vk {
@@ -154,6 +165,7 @@ typedef struct iui_vk {
     VkRenderPass          rp_scene_clear_final;
     VkRenderPass          rp_scene_load_final;
     VkRenderPass          rp_blur;
+    VkRenderPass          rp_drs_clear;
     VkRenderPass          rp_present_swap;
     VkRenderPass          rp_present_off;
 
@@ -177,6 +189,7 @@ typedef struct iui_vk {
     VkPipeline            sdf_pipe;
     VkPipeline            vec_pipe;
     VkPipeline            blur_pipe;
+    VkPipeline            drs_blit_pipe;
     VkPipeline            present_swap_pipe;
     VkPipeline            present_off_pipe;
 
