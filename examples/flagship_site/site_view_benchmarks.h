@@ -194,14 +194,6 @@ static void bench_on_go_backends(ig_ev_t *ev, void *ud) {
     ig_router_go(ev->ctx, "/docs/backends");
 }
 
-static void bench_on_go_backends_key(ig_ev_t *ev, void *ud) {
-    if (!ev || !ev->ctx) return;
-    if (ev->key == IG_KEY_ENTER || ev->key == IG_KEY_SPACE) {
-        bench_on_go_backends(ev, ud);
-        ev->stop_propagation = true;
-    }
-}
-
 static void bench_on_link_enter(ig_ev_t *ev, void *ud) {
     (void)ud;
     if (!ev || !ev->ctx || !ig_node_is_alive(ev->ctx, ev->current_target)) return;
@@ -277,7 +269,6 @@ static void bench_mount_footnote_with_link(ig_ctx_t *ctx, const char *text, bool
                 }
                 ig_a11y_set_states(ctx, lnk, IG_A11Y_STATE_FOCUSABLE, true);
                 ig_node_on(ctx, lnk, IG_EV_CLICK,         false, bench_on_go_backends,     NULL);
-                ig_node_on(ctx, lnk, IG_EV_KEY_DOWN,      false, bench_on_go_backends_key, NULL);
                 ig_node_on(ctx, lnk, IG_EV_POINTER_ENTER, false, bench_on_link_enter,      NULL);
                 ig_node_on(ctx, lnk, IG_EV_POINTER_LEAVE, false, bench_on_link_leave,      NULL);
                 ig_router_wire_prefetch(ctx, lnk, link_path);

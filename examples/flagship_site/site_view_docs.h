@@ -2420,13 +2420,6 @@ static void docs_sb_on_scroll_layout(ig_ctx_t *ctx, ig_node_t node, ig_rect_t re
     docs_sb_scroll_active_if_ready(ctx, rt, ig_sig_get_i32(ctx, rt->app->doc_idx_sig));
 }
 
-static void docs_on_select_page_key(ig_ev_t *ev, void *ud) {
-    if (!ev || (ev->key != IG_KEY_ENTER && ev->key != IG_KEY_SPACE)) return;
-    ev->stop_propagation = true;
-    ev->prevent_default  = true;
-    docs_on_select_page(ev, ud);
-}
-
 static void docs_sidebar_sync_active(ig_ctx_t *ctx, void *ud) {
     docs_sb_rt_t *rt = (docs_sb_rt_t *)ud;
     if (!rt || !rt->app) return;
@@ -2619,7 +2612,6 @@ static void docs_mount_sidebar(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                                 if (sb_rt) sb_rt->chevs[i] = chv;
                             }
                             ig_node_on(ctx, b, IG_EV_CLICK,    false, docs_on_select_page,     &g_doc_nav_uds[i]);
-                            ig_node_on(ctx, b, IG_EV_KEY_DOWN, false, docs_on_select_page_key, &g_doc_nav_uds[i]);
                             if (sb_rt) sb_rt->btns[i] = b;
                         }
                     }

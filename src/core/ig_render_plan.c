@@ -1067,10 +1067,17 @@ bool ig_render_plan_compile(ig_ctx_t *ctx, ig_win_t win, ig_render_plan_t *plan,
             if (max_w > bounds.w - 16.0f) max_w = fmaxf(24.0f, bounds.w - 16.0f);
             float max_tw = fmaxf(0.0f, max_w - 2.0f * pad_x);
 
-            size_t hlen = strlen(href);
+            char resolved_href[512];
+            const char *show_href = href;
+            if (ctx->has_backend && ctx->backend.resolve_url &&
+                ctx->backend.resolve_url(ctx->backend.ud, href, resolved_href, (uint32_t)sizeof(resolved_href)) &&
+                resolved_href[0]) {
+                show_href = resolved_href;
+            }
+            size_t hlen = strlen(show_href);
             char disp[260];
             size_t dlen = hlen < 255u ? hlen : 255u;
-            memcpy(disp, href, dlen);
+            memcpy(disp, show_href, dlen);
             disp[dlen] = '\0';
 
             float tw = ig_measure_advance_px(ctx, disp, dlen, fpx, false);

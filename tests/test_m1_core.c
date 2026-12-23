@@ -6412,6 +6412,160 @@ static void test_adversarial_qa_r1_regressions(void) {
     }
 }
 
+static bool qa_r2_mock_resolve_url(void *ud, const char *url, char *out_buf, uint32_t out_cap) {
+    (void)ud;
+    if (!url || !url[0] || !out_buf || out_cap < 2u) return false;
+    if (url[0] == '#') {
+        int n = snprintf(out_buf, out_cap, "https://igni.stonebreak.dev/%s", url);
+        return n > 0 && (uint32_t)n < out_cap;
+    }
+    int n = snprintf(out_buf, out_cap, "%s", url);
+    return n > 0 && (uint32_t)n < out_cap;
+}
+
+typedef struct {
+    int clicks;
+} qa_r2_btn_ud_t;
+
+static void qa_r2_on_btn_click(ig_ev_t *ev, void *ud) {
+    (void)ev;
+    ((qa_r2_btn_ud_t *)ud)->clicks++;
+}
+
+static void test_adversarial_qa_r2_and_ux_regressions(void) {
+    /* 1. R2 P1-1: Hover URL preview pill resolves canonical URL via backend.resolve_url */
+    {
+        ig_ctx_t *ctx = ig_ctx_create();
+        ig_backend_vtable_t vt;
+        memset(&vt, 0, sizeof(vt));
+        vt.resolve_url = qa_r2_mock_resolve_url;
+        ig_ctx_set_backend(ctx, &vt);
+
+        ig_win_t win = ig_win_create(ctx, "QA_R2_HoverResolve", 900.0f, 600.0f, 1.0f);
+        ig_node_t link = IG_NODE_NULL;
+        IG_MOUNT(ctx, ig_win_root(ctx, win)) {
+            IG_BOX(&(ig_box_t){ .layout = { .w = ig_pct(100.0f), .h = ig_pct(100.0f), .pad = ig_pad_px(24.0f) } }) {
+                link = IG_BUTTON(&(ig_btn_t){ .label = "Docs", .href = "#/docs" });
+            }
+        }
+        ig_layout_solve(ctx, win);
+        ig_rect_t lr = ig_node_rect(ctx, link);
+        ig_input_pointer_move(ctx, win, lr.x + lr.w * 0.5f, lr.y + lr.h * 0.5f, 10u);
+
+        ig_render_plan_t rp;
+        ig_render_plan_init(&rp, ig_alloc_default());
+        ig_render_plan_compile(ctx, win, &rp, true);
+
+        bool found_resolved = false;
+        for (uint32_t i = 0u; i < rp.cmd_count; i++) {
+            const ig_render_cmd_t *c = &rp.cmds[i];
+            if (c->kind == IG_CMD_TEXT && c->text_len > 0u && rp.text_arena != NULL) {
+                const char *s = rp.text_arena + c->text_offset;
+                if (c->text_len == strlen("https://igni.stonebreak.dev/#/docs") &&
+                    memcmp(s, "https://igni.stonebreak.dev/#/docs", c->text_len) == 0) {
+                    found_resolved = true;
+                }
+            }
+        }
+        CHECK(found_resolved, "qa-r2(P1-1): hover URL preview pill resolves #/docs via backend.resolve_url");
+        ig_render_plan_free(&rp);
+        ig_ctx_destroy(ctx);
+    }
+
+    /* 2. Founder Catch: Same-route ig_router_go smoothly scrolls active route back to y = 0 */
+    {
+        ig_ctx_t *ctx = ig_ctx_create();
+        ig_win_t win = ig_win_create(ctx, "QA_R2_SameRouteTop", 800.0f, 400.0f, 1.0f);
+        qa_r1_split_t sp;
+        memset(&sp, 0, sizeof(sp));
+        const ig_route_t routes[2] = {
+            { .path = "/docs",  .title = "Docs",  .mount = qa_r1_mount_split_route,  .ud = &sp },
+            { .path = "/other", .title = "Other", .mount = qa_r1_mount_simple_route, .ud = NULL },
+        };
+        IG_MOUNT(ctx, ig_win_root(ctx, win)) {
+            IG_ROUTER(&(ig_router_t){
+                .routes       = routes,
+                .count        = 2u,
+                .mode         = IG_ROUTE_HASH,
+                .initial_path = "/docs",
+            });
+        }
+        ig_layout_solve(ctx, win);
+        ig_node_set_scroll(ctx, sp.article_sc, 0.0f, 420.0f);
+        CHECK(fabsf(ig_node_get_rect_out(ctx, sp.article_sc)->scroll_y - 420.0f) < 1.0f,
+              "qa-r2(UX): scrolled main article to y=420");
+
+        /* Clicking active route link triggers smooth scroll back to y = 0 */
+        ig_router_go(ctx, "/docs");
+        float after_impulse = ig_node_get_rect_out(ctx, sp.article_sc)->scroll_y;
+        CHECK(after_impulse < 420.0f && after_impulse > 0.0f,
+              "qa-r2(UX): same-route ig_router_go starts smooth scroll impulse toward top");
+        for (int step = 0; step < 80; step++) {
+            if (!ig_anim_tick(ctx, 1.0f / 60.0f)) break;
+        }
+        CHECK(fabsf(ig_node_get_rect_out(ctx, sp.article_sc)->scroll_y) < 0.5f,
+              "qa-r2(UX): same-route ig_router_go settles cleanly at y = 0");
+        ig_ctx_destroy(ctx);
+    }
+
+    /* 3. Founder Catch: Forgiving text-highlight drag from slightly outside paragraph */
+    {
+        ig_ctx_t *ctx = ig_ctx_create();
+        ig_win_t win = ig_win_create(ctx, "QA_R2_ForgivingTextDrag", 800.0f, 500.0f, 1.0f);
+        qa_r2_btn_ud_t bud = { 0 };
+        ig_node_t para = IG_NODE_NULL, btn = IG_NODE_NULL;
+        IG_MOUNT(ctx, ig_win_root(ctx, win)) {
+            IG_BOX(&(ig_box_t){
+                .layout = { .dir = IG_DIR_COL, .w = ig_pct(100.0f), .h = ig_pct(100.0f),
+                            .pad = ig_pad_px(48.0f), .gap = ig_px(24.0f) },
+            }) {
+                para = IG_TEXT("Pure ISO C11 retained UI framework text selection.", &(ig_text_t){
+                    .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_PRIMARY,
+                });
+                btn = IG_BUTTON(&(ig_btn_t){
+                    .label = "Action", .on_click = qa_r2_on_btn_click, .ud = &bud,
+                });
+            }
+        }
+        ig_layout_solve(ctx, win);
+        ig_rect_t pr = ig_node_rect(ctx, para);
+        ig_rect_t br = ig_node_rect(ctx, btn);
+
+        /* Drag starting 12px to the LEFT of the paragraph across its text */
+        float start_x = pr.x - 12.0f;
+        float mid_y   = pr.y + pr.h * 0.5f;
+        ig_input_pointer_down(ctx, win, start_x, mid_y, IG_MOUSE_LEFT, 10u);
+        ig_input_pointer_move(ctx, win, start_x + 8.0f, mid_y, 20u);
+        ig_input_pointer_move(ctx, win, pr.x + 120.0f, mid_y, 30u);
+        ig_input_pointer_up(ctx, win, pr.x + 120.0f, mid_y, IG_MOUSE_LEFT, 40u);
+
+        ig_str_buf_t sel;
+        ig_str_buf_init(&sel, ig_alloc_default());
+        bool has_sel = ig_node_get_selected_text(ctx, para, &sel);
+        CHECK(has_sel && sel.len >= 4u && strncmp(sel.data, "Pure", 4u) == 0,
+              "qa-r2(UX): dragging from 12px outside paragraph highlights nearest selectable text");
+
+        /* Plain click on empty space clears selection cleanly */
+        ig_input_pointer_down(ctx, win, start_x, mid_y, IG_MOUSE_LEFT, 60u);
+        ig_input_pointer_up(ctx, win, start_x, mid_y, IG_MOUSE_LEFT, 70u);
+        sel.len = 0u;
+        bool after_click = ig_node_get_selected_text(ctx, para, &sel);
+        CHECK(!after_click || sel.len == 0u,
+              "qa-r2(UX): plain click outside paragraph still clears active text selection");
+
+        /* Dragging starting on an interactive button NEVER hijacks the button or selects text */
+        ig_input_pointer_down(ctx, win, br.x + 8.0f, br.y + br.h * 0.5f, IG_MOUSE_LEFT, 90u);
+        ig_input_pointer_move(ctx, win, br.x + 20.0f, br.y + br.h * 0.5f, 100u);
+        ig_input_pointer_up(ctx, win, br.x + 20.0f, br.y + br.h * 0.5f, IG_MOUSE_LEFT, 110u);
+        sel.len = 0u;
+        CHECK(bud.clicks == 1 && (!ig_node_get_selected_text(ctx, para, &sel) || sel.len == 0u),
+              "qa-r2(UX): interactive button click/drag is never hijacked by forgiving text selection");
+
+        ig_str_buf_free(&sel);
+        ig_ctx_destroy(ctx);
+    }
+}
+
 int main(void) {
     test_dod_packed_descriptors_and_const_macros();
     test_scene_generational_soa();
@@ -6453,6 +6607,7 @@ int main(void) {
     test_shader_register_glsl_single_source();
     test_track2a_browser_compat_core();
     test_adversarial_qa_r1_regressions();
+    test_adversarial_qa_r2_and_ux_regressions();
 
     printf("test_m1_core: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;

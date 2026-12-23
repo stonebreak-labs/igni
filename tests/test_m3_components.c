@@ -5405,6 +5405,46 @@ static void qa_r1_find_menuitem_hrefs(const ig_ctx_t *ctx, ig_node_t node, int *
     }
 }
 
+static bool qa_r2_comp_resolve_url(void *ud, const char *url, char *out_buf, uint32_t out_cap) {
+    (void)ud;
+    if (!url || !url[0] || !out_buf || out_cap < 2u) return false;
+    if (url[0] == '#') {
+        int n = snprintf(out_buf, out_cap, "https://igni.stonebreak.dev/%s", url);
+        return n > 0 && (uint32_t)n < out_cap;
+    }
+    int n = snprintf(out_buf, out_cap, "%s", url);
+    return n > 0 && (uint32_t)n < out_cap;
+}
+
+typedef struct {
+    char clip[512];
+} qa_r2_clip_mock_t;
+
+static bool qa_r2_comp_clip_set(void *ud, const char *utf8, size_t len) {
+    qa_r2_clip_mock_t *m = (qa_r2_clip_mock_t *)ud;
+    if (!m || !utf8) return false;
+    size_t n = len < sizeof(m->clip) - 1u ? len : sizeof(m->clip) - 1u;
+    memcpy(m->clip, utf8, n);
+    m->clip[n] = '\0';
+    return true;
+}
+
+static void qa_r2_count_menu_items(const ig_ctx_t *ctx, ig_node_t node, int *out_count,
+                                   bool *has_open_tab, bool *has_copy) {
+    if (!ctx || ig_node_is_null(node)) return;
+    ig_a11y_info_t info;
+    if (ig_a11y_get_info(ctx, node, &info) && info.role == IG_A11Y_ROLE_MENUITEM &&
+        ig_node_is_visible(ctx, node)) {
+        (*out_count)++;
+        if (info.label && strcmp(info.label, "Open in new tab") == 0) *has_open_tab = true;
+        if (info.label && strcmp(info.label, "Copy link address") == 0) *has_copy = true;
+    }
+    for (ig_node_t c = ig_node_first_child(ctx, node); !ig_node_is_null(c);
+         c = ig_node_next_sibling(ctx, c)) {
+        qa_r2_count_menu_items(ctx, c, out_count, has_open_tab, has_copy);
+    }
+}
+
 static void test_adversarial_qa_r1_components(void) {
     /* P1-4: Stale open context menu closes before hit-test, returns false on empty canvas,
      * switches cleanly to a second target, and closes on route transitions. */
@@ -5414,8 +5454,9 @@ static void test_adversarial_qa_r1_components(void) {
         memset(&mock, 0, sizeof(mock));
         ig_backend_vtable_t vt;
         memset(&vt, 0, sizeof(vt));
-        vt.ud       = &mock;
-        vt.open_url = qa_r1_comp_open_url;
+        vt.ud          = &mock;
+        vt.open_url    = qa_r1_comp_open_url;
+        vt.resolve_url = qa_r2_comp_resolve_url;
         ig_ctx_set_backend(ctx, &vt);
 
         ig_win_t win = ig_win_create(ctx, "QA_R1_CtxMenu", 800.0f, 500.0f, 1.0f);
@@ -5506,6 +5547,90 @@ static void test_adversarial_qa_r1_components(void) {
     }
 }
 
+static void test_adversarial_qa_r2_link_menu_and_resolve_url(void) {
+    /* 1. Browser host (resolve_url != NULL): Copy link address resolves full URL & keeps Open in new tab */
+    {
+        ig_ctx_t *ctx = ig_ctx_create();
+        qa_r2_clip_mock_t cm;
+        memset(&cm, 0, sizeof(cm));
+        ig_backend_vtable_t vt;
+        memset(&vt, 0, sizeof(vt));
+        vt.ud            = &cm;
+        vt.clipboard_set = qa_r2_comp_clip_set;
+        vt.resolve_url   = qa_r2_comp_resolve_url;
+        ig_ctx_set_backend(ctx, &vt);
+
+        ig_win_t win = ig_win_create(ctx, "QA_R2_WebLinkMenu", 800.0f, 500.0f, 1.0f);
+        ig_node_t lnk = IG_NODE_NULL;
+        IG_MOUNT(ctx, ig_win_root(ctx, win)) {
+            IG_BOX(&(ig_box_t){ .layout = { .w = ig_pct(100.0f), .h = ig_pct(100.0f), .pad = ig_pad_px(20.0f) } }) {
+                lnk = IG_BUTTON(&(ig_btn_t){ .label = "Benchmarks", .href = "#/benchmarks" });
+            }
+        }
+        ig_layout_solve(ctx, win);
+        ig_rect_t r = ig_node_rect(ctx, lnk);
+
+        bool opened = ig_input_context_menu(ctx, win, r.x + r.w * 0.5f, r.y + r.h * 0.5f, 0u, 10u);
+        ig_layout_solve(ctx, win);
+        int cnt = 0; bool has_open = false, has_copy = false;
+        qa_r2_count_menu_items(ctx, ig_win_root(ctx, win), &cnt, &has_open, &has_copy);
+        CHECK(opened && cnt == 2 && has_open && has_copy,
+              "qa-r2(P1-1/P2-1): web host link menu on #/benchmarks shows Open in new tab + Copy link address");
+
+        /* Down x2 -> "Copy link address", Enter -> copies resolved full URL */
+        ig_input_key(ctx, win, IG_KEY_DOWN,  0u, true, 20u);
+        ig_input_key(ctx, win, IG_KEY_DOWN,  0u, true, 30u);
+        ig_input_key(ctx, win, IG_KEY_ENTER, 0u, true, 40u);
+        CHECK(strcmp(cm.clip, "https://igni.stonebreak.dev/#/benchmarks") == 0,
+              "qa-r2(P1-1): Copy link address resolves #/benchmarks to full canonical URL via resolve_url");
+        ig_ctx_destroy(ctx);
+    }
+
+    /* 2. Native desktop (resolve_url == NULL): internal #/ link omits dead Open in new tab, external https:// keeps it */
+    {
+        ig_ctx_t *ctx = ig_ctx_create();
+        qa_r2_clip_mock_t cm;
+        memset(&cm, 0, sizeof(cm));
+        ig_backend_vtable_t vt;
+        memset(&vt, 0, sizeof(vt));
+        vt.ud            = &cm;
+        vt.clipboard_set = qa_r2_comp_clip_set;
+        ig_ctx_set_backend(ctx, &vt);
+
+        ig_win_t win = ig_win_create(ctx, "QA_R2_NativeLinkMenu", 800.0f, 500.0f, 1.0f);
+        ig_node_t int_lnk = IG_NODE_NULL, ext_lnk = IG_NODE_NULL;
+        IG_MOUNT(ctx, ig_win_root(ctx, win)) {
+            IG_ROW(&(ig_row_t){ .pad = ig_pad_px(20.0f), .gap = ig_px(24.0f) }) {
+                int_lnk = IG_BUTTON(&(ig_btn_t){ .label = "Internal", .href = "#/docs" });
+                ext_lnk = IG_BUTTON(&(ig_btn_t){ .label = "External", .href = "https://igni.stonebreak.dev/" });
+            }
+        }
+        ig_layout_solve(ctx, win);
+        ig_rect_t ri = ig_node_rect(ctx, int_lnk);
+        ig_rect_t re = ig_node_rect(ctx, ext_lnk);
+
+        bool o1 = ig_input_context_menu(ctx, win, ri.x + ri.w * 0.5f, ri.y + ri.h * 0.5f, 0u, 10u);
+        ig_layout_solve(ctx, win);
+        int cnt1 = 0; bool has_open1 = false, has_copy1 = false;
+        qa_r2_count_menu_items(ctx, ig_win_root(ctx, win), &cnt1, &has_open1, &has_copy1);
+        CHECK(o1 && cnt1 == 1 && !has_open1 && has_copy1,
+              "qa-r2(P2-1): native desktop omits dead Open in new tab on internal #/docs link");
+
+        ig_input_key(ctx, win, IG_KEY_DOWN,  0u, true, 20u);
+        ig_input_key(ctx, win, IG_KEY_ENTER, 0u, true, 30u);
+        CHECK(strcmp(cm.clip, "#/docs") == 0,
+              "qa-r2(P2-1): native desktop Copy link address falls back cleanly to raw #/docs");
+
+        bool o2 = ig_input_context_menu(ctx, win, re.x + re.w * 0.5f, re.y + re.h * 0.5f, 0u, 40u);
+        ig_layout_solve(ctx, win);
+        int cnt2 = 0; bool has_open2 = false, has_copy2 = false;
+        qa_r2_count_menu_items(ctx, ig_win_root(ctx, win), &cnt2, &has_open2, &has_copy2);
+        CHECK(o2 && cnt2 == 2 && has_open2 && has_copy2,
+              "qa-r2(P2-1): native desktop keeps Open in new tab on external https:// link");
+        ig_ctx_destroy(ctx);
+    }
+}
+
 int main(void) {
     test_doc_megabyte_and_lines();
     test_doc_editing_ime_clipboard_undo();
@@ -5537,6 +5662,7 @@ int main(void) {
     test_round2_callback_scope_disposal_no_uaf();
     test_track2a_macos_shortcuts_context_menu_and_web_flags();
     test_adversarial_qa_r1_components();
+    test_adversarial_qa_r2_link_menu_and_resolve_url();
 
     printf("test_m3_components: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;

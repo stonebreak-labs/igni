@@ -7739,7 +7739,14 @@ static void ig_def_cmenu_link_open(ig_ctx_t *ctx, void *ud) {
 static void ig_def_cmenu_link_copy(ig_ctx_t *ctx, void *ud) {
     (void)ud;
     if (!ctx || !ctx->cmenu_href[0]) return;
-    ig_clipboard_set(ctx, ctx->cmenu_href, strlen(ctx->cmenu_href));
+    char resolved[2048];
+    const char *to_copy = ctx->cmenu_href;
+    if (ctx->has_backend && ctx->backend.resolve_url &&
+        ctx->backend.resolve_url(ctx->backend.ud, ctx->cmenu_href, resolved, (uint32_t)sizeof(resolved)) &&
+        resolved[0]) {
+        to_copy = resolved;
+    }
+    ig_clipboard_set(ctx, to_copy, strlen(to_copy));
 }
 
 static void ig_def_cmenu_text_copy(ig_ctx_t *ctx, void *ud) {
@@ -7764,11 +7771,19 @@ bool ig_default_context_menu_for_node(ig_ctx_t *ctx, ig_win_t win, float x, floa
         ig_context_menu_t *menu = ig_win_menu(ctx, win);
         if (!menu) return false;
         snprintf(ctx->cmenu_href, sizeof(ctx->cmenu_href), "%s", href);
-        const ig_menu_item_t items[2] = {
-            { .label = "Open in new tab",   .on_select = ig_def_cmenu_link_open },
-            { .label = "Copy link address", .on_select = ig_def_cmenu_link_copy },
+        bool can_open_tab = ig_url_is_safe(href) ||
+                            (ctx->has_backend && ctx->backend.resolve_url != NULL);
+        ig_menu_item_t items[2];
+        uint32_t item_count = 0u;
+        if (can_open_tab) {
+            items[item_count++] = (ig_menu_item_t){
+                .label = "Open in new tab", .on_select = ig_def_cmenu_link_open,
+            };
+        }
+        items[item_count++] = (ig_menu_item_t){
+            .label = "Copy link address", .on_select = ig_def_cmenu_link_copy,
         };
-        ig_context_menu_open(menu, x, y, items, 2u);
+        ig_context_menu_open(menu, x, y, items, item_count);
         return ig_context_menu_is_open(menu);
     }
 

@@ -83,12 +83,11 @@ const A11Y_NATIVE_TAGS = {
 
 function sanitizeHref(raw) {
   if (!raw || typeof raw !== "string") return "";
-  const s = raw.trim();
-  if (!s || s.length > 2048 || /[\x00-\x20\x7f"'<>`\\]/.test(s)) return "";
-  if (/^https?:\/\/[^/?#]+/.test(s)) return s;
-  if (/^mailto:[^@?]+@[^@?.]+(?:\.[^@?.]+)+(?:\?.*)?$/.test(s)) return s;
-  if (/^#/.test(s)) return s;
-  if (/^\/(?!\/)/.test(s)) return s;
+  if (raw.length > 2048 || /[\u0000-\u0020\u007F"'<>`\\]/.test(raw) || /\s/.test(raw)) return "";
+  if (/^https?:\/\/[^/?#]+/.test(raw)) return raw;
+  if (/^mailto:[^@?]+@[^@?.]+(?:\.[^@?.]+)+(?:\?.*)?$/.test(raw)) return raw;
+  if (/^#/.test(raw)) return raw;
+  if (/^\/(?!\/)/.test(raw)) return raw;
   return "";
 }
 
@@ -2296,6 +2295,44 @@ export async function mountIgni(canvas, opts = {}) {
 
   // Hidden hierarchical WAI-ARIA accessibility mirror synced from C11 core
   const hostParent = document.getElementById("igni-main") || canvas.closest("main") || canvas.parentElement || document.body;
+
+  // Transparent full-bleed input <div> over pointer-events:none <canvas>:
+  // eliminates bogus browser "Copy image" / "Save image as..." context items on empty space
+  // while keeping exact canvas device-pixel-content-box sizing untouched.
+  const surfaceParent = canvas.parentElement || hostParent;
+  if (surfaceParent && surfaceParent !== document.body) {
+    const pos = window.getComputedStyle ? window.getComputedStyle(surfaceParent).position : "";
+    if (pos === "static") surfaceParent.style.position = "relative";
+  }
+  let inputSurface = surfaceParent ? surfaceParent.querySelector(".ig-input-surface") : null;
+  if (!inputSurface) {
+    inputSurface = document.createElement("div");
+    inputSurface.className = "ig-input-surface";
+    inputSurface.style.cssText =
+      "position:absolute;inset:0;width:100%;height:100%;touch-action:none;" +
+      "outline:none;background:transparent;user-select:none;-webkit-user-select:none;";
+    const surfLabel = canvas.getAttribute("aria-label") || "Igni interactive surface";
+    inputSurface.setAttribute("tabindex", "0");
+    inputSurface.setAttribute("role", "group");
+    inputSurface.setAttribute("aria-label", surfLabel);
+    const owns = canvas.getAttribute("aria-owns");
+    if (owns) {
+      inputSurface.setAttribute("aria-owns", owns);
+      canvas.removeAttribute("aria-owns");
+    }
+    canvas.removeAttribute("tabindex");
+    canvas.setAttribute("aria-hidden", "true");
+    canvas.style.pointerEvents = "none";
+    if (surfaceParent) {
+      if (canvas.nextSibling) surfaceParent.insertBefore(inputSurface, canvas.nextSibling);
+      else surfaceParent.appendChild(inputSurface);
+    }
+  } else {
+    canvas.removeAttribute("tabindex");
+    canvas.setAttribute("aria-hidden", "true");
+    canvas.style.pointerEvents = "none";
+  }
+
   let a11yRoot = document.getElementById("ig-a11y-root");
   if (!a11yRoot) {
     a11yRoot = document.createElement("div");
@@ -2314,7 +2351,7 @@ export async function mountIgni(canvas, opts = {}) {
   const storageSet = (k, v) => { try { if (window.localStorage) window.localStorage.setItem(k, v); } catch {} };
   const storageDel = (k) => { try { if (window.localStorage) window.localStorage.removeItem(k); } catch {} };
 
-  const a11yBridge = new AriaBridge(canvas, a11yRoot, document.getElementById("igni-main"), {
+  const a11yBridge = new AriaBridge(inputSurface, a11yRoot, document.getElementById("igni-main"), {
     onActivate: (nodeId) => {
       if (wasm && wasm.ig_wasm_a11y_activate) {
         wasm.ig_wasm_a11y_activate(nodeId >>> 0);
@@ -2938,6 +2975,19 @@ export async function mountIgni(canvas, opts = {}) {
           return 0;
         }
       },
+      ig_wasm_js_resolve_url: (urlPtr, urlLen, outPtr, outCap) => {
+        if (!urlPtr || urlLen === 0 || !outPtr || outCap === 0) return 0;
+        const url = sanitizeHref(dec.decode(new Uint8Array(mem.buffer, urlPtr, urlLen)));
+        if (!url) return 0;
+        let resolved = url;
+        if (url.startsWith("#") || url.startsWith("/")) {
+          try { resolved = new URL(url, window.location.href).href; } catch { return 0; }
+        }
+        const bytes = enc.encode(resolved);
+        if (bytes.length === 0 || bytes.length > outCap) return 0;
+        new Uint8Array(mem.buffer, outPtr, bytes.length).set(bytes);
+        return bytes.length >>> 0;
+      },
       ig_wasm_js_measure_run: (slot, logicalPx, scale, ptr, len) => {
         const str = dec.decode(new Uint8Array(mem.buffer, ptr, len));
         return atlas.measureRun(slot, logicalPx, scale, str);
@@ -3229,7 +3279,7 @@ export async function mountIgni(canvas, opts = {}) {
     const curStr = CURSORS[cur] || "default";
     if (curStr !== lastCursorStr) {
       lastCursorStr = curStr;
-      canvas.style.cursor = curStr;
+      inputSurface.style.cursor = curStr;
     }
     const wantsFrame = wasm.ig_wasm_wants_frame ? (wasm.ig_wasm_wants_frame() !== 0) : false;
 
@@ -3317,7 +3367,7 @@ export async function mountIgni(canvas, opts = {}) {
     skipLink.addEventListener("click", (ev) => {
       ev.preventDefault();
       if (wasm.ig_wasm_skip_to_main) wasm.ig_wasm_skip_to_main();
-      try { canvas.focus({ preventScroll: true }); } catch { canvas.focus(); }
+      try { inputSurface.focus({ preventScroll: true }); } catch { inputSurface.focus(); }
       schedule();
     });
   }
@@ -3458,7 +3508,7 @@ export async function mountIgni(canvas, opts = {}) {
       }
     } else if (!wantVk && document.activeElement === vkProxy) {
       vkProxy.blur();
-      try { canvas.focus({ preventScroll: true }); } catch { canvas.focus(); }
+      try { inputSurface.focus({ preventScroll: true }); } catch { inputSurface.focus(); }
     }
   }
 
@@ -3499,10 +3549,10 @@ export async function mountIgni(canvas, opts = {}) {
   let activeTouchMode = "none"; // "none" | "pointer" | "touch"
   let activeTouchId = -1;
 
-  canvas.addEventListener("pointerenter", () => {
+  inputSurface.addEventListener("pointerenter", () => {
     cachedRect = canvas.getBoundingClientRect();
   });
-  canvas.addEventListener("pointermove", (ev) => {
+  inputSurface.addEventListener("pointermove", (ev) => {
     const [x, y] = relPos(ev);
     if (ev.pointerType === "touch") {
       if (activeTouchMode === "pointer" && ev.pointerId === activeTouchId) {
@@ -3518,20 +3568,20 @@ export async function mountIgni(canvas, opts = {}) {
     pendingPtrDirty = true;
     schedule();
   });
-  canvas.addEventListener("pointerleave", () => {
+  inputSurface.addEventListener("pointerleave", () => {
     pendingPtrDirty = false;
     if (wasm.ig_wasm_pointer_leave) {
       wasm.ig_wasm_pointer_leave(performance.now());
       schedule();
     }
   });
-  canvas.addEventListener("pointerdown", (ev) => {
+  inputSurface.addEventListener("pointerdown", (ev) => {
     flushPendingPtr();
     if (ev.pointerType === "touch") {
       if (activeTouchMode === "none") {
         cachedRect = canvas.getBoundingClientRect();
         const [x, y] = relPos(ev);
-        try { canvas.setPointerCapture(ev.pointerId); } catch {}
+        try { inputSurface.setPointerCapture(ev.pointerId); } catch {}
         activeTouchMode = "pointer";
         activeTouchId = ev.pointerId;
         lastInputWasTouch = true;
@@ -3545,7 +3595,7 @@ export async function mountIgni(canvas, opts = {}) {
     if (ev.button === 3 || ev.button === 4) return;
     lastInputWasTouch = false;
     if (document.activeElement === vkProxy) vkProxy.blur();
-    canvas.focus();
+    inputSurface.focus();
     if (wasm.ig_wasm_set_mods) wasm.ig_wasm_set_mods(domMods(ev));
     wasm.ig_wasm_pointer_button(x, y, ev.button, 1, performance.now());
     schedule();
@@ -3579,7 +3629,7 @@ export async function mountIgni(canvas, opts = {}) {
 
   // Prevent synthetic touch-compatibility mousedown from stealing focus away from mobile virtual keyboard proxy,
   // and suppress Linux/Windows middle-click autoscroll icon when middle-clicking a link.
-  canvas.addEventListener("mousedown", (ev) => {
+  inputSurface.addEventListener("mousedown", (ev) => {
     if (lastInputWasTouch && document.activeElement === vkProxy) {
       ev.preventDefault();
     }
@@ -3589,7 +3639,7 @@ export async function mountIgni(canvas, opts = {}) {
   });
 
   // TouchEvent fallback (older Safari/WebKit & synthetic TouchEvents)
-  canvas.addEventListener("touchstart", (ev) => {
+  inputSurface.addEventListener("touchstart", (ev) => {
     if (activeTouchMode !== "none" || !ev.touches || ev.touches.length !== 1) return;
     cachedRect = canvas.getBoundingClientRect();
     const t = ev.touches[0];
@@ -3600,7 +3650,7 @@ export async function mountIgni(canvas, opts = {}) {
     if (wasm.ig_wasm_touch_down) wasm.ig_wasm_touch_down(t.identifier, x, y, performance.now());
     schedule();
   }, { passive: true });
-  canvas.addEventListener("touchmove", (ev) => {
+  inputSurface.addEventListener("touchmove", (ev) => {
     if (activeTouchMode !== "none") ev.preventDefault();
     if (activeTouchMode !== "touch") return;
     for (let i = 0; i < ev.changedTouches.length; i++) {
@@ -3613,7 +3663,7 @@ export async function mountIgni(canvas, opts = {}) {
       }
     }
   }, { passive: false });
-  canvas.addEventListener("touchend", (ev) => {
+  inputSurface.addEventListener("touchend", (ev) => {
     if (activeTouchMode === "touch") {
       for (let i = 0; i < ev.changedTouches.length; i++) {
         const t = ev.changedTouches[i];
@@ -3628,12 +3678,12 @@ export async function mountIgni(canvas, opts = {}) {
         }
       }
     }
-    // Suppress browser compatibility mousedown/focus on <canvas> whenever vkProxy is active
+    // Suppress browser compatibility mousedown/focus on inputSurface whenever vkProxy is active
     if (document.activeElement === vkProxy) {
       ev.preventDefault();
     }
   }, { passive: false });
-  canvas.addEventListener("touchcancel", (ev) => {
+  inputSurface.addEventListener("touchcancel", (ev) => {
     if (activeTouchMode !== "touch") return;
     for (let i = 0; i < ev.changedTouches.length; i++) {
       const t = ev.changedTouches[i];
@@ -3647,7 +3697,7 @@ export async function mountIgni(canvas, opts = {}) {
     }
   }, { passive: true });
 
-  canvas.addEventListener("wheel", (ev) => {
+  inputSurface.addEventListener("wheel", (ev) => {
     if (ev.ctrlKey || ev.metaKey) return;
     ev.preventDefault();
     flushPendingPtr();
@@ -3664,7 +3714,8 @@ export async function mountIgni(canvas, opts = {}) {
   }, { passive: false });
 
   // Selective contextmenu pass-through: suppress browser menu ONLY when an Igni node/menu handles it.
-  canvas.addEventListener("contextmenu", (ev) => {
+  // Always schedule() so a stale Igni context menu dismissed on empty space repaints away immediately.
+  inputSurface.addEventListener("contextmenu", (ev) => {
     flushPendingPtr();
     const [x, y] = relPos(ev);
     const handled = wasm.ig_wasm_context_menu
@@ -3672,14 +3723,14 @@ export async function mountIgni(canvas, opts = {}) {
       : 0;
     if (handled !== 0) {
       ev.preventDefault();
-      schedule();
     }
+    schedule();
   });
 
   // Synchronous native clipboard bridge (zero permission prompts across Chrome, Firefox/Zen, Safari)
   const isAppTarget = (t) => {
     if (!t || t === window || t === document || t === document.body || t === document.documentElement) return true;
-    if (t === canvas || t === vkProxy || t === a11yRoot) return true;
+    if (t === canvas || t === inputSurface || t === vkProxy || t === a11yRoot) return true;
     return Boolean(a11yRoot && a11yRoot.contains(t));
   };
   const readWasmClipboardText = () => {
@@ -3825,9 +3876,9 @@ export async function mountIgni(canvas, opts = {}) {
     if (k === 1 && !(m & (2 | 4 | 8))) {
       if ((consumed & 1) !== 0) {
         ev.preventDefault();
-      } else if (ev.shiftKey && document.activeElement !== canvas) {
+      } else if (ev.shiftKey && document.activeElement !== inputSurface) {
         a11yBridge.syncingFocus = true;
-        try { canvas.focus({ preventScroll: true }); } catch { canvas.focus(); }
+        try { inputSurface.focus({ preventScroll: true }); } catch { inputSurface.focus(); }
         a11yBridge.syncingFocus = false;
       }
     } else if ((consumed & 1) !== 0 && !(m & (2 | 4 | 8)) && (k === 4 || k === 11 || k === 12 || k === 13 || k === 14)) {
@@ -3873,6 +3924,7 @@ export async function mountIgni(canvas, opts = {}) {
       return wasm.ig_wasm_shader_render_scale ? wasm.ig_wasm_shader_render_scale() : 1.0;
     },
     vkProxy,
+    inputSurface,
     isTextInputFocused: () => Boolean(wasm.ig_wasm_focus_is_text_input && wasm.ig_wasm_focus_is_text_input() !== 0),
     setGpuTier: (t) => {
       currentGpuTier = Math.max(0, Math.min(2, t | 0));

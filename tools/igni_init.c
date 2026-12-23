@@ -537,7 +537,7 @@ static void write_index_html(FILE *fp, const char *app_name) {
         "</head>\n"
         "<body>\n"
         "  <main id=\"igni-main\" aria-label=\"%s\">\n"
-        "    <canvas id=\"igni-canvas\" tabindex=\"0\" role=\"application\" aria-label=\"%s interactive canvas\" aria-owns=\"ig-a11y-root\"></canvas>\n"
+        "    <canvas id=\"igni-canvas\" tabindex=\"0\" aria-label=\"%s interactive canvas\" aria-owns=\"ig-a11y-root\"></canvas>\n"
         "    <div id=\"ig-a11y-root\" class=\"ig-a11y-overlay\"></div>\n"
         "    <div id=\"igni-status\" role=\"status\" aria-live=\"polite\">Loading %s…</div>\n"
         "  </main>\n"

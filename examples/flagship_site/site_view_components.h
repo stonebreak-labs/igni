@@ -457,7 +457,6 @@ static void cw_on_select_page(ig_ev_t *ev, void *ud) {
     cw_nav_ud_t *d = (cw_nav_ud_t *)ud;
     site_navigate_comp(d->app, (int32_t)d->page_idx);
 }
-static void cw_on_select_page_key(ig_ev_t *ev, void *ud);
 static void cw_on_prev(ig_ev_t *ev, void *ud) {
     (void)ev;
     site_app_t *app = (site_app_t *)ud;
@@ -574,7 +573,6 @@ static void cw_overview_catalog_sync(ig_ctx_t *ctx, void *ud) {
                     }
                     ig_a11y_set_states(ctx, ccard, IG_A11Y_STATE_FOCUSABLE, true);
                     ig_node_on(ctx, ccard, IG_EV_CLICK,    false, cw_on_select_page,     &g_cw_nav_uds[it->page_idx]);
-                    ig_node_on(ctx, ccard, IG_EV_KEY_DOWN, false, cw_on_select_page_key, &g_cw_nav_uds[it->page_idx]);
                     IG_INTO(ccard) {
                         IG_COL(&(ig_col_t){ .gap = ig_rem(0.40f), .w = ig_pct(100.0f) }) {
                             IG_ROW(&(ig_row_t){ .gap = ig_rem(0.40f), .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER, .w = ig_pct(100.0f) }) {
@@ -1766,13 +1764,6 @@ static void cw_mount_page_content(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
     }
 }
 
-static void cw_on_select_page_key(ig_ev_t *ev, void *ud) {
-    if (!ev || (ev->key != IG_KEY_ENTER && ev->key != IG_KEY_SPACE)) return;
-    ev->stop_propagation = true;
-    ev->prevent_default  = true;
-    cw_on_select_page(ev, ud);
-}
-
 /* ── Left Categorized Sidebar with Live Search Filter ── */
 typedef struct {
     site_app_t *app;
@@ -1874,7 +1865,6 @@ static void cw_sidebar_list_sync(ig_ctx_t *ctx, void *ud) {
                     }
                 }
                 ig_node_on(ctx, b, IG_EV_CLICK,    false, cw_on_select_page,     &g_cw_nav_uds[i]);
-                ig_node_on(ctx, b, IG_EV_KEY_DOWN, false, cw_on_select_page_key, &g_cw_nav_uds[i]);
                 if (sel) {
                     ig_node_on_layout(ctx, b, cw_sb_on_active_layout, rt);
                 }

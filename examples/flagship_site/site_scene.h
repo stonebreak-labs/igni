@@ -23,13 +23,6 @@
 /* ==================== Top Navigation Bar & Global Shell ==================== */
 
 static void nav_on_home(ig_ev_t *ev, void *ud)       { (void)ev; site_navigate((site_app_t *)ud, SITE_ROUTE_HOME, -1); }
-static void nav_on_brand_key(ig_ev_t *ev, void *ud) {
-    if (!ev || !ud) return;
-    if (ev->key == IG_KEY_ENTER || ev->key == IG_KEY_SPACE) {
-        site_navigate((site_app_t *)ud, SITE_ROUTE_HOME, -1);
-        ev->stop_propagation = true;
-    }
-}
 static void nav_on_brand_enter(ig_ev_t *ev, void *ud) {
     (void)ud;
     if (!ev || !ev->ctx || !ig_node_is_alive(ev->ctx, ev->current_target)) return;
@@ -579,7 +572,6 @@ static void site_app_mount_into(ig_ctx_t *ctx, ig_win_t win, ig_node_t mount_roo
                 ig_a11y_set_href(ctx, brand_link, "#/");
                 ig_a11y_set_states(ctx, brand_link, IG_A11Y_STATE_FOCUSABLE, true);
                 ig_node_on(ctx, brand_link, IG_EV_CLICK,         false, nav_on_home,        app);
-                ig_node_on(ctx, brand_link, IG_EV_KEY_DOWN,      false, nav_on_brand_key,   app);
                 ig_node_on(ctx, brand_link, IG_EV_POINTER_ENTER, false, nav_on_brand_enter, NULL);
                 ig_node_on(ctx, brand_link, IG_EV_POINTER_LEAVE, false, nav_on_brand_leave, NULL);
 

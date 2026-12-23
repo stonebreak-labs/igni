@@ -784,6 +784,9 @@ struct ig_ctx {
     /* Selectable static/rich text drag-highlight state */
     ig_node_t           active_text_sel_node;
     bool                 text_sel_dragging;
+    bool                 text_sel_fallback_pending;
+    ig_win_t            text_sel_fallback_win;
+    ig_node_t           text_sel_fallback_hit;
 
     /* Interactive scrollbar hover/drag + anti-scroll-hijack latching */
     ig_node_t           sb_hover_node;

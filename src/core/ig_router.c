@@ -1,5 +1,6 @@
 #include "ig_internal.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -299,8 +300,8 @@ static void ig_router_capture_scroll(ig_router_rt_t *rt) {
     rt->hist[rt->hist_cursor].scroll_y = lo->scroll_y;
 }
 
-static void ig_router_apply_anchor_now(ig_router_rt_t *rt, const char *anchor) {
-    if (!rt || !rt->ctx || !anchor || !anchor[0]) return;
+static bool ig_router_apply_anchor_ex(ig_router_rt_t *rt, const char *anchor, bool smooth) {
+    if (!rt || !rt->ctx || !anchor || !anchor[0]) return false;
     ig_node_t target = IG_NODE_NULL;
     for (uint32_t i = 0u; i < rt->anchor_count; i++) {
         if (strcmp(rt->anchors[i].name, anchor) == 0 &&
@@ -309,17 +310,30 @@ static void ig_router_apply_anchor_now(ig_router_rt_t *rt, const char *anchor) {
             break;
         }
     }
-    if (ig_node_is_null(target)) return;
+    if (ig_node_is_null(target)) return false;
     ig_node_t sc = ig_router_find_scroll_ancestor(rt->ctx, target);
     if (ig_node_is_null(sc)) sc = ig_router_find_scroll_rec(rt->ctx, rt->outlet, 0u);
-    if (ig_node_is_null(sc)) return;
+    if (ig_node_is_null(sc)) return false;
 
     const ig_layout_out_t *slo = ig_node_get_rect_out(rt->ctx, sc);
     const ig_layout_out_t *tlo = ig_node_get_rect_out(rt->ctx, target);
-    if (!slo || !tlo) return;
+    if (!slo || !tlo || slo->rect.h <= 0.5f) return false;
     float desired_y = (tlo->rect.y - slo->rect.y) + slo->scroll_y - 12.0f;
     if (desired_y < 0.0f) desired_y = 0.0f;
-    ig_node_set_scroll(rt->ctx, sc, slo->scroll_x, desired_y);
+    if (smooth) {
+        float cur_y = slo->scroll_anim_active ? slo->scroll_target_y : slo->scroll_y;
+        float dy = desired_y - cur_y;
+        if (fabsf(dy) > 0.5f) {
+            (void)ig_scroll_by_smooth(rt->ctx, sc, 0.0f, dy);
+        }
+    } else {
+        ig_node_set_scroll(rt->ctx, sc, slo->scroll_x, desired_y);
+    }
+    return true;
+}
+
+static void ig_router_apply_anchor_now(ig_router_rt_t *rt, const char *anchor) {
+    (void)ig_router_apply_anchor_ex(rt, anchor, false);
 }
 
 static void ig_router_post_layout(ig_ctx_t *ctx) {
@@ -548,11 +562,14 @@ static void ig_router_navigate_once(ig_router_rt_t *rt, const char *raw_path,
         ig_router_capture_scroll(rt);
     }
 
-    /* Same path + different anchor: smooth anchor scroll without tearing down route */
+    /* Same path: scroll smoothly to #anchor or back to y = 0 without tearing down route */
     if (rt->active_route_idx != -2 && !rt->last_chunk_failed && rt->waiting_chunk[0] == '\0' &&
         strcmp(rt->cur_path, norm_path) == 0) {
         bool anchor_changed = (strcmp(rt->cur_anchor, norm_anchor) != 0);
         snprintf(rt->cur_anchor, sizeof(rt->cur_anchor), "%s", norm_anchor);
+        if (!ig_win_is_null(rt->win)) {
+            ig_win_close_open_menu(ctx, rt->win);
+        }
         if (anchor_changed) {
             if (push_hist) {
                 if (rt->hist_cursor + 1 < (int32_t)rt->hist_count) {
@@ -578,17 +595,30 @@ static void ig_router_navigate_once(ig_router_rt_t *rt, const char *raw_path,
                          "%s", norm_anchor);
             }
             if (sync_url) ig_router_sync_backend_url(rt, url_replace);
-            if (restore_scroll && ig_node_is_alive(ctx, rt->outlet)) {
-                ig_node_t sn = ig_router_find_scroll_rec(ctx, rt->outlet, 0u);
-                if (!ig_node_is_null(sn)) ig_node_set_scroll(ctx, sn, saved_sx, saved_sy);
-                rt->pending_scroll_restore = true;
-                rt->pending_scroll_x       = saved_sx;
-                rt->pending_scroll_y       = saved_sy;
-                rt->pending_anchor_scroll  = false;
-            } else if (norm_anchor[0] && ig_node_is_alive(ctx, rt->outlet)) {
-                ig_router_apply_anchor_now(rt, norm_anchor);
+        }
+        if (restore_scroll && ig_node_is_alive(ctx, rt->outlet)) {
+            ig_node_t sn = ig_router_find_scroll_rec(ctx, rt->outlet, 0u);
+            if (!ig_node_is_null(sn)) ig_node_set_scroll(ctx, sn, saved_sx, saved_sy);
+            rt->pending_scroll_restore = true;
+            rt->pending_scroll_x       = saved_sx;
+            rt->pending_scroll_y       = saved_sy;
+            rt->pending_anchor_scroll  = false;
+        } else if (norm_anchor[0] && ig_node_is_alive(ctx, rt->outlet)) {
+            if (!ig_router_apply_anchor_ex(rt, norm_anchor, true)) {
                 rt->pending_anchor_scroll = true;
                 snprintf(rt->pending_anchor, sizeof(rt->pending_anchor), "%s", norm_anchor);
+            }
+        } else if ((push_hist || replace_hist || anchor_changed) && ig_node_is_alive(ctx, rt->outlet)) {
+            /* Clicking the active nav tab or brand logo smoothly scrolls the main view back to top */
+            ig_node_t sn = ig_router_find_scroll_rec(ctx, rt->outlet, 0u);
+            if (!ig_node_is_null(sn)) {
+                const ig_layout_out_t *slo = ig_node_get_rect_out(ctx, sn);
+                if (slo) {
+                    float cur_y = slo->scroll_anim_active ? slo->scroll_target_y : slo->scroll_y;
+                    if (cur_y > 0.5f) {
+                        (void)ig_scroll_by_smooth(ctx, sn, 0.0f, -cur_y);
+                    }
+                }
             }
         }
         return;

@@ -435,24 +435,6 @@ static void home_on_dest_click(ig_ev_t *ev, void *ud) {
     ig_router_go(ev->ctx, du->path);
 }
 
-static void home_on_dest_key(ig_ev_t *ev, void *ud) {
-    if (!ev || !ev->ctx) return;
-    if (ev->key == IG_KEY_ENTER || ev->key == IG_KEY_SPACE) {
-        home_on_dest_click(ev, ud);
-        ev->stop_propagation = true;
-        ev->prevent_default  = true;
-    }
-}
-
-static void home_on_why_key(ig_ev_t *ev, void *ud) {
-    if (!ev || !ev->ctx) return;
-    if (ev->key == IG_KEY_ENTER || ev->key == IG_KEY_SPACE) {
-        home_on_go_manifesto(ev, ud);
-        ev->stop_propagation = true;
-        ev->prevent_default  = true;
-    }
-}
-
 static void home_open_ext_url(ig_ctx_t *ctx, site_app_t *app, const char *url, const char *toast) {
     if (!ctx || !url) return;
     if (!ig_open_url(ctx, url)) {
@@ -755,7 +737,6 @@ static void home_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                             ig_a11y_set_href(ctx, why_link, "#/manifesto");
                             ig_a11y_set_states(ctx, why_link, IG_A11Y_STATE_FOCUSABLE, true);
                             ig_node_on(ctx, why_link, IG_EV_CLICK,         false, home_on_go_manifesto, app);
-                            ig_node_on(ctx, why_link, IG_EV_KEY_DOWN,      false, home_on_why_key,      app);
                             ig_node_on(ctx, why_link, IG_EV_POINTER_ENTER, false, home_on_link_enter,   NULL);
                             ig_node_on(ctx, why_link, IG_EV_POINTER_LEAVE, false, home_on_link_leave,   NULL);
                             ig_router_wire_prefetch(ctx, why_link, "/manifesto");
@@ -1203,7 +1184,6 @@ static void home_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                                     ig_a11y_set_states(ctx, tile, IG_A11Y_STATE_FOCUSABLE, true);
                                     if (duds) {
                                         ig_node_on(ctx, tile, IG_EV_CLICK,         false, home_on_dest_click, &duds[ci]);
-                                        ig_node_on(ctx, tile, IG_EV_KEY_DOWN,      false, home_on_dest_key,   &duds[ci]);
                                     }
                                     ig_node_on(ctx, tile, IG_EV_POINTER_ENTER, false, home_on_pill_enter, NULL);
                                     ig_node_on(ctx, tile, IG_EV_POINTER_LEAVE, false, home_on_pill_leave, NULL);

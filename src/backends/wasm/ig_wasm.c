@@ -34,6 +34,8 @@ extern void     ig_wasm_js_clipboard_set(const char *ptr, uint32_t len);
 extern void     ig_wasm_js_set_hash(const char *ptr, uint32_t len);
 extern void     ig_wasm_js_set_title(const char *ptr, uint32_t len);
 extern uint32_t ig_wasm_js_open_url(const char *ptr, uint32_t len);
+extern uint32_t ig_wasm_js_resolve_url(const char *url_ptr, uint32_t url_len,
+                                       char *out_ptr, uint32_t out_cap);
 extern void     ig_wasm_js_router_sync(const char *url_ptr, uint32_t url_len,
                                        const char *title_ptr, uint32_t title_len,
                                        uint32_t mode, uint32_t replace);
@@ -150,6 +152,7 @@ static uint32_t        g_a11y_last_wins   = 0u;
 static bool            g_a11y_dirty_pending = false;
 static bool            g_a11y_force_sync    = false;
 static double          g_a11y_last_sync_ms  = 0.0;
+static bool            g_prev_anim_active   = false;
 static double          g_last_resize_ms     = 0.0;
 static int             g_pending_gpu_tier       = -1;
 static int             g_pending_reduced_motion = -1;
@@ -562,6 +565,16 @@ static bool wasm_open_url(void *ud, const char *url) {
     (void)ud;
     if (!ig_url_is_safe_href(url)) return false;
     return ig_wasm_js_open_url(url, (uint32_t)strlen(url)) != 0u;
+}
+
+static bool wasm_resolve_url(void *ud, const char *url, char *out_buf, uint32_t out_cap) {
+    (void)ud;
+    if (!url || !url[0] || !out_buf || out_cap < 2u) return false;
+    if (!ig_url_is_safe_href(url)) return false;
+    uint32_t n = ig_wasm_js_resolve_url(url, (uint32_t)strlen(url), out_buf, out_cap - 1u);
+    if (n == 0u || n >= out_cap) return false;
+    out_buf[n] = '\0';
+    return true;
 }
 
 static uint32_t wasm_font_slot(bool monospace, uint8_t weight) {
@@ -1612,6 +1625,7 @@ int ig_wasm_init(float w, float h, float scale) {
     vt.clipboard_get     = wasm_clipboard_get;
     vt.clipboard_set     = wasm_clipboard_set;
     vt.open_url          = wasm_open_url;
+    vt.resolve_url       = wasm_resolve_url;
     vt.load_system_theme = wasm_load_system_theme;
     vt.sync_a11y_changes = wasm_sync_a11y;
     vt.router_sync_url   = wasm_router_sync_url;
@@ -1757,6 +1771,8 @@ uint32_t ig_wasm_context_menu(float x, float y, uint32_t mods, double now_ms) {
     if (handled) {
         g_force_redraw = true;
         g_a11y_force_sync = true;
+    } else {
+        g_a11y_dirty_pending = true;
     }
     return handled ? 1u : 0u;
 }
@@ -2099,6 +2115,14 @@ int ig_wasm_step_frame(double now_ms) {
     (void)ig_async_drain(g_ctx);
     (void)ig_timers_tick(g_ctx, (uint64_t)now_ms);
     bool anim = ig_anim_tick(g_ctx, dt);
+    bool anim_finished = (g_prev_anim_active && !anim);
+    g_prev_anim_active = anim;
+    if (anim_finished) {
+        g_a11y_dirty_pending = true;
+        g_a11y_force_sync    = true;
+    } else if (anim && (g_a11y_last_sync_ms <= 0.0 || (now_ms - g_a11y_last_sync_ms) >= 150.0)) {
+        g_a11y_dirty_pending = true;
+    }
     if (ig_ctx_has_active_frame_cbs(g_ctx)) {
         ig_ctx_tick_frames(g_ctx, now_ms);
     }
@@ -2146,7 +2170,7 @@ int ig_wasm_step_frame(double now_ms) {
     /* Rate-limit layout-only ARIA DOM rebuilds during rapid hover/inspector/animation sweeps (~5 Hz max)
      * while keeping structural, focus, and value changes immediate. */
     bool layout_throttled = (!any_struct_or_val && g_a11y_last_sync_ms > 0.0 &&
-                             (now_ms - g_a11y_last_sync_ms) < 180.0);
+                             (now_ms - g_a11y_last_sync_ms) < 150.0);
     if (any_layout || any_struct_or_val) {
         g_a11y_dirty_pending = true;
     }

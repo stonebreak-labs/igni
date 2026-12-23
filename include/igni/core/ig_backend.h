@@ -50,6 +50,9 @@ typedef struct ig_backend_vtable {
     /* Open validated external http/https URL in OS browser or new tab */
     bool (*open_url)(void *ud, const char *url);
 
+    /* Optional canonical URL resolver (e.g. browser resolves "#/docs" -> "https://host/#/docs") */
+    bool (*resolve_url)(void *ud, const char *url, char *out_buf, uint32_t out_cap);
+
     /* System font & theme discovery */
     ig_theme_loader_fn load_system_theme;
 
