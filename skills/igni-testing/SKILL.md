@@ -3,16 +3,17 @@ name: igni-testing
 description: >-
   Complete zero-browser, zero-Python pure-C11 developer & agent testing playbook for
   Igni. Centers on the live hot-reload igni workbench co-development workflow
-  (breakpoints, zoom, Element Inspector, Figma-style inline review comments) backed by
-  igni lint, multi-DPI igni verify (--dpi 1.0,1.25,1.5 & optional --wasm <site_dir>), igni audit, Playwright-grade
-  igni ctl (run, locators, hover-label, move-sweep, drag-label, touch-swipe, touch-tap,
-  dpi, wait, screenshot-node, screenshot-full, comments, assertions, trace), igni learn,
-  and igni doctor --check-drift.
+  (breakpoints, zoom, Element Inspector, Figma-style inline review comments, native A/B Review)
+  backed by igni lint, igni shader check, multi-DPI igni verify (--dpi 1.0,1.25,1.5 & opt-in
+  pre-release --wasm <site_dir>), igni audit, Playwright-grade igni ctl (run, locators,
+  hover-label, move-sweep, drag-label, touch-swipe, touch-tap, dpi, wait, screenshot-node,
+  screenshot-full, comments, ab, assertions, trace), igni learn, and igni doctor --check-drift
+  (including the zero-browser WASM binary chunk contract checker).
 ---
 
 # Igni Testing Playbook
 
-Every test, hot-reload, and verification tool in Igni ships inside **one compiled pure-C11 binary (`bin/igni`, plus `354 KB` static `bin/musl/igni` for CI)** with machine-readable `--json` output — **zero browser, zero Node, and zero Python**.
+Every test, hot-reload, shader, and verification tool in Igni ships inside **one compiled pure-C11 binary (`bin/igni`, plus `430 KB` static `bin/musl/igni` for CI)** with machine-readable `--json` output — **zero browser, zero Node, and zero Python**.
 
 Start UI work inside **`igni workbench`** so humans and agents share one live visual canvas, then let `igni lint`, `igni verify`, `igni audit`, `igni ctl`, and `igni doctor --check-drift` act as the automated mechanical safety net around the studio.
 
@@ -35,9 +36,11 @@ make build/demo_mod.so flagship-mod
 
 # 3. Iterate live with < 2 ms route-preserving .so hot-reloads, Breakpoint
 #    (Full/XS/SM/MD/LG), Zoom (100%/125%/150%), Dark/Light, Element Inspector
-#    (Ctrl+Shift+I), and Figma-style Inline Review Comments (Ctrl+Shift+C):
+#    (Ctrl+Shift+I), Figma-style Inline Review Comments (Ctrl+Shift+C), and
+#    Native A/B Review (Ctrl+Shift+A):
 ./bin/igni ctl --sock /tmp/igni-workbench.sock workbench-status
 ./bin/igni ctl --sock /tmp/igni-workbench.sock comments --open
+./bin/igni ctl --sock /tmp/igni-workbench.sock ab
 ./bin/igni ctl --sock /tmp/igni-workbench.sock route "#/studio"
 ./bin/igni ctl --sock /tmp/igni-workbench.sock locators interactive
 ./bin/igni ctl --sock /tmp/igni-workbench.sock reload        # Rebuilds & swaps .so in < 2 ms, keeping route/state!
@@ -53,7 +56,12 @@ Headless workbench verification works identically through `igni ctl run`:
   -- --module build/flagship_site_mod.so
 ```
 
-### 1.1 Mandatory Interactive Coverage Rules (Host Chrome, Carets & Stateful Exploration)
+### 1.1 Tight Collaborative Feedback Loops & Native A/B Review (`Ctrl+Shift+A`)
+- **Work in small, visible increments:** Reload live changes continuously into `igni workbench --live` rather than editing blind for a giant reveal.
+- **Present copy & layout choices in A/B Review:** Register focused options with `ig_ab_register()` (0 = Original), inspect live scene-tree diff highlights and word-level diffs in the Workbench Review tab (`Alt+1..Alt+6`, `Hold to Peek Original`), read picks via `igni ctl ab`, bake winners into production code, and strip temporary A/B hooks before sign-off.
+- **Shader portability check:** Whenever editing custom `.frag` shaders, run `./bin/igni shader check --json <file.frag>` (see `skills/igni-shaders/SKILL.md`) before hot-reloading.
+
+### 1.2 Mandatory Interactive Coverage Rules (Host Chrome, Carets & Stateful Exploration)
 - **Automated stateful exploration & mouse↔keyboard handoffs (zero Frame-0 blind spots):** Before any UI sign-off, exercise every live interactive control, every opened overlay state (popovers, modals, drawers, selects, context menus — all clamped inside their enclosing `ig_node_is_portal_root()` stage), and every mouse↔keyboard transition — asserting visible focus-ring transitions on keyboard-mode entry, zero silent `Tab`/`Shift+Tab` stalls or keyboard traps, context-aware `Tab` resumption after clicking non-focusable content, and zero WCAG/layout/portal-containment violations inside every reached state. Never treat Frame-0 static matrices or keyboard-only happy paths as sufficient.
 - **Exercise every host wrapper control:** When testing host shells like `igni workbench`, click and visually verify *every* host toolbar button (`Full`/`XS`/`SM`/`MD`/`LG`, zoom presets `100%`/`125%`/`150%`, `Reload`, `Inspector`, `Comment`, `Pins`, `Theme`) in addition to the hosted app — never leave host chrome untested.
 - **Zoom-crop text carets & inline code chips via `screenshot-node`:** Whenever testing or modifying text inputs, `IG_TEXTAREA`, code editors, or `IG_PROSE` inline code chips, capture a close-up `screenshot-node` crop and visually verify the caret sits cleanly between characters without overlapping glyph stems and inline pill chips never collide with surrounding `(`, `)`, or `,` punctuation.
@@ -167,11 +175,12 @@ Automatically spawns the app with `--headless --ctl-sock <tmp>`, waits until `pi
   - `clipboard` / `clipboard-set <text>` — inspect or populate the runtime clipboard buffer for Copy/Paste testing.
   - `route [hash]` — read current route or navigate (`#/manifesto`, `#/studio`, `#/components/sliders`, etc.).
   - `state`, `tree`, `audit`, `inspect`, `trace [on|off|clear]`.
-- **Workbench Inline Visual Review Comments (Human ↔ Agent Collaboration):**
+- **Workbench Inline Visual Review Comments & Native A/B Review (Human ↔ Agent Collaboration):**
   - `comments [--open]` — list all (or only unresolved) visual review pins with anchored element metadata (`role`, `label`, `rect`, `route`, `viewport`) as JSON.
   - `comment-add <x> <y> <text...>` — drop a numbered Figma-style review pin at `(x, y)` anchored to the hosted element.
   - `comment-resolve <id> [reply...]` — mark review comment `#id` resolved with an optional agent reply.
   - `comment-reopen <id>` / `comment-delete <id>` / `comment-clear` — reopen, delete, or clear review comments.
+  - `ab` / `ab-select <idx>` / `ab-pick <idx>` — inspect registered Workbench A/B review decks, switch options live (`< 0.1 ms`), and read founder picks.
 - **100% Human Input Parity (Pointer, Touch & Keyboard):**
   - Pointer & Hover: `hover <x> <y>`, `hover-label <label>`, `move-sweep <x0> <y0> <x1> <y1> <steps> <step_ms>` (interpolated trajectory reporting cursor & tooltip transitions).
   - Clicks & Buttons: `click`, `rclick`, `mclick`, `dblclick`, `tripleclick`, `click-label`, `rclick-label`, `dblclick-label`, `tripleclick-label`, `mouse-down`, `mouse-up`.
@@ -231,8 +240,9 @@ Feed JSON failures from `igni lint`, `igni verify`, or `igni audit` into a dedup
 
 **Zero-Node / Zero-Python Pure-C11 Verification Principle:** Core layout, touch physics, fractional-DPI wrapping, and WCAG rules MUST validate **100% natively in pure C11 without a browser, Node, or Python** (`igni verify --dpi`, `igni ctl touch-swipe`, `igni audit --explore`, `igni doctor --check-drift`). Under the **Thin-Host Law**, platform glue (`wayland`, `wasm`, `site/igni_host.js`) only forwards raw OS events and executes pre-computed draw commands. When verifying shipped WebAssembly builds end-to-end against real browser engines (Chromium WebGL2/WebGPU and Zen/Firefox BiDi), use the built-in pure-C11 `igni verify --wasm <site_dir>` parity gate — never Node, Playwright, or Python scripts.
 
-1. **Toolchain, API & Web-Shell zero-drift check:** `./bin/igni doctor --check-drift --json`
-   - Verifies zero retired Clay or legacy CLI references, header/schema/API-doc sync, and Web-Shell hygiene on `site/index.html` + `site/igni_host.js` (`100dvh` instead of static `100vh`, `visualViewport` resize tracking, `overscroll-behavior: none`, `GlyphAtlas` physical-pixel rounding parity, and zero duplicated JS touch-momentum physics).
-2. **Full native C11 CI (`gcc`, `clang`, `musl-gcc -static`, `wasm32`, `ASan+UBSan+LSan`):** `make check`
-3. **Fractional-DPI & native touch verification:** Run `igni verify --dpi 1.0,1.25,1.5` and `igni ctl` `dpi <scale>` / `touch-swipe` / `touch-tap` journeys directly against headless Vulkan binaries.
-4. **Visual PNG inspection:** Capture viewport, full-page (`screenshot-full`), and cropped control (`screenshot-node`) PNGs and inspect them directly via `read_file` before final sign-off.
+1. **Toolchain, API, Web-Shell & WASM Chunk Contract zero-drift check:** `./bin/igni doctor --check-drift --json` (or standalone `./bin/igni doctor --check-wasm-chunks --json`)
+   - Verifies zero retired Clay or legacy CLI references, header/schema/API-doc sync, Mobile Web-Shell hygiene (`100dvh`, `visualViewport`, `overscroll-behavior: none`, `GlyphAtlas` physical-pixel parity, zero duplicated JS touch physics), AND runs the **pure-C11 WASM binary chunk contract checker** directly over `site/igni_site.wasm` + `site/chunks/igni_site_*.wasm` (0 unresolved imports `WASM_CHUNK_IMPORT_DRIFT`, 0 core duplication `WASM_CHUNK_CORE_DUP`, and hard byte caps `WASM_SIZE_CAP` — 100% browser-free!).
+2. **Full native C11 CI (`gcc`, `clang`, `musl-gcc -static`, `wasm32`, `ASan+UBSan+LSan`, 100% browser-free):** `make check`
+3. **Opt-in pre-release browser parity spot-check:** `./bin/igni verify --bin ./bin/<app> --wasm ./site --browser all --require-webgpu` (verifies Chromium WebGPU, Chromium WebGL2, and Zen Browser before publishing releases).
+4. **Fractional-DPI & native touch verification:** Run `igni verify --dpi 1.0,1.25,1.5` and `igni ctl` `dpi <scale>` / `touch-swipe` / `touch-tap` journeys directly against headless Vulkan binaries.
+5. **Visual PNG inspection:** Capture viewport, full-page (`screenshot-full`), and cropped control (`screenshot-node`) PNGs and inspect them directly via `read_file` before final sign-off.

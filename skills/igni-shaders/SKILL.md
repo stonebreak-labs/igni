@@ -1,0 +1,127 @@
+---
+name: igni-shaders
+description: >-
+  Focused engineering playbook for authoring single-source cross-backend Igni GPU
+  fragment shaders (IG_SHADER_CANVAS) with igni shader init/check/compile. Enforces
+  the portable GLSL 450 fragment subset (512-byte IgShaderUbo, premultiplied linear
+  out_color, uniform-only derivatives, SH001..SH010), linear-light optical craft
+  (Porter-Duff compositing, blue-noise dithering, early-outs), 0% idle CPU &
+  prefers-reduced-motion gating, Dynamic Resolution Scaling (DRS), GPU capability
+  tiering, and live Workbench + Vulkan/WebGPU/WebGL2 cross-backend verification.
+---
+
+# Igni Custom GPU Shaders Skill
+
+Every custom fragment shader in Igni (`IG_SHADER_CANVAS` / `<igni/short.h>` `SHADER_CANVAS`) is authored **once** in portable Vulkan GLSL 450 (`.frag`) and compiled by **`igni shader`** into DEFLATE-packed Vulkan SPIR-V for native builds plus plain minified WebGPU WGSL and WebGL2 GLSL ES 3.00 for WASM (so HTTP Brotli cross-compresses both web targets to the smallest real wire transfer without browser inflate; pass `--deflate-wasm` if optimizing raw uncompressed `.wasm` disk bytes instead) into one target-guarded C11 header.
+
+**Never hand-write or maintain duplicate `.wgsl` or `_webgl2.frag` files.**
+
+---
+
+## 1. Single-Source Authoring Loop (`igni shader`)
+
+```bash
+# 1. Scaffold a portable starter fragment shader with the locked 512-byte ABI
+./bin/igni shader init shaders/my_fx.frag
+
+# 2. Lint portability, types, and uniform-flow derivatives (exact line:col fix hints)
+./bin/igni shader check --json shaders/my_fx.frag
+
+# 3. Transpile, minify, DEFLATE-pack SPIR-V for native (plain minified WGSL/WebGL2 for Brotli-served WASM),
+#    and emit one target-guarded C11 header (pass `--deflate-wasm` to DEFLATE-pack web targets too, or `--no-deflate`)
+./bin/igni shader compile shaders/my_fx.frag --out build/shaders/my_fx.h --prefix my_fx
+```
+
+Then include the generated header, register once, and mount `SHADER_CANVAS`:
+
+```c
+#include <igni/short.h>
+#include "shaders/my_fx.h"
+
+/* Register once (transparently inflates DEFLATE payload for the active GPU backend) */
+ig_shader_desc_t desc = ig_shader_desc_my_fx("app.my_fx");
+ig_shader_t sh = ig_shader_register(ctx, &desc);
+
+/* Mount in exact retained scene Z-order alongside glass, cards, and text */
+ig_node_t cv = SHADER_CANVAS(
+    .shader      = sh,
+    .w           = pct(100.0f),
+    .h           = rem(12.0f),
+    .radius_rem  = 0.65f,
+    .animate_sig = state->playing.sig,
+    .on_frame    = on_my_fx_frame,
+    .on_frame_ud = state,
+    .a11y_label  = "Live shader visualization",
+);
+```
+
+Inside `on_my_fx_frame`, push up to **96 floats** (`u_params[0..23]`) with **`0` layout passes**:
+```c
+static void on_my_fx_frame(ig_ctx_t *ctx, double now_ms, double dt_sec, void *ud) {
+    (void)dt_sec;
+    my_state_t *s = (my_state_t *)ud;
+    float p[4] = { (float)(now_ms * 0.001), s->gain, s->intensity, 1.0f };
+    ig_shader_canvas_set_params(ctx, s->cv, p, 4u);
+}
+```
+
+---
+
+## 2. Portable GLSL 450 Fragment Subset Contract
+
+All Igni custom shaders share one locked **512-byte (`std140`) uniform block** and stage I/O:
+
+- **Uniform Block (`IgShaderUbo`, `set = 0, binding = 0`):**
+  - `vec4 u_rect_px` — `(x, y, w, h)` in logical pixels
+  - `vec4 u_clip_rect` — active ancestor clip rectangle `(x, y, w, h)`
+  - `vec4 u_clip_radii` — clip rounded corners `(tl, tr, br, bl)`
+  - `vec4 u_radii` — canvas rounded corners `(tl, tr, br, bl)`
+  - `vec4 u_time_dpi` — `(time_sec, dpi_scale, viewport_w, viewport_h)`
+  - `vec4 u_flags` — `(is_dark, opacity, reduced_motion, gpu_tier)`
+  - `vec4 u_theme_bg` — linear-light theme base background RGBA
+  - `vec4 u_theme_accent` — linear-light theme accent RGBA
+  - `vec4 u_params[24]` — 96 user-defined floats written via `ig_shader_canvas_set_params()`
+- **Inputs & Output:**
+  - `layout(location = 0) in vec2 v_uv;` — normalized `[0..1]` canvas coordinates
+  - `layout(location = 1) in vec2 v_local_px;` — pixel coordinates relative to canvas top-left
+  - `layout(location = 2) in vec2 v_screen_px;` — window logical pixel coordinates
+  - `layout(location = 0) out vec4 out_color;` — **premultiplied linear-light RGBA** (`vec4(rgb * a, a)`)
+- **Portability & Diagnostic Codes (`SH001..SH010`):**
+  - `SH001`: Missing `#version 450` header or invalid shader version directive.
+  - `SH002`: Disallowed non-portable construct (samplers/textures, SSBOs, `double`, `#define` macros, recursion, `discard` inside incompatible scopes, `inout` aliasing).
+  - `SH003`: Invalid or mismatched `IgShaderUbo`, input (`v_uv`/`v_local_px`/`v_screen_px`), or `out_color` ABI declaration.
+  - `SH004`: Lexer or parser syntax error.
+  - `SH005`: Undefined identifier or function.
+  - `SH006`: Type mismatch or implicit int-to-float conversion — **always write explicit float literals (`1.0`, `0.5`, `float(i)`), never bare `1` in float math** (strict WGSL parity).
+  - `SH007`: Non-uniform control flow around screen-space derivatives (`fwidth`, `dFdx`, `dFdy`) — compute derivatives outside data-dependent branches so WGSL uniformity analysis succeeds cleanly.
+  - `SH008`: Built-in intrinsic arity or argument-type mismatch (`sin`, `cos`, `atan`, `exp`, `pow`, `mix`, `clamp`, `smoothstep`, `mod`, `dot`, `length`, `cross`, `reflect`, `refract`, `transpose`, `determinant`, etc.).
+  - `SH009`: Out-of-bounds vector swizzle or constant array index (`u_params[0..23]`).
+  - `SH010`: Missing or malformed `void main()` entry point.
+
+---
+
+## 3. Optical Craft & Linear-Light Compositing Discipline
+
+Igni composites into linear-light **`RGBA16F`** with **4× MSAA** across Vulkan, WebGPU, and WebGL2:
+
+1. **Premultiplied Linear Alpha (No Dark Halos):** Always compute radiance in linear light and output `out_color = vec4(color_lin * alpha, alpha);`. Never emit unpremultiplied RGB or sRGB-encoded colors directly into `out_color` (theme uniforms `u_theme_bg` / `u_theme_accent` are already linear).
+2. **Respect Canvas & Clip Rounded Corners:** Always evaluate the SDF rounded-rect mask against `u_radii` and `u_clip_rect`/`u_clip_radii` (preserved from `igni shader init`) and multiply final `alpha` by `u_flags.y` (node opacity) so rounded clips and fade transitions stay seamless.
+3. **Eliminate 8-Bit Gradient Banding:** Add subtle screen-space blue-noise / triangular-PDF dithering (`±0.5 / 255.0` around final linear-to-output transitions) on smooth dark gradients and subtle glows so 8-bit swapchains never band.
+4. **WCAG Contrast Under Foreground Text:** When authoring decorative ambient backdrops (`.decorative = true`), keep luminance contrast behind any overlaid `IG_TOK_FG_PRIMARY` / `IG_TOK_FG_SECONDARY` text `>= 4.5:1` across all 4 built-in themes (Dark & Light) by adapting intensity via `u_flags.x` (`is_dark`).
+
+---
+
+## 4. Performance, `0%` Idle CPU & Adaptive GPU Scaling
+
+1. **Zero Idle CPU & `prefers-reduced-motion`:** Always gate `.on_frame` with `.animate_sig`. When `.animate_sig` is `false` or `ig_theme_reduced_motion(ctx)` is active, `ig_on_frame()` stops firing and the event loop sleeps at **`0%` idle CPU**. Initialize a crisp deterministic rest pose on mount so static frames and `0.0000%` theme roundtrips stay identical.
+2. **Bounding Early-Outs, Cheap ALU & Eager Ternary Warning:** Reject pixels outside an effect's influence radius before running trig/exponential loops, keep loop bounds small and compile-time constant, and hoist per-frame invariants to CPU `u_params` instead of recomputing per fragment. Note that GLSL ternary `cond ? a : b` lowers to WGSL `select(b, a, cond)`, which evaluates **both** branches eagerly — use an `if / else` statement whenever guarding expensive math (noise loops, `pow`/`exp`) or avoiding division by zero.
+3. **Dynamic Resolution Scaling (DRS):** For expensive full-viewport fragment shaders, enable `ig_shader_set_dynamic_scale(ctx, true, target_fps, min_scale)` or set an explicit multiplier via `ig_shader_set_render_scale(ctx, scale)` (`[0.25..1.0]`). Custom shader passes step down smoothly on integrated/mobile GPUs while UI text and vector chrome remain razor-sharp at native physical DPI.
+4. **Runtime GPU Capability Tiering (`ig_gpu_tier_t`):** Read `ig_ctx_gpu_tier(ctx)` (or `u_flags.w` in GLSL: `0 = SOFTWARE`, `1 = LOW_POWER`, `2 = FULL`) to reduce sample counts or pause ambient motion gracefully on software/low-power GPUs.
+
+---
+
+## 5. Workbench Live Review & Cross-Backend Verification
+
+1. **Iterate live in `igni workbench`:** Rebuild your shader header + `.so` and hot-reload inside `igni workbench --live` (`< 2 ms` route-preserving reload), flipping Dark/Light themes, breakpoints, and `100%/125%/150%` zoom live.
+2. **Static portability gate (zero browser):** Run `./bin/igni shader check --json shaders/*.frag` (0 errors across all `SH001..SH010` rules) and `./bin/igni audit --bin ./bin/<app> --size 1280x760 --json` (`0.0000%` Dark↔Light roundtrip, `0` steady-cursor flicker).
+3. **Cross-backend Vulkan / WebGPU / WebGL2 parity:** Before release, spot-check real browser GPU engines with `./bin/igni verify --bin ./bin/<app> --wasm ./site --browser all --require-webgpu` (zero WGSL/GLSL compile warnings, zero console errors, visual parity across Chromium WebGPU, Chromium WebGL2, and Zen Browser).

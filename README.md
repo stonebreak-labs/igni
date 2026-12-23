@@ -129,19 +129,20 @@ Additional repo build targets:
 ```bash
 make -j release       # Stripped native Linux binaries (352 KB Hello, 1.2 MB Site)
 make -j wasm          # Freestanding clang --target=wasm32 -nostdlib (no Emscripten, no npm)
-make -j musl-tools    # Static zero-dependency CLI -> bin/musl/igni (354 KB)
+make -j musl-tools    # Static zero-dependency CLI -> bin/musl/igni (430 KB)
 ```
 
 <a id="ai-agents"></a>
 ## 🤖 Workbench-First Workflow & AI Coding Agents
 
-Start by reading the 4 bundled engineering skills in `skills/`:
+Start by reading the 5 bundled engineering skills in `skills/`:
 - **[igni-craft](skills/igni-craft/SKILL.md)** — `igni workbench`-first co-development, reactive signals, `rem` layout, portal containment, WCAG 2.2 AA+, OLED physical-pixel typography
-- **[igni-components](skills/igni-components/SKILL.md)** — all 40 widgets (`PROSE`, `TEXTAREA`, custom shaders, keyboard contracts)
-- **[igni-testing](skills/igni-testing/SKILL.md)** — zero-browser `igni` CLI loop (`verify --dpi`, native `touch-swipe`, `ctl`, Workbench review pins)
+- **[igni-components](skills/igni-components/SKILL.md)** — all 40 widgets (`PROSE`, `TEXTAREA`, `ROUTER` + lazy WASM chunks, keyboard contracts)
+- **[igni-shaders](skills/igni-shaders/SKILL.md)** — single-source GLSL 450 shaders (`igni shader`), portable ABI (`SH001..SH010`), linear-light craft, DRS & GPU tiering
+- **[igni-testing](skills/igni-testing/SKILL.md)** — zero-browser `igni` CLI loop (`verify --dpi`, native `touch-swipe`, `ctl`, Workbench review pins & A/B review, WASM chunk checks)
 - **[igni-backends](skills/igni-backends/SKILL.md)** — Thin-Host law, `ig_backend_vtable_t`, GPU capability tiering, porting
 
-All live studio, documentation, and verification commands ship inside one `354 KB` static C11 binary (`igni`) with machine-readable `--json` output — zero browser, zero Node, zero Playwright, and zero Python required.
+All live studio, shader compiler, documentation, and verification commands ship inside one `430 KB` static C11 binary (`igni`) with machine-readable `--json` output — zero browser, zero Node, zero Playwright, and zero Python required.
 
 ### Workbench-First 3-Step Workflow
 
@@ -164,19 +165,20 @@ igni doctor --check-drift --json
 ```
 
 <details>
-<summary>All 10 <code>igni</code> subcommands</summary>
+<summary>All 11 <code>igni</code> subcommands</summary>
 
 | Command | Purpose |
 | :--- | :--- |
-| `igni workbench --module <mod.so> --live` | Sub-2 ms `.so` hot-reload studio with breakpoints, zoom, Dark/Light, Inspector & review pins |
 | `igni init <hello\|dashboard\|editor> <dir>` | Scaffold a standalone pure-C11 app with `Makefile` and lint/verify targets |
-| `igni doc [list\|show\|search\|skills]` | Offline terminal docs for every widget, guide, and agent skill |
-| `igni schema [--component\|--tokens\|--compact]` | RFC 8259 JSON catalog of all 40 widgets, theme tokens, and audit rules |
+| `igni workbench --module <mod.so> --live` | Sub-2 ms `.so` hot-reload studio with breakpoints, zoom, Dark/Light, Inspector, pins & A/B review |
 | `igni lint [--json] <files...>` | Token-aware C11 linter (`rem` sizing, tokens, `.a11y_label`, core isolation) |
-| `igni verify [--json] --bin <app> [--dpi ...] [--wasm <site_dir>]` | Parallel viewport × fractional DPI × font × theme matrix + pure-C11 Native-vs-Browser WASM parity gate (geometry, zoom-out DPR, PNG MAE, WebGL2/WebGPU/BiDi) |
+| `igni verify [--json] --bin <app> [--dpi ...] [--wasm <site_dir>]` | Parallel viewport × fractional DPI × font × theme matrix + pure-C11 Native-vs-Browser WASM parity gate |
 | `igni audit --bin <app> [--explore] [--json]` | Headless audit, `0.0000%` Dark↔Light roundtrip, anti-flicker, stateful crawl |
 | `igni ctl run --bin <app> --cmd '...'` | Zero-browser driver (pointer, native `touch-swipe`, keyboard, screenshots, PNG diffs) |
-| `igni doctor [--check-drift] [--json]` | Toolchain diagnostics and header, doc, skill, schema & mobile web-shell drift checks |
+| `igni doc [list\|show\|search\|skills]` | Offline terminal docs for every widget, guide, and agent skill |
+| `igni doctor [--check-drift] [--json]` | Toolchain diagnostics and header, doc, skill, schema, web-shell & WASM chunk drift checks |
+| `igni schema [--component\|--tokens\|--compact]` | RFC 8259 JSON catalog of all 40 widgets, theme tokens, and audit rules |
+| `igni shader <init\|check\|compile>` | Single-source GLSL 450 linter, WGSL/WebGL2/SPIR-V transpiler & DEFLATE header packer |
 | `igni learn <ingest\|propose>` | Failure-to-guardrail JSONL ledger generating skill and test proposals |
 
 </details>
@@ -195,7 +197,7 @@ Measured on **AMD Ryzen 9 8940HX**, `gcc -O2`, Linux `x86_64` via `make update-b
 | **Headless Core WASM** | `78 KB` (`31 KB` Br) | Freestanding `wasm32`, `-nostdlib` |
 | **Hello App (WASM)** | `208 KB` (`83 KB` Br) | `115 KB` Br total incl. `igni_host.js` + shaders |
 | **Hello App (Native Linux)** | `352 KB` | Stripped Wayland + Vulkan + embedded SPIR-V |
-| **Static `igni` CLI (`musl`)** | `354 KB` | All 10 dev, audit & test tools (`0` `.so` deps) |
+| **Static `igni` CLI (`musl`)** | `430 KB` | All 11 dev, shader, audit & test tools (`0` `.so` deps) |
 
 Native Linux binaries dynamically link system Wayland, Vulkan, FreeType, HarfBuzz, Fontconfig, and xkbcommon; WebAssembly builds are freestanding (no Emscripten or libc runtime; browser shell + shaders add `32 KB` Brotli).
 
@@ -208,7 +210,7 @@ See [examples/flagship_site/site_benchmarks_data.h](examples/flagship_site/site_
 - **`include/igni/backends/` & `src/backends/`:** Pluggable platform and GPU backends behind `ig_backend_vtable_t` (Linux Wayland + Vulkan, freestanding WASM WebGPU/WebGL2).
 - **`shaders/`:** Linear-light 4× MSAA SDF, 2D vector, Dual Kawase frosted glass, and custom shader pipelines across SPIR-V, WGSL, and GLSL ES 3.00.
 - **`tools/`:** Unified pure-C11 `igni` CLI (`bin/igni` and static `bin/musl/igni`) plus `gen_benchmarks` (`make update-benchmarks`).
-- **`examples/`, `tests/` & `skills/`:** Dogfooded Flagship Site, Linux System Monitor, Desktop Notes, Hello, pure-C11 test suites (`make check`), and 4 AI agent skills.
+- **`examples/`, `tests/` & `skills/`:** Dogfooded Flagship Site, Linux System Monitor, Desktop Notes, Hello, pure-C11 test suites (`make check`), and 5 AI agent skills.
 
 **Documentation:** [Architecture Spec](docs/architecture-v1.md) · [Design System](DESIGN-SYSTEM.md) · [Backend Porting Guide](BACKEND-GUIDE.md) · [Roadmap](ROADMAP.md) · [Engineering Invariants](AGENTS.md)
 

@@ -41,6 +41,12 @@ typedef struct ig_backend_vtable {
     bool (*clipboard_set)(void *ud, const char *utf8, size_t len);
     ig_theme_loader_fn load_system_theme;
     void (*sync_a11y_changes)(void *ud, const ig_a11y_change_t *changes, uint32_t count);
+
+    /* Optional router URL sync (Hash or History mode) & lazy WASM route chunk loader */
+    void (*router_sync_url)(void *ud, ig_win_t win, const char *url_path,
+                            const char *title, uint8_t mode, bool replace);
+    void (*chunk_prefetch)(void *ud, const char *chunk, const char *entry);
+    bool (*chunk_request)(void *ud, const char *chunk, const char *entry, ig_mount_fn *out_fn);
 } ig_backend_vtable_t;
 ```
 
@@ -120,10 +126,13 @@ Backends classify the active GPU at initialization and monitor sustained frame t
   - `IG_GPU_TIER_FULL` (`2`) — Full hardware GPU meeting frame budget (4× MSAA `RGBA16F`, Dual Kawase crystal glass, live `IG_SHADER_CANVAS`).
 - **Core API:** Call `ig_ctx_set_gpu_tier(ctx, tier)` from the backend on adapter probe or frame-time downgrade; apps and render planning read `ig_ctx_gpu_tier(ctx)`, `ig_gpu_tier_name(tier)`, or subscribe reactively via `ig_gpu_tier_signal(ctx)`.
 
-### 4.2 Native Route History Navigation (`include/igni/core/ig_app.h`)
-Igni provides a built-in pure-C11 64-entry route history stack (`ig_history_t`) with reactive `ig_ctx_history_can_back_sig(ctx)` and `ig_ctx_history_can_forward_sig(ctx)` signals:
-- **Core Helpers:** `ig_ctx_history_push()`, `ig_ctx_history_back()`, `ig_ctx_history_forward()`, `ig_ctx_history_current()`.
-- **Platform Input Parity:** Native Linux Wayland wires `Alt+Left`/`Alt+Right` keyboard shortcuts and mouse side buttons (`BTN_SIDE` / `BTN_EXTRA`) directly into route back/forward; WebAssembly unifies seamlessly with browser `window.history` and URL hash routing via `win_set_route()`.
+### 4.2 Declarative Routing, History & Zero-Bundler WASM Code-Splitting (`include/igni/core/ig_router.h`)
+Igni ships a pure-C11 declarative router (`IG_ROUTER` / `<igni/short.h>` `ROUTER`) with `:param` matching, `#anchor` section scrolling, per-entry scroll restoration, unified 64-entry Back/Forward history (`Alt+Left`/`Alt+Right`, Wayland mouse side buttons `BTN_SIDE`/`BTN_EXTRA`, browser `popstate`/`hashchange`), and both Hash (`IG_ROUTE_HASH`, `#/docs/layout`) and HTML5 History (`IG_ROUTE_HISTORY`, `/docs/layout`) modes.
+- **Zero-Bundler Shared-Memory Route Chunks on WebAssembly:**
+  - The main app binary links with `--export=__stack_pointer --export-table --growable-table` and exports the public `ig_*` + freestanding libc ABI.
+  - Each lazy route chunk (`chunks/<app>_<name>.wasm`) compiles directly with `clang --target=wasm32 -fPIC -fvisibility=hidden` and links with `wasm-ld --experimental-pic --shared --no-entry --allow-undefined --gc-sections --strip-all`.
+  - At runtime, `site/igni_host.js` prefetches and compiles chunks via `WebAssembly.compileStreaming` on hover/focus (`chunk_prefetch`), parses the standard `dylink.0` custom section for `.data`/`.bss` and table sizes, allocates aligned chunk memory from the main WASM heap (`malloc`), instantiates synchronously with shared `env.memory`, `env.__indirect_function_table`, `env.__stack_pointer`, `__memory_base`, `__table_base`, and `GOT.func` trampolines, runs `__wasm_apply_data_relocs()`, inserts the exported `ig_chunk_<name>_mount` entry into `__indirect_function_table`, and invokes `ig_wasm_on_chunk_ready(name, entry_fn_idx)` (`< 1 ms` instantiation; `chunk_request` returns synchronously on repeat visits).
+  - Native desktop builds leave `chunk_prefetch` and `chunk_request` `NULL`, linking every route directly with zero overhead.
 
 ### 4.3 Mobile Web Shell Contract & Zero-`glslc` WebAssembly Builds
 - **Mobile Web Shell Contract (mechanically enforced by `igni doctor --check-drift`):**

@@ -21,8 +21,8 @@ Iterate live with `< 2 ms` route-preserving `.so` hot-reloads, live Breakpoint (
   - `wayland/` + `vulkan/`: Native Linux Wayland + Vulkan (`144 Hz`, 4× MSAA `RGBA16F`, OLED 4-phase CIE $L^*$ FreeType/HarfBuzz typography, multi-window `xdg_toplevel` + `xdg_popup`, `0 MiB` idle dGPU VRAM, `0%` idle CPU).
   - `wasm/`: Freestanding `wasm32` (`clang --target=wasm32 -nostdlib` + `wasm-ld`/`rust-lld`) driving WebGPU (WGSL) with automatic WebGL2 (GLSL ES 3.00) fallback via a thin `site/igni_host.js` shell (`100dvh`, `visualViewport`, `overscroll-behavior: none`).
 - **`shaders/`:** Embedded SPIR-V Vulkan shaders plus browser WGSL (`shaders/webgpu/`) and GLSL ES 3.00 (`shaders/webgl2/`) counterparts.
-- **`tools/`:** One unified zero-Python, pure-C11 developer & agent CLI **`bin/igni`** (plus static zero-dependency **`bin/musl/igni`** for CI) consolidating all 10 commands: `igni workbench` (`inotify` `.so` hot-reload host), `igni init`, `igni lint`, `igni verify`, `igni audit`, `igni ctl`, `igni doc`, `igni schema`, `igni doctor`, and `igni learn`.
-- **`skills/`:** 4 self-contained engineering skills (`igni-craft`, `igni-testing`, `igni-components`, `igni-backends`).
+- **`tools/`:** One unified zero-Python, pure-C11 developer & agent CLI **`bin/igni`** (plus static zero-dependency **`bin/musl/igni`** for CI) consolidating all 11 commands: `igni workbench` (`inotify` `.so` hot-reload host), `igni init`, `igni lint`, `igni shader` (single-source GLSL 450 linter, WGSL/WebGL2/SPIR-V transpiler, minifier & DEFLATE header packer), `igni verify`, `igni audit`, `igni ctl`, `igni doc`, `igni schema`, `igni doctor`, and `igni learn`.
+- **`skills/`:** 5 self-contained engineering skills (`igni-craft`, `igni-components`, `igni-shaders`, `igni-testing`, `igni-backends`).
 
 ## Non-Negotiable Rules
 

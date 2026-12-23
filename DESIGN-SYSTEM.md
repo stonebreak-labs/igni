@@ -1,6 +1,6 @@
 # Igni (`libigni`) Design System Specification
 
-> **Standalone specification** shipped directly inside `libigni` alongside the pure-C11 agent skills suite (`skills/igni-{craft,testing,components,backends}/SKILL.md`), `igni doc`, and `igni schema`.
+> **Standalone specification** shipped directly inside `libigni` alongside the pure-C11 agent skills suite (`skills/igni-{craft,components,shaders,testing,backends}/SKILL.md`), `igni doc`, and `igni schema`.
 
 **Igni** is a standalone, OS- & compositor-agnostic **pure ISO C11 Data-Oriented Retained UI Framework** with SolidJS-inspired fine-grained signals, owned Flexbox/Wrap/CSS Grid layout, OLED-ideal 4-phase CIE $L^*$ typography, linear-light `RGBA16F` + 4× MSAA Post-FX & Vector GPU rendering, strict **Responsive Design 101**, **WCAG 2.2 AA+** accessibility, and zero-Python agent-native verification. *(Note: the pre-rewrite snapshot for legacy Ogreland apps is preserved strictly on the archived `v0.3.0` git tag.)*
 
@@ -105,14 +105,15 @@ Every rendered window can be audited at runtime via `ig_audit_window()` against 
 - **Geometry, Portal Containment & Typography (5):** `OVERFLOW_X`, `CHILD_OVERFLOW_X`, `CHILD_OVERFLOW_Y` (including escapes beyond an enclosing `ig_node_is_portal_root()` stage), `TEXT_OVERFLOW`, `SIBLING_OVERLAP`
 - **WCAG 2.2 AA & Visual Hygiene (10):** `CONTRAST_LOW` (including per-span contrast for `IG_PROSE` inline code chips against their pill background), `HIT_TARGET_SMALL`, `A11Y_LABEL_EMPTY`, `ARTWORK_DIMMED`, `FOCUS_OUT_OF_VIEW`, `NON_TEXT_CONTRAST`, `FOCUS_RING_CONTRAST`, `FOCUS_OBSCURED`, `HEADING_ORDER`, `DUPLICATE_LABEL`
 
-Zero browser, zero Python, zero allowlists — every design-system law is developed interactively inside `igni workbench` and mechanically verified by **one compiled pure-C11 binary (`bin/igni`, plus `354 KB` static `bin/musl/igni` for CI)** with 10 subcommands:
+Zero browser, zero Python, zero allowlists — every design-system law is developed interactively inside `igni workbench` and mechanically verified by **one compiled pure-C11 binary (`bin/igni`, plus `430 KB` static `bin/musl/igni` for CI)** with 11 subcommands:
 1. **`igni workbench` *(Primary Co-Development Studio)*:** `< 2 ms` route-preserving `.so` hot-reload host with Linux `inotify` auto-rebuild, inline compiler error banner, Breakpoint (`Full`/`XS`/`SM`/`MD`/`LG`) & Zoom (`100%`/`125%`/`150%`) toggles, Dark/Light switch, DevTools crosshair Element Inspector (`Ctrl+Shift+I`), and Figma-style inline visual review comments (`Ctrl+Shift+C`, `Comment` / `Pins`).
 2. **`igni lint`:** Multi-line C11 token scanner enforcing `CORE_ISOLATION`, `NO_LEGACY_CLAY`, `RAW_PIXEL_BP`, `RAW_FIXED_PX`, `RAW_COLOR_LIT`, `DIM_FG_MUTED`, `PIPE_CARET`, `SNPRINTF_SELF`, and `ICON_BTN_NO_A11Y` (`--json`).
 3. **`igni verify`:** Parallel multi-core matrix auditor across views × viewports × fractional DPI (`--dpi 1.0,1.25,1.5`) × font sizes × themes (`--json`).
 4. **`igni audit`:** One-command headless multi-route audit + `Dark↔Light` roundtrip pixel-diff (`0.0000%`, 0-LSB drift) + steady-cursor anti-flicker + `--explore` stateful WCAG explorer (`--json`).
 5. **`igni ctl`:** Live Unix socket driver (`locators`, `click-label`, `drag-label`, `touch-tap`, `touch-swipe`, `touch-down/move/up/cancel`, `dpi <scale>`, `key`, `type`, `batch`, `comments`, `comment-add`, `comment-resolve`, `check-flicker`, `roundtrip-theme`, `assert-audit`, `assert-zero-layout`, `trace`) plus offline PNG `diff` and `filmstrip`.
 6. **`igni schema`:** Queryable RFC 8259 JSON catalog (`--component`, `--tokens`, `--cli`, `--audit-rules`, `--compact`) covering the retained component catalog, **4** presets, and **15** audit rules.
-7. **`igni doc`:** `< 3 ms` terminal reference for guides, all 40 retained components, 271 API symbols, and all 4 agent skills (`list`, `api`, `show`, `search`, `skills`).
-8. **`igni doctor`:** Local toolchain diagnostics + `--check-drift` verifying zero retired symbols, zero doc/header/schema drift, and Mobile Web Shell hygiene (`100dvh` + `visualViewport`, `overscroll-behavior: none`, `GlyphAtlas` physical-pixel text parity, zero duplicated JS touch physics).
+7. **`igni doc`:** `< 3 ms` terminal reference for guides, all 40 retained components, auto-generated C11 API symbols, and all 5 agent skills (`list`, `api`, `show`, `search`, `skills`).
+8. **`igni doctor`:** Local toolchain diagnostics + `--check-drift` verifying zero retired symbols, zero doc/header/schema drift, Mobile Web Shell hygiene (`100dvh` + `visualViewport`, `overscroll-behavior: none`, `GlyphAtlas` physical-pixel text parity, zero duplicated JS touch physics), and zero-browser WASM binary chunk contracts.
 9. **`igni init`:** Pure-`.c` project scaffolder (`<hello|dashboard|editor> <dir>`).
-10. **`igni learn`:** JSONL failure-to-guardrail ledger (`ingest`, `propose`).
+10. **`igni shader`:** Single-source GLSL 450 fragment shader linter, WGSL/WebGL2/SPIR-V transpiler, minifier, and DEFLATE header packer (`init`, `check`, `compile`).
+11. **`igni learn`:** JSONL failure-to-guardrail ledger (`ingest`, `propose`).

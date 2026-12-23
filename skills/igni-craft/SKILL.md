@@ -89,6 +89,7 @@ Igni renders across native Vulkan, WebGPU WGSL, and WebGL2 GLSL ES 3.00 in **lin
 - **Inline Code-Chip Craft (`IG_PROSE`):** Inline monospace spans inside proportional prose render optically at `88%` of the base body font size (`ig_span_font_px`), reserve clean inner pill padding plus an outer breathing gap (`ig_span_pill_insets`) so adjacent `(`, `)`, and `,` punctuation never collides with pill edges, and are mechanically checked for WCAG AA contrast against their pill background by `ig_audit_window()`.
 - **Luminance-Calibrated Coverage:** Continuous CIE $L^*$ dual-envelope coverage curve preserves uniform perceived stroke weight across white, `#100f0f`, muted gray, and saturated syntax/accent hues in both Dark and Light themes.
 - **Full Post-FX & Stonebreak Core Surfaces:** Stepped tonal elevation (`SURFACE_BASE` -> `CARD` -> `ELEVATED` -> `POPOVER`), analytical curved 1 px inner top specular rims (`.inner_rim`), analytical single-quad `erf` SDF drop shadows (`.elev = IG_ELEV_1..3`), pooled Dual Kawase frosted crystal glass (`.backdrop_blur`, `.glass_crystal`), blue-noise dithered linear/radial gradients, `<= 0.12 px` adaptive Bezier 2D vectors, and custom GPU fragment shaders (`IG_SHADER_CANVAS`).
+- **Single-Source Custom Shaders (`igni shader`, Never Hand-Port WGSL/WebGL2):** Author ONE Vulkan GLSL 450 `.frag` file using the portable Igni ABI (`IgShaderUbo`, `v_uv`, `v_local_px`, `v_screen_px`, `out_color`). Always run the `igni shader` loop — `igni shader init <file.frag>` -> `igni shader check --json <file.frag>` -> `igni shader compile <file.frag> --out <out.h> --prefix <NAME>` — which transpiles, minifies, DEFLATE-packs, and emits one target-guarded C11 header (`ig_shader_desc_<NAME>()`). Never hand-write or maintain duplicate `.wgsl` or `_webgl2.frag` files.
 
 ---
 
@@ -102,9 +103,15 @@ Passing layout and contrast math is necessary, never sufficient. Every UI must e
 
 ---
 
-## 6. Workbench-First Co-Development & Verification Loop (Zero Browser, Zero Python)
+## 6. Collaborative Workbench-First Co-Development & Verification Loop
 
-Start every UI design, layout, component, or visual polish task inside **`igni workbench`**, then lock the result with the four automated pure-C11 gates around it (zero browser, zero Node, zero Python):
+Treat **`igni workbench`** as a live shared studio with the user, not a final demo stage. Work in **tight, visible feedback loops** rather than editing blind and saving up a big reveal at the end:
+
+- **Show work early, reload continuously:** Launch `igni workbench --live` at the start of any UI, layout, copy, or visual task and push working increments into the live window (`< 2 ms` route-preserving `.so` hot-reloads) so the user can steer early instead of reacting to finished surprises.
+- **A/B test choices side by side:** Never silently rewrite large swathes of copy or redesign a layout in the dark. Present focused, small batches of real options inside Workbench's native **A/B Review** tab (`ig_ab_register()`, live scene-tree diff highlights, red/green word diffs, `Hold to Peek Original`), let the user pick or pin feedback directly on any option, then bake the winners in and strip temporary hooks.
+- **Close the pin loop fast:** Read open Figma-style review pins (`Ctrl+Shift+C` → `igni ctl comments --open`) and A/B picks (`igni ctl ab`), apply targeted fixes, hot-reload immediately, resolve pins with a clear note, and iterate until signed off.
+
+Then lock every approved result with the automated pure-C11 gates around the studio (zero browser, zero Node, zero Python):
 
 ```bash
 # 0. Primary Co-Development Loop — live hot-reloading Workbench studio
