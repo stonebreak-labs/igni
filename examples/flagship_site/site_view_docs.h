@@ -7,7 +7,7 @@
 
 #include <ctype.h>
 
-/* ==================== Section 3: 14-Chapter Reactive UI Handbook & Auto-Generated API Reference ==================== */
+/* ==================== Section 3: 15-Chapter Reactive UI Handbook & Auto-Generated API Reference ==================== */
 
 /* ── Scope-Owned Docs Runtime (Quick-Doc Popover + Searchable API Reference, Zero Globals) ── */
 #define SITE_API_CAT_COUNT 8u

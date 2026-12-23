@@ -752,6 +752,26 @@ static void ig_router_navigate_once(ig_router_rt_t *rt, const char *raw_path,
     }
 }
 
+static void ig_router_finish_nav(ig_router_rt_t *rt, bool outer_nav) {
+    if (!rt || outer_nav) return;
+    ig_ctx_t *ctx = rt->ctx;
+    for (uint32_t redirects = 0u; redirects < 8u; redirects++) {
+        if (rt->destroyed || !ctx || ctx->router_ptr != rt || !rt->pending_nav) break;
+        char next_path[IG_ROUTER_PATH_CAP + IG_ROUTER_ANCHOR_CAP + 4u];
+        snprintf(next_path, sizeof(next_path), "%s", rt->pending_nav_path);
+        bool npush = rt->pending_nav_push;
+        bool nrep  = rt->pending_nav_replace;
+        rt->pending_nav = false;
+        ig_router_navigate_once(rt, next_path, npush, nrep, true, nrep, false, 0.0f, 0.0f);
+    }
+
+    rt->pending_nav     = false;
+    rt->nav_in_progress = false;
+    if (rt->destroyed) {
+        ig_router_free_rt(rt);
+    }
+}
+
 static void ig_router_navigate_internal(ig_router_rt_t *rt, const char *raw_path,
                                         bool push_hist, bool replace_hist,
                                         bool sync_url, bool url_replace,
@@ -768,26 +788,10 @@ static void ig_router_navigate_internal(ig_router_rt_t *rt, const char *raw_path
         return;
     }
 
-    ig_ctx_t *ctx = rt->ctx;
     rt->nav_in_progress = true;
     ig_router_navigate_once(rt, raw_path, push_hist, replace_hist, sync_url, url_replace,
                             restore_scroll, saved_sx, saved_sy);
-
-    for (uint32_t redirects = 0u; redirects < 8u; redirects++) {
-        if (rt->destroyed || ctx->router_ptr != rt || !rt->pending_nav) break;
-        char next_path[IG_ROUTER_PATH_CAP + IG_ROUTER_ANCHOR_CAP + 4u];
-        snprintf(next_path, sizeof(next_path), "%s", rt->pending_nav_path);
-        bool npush = rt->pending_nav_push;
-        bool nrep  = rt->pending_nav_replace;
-        rt->pending_nav = false;
-        ig_router_navigate_once(rt, next_path, npush, nrep, true, nrep, false, 0.0f, 0.0f);
-    }
-
-    rt->pending_nav     = false;
-    rt->nav_in_progress = false;
-    if (rt->destroyed) {
-        ig_router_free_rt(rt);
-    }
+    ig_router_finish_nav(rt, false);
 }
 
 /* ==================== Lifecycle & Event Handlers ==================== */
@@ -1133,6 +1137,7 @@ void ig_router_on_chunk_ready(ig_ctx_t *ctx, const char *chunk, ig_mount_fn entr
         rt->waiting_route_idx >= 0 && rt->waiting_route_idx == rt->active_route_idx &&
         (uint32_t)rt->waiting_route_idx < rt->route_count) {
         const ig_router_route_rec_t *r = &rt->routes[rt->waiting_route_idx];
+        void *ud     = r->ud;
         bool restore = rt->waiting_restore_scroll;
         float sx     = rt->waiting_scroll_x;
         float sy     = rt->waiting_scroll_y;
@@ -1140,7 +1145,11 @@ void ig_router_on_chunk_ready(ig_ctx_t *ctx, const char *chunk, ig_mount_fn entr
         rt->waiting_entry[0]  = '\0';
         rt->waiting_route_idx = -2;
         rt->last_chunk_failed = false;
-        (void)ig_router_mount_fn_into_outlet(rt, entry_fn, r->ud, restore, sx, sy);
+
+        bool outer_nav      = rt->nav_in_progress;
+        rt->nav_in_progress = true;
+        (void)ig_router_mount_fn_into_outlet(rt, entry_fn, ud, restore, sx, sy);
+        ig_router_finish_nav(rt, outer_nav);
     }
 }
 
@@ -1156,7 +1165,11 @@ void ig_router_on_chunk_error(ig_ctx_t *ctx, const char *chunk, const char *err_
         rt->last_chunk_failed = true;
         (void)err_msg;
         ig_mount_fn ffn = rt->fallback ? rt->fallback : ig_router_default_fallback;
-        (void)ig_router_mount_fn_into_outlet(rt, ffn, rt->fallback ? rt->fallback_ud : NULL,
-                                             false, 0.0f, 0.0f);
+        void       *fud = rt->fallback ? rt->fallback_ud : NULL;
+
+        bool outer_nav      = rt->nav_in_progress;
+        rt->nav_in_progress = true;
+        (void)ig_router_mount_fn_into_outlet(rt, ffn, fud, false, 0.0f, 0.0f);
+        ig_router_finish_nav(rt, outer_nav);
     }
 }

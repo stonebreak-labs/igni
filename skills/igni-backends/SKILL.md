@@ -26,7 +26,8 @@ description: >-
   - **Window & Escaping Popups:** `win_create`, `popup_create`, `win_destroy`, `win_set_title`, `win_set_size`, `win_set_route`.
   - **Exact-Weight Typography:** `measure_text` + optional `measure_text_w` (weights `0=400`, `1=500`, `2=600`, `3=700`) so word-wrap and audit geometry match rendered glyphs identically.
   - **Render Plan Submission:** `submit_render_plan(ud, win, plan)` + `present(ud, win)`.
-  - **System Integration:** `clipboard_get`, `clipboard_set`, `load_system_theme`, `sync_a11y_changes` (AT-SPI2 / ARIA incremental mirror).
+  - **System Integration:** `clipboard_get`, `clipboard_set`, `open_url`, `load_system_theme`, `sync_a11y_changes` (AT-SPI2 / ARIA incremental mirror).
+  - **Routing & Lazy WASM Chunks:** `router_sync_url` (Hash/History URL & title sync), `chunk_prefetch` (hover-prefetch side `.wasm` modules), `chunk_request` (resolve/load lazy route chunk entry point), and optional `compile_glsl_spv` (native GLSL 450 → SPIR-V live playground hook).
 
 ---
 

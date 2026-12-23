@@ -135,17 +135,13 @@ static void diags_append_transpile(sh_diags_t *d, const char *file,
 
 static void json_escape_fputs(FILE *fp, const char *s) {
     fputc('"', fp);
-    if (s) {
-        for (const char *p = s; *p; p++) {
-            unsigned char c = (unsigned char)*p;
-            if (c == '"')       fputs("\\\"", fp);
-            else if (c == '\\') fputs("\\\\", fp);
-            else if (c == '\n') fputs("\\n", fp);
-            else if (c == '\r') fputs("\\r", fp);
-            else if (c == '\t') fputs("\\t", fp);
-            else if (c < 0x20u) fprintf(fp, "\\u%04x", (unsigned)c);
-            else                fputc((int)c, fp);
-        }
+    for (const unsigned char *p = (const unsigned char *)(s ? s : ""); *p; p++) {
+        if (*p == '"' || *p == '\\') { fputc('\\', fp); fputc((int)*p, fp); }
+        else if (*p == '\n')         fputs("\\n", fp);
+        else if (*p == '\r')         fputs("\\r", fp);
+        else if (*p == '\t')         fputs("\\t", fp);
+        else if (*p < 0x20u)         fprintf(fp, "\\u%04x", (unsigned)*p);
+        else                         fputc((int)*p, fp);
     }
     fputc('"', fp);
 }
@@ -236,8 +232,14 @@ static bool compile_spirv_glslc(const char *in_path, uint8_t **out_bytes, size_t
         close(err_pipe[1]);
         const char *glslc = getenv("GLSLC");
         if (!glslc || !glslc[0]) glslc = "glslc";
+        char safe_in[1024];
+        const char *glslc_in = in_path;
+        if (in_path && in_path[0] == '-') {
+            snprintf(safe_in, sizeof(safe_in), "./%s", in_path);
+            glslc_in = safe_in;
+        }
         char *const argv_exec[] = {
-            (char *)glslc, "-Os", "-fshader-stage=frag", (char *)in_path, "-o", tmp_spv, NULL
+            (char *)glslc, "-Os", "-fshader-stage=frag", (char *)glslc_in, "-o", tmp_spv, NULL
         };
         execvp(glslc, argv_exec);
         _exit(127);
@@ -294,27 +296,26 @@ static bool compile_spirv_glslc(const char *in_path, uint8_t **out_bytes, size_t
 
 /* ==================== Header Emission Helpers ==================== */
 
-static void emit_u8_array(FILE *fp, const char *sym, const uint8_t *data, size_t len) {
-    fprintf(fp, "static const uint8_t %s[%zuu] = {\n", sym, len);
-    for (size_t i = 0u; i < len; i++) {
+static void emit_hex_bytes(FILE *fp, const char *decl_ty, const char *sym,
+                           const uint8_t *data, size_t len, bool nul_term) {
+    size_t total = len + (nul_term ? 1u : 0u);
+    fprintf(fp, "static const %s %s[%zuu] = {\n", decl_ty, sym, total);
+    for (size_t i = 0u; i < total; i++) {
+        uint8_t b = (i < len) ? data[i] : 0u;
         if ((i % 16u) == 0u) fputs("    ", fp);
-        fprintf(fp, "0x%02x", data[i]);
-        if (i + 1u < len) fputc(',', fp);
-        if ((i % 16u) == 15u || i + 1u == len) fputc('\n', fp);
+        fprintf(fp, "0x%02x", b);
+        if (i + 1u < total) fputc(',', fp);
+        if ((i % 16u) == 15u || i + 1u == total) fputc('\n', fp);
     }
     fputs("};\n", fp);
 }
 
+static void emit_u8_array(FILE *fp, const char *sym, const uint8_t *data, size_t len) {
+    emit_hex_bytes(fp, "uint8_t", sym, data, len, false);
+}
+
 static void emit_cstr_bytes(FILE *fp, const char *sym, const char *str, size_t len) {
-    fprintf(fp, "static const char %s[%zuu] = {\n", sym, len + 1u);
-    for (size_t i = 0u; i <= len; i++) {
-        uint8_t b = (i < len) ? (uint8_t)str[i] : 0u;
-        if ((i % 16u) == 0u) fputs("    ", fp);
-        fprintf(fp, "0x%02x", b);
-        if (i < len) fputc(',', fp);
-        if ((i % 16u) == 15u || i == len) fputc('\n', fp);
-    }
-    fputs("};\n", fp);
+    emit_hex_bytes(fp, "char", sym, (const uint8_t *)str, len, true);
 }
 
 static void emit_spv_words(FILE *fp, const char *sym, const uint8_t *data, size_t len) {
@@ -350,6 +351,25 @@ static bool deflate_and_verify(const uint8_t *raw, size_t raw_len,
     *out_z = z;
     *out_zlen = zlen;
     return true;
+}
+
+static void sanitize_comment_str(const char *in, char *out, size_t cap) {
+    if (!out || cap == 0u) return;
+    size_t o = 0u;
+    if (in) {
+        for (size_t i = 0u; in[i] && o + 1u < cap; i++) {
+            unsigned char c = (unsigned char)in[i];
+            if (c == '\n' || c == '\r' || c < 0x20u || c == 0x7Fu) {
+                out[o++] = ' ';
+            } else if (c == '/' && o > 0u && out[o - 1u] == '*') {
+                out[o++] = ' ';
+                if (o + 1u < cap) out[o++] = '/';
+            } else {
+                out[o++] = (char)c;
+            }
+        }
+    }
+    out[o] = '\0';
 }
 
 static void sanitize_ident(const char *in, char *out, size_t cap, bool upper) {
@@ -487,9 +507,14 @@ static int cmd_shader_check(int argc, char **argv) {
     bool json = false;
     const char *files[128];
     int nfiles = 0;
+    bool end_opts = false;
     for (int i = 0; i < argc; i++) {
-        if (strcmp(argv[i], "--json") == 0) json = true;
-        else if (argv[i][0] != '-' && nfiles < 128) files[nfiles++] = argv[i];
+        if (!end_opts && argv[i][0] == '-') {
+            if (strcmp(argv[i], "--") == 0) end_opts = true;
+            else if (strcmp(argv[i], "--json") == 0) json = true;
+        } else if (nfiles < 128) {
+            files[nfiles++] = argv[i];
+        }
     }
     if (nfiles == 0) {
         fprintf(stderr, "Usage: igni shader check [--json] <files...>\n");
@@ -543,15 +568,20 @@ static int cmd_shader_compile(int argc, char **argv) {
     bool no_deflate   = false;
     bool deflate_wasm = false; /* Default: DEFLATE SPIR-V for native, plain minified WGSL/WebGL2 for Brotli-served WASM */
 
+    bool end_opts = false;
     for (int i = 0; i < argc; i++) {
-        if (strcmp(argv[i], "--json") == 0)                     json = true;
-        else if (strcmp(argv[i], "--no-spv") == 0)              no_spv = true;
-        else if (strcmp(argv[i], "--no-deflate") == 0)          no_deflate = true;
-        else if (strcmp(argv[i], "--deflate-wasm") == 0)        deflate_wasm = true;
-        else if (strcmp(argv[i], "--deflate-native-only") == 0) deflate_wasm = false;
-        else if (strcmp(argv[i], "--out") == 0 && i + 1 < argc)    out_path = argv[++i];
-        else if (strcmp(argv[i], "--prefix") == 0 && i + 1 < argc) prefix   = argv[++i];
-        else if (argv[i][0] != '-') in_path = argv[i];
+        if (!end_opts && argv[i][0] == '-') {
+            if (strcmp(argv[i], "--") == 0)                        end_opts = true;
+            else if (strcmp(argv[i], "--json") == 0)               json = true;
+            else if (strcmp(argv[i], "--no-spv") == 0)             no_spv = true;
+            else if (strcmp(argv[i], "--no-deflate") == 0)         no_deflate = true;
+            else if (strcmp(argv[i], "--deflate-wasm") == 0)       deflate_wasm = true;
+            else if (strcmp(argv[i], "--deflate-native-only") == 0) deflate_wasm = false;
+            else if (strcmp(argv[i], "--out") == 0 && i + 1 < argc)    out_path = argv[++i];
+            else if (strcmp(argv[i], "--prefix") == 0 && i + 1 < argc) prefix   = argv[++i];
+        } else {
+            in_path = argv[i];
+        }
     }
 
     if (!in_path || !out_path || !prefix) {
@@ -562,64 +592,30 @@ static int cmd_shader_compile(int argc, char **argv) {
     sh_diags_t diags;
     diags_init(&diags);
 
-    size_t src_len = 0u;
-    uint8_t *raw = read_whole_file(in_path, &src_len);
+    ig_shader_transpile_result_t tres;
+    memset(&tres, 0, sizeof(tres));
+    uint8_t *raw = NULL, *spv_raw = NULL, *wgsl_z = NULL, *gl2_z = NULL, *spv_z = NULL;
+    size_t   src_len = 0u, spv_raw_len = 0u, wgsl_zlen = 0u, gl2_zlen = 0u, spv_zlen = 0u;
+    bool     use_wgsl_z = false, use_gl2_z = false, use_spv_z = false;
+    int      rc = 1;
+
+    raw = read_whole_file(in_path, &src_len);
     if (!raw) {
         diag_add(&diags, in_path, 1, 1, false, "SH000", "cannot read input shader file", "");
-        if (json) {
-            printf("{\"ok\":false,\"diagnostics\":"); diags_print_json_array(&diags, stdout); printf("}\n");
-        } else {
-            diags_print_human(&diags, stderr);
-        }
-        diags_free(&diags);
-        return 1;
+        goto fail;
     }
 
-    ig_shader_transpile_result_t tres;
     bool transpiled = ig_shader_transpile_glsl((const char *)raw, src_len, in_path, true, &tres);
     diags_append_transpile(&diags, in_path, &tres);
-
-    if (!transpiled || diags.errors > 0u || !tres.wgsl || !tres.webgl2) {
-        if (json) {
-            printf("{\"ok\":false,\"input\":"); json_escape_fputs(stdout, in_path);
-            printf(",\"diagnostics\":"); diags_print_json_array(&diags, stdout);
-            printf("}\n");
-        } else {
-            diags_print_human(&diags, stderr);
-        }
-        ig_shader_transpile_result_free(&tres);
-        free(raw);
-        diags_free(&diags);
-        return 1;
-    }
+    if (!transpiled || diags.errors > 0u || !tres.wgsl || !tres.webgl2) goto fail;
 
     /* Compile Vulkan SPIR-V via direct fork/exec glslc -Os */
-    uint8_t *spv_raw = NULL;
-    size_t   spv_raw_len = 0u;
     if (!no_spv) {
         compile_spirv_glslc(in_path, &spv_raw, &spv_raw_len, &diags);
     }
-
-    if (diags.errors > 0u) {
-        if (json) {
-            printf("{\"ok\":false,\"input\":"); json_escape_fputs(stdout, in_path);
-            printf(",\"diagnostics\":"); diags_print_json_array(&diags, stdout);
-            printf("}\n");
-        } else {
-            diags_print_human(&diags, stderr);
-        }
-        free(spv_raw);
-        ig_shader_transpile_result_free(&tres);
-        free(raw);
-        diags_free(&diags);
-        return 1;
-    }
+    if (diags.errors > 0u) goto fail;
 
     /* DEFLATE compress & roundtrip-verify */
-    uint8_t *wgsl_z = NULL, *gl2_z = NULL, *spv_z = NULL;
-    size_t   wgsl_zlen = 0u, gl2_zlen = 0u, spv_zlen = 0u;
-    bool use_wgsl_z = false, use_gl2_z = false, use_spv_z = false;
-
     if (!no_deflate) {
         if (deflate_wasm) {
             if (deflate_and_verify((const uint8_t *)tres.wgsl, tres.wgsl_len, &wgsl_z, &wgsl_zlen) &&
@@ -645,27 +641,22 @@ static int cmd_shader_compile(int argc, char **argv) {
     FILE *fp = fopen(out_path, "wb");
     if (!fp) {
         diag_add(&diags, out_path, 1, 1, false, "SH022", "cannot open output header for writing", strerror(errno));
-        if (json) {
-            printf("{\"ok\":false,\"diagnostics\":"); diags_print_json_array(&diags, stdout); printf("}\n");
-        } else {
-            diags_print_human(&diags, stderr);
-        }
-        free(wgsl_z); free(gl2_z); free(spv_z); free(spv_raw);
-        ig_shader_transpile_result_free(&tres); free(raw); diags_free(&diags);
-        return 1;
+        goto fail;
     }
 
     size_t wgsl_out_sz = use_wgsl_z ? wgsl_zlen : (tres.wgsl_len + 1u);
     size_t gl2_out_sz  = use_gl2_z  ? gl2_zlen  : (tres.webgl2_len + 1u);
     size_t spv_out_sz  = spv_raw ? (use_spv_z ? spv_zlen : spv_raw_len) : 0u;
 
+    char safe_banner_in[512];
+    sanitize_comment_str(in_path, safe_banner_in, sizeof(safe_banner_in));
     fprintf(fp,
             "/* AUTO-GENERATED by `igni shader compile` from %s — DO NOT EDIT. */\n"
             "#ifndef IGNI_SHADER_%s_H\n"
             "#define IGNI_SHADER_%s_H\n\n"
             "#include <igni/core/ig_shader.h>\n\n"
             "#ifdef __wasm__\n",
-            in_path, pfx_hi, pfx_hi);
+            safe_banner_in, pfx_hi, pfx_hi);
 
     char sym[160];
     if (use_wgsl_z) {
@@ -782,47 +773,38 @@ static int cmd_shader_compile(int argc, char **argv) {
         }
     }
 
+    rc = 0;
+    goto done;
+fail:
+    if (json) {
+        fputs("{\"ok\":false,\"input\":", stdout); json_escape_fputs(stdout, in_path);
+        fputs(",\"diagnostics\":", stdout); diags_print_json_array(&diags, stdout);
+        fputs("}\n", stdout);
+    } else {
+        diags_print_human(&diags, stderr);
+    }
+done:
     free(wgsl_z); free(gl2_z); free(spv_z); free(spv_raw);
     ig_shader_transpile_result_free(&tres);
     free(raw); diags_free(&diags);
-    return 0;
+    return rc;
 }
 
 /* ==================== Help & Dispatch ==================== */
 
 static void print_shader_help(void) {
-    printf("igni shader — Single-Source Fragment Shader Linter, Transpiler & DEFLATE Packer\n\n"
-           "Author ONE canonical Vulkan GLSL 450 fragment shader (.frag) and compile it cleanly\n"
-           "into Vulkan SPIR-V, minified WebGPU WGSL, and minified WebGL2 GLSL ES 3.00 packed into\n"
-           "a single target-guarded C11 header (zero external transpilers, zero hand-ported duplicates).\n\n"
-           "Usage:\n"
-           "  igni shader init <out.frag> [--force]\n"
-           "      Scaffold a starter IG_SHADER_CANVAS GLSL 450 template with the portable Igni ABI.\n\n"
-           "  igni shader check [--json] <files...>\n"
-           "      Parse and type-check shaders against Igni's portable GLSL 450 fragment subset.\n"
-           "      Reports exact file:line:col diagnostics with concrete fix hints.\n\n"
-           "  igni shader compile [--json] <in.frag> --out <out.h> --prefix <NAME> [--no-spv] [--deflate-wasm] [--no-deflate]\n"
-           "      Transpile, minify, compile SPIR-V (via glslc -Os), DEFLATE-pack SPIR-V for native\n"
-           "      (emitting plain minified WGSL + WebGL2 by default so HTTP Brotli achieves the\n"
-           "      smallest wire transfer; pass --deflate-wasm to DEFLATE-pack web targets too),\n"
-           "      and emit one self-contained C11 header exposing:\n"
-           "        ig_shader_desc_<NAME>(const char *shader_name)\n\n"
-           "Portable Igni GLSL 450 Subset:\n"
-           "  UBO (std140, set=0, binding=0): u_rect_px, u_clip_rect, u_clip_radii, u_radii,\n"
-           "                                  u_time_dpi, u_flags, u_theme_bg, u_theme_accent, u_params[24]\n"
-           "  Inputs (locations 0..2):        v_uv, v_local_px, v_screen_px (all vec2)\n"
-           "  Output (location 0):            out vec4 out_color (premultiplied linear RGBA16F)\n"
-           "  Types & Math:                   bool, int, uint, float, vec2..4, ivec/uvec/bvec, mat2..4,\n"
-           "                                  sin/cos/tan/atan/exp/log/pow/sqrt/inversesqrt/abs/sign/\n"
-           "                                  floor/ceil/fract/mod/min/max/clamp/mix/step/smoothstep/\n"
-           "                                  dot/cross/length/distance/normalize/reflect/dFdx/dFdy/fwidth\n"
-           "  Portability rules:              Use explicit float literals (1.0, not 1) in float math;\n"
-           "                                  avoid samplers/SSBOs/double/#define/recursion; hoist\n"
-           "                                  fwidth/dFdx/dFdy outside non-uniform branches.\n\n"
-           "Examples:\n"
-           "  igni shader init shaders/aurora.frag\n"
-           "  igni shader check --json shaders/aurora.frag\n"
-           "  igni shader compile shaders/aurora.frag --out build/shaders/aurora.h --prefix aurora\n");
+    fputs("igni shader — Single-Source GLSL 450 -> SPIR-V / WGSL / WebGL2 Compiler & Packer\n\n"
+          "Usage:\n"
+          "  igni shader init <out.frag> [--force]\n"
+          "  igni shader check [--json] <files...>\n"
+          "  igni shader compile [--json] <in.frag> --out <out.h> --prefix <NAME>\n"
+          "                      [--no-spv] [--deflate-wasm] [--no-deflate]\n\n"
+          "Portable ABI:\n"
+          "  UBO (std140,set=0,binding=0): u_rect_px, u_clip_rect, u_clip_radii, u_radii,\n"
+          "    u_time_dpi, u_flags, u_theme_bg, u_theme_accent, u_params[24]\n"
+          "  Inputs (0..2): v_uv, v_local_px, v_screen_px (vec2)  |  Output (0): out_color (vec4)\n"
+          "  Rules: explicit float literals (1.0), no samplers/SSBOs/double/#define/recursion,\n"
+          "         hoist fwidth/dFdx/dFdy outside non-uniform branches.\n", stdout);
 }
 
 int igni_cmd_shader(int argc, char **argv) {

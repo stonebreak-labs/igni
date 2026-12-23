@@ -98,6 +98,7 @@ static bool ig_sh_huff_build(ig_sh_huff_t *h, const uint8_t *lens, int nsyms) {
     uint16_t next_code[16];
     offs[1] = 0;
     for (int len = 1; len < 15; len++) offs[len + 1] = offs[len] + h->count[len];
+    h->count[0] = 0;
     uint16_t code = 0u;
     for (int len = 1; len <= 15; len++) {
         code = (uint16_t)((code + h->count[len - 1]) << 1);
@@ -189,12 +190,12 @@ bool ig_inflate_raw(const uint8_t *src, size_t src_len,
             b.pos   -= (size_t)(b.bitcnt >> 3);
             b.bitbuf = 0u;
             b.bitcnt = 0;
-            if (b.pos + 4u > b.size) return false;
+            if (4u > b.size - b.pos) return false;
             uint16_t len  = (uint16_t)((uint16_t)b.data[b.pos] | ((uint16_t)b.data[b.pos + 1u] << 8));
             uint16_t nlen = (uint16_t)((uint16_t)b.data[b.pos + 2u] | ((uint16_t)b.data[b.pos + 3u] << 8));
             b.pos += 4u;
             if ((uint16_t)(len ^ 0xFFFFu) != nlen) return false;
-            if (b.pos + len > b.size || op + len > dst_cap) return false;
+            if ((size_t)len > b.size - b.pos || (size_t)len > dst_cap - op) return false;
             if (len > 0u) memcpy(dst + op, b.data + b.pos, len);
             b.pos += len;
             op    += len;
@@ -253,7 +254,7 @@ bool ig_inflate_raw(const uint8_t *src, size_t src_len,
                         } else {
                             return false;
                         }
-                        if (idx + (int)rep > total) return false;
+                        if ((int)rep > total - idx) return false;
                         while (rep--) lens[idx++] = val;
                     }
                 }
@@ -281,7 +282,7 @@ bool ig_inflate_raw(const uint8_t *src, size_t src_len,
                     if (k_dist_extra[dsym] && !ig_sh_read_bits(&b, k_dist_extra[dsym], &dex)) return false;
                     size_t dist = (size_t)k_dist_base[dsym] + (size_t)dex;
 
-                    if (dist == 0u || dist > op || op + mlen > dst_cap) return false;
+                    if (dist == 0u || dist > op || mlen > dst_cap - op) return false;
                     for (size_t k = 0u; k < mlen; k++) {
                         dst[op] = dst[op - dist];
                         op++;

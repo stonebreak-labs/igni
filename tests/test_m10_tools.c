@@ -509,8 +509,104 @@ static void test_init_templates(void) {
         if (ar.rc != 0 && ar.out) fprintf(stderr, "audit %s failed:\n%s\n", k_tmpls[i], ar.out);
         proc_free(&ar);
 
+        /* Gate `make verify` PASS (72/72 across viewports x DPI x fonts x themes) for ALL 3 templates */
+        char *vf_argv[] = { "make", "-C", out_dir, "verify", NULL };
+        proc_res_t vr = run_exec(vf_argv);
+        CHECK(vr.rc == 0 && vr.out && strstr(vr.out, "PASS (72/72") != NULL &&
+              strstr(vr.out, "failures=0") != NULL,
+              "scaffolded template passes full `make verify` matrix (72/72 with --dpi 1.0,1.25,1.5)");
+        if (vr.rc != 0 && vr.out) fprintf(stderr, "verify %s failed:\n%s\n", k_tmpls[i], vr.out);
+        proc_free(&vr);
+
+        /* Verify generated Makefile & .gitignore include P1-B3 + P3-B4 hardening */
+        char mk_path[320], gi_path[320];
+        snprintf(mk_path, sizeof(mk_path), "%s/Makefile", out_dir);
+        snprintf(gi_path, sizeof(gi_path), "%s/.gitignore", out_dir);
+        FILE *fmk = fopen(mk_path, "rb");
+        char mkbuf[8192] = "";
+        if (fmk) {
+            size_t mn = fread(mkbuf, 1u, sizeof(mkbuf) - 1u, fmk);
+            mkbuf[mn] = '\0';
+            fclose(fmk);
+        }
+        FILE *fgi = fopen(gi_path, "rb");
+        char gibuf[1024] = "";
+        if (fgi) {
+            size_t gn = fread(gibuf, 1u, sizeof(gibuf) - 1u, fgi);
+            gibuf[gn] = '\0';
+            fclose(fgi);
+        }
+        char rel_entry[96];
+        snprintf(rel_entry, sizeof(rel_entry), "%s-release", app_name);
+        CHECK(strstr(mkbuf, "share/igni/wasm/wasm_core_unity.o") != NULL &&
+              strstr(mkbuf, "build/wasm/wasm_core_unity.o") != NULL &&
+              strstr(mkbuf, "--dpi 1.0,1.25,1.5") != NULL &&
+              strstr(gibuf, rel_entry) != NULL,
+              "generated Makefile checks installed SDK WASM objects + --dpi 1.0,1.25,1.5 and .gitignore includes <app>-release");
+
         proc_res_t rm2 = run_exec(rm_argv);
         proc_free(&rm2);
+    }
+
+    /* P2-B1: `igni init --template hello /tmp/...` treats path as out_dir with zero `./tmp` leak in CWD */
+    {
+        const char *flag_dir = "/tmp/ig_m10_init_tpl_path";
+        char *rm_f[] = { "rm", "-rf", (char *)flag_dir, NULL };
+        proc_res_t rm1 = run_exec(rm_f); proc_free(&rm1);
+
+        struct stat cwd_tmp_before;
+        bool had_cwd_tmp = (stat("./tmp", &cwd_tmp_before) == 0);
+
+        char *av[] = { "./bin/igni", "init", "--template", "hello", (char *)flag_dir, "--json", NULL };
+        proc_res_t r = run_exec(av);
+        struct stat cwd_tmp_after;
+        bool leaked_cwd_tmp = (!had_cwd_tmp && stat("./tmp", &cwd_tmp_after) == 0);
+        CHECK(r.rc == 0 && r.out && is_valid_json(r.out) &&
+              strstr(r.out, "\"ok\":true") != NULL &&
+              strstr(r.out, "\"app\":\"ig_m10_init_tpl_path\"") != NULL &&
+              strstr(r.out, "\"dir\":\"/tmp/ig_m10_init_tpl_path\"") != NULL &&
+              file_exists("/tmp/ig_m10_init_tpl_path/main.c") &&
+              !leaked_cwd_tmp,
+              "P2-B1: igni init --template hello /tmp/... scaffolds to target path with 0 ./tmp CWD leak");
+        if (r.rc != 0 && r.out) fprintf(stderr, "init --template path output:\n%s\n", r.out);
+        proc_free(&r);
+
+        proc_res_t rm2 = run_exec(rm_f); proc_free(&rm2);
+    }
+
+    /* P2-A2: Hostile app name rejection + sanitized derived name with JSON escaping */
+    {
+        const char *bad_out = "/tmp/ig_m10_hostile_app_out";
+        char *rm_b[] = { "rm", "-rf", (char *)bad_out, NULL };
+        proc_res_t rm1 = run_exec(rm_b); proc_free(&rm1);
+
+        char *av_bad[] = {
+            "./bin/igni", "init", "evil\"name;id\n",
+            "--out", (char *)bad_out, "--json", NULL
+        };
+        proc_res_t rb = run_exec(av_bad);
+        CHECK(rb.rc == 2 && rb.out && is_valid_json(rb.out) &&
+              strstr(rb.out, "\"ok\":false") != NULL &&
+              !file_exists("/tmp/ig_m10_hostile_app_out/main.c"),
+              "P2-A2: igni init rejects hostile app_name with rc=2 and valid JSON error");
+        proc_free(&rb);
+
+        const char *q_dir = "/tmp/ig_m10_dir\"quote";
+        char *rm_q[] = { "rm", "-rf", (char *)q_dir, NULL };
+        proc_res_t rmq1 = run_exec(rm_q); proc_free(&rmq1);
+
+        char *av_q[] = { "./bin/igni", "init", "hello", (char *)q_dir, "--json", NULL };
+        proc_res_t rq = run_exec(av_q);
+        CHECK(rq.rc == 0 && rq.out && is_valid_json(rq.out) &&
+              strstr(rq.out, "\"ok\":true") != NULL &&
+              strstr(rq.out, "\"app\":\"ig_m10_dir_quote\"") != NULL &&
+              strstr(rq.out, "\\\"quote") != NULL,
+              "P2-A2: igni init sanitizes derived app_name to [A-Za-z0-9_-] and JSON-escapes quotes in --json output");
+        if (rq.rc != 0 && rq.out) fprintf(stderr, "init quote dir output:\n%s\n", rq.out);
+        proc_free(&rq);
+
+        proc_res_t rmq2 = run_exec(rm_q); proc_free(&rmq2);
+        proc_res_t rm2  = run_exec(rm_b); proc_free(&rm2);
     }
 }
 
@@ -781,6 +877,11 @@ static void test_ctl_cli(void) {
         sleep_ms(20);
     }
     CHECK(ready, "igni-hello control socket ready");
+    if (ready) {
+        struct stat sst;
+        CHECK(stat(sock, &sst) == 0 && (sst.st_mode & 0777) == 0600,
+              "P1-A1: AF_UNIX control socket enforces strict 0600 permissions");
+    }
 
     if (ready) {
         {
@@ -2506,6 +2607,38 @@ static void test_igni_shader_cli(void) {
               "generated --deflate-native-only header has WGSL swizzle rewrite, WebGL2 `precision highp int;`, plain WGSL, and DEFLATE SPIR-V");
     }
 
+    /* 7. P2-A1: Sanitize comment breakout (`*` + `/`) in generated header banner & leading `-` in glslc */
+    {
+        char star_dir[300], star_frag[360], star_hdr[300];
+        snprintf(star_dir,  sizeof(star_dir),  "%s/evil*", dir);
+        snprintf(star_frag, sizeof(star_frag), "%s/break.frag", star_dir);
+        snprintf(star_hdr,  sizeof(star_hdr),  "%s/sanitized.h", dir);
+        (void)mkdir(star_dir, 0755);
+
+        char *in_av[] = { "./bin/igni", "shader", "init", star_frag, NULL };
+        proc_res_t ir = run_exec(in_av); proc_free(&ir);
+
+        char *cm_av[] = {
+            "./bin/igni", "shader", "compile", "--json", star_frag,
+            "--out", star_hdr, "--prefix", "san_fx", NULL
+        };
+        proc_res_t cr = run_exec(cm_av);
+        CHECK(cr.rc == 0 && cr.out && is_valid_json(cr.out) && file_exists(star_hdr),
+              "P2-A1: igni shader compile succeeds on path containing '*/'");
+        proc_free(&cr);
+
+        FILE *shfp = fopen(star_hdr, "rb");
+        char first_line[1024] = "";
+        if (shfp) {
+            if (!fgets(first_line, (int)sizeof(first_line), shfp)) first_line[0] = '\0';
+            fclose(shfp);
+        }
+        const char *close_pos = strstr(first_line, "*/");
+        const char *end_pos   = strstr(first_line, "DO NOT EDIT. */");
+        CHECK(close_pos != NULL && end_pos != NULL && close_pos == end_pos + 13,
+              "P2-A1: generated header banner sanitizes '*/' in in_path (0 premature block-comment breakout)");
+    }
+
     proc_res_t rm2 = run_exec(rm_av);
     proc_free(&rm2);
 }
@@ -2579,6 +2712,36 @@ static void test_workbench_shader_and_wasm_chunks(void) {
                 fprintf(stderr, "workbench --shader output:\n%s\n", wr.out ? wr.out : "(null)");
             }
             proc_free(&wr);
+        }
+
+        /* 3b. P2-B3: 0-byte .frag file mounts interactive IG_SHADER_PLAYGROUND + SH001 (never "Waiting for") */
+        {
+            char empty_frag[256];
+            snprintf(empty_frag, sizeof(empty_frag), "%s/empty.frag", dir);
+            FILE *efp = fopen(empty_frag, "wb");
+            if (efp) fclose(efp);
+            CHECK(file_exists(empty_frag), "P2-B3: created 0-byte .frag file");
+
+            char *wb_empty_av[] = {
+                "./bin/igni", "ctl", "run",
+                "--bin", "./bin/igni",
+                "--subcmd", "workbench",
+                "--size", "1280x760",
+                "--cmd", "workbench-status; assert-visible \"SH001\"; assert-audit",
+                "--", "--shader", empty_frag,
+                NULL
+            };
+            proc_res_t er = run_exec(wb_empty_av);
+            CHECK(er.rc == 0 && er.out &&
+                  strstr(er.out, "\"reload_gen\":1") != NULL &&
+                  strstr(er.out, "SH001") != NULL &&
+                  strstr(er.out, "Waiting for") == NULL &&
+                  strstr(er.out, "\"failures\":0") != NULL,
+                  "P2-B3: igni workbench --shader mounts editor + SH001 diagnostic on 0-byte .frag file");
+            if (er.rc != 0 || !er.out || strstr(er.out, "SH001") == NULL) {
+                fprintf(stderr, "workbench --shader 0-byte output:\n%s\n", er.out ? er.out : "(null)");
+            }
+            proc_free(&er);
         }
 
         proc_res_t rm2 = run_exec(rm_av);

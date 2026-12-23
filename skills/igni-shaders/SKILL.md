@@ -120,8 +120,13 @@ Igni composites into linear-light **`RGBA16F`** with **4× MSAA** across Vulkan,
 
 ---
 
-## 5. Workbench Live Review & Cross-Backend Verification
+## 5. Workbench Live Review (`igni workbench --shader`) & Cross-Backend Verification
 
-1. **Iterate live in `igni workbench` or `IG_SHADER_PLAYGROUND`:** Embed `SHADER_PLAYGROUND` (`IG_SHADER_PLAYGROUND`) for live in-app GLSL 450 editing & compilation across native Vulkan (SPIR-V) and freestanding WASM (WebGPU WGSL + WebGL2 via `ig_shader_transpile_glsl()`), supporting both standalone split-pane previews and `.editor_only` + `.external_canvas` drawer overlays — or rebuild shader headers + `.so` and hot-reload inside `igni workbench --live` (`< 2 ms` route-preserving reload), flipping Dark/Light themes, breakpoints, and `100%/125%/150%` zoom live.
-2. **Static portability gate (zero browser):** Run `./bin/igni shader check --json shaders/*.frag` (0 errors across all `SH001..SH010` rules) and `./bin/igni audit --bin ./bin/<app> --size 1280x760 --json` (`0.0000%` Dark↔Light roundtrip, `0` steady-cursor flicker).
-3. **Cross-backend Vulkan / WebGPU / WebGL2 parity:** Before release, spot-check real browser GPU engines with `./bin/igni verify --bin ./bin/<app> --wasm ./site --browser all --require-webgpu` (zero WGSL/GLSL compile warnings, zero console errors, visual parity across Chromium WebGPU, Chromium WebGL2, and Zen Browser).
+1. **Standalone live shader hot-reload (`igni workbench --shader <path.frag>`):** Launch any `.frag` file directly inside Workbench's native GLSL 450 shader studio without compiling a host app:
+   ```bash
+   ./bin/igni workbench --shader shaders/my_fx.frag --live
+   ```
+   Edit GLSL live inside the studio (press `Ctrl+Enter` to compile & run on the spot) or save externally to hot-reload automatically, toggling Dark/Light themes, breakpoints, `100%/125%/150%` zoom, Element Inspector (`Ctrl+Shift+I`), and `--ctl-sock` automation live.
+2. **In-app playground or `.so` module hot-reload:** Embed `SHADER_PLAYGROUND` (`IG_SHADER_PLAYGROUND`) for live in-app GLSL 450 editing & compilation across native Vulkan (SPIR-V) and freestanding WASM (WebGPU WGSL + WebGL2 via `ig_shader_transpile_glsl()`), supporting both standalone split-pane previews and `.editor_only` + `.external_canvas` drawer overlays — or rebuild shader headers + `.so` and hot-reload inside `igni workbench --module <mod.so> --live` (`< 2 ms` route-preserving reload).
+3. **Static portability gate (zero browser):** Run `./bin/igni shader check --json shaders/*.frag` (0 errors across all `SH001..SH010` rules) and `./bin/igni audit --bin ./bin/<app> --size 1280x760 --json` (`0.0000%` Dark↔Light roundtrip, `0` steady-cursor flicker).
+4. **Cross-backend Vulkan / WebGPU / WebGL2 parity:** Before release, spot-check real browser GPU engines with `./bin/igni verify --bin ./bin/<app> --wasm ./site --browser all --require-webgpu` (zero WGSL/GLSL compile warnings, zero console errors, visual parity across Chromium WebGPU, Chromium WebGL2, and Zen Browser).

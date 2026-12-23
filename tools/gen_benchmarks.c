@@ -309,12 +309,13 @@ static uint64_t measure_stripped_copy_bytes(const char *src_path) {
     if (!file_exists_nonempty(src_path, &raw)) return 0u;
     if (!find_in_path("strip")) return raw;
 
-    char tmp[128];
-    snprintf(tmp, sizeof(tmp), "/tmp/ig_gen_strip_%d", (int)getpid());
+    char tmp[] = "/tmp/ig_gen_strip_XXXXXX";
+    int out_fd = mkstemp(tmp);
+    if (out_fd < 0) return raw;
     FILE *in = fopen(src_path, "rb");
-    if (!in) return raw;
-    FILE *out = fopen(tmp, "wb");
-    if (!out) { fclose(in); return raw; }
+    if (!in) { close(out_fd); unlink(tmp); return raw; }
+    FILE *out = fdopen(out_fd, "wb");
+    if (!out) { close(out_fd); unlink(tmp); fclose(in); return raw; }
     char buf[16384];
     size_t n;
     while ((n = fread(buf, 1u, sizeof(buf), in)) > 0u) {
@@ -322,7 +323,7 @@ static uint64_t measure_stripped_copy_bytes(const char *src_path) {
     }
     fclose(in);
     fclose(out);
-    (void)chmod(tmp, 0755);
+    (void)chmod(tmp, 0700);
 
     char *av[] = { "strip", "--strip-all", tmp, NULL };
     uint64_t stripped = raw;
@@ -710,9 +711,8 @@ static double measure_cold_musl_build_s(void) {
         "tools/igni_doctor.c",
         "tools/igni_learn.c"
     };
-    char tmpdir[128];
-    snprintf(tmpdir, sizeof(tmpdir), "/tmp/ig_gen_musl_%d", (int)getpid());
-    if (mkdir(tmpdir, 0755) != 0 && errno != EEXIST) return 0.0;
+    char tmpdir[] = "/tmp/ig_gen_musl_XXXXXX";
+    if (!mkdtemp(tmpdir)) return 0.0;
 
     char objs[11][192];
     pid_t pids[11];
@@ -1321,10 +1321,18 @@ int main(int argc, char **argv) {
 
     /* 7. Atomic Write of Pure ISO C11 Header */
     char tmp_path[512];
-    snprintf(tmp_path, sizeof(tmp_path), "%s.tmp.%d", out_path, (int)getpid());
-    FILE *fp = fopen(tmp_path, "wb");
+    snprintf(tmp_path, sizeof(tmp_path), "%.490s.tmp.XXXXXX", out_path);
+    int tmp_fd = mkstemp(tmp_path);
+    if (tmp_fd < 0) {
+        fprintf(stderr, "ERROR: cannot create temp file for %s: %s\n", out_path, strerror(errno));
+        return 1;
+    }
+    (void)fchmod(tmp_fd, 0644);
+    FILE *fp = fdopen(tmp_fd, "wb");
     if (!fp) {
         fprintf(stderr, "ERROR: cannot open %s for writing: %s\n", tmp_path, strerror(errno));
+        close(tmp_fd);
+        unlink(tmp_path);
         return 1;
     }
 

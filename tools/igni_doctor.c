@@ -686,37 +686,43 @@ static void check_web_shell_hygiene(const char *root) {
             }
         }
 
-        /* 6. Zero browser zoom hijacking: never preventDefault Ctrl++/Ctrl+-/Ctrl+0 or Ctrl+Wheel */
+        /* 6. Option 1 Zoom Hygiene: allow Ctrl/Cmd++ and - to drive Igni's crisp rem reflow zoom,
+         *    but NEVER preventDefault Ctrl+0 / Cmd+0 reset (traps saved browser zoom) or Ctrl+Wheel. */
         {
             const char *kd_end = NULL;
             const char *kd_body = find_js_listener_body(js, "keydown", &kd_end);
             if (kd_body && kd_end && kd_end > kd_body) {
-                static const char *const kZoomKeyPats[] = {
-                    "k === 15", "k === 16", "k === 17",
-                    "k == 15",  "k == 16",  "k == 17",
-                    "IG_KEY_0", "IG_KEY_PLUS", "IG_KEY_MINUS"
+                static const char *const kZoomResetPats[] = {
+                    "k === 17", "k == 17", "IG_KEY_0",
+                    "ev.key === \"0\"", "ev.key === '0'",
+                    "ev.key == \"0\"",  "ev.key == '0'"
                 };
-                for (size_t pi = 0u; pi < sizeof(kZoomKeyPats) / sizeof(kZoomKeyPats[0]); pi++) {
-                    const char *hit = find_code_substr(kd_body, kd_end, kZoomKeyPats[pi]);
-                    if (!hit) continue;
-                    const char *stmt_end = hit;
-                    int brace_depth = 0;
-                    while (stmt_end < kd_end) {
-                        if (*stmt_end == '{') brace_depth++;
-                        else if (*stmt_end == '}') {
-                            if (brace_depth == 0) break;
-                            brace_depth--;
-                            if (brace_depth == 0) { stmt_end++; break; }
-                        } else if (*stmt_end == ';' && brace_depth == 0) {
+                bool flagged = false;
+                for (size_t pi = 0u; !flagged && pi < sizeof(kZoomResetPats) / sizeof(kZoomResetPats[0]); pi++) {
+                    const char *scan = kd_body;
+                    const char *hit = NULL;
+                    while ((hit = find_code_substr(scan, kd_end, kZoomResetPats[pi])) != NULL) {
+                        const char *stmt_end = hit;
+                        int brace_depth = 0;
+                        while (stmt_end < kd_end) {
+                            if (*stmt_end == '{') brace_depth++;
+                            else if (*stmt_end == '}') {
+                                if (brace_depth == 0) break;
+                                brace_depth--;
+                                if (brace_depth == 0) { stmt_end++; break; }
+                            } else if (*stmt_end == ';' && brace_depth == 0) {
+                                stmt_end++;
+                                break;
+                            }
                             stmt_end++;
+                        }
+                        if (find_code_substr(hit, stmt_end, "preventDefault") != NULL) {
+                            add_drift(js_path, line_number_at(js, hit), "WEB_ZOOM_RESET_HIJACK",
+                                      "keydown listener calls preventDefault() on Ctrl+0/Cmd+0 zoom reset (traps saved browser zoom)");
+                            flagged = true;
                             break;
                         }
-                        stmt_end++;
-                    }
-                    if (find_code_substr(hit, stmt_end, "preventDefault") != NULL) {
-                        add_drift(js_path, line_number_at(js, hit), "WEB_ZOOM_KEY_HIJACK",
-                                  "keydown listener calls preventDefault() on browser zoom shortcut (Ctrl++/Ctrl+-/Ctrl+0)");
-                        break;
+                        scan = hit + 1;
                     }
                 }
             }
@@ -1489,7 +1495,7 @@ static void check_wasm_chunk_contract(const char *root, bool explicit_mode) {
         check_file_size_cap(root, "bin/release/igni-sysmon", 368u * 1024u + k_elf_page_pad, "BINARY_SIZE_CAP");
         check_file_size_cap(root, "bin/release/igni-notes",  376u * 1024u + k_elf_page_pad, "BINARY_SIZE_CAP");
         check_file_size_cap(root, "bin/release/igni-site",   1110u * 1024u + k_elf_page_pad, "BINARY_SIZE_CAP");
-        check_file_size_cap(root, "bin/musl/igni",           464u * 1024u + k_elf_page_pad, "BINARY_SIZE_CAP");
+        check_file_size_cap(root, "bin/musl/igni",           480u * 1024u + k_elf_page_pad, "BINARY_SIZE_CAP");
     }
 
     char site_wasm_p[512];

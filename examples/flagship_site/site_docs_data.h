@@ -9,7 +9,7 @@
 #define SITE_DOC_HANDBOOK_COUNT 14u
 #define SITE_DOC_API_IDX        14u
 
-/* ==================== 14-Chapter Reactive UI Handbook + Auto-Generated API Reference ==================== */
+/* ==================== 15-Chapter Reactive UI Handbook + Auto-Generated API Reference ==================== */
 
 static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
     /* 00: quick-start */

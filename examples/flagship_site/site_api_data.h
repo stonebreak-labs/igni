@@ -1529,15 +1529,15 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
     },
     /* 106 */ {
         .name = "ig_grow",
-        .kind = SITE_API_MACRO,
+        .kind = SITE_API_FUNC,
         .category = "Layout",
         .header = "<igni/core/ig_types.h>",
         .chapter_slug = "layout",
-        .signature = "#define ig_grow(w)",
+        .signature = "ig_len_t ig_grow(float w)",
         .summary = "Creates a flexible length with the given flex-grow weight to fill remaining space.",
         .param_count = 1u,
         .params = {
-            { "w", "arg", "Logical extent or flex weight." },
+            { "w", "float", "Logical extent or flex weight." },
         },
         .related = { 8, 101, 103 },
     },

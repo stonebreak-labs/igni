@@ -111,11 +111,11 @@ jobs:
           fi
           echo "version=${VER}" >> "$GITHUB_OUTPUT"
 
-      - name: Install native Linux & musl toolchain
+      - name: Install native Linux, musl & clang toolchain
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            build-essential pkg-config musl-tools \
+            build-essential pkg-config clang musl-tools \
             libwayland-dev libwayland-bin wayland-protocols \
             libvulkan-dev glslc libxkbcommon-dev \
             libfreetype-dev libharfbuzz-dev libfontconfig-dev libpng-dev
@@ -124,7 +124,8 @@ jobs:
         run: |
           VER="${{ steps.meta.outputs.version }}"
           ARCH="${{ matrix.arch }}"
-          make -j$(nproc) bin/test_m1_core bin/test_m3_components musl-tools all release tools
+          make -j$(nproc) bin/test_m1_core bin/test_m3_components musl-tools all release tools \
+            build/wasm/wasm_libc.o build/wasm/wasm_core_unity.o build/wasm/wasm_backend.o
           ./bin/test_m1_core
           ./bin/test_m3_components
           mkdir -p dist/sdk-stage dist/demos-stage/bin dist/out
@@ -211,7 +212,7 @@ jobs:
           **Zero runtime native & web UI.** Compiles in milliseconds, updates in nanoseconds, ships smaller than a JPEG.
 
           ### Live WebAssembly Site (GitHub Pages)
-          - **[Interactive Demo & Home](${SITE_URL}/)** · **[Live C11 Studio](${SITE_URL}/#/studio)** · **[13-Chapter Docs & API Reference](${SITE_URL}/#/docs)** · **[Live Benchmarks](${SITE_URL}/#/benchmarks)**
+          - **[Interactive Demo & Home](${SITE_URL}/)** · **[Live C11 Studio](${SITE_URL}/#/studio)** · **[15-Chapter Docs & API Reference](${SITE_URL}/#/docs)** · **[Live Benchmarks](${SITE_URL}/#/benchmarks)**
 
           ### Downloads
 

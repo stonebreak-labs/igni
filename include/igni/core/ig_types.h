@@ -183,7 +183,8 @@ typedef enum {
     IG_LEN_FR,
     IG_LEN_GROW,
     IG_LEN_FIT,
-    IG_LEN_MINMAX
+    IG_LEN_MINMAX_PX,
+    IG_LEN_MINMAX_REM
 } ig_len_unit_t;
 
 typedef struct {
@@ -209,12 +210,18 @@ typedef struct {
 #define ig_rem(v)                   ((ig_len_t)IG_LEN_INIT_(IG_LEN_REM,  v))
 #define ig_pct(v)                   ((ig_len_t)IG_LEN_INIT_(IG_LEN_PCT,  v))
 #define ig_fr(v)                    ((ig_len_t)IG_LEN_INIT_(IG_LEN_FR,   v))
-#define ig_grow(w)                  ((ig_len_t)IG_LEN_INIT_(IG_LEN_GROW, ((float)(w) > 0.0f ? (float)(w) : 1.0f)))
+#define IG_GROW_CONST(w)            ((ig_len_t)IG_LEN_INIT_(IG_LEN_GROW, ((float)(w) > 0.0f ? (float)(w) : 1.0f)))
 #define ig_fit()                    ((ig_len_t)IG_LEN_INIT_(IG_LEN_FIT,  0.0f))
+
+static inline ig_len_t ig_grow(float w) {
+    ig_len_t l = { IG_LEN_GROW, w > 0.0f ? w : 1.0f };
+    return l;
+}
 
 static inline ig_len_t ig_minmax(ig_len_t mn, ig_len_t mx) {
     (void)mx;
-    ig_len_t l = { IG_LEN_MINMAX, mn.unit == IG_LEN_REM ? -mn.val : mn.val };
+    float v = mn.val > 0.0f ? mn.val : 0.0f;
+    ig_len_t l = { mn.unit == IG_LEN_REM ? IG_LEN_MINMAX_REM : IG_LEN_MINMAX_PX, v };
     return l;
 }
 

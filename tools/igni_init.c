@@ -37,17 +37,62 @@ static bool mkdir_p(const char *path) {
     return (mkdir(tmp, 0755) == 0 || errno == EEXIST);
 }
 
-static bool write_text(const char *path, const char *content) {
-    FILE *fp = fopen(path, "wb");
-    if (!fp) return false;
-    size_t len = strlen(content);
-    bool ok = (fwrite(content, 1u, len, fp) == len);
-    if (fclose(fp) != 0) ok = false;
-    return ok;
+static void init_json_escape_fputs(FILE *fp, const char *s) {
+    fputc('"', fp);
+    for (const unsigned char *p = (const unsigned char *)(s ? s : ""); *p; p++) {
+        if (*p == '"' || *p == '\\') { fputc('\\', fp); fputc((int)*p, fp); }
+        else if (*p == '\n')         fputs("\\n", fp);
+        else if (*p == '\r')         fputs("\\r", fp);
+        else if (*p == '\t')         fputs("\\t", fp);
+        else if (*p < 0x20u)         fprintf(fp, "\\u%04x", (unsigned)*p);
+        else                         fputc((int)*p, fp);
+    }
+    fputc('"', fp);
+}
+
+static bool is_valid_app_name(const char *s) {
+    if (!s || !s[0] || s[0] == '-') return false;
+    for (const unsigned char *p = (const unsigned char *)s; *p; p++) {
+        if (!isalnum(*p) && *p != '_' && *p != '-') return false;
+    }
+    return true;
+}
+
+static void init_emit_error(bool json, const char *msg) {
+    if (json) {
+        fputs("{\"ok\":false,\"error\":", stdout);
+        init_json_escape_fputs(stdout, msg);
+        fputs("}\n", stdout);
+    } else {
+        fprintf(stderr, "igni init: %s\n", msg);
+    }
+}
+
+static void write_on_theme(FILE *fp) {
+    fputs("\nstatic void on_theme(ig_ev_t *ev, void *ud) {\n"
+          "    (void)ud;\n"
+          "    ig_theme_toggle(ev->ctx);\n"
+          "}\n\n", fp);
+}
+
+static void write_app_footer(FILE *fp, const char *app_name, const char *title_sfx,
+                             int default_w, int default_h) {
+    fprintf(fp,
+        "\nint main(int argc, char **argv) {\n"
+        "    ig_app_desc_t desc = {\n"
+        "        .title     = \"%s%s\",\n"
+        "        .app_id    = \"%s\",\n"
+        "        .default_w = %d.0f,\n"
+        "        .default_h = %d.0f,\n"
+        "        .on_mount  = mount_app,\n"
+        "    };\n"
+        "    return ig_app_run(&desc, argc, argv);\n"
+        "}\n",
+        app_name, title_sfx ? title_sfx : "", app_name, default_w, default_h);
 }
 
 static void write_hello_main(FILE *fp, const char *app_name) {
-    fprintf(fp,
+    fputs(
         "#include <igni/igni.h>\n"
         "\n"
         "typedef struct {\n"
@@ -61,7 +106,7 @@ static void write_hello_main(FILE *fp, const char *app_name) {
         "\n"
         "static void compute_summary(ig_ctx_t *ctx, ig_str_buf_t *out, void *ud) {\n"
         "    app_state_t *s = (app_state_t *)ud;\n"
-        "    ig_str_fmt(out, \"Clicks: %%d  |  Energy: %%d%%%%  |  %%s\",\n"
+        "    ig_str_fmt(out, \"Clicks: %d  |  Energy: %d%%  |  %s\",\n"
         "                (int)ig_get(ctx, s->count),\n"
         "                (int)(ig_get(ctx, s->energy) * 100.0f),\n"
         "                ig_get(ctx, s->turbo) ? \"144Hz Springs\" : \"Calm\");\n"
@@ -69,20 +114,16 @@ static void write_hello_main(FILE *fp, const char *app_name) {
         "\n"
         "static void compute_inc_label(ig_ctx_t *ctx, ig_str_buf_t *out, void *ud) {\n"
         "    app_state_t *s = (app_state_t *)ud;\n"
-        "    ig_str_fmt(out, \"Increment (%%d)\", (int)ig_get(ctx, s->count));\n"
+        "    ig_str_fmt(out, \"Increment (%d)\", (int)ig_get(ctx, s->count));\n"
         "}\n"
         "\n"
         "static void on_inc(ig_ev_t *ev, void *ud) {\n"
         "    app_state_t *s = (app_state_t *)ud;\n"
         "    ig_set(ev->ctx, s->count, ig_get(ev->ctx, s->count) + 1);\n"
         "    ig_toast_push(ig_win_toasts(ev->ctx, s->win), \"Counter updated\", IG_TONE_SUCCESS, 1500u);\n"
-        "}\n"
-        "\n"
-        "static void on_theme(ig_ev_t *ev, void *ud) {\n"
-        "    (void)ud;\n"
-        "    ig_theme_toggle(ev->ctx);\n"
-        "}\n"
-        "\n"
+        "}\n", fp);
+    write_on_theme(fp);
+    fprintf(fp,
         "static void mount_app(ig_ctx_t *ctx, ig_win_t win, void *ud) {\n"
         "    (void)ud;\n"
         "    app_state_t *s = (app_state_t *)ig_scope_alloc(ctx, sizeof(app_state_t));\n"
@@ -125,23 +166,13 @@ static void write_hello_main(FILE *fp, const char *app_name) {
         "            }\n"
         "        }\n"
         "    }\n"
-        "}\n"
-        "\n"
-        "int main(int argc, char **argv) {\n"
-        "    ig_app_desc_t desc = {\n"
-        "        .title     = \"%s\",\n"
-        "        .app_id    = \"%s\",\n"
-        "        .default_w = 640.0f,\n"
-        "        .default_h = 480.0f,\n"
-        "        .on_mount  = mount_app,\n"
-        "    };\n"
-        "    return ig_app_run(&desc, argc, argv);\n"
         "}\n",
-        app_name, app_name, app_name, app_name);
+        app_name, app_name);
+    write_app_footer(fp, app_name, "", 640, 480);
 }
 
 static void write_dashboard_main(FILE *fp, const char *app_name) {
-    fprintf(fp,
+    fputs(
         "#include <igni/igni.h>\n"
         "\n"
         "typedef struct {\n"
@@ -152,24 +183,24 @@ static void write_dashboard_main(FILE *fp, const char *app_name) {
         "    ig_sig_i32_t sample_ver;\n"
         "    ig_sig_str_t cpu_txt;\n"
         "    ig_sig_str_t mem_txt;\n"
-        "    float         samples[16];\n"
+        "    float        samples[16];\n"
         "} dash_state_t;\n"
         "\n"
         "static void fmt_cpu(ig_ctx_t *ctx, ig_str_buf_t *out, void *ud) {\n"
         "    dash_state_t *s = (dash_state_t *)ud;\n"
-        "    ig_str_fmt(out, \"%%d%%%%\", (int)(ig_get(ctx, s->cpu_load) * 100.0f));\n"
+        "    ig_str_fmt(out, \"%d%%\", (int)(ig_get(ctx, s->cpu_load) * 100.0f));\n"
         "}\n"
         "\n"
         "static void fmt_mem(ig_ctx_t *ctx, ig_str_buf_t *out, void *ud) {\n"
         "    dash_state_t *s = (dash_state_t *)ud;\n"
-        "    ig_str_fmt(out, \"%%d%%%%\", (int)(ig_get(ctx, s->mem_load) * 100.0f));\n"
+        "    ig_str_fmt(out, \"%d%%\", (int)(ig_get(ctx, s->mem_load) * 100.0f));\n"
         "}\n"
         "\n"
         "static void on_sample(ig_ev_t *ev, void *ud) {\n"
         "    dash_state_t *s = (dash_state_t *)ud;\n"
         "    int32_t v = ig_get(ev->ctx, s->sample_ver) + 1;\n"
-        "    float next_cpu = 0.25f + (float)((v * 17) %% 60) * 0.01f;\n"
-        "    float next_mem = 0.40f + (float)((v * 11) %% 45) * 0.01f;\n"
+        "    float next_cpu = 0.25f + (float)((v * 17) % 60) * 0.01f;\n"
+        "    float next_mem = 0.40f + (float)((v * 11) % 45) * 0.01f;\n"
         "    for (int i = 0; i < 15; i++) s->samples[i] = s->samples[i + 1];\n"
         "    s->samples[15] = next_cpu;\n"
         "    IG_BATCH(ev->ctx) {\n"
@@ -177,21 +208,14 @@ static void write_dashboard_main(FILE *fp, const char *app_name) {
         "        ig_set(ev->ctx, s->mem_load, next_mem);\n"
         "        ig_set(ev->ctx, s->sample_ver, v);\n"
         "    }\n"
-        "}\n"
-        "\n"
-        "static void on_theme(ig_ev_t *ev, void *ud) {\n"
-        "    (void)ud;\n"
-        "    ig_theme_toggle(ev->ctx);\n"
-        "}\n"
-        "\n"
+        "}\n", fp);
+    write_on_theme(fp);
+    fprintf(fp,
         "static void mount_overview(ig_ctx_t *ctx, ig_node_t parent, void *ud) {\n"
         "    dash_state_t *s = (dash_state_t *)ud;\n"
         "    IG_MOUNT(ctx, parent) {\n"
-        "        IG_COL(&(ig_col_t){ .w = ig_pct(100.0f), .gap = ig_rem(0.75f) }) {\n"
-        "            IG_GRID(&(ig_grid_t){\n"
-        "                .cols = \"repeat(auto-fit, minmax(13rem, 1fr))\",\n"
-        "                .gap  = ig_rem(0.75f),\n"
-        "            }) {\n"
+        "        IG_SCROLL(&(ig_scroll_t){ .scroll_y = true, .fill = true }) {\n"
+        "            IG_GRID(&(ig_grid_t){ .cols = \"repeat(auto-fit, minmax(13rem, 1fr))\", .gap = ig_rem(0.75f) }) {\n"
         "                IG_CARD(&(ig_card_t){ .title = \"CPU Load\", .elev = IG_ELEV_1 }) {\n"
         "                    IG_TEXT_BIND(s->cpu_txt.sig, &(ig_text_t){ .role = IG_TYPE_H2 });\n"
         "                    IG_PROGRESS_BAR(&(ig_progress_t){ .label = \"Utilization\", .value = s->cpu_load.sig, .tone = IG_TONE_ACCENT });\n"
@@ -215,10 +239,12 @@ static void write_dashboard_main(FILE *fp, const char *app_name) {
         "static void mount_details(ig_ctx_t *ctx, ig_node_t parent, void *ud) {\n"
         "    dash_state_t *s = (dash_state_t *)ud;\n"
         "    IG_MOUNT(ctx, parent) {\n"
-        "        IG_CARD(&(ig_card_t){ .title = \"System Telemetry\", .elev = IG_ELEV_1 }) {\n"
-        "            IG_KV_ROW(&(ig_kv_row_t){ .key = \"CPU\", .value_sig = s->cpu_txt.sig, .tone = IG_TONE_ACCENT });\n"
-        "            IG_KV_ROW(&(ig_kv_row_t){ .key = \"Memory\", .value_sig = s->mem_txt.sig, .tone = IG_TONE_SUCCESS });\n"
-        "            IG_KV_ROW(&(ig_kv_row_t){ .key = \"Engine\", .value = \"Igni " IGNI_VERSION_TAG "\" });\n"
+        "        IG_SCROLL(&(ig_scroll_t){ .scroll_y = true, .fill = true }) {\n"
+        "            IG_CARD(&(ig_card_t){ .title = \"System Telemetry\", .elev = IG_ELEV_1 }) {\n"
+        "                IG_KV_ROW(&(ig_kv_row_t){ .key = \"CPU\", .value_sig = s->cpu_txt.sig, .tone = IG_TONE_ACCENT });\n"
+        "                IG_KV_ROW(&(ig_kv_row_t){ .key = \"Memory\", .value_sig = s->mem_txt.sig, .tone = IG_TONE_SUCCESS });\n"
+        "                IG_KV_ROW(&(ig_kv_row_t){ .key = \"Engine\", .value = \"Igni " IGNI_VERSION_TAG "\" });\n"
+        "            }\n"
         "        }\n"
         "    }\n"
         "}\n"
@@ -241,12 +267,12 @@ static void write_dashboard_main(FILE *fp, const char *app_name) {
         "    IG_MOUNT(ctx, ig_win_root(ctx, win)) {\n"
         "        IG_BOX(&(ig_box_t){\n"
         "            .layout = { .fill = true, .dir = IG_DIR_COL, .gap = ig_rem(0.75f),\n"
-        "                        .pad = ig_pad_rem(1.0f), .scroll_y = true, .auto_gutter = true },\n"
+        "                        .pad = ig_pad_rem(1.0f) },\n"
         "            .style  = { .bg_tok = IG_TOK_SURFACE_BASE },\n"
         "            .role   = IG_A11Y_ROLE_REGION, .a11y_label = \"%s dashboard\",\n"
         "        }) {\n"
         "            IG_ROW(&(ig_row_t){ .w = ig_pct(100.0f), .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER, .wrap = true, .gap = ig_rem(0.5f) }) {\n"
-        "                IG_TEXT(\"%s\", &(ig_text_t){ .role = IG_TYPE_H2 });\n"
+        "                IG_TEXT(\"%s\", &(ig_text_t){ .role = IG_TYPE_H2, .overflow = IG_TEXT_ELLIPSIS });\n"
         "                IG_ROW(&(ig_row_t){ .gap = ig_rem(0.45f), .wrap = true }) {\n"
         "                    IG_BUTTON(&(ig_btn_t){ .label = \"Sample\", .icon = IG_ICON_ZAP, .variant = IG_BTN_SOLID, .on_click = on_sample, .ud = s });\n"
         "                    IG_BUTTON(&(ig_btn_t){ .label = \"Theme\", .icon = IG_ICON_SUN_MOON, .variant = IG_BTN_SURFACE, .on_click = on_theme });\n"
@@ -259,23 +285,13 @@ static void write_dashboard_main(FILE *fp, const char *app_name) {
         "            }\n"
         "        }\n"
         "    }\n"
-        "}\n"
-        "\n"
-        "int main(int argc, char **argv) {\n"
-        "    ig_app_desc_t desc = {\n"
-        "        .title     = \"%s — Dashboard\",\n"
-        "        .app_id    = \"%s\",\n"
-        "        .default_w = 960.0f,\n"
-        "        .default_h = 640.0f,\n"
-        "        .on_mount  = mount_app,\n"
-        "    };\n"
-        "    return ig_app_run(&desc, argc, argv);\n"
         "}\n",
-        app_name, app_name, app_name, app_name);
+        app_name, app_name);
+    write_app_footer(fp, app_name, " — Dashboard", 960, 640);
 }
 
 static void write_editor_main(FILE *fp, const char *app_name) {
-    fprintf(fp,
+    fputs(
         "#include <igni/igni.h>\n"
         "#include <stdio.h>\n"
         "\n"
@@ -288,9 +304,8 @@ static void write_editor_main(FILE *fp, const char *app_name) {
         "\n"
         "static void update_stats(ig_ctx_t *ctx, editor_state_t *s) {\n"
         "    char buf[96];\n"
-        "    snprintf(buf, sizeof(buf), \"Lines: %%u  |  Bytes: %%u\",\n"
-        "             ig_doc_line_count(ctx, s->doc),\n"
-        "             ig_doc_len(ctx, s->doc));\n"
+        "    snprintf(buf, sizeof(buf), \"Lines: %u  |  Bytes: %u\",\n"
+        "             ig_doc_line_count(ctx, s->doc), ig_doc_len(ctx, s->doc));\n"
         "    ig_set(ctx, s->stats_txt, buf);\n"
         "}\n"
         "\n"
@@ -307,11 +322,41 @@ static void write_editor_main(FILE *fp, const char *app_name) {
         "static void on_redo(ig_ev_t *ev, void *ud) {\n"
         "    editor_state_t *s = (editor_state_t *)ud;\n"
         "    if (ig_doc_redo(ev->ctx, s->doc)) update_stats(ev->ctx, s);\n"
+        "}\n", fp);
+    write_on_theme(fp);
+    fprintf(fp,
+        "static void mount_kv(ig_ctx_t *ctx, const char *k, const char *v, ig_sig_t vsig, ig_color_tok_t fg) {\n"
+        "    IG_MOUNT(ctx, ig_builder_parent(ctx)) {\n"
+        "        IG_ROW(&(ig_row_t){ .w = ig_pct(100.0f), .align_x = IG_SPACE_BETWEEN, .wrap = true, .gap = ig_rem(0.4f) }) {\n"
+        "            IG_TEXT(k, &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .overflow = IG_TEXT_ELLIPSIS });\n"
+        "            if (v) IG_TEXT(v, &(ig_text_t){ .fg_tok = fg, .overflow = IG_TEXT_ELLIPSIS });\n"
+        "            else   IG_TEXT_BIND(vsig, &(ig_text_t){ .fg_tok = fg, .overflow = IG_TEXT_ELLIPSIS });\n"
+        "        }\n"
+        "    }\n"
         "}\n"
         "\n"
-        "static void on_theme(ig_ev_t *ev, void *ud) {\n"
-        "    (void)ud;\n"
-        "    ig_theme_toggle(ev->ctx);\n"
+        "static void mount_doc_info(ig_ctx_t *ctx, editor_state_t *s, bool fill_pane) {\n"
+        "    IG_MOUNT(ctx, ig_builder_parent(ctx)) {\n"
+        "        IG_BOX(&(ig_box_t){\n"
+        "            .layout = { .fill = fill_pane, .w = ig_pct(100.0f), .dir = IG_DIR_COL, .gap = ig_rem(0.45f),\n"
+        "                        .pad = ig_pad_rem(0.75f), .scroll_y = fill_pane, .auto_gutter = fill_pane },\n"
+        "            .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,\n"
+        "                        .radius_rem = 0.5f, .elev = IG_ELEV_1, .inner_rim = 0.145f },\n"
+        "        }) {\n"
+        "            IG_TEXT(\"Document\", &(ig_text_t){ .role = IG_TYPE_H3, .overflow = IG_TEXT_ELLIPSIS });\n"
+        "            mount_kv(ctx, \"File\", \"main.c\", IG_SIG_NULL, IG_TOK_FG_PRIMARY);\n"
+        "            mount_kv(ctx, \"Buffer\", NULL, s->stats_txt.sig, IG_TOK_ACCENT);\n"
+        "        }\n"
+        "    }\n"
+        "}\n"
+        "\n"
+        "static void mount_code_ed(ig_ctx_t *ctx, editor_state_t *s, const char *label) {\n"
+        "    IG_MOUNT(ctx, ig_builder_parent(ctx)) {\n"
+        "        IG_CODE_EDITOR(&(ig_editor_t){\n"
+        "            .doc = s->doc, .lang = IG_LANG_C11, .line_numbers = true,\n"
+        "            .fill = true, .a11y_label = label, .on_change = on_doc_change, .ud = s,\n"
+        "        });\n"
+        "    }\n"
         "}\n"
         "\n"
         "static void mount_app(ig_ctx_t *ctx, ig_win_t win, void *ud) {\n"
@@ -322,12 +367,9 @@ static void write_editor_main(FILE *fp, const char *app_name) {
         "    s->split_ratio = ig_tsig_f32(ctx, 0.28f);\n"
         "    s->stats_txt   = ig_tsig_str(ctx, \"Lines: 1  |  Bytes: 0\");\n"
         "    s->doc         = ig_doc_create(ctx,\n"
-        "        \"#include <igni/igni.h>\\n\"\n"
-        "        \"\\n\"\n"
+        "        \"#include <igni/igni.h>\\n\\n\"\n"
         "        \"/* Pure ISO C11 Gap-Buffer Code Editor */\\n\"\n"
-        "        \"int add(int a, int b) {\\n\"\n"
-        "        \"    return a + b;\\n\"\n"
-        "        \"}\\n\");\n"
+        "        \"int add(int a, int b) {\\n    return a + b;\\n}\\n\");\n"
         "    update_stats(ctx, s);\n"
         "    (void)ig_win_inspector(ctx, win);\n"
         "\n"
@@ -339,7 +381,7 @@ static void write_editor_main(FILE *fp, const char *app_name) {
         "        }) {\n"
         "            IG_ROW(&(ig_row_t){ .w = ig_pct(100.0f), .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER, .wrap = true, .gap = ig_rem(0.5f) }) {\n"
         "                IG_ROW(&(ig_row_t){ .gap = ig_rem(0.5f), .align_y = IG_CENTER }) {\n"
-        "                    IG_TEXT(\"%s\", &(ig_text_t){ .role = IG_TYPE_H3 });\n"
+        "                    IG_TEXT(\"%s\", &(ig_text_t){ .role = IG_TYPE_H3, .overflow = IG_TEXT_ELLIPSIS });\n"
         "                    IG_BADGE(&(ig_badge_t){ .text = \"C11\", .tone = IG_TONE_ACCENT });\n"
         "                }\n"
         "                IG_ROW(&(ig_row_t){ .gap = ig_rem(0.4f), .wrap = true }) {\n"
@@ -348,46 +390,23 @@ static void write_editor_main(FILE *fp, const char *app_name) {
         "                    IG_BUTTON(&(ig_btn_t){ .label = \"Theme\", .icon = IG_ICON_SUN_MOON, .variant = IG_BTN_GHOST, .on_click = on_theme });\n"
         "                }\n"
         "            }\n"
-        "            ig_split_nodes_t sp = IG_SPLIT_PANE(&(ig_split_pane_t){\n"
-        "                .vertical = false, .ratio = s->split_ratio.sig,\n"
-        "                .min_ratio = 0.20f, .max_ratio = 0.45f,\n"
-        "                .fill = true, .a11y_label = \"Workspace split\",\n"
-        "            });\n"
-        "            IG_INTO(sp.pane_a) {\n"
-        "                IG_BOX(&(ig_box_t){\n"
-        "                    .layout = { .fill = true, .dir = IG_DIR_COL, .gap = ig_rem(0.45f), .pad = ig_pad_rem(0.75f),\n"
-        "                                .scroll_y = true, .auto_gutter = true },\n"
-        "                    .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,\n"
-        "                                .border_w = 0.0f, .radius_rem = 0.5f, .elev = IG_ELEV_1,\n"
-        "                                .inner_rim = 0.145f },\n"
-        "                }) {\n"
-        "                    IG_TEXT(\"Document\", &(ig_text_t){ .role = IG_TYPE_H3 });\n"
-        "                    IG_KV_ROW(&(ig_kv_row_t){ .key = \"File\", .value = \"main.c\" });\n"
-        "                    IG_KV_ROW(&(ig_kv_row_t){ .key = \"Buffer\", .value_sig = s->stats_txt.sig, .tone = IG_TONE_ACCENT });\n"
-        "                }\n"
-        "            }\n"
-        "            IG_INTO(sp.pane_b) {\n"
-        "                IG_CODE_EDITOR(&(ig_editor_t){\n"
-        "                    .doc = s->doc, .lang = IG_LANG_C11, .line_numbers = true,\n"
-        "                    .fill = true, .a11y_label = \"C11 source editor\",\n"
-        "                    .on_change = on_doc_change, .ud = s,\n"
+        "            IG_BOX(&(ig_box_t){ .layout = { .fill = true, .dir = IG_DIR_COL, .show_from_bp = IG_FROM_BP(IG_BP_MD) } }) {\n"
+        "                ig_split_nodes_t sp = IG_SPLIT_PANE(&(ig_split_pane_t){\n"
+        "                    .ratio = s->split_ratio.sig, .min_ratio = 0.20f, .max_ratio = 0.45f,\n"
+        "                    .fill = true, .a11y_label = \"Workspace split\",\n"
         "                });\n"
+        "                IG_INTO(sp.pane_a) { mount_doc_info(ctx, s, true); }\n"
+        "                IG_INTO(sp.pane_b) { mount_code_ed(ctx, s, \"C11 source editor\"); }\n"
+        "            }\n"
+        "            IG_BOX(&(ig_box_t){ .layout = { .fill = true, .dir = IG_DIR_COL, .gap = ig_rem(0.55f), .show_until_bp = IG_UNTIL_BP(IG_BP_SM) } }) {\n"
+        "                mount_doc_info(ctx, s, false);\n"
+        "                mount_code_ed(ctx, s, \"Compact C11 source editor\");\n"
         "            }\n"
         "        }\n"
         "    }\n"
-        "}\n"
-        "\n"
-        "int main(int argc, char **argv) {\n"
-        "    ig_app_desc_t desc = {\n"
-        "        .title     = \"%s — Code Editor\",\n"
-        "        .app_id    = \"%s\",\n"
-        "        .default_w = 960.0f,\n"
-        "        .default_h = 640.0f,\n"
-        "        .on_mount  = mount_app,\n"
-        "    };\n"
-        "    return ig_app_run(&desc, argc, argv);\n"
         "}\n",
-        app_name, app_name, app_name, app_name);
+        app_name, app_name);
+    write_app_footer(fp, app_name, " — Code Editor", 960, 640);
 }
 
 static void write_makefile(FILE *fp, const char *app_name, const char *igni_dir) {
@@ -436,6 +455,8 @@ static void write_makefile(FILE *fp, const char *app_name, const char *igni_dir)
         "               -fmerge-all-constants -nostdlib -fno-builtin -ffreestanding $(STRICT_C11)\n"
         "WASM_OPT_FLAGS := -Oz --enable-bulk-memory --enable-sign-ext --enable-nontrapping-float-to-int \\\n"
         "                  --enable-mutable-globals --enable-multivalue --enable-reference-types\n"
+        "IGNI_WASM_DIR := $(if $(wildcard $(IGNI_DIR)/share/igni/wasm/wasm_core_unity.o),$(IGNI_DIR)/share/igni/wasm,$(if $(wildcard $(IGNI_DIR)/build/wasm/wasm_core_unity.o),$(IGNI_DIR)/build/wasm,))\n"
+        "IGNI_WASM_INC := $(firstword $(wildcard $(IGNI_DIR)/share/igni/wasm/wasm_libc $(IGNI_DIR)/include/igni/backends/wasm/wasm_libc $(IGNI_DIR)/src/backends/wasm/wasm_libc))\n"
         "\n"
         ".PHONY: all release wasm lint verify audit clean\n"
         "\n"
@@ -453,13 +474,14 @@ static void write_makefile(FILE *fp, const char *app_name, const char *igni_dir)
         "\n"
         "$(APP).wasm: main.c\n"
         "\t@test -n \"$(WASM_LD)\" || { echo \"ERROR: wasm-ld / rust-lld not found\"; exit 1; }\n"
-        "\t$(CLANG) $(WASM_CFLAGS) -I$(IGNI_DIR)/src/backends/wasm/wasm_libc \\\n"
+        "\t@test -n \"$(IGNI_WASM_DIR)\" || { echo \"ERROR: Igni WASM objects missing in $(IGNI_DIR)/share/igni/wasm or build/wasm\"; exit 1; }\n"
+        "\t$(CLANG) $(WASM_CFLAGS) $(if $(IGNI_WASM_INC),-I$(IGNI_WASM_INC)) \\\n"
         "\t\t-I$(IGNI_DIR)/include -I$(IGNI_DIR)/include/igni/core -c main.c -o $(APP).wasm.o\n"
         "\t$(WASM_LD) --no-entry --export-dynamic --allow-undefined --gc-sections --strip-all \\\n"
         "\t\t--compress-relocations --merge-data-segments -O2 --lto-O2 \\\n"
         "\t\t-z stack-size=1048576 --initial-memory=25165824 --max-memory=67108864 \\\n"
-        "\t\t$(IGNI_DIR)/build/wasm/wasm_libc.o $(IGNI_DIR)/build/wasm/wasm_core_unity.o \\\n"
-        "\t\t$(IGNI_DIR)/build/wasm/wasm_backend.o $(APP).wasm.o -o $@\n"
+        "\t\t$(IGNI_WASM_DIR)/wasm_libc.o $(IGNI_WASM_DIR)/wasm_core_unity.o \\\n"
+        "\t\t$(IGNI_WASM_DIR)/wasm_backend.o $(APP).wasm.o -o $@\n"
         "\t@if command -v wasm-opt >/dev/null 2>&1; then wasm-opt $(WASM_OPT_FLAGS) \"$@\" -o \"$@.opt\" && mv \"$@.opt\" \"$@\"; fi\n"
         "\n"
         "lint:\n"
@@ -467,7 +489,7 @@ static void write_makefile(FILE *fp, const char *app_name, const char *igni_dir)
         "\n"
         "verify: $(APP)\n"
         "\t$(IGNI_BIN) verify --bin ./$(APP) --view \"default:\" \\\n"
-        "\t\t--viewports 310x620,450x540,760x620,1280x760 --fonts 12,16,20 --themes dark,light\n"
+        "\t\t--viewports 310x620,450x540,760x620,1280x760 --dpi 1.0,1.25,1.5 --fonts 12,16,20 --themes dark,light\n"
         "\n"
         "audit: $(APP)\n"
         "\t$(IGNI_BIN) audit --bin ./$(APP) --size 1280x760 --json\n"
@@ -517,12 +539,13 @@ static void derive_app_name_from_dir(const char *dir, const char *fallback, char
     base = base ? base + 1 : tmp;
     size_t pos = 0u;
     for (const char *p = base; *p && pos + 1u < cap; p++) {
-        if (isalnum((unsigned char)*p) || *p == '_' || *p == '-') out[pos++] = *p;
+        unsigned char c = (unsigned char)*p;
+        if (isalnum(c) || c == '_' || (c == '-' && pos > 0u)) out[pos++] = (char)c;
         else out[pos++] = '_';
     }
     out[pos] = '\0';
-    if (pos == 0u || strcmp(out, ".") == 0 || strcmp(out, "..") == 0) {
-        snprintf(out, cap, "%s", fallback ? fallback : "app");
+    if (!is_valid_app_name(out)) {
+        snprintf(out, cap, "%s", (fallback && is_valid_app_name(fallback)) ? fallback : "app");
     }
 }
 
@@ -563,37 +586,42 @@ int igni_cmd_init(int argc, char **argv) {
         if (!out_dir) out_dir = pos[1];
         derive_app_name_from_dir(out_dir, tmpl, derived_name, sizeof(derived_name));
         app_name = derived_name;
+    } else if (npos == 1 && tmpl_set && !out_dir && strchr(pos[0], '/') != NULL) {
+        out_dir = pos[0];
+        derive_app_name_from_dir(out_dir, tmpl, derived_name, sizeof(derived_name));
+        app_name = derived_name;
     } else if (npos >= 1) {
         app_name = pos[0];
         if (npos == 2 && !out_dir) out_dir = pos[1];
     }
 
     if (!app_name || !app_name[0]) {
-        fprintf(stderr, "igni init: <hello|dashboard|editor> <dir> or <app-name> is required\n");
+        init_emit_error(json, "<hello|dashboard|editor> <dir> or <app-name> is required");
         return 2;
     }
     if (!is_known_template(tmpl)) {
-        fprintf(stderr, "igni init: unknown template '%s' (expected hello|dashboard|editor)\n", tmpl);
+        init_emit_error(json, "unknown template (expected hello|dashboard|editor)");
+        return 2;
+    }
+    if (!is_valid_app_name(app_name)) {
+        init_emit_error(json, "invalid app name (allowed: [A-Za-z0-9_-])");
+        return 2;
+    }
+    if (igni_dir && (strchr(igni_dir, '\n') || strchr(igni_dir, '\r'))) {
+        init_emit_error(json, "invalid --igni-dir");
         return 2;
     }
 
     char detected_igni[512];
-    if (igni_dir && igni_dir[0]) {
-        snprintf(detected_igni, sizeof(detected_igni), "%s", igni_dir);
-    } else {
-        detect_igni_prefix(detected_igni, sizeof(detected_igni));
-    }
+    if (igni_dir && igni_dir[0]) snprintf(detected_igni, sizeof(detected_igni), "%s", igni_dir);
+    else                         detect_igni_prefix(detected_igni, sizeof(detected_igni));
 
     char target_dir[512];
-    if (out_dir && out_dir[0]) {
-        snprintf(target_dir, sizeof(target_dir), "%s", out_dir);
-    } else {
-        snprintf(target_dir, sizeof(target_dir), "./%s", app_name);
-    }
+    if (out_dir && out_dir[0]) snprintf(target_dir, sizeof(target_dir), "%s", out_dir);
+    else                       snprintf(target_dir, sizeof(target_dir), "./%s", app_name);
 
     if (!mkdir_p(target_dir)) {
-        fprintf(stderr, "igni init: failed to create directory '%s': %s\n",
-                target_dir, strerror(errno));
+        init_emit_error(json, "failed to create target directory");
         return 1;
     }
 
@@ -604,7 +632,7 @@ int igni_cmd_init(int argc, char **argv) {
 
     FILE *fm = fopen(main_path, "wb");
     if (!fm) {
-        fprintf(stderr, "igni init: failed to open %s\n", main_path);
+        init_emit_error(json, "failed to open main.c for writing");
         return 1;
     }
     if (strcmp(tmpl, "dashboard") == 0)   write_dashboard_main(fm, app_name);
@@ -614,23 +642,35 @@ int igni_cmd_init(int argc, char **argv) {
 
     FILE *fmk = fopen(mk_path, "wb");
     if (!fmk) {
-        fprintf(stderr, "igni init: failed to open %s\n", mk_path);
+        init_emit_error(json, "failed to open Makefile for writing");
         return 1;
     }
     write_makefile(fmk, app_name, detected_igni);
     fclose(fmk);
 
-    char gi_content[512];
-    snprintf(gi_content, sizeof(gi_content), "%.120s\n%.120s.wasm\n%.120s.wasm.o\n*.o\n", app_name, app_name, app_name);
-    if (!write_text(gi_path, gi_content)) {
-        fprintf(stderr, "igni init: failed to write %s\n", gi_path);
+    FILE *fgi = fopen(gi_path, "wb");
+    bool gi_ok = false;
+    if (fgi) {
+        fprintf(fgi, "%s\n%s-release\n%s.wasm\n%s.wasm.o\n*.o\n",
+                app_name, app_name, app_name, app_name);
+        gi_ok = (fclose(fgi) == 0);
+    }
+    if (!gi_ok) {
+        init_emit_error(json, "failed to write .gitignore");
         return 1;
     }
 
     if (json) {
-        printf("{\"ok\":true,\"app\":\"%s\",\"template\":\"%s\",\"dir\":\"%s\",\"igni_dir\":\"%s\","
-               "\"files\":[\"main.c\",\"Makefile\",\".gitignore\"]}\n",
-               app_name, tmpl, target_dir, detected_igni);
+        const char *kv[4][2] = {
+            { "app", app_name }, { "template", tmpl },
+            { "dir", target_dir }, { "igni_dir", detected_igni },
+        };
+        fputs("{\"ok\":true", stdout);
+        for (int i = 0; i < 4; i++) {
+            fprintf(stdout, ",\"%s\":", kv[i][0]);
+            init_json_escape_fputs(stdout, kv[i][1]);
+        }
+        fputs(",\"files\":[\"main.c\",\"Makefile\",\".gitignore\"]}\n", stdout);
     } else {
         printf("Scaffolded Igni " IGNI_VERSION_TAG " project '%s' (%s) in %s\n"
                "  Next: cd %s && make && make lint && make audit\n",

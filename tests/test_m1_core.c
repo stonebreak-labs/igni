@@ -4527,7 +4527,7 @@ static void test_dod_packed_descriptors_and_const_macros(void) {
             .pad = ig_pad_rem(1.0f),
             .margin = ig_pad_xy_rem(0.75f, 0.25f),
             .w = ig_pct(100.0f),
-            .h = ig_grow(0.0f),
+            .h = IG_GROW_CONST(0.0f),
             .min_w = ig_px(2.0f),
             .max_w = ig_fit(),
             .min_h = ig_auto(),
@@ -4839,6 +4839,319 @@ static void test_mechanical_design_system_checks(void) {
     }
 }
 
+/* ==================== Round 1 Core Security & Memory Safety Regressions ==================== */
+
+typedef struct {
+    ig_scope_t scope;
+    bool       return_ok;
+    int        compile_calls;
+    int        status_calls;
+} r1_pg_dispose_ud_t;
+
+static bool r1_pg_compile_dispose_cb(ig_ctx_t *ctx, const char *src, size_t src_len,
+                                     ig_shader_desc_t *out_desc,
+                                     char *err_buf, size_t err_cap, void *ud) {
+    (void)src; (void)src_len; (void)out_desc;
+    r1_pg_dispose_ud_t *st = (r1_pg_dispose_ud_t *)ud;
+    st->compile_calls++;
+    if (err_buf && err_cap > 0u) snprintf(err_buf, err_cap, "disposing self");
+    ig_scope_dispose(ctx, st->scope);
+    return st->return_ok;
+}
+
+static void r1_pg_status_cb(ig_ctx_t *ctx, bool ok, const char *err_code,
+                            const char *err_msg, void *ud) {
+    (void)ctx; (void)ok; (void)err_code; (void)err_msg;
+    r1_pg_dispose_ud_t *st = (r1_pg_dispose_ud_t *)ud;
+    st->status_calls++;
+}
+
+typedef struct {
+    ig_scope_t owner_scope;
+    int        other_mounts;
+    int        chunk_calls;
+    int        fallback_calls;
+    bool       dispose_on_mount;
+} r1_rt_chunk_ud_t;
+
+static void r1_rt_mount_home(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
+    (void)ud;
+    IG_MOUNT(ctx, parent) {
+        IG_TEXT("Home", &(ig_text_t){ .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_PRIMARY });
+    }
+}
+
+static void r1_rt_mount_other(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
+    r1_rt_chunk_ud_t *st = (r1_rt_chunk_ud_t *)ud;
+    st->other_mounts++;
+    IG_MOUNT(ctx, parent) {
+        IG_TEXT("Other", &(ig_text_t){ .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_PRIMARY });
+    }
+}
+
+static void r1_rt_chunk_entry_reentrant(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
+    (void)parent;
+    r1_rt_chunk_ud_t *st = (r1_rt_chunk_ud_t *)ud;
+    st->chunk_calls++;
+    if (st->dispose_on_mount) {
+        ig_scope_dispose(ctx, st->owner_scope);
+    } else {
+        ig_router_go(ctx, "/other");
+    }
+}
+
+static void r1_rt_fallback_dispose(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
+    (void)parent;
+    r1_rt_chunk_ud_t *st = (r1_rt_chunk_ud_t *)ud;
+    st->fallback_calls++;
+    ig_scope_dispose(ctx, st->owner_scope);
+}
+
+static bool r1_rt_be_chunk_request(void *ud, const char *chunk, const char *entry, ig_mount_fn *out_fn) {
+    (void)ud; (void)chunk; (void)entry;
+    if (out_fn) *out_fn = NULL;
+    return false; /* always async pending */
+}
+
+static float r1_grow_side_effect_val(int *counter) {
+    (*counter)++;
+    return 2.5f;
+}
+
+static void test_round1_core_security_and_memory_safety(void) {
+    /* P0-1: IG_SHADER_PLAYGROUND on_compile disposing its own scope -> 0 UAF / 0 leaks */
+    for (int mode = 0; mode < 2; mode++) {
+        ig_ctx_t *ctx = ig_ctx_create();
+        ig_win_t  win = ig_win_create(ctx, "PGDispose", 960.0f, 640.0f, 1.0f);
+        ig_scope_t sc = ig_scope_create(ctx, ig_scope_current(ctx));
+        r1_pg_dispose_ud_t ud;
+        memset(&ud, 0, sizeof(ud));
+        ud.scope     = sc;
+        ud.return_ok = (mode == 1);
+
+        ig_scope_push(ctx, sc);
+        ig_node_t pg = ig_build_shader_playground(ctx, ig_win_root(ctx, win), &(ig_shader_playground_t){
+            .title        = "Self-Dispose",
+            .auto_compile = true,
+            .on_compile   = r1_pg_compile_dispose_cb,
+            .on_compile_ud = &ud,
+            .on_status    = r1_pg_status_cb,
+            .on_status_ud = &ud,
+        });
+        ig_scope_pop(ctx);
+
+        CHECK(ig_node_is_null(pg) && ud.compile_calls == 1 && ud.status_calls == 0 &&
+              !ig_scope_is_alive(ctx, sc),
+              "P0-1: IG_SHADER_PLAYGROUND self-disposing on_compile returns IG_NODE_NULL with 0 UAF/leaks");
+        ig_ctx_destroy(ctx);
+    }
+
+    /* P0-2: exact-size non-NUL-terminated buffer passed to ig_shader_transpile_glsl -> 0 over-read */
+    {
+        static const char k_slice[] = "#version 450\nlayout(set=0";
+        const size_t n = sizeof(k_slice) - 1u; /* exact 25 bytes, NO NUL terminator! */
+        char *buf = (char *)malloc(n);
+        CHECK(buf != NULL && n == 25u, "P0-2: allocated exact 25-byte non-NUL slice");
+        if (buf) {
+            memcpy(buf, k_slice, n);
+            ig_shader_transpile_result_t res;
+            bool ok = ig_shader_transpile_glsl(buf, n, "slice.frag", true, &res);
+            CHECK(!ok && res.error_count > 0u,
+                  "P0-2: exact-size non-NUL slice '#version 450\\nlayout(set=0' parses with 0 heap-buffer-over-read");
+            ig_shader_transpile_result_free(&res);
+            free(buf);
+        }
+
+        static const char k_arr[] = "#version 450\nlayout(std140,set=0,binding=0)uniform IgShaderUbo{vec4 u_params[24";
+        const size_t na = sizeof(k_arr) - 1u;
+        char *abuf = (char *)malloc(na);
+        if (abuf) {
+            memcpy(abuf, k_arr, na);
+            ig_shader_transpile_result_t res2;
+            bool ok2 = ig_shader_transpile_glsl(abuf, na, "arr_slice.frag", false, &res2);
+            CHECK(!ok2 && res2.error_count > 0u,
+                  "P0-2: exact-size non-NUL array-size slice parses with 0 heap-buffer-over-read");
+            ig_shader_transpile_result_free(&res2);
+            free(abuf);
+        }
+    }
+
+    /* P0-3: 2,000+ chained ternaries -> clean error diagnostic, 0 stack overflow */
+    {
+        static const char *const k_hdr =
+            "#version 450\n"
+            "layout(std140, set = 0, binding = 0) uniform IgShaderUbo {\n"
+            "    vec4 u_rect_px; vec4 u_clip_rect; vec4 u_clip_radii; vec4 u_radii;\n"
+            "    vec4 u_time_dpi; vec4 u_flags; vec4 u_theme_bg; vec4 u_theme_accent;\n"
+            "    vec4 u_params[24];\n"
+            "};\n"
+            "layout(location = 0) out vec4 out_color;\n"
+            "void main() { float x = ";
+        static const char *const k_unit = "true?1.0:";
+        static const char *const k_ftr  = "0.0; out_color = vec4(x); }\n";
+        const size_t reps = 2048u;
+        size_t hlen = strlen(k_hdr), ulen = strlen(k_unit), flen = strlen(k_ftr);
+        size_t total = hlen + reps * ulen + flen;
+        char *src = (char *)malloc(total + 1u);
+        CHECK(src != NULL, "P0-3: allocated chained ternary test shader");
+        if (src) {
+            size_t pos = 0u;
+            memcpy(src + pos, k_hdr, hlen); pos += hlen;
+            for (size_t i = 0u; i < reps; i++) {
+                memcpy(src + pos, k_unit, ulen);
+                pos += ulen;
+            }
+            memcpy(src + pos, k_ftr, flen); pos += flen;
+            src[pos] = '\0';
+
+            ig_shader_transpile_result_t res;
+            bool ok = ig_shader_transpile_glsl(src, pos, "ternary_chain.frag", true, &res);
+            bool saw_depth_err = false;
+            for (uint32_t i = 0u; i < res.diag_count; i++) {
+                if (strstr(res.diags[i].message, "depth") != NULL) {
+                    saw_depth_err = true;
+                    break;
+                }
+            }
+            CHECK(!ok && res.error_count > 0u && saw_depth_err,
+                  "P0-3: 2048 chained ternaries hit SHT_MAX_RECURSION cleanly with 0 stack overflow");
+            ig_shader_transpile_result_free(&res);
+            free(src);
+        }
+    }
+
+    /* P1-A4: re-entrant ig_router_go('/other') AND ig_scope_dispose(owner_scope) inside lazy chunk callbacks */
+    {
+        /* Subcase 1: re-entrant ig_router_go("/other") inside lazy chunk entry_fn */
+        ig_ctx_t *ctx = ig_ctx_create();
+        r1_rt_chunk_ud_t ud;
+        memset(&ud, 0, sizeof(ud));
+        ig_backend_vtable_t vt;
+        memset(&vt, 0, sizeof(vt));
+        vt.name          = "r1-chunk-reent";
+        vt.ud            = &ud;
+        vt.chunk_request = r1_rt_be_chunk_request;
+        ig_ctx_set_backend(ctx, &vt);
+
+        ig_win_t win = ig_win_create(ctx, "ChunkReent", 640.0f, 480.0f, 1.0f);
+        const ig_route_t routes[] = {
+            { "/",      "Home",  r1_rt_mount_home,  &ud, NULL,    NULL,               false },
+            { "/lazy",  "Lazy",  NULL,              &ud, "lazy1", "ig_chunk_lazy1",   false },
+            { "/other", "Other", r1_rt_mount_other, &ud, NULL,    NULL,               false },
+        };
+        IG_MOUNT(ctx, ig_win_root(ctx, win)) {
+            IG_ROUTER(&(ig_router_t){
+                .routes       = routes,
+                .count        = 3u,
+                .mode         = IG_ROUTE_HASH,
+                .initial_path = "/",
+            });
+        }
+        ig_router_go(ctx, "/lazy");
+        ig_router_on_chunk_ready(ctx, "lazy1", r1_rt_chunk_entry_reentrant);
+        ig_layout_solve(ctx, win);
+        CHECK(ud.chunk_calls == 1 && ud.other_mounts == 1 &&
+              strcmp(ig_router_path(ctx), "/other") == 0,
+              "P1-A4: re-entrant ig_router_go('/other') inside lazy chunk entry_fn redirects cleanly");
+        ig_ctx_destroy(ctx);
+
+        /* Subcase 2: ig_scope_dispose(owner_scope) inside lazy chunk entry_fn */
+        ig_ctx_t *ctx2 = ig_ctx_create();
+        r1_rt_chunk_ud_t ud2;
+        memset(&ud2, 0, sizeof(ud2));
+        ud2.dispose_on_mount = true;
+        vt.ud = &ud2;
+        ig_ctx_set_backend(ctx2, &vt);
+
+        ig_win_t win2 = ig_win_create(ctx2, "ChunkDispose", 640.0f, 480.0f, 1.0f);
+        ig_scope_t sc2 = ig_scope_create(ctx2, ig_scope_current(ctx2));
+        ud2.owner_scope = sc2;
+        const ig_route_t routes2[] = {
+            { "/",     "Home", r1_rt_mount_home, &ud2, NULL,    NULL,             false },
+            { "/lazy", "Lazy", NULL,             &ud2, "lazy2", "ig_chunk_lazy2", false },
+        };
+        ig_scope_push(ctx2, sc2);
+        IG_MOUNT(ctx2, ig_win_root(ctx2, win2)) {
+            IG_ROUTER(&(ig_router_t){
+                .routes       = routes2,
+                .count        = 2u,
+                .mode         = IG_ROUTE_HASH,
+                .initial_path = "/",
+            });
+        }
+        ig_scope_pop(ctx2);
+        ig_router_go(ctx2, "/lazy");
+        ig_router_on_chunk_ready(ctx2, "lazy2", r1_rt_chunk_entry_reentrant);
+        CHECK(ud2.chunk_calls == 1 && !ig_scope_is_alive(ctx2, sc2) && !ig_ctx_has_router(ctx2),
+              "P1-A4: ig_scope_dispose(owner_scope) inside lazy chunk entry_fn defers teardown cleanly (0 UAF/leaks)");
+        ig_ctx_destroy(ctx2);
+
+        /* Subcase 3: ig_scope_dispose(owner_scope) inside fallback mounted by ig_router_on_chunk_error */
+        ig_ctx_t *ctx3 = ig_ctx_create();
+        r1_rt_chunk_ud_t ud3;
+        memset(&ud3, 0, sizeof(ud3));
+        vt.ud = &ud3;
+        ig_ctx_set_backend(ctx3, &vt);
+
+        ig_win_t win3 = ig_win_create(ctx3, "ChunkErrDispose", 640.0f, 480.0f, 1.0f);
+        ig_scope_t sc3 = ig_scope_create(ctx3, ig_scope_current(ctx3));
+        ud3.owner_scope = sc3;
+        const ig_route_t routes3[] = {
+            { "/",     "Home", r1_rt_mount_home, &ud3, NULL,    NULL,             false },
+            { "/lazy", "Lazy", NULL,             &ud3, "lazy3", "ig_chunk_lazy3", false },
+        };
+        ig_scope_push(ctx3, sc3);
+        IG_MOUNT(ctx3, ig_win_root(ctx3, win3)) {
+            IG_ROUTER(&(ig_router_t){
+                .routes       = routes3,
+                .count        = 2u,
+                .mode         = IG_ROUTE_HASH,
+                .initial_path = "/",
+                .fallback     = r1_rt_fallback_dispose,
+                .fallback_ud  = &ud3,
+            });
+        }
+        ig_scope_pop(ctx3);
+        ig_router_go(ctx3, "/lazy");
+        ig_router_on_chunk_error(ctx3, "lazy3", "503");
+        CHECK(ud3.fallback_calls == 1 && !ig_scope_is_alive(ctx3, sc3) && !ig_ctx_has_router(ctx3),
+              "P1-A4: ig_scope_dispose(owner_scope) inside ig_router_on_chunk_error fallback defers teardown cleanly (0 UAF/leaks)");
+        ig_ctx_destroy(ctx3);
+    }
+
+    /* P2-A3: ig_minmax distinct PX/REM variants + negative clamp + sizeof == 8 + single-eval ig_grow */
+    {
+        _Static_assert(sizeof(ig_len_t) == 8u, "ig_len_t must stay 8 bytes");
+        ig_len_t m_neg_px  = ig_minmax(ig_px(-5.0f), ig_fr(1.0f));
+        ig_len_t m_pos_px  = ig_minmax(ig_px(180.0f), ig_fr(1.0f));
+        ig_len_t m_pos_rem = ig_minmax(ig_rem(14.0f), ig_fr(1.0f));
+        ig_len_t m_neg_rem = ig_minmax(ig_rem(-3.0f), ig_fr(1.0f));
+        int eval_cnt = 0;
+        ig_len_t g_once = ig_grow(r1_grow_side_effect_val(&eval_cnt));
+        ig_len_t g_zero = ig_grow(0.0f);
+
+        CHECK(sizeof(ig_len_t) == 8u &&
+              m_neg_px.unit == IG_LEN_MINMAX_PX && fabsf(m_neg_px.val) < 1e-6f &&
+              m_pos_px.unit == IG_LEN_MINMAX_PX && fabsf(m_pos_px.val - 180.0f) < 1e-5f &&
+              m_pos_rem.unit == IG_LEN_MINMAX_REM && fabsf(m_pos_rem.val - 14.0f) < 1e-5f &&
+              m_neg_rem.unit == IG_LEN_MINMAX_REM && fabsf(m_neg_rem.val) < 1e-6f,
+              "P2-A3: ig_minmax uses distinct IG_LEN_MINMAX_PX/REM with non-negative clamp and 8B size");
+        CHECK(eval_cnt == 1 && g_once.unit == IG_LEN_GROW && fabsf(g_once.val - 2.5f) < 1e-5f &&
+              g_zero.unit == IG_LEN_GROW && fabsf(g_zero.val - 1.0f) < 1e-5f,
+              "P2-A3: ig_grow() evaluates argument exactly once and defaults <=0 to 1.0");
+    }
+
+    /* P3-4: overflow-safe inflate bounds reject truncated stored block & small dst_cap cleanly */
+    {
+        /* Stored block claiming len=65535 (nlen=0) with only 5 payload bytes */
+        static const uint8_t k_trunc[10] = { 0x01u, 0xFFu, 0xFFu, 0x00u, 0x00u, 1u, 2u, 3u, 4u, 5u };
+        uint8_t out_b[16];
+        size_t out_n = 0u;
+        CHECK(!ig_inflate_raw(k_trunc, sizeof(k_trunc), out_b, sizeof(out_b), &out_n),
+              "P3-4: ig_inflate_raw rejects truncated stored block cleanly");
+    }
+}
+
 int main(void) {
     test_dod_packed_descriptors_and_const_macros();
     test_scene_generational_soa();
@@ -4875,6 +5188,7 @@ int main(void) {
     test_shader_deflate_roundtrip();
     test_declarative_router_and_wasm_chunks();
     test_mechanical_design_system_checks();
+    test_round1_core_security_and_memory_safety();
 
     printf("test_m1_core: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;

@@ -2,7 +2,7 @@
 
 > **Standalone specification** shipped directly inside `libigni` alongside the pure-C11 agent skills suite (`skills/igni-{craft,components,shaders,testing,backends}/SKILL.md`), `igni doc`, and `igni schema`.
 
-**Igni** is a standalone, OS- & compositor-agnostic **pure ISO C11 Data-Oriented Retained UI Framework** with SolidJS-inspired fine-grained signals, owned Flexbox/Wrap/CSS Grid layout, OLED-ideal 4-phase CIE $L^*$ typography, linear-light `RGBA16F` + 4× MSAA Post-FX & Vector GPU rendering, strict **Responsive Design 101**, **WCAG 2.2 AA+** accessibility, and zero-Python agent-native verification. *(Note: the pre-rewrite snapshot for legacy Ogreland apps is preserved strictly on the archived `v0.3.0` git tag.)*
+**Igni** is a standalone, OS- & compositor-agnostic **pure ISO C11 Data-Oriented Retained UI Framework** with SolidJS-inspired fine-grained signals, owned Flexbox/Wrap/CSS Grid layout, OLED-ideal 4-phase CIE $L^*$ typography, linear-light `RGBA16F` + 4× MSAA Post-FX & Vector GPU rendering, strict **Responsive Design 101**, **WCAG 2.2 AA+** accessibility, and zero-Python agent-native verification. *(Note: the pre-rewrite snapshot for legacy Ogreland apps is preserved strictly on the archived `legacy-clay-v0.3.0` git tag.)*
 
 ---
 
@@ -27,7 +27,7 @@ Tokens are deterministically computed from scratch via `ig_tokens_build(&tok, &t
 | `IG_PRESET_WARM_PAPER` | Warm Paper | Light | `#f5f2eb` | `#fffdf9` | `#ede8de` | `#b43e14` | `#a15207` |
 
 **Stonebreak Core Surface Language:**
-- **Stepped Tonal Tiers Over Boxy Borders:** Separate regions by stepping `SURFACE_BASE` -> `SURFACE_CARD` -> `SURFACE_ELEVATED` -> `SURFACE_POPOVER` instead of wrapping every card in 4-sided strokes.
+- **Stepped Tonal Tiers Over Boxy Borders:** Separate regions by stepping `SURFACE_BASE` -> `SURFACE_CARD` -> `SURFACE_ELEVATED` -> `SURFACE_HIGHEST` -> `SURFACE_POPOVER` instead of wrapping every card in 4-sided strokes.
 - **Analytical Curved Top Specular Rims (`.inner_rim`):** Cards and recessed panels catch light with a smooth 1 px analytical curved inner top specular rim (`inner_rim = 0.145f` default on `IG_CARD`; `< 0` disables) shaded directly in `ui_sdf`.
 - **Crisp Geometry & Frosted Overlays:** `4–8 px` radii on interactive controls, `9999 px` liquid-glass pill tracks on `IG_SEGMENTED`, Electric Cyan 2 px hairline underlines on `IG_TABS`/`IG_NAV_MENU`, and frosted Dual Kawase crystal overlays on modals, drawers, popovers, context menus, and Command Palette.
 
@@ -40,6 +40,7 @@ Tokens are deterministically computed from scratch via `ig_tokens_build(&tok, &t
 | `IG_TOK_SURFACE_BASE` | Window/page base surface |
 | `IG_TOK_SURFACE_CARD` | Resting cards, inputs, panels |
 | `IG_TOK_SURFACE_ELEVATED` | Raised headers, drawers, split panes |
+| `IG_TOK_SURFACE_HIGHEST` | Highest opaque tonal surface above `SURFACE_ELEVATED` for active tracks, nested highlights, and inline chips |
 | `IG_TOK_SURFACE_POPOVER` | Floating popovers, context menus, Command Palette, modals |
 | `IG_TOK_SURFACE_HOVER` | Tactile pointer hover lift (paint-only, `0` layout work) |
 | `IG_TOK_SURFACE_TINTED` | Accent-tinted active pills and semantic badges |
@@ -95,7 +96,7 @@ Every component mounts once inside `IG_MOUNT(ctx, root)` using C11 designated in
 - **Navigation & Chips (5):** `IG_ROUTER` (Hash/History `:param` & `#anchor` router + lazy shared-memory WASM chunks), `IG_NAV_MENU` (inline tabs on wide screens, automatic accessible Hamburger button + frosted menu below `collapse_rem` / `collapse_below`), `IG_TABS`, `IG_BREADCRUMBS`, `IG_CHIP_FLOW`
 - **Data Views & Virtualization (6):** `IG_KV_ROW`, `IG_TABLE`, `IG_SPARKLINE`, `IG_VLIST` (100k rows), `IG_TREE`, `IG_DND_LIST`
 - **Overlays & Per-Window Services (9):** `IG_MODAL`, `IG_DRAWER`, `IG_POPOVER`, plus lazy `ig_win_menu`, `ig_win_tooltips`, `ig_win_toasts`, `ig_win_palette` (`Ctrl+K`), `ig_win_hints` (`Ctrl+J`), `ig_win_inspector` (`Ctrl+Shift+I`) — all contained within the nearest `ig_node_is_portal_root()` ancestor
-- **Custom GPU Shaders (1):** `IG_SHADER_CANVAS` (`ig_shader_register`, `ig_shader_canvas_set_params` with `layout_passes_delta == 0`, scope-owned `ig_on_frame` display-rate pacing gated by `animate_sig` & `prefers-reduced-motion`, sleeping at `0%` idle CPU when paused)
+- **Custom GPU Shaders (2):** `IG_SHADER_CANVAS` (`ig_shader_register`, `ig_shader_canvas_set_params` with `layout_passes_delta == 0`, scope-owned `ig_on_frame` display-rate pacing gated by `animate_sig` & `prefers-reduced-motion`, sleeping at `0%` idle CPU when paused), `IG_SHADER_PLAYGROUND` / `IG_SHADER_PLAYGROUND_EDITOR` (live GLSL 450 fragment shader playground & lean drawer editor with in-memory WGSL/WebGL2 transpilation, native SPIR-V compilation, and inline diagnostics)
 
 ---
 
@@ -106,7 +107,7 @@ Every rendered window can be audited at runtime via `ig_audit_window()` against 
 - **WCAG 2.2 AA & Visual Hygiene (10):** `CONTRAST_LOW` (including per-span contrast for `IG_PROSE` inline code chips against their pill background), `HIT_TARGET_SMALL`, `A11Y_LABEL_EMPTY`, `ARTWORK_DIMMED`, `FOCUS_OUT_OF_VIEW`, `NON_TEXT_CONTRAST`, `FOCUS_RING_CONTRAST`, `FOCUS_OBSCURED`, `HEADING_ORDER`, `DUPLICATE_LABEL`
 - **Stonebreak Core Design-System Craft (3):** `SURFACE_UNSEPARATED` (distinct surface containers and inline `IG_PROSE` pills must separate from resolved parent background via CIE `|ΔL*| >= 3.0`, elevation shadow, visible border, or Light-mode `light_perim`), `CARD_CRAFT` (resting `SURFACE_CARD` containers forbid boxy 4-sided `BORDER_SUBTLE`, require top specular `inner_rim`, and enforce sibling radius/rim parity), `THEME_LADDER` (monotonic CIE `L*` surface steps, popover/card separation, and strictly darker recessed `bg_dark`)
 
-Zero browser, zero Python, zero allowlists — every design-system law is developed interactively inside `igni workbench` and mechanically verified by **one compiled pure-C11 binary (`bin/igni`, plus `446 KB` static `bin/musl/igni` for CI)** with 11 subcommands:
+Zero browser, zero Python, zero allowlists — every design-system law is developed interactively inside `igni workbench` and mechanically verified by **one compiled pure-C11 binary (`bin/igni`, plus `466 KB` static `bin/musl/igni` for CI)** with 11 subcommands:
 1. **`igni workbench` *(Primary Co-Development Studio)*:** `< 2 ms` route-preserving `.so` hot-reload host with Linux `inotify` auto-rebuild, inline compiler error banner, Breakpoint (`Full`/`XS`/`SM`/`MD`/`LG`) & Zoom (`100%`/`125%`/`150%`) toggles, Dark/Light switch, DevTools crosshair Element Inspector (`Ctrl+Shift+I`), and Figma-style inline visual review comments (`Ctrl+Shift+C`, `Comment` / `Pins`).
 2. **`igni lint`:** Multi-line C11 token scanner enforcing `CORE_ISOLATION`, `NO_LEGACY_CLAY`, `RAW_PIXEL_BP`, `RAW_FIXED_PX`, `RAW_COLOR_LIT`, `DIM_FG_MUTED`, `CARD_RAW_BORDER` (checked across views and core component files), `PIPE_CARET`, `SNPRINTF_SELF`, and `ICON_BTN_NO_A11Y` (`--json`).
 3. **`igni verify`:** Parallel multi-core matrix auditor across views × viewports × fractional DPI (`--dpi 1.0,1.25,1.5`) × font sizes × themes (`--json`).

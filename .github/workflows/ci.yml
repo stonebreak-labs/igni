@@ -19,23 +19,28 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install freestanding wasm32 linker
+      - name: Install freestanding wasm32 & musl toolchain
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends clang lld binaryen
+          sudo apt-get install -y --no-install-recommends clang lld binaryen musl-tools
 
       - name: Build & run GCC core tests, budgets & freestanding WASM
         run: |
           make -j$(nproc) WASM_LD=wasm-ld \
             bin/test_m1_core bin/test_wasm_alloc bin/bench_m1_core bin/test_m3_components \
-            core-wasm wasm-hello wasm-site
+            musl-tools core-wasm wasm-hello wasm-site
           ./bin/test_m1_core
           ./bin/test_wasm_alloc
           ./bin/bench_m1_core --check-budgets
           ./bin/test_m3_components
           test -s site/igni_hello.wasm
           test -s site/igni_site.wasm
-          ls -lh build/igni_core.wasm site/igni_hello.wasm site/igni_site.wasm
+          for c in manifesto components examples docs benchmarks studio; do
+            test -s "site/chunks/igni_site_${c}.wasm"
+          done
+          ./bin/musl/igni doctor --check-wasm-chunks
+          ./bin/musl/igni shader check examples/flagship_site/shaders/*.frag
+          ls -lh build/igni_core.wasm site/igni_hello.wasm site/igni_site.wasm site/chunks/igni_site_*.wasm
 
   clang-musl-asan:
     name: Clang, Static musl, Sanitizers, Lint & Drift
@@ -66,7 +71,7 @@ jobs:
           ./bin/test_m3_components_clang
           ./bin/test_m3_components_musl
           ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 ./bin/test_m3_components_asan
-          ./bin/musl/igni lint src/core/*.c include/igni/core/*.h examples/flagship_site/*.h
+          ./bin/musl/igni lint src/core/*.c include/igni/core/*.h examples/flagship_site/*.h examples/flagship_site/main.c examples/flagship_site/chunks/*.c examples/hello_app/main.c examples/sysmon/main.c examples/notes/main.c
           ./bin/gen_api_docs --check
           ./bin/musl/igni doctor --check-drift --skip-native-deps
 

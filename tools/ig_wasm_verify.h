@@ -2677,6 +2677,21 @@ static void *wv_zen_bidi_thread(void *arg) {
 
 /* ==================== Orchestrator ==================== */
 
+static void wv_lane_pthread_fail(wv_runtime_res_t *rt, const char *browser,
+                                 const char *renderer, char *err_out, size_t err_cap,
+                                 wv_root_gate_t *gate) {
+    char msg[96];
+    snprintf(rt->browser, sizeof(rt->browser), "%s", browser);
+    snprintf(rt->renderer, sizeof(rt->renderer), "%s", renderer);
+    rt->available = false;
+    rt->skipped   = false;
+    rt->ok        = false;
+    snprintf(msg, sizeof(msg), "pthread_create failed for %s lane", browser);
+    if (err_out && err_cap > 0u) snprintf(err_out, err_cap, "%s", msg);
+    wv_rt_push_err(rt, "pthread", msg);
+    wv_root_gate_finish_root(gate, false);
+}
+
 static bool wv_run_parity(const wv_config_t *cfg, wv_report_t *rep) {
     memset(rep, 0, sizeof(*rep));
     /* Default browser slots to skipped/ok so early fatal exits never emit bogus WASM_RUNTIME_FAIL entries */
@@ -2744,9 +2759,11 @@ static bool wv_run_parity(const wv_config_t *cfg, wv_report_t *rep) {
 
     if (run_chr) {
         if (pthread_create(&th_gl2, NULL, wv_chromium_webgl2_thread, &chr_gl2) == 0) has_gl2 = true;
+        else if (root_gate.active) wv_lane_pthread_fail(&chr_gl2.rt, "chromium-webgl2", "WebGL2", chr_gl2.error, sizeof(chr_gl2.error), &root_gate);
         else wv_chromium_webgl2_thread(&chr_gl2);
 
         if (pthread_create(&th_wgpu, NULL, wv_chromium_webgpu_thread, &chr_wgpu) == 0) has_wgpu = true;
+        else if (root_gate.active) wv_lane_pthread_fail(&chr_wgpu.rt, "chromium-webgpu", "WebGPU", NULL, 0u, &root_gate);
         else wv_chromium_webgpu_thread(&chr_wgpu);
     } else {
         chr_gl2.rt.skipped = true; chr_gl2.rt.ok = true;
@@ -2755,6 +2772,7 @@ static bool wv_run_parity(const wv_config_t *cfg, wv_report_t *rep) {
 
     if (run_zen) {
         if (pthread_create(&th_zen, NULL, wv_zen_bidi_thread, &zen_ctx) == 0) has_zen = true;
+        else if (root_gate.active) wv_lane_pthread_fail(&zen_ctx.rt, "zen", "WebGL2", NULL, 0u, &root_gate);
         else wv_zen_bidi_thread(&zen_ctx);
     } else {
         zen_ctx.rt.skipped = true; zen_ctx.rt.ok = true;

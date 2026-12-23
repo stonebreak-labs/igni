@@ -13,7 +13,7 @@ description: >-
 
 # Igni Testing Playbook
 
-Every test, hot-reload, shader, and verification tool in Igni ships inside **one compiled pure-C11 binary (`bin/igni`, plus `446 KB` static `bin/musl/igni` for CI)** with machine-readable `--json` output — **zero browser, zero Node, and zero Python**.
+Every test, hot-reload, shader, and verification tool in Igni ships inside **one compiled pure-C11 binary (`bin/igni`, plus `466 KB` static `bin/musl/igni` for CI)** with machine-readable `--json` output — **zero browser, zero Node, and zero Python**.
 
 Start UI work inside **`igni workbench`** so humans and agents share one live visual canvas, then let `igni lint`, `igni verify`, `igni audit`, `igni ctl`, and `igni doctor --check-drift` act as the automated mechanical safety net around the studio.
 
@@ -72,7 +72,7 @@ Headless workbench verification works identically through `igni ctl run`:
 
 ## 2. Static Design-System & Core-Isolation Lint (`igni lint`)
 
-Token-aware multi-line C11 lexer checking `CORE_ISOLATION`, `NO_LEGACY_CLAY`, `RAW_PIXEL_BP`, `RAW_FIXED_PX`, `RAW_COLOR_LIT`, `DIM_FG_MUTED`, `PIPE_CARET`, `SNPRINTF_SELF`, and `ICON_BTN_NO_A11Y`:
+Token-aware multi-line C11 lexer checking `CORE_ISOLATION`, `NO_LEGACY_CLAY`, `RAW_PIXEL_BP`, `RAW_FIXED_PX`, `RAW_COLOR_LIT`, `DIM_FG_MUTED`, `CARD_RAW_BORDER`, `PIPE_CARET`, `SNPRINTF_SELF`, and `ICON_BTN_NO_A11Y`:
 
 ```bash
 ./bin/igni lint --json src/core/*.c examples/hello_app/main.c
@@ -99,7 +99,7 @@ Fans out headless `--audit-json` executions across all CPU cores via POSIX `fork
   --out-dir /tmp/verify_pngs
 ```
 
-`ig_audit_window()` enforces all **15 runtime audit rules**: `OVERFLOW_X`, `CHILD_OVERFLOW_X`, `CHILD_OVERFLOW_Y`, `TEXT_OVERFLOW`, `SIBLING_OVERLAP`, `CONTRAST_LOW`, `HIT_TARGET_SMALL`, `A11Y_LABEL_EMPTY`, `ARTWORK_DIMMED`, `FOCUS_OUT_OF_VIEW`, `NON_TEXT_CONTRAST`, `FOCUS_RING_CONTRAST`, `FOCUS_OBSCURED`, `HEADING_ORDER`, and `DUPLICATE_LABEL` — including **Universal Portal-Root Containment** (flagging any overlay or anchored child that escapes its nearest `ig_node_is_portal_root()` ancestor) and **per-span WCAG AA contrast** for `IG_PROSE` inline code chips against their pill background.
+`ig_audit_window()` enforces all **18 runtime audit rules**: `OVERFLOW_X`, `CHILD_OVERFLOW_X`, `CHILD_OVERFLOW_Y`, `TEXT_OVERFLOW`, `SIBLING_OVERLAP`, `CONTRAST_LOW`, `HIT_TARGET_SMALL`, `A11Y_LABEL_EMPTY`, `ARTWORK_DIMMED`, `FOCUS_OUT_OF_VIEW`, `NON_TEXT_CONTRAST`, `FOCUS_RING_CONTRAST`, `FOCUS_OBSCURED`, `HEADING_ORDER`, `DUPLICATE_LABEL`, `SURFACE_UNSEPARATED`, `CARD_CRAFT`, and `THEME_LADDER` — including **Universal Portal-Root Containment** (flagging any overlay or anchored child that escapes its nearest `ig_node_is_portal_root()` ancestor), **per-span WCAG AA contrast** for `IG_PROSE` inline code chips against their pill background, and **Stonebreak Core surface/card/theme-ladder craft**.
 
 ### 3.1 Native-vs-Browser WASM Mechanical Parity Gate (`igni verify --wasm <site_dir>`)
 

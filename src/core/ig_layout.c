@@ -278,15 +278,16 @@ static ig_vec2_t ig_measure_node_text(const ig_ctx_t *ctx, uint32_t idx, float m
 
 float ig_len_resolve(ig_len_t len, float avail_px, float rem_px, float fallback_px) {
     switch (len.unit) {
-        case IG_LEN_PX:   return len.val;
-        case IG_LEN_REM:  return len.val * rem_px;
-        case IG_LEN_PCT:  return avail_px * (len.val * 0.01f);
-        case IG_LEN_GROW: return avail_px;
+        case IG_LEN_PX:         return len.val;
+        case IG_LEN_REM:        return len.val * rem_px;
+        case IG_LEN_PCT:        return avail_px * (len.val * 0.01f);
+        case IG_LEN_GROW:       return avail_px;
         case IG_LEN_AUTO:
         case IG_LEN_FIT:
         case IG_LEN_FR:
-        case IG_LEN_MINMAX:
-        default:           return fallback_px;
+        case IG_LEN_MINMAX_PX:
+        case IG_LEN_MINMAX_REM:
+        default:                return fallback_px;
     }
 }
 

@@ -1657,13 +1657,30 @@ __attribute__((export_name("ig_wasm_key")))
 void ig_wasm_key(uint32_t key, uint32_t mods, int pressed, const char *txt, uint32_t txt_len, double now_ms) {
     if (!g_ctx) return;
     g_last_resize_ms = 0.0; /* keyboard interaction flushes any deferred resize ARIA sync immediately */
-    /* Browser owns native Ctrl++/Ctrl+- zoom (no double-zooming). Ctrl+0 / Cmd+0 resets
-     * any internal Igni font zoom back to 1.0f alongside the browser's own 100% zoom reset. */
-    if (pressed && (mods & (IG_MOD_CTRL | IG_MOD_SUPER)) != 0u && (mods & IG_MOD_ALT) == 0u &&
-        key == IG_KEY_0) {
-        ig_theme_set_zoom(g_ctx, 1.0f);
-        g_force_redraw = true;
-        return;
+    /* Option 1 (Core-First Crisp Zoom): Igni owns Ctrl/Cmd++ and Ctrl/Cmd+- rem reflow zoom
+     * identically across Safari/WebKit, Zen, Chrome, and Native desktop. Ctrl+0 / Cmd+0 is never
+     * preventDefault'd by the host shell so browser zoom and Igni zoom both reset to 100% together. */
+    if (pressed && ((mods & (IG_MOD_CTRL | IG_MOD_SUPER)) != 0u) && ((mods & IG_MOD_ALT) == 0u)) {
+        const ig_theme_t *th = ig_ctx_theme(g_ctx);
+        float z = th ? th->zoom : 1.0f;
+        if (key == IG_KEY_PLUS) {
+            ig_theme_set_zoom(g_ctx, ig_clampf(z + 0.10f, 0.6f, 2.2f));
+            g_force_redraw = true;
+            g_a11y_force_sync = true;
+            return;
+        }
+        if (key == IG_KEY_MINUS) {
+            ig_theme_set_zoom(g_ctx, ig_clampf(z - 0.10f, 0.6f, 2.2f));
+            g_force_redraw = true;
+            g_a11y_force_sync = true;
+            return;
+        }
+        if (key == IG_KEY_0) {
+            ig_theme_set_zoom(g_ctx, 1.0f);
+            g_force_redraw = true;
+            g_a11y_force_sync = true;
+            return;
+        }
     }
     ig_win_t target_win = wasm_active_input_win();
     ig_node_t trap_before  = ig_focus_trap_current(g_ctx);

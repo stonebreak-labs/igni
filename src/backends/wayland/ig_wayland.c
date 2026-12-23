@@ -21,6 +21,7 @@
 #include <sys/mman.h>
 #ifndef IG_NO_CTL
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/time.h>
 #include <sys/un.h>
 #endif
@@ -1773,9 +1774,17 @@ bool ig_wl_backend_listen_ctl(ig_wl_backend_t *be, const char *sock_path) {
     struct sockaddr_un addr;
     memset(&addr, 0, sizeof(addr));
     addr.sun_family = AF_UNIX;
+    if (strlen(sock_path) >= sizeof(addr.sun_path)) {
+        close(fd);
+        return false;
+    }
     snprintf(addr.sun_path, sizeof(addr.sun_path), "%s", sock_path);
     unlink(sock_path);
-    if (bind(fd, (struct sockaddr *)&addr, sizeof(addr)) != 0 || listen(fd, 8) != 0) {
+    mode_t old_umask = umask(0077);
+    int bind_rc = bind(fd, (struct sockaddr *)&addr, sizeof(addr));
+    (void)umask(old_umask);
+    if (bind_rc != 0 || chmod(sock_path, 0600) != 0 || listen(fd, 8) != 0) {
+        if (bind_rc == 0) unlink(sock_path);
         close(fd);
         return false;
     }
@@ -3406,6 +3415,14 @@ void ig_wl_backend_run(ig_wl_backend_t *be, ig_win_t primary_win) {
             for (;;) {
                 int cfd = accept(be->ctl_fd, NULL, NULL);
                 if (cfd < 0) break;
+                struct ucred cred;
+                socklen_t cred_len = (socklen_t)sizeof(cred);
+                if (getsockopt(cfd, SOL_SOCKET, SO_PEERCRED, &cred, &cred_len) != 0 ||
+                    cred_len != (socklen_t)sizeof(cred) ||
+                    cred.uid != geteuid()) {
+                    close(cfd);
+                    continue;
+                }
                 wl_handle_ctl_client(be, cfd);
                 if (!be->running) break;
             }

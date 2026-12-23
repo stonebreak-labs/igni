@@ -356,7 +356,7 @@ $(PC_UNINSTALLED_FILE): Makefile include/igni/core/ig_version.h | $(BUILD_DIR)
 
 pkgconfig: $(PC_FILE) $(PC_UNINSTALLED_FILE)
 
-# ── M12c: Unified Pure-C11 `igni` CLI (All 10 Commands in ONE Executable) ────
+# ── M12c: Unified Pure-C11 `igni` CLI (All 11 Commands in ONE Executable) ────
 IGNI_BIN       := $(BIN_DIR)/igni
 IGNI_OBJ_DIR   := $(CORE_OBJ_DIR)/tools
 IGNI_HDR       := tools/igni_cmds.h tools/igni_cli_catalog.h include/igni/core/ig_version.h
@@ -448,7 +448,7 @@ $(IGNI_BIN): $(IGNI_OBJS) $(CORE_LIB) $(NATIVE_LIB) | $(BIN_DIR)
 
 tools: $(IGNI_BIN)
 
-# ── M12c: Single Portable Static musl `igni` CLI (9 Headless Commands, 0 .so) ─
+# ── M12c: Single Portable Static musl `igni` CLI (10 Headless Commands, 0 .so) ─
 MUSL_BIN_DIR      := $(BIN_DIR)/musl
 MUSL_TOOL_OBJ_DIR := $(MUSL_DIR)/tools
 MUSL_IGNI_BIN     := $(MUSL_BIN_DIR)/igni
@@ -526,7 +526,7 @@ $(MUSL_TOOL_OBJ_DIR)/igni_learn.o: tools/igni_learn.c $(IGNI_HDR) | $(MUSL_TOOL_
 $(MUSL_IGNI_BIN): $(MUSL_IGNI_OBJS) | $(MUSL_BIN_DIR)
 	$(MUSL_CC) $(MUSL_IGNI_OBJS) $(MUSL_TOOL_LDFLAGS) -o $@ -lm
 
-MUSL_IGNI_MAX_BYTES := 475136
+MUSL_IGNI_MAX_BYTES := 491520
 ifneq ($(filter aarch64 arm64,$(HOST_ARCH)),)
 MUSL_IGNI_MAX_BYTES := 671744
 endif
@@ -619,7 +619,6 @@ SITE_SRCS := \
 	examples/flagship_site/site_chunk_loading.h \
 	examples/flagship_site/site_state.h \
 	examples/flagship_site/site_music_viz.h \
-	examples/flagship_site/site_nocturne.h \
 	examples/flagship_site/site_stonebreak_bg.h \
 	examples/flagship_site/site_stage_dots.h \
 	examples/flagship_site/site_scale_blackhole.h \
@@ -1017,7 +1016,10 @@ install: $(CORE_LIB) $(NATIVE_LIB) $(FULL_LIB) $(PC_FILE) $(IGNI_BIN)
 		$(DESTDIR)$(PREFIX)/share/igni/skills/igni-testing \
 		$(DESTDIR)$(PREFIX)/share/igni/skills/igni-components \
 		$(DESTDIR)$(PREFIX)/share/igni/skills/igni-shaders \
-		$(DESTDIR)$(PREFIX)/share/igni/skills/igni-backends
+		$(DESTDIR)$(PREFIX)/share/igni/skills/igni-backends \
+		$(DESTDIR)$(PREFIX)/share/igni/wasm/wasm_libc \
+		$(DESTDIR)$(PREFIX)/share/igni/wasm/shaders/webgpu \
+		$(DESTDIR)$(PREFIX)/share/igni/wasm/shaders/webgl2
 	@install -m 644 include/igni/igni.h include/igni/short.h $(DESTDIR)$(PREFIX)/include/igni/
 	@install -m 644 include/igni/core/*.h $(DESTDIR)$(PREFIX)/include/igni/core/
 	@install -m 644 include/igni/backends/vulkan/*.h $(DESTDIR)$(PREFIX)/include/igni/backends/vulkan/
@@ -1031,6 +1033,15 @@ install: $(CORE_LIB) $(NATIVE_LIB) $(FULL_LIB) $(PC_FILE) $(IGNI_BIN)
 	@install -m 644 skills/igni-components/SKILL.md $(DESTDIR)$(PREFIX)/share/igni/skills/igni-components/
 	@install -m 644 skills/igni-shaders/SKILL.md $(DESTDIR)$(PREFIX)/share/igni/skills/igni-shaders/
 	@install -m 644 skills/igni-backends/SKILL.md $(DESTDIR)$(PREFIX)/share/igni/skills/igni-backends/
+	@install -m 644 src/backends/wasm/wasm_libc/*.h $(DESTDIR)$(PREFIX)/share/igni/wasm/wasm_libc/
+	@install -m 644 site/igni_host.js $(DESTDIR)$(PREFIX)/share/igni/wasm/
+	@install -m 644 shaders/webgpu/*.wgsl $(DESTDIR)$(PREFIX)/share/igni/wasm/shaders/webgpu/
+	@install -m 644 shaders/webgl2/*.vert shaders/webgl2/*.frag $(DESTDIR)$(PREFIX)/share/igni/wasm/shaders/webgl2/
+	@for obj in wasm_libc.o wasm_core_unity.o wasm_backend.o; do \
+		if [ -f "$(WASM_DIR)/$$obj" ]; then \
+			install -m 644 "$(WASM_DIR)/$$obj" "$(DESTDIR)$(PREFIX)/share/igni/wasm/"; \
+		fi; \
+	done
 
 # ── M10: Comprehensive Pure-C11 CLI Toolchain & SDK Packaging Suite ───────────
 TEST_M10_BIN := $(BIN_DIR)/test_m10_tools
@@ -1070,7 +1081,7 @@ check-explore-sysmon: $(IGNI_BIN) $(SYSMON_APP_BIN)
 	./$(IGNI_BIN) audit --bin ./$(SYSMON_APP_BIN) --paused --explore --json
 
 check-explore-site: $(IGNI_BIN) $(SITE_APP_BIN)
-	./$(IGNI_BIN) audit --bin ./$(SITE_APP_BIN) --explore --routes "/,#/manifesto,#/components,#/components/buttons,#/components/selection,#/components/sliders,#/components/text-inputs,#/components/prose,#/components/textarea,#/components/layout-nav,#/components/data-views,#/components/overlays-nav,#/components/shader-canvas,#/examples,#/examples/topology,#/examples/music-player,#/docs,#/docs/short-syntax,#/benchmarks,#/studio" --json
+	./$(IGNI_BIN) audit --bin ./$(SITE_APP_BIN) --explore --routes "/,#/manifesto,#/components,#/components/buttons,#/components/selection,#/components/sliders,#/components/text-inputs,#/components/prose,#/components/textarea,#/components/layout-nav,#/components/data-views,#/components/overlays-nav,#/components/shader-canvas,#/components/shader-playground,#/examples,#/examples/topology,#/examples/music-player,#/docs,#/docs/short-syntax,#/benchmarks,#/studio" --json
 
 check-explore: check-explore-hello check-explore-notes check-explore-sysmon check-explore-site
 

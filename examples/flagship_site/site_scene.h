@@ -369,6 +369,7 @@ static void site_app_cleanup_docs(void *ud) {
 typedef struct {
     site_app_t *app;
     ig_node_t  topbar;
+    ig_node_t  brand_text;
     ig_node_t  ver_badge;
     ig_node_t  search_hint;
 } site_topbar_lbl_rt_t;
@@ -379,8 +380,10 @@ static void site_topbar_wide_labels_effect(ig_ctx_t *ctx, void *ud) {
     (void)ig_sig_get_i32(ctx, ig_win_size_signal(ctx, rt->app->win));
     (void)ig_sig_get_i32(ctx, ig_theme_signal(ctx));
     float w_rem = ig_node_bp_width_rem(ctx, rt->topbar);
-    ig_display_t d_ver = (w_rem + 1e-3f >= 52.0f) ? IG_DISPLAY_FLEX : IG_DISPLAY_NONE;
-    ig_display_t d_kbd = (w_rem + 1e-3f >= 72.0f) ? IG_DISPLAY_FLEX : IG_DISPLAY_NONE;
+    ig_display_t d_brand = (w_rem + 1e-3f >= 15.0f) ? IG_DISPLAY_FLEX : IG_DISPLAY_NONE;
+    ig_display_t d_ver   = (w_rem + 1e-3f >= 52.0f) ? IG_DISPLAY_FLEX : IG_DISPLAY_NONE;
+    ig_display_t d_kbd   = (w_rem + 1e-3f >= 72.0f) ? IG_DISPLAY_FLEX : IG_DISPLAY_NONE;
+    if (ig_node_is_alive(ctx, rt->brand_text))  ig_node_set_display(ctx, rt->brand_text,  d_brand);
     if (ig_node_is_alive(ctx, rt->ver_badge))   ig_node_set_display(ctx, rt->ver_badge,   d_ver);
     if (ig_node_is_alive(ctx, rt->search_hint)) ig_node_set_display(ctx, rt->search_hint, d_kbd);
     ig_layout_in_t tli = *ig_node_get_layout(ctx, rt->topbar);
@@ -551,21 +554,24 @@ static void site_app_mount_into(ig_ctx_t *ctx, ig_win_t win, ig_node_t mount_roo
                 /* Left: Clickable Unboxed Stonebreak Crest + Igni + Quiet Cyan version tag (Navigates Home) */
                 ig_node_t brand_link = ig_build_box(ctx, &(ig_box_t){
                     .layout = { .dir = IG_DIR_ROW, .gap = ig_rem(0.45f), .align_y = IG_CENTER,
-                                .pad = ig_pad_xy_rem(0.35f, 0.22f), .min_h = ig_rem(2.05f),
+                                .pad = ig_pad_xy_rem(0.35f, 0.22f), .min_w = ig_px(0.0f), .min_h = ig_rem(2.05f),
                                 .cursor = IG_CURSOR_POINTER },
                     .style  = { .radius_rem = 0.40f },
                     .role   = IG_A11Y_ROLE_LINK, .a11y_label = "Igni Home",
                 });
                 IG_INTO(brand_link) {
                     site_build_brand_emblem(ctx, 1.55f, false);
-                    IG_TEXT("Igni", &(ig_text_t){
+                    ig_node_t bt = IG_TEXT("Igni", &(ig_text_t){
                         .role = IG_TYPE_H3, .fg_tok = IG_TOK_FG_PRIMARY, .no_shrink = true, .non_selectable = true,
                     });
                     ig_node_t vb = IG_TEXT(IGNI_VERSION_TAG, &(ig_text_t){
                         .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_ACCENT_FG,
                         .monospace = true, .no_shrink = true, .non_selectable = true,
                     });
-                    if (tbrt) tbrt->ver_badge = vb;
+                    if (tbrt) {
+                        tbrt->brand_text = bt;
+                        tbrt->ver_badge  = vb;
+                    }
                 }
                 ig_a11y_set_states(ctx, brand_link, IG_A11Y_STATE_FOCUSABLE, true);
                 ig_node_on(ctx, brand_link, IG_EV_CLICK,         false, nav_on_home,        app);

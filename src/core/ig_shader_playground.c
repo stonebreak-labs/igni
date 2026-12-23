@@ -72,6 +72,7 @@ static const char *const k_pg_default_glsl =
 typedef struct {
     ig_ctx_t             *ctx;
     ig_alloc_t            alloc;
+    ig_scope_t            owner_scope;
     char                 *initial_src_copy;
     char                  shader_name[96];
     ig_doc_t              doc;
@@ -144,9 +145,21 @@ static void pg_bind_shader_targets(ig_pg_state_t *st, ig_shader_t sh) {
     pg_push_params(ctx, st);
 }
 
+static bool pg_is_alive(const ig_ctx_t *ctx, ig_scope_t owner_scope, ig_node_t root_node) {
+    if (!ctx || !ig_scope_is_alive(ctx, owner_scope)) return false;
+    if (!ig_node_is_null(root_node) && !ig_node_is_alive(ctx, root_node)) return false;
+    return true;
+}
+
 static void pg_set_error(ig_pg_state_t *st, const char *code,
                          const char *msg, const char *hint) {
-    ig_ctx_t *ctx = st->ctx;
+    if (!st || !st->ctx) return;
+    ig_ctx_t  *ctx         = st->ctx;
+    ig_scope_t owner_scope = st->owner_scope;
+    ig_node_t  root_node   = st->root_node;
+    if (!pg_is_alive(ctx, owner_scope, root_node)) return;
+    void (*on_status)(ig_ctx_t *, bool, const char *, const char *, void *) = st->on_status;
+    void *on_status_ud = st->on_status_ud;
     const char *ec = (code && code[0]) ? code : "ERROR";
     const char *em = (msg && msg[0])   ? msg  : "Shader compilation failed";
     ig_batch_begin(ctx);
@@ -158,14 +171,22 @@ static void pg_set_error(ig_pg_state_t *st, const char *code,
     ig_sig_set_str(ctx, st->status_label_sig, "Error");
     ig_sig_set_i32(ctx, st->status_tone_sig, (int32_t)IG_TONE_DANGER);
     ig_batch_end(ctx);
-    if (st->on_status) {
-        st->on_status(ctx, false, ec, em, st->on_status_ud);
+    if (on_status && pg_is_alive(ctx, owner_scope, root_node)) {
+        on_status(ctx, false, ec, em, on_status_ud);
     }
 }
 
 static bool pg_compile_now(ig_pg_state_t *st) {
-    if (!st || !st->ctx || ig_doc_is_alive(st->ctx, st->doc) == false) return false;
-    ig_ctx_t *ctx = st->ctx;
+    if (!st || !st->ctx) return false;
+    ig_ctx_t  *ctx         = st->ctx;
+    ig_scope_t owner_scope = st->owner_scope;
+    ig_node_t  root_node   = st->root_node;
+    if (!pg_is_alive(ctx, owner_scope, root_node) || !ig_doc_is_alive(ctx, st->doc)) return false;
+
+    ig_shader_compile_fn on_compile    = st->on_compile;
+    void                *on_compile_ud = st->on_compile_ud;
+    void (*on_status)(ig_ctx_t *, bool, const char *, const char *, void *) = st->on_status;
+    void                *on_status_ud  = st->on_status_ud;
 
     ig_str_buf_t src_buf;
     ig_str_buf_init(&src_buf, st->alloc);
@@ -190,8 +211,13 @@ static bool pg_compile_now(ig_pg_state_t *st) {
     uint32_t  spv_word_count = 0u;
     bool      used_builtin   = false;
 
-    if (st->on_compile) {
-        if (!st->on_compile(ctx, src, src_len, &desc, err_buf, sizeof(err_buf), st->on_compile_ud)) {
+    if (on_compile) {
+        bool ok = on_compile(ctx, src, src_len, &desc, err_buf, sizeof(err_buf), on_compile_ud);
+        if (!pg_is_alive(ctx, owner_scope, root_node)) {
+            ig_str_buf_free(&src_buf);
+            return false;
+        }
+        if (!ok) {
             ig_str_buf_free(&src_buf);
             pg_set_error(st, "COMPILE", err_buf[0] ? err_buf : "Custom shader compiler returned an error", "");
             return false;
@@ -224,8 +250,15 @@ static bool pg_compile_now(ig_pg_state_t *st) {
 #if !defined(__wasm__)
         const ig_backend_vtable_t *be = ig_ctx_backend(ctx);
         if (be && be->compile_glsl_spv) {
-            if (!be->compile_glsl_spv(be->ud, src, src_len, &spv_words, &spv_word_count,
-                                      err_buf, sizeof(err_buf))) {
+            bool spv_ok = be->compile_glsl_spv(be->ud, src, src_len, &spv_words, &spv_word_count,
+                                               err_buf, sizeof(err_buf));
+            if (!pg_is_alive(ctx, owner_scope, root_node)) {
+                free(spv_words);
+                ig_shader_transpile_result_free(&tres);
+                ig_str_buf_free(&src_buf);
+                return false;
+            }
+            if (!spv_ok) {
                 pg_set_error(st, "SH021",
                              err_buf[0] ? err_buf : "Native SPIR-V compilation failed",
                              "Fix the GLSL 450 error reported by glslc.");
@@ -250,6 +283,10 @@ static bool pg_compile_now(ig_pg_state_t *st) {
         ig_shader_transpile_result_free(&tres);
     }
     ig_str_buf_free(&src_buf);
+
+    if (!pg_is_alive(ctx, owner_scope, root_node)) {
+        return false;
+    }
 
     if (ig_shader_is_null(sh)) {
         pg_set_error(st, "SH000", "Failed to register compiled shader", "");
@@ -276,8 +313,8 @@ static bool pg_compile_now(ig_pg_state_t *st) {
     ig_sig_set_str(ctx, st->status_label_sig, status_buf);
     ig_sig_set_i32(ctx, st->status_tone_sig, (int32_t)IG_TONE_SUCCESS);
     ig_batch_end(ctx);
-    if (st->on_status) {
-        st->on_status(ctx, true, "", "", st->on_status_ud);
+    if (on_status && pg_is_alive(ctx, owner_scope, root_node)) {
+        on_status(ctx, true, "", "", on_status_ud);
     }
     return true;
 }
@@ -309,9 +346,16 @@ static void pg_on_compile_click(ig_ev_t *ev, void *ud) {
 static void pg_on_reset_click(ig_ev_t *ev, void *ud) {
     ig_pg_state_t *st = (ig_pg_state_t *)ud;
     if (!st || !ev || !ev->ctx) return;
-    ig_ctx_t *ctx = ev->ctx;
+    ig_ctx_t  *ctx         = ev->ctx;
+    ig_scope_t owner_scope = st->owner_scope;
+    ig_node_t  root_node   = st->root_node;
+    if (!pg_is_alive(ctx, owner_scope, root_node)) return;
+    void (*on_status)(ig_ctx_t *, bool, const char *, const char *, void *) = st->on_status;
+    void *on_status_ud = st->on_status_ud;
+
     const char *orig = st->initial_src_copy ? st->initial_src_copy : k_pg_default_glsl;
     (void)ig_doc_set_text(ctx, st->doc, orig, strlen(orig));
+    if (!pg_is_alive(ctx, owner_scope, root_node)) return;
     ig_doc_set_cursor(ctx, st->doc, 0u, false);
 
     if (!ig_shader_is_null(st->initial_shader) && ig_shader_is_alive(ctx, st->initial_shader)) {
@@ -323,8 +367,8 @@ static void pg_on_reset_click(ig_ev_t *ev, void *ud) {
         ig_sig_set_str(ctx, st->status_label_sig, "Ready");
         ig_sig_set_i32(ctx, st->status_tone_sig, (int32_t)IG_TONE_DEFAULT);
         ig_batch_end(ctx);
-        if (st->on_status) {
-            st->on_status(ctx, true, "", "", st->on_status_ud);
+        if (on_status && pg_is_alive(ctx, owner_scope, root_node)) {
+            on_status(ctx, true, "", "", on_status_ud);
         }
     } else if (st->auto_compile) {
         (void)pg_compile_now(st);
@@ -335,8 +379,8 @@ static void pg_on_reset_click(ig_ev_t *ev, void *ud) {
         ig_sig_set_str(ctx, st->status_label_sig, "Ready");
         ig_sig_set_i32(ctx, st->status_tone_sig, (int32_t)IG_TONE_DEFAULT);
         ig_batch_end(ctx);
-        if (st->on_status) {
-            st->on_status(ctx, true, "", "", st->on_status_ud);
+        if (on_status && pg_is_alive(ctx, owner_scope, root_node)) {
+            on_status(ctx, true, "", "", on_status_ud);
         }
     }
 }
@@ -420,6 +464,7 @@ static ig_pg_state_t *pg_begin_build(ig_ctx_t *ctx, ig_node_t parent,
     if (!st) return NULL;
     st->ctx                       = ctx;
     st->alloc                     = ig_alloc_default();
+    st->owner_scope               = ig_scope_current(ctx);
     st->initial_shader            = spec ? spec->initial_shader : IG_SHADER_NULL;
     st->active_shader             = st->initial_shader;
     st->owned_shader              = IG_SHADER_NULL;
@@ -702,8 +747,17 @@ static ig_node_t pg_finish_build(ig_ctx_t *ctx, ig_pg_state_t *st, bool pushed_p
     ig_builder_pop(ctx);
     if (pushed_parent) ig_builder_pop(ctx);
 
+    ig_scope_t owner_scope = st->owner_scope;
+    ig_node_t  root_node   = st->root_node;
+    if (!pg_is_alive(ctx, owner_scope, root_node)) {
+        return IG_NODE_NULL;
+    }
+
     if (st->auto_compile && ig_shader_is_null(st->initial_shader)) {
         (void)pg_compile_now(st);
+        if (!pg_is_alive(ctx, owner_scope, root_node)) {
+            return IG_NODE_NULL;
+        }
     } else if (!ig_shader_is_null(st->initial_shader)) {
         if (st->persist_shader_on_unmount && !ig_node_is_null(st->external_canvas)) {
             if (!ig_node_is_null(st->canvas_wide) && ig_node_is_alive(ctx, st->canvas_wide)) {
@@ -721,7 +775,7 @@ static ig_node_t pg_finish_build(ig_ctx_t *ctx, ig_pg_state_t *st, bool pushed_p
         ig_effect_create(ctx, pg_sync_params_effect, st);
     }
 
-    return st->root_node;
+    return pg_is_alive(ctx, owner_scope, root_node) ? root_node : IG_NODE_NULL;
 }
 
 ig_node_t ig_build_shader_playground_editor(ig_ctx_t *ctx, ig_node_t parent,
@@ -841,6 +895,8 @@ ig_node_t ig_build_shader_playground(ig_ctx_t *ctx, ig_node_t parent,
                 .gap           = ig_rem(0.60f),
                 .w             = ig_pct(100.0f),
                 .h             = has_explicit_h ? ig_grow(1.0f) : ig_fit(),
+                .scroll_y      = has_explicit_h,
+                .auto_gutter   = has_explicit_h,
                 .show_until_bp = stacked ? IG_BP_ANY : IG_UNTIL_BP(IG_BP_MD),
             },
         });

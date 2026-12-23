@@ -27,40 +27,47 @@ static int sht_isprint(int c) {
     return c >= 0x20 && c <= 0x7e;
 }
 
-static unsigned long sht_strtoul(const char *s, char **endptr, int base) {
-    const char *p = s;
-    while (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r') p++;
-    if (base == 0) {
-        if (p[0] == '0' && (p[1] == 'x' || p[1] == 'X')) { base = 16; p += 2; }
-        else base = 10;
-    } else if (base == 16 && p[0] == '0' && (p[1] == 'x' || p[1] == 'X')) {
-        p += 2;
+static uint64_t sht_parse_u64_n(const char *s, size_t len) {
+    if (!s || len == 0u) return 0u;
+    size_t i = 0u;
+    while (i < len && (s[i] == ' ' || s[i] == '\t' || s[i] == '\n' || s[i] == '\r')) i++;
+    uint64_t base = 10u;
+    if (i + 1u < len && s[i] == '0' && (s[i + 1u] == 'x' || s[i + 1u] == 'X')) {
+        base = 16u;
+        i += 2u;
     }
-    unsigned long v = 0ul;
-    const char *start = p;
-    while (*p) {
+    uint64_t v = 0u;
+    while (i < len) {
+        char c = s[i];
         int d = -1;
-        if (*p >= '0' && *p <= '9') d = *p - '0';
-        else if (*p >= 'a' && *p <= 'f') d = 10 + (*p - 'a');
-        else if (*p >= 'A' && *p <= 'F') d = 10 + (*p - 'A');
-        if (d < 0 || d >= base) break;
-        v = v * (unsigned long)base + (unsigned long)d;
-        p++;
+        if (c >= '0' && c <= '9') d = c - '0';
+        else if (c >= 'a' && c <= 'f') d = 10 + (c - 'a');
+        else if (c >= 'A' && c <= 'F') d = 10 + (c - 'A');
+        if (d < 0 || (uint64_t)d >= base) break;
+        if (v <= (UINT64_MAX - (uint64_t)d) / base) {
+            v = v * base + (uint64_t)d;
+        } else {
+            v = UINT64_MAX;
+        }
+        i++;
     }
-    if (endptr) *endptr = (char *)(p == start ? s : p);
     return v;
 }
 
-static long sht_strtol(const char *s, char **endptr, int base) {
-    const char *p = s;
-    while (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r') p++;
+static int64_t sht_parse_i64_n(const char *s, size_t len) {
+    if (!s || len == 0u) return 0;
+    size_t i = 0u;
+    while (i < len && (s[i] == ' ' || s[i] == '\t' || s[i] == '\n' || s[i] == '\r')) i++;
     bool neg = false;
-    if (*p == '-') { neg = true; p++; }
-    else if (*p == '+') { p++; }
-    char *ep = NULL;
-    unsigned long uv = sht_strtoul(p, &ep, base);
-    if (endptr) *endptr = (ep == p) ? (char *)s : ep;
-    return neg ? -(long)uv : (long)uv;
+    if (i < len && s[i] == '-') { neg = true; i++; }
+    else if (i < len && s[i] == '+') { i++; }
+    uint64_t uv = sht_parse_u64_n(s + i, len - i);
+    if (neg) {
+        if (uv >= (uint64_t)INT64_MAX + 1u) return (-INT64_MAX - 1);
+        return -(int64_t)uv;
+    }
+    if (uv > (uint64_t)INT64_MAX) return INT64_MAX;
+    return (int64_t)uv;
 }
 
 static double sht_strtod(const char *s, char **endptr) {
@@ -116,6 +123,7 @@ typedef struct {
     char  *data;
     size_t len;
     size_t cap;
+    bool   oom;
 } sht_sb_t;
 
 static void sht_sb_init(sht_sb_t *sb, size_t cap) {
@@ -123,15 +131,22 @@ static void sht_sb_init(sht_sb_t *sb, size_t cap) {
     sb->data = (char *)malloc(cap);
     sb->len  = 0u;
     sb->cap  = sb->data ? cap : 0u;
+    sb->oom  = (sb->data == NULL);
     if (sb->data) sb->data[0] = '\0';
 }
 
 static void sht_sb_reserve(sht_sb_t *sb, size_t extra) {
-    if (sb->len + extra + 1u <= sb->cap) return;
+    if (sb->oom) return;
+    if (extra > ((size_t)-1) - sb->len - 1u) { sb->oom = true; return; }
+    size_t need = sb->len + extra + 1u;
+    if (need <= sb->cap) return;
     size_t ncap = sb->cap ? sb->cap : 256u;
-    while (ncap < sb->len + extra + 1u) ncap *= 2u;
+    while (ncap < need) {
+        if (ncap > ((size_t)-1) / 2u) { ncap = need; break; }
+        ncap *= 2u;
+    }
     char *nd = (char *)realloc(sb->data, ncap);
-    if (!nd) return;
+    if (!nd) { sb->oom = true; return; }
     sb->data = nd;
     sb->cap  = ncap;
 }
@@ -178,9 +193,13 @@ typedef struct sht_arena_blk_s {
 
 typedef struct {
     sht_arena_blk_t *head;
+    bool             oom;
 } sht_arena_t;
 
-static void sht_arena_init(sht_arena_t *a) { a->head = NULL; }
+static void sht_arena_init(sht_arena_t *a) {
+    a->head = NULL;
+    a->oom  = false;
+}
 
 static void sht_arena_free(sht_arena_t *a) {
     sht_arena_blk_t *cur = a->head;
@@ -190,14 +209,21 @@ static void sht_arena_free(sht_arena_t *a) {
         cur = nx;
     }
     a->head = NULL;
+    a->oom  = false;
 }
 
 static void *sht_arena_alloc(sht_arena_t *a, size_t sz) {
+    if (!a || a->oom) return NULL;
+    if (sz > ((size_t)-1) - 7u) { a->oom = true; return NULL; }
     sz = (sz + 7u) & ~7u;
-    if (!a->head || a->head->used + sz > a->head->cap) {
+    if (!a->head || sz > a->head->cap - a->head->used) {
         size_t cap = (sz > 32768u) ? (sz + 4096u) : 65536u;
+        if (cap < sz || cap > ((size_t)-1) - sizeof(sht_arena_blk_t)) {
+            a->oom = true;
+            return NULL;
+        }
         sht_arena_blk_t *blk = (sht_arena_blk_t *)malloc(sizeof(sht_arena_blk_t) + cap);
-        if (!blk) return NULL;
+        if (!blk) { a->oom = true; return NULL; }
         blk->next = a->head;
         blk->used = 0u;
         blk->cap  = cap;
@@ -210,6 +236,10 @@ static void *sht_arena_alloc(sht_arena_t *a, size_t sz) {
 }
 
 static char *sht_arena_strndup(sht_arena_t *a, const char *s, size_t n) {
+    if (!a || a->oom || n == ((size_t)-1)) {
+        if (a) a->oom = true;
+        return NULL;
+    }
     char *p = (char *)sht_arena_alloc(a, n + 1u);
     if (!p) return NULL;
     if (n > 0u) memcpy(p, s, n);
@@ -404,13 +434,19 @@ typedef struct {
     bool        saw_version;
     int         version_num;
     bool        version_es;
+    bool        oom;
 } sht_lex_t;
 
 static void sht_lex_push(sht_lex_t *lx, sht_tk_kind_t k, const char *txt, size_t len, int line, int col) {
+    if (lx->oom) return;
     if (lx->count >= lx->cap) {
         size_t ncap = lx->cap ? lx->cap * 2u : 256u;
+        if (ncap < lx->cap || ncap > ((size_t)-1) / sizeof(sht_tok_t)) {
+            lx->oom = true;
+            return;
+        }
         sht_tok_t *nt = (sht_tok_t *)realloc(lx->toks, ncap * sizeof(sht_tok_t));
-        if (!nt) return;
+        if (!nt) { lx->oom = true; return; }
         lx->toks = nt;
         lx->cap  = ncap;
     }
@@ -645,6 +681,12 @@ static bool sht_lex_source(sht_lex_t *lx, const char *file, const char *src, siz
         i++; col++;
     }
     sht_lex_push(lx, SHT_TK_EOF, "", 0u, line, col);
+    if (lx->oom) {
+        sht_diag_add(diags, file, 1, 1, false, "SH000",
+                 "out of memory while lexing shader",
+                 "Reduce shader source size or free memory.");
+        return false;
+    }
     if (!lx->saw_version) {
         sht_diag_add(diags, file, 1, 1, false, "SH001",
                  "missing `#version 450` directive at top of shader",
@@ -797,6 +839,10 @@ static bool sht_parser_diags_full(const sht_parser_t *p) {
     return p->diags && p->diags->count >= 128u;
 }
 
+static bool sht_parser_oom(const sht_parser_t *p) {
+    return !p || !p->arena || p->arena->oom;
+}
+
 static bool sht_parser_enter(sht_parser_t *p, int line, int col) {
     if (p->depth >= SHT_MAX_RECURSION) {
         if (!p->depth_exceeded) {
@@ -816,8 +862,10 @@ static void sht_parser_leave(sht_parser_t *p) {
 }
 
 static const sht_tok_t *sht_pk(const sht_parser_t *p, size_t off) {
+    static const sht_tok_t k_eof = { SHT_TK_EOF, "", 0u, 1, 1 };
+    if (!p || !p->lx || !p->lx->toks || p->lx->count == 0u) return &k_eof;
     size_t i = p->pos + off;
-    if (i >= p->lx->count) return &p->lx->toks[p->lx->count - 1u];
+    if (i < p->pos || i >= p->lx->count) return &p->lx->toks[p->lx->count - 1u];
     return &p->lx->toks[i];
 }
 
@@ -853,6 +901,7 @@ static sht_stmt_t *sht_parse_block(sht_parser_t *p);
 
 static sht_expr_t *sht_new_expr(sht_parser_t *p, sht_ex_kind_t k, int line, int col) {
     sht_expr_t *e = (sht_expr_t *)sht_arena_alloc(p->arena, sizeof(sht_expr_t));
+    if (!e) return NULL;
     e->kind = k;
     e->line = line;
     e->col  = col;
@@ -861,6 +910,7 @@ static sht_expr_t *sht_new_expr(sht_parser_t *p, sht_ex_kind_t k, int line, int 
 
 static sht_stmt_t *sht_new_stmt(sht_parser_t *p, sht_st_kind_t k, int line, int col) {
     sht_stmt_t *s = (sht_stmt_t *)sht_arena_alloc(p->arena, sizeof(sht_stmt_t));
+    if (!s) return NULL;
     s->kind = k;
     s->line = line;
     s->col  = col;
@@ -869,10 +919,13 @@ static sht_stmt_t *sht_new_stmt(sht_parser_t *p, sht_st_kind_t k, int line, int 
 
 static sht_expr_t *sht_parse_primary(sht_parser_t *p) {
     const sht_tok_t *t = sht_pk(p, 0u);
+    if (sht_parser_oom(p)) return NULL;
     if (!sht_parser_enter(p, t->line, t->col)) {
         sht_expr_t *dummy = sht_new_expr(p, SHT_EX_FLOAT, t->line, t->col);
-        dummy->u.lit_f.text = "0.0";
-        dummy->type = SHT_TY_FLOAT;
+        if (dummy) {
+            dummy->u.lit_f.text = "0.0";
+            dummy->type = SHT_TY_FLOAT;
+        }
         return dummy;
     }
     if (t->kind == SHT_TK_LPAREN) {
@@ -885,9 +938,11 @@ static sht_expr_t *sht_parse_primary(sht_parser_t *p) {
     if (t->kind == SHT_TK_FLOAT_LIT) {
         sht_adv(p);
         sht_expr_t *e = sht_new_expr(p, SHT_EX_FLOAT, t->line, t->col);
+        if (!e) { sht_parser_leave(p); return NULL; }
         size_t flen = t->len;
         if (flen > 0u && (t->text[flen - 1u] == 'f' || t->text[flen - 1u] == 'F')) flen--;
         e->u.lit_f.text = sht_arena_strndup(p->arena, t->text, flen);
+        if (!e->u.lit_f.text) { sht_parser_leave(p); return NULL; }
         e->type = SHT_TY_FLOAT;
         sht_parser_leave(p);
         return e;
@@ -895,8 +950,13 @@ static sht_expr_t *sht_parse_primary(sht_parser_t *p) {
     if (t->kind == SHT_TK_INT_LIT) {
         sht_adv(p);
         sht_expr_t *e = sht_new_expr(p, SHT_EX_INT, t->line, t->col);
+        if (!e) { sht_parser_leave(p); return NULL; }
         e->u.lit_i.text = sht_arena_strndup(p->arena, t->text, t->len);
-        e->u.lit_i.val  = sht_strtol(e->u.lit_i.text, NULL, 0);
+        if (!e->u.lit_i.text) { sht_parser_leave(p); return NULL; }
+        int64_t iv = sht_parse_i64_n(t->text, t->len);
+        if (iv > (int64_t)0x7fffffffL) iv = (int64_t)0x7fffffffL;
+        if (iv < -(int64_t)0x7fffffffL) iv = -(int64_t)0x7fffffffL;
+        e->u.lit_i.val  = (long)iv;
         e->type = SHT_TY_INT;
         sht_parser_leave(p);
         return e;
@@ -904,8 +964,12 @@ static sht_expr_t *sht_parse_primary(sht_parser_t *p) {
     if (t->kind == SHT_TK_UINT_LIT) {
         sht_adv(p);
         sht_expr_t *e = sht_new_expr(p, SHT_EX_UINT, t->line, t->col);
+        if (!e) { sht_parser_leave(p); return NULL; }
         e->u.lit_u.text = sht_arena_strndup(p->arena, t->text, t->len);
-        e->u.lit_u.val  = sht_strtoul(e->u.lit_u.text, NULL, 0);
+        if (!e->u.lit_u.text) { sht_parser_leave(p); return NULL; }
+        uint64_t uv = sht_parse_u64_n(t->text, t->len);
+        if (uv > (uint64_t)0xffffffffUL) uv = (uint64_t)0xffffffffUL;
+        e->u.lit_u.val  = (unsigned long)uv;
         e->type = SHT_TY_UINT;
         sht_parser_leave(p);
         return e;
@@ -913,6 +977,7 @@ static sht_expr_t *sht_parse_primary(sht_parser_t *p) {
     if (sht_tok_is_kw(t, "true") || sht_tok_is_kw(t, "false")) {
         sht_adv(p);
         sht_expr_t *e = sht_new_expr(p, SHT_EX_BOOL, t->line, t->col);
+        if (!e) { sht_parser_leave(p); return NULL; }
         e->u.lit_b.val = (t->text[0] == 't');
         e->type = SHT_TY_BOOL;
         sht_parser_leave(p);
@@ -928,9 +993,10 @@ static sht_expr_t *sht_parse_primary(sht_parser_t *p) {
             bool too_many_reported = false;
             if (sht_pk(p, 0u)->kind != SHT_TK_RPAREN && sht_pk(p, 0u)->kind != SHT_TK_EOF) {
                 for (;;) {
-                    if (sht_parser_diags_full(p) || p->depth_exceeded) break;
+                    if (sht_parser_diags_full(p) || p->depth_exceeded || sht_parser_oom(p)) break;
                     size_t arg_start = p->pos;
                     sht_expr_t *arg = sht_parse_expr(p);
+                    if (!arg) break;
                     if (argc < 64u) {
                         args_tmp[argc++] = arg;
                     } else if (!too_many_reported) {
@@ -945,18 +1011,23 @@ static sht_expr_t *sht_parse_primary(sht_parser_t *p) {
             }
             sht_expect(p, SHT_TK_RPAREN, "')'");
             sht_expr_t *e = sht_new_expr(p, SHT_EX_CALL, t->line, t->col);
+            if (!e) { sht_parser_leave(p); return NULL; }
             e->u.call.name      = sht_arena_strndup(p->arena, t->text, t->len);
+            if (!e->u.call.name) { sht_parser_leave(p); return NULL; }
             e->u.call.ctor_type = sht_parse_type_name(t->text, t->len);
             e->u.call.argc      = argc;
             if (argc > 0u) {
                 e->u.call.args = (sht_expr_t **)sht_arena_alloc(p->arena, argc * sizeof(sht_expr_t *));
+                if (!e->u.call.args) { e->u.call.argc = 0u; sht_parser_leave(p); return NULL; }
                 memcpy(e->u.call.args, args_tmp, argc * sizeof(sht_expr_t *));
             }
             sht_parser_leave(p);
             return e;
         }
         sht_expr_t *e = sht_new_expr(p, SHT_EX_IDENT, t->line, t->col);
+        if (!e) { sht_parser_leave(p); return NULL; }
         e->u.ident.name     = sht_arena_strndup(p->arena, t->text, t->len);
+        if (!e->u.ident.name) { sht_parser_leave(p); return NULL; }
         e->u.ident.ubo_slot = -1;
         sht_parser_leave(p);
         return e;
@@ -969,20 +1040,25 @@ static sht_expr_t *sht_parse_primary(sht_parser_t *p) {
     if (t->kind != SHT_TK_EOF && t->kind != SHT_TK_SEMI && t->kind != SHT_TK_RBRACE && t->kind != SHT_TK_RPAREN) sht_adv(p);
     sht_parser_leave(p);
     sht_expr_t *dummy = sht_new_expr(p, SHT_EX_FLOAT, t->line, t->col);
-    dummy->u.lit_f.text = "0.0";
-    dummy->type = SHT_TY_FLOAT;
+    if (dummy) {
+        dummy->u.lit_f.text = "0.0";
+        dummy->type = SHT_TY_FLOAT;
+    }
     return dummy;
 }
 
 static sht_expr_t *sht_parse_postfix(sht_parser_t *p) {
     sht_expr_t *e = sht_parse_primary(p);
+    if (!e || sht_parser_oom(p)) return e;
     for (;;) {
+        if (sht_parser_oom(p) || p->depth_exceeded) break;
         const sht_tok_t *t = sht_pk(p, 0u);
         if (t->kind == SHT_TK_LBRACK) {
             sht_adv(p);
             sht_expr_t *ix = sht_parse_expr(p);
             sht_expect(p, SHT_TK_RBRACK, "']'");
             sht_expr_t *n = sht_new_expr(p, SHT_EX_INDEX, t->line, t->col);
+            if (!n) return NULL;
             n->u.idx.base  = e;
             n->u.idx.index = ix;
             e = n;
@@ -996,12 +1072,15 @@ static sht_expr_t *sht_parse_postfix(sht_parser_t *p) {
             }
             sht_adv(p);
             sht_expr_t *n = sht_new_expr(p, SHT_EX_MEMBER, t->line, t->col);
+            if (!n) return NULL;
             n->u.mem.base  = e;
             n->u.mem.field = sht_arena_strndup(p->arena, f->text, f->len);
+            if (!n->u.mem.field) return NULL;
             e = n;
         } else if (t->kind == SHT_TK_PLUSPLUS || t->kind == SHT_TK_MINUSMINUS) {
             sht_adv(p);
             sht_expr_t *n = sht_new_expr(p, SHT_EX_POSTFIX, t->line, t->col);
+            if (!n) return NULL;
             n->u.unary.op      = t->kind;
             n->u.unary.operand = e;
             e = n;
@@ -1013,21 +1092,25 @@ static sht_expr_t *sht_parse_postfix(sht_parser_t *p) {
 }
 
 static sht_expr_t *sht_parse_unary(sht_parser_t *p) {
+    if (sht_parser_oom(p)) return NULL;
     const sht_tok_t *t = sht_pk(p, 0u);
     if (t->kind == SHT_TK_PLUS || t->kind == SHT_TK_MINUS || t->kind == SHT_TK_BANG ||
         t->kind == SHT_TK_TILDE || t->kind == SHT_TK_PLUSPLUS || t->kind == SHT_TK_MINUSMINUS) {
         if (!sht_parser_enter(p, t->line, t->col)) {
             sht_expr_t *dummy = sht_new_expr(p, SHT_EX_FLOAT, t->line, t->col);
-            dummy->u.lit_f.text = "0.0";
-            dummy->type = SHT_TY_FLOAT;
+            if (dummy) {
+                dummy->u.lit_f.text = "0.0";
+                dummy->type = SHT_TY_FLOAT;
+            }
             return dummy;
         }
         sht_adv(p);
         sht_expr_t *op = sht_parse_unary(p);
         sht_expr_t *n = sht_new_expr(p, SHT_EX_UNARY, t->line, t->col);
+        sht_parser_leave(p);
+        if (!n) return NULL;
         n->u.unary.op      = t->kind;
         n->u.unary.operand = op;
-        sht_parser_leave(p);
         return n;
     }
     return sht_parse_postfix(p);
@@ -1051,13 +1134,16 @@ static int sht_bin_prec(sht_tk_kind_t k) {
 
 static sht_expr_t *sht_parse_bin(sht_parser_t *p, int min_prec) {
     sht_expr_t *lhs = sht_parse_unary(p);
+    if (!lhs || sht_parser_oom(p)) return lhs;
     for (;;) {
+        if (sht_parser_oom(p) || p->depth_exceeded) break;
         const sht_tok_t *t = sht_pk(p, 0u);
         int prec = sht_bin_prec(t->kind);
         if (prec < min_prec) break;
         sht_adv(p);
         sht_expr_t *rhs = sht_parse_bin(p, prec + 1);
         sht_expr_t *n = sht_new_expr(p, SHT_EX_BINARY, t->line, t->col);
+        if (!n) return NULL;
         n->u.binary.op  = t->kind;
         n->u.binary.lhs = lhs;
         n->u.binary.rhs = rhs;
@@ -1067,13 +1153,21 @@ static sht_expr_t *sht_parse_bin(sht_parser_t *p, int min_prec) {
 }
 
 static sht_expr_t *sht_parse_ternary(sht_parser_t *p) {
+    if (sht_parser_oom(p)) return NULL;
     sht_expr_t *cond = sht_parse_bin(p, 1);
-    if (sht_pk(p, 0u)->kind == SHT_TK_QUEST) {
+    if (cond && !sht_parser_oom(p) && !p->depth_exceeded && sht_pk(p, 0u)->kind == SHT_TK_QUEST) {
         const sht_tok_t *qt = sht_adv(p);
+        if (!sht_parser_enter(p, qt->line, qt->col)) {
+            return cond;
+        }
         sht_expr_t *tb = sht_parse_expr(p);
-        sht_expect(p, SHT_TK_COLON, "':'");
-        sht_expr_t *fb = sht_parse_ternary(p);
+        if (!p->depth_exceeded && !sht_parser_oom(p)) {
+            sht_expect(p, SHT_TK_COLON, "':'");
+        }
+        sht_expr_t *fb = (!p->depth_exceeded && !sht_parser_oom(p)) ? sht_parse_ternary(p) : NULL;
         sht_expr_t *n = sht_new_expr(p, SHT_EX_TERNARY, qt->line, qt->col);
+        sht_parser_leave(p);
+        if (!n) return NULL;
         n->u.tern.cond = cond;
         n->u.tern.t_br = tb;
         n->u.tern.f_br = fb;
@@ -1089,21 +1183,25 @@ static bool sht_is_assign_op(sht_tk_kind_t k) {
 
 static sht_expr_t *sht_parse_expr(sht_parser_t *p) {
     const sht_tok_t *t = sht_pk(p, 0u);
+    if (sht_parser_oom(p)) return NULL;
     if (!sht_parser_enter(p, t->line, t->col)) {
         sht_expr_t *dummy = sht_new_expr(p, SHT_EX_FLOAT, t->line, t->col);
-        dummy->u.lit_f.text = "0.0";
-        dummy->type = SHT_TY_FLOAT;
+        if (dummy) {
+            dummy->u.lit_f.text = "0.0";
+            dummy->type = SHT_TY_FLOAT;
+        }
         return dummy;
     }
     sht_expr_t *lhs = sht_parse_ternary(p);
-    if (sht_is_assign_op(sht_pk(p, 0u)->kind)) {
+    if (lhs && !sht_parser_oom(p) && !p->depth_exceeded && sht_is_assign_op(sht_pk(p, 0u)->kind)) {
         const sht_tok_t *op = sht_adv(p);
         sht_expr_t *rhs = sht_parse_expr(p);
         sht_expr_t *n = sht_new_expr(p, SHT_EX_ASSIGN, op->line, op->col);
+        sht_parser_leave(p);
+        if (!n) return NULL;
         n->u.binary.op  = op->kind;
         n->u.binary.lhs = lhs;
         n->u.binary.rhs = rhs;
-        sht_parser_leave(p);
         return n;
     }
     sht_parser_leave(p);
@@ -1127,6 +1225,7 @@ static sht_decl_t *sht_parse_decl_list(sht_parser_t *p, bool consume_semi) {
     sht_type_t ty = sht_parse_type_name(ty_t->text, ty_t->len);
     sht_decl_t *head = NULL, *tail = NULL;
     for (;;) {
+        if (sht_parser_oom(p) || p->depth_exceeded) break;
         const sht_tok_t *nm = sht_pk(p, 0u);
         if (nm->kind != SHT_TK_IDENT) {
             sht_diag_add(p->diags, p->lx->file, nm->line, nm->col, false, "SH004",
@@ -1135,7 +1234,9 @@ static sht_decl_t *sht_parse_decl_list(sht_parser_t *p, bool consume_semi) {
         }
         sht_adv(p);
         sht_decl_t *d = (sht_decl_t *)sht_arena_alloc(p->arena, sizeof(sht_decl_t));
+        if (!d) break;
         d->name     = sht_arena_strndup(p->arena, nm->text, nm->len);
+        if (!d->name) break;
         d->type     = ty;
         d->is_const = is_const;
         d->line     = nm->line;
@@ -1147,29 +1248,32 @@ static sht_decl_t *sht_parse_decl_list(sht_parser_t *p, bool consume_semi) {
         else { tail->next = d; tail = d; }
         if (!sht_match(p, SHT_TK_COMMA)) break;
     }
-    if (consume_semi) sht_expect(p, SHT_TK_SEMI, "';'");
+    if (consume_semi && !sht_parser_oom(p) && !p->depth_exceeded) sht_expect(p, SHT_TK_SEMI, "';'");
     return head;
 }
 
 static sht_stmt_t *sht_parse_block(sht_parser_t *p) {
     const sht_tok_t *lb = sht_pk(p, 0u);
+    if (sht_parser_oom(p)) return NULL;
     if (!sht_parser_enter(p, lb->line, lb->col)) {
         return sht_new_stmt(p, SHT_ST_BLOCK, lb->line, lb->col);
     }
     sht_expect(p, SHT_TK_LBRACE, "'{'");
     sht_stmt_t *b = sht_new_stmt(p, SHT_ST_BLOCK, lb->line, lb->col);
+    if (!b) { sht_parser_leave(p); return NULL; }
     sht_stmt_t *head = NULL, *tail = NULL;
     while (sht_pk(p, 0u)->kind != SHT_TK_RBRACE && sht_pk(p, 0u)->kind != SHT_TK_EOF) {
-        if (sht_parser_diags_full(p) || p->depth_exceeded) break;
+        if (sht_parser_diags_full(p) || p->depth_exceeded || sht_parser_oom(p)) break;
         size_t start_pos = p->pos;
         sht_stmt_t *s = sht_parse_stmt(p);
         if (p->pos == start_pos) {
             sht_adv(p);
         }
+        if (!s) break;
         if (!head) head = tail = s;
         else { tail->next = s; tail = s; }
     }
-    if (!sht_parser_diags_full(p) && !p->depth_exceeded) {
+    if (!sht_parser_diags_full(p) && !p->depth_exceeded && !sht_parser_oom(p)) {
         sht_expect(p, SHT_TK_RBRACE, "'}'");
     }
     b->u.block.first = head;
@@ -1179,6 +1283,7 @@ static sht_stmt_t *sht_parse_block(sht_parser_t *p) {
 
 static sht_stmt_t *sht_parse_stmt(sht_parser_t *p) {
     const sht_tok_t *t = sht_pk(p, 0u);
+    if (sht_parser_oom(p)) return NULL;
     if (t->kind == SHT_TK_LBRACE) return sht_parse_block(p);
     if (!sht_parser_enter(p, t->line, t->col)) {
         return sht_new_stmt(p, SHT_ST_EMPTY, t->line, t->col);
@@ -1193,8 +1298,9 @@ static sht_stmt_t *sht_parse_stmt(sht_parser_t *p) {
         sht_stmt_t *es = NULL;
         if (sht_tok_is_kw(sht_pk(p, 0u), "else")) { sht_adv(p); es = sht_parse_stmt(p); }
         sht_stmt_t *s = sht_new_stmt(p, SHT_ST_IF, t->line, t->col);
-        s->u.if_s.cond = cond; s->u.if_s.then_s = ts; s->u.if_s.else_s = es;
         sht_parser_leave(p);
+        if (!s) return NULL;
+        s->u.if_s.cond = cond; s->u.if_s.then_s = ts; s->u.if_s.else_s = es;
         return s;
     }
     if (sht_tok_is_kw(t, "for")) {
@@ -1204,10 +1310,10 @@ static sht_stmt_t *sht_parse_stmt(sht_parser_t *p) {
         if (sht_pk(p, 0u)->kind != SHT_TK_SEMI) {
             if (sht_looks_like_var_decl(p)) {
                 init = sht_new_stmt(p, SHT_ST_DECL, sht_pk(p, 0u)->line, sht_pk(p, 0u)->col);
-                init->u.decl.first = sht_parse_decl_list(p, true);
+                if (init) init->u.decl.first = sht_parse_decl_list(p, true);
             } else {
                 init = sht_new_stmt(p, SHT_ST_EXPR, sht_pk(p, 0u)->line, sht_pk(p, 0u)->col);
-                init->u.expr_s.expr = sht_parse_expr(p);
+                if (init) init->u.expr_s.expr = sht_parse_expr(p);
                 sht_expect(p, SHT_TK_SEMI, "';'");
             }
         } else {
@@ -1219,8 +1325,9 @@ static sht_stmt_t *sht_parse_stmt(sht_parser_t *p) {
         sht_expect(p, SHT_TK_RPAREN, "')'");
         sht_stmt_t *body = sht_parse_stmt(p);
         sht_stmt_t *s = sht_new_stmt(p, SHT_ST_FOR, t->line, t->col);
-        s->u.for_s.init = init; s->u.for_s.cond = cond; s->u.for_s.post = post; s->u.for_s.body = body;
         sht_parser_leave(p);
+        if (!s) return NULL;
+        s->u.for_s.init = init; s->u.for_s.cond = cond; s->u.for_s.post = post; s->u.for_s.body = body;
         return s;
     }
     if (sht_tok_is_kw(t, "while")) {
@@ -1230,8 +1337,9 @@ static sht_stmt_t *sht_parse_stmt(sht_parser_t *p) {
         sht_expect(p, SHT_TK_RPAREN, "')'");
         sht_stmt_t *body = sht_parse_stmt(p);
         sht_stmt_t *s = sht_new_stmt(p, SHT_ST_WHILE, t->line, t->col);
-        s->u.while_s.cond = cond; s->u.while_s.body = body;
         sht_parser_leave(p);
+        if (!s) return NULL;
+        s->u.while_s.cond = cond; s->u.while_s.body = body;
         return s;
     }
     if (sht_tok_is_kw(t, "return")) {
@@ -1239,8 +1347,9 @@ static sht_stmt_t *sht_parse_stmt(sht_parser_t *p) {
         sht_expr_t *e = (sht_pk(p, 0u)->kind != SHT_TK_SEMI) ? sht_parse_expr(p) : NULL;
         sht_expect(p, SHT_TK_SEMI, "';'");
         sht_stmt_t *s = sht_new_stmt(p, SHT_ST_RETURN, t->line, t->col);
-        s->u.ret.expr = e;
         sht_parser_leave(p);
+        if (!s) return NULL;
+        s->u.ret.expr = e;
         return s;
     }
     if (sht_tok_is_kw(t, "discard")) {
@@ -1260,15 +1369,19 @@ static sht_stmt_t *sht_parse_stmt(sht_parser_t *p) {
     }
     if (sht_looks_like_var_decl(p)) {
         sht_stmt_t *s = sht_new_stmt(p, SHT_ST_DECL, t->line, t->col);
+        if (!s) { sht_parser_leave(p); return NULL; }
         s->u.decl.first = sht_parse_decl_list(p, true);
         sht_parser_leave(p);
         return s;
     }
     sht_expr_t *e = sht_parse_expr(p);
-    sht_expect(p, SHT_TK_SEMI, "';'");
+    if (!p->depth_exceeded && !sht_parser_oom(p)) {
+        sht_expect(p, SHT_TK_SEMI, "';'");
+    }
     sht_stmt_t *s = sht_new_stmt(p, SHT_ST_EXPR, t->line, t->col);
-    s->u.expr_s.expr = e;
     sht_parser_leave(p);
+    if (!s) return NULL;
+    s->u.expr_s.expr = e;
     return s;
 }
 
@@ -1282,13 +1395,25 @@ static bool sht_parse_layout_decl(sht_parser_t *p, sht_prog_t *prog) {
         if (sht_tok_is_kw(k, "std140")) { has_std140 = true; sht_adv(p); }
         else if (sht_tok_is_kw(k, "set")) {
             sht_adv(p); sht_expect(p, SHT_TK_EQ, "'='");
-            if (sht_pk(p, 0u)->kind == SHT_TK_INT_LIT) { set_val = (int)sht_strtol(sht_adv(p)->text, NULL, 0); }
+            if (sht_pk(p, 0u)->kind == SHT_TK_INT_LIT) {
+                const sht_tok_t *nt = sht_adv(p);
+                int64_t v = sht_parse_i64_n(nt->text, nt->len);
+                set_val = (v >= 0 && v <= 0x7fffffff) ? (int)v : -1;
+            }
         } else if (sht_tok_is_kw(k, "binding")) {
             sht_adv(p); sht_expect(p, SHT_TK_EQ, "'='");
-            if (sht_pk(p, 0u)->kind == SHT_TK_INT_LIT) { bind_val = (int)sht_strtol(sht_adv(p)->text, NULL, 0); }
+            if (sht_pk(p, 0u)->kind == SHT_TK_INT_LIT) {
+                const sht_tok_t *nt = sht_adv(p);
+                int64_t v = sht_parse_i64_n(nt->text, nt->len);
+                bind_val = (v >= 0 && v <= 0x7fffffff) ? (int)v : -1;
+            }
         } else if (sht_tok_is_kw(k, "location")) {
             sht_adv(p); sht_expect(p, SHT_TK_EQ, "'='");
-            if (sht_pk(p, 0u)->kind == SHT_TK_INT_LIT) { loc_val = (int)sht_strtol(sht_adv(p)->text, NULL, 0); }
+            if (sht_pk(p, 0u)->kind == SHT_TK_INT_LIT) {
+                const sht_tok_t *nt = sht_adv(p);
+                int64_t v = sht_parse_i64_n(nt->text, nt->len);
+                loc_val = (v >= 0 && v <= 0x7fffffff) ? (int)v : -1;
+            }
         } else {
             char msg[160];
             snprintf(msg, sizeof(msg), "unsupported layout qualifier '%.*s'",
@@ -1337,7 +1462,7 @@ static bool sht_parse_layout_decl(sht_parser_t *p, sht_prog_t *prog) {
             }
             if (sht_match(p, SHT_TK_LBRACK)) {
                 const sht_tok_t *cnt = sht_pk(p, 0u);
-                if (cnt->kind != SHT_TK_INT_LIT || sht_strtol(cnt->text, NULL, 0) != 24) {
+                if (cnt->kind != SHT_TK_INT_LIT || sht_parse_i64_n(cnt->text, cnt->len) != 24) {
                     sht_diag_add(p->diags, p->lx->file, cnt->line, cnt->col, false, "SH003",
                              "`u_params` array length must be 24 (96 custom floats)",
                              "Declare `vec4 u_params[24];`.");
@@ -1414,7 +1539,7 @@ static bool sht_parse_program(sht_parser_t *p, sht_prog_t *prog) {
     sht_func_t *f_tail = NULL;
 
     while (sht_pk(p, 0u)->kind != SHT_TK_EOF) {
-        if (sht_parser_diags_full(p) || p->depth_exceeded) break;
+        if (sht_parser_diags_full(p) || p->depth_exceeded || sht_parser_oom(p)) break;
         size_t top_start = p->pos;
         const sht_tok_t *t = sht_pk(p, 0u);
         if (sht_tok_is_kw(t, "layout")) {
@@ -1458,7 +1583,7 @@ static bool sht_parse_program(sht_parser_t *p, sht_prog_t *prog) {
             bool too_many_params = false;
             if (sht_pk(p, 0u)->kind != SHT_TK_RPAREN && sht_pk(p, 0u)->kind != SHT_TK_EOF) {
                 for (;;) {
-                    if (sht_parser_diags_full(p) || p->depth_exceeded) break;
+                    if (sht_parser_diags_full(p) || p->depth_exceeded || sht_parser_oom(p)) break;
                     bool param_const = false;
                     for (;;) {
                         const sht_tok_t *q = sht_pk(p, 0u);
@@ -1495,6 +1620,7 @@ static bool sht_parse_program(sht_parser_t *p, sht_prog_t *prog) {
                     sht_adv(p);
                     if (pc < 32u) {
                         ptmp[pc].name     = sht_arena_strndup(p->arena, pn->text, pn->len);
+                        if (!ptmp[pc].name) break;
                         ptmp[pc].type     = pty;
                         ptmp[pc].is_const = param_const;
                         ptmp[pc].mutated  = false;
@@ -1510,15 +1636,19 @@ static bool sht_parse_program(sht_parser_t *p, sht_prog_t *prog) {
                     if (!sht_match(p, SHT_TK_COMMA)) break;
                 }
             }
+            if (sht_parser_oom(p)) break;
             sht_expect(p, SHT_TK_RPAREN, "')'");
             sht_func_t *fn = (sht_func_t *)sht_arena_alloc(p->arena, sizeof(sht_func_t));
+            if (!fn) break;
             fn->name        = sht_arena_strndup(p->arena, fn_nm->text, fn_nm->len);
+            if (!fn->name) break;
             fn->ret_type    = rt;
             fn->param_count = pc;
             fn->line        = fn_nm->line;
             fn->col         = fn_nm->col;
             if (pc > 0u) {
                 fn->params = (sht_param_t *)sht_arena_alloc(p->arena, pc * sizeof(sht_param_t));
+                if (!fn->params) break;
                 memcpy(fn->params, ptmp, pc * sizeof(sht_param_t));
             }
             if (sht_match(p, SHT_TK_SEMI)) continue; /* forward declaration */
@@ -1541,6 +1671,13 @@ static bool sht_parse_program(sht_parser_t *p, sht_prog_t *prog) {
         sht_diag_add(p->diags, p->lx->file, t->line, t->col, false, "SH004", msg,
                  "Top-level items must be `layout(...)` declarations, `const` globals, or helper functions.");
         sht_adv(p);
+    }
+
+    if (sht_parser_oom(p)) {
+        sht_diag_add(p->diags, p->lx->file, 1, 1, false, "SH000",
+                 "out of memory while parsing shader",
+                 "Reduce shader complexity or free memory.");
+        return false;
     }
 
     if (!prog->has_ubo) {
@@ -3487,24 +3624,34 @@ bool ig_shader_transpile_glsl(const char *src, size_t src_len,
         memset(&prog, 0, sizeof(prog));
 
         sht_lex_source(&lx, fname, src, src_len, &diags);
-        if (diags.errors == 0u) {
+        if (diags.errors == 0u && !lx.oom) {
             sht_parser_t parser = { .lx = &lx, .pos = 0u, .arena = &arena, .diags = &diags };
             sht_parse_program(&parser, &prog);
-            if (diags.errors == 0u) {
+            if (diags.errors == 0u && !arena.oom) {
                 sht_sema_check(&prog, fname, &diags);
             }
         }
 
-        if (diags.errors == 0u) {
-            out->ok = true;
+        if (diags.errors == 0u && !lx.oom && !arena.oom) {
             if (emit_backends) {
                 sht_sb_t wgsl_sb, gl2_sb;
                 sht_emit_wgsl(&prog, &wgsl_sb);
                 sht_emit_webgl2(&prog, &gl2_sb);
-                out->wgsl       = wgsl_sb.data;
-                out->wgsl_len   = wgsl_sb.len;
-                out->webgl2     = gl2_sb.data;
-                out->webgl2_len = gl2_sb.len;
+                if (wgsl_sb.oom || gl2_sb.oom) {
+                    free(wgsl_sb.data);
+                    free(gl2_sb.data);
+                    sht_diag_add(&diags, fname, 1, 1, false, "SH000",
+                                 "out of memory while emitting shader code",
+                                 "Reduce shader complexity or free memory.");
+                } else {
+                    out->ok         = true;
+                    out->wgsl       = wgsl_sb.data;
+                    out->wgsl_len   = wgsl_sb.len;
+                    out->webgl2     = gl2_sb.data;
+                    out->webgl2_len = gl2_sb.len;
+                }
+            } else {
+                out->ok = true;
             }
         }
 

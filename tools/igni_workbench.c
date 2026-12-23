@@ -137,6 +137,7 @@ typedef struct {
 typedef struct {
     char                          so_path[512];
     char                          shader_path[512];
+    char                          stage_dir[256];
     char                          loaded_copy[512];
     wb_watch_entry_t              watches[WB_MAX_WATCHES];
     uint32_t                      watch_count;
@@ -150,6 +151,7 @@ typedef struct {
     bool                          pending_so_reload;
     bool                          pending_shader_reload;
     ig_sig_t                      shader_animate_sig;
+    ig_doc_t                      shader_doc;
 
     void                         *dl_handle;
     const ig_workbench_module_t *mod;
@@ -326,18 +328,66 @@ static double wb_now_ms(void) {
     return (double)ts.tv_sec * 1000.0 + (double)ts.tv_nsec * 1e-6;
 }
 
-static bool copy_file_bytes(const char *src, const char *dst) {
+static bool wb_ensure_stage_dir(wb_host_t *wb) {
+    if (!wb) return false;
+    if (wb->stage_dir[0]) return true;
+
+    const char *xdg = getenv("XDG_RUNTIME_DIR");
+    if (xdg && xdg[0] == '/') {
+        struct stat st;
+        if (stat(xdg, &st) == 0 && S_ISDIR(st.st_mode) && st.st_uid == geteuid()) {
+            char tmpl[256];
+            size_t xlen = strlen(xdg);
+            while (xlen > 1u && xdg[xlen - 1u] == '/') xlen--;
+            int wn = snprintf(tmpl, sizeof(tmpl), "%.*s/igni-wb-XXXXXX", (int)xlen, xdg);
+            if (wn > 0 && (size_t)wn < sizeof(tmpl) && mkdtemp(tmpl) != NULL) {
+                (void)chmod(tmpl, 0700);
+                snprintf(wb->stage_dir, sizeof(wb->stage_dir), "%s", tmpl);
+                return true;
+            }
+        }
+    }
+
+    char tmpl[256];
+    snprintf(tmpl, sizeof(tmpl), "/tmp/igni-wb-XXXXXX");
+    if (!mkdtemp(tmpl)) return false;
+    (void)chmod(tmpl, 0700);
+    snprintf(wb->stage_dir, sizeof(wb->stage_dir), "%s", tmpl);
+    return true;
+}
+
+static bool wb_stage_so_copy(wb_host_t *wb, const char *src, char *out_path, size_t out_cap) {
+    if (!wb || !src || !out_path || out_cap < 32u) return false;
+    if (!wb_ensure_stage_dir(wb)) return false;
+
+    int wn = snprintf(out_path, out_cap, "%s/gen_%u_XXXXXX.so",
+                      wb->stage_dir, wb->reload_gen + 1u);
+    if (wn <= 0 || (size_t)wn >= out_cap) return false;
+
+    int out_fd = mkstemps(out_path, 3);
+    if (out_fd < 0) return false;
+    if (fchmod(out_fd, 0700) != 0) {
+        close(out_fd);
+        unlink(out_path);
+        return false;
+    }
+
     int in_fd = open(src, O_RDONLY);
-    if (in_fd < 0) return false;
-    int out_fd = open(dst, O_WRONLY | O_CREAT | O_TRUNC, 0700);
-    if (out_fd < 0) { close(in_fd); return false; }
+    if (in_fd < 0) {
+        close(out_fd);
+        unlink(out_path);
+        return false;
+    }
+
     char buf[16384];
     ssize_t n;
     bool ok = true;
-    while ((n = read(in_fd, buf, sizeof(buf))) > 0) {
+    while ((n = read(in_fd, buf, sizeof(buf))) > 0 || (n < 0 && errno == EINTR)) {
+        if (n < 0) continue;
         ssize_t w = 0;
         while (w < n) {
             ssize_t r = write(out_fd, buf + w, (size_t)(n - w));
+            if (r < 0 && errno == EINTR) continue;
             if (r <= 0) { ok = false; break; }
             w += r;
         }
@@ -345,7 +395,8 @@ static bool copy_file_bytes(const char *src, const char *dst) {
     }
     if (n < 0) ok = false;
     close(in_fd);
-    close(out_fd);
+    if (close(out_fd) != 0) ok = false;
+    if (!ok) unlink(out_path);
     return ok;
 }
 
@@ -479,9 +530,7 @@ static bool wb_load_module(wb_host_t *wb, bool is_reload) {
     }
 
     char copy_path[512];
-    snprintf(copy_path, sizeof(copy_path), "/tmp/ig_wb_%d_%u.so",
-             (int)getpid(), wb->reload_gen + 1u);
-    if (!copy_file_bytes(wb->so_path, copy_path)) {
+    if (!wb_stage_so_copy(wb, wb->so_path, copy_path, sizeof(copy_path))) {
         snprintf(wb->last_err, sizeof(wb->last_err), "Failed to stage %.200s", wb->so_path);
         wb_update_status(wb);
         return false;
@@ -623,12 +672,19 @@ static void wb_on_shader_status(ig_ctx_t *ctx, bool ok, const char *err_code,
     wb_update_status(wb);
 }
 
+static void wb_shader_doc_cleanup(void *ud) {
+    wb_host_t *wb = (wb_host_t *)ud;
+    if (!wb || !wb->ctx || ig_doc_is_null(wb->shader_doc)) return;
+    ig_doc_destroy(wb->ctx, wb->shader_doc);
+    wb->shader_doc = IG_DOC_NULL;
+}
+
 static bool wb_load_shader(wb_host_t *wb, bool is_reload) {
     if (!wb || !wb->ctx || !wb->shader_path[0]) return false;
     double t0 = wb_now_ms();
 
     struct stat st;
-    if (stat(wb->shader_path, &st) != 0 || st.st_size <= 0) {
+    if (stat(wb->shader_path, &st) != 0) {
         snprintf(wb->last_err, sizeof(wb->last_err), "Waiting for %.200s", wb->shader_path);
         wb_update_status(wb);
         return false;
@@ -636,8 +692,7 @@ static bool wb_load_shader(wb_host_t *wb, bool is_reload) {
 
     size_t src_len = 0u;
     char *src = wb_read_shader_file(wb->shader_path, &src_len);
-    if (!src || src_len == 0u) {
-        free(src);
+    if (!src) {
         snprintf(wb->last_err, sizeof(wb->last_err), "Failed to read %.200s", wb->shader_path);
         wb_update_status(wb);
         return false;
@@ -666,6 +721,12 @@ static bool wb_load_shader(wb_host_t *wb, bool is_reload) {
 
     wb->mod_scope = ig_scope_create(wb->ctx, ig_scope_current(wb->ctx));
     ig_scope_push(wb->ctx, wb->mod_scope);
+    ig_doc_t empty_doc = IG_DOC_NULL;
+    if (src_len == 0u) {
+        empty_doc = ig_doc_create(wb->ctx, "");
+        wb->shader_doc = empty_doc;
+        ig_on_cleanup(wb->ctx, wb_shader_doc_cleanup, wb);
+    }
     IG_MOUNT(wb->ctx, wb->stage_node) {
         IG_BOX(&(ig_box_t){
             .layout = {
@@ -679,6 +740,7 @@ static bool wb_load_shader(wb_host_t *wb, bool is_reload) {
             (void)IG_SHADER_PLAYGROUND(&(ig_shader_playground_t){
                 .title        = pg_title,
                 .shader_name  = sh_name,
+                .doc          = empty_doc,
                 .initial_src  = src,
                 .animate_sig  = wb->shader_animate_sig,
                 .on_status    = wb_on_shader_status,
@@ -5961,6 +6023,7 @@ int igni_cmd_workbench(int argc, char **argv) {
     if (wb.inotify_fd >= 0) close(wb.inotify_fd);
     if (wb.dl_handle) dlclose(wb.dl_handle);
     if (wb.loaded_copy[0]) unlink(wb.loaded_copy);
+    if (wb.stage_dir[0]) (void)rmdir(wb.stage_dir);
     free(wb.comments);
     free(wb.pin_views);
     free(wb.ab_base_snap.nodes);
