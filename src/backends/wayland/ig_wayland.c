@@ -1671,7 +1671,11 @@ static bool wl_backend_render_win_ex(ig_wl_backend_t *be, ig_win_t win, bool for
     bool compiled = ig_render_plan_compile(be->ctx, win, &w->plan, force_compile);
     ig_frame_end(be->ctx);
 
-    if (!compiled && !force_compile) return true;
+    if (!compiled && !force_compile) {
+        /* Skipped clean frames (e.g. 30 Hz throttled backdrops) must not inflate DRS wall_dt. */
+        if (w == &be->wins[0]) be->last_anim_present_ms = 0.0;
+        return true;
+    }
 
     const ig_tokens_t *tok = ig_ctx_tokens(be->ctx);
     float clear[4] = { tok->surface_base.r, tok->surface_base.g, tok->surface_base.b, 1.0f };

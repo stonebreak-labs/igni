@@ -2332,6 +2332,37 @@ static void test_flagship_loading_fallback_audit(void) {
           "loading_fallback_audit: flagship site_mount_chunk_loading passes ig_audit_window across 310x620/1280x760 x 14px/20px x Dark/Light (0 issues)");
 }
 
+static void test_shader_canvas_playground_pins_38_to_41(void) {
+    char *argv[] = {
+        "./bin/igni", "ctl", "run",
+        "--bin", "./bin/igni-site",
+        "--size", "1280x760",
+        "--route", "#/components/shader-canvas",
+        "--cmd",
+        "assert-visible \"Live GLSL 450 Shader Playground\"; "
+        "assert-visible \"Toggle shader animation\"; "
+        "assert-visible \"Live shader preview\"; "
+        "assert-audit; "
+        "click-label \"Toggle shader animation\"; "
+        "tick 480 16; "
+        "assert-audit; "
+        "click-label \"Toggle shader animation\"; "
+        "tick 160 32; "
+        "theme light; "
+        "assert-audit; "
+        "theme dark; "
+        "assert-audit; "
+        "scroll-to-label \"components/shader_canvas_and_playground.c\"; "
+        "assert-visible \"components/shader_canvas_and_playground.c\"",
+        NULL
+    };
+    proc_res_t r = run_exec_capture(argv);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"failures\":0"),
+          "shader-canvas(pins 38-41): Play/Pause toggle, 0-layout animation, frameless card & playground snippet pass Dark+Light audit");
+    if (r.rc != 0 && r.out) fprintf(stderr, "shader-canvas journey out=%s\n", r.out);
+    proc_res_free(&r);
+}
+
 int main(void) {
     test_smooth_scroll_and_latching();
     test_theme_presets_wcag();
@@ -2350,6 +2381,7 @@ int main(void) {
     test_workbench_portal_containment_and_topology_stress();
     test_topology_interactive_dnd_and_inspectors();
     test_docs_quickdoc_and_api_reference();
+    test_shader_canvas_playground_pins_38_to_41();
     printf("test_m4_site: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;
 }

@@ -209,6 +209,9 @@ typedef struct {
     ig_shader_t     shader;
     float           *shader_params;
     uint32_t         shader_param_count;
+    float            shader_time_sec;
+    float            shader_dt_sec;
+    bool             shader_has_time;
 } ig_node_content_t;
 
 typedef struct {
@@ -1222,6 +1225,8 @@ void  ig_doc_shutdown_ctx(ig_ctx_t *ctx);
 void  ig_shader_init_ctx(ig_ctx_t *ctx);
 void  ig_shader_shutdown_ctx(ig_ctx_t *ctx);
 void  ig_shader_cancel_scope_frames(ig_ctx_t *ctx, uint32_t scope_idx);
+void  ig_shader_canvas_set_time(ig_ctx_t *ctx, ig_node_t node, float time_sec, float dt_sec);
+void  ig_shader_canvas_attach_local_clock(ig_ctx_t *ctx, ig_node_t node, ig_sig_t animate_sig);
 
 void  ig_layout_cancel_scope_obs(ig_ctx_t *ctx, uint32_t scope_idx);
 void  ig_layout_cancel_node_obs(ig_ctx_t *ctx, ig_node_t node);

@@ -667,6 +667,52 @@ void ig_shader_canvas_set_params(ig_ctx_t *ctx, ig_node_t node,
     ig_node_mark_dirty(ctx, node, IG_DIRTY_PAINT);
 }
 
+void ig_shader_canvas_set_time(ig_ctx_t *ctx, ig_node_t node, float time_sec, float dt_sec) {
+    uint32_t idx = 0u;
+    if (!ig_node_resolve(ctx, node, &idx)) return;
+    ig_node_content_t *c = ig_node_content_ensure(ctx, idx);
+    if (!c) return;
+    bool changed = (!c->shader_has_time ||
+                    c->shader_time_sec != time_sec ||
+                    c->shader_dt_sec   != dt_sec);
+    c->shader_has_time = true;
+    c->shader_time_sec = time_sec;
+    c->shader_dt_sec   = dt_sec;
+    /* Only dirty visible canvases so hidden responsive duplicates never waste GPU frames. */
+    if (changed && ig_node_is_effectively_visible(ctx, node)) {
+        ig_node_mark_dirty(ctx, node, IG_DIRTY_PAINT);
+    }
+}
+
+typedef struct {
+    ig_node_t node;
+    double    local_time_sec;
+} ig_shader_local_clock_t;
+
+static void ig_shader_local_clock_cb(ig_ctx_t *ctx, double now_ms, double dt_sec, void *ud) {
+    (void)now_ms;
+    ig_shader_local_clock_t *lc = (ig_shader_local_clock_t *)ud;
+    if (!ctx || !lc || !ig_node_is_alive(ctx, lc->node)) return;
+    double dt = dt_sec;
+    if (dt < 0.0)  dt = 0.0;
+    if (dt > 0.05) dt = 0.05;
+    lc->local_time_sec += dt;
+    ig_shader_canvas_set_time(ctx, lc->node, (float)lc->local_time_sec, (float)dt);
+}
+
+void ig_shader_canvas_attach_local_clock(ig_ctx_t *ctx, ig_node_t node, ig_sig_t animate_sig) {
+    if (!ctx || ig_node_is_null(node)) return;
+    /* Lock per-node time immediately so pausing this canvas freezes u_time_dpi.x
+     * independently of any other animated shader canvas on the page. */
+    ig_shader_canvas_set_time(ctx, node, 0.0f, 0.0f);
+    ig_shader_local_clock_t *lc = (ig_shader_local_clock_t *)ig_scope_calloc(
+        ctx, 1u, sizeof(ig_shader_local_clock_t));
+    if (!lc) return;
+    lc->node           = node;
+    lc->local_time_sec = 0.0;
+    (void)ig_on_frame(ctx, animate_sig, ig_shader_local_clock_cb, lc);
+}
+
 /* ==================== Scope-Owned Display-Rate Frame Subscriptions ==================== */
 
 static bool ig_frame_sub_resolve(const ig_ctx_t *ctx, ig_frame_sub_t sub, uint32_t *out_idx) {

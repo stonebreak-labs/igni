@@ -588,6 +588,11 @@ static void cw_overview_catalog_sync(ig_ctx_t *ctx, void *ud) {
 }
 
 /* ── Page 10 (Shader Canvas & Shader Playground): Live Stonebreak GLSL 450 Shader ── */
+static void cw_shader_drs_cleanup(void *ud) {
+    ig_ctx_t *ctx = (ig_ctx_t *)ud;
+    if (ctx) ig_shader_set_dynamic_scale(ctx, false, 60.0f, 0.50f);
+}
+
 static const char *const k_cw_shader_playground_glsl =
     "#version 450\n"
     "\n"
@@ -1383,11 +1388,16 @@ static void cw_mount_playground(ig_ctx_t *ctx, site_app_t *app, uint32_t idx, bo
             ig_sig_t freq_sig = ig_sig_f32(ctx, 2.20f);
             ig_sig_t glow_sig = ig_sig_f32(ctx, 1.05f);
 
+            /* Enable adaptive DRS for full-viewport shaders while on this page (1.0x on fast GPUs,
+             * automatic step-down on low-CU iGPUs so live preview stays smooth; restored on exit). */
+            ig_shader_set_dynamic_scale(ctx, true, 60.0f, 0.50f);
+            ig_on_cleanup(ctx, cw_shader_drs_cleanup, ctx);
+
             IG_CARD(&(ig_card_t){
                 .title    = "Live GLSL 450 Shader Playground",
                 .subtitle = "Edit single-source GLSL 450 and press Compile & Run (or Ctrl+Enter). Compiles in-memory to WebGPU WGSL & WebGL2 in WASM and to SPIR-V via glslc natively; sliders update u_params[0].xyz with 0 layout passes.",
                 .elev     = IG_ELEV_2,
-                .gap      = ig_rem(0.85f),
+                .gap      = ig_rem(0.75f),
             }) {
                 (void)IG_SHADER_PLAYGROUND(&(ig_shader_playground_t){
                     .title        = "Stonebreak Energy Waves (GLSL 450)",
@@ -1396,6 +1406,7 @@ static void cw_mount_playground(ig_ctx_t *ctx, site_app_t *app, uint32_t idx, bo
                     .animate_sig  = app->cw_sh_playing,
                     .param_sigs   = { app->cw_sh_speed, freq_sig, glow_sig },
                     .param_count  = 3u,
+                    .frameless    = true,
                     .auto_compile = true,
                     .w            = ig_pct(100.0f),
                     .radius_rem   = 0.65f,

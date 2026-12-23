@@ -4211,6 +4211,11 @@ static void test_short_names_opt_in_header(void) {
     ig_ctx_destroy(ctx2);
 }
 
+static void short_test_noop_frame_cb(ig_ctx_t *ctx, double now_ms, double dt_sec, void *ud) {
+    (void)ctx; (void)now_ms; (void)dt_sec;
+    if (ud) (*(uint32_t *)ud)++;
+}
+
 static void test_shader_playground_component(void) {
     static const char *const k_init_glsl =
         "#version 450\n"
@@ -4423,6 +4428,115 @@ static void test_shader_playground_component(void) {
         }
         CHECK(restored_sh == init_sh.raw,
               "shader_pg(editor_only): scope disposal restores external_canvas to initial_shader");
+        ig_render_plan_free(&plan);
+        ig_ctx_destroy(ctx);
+    }
+
+    /* 3. Per-canvas local clock isolation (Pin #38/#39) + frameless/stacked/hide_header placement (Pin #40) */
+    {
+        ig_ctx_t *ctx = ig_ctx_create();
+        ig_win_t win = ig_win_create(ctx, "LocalClockAndPlacementPG", 1280.0f, 760.0f, 1.0f);
+        ig_shader_desc_t sh_desc = {
+            .name           = "test.pg.clock_sh",
+            .wgsl_src       = "@fragment fn fs_main(_i:IgShaderOut)->@location(0) vec4<f32>{return vec4<f32>(0.2,0.5,0.8,1.0);}",
+            .glsl_es300_src = "#version 300 es\nprecision highp float;out vec4 out_color;void main(){out_color=vec4(0.2,0.5,0.8,1.0);}",
+        };
+        ig_shader_t sh = ig_shader_register(ctx, &sh_desc);
+        ig_sig_t bg_anim    = ig_sig_bool(ctx, true);
+        ig_sig_t pg_playing = ig_sig_bool(ctx, false);
+
+        /* Ambient background frame sub keeps global ctx->frame_subs.time_sec advancing */
+        uint32_t bg_ticks = 0u;
+        ig_node_t pg_root = IG_NODE_NULL;
+        ig_node_t pg_headless = IG_NODE_NULL;
+        IG_MOUNT(ctx, ig_win_root(ctx, win)) {
+            IG_BOX(&(ig_box_t){
+                .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.75f), .pad = ig_pad_rem(0.75f),
+                            .w = ig_pct(100.0f), .h = ig_pct(100.0f) },
+                .style  = { .bg_tok = IG_TOK_SURFACE_BASE },
+            }) {
+                pg_root = IG_SHADER_PLAYGROUND(&(ig_shader_playground_t){
+                    .title          = "Frameless Stacked PG",
+                    .subtitle       = "Embedded cleanly inside custom host chrome",
+                    .shader_name    = "test.pg.clock_live",
+                    .initial_src    = k_init_glsl,
+                    .initial_shader = sh,
+                    .animate_sig    = pg_playing,
+                    .frameless      = true,
+                    .stacked        = true,
+                    .w              = ig_pct(100.0f),
+                });
+                pg_headless = IG_SHADER_PLAYGROUND(&(ig_shader_playground_t){
+                    .title          = "Hidden Header PG",
+                    .shader_name    = "test.pg.headless",
+                    .initial_src    = k_init_glsl,
+                    .initial_shader = sh,
+                    .editor_only    = true,
+                    .frameless      = true,
+                    .hide_header    = true,
+                    .w              = ig_pct(100.0f),
+                    .h              = ig_rem(8.0f),
+                });
+            }
+        }
+        (void)ig_on_frame(ctx, bg_anim, short_test_noop_frame_cb, &bg_ticks);
+        ig_layout_solve(ctx, win);
+
+        /* Verify frameless omits card fill & inner_rim, and hide_header omits toolbar */
+        const ig_style_t *rst = ig_node_get_style(ctx, pg_root);
+        CHECK(rst && rst->bg_tok == IG_TOK_NONE && fabsf(rst->inner_rim) < 0.001f,
+              "shader_pg(frameless): omits card bg_tok and inner_rim for seamless embedding");
+        CHECK(!ig_node_is_null(pg_headless) && ig_node_child_count(ctx, pg_headless) == 2u,
+              "shader_pg(hide_header): omits built-in toolbar row cleanly while keeping region a11y_label");
+
+        /* Tick ambient backdrop 10 times while playground is PAUSED -> shader_time_sec must stay 0.0 */
+        for (uint32_t i = 0u; i < 10u; i++) {
+            ig_ctx_tick_frames(ctx, 100.0 + (double)i * 16.0);
+        }
+        CHECK(bg_ticks == 10u, "shader_pg(clock): ambient frame subscription ticked 10 times");
+        ig_render_plan_t plan;
+        ig_render_plan_init(&plan, ig_alloc_default());
+        ig_render_plan_compile(ctx, win, &plan, true);
+        float t_paused_init = -1.0f;
+        for (uint32_t i = 0u; i < plan.cmd_count; i++) {
+            if (plan.cmds[i].kind == IG_CMD_SHADER) { t_paused_init = plan.cmds[i].shader_time_sec; break; }
+        }
+        CHECK(fabsf(t_paused_init) < 0.0001f,
+              "shader_pg(clock): paused playground stays frozen at t=0.0 even while ambient backdrop ticks");
+
+        /* Play for 30 frames -> advances local clock smoothly with 0 layout passes! */
+        ig_sig_set_bool(ctx, pg_playing, true);
+        ig_layout_solve(ctx, win);
+        uint32_t lp0 = ig_layout_pass_count(ctx);
+        for (uint32_t i = 0u; i < 30u; i++) {
+            ig_ctx_tick_frames(ctx, 300.0 + (double)i * 16.0);
+            ig_layout_solve(ctx, win);
+        }
+        uint32_t lp1 = ig_layout_pass_count(ctx);
+        ig_render_plan_compile(ctx, win, &plan, true);
+        float t_playing = 0.0f;
+        for (uint32_t i = 0u; i < plan.cmd_count; i++) {
+            if (plan.cmds[i].kind == IG_CMD_SHADER) { t_playing = plan.cmds[i].shader_time_sec; break; }
+        }
+        CHECK(t_playing > 0.35f,
+              "shader_pg(clock): playing playground advances its own local clock smoothly");
+        CHECK(lp1 == lp0,
+              "shader_pg(clock): 30 consecutive animation frames incur 0 layout passes");
+
+        /* Pause again -> freezes at t_playing even while ambient backdrop keeps ticking! */
+        ig_sig_set_bool(ctx, pg_playing, false);
+        ig_layout_solve(ctx, win);
+        for (uint32_t i = 0u; i < 10u; i++) {
+            ig_ctx_tick_frames(ctx, 900.0 + (double)i * 16.0);
+        }
+        ig_render_plan_compile(ctx, win, &plan, true);
+        float t_repaused = -1.0f;
+        for (uint32_t i = 0u; i < plan.cmd_count; i++) {
+            if (plan.cmds[i].kind == IG_CMD_SHADER) { t_repaused = plan.cmds[i].shader_time_sec; break; }
+        }
+        CHECK(fabsf(t_repaused - t_playing) < 0.0001f,
+              "shader_pg(clock): re-paused playground freezes u_time_dpi.x despite ambient ticks");
+
         ig_render_plan_free(&plan);
         ig_ctx_destroy(ctx);
     }

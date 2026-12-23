@@ -831,8 +831,8 @@ static void ig_compile_node(ig_ctx_t *ctx, uint32_t idx, ig_render_plan_t *plan,
             shc->shader_id           = cn->shader.raw;
             shc->shader_param_offset = ig_plan_copy_shader_params(plan, cn->shader_params, cn->shader_param_count);
             shc->shader_param_count  = cn->shader_param_count;
-            shc->shader_time_sec     = (float)ctx->frame_subs.time_sec;
-            shc->shader_dt_sec       = (float)ctx->frame_subs.dt_sec;
+            shc->shader_time_sec     = cn->shader_has_time ? cn->shader_time_sec : (float)ctx->frame_subs.time_sec;
+            shc->shader_dt_sec       = cn->shader_has_time ? cn->shader_dt_sec   : (float)ctx->frame_subs.dt_sec;
         }
     }
 

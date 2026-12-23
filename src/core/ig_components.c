@@ -7549,6 +7549,8 @@ ig_node_t ig_build_shader_canvas(ig_ctx_t *ctx, ig_node_t parent,
 
     if (spec->on_frame) {
         (void)ig_on_frame(ctx, spec->animate_sig, spec->on_frame, spec->on_frame_ud);
+    } else if (!ig_sig_is_null(spec->animate_sig)) {
+        ig_shader_canvas_attach_local_clock(ctx, n, spec->animate_sig);
     }
 
     if (!ig_node_is_null(parent)) {

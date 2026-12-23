@@ -2029,6 +2029,7 @@ static void vk_flatten_render_plan(ig_vk_t *v, const ig_render_plan_t *plan,
     /* Sibling backdrop-blur coalescing: reuse already-blurred half_img whenever no overlapping
      * foreground geometry has been drawn since the last Kawase blur pass of matching radius! */
     bool            have_blur        = false;
+    bool            have_drs_shader  = false;
     int32_t         last_blur_q      = -1;
     int32_t         last_blur_op_idx = -1;
     vk_dirty_rect_t dirty_rects[64];
@@ -2317,6 +2318,13 @@ static void vk_flatten_render_plan(ig_vk_t *v, const ig_render_plan_t *plan,
                     v->op_count < IG_VK_MAX_OPS) {
                     float drs_req = plan->shader_render_scale;
                     bool use_drs  = (drs_req >= 0.25f && drs_req < 0.99f && phys_w >= 64u && phys_h >= 64u);
+                    if (use_drs && have_drs_shader) {
+                        /* Only split the 4x MSAA scene pass for a second+ DRS shader when its
+                         * physical footprint is large enough (>= 35% viewport) to beat split bandwidth. */
+                        float vp_area = (float)phys_w * (float)phys_h;
+                        float sh_area = (c->rect.w * scale) * (c->rect.h * scale);
+                        if (sh_area < vp_area * 0.35f) use_drs = false;
+                    }
                     uint32_t drs_w = 0u, drs_h = 0u;
                     float sx = 1.0f, sy = 1.0f, sr = 1.0f;
                     if (use_drs) {
@@ -2333,6 +2341,7 @@ static void vk_flatten_render_plan(ig_vk_t *v, const ig_render_plan_t *plan,
                             sx = (float)drs_w / (float)phys_w;
                             sy = (float)drs_h / (float)phys_h;
                             sr = 0.5f * (sx + sy);
+                            have_drs_shader = true;
                         }
                     }
 
@@ -2687,11 +2696,50 @@ bool ig_vk_render_plan(ig_vk_t *v, ig_vk_surf_t *s, const ig_render_plan_t *plan
     VkRect2D   sc = { { 0, 0 }, { s->width, s->height } };
     ig_vk_sdf_pc_t sdf_pc = { { (float)s->width, (float)s->height }, dpi_scale, time_sec };
 
+    /* Pre-render the first DRS shader into independent 1x s->drs_fb BEFORE rp_scene_clear begins,
+     * eliminating an entire 4x MSAA RGBA16F render-pass split (store + resolve + load). */
+    int32_t pre_drs_idx = -1;
     uint32_t rem_splits = 0u;
     for (uint32_t i = 0u; i < v->op_count; i++) {
-        if (v->ops[i].kind == IG_VK_OP_BLUR) rem_splits++;
-        else if (v->ops[i].kind == IG_VK_OP_SHADER && v->ops[i].shader_pipe != VK_NULL_HANDLE &&
-                 v->ops[i].drs_w > 0u && v->ops[i].drs_h > 0u) rem_splits++;
+        if (v->ops[i].kind == IG_VK_OP_BLUR) {
+            rem_splits++;
+        } else if (v->ops[i].kind == IG_VK_OP_SHADER && v->ops[i].shader_pipe != VK_NULL_HANDLE &&
+                   v->ops[i].drs_w > 0u && v->ops[i].drs_h > 0u) {
+            if (pre_drs_idx < 0) pre_drs_idx = (int32_t)i;
+            else rem_splits++;
+        }
+    }
+
+    if (pre_drs_idx >= 0) {
+        const ig_vk_op_t *pop = &v->ops[pre_drs_idx];
+        uint32_t dyn_off = pop->first * v->shader_ubo_stride;
+        VkClearValue drs_cv;
+        memset(&drs_cv, 0, sizeof(drs_cv));
+        VkRect2D drs_sc = { { 0, 0 }, { pop->drs_w, pop->drs_h } };
+        VkViewport drs_vp = { 0.0f, 0.0f, (float)pop->drs_w, (float)pop->drs_h, 0.0f, 1.0f };
+        VkRenderPassBeginInfo drp = {
+            .sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO,
+            .renderPass = v->rp_drs_clear,
+            .framebuffer = s->drs_fb,
+            .renderArea = drs_sc,
+            .clearValueCount = 1u,
+            .pClearValues = &drs_cv,
+        };
+        vkCmdBeginRenderPass(cmd, &drp, VK_SUBPASS_CONTENTS_INLINE);
+        vkCmdSetViewport(cmd, 0u, 1u, &drs_vp);
+        vkCmdSetScissor(cmd, 0u, 1u, &drs_sc);
+        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pop->shader_pipe);
+        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, v->shader_pl,
+                                0u, 1u, &v->shader_ds[fi], 1u, &dyn_off);
+        vkCmdPushConstants(cmd, v->shader_pl,
+                           VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
+                           0u, sizeof(pop->shader_pc), &pop->shader_pc);
+        vkCmdDraw(cmd, 6u, 1u, 0u, 0u);
+        vkCmdEndRenderPass(cmd);
+        vk_barrier_img(cmd, s->drs_img,
+                       VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                       VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT,
+                       VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
     }
 
     VkRenderPassBeginInfo srp = {
@@ -2738,47 +2786,49 @@ bool ig_vk_render_plan(ig_vk_t *v, ig_vk_surf_t *s, const ig_render_plan_t *plan
         } else if (op->kind == IG_VK_OP_SHADER && op->shader_pipe != VK_NULL_HANDLE) {
             uint32_t dyn_off = op->first * v->shader_ubo_stride;
             if (op->drs_w > 0u && op->drs_h > 0u) {
-                /* Render custom shader into pooled 1x RGBA16F DRS target, then bilinear-composite in linear light */
-                vkCmdEndRenderPass(cmd);
-                VkClearValue drs_cv;
-                memset(&drs_cv, 0, sizeof(drs_cv));
-                VkRect2D drs_sc = { { 0, 0 }, { op->drs_w, op->drs_h } };
-                VkViewport drs_vp = { 0.0f, 0.0f, (float)op->drs_w, (float)op->drs_h, 0.0f, 1.0f };
-                VkRenderPassBeginInfo drp = {
-                    .sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO,
-                    .renderPass = v->rp_drs_clear,
-                    .framebuffer = s->drs_fb,
-                    .renderArea = drs_sc,
-                    .clearValueCount = 1u,
-                    .pClearValues = &drs_cv,
-                };
-                vkCmdBeginRenderPass(cmd, &drp, VK_SUBPASS_CONTENTS_INLINE);
-                vkCmdSetViewport(cmd, 0u, 1u, &drs_vp);
-                vkCmdSetScissor(cmd, 0u, 1u, &drs_sc);
-                vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, op->shader_pipe);
-                vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, v->shader_pl,
-                                        0u, 1u, &v->shader_ds[fi], 1u, &dyn_off);
-                vkCmdPushConstants(cmd, v->shader_pl,
-                                   VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
-                                   0u, sizeof(op->shader_pc), &op->shader_pc);
-                vkCmdDraw(cmd, 6u, 1u, 0u, 0u);
-                vkCmdEndRenderPass(cmd);
+                if ((int32_t)i != pre_drs_idx) {
+                    /* Render custom shader into pooled 1x RGBA16F DRS target, then bilinear-composite in linear light */
+                    vkCmdEndRenderPass(cmd);
+                    VkClearValue drs_cv;
+                    memset(&drs_cv, 0, sizeof(drs_cv));
+                    VkRect2D drs_sc = { { 0, 0 }, { op->drs_w, op->drs_h } };
+                    VkViewport drs_vp = { 0.0f, 0.0f, (float)op->drs_w, (float)op->drs_h, 0.0f, 1.0f };
+                    VkRenderPassBeginInfo drp = {
+                        .sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO,
+                        .renderPass = v->rp_drs_clear,
+                        .framebuffer = s->drs_fb,
+                        .renderArea = drs_sc,
+                        .clearValueCount = 1u,
+                        .pClearValues = &drs_cv,
+                    };
+                    vkCmdBeginRenderPass(cmd, &drp, VK_SUBPASS_CONTENTS_INLINE);
+                    vkCmdSetViewport(cmd, 0u, 1u, &drs_vp);
+                    vkCmdSetScissor(cmd, 0u, 1u, &drs_sc);
+                    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, op->shader_pipe);
+                    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, v->shader_pl,
+                                            0u, 1u, &v->shader_ds[fi], 1u, &dyn_off);
+                    vkCmdPushConstants(cmd, v->shader_pl,
+                                       VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
+                                       0u, sizeof(op->shader_pc), &op->shader_pc);
+                    vkCmdDraw(cmd, 6u, 1u, 0u, 0u);
+                    vkCmdEndRenderPass(cmd);
 
-                vk_barrier_img(cmd, s->drs_img,
-                               VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-                               VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT,
-                               VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+                    vk_barrier_img(cmd, s->drs_img,
+                                   VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                                   VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT,
+                                   VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
 
-                if (rem_splits > 0u) rem_splits--;
-                VkRenderPassBeginInfo lrp = {
-                    .sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO,
-                    .renderPass = (rem_splits == 0u) ? v->rp_scene_load_final : v->rp_scene_load,
-                    .framebuffer = s->scene_fb,
-                    .renderArea = sc,
-                };
-                vkCmdBeginRenderPass(cmd, &lrp, VK_SUBPASS_CONTENTS_INLINE);
-                vkCmdSetViewport(cmd, 0u, 1u, &vp);
-                vkCmdSetScissor(cmd, 0u, 1u, &sc);
+                    if (rem_splits > 0u) rem_splits--;
+                    VkRenderPassBeginInfo lrp = {
+                        .sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO,
+                        .renderPass = (rem_splits == 0u) ? v->rp_scene_load_final : v->rp_scene_load,
+                        .framebuffer = s->scene_fb,
+                        .renderArea = sc,
+                    };
+                    vkCmdBeginRenderPass(cmd, &lrp, VK_SUBPASS_CONTENTS_INLINE);
+                    vkCmdSetViewport(cmd, 0u, 1u, &vp);
+                    vkCmdSetScissor(cmd, 0u, 1u, &sc);
+                }
                 vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, v->drs_blit_pipe);
                 vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, v->blur_pl,
                                         0u, 1u, &s->blur_drs_ds, 0u, NULL);

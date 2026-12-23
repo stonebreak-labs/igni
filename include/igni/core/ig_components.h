@@ -350,6 +350,7 @@ typedef bool (*ig_shader_compile_fn)(ig_ctx_t *ctx, const char *src, size_t src_
 
 typedef struct {
     const char           *title;          /* optional header title (default "Shader Playground") */
+    const char           *subtitle;       /* optional concise subtitle shown below title in header */
     const char           *shader_name;    /* base name for registered shaders (default "app.playground") */
     const char           *initial_src;    /* initial GLSL 450 source shown in CODE_EDITOR */
     ig_shader_t           initial_shader; /* optional precompiled shader for instant frame-1 render */
@@ -366,6 +367,9 @@ typedef struct {
     float                 split_ratio;    /* default 0.48f when split; stacks cleanly on compact viewports (< 44rem) */
     float                 radius_rem;
     bool                  editor_only;    /* true = omit internal canvas preview (ideal when driving external_canvas inside a drawer!) */
+    bool                  frameless;      /* true = omit outer card bg/padding/rim (seamless inside IG_CARD, IG_DRAWER, IG_MODAL) */
+    bool                  stacked;        /* true = force vertical preview-above-editor layout at all viewport widths */
+    bool                  hide_header;    /* true = omit built-in toolbar row when host renders custom chrome */
     bool                  auto_compile;   /* if true, compile initial_src on mount when initial_shader is null */
     const char           *a11y_label;
 } ig_shader_playground_t;
