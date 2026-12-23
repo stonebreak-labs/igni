@@ -129,7 +129,7 @@ Additional repo build targets:
 ```bash
 make -j release       # Stripped native Linux binaries (352 KB Hello, 1.2 MB Site)
 make -j wasm          # Freestanding clang --target=wasm32 -nostdlib (no Emscripten, no npm)
-make -j musl-tools    # Static zero-dependency CLI -> bin/musl/igni (442 KB)
+make -j musl-tools    # Static zero-dependency CLI -> bin/musl/igni (446 KB)
 ```
 
 <a id="ai-agents"></a>
@@ -142,7 +142,7 @@ Start by reading the 5 bundled engineering skills in `skills/`:
 - **[igni-testing](skills/igni-testing/SKILL.md)** — zero-browser `igni` CLI loop (`verify --dpi`, native `touch-swipe`, `ctl`, Workbench review pins & A/B review, WASM chunk checks)
 - **[igni-backends](skills/igni-backends/SKILL.md)** — Thin-Host law, `ig_backend_vtable_t`, GPU capability tiering, porting
 
-All live studio, shader compiler, documentation, and verification commands ship inside one `442 KB` static C11 binary (`igni`) with machine-readable `--json` output — zero browser, zero Node, zero Playwright, and zero Python required.
+All live studio, shader compiler, documentation, and verification commands ship inside one `446 KB` static C11 binary (`igni`) with machine-readable `--json` output — zero browser, zero Node, zero Playwright, and zero Python required.
 
 ### Workbench-First 3-Step Workflow
 
@@ -195,9 +195,9 @@ Measured on **AMD Ryzen 9 8940HX**, `gcc -O2`, Linux `x86_64` via `make update-b
 | **Dirty-Subtree Layout (100k tree)** | `0.03 ms` | `3` nodes visited via intrinsic measure cache |
 | **100,000-Row Virtualized Scroll** | `3.26 µs/frame` | `O(visible)`, `27` row scopes mounted |
 | **Headless Core WASM** | `78 KB` (`31 KB` Br) | Freestanding `wasm32`, `-nostdlib` |
-| **Hello App (WASM)** | `208 KB` (`83 KB` Br) | `115 KB` Br total incl. `igni_host.js` + shaders |
-| **Hello App (Native Linux)** | `352 KB` | Stripped Wayland + Vulkan + embedded SPIR-V |
-| **Static `igni` CLI (`musl`)** | `442 KB` | All 11 dev, shader, audit & test tools (`0` `.so` deps) |
+| **Hello App (WASM)** | `204 KB` (`82 KB` Br) | `114 KB` Br total incl. `igni_host.js` + shaders |
+| **Hello App (Native Linux)** | `301 KB` | Stripped Wayland + Vulkan + embedded SPIR-V |
+| **Static `igni` CLI (`musl`)** | `446 KB` | All 11 dev, shader, audit & test tools (`0` `.so` deps) |
 
 Native Linux binaries dynamically link system Wayland, Vulkan, FreeType, HarfBuzz, Fontconfig, and xkbcommon; WebAssembly builds are freestanding (no Emscripten or libc runtime; browser shell + shaders add `32 KB` Brotli).
 

@@ -1076,8 +1076,8 @@ static ig_node_t build_tabs_impl(ig_ctx_t *ctx, const char *const *labels, uint3
                     .gap = ig_rem(segmented ? 0.18f : 0.25f),
                     .pad = segmented ? ig_pad_rem(0.22f) : ig_pad_rem(0.0f) },
         .style  = { .bg_tok = segmented ? IG_TOK_SURFACE_ELEVATED : IG_TOK_NONE,
-                    .border_tok = IG_TOK_NONE,
-                    .border_w = 0.0f,
+                    .border_tok = segmented ? IG_TOK_BORDER_SUBTLE : IG_TOK_NONE,
+                    .border_w = segmented ? 1.0f : 0.0f,
                     .elev = IG_ELEV_0,
                     .inner_rim = segmented ? 0.12f : 0.0f,
                     .radius_rem = segmented ? 9.0f : 0.0f },
@@ -4881,10 +4881,12 @@ static void cmenu_highlight_level(ig_context_menu_t *m, uint32_t lvl, int32_t id
             uint32_t ridx = 0u;
             if (ig_node_resolve(m->ctx, rn, &ridx)) {
                 ig_style_hot_t *sh = &m->ctx->nodes.style_hot[ridx];
-                sh->bg_kind    = (uint8_t)(active ? IG_BG_SOLID : IG_BG_NONE);
-                sh->bg_tok     = (uint8_t)(active ? IG_TOK_SURFACE_TINTED : IG_TOK_NONE);
-                sh->border_w   = 0.0f;
-                sh->border_tok = (uint8_t)IG_TOK_NONE;
+                sh->bg_kind     = (uint8_t)(active ? IG_BG_SOLID : IG_BG_NONE);
+                sh->bg_tok      = (uint8_t)(active ? IG_TOK_SURFACE_TINTED : IG_TOK_NONE);
+                sh->border_w    = 0.0f;
+                sh->border_tok  = (uint8_t)IG_TOK_NONE;
+                sh->elev        = (uint8_t)(active ? IG_ELEV_1 : IG_ELEV_0);
+                sh->inner_rim_q = active ? (uint8_t)(0.14f * 255.0f + 0.5f) : 0u;
                 ig_node_mark_dirty(m->ctx, rn, IG_DIRTY_PAINT);
             }
             ig_a11y_set_states(m->ctx, rn, IG_A11Y_STATE_SELECTED, active);

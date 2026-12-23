@@ -899,8 +899,8 @@ static void cw_mount_playground(ig_ctx_t *ctx, site_app_t *app, uint32_t idx, bo
             }) {
                 IG_BOX(&(ig_box_t){
                     .layout = { .dir = IG_DIR_COL, .pad = ig_pad_xy_rem(0.85f, 0.65f), .w = ig_pct(100.0f) },
-                    .style  = { .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_NONE,
-                                .border_w = 0.0f, .radius_rem = 0.45f },
+                    .style  = { .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_BORDER_SUBTLE,
+                                .border_w = 1.0f, .radius_rem = 0.45f },
                 }) {
                     IG_TEXT_BIND(app->cw_sel_readout, &(ig_text_t){
                         .role = IG_TYPE_CODE, .fg_tok = IG_TOK_SUCCESS_FG, .wrap = true, .fixed_box = true,
@@ -953,8 +953,8 @@ static void cw_mount_playground(ig_ctx_t *ctx, site_app_t *app, uint32_t idx, bo
             }) {
                 IG_BOX(&(ig_box_t){
                     .layout = { .dir = IG_DIR_COL, .pad = ig_pad_xy_rem(0.85f, 0.65f), .w = ig_pct(100.0f) },
-                    .style  = { .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_NONE,
-                                .border_w = 0.0f, .radius_rem = 0.45f },
+                    .style  = { .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_BORDER_SUBTLE,
+                                .border_w = 1.0f, .radius_rem = 0.45f },
                 }) {
                     IG_TEXT_BIND(app->cw_sl_readout, &(ig_text_t){
                         .role = IG_TYPE_CODE, .fg_tok = IG_TOK_ACCENT_FG, .wrap = true,
@@ -1124,8 +1124,8 @@ static void cw_mount_playground(ig_ctx_t *ctx, site_app_t *app, uint32_t idx, bo
                 });
                 IG_BOX(&(ig_box_t){
                     .layout = { .dir = IG_DIR_COL, .pad = ig_pad_xy_rem(0.85f, 0.55f), .w = ig_pct(100.0f) },
-                    .style  = { .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_NONE,
-                                .border_w = 0.0f, .radius_rem = 0.45f },
+                    .style  = { .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_BORDER_SUBTLE,
+                                .border_w = 1.0f, .radius_rem = 0.45f },
                 }) {
                     IG_TEXT_BIND(app->cw_prose_status, &(ig_text_t){
                         .role = IG_TYPE_CODE, .fg_tok = IG_TOK_ACCENT_FG, .wrap = true, .selectable = true,
@@ -1183,8 +1183,8 @@ static void cw_mount_playground(ig_ctx_t *ctx, site_app_t *app, uint32_t idx, bo
                 IG_BOX(&(ig_box_t){
                     .layout = { .dir = IG_DIR_ROW, .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER,
                                 .wrap = true, .gap = ig_rem(0.50f), .pad = ig_pad_xy_rem(0.60f, 0.45f), .w = ig_pct(100.0f) },
-                    .style  = { .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_NONE,
-                                .border_w = 0.0f, .radius_rem = 0.45f },
+                    .style  = { .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_BORDER_SUBTLE,
+                                .border_w = 1.0f, .radius_rem = 0.45f },
                 }) {
                     IG_NAV_MENU(&(ig_nav_menu_spec_t){
                         .items            = demo_nav_items,
@@ -1265,7 +1265,7 @@ static void cw_mount_playground(ig_ctx_t *ctx, site_app_t *app, uint32_t idx, bo
                     IG_INTO(hsp.pane_a) {
                         IG_BOX(&(ig_box_t){
                             .layout = { .dir = IG_DIR_COL, .fill = true, .pad = ig_pad_rem(0.75f), .gap = ig_rem(0.30f) },
-                            .style  = { .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_NONE, .border_w = 0.0f, .radius_rem = 0.45f },
+                            .style  = { .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_BORDER_SUBTLE, .border_w = 1.0f, .radius_rem = 0.45f },
                         }) {
                             IG_TEXT("Left Pane (H-Split)", &(ig_text_t){ .role = IG_TYPE_H3, .fg_tok = IG_TOK_ACCENT_FG, .wrap = true });
                             IG_TEXT("Drag the divider horizontally or double-click to reset.", &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true });
@@ -1280,7 +1280,7 @@ static void cw_mount_playground(ig_ctx_t *ctx, site_app_t *app, uint32_t idx, bo
                         IG_INTO(vsp.pane_a) {
                             IG_BOX(&(ig_box_t){
                                 .layout = { .dir = IG_DIR_COL, .fill = true, .pad = ig_pad_rem(0.65f) },
-                                .style  = { .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_NONE, .border_w = 0.0f, .radius_rem = 0.45f },
+                                .style  = { .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_BORDER_SUBTLE, .border_w = 1.0f, .radius_rem = 0.45f },
                             }) {
                                 IG_TEXT("Top-Right Pane (V-Split)", &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true });
                             }
@@ -1288,7 +1288,7 @@ static void cw_mount_playground(ig_ctx_t *ctx, site_app_t *app, uint32_t idx, bo
                         IG_INTO(vsp.pane_b) {
                             IG_BOX(&(ig_box_t){
                                 .layout = { .dir = IG_DIR_COL, .fill = true, .pad = ig_pad_rem(0.65f) },
-                                .style  = { .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_NONE, .border_w = 0.0f, .radius_rem = 0.45f },
+                                .style  = { .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_BORDER_SUBTLE, .border_w = 1.0f, .radius_rem = 0.45f },
                             }) {
                                 IG_TEXT("Bottom-Right Pane (V-Split)", &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true });
                             }
@@ -1409,8 +1409,8 @@ static void cw_mount_playground(ig_ctx_t *ctx, site_app_t *app, uint32_t idx, bo
             }) {
                 IG_BOX(&(ig_box_t){
                     .layout = { .dir = IG_DIR_COL, .pad = ig_pad_xy_rem(0.85f, 0.60f), .w = ig_pct(100.0f) },
-                    .style  = { .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_NONE,
-                                .border_w = 0.0f, .radius_rem = 0.45f },
+                    .style  = { .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_BORDER_SUBTLE,
+                                .border_w = 1.0f, .radius_rem = 0.45f },
                 }) {
                     IG_TEXT_BIND(app->cw_ov_status, &(ig_text_t){ .role = IG_TYPE_CODE, .fg_tok = IG_TOK_ACCENT_FG, .wrap = true });
                 }
@@ -1672,7 +1672,7 @@ static void cw_mount_page_content(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
     IG_MOUNT(ctx, parent) {
         IG_SCROLL(&(ig_scroll_t){
             .scroll_y = true, .fill = true,
-            .pad = compact ? ig_pad_trbl_rem(0.75f, 0.85f, 1.5f, 0.85f)
+            .pad = compact ? ig_pad_trbl_rem(0.75f, 0.45f, 1.5f, 0.45f)
                            : ig_pad_trbl_rem(0.25f, 1.25f, 2.0f, 1.25f),
         }) {
             IG_COL(&(ig_col_t){ .gap = ig_rem(1.00f), .align_x = IG_CENTER, .w = ig_pct(100.0f) }) {

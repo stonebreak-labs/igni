@@ -231,7 +231,7 @@ static const site_comp_page_t g_comp_pages[SITE_COMP_COUNT] = {
             "                .variant = IG_BTN_SURFACE, .on_click = on_copy, .ud = app);\n"
             "    BADGE(.text = \"ISO C11\", .tone = IG_TONE_SUCCESS);\n"
             "}",
-        .kb_contract  = "Tab focuses button; Enter or Space triggers on_click. Disabled buttons are skipped during keyboard activation and expose IG_A11Y_STATE_DISABLED.",
+        .kb_contract  = "Tab focuses button; Enter or Space triggers on_click. Disabled buttons are skipped during keyboard activation and exposed as disabled to assistive tech.",
         .wcag_contract= "Solid/Danger ink uses exact linear luminance crossover (L ~ 0.19) for >= 4.5:1 contrast. Icon buttons enforce >= 24x24 px hit area and require a11y_label.",
         .props        = g_props_buttons,
         .prop_count   = (uint32_t)(sizeof(g_props_buttons) / sizeof(g_props_buttons[0])),

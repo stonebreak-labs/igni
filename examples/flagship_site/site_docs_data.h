@@ -1073,7 +1073,7 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
             {
                 .num        = "06",
                 .title      = "Embed live GLSL editing with `SHADER_PLAYGROUND`",
-                .body       = "Mount `SHADER_PLAYGROUND` to let users edit and recompile GLSL 450 inside your app with inline `SH001..SH010` diagnostics and `Ctrl+Enter` rebuilds. In the browser, the built-in pure-C11 transpiler compiles GLSL directly to WebGPU WGSL and WebGL2 in memory; on native Vulkan, it invokes `glslc` for SPIR-V. For drawers or modals that patch an existing hero `SHADER_CANVAS`, use `SHADER_PLAYGROUND_EDITOR` (which dead-code-strips `SPLIT_PANE` from WASM) with `.external_canvas`, `.frameless = true`, `.hide_title = true`, `.header_extra`, a caller-owned `.doc`, and `.persist_shader_on_unmount = true` so edits survive closing the drawer. During local development, you can also watch any `.frag` file on disk with `igni workbench --shader <file.frag>` for instant live reloads.",
+                .body       = "Mount `SHADER_PLAYGROUND` to let users edit and recompile GLSL 450 inside your app with inline `SH001..SH010` diagnostics and `Ctrl+Enter` rebuilds. In the browser, the built-in pure-C11 transpiler compiles GLSL directly to WebGPU WGSL and WebGL2 in memory; on native Vulkan, it invokes `glslc` for SPIR-V. For drawers or modals that patch an existing hero `SHADER_CANVAS`, use `SHADER_PLAYGROUND_EDITOR` (which dead-code-strips `SPLIT_PANE` from WASM) with `.external_canvas`, `.frameless = true`, `.hide_title = true`, `.header_extra`, a caller-owned `.doc`, and unmount shader persistence (shown below) so edits and the compiled shader survive closing the drawer. During local development, you can also watch any `.frag` file on disk with `igni workbench --shader <file.frag>` for instant live reloads.",
                 .shell_cmd  = "igni workbench --shader shaders/fx.frag",
                 .code_title = "shader_drawer_playground.c",
                 .code       =
@@ -1233,7 +1233,7 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
             {
                 .num   = "04",
                 .title = "Prefetch chunks on hover & focus for instant clicks",
-                .body  = "Set `.prefetch_path` on `NAV_MENU` items or call `ig_router_wire_prefetch()` on any button or link. Hovering or tabbing onto the control calls `ig_router_prefetch()`, which silently fetches and compiles the `.wasm` chunk in the background so clicking instantiates in under 1 ms (and `.loading` covers cold direct URL visits).",
+                .body  = "Set `.prefetch_path` on `NAV_MENU` items or attach `ig_router_wire_prefetch` to any button or link. Hovering or tabbing onto the control calls `ig_router_prefetch()`, which silently fetches and compiles the `.wasm` chunk in the background so clicking instantiates in under 1 ms (and `.loading` covers cold direct URL visits).",
             },
         },
         .gotcha_title = "Deep-copy route tables are automatic, but keep chunk data inside the chunk",
