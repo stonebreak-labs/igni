@@ -19,16 +19,16 @@ typedef struct {
 } manifesto_pipe_rt_t;
 
 typedef struct {
-    const char *sym;        /* Sequential UTF-8 section citation: "§1" .. "§16" */
+    const char *sym;        /* Sequential UTF-8 section citation: "§1" .. "§18" */
     const char *short_lbl;  /* Concise label for toast & accessibility */
     const char *title;      /* Title in Sources Cited */
     const char *note;       /* Concise engineering note */
     const char *url;        /* Canonical reference URL */
 } manifesto_ref_t;
 
-#define MANIFESTO_REF_COUNT 16u
+#define MANIFESTO_REF_COUNT 18u
 
-/* Ordered strictly by first appearance from top to bottom (§1 .. §16). */
+/* Ordered cleanly for inline citations and the symmetrical 2-column Sources Cited grid (§1 .. §18). */
 static const manifesto_ref_t k_manifesto_refs[MANIFESTO_REF_COUNT] = {
     { "\xC2\xA7" "1", "Bun 1.5 AOT", "Bun 1.5 \xE2\x80\x94 Native Ahead-of-Time Compilation",
       "Compiles JS and TypeScript straight to native machine code, cutting production tool CPU and memory ~40%.",
@@ -78,11 +78,17 @@ static const manifesto_ref_t k_manifesto_refs[MANIFESTO_REF_COUNT] = {
     { "\xC2\xA7" "16", "Anthropic \xE2\x80\x94 Agent SDK", "Anthropic \xE2\x80\x94 Claude Agent SDK Engineering",
       "Why giving AI agents a terminal and native CLIs beats brittle GUI wrappers or custom API plumbing.",
       "https://www.anthropic.com/engineering/building-agents-with-the-claude-agent-sdk" },
+    { "\xC2\xA7" "17", "Inception \xE2\x80\x94 Mercury", "Inception Labs \xE2\x80\x94 Mercury Diffusion LLMs",
+      "Parallel diffusion language models generating 1,000+ tokens/sec on standard GPUs for real-time coding loops.",
+      "https://www.inceptionlabs.ai/blog/introducing-mercury" },
+    { "\xC2\xA7" "18", "Artificial Analysis", "Artificial Analysis \xE2\x80\x94 LLM Speed Leaderboard",
+      "Independent throughput benchmarks tracking custom silicon and fast models pushing 1,000\xE2\x80\x93" "3,000+ tokens/sec.",
+      "https://artificialanalysis.ai/leaderboards/models" },
 };
 
 typedef struct {
     site_app_t *app;
-    ig_sig_t   active_ref;      /* i32: -1 = none, 0..15 = highlighted source card */
+    ig_sig_t   active_ref;      /* i32: -1 = none, 0..17 = highlighted source card */
     ig_node_t  ref_cards[MANIFESTO_REF_COUNT];
     ig_node_t  ref_badges[MANIFESTO_REF_COUNT];
     ig_node_t  ref_badge_txts[MANIFESTO_REF_COUNT];
@@ -1471,9 +1477,11 @@ static void manifesto_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                                 "06 \xC2\xB7 AGENT-NATIVE CLI TOOLING",
                                 "Built for humans and AI agents from the terminal up");
                             (void)manifesto_build_cited_text(ctx, cite_rt,
-                                "Coding agents struggle with UI mainly because existing tools give them slow, noisy feedback. "
-                                "Heavy browser harnesses, fragile click scripts, and bloated tool schemas turn small layout "
-                                "changes into trial and error.");
+                                "As diffusion language models \xC2\xA7" "17, custom inference silicon \xC2\xA7" "18, "
+                                "and faster local models push code generation into thousands of tokens per second, "
+                                "an agent can write an entire UI component in a fraction of a second. If compiling, "
+                                "bundling, and booting a headless browser test harness still takes 10 to 30 seconds, "
+                                "the UI toolchain becomes the bottleneck and fast models spend most of their time waiting.");
                             (void)manifesto_build_cited_text(ctx, cite_rt,
                                 "Both Armin Ronacher \xC2\xA7" "15 and Anthropic's agent engineering team \xC2\xA7" "16 "
                                 "noted that composable CLI tools beat heavy GUI wrappers and bloated MCP plumbing on token "

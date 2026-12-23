@@ -844,7 +844,7 @@ static void home_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                                 IG_TEXT("UNIFIED CLI & AI WORKFLOW", &(ig_text_t){
                                     .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_ACCENT_FG, .monospace = true, .wrap = true,
                                 });
-                                ig_node_t h2 = IG_TEXT("One Binary for Humans & AI Agents", &(ig_text_t){
+                                ig_node_t h2 = IG_TEXT("Built to Keep Pace With Fast Models", &(ig_text_t){
                                     .role = compact ? IG_TYPE_H2 : IG_TYPE_H1,
                                     .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true,
                                 });
@@ -852,9 +852,11 @@ static void home_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                                 ig_a11y_set_role(ctx, h2, IG_A11Y_ROLE_HEADING);
                                 ig_a11y_set_heading_level(ctx, h2, 2u);
                                 IG_TEXT(
-                                    "Compiles from scratch in " IG_BENCH_IGNI_BUILD_S_STR
-                                    " into a static, zero-dependency " IG_BENCH_IGNI_MUSL_STR
-                                    " binary \xE2\x80\x94 replacing your bundler, Storybook, linter, Playwright, and axe-core with zero Python and zero Node.",
+                                    "Inference engines and local models already generate code at thousands of tokens per second \xE2\x80\x94 "
+                                    "writing a full component in a fraction of a second. When bundlers, compilers, and Playwright harnesses "
+                                    "take ten seconds per edit, the UI stack becomes the bottleneck. Igni compiles from scratch in "
+                                    IG_BENCH_IGNI_BUILD_S_STR " into one static " IG_BENCH_IGNI_MUSL_STR
+                                    " binary for sub-2 ms reloads and sub-second verification \xE2\x80\x94 zero Node, zero Python, zero browser boot.",
                                     &(ig_text_t){ .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true });
                             }
 
