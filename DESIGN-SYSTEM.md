@@ -99,19 +99,20 @@ Every component mounts once inside `IG_MOUNT(ctx, root)` using C11 designated in
 
 ---
 
-## 5. Mechanical Verification (15 Audit Rules & Unified `bin/igni`)
+## 5. Mechanical Verification (18 Audit Rules & Unified `bin/igni`)
 
-Every rendered window can be audited at runtime via `ig_audit_window()` against **15 mechanical geometric & WCAG 2.2 AA rules**:
+Every rendered window can be audited at runtime via `ig_audit_window()` against **18 mechanical geometric, WCAG 2.2 AA & Stonebreak design-system rules**:
 - **Geometry, Portal Containment & Typography (5):** `OVERFLOW_X`, `CHILD_OVERFLOW_X`, `CHILD_OVERFLOW_Y` (including escapes beyond an enclosing `ig_node_is_portal_root()` stage), `TEXT_OVERFLOW`, `SIBLING_OVERLAP`
 - **WCAG 2.2 AA & Visual Hygiene (10):** `CONTRAST_LOW` (including per-span contrast for `IG_PROSE` inline code chips against their pill background), `HIT_TARGET_SMALL`, `A11Y_LABEL_EMPTY`, `ARTWORK_DIMMED`, `FOCUS_OUT_OF_VIEW`, `NON_TEXT_CONTRAST`, `FOCUS_RING_CONTRAST`, `FOCUS_OBSCURED`, `HEADING_ORDER`, `DUPLICATE_LABEL`
+- **Stonebreak Core Design-System Craft (3):** `SURFACE_UNSEPARATED` (distinct surface containers and inline `IG_PROSE` pills must separate from resolved parent background via CIE `|ΔL*| >= 3.0`, elevation shadow, visible border, or Light-mode `light_perim`), `CARD_CRAFT` (resting `SURFACE_CARD` containers forbid boxy 4-sided `BORDER_SUBTLE`, require top specular `inner_rim`, and enforce sibling radius/rim parity), `THEME_LADDER` (monotonic CIE `L*` surface steps, popover/card separation, and strictly darker recessed `bg_dark`)
 
 Zero browser, zero Python, zero allowlists — every design-system law is developed interactively inside `igni workbench` and mechanically verified by **one compiled pure-C11 binary (`bin/igni`, plus `442 KB` static `bin/musl/igni` for CI)** with 11 subcommands:
 1. **`igni workbench` *(Primary Co-Development Studio)*:** `< 2 ms` route-preserving `.so` hot-reload host with Linux `inotify` auto-rebuild, inline compiler error banner, Breakpoint (`Full`/`XS`/`SM`/`MD`/`LG`) & Zoom (`100%`/`125%`/`150%`) toggles, Dark/Light switch, DevTools crosshair Element Inspector (`Ctrl+Shift+I`), and Figma-style inline visual review comments (`Ctrl+Shift+C`, `Comment` / `Pins`).
-2. **`igni lint`:** Multi-line C11 token scanner enforcing `CORE_ISOLATION`, `NO_LEGACY_CLAY`, `RAW_PIXEL_BP`, `RAW_FIXED_PX`, `RAW_COLOR_LIT`, `DIM_FG_MUTED`, `PIPE_CARET`, `SNPRINTF_SELF`, and `ICON_BTN_NO_A11Y` (`--json`).
+2. **`igni lint`:** Multi-line C11 token scanner enforcing `CORE_ISOLATION`, `NO_LEGACY_CLAY`, `RAW_PIXEL_BP`, `RAW_FIXED_PX`, `RAW_COLOR_LIT`, `DIM_FG_MUTED`, `CARD_RAW_BORDER` (checked across views and core component files), `PIPE_CARET`, `SNPRINTF_SELF`, and `ICON_BTN_NO_A11Y` (`--json`).
 3. **`igni verify`:** Parallel multi-core matrix auditor across views × viewports × fractional DPI (`--dpi 1.0,1.25,1.5`) × font sizes × themes (`--json`).
 4. **`igni audit`:** One-command headless multi-route audit + `Dark↔Light` roundtrip pixel-diff (`0.0000%`, 0-LSB drift) + steady-cursor anti-flicker + `--explore` stateful WCAG explorer (`--json`).
 5. **`igni ctl`:** Live Unix socket driver (`locators`, `click-label`, `drag-label`, `touch-tap`, `touch-swipe`, `touch-down/move/up/cancel`, `dpi <scale>`, `key`, `type`, `batch`, `comments`, `comment-add`, `comment-resolve`, `check-flicker`, `roundtrip-theme`, `assert-audit`, `assert-zero-layout`, `trace`) plus offline PNG `diff` and `filmstrip`.
-6. **`igni schema`:** Queryable RFC 8259 JSON catalog (`--component`, `--tokens`, `--cli`, `--audit-rules`, `--compact`) covering the retained component catalog, **4** presets, and **15** audit rules.
+6. **`igni schema`:** Queryable RFC 8259 JSON catalog (`--component`, `--tokens`, `--cli`, `--audit-rules`, `--compact`) covering the retained component catalog, **4** presets, and **18** audit rules.
 7. **`igni doc`:** `< 3 ms` terminal reference for guides, all 42 retained components, auto-generated C11 API symbols, and all 5 agent skills (`list`, `api`, `show`, `search`, `skills`).
 8. **`igni doctor`:** Local toolchain diagnostics + `--check-drift` verifying zero retired symbols, zero doc/header/schema drift, Mobile Web Shell hygiene (`100dvh` + `visualViewport`, `overscroll-behavior: none`, `GlyphAtlas` physical-pixel text parity, zero duplicated JS touch physics), and zero-browser WASM binary chunk contracts.
 9. **`igni init`:** Pure-`.c` project scaffolder (`<hello|dashboard|editor> <dir>`).

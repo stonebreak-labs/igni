@@ -155,7 +155,7 @@ ig_node_t ig_build_badge(ig_ctx_t *ctx, const ig_badge_t *spec) {
                     .show_from_bp  = spec ? spec->show_from_bp : IG_BP_ANY,
                     .show_until_bp = spec ? spec->show_until_bp : IG_BP_ANY },
         .style  = { .bg_tok = (tone == IG_TONE_ACCENT) ? IG_TOK_SURFACE_TINTED : IG_TOK_SURFACE_ELEVATED,
-                    .border_tok = IG_TOK_NONE, .border_w = 0.0f, .radius_rem = 0.45f, .inner_rim = 0.08f },
+                    .border_tok = IG_TOK_BORDER_SUBTLE, .border_w = 1.0f, .radius_rem = 0.45f, .inner_rim = 0.08f },
     });
     if (ig_node_is_null(pill)) return pill;
     ig_color_tok_t ftok = tone_fg_tok(tone);
@@ -887,8 +887,8 @@ ig_node_t ig_build_slider_v(ig_ctx_t *ctx, const ig_slider_v_t *spec) {
     ig_node_t rail = ig_build_box(ctx, &(ig_box_t){
         .layout = { .dir = IG_DIR_COL, .align_y = IG_END, .w = ig_rem(0.38f), .h = ig_pct(100.0f),
                     .clip_overflow = true },
-        .style  = { .bg_tok = IG_TOK_SURFACE_ELEVATED, .border_tok = IG_TOK_NONE,
-                    .border_w = 0.0f, .radius_rem = 0.25f },
+        .style  = { .bg_tok = IG_TOK_SURFACE_ELEVATED, .border_tok = IG_TOK_BORDER_SUBTLE,
+                    .border_w = 1.0f, .radius_rem = 0.25f },
     });
     ig_node_set_pointer_events(ctx, rail, IG_PE_NONE);
     ig_builder_push(ctx, rail);
@@ -1282,7 +1282,13 @@ static void ig_select_sync(ig_ctx_t *ctx, void *ud) {
     int32_t hi = (rt->hi_idx >= 0 && (uint32_t)rt->hi_idx < rt->count) ? rt->hi_idx : sel;
     for (uint32_t i = 0u; i < rt->count; i++) {
         bool active = ((int32_t)i == hi);
-        ig_node_set_bg_tok(ctx, rt->opt_nodes[i], active ? IG_TOK_SURFACE_TINTED : IG_TOK_NONE);
+        ig_style_t ost = *ig_node_get_style(ctx, rt->opt_nodes[i]);
+        ost.bg_kind    = active ? IG_BG_SOLID : IG_BG_NONE;
+        ost.bg_tok     = active ? IG_TOK_SURFACE_TINTED : IG_TOK_NONE;
+        ost.border_w   = active ? 1.0f : 0.0f;
+        ost.border_tok = active ? IG_TOK_BORDER_SUBTLE : IG_TOK_NONE;
+        ost.inner_rim  = active ? 0.14f : 0.0f;
+        ig_node_set_style(ctx, rt->opt_nodes[i], &ost);
         ig_node_set_text_style(ctx, rt->opt_lbls[i], IG_TYPE_BODY,
                                 active ? IG_TOK_ACCENT_FG : IG_TOK_FG_PRIMARY, ig_rgba(0, 0, 0, 0), false);
     }
@@ -1560,8 +1566,8 @@ ig_node_t ig_build_progress_bar(ig_ctx_t *ctx, const ig_progress_t *spec) {
     }
     ig_node_t track = ig_build_box(ctx, &(ig_box_t){
         .layout = { .w = ig_pct(100.0f), .h = ig_rem(0.6f), .clip_overflow = true },
-        .style  = { .bg_tok = IG_TOK_SURFACE_ELEVATED, .border_tok = IG_TOK_NONE,
-                    .border_w = 0.0f, .radius_rem = 0.35f },
+        .style  = { .bg_tok = IG_TOK_SURFACE_ELEVATED, .border_tok = IG_TOK_BORDER_SUBTLE,
+                    .border_w = 1.0f, .radius_rem = 0.35f },
         .role   = IG_A11Y_ROLE_PROGRESSBAR,
         .a11y_label = (spec && spec->label) ? spec->label : "Progress",
     });
@@ -1984,8 +1990,9 @@ static void ig_nav_menu_sync_active(ig_ctx_t *ctx, void *ud) {
             ig_style_t rst = *ig_node_get_style(ctx, rt->menu_rows[i]);
             rst.bg_kind    = sel ? IG_BG_SOLID : IG_BG_NONE;
             rst.bg_tok     = sel ? IG_TOK_SURFACE_TINTED : IG_TOK_NONE;
-            rst.border_w   = 0.0f;
-            rst.border_tok = IG_TOK_NONE;
+            rst.border_w   = sel ? 1.0f : 0.0f;
+            rst.border_tok = sel ? IG_TOK_BORDER_SUBTLE : IG_TOK_NONE;
+            rst.inner_rim  = sel ? 0.14f : 0.0f;
             ig_node_set_style(ctx, rt->menu_rows[i], &rst);
             ig_a11y_set_states(ctx, rt->menu_rows[i], IG_A11Y_STATE_SELECTED, sel);
         }
@@ -2422,6 +2429,7 @@ ig_node_t ig_w_nav_menu(ig_ctx_t *ctx, ig_node_t parent, const ig_nav_menu_spec_
 
 typedef struct {
     ig_alloc_t alloc;
+    ig_node_t  scroll_box;
     ig_node_t  text_node;
     char       *code;
     ig_lang_t  lang;
@@ -2440,8 +2448,12 @@ static void ig_cblk_free(void *ud) {
 static void ig_cblk_sync(ig_ctx_t *ctx, void *ud) {
     ig_cblk_rt_t *rt = (ig_cblk_rt_t *)ud;
     (void)ig_sig_get_i32(ctx, ig_theme_signal(ctx));
-    if (!rt->code || (rt->lang == IG_LANG_NONE && !rt->lang_name[0])) return;
     const ig_tokens_t *tok = ig_ctx_tokens(ctx);
+    if (ig_node_is_alive(ctx, rt->scroll_box)) {
+        ig_node_set_bg_tok(ctx, rt->scroll_box,
+                           (tok && !tok->is_dark) ? IG_TOK_SURFACE_POPOVER : IG_TOK_SURFACE_BASE);
+    }
+    if (!rt->code || (rt->lang == IG_LANG_NONE && !rt->lang_name[0])) return;
     uint32_t len = (uint32_t)strlen(rt->code);
     ig_text_span_t spans[256];
     uint32_t total_sp = 0u;
@@ -2547,8 +2559,9 @@ ig_node_t ig_build_code_block_spec(ig_ctx_t *ctx, const ig_code_block_t *spec) {
     ig_node_t sc = ig_build_box(ctx, &(ig_box_t){
         .layout = { .w = ig_pct(100.0f), .pad = ig_pad_trbl_rem(0.60f, 0.75f, 0.85f, 0.75f),
                     .scroll_x = true, .clip_overflow = true, .auto_gutter = true },
-        .style  = { .bg_tok = IG_TOK_SURFACE_BASE },
+        .style  = { .bg_tok = ctx->tokens.is_dark ? IG_TOK_SURFACE_BASE : IG_TOK_SURFACE_POPOVER },
     });
+    rt->scroll_box = sc;
     ig_builder_push(ctx, sc);
     rt->text_node = ig_build_text(ctx, rt->code, &(ig_text_t){
         .role = IG_TYPE_CODE, .fg_tok = IG_TOK_FG_PRIMARY, .monospace = true, .selectable = true,
@@ -2680,11 +2693,14 @@ ig_node_t ig_build_shell_cmd(ig_ctx_t *ctx, const ig_shell_cmd_t *spec) {
         ig_builder_push(ctx, outer);
     }
 
+    ig_color_tok_t bar_bg = desc ? IG_TOK_SURFACE_BASE : IG_TOK_SURFACE_CARD;
+    ig_color_tok_t bar_bd = desc ? IG_TOK_BORDER_SUBTLE : IG_TOK_NONE;
     ig_node_t bar = ig_build_box(ctx, &(ig_box_t){
         .layout = { .dir = IG_DIR_ROW, .align_y = IG_CENTER, .gap = ig_rem(0.40f),
                     .pad = ig_pad_trbl_rem(0.22f, 0.30f, 0.22f, 0.65f), .w = ig_pct(100.0f) },
-        .style  = { .bg_tok = desc ? IG_TOK_SURFACE_BASE : IG_TOK_SURFACE_CARD,
-                    .border_tok = IG_TOK_NONE, .border_w = 0.0f,
+        .style  = { .bg_tok = bar_bg,
+                    .border_tok = bar_bd,
+                    .border_w = desc ? 1.0f : 0.0f,
                     .radius_rem = desc ? 0.35f : 0.65f,
                     .elev = desc ? IG_ELEV_0 : IG_ELEV_1,
                     .inner_rim = desc ? 0.0f : 0.14f },
@@ -4008,9 +4024,9 @@ static void ig_dnd_refresh_labels(ig_ctx_t *ctx, ig_dnd_rt_t *rt) {
         if (ig_node_resolve(ctx, rt->rows[i], &ridx)) {
             ig_style_hot_t *sh = &ctx->nodes.style_hot[ridx];
             sh->bg_kind     = (uint8_t)IG_BG_SOLID;
-            sh->bg_tok      = (uint8_t)((is_dst || is_grab) ? IG_TOK_SURFACE_TINTED : IG_TOK_SURFACE_CARD);
-            sh->border_w    = is_grab ? 2.0f : 0.0f;
-            sh->border_tok  = (uint8_t)(is_grab ? IG_TOK_ACCENT : IG_TOK_NONE);
+            sh->bg_tok      = (uint8_t)((is_dst || is_grab) ? IG_TOK_SURFACE_TINTED : IG_TOK_SURFACE_ELEVATED);
+            sh->border_w    = is_grab ? 2.0f : 1.0f;
+            sh->border_tok  = (uint8_t)(is_grab ? IG_TOK_ACCENT : IG_TOK_BORDER_SUBTLE);
             sh->inner_rim_q = (uint8_t)(0.12f * 255.0f + 0.5f);
             ig_node_mark_dirty(ctx, rt->rows[i], IG_DIRTY_PAINT);
         }
@@ -4246,8 +4262,8 @@ ig_node_t ig_build_dnd_list(ig_ctx_t *ctx, const ig_dnd_list_t *spec) {
         ig_node_t r = ig_build_box(ctx, &(ig_box_t){
             .layout = { .dir = IG_DIR_ROW, .align_y = IG_CENTER, .gap = ig_rem(0.55f),
                         .pad = ig_pad_xy_rem(0.75f, 0.45f), .w = ig_pct(100.0f), .min_h = ig_rem(2.35f) },
-            .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
-                        .border_w = 0.0f, .radius_rem = 0.50f, .inner_rim = 0.12f },
+            .style  = { .bg_tok = IG_TOK_SURFACE_ELEVATED, .border_tok = IG_TOK_BORDER_SUBTLE,
+                        .border_w = 1.0f, .radius_rem = 0.50f, .inner_rim = 0.12f },
             .role   = IG_A11Y_ROLE_LISTITEM, .a11y_label = lbl,
         });
         uint32_t ridx = 0u;
@@ -5956,7 +5972,15 @@ static void pal_sync_rows(ig_palette_t *p) {
             const ig_pal_cmd_t *c = &p->cmds[p->matches[mi].cmd_idx];
             bool sel = ((int32_t)mi == p->selected);
             ig_node_set_display(p->ctx, p->row_nodes[r], IG_DISPLAY_FLEX);
-            ig_node_set_bg_tok(p->ctx, p->row_nodes[r], sel ? IG_TOK_SURFACE_TINTED : IG_TOK_NONE);
+            {
+                ig_style_t rst = *ig_node_get_style(p->ctx, p->row_nodes[r]);
+                rst.bg_kind    = sel ? IG_BG_SOLID : IG_BG_NONE;
+                rst.bg_tok     = sel ? IG_TOK_SURFACE_TINTED : IG_TOK_NONE;
+                rst.border_w   = sel ? 1.0f : 0.0f;
+                rst.border_tok = sel ? IG_TOK_BORDER_SUBTLE : IG_TOK_NONE;
+                rst.inner_rim  = sel ? 0.14f : 0.0f;
+                ig_node_set_style(p->ctx, p->row_nodes[r], &rst);
+            }
             ig_a11y_set_states(p->ctx, p->row_nodes[r], IG_A11Y_STATE_SELECTED, sel);
             ig_a11y_set_label(p->ctx, p->row_nodes[r], c->label ? c->label : "Command");
             ig_node_set_text(p->ctx, p->row_cats[r], c->category ? c->category : "");

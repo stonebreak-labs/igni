@@ -28,7 +28,7 @@ void ig_theme_init_preset(ig_theme_t *t, ig_theme_preset_t preset) {
             t->is_dark     = true;
             t->popup_alpha = 0.94f;
             t->bg          = ig_rgba_hex("#0b0c10", 1.0f);
-            t->bg_dark     = ig_rgba_hex("#0f1117", 1.0f);
+            t->bg_dark     = ig_rgba_hex("#07080b", 1.0f);
             t->bg_card     = ig_rgba_hex("#13151d", 1.0f);
             t->bg_elevated = ig_rgba_hex("#1b1e29", 1.0f);
             t->fg          = ig_rgba_hex("#e4e6ef", 1.0f);

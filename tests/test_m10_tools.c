@@ -662,17 +662,88 @@ static void test_lint_cli(void) {
     proc_free(&sr);
     unlink(short_bad_file);
 
-    /* Verify repo core + hello_app has 0 findings */
+    /* Verify CARD_RAW_BORDER negative (flagged), opt-out (passes), clean card (passes),
+     * and core component file coverage (ig_components.c checked, ig_theme.c exempt). */
+    const char *card_bad_file = "/tmp/ig_m10_card_border_bad.c";
+    fp = fopen(card_bad_file, "wb");
+    if (fp) {
+        fputs(
+            "static void bad_card_view(ig_ctx_t *ctx) {\n"
+            "    IG_BOX(&(ig_box_t){\n"
+            "        .style = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_BORDER_SUBTLE, .border_w = 1.0f },\n"
+            "    }) {}\n"
+            "    /* Opt-out must pass */\n"
+            "    IG_BOX(&(ig_box_t){\n"
+            "        .style = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_BORDER_SUBTLE }, /* ig-lint-ok: test */\n"
+            "    }) {}\n"
+            "    /* Clean Stonebreak Core card must pass */\n"
+            "    IG_BOX(&(ig_box_t){\n"
+            "        .style = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE, .inner_rim = 0.145f },\n"
+            "    }) {}\n"
+            "}\n", fp);
+        fclose(fp);
+    }
+    char *cargv[] = { "./bin/igni", "lint", "--json", (char *)card_bad_file, NULL };
+    proc_res_t cr = run_exec(cargv);
+    CHECK(cr.rc == 1 && cr.out && is_valid_json(cr.out) &&
+          strstr(cr.out, "\"CARD_RAW_BORDER\"") != NULL &&
+          strstr(cr.out, "\"line\":3") != NULL &&
+          strstr(cr.out, "\"line\":7") == NULL &&
+          strstr(cr.out, "\"line\":11") == NULL,
+          "igni lint CARD_RAW_BORDER catches SURFACE_CARD+BORDER_SUBTLE while honoring ig-lint-ok & clean cards");
+    proc_free(&cr);
+    unlink(card_bad_file);
+
+    /* Core component files (ig_components.c, ig_doc.c, ig_builder.c, ig_shader_playground.c) ARE checked
+     * for CARD_RAW_BORDER and DIM_FG_MUTED, while low-level ig_theme.c remains exempt */
+    {
+        char *mk_dir[] = { "mkdir", "-p", "/tmp/ig_m10_core_lint/src/core", NULL };
+        proc_res_t md = run_exec(mk_dir); proc_free(&md);
+        const char *fake_comp  = "/tmp/ig_m10_core_lint/src/core/ig_components.c";
+        const char *fake_theme = "/tmp/ig_m10_core_lint/src/core/ig_theme.c";
+        FILE *cfp = fopen(fake_comp, "wb");
+        if (cfp) {
+            fputs("static void f(void) { ig_box_t b = { .style = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_BORDER_SUBTLE } }; (void)th->fg_muted; }\n", cfp);
+            fclose(cfp);
+        }
+        FILE *tfp = fopen(fake_theme, "wb");
+        if (tfp) {
+            fputs("static void f(void) { (void)th->fg_muted; }\n", tfp);
+            fclose(tfp);
+        }
+        char *comp_av[]  = { "./bin/igni", "lint", "--json", (char *)fake_comp, NULL };
+        char *theme_av[] = { "./bin/igni", "lint", "--json", (char *)fake_theme, NULL };
+        proc_res_t ccr = run_exec(comp_av);
+        proc_res_t ttr = run_exec(theme_av);
+        CHECK(ccr.rc == 1 && ccr.out &&
+              strstr(ccr.out, "\"CARD_RAW_BORDER\"") != NULL &&
+              strstr(ccr.out, "\"DIM_FG_MUTED\"") != NULL,
+              "igni lint enforces CARD_RAW_BORDER and DIM_FG_MUTED inside src/core/ig_components.c");
+        CHECK(ttr.rc == 0 && ttr.out && strstr(ttr.out, "\"ok\":true") != NULL,
+              "igni lint keeps low-level src/core/ig_theme.c exempt from view/component rules");
+        proc_free(&ccr);
+        proc_free(&ttr);
+        char *rm_dir[] = { "rm", "-rf", "/tmp/ig_m10_core_lint", NULL };
+        proc_res_t rmd = run_exec(rm_dir); proc_free(&rmd);
+    }
+
+    /* Verify repo core components + hello_app + sysmon + notes have 0 findings */
     char *repo_argv[] = {
         "./bin/igni", "lint", "--json",
         "src/core/ig_trace.c",
+        "src/core/ig_components.c",
+        "src/core/ig_doc.c",
+        "src/core/ig_builder.c",
+        "src/core/ig_shader_playground.c",
         "include/igni/core/ig_trace.h",
         "examples/hello_app/main.c",
+        "examples/sysmon/main.c",
+        "examples/notes/main.c",
         NULL
     };
     proc_res_t rr = run_exec(repo_argv);
     CHECK(rr.rc == 0 && rr.out && is_valid_json(rr.out) && strstr(rr.out, "\"ok\":true") != NULL,
-          "ignite-ui-lint --json PASS (0 findings on ig_trace + hello_app)");
+          "ignite-ui-lint --json PASS (0 findings on core components + hello/sysmon/notes)");
     proc_free(&rr);
 }
 
@@ -825,14 +896,17 @@ static void test_schema_cli(void) {
         char *av[] = { "./bin/igni", "schema", "--audit-rules", NULL };
         proc_res_t r = run_exec(av);
         CHECK(r.rc == 0 && r.out && is_valid_json(r.out) &&
-              strstr(r.out, "\"audit_rule_count\": 15") != NULL &&
+              strstr(r.out, "\"audit_rule_count\": 18") != NULL &&
               strstr(r.out, "SIBLING_OVERLAP") != NULL &&
               strstr(r.out, "NON_TEXT_CONTRAST") != NULL &&
               strstr(r.out, "FOCUS_RING_CONTRAST") != NULL &&
               strstr(r.out, "FOCUS_OBSCURED") != NULL &&
               strstr(r.out, "HEADING_ORDER") != NULL &&
-              strstr(r.out, "DUPLICATE_LABEL") != NULL,
-              "igni schema --audit-rules returns all 15 WCAG 2.2 AA & layout audit rules");
+              strstr(r.out, "DUPLICATE_LABEL") != NULL &&
+              strstr(r.out, "SURFACE_UNSEPARATED") != NULL &&
+              strstr(r.out, "CARD_CRAFT") != NULL &&
+              strstr(r.out, "THEME_LADDER") != NULL,
+              "igni schema --audit-rules returns all 18 WCAG 2.2 AA, layout & design-system audit rules");
         proc_free(&r);
     }
 }

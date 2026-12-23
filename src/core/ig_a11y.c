@@ -329,6 +329,22 @@ static bool ig_tok_is_neutral_surface(uint8_t bg_tok) {
     }
 }
 
+static float ig_audit_cie_lstar(ig_rgba_t c) {
+    float y = ig_wcag_luma(c);
+    if (y <= 0.0f) return 0.0f;
+    if (y >= 1.0f) return 100.0f;
+    float fy = (y > 0.00885645168f) ? powf(y, 1.0f / 3.0f) : (7.787037037f * y + 16.0f / 116.0f);
+    return 116.0f * fy - 16.0f;
+}
+
+static bool ig_audit_is_recessed_ctrl(const ig_ctx_t *ctx, uint32_t idx) {
+    const ig_style_hot_t *st = &ctx->nodes.style_hot[idx];
+    ig_a11y_role_t role = ig_node_a11y_role(ctx, idx);
+    return (st->bg_kind == (uint8_t)IG_BG_SOLID) &&
+           (role == IG_A11Y_ROLE_TEXTBOX || role == IG_A11Y_ROLE_COMBOBOX) &&
+           (st->bg_tok == (uint8_t)IG_TOK_SURFACE_BASE);
+}
+
 static ig_rgba_t ig_audit_resolve_node_bg(const ig_ctx_t *ctx, uint32_t idx, ig_rgba_t eff_bg) {
     const ig_style_hot_t *st = &ctx->nodes.style_hot[idx];
     const ig_style_ext_t *sx = ig_node_style_ext_ro(ctx, idx);
@@ -502,6 +518,7 @@ static void ig_audit_walk(const ig_ctx_t *ctx, uint32_t idx, uint32_t pidx,
                            bool has_portal_bounds, ig_rect_t portal_r,
                            bool portal_scroll_x, bool portal_scroll_y,
                            bool inside_transform, bool inside_disabled,
+                           bool inside_overlay,
                            uint8_t *prev_heading_level, ig_audit_report_t *rep) {
     const ig_nodes_soa_t *n = &ctx->nodes;
     if (!n->alive[idx] || ig_node_is_display_hidden(ctx, idx)) return;
@@ -520,9 +537,142 @@ static void ig_audit_walk(const ig_ctx_t *ctx, uint32_t idx, uint32_t pidx,
     bool has_xf = inside_transform || (sx && sx->has_transform);
     bool is_disabled = inside_disabled || ((a11y_st & IG_A11Y_STATE_DISABLED) != 0u);
     bool visible_box = (st->opacity > 0.01f && lo->rect.w > 0.5f && lo->rect.h > 0.5f);
+    bool self_overlay = (st->z_index != 0) ||
+                        (a11y_role == IG_A11Y_ROLE_DIALOG) ||
+                        (a11y_role == IG_A11Y_ROLE_MENU) ||
+                        (a11y_role == IG_A11Y_ROLE_TOOLTIP) ||
+                        (a11y_role == IG_A11Y_ROLE_ALERT) ||
+                        ((a11y_st & IG_A11Y_STATE_MODAL) != 0u) ||
+                        (st->bg_tok == (uint8_t)IG_TOK_SURFACE_SCRIM) ||
+                        (li->pos == (uint8_t)IG_POS_ANCHORED);
+    bool in_overlay = inside_overlay || self_overlay;
+    float rem_px = ctx->tokens.rem_px > 1.0f ? ctx->tokens.rem_px : 14.0f;
 
     /* Composite effective opaque background for WCAG contrast checking */
     ig_rgba_t cur_bg = ig_audit_resolve_node_bg(ctx, idx, eff_bg);
+
+    /* 0a. Surface visual separation check (IG_AUDIT_SURFACE_UNSEPARATED):
+     * Any visible, non-transparent IG_NODE_BOX acting as a distinct surface container must
+     * separate cleanly from its resolved ancestor background via at least ONE cue:
+     * (a) tonal separation |dL*| >= 3.0, (b) elevation shadow, (c) visible border, or
+     * (d) Light-mode analytical perimeter (light_perim). */
+    if (n->kind[idx] == IG_NODE_BOX && visible_box && !is_disabled &&
+        pidx != IG_INVALID_IDX &&
+        st->bg_kind != (uint8_t)IG_BG_NONE &&
+        st->bg_tok != (uint8_t)IG_TOK_SURFACE_SCRIM) {
+        float fill_a = 0.0f;
+        float delta_l = 0.0f;
+        float parent_l = ig_audit_cie_lstar(eff_bg);
+        if (st->bg_kind == (uint8_t)IG_BG_SOLID) {
+            ig_rgba_t fill = ig_audit_is_recessed_ctrl(ctx, idx)
+                           ? ig_rgba_a(ctx->theme.bg_dark, 1.0f)
+                           : ((st->bg_tok != (uint8_t)IG_TOK_NONE)
+                              ? ig_tok_color(&ctx->tokens, (ig_color_tok_t)st->bg_tok)
+                              : st->bg_color);
+            fill.a *= st->opacity;
+            fill_a = fill.a;
+            if (fill_a > 0.2f) {
+                ig_rgba_t comp = ig_rgba_over(fill, eff_bg);
+                delta_l = fabsf(ig_audit_cie_lstar(comp) - parent_l);
+            }
+        } else if ((st->bg_kind == (uint8_t)IG_BG_LINEAR_GRAD ||
+                    st->bg_kind == (uint8_t)IG_BG_RADIAL_GRAD) &&
+                   sx && sx->grad_stop_count >= 2u) {
+            uint8_t sc = sx->grad_stop_count > 4u ? 4u : sx->grad_stop_count;
+            for (uint8_t si = 0u; si < sc; si++) {
+                ig_rgba_t sf = sx->grad_stops[si].color;
+                sf.a *= st->opacity;
+                if (sf.a > fill_a) fill_a = sf.a;
+                if (sf.a > 0.01f) {
+                    float dl = fabsf(ig_audit_cie_lstar(ig_rgba_over(sf, eff_bg)) - parent_l);
+                    if (dl > delta_l) delta_l = dl;
+                }
+            }
+        }
+
+        if (fill_a > 0.2f) {
+            float pt = ig_len_resolve(ig_lh_len(li->pad_t, li->pad_t_u), lo->rect.h, rem_px, 0.0f);
+            float pr = ig_len_resolve(ig_lh_len(li->pad_r, li->pad_r_u), lo->rect.w, rem_px, 0.0f);
+            float pb = ig_len_resolve(ig_lh_len(li->pad_b, li->pad_b_u), lo->rect.h, rem_px, 0.0f);
+            float pl = ig_len_resolve(ig_lh_len(li->pad_l, li->pad_l_u), lo->rect.w, rem_px, 0.0f);
+            bool has_pad = (pt > 0.5f || pr > 0.5f || pb > 0.5f || pl > 0.5f);
+            ig_radii_t rad = ig_node_radii(ctx, idx);
+            bool has_radius = (rad.tl > 0.5f || rad.tr > 0.5f || rad.br > 0.5f || rad.bl > 0.5f);
+            bool has_clip_scroll = (li->flags & (IG_LH_CLIP_OVERFLOW | IG_LH_SCROLL_X | IG_LH_SCROLL_Y)) != 0u;
+            bool is_focusable = (a11y_st & IG_A11Y_STATE_FOCUSABLE) != 0u;
+            bool has_role = (a11y_role != IG_A11Y_ROLE_NONE);
+            bool is_distinct = has_pad || has_radius || has_clip_scroll || is_focusable || has_role;
+
+            const ig_layout_out_t *plo = &n->layout_out[pidx];
+            bool fills_parent = (plo->rect.w > 1.0f && plo->rect.h > 1.0f &&
+                                 lo->rect.w >= plo->rect.w - 2.0f &&
+                                 lo->rect.h >= plo->rect.h - 2.0f);
+            bool full_width_on_base = (plo->rect.w > 1.0f && lo->rect.w >= plo->rect.w - 2.0f &&
+                                       fabsf(parent_l - ig_audit_cie_lstar(ctx->tokens.surface_base)) < 0.1f);
+            bool is_page_wrapper = ig_node_is_portal_root(ctx, h) ||
+                                   (st->bg_tok == (uint8_t)IG_TOK_SURFACE_BASE &&
+                                    !has_radius &&
+                                    (fills_parent ||
+                                     (!is_focusable &&
+                                      (full_width_on_base || ig_node_a11y_role(ctx, pidx) == IG_A11Y_ROLE_WINDOW))));
+            /* Subtle alternating zebra-stripe table rows are flat full-width shading bands separated by dividers */
+            bool is_zebra_row = (a11y_role == IG_A11Y_ROLE_ROW && !has_radius && fill_a < 0.50f);
+
+            if (is_distinct && !is_page_wrapper && !is_zebra_row) {
+                bool has_tonal = (delta_l + 0.02f >= 3.0f);
+                bool has_elev  = (st->elev >= (uint8_t)IG_ELEV_1) ||
+                                 (sx && sx->shadow.enabled && sx->shadow.color.a * st->opacity >= 0.04f);
+                bool has_blur  = (sx && sx->backdrop_blur_px > 0.5f);
+                ig_rgba_t bd = (st->border_tok != (uint8_t)IG_TOK_NONE)
+                             ? ig_tok_color(&ctx->tokens, (ig_color_tok_t)st->border_tok)
+                             : ig_node_border_color_raw(ctx, idx);
+                if (st->border_w >= 0.75f && a11y_role == IG_A11Y_ROLE_BUTTON &&
+                    st->border_tok == (uint8_t)IG_TOK_BORDER_SUBTLE) {
+                    bd = ig_rgba_a(ctx->tokens.fg_primary, ctx->tokens.is_dark ? 0.048f : 0.145f);
+                }
+                bool has_border = (st->border_w >= 0.75f && (bd.a * st->opacity) >= 0.04f);
+                bool has_light_perim = (!ctx->tokens.is_dark && st->inner_rim_q > 0u && st->border_w < 0.01f);
+                if (!has_tonal && !has_elev && !has_border && !has_light_perim && !has_blur) {
+                    char tag[32], msg[128];
+                    ig_audit_node_tag(ctx, idx, tag, sizeof(tag));
+                    snprintf(msg, sizeof(msg),
+                             "Surface '%s' blends into parent bg (|dL*|=%.2f < 3.0, no elev/border/light_perim)",
+                             tag, (double)delta_l);
+                    ig_audit_push(rep, IG_AUDIT_SURFACE_UNSEPARATED, h, delta_l, 3.0f, msg);
+                }
+            }
+        }
+    }
+
+    /* 0b. Stonebreak Core resting card craft discipline (IG_AUDIT_CARD_CRAFT) */
+    if (n->kind[idx] == IG_NODE_BOX && visible_box && !is_disabled && !in_overlay &&
+        st->z_index == 0 && !ig_role_is_interactive(a11y_role) &&
+        st->bg_kind == (uint8_t)IG_BG_SOLID &&
+        st->bg_tok == (uint8_t)IG_TOK_SURFACE_CARD) {
+        float pt = ig_len_resolve(ig_lh_len(li->pad_t, li->pad_t_u), lo->rect.h, rem_px, 0.0f);
+        float pr = ig_len_resolve(ig_lh_len(li->pad_r, li->pad_r_u), lo->rect.w, rem_px, 0.0f);
+        float pb = ig_len_resolve(ig_lh_len(li->pad_b, li->pad_b_u), lo->rect.h, rem_px, 0.0f);
+        float pl = ig_len_resolve(ig_lh_len(li->pad_l, li->pad_l_u), lo->rect.w, rem_px, 0.0f);
+        float min_pad = fminf(fminf(pt, pb), fminf(pl, pr));
+        if (min_pad + 0.5f >= 0.45f * rem_px) {
+            if (st->border_w > 0.0f && st->border_tok == (uint8_t)IG_TOK_BORDER_SUBTLE) {
+                char tag[32], msg[128];
+                ig_audit_node_tag(ctx, idx, tag, sizeof(tag));
+                snprintf(msg, sizeof(msg),
+                         "Resting SURFACE_CARD '%s' uses boxy 4-sided BORDER_SUBTLE (%.1fpx); use stepped tier + inner_rim",
+                         tag, (double)st->border_w);
+                ig_audit_push(rep, IG_AUDIT_CARD_CRAFT, h, st->border_w, 0.0f, msg);
+            }
+            if (st->inner_rim_q == 0u) {
+                char tag[32], msg[128];
+                ig_audit_node_tag(ctx, idx, tag, sizeof(tag));
+                snprintf(msg, sizeof(msg),
+                         "Resting SURFACE_CARD '%s' missing top specular inner_rim (> 0 enables Light light_perim)",
+                         tag);
+                ig_audit_push(rep, IG_AUDIT_CARD_CRAFT, h, 0.0f, 0.14f, msg);
+            }
+        }
+    }
 
     /* 1. Horizontal viewport overflow outside horizontal scroll containers */
     if (!inside_scroll_x && lo->rect.w > 0.0f && (lo->rect.x + lo->rect.w) > win_w + 1.0f) {
@@ -625,14 +775,27 @@ static void ig_audit_walk(const ig_ctx_t *ctx, uint32_t idx, uint32_t pidx,
                     const ig_text_span_t *sp = &cn->spans[si];
                     if (sp->len == 0u) continue;
                     ig_rgba_t span_bg = cur_bg;
+                    float span_bg_a = 0.0f;
                     if (sp->bg_tok != IG_TOK_NONE) {
                         ig_rgba_t sbg = ig_tok_color(&ctx->tokens, sp->bg_tok);
                         sbg.a *= st->opacity;
+                        span_bg_a = sbg.a;
                         span_bg = ig_rgba_over(sbg, cur_bg);
                     } else if (sp->bg_color.a > 0.001f) {
                         ig_rgba_t sbg = sp->bg_color;
                         sbg.a *= st->opacity;
+                        span_bg_a = sbg.a;
                         span_bg = ig_rgba_over(sbg, cur_bg);
+                    }
+                    if (span_bg_a > 0.2f) {
+                        float sp_dl = fabsf(ig_audit_cie_lstar(span_bg) - ig_audit_cie_lstar(cur_bg));
+                        if (sp_dl + 0.02f < 3.0f) {
+                            char smsg[128];
+                            snprintf(smsg, sizeof(smsg),
+                                     "Inline span %u pill blends into parent bg (|dL*|=%.2f < 3.0)",
+                                     (unsigned)si, (double)sp_dl);
+                            ig_audit_push(rep, IG_AUDIT_SURFACE_UNSEPARATED, h, sp_dl, 3.0f, smsg);
+                        }
                     }
                     ig_rgba_t span_fg = fg;
                     if (sp->fg_tok != IG_TOK_NONE) {
@@ -656,7 +819,6 @@ static void ig_audit_walk(const ig_ctx_t *ctx, uint32_t idx, uint32_t pidx,
         }
 
         if (visible_box && !has_xf) {
-            float rem_px = ctx->tokens.rem_px > 1.0f ? ctx->tokens.rem_px : 14.0f;
             float pt = ig_len_resolve(ig_lh_len(li->pad_t, li->pad_t_u), lo->rect.h, rem_px, 0.0f);
             float pr = ig_len_resolve(ig_lh_len(li->pad_r, li->pad_r_u), lo->rect.w, rem_px, 0.0f);
             float pb = ig_len_resolve(ig_lh_len(li->pad_b, li->pad_b_u), lo->rect.h, rem_px, 0.0f);
@@ -778,7 +940,6 @@ static void ig_audit_walk(const ig_ctx_t *ctx, uint32_t idx, uint32_t pidx,
                            "Interactive target smaller than 24x24 px (WCAG 2.5.8)");
         }
         if (a11y_role == IG_A11Y_ROLE_TEXTBOX && visible_box) {
-            float rem_px = ctx->tokens.rem_px > 1.0f ? ctx->tokens.rem_px : 14.0f;
             float min_tb_w = 6.0f * rem_px;
             if (lo->rect.w > 0.0f && lo->rect.w + 0.5f < min_tb_w) {
                 char tag[32], msg[128];
@@ -937,6 +1098,68 @@ static void ig_audit_walk(const ig_ctx_t *ctx, uint32_t idx, uint32_t pidx,
         }
     }
 
+    /* 7c. Resting SURFACE_CARD sibling parity (radius consistency & rim parity) */
+    if (visible_box && !is_disabled && !in_overlay) {
+        uint32_t card_sib_cnt = 0u;
+        uint32_t rimmed_cnt   = 0u;
+        uint32_t unrimmed_cnt = 0u;
+        float min_r = 1e9f;
+        float max_r = -1e9f;
+        uint32_t first_card = IG_INVALID_IDX;
+        float rscale = (ctx->theme.corner_radius > 0.5f) ? (ctx->theme.corner_radius / 6.0f) : 1.0f;
+        for (uint32_t c = n->first_child[idx]; c != IG_INVALID_IDX; c = n->next_sib[c]) {
+            if (!ig_audit_node_flow_visible(ctx, c)) continue;
+            if (n->kind[c] != IG_NODE_BOX) continue;
+            uint32_t cst = ig_node_a11y_states(ctx, c);
+            if (cst & (IG_A11Y_STATE_DISABLED | IG_A11Y_STATE_MODAL)) continue;
+            const ig_style_hot_t *cs = &n->style_hot[c];
+            if (cs->z_index != 0) continue;
+            ig_a11y_role_t cr = ig_node_a11y_role(ctx, c);
+            if (ig_role_is_interactive(cr) || cr == IG_A11Y_ROLE_DIALOG ||
+                cr == IG_A11Y_ROLE_MENU || cr == IG_A11Y_ROLE_TOOLTIP || cr == IG_A11Y_ROLE_ALERT) {
+                continue;
+            }
+            if (cs->bg_kind != (uint8_t)IG_BG_SOLID || cs->bg_tok != (uint8_t)IG_TOK_SURFACE_CARD) continue;
+            const ig_rect_t *rc = &n->layout_out[c].rect;
+            if (rc->w < 5.0f * rem_px - 0.5f || rc->h < 2.5f * rem_px - 0.5f) continue;
+
+            ig_radii_t rad = ig_node_radii(ctx, c);
+            float er = fmaxf(fmaxf(rad.tl, rad.tr), fmaxf(rad.br, rad.bl));
+            if (fabsf(ctx->theme.corner_radius - 6.0f) > 0.01f && er > 0.1f) {
+                float half_d = fminf(rc->w, rc->h) * 0.5f;
+                if (er < half_d * 0.90f) er = ig_clampf(er * rscale, 0.0f, half_d);
+            }
+            if (er < min_r) min_r = er;
+            if (er > max_r) max_r = er;
+            if (cs->inner_rim_q > 0u) rimmed_cnt++; else unrimmed_cnt++;
+            if (first_card == IG_INVALID_IDX) first_card = c;
+            card_sib_cnt++;
+        }
+        if (card_sib_cnt >= 2u) {
+            float max_diff = 4.0f * fmaxf(1.0f, ctx->tokens.font_scale) * fmaxf(1.0f, rscale);
+            if (max_r - min_r > max_diff + 0.05f) {
+                char tag[32], msg[128];
+                ig_audit_node_tag(ctx, idx, tag, sizeof(tag));
+                snprintf(msg, sizeof(msg),
+                         "Sibling SURFACE_CARD radii diverge in '%s' (%.1f..%.1fpx, diff %.1f > %.1fpx)",
+                         tag, (double)min_r, (double)max_r, (double)(max_r - min_r), (double)max_diff);
+                ig_audit_push(rep, IG_AUDIT_CARD_CRAFT,
+                              first_card != IG_INVALID_IDX ? ig_node_from_idx(ctx, first_card) : h,
+                              max_r - min_r, max_diff, msg);
+            }
+            if (rimmed_cnt > 0u && unrimmed_cnt > 0u) {
+                char tag[32], msg[128];
+                ig_audit_node_tag(ctx, idx, tag, sizeof(tag));
+                snprintf(msg, sizeof(msg),
+                         "Sibling SURFACE_CARD mix rimmed (%u) and un-rimmed (%u) cards in '%s'",
+                         (unsigned)rimmed_cnt, (unsigned)unrimmed_cnt, tag);
+                ig_audit_push(rep, IG_AUDIT_CARD_CRAFT,
+                              first_card != IG_INVALID_IDX ? ig_node_from_idx(ctx, first_card) : h,
+                              (float)unrimmed_cnt, 0.0f, msg);
+            }
+        }
+    }
+
     bool self_sx       = ((li->flags & IG_LH_SCROLL_X) != 0u);
     bool self_sy       = ((li->flags & IG_LH_SCROLL_Y) != 0u);
     bool next_scroll_x = inside_scroll_x || self_sx;
@@ -962,7 +1185,7 @@ static void ig_audit_walk(const ig_ctx_t *ctx, uint32_t idx, uint32_t pidx,
         ig_audit_walk(ctx, c, idx, win_w, next_clip_r_x, cur_bg,
                        next_scroll_x, next_can_sx, next_scroll_y,
                        next_has_portal, next_portal_r, c_portal_sx, c_portal_sy,
-                       has_xf, is_disabled, prev_heading_level, rep);
+                       has_xf, is_disabled, in_overlay, prev_heading_level, rep);
     }
 }
 
@@ -1031,6 +1254,78 @@ static void ig_audit_collect_abs_and_focusables(const ig_ctx_t *ctx, uint32_t id
     }
 }
 
+static void ig_audit_theme_ladder(const ig_ctx_t *ctx, ig_node_t root_node, ig_audit_report_t *rep) {
+    const ig_tokens_t *tok = &ctx->tokens;
+    float l_base = ig_audit_cie_lstar(tok->surface_base);
+    float l_card = ig_audit_cie_lstar(tok->surface_card);
+    float l_elev = ig_audit_cie_lstar(tok->surface_elevated);
+    float l_high = ig_audit_cie_lstar(tok->surface_highest);
+    float l_pop  = ig_audit_cie_lstar(tok->surface_popover);
+    float l_dark = ig_audit_cie_lstar(ctx->theme.bg_dark);
+    char msg[128];
+
+    if (tok->is_dark) {
+        float d_bc = l_card - l_base;
+        if (d_bc + 0.02f < 2.0f) {
+            snprintf(msg, sizeof(msg),
+                     "Dark theme ladder: surface_card (L*=%.2f) - surface_base (L*=%.2f) = %.2f < 2.0",
+                     (double)l_card, (double)l_base, (double)d_bc);
+            ig_audit_push(rep, IG_AUDIT_THEME_LADDER, root_node, d_bc, 2.0f, msg);
+        }
+        float d_ce = l_elev - l_card;
+        if (d_ce + 0.02f < 2.0f) {
+            snprintf(msg, sizeof(msg),
+                     "Dark theme ladder: surface_elevated (L*=%.2f) - surface_card (L*=%.2f) = %.2f < 2.0",
+                     (double)l_elev, (double)l_card, (double)d_ce);
+            ig_audit_push(rep, IG_AUDIT_THEME_LADDER, root_node, d_ce, 2.0f, msg);
+        }
+        float d_eh = l_high - l_elev;
+        if (d_eh + 0.02f < 2.0f) {
+            snprintf(msg, sizeof(msg),
+                     "Dark theme ladder: surface_highest (L*=%.2f) - surface_elevated (L*=%.2f) = %.2f < 2.0",
+                     (double)l_high, (double)l_elev, (double)d_eh);
+            ig_audit_push(rep, IG_AUDIT_THEME_LADDER, root_node, d_eh, 2.0f, msg);
+        }
+    } else {
+        float d_cb = l_card - l_base;
+        if (d_cb + 0.02f < 2.0f) {
+            snprintf(msg, sizeof(msg),
+                     "Light theme ladder: surface_card (L*=%.2f) - surface_base (L*=%.2f) = %.2f < 2.0",
+                     (double)l_card, (double)l_base, (double)d_cb);
+            ig_audit_push(rep, IG_AUDIT_THEME_LADDER, root_node, d_cb, 2.0f, msg);
+        }
+        float d_be = l_base - l_elev;
+        if (d_be + 0.02f < 2.0f) {
+            snprintf(msg, sizeof(msg),
+                     "Light theme ladder: surface_base (L*=%.2f) - surface_elevated (L*=%.2f) = %.2f < 2.0",
+                     (double)l_base, (double)l_elev, (double)d_be);
+            ig_audit_push(rep, IG_AUDIT_THEME_LADDER, root_node, d_be, 2.0f, msg);
+        }
+        float d_eh = l_elev - l_high;
+        if (d_eh + 0.02f < 2.0f) {
+            snprintf(msg, sizeof(msg),
+                     "Light theme ladder: surface_elevated (L*=%.2f) - surface_highest (L*=%.2f) = %.2f < 2.0",
+                     (double)l_elev, (double)l_high, (double)d_eh);
+            ig_audit_push(rep, IG_AUDIT_THEME_LADDER, root_node, d_eh, 2.0f, msg);
+        }
+    }
+
+    float d_pc = fabsf(l_pop - l_card);
+    if (d_pc + 0.02f < 1.5f) {
+        snprintf(msg, sizeof(msg),
+                 "Theme ladder: |surface_popover (L*=%.2f) - surface_card (L*=%.2f)| = %.2f < 1.5",
+                 (double)l_pop, (double)l_card, (double)d_pc);
+        ig_audit_push(rep, IG_AUDIT_THEME_LADDER, root_node, d_pc, 1.5f, msg);
+    }
+
+    if (l_dark >= l_base - 0.01f) {
+        snprintf(msg, sizeof(msg),
+                 "Theme ladder: recessed bg_dark (L*=%.2f) must be strictly darker than surface_base (L*=%.2f)",
+                 (double)l_dark, (double)l_base);
+        ig_audit_push(rep, IG_AUDIT_THEME_LADDER, root_node, l_dark, l_base, msg);
+    }
+}
+
 bool ig_audit_window(const ig_ctx_t *ctx, ig_win_t win, ig_audit_report_t *rep) {
     if (!ctx || !rep) return false;
     rep->count         = 0u;
@@ -1039,13 +1334,16 @@ bool ig_audit_window(const ig_ctx_t *ctx, ig_win_t win, ig_audit_report_t *rep) 
     if (!ig_win_resolve(ctx, win, &widx)) return false;
     if (!ig_node_resolve(ctx, ctx->wins.root[widx], &ridx)) return false;
 
+    /* Once per window audit: verify CIE L* surface ladder invariants */
+    ig_audit_theme_ladder(ctx, ctx->wins.root[widx], rep);
+
     ig_rgba_t base_bg = ctx->tokens.surface_base;
     base_bg.a = 1.0f;
     uint8_t prev_heading = 0u;
     ig_rect_t no_portal = { 0.0f, 0.0f, 0.0f, 0.0f };
     ig_audit_walk(ctx, ridx, IG_INVALID_IDX, ctx->wins.w[widx], ctx->wins.w[widx],
                    base_bg, false, false, false, false, no_portal, false, false,
-                   false, false, &prev_heading, rep);
+                   false, false, false, &prev_heading, rep);
 
     /* WCAG 2.4.11 Focus Not Obscured: check active live focus node against higher-z unrelated overlays */
     ig_node_t obscured_focus = IG_NODE_NULL;
@@ -1130,6 +1428,9 @@ const char *ig_audit_code_name(ig_audit_code_t code) {
         case IG_AUDIT_FOCUS_OBSCURED:      return "FOCUS_OBSCURED";
         case IG_AUDIT_HEADING_ORDER:       return "HEADING_ORDER";
         case IG_AUDIT_DUPLICATE_LABEL:     return "DUPLICATE_LABEL";
+        case IG_AUDIT_SURFACE_UNSEPARATED: return "SURFACE_UNSEPARATED";
+        case IG_AUDIT_CARD_CRAFT:          return "CARD_CRAFT";
+        case IG_AUDIT_THEME_LADDER:        return "THEME_LADDER";
         default:                            return "UNKNOWN";
     }
 }

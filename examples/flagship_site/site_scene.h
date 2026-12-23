@@ -286,8 +286,9 @@ static void nav_sync_active_effect(ig_ctx_t *ctx, void *ud) {
             ig_style_t pst = *ig_node_get_style(ctx, app->theme_preset_rows[p]);
             pst.bg_kind    = sel ? IG_BG_SOLID : IG_BG_NONE;
             pst.bg_tok     = sel ? IG_TOK_SURFACE_TINTED : IG_TOK_NONE;
-            pst.border_w   = 0.0f;
-            pst.border_tok = IG_TOK_NONE;
+            pst.border_w   = sel ? 1.0f : 0.0f;
+            pst.border_tok = sel ? IG_TOK_BORDER_SUBTLE : IG_TOK_NONE;
+            pst.inner_rim  = sel ? 0.14f : 0.0f;
             ig_node_set_style(ctx, app->theme_preset_rows[p], &pst);
             ig_a11y_set_states(ctx, app->theme_preset_rows[p], IG_A11Y_STATE_SELECTED, sel);
         }

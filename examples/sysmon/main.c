@@ -547,7 +547,7 @@ static void mount_sysmon(ig_ctx_t *ctx, ig_win_t win, void *ud) {
                 .layout = { .dir = IG_DIR_ROW, .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER,
                             .wrap = true, .gap = ig_rem(0.55f), .pad = ig_pad_xy_rem(1.0f, 0.60f),
                             .w = ig_pct(100.0f), .no_shrink = true },
-                .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_BORDER_SUBTLE, .border_w = 1.0f },
+                .style  = { .bg_tok = IG_TOK_SURFACE_ELEVATED, .border_tok = IG_TOK_NONE, .border_w = 0.0f },
                 .role   = IG_A11Y_ROLE_TOOLBAR, .a11y_label = "System monitor toolbar",
             }) {
                 IG_COL(&(ig_col_t){ .gap = ig_rem(0.10f) }) {

@@ -895,7 +895,7 @@ static void test_m9_components_and_desktop_polish(void) {
         IG_MOUNT(ctx, ig_win_root(ctx, win)) {
             IG_BOX(&(ig_box_t){
                 .layout = { .w = ig_px(120.0f), .pad = ig_pad_rem(0.5f), .gap = ig_rem(0.4f) },
-                .style  = { .bg_tok = IG_TOK_SURFACE_CARD },
+                .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .inner_rim = 0.145f, .elev = IG_ELEV_1 },
             }) {
                 long_txt  = IG_TEXT(long_str,  &(ig_text_t){ .role = IG_TYPE_BODY, .overflow = IG_TEXT_ELLIPSIS });
                 short_txt = IG_TEXT(short_str, &(ig_text_t){ .role = IG_TYPE_BODY, .overflow = IG_TEXT_ELLIPSIS });
@@ -2381,7 +2381,7 @@ static void test_inspector_devtools_ux(void) {
         }) {
             IG_BOX(&(ig_box_t){
                 .layout = { .dir = IG_DIR_ROW, .gap = ig_rem(0.5f), .pad = ig_pad_xy_rem(0.75f, 0.45f), .w = ig_pct(100.0f) },
-                .style  = { .bg_tok = IG_TOK_SURFACE_CARD },
+                .style  = { .bg_tok = IG_TOK_SURFACE_ELEVATED },
                 .role   = IG_A11Y_ROLE_TOOLBAR, .a11y_label = "Host toolbar",
             }) {
                 toolbar = ig_builder_parent(ctx);

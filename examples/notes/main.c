@@ -498,7 +498,7 @@ static void mount_notes(ig_ctx_t *ctx, ig_win_t win, void *ud) {
                 .layout = { .dir = IG_DIR_ROW, .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER,
                             .wrap = true, .gap = ig_rem(0.45f), .pad = ig_pad_xy_rem(0.85f, 0.50f),
                             .w = ig_pct(100.0f), .no_shrink = true },
-                .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_BORDER_SUBTLE, .border_w = 1.0f },
+                .style  = { .bg_tok = IG_TOK_SURFACE_ELEVATED, .border_tok = IG_TOK_NONE, .border_w = 0.0f },
                 .role   = IG_A11Y_ROLE_TOOLBAR, .a11y_label = "Notes toolbar",
             }) {
                 IG_ROW(&(ig_row_t){ .gap = ig_rem(0.50f), .align_y = IG_CENTER, .wrap = true }) {
@@ -542,8 +542,9 @@ static void mount_notes(ig_ctx_t *ctx, ig_win_t win, void *ud) {
                     .layout = { .dir = IG_DIR_COL, .w = ig_rem(16.0f), .h = ig_pct(100.0f),
                                 .pad = ig_pad_rem(0.65f), .gap = ig_rem(0.55f), .no_shrink = true,
                                 .show_from_bp = IG_FROM_BP(IG_BP_MD) },
-                    .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_BORDER_SUBTLE,
-                                .border_w = 1.0f, .radius_rem = 0.60f },
+                    .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
+                                .border_w = 0.0f, .radius_rem = 0.60f, .elev = IG_ELEV_1,
+                                .inner_rim = 0.145f },
                     .role   = IG_A11Y_ROLE_REGION, .a11y_label = "Note list sidebar",
                 }) {
                     IG_TEXTFIELD(&(ig_textfield_t){
@@ -559,8 +560,9 @@ static void mount_notes(ig_ctx_t *ctx, ig_win_t win, void *ud) {
                 IG_BOX(&(ig_box_t){
                     .layout = { .dir = IG_DIR_COL, .fill = true, .w = ig_grow(1.0f), .min_w = ig_px(0.0f),
                                 .h = ig_pct(100.0f), .pad = ig_pad_rem(0.65f), .gap = ig_rem(0.55f) },
-                    .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_BORDER_SUBTLE,
-                                .border_w = 1.0f, .radius_rem = 0.60f },
+                    .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
+                                .border_w = 0.0f, .radius_rem = 0.60f, .elev = IG_ELEV_1,
+                                .inner_rim = 0.145f },
                     .role   = IG_A11Y_ROLE_REGION, .a11y_label = "Note editor workspace",
                 }) {
                     IG_BOX(&(ig_box_t){ .layout = { .dir = IG_DIR_COL, .fill = true, .w = ig_pct(100.0f), .h = ig_grow(1.0f) } }) {

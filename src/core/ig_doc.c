@@ -1106,7 +1106,8 @@ static uint32_t ig_syntax_c11_line(const ig_tokens_t *tok,
 
     /* WCAG 2.2 AA+ verified syntax token palette derived from active theme */
     bool dark = tok ? tok->is_dark : true;
-    ig_rgba_t bg = tok ? tok->surface_card : ig_rgba_hex("#151a24", 1.0f);
+    ig_rgba_t bg = tok ? (dark ? tok->surface_card : tok->surface_popover)
+                        : ig_rgba_hex("#151a24", 1.0f);
     bg.a = 1.0f;
 
     /* Calm Stonebreak Core syntax palette (WCAG 2.2 AA+ >= 5.0:1 in Dark & Light) */
@@ -1233,7 +1234,8 @@ static uint32_t ig_syntax_json_line(const ig_tokens_t *tok,
     if (!line || len == 0u || !out_spans || max_spans == 0u) return 0u;
 
     bool dark = tok ? tok->is_dark : true;
-    ig_rgba_t bg = tok ? tok->surface_card : ig_rgba_hex("#151a24", 1.0f);
+    ig_rgba_t bg = tok ? (dark ? tok->surface_card : tok->surface_popover)
+                        : ig_rgba_hex("#151a24", 1.0f);
     bg.a = 1.0f;
 
     ig_rgba_t c_key  = ig_wcag_adapt_fg(dark ? ig_rgba_hex("#5cc8f5", 1.0f) : ig_rgba_hex("#0369a1", 1.0f), bg, NULL, 5.0f);
@@ -1308,9 +1310,9 @@ static uint32_t ig_syntax_sh_line(const ig_tokens_t *tok,
     if (out_in_block_state) *out_in_block_state = in_block_state;
     if (!line || len == 0u || !out_spans || max_spans == 0u) return 0u;
 
-    /* Adapt against the tighter surface so contrast stays >= 4.8:1 on BOTH surface_base & surface_card */
+    /* Adapt against the tighter surface so contrast stays >= 4.8:1 on base, card & recessed Light well */
     bool dark = tok ? tok->is_dark : true;
-    ig_rgba_t bg = tok ? (dark ? tok->surface_card : tok->surface_base)
+    ig_rgba_t bg = tok ? (dark ? tok->surface_card : tok->surface_popover)
                         : ig_rgba_hex("#151a24", 1.0f);
     bg.a = 1.0f;
 

@@ -384,7 +384,7 @@ static void test_schema_catalog(void) {
               "schema exposes all 4 curated theme presets");
 
         /* Verify all 15 runtime WCAG 2.2 AA & geometric audit rules */
-        CHECK(strstr(sr.out, "\"audit_rule_count\": 15") != NULL &&
+        CHECK(strstr(sr.out, "\"audit_rule_count\": 18") != NULL &&
               strstr(sr.out, "\"OVERFLOW_X\"") != NULL &&
               strstr(sr.out, "\"CHILD_OVERFLOW_X\"") != NULL &&
               strstr(sr.out, "\"CHILD_OVERFLOW_Y\"") != NULL &&

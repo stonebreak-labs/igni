@@ -972,7 +972,6 @@ static void home_play_mount_editor_pane(ig_ctx_t *ctx, home_play_rt_t *rt, float
     ig_ctx_t *_ig_ctx = ctx;
     IG_BOX(&(ig_box_t){
         .layout = { .dir = IG_DIR_COL, .w = ig_pct(100.0f), .clip_overflow = true },
-        .style  = { .bg_tok = IG_TOK_SURFACE_BASE },
     }) {
         app->home_play_editor_node = IG_CODE_EDITOR(&(ig_editor_t){
             .doc          = app->home_play_doc,
@@ -999,7 +998,7 @@ static void home_play_mount_preview_stage(ig_ctx_t *ctx, home_play_rt_t *rt, boo
                     .align_x = IG_CENTER, .align_y = IG_CENTER,
                     .pad = narrow ? ig_pad_xy_rem(0.95f, 1.05f) : ig_pad_xy_rem(1.35f, 1.25f),
                     .gap = ig_rem(0.75f), .clip_overflow = true },
-        .style  = { .bg_tok = IG_TOK_SURFACE_BASE },
+        .style  = { .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_BORDER_SUBTLE, .border_w = 1.0f },
     }) {
         ig_shader_t dots_sh = site_stage_dots_register(ctx);
         if (!ig_shader_is_null(dots_sh)) {
@@ -1119,7 +1118,7 @@ static void home_play_mount_narrow(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                         .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER, .wrap = true,
                         .gap = ig_rem(0.45f), .pad = ig_pad_xy_rem(0.95f, 0.45f),
                         .cursor = IG_CURSOR_POINTER },
-            .style  = { .bg_tok = IG_TOK_SURFACE_CARD },
+            .style  = { .bg_tok = IG_TOK_SURFACE_ELEVATED },
             .role   = IG_A11Y_ROLE_BUTTON,
             .a11y_label = "Toggle C11 source editor",
         });
@@ -2019,7 +2018,8 @@ static void home_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                                     .layout = { .dir = IG_DIR_ROW, .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER,
                                                 .wrap = true, .gap = ig_rem(0.55f),
                                                 .pad = ig_pad_xy_rem(0.85f, 0.75f), .w = ig_pct(100.0f) },
-                                    .style  = { .bg_tok = IG_TOK_SURFACE_BASE, .radius_rem = 0.50f },
+                                    .style  = { .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_BORDER_SUBTLE,
+                                                .border_w = 1.0f, .radius_rem = 0.50f },
                                 }) {
                                     IG_BOX(&(ig_box_t){
                                         .layout = { .dir = IG_DIR_ROW, .align_y = IG_CENTER, .gap = ig_rem(0.40f),
@@ -2099,7 +2099,8 @@ static void home_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                                     .layout = { .dir = IG_DIR_ROW, .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER,
                                                 .gap = ig_rem(0.65f),
                                                 .pad = ig_pad_xy_rem(0.85f, 0.65f), .w = ig_pct(100.0f) },
-                                    .style  = { .bg_tok = IG_TOK_SURFACE_BASE, .radius_rem = 0.50f },
+                                    .style  = { .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_BORDER_SUBTLE,
+                                                .border_w = 1.0f, .radius_rem = 0.50f },
                                 }) {
                                     IG_ROW(&(ig_row_t){ .gap = ig_rem(0.65f), .align_y = IG_CENTER, .w = ig_grow(1.0f) }) {
                                         IG_BOX(&(ig_box_t){
@@ -2238,8 +2239,8 @@ static void home_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                                 .layout = { .dir = IG_DIR_COL, .pad = ig_pad_xy_rem(0.90f, 0.75f),
                                             .gap = ig_rem(0.25f), .w = ig_pct(100.0f) },
                                 .style  = { .bg_tok = IG_TOK_SURFACE_BASE,
-                                            .border_tok = IG_TOK_NONE,
-                                            .border_w = 0.0f, .radius_rem = 0.50f },
+                                            .border_tok = IG_TOK_BORDER_SUBTLE,
+                                            .border_w = 1.0f, .radius_rem = 0.50f },
                             }) {
                                 IG_TEXT("The quick brown fox jumps over 0123456789.",
                                          &(ig_text_t){ .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true });
@@ -2364,8 +2365,8 @@ static void home_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                                     IG_BOX(&(ig_box_t){
                                         .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.15f),
                                                     .pad = ig_pad_xy_rem(0.75f, 0.55f), .w = ig_pct(100.0f) },
-                                        .style  = { .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_NONE,
-                                                    .border_w = 0.0f, .radius_rem = 0.45f },
+                                        .style  = { .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_BORDER_SUBTLE,
+                                                    .border_w = 1.0f, .radius_rem = 0.45f },
                                     }) {
                                         IG_TEXT(k_igni_cmd[i], &(ig_text_t){
                                             .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_ACCENT_FG,

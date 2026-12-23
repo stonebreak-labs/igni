@@ -102,8 +102,8 @@ static void bench_mount_spark_empty(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
         IG_BOX(&(ig_box_t){
             .layout = { .dir = IG_DIR_ROW, .align_x = IG_CENTER, .align_y = IG_CENTER,
                         .pad = ig_pad_xy_rem(0.85f, 1.15f), .w = ig_pct(100.0f), .min_h = ig_rem(4.2f) },
-            .style  = { .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_NONE,
-                        .border_w = 0.0f, .radius_rem = 0.45f },
+            .style  = { .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_BORDER_SUBTLE,
+                        .border_w = 1.0f, .radius_rem = 0.45f },
         }) {
             IG_TEXT("Click 'Run 10,000-Signal Reactive Flush' above to plot live ns/op timings", &(ig_text_t){
                 .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY, .wrap = true,
@@ -1330,13 +1330,16 @@ static void bench_mount_footnote_with_link(ig_ctx_t *ctx, const char *text, bool
                                            const char *link_label, const char *link_a11y,
                                            const char *link_path) {
     ig_ctx_t *_ig_ctx = ctx;
+    ig_color_tok_t fn_bg = on_card ? IG_TOK_SURFACE_BASE : IG_TOK_SURFACE_CARD;
+    ig_color_tok_t fn_bd = on_card ? IG_TOK_BORDER_SUBTLE : IG_TOK_NONE;
     IG_BOX(&(ig_box_t){
         .layout = { .dir = IG_DIR_ROW, .align_y = IG_STRETCH,
                     .gap = ig_rem(compact ? 0.35f : 0.55f),
                     .pad = compact ? ig_pad_xy_rem(0.45f, 0.45f) : ig_pad_xy_rem(0.75f, 0.55f),
                     .w = ig_pct(100.0f) },
-        .style  = { .bg_tok = on_card ? IG_TOK_SURFACE_BASE : IG_TOK_SURFACE_CARD,
-                    .border_tok = IG_TOK_NONE, .border_w = 0.0f, .radius_rem = 0.35f },
+        .style  = { .bg_tok = fn_bg, .border_tok = fn_bd,
+                    .border_w = on_card ? 1.0f : 0.0f, .radius_rem = 0.35f,
+                    .inner_rim = on_card ? 0.0f : 0.14f },
     }) {
         IG_BOX(&(ig_box_t){
             .layout = { .w = ig_px(2.0f), .min_h = ig_rem(1.0f), .no_shrink = true },
@@ -1516,8 +1519,8 @@ static void bench_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                         IG_BOX(&(ig_box_t){
                             .layout = { .dir = IG_DIR_COL, .pad = ig_pad_xy_rem(0.9f, 0.7f),
                                         .gap = ig_rem(0.35f), .w = ig_pct(100.0f) },
-                            .style  = { .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_NONE,
-                                        .border_w = 0.0f, .radius_rem = 0.45f },
+                            .style  = { .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_BORDER_SUBTLE,
+                                        .border_w = 1.0f, .radius_rem = 0.45f },
                         }) {
                             IG_TEXT_BIND(app->bench_sig_status,  &(ig_text_t){ .role = IG_TYPE_CODE, .fg_tok = IG_TOK_SUCCESS_FG, .wrap = true });
                             IG_TEXT_BIND(app->bench_node_status, &(ig_text_t){ .role = IG_TYPE_CODE, .fg_tok = IG_TOK_ACCENT_FG,  .wrap = true });
@@ -1864,7 +1867,7 @@ static void bench_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                                                     .layout = { .dir = IG_DIR_ROW, .align_y = IG_CENTER,
                                                                 .pad = ig_pad_xy_rem(0.42f, 0.12f),
                                                                 .show_from_bp = IG_FROM_BP(IG_BP_MD) },
-                                                    .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.28f },
+                                                    .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.28f, .inner_rim = 0.14f },
                                                 }) {
                                                     IG_TEXT(k_bh_fp_badges[bi], &(ig_text_t){
                                                         .role = IG_TYPE_CODE_SM,
@@ -1884,7 +1887,7 @@ static void bench_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
 
                                         ig_node_t track = ig_build_box(ctx, &(ig_box_t){
                                             .layout = { .w = ig_pct(100.0f), .h = ig_rem(compact ? 0.48f : 0.78f) },
-                                            .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.28f },
+                                            .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.28f, .inner_rim = 0.14f },
                                         });
                                         ig_layout_in_t vli = ig_layout_in_default();
                                         vli.pos     = IG_POS_ABSOLUTE;
@@ -1980,7 +1983,8 @@ static void bench_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                                 IG_BOX(&(ig_box_t){
                                     .layout = { .dir = IG_DIR_ROW, .align_y = IG_CENTER, .wrap = true,
                                                 .gap = ig_rem(0.18f), .pad = ig_pad_rem(0.18f) },
-                                    .style  = { .bg_tok = IG_TOK_SURFACE_BASE, .radius_rem = 0.45f },
+                                    .style  = { .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_BORDER_SUBTLE,
+                                                .border_w = 1.0f, .radius_rem = 0.45f },
                                     .role   = IG_A11Y_ROLE_TABLIST,
                                     .a11y_label = "Celestial scale progression stages",
                                 }) {

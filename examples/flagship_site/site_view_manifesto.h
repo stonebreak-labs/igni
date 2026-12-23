@@ -717,8 +717,8 @@ static void manifesto_build_audit_section(ig_ctx_t *ctx, site_app_t *app, ig_bp_
             IG_BOX(&(ig_box_t){
                 .layout = { .dir = IG_DIR_COL, .w = ig_pct(100.0f),
                             .pad = ig_pad_xy_rem(0.85f, 0.65f), .gap = ig_rem(0.25f) },
-                .style  = { .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_NONE,
-                            .border_w = 0.0f, .radius_rem = 0.45f },
+                .style  = { .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_BORDER_SUBTLE,
+                            .border_w = 1.0f, .radius_rem = 0.45f },
             }) {
                 IG_TEXT("LIVE AUDIT JSON", &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY, .wrap = true });
                 ig_node_t jsc = ig_build_box(ctx, &(ig_box_t){
@@ -825,7 +825,7 @@ static void manifesto_build_igni_strip(ig_ctx_t *ctx) {
                 IG_BOX(&(ig_box_t){
                     .layout = { .dir = IG_DIR_ROW, .align_x = IG_CENTER, .align_y = IG_CENTER,
                                 .min_w = ig_rem(4.8f), .pad = ig_pad_xy_rem(0.50f, 0.16f), .no_shrink = true },
-                    .style  = { .bg_tok = IG_TOK_SURFACE_BASE, .radius_rem = 0.40f },
+                    .style  = { .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_BORDER_SUBTLE, .border_w = 1.0f, .radius_rem = 0.40f },
                 }) {
                     IG_TEXT(k_rows[r].timing, &(ig_text_t){
                         .role = IG_TYPE_CODE, .fg_tok = IG_TOK_SUCCESS_FG,
@@ -847,7 +847,7 @@ static void manifesto_build_igni_strip(ig_ctx_t *ctx) {
                     });
                     IG_BOX(&(ig_box_t){
                         .layout = { .pad = ig_pad_xy_rem(0.45f, 0.14f), .no_shrink = true },
-                        .style  = { .bg_tok = IG_TOK_SURFACE_BASE, .radius_rem = 0.40f },
+                        .style  = { .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_BORDER_SUBTLE, .border_w = 1.0f, .radius_rem = 0.40f },
                     }) {
                         IG_TEXT(k_rows[r].timing, &(ig_text_t){
                             .role = IG_TYPE_CODE, .fg_tok = IG_TOK_SUCCESS_FG,

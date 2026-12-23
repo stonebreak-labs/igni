@@ -480,8 +480,8 @@ static void studio_mount_preview_pane(ig_ctx_t *ctx, site_app_t *app, bool compa
                         .min_h = ig_rem(8.0f),
                         .pad = ig_pad_rem(0.95f),
                         .scroll_y = !compact, .auto_gutter = !compact },
-            .style  = { .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_NONE,
-                        .border_w = 0.0f },
+            .style  = { .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_BORDER_SUBTLE,
+                        .border_w = 1.0f },
         }) {
             app->studio_preview_frame = ig_build_box(ctx, &(ig_box_t){
                 .layout = { .dir = IG_DIR_COL, .w = ig_pct(100.0f),

@@ -99,7 +99,7 @@ static const char *const k_tokens_json =
 static const char *const k_audit_rules_json =
     "{\n"
     "  \"version\": \"" IGNI_VERSION "\",\n"
-    "  \"audit_rule_count\": 15,\n"
+    "  \"audit_rule_count\": 18,\n"
     "  \"audit_rules\": [\n"
     "    {\"code\": \"OVERFLOW_X\", \"category\": \"geometry\", \"description\": \"Element extends beyond window horizontal viewport bounds\"},\n"
     "    {\"code\": \"CHILD_OVERFLOW_X\", \"category\": \"geometry\", \"description\": \"Child extends past non-scrollable parent horizontal bounds\"},\n"
@@ -115,7 +115,10 @@ static const char *const k_audit_rules_json =
     "    {\"code\": \"FOCUS_RING_CONTRAST\", \"category\": \"wcag\", \"description\": \"Keyboard focus ring contrast against resolved background below WCAG 2.4.13 3.0:1 floor\"},\n"
     "    {\"code\": \"FOCUS_OBSCURED\", \"category\": \"wcag\", \"description\": \"Focused control completely covered by unrelated higher-z bar or overlay (WCAG 2.4.11)\"},\n"
     "    {\"code\": \"HEADING_ORDER\", \"category\": \"wcag\", \"description\": \"Empty heading text or dramatic heading level skip (WCAG 1.3.1 / 2.4.6)\"},\n"
-    "    {\"code\": \"DUPLICATE_LABEL\", \"category\": \"wcag\", \"description\": \"Duplicate identical interactive sibling label in same container without disambiguation (WCAG 2.4.6)\"}\n"
+    "    {\"code\": \"DUPLICATE_LABEL\", \"category\": \"wcag\", \"description\": \"Duplicate identical interactive sibling label in same container without disambiguation (WCAG 2.4.6)\"},\n"
+    "    {\"code\": \"SURFACE_UNSEPARATED\", \"category\": \"design-system\", \"description\": \"Distinct surface container or inline text pill blends into its resolved ancestor background without CIE L* >= 3.0 tonal step, elevation shadow, visible border, or Light-mode light_perim\"},\n"
+    "    {\"code\": \"CARD_CRAFT\", \"category\": \"design-system\", \"description\": \"Resting SURFACE_CARD violates Stonebreak Core discipline (boxy BORDER_SUBTLE stroke, missing inner_rim, or divergent sibling card radii/rims)\"},\n"
+    "    {\"code\": \"THEME_LADDER\", \"category\": \"design-system\", \"description\": \"Resolved ig_tokens_t surface ladder breaks monotonic CIE L* steps, popover/card separation, or strictly darker recessed bg_dark\"}\n"
     "  ]\n"
     "}\n";
 
@@ -207,7 +210,7 @@ static const char *const k_full_head_parts[] = {
 
 static const char *const k_full_tail =
     "  ],\n"
-    "  \"audit_rule_count\": 15,\n"
+    "  \"audit_rule_count\": 18,\n"
     "  \"audit_rules\": [\n"
     "    {\"code\": \"OVERFLOW_X\", \"category\": \"geometry\", \"description\": \"Element extends beyond window horizontal viewport bounds\"},\n"
     "    {\"code\": \"CHILD_OVERFLOW_X\", \"category\": \"geometry\", \"description\": \"Child extends past non-scrollable parent horizontal bounds\"},\n"
@@ -223,7 +226,10 @@ static const char *const k_full_tail =
     "    {\"code\": \"FOCUS_RING_CONTRAST\", \"category\": \"wcag\", \"description\": \"Keyboard focus ring contrast against resolved background below WCAG 2.4.13 3.0:1 floor\"},\n"
     "    {\"code\": \"FOCUS_OBSCURED\", \"category\": \"wcag\", \"description\": \"Focused control completely covered by unrelated higher-z bar or overlay (WCAG 2.4.11)\"},\n"
     "    {\"code\": \"HEADING_ORDER\", \"category\": \"wcag\", \"description\": \"Empty heading text or dramatic heading level skip (WCAG 1.3.1 / 2.4.6)\"},\n"
-    "    {\"code\": \"DUPLICATE_LABEL\", \"category\": \"wcag\", \"description\": \"Duplicate identical interactive sibling label in same container without disambiguation (WCAG 2.4.6)\"}\n"
+    "    {\"code\": \"DUPLICATE_LABEL\", \"category\": \"wcag\", \"description\": \"Duplicate identical interactive sibling label in same container without disambiguation (WCAG 2.4.6)\"},\n"
+    "    {\"code\": \"SURFACE_UNSEPARATED\", \"category\": \"design-system\", \"description\": \"Distinct surface container or inline text pill blends into its resolved ancestor background without CIE L* >= 3.0 tonal step, elevation shadow, visible border, or Light-mode light_perim\"},\n"
+    "    {\"code\": \"CARD_CRAFT\", \"category\": \"design-system\", \"description\": \"Resting SURFACE_CARD violates Stonebreak Core discipline (boxy BORDER_SUBTLE stroke, missing inner_rim, or divergent sibling card radii/rims)\"},\n"
+    "    {\"code\": \"THEME_LADDER\", \"category\": \"design-system\", \"description\": \"Resolved ig_tokens_t surface ladder breaks monotonic CIE L* steps, popover/card separation, or strictly darker recessed bg_dark\"}\n"
     "  ],\n"
     "  \"cli\": \"igni\",\n"
     "  \"cli_flags\": [\"--size WxH\", \"--font-size N\", \"--zoom F\", \"--reduced-motion\", \"--dark\", \"--light\", \"--theme dark|light\", \"--dpi S\", \"--route HASH\", \"--headless\", \"--audit-json\", \"--dump-tree\", \"--trace-json\", \"--render-png PATH\", \"--ctl-sock PATH\"],\n"

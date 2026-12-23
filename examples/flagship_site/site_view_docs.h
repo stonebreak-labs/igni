@@ -696,7 +696,7 @@ static void doc_mm_sync_box(ig_ctx_t *ctx, void *ud) {
     if (!ig_node_is_alive(ctx, rt->preview_box)) return;
     ig_style_t st = *ig_node_get_style(ctx, rt->preview_box);
     st.bg_kind = IG_BG_SOLID;
-    st.bg_tok  = hi ? IG_TOK_SURFACE_TINTED : IG_TOK_SURFACE_ELEVATED;
+    st.bg_tok  = hi ? IG_TOK_SURFACE_TINTED : IG_TOK_SURFACE_BASE;
     ig_node_set_style(ctx, rt->preview_box, &st);
 }
 static void doc_mm_on_paint(ig_ev_t *ev, void *ud) {
@@ -1367,7 +1367,8 @@ static void docs_mount_embedded_demo_ex(ig_ctx_t *ctx, site_app_t *app, uint32_t
                     IG_BOX(&(ig_box_t){
                         .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.55f),
                                     .pad = ig_pad_xy_rem(0.90f, 0.75f), .w = ig_pct(100.0f) },
-                        .style  = { .bg_tok = IG_TOK_SURFACE_ELEVATED, .radius_rem = 0.50f },
+                        .style  = { .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_BORDER_SUBTLE,
+                                    .border_w = 1.0f, .radius_rem = 0.50f },
                     }) {
                         IG_TEXT_BIND(rt->status_sig.sig, &(ig_text_t){
                             .role = IG_TYPE_CODE, .fg_tok = IG_TOK_ACCENT_FG, .wrap = true, .fixed_box = true,
@@ -1411,7 +1412,8 @@ static void docs_mount_embedded_demo_ex(ig_ctx_t *ctx, site_app_t *app, uint32_t
                     IG_BOX(&(ig_box_t){
                         .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.45f),
                                     .pad = ig_pad_xy_rem(0.90f, 0.70f), .w = ig_pct(100.0f) },
-                        .style  = { .bg_tok = IG_TOK_SURFACE_ELEVATED, .radius_rem = 0.50f },
+                        .style  = { .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_BORDER_SUBTLE,
+                                    .border_w = 1.0f, .radius_rem = 0.50f },
                     }) {
                         rt->preview_box = ig_builder_parent(ctx);
                         IG_TEXT("Target Node (Mounted Once)", &(ig_text_t){
@@ -2236,7 +2238,7 @@ static void docs_mount_chapter_body(ig_ctx_t *ctx, site_app_t *app, uint32_t idx
                         .gap = ig_rem(compact ? 0.45f : 0.75f), .w = ig_pct(100.0f),
                         .pad = compact ? ig_pad_xy_rem(0.45f, 0.65f)
                                        : ig_pad_xy_rem(1.05f, 0.85f) },
-            .style  = { .bg_tok = IG_TOK_SURFACE_ELEVATED, .border_tok = IG_TOK_NONE,
+            .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
                         .border_w = 0.0f, .radius_rem = 0.65f, .elev = IG_ELEV_1,
                         .inner_rim = 0.14f },
         }) {

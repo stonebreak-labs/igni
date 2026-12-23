@@ -7,7 +7,8 @@
  *   - RAW_PIXEL_BP:     raw pixel viewport breakpoint comparisons instead of ig_breakpoint().
  *   - RAW_FIXED_PX:     unscaled ig_px(N > 6) layout dimensions (including multi-line calls).
  *   - RAW_COLOR_LIT:    hardcoded opaque ig_rgba()/ig_rgba_hex() literals (including multi-line calls).
- *   - DIM_FG_MUTED:     fg_muted used on readable text.
+ *   - DIM_FG_MUTED:     fg_muted used on readable text (checked in views & core components).
+ *   - CARD_RAW_BORDER:  SURFACE_CARD paired with boxy BORDER_SUBTLE stroke (views & core components).
  *   - PIPE_CARET:       literal '|' caret hack in text strings.
  *   - SNPRINTF_SELF:    self-overlapping snprintf(buf, ..., buf).
  *   - ICON_BTN_NO_A11Y: IG_ICON_BUTTON / ig_build_icon_button compound literal missing .a11y_label.
@@ -63,6 +64,13 @@ static bool is_toolkit_internal_path(const char *path) {
     return is_core_path(path) ||
            strstr(path, "src/backends/") != NULL ||
            strstr(path, "include/igni/backends/") != NULL;
+}
+
+static bool is_core_component_path(const char *path) {
+    return strstr(path, "src/core/ig_components.c") != NULL ||
+           strstr(path, "src/core/ig_doc.c") != NULL ||
+           strstr(path, "src/core/ig_builder.c") != NULL ||
+           strstr(path, "src/core/ig_shader_playground.c") != NULL;
 }
 
 /* ==================== C11 Lexer / Token Stream ==================== */
@@ -325,11 +333,62 @@ static size_t find_matching_paren(const lex_result_t *lr, size_t open_idx) {
     return lr->count;
 }
 
+static size_t find_matching_brace(const lex_result_t *lr, size_t open_idx) {
+    int depth = 0;
+    for (size_t i = open_idx; i < lr->count; i++) {
+        if (lr->items[i].kind == TOK_PUNCT) {
+            if (tok_eq(&lr->items[i], "{")) depth++;
+            else if (tok_eq(&lr->items[i], "}")) {
+                depth--;
+                if (depth == 0) return i;
+            }
+        }
+    }
+    return lr->count;
+}
+
 static bool range_has_ok(const lex_result_t *lr, int l0, int l1) {
     for (int ln = l0; ln <= l1; ln++) {
         if (line_is_ok(lr, ln)) return true;
     }
     return false;
+}
+
+static void check_card_raw_border_brace(const char *path, const lex_result_t *lr,
+                                        int report_line, size_t brace_idx) {
+    size_t close_idx = find_matching_brace(lr, brace_idx);
+    if (close_idx >= lr->count) return;
+    if (range_has_ok(lr, report_line, lr->items[close_idx].line)) return;
+
+    bool has_card_bg   = false;
+    bool has_subtle_bd = false;
+    int depth = 0;
+    int field = 0; /* 0 = other, 1 = .bg_tok = ..., 2 = .border_tok = ... */
+    for (size_t j = brace_idx + 1u; j < close_idx; j++) {
+        const token_t *tj = &lr->items[j];
+        if (tj->kind == TOK_PUNCT) {
+            if (tok_eq(tj, "{") || tok_eq(tj, "(")) { depth++; continue; }
+            if (tok_eq(tj, "}") || tok_eq(tj, ")")) { if (depth > 0) depth--; continue; }
+            if (depth == 0 && tok_eq(tj, ",")) { field = 0; continue; }
+            if (depth == 0 && tok_eq(tj, ".") && j + 2u < close_idx &&
+                lr->items[j + 1u].kind == TOK_IDENT && tok_eq(&lr->items[j + 2u], "=")) {
+                if (tok_eq(&lr->items[j + 1u], "bg_tok")) field = 1;
+                else if (tok_eq(&lr->items[j + 1u], "border_tok")) field = 2;
+                else field = 0;
+                j += 2u;
+                continue;
+            }
+        }
+        if (tj->kind == TOK_IDENT) {
+            if (field == 1 && tok_eq(tj, "IG_TOK_SURFACE_CARD"))  has_card_bg = true;
+            if (field == 2 && tok_eq(tj, "IG_TOK_BORDER_SUBTLE")) has_subtle_bd = true;
+        }
+    }
+    if (has_card_bg && has_subtle_bd) {
+        add_finding(path, report_line, "CARD_RAW_BORDER",
+                    "SURFACE_CARD container paired with boxy 4-sided BORDER_SUBTLE stroke",
+                    "Use stepped tonal elevation + .inner_rim = 0.145f (omit BORDER_SUBTLE on cards), or add /* ig-lint-ok: <reason> */.");
+    }
 }
 
 static double parse_tok_double(const token_t *t) {
@@ -367,6 +426,7 @@ static void lint_file(const char *path) {
 
     bool core_file       = is_core_path(path);
     bool internal_file   = is_toolkit_internal_path(path);
+    bool component_file  = is_core_component_path(path);
     bool has_short_names = false;
 
     lex_result_t lr;
@@ -436,6 +496,34 @@ static void lint_file(const char *path) {
                     }
                 }
             }
+        }
+
+        if (internal_file && !component_file) continue;
+
+        /* 2b. CARD_RAW_BORDER: .style = { ... } / (ig_style_t){ ... } pairing SURFACE_CARD + BORDER_SUBTLE
+         * Checked across both user views AND core component files (ig_components.c, ig_doc.c, ig_builder.c, ig_shader_playground.c). */
+        if (i >= 1u && tok_eq(&lr.items[i - 1u], ".") && tok_eq(t, "style") &&
+            i + 2u < lr.count && tok_eq(&lr.items[i + 1u], "=")) {
+            size_t brace_idx = i + 2u;
+            if (brace_idx < lr.count && tok_eq(&lr.items[brace_idx], "(")) {
+                size_t cp = find_matching_paren(&lr, brace_idx);
+                if (cp < lr.count) brace_idx = cp + 1u;
+            }
+            if (brace_idx < lr.count && tok_eq(&lr.items[brace_idx], "{")) {
+                check_card_raw_border_brace(path, &lr, t->line, brace_idx);
+            }
+        } else if (tok_eq(t, "ig_style_t") && i >= 1u && tok_eq(&lr.items[i - 1u], "(") &&
+                   i + 2u < lr.count && tok_eq(&lr.items[i + 1u], ")") &&
+                   tok_eq(&lr.items[i + 2u], "{") &&
+                   !(i >= 3u && tok_eq(&lr.items[i - 2u], "=") && tok_eq(&lr.items[i - 3u], "style"))) {
+            check_card_raw_border_brace(path, &lr, t->line, i + 2u);
+        }
+
+        /* 2c. fg_muted on readable copy (checked across both views AND core component files) */
+        if (tok_eq(t, "fg_muted") && !line_is_ok(&lr, t->line)) {
+            add_finding(path, t->line, "DIM_FG_MUTED",
+                        "ANSI fg_muted used directly in UI view or component",
+                        "Use IG_TOK_FG_SECONDARY or IG_TOK_FG_TERTIARY derived from fg_bright.");
         }
 
         if (internal_file) continue;
@@ -522,13 +610,6 @@ static void lint_file(const char *path) {
                                 "Use semantic IG_TOK_* tokens or ig_tone_t so Dark/Light themes stay atomic.");
                 }
             }
-        }
-
-        /* 7. fg_muted on readable copy */
-        if (tok_eq(t, "fg_muted") && !line_is_ok(&lr, t->line)) {
-            add_finding(path, t->line, "DIM_FG_MUTED",
-                        "ANSI fg_muted used directly in UI view",
-                        "Use IG_TOK_FG_SECONDARY or IG_TOK_FG_TERTIARY derived from fg_bright.");
         }
     }
 

@@ -4640,6 +4640,205 @@ static void test_shader_transpile_glsl_in_memory(void) {
     ig_shader_transpile_result_free(&res);
 }
 
+/* ==================== Mechanical Design-System Audit Checks (SURFACE_UNSEPARATED, CARD_CRAFT, THEME_LADDER) ==================== */
+
+static uint32_t count_audit_code(const ig_audit_report_t *rep, ig_audit_code_t code) {
+    uint32_t n = 0u;
+    for (uint32_t i = 0u; i < rep->count; i++) {
+        if (rep->issues[i].code == code) n++;
+    }
+    return n;
+}
+
+static void broken_ladder_flat_loader(ig_theme_t *th, void *ud) {
+    (void)ud;
+    /* Break monotonic ladder + popover/card separation + bg_dark darker than bg */
+    th->bg_card     = th->bg;
+    th->bg_elevated = th->bg;
+    th->bg_dark     = ig_rgba_hex("#404854", 1.0f);
+}
+
+static void test_mechanical_design_system_checks(void) {
+    /* 1. IG_AUDIT_SURFACE_UNSEPARATED: negative & positive for boxes + inline spans */
+    {
+        ig_ctx_t *ctx = ig_ctx_create();
+        ig_win_t  win = ig_win_create(ctx, "SurfaceSepNeg", 640.0f, 480.0f, 1.0f);
+        IG_MOUNT(ctx, ig_win_root(ctx, win)) {
+            /* Outer proper card */
+            IG_BOX(&(ig_box_t){
+                .layout = { .dir = IG_DIR_COL, .pad = ig_pad_rem(1.0f), .gap = ig_rem(0.75f), .w = ig_pct(100.0f) },
+                .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .elev = IG_ELEV_1, .inner_rim = 0.145f, .radius_rem = 0.65f },
+            }) {
+                /* Bad nested box: SURFACE_CARD directly on SURFACE_CARD, no elev, no border, no light_perim (dark mode) */
+                IG_BOX(&(ig_box_t){
+                    .layout = { .pad = ig_pad_rem(0.6f), .w = ig_rem(12.0f), .h = ig_rem(3.0f) },
+                    .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.45f },
+                }) {}
+                /* Bad inline span pill: SURFACE_CARD pill on SURFACE_CARD parent */
+                ig_node_t t = IG_TEXT("Inline chip", &(ig_text_t){ .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_PRIMARY });
+                ig_text_span_t sp;
+                memset(&sp, 0, sizeof(sp));
+                sp.start  = 0u;
+                sp.len    = 6u;
+                sp.fg_tok = IG_TOK_FG_PRIMARY;
+                sp.bg_tok = IG_TOK_SURFACE_CARD;
+                ig_node_set_text_spans(ctx, t, &sp, 1u);
+            }
+        }
+        ig_layout_solve(ctx, win);
+        ig_audit_report_t rep;
+        ig_audit_report_init(&rep, ig_alloc_default());
+        (void)ig_audit_window(ctx, win, &rep);
+        CHECK(count_audit_code(&rep, IG_AUDIT_SURFACE_UNSEPARATED) >= 2u,
+              "audit(SURFACE_UNSEPARATED): catches blending SURFACE_CARD-on-SURFACE_CARD box AND blending inline span pill");
+        ig_audit_report_free(&rep);
+        ig_ctx_destroy(ctx);
+    }
+
+    /* Positive: separated by tonal step, elev, border, Light light_perim, and distinct inline pill */
+    {
+        ig_ctx_t *ctx = ig_ctx_create();
+        ig_win_t  win = ig_win_create(ctx, "SurfaceSepPos", 640.0f, 480.0f, 1.0f);
+        IG_MOUNT(ctx, ig_win_root(ctx, win)) {
+            IG_BOX(&(ig_box_t){
+                .layout = { .dir = IG_DIR_COL, .pad = ig_pad_rem(1.0f), .gap = ig_rem(0.75f), .w = ig_pct(100.0f) },
+                .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .elev = IG_ELEV_1, .inner_rim = 0.145f, .radius_rem = 0.65f },
+            }) {
+                /* Tonal separation: SURFACE_ELEVATED on SURFACE_CARD */
+                IG_BOX(&(ig_box_t){
+                    .layout = { .pad = ig_pad_rem(0.5f), .w = ig_rem(12.0f), .h = ig_rem(2.5f) },
+                    .style  = { .bg_tok = IG_TOK_SURFACE_ELEVATED, .radius_rem = 0.45f },
+                }) {}
+                /* Elevation separation */
+                IG_BOX(&(ig_box_t){
+                    .layout = { .pad = ig_pad_rem(0.5f), .w = ig_rem(12.0f), .h = ig_rem(2.5f) },
+                    .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .elev = IG_ELEV_1, .inner_rim = 0.145f, .radius_rem = 0.45f },
+                }) {}
+                /* Border separation on recessed SURFACE_BASE well */
+                IG_BOX(&(ig_box_t){
+                    .layout = { .pad = ig_pad_rem(0.5f), .w = ig_rem(12.0f), .h = ig_rem(2.5f) },
+                    .style  = { .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_BORDER_SUBTLE, .border_w = 1.0f, .radius_rem = 0.45f },
+                }) {}
+                /* Distinct inline code pill (SURFACE_HIGHEST on SURFACE_CARD) */
+                ig_node_t t = IG_TEXT("Inline chip", &(ig_text_t){ .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_PRIMARY });
+                ig_text_span_t sp;
+                memset(&sp, 0, sizeof(sp));
+                sp.start  = 0u;
+                sp.len    = 6u;
+                sp.fg_tok = IG_TOK_FG_PRIMARY;
+                sp.bg_tok = IG_TOK_SURFACE_HIGHEST;
+                ig_node_set_text_spans(ctx, t, &sp, 1u);
+            }
+        }
+        ig_layout_solve(ctx, win);
+        ig_audit_report_t rep;
+        ig_audit_report_init(&rep, ig_alloc_default());
+        (void)ig_audit_window(ctx, win, &rep);
+        CHECK(count_audit_code(&rep, IG_AUDIT_SURFACE_UNSEPARATED) == 0u,
+              "audit(SURFACE_UNSEPARATED): passes properly separated tonal/elevated/bordered boxes & inline pills in Dark");
+        /* Also verify Light mode (including light_perim cue!) */
+        ig_theme_set_dark(ctx, false);
+        ig_layout_solve(ctx, win);
+        (void)ig_audit_window(ctx, win, &rep);
+        CHECK(count_audit_code(&rep, IG_AUDIT_SURFACE_UNSEPARATED) == 0u,
+              "audit(SURFACE_UNSEPARATED): passes properly separated boxes & inline pills in Light");
+        ig_audit_report_free(&rep);
+        ig_ctx_destroy(ctx);
+    }
+
+    /* 2. IG_AUDIT_CARD_CRAFT: negative (boxy BORDER_SUBTLE, missing inner_rim, divergent sibling radii/rims) & positive */
+    {
+        ig_ctx_t *ctx = ig_ctx_create();
+        ig_win_t  win = ig_win_create(ctx, "CardCraftNeg", 800.0f, 600.0f, 1.0f);
+        IG_MOUNT(ctx, ig_win_root(ctx, win)) {
+            IG_ROW(&(ig_row_t){ .pad = ig_pad_rem(1.0f), .gap = ig_rem(1.0f), .w = ig_pct(100.0f) }) {
+                /* Card A: boxy BORDER_SUBTLE + missing inner_rim + tiny radius 4px */
+                IG_BOX(&(ig_box_t){
+                    .layout = { .pad = ig_pad_rem(0.75f), .w = ig_rem(12.0f), .h = ig_rem(6.0f) },
+                    .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_BORDER_SUBTLE,
+                                .border_w = 1.0f, .radius_rem = 0.25f },
+                }) {}
+                /* Card B: clean inner_rim + large radius 16px (diverges from Card A by > 4px AND mixes rimmed/unrimmed!) */
+                IG_BOX(&(ig_box_t){
+                    .layout = { .pad = ig_pad_rem(0.75f), .w = ig_rem(12.0f), .h = ig_rem(6.0f) },
+                    .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .elev = IG_ELEV_1,
+                                .inner_rim = 0.145f, .radius_rem = 1.15f },
+                }) {}
+            }
+        }
+        ig_layout_solve(ctx, win);
+        ig_audit_report_t rep;
+        ig_audit_report_init(&rep, ig_alloc_default());
+        (void)ig_audit_window(ctx, win, &rep);
+        CHECK(count_audit_code(&rep, IG_AUDIT_CARD_CRAFT) >= 4u,
+              "audit(CARD_CRAFT): catches boxy BORDER_SUBTLE, missing inner_rim, divergent sibling radii & mixed rims");
+        ig_audit_report_free(&rep);
+        ig_ctx_destroy(ctx);
+    }
+
+    {
+        ig_ctx_t *ctx = ig_ctx_create();
+        ig_win_t  win = ig_win_create(ctx, "CardCraftPos", 800.0f, 600.0f, 1.0f);
+        IG_MOUNT(ctx, ig_win_root(ctx, win)) {
+            IG_ROW(&(ig_row_t){ .pad = ig_pad_rem(1.0f), .gap = ig_rem(1.0f), .w = ig_pct(100.0f) }) {
+                IG_BOX(&(ig_box_t){
+                    .layout = { .pad = ig_pad_rem(0.85f), .w = ig_rem(12.0f), .h = ig_rem(6.0f) },
+                    .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .elev = IG_ELEV_1,
+                                .inner_rim = 0.145f, .radius_rem = 0.65f },
+                }) {}
+                IG_BOX(&(ig_box_t){
+                    .layout = { .pad = ig_pad_rem(0.85f), .w = ig_rem(12.0f), .h = ig_rem(6.0f) },
+                    .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .elev = IG_ELEV_1,
+                                .inner_rim = 0.145f, .radius_rem = 0.65f },
+                }) {}
+            }
+        }
+        ig_layout_solve(ctx, win);
+        ig_audit_report_t rep;
+        ig_audit_report_init(&rep, ig_alloc_default());
+        (void)ig_audit_window(ctx, win, &rep);
+        CHECK(count_audit_code(&rep, IG_AUDIT_CARD_CRAFT) == 0u &&
+              count_audit_code(&rep, IG_AUDIT_SURFACE_UNSEPARATED) == 0u,
+              "audit(CARD_CRAFT): passes matched borderless rimmed Stonebreak Core sibling cards");
+        ig_audit_report_free(&rep);
+        ig_ctx_destroy(ctx);
+    }
+
+    /* 3. IG_AUDIT_THEME_LADDER: all 4 built-in presets pass, broken custom ladder fails */
+    {
+        ig_ctx_t *ctx = ig_ctx_create();
+        ig_win_t  win = ig_win_create(ctx, "ThemeLadder", 480.0f, 360.0f, 1.0f);
+        ig_audit_report_t rep;
+        ig_audit_report_init(&rep, ig_alloc_default());
+
+        static const ig_theme_preset_t k_presets[4] = {
+            IG_PRESET_STONEBREAK_DARK,
+            IG_PRESET_STUDIO_INDIGO,
+            IG_PRESET_STONEBREAK_LIGHT,
+            IG_PRESET_WARM_PAPER,
+        };
+        for (int i = 0; i < 4; i++) {
+            ig_theme_apply_preset(ctx, k_presets[i]);
+            ig_layout_solve(ctx, win);
+            (void)ig_audit_window(ctx, win, &rep);
+            CHECK(count_audit_code(&rep, IG_AUDIT_THEME_LADDER) == 0u,
+                  "audit(THEME_LADDER): all 4 built-in presets satisfy monotonic CIE L* ladder, popover step & dark bg_dark");
+        }
+
+        /* Broken custom ladder via theme loader MUST fail IG_AUDIT_THEME_LADDER */
+        ig_theme_apply_preset(ctx, IG_PRESET_STONEBREAK_DARK);
+        ig_theme_set_loader(ctx, broken_ladder_flat_loader, NULL);
+        ig_theme_reload(ctx);
+        ig_layout_solve(ctx, win);
+        (void)ig_audit_window(ctx, win, &rep);
+        CHECK(count_audit_code(&rep, IG_AUDIT_THEME_LADDER) >= 4u,
+              "audit(THEME_LADDER): catches flattened surface ladder, matching popover/card & inverted bg_dark");
+
+        ig_audit_report_free(&rep);
+        ig_ctx_destroy(ctx);
+    }
+}
+
 int main(void) {
     test_dod_packed_descriptors_and_const_macros();
     test_scene_generational_soa();
@@ -4675,6 +4874,7 @@ int main(void) {
     test_shader_dynamic_resolution_scaling();
     test_shader_deflate_roundtrip();
     test_declarative_router_and_wasm_chunks();
+    test_mechanical_design_system_checks();
 
     printf("test_m1_core: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;

@@ -258,8 +258,8 @@ ig_node_t ig_build_card(ig_ctx_t *ctx, const ig_card_t *spec) {
             ig_node_t b = ig_build_box(ctx, &(ig_box_t){
                 .layout = { .dir = IG_DIR_ROW, .pad = ig_pad_xy_rem(0.26f, 0.12f),
                             .align_x = IG_CENTER, .align_y = IG_CENTER, .no_shrink = true },
-                .style  = { .bg_tok = IG_TOK_SURFACE_TINTED, .border_tok = IG_TOK_NONE,
-                            .border_w = 0.0f, .radius_rem = 0.45f, .inner_rim = 0.08f }
+                .style  = { .bg_tok = IG_TOK_SURFACE_TINTED, .border_tok = IG_TOK_BORDER_SUBTLE,
+                            .border_w = 1.0f, .radius_rem = 0.45f, .inner_rim = 0.08f }
             });
             ig_builder_push(ctx, b);
             ig_build_text(ctx, spec->badge, &(ig_text_t){
@@ -789,8 +789,8 @@ ig_node_t ig_build_slider(ig_ctx_t *ctx, const ig_slider_t *spec) {
     ig_node_t rail = ig_build_box(ctx, &(ig_box_t){
         .layout = { .dir = IG_DIR_ROW, .w = ig_pct(100.0f), .h = ig_rem(0.38f),
                     .align_y = IG_CENTER, .clip_overflow = true },
-        .style  = { .bg_tok = IG_TOK_SURFACE_ELEVATED, .border_tok = IG_TOK_NONE,
-                    .border_w = 0.0f, .radius_rem = 0.25f },
+        .style  = { .bg_tok = IG_TOK_SURFACE_ELEVATED, .border_tok = IG_TOK_BORDER_SUBTLE,
+                    .border_w = 1.0f, .radius_rem = 0.25f },
     });
     ig_node_set_pointer_events(ctx, rail, IG_PE_NONE);
 
