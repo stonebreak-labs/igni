@@ -1026,6 +1026,7 @@ static void home_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                                     ig_node_t cli_docs_btn = IG_BUTTON(&(ig_btn_t){
                                         .label      = "Read CLI & Agent Docs",
                                         .a11y_label = "Read CLI and Agent Workflow documentation",
+                                        .href       = "#/docs/igni-cli",
                                         .icon       = IG_ICON_ARROW_RIGHT,
                                         .variant    = IG_BTN_TINTED,
                                         .on_click   = home_on_go_docs_cli,
@@ -1036,6 +1037,7 @@ static void home_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                                     ig_node_t cli_man_btn = IG_BUTTON(&(ig_btn_t){
                                         .label      = "Why Agent-Native Tooling",
                                         .a11y_label = "Read Engineering Manifesto on Agent-Native Tooling",
+                                        .href       = "#/manifesto#agent-tooling",
                                         .icon       = IG_ICON_INFO,
                                         .variant    = IG_BTN_GHOST,
                                         .on_click   = home_on_go_manifesto_agents,

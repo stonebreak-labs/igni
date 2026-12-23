@@ -480,6 +480,27 @@ static void cw_on_bc_click(ig_ctx_t *ctx, uint32_t index, void *ud) {
     if (index == 0u) site_navigate(app, SITE_ROUTE_HOME, -1);
     else if (index == 1u) site_navigate_comp(app, 0);
 }
+static void cw_format_href(char *buf, size_t cap, uint32_t page_idx) {
+    if (page_idx == 0u || page_idx >= SITE_COMP_COUNT ||
+        strcmp(k_site_comp_meta[page_idx].slug, "overview") == 0) {
+        snprintf(buf, cap, "#/components");
+    } else {
+        snprintf(buf, cap, "#/components/%s", k_site_comp_meta[page_idx].slug);
+    }
+}
+static void cw_wire_bc_hrefs(ig_ctx_t *ctx, ig_node_t bc_row) {
+    static const char *const k_bc_hrefs[2] = { "#/", "#/components" };
+    uint32_t bi = 0u;
+    for (ig_node_t ch = ig_node_first_child(ctx, bc_row);
+         !ig_node_is_null(ch) && bi < 2u;
+         ch = ig_node_next_sibling(ctx, ch)) {
+        ig_a11y_info_t info;
+        if (ig_a11y_get_info(ctx, ch, &info) && info.role == IG_A11Y_ROLE_BUTTON) {
+            ig_a11y_set_role(ctx, ch, IG_A11Y_ROLE_LINK);
+            ig_a11y_set_href(ctx, ch, k_bc_hrefs[bi++]);
+        }
+    }
+}
 static void cw_on_clear_search(ig_ev_t *ev, void *ud) {
     site_app_t *app = (site_app_t *)ud;
     if (ig_doc_is_alive(ev->ctx, app->cw_search_doc)) {
@@ -544,8 +565,13 @@ static void cw_overview_catalog_sync(ig_ctx_t *ctx, void *ud) {
                         .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
                                     .border_w = 0.0f, .radius_rem = 0.65f, .elev = IG_ELEV_1,
                                     .inner_rim = 0.145f },
-                        .role   = IG_A11Y_ROLE_BUTTON, .a11y_label = open_a11y,
+                        .role   = IG_A11Y_ROLE_LINK, .a11y_label = open_a11y,
                     });
+                    {
+                        char card_href[64];
+                        cw_format_href(card_href, sizeof(card_href), it->page_idx);
+                        ig_a11y_set_href(ctx, ccard, card_href);
+                    }
                     ig_a11y_set_states(ctx, ccard, IG_A11Y_STATE_FOCUSABLE, true);
                     ig_node_on(ctx, ccard, IG_EV_CLICK,    false, cw_on_select_page,     &g_cw_nav_uds[it->page_idx]);
                     ig_node_on(ctx, ccard, IG_EV_KEY_DOWN, false, cw_on_select_page_key, &g_cw_nav_uds[it->page_idx]);
@@ -1620,7 +1646,8 @@ static void cw_mount_page_content(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                     /* Breadcrumbs + Sidebar Toggle (shown only when sidebar is collapsed) */
                     IG_ROW(&(ig_row_t){ .gap = ig_rem(0.55f), .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER, .wrap = true, .w = ig_pct(100.0f) }) {
                         const char *bc[3] = { "Igni", "Components", pg->category };
-                        IG_BREADCRUMBS(&(ig_breadcrumbs_t){ .items = bc, .count = 3u, .on_click = cw_on_bc_click, .ud = app });
+                        ig_node_t bc_row = IG_BREADCRUMBS(&(ig_breadcrumbs_t){ .items = bc, .count = 3u, .on_click = cw_on_bc_click, .ud = app });
+                        cw_wire_bc_hrefs(ctx, bc_row);
                         cat_btn = IG_BUTTON(&(ig_btn_t){
                             .label = "Catalog", .a11y_label = "Toggle component wiki sidebar",
                             .icon = IG_ICON_MENU, .variant = IG_BTN_GHOST,
@@ -1697,8 +1724,11 @@ static void cw_mount_page_content(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                     IG_ROW(&(ig_row_t){ .gap = ig_rem(0.75f), .align_x = IG_SPACE_BETWEEN, .wrap = true, .w = ig_pct(100.0f) }) {
                         if (idx > 0u) {
                             const site_comp_page_t *prev_pg = site_get_comp_page(idx - 1u);
+                            char prev_href[64];
+                            cw_format_href(prev_href, sizeof(prev_href), idx - 1u);
                             IG_BUTTON(&(ig_btn_t){
                                 .label = compact ? "Previous" : prev_pg->short_label, .a11y_label = "Previous component page",
+                                .href = prev_href,
                                 .icon = IG_ICON_CHEVRON_LEFT, .variant = IG_BTN_SURFACE,
                                 .on_click = cw_on_prev, .ud = app,
                             });
@@ -1707,8 +1737,11 @@ static void cw_mount_page_content(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                         }
                         if (idx + 1u < SITE_COMP_COUNT) {
                             const site_comp_page_t *next_pg = site_get_comp_page(idx + 1u);
+                            char next_href[64];
+                            cw_format_href(next_href, sizeof(next_href), idx + 1u);
                             IG_BUTTON(&(ig_btn_t){
                                 .label = compact ? "Next" : next_pg->short_label, .a11y_label = "Next component page",
+                                .href = next_href,
                                 .icon = IG_ICON_CHEVRON_RIGHT, .variant = IG_BTN_TINTED,
                                 .on_click = cw_on_next, .ud = app,
                             });
@@ -1810,8 +1843,13 @@ static void cw_sidebar_list_sync(ig_ctx_t *ctx, void *ud) {
                     .style  = { .bg_tok = sel ? IG_TOK_SURFACE_TINTED : IG_TOK_NONE,
                                 .border_tok = IG_TOK_NONE, .border_w = 0.0f,
                                 .radius_rem = 0.38f },
-                    .role   = IG_A11Y_ROLE_BUTTON, .a11y_label = pg->title,
+                    .role   = IG_A11Y_ROLE_LINK, .a11y_label = pg->title,
                 });
+                {
+                    char sb_href[64];
+                    cw_format_href(sb_href, sizeof(sb_href), i);
+                    ig_a11y_set_href(ctx, b, sb_href);
+                }
                 ig_a11y_set_states(ctx, b, IG_A11Y_STATE_FOCUSABLE, true);
                 ig_a11y_set_states(ctx, b, IG_A11Y_STATE_SELECTED, sel);
                 IG_INTO(b) {

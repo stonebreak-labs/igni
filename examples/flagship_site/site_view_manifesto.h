@@ -1341,6 +1341,7 @@ static void manifesto_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                                 IG_BUTTON(&(ig_btn_t){
                                     .label      = "Inspect full codebase breakdown",
                                     .a11y_label = "Inspect full codebase breakdown in Benchmarks",
+                                    .href       = "#/benchmarks",
                                     .icon       = IG_ICON_ARROW_RIGHT,
                                     .variant    = IG_BTN_GHOST,
                                     .on_click   = manifesto_on_go_bench,
@@ -1525,18 +1526,21 @@ static void manifesto_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                         IG_BUTTON(&(ig_btn_t){
                             .label = compact ? "Components" : "Explore Component Wiki",
                             .a11y_label = "Explore Component Wiki",
+                            .href = "#/components",
                             .icon = IG_ICON_LAYERS,
                             .variant = IG_BTN_SOLID, .on_click = manifesto_on_go_comp, .ud = app,
                         });
                         IG_BUTTON(&(ig_btn_t){
                             .label = compact ? "Docs Wiki" : "Read Documentation",
                             .a11y_label = "Read Documentation Wiki",
+                            .href = "#/docs",
                             .icon = IG_ICON_ARROW_RIGHT,
                             .variant = IG_BTN_TINTED, .on_click = manifesto_on_go_docs, .ud = app,
                         });
                         IG_BUTTON(&(ig_btn_t){
                             .label = compact ? "Benchmarks" : "Measured Benchmarks",
                             .a11y_label = "View Verified Benchmarks",
+                            .href = "#/benchmarks",
                             .icon = IG_ICON_ZAP,
                             .variant = IG_BTN_SURFACE, .on_click = manifesto_on_go_bench, .ud = app,
                         });
