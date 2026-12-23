@@ -117,7 +117,7 @@ WASM_OPT_FLAGS   := -Oz --enable-bulk-memory --enable-sign-ext --enable-nontrapp
         wasm wasm-hello wasm-m2 wasm-m3 wasm-site wasm-sdk-objs studio-sdk \
         test-m1 bench-m1 check-m1 check-fast check-explore \
         check-explore-hello check-explore-notes check-explore-sysmon check-explore-site \
-        m2 test-m2 test-m3 test-m3-unit test-m3-journeys \
+        m2 test-m2 test-wayland-layer test-m3 test-m3-unit test-m3-journeys \
         test-m4 test-m10 pkgconfig install check clean clean-core
 
 all: core tools examples $(FULL_LIB) pkgconfig
@@ -273,7 +273,8 @@ PROTO_HDRS := \
 	$(PROTO_OUT)/fractional-scale-v1-client-protocol.h \
 	$(PROTO_OUT)/cursor-shape-v1-client-protocol.h \
 	$(PROTO_OUT)/tablet-unstable-v2-client-protocol.h \
-	$(PROTO_OUT)/text-input-unstable-v3-client-protocol.h
+	$(PROTO_OUT)/text-input-unstable-v3-client-protocol.h \
+	$(PROTO_OUT)/wlr-layer-shell-unstable-v1-client-protocol.h
 
 PROTO_SRCS := \
 	$(PROTO_OUT)/xdg-shell-protocol.c \
@@ -281,7 +282,8 @@ PROTO_SRCS := \
 	$(PROTO_OUT)/fractional-scale-v1-protocol.c \
 	$(PROTO_OUT)/cursor-shape-v1-protocol.c \
 	$(PROTO_OUT)/tablet-unstable-v2-protocol.c \
-	$(PROTO_OUT)/text-input-unstable-v3-protocol.c
+	$(PROTO_OUT)/text-input-unstable-v3-protocol.c \
+	$(PROTO_OUT)/wlr-layer-shell-unstable-v1-protocol.c
 
 PROTO_OBJS := $(patsubst $(PROTO_OUT)/%.c,$(CORE_OBJ_DIR)/%.o,$(PROTO_SRCS))
 
@@ -313,6 +315,11 @@ $(PROTO_OUT)/tablet-unstable-v2-protocol.c: $(WL_PROTO_DIR)/unstable/tablet/tabl
 $(PROTO_OUT)/text-input-unstable-v3-client-protocol.h: $(WL_PROTO_DIR)/unstable/text-input/text-input-unstable-v3.xml | $(PROTO_OUT)
 	$(WAYLAND_SCANNER) client-header $< $@
 $(PROTO_OUT)/text-input-unstable-v3-protocol.c: $(WL_PROTO_DIR)/unstable/text-input/text-input-unstable-v3.xml | $(PROTO_OUT)
+	$(WAYLAND_SCANNER) private-code $< $@
+
+$(PROTO_OUT)/wlr-layer-shell-unstable-v1-client-protocol.h: protocols/wlr-layer-shell-unstable-v1.xml | $(PROTO_OUT)
+	$(WAYLAND_SCANNER) client-header $< $@
+$(PROTO_OUT)/wlr-layer-shell-unstable-v1-protocol.c: protocols/wlr-layer-shell-unstable-v1.xml | $(PROTO_OUT)
 	$(WAYLAND_SCANNER) private-code $< $@
 
 $(CORE_OBJ_DIR)/%-protocol.o: $(PROTO_OUT)/%-protocol.c $(PROTO_HDRS) | $(CORE_OBJ_DIR)
@@ -817,13 +824,30 @@ test-m4: tools examples flagship-mod $(TEST_M4_BIN) $(TEST_SITE_ASAN)
 	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 ./$(TEST_SITE_ASAN)
 	./$(TEST_M4_BIN)
 
+WL_SERVER_CFLAGS := $(shell $(PKG_CONF) --cflags wayland-server 2>/dev/null)
+WL_SERVER_LIBS   := $(shell $(PKG_CONF) --libs wayland-server 2>/dev/null)
+TEST_WL_LAYER_BIN  := $(BIN_DIR)/test_wayland_layer
+TEST_WL_LAYER_ASAN := $(BIN_DIR)/test_wayland_layer_asan
+
 $(TEST_M2_BIN): tests/test_m2_render.c examples/m2_showcase_scene.h examples/flagship_site/site_music_viz.h examples/flagship_site/site_nocturne.h $(M2_TEST_SHADER_HDRS) $(CORE_LIB) $(NATIVE_LIB) | $(BIN_DIR)
 	$(CC) $(NATIVE_CFLAGS) tests/test_m2_render.c $(NATIVE_LIB) $(CORE_LIB) -o $@ $(WL_LIBS)
 
+$(TEST_WL_LAYER_BIN): tests/test_wayland_layer.c $(CORE_LIB) $(NATIVE_LIB) | $(BIN_DIR)
+	$(CC) $(NATIVE_CFLAGS) $(WL_SERVER_CFLAGS) -pthread tests/test_wayland_layer.c $(NATIVE_LIB) $(CORE_LIB) -o $@ $(WL_LIBS) $(WL_SERVER_LIBS)
+
+$(TEST_WL_LAYER_ASAN): tests/test_wayland_layer.c src/backends/vulkan/ig_text_atlas.c src/backends/vulkan/ig_vk.c src/backends/wayland/ig_wayland.c $(PROTO_SRCS) $(M2_SPV_HEADERS) $(ASAN_CORE_OBJ) | $(BIN_DIR)
+	$(CLANG) $(ASAN_CFLAGS) -Iinclude/igni/backends/vulkan -Iinclude/igni/backends/wayland -I$(BUILD_DIR) -I$(PROTO_OUT) $(WL_CFLAGS) $(WL_SERVER_CFLAGS) -pthread \
+		tests/test_wayland_layer.c src/backends/vulkan/ig_text_atlas.c src/backends/vulkan/ig_vk.c src/backends/wayland/ig_wayland.c $(PROTO_SRCS) $(ASAN_CORE_OBJ) \
+		-o $@ $(WL_LIBS) $(WL_SERVER_LIBS)
+
 m2: $(M2_SHOWCASE_BIN)
 
-test-m2: $(TEST_M2_BIN)
+test-wayland-layer: $(TEST_WL_LAYER_BIN)
+	./$(TEST_WL_LAYER_BIN)
+
+test-m2: $(TEST_M2_BIN) $(TEST_WL_LAYER_BIN)
 	./$(TEST_M2_BIN)
+	./$(TEST_WL_LAYER_BIN)
 
 # ── M3: Pure-C11 Unit Tests (gcc, clang, static musl-gcc, ASan+UBSan+LSan) ───
 $(TEST_M3_BIN): tests/test_m3_components.c $(GCC_CORE_LIB) $(CORE_HEADERS) | $(BIN_DIR)

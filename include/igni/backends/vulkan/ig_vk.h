@@ -86,6 +86,7 @@ typedef struct {
 
 typedef struct {
     bool           headless;
+    bool           transparent;
     bool           swap_transfer_src;
     bool           swapchain_out_of_date;
     bool           minimized;
@@ -235,7 +236,12 @@ void           ig_vk_destroy(ig_vk_t *v);
 bool ig_vk_surf_init_wayland(ig_vk_t *v, ig_vk_surf_t *s,
                               struct wl_display *wl_dpy, struct wl_surface *wl_surf,
                               uint32_t phys_w, uint32_t phys_h);
+bool ig_vk_surf_init_wayland_ex(ig_vk_t *v, ig_vk_surf_t *s,
+                                 struct wl_display *wl_dpy, struct wl_surface *wl_surf,
+                                 uint32_t phys_w, uint32_t phys_h, bool transparent);
 bool ig_vk_surf_init_headless(ig_vk_t *v, ig_vk_surf_t *s, uint32_t phys_w, uint32_t phys_h);
+bool ig_vk_surf_init_headless_ex(ig_vk_t *v, ig_vk_surf_t *s,
+                                  uint32_t phys_w, uint32_t phys_h, bool transparent);
 bool ig_vk_surf_resize(ig_vk_t *v, ig_vk_surf_t *s, uint32_t phys_w, uint32_t phys_h);
 void ig_vk_surf_destroy(ig_vk_t *v, ig_vk_surf_t *s);
 
