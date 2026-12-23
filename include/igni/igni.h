@@ -19,6 +19,7 @@
 #include "core/ig_builder.h"
 #include "core/ig_doc.h"
 #include "core/ig_components.h"
+#include "core/ig_router.h"
 #include "core/ig_trace.h"
 #include "core/ig_app.h"
 #include "core/ig_workbench.h"

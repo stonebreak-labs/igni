@@ -148,11 +148,11 @@ void main() {
 
     /* Own rounded-rect SDF mask + ancestor rounded-rect clip mask */
     float d_self = sd_rbox(v_local_px - 0.5 * size_px, 0.5 * size_px, u_radii);
-    float m_self = smoothstep(0.65, -0.65, d_self);
+    float m_self = 1.0 - smoothstep(-0.65, 0.65, d_self);
     vec2 clip_c  = 0.5 * (u_clip_rect.xy + u_clip_rect.zw);
     vec2 clip_h  = max(0.5 * (u_clip_rect.zw - u_clip_rect.xy), vec2(0.0));
     float d_clip = sd_rbox(v_screen_px - clip_c, clip_h, u_clip_radii);
-    float m_clip = smoothstep(0.65, -0.65, d_clip);
+    float m_clip = 1.0 - smoothstep(-0.65, 0.65, d_clip);
     float mask   = m_self * m_clip * clamp(u_flags.x, 0.0, 1.0);
     if (mask <= 0.0005) {
         out_color = vec4(0.0);
@@ -260,7 +260,7 @@ void main() {
 
             if (off == 0) {
                 /* Crisp solid bar body */
-                float cov = smoothstep(0.75, -0.75, d_bar);
+                float cov = 1.0 - smoothstep(-0.75, 0.75, d_bar);
                 float body_a = cov * (is_showcase ? (0.86 + 0.14 * bv) : (0.58 + 0.34 * bv));
                 if (body_a > 0.001) {
                     acc_lin = mix(acc_lin, b_col * (is_dark ? (1.05 + 0.32 * bv) : 0.95), body_a);
@@ -274,7 +274,7 @@ void main() {
                     float d_cap = sd_rbox(v_local_px - vec2(cx_px, py_px),
                                           vec2(0.5 * px_w, 0.5 * cap_h),
                                           vec4(cap_h * 0.5));
-                    float cap_cov = smoothstep(0.7, -0.7, d_cap);
+                    float cap_cov = 1.0 - smoothstep(-0.7, 0.7, d_cap);
                     float cap_glow = exp(-max(d_cap, 0.0) / (4.5 * dpi)) * 0.35 * pv;
                     vec3 cap_col = mix(c_warm, c_hot, 0.45 + 0.45 * pv);
                     acc_lin += cap_col * cap_glow * (is_dark ? 1.0 : 0.45);
@@ -291,7 +291,7 @@ void main() {
                         float d_ref = sd_rbox(v_local_px - r_center,
                                               vec2(0.5 * px_w * 1.04, 0.5 * ref_h),
                                               vec4(1.5 * dpi, 1.5 * dpi, px_rad, px_rad));
-                        float r_cov = smoothstep(1.8 * dpi, -0.6 * dpi, d_ref);
+                        float r_cov = 1.0 - smoothstep(-0.6 * dpi, 1.8 * dpi, d_ref);
                         float decay = exp(-ref_dy / max(0.32 * (1.0 - base_y) * size_px.y, 10.0 * dpi));
                         float r_a = r_cov * decay * (is_dark ? 0.34 : 0.22);
                         acc_lin += mix(c_cool, c_main, 0.35) * r_a;
@@ -304,7 +304,7 @@ void main() {
         /* Showcase luminous baseline hairline */
         if (is_showcase) {
             float dy_line = abs(v_local_px.y - base_y * size_px.y);
-            float h_fade  = smoothstep(0.0, 0.08, v_uv.x) * smoothstep(1.0, 0.92, v_uv.x);
+            float h_fade  = smoothstep(0.0, 0.08, v_uv.x) * (1.0 - smoothstep(0.92, 1.0, v_uv.x));
             float line_c  = exp(-dy_line / (1.1 * dpi)) * h_fade * (is_dark ? 0.45 : 0.28);
             acc_lin += mix(c_main, c_hot, 0.35) * line_c;
             acc_a    = max(acc_a, line_c);
@@ -442,7 +442,7 @@ void main() {
         float r_clamped = clamp(dist, r_in, r_end);
         float seg_d_px = length(vec2(arc_px, (dist - r_clamped) * min_dim));
         float ray_hw = clamp((is_showcase ? 1.75 : 1.5) * dpi, 1.2, 3.2);
-        float ray_cov = smoothstep(ray_hw + 0.7, ray_hw - 0.7, seg_d_px);
+        float ray_cov = 1.0 - smoothstep(ray_hw - 0.7, ray_hw + 0.7, seg_d_px);
         float ray_glow = exp(-(seg_d_px * seg_d_px) / (2.0 * (5.5 * dpi) * (5.5 * dpi))) * (0.22 + 0.40 * rbv);
 
         float t_rad = clamp((dist - r_in) / max(r_max, 0.01), 0.0, 1.0);
@@ -459,7 +459,7 @@ void main() {
         if (rpv > 0.05) {
             float pearl_d_px = length(vec2(arc_px, (dist - r_peak) * min_dim));
             float p_rad = (is_showcase ? 2.1 : 1.7) * dpi;
-            float p_cov = smoothstep(p_rad + 0.7, p_rad - 0.7, pearl_d_px);
+            float p_cov = 1.0 - smoothstep(p_rad - 0.7, p_rad + 0.7, pearl_d_px);
             float p_glw = exp(-pearl_d_px / (4.0 * dpi)) * 0.42 * rpv;
             vec3 p_col = mix(c_warm, c_hot, 0.55 + 0.4 * rpv);
             acc_lin += p_col * p_glw * (is_dark ? 1.0 : 0.45);

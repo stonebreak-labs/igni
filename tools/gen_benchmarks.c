@@ -968,6 +968,29 @@ int main(int argc, char **argv) {
         site_wasm_br  = base.site_wasm_br;
     }
 
+    uint32_t site_chunk_count = 0u;
+    uint64_t site_chunks_raw = 0u, site_chunks_br = 0u;
+    uint64_t site_chunk_min_br = 0u, site_chunk_max_br = 0u;
+    {
+        char chunk_paths[32][512];
+        uint32_t n_chunks = 0u;
+        collect_dir_files("site/chunks", ".wasm", chunk_paths, &n_chunks, 32u);
+        for (uint32_t ci = 0u; ci < n_chunks; ci++) {
+            if (!strstr(chunk_paths[ci], "igni_site_")) continue;
+            uint64_t r = 0u;
+            if (!file_exists_nonempty(chunk_paths[ci], &r)) continue;
+            uint64_t b = measure_compressed_bytes("brotli", chunk_paths[ci]);
+            uint64_t wire = (b > 0u) ? b : measure_compressed_bytes("gzip", chunk_paths[ci]);
+            site_chunk_count++;
+            site_chunks_raw += r;
+            site_chunks_br  += wire;
+            if (site_chunk_min_br == 0u || (wire > 0u && wire < site_chunk_min_br)) site_chunk_min_br = wire;
+            if (wire > site_chunk_max_br) site_chunk_max_br = wire;
+        }
+    }
+    uint64_t site_all_wasm_raw = site_wasm_raw + site_chunks_raw;
+    uint64_t site_all_wasm_br  = (site_wasm_br > 0u ? site_wasm_br : site_wasm_gz) + site_chunks_br;
+
     uint64_t hello_linux = 0u, site_linux = 0u;
     bool native_live = false;
     if (!ci_mode && file_exists_nonempty("bin/release/igni-hello", &hello_linux) &&
@@ -1181,6 +1204,19 @@ int main(int argc, char **argv) {
     snprintf(site_w_br_full_s, sizeof(site_w_br_full_s), "%s (%s %s)",
              site_w_raw_s, site_w_br_s, site_wasm_br > 0u ? "br" : "gz");
 
+    char chunks_raw_s[32], chunks_br_s[32], chunk_min_br_s[32], chunk_max_br_s[32];
+    char all_wasm_raw_s[32], all_wasm_br_s[32];
+    fmt_kb(site_chunks_raw,   chunks_raw_s,   sizeof(chunks_raw_s));
+    fmt_kb(site_chunks_br,    chunks_br_s,    sizeof(chunks_br_s));
+    fmt_kb(site_chunk_min_br, chunk_min_br_s, sizeof(chunk_min_br_s));
+    fmt_kb(site_chunk_max_br, chunk_max_br_s, sizeof(chunk_max_br_s));
+    if (site_all_wasm_raw >= 1024u * 1024u) {
+        fmt_mb(site_all_wasm_raw, all_wasm_raw_s, sizeof(all_wasm_raw_s));
+    } else {
+        fmt_kb(site_all_wasm_raw, all_wasm_raw_s, sizeof(all_wasm_raw_s));
+    }
+    fmt_kb(site_all_wasm_br, all_wasm_br_s, sizeof(all_wasm_br_s));
+
     char hello_lin_s[32], site_lin_s[32], site_lin_mb_s[32], igni_musl_s[32];
     fmt_kb(hello_linux, hello_lin_s, sizeof(hello_lin_s));
     fmt_kb(site_linux,  site_lin_s,  sizeof(site_lin_s));
@@ -1337,6 +1373,16 @@ int main(int argc, char **argv) {
         "#define IG_BENCH_SITE_WASM_BR_STR      \"%s\"\n"
         "#define IG_BENCH_SITE_WASM_FULL_STR    \"%s\"\n"
         "#define IG_BENCH_SITE_WASM_BR_FULL_STR \"%s\"\n"
+        "#define IG_BENCH_SITE_CHUNK_COUNT      %uu\n"
+        "#define IG_BENCH_SITE_CHUNK_COUNT_STR  \"%u\"\n"
+        "#define IG_BENCH_SITE_CHUNKS_RAW_BYTES %lluu\n"
+        "#define IG_BENCH_SITE_CHUNKS_BR_BYTES  %lluu\n"
+        "#define IG_BENCH_SITE_CHUNKS_RAW_STR   \"%s\"\n"
+        "#define IG_BENCH_SITE_CHUNKS_BR_STR    \"%s\"\n"
+        "#define IG_BENCH_SITE_CHUNK_MIN_BR_STR \"%s\"\n"
+        "#define IG_BENCH_SITE_CHUNK_MAX_BR_STR \"%s\"\n"
+        "#define IG_BENCH_SITE_ALL_WASM_RAW_STR \"%s\"\n"
+        "#define IG_BENCH_SITE_ALL_WASM_BR_STR  \"%s\"\n"
         "\n"
         "#define IG_BENCH_HOST_JS_RAW_BYTES     %lluu\n"
         "#define IG_BENCH_HOST_JS_BR_BYTES      %lluu\n"
@@ -1400,6 +1446,10 @@ int main(int argc, char **argv) {
         hello_w_raw_s, hello_w_gz_s, hello_w_br_s, hello_w_full_s, hello_w_br_full_s,
         (unsigned long long)site_wasm_raw, (unsigned long long)site_wasm_gz, (unsigned long long)site_wasm_br,
         site_w_raw_s, site_w_gz_s, site_w_br_s, site_w_full_s, site_w_br_full_s,
+        site_chunk_count, site_chunk_count,
+        (unsigned long long)site_chunks_raw, (unsigned long long)site_chunks_br,
+        chunks_raw_s, chunks_br_s, chunk_min_br_s, chunk_max_br_s,
+        all_wasm_raw_s, all_wasm_br_s,
         (unsigned long long)host_js_raw, (unsigned long long)host_js_br, host_js_raw_s, host_js_br_s,
         (unsigned long long)wgsl_raw, (unsigned long long)wgsl_br,
         (unsigned long long)web_shell_raw, (unsigned long long)web_shell_gz, (unsigned long long)web_shell_br,
@@ -1564,8 +1614,10 @@ int main(int argc, char **argv) {
     printf("gen_benchmarks (%s): wrote %s\n", ci_mode ? "ci" : "local", out_path);
     printf("  LOC:       framework=%s (%s), tools=%s, combined=%s (%s)\n",
            loc_fw_s, loc_fw_short, loc_tools_s, loc_comb_s, loc_comb_short);
-    printf("  WASM:      core=%s, hello=%s, site=%s, studio_cc+sdk=%s br\n",
-           core_pair_s, hello_w_full_s, site_w_full_s, studio_tot_br_s);
+    printf("  WASM:      core=%s, hello=%s, site=%s + %u chunks (%s-%s br; all=%s/%s br), studio_cc+sdk=%s br\n",
+           core_pair_s, hello_w_full_s, site_w_full_s,
+           site_chunk_count, chunk_min_br_s, chunk_max_br_s,
+           all_wasm_raw_s, all_wasm_br_s, studio_tot_br_s);
     printf("  Native:    hello=%s, site=%s (%s), musl igni=%s (cold build %s)\n",
            hello_lin_s, site_lin_s, native_live ? "live" : "baseline", igni_musl_s, build_s_str);
     printf("  Core 100k: mount=%.1f ms (%.1f MB), layout=%.1f ms, subtree=%.2f ms (%uv), paint=%.0f ns, vscroll=%.2f us/fr\n",

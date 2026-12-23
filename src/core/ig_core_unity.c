@@ -19,4 +19,5 @@
 #include "ig_doc.c"
 #include "ig_shader.c"
 #include "ig_components.c"
+#include "ig_router.c"
 #include "ig_trace.c"

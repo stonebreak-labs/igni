@@ -215,7 +215,7 @@ void main() {
     if (max_cr > 0.5) {
         vec2 ch = max((u_clip_rect.zw - u_clip_rect.xy) * 0.5, vec2(0.5));
         float dc = sd_rbox(v_screen_px - (u_clip_rect.xy + ch), ch, u_clip_radii);
-        clip_mask = smoothstep(0.6, -0.6, dc);
+        clip_mask = 1.0 - smoothstep(-0.6, 0.6, dc);
         if (clip_mask <= 0.001) discard;
     } else if (v_screen_px.x < u_clip_rect.x || v_screen_px.y < u_clip_rect.y ||
                v_screen_px.x > u_clip_rect.z || v_screen_px.y > u_clip_rect.w) {
@@ -225,7 +225,7 @@ void main() {
     vec2 sz = max(u_rect_px.zw, vec2(1.0));
     vec2 half_sz = sz * 0.5;
     float d_own = sd_rbox(v_local_px - half_sz, half_sz, u_radii);
-    float own_mask = smoothstep(0.6, -0.6, d_own);
+    float own_mask = 1.0 - smoothstep(-0.6, 0.6, d_own);
     float opacity = clamp(u_flags.x, 0.0, 1.0);
     float mask = clip_mask * own_mask * opacity;
     if (mask <= 0.001) discard;
@@ -388,7 +388,7 @@ void main() {
         float exit_dim   = (u_params[4].x > 0.01) ? clamp(u_params[4].x, 0.50, 1.0) : 1.0;
 
         /* Bounding-radius gated outer dust wisps (skip 75% of screen pixels!) */
-        float dust_env = smoothstep(r_rs * 1.35, r_rs * 2.5, r) * smoothstep(0.75, 0.30, r) * bh_k;
+        float dust_env = smoothstep(r_rs * 1.35, r_rs * 2.5, r) * (1.0 - smoothstep(0.30, 0.75, r)) * bh_k;
         if (dust_env > 0.004 && shadow_occ < 0.99) {
             float sp_ph  = ang * 3.0 + log(max(r_g, 0.02)) * 5.0 - swirl_tm * 0.42;
             float dust_n = plasma_fbm2(vec2(cos(sp_ph) * 1.6, sin(sp_ph) * 1.6) + vec2(r_g * 3.5, -swirl_tm * 0.16));
@@ -428,7 +428,7 @@ void main() {
         if (rd_n > 0.94 && rd_n < 4.62) {
             float disk_env = smoothstep(0.95, 1.24, rd_n)
                            * exp(-max(rd_n - 1.24, 0.0) * 0.78)
-                           * smoothstep(4.6, 2.6, rd_n);
+                           * (1.0 - smoothstep(2.6, 4.6, rd_n));
             if (disk_env > 0.004) {
                 float ang_d     = atan(q_disk.y, q_disk.x);
                 float streaks   = disk_plasma_filaments(ang_d, rd_n, swirl_tm, false);

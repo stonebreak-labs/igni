@@ -2122,11 +2122,12 @@ static void wl_handle_ctl_client(ig_wl_backend_t *be, int cfd) {
     } else if (strncmp(line, "route ", 6) == 0) {
         char hash[256];
         ctl_unquote_copy(line + 6, hash, sizeof(hash));
-        if (!be->on_route) {
+        if (!be->on_route && !ig_ctx_has_router(ctx)) {
             ig_str_buf_set_cstr(&resp, "{\"ok\":false,\"error\":\"app does not register on_route\"}\n");
         } else {
             snprintf(be->current_route, sizeof(be->current_route), "%s", hash);
-            be->on_route(ctx, hash, be->on_route_ud);
+            if (be->on_route) be->on_route(ctx, hash, be->on_route_ud);
+            else              ig_ctx_router_dispatch_external(ctx, hash);
             ctl_settle_frame(be);
             ig_str_buf_set_cstr(&resp, "{\"ok\":true,\"route\":");
             ctl_json_append_escaped(&resp, be->current_route);
@@ -3470,8 +3471,9 @@ static void ig_app_wl_on_mount(ig_ctx_t *ctx, ig_win_t win, void *ud) {
     ig_app_wl_wrap_t *w = (ig_app_wl_wrap_t *)ud;
     if (!w || !w->desc) return;
     if (w->desc->on_mount) w->desc->on_mount(ctx, win, w->desc->ud);
-    if (w->initial_route && w->desc->on_route) {
-        w->desc->on_route(ctx, w->initial_route, w->desc->ud);
+    if (w->initial_route) {
+        if (w->desc->on_route) w->desc->on_route(ctx, w->initial_route, w->desc->ud);
+        else                   ig_ctx_router_dispatch_external(ctx, w->initial_route);
     }
 }
 

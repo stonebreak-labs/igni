@@ -1321,8 +1321,31 @@ static void bench_mount_footnote(ig_ctx_t *ctx, const char *text, bool on_card, 
     }
 }
 
+static void bench_ensure_init(ig_ctx_t *ctx, site_app_t *app) {
+    if (!ctx || !app || app->bench_inited) return;
+    ig_scope_t sc = ig_scope_is_alive(ctx, app->app_scope) ? app->app_scope : ig_scope_current(ctx);
+    ig_scope_push(ctx, sc);
+
+    app->bench_sig_status  = ig_sig_str(ctx, "Ready - click 'Run 10,000-Signal Reactive Flush' to benchmark live.");
+    app->bench_node_status = ig_sig_str(ctx, "Ready - click 'Mount & Dispose 1,000 Retained Nodes' to measure SoA pools.");
+    app->bench_spark_ver   = ig_sig_i32(ctx, 0);
+    app->bench_has_data    = ig_sig_bool(ctx, true);
+    static const float k_bench_seed[16] = {
+        56.0f, 52.0f, 59.0f, 49.0f, 54.0f, 61.0f, 50.0f, 55.0f,
+        48.0f, 53.0f, 58.0f, 51.0f, 49.0f, 56.0f, 52.0f, 50.0f
+    };
+    memcpy(app->bench_samples, k_bench_seed, sizeof(k_bench_seed));
+    app->studio_vlist_total = ig_sig_i32(ctx, 100000);
+    app->studio_vlist_sel   = ig_sig_i32(ctx, 0);
+    app->studio_vlist_info  = ig_sig_str(ctx, "100,000-row virtual list - scroll to see live mounted slot count.");
+
+    ig_scope_pop(ctx);
+    app->bench_inited = true;
+}
+
 static void bench_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
     site_app_t *app = (site_app_t *)ud;
+    bench_ensure_init(ctx, app);
     float win_w = 1280.0f, win_h = 800.0f;
     ig_win_size(ctx, app->win, &win_w, &win_h);
     bool compact = (ig_breakpoint(ig_ctx_tokens(ctx), win_w) <= IG_BP_SM);

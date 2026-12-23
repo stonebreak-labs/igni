@@ -10,6 +10,7 @@
  * Preserves the active route across every sub-second .so hot-reload!
  */
 #define _POSIX_C_SOURCE 200809L
+#define IG_WORKBENCH_MODULE 1
 
 #include "site_scene.h"
 #include <igni/core/ig_workbench.h>
@@ -29,29 +30,9 @@ static void flagship_mod_init(ig_ctx_t *ctx, void *st_raw) {
 
 static void flagship_mod_save_route(flagship_mod_state_t *s, ig_ctx_t *ctx) {
     if (!s || !ctx) return;
-    if (ig_sig_is_alive(ctx, s->app.route_sig)) {
-        int32_t r = ig_sig_get_i32(ctx, s->app.route_sig);
-        int32_t c = ig_sig_is_alive(ctx, s->app.comp_idx_sig) ? ig_sig_get_i32(ctx, s->app.comp_idx_sig) : 0;
-        int32_t e = ig_sig_is_alive(ctx, s->app.ex_idx_sig)   ? ig_sig_get_i32(ctx, s->app.ex_idx_sig)   : 0;
-        int32_t d = ig_sig_is_alive(ctx, s->app.doc_idx_sig)  ? ig_sig_get_i32(ctx, s->app.doc_idx_sig)  : 0;
-        if (r == (int32_t)SITE_ROUTE_MANIFESTO) {
-            snprintf(s->saved_route, sizeof(s->saved_route), "#/manifesto");
-        } else if (r == (int32_t)SITE_ROUTE_COMPONENTS) {
-            const site_comp_page_t *cp = site_get_comp_page((uint32_t)(c >= 0 ? c : 0));
-            snprintf(s->saved_route, sizeof(s->saved_route), "#/components/%s", cp ? cp->slug : "buttons");
-        } else if (r == (int32_t)SITE_ROUTE_EXAMPLES) {
-            const site_ex_page_t *ep = site_get_ex_page((uint32_t)(e >= 0 ? e : 0));
-            snprintf(s->saved_route, sizeof(s->saved_route), "#/examples/%s", ep ? ep->slug : "topology");
-        } else if (r == (int32_t)SITE_ROUTE_DOCS) {
-            const site_doc_page_t *dp = site_get_doc_page((uint32_t)(d >= 0 ? d : 0));
-            snprintf(s->saved_route, sizeof(s->saved_route), "#/docs/%s", dp ? dp->slug : "quick-start");
-        } else if (r == (int32_t)SITE_ROUTE_BENCHMARKS) {
-            snprintf(s->saved_route, sizeof(s->saved_route), "#/benchmarks");
-        } else if (r == (int32_t)SITE_ROUTE_STUDIO) {
-            snprintf(s->saved_route, sizeof(s->saved_route), "#/studio");
-        } else {
-            snprintf(s->saved_route, sizeof(s->saved_route), "#/");
-        }
+    const char *p = ig_router_path(ctx);
+    if (p && p[0]) {
+        snprintf(s->saved_route, sizeof(s->saved_route), "#%s", p);
     }
 }
 

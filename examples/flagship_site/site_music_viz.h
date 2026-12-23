@@ -4,15 +4,7 @@
 #include <igni/igni.h>
 #include <math.h>
 #include <string.h>
-
-/* Backend-guarded shader payloads: WGSL/GLSL ES 3.00 only on __wasm__, SPIR-V only on native. */
-#ifdef __wasm__
-#include "shaders/music_viz_web.h"
-#else
-static const uint32_t k_music_viz_frag_spv[] =
-#include "shaders/music_viz.frag.spv.h"
-;
-#endif
+#include "shaders/music_viz.h"
 
 typedef struct {
     float  bars[24];
@@ -27,20 +19,7 @@ typedef struct {
 } site_viz_sim_t;
 
 static inline ig_shader_t site_music_viz_register(ig_ctx_t *ctx) {
-    ig_shader_desc_t desc = {
-        .name             = "swampbox.music_viz",
-#ifdef __wasm__
-        .spirv_words      = NULL,
-        .spirv_word_count = 0u,
-        .wgsl_src         = k_music_viz_wgsl,
-        .glsl_es300_src   = k_music_viz_webgl2,
-#else
-        .spirv_words      = k_music_viz_frag_spv,
-        .spirv_word_count = (uint32_t)(sizeof(k_music_viz_frag_spv) / sizeof(k_music_viz_frag_spv[0])),
-        .wgsl_src         = NULL,
-        .glsl_es300_src   = NULL,
-#endif
-    };
+    ig_shader_desc_t desc = ig_shader_desc_music_viz("swampbox.music_viz");
     return ig_shader_register(ctx, &desc);
 }
 

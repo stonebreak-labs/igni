@@ -2840,3 +2840,27 @@ bool ig_ab_preview_set_now(ig_ctx_t *ctx, ig_sig_t sig, int32_t value) {
     ctx->batch_depth = saved_batch;
     return changed;
 }
+
+/* ==================== Zero-Cost Backend->Router Dispatchers ==================== */
+
+bool ig_ctx_has_router(const ig_ctx_t *ctx) {
+    return ctx && ctx->router_ptr != NULL;
+}
+
+void ig_ctx_router_dispatch_external(ig_ctx_t *ctx, const char *raw) {
+    if (ctx && ctx->router_handle_external) {
+        ctx->router_handle_external(ctx, raw);
+    }
+}
+
+void ig_ctx_router_dispatch_chunk_ready(ig_ctx_t *ctx, const char *chunk, ig_mount_fn fn) {
+    if (ctx && ctx->router_on_chunk_ready) {
+        ctx->router_on_chunk_ready(ctx, chunk, fn);
+    }
+}
+
+void ig_ctx_router_dispatch_chunk_error(ig_ctx_t *ctx, const char *chunk, const char *err) {
+    if (ctx && ctx->router_on_chunk_error) {
+        ctx->router_on_chunk_error(ctx, chunk, err);
+    }
+}

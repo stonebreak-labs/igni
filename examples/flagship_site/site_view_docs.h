@@ -3,7 +3,7 @@
 
 #include "site_state.h"
 #include "site_benchmarks_data.h"
-#include "site_api_data.h"
+#include "site_data/site_api_blob_z.h"
 
 #include <ctype.h>
 
@@ -65,7 +65,7 @@ static int32_t docs_api_find_sym(const char *tok, size_t len) {
     if (id_len < 2u) return -1;
 
     for (uint32_t i = 0u; i < SITE_API_SYM_COUNT; i++) {
-        const char *name = k_site_api_syms[i].name;
+        const char *name = site_get_api_sym(i)->name;
         if (strlen(name) == id_len && memcmp(name, tok, id_len) == 0) {
             return (int32_t)i;
         }
@@ -246,7 +246,7 @@ static void docs_qd_on_open_in_api(ig_ev_t *ev, void *ud) {
     docs_sym_ud_t *su = (docs_sym_ud_t *)ud;
     if (!su || !su->drt || su->sym_idx < 0 || (uint32_t)su->sym_idx >= SITE_API_SYM_COUNT) return;
     docs_rt_t *drt = su->drt;
-    const site_api_sym_t *sym = &k_site_api_syms[su->sym_idx];
+    const site_api_sym_t *sym = site_get_api_sym((uint32_t)su->sym_idx);
     drt->qd_card_node = IG_NODE_NULL;
     drt->api_syncing  = true;
     if (ig_doc_is_alive(ev->ctx, drt->api_search_doc)) {
@@ -266,7 +266,7 @@ static void docs_qd_on_read_chapter(ig_ev_t *ev, void *ud) {
     docs_sym_ud_t *su = (docs_sym_ud_t *)ud;
     if (!su || !su->drt || su->sym_idx < 0 || (uint32_t)su->sym_idx >= SITE_API_SYM_COUNT) return;
     docs_rt_t *drt = su->drt;
-    int32_t ch_idx = docs_find_chapter_by_slug(k_site_api_syms[su->sym_idx].chapter_slug);
+    int32_t ch_idx = docs_find_chapter_by_slug(site_get_api_sym((uint32_t)su->sym_idx)->chapter_slug);
     drt->qd_card_node = IG_NODE_NULL;
     ig_set(ev->ctx, drt->qd_sym_idx, -1);
     site_navigate(drt->app, SITE_ROUTE_DOCS, ch_idx);
@@ -475,7 +475,7 @@ static void docs_qd_sync_card_layout(ig_ctx_t *ctx, docs_rt_t *drt) {
     if (sym_idx < 0 || (uint32_t)sym_idx >= SITE_API_SYM_COUNT) return;
     if (!ig_node_is_alive(ctx, drt->qd_card_node)) return;
 
-    docs_qd_geom_t g = docs_qd_compute_geom(ctx, drt, &k_site_api_syms[sym_idx]);
+    docs_qd_geom_t g = docs_qd_compute_geom(ctx, drt, site_get_api_sym((uint32_t)sym_idx));
     float w_rem = g.pop_w_px / g.rem_px;
     float h_rem = g.card_max_h / g.rem_px;
     float x_rem = g.pos_x / g.rem_px;
@@ -519,7 +519,7 @@ static void docs_mount_quickdoc_slot(ig_ctx_t *ctx, ig_node_t parent, void *ud) 
         return;
     }
 
-    const site_api_sym_t *sym = &k_site_api_syms[sym_idx];
+    const site_api_sym_t *sym = site_get_api_sym((uint32_t)sym_idx);
     docs_qd_geom_t g = docs_qd_compute_geom(ctx, drt, sym);
     bool any_rel = g.any_rel;
     float w_rem = g.pop_w_px / g.rem_px;
@@ -639,10 +639,11 @@ static void docs_mount_quickdoc_slot(ig_ctx_t *ctx, ig_node_t parent, void *ud) 
                             if (!su) continue;
                             su->drt     = drt;
                             su->sym_idx = (int32_t)ri;
+                            const site_api_sym_t *rsym = site_get_api_sym((uint32_t)ri);
                             char r_a11y[96];
-                            snprintf(r_a11y, sizeof(r_a11y), "Inspect related symbol %s", k_site_api_syms[ri].name);
+                            snprintf(r_a11y, sizeof(r_a11y), "Inspect related symbol %s", rsym->name);
                             IG_BUTTON(&(ig_btn_t){
-                                .label = k_site_api_syms[ri].name,
+                                .label = rsym->name,
                                 .a11y_label = r_a11y,
                                 .variant = IG_BTN_SURFACE,
                                 .on_click = docs_qd_on_switch_sym, .ud = su,
@@ -1812,7 +1813,7 @@ static void docs_api_on_clear(ig_ev_t *ev, void *ud) {
 static void docs_api_on_jump_guide(ig_ev_t *ev, void *ud) {
     docs_sym_ud_t *su = (docs_sym_ud_t *)ud;
     if (!su || !su->drt || su->sym_idx < 0 || (uint32_t)su->sym_idx >= SITE_API_SYM_COUNT) return;
-    int32_t ch = docs_find_chapter_by_slug(k_site_api_syms[su->sym_idx].chapter_slug);
+    int32_t ch = docs_find_chapter_by_slug(site_get_api_sym((uint32_t)su->sym_idx)->chapter_slug);
     site_navigate(su->drt->app, SITE_ROUTE_DOCS, ch);
     (void)ev;
 }
@@ -1847,7 +1848,7 @@ static void docs_api_mount_results(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
 
     uint32_t match_count = 0u;
     for (uint32_t i = 0u; i < SITE_API_SYM_COUNT; i++) {
-        if (docs_api_sym_matches(&k_site_api_syms[i], q, cat_idx)) match_count++;
+        if (docs_api_sym_matches(site_get_api_sym(i), q, cat_idx)) match_count++;
     }
 
     char count_buf[96];
@@ -1885,8 +1886,9 @@ static void docs_api_mount_results(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                     const char *cat_name = k_site_api_cats[ci];
                     uint32_t cat_hits = 0u;
                     for (uint32_t i = 0u; i < SITE_API_SYM_COUNT; i++) {
-                        if (strcmp(k_site_api_syms[i].category, cat_name) == 0 &&
-                            docs_api_sym_matches(&k_site_api_syms[i], q, cat_idx)) {
+                        const site_api_sym_t *csym = site_get_api_sym(i);
+                        if (strcmp(csym->category, cat_name) == 0 &&
+                            docs_api_sym_matches(csym, q, cat_idx)) {
                             cat_hits++;
                         }
                     }
@@ -1906,7 +1908,7 @@ static void docs_api_mount_results(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                         }
 
                         for (uint32_t i = 0u; i < SITE_API_SYM_COUNT; i++) {
-                            const site_api_sym_t *sym = &k_site_api_syms[i];
+                            const site_api_sym_t *sym = site_get_api_sym(i);
                             if (strcmp(sym->category, cat_name) != 0) continue;
                             if (!docs_api_sym_matches(sym, q, cat_idx)) continue;
 
@@ -2509,7 +2511,7 @@ static void docs_mount_sidebar(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                                 .w = ig_pct(100.0f), .no_shrink = true },
                 }) {
                     IG_TEXT("HANDBOOK & API", &(ig_text_t){
-                        .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY, .monospace = true,
+                        .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY, .monospace = true, .non_selectable = true,
                     });
                     ig_node_t cbtn = IG_ICON_BUTTON(&(ig_icon_btn_t){
                         .icon = IG_ICON_CHEVRON_LEFT, .a11y_label = "Collapse documentation sidebar",
@@ -2545,7 +2547,7 @@ static void docs_mount_sidebar(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                                 IG_BOX(&(ig_box_t){ .layout = { .pad = ig_pad_trbl_rem(0.55f, 0.2f, 0.14f, 0.35f) } }) {
                                     IG_TEXT(pg->section, &(ig_text_t){
                                         .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY,
-                                        .monospace = true, .overflow = IG_TEXT_ELLIPSIS,
+                                        .monospace = true, .overflow = IG_TEXT_ELLIPSIS, .non_selectable = true,
                                     });
                                 }
                             }
@@ -2644,8 +2646,65 @@ static void docs_resize_effect(ig_ctx_t *ctx, void *ud) {
     }
 }
 
+static void docs_ensure_init(ig_ctx_t *ctx, site_app_t *app) {
+    if (!ctx || !app || app->docs_inited) return;
+    ig_scope_t sc = ig_scope_is_alive(ctx, app->app_scope) ? app->app_scope : ig_scope_current(ctx);
+    ig_scope_push(ctx, sc);
+
+    app->doc0_clicks      = ig_sig_i32(ctx, 1);
+    app->doc0_energy      = ig_sig_f32(ctx, 0.72f);
+    app->doc0_summary     = ig_memo_str(ctx, doc0_compute_summary, app);
+
+    app->doc1_rev         = ig_sig_i32(ctx, 0);
+    app->doc1_pool_txt    = ig_memo_str(ctx, doc1_compute_pool, app);
+
+    app->doc2_show_panel  = ig_sig_bool(ctx, true);
+    app->doc2_paint_pulse = ig_sig_i32(ctx, 0);
+    app->doc2_list.count    = 3u;
+    app->doc2_list.next_key = 4u;
+    app->doc2_list.items[0] = (site_for_item_t){ 1u, "Signal Atom #1",  88 };
+    app->doc2_list.items[1] = (site_for_item_t){ 2u, "Derived Memo #2", 95 };
+    app->doc2_list.items[2] = (site_for_item_t){ 3u, "Effect Binding #3", 99 };
+    app->doc2_list_sig   = ig_sig_ptr(ctx, &app->doc2_list);
+    app->doc2_status_txt = ig_memo_str(ctx, doc2_compute_status, app);
+
+    app->doc3_cols_mode = ig_sig_i32(ctx, 2);
+    app->doc3_gap_mode  = ig_sig_i32(ctx, 1);
+
+    app->doc4_elev   = ig_sig_i32(ctx, 2);
+    app->doc4_blur   = ig_sig_f32(ctx, 18.0f);
+    app->doc4_radial = ig_sig_bool(ctx, false);
+
+    app->doc5_editor_doc = ig_doc_create(ctx,
+        "/* Live Gap-Buffer Editor (ig_doc_t) */\n"
+        "#include <igni/igni.h>\n"
+        "\n"
+        "static int32_t igni_hz(void) {\n"
+        "    const char *mode = \"4x MSAA Linear\";\n"
+        "    return 144; /* zero layout passes */\n"
+        "}\n");
+    app->doc5_metrics_txt = ig_memo_str(ctx, doc5_compute_metrics, app);
+
+    app->doc6_tab     = ig_sig_i32(ctx, 0);
+    app->doc6_seg     = ig_sig_i32(ctx, 0);
+    app->doc6_sel     = ig_sig_i32(ctx, 0);
+    app->doc6_chk     = ig_sig_bool(ctx, true);
+    app->doc6_sw      = ig_sig_bool(ctx, true);
+    app->doc6_prog    = ig_sig_f32(ctx, 0.78f);
+    app->doc6_acc     = ig_sig_bool(ctx, true);
+    app->doc6_modal   = ig_sig_bool(ctx, false);
+    app->doc6_drawer  = ig_sig_bool(ctx, false);
+    app->doc6_popover = ig_sig_bool(ctx, false);
+
+    app->doc7_wcag_txt = ig_memo_str(ctx, doc7_compute_wcag, app);
+
+    ig_scope_pop(ctx);
+    app->docs_inited = true;
+}
+
 static void docs_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
     site_app_t *app = (site_app_t *)ud;
+    docs_ensure_init(ctx, app);
     bool compact = (ig_node_breakpoint(ctx, parent) <= IG_BP_MD);
     ig_sig_set_bool(ctx, app->docs_sidebar_sig, !compact);
 

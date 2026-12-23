@@ -122,10 +122,11 @@ static const char *const k_cli_json =
     "  \"version\": \"" IGNI_VERSION "\",\n"
     "  \"cli\": \"igni\",\n"
     "  \"cli_flags\": [\"--size WxH\", \"--font-size N\", \"--zoom F\", \"--reduced-motion\", \"--dark\", \"--light\", \"--theme dark|light\", \"--dpi S\", \"--route HASH\", \"--headless\", \"--audit-json\", \"--dump-tree\", \"--trace-json\", \"--render-png PATH\", \"--ctl-sock PATH\"],\n"
-    "  \"tool_count\": 10,\n"
+    "  \"tool_count\": 11,\n"
     "  \"tools\": [\n"
     "    {\"name\": \"igni init\", \"summary\": \"Pure-.c project scaffolder (<hello|dashboard|editor> <dir>)\"},\n"
     "    {\"name\": \"igni lint\", \"summary\": \"Token-aware multi-line C11 static design-system & core-isolation linter (--json)\"},\n"
+    "    {\"name\": \"igni shader\", \"summary\": \"Single-source GLSL 450 fragment shader scaffolder, portable-subset linter, WGSL/WebGL2/SPIR-V transpiler, minifier & DEFLATE C11 header packer (init, check, compile, --json)\"},\n"
     "    {\"name\": \"igni verify\", \"summary\": \"Parallel multi-core matrix auditor across views x viewports x fractional DPI (--dpi) x fonts x themes (--wcag-200, --json) plus pure-C11 Native-vs-Browser mechanical parity gate (--wasm <site_dir>, --browser auto|chromium|zen|all, --settled-hash, --max-rect-delta, --max-mae, --no-zoom-out, --require-webgpu, --require-zen)\"},\n"
     "    {\"name\": \"igni audit\", \"summary\": \"1-command multi-route headless audit + Dark<->Light roundtrip + anti-flicker + --explore zero-script stateful WCAG 2.2 AA UI explorer\"},\n"
     "    {\"name\": \"igni ctl\", \"summary\": \"Playwright-grade pure-C11 live driver & one-command headless runner (run, dpi, locators, hover-label, move-sweep, drag-label, touch-down/move/up/cancel, touch-tap, touch-swipe, wait, screenshot-node, screenshot-full, comments, assertions, trace, PNG diff/filmstrip)\"},\n"
@@ -224,7 +225,7 @@ static const char *const k_full_tail =
     "  ],\n"
     "  \"cli\": \"igni\",\n"
     "  \"cli_flags\": [\"--size WxH\", \"--font-size N\", \"--zoom F\", \"--reduced-motion\", \"--dark\", \"--light\", \"--theme dark|light\", \"--dpi S\", \"--route HASH\", \"--headless\", \"--audit-json\", \"--dump-tree\", \"--trace-json\", \"--render-png PATH\", \"--ctl-sock PATH\"],\n"
-    "  \"tools\": [\"igni init\", \"igni lint\", \"igni verify\", \"igni audit\", \"igni ctl\", \"igni workbench\", \"igni doc\", \"igni schema\", \"igni doctor\", \"igni learn\"]\n"
+    "  \"tools\": [\"igni init\", \"igni lint\", \"igni shader\", \"igni verify\", \"igni audit\", \"igni ctl\", \"igni workbench\", \"igni doc\", \"igni schema\", \"igni doctor\", \"igni learn\"]\n"
     "}\n";
 
 static bool str_icontains(const char *hay, const char *needle) {

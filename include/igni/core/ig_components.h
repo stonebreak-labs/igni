@@ -145,9 +145,10 @@ typedef struct {
 typedef struct {
     const char *label;
     ig_icon_t  icon;
-    const char *shortcut;    /* optional right-aligned hint in dropdown menu */
-    ig_ev_fn   on_select;
+    const char *shortcut;      /* optional right-aligned hint in dropdown menu */
+    ig_ev_fn   on_select;      /* optional; if NULL and prefetch_path set, calls ig_router_go() */
     void       *ud;
+    const char *prefetch_path; /* optional route path to prefetch on hover/focus (lazy WASM chunk) */
 } ig_nav_item_t;
 
 typedef struct {

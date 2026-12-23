@@ -67,6 +67,7 @@ CORE_HEADERS := \
 	include/igni/core/ig_doc.h \
 	include/igni/core/ig_shader.h \
 	include/igni/core/ig_components.h \
+	include/igni/core/ig_router.h \
 	include/igni/core/ig_trace.h \
 	include/igni/core/ig_app.h \
 	include/igni/core/ig_workbench.h
@@ -89,6 +90,7 @@ CORE_SRCS := \
 	src/core/ig_doc.c \
 	src/core/ig_shader.c \
 	src/core/ig_components.c \
+	src/core/ig_router.c \
 	src/core/ig_trace.c
 
 CORE_BASES      := $(notdir $(CORE_SRCS:.c=.o))
@@ -236,8 +238,14 @@ M2_SPV_HEADERS := \
 	$(SHADER_OUT)/ui_blur.frag.spv.h \
 	$(SHADER_OUT)/ui_shader.vert.spv.h
 
-$(SHADER_OUT)/%.spv.h: shaders/% | $(SHADER_OUT)
-	$(GLSLC) -Os -mfmt=c $< -o $@
+PACK_SPV_BIN := $(BIN_DIR)/pack_spv
+
+$(PACK_SPV_BIN): tools/pack_spv.c tools/ig_deflate.c tools/ig_deflate.h tools/ig_minipng.c tools/ig_minipng.h | $(BIN_DIR)
+	$(CC) $(STRICT_C11) -O2 tools/pack_spv.c tools/ig_deflate.c tools/ig_minipng.c -o $@
+
+$(SHADER_OUT)/%.spv.h: shaders/% $(PACK_SPV_BIN) | $(SHADER_OUT)
+	$(GLSLC) -Os $< -o $(SHADER_OUT)/$*.spv
+	./$(PACK_SPV_BIN) $(SHADER_OUT)/$*.spv $@ k_$(subst .,_,$*)_spv
 
 PROTO_HDRS := \
 	$(PROTO_OUT)/xdg-shell-client-protocol.h \
@@ -324,8 +332,8 @@ $(PC_FILE): Makefile include/igni/core/ig_version.h | $(BUILD_DIR)
 		'Name: igni' \
 		'Description: Pure ISO C11 Data-Oriented Retained UI Framework (Stonebreak Labs)' \
 		'Version: $(VERSION)' \
-		'Requires.private: $(WL_PKGS)' \
-		'Libs: -L$${libdir} -ligni -lm' \
+		'Requires: $(WL_PKGS)' \
+		'Libs: -L$${libdir} -ligni -lm -ldl' \
 		'Cflags: -I$${includedir}' > $@
 
 pkgconfig: $(PC_FILE)
@@ -333,7 +341,7 @@ pkgconfig: $(PC_FILE)
 # ── M12c: Unified Pure-C11 `igni` CLI (All 10 Commands in ONE Executable) ────
 IGNI_BIN       := $(BIN_DIR)/igni
 IGNI_OBJ_DIR   := $(CORE_OBJ_DIR)/tools
-IGNI_HDR       := tools/igni_cmds.h include/igni/core/ig_version.h
+IGNI_HDR       := tools/igni_cmds.h tools/igni_cli_catalog.h include/igni/core/ig_version.h
 
 GEN_DOC_BLOB_BIN := $(BIN_DIR)/gen_doc_blob
 DOC_BLOB_HDR     := $(BUILD_DIR)/igni_doc_blob_z.h
@@ -343,17 +351,19 @@ DOC_BLOB_DEPS    := examples/flagship_site/site_docs_data.h \
                     examples/flagship_site/site_benchmarks_data.h \
                     tools/ig_doc_blob.h tools/ig_minipng.h
 
-$(GEN_DOC_BLOB_BIN): tools/gen_doc_blob.c tools/ig_minipng.c $(DOC_BLOB_DEPS) $(CORE_HEADERS) | $(BIN_DIR)
-	$(CC) $(STRICT_C11) -O2 -Iinclude -Iinclude/igni/core tools/gen_doc_blob.c tools/ig_minipng.c -o $@
+$(GEN_DOC_BLOB_BIN): tools/gen_doc_blob.c tools/ig_deflate.c tools/ig_deflate.h tools/ig_minipng.c $(DOC_BLOB_DEPS) $(CORE_HEADERS) | $(BIN_DIR)
+	$(CC) $(STRICT_C11) -O2 -Iinclude -Iinclude/igni/core tools/gen_doc_blob.c tools/ig_deflate.c tools/ig_minipng.c -o $@
 
 $(DOC_BLOB_HDR): $(GEN_DOC_BLOB_BIN) | $(BUILD_DIR)
 	./$(GEN_DOC_BLOB_BIN) $@
 
 IGNI_OBJS := \
 	$(IGNI_OBJ_DIR)/igni.o \
+	$(IGNI_OBJ_DIR)/ig_deflate.o \
 	$(IGNI_OBJ_DIR)/ig_minipng.o \
 	$(IGNI_OBJ_DIR)/igni_init.o \
 	$(IGNI_OBJ_DIR)/igni_lint.o \
+	$(IGNI_OBJ_DIR)/igni_shader.o \
 	$(IGNI_OBJ_DIR)/igni_verify.o \
 	$(IGNI_OBJ_DIR)/igni_audit.o \
 	$(IGNI_OBJ_DIR)/igni_ctl.o \
@@ -369,6 +379,9 @@ $(IGNI_OBJ_DIR):
 $(IGNI_OBJ_DIR)/igni.o: tools/igni.c $(IGNI_HDR) examples/flagship_site/site_benchmarks_data.h | $(IGNI_OBJ_DIR)
 	$(CC) $(STRICT_C11) $(OPT) -c $< -o $@
 
+$(IGNI_OBJ_DIR)/ig_deflate.o: tools/ig_deflate.c tools/ig_deflate.h | $(IGNI_OBJ_DIR)
+	$(CC) $(STRICT_C11) $(OPT) -c $< -o $@
+
 $(IGNI_OBJ_DIR)/ig_minipng.o: tools/ig_minipng.c tools/ig_minipng.h | $(IGNI_OBJ_DIR)
 	$(CC) $(STRICT_C11) $(OPT) -c $< -o $@
 
@@ -376,6 +389,9 @@ $(IGNI_OBJ_DIR)/igni_init.o: tools/igni_init.c $(IGNI_HDR) | $(IGNI_OBJ_DIR)
 	$(CC) $(STRICT_C11) $(OPT) -c $< -o $@
 
 $(IGNI_OBJ_DIR)/igni_lint.o: tools/igni_lint.c $(IGNI_HDR) | $(IGNI_OBJ_DIR)
+	$(CC) $(STRICT_C11) $(OPT) -c $< -o $@
+
+$(IGNI_OBJ_DIR)/igni_shader.o: tools/igni_shader.c $(IGNI_HDR) tools/ig_deflate.h tools/ig_minipng.h | $(IGNI_OBJ_DIR)
 	$(CC) $(STRICT_C11) $(OPT) -c $< -o $@
 
 $(IGNI_OBJ_DIR)/igni_verify.o: tools/igni_verify.c $(IGNI_HDR) tools/ig_minipng.h tools/ig_cdp_bridge.h tools/ig_wasm_verify.h | $(IGNI_OBJ_DIR)
@@ -418,7 +434,7 @@ tools: $(IGNI_BIN)
 MUSL_BIN_DIR      := $(BIN_DIR)/musl
 MUSL_TOOL_OBJ_DIR := $(MUSL_DIR)/tools
 MUSL_IGNI_BIN     := $(MUSL_BIN_DIR)/igni
-MUSL_TOOL_CFLAGS  := $(STRICT_C11) -Os -ffunction-sections -fdata-sections \
+MUSL_TOOL_CFLAGS  := $(STRICT_C11) -Os -flto=auto -ffunction-sections -fdata-sections \
                      -fno-asynchronous-unwind-tables -fno-unwind-tables \
                      -fmerge-all-constants -fomit-frame-pointer -fno-ident
 HOST_ARCH         := $(shell uname -m)
@@ -426,13 +442,15 @@ ARM64_PAGE_LDFLAG :=
 ifneq ($(filter aarch64 arm64,$(HOST_ARCH)),)
 ARM64_PAGE_LDFLAG := -Wl,-z,max-page-size=65536
 endif
-MUSL_TOOL_LDFLAGS := -static -pthread -Wl,--gc-sections -Wl,--build-id=none $(ARM64_PAGE_LDFLAG) -s
+MUSL_TOOL_LDFLAGS := -Os -flto=auto -static -pthread -Wl,--gc-sections -Wl,--build-id=none $(ARM64_PAGE_LDFLAG) -s
 
 MUSL_IGNI_OBJS := \
 	$(MUSL_TOOL_OBJ_DIR)/igni.o \
+	$(MUSL_TOOL_OBJ_DIR)/ig_deflate.o \
 	$(MUSL_TOOL_OBJ_DIR)/ig_minipng.o \
 	$(MUSL_TOOL_OBJ_DIR)/igni_init.o \
 	$(MUSL_TOOL_OBJ_DIR)/igni_lint.o \
+	$(MUSL_TOOL_OBJ_DIR)/igni_shader.o \
 	$(MUSL_TOOL_OBJ_DIR)/igni_verify.o \
 	$(MUSL_TOOL_OBJ_DIR)/igni_audit.o \
 	$(MUSL_TOOL_OBJ_DIR)/igni_ctl.o \
@@ -447,6 +465,9 @@ $(MUSL_BIN_DIR) $(MUSL_TOOL_OBJ_DIR):
 $(MUSL_TOOL_OBJ_DIR)/igni.o: tools/igni.c $(IGNI_HDR) examples/flagship_site/site_benchmarks_data.h | $(MUSL_TOOL_OBJ_DIR)
 	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) -DIGNI_HEADLESS_ONLY -c $< -o $@
 
+$(MUSL_TOOL_OBJ_DIR)/ig_deflate.o: tools/ig_deflate.c tools/ig_deflate.h | $(MUSL_TOOL_OBJ_DIR)
+	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) -c $< -o $@
+
 $(MUSL_TOOL_OBJ_DIR)/ig_minipng.o: tools/ig_minipng.c tools/ig_minipng.h | $(MUSL_TOOL_OBJ_DIR)
 	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) -c $< -o $@
 
@@ -454,6 +475,9 @@ $(MUSL_TOOL_OBJ_DIR)/igni_init.o: tools/igni_init.c $(IGNI_HDR) | $(MUSL_TOOL_OB
 	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) -c $< -o $@
 
 $(MUSL_TOOL_OBJ_DIR)/igni_lint.o: tools/igni_lint.c $(IGNI_HDR) | $(MUSL_TOOL_OBJ_DIR)
+	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) -c $< -o $@
+
+$(MUSL_TOOL_OBJ_DIR)/igni_shader.o: tools/igni_shader.c $(IGNI_HDR) tools/ig_deflate.h tools/ig_minipng.h | $(MUSL_TOOL_OBJ_DIR)
 	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) -c $< -o $@
 
 $(MUSL_TOOL_OBJ_DIR)/igni_verify.o: tools/igni_verify.c $(IGNI_HDR) tools/ig_minipng.h tools/ig_cdp_bridge.h tools/ig_wasm_verify.h | $(MUSL_TOOL_OBJ_DIR)
@@ -480,7 +504,14 @@ $(MUSL_TOOL_OBJ_DIR)/igni_learn.o: tools/igni_learn.c $(IGNI_HDR) | $(MUSL_TOOL_
 $(MUSL_IGNI_BIN): $(MUSL_IGNI_OBJS) | $(MUSL_BIN_DIR)
 	$(MUSL_CC) $(MUSL_IGNI_OBJS) $(MUSL_TOOL_LDFLAGS) -o $@ -lm
 
+MUSL_IGNI_MAX_BYTES := 475136
+ifneq ($(filter aarch64 arm64,$(HOST_ARCH)),)
+MUSL_IGNI_MAX_BYTES := 671744
+endif
+
 musl-tools: $(MUSL_IGNI_BIN)
+	@SZ=$$(stat -c%s $(MUSL_IGNI_BIN)); echo "musl-igni size: $$SZ bytes (budget <= $(MUSL_IGNI_MAX_BYTES) bytes)"; \
+		test $$SZ -le $(MUSL_IGNI_MAX_BYTES) || { echo "FAIL: $(MUSL_IGNI_BIN) exceeds budget ($$SZ > $(MUSL_IGNI_MAX_BYTES))"; exit 1; }
 	@ls -lh $(MUSL_IGNI_BIN)
 
 tools-musl: musl-tools
@@ -512,58 +543,58 @@ TEST_M3_J_BIN   := $(BIN_DIR)/test_m3_journeys
 TEST_M4_BIN     := $(BIN_DIR)/test_m4_site
 TEST_SITE_ASAN  := $(BIN_DIR)/test_site_churn_asan
 
-EMBED_STR_BIN := $(BIN_DIR)/ig-embed-str
-$(EMBED_STR_BIN): tools/ig_embed_str.c | $(BIN_DIR)
-	$(CC) $(STRICT_C11) $(OPT) $< -o $@
+SHADER_TOOL_BIN := $(BIN_DIR)/ig-shader
+HAS_GLSLC       := $(shell command -v $(GLSLC) >/dev/null 2>&1 && echo 1 || echo 0)
+SHADER_SPV_FLAG := $(if $(filter 1,$(HAS_GLSLC)),,--no-spv)
 
-SITE_NATIVE_SHADER_HDRS := \
-	$(SHADER_OUT)/music_viz.frag.spv.h \
-	$(SHADER_OUT)/stonebreak_bg.frag.spv.h \
-	$(SHADER_OUT)/stage_dots.frag.spv.h \
-	$(SHADER_OUT)/scale_blackhole.frag.spv.h
+$(SHADER_TOOL_BIN): tools/igni_shader.c tools/ig_deflate.c tools/ig_deflate.h tools/ig_minipng.c tools/ig_minipng.h $(IGNI_HDR) | $(BIN_DIR)
+	$(CC) $(STRICT_C11) -O2 -DIGNI_SHADER_STANDALONE tools/igni_shader.c tools/ig_deflate.c tools/ig_minipng.c -o $@
 
-SITE_WASM_SHADER_HDRS := \
-	$(SHADER_OUT)/music_viz_web.h \
-	$(SHADER_OUT)/stonebreak_bg_web.h \
-	$(SHADER_OUT)/stage_dots_web.h \
-	$(SHADER_OUT)/scale_blackhole_web.h
+SITE_SHADER_HDRS := \
+	$(SHADER_OUT)/music_viz.h \
+	$(SHADER_OUT)/stonebreak_bg.h \
+	$(SHADER_OUT)/stage_dots.h \
+	$(SHADER_OUT)/scale_blackhole.h
 
 M2_TEST_SHADER_HDRS := \
-	$(SHADER_OUT)/music_viz.frag.spv.h \
-	$(SHADER_OUT)/nocturne_hero.frag.spv.h
+	$(SHADER_OUT)/music_viz.h \
+	$(SHADER_OUT)/nocturne_hero.h
 
-$(SHADER_OUT)/music_viz.frag.spv.h: examples/flagship_site/shaders/music_viz.frag | $(SHADER_OUT)
-	$(GLSLC) -Os -mfmt=c $< -o $@
+$(SHADER_OUT)/%.h: examples/flagship_site/shaders/%.frag $(SHADER_TOOL_BIN) | $(SHADER_OUT)
+	./$(SHADER_TOOL_BIN) compile $< --out $@ --prefix $* $(SHADER_SPV_FLAG)
 
-$(SHADER_OUT)/music_viz_web.h: $(EMBED_STR_BIN) examples/flagship_site/shaders/music_viz.wgsl examples/flagship_site/shaders/music_viz_webgl2.frag | $(SHADER_OUT)
-	./$(EMBED_STR_BIN) $@ k_music_viz_wgsl examples/flagship_site/shaders/music_viz.wgsl k_music_viz_webgl2 examples/flagship_site/shaders/music_viz_webgl2.frag
+SITE_DATA_DIR      := $(BUILD_DIR)/site_data
+GEN_SITE_DATA_BIN  := $(BIN_DIR)/gen_site_data_blob
+SITE_DATA_BLOB_HDRS := \
+	$(SITE_DATA_DIR)/site_docs_blob_z.h \
+	$(SITE_DATA_DIR)/site_api_blob_z.h \
+	$(SITE_DATA_DIR)/site_components_blob_z.h \
+	$(SITE_DATA_DIR)/site_studio_blob_z.h
+SITE_DATA_DEPS := \
+	examples/flagship_site/site_docs_data.h \
+	examples/flagship_site/site_api_data.h \
+	examples/flagship_site/site_components_data.h \
+	examples/flagship_site/site_studio_templates.h \
+	examples/flagship_site/site_benchmarks_data.h \
+	tools/ig_deflate.h tools/ig_minipng.h
 
-$(SHADER_OUT)/nocturne_hero.frag.spv.h: examples/flagship_site/shaders/nocturne_hero.frag | $(SHADER_OUT)
-	$(GLSLC) -Os -mfmt=c $< -o $@
+$(SITE_DATA_DIR):
+	@mkdir -p $@
 
-$(SHADER_OUT)/nocturne_hero_web.h: $(EMBED_STR_BIN) examples/flagship_site/shaders/nocturne_hero.wgsl examples/flagship_site/shaders/nocturne_hero_webgl2.frag | $(SHADER_OUT)
-	./$(EMBED_STR_BIN) $@ k_nocturne_hero_wgsl examples/flagship_site/shaders/nocturne_hero.wgsl k_nocturne_hero_webgl2 examples/flagship_site/shaders/nocturne_hero_webgl2.frag
+$(GEN_SITE_DATA_BIN): tools/gen_site_data_blob.c tools/ig_deflate.c tools/ig_minipng.c $(SITE_DATA_DEPS) $(CORE_HEADERS) | $(BIN_DIR)
+	$(CC) $(STRICT_C11) -O2 -Iinclude -Iinclude/igni/core tools/gen_site_data_blob.c tools/ig_deflate.c tools/ig_minipng.c -o $@
 
-$(SHADER_OUT)/stonebreak_bg.frag.spv.h: examples/flagship_site/shaders/stonebreak_bg.frag | $(SHADER_OUT)
-	$(GLSLC) -Os -mfmt=c $< -o $@
+$(SITE_DATA_DIR)/.stamp: $(GEN_SITE_DATA_BIN) | $(SITE_DATA_DIR)
+	./$(GEN_SITE_DATA_BIN) $(SITE_DATA_DIR)
+	@touch $@
 
-$(SHADER_OUT)/stonebreak_bg_web.h: $(EMBED_STR_BIN) examples/flagship_site/shaders/stonebreak_bg.wgsl examples/flagship_site/shaders/stonebreak_bg_webgl2.frag | $(SHADER_OUT)
-	./$(EMBED_STR_BIN) $@ k_stonebreak_bg_wgsl examples/flagship_site/shaders/stonebreak_bg.wgsl k_stonebreak_bg_webgl2 examples/flagship_site/shaders/stonebreak_bg_webgl2.frag
-
-$(SHADER_OUT)/stage_dots.frag.spv.h: examples/flagship_site/shaders/stage_dots.frag | $(SHADER_OUT)
-	$(GLSLC) -Os -mfmt=c $< -o $@
-
-$(SHADER_OUT)/stage_dots_web.h: $(EMBED_STR_BIN) examples/flagship_site/shaders/stage_dots.wgsl examples/flagship_site/shaders/stage_dots_webgl2.frag | $(SHADER_OUT)
-	./$(EMBED_STR_BIN) $@ k_stage_dots_wgsl examples/flagship_site/shaders/stage_dots.wgsl k_stage_dots_webgl2 examples/flagship_site/shaders/stage_dots_webgl2.frag
-
-$(SHADER_OUT)/scale_blackhole.frag.spv.h: examples/flagship_site/shaders/scale_blackhole.frag | $(SHADER_OUT)
-	$(GLSLC) -Os -mfmt=c $< -o $@
-
-$(SHADER_OUT)/scale_blackhole_web.h: $(EMBED_STR_BIN) examples/flagship_site/shaders/scale_blackhole.wgsl examples/flagship_site/shaders/scale_blackhole_webgl2.frag | $(SHADER_OUT)
-	./$(EMBED_STR_BIN) $@ k_scale_blackhole_wgsl examples/flagship_site/shaders/scale_blackhole.wgsl k_scale_blackhole_webgl2 examples/flagship_site/shaders/scale_blackhole_webgl2.frag
+$(SITE_DATA_BLOB_HDRS): $(SITE_DATA_DIR)/.stamp
+	@test -f $@ || { ./$(GEN_SITE_DATA_BIN) $(SITE_DATA_DIR) && touch $(SITE_DATA_DIR)/.stamp; }
 
 SITE_SRCS := \
 	examples/flagship_site/main.c \
+	examples/flagship_site/site_nav_meta.h \
+	examples/flagship_site/site_chunk_loading.h \
 	examples/flagship_site/site_state.h \
 	examples/flagship_site/site_music_viz.h \
 	examples/flagship_site/site_nocturne.h \
@@ -576,6 +607,7 @@ SITE_SRCS := \
 	examples/flagship_site/site_studio_templates.h \
 	examples/flagship_site/site_studio_compiler.h \
 	examples/flagship_site/site_view_home.h \
+	tools/igni_cli_catalog.h \
 	examples/flagship_site/site_view_manifesto.h \
 	examples/flagship_site/site_view_components.h \
 	examples/flagship_site/site_view_examples.h \
@@ -601,7 +633,7 @@ $(NOTES_APP_BIN): examples/notes/main.c $(CORE_LIB) $(NATIVE_LIB) | $(BIN_DIR)
 $(DEMO_MOD_SO): examples/workbench_demo/demo_mod.c $(CORE_HEADERS) | $(BUILD_DIR)
 	$(CC) $(STRICT_C11) $(OPT) -fPIC -shared -Iinclude -Iinclude/igni/core $< -o $@
 
-$(FLAGSHIP_MOD_SO): examples/flagship_site/flagship_mod.c $(SITE_SRCS) $(SITE_NATIVE_SHADER_HDRS) $(CORE_HEADERS) | $(BUILD_DIR)
+$(FLAGSHIP_MOD_SO): examples/flagship_site/flagship_mod.c $(SITE_SRCS) $(SITE_SHADER_HDRS) $(SITE_DATA_BLOB_HDRS) $(CORE_HEADERS) | $(BUILD_DIR)
 	$(CC) $(STRICT_C11) $(OPT) -fPIC -shared -Iinclude -Iinclude/igni/core -I$(BUILD_DIR) $< -o $@ -lm -ldl
 
 $(M2_SHOWCASE_BIN): examples/m2_showcase.c examples/m2_showcase_scene.h $(CORE_LIB) $(NATIVE_LIB) | $(BIN_DIR)
@@ -610,7 +642,7 @@ $(M2_SHOWCASE_BIN): examples/m2_showcase.c examples/m2_showcase_scene.h $(CORE_L
 $(M3_SHOWCASE_BIN): examples/m3_showcase.c examples/m3_showcase_scene.h $(CORE_LIB) $(NATIVE_LIB) | $(BIN_DIR)
 	$(CC) $(NATIVE_CFLAGS) examples/m3_showcase.c $(NATIVE_LIB) $(CORE_LIB) -o $@ $(WL_LIBS)
 
-$(SITE_APP_BIN): $(SITE_SRCS) $(SITE_NATIVE_SHADER_HDRS) $(CORE_LIB) $(NATIVE_LIB) | $(BIN_DIR)
+$(SITE_APP_BIN): $(SITE_SRCS) $(SITE_SHADER_HDRS) $(SITE_DATA_BLOB_HDRS) $(CORE_LIB) $(NATIVE_LIB) | $(BIN_DIR)
 	$(CC) $(NATIVE_CFLAGS) -rdynamic examples/flagship_site/main.c \
 		-Wl,--whole-archive $(CORE_LIB) -Wl,--no-whole-archive \
 		$(NATIVE_LIB) -o $@ $(WL_LIBS) -ldl
@@ -618,15 +650,21 @@ $(SITE_APP_BIN): $(SITE_SRCS) $(SITE_NATIVE_SHADER_HDRS) $(CORE_LIB) $(NATIVE_LI
 # ── Size-Optimized LTO Dead-Code-Stripped Native Linux Release Binaries ───────
 REL_DIR        := $(BUILD_DIR)/release
 REL_BIN_DIR    := $(BIN_DIR)/release
-REL_CORE_FLAGS := $(STRICT_C11) -Os -flto=auto -ffunction-sections -fdata-sections \
+REL_OPT        := -Oz
+REL_CORE_FLAGS := $(STRICT_C11) $(REL_OPT) -flto=auto -ffunction-sections -fdata-sections \
                   -fno-asynchronous-unwind-tables -fno-unwind-tables -fmerge-all-constants -fomit-frame-pointer \
                   -Iinclude -Iinclude/igni/core
-REL_NAT_FLAGS  := $(STRICT_C11) -Os -flto=auto -ffunction-sections -fdata-sections \
+REL_NAT_FLAGS  := $(STRICT_C11) $(REL_OPT) -flto=auto -ffunction-sections -fdata-sections -fvisibility=hidden \
                   -fno-asynchronous-unwind-tables -fno-unwind-tables -fmerge-all-constants -fomit-frame-pointer -DIG_NO_CTL \
                   -Iinclude -Iinclude/igni/core \
                   -Iinclude/igni/backends/vulkan -Iinclude/igni/backends/wayland \
                   -I$(BUILD_DIR) -I$(PROTO_OUT) $(WL_NO_PNG_CFLAGS)
-REL_LDFLAGS    := -Os -flto=auto -Wl,--gc-sections -Wl,--as-needed -Wl,--build-id=none $(ARM64_PAGE_LDFLAG) -s
+HAS_PACK_RELR  := $(shell echo 'int main(void){return 0;}' | $(CC) -x c - -Wl,-z,pack-relative-relocs -o /dev/null 2>/dev/null && echo 1 || echo 0)
+REL_RELR_FLAG  :=
+ifeq ($(HAS_PACK_RELR),1)
+REL_RELR_FLAG  := -Wl,-z,pack-relative-relocs
+endif
+REL_LDFLAGS    := $(REL_OPT) -flto=auto -Wl,--gc-sections -Wl,--as-needed -Wl,--build-id=none $(REL_RELR_FLAG) $(ARM64_PAGE_LDFLAG) -s
 
 REL_PROTO_OBJS := $(patsubst $(PROTO_OUT)/%.c,$(REL_DIR)/%.o,$(PROTO_SRCS))
 REL_CORE_OBJ   := $(REL_DIR)/ig_core_unity.o
@@ -641,7 +679,7 @@ $(REL_DIR) $(REL_BIN_DIR):
 	@mkdir -p $@
 
 $(REL_DIR)/%-protocol.o: $(PROTO_OUT)/%-protocol.c $(PROTO_HDRS) | $(REL_DIR)
-	$(CC) -std=c11 -Os -flto=auto -ffunction-sections -fdata-sections -fno-asynchronous-unwind-tables -fno-unwind-tables -I$(PROTO_OUT) $(WL_NO_PNG_CFLAGS) -c $< -o $@
+	$(CC) -std=c11 $(REL_OPT) -flto=auto -ffunction-sections -fdata-sections -fvisibility=hidden -fno-asynchronous-unwind-tables -fno-unwind-tables -I$(PROTO_OUT) $(WL_NO_PNG_CFLAGS) -c $< -o $@
 
 $(REL_CORE_OBJ): src/core/ig_core_unity.c $(CORE_SRCS) $(CORE_HEADERS) $(CORE_INTERNAL) | $(REL_DIR)
 	$(CC) $(REL_CORE_FLAGS) -c $< -o $@
@@ -658,8 +696,17 @@ $(REL_DIR)/ig_wayland.o: src/backends/wayland/ig_wayland.c include/igni/backends
 $(REL_HELLO_BIN): examples/hello_app/main.c $(REL_CORE_OBJ) $(REL_NAT_OBJS) | $(REL_BIN_DIR)
 	$(CC) $(REL_NAT_FLAGS) $< $(REL_NAT_OBJS) $(REL_CORE_OBJ) $(REL_LDFLAGS) -o $@ $(WL_NO_PNG_LIBS)
 
-$(REL_SITE_BIN): $(SITE_SRCS) $(SITE_NATIVE_SHADER_HDRS) $(REL_CORE_OBJ) $(REL_NAT_OBJS) | $(REL_BIN_DIR)
-	$(CC) $(REL_NAT_FLAGS) -rdynamic examples/flagship_site/main.c $(REL_NAT_OBJS) $(REL_CORE_OBJ) $(REL_LDFLAGS) -o $@ $(WL_NO_PNG_LIBS) -ldl
+REL_SITE_DYNSYM := $(REL_DIR)/site_dynsym.list
+
+$(REL_SITE_DYNSYM): $(WASM_SITE_EXPORTS) | $(REL_DIR)
+	@{ \
+		echo '{'; \
+		sed -n 's/^--export=\(ig_[a-zA-Z0-9_]*\)$$/  \1;/p' $(WASM_SITE_EXPORTS); \
+		echo '};'; \
+	} > $@.tmp && mv $@.tmp $@
+
+$(REL_SITE_BIN): $(SITE_SRCS) $(SITE_SHADER_HDRS) $(SITE_DATA_BLOB_HDRS) $(REL_SITE_DYNSYM) $(REL_CORE_OBJ) $(REL_NAT_OBJS) | $(REL_BIN_DIR)
+	$(CC) $(REL_NAT_FLAGS) examples/flagship_site/main.c $(REL_NAT_OBJS) $(REL_CORE_OBJ) $(REL_LDFLAGS) -Wl,--dynamic-list=$(REL_SITE_DYNSYM) -o $@ $(WL_NO_PNG_LIBS) -ldl
 
 $(REL_NOTES_BIN): examples/notes/main.c $(REL_CORE_OBJ) $(REL_NAT_OBJS) | $(REL_BIN_DIR)
 	$(CC) $(REL_NAT_FLAGS) $< $(REL_NAT_OBJS) $(REL_CORE_OBJ) $(REL_LDFLAGS) -o $@ $(WL_NO_PNG_LIBS)
@@ -667,7 +714,18 @@ $(REL_NOTES_BIN): examples/notes/main.c $(REL_CORE_OBJ) $(REL_NAT_OBJS) | $(REL_
 $(REL_SYSMON_BIN): examples/sysmon/main.c $(REL_CORE_OBJ) $(REL_NAT_OBJS) | $(REL_BIN_DIR)
 	$(CC) $(REL_NAT_FLAGS) $< $(REL_NAT_OBJS) $(REL_CORE_OBJ) $(REL_LDFLAGS) -o $@ $(WL_NO_PNG_LIBS)
 
+REL_HELLO_MAX_BYTES := 358400
+REL_SITE_MAX_BYTES  := 1136640
+ifneq ($(filter aarch64 arm64,$(HOST_ARCH)),)
+REL_HELLO_MAX_BYTES := 555008
+REL_SITE_MAX_BYTES  := 1333248
+endif
+
 release: $(REL_HELLO_BIN) $(REL_SITE_BIN) $(REL_NOTES_BIN) $(REL_SYSMON_BIN)
+	@HSZ=$$(stat -c%s $(REL_HELLO_BIN)); SSZ=$$(stat -c%s $(REL_SITE_BIN)); \
+		echo "release sizes: igni-hello=$$HSZ B (<= $(REL_HELLO_MAX_BYTES)), igni-site=$$SSZ B (<= $(REL_SITE_MAX_BYTES))"; \
+		test $$HSZ -le $(REL_HELLO_MAX_BYTES) || { echo "FAIL: $(REL_HELLO_BIN) exceeds budget"; exit 1; }; \
+		test $$SSZ -le $(REL_SITE_MAX_BYTES)  || { echo "FAIL: $(REL_SITE_BIN) exceeds budget"; exit 1; }
 	@ls -lh $(REL_HELLO_BIN) $(REL_SITE_BIN) $(REL_NOTES_BIN) $(REL_SYSMON_BIN)
 
 # ── Pure-C11 Auto-Generated API Reference (`make update-api-docs`) ───────────
@@ -696,7 +754,7 @@ update-benchmarks-ci: $(GEN_BENCH_BIN) $(BENCH_M1_BIN) $(MUSL_IGNI_BIN) \
 $(TEST_M4_BIN): tests/test_m4_site.c $(CORE_LIB) $(CORE_HEADERS) | $(BIN_DIR)
 	$(CC) $(STRICT_C11) $(OPT) -Iinclude -Iinclude/igni/core $(PNG_CFLAGS) $< $(CORE_LIB) -o $@ $(PNG_LIBS) -lm
 
-$(TEST_SITE_ASAN): tests/test_site_churn_asan.c $(SITE_SRCS) $(SITE_NATIVE_SHADER_HDRS) $(ASAN_CORE_OBJ) $(CORE_HEADERS) | $(BIN_DIR)
+$(TEST_SITE_ASAN): tests/test_site_churn_asan.c $(SITE_SRCS) $(SITE_SHADER_HDRS) $(SITE_DATA_BLOB_HDRS) $(ASAN_CORE_OBJ) $(CORE_HEADERS) | $(BIN_DIR)
 	$(CLANG) $(ASAN_CFLAGS) -I$(BUILD_DIR) -rdynamic tests/test_site_churn_asan.c $(ASAN_CORE_OBJ) -o $@ -lm -ldl
 
 test-m4: tools examples flagship-mod $(TEST_M4_BIN) $(TEST_SITE_ASAN)
@@ -744,7 +802,11 @@ WASM_M2_OUT    := site/igni_m2.wasm
 WASM_M3_OUT    := site/igni_m3.wasm
 WASM_SITE_OUT  := site/igni_site.wasm
 
+WASM_HELLO_MAX_BYTES := 230400
+
 wasm-hello: $(WASM_HELLO_OUT)
+	@SZ=$$(stat -c%s $(WASM_HELLO_OUT)); echo "hello-wasm size: $$SZ bytes (budget <= $(WASM_HELLO_MAX_BYTES) bytes)"; \
+		test $$SZ -le $(WASM_HELLO_MAX_BYTES) || { echo "FAIL: $(WASM_HELLO_OUT) exceeds budget"; exit 1; }
 	@ls -lh $(WASM_HELLO_OUT)
 
 wasm-m2: $(WASM_M2_OUT)
@@ -777,11 +839,23 @@ $(STUDIO_SDK_JSON): $(STUDIO_PACK_BIN) $(CORE_HEADERS) $(STUDIO_INC_HDRS)
 
 studio-sdk: $(STUDIO_SDK_JSON)
 
-wasm-site: $(WASM_SITE_OUT) $(STUDIO_SDK_JSON)
+WASM_SITE_CHUNK_NAMES := manifesto components examples docs benchmarks studio
+WASM_SITE_CHUNKS      := $(addprefix site/chunks/igni_site_,$(addsuffix .wasm,$(WASM_SITE_CHUNK_NAMES)))
+WASM_CHUNK_CFLAGS     := --target=wasm32 -std=c11 -Oz -flto -fPIC -fvisibility=hidden \
+                         -ffunction-sections -fdata-sections -fmerge-all-constants \
+                         -nostdlib -fno-builtin -ffreestanding \
+                         -Wall -Wextra -Werror -Wshadow -Wstrict-prototypes \
+                         -Isrc/backends/wasm/wasm_libc -Iinclude -Iinclude/igni/core -I$(BUILD_DIR)
+WASM_CHUNK_LDFLAGS    := --experimental-pic --shared --no-entry --allow-undefined \
+                         --gc-sections --strip-all --compress-relocations --merge-data-segments -O2 --lto-O2
+
+wasm-site: $(WASM_SITE_OUT) $(WASM_SITE_CHUNKS) $(STUDIO_SDK_JSON)
 	@mkdir -p site/shaders/webgpu site/shaders/webgl2
 	@cp -f shaders/webgpu/*.wgsl site/shaders/webgpu/
 	@cp -f shaders/webgl2/*.vert shaders/webgl2/*.frag site/shaders/webgl2/
-	@ls -lh $(WASM_SITE_OUT) $(STUDIO_SDK_JSON) site/studio/cc.wasm
+	@if [ -x ./$(IGNI_BIN) ]; then ./$(IGNI_BIN) doctor --check-wasm-chunks; \
+	elif [ -x ./$(MUSL_IGNI_BIN) ]; then ./$(MUSL_IGNI_BIN) doctor --check-wasm-chunks; fi
+	@ls -lh $(WASM_SITE_OUT) $(WASM_SITE_CHUNKS) $(STUDIO_SDK_JSON) site/studio/cc.wasm
 
 wasm: core-wasm wasm-hello wasm-m2 wasm-m3 wasm-site
 
@@ -822,8 +896,13 @@ WASM_SITE_EXPORTS := $(WASM_DIR)/site_exports.rsp
 WASM_STUDIO_LIBC_EXPORTS := \
 	abs atoi calloc free getenv malloc memchr memcmp memcpy memmove memset \
 	qsort realloc snprintf strchr strcmp strlen strncmp strstr strtoul vsnprintf
-WASM_SITE_EXCLUDE_REGEX := ^(\
+WASM_EMPTY :=
+WASM_SPACE := $(WASM_EMPTY) $(WASM_EMPTY)
+WASM_SITE_EXCLUDE_REGEX := $(subst $(WASM_SPACE),,^(\
 ig_app_run|\
+ig_ab_.*|\
+ig_ctx_has_router|ig_ctx_router_dispatch_.*|\
+ig_router_handle_external|ig_router_on_chunk_ready|ig_router_on_chunk_error|\
 ig_a11y_dump_json|ig_a11y_dump_locators_json|ig_a11y_dump_scroll_info_json|\
 ig_a11y_find_by_label|ig_a11y_find_by_label_exact|ig_a11y_find_focusable_by_label|\
 ig_a11y_pending_changes|ig_a11y_drain_changes|\
@@ -833,19 +912,18 @@ ig_trace_clear|ig_trace_count|ig_trace_total|ig_trace_get|\
 ig_render_plan_init|ig_render_plan_free|ig_render_plan_compile|\
 ig_ctx_create|ig_ctx_create_with_alloc|ig_ctx_destroy|ig_ctx_set_backend|ig_ctx_backend|ig_ctx_set_pointer_intercept|\
 ig_win_create|ig_win_create_popup|ig_win_destroy|\
-ig_input_pointer_move|ig_input_pointer_leave|ig_input_pointer_button|ig_input_wheel|ig_input_key|ig_input_ime_preedit|\
+ig_input_pointer_move|ig_input_pointer_leave|ig_input_pointer_button|ig_input_wheel|ig_input_wheel_ex|ig_input_key|ig_input_ime_preedit|ig_input_text|ig_input_pointer_down|ig_input_pointer_up|ig_input_nav|ig_input_touch_.*|\
 ig_frame_begin|ig_frame_end|\
 ig_async_set_hooks|ig_async_drain|ig_timers_tick|ig_timers_next_wake_ms|ig_anim_tick|\
-ig_layout_set_measurer|\
+ig_ctx_has_active_frame_cbs|ig_ctx_report_frame_ms|ig_ctx_tick_frames|ig_ctx_set_gpu_tier|\
+ig_layout_set_measurer|ig_layout_set_measurer_w|\
+ig_shader_dynamic_scale_can_step_down|ig_shader_get_desc|ig_shader_get_version|\
+ig_win_resize|\
 ig_theme_commit_pending|ig_theme_set_loader|ig_theme_load_with|ig_theme_init_defaults|\
 ig_find_primary_scroll_y|ig_find_primary_scroll_rec|\
 ig_win_tooltips_peek|ig_tooltip_is_visible|ig_tooltip_active_text|ig_tooltip_active_rect|ig_tooltip_active_target|\
-ig_vec_tessellate_fill|ig_vec_tessellate_stroke|\
-ig_history_init|ig_history_free|ig_history_push|ig_history_back|ig_history_forward|\
-ig_history_current|ig_history_can_back|ig_history_can_forward|ig_history_count|\
-ig_ctx_history|ig_ctx_history_push|ig_ctx_history_back|ig_ctx_history_forward|\
-ig_ctx_history_current|ig_ctx_history_can_back_sig|ig_ctx_history_can_forward_sig\
-)$$
+ig_vec_tessellate_fill|ig_vec_tessellate_stroke\
+)$$)
 
 $(WASM_SITE_EXPORTS): $(CORE_HEADERS) Makefile | $(WASM_DIR)
 	@{ \
@@ -858,14 +936,21 @@ $(WASM_SITE_EXPORTS): $(CORE_HEADERS) Makefile | $(WASM_DIR)
 	} | sort -u | sed 's/^/--export=/' > $@.tmp && mv $@.tmp $@
 
 $(WASM_SITE_OUT): $(WASM_DIR)/wasm_libc.o $(WASM_DIR)/wasm_core_unity.o $(WASM_DIR)/wasm_backend.o \
-                  $(WASM_SITE_EXPORTS) $(SITE_SRCS) $(SITE_WASM_SHADER_HDRS) | $(WASM_DIR)
+                  $(WASM_SITE_EXPORTS) $(SITE_SRCS) $(SITE_SHADER_HDRS) $(SITE_DATA_BLOB_HDRS) | $(WASM_DIR)
 	@test -n "$(WASM_LD)" || { echo "ERROR: wasm-ld / rust-lld not found"; exit 1; }
 	$(CLANG) $(WASM_CORE_CFLAGS) -I$(BUILD_DIR) -c examples/flagship_site/main.c -o $(WASM_DIR)/wasm_site.o
-	$(WASM_LD) --no-entry --gc-sections @$(WASM_SITE_EXPORTS) --export-table --growable-table --allow-undefined \
+	$(WASM_LD) --no-entry --gc-sections @$(WASM_SITE_EXPORTS) --export=__stack_pointer --export-table --growable-table --allow-undefined \
 		--strip-all --compress-relocations --merge-data-segments -O2 --lto-O2 \
 		-z stack-size=1048576 --initial-memory=33554432 --max-memory=67108864 \
 		$(WASM_DIR)/wasm_libc.o $(WASM_DIR)/wasm_core_unity.o \
 		$(WASM_DIR)/wasm_backend.o $(WASM_DIR)/wasm_site.o -o $@
+	@if command -v wasm-opt >/dev/null 2>&1; then wasm-opt $(WASM_OPT_FLAGS) "$@" -o "$@.opt" && mv "$@.opt" "$@"; fi
+
+site/chunks/igni_site_%.wasm: examples/flagship_site/chunks/chunk_%.c $(SITE_SRCS) $(SITE_SHADER_HDRS) $(SITE_DATA_BLOB_HDRS) $(CORE_HEADERS) | $(WASM_DIR)
+	@test -n "$(WASM_LD)" || { echo "ERROR: wasm-ld / rust-lld not found"; exit 1; }
+	@mkdir -p site/chunks
+	$(CLANG) $(WASM_CHUNK_CFLAGS) -c $< -o $(WASM_DIR)/chunk_$*.o
+	$(WASM_LD) $(WASM_CHUNK_LDFLAGS) $(WASM_DIR)/chunk_$*.o -o $@
 	@if command -v wasm-opt >/dev/null 2>&1; then wasm-opt $(WASM_OPT_FLAGS) "$@" -o "$@.opt" && mv "$@.opt" "$@"; fi
 
 # ── M10: SDK Packaging (make install PREFIX=... DESTDIR=...) ──────────────────
@@ -879,6 +964,7 @@ install: $(CORE_LIB) $(NATIVE_LIB) $(FULL_LIB) $(PC_FILE) $(IGNI_BIN)
 		$(DESTDIR)$(PREFIX)/share/igni/skills/igni-craft \
 		$(DESTDIR)$(PREFIX)/share/igni/skills/igni-testing \
 		$(DESTDIR)$(PREFIX)/share/igni/skills/igni-components \
+		$(DESTDIR)$(PREFIX)/share/igni/skills/igni-shaders \
 		$(DESTDIR)$(PREFIX)/share/igni/skills/igni-backends
 	@install -m 644 include/igni/igni.h include/igni/short.h $(DESTDIR)$(PREFIX)/include/igni/
 	@install -m 644 include/igni/core/*.h $(DESTDIR)$(PREFIX)/include/igni/core/
@@ -886,11 +972,12 @@ install: $(CORE_LIB) $(NATIVE_LIB) $(FULL_LIB) $(PC_FILE) $(IGNI_BIN)
 	@install -m 644 include/igni/backends/wayland/*.h $(DESTDIR)$(PREFIX)/include/igni/backends/wayland/
 	@install -m 644 include/igni/backends/wasm/*.h $(DESTDIR)$(PREFIX)/include/igni/backends/wasm/
 	@install -m 644 $(CORE_LIB) $(NATIVE_LIB) $(FULL_LIB) $(DESTDIR)$(PREFIX)/lib/
-	@install -m 644 $(PC_FILE) $(DESTDIR)$(PREFIX)/lib/pkgconfig/igni.pc
+	@sed 's|^prefix=.*|prefix=$(PREFIX)|' $(PC_FILE) > $(DESTDIR)$(PREFIX)/lib/pkgconfig/igni.pc && chmod 644 $(DESTDIR)$(PREFIX)/lib/pkgconfig/igni.pc
 	@install -m 755 $(IGNI_BIN) $(DESTDIR)$(PREFIX)/bin/
 	@install -m 644 skills/igni-craft/SKILL.md $(DESTDIR)$(PREFIX)/share/igni/skills/igni-craft/
 	@install -m 644 skills/igni-testing/SKILL.md $(DESTDIR)$(PREFIX)/share/igni/skills/igni-testing/
 	@install -m 644 skills/igni-components/SKILL.md $(DESTDIR)$(PREFIX)/share/igni/skills/igni-components/
+	@install -m 644 skills/igni-shaders/SKILL.md $(DESTDIR)$(PREFIX)/share/igni/skills/igni-shaders/
 	@install -m 644 skills/igni-backends/SKILL.md $(DESTDIR)$(PREFIX)/share/igni/skills/igni-backends/
 
 # ── M10: Comprehensive Pure-C11 CLI Toolchain & SDK Packaging Suite ───────────

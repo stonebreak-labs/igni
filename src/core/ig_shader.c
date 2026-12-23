@@ -29,7 +29,284 @@ static void ig_shader_rec_free_payload(const ig_alloc_t *a, ig_shader_rec_t *r) 
     r->spirv_word_count = 0u;
     r->wgsl_src         = NULL;
     r->glsl_es300_src   = NULL;
+    r->spv_z_hash       = 0u;
+    r->spv_z_size       = 0u;
+    r->wgsl_z_hash      = 0u;
+    r->wgsl_z_size      = 0u;
+    r->webgl2_z_hash    = 0u;
+    r->webgl2_z_size    = 0u;
     memset(&r->desc, 0, sizeof(r->desc));
+}
+
+/* ==================== Pure ISO C11 RFC 1951 Raw DEFLATE Inflater ==================== */
+
+#define IG_SH_INF_FAST_BITS 8
+#define IG_SH_INF_FAST_SIZE (1 << IG_SH_INF_FAST_BITS)
+#define IG_SH_INF_FAST_MASK (IG_SH_INF_FAST_SIZE - 1u)
+#define IG_SH_MAX_RAW_BYTES (8u * 1024u * 1024u)
+
+typedef struct {
+    const uint8_t *data;
+    size_t         size;
+    size_t         pos;
+    uint32_t       bitbuf;
+    int            bitcnt;
+} ig_sh_bits_t;
+
+typedef struct {
+    int      count[16];
+    uint16_t syms[288];
+    uint16_t fast[IG_SH_INF_FAST_SIZE]; /* (len << 10) | sym for len <= 8 */
+} ig_sh_huff_t;
+
+static bool ig_sh_read_bits(ig_sh_bits_t *b, int n, uint32_t *out) {
+    while (b->bitcnt < n) {
+        if (b->pos >= b->size) return false;
+        b->bitbuf |= (uint32_t)b->data[b->pos++] << b->bitcnt;
+        b->bitcnt += 8;
+    }
+    *out = b->bitbuf & ((1u << n) - 1u);
+    b->bitbuf >>= n;
+    b->bitcnt -= n;
+    return true;
+}
+
+static uint16_t ig_sh_bitrev(uint16_t v, int n) {
+    uint16_t r = 0u;
+    for (int i = 0; i < n; i++) {
+        r = (uint16_t)((r << 1) | (v & 1u));
+        v >>= 1;
+    }
+    return r;
+}
+
+static bool ig_sh_huff_build(ig_sh_huff_t *h, const uint8_t *lens, int nsyms) {
+    memset(h->count, 0, sizeof(h->count));
+    memset(h->fast,  0, sizeof(h->fast));
+    for (int i = 0; i < nsyms; i++) {
+        if (lens[i] > 15u) return false;
+        h->count[lens[i]]++;
+    }
+    if (h->count[0] == nsyms) return true;
+    int left = 1;
+    for (int len = 1; len <= 15; len++) {
+        left <<= 1;
+        left -= h->count[len];
+        if (left < 0) return false;
+    }
+    int offs[16];
+    uint16_t next_code[16];
+    offs[1] = 0;
+    for (int len = 1; len < 15; len++) offs[len + 1] = offs[len] + h->count[len];
+    uint16_t code = 0u;
+    for (int len = 1; len <= 15; len++) {
+        code = (uint16_t)((code + h->count[len - 1]) << 1);
+        next_code[len] = code;
+    }
+    for (int sym = 0; sym < nsyms; sym++) {
+        int len = lens[sym];
+        if (len != 0) {
+            h->syms[offs[len]++] = (uint16_t)sym;
+            uint16_t c = next_code[len]++;
+            if (len <= IG_SH_INF_FAST_BITS) {
+                uint16_t rev   = ig_sh_bitrev(c, len);
+                uint16_t entry = (uint16_t)(((uint32_t)len << 10) | (uint32_t)sym);
+                uint32_t step  = 1u << len;
+                for (uint32_t idx = rev; idx < IG_SH_INF_FAST_SIZE; idx += step) {
+                    h->fast[idx] = entry;
+                }
+            }
+        }
+    }
+    return true;
+}
+
+static bool ig_sh_huff_decode(ig_sh_bits_t *b, const ig_sh_huff_t *h, uint32_t *out_sym) {
+    while (b->bitcnt < IG_SH_INF_FAST_BITS && b->pos < b->size) {
+        b->bitbuf |= (uint32_t)b->data[b->pos++] << b->bitcnt;
+        b->bitcnt += 8;
+    }
+    uint16_t e = h->fast[b->bitbuf & IG_SH_INF_FAST_MASK];
+    int flen = (int)(e >> 10);
+    if (flen > 0 && flen <= b->bitcnt) {
+        b->bitbuf >>= flen;
+        b->bitcnt -= flen;
+        *out_sym = (uint32_t)(e & 0x3FFu);
+        return true;
+    }
+    int code = 0, first = 0, index = 0;
+    for (int len = 1; len <= 15; len++) {
+        if (b->bitcnt == 0) {
+            if (b->pos >= b->size) return false;
+            b->bitbuf = (uint32_t)b->data[b->pos++];
+            b->bitcnt = 8;
+        }
+        code |= (int)(b->bitbuf & 1u);
+        b->bitbuf >>= 1;
+        b->bitcnt -= 1;
+        int cnt = h->count[len];
+        if (code - cnt < first) {
+            *out_sym = h->syms[index + (code - first)];
+            return true;
+        }
+        index += cnt;
+        first = (first + cnt) << 1;
+        code <<= 1;
+    }
+    return false;
+}
+
+bool ig_inflate_raw(const uint8_t *src, size_t src_len,
+                    uint8_t *dst, size_t dst_cap, size_t *out_len) {
+    if (!src || src_len == 0u || (!dst && dst_cap > 0u)) return false;
+
+    static const uint16_t k_len_base[29] = {
+        3,4,5,6,7,8,9,10,11,13,15,17,19,23,27,31,
+        35,43,51,59,67,83,99,115,131,163,195,227,258
+    };
+    static const uint8_t k_len_extra[29] = {
+        0,0,0,0,0,0,0,0,1,1,1,1,2,2,2,2,3,3,3,3,4,4,4,4,5,5,5,5,0
+    };
+    static const uint16_t k_dist_base[30] = {
+        1,2,3,4,5,7,9,13,17,25,33,49,65,97,129,193,
+        257,385,513,769,1025,1537,2049,3073,4097,6145,8193,12289,16385,24577
+    };
+    static const uint8_t k_dist_extra[30] = {
+        0,0,0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,9,9,10,10,11,11,12,12,13,13
+    };
+    static const uint8_t k_cl_order[19] = {
+        16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15
+    };
+
+    ig_sh_bits_t b = { src, src_len, 0u, 0u, 0 };
+    size_t op = 0u;
+
+    for (;;) {
+        uint32_t bfinal = 0u, btype = 0u;
+        if (!ig_sh_read_bits(&b, 1, &bfinal) || !ig_sh_read_bits(&b, 2, &btype)) return false;
+
+        if (btype == 0u) {
+            b.pos   -= (size_t)(b.bitcnt >> 3);
+            b.bitbuf = 0u;
+            b.bitcnt = 0;
+            if (b.pos + 4u > b.size) return false;
+            uint16_t len  = (uint16_t)((uint16_t)b.data[b.pos] | ((uint16_t)b.data[b.pos + 1u] << 8));
+            uint16_t nlen = (uint16_t)((uint16_t)b.data[b.pos + 2u] | ((uint16_t)b.data[b.pos + 3u] << 8));
+            b.pos += 4u;
+            if ((uint16_t)(len ^ 0xFFFFu) != nlen) return false;
+            if (b.pos + len > b.size || op + len > dst_cap) return false;
+            if (len > 0u) memcpy(dst + op, b.data + b.pos, len);
+            b.pos += len;
+            op    += len;
+        } else if (btype == 1u || btype == 2u) {
+            ig_sh_huff_t hl, hd;
+            uint8_t lens[320];
+            if (btype == 1u) {
+                int i = 0;
+                for (; i < 144; i++) lens[i] = 8u;
+                for (; i < 256; i++) lens[i] = 9u;
+                for (; i < 280; i++) lens[i] = 7u;
+                for (; i < 288; i++) lens[i] = 8u;
+                if (!ig_sh_huff_build(&hl, lens, 288)) return false;
+                for (i = 0; i < 32; i++) lens[i] = 5u;
+                if (!ig_sh_huff_build(&hd, lens, 32)) return false;
+            } else {
+                uint32_t hlit = 0u, hdist = 0u, hclen = 0u;
+                if (!ig_sh_read_bits(&b, 5, &hlit) ||
+                    !ig_sh_read_bits(&b, 5, &hdist) ||
+                    !ig_sh_read_bits(&b, 4, &hclen)) return false;
+                int nlit  = (int)hlit + 257;
+                int ndist = (int)hdist + 1;
+                int ncl   = (int)hclen + 4;
+                if (nlit > 286 || ndist > 30) return false;
+
+                uint8_t clens[19];
+                memset(clens, 0, sizeof(clens));
+                for (int i = 0; i < ncl; i++) {
+                    uint32_t v = 0u;
+                    if (!ig_sh_read_bits(&b, 3, &v)) return false;
+                    clens[k_cl_order[i]] = (uint8_t)v;
+                }
+                ig_sh_huff_t hcl;
+                if (!ig_sh_huff_build(&hcl, clens, 19)) return false;
+
+                int total = nlit + ndist;
+                int idx = 0;
+                while (idx < total) {
+                    uint32_t sym = 0u;
+                    if (!ig_sh_huff_decode(&b, &hcl, &sym)) return false;
+                    if (sym < 16u) {
+                        lens[idx++] = (uint8_t)sym;
+                    } else {
+                        uint8_t val = 0u;
+                        uint32_t rep = 0u, ex = 0u;
+                        if (sym == 16u) {
+                            if (idx == 0 || !ig_sh_read_bits(&b, 2, &ex)) return false;
+                            val = lens[idx - 1];
+                            rep = 3u + ex;
+                        } else if (sym == 17u) {
+                            if (!ig_sh_read_bits(&b, 3, &ex)) return false;
+                            rep = 3u + ex;
+                        } else if (sym == 18u) {
+                            if (!ig_sh_read_bits(&b, 7, &ex)) return false;
+                            rep = 11u + ex;
+                        } else {
+                            return false;
+                        }
+                        if (idx + (int)rep > total) return false;
+                        while (rep--) lens[idx++] = val;
+                    }
+                }
+                if (!ig_sh_huff_build(&hl, lens, nlit) ||
+                    !ig_sh_huff_build(&hd, lens + nlit, ndist)) return false;
+            }
+
+            for (;;) {
+                uint32_t sym = 0u;
+                if (!ig_sh_huff_decode(&b, &hl, &sym)) return false;
+                if (sym < 256u) {
+                    if (op >= dst_cap) return false;
+                    dst[op++] = (uint8_t)sym;
+                } else if (sym == 256u) {
+                    break;
+                } else if (sym <= 285u) {
+                    uint32_t li = sym - 257u;
+                    uint32_t lex = 0u;
+                    if (k_len_extra[li] && !ig_sh_read_bits(&b, k_len_extra[li], &lex)) return false;
+                    size_t mlen = (size_t)k_len_base[li] + (size_t)lex;
+
+                    uint32_t dsym = 0u;
+                    if (!ig_sh_huff_decode(&b, &hd, &dsym) || dsym >= 30u) return false;
+                    uint32_t dex = 0u;
+                    if (k_dist_extra[dsym] && !ig_sh_read_bits(&b, k_dist_extra[dsym], &dex)) return false;
+                    size_t dist = (size_t)k_dist_base[dsym] + (size_t)dex;
+
+                    if (dist == 0u || dist > op || op + mlen > dst_cap) return false;
+                    for (size_t k = 0u; k < mlen; k++) {
+                        dst[op] = dst[op - dist];
+                        op++;
+                    }
+                } else {
+                    return false;
+                }
+            }
+        } else {
+            return false;
+        }
+        if (bfinal) break;
+    }
+
+    if (out_len) *out_len = op;
+    return true;
+}
+
+static uint64_t ig_sh_fnv1a(const uint8_t *data, size_t len) {
+    uint64_t h = 14695981039346656037ULL;
+    for (size_t i = 0u; i < len; i++) {
+        h ^= (uint64_t)data[i];
+        h *= 1099511628211ULL;
+    }
+    return h;
 }
 
 void ig_shader_shutdown_ctx(ig_ctx_t *ctx) {
@@ -65,6 +342,10 @@ static bool ig_shader_store_desc(const ig_alloc_t *a, ig_shader_rec_t *r,
     if (desc->name && !nname) return false;
 
     uint32_t *nspv = NULL;
+    uint32_t  nspv_words = 0u;
+    uint64_t  spv_zh = 0u;
+    uint32_t  spv_zs = 0u;
+
     if (desc->spirv_words && desc->spirv_word_count > 0u) {
         size_t bytes = (size_t)desc->spirv_word_count * sizeof(uint32_t);
         nspv = (uint32_t *)ig_mem_realloc(a, NULL, bytes);
@@ -73,29 +354,122 @@ static bool ig_shader_store_desc(const ig_alloc_t *a, ig_shader_rec_t *r,
             return false;
         }
         memcpy(nspv, desc->spirv_words, bytes);
+        nspv_words = desc->spirv_word_count;
+    } else if (desc->spv_deflate && desc->spv_deflate_size > 0u &&
+               desc->spv_raw_size > 0u && (desc->spv_raw_size & 3u) == 0u &&
+               desc->spv_raw_size <= IG_SH_MAX_RAW_BYTES) {
+        uint8_t *tmp = (uint8_t *)ig_mem_realloc(a, NULL, (size_t)desc->spv_raw_size);
+        if (!tmp) {
+            ig_mem_free(a, nname);
+            return false;
+        }
+        size_t inf_len = 0u;
+        bool ok = ig_inflate_raw(desc->spv_deflate, desc->spv_deflate_size,
+                                 tmp, desc->spv_raw_size, &inf_len) &&
+                  inf_len == (size_t)desc->spv_raw_size;
+        if (!ok) {
+            ig_mem_free(a, tmp);
+            ig_mem_free(a, nname);
+            return false;
+        }
+        nspv_words = desc->spv_raw_size / 4u;
+        nspv = (uint32_t *)ig_mem_realloc(a, NULL, (size_t)desc->spv_raw_size);
+        if (!nspv) {
+            ig_mem_free(a, tmp);
+            ig_mem_free(a, nname);
+            return false;
+        }
+        for (uint32_t wi = 0u; wi < nspv_words; wi++) {
+            const uint8_t *p = tmp + (size_t)wi * 4u;
+            nspv[wi] = (uint32_t)p[0] | ((uint32_t)p[1] << 8) |
+                       ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+        }
+        ig_mem_free(a, tmp);
+        spv_zh = ig_sh_fnv1a(desc->spv_deflate, desc->spv_deflate_size);
+        spv_zs = desc->spv_deflate_size;
     }
 
-    char *nwgsl = desc->wgsl_src ? ig_strdup_alloc(a, desc->wgsl_src) : NULL;
-    if (desc->wgsl_src && !nwgsl) {
-        ig_mem_free(a, nname);
-        ig_mem_free(a, nspv);
-        return false;
+    char    *nwgsl   = NULL;
+    uint64_t wgsl_zh = 0u;
+    uint32_t wgsl_zs = 0u;
+    if (desc->wgsl_src) {
+        nwgsl = ig_strdup_alloc(a, desc->wgsl_src);
+        if (!nwgsl) {
+            ig_mem_free(a, nname);
+            ig_mem_free(a, nspv);
+            return false;
+        }
+    } else if (desc->wgsl_deflate && desc->wgsl_deflate_size > 0u &&
+               desc->wgsl_raw_size > 0u && desc->wgsl_raw_size <= IG_SH_MAX_RAW_BYTES) {
+        nwgsl = (char *)ig_mem_realloc(a, NULL, (size_t)desc->wgsl_raw_size + 1u);
+        if (!nwgsl) {
+            ig_mem_free(a, nname);
+            ig_mem_free(a, nspv);
+            return false;
+        }
+        size_t inf_len = 0u;
+        bool ok = ig_inflate_raw(desc->wgsl_deflate, desc->wgsl_deflate_size,
+                                 (uint8_t *)nwgsl, desc->wgsl_raw_size, &inf_len) &&
+                  inf_len == (size_t)desc->wgsl_raw_size;
+        if (!ok) {
+            ig_mem_free(a, nwgsl);
+            ig_mem_free(a, nname);
+            ig_mem_free(a, nspv);
+            return false;
+        }
+        nwgsl[desc->wgsl_raw_size] = '\0';
+        wgsl_zh = ig_sh_fnv1a(desc->wgsl_deflate, desc->wgsl_deflate_size);
+        wgsl_zs = desc->wgsl_deflate_size;
     }
 
-    char *nglsl = desc->glsl_es300_src ? ig_strdup_alloc(a, desc->glsl_es300_src) : NULL;
-    if (desc->glsl_es300_src && !nglsl) {
-        ig_mem_free(a, nname);
-        ig_mem_free(a, nspv);
-        ig_mem_free(a, nwgsl);
-        return false;
+    char    *nglsl     = NULL;
+    uint64_t webgl2_zh = 0u;
+    uint32_t webgl2_zs = 0u;
+    if (desc->glsl_es300_src) {
+        nglsl = ig_strdup_alloc(a, desc->glsl_es300_src);
+        if (!nglsl) {
+            ig_mem_free(a, nname);
+            ig_mem_free(a, nspv);
+            ig_mem_free(a, nwgsl);
+            return false;
+        }
+    } else if (desc->webgl2_deflate && desc->webgl2_deflate_size > 0u &&
+               desc->webgl2_raw_size > 0u && desc->webgl2_raw_size <= IG_SH_MAX_RAW_BYTES) {
+        nglsl = (char *)ig_mem_realloc(a, NULL, (size_t)desc->webgl2_raw_size + 1u);
+        if (!nglsl) {
+            ig_mem_free(a, nname);
+            ig_mem_free(a, nspv);
+            ig_mem_free(a, nwgsl);
+            return false;
+        }
+        size_t inf_len = 0u;
+        bool ok = ig_inflate_raw(desc->webgl2_deflate, desc->webgl2_deflate_size,
+                                 (uint8_t *)nglsl, desc->webgl2_raw_size, &inf_len) &&
+                  inf_len == (size_t)desc->webgl2_raw_size;
+        if (!ok) {
+            ig_mem_free(a, nglsl);
+            ig_mem_free(a, nname);
+            ig_mem_free(a, nspv);
+            ig_mem_free(a, nwgsl);
+            return false;
+        }
+        nglsl[desc->webgl2_raw_size] = '\0';
+        webgl2_zh = ig_sh_fnv1a(desc->webgl2_deflate, desc->webgl2_deflate_size);
+        webgl2_zs = desc->webgl2_deflate_size;
     }
 
     ig_shader_rec_free_payload(a, r);
-    r->name             = nname;
-    r->spirv_words      = nspv;
-    r->spirv_word_count = nspv ? desc->spirv_word_count : 0u;
-    r->wgsl_src         = nwgsl;
-    r->glsl_es300_src   = nglsl;
+    r->name                  = nname;
+    r->spirv_words           = nspv;
+    r->spirv_word_count      = nspv ? nspv_words : 0u;
+    r->wgsl_src              = nwgsl;
+    r->glsl_es300_src        = nglsl;
+    r->spv_z_hash            = spv_zh;
+    r->spv_z_size            = spv_zs;
+    r->wgsl_z_hash           = wgsl_zh;
+    r->wgsl_z_size           = wgsl_zs;
+    r->webgl2_z_hash         = webgl2_zh;
+    r->webgl2_z_size         = webgl2_zs;
     r->desc.name             = r->name;
     r->desc.spirv_words      = r->spirv_words;
     r->desc.spirv_word_count = r->spirv_word_count;
@@ -105,17 +479,47 @@ static bool ig_shader_store_desc(const ig_alloc_t *a, ig_shader_rec_t *r,
 }
 
 static bool ig_shader_desc_eq(const ig_shader_rec_t *r, const ig_shader_desc_t *desc) {
-    if (r->spirv_word_count != (desc->spirv_words ? desc->spirv_word_count : 0u)) return false;
-    if (r->spirv_word_count > 0u &&
-        memcmp(r->spirv_words, desc->spirv_words, (size_t)r->spirv_word_count * sizeof(uint32_t)) != 0) {
-        return false;
+    if (desc->spirv_words && desc->spirv_word_count > 0u) {
+        if (r->spirv_word_count != desc->spirv_word_count) return false;
+        if (memcmp(r->spirv_words, desc->spirv_words, (size_t)r->spirv_word_count * sizeof(uint32_t)) != 0) {
+            return false;
+        }
+    } else if (desc->spv_deflate && desc->spv_deflate_size > 0u) {
+        if (r->spv_z_size != desc->spv_deflate_size ||
+            r->spirv_word_count * 4u != desc->spv_raw_size ||
+            r->spv_z_hash != ig_sh_fnv1a(desc->spv_deflate, desc->spv_deflate_size)) {
+            return false;
+        }
+    } else {
+        if (r->spirv_word_count != 0u) return false;
     }
-    const char *w0 = r->wgsl_src ? r->wgsl_src : "";
-    const char *w1 = desc->wgsl_src ? desc->wgsl_src : "";
-    if (strcmp(w0, w1) != 0) return false;
-    const char *g0 = r->glsl_es300_src ? r->glsl_es300_src : "";
-    const char *g1 = desc->glsl_es300_src ? desc->glsl_es300_src : "";
-    if (strcmp(g0, g1) != 0) return false;
+
+    if (desc->wgsl_src) {
+        const char *w0 = r->wgsl_src ? r->wgsl_src : "";
+        if (strcmp(w0, desc->wgsl_src) != 0) return false;
+    } else if (desc->wgsl_deflate && desc->wgsl_deflate_size > 0u) {
+        if (r->wgsl_z_size != desc->wgsl_deflate_size ||
+            !r->wgsl_src || strlen(r->wgsl_src) != desc->wgsl_raw_size ||
+            r->wgsl_z_hash != ig_sh_fnv1a(desc->wgsl_deflate, desc->wgsl_deflate_size)) {
+            return false;
+        }
+    } else {
+        if (r->wgsl_src && r->wgsl_src[0] != '\0') return false;
+    }
+
+    if (desc->glsl_es300_src) {
+        const char *g0 = r->glsl_es300_src ? r->glsl_es300_src : "";
+        if (strcmp(g0, desc->glsl_es300_src) != 0) return false;
+    } else if (desc->webgl2_deflate && desc->webgl2_deflate_size > 0u) {
+        if (r->webgl2_z_size != desc->webgl2_deflate_size ||
+            !r->glsl_es300_src || strlen(r->glsl_es300_src) != desc->webgl2_raw_size ||
+            r->webgl2_z_hash != ig_sh_fnv1a(desc->webgl2_deflate, desc->webgl2_deflate_size)) {
+            return false;
+        }
+    } else {
+        if (r->glsl_es300_src && r->glsl_es300_src[0] != '\0') return false;
+    }
+
     return true;
 }
 
@@ -165,6 +569,15 @@ ig_shader_t ig_shader_register(ig_ctx_t *ctx, const ig_shader_desc_t *desc) {
     r->generation = gen;
     r->version    = ver ? ver : 1u;
     if (!ig_shader_store_desc(&ctx->alloc, r, desc)) {
+        r->alive      = false;
+        r->generation = ig_gen_next(r->generation);
+        if (p->free_count >= p->free_cap) {
+            uint32_t ncap = p->free_cap ? (p->free_cap * 2u) : 16u;
+            uint32_t *nf = (uint32_t *)ig_mem_realloc(
+                &ctx->alloc, p->free_stack, (size_t)ncap * sizeof(uint32_t));
+            if (nf) { p->free_stack = nf; p->free_cap = ncap; }
+        }
+        if (p->free_count < p->free_cap) p->free_stack[p->free_count++] = idx;
         return IG_SHADER_NULL;
     }
     r->alive = true;

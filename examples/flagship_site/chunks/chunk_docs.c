@@ -1,0 +1,10 @@
+/* Lazy Shared-Memory WebAssembly Route Chunk: Docs Handbook & API Reference (#/docs/:slug) */
+#define IG_WASM_CHUNK 1
+#include "../site_state.h"
+#include "site_data/site_docs_blob_z.h"
+#include "../site_view_docs.h"
+
+__attribute__((visibility("default"), export_name("ig_chunk_docs_mount")))
+void ig_chunk_docs_mount(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
+    docs_mount_section(ctx, parent, ud);
+}

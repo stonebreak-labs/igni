@@ -278,27 +278,6 @@ static site_studio_native_res_t site_studio_compile_native(const char *src, size
 
 /* ==================== Unified Isolated Guest Sandbox & Compiler Hook (Home + Studio) ==================== */
 
-static uint32_t site_studio_count_subtree_nodes(const ig_ctx_t *ctx, ig_node_t root) {
-    if (!ctx || !ig_node_is_alive(ctx, root)) return 0u;
-    uint32_t total = 0u;
-    ig_node_t c = ig_node_first_child(ctx, root);
-    while (!ig_node_is_null(c)) {
-        total += 1u + site_studio_count_subtree_nodes(ctx, c);
-        c = ig_node_next_sibling(ctx, c);
-    }
-    return total;
-}
-
-static bool site_studio_node_in_subtree(const ig_ctx_t *ctx, ig_node_t node, ig_node_t root) {
-    if (!ctx || !ig_node_is_alive(ctx, node) || !ig_node_is_alive(ctx, root)) return false;
-    ig_node_t cur = node;
-    for (uint32_t depth = 0u; depth < 128u && !ig_node_is_null(cur); depth++) {
-        if (ig_node_eq(cur, root)) return true;
-        cur = ig_node_parent(ctx, cur);
-    }
-    return false;
-}
-
 static void site_studio_dispose_guest(ig_ctx_t *ctx, site_app_t *app) {
     if (!ctx || !app) return;
     if (app->studio_guest_scope_pushed) {

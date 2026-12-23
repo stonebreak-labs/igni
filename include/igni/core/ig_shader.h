@@ -42,7 +42,22 @@ typedef struct {
     uint32_t        spirv_word_count;
     const char     *wgsl_src;
     const char     *glsl_es300_src;
+    /* Optional RFC 1951 raw DEFLATE compressed payloads (inflated transparently on register) */
+    const uint8_t  *spv_deflate;
+    uint32_t        spv_deflate_size;
+    uint32_t        spv_raw_size;
+    const uint8_t  *wgsl_deflate;
+    uint32_t        wgsl_deflate_size;
+    uint32_t        wgsl_raw_size;
+    const uint8_t  *webgl2_deflate;
+    uint32_t        webgl2_deflate_size;
+    uint32_t        webgl2_raw_size;
 } ig_shader_desc_t;
+
+/* Shared pure-ISO-C11 RFC 1951 raw DEFLATE inflater (zero OS/POSIX/zlib deps).
+ * Used by both shader payload decompression and build-time packed read-only tables. */
+bool ig_inflate_raw(const uint8_t *src, size_t src_len,
+                    uint8_t *dst, size_t dst_cap, size_t *out_len);
 
 /* Register a custom fragment shader (deduplicated by `name` if already registered & alive). */
 ig_shader_t             ig_shader_register(ig_ctx_t *ctx, const ig_shader_desc_t *desc);

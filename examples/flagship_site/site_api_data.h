@@ -31,7 +31,7 @@ typedef struct {
     int16_t          related[3];
 } site_api_sym_t;
 
-#define SITE_API_SYM_COUNT 317u
+#define SITE_API_SYM_COUNT 354u
 
 static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
     /* 000 */ {
@@ -54,7 +54,7 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "typedef struct ig_ctx ig_ctx_t;",
         .summary = "Opaque root context owning all growable node, signal, scope, timer, and window pools.",
         .param_count = 0u,
-        .related = { 6, 13, 48 },
+        .related = { 6, 13, 49 },
     },
     /* 002 */ {
         .name = "ig_hash_str",
@@ -125,7 +125,7 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "typedef struct { uint32_t raw; } ig_node_t;",
         .summary = "32-bit generational handle (20-bit index + 12-bit generation) addressing a retained scene node safely.",
         .param_count = 0u,
-        .related = { 1, 13, 48 },
+        .related = { 1, 13, 49 },
     },
     /* 007 */ {
         .name = "ig_nodes_reserve",
@@ -151,7 +151,7 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "typedef struct { float x, y, w, h; } ig_rect_t;",
         .summary = "Axis-aligned logical pixel rectangle (x, y, w, h) produced by layout solving and hit-testing.",
         .param_count = 0u,
-        .related = { 119, 100, 102 },
+        .related = { 120, 101, 103 },
     },
     /* 009 */ {
         .name = "ig_str_buf_cstr",
@@ -165,7 +165,7 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "b", "const ig_str_buf_t *", "Growable UTF-8 string buffer." },
         },
-        .related = { 10, 11, 48 },
+        .related = { 10, 11, 49 },
     },
     /* 010 */ {
         .name = "ig_str_buf_t",
@@ -176,7 +176,7 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "typedef struct { ... } ig_str_buf_t;",
         .summary = "Growable heap-backed UTF-8 string buffer used by string memos, JSON serializers, and document exports.",
         .param_count = 0u,
-        .related = { 9, 11, 63 },
+        .related = { 9, 11, 64 },
     },
     /* 011 */ {
         .name = "ig_str_fmt",
@@ -191,7 +191,7 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "b", "ig_str_buf_t *", "Growable UTF-8 string buffer." },
             { "fmt", "const char *", "printf-style format string." },
         },
-        .related = { 10, 63, 9 },
+        .related = { 10, 64, 9 },
     },
     /* 012 */ {
         .name = "ig_win_root",
@@ -206,7 +206,7 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "ctx", "const ig_ctx_t *", "Active Igni context." },
             { "win", "ig_win_t", "Target window handle." },
         },
-        .related = { 122, 0, 3 },
+        .related = { 123, 0, 3 },
     },
     /* 013 */ {
         .name = "ig_win_t",
@@ -217,7 +217,7 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "typedef struct { uint32_t raw; } ig_win_t;",
         .summary = "32-bit generational handle representing a native window, secondary toplevel, or escaping popup.",
         .param_count = 0u,
-        .related = { 1, 6, 48 },
+        .related = { 1, 6, 49 },
     },
     /* 014 */ {
         .name = "BATCH",
@@ -231,7 +231,7 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "ctx", "ig_ctx_t *", "Active Igni context." },
         },
-        .related = { 16, 31, 130 },
+        .related = { 16, 31, 131 },
     },
     /* 015 */ {
         .name = "FOR",
@@ -249,7 +249,7 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "mount_row", "ig_list_mount_fn", "Row mount callback invoked once per unique 64-bit key." },
             { "ud", "void *", "Opaque user data pointer forwarded to callbacks." },
         },
-        .related = { 18, 199, 76 },
+        .related = { 18, 202, 77 },
     },
     /* 016 */ {
         .name = "IG_BATCH",
@@ -277,7 +277,7 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "name_str", "arg", "Unique string literal hashed to a 64-bit context key." },
         },
-        .related = { 39, 40, 42 },
+        .related = { 39, 40, 43 },
     },
     /* 018 */ {
         .name = "IG_FOR",
@@ -403,7 +403,7 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "mount_fn", "ig_mount_fn", "Mount callback invoked inside the branch's owned scope." },
             { "ud", "void *", "Opaque user data pointer forwarded to callbacks." },
         },
-        .related = { 19, 26, 178 },
+        .related = { 19, 26, 180 },
     },
     /* 026 */ {
         .name = "MATCH_DEFAULT",
@@ -434,7 +434,7 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "mount_fn", "ig_mount_fn", "Mount callback invoked inside the branch's owned scope." },
             { "ud", "void *", "Opaque user data pointer forwarded to callbacks." },
         },
-        .related = { 21, 28, 93 },
+        .related = { 21, 28, 94 },
     },
     /* 028 */ {
         .name = "SHOW",
@@ -451,7 +451,7 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "mount_else", "ig_mount_fn", "Optional mount callback invoked when condition is false." },
             { "ud", "void *", "Opaque user data pointer forwarded to callbacks." },
         },
-        .related = { 22, 30, 222 },
+        .related = { 22, 30, 225 },
     },
     /* 029 */ {
         .name = "STATE",
@@ -466,7 +466,7 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "ctx", "arg", "Active Igni context." },
             { "T", "arg", "C struct type to allocate zero-initialized inside the active scope." },
         },
-        .related = { 42, 41, 28 },
+        .related = { 43, 42, 28 },
     },
     /* 030 */ {
         .name = "SWITCH",
@@ -494,7 +494,7 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "ctx", "ig_ctx_t *", "Active Igni context." },
         },
-        .related = { 24, 14, 96 },
+        .related = { 24, 14, 97 },
     },
     /* 032 */ {
         .name = "ig_bind_bg_color",
@@ -585,7 +585,7 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "typedef struct { uint32_t raw; } ig_effect_t;",
         .summary = "32-bit generational handle to a reactive effect that re-runs automatically when tracked signals change.",
         .param_count = 0u,
-        .related = { 10, 11, 63 },
+        .related = { 10, 11, 64 },
     },
     /* 038 */ {
         .name = "ig_get",
@@ -616,7 +616,7 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "fn", "ig_cleanup_fn", "Callback function pointer." },
             { "ud", "void *", "Opaque user data pointer forwarded to callbacks." },
         },
-        .related = { 40, 42, 43 },
+        .related = { 40, 43, 44 },
     },
     /* 040 */ {
         .name = "ig_provide",
@@ -632,9 +632,23 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "key", "ig_ctx_key_t", "64-bit context key created via IG_CONTEXT_KEY()." },
             { "value", "void *", "Opaque data pointer passed to consumer." },
         },
-        .related = { 39, 42, 43 },
+        .related = { 39, 43, 44 },
     },
     /* 041 */ {
+        .name = "ig_router_path_signal",
+        .kind = SITE_API_FUNC,
+        .category = "Signals",
+        .header = "<igni/core/ig_router.h>",
+        .chapter_slug = "routing",
+        .signature = "ig_sig_t ig_router_path_signal(const ig_ctx_t *ctx)",
+        .summary = "Returns the reactive string signal holding the active normalized route path.",
+        .param_count = 1u,
+        .params = {
+            { "ctx", "const ig_ctx_t *", "Active Igni context." },
+        },
+        .related = { 339, 338, 340 },
+    },
+    /* 042 */ {
         .name = "ig_scope_alloc",
         .kind = SITE_API_FUNC,
         .category = "Signals",
@@ -647,9 +661,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "ctx", "ig_ctx_t *", "Active Igni context." },
             { "size", "size_t", "Allocation size in bytes." },
         },
-        .related = { 42, 43, 44 },
+        .related = { 43, 44, 45 },
     },
-    /* 042 */ {
+    /* 043 */ {
         .name = "ig_scope_calloc",
         .kind = SITE_API_FUNC,
         .category = "Signals",
@@ -663,9 +677,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "count", "size_t", "Element or item count." },
             { "size", "size_t", "Allocation size in bytes." },
         },
-        .related = { 43, 44, 45 },
+        .related = { 44, 45, 46 },
     },
-    /* 043 */ {
+    /* 044 */ {
         .name = "ig_scope_create",
         .kind = SITE_API_FUNC,
         .category = "Signals",
@@ -678,9 +692,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "ctx", "ig_ctx_t *", "Active Igni context." },
             { "parent", "ig_scope_t", "Parent container node or parent scope." },
         },
-        .related = { 42, 44, 45 },
+        .related = { 43, 45, 46 },
     },
-    /* 044 */ {
+    /* 045 */ {
         .name = "ig_scope_current",
         .kind = SITE_API_FUNC,
         .category = "Signals",
@@ -692,9 +706,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "ctx", "const ig_ctx_t *", "Active Igni context." },
         },
-        .related = { 42, 43, 45 },
+        .related = { 43, 44, 46 },
     },
-    /* 045 */ {
+    /* 046 */ {
         .name = "ig_scope_dispose",
         .kind = SITE_API_FUNC,
         .category = "Signals",
@@ -707,9 +721,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "ctx", "ig_ctx_t *", "Active Igni context." },
             { "scope", "ig_scope_t", "Reactive scope handle." },
         },
-        .related = { 42, 43, 44 },
+        .related = { 43, 44, 45 },
     },
-    /* 046 */ {
+    /* 047 */ {
         .name = "ig_scope_pop",
         .kind = SITE_API_FUNC,
         .category = "Signals",
@@ -721,9 +735,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "ctx", "ig_ctx_t *", "Active Igni context." },
         },
-        .related = { 47, 42, 43 },
+        .related = { 48, 43, 44 },
     },
-    /* 047 */ {
+    /* 048 */ {
         .name = "ig_scope_push",
         .kind = SITE_API_FUNC,
         .category = "Signals",
@@ -736,9 +750,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "ctx", "ig_ctx_t *", "Active Igni context." },
             { "scope", "ig_scope_t", "Reactive scope handle." },
         },
-        .related = { 46, 42, 43 },
+        .related = { 47, 43, 44 },
     },
-    /* 048 */ {
+    /* 049 */ {
         .name = "ig_scope_t",
         .kind = SITE_API_TYPE,
         .category = "Signals",
@@ -749,7 +763,7 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .param_count = 0u,
         .related = { 1, 6, 13 },
     },
-    /* 049 */ {
+    /* 050 */ {
         .name = "ig_set",
         .kind = SITE_API_MACRO,
         .category = "Signals",
@@ -763,9 +777,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "s", "arg", "Reactive signal handle." },
             { "v", "arg", "Value or numeric extent." },
         },
-        .related = { 50, 51, 52 },
+        .related = { 51, 52, 53 },
     },
-    /* 050 */ {
+    /* 051 */ {
         .name = "ig_sig_bool_t",
         .kind = SITE_API_TYPE,
         .category = "Signals",
@@ -774,9 +788,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "typedef struct { ig_sig_t sig; } ig_sig_bool_t;",
         .summary = "Compile-time type-safe wrapper around ig_sig_t holding a bool value for ig_get()/ig_set().",
         .param_count = 0u,
-        .related = { 51, 52, 53 },
+        .related = { 52, 53, 54 },
     },
-    /* 051 */ {
+    /* 052 */ {
         .name = "ig_sig_f32_t",
         .kind = SITE_API_TYPE,
         .category = "Signals",
@@ -785,9 +799,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "typedef struct { ig_sig_t sig; } ig_sig_f32_t;",
         .summary = "Compile-time type-safe wrapper around ig_sig_t holding a 32-bit float.",
         .param_count = 0u,
-        .related = { 50, 52, 53 },
+        .related = { 51, 53, 54 },
     },
-    /* 052 */ {
+    /* 053 */ {
         .name = "ig_sig_get_bool",
         .kind = SITE_API_FUNC,
         .category = "Signals",
@@ -800,9 +814,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "ctx", "ig_ctx_t *", "Active Igni context." },
             { "sig", "ig_sig_t", "Reactive signal handle." },
         },
-        .related = { 53, 54, 56 },
+        .related = { 54, 55, 57 },
     },
-    /* 053 */ {
+    /* 054 */ {
         .name = "ig_sig_get_f32",
         .kind = SITE_API_FUNC,
         .category = "Signals",
@@ -815,9 +829,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "ctx", "ig_ctx_t *", "Active Igni context." },
             { "sig", "ig_sig_t", "Reactive signal handle." },
         },
-        .related = { 52, 54, 56 },
+        .related = { 53, 55, 57 },
     },
-    /* 054 */ {
+    /* 055 */ {
         .name = "ig_sig_get_i32",
         .kind = SITE_API_FUNC,
         .category = "Signals",
@@ -830,9 +844,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "ctx", "ig_ctx_t *", "Active Igni context." },
             { "sig", "ig_sig_t", "Reactive signal handle." },
         },
-        .related = { 52, 53, 56 },
+        .related = { 53, 54, 57 },
     },
-    /* 055 */ {
+    /* 056 */ {
         .name = "ig_sig_get_ptr",
         .kind = SITE_API_FUNC,
         .category = "Signals",
@@ -845,9 +859,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "ctx", "ig_ctx_t *", "Active Igni context." },
             { "sig", "ig_sig_t", "Reactive signal handle." },
         },
-        .related = { 52, 53, 54 },
+        .related = { 53, 54, 55 },
     },
-    /* 056 */ {
+    /* 057 */ {
         .name = "ig_sig_get_str",
         .kind = SITE_API_FUNC,
         .category = "Signals",
@@ -860,9 +874,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "ctx", "ig_ctx_t *", "Active Igni context." },
             { "sig", "ig_sig_t", "Reactive signal handle." },
         },
-        .related = { 52, 53, 54 },
+        .related = { 53, 54, 55 },
     },
-    /* 057 */ {
+    /* 058 */ {
         .name = "ig_sig_i32_t",
         .kind = SITE_API_TYPE,
         .category = "Signals",
@@ -871,9 +885,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "typedef struct { ig_sig_t sig; } ig_sig_i32_t;",
         .summary = "Compile-time type-safe wrapper around ig_sig_t holding a 32-bit signed integer.",
         .param_count = 0u,
-        .related = { 50, 51, 52 },
+        .related = { 51, 52, 53 },
     },
-    /* 058 */ {
+    /* 059 */ {
         .name = "ig_sig_notify",
         .kind = SITE_API_FUNC,
         .category = "Signals",
@@ -886,9 +900,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "ctx", "ig_ctx_t *", "Active Igni context." },
             { "sig", "ig_sig_t", "Reactive signal handle." },
         },
-        .related = { 55, 59, 50 },
+        .related = { 56, 60, 51 },
     },
-    /* 059 */ {
+    /* 060 */ {
         .name = "ig_sig_ptr",
         .kind = SITE_API_FUNC,
         .category = "Signals",
@@ -901,9 +915,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "ctx", "ig_ctx_t *", "Active Igni context." },
             { "initial", "void *", "Initial value stored on creation." },
         },
-        .related = { 55, 58, 50 },
+        .related = { 56, 59, 51 },
     },
-    /* 060 */ {
+    /* 061 */ {
         .name = "ig_sig_rgba_t",
         .kind = SITE_API_TYPE,
         .category = "Signals",
@@ -912,9 +926,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "typedef struct { ig_sig_t sig; } ig_sig_rgba_t;",
         .summary = "Compile-time type-safe wrapper around ig_sig_t holding an ig_rgba_t color.",
         .param_count = 0u,
-        .related = { 50, 51, 52 },
+        .related = { 51, 52, 53 },
     },
-    /* 061 */ {
+    /* 062 */ {
         .name = "ig_sig_set_i32",
         .kind = SITE_API_FUNC,
         .category = "Signals",
@@ -928,9 +942,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "sig", "ig_sig_t", "Reactive signal handle." },
             { "v", "int32_t", "Value or numeric extent." },
         },
-        .related = { 62, 50, 51 },
+        .related = { 63, 51, 52 },
     },
-    /* 062 */ {
+    /* 063 */ {
         .name = "ig_sig_str_t",
         .kind = SITE_API_TYPE,
         .category = "Signals",
@@ -939,9 +953,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "typedef struct { ig_sig_t sig; } ig_sig_str_t;",
         .summary = "Compile-time type-safe wrapper around ig_sig_t holding a UTF-8 string.",
         .param_count = 0u,
-        .related = { 61, 50, 51 },
+        .related = { 62, 51, 52 },
     },
-    /* 063 */ {
+    /* 064 */ {
         .name = "ig_sig_t",
         .kind = SITE_API_TYPE,
         .category = "Signals",
@@ -952,7 +966,7 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .param_count = 0u,
         .related = { 10, 11, 37 },
     },
-    /* 064 */ {
+    /* 065 */ {
         .name = "ig_tmemo_i32",
         .kind = SITE_API_FUNC,
         .category = "Signals",
@@ -966,9 +980,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "fn", "ig_memo_i32_fn", "Callback function pointer." },
             { "ud", "void *", "Opaque user data pointer forwarded to callbacks." },
         },
-        .related = { 65, 66, 67 },
+        .related = { 66, 67, 68 },
     },
-    /* 065 */ {
+    /* 066 */ {
         .name = "ig_tmemo_str",
         .kind = SITE_API_FUNC,
         .category = "Signals",
@@ -982,9 +996,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "fn", "ig_memo_str_fn", "Callback function pointer." },
             { "ud", "void *", "Opaque user data pointer forwarded to callbacks." },
         },
-        .related = { 64, 66, 67 },
+        .related = { 65, 67, 68 },
     },
-    /* 066 */ {
+    /* 067 */ {
         .name = "ig_tsig_bool",
         .kind = SITE_API_FUNC,
         .category = "Signals",
@@ -997,9 +1011,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "ctx", "ig_ctx_t *", "Active Igni context." },
             { "initial", "bool", "Initial value stored on creation." },
         },
-        .related = { 67, 68, 69 },
+        .related = { 68, 69, 70 },
     },
-    /* 067 */ {
+    /* 068 */ {
         .name = "ig_tsig_f32",
         .kind = SITE_API_FUNC,
         .category = "Signals",
@@ -1012,9 +1026,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "ctx", "ig_ctx_t *", "Active Igni context." },
             { "initial", "float", "Initial value stored on creation." },
         },
-        .related = { 66, 68, 69 },
+        .related = { 67, 69, 70 },
     },
-    /* 068 */ {
+    /* 069 */ {
         .name = "ig_tsig_i32",
         .kind = SITE_API_FUNC,
         .category = "Signals",
@@ -1027,9 +1041,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "ctx", "ig_ctx_t *", "Active Igni context." },
             { "initial", "int32_t", "Initial value stored on creation." },
         },
-        .related = { 66, 67, 69 },
+        .related = { 67, 68, 70 },
     },
-    /* 069 */ {
+    /* 070 */ {
         .name = "ig_tsig_rgba",
         .kind = SITE_API_FUNC,
         .category = "Signals",
@@ -1042,9 +1056,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "ctx", "ig_ctx_t *", "Active Igni context." },
             { "initial", "ig_rgba_t", "Initial value stored on creation." },
         },
-        .related = { 66, 67, 68 },
+        .related = { 67, 68, 69 },
     },
-    /* 070 */ {
+    /* 071 */ {
         .name = "ig_tsig_str",
         .kind = SITE_API_FUNC,
         .category = "Signals",
@@ -1057,9 +1071,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "ctx", "ig_ctx_t *", "Active Igni context." },
             { "initial", "const char *", "Initial value stored on creation." },
         },
-        .related = { 66, 67, 68 },
+        .related = { 67, 68, 69 },
     },
-    /* 071 */ {
+    /* 072 */ {
         .name = "ig_use_context",
         .kind = SITE_API_FUNC,
         .category = "Signals",
@@ -1072,9 +1086,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "ctx", "const ig_ctx_t *", "Active Igni context." },
             { "key", "ig_ctx_key_t", "64-bit context key created via IG_CONTEXT_KEY()." },
         },
-        .related = { 39, 40, 42 },
+        .related = { 39, 40, 43 },
     },
-    /* 072 */ {
+    /* 073 */ {
         .name = "ig_virtual_list_create",
         .kind = SITE_API_FUNC,
         .category = "Signals",
@@ -1091,9 +1105,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "overscan", "uint32_t", "Extra rows kept mounted above and below the viewport." },
             { "key_fn", "ig_virt_key_fn", "Callback returning a stable 64-bit key per item." },
         },
-        .related = { 55, 58, 59 },
+        .related = { 56, 59, 60 },
     },
-    /* 073 */ {
+    /* 074 */ {
         .name = "BELOW_BP",
         .kind = SITE_API_MACRO,
         .category = "Layout",
@@ -1105,9 +1119,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "bp", "arg", "Responsive breakpoint threshold (IG_BP_XS..IG_BP_XL)." },
         },
-        .related = { 78, 76, 14 },
+        .related = { 79, 77, 14 },
     },
-    /* 074 */ {
+    /* 075 */ {
         .name = "BOX",
         .kind = SITE_API_MACRO,
         .category = "Layout",
@@ -1119,9 +1133,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "fields", "ig_box_t", "Optional C11 designated initializers wrapped automatically into a compound literal." },
         },
-        .related = { 79, 93, 14 },
+        .related = { 80, 94, 14 },
     },
-    /* 075 */ {
+    /* 076 */ {
         .name = "COL",
         .kind = SITE_API_MACRO,
         .category = "Layout",
@@ -1133,9 +1147,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "fields", "ig_col_t", "Optional C11 designated initializers wrapped automatically into a compound literal." },
         },
-        .related = { 85, 93, 210 },
+        .related = { 86, 94, 213 },
     },
-    /* 076 */ {
+    /* 077 */ {
         .name = "FROM_BP",
         .kind = SITE_API_MACRO,
         .category = "Layout",
@@ -1147,9 +1161,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "bp", "arg", "Responsive breakpoint threshold (IG_BP_XS..IG_BP_XL)." },
         },
-        .related = { 86, 96, 15 },
+        .related = { 87, 97, 15 },
     },
-    /* 077 */ {
+    /* 078 */ {
         .name = "GRID",
         .kind = SITE_API_MACRO,
         .category = "Layout",
@@ -1161,9 +1175,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "fields", "ig_grid_t", "Optional C11 designated initializers wrapped automatically into a compound literal." },
         },
-        .related = { 87, 74, 14 },
+        .related = { 88, 75, 14 },
     },
-    /* 078 */ {
+    /* 079 */ {
         .name = "IG_BELOW_BP",
         .kind = SITE_API_MACRO,
         .category = "Layout",
@@ -1175,9 +1189,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "bp", "arg", "Responsive breakpoint threshold (IG_BP_XS..IG_BP_XL)." },
         },
-        .related = { 80, 81, 82 },
+        .related = { 81, 82, 83 },
     },
-    /* 079 */ {
+    /* 080 */ {
         .name = "IG_BOX",
         .kind = SITE_API_MACRO,
         .category = "Layout",
@@ -1189,9 +1203,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "spec", "const ig_box_t *", "Designated-initializer configuration struct." },
         },
-        .related = { 85, 87, 88 },
+        .related = { 86, 88, 89 },
     },
-    /* 080 */ {
+    /* 081 */ {
         .name = "IG_BP_LG",
         .kind = SITE_API_TYPE,
         .category = "Layout",
@@ -1200,9 +1214,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "enum ig_bp_t { ..., IG_BP_LG, ... };",
         .summary = "Standard desktop window breakpoint (48rem to 64rem).",
         .param_count = 0u,
-        .related = { 81, 82, 83 },
+        .related = { 82, 83, 84 },
     },
-    /* 081 */ {
+    /* 082 */ {
         .name = "IG_BP_MD",
         .kind = SITE_API_TYPE,
         .category = "Layout",
@@ -1211,9 +1225,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "enum ig_bp_t { ..., IG_BP_MD, ... };",
         .summary = "Half-screen and tablet breakpoint (34rem to 48rem).",
         .param_count = 0u,
-        .related = { 80, 82, 83 },
+        .related = { 81, 83, 84 },
     },
-    /* 082 */ {
+    /* 083 */ {
         .name = "IG_BP_SM",
         .kind = SITE_API_TYPE,
         .category = "Layout",
@@ -1222,9 +1236,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "enum ig_bp_t { ..., IG_BP_SM, ... };",
         .summary = "Compact popout breakpoint (24rem to 34rem).",
         .param_count = 0u,
-        .related = { 80, 81, 83 },
+        .related = { 81, 82, 84 },
     },
-    /* 083 */ {
+    /* 084 */ {
         .name = "IG_BP_XL",
         .kind = SITE_API_TYPE,
         .category = "Layout",
@@ -1233,9 +1247,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "enum ig_bp_t { ..., IG_BP_XL, ... };",
         .summary = "Wide and maximized viewport breakpoint (>= 64rem).",
         .param_count = 0u,
-        .related = { 84, 80, 81 },
+        .related = { 85, 81, 82 },
     },
-    /* 084 */ {
+    /* 085 */ {
         .name = "IG_BP_XS",
         .kind = SITE_API_TYPE,
         .category = "Layout",
@@ -1244,9 +1258,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "enum ig_bp_t { ..., IG_BP_XS, ... };",
         .summary = "Narrow tile breakpoint (< 24rem, e.g. 310px phone or compact sidebar).",
         .param_count = 0u,
-        .related = { 83, 80, 81 },
+        .related = { 84, 81, 82 },
     },
-    /* 085 */ {
+    /* 086 */ {
         .name = "IG_COL",
         .kind = SITE_API_MACRO,
         .category = "Layout",
@@ -1258,9 +1272,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "spec", "const ig_col_t *", "Designated-initializer configuration struct." },
         },
-        .related = { 79, 87, 88 },
+        .related = { 80, 88, 89 },
     },
-    /* 086 */ {
+    /* 087 */ {
         .name = "IG_FROM_BP",
         .kind = SITE_API_MACRO,
         .category = "Layout",
@@ -1272,9 +1286,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "bp", "arg", "Responsive breakpoint threshold (IG_BP_XS..IG_BP_XL)." },
         },
-        .related = { 78, 80, 81 },
+        .related = { 79, 81, 82 },
     },
-    /* 087 */ {
+    /* 088 */ {
         .name = "IG_GRID",
         .kind = SITE_API_MACRO,
         .category = "Layout",
@@ -1286,9 +1300,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "spec", "const ig_grid_t *", "Designated-initializer configuration struct." },
         },
-        .related = { 79, 85, 88 },
+        .related = { 80, 86, 89 },
     },
-    /* 088 */ {
+    /* 089 */ {
         .name = "IG_ROW",
         .kind = SITE_API_MACRO,
         .category = "Layout",
@@ -1300,9 +1314,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "spec", "const ig_row_t *", "Designated-initializer configuration struct." },
         },
-        .related = { 79, 85, 87 },
+        .related = { 80, 86, 88 },
     },
-    /* 089 */ {
+    /* 090 */ {
         .name = "IG_SCROLL",
         .kind = SITE_API_MACRO,
         .category = "Layout",
@@ -1314,9 +1328,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "spec", "const ig_scroll_t *", "Designated-initializer configuration struct." },
         },
-        .related = { 90, 79, 85 },
+        .related = { 91, 80, 86 },
     },
-    /* 090 */ {
+    /* 091 */ {
         .name = "IG_SPACER",
         .kind = SITE_API_MACRO,
         .category = "Layout",
@@ -1325,9 +1339,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "#define IG_SPACER()",
         .summary = "Flexible empty spacer node that expands to push sibling items apart inside a row or column.",
         .param_count = 0u,
-        .related = { 89, 79, 85 },
+        .related = { 90, 80, 86 },
     },
-    /* 091 */ {
+    /* 092 */ {
         .name = "IG_TEXT_ELLIPSIS",
         .kind = SITE_API_TYPE,
         .category = "Layout",
@@ -1336,9 +1350,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "enum ig_text_overflow_t { ..., IG_TEXT_ELLIPSIS, ... };",
         .summary = "Single-line text overflow mode that clips with an ellipsis and auto-attaches a truncation tooltip.",
         .param_count = 0u,
-        .related = { 104, 110, 112 },
+        .related = { 105, 111, 113 },
     },
-    /* 092 */ {
+    /* 093 */ {
         .name = "IG_UNTIL_BP",
         .kind = SITE_API_MACRO,
         .category = "Layout",
@@ -1350,9 +1364,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "bp", "arg", "Responsive breakpoint threshold (IG_BP_XS..IG_BP_XL)." },
         },
-        .related = { 78, 80, 81 },
+        .related = { 79, 81, 82 },
     },
-    /* 093 */ {
+    /* 094 */ {
         .name = "ROW",
         .kind = SITE_API_MACRO,
         .category = "Layout",
@@ -1364,9 +1378,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "fields", "ig_row_t", "Optional C11 designated initializers wrapped automatically into a compound literal." },
         },
-        .related = { 88, 75, 27 },
+        .related = { 89, 76, 27 },
     },
-    /* 094 */ {
+    /* 095 */ {
         .name = "SCROLL",
         .kind = SITE_API_MACRO,
         .category = "Layout",
@@ -1378,9 +1392,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "fields", "ig_scroll_t", "Optional C11 designated initializers wrapped automatically into a compound literal." },
         },
-        .related = { 89, 74, 28 },
+        .related = { 90, 75, 28 },
     },
-    /* 095 */ {
+    /* 096 */ {
         .name = "SPACER",
         .kind = SITE_API_MACRO,
         .category = "Layout",
@@ -1389,9 +1403,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "#define SPACER()",
         .summary = "Short alias for IG_SPACER: flexible empty spacer pushing siblings apart inside a row or column.",
         .param_count = 0u,
-        .related = { 90, 93, 190 },
+        .related = { 91, 94, 193 },
     },
-    /* 096 */ {
+    /* 097 */ {
         .name = "UNTIL_BP",
         .kind = SITE_API_MACRO,
         .category = "Layout",
@@ -1403,9 +1417,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "bp", "arg", "Responsive breakpoint threshold (IG_BP_XS..IG_BP_XL)." },
         },
-        .related = { 92, 76, 31 },
+        .related = { 93, 77, 31 },
     },
-    /* 097 */ {
+    /* 098 */ {
         .name = "fit",
         .kind = SITE_API_MACRO,
         .category = "Layout",
@@ -1414,9 +1428,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "#define fit()",
         .summary = "Function-like alias for ig_fit: fit-content length shrinking tightly around child content.",
         .param_count = 0u,
-        .related = { 102, 99, 98 },
+        .related = { 103, 100, 99 },
     },
-    /* 098 */ {
+    /* 099 */ {
         .name = "fr",
         .kind = SITE_API_MACRO,
         .category = "Layout",
@@ -1428,9 +1442,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "v", "arg", "Value or numeric extent." },
         },
-        .related = { 103, 128, 97 },
+        .related = { 104, 129, 98 },
     },
-    /* 099 */ {
+    /* 100 */ {
         .name = "grow",
         .kind = SITE_API_MACRO,
         .category = "Layout",
@@ -1442,9 +1456,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "w", "arg", "Logical extent or flex weight." },
         },
-        .related = { 105, 126, 14 },
+        .related = { 106, 127, 14 },
     },
-    /* 100 */ {
+    /* 101 */ {
         .name = "ig_bp_t",
         .kind = SITE_API_TYPE,
         .category = "Layout",
@@ -1453,9 +1467,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "typedef enum { ... } ig_bp_t;",
         .summary = "Five rem-based responsive viewport breakpoints: XS (<24rem), SM (<34rem), MD (<48rem), LG (<64rem), and XL (>=64rem).",
         .param_count = 0u,
-        .related = { 8, 102, 103 },
+        .related = { 8, 103, 104 },
     },
-    /* 101 */ {
+    /* 102 */ {
         .name = "ig_breakpoint",
         .kind = SITE_API_FUNC,
         .category = "Layout",
@@ -1468,9 +1482,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "tok", "const ig_tokens_t *", "Active semantic token table." },
             { "avail_w", "float", "Available width in logical pixels." },
         },
-        .related = { 120, 275, 257 },
+        .related = { 121, 287, 260 },
     },
-    /* 102 */ {
+    /* 103 */ {
         .name = "ig_fit",
         .kind = SITE_API_FUNC,
         .category = "Layout",
@@ -1479,9 +1493,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "ig_len_t ig_fit(void)",
         .summary = "Creates a fit-content length shrinking tightly around child content.",
         .param_count = 0u,
-        .related = { 103, 8, 100 },
+        .related = { 104, 8, 101 },
     },
-    /* 103 */ {
+    /* 104 */ {
         .name = "ig_fr",
         .kind = SITE_API_FUNC,
         .category = "Layout",
@@ -1493,9 +1507,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "v", "float", "Value or numeric extent." },
         },
-        .related = { 102, 8, 100 },
+        .related = { 103, 8, 101 },
     },
-    /* 104 */ {
+    /* 105 */ {
         .name = "ig_grid_parse_tracks",
         .kind = SITE_API_FUNC,
         .category = "Layout",
@@ -1511,9 +1525,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "out_auto_fit", "bool *", "Output flag set true when repeat(auto-fit, ...) is used." },
             { "out_auto_fit_track", "ig_grid_track_t *", "Output track spec for auto-fit columns." },
         },
-        .related = { 110, 112, 113 },
+        .related = { 111, 113, 114 },
     },
-    /* 105 */ {
+    /* 106 */ {
         .name = "ig_grow",
         .kind = SITE_API_FUNC,
         .category = "Layout",
@@ -1525,9 +1539,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "w", "float", "Logical extent or flex weight." },
         },
-        .related = { 8, 100, 102 },
+        .related = { 8, 101, 103 },
     },
-    /* 106 */ {
+    /* 107 */ {
         .name = "ig_layout_solve",
         .kind = SITE_API_FUNC,
         .category = "Layout",
@@ -1540,9 +1554,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "ctx", "ig_ctx_t *", "Active Igni context." },
             { "win", "ig_win_t", "Target window handle." },
         },
-        .related = { 107, 108, 111 },
+        .related = { 108, 109, 112 },
     },
-    /* 107 */ {
+    /* 108 */ {
         .name = "ig_layout_stats",
         .kind = SITE_API_FUNC,
         .category = "Layout",
@@ -1554,9 +1568,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "ctx", "const ig_ctx_t *", "Active Igni context." },
         },
-        .related = { 108, 106, 111 },
+        .related = { 109, 107, 112 },
     },
-    /* 108 */ {
+    /* 109 */ {
         .name = "ig_layout_stats_t",
         .kind = SITE_API_TYPE,
         .category = "Layout",
@@ -1565,9 +1579,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "typedef struct { ... } ig_layout_stats_t;",
         .summary = "Deterministic layout instrumentation counters: pass count, recent node visits, total visits, and O(1) cache hits.",
         .param_count = 0u,
-        .related = { 107, 106, 111 },
+        .related = { 108, 107, 112 },
     },
-    /* 109 */ {
+    /* 110 */ {
         .name = "ig_len_t",
         .kind = SITE_API_TYPE,
         .category = "Layout",
@@ -1576,9 +1590,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "typedef struct { ... } ig_len_t;",
         .summary = "First-class CSS length value supporting auto, px, rem, percent, fr, grow, fit, and minmax.",
         .param_count = 0u,
-        .related = { 8, 100, 102 },
+        .related = { 8, 101, 103 },
     },
-    /* 110 */ {
+    /* 111 */ {
         .name = "ig_node_is_portal_root",
         .kind = SITE_API_FUNC,
         .category = "Layout",
@@ -1591,9 +1605,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "ctx", "const ig_ctx_t *", "Active Igni context." },
             { "node", "ig_node_t", "Target retained scene node handle." },
         },
-        .related = { 112, 113, 5 },
+        .related = { 113, 114, 5 },
     },
-    /* 111 */ {
+    /* 112 */ {
         .name = "ig_node_on_layout",
         .kind = SITE_API_FUNC,
         .category = "Layout",
@@ -1608,9 +1622,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "cb", "ig_layout_cb_t", "Callback function pointer." },
             { "ud", "void *", "Opaque user data pointer forwarded to callbacks." },
         },
-        .related = { 106, 107, 108 },
+        .related = { 107, 108, 109 },
     },
-    /* 112 */ {
+    /* 113 */ {
         .name = "ig_node_rect",
         .kind = SITE_API_FUNC,
         .category = "Layout",
@@ -1623,9 +1637,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "ctx", "const ig_ctx_t *", "Active Igni context." },
             { "node", "ig_node_t", "Target retained scene node handle." },
         },
-        .related = { 110, 113, 3 },
+        .related = { 111, 114, 3 },
     },
-    /* 113 */ {
+    /* 114 */ {
         .name = "ig_node_set_portal_root",
         .kind = SITE_API_FUNC,
         .category = "Layout",
@@ -1639,9 +1653,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "node", "ig_node_t", "Target retained scene node handle." },
             { "enabled", "bool", "True to enable, false to disable." },
         },
-        .related = { 110, 112, 233 },
+        .related = { 111, 113, 236 },
     },
-    /* 114 */ {
+    /* 115 */ {
         .name = "ig_pad_rem",
         .kind = SITE_API_FUNC,
         .category = "Layout",
@@ -1653,9 +1667,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "all", "float", "Value or numeric extent." },
         },
-        .related = { 115, 116, 117 },
+        .related = { 116, 117, 118 },
     },
-    /* 115 */ {
+    /* 116 */ {
         .name = "ig_pad_trbl_rem",
         .kind = SITE_API_FUNC,
         .category = "Layout",
@@ -1670,9 +1684,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "b", "float", "Bottom padding extent in rem." },
             { "l", "float", "Left padding extent in rem." },
         },
-        .related = { 114, 116, 117 },
+        .related = { 115, 117, 118 },
     },
-    /* 116 */ {
+    /* 117 */ {
         .name = "ig_pad_xy_rem",
         .kind = SITE_API_FUNC,
         .category = "Layout",
@@ -1685,9 +1699,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "x", "float", "Logical coordinate or padding extent." },
             { "y", "float", "Logical coordinate or padding extent." },
         },
-        .related = { 114, 115, 117 },
+        .related = { 115, 116, 118 },
     },
-    /* 117 */ {
+    /* 118 */ {
         .name = "ig_pct",
         .kind = SITE_API_FUNC,
         .category = "Layout",
@@ -1699,9 +1713,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "v", "float", "Value or numeric extent." },
         },
-        .related = { 114, 115, 116 },
+        .related = { 115, 116, 117 },
     },
-    /* 118 */ {
+    /* 119 */ {
         .name = "ig_px",
         .kind = SITE_API_FUNC,
         .category = "Layout",
@@ -1713,9 +1727,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "v", "float", "Value or numeric extent." },
         },
-        .related = { 114, 115, 116 },
+        .related = { 115, 116, 117 },
     },
-    /* 119 */ {
+    /* 120 */ {
         .name = "ig_rem",
         .kind = SITE_API_FUNC,
         .category = "Layout",
@@ -1727,9 +1741,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "v", "float", "Value or numeric extent." },
         },
-        .related = { 8, 100, 102 },
+        .related = { 8, 101, 103 },
     },
-    /* 120 */ {
+    /* 121 */ {
         .name = "ig_rem_px",
         .kind = SITE_API_FUNC,
         .category = "Layout",
@@ -1742,9 +1756,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "tok", "const ig_tokens_t *", "Active semantic token table." },
             { "rem_val", "float", "Length in rem units." },
         },
-        .related = { 101, 275, 257 },
+        .related = { 102, 287, 260 },
     },
-    /* 121 */ {
+    /* 122 */ {
         .name = "ig_scroll_by_smooth",
         .kind = SITE_API_FUNC,
         .category = "Layout",
@@ -1759,9 +1773,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "dx", "float", "Scroll delta in logical pixels." },
             { "dy", "float", "Scroll delta in logical pixels." },
         },
-        .related = { 106, 107, 108 },
+        .related = { 107, 108, 109 },
     },
-    /* 122 */ {
+    /* 123 */ {
         .name = "ig_win_bp_signal",
         .kind = SITE_API_FUNC,
         .category = "Layout",
@@ -1774,9 +1788,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "ctx", "const ig_ctx_t *", "Active Igni context." },
             { "win", "ig_win_t", "Target window handle." },
         },
-        .related = { 12, 104, 110 },
+        .related = { 12, 105, 111 },
     },
-    /* 123 */ {
+    /* 124 */ {
         .name = "pad_rem",
         .kind = SITE_API_MACRO,
         .category = "Layout",
@@ -1788,9 +1802,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "all", "arg", "Value or numeric extent." },
         },
-        .related = { 114, 125, 124 },
+        .related = { 115, 126, 125 },
     },
-    /* 124 */ {
+    /* 125 */ {
         .name = "pad_trbl_rem",
         .kind = SITE_API_MACRO,
         .category = "Layout",
@@ -1805,9 +1819,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "b", "arg", "Bottom padding extent in rem." },
             { "l", "arg", "Left padding extent in rem." },
         },
-        .related = { 115, 123, 125 },
+        .related = { 116, 124, 126 },
     },
-    /* 125 */ {
+    /* 126 */ {
         .name = "pad_xy_rem",
         .kind = SITE_API_MACRO,
         .category = "Layout",
@@ -1820,9 +1834,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "x", "arg", "Logical coordinate or padding extent." },
             { "y", "arg", "Logical coordinate or padding extent." },
         },
-        .related = { 116, 124, 123 },
+        .related = { 117, 125, 124 },
     },
-    /* 126 */ {
+    /* 127 */ {
         .name = "pct",
         .kind = SITE_API_MACRO,
         .category = "Layout",
@@ -1834,9 +1848,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "v", "arg", "Value or numeric extent." },
         },
-        .related = { 117, 128, 123 },
+        .related = { 118, 129, 124 },
     },
-    /* 127 */ {
+    /* 128 */ {
         .name = "px",
         .kind = SITE_API_MACRO,
         .category = "Layout",
@@ -1848,9 +1862,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "v", "arg", "Value or numeric extent." },
         },
-        .related = { 118, 128, 123 },
+        .related = { 119, 129, 124 },
     },
-    /* 128 */ {
+    /* 129 */ {
         .name = "rem",
         .kind = SITE_API_MACRO,
         .category = "Layout",
@@ -1862,9 +1876,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "v", "arg", "Value or numeric extent." },
         },
-        .related = { 119, 123, 14 },
+        .related = { 120, 124, 14 },
     },
-    /* 129 */ {
+    /* 130 */ {
         .name = "ACCORDION",
         .kind = SITE_API_MACRO,
         .category = "Components",
@@ -1876,9 +1890,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "fields", "ig_accordion_t", "Optional C11 designated initializers wrapped automatically into a compound literal." },
         },
-        .related = { 141, 133, 282 },
+        .related = { 142, 134, 294 },
     },
-    /* 130 */ {
+    /* 131 */ {
         .name = "BADGE",
         .kind = SITE_API_MACRO,
         .category = "Components",
@@ -1890,9 +1904,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "fields", "ig_badge_t", "Optional C11 designated initializers wrapped automatically into a compound literal." },
         },
-        .related = { 142, 133, 14 },
+        .related = { 143, 134, 14 },
     },
-    /* 131 */ {
+    /* 132 */ {
         .name = "BREADCRUMBS",
         .kind = SITE_API_MACRO,
         .category = "Components",
@@ -1904,9 +1918,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "fields", "ig_breadcrumbs_t", "Optional C11 designated initializers wrapped automatically into a compound literal." },
         },
-        .related = { 143, 181, 14 },
+        .related = { 144, 183, 14 },
     },
-    /* 132 */ {
+    /* 133 */ {
         .name = "BUTTON",
         .kind = SITE_API_MACRO,
         .category = "Components",
@@ -1918,9 +1932,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "fields", "ig_btn_t", "Optional C11 designated initializers wrapped automatically into a compound literal." },
         },
-        .related = { 144, 140, 14 },
+        .related = { 145, 141, 14 },
     },
-    /* 133 */ {
+    /* 134 */ {
         .name = "CARD",
         .kind = SITE_API_MACRO,
         .category = "Components",
@@ -1932,9 +1946,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "fields", "ig_card_t", "Optional C11 designated initializers wrapped automatically into a compound literal." },
         },
-        .related = { 145, 74, 75 },
+        .related = { 146, 75, 76 },
     },
-    /* 134 */ {
+    /* 135 */ {
         .name = "CHECKBOX",
         .kind = SITE_API_MACRO,
         .category = "Components",
@@ -1946,9 +1960,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "fields", "ig_checkbox_t", "Optional C11 designated initializers wrapped automatically into a compound literal." },
         },
-        .related = { 146, 196, 135 },
+        .related = { 147, 199, 136 },
     },
-    /* 135 */ {
+    /* 136 */ {
         .name = "CHIP_FLOW",
         .kind = SITE_API_MACRO,
         .category = "Components",
@@ -1960,9 +1974,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "fields", "ig_chip_flow_t", "Optional C11 designated initializers wrapped automatically into a compound literal." },
         },
-        .related = { 147, 130, 134 },
+        .related = { 148, 131, 135 },
     },
-    /* 136 */ {
+    /* 137 */ {
         .name = "DIVIDER",
         .kind = SITE_API_MACRO,
         .category = "Components",
@@ -1971,9 +1985,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "#define DIVIDER()",
         .summary = "Mounts a 1px full-width semantic hairline divider box; statement-safe in if/else.",
         .param_count = 0u,
-        .related = { 79, 74, 137 },
+        .related = { 80, 75, 138 },
     },
-    /* 137 */ {
+    /* 138 */ {
         .name = "DND_LIST",
         .kind = SITE_API_MACRO,
         .category = "Components",
@@ -1985,9 +1999,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "fields", "ig_dnd_list_t", "Optional C11 designated initializers wrapped automatically into a compound literal." },
         },
-        .related = { 148, 198, 136 },
+        .related = { 149, 201, 137 },
     },
-    /* 138 */ {
+    /* 139 */ {
         .name = "DRAWER",
         .kind = SITE_API_MACRO,
         .category = "Components",
@@ -1999,9 +2013,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "fields", "ig_drawer_t", "Optional C11 designated initializers wrapped automatically into a compound literal." },
         },
-        .related = { 149, 178, 136 },
+        .related = { 150, 180, 137 },
     },
-    /* 139 */ {
+    /* 140 */ {
         .name = "ICON",
         .kind = SITE_API_MACRO,
         .category = "Components",
@@ -2014,9 +2028,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "icon", "ig_icon_t", "Built-in 24x24 vector icon enum." },
             { "fields", "ig_icon_spec_t", "Optional C11 designated initializers wrapped automatically into a compound literal." },
         },
-        .related = { 150, 140, 175 },
+        .related = { 151, 141, 177 },
     },
-    /* 140 */ {
+    /* 141 */ {
         .name = "ICON_BUTTON",
         .kind = SITE_API_MACRO,
         .category = "Components",
@@ -2028,9 +2042,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "fields", "ig_icon_btn_t", "Optional C11 designated initializers wrapped automatically into a compound literal." },
         },
-        .related = { 151, 132, 139 },
+        .related = { 152, 133, 140 },
     },
-    /* 141 */ {
+    /* 142 */ {
         .name = "IG_ACCORDION",
         .kind = SITE_API_MACRO,
         .category = "Components",
@@ -2042,9 +2056,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "spec", "const ig_accordion_t *", "Designated-initializer configuration struct." },
         },
-        .related = { 142, 146, 147 },
+        .related = { 143, 147, 148 },
     },
-    /* 142 */ {
+    /* 143 */ {
         .name = "IG_BADGE",
         .kind = SITE_API_MACRO,
         .category = "Components",
@@ -2056,9 +2070,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "spec", "const ig_badge_t *", "Designated-initializer configuration struct." },
         },
-        .related = { 141, 146, 147 },
+        .related = { 142, 147, 148 },
     },
-    /* 143 */ {
+    /* 144 */ {
         .name = "IG_BREADCRUMBS",
         .kind = SITE_API_MACRO,
         .category = "Components",
@@ -2070,9 +2084,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "spec", "const ig_breadcrumbs_t *", "Designated-initializer configuration struct." },
         },
-        .related = { 157, 142, 201 },
+        .related = { 158, 143, 204 },
     },
-    /* 144 */ {
+    /* 145 */ {
         .name = "IG_BUTTON",
         .kind = SITE_API_MACRO,
         .category = "Components",
@@ -2084,9 +2098,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "spec", "const ig_btn_t *", "Designated-initializer configuration struct." },
         },
-        .related = { 145, 153, 164 },
+        .related = { 146, 154, 166 },
     },
-    /* 145 */ {
+    /* 146 */ {
         .name = "IG_CARD",
         .kind = SITE_API_MACRO,
         .category = "Components",
@@ -2098,9 +2112,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "spec", "const ig_card_t *", "Designated-initializer configuration struct." },
         },
-        .related = { 144, 153, 164 },
+        .related = { 145, 154, 166 },
     },
-    /* 146 */ {
+    /* 147 */ {
         .name = "IG_CHECKBOX",
         .kind = SITE_API_MACRO,
         .category = "Components",
@@ -2112,9 +2126,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "spec", "const ig_checkbox_t *", "Designated-initializer configuration struct." },
         },
-        .related = { 147, 141, 142 },
+        .related = { 148, 142, 143 },
     },
-    /* 147 */ {
+    /* 148 */ {
         .name = "IG_CHIP_FLOW",
         .kind = SITE_API_MACRO,
         .category = "Components",
@@ -2126,9 +2140,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "spec", "const ig_chip_flow_t *", "Designated-initializer configuration struct." },
         },
-        .related = { 146, 141, 142 },
+        .related = { 147, 142, 143 },
     },
-    /* 148 */ {
+    /* 149 */ {
         .name = "IG_DND_LIST",
         .kind = SITE_API_MACRO,
         .category = "Components",
@@ -2140,9 +2154,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "spec", "const ig_dnd_list_t *", "Designated-initializer configuration struct." },
         },
-        .related = { 149, 141, 142 },
+        .related = { 150, 142, 143 },
     },
-    /* 149 */ {
+    /* 150 */ {
         .name = "IG_DRAWER",
         .kind = SITE_API_MACRO,
         .category = "Components",
@@ -2154,9 +2168,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "spec", "const ig_drawer_t *", "Designated-initializer configuration struct." },
         },
-        .related = { 148, 141, 142 },
+        .related = { 149, 142, 143 },
     },
-    /* 150 */ {
+    /* 151 */ {
         .name = "IG_ICON",
         .kind = SITE_API_MACRO,
         .category = "Components",
@@ -2169,9 +2183,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "icon", "ig_icon_t", "Built-in 24x24 vector icon enum." },
             { "spec", "const ig_icon_spec_t *", "Designated-initializer configuration struct." },
         },
-        .related = { 152, 153, 18 },
+        .related = { 153, 154, 18 },
     },
-    /* 151 */ {
+    /* 152 */ {
         .name = "IG_ICON_BUTTON",
         .kind = SITE_API_MACRO,
         .category = "Components",
@@ -2183,9 +2197,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "spec", "const ig_icon_btn_t *", "Designated-initializer configuration struct." },
         },
-        .related = { 141, 142, 146 },
+        .related = { 142, 143, 147 },
     },
-    /* 152 */ {
+    /* 153 */ {
         .name = "IG_IMAGE",
         .kind = SITE_API_MACRO,
         .category = "Components",
@@ -2198,9 +2212,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "img_id", "uint32_t", "Parameter value." },
             { "spec", "const ig_image_spec_t *", "Designated-initializer configuration struct." },
         },
-        .related = { 150, 153, 18 },
+        .related = { 151, 154, 18 },
     },
-    /* 153 */ {
+    /* 154 */ {
         .name = "IG_INTO",
         .kind = SITE_API_MACRO,
         .category = "Components",
@@ -2212,9 +2226,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "node", "arg", "Target retained scene node handle." },
         },
-        .related = { 144, 145, 164 },
+        .related = { 145, 146, 166 },
     },
-    /* 154 */ {
+    /* 155 */ {
         .name = "IG_KV_ROW",
         .kind = SITE_API_MACRO,
         .category = "Components",
@@ -2226,9 +2240,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "spec", "const ig_kv_row_t *", "Designated-initializer configuration struct." },
         },
-        .related = { 141, 142, 146 },
+        .related = { 142, 143, 147 },
     },
-    /* 155 */ {
+    /* 156 */ {
         .name = "IG_MODAL",
         .kind = SITE_API_MACRO,
         .category = "Components",
@@ -2240,9 +2254,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "spec", "const ig_modal_t *", "Designated-initializer configuration struct." },
         },
-        .related = { 141, 142, 146 },
+        .related = { 142, 143, 147 },
     },
-    /* 156 */ {
+    /* 157 */ {
         .name = "IG_MOUNT",
         .kind = SITE_API_MACRO,
         .category = "Components",
@@ -2257,7 +2271,7 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         },
         .related = { 19, 20, 18 },
     },
-    /* 157 */ {
+    /* 158 */ {
         .name = "IG_NAV_MENU",
         .kind = SITE_API_MACRO,
         .category = "Components",
@@ -2269,9 +2283,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "spec", "const ig_nav_menu_spec_t *", "Designated-initializer configuration struct." },
         },
-        .related = { 143, 201, 204 },
+        .related = { 144, 204, 207 },
     },
-    /* 158 */ {
+    /* 159 */ {
         .name = "IG_POPOVER",
         .kind = SITE_API_MACRO,
         .category = "Components",
@@ -2283,9 +2297,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "spec", "const ig_popover_t *", "Designated-initializer configuration struct." },
         },
-        .related = { 159, 160, 141 },
+        .related = { 160, 161, 142 },
     },
-    /* 159 */ {
+    /* 160 */ {
         .name = "IG_PROGRESS_BAR",
         .kind = SITE_API_MACRO,
         .category = "Components",
@@ -2297,9 +2311,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "spec", "const ig_progress_t *", "Designated-initializer configuration struct." },
         },
-        .related = { 160, 158, 141 },
+        .related = { 161, 159, 142 },
     },
-    /* 160 */ {
+    /* 161 */ {
         .name = "IG_PROGRESS_RING",
         .kind = SITE_API_MACRO,
         .category = "Components",
@@ -2311,9 +2325,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "spec", "const ig_progress_ring_t *", "Designated-initializer configuration struct." },
         },
-        .related = { 159, 158, 141 },
+        .related = { 160, 159, 142 },
     },
-    /* 161 */ {
+    /* 162 */ {
         .name = "IG_RADIO_GROUP",
         .kind = SITE_API_MACRO,
         .category = "Components",
@@ -2325,9 +2339,20 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "spec", "const ig_radio_group_t *", "Designated-initializer configuration struct." },
         },
-        .related = { 141, 142, 146 },
+        .related = { 142, 143, 147 },
     },
-    /* 162 */ {
+    /* 163 */ {
+        .name = "IG_ROUTER",
+        .kind = SITE_API_MACRO,
+        .category = "Components",
+        .header = "<igni/core/ig_router.h>",
+        .chapter_slug = "routing",
+        .signature = "#define IG_ROUTER(...)",
+        .summary = "Mounts a declarative route outlet supporting :param matching, #anchor scrolling, Hash/History URLs, unified Back/Forward history, and lazy WASM chunks.",
+        .param_count = 0u,
+        .related = { 41, 328, 329 },
+    },
+    /* 164 */ {
         .name = "IG_SEGMENTED",
         .kind = SITE_API_MACRO,
         .category = "Components",
@@ -2339,9 +2364,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "spec", "const ig_segmented_t *", "Designated-initializer configuration struct." },
         },
-        .related = { 163, 165, 166 },
+        .related = { 165, 167, 168 },
     },
-    /* 163 */ {
+    /* 165 */ {
         .name = "IG_SELECT",
         .kind = SITE_API_MACRO,
         .category = "Components",
@@ -2353,9 +2378,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "spec", "const ig_select_t *", "Designated-initializer configuration struct." },
         },
-        .related = { 162, 165, 166 },
+        .related = { 164, 167, 168 },
     },
-    /* 164 */ {
+    /* 166 */ {
         .name = "IG_SLIDER",
         .kind = SITE_API_MACRO,
         .category = "Components",
@@ -2367,9 +2392,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "spec", "const ig_slider_t *", "Designated-initializer configuration struct." },
         },
-        .related = { 144, 145, 153 },
+        .related = { 145, 146, 154 },
     },
-    /* 165 */ {
+    /* 167 */ {
         .name = "IG_SLIDER_V",
         .kind = SITE_API_MACRO,
         .category = "Components",
@@ -2381,9 +2406,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "spec", "const ig_slider_v_t *", "Designated-initializer configuration struct." },
         },
-        .related = { 162, 163, 166 },
+        .related = { 164, 165, 168 },
     },
-    /* 166 */ {
+    /* 168 */ {
         .name = "IG_SPARKLINE",
         .kind = SITE_API_MACRO,
         .category = "Components",
@@ -2395,9 +2420,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "spec", "const ig_sparkline_t *", "Designated-initializer configuration struct." },
         },
-        .related = { 167, 162, 163 },
+        .related = { 169, 164, 165 },
     },
-    /* 167 */ {
+    /* 169 */ {
         .name = "IG_SPLIT_PANE",
         .kind = SITE_API_MACRO,
         .category = "Components",
@@ -2409,9 +2434,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "spec", "const ig_split_pane_t *", "Designated-initializer configuration struct." },
         },
-        .related = { 166, 162, 163 },
+        .related = { 168, 164, 165 },
     },
-    /* 168 */ {
+    /* 170 */ {
         .name = "IG_TABLE",
         .kind = SITE_API_MACRO,
         .category = "Components",
@@ -2423,9 +2448,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "spec", "const ig_table_t *", "Designated-initializer configuration struct." },
         },
-        .related = { 169, 172, 173 },
+        .related = { 171, 174, 175 },
     },
-    /* 169 */ {
+    /* 171 */ {
         .name = "IG_TABS",
         .kind = SITE_API_MACRO,
         .category = "Components",
@@ -2437,9 +2462,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "spec", "const ig_tabs_t *", "Designated-initializer configuration struct." },
         },
-        .related = { 168, 172, 173 },
+        .related = { 170, 174, 175 },
     },
-    /* 170 */ {
+    /* 172 */ {
         .name = "IG_TEXT",
         .kind = SITE_API_MACRO,
         .category = "Components",
@@ -2452,9 +2477,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "str", "const char *", "UTF-8 text string." },
             { "spec", "const ig_text_t *", "Designated-initializer configuration struct." },
         },
-        .related = { 171, 18, 19 },
+        .related = { 173, 18, 19 },
     },
-    /* 171 */ {
+    /* 173 */ {
         .name = "IG_TEXT_BIND",
         .kind = SITE_API_MACRO,
         .category = "Components",
@@ -2467,9 +2492,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "str_sig", "ig_sig_t", "Reactive UTF-8 string signal." },
             { "spec", "const ig_text_t *", "Designated-initializer configuration struct." },
         },
-        .related = { 170, 18, 19 },
+        .related = { 172, 18, 19 },
     },
-    /* 172 */ {
+    /* 174 */ {
         .name = "IG_TOGGLE_SWITCH",
         .kind = SITE_API_MACRO,
         .category = "Components",
@@ -2481,9 +2506,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "spec", "const ig_switch_t *", "Designated-initializer configuration struct." },
         },
-        .related = { 168, 169, 173 },
+        .related = { 170, 171, 175 },
     },
-    /* 173 */ {
+    /* 175 */ {
         .name = "IG_TREE",
         .kind = SITE_API_MACRO,
         .category = "Components",
@@ -2495,9 +2520,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "spec", "const ig_tree_t *", "Designated-initializer configuration struct." },
         },
-        .related = { 168, 169, 172 },
+        .related = { 170, 171, 174 },
     },
-    /* 174 */ {
+    /* 176 */ {
         .name = "IG_VLIST",
         .kind = SITE_API_MACRO,
         .category = "Components",
@@ -2509,9 +2534,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "spec", "const ig_vlist_t *", "Designated-initializer configuration struct." },
         },
-        .related = { 141, 142, 143 },
+        .related = { 142, 143, 144 },
     },
-    /* 175 */ {
+    /* 177 */ {
         .name = "IMAGE",
         .kind = SITE_API_MACRO,
         .category = "Components",
@@ -2524,9 +2549,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "img_id", "uint32_t", "Parameter value." },
             { "fields", "ig_image_spec_t", "Optional C11 designated initializers wrapped automatically into a compound literal." },
         },
-        .related = { 152, 139, 140 },
+        .related = { 153, 140, 141 },
     },
-    /* 176 */ {
+    /* 178 */ {
         .name = "INTO",
         .kind = SITE_API_MACRO,
         .category = "Components",
@@ -2538,9 +2563,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "node", "arg", "Target retained scene node handle." },
         },
-        .related = { 153, 179, 139 },
+        .related = { 154, 181, 140 },
     },
-    /* 177 */ {
+    /* 179 */ {
         .name = "KV_ROW",
         .kind = SITE_API_MACRO,
         .category = "Components",
@@ -2552,9 +2577,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "fields", "ig_kv_row_t", "Optional C11 designated initializers wrapped automatically into a compound literal." },
         },
-        .related = { 154, 192, 14 },
+        .related = { 155, 195, 14 },
     },
-    /* 178 */ {
+    /* 180 */ {
         .name = "MODAL",
         .kind = SITE_API_MACRO,
         .category = "Components",
@@ -2566,9 +2591,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "fields", "ig_modal_t", "Optional C11 designated initializers wrapped automatically into a compound literal." },
         },
-        .related = { 155, 138, 179 },
+        .related = { 156, 139, 181 },
     },
-    /* 179 */ {
+    /* 181 */ {
         .name = "MOUNT",
         .kind = SITE_API_MACRO,
         .category = "Components",
@@ -2581,9 +2606,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "ctx", "arg", "Active Igni context." },
             { "root", "arg", "Root container node to mount children into." },
         },
-        .related = { 156, 180, 178 },
+        .related = { 157, 182, 180 },
     },
-    /* 180 */ {
+    /* 182 */ {
         .name = "MOUNT_WIN",
         .kind = SITE_API_MACRO,
         .category = "Components",
@@ -2596,9 +2621,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "ctx", "arg", "Active Igni context." },
             { "win", "arg", "Target window handle." },
         },
-        .related = { 156, 12, 179 },
+        .related = { 157, 12, 181 },
     },
-    /* 181 */ {
+    /* 183 */ {
         .name = "NAV_MENU",
         .kind = SITE_API_MACRO,
         .category = "Components",
@@ -2610,9 +2635,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "fields", "ig_nav_menu_spec_t", "Optional C11 designated initializers wrapped automatically into a compound literal." },
         },
-        .related = { 157, 193, 14 },
+        .related = { 158, 196, 14 },
     },
-    /* 182 */ {
+    /* 184 */ {
         .name = "POPOVER",
         .kind = SITE_API_MACRO,
         .category = "Components",
@@ -2624,9 +2649,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "fields", "ig_popover_t", "Optional C11 designated initializers wrapped automatically into a compound literal." },
         },
-        .related = { 158, 178, 183 },
+        .related = { 159, 180, 185 },
     },
-    /* 183 */ {
+    /* 185 */ {
         .name = "PROGRESS_BAR",
         .kind = SITE_API_MACRO,
         .category = "Components",
@@ -2638,9 +2663,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "fields", "ig_progress_t", "Optional C11 designated initializers wrapped automatically into a compound literal." },
         },
-        .related = { 159, 184, 221 },
+        .related = { 160, 186, 224 },
     },
-    /* 184 */ {
+    /* 186 */ {
         .name = "PROGRESS_RING",
         .kind = SITE_API_MACRO,
         .category = "Components",
@@ -2652,9 +2677,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "fields", "ig_progress_ring_t", "Optional C11 designated initializers wrapped automatically into a compound literal." },
         },
-        .related = { 160, 183, 221 },
+        .related = { 161, 185, 224 },
     },
-    /* 185 */ {
+    /* 187 */ {
         .name = "RADIO_GROUP",
         .kind = SITE_API_MACRO,
         .category = "Components",
@@ -2666,9 +2691,20 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "fields", "ig_radio_group_t", "Optional C11 designated initializers wrapped automatically into a compound literal." },
         },
-        .related = { 161, 186, 27 },
+        .related = { 162, 189, 27 },
     },
-    /* 186 */ {
+    /* 188 */ {
+        .name = "ROUTER",
+        .kind = SITE_API_MACRO,
+        .category = "Components",
+        .header = "<igni/short.h>",
+        .chapter_slug = "routing",
+        .signature = "#define ROUTER(...)",
+        .summary = "Short struct-free alias for IG_ROUTER in <igni/short.h>: wraps designated initializers into ig_router_t.",
+        .param_count = 0u,
+        .related = { 94, 27, 187 },
+    },
+    /* 189 */ {
         .name = "SEGMENTED",
         .kind = SITE_API_MACRO,
         .category = "Components",
@@ -2680,9 +2716,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "fields", "ig_segmented_t", "Optional C11 designated initializers wrapped automatically into a compound literal." },
         },
-        .related = { 162, 193, 187 },
+        .related = { 164, 196, 190 },
     },
-    /* 187 */ {
+    /* 190 */ {
         .name = "SELECT",
         .kind = SITE_API_MACRO,
         .category = "Components",
@@ -2694,9 +2730,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "fields", "ig_select_t", "Optional C11 designated initializers wrapped automatically into a compound literal." },
         },
-        .related = { 163, 182, 186 },
+        .related = { 165, 184, 189 },
     },
-    /* 188 */ {
+    /* 191 */ {
         .name = "SLIDER",
         .kind = SITE_API_MACRO,
         .category = "Components",
@@ -2708,9 +2744,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "fields", "ig_slider_t", "Optional C11 designated initializers wrapped automatically into a compound literal." },
         },
-        .related = { 164, 189, 28 },
+        .related = { 166, 192, 28 },
     },
-    /* 189 */ {
+    /* 192 */ {
         .name = "SLIDER_V",
         .kind = SITE_API_MACRO,
         .category = "Components",
@@ -2722,9 +2758,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "fields", "ig_slider_v_t", "Optional C11 designated initializers wrapped automatically into a compound literal." },
         },
-        .related = { 165, 188, 28 },
+        .related = { 167, 191, 28 },
     },
-    /* 190 */ {
+    /* 193 */ {
         .name = "SPARKLINE",
         .kind = SITE_API_MACRO,
         .category = "Components",
@@ -2736,9 +2772,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "fields", "ig_sparkline_t", "Optional C11 designated initializers wrapped automatically into a compound literal." },
         },
-        .related = { 166, 192, 95 },
+        .related = { 168, 195, 96 },
     },
-    /* 191 */ {
+    /* 194 */ {
         .name = "SPLIT_PANE",
         .kind = SITE_API_MACRO,
         .category = "Components",
@@ -2750,9 +2786,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "fields", "ig_split_pane_t", "Optional C11 designated initializers wrapped automatically into a compound literal." },
         },
-        .related = { 167, 94, 95 },
+        .related = { 169, 95, 96 },
     },
-    /* 192 */ {
+    /* 195 */ {
         .name = "TABLE",
         .kind = SITE_API_MACRO,
         .category = "Components",
@@ -2764,9 +2800,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "fields", "ig_table_t", "Optional C11 designated initializers wrapped automatically into a compound literal." },
         },
-        .related = { 168, 199, 193 },
+        .related = { 170, 202, 196 },
     },
-    /* 193 */ {
+    /* 196 */ {
         .name = "TABS",
         .kind = SITE_API_MACRO,
         .category = "Components",
@@ -2778,9 +2814,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "fields", "ig_tabs_t", "Optional C11 designated initializers wrapped automatically into a compound literal." },
         },
-        .related = { 169, 186, 192 },
+        .related = { 171, 189, 195 },
     },
-    /* 194 */ {
+    /* 197 */ {
         .name = "TEXT",
         .kind = SITE_API_MACRO,
         .category = "Components",
@@ -2793,9 +2829,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "str", "const char *", "UTF-8 text string." },
             { "fields", "ig_text_t", "Optional C11 designated initializers wrapped automatically into a compound literal." },
         },
-        .related = { 170, 195, 223 },
+        .related = { 172, 198, 226 },
     },
-    /* 195 */ {
+    /* 198 */ {
         .name = "TEXT_BIND",
         .kind = SITE_API_MACRO,
         .category = "Components",
@@ -2808,9 +2844,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "str_sig", "ig_sig_t", "Reactive UTF-8 string signal." },
             { "fields", "ig_text_t", "Optional C11 designated initializers wrapped automatically into a compound literal." },
         },
-        .related = { 171, 194, 223 },
+        .related = { 173, 197, 226 },
     },
-    /* 196 */ {
+    /* 199 */ {
         .name = "TOGGLE",
         .kind = SITE_API_MACRO,
         .category = "Components",
@@ -2822,9 +2858,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "fields", "ig_switch_t", "Optional C11 designated initializers wrapped automatically into a compound literal." },
         },
-        .related = { 172, 188, 197 },
+        .related = { 174, 191, 200 },
     },
-    /* 197 */ {
+    /* 200 */ {
         .name = "TOGGLE_SWITCH",
         .kind = SITE_API_MACRO,
         .category = "Components",
@@ -2836,9 +2872,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "fields", "ig_switch_t", "Optional C11 designated initializers wrapped automatically into a compound literal." },
         },
-        .related = { 172, 196, 192 },
+        .related = { 174, 199, 195 },
     },
-    /* 198 */ {
+    /* 201 */ {
         .name = "TREE",
         .kind = SITE_API_MACRO,
         .category = "Components",
@@ -2850,9 +2886,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "fields", "ig_tree_t", "Optional C11 designated initializers wrapped automatically into a compound literal." },
         },
-        .related = { 173, 137, 192 },
+        .related = { 175, 138, 195 },
     },
-    /* 199 */ {
+    /* 202 */ {
         .name = "VLIST",
         .kind = SITE_API_MACRO,
         .category = "Components",
@@ -2864,9 +2900,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "fields", "ig_vlist_t", "Optional C11 designated initializers wrapped automatically into a compound literal." },
         },
-        .related = { 174, 15, 14 },
+        .related = { 176, 15, 14 },
     },
-    /* 200 */ {
+    /* 203 */ {
         .name = "ig_builder_parent",
         .kind = SITE_API_FUNC,
         .category = "Components",
@@ -2878,9 +2914,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "ctx", "const ig_ctx_t *", "Active Igni context." },
         },
-        .related = { 144, 145, 153 },
+        .related = { 145, 146, 154 },
     },
-    /* 201 */ {
+    /* 204 */ {
         .name = "ig_palette_add_cmd",
         .kind = SITE_API_FUNC,
         .category = "Components",
@@ -2897,9 +2933,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "shortcut", "const char *", "Optional shortcut hint string (e.g. \"Ctrl+K\")." },
             { "fn", "ig_palette_cmd_fn", "Callback function pointer." },
         },
-        .related = { 204, 207, 143 },
+        .related = { 207, 210, 144 },
     },
-    /* 202 */ {
+    /* 205 */ {
         .name = "ig_toast_push",
         .kind = SITE_API_FUNC,
         .category = "Components",
@@ -2914,9 +2950,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "tone", "ig_tone_t", "Semantic tone (Accent, Success, Warning, Danger)." },
             { "duration_ms", "uint64_t", "Display duration before auto-dismiss (ms)." },
         },
-        .related = { 203, 206, 208 },
+        .related = { 206, 209, 211 },
     },
-    /* 203 */ {
+    /* 206 */ {
         .name = "ig_tooltip_attach",
         .kind = SITE_API_FUNC,
         .category = "Components",
@@ -2930,9 +2966,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "target", "ig_node_t", "Target node or numeric animation target." },
             { "text", "const char *", "UTF-8 text string." },
         },
-        .related = { 202, 206, 208 },
+        .related = { 205, 209, 211 },
     },
-    /* 204 */ {
+    /* 207 */ {
         .name = "ig_win_hints",
         .kind = SITE_API_FUNC,
         .category = "Components",
@@ -2945,9 +2981,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "ctx", "ig_ctx_t *", "Active Igni context." },
             { "win", "ig_win_t", "Target window handle." },
         },
-        .related = { 207, 201, 205 },
+        .related = { 210, 204, 208 },
     },
-    /* 205 */ {
+    /* 208 */ {
         .name = "ig_win_inspector",
         .kind = SITE_API_FUNC,
         .category = "Components",
@@ -2960,9 +2996,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "ctx", "ig_ctx_t *", "Active Igni context." },
             { "win", "ig_win_t", "Target window handle." },
         },
-        .related = { 204, 206, 207 },
+        .related = { 207, 209, 210 },
     },
-    /* 206 */ {
+    /* 209 */ {
         .name = "ig_win_menu",
         .kind = SITE_API_FUNC,
         .category = "Components",
@@ -2975,9 +3011,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "ctx", "ig_ctx_t *", "Active Igni context." },
             { "win", "ig_win_t", "Target window handle." },
         },
-        .related = { 208, 209, 202 },
+        .related = { 211, 212, 205 },
     },
-    /* 207 */ {
+    /* 210 */ {
         .name = "ig_win_palette",
         .kind = SITE_API_FUNC,
         .category = "Components",
@@ -2990,9 +3026,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "ctx", "ig_ctx_t *", "Active Igni context." },
             { "win", "ig_win_t", "Target window handle." },
         },
-        .related = { 204, 201, 205 },
+        .related = { 207, 204, 208 },
     },
-    /* 208 */ {
+    /* 211 */ {
         .name = "ig_win_toasts",
         .kind = SITE_API_FUNC,
         .category = "Components",
@@ -3005,9 +3041,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "ctx", "ig_ctx_t *", "Active Igni context." },
             { "win", "ig_win_t", "Target window handle." },
         },
-        .related = { 209, 206, 202 },
+        .related = { 212, 209, 205 },
     },
-    /* 209 */ {
+    /* 212 */ {
         .name = "ig_win_tooltips",
         .kind = SITE_API_FUNC,
         .category = "Components",
@@ -3020,9 +3056,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "ctx", "ig_ctx_t *", "Active Igni context." },
             { "win", "ig_win_t", "Target window handle." },
         },
-        .related = { 208, 206, 202 },
+        .related = { 211, 209, 205 },
     },
-    /* 210 */ {
+    /* 213 */ {
         .name = "CODE_BLOCK",
         .kind = SITE_API_MACRO,
         .category = "Text",
@@ -3034,9 +3070,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "fields", "ig_code_block_t", "Optional C11 designated initializers wrapped automatically into a compound literal." },
         },
-        .related = { 212, 222, 211 },
+        .related = { 215, 225, 214 },
     },
-    /* 211 */ {
+    /* 214 */ {
         .name = "CODE_EDITOR",
         .kind = SITE_API_MACRO,
         .category = "Text",
@@ -3048,9 +3084,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "fields", "ig_editor_t", "Optional C11 designated initializers wrapped automatically into a compound literal." },
         },
-        .related = { 213, 210, 75 },
+        .related = { 216, 213, 76 },
     },
-    /* 212 */ {
+    /* 215 */ {
         .name = "IG_CODE_BLOCK",
         .kind = SITE_API_MACRO,
         .category = "Text",
@@ -3062,9 +3098,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "spec", "const ig_code_block_t *", "Designated-initializer configuration struct." },
         },
-        .related = { 217, 218, 219 },
+        .related = { 220, 221, 222 },
     },
-    /* 213 */ {
+    /* 216 */ {
         .name = "IG_CODE_EDITOR",
         .kind = SITE_API_MACRO,
         .category = "Text",
@@ -3076,9 +3112,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "spec", "const ig_editor_t *", "Designated-initializer configuration struct." },
         },
-        .related = { 214, 215, 216 },
+        .related = { 217, 218, 219 },
     },
-    /* 214 */ {
+    /* 217 */ {
         .name = "IG_LANG_C11",
         .kind = SITE_API_TYPE,
         .category = "Text",
@@ -3087,9 +3123,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "enum ig_lang_t { ..., IG_LANG_C11, ... };",
         .summary = "Built-in ISO C11 syntax highlighter enum value for IG_CODE_EDITOR and IG_CODE_BLOCK.",
         .param_count = 0u,
-        .related = { 215, 216, 213 },
+        .related = { 218, 219, 216 },
     },
-    /* 215 */ {
+    /* 218 */ {
         .name = "IG_LANG_JSON",
         .kind = SITE_API_TYPE,
         .category = "Text",
@@ -3098,9 +3134,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "enum ig_lang_t { ..., IG_LANG_JSON, ... };",
         .summary = "Built-in JSON syntax highlighter enum value for IG_CODE_EDITOR and IG_CODE_BLOCK.",
         .param_count = 0u,
-        .related = { 214, 216, 213 },
+        .related = { 217, 219, 216 },
     },
-    /* 216 */ {
+    /* 219 */ {
         .name = "IG_LANG_SH",
         .kind = SITE_API_TYPE,
         .category = "Text",
@@ -3109,9 +3145,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "enum ig_lang_t { ..., IG_LANG_SH, ... };",
         .summary = "Built-in POSIX shell syntax highlighter enum value for IG_SHELL_CMD and code blocks.",
         .param_count = 0u,
-        .related = { 214, 215, 213 },
+        .related = { 217, 218, 216 },
     },
-    /* 217 */ {
+    /* 220 */ {
         .name = "IG_PROSE",
         .kind = SITE_API_MACRO,
         .category = "Text",
@@ -3123,9 +3159,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "spec", "const ig_prose_t *", "Designated-initializer configuration struct." },
         },
-        .related = { 212, 218, 219 },
+        .related = { 215, 221, 222 },
     },
-    /* 218 */ {
+    /* 221 */ {
         .name = "IG_SHELL_CMD",
         .kind = SITE_API_MACRO,
         .category = "Text",
@@ -3137,9 +3173,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "spec", "const ig_shell_cmd_t *", "Designated-initializer configuration struct." },
         },
-        .related = { 212, 217, 219 },
+        .related = { 215, 220, 222 },
     },
-    /* 219 */ {
+    /* 222 */ {
         .name = "IG_TEXTAREA",
         .kind = SITE_API_MACRO,
         .category = "Text",
@@ -3151,9 +3187,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "spec", "const ig_textarea_t *", "Designated-initializer configuration struct." },
         },
-        .related = { 212, 217, 218 },
+        .related = { 215, 220, 221 },
     },
-    /* 220 */ {
+    /* 223 */ {
         .name = "IG_TEXTFIELD",
         .kind = SITE_API_MACRO,
         .category = "Text",
@@ -3165,9 +3201,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "spec", "const ig_textfield_t *", "Designated-initializer configuration struct." },
         },
-        .related = { 213, 214, 215 },
+        .related = { 216, 217, 218 },
     },
-    /* 221 */ {
+    /* 224 */ {
         .name = "PROSE",
         .kind = SITE_API_MACRO,
         .category = "Text",
@@ -3179,9 +3215,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "fields", "ig_prose_t", "Optional C11 designated initializers wrapped automatically into a compound literal." },
         },
-        .related = { 217, 194, 183 },
+        .related = { 220, 197, 185 },
     },
-    /* 222 */ {
+    /* 225 */ {
         .name = "SHELL_CMD",
         .kind = SITE_API_MACRO,
         .category = "Text",
@@ -3193,9 +3229,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "fields", "ig_shell_cmd_t", "Optional C11 designated initializers wrapped automatically into a compound literal." },
         },
-        .related = { 218, 210, 28 },
+        .related = { 221, 213, 28 },
     },
-    /* 223 */ {
+    /* 226 */ {
         .name = "TEXTAREA",
         .kind = SITE_API_MACRO,
         .category = "Text",
@@ -3207,9 +3243,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "fields", "ig_textarea_t", "Optional C11 designated initializers wrapped automatically into a compound literal." },
         },
-        .related = { 219, 224, 194 },
+        .related = { 222, 227, 197 },
     },
-    /* 224 */ {
+    /* 227 */ {
         .name = "TEXTFIELD",
         .kind = SITE_API_MACRO,
         .category = "Text",
@@ -3221,9 +3257,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "fields", "ig_textfield_t", "Optional C11 designated initializers wrapped automatically into a compound literal." },
         },
-        .related = { 220, 223, 194 },
+        .related = { 223, 226, 197 },
     },
-    /* 225 */ {
+    /* 228 */ {
         .name = "ig_doc_create",
         .kind = SITE_API_FUNC,
         .category = "Text",
@@ -3236,9 +3272,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "ctx", "ig_ctx_t *", "Active Igni context." },
             { "initial_utf8", "const char *", "Initial value stored on creation." },
         },
-        .related = { 226, 227, 228 },
+        .related = { 229, 230, 231 },
     },
-    /* 226 */ {
+    /* 229 */ {
         .name = "ig_doc_destroy",
         .kind = SITE_API_FUNC,
         .category = "Text",
@@ -3251,9 +3287,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "ctx", "ig_ctx_t *", "Active Igni context." },
             { "doc", "ig_doc_t", "Target gap-buffer document handle." },
         },
-        .related = { 225, 227, 228 },
+        .related = { 228, 230, 231 },
     },
-    /* 227 */ {
+    /* 230 */ {
         .name = "ig_doc_get_text",
         .kind = SITE_API_FUNC,
         .category = "Text",
@@ -3267,9 +3303,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "doc", "ig_doc_t", "Target gap-buffer document handle." },
             { "out", "ig_str_buf_t *", "Output buffer populated by the call." },
         },
-        .related = { 225, 226, 228 },
+        .related = { 228, 229, 231 },
     },
-    /* 228 */ {
+    /* 231 */ {
         .name = "ig_doc_redo",
         .kind = SITE_API_FUNC,
         .category = "Text",
@@ -3282,9 +3318,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "ctx", "ig_ctx_t *", "Active Igni context." },
             { "doc", "ig_doc_t", "Target gap-buffer document handle." },
         },
-        .related = { 225, 226, 227 },
+        .related = { 228, 229, 230 },
     },
-    /* 229 */ {
+    /* 232 */ {
         .name = "ig_doc_t",
         .kind = SITE_API_TYPE,
         .category = "Text",
@@ -3295,7 +3331,7 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .param_count = 0u,
         .related = { 1, 2, 6 },
     },
-    /* 230 */ {
+    /* 233 */ {
         .name = "ig_doc_undo",
         .kind = SITE_API_FUNC,
         .category = "Text",
@@ -3308,9 +3344,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "ctx", "ig_ctx_t *", "Active Igni context." },
             { "doc", "ig_doc_t", "Target gap-buffer document handle." },
         },
-        .related = { 225, 226, 227 },
+        .related = { 228, 229, 230 },
     },
-    /* 231 */ {
+    /* 234 */ {
         .name = "ig_doc_version_sig",
         .kind = SITE_API_FUNC,
         .category = "Text",
@@ -3323,9 +3359,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "ctx", "const ig_ctx_t *", "Active Igni context." },
             { "doc", "ig_doc_t", "Target gap-buffer document handle." },
         },
-        .related = { 225, 226, 227 },
+        .related = { 228, 229, 230 },
     },
-    /* 232 */ {
+    /* 235 */ {
         .name = "ig_lang_t",
         .kind = SITE_API_TYPE,
         .category = "Text",
@@ -3334,9 +3370,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "typedef enum { ... } ig_lang_t;",
         .summary = "Built-in syntax highlighting language ID: None, C11, JSON, or Shell.",
         .param_count = 0u,
-        .related = { 225, 226, 227 },
+        .related = { 228, 229, 230 },
     },
-    /* 233 */ {
+    /* 236 */ {
         .name = "ig_node_set_span_click",
         .kind = SITE_API_FUNC,
         .category = "Text",
@@ -3351,9 +3387,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "fn", "ig_span_click_fn", "Callback function pointer." },
             { "ud", "void *", "Opaque user data pointer forwarded to callbacks." },
         },
-        .related = { 113, 234, 235 },
+        .related = { 114, 237, 238 },
     },
-    /* 234 */ {
+    /* 237 */ {
         .name = "ig_node_set_text_paint_only",
         .kind = SITE_API_FUNC,
         .category = "Text",
@@ -3367,9 +3403,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "node", "ig_node_t", "Target retained scene node handle." },
             { "text", "const char *", "UTF-8 text string." },
         },
-        .related = { 235, 113, 233 },
+        .related = { 238, 114, 236 },
     },
-    /* 235 */ {
+    /* 238 */ {
         .name = "ig_node_set_text_spans",
         .kind = SITE_API_FUNC,
         .category = "Text",
@@ -3384,9 +3420,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "spans", "const ig_text_span_t *", "Array of inline styled ig_text_span_t runs." },
             { "count", "uint32_t", "Element or item count." },
         },
-        .related = { 234, 113, 233 },
+        .related = { 237, 114, 236 },
     },
-    /* 236 */ {
+    /* 239 */ {
         .name = "ig_syntax_register_lang",
         .kind = SITE_API_FUNC,
         .category = "Text",
@@ -3400,9 +3436,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "fn", "ig_syntax_fn", "Callback function pointer." },
             { "ud", "void *", "Opaque user data pointer forwarded to callbacks." },
         },
-        .related = { 225, 226, 227 },
+        .related = { 228, 229, 230 },
     },
-    /* 237 */ {
+    /* 240 */ {
         .name = "ig_text_span_t",
         .kind = SITE_API_TYPE,
         .category = "Text",
@@ -3411,9 +3447,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "typedef struct { ... } ig_text_span_t;",
         .summary = "Inline rich-text styling run specifying byte range, color token, bold, italic, underline, or monospace flags, and optional clickable link_id.",
         .param_count = 0u,
-        .related = { 235, 0, 3 },
+        .related = { 238, 0, 3 },
     },
-    /* 238 */ {
+    /* 241 */ {
         .name = "IG_ELEV_1",
         .kind = SITE_API_TYPE,
         .category = "Rendering",
@@ -3422,9 +3458,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "enum ig_elev_t { ..., IG_ELEV_1, ... };",
         .summary = "Subtle analytical SDF elevation shadow for inline cards and panels.",
         .param_count = 0u,
-        .related = { 239, 240, 241 },
+        .related = { 242, 243, 244 },
     },
-    /* 239 */ {
+    /* 242 */ {
         .name = "IG_ELEV_2",
         .kind = SITE_API_TYPE,
         .category = "Rendering",
@@ -3433,9 +3469,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "enum ig_elev_t { ..., IG_ELEV_2, ... };",
         .summary = "Medium analytical SDF elevation shadow for floating surfaces and hero cards.",
         .param_count = 0u,
-        .related = { 238, 240, 241 },
+        .related = { 241, 243, 244 },
     },
-    /* 240 */ {
+    /* 243 */ {
         .name = "IG_ELEV_3",
         .kind = SITE_API_TYPE,
         .category = "Rendering",
@@ -3444,9 +3480,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "enum ig_elev_t { ..., IG_ELEV_3, ... };",
         .summary = "Deep analytical SDF elevation shadow for popovers, modals, and drawers.",
         .param_count = 0u,
-        .related = { 238, 239, 241 },
+        .related = { 241, 242, 244 },
     },
-    /* 241 */ {
+    /* 244 */ {
         .name = "IG_GPU_TIER_FULL",
         .kind = SITE_API_TYPE,
         .category = "Rendering",
@@ -3455,9 +3491,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "enum ig_gpu_tier_t { ..., IG_GPU_TIER_FULL, ... };",
         .summary = "Hardware GPU tier meeting frame budget with full 4x MSAA, Dual Kawase blur, and ambient shaders.",
         .param_count = 0u,
-        .related = { 242, 243, 238 },
+        .related = { 245, 246, 241 },
     },
-    /* 242 */ {
+    /* 245 */ {
         .name = "IG_GPU_TIER_LOW_POWER",
         .kind = SITE_API_TYPE,
         .category = "Rendering",
@@ -3466,9 +3502,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "enum ig_gpu_tier_t { ..., IG_GPU_TIER_LOW_POWER, ... };",
         .summary = "Constrained integrated GPU tier that simplifies blur passes and pauses ambient backdrops at rest.",
         .param_count = 0u,
-        .related = { 241, 243, 238 },
+        .related = { 244, 246, 241 },
     },
-    /* 243 */ {
+    /* 246 */ {
         .name = "IG_GPU_TIER_SOFTWARE",
         .kind = SITE_API_TYPE,
         .category = "Rendering",
@@ -3477,9 +3513,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "enum ig_gpu_tier_t { ..., IG_GPU_TIER_SOFTWARE, ... };",
         .summary = "CPU software renderer tier (llvmpipe, SwiftShader, Lavapipe) using 1x MSAA and tonal glass without blur thrash.",
         .param_count = 0u,
-        .related = { 241, 242, 238 },
+        .related = { 244, 245, 241 },
     },
-    /* 244 */ {
+    /* 247 */ {
         .name = "IG_PRESET_STONEBREAK_DARK",
         .kind = SITE_API_TYPE,
         .category = "Rendering",
@@ -3488,9 +3524,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "enum ig_theme_preset_t { ..., IG_PRESET_STONEBREAK_DARK, ... };",
         .summary = "Default dark preset: Basalt Obsidian surfaces with Electric Cyan and Molten Amber accents.",
         .param_count = 0u,
-        .related = { 245, 246, 247 },
+        .related = { 248, 249, 250 },
     },
-    /* 245 */ {
+    /* 248 */ {
         .name = "IG_PRESET_STONEBREAK_LIGHT",
         .kind = SITE_API_TYPE,
         .category = "Rendering",
@@ -3499,9 +3535,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "enum ig_theme_preset_t { ..., IG_PRESET_STONEBREAK_LIGHT, ... };",
         .summary = "Default light preset: Cool Alabaster surfaces with Deep Cyan and Burnt Amber accents.",
         .param_count = 0u,
-        .related = { 244, 246, 247 },
+        .related = { 247, 249, 250 },
     },
-    /* 246 */ {
+    /* 249 */ {
         .name = "IG_PRESET_STUDIO_INDIGO",
         .kind = SITE_API_TYPE,
         .category = "Rendering",
@@ -3510,9 +3546,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "enum ig_theme_preset_t { ..., IG_PRESET_STUDIO_INDIGO, ... };",
         .summary = "Optional dark studio graphite preset paired with crisp Indigo accents.",
         .param_count = 0u,
-        .related = { 244, 245, 247 },
+        .related = { 247, 248, 250 },
     },
-    /* 247 */ {
+    /* 250 */ {
         .name = "IG_PRESET_WARM_PAPER",
         .kind = SITE_API_TYPE,
         .category = "Rendering",
@@ -3521,9 +3557,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "enum ig_theme_preset_t { ..., IG_PRESET_WARM_PAPER, ... };",
         .summary = "Optional editorial warm ivory paper preset with high-contrast terracotta ink.",
         .param_count = 0u,
-        .related = { 244, 245, 246 },
+        .related = { 247, 248, 249 },
     },
-    /* 248 */ {
+    /* 251 */ {
         .name = "IG_SHADER_CANVAS",
         .kind = SITE_API_MACRO,
         .category = "Rendering",
@@ -3535,9 +3571,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "spec", "const ig_shader_canvas_spec_t *", "Designated-initializer configuration struct." },
         },
-        .related = { 249, 218, 162 },
+        .related = { 252, 221, 164 },
     },
-    /* 249 */ {
+    /* 252 */ {
         .name = "IG_SHADER_CANVAS_IN",
         .kind = SITE_API_MACRO,
         .category = "Rendering",
@@ -3551,9 +3587,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "parent", "ig_node_t", "Parent container node or parent scope." },
             { "spec", "const ig_shader_canvas_spec_t *", "Designated-initializer configuration struct." },
         },
-        .related = { 248, 218, 162 },
+        .related = { 251, 221, 164 },
     },
-    /* 250 */ {
+    /* 253 */ {
         .name = "IG_TOK_ACCENT_FG",
         .kind = SITE_API_TYPE,
         .category = "Rendering",
@@ -3562,9 +3598,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "enum ig_color_tok_t { ..., IG_TOK_ACCENT_FG, ... };",
         .summary = "Accent text and icon token tuned for >= 4.5:1 WCAG AA readability across all 4 presets.",
         .param_count = 0u,
-        .related = { 251, 252, 253 },
+        .related = { 254, 255, 256 },
     },
-    /* 251 */ {
+    /* 254 */ {
         .name = "IG_TOK_FG_PRIMARY",
         .kind = SITE_API_TYPE,
         .category = "Rendering",
@@ -3573,9 +3609,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "enum ig_color_tok_t { ..., IG_TOK_FG_PRIMARY, ... };",
         .summary = "Primary high-contrast foreground text token (>= 10:1 WCAG AAA on base and card surfaces).",
         .param_count = 0u,
-        .related = { 250, 252, 253 },
+        .related = { 253, 255, 256 },
     },
-    /* 252 */ {
+    /* 255 */ {
         .name = "IG_TOK_SURFACE_BASE",
         .kind = SITE_API_TYPE,
         .category = "Rendering",
@@ -3584,9 +3620,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "enum ig_color_tok_t { ..., IG_TOK_SURFACE_BASE, ... };",
         .summary = "Primary window background semantic color token resolved atomically for Dark and Light themes.",
         .param_count = 0u,
-        .related = { 253, 250, 251 },
+        .related = { 256, 253, 254 },
     },
-    /* 253 */ {
+    /* 256 */ {
         .name = "IG_TOK_SURFACE_CARD",
         .kind = SITE_API_TYPE,
         .category = "Rendering",
@@ -3595,9 +3631,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "enum ig_color_tok_t { ..., IG_TOK_SURFACE_CARD, ... };",
         .summary = "Elevated card surface semantic color token stepped cleanly above IG_TOK_SURFACE_BASE.",
         .param_count = 0u,
-        .related = { 252, 250, 251 },
+        .related = { 255, 253, 254 },
     },
-    /* 254 */ {
+    /* 257 */ {
         .name = "SHADER_CANVAS",
         .kind = SITE_API_MACRO,
         .category = "Rendering",
@@ -3609,9 +3645,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "fields", "ig_shader_canvas_spec_t", "Optional C11 designated initializers wrapped automatically into a compound literal." },
         },
-        .related = { 248, 267, 255 },
+        .related = { 251, 275, 258 },
     },
-    /* 255 */ {
+    /* 258 */ {
         .name = "SHADER_CANVAS_IN",
         .kind = SITE_API_MACRO,
         .category = "Rendering",
@@ -3625,9 +3661,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "parent", "ig_node_t", "Parent container node or parent scope." },
             { "fields", "ig_shader_canvas_spec_t", "Optional C11 designated initializers wrapped automatically into a compound literal." },
         },
-        .related = { 249, 254, 28 },
+        .related = { 252, 257, 28 },
     },
-    /* 256 */ {
+    /* 259 */ {
         .name = "ig_color_tok_t",
         .kind = SITE_API_TYPE,
         .category = "Rendering",
@@ -3636,9 +3672,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "typedef enum { ... } ig_color_tok_t;",
         .summary = "Semantic color token ID resolved atomically across Dark and Light themes without hardcoded hex colors.",
         .param_count = 0u,
-        .related = { 259, 260, 264 },
+        .related = { 262, 264, 268 },
     },
-    /* 257 */ {
+    /* 260 */ {
         .name = "ig_ctx_gpu_tier",
         .kind = SITE_API_FUNC,
         .category = "Rendering",
@@ -3650,9 +3686,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "ctx", "const ig_ctx_t *", "Active Igni context." },
         },
-        .related = { 258, 270, 271 },
+        .related = { 261, 282, 283 },
     },
-    /* 258 */ {
+    /* 261 */ {
         .name = "ig_ctx_tokens",
         .kind = SITE_API_FUNC,
         .category = "Rendering",
@@ -3664,9 +3700,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "ctx", "const ig_ctx_t *", "Active Igni context." },
         },
-        .related = { 257, 270, 271 },
+        .related = { 260, 282, 283 },
     },
-    /* 259 */ {
+    /* 262 */ {
         .name = "ig_elev_t",
         .kind = SITE_API_TYPE,
         .category = "Rendering",
@@ -3675,9 +3711,24 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "typedef enum { ... } ig_elev_t;",
         .summary = "Four analytical SDF shadow elevation tiers (IG_ELEV_0 through IG_ELEV_3) rendered in a single GPU pass.",
         .param_count = 0u,
-        .related = { 256, 260, 264 },
+        .related = { 259, 264, 268 },
     },
-    /* 260 */ {
+    /* 263 */ {
+        .name = "ig_frame_sub_cancel",
+        .kind = SITE_API_FUNC,
+        .category = "Rendering",
+        .header = "<igni/core/ig_shader.h>",
+        .chapter_slug = "rendering",
+        .signature = "void ig_frame_sub_cancel(ig_ctx_t *ctx, ig_frame_sub_t sub)",
+        .summary = "Cancels an active ig_on_frame() display-rate frame subscription early before its owning scope disposes.",
+        .param_count = 2u,
+        .params = {
+            { "ctx", "ig_ctx_t *", "Active Igni context." },
+            { "sub", "ig_frame_sub_t", "Active display-rate frame subscription handle." },
+        },
+        .related = { 265, 269, 270 },
+    },
+    /* 264 */ {
         .name = "ig_gpu_tier_t",
         .kind = SITE_API_TYPE,
         .category = "Rendering",
@@ -3686,9 +3737,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "typedef enum { ... } ig_gpu_tier_t;",
         .summary = "Runtime GPU capability tier (FULL, LOW_POWER, or SOFTWARE) used to scale blur and ambient shaders.",
         .param_count = 0u,
-        .related = { 256, 259, 264 },
+        .related = { 259, 262, 268 },
     },
-    /* 261 */ {
+    /* 265 */ {
         .name = "ig_on_frame",
         .kind = SITE_API_FUNC,
         .category = "Rendering",
@@ -3703,9 +3754,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "cb", "ig_frame_cb_t", "Callback function pointer." },
             { "ud", "void *", "Opaque user data pointer forwarded to callbacks." },
         },
-        .related = { 265, 266, 267 },
+        .related = { 263, 269, 270 },
     },
-    /* 262 */ {
+    /* 266 */ {
         .name = "ig_path_t",
         .kind = SITE_API_TYPE,
         .category = "Rendering",
@@ -3714,9 +3765,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "typedef struct { ... } ig_path_t;",
         .summary = "Growable pure-C11 2D vector path builder supporting lines, quadratics, cubics, arcs, and shapes.",
         .param_count = 0u,
-        .related = { 256, 257, 258 },
+        .related = { 259, 260, 261 },
     },
-    /* 263 */ {
+    /* 267 */ {
         .name = "ig_render_plan_compile",
         .kind = SITE_API_FUNC,
         .category = "Rendering",
@@ -3731,9 +3782,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "plan", "ig_render_plan_t *", "Output render plan populated by compilation." },
             { "force", "bool", "Force full recompilation even if no nodes are dirty." },
         },
-        .related = { 264, 256, 257 },
+        .related = { 268, 259, 260 },
     },
-    /* 264 */ {
+    /* 268 */ {
         .name = "ig_rgba_t",
         .kind = SITE_API_TYPE,
         .category = "Rendering",
@@ -3742,9 +3793,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "typedef struct { float r, g, b, a; } ig_rgba_t;",
         .summary = "Floating-point sRGB color with alpha channel in [0.0..1.0].",
         .param_count = 0u,
-        .related = { 256, 259, 260 },
+        .related = { 259, 262, 264 },
     },
-    /* 265 */ {
+    /* 269 */ {
         .name = "ig_shader_canvas_set_params",
         .kind = SITE_API_FUNC,
         .category = "Rendering",
@@ -3759,35 +3810,142 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "params", "const float *", "Array of custom float uniforms uploaded to u_params." },
             { "float_count", "uint32_t", "Number of float uniforms (up to 96)." },
         },
-        .related = { 266, 267, 261 },
+        .related = { 270, 271, 272 },
     },
-    /* 266 */ {
+    /* 270 */ {
+        .name = "ig_shader_canvas_set_shader",
+        .kind = SITE_API_FUNC,
+        .category = "Rendering",
+        .header = "<igni/core/ig_shader.h>",
+        .chapter_slug = "rendering",
+        .signature = "void ig_shader_canvas_set_shader(ig_ctx_t *ctx, ig_node_t node, ig_shader_t shader)",
+        .summary = "Swaps the bound custom fragment shader on an existing shader canvas node (paint-only, 0 layout passes).",
+        .param_count = 3u,
+        .params = {
+            { "ctx", "ig_ctx_t *", "Active Igni context." },
+            { "node", "ig_node_t", "Target retained scene node handle." },
+            { "shader", "ig_shader_t", "Registered custom GPU fragment shader handle." },
+        },
+        .related = { 269, 271, 272 },
+    },
+    /* 271 */ {
         .name = "ig_shader_desc_t",
         .kind = SITE_API_TYPE,
         .category = "Rendering",
         .header = "<igni/core/ig_shader.h>",
         .chapter_slug = "rendering",
         .signature = "typedef struct { ... } ig_shader_desc_t;",
-        .summary = "Cross-backend fragment shader bundle pairing Vulkan SPIR-V words, WebGPU WGSL, and WebGL2 GLSL ES 3.00.",
+        .summary = "Cross-backend fragment shader bundle emitted by igni shader compile, supporting raw or transparently DEFLATE-compressed Vulkan SPIR-V, WebGPU WGSL, and WebGL2 payloads.",
         .param_count = 0u,
-        .related = { 265, 267, 261 },
+        .related = { 269, 270, 272 },
     },
-    /* 267 */ {
+    /* 272 */ {
+        .name = "ig_shader_get_desc",
+        .kind = SITE_API_FUNC,
+        .category = "Rendering",
+        .header = "<igni/core/ig_shader.h>",
+        .chapter_slug = "rendering",
+        .signature = "const ig_shader_desc_t *ig_shader_get_desc(const ig_ctx_t *ctx, ig_shader_t sh)",
+        .summary = "Returns the active ig_shader_desc_t descriptor (with inflated backend payloads) for a live shader.",
+        .param_count = 2u,
+        .params = {
+            { "ctx", "const ig_ctx_t *", "Active Igni context." },
+            { "sh", "ig_shader_t", "Registered custom GPU fragment shader handle." },
+        },
+        .related = { 273, 269, 270 },
+    },
+    /* 273 */ {
+        .name = "ig_shader_get_version",
+        .kind = SITE_API_FUNC,
+        .category = "Rendering",
+        .header = "<igni/core/ig_shader.h>",
+        .chapter_slug = "rendering",
+        .signature = "uint32_t ig_shader_get_version(const ig_ctx_t *ctx, ig_shader_t sh)",
+        .summary = "Returns the monotonic revision counter incremented whenever a shader is registered or updated.",
+        .param_count = 2u,
+        .params = {
+            { "ctx", "const ig_ctx_t *", "Active Igni context." },
+            { "sh", "ig_shader_t", "Registered custom GPU fragment shader handle." },
+        },
+        .related = { 272, 269, 270 },
+    },
+    /* 274 */ {
+        .name = "ig_shader_is_alive",
+        .kind = SITE_API_FUNC,
+        .category = "Rendering",
+        .header = "<igni/core/ig_shader.h>",
+        .chapter_slug = "rendering",
+        .signature = "bool ig_shader_is_alive(const ig_ctx_t *ctx, ig_shader_t sh)",
+        .summary = "Checks in O(1) whether a 32-bit custom shader handle is still registered and live.",
+        .param_count = 2u,
+        .params = {
+            { "ctx", "const ig_ctx_t *", "Active Igni context." },
+            { "sh", "ig_shader_t", "Registered custom GPU fragment shader handle." },
+        },
+        .related = { 269, 270, 271 },
+    },
+    /* 275 */ {
         .name = "ig_shader_register",
         .kind = SITE_API_FUNC,
         .category = "Rendering",
         .header = "<igni/core/ig_shader.h>",
         .chapter_slug = "rendering",
         .signature = "ig_shader_t ig_shader_register(ig_ctx_t *ctx, const ig_shader_desc_t *desc)",
-        .summary = "Registers a custom fragment shader (deduplicated by name) for use with IG_SHADER_CANVAS.",
+        .summary = "Registers a custom fragment shader (deduplicated by name), inflating optional DEFLATE payloads transparently for the active GPU backend.",
         .param_count = 2u,
         .params = {
             { "ctx", "ig_ctx_t *", "Active Igni context." },
             { "desc", "const ig_shader_desc_t *", "Configuration descriptor struct." },
         },
-        .related = { 265, 266, 261 },
+        .related = { 276, 269, 270 },
     },
-    /* 268 */ {
+    /* 276 */ {
+        .name = "ig_shader_render_scale",
+        .kind = SITE_API_FUNC,
+        .category = "Rendering",
+        .header = "<igni/core/ig_shader.h>",
+        .chapter_slug = "rendering",
+        .signature = "float ig_shader_render_scale(const ig_ctx_t *ctx)",
+        .summary = "Returns the active offscreen render scale [0.25..1.0] applied to custom shader canvas passes.",
+        .param_count = 1u,
+        .params = {
+            { "ctx", "const ig_ctx_t *", "Active Igni context." },
+        },
+        .related = { 275, 269, 270 },
+    },
+    /* 277 */ {
+        .name = "ig_shader_set_dynamic_scale",
+        .kind = SITE_API_FUNC,
+        .category = "Rendering",
+        .header = "<igni/core/ig_shader.h>",
+        .chapter_slug = "rendering",
+        .signature = "void ig_shader_set_dynamic_scale(ig_ctx_t *ctx, bool enabled, float target_fps, float min_scale)",
+        .summary = "Enables automatic Dynamic Resolution Scaling (DRS) for custom shaders to hold a target frame rate down to min_scale.",
+        .param_count = 4u,
+        .params = {
+            { "ctx", "ig_ctx_t *", "Active Igni context." },
+            { "enabled", "bool", "True to enable, false to disable." },
+            { "target_fps", "float", "Target display frame rate used by Dynamic Resolution Scaling." },
+            { "min_scale", "float", "Minimum resolution scale floor [0.25..1.0] for Dynamic Resolution Scaling." },
+        },
+        .related = { 278, 269, 270 },
+    },
+    /* 278 */ {
+        .name = "ig_shader_set_render_scale",
+        .kind = SITE_API_FUNC,
+        .category = "Rendering",
+        .header = "<igni/core/ig_shader.h>",
+        .chapter_slug = "rendering",
+        .signature = "void ig_shader_set_render_scale(ig_ctx_t *ctx, float scale)",
+        .summary = "Sets the offscreen resolution scale [0.25..1.0] for custom shader canvases while keeping UI crisp at native DPI.",
+        .param_count = 2u,
+        .params = {
+            { "ctx", "ig_ctx_t *", "Active Igni context." },
+            { "scale", "float", "Offscreen render resolution multiplier in [0.25..1.0]." },
+        },
+        .related = { 277, 269, 270 },
+    },
+    /* 279 */ {
         .name = "ig_shader_t",
         .kind = SITE_API_TYPE,
         .category = "Rendering",
@@ -3796,9 +3954,24 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "typedef struct { uint32_t raw; } ig_shader_t;",
         .summary = "32-bit generational handle to a registered cross-backend custom GPU fragment shader.",
         .param_count = 0u,
-        .related = { 256, 259, 260 },
+        .related = { 259, 262, 264 },
     },
-    /* 269 */ {
+    /* 280 */ {
+        .name = "ig_shader_unregister",
+        .kind = SITE_API_FUNC,
+        .category = "Rendering",
+        .header = "<igni/core/ig_shader.h>",
+        .chapter_slug = "rendering",
+        .signature = "void ig_shader_unregister(ig_ctx_t *ctx, ig_shader_t sh)",
+        .summary = "Unregisters a custom fragment shader handle and releases its compiled backend payload.",
+        .param_count = 2u,
+        .params = {
+            { "ctx", "ig_ctx_t *", "Active Igni context." },
+            { "sh", "ig_shader_t", "Registered custom GPU fragment shader handle." },
+        },
+        .related = { 269, 270, 271 },
+    },
+    /* 281 */ {
         .name = "ig_spring_node",
         .kind = SITE_API_FUNC,
         .category = "Rendering",
@@ -3814,9 +3987,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "target", "float", "Target node or numeric animation target." },
             { "cfg", "ig_spring_cfg_t", "Spring stiffness/damping configuration." },
         },
-        .related = { 265, 266, 267 },
+        .related = { 269, 270, 271 },
     },
-    /* 270 */ {
+    /* 282 */ {
         .name = "ig_theme_apply_preset",
         .kind = SITE_API_FUNC,
         .category = "Rendering",
@@ -3829,9 +4002,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "ctx", "ig_ctx_t *", "Active Igni context." },
             { "preset", "ig_theme_preset_t", "Built-in theme preset enum." },
         },
-        .related = { 271, 272, 276 },
+        .related = { 283, 284, 288 },
     },
-    /* 271 */ {
+    /* 283 */ {
         .name = "ig_theme_load_with",
         .kind = SITE_API_FUNC,
         .category = "Rendering",
@@ -3846,9 +4019,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "loader_or_null", "ig_theme_loader_fn", "Optional host callback to override default theme colors." },
             { "ud", "void *", "Opaque user data pointer forwarded to callbacks." },
         },
-        .related = { 270, 272, 276 },
+        .related = { 282, 284, 288 },
     },
-    /* 272 */ {
+    /* 284 */ {
         .name = "ig_theme_preset_t",
         .kind = SITE_API_TYPE,
         .category = "Rendering",
@@ -3857,9 +4030,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "typedef enum { ... } ig_theme_preset_t;",
         .summary = "Built-in curated palette presets: Stonebreak Dark, Studio Indigo, Stonebreak Light, and Warm Paper.",
         .param_count = 0u,
-        .related = { 270, 271, 276 },
+        .related = { 282, 283, 288 },
     },
-    /* 273 */ {
+    /* 285 */ {
         .name = "ig_theme_reduced_motion",
         .kind = SITE_API_FUNC,
         .category = "Rendering",
@@ -3871,9 +4044,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "ctx", "const ig_ctx_t *", "Active Igni context." },
         },
-        .related = { 274, 270, 271 },
+        .related = { 286, 282, 283 },
     },
-    /* 274 */ {
+    /* 286 */ {
         .name = "ig_theme_set_reduced_motion",
         .kind = SITE_API_FUNC,
         .category = "Rendering",
@@ -3886,9 +4059,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "ctx", "ig_ctx_t *", "Active Igni context." },
             { "enabled", "bool", "True to enable, false to disable." },
         },
-        .related = { 273, 275, 276 },
+        .related = { 285, 287, 288 },
     },
-    /* 275 */ {
+    /* 287 */ {
         .name = "ig_theme_set_zoom",
         .kind = SITE_API_FUNC,
         .category = "Rendering",
@@ -3901,9 +4074,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "ctx", "ig_ctx_t *", "Active Igni context." },
             { "zoom", "float", "Runtime font zoom multiplier (0.5..2.5)." },
         },
-        .related = { 274, 276, 270 },
+        .related = { 286, 288, 282 },
     },
-    /* 276 */ {
+    /* 288 */ {
         .name = "ig_theme_signal",
         .kind = SITE_API_FUNC,
         .category = "Rendering",
@@ -3915,9 +4088,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "ctx", "const ig_ctx_t *", "Active Igni context." },
         },
-        .related = { 270, 271, 272 },
+        .related = { 282, 283, 284 },
     },
-    /* 277 */ {
+    /* 289 */ {
         .name = "ig_theme_t",
         .kind = SITE_API_TYPE,
         .category = "Rendering",
@@ -3926,9 +4099,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "typedef struct { ... } ig_theme_t;",
         .summary = "Single source-of-truth base palette, font size, zoom, and radius registers.",
         .param_count = 0u,
-        .related = { 278, 270, 271 },
+        .related = { 290, 282, 283 },
     },
-    /* 278 */ {
+    /* 290 */ {
         .name = "ig_theme_toggle",
         .kind = SITE_API_FUNC,
         .category = "Rendering",
@@ -3940,9 +4113,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "ctx", "ig_ctx_t *", "Active Igni context." },
         },
-        .related = { 277, 270, 271 },
+        .related = { 289, 282, 283 },
     },
-    /* 279 */ {
+    /* 291 */ {
         .name = "ig_tokens_t",
         .kind = SITE_API_TYPE,
         .category = "Rendering",
@@ -3951,9 +4124,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "typedef struct { ... } ig_tokens_t;",
         .summary = "Deterministically computed WCAG 2.2 AA+ semantic colors, 7-step type sizes, and spatial tokens.",
         .param_count = 0u,
-        .related = { 270, 271, 272 },
+        .related = { 282, 283, 284 },
     },
-    /* 280 */ {
+    /* 292 */ {
         .name = "ig_wcag_contrast",
         .kind = SITE_API_FUNC,
         .category = "Rendering",
@@ -3966,9 +4139,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "a", "ig_rgba_t", "First RGBA color." },
             { "b", "ig_rgba_t", "Second RGBA color." },
         },
-        .related = { 281, 273, 274 },
+        .related = { 293, 285, 286 },
     },
-    /* 281 */ {
+    /* 293 */ {
         .name = "ig_wcag_on_color",
         .kind = SITE_API_FUNC,
         .category = "Rendering",
@@ -3980,9 +4153,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "bg", "ig_rgba_t", "Background RGBA color." },
         },
-        .related = { 280, 273, 274 },
+        .related = { 292, 285, 286 },
     },
-    /* 282 */ {
+    /* 294 */ {
         .name = "APP_MAIN",
         .kind = SITE_API_MACRO,
         .category = "App & Events",
@@ -3994,9 +4167,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "fields", "ig_app_desc_t", "Optional C11 designated initializers wrapped automatically into a compound literal." },
         },
-        .related = { 290, 289, 129 },
+        .related = { 308, 307, 130 },
     },
-    /* 283 */ {
+    /* 295 */ {
         .name = "IG_EV_NAV_BACK",
         .kind = SITE_API_TYPE,
         .category = "App & Events",
@@ -4005,9 +4178,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "enum ig_ev_type_t { ..., IG_EV_NAV_BACK, ... };",
         .summary = "Navigation back event dispatched on Linux Alt+Left or Wayland mouse side Back button.",
         .param_count = 0u,
-        .related = { 284, 296, 302 },
+        .related = { 296, 314, 320 },
     },
-    /* 284 */ {
+    /* 296 */ {
         .name = "IG_EV_NAV_FORWARD",
         .kind = SITE_API_TYPE,
         .category = "App & Events",
@@ -4016,9 +4189,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "enum ig_ev_type_t { ..., IG_EV_NAV_FORWARD, ... };",
         .summary = "Navigation forward event dispatched on Linux Alt+Right or Wayland mouse side Forward button.",
         .param_count = 0u,
-        .related = { 283, 296, 302 },
+        .related = { 295, 314, 320 },
     },
-    /* 285 */ {
+    /* 297 */ {
         .name = "IG_WORKBENCH_EXPORT",
         .kind = SITE_API_MACRO,
         .category = "App & Events",
@@ -4027,9 +4200,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "#define IG_WORKBENCH_EXPORT",
         .summary = "Marks ig_workbench_entry() with default ELF symbol visibility for igni workbench .so hot-reload.",
         .param_count = 0u,
-        .related = { 315, 316, 312 },
+        .related = { 301, 302, 303 },
     },
-    /* 286 */ {
+    /* 298 */ {
         .name = "ig_a11y_set_heading_level",
         .kind = SITE_API_FUNC,
         .category = "App & Events",
@@ -4043,9 +4216,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "node", "ig_node_t", "Target retained scene node handle." },
             { "level", "uint8_t", "Semantic heading level (1 through 6)." },
         },
-        .related = { 287, 288, 292 },
+        .related = { 299, 300, 310 },
     },
-    /* 287 */ {
+    /* 299 */ {
         .name = "ig_a11y_set_label",
         .kind = SITE_API_FUNC,
         .category = "App & Events",
@@ -4059,9 +4232,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "node", "ig_node_t", "Target retained scene node handle." },
             { "label", "const char *", "Human-readable accessible label string." },
         },
-        .related = { 286, 288, 292 },
+        .related = { 298, 300, 310 },
     },
-    /* 288 */ {
+    /* 300 */ {
         .name = "ig_a11y_set_role",
         .kind = SITE_API_FUNC,
         .category = "App & Events",
@@ -4075,9 +4248,96 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "node", "ig_node_t", "Target retained scene node handle." },
             { "role", "ig_a11y_role_t", "Semantic accessibility role enum." },
         },
-        .related = { 286, 287, 292 },
+        .related = { 298, 299, 310 },
     },
-    /* 289 */ {
+    /* 301 */ {
+        .name = "ig_ab_get",
+        .kind = SITE_API_FUNC,
+        .category = "App & Events",
+        .header = "<igni/core/ig_workbench.h>",
+        .chapter_slug = "igni-cli",
+        .signature = "int32_t ig_ab_get(ig_ctx_t *ctx, const char *id, int32_t fallback_idx)",
+        .summary = "Reads the active option index for a Workbench A/B group, returning fallback_idx in shipping builds.",
+        .param_count = 3u,
+        .params = {
+            { "ctx", "ig_ctx_t *", "Active Igni context." },
+            { "id", "const char *", "Stable string key identifying the Workbench A/B review group." },
+            { "fallback_idx", "int32_t", "Default option index returned immediately in shipping builds (typically 0)." },
+        },
+        .related = { 302, 303, 304 },
+    },
+    /* 302 */ {
+        .name = "ig_ab_is_enabled",
+        .kind = SITE_API_FUNC,
+        .category = "App & Events",
+        .header = "<igni/core/ig_workbench.h>",
+        .chapter_slug = "igni-cli",
+        .signature = "bool ig_ab_is_enabled(const ig_ctx_t *ctx)",
+        .summary = "Returns true when running inside igni workbench with A/B Review Mode active.",
+        .param_count = 1u,
+        .params = {
+            { "ctx", "const ig_ctx_t *", "Active Igni context." },
+        },
+        .related = { 301, 303, 304 },
+    },
+    /* 303 */ {
+        .name = "ig_ab_mark_node",
+        .kind = SITE_API_FUNC,
+        .category = "App & Events",
+        .header = "<igni/core/ig_workbench.h>",
+        .chapter_slug = "igni-cli",
+        .signature = "void ig_ab_mark_node(ig_ctx_t *ctx, const char *id, ig_node_t node)",
+        .summary = "Marks a target scene node for Workbench A/B spotlight highlighting on the Original baseline.",
+        .param_count = 3u,
+        .params = {
+            { "ctx", "ig_ctx_t *", "Active Igni context." },
+            { "id", "const char *", "Stable string key identifying the Workbench A/B review group." },
+            { "node", "ig_node_t", "Target retained scene node handle." },
+        },
+        .related = { 301, 302, 304 },
+    },
+    /* 304 */ {
+        .name = "ig_ab_register",
+        .kind = SITE_API_FUNC,
+        .category = "App & Events",
+        .header = "<igni/core/ig_workbench.h>",
+        .chapter_slug = "igni-cli",
+        .signature = "ig_sig_i32_t ig_ab_register(ig_ctx_t *ctx, const ig_ab_spec_t *spec)",
+        .summary = "Registers an A/B review option group in igni workbench (zero-cost no-op in shipping builds).",
+        .param_count = 2u,
+        .params = {
+            { "ctx", "ig_ctx_t *", "Active Igni context." },
+            { "spec", "const ig_ab_spec_t *", "Designated-initializer configuration struct." },
+        },
+        .related = { 301, 302, 303 },
+    },
+    /* 305 */ {
+        .name = "ig_ab_signal",
+        .kind = SITE_API_FUNC,
+        .category = "App & Events",
+        .header = "<igni/core/ig_workbench.h>",
+        .chapter_slug = "igni-cli",
+        .signature = "ig_sig_i32_t ig_ab_signal(ig_ctx_t *ctx, const char *id)",
+        .summary = "Returns the root-scope i32 signal tracking the selected option index for a Workbench A/B group.",
+        .param_count = 2u,
+        .params = {
+            { "ctx", "ig_ctx_t *", "Active Igni context." },
+            { "id", "const char *", "Stable string key identifying the Workbench A/B review group." },
+        },
+        .related = { 306, 301, 302 },
+    },
+    /* 306 */ {
+        .name = "ig_ab_spec_t",
+        .kind = SITE_API_TYPE,
+        .category = "App & Events",
+        .header = "<igni/core/ig_workbench.h>",
+        .chapter_slug = "igni-cli",
+        .signature = "typedef struct { ... } ig_ab_spec_t;",
+        .summary = "Descriptor registering an ephemeral Workbench A/B review option group with route and target label.",
+        .param_count = 0u,
+        .related = { 305, 301, 302 },
+    },
+    /* 307 */ {
         .name = "ig_app_desc_t",
         .kind = SITE_API_TYPE,
         .category = "App & Events",
@@ -4086,9 +4346,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "typedef struct { ... } ig_app_desc_t;",
         .summary = "Application descriptor passed to ig_app_run() specifying title, default size, on_mount, on_tick, and on_route.",
         .param_count = 0u,
-        .related = { 290, 297, 298 },
+        .related = { 308, 315, 316 },
     },
-    /* 290 */ {
+    /* 308 */ {
         .name = "ig_app_run",
         .kind = SITE_API_FUNC,
         .category = "App & Events",
@@ -4102,9 +4362,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "argc", "int", "Command-line argument count from main()." },
             { "argv", "char **", "Command-line argument vector from main()." },
         },
-        .related = { 289, 297, 298 },
+        .related = { 307, 315, 316 },
     },
-    /* 291 */ {
+    /* 309 */ {
         .name = "ig_async_post",
         .kind = SITE_API_FUNC,
         .category = "App & Events",
@@ -4119,9 +4379,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "payload", "void *", "Opaque data pointer passed to consumer." },
             { "ud", "void *", "Opaque user data pointer forwarded to callbacks." },
         },
-        .related = { 310, 311, 295 },
+        .related = { 347, 348, 313 },
     },
-    /* 292 */ {
+    /* 310 */ {
         .name = "ig_audit_report_t",
         .kind = SITE_API_TYPE,
         .category = "App & Events",
@@ -4130,9 +4390,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "typedef struct { ... } ig_audit_report_t;",
         .summary = "Report container collecting geometric overflow, overlap, hit-target, and WCAG contrast audit issues.",
         .param_count = 0u,
-        .related = { 293, 294, 286 },
+        .related = { 311, 312, 298 },
     },
-    /* 293 */ {
+    /* 311 */ {
         .name = "ig_audit_window",
         .kind = SITE_API_FUNC,
         .category = "App & Events",
@@ -4146,9 +4406,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "win", "ig_win_t", "Target window handle." },
             { "rep", "ig_audit_report_t *", "Audit report collecting detected issues." },
         },
-        .related = { 294, 292, 286 },
+        .related = { 312, 310, 298 },
     },
-    /* 294 */ {
+    /* 312 */ {
         .name = "ig_audit_write_json",
         .kind = SITE_API_FUNC,
         .category = "App & Events",
@@ -4161,9 +4421,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "rep", "const ig_audit_report_t *", "Audit report collecting detected issues." },
             { "out", "ig_str_buf_t *", "Output buffer populated by the call." },
         },
-        .related = { 293, 292, 286 },
+        .related = { 311, 310, 298 },
     },
-    /* 295 */ {
+    /* 313 */ {
         .name = "ig_backend_vtable_t",
         .kind = SITE_API_TYPE,
         .category = "App & Events",
@@ -4172,9 +4432,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "typedef struct { ... } ig_backend_vtable_t;",
         .summary = "Compact platform adapter function table decoupling pure C11 core from Linux Wayland+Vulkan and WebAssembly.",
         .param_count = 0u,
-        .related = { 314, 291, 305 },
+        .related = { 351, 309, 323 },
     },
-    /* 296 */ {
+    /* 314 */ {
         .name = "ig_clipboard_set",
         .kind = SITE_API_FUNC,
         .category = "App & Events",
@@ -4188,9 +4448,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "utf8", "const char *", "UTF-8 text string." },
             { "len", "size_t", "Byte length of the UTF-8 buffer." },
         },
-        .related = { 302, 303, 305 },
+        .related = { 320, 321, 323 },
     },
-    /* 297 */ {
+    /* 315 */ {
         .name = "ig_ctx_history_back",
         .kind = SITE_API_FUNC,
         .category = "App & Events",
@@ -4202,9 +4462,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "ctx", "ig_ctx_t *", "Active Igni context." },
         },
-        .related = { 298, 299, 300 },
+        .related = { 316, 317, 318 },
     },
-    /* 298 */ {
+    /* 316 */ {
         .name = "ig_ctx_history_can_back_sig",
         .kind = SITE_API_FUNC,
         .category = "App & Events",
@@ -4216,9 +4476,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "ctx", "ig_ctx_t *", "Active Igni context." },
         },
-        .related = { 299, 297, 300 },
+        .related = { 317, 315, 318 },
     },
-    /* 299 */ {
+    /* 317 */ {
         .name = "ig_ctx_history_can_forward_sig",
         .kind = SITE_API_FUNC,
         .category = "App & Events",
@@ -4230,9 +4490,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "ctx", "ig_ctx_t *", "Active Igni context." },
         },
-        .related = { 298, 297, 300 },
+        .related = { 316, 315, 318 },
     },
-    /* 300 */ {
+    /* 318 */ {
         .name = "ig_ctx_history_forward",
         .kind = SITE_API_FUNC,
         .category = "App & Events",
@@ -4244,9 +4504,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .params = {
             { "ctx", "ig_ctx_t *", "Active Igni context." },
         },
-        .related = { 297, 298, 299 },
+        .related = { 315, 316, 317 },
     },
-    /* 301 */ {
+    /* 319 */ {
         .name = "ig_ctx_history_push",
         .kind = SITE_API_FUNC,
         .category = "App & Events",
@@ -4259,9 +4519,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "ctx", "ig_ctx_t *", "Active Igni context." },
             { "route", "const char *", "URL hash route string (e.g. \"#/docs/api\")." },
         },
-        .related = { 297, 298, 299 },
+        .related = { 315, 316, 317 },
     },
-    /* 302 */ {
+    /* 320 */ {
         .name = "ig_ev_t",
         .kind = SITE_API_TYPE,
         .category = "App & Events",
@@ -4270,9 +4530,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "typedef struct { ... } ig_ev_t;",
         .summary = "Event payload delivered through Capture -> Target -> Bubble with coordinates, keys, modifiers, and stop_propagation.",
         .param_count = 0u,
-        .related = { 309, 296, 303 },
+        .related = { 327, 314, 321 },
     },
-    /* 303 */ {
+    /* 321 */ {
         .name = "ig_focus_set",
         .kind = SITE_API_FUNC,
         .category = "App & Events",
@@ -4285,9 +4545,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "ctx", "ig_ctx_t *", "Active Igni context." },
             { "node", "ig_node_t", "Target retained scene node handle." },
         },
-        .related = { 296, 302, 305 },
+        .related = { 314, 320, 323 },
     },
-    /* 304 */ {
+    /* 322 */ {
         .name = "ig_history_t",
         .kind = SITE_API_TYPE,
         .category = "App & Events",
@@ -4296,9 +4556,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "typedef struct { ... } ig_history_t;",
         .summary = "64-entry reactive route history stack with can_back_sig and can_forward_sig signals.",
         .param_count = 0u,
-        .related = { 297, 298, 299 },
+        .related = { 315, 316, 317 },
     },
-    /* 305 */ {
+    /* 323 */ {
         .name = "ig_input_touch_cancel",
         .kind = SITE_API_FUNC,
         .category = "App & Events",
@@ -4313,9 +4573,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "touch_id", "int32_t", "OS or browser touch-point identifier (e.g. PointerEvent.pointerId / wl_touch id)." },
             { "time_ms", "uint64_t", "Monotonic event timestamp in milliseconds." },
         },
-        .related = { 306, 307, 308 },
+        .related = { 324, 325, 326 },
     },
-    /* 306 */ {
+    /* 324 */ {
         .name = "ig_input_touch_down",
         .kind = SITE_API_FUNC,
         .category = "App & Events",
@@ -4332,9 +4592,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "y", "float", "Logical coordinate or padding extent." },
             { "time_ms", "uint64_t", "Monotonic event timestamp in milliseconds." },
         },
-        .related = { 305, 307, 308 },
+        .related = { 323, 325, 326 },
     },
-    /* 307 */ {
+    /* 325 */ {
         .name = "ig_input_touch_move",
         .kind = SITE_API_FUNC,
         .category = "App & Events",
@@ -4351,9 +4611,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "y", "float", "Logical coordinate or padding extent." },
             { "time_ms", "uint64_t", "Monotonic event timestamp in milliseconds." },
         },
-        .related = { 305, 306, 308 },
+        .related = { 323, 324, 326 },
     },
-    /* 308 */ {
+    /* 326 */ {
         .name = "ig_input_touch_up",
         .kind = SITE_API_FUNC,
         .category = "App & Events",
@@ -4370,9 +4630,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "y", "float", "Logical coordinate or padding extent." },
             { "time_ms", "uint64_t", "Monotonic event timestamp in milliseconds." },
         },
-        .related = { 305, 306, 307 },
+        .related = { 323, 324, 325 },
     },
-    /* 309 */ {
+    /* 327 */ {
         .name = "ig_node_on",
         .kind = SITE_API_FUNC,
         .category = "App & Events",
@@ -4389,9 +4649,279 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "fn", "ig_ev_fn", "Callback function pointer." },
             { "ud", "void *", "Opaque user data pointer forwarded to callbacks." },
         },
-        .related = { 302, 296, 303 },
+        .related = { 320, 314, 321 },
     },
-    /* 310 */ {
+    /* 328 */ {
+        .name = "ig_route_mode_t",
+        .kind = SITE_API_TYPE,
+        .category = "App & Events",
+        .header = "<igni/core/ig_router.h>",
+        .chapter_slug = "routing",
+        .signature = "typedef enum { ... } ig_route_mode_t;",
+        .summary = "URL synchronization mode: IG_ROUTE_HASH (#/docs/layout for static hosts) or IG_ROUTE_HISTORY (/docs/layout via HTML5 pushState).",
+        .param_count = 0u,
+        .related = { 329, 41, 330 },
+    },
+    /* 329 */ {
+        .name = "ig_route_t",
+        .kind = SITE_API_TYPE,
+        .category = "App & Events",
+        .header = "<igni/core/ig_router.h>",
+        .chapter_slug = "routing",
+        .signature = "typedef struct { ... } ig_route_t;",
+        .summary = "Single route table entry mapping a path pattern (with optional :param segments) to a title, mount function, and optional lazy WASM chunk.",
+        .param_count = 0u,
+        .related = { 328, 41, 330 },
+    },
+    /* 330 */ {
+        .name = "ig_router",
+        .kind = SITE_API_FUNC,
+        .category = "App & Events",
+        .header = "<igni/core/ig_router.h>",
+        .chapter_slug = "routing",
+        .signature = "ig_node_t ig_router(ig_ctx_t *ctx, ig_node_t parent, const ig_router_t *spec)",
+        .summary = "Mounts an IG_ROUTER outlet inside parent, wiring unified history, scroll restoration, and native/browser navigation.",
+        .param_count = 3u,
+        .params = {
+            { "ctx", "ig_ctx_t *", "Active Igni context." },
+            { "parent", "ig_node_t", "Parent container node or parent scope." },
+            { "spec", "const ig_router_t *", "Designated-initializer configuration struct." },
+        },
+        .related = { 41, 331, 332 },
+    },
+    /* 331 */ {
+        .name = "ig_router_anchor",
+        .kind = SITE_API_FUNC,
+        .category = "App & Events",
+        .header = "<igni/core/ig_router.h>",
+        .chapter_slug = "routing",
+        .signature = "const char *ig_router_anchor(const ig_ctx_t *ctx)",
+        .summary = "Returns the active URL fragment anchor without leading '#' (e.g. \"grid\" for \"/docs/layout#grid\").",
+        .param_count = 1u,
+        .params = {
+            { "ctx", "const ig_ctx_t *", "Active Igni context." },
+        },
+        .related = { 41, 332, 333 },
+    },
+    /* 332 */ {
+        .name = "ig_router_back",
+        .kind = SITE_API_FUNC,
+        .category = "App & Events",
+        .header = "<igni/core/ig_router.h>",
+        .chapter_slug = "routing",
+        .signature = "bool ig_router_back(ig_ctx_t *ctx)",
+        .summary = "Steps backward in the unified router history stack and restores the previous route's scroll offset.",
+        .param_count = 1u,
+        .params = {
+            { "ctx", "ig_ctx_t *", "Active Igni context." },
+        },
+        .related = { 41, 331, 333 },
+    },
+    /* 333 */ {
+        .name = "ig_router_can_back",
+        .kind = SITE_API_FUNC,
+        .category = "App & Events",
+        .header = "<igni/core/ig_router.h>",
+        .chapter_slug = "routing",
+        .signature = "bool ig_router_can_back(const ig_ctx_t *ctx)",
+        .summary = "Returns true if the router history cursor can step backward.",
+        .param_count = 1u,
+        .params = {
+            { "ctx", "const ig_ctx_t *", "Active Igni context." },
+        },
+        .related = { 334, 41, 331 },
+    },
+    /* 334 */ {
+        .name = "ig_router_can_forward",
+        .kind = SITE_API_FUNC,
+        .category = "App & Events",
+        .header = "<igni/core/ig_router.h>",
+        .chapter_slug = "routing",
+        .signature = "bool ig_router_can_forward(const ig_ctx_t *ctx)",
+        .summary = "Returns true if the router history cursor can step forward.",
+        .param_count = 1u,
+        .params = {
+            { "ctx", "const ig_ctx_t *", "Active Igni context." },
+        },
+        .related = { 333, 41, 331 },
+    },
+    /* 335 */ {
+        .name = "ig_router_forward",
+        .kind = SITE_API_FUNC,
+        .category = "App & Events",
+        .header = "<igni/core/ig_router.h>",
+        .chapter_slug = "routing",
+        .signature = "bool ig_router_forward(ig_ctx_t *ctx)",
+        .summary = "Steps forward in the unified router history stack and restores the route's saved scroll offset.",
+        .param_count = 1u,
+        .params = {
+            { "ctx", "ig_ctx_t *", "Active Igni context." },
+        },
+        .related = { 41, 331, 332 },
+    },
+    /* 336 */ {
+        .name = "ig_router_go",
+        .kind = SITE_API_FUNC,
+        .category = "App & Events",
+        .header = "<igni/core/ig_router.h>",
+        .chapter_slug = "routing",
+        .signature = "void ig_router_go(ig_ctx_t *ctx, const char *path)",
+        .summary = "Navigates to path (with optional #anchor suffix), pushes history, syncs the browser URL and title, and mounts the matched route.",
+        .param_count = 2u,
+        .params = {
+            { "ctx", "ig_ctx_t *", "Active Igni context." },
+            { "path", "const char *", "Parameter value." },
+        },
+        .related = { 41, 331, 332 },
+    },
+    /* 337 */ {
+        .name = "ig_router_handle_external",
+        .kind = SITE_API_FUNC,
+        .category = "App & Events",
+        .header = "<igni/core/ig_router.h>",
+        .chapter_slug = "routing",
+        .signature = "void ig_router_handle_external(ig_ctx_t *ctx, const char *raw_path_or_hash)",
+        .summary = "Applies an external route change from browser popstate/hashchange, CLI --route, or Workbench hot-reload.",
+        .param_count = 2u,
+        .params = {
+            { "ctx", "ig_ctx_t *", "Active Igni context." },
+            { "raw_path_or_hash", "const char *", "Parameter value." },
+        },
+        .related = { 41, 331, 332 },
+    },
+    /* 338 */ {
+        .name = "ig_router_param",
+        .kind = SITE_API_FUNC,
+        .category = "App & Events",
+        .header = "<igni/core/ig_router.h>",
+        .chapter_slug = "routing",
+        .signature = "const char *ig_router_param(const ig_ctx_t *ctx, const char *name)",
+        .summary = "Returns the matched :param value from the active route (e.g. ig_router_param(ctx, \"slug\")), or NULL if absent.",
+        .param_count = 2u,
+        .params = {
+            { "ctx", "const ig_ctx_t *", "Active Igni context." },
+            { "name", "const char *", "Language or identifier name string." },
+        },
+        .related = { 41, 339, 340 },
+    },
+    /* 339 */ {
+        .name = "ig_router_path",
+        .kind = SITE_API_FUNC,
+        .category = "App & Events",
+        .header = "<igni/core/ig_router.h>",
+        .chapter_slug = "routing",
+        .signature = "const char *ig_router_path(const ig_ctx_t *ctx)",
+        .summary = "Returns the current normalized route path (e.g. \"/docs/routing\").",
+        .param_count = 1u,
+        .params = {
+            { "ctx", "const ig_ctx_t *", "Active Igni context." },
+        },
+        .related = { 41, 338, 340 },
+    },
+    /* 340 */ {
+        .name = "ig_router_prefetch",
+        .kind = SITE_API_FUNC,
+        .category = "App & Events",
+        .header = "<igni/core/ig_router.h>",
+        .chapter_slug = "routing",
+        .signature = "void ig_router_prefetch(ig_ctx_t *ctx, const char *path)",
+        .summary = "Prefetches and compiles a route's lazy WASM chunk in the background on web (instant no-op on native desktop).",
+        .param_count = 2u,
+        .params = {
+            { "ctx", "ig_ctx_t *", "Active Igni context." },
+            { "path", "const char *", "Parameter value." },
+        },
+        .related = { 41, 338, 339 },
+    },
+    /* 341 */ {
+        .name = "ig_router_replace",
+        .kind = SITE_API_FUNC,
+        .category = "App & Events",
+        .header = "<igni/core/ig_router.h>",
+        .chapter_slug = "routing",
+        .signature = "void ig_router_replace(ig_ctx_t *ctx, const char *path)",
+        .summary = "Replaces the current route and history entry without adding a new Back step (uses history.replaceState on web).",
+        .param_count = 2u,
+        .params = {
+            { "ctx", "ig_ctx_t *", "Active Igni context." },
+            { "path", "const char *", "Parameter value." },
+        },
+        .related = { 41, 331, 332 },
+    },
+    /* 342 */ {
+        .name = "ig_router_scroll_to_anchor",
+        .kind = SITE_API_FUNC,
+        .category = "App & Events",
+        .header = "<igni/core/ig_router.h>",
+        .chapter_slug = "routing",
+        .signature = "void ig_router_scroll_to_anchor(ig_ctx_t *ctx, const char *anchor)",
+        .summary = "Scrolls the enclosing scroll container smoothly to a registered named section anchor.",
+        .param_count = 2u,
+        .params = {
+            { "ctx", "ig_ctx_t *", "Active Igni context." },
+            { "anchor", "const char *", "Parameter value." },
+        },
+        .related = { 343, 344, 41 },
+    },
+    /* 343 */ {
+        .name = "ig_router_set_anchor",
+        .kind = SITE_API_FUNC,
+        .category = "App & Events",
+        .header = "<igni/core/ig_router.h>",
+        .chapter_slug = "routing",
+        .signature = "void ig_router_set_anchor(ig_ctx_t *ctx, ig_node_t node, const char *anchor)",
+        .summary = "Registers a named section anchor node inside the active route scope for automatic #anchor scrolling.",
+        .param_count = 3u,
+        .params = {
+            { "ctx", "ig_ctx_t *", "Active Igni context." },
+            { "node", "ig_node_t", "Target retained scene node handle." },
+            { "anchor", "const char *", "Parameter value." },
+        },
+        .related = { 344, 342, 41 },
+    },
+    /* 344 */ {
+        .name = "ig_router_set_title",
+        .kind = SITE_API_FUNC,
+        .category = "App & Events",
+        .header = "<igni/core/ig_router.h>",
+        .chapter_slug = "routing",
+        .signature = "void ig_router_set_title(ig_ctx_t *ctx, const char *title)",
+        .summary = "Updates the active route's window title and browser document.title dynamically.",
+        .param_count = 2u,
+        .params = {
+            { "ctx", "ig_ctx_t *", "Active Igni context." },
+            { "title", "const char *", "Window or document title string." },
+        },
+        .related = { 343, 342, 41 },
+    },
+    /* 345 */ {
+        .name = "ig_router_t",
+        .kind = SITE_API_TYPE,
+        .category = "App & Events",
+        .header = "<igni/core/ig_router.h>",
+        .chapter_slug = "routing",
+        .signature = "typedef struct { ... } ig_router_t;",
+        .summary = "Declarative router specification with route table, Hash/History mode, initial path, fallback view, loading view, and on_change hook.",
+        .param_count = 0u,
+        .related = { 41, 331, 332 },
+    },
+    /* 346 */ {
+        .name = "ig_router_wire_prefetch",
+        .kind = SITE_API_FUNC,
+        .category = "App & Events",
+        .header = "<igni/core/ig_router.h>",
+        .chapter_slug = "routing",
+        .signature = "void ig_router_wire_prefetch(ig_ctx_t *ctx, ig_node_t node, const char *path)",
+        .summary = "Attaches hover and keyboard-focus listeners to any node to prefetch a target route's WASM chunk before click.",
+        .param_count = 3u,
+        .params = {
+            { "ctx", "ig_ctx_t *", "Active Igni context." },
+            { "node", "ig_node_t", "Target retained scene node handle." },
+            { "path", "const char *", "Parameter value." },
+        },
+        .related = { 41, 331, 332 },
+    },
+    /* 347 */ {
         .name = "ig_timer_after",
         .kind = SITE_API_FUNC,
         .category = "App & Events",
@@ -4406,9 +4936,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "fn", "ig_timer_fn", "Callback function pointer." },
             { "ud", "void *", "Opaque user data pointer forwarded to callbacks." },
         },
-        .related = { 311, 291, 302 },
+        .related = { 348, 309, 320 },
     },
-    /* 311 */ {
+    /* 348 */ {
         .name = "ig_timer_every",
         .kind = SITE_API_FUNC,
         .category = "App & Events",
@@ -4423,9 +4953,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "fn", "ig_timer_fn", "Callback function pointer." },
             { "ud", "void *", "Opaque user data pointer forwarded to callbacks." },
         },
-        .related = { 310, 291, 302 },
+        .related = { 347, 309, 320 },
     },
-    /* 312 */ {
+    /* 349 */ {
         .name = "ig_trace_set_enabled",
         .kind = SITE_API_FUNC,
         .category = "App & Events",
@@ -4438,9 +4968,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "ctx", "ig_ctx_t *", "Active Igni context." },
             { "enabled", "bool", "True to enable, false to disable." },
         },
-        .related = { 313, 315, 316 },
+        .related = { 350, 301, 302 },
     },
-    /* 313 */ {
+    /* 350 */ {
         .name = "ig_trace_write_json",
         .kind = SITE_API_FUNC,
         .category = "App & Events",
@@ -4453,9 +4983,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "ctx", "const ig_ctx_t *", "Active Igni context." },
             { "out", "ig_str_buf_t *", "Output buffer populated by the call." },
         },
-        .related = { 312, 315, 316 },
+        .related = { 349, 301, 302 },
     },
-    /* 314 */ {
+    /* 351 */ {
         .name = "ig_win_set_route",
         .kind = SITE_API_FUNC,
         .category = "App & Events",
@@ -4470,9 +5000,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
             { "hash", "const char *", "URL hash route string (e.g. \"#/docs/api\")." },
             { "title", "const char *", "Window or document title string." },
         },
-        .related = { 295, 297, 298 },
+        .related = { 313, 315, 316 },
     },
-    /* 315 */ {
+    /* 352 */ {
         .name = "ig_workbench_entry_fn",
         .kind = SITE_API_TYPE,
         .category = "App & Events",
@@ -4481,9 +5011,9 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "typedef const ig_workbench_module_t *(*ig_workbench_entry_fn)(void);",
         .summary = "Function pointer signature for the module entry exported by hot-reloadable .so views.",
         .param_count = 0u,
-        .related = { 316, 285, 312 },
+        .related = { 353, 301, 302 },
     },
-    /* 316 */ {
+    /* 353 */ {
         .name = "ig_workbench_module_t",
         .kind = SITE_API_TYPE,
         .category = "App & Events",
@@ -4492,7 +5022,7 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .signature = "typedef struct { ... } ig_workbench_module_t;",
         .summary = "Hot-reloadable .so module descriptor exported by views running inside igni workbench.",
         .param_count = 0u,
-        .related = { 315, 285, 312 },
+        .related = { 352, 301, 302 },
     },
 };
 

@@ -864,8 +864,9 @@ static void manifesto_build_igni_strip(ig_ctx_t *ctx) {
 /* ── Breakout Visual (Ch 07): Shipping in current release vs. Next in v0.3.0 Strip (56rem) ── */
 static void manifesto_build_status_strip(ig_ctx_t *ctx, ig_bp_t bp) {
     ig_ctx_t *_ig_ctx = ctx;
-    static const char *const k_shipped[4] = {
+    static const char *const k_shipped[5] = {
         "Linux Wayland + Vulkan and freestanding WebAssembly (WebGPU + WebGL2)",
+        "Zero-bundler lazy WebAssembly route chunks and single-source igni shader compilation",
         IG_BENCH_COMPONENT_COUNT_STR " retained components, growable UTF-8 editor, 2D vectors, and custom GPU shaders",
         IG_BENCH_AUDIT_RULE_COUNT_STR " deterministic WCAG 2.2 AA and geometric audit rules built into the runtime",
         "Unified igni CLI (" IG_BENCH_TOOL_COUNT_STR " subcommands in a single " IG_BENCH_IGNI_MUSL_STR " static musl binary)",
@@ -874,7 +875,7 @@ static void manifesto_build_status_strip(ig_ctx_t *ctx, ig_bp_t bp) {
         "Direct native macOS (Cocoa + Metal) and Windows (Win32 + D3D12 / Vulkan) backends",
         "Direct-to-metal GPU raster image pipeline and native OS file open/save portals",
         "Native OS screen-reader bridges (Linux AT-SPI2, Windows UIA, macOS NSAccessibility)",
-        "Zero-bundler lazy WebAssembly route chunks instantiated in under a millisecond",
+        "Built-in i18n, BiDi/RTL layout mirroring, CJK/emoji typography, and centralized copy catalogs",
     };
 
     IG_GRID(&(ig_grid_t){
@@ -896,7 +897,7 @@ static void manifesto_build_status_strip(ig_ctx_t *ctx, ig_bp_t bp) {
                 IG_TEXT("Shipping in " IGNI_VERSION_TAG, &(ig_text_t){
                     .role = IG_TYPE_H3, .fg_tok = IG_TOK_ACCENT_FG, .wrap = true,
                 });
-                for (int si = 0; si < 4; si++) {
+                for (int si = 0; si < 5; si++) {
                     IG_ROW(&(ig_row_t){ .gap = ig_rem(0.45f), .align_y = IG_START, .w = ig_pct(100.0f) }) {
                         IG_ICON(IG_ICON_CHECK, &(ig_icon_spec_t){
                             .size_rem = 0.82f, .fg_tok = IG_TOK_SUCCESS_FG,
@@ -1044,8 +1045,27 @@ static void manifesto_build_sources_grid(ig_ctx_t *ctx, site_app_t *app,
     }
 }
 
+static void manifesto_ensure_init(ig_ctx_t *ctx, site_app_t *app) {
+    if (!ctx || !app || app->manifesto_inited) return;
+    ig_scope_t sc = ig_scope_is_alive(ctx, app->app_scope) ? app->app_scope : ig_scope_current(ctx);
+    ig_scope_push(ctx, sc);
+    app->man_pipe_mode       = ig_sig_i32(ctx, 0);
+    app->man_audit_runs      = ig_sig_i32(ctx, 0);
+    app->man_audit_nodes     = ig_sig_str(ctx, "--");
+    app->man_audit_overflows = ig_sig_str(ctx, "--");
+    app->man_audit_text_ov   = ig_sig_str(ctx, "--");
+    app->man_audit_overlaps  = ig_sig_str(ctx, "--");
+    app->man_audit_contrast  = ig_sig_str(ctx, "--");
+    app->man_audit_targets   = ig_sig_str(ctx, "--");
+    app->man_audit_summary   = ig_sig_str(ctx, "Click Run Live Audit to inspect every node on this page.");
+    app->man_audit_json      = ig_sig_str(ctx, "{\"status\":\"ready\",\"hint\":\"Click Run Live Audit above\"}");
+    ig_scope_pop(ctx);
+    app->manifesto_inited = true;
+}
+
 static void manifesto_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
     site_app_t *app = (site_app_t *)ud;
+    manifesto_ensure_init(ctx, app);
     float win_w = 1280.0f, win_h = 800.0f;
     ig_win_size(ctx, app->win, &win_w, &win_h);
     ig_bp_t bp = ig_breakpoint(ig_ctx_tokens(ctx), win_w);

@@ -348,7 +348,7 @@ static const curated_meta_t k_curated[] = {
     { "IG_PRESET_WARM_PAPER",       "Rendering", "rendering", "Optional editorial warm ivory paper preset with high-contrast terracotta ink." },
     { "ig_tokens_t",       "Rendering", "rendering", "Deterministically computed WCAG 2.2 AA+ semantic colors, 7-step type sizes, and spatial tokens." },
     { "ig_path_t",         "Rendering", "rendering", "Growable pure-C11 2D vector path builder supporting lines, quadratics, cubics, arcs, and shapes." },
-    { "ig_shader_desc_t",  "Rendering", "rendering", "Cross-backend fragment shader bundle pairing Vulkan SPIR-V words, WebGPU WGSL, and WebGL2 GLSL ES 3.00." },
+    { "ig_shader_desc_t",  "Rendering", "rendering", "Cross-backend fragment shader bundle emitted by igni shader compile, supporting raw or transparently DEFLATE-compressed Vulkan SPIR-V, WebGPU WGSL, and WebGL2 payloads." },
     { "IG_SHADER_CANVAS",    "Rendering", "rendering", "Mounts a custom GPU fragment shader surface with a shared 512-byte uniform block and idle-gated animation." },
     { "IG_SHADER_CANVAS_IN", "Rendering", "rendering", "Mounts a custom GPU fragment shader surface explicitly inside a given parent node." },
 
@@ -365,9 +365,18 @@ static const curated_meta_t k_curated[] = {
     { "ig_wcag_contrast",      "Rendering", "wcag",      "Computes the exact linearized WCAG 2.2 contrast ratio [1..21] between two RGBA colors." },
     { "ig_wcag_on_color",      "Rendering", "wcag",      "Chooses high-contrast dark or light ink automatically for any solid fill color." },
     { "ig_ctx_gpu_tier",       "Rendering", "rendering", "Queries the active runtime GPU capability tier (SOFTWARE, LOW_POWER, or FULL)." },
-    { "ig_shader_register",    "Rendering", "rendering", "Registers a custom fragment shader (deduplicated by name) for use with IG_SHADER_CANVAS." },
+    { "ig_shader_register",          "Rendering", "rendering", "Registers a custom fragment shader (deduplicated by name), inflating optional DEFLATE payloads transparently for the active GPU backend." },
+    { "ig_shader_unregister",        "Rendering", "rendering", "Unregisters a custom fragment shader handle and releases its compiled backend payload." },
+    { "ig_shader_is_alive",          "Rendering", "rendering", "Checks in O(1) whether a 32-bit custom shader handle is still registered and live." },
+    { "ig_shader_get_desc",          "Rendering", "rendering", "Returns the active ig_shader_desc_t descriptor (with inflated backend payloads) for a live shader." },
+    { "ig_shader_get_version",       "Rendering", "rendering", "Returns the monotonic revision counter incremented whenever a shader is registered or updated." },
+    { "ig_shader_canvas_set_shader", "Rendering", "rendering", "Swaps the bound custom fragment shader on an existing shader canvas node (paint-only, 0 layout passes)." },
     { "ig_shader_canvas_set_params", "Rendering", "rendering", "Uploads up to 96 custom float uniforms to a shader canvas node (paint-only, 0 layout passes)." },
-    { "ig_on_frame",           "Rendering", "rendering", "Subscribes a scope-owned display-rate frame callback gated by active_sig (0% CPU when paused)." },
+    { "ig_on_frame",                 "Rendering", "rendering", "Subscribes a scope-owned display-rate frame callback gated by active_sig (0% CPU when paused)." },
+    { "ig_frame_sub_cancel",         "Rendering", "rendering", "Cancels an active ig_on_frame() display-rate frame subscription early before its owning scope disposes." },
+    { "ig_shader_set_render_scale",  "Rendering", "rendering", "Sets the offscreen resolution scale [0.25..1.0] for custom shader canvases while keeping UI crisp at native DPI." },
+    { "ig_shader_render_scale",      "Rendering", "rendering", "Returns the active offscreen render scale [0.25..1.0] applied to custom shader canvas passes." },
+    { "ig_shader_set_dynamic_scale", "Rendering", "rendering", "Enables automatic Dynamic Resolution Scaling (DRS) for custom shaders to hold a target frame rate down to min_scale." },
     { "ig_spring_node",        "Rendering", "rendering", "Starts or smoothly retargets a 144Hz physical spring on a node's paint-only property." },
     { "ig_render_plan_compile","Rendering", "backends",  "Compiles a window's retained scene graph into a flat backend-neutral GPU command plan." },
 
@@ -380,6 +389,12 @@ static const curated_meta_t k_curated[] = {
     { "ig_workbench_module_t", "App & Events", "igni-cli", "Hot-reloadable .so module descriptor exported by views running inside igni workbench." },
     { "ig_workbench_entry_fn", "App & Events", "igni-cli", "Function pointer signature for the module entry exported by hot-reloadable .so views." },
     { "IG_WORKBENCH_EXPORT",   "App & Events", "igni-cli", "Marks ig_workbench_entry() with default ELF symbol visibility for igni workbench .so hot-reload." },
+    { "ig_ab_spec_t",          "App & Events", "igni-cli", "Descriptor registering an ephemeral Workbench A/B review option group with route and target label." },
+    { "ig_ab_register",        "App & Events", "igni-cli", "Registers an A/B review option group in igni workbench (zero-cost no-op in shipping builds)." },
+    { "ig_ab_signal",          "App & Events", "igni-cli", "Returns the root-scope i32 signal tracking the selected option index for a Workbench A/B group." },
+    { "ig_ab_get",             "App & Events", "igni-cli", "Reads the active option index for a Workbench A/B group, returning fallback_idx in shipping builds." },
+    { "ig_ab_mark_node",       "App & Events", "igni-cli", "Marks a target scene node for Workbench A/B spotlight highlighting on the Original baseline." },
+    { "ig_ab_is_enabled",      "App & Events", "igni-cli", "Returns true when running inside igni workbench with A/B Review Mode active." },
     { "IG_EV_NAV_BACK",        "App & Events", "routing",  "Navigation back event dispatched on Linux Alt+Left or Wayland mouse side Back button." },
     { "IG_EV_NAV_FORWARD",     "App & Events", "routing",  "Navigation forward event dispatched on Linux Alt+Right or Wayland mouse side Forward button." },
 
@@ -482,6 +497,30 @@ static const curated_meta_t k_curated[] = {
     { "pad_rem",          "Layout",      "short-syntax", "Function-like alias for ig_pad_rem: uniform rem padding on all four edges." },
     { "pad_xy_rem",       "Layout",      "short-syntax", "Function-like alias for ig_pad_xy_rem: symmetric horizontal (x) and vertical (y) rem padding." },
     { "pad_trbl_rem",     "Layout",      "short-syntax", "Function-like alias for ig_pad_trbl_rem: per-edge top, right, bottom, and left padding in rem." },
+
+    /* ---- Declarative Router & Lazy WASM Code-Splitting ---- */
+    { "IG_ROUTER",                "Components",   "routing", "Mounts a declarative route outlet supporting :param matching, #anchor scrolling, Hash/History URLs, unified Back/Forward history, and lazy WASM chunks." },
+    { "ROUTER",                   "Components",   "routing", "Short struct-free alias for IG_ROUTER in <igni/short.h>: wraps designated initializers into ig_router_t." },
+    { "ig_route_mode_t",          "App & Events", "routing", "URL synchronization mode: IG_ROUTE_HASH (#/docs/layout for static hosts) or IG_ROUTE_HISTORY (/docs/layout via HTML5 pushState)." },
+    { "ig_route_t",               "App & Events", "routing", "Single route table entry mapping a path pattern (with optional :param segments) to a title, mount function, and optional lazy WASM chunk." },
+    { "ig_router_t",              "App & Events", "routing", "Declarative router specification with route table, Hash/History mode, initial path, fallback view, loading view, and on_change hook." },
+    { "ig_router",                "App & Events", "routing", "Mounts an IG_ROUTER outlet inside parent, wiring unified history, scroll restoration, and native/browser navigation." },
+    { "ig_router_go",             "App & Events", "routing", "Navigates to path (with optional #anchor suffix), pushes history, syncs the browser URL and title, and mounts the matched route." },
+    { "ig_router_replace",        "App & Events", "routing", "Replaces the current route and history entry without adding a new Back step (uses history.replaceState on web)." },
+    { "ig_router_back",           "App & Events", "routing", "Steps backward in the unified router history stack and restores the previous route's scroll offset." },
+    { "ig_router_forward",        "App & Events", "routing", "Steps forward in the unified router history stack and restores the route's saved scroll offset." },
+    { "ig_router_can_back",       "App & Events", "routing", "Returns true if the router history cursor can step backward." },
+    { "ig_router_can_forward",    "App & Events", "routing", "Returns true if the router history cursor can step forward." },
+    { "ig_router_path",           "App & Events", "routing", "Returns the current normalized route path (e.g. \"/docs/routing\")." },
+    { "ig_router_anchor",         "App & Events", "routing", "Returns the active URL fragment anchor without leading '#' (e.g. \"grid\" for \"/docs/layout#grid\")." },
+    { "ig_router_param",          "App & Events", "routing", "Returns the matched :param value from the active route (e.g. ig_router_param(ctx, \"slug\")), or NULL if absent." },
+    { "ig_router_path_signal",    "Signals",      "routing", "Returns the reactive string signal holding the active normalized route path." },
+    { "ig_router_set_title",      "App & Events", "routing", "Updates the active route's window title and browser document.title dynamically." },
+    { "ig_router_set_anchor",     "App & Events", "routing", "Registers a named section anchor node inside the active route scope for automatic #anchor scrolling." },
+    { "ig_router_scroll_to_anchor","App & Events","routing", "Scrolls the enclosing scroll container smoothly to a registered named section anchor." },
+    { "ig_router_prefetch",       "App & Events", "routing", "Prefetches and compiles a route's lazy WASM chunk in the background on web (instant no-op on native desktop)." },
+    { "ig_router_wire_prefetch",  "App & Events", "routing", "Attaches hover and keyboard-focus listeners to any node to prefetch a target route's WASM chunk before click." },
+    { "ig_router_handle_external","App & Events", "routing", "Applies an external route change from browser popstate/hashchange, CLI --route, or Workbench hot-reload." },
 };
 
 static const int k_curated_count = (int)(sizeof(k_curated) / sizeof(k_curated[0]));
@@ -520,6 +559,8 @@ static void default_cat_and_chapter(const char *hdr_file, const char **out_cat, 
                strcmp(hdr_file, "ig_shader.h") == 0 || strcmp(hdr_file, "ig_anim.h") == 0 ||
                strcmp(hdr_file, "ig_render_plan.h") == 0) {
         *out_cat = "Rendering"; *out_chap = "rendering";
+    } else if (strcmp(hdr_file, "ig_router.h") == 0) {
+        *out_cat = "App & Events"; *out_chap = "routing";
     } else if (strcmp(hdr_file, "ig_a11y.h") == 0) {
         *out_cat = "App & Events"; *out_chap = "wcag";
     } else if (strcmp(hdr_file, "ig_backend.h") == 0) {
@@ -666,7 +707,14 @@ static const char *param_desc_for(const char *pname, const char *ptype) {
     if (strcmp(pname, "restore_focus") == 0) return "Node to refocus when the modal closes.";
     if (strcmp(pname, "backend") == 0)      return "Platform adapter vtable pointer.";
     if (strcmp(pname, "loader_or_null") == 0) return "Optional host callback to override default theme colors.";
+    if (strcmp(pname, "id") == 0 && ptype && strstr(ptype, "char")) return "Stable string key identifying the Workbench A/B review group.";
     if (strcmp(pname, "id") == 0)           return "Numeric command ID passed to the callback.";
+    if (strcmp(pname, "sh") == 0 || strcmp(pname, "shader") == 0) return "Registered custom GPU fragment shader handle.";
+    if (strcmp(pname, "sub") == 0)          return "Active display-rate frame subscription handle.";
+    if (strcmp(pname, "scale") == 0)        return "Offscreen render resolution multiplier in [0.25..1.0].";
+    if (strcmp(pname, "target_fps") == 0)   return "Target display frame rate used by Dynamic Resolution Scaling.";
+    if (strcmp(pname, "min_scale") == 0)    return "Minimum resolution scale floor [0.25..1.0] for Dynamic Resolution Scaling.";
+    if (strcmp(pname, "fallback_idx") == 0) return "Default option index returned immediately in shipping builds (typically 0).";
     if (strcmp(pname, "category") == 0)     return "Grouping label shown in the Command Palette.";
     if (strcmp(pname, "shortcut") == 0)     return "Optional shortcut hint string (e.g. \"Ctrl+K\").";
     if (strcmp(pname, "message") == 0)      return "Toast notification message text.";

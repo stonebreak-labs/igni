@@ -2038,11 +2038,208 @@ export async function mountIgni(canvas, opts = {}) {
   let wasm = null;
   let mem  = null;
   let studioTableBase = 0;
+  const studioTableReserve = 512;
   let studioWorker = null;
   let studioSeq = 0;
   let studioBusy = false;
   let pendingStudioJob = null;
-  const studioBaseUrl = opts.studioUrl || new URL("./studio", new URL(wasmUrl, window.location.href)).href.replace(/\/$/, "");
+  let routerMode = (opts.routeMode === "history") ? 1 : 0;
+  const resolvedWasmUrl = new URL(wasmUrl, window.location.href);
+  const wasmFileName = resolvedWasmUrl.pathname.split("/").pop() || "app.wasm";
+  const chunkFilePrefix = wasmFileName.replace(/\.wasm$/i, "");
+  const chunksBaseUrl = opts.chunksUrl || new URL("./chunks", resolvedWasmUrl).href.replace(/\/$/, "");
+  const studioBaseUrl = opts.studioUrl || new URL("./studio", resolvedWasmUrl).href.replace(/\/$/, "");
+
+  const chunkCompiled = new Map();      // chunkName -> Promise<WebAssembly.Module>
+  const chunkInstantiated = new Map();  // chunkName -> { instance, entryIdxMap: Map<string, number> }
+  const chunkPendingLoad = new Map();   // chunkName -> Promise<{ instance, entryIdxMap }>
+  const chunkTimings = {};              // chunkName -> { fetchMs, instMs, bytes }
+  const hostGotFuncIdx = new Map();     // fnName -> tableIdx
+
+  function readUleb128(bytes, pos) {
+    let val = 0, shift = 0, b = 0;
+    while (pos < bytes.length) {
+      b = bytes[pos++];
+      val |= (b & 0x7f) << shift;
+      if ((b & 0x80) === 0) break;
+      shift += 7;
+    }
+    return [val >>> 0, pos];
+  }
+
+  function parseDylink0(mod) {
+    const secs = WebAssembly.Module.customSections(mod, "dylink.0");
+    if (!secs || secs.length === 0) {
+      return { memSize: 0, memAlign: 4, tblSize: 0, tblAlign: 0 };
+    }
+    const buf = new Uint8Array(secs[0]);
+    let pos = 0;
+    let memSize = 0, memAlign = 4, tblSize = 0, tblAlign = 0;
+    while (pos < buf.length) {
+      const kind = buf[pos++];
+      let subLen;
+      [subLen, pos] = readUleb128(buf, pos);
+      const end = pos + subLen;
+      if (kind === 1) { // WASM_DYLINK_MEM_INFO
+        [memSize, pos]  = readUleb128(buf, pos);
+        [memAlign, pos] = readUleb128(buf, pos);
+        [tblSize, pos]  = readUleb128(buf, pos);
+        if (pos < end) [tblAlign, pos] = readUleb128(buf, pos);
+      }
+      pos = end;
+    }
+    return { memSize, memAlign, tblSize, tblAlign };
+  }
+
+  function prefetchRouteChunk(chunkName) {
+    if (!chunkName) return Promise.reject(new Error("Empty chunk name"));
+    if (chunkCompiled.has(chunkName)) return chunkCompiled.get(chunkName);
+    const url = `${chunksBaseUrl}/${chunkFilePrefix}_${chunkName}.wasm`;
+    const t0 = performance.now();
+    const p = (async () => {
+      const resp = await fetch(url);
+      if (!resp.ok) throw new Error(`HTTP ${resp.status} fetching ${url}`);
+      let mod = null;
+      let byteLen = Number(resp.headers.get("content-length") || 0);
+      if (typeof WebAssembly.compileStreaming === "function") {
+        const ct = (resp.headers.get("content-type") || "").toLowerCase();
+        if (ct.includes("application/wasm")) {
+          try {
+            mod = await WebAssembly.compileStreaming(resp.clone());
+          } catch {
+            mod = null;
+          }
+        }
+      }
+      if (!mod) {
+        const buf = await resp.arrayBuffer();
+        byteLen = buf.byteLength;
+        mod = await WebAssembly.compile(buf);
+      }
+      chunkTimings[chunkName] = {
+        fetchMs: Math.round((performance.now() - t0) * 100) / 100,
+        instMs: 0,
+        bytes: byteLen,
+      };
+      return mod;
+    })().catch((err) => {
+      chunkCompiled.delete(chunkName);
+      throw err;
+    });
+    chunkCompiled.set(chunkName, p);
+    return p;
+  }
+
+  function getChunkEntryIdx(rec, entryName) {
+    if (rec.entryIdxMap.has(entryName)) return rec.entryIdxMap.get(entryName);
+    const fn = rec.instance.exports[entryName];
+    if (typeof fn !== "function") {
+      throw new Error(`Chunk missing exported entry '${entryName}'`);
+    }
+    const tbl = wasm.__indirect_function_table;
+    const idx = tbl.length;
+    tbl.grow(1);
+    tbl.set(idx, fn);
+    rec.entryIdxMap.set(entryName, idx);
+    return idx;
+  }
+
+  function ensureChunkInstantiated(chunkName) {
+    if (chunkInstantiated.has(chunkName)) {
+      return Promise.resolve(chunkInstantiated.get(chunkName));
+    }
+    if (chunkPendingLoad.has(chunkName)) {
+      return chunkPendingLoad.get(chunkName);
+    }
+    const p = (async () => {
+      const mod = await prefetchRouteChunk(chunkName);
+      if (chunkInstantiated.has(chunkName)) return chunkInstantiated.get(chunkName);
+      const tInst0 = performance.now();
+      const info = parseDylink0(mod);
+      const align = Math.max(16, 1 << Math.min(16, info.memAlign || 4));
+      let memBase = 0;
+      if (info.memSize > 0) {
+        if (!wasm.malloc) throw new Error("Main WASM must export malloc() for dynamic chunks");
+        const rawPtr = wasm.malloc(info.memSize + align);
+        if (!rawPtr) throw new Error(`OOM allocating ${info.memSize}B for chunk '${chunkName}'`);
+        memBase = ((rawPtr + align - 1) & ~(align - 1)) >>> 0;
+        new Uint8Array(mem.buffer, memBase, info.memSize).fill(0);
+      }
+      const tbl = wasm.__indirect_function_table;
+      if (!tbl) throw new Error("Main WASM must export __indirect_function_table for dynamic chunks");
+      const tblBase = tbl.length;
+      if (info.tblSize > 0) tbl.grow(info.tblSize);
+
+      const env = buildGuestEnv();
+      env.__stack_pointer = wasm.__stack_pointer;
+      env.__memory_base   = new WebAssembly.Global({ value: "i32", mutable: false }, memBase);
+      env.__table_base    = new WebAssembly.Global({ value: "i32", mutable: false }, tblBase);
+      env.ig_wasm_sinf    = Math.sin;
+      env.ig_wasm_cosf    = Math.cos;
+      env.ig_wasm_atan2f  = Math.atan2;
+      env.ig_wasm_expf    = Math.exp;
+      env.ig_wasm_powf    = Math.pow;
+      env.ig_wasm_js_now_ms = () => performance.now();
+
+      const gotFunc = {};
+      const gotMem  = {};
+      const missing = [];
+      for (const imp of WebAssembly.Module.imports(mod)) {
+        if (imp.module === "env") {
+          if (env[imp.name] === undefined) missing.push(`env.${imp.name}`);
+        } else if (imp.module === "GOT.func") {
+          const target = env[imp.name];
+          if (typeof target !== "function") {
+            missing.push(`GOT.func.${imp.name}`);
+          } else {
+            let idx = hostGotFuncIdx.get(imp.name);
+            if (idx === undefined) {
+              idx = tbl.length;
+              tbl.grow(1);
+              tbl.set(idx, target);
+              hostGotFuncIdx.set(imp.name, idx);
+            }
+            gotFunc[imp.name] = new WebAssembly.Global({ value: "i32", mutable: true }, idx);
+          }
+        } else if (imp.module === "GOT.mem") {
+          const g = wasm[imp.name];
+          if (g instanceof WebAssembly.Global) {
+            gotMem[imp.name] = g;
+          } else if (typeof g === "number") {
+            gotMem[imp.name] = new WebAssembly.Global({ value: "i32", mutable: true }, g);
+          } else {
+            missing.push(`GOT.mem.${imp.name}`);
+          }
+        } else {
+          missing.push(`${imp.module}.${imp.name}`);
+        }
+      }
+      if (missing.length > 0) {
+        throw new Error(`Chunk '${chunkName}' unresolved imports: ${missing.join(", ")}`);
+      }
+
+      const inst = new WebAssembly.Instance(mod, { env, "GOT.func": gotFunc, "GOT.mem": gotMem });
+      if (typeof inst.exports.__wasm_apply_data_relocs === "function") {
+        inst.exports.__wasm_apply_data_relocs();
+      }
+      if (typeof inst.exports.__wasm_call_ctors === "function") {
+        inst.exports.__wasm_call_ctors();
+      }
+      const instMs = Math.round((performance.now() - tInst0) * 100) / 100;
+      if (chunkTimings[chunkName]) chunkTimings[chunkName].instMs = instMs;
+      const rec = { instance: inst, entryIdxMap: new Map() };
+      chunkInstantiated.set(chunkName, rec);
+      if (window.__igni) {
+        window.__igni.loadedChunks = Array.from(chunkInstantiated.keys());
+        window.__igni.chunkTimings = chunkTimings;
+      }
+      return rec;
+    })().finally(() => {
+      chunkPendingLoad.delete(chunkName);
+    });
+    chunkPendingLoad.set(chunkName, p);
+    return p;
+  }
 
   function flushNextStudioCompile() {
     if (studioBusy || !pendingStudioJob) return;
@@ -2124,6 +2321,15 @@ export async function mountIgni(canvas, opts = {}) {
         }
 
         const tbl = wasm.__indirect_function_table;
+        if (tbl && msg.maxTableEnd > studioTableBase + studioTableReserve) {
+          sendStudioFinish(
+            false,
+            msg.compileMs,
+            0,
+            `Studio module requires ${msg.maxTableEnd - studioTableBase} function-table slots (max reserved: ${studioTableReserve})`
+          );
+          return;
+        }
         if (tbl && msg.maxTableEnd > tbl.length) {
           tbl.grow(msg.maxTableEnd - tbl.length);
         }
@@ -2200,6 +2406,92 @@ export async function mountIgni(canvas, opts = {}) {
         const t = dec.decode(new Uint8Array(mem.buffer, ptr, len));
         if (t) document.title = t;
       },
+      ig_wasm_js_router_sync: (urlPtr, urlLen, titlePtr, titleLen, mode, replace) => {
+        routerMode = mode | 0;
+        const nextUrl = urlLen > 0 ? dec.decode(new Uint8Array(mem.buffer, urlPtr, urlLen)) : (routerMode === 1 ? "/" : "#/");
+        const title   = titleLen > 0 ? dec.decode(new Uint8Array(mem.buffer, titlePtr, titleLen)) : "";
+        if (title) document.title = title;
+        if (routerMode === 1) {
+          const cur = window.location.pathname + window.location.hash;
+          if (cur !== nextUrl) {
+            try {
+              if (replace) window.history.replaceState(null, "", nextUrl);
+              else         window.history.pushState(null, "", nextUrl);
+            } catch { /* ignore SecurityError on opaque/file origins */ }
+          }
+        } else {
+          const cur = window.location.hash || "#/";
+          if (cur !== nextUrl) {
+            try {
+              if (replace) window.history.replaceState(null, "", nextUrl);
+              else         window.history.pushState(null, "", nextUrl);
+            } catch {
+              window.location.hash = nextUrl;
+            }
+          }
+        }
+      },
+      ig_wasm_js_chunk_prefetch: (chunkPtr, chunkLen, entryPtr, entryLen) => {
+        (void 0, entryPtr, entryLen);
+        const name = chunkLen > 0 ? dec.decode(new Uint8Array(mem.buffer, chunkPtr, chunkLen)) : "";
+        if (name) prefetchRouteChunk(name).catch(() => {});
+      },
+      ig_wasm_js_chunk_request: (chunkPtr, chunkLen, entryPtr, entryLen) => {
+        const name  = chunkLen > 0 ? dec.decode(new Uint8Array(mem.buffer, chunkPtr, chunkLen)) : "";
+        const entry = entryLen > 0 ? dec.decode(new Uint8Array(mem.buffer, entryPtr, entryLen)) : `ig_chunk_${name}_mount`;
+        if (!name) return 0;
+        const cached = chunkInstantiated.get(name);
+        if (cached) {
+          try {
+            return getChunkEntryIdx(cached, entry) >>> 0;
+          } catch (err) {
+            console.error(`Igni chunk '${name}' entry error:`, err);
+            Promise.resolve().then(() => {
+              if (wasm && wasm.ig_wasm_on_chunk_error) {
+                const sp = wasm.ig_wasm_scratch_ptr();
+                const nb = enc.encode(name);
+                const n  = Math.min(nb.length, 95);
+                const eb = enc.encode(err && err.message ? err.message : String(err));
+                const en = Math.min(eb.length, 250);
+                const view = new Uint8Array(mem.buffer);
+                view.set(nb.subarray(0, n), sp);
+                view.set(eb.subarray(0, en), sp + 128);
+                wasm.ig_wasm_on_chunk_error(sp, n, sp + 128, en);
+                scheduleFn();
+              }
+            });
+            return 0;
+          }
+        }
+        ensureChunkInstantiated(name)
+          .then((rec) => {
+            const idx = getChunkEntryIdx(rec, entry);
+            if (wasm && wasm.ig_wasm_on_chunk_ready) {
+              const sp = wasm.ig_wasm_scratch_ptr();
+              const nb = enc.encode(name);
+              const n  = Math.min(nb.length, 95);
+              new Uint8Array(mem.buffer, sp, n).set(nb.subarray(0, n));
+              wasm.ig_wasm_on_chunk_ready(sp, n, idx >>> 0);
+              scheduleFn();
+            }
+          })
+          .catch((err) => {
+            console.error(`Igni chunk '${name}' load failed:`, err);
+            if (wasm && wasm.ig_wasm_on_chunk_error) {
+              const sp = wasm.ig_wasm_scratch_ptr();
+              const nb = enc.encode(name);
+              const n  = Math.min(nb.length, 95);
+              const eb = enc.encode(err && err.message ? err.message : String(err));
+              const en = Math.min(eb.length, 250);
+              const view = new Uint8Array(mem.buffer);
+              view.set(nb.subarray(0, n), sp);
+              view.set(eb.subarray(0, en), sp + 128);
+              wasm.ig_wasm_on_chunk_error(sp, n, sp + 128, en);
+              scheduleFn();
+            }
+          });
+        return 0;
+      },
       ig_wasm_js_open_url: (ptr, len) => {
         const url = dec.decode(new Uint8Array(mem.buffer, ptr, len));
         const isHttp = /^https?:\/\/[^\s"'<>`\\]+$/.test(url);
@@ -2266,7 +2558,15 @@ export async function mountIgni(canvas, opts = {}) {
     return end > 0 ? dec.decode(bytes.subarray(0, end)) : "";
   };
   const appVersion = wasm.ig_wasm_version ? readCString(wasm.ig_wasm_version()) : "";
-  studioTableBase = wasm.__indirect_function_table ? wasm.__indirect_function_table.length : 512;
+  if (wasm.__indirect_function_table) {
+    studioTableBase = wasm.__indirect_function_table.length;
+    if (wasm.ig_wasm_studio_sandbox_info) {
+      /* Reserve disjoint function-table window for Studio cc.wasm compiles so dynamic route chunks never collide */
+      wasm.__indirect_function_table.grow(studioTableReserve);
+    }
+  } else {
+    studioTableBase = 512;
+  }
 
   const maxTexDim = renderer.maxTexDim || 8192;
   const mainEl = document.getElementById("igni-main");
@@ -2320,7 +2620,9 @@ export async function mountIgni(canvas, opts = {}) {
   canvas.height = clampPhys(logicalH, dpr);
 
   if (wasm.ig_wasm_on_hash_change) {
-    const initHash = window.location.hash || "#/";
+    const initHash = (routerMode === 1)
+      ? (window.location.pathname + window.location.hash)
+      : (window.location.hash || "#/");
     const hb = enc.encode(initHash);
     const n = Math.min(hb.length, 4095);
     const sp = wasm.ig_wasm_scratch_ptr();
@@ -2864,7 +3166,9 @@ export async function mountIgni(canvas, opts = {}) {
 
   const pushHashToWasm = () => {
     if (!wasm.ig_wasm_on_hash_change) return;
-    const h = window.location.hash || "#/";
+    const h = (routerMode === 1)
+      ? (window.location.pathname + window.location.hash)
+      : (window.location.hash || "#/");
     const hb = enc.encode(h);
     const n = Math.min(hb.length, 4095);
     const sp = wasm.ig_wasm_scratch_ptr();
@@ -2884,6 +3188,8 @@ export async function mountIgni(canvas, opts = {}) {
     gpuBusyDeferrals,
     gpuTier: currentGpuTier,
     detectedGpuTier: renderer.detectedGpuTier !== undefined ? renderer.detectedGpuTier : 2,
+    loadedChunks: Array.from(chunkInstantiated.keys()),
+    chunkTimings,
     get shaderScale() {
       return wasm.ig_wasm_shader_render_scale ? wasm.ig_wasm_shader_render_scale() : 1.0;
     },

@@ -55,6 +55,12 @@ typedef struct ig_backend_vtable {
 
     /* Incremental OS accessibility mirror (AT-SPI2 on Linux, ARIA on WASM) */
     void (*sync_a11y_changes)(void *ud, const ig_a11y_change_t *changes, uint32_t count);
+
+    /* Optional router URL sync (Hash or History mode) & lazy WASM route chunk loader */
+    void (*router_sync_url)(void *ud, ig_win_t win, const char *url_path,
+                            const char *title, uint8_t mode, bool replace);
+    void (*chunk_prefetch)(void *ud, const char *chunk, const char *entry);
+    bool (*chunk_request)(void *ud, const char *chunk, const char *entry, ig_mount_fn *out_fn);
 } ig_backend_vtable_t;
 
 void                        ig_ctx_set_backend(ig_ctx_t *ctx, const ig_backend_vtable_t *backend);
@@ -63,6 +69,12 @@ const ig_backend_vtable_t *ig_ctx_backend(const ig_ctx_t *ctx);
 /* Cross-platform backend convenience helpers (work seamlessly on Native + WASM) */
 double                      ig_now_ms_f64(ig_ctx_t *ctx);
 void                        ig_win_set_route(ig_ctx_t *ctx, ig_win_t win, const char *hash, const char *title);
+
+/* Zero-cost backend->router dispatch hooks (dead-code strips ig_router.c when unused) */
+bool                        ig_ctx_has_router(const ig_ctx_t *ctx);
+void                        ig_ctx_router_dispatch_external(ig_ctx_t *ctx, const char *raw);
+void                        ig_ctx_router_dispatch_chunk_ready(ig_ctx_t *ctx, const char *chunk, ig_mount_fn fn);
+void                        ig_ctx_router_dispatch_chunk_error(ig_ctx_t *ctx, const char *chunk, const char *err);
 
 #ifdef __cplusplus
 }

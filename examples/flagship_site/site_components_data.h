@@ -416,22 +416,21 @@ static const site_comp_page_t g_comp_pages[SITE_COMP_COUNT] = {
         .category     = "GPU Shaders",
         .title        = "Shader Canvas (Custom GPU Shaders)",
         .short_label  = "Shader Canvas",
-        .subtitle     = "Run custom GPU fragment shaders directly inside any layout container across Vulkan, WebGPU, and WebGL2.",
+        .subtitle     = "Custom GPU fragment shaders inside any layout container.",
         .badge        = "144Hz / 0% Idle",
-        .overview     = "SHADER_CANVAS mounts any custom fragment shader directly into the retained scene graph in exact Z-order with "
-                        "Dual Kawase glass, rounded-rect clipping, and 2D affine layers. Uniforms use a locked 512-byte std140 block "
-                        "(8 standard vec4s + 24 custom vec4s = 96 floats) updated paint-only via ig_shader_canvas_set_params() with "
-                        "layout_passes_delta == 0. Display-rate pacing via ig_on_frame() arms Wayland wl_surface_frame or Browser rAF "
-                        "only while active_sig is true and prefers-reduced-motion is false, sleeping at 0% idle CPU when paused.",
+        .overview     = "Write one GLSL 450 shader, pack all backends with igni shader compile, and mount it directly in your scene with rounded clipping and Z-order. Frame callbacks update uniforms without triggering layout and drop to 0% idle CPU when paused.",
         .code_title   = "components/shader_canvas_example.c",
         .code_snippet =
-            "ig_shader_t sh = ig_shader_register(ctx, &(ig_shader_desc_t){\n"
-            "    .name             = \"app.audio_viz\",\n"
-            "    .spirv_words      = k_viz_spv,\n"
-            "    .spirv_word_count = sizeof(k_viz_spv) / 4u,\n"
-            "    .wgsl_src         = k_viz_wgsl,\n"
-            "    .glsl_es300_src   = k_viz_webgl2,\n"
-            "});\n"
+            "/* Build single-source header once in your Makefile:\n"
+            " *   igni shader init shaders/audio_viz.frag\n"
+            " *   igni shader check --json shaders/audio_viz.frag\n"
+            " *   igni shader compile shaders/audio_viz.frag --out build/shaders/audio_viz.h --prefix audio_viz\n"
+            " */\n"
+            "#include <igni/short.h>\n"
+            "#include \"shaders/audio_viz.h\"\n"
+            "\n"
+            "ig_shader_desc_t desc = ig_shader_desc_audio_viz(\"app.audio_viz\");\n"
+            "ig_shader_t sh = ig_shader_register(ctx, &desc);\n"
             "\n"
             "ig_node_t cv = SHADER_CANVAS(\n"
             "    .shader      = sh,\n"
@@ -441,10 +440,10 @@ static const site_comp_page_t g_comp_pages[SITE_COMP_COUNT] = {
             "    .on_frame    = on_viz_frame, .on_frame_ud = viz_state,\n"
             "    .a11y_label  = \"Live GPU audio visualizer\",\n"
             ");\n"
-            "/* Inside on_viz_frame: paint-only update (layout_passes_delta == 0!) */\n"
+            "/* Inside on_viz_frame: paint-only update (0 layout passes!) */\n"
             "ig_shader_canvas_set_params(ctx, cv, params_96f, 96u);",
         .kb_contract  = "Decorative canvases (decorative = true) are skipped in Tab order and pointer-transparent (IG_PE_NONE). Interactive canvases with on_click expose IG_A11Y_ROLE_BUTTON, focus ring, and Enter/Space activation.",
-        .wcag_contract= "ig_ctx_has_active_frame_cbs() automatically respects prefers-reduced-motion (ig_theme_reduced_motion), pausing display-rate callbacks cleanly. Ambient backdrops must keep foreground text contrast >= 4.5:1 across all Dark and Light presets.",
+        .wcag_contract= "Display-rate frame subscriptions automatically respect prefers-reduced-motion, pausing animations cleanly. Ambient backdrops must keep foreground text contrast >= 4.5:1 across all Dark and Light presets.",
         .props        = g_props_shader_canvas,
         .prop_count   = (uint32_t)(sizeof(g_props_shader_canvas) / sizeof(g_props_shader_canvas[0])),
     },

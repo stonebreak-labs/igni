@@ -1,0 +1,10 @@
+/* Lazy Shared-Memory WebAssembly Route Chunk: Component Wiki (#/components/:slug) */
+#define IG_WASM_CHUNK 1
+#include "../site_state.h"
+#include "site_data/site_components_blob_z.h"
+#include "../site_view_components.h"
+
+__attribute__((visibility("default"), export_name("ig_chunk_components_mount")))
+void ig_chunk_components_mount(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
+    components_mount_section(ctx, parent, ud);
+}

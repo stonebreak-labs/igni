@@ -30,6 +30,13 @@ extern void     ig_wasm_js_clipboard_set(const char *ptr, uint32_t len);
 extern void     ig_wasm_js_set_hash(const char *ptr, uint32_t len);
 extern void     ig_wasm_js_set_title(const char *ptr, uint32_t len);
 extern uint32_t ig_wasm_js_open_url(const char *ptr, uint32_t len);
+extern void     ig_wasm_js_router_sync(const char *url_ptr, uint32_t url_len,
+                                       const char *title_ptr, uint32_t title_len,
+                                       uint32_t mode, uint32_t replace);
+extern void     ig_wasm_js_chunk_prefetch(const char *chunk_ptr, uint32_t chunk_len,
+                                          const char *entry_ptr, uint32_t entry_len);
+extern uint32_t ig_wasm_js_chunk_request(const char *chunk_ptr, uint32_t chunk_len,
+                                         const char *entry_ptr, uint32_t entry_len);
 extern void     ig_studio_compile_run(const char *src_ptr, uint32_t src_len);
 
 /* ==================== Shared 256-Byte GPU Quad & Draw Op Stream ==================== */
@@ -428,6 +435,38 @@ static void wasm_win_set_route(void *ud, ig_win_t win, const char *hash, const c
     (void)ud; (void)win;
     if (hash && hash[0]) ig_wasm_set_hash(hash);
     if (title && title[0]) ig_wasm_set_title(title);
+}
+
+static void wasm_router_sync_url(void *ud, ig_win_t win, const char *url_path,
+                                 const char *title, uint8_t mode, bool replace) {
+    (void)ud; (void)win;
+    const char *u = (url_path && url_path[0]) ? url_path : ((mode == 0u) ? "#/" : "/");
+    const char *t = title ? title : "";
+    size_t ulen = strlen(u);
+    if (ulen >= sizeof(g_current_hash)) ulen = sizeof(g_current_hash) - 1u;
+    memcpy(g_current_hash, u, ulen);
+    g_current_hash[ulen] = '\0';
+    ig_wasm_js_router_sync(g_current_hash, (uint32_t)ulen, t, (uint32_t)strlen(t),
+                           (uint32_t)mode, replace ? 1u : 0u);
+}
+
+static void wasm_chunk_prefetch(void *ud, const char *chunk, const char *entry) {
+    (void)ud;
+    if (!chunk || !chunk[0]) return;
+    const char *e = entry ? entry : "";
+    ig_wasm_js_chunk_prefetch(chunk, (uint32_t)strlen(chunk), e, (uint32_t)strlen(e));
+}
+
+static bool wasm_chunk_request(void *ud, const char *chunk, const char *entry, ig_mount_fn *out_fn) {
+    (void)ud;
+    if (!chunk || !chunk[0]) return false;
+    const char *e = entry ? entry : "";
+    uint32_t fn_idx = ig_wasm_js_chunk_request(chunk, (uint32_t)strlen(chunk), e, (uint32_t)strlen(e));
+    if (fn_idx != 0u) {
+        if (out_fn) *out_fn = (ig_mount_fn)(uintptr_t)fn_idx;
+        return true;
+    }
+    return false;
 }
 
 static bool wasm_clipboard_set(void *ud, const char *utf8, size_t len) {
@@ -1442,6 +1481,9 @@ int ig_wasm_init(float w, float h, float scale) {
     vt.open_url          = wasm_open_url;
     vt.load_system_theme = wasm_load_system_theme;
     vt.sync_a11y_changes = wasm_sync_a11y;
+    vt.router_sync_url   = wasm_router_sync_url;
+    vt.chunk_prefetch    = wasm_chunk_prefetch;
+    vt.chunk_request     = wasm_chunk_request;
     ig_ctx_set_backend(g_ctx, &vt);
     if (g_pending_reduced_motion >= 0) {
         ig_theme_set_reduced_motion(g_ctx, g_pending_reduced_motion != 0);
@@ -1735,7 +1777,42 @@ void ig_wasm_on_hash_change(const char *ptr, uint32_t len) {
     }
     if (g_ctx && g_app_desc.on_hash_change) {
         g_app_desc.on_hash_change(g_ctx, g_current_hash, g_app_desc.ud);
+    } else if (g_ctx) {
+        ig_ctx_router_dispatch_external(g_ctx, g_current_hash);
     }
+}
+
+__attribute__((export_name("ig_wasm_on_chunk_ready")))
+void ig_wasm_on_chunk_ready(const char *chunk_ptr, uint32_t chunk_len, uint32_t entry_fn_idx) {
+    if (!g_ctx || !chunk_ptr || chunk_len == 0u || entry_fn_idx == 0u) return;
+    char name[96];
+    uint32_t n = chunk_len < (uint32_t)(sizeof(name) - 1u)
+               ? chunk_len : (uint32_t)(sizeof(name) - 1u);
+    memcpy(name, chunk_ptr, n);
+    name[n] = '\0';
+    g_last_resize_ms  = 0.0;
+    g_a11y_force_sync = true;
+    g_force_redraw    = true;
+    ig_ctx_router_dispatch_chunk_ready(g_ctx, name, (ig_mount_fn)(uintptr_t)entry_fn_idx);
+}
+
+__attribute__((export_name("ig_wasm_on_chunk_error")))
+void ig_wasm_on_chunk_error(const char *chunk_ptr, uint32_t chunk_len,
+                            const char *err_ptr, uint32_t err_len) {
+    if (!g_ctx || !chunk_ptr || chunk_len == 0u) return;
+    char name[96];
+    uint32_t n = chunk_len < (uint32_t)(sizeof(name) - 1u)
+               ? chunk_len : (uint32_t)(sizeof(name) - 1u);
+    memcpy(name, chunk_ptr, n);
+    name[n] = '\0';
+    char msg[256];
+    uint32_t en = (err_ptr && err_len > 0u)
+                ? (err_len < (uint32_t)(sizeof(msg) - 1u) ? err_len : (uint32_t)(sizeof(msg) - 1u))
+                : 0u;
+    if (en > 0u) memcpy(msg, err_ptr, en);
+    msg[en] = '\0';
+    g_force_redraw = true;
+    ig_ctx_router_dispatch_chunk_error(g_ctx, name, msg);
 }
 
 __attribute__((export_name("ig_wasm_step_frame")))

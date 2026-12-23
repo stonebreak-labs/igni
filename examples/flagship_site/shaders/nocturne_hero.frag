@@ -91,7 +91,7 @@ void main() {
     if (max_cr > 0.5) {
         vec2 ch = max((u_clip_rect.zw - u_clip_rect.xy) * 0.5, vec2(0.5));
         float dc = sd_rbox(v_screen_px - (u_clip_rect.xy + ch), ch, u_clip_radii);
-        clip_mask = smoothstep(0.6, -0.6, dc);
+        clip_mask = 1.0 - smoothstep(-0.6, 0.6, dc);
         if (clip_mask <= 0.001) discard;
     } else if (v_screen_px.x < u_clip_rect.x || v_screen_px.y < u_clip_rect.y ||
                v_screen_px.x > u_clip_rect.z || v_screen_px.y > u_clip_rect.w) {
@@ -101,7 +101,7 @@ void main() {
     vec2 sz = max(u_rect_px.zw, vec2(1.0));
     vec2 half_sz = sz * 0.5;
     float d_own = sd_rbox(v_local_px - half_sz, half_sz, u_radii);
-    float own_mask = smoothstep(0.6, -0.6, d_own);
+    float own_mask = 1.0 - smoothstep(-0.6, 0.6, d_own);
     float opacity = clamp(u_flags.x, 0.0, 1.0);
     float mask = clip_mask * own_mask * opacity;
     if (mask <= 0.001) discard;

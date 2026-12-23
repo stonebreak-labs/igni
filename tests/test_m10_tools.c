@@ -344,12 +344,13 @@ static void test_doc_cli(void) {
         char *argv[] = { "./bin/igni", "doc", "skills", "--json", NULL };
         proc_res_t r = run_exec(argv);
         CHECK(r.rc == 0 && r.out && is_valid_json(r.out) &&
-              strstr(r.out, "\"count\":4") != NULL &&
+              strstr(r.out, "\"count\":5") != NULL &&
               strstr(r.out, "igni-craft") != NULL &&
               strstr(r.out, "igni-testing") != NULL &&
               strstr(r.out, "igni-components") != NULL &&
+              strstr(r.out, "igni-shaders") != NULL &&
               strstr(r.out, "igni-backends") != NULL,
-              "igni doc skills --json discovers all 4 " IGNI_VERSION_TAG " agent skills");
+              "igni doc skills --json discovers all 5 " IGNI_VERSION_TAG " agent skills");
         proc_free(&r);
     }
     {
@@ -814,9 +815,10 @@ static void test_schema_cli(void) {
         proc_res_t r = run_exec(av);
         CHECK(r.rc == 0 && r.out && is_valid_json(r.out) &&
               strstr(r.out, "\"cli\": \"igni\"") != NULL &&
-              strstr(r.out, "\"tool_count\": 10") != NULL &&
+              strstr(r.out, "\"tool_count\": 11") != NULL &&
+              strstr(r.out, "\"igni shader\"") != NULL &&
               strstr(r.out, "--trace-json") != NULL,
-              "igni schema --cli returns unified igni CLI + all 10 subcommands & flags");
+              "igni schema --cli returns unified igni CLI + all 11 subcommands & flags");
         proc_free(&r);
     }
     {
@@ -2056,6 +2058,299 @@ static void test_minipng_mem_and_verify_wasm(void) {
     }
 }
 
+static void test_igni_shader_cli(void) {
+    const char *dir = "/tmp/ig_m10_shader_test";
+    char *rm_av[] = { "rm", "-rf", (char *)dir, NULL };
+    proc_res_t rm1 = run_exec(rm_av);
+    proc_free(&rm1);
+    (void)mkdir(dir, 0755);
+
+    char f_init[256], f_hdr[256], f_bad[256], f_c[256], f_bin[256];
+    snprintf(f_init, sizeof(f_init), "%s/starter.frag", dir);
+    snprintf(f_hdr,  sizeof(f_hdr),  "%s/starter.h",    dir);
+    snprintf(f_bad,  sizeof(f_bad),  "%s/broken.frag",  dir);
+    snprintf(f_c,    sizeof(f_c),    "%s/smoke.c",      dir);
+    snprintf(f_bin,  sizeof(f_bin),  "%s/smoke_bin",    dir);
+
+    /* 1. igni shader --help */
+    {
+        char *av[] = { "./bin/igni", "shader", "--help", NULL };
+        proc_res_t r = run_exec(av);
+        CHECK(r.rc == 0 && r.out && strstr(r.out, "igni shader init") != NULL &&
+              strstr(r.out, "igni shader check") != NULL &&
+              strstr(r.out, "igni shader compile") != NULL,
+              "igni shader --help prints init/check/compile usage");
+        proc_free(&r);
+    }
+
+    /* 2. igni shader init -> igni shader check --json -> igni shader compile --json */
+    {
+        char *av[] = { "./bin/igni", "shader", "init", f_init, NULL };
+        proc_res_t r = run_exec(av);
+        CHECK(r.rc == 0 && file_exists(f_init), "igni shader init scaffolds starter.frag");
+        proc_free(&r);
+    }
+    {
+        char *av[] = { "./bin/igni", "shader", "check", "--json", f_init, NULL };
+        proc_res_t r = run_exec(av);
+        CHECK(r.rc == 0 && r.out && is_valid_json(r.out) &&
+              strstr(r.out, "\"ok\":true") != NULL && strstr(r.out, "\"errors\":0") != NULL,
+              "igni shader check --json passes on starter.frag");
+        proc_free(&r);
+    }
+    {
+        char *av[] = {
+            "./bin/igni", "shader", "compile", "--json", f_init,
+            "--out", f_hdr, "--prefix", "starter_fx", NULL
+        };
+        proc_res_t r = run_exec(av);
+        CHECK(r.rc == 0 && r.out && is_valid_json(r.out) && file_exists(f_hdr) &&
+              strstr(r.out, "\"ok\":true") != NULL &&
+              strstr(r.out, "\"deflate\":true") != NULL,
+              "igni shader compile --json emits DEFLATE-packed header cleanly");
+        proc_free(&r);
+    }
+
+    /* 3. Compile & run C11 consumer of generated header to verify core inflate roundtrip */
+    {
+        FILE *fp = fopen(f_c, "wb");
+        if (fp) {
+            fprintf(fp,
+                    "#include <igni/igni.h>\n"
+                    "#include <stdio.h>\n"
+                    "#include \"starter.h\"\n"
+                    "int main(void) {\n"
+                    "    ig_ctx_t *ctx = ig_ctx_create();\n"
+                    "    ig_shader_desc_t d = ig_shader_desc_starter_fx(\"test.starter\");\n"
+                    "    ig_shader_t sh = ig_shader_register(ctx, &d);\n"
+                    "    const ig_shader_desc_t *got = ig_shader_get_desc(ctx, sh);\n"
+                    "    int ok = (got && got->spirv_words && got->spirv_word_count > 10u && got->spirv_words[0] == 0x07230203u);\n"
+                    "    ig_ctx_destroy(ctx);\n"
+                    "    return ok ? 0 : 1;\n"
+                    "}\n");
+            fclose(fp);
+        }
+        char inc_dir[280];
+        snprintf(inc_dir, sizeof(inc_dir), "-I%s", dir);
+        char *cc_av[] = {
+            "gcc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+            "-Iinclude", "-Iinclude/igni/core", inc_dir,
+            f_c, "build/libigni_core.a", "-o", f_bin, "-lm", NULL
+        };
+        proc_res_t cr = run_exec(cc_av);
+        CHECK(cr.rc == 0 && file_exists(f_bin), "generated starter.h compiles cleanly under -std=c11 -Werror");
+        proc_free(&cr);
+        if (file_exists(f_bin)) {
+            char *rv[] = { f_bin, NULL };
+            proc_res_t rr = run_exec(rv);
+            CHECK(rr.rc == 0, "generated starter.h inflates valid SPIR-V magic 0x07230203 via ig_shader_register()");
+            proc_free(&rr);
+        }
+    }
+
+    /* 4. Check all 5 flagship shaders pass `igni shader check --json` */
+    {
+        char *av[] = {
+            "./bin/igni", "shader", "check", "--json",
+            "examples/flagship_site/shaders/stage_dots.frag",
+            "examples/flagship_site/shaders/stonebreak_bg.frag",
+            "examples/flagship_site/shaders/nocturne_hero.frag",
+            "examples/flagship_site/shaders/music_viz.frag",
+            "examples/flagship_site/shaders/scale_blackhole.frag",
+            NULL
+        };
+        proc_res_t r = run_exec(av);
+        CHECK(r.rc == 0 && r.out && is_valid_json(r.out) &&
+              strstr(r.out, "\"ok\":true") != NULL && strstr(r.out, "\"files\":5") != NULL,
+              "igni shader check --json passes on all 5 flagship shaders");
+        proc_free(&r);
+    }
+
+    /* 5. Intentional portability errors caught with exact JSON codes & hints */
+    {
+        FILE *fp = fopen(f_bad, "wb");
+        if (fp) {
+            fputs("#version 450\n"
+                  "layout(std140, set = 0, binding = 0) uniform IgShaderUbo {\n"
+                  "    vec4 u_rect_px; vec4 u_clip_rect; vec4 u_clip_radii; vec4 u_radii;\n"
+                  "    vec4 u_time_dpi; vec4 u_flags; vec4 u_theme_bg; vec4 u_theme_accent;\n"
+                  "    vec4 u_params[24];\n"
+                  "};\n"
+                  "layout(location = 0) in vec2 v_uv;\n"
+                  "layout(location = 0) out vec4 out_color;\n"
+                  "void main() {\n"
+                  "    float bad_int = 1;\n"
+                  "    float typo = u_param[0].x;\n"
+                  "    float oob = u_params[25].x;\n"
+                  "    float fw = 0.0;\n"
+                  "    if (v_uv.x > 0.5) { fw = fwidth(v_uv.x); }\n"
+                  "    out_color = vec4(bad_int, typo, oob, fw);\n"
+                  "}\n", fp);
+            fclose(fp);
+        }
+        char *av[] = { "./bin/igni", "shader", "check", "--json", f_bad, NULL };
+        proc_res_t r = run_exec(av);
+        CHECK(r.rc == 1 && r.out && is_valid_json(r.out) &&
+              strstr(r.out, "\"ok\":false") != NULL &&
+              strstr(r.out, "\"SH005\"") != NULL &&
+              strstr(r.out, "Did you mean `u_params`?") != NULL &&
+              strstr(r.out, "\"SH006\"") != NULL &&
+              strstr(r.out, "\"SH007\"") != NULL &&
+              strstr(r.out, "\"SH009\"") != NULL,
+              "igni shader check --json catches SH005 (u_param typo), SH006 (int->float), SH007 (non-uniform fwidth), SH009 (u_params[25] OOB)");
+        if (r.rc != 1 || !r.out || !strstr(r.out, "\"SH007\"")) {
+            fprintf(stderr, "shader bad check output:\n%s\n", r.out ? r.out : "(null)");
+        }
+        proc_free(&r);
+    }
+
+    /* 6. Round 1 QA Parser Hardening: stray ')' no-hang, deep nesting no-overflow, huge #version no-UBSan */
+    {
+        char f_edge[256];
+        snprintf(f_edge, sizeof(f_edge), "%s/edge.frag", dir);
+        FILE *fp = fopen(f_edge, "wb");
+        if (fp) {
+            fputs("#version 450\n"
+                  "layout(std140, set = 0, binding = 0) uniform IgShaderUbo {\n"
+                  "    vec4 u_rect_px; vec4 u_clip_rect; vec4 u_clip_radii; vec4 u_radii;\n"
+                  "    vec4 u_time_dpi; vec4 u_flags; vec4 u_theme_bg; vec4 u_theme_accent;\n"
+                  "    vec4 u_params[24];\n"
+                  "};\n"
+                  "layout(location = 0) in vec2 v_uv;\n"
+                  "layout(location = 0) out vec4 out_color;\n"
+                  "void main() {\n"
+                  "    float x = 1.0);\n"
+                  "    out_color = vec4(x, 0.0, 0.0, 1.0);\n"
+                  "}\n", fp);
+            fclose(fp);
+        }
+        char *av[] = { "./bin/igni", "shader", "check", "--json", f_edge, NULL };
+        proc_res_t r = run_exec(av);
+        CHECK(r.rc == 1 && r.out && is_valid_json(r.out) && strstr(r.out, "\"ok\":false") != NULL,
+              "igni shader check handles stray ')' cleanly with zero hang");
+        proc_free(&r);
+
+        /* Deep nesting (180 nested parens) -> cleanly rejected at depth cap without stack overflow */
+        fp = fopen(f_edge, "wb");
+        if (fp) {
+            fputs("#version 450\n"
+                  "layout(std140, set = 0, binding = 0) uniform IgShaderUbo {\n"
+                  "    vec4 u_rect_px; vec4 u_clip_rect; vec4 u_clip_radii; vec4 u_radii;\n"
+                  "    vec4 u_time_dpi; vec4 u_flags; vec4 u_theme_bg; vec4 u_theme_accent;\n"
+                  "    vec4 u_params[24];\n"
+                  "};\n"
+                  "layout(location = 0) in vec2 v_uv;\n"
+                  "layout(location = 0) out vec4 out_color;\n"
+                  "void main() {\n    float x = ", fp);
+            for (int k = 0; k < 180; k++) fputc('(', fp);
+            fputs("1.0", fp);
+            for (int k = 0; k < 180; k++) fputc(')', fp);
+            fputs(";\n    out_color = vec4(x, 0.0, 0.0, 1.0);\n}\n", fp);
+            fclose(fp);
+        }
+        r = run_exec(av);
+        CHECK(r.rc == 1 && r.out && is_valid_json(r.out) && strstr(r.out, "depth") != NULL,
+              "igni shader check rejects 180-level nesting safely without stack overflow");
+        proc_free(&r);
+
+        /* Huge #version integer -> cleanly rejected without signed integer overflow / UBSan */
+        fp = fopen(f_edge, "wb");
+        if (fp) {
+            fputs("#version 99999999999999999999\n"
+                  "layout(location = 0) out vec4 out_color;\n"
+                  "void main() { out_color = vec4(1.0); }\n", fp);
+            fclose(fp);
+        }
+        r = run_exec(av);
+        CHECK(r.rc == 1 && r.out && is_valid_json(r.out) && strstr(r.out, "\"ok\":false") != NULL,
+              "igni shader check rejects #version 99999999999999999999 cleanly without UBSan");
+        proc_free(&r);
+
+        /* Inverted smoothstep(1.0, 0.0, x) rejected with SH007 */
+        fp = fopen(f_edge, "wb");
+        if (fp) {
+            fputs("#version 450\n"
+                  "layout(std140, set = 0, binding = 0) uniform IgShaderUbo {\n"
+                  "    vec4 u_rect_px; vec4 u_clip_rect; vec4 u_clip_radii; vec4 u_radii;\n"
+                  "    vec4 u_time_dpi; vec4 u_flags; vec4 u_theme_bg; vec4 u_theme_accent;\n"
+                  "    vec4 u_params[24];\n"
+                  "};\n"
+                  "layout(location = 0) in vec2 v_uv;\n"
+                  "layout(location = 0) out vec4 out_color;\n"
+                  "void main() {\n"
+                  "    float s = smoothstep(1.0, 0.0, v_uv.x);\n"
+                  "    out_color = vec4(s, 0.0, 0.0, 1.0);\n"
+                  "}\n", fp);
+            fclose(fp);
+        }
+        r = run_exec(av);
+        CHECK(r.rc == 1 && r.out && is_valid_json(r.out) && strstr(r.out, "\"SH007\"") != NULL &&
+              strstr(r.out, "smoothstep") != NULL,
+              "igni shader check rejects inverted smoothstep(1.0, 0.0, x) with SH007");
+        proc_free(&r);
+
+        /* Multi-component swizzle assign WGSL + precision highp int WebGL2 + --deflate-native-only */
+        char f_swz_h[256];
+        snprintf(f_swz_h, sizeof(f_swz_h), "%s/swizzle.h", dir);
+        fp = fopen(f_edge, "wb");
+        if (fp) {
+            fputs("#version 450\n"
+                  "layout(std140, set = 0, binding = 0) uniform IgShaderUbo {\n"
+                  "    vec4 u_rect_px; vec4 u_clip_rect; vec4 u_clip_radii; vec4 u_radii;\n"
+                  "    vec4 u_time_dpi; vec4 u_flags; vec4 u_theme_bg; vec4 u_theme_accent;\n"
+                  "    vec4 u_params[24];\n"
+                  "};\n"
+                  "layout(location = 0) in vec2 v_uv;\n"
+                  "layout(location = 0) out vec4 out_color;\n"
+                  "void main() {\n"
+                  "    vec4 c = vec4(0.0, 0.0, 0.5, 1.0);\n"
+                  "    c.xy = v_uv;\n"
+                  "    out_color = c;\n"
+                  "}\n", fp);
+            fclose(fp);
+        }
+        char *cav[] = {
+            "./bin/igni", "shader", "compile", "--json", "--deflate-native-only",
+            f_edge, "--out", f_swz_h, "--prefix", "swz_fx", NULL
+        };
+        r = run_exec(cav);
+        CHECK(r.rc == 0 && r.out && is_valid_json(r.out) && file_exists(f_swz_h) &&
+              strstr(r.out, "\"ok\":true") != NULL,
+              "igni shader compile --deflate-native-only succeeds on multi-component swizzle assign");
+        proc_free(&r);
+
+        FILE *hfp = fopen(f_swz_h, "rb");
+        char hbuf[16384] = "";
+        if (hfp) {
+            size_t hn = fread(hbuf, 1u, sizeof(hbuf) - 1u, hfp);
+            hbuf[hn] = '\0';
+            fclose(hfp);
+        }
+        /* Decode hex-escaped WGSL/WebGL2 byte arrays directly to verify emitted shaders */
+        char decoded[4096];
+        size_t dlen = 0u;
+        for (const char *p = hbuf; *p && dlen + 1u < sizeof(decoded); p++) {
+            if (p[0] == '0' && p[1] == 'x' && p[2] && p[3]) {
+                unsigned int byte_val = 0u;
+                if (sscanf(p + 2, "%2x", &byte_val) == 1 && byte_val >= 0x20u && byte_val <= 0x7Eu) {
+                    decoded[dlen++] = (char)byte_val;
+                }
+                p += 3;
+            }
+        }
+        decoded[dlen] = '\0';
+        CHECK(strstr(hbuf, "k_swz_fx_wgsl") != NULL &&
+              strstr(hbuf, "k_swz_fx_webgl2") != NULL &&
+              strstr(hbuf, "k_swz_fx_spv_z") != NULL &&
+              strstr(decoded, "precision highp int;") != NULL &&
+              strstr(decoded, "let _s0=v_uv;c=vec4<f32>(_s0.x,_s0.y,c.z,c.w);") != NULL,
+              "generated --deflate-native-only header has WGSL swizzle rewrite, WebGL2 `precision highp int;`, plain WGSL, and DEFLATE SPIR-V");
+    }
+
+    proc_res_t rm2 = run_exec(rm_av);
+    proc_free(&rm2);
+}
+
 int main(void) {
     printf("=== Igni " IGNI_VERSION_TAG " M10 Unified `igni` CLI Toolchain & SDK Packaging Suite ===\n");
     test_igni_unified_dispatch();
@@ -2066,6 +2361,7 @@ int main(void) {
     test_audit_cli();
     test_learn_cli();
     test_lint_cli();
+    test_igni_shader_cli();
     test_ctl_cli();
     test_schema_cli();
     test_verify_and_workbench();

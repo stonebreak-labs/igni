@@ -1804,10 +1804,10 @@ static void test_responsive_nav_menu(void) {
     g_nav_sel_last  = -1;
 
     const ig_nav_item_t items[4] = {
-        { "Home",       IG_ICON_WINDOW,   "1", nav_test_on_select, (void *)(intptr_t)0 },
-        { "Components", IG_ICON_LAYERS,   "2", nav_test_on_select, (void *)(intptr_t)1 },
-        { "Examples",   IG_ICON_SPARKLES, "3", nav_test_on_select, (void *)(intptr_t)2 },
-        { "Studio",     IG_ICON_TERMINAL, "4", nav_test_on_select, (void *)(intptr_t)3 },
+        { .label = "Home",       .icon = IG_ICON_WINDOW,   .shortcut = "1", .on_select = nav_test_on_select, .ud = (void *)(intptr_t)0 },
+        { .label = "Components", .icon = IG_ICON_LAYERS,   .shortcut = "2", .on_select = nav_test_on_select, .ud = (void *)(intptr_t)1 },
+        { .label = "Examples",   .icon = IG_ICON_SPARKLES, .shortcut = "3", .on_select = nav_test_on_select, .ud = (void *)(intptr_t)2 },
+        { .label = "Studio",     .icon = IG_ICON_TERMINAL, .shortcut = "4", .on_select = nav_test_on_select, .ud = (void *)(intptr_t)3 },
     };
 
     ig_node_t stage = IG_NODE_NULL;

@@ -3,33 +3,12 @@
 
 #include <igni/igni.h>
 #include <string.h>
-
-/* Backend-guarded shader payloads: WGSL/GLSL ES 3.00 only on __wasm__, SPIR-V only on native. */
-#ifdef __wasm__
-#include "shaders/stonebreak_bg_web.h"
-#else
-static const uint32_t k_stonebreak_bg_frag_spv[] =
-#include "shaders/stonebreak_bg.frag.spv.h"
-;
-#endif
+#include "shaders/stonebreak_bg.h"
 
 #define SITE_STONEBREAK_BG_INIT_SEC 0.0
 
 static inline ig_shader_t site_stonebreak_bg_register(ig_ctx_t *ctx) {
-    ig_shader_desc_t desc = {
-        .name             = "igni.stonebreak_bg",
-#ifdef __wasm__
-        .spirv_words      = NULL,
-        .spirv_word_count = 0u,
-        .wgsl_src         = k_stonebreak_bg_wgsl,
-        .glsl_es300_src   = k_stonebreak_bg_webgl2,
-#else
-        .spirv_words      = k_stonebreak_bg_frag_spv,
-        .spirv_word_count = (uint32_t)(sizeof(k_stonebreak_bg_frag_spv) / sizeof(k_stonebreak_bg_frag_spv[0])),
-        .wgsl_src         = NULL,
-        .glsl_es300_src   = NULL,
-#endif
-    };
+    ig_shader_desc_t desc = ig_shader_desc_stonebreak_bg("igni.stonebreak_bg");
     return ig_shader_register(ctx, &desc);
 }
 

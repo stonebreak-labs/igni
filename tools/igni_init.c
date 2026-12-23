@@ -395,49 +395,101 @@ static void write_makefile(FILE *fp, const char *app_name, const char *igni_dir)
         "CC         ?= gcc\n"
         "CLANG      ?= clang\n"
         "PKG_CONF   ?= pkg-config\n"
-        "IGNI_DIR ?= %s\n"
+        "IGNI_DIR   ?= %s\n"
+        "IGNI_BIN   ?= $(shell [ -x \"$(IGNI_DIR)/bin/igni\" ] && echo \"$(IGNI_DIR)/bin/igni\" || command -v igni 2>/dev/null || echo igni)\n"
         "WASM_LD    ?= $(shell command -v wasm-ld || { S=$$(rustc --print sysroot 2>/dev/null); [ -x \"$$S/lib/rustlib/x86_64-unknown-linux-gnu/bin/rust-lld\" ] && echo \"$$S/lib/rustlib/x86_64-unknown-linux-gnu/bin/rust-lld -flavor wasm\"; })\n"
         "\n"
         "APP        := %s\n"
         "STRICT_C11 := -std=c11 -Wall -Wextra -Werror -Wshadow -Wstrict-prototypes\n"
         "WL_PKGS    := wayland-client xkbcommon vulkan freetype2 harfbuzz fontconfig libpng\n"
         "WL_CFLAGS  := $(shell $(PKG_CONF) --cflags $(WL_PKGS) 2>/dev/null)\n"
-        "WL_LIBS    := $(shell $(PKG_CONF) --libs $(WL_PKGS) 2>/dev/null) -lm\n"
+        "WL_LIBS    := $(shell $(PKG_CONF) --libs $(WL_PKGS) 2>/dev/null) -lm -ldl\n"
         "\n"
-        ".PHONY: all wasm lint verify audit clean\n"
+        "HAS_IGNI_PC := $(shell $(PKG_CONF) --exists igni 2>/dev/null && echo 1 || echo 0)\n"
+        "ifeq ($(HAS_IGNI_PC),1)\n"
+        "IGNI_CFLAGS := $(shell $(PKG_CONF) --cflags igni)\n"
+        "IGNI_LIBS   := $(shell $(PKG_CONF) --libs igni)\n"
+        "else ifneq ($(wildcard $(IGNI_DIR)/lib/libigni.a),)\n"
+        "IGNI_CFLAGS := -I$(IGNI_DIR)/include -I$(IGNI_DIR)/include/igni/core $(WL_CFLAGS)\n"
+        "IGNI_LIBS   := $(IGNI_DIR)/lib/libigni.a $(WL_LIBS)\n"
+        "else\n"
+        "IGNI_CFLAGS := -I$(IGNI_DIR)/include -I$(IGNI_DIR)/include/igni/core $(WL_CFLAGS)\n"
+        "IGNI_LIBS   := $(IGNI_DIR)/build/libigni_native.a $(IGNI_DIR)/build/libigni_core.a $(WL_LIBS)\n"
+        "endif\n"
+        "\n"
+        "REL_FLAGS   := -Oz -flto=auto -ffunction-sections -fdata-sections -fvisibility=hidden \\\n"
+        "               -fno-asynchronous-unwind-tables -fno-unwind-tables -fmerge-all-constants -DIG_NO_CTL\n"
+        "REL_LDFLAGS := -Oz -flto=auto -Wl,--gc-sections -Wl,--as-needed -Wl,--build-id=none -s\n"
+        "WASM_CFLAGS := --target=wasm32 -std=c11 -Oz -flto -ffunction-sections -fdata-sections \\\n"
+        "               -fmerge-all-constants -nostdlib -fno-builtin -ffreestanding $(STRICT_C11)\n"
+        "WASM_OPT_FLAGS := -Oz --enable-bulk-memory --enable-sign-ext --enable-nontrapping-float-to-int \\\n"
+        "                  --enable-mutable-globals --enable-multivalue --enable-reference-types\n"
+        "\n"
+        ".PHONY: all release wasm lint verify audit clean\n"
         "\n"
         "all: $(APP)\n"
         "\n"
         "$(APP): main.c\n"
-        "\t$(CC) $(STRICT_C11) -O2 -g -I$(IGNI_DIR)/include -I$(IGNI_DIR)/include/igni/core \\\n"
-        "\t\t$(WL_CFLAGS) main.c $(IGNI_DIR)/build/libigni_native.a $(IGNI_DIR)/build/libigni_core.a \\\n"
-        "\t\t-o $@ $(WL_LIBS)\n"
+        "\t$(CC) $(STRICT_C11) -O2 -g $(IGNI_CFLAGS) main.c -o $@ $(IGNI_LIBS)\n"
+        "\n"
+        "release: $(APP)-release\n"
+        "\n"
+        "$(APP)-release: main.c\n"
+        "\t$(CC) $(STRICT_C11) $(REL_FLAGS) $(IGNI_CFLAGS) main.c $(REL_LDFLAGS) -o $@ $(IGNI_LIBS)\n"
         "\n"
         "wasm: $(APP).wasm\n"
         "\n"
         "$(APP).wasm: main.c\n"
         "\t@test -n \"$(WASM_LD)\" || { echo \"ERROR: wasm-ld / rust-lld not found\"; exit 1; }\n"
-        "\t$(CLANG) --target=wasm32 -std=c11 -Os -nostdlib -fno-builtin -ffreestanding \\\n"
-        "\t\t$(STRICT_C11) -I$(IGNI_DIR)/src/backends/wasm/wasm_libc \\\n"
+        "\t$(CLANG) $(WASM_CFLAGS) -I$(IGNI_DIR)/src/backends/wasm/wasm_libc \\\n"
         "\t\t-I$(IGNI_DIR)/include -I$(IGNI_DIR)/include/igni/core -c main.c -o $(APP).wasm.o\n"
         "\t$(WASM_LD) --no-entry --export-dynamic --allow-undefined --gc-sections --strip-all \\\n"
+        "\t\t--compress-relocations --merge-data-segments -O2 --lto-O2 \\\n"
         "\t\t-z stack-size=1048576 --initial-memory=25165824 --max-memory=67108864 \\\n"
         "\t\t$(IGNI_DIR)/build/wasm/wasm_libc.o $(IGNI_DIR)/build/wasm/wasm_core_unity.o \\\n"
         "\t\t$(IGNI_DIR)/build/wasm/wasm_backend.o $(APP).wasm.o -o $@\n"
+        "\t@if command -v wasm-opt >/dev/null 2>&1; then wasm-opt $(WASM_OPT_FLAGS) \"$@\" -o \"$@.opt\" && mv \"$@.opt\" \"$@\"; fi\n"
         "\n"
         "lint:\n"
-        "\t$(IGNI_DIR)/bin/igni lint --json main.c\n"
+        "\t$(IGNI_BIN) lint --json main.c\n"
         "\n"
         "verify: $(APP)\n"
-        "\t$(IGNI_DIR)/bin/igni verify --bin ./$(APP) --view \"default:\" \\\n"
+        "\t$(IGNI_BIN) verify --bin ./$(APP) --view \"default:\" \\\n"
         "\t\t--viewports 310x620,450x540,760x620,1280x760 --fonts 12,16,20 --themes dark,light\n"
         "\n"
         "audit: $(APP)\n"
-        "\t$(IGNI_DIR)/bin/igni audit --bin ./$(APP) --size 1280x760 --json\n"
+        "\t$(IGNI_BIN) audit --bin ./$(APP) --size 1280x760 --json\n"
         "\n"
         "clean:\n"
-        "\trm -f $(APP) $(APP).wasm $(APP).wasm.o\n",
+        "\trm -f $(APP) $(APP)-release $(APP).wasm $(APP).wasm.o\n",
         app_name, igni_dir, app_name);
+}
+
+static bool has_igni_headers(const char *prefix) {
+    char p[640];
+    snprintf(p, sizeof(p), "%.500s/include/igni/igni.h", prefix);
+    return access(p, R_OK) == 0;
+}
+
+static void detect_igni_prefix(char *out, size_t cap) {
+    char exe[512];
+    ssize_t n = readlink("/proc/self/exe", exe, sizeof(exe) - 1u);
+    if (n > 0) {
+        exe[n] = '\0';
+        /* Walk up from <prefix>/bin/igni or <prefix>/bin/musl/igni */
+        for (int up = 0; up < 3; up++) {
+            char *slash = strrchr(exe, '/');
+            if (!slash || slash == exe) break;
+            *slash = '\0';
+            if (has_igni_headers(exe)) {
+                snprintf(out, cap, "%s", exe);
+                return;
+            }
+        }
+    }
+    char cwd[512] = ".";
+    if (!getcwd(cwd, sizeof(cwd))) snprintf(cwd, sizeof(cwd), ".");
+    snprintf(out, cap, "%s", cwd);
 }
 
 static bool is_known_template(const char *s) {
@@ -513,14 +565,11 @@ int igni_cmd_init(int argc, char **argv) {
         return 2;
     }
 
-    char cwd[512] = ".";
-    if (!getcwd(cwd, sizeof(cwd))) snprintf(cwd, sizeof(cwd), ".");
-
     char detected_igni[512];
     if (igni_dir && igni_dir[0]) {
         snprintf(detected_igni, sizeof(detected_igni), "%s", igni_dir);
     } else {
-        snprintf(detected_igni, sizeof(detected_igni), "%s", cwd);
+        detect_igni_prefix(detected_igni, sizeof(detected_igni));
     }
 
     char target_dir[512];

@@ -1844,6 +1844,9 @@ bool ig_layout_solve(ig_ctx_t *ctx, ig_win_t win) {
         ig_trace_record(ctx, IG_TRACE_LAYOUT_SOLVE, win.raw,
                          env.visits, env.cache_hits, ctx->layout_stats.layout_pass_count);
     }
+    if (ctx->router_post_layout) {
+        ctx->router_post_layout(ctx);
+    }
     return true;
 }
 

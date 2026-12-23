@@ -1068,9 +1068,9 @@ static void cw_mount_playground(ig_ctx_t *ctx, site_app_t *app, uint32_t idx, bo
             static const char *const k_lbc[4]   = { "Workspace", "src", "core", "ig_layout.c" };
             static const char *const k_lchips[6]= { "Flexbox", "Flex-Wrap", "CSS Grid", "rem Units", "Sticky", "Zero-Overflow" };
             const ig_nav_item_t demo_nav_items[3] = {
-                { "Overview",    IG_ICON_LAYERS,   "1", NULL, NULL },
-                { "Constraints", IG_ICON_SLIDERS,  "2", NULL, NULL },
-                { "Scroll",      IG_ICON_TERMINAL, "3", NULL, NULL },
+                { "Overview",    IG_ICON_LAYERS,   "1", NULL, NULL, NULL },
+                { "Constraints", IG_ICON_SLIDERS,  "2", NULL, NULL, NULL },
+                { "Scroll",      IG_ICON_TERMINAL, "3", NULL, NULL, NULL },
             };
 
             IG_CARD(&(ig_card_t){
@@ -1886,8 +1886,101 @@ static void cw_resize_effect(ig_ctx_t *ctx, void *ud) {
     }
 }
 
+static void components_ensure_init(ig_ctx_t *ctx, site_app_t *app) {
+    if (!ctx || !app || app->components_inited) return;
+    ig_scope_t sc = ig_scope_is_alive(ctx, app->app_scope) ? app->app_scope : ig_scope_current(ctx);
+    ig_scope_push(ctx, sc);
+
+    app->cw_search_doc = ig_doc_create(ctx, "");
+    app->cw_search_sig = ig_sig_str(ctx, "");
+    app->cw_cat_filter = ig_sig_i32(ctx, 0);
+
+    app->cw_btn_variant  = ig_sig_i32(ctx, 0);
+    app->cw_btn_disabled = ig_sig_bool(ctx, false);
+    app->cw_btn_icon     = ig_sig_bool(ctx, true);
+    app->cw_btn_clicks   = ig_sig_i32(ctx, 0);
+    app->cw_btn_status   = ig_memo_str(ctx, cw_btn_compute_status, app);
+
+    app->cw_sel_chk     = ig_sig_bool(ctx, true);
+    app->cw_sel_sw      = ig_sig_bool(ctx, true);
+    app->cw_sel_radio   = ig_sig_i32(ctx, 0);
+    app->cw_sel_seg     = ig_sig_i32(ctx, 0);
+    app->cw_sel_drop    = ig_sig_i32(ctx, 0);
+    app->cw_sel_ops     = ig_sig_i32(ctx, 0);
+    app->cw_sel_readout = ig_memo_str(ctx, cw_sel_compute_readout, app);
+
+    app->cw_sl_val      = ig_sig_f32(ctx, 0.68f);
+    app->cw_sl_readout  = ig_memo_str(ctx, cw_sl_compute_readout, app);
+    app->cw_sl_ring_lbl = ig_memo_str(ctx, cw_sl_compute_ring_lbl, app);
+
+    app->cw_tf_doc   = ig_doc_create(ctx, "Igni " IGNI_VERSION_TAG " — Pure ISO C11");
+    app->cw_tf_val   = ig_sig_str(ctx, "Igni " IGNI_VERSION_TAG " — Pure ISO C11");
+    app->cw_tf_stats = ig_memo_str(ctx, cw_tf_compute_stats, app);
+    app->cw_ed_doc   = ig_doc_create(ctx,
+        "/* Live Component Wiki C11 Editor (ig_doc_t) */\n"
+        "#include <igni/igni.h>\n"
+        "\n"
+        "static void mount_badge(ig_ctx_t *ctx, ig_node_t root) {\n"
+        "    IG_MOUNT(ctx, root) {\n"
+        "        IG_BADGE(&(ig_badge_t){ .text = \"Zero UAF\", .tone = IG_TONE_SUCCESS });\n"
+        "    }\n"
+        "}\n");
+    app->cw_ed_stats = ig_memo_str(ctx, cw_ed_compute_stats, app);
+
+    app->cw_prose_status = ig_sig_str(ctx, "Click any highlighted inline code chip above to inspect its signature.");
+    app->cw_ta_doc       = ig_doc_create(ctx,
+        "IG_TEXTAREA soft-wraps proportional UTF-8 text cleanly across 310px mobile tiles and wide desktop panels.\n"
+        "Edit here, try Ctrl+Z / Ctrl+Y undo/redo, or press Ctrl+Enter to submit.");
+    app->cw_ta_val       = ig_sig_str(ctx, "");
+    app->cw_ta_stats     = ig_memo_str(ctx, cw_ta_compute_stats, app);
+
+    app->cw_ln_tab    = ig_sig_i32(ctx, 0);
+    app->cw_ln_chip   = ig_sig_i32(ctx, 0);
+    app->cw_ln_acc1   = ig_sig_bool(ctx, true);
+    app->cw_ln_acc2   = ig_sig_bool(ctx, false);
+    app->cw_ln_hsplit = ig_sig_f32(ctx, 0.44f);
+    app->cw_ln_vsplit = ig_sig_f32(ctx, 0.50f);
+    app->cw_ln_bc_txt = ig_sig_str(ctx, "Click any breadcrumb segment above to inspect its callback.");
+
+    app->cw_dv_tbl_sel     = ig_sig_i32(ctx, 0);
+    app->cw_dv_tbl_sort    = ig_sig_i32(ctx, -1);
+    app->cw_dv_tbl_asc     = ig_sig_bool(ctx, true);
+    app->cw_dv_spark_ver   = ig_sig_i32(ctx, 1);
+    static const float k_dv_sp[16] = { 28, 34, 31, 42, 48, 39, 52, 46, 55, 61, 53, 58, 64, 59, 66, 62 };
+    memcpy(app->cw_dv_spark_samples, k_dv_sp, sizeof(k_dv_sp));
+    app->cw_dv_vlist_total = ig_sig_i32(ctx, 100000);
+    app->cw_dv_vlist_sel   = ig_sig_i32(ctx, 0);
+    app->cw_dv_tree_sel    = ig_sig_i32(ctx, 3);
+    app->cw_dv_tree_items[0] = (ig_tree_item_t){ 1u, 0u, "components",    IG_BENCH_COMPONENT_COUNT_STR, IG_ICON_FOLDER, true,  true  };
+    app->cw_dv_tree_items[1] = (ig_tree_item_t){ 2u, 1u, "controls",      "8",    IG_ICON_FOLDER, true,  true  };
+    app->cw_dv_tree_items[2] = (ig_tree_item_t){ 3u, 2u, "button.c",      "WCAG", IG_ICON_CODE,   false, false };
+    app->cw_dv_tree_items[3] = (ig_tree_item_t){ 4u, 2u, "slider.c",      "144Hz",IG_ICON_CODE,   false, false };
+    app->cw_dv_tree_items[4] = (ig_tree_item_t){ 5u, 1u, "overlays",      "9",    IG_ICON_FOLDER, true,  true  };
+    app->cw_dv_tree_items[5] = (ig_tree_item_t){ 6u, 5u, "modal.c",       "Trap", IG_ICON_CODE,   false, false };
+    app->cw_dv_tree_items[6] = (ig_tree_item_t){ 7u, 5u, "palette.c",     "CtrlK",IG_ICON_CODE,   false, false };
+    app->cw_dv_dnd_items[0] = "1. Static Lint Gate";
+    app->cw_dv_dnd_items[1] = "2. ASan + UBSan Suite";
+    app->cw_dv_dnd_items[2] = "3. " IG_BENCH_MATRIX_CASES_STR "x Overflow Matrix";
+    app->cw_dv_dnd_items[3] = "4. Vulkan 4x MSAA Diff";
+
+    app->cw_ov_modal   = ig_sig_bool(ctx, false);
+    app->cw_ov_drawer  = ig_sig_bool(ctx, false);
+    app->cw_ov_popover = ig_sig_bool(ctx, false);
+    app->cw_ov_status  = ig_sig_str(ctx, "Ready - click any overlay trigger below (Escape dismisses active overlay).");
+
+    app->cw_sh_mode      = ig_sig_i32(ctx, 0);
+    app->cw_sh_playing   = ig_sig_bool(ctx, false);
+    app->cw_sh_intensity = ig_sig_f32(ctx, 1.0f);
+    app->cw_sh_speed     = ig_sig_f32(ctx, 1.0f);
+    app->cw_sh_status    = ig_sig_str(ctx, "Mode: Spectrum  |  Paused (0% idle CPU)  |  Layout passes delta: 0");
+
+    ig_scope_pop(ctx);
+    app->components_inited = true;
+}
+
 static void components_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
     site_app_t *app = (site_app_t *)ud;
+    components_ensure_init(ctx, app);
     ig_bp_t bp = ig_node_breakpoint(ctx, parent);
     bool narrow = (bp <= IG_BP_MD); /* < 48rem stacked responsive layout */
     ig_sig_set_bool(ctx, app->comp_sidebar_sig, !narrow);

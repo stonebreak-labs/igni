@@ -3874,6 +3874,633 @@ static void test_shader_dynamic_resolution_scaling(void) {
     ig_ctx_destroy(ctx);
 }
 
+static void test_shader_deflate_roundtrip(void) {
+    ig_ctx_t *ctx = ig_ctx_create();
+
+    /* Raw RFC 1951 stored-block DEFLATE streams (BFINAL=1, BTYPE=00) + fixed Huffman test */
+    /* 1. Stored SPIR-V (20 bytes = 5 words: 0x07230203, 0x00010000, 0, 1, 0) */
+    static const uint8_t k_spv_z[] = {
+        0x01u, 0x14u, 0x00u, 0xebu, 0xffu,
+        0x03u, 0x02u, 0x23u, 0x07u,
+        0x00u, 0x00u, 0x01u, 0x00u,
+        0x00u, 0x00u, 0x00u, 0x00u,
+        0x01u, 0x00u, 0x00u, 0x00u,
+        0x00u, 0x00u, 0x00u, 0x00u
+    };
+    /* 2. Fixed Huffman DEFLATE for "fn f()->f32{return 1.0;}" (24 bytes) -> stored block for determinism */
+    static const uint8_t k_wgsl_z[] = {
+        0x01u, 0x18u, 0x00u, 0xe7u, 0xffu,
+        'f','n',' ','f','(',')','-','>','f','3','2','{','r','e','t','u','r','n',' ','1','.','0',';','}'
+    };
+    static const uint8_t k_gl2_z[] = {
+        0x01u, 0x10u, 0x00u, 0xefu, 0xffu,
+        '#','v','e','r','s','i','o','n',' ','3','0','0',' ','e','s','\n'
+    };
+
+    ig_shader_desc_t d1 = {
+        .name                = "test.deflate_shader",
+        .spv_deflate         = k_spv_z,
+        .spv_deflate_size    = (uint32_t)sizeof(k_spv_z),
+        .spv_raw_size        = 20u,
+        .wgsl_deflate        = k_wgsl_z,
+        .wgsl_deflate_size   = (uint32_t)sizeof(k_wgsl_z),
+        .wgsl_raw_size       = 24u,
+        .webgl2_deflate      = k_gl2_z,
+        .webgl2_deflate_size = (uint32_t)sizeof(k_gl2_z),
+        .webgl2_raw_size     = 16u,
+    };
+    ig_shader_t sh = ig_shader_register(ctx, &d1);
+    CHECK(ig_shader_is_alive(ctx, sh), "shader-deflate: register succeeds");
+    const ig_shader_desc_t *got = ig_shader_get_desc(ctx, sh);
+    CHECK(got != NULL && got->spirv_words != NULL && got->spirv_word_count == 5u &&
+          got->spirv_words[0] == 0x07230203u && got->spirv_words[1] == 0x00010000u && got->spirv_words[3] == 1u,
+          "shader-deflate: SPIR-V inflates cleanly with exact little-endian words");
+    CHECK(got != NULL && got->wgsl_src != NULL && strcmp(got->wgsl_src, "fn f()->f32{return 1.0;}") == 0,
+          "shader-deflate: WGSL inflates cleanly with NUL termination");
+    CHECK(got != NULL && got->glsl_es300_src != NULL && strcmp(got->glsl_es300_src, "#version 300 es\n") == 0,
+          "shader-deflate: WebGL2 inflates cleanly with NUL termination");
+
+    /* Re-registering identical compressed desc deduplicates with same version */
+    uint32_t v1 = ig_shader_get_version(ctx, sh);
+    ig_shader_t sh2 = ig_shader_register(ctx, &d1);
+    CHECK(sh2.raw == sh.raw && ig_shader_get_version(ctx, sh2) == v1,
+          "shader-deflate: duplicate registration keeps handle and version");
+
+    /* Corrupt DEFLATE stream is rejected cleanly with 0 leaks */
+    static const uint8_t k_bad_z[] = { 0x07u, 0xffu, 0x00u, 0x00u };
+    ig_shader_desc_t dbad = {
+        .name             = "test.bad_deflate",
+        .wgsl_deflate     = k_bad_z,
+        .wgsl_deflate_size= (uint32_t)sizeof(k_bad_z),
+        .wgsl_raw_size    = 32u,
+    };
+    ig_shader_t sbad = ig_shader_register(ctx, &dbad);
+    CHECK(sbad.raw == 0u, "shader-deflate: corrupt DEFLATE payload rejected cleanly");
+
+    ig_shader_unregister(ctx, sh);
+    CHECK(!ig_shader_is_alive(ctx, sh), "shader-deflate: unregister frees inflated buffers");
+    ig_ctx_destroy(ctx);
+}
+
+/* ==================== Declarative IG_ROUTER & Zero-Bundler WASM Chunks ==================== */
+
+typedef struct {
+    int       home_mounts;
+    int       doc_mounts;
+    int       user_mounts;
+    int       fallback_mounts;
+    int       loading_mounts;
+    int       chunk_mounts;
+    int       chunk_a_mounts;
+    int       chunk_b_mounts;
+    int       cleanups;
+    int       on_change_calls;
+    int       url_sync_calls;
+    int       prefetch_calls;
+    int       chunk_req_calls;
+    bool      chunk_sync_ready;
+    char      last_slug[64];
+    char      last_org[64];
+    char      last_id[64];
+    char      last_url[256];
+    char      last_title[128];
+    char      last_prefetch_chunk[64];
+    uint8_t   last_mode;
+    bool      last_replace;
+    ig_node_t doc_scroll_node;
+    ig_node_t grid_anchor_node;
+} router_test_st_t;
+
+static void rt_test_on_cleanup(void *ud) {
+    ((router_test_st_t *)ud)->cleanups++;
+}
+
+static void rt_test_mount_home(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
+    router_test_st_t *st = (router_test_st_t *)ud;
+    st->home_mounts++;
+    void *scoped_mem = ig_scope_alloc(ctx, 128u);
+    (void)scoped_mem;
+    ig_on_cleanup(ctx, rt_test_on_cleanup, st);
+    IG_MOUNT(ctx, parent) {
+        IG_SCROLL(&(ig_scroll_t){ .scroll_y = true, .fill = true }) {
+            IG_BOX(&(ig_box_t){ .layout = { .w = ig_pct(100.0f), .h = ig_rem(60.0f) } }) {
+                IG_TEXT("Home View", &(ig_text_t){ .role = IG_TYPE_H2 });
+            }
+        }
+    }
+}
+
+static void rt_test_mount_doc(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
+    router_test_st_t *st = (router_test_st_t *)ud;
+    st->doc_mounts++;
+    const char *slug = ig_router_param(ctx, "slug");
+    snprintf(st->last_slug, sizeof(st->last_slug), "%s", slug ? slug : "");
+    ig_on_cleanup(ctx, rt_test_on_cleanup, st);
+    IG_MOUNT(ctx, parent) {
+        IG_SCROLL(&(ig_scroll_t){ .scroll_y = true, .fill = true }) {
+            st->doc_scroll_node = ig_builder_parent(ctx);
+            IG_BOX(&(ig_box_t){ .layout = { .w = ig_pct(100.0f), .h = ig_rem(40.0f) } }) {
+                IG_TEXT("Top Section", &(ig_text_t){ .role = IG_TYPE_H2 });
+            }
+            st->grid_anchor_node = ig_build_box(ctx, &(ig_box_t){
+                .layout = { .w = ig_pct(100.0f), .h = ig_rem(30.0f) },
+            });
+            ig_router_set_anchor(ctx, st->grid_anchor_node, "grid");
+        }
+    }
+}
+
+static void rt_test_mount_user(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
+    router_test_st_t *st = (router_test_st_t *)ud;
+    st->user_mounts++;
+    const char *org = ig_router_param(ctx, "org");
+    const char *id  = ig_router_param(ctx, "id");
+    snprintf(st->last_org, sizeof(st->last_org), "%s", org ? org : "");
+    snprintf(st->last_id,  sizeof(st->last_id),  "%s", id  ? id  : "");
+    ig_on_cleanup(ctx, rt_test_on_cleanup, st);
+    IG_MOUNT(ctx, parent) {
+        IG_TEXT("User Profile", &(ig_text_t){ .role = IG_TYPE_BODY });
+    }
+}
+
+static void rt_test_mount_fallback(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
+    router_test_st_t *st = (router_test_st_t *)ud;
+    st->fallback_mounts++;
+    IG_MOUNT(ctx, parent) {
+        IG_TEXT("Custom 404", &(ig_text_t){ .role = IG_TYPE_H2 });
+    }
+}
+
+static void rt_test_mount_loading(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
+    router_test_st_t *st = (router_test_st_t *)ud;
+    st->loading_mounts++;
+    void *scoped_tmp = ig_scope_alloc(ctx, 64u);
+    (void)scoped_tmp;
+    IG_MOUNT(ctx, parent) {
+        IG_TEXT("Loading Chunk", &(ig_text_t){ .role = IG_TYPE_BODY });
+    }
+}
+
+static void rt_test_mount_chunk(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
+    router_test_st_t *st = (router_test_st_t *)ud;
+    st->chunk_mounts++;
+    ig_on_cleanup(ctx, rt_test_on_cleanup, st);
+    IG_MOUNT(ctx, parent) {
+        IG_TEXT("Lazy Chunk Mounted", &(ig_text_t){ .role = IG_TYPE_H2 });
+    }
+}
+
+static void rt_test_mount_chunk_a(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
+    router_test_st_t *st = (router_test_st_t *)ud;
+    st->chunk_a_mounts++;
+    void *scoped_a = ig_scope_alloc(ctx, 96u);
+    (void)scoped_a;
+    ig_on_cleanup(ctx, rt_test_on_cleanup, st);
+    IG_MOUNT(ctx, parent) {
+        IG_TEXT("Chunk A View", &(ig_text_t){ .role = IG_TYPE_H2 });
+    }
+}
+
+static void rt_test_mount_chunk_b(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
+    router_test_st_t *st = (router_test_st_t *)ud;
+    st->chunk_b_mounts++;
+    void *scoped_b = ig_scope_alloc(ctx, 96u);
+    (void)scoped_b;
+    ig_on_cleanup(ctx, rt_test_on_cleanup, st);
+    IG_MOUNT(ctx, parent) {
+        IG_TEXT("Chunk B View", &(ig_text_t){ .role = IG_TYPE_H2 });
+    }
+}
+
+static void rt_test_on_change(ig_ctx_t *ctx, const char *path, void *ud) {
+    (void)ctx; (void)path;
+    ((router_test_st_t *)ud)->on_change_calls++;
+}
+
+static void rt_be_sync_url(void *ud, ig_win_t win, const char *url_path,
+                           const char *title, uint8_t mode, bool replace) {
+    (void)win;
+    router_test_st_t *st = (router_test_st_t *)ud;
+    st->url_sync_calls++;
+    snprintf(st->last_url, sizeof(st->last_url), "%s", url_path ? url_path : "");
+    snprintf(st->last_title, sizeof(st->last_title), "%s", title ? title : "");
+    st->last_mode    = mode;
+    st->last_replace = replace;
+}
+
+static void rt_be_prefetch(void *ud, const char *chunk, const char *entry) {
+    (void)entry;
+    router_test_st_t *st = (router_test_st_t *)ud;
+    st->prefetch_calls++;
+    snprintf(st->last_prefetch_chunk, sizeof(st->last_prefetch_chunk), "%s", chunk ? chunk : "");
+}
+
+static bool rt_be_chunk_request(void *ud, const char *chunk, const char *entry, ig_mount_fn *out_fn) {
+    (void)chunk; (void)entry;
+    router_test_st_t *st = (router_test_st_t *)ud;
+    st->chunk_req_calls++;
+    if (st->chunk_sync_ready && out_fn) {
+        *out_fn = rt_test_mount_chunk;
+        return true;
+    }
+    return false;
+}
+
+static void rt_test_on_change_reentrant(ig_ctx_t *ctx, const char *path, void *ud) {
+    router_test_st_t *st = (router_test_st_t *)ud;
+    st->on_change_calls++;
+    if (path && strcmp(path, "/bounce") == 0) {
+        (void)ig_router_back(ctx);
+    }
+}
+
+static void test_declarative_router_and_wasm_chunks(void) {
+    /* 1. Hash mode, exact & :param matching, #anchor, history stack, scroll restoration, scope disposal */
+    {
+        ig_ctx_t *ctx = ig_ctx_create();
+        router_test_st_t st;
+        memset(&st, 0, sizeof(st));
+
+        ig_backend_vtable_t vt;
+        memset(&vt, 0, sizeof(vt));
+        vt.name            = "mock-router";
+        vt.ud              = &st;
+        vt.router_sync_url = rt_be_sync_url;
+        vt.chunk_prefetch  = rt_be_prefetch;
+        vt.chunk_request   = rt_be_chunk_request;
+        ig_ctx_set_backend(ctx, &vt);
+
+        ig_win_t win = ig_win_create(ctx, "RouterTest", 800.0f, 400.0f, 1.0f);
+        ig_node_t root = ig_win_root(ctx, win);
+
+        const ig_route_t routes[] = {
+            { "/",                "Home Title", rt_test_mount_home, &st, NULL,      NULL,                    false },
+            { "/docs/:slug",      "Docs Title", rt_test_mount_doc,  &st, NULL,      NULL,                    false },
+            { "/users/:org/:id",  "User Title", rt_test_mount_user, &st, NULL,      NULL,                    false },
+            { "/lazy",            "Lazy Title", NULL,               &st, "studio",  "ig_chunk_studio_mount", false },
+        };
+        const ig_nav_item_t nav[] = {
+            { .label = "Home", .icon = IG_ICON_WINDOW, .prefetch_path = "/" },
+            { .label = "Lazy", .icon = IG_ICON_CODE,   .prefetch_path = "/lazy" },
+        };
+
+        IG_MOUNT(ctx, root) {
+            IG_COL(&(ig_col_t){ .fill = true }) {
+                IG_NAV_MENU(&(ig_nav_menu_spec_t){
+                    .items = nav, .item_count = 2u, .collapse_rem = 20.0f,
+                });
+                IG_ROUTER(&(ig_router_t){
+                    .routes       = routes,
+                    .count        = 4u,
+                    .mode         = IG_ROUTE_HASH,
+                    .initial_path = "/",
+                    .fallback     = rt_test_mount_fallback,
+                    .fallback_ud  = &st,
+                    .loading      = rt_test_mount_loading,
+                    .loading_ud   = &st,
+                    .on_change    = rt_test_on_change,
+                    .on_change_ud = &st,
+                });
+            }
+        }
+        ig_layout_solve(ctx, win);
+
+        CHECK(st.home_mounts == 1 && strcmp(ig_router_path(ctx), "/") == 0,
+              "router: initial_path '/' mounts Home route once");
+        CHECK(strcmp(st.last_url, "#/") == 0 && strcmp(st.last_title, "Home Title") == 0 && st.last_mode == IG_ROUTE_HASH,
+              "router: HASH mode syncs '#/' and window title");
+        CHECK(!ig_router_can_back(ctx) && !ig_router_can_forward(ctx),
+              "router: initial history has can_back=false, can_forward=false");
+
+        /* Navigate to /docs/layout#grid -> param extraction + #anchor scroll + scope cleanup */
+        ig_router_go(ctx, "/docs/layout#grid");
+        ig_layout_solve(ctx, win);
+        CHECK(st.doc_mounts == 1 && st.cleanups == 1,
+              "router: navigating disposes previous Home scope before mounting Docs");
+        CHECK(strcmp(ig_router_path(ctx), "/docs/layout") == 0 &&
+              strcmp(ig_router_param(ctx, "slug"), "layout") == 0 &&
+              strcmp(ig_router_anchor(ctx), "grid") == 0,
+              "router: extracts :slug param and strips #grid anchor cleanly");
+        CHECK(strcmp(st.last_url, "#/docs/layout#grid") == 0,
+              "router: HASH mode preserves #anchor suffix in URL");
+        const ig_layout_out_t *dlo = ig_node_get_rect_out(ctx, st.doc_scroll_node);
+        CHECK(dlo && dlo->scroll_y > 100.0f,
+              "router: #grid anchor automatically scrolls doc container to registered anchor node");
+
+        /* Scroll doc manually, navigate to multi-param route /users/stonebreak/42, then Back restores scroll! */
+        ig_node_set_scroll(ctx, st.doc_scroll_node, 0.0f, 222.0f);
+        ig_router_go(ctx, "/users/stonebreak/42");
+        ig_layout_solve(ctx, win);
+        CHECK(st.user_mounts == 1 && st.cleanups == 2 &&
+              strcmp(st.last_org, "stonebreak") == 0 && strcmp(st.last_id, "42") == 0,
+              "router: multi-segment :org/:id param extraction works cleanly");
+        CHECK(ig_router_can_back(ctx) && !ig_router_can_forward(ctx),
+              "router: can_back=true at tip of 3-entry history");
+
+        /* Alt+Left dispatches IG_EV_NAV_BACK automatically handled by IG_ROUTER! */
+        ig_input_key(ctx, win, IG_KEY_LEFT, IG_MOD_ALT, true, 100u);
+        ig_layout_solve(ctx, win);
+        CHECK(strcmp(ig_router_path(ctx), "/docs/layout") == 0 && st.doc_mounts == 2,
+              "router: Alt+Left triggers IG_EV_NAV_BACK and steps back to /docs/layout");
+        dlo = ig_node_get_rect_out(ctx, st.doc_scroll_node);
+        CHECK(dlo && fabsf(dlo->scroll_y - 222.0f) < 1.0f,
+              "router: Back navigation restores saved scroll_y (222px) after layout");
+        CHECK(ig_router_can_back(ctx) && ig_router_can_forward(ctx),
+              "router: middle history entry has can_back=true and can_forward=true");
+
+        /* Alt+Right steps forward back to /users/stonebreak/42 */
+        ig_input_key(ctx, win, IG_KEY_RIGHT, IG_MOD_ALT, true, 120u);
+        ig_layout_solve(ctx, win);
+        CHECK(strcmp(ig_router_path(ctx), "/users/stonebreak/42") == 0 && st.user_mounts == 2,
+              "router: Alt+Right triggers IG_EV_NAV_FORWARD back to /users/stonebreak/42");
+
+        /* ig_router_replace replaces current history entry without growing stack */
+        ig_router_replace(ctx, "/docs/short-syntax");
+        ig_layout_solve(ctx, win);
+        CHECK(st.last_replace && strcmp(ig_router_param(ctx, "slug"), "short-syntax") == 0,
+              "router: ig_router_replace sets replace=true and updates :slug");
+
+        /* Unmatched route -> 404 fallback */
+        ig_router_go(ctx, "/does/not/exist");
+        ig_layout_solve(ctx, win);
+        CHECK(st.fallback_mounts == 1 && ig_router_param(ctx, "slug") == NULL,
+              "router: unmatched route mounts .fallback and clears old params");
+
+        /* Lazy WASM chunk prefetch + cold loading view -> on_chunk_ready -> warm sync cache! */
+        ig_router_prefetch(ctx, "/lazy");
+        CHECK(st.prefetch_calls == 1 && strcmp(st.last_prefetch_chunk, "studio") == 0,
+              "router: ig_router_prefetch resolves route chunk name and calls backend chunk_prefetch");
+
+        ig_router_go(ctx, "/lazy");
+        ig_layout_solve(ctx, win);
+        CHECK(st.chunk_req_calls == 1 && st.loading_mounts == 1 && st.chunk_mounts == 0,
+              "router: cold lazy chunk mounts .loading fallback while downloading");
+
+        ig_router_on_chunk_ready(ctx, "studio", rt_test_mount_chunk);
+        ig_layout_solve(ctx, win);
+        CHECK(st.chunk_mounts == 1,
+              "router: ig_router_on_chunk_ready swaps loading view to lazy chunk mount cleanly");
+
+        /* Navigate away and back -> cached chunk mounts synchronously with ZERO loading flash! */
+        ig_router_go(ctx, "/");
+        ig_router_go(ctx, "/lazy");
+        ig_layout_solve(ctx, win);
+        CHECK(st.chunk_mounts == 2 && st.loading_mounts == 1 && st.chunk_req_calls == 1,
+              "router: repeat visit to loaded chunk mounts synchronously from cache (0 loading flash)");
+
+        ig_ctx_destroy(ctx);
+    }
+
+    /* 2. HTML5 History Mode (/docs/layout without leading #) */
+    {
+        ig_ctx_t *ctx = ig_ctx_create();
+        router_test_st_t st;
+        memset(&st, 0, sizeof(st));
+        ig_backend_vtable_t vt;
+        memset(&vt, 0, sizeof(vt));
+        vt.name            = "mock-history";
+        vt.ud              = &st;
+        vt.router_sync_url = rt_be_sync_url;
+        ig_ctx_set_backend(ctx, &vt);
+
+        ig_win_t win = ig_win_create(ctx, "HistoryMode", 640.0f, 480.0f, 1.0f);
+        const ig_route_t routes[] = {
+            { .path = "/",           .title = "Home", .mount = rt_test_mount_home, .ud = &st },
+            { .path = "/docs",       .title = "Docs", .mount = rt_test_mount_doc,  .ud = &st, .reuse = true },
+            { .path = "/docs/:slug", .title = "Docs", .mount = rt_test_mount_doc,  .ud = &st, .reuse = true },
+        };
+        IG_MOUNT(ctx, ig_win_root(ctx, win)) {
+            IG_ROUTER(&(ig_router_t){
+                .routes = routes, .count = 3u, .mode = IG_ROUTE_HISTORY,
+                .on_change = rt_test_on_change, .on_change_ud = &st,
+            });
+        }
+        ig_router_go(ctx, "/docs/routing#chunks");
+        CHECK(st.last_mode == IG_ROUTE_HISTORY && strcmp(st.last_url, "/docs/routing#chunks") == 0,
+              "router: IG_ROUTE_HISTORY emits clean pushState path '/docs/routing#chunks' without leading #/");
+        CHECK(st.doc_mounts == 1 && strcmp(ig_router_param(ctx, "slug"), "routing") == 0,
+              "router: first navigation to reuse=true route mounts shell once");
+        int prev_changes = st.on_change_calls;
+        ig_router_go(ctx, "/docs/layout");
+        CHECK(st.doc_mounts == 1 && strcmp(ig_router_param(ctx, "slug"), "layout") == 0 &&
+              strcmp(ig_router_path(ctx), "/docs/layout") == 0 &&
+              st.on_change_calls == prev_changes + 1,
+              "router: .reuse = true updates :param and calls on_change without remounting persistent shell");
+        ig_ctx_destroy(ctx);
+    }
+
+    /* 3. Rapid out-of-order navigation (stale chunk cancellation) + chunk failure & retry (ASan/LSan clean) */
+    {
+        ig_ctx_t *ctx = ig_ctx_create();
+        router_test_st_t st;
+        memset(&st, 0, sizeof(st));
+        ig_backend_vtable_t vt;
+        memset(&vt, 0, sizeof(vt));
+        vt.name            = "mock-async-chunks";
+        vt.ud              = &st;
+        vt.router_sync_url = rt_be_sync_url;
+        vt.chunk_request   = rt_be_chunk_request;
+        ig_ctx_set_backend(ctx, &vt);
+
+        ig_win_t win = ig_win_create(ctx, "AsyncChunkState", 640.0f, 480.0f, 1.0f);
+        const ig_route_t routes[] = {
+            { "/",        "Home",    rt_test_mount_home, &st, NULL,      NULL,                    false },
+            { "/chunk-a", "Chunk A", NULL,               &st, "chunk_a", "ig_chunk_a_mount",      false },
+            { "/chunk-b", "Chunk B", NULL,               &st, "chunk_b", "ig_chunk_b_mount",      false },
+        };
+        IG_MOUNT(ctx, ig_win_root(ctx, win)) {
+            IG_ROUTER(&(ig_router_t){
+                .routes       = routes,
+                .count        = 3u,
+                .mode         = IG_ROUTE_HASH,
+                .initial_path = "/",
+                .fallback     = rt_test_mount_fallback,
+                .fallback_ud  = &st,
+                .loading      = rt_test_mount_loading,
+                .loading_ud   = &st,
+            });
+        }
+        ig_layout_solve(ctx, win);
+
+        /* Navigate to lazy route A (shows .loading), immediately jump to B before A finishes */
+        ig_router_go(ctx, "/chunk-a");
+        ig_layout_solve(ctx, win);
+        CHECK(st.loading_mounts == 1 && st.chunk_a_mounts == 0 && st.chunk_req_calls == 1,
+              "router-async: navigating to /chunk-a mounts .loading while pending");
+
+        ig_router_go(ctx, "/chunk-b");
+        ig_layout_solve(ctx, win);
+        CHECK(st.loading_mounts == 2 && st.chunk_b_mounts == 0 && st.chunk_req_calls == 2 &&
+              strcmp(ig_router_path(ctx), "/chunk-b") == 0,
+              "router-async: rapid switch to /chunk-b supersedes pending /chunk-a");
+
+        /* Late/stale chunk A completes after user already navigated to B -> MUST NOT clobber B! */
+        ig_router_on_chunk_ready(ctx, "chunk_a", rt_test_mount_chunk_a);
+        ig_layout_solve(ctx, win);
+        CHECK(st.chunk_a_mounts == 0 && strcmp(ig_router_path(ctx), "/chunk-b") == 0,
+              "router-async: stale chunk_a completion does not clobber active /chunk-b route");
+
+        /* Now chunk B completes -> mounts B cleanly */
+        ig_router_on_chunk_ready(ctx, "chunk_b", rt_test_mount_chunk_b);
+        ig_layout_solve(ctx, win);
+        CHECK(st.chunk_b_mounts == 1 && st.chunk_a_mounts == 0,
+              "router-async: active chunk_b mounts cleanly after stale chunk_a was ignored");
+
+        /* Returning to /chunk-a uses cached fn from earlier ready notification with 0 loading flash */
+        ig_router_go(ctx, "/chunk-a");
+        ig_layout_solve(ctx, win);
+        CHECK(st.chunk_a_mounts == 1 && st.loading_mounts == 2,
+              "router-async: returning to /chunk-a uses cached entry without re-loading");
+
+        /* Chunk load failure & retry (both explicit on_chunk_error and on_chunk_ready(..., NULL)) */
+        const ig_route_t retry_routes[] = {
+            { "/",        "Home",  rt_test_mount_home, &st, NULL,     NULL,               false },
+            { "/flaky",   "Flaky", NULL,               &st, "flaky",  "ig_chunk_flaky",   false },
+            { "/flaky2",  "Flaky", NULL,               &st, "flaky2", "ig_chunk_flaky2",  false },
+        };
+        ig_ctx_t *ctx2 = ig_ctx_create();
+        ig_ctx_set_backend(ctx2, &vt);
+        ig_win_t win2 = ig_win_create(ctx2, "ChunkRetry", 640.0f, 480.0f, 1.0f);
+        IG_MOUNT(ctx2, ig_win_root(ctx2, win2)) {
+            IG_ROUTER(&(ig_router_t){
+                .routes       = retry_routes,
+                .count        = 3u,
+                .mode         = IG_ROUTE_HASH,
+                .initial_path = "/",
+                .fallback     = rt_test_mount_fallback,
+                .fallback_ud  = &st,
+                .loading      = rt_test_mount_loading,
+                .loading_ud   = &st,
+            });
+        }
+        ig_layout_solve(ctx2, win2);
+
+        int prev_req = st.chunk_req_calls;
+        int prev_fb  = st.fallback_mounts;
+        ig_router_go(ctx2, "/flaky");
+        ig_layout_solve(ctx2, win2);
+        CHECK(st.chunk_req_calls == prev_req + 1, "router-retry: initial /flaky requests chunk");
+
+        ig_router_on_chunk_error(ctx2, "flaky", "HTTP 503");
+        ig_layout_solve(ctx2, win2);
+        CHECK(st.fallback_mounts == prev_fb + 1,
+              "router-retry: ig_router_on_chunk_error cleanly mounts fallback instead of sticking on loading");
+
+        /* Navigate away and retry /flaky -> chunk_request is invoked again and succeeds */
+        ig_router_go(ctx2, "/");
+        ig_router_go(ctx2, "/flaky");
+        ig_layout_solve(ctx2, win2);
+        CHECK(st.chunk_req_calls == prev_req + 2,
+              "router-retry: failed chunk is not cached, so navigating back retries chunk_request");
+        ig_router_on_chunk_ready(ctx2, "flaky", rt_test_mount_chunk);
+        ig_layout_solve(ctx2, win2);
+        CHECK(st.chunk_mounts == 1,
+              "router-retry: retry succeeds and mounts chunk cleanly");
+
+        /* Also verify ig_router_on_chunk_ready(ctx, chunk, NULL) triggers clean error fallback */
+        ig_router_go(ctx2, "/flaky2");
+        ig_router_on_chunk_ready(ctx2, "flaky2", NULL);
+        ig_layout_solve(ctx2, win2);
+        CHECK(st.fallback_mounts == prev_fb + 2,
+              "router-retry: ig_router_on_chunk_ready with NULL fn cleanly falls back without sticking");
+
+        ig_ctx_destroy(ctx2);
+        ig_ctx_destroy(ctx);
+    }
+
+    /* 4. Round 1 QA Regressions: scope-disposal UAF, shared-chunk two-entries, re-entrant back */
+    {
+        ig_ctx_t *ctx = ig_ctx_create();
+        router_test_st_t st;
+        memset(&st, 0, sizeof(st));
+        ig_backend_vtable_t vt;
+        memset(&vt, 0, sizeof(vt));
+        vt.name            = "mock-qa";
+        vt.ud              = &st;
+        vt.router_sync_url = rt_be_sync_url;
+        vt.chunk_prefetch  = rt_be_prefetch;
+        vt.chunk_request   = rt_be_chunk_request;
+        ig_ctx_set_backend(ctx, &vt);
+
+        ig_win_t win = ig_win_create(ctx, "RouterQA", 640.0f, 480.0f, 1.0f);
+
+        /* 4a. Disposing the scope owning IG_ROUTER must leave subsequent router API calls UAF-free */
+        ig_scope_t child_sc = ig_scope_create(ctx, ig_scope_current(ctx));
+        ig_scope_push(ctx, child_sc);
+        const ig_route_t qa_routes[] = {
+            { "/",        "Home",    rt_test_mount_home, &st, NULL,     NULL,                false },
+            { "/shared-a","SharedA", NULL,               &st, "shared", "ig_chunk_shared_a", false },
+            { "/shared-b","SharedB", NULL,               &st, "shared", "ig_chunk_shared_b", false },
+            { "/bounce",  "Bounce",  rt_test_mount_doc,  &st, NULL,     NULL,                false },
+        };
+        IG_MOUNT(ctx, ig_win_root(ctx, win)) {
+            IG_ROUTER(&(ig_router_t){
+                .routes       = qa_routes,
+                .count        = 4u,
+                .mode         = IG_ROUTE_HASH,
+                .initial_path = "/",
+                .fallback     = rt_test_mount_fallback,
+                .fallback_ud  = &st,
+                .loading      = rt_test_mount_loading,
+                .loading_ud   = &st,
+                .on_change    = rt_test_on_change_reentrant,
+                .on_change_ud = &st,
+            });
+        }
+        ig_scope_pop(ctx);
+        ig_layout_solve(ctx, win);
+
+        /* 4b. Shared chunk with two distinct entry symbols caches & mounts independently */
+        int req0 = st.chunk_req_calls;
+        ig_router_go(ctx, "/shared-a");
+        ig_layout_solve(ctx, win);
+        CHECK(st.chunk_req_calls == req0 + 1, "router-shared: /shared-a requests shared chunk entry A");
+        ig_router_on_chunk_ready(ctx, "shared", rt_test_mount_chunk_a);
+        ig_layout_solve(ctx, win);
+        CHECK(st.chunk_a_mounts == 1 && st.chunk_b_mounts == 0,
+              "router-shared: /shared-a mounts entry A");
+
+        ig_router_go(ctx, "/shared-b");
+        ig_layout_solve(ctx, win);
+        CHECK(st.chunk_req_calls == req0 + 2 && st.chunk_a_mounts == 1 && st.chunk_b_mounts == 0,
+              "router-shared: /shared-b requests distinct entry B instead of clobbering with entry A");
+        ig_router_on_chunk_ready(ctx, "shared", rt_test_mount_chunk_b);
+        ig_layout_solve(ctx, win);
+        CHECK(st.chunk_b_mounts == 1 && st.chunk_a_mounts == 1,
+              "router-shared: /shared-b mounts entry B cleanly");
+
+        /* Revisiting both hits separate cache entries with zero extra chunk_request */
+        ig_router_go(ctx, "/shared-a");
+        ig_router_go(ctx, "/shared-b");
+        ig_layout_solve(ctx, win);
+        CHECK(st.chunk_req_calls == req0 + 2 && st.chunk_a_mounts == 2 && st.chunk_b_mounts == 2,
+              "router-shared: both distinct entries from same chunk hit cache independently");
+
+        /* 4c. Re-entrant ig_router_back() inside on_change is guarded cleanly (0 UAF/loop), then back works */
+        ig_router_go(ctx, "/");
+        ig_layout_solve(ctx, win);
+        ig_router_go(ctx, "/bounce");
+        ig_layout_solve(ctx, win);
+        CHECK(strcmp(ig_router_path(ctx), "/bounce") == 0 && ig_router_back(ctx) &&
+              strcmp(ig_router_path(ctx), "/") == 0,
+              "router-reentrant: ig_router_back() inside on_change is safely guarded and subsequent back returns to '/'");
+
+        /* 4d. Dispose router-owning child scope, then hammer router APIs -> zero UAF */
+        ig_scope_dispose(ctx, child_sc);
+        ig_router_go(ctx, "/shared-a");
+        (void)ig_router_back(ctx);
+        (void)ig_router_forward(ctx);
+        ig_router_handle_external(ctx, "#/shared-b");
+        ig_router_on_chunk_ready(ctx, "shared", rt_test_mount_chunk_a);
+        ig_router_on_chunk_error(ctx, "shared", "err");
+        ig_router_prefetch(ctx, "/shared-a");
+        CHECK(strcmp(ig_router_path(ctx), "/") == 0 && !ig_router_can_back(ctx) && !ig_ctx_has_router(ctx),
+              "router-dispose: router APIs are safe no-ops after owning scope disposal (0 UAF)");
+
+        ig_ctx_destroy(ctx);
+    }
+}
+
 int main(void) {
     test_scene_generational_soa();
     test_signals_memos_scopes_context();
@@ -3905,6 +4532,8 @@ int main(void) {
     test_touch_scroll_and_momentum();
     test_opacity_visibility_a11y_sync();
     test_shader_dynamic_resolution_scaling();
+    test_shader_deflate_roundtrip();
+    test_declarative_router_and_wasm_chunks();
 
     printf("test_m1_core: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;

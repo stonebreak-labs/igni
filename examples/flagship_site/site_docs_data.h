@@ -373,32 +373,32 @@ static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
         .slug         = "rendering",
         .section      = "Layout & Graphics",
         .title        = "Themes, Surfaces & Custom GPU Shaders",
-        .subtitle     = "Semantic tokens, all 4 theme presets, host palette loaders, frosted glass, vectors, and custom fragment shaders.",
+        .subtitle     = "Semantic themes, frosted surfaces, vector graphics, and single-source GPU shaders.",
         .badge        = "Ch. 08",
-        .lead         = "Native Linux (Vulkan) and WebAssembly (WebGPU/WebGL2) consume the exact same compiled render plan. Blending runs in linear light so anti-aliased edges stay clean, and 4-phase grayscale text matches physical-pixel sizing across OLED panels and fractional DPI scales (`1.25x`, `1.5x`).",
-        .body_a       = "Use semantic tokens for automatic Dark and Light parity, add depth with analytical shadows and frosted glass, draw resolution-independent vectors with `ig_path_t`, or attach your own cross-backend fragment shader with `SHADER_CANVAS`.",
-        .heading_b    = "Registering a Custom GPU Fragment Shader",
-        .body_b       = "Pair SPIR-V, WGSL, and GLSL ES 3.00 inside `ig_shader_desc_t`, register it once with `ig_shader_register()`, and push up to 96 custom floats per frame into the shared 512-byte `u_ubo` block from your frame callback.",
-        .code_title   = "render/optical_and_shader.c",
+        .lead         = "Native Vulkan and browser WebGPU/WebGL2 render the exact same scene plan in linear light. Text renders at rounded physical pixel sizes so fractional DPI scales (`1.25x`, `1.5x`) and OLED panels stay sharp.",
+        .body_a       = "Bind UI colors to semantic tokens for instant Dark and Light switching, layer depth with analytical shadows and frosted glass, draw crisp vectors with `ig_path_t`, or embed custom fragment shaders with `SHADER_CANVAS`.",
+        .heading_b    = "Registering a Custom Shader",
+        .body_b       = "Include the header emitted by `igni shader compile`, register the descriptor once with `ig_shader_register()`, and mount a `SHADER_CANVAS`. Push per-frame floats into `u_params` inside `ig_on_frame()` with zero layout passes.",
+        .code_title   = "render/single_source_shader.c",
         .code_snippet =
-            "static const ig_shader_desc_t k_viz_shader = {\n"
-            "    .name             = \"spectrum_viz\",\n"
-            "    .spirv_words      = k_viz_spv_words,\n"
-            "    .spirv_word_count = k_viz_spv_count,\n"
-            "    .wgsl_src         = k_viz_wgsl_src,\n"
-            "    .glsl_es300_src   = k_viz_glsl300_src,\n"
-            "};\n"
+            "/* 1. Build once from a single .frag file:\n"
+            " *    igni shader init shaders/viz.frag\n"
+            " *    igni shader check --json shaders/viz.frag\n"
+            " *    igni shader compile shaders/viz.frag --out build/shaders/viz.h --prefix viz\n"
+            " */\n"
+            "#include \"shaders/viz.h\"\n"
             "\n"
             "static void on_shader_frame(ig_ctx_t *ctx, double now_ms, double dt_sec, void *ud) {\n"
             "    (void)dt_sec;\n"
             "    viz_t *v = (viz_t *)ud;\n"
-            "    /* Writes u_ubo[8..31] (up to 96 floats inside the 512 B std140 UBO, paint-only) */\n"
+            "    /* Push up to 96 custom floats into u_params[0..23] (paint-only, 0 layout) */\n"
             "    float params[4] = { (float)(now_ms * 0.001), v->gain, v->peak, 1.0f };\n"
             "    ig_shader_canvas_set_params(ctx, v->canvas_node, params, 4u);\n"
             "}\n"
             "\n"
-            "/* Mount a frosted surface and an idle-gated GPU shader canvas */\n"
-            "ig_shader_t sh = ig_shader_register(ctx, &k_viz_shader);\n"
+            "/* Register once (inflates DEFLATE payload transparently for active GPU backend) */\n"
+            "ig_shader_desc_t desc = ig_shader_desc_viz(\"app.viz\");\n"
+            "ig_shader_t sh = ig_shader_register(ctx, &desc);\n"
             "v->canvas_node = SHADER_CANVAS(\n"
             "    .shader      = sh, .w = pct(100.0f), .h = rem(10.0f),\n"
             "    .radius_rem  = 0.65f, .animate_sig = v->playing.sig,\n"
@@ -503,42 +503,45 @@ static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
     {
         .slug         = "routing",
         .section      = "Building Real Apps",
-        .title        = "Routing, History & Navigation",
-        .subtitle     = "Route signals, browser URL hash sync, native Linux Back/Forward events, and Command Palette indexing.",
+        .title        = "Routing, History & WASM Code-Splitting",
+        .subtitle     = "Declarative `ROUTER`, `:param` matching, `#anchor` scrolling, unified desktop/web history, and zero-bundler side `.wasm` route chunks.",
         .badge        = "Ch. 11",
-        .lead         = "Multi-screen apps stay predictable when the active page is a single integer signal feeding `SWITCH`. Navigating away disposes the outgoing page's scope before mounting the destination.",
-        .body_a       = "Keep browser URLs and desktop history aligned with `ig_ctx_history_push()` and `ig_win_set_route()`. In WebAssembly, browser Back/Forward fires `ig_app_desc_t`'s `on_route`; on desktop Linux, attach listeners for `IG_EV_NAV_BACK` and `IG_EV_NAV_FORWARD` on the window root.",
-        .heading_b    = "Unified Browser Hash & Linux Back/Forward Routing",
-        .body_b       = "Share your static or heap `app_t` through `ig_app_desc_t`'s `.ud` field so `on_mount` and `on_route` see the same state, guard replays with `replaying_history`, and wire toolbar Back/Forward buttons to the reactive history signals.",
-        .code_title   = "routing/history_and_palette.c",
+        .lead         = "Multi-screen apps declare their route table once with `ROUTER(...)` (or `IG_ROUTER`). Each navigation disposes the outgoing route's scope before mounting the destination, syncs the window title and browser URL, saves scroll position for Back/Forward, and handles both desktop shortcuts and browser history automatically.",
+        .body_a       = "On native Linux, every route links directly into one binary with zero overhead. On WebAssembly, adding `.chunk = \"docs\"` splits that route into a tiny shared-memory side `.wasm` module compiled with `clang -fPIC` and `wasm-ld --shared` — zero Webpack, zero Vite, zero `node_modules`.",
+        .heading_b    = "Declarative `ROUTER(...)` With `:param` Matching & Lazy Chunks",
+        .body_b       = "Pass an `ig_route_t` array to `ROUTER(...)`, jump anywhere with `ig_router_go()`, read matched parameters with `ig_router_param()`, and set `.prefetch_path` on `NAV_MENU` items so hovering a tab downloads and compiles its `.wasm` chunk before the user finishes clicking.",
+        .code_title   = "routing/app_router.c",
         .code_snippet =
-            "static void navigate_to(app_t *a, int32_t route_id, const char *hash, const char *title) {\n"
-            "    ig_set(a->ctx, a->route, route_id);\n"
-            "    if (!a->replaying_history) ig_ctx_history_push(a->ctx, hash);\n"
-            "    ig_win_set_route(a->ctx, a->win, hash, title);\n"
+            "#include <igni/short.h>\n"
+            "\n"
+            "static void mount_doc(ig_ctx_t *ctx, ig_node_t parent, void *ud) {\n"
+            "    (void)ud;\n"
+            "    const char *slug = ig_router_param(ctx, \"slug\");\n"
+            "    MOUNT(ctx, parent) {\n"
+            "        COL(.gap = rem(0.75f), .pad = pad_rem(1.25f)) {\n"
+            "            TEXT(slug ? slug : \"intro\", .role = IG_TYPE_H2);\n"
+            "            BUTTON(.label = \"Back Home\", .on_click = on_go_home);\n"
+            "        }\n"
+            "    }\n"
             "}\n"
             "\n"
-            "/* Browser hashchange callback wired via ig_app_desc_t.on_route (shares desc.ud) */\n"
-            "static void on_route(ig_ctx_t *ctx, const char *hash, void *ud) {\n"
-            "    (void)ctx;\n"
-            "    app_t *a = (app_t *)ud;\n"
-            "    a->replaying_history = true;\n"
-            "    apply_hash_to_signal(a, hash);\n"
-            "    a->replaying_history = false;\n"
-            "}\n"
-            "\n"
-            "#ifndef __wasm__\n"
-            "/* Desktop Linux Alt+Left/Right and mouse side buttons fire IG_EV_NAV_BACK / FORWARD */\n"
-            "static void on_nav_back(ig_ev_t *ev, void *ud) {\n"
-            "    const char *prev = ig_ctx_history_back(ev->ctx);\n"
-            "    if (prev) { on_route(ev->ctx, prev, ud); ev->stop_propagation = true; }\n"
-            "}\n"
-            "#endif\n"
-            "\n"
-            "/* In on_mount(): attach Linux nav events & index routes in Ctrl+K Command Palette */\n"
-            "/* ig_node_on(ctx, root, IG_EV_NAV_BACK, false, on_nav_back, app); */\n"
-            "ig_palette_t *pal = ig_win_palette(ctx, win);\n"
-            "ig_palette_add_cmd(pal, 1u, \"Navigate\", \"Settings\", \"Ctrl+,\", on_palette_cmd, app);",
+            "static void on_mount(ig_ctx_t *ctx, ig_win_t win, void *ud) {\n"
+            "    const ig_nav_item_t nav[] = {\n"
+            "        { .label = \"Home\", .prefetch_path = \"/\" },\n"
+            "        { .label = \"Docs\", .prefetch_path = \"/docs/layout\" },\n"
+            "    };\n"
+            "    const ig_route_t routes[] = {\n"
+            "        { \"/\",           \"Home\", mount_home, ud, NULL,   NULL },\n"
+            "        { \"/docs/:slug\", \"Docs\", mount_doc,  ud, \"docs\", \"ig_chunk_docs_mount\" },\n"
+            "    };\n"
+            "    MOUNT_WIN(ctx, win) {\n"
+            "        COL(.fill = true) {\n"
+            "            NAV_MENU(.items = nav, .item_count = 2u);\n"
+            "            ROUTER(.routes = routes, .count = 2u,\n"
+            "                   .mode = IG_ROUTE_HASH, .loading = mount_loading);\n"
+            "        }\n"
+            "    }\n"
+            "}",
         .demo_title   = "Try It Live: Reactive Route History Stack",
         .demo_caption = "Push sample routes and step Back or Forward. Buttons stay reactively synced with the history stack.",
     },
@@ -615,9 +618,9 @@ static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
         .subtitle     = "Workbench-first live hot-reload, fractional-DPI verification, native touch testing, and agent automation in one " IG_BENCH_IGNI_MUSL_STR " C binary.",
         .badge        = "Ch. 14",
         .lead         = "Start every UI change inside `igni workbench`: edit pure C11, save, and watch route-preserving `.so` hot-reloads in under 2 ms alongside live Breakpoint (`Full`, `XS`, `SM`, `MD`, `LG`), Zoom (`100%`, `125%`, `150%`), and Dark/Light switches, the Element Inspector (`Ctrl+Shift+I`), and Figma-style inline review pins (`Ctrl+Shift+C`).",
-        .body_a       = "All " IG_BENCH_TOOL_COUNT_STR " tools live inside one zero-dependency C11 executable (`bin/igni`, " IG_BENCH_IGNI_MUSL_STR " static `musl` for CI) with zero Python, zero Node, and zero headless browser install. Every subcommand emits `--json` so humans in `igni workbench` and coding agents driving `igni ctl` share one live window.",
-        .heading_b    = "Workbench-First Live Loop & Pure-C11 Verification",
-        .body_b       = "Co-develop live with `igni workbench --live`, pull open review pins via `igni ctl`, then lock the result mechanically with fractional-DPI `igni verify`, Native-vs-Browser `igni verify --wasm`, native `touch-swipe` journeys, and `igni doctor --check-drift`.",
+        .body_a       = "All " IG_BENCH_TOOL_COUNT_STR " tools live inside one zero-dependency C11 executable (`bin/igni`, " IG_BENCH_IGNI_MUSL_STR " static `musl` for CI) — covering project scaffolding, design-system linting, single-source shader compilation (`igni shader`), multi-DPI verification, and live inspection with zero Python or Node. Every subcommand emits `--json` so humans and coding agents share the same workflow.",
+        .heading_b    = "Workbench, Single-Source Shaders & Verification",
+        .body_b       = "Co-develop live with `igni workbench --live`, check and compile single-source GLSL 450 shaders with `igni shader`, then lock your UI with fractional-DPI `igni verify`, Native-vs-Browser `igni verify --wasm`, native `touch-swipe` journeys, and `igni doctor --check-drift`.",
         .code_title   = "tools/agent_workbench_loop.sh",
         .code_snippet =
             "# 1. Start in live Workbench (hot-reload, breakpoints, zoom, Inspector & review pins)\n"
@@ -626,18 +629,16 @@ static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
             "  --watch examples/flagship_site --build-cmd \"make flagship-mod\" \\\n"
             "  --ctl-sock /tmp/app.sock &\n"
             "\n"
-            "# 2. Read inline review pins dropped in Workbench, reload edits & resolve\n"
-            "igni ctl --sock /tmp/app.sock comments --open\n"
-            "igni ctl --sock /tmp/app.sock reload\n"
-            "igni ctl --sock /tmp/app.sock comment-resolve 1 \"Aligned card padding & verified 0 issues\"\n"
+            "# 2. Single-source GPU shaders (GLSL 450 -> SPIR-V + minified WGSL + WebGL2 + DEFLATE)\n"
+            "igni shader init shaders/my_fx.frag\n"
+            "igni shader check --json shaders/my_fx.frag\n"
+            "igni shader compile shaders/my_fx.frag --out build/shaders/my_fx.h --prefix my_fx\n"
             "\n"
-            "# 3. Pure-C11 verification: fractional DPI, Native-vs-Browser WASM parity, touch & drift\n"
+            "# 3. Read review pins, reload edits & verify across DPI, WASM browsers & drift\n"
+            "igni ctl --sock /tmp/app.sock comments --open\n"
             "igni verify --json --bin ./bin/igni-site --view \"default:\" \\\n"
             "  --viewports 310x620,760x620,1280x760 --dpi 1.0,1.25,1.5 --fonts 12,16,20 --themes dark,light\n"
-            "igni verify --bin ./bin/igni-site --wasm ./site --json\n"
-            "igni ctl run --bin ./bin/igni-site --size 390x844 --cmd '\n"
-            "  touch-swipe 195 620 195 220 10 16; wait 250; assert-audit\n"
-            "'\n"
+            "igni verify --bin ./bin/igni-site --wasm ./site --browser all --require-webgpu\n"
             "igni doctor --check-drift --json",
         .demo_title   = "Try It Live: igni Workflow & Speed Explorer",
         .demo_caption = "Switch between the four core igni workflows to inspect ready-to-copy commands and live measured timings.",
@@ -1032,13 +1033,13 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
         .sidebar_label = "08. Themes & Shaders",
         .shell_cmd     = NULL,
         .shell_desc    = NULL,
-        .steps_heading = "Themes, Surfaces, Shaders & Hardware Scaling",
-        .step_count    = 4u,
+        .steps_heading = "Core Concepts",
+        .step_count    = 5u,
         .steps = {
             {
                 .num        = "01",
-                .title      = "Use semantic tokens, 4 presets & custom OS palette loaders",
-                .body       = "Bind colors to `ig_color_tok_t` tokens like `IG_TOK_SURFACE_BASE`, `IG_TOK_SURFACE_CARD`, `IG_TOK_FG_PRIMARY`, and `IG_TOK_ACCENT_FG`. Switch between all 4 `ig_theme_preset_t` presets (Stonebreak Dark, Studio Indigo, Stonebreak Light, Warm Paper) with `ig_theme_toggle()` (`0.0000%` roundtrip drift), or import OS colors via `ig_theme_load_with()`.",
+                .title      = "Style with semantic tokens and presets",
+                .body       = "Avoid raw RGB literals in views so Dark and Light modes always meet WCAG contrast. Bind surfaces and text to semantic tokens, flip themes atomically with `ig_theme_toggle()`, or pull OS colors through `ig_theme_load_with()`.",
                 .code_title = "custom_theme_loader.c",
                 .code       =
                     "static void load_host_accent(ig_theme_t *th, void *ud) {\n"
@@ -1054,22 +1055,28 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
             },
             {
                 .num   = "02",
-                .title = "Add depth with SDF shadows, frosted glass & 2D vectors",
-                .body  = "Shadow tiers (`ig_elev_t`: `IG_ELEV_1`, `IG_ELEV_2`, `IG_ELEV_3`) render analytical Gaussian falloff in a single quad pass. Set `.backdrop_blur` for frosted glass over live content, and use `ig_path_t` or `ICON` for 4x MSAA resolution-independent vector graphics.",
+                .title = "Add depth with shadows, glass, and vectors",
+                .body  = "Set `.elev` (`IG_ELEV_1` to `IG_ELEV_3`) for smooth single-pass drop shadows, and `.backdrop_blur` for frosted floating chrome. For custom shapes or diagrams, build resolution-independent paths with `ig_path_t`.",
             },
             {
-                .num   = "03",
-                .title = "Drive custom GPU fragment shaders at display refresh rate",
-                .body  = "`SHADER_CANVAS` binds a fixed 512-byte `u_ubo` across Vulkan SPIR-V, WebGPU WGSL, and WebGL2 GLSL ES 3.00 (8 standard `vec4`s for rect, clip, time, DPI, and theme + 24 custom `vec4`s). Gate `ig_on_frame()` with `.animate_sig` so paused visualizers drop back to idle.",
+                .num       = "03",
+                .title     = "Compile one shader for every GPU backend",
+                .body      = "Write a single GLSL 450 `.frag` file instead of maintaining separate Vulkan, WebGPU, and WebGL2 shaders. Run `igni shader init` to scaffold the standard uniform block, `igni shader check --json` to catch portability issues early, and `igni shader compile` to emit DEFLATE-packed SPIR-V for native alongside plain minified WGSL + WebGL2 for Brotli-optimal WASM wire size (or pass `--deflate-wasm` for raw-disk WASM packing).",
+                .shell_cmd = "igni shader init fx.frag && igni shader check --json fx.frag && igni shader compile fx.frag --out build/shaders/fx.h --prefix fx",
             },
             {
                 .num   = "04",
-                .title = "Scale optical effects cleanly across GPUs",
-                .body  = "Backends inspect renderer capabilities and sustained frame times to expose `ig_gpu_tier_t`: `IG_GPU_TIER_FULL`, `IG_GPU_TIER_LOW_POWER`, or `IG_GPU_TIER_SOFTWARE`. On software renderers or constrained iGPUs, heavy blur passes and ambient backdrops automatically simplify to crisp tonal glass.",
+                .title = "Keep custom shaders portable",
+                .body  = "Start from `igni shader init` to get the shared 512-byte uniform block (rect, clip, time, DPI, theme colors, and 96 custom floats) plus premultiplied linear `out_color`. Use explicit float literals (`1.0`, not `1`), keep screen-space derivatives like `fwidth` outside non-uniform branches, and stick to pure procedural math without samplers or `#define` macros.",
+            },
+            {
+                .num   = "05",
+                .title = "Scale effects cleanly on low-power hardware",
+                .body  = "Gate `ig_on_frame()` with `.animate_sig` so paused shaders drop to 0% idle CPU. Inspect `ig_gpu_tier_t` or enable dynamic resolution scaling so heavy fragment effects step down cleanly while UI text stays at native DPI.",
             },
         },
-        .gotcha_title = "Save frosted backdrop blur for floating chrome, not list rows",
-        .gotcha_body  = "Frosted blur belongs on sidebars, popovers, modals, and floating headers. Applying `.backdrop_blur` to dozens of scrolling rows wastes GPU fill-rate on integrated graphics, and hardcoding raw RGB colors on text breaks Dark/Light contrast.",
+        .gotcha_title = "Reserve backdrop blur for floating chrome",
+        .gotcha_body  = "Frosted glass works best on sidebars, popovers, and modals. Applying `.backdrop_blur` to dozens of scrolling list rows wastes GPU fill-rate on integrated graphics.",
     },
 
     /* 07: text-engine */
@@ -1172,42 +1179,47 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
     /* 09: routing */
     {
         .chapter_num   = "11",
-        .sidebar_label = "11. Routing & History",
+        .sidebar_label = "11. Routing & Splitting",
         .shell_cmd     = NULL,
         .shell_desc    = NULL,
-        .steps_heading = "Multi-Screen Navigation Across Desktop & Web",
+        .steps_heading = "Declarative Routing & Zero-Bundler WASM Splitting",
         .step_count    = 4u,
         .steps = {
             {
                 .num   = "01",
-                .title = "Model your active screen as one integer signal",
-                .body  = "Store your top-level route in an `ig_sig_i32_t` and mount each page inside `SWITCH`. Pass your static or heap `app_t` via `ig_app_desc_t`'s `.ud` pointer so `on_mount()` and `on_route()` share the exact same struct cleanly.",
+                .title = "Match `:param` paths and `#anchor` section targets",
+                .body  = "Declare paths like `\"/docs/:slug\"` inside `ROUTER(...)` and read the matched segment with `ig_router_param(ctx, \"slug\")`. Calling `ig_router_go(ctx, \"/docs/layout#grid\")` matches the route, strips `#grid` cleanly, and scrolls to the node registered with `ig_router_set_anchor(ctx, node, \"grid\")`.",
             },
             {
                 .num        = "02",
-                .title      = "Wire `IG_EV_NAV_BACK` on Linux & `on_route` in WebAssembly",
-                .body       = "Call `ig_ctx_history_push()` and `ig_win_set_route()` on every user navigation. In the browser, Back/Forward fires `hashchange` into `on_route`. On Linux, `Alt+Left`/`Alt+Right` and mouse side buttons dispatch `IG_EV_NAV_BACK` and `IG_EV_NAV_FORWARD` to the window root; handle them inside `#ifndef __wasm__` and drive toolbar Back/Forward buttons from the `ig_history_t` reactive signals.",
-                .code_title = "history_buttons.c",
+                .title      = "Choose Hash or History mode with automatic Back/Forward",
+                .body       = "Use `IG_ROUTE_HASH` (`#/docs/layout`, the default) for static hosts like GitHub Pages, or `IG_ROUTE_HISTORY` (`/docs/layout`) when your server rewrites paths to `index.html`. `ROUTER` wires `Alt+Left`/`Alt+Right`, Wayland mouse side buttons, browser `popstate`/`hashchange`, and per-entry scroll restoration automatically.",
+                .code_title = "nav_helpers.c",
                 .code       =
-                    "/* Reactive Back & Forward state from the built-in 64-entry history stack */\n"
-                    "ig_sig_t back_sig = ig_ctx_history_can_back_sig(ctx);\n"
-                    "ig_sig_t fwd_sig  = ig_ctx_history_can_forward_sig(ctx);\n"
-                    "bool can_back = ig_sig_get_bool(ctx, back_sig);\n"
-                    "bool can_fwd  = ig_sig_get_bool(ctx, fwd_sig);",
+                    "ig_router_go(ctx, \"/docs/layout#grid\");\n"
+                    "ig_router_replace(ctx, \"/docs/routing\");\n"
+                    "if (ig_router_can_back(ctx)) ig_router_back(ctx);\n"
+                    "const char *slug = ig_router_param(ctx, \"slug\");",
             },
             {
-                .num   = "03",
-                .title = "Keep top bars single-row with `NAV_MENU` & roving focus",
-                .body  = "`NAV_MENU` renders horizontal links on desktop and collapses into a hamburger drawer on narrow windows. `TABS`, `SEGMENTED`, and `RADIO_GROUP` use roving focus so arrow keys step within the bar while `Tab` moves on to page content.",
+                .num        = "03",
+                .title      = "Split heavy web routes into side `.wasm` chunks with zero bundler",
+                .body       = "Set `.chunk = \"docs\"` on any `ig_route_t` entry and compile that route as a position-independent side module (`clang --target=wasm32 -fPIC` + `wasm-ld --experimental-pic --shared`). The chunk shares the main module's linear memory, stack pointer, and function table — no Webpack, Vite, or JS glue per route. Native builds ignore `.chunk` and link directly.",
+                .code_title = "chunk_docs.c",
+                .code       =
+                    "__attribute__((visibility(\"default\"), export_name(\"ig_chunk_docs_mount\")))\n"
+                    "void ig_chunk_docs_mount(ig_ctx_t *ctx, ig_node_t parent, void *ud) {\n"
+                    "    docs_mount_section(ctx, parent, ud);\n"
+                    "}",
             },
             {
                 .num   = "04",
-                .title = "Index screens in `Ctrl+K` Command Palette & `Ctrl+J` Jump Hints",
-                .body  = "Register routes once with `ig_palette_add_cmd()` on `ig_win_palette()` (its 5th argument is an optional shortcut hint like `\"Ctrl+,\"` or `NULL`, not a URL). Users can jump anywhere with `Ctrl+K` or press `Ctrl+J` for keyboard jump hints.",
+                .title = "Prefetch chunks on hover & focus for instant clicks",
+                .body  = "Set `.prefetch_path` on `NAV_MENU` items or call `ig_router_wire_prefetch()` on any button or link. Hovering or tabbing onto the control calls `ig_router_prefetch()`, which silently fetches and compiles the `.wasm` chunk in the background so clicking instantiates in under 1 ms (and `.loading` covers cold direct URL visits).",
             },
         },
-        .gotcha_title = "Don't push a new history entry while replaying Back or Forward",
-        .gotcha_body  = "When `on_route()` or `IG_EV_NAV_BACK` runs, guard `navigate_to()` with a `bool replaying_history` flag. Calling `ig_ctx_history_push` while replaying Back wipes out the Forward stack.",
+        .gotcha_title = "Deep-copy route tables are automatic, but keep chunk data inside the chunk",
+        .gotcha_body  = "`ROUTER(...)` copies your `ig_route_t` array when mounted, so stack arrays inside `on_mount()` are safe. To actually shrink your initial `.wasm`, keep large route prose, shaders, and view code out of the main shell translation unit and only include them in each `chunk_*.c`.",
     },
 
     /* 10: wcag */
@@ -1338,14 +1350,14 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
             },
             {
                 .num       = "04",
-                .title     = "Debug scenes with `--dump-tree`, `--trace-json` & Inspector",
-                .body      = "Press `Ctrl+Shift+I` (`ig_win_inspector()`) to inspect live boxes, tokens, and handles. From the terminal, pass `--dump-tree` for solved bounds and ARIA roles, or enable `--trace-json` (`ig_trace_write_json()`) to trace every signal write -> dirty flag -> layout pass.",
-                .shell_cmd = "./bin/igni-site --route #/docs/signals --dump-tree --trace-json",
+                .title     = "Author & pack single-source GPU shaders with `igni shader`",
+                .body      = "Write one Vulkan GLSL 450 `.frag` file instead of three backend copies. Run `igni shader init` to scaffold the portable ABI, `igni shader check --json` for line-and-column portability diagnostics, and `igni shader compile` to emit SPIR-V, minified WGSL, and minified WebGL2 packed with DEFLATE into a single C11 header.",
+                .shell_cmd = "igni shader check --json examples/flagship_site/shaders/*.frag",
             },
             {
                 .num       = "05",
-                .title     = "Resolve review pins, query docs & check web-shell drift",
-                .body      = "All " IG_BENCH_TOOL_COUNT_STR " tools ship in one " IG_BENCH_IGNI_MUSL_STR " static binary (`igni`: `lint` " IG_BENCH_LINT_MS_STR ", `doc` ~" IG_BENCH_DOC_MS_STR ", `schema` ~" IG_BENCH_SCHEMA_MS_STR "). Agents pull Workbench pins with `igni ctl comments --open`, reload fixes, and run `igni doctor --check-drift` to guard headers, docs, skills, and mobile web-shell rules (`100dvh`, `visualViewport`, `overscroll-behavior`).",
+                .title     = "Inspect scenes, resolve review pins & check drift",
+                .body      = "All " IG_BENCH_TOOL_COUNT_STR " tools ship in one " IG_BENCH_IGNI_MUSL_STR " static binary (`igni`: `lint` " IG_BENCH_LINT_MS_STR ", `doc` ~" IG_BENCH_DOC_MS_STR ", `schema` ~" IG_BENCH_SCHEMA_MS_STR "). Debug with `Ctrl+Shift+I`, `--dump-tree`, or `--trace-json`, pull Workbench review pins via `igni ctl comments --open`, and run `igni doctor --check-drift` to guard headers, docs, skills, and web-shell rules.",
                 .shell_cmd = "igni doc show ig_scope_alloc && igni doctor --check-drift --json",
             },
         },
@@ -1524,7 +1536,7 @@ static const site_studio_file_t g_studio_files[SITE_STUDIO_FILE_COUNT] = {
     },
 };
 
-static const site_studio_file_t *site_get_studio_file(uint32_t idx) {
+static inline const site_studio_file_t *site_get_studio_file(uint32_t idx) {
     if (idx >= SITE_STUDIO_FILE_COUNT) idx = 0u;
     return &g_studio_files[idx];
 }

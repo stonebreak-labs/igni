@@ -134,6 +134,7 @@
 #define VLIST(...)          IG_VLIST(IG_SH_SPEC(ig_vlist_t, __VA_ARGS__))
 #define TREE(...)           IG_TREE(IG_SH_SPEC(ig_tree_t, __VA_ARGS__))
 #define DND_LIST(...)       IG_DND_LIST(IG_SH_SPEC(ig_dnd_list_t, __VA_ARGS__))
+#define ROUTER(...)         IG_ROUTER(IG_SH_SPEC(ig_router_t, __VA_ARGS__))
 
 /* ==================== Reactive Control Flow & Signals ==================== */
 #define SHOW(...)           IG_SHOW(__VA_ARGS__)

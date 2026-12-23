@@ -4,35 +4,14 @@
 #include <igni/igni.h>
 #include "site_benchmarks_data.h"
 #include <string.h>
-
-/* Backend-guarded shader payloads: WGSL/GLSL ES 3.00 only on __wasm__, SPIR-V only on native. */
-#ifdef __wasm__
-#include "shaders/scale_blackhole_web.h"
-#else
-static const uint32_t k_scale_blackhole_frag_spv[] =
-#include "shaders/scale_blackhole.frag.spv.h"
-;
-#endif
+#include "shaders/scale_blackhole.h"
 
 /* Deterministic initial plasma swirl phase for static rest / screenshot repeatability */
 #define SITE_BH_INIT_SWIRL_SEC 2.40f
 #define SITE_BH_PARAM_FLOATS   20u
 
 static inline ig_shader_t site_scale_blackhole_register(ig_ctx_t *ctx) {
-    ig_shader_desc_t desc = {
-        .name             = "igni.scale_blackhole",
-#ifdef __wasm__
-        .spirv_words      = NULL,
-        .spirv_word_count = 0u,
-        .wgsl_src         = k_scale_blackhole_wgsl,
-        .glsl_es300_src   = k_scale_blackhole_webgl2,
-#else
-        .spirv_words      = k_scale_blackhole_frag_spv,
-        .spirv_word_count = (uint32_t)(sizeof(k_scale_blackhole_frag_spv) / sizeof(k_scale_blackhole_frag_spv[0])),
-        .wgsl_src         = NULL,
-        .glsl_es300_src   = NULL,
-#endif
-    };
+    ig_shader_desc_t desc = ig_shader_desc_scale_blackhole("igni.scale_blackhole");
     return ig_shader_register(ctx, &desc);
 }
 

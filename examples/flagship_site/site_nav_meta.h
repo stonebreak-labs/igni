@@ -1,0 +1,91 @@
+#ifndef IGNI_FLAGSHIP_SITE_NAV_META_H
+#define IGNI_FLAGSHIP_SITE_NAV_META_H
+
+#include <stdint.h>
+#include <string.h>
+
+/* Lightweight slug & title metadata shared between the main shell (Command Palette,
+ * URL/title sync, Workbench reload preservation) and lazy route chunks without pulling
+ * ~500 KB of full docs/components/examples prose & snippets into the initial Home WASM.
+ */
+
+#define SITE_NAV_COUNT         7u
+#define SITE_COMP_COUNT        11u
+#define SITE_COMP_CATALOG_MAX  40u
+#define SITE_EX_COUNT          2u
+#define SITE_DOC_COUNT         15u
+#define SITE_STUDIO_FILE_COUNT 5u
+
+typedef struct {
+    const char *slug;
+    const char *title;
+    const char *short_label;
+} site_slug_meta_t;
+
+static const site_slug_meta_t k_site_doc_meta[SITE_DOC_COUNT] = {
+    { "quick-start",   "Quick Start & Your First App",                 "Quick Start"   },
+    { "short-syntax",  "Declarative C11 & <igni/short.h>",             "Short Syntax"  },
+    { "mental-model",  "Mental Model: Mount Once, Never Diff",         "Mental Model"  },
+    { "architecture",  "Nodes, Handles & Scopes",                      "Architecture"  },
+    { "signals",       "Signals, Memos & Effects",                     "Signals"       },
+    { "control-flow",  "Conditional Views, Lists & Virtualization",    "Control Flow"  },
+    { "layout",        "Layout, Flexbox, Grid & rem",                  "Layout"        },
+    { "rendering",     "Themes, Surfaces & Custom GPU Shaders",        "Rendering"     },
+    { "text-engine",   "Text, Forms & Code Editing",                   "Text Engine"   },
+    { "components",    "Components, Events & Overlays",                "Components"    },
+    { "routing",       "Routing, History & WASM Code-Splitting",       "Routing"       },
+    { "wcag",          "Accessibility & Mechanical Auditing",          "WCAG"          },
+    { "backends",      "Native Linux & WebAssembly",                   "Backends"      },
+    { "igni-cli",      "The igni CLI, Workbench & Agent Workflow",     "igni CLI"      },
+    { "api",           "C11 API Reference",                            "API Reference" },
+};
+
+static const site_slug_meta_t k_site_comp_meta[SITE_COMP_COUNT] = {
+    { "overview",      "Component Wiki",                               "Overview"       },
+    { "buttons",       "Buttons, Icon Buttons & Badges",               "Buttons"        },
+    { "selection",     "Selection Controls",                           "Selection"      },
+    { "sliders",       "Sliders & Progress Meters",                    "Sliders"        },
+    { "text-inputs",   "Text Inputs & Code Editor",                    "Text Inputs"    },
+    { "prose",         "Prose (Inline Code Chips)",                    "Prose"          },
+    { "textarea",      "TextArea (Soft-Wrapping Multi-Line Input)",    "TextArea"       },
+    { "layout-nav",    "Layout & Navigation",                          "Layout & Nav"   },
+    { "data-views",    "Data Views & Virtualization",                  "Data Views"     },
+    { "overlays-nav",  "Overlays & Universal Navigation",              "Overlays & Nav" },
+    { "shader-canvas", "Shader Canvas (Custom GPU Shaders)",           "Shader Canvas"  },
+};
+
+static const site_slug_meta_t k_site_ex_meta[SITE_EX_COUNT] = {
+    { "topology",      "Hardware Topology",                            "Hardware Topology" },
+    { "music-player",  "Music Player",                                 "Music Player"      },
+};
+
+static inline uint32_t site_find_doc_slug(const char *slug) {
+    if (!slug || !slug[0]) return 0u;
+    const char *eff = slug;
+    if (strcmp(slug, "reactivity") == 0)             eff = "signals";
+    else if (strcmp(slug, "accessibility") == 0)     eff = "wcag";
+    else if (strcmp(slug, "backends-devtools") == 0) eff = "backends";
+    for (uint32_t i = 0u; i < SITE_DOC_COUNT; i++) {
+        if (strcmp(k_site_doc_meta[i].slug, eff) == 0) return i;
+    }
+    return 0u;
+}
+
+static inline uint32_t site_find_comp_slug(const char *slug) {
+    if (!slug || !slug[0]) return 0u;
+    const char *eff = (strcmp(slug, "overlays") == 0) ? "overlays-nav" : slug;
+    for (uint32_t i = 0u; i < SITE_COMP_COUNT; i++) {
+        if (strcmp(k_site_comp_meta[i].slug, eff) == 0) return i;
+    }
+    return 0u;
+}
+
+static inline uint32_t site_find_ex_slug(const char *slug) {
+    if (!slug || !slug[0]) return 0u;
+    for (uint32_t i = 0u; i < SITE_EX_COUNT; i++) {
+        if (strcmp(k_site_ex_meta[i].slug, slug) == 0) return i;
+    }
+    return 0u;
+}
+
+#endif /* IGNI_FLAGSHIP_SITE_NAV_META_H */

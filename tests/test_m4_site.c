@@ -9,6 +9,8 @@
 #define _GNU_SOURCE
 
 #include <igni/igni.h>
+#include "../examples/flagship_site/site_benchmarks_data.h"
+#include "../examples/flagship_site/site_chunk_loading.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -911,7 +913,7 @@ static void test_m4_all_21_routes_fuzz(void) {
         "Themes, Surfaces & Custom GPU Shaders",
         "Text, Forms & Code Editing",
         "Components, Events & Overlays",
-        "Routing, History & Navigation",
+        "Routing, History & WASM Code-Splitting",
         "Accessibility & Mechanical Auditing",
         "Native Linux & WebAssembly",
         "The igni CLI, Workbench & Agent Workflow",
@@ -2179,11 +2181,11 @@ static void test_docs_quickdoc_and_api_reference(void) {
             /* Jump straight to #/docs/api pre-filtered to that symbol */
             "click-label \"Open symbol in API Reference\"; "
             "assert-visible \"C11 API Reference\"; "
-            "assert-visible \"Showing 1 of 317 symbols\"; "
+            "assert-visible \"Showing 1 of " IG_BENCH_API_SYM_COUNT_STR " symbols\"; "
             "assert-audit; "
-            /* Clear filter -> verify full 317-symbol catalog */
+            /* Clear filter -> verify full symbol catalog */
             "click-label \"Clear API search filter\"; "
-            "assert-visible \"Showing 317 of 317 symbols\"; "
+            "assert-visible \"Showing " IG_BENCH_API_SYM_COUNT_STR " of " IG_BENCH_API_SYM_COUNT_STR " symbols\"; "
             "assert-audit; "
             /* Filter by category chip */
             "click-label --exact \"Signals\"; "
@@ -2259,11 +2261,80 @@ static void test_docs_quickdoc_and_api_reference(void) {
     }
 }
 
+static bool loading_audit_chunk_req(void *ud, const char *chunk, const char *entry, ig_mount_fn *out_fn) {
+    (void)ud; (void)chunk; (void)entry; (void)out_fn;
+    return false; /* Keep route in .loading state so ig_audit_window() audits the real fallback view */
+}
+
+static void test_flagship_loading_fallback_audit(void) {
+    static const float k_sizes[2][2] = { { 310.0f, 620.0f }, { 1280.0f, 760.0f } };
+    static const float k_fonts[2]    = { 14.0f, 20.0f };
+    static const bool  k_darks[2]    = { true, false };
+
+    int audited = 0, failures = 0;
+    for (int si = 0; si < 2; si++) {
+        for (int fi = 0; fi < 2; fi++) {
+            for (int di = 0; di < 2; di++) {
+                ig_ctx_t *ctx = ig_ctx_create();
+                ig_backend_vtable_t vt;
+                memset(&vt, 0, sizeof(vt));
+                vt.name          = "loading-audit-mock";
+                vt.chunk_request = loading_audit_chunk_req;
+                ig_ctx_set_backend(ctx, &vt);
+
+                ig_theme_set_dark(ctx, k_darks[di]);
+                ig_theme_set_base_font(ctx, k_fonts[fi]);
+                ig_theme_commit_pending(ctx);
+
+                ig_win_t win = ig_win_create(ctx, "LoadingAudit", k_sizes[si][0], k_sizes[si][1], 1.0f);
+                const ig_route_t routes[] = {
+                    { "/docs", "Docs", NULL, NULL, "docs", "ig_chunk_docs_mount", false },
+                };
+                IG_MOUNT(ctx, ig_win_root(ctx, win)) {
+                    IG_BOX(&(ig_box_t){
+                        .layout = { .dir = IG_DIR_COL, .fill = true },
+                        .style  = { .bg_tok = IG_TOK_SURFACE_BASE },
+                    }) {
+                        IG_ROUTER(&(ig_router_t){
+                            .routes       = routes,
+                            .count        = 1u,
+                            .mode         = IG_ROUTE_HASH,
+                            .initial_path = "/docs",
+                            .loading      = site_mount_chunk_loading,
+                        });
+                    }
+                }
+                ig_layout_solve(ctx, win);
+
+                ig_audit_report_t rep;
+                ig_audit_report_init(&rep, ig_alloc_default());
+                bool ok = ig_audit_window(ctx, win, &rep);
+                audited++;
+                if (!ok || rep.count != 0u) {
+                    failures++;
+                    ig_str_buf_t jb;
+                    ig_str_buf_init(&jb, ig_alloc_default());
+                    ig_audit_write_json(&rep, &jb);
+                    fprintf(stderr, "loading_fallback_audit FAIL (%.0fx%.0f font=%.0f dark=%d): %s\n",
+                            (double)k_sizes[si][0], (double)k_sizes[si][1],
+                            (double)k_fonts[fi], k_darks[di] ? 1 : 0, ig_str_buf_cstr(&jb));
+                    ig_str_buf_free(&jb);
+                }
+                ig_audit_report_free(&rep);
+                ig_ctx_destroy(ctx);
+            }
+        }
+    }
+    CHECK(audited == 8 && failures == 0,
+          "loading_fallback_audit: flagship site_mount_chunk_loading passes ig_audit_window across 310x620/1280x760 x 14px/20px x Dark/Light (0 issues)");
+}
+
 int main(void) {
     test_smooth_scroll_and_latching();
     test_theme_presets_wcag();
     test_nested_reactivity_inside_switch();
     test_schema_catalog();
+    test_flagship_loading_fallback_audit();
     test_m4_live_journey();
     test_m4_all_21_routes_fuzz();
     test_m4_verify_and_lint();

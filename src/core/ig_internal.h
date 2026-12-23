@@ -579,7 +579,13 @@ typedef struct {
     uint32_t          spirv_word_count;
     char             *wgsl_src;
     char             *glsl_es300_src;
-    ig_shader_desc_t desc;
+    uint64_t          spv_z_hash;
+    uint32_t          spv_z_size;
+    uint64_t          wgsl_z_hash;
+    uint32_t          wgsl_z_size;
+    uint64_t          webgl2_z_hash;
+    uint32_t          webgl2_z_size;
+    ig_shader_desc_t  desc;
 } ig_shader_rec_t;
 
 typedef struct {
@@ -876,6 +882,15 @@ struct ig_ctx {
 
     /* Optional Workbench A/B Review Registry (NULL in all shipping apps: 0 heap, 0 signals) */
     ig_ab_registry_t    *ab;
+
+    /* Optional Active Declarative Router (NULL when unused: dead-code strips ig_router.c!) */
+    void                *router_ptr;
+    void               (*router_post_layout)(ig_ctx_t *ctx);
+    void               (*router_go)(ig_ctx_t *ctx, const char *path);
+    void               (*router_prefetch)(ig_ctx_t *ctx, const char *path);
+    void               (*router_handle_external)(ig_ctx_t *ctx, const char *raw);
+    void               (*router_on_chunk_ready)(ig_ctx_t *ctx, const char *chunk, ig_mount_fn fn);
+    void               (*router_on_chunk_error)(ig_ctx_t *ctx, const char *chunk, const char *err);
 };
 
 /* ==================== Internal Cross-Module Helpers ==================== */

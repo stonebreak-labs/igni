@@ -13,28 +13,14 @@
 #include <string.h>
 #include <sys/stat.h>
 
-/* Embedded SPIR-V shaders (glslc -O -mfmt=c) */
-static const uint32_t k_ui_sdf_vert_spv[] =
+/* Embedded DEFLATE-packed SPIR-V shaders (glslc -Os -> bin/pack_spv, inflated once via ig_inflate_raw) */
 #include "shaders/ui_sdf.vert.spv.h"
-;
-static const uint32_t k_ui_sdf_frag_spv[] =
 #include "shaders/ui_sdf.frag.spv.h"
-;
-static const uint32_t k_ui_vector_vert_spv[] =
 #include "shaders/ui_vector.vert.spv.h"
-;
-static const uint32_t k_ui_vector_frag_spv[] =
 #include "shaders/ui_vector.frag.spv.h"
-;
-static const uint32_t k_ui_blur_vert_spv[] =
 #include "shaders/ui_blur.vert.spv.h"
-;
-static const uint32_t k_ui_blur_frag_spv[] =
 #include "shaders/ui_blur.frag.spv.h"
-;
-static const uint32_t k_ui_shader_vert_spv[] =
 #include "shaders/ui_shader.vert.spv.h"
-;
 
 typedef struct {
     float viewport[2];
@@ -317,6 +303,27 @@ static VkShaderModule vk_shader_mod(VkDevice dev, const uint32_t *words, size_t 
     };
     VkShaderModule m = VK_NULL_HANDLE;
     if (vkCreateShaderModule(dev, &ci, NULL, &m) != VK_SUCCESS) return VK_NULL_HANDLE;
+    return m;
+}
+
+static VkShaderModule vk_shader_mod_z(VkDevice dev, const uint8_t *z, size_t z_len, uint32_t raw_size) {
+    if (!z || z_len == 0u || raw_size < 20u || (raw_size & 3u) != 0u) return VK_NULL_HANDLE;
+    uint32_t *words = (uint32_t *)malloc(raw_size);
+    if (!words) return VK_NULL_HANDLE;
+    size_t out_len = 0u;
+    bool ok = ig_inflate_raw(z, z_len, (uint8_t *)words, raw_size, &out_len) &&
+              out_len == (size_t)raw_size;
+    if (ok) {
+        const uint8_t *bytes = (const uint8_t *)words;
+        uint32_t nwords = raw_size / 4u;
+        for (uint32_t i = 0u; i < nwords; i++) {
+            const uint8_t *p = bytes + (size_t)i * 4u;
+            words[i] = (uint32_t)p[0] | ((uint32_t)p[1] << 8) |
+                       ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+        }
+    }
+    VkShaderModule m = ok ? vk_shader_mod(dev, words, raw_size) : VK_NULL_HANDLE;
+    free(words);
     return m;
 }
 
@@ -746,7 +753,7 @@ bool ig_vk_init_device_ex(ig_vk_t *v, bool need_wayland_surface, const char *app
     };
     if (vkCreatePipelineLayout(v->device, &sh_pli, NULL, &v->shader_pl) != VK_SUCCESS) goto fail;
 
-    v->shader_vs = vk_shader_mod(v->device, k_ui_shader_vert_spv, sizeof(k_ui_shader_vert_spv));
+    v->shader_vs = vk_shader_mod_z(v->device, k_ui_shader_vert_spv_z, sizeof(k_ui_shader_vert_spv_z), k_ui_shader_vert_spv_raw_size);
     if (!v->shader_vs) goto fail;
 
     /* Common fixed-function state */
@@ -807,8 +814,8 @@ bool ig_vk_init_device_ex(ig_vk_t *v, bool need_wayland_surface, const char *app
     };
 
     /* 1. SDF Pipeline */
-    VkShaderModule sdf_vs = vk_shader_mod(v->device, k_ui_sdf_vert_spv, sizeof(k_ui_sdf_vert_spv));
-    VkShaderModule sdf_fs = vk_shader_mod(v->device, k_ui_sdf_frag_spv, sizeof(k_ui_sdf_frag_spv));
+    VkShaderModule sdf_vs = vk_shader_mod_z(v->device, k_ui_sdf_vert_spv_z, sizeof(k_ui_sdf_vert_spv_z), k_ui_sdf_vert_spv_raw_size);
+    VkShaderModule sdf_fs = vk_shader_mod_z(v->device, k_ui_sdf_frag_spv_z, sizeof(k_ui_sdf_frag_spv_z), k_ui_sdf_frag_spv_raw_size);
     VkPipelineShaderStageCreateInfo sdf_stages[2] = {
         { .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = VK_SHADER_STAGE_VERTEX_BIT,   .module = sdf_vs, .pName = "main" },
         { .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = VK_SHADER_STAGE_FRAGMENT_BIT, .module = sdf_fs, .pName = "main" },
@@ -829,8 +836,8 @@ bool ig_vk_init_device_ex(ig_vk_t *v, bool need_wayland_surface, const char *app
     if (pipe_res != VK_SUCCESS) goto fail;
 
     /* 2. Vector Pipeline */
-    VkShaderModule vec_vs = vk_shader_mod(v->device, k_ui_vector_vert_spv, sizeof(k_ui_vector_vert_spv));
-    VkShaderModule vec_fs = vk_shader_mod(v->device, k_ui_vector_frag_spv, sizeof(k_ui_vector_frag_spv));
+    VkShaderModule vec_vs = vk_shader_mod_z(v->device, k_ui_vector_vert_spv_z, sizeof(k_ui_vector_vert_spv_z), k_ui_vector_vert_spv_raw_size);
+    VkShaderModule vec_fs = vk_shader_mod_z(v->device, k_ui_vector_frag_spv_z, sizeof(k_ui_vector_frag_spv_z), k_ui_vector_frag_spv_raw_size);
     VkPipelineShaderStageCreateInfo vec_stages[2] = {
         { .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = VK_SHADER_STAGE_VERTEX_BIT,   .module = vec_vs, .pName = "main" },
         { .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = VK_SHADER_STAGE_FRAGMENT_BIT, .module = vec_fs, .pName = "main" },
@@ -857,8 +864,8 @@ bool ig_vk_init_device_ex(ig_vk_t *v, bool need_wayland_surface, const char *app
     if (pipe_res != VK_SUCCESS) goto fail;
 
     /* 3. Blur & Present Pipelines */
-    VkShaderModule bl_vs = vk_shader_mod(v->device, k_ui_blur_vert_spv, sizeof(k_ui_blur_vert_spv));
-    VkShaderModule bl_fs = vk_shader_mod(v->device, k_ui_blur_frag_spv, sizeof(k_ui_blur_frag_spv));
+    VkShaderModule bl_vs = vk_shader_mod_z(v->device, k_ui_blur_vert_spv_z, sizeof(k_ui_blur_vert_spv_z), k_ui_blur_vert_spv_raw_size);
+    VkShaderModule bl_fs = vk_shader_mod_z(v->device, k_ui_blur_frag_spv_z, sizeof(k_ui_blur_frag_spv_z), k_ui_blur_frag_spv_raw_size);
     VkPipelineShaderStageCreateInfo bl_stages[2] = {
         { .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = VK_SHADER_STAGE_VERTEX_BIT,   .module = bl_vs, .pName = "main" },
         { .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = VK_SHADER_STAGE_FRAGMENT_BIT, .module = bl_fs, .pName = "main" },

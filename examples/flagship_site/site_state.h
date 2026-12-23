@@ -2,12 +2,15 @@
 #define IGNI_FLAGSHIP_SITE_STATE_H
 
 #include <igni/igni.h>
+#include "site_nav_meta.h"
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
 
 #ifdef __wasm__
+#ifndef IG_WASM_CHUNK
 #include <igni/backends/wasm/ig_wasm.h>
+#endif
 #else
 #include <time.h>
 #endif
@@ -23,13 +26,6 @@ typedef enum {
     SITE_ROUTE_BENCHMARKS,
     SITE_ROUTE_STUDIO
 } site_route_t;
-
-#define SITE_NAV_COUNT         7u
-#define SITE_COMP_COUNT        11u
-#define SITE_COMP_CATALOG_MAX  40u
-#define SITE_EX_COUNT          2u
-#define SITE_DOC_COUNT         15u
-#define SITE_STUDIO_FILE_COUNT 5u
 
 #define EX_MC_APP_COUNT        5u
 #define EX_SWAMP_TRACK_COUNT   5u
@@ -119,10 +115,27 @@ typedef void (*site_studio_result_fn)(ig_ctx_t *ctx, struct site_app *app,
                                       bool ok, double compile_ms,
                                       uint32_t bin_bytes, uint32_t lint_warnings,
                                       const char *diag, void *ud);
+typedef void (*site_studio_compile_fn)(ig_ctx_t *ctx, struct site_app *app,
+                                       ig_scope_t host_scope, ig_node_t preview_root,
+                                       const char *src, size_t src_len,
+                                       site_studio_result_fn on_result, void *ud);
+typedef void (*site_studio_detach_fn)(ig_ctx_t *ctx, struct site_app *app, ig_node_t expected_root);
 
 typedef struct site_app {
     ig_ctx_t          *ctx;
     ig_win_t           win;
+    ig_scope_t         app_scope;
+
+    /* Lazy route-chunk initialization guards (0 overhead on initial Home #/ boot) */
+    bool               manifesto_inited;
+    bool               components_inited;
+    bool               examples_inited;
+    bool               docs_inited;
+    bool               bench_inited;
+    bool               studio_inited;
+
+    site_studio_compile_fn studio_compile_fn;
+    site_studio_detach_fn  studio_detach_fn;
 
     /* Navigation & Browser Routing Signals */
     ig_sig_t           route_sig;        /* i32: site_route_t */
@@ -412,8 +425,7 @@ typedef struct site_app {
 
 static inline double site_now_ms_f64(ig_ctx_t *ctx) {
 #ifdef __wasm__
-    (void)ctx;
-    return ig_wasm_now_ms_f64();
+    return ig_now_ms_f64(ctx);
 #else
     (void)ctx;
     struct timespec ts;
@@ -424,13 +436,28 @@ static inline double site_now_ms_f64(ig_ctx_t *ctx) {
 #endif
 }
 
-/* ==================== Data Declarations ==================== */
+/* ==================== Studio Subtree Helpers (Shared by Main & Studio Chunk) ==================== */
 
-static const site_doc_page_t          *site_get_doc_page(uint32_t idx);
-static const site_studio_file_t       *site_get_studio_file(uint32_t idx);
-static const site_comp_page_t         *site_get_comp_page(uint32_t idx);
-static const site_comp_catalog_item_t *site_get_comp_catalog(uint32_t *out_count);
-static const site_ex_page_t           *site_get_ex_page(uint32_t idx);
+static inline uint32_t site_studio_count_subtree_nodes(const ig_ctx_t *ctx, ig_node_t root) {
+    if (!ctx || !ig_node_is_alive(ctx, root)) return 0u;
+    uint32_t total = 0u;
+    ig_node_t c = ig_node_first_child(ctx, root);
+    while (!ig_node_is_null(c)) {
+        total += 1u + site_studio_count_subtree_nodes(ctx, c);
+        c = ig_node_next_sibling(ctx, c);
+    }
+    return total;
+}
+
+static inline bool site_studio_node_in_subtree(const ig_ctx_t *ctx, ig_node_t node, ig_node_t root) {
+    if (!ctx || !ig_node_is_alive(ctx, node) || !ig_node_is_alive(ctx, root)) return false;
+    ig_node_t cur = node;
+    for (uint32_t depth = 0u; depth < 128u && !ig_node_is_null(cur); depth++) {
+        if (ig_node_eq(cur, root)) return true;
+        cur = ig_node_parent(ctx, cur);
+    }
+    return false;
+}
 
 /* ==================== Case-Insensitive Substring Helper (Pure ISO C11) ==================== */
 
@@ -453,205 +480,71 @@ static inline bool site_str_icontains(const char *hay, const char *needle) {
     return false;
 }
 
-/* ==================== Route & Browser Hash Synchronization ==================== */
+/* ==================== Declarative IG_ROUTER Navigation Helpers ==================== */
 
-static void site_sync_browser_route(site_app_t *app, site_route_t r,
-                                    uint32_t doc_idx, uint32_t comp_idx, uint32_t ex_idx, bool push_hash) {
-    char hash[128];
-    char win_title[160];
-    if (doc_idx >= SITE_DOC_COUNT) doc_idx = 0u;
-    if (comp_idx >= SITE_COMP_COUNT) comp_idx = 0u;
-    if (ex_idx >= SITE_EX_COUNT) ex_idx = 0u;
-
-    switch (r) {
+static inline void site_navigate(site_app_t *app, site_route_t route, int32_t doc_idx_or_neg) {
+    if (!app || !app->ctx) return;
+    char path[128];
+    switch (route) {
         case SITE_ROUTE_MANIFESTO:
-            snprintf(hash, sizeof(hash), "#/manifesto");
-            snprintf(win_title, sizeof(win_title), "Manifesto — Igni " IGNI_VERSION_TAG);
+            snprintf(path, sizeof(path), "/manifesto");
             break;
         case SITE_ROUTE_COMPONENTS: {
-            const site_comp_page_t *cp = site_get_comp_page(comp_idx);
-            if (comp_idx == 0u || !cp) {
-                snprintf(hash, sizeof(hash), "#/components");
-                snprintf(win_title, sizeof(win_title), "Component Wiki — Igni " IGNI_VERSION_TAG);
-            } else {
-                snprintf(hash, sizeof(hash), "#/components/%s", cp->slug);
-                snprintf(win_title, sizeof(win_title), "%s — Igni " IGNI_VERSION_TAG " Components", cp->title);
-            }
+            int32_t c = ig_sig_get_i32(app->ctx, app->comp_idx_sig);
+            if (c <= 0 || (uint32_t)c >= SITE_COMP_COUNT) snprintf(path, sizeof(path), "/components");
+            else snprintf(path, sizeof(path), "/components/%s", k_site_comp_meta[c].slug);
             break;
         }
         case SITE_ROUTE_EXAMPLES: {
-            const site_ex_page_t *ep = site_get_ex_page(ex_idx);
-            snprintf(hash, sizeof(hash), "#/examples/%s", ep ? ep->slug : "topology");
-            snprintf(win_title, sizeof(win_title), "%s — Igni " IGNI_VERSION_TAG " Examples", ep ? ep->title : "Examples");
+            int32_t e = ig_sig_get_i32(app->ctx, app->ex_idx_sig);
+            if (e < 0 || (uint32_t)e >= SITE_EX_COUNT) e = 0;
+            snprintf(path, sizeof(path), "/examples/%s", k_site_ex_meta[e].slug);
             break;
         }
         case SITE_ROUTE_DOCS: {
-            const site_doc_page_t *pg = site_get_doc_page(doc_idx);
-            snprintf(hash, sizeof(hash), "#/docs/%s", pg ? pg->slug : "quick-start");
-            snprintf(win_title, sizeof(win_title), "%s — Igni " IGNI_VERSION_TAG " Docs", pg ? pg->title : "Docs");
+            int32_t d = doc_idx_or_neg >= 0 ? doc_idx_or_neg : ig_sig_get_i32(app->ctx, app->doc_idx_sig);
+            if (d < 0 || (uint32_t)d >= SITE_DOC_COUNT) d = 0;
+            snprintf(path, sizeof(path), "/docs/%s", k_site_doc_meta[d].slug);
             break;
         }
         case SITE_ROUTE_BENCHMARKS:
-            snprintf(hash, sizeof(hash), "#/benchmarks");
-            snprintf(win_title, sizeof(win_title), "Benchmarks — Igni " IGNI_VERSION_TAG);
+            snprintf(path, sizeof(path), "/benchmarks");
             break;
         case SITE_ROUTE_STUDIO:
-            snprintf(hash, sizeof(hash), "#/studio");
-            snprintf(win_title, sizeof(win_title), "Developer Studio — Igni " IGNI_VERSION_TAG);
+            snprintf(path, sizeof(path), "/studio");
             break;
         case SITE_ROUTE_HOME:
         default:
-            snprintf(hash, sizeof(hash), "#/");
-            snprintf(win_title, sizeof(win_title), "Igni " IGNI_VERSION_TAG " — Native & WebAssembly UI in Plain C11");
+            snprintf(path, sizeof(path), "/");
             break;
     }
-
-#ifdef __wasm__
-    (void)app;
-    if (push_hash) ig_wasm_set_hash(hash);
-    ig_wasm_set_title(win_title);
-#else
-    if (app && app->ctx) {
-        if (push_hash && !app->history_applying) {
-            ig_ctx_history_push(app->ctx, hash);
-        }
-        ig_win_set_route(app->ctx, app->win, hash, win_title);
-    }
-#endif
+    ig_router_go(app->ctx, path);
 }
 
-static void site_navigate(site_app_t *app, site_route_t route, int32_t doc_idx_or_neg) {
-    if (!app || !app->ctx) return;
-    int32_t d = doc_idx_or_neg >= 0 ? doc_idx_or_neg : ig_sig_get_i32(app->ctx, app->doc_idx_sig);
-    if (d < 0 || (uint32_t)d >= SITE_DOC_COUNT) d = 0;
-    int32_t c = ig_sig_get_i32(app->ctx, app->comp_idx_sig);
-    if (c < 0 || (uint32_t)c >= SITE_COMP_COUNT) c = 0;
-    int32_t e = ig_sig_get_i32(app->ctx, app->ex_idx_sig);
-    if (e < 0 || (uint32_t)e >= SITE_EX_COUNT) e = 0;
-
-    IG_BATCH(app->ctx) {
-        ig_sig_set_i32(app->ctx, app->doc_idx_sig, d);
-        ig_sig_set_i32(app->ctx, app->route_sig, (int32_t)route);
-    }
-    site_sync_browser_route(app, route, (uint32_t)d, (uint32_t)c, (uint32_t)e, true);
-}
-
-static void site_navigate_comp(site_app_t *app, int32_t comp_idx_or_neg) {
+static inline void site_navigate_comp(site_app_t *app, int32_t comp_idx_or_neg) {
     if (!app || !app->ctx) return;
     int32_t c = comp_idx_or_neg >= 0 ? comp_idx_or_neg : ig_sig_get_i32(app->ctx, app->comp_idx_sig);
-    if (c < 0 || (uint32_t)c >= SITE_COMP_COUNT) c = 0;
-    int32_t d = ig_sig_get_i32(app->ctx, app->doc_idx_sig);
-    if (d < 0 || (uint32_t)d >= SITE_DOC_COUNT) d = 0;
-    int32_t e = ig_sig_get_i32(app->ctx, app->ex_idx_sig);
-    if (e < 0 || (uint32_t)e >= SITE_EX_COUNT) e = 0;
-
-    IG_BATCH(app->ctx) {
-        ig_sig_set_i32(app->ctx, app->comp_idx_sig, c);
-        ig_sig_set_i32(app->ctx, app->route_sig, (int32_t)SITE_ROUTE_COMPONENTS);
+    char path[128];
+    if (c <= 0 || (uint32_t)c >= SITE_COMP_COUNT) {
+        snprintf(path, sizeof(path), "/components");
+    } else {
+        snprintf(path, sizeof(path), "/components/%s", k_site_comp_meta[c].slug);
     }
-    site_sync_browser_route(app, SITE_ROUTE_COMPONENTS, (uint32_t)d, (uint32_t)c, (uint32_t)e, true);
+    ig_router_go(app->ctx, path);
 }
 
-static void site_navigate_example(site_app_t *app, int32_t ex_idx_or_neg) {
+static inline void site_navigate_example(site_app_t *app, int32_t ex_idx_or_neg) {
     if (!app || !app->ctx) return;
     int32_t e = ex_idx_or_neg >= 0 ? ex_idx_or_neg : ig_sig_get_i32(app->ctx, app->ex_idx_sig);
     if (e < 0 || (uint32_t)e >= SITE_EX_COUNT) e = 0;
-    int32_t d = ig_sig_get_i32(app->ctx, app->doc_idx_sig);
-    if (d < 0 || (uint32_t)d >= SITE_DOC_COUNT) d = 0;
-    int32_t c = ig_sig_get_i32(app->ctx, app->comp_idx_sig);
-    if (c < 0 || (uint32_t)c >= SITE_COMP_COUNT) c = 0;
-
-    IG_BATCH(app->ctx) {
-        ig_sig_set_i32(app->ctx, app->ex_idx_sig, e);
-        ig_sig_set_i32(app->ctx, app->route_sig, (int32_t)SITE_ROUTE_EXAMPLES);
-    }
-    site_sync_browser_route(app, SITE_ROUTE_EXAMPLES, (uint32_t)d, (uint32_t)c, (uint32_t)e, true);
+    char path[128];
+    snprintf(path, sizeof(path), "/examples/%s", k_site_ex_meta[e].slug);
+    ig_router_go(app->ctx, path);
 }
 
-static void site_apply_hash(site_app_t *app, const char *raw_hash) {
+static inline void site_apply_hash(site_app_t *app, const char *raw_hash) {
     if (!app || !app->ctx || !raw_hash) return;
-    const char *p = raw_hash;
-    while (*p == '#' || *p == '/') p++;
-
-    site_route_t route = SITE_ROUTE_HOME;
-    int32_t doc_idx = ig_sig_get_i32(app->ctx, app->doc_idx_sig);
-    if (doc_idx < 0 || (uint32_t)doc_idx >= SITE_DOC_COUNT) doc_idx = 0;
-    int32_t comp_idx = ig_sig_get_i32(app->ctx, app->comp_idx_sig);
-    if (comp_idx < 0 || (uint32_t)comp_idx >= SITE_COMP_COUNT) comp_idx = 0;
-    int32_t ex_idx = ig_sig_get_i32(app->ctx, app->ex_idx_sig);
-    if (ex_idx < 0 || (uint32_t)ex_idx >= SITE_EX_COUNT) ex_idx = 0;
-
-    if (strncmp(p, "manifesto", 9) == 0) {
-        route = SITE_ROUTE_MANIFESTO;
-    } else if (strncmp(p, "components", 10) == 0) {
-        route = SITE_ROUTE_COMPONENTS;
-        const char *slug = p + 10;
-        while (*slug == '/') slug++;
-        if (*slug == '\0') {
-            comp_idx = 0;
-        } else {
-            const char *eff_slug = (strcmp(slug, "overlays") == 0) ? "overlays-nav" : slug;
-            comp_idx = 0;
-            for (uint32_t i = 0u; i < SITE_COMP_COUNT; i++) {
-                const site_comp_page_t *cp = site_get_comp_page(i);
-                if (cp && strcmp(cp->slug, eff_slug) == 0) {
-                    comp_idx = (int32_t)i;
-                    break;
-                }
-            }
-        }
-    } else if (strncmp(p, "examples", 8) == 0) {
-        route = SITE_ROUTE_EXAMPLES;
-        const char *slug = p + 8;
-        while (*slug == '/') slug++;
-        if (*slug == '\0') {
-            ex_idx = 0;
-        } else {
-            ex_idx = 0;
-            for (uint32_t i = 0u; i < SITE_EX_COUNT; i++) {
-                const site_ex_page_t *ep = site_get_ex_page(i);
-                if (ep && strcmp(ep->slug, slug) == 0) {
-                    ex_idx = (int32_t)i;
-                    break;
-                }
-            }
-        }
-    } else if (strncmp(p, "benchmarks", 10) == 0) {
-        route = SITE_ROUTE_BENCHMARKS;
-    } else if (strncmp(p, "studio", 6) == 0) {
-        route = SITE_ROUTE_STUDIO;
-    } else if (strncmp(p, "docs", 4) == 0) {
-        route = SITE_ROUTE_DOCS;
-        const char *slug = p + 4;
-        while (*slug == '/') slug++;
-        if (*slug != '\0') {
-            const char *eff_slug = slug;
-            if (strcmp(slug, "reactivity") == 0)             eff_slug = "signals";
-            else if (strcmp(slug, "accessibility") == 0)     eff_slug = "wcag";
-            else if (strcmp(slug, "backends-devtools") == 0) eff_slug = "backends";
-            for (uint32_t i = 0u; i < SITE_DOC_COUNT; i++) {
-                const site_doc_page_t *pg = site_get_doc_page(i);
-                if (pg && strcmp(pg->slug, eff_slug) == 0) {
-                    doc_idx = (int32_t)i;
-                    break;
-                }
-            }
-        }
-    } else {
-        route = SITE_ROUTE_HOME;
-    }
-
-    IG_BATCH(app->ctx) {
-        ig_sig_set_i32(app->ctx, app->doc_idx_sig, doc_idx);
-        ig_sig_set_i32(app->ctx, app->comp_idx_sig, comp_idx);
-        ig_sig_set_i32(app->ctx, app->ex_idx_sig, ex_idx);
-        ig_sig_set_i32(app->ctx, app->route_sig, (int32_t)route);
-    }
-#ifdef __wasm__
-    site_sync_browser_route(app, route, (uint32_t)doc_idx, (uint32_t)comp_idx, (uint32_t)ex_idx, false);
-#else
-    site_sync_browser_route(app, route, (uint32_t)doc_idx, (uint32_t)comp_idx, (uint32_t)ex_idx, !app->history_applying);
-#endif
+    ig_router_handle_external(app->ctx, raw_hash);
 }
 
 /* ==================== Shared Flagship UI Primitives ==================== */
@@ -659,7 +552,7 @@ static void site_apply_hash(site_app_t *app, const char *raw_hash) {
 /* Official Stonebreak Labs multi-layer 2D vector crest (32x32 viewBox, 4x MSAA):
  * Dark-basalt rock slabs split by a molten-amber left bolt + electric-cyan split
  * right bolt rising above a glowing molten-amber crescent base. */
-static void site_crest_add_layer(ig_ctx_t *ctx, ig_node_t host,
+static inline void site_crest_add_layer(ig_ctx_t *ctx, ig_node_t host,
                                  const ig_path_t *p, ig_rgba_t fill) {
     ig_node_t v = ig_node_create(ctx, IG_NODE_VECTOR);
     if (ig_node_is_null(v)) return;
@@ -676,7 +569,7 @@ static void site_crest_add_layer(ig_ctx_t *ctx, ig_node_t host,
     ig_node_set_vector_viewbox(ctx, v, 32.0f, 32.0f);
 }
 
-static ig_node_t site_build_brand_emblem(ig_ctx_t *ctx, float size_rem, bool on_accent) {
+static inline ig_node_t site_build_brand_emblem(ig_ctx_t *ctx, float size_rem, bool on_accent) {
     (void)on_accent;
     ig_node_t host = ig_build_box(ctx, &(ig_box_t){
         .layout = { .w = ig_rem(size_rem), .h = ig_rem(size_rem), .no_shrink = true },

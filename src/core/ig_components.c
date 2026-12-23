@@ -1847,6 +1847,7 @@ struct ig_nav_menu_rt {
     ig_nav_item_t    *items;
     char             **owned_labels;
     char             **owned_shortcuts;
+    char             **owned_prefetch;
     ig_nav_item_ud_t *item_uds;
     uint32_t           item_count;
     ig_sig_t          active_sig;
@@ -1893,6 +1894,10 @@ static void ig_nav_menu_cleanup(void *ud) {
     if (rt->owned_shortcuts) {
         for (uint32_t i = 0u; i < rt->item_count; i++) ig_mem_free(&a, rt->owned_shortcuts[i]);
         ig_mem_free(&a, rt->owned_shortcuts);
+    }
+    if (rt->owned_prefetch) {
+        for (uint32_t i = 0u; i < rt->item_count; i++) ig_mem_free(&a, rt->owned_prefetch[i]);
+        ig_mem_free(&a, rt->owned_prefetch);
     }
     ig_mem_free(&a, rt->inline_btns);
     ig_mem_free(&a, rt->inline_lbls);
@@ -2061,6 +2066,7 @@ static void ig_nav_menu_on_item_click(ig_ev_t *ev, void *ud) {
     if (idx >= rt->item_count) return;
     ig_ev_fn fn   = rt->items[idx].on_select;
     void     *cbud = rt->items[idx].ud;
+    const char *ppath = rt->items[idx].prefetch_path;
     ig_sig_t asig = rt->active_sig;
     if (iu->from_menu && !ig_sig_is_null(rt->open_sig)) {
         rt->skip_restore_once = false;
@@ -2070,6 +2076,16 @@ static void ig_nav_menu_on_item_click(ig_ev_t *ev, void *ud) {
         ig_sig_set_i32(ev->ctx, asig, (int32_t)idx);
     }
     if (fn) fn(ev, cbud);
+    else if (ppath && ppath[0] && ev->ctx->router_go) ev->ctx->router_go(ev->ctx, ppath);
+}
+
+static void ig_nav_menu_on_item_prefetch(ig_ev_t *ev, void *ud) {
+    ig_nav_item_ud_t *iu = (ig_nav_item_ud_t *)ud;
+    if (!ev || !ev->ctx || !iu || !iu->rt) return;
+    ig_nav_menu_rt_t *rt = iu->rt;
+    if (iu->index >= rt->item_count) return;
+    const char *pp = rt->items[iu->index].prefetch_path;
+    if (pp && pp[0] && ev->ctx->router_prefetch) ev->ctx->router_prefetch(ev->ctx, pp);
 }
 
 static void ig_nav_menu_on_item_key(ig_ev_t *ev, void *ud) {
@@ -2173,13 +2189,14 @@ ig_node_t ig_build_nav_menu(ig_ctx_t *ctx, const ig_nav_menu_spec_t *spec) {
     rt->items           = (ig_nav_item_t *)ig_mem_calloc(&ctx->alloc, spec->item_count, sizeof(ig_nav_item_t));
     rt->owned_labels    = (char **)ig_mem_calloc(&ctx->alloc, spec->item_count, sizeof(char *));
     rt->owned_shortcuts = (char **)ig_mem_calloc(&ctx->alloc, spec->item_count, sizeof(char *));
+    rt->owned_prefetch  = (char **)ig_mem_calloc(&ctx->alloc, spec->item_count, sizeof(char *));
     rt->inline_btns     = (ig_node_t *)ig_mem_calloc(&ctx->alloc, spec->item_count, sizeof(ig_node_t));
     rt->inline_lbls     = (ig_node_t *)ig_mem_calloc(&ctx->alloc, spec->item_count, sizeof(ig_node_t));
     rt->inline_bars     = (ig_node_t *)ig_mem_calloc(&ctx->alloc, spec->item_count, sizeof(ig_node_t));
     rt->menu_rows       = (ig_node_t *)ig_mem_calloc(&ctx->alloc, spec->item_count, sizeof(ig_node_t));
     rt->menu_checks     = (ig_node_t *)ig_mem_calloc(&ctx->alloc, spec->item_count, sizeof(ig_node_t));
     rt->item_uds        = (ig_nav_item_ud_t *)ig_mem_calloc(&ctx->alloc, (size_t)spec->item_count * 2u, sizeof(ig_nav_item_ud_t));
-    if (!rt->items || !rt->owned_labels || !rt->owned_shortcuts || !rt->inline_btns ||
+    if (!rt->items || !rt->owned_labels || !rt->owned_shortcuts || !rt->owned_prefetch || !rt->inline_btns ||
         !rt->inline_lbls || !rt->inline_bars || !rt->menu_rows || !rt->menu_checks || !rt->item_uds) {
         ig_nav_menu_cleanup(rt);
         return host;
@@ -2193,6 +2210,10 @@ ig_node_t ig_build_nav_menu(ig_ctx_t *ctx, const ig_nav_menu_spec_t *spec) {
         if (spec->items[i].shortcut) {
             rt->owned_shortcuts[i] = ig_strdup_alloc(&ctx->alloc, spec->items[i].shortcut);
             rt->items[i].shortcut  = rt->owned_shortcuts[i];
+        }
+        if (spec->items[i].prefetch_path) {
+            rt->owned_prefetch[i]      = ig_strdup_alloc(&ctx->alloc, spec->items[i].prefetch_path);
+            rt->items[i].prefetch_path = rt->owned_prefetch[i];
         }
     }
 
@@ -2225,6 +2246,10 @@ ig_node_t ig_build_nav_menu(ig_ctx_t *ctx, const ig_nav_menu_spec_t *spec) {
         ig_builder_pop(ctx);
         ig_node_on(ctx, nb, IG_EV_CLICK,    false, ig_nav_menu_on_item_click, &rt->item_uds[i]);
         ig_node_on(ctx, nb, IG_EV_KEY_DOWN, false, ig_nav_menu_on_item_key,   &rt->item_uds[i]);
+        if (rt->items[i].prefetch_path && rt->items[i].prefetch_path[0]) {
+            ig_node_on(ctx, nb, IG_EV_POINTER_ENTER, false, ig_nav_menu_on_item_prefetch, &rt->item_uds[i]);
+            ig_node_on(ctx, nb, IG_EV_FOCUS,         false, ig_nav_menu_on_item_prefetch, &rt->item_uds[i]);
+        }
         rt->inline_btns[i] = nb;
     }
     ig_builder_pop(ctx);
@@ -2358,6 +2383,10 @@ ig_node_t ig_build_nav_menu(ig_ctx_t *ctx, const ig_nav_menu_spec_t *spec) {
             ig_builder_pop(ctx);
 
             ig_node_on(ctx, row, IG_EV_CLICK, false, ig_nav_menu_on_item_click, &rt->item_uds[udi]);
+            if (rt->items[i].prefetch_path && rt->items[i].prefetch_path[0]) {
+                ig_node_on(ctx, row, IG_EV_POINTER_ENTER, false, ig_nav_menu_on_item_prefetch, &rt->item_uds[udi]);
+                ig_node_on(ctx, row, IG_EV_FOCUS,         false, ig_nav_menu_on_item_prefetch, &rt->item_uds[udi]);
+            }
             rt->menu_rows[i] = row;
         }
         ig_builder_pop(ctx);

@@ -2,8 +2,7 @@
 #define IGNI_FLAGSHIP_SITE_VIEW_STUDIO_H
 
 #include "site_state.h"
-#include "site_studio_templates.h"
-#include "site_studio_compiler.h"
+#include "site_data/site_studio_blob_z.h"
 
 /* ==================== Section 6: Real Live In-Browser & Native C11 Studio (#/studio) ==================== */
 
@@ -164,9 +163,11 @@ static void studio_trigger_compile(ig_ctx_t *ctx, site_app_t *app) {
     }
 #endif
 
-    site_studio_compile_and_mount(ctx, app, app->studio_host_scope, app->studio_preview_root,
-                                  ig_str_buf_cstr(&src), src.len,
-                                  studio_on_compile_result, NULL);
+    if (app->studio_compile_fn) {
+        app->studio_compile_fn(ctx, app, app->studio_host_scope, app->studio_preview_root,
+                               ig_str_buf_cstr(&src), src.len,
+                               studio_on_compile_result, NULL);
+    }
     ig_str_buf_free(&src);
 }
 
@@ -303,7 +304,9 @@ static void studio_zoom_effect(ig_ctx_t *ctx, void *ud) {
 static void studio_unmount_cleanup(void *ud) {
     site_app_t *app = (site_app_t *)ud;
     if (!app || !app->ctx) return;
-    site_studio_detach_target(app->ctx, app, app->studio_preview_root);
+    if (app->studio_detach_fn) {
+        app->studio_detach_fn(app->ctx, app, app->studio_preview_root);
+    }
     /* Restore pre-Studio zoom cleanly so navigating away doesn't leave 200% zoom stuck */
     if (app->studio_prev_zoom > 0.5f) {
         const ig_theme_t *th = ig_ctx_theme(app->ctx);
@@ -626,8 +629,33 @@ static void studio_bp_watch_effect(ig_ctx_t *ctx, void *ud) {
     }
 }
 
+static void studio_ensure_init(ig_ctx_t *ctx, site_app_t *app) {
+    if (!ctx || !app || app->studio_inited) return;
+    ig_scope_t sc = ig_scope_is_alive(ctx, app->app_scope) ? app->app_scope : ig_scope_current(ctx);
+    ig_scope_push(ctx, sc);
+
+    app->studio_template_idx  = ig_sig_i32(ctx, 0);
+    app->studio_viewport_mode = ig_sig_i32(ctx, 0);
+    app->studio_zoom_mode     = ig_sig_i32(ctx, 0);
+    app->studio_h_split       = ig_sig_f32(ctx, 0.50f);
+    app->studio_compile_badge = ig_sig_str(ctx, "Ready");
+    app->studio_compile_tone  = ig_sig_i32(ctx, (int32_t)IG_TONE_DEFAULT);
+    app->studio_diag_badge    = ig_sig_str(ctx, "0 errors - 0 lint warnings");
+    app->studio_diag_tone     = ig_sig_i32(ctx, (int32_t)IG_TONE_SUCCESS);
+    app->studio_diag_text     = ig_sig_str(ctx, "Click Compile & Run (Ctrl+Enter) to compile studio.c live.");
+    app->studio_audit_badge   = ig_sig_str(ctx, "PASS \xC2\xB7 0 issues");
+    app->studio_audit_tone    = ig_sig_i32(ctx, (int32_t)IG_TONE_SUCCESS);
+    app->studio_audit_summary = ig_sig_str(ctx, "Nodes mounted: 0  |  Layout passes since mount: 0");
+    app->studio_audit_details = ig_sig_str(ctx, "Click Run WCAG Audit to inspect the live compiled preview.");
+    app->studio_doc           = ig_doc_create(ctx, site_get_studio_template(0u)->source);
+
+    ig_scope_pop(ctx);
+    app->studio_inited = true;
+}
+
 static void studio_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
     site_app_t *app = (site_app_t *)ud;
+    studio_ensure_init(ctx, app);
     const ig_theme_t *th = ig_ctx_theme(ctx);
 
     app->studio_host_scope = ig_scope_current(ctx);

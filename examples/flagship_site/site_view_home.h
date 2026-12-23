@@ -3,6 +3,7 @@
 
 #include "site_state.h"
 #include "site_benchmarks_data.h"
+#include "../../tools/igni_cli_catalog.h"
 #include "site_stonebreak_bg.h"
 #include "site_stage_dots.h"
 #include "site_studio_compiler.h"
@@ -1756,16 +1757,19 @@ static void home_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
 
                     /* Centered CTA Row: Monochrome Solid Primary + Quiet Tonal Surface + Underlined Cyan Link */
                     IG_ROW(&(ig_row_t){ .gap = ig_rem(0.75f), .wrap = true, .align_x = IG_CENTER, .align_y = IG_CENTER }) {
-                        IG_BUTTON(&(ig_btn_t){
+                        ig_node_t studio_cta = IG_BUTTON(&(ig_btn_t){
                             .label = "Try Live C11 Studio",
                             .a11y_label = "Try Live C11 Studio",
                             .variant = IG_BTN_SOLID, .on_click = home_on_go_studio, .ud = app,
                         });
-                        IG_BUTTON(&(ig_btn_t){
+                        ig_router_wire_prefetch(ctx, studio_cta, "/studio");
+
+                        ig_node_t examples_cta = IG_BUTTON(&(ig_btn_t){
                             .label = "Explore Examples",
                             .a11y_label = "Explore Examples",
                             .variant = IG_BTN_SURFACE, .on_click = home_on_go_examples, .ud = app,
                         });
+                        ig_router_wire_prefetch(ctx, examples_cta, "/examples");
 
                         ig_node_t why_link = ig_build_box(ctx, &(ig_box_t){
                             .layout = { .dir = IG_DIR_COL, .align_x = IG_STRETCH, .align_y = IG_CENTER,
@@ -1789,6 +1793,7 @@ static void home_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                         ig_node_on(ctx, why_link, IG_EV_CLICK,         false, home_on_go_manifesto, app);
                         ig_node_on(ctx, why_link, IG_EV_POINTER_ENTER, false, home_on_link_enter,   NULL);
                         ig_node_on(ctx, why_link, IG_EV_POINTER_LEAVE, false, home_on_link_leave,   NULL);
+                        ig_router_wire_prefetch(ctx, why_link, "/manifesto");
                     }
 
                     /* Separated Dogfood Proof Footer + Interactive Built-In C11 Inspector Pill */
@@ -2340,31 +2345,21 @@ static void home_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                                 .cols = compact ? "1fr" : "1fr 1fr",
                                 .gap  = ig_rem(0.45f),
                             }) {
-                                static const char *const k_igni_cmd[10] = {
-                                    "igni init",
-                                    "igni workbench",
-                                    "igni lint",
-                                    "igni verify",
-                                    "igni audit",
-                                    "igni ctl",
-                                    "igni doc",
-                                    "igni doctor",
-                                    "igni schema",
-                                    "igni learn",
+                                #define HOME_CLI_CMD_(name, usage, cli_sum, site_sum)  "igni " #name,
+                                #define HOME_CLI_DESC_(name, usage, cli_sum, site_sum) (site_sum),
+                                static const char *const k_igni_cmd[] = {
+                                    IG_CLI_COMMANDS(HOME_CLI_CMD_)
                                 };
-                                static const char *const k_igni_desc[10] = {
-                                    "Scaffold a hello, dashboard, or editor project",
-                                    "Live .so hot-reload studio with breakpoints, zoom, Inspector & review pins",
-                                    "Catch raw pixels, hard-coded colors, and OS leaks",
-                                    "Test viewports, fractional DPI, font scales, and themes in parallel",
-                                    "Explore controls, WCAG rules, flicker, and roundtrip",
-                                    "Drive live windows (pointer, touch swipe, keys) and diff PNGs",
-                                    "Read offline API docs, widgets, and skills in <2 ms",
-                                    "Verify your toolchain and catch header, doc, or web-shell drift",
-                                    "Export a JSON catalog of all " IG_BENCH_COMPONENT_COUNT_STR " widgets and " IG_BENCH_AUDIT_RULE_COUNT_STR " rules",
-                                    "Turn failed audits into reusable lint guardrails",
+                                static const char *const k_igni_desc[] = {
+                                    IG_CLI_COMMANDS(HOME_CLI_DESC_)
                                 };
-                                for (uint32_t i = 0u; i < 10u; i++) {
+                                #undef HOME_CLI_CMD_
+                                #undef HOME_CLI_DESC_
+                                _Static_assert(sizeof(k_igni_cmd) / sizeof(k_igni_cmd[0]) == IG_BENCH_TOOL_COUNT,
+                                               "k_igni_cmd must stay in sync with IG_BENCH_TOOL_COUNT");
+                                _Static_assert(sizeof(k_igni_desc) / sizeof(k_igni_desc[0]) == IG_BENCH_TOOL_COUNT,
+                                               "k_igni_desc must stay in sync with IG_BENCH_TOOL_COUNT");
+                                for (uint32_t i = 0u; i < (uint32_t)IG_BENCH_TOOL_COUNT; i++) {
                                     IG_BOX(&(ig_box_t){
                                         .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.15f),
                                                     .pad = ig_pad_xy_rem(0.75f, 0.55f), .w = ig_pct(100.0f) },
@@ -2737,9 +2732,10 @@ static void home_igni_agents_sync_(ig_ctx_t *ctx, void *ud) {
 }
 
 void site_home_mount_igni_agents_(ig_ctx_t *ctx, site_app_t *app, ig_node_t parent, bool compact) {
-    static const char *const k_skills[4] = {
+    static const char *const k_skills[5] = {
         "igni-craft",
         "igni-components",
+        "igni-shaders",
         "igni-testing",
         "igni-backends",
     };
@@ -2779,7 +2775,7 @@ void site_home_mount_igni_agents_(ig_ctx_t *ctx, site_app_t *app, ig_node_t pare
             }
 
             IG_ROW(&(ig_row_t){ .gap = ig_rem(0.40f), .wrap = true, .align_y = IG_CENTER, .w = ig_pct(100.0f) }) {
-                for (uint32_t s = 0u; s < 4u; s++) {
+                for (uint32_t s = 0u; s < (uint32_t)(sizeof(k_skills) / sizeof(k_skills[0])); s++) {
                     IG_BOX(&(ig_box_t){
                         .layout = { .pad = ig_pad_xy_rem(0.48f, 0.22f), .max_w = ig_pct(100.0f),
                                     .clip_overflow = true },

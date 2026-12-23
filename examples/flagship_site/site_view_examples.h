@@ -32,7 +32,7 @@ static const site_ex_page_t k_site_ex_pages[SITE_EX_COUNT] = {
     },
 };
 
-static const site_ex_page_t *site_get_ex_page(uint32_t idx) {
+static inline const site_ex_page_t *site_get_ex_page(uint32_t idx) {
     if (idx >= SITE_EX_COUNT) idx = 0u;
     return &k_site_ex_pages[idx];
 }
@@ -75,11 +75,6 @@ static void ex_cleanup_all_timers(void *ud) {
     if (ig_sig_is_alive(app->ctx, app->ex_swamp_playing)) {
         ig_sig_set_bool(app->ctx, app->ex_swamp_playing, false);
     }
-}
-
-static void ex_cleanup_docs(site_app_t *app) {
-    if (!app || !app->ctx) return;
-    ex_cleanup_all_timers(app);
 }
 
 /* ==================== Cubic Bezier Helpers for Live Topology Ribbons ==================== */
@@ -4510,6 +4505,13 @@ static void ex_on_switch_app(ig_ctx_t *ctx, int32_t idx, void *ud) {
 
 static void examples_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
     site_app_t *app = (site_app_t *)ud;
+    if (!app->examples_inited) {
+        ig_scope_t sc = ig_scope_is_alive(ctx, app->app_scope) ? app->app_scope : ig_scope_current(ctx);
+        ig_scope_push(ctx, sc);
+        ex_init_state(ctx, app);
+        ig_scope_pop(ctx);
+        app->examples_inited = true;
+    }
     ig_on_cleanup(ctx, ex_cleanup_all_timers, app);
 
     static const char *const k_app_labels_wide[SITE_EX_COUNT] = {
