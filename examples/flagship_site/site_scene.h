@@ -342,6 +342,8 @@ static void site_on_palette_cmd(ig_ctx_t *ctx, uint32_t id, void *ud) {
         (void)ig_open_url(ctx, "https://github.com/stonebreak-labs/igni");
     } else if (id == 223u) {
         (void)ig_open_url(ctx, "https://stonebreak.dev");
+    } else if (id == 224u) {
+        ig_find_open(app->find);
     }
 }
 
@@ -450,6 +452,7 @@ static void site_app_mount_into(ig_ctx_t *ctx, ig_win_t win, ig_node_t mount_roo
     app->palette   = ig_win_palette(ctx, win);
     app->hints     = ig_win_hints(ctx, win);
     app->inspector = ig_win_inspector(ctx, win);
+    app->find      = ig_win_find(ctx, win);
 
     /* Clear any prior commands on hot-reload before indexing routes, examples, components, docs & theme presets */
     ig_palette_clear_cmds(app->palette);
@@ -479,6 +482,7 @@ static void site_app_mount_into(ig_ctx_t *ctx, ig_win_t win, ig_node_t mount_roo
     ig_palette_add_cmd(app->palette, 212u, "Zoom",  "Font Scale 150%",                  "150%",         site_on_palette_cmd, app);
     ig_palette_add_cmd(app->palette, 220u, "DevTools", "Toggle Vimium Hints",           "Ctrl+J",       site_on_palette_cmd, app);
     ig_palette_add_cmd(app->palette, 221u, "DevTools", "Toggle Element Inspector",      "Ctrl+Shift+I", site_on_palette_cmd, app);
+    ig_palette_add_cmd(app->palette, 224u, "Search",   "Find in Page",                  "Ctrl+F",       site_on_palette_cmd, app);
     ig_palette_add_cmd(app->palette, 222u, "Links",    "Open GitHub Repository",               "GitHub",         site_on_palette_cmd, app);
     ig_palette_add_cmd(app->palette, 223u, "Links",    "Open Stonebreak Labs (stonebreak.dev)", "stonebreak.dev", site_on_palette_cmd, app);
 
@@ -544,7 +548,7 @@ static void site_app_mount_into(ig_ctx_t *ctx, ig_win_t win, ig_node_t mount_roo
                 .style  = { .bg_tok = IG_TOK_NONE, .border_tok = IG_TOK_NONE,
                             .border_w = 0.0f, .elev = IG_ELEV_0, .backdrop_blur = 20.0f,
                             .glass_crystal = false, .z_index = 20 },
-                .role   = IG_A11Y_ROLE_TOOLBAR, .a11y_label = "Primary Navigation",
+                .role   = IG_A11Y_ROLE_BANNER, .a11y_label = "Primary Navigation",
             }) {
                 app->topbar_node = ig_builder_parent(ctx);
                 site_topbar_lbl_rt_t *tbrt = (site_topbar_lbl_rt_t *)ig_scope_calloc(ctx, 1u, sizeof(site_topbar_lbl_rt_t));
@@ -572,6 +576,7 @@ static void site_app_mount_into(ig_ctx_t *ctx, ig_win_t win, ig_node_t mount_roo
                         tbrt->ver_badge  = vb;
                     }
                 }
+                ig_a11y_set_href(ctx, brand_link, "#/");
                 ig_a11y_set_states(ctx, brand_link, IG_A11Y_STATE_FOCUSABLE, true);
                 ig_node_on(ctx, brand_link, IG_EV_CLICK,         false, nav_on_home,        app);
                 ig_node_on(ctx, brand_link, IG_EV_KEY_DOWN,      false, nav_on_brand_key,   app);
@@ -634,6 +639,7 @@ static void site_app_mount_into(ig_ctx_t *ctx, ig_win_t win, ig_node_t mount_roo
 
                     ig_node_t gh = IG_BUTTON(&(ig_btn_t){
                         .a11y_label   = "View Igni on GitHub",
+                        .href         = "https://github.com/stonebreak-labs/igni",
                         .variant      = IG_BTN_SURFACE,
                         .on_click     = nav_on_github,
                         .ud           = app,
@@ -732,6 +738,7 @@ static void site_app_mount_into(ig_ctx_t *ctx, ig_win_t win, ig_node_t mount_roo
             IG_BOX(&(ig_box_t){
                 .layout = { .dir = IG_DIR_COL, .fill = true, .w = ig_pct(100.0f), .h = ig_grow(1.0f) },
                 .style  = { .bg_tok = IG_TOK_NONE, .z_index = 2 },
+                .role   = IG_A11Y_ROLE_MAIN, .a11y_label = "Main Content",
             }) {
                 IG_ROUTER(&(ig_router_t){
                     .routes       = site_routes,

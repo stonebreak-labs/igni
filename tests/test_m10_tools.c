@@ -1321,7 +1321,7 @@ static void test_m11c_playwright_ctl_and_live_workbench(void) {
             "click-label \"Benchmarks\"; "
             "state; "
             "route; "
-            "assert-cursor \"Explore Examples\" crosshair; "
+            "assert-cursor \"Read the Docs\" crosshair; "
             "assert-audit; "
             "assert-cursor \"Inspecting\" pointer; "
             "click-label \"Inspecting\"; "
@@ -1830,9 +1830,9 @@ static void test_m12_workbench_inline_comments(void) {
             "assert-visible \"Commenting\"; "
             "assert-not-visible \"Inspecting\"; "
             "assert-cursor \"Reload\" pointer; "
-            "assert-cursor \"Explore Examples\" crosshair; "
+            "assert-cursor \"Read the Docs\" crosshair; "
             /* 2. Click app button -> opens Composer WITHOUT navigating away from #/ */
-            "click-label \"Explore Examples\"; "
+            "click-label \"Read the Docs\"; "
             "assert-visible \"NEW PIN\"; "
             "route; "
             "type \"Tighten button padding by 4px\"; "
@@ -1875,8 +1875,8 @@ static void test_m12_workbench_inline_comments(void) {
               "wb-comments: Comment mode switches cursor to crosshair over app, pointer over toolbar & enforces Inspector mutual exclusion");
         CHECK(r.out &&
               strstr(r.out, "\"route\":\"#/\"") != NULL &&
-              strstr(r.out, "\"role\":\"button\"") != NULL &&
-              strstr(r.out, "\"label\":\"Explore Examples\"") != NULL &&
+              strstr(r.out, "\"role\":\"link\"") != NULL &&
+              strstr(r.out, "\"label\":\"Read the Docs\"") != NULL &&
               strstr(r.out, "\"rect\":[") != NULL &&
               strstr(r.out, "\"text\":\"Tighten button padding by 4px\"") != NULL,
               "wb-comments: clicking app element opens Composer without navigating and Enter posts pin #1 with exact route/role/label/rect/text");
@@ -1907,7 +1907,7 @@ static void test_m12_workbench_inline_comments(void) {
             CHECK(is_valid_json(buf) &&
                   strstr(buf, "\"reply\":\"Fixed in Round 2\"") != NULL &&
                   strstr(buf, "\"resolved\":true") != NULL &&
-                  strstr(buf, "\"Explore Examples\"") != NULL,
+                  strstr(buf, "\"Read the Docs\"") != NULL,
                   "wb-comments: persisted JSON file is valid RFC 8259 JSON with resolved state & agent reply");
         }
     }
@@ -1952,7 +1952,7 @@ static void test_m12_workbench_inline_comments(void) {
         if (fp) {
             fputs("{\"version\":1,\"next_id\":2,\"comments\":[{\"id\":1,\"resolved\":false,\"route\":\"#/\","
                   "\"dark\":true,\"viewport\":{\"w\":1280.0,\"h\":760.0,\"font_px\":14.0},"
-                  "\"target\":{\"kind\":\"box\",\"role\":\"button\",\"label\":\"Explore Examples\",\"rect\":[100,200,140,40]},"
+                  "\"target\":{\"kind\":\"box\",\"role\":\"link\",\"label\":\"Read the Docs\",\"rect\":[100,200,140,40]},"
                   "\"anchor\":{\"rel_x\":0.5,\"rel_y\":0.5,\"stage_x\":120.0,\"stage_y\":220.0},"
                   "\"text\":\"Caf\\u00e9 \\u2192 \\uD83D\\uDE80 Polish\",\"reply\":\"\",\"snapshot_path\":\"\"}]}\n",
                   fp);

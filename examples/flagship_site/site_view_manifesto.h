@@ -1016,6 +1016,7 @@ static void manifesto_build_sources_grid(ig_ctx_t *ctx, site_app_t *app,
                             ig_node_t obtn = IG_BUTTON(&(ig_btn_t){
                                 .label      = "Open",
                                 .a11y_label = open_a11y,
+                                .href       = k_manifesto_refs[r].url,
                                 .icon       = IG_ICON_ARROW_RIGHT,
                                 .variant    = IG_BTN_TINTED,
                                 .on_click   = manifesto_on_open_source,

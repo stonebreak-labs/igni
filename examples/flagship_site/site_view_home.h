@@ -487,8 +487,8 @@ static void home_on_inspect_key(ig_ev_t *ev, void *ud) {
 }
 
 static void home_mount_ext_link(ig_ctx_t *ctx, site_app_t *app, const char *label,
-                                const char *a11y_label, ig_ev_fn on_click) {
-    (void)site_home_mount_ext_link(ctx, label, a11y_label, IG_BTN_GHOST, false, on_click, app);
+                                const char *a11y_label, const char *href, ig_ev_fn on_click) {
+    (void)site_home_mount_ext_link(ctx, label, a11y_label, href, IG_BTN_GHOST, false, on_click, app);
 }
 
 static void home_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
@@ -567,6 +567,7 @@ static void home_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                             }) {}
                             ig_node_t sb_link = IG_BUTTON(&(ig_btn_t){
                                 .a11y_label = "Visit Stonebreak Labs (stonebreak.dev)",
+                                .href       = "https://stonebreak.dev",
                                 .variant    = IG_BTN_GHOST,
                                 .tone       = IG_TONE_ACCENT,
                                 .on_click   = home_on_open_stonebreak,
@@ -720,6 +721,7 @@ static void home_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                             ig_node_t studio_cta = IG_BUTTON(&(ig_btn_t){
                                 .label = "Try Live C11 Studio",
                                 .a11y_label = "Try Live C11 Studio",
+                                .href = "#/studio",
                                 .variant = IG_BTN_SOLID, .on_click = home_on_go_studio, .ud = app,
                             });
                             ig_router_wire_prefetch(ctx, studio_cta, "/studio");
@@ -727,6 +729,7 @@ static void home_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                             ig_node_t docs_cta = IG_BUTTON(&(ig_btn_t){
                                 .label = "Read the Docs",
                                 .a11y_label = "Read the Docs",
+                                .href = "#/docs",
                                 .variant = IG_BTN_SURFACE, .on_click = home_on_go_docs, .ud = app,
                             });
                             ig_router_wire_prefetch(ctx, docs_cta, "/docs");
@@ -749,6 +752,7 @@ static void home_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                                     .style  = { .bg_tok = IG_TOK_ACCENT_FG, .opacity = 0.45f },
                                 }) {}
                             }
+                            ig_a11y_set_href(ctx, why_link, "#/manifesto");
                             ig_a11y_set_states(ctx, why_link, IG_A11Y_STATE_FOCUSABLE, true);
                             ig_node_on(ctx, why_link, IG_EV_CLICK,         false, home_on_go_manifesto, app);
                             ig_node_on(ctx, why_link, IG_EV_KEY_DOWN,      false, home_on_why_key,      app);
@@ -1082,6 +1086,7 @@ static void home_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                                     ig_node_t cta_studio = IG_BUTTON(&(ig_btn_t){
                                         .label      = "Launch Full Studio",
                                         .a11y_label = "Launch Full C11 Studio from Next Steps",
+                                        .href       = "#/studio",
                                         .icon       = IG_ICON_TERMINAL,
                                         .variant    = IG_BTN_SOLID,
                                         .on_click   = home_on_go_studio,
@@ -1092,6 +1097,7 @@ static void home_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                                     ig_node_t cta_man = IG_BUTTON(&(ig_btn_t){
                                         .label      = "Read the Manifesto",
                                         .a11y_label = "Read the Engineering Manifesto",
+                                        .href       = "#/manifesto",
                                         .icon       = IG_ICON_ARROW_RIGHT,
                                         .variant    = IG_BTN_SURFACE,
                                         .on_click   = home_on_go_manifesto,
@@ -1187,6 +1193,11 @@ static void home_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                                             });
                                         }
                                     }
+                                    {
+                                        char tile_href[48];
+                                        snprintf(tile_href, sizeof(tile_href), "#%s", k_next_cards[ci].path);
+                                        ig_a11y_set_href(ctx, tile, tile_href);
+                                    }
                                     ig_a11y_set_states(ctx, tile, IG_A11Y_STATE_FOCUSABLE, true);
                                     if (duds) {
                                         ig_node_on(ctx, tile, IG_EV_CLICK,         false, home_on_dest_click, &duds[ci]);
@@ -1204,7 +1215,7 @@ static void home_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                             .layout = { .dir = IG_DIR_COL, .align_x = IG_CENTER,
                                         .gap = ig_rem(0.85f), .w = ig_pct(100.0f),
                                         .pad = ig_pad_trbl_rem(0.50f, 0.0f, 0.25f, 0.0f) },
-                            .role   = IG_A11Y_ROLE_REGION, .a11y_label = "Site Footer",
+                            .role   = IG_A11Y_ROLE_CONTENTINFO, .a11y_label = "Site Footer",
                         }) {
                             IG_BOX(&(ig_box_t){
                                 .layout = { .w = ig_pct(100.0f), .h = ig_px(1.0f) },
@@ -1222,14 +1233,16 @@ static void home_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                                     .wrap = true, .align = IG_TEXT_CENTER,
                                 });
 
-                                home_mount_ext_link(ctx, app, "stonebreak.dev", "Visit stonebreak.dev", home_on_open_stonebreak);
+                                home_mount_ext_link(ctx, app, "stonebreak.dev", "Visit stonebreak.dev",
+                                                    "https://stonebreak.dev", home_on_open_stonebreak);
 
                                 IG_TEXT("MIT License", &(ig_text_t){
                                     .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY,
                                     .align = IG_TEXT_CENTER,
                                 });
 
-                                home_mount_ext_link(ctx, app, "GitHub", "Open Igni on GitHub", home_on_open_github);
+                                home_mount_ext_link(ctx, app, "GitHub", "Open Igni on GitHub",
+                                                    "https://github.com/stonebreak-labs/igni", home_on_open_github);
                             }
                         }
                     }

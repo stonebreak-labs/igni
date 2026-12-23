@@ -409,6 +409,7 @@ typedef struct site_app {
     ig_palette_t      *palette;
     ig_hints_t        *hints;
     ig_inspector_t    *inspector;
+    ig_find_t         *find;
 
     /* Top Nav Reactive Highlights, Whole-Page Atmospheric Backdrop & Live Theme Preset Switcher */
     ig_node_t          nav_btns[SITE_NAV_COUNT];

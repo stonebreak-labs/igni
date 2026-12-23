@@ -283,11 +283,12 @@ static void home_igni_agents_sync_(ig_ctx_t *ctx, void *ud) {
 }
 
 static ig_node_t site_home_mount_ext_link(ig_ctx_t *ctx, const char *label, const char *a11y_label,
-                                          ig_btn_variant_t variant, bool monospace,
+                                          const char *href, ig_btn_variant_t variant, bool monospace,
                                           ig_ev_fn on_click, void *ud) {
     ig_ctx_t *_ig_ctx = ctx;
     ig_node_t btn = IG_BUTTON(&(ig_btn_t){
         .a11y_label = a11y_label,
+        .href       = href,
         .variant    = variant,
         .tone       = IG_TONE_ACCENT,
         .on_click   = on_click,
@@ -402,15 +403,17 @@ static ig_node_t site_home_mount_igni_agents(ig_ctx_t *ctx, site_app_t *app, ig_
                     ctx, (size_t)(sizeof(k_skills) / sizeof(k_skills[0])), sizeof(home_igni_skill_ud_t));
                 for (uint32_t s = 0u; s < (uint32_t)(sizeof(k_skills) / sizeof(k_skills[0])); s++) {
                     char tip_buf[96];
+                    char url_buf[192];
                     snprintf(tip_buf, sizeof(tip_buf), "Open skills/%s/SKILL.md on GitHub", k_skills[s]);
+                    snprintf(url_buf, sizeof(url_buf),
+                             "https://github.com/stonebreak-labs/igni/blob/main/skills/%s/SKILL.md", k_skills[s]);
                     if (suds) {
                         suds[s].app   = app;
                         suds[s].skill = k_skills[s];
                     }
                     ig_node_t skill_link = site_home_mount_ext_link(
-                        ctx, k_skills[s], tip_buf, IG_BTN_SURFACE, true,
+                        ctx, k_skills[s], tip_buf, url_buf, IG_BTN_SURFACE, true,
                         home_igni_open_skill_, suds ? &suds[s] : NULL);
-                    ig_a11y_set_role(ctx, skill_link, IG_A11Y_ROLE_LINK);
                     if (app && app->tooltips) {
                         ig_tooltip_attach(app->tooltips, skill_link, tip_buf);
                     }
