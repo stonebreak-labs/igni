@@ -2864,3 +2864,17 @@ void ig_ctx_router_dispatch_chunk_error(ig_ctx_t *ctx, const char *chunk, const 
         ctx->router_on_chunk_error(ctx, chunk, err);
     }
 }
+
+/* ==================== Zero-Cost Backend->Find Queries ==================== */
+
+uint32_t g_ig_find_hooks_registered = 0u;
+
+bool ig_ctx_has_find_win(const ig_ctx_t *ctx, ig_win_t win) {
+    if (!g_ig_find_hooks_registered || !ctx || !ctx->find_has_win) return false;
+    return ctx->find_has_win(ctx, win);
+}
+
+bool ig_ctx_find_is_open(const ig_ctx_t *ctx, ig_win_t win) {
+    if (!g_ig_find_hooks_registered || !ctx || !ctx->find_is_open_win) return false;
+    return ctx->find_is_open_win(ctx, win);
+}

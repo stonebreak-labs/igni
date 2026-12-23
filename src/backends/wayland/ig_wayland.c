@@ -152,6 +152,7 @@ static uint32_t evdev_to_ig_key(const ig_wl_backend_t *be, uint32_t evdev) {
         case KEY_KPMINUS:   return IG_KEY_MINUS;
         case KEY_0:
         case KEY_KP0:       return IG_KEY_0;
+        case KEY_F3:        return IG_KEY_F3;
         default: break;
     }
     if (be && be->xkb_state) {
@@ -2795,6 +2796,7 @@ static bool parse_key_spec(const char *spec, uint32_t *out_key, uint32_t *out_mo
     else if (strcasecmp(p, "PageDown") == 0 || strcasecmp(p, "PgDn") == 0) key = IG_KEY_PAGE_DOWN;
     else if (strcmp(p, "+") == 0 || strcasecmp(p, "Plus") == 0)  key = IG_KEY_PLUS;
     else if (strcmp(p, "-") == 0 || strcasecmp(p, "Minus") == 0) key = IG_KEY_MINUS;
+    else if (strcasecmp(p, "F3") == 0)                      key = IG_KEY_F3;
     else if (strlen(p) == 1u) {
         unsigned char c = (unsigned char)p[0];
         if (c == '0') key = IG_KEY_0;

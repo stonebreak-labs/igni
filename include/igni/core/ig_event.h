@@ -63,6 +63,7 @@ typedef enum {
     IG_KEY_PLUS,
     IG_KEY_MINUS,
     IG_KEY_0,
+    IG_KEY_F3,
     IG_KEY_CHAR = 0x100
 } ig_key_t;
 

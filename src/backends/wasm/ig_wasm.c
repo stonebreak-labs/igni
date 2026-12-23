@@ -1874,6 +1874,16 @@ uint32_t ig_wasm_key(uint32_t key, uint32_t mods, int pressed, const char *txt, 
         }
     }
     ig_win_t target_win = wasm_active_input_win();
+    bool find_consumed = false;
+    if (pressed && ((mods & IG_MOD_ALT) == 0u)) {
+        uint32_t ch = (key >= IG_KEY_CHAR) ? (key - IG_KEY_CHAR) : 0u;
+        if (ch >= 'A' && ch <= 'Z') ch = ch - 'A' + 'a';
+        if (((mods & (IG_MOD_CTRL | IG_MOD_SUPER)) != 0u) && ((mods & IG_MOD_SHIFT) == 0u) && ch == 'f') {
+            find_consumed = ig_ctx_has_find_win(g_ctx, target_win);
+        } else if (key == IG_KEY_F3) {
+            find_consumed = ig_ctx_find_is_open(g_ctx, target_win);
+        }
+    }
     ig_node_t trap_before  = ig_focus_trap_current(g_ctx);
     ig_node_t focus_before = ig_focus_get(g_ctx);
     uint32_t   wins_before  = wasm_count_active_wins();
@@ -1912,7 +1922,9 @@ uint32_t ig_wasm_key(uint32_t key, uint32_t mods, int pressed, const char *txt, 
          key == IG_KEY_HOME || key == IG_KEY_END)) {
         g_a11y_dirty_pending = true;
     }
-    return consumed ? 1u : 0u;
+    uint32_t ret = consumed ? 1u : 0u;
+    if (find_consumed) ret |= 3u; /* bit 0 = consumed, bit 1 = preventDefault (Ctrl/Cmd+F, F3) */
+    return ret;
 }
 
 __attribute__((export_name("ig_wasm_input_text")))

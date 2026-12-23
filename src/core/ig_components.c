@@ -8364,6 +8364,7 @@ static void ig_ta_sync_view(ig_ctx_t *ctx, ig_ta_rt_t *rt) {
         ig_node_set_text_style(ctx, sl->txt_node, rt->monospace ? IG_TYPE_CODE : IG_TYPE_BODY,
                                 IG_TOK_FG_PRIMARY, ig_rgba(0, 0, 0, 0), false);
         ig_node_set_text_n(ctx, sl->txt_node, vstr + vl->byte_start, seg_len);
+        ig_node_set_user_id(ctx, sl->txt_node, ((uint64_t)1u << 63) | (uint64_t)vl->byte_start);
         if (pre_len > 0u && pre_start < vl->byte_end && pre_start + pre_len > vl->byte_start) {
             uint32_t ps0 = pre_start > vl->byte_start ? (pre_start - vl->byte_start) : 0u;
             uint32_t ps1 = (pre_start + (uint32_t)pre_len < vl->byte_end)

@@ -48,6 +48,20 @@ static ig_render_cmd_t *ig_plan_push_cmd(ig_render_plan_t *plan, ig_cmd_kind_t k
     return cmd;
 }
 
+void ig_render_plan_push_highlight_rect(ig_render_plan_t *plan, ig_node_t node,
+                                         ig_rect_t rect, float radius,
+                                         ig_rgba_t fill, float border_w, ig_rgba_t border) {
+    if (!plan || rect.w <= 0.5f || rect.h <= 0.5f) return;
+    ig_render_cmd_t *rc = ig_plan_push_cmd(plan, IG_CMD_RECT, node);
+    if (!rc) return;
+    rc->rect         = rect;
+    rc->radius       = ig_radii_all(radius);
+    rc->bg_kind      = IG_BG_SOLID;
+    rc->color        = fill;
+    rc->border_w     = border_w;
+    rc->border_color = border;
+}
+
 static uint32_t ig_plan_copy_text(ig_render_plan_t *plan, const char *s, uint32_t len) {
     if (!s || len == 0u) return 0u;
     if (plan->text_len + len + 1u > plan->text_cap) {
@@ -631,6 +645,11 @@ static void ig_compile_node(ig_ctx_t *ctx, uint32_t idx, ig_render_plan_t *plan,
             }
         }
 
+        /* Optional Find-in-Page match highlights (0 B when ig_win_find() is unused!) */
+        if (g_ig_find_hooks_registered && ctx->find_emit_highlights) {
+            ctx->find_emit_highlights(ctx, idx, plan);
+        }
+
         ig_render_cmd_t *tc = ig_plan_push_cmd(plan, IG_CMD_TEXT, h);
         if (tc) {
             tc->rect        = lo->rect;
@@ -1009,6 +1028,10 @@ bool ig_render_plan_compile(ig_ctx_t *ctx, ig_win_t win, ig_render_plan_t *plan,
     plan->pointer_y           = ctx->hover_y;
     plan->shader_render_scale = ig_shader_render_scale(ctx);
     ig_vec_mesh_clear(&plan->vec_mesh);
+
+    if (g_ig_find_hooks_registered && ctx->find_pre_compile) {
+        ctx->find_pre_compile(ctx, win);
+    }
 
     ig_compile_node(ctx, ridx, plan, false);
 
