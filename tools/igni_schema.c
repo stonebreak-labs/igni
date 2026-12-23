@@ -7,7 +7,7 @@
 #include <string.h>
 
 /*
- * igni schema — Machine-Readable Queryable JSON Design System & 40-Component Catalog
+ * igni schema — Machine-Readable Queryable JSON Design System & 41-Component Catalog
  *
  * Emits strict RFC 8259 JSON for AI coding agents, IDEs, and automated tooling.
  *
@@ -28,7 +28,7 @@ typedef struct {
     const char *summary;
 } schema_comp_t;
 
-static const schema_comp_t k_catalog[40] = {
+static const schema_comp_t k_catalog[41] = {
     { "Button",            "IG_BUTTON",              "Controls",     "buttons",      "button",      "6 semantic variants with WCAG auto-ink, reactive label_sig/tone_sig/disabled_sig & tactile states" },
     { "Icon Button",       "IG_ICON_BUTTON",         "Controls",     "buttons",      "button",      "Square icon action enforcing WCAG 2.5.8 target sizing and mandatory a11y_label" },
     { "Badge",             "IG_BADGE",               "Controls",     "buttons",      "text",        "Semantic tone pill supporting static text or reactive label_sig/tone_sig bindings" },
@@ -47,6 +47,7 @@ static const schema_comp_t k_catalog[40] = {
     { "Code Block",        "IG_CODE_BLOCK",          "Text & Code",  "text-inputs",  "region",      "Drag-selectable copyable syntax-highlighted code block with WCAG AA+ tokens" },
     { "Shell Command",     "IG_SHELL_CMD",           "Text & Code",  "text-inputs",  "region",      "Compact terminal strip with shell syntax highlighting, horizontal scroll & one-click copy" },
     { "Prose",             "IG_PROSE",               "Text & Code",  "prose",        "text",        "Inline backtick code-chip prose with 88% optical scale, reserved pill insets, clickable Quick-Doc links & per-span WCAG contrast audit" },
+    { "Router",            "IG_ROUTER",              "Layout & Nav", "layout-nav",   "region",      "Declarative Hash/History router with :param matching, #anchor scroll, Back/Forward history & lazy shared-memory WASM chunks" },
     { "Responsive Nav Menu","IG_NAV_MENU",           "Layout & Nav", "layout-nav",   "menu",        "Single-row inline nav bar that swaps cleanly to an accessible Hamburger popover below collapse_rem or breakpoint" },
     { "Tabs",              "IG_TABS",                "Layout & Nav", "layout-nav",   "tablist",     "ARIA tab bar driving IG_SWITCH scopes cleanly on selection" },
     { "Breadcrumbs",       "IG_BREADCRUMBS",         "Layout & Nav", "layout-nav",   "region",      "Interactive hierarchical path strip with click callbacks per segment" },
@@ -131,8 +132,8 @@ static const char *const k_cli_json =
     "    {\"name\": \"igni audit\", \"summary\": \"1-command multi-route headless audit + Dark<->Light roundtrip + anti-flicker + --explore zero-script stateful WCAG 2.2 AA UI explorer\"},\n"
     "    {\"name\": \"igni ctl\", \"summary\": \"Playwright-grade pure-C11 live driver & one-command headless runner (run, dpi, locators, hover-label, move-sweep, drag-label, touch-down/move/up/cancel, touch-tap, touch-swipe, wait, screenshot-node, screenshot-full, comments, assertions, trace, PNG diff/filmstrip)\"},\n"
     "    {\"name\": \"igni workbench\", \"summary\": \"Primary igni workbench-first live hot-reload co-development studio (<2ms .so reloads, inotify auto-rebuild, breakpoint/zoom/theme toggles, Element Inspector, inline review comments & live --ctl-sock collaboration)\"},\n"
-    "    {\"name\": \"igni doc\", \"summary\": \"<2ms terminal reference for docs, all 40 components & all 4 agent skills (list, api, show, search, skills)\"},\n"
-    "    {\"name\": \"igni schema\", \"summary\": \"Queryable RFC 8259 JSON schema & 40-component catalog (--component, --tokens, --cli, --audit-rules, --compact)\"},\n"
+    "    {\"name\": \"igni doc\", \"summary\": \"<2ms terminal reference for docs, all 41 components & all 5 agent skills (list, api, show, search, skills)\"},\n"
+    "    {\"name\": \"igni schema\", \"summary\": \"Queryable RFC 8259 JSON schema & 41-component catalog (--component, --tokens, --cli, --audit-rules, --compact)\"},\n"
     "    {\"name\": \"igni doctor\", \"summary\": \"Local toolchain diagnostics, --check-drift zero-Clay/zero-drift auditor & Web-Shell structural hygiene checks (100dvh, visualViewport, overscroll-behavior, physPx text parity, Thin-Host touch law)\"},\n"
     "    {\"name\": \"igni learn\", \"summary\": \"Failure-to-guardrail JSONL ledger (ingest, propose) generating SKILL.md & test proposals\"}\n"
     "  ]\n"
@@ -191,10 +192,10 @@ static const char *const k_full_head_parts[] = {
     "    {\"id\": \"IG_PRESET_STONEBREAK_LIGHT\", \"alias\": \"IG_PRESET_ALABASTER_LIGHT\", \"name\": \"Stonebreak Light\", \"mode\": \"light\", \"base\": \"#f8f9ff\", \"card\": \"#ffffff\", \"elevated\": \"#e6e8ef\", \"accent\": \"#006689\", \"description\": \"Cool Alabaster surfaces with Deep Cyan & Burnt Amber accents (default light)\"},\n"
     "    {\"id\": \"IG_PRESET_WARM_PAPER\", \"name\": \"Warm Paper\", \"mode\": \"light\", \"base\": \"#f5f2eb\", \"card\": \"#fffdf9\", \"elevated\": \"#ede8de\", \"accent\": \"#b43e14\", \"description\": \"Editorial warm ivory surfaces with terracotta ink\"}\n"
     "  ],\n"
-    "  \"component_count\": 40,\n"
+    "  \"component_count\": 41,\n"
     "  \"components\": {\n"
     "    \"containers\": [\"IG_BOX\", \"IG_ROW\", \"IG_COL\", \"IG_GRID\", \"IG_SCROLL\", \"IG_CARD\", \"IG_ACCORDION\", \"IG_SPLIT_PANE\"],\n"
-    "    \"controls\": [\"IG_BUTTON\", \"IG_ICON_BUTTON\", \"IG_BADGE\", \"IG_CHIP_FLOW\", \"IG_CHECKBOX\", \"IG_TOGGLE_SWITCH\", \"IG_RADIO_GROUP\", \"IG_SLIDER\", \"IG_SLIDER_V\", \"IG_NAV_MENU\", \"IG_TABS\", \"IG_SEGMENTED\", \"IG_SELECT\", \"IG_PROGRESS_BAR\", \"IG_PROGRESS_RING\", \"IG_BREADCRUMBS\"],\n"
+    "    \"controls\": [\"IG_BUTTON\", \"IG_ICON_BUTTON\", \"IG_BADGE\", \"IG_CHIP_FLOW\", \"IG_CHECKBOX\", \"IG_TOGGLE_SWITCH\", \"IG_RADIO_GROUP\", \"IG_SLIDER\", \"IG_SLIDER_V\", \"IG_ROUTER\", \"IG_NAV_MENU\", \"IG_TABS\", \"IG_SEGMENTED\", \"IG_SELECT\", \"IG_PROGRESS_BAR\", \"IG_PROGRESS_RING\", \"IG_BREADCRUMBS\"],\n"
     "    \"text\": [\"IG_TEXTFIELD\", \"IG_TEXTAREA\", \"IG_CODE_EDITOR\", \"IG_CODE_BLOCK\", \"IG_SHELL_CMD\", \"IG_PROSE\"],\n"
     "    \"data\": [\"IG_KV_ROW\", \"IG_TABLE\", \"IG_SPARKLINE\", \"IG_VLIST\", \"IG_TREE\", \"IG_DND_LIST\"],\n"
     "    \"overlays_nav\": [\"IG_MODAL\", \"IG_DRAWER\", \"IG_POPOVER\", \"ig_win_menu\", \"ig_win_tooltips\", \"ig_win_toasts\", \"ig_win_palette\", \"ig_win_hints\", \"ig_win_inspector\"],\n"

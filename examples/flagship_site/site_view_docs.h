@@ -1378,9 +1378,10 @@ static void doc_short_mount_code(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
 }
 
 /* ── Mount the Contextual Live Demo for Doc Chapter `idx` ── */
-static void docs_mount_embedded_demo(ig_ctx_t *ctx, site_app_t *app, uint32_t idx) {
+static void docs_mount_embedded_demo_ex(ig_ctx_t *ctx, site_app_t *app, uint32_t idx,
+                                        const site_doc_page_t *pg_override) {
     ig_ctx_t *_ig_ctx = ctx;
-    const site_doc_page_t *pg = site_get_doc_page(idx);
+    const site_doc_page_t *pg = pg_override ? pg_override : site_get_doc_page(idx);
     float win_w = 1280.0f, win_h = 800.0f;
     ig_win_size(ctx, app->win, &win_w, &win_h);
     bool compact = (ig_breakpoint(ig_ctx_tokens(ctx), win_w) <= IG_BP_SM);
@@ -1741,12 +1742,13 @@ static void docs_mount_embedded_demo(ig_ctx_t *ctx, site_app_t *app, uint32_t id
                             { "Target", 1.15f, false }, { "Graphics & Windows", 1.35f, false },
                             { "Fonts", 1.05f, false }, { "Measured Size", 1.25f, false }
                         };
-                        static const char *const k_br[3 * 4] = {
-                            "Native Linux",  "Wayland + Vulkan GPU",    "System desktop fonts", IG_BENCH_HELLO_LINUX_STR " (Hello app)",
-                            "WebAssembly",   "WebGPU + WebGL2 fallback","Browser UI & Mono",    IG_BENCH_HELLO_WASM_BR_FULL_STR " (Hello)",
-                            "Static CI CLI", "Headless pure C11",       "Zero runtime deps",    IG_BENCH_IGNI_MUSL_STR " (igni CLI)",
+                        static const char *const k_br[4 * 4] = {
+                            "Core Engine",         "Headless pure C11",        "Zero OS/GPU deps",   IG_BENCH_CORE_WASM_BR_STR " br (" IG_BENCH_CORE_WASM_RAW_STR " raw)",
+                            "Hello (Tree-Shaken)", "Wayland+Vulkan / WebGPU",  "System / Browser",   IG_BENCH_HELLO_WASM_BR_STR " br / " IG_BENCH_HELLO_LINUX_STR " Linux",
+                            "Multi-Route Web",     "ROUTER + " IG_BENCH_SITE_CHUNK_COUNT_STR " lazy chunks", "All " IG_BENCH_COMPONENT_COUNT_STR " widgets", IG_BENCH_SITE_WASM_BR_STR " br + " IG_BENCH_SITE_CHUNK_MIN_BR_STR "-" IG_BENCH_SITE_CHUNK_MAX_BR_STR " chunks",
+                            "Static igni CLI",     "Headless static musl",     "Zero runtime deps",  IG_BENCH_IGNI_MUSL_STR " (all " IG_BENCH_TOOL_COUNT_STR " tools)",
                         };
-                        IG_TABLE(&(ig_table_t){ .cols = k_bc, .col_count = 4u, .cells = k_br, .row_count = 3u, .a11y_label = "Build targets and measured sizes" });
+                        IG_TABLE(&(ig_table_t){ .cols = k_bc, .col_count = 4u, .cells = k_br, .row_count = 4u, .a11y_label = "Build targets and measured sizes" });
                     }
                 }
                 break;
@@ -2181,6 +2183,136 @@ static void docs_mount_api_reference_page(ig_ctx_t *ctx, ig_node_t parent, site_
     }
 }
 
+static void docs_mount_chapter_body(ig_ctx_t *ctx, site_app_t *app, uint32_t idx,
+                                    const site_doc_page_t *pg, const site_doc_guide_t *guide,
+                                    bool compact) {
+    ig_ctx_t *_ig_ctx = ctx;
+
+    /* 2. Chapter Title, Subtitle & Clickable-Symbol Editorial Lead */
+    IG_COL(&(ig_col_t){ .gap = ig_rem(0.60f), .w = ig_pct(100.0f) }) {
+        ig_node_t h1 = IG_TEXT(pg->title, &(ig_text_t){
+            .role = IG_TYPE_H1, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true,
+        });
+        ig_a11y_set_role(ctx, h1, IG_A11Y_ROLE_HEADING);
+        ig_a11y_set_heading_level(ctx, h1, 1u);
+        docs_mount_prose(ctx, pg->subtitle, IG_TYPE_BODY, IG_TOK_FG_PRIMARY);
+        docs_mount_prose(ctx, pg->lead, IG_TYPE_BODY, IG_TOK_FG_SECONDARY);
+        if (pg->body_a && pg->body_a[0]) {
+            docs_mount_prose(ctx, pg->body_a, IG_TYPE_BODY, IG_TOK_FG_SECONDARY);
+        }
+    }
+
+    /* Optional Quick Shell Command Bar (ONLY for real starter terminal commands) */
+    if (guide->shell_cmd && guide->shell_cmd[0]) {
+        char cmd_a11y[64];
+        snprintf(cmd_a11y, sizeof(cmd_a11y), "Copy %s command", pg->slug);
+        IG_SHELL_CMD(&(ig_shell_cmd_t){
+            .cmd             = guide->shell_cmd,
+            .desc            = guide->shell_desc,
+            .a11y_label      = cmd_a11y,
+            .show_copy_toast = true,
+        });
+    }
+
+    /* 3. Airy Technical-Handbook Editorial Flow (Hairline Dividers, Zero Nested Card Slop!) */
+    IG_COL(&(ig_col_t){ .gap = ig_rem(1.10f), .w = ig_pct(100.0f) }) {
+        ig_node_t sh2 = IG_TEXT(guide->steps_heading, &(ig_text_t){
+            .role = IG_TYPE_H2, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true,
+        });
+        ig_a11y_set_role(ctx, sh2, IG_A11Y_ROLE_HEADING);
+        ig_a11y_set_heading_level(ctx, sh2, 2u);
+
+        for (uint32_t si = 0u; si < guide->step_count && si < SITE_DOC_MAX_STEPS; si++) {
+            const site_doc_step_t *st = &guide->steps[si];
+            if (si > 0u) {
+                IG_BOX(&(ig_box_t){
+                    .layout = { .w = ig_pct(100.0f), .h = ig_px(1.0f), .no_shrink = true },
+                    .style  = { .bg_tok = IG_TOK_BORDER_SUBTLE, .opacity = 0.42f },
+                }) {}
+            }
+            IG_COL(&(ig_col_t){ .gap = ig_rem(0.48f), .w = ig_pct(100.0f) }) {
+                IG_ROW(&(ig_row_t){ .gap = ig_rem(0.55f), .align_y = IG_CENTER,
+                                      .w = ig_pct(100.0f) }) {
+                    IG_TEXT(st->num, &(ig_text_t){
+                        .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_ACCENT_FG,
+                        .monospace = true, .no_shrink = true, .non_selectable = true,
+                    });
+                    ig_node_t sh3 = docs_mount_prose(ctx, st->title, IG_TYPE_H3, IG_TOK_FG_PRIMARY);
+                    if (!ig_node_is_null(sh3)) {
+                        ig_layout_in_t hli = *ig_node_get_layout(ctx, sh3);
+                        hli.width     = ig_grow(1.0f);
+                        hli.flex_grow = 1.0f;
+                        ig_node_set_layout(ctx, sh3, &hli);
+                    }
+                    ig_a11y_set_role(ctx, sh3, IG_A11Y_ROLE_HEADING);
+                    ig_a11y_set_heading_level(ctx, sh3, 3u);
+                }
+                docs_mount_prose(ctx, st->body, IG_TYPE_BODY, IG_TOK_FG_SECONDARY);
+                if (st->shell_cmd && st->shell_cmd[0]) {
+                    char sa11y[64];
+                    snprintf(sa11y, sizeof(sa11y), "Copy step %s command", st->num);
+                    IG_SHELL_CMD(&(ig_shell_cmd_t){
+                        .cmd             = st->shell_cmd,
+                        .a11y_label      = sa11y,
+                        .show_copy_toast = true,
+                    });
+                }
+                if (st->code && st->code[0]) {
+                    site_build_code_card(ctx, app, st->code_title ? st->code_title : "snippet.c", st->code);
+                }
+            }
+        }
+    }
+
+    /* Hairline divider before full example */
+    IG_BOX(&(ig_box_t){
+        .layout = { .w = ig_pct(100.0f), .h = ig_px(1.0f), .no_shrink = true },
+        .style  = { .bg_tok = IG_TOK_BORDER_SUBTLE, .opacity = 0.45f },
+    }) {}
+
+    /* 4. Complete Copyable Pure-C11 Example */
+    IG_COL(&(ig_col_t){ .gap = ig_rem(0.60f), .w = ig_pct(100.0f) }) {
+        ig_node_t ch2 = docs_mount_prose(ctx, pg->heading_b, IG_TYPE_H2, IG_TOK_FG_PRIMARY);
+        ig_a11y_set_role(ctx, ch2, IG_A11Y_ROLE_HEADING);
+        ig_a11y_set_heading_level(ctx, ch2, 2u);
+        docs_mount_prose(ctx, pg->body_b, IG_TYPE_BODY, IG_TOK_FG_SECONDARY);
+        site_build_code_card(ctx, app, pg->code_title, pg->code_snippet);
+    }
+
+    /* 5. Warm-Amber "Watch Out For" Gotcha Callout Strip */
+    if (guide->gotcha_title && guide->gotcha_body) {
+        IG_BOX(&(ig_box_t){
+            .layout = { .dir = IG_DIR_ROW, .align_y = IG_STRETCH,
+                        .gap = ig_rem(compact ? 0.45f : 0.75f), .w = ig_pct(100.0f),
+                        .pad = compact ? ig_pad_xy_rem(0.45f, 0.65f)
+                                       : ig_pad_xy_rem(1.05f, 0.85f) },
+            .style  = { .bg_tok = IG_TOK_SURFACE_ELEVATED, .border_tok = IG_TOK_NONE,
+                        .border_w = 0.0f, .radius_rem = 0.55f },
+        }) {
+            IG_BOX(&(ig_box_t){
+                .layout = { .w = ig_px(2.0f), .min_h = ig_rem(1.5f), .no_shrink = true },
+                .style  = { .bg_tok = IG_TOK_WARNING_FG, .radius_rem = 0.10f },
+            }) {}
+            IG_COL(&(ig_col_t){ .gap = ig_rem(0.32f), .w = ig_grow(1.0f) }) {
+                IG_ROW(&(ig_row_t){ .gap = ig_rem(0.45f), .align_y = IG_CENTER, .wrap = true }) {
+                    IG_ICON(IG_ICON_WARNING, &(ig_icon_spec_t){
+                        .size_rem = 0.95f, .fg_tok = IG_TOK_WARNING_FG,
+                    });
+                    IG_TEXT("WATCH OUT FOR", &(ig_text_t){
+                        .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_WARNING_FG,
+                        .monospace = true, .non_selectable = true,
+                    });
+                }
+                docs_mount_prose(ctx, guide->gotcha_title, IG_TYPE_H3, IG_TOK_FG_PRIMARY);
+                docs_mount_prose(ctx, guide->gotcha_body, IG_TYPE_BODY, IG_TOK_FG_SECONDARY);
+            }
+        }
+    }
+
+    /* 6. Contextual Live Interactive Demo */
+    docs_mount_embedded_demo_ex(ctx, app, idx, pg);
+}
+
 static void docs_mount_page_content(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
     site_app_t *app = (site_app_t *)ud;
     int32_t idx_i = ig_sig_get_i32(ctx, app->doc_idx_sig);
@@ -2237,129 +2369,7 @@ static void docs_mount_page_content(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                         }
                     }
 
-                    /* 2. Chapter Title, Subtitle & Clickable-Symbol Editorial Lead */
-                    IG_COL(&(ig_col_t){ .gap = ig_rem(0.60f), .w = ig_pct(100.0f) }) {
-                        ig_node_t h1 = IG_TEXT(pg->title, &(ig_text_t){
-                            .role = IG_TYPE_H1, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true,
-                        });
-                        ig_a11y_set_role(ctx, h1, IG_A11Y_ROLE_HEADING);
-                        ig_a11y_set_heading_level(ctx, h1, 1u);
-                        docs_mount_prose(ctx, pg->subtitle, IG_TYPE_BODY, IG_TOK_FG_PRIMARY);
-                        docs_mount_prose(ctx, pg->lead, IG_TYPE_BODY, IG_TOK_FG_SECONDARY);
-                        if (pg->body_a && pg->body_a[0]) {
-                            docs_mount_prose(ctx, pg->body_a, IG_TYPE_BODY, IG_TOK_FG_SECONDARY);
-                        }
-                    }
-
-                    /* Optional Quick Shell Command Bar (ONLY for real starter terminal commands) */
-                    if (guide->shell_cmd && guide->shell_cmd[0]) {
-                        char cmd_a11y[64];
-                        snprintf(cmd_a11y, sizeof(cmd_a11y), "Copy %s command", pg->slug);
-                        IG_SHELL_CMD(&(ig_shell_cmd_t){
-                            .cmd             = guide->shell_cmd,
-                            .desc            = guide->shell_desc,
-                            .a11y_label      = cmd_a11y,
-                            .show_copy_toast = true,
-                        });
-                    }
-
-                    /* 3. Airy Technical-Handbook Editorial Flow (Hairline Dividers, Zero Nested Card Slop!) */
-                    IG_COL(&(ig_col_t){ .gap = ig_rem(1.10f), .w = ig_pct(100.0f) }) {
-                        ig_node_t sh2 = IG_TEXT(guide->steps_heading, &(ig_text_t){
-                            .role = IG_TYPE_H2, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true,
-                        });
-                        ig_a11y_set_role(ctx, sh2, IG_A11Y_ROLE_HEADING);
-                        ig_a11y_set_heading_level(ctx, sh2, 2u);
-
-                        for (uint32_t si = 0u; si < guide->step_count && si < SITE_DOC_MAX_STEPS; si++) {
-                            const site_doc_step_t *st = &guide->steps[si];
-                            if (si > 0u) {
-                                IG_BOX(&(ig_box_t){
-                                    .layout = { .w = ig_pct(100.0f), .h = ig_px(1.0f), .no_shrink = true },
-                                    .style  = { .bg_tok = IG_TOK_BORDER_SUBTLE, .opacity = 0.42f },
-                                }) {}
-                            }
-                            IG_COL(&(ig_col_t){ .gap = ig_rem(0.48f), .w = ig_pct(100.0f) }) {
-                                IG_ROW(&(ig_row_t){ .gap = ig_rem(0.55f), .align_y = IG_CENTER,
-                                                      .w = ig_pct(100.0f) }) {
-                                    IG_TEXT(st->num, &(ig_text_t){
-                                        .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_ACCENT_FG,
-                                        .monospace = true, .no_shrink = true, .non_selectable = true,
-                                    });
-                                    ig_node_t sh3 = docs_mount_prose(ctx, st->title, IG_TYPE_H3, IG_TOK_FG_PRIMARY);
-                                    if (!ig_node_is_null(sh3)) {
-                                        ig_layout_in_t hli = *ig_node_get_layout(ctx, sh3);
-                                        hli.width     = ig_grow(1.0f);
-                                        hli.flex_grow = 1.0f;
-                                        ig_node_set_layout(ctx, sh3, &hli);
-                                    }
-                                    ig_a11y_set_role(ctx, sh3, IG_A11Y_ROLE_HEADING);
-                                    ig_a11y_set_heading_level(ctx, sh3, 3u);
-                                }
-                                docs_mount_prose(ctx, st->body, IG_TYPE_BODY, IG_TOK_FG_SECONDARY);
-                                if (st->shell_cmd && st->shell_cmd[0]) {
-                                    char sa11y[64];
-                                    snprintf(sa11y, sizeof(sa11y), "Copy step %s command", st->num);
-                                    IG_SHELL_CMD(&(ig_shell_cmd_t){
-                                        .cmd             = st->shell_cmd,
-                                        .a11y_label      = sa11y,
-                                        .show_copy_toast = true,
-                                    });
-                                }
-                                if (st->code && st->code[0]) {
-                                    site_build_code_card(ctx, app, st->code_title ? st->code_title : "snippet.c", st->code);
-                                }
-                            }
-                        }
-                    }
-
-                    /* Hairline divider before full example */
-                    IG_BOX(&(ig_box_t){
-                        .layout = { .w = ig_pct(100.0f), .h = ig_px(1.0f), .no_shrink = true },
-                        .style  = { .bg_tok = IG_TOK_BORDER_SUBTLE, .opacity = 0.45f },
-                    }) {}
-
-                    /* 4. Complete Copyable Pure-C11 Example */
-                    IG_COL(&(ig_col_t){ .gap = ig_rem(0.60f), .w = ig_pct(100.0f) }) {
-                        ig_node_t ch2 = docs_mount_prose(ctx, pg->heading_b, IG_TYPE_H2, IG_TOK_FG_PRIMARY);
-                        ig_a11y_set_role(ctx, ch2, IG_A11Y_ROLE_HEADING);
-                        ig_a11y_set_heading_level(ctx, ch2, 2u);
-                        docs_mount_prose(ctx, pg->body_b, IG_TYPE_BODY, IG_TOK_FG_SECONDARY);
-                        site_build_code_card(ctx, app, pg->code_title, pg->code_snippet);
-                    }
-
-                    /* 5. Warm-Amber "Watch Out For" Gotcha Callout Strip */
-                    if (guide->gotcha_title && guide->gotcha_body) {
-                        IG_BOX(&(ig_box_t){
-                            .layout = { .dir = IG_DIR_ROW, .align_y = IG_STRETCH,
-                                        .gap = ig_rem(compact ? 0.45f : 0.75f), .w = ig_pct(100.0f),
-                                        .pad = compact ? ig_pad_xy_rem(0.45f, 0.65f)
-                                                       : ig_pad_xy_rem(1.05f, 0.85f) },
-                            .style  = { .bg_tok = IG_TOK_SURFACE_ELEVATED, .border_tok = IG_TOK_NONE,
-                                        .border_w = 0.0f, .radius_rem = 0.55f },
-                        }) {
-                            IG_BOX(&(ig_box_t){
-                                .layout = { .w = ig_px(2.0f), .min_h = ig_rem(1.5f), .no_shrink = true },
-                                .style  = { .bg_tok = IG_TOK_WARNING_FG, .radius_rem = 0.10f },
-                            }) {}
-                            IG_COL(&(ig_col_t){ .gap = ig_rem(0.32f), .w = ig_grow(1.0f) }) {
-                                IG_ROW(&(ig_row_t){ .gap = ig_rem(0.45f), .align_y = IG_CENTER, .wrap = true }) {
-                                    IG_ICON(IG_ICON_WARNING, &(ig_icon_spec_t){
-                                        .size_rem = 0.95f, .fg_tok = IG_TOK_WARNING_FG,
-                                    });
-                                    IG_TEXT("WATCH OUT FOR", &(ig_text_t){
-                                        .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_WARNING_FG,
-                                        .monospace = true, .non_selectable = true,
-                                    });
-                                }
-                                docs_mount_prose(ctx, guide->gotcha_title, IG_TYPE_H3, IG_TOK_FG_PRIMARY);
-                                docs_mount_prose(ctx, guide->gotcha_body, IG_TYPE_BODY, IG_TOK_FG_SECONDARY);
-                            }
-                        }
-                    }
-
-                    /* 6. Contextual Live Interactive Demo */
-                    docs_mount_embedded_demo(ctx, app, idx);
+                    docs_mount_chapter_body(ctx, app, idx, pg, guide, compact);
 
                     /* 7. Prev / Next Chapter Course Footer */
                     IG_ROW(&(ig_row_t){ .gap = ig_rem(0.75f), .align_x = IG_SPACE_BETWEEN,

@@ -1063,7 +1063,7 @@ int main(int argc, char **argv) {
 
     double   lint_ms = 0.0, doc_ms = 0.0, schema_ms = 0.0, doctor_ms = 0.0;
     uint32_t lint_files = 0u;
-    uint32_t comp_count = 40u, tool_count = 10u, audit_rule_count = 15u;
+    uint32_t comp_count = 41u, tool_count = 11u, audit_rule_count = 15u;
     uint32_t icon_count = count_builtin_icons();
     uint32_t skill_count = count_agent_skills();
     uint32_t api_sym_count = parse_api_sym_count();

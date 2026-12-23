@@ -13,9 +13,11 @@ description: >-
 
 # Igni Testing Playbook
 
-Every test, hot-reload, shader, and verification tool in Igni ships inside **one compiled pure-C11 binary (`bin/igni`, plus `430 KB` static `bin/musl/igni` for CI)** with machine-readable `--json` output — **zero browser, zero Node, and zero Python**.
+Every test, hot-reload, shader, and verification tool in Igni ships inside **one compiled pure-C11 binary (`bin/igni`, plus `446 KB` static `bin/musl/igni` for CI)** with machine-readable `--json` output — **zero browser, zero Node, and zero Python**.
 
 Start UI work inside **`igni workbench`** so humans and agents share one live visual canvas, then let `igni lint`, `igni verify`, `igni audit`, `igni ctl`, and `igni doctor --check-drift` act as the automated mechanical safety net around the studio.
+
+> **App Workflow vs. Igni Repository:** App developers stay directly inside the `igni` CLI (`igni workbench`, `igni shader`, `igni lint`, `igni verify`, `igni audit`, `igni ctl`, `igni doctor`) paired with plain `cc`, `pkg-config`, CMake, or their own `Makefile`. Targets like `make check` and `make flagship-mod` apply only inside Igni's own repository.
 
 ---
 

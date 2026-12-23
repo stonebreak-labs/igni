@@ -366,10 +366,11 @@ static void test_schema_catalog(void) {
         json_skip_ws(&p);
         CHECK(valid && *p == '\0', "igni schema output is strictly valid RFC 8259 JSON");
 
-        /* Verify all 40 components in catalog (including IG_PROSE, IG_TEXTAREA, Shader Canvas & Responsive Nav Menu) */
-        CHECK(strstr(sr.out, "\"component_count\": 40") != NULL, "schema declares component_count: 40");
-        CHECK(count_substr(sr.out, "\"wiki_slug\":") == 40u, "schema catalog exposes exact 40 retained components");
+        /* Verify all 41 components in catalog (including IG_PROSE, IG_TEXTAREA, IG_ROUTER, Shader Canvas & Responsive Nav Menu) */
+        CHECK(strstr(sr.out, "\"component_count\": 41") != NULL, "schema declares component_count: 41");
+        CHECK(count_substr(sr.out, "\"wiki_slug\":") == 41u, "schema catalog exposes exact 41 retained components");
         CHECK(strstr(sr.out, "\"IG_SHADER_CANVAS\"") != NULL, "schema exposes IG_SHADER_CANVAS");
+        CHECK(strstr(sr.out, "\"IG_ROUTER\"") != NULL, "schema exposes IG_ROUTER");
         CHECK(strstr(sr.out, "\"IG_NAV_MENU\"") != NULL, "schema exposes IG_NAV_MENU");
         CHECK(strstr(sr.out, "\"IG_PROSE\"") != NULL, "schema exposes IG_PROSE");
         CHECK(strstr(sr.out, "\"IG_TEXTAREA\"") != NULL, "schema exposes IG_TEXTAREA");
@@ -915,7 +916,7 @@ static void test_m4_all_21_routes_fuzz(void) {
         "Components, Events & Overlays",
         "Routing, History & WASM Code-Splitting",
         "Accessibility & Mechanical Auditing",
-        "Native Linux & WebAssembly",
+        "Builds, Linking & WebAssembly",
         "The igni CLI, Workbench & Agent Workflow",
         "C11 API Reference",
     };
@@ -1381,7 +1382,8 @@ static void test_keyboard_wcag_live_journeys(void) {
             "--bin", "./bin/igni", "--subcmd", "workbench",
             "--size", "1280x760",
             "--cmd",
-            "key Tab; focus; key Tab; focus; key Tab; focus; key Tab; focus; key Tab; focus; key Tab; focus; key Tab; focus; "
+            "route \"#/\"; key Escape; "
+            "key Tab; focus; key Tab; focus; key Tab; focus; key Tab; focus; key Tab; focus; key Tab; focus; key Tab; focus; key Tab; focus; "
             "click-label \"Try Pure C11 Live\"; key Tab; focus; assert-audit",
             "--", "--module", "build/flagship_site_mod.so",
             NULL
@@ -1920,9 +1922,9 @@ static void test_workbench_portal_containment_and_topology_stress(void) {
     CHECK(sock_ready, "wb_portal: workbench ctl socket became responsive");
 
     if (sock_ready) {
-        /* 1. Navigate to #/examples/topology */
+        /* 1. Navigate to #/examples/topology (dismiss any auto-opened Workbench A/B Review drawer) */
         {
-            proc_res_t r = wb_ctl_batch(sock_path, "route #/examples/topology; assert-audit");
+            proc_res_t r = wb_ctl_batch(sock_path, "route #/examples/topology; key Escape; assert-audit");
             CHECK(r.rc == 0 && r.out && strstr(r.out, "\"failures\":0") != NULL,
                   "wb_portal: navigated to #/examples/topology inside Workbench with 0 audit issues");
             if (r.rc != 0 && r.out) fprintf(stderr, "wb_portal nav out=%s\n", r.out);
@@ -2209,7 +2211,7 @@ static void test_docs_quickdoc_and_api_reference(void) {
         proc_res_free(&r);
     }
 
-    /* 2. Rewritten Chapter 12 (Native Linux & WebAssembly) renders cleanly in both Dark & Light with 0 audit issues */
+    /* 2. Rewritten Chapter 13 (Builds, Linking & WebAssembly) renders cleanly in both Dark & Light with 0 audit issues */
     {
         char *argv[] = {
             "./bin/igni", "ctl", "run",
@@ -2217,8 +2219,8 @@ static void test_docs_quickdoc_and_api_reference(void) {
             "--size", "1280x860",
             "--route", "#/docs/backends",
             "--cmd",
-            "assert-visible \"Native Linux & WebAssembly\"; "
-            "assert-visible \"ig_backend_vtable_t\"; "
+            "assert-visible \"Builds, Linking & WebAssembly\"; "
+            "assert-visible \"pkg-config --cflags --libs igni\"; "
             "assert-audit; "
             "theme light; "
             "assert-audit",
@@ -2226,7 +2228,7 @@ static void test_docs_quickdoc_and_api_reference(void) {
         };
         proc_res_t r = run_exec_capture(argv);
         CHECK(r.rc == 0 && r.out && strstr(r.out, "\"failures\":0"),
-              "docs_backends: rewritten Chapter 12 Native Linux & WebAssembly passes Dark & Light with 0 audit issues");
+              "docs_backends: rewritten Chapter 13 Builds, Linking & WebAssembly passes Dark & Light with 0 audit issues");
         if (r.rc != 0 && r.out) fprintf(stderr, "docs_backends out=%s\n", r.out);
         proc_res_free(&r);
     }

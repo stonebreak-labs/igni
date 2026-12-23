@@ -581,33 +581,31 @@ static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
         .demo_caption = "Switch themes in the top bar to watch live contrast ratios update, or trigger built-in keyboard overlays.",
     },
 
-    /* 11: backends */
+    /* 12: backends */
     {
         .slug         = "backends",
         .section      = "Quality & Tooling",
-        .title        = "Native Linux & WebAssembly",
-        .subtitle     = "Compiling your own C11 app to both a small Linux desktop binary and a zero-bundler WebAssembly package.",
+        .title        = "Builds, Linking & WebAssembly",
+        .subtitle     = "Standard C11 compilers, automatic linker tree-shaking, and zero-bundler WebAssembly.",
         .badge        = "Ch. 13",
-        .lead         = "Igni keeps its entire core engine in plain ISO C11 with zero operating-system or graphics headers. Both Linux Wayland+Vulkan and browser WebGPU/WebGL2 follow a strict Thin-Host law behind `ig_backend_vtable_t`: hosts only forward raw OS events and execute pre-computed draw commands, never duplicating interaction physics.",
-        .body_a       = "Touch drag slop, rolling-window fling velocity, and inertial scroll momentum live once in pure C11 via `ig_input_touch_*`, so Wayland touchscreens and mobile browsers behave identically. One `main.c` builds into a stripped native Linux executable (" IG_BENCH_HELLO_LINUX_STR " for Hello) and freestanding WebAssembly (" IG_BENCH_HELLO_WASM_BR_FULL_STR ") with no Electron or bundler.",
-        .heading_b    = "Building & Deploying Your Own App",
-        .body_b       = "Install the SDK once with `make install` (or use the `Makefile` created by `igni init`), compile native Linux via `pkg-config`, compile WebAssembly with `make wasm`, and upload the 4 static web files anywhere.",
+        .lead         = "Igni builds with standard system tools: `cc`/`clang` + `lld` (`pkg-config --cflags --libs igni`) on Linux, static `musl` for the " IG_BENCH_IGNI_MUSL_STR " `igni` CLI, and freestanding `clang --target=wasm32 -nostdlib` + `wasm-ld` for WebAssembly — zero Emscripten and zero bundler.",
+        .body_a       = "Linker dead-code stripping (`--gc-sections` + LTO) automatically strips unused widgets: Core is " IG_BENCH_CORE_WASM_BR_STR " Brotli, Hello is " IG_BENCH_HELLO_WASM_BR_STR " Brotli (" IG_BENCH_HELLO_LINUX_STR " Linux), and multi-page apps split routes into " IG_BENCH_SITE_CHUNK_MIN_BR_STR "-" IG_BENCH_SITE_CHUNK_MAX_BR_STR " Brotli `.wasm` chunks via `ROUTER`.",
+        .heading_b    = "Quick Build & Verify Commands",
+        .body_b       = "Link Linux with plain `pkg-config`, compile shaders and audit with `igni`, and deploy WebAssembly as 4 static files.",
         .code_title   = "deploy/build_user_app.sh",
         .code_snippet =
-            "# 1. Linux native build against the installed Igni SDK\n"
-            "# Requires dev headers: wayland-client xkbcommon vulkan freetype2 harfbuzz fontconfig libpng\n"
-            "cc -std=c11 -O2 main.c $(pkg-config --static --cflags --libs igni) -o my_app\n"
+            "# Native Linux (tree-shaken, dynamic system libs — no --static)\n"
+            "cc -std=c11 -Os -flto -Wl,--gc-sections main.c $(pkg-config --cflags --libs igni) -s -o my_app\n"
             "\n"
-            "# 2. WebAssembly build from a scaffolded project (Clang + wasm-ld, zero Emscripten)\n"
-            "make -C my_app wasm\n"
+            "# Shaders & zero-browser verification\n"
+            "igni shader compile shaders/fx.frag --out build/fx.h --prefix fx\n"
+            "igni lint main.c && igni verify --bin ./my_app --view \"default:\" --dpi 1.0,1.25,1.5\n"
+            "igni audit --bin ./my_app --explore --json\n"
             "\n"
-            "# 3. Deploy to any static host (4 required items, all relative paths):\n"
-            "#   index.html       (calls mountIgni(canvas, { wasmUrl: \"./my_app.wasm\", shadersUrl: \"./shaders\" }))\n"
-            "#   igni_host.js   (WebGPU + WebGL2 + touch + ARIA host)\n"
-            "#   shaders/         (WGSL & GLSL ES 3.00 shaders fetched at startup)\n"
-            "#   my_app.wasm      (your compiled freestanding module)",
+            "# WebAssembly (freestanding clang + wasm-ld -> 4 static files)\n"
+            "make -C my_app wasm   # deploy: index.html, igni_host.js, shaders/, my_app.wasm",
         .demo_title   = "Targets & Measured Sizes",
-        .demo_caption = "Live footprints pulled directly from our build telemetry.",
+        .demo_caption = "Live linker-stripped sizes pulled directly from build telemetry.",
     },
 
     /* 12: igni-cli */
@@ -615,33 +613,31 @@ static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
         .slug         = "igni-cli",
         .section      = "Quality & Tooling",
         .title        = "The igni CLI, Workbench & Agent Workflow",
-        .subtitle     = "Workbench-first live hot-reload, fractional-DPI verification, native touch testing, and agent automation in one " IG_BENCH_IGNI_MUSL_STR " C binary.",
+        .subtitle     = "All " IG_BENCH_TOOL_COUNT_STR " developer, shader, and verification commands in one " IG_BENCH_IGNI_MUSL_STR " static C binary.",
         .badge        = "Ch. 14",
-        .lead         = "Start every UI change inside `igni workbench`: edit pure C11, save, and watch route-preserving `.so` hot-reloads in under 2 ms alongside live Breakpoint (`Full`, `XS`, `SM`, `MD`, `LG`), Zoom (`100%`, `125%`, `150%`), and Dark/Light switches, the Element Inspector (`Ctrl+Shift+I`), and Figma-style inline review pins (`Ctrl+Shift+C`).",
-        .body_a       = "All " IG_BENCH_TOOL_COUNT_STR " tools live inside one zero-dependency C11 executable (`bin/igni`, " IG_BENCH_IGNI_MUSL_STR " static `musl` for CI) — covering project scaffolding, design-system linting, single-source shader compilation (`igni shader`), multi-DPI verification, and live inspection with zero Python or Node. Every subcommand emits `--json` so humans and coding agents share the same workflow.",
-        .heading_b    = "Workbench, Single-Source Shaders & Verification",
-        .body_b       = "Co-develop live with `igni workbench --live`, check and compile single-source GLSL 450 shaders with `igni shader`, then lock your UI with fractional-DPI `igni verify`, Native-vs-Browser `igni verify --wasm`, native `touch-swipe` journeys, and `igni doctor --check-drift`.",
+        .lead         = "Start UI work inside `igni workbench --live`. Saving pure C11 hot-reloads compiled `.so` views in under 2 ms while preserving your current route, alongside Breakpoints, Zoom, Dark/Light toggles, the Element Inspector (`Ctrl+Shift+I`), inline review pins (`Ctrl+Shift+C`), and side-by-side A/B Review (`Ctrl+Shift+A`).",
+        .body_a       = "Every subcommand emits `--json` with zero Python, Node, or headless browser install, so humans reviewing in Workbench and coding agents automating checks over `igni ctl` share the same live window and mechanical gates.",
+        .heading_b    = "End-to-End Command Sequence",
+        .body_b       = "Go from live Workbench edits to single-source shaders and automated multi-DPI checks.",
         .code_title   = "tools/agent_workbench_loop.sh",
         .code_snippet =
-            "# 1. Start in live Workbench (hot-reload, breakpoints, zoom, Inspector & review pins)\n"
-            "make flagship-mod\n"
+            "# 1. Live Workbench (hot-reload, breakpoints, zoom, Inspector, pins & A/B)\n"
             "igni workbench --module build/flagship_site_mod.so --live \\\n"
             "  --watch examples/flagship_site --build-cmd \"make flagship-mod\" \\\n"
             "  --ctl-sock /tmp/app.sock &\n"
             "\n"
-            "# 2. Single-source GPU shaders (GLSL 450 -> SPIR-V + minified WGSL + WebGL2 + DEFLATE)\n"
-            "igni shader init shaders/my_fx.frag\n"
+            "# 2. Single-source GPU shaders (GLSL 450 -> SPIR-V + WGSL + WebGL2 header)\n"
             "igni shader check --json shaders/my_fx.frag\n"
             "igni shader compile shaders/my_fx.frag --out build/shaders/my_fx.h --prefix my_fx\n"
             "\n"
-            "# 3. Read review pins, reload edits & verify across DPI, WASM browsers & drift\n"
-            "igni ctl --sock /tmp/app.sock comments --open\n"
+            "# 3. Zero-browser static, multi-DPI, interactive & drift gates\n"
+            "igni lint --json examples/hello_app/main.c\n"
             "igni verify --json --bin ./bin/igni-site --view \"default:\" \\\n"
             "  --viewports 310x620,760x620,1280x760 --dpi 1.0,1.25,1.5 --fonts 12,16,20 --themes dark,light\n"
-            "igni verify --bin ./bin/igni-site --wasm ./site --browser all --require-webgpu\n"
+            "igni audit --bin ./bin/igni-site --explore --json\n"
             "igni doctor --check-drift --json",
-        .demo_title   = "Try It Live: igni Workflow & Speed Explorer",
-        .demo_caption = "Switch between the four core igni workflows to inspect ready-to-copy commands and live measured timings.",
+        .demo_title   = "Try It Live: igni Workflow Explorer",
+        .demo_caption = "Pick a stage to inspect ready-to-copy commands and live measured timings.",
     },
 
     /* 13: api — Central Auto-Generated Searchable API Reference (#/docs/api) */
@@ -1262,34 +1258,34 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
         .gotcha_body  = "Layouts that look tidy at 14px often wrap or collide at 28px. Pass `--wcag-200` to `igni verify`, snap custom motion whenever reduced motion is active (`igni audit --reduced-motion`), and never use muted colors for readable text.",
     },
 
-    /* 11: backends */
+    /* 12: backends */
     {
         .chapter_num   = "13",
         .sidebar_label = "13. Linux & WASM",
-        .shell_cmd     = "make -j release wasm && ls -lh bin/release/ site/*.wasm",
-        .shell_desc    = "Compile stripped native Linux apps and standalone WebAssembly modules from one C11 tree.",
-        .steps_heading = "One C11 Codebase, Two Native-Speed Targets",
+        .shell_cmd     = "cc -std=c11 -Os -flto -Wl,--gc-sections main.c $(pkg-config --cflags --libs igni) -s -o my_app",
+        .shell_desc    = "Build a stripped, tree-shaken Linux binary using plain pkg-config (no --static).",
+        .steps_heading = "How Targets Build & Stay Small",
         .step_count    = 4u,
         .steps = {
             {
                 .num   = "01",
-                .title = "Thin-Host law: raw events in, shared physics & text parity in core",
-                .body  = "Core compiles as plain ISO C11 (`-std=c11`) with zero OS, Wayland, Vulkan, or font headers. Both hosts feed raw touch events (`ig_input_touch_*`) into one shared drag-slop and inertial momentum-scroll engine, and measure glyphs at the exact same rounded physical pixel size so wrapping and hit-testing match at `1.0x`, `1.25x`, and `1.5x` DPI.",
+                .title = "Three Targets, Zero Custom Build System",
+                .body  = "Linux apps link system Wayland, Vulkan, FreeType, and HarfBuzz dynamically via `pkg-config --cflags --libs igni` (" IG_BENCH_HELLO_LINUX_STR "). The `igni` CLI builds statically with `musl` (" IG_BENCH_IGNI_MUSL_STR "). Web builds compile straight through `clang --target=wasm32 -nostdlib` + `wasm-ld`.",
             },
             {
                 .num   = "02",
-                .title = "Native Linux: Wayland + Vulkan via `pkg-config`",
-                .body  = "On Linux, Igni talks directly to Wayland (pointer, touchscreens, keyboard, fractional scaling) and Vulkan with system font discovery (" IG_BENCH_HELLO_LINUX_STR " stripped for Hello). Install system dev packages (`wayland-client`, `xkbcommon`, `vulkan`, `freetype2`, `harfbuzz`, `fontconfig`, `libpng`), run `make install` once, and link user apps with `pkg-config --static --cflags --libs igni`.",
+                .title = "Pay Only for What You Call",
+                .body  = "With `--gc-sections` and LTO, unused widgets strip to zero (`Core` " IG_BENCH_CORE_WASM_BR_STR " -> `Hello` " IG_BENCH_HELLO_WASM_BR_STR " Brotli / " IG_BENCH_HELLO_LINUX_STR " Linux). Multi-page apps pair `ROUTER` lazy `.wasm` chunks (" IG_BENCH_SITE_CHUNK_MIN_BR_STR "-" IG_BENCH_SITE_CHUNK_MAX_BR_STR " Brotli each) with `igni shader compile`.",
             },
             {
                 .num   = "03",
-                .title = "WebAssembly: Clang to `.wasm` & mobile-safe static web shell",
-                .body  = "For the web, `clang --target=wasm32 -nostdlib` + `wasm-ld` compiles your exact same C11 files straight to a freestanding `.wasm` (" IG_BENCH_HELLO_WASM_BR_FULL_STR " for Hello, " IG_BENCH_CORE_WASM_PAIR_STR " for core). The thin web shell sizes with dynamic `100dvh`, tracks `visualViewport` for mobile browser chrome and virtual keyboards, locks `overscroll-behavior`, and deploys as 4 static items: `index.html`, `igni_host.js`, `shaders/`, and your `.wasm` file.",
+                .title = "App CLI vs. Repo Makefile",
+                .body  = "In your own project, use `igni init`, `igni workbench`, `igni shader`, `igni lint`, `igni verify`, and `igni audit` with plain `cc`, `pkg-config`, CMake, or a tiny `Makefile`. Only Igni's own repository uses `make check` and `make install`.",
             },
             {
                 .num        = "04",
-                .title      = "Keep platform I/O at the edges with `ig_async_post()`",
-                .body       = "Put Linux `/proc` readers, sockets, or browser `fetch()` bridges in a small platform adapter file and post results back to the UI thread via `ig_async_post()`. It wakes the sleeping event loop safely and runs your callback inside a signal batch.",
+                .title      = "Isolate OS Calls With `ig_async_post()`",
+                .body       = "Keep Linux files/sockets or browser `fetch()` in a thin adapter and push results back via `ig_async_post()`. Core touch physics (`ig_input_touch_*`) and typography stay shared across targets.",
                 .code_title = "platform_edge_async.c",
                 .code       =
                     "static void on_fetch_done(ig_ctx_t *ctx, void *payload, void *ud) {\n"
@@ -1305,8 +1301,8 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
                     "}",
             },
         },
-        .gotcha_title = "Never include OS or GPU headers inside shared view files",
-        .gotcha_body  = "Dropping `<unistd.h>` or `<vulkan/vulkan.h>` straight into shared view `.c` files breaks freestanding WebAssembly compilation and is flagged immediately by `igni lint`. Keep OS calls in a thin adapter and hand plain C structs to your views.",
+        .gotcha_title = "Drop --static and keep OS headers out of views",
+        .gotcha_body  = "Use plain `pkg-config --cflags --libs igni` so system graphics libraries link cleanly, and keep `<unistd.h>` out of shared views (`igni lint` flags it) so freestanding `wasm32` builds stay green.",
     },
 
     /* 12: igni-cli */
@@ -1314,14 +1310,14 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
         .chapter_num   = "14",
         .sidebar_label = "14. igni CLI & Agents",
         .shell_cmd     = "igni workbench --module build/flagship_site_mod.so --live",
-        .shell_desc    = "Launch the live hot-reload Workbench with Breakpoint, Zoom, Dark/Light, Inspector, and inline review pins.",
-        .steps_heading = "Workbench-First Studio & Zero-Browser Pure-C11 Verification",
-        .step_count    = 5u,
+        .shell_desc    = "Launch the live hot-reload Workbench studio against a compiled .so view module.",
+        .steps_heading = "Four Jobs, One Tool",
+        .step_count    = 4u,
         .steps = {
             {
                 .num        = "01",
-                .title      = "Co-develop live in `igni workbench` (`< 2 ms` hot-reload)",
-                .body       = "Export an `ig_workbench_module_t` entry with `IG_WORKBENCH_EXPORT`, compile `-shared -fPIC`, and run `igni workbench --live`. Flip `Full`, `XS`, `SM`, `MD`, or `LG` breakpoints, `100%`, `125%`, or `150%` zoom, Dark/Light themes, `Ctrl+Shift+I` Inspector, and `Ctrl+Shift+C` inline review pins while saves hot-swap your `.so` without losing route state.",
+                .title      = "Live Workbench & Side-by-Side A/B Review",
+                .body       = "Export an `ig_workbench_module_t` entry with `IG_WORKBENCH_EXPORT` and compile `-shared -fPIC`. Register ephemeral variants via `ig_ab_register()` to compare copy or layouts with live scene-tree diffs, then bake the winner and drop the hook.",
                 .code_title = "my_view_mod.c",
                 .code       =
                     "/* Compile: cc -std=c11 -shared -fPIC my_view_mod.c -o build/my_view_mod.so */\n"
@@ -1338,31 +1334,25 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
             },
             {
                 .num       = "02",
-                .title     = "Sweep viewports & fractional DPI with `igni verify`",
-                .body      = "Lock every layout change with parallel zero-browser `igni verify` (" IG_BENCH_VERIFY_FAST_S_STR " fast sweep). Pass `--dpi 1.0,1.25,1.5` alongside `--viewports`, `--fonts`, and `--themes` to verify physical-pixel text wrapping, portal containment, and inline-span WCAG contrast automatically.",
-                .shell_cmd = "igni verify --json --bin ./bin/igni-site --view \"default:\" --viewports 310x620,760x620,1280x760 --dpi 1.0,1.25,1.5 --fonts 12,16,20 --themes dark,light",
-            },
-            {
-                .num       = "03",
-                .title     = "Test pointer, keyboard & native touch with `igni ctl`",
-                .body      = "Drive headless or live windows natively without booting a browser. Check hover delays (`wait`), drag sliders, verify mobile momentum scrolling with `touch-swipe`, inspect cursors and clipboard, run `assert-audit`, and capture full-page screenshots.",
-                .shell_cmd = "igni ctl run --bin ./bin/igni-site --size 390x844 --cmd 'touch-swipe 195 620 195 220 10 16; wait 250; assert-audit'",
-            },
-            {
-                .num       = "04",
-                .title     = "Author & pack single-source GPU shaders with `igni shader`",
-                .body      = "Write one Vulkan GLSL 450 `.frag` file instead of three backend copies. Run `igni shader init` to scaffold the portable ABI, `igni shader check --json` for line-and-column portability diagnostics, and `igni shader compile` to emit SPIR-V, minified WGSL, and minified WebGL2 packed with DEFLATE into a single C11 header.",
+                .title     = "Single-Source GPU Shaders (`igni shader`)",
+                .body      = "Author one Vulkan GLSL 450 `.frag` file instead of maintaining three backend ports. `igni shader check` reports portable ABI errors with line and column numbers, and `igni shader compile` emits SPIR-V, minified WGSL, and WebGL2 packed into one C11 header.",
                 .shell_cmd = "igni shader check --json examples/flagship_site/shaders/*.frag",
             },
             {
-                .num       = "05",
-                .title     = "Inspect scenes, resolve review pins & check drift",
-                .body      = "All " IG_BENCH_TOOL_COUNT_STR " tools ship in one " IG_BENCH_IGNI_MUSL_STR " static binary (`igni`: `lint` " IG_BENCH_LINT_MS_STR ", `doc` ~" IG_BENCH_DOC_MS_STR ", `schema` ~" IG_BENCH_SCHEMA_MS_STR "). Debug with `Ctrl+Shift+I`, `--dump-tree`, or `--trace-json`, pull Workbench review pins via `igni ctl comments --open`, and run `igni doctor --check-drift` to guard headers, docs, skills, and web-shell rules.",
-                .shell_cmd = "igni doc show ig_scope_alloc && igni doctor --check-drift --json",
+                .num       = "03",
+                .title     = "Zero-Browser Verification (`lint`, `verify`, `audit`)",
+                .body      = "Gate every edit without booting a browser: `igni lint` (" IG_BENCH_LINT_MS_STR ") checks design-system and core-isolation rules, `igni verify` (" IG_BENCH_VERIFY_FAST_S_STR ") sweeps viewports, fractional DPI (`1.0`, `1.25`, `1.5`), fonts, and themes (plus `--wasm` browser parity), and `igni audit --explore` exercises clicks, `Tab`, and Dark<->Light roundtrips.",
+                .shell_cmd = "igni verify --json --bin ./bin/igni-site --view \"default:\" --viewports 310x620,760x620,1280x760 --dpi 1.0,1.25,1.5 --fonts 12,16,20 --themes dark,light",
+            },
+            {
+                .num       = "04",
+                .title     = "Live Automation (`ctl`) & Offline Reference (`doc`, `schema`, `doctor`)",
+                .body      = "Drive live or headless windows over Unix sockets with `igni ctl` (clicks, drags, `touch-swipe`, review pins, `assert-audit`). Query any symbol offline via `igni doc` (~" IG_BENCH_DOC_MS_STR ") or `igni schema` (~" IG_BENCH_SCHEMA_MS_STR "), and guard doc, header, and web-shell invariants with `igni doctor --check-drift`.",
+                .shell_cmd = "igni ctl run --bin ./bin/igni-site --size 390x844 --cmd 'touch-swipe 195 620 195 220 10 16; wait 250; assert-audit'",
             },
         },
-        .gotcha_title = "Static screenshots alone never prove interactive polish",
-        .gotcha_body  = "A screen can pass static checks while dropping clicks, clipping at `1.25x` DPI, or breaking touch momentum. Pair `igni workbench --live` with `igni verify --dpi`, `igni audit --explore`, and targeted `igni ctl run` pointer and `touch-swipe` journeys before shipping.",
+        .gotcha_title = "Static checks alone never prove interactive polish",
+        .gotcha_body  = "A layout can pass static audits while dropping clicks, clipping at `1.25x` DPI, or breaking touch momentum. Pair `igni verify --dpi` with `igni audit --explore` and targeted `igni ctl run` pointer and `touch-swipe` checks before shipping.",
     },
 
     /* 13: api — Central Auto-Generated Searchable API Reference */

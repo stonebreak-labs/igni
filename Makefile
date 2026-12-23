@@ -648,7 +648,6 @@ $(SITE_APP_BIN): $(SITE_SRCS) $(SITE_SHADER_HDRS) $(SITE_DATA_BLOB_HDRS) $(CORE_
 		$(NATIVE_LIB) -o $@ $(WL_LIBS) -ldl
 
 # ── Size-Optimized LTO Dead-Code-Stripped Native Linux Release Binaries ───────
-REL_DIR        := $(BUILD_DIR)/release
 REL_BIN_DIR    := $(BIN_DIR)/release
 REL_OPT        := -Oz
 HAS_CLANG_LLD  := $(shell echo 'int main(void){return 0;}' | $(CLANG) -x c - $(REL_OPT) -flto -fuse-ld=lld -Wl,--icf=safe -mllvm -enable-machine-outliner -Wl,-mllvm,-enable-machine-outliner -o /dev/null 2>/dev/null && echo 1 || echo 0)
@@ -663,6 +662,7 @@ REL_LTO        := -flto=auto
 REL_XCFLAGS    :=
 REL_XLDFLAGS   :=
 endif
+REL_DIR        := $(BUILD_DIR)/release-$(notdir $(REL_CC))
 REL_CORE_FLAGS := $(STRICT_C11) $(REL_OPT) $(REL_LTO) -ffunction-sections -fdata-sections \
                   -fno-asynchronous-unwind-tables -fno-unwind-tables -fmerge-all-constants -fomit-frame-pointer \
                   $(REL_XCFLAGS) -Iinclude -Iinclude/igni/core

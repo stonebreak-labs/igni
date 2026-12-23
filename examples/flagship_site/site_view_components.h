@@ -661,7 +661,7 @@ static void cw_mount_playground(ig_ctx_t *ctx, site_app_t *app, uint32_t idx, bo
     ig_ctx_t *_ig_ctx = ctx;
 
     switch (idx) {
-        case 0u: { /* overview: Search + Category Filter + 40-Component Visual Catalog Grid */
+        case 0u: { /* overview: Search + Category Filter + 41-Component Visual Catalog Grid */
             IG_CARD(&(ig_card_t){
                 .title    = "Interactive Component Catalog",
                 .subtitle = "Filter all " IG_BENCH_COMPONENT_COUNT_STR " retained components by keyword or category, then click Inspect for live playgrounds and C11 API docs.",

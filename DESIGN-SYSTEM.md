@@ -83,7 +83,7 @@ Both native Vulkan (`shaders/*.{vert,frag}`) and browser WebGPU (`shaders/webgpu
 
 ---
 
-## 4. Retained 40-Component Catalog (`core/ig_{builder,doc,shader,components}.h`)
+## 4. Retained 41-Component Catalog (`core/ig_{builder,doc,shader,components,router}.h`)
 
 Every component mounts once inside `IG_MOUNT(ctx, root)` using C11 designated initializers (`{0}` always produces valid WCAG defaults) and supports direct reactive signal bindings:
 
@@ -92,7 +92,7 @@ Every component mounts once inside `IG_MOUNT(ctx, root)` using C11 designated in
 - **Selection Controls (5):** `IG_CHECKBOX`, `IG_TOGGLE_SWITCH`, `IG_RADIO_GROUP`, `IG_SEGMENTED`, `IG_SELECT`
 - **Range & Progress (4):** `IG_SLIDER`, `IG_SLIDER_V`, `IG_PROGRESS_BAR`, `IG_PROGRESS_RING`
 - **Text & Code Engine (6):** `IG_PROSE` (rich prose with clickable `88%`-scaled inline monospace code chips and pill insets), `IG_TEXTFIELD`, `IG_TEXTAREA` (proportional multi-line soft-wrapping editor), `IG_CODE_EDITOR` (`.wrap = true` soft line wrapping to editor width with line numbers on the first visual row and blank continuation gutters, zero horizontal scrollbar, and accurate syntax/caret/selection/pointer hit-testing across wrapped rows; `.compact = true` IDE density using `IG_TYPE_CODE_SM`, `1.38×` line height, and a slim 2-digit gutter; `.flush = true` zero-radius transparent edge-to-edge card embedding), `IG_CODE_BLOCK`, `IG_SHELL_CMD` (unlimited UTF-8 gap buffer `ig_doc_t`, IME preedit, clipboard, coalesced undo/redo, pluggable `ig_syntax_register_lang()`)
-- **Navigation & Chips (4):** `IG_NAV_MENU` (inline tabs on wide screens, automatic accessible Hamburger button + frosted menu below `collapse_rem` / `collapse_below`), `IG_TABS`, `IG_BREADCRUMBS`, `IG_CHIP_FLOW`
+- **Navigation & Chips (5):** `IG_ROUTER` (Hash/History `:param` & `#anchor` router + lazy shared-memory WASM chunks), `IG_NAV_MENU` (inline tabs on wide screens, automatic accessible Hamburger button + frosted menu below `collapse_rem` / `collapse_below`), `IG_TABS`, `IG_BREADCRUMBS`, `IG_CHIP_FLOW`
 - **Data Views & Virtualization (6):** `IG_KV_ROW`, `IG_TABLE`, `IG_SPARKLINE`, `IG_VLIST` (100k rows), `IG_TREE`, `IG_DND_LIST`
 - **Overlays & Per-Window Services (9):** `IG_MODAL`, `IG_DRAWER`, `IG_POPOVER`, plus lazy `ig_win_menu`, `ig_win_tooltips`, `ig_win_toasts`, `ig_win_palette` (`Ctrl+K`), `ig_win_hints` (`Ctrl+J`), `ig_win_inspector` (`Ctrl+Shift+I`) — all contained within the nearest `ig_node_is_portal_root()` ancestor
 - **Custom GPU Shaders (1):** `IG_SHADER_CANVAS` (`ig_shader_register`, `ig_shader_canvas_set_params` with `layout_passes_delta == 0`, scope-owned `ig_on_frame` display-rate pacing gated by `animate_sig` & `prefers-reduced-motion`, sleeping at `0%` idle CPU when paused)
@@ -105,14 +105,14 @@ Every rendered window can be audited at runtime via `ig_audit_window()` against 
 - **Geometry, Portal Containment & Typography (5):** `OVERFLOW_X`, `CHILD_OVERFLOW_X`, `CHILD_OVERFLOW_Y` (including escapes beyond an enclosing `ig_node_is_portal_root()` stage), `TEXT_OVERFLOW`, `SIBLING_OVERLAP`
 - **WCAG 2.2 AA & Visual Hygiene (10):** `CONTRAST_LOW` (including per-span contrast for `IG_PROSE` inline code chips against their pill background), `HIT_TARGET_SMALL`, `A11Y_LABEL_EMPTY`, `ARTWORK_DIMMED`, `FOCUS_OUT_OF_VIEW`, `NON_TEXT_CONTRAST`, `FOCUS_RING_CONTRAST`, `FOCUS_OBSCURED`, `HEADING_ORDER`, `DUPLICATE_LABEL`
 
-Zero browser, zero Python, zero allowlists — every design-system law is developed interactively inside `igni workbench` and mechanically verified by **one compiled pure-C11 binary (`bin/igni`, plus `430 KB` static `bin/musl/igni` for CI)** with 11 subcommands:
+Zero browser, zero Python, zero allowlists — every design-system law is developed interactively inside `igni workbench` and mechanically verified by **one compiled pure-C11 binary (`bin/igni`, plus `446 KB` static `bin/musl/igni` for CI)** with 11 subcommands:
 1. **`igni workbench` *(Primary Co-Development Studio)*:** `< 2 ms` route-preserving `.so` hot-reload host with Linux `inotify` auto-rebuild, inline compiler error banner, Breakpoint (`Full`/`XS`/`SM`/`MD`/`LG`) & Zoom (`100%`/`125%`/`150%`) toggles, Dark/Light switch, DevTools crosshair Element Inspector (`Ctrl+Shift+I`), and Figma-style inline visual review comments (`Ctrl+Shift+C`, `Comment` / `Pins`).
 2. **`igni lint`:** Multi-line C11 token scanner enforcing `CORE_ISOLATION`, `NO_LEGACY_CLAY`, `RAW_PIXEL_BP`, `RAW_FIXED_PX`, `RAW_COLOR_LIT`, `DIM_FG_MUTED`, `PIPE_CARET`, `SNPRINTF_SELF`, and `ICON_BTN_NO_A11Y` (`--json`).
 3. **`igni verify`:** Parallel multi-core matrix auditor across views × viewports × fractional DPI (`--dpi 1.0,1.25,1.5`) × font sizes × themes (`--json`).
 4. **`igni audit`:** One-command headless multi-route audit + `Dark↔Light` roundtrip pixel-diff (`0.0000%`, 0-LSB drift) + steady-cursor anti-flicker + `--explore` stateful WCAG explorer (`--json`).
 5. **`igni ctl`:** Live Unix socket driver (`locators`, `click-label`, `drag-label`, `touch-tap`, `touch-swipe`, `touch-down/move/up/cancel`, `dpi <scale>`, `key`, `type`, `batch`, `comments`, `comment-add`, `comment-resolve`, `check-flicker`, `roundtrip-theme`, `assert-audit`, `assert-zero-layout`, `trace`) plus offline PNG `diff` and `filmstrip`.
 6. **`igni schema`:** Queryable RFC 8259 JSON catalog (`--component`, `--tokens`, `--cli`, `--audit-rules`, `--compact`) covering the retained component catalog, **4** presets, and **15** audit rules.
-7. **`igni doc`:** `< 3 ms` terminal reference for guides, all 40 retained components, auto-generated C11 API symbols, and all 5 agent skills (`list`, `api`, `show`, `search`, `skills`).
+7. **`igni doc`:** `< 3 ms` terminal reference for guides, all 41 retained components, auto-generated C11 API symbols, and all 5 agent skills (`list`, `api`, `show`, `search`, `skills`).
 8. **`igni doctor`:** Local toolchain diagnostics + `--check-drift` verifying zero retired symbols, zero doc/header/schema drift, Mobile Web Shell hygiene (`100dvh` + `visualViewport`, `overscroll-behavior: none`, `GlyphAtlas` physical-pixel text parity, zero duplicated JS touch physics), and zero-browser WASM binary chunk contracts.
 9. **`igni init`:** Pure-`.c` project scaffolder (`<hello|dashboard|editor> <dir>`).
 10. **`igni shader`:** Single-source GLSL 450 fragment shader linter, WGSL/WebGL2/SPIR-V transpiler, minifier, and DEFLATE header packer (`init`, `check`, `compile`).

@@ -244,6 +244,7 @@ typedef struct {
     ig_sig_t                      review_label_sig;
     ig_node_t                     review_btn;
     bool                          ab_auto_opened;
+    char                          ab_last_first_id[64];
     bool                          ab_peeking;
     bool                          ab_pin_tag_mode;
     bool                          reopen_review_after_pin;
@@ -524,22 +525,28 @@ static bool wb_load_module(wb_host_t *wb, bool is_reload) {
     if (wb->ab_peeking) wb->ab_peeking = false;
     wb->ab_base_valid = false;
     uint32_t ab_n = ig_ab_count(wb->ctx);
+    ig_ab_item_info_t ab_first;
+    bool ab_deck_changed = (ab_n > 0u && ig_ab_item_info(wb->ctx, 0u, &ab_first) &&
+                            strcmp(wb->ab_last_first_id, ab_first.id) != 0);
     if (ab_n > 0u && !wb->ab_saved_applied) {
         wb_ab_apply_saved(wb);
     }
     wb_ab_update_review_pill(wb);
-    if (ab_n > 0u && !wb->ab_auto_opened) {
+    if (ab_n > 0u && (!wb->ab_auto_opened || ab_deck_changed)) {
         wb->ab_auto_opened = true;
-        wb->drawer_tab     = 0;
-        if (!ig_sig_is_null(wb->drawer_tab_sig)) ig_sig_set_i32(wb->ctx, wb->drawer_tab_sig, 0);
-        wb_comments_set_drawer_open(wb, true);
-    } else if (ab_n == 0u && wb->drawer_open && wb->drawer_tab == 0) {
-        wb->drawer_tab = 1;
-        wb_comments_rebuild_drawer(wb);
-    }
-    if (ab_n > 0u) {
+        if (ab_deck_changed) snprintf(wb->ab_last_first_id, sizeof(wb->ab_last_first_id), "%s", ab_first.id);
+        int32_t ai = ig_ab_active_idx(wb->ctx);
+        uint32_t target_idx = (ai >= 0 && (uint32_t)ai < ab_n) ? (uint32_t)ai : 0u;
+        wb_ab_jump_to(wb, target_idx, -1, true);
+    } else if (ab_n > 0u) {
         wb_ab_schedule_sync(wb, true, false, wb->drawer_open && wb->drawer_tab == 0);
     } else {
+        wb->ab_auto_opened = false;
+        wb->ab_last_first_id[0] = '\0';
+        if (wb->drawer_open && wb->drawer_tab == 0) {
+            wb->drawer_tab = 1;
+            wb_comments_rebuild_drawer(wb);
+        }
         wb_ab_set_diff_visible(wb, false);
     }
 
@@ -3485,12 +3492,35 @@ static void wb_ab_on_peek_up(ig_ev_t *ev, void *ud) {
     wb_ab_end_peek((wb_host_t *)ud);
 }
 
+static void wb_ab_on_item_click(ig_ev_t *ev, void *ud) {
+    (void)ev;
+    wb_ab_opt_cb_ud_t *ou = (wb_ab_opt_cb_ud_t *)ud;
+    if (!ou || !ou->wb) return;
+    wb_ab_jump_to(ou->wb, ou->item_idx, -1, true);
+}
+
 static void wb_ab_on_opt_click(ig_ev_t *ev, void *ud) {
     (void)ev;
     wb_ab_opt_cb_ud_t *ou = (wb_ab_opt_cb_ud_t *)ud;
     if (!ou || !ou->wb) return;
     wb_host_t *wb = ou->wb;
     if (wb->ab_peeking) wb_ab_end_peek(wb);
+    ig_ab_item_info_t info;
+    bool has_info = ig_ab_item_info(wb->ctx, ou->item_idx, &info);
+    bool need_jump = false;
+    if (has_info) {
+        if (ou->option_idx == info.selected_idx) {
+            need_jump = true;
+        } else if (info.route[0]) {
+            char cur_r[128];
+            wb_current_route(wb, cur_r, sizeof(cur_r));
+            if (!wb_routes_equal(cur_r, info.route)) need_jump = true;
+        }
+    }
+    if (need_jump) {
+        wb_ab_jump_to(wb, ou->item_idx, ou->option_idx, true);
+        return;
+    }
     (void)ig_ab_set_option(wb->ctx, ou->item_idx, ou->option_idx);
     (void)wb_ab_save(wb);
     wb_ab_update_review_pill(wb);
@@ -3651,9 +3681,20 @@ static void wb_render_review_tab(wb_host_t *wb, float list_max_h) {
                     .variant = IG_BTN_SURFACE, .disabled = (n <= 1u),
                     .on_click = wb_ab_on_prev_btn, .ud = wb,
                 });
-                IG_BOX(&(ig_box_t){
-                    .layout = { .dir = IG_DIR_COL, .w = ig_grow(1.0f), .gap = ig_rem(0.18f), .align_x = IG_CENTER },
-                }) {
+                wb_ab_opt_cb_ud_t *iu = (wb_ab_opt_cb_ud_t *)ig_scope_alloc(
+                    wb->ctx, sizeof(wb_ab_opt_cb_ud_t));
+                if (iu) { iu->wb = wb; iu->item_idx = (uint32_t)ai; iu->option_idx = -1; }
+                ig_node_t item_hdr = ig_build_box(wb->ctx, &(ig_box_t){
+                    .layout = { .dir = IG_DIR_COL, .w = ig_grow(1.0f), .min_h = ig_rem(2.1f),
+                                .pad = ig_pad_xy_rem(0.35f, 0.25f), .gap = ig_rem(0.18f),
+                                .align_x = IG_CENTER, .align_y = IG_CENTER,
+                                .cursor = IG_CURSOR_POINTER },
+                    .style  = { .radius_rem = 0.45f },
+                    .role   = IG_A11Y_ROLE_BUTTON, .a11y_label = "Jump to active review item",
+                });
+                ig_a11y_set_states(wb->ctx, item_hdr, IG_A11Y_STATE_FOCUSABLE, true);
+                ig_node_on(wb->ctx, item_hdr, IG_EV_CLICK, false, wb_ab_on_item_click, iu);
+                IG_INTO(item_hdr) {
                     IG_TEXT(q_hdr, &(ig_text_t){
                         .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_PRIMARY,
                         .wrap = true, .align = IG_TEXT_CENTER, .non_selectable = true,
@@ -5012,7 +5053,16 @@ static void wb_mount(ig_ctx_t *ctx, ig_win_t win, void *ud) {
                 });
                 ig_node_set_display(ctx, wb->composer_ab_row, IG_DISPLAY_NONE);
                 IG_INTO(wb->composer_ab_row) {
-                    IG_BADGE(&(ig_badge_t){ .label_sig = wb->composer_ab_sig, .tone = IG_TONE_ACCENT });
+                    IG_BOX(&(ig_box_t){
+                        .layout = { .dir = IG_DIR_ROW, .align_y = IG_CENTER,
+                                    .w = ig_pct(100.0f), .pad = ig_pad_xy_rem(0.55f, 0.25f) },
+                        .style  = { .bg_tok = IG_TOK_SURFACE_TINTED, .radius_rem = 0.45f },
+                    }) {
+                        IG_TEXT_BIND(wb->composer_ab_sig, &(ig_text_t){
+                            .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_ACCENT_FG,
+                            .wrap = true, .non_selectable = true,
+                        });
+                    }
                 }
                 wb->composer_tf = IG_TEXTAREA(&(ig_textarea_t){
                     .doc             = wb->composer_doc,

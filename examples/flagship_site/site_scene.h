@@ -403,6 +403,7 @@ static void site_app_mount_into(ig_ctx_t *ctx, ig_win_t win, ig_node_t mount_roo
     app->studio_compile_fn = site_studio_compile_and_mount;
     app->studio_detach_fn  = site_studio_detach_target;
 
+    /* Ephemeral Workbench A/B Review deck (native Workbench only; zero bytes in browser WASM) */
     /* Initialize core navigation & Home signals (non-Home routes initialize lazily on first visit!) */
     app->route_sig          = ig_sig_i32(ctx, (int32_t)SITE_ROUTE_HOME);
     app->comp_idx_sig       = ig_sig_i32(ctx, 0);

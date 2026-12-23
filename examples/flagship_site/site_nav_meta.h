@@ -11,7 +11,7 @@
 
 #define SITE_NAV_COUNT         7u
 #define SITE_COMP_COUNT        11u
-#define SITE_COMP_CATALOG_MAX  40u
+#define SITE_COMP_CATALOG_MAX  41u
 #define SITE_EX_COUNT          2u
 #define SITE_DOC_COUNT         15u
 #define SITE_STUDIO_FILE_COUNT 5u
@@ -35,7 +35,7 @@ static const site_slug_meta_t k_site_doc_meta[SITE_DOC_COUNT] = {
     { "components",    "Components, Events & Overlays",                "Components"    },
     { "routing",       "Routing, History & WASM Code-Splitting",       "Routing"       },
     { "wcag",          "Accessibility & Mechanical Auditing",          "WCAG"          },
-    { "backends",      "Native Linux & WebAssembly",                   "Backends"      },
+    { "backends",      "Builds, Linking & WebAssembly",                "Backends"      },
     { "igni-cli",      "The igni CLI, Workbench & Agent Workflow",     "igni CLI"      },
     { "api",           "C11 API Reference",                            "API Reference" },
 };

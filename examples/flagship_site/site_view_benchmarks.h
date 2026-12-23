@@ -314,20 +314,20 @@ static const double k_bh_fp_bytes[BENCH_BH_ROW_COUNT] = {
 };
 
 static const char *const k_bh_fp_names[BENCH_BH_ROW_COUNT] = {
-    "Igni Hello · WASM",
-    "Igni Hello · Linux",
-    "Igni Full Site · WASM",
-    "Igni Full Site · Linux",
+    "Hello App \xC2\xB7 WASM",
+    "Hello App \xC2\xB7 Linux",
+    "Showcase Shell \xC2\xB7 WASM",
+    "Showcase App \xC2\xB7 Linux",
     "GPUI · Rust",
     "Qt 6 · C++ / QML",
     "Electron · Chromium",
 };
 
 static const char *const k_bh_fp_badges[BENCH_BH_ROW_COUNT] = {
-    "0 deps",
-    "Wayland + Vulkan",
-    "40 widgets + Studio",
-    "self-contained",
+    "tree-shaken \xC2\xB7 " IG_BENCH_HELLO_WASM_BR_STR " br",
+    "tree-shaken \xC2\xB7 Wayland+Vulkan",
+    IG_BENCH_SITE_WASM_BR_STR " br + " IG_BENCH_SITE_CHUNK_MIN_BR_STR "-" IG_BENCH_SITE_CHUNK_MAX_BR_STR " chunks",
+    "single native binary",
     "Rust + Blade",
     "123× larger",
     "739× larger · Chromium + V8",
@@ -1294,7 +1294,41 @@ static void bench_bh_on_stage_key(ig_ev_t *ev, void *ud) {
     }
 }
 
-static void bench_mount_footnote(ig_ctx_t *ctx, const char *text, bool on_card, bool compact) {
+static void bench_on_go_backends(ig_ev_t *ev, void *ud) {
+    (void)ud;
+    if (!ev || !ev->ctx) return;
+    ig_router_go(ev->ctx, "/docs/backends");
+}
+
+static void bench_on_go_backends_key(ig_ev_t *ev, void *ud) {
+    if (!ev || !ev->ctx) return;
+    if (ev->key == IG_KEY_ENTER || ev->key == IG_KEY_SPACE) {
+        bench_on_go_backends(ev, ud);
+        ev->stop_propagation = true;
+    }
+}
+
+static void bench_on_link_enter(ig_ev_t *ev, void *ud) {
+    (void)ud;
+    if (!ev || !ev->ctx || !ig_node_is_alive(ev->ctx, ev->current_target)) return;
+    ig_style_t st = *ig_node_get_style(ev->ctx, ev->current_target);
+    st.bg_kind = IG_BG_SOLID;
+    st.bg_tok  = IG_TOK_SURFACE_ELEVATED;
+    ig_node_set_style(ev->ctx, ev->current_target, &st);
+}
+
+static void bench_on_link_leave(ig_ev_t *ev, void *ud) {
+    (void)ud;
+    if (!ev || !ev->ctx || !ig_node_is_alive(ev->ctx, ev->current_target)) return;
+    ig_style_t st = *ig_node_get_style(ev->ctx, ev->current_target);
+    st.bg_kind = IG_BG_NONE;
+    st.bg_tok  = IG_TOK_NONE;
+    ig_node_set_style(ev->ctx, ev->current_target, &st);
+}
+
+static void bench_mount_footnote_with_link(ig_ctx_t *ctx, const char *text, bool on_card, bool compact,
+                                           const char *link_label, const char *link_a11y,
+                                           const char *link_path) {
     ig_ctx_t *_ig_ctx = ctx;
     IG_BOX(&(ig_box_t){
         .layout = { .dir = IG_DIR_ROW, .align_y = IG_STRETCH,
@@ -1312,13 +1346,68 @@ static void bench_mount_footnote(ig_ctx_t *ctx, const char *text, bool on_card, 
             .role = IG_TYPE_BODY, .fg_tok = IG_TOK_WARNING_FG, .no_shrink = true,
         });
         IG_BOX(&(ig_box_t){
-            .layout = { .dir = IG_DIR_COL, .w = ig_grow(1.0f) },
+            .layout = { .dir = IG_DIR_COL, .align_x = IG_START, .gap = ig_rem(0.25f), .w = ig_grow(1.0f) },
         }) {
             IG_TEXT(text, &(ig_text_t){
                 .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true,
             });
+            if (link_label && link_label[0] && link_path && link_path[0]) {
+                ig_node_t lnk = ig_build_box(ctx, &(ig_box_t){
+                    .layout = { .dir = IG_DIR_COL, .align_x = IG_START, .align_y = IG_CENTER,
+                                .gap = ig_rem(0.10f),
+                                .pad = ig_pad_xy_rem(0.35f, 0.25f),
+                                .max_w = ig_pct(100.0f),
+                                .min_h = ig_rem(2.0f), .cursor = IG_CURSOR_POINTER },
+                    .style  = { .radius_rem = 0.32f },
+                    .role   = IG_A11Y_ROLE_LINK,
+                    .a11y_label = link_a11y ? link_a11y : link_label,
+                });
+                IG_INTO(lnk) {
+                    IG_TEXT(link_label, &(ig_text_t){
+                        .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_ACCENT_FG,
+                        .wrap = true, .non_selectable = true,
+                    });
+                }
+                ig_a11y_set_states(ctx, lnk, IG_A11Y_STATE_FOCUSABLE, true);
+                ig_node_on(ctx, lnk, IG_EV_CLICK,         false, bench_on_go_backends,     NULL);
+                ig_node_on(ctx, lnk, IG_EV_KEY_DOWN,      false, bench_on_go_backends_key, NULL);
+                ig_node_on(ctx, lnk, IG_EV_POINTER_ENTER, false, bench_on_link_enter,      NULL);
+                ig_node_on(ctx, lnk, IG_EV_POINTER_LEAVE, false, bench_on_link_leave,      NULL);
+                ig_router_wire_prefetch(ctx, lnk, link_path);
+            }
         }
     }
+}
+
+static void bench_mount_footnote(ig_ctx_t *ctx, const char *text, bool on_card, bool compact) {
+    bench_mount_footnote_with_link(ctx, text, on_card, compact, NULL, NULL, NULL);
+}
+
+static void bench_mount_suite_table(ig_ctx_t *ctx) {
+    ig_ctx_t *_ig_ctx = ctx;
+    static const ig_table_col_t k_mc[3] = {
+        { "Benchmark",        1.35f, false },
+        { "Measured",         0.75f, false },
+        { "What This Proves", 2.00f, false },
+    };
+    static const char *const k_mr[12 * 3] = {
+        "100,000-Node Scene Mount",    IG_BENCH_MOUNT_MS_STR,   "Builds 100,000 UI nodes in " IG_BENCH_MOUNT_RAM_STR " RAM (" IG_BENCH_MOUNT_BYTES_NODE_STR "/node)",
+        "100,000-Node Initial Layout", IG_BENCH_LAYOUT_MS_STR,  "Solves full Flexbox and CSS Grid geometry from scratch",
+        "Single-Branch Layout Update", IG_BENCH_SUBTREE_MS_STR, "Only recalculates the " IG_BENCH_SUBTREE_VISITS_STR " changed nodes out of 100,000",
+        "Paint-Only Signal Update",    IG_BENCH_PAINT_NS_STR,   "Changing a color, opacity, or slider skips layout completely (0 layout passes)",
+        "100,000-Row Virtual Scroll",  IG_BENCH_VSCROLL_US_STR, "Scrolls 100,000 rows while mounting only ~" IG_BENCH_VSCROLL_MOUNTED_STR " visible rows",
+        "Render Plan Compile",         IG_BENCH_RENDER_PLAN_US_STR, "Cached vectors and culling keep CPU frame prep under 0.01 ms",
+        "Core Engine",                 IG_BENCH_CORE_WASM_BR_STR " Brotli", "Headless pure-C11 core (zero OS/GPU deps)",
+        "Hello App (Tree-Shaken)",     IG_BENCH_HELLO_WASM_BR_STR " Brotli / " IG_BENCH_HELLO_LINUX_STR, "C linker strips unused widgets automatically",
+        "Showcase First Load (All " IG_BENCH_COMPONENT_COUNT_STR " Widgets)", IG_BENCH_SITE_WASM_BR_STR " Brotli + " IG_BENCH_SITE_CHUNK_MIN_BR_STR "-" IG_BENCH_SITE_CHUNK_MAX_BR_STR " chunks", "Full-framework shell for live Studio + " IG_BENCH_SITE_CHUNK_COUNT_STR " lazy route chunks",
+        "Showcase Native (Linux)",     IG_BENCH_SITE_LINUX_STR, "Single self-contained Wayland+Vulkan binary",
+        "Idle Discrete GPU Memory",    "0 MiB",                  "Zero discrete GPU memory used while idle on hybrid laptops",
+        "Dark <-> Light Roundtrip",    "0.0000%",                "Dark -> Light -> Dark restores every pixel bit-identically",
+    };
+    IG_TABLE(&(ig_table_t){
+        .cols = k_mc, .col_count = 3u, .cells = k_mr, .row_count = 12u,
+        .a11y_label = "Verified core benchmark results",
+    });
 }
 
 static void bench_ensure_init(ig_ctx_t *ctx, site_app_t *app) {
@@ -2060,11 +2149,11 @@ static void bench_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                         .title = "Measurement details & Brotli transfer sizes",
                     }) {
                         IG_TEXT(
-                            "Linux builds dynamically link system Wayland, Vulkan, FreeType, and HarfBuzz libraries. "
-                            "Browser first-load transfers (including the JS host and GPU shaders) total " IG_BENCH_HELLO_WEB_TOTAL_BR_STR
-                            " Brotli for Hello and " IG_BENCH_SITE_WEB_TOTAL_BR_STR " Brotli for this full site; the headless core is "
-                            IG_BENCH_CORE_WASM_BR_STR " Brotli, and the optional in-browser C11 compiler (" IG_BENCH_STUDIO_TOTAL_BR_STR
-                            " Brotli) only downloads if you click Compile & Run. Measured " IG_BENCH_DATE_UTC ".",
+                            "Core Engine: " IG_BENCH_CORE_WASM_BR_STR " Brotli. Tree-shaken Hello: " IG_BENCH_HELLO_WASM_BR_STR " Brotli (" IG_BENCH_HELLO_WEB_TOTAL_BR_STR
+                            " with host + shaders) / " IG_BENCH_HELLO_LINUX_STR " Linux. Full-framework Showcase: " IG_BENCH_SITE_WASM_BR_STR
+                            " Brotli first load exporting all " IG_BENCH_COMPONENT_COUNT_STR " widgets for live Studio + " IG_BENCH_SITE_CHUNK_COUNT_STR
+                            " lazy route chunks (" IG_BENCH_SITE_CHUNK_MIN_BR_STR "-" IG_BENCH_SITE_CHUNK_MAX_BR_STR " Brotli each) / " IG_BENCH_SITE_LINUX_STR
+                            " single Linux binary. Optional cc.wasm (" IG_BENCH_STUDIO_TOTAL_BR_STR " Brotli) loads only on Compile & Run. Measured " IG_BENCH_DATE_UTC ".",
                             &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true });
                     }
 
@@ -2085,32 +2174,18 @@ static void bench_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                         });
                         IG_INTO(tsc) {
                             IG_BOX(&(ig_box_t){ .layout = { .w = ig_pct(100.0f), .min_w = ig_rem(34.0f) } }) {
-                                static const ig_table_col_t k_mc[3] = {
-                                    { "Benchmark",        1.35f, false },
-                                    { "Measured",         0.75f, false },
-                                    { "What This Proves", 2.00f, false },
-                                };
-                                static const char *const k_mr[10 * 3] = {
-                                    "100,000-Node Scene Mount",    IG_BENCH_MOUNT_MS_STR,   "Builds 100,000 UI nodes in " IG_BENCH_MOUNT_RAM_STR " RAM (" IG_BENCH_MOUNT_BYTES_NODE_STR "/node)",
-                                    "100,000-Node Initial Layout", IG_BENCH_LAYOUT_MS_STR,  "Solves full Flexbox and CSS Grid geometry from scratch",
-                                    "Single-Branch Layout Update", IG_BENCH_SUBTREE_MS_STR, "Only recalculates the " IG_BENCH_SUBTREE_VISITS_STR " changed nodes out of 100,000",
-                                    "Paint-Only Signal Update",    IG_BENCH_PAINT_NS_STR,   "Changing a color, opacity, or slider skips layout completely (0 layout passes)",
-                                    "100,000-Row Virtual Scroll",  IG_BENCH_VSCROLL_US_STR, "Scrolls 100,000 rows while mounting only ~" IG_BENCH_VSCROLL_MOUNTED_STR " visible rows",
-                                    "Render Plan Compile",         IG_BENCH_RENDER_PLAN_US_STR, "Cached vectors and culling keep CPU frame prep under 0.01 ms",
-                                    "Hello App (WASM / Linux)",    IG_BENCH_HELLO_PAIR_STR, "Complete runnable app with zero runtime VM or bundler",
-                                    "Full Site (WASM / Linux)",    IG_BENCH_SITE_PAIR_STR,  "All " IG_BENCH_COMPONENT_COUNT_STR " widgets, docs wiki, shaders, benchmarks, and Studio in one file",
-                                    "Idle Discrete GPU Memory",    "0 MiB",                  "Zero discrete GPU memory used while idle on hybrid laptops",
-                                    "Dark <-> Light Roundtrip",    "0.0000%",                "Dark -> Light -> Dark restores every pixel bit-identically",
-                                };
-                                IG_TABLE(&(ig_table_t){
-                                    .cols = k_mc, .col_count = 3u, .cells = k_mr, .row_count = 10u,
-                                    .a11y_label = "Verified core benchmark results",
-                                });
+                                bench_mount_suite_table(ctx);
                             }
                         }
-                        bench_mount_footnote(ctx,
-                            "Median of 3 runs compiled with gcc -O2 on Linux x86_64 (" IG_BENCH_DATE_UTC ").",
-                            false, compact);
+                        bench_mount_footnote_with_link(ctx,
+                            "Linux x86_64 median of 3 (" IG_BENCH_DATE_UTC "). Hello is tree-shaken (" IG_BENCH_HELLO_WASM_BR_STR " br / " IG_BENCH_HELLO_LINUX_STR
+                            "); Showcase exports all " IG_BENCH_COMPONENT_COUNT_STR " widgets for live Studio (" IG_BENCH_SITE_WASM_BR_STR " br first load + "
+                            IG_BENCH_SITE_CHUNK_COUNT_STR " lazy chunks " IG_BENCH_SITE_CHUNK_MIN_BR_STR "-" IG_BENCH_SITE_CHUNK_MAX_BR_STR " br; "
+                            IG_BENCH_SITE_LINUX_STR " Linux).",
+                            false, compact,
+                            "How builds & tree-shaking work ->",
+                            "How builds and tree-shaking work: open Builds, Linking & WebAssembly docs",
+                            "/docs/backends");
                     }
 
                     /* 5. Toolchain & CI Speed (Measured igni CLI vs. Typical Stacks — Borderless Tonal Table on Canvas) */

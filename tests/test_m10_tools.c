@@ -1091,6 +1091,7 @@ static void test_m11c_playwright_ctl_and_live_workbench(void) {
             "--bin", "./bin/igni", "--subcmd", "workbench",
             "--size", "1280x760",
             "--cmd",
+            "route \"#/\"; "
             "click-label \"Inspector\"; "
             "assert-visible \"Inspecting\"; "
             "assert-cursor \"Inspecting\" pointer; "
@@ -1600,6 +1601,7 @@ static void test_m12_workbench_inline_comments(void) {
             "--size", "1280x760",
             "--cmd",
             /* 1. Toggle Comment mode, verify mutual exclusion with Inspector & crosshair/pointer cursors */
+            "route \"#/\"; "
             "click-label \"Inspector\"; "
             "assert-visible \"Inspecting\"; "
             "click-label \"Comment\"; "
@@ -1741,6 +1743,7 @@ static void test_m12_workbench_inline_comments(void) {
             "--size", "1280x760",
             "--cmd",
             /* 1. Verify UTF-8 decoded text in comments JSON */
+            "route \"#/\"; "
             "comments; "
             /* 2. Open Drawer, click outside on left edge of canvas -> drawer dismisses */
             "click-label \"Pins (1)\"; "

@@ -981,6 +981,157 @@ static void scan_dir_for_stale_brand(const char *dir_path, const char *skip_base
     closedir(d);
 }
 
+static bool str_has_word_ci(const char *hay, size_t hay_len, const char *needle, size_t nlen) {
+    if (!hay || !needle || nlen == 0u || nlen > hay_len) return false;
+    for (size_t i = 0u; i + nlen <= hay_len; i++) {
+        size_t j = 0u;
+        while (j < nlen && tolower((unsigned char)hay[i + j]) == tolower((unsigned char)needle[j])) j++;
+        if (j == nlen) {
+            bool lb = (i == 0u) || !is_ident_c(hay[i - 1u]);
+            bool rb = (i + nlen == hay_len) || !is_ident_c(hay[i + nlen]);
+            if (lb && rb) return true;
+        }
+    }
+    return false;
+}
+
+static bool comp_data_has_macro(const char *comp_txt, const char *macro) {
+    if (!comp_txt || !macro || strncmp(macro, "IG_", 3u) != 0) return false;
+    size_t clen = strlen(comp_txt);
+    size_t mlen = strlen(macro);
+    if (str_has_word_ci(comp_txt, clen, macro, mlen)) return true;
+
+    const char *short_name = macro + 3;
+    size_t slen = strlen(short_name);
+    if (str_has_word_ci(comp_txt, clen, short_name, slen)) return true;
+
+    char spaced[64];
+    if (slen < sizeof(spaced)) {
+        for (size_t i = 0u; i < slen; i++) {
+            spaced[i] = (short_name[i] == '_') ? ' ' : short_name[i];
+        }
+        spaced[slen] = '\0';
+        if (str_has_word_ci(comp_txt, clen, spaced, slen)) return true;
+    }
+
+    /* Multi-word match on a single line (e.g. IG_DND_LIST -> "Tree & DnD List") */
+    const char *parts[8];
+    size_t plens[8];
+    size_t nparts = 0u;
+    const char *q = short_name;
+    while (*q && nparts < 8u) {
+        const char *us = strchr(q, '_');
+        size_t len = us ? (size_t)(us - q) : strlen(q);
+        if (len > 0u) {
+            parts[nparts] = q;
+            plens[nparts] = len;
+            nparts++;
+        }
+        if (!us) break;
+        q = us + 1;
+    }
+    if (nparts < 2u) return false;
+
+    const char *line = comp_txt;
+    while (line && *line) {
+        const char *nl = strchr(line, '\n');
+        size_t llen = nl ? (size_t)(nl - line) : strlen(line);
+        bool all_ok = true;
+        for (size_t pi = 0u; pi < nparts; pi++) {
+            if (!str_has_word_ci(line, llen, parts[pi], plens[pi])) {
+                all_ok = false;
+                break;
+            }
+        }
+        if (all_ok) return true;
+        if (!nl) break;
+        line = nl + 1;
+    }
+    return false;
+}
+
+static void check_component_registry_drift(const char *root) {
+    char p_short[512], p_schema[512], p_skill[512], p_comp[512];
+    snprintf(p_short,  sizeof(p_short),  "%s/include/igni/short.h", root);
+    snprintf(p_schema, sizeof(p_schema), "%s/tools/igni_schema.c", root);
+    snprintf(p_skill,  sizeof(p_skill),  "%s/skills/igni-components/SKILL.md", root);
+    snprintf(p_comp,   sizeof(p_comp),   "%s/examples/flagship_site/site_components_data.h", root);
+
+    char *short_txt  = read_file_text(p_short);
+    char *schema_txt = read_file_text(p_schema);
+    char *skill_txt  = read_file_text(p_skill);
+    char *comp_txt   = read_file_text(p_comp);
+
+    static const char *const k_hdrs[] = {
+        "include/igni/core/ig_components.h",
+        "include/igni/core/ig_router.h"
+    };
+
+    for (size_t hi = 0u; hi < sizeof(k_hdrs) / sizeof(k_hdrs[0]); hi++) {
+        char hpath[512];
+        snprintf(hpath, sizeof(hpath), "%s/%s", root, k_hdrs[hi]);
+        FILE *fp = fopen(hpath, "r");
+        if (!fp) {
+            add_drift(k_hdrs[hi], 0, "MISSING_FILE", "Expected core component header missing");
+            continue;
+        }
+        char line[1024];
+        int lno = 0;
+        while (fgets(line, (int)sizeof(line), fp)) {
+            lno++;
+            const char *p = line;
+            while (*p == ' ' || *p == '\t') p++;
+            if (strncmp(p, "#define", 7u) != 0) continue;
+            p += 7;
+            if (*p != ' ' && *p != '\t') continue;
+            while (*p == ' ' || *p == '\t') p++;
+            if (strncmp(p, "IG_", 3u) != 0) continue;
+            const char *start = p;
+            while (*p && (isupper((unsigned char)*p) || isdigit((unsigned char)*p) || *p == '_')) p++;
+            if (*p != '(') continue;
+            size_t mlen = (size_t)(p - start);
+            if (mlen <= 3u || mlen >= 64u) continue;
+            if (start[mlen - 1u] == '_') continue;
+            if (mlen >= 6u && memcmp(start + mlen - 3u, "_IN", 3u) == 0) continue;
+
+            char macro[64];
+            memcpy(macro, start, mlen);
+            macro[mlen] = '\0';
+
+            if (short_txt && !line_has_symbol(short_txt, macro)) {
+                char msg[256];
+                snprintf(msg, sizeof(msg), "Component macro '%s' from %s:%d missing from include/igni/short.h",
+                         macro, k_hdrs[hi], lno);
+                add_drift("include/igni/short.h", 0, "COMPONENT_REGISTRY_DRIFT", msg);
+            }
+            if (schema_txt && !line_has_symbol(schema_txt, macro)) {
+                char msg[256];
+                snprintf(msg, sizeof(msg), "Component macro '%s' from %s:%d missing from tools/igni_schema.c",
+                         macro, k_hdrs[hi], lno);
+                add_drift("tools/igni_schema.c", 0, "COMPONENT_REGISTRY_DRIFT", msg);
+            }
+            if (skill_txt && !line_has_symbol(skill_txt, macro)) {
+                char msg[256];
+                snprintf(msg, sizeof(msg), "Component macro '%s' from %s:%d missing from skills/igni-components/SKILL.md",
+                         macro, k_hdrs[hi], lno);
+                add_drift("skills/igni-components/SKILL.md", 0, "COMPONENT_REGISTRY_DRIFT", msg);
+            }
+            if (comp_txt && !comp_data_has_macro(comp_txt, macro)) {
+                char msg[256];
+                snprintf(msg, sizeof(msg), "Component macro '%s' from %s:%d missing from examples/flagship_site/site_components_data.h",
+                         macro, k_hdrs[hi], lno);
+                add_drift("examples/flagship_site/site_components_data.h", 0, "COMPONENT_REGISTRY_DRIFT", msg);
+            }
+        }
+        fclose(fp);
+    }
+
+    free(short_txt);
+    free(schema_txt);
+    free(skill_txt);
+    free(comp_txt);
+}
+
 static void check_rebrand_drift(const char *root) {
     char p[512];
     snprintf(p, sizeof(p), "%s/include/igni", root);
@@ -1567,6 +1718,7 @@ static void run_drift_checks(const char *root) {
 
     check_web_shell_hygiene(root);
     check_rebrand_drift(root);
+    check_component_registry_drift(root);
     check_wasm_chunk_contract(root, false);
 
     free(core_hdrs);

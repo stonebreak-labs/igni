@@ -1,15 +1,15 @@
 ---
 name: igni-components
 description: >-
-  Composition playbook for all 40 retained Igni pure-C11 components (including
-  IG_PROSE and IG_TEXTAREA), signal bindings, scope ownership safety, universal
+  Composition playbook for all 41 retained Igni pure-C11 components (including
+  IG_PROSE, IG_TEXTAREA, and IG_ROUTER), signal bindings, scope ownership safety, universal
   portal-root containment, custom GPU shaders, and WCAG/keyboard contracts.
   Backed directly by igni doc and igni schema.
 ---
 
 # Igni Component Composition Skill
 
-Igni ships **40 retained pure-C11 components** backed by contiguous SoA pools and 32-bit generational handles. Every component mounts once inside `IG_MOUNT(ctx, root)` (or struct-free `STATE(ctx, T)`, `MOUNT_WIN(ctx, win)`, `BOX`, `ROW`, `COL()`, `DIVIDER()`, `BUTTON(.label = "Go", .on_click = on_go)`, `APP_MAIN(...)` syntax via opt-in `#include <igni/short.h>` / `#define IG_SHORT_NAMES` in view `.c` files, automatically wrapping each `&(ig_*_t){ ... }` compound literal in pure ISO C11) and updates reactively through typed signals with zero parent re-execution.
+Igni ships **41 retained pure-C11 components** backed by contiguous SoA pools and 32-bit generational handles. Every component mounts once inside `IG_MOUNT(ctx, root)` (or struct-free `STATE(ctx, T)`, `MOUNT_WIN(ctx, win)`, `BOX`, `ROW`, `COL()`, `DIVIDER()`, `BUTTON(.label = "Go", .on_click = on_go)`, `APP_MAIN(...)` syntax via opt-in `#include <igni/short.h>` / `#define IG_SHORT_NAMES` in view `.c` files, automatically wrapping each `&(ig_*_t){ ... }` compound literal in pure ISO C11) and updates reactively through typed signals with zero parent re-execution.
 
 Query live options, snippets, and contracts anytime from the terminal:
 ```bash
@@ -20,7 +20,7 @@ Query live options, snippets, and contracts anytime from the terminal:
 
 ---
 
-## 1. Component Map (40 Retained Components across 9 Categories)
+## 1. Component Map (41 Retained Components across 9 Categories)
 
 | Category | Macros / Builders | Signal / Binding Contract |
 | :--- | :--- | :--- |

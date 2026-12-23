@@ -4,7 +4,7 @@
 #include "site_state.h"
 #include "site_benchmarks_data.h"
 
-/* ==================== Searchable 40-Component Retained Catalog ==================== */
+/* ==================== Searchable 41-Component Retained Catalog ==================== */
 
 static const site_comp_catalog_item_t g_comp_catalog[SITE_COMP_CATALOG_MAX] = {
     /* Controls (Page 1: buttons) */
@@ -30,6 +30,7 @@ static const site_comp_catalog_item_t g_comp_catalog[SITE_COMP_CATALOG_MAX] = {
     { "Prose",             "Text & Code",   5u, "88% Chips",  "Inline backtick code-chip prose with 88% optical scale, reserved pill insets & Quick-Doc links.", IG_ICON_FILE },
     { "TextArea",          "Text & Code",   6u, "Soft-Wrap",  "Soft-wrapping proportional multi-line text area backed by growable UTF-8 gap-buffer ig_doc_t.", IG_ICON_CODE },
     /* Layout & Navigation (Page 7: layout-nav) */
+    { "Router",            "Layout & Nav",  7u, "Hash+Hist",  "Declarative :param & #anchor router with Back/Forward history and lazy WASM route chunks.", IG_ICON_ARROW_RIGHT },
     { "Responsive Nav Menu","Layout & Nav", 7u, "Hamburger",  "Single-row inline nav tabs that swap cleanly to an accessible Hamburger menu below collapse_rem.", IG_ICON_MENU },
     { "Tabs",              "Layout & Nav",  7u, "ARIA Tabs",  "Active-indicator tab bar switching SWITCH scopes cleanly on selection.",   IG_ICON_LAYERS },
     { "Breadcrumbs",       "Layout & Nav",  7u, "Path Trail", "Interactive hierarchical path strip with click callbacks per segment.",        IG_ICON_CHEVRON_RIGHT },
@@ -124,6 +125,7 @@ static const site_comp_prop_t g_props_textarea[] = {
 };
 
 static const site_comp_prop_t g_props_layout[] = {
+    { "routes / mode",  "ig_route_t* / mode",   "IG_ROUTE_HASH",  "Route table (:param, optional .chunk) & Hash (#/) or History (/) mode for ROUTER." },
     { "items",          "const ig_nav_item_t *","required",      "Navigation entries (label, icon, optional shortcut, on_select) for NAV_MENU." },
     { "collapse_rem",   "float",                "0 (uses bp)",    "Exact rem threshold below which NAV_MENU swaps to Hamburger (e.g. 72.0f)." },
     { "show_from_bp",   "ig_bp_rule_t",        "IG_BP_ANY",     "FROM_BP(bp) / UNTIL_BP(bp) / BELOW_BP(bp) declarative responsive rules." },
@@ -344,12 +346,14 @@ static const site_comp_page_t g_comp_pages[SITE_COMP_COUNT] = {
         .category     = "Layout",
         .title        = "Layout & Navigation",
         .short_label  = "Layout & Nav",
-        .subtitle     = "Responsive Hamburger Nav Menu, Declarative Breakpoints, Tabs, Breadcrumbs, Accordions, Chip Flow, Split Panes & Scroll.",
+        .subtitle     = "Declarative Router, Responsive Hamburger Nav Menu, Declarative Breakpoints, Tabs, Breadcrumbs, Accordions, Chip Flow, Split Panes & Scroll.",
         .badge        = "Flex + Grid",
-        .overview     = "Built directly atop Igni's owned DOD Flexbox, Flex-Wrap, and CSS Grid solver. Declarative breakpoint rules "
-                        "(FROM_BP / UNTIL_BP / BELOW_BP) and NAV_MENU adapt live across 310px..2560px viewports and 100%..200% zoom.",
+        .overview     = "Built directly atop Igni's owned DOD Flexbox, Flex-Wrap, and CSS Grid solver. ROUTER handles Hash/History routes, "
+                        ":param matching, and lazy WASM chunks, while declarative breakpoints (FROM_BP / UNTIL_BP / BELOW_BP) and NAV_MENU adapt live across 310px..2560px viewports and 100%..200% zoom.",
         .code_title   = "components/layout_nav_example.c",
         .code_snippet =
+            "ROUTER(.routes = app_routes, .count = 4u, .mode = IG_ROUTE_HASH,\n"
+            "       .initial_path = \"/\", .fallback = mount_home, .fallback_ud = app);\n"
             "NAV_MENU(.items = nav_items, .item_count = 4u, .active_sig = tab_sig,\n"
             "         .collapse_rem = 58.0f, .show_active_pill = true);\n"
             "BADGE(.text = \"MD+\", .show_from_bp = FROM_BP(IG_BP_MD));\n"
