@@ -69,8 +69,8 @@ static const schema_comp_t k_catalog[42] = {
     { "Command Palette",   "ig_win_palette",         "Overlays",     "overlays-nav", "dialog",      "Fuzzy-search Ctrl+K global launcher indexing routes, docs & actions" },
     { "Vimium Hints",      "ig_win_hints",           "Overlays",     "overlays-nav", "region",      "Keyboard-only Ctrl+J interactive hint overlay for mouse-free navigation" },
     { "Element Inspector", "ig_win_inspector",       "Overlays",     "overlays-nav", "dialog",      "Live Ctrl+Shift+I box-model, layout & WCAG contrast overlay inspector" },
-    { "Shader Canvas",     "IG_SHADER_CANVAS",       "GPU Shaders",  "shader-canvas","image",       "First-class custom fragment shader surface (512B std140 UBO, 4x MSAA RGBA16F, Vulkan SPIR-V / WebGPU WGSL / WebGL2, 0-layout paint updates, display-rate ig_on_frame / 0% idle CPU)" },
-    { "Shader Playground", "IG_SHADER_PLAYGROUND",   "GPU Shaders",  "shader-canvas","region",      "Interactive live GLSL 450 shader playground with syntax-highlighted editor, in-memory WGSL/WebGL2 transpiler, native SPIR-V hook, inline line:col diagnostics, responsive split/stacked preview & external_canvas mode" }
+    { "Shader Canvas",     "IG_SHADER_CANVAS",       "GPU Shaders",  "shader-canvas",     "image",       "First-class custom fragment shader surface (512B std140 UBO, 4x MSAA RGBA16F, Vulkan SPIR-V / WebGPU WGSL / WebGL2, 0-layout paint updates, display-rate ig_on_frame / 0% idle CPU)" },
+    { "Shader Playground", "IG_SHADER_PLAYGROUND",   "GPU Shaders",  "shader-playground", "region",      "Interactive live GLSL 450 shader playground (or lean IG_SHADER_PLAYGROUND_EDITOR drawer variant) with syntax-highlighted editor, in-memory WGSL/WebGL2 transpiler, native SPIR-V hook, inline line:col diagnostics, responsive split/stacked preview & external_canvas mode" }
 };
 
 static const char *const k_tokens_json =
@@ -203,7 +203,7 @@ static const char *const k_full_head_parts[] = {
     "    \"text\": [\"IG_TEXTFIELD\", \"IG_TEXTAREA\", \"IG_CODE_EDITOR\", \"IG_CODE_BLOCK\", \"IG_SHELL_CMD\", \"IG_PROSE\"],\n"
     "    \"data\": [\"IG_KV_ROW\", \"IG_TABLE\", \"IG_SPARKLINE\", \"IG_VLIST\", \"IG_TREE\", \"IG_DND_LIST\"],\n"
     "    \"overlays_nav\": [\"IG_MODAL\", \"IG_DRAWER\", \"IG_POPOVER\", \"ig_win_menu\", \"ig_win_tooltips\", \"ig_win_toasts\", \"ig_win_palette\", \"ig_win_hints\", \"ig_win_inspector\"],\n"
-    "    \"gpu_shaders\": [\"IG_SHADER_CANVAS\", \"IG_SHADER_PLAYGROUND\", \"ig_shader_register\", \"ig_shader_transpile_glsl\", \"ig_shader_canvas_set_params\", \"ig_on_frame\"]\n"
+    "    \"gpu_shaders\": [\"IG_SHADER_CANVAS\", \"IG_SHADER_PLAYGROUND\", \"IG_SHADER_PLAYGROUND_EDITOR\", \"ig_shader_register\", \"ig_shader_transpile_glsl\", \"ig_shader_canvas_set_params\", \"ig_on_frame\"]\n"
     "  },\n"
     "  \"catalog\": [\n"
 };

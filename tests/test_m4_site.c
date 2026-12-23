@@ -371,6 +371,7 @@ static void test_schema_catalog(void) {
         CHECK(count_substr(sr.out, "\"wiki_slug\":") == 42u, "schema catalog exposes exact 42 retained components");
         CHECK(strstr(sr.out, "\"IG_SHADER_CANVAS\"") != NULL, "schema exposes IG_SHADER_CANVAS");
         CHECK(strstr(sr.out, "\"IG_SHADER_PLAYGROUND\"") != NULL, "schema exposes IG_SHADER_PLAYGROUND");
+        CHECK(strstr(sr.out, "\"IG_SHADER_PLAYGROUND_EDITOR\"") != NULL, "schema exposes IG_SHADER_PLAYGROUND_EDITOR");
         CHECK(strstr(sr.out, "\"IG_ROUTER\"") != NULL, "schema exposes IG_ROUTER");
         CHECK(strstr(sr.out, "\"IG_NAV_MENU\"") != NULL, "schema exposes IG_NAV_MENU");
         CHECK(strstr(sr.out, "\"IG_PROSE\"") != NULL, "schema exposes IG_PROSE");
@@ -2333,34 +2334,69 @@ static void test_flagship_loading_fallback_audit(void) {
 }
 
 static void test_shader_canvas_playground_pins_38_to_41(void) {
-    char *argv[] = {
-        "./bin/igni", "ctl", "run",
-        "--bin", "./bin/igni-site",
-        "--size", "1280x760",
-        "--route", "#/components/shader-canvas",
-        "--cmd",
-        "assert-visible \"Live GLSL 450 Shader Playground\"; "
-        "assert-visible \"Toggle shader animation\"; "
-        "assert-visible \"Live shader preview\"; "
-        "assert-audit; "
-        "click-label \"Toggle shader animation\"; "
-        "tick 480 16; "
-        "assert-audit; "
-        "click-label \"Toggle shader animation\"; "
-        "tick 160 32; "
-        "theme light; "
-        "assert-audit; "
-        "theme dark; "
-        "assert-audit; "
-        "scroll-to-label \"components/shader_canvas_and_playground.c\"; "
-        "assert-visible \"components/shader_canvas_and_playground.c\"",
-        NULL
-    };
-    proc_res_t r = run_exec_capture(argv);
-    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"failures\":0"),
-          "shader-canvas(pins 38-41): Play/Pause toggle, 0-layout animation, frameless card & playground snippet pass Dark+Light audit");
-    if (r.rc != 0 && r.out) fprintf(stderr, "shader-canvas journey out=%s\n", r.out);
-    proc_res_free(&r);
+    /* 1. Dedicated #/components/shader-canvas page (pre-compiled SHADER_CANVAS, 0 GLSL editor) */
+    {
+        char *argv[] = {
+            "./bin/igni", "ctl", "run",
+            "--bin", "./bin/igni-site",
+            "--size", "1280x760",
+            "--route", "#/components/shader-canvas",
+            "--cmd",
+            "assert-visible \"Live Pre-Compiled Shader Canvas\"; "
+            "assert-visible \"Play / Pause\"; "
+            "assert-visible \"Live GPU Shader Canvas preview (click to cycle Spectrum, Waveform, Radial)\"; "
+            "assert-audit; "
+            "click-label \"Play / Pause\"; "
+            "tick 480 16; "
+            "assert-audit; "
+            "click-label \"Play / Pause\"; "
+            "tick 160 32; "
+            "theme light; "
+            "assert-audit; "
+            "theme dark; "
+            "assert-audit; "
+            "scroll-to-label \"components/shader_canvas_example.c\"; "
+            "assert-visible \"components/shader_canvas_example.c\"",
+            NULL
+        };
+        proc_res_t r = run_exec_capture(argv);
+        CHECK(r.rc == 0 && r.out && strstr(r.out, "\"failures\":0"),
+              "shader-canvas: pre-compiled SHADER_CANVAS, Play/Pause, 0-layout animation & example pass Dark+Light audit");
+        if (r.rc != 0 && r.out) fprintf(stderr, "shader-canvas journey out=%s\n", r.out);
+        proc_res_free(&r);
+    }
+
+    /* 2. Dedicated #/components/shader-playground page (live editable GLSL 450 SHADER_PLAYGROUND) */
+    {
+        char *argv[] = {
+            "./bin/igni", "ctl", "run",
+            "--bin", "./bin/igni-site",
+            "--size", "1280x760",
+            "--route", "#/components/shader-playground",
+            "--cmd",
+            "assert-visible \"Live GLSL 450 Shader Playground\"; "
+            "assert-visible \"Toggle shader animation\"; "
+            "assert-visible \"Live shader preview\"; "
+            "assert-audit; "
+            "click-label \"Toggle shader animation\"; "
+            "tick 480 16; "
+            "assert-audit; "
+            "click-label \"Toggle shader animation\"; "
+            "tick 160 32; "
+            "theme light; "
+            "assert-audit; "
+            "theme dark; "
+            "assert-audit; "
+            "scroll-to-label \"components/shader_playground_example.c\"; "
+            "assert-visible \"components/shader_playground_example.c\"",
+            NULL
+        };
+        proc_res_t r = run_exec_capture(argv);
+        CHECK(r.rc == 0 && r.out && strstr(r.out, "\"failures\":0"),
+              "shader-playground: Play/Pause toggle, 0-layout animation, frameless card & playground snippet pass Dark+Light audit");
+        if (r.rc != 0 && r.out) fprintf(stderr, "shader-playground journey out=%s\n", r.out);
+        proc_res_free(&r);
+    }
 }
 
 int main(void) {

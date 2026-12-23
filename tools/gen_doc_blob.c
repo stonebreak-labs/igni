@@ -26,7 +26,7 @@
 #include <igni/core/ig_vector.h>
 
 #define IGNI_FLAGSHIP_SITE_STATE_H
-#define SITE_COMP_COUNT        11u
+#define SITE_COMP_COUNT        12u
 #define SITE_COMP_CATALOG_MAX  42u
 #define SITE_DOC_COUNT         15u
 #define SITE_STUDIO_FILE_COUNT 5u

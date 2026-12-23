@@ -54,9 +54,9 @@ static const site_comp_catalog_item_t g_comp_catalog[SITE_COMP_CATALOG_MAX] = {
     { "Command Palette",   "Overlays",      9u, "Ctrl+K",     "Fuzzy-search global command launcher indexing routes, docs & actions.",        IG_ICON_SEARCH },
     { "Vimium Hints",      "Overlays",      9u, "Ctrl+J",     "Keyboard-only link/button hint overlay for zero-mouse navigation.",            IG_ICON_ZAP },
     { "Element Inspector", "Overlays",      9u, "Ctrl+Shift+I","Live interactive box-model, layout & WCAG contrast inspector overlay.",       IG_ICON_EYE },
-    /* Custom GPU Shaders (Page 10: shader-canvas) */
+    /* Custom GPU Shaders (Pages 10..11: shader-canvas, shader-playground) */
     { "Shader Canvas",     "GPU Shaders",  10u, "SPIR-V+WGSL", "First-class custom fragment shader surface (512B UBO, 0-layout, 144Hz/0% idle).", IG_ICON_SPARKLES },
-    { "Shader Playground", "GPU Shaders",  10u, "Live GLSL",   "Interactive GLSL 450 editor, in-memory WGSL/WebGL2 transpiler, inline diagnostics & split/external preview.", IG_ICON_CODE },
+    { "Shader Playground", "GPU Shaders",  11u, "Live GLSL",   "Interactive GLSL 450 editor, in-memory WGSL/WebGL2 transpiler, inline diagnostics & split/external preview.", IG_ICON_CODE },
 };
 
 /* ==================== Per-Page API Options Tables ==================== */
@@ -156,25 +156,35 @@ static const site_comp_prop_t g_props_overlays[] = {
 };
 
 static const site_comp_prop_t g_props_shader_canvas[] = {
-    { "shader",                    "ig_shader_t",   "required",        "SHADER_CANVAS: generational handle from ig_shader_register() (SPIR-V, WGSL & GLSL ES 3.00)." },
-    { "w / h",                     "ig_len_t",      "auto",            "Canvas or playground dimensions in rem, pct, or px; auto-fills 100% when IG_POS_ABSOLUTE." },
-    { "radius / _rem",             "float",          "0.0f",            "Rounded-rect SDF corner radius passed to u_radii in physical pixels." },
-    { "position",                  "ig_pos_mode_t", "IG_POS_RELATIVE", "SHADER_CANVAS: use IG_POS_ABSOLUTE for full-bleed ambient backdrops behind frosted chrome." },
-    { "animate_sig",               "ig_sig_t",      "IG_SIG_NULL",     "Bool signal gating per-canvas local clock & frame ticks (false -> frozen, 0% idle CPU)." },
-    { "on_frame",                  "ig_frame_cb_t", "NULL",            "Scope-owned display-rate callback (wl_surface_frame / rAF) with clamped dt." },
-    { "initial_params",            "const float *",  "NULL",            "SHADER_CANVAS: up to 96 custom floats (24 x vec4 u_params) updated paint-only (0 layout)." },
-    { "decorative",                "bool",           "false",           "SHADER_CANVAS: marks ambient backdrops hidden & pointer-transparent; on_click makes button." },
-    { "external_canvas",           "ig_node_t",      "IG_NODE_NULL",    "SHADER_PLAYGROUND: drive any live hero/background SHADER_CANVAS from a drawer or panel." },
-    { "editor_only / _EDITOR",     "bool / macro",   "false",           "Omit internal preview; use SHADER_PLAYGROUND_EDITOR to dead-code-strip SPLIT_PANE in WASM." },
-    { "frameless",                 "bool",           "false",           "SHADER_PLAYGROUND: strip outer card bg/padding/rim for seamless embedding in CARD/DRAWER/MODAL." },
-    { "stacked",                   "bool",           "false",           "SHADER_PLAYGROUND: force vertical preview-above-editor layout (ideal for sidebars/docks)." },
-    { "header_extra / hide_title", "callback / bool","NULL / false",    "SHADER_PLAYGROUND: mount host buttons (e.g. Wide/Close) directly inside the single toolbar row." },
-    { "doc",                       "ig_doc_t",       "IG_DOC_NULL",     "SHADER_PLAYGROUND: reuse a caller-owned ig_doc_t across drawer close/reopen without destroying it." },
-    { "persist_shader_on_unmount", "bool",           "false",           "SHADER_PLAYGROUND: keep compiled shader live on external_canvas when a SHOW drawer closes." },
-    { "param_sigs[4]",             "ig_sig_t[4]",   "IG_SIG_NULL",     "SHADER_PLAYGROUND: bind up to 4 f32 slider signals directly to u_params[0].xyzw (0 layout)." },
+    { "shader",              "ig_shader_t",   "required",        "Generational handle returned by ig_shader_register() (SPIR-V, WGSL & GLSL ES 3.00)." },
+    { "w / h",               "ig_len_t",      "auto",            "Canvas dimensions in rem, pct, or px; auto-fills 100% when position is IG_POS_ABSOLUTE." },
+    { "radius / _rem",       "float",         "0.0f",            "Rounded-rect SDF corner radius passed to u_radii in physical pixels." },
+    { "opacity",             "float",         "1.0f",            "Canvas opacity in [0..1] passed to u_flags.x (values <= 0 default to 1.0f)." },
+    { "position",            "ig_pos_mode_t", "IG_POS_RELATIVE", "Use IG_POS_ABSOLUTE with inset_* and z_index for full-bleed backdrops behind frosted chrome." },
+    { "animate_sig",         "ig_sig_t",      "IG_SIG_NULL",     "Bool signal gating per-canvas local clock & on_frame ticks (false -> frozen, 0% idle CPU)." },
+    { "on_frame",            "ig_frame_cb_t", "NULL",            "Scope-owned display-rate callback (wl_surface_frame / rAF) with clamped dt_sec." },
+    { "initial_params",      "const float *", "NULL",            "Up to 96 initial floats (24 x vec4 u_params) uploaded before first frame (0 layout)." },
+    { "decorative",          "bool",          "false",           "Marks ambient backdrops hidden from screen readers & pointer-transparent (IG_PE_NONE)." },
+    { "on_click",            "ig_ev_fn",      "NULL",            "Makes canvas interactive (IG_A11Y_ROLE_BUTTON, focus ring, Enter/Space activation)." },
+    { "a11y_label",          "const char *",  "NULL",            "Accessible label announced by screen readers and igni ctl locators when non-decorative." },
 };
 
-/* ==================== 11 Dedicated Component Wiki Pages ==================== */
+static const site_comp_prop_t g_props_shader_playground[] = {
+    { "title / subtitle",          "const char *",  "\"Shader Playground\"", "Optional header title and subtitle shown in the playground toolbar." },
+    { "shader_name",               "const char *",  "\"app.playground\"",    "Base registry name; auto-suffixed .live if matching initial_shader so Reset stays clean." },
+    { "initial_src",               "const char *",  "NULL",                  "Initial GLSL 450 source loaded into CODE_EDITOR and restored on Reset." },
+    { "doc",                       "ig_doc_t",      "IG_DOC_NULL",           "Optional caller-owned ig_doc_t reused across drawer close/reopen without destroying it." },
+    { "initial_shader",            "ig_shader_t",   "IG_SHADER_NULL",        "Optional precompiled shader for instant frame-1 render and lossless Reset." },
+    { "external_canvas",           "ig_node_t",     "IG_NODE_NULL",          "Existing SHADER_CANVAS node to live-patch from a drawer or side panel." },
+    { "editor_only / _EDITOR",     "bool / macro",  "false",                 "Omit internal preview; use SHADER_PLAYGROUND_EDITOR to dead-code-strip SPLIT_PANE in WASM." },
+    { "frameless / stacked",       "bool",          "false",                 "frameless strips outer card chrome; stacked forces preview-above-editor layout." },
+    { "header_extra / hide_title", "cb / bool",     "NULL / false",          "Mount host actions (e.g. Wide/Close) into the single toolbar row and optionally hide title." },
+    { "persist_shader_on_unmount", "bool",          "false",                 "Keep compiled live shader attached to external_canvas after a SHOW drawer closes." },
+    { "animate_sig / param_sigs",  "ig_sig_t",      "IG_SIG_NULL",           "Bind play/pause bool signal and up to 4 f32 sliders directly to u_params[0].xyzw (0 layout)." },
+    { "auto_compile / on_compile", "bool / cb",     "false / NULL",          "Compile initial_src on mount; override compiler or use built-in WGSL/WebGL2 + glslc SPIR-V." },
+};
+
+/* ==================== 12 Dedicated Component Wiki Pages ==================== */
 
 static const site_comp_page_t g_comp_pages[SITE_COMP_COUNT] = {
     /* 0: overview */
@@ -427,62 +437,102 @@ static const site_comp_page_t g_comp_pages[SITE_COMP_COUNT] = {
     {
         .slug         = "shader-canvas",
         .category     = "GPU Shaders",
-        .title        = "Shader Canvas & Playground",
-        .short_label  = "Shaders & Playground",
-        .subtitle     = "Mount compiled GLSL 450 fragment shaders with SHADER_CANVAS or embed live in-app GLSL editing with SHADER_PLAYGROUND.",
+        .title        = "Shader Canvas",
+        .short_label  = "Shader Canvas",
+        .subtitle     = "Mount pre-compiled single-source GLSL 450 fragment shaders in exact retained scene Z-order with rounded clipping and 0% idle CPU.",
         .badge        = "144Hz / 0% Idle",
-        .overview     = "Write one GLSL 450 shader, compile all backends with igni shader compile, and place it in exact scene Z-order via SHADER_CANVAS with rounded clipping and 0% idle CPU when paused. Drop in SHADER_PLAYGROUND (or SHADER_PLAYGROUND_EDITOR for leaner editor-only WASM drawers) to add live GLSL 450 editing, in-memory WGSL/WebGL2 + native glslc SPIR-V compilation, inline line:col diagnostics, and non-destructive drawer close/reopen.",
-        .code_title   = "components/shader_canvas_and_playground.c",
+        .overview     = "Author one portable GLSL 450 fragment shader, lint and compile all GPU targets (Vulkan SPIR-V, WebGPU WGSL, and WebGL2) into one header with igni shader, and mount it via SHADER_CANVAS. Update up to 96 custom floats per frame in the paint-only path (0 layout passes), and pause automatically at 0% idle CPU whenever animate_sig is false or reduced motion is active.",
+        .code_title   = "components/shader_canvas_example.c",
         .code_snippet =
-            "/* 1. Single-source SHADER_CANVAS (compile once via igni shader compile) */\n"
+            "/* 1. Single-source build loop (one .frag -> SPIR-V + WGSL + WebGL2 header)\n"
+            " *    igni shader init shaders/audio_viz.frag\n"
+            " *    igni shader check --json shaders/audio_viz.frag\n"
+            " *    igni shader compile shaders/audio_viz.frag --out build/shaders/audio_viz.h --prefix audio_viz */\n"
             "#include <igni/short.h>\n"
             "#include \"shaders/audio_viz.h\"\n"
             "\n"
+            "static void on_viz_frame(ig_ctx_t *ctx, double now_ms, double dt_sec, void *ud) {\n"
+            "    viz_state_t *s = (viz_state_t *)ud;\n"
+            "    viz_step(s, now_ms, dt_sec);\n"
+            "    /* Paint-only uniform push (up to 96 floats in u_params[0..23], 0 layout passes) */\n"
+            "    ig_shader_canvas_set_params(ctx, s->canvas, s->params, 96u);\n"
+            "}\n"
+            "\n"
+            "/* 2. Register once (auto-inflates DEFLATE payload for the active GPU backend) */\n"
             "ig_shader_desc_t desc = ig_shader_desc_audio_viz(\"app.audio_viz\");\n"
             "ig_shader_t sh = ig_shader_register(ctx, &desc);\n"
             "\n"
-            "ig_node_t hero_cv = SHADER_CANVAS(\n"
-            "    .shader      = sh,\n"
-            "    .w           = pct(100.0f), .h = rem(14.0f),\n"
-            "    .radius_rem  = 0.75f,\n"
-            "    .animate_sig = playing_sig,   /* per-canvas clock: false -> frozen, 0% idle */\n"
-            "    .on_frame    = on_viz_frame, .on_frame_ud = viz_state,\n"
-            "    .a11y_label  = \"Live GPU audio visualizer\",\n"
-            ");\n"
-            "/* Paint-only uniform push (up to 96 floats, 0 layout passes) */\n"
-            "ig_shader_canvas_set_params(ctx, hero_cv, params_96f, 96u);\n"
-            "\n"
-            "/* 2. Standalone SHADER_PLAYGROUND (responsive split-pane + slider uniforms) */\n"
-            "SHADER_PLAYGROUND(\n"
-            "    .title        = \"Energy Waves (GLSL 450)\",\n"
-            "    .initial_src  = k_my_glsl,\n"
-            "    .animate_sig  = playing_sig,\n"
-            "    .param_sigs   = { speed_sig, freq_sig, glow_sig }, .param_count = 3u,\n"
-            "    .auto_compile = true,\n"
-            ");\n"
-            "\n"
-            "/* 3. Lean SHOW drawer: SHADER_PLAYGROUND_EDITOR strips SPLIT_PANE in WASM,\n"
-            " *    mounts Wide/Close into the single toolbar row, and keeps edits on close. */\n"
-            "SHOW(drawer_open, mount_hero_drawer, NULL, app);\n"
-            "/* Inside mount_hero_drawer(): */\n"
-            "SHADER_PLAYGROUND_EDITOR(\n"
-            "    .shader_name               = \"app.audio_viz\", /* auto-suffixed .live for safe Reset */\n"
-            "    .initial_src               = k_hero_glsl,\n"
-            "    .doc                       = app->hero_doc,   /* caller-owned: survives close/reopen */\n"
-            "    .initial_shader            = sh,\n"
-            "    .external_canvas           = hero_cv,         /* live-patches the full-bleed hero */\n"
-            "    .animate_sig               = playing_sig,\n"
-            "    .frameless                 = true,\n"
-            "    .hide_title                = true,\n"
-            "    .header_extra              = mount_drawer_btns,\n"
-            "    .header_extra_ud           = app,\n"
-            "    .persist_shader_on_unmount = true,\n"
-            "    .h                         = grow(1.0f),\n"
+            "/* 3. Mount pre-compiled shader surface in exact retained scene Z-order */\n"
+            "s->canvas = SHADER_CANVAS(\n"
+            "    .shader              = sh,\n"
+            "    .w                   = pct(100.0f),\n"
+            "    .h                   = rem(14.0f),\n"
+            "    .radius_rem          = 0.75f,\n"
+            "    .animate_sig         = s->playing.sig, /* false -> frozen, 0% idle CPU */\n"
+            "    .on_frame            = on_viz_frame,\n"
+            "    .on_frame_ud         = s,\n"
+            "    .initial_params      = s->params,\n"
+            "    .initial_param_count = 96u,\n"
+            "    .a11y_label          = \"Live GPU audio visualizer\",\n"
             ");",
-        .kb_contract  = "Decorative canvases (decorative = true) are skipped in Tab order and pointer-transparent (IG_PE_NONE). Interactive canvases with on_click expose IG_A11Y_ROLE_BUTTON, focus ring, and Enter/Space activation.",
+        .kb_contract  = "Decorative canvases (decorative = true) are skipped in Tab order and pointer-transparent (IG_PE_NONE). Interactive canvases with on_click expose IG_A11Y_ROLE_BUTTON, visible 2px focus ring, and Enter/Space activation.",
         .wcag_contract= "Display-rate frame subscriptions automatically respect prefers-reduced-motion, pausing animations cleanly. Ambient backdrops must keep foreground text contrast >= 4.5:1 across all Dark and Light presets.",
         .props        = g_props_shader_canvas,
         .prop_count   = (uint32_t)(sizeof(g_props_shader_canvas) / sizeof(g_props_shader_canvas[0])),
+    },
+    /* 11: shader-playground */
+    {
+        .slug         = "shader-playground",
+        .category     = "GPU Shaders",
+        .title        = "Shader Playground",
+        .short_label  = "Shader Playground",
+        .subtitle     = "Drop-in live GLSL 450 editor, in-memory WGSL/WebGL2 & native SPIR-V compiler, inline line:col diagnostics, and split-pane or drawer-hosted preview.",
+        .badge        = "Live GLSL",
+        .overview     = "Embed a full interactive GLSL 450 authoring studio inside any card, tab, or workbench with responsive split-pane preview, Play/Pause, Copy, Reset, Ctrl+Enter compilation, and inline SH001..SH010 diagnostics. For frosted drawers or modals that live-patch an existing hero SHADER_CANVAS, use the editor-only variant to omit the internal preview and strip SPLIT_PANE from WASM while keeping edits across close/reopen.",
+        .code_title   = "components/shader_playground_example.c",
+        .code_snippet =
+            "/* 1. Standalone split-pane SHADER_PLAYGROUND (responsive preview + slider uniforms) */\n"
+            "SHADER_PLAYGROUND(\n"
+            "    .title        = \"Energy Waves (GLSL 450)\",\n"
+            "    .shader_name  = \"app.energy_waves\",\n"
+            "    .initial_src  = k_my_glsl,\n"
+            "    .animate_sig  = playing.sig,\n"
+            "    .param_sigs   = { speed.sig, freq.sig, glow.sig },\n"
+            "    .param_count  = 3u,\n"
+            "    .frameless    = true,\n"
+            "    .auto_compile = true,\n"
+            ");\n"
+            "\n"
+            "/* 2. Frameless SHADER_PLAYGROUND_EDITOR inside a custom frosted SHOW drawer\n"
+            " *    (dead-code-strips SPLIT_PANE in WASM, shares one toolbar row, keeps edits on close) */\n"
+            "SHOW(drawer_open.sig, mount_hero_drawer, NULL, app);\n"
+            "\n"
+            "static void mount_hero_drawer(ig_ctx_t *ctx, ig_node_t parent, void *ud) {\n"
+            "    app_t *app = (app_t *)ud;\n"
+            "    MOUNT(ctx, parent) {\n"
+            "        BOX(.layout = { .dir = IG_DIR_COL, .w = rem(28.0f), .h = pct(100.0f), .pad = pad_rem(0.75f) },\n"
+            "            .style  = { .bg_tok = IG_TOK_SURFACE_POPOVER, .backdrop_blur = 20.0f, .elev = IG_ELEV_3 }) {\n"
+            "            SHADER_PLAYGROUND_EDITOR(\n"
+            "                .shader_name               = \"app.hero\",      /* auto-suffixed .live for safe Reset */\n"
+            "                .initial_src               = k_hero_glsl,\n"
+            "                .doc                       = app->hero_doc,   /* caller-owned: survives close/reopen */\n"
+            "                .initial_shader            = app->hero_sh,\n"
+            "                .external_canvas           = app->hero_cv,    /* live-patches full-bleed hero */\n"
+            "                .animate_sig               = app->playing.sig,\n"
+            "                .frameless                 = true,\n"
+            "                .hide_title                = true,\n"
+            "                .header_extra              = mount_wide_close_btns,\n"
+            "                .header_extra_ud           = app,\n"
+            "                .persist_shader_on_unmount = true,\n"
+            "                .h                         = grow(1.0f),\n"
+            "            );\n"
+            "        }\n"
+            "    }\n"
+            "}",
+        .kb_contract  = "Ctrl+Enter compiles and applies GLSL changes immediately. Tab cycles toolbar actions (Play/Pause, Copy, Reset, Compile & Run) and the GLSL editor; Escape exits editor focus cleanly.",
+        .wcag_contract= "Inline SH001..SH010 diagnostics announce exact line:col errors with >= 4.5:1 contrast across all 4 Dark & Light presets. Play/Pause defaults to paused (0% idle CPU) and honors prefers-reduced-motion.",
+        .props        = g_props_shader_playground,
+        .prop_count   = (uint32_t)(sizeof(g_props_shader_playground) / sizeof(g_props_shader_playground[0])),
     },
 };
 

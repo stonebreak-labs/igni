@@ -10,7 +10,7 @@
  */
 
 #define SITE_NAV_COUNT         7u
-#define SITE_COMP_COUNT        11u
+#define SITE_COMP_COUNT        12u
 #define SITE_COMP_CATALOG_MAX  42u
 #define SITE_EX_COUNT          2u
 #define SITE_DOC_COUNT         15u
@@ -50,8 +50,9 @@ static const site_slug_meta_t k_site_comp_meta[SITE_COMP_COUNT] = {
     { "textarea",      "TextArea (Soft-Wrapping Multi-Line Input)",    "TextArea"       },
     { "layout-nav",    "Layout & Navigation",                          "Layout & Nav"   },
     { "data-views",    "Data Views & Virtualization",                  "Data Views"     },
-    { "overlays-nav",  "Overlays & Universal Navigation",              "Overlays & Nav" },
-    { "shader-canvas", "Shader Canvas (Custom GPU Shaders)",           "Shader Canvas"  },
+    { "overlays-nav",      "Overlays & Universal Navigation",              "Overlays & Nav"    },
+    { "shader-canvas",     "Shader Canvas",                                "Shader Canvas"     },
+    { "shader-playground", "Shader Playground",                            "Shader Playground" },
 };
 
 static const site_slug_meta_t k_site_ex_meta[SITE_EX_COUNT] = {

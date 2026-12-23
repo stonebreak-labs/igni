@@ -1161,7 +1161,7 @@ int main(int argc, char **argv) {
             (char *)igni_bin, "audit", "--bin", "./bin/igni-site", "--explore",
             "--routes", "/,#/manifesto,#/components,#/components/buttons,#/components/selection,"
                         "#/components/sliders,#/components/text-inputs,#/components/prose,#/components/textarea,"
-                        "#/components/layout-nav,#/components/data-views,#/components/overlays-nav,#/components/shader-canvas,"
+                        "#/components/layout-nav,#/components/data-views,#/components/overlays-nav,#/components/shader-canvas,#/components/shader-playground,"
                         "#/examples,#/examples/topology,#/examples/music-player,#/docs,#/benchmarks,#/studio",
             "--json", NULL
         };

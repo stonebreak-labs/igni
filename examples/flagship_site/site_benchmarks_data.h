@@ -172,8 +172,8 @@
 #define IG_BENCH_ICON_COUNT_STR        "33"
 #define IG_BENCH_SKILL_COUNT           5u
 #define IG_BENCH_SKILL_COUNT_STR       "5"
-#define IG_BENCH_API_SYM_COUNT         361u
-#define IG_BENCH_API_SYM_COUNT_STR     "361"
+#define IG_BENCH_API_SYM_COUNT         365u
+#define IG_BENCH_API_SYM_COUNT_STR     "365"
 #define IG_BENCH_MATRIX_CASES          864u
 #define IG_BENCH_MATRIX_CASES_STR      "864"
 

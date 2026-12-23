@@ -21,7 +21,7 @@ static int g_fail = 0;
     else { g_fail++; fprintf(stderr, "FAIL [%s:%d]: %s\n", __FILE__, __LINE__, (msg)); } \
 } while (0)
 
-#define SITE_CHURN_ROUTE_COUNT 28
+#define SITE_CHURN_ROUTE_COUNT 29
 
 static const char *const k_all_routes[SITE_CHURN_ROUTE_COUNT] = {
     "#/",
@@ -37,6 +37,7 @@ static const char *const k_all_routes[SITE_CHURN_ROUTE_COUNT] = {
     "#/components/data-views",
     "#/components/overlays-nav",
     "#/components/shader-canvas",
+    "#/components/shader-playground",
     "#/examples",
     "#/examples/topology",
     "#/examples/music-player",

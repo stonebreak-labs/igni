@@ -239,12 +239,17 @@ typedef struct site_app {
     ig_node_t          cw_ov_menu_anchor;
     ig_sig_t           cw_ov_status;        /* str */
 
-    /* Component Page 8: Custom GPU Shader Canvas */
+    /* Component Page 10: Pre-Compiled Custom GPU Shader Canvas */
     ig_sig_t           cw_sh_mode;          /* i32: 0=Spectrum, 1=Waveform, 2=Radial */
     ig_sig_t           cw_sh_playing;       /* bool: false on mount -> 0% idle */
-    ig_sig_t           cw_sh_intensity;     /* f32: 0.4..1.4 */
-    ig_sig_t           cw_sh_speed;         /* f32: 0.5..2.0 */
+    ig_sig_t           cw_sh_intensity;     /* f32: Glow 0.4..1.6 */
+    ig_sig_t           cw_sh_speed;         /* f32: Speed 0.25..2.5 */
+    ig_sig_t           cw_sh_freq;          /* f32: Frequency 0.5..2.5 */
     ig_sig_t           cw_sh_status;        /* str */
+
+    /* Component Page 11: Live Editable GLSL 450 Shader Playground */
+    ig_sig_t           cw_pg_playing;       /* bool: false on mount -> 0% idle */
+    ig_sig_t           cw_pg_speed;         /* f32: Speed 0.25..2.5 */
 
     /* Section 3b — Real App Examples Showcase (#/examples/multicast & #/examples/swampbox) */
     /* Example 0: Multicast — Dual-GPU & CPU Topology Control Center */

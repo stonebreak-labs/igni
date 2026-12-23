@@ -351,8 +351,10 @@ static const curated_meta_t k_curated[] = {
     { "ig_shader_desc_t",  "Rendering", "rendering", "Cross-backend fragment shader bundle emitted by igni shader compile, supporting raw or transparently DEFLATE-compressed Vulkan SPIR-V, WebGPU WGSL, and WebGL2 payloads." },
     { "IG_SHADER_CANVAS",        "Rendering", "rendering", "Mounts a custom GPU fragment shader surface with a shared 512-byte uniform block and idle-gated animation." },
     { "IG_SHADER_CANVAS_IN",     "Rendering", "rendering", "Mounts a custom GPU fragment shader surface explicitly inside a given parent node." },
-    { "IG_SHADER_PLAYGROUND",    "Rendering", "rendering", "Mounts a live GLSL 450 shader playground with syntax-highlighted editor, in-memory WGSL/WebGL2 transpiler, inline line:col diagnostics, and split/external canvas preview." },
-    { "IG_SHADER_PLAYGROUND_IN", "Rendering", "rendering", "Mounts a live GLSL 450 shader playground explicitly inside a given parent node." },
+    { "IG_SHADER_PLAYGROUND",           "Rendering", "rendering", "Mounts a live GLSL 450 shader playground with syntax-highlighted editor, in-memory WGSL/WebGL2 transpiler, inline line:col diagnostics, and split/external canvas preview." },
+    { "IG_SHADER_PLAYGROUND_IN",        "Rendering", "rendering", "Mounts a live GLSL 450 shader playground explicitly inside a given parent node." },
+    { "IG_SHADER_PLAYGROUND_EDITOR",    "Rendering", "rendering", "Mounts an editor-only live GLSL 450 shader playground driving an external SHADER_CANVAS (dead-code-strips SPLIT_PANE in WASM)." },
+    { "IG_SHADER_PLAYGROUND_EDITOR_IN", "Rendering", "rendering", "Mounts an editor-only live GLSL 450 shader playground explicitly inside a given parent node." },
     { "ig_shader_playground_t",  "Rendering", "rendering", "Configuration spec for Shader Playground (initial source, external canvas, editor-only drawer mode, split ratio)." },
     { "ig_shader_transpile_glsl","Rendering", "rendering", "Pure ISO C11 in-memory GLSL 450 parser, SH001..SH010 portability checker, and WGSL/WebGL2 transpiler." },
     { "ig_shader_transpile_result_free", "Rendering", "rendering", "Releases WGSL, WebGL2, and diagnostic buffers inside a shader transpile result." },
@@ -479,8 +481,10 @@ static const curated_meta_t k_curated[] = {
     { "SPARKLINE",        "Components",  "short-syntax", "Struct-free IG_SPARKLINE 4x MSAA vector sparkline chart wrapping ig_sparkline_t." },
     { "SHADER_CANVAS",       "Rendering",   "short-syntax", "Struct-free IG_SHADER_CANVAS custom GPU fragment shader surface wrapping ig_shader_canvas_spec_t." },
     { "SHADER_CANVAS_IN",    "Rendering",   "short-syntax", "Struct-free IG_SHADER_CANVAS_IN mounting a custom shader canvas inside an explicit parent node." },
-    { "SHADER_PLAYGROUND",   "Rendering",   "short-syntax", "Struct-free live GLSL 450 editor and shader preview component." },
-    { "SHADER_PLAYGROUND_IN","Rendering",   "short-syntax", "Struct-free live shader playground mounted inside an explicit parent node." },
+    { "SHADER_PLAYGROUND",           "Rendering",   "short-syntax", "Struct-free live GLSL 450 editor and shader preview component." },
+    { "SHADER_PLAYGROUND_IN",        "Rendering",   "short-syntax", "Struct-free live shader playground mounted inside an explicit parent node." },
+    { "SHADER_PLAYGROUND_EDITOR",    "Rendering",   "short-syntax", "Struct-free editor-only live GLSL 450 drawer (strips SPLIT_PANE in WASM)." },
+    { "SHADER_PLAYGROUND_EDITOR_IN", "Rendering",   "short-syntax", "Struct-free editor-only shader playground mounted inside an explicit parent node." },
     { "VLIST",            "Components",  "short-syntax", "Struct-free IG_VLIST O(visible) 100k-row virtualized list wrapping ig_vlist_t." },
     { "TREE",             "Components",  "short-syntax", "Struct-free IG_TREE collapsible hierarchical tree view wrapping ig_tree_t." },
     { "DND_LIST",         "Components",  "short-syntax", "Struct-free IG_DND_LIST drag-and-drop reorderable list wrapping ig_dnd_list_t." },
@@ -945,8 +949,10 @@ static const char *friendly_variadic_params(const char *mname) {
     if (strcmp(mname, "IG_SPARKLINE") == 0) return "const ig_sparkline_t *spec";
     if (strcmp(mname, "IG_SHADER_CANVAS") == 0)       return "const ig_shader_canvas_spec_t *spec";
     if (strcmp(mname, "IG_SHADER_CANVAS_IN") == 0)    return "ig_ctx_t *ctx, ig_node_t parent, const ig_shader_canvas_spec_t *spec";
-    if (strcmp(mname, "IG_SHADER_PLAYGROUND") == 0)   return "const ig_shader_playground_t *spec";
-    if (strcmp(mname, "IG_SHADER_PLAYGROUND_IN") == 0) return "ig_ctx_t *ctx, ig_node_t parent, const ig_shader_playground_t *spec";
+    if (strcmp(mname, "IG_SHADER_PLAYGROUND") == 0)           return "const ig_shader_playground_t *spec";
+    if (strcmp(mname, "IG_SHADER_PLAYGROUND_IN") == 0)        return "ig_ctx_t *ctx, ig_node_t parent, const ig_shader_playground_t *spec";
+    if (strcmp(mname, "IG_SHADER_PLAYGROUND_EDITOR") == 0)    return "const ig_shader_playground_t *spec";
+    if (strcmp(mname, "IG_SHADER_PLAYGROUND_EDITOR_IN") == 0) return "ig_ctx_t *ctx, ig_node_t parent, const ig_shader_playground_t *spec";
     if (strcmp(mname, "IG_VLIST") == 0)     return "const ig_vlist_t *spec";
     if (strcmp(mname, "IG_TREE") == 0)      return "const ig_tree_t *spec";
     if (strcmp(mname, "IG_DND_LIST") == 0)  return "const ig_dnd_list_t *spec";
@@ -997,8 +1003,12 @@ static const char *friendly_variadic_params(const char *mname) {
     if (strcmp(mname, "KV_ROW") == 0)            return "ig_kv_row_t fields";
     if (strcmp(mname, "TABLE") == 0)             return "ig_table_t fields";
     if (strcmp(mname, "SPARKLINE") == 0)         return "ig_sparkline_t fields";
-    if (strcmp(mname, "SHADER_CANVAS") == 0)     return "ig_shader_canvas_spec_t fields";
-    if (strcmp(mname, "SHADER_CANVAS_IN") == 0)  return "ig_ctx_t *ctx, ig_node_t parent, ig_shader_canvas_spec_t fields";
+    if (strcmp(mname, "SHADER_CANVAS") == 0)               return "ig_shader_canvas_spec_t fields";
+    if (strcmp(mname, "SHADER_CANVAS_IN") == 0)            return "ig_ctx_t *ctx, ig_node_t parent, ig_shader_canvas_spec_t fields";
+    if (strcmp(mname, "SHADER_PLAYGROUND") == 0)           return "ig_shader_playground_t fields";
+    if (strcmp(mname, "SHADER_PLAYGROUND_IN") == 0)        return "ig_ctx_t *ctx, ig_node_t parent, ig_shader_playground_t fields";
+    if (strcmp(mname, "SHADER_PLAYGROUND_EDITOR") == 0)    return "ig_shader_playground_t fields";
+    if (strcmp(mname, "SHADER_PLAYGROUND_EDITOR_IN") == 0) return "ig_ctx_t *ctx, ig_node_t parent, ig_shader_playground_t fields";
     if (strcmp(mname, "VLIST") == 0)             return "ig_vlist_t fields";
     if (strcmp(mname, "TREE") == 0)              return "ig_tree_t fields";
     if (strcmp(mname, "DND_LIST") == 0)          return "ig_dnd_list_t fields";

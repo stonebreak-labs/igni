@@ -587,7 +587,104 @@ static void cw_overview_catalog_sync(ig_ctx_t *ctx, void *ud) {
     }
 }
 
-/* ── Page 10 (Shader Canvas & Shader Playground): Live Stonebreak GLSL 450 Shader ── */
+/* ── Page 10 (Shader Canvas): Pre-Compiled 3-Mode GPU Shader Callbacks (0 layout passes!) ── */
+typedef struct {
+    site_app_t     *app;
+    ig_node_t       canvas;
+    site_viz_sim_t  sim;
+    uint64_t        layout_base;
+    uint64_t        frames;
+} cw_sh_rt_t;
+
+static void cw_sh_update_status(ig_ctx_t *ctx, cw_sh_rt_t *rt, int32_t mode, bool playing) {
+    static const char *const k_names[3] = { "Spectrum", "Waveform", "Radial" };
+    const char *mname = (mode >= 0 && mode < 3) ? k_names[mode] : "Spectrum";
+    uint64_t lp = ig_layout_stats(ctx).layout_pass_count;
+    uint64_t delta = (lp >= rt->layout_base) ? (lp - rt->layout_base) : 0u;
+    char buf[128];
+    if (playing) {
+        snprintf(buf, sizeof(buf),
+                 "Mode: %s  |  Display-Rate Active (frames=%llu)  |  Layout passes delta: %llu",
+                 mname, (unsigned long long)rt->frames, (unsigned long long)delta);
+    } else {
+        snprintf(buf, sizeof(buf),
+                 "Mode: %s  |  Paused (0%% idle CPU)  |  Layout passes delta: %llu",
+                 mname, (unsigned long long)delta);
+    }
+    ig_sig_set_str(ctx, rt->app->cw_sh_status, buf);
+}
+
+static void cw_sh_apply_freq_pose(site_viz_sim_t *sim, float intensity, float freq, site_viz_sim_t *out) {
+    *out = *sim;
+    float f = ig_clampf(freq, 0.50f, 2.50f);
+    if (fabsf(f - 1.0f) < 0.01f) return;
+    float tf = (float)sim->song_sec;
+    for (int i = 0; i < 24; i++) {
+        float u = (float)i / 23.0f;
+        float mod = 0.72f + 0.28f * sinf(u * 6.2831853f * f + tf * 1.8f);
+        out->bars[i]  = ig_clampf(sim->bars[i] * mod, 0.04f, 0.98f);
+        out->peaks[i] = ig_clampf(sim->peaks[i] * mod, out->bars[i], 0.99f);
+    }
+    for (int i = 0; i < 32; i++) {
+        float u = (float)i / 31.0f;
+        float w = 0.52f * sinf(u * 6.2831853f * (2.0f * f) + tf * 4.2f)
+                + 0.30f * sinf(u * 6.2831853f * (3.5f * f) - tf * 6.4f)
+                + 0.14f * cosf(u * 6.2831853f * (5.5f * f) + tf * 9.6f);
+        out->wave[i] = ig_clampf(w * intensity, -0.96f, 0.96f);
+    }
+}
+
+static void cw_sh_push_params(ig_ctx_t *ctx, cw_sh_rt_t *rt) {
+    if (!rt || !ig_node_is_alive(ctx, rt->canvas)) return;
+    int32_t mode = ig_sig_get_i32(ctx, rt->app->cw_sh_mode);
+    float glow   = ig_sig_get_f32(ctx, rt->app->cw_sh_intensity);
+    float freq   = ig_sig_get_f32(ctx, rt->app->cw_sh_freq);
+    site_viz_sim_t shaped;
+    cw_sh_apply_freq_pose(&rt->sim, glow, freq, &shaped);
+    float params[IG_SHADER_MAX_PARAMS];
+    site_viz_pack_params(&shaped, mode, true, 0.50f, glow,
+                         false, ig_rgba(0, 0, 0, 0), 0.96f, 0.22f, params);
+    ig_shader_canvas_set_params(ctx, rt->canvas, params, IG_SHADER_MAX_PARAMS);
+}
+
+static void cw_sh_sync_effect(ig_ctx_t *ctx, void *ud) {
+    cw_sh_rt_t *rt = (cw_sh_rt_t *)ud;
+    if (!rt || !rt->app) return;
+    int32_t mode = ig_sig_get_i32(ctx, rt->app->cw_sh_mode);
+    bool playing = ig_sig_get_bool(ctx, rt->app->cw_sh_playing);
+    float glow   = ig_sig_get_f32(ctx, rt->app->cw_sh_intensity);
+    (void)ig_sig_get_f32(ctx, rt->app->cw_sh_speed);
+    (void)ig_sig_get_f32(ctx, rt->app->cw_sh_freq);
+    if (!playing) {
+        site_viz_init_frozen_pose(&rt->sim, 0, glow);
+    }
+    cw_sh_push_params(ctx, rt);
+    IG_UNTRACK(ctx) {
+        cw_sh_update_status(ctx, rt, mode, playing);
+    }
+}
+
+static void cw_sh_on_frame(ig_ctx_t *ctx, double now_ms, double dt_sec, void *ud) {
+    (void)now_ms;
+    cw_sh_rt_t *rt = (cw_sh_rt_t *)ud;
+    if (!rt || !rt->app || !ig_node_is_alive(ctx, rt->canvas)) return;
+    float glow = ig_sig_get_f32(ctx, rt->app->cw_sh_intensity);
+    float spd  = ig_sig_get_f32(ctx, rt->app->cw_sh_speed);
+    site_viz_step(&rt->sim, dt_sec, 0, glow, spd);
+    rt->frames++;
+    cw_sh_push_params(ctx, rt);
+    if ((rt->frames & 7u) == 1u) {
+        cw_sh_update_status(ctx, rt, ig_sig_get_i32(ctx, rt->app->cw_sh_mode), true);
+    }
+}
+
+static void cw_sh_on_cycle(ig_ev_t *ev, void *ud) {
+    site_app_t *app = (site_app_t *)ud;
+    int32_t cur = ig_sig_get_i32(ev->ctx, app->cw_sh_mode);
+    ig_sig_set_i32(ev->ctx, app->cw_sh_mode, (cur + 1) % 3);
+}
+
+/* ── Page 11 (Shader Playground): Live Stonebreak GLSL 450 Shader ── */
 static void cw_shader_drs_cleanup(void *ud) {
     ig_ctx_t *ctx = (ig_ctx_t *)ud;
     if (ctx) ig_shader_set_dynamic_scale(ctx, false, 60.0f, 0.50f);
@@ -1384,7 +1481,103 @@ static void cw_mount_playground(ig_ctx_t *ctx, site_app_t *app, uint32_t idx, bo
             break;
         }
 
-        case 10u: { /* shader-canvas: Live Editable GLSL 450 Shader Playground (Chunk-Local WASM) */
+        case 10u: { /* shader-canvas: Pre-Compiled Single-Source SHADER_CANVAS (0 GLSL Editor) */
+            static const char *const k_sh_modes[3] = { "Spectrum", "Waveform", "Radial" };
+            ig_shader_t sh = site_music_viz_register(ctx);
+            cw_sh_rt_t *srt = (cw_sh_rt_t *)ig_scope_calloc(ctx, 1u, sizeof(cw_sh_rt_t));
+            if (srt) {
+                srt->app         = app;
+                srt->layout_base = ig_layout_stats(ctx).layout_pass_count;
+                site_viz_init_frozen_pose(&srt->sim, 0, ig_sig_get_f32(ctx, app->cw_sh_intensity));
+            }
+
+            IG_CARD(&(ig_card_t){
+                .title    = "Live Pre-Compiled Shader Canvas",
+                .subtitle = "Single-source GLSL 450 compiled at build time into SPIR-V, WebGPU WGSL, and WebGL2 via igni shader compile. Click the canvas or toggle Play/Pause and sliders to update u_params with 0 layout passes.",
+                .elev     = IG_ELEV_2,
+                .gap      = ig_rem(0.75f),
+            }) {
+                IG_BOX(&(ig_box_t){
+                    .layout = { .dir = IG_DIR_ROW, .pad = ig_pad_xy_rem(0.75f, 0.50f), .w = ig_pct(100.0f) },
+                    .style  = { .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_NONE,
+                                .border_w = 0.0f, .radius_rem = 0.45f },
+                }) {
+                    ig_node_t st_host = ig_builder_parent(ctx);
+                    ig_node_t *st_ud = (ig_node_t *)ig_scope_alloc(ctx, sizeof(ig_node_t));
+                    if (st_ud) {
+                        *st_ud = st_host;
+                        ig_effect_create(ctx, cw_recessed_bg_sync, st_ud);
+                    }
+                    IG_TEXT_BIND(app->cw_sh_status, &(ig_text_t){
+                        .role = IG_TYPE_CODE, .fg_tok = IG_TOK_SUCCESS_FG, .wrap = true, .fixed_box = true,
+                    });
+                }
+
+                IG_ROW(&(ig_row_t){ .gap = ig_rem(0.60f), .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER, .wrap = true, .w = ig_pct(100.0f) }) {
+                    IG_SEGMENTED(&(ig_segmented_t){
+                        .labels = k_sh_modes, .count = 3u, .active = app->cw_sh_mode,
+                        .a11y_label = "Shader Canvas visualizer mode",
+                    });
+                    IG_BOX(&(ig_box_t){ .layout = { .w = ig_rem(11.2f), .no_shrink = true } }) {
+                        IG_TOGGLE_SWITCH(&(ig_switch_t){
+                            .label = "Play / Pause",
+                            .checked = app->cw_sh_playing,
+                        });
+                    }
+                }
+
+                IG_BOX(&(ig_box_t){
+                    .layout = { .w = ig_pct(100.0f), .h = ig_rem(compact ? 11.5f : 14.0f), .clip_overflow = true },
+                    .style  = { .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_NONE,
+                                .border_w = 0.0f, .radius_rem = 0.65f, .elev = IG_ELEV_1 },
+                }) {
+                    float init_p[IG_SHADER_MAX_PARAMS];
+                    site_viz_pack_params(srt ? &srt->sim : NULL,
+                                         ig_sig_get_i32(ctx, app->cw_sh_mode), true,
+                                         0.50f, ig_sig_get_f32(ctx, app->cw_sh_intensity),
+                                         false, ig_rgba(0, 0, 0, 0), 0.96f, 0.22f, init_p);
+                    ig_node_t cv = IG_SHADER_CANVAS(&(ig_shader_canvas_spec_t){
+                        .shader              = sh,
+                        .w                   = ig_pct(100.0f),
+                        .h                   = ig_pct(100.0f),
+                        .radius_rem          = 0.65f,
+                        .animate_sig         = app->cw_sh_playing,
+                        .on_frame            = cw_sh_on_frame,
+                        .on_frame_ud         = srt,
+                        .initial_params      = init_p,
+                        .initial_param_count = IG_SHADER_MAX_PARAMS,
+                        .a11y_label          = "Live GPU Shader Canvas preview (click to cycle Spectrum, Waveform, Radial)",
+                        .on_click            = cw_sh_on_cycle,
+                        .on_click_ud         = app,
+                    });
+                    if (srt) {
+                        srt->canvas = cv;
+                        (void)ig_effect_create(ctx, cw_sh_sync_effect, srt);
+                    }
+                }
+
+                IG_GRID(&(ig_grid_t){
+                    .cols = compact ? "1fr" : "repeat(auto-fit, minmax(11.5rem, 1fr))",
+                    .gap  = ig_rem(0.85f),
+                }) {
+                    IG_SLIDER(&(ig_slider_t){
+                        .label = "Speed", .value = app->cw_sh_speed,
+                        .min_val = 0.25f, .max_val = 2.50f, .step = 0.05f,
+                    });
+                    IG_SLIDER(&(ig_slider_t){
+                        .label = "Frequency", .value = app->cw_sh_freq,
+                        .min_val = 0.50f, .max_val = 2.50f, .step = 0.05f,
+                    });
+                    IG_SLIDER(&(ig_slider_t){
+                        .label = "Glow", .value = app->cw_sh_intensity,
+                        .min_val = 0.40f, .max_val = 1.60f, .step = 0.05f,
+                    });
+                }
+            }
+            break;
+        }
+
+        case 11u: { /* shader-playground: Live Editable GLSL 450 Shader Playground (Chunk-Local WASM) */
             ig_sig_t freq_sig = ig_sig_f32(ctx, 2.20f);
             ig_sig_t glow_sig = ig_sig_f32(ctx, 1.05f);
 
@@ -1403,8 +1596,8 @@ static void cw_mount_playground(ig_ctx_t *ctx, site_app_t *app, uint32_t idx, bo
                     .title        = "Stonebreak Energy Waves (GLSL 450)",
                     .shader_name  = "site.cw.shader_playground",
                     .initial_src  = k_cw_shader_playground_glsl,
-                    .animate_sig  = app->cw_sh_playing,
-                    .param_sigs   = { app->cw_sh_speed, freq_sig, glow_sig },
+                    .animate_sig  = app->cw_pg_playing,
+                    .param_sigs   = { app->cw_pg_speed, freq_sig, glow_sig },
                     .param_count  = 3u,
                     .frameless    = true,
                     .auto_compile = true,
@@ -1418,7 +1611,7 @@ static void cw_mount_playground(ig_ctx_t *ctx, site_app_t *app, uint32_t idx, bo
                     .gap  = ig_rem(0.85f),
                 }) {
                     IG_SLIDER(&(ig_slider_t){
-                        .label = "Speed", .value = app->cw_sh_speed,
+                        .label = "Speed", .value = app->cw_pg_speed,
                         .min_val = 0.25f, .max_val = 2.50f, .step = 0.05f,
                     });
                     IG_SLIDER(&(ig_slider_t){
@@ -1940,7 +2133,11 @@ static void components_ensure_init(ig_ctx_t *ctx, site_app_t *app) {
     app->cw_sh_playing   = ig_sig_bool(ctx, false);
     app->cw_sh_intensity = ig_sig_f32(ctx, 1.0f);
     app->cw_sh_speed     = ig_sig_f32(ctx, 1.0f);
+    app->cw_sh_freq      = ig_sig_f32(ctx, 1.0f);
     app->cw_sh_status    = ig_sig_str(ctx, "Mode: Spectrum  |  Paused (0% idle CPU)  |  Layout passes delta: 0");
+
+    app->cw_pg_playing   = ig_sig_bool(ctx, false);
+    app->cw_pg_speed     = ig_sig_f32(ctx, 1.0f);
 
     ig_scope_pop(ctx);
     app->components_inited = true;
