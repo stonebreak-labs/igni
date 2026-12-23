@@ -41,7 +41,12 @@ typedef enum {
     IG_A11Y_ROLE_TREEITEM,
     IG_A11Y_ROLE_COMBOBOX,
     IG_A11Y_ROLE_TOOLTIP,
-    IG_A11Y_ROLE_SEPARATOR
+    IG_A11Y_ROLE_SEPARATOR,
+    IG_A11Y_ROLE_MAIN,
+    IG_A11Y_ROLE_NAVIGATION,
+    IG_A11Y_ROLE_BANNER,
+    IG_A11Y_ROLE_CONTENTINFO,
+    IG_A11Y_ROLE_SEARCH
 } ig_a11y_role_t;
 
 /* Semantic state flags */
@@ -63,11 +68,18 @@ typedef struct {
     const char     *label;
     const char     *description;
     const char     *value_str;
+    const char     *href;
     float           value_num;
     float           value_min;
     float           value_max;
     uint8_t         heading_level;
 } ig_a11y_info_t;
+
+typedef enum {
+    IG_A11Y_ACTION_ACTIVATE = 0,
+    IG_A11Y_ACTION_FOCUS,
+    IG_A11Y_ACTION_SCROLL_INTO_VIEW
+} ig_a11y_action_t;
 
 /* Incremental OS accessibility tree change log (AT-SPI2 / ARIA ready) */
 typedef enum {
@@ -95,6 +107,10 @@ void            ig_a11y_set_value_str(ig_ctx_t *ctx, ig_node_t node, const char 
 void            ig_a11y_set_value_range(ig_ctx_t *ctx, ig_node_t node, float val, float mn, float mx);
 void            ig_a11y_set_states(ig_ctx_t *ctx, ig_node_t node, uint32_t state_mask, bool on);
 void            ig_a11y_set_heading_level(ig_ctx_t *ctx, ig_node_t node, uint8_t level);
+void            ig_a11y_set_href(ig_ctx_t *ctx, ig_node_t node, const char *href);
+const char     *ig_a11y_get_href(const ig_ctx_t *ctx, ig_node_t node);
+bool            ig_a11y_perform_action(ig_ctx_t *ctx, ig_node_t node, ig_a11y_action_t action);
+ig_node_t       ig_a11y_find_landmark(const ig_ctx_t *ctx, ig_win_t win, ig_a11y_role_t landmark_role);
 bool            ig_a11y_get_info(const ig_ctx_t *ctx, ig_node_t node, ig_a11y_info_t *out);
 const char     *ig_a11y_role_name(ig_a11y_role_t role);
 

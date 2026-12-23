@@ -161,6 +161,7 @@ typedef enum {
 typedef struct {
     const char       *label;
     const char       *a11y_label;
+    const char       *href;         /* optional URL / route href stored in cold a11y_pool (0 B hot slab) */
     ig_ev_fn          on_click;
     void             *ud;
     ig_icon_t         icon;

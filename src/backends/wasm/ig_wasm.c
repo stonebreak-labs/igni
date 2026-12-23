@@ -3,6 +3,7 @@
 #include <igni/backends/wasm/ig_wasm.h>
 
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
 
 /* ==================== Imported JS Host Functions (site/igni_host.js) ==================== */
@@ -15,15 +16,18 @@ extern void  ig_wasm_js_emit_run(uint32_t font_slot, float logical_px, float sca
                                   float r, float g, float b, float a, float stem_dark,
                                   const char *ptr, uint32_t len);
 
-extern void  ig_wasm_js_a11y_begin(uint32_t focused_raw);
+extern void  ig_wasm_js_a11y_begin(uint32_t focused_raw, uint32_t kb_mode);
 extern void  ig_wasm_js_a11y_node(uint32_t node_raw, uint32_t parent_raw,
                                    uint32_t role, uint32_t states, uint32_t heading_level,
                                    float val_now, float val_min, float val_max,
                                    const char *label, uint32_t label_len,
                                    const char *val_str, uint32_t val_str_len,
+                                   const char *href, uint32_t href_len,
                                    float x, float y, float w, float h);
 extern void  ig_wasm_js_a11y_end(void);
-extern void  ig_wasm_js_a11y_focus(uint32_t focused_raw);
+extern void  ig_wasm_js_a11y_focus(uint32_t focused_raw, uint32_t kb_mode);
+extern void  ig_wasm_js_on_theme_change(uint32_t preset, uint32_t is_dark);
+extern void  ig_wasm_js_on_zoom_change(float zoom);
 
 extern double   ig_wasm_js_now_ms(void);
 extern void     ig_wasm_js_clipboard_set(const char *ptr, uint32_t len);
@@ -133,18 +137,26 @@ static float           g_vp_w = 1280.0f;
 static float           g_vp_h = 800.0f;
 static float           g_dpi  = 1.0f;
 static double          g_last_ms = 0.0;
+#define WASM_CLIPBOARD_MAX_BYTES (4u * 1024u * 1024u)
+
 static char            g_current_hash[256] = "#/";
-static char            g_clipboard_buf[16384];
+static char           *g_clipboard_buf = NULL;
 static size_t          g_clipboard_len = 0u;
+static size_t          g_clipboard_cap = 0u;
 static bool            g_a11y_synced_once = false;
 static uint32_t        g_a11y_last_focus  = 0u;
+static uint32_t        g_a11y_last_kb     = 0u;
 static uint32_t        g_a11y_last_wins   = 0u;
 static bool            g_a11y_dirty_pending = false;
 static bool            g_a11y_force_sync    = false;
 static double          g_a11y_last_sync_ms  = 0.0;
 static double          g_last_resize_ms     = 0.0;
-static int             g_pending_gpu_tier      = -1;
+static int             g_pending_gpu_tier       = -1;
 static int             g_pending_reduced_motion = -1;
+static int             g_pending_color_scheme   = -1; /* -1 = unset, 0 = light, 1 = dark */
+static int             g_pending_preset         = -1; /* -1 = unset, 0..3 = saved user preset */
+static float           g_pending_zoom           = 0.0f;
+static int             g_last_synced_preset     = -1;
 
 extern size_t   ig_wasm_heap_used_bytes(void);
 extern size_t   ig_wasm_heap_high_water_bytes(void);
@@ -469,10 +481,31 @@ static bool wasm_chunk_request(void *ud, const char *chunk, const char *entry, i
     return false;
 }
 
+static bool wasm_clipboard_ensure(size_t need_bytes) {
+    if (need_bytes > (size_t)WASM_CLIPBOARD_MAX_BYTES + 1u) {
+        need_bytes = (size_t)WASM_CLIPBOARD_MAX_BYTES + 1u;
+    }
+    if (need_bytes <= g_clipboard_cap && g_clipboard_buf) return true;
+    size_t ncap = g_clipboard_cap ? g_clipboard_cap : 4096u;
+    while (ncap < need_bytes) {
+        if (ncap >= ((size_t)WASM_CLIPBOARD_MAX_BYTES + 1u) / 2u) {
+            ncap = (size_t)WASM_CLIPBOARD_MAX_BYTES + 1u;
+            break;
+        }
+        ncap *= 2u;
+    }
+    char *nb = (char *)realloc(g_clipboard_buf, ncap);
+    if (!nb) return false;
+    g_clipboard_buf = nb;
+    g_clipboard_cap = ncap;
+    return true;
+}
+
 static bool wasm_clipboard_set(void *ud, const char *utf8, size_t len) {
     (void)ud;
     if (!utf8) len = 0u;
-    size_t n = len < (sizeof(g_clipboard_buf) - 1u) ? len : (sizeof(g_clipboard_buf) - 1u);
+    size_t n = len > (size_t)WASM_CLIPBOARD_MAX_BYTES ? (size_t)WASM_CLIPBOARD_MAX_BYTES : len;
+    if (!wasm_clipboard_ensure(n + 1u)) return false;
     if (n > 0u) memcpy(g_clipboard_buf, utf8, n);
     g_clipboard_buf[n] = '\0';
     g_clipboard_len = n;
@@ -483,7 +516,46 @@ static bool wasm_clipboard_set(void *ud, const char *utf8, size_t len) {
 static bool wasm_clipboard_get(void *ud, ig_str_buf_t *out) {
     (void)ud;
     if (!out) return false;
+    if (!g_clipboard_buf || g_clipboard_len == 0u) return false;
     return ig_str_buf_set(out, g_clipboard_buf, g_clipboard_len);
+}
+
+__attribute__((export_name("ig_wasm_clipboard_alloc")))
+char *ig_wasm_clipboard_alloc(uint32_t len) {
+    size_t n = len > WASM_CLIPBOARD_MAX_BYTES ? (size_t)WASM_CLIPBOARD_MAX_BYTES : (size_t)len;
+    if (!wasm_clipboard_ensure(n + 1u)) return NULL;
+    return g_clipboard_buf;
+}
+
+__attribute__((export_name("ig_wasm_clipboard_set_incoming")))
+void ig_wasm_clipboard_set_incoming(const char *ptr, uint32_t len) {
+    size_t n = len > WASM_CLIPBOARD_MAX_BYTES ? (size_t)WASM_CLIPBOARD_MAX_BYTES : (size_t)len;
+    if (!ptr || n == 0u) {
+        g_clipboard_len = 0u;
+        if (g_clipboard_buf) g_clipboard_buf[0] = '\0';
+        return;
+    }
+    if (ptr == g_clipboard_buf) {
+        if (n < g_clipboard_cap) {
+            g_clipboard_buf[n] = '\0';
+            g_clipboard_len = n;
+        }
+        return;
+    }
+    if (!wasm_clipboard_ensure(n + 1u)) return;
+    memcpy(g_clipboard_buf, ptr, n);
+    g_clipboard_buf[n] = '\0';
+    g_clipboard_len = n;
+}
+
+__attribute__((export_name("ig_wasm_clipboard_read_ptr")))
+const char *ig_wasm_clipboard_read_ptr(void) {
+    return g_clipboard_buf ? g_clipboard_buf : "";
+}
+
+__attribute__((export_name("ig_wasm_clipboard_read_len")))
+uint32_t ig_wasm_clipboard_read_len(void) {
+    return (uint32_t)g_clipboard_len;
 }
 
 static bool wasm_open_url(void *ud, const char *url) {
@@ -607,7 +679,8 @@ static bool wasm_str_has_non_ws(const char *s) {
 }
 
 static void wasm_walk_a11y_node(ig_node_t node, uint32_t sem_parent_raw,
-                                bool skip_text, uint32_t depth, ig_str_buf_t *lbl_buf) {
+                                bool skip_text, uint32_t depth, float ox, float oy,
+                                uint32_t focused_raw, ig_str_buf_t *lbl_buf) {
     if (!g_ctx || ig_node_is_null(node) || depth >= 64u) return;
 
     if (!ig_node_is_visible(g_ctx, node)) return;
@@ -618,26 +691,44 @@ static void wasm_walk_a11y_node(ig_node_t node, uint32_t sem_parent_raw,
     if (!ig_a11y_get_info(g_ctx, node, &info)) return;
     if ((info.states & IG_A11Y_STATE_HIDDEN) != 0u) return;
 
-    ig_rect_t rc = ig_node_rect(g_ctx, node);
+    const ig_layout_out_t *lo = ig_node_get_rect_out(g_ctx, node);
+    if (!lo) return;
+    ig_rect_t rc = lo->rect;
+    ig_rect_t vis = rc;
+    bool clipped_out = false;
     if (depth > 0u) {
         if (rc.w <= 0.5f || rc.h <= 0.5f) return;
+        ig_rect_t vp_local = { -ox, -oy, g_vp_w, g_vp_h };
+        vis = ig_rect_intersect(ig_rect_intersect(rc, lo->clip_rect), vp_local);
+        if (vis.w <= 0.5f || vis.h <= 0.5f) {
+            clipped_out = true;
+            const ig_layout_in_t *li = ig_node_get_layout(g_ctx, node);
+            bool clips_kids = li && (li->scroll_x || li->scroll_y || li->clip_overflow);
+            if (clips_kids && node.raw != focused_raw) {
+                /* Keep focused descendant reachable if inside this clipped subtree?
+                 * Focused node is scrolled into view on focus; cull off-screen clipped subtrees cleanly. */
+                return;
+            }
+        }
     }
 
     uint32_t next_parent_raw = sem_parent_raw;
     bool next_skip_text = skip_text;
+    bool emit_self = (!clipped_out || node.raw == focused_raw);
+    ig_rect_t emit_rc = rc;
 
     if (info.role == IG_A11Y_ROLE_TEXT) {
-        if (!skip_text && wasm_str_has_non_ws(info.label)) {
+        if (emit_self && !skip_text && wasm_str_has_non_ws(info.label)) {
             uint32_t llen = (uint32_t)strlen(info.label);
             ig_wasm_js_a11y_node(node.raw, sem_parent_raw, (uint32_t)info.role,
                                   info.states, 0u, 0.0f, 0.0f, 0.0f,
-                                  info.label, llen, "", 0u,
-                                  rc.x, rc.y, rc.w, rc.h);
+                                  info.label, llen, "", 0u, "", 0u,
+                                  emit_rc.x + ox, emit_rc.y + oy, emit_rc.w, emit_rc.h);
         }
         return;
     }
 
-    if (info.role != IG_A11Y_ROLE_NONE && info.role != IG_A11Y_ROLE_WINDOW) {
+    if (emit_self && info.role != IG_A11Y_ROLE_NONE && info.role != IG_A11Y_ROLE_WINDOW) {
         const char *lbl = "";
         uint32_t llen = 0u;
         if (wasm_str_has_non_ws(info.label)) {
@@ -650,12 +741,14 @@ static void wasm_walk_a11y_node(ig_node_t node, uint32_t sem_parent_raw,
 
         const char *vstr = (info.value_str && info.value_str[0]) ? info.value_str : "";
         uint32_t vlen = vstr[0] ? (uint32_t)strlen(vstr) : 0u;
+        const char *href = (info.href && info.href[0]) ? info.href : "";
+        uint32_t hlen = href[0] ? (uint32_t)strlen(href) : 0u;
 
         ig_wasm_js_a11y_node(node.raw, sem_parent_raw, (uint32_t)info.role,
                               info.states, (uint32_t)info.heading_level,
                               info.value_num, info.value_min, info.value_max,
-                              lbl, llen, vstr, vlen,
-                              rc.x, rc.y, rc.w, rc.h);
+                              lbl, llen, vstr, vlen, href, hlen,
+                              emit_rc.x + ox, emit_rc.y + oy, emit_rc.w, emit_rc.h);
 
         next_parent_raw = node.raw;
         if (wasm_a11y_skips_child_text(info.role)) {
@@ -666,7 +759,7 @@ static void wasm_walk_a11y_node(ig_node_t node, uint32_t sem_parent_raw,
     for (ig_node_t c = ig_node_first_child(g_ctx, node);
          !ig_node_is_null(c);
          c = ig_node_next_sibling(g_ctx, c)) {
-        wasm_walk_a11y_node(c, next_parent_raw, next_skip_text, depth + 1u, lbl_buf);
+        wasm_walk_a11y_node(c, next_parent_raw, next_skip_text, depth + 1u, ox, oy, focused_raw, lbl_buf);
     }
 }
 
@@ -674,25 +767,65 @@ static void wasm_sync_a11y_tree(uint32_t focused_raw) {
     if (!g_ctx) return;
     ig_str_buf_t lbl_buf;
     ig_str_buf_init(&lbl_buf, ig_alloc_default());
-    ig_wasm_js_a11y_begin(focused_raw);
+    uint32_t kb = ig_focus_is_keyboard_mode(g_ctx) ? 1u : 0u;
+    ig_wasm_js_a11y_begin(focused_raw, kb);
 
     wasm_win_slot_t *prim = find_wasm_win(g_primary_win);
     if (prim) {
-        wasm_walk_a11y_node(ig_win_root(g_ctx, prim->handle), 0u, false, 0u, &lbl_buf);
+        wasm_walk_a11y_node(ig_win_root(g_ctx, prim->handle), 0u, false, 0u,
+                            prim->offset_x, prim->offset_y, focused_raw, &lbl_buf);
     }
     for (uint32_t i = 0u; i < WASM_MAX_WINS; i++) {
         if (g_wins[i].active && !ig_win_eq(g_wins[i].handle, g_primary_win) && !g_wins[i].is_popup) {
-            wasm_walk_a11y_node(ig_win_root(g_ctx, g_wins[i].handle), 0u, false, 0u, &lbl_buf);
+            wasm_walk_a11y_node(ig_win_root(g_ctx, g_wins[i].handle), 0u, false, 0u,
+                                g_wins[i].offset_x, g_wins[i].offset_y, focused_raw, &lbl_buf);
         }
     }
     for (uint32_t i = 0u; i < WASM_MAX_WINS; i++) {
         if (g_wins[i].active && g_wins[i].is_popup) {
-            wasm_walk_a11y_node(ig_win_root(g_ctx, g_wins[i].handle), 0u, false, 0u, &lbl_buf);
+            wasm_walk_a11y_node(ig_win_root(g_ctx, g_wins[i].handle), 0u, false, 0u,
+                                g_wins[i].offset_x, g_wins[i].offset_y, focused_raw, &lbl_buf);
         }
     }
 
     ig_wasm_js_a11y_end();
     ig_str_buf_free(&lbl_buf);
+}
+
+__attribute__((export_name("ig_wasm_a11y_activate")))
+uint32_t ig_wasm_a11y_activate(uint32_t node_raw) {
+    if (!g_ctx || node_raw == 0u) return 0u;
+    ig_node_t n = { node_raw };
+    bool ok = ig_a11y_perform_action(g_ctx, n, IG_A11Y_ACTION_ACTIVATE);
+    if (ok) {
+        g_force_redraw = true;
+        g_a11y_force_sync = true;
+    }
+    return ok ? 1u : 0u;
+}
+
+__attribute__((export_name("ig_wasm_a11y_focus")))
+uint32_t ig_wasm_a11y_focus(uint32_t node_raw) {
+    if (!g_ctx || node_raw == 0u) return 0u;
+    ig_node_t n = { node_raw };
+    bool ok = ig_a11y_perform_action(g_ctx, n, IG_A11Y_ACTION_FOCUS);
+    if (ok) {
+        g_force_redraw = true;
+        g_a11y_last_focus = ig_focus_get(g_ctx).raw;
+        g_a11y_last_kb    = ig_focus_is_keyboard_mode(g_ctx) ? 1u : 0u;
+    }
+    return ok ? 1u : 0u;
+}
+
+__attribute__((export_name("ig_wasm_skip_to_main")))
+uint32_t ig_wasm_skip_to_main(void) {
+    if (!g_ctx || ig_win_is_null(g_primary_win)) return 0u;
+    bool ok = ig_focus_skip_to_main(g_ctx, g_primary_win);
+    if (ok) {
+        g_force_redraw = true;
+        g_a11y_force_sync = true;
+    }
+    return ok ? 1u : 0u;
 }
 
 static void wasm_sync_a11y(void *ud, const ig_a11y_change_t *changes, uint32_t count) {
@@ -1485,8 +1618,19 @@ int ig_wasm_init(float w, float h, float scale) {
     vt.chunk_prefetch    = wasm_chunk_prefetch;
     vt.chunk_request     = wasm_chunk_request;
     ig_ctx_set_backend(g_ctx, &vt);
+    ig_ctx_set_tab_yield_at_boundary(g_ctx, true);
+    ig_ctx_set_host_owns_nav_shortcuts(g_ctx, true);
+    ig_ctx_set_shortcut_flags(g_ctx, IG_SHORTCUT_WEB_DEFAULTS);
     if (g_pending_reduced_motion >= 0) {
         ig_theme_set_reduced_motion(g_ctx, g_pending_reduced_motion != 0);
+    }
+    if (g_pending_preset >= 0 && g_pending_preset <= 3) {
+        ig_theme_apply_preset(g_ctx, (ig_theme_preset_t)g_pending_preset);
+    } else if (g_pending_color_scheme >= 0) {
+        ig_theme_set_dark(g_ctx, g_pending_color_scheme != 0);
+    }
+    if (g_pending_zoom >= 0.5f && g_pending_zoom <= 2.5f) {
+        ig_theme_set_zoom(g_ctx, g_pending_zoom);
     }
 
     g_primary_win = ig_win_create(g_ctx, g_app_desc.title ? g_app_desc.title : "Igni",
@@ -1494,6 +1638,7 @@ int ig_wasm_init(float w, float h, float scale) {
     if (ig_win_is_null(g_primary_win)) return 0;
     (void)ig_timers_tick(g_ctx, (uint64_t)ig_wasm_now_ms_f64());
     if (g_app_desc.on_mount) g_app_desc.on_mount(g_ctx, g_primary_win, g_app_desc.ud);
+    g_last_synced_preset = (int)ig_theme_get_preset(g_ctx);
     return 1;
 }
 
@@ -1583,12 +1728,48 @@ void ig_wasm_pointer_button(float x, float y, uint32_t btn, int pressed, double 
     }
 }
 
+__attribute__((export_name("ig_wasm_set_mods")))
+void ig_wasm_set_mods(uint32_t mods) {
+    if (g_ctx) ig_input_set_mods(g_ctx, mods);
+}
+
+__attribute__((export_name("ig_wasm_hovered_href_len")))
+uint32_t ig_wasm_hovered_href_len(void) {
+    if (!g_ctx) return 0u;
+    ig_node_t hov = ig_hovered_node(g_ctx);
+    while (!ig_node_is_null(hov)) {
+        const char *href = ig_a11y_get_href(g_ctx, hov);
+        if (href && href[0]) return (uint32_t)strlen(href);
+        hov = ig_node_parent(g_ctx, hov);
+    }
+    return 0u;
+}
+
+__attribute__((export_name("ig_wasm_context_menu")))
+uint32_t ig_wasm_context_menu(float x, float y, uint32_t mods, double now_ms) {
+    if (!g_ctx) return 0u;
+    g_last_resize_ms = 0.0;
+    float lx = x, ly = y;
+    wasm_win_slot_t *w = pick_win_at(x, y, &lx, &ly);
+    if (!w) return 0u;
+    g_focused_win = w->handle;
+    bool handled = ig_input_context_menu(g_ctx, w->handle, lx, ly, mods, (uint64_t)now_ms);
+    if (handled) {
+        g_force_redraw = true;
+        g_a11y_force_sync = true;
+    }
+    return handled ? 1u : 0u;
+}
+
 __attribute__((export_name("ig_wasm_wheel")))
 void ig_wasm_wheel(float x, float y, float dx, float dy, int smooth, double now_ms) {
     if (!g_ctx) return;
     float lx = x, ly = y;
     wasm_win_slot_t *w = pick_win_at(x, y, &lx, &ly);
-    if (w) ig_input_wheel_ex(g_ctx, w->handle, lx, ly, dx, dy, smooth != 0, (uint64_t)now_ms);
+    if (w) {
+        ig_input_wheel_ex(g_ctx, w->handle, lx, ly, dx, dy, smooth != 0, (uint64_t)now_ms);
+        g_a11y_dirty_pending = true;
+    }
 }
 
 __attribute__((export_name("ig_wasm_touch_down")))
@@ -1623,7 +1804,10 @@ void ig_wasm_touch_move(int32_t touch_id, float x, float y, double now_ms) {
         if (w) { lx = x - w->offset_x; ly = y - w->offset_y; }
     }
     if (!w) w = pick_win_at(x, y, &lx, &ly);
-    if (w) ig_input_touch_move(g_ctx, w->handle, touch_id, lx, ly, (uint64_t)now_ms);
+    if (w) {
+        ig_input_touch_move(g_ctx, w->handle, touch_id, lx, ly, (uint64_t)now_ms);
+        g_a11y_dirty_pending = true;
+    }
 }
 
 __attribute__((export_name("ig_wasm_touch_up")))
@@ -1654,32 +1838,39 @@ void ig_wasm_touch_cancel(int32_t touch_id, double now_ms) {
 }
 
 __attribute__((export_name("ig_wasm_key")))
-void ig_wasm_key(uint32_t key, uint32_t mods, int pressed, const char *txt, uint32_t txt_len, double now_ms) {
-    if (!g_ctx) return;
+uint32_t ig_wasm_key(uint32_t key, uint32_t mods, int pressed, const char *txt, uint32_t txt_len, double now_ms) {
+    if (!g_ctx) return 0u;
     g_last_resize_ms = 0.0; /* keyboard interaction flushes any deferred resize ARIA sync immediately */
-    /* Option 1 (Core-First Crisp Zoom): Igni owns Ctrl/Cmd++ and Ctrl/Cmd+- rem reflow zoom
-     * identically across Safari/WebKit, Zen, Chrome, and Native desktop. Ctrl+0 / Cmd+0 is never
-     * preventDefault'd by the host shell so browser zoom and Igni zoom both reset to 100% together. */
+    /* Option 1 (Core-First Crisp Zoom): Igni owns Ctrl/Cmd++/-/0 rem reflow zoom
+     * identically across Safari/WebKit, Zen, Chrome, and Native desktop. */
     if (pressed && ((mods & (IG_MOD_CTRL | IG_MOD_SUPER)) != 0u) && ((mods & IG_MOD_ALT) == 0u)) {
         const ig_theme_t *th = ig_ctx_theme(g_ctx);
         float z = th ? th->zoom : 1.0f;
         if (key == IG_KEY_PLUS) {
-            ig_theme_set_zoom(g_ctx, ig_clampf(z + 0.10f, 0.6f, 2.2f));
+            float nz = ig_clampf(z + 0.10f, 0.6f, 2.2f);
+            ig_theme_set_zoom(g_ctx, nz);
+            ig_wasm_js_on_zoom_change(nz);
             g_force_redraw = true;
             g_a11y_force_sync = true;
-            return;
+            return 1u;
         }
         if (key == IG_KEY_MINUS) {
-            ig_theme_set_zoom(g_ctx, ig_clampf(z - 0.10f, 0.6f, 2.2f));
+            float nz = ig_clampf(z - 0.10f, 0.6f, 2.2f);
+            ig_theme_set_zoom(g_ctx, nz);
+            ig_wasm_js_on_zoom_change(nz);
             g_force_redraw = true;
             g_a11y_force_sync = true;
-            return;
+            return 1u;
         }
         if (key == IG_KEY_0) {
-            ig_theme_set_zoom(g_ctx, 1.0f);
-            g_force_redraw = true;
-            g_a11y_force_sync = true;
-            return;
+            if (fabsf(z - 1.0f) > 0.005f) {
+                ig_theme_set_zoom(g_ctx, 1.0f);
+                ig_wasm_js_on_zoom_change(1.0f);
+                g_force_redraw = true;
+                g_a11y_force_sync = true;
+                return 3u; /* consumed + preventDefault (avoids double-fire; 2nd press resets browser zoom) */
+            }
+            return 0u; /* already 100%: let browser reset any saved browser zoom */
         }
     }
     ig_win_t target_win = wasm_active_input_win();
@@ -1689,6 +1880,7 @@ void ig_wasm_key(uint32_t key, uint32_t mods, int pressed, const char *txt, uint
 
     /* Always route keys (including Escape) to core FIRST so modals/palettes/menus handle them. */
     ig_input_key(g_ctx, target_win, key, mods, pressed != 0, (uint64_t)now_ms);
+    bool consumed = ig_input_key_consumed(g_ctx);
 
     if (pressed && key == IG_KEY_ESCAPE) {
         bool core_handled = !ig_node_eq(trap_before, ig_focus_trap_current(g_ctx)) ||
@@ -1702,7 +1894,7 @@ void ig_wasm_key(uint32_t key, uint32_t mods, int pressed, const char *txt, uint
                     if (g_wins[i].active && !ig_win_eq(g_wins[i].handle, g_primary_win) &&
                         g_wins[i].is_popup == want_popup) {
                         ig_win_destroy(g_ctx, g_wins[i].handle);
-                        return;
+                        return 1u;
                     }
                 }
             }
@@ -1713,7 +1905,14 @@ void ig_wasm_key(uint32_t key, uint32_t mods, int pressed, const char *txt, uint
         uint32_t n = txt_len < 31u ? txt_len : 31u;
         memcpy(buf, txt, n); buf[n] = '\0';
         ig_input_text(g_ctx, wasm_active_input_win(), buf, (uint64_t)now_ms);
+        consumed = true;
     }
+    if (pressed && consumed &&
+        (key == IG_KEY_SPACE || key == IG_KEY_PAGE_UP || key == IG_KEY_PAGE_DOWN ||
+         key == IG_KEY_HOME || key == IG_KEY_END)) {
+        g_a11y_dirty_pending = true;
+    }
+    return consumed ? 1u : 0u;
 }
 
 __attribute__((export_name("ig_wasm_input_text")))
@@ -1776,6 +1975,49 @@ __attribute__((export_name("ig_wasm_toggle_theme")))
 void ig_wasm_toggle_theme(void) {
     g_force_redraw = true;
     if (g_ctx) ig_theme_toggle(g_ctx);
+}
+
+__attribute__((export_name("ig_wasm_set_color_scheme")))
+void ig_wasm_set_color_scheme(int is_dark) {
+    g_pending_color_scheme = is_dark ? 1 : 0;
+    g_force_redraw = true;
+    if (g_ctx) {
+        ig_theme_set_dark(g_ctx, is_dark != 0);
+        g_last_synced_preset = (int)ig_theme_get_preset(g_ctx);
+    }
+}
+
+__attribute__((export_name("ig_wasm_set_preset")))
+void ig_wasm_set_preset(int preset) {
+    if (preset < 0 || preset > 3) return;
+    g_pending_preset = preset;
+    g_force_redraw = true;
+    if (g_ctx) {
+        ig_theme_apply_preset(g_ctx, (ig_theme_preset_t)preset);
+        g_last_synced_preset = preset;
+    }
+}
+
+__attribute__((export_name("ig_wasm_set_zoom")))
+void ig_wasm_set_zoom(float zoom) {
+    float z = ig_clampf(zoom, 0.6f, 2.2f);
+    g_pending_zoom = z;
+    g_force_redraw = true;
+    g_a11y_force_sync = true;
+    if (g_ctx) {
+        ig_theme_set_zoom(g_ctx, z);
+    }
+}
+
+__attribute__((export_name("ig_wasm_get_preset")))
+uint32_t ig_wasm_get_preset(void) {
+    return g_ctx ? (uint32_t)ig_theme_get_preset(g_ctx) : 0u;
+}
+
+__attribute__((export_name("ig_wasm_get_zoom")))
+float ig_wasm_get_zoom(void) {
+    const ig_theme_t *th = g_ctx ? ig_ctx_theme(g_ctx) : NULL;
+    return th ? th->zoom : 1.0f;
 }
 
 __attribute__((export_name("ig_wasm_on_hash_change")))
@@ -1865,6 +2107,15 @@ int ig_wasm_step_frame(double now_ms) {
     }
     ig_frame_end(g_ctx);
 
+    {
+        int cur_preset = (int)ig_theme_get_preset(g_ctx);
+        if (cur_preset != g_last_synced_preset) {
+            g_last_synced_preset = cur_preset;
+            const ig_tokens_t *ctok = ig_ctx_tokens(g_ctx);
+            ig_wasm_js_on_theme_change((uint32_t)cur_preset, (ctok && ctok->is_dark) ? 1u : 0u);
+        }
+    }
+
     /* Drain ALL pending A11y changes (no 64-item stall!) and sync hierarchical browser ARIA tree */
     bool any_struct_or_val = false;
     for (;;) {
@@ -1876,6 +2127,7 @@ int ig_wasm_step_frame(double now_ms) {
         }
     }
     uint32_t cur_focus = ig_focus_get(g_ctx).raw;
+    uint32_t cur_kb    = ig_focus_is_keyboard_mode(g_ctx) ? 1u : 0u;
     bool must_sync_now = !g_a11y_synced_once || g_a11y_force_sync || (win_mask != g_a11y_last_wins);
     bool resize_burst  = (g_last_resize_ms > 0.0 && (now_ms - g_last_resize_ms) < 150.0);
     /* Rate-limit layout-only ARIA DOM rebuilds during rapid hover/inspector/animation sweeps (~5 Hz max)
@@ -1893,10 +2145,12 @@ int ig_wasm_step_frame(double now_ms) {
         g_a11y_last_sync_ms  = now_ms;
         g_a11y_last_wins     = win_mask;
         g_a11y_last_focus    = cur_focus;
+        g_a11y_last_kb       = cur_kb;
         if (!resize_burst) g_last_resize_ms = 0.0;
-    } else if (cur_focus != g_a11y_last_focus) {
-        ig_wasm_js_a11y_focus(cur_focus);
+    } else if (cur_focus != g_a11y_last_focus || cur_kb != g_a11y_last_kb) {
+        ig_wasm_js_a11y_focus(cur_focus, cur_kb);
         g_a11y_last_focus = cur_focus;
+        g_a11y_last_kb    = cur_kb;
     }
 
     if (any_compiled || force || g_op_count == 0u) {

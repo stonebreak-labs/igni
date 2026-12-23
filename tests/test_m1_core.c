@@ -5605,6 +5605,444 @@ static void test_shader_register_glsl_single_source(void) {
     ig_ctx_destroy(ctx);
 }
 
+/* ==================== Track 2A: Browser Compat & Web Ergonomics Core ==================== */
+
+typedef struct {
+    int  open_url_calls;
+    char last_url[256];
+    int  click_calls;
+    int  nav_back_calls;
+    int  nav_fwd_calls;
+} t2a_mock_t;
+
+static bool t2a_mock_open_url(void *ud, const char *url) {
+    t2a_mock_t *m = (t2a_mock_t *)ud;
+    m->open_url_calls++;
+    if (url) {
+        size_t n = strlen(url);
+        if (n >= sizeof(m->last_url)) n = sizeof(m->last_url) - 1u;
+        memcpy(m->last_url, url, n);
+        m->last_url[n] = '\0';
+    }
+    return true;
+}
+
+static void t2a_on_btn_click(ig_ev_t *ev, void *ud) {
+    (void)ev;
+    t2a_mock_t *m = (t2a_mock_t *)ud;
+    m->click_calls++;
+}
+
+static void t2a_on_nav_ev(ig_ev_t *ev, void *ud) {
+    t2a_mock_t *m = (t2a_mock_t *)ud;
+    if (ev->type == IG_EV_NAV_BACK)    m->nav_back_calls++;
+    if (ev->type == IG_EV_NAV_FORWARD) m->nav_fwd_calls++;
+}
+
+static void t2a_route_scroll_view(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
+    const char *label = (const char *)ud;
+    IG_MOUNT(ctx, parent) {
+        IG_BOX(&(ig_box_t){
+            .layout = { .dir = IG_DIR_COL, .w = ig_pct(100.0f), .h = ig_pct(100.0f), .scroll_y = true },
+        }) {
+            IG_BOX(&(ig_box_t){
+                .layout = { .w = ig_pct(100.0f), .h = ig_px(1200.0f) },
+            }) {
+                IG_TEXT(label, &(ig_text_t){ .role = IG_TYPE_BODY });
+            }
+        }
+    }
+}
+
+static void test_track2a_browser_compat_core(void) {
+    /* 1. Landmark roles, cold href storage, a11y_find_landmark, a11y_perform_action, and Link Interactions */
+    {
+        ig_ctx_t *ctx = ig_ctx_create();
+        t2a_mock_t mock;
+        memset(&mock, 0, sizeof(mock));
+        ig_backend_vtable_t bv;
+        memset(&bv, 0, sizeof(bv));
+        bv.name     = "t2a_mock";
+        bv.ud       = &mock;
+        bv.open_url = t2a_mock_open_url;
+        ig_ctx_set_backend(ctx, &bv);
+
+        ig_win_t win = ig_win_create(ctx, "T2A_A11y_Links", 800.0f, 400.0f, 1.0f);
+        ig_node_t n_banner = IG_NODE_NULL, n_nav = IG_NODE_NULL, n_main = IG_NODE_NULL;
+        ig_node_t n_footer = IG_NODE_NULL, n_search = IG_NODE_NULL;
+        ig_node_t n_btn_click = IG_NODE_NULL, n_btn_disabled = IG_NODE_NULL;
+        ig_node_t n_link_btn = IG_NODE_NULL, n_link_decl = IG_NODE_NULL;
+        ig_node_t n_scroll = IG_NODE_NULL, n_far_btn = IG_NODE_NULL;
+
+        IG_MOUNT(ctx, ig_win_root(ctx, win)) {
+            IG_BOX(&(ig_box_t){
+                .layout = { .dir = IG_DIR_ROW, .h = ig_px(40.0f), .w = ig_pct(100.0f) },
+            }) {
+                n_banner = ig_builder_parent(ctx);
+                IG_BOX(&(ig_box_t){ .layout = { .dir = IG_DIR_ROW, .gap = ig_px(8.0f) } }) {
+                    n_nav = ig_builder_parent(ctx);
+                    n_btn_click = IG_BUTTON(&(ig_btn_t){
+                        .label = "NavBtn", .on_click = t2a_on_btn_click, .ud = &mock,
+                    });
+                }
+                IG_BOX(&(ig_box_t){ .layout = { .w = ig_px(120.0f), .h = ig_px(32.0f) } }) {
+                    n_search = ig_builder_parent(ctx);
+                }
+            }
+            IG_BOX(&(ig_box_t){
+                .layout = { .dir = IG_DIR_COL, .gap = ig_px(8.0f), .w = ig_pct(100.0f), .h = ig_grow(1.0f) },
+            }) {
+                n_main = ig_builder_parent(ctx);
+                n_link_btn = IG_BUTTON(&(ig_btn_t){
+                    .label    = "Docs Link",
+                    .href     = "https://igni.stonebreak.dev/docs",
+                    .on_click = t2a_on_btn_click,
+                    .ud       = &mock,
+                });
+                n_link_decl = IG_BUTTON(&(ig_btn_t){
+                    .label = "External Decl",
+                    .href  = "https://stonebreak.dev",
+                });
+                n_btn_disabled = IG_BUTTON(&(ig_btn_t){
+                    .label = "Disabled", .disabled = true, .on_click = t2a_on_btn_click, .ud = &mock,
+                });
+                IG_BOX(&(ig_box_t){
+                    .layout = { .dir = IG_DIR_COL, .w = ig_pct(100.0f), .h = ig_px(120.0f), .scroll_y = true },
+                }) {
+                    n_scroll = ig_builder_parent(ctx);
+                    IG_BOX(&(ig_box_t){ .layout = { .w = ig_pct(100.0f), .h = ig_px(500.0f) } }) {}
+                    n_far_btn = IG_BUTTON(&(ig_btn_t){ .label = "Far Button" });
+                }
+            }
+            IG_BOX(&(ig_box_t){ .layout = { .h = ig_px(32.0f), .w = ig_pct(100.0f) } }) {
+                n_footer = ig_builder_parent(ctx);
+            }
+        }
+        ig_a11y_set_role(ctx, n_banner, IG_A11Y_ROLE_BANNER);
+        ig_a11y_set_role(ctx, n_nav,    IG_A11Y_ROLE_NAVIGATION);
+        ig_a11y_set_role(ctx, n_main,   IG_A11Y_ROLE_MAIN);
+        ig_a11y_set_role(ctx, n_footer, IG_A11Y_ROLE_CONTENTINFO);
+        ig_a11y_set_role(ctx, n_search, IG_A11Y_ROLE_SEARCH);
+        ig_layout_solve(ctx, win);
+
+        CHECK(strcmp(ig_a11y_role_name(IG_A11Y_ROLE_MAIN), "main") == 0 &&
+              strcmp(ig_a11y_role_name(IG_A11Y_ROLE_NAVIGATION), "navigation") == 0 &&
+              strcmp(ig_a11y_role_name(IG_A11Y_ROLE_BANNER), "banner") == 0 &&
+              strcmp(ig_a11y_role_name(IG_A11Y_ROLE_CONTENTINFO), "contentinfo") == 0 &&
+              strcmp(ig_a11y_role_name(IG_A11Y_ROLE_SEARCH), "search") == 0,
+              "t2a: landmark role names match WAI-ARIA roles");
+
+        CHECK(ig_node_eq(ig_a11y_find_landmark(ctx, win, IG_A11Y_ROLE_MAIN), n_main) &&
+              ig_node_eq(ig_a11y_find_landmark(ctx, win, IG_A11Y_ROLE_NAVIGATION), n_nav) &&
+              ig_node_eq(ig_a11y_find_landmark(ctx, win, IG_A11Y_ROLE_BANNER), n_banner) &&
+              ig_node_eq(ig_a11y_find_landmark(ctx, win, IG_A11Y_ROLE_CONTENTINFO), n_footer) &&
+              ig_node_eq(ig_a11y_find_landmark(ctx, win, IG_A11Y_ROLE_SEARCH), n_search),
+              "t2a: ig_a11y_find_landmark locates all 5 landmark roles");
+
+        ig_a11y_info_t li;
+        CHECK(ig_a11y_get_info(ctx, n_link_btn, &li) &&
+              li.role == IG_A11Y_ROLE_LINK &&
+              li.href != NULL && strcmp(li.href, "https://igni.stonebreak.dev/docs") == 0 &&
+              strcmp(ig_a11y_get_href(ctx, n_link_btn), "https://igni.stonebreak.dev/docs") == 0,
+              "t2a: ig_btn_t.href stores cold href in a11y_pool and sets IG_A11Y_ROLE_LINK");
+
+        /* JSON dump includes href */
+        ig_str_buf_t json_buf;
+        ig_str_buf_init(&json_buf, ig_alloc_default());
+        CHECK(ig_a11y_dump_json(ctx, win, &json_buf) &&
+              strstr(json_buf.data, "\"href\":\"https://igni.stonebreak.dev/docs\"") != NULL,
+              "t2a: ig_a11y_dump_json serializes cold href field");
+        ig_str_buf_free(&json_buf);
+
+        /* ig_a11y_perform_action: FOCUS, ACTIVATE, disabled rejection, declarative href, SCROLL_INTO_VIEW */
+        CHECK(ig_a11y_perform_action(ctx, n_btn_click, IG_A11Y_ACTION_FOCUS) &&
+              ig_node_eq(ig_focus_get(ctx), n_btn_click) &&
+              ig_focus_is_keyboard_mode(ctx),
+              "t2a: a11y FOCUS sets focus and keyboard mode");
+        CHECK(ig_a11y_perform_action(ctx, n_btn_click, IG_A11Y_ACTION_ACTIVATE) &&
+              mock.click_calls == 1,
+              "t2a: a11y ACTIVATE fires on_click");
+        CHECK(!ig_a11y_perform_action(ctx, n_btn_disabled, IG_A11Y_ACTION_ACTIVATE) &&
+              mock.click_calls == 1,
+              "t2a: a11y ACTIVATE rejects disabled node");
+        CHECK(ig_a11y_perform_action(ctx, n_link_decl, IG_A11Y_ACTION_ACTIVATE) &&
+              mock.open_url_calls == 1 && strcmp(mock.last_url, "https://stonebreak.dev") == 0,
+              "t2a: a11y ACTIVATE opens declarative href when no click listener exists");
+        CHECK(ig_node_get_rect_out(ctx, n_scroll)->scroll_y < 1.0f &&
+              ig_a11y_perform_action(ctx, n_far_btn, IG_A11Y_ACTION_SCROLL_INTO_VIEW) &&
+              ig_node_get_rect_out(ctx, n_scroll)->scroll_y > 300.0f,
+              "t2a: a11y SCROLL_INTO_VIEW scrolls off-screen child into view");
+
+        /* Skip-to-main jumps directly into main landmark (bypassing banner/nav) */
+        ig_focus_set(ctx, n_btn_click);
+        CHECK(ig_focus_skip_to_main(ctx, win) &&
+              ig_node_eq(ig_focus_get(ctx), n_link_btn),
+              "t2a: ig_focus_skip_to_main jumps focus to first focusable node inside MAIN landmark");
+
+        /* Link interactions: Ctrl+Click, Cmd+Click, middle-click open in new tab without firing on_click */
+        ig_rect_t lr = ig_node_rect(ctx, n_link_btn);
+        float lx = lr.x + lr.w * 0.5f, ly = lr.y + lr.h * 0.5f;
+        int prev_clicks = mock.click_calls;
+        int prev_opens  = mock.open_url_calls;
+
+        ig_input_set_mods(ctx, IG_MOD_CTRL);
+        ig_input_pointer_down(ctx, win, lx, ly, IG_MOUSE_LEFT, 100u);
+        ig_input_pointer_up(ctx, win, lx, ly, IG_MOUSE_LEFT, 110u);
+        CHECK(mock.open_url_calls == prev_opens + 1 && mock.click_calls == prev_clicks &&
+              strcmp(mock.last_url, "https://igni.stonebreak.dev/docs") == 0,
+              "t2a: Ctrl+Click on link opens URL in new tab without firing same-tab on_click");
+
+        ig_input_set_mods(ctx, IG_MOD_SUPER);
+        ig_input_pointer_down(ctx, win, lx, ly, IG_MOUSE_LEFT, 120u);
+        ig_input_pointer_up(ctx, win, lx, ly, IG_MOUSE_LEFT, 130u);
+        CHECK(mock.open_url_calls == prev_opens + 2 && mock.click_calls == prev_clicks,
+              "t2a: Cmd+Click (IG_MOD_SUPER) on link opens URL in new tab without firing same-tab on_click");
+
+        ig_input_set_mods(ctx, 0u);
+        ig_input_pointer_down(ctx, win, lx, ly, IG_MOUSE_MIDDLE, 140u);
+        ig_input_pointer_up(ctx, win, lx, ly, IG_MOUSE_MIDDLE, 150u);
+        CHECK(mock.open_url_calls == prev_opens + 3 && mock.click_calls == prev_clicks,
+              "t2a: middle-click on link opens URL in new tab without firing same-tab on_click");
+
+        /* Plain left-click fires on_click (not open_url) */
+        ig_input_pointer_down(ctx, win, lx, ly, IG_MOUSE_LEFT, 160u);
+        ig_input_pointer_up(ctx, win, lx, ly, IG_MOUSE_LEFT, 170u);
+        CHECK(mock.click_calls == prev_clicks + 1 && mock.open_url_calls == prev_opens + 3,
+              "t2a: plain left-click on link fires on_click normally");
+
+        /* Hovering href node triggers 0 layout passes and emits hover URL preview pill in render plan */
+        uint32_t lp_before = ig_layout_pass_count(ctx);
+        ig_input_pointer_move(ctx, win, lx, ly, 180u);
+        ig_layout_solve(ctx, win);
+        uint32_t lp_after = ig_layout_pass_count(ctx);
+        ig_render_plan_t rp;
+        ig_render_plan_init(&rp, ig_alloc_default());
+        ig_render_plan_compile(ctx, win, &rp, true);
+        bool found_pill = false;
+        for (uint32_t i = 0u; i < rp.cmd_count; i++) {
+            if (rp.cmds[i].kind == IG_CMD_TEXT && rp.cmds[i].text_len > 0u &&
+                rp.text_arena != NULL &&
+                strstr(rp.text_arena + rp.cmds[i].text_offset, "igni.stonebreak.dev/docs") != NULL) {
+                found_pill = true;
+                break;
+            }
+        }
+        CHECK(lp_after == lp_before && found_pill,
+              "t2a: hovering link triggers 0 layout passes and emits bottom-left URL preview pill");
+        ig_render_plan_free(&rp);
+        ig_ctx_destroy(ctx);
+    }
+
+    /* 2. Tab boundary yield (with and without modal focus trap) */
+    {
+        ig_ctx_t *ctx = ig_ctx_create();
+        ig_win_t  win = ig_win_create(ctx, "T2A_TabYield", 640.0f, 400.0f, 1.0f);
+        ig_node_t b1 = IG_NODE_NULL, b2 = IG_NODE_NULL;
+        ig_node_t modal = IG_NODE_NULL, m1 = IG_NODE_NULL, m2 = IG_NODE_NULL;
+
+        IG_MOUNT(ctx, ig_win_root(ctx, win)) {
+            b1 = IG_BUTTON(&(ig_btn_t){ .label = "First" });
+            b2 = IG_BUTTON(&(ig_btn_t){ .label = "Second" });
+            IG_BOX(&(ig_box_t){ .layout = { .dir = IG_DIR_ROW } }) {
+                modal = ig_builder_parent(ctx);
+                m1 = IG_BUTTON(&(ig_btn_t){ .label = "Modal 1" });
+                m2 = IG_BUTTON(&(ig_btn_t){ .label = "Modal 2" });
+            }
+        }
+        ig_node_set_display(ctx, modal, IG_DISPLAY_NONE);
+        ig_layout_solve(ctx, win);
+
+        /* Native default (yield = false): wraps cyclically and consumes Tab */
+        ig_ctx_set_tab_yield_at_boundary(ctx, false);
+        ig_focus_set(ctx, b2);
+        ig_input_key(ctx, win, IG_KEY_TAB, 0u, true, 10u);
+        CHECK(ig_node_eq(ig_focus_get(ctx), b1) && ig_input_key_consumed(ctx),
+              "t2a: Tab wraps cyclically in native mode (consumed=true)");
+
+        /* Browser mode (yield = true): stepping past last yields to browser chrome */
+        ig_ctx_set_tab_yield_at_boundary(ctx, true);
+        ig_focus_set(ctx, b2);
+        ig_input_key(ctx, win, IG_KEY_TAB, 0u, true, 20u);
+        CHECK(ig_node_is_null(ig_focus_get(ctx)) && !ig_input_key_consumed(ctx),
+              "t2a: Tab past last focusable yields to browser chrome (consumed=false, focus cleared)");
+
+        /* Tab from NULL focuses first (consumed=true) */
+        ig_input_key(ctx, win, IG_KEY_TAB, 0u, true, 30u);
+        CHECK(ig_node_eq(ig_focus_get(ctx), b1) && ig_input_key_consumed(ctx),
+              "t2a: Tab from NULL focuses first focusable (consumed=true)");
+
+        /* Shift+Tab before first yields to browser chrome */
+        ig_input_key(ctx, win, IG_KEY_TAB, IG_MOD_SHIFT, true, 40u);
+        CHECK(ig_node_is_null(ig_focus_get(ctx)) && !ig_input_key_consumed(ctx),
+              "t2a: Shift+Tab before first focusable yields to browser chrome (consumed=false)");
+
+        /* With modal focus trap active, Tab MUST trap and wrap (consumed=true) even when yield=true */
+        ig_node_set_display(ctx, modal, IG_DISPLAY_FLEX);
+        ig_layout_solve(ctx, win);
+        ig_focus_trap_push(ctx, modal, b1);
+        ig_focus_set(ctx, m2);
+        ig_input_key(ctx, win, IG_KEY_TAB, 0u, true, 50u);
+        CHECK(ig_node_eq(ig_focus_get(ctx), m1) && ig_input_key_consumed(ctx),
+              "t2a: active modal focus trap wraps Tab even when tab_yield_at_boundary=true");
+        ig_input_key(ctx, win, IG_KEY_TAB, IG_MOD_SHIFT, true, 60u);
+        CHECK(ig_node_eq(ig_focus_get(ctx), m2) && ig_input_key_consumed(ctx),
+              "t2a: active modal focus trap wraps Shift+Tab even when tab_yield_at_boundary=true");
+        ig_focus_trap_pop(ctx);
+        ig_ctx_destroy(ctx);
+    }
+
+    /* 3. Keyboard Page Scrolling (PageDown, PageUp, Space, Shift+Space, Home, End) */
+    {
+        ig_ctx_t *ctx = ig_ctx_create();
+        ig_win_t  win = ig_win_create(ctx, "T2A_KeyScroll", 640.0f, 200.0f, 1.0f);
+        t2a_mock_t mock;
+        memset(&mock, 0, sizeof(mock));
+        ig_node_t sc = IG_NODE_NULL, btn = IG_NODE_NULL;
+
+        IG_MOUNT(ctx, ig_win_root(ctx, win)) {
+            IG_BOX(&(ig_box_t){
+                .layout = { .dir = IG_DIR_COL, .w = ig_pct(100.0f), .h = ig_pct(100.0f), .scroll_y = true },
+            }) {
+                sc = ig_builder_parent(ctx);
+                btn = IG_BUTTON(&(ig_btn_t){ .label = "TopBtn", .on_click = t2a_on_btn_click, .ud = &mock });
+                IG_BOX(&(ig_box_t){ .layout = { .w = ig_pct(100.0f), .h = ig_px(1200.0f) } }) {}
+            }
+        }
+        ig_layout_solve(ctx, win);
+        ig_focus_clear(ctx);
+
+        ig_input_key(ctx, win, IG_KEY_PAGE_DOWN, 0u, true, 10u);
+        bool pgdn_consumed = ig_input_key_consumed(ctx);
+        for (int i = 0; i < 60; i++) (void)ig_anim_tick(ctx, 0.016f);
+        float y_after_pgdn = ig_node_get_rect_out(ctx, sc)->scroll_y;
+        CHECK(pgdn_consumed && y_after_pgdn > 140.0f && y_after_pgdn < 200.0f,
+              "t2a: PageDown smoothly scrolls ~0.85 * viewport_h");
+
+        ig_input_key(ctx, win, IG_KEY_SPACE, 0u, true, 20u);
+        for (int i = 0; i < 60; i++) (void)ig_anim_tick(ctx, 0.016f);
+        float y_after_space = ig_node_get_rect_out(ctx, sc)->scroll_y;
+        CHECK(y_after_space > y_after_pgdn + 130.0f,
+              "t2a: Space scrolls down when no control is focused");
+
+        ig_input_key(ctx, win, IG_KEY_SPACE, IG_MOD_SHIFT, true, 30u);
+        for (int i = 0; i < 60; i++) (void)ig_anim_tick(ctx, 0.016f);
+        float y_after_shspace = ig_node_get_rect_out(ctx, sc)->scroll_y;
+        CHECK(y_after_shspace < y_after_space - 130.0f,
+              "t2a: Shift+Space scrolls back up");
+
+        ig_input_key(ctx, win, IG_KEY_END, 0u, true, 40u);
+        for (int i = 0; i < 80; i++) (void)ig_anim_tick(ctx, 0.016f);
+        float y_after_end = ig_node_get_rect_out(ctx, sc)->scroll_y;
+        CHECK(y_after_end > 950.0f,
+              "t2a: End scrolls to bottom of scrollable container");
+
+        ig_input_key(ctx, win, IG_KEY_HOME, 0u, true, 50u);
+        for (int i = 0; i < 80; i++) (void)ig_anim_tick(ctx, 0.016f);
+        CHECK(ig_node_get_rect_out(ctx, sc)->scroll_y < 1.0f,
+              "t2a: Home scrolls back to top (0)");
+
+        ig_input_key(ctx, win, IG_KEY_PAGE_DOWN, 0u, true, 60u);
+        for (int i = 0; i < 60; i++) (void)ig_anim_tick(ctx, 0.016f);
+        ig_input_key(ctx, win, IG_KEY_PAGE_UP, 0u, true, 70u);
+        for (int i = 0; i < 60; i++) (void)ig_anim_tick(ctx, 0.016f);
+        CHECK(ig_node_get_rect_out(ctx, sc)->scroll_y < 1.0f,
+              "t2a: PageUp returns scroll to top");
+
+        /* When a button IS focused, Space activates it instead of page-scrolling */
+        ig_focus_set(ctx, btn);
+        ig_input_key(ctx, win, IG_KEY_SPACE, 0u, true, 80u);
+        for (int i = 0; i < 20; i++) (void)ig_anim_tick(ctx, 0.016f);
+        CHECK(mock.click_calls == 1 && ig_node_get_rect_out(ctx, sc)->scroll_y < 1.0f,
+              "t2a: Space activates focused button instead of scrolling page");
+        ig_ctx_destroy(ctx);
+    }
+
+    /* 4. ig_router_handle_external history cursor matching + scroll restoration + host_owns_nav_shortcuts */
+    {
+        ig_ctx_t *ctx = ig_ctx_create();
+        ig_win_t  win = ig_win_create(ctx, "T2A_Router", 640.0f, 300.0f, 1.0f);
+        t2a_mock_t mock;
+        memset(&mock, 0, sizeof(mock));
+        ig_node_t root = ig_win_root(ctx, win);
+        ig_node_on(ctx, root, IG_EV_NAV_BACK,    true, t2a_on_nav_ev, &mock);
+        ig_node_on(ctx, root, IG_EV_NAV_FORWARD, true, t2a_on_nav_ev, &mock);
+
+        static const ig_route_t k_routes[] = {
+            { .path = "/a", .title = "Route A", .mount = t2a_route_scroll_view, .ud = (void *)"A" },
+            { .path = "/b", .title = "Route B", .mount = t2a_route_scroll_view, .ud = (void *)"B" },
+            { .path = "/c", .title = "Route C", .mount = t2a_route_scroll_view, .ud = (void *)"C" },
+        };
+        ig_node_t outlet = IG_NODE_NULL;
+        IG_MOUNT(ctx, root) {
+            outlet = IG_ROUTER(&(ig_router_t){
+                .routes       = k_routes,
+                .count        = 3u,
+                .mode         = IG_ROUTE_HASH,
+                .initial_path = "/a",
+            });
+        }
+        ig_layout_solve(ctx, win);
+
+        /* Router outlet gets MAIN landmark automatically */
+        ig_a11y_info_t oi;
+        CHECK(ig_a11y_get_info(ctx, outlet, &oi) && oi.role == IG_A11Y_ROLE_MAIN,
+              "t2a: router outlet automatically receives IG_A11Y_ROLE_MAIN");
+
+        /* Scroll /a to 240, go /b, scroll /b to 180, go /c */
+        ig_node_t sc_a = ig_node_first_child(ctx, outlet);
+        ig_node_set_scroll(ctx, sc_a, 0.0f, 240.0f);
+        ig_router_go(ctx, "/b");
+        ig_layout_solve(ctx, win);
+        ig_node_t sc_b = ig_node_first_child(ctx, outlet);
+        ig_node_set_scroll(ctx, sc_b, 0.0f, 180.0f);
+        ig_router_go(ctx, "/c");
+        ig_layout_solve(ctx, win);
+
+        /* Browser Back button fires external "#/b": matches adjacent Back entry and restores scroll 180 */
+        ig_router_handle_external(ctx, "#/b");
+        ig_layout_solve(ctx, win);
+        ig_node_t sc_b2 = ig_node_first_child(ctx, outlet);
+        CHECK(strcmp(ig_router_path(ctx), "/b") == 0 &&
+              ig_router_can_back(ctx) && ig_router_can_forward(ctx) &&
+              fabsf(ig_node_get_rect_out(ctx, sc_b2)->scroll_y - 180.0f) < 1.0f,
+              "t2a: ig_router_handle_external matches adjacent Back entry without duplicating & restores scroll");
+
+        /* Second browser Back fires "#/a": matches /a and restores scroll 240 */
+        ig_router_handle_external(ctx, "#/a");
+        ig_layout_solve(ctx, win);
+        ig_node_t sc_a2 = ig_node_first_child(ctx, outlet);
+        CHECK(strcmp(ig_router_path(ctx), "/a") == 0 &&
+              !ig_router_can_back(ctx) && ig_router_can_forward(ctx) &&
+              fabsf(ig_node_get_rect_out(ctx, sc_a2)->scroll_y - 240.0f) < 1.0f,
+              "t2a: ig_router_handle_external restores /a scroll position (240px)");
+
+        /* Browser Forward jump "#/c": matches later entry cleanly */
+        ig_router_handle_external(ctx, "#/c");
+        ig_layout_solve(ctx, win);
+        CHECK(strcmp(ig_router_path(ctx), "/c") == 0 &&
+              ig_router_can_back(ctx) && !ig_router_can_forward(ctx),
+              "t2a: ig_router_handle_external matches forward history jump cleanly");
+
+        /* host_owns_nav_shortcuts suppresses duplicate side-button & Alt+Arrow nav in browser WASM */
+        ig_ctx_set_host_owns_nav_shortcuts(ctx, true);
+        ig_input_pointer_down(ctx, win, 10.0f, 10.0f, IG_MOUSE_BACK, 100u);
+        ig_input_pointer_down(ctx, win, 10.0f, 10.0f, IG_MOUSE_FORWARD, 110u);
+        ig_input_key(ctx, win, IG_KEY_LEFT,  IG_MOD_ALT, true, 120u);
+        ig_input_key(ctx, win, IG_KEY_RIGHT, IG_MOD_ALT, true, 130u);
+        CHECK(mock.nav_back_calls == 0 && mock.nav_fwd_calls == 0,
+              "t2a: host_owns_nav_shortcuts=true suppresses duplicate mouse side-button & Alt+Arrow nav");
+
+        /* Native default (host_owns_nav_shortcuts=false) dispatches them normally */
+        ig_ctx_set_host_owns_nav_shortcuts(ctx, false);
+        ig_input_pointer_down(ctx, win, 10.0f, 10.0f, IG_MOUSE_BACK, 140u);
+        ig_input_key(ctx, win, IG_KEY_RIGHT, IG_MOD_ALT, true, 150u);
+        CHECK(mock.nav_back_calls == 1 && mock.nav_fwd_calls == 1,
+              "t2a: host_owns_nav_shortcuts=false dispatches native IG_EV_NAV_BACK/FORWARD");
+
+        ig_ctx_destroy(ctx);
+    }
+}
+
 int main(void) {
     test_dod_packed_descriptors_and_const_macros();
     test_scene_generational_soa();
@@ -5644,6 +6082,7 @@ int main(void) {
     test_round1_core_security_and_memory_safety();
     test_round2_core_memory_safety_reentrancy_and_transpiler();
     test_shader_register_glsl_single_source();
+    test_track2a_browser_compat_core();
 
     printf("test_m1_core: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;

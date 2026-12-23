@@ -518,8 +518,9 @@ static void ig_router_navigate_once(ig_router_rt_t *rt, const char *raw_path,
     char norm_anchor[IG_ROUTER_ANCHOR_CAP];
     ig_router_split_raw(raw_path, norm_path, sizeof(norm_path), norm_anchor, sizeof(norm_anchor));
 
-    /* Capture scroll position of outgoing route before transitioning */
-    if (rt->active_route_idx != -2 && ig_node_is_alive(ctx, rt->outlet)) {
+    /* Capture scroll position of outgoing route before transitioning (only when pushing/replacing;
+     * back/forward/external history matches already captured outgoing scroll before moving hist_cursor). */
+    if ((push_hist || replace_hist) && rt->active_route_idx != -2 && ig_node_is_alive(ctx, rt->outlet)) {
         ig_router_capture_scroll(rt);
     }
 
@@ -553,7 +554,14 @@ static void ig_router_navigate_once(ig_router_rt_t *rt, const char *raw_path,
                          "%s", norm_anchor);
             }
             if (sync_url) ig_router_sync_backend_url(rt, url_replace);
-            if (norm_anchor[0] && ig_node_is_alive(ctx, rt->outlet)) {
+            if (restore_scroll && ig_node_is_alive(ctx, rt->outlet)) {
+                ig_node_t sn = ig_router_find_scroll_rec(ctx, rt->outlet, 0u);
+                if (!ig_node_is_null(sn)) ig_node_set_scroll(ctx, sn, saved_sx, saved_sy);
+                rt->pending_scroll_restore = true;
+                rt->pending_scroll_x       = saved_sx;
+                rt->pending_scroll_y       = saved_sy;
+                rt->pending_anchor_scroll  = false;
+            } else if (norm_anchor[0] && ig_node_is_alive(ctx, rt->outlet)) {
                 ig_router_apply_anchor_now(rt, norm_anchor);
                 rt->pending_anchor_scroll = true;
                 snprintf(rt->pending_anchor, sizeof(rt->pending_anchor), "%s", norm_anchor);
@@ -855,6 +863,7 @@ ig_node_t ig_router(ig_ctx_t *ctx, ig_node_t parent, const ig_router_t *spec) {
         li.height    = ig_grow(1.0f);
         li.flex_grow = 1.0f;
         ig_node_set_layout(ctx, outlet, &li);
+        ig_a11y_set_role(ctx, outlet, IG_A11Y_ROLE_MAIN);
     }
     if (!ig_node_is_null(parent)) {
         ig_node_append(ctx, parent, outlet);
@@ -1110,8 +1119,70 @@ void ig_router_wire_prefetch(ig_ctx_t *ctx, ig_node_t node, const char *path) {
 void ig_router_handle_external(ig_ctx_t *ctx, const char *raw_path_or_hash) {
     if (!ctx || !ctx->router_ptr || !raw_path_or_hash) return;
     ig_router_rt_t *rt = (ig_router_rt_t *)ctx->router_ptr;
-    /* External browser popstate/hashchange or CLI --route: don't push browser URL again,
-     * but keep native history stack updated so Alt+Left works cleanly. */
+    if (rt->nav_in_progress || rt->destroyed) return;
+
+    char norm_path[IG_ROUTER_PATH_CAP];
+    char norm_anchor[IG_ROUTER_ANCHOR_CAP];
+    ig_router_split_raw(raw_path_or_hash, norm_path, sizeof(norm_path), norm_anchor, sizeof(norm_anchor));
+
+    /* Already at current history entry? Avoid pushing a duplicate. */
+    if (rt->hist_cursor >= 0 && (uint32_t)rt->hist_cursor < rt->hist_count &&
+        !rt->last_chunk_failed && rt->waiting_chunk[0] == '\0' &&
+        strcmp(rt->hist[rt->hist_cursor].path, norm_path) == 0 &&
+        strcmp(rt->hist[rt->hist_cursor].anchor, norm_anchor) == 0) {
+        return;
+    }
+
+    /* Match adjacent Back/Forward (or multi-step history jump) so browser Back/Forward
+     * moves the history cursor cleanly and restores the saved scroll position instead of
+     * pushing duplicates and wiping forward history. */
+    int32_t matched = -1;
+    if (rt->hist_cursor > 0 &&
+        strcmp(rt->hist[rt->hist_cursor - 1].path, norm_path) == 0 &&
+        strcmp(rt->hist[rt->hist_cursor - 1].anchor, norm_anchor) == 0) {
+        matched = rt->hist_cursor - 1;
+    } else if (rt->hist_cursor >= 0 && (uint32_t)(rt->hist_cursor + 1) < rt->hist_count &&
+               strcmp(rt->hist[rt->hist_cursor + 1].path, norm_path) == 0 &&
+               strcmp(rt->hist[rt->hist_cursor + 1].anchor, norm_anchor) == 0) {
+        matched = rt->hist_cursor + 1;
+    } else if (rt->hist_cursor >= 0 && rt->hist_count > 1u) {
+        for (int32_t dist = 2; dist < (int32_t)rt->hist_count; dist++) {
+            int32_t back_i = rt->hist_cursor - dist;
+            if (back_i >= 0 &&
+                strcmp(rt->hist[back_i].path, norm_path) == 0 &&
+                strcmp(rt->hist[back_i].anchor, norm_anchor) == 0) {
+                matched = back_i;
+                break;
+            }
+            int32_t fwd_i = rt->hist_cursor + dist;
+            if (fwd_i >= 0 && (uint32_t)fwd_i < rt->hist_count &&
+                strcmp(rt->hist[fwd_i].path, norm_path) == 0 &&
+                strcmp(rt->hist[fwd_i].anchor, norm_anchor) == 0) {
+                matched = fwd_i;
+                break;
+            }
+        }
+    }
+
+    if (matched >= 0) {
+        if (rt->active_route_idx != -2 && ig_node_is_alive(ctx, rt->outlet)) {
+            ig_router_capture_scroll(rt);
+        }
+        rt->hist_cursor = matched;
+        float sx = rt->hist[matched].scroll_x;
+        float sy = rt->hist[matched].scroll_y;
+        rt->nav_in_progress = true;
+        ig_router_sync_hist_sigs(rt);
+        if (ctx->router_ptr != rt || rt->destroyed) {
+            ig_router_finish_nav(rt, false);
+            return;
+        }
+        ig_router_navigate_once(rt, raw_path_or_hash, false, false, false, false, true, sx, sy);
+        ig_router_finish_nav(rt, false);
+        return;
+    }
+
+    /* Genuinely new external URL (address bar edit or CLI --route): push without re-syncing URL. */
     ig_router_navigate_internal(rt, raw_path_or_hash, true, false, false, false, false, 0.0f, 0.0f);
 }
 
