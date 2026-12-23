@@ -21,6 +21,7 @@
 #include "core/ig_components.h"
 #include "core/ig_trace.h"
 #include "core/ig_app.h"
+#include "core/ig_workbench.h"
 
 #endif /* IGNI_H */
 

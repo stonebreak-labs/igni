@@ -110,11 +110,22 @@ Start every UI design, layout, component, or visual polish task inside **`igni w
 # 0. Primary Co-Development Loop — live hot-reloading Workbench studio
 #    < 2 ms route-preserving .so reloads, live Breakpoint (Full/XS/SM/MD/LG),
 #    Zoom (100%/125%/150%), Dark/Light, Element Inspector (Ctrl+Shift+I),
-#    and Figma-style Inline Review Comments (Ctrl+Shift+C).
+#    Figma-style Inline Review Comments (Ctrl+Shift+C), and Native A/B Review (Ctrl+Shift+A).
 ./bin/igni workbench --module build/flagship_site_mod.so --live
 ./bin/igni ctl --sock /tmp/igni-workbench.sock comments --open
+./bin/igni ctl --sock /tmp/igni-workbench.sock ab
 ./bin/igni ctl --sock /tmp/igni-workbench.sock reload
 ./bin/igni ctl --sock /tmp/igni-workbench.sock comment-resolve 1 "Fixed & verified."
+
+# 0b. Native Workbench A/B Review Workflow (zero-cost in shipping native & WASM builds)
+#     Register ephemeral A/B options in on_mount() via `ig_ab_register()` (option 0 = Original)
+#     and read them with `ig_ab_get()` / `ig_ab_signal()` (optionally `ig_ab_mark_node()` for spotlight).
+#     Inside Workbench, the right sidebar opens the Review tab with < 0.1 ms option switching
+#     (Alt+1..Alt+6, Alt+[/]), automatic retained scene-graph diff outlines (Cyan modified /
+#     Green added / Amber moved), red/green word-level text diffs, hold-to-compare Peek Original,
+#     and option-tagged Ctrl+Shift+C pins persisted to `.igni-ab.json` + `.igni-comments.json`.
+#     Handoff: read decisions via `igni ctl ab`, bake winning variants into production views,
+#     and strip temporary `ig_ab_register()` / `ig_ab_get()` hooks once approved.
 
 # 1. Static token-aware design-system & core-isolation lint (0 findings)
 ./bin/igni lint --json <touched_sources.c>

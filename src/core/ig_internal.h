@@ -639,6 +639,8 @@ typedef struct {
     uint32_t              free_cap;
 } ig_layout_obs_pool_t;
 
+typedef struct ig_ab_registry ig_ab_registry_t;
+
 /* ==================== Master Context Structure ==================== */
 
 struct ig_ctx {
@@ -871,6 +873,9 @@ struct ig_ctx {
     uint8_t              layout_scratch_cursor;
     ig_style_t          style_scratch[4];
     uint8_t              style_scratch_cursor;
+
+    /* Optional Workbench A/B Review Registry (NULL in all shipping apps: 0 heap, 0 signals) */
+    ig_ab_registry_t    *ab;
 };
 
 /* ==================== Internal Cross-Module Helpers ==================== */

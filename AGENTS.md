@@ -12,7 +12,7 @@ Start all UI design, layout, component, and visual polish work inside the live h
 ./bin/igni workbench --module build/flagship_site_mod.so --live
 ```
 
-Iterate live with `< 2 ms` route-preserving `.so` hot-reloads, live Breakpoint (`Full`/`XS`/`SM`/`MD`/`LG`), Zoom (`100%`/`125%`/`150%`), and Dark/Light switches, the Element Inspector (`Ctrl+Shift+I`), and Figma-style Inline Review Comments (`Ctrl+Shift+C`, `igni ctl comments --open`, `comment-resolve`). Run `igni lint`, `igni verify` (including `--dpi 1.0,1.25,1.5`), `igni audit`, and `igni doctor --check-drift` as the automated mechanical safety net around the live studio.
+Iterate live with `< 2 ms` route-preserving `.so` hot-reloads, live Breakpoint (`Full`/`XS`/`SM`/`MD`/`LG`), Zoom (`100%`/`125%`/`150%`), and Dark/Light switches, the Element Inspector (`Ctrl+Shift+I`), Figma-style Inline Review Comments (`Ctrl+Shift+C`, `igni ctl comments --open`, `comment-resolve`), and the built-in A/B Review tab (`Ctrl+Shift+A`, `igni ctl ab`, `ab-select`, `ab-pick`). Run `igni lint`, `igni verify` (including `--dpi 1.0,1.25,1.5`), `igni audit`, and `igni doctor --check-drift` as the automated mechanical safety net around the live studio.
 
 ## Repository Architecture
 

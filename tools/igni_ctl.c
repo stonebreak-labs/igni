@@ -1363,6 +1363,10 @@ static void print_help(void) {
         "  comment-reopen <id>               Reopen resolved review comment #id\n"
         "  comment-delete <id>               Delete review comment #id\n"
         "  comment-clear                     Clear all review comments\n"
+        "  ab [--pending]                    List registered A/B review items, options, picks, diffs & pin counts\n"
+        "  ab-select <id_or_idx> [opt_idx]   Open Review tab, jump to item/route/scroll target & switch option\n"
+        "  ab-pick <id_or_idx> [opt_idx]     Record winning option pick & save .igni-ab.json\n"
+        "  ab-clear                          Clear all saved A/B review picks\n"
     );
 }
 

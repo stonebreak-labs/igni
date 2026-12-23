@@ -608,6 +608,8 @@ void ig_ctx_destroy(ig_ctx_t *ctx) {
     ig_mem_free(&a, ctx->build_stack);
     ig_mem_free(&a, ctx->sw_cases);
     ig_mem_free(&a, ctx->scratch_u32);
+    ig_mem_free(&a, ctx->ab);
+    ctx->ab = NULL;
 
     ig_mem_free(&a, ctx);
 }
@@ -2508,4 +2510,333 @@ bool ig_grid_parse_tracks(const char *spec, ig_grid_track_t *out_tracks, uint8_t
     }
     if (out_count) *out_count = cnt;
     return cnt > 0u;
+}
+
+/* ==================== Native Workbench A/B Review Registry (Pure ISO C11) ==================== */
+
+struct ig_ab_registry {
+    bool              enabled;
+    bool              in_reload;
+    uint32_t          count;
+    int32_t           active_idx;
+    int32_t           version;
+    ig_sig_t          version_sig;
+    ig_ab_item_info_t items[IG_AB_MAX_ITEMS];
+    bool              seen[IG_AB_MAX_ITEMS];
+};
+
+static void ig_ab_copy_str(char *dst, size_t cap, const char *src) {
+    if (!dst || cap == 0u) return;
+    if (!src || !src[0]) { dst[0] = '\0'; return; }
+    size_t n = strlen(src);
+    if (n >= cap) n = cap - 1u;
+    memcpy(dst, src, n);
+    dst[n] = '\0';
+}
+
+static int32_t ig_ab_find_idx(const ig_ab_registry_t *ab, const char *id) {
+    if (!ab || !id || !id[0]) return -1;
+    for (uint32_t i = 0u; i < ab->count; i++) {
+        if (strcmp(ab->items[i].id, id) == 0) return (int32_t)i;
+    }
+    return -1;
+}
+
+static void ig_ab_bump_version(ig_ctx_t *ctx, ig_ab_registry_t *ab) {
+    if (!ctx || !ab) return;
+    ab->version++;
+    if (!ig_sig_is_null(ab->version_sig)) {
+        ig_sig_set_i32(ctx, ab->version_sig, ab->version);
+    }
+}
+
+void ig_ab_enable(ig_ctx_t *ctx, bool enabled) {
+    if (!ctx) return;
+    if (!enabled) {
+        if (ctx->ab) ctx->ab->enabled = false;
+        return;
+    }
+    if (!ctx->ab) {
+        ig_ab_registry_t *ab = (ig_ab_registry_t *)ig_mem_calloc(&ctx->alloc, 1u, sizeof(ig_ab_registry_t));
+        if (!ab) return;
+        ig_scope_push(ctx, ctx->root_scope);
+        ab->version_sig = ig_sig_i32(ctx, 0);
+        ig_scope_pop(ctx);
+        ctx->ab = ab;
+    }
+    ctx->ab->enabled = true;
+}
+
+bool ig_ab_is_enabled(const ig_ctx_t *ctx) {
+    return ctx != NULL && ctx->ab != NULL && ctx->ab->enabled;
+}
+
+ig_sig_i32_t ig_ab_register(ig_ctx_t *ctx, const ig_ab_spec_t *spec) {
+    ig_sig_i32_t null_s = { IG_SIG_NULL };
+    if (!ctx || !ctx->ab || !ctx->ab->enabled || !spec || !spec->id || !spec->id[0] ||
+        !spec->options || spec->option_count == 0u) {
+        return null_s;
+    }
+
+    ig_ab_registry_t *ab = ctx->ab;
+    uint32_t opt_n = spec->option_count;
+    if (opt_n > IG_AB_MAX_OPTIONS) opt_n = IG_AB_MAX_OPTIONS;
+
+    int32_t idx = ig_ab_find_idx(ab, spec->id);
+    bool is_new = false;
+    if (idx < 0) {
+        if (ab->count >= IG_AB_MAX_ITEMS) return null_s;
+        idx = (int32_t)(ab->count++);
+        memset(&ab->items[idx], 0, sizeof(ab->items[idx]));
+        is_new = true;
+    }
+
+    ig_ab_item_info_t *it = &ab->items[idx];
+    ig_ab_copy_str(it->id, sizeof(it->id), spec->id);
+    ig_ab_copy_str(it->title, sizeof(it->title),
+                   (spec->title && spec->title[0]) ? spec->title : spec->id);
+    ig_ab_copy_str(it->description, sizeof(it->description), spec->description);
+    ig_ab_copy_str(it->route, sizeof(it->route), spec->route);
+    ig_ab_copy_str(it->scroll_to, sizeof(it->scroll_to), spec->scroll_to);
+    it->option_count = opt_n;
+    for (uint32_t i = 0u; i < IG_AB_MAX_OPTIONS; i++) {
+        if (i < opt_n) {
+            ig_ab_copy_str(it->options[i], sizeof(it->options[i]),
+                           spec->options[i] ? spec->options[i] : "");
+            ig_ab_copy_str(it->option_notes[i], sizeof(it->option_notes[i]),
+                           (spec->option_notes && spec->option_notes[i]) ? spec->option_notes[i] : "");
+        } else {
+            it->options[i][0]      = '\0';
+            it->option_notes[i][0] = '\0';
+        }
+    }
+
+    if (is_new) {
+        int32_t def = spec->default_idx;
+        if (def < 0 || (uint32_t)def >= opt_n) def = 0;
+        it->selected_idx = def;
+        it->picked_idx   = -1;
+        it->marked_node  = IG_NODE_NULL;
+        ig_scope_push(ctx, ctx->root_scope);
+        it->sig = ig_sig_i32(ctx, it->selected_idx);
+        ig_scope_pop(ctx);
+    } else {
+        if (it->selected_idx < 0 || (uint32_t)it->selected_idx >= opt_n) {
+            it->selected_idx = 0;
+        }
+        if (it->picked_idx >= (int32_t)opt_n) {
+            it->picked_idx = -1;
+        }
+        if (ig_sig_is_null(it->sig) || !ig_sig_is_alive(ctx, it->sig)) {
+            ig_scope_push(ctx, ctx->root_scope);
+            it->sig = ig_sig_i32(ctx, it->selected_idx);
+            ig_scope_pop(ctx);
+        } else {
+            ig_sig_set_i32(ctx, it->sig, it->selected_idx);
+        }
+    }
+
+    ab->seen[idx] = true;
+    if (!ab->in_reload) {
+        ig_ab_bump_version(ctx, ab);
+    }
+
+    ig_sig_i32_t out = { it->sig };
+    return out;
+}
+
+ig_sig_i32_t ig_ab_signal(ig_ctx_t *ctx, const char *id) {
+    ig_sig_i32_t null_s = { IG_SIG_NULL };
+    if (!ctx || !ctx->ab || !ctx->ab->enabled || !id || !id[0]) return null_s;
+    int32_t idx = ig_ab_find_idx(ctx->ab, id);
+    if (idx < 0) return null_s;
+    ig_sig_i32_t out = { ctx->ab->items[idx].sig };
+    return out;
+}
+
+int32_t ig_ab_get(ig_ctx_t *ctx, const char *id, int32_t fallback_idx) {
+    if (!ctx || !ctx->ab || !ctx->ab->enabled || !id || !id[0]) return fallback_idx;
+    int32_t idx = ig_ab_find_idx(ctx->ab, id);
+    if (idx < 0) return fallback_idx;
+    ig_sig_t s = ctx->ab->items[idx].sig;
+    if (ig_sig_is_null(s)) return fallback_idx;
+    return ig_sig_get_i32(ctx, s);
+}
+
+void ig_ab_mark_node(ig_ctx_t *ctx, const char *id, ig_node_t node) {
+    if (!ctx || !ctx->ab || !ctx->ab->enabled || !id || !id[0]) return;
+    int32_t idx = ig_ab_find_idx(ctx->ab, id);
+    if (idx < 0) return;
+    ctx->ab->items[idx].marked_node = node;
+}
+
+uint32_t ig_ab_count(const ig_ctx_t *ctx) {
+    if (!ctx || !ctx->ab || !ctx->ab->enabled) return 0u;
+    return ctx->ab->count;
+}
+
+int32_t ig_ab_active_idx(const ig_ctx_t *ctx) {
+    if (!ctx || !ctx->ab || !ctx->ab->enabled || ctx->ab->count == 0u) return 0;
+    int32_t a = ctx->ab->active_idx;
+    if (a < 0) a = 0;
+    if ((uint32_t)a >= ctx->ab->count) a = (int32_t)(ctx->ab->count - 1u);
+    return a;
+}
+
+void ig_ab_set_active_idx(ig_ctx_t *ctx, int32_t idx) {
+    if (!ctx || !ctx->ab || !ctx->ab->enabled || ctx->ab->count == 0u) return;
+    if (idx < 0) idx = 0;
+    if ((uint32_t)idx >= ctx->ab->count) idx = (int32_t)(ctx->ab->count - 1u);
+    if (ctx->ab->active_idx != idx) {
+        ctx->ab->active_idx = idx;
+        ig_ab_bump_version(ctx, ctx->ab);
+    }
+}
+
+bool ig_ab_item_info(const ig_ctx_t *ctx, uint32_t idx, ig_ab_item_info_t *out) {
+    if (!ctx || !ctx->ab || !ctx->ab->enabled || idx >= ctx->ab->count || !out) return false;
+    *out = ctx->ab->items[idx];
+    return true;
+}
+
+bool ig_ab_set_option(ig_ctx_t *ctx, uint32_t idx, int32_t option_idx) {
+    if (!ctx || !ctx->ab || !ctx->ab->enabled || idx >= ctx->ab->count) return false;
+    ig_ab_item_info_t *it = &ctx->ab->items[idx];
+    if (option_idx < 0 || (uint32_t)option_idx >= it->option_count) return false;
+    it->selected_idx = option_idx;
+    if (!ig_sig_is_null(it->sig)) {
+        ig_sig_set_i32(ctx, it->sig, option_idx);
+    }
+    ig_ab_bump_version(ctx, ctx->ab);
+    return true;
+}
+
+bool ig_ab_pick_option(ig_ctx_t *ctx, uint32_t idx, int32_t option_idx) {
+    if (!ctx || !ctx->ab || !ctx->ab->enabled || idx >= ctx->ab->count) return false;
+    ig_ab_item_info_t *it = &ctx->ab->items[idx];
+    if (option_idx < -1 || (option_idx >= 0 && (uint32_t)option_idx >= it->option_count)) return false;
+    it->picked_idx = option_idx;
+    if (option_idx >= 0) {
+        it->selected_idx = option_idx;
+        if (!ig_sig_is_null(it->sig)) {
+            ig_sig_set_i32(ctx, it->sig, option_idx);
+        }
+    }
+    ig_ab_bump_version(ctx, ctx->ab);
+    return true;
+}
+
+void ig_ab_clear_picks(ig_ctx_t *ctx) {
+    if (!ctx || !ctx->ab || !ctx->ab->enabled) return;
+    for (uint32_t i = 0u; i < ctx->ab->count; i++) {
+        ctx->ab->items[i].picked_idx = -1;
+    }
+    ig_ab_bump_version(ctx, ctx->ab);
+}
+
+void ig_ab_begin_reload(ig_ctx_t *ctx) {
+    if (!ctx || !ctx->ab || !ctx->ab->enabled) return;
+    ig_ab_registry_t *ab = ctx->ab;
+    ab->in_reload = true;
+    for (uint32_t i = 0u; i < ab->count; i++) {
+        ab->seen[i]                 = false;
+        ab->items[i].marked_node    = IG_NODE_NULL;
+    }
+}
+
+void ig_ab_end_reload(ig_ctx_t *ctx) {
+    if (!ctx || !ctx->ab || !ctx->ab->enabled) return;
+    ig_ab_registry_t *ab = ctx->ab;
+    ab->in_reload = false;
+    uint32_t dst = 0u;
+    for (uint32_t i = 0u; i < ab->count; i++) {
+        if (ab->seen[i]) {
+            if (dst != i) {
+                ab->items[dst] = ab->items[i];
+                ab->seen[dst]  = true;
+            }
+            dst++;
+        } else {
+            if (!ig_sig_is_null(ab->items[i].sig)) {
+                ig_sig_dispose(ctx, ab->items[i].sig);
+            }
+        }
+    }
+    ab->count = dst;
+    if (ab->count == 0u) {
+        ab->active_idx = 0;
+    } else if (ab->active_idx < 0) {
+        ab->active_idx = 0;
+    } else if ((uint32_t)ab->active_idx >= ab->count) {
+        ab->active_idx = (int32_t)(ab->count - 1u);
+    }
+    ig_ab_bump_version(ctx, ab);
+}
+
+ig_sig_t ig_ab_version_signal(ig_ctx_t *ctx) {
+    if (!ctx || !ctx->ab || !ctx->ab->enabled) return IG_SIG_NULL;
+    return ctx->ab->version_sig;
+}
+
+uint64_t ig_ab_node_visual_hash(const ig_ctx_t *ctx, ig_node_t node) {
+    uint32_t idx = 0u;
+    if (!ig_node_resolve(ctx, node, &idx)) return 0u;
+
+    const ig_style_hot_t *sh = &ctx->nodes.style_hot[idx];
+    uint32_t words[24];
+    uint32_t wc = 0u;
+    words[wc++] = (uint32_t)ctx->nodes.kind[idx];
+    words[wc++] = (uint32_t)sh->bg_kind | ((uint32_t)sh->bg_tok << 8) |
+                  ((uint32_t)sh->border_tok << 16) | ((uint32_t)sh->elev << 24);
+    words[wc++] = (uint32_t)(int)(sh->border_w * 10.0f + 0.5f);
+    words[wc++] = (uint32_t)(int)(sh->radius_all * 10.0f + 0.5f);
+    words[wc++] = (uint32_t)(int)(sh->opacity * 100.0f + 0.5f);
+    words[wc++] = (uint32_t)sh->inner_rim_q | ((uint32_t)sh->flags << 8);
+    if (sh->bg_kind == (uint8_t)IG_BG_SOLID && sh->bg_tok == (uint8_t)IG_TOK_NONE) {
+        words[wc++] = (uint32_t)(int)(sh->bg_color.r * 255.0f + 0.5f) |
+                      ((uint32_t)(int)(sh->bg_color.g * 255.0f + 0.5f) << 8) |
+                      ((uint32_t)(int)(sh->bg_color.b * 255.0f + 0.5f) << 16) |
+                      ((uint32_t)(int)(sh->bg_color.a * 255.0f + 0.5f) << 24);
+    }
+
+    const ig_style_ext_t *sx = ig_node_style_ext_ro(ctx, idx);
+    if (sx) {
+        words[wc++] = (uint32_t)(int)(sx->backdrop_blur_px * 10.0f + 0.5f) |
+                      ((sx->glass_crystal ? 1u : 0u) << 16);
+        words[wc++] = (uint32_t)(int)(sx->radius.tl * 10.0f + 0.5f) |
+                      ((uint32_t)(int)(sx->radius.br * 10.0f + 0.5f) << 16);
+    }
+
+    const ig_node_content_t *cn = ig_node_content_ro(ctx, idx);
+    if (cn) {
+        words[wc++] = (uint32_t)cn->type_role | ((uint32_t)cn->fg_tok << 8) |
+                      ((cn->monospace ? 1u : 0u) << 16) | ((uint32_t)cn->text_align << 18);
+        if (cn->has_fg_color && cn->fg_tok == IG_TOK_NONE) {
+            words[wc++] = (uint32_t)(int)(cn->fg_color.r * 255.0f + 0.5f) |
+                          ((uint32_t)(int)(cn->fg_color.g * 255.0f + 0.5f) << 8) |
+                          ((uint32_t)(int)(cn->fg_color.b * 255.0f + 0.5f) << 16) |
+                          ((uint32_t)(int)(cn->fg_color.a * 255.0f + 0.5f) << 24);
+        }
+        if (ctx->nodes.kind[idx] == (uint8_t)IG_NODE_ICON) {
+            words[wc++] = (uint32_t)cn->icon | ((uint32_t)(int)(cn->icon_size_rem * 100.0f + 0.5f) << 16);
+        }
+    }
+
+    const ig_node_a11y_t *a11y = ig_node_a11y_ro(ctx, idx);
+    if (a11y) {
+        words[wc++] = (uint32_t)a11y->role | ((uint32_t)a11y->heading_level << 16);
+    }
+
+    return ig_hash_bytes(words, (size_t)wc * sizeof(uint32_t));
+}
+
+bool ig_ab_preview_set_now(ig_ctx_t *ctx, ig_sig_t sig, int32_t value) {
+    if (!ctx || ig_sig_is_null(sig) || ctx->flushing) return false;
+    uint32_t saved_batch = ctx->batch_depth;
+    ctx->batch_depth = 0u;
+    ig_reactive_flush(ctx);
+    bool changed = ig_sig_set_i32(ctx, sig, value);
+    ig_reactive_flush(ctx);
+    ctx->batch_depth = saved_batch;
+    return changed;
 }

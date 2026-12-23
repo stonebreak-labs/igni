@@ -62,7 +62,64 @@ typedef struct {
     char     reply[512];
     bool     resolved;
     char     snapshot_path[256];
+    char     ab_id[64];
+    int32_t  ab_option_idx; /* -1 for normal comments */
+    char     ab_option_label[64];
 } wb_comment_t;
+
+#define WB_DIFF_MAX_OUTLINES 24u
+#define WB_DIFF_MAX_TEXTS     4u
+#define WB_DIFF_MAX_WORDS    96u
+#define WB_DIFF_MAX_SPANS   128u
+#define WB_SNAP_MAX_NODES  1024u
+
+typedef enum {
+    WB_DIFF_NONE      = 0,
+    WB_DIFF_MODIFIED  = 1, /* text or style changed -> Cyan */
+    WB_DIFF_ADDED     = 2, /* new node not in Baseline -> Green */
+    WB_DIFF_MOVED     = 3, /* geometry delta > 2px -> Amber */
+    WB_DIFF_SPOTLIGHT = 4  /* Original target spotlight -> Cyan */
+} wb_diff_kind_t;
+
+typedef struct {
+    char    id[64];
+    int32_t selected_idx;
+    int32_t picked_idx;
+    char    picked_label[64];
+} wb_ab_saved_t;
+
+typedef struct {
+    ig_node_t node;
+    uint64_t  path_hash;
+    uint64_t  parent_hash;
+    uint32_t  parent_snap_idx;
+    uint8_t   kind;
+    uint8_t   role;
+    bool      has_chrome;   /* true if box has visible bg/border/elevation/blur */
+    float     cx, cy, w, h; /* scroll-invariant stage-content coordinates */
+    uint64_t  style_hash;
+    uint64_t  text_hash;
+    char      text[256];
+} wb_snap_node_t;
+
+typedef struct {
+    wb_snap_node_t *nodes;
+    uint32_t        count;
+    uint32_t        cap;
+} wb_snap_list_t;
+
+typedef struct {
+    ig_node_t      target_node;
+    ig_node_t      box_node;
+    wb_diff_kind_t kind;
+    float          last_x, last_y, last_w, last_h;
+    bool           last_vis;
+} wb_diff_outline_t;
+
+typedef struct {
+    char old_text[256];
+    char new_text[256];
+} wb_text_diff_t;
 
 typedef struct {
     uint32_t   comment_id;
@@ -83,6 +140,7 @@ typedef struct {
     char                          build_cmd[512];
     char                          ctl_sock[256];
     char                          comments_file[512];
+    char                          ab_file[512];
     int                           inotify_fd;
     ig_timer_t                   debounce_timer;
     bool                          pending_src_rebuild;
@@ -175,12 +233,60 @@ typedef struct {
     bool                          pin_sync_force_rebuild;
     bool                          pin_sync_needs_layout;
     bool                          in_layout_cb;
+
+    /* Native Workbench A/B Review Mode */
+    wb_ab_saved_t                 ab_saved[IG_AB_MAX_ITEMS];
+    uint32_t                      ab_saved_count;
+    int32_t                       ab_saved_active_idx;
+    bool                          ab_saved_applied;
+    int32_t                       drawer_tab; /* 0 = Review, 1 = Pins */
+    ig_sig_t                      drawer_tab_sig;
+    ig_sig_t                      review_label_sig;
+    ig_node_t                     review_btn;
+    bool                          ab_auto_opened;
+    bool                          ab_peeking;
+    bool                          ab_pin_tag_mode;
+    bool                          reopen_review_after_pin;
+    ig_sig_t                      composer_ab_sig;
+    ig_node_t                     composer_ab_row;
+
+    ig_node_t                     diff_layer;
+    ig_scope_t                    diff_scope;
+    wb_diff_outline_t             diff_outlines[WB_DIFF_MAX_OUTLINES];
+    uint32_t                      diff_outline_count;
+    wb_snap_list_t                ab_base_snap;
+    bool                          ab_base_valid;
+    char                          ab_base_item_id[64];
+    char                          ab_base_route[128];
+    int32_t                       ab_base_stage_w;
+    int32_t                       ab_base_stage_h;
+    int32_t                       ab_base_rem_x10;
+    bool                          ab_base_dark;
+    int32_t                       ab_base_preset;
+    uint32_t                      ab_base_reload_gen;
+
+    uint32_t                      ab_diff_modified;
+    uint32_t                      ab_diff_added;
+    uint32_t                      ab_diff_moved;
+    char                          ab_diff_summary[128];
+    wb_text_diff_t                ab_text_diffs[WB_DIFF_MAX_TEXTS];
+    uint32_t                      ab_text_diff_count;
+    bool                          ab_sync_posted;
+    bool                          ab_sync_want_scroll;
+    bool                          ab_sync_want_diff;
+    bool                          ab_sync_want_drawer;
 } wb_host_t;
 
 typedef struct {
     wb_host_t *wb;
     uint32_t   comment_id;
 } wb_comment_cb_ud_t;
+
+typedef struct {
+    wb_host_t *wb;
+    uint32_t   item_idx;
+    int32_t    option_idx;
+} wb_ab_opt_cb_ud_t;
 
 static void wb_json_escape(ig_str_buf_t *out, const char *s);
 static void wb_set_comment_mode(wb_host_t *wb, bool enabled);
@@ -194,6 +300,19 @@ static void wb_comments_set_drawer_open(wb_host_t *wb, bool open);
 static void wb_comments_update_pins_badge(wb_host_t *wb);
 static void wb_comments_sync_route(wb_host_t *wb, bool force_rebuild);
 static void wb_schedule_pin_sync(wb_host_t *wb, bool force_rebuild, bool needs_layout, uint32_t jump_cid);
+static void wb_ab_load(wb_host_t *wb);
+static bool wb_ab_save(const wb_host_t *wb);
+static void wb_ab_apply_saved(wb_host_t *wb);
+static void wb_ab_update_review_pill(wb_host_t *wb);
+static void wb_ab_position_diff_outlines(wb_host_t *wb);
+static void wb_ab_compute_diff(wb_host_t *wb);
+static void wb_ab_set_diff_visible(wb_host_t *wb, bool visible);
+static void wb_ab_scroll_to_active(wb_host_t *wb);
+static void wb_ab_schedule_sync(wb_host_t *wb, bool want_diff, bool want_scroll, bool want_drawer);
+static void wb_ab_jump_to(wb_host_t *wb, uint32_t item_idx, int32_t opt_idx_or_neg1, bool open_review);
+static void wb_ab_end_peek(wb_host_t *wb);
+static void wb_ab_toggle_review_sidebar(wb_host_t *wb);
+static int32_t wb_ab_resolve_id_or_idx(const ig_ctx_t *ctx, const char *tok);
 
 static double wb_now_ms(void) {
     struct timespec ts;
@@ -395,10 +514,34 @@ static bool wb_load_module(wb_host_t *wb, bool is_reload) {
 
     wb->mod_scope = ig_scope_create(wb->ctx, ig_scope_current(wb->ctx));
     ig_scope_push(wb->ctx, wb->mod_scope);
+    ig_ab_begin_reload(wb->ctx);
     if (fresh_state && m->on_init) m->on_init(wb->ctx, wb->mod_state);
     if (is_reload && m->on_reload) m->on_reload(wb->ctx, wb->mod_state, wb->reload_gen);
     if (m->on_mount)               m->on_mount(wb->ctx, wb->stage_node, wb->mod_state);
     ig_scope_pop(wb->ctx);
+    ig_ab_end_reload(wb->ctx);
+
+    if (wb->ab_peeking) wb->ab_peeking = false;
+    wb->ab_base_valid = false;
+    uint32_t ab_n = ig_ab_count(wb->ctx);
+    if (ab_n > 0u && !wb->ab_saved_applied) {
+        wb_ab_apply_saved(wb);
+    }
+    wb_ab_update_review_pill(wb);
+    if (ab_n > 0u && !wb->ab_auto_opened) {
+        wb->ab_auto_opened = true;
+        wb->drawer_tab     = 0;
+        if (!ig_sig_is_null(wb->drawer_tab_sig)) ig_sig_set_i32(wb->ctx, wb->drawer_tab_sig, 0);
+        wb_comments_set_drawer_open(wb, true);
+    } else if (ab_n == 0u && wb->drawer_open && wb->drawer_tab == 0) {
+        wb->drawer_tab = 1;
+        wb_comments_rebuild_drawer(wb);
+    }
+    if (ab_n > 0u) {
+        wb_ab_schedule_sync(wb, true, false, wb->drawer_open && wb->drawer_tab == 0);
+    } else {
+        wb_ab_set_diff_visible(wb, false);
+    }
 
     if (wb->inspector && ig_inspector_is_enabled(wb->inspector)) {
         ig_node_t pin = ig_inspector_pinned(wb->inspector);
@@ -755,7 +898,22 @@ static void wb_format_target_header(const char *kind, const char *role, const ch
 static void wb_capture_target_meta(const wb_host_t *wb, ig_node_t raw_target,
                                    float click_x, float click_y, wb_comment_t *out) {
     memset(out, 0, sizeof(*out));
+    out->ab_option_idx = -1;
     wb_current_route(wb, out->route, sizeof(out->route));
+
+    /* Auto-tag pins dropped in Review mode with active A/B item & option */
+    if (wb && wb->ctx && ig_ab_count(wb->ctx) > 0u &&
+        (wb->ab_pin_tag_mode || (wb->drawer_open && wb->drawer_tab == 0))) {
+        int32_t ai = ig_ab_active_idx(wb->ctx);
+        ig_ab_item_info_t info;
+        if (ai >= 0 && ig_ab_item_info(wb->ctx, (uint32_t)ai, &info)) {
+            int32_t opt = wb->ab_peeking ? 0 : info.selected_idx;
+            if (opt < 0 || (uint32_t)opt >= info.option_count) opt = 0;
+            snprintf(out->ab_id, sizeof(out->ab_id), "%s", info.id);
+            out->ab_option_idx = opt;
+            snprintf(out->ab_option_label, sizeof(out->ab_option_label), "%s", info.options[opt]);
+        }
+    }
 
     const ig_tokens_t *tok = wb->ctx ? ig_ctx_tokens(wb->ctx) : NULL;
     float ww = 960.0f, wh = 680.0f;
@@ -862,6 +1020,13 @@ static void wb_append_comment_json(ig_str_buf_t *out, const wb_comment_t *c) {
     wb_json_escape(out, c->reply);
     ig_str_buf_append_cstr(out, ",\"snapshot_path\":");
     wb_json_escape(out, c->snapshot_path);
+    if (c->ab_id[0]) {
+        ig_str_buf_append_cstr(out, ",\"ab_id\":");
+        wb_json_escape(out, c->ab_id);
+        snprintf(num, sizeof(num), ",\"ab_option_idx\":%d,\"ab_option_label\":", c->ab_option_idx);
+        ig_str_buf_append_cstr(out, num);
+        wb_json_escape(out, c->ab_option_label);
+    }
     ig_str_buf_append_cstr(out, "}");
 }
 
@@ -1057,8 +1222,9 @@ static bool wb_j_skip_val(const char **p, int depth) {
 static bool wb_j_parse_comment(const char **p, wb_comment_t *c) {
     memset(c, 0, sizeof(*c));
     snprintf(c->route, sizeof(c->route), "#/");
-    c->rel_x = 0.5f;
-    c->rel_y = 0.5f;
+    c->rel_x         = 0.5f;
+    c->rel_y         = 0.5f;
+    c->ab_option_idx = -1;
     wb_j_ws(p);
     if (**p != '{') return false;
     (*p)++;
@@ -1089,6 +1255,14 @@ static bool wb_j_parse_comment(const char **p, wb_comment_t *c) {
             if (!wb_j_str(p, c->reply, sizeof(c->reply))) return false;
         } else if (strcmp(key, "snapshot_path") == 0) {
             if (!wb_j_str(p, c->snapshot_path, sizeof(c->snapshot_path))) return false;
+        } else if (strcmp(key, "ab_id") == 0) {
+            if (!wb_j_str(p, c->ab_id, sizeof(c->ab_id))) return false;
+        } else if (strcmp(key, "ab_option_idx") == 0) {
+            double dv = -1.0;
+            if (!wb_j_num(p, &dv)) return false;
+            c->ab_option_idx = (int32_t)dv;
+        } else if (strcmp(key, "ab_option_label") == 0) {
+            if (!wb_j_str(p, c->ab_option_label, sizeof(c->ab_option_label))) return false;
         } else if (strcmp(key, "viewport") == 0 && **p == '{') {
             (*p)++;
             wb_j_ws(p);
@@ -1513,19 +1687,20 @@ static void wb_comments_update_pins_badge(wb_host_t *wb) {
     ig_sig_set_str(wb->ctx, wb->pins_label_sig, lbl);
 
     if (!ig_node_is_alive(wb->ctx, wb->pins_btn)) return;
-    ig_a11y_set_states(wb->ctx, wb->pins_btn, IG_A11Y_STATE_PRESSED, wb->drawer_open);
+    bool pins_open = wb->drawer_open && (ig_ab_count(wb->ctx) == 0u || wb->drawer_tab == 1);
+    ig_a11y_set_states(wb->ctx, wb->pins_btn, IG_A11Y_STATE_PRESSED, pins_open);
     char albl[96];
     snprintf(albl, sizeof(albl), "Review comments list (%u open, %u total)", open_n, wb->comment_count);
     ig_a11y_set_label(wb->ctx, wb->pins_btn, albl);
 
     ig_style_t bst = *ig_node_get_style(wb->ctx, wb->pins_btn);
     bst.bg_kind    = IG_BG_SOLID;
-    bst.bg_tok     = wb->drawer_open ? IG_TOK_SURFACE_TINTED : IG_TOK_SURFACE_ELEVATED;
-    bst.border_tok = wb->drawer_open ? IG_TOK_ACCENT_FG : IG_TOK_NONE;
-    bst.border_w   = wb->drawer_open ? 1.0f : 0.0f;
+    bst.bg_tok     = pins_open ? IG_TOK_SURFACE_TINTED : IG_TOK_SURFACE_ELEVATED;
+    bst.border_tok = pins_open ? IG_TOK_ACCENT_FG : IG_TOK_NONE;
+    bst.border_w   = pins_open ? 1.0f : 0.0f;
     ig_node_set_style(wb->ctx, wb->pins_btn, &bst);
 
-    ig_color_tok_t fg = (wb->drawer_open || open_n > 0u) ? IG_TOK_ACCENT_FG : IG_TOK_FG_PRIMARY;
+    ig_color_tok_t fg = (pins_open || open_n > 0u) ? IG_TOK_ACCENT_FG : IG_TOK_FG_PRIMARY;
     for (ig_node_t ch = ig_node_first_child(wb->ctx, wb->pins_btn);
          !ig_node_is_null(ch);
          ch = ig_node_next_sibling(wb->ctx, ch)) {
@@ -1569,6 +1744,8 @@ static void wb_sync_comment_btn_visual(ig_ctx_t *ctx, wb_host_t *wb) {
         ig_node_set_style(ctx, wb->comment_hl_box, &hst);
     }
     wb_comments_update_pins_badge(wb);
+    wb_ab_update_review_pill(wb);
+    wb_ab_set_diff_visible(wb, ig_ab_count(wb->ctx) > 0u && !wb->ab_peeking && wb->drawer_tab == 0);
 }
 
 static void wb_hide_comment_hover(wb_host_t *wb) {
@@ -1673,6 +1850,14 @@ static void wb_set_comment_mode(wb_host_t *wb, bool enabled) {
     if (enabled && wb->inspector && ig_inspector_is_enabled(wb->inspector)) {
         ig_inspector_set_enabled(wb->inspector, false);
     }
+    if (enabled) {
+        if (!wb->ab_pin_tag_mode && wb->drawer_open && wb->drawer_tab == 0 && ig_ab_count(wb->ctx) > 0u) {
+            wb->ab_pin_tag_mode = true;
+        }
+    } else {
+        wb->ab_pin_tag_mode         = false;
+        wb->reopen_review_after_pin = false;
+    }
     wb->comment_mode = enabled;
     if (!enabled) {
         wb_hide_comment_hover(wb);
@@ -1716,6 +1901,23 @@ static void wb_comments_open_composer(wb_host_t *wb, ig_node_t raw_target, float
                             wb->draft_meta.target_rect[2], wb->draft_meta.target_rect[3],
                             hdr, sizeof(hdr));
     ig_sig_set_str(wb->ctx, wb->composer_ctx_sig, hdr);
+
+    if (ig_node_is_alive(wb->ctx, wb->composer_ab_row)) {
+        if (wb->draft_meta.ab_id[0]) {
+            char ab_lbl[160];
+            ig_ab_item_info_t info;
+            int32_t ai = wb_ab_resolve_id_or_idx(wb->ctx, wb->draft_meta.ab_id);
+            const char *t = (ai >= 0 && ig_ab_item_info(wb->ctx, (uint32_t)ai, &info))
+                          ? info.title : wb->draft_meta.ab_id;
+            snprintf(ab_lbl, sizeof(ab_lbl), "%.72s \xC2\xB7 %.56s",
+                     t, wb->draft_meta.ab_option_label[0] ? wb->draft_meta.ab_option_label : "Option");
+            ig_sig_set_str(wb->ctx, wb->composer_ab_sig, ab_lbl);
+            ig_node_set_display(wb->ctx, wb->composer_ab_row, IG_DISPLAY_FLEX);
+        } else {
+            ig_sig_set_str(wb->ctx, wb->composer_ab_sig, "");
+            ig_node_set_display(wb->ctx, wb->composer_ab_row, IG_DISPLAY_NONE);
+        }
+    }
 
     if (ig_doc_is_alive(wb->ctx, wb->composer_doc)) {
         ig_doc_set_text(wb->ctx, wb->composer_doc, "", 0u);
@@ -1801,8 +2003,15 @@ static void wb_composer_commit(wb_host_t *wb) {
     wb_comment_t *added = wb_create_comment_from_meta(wb, &wb->draft_meta, raw);
     ig_str_buf_free(&tb);
     if (added) {
+        bool reopen = wb->reopen_review_after_pin;
         wb_comments_close_composer(wb);
         wb_hide_comment_hover(wb);
+        if (reopen) {
+            wb_set_comment_mode(wb, false);
+            wb->drawer_tab = 0;
+            if (!ig_sig_is_null(wb->drawer_tab_sig)) ig_sig_set_i32(wb->ctx, wb->drawer_tab_sig, 0);
+            wb_comments_set_drawer_open(wb, true);
+        }
     }
 }
 
@@ -1923,11 +2132,23 @@ static void wb_on_drawer_jump_btn(ig_ev_t *ev, void *ud) {
     if (!c) return;
     char target_route[128];
     snprintf(target_route, sizeof(target_route), "%s", c->route);
+    char target_ab_id[64];
+    snprintf(target_ab_id, sizeof(target_ab_id), "%s", c->ab_id);
+    int32_t target_ab_opt = c->ab_option_idx;
     uint32_t cid = c->id;
     bool was_resolved = c->resolved;
 
     wb_comments_set_drawer_open(wb, false);
     if (was_resolved && !wb->show_resolved) wb->show_resolved = true;
+
+    if (target_ab_id[0]) {
+        int32_t ai = wb_ab_resolve_id_or_idx(wb->ctx, target_ab_id);
+        if (ai >= 0) {
+            ig_ab_set_active_idx(wb->ctx, ai);
+            if (target_ab_opt >= 0) (void)ig_ab_set_option(wb->ctx, (uint32_t)ai, target_ab_opt);
+            wb_ab_schedule_sync(wb, true, false, false);
+        }
+    }
 
     char cur_r[128];
     wb_current_route(wb, cur_r, sizeof(cur_r));
@@ -2051,6 +2272,12 @@ static void wb_comments_open_thread(wb_host_t *wb, uint32_t id) {
             .role = IG_TYPE_CODE, .fg_tok = IG_TOK_FG_SECONDARY, .monospace = true,
             .overflow = IG_TEXT_ELLIPSIS, .non_selectable = true,
         });
+        if (c->ab_id[0]) {
+            char ab_tag[160];
+            snprintf(ab_tag, sizeof(ab_tag), "A/B: %.64s \xC2\xB7 %.56s",
+                     c->ab_id, c->ab_option_label[0] ? c->ab_option_label : "Option");
+            IG_BADGE(&(ig_badge_t){ .text = ab_tag, .tone = IG_TONE_ACCENT });
+        }
 
         IG_BOX(&(ig_box_t){
             .layout = { .dir = IG_DIR_COL, .w = ig_pct(100.0f), .pad = ig_pad_xy_rem(0.70f, 0.58f), .gap = ig_rem(0.35f) },
@@ -2137,6 +2364,1556 @@ static void wb_comments_position_drawer(wb_host_t *wb) {
     wb->drawer_last_max_h = max_h;
 }
 
+/* ==================== Native Workbench A/B Review Engine ==================== */
+
+static uint32_t wb_ab_count_picked(const ig_ctx_t *ctx) {
+    uint32_t n = ig_ab_count(ctx);
+    uint32_t picked = 0u;
+    for (uint32_t i = 0u; i < n; i++) {
+        ig_ab_item_info_t info;
+        if (ig_ab_item_info(ctx, i, &info) && info.picked_idx >= 0) picked++;
+    }
+    return picked;
+}
+
+static int32_t wb_ab_resolve_id_or_idx(const ig_ctx_t *ctx, const char *tok) {
+    if (!ctx || !tok || !tok[0]) return -1;
+    uint32_t n = ig_ab_count(ctx);
+    if (n == 0u) return -1;
+    for (uint32_t i = 0u; i < n; i++) {
+        ig_ab_item_info_t info;
+        if (ig_ab_item_info(ctx, i, &info) && strcmp(info.id, tok) == 0) return (int32_t)i;
+    }
+    char *ep = NULL;
+    long v = strtol(tok, &ep, 10);
+    if (ep && ep != tok && *ep == '\0' && v >= 0L && (uint32_t)v < n) {
+        return (int32_t)v;
+    }
+    return -1;
+}
+
+static uint32_t wb_ab_count_option_pins(const wb_host_t *wb, const char *ab_id, int32_t opt_idx) {
+    if (!wb || !ab_id || !ab_id[0]) return 0u;
+    uint32_t cnt = 0u;
+    for (uint32_t i = 0u; i < wb->comment_count; i++) {
+        const wb_comment_t *c = &wb->comments[i];
+        if (!c->resolved && strcmp(c->ab_id, ab_id) == 0 && c->ab_option_idx == opt_idx) {
+            cnt++;
+        }
+    }
+    return cnt;
+}
+
+static bool wb_ab_save(const wb_host_t *wb) {
+    if (!wb || !wb->ctx || !wb->ab_file[0]) return false;
+    uint32_t n = ig_ab_count(wb->ctx);
+
+    ig_str_buf_t out;
+    ig_str_buf_init(&out, ig_alloc_default());
+    char head[128];
+    snprintf(head, sizeof(head), "{\"version\":1,\"active_idx\":%d,\"items\":[",
+             ig_ab_active_idx(wb->ctx));
+    ig_str_buf_set_cstr(&out, head);
+
+    for (uint32_t i = 0u; i < n; i++) {
+        ig_ab_item_info_t info;
+        if (!ig_ab_item_info(wb->ctx, i, &info)) continue;
+        if (i > 0u) ig_str_buf_append_cstr(&out, ",");
+        ig_str_buf_append_cstr(&out, "{\"id\":");
+        wb_json_escape(&out, info.id);
+        char nums[96];
+        snprintf(nums, sizeof(nums), ",\"selected_idx\":%d,\"picked_idx\":%d,\"picked_label\":",
+                 info.selected_idx, info.picked_idx);
+        ig_str_buf_append_cstr(&out, nums);
+        const char *plbl = (info.picked_idx >= 0 && (uint32_t)info.picked_idx < info.option_count)
+                         ? info.options[info.picked_idx] : "";
+        wb_json_escape(&out, plbl);
+        ig_str_buf_append_cstr(&out, "}");
+    }
+    ig_str_buf_append_cstr(&out, "]}\n");
+
+    char tmp_path[576];
+    snprintf(tmp_path, sizeof(tmp_path), "%s.%ld.tmp", wb->ab_file, (long)getpid());
+    FILE *fp = fopen(tmp_path, "wb");
+    bool ok = false;
+    if (fp) {
+        size_t w = fwrite(ig_str_buf_cstr(&out), 1u, out.len, fp);
+        ok = (w == out.len) && (fclose(fp) == 0);
+        if (ok) {
+            if (rename(tmp_path, wb->ab_file) != 0) {
+                unlink(tmp_path);
+                ok = false;
+            }
+        } else {
+            unlink(tmp_path);
+        }
+    }
+    if (!ok) {
+        FILE *fp2 = fopen(wb->ab_file, "wb");
+        if (fp2) {
+            size_t w = fwrite(ig_str_buf_cstr(&out), 1u, out.len, fp2);
+            ok = (w == out.len) && (fclose(fp2) == 0);
+        }
+    }
+    ig_str_buf_free(&out);
+    return ok;
+}
+
+static void wb_ab_load(wb_host_t *wb) {
+    if (!wb || !wb->ab_file[0]) return;
+    wb->ab_saved_count      = 0u;
+    wb->ab_saved_active_idx = 0;
+    wb->ab_saved_applied    = false;
+
+    FILE *fp = fopen(wb->ab_file, "rb");
+    if (!fp) return;
+    if (fseek(fp, 0, SEEK_END) != 0) { fclose(fp); return; }
+    long sz = ftell(fp);
+    if (sz <= 0 || sz > 2L * 1024L * 1024L) { fclose(fp); return; }
+    rewind(fp);
+    char *buf = (char *)malloc((size_t)sz + 1u);
+    if (!buf) { fclose(fp); return; }
+    size_t nr = fread(buf, 1u, (size_t)sz, fp);
+    fclose(fp);
+    buf[nr] = '\0';
+
+    const char *p = buf;
+    wb_j_ws(&p);
+    if (*p == '{') {
+        p++;
+        wb_j_ws(&p);
+        while (*p && *p != '}') {
+            char key[64];
+            if (!wb_j_str(&p, key, sizeof(key))) break;
+            wb_j_ws(&p);
+            if (*p != ':') break;
+            p++;
+            wb_j_ws(&p);
+            if (strcmp(key, "active_idx") == 0) {
+                double dv = 0.0;
+                if (wb_j_num(&p, &dv) && dv >= 0.0) wb->ab_saved_active_idx = (int32_t)dv;
+            } else if (strcmp(key, "items") == 0 && *p == '[') {
+                p++;
+                wb_j_ws(&p);
+                while (*p && *p != ']') {
+                    if (*p != '{') break;
+                    p++;
+                    wb_j_ws(&p);
+                    wb_ab_saved_t sv;
+                    memset(&sv, 0, sizeof(sv));
+                    sv.picked_idx = -1;
+                    while (*p && *p != '}') {
+                        char ik[64];
+                        if (!wb_j_str(&p, ik, sizeof(ik))) break;
+                        wb_j_ws(&p);
+                        if (*p != ':') break;
+                        p++;
+                        wb_j_ws(&p);
+                        double dv = 0.0;
+                        if (strcmp(ik, "id") == 0) {
+                            if (!wb_j_str(&p, sv.id, sizeof(sv.id))) break;
+                        } else if (strcmp(ik, "selected_idx") == 0 && wb_j_num(&p, &dv)) {
+                            sv.selected_idx = (int32_t)dv;
+                        } else if (strcmp(ik, "picked_idx") == 0 && wb_j_num(&p, &dv)) {
+                            sv.picked_idx = (int32_t)dv;
+                        } else if (strcmp(ik, "picked_label") == 0) {
+                            if (!wb_j_str(&p, sv.picked_label, sizeof(sv.picked_label))) break;
+                        } else {
+                            if (!wb_j_skip_val(&p, 1)) break;
+                        }
+                        wb_j_ws(&p);
+                        if (*p == ',') p++;
+                        wb_j_ws(&p);
+                    }
+                    if (*p == '}') p++;
+                    if (sv.id[0] && wb->ab_saved_count < IG_AB_MAX_ITEMS) {
+                        wb->ab_saved[wb->ab_saved_count++] = sv;
+                    }
+                    wb_j_ws(&p);
+                    if (*p == ',') p++;
+                    wb_j_ws(&p);
+                }
+                if (*p == ']') p++;
+            } else {
+                if (!wb_j_skip_val(&p, 1)) break;
+            }
+            wb_j_ws(&p);
+            if (*p == ',') p++;
+            wb_j_ws(&p);
+        }
+    }
+    free(buf);
+}
+
+static void wb_ab_apply_saved(wb_host_t *wb) {
+    if (!wb || !wb->ctx || wb->ab_saved_applied) return;
+    wb->ab_saved_applied = true;
+    uint32_t n = ig_ab_count(wb->ctx);
+    if (n == 0u || wb->ab_saved_count == 0u) return;
+    for (uint32_t i = 0u; i < wb->ab_saved_count; i++) {
+        const wb_ab_saved_t *sv = &wb->ab_saved[i];
+        int32_t idx = wb_ab_resolve_id_or_idx(wb->ctx, sv->id);
+        if (idx < 0) continue;
+        if (sv->picked_idx >= 0) {
+            (void)ig_ab_pick_option(wb->ctx, (uint32_t)idx, sv->picked_idx);
+        }
+        if (sv->selected_idx >= 0) {
+            (void)ig_ab_set_option(wb->ctx, (uint32_t)idx, sv->selected_idx);
+        }
+    }
+    if (wb->ab_saved_active_idx >= 0 && (uint32_t)wb->ab_saved_active_idx < n) {
+        ig_ab_set_active_idx(wb->ctx, wb->ab_saved_active_idx);
+    }
+}
+
+static void wb_ab_update_review_pill(wb_host_t *wb) {
+    if (!wb || !wb->ctx || !ig_node_is_alive(wb->ctx, wb->review_btn)) return;
+    uint32_t n = ig_ab_count(wb->ctx);
+    if (n == 0u) {
+        ig_node_set_display(wb->ctx, wb->review_btn, IG_DISPLAY_NONE);
+        return;
+    }
+    ig_node_set_display(wb->ctx, wb->review_btn, IG_DISPLAY_FLEX);
+    uint32_t picked = wb_ab_count_picked(wb->ctx);
+    bool all_picked = (picked == n);
+    bool review_open = (wb->drawer_open && wb->drawer_tab == 0);
+
+    char lbl[48], albl[96];
+    snprintf(lbl, sizeof(lbl), "Review %u/%u", picked, n);
+    snprintf(albl, sizeof(albl), "A/B Review mode (%u of %u items picked, Ctrl+Shift+A)", picked, n);
+    ig_sig_set_str(wb->ctx, wb->review_label_sig, lbl);
+    ig_a11y_set_label(wb->ctx, wb->review_btn, albl);
+    ig_a11y_set_states(wb->ctx, wb->review_btn, IG_A11Y_STATE_PRESSED, review_open);
+
+    ig_style_t bst = *ig_node_get_style(wb->ctx, wb->review_btn);
+    bst.bg_kind = IG_BG_SOLID;
+    ig_color_tok_t fg;
+    if (all_picked) {
+        bst.bg_tok     = IG_TOK_SURFACE_ELEVATED;
+        bst.border_tok = IG_TOK_SUCCESS_FG;
+        bst.border_w   = 1.5f;
+        fg             = IG_TOK_SUCCESS_FG;
+    } else if (review_open) {
+        bst.bg_tok     = IG_TOK_SURFACE_TINTED;
+        bst.border_tok = IG_TOK_ACCENT_FG;
+        bst.border_w   = 1.0f;
+        fg             = IG_TOK_ACCENT_FG;
+    } else {
+        bst.bg_tok     = IG_TOK_SURFACE_ELEVATED;
+        bst.border_tok = IG_TOK_NONE;
+        bst.border_w   = 0.0f;
+        fg             = IG_TOK_ACCENT_FG;
+    }
+    ig_node_set_style(wb->ctx, wb->review_btn, &bst);
+
+    for (ig_node_t ch = ig_node_first_child(wb->ctx, wb->review_btn);
+         !ig_node_is_null(ch);
+         ch = ig_node_next_sibling(wb->ctx, ch)) {
+        ig_node_set_fg_tok(wb->ctx, ch, fg);
+    }
+}
+
+/* ==================== Target Lookup & Scroll-to-Target ==================== */
+
+static bool wb_str_contains_ci(const char *hay, const char *needle) {
+    if (!hay || !needle || !needle[0]) return false;
+    size_t nlen = strlen(needle);
+    for (const char *h = hay; *h; h++) {
+        size_t k = 0u;
+        while (k < nlen && h[k]) {
+            if (tolower((unsigned char)h[k]) != tolower((unsigned char)needle[k])) break;
+            k++;
+        }
+        if (k == nlen) return true;
+    }
+    return false;
+}
+
+static void wb_ab_find_scroll_walk(const ig_ctx_t *ctx, ig_node_t node, int depth,
+                                   const char *needle, ig_node_t *best, int *best_score) {
+    if (ig_node_is_null(node) || !ig_node_is_alive(ctx, node) || *best_score >= 200) return;
+    const ig_layout_in_t *li = ig_node_get_layout(ctx, node);
+    if (li && li->display == IG_DISPLAY_NONE) return;
+    const ig_style_t *st = ig_node_get_style(ctx, node);
+    if (st && st->opacity <= 0.01f) return;
+
+    if (depth > 0) {
+        char kind[24], role[32], label[128];
+        wb_extract_node_identity(ctx, node, kind, sizeof(kind), role, sizeof(role), label, sizeof(label));
+        const char *txt = (ig_node_kind(ctx, node) == IG_NODE_TEXT) ? ig_node_get_text(ctx, node) : NULL;
+        int score = 0;
+        if (label[0] && strcmp(label, needle) == 0)           score = 200;
+        else if (txt && txt[0] && strcmp(txt, needle) == 0)   score = 190;
+        else if (label[0] && wb_str_contains_ci(label, needle)) score = 120;
+        else if (txt && txt[0] && wb_str_contains_ci(txt, needle)) score = 100;
+        if (score > *best_score) {
+            *best_score = score;
+            *best       = node;
+        }
+    }
+
+    for (ig_node_t ch = ig_node_first_child(ctx, node);
+         !ig_node_is_null(ch);
+         ch = ig_node_next_sibling(ctx, ch)) {
+        wb_ab_find_scroll_walk(ctx, ch, depth + 1, needle, best, best_score);
+    }
+}
+
+static ig_node_t wb_ab_find_target_node(const wb_host_t *wb, const ig_ab_item_info_t *info) {
+    if (!wb || !wb->ctx || !info) return IG_NODE_NULL;
+    if (!ig_node_is_null(info->marked_node) &&
+        ig_node_is_alive(wb->ctx, info->marked_node) &&
+        wb_node_chain_is_visible(wb->ctx, info->marked_node, wb->stage_node)) {
+        return info->marked_node;
+    }
+    if (info->scroll_to[0]) {
+        ig_node_t best = IG_NODE_NULL;
+        int best_score = 0;
+        wb_ab_find_scroll_walk(wb->ctx, wb->stage_node, 0, info->scroll_to, &best, &best_score);
+        if (!ig_node_is_null(best)) return best;
+    }
+    return IG_NODE_NULL;
+}
+
+static void wb_ab_scroll_to_active(wb_host_t *wb) {
+    if (!wb || !wb->ctx || ig_ab_count(wb->ctx) == 0u) return;
+    int32_t ai = ig_ab_active_idx(wb->ctx);
+    ig_ab_item_info_t info;
+    if (ai < 0 || !ig_ab_item_info(wb->ctx, (uint32_t)ai, &info)) return;
+    ig_node_t target = wb_ab_find_target_node(wb, &info);
+    if (!ig_node_is_null(target)) {
+        (void)ig_node_scroll_into_view(wb->ctx, target, NULL);
+        wb_ab_position_diff_outlines(wb);
+        wb_comments_position_pins(wb);
+    }
+}
+
+/* ==================== Retained Scene-Graph Snapshot & Diff Engine ==================== */
+
+static bool wb_snap_push(wb_snap_list_t *list, const wb_snap_node_t *item) {
+    if (list->count >= WB_SNAP_MAX_NODES) return false;
+    if (list->count >= list->cap) {
+        uint32_t ncap = list->cap ? (list->cap * 2u) : 128u;
+        if (ncap > WB_SNAP_MAX_NODES) ncap = WB_SNAP_MAX_NODES;
+        wb_snap_node_t *nn = (wb_snap_node_t *)realloc(list->nodes, (size_t)ncap * sizeof(wb_snap_node_t));
+        if (!nn) return false;
+        list->nodes = nn;
+        list->cap   = ncap;
+    }
+    list->nodes[list->count++] = *item;
+    return true;
+}
+
+static uint64_t wb_hash_mix64(uint64_t h, uint64_t v) {
+    h ^= v;
+    h *= 1099511628211ULL;
+    return h;
+}
+
+static void wb_snap_walk(const ig_ctx_t *ctx, ig_node_t node, int depth,
+                         ig_rect_t stage_r, float sum_sx, float sum_sy,
+                         uint64_t parent_hash, uint32_t parent_snap_idx,
+                         wb_snap_list_t *out) {
+    if (ig_node_is_null(node) || !ig_node_is_alive(ctx, node) || out->count >= WB_SNAP_MAX_NODES) return;
+    const ig_layout_in_t *li = ig_node_get_layout(ctx, node);
+    if (li && li->display == IG_DISPLAY_NONE) return;
+    const ig_style_t *st = ig_node_get_style(ctx, node);
+    if (st && st->opacity <= 0.01f) return;
+
+    const ig_layout_out_t *lo = ig_node_get_rect_out(ctx, node);
+    if (!lo) return;
+    ig_rect_t r = lo->rect;
+
+    uint32_t my_snap_idx = parent_snap_idx;
+    uint64_t my_hash     = parent_hash;
+
+    if (depth > 0 && r.w > 0.5f && r.h > 0.5f) {
+        wb_snap_node_t sn;
+        memset(&sn, 0, sizeof(sn));
+        sn.node            = node;
+        sn.path_hash       = parent_hash;
+        sn.parent_hash     = parent_hash;
+        sn.parent_snap_idx = parent_snap_idx;
+        sn.kind            = (uint8_t)ig_node_kind(ctx, node);
+        ig_a11y_info_t ai;
+        memset(&ai, 0, sizeof(ai));
+        (void)ig_a11y_get_info(ctx, node, &ai);
+        sn.role       = (uint8_t)ai.role;
+        sn.has_chrome = (st != NULL) &&
+                        (st->bg_kind != IG_BG_NONE || st->border_w > 0.01f ||
+                         st->elev != IG_ELEV_0 || st->backdrop_blur_px > 0.01f);
+        sn.cx         = (r.x - stage_r.x) + sum_sx;
+        sn.cy         = (r.y - stage_r.y) + sum_sy;
+        sn.w          = r.w;
+        sn.h          = r.h;
+        sn.style_hash = ig_ab_node_visual_hash(ctx, node);
+        if (sn.kind == (uint8_t)IG_NODE_TEXT) {
+            const char *txt = ig_node_get_text(ctx, node);
+            if (txt && txt[0]) {
+                snprintf(sn.text, sizeof(sn.text), "%s", txt);
+                sn.text_hash = ig_hash_str(txt);
+            }
+        } else if (ai.label && ai.label[0]) {
+            sn.text_hash = ig_hash_str(ai.label);
+        }
+        my_snap_idx = out->count;
+        (void)wb_snap_push(out, &sn);
+    }
+
+    float next_sx = sum_sx + ((li && li->scroll_x) ? lo->scroll_x : 0.0f);
+    float next_sy = sum_sy + ((li && li->scroll_y) ? lo->scroll_y : 0.0f);
+
+    uint32_t vis_idx = 0u;
+    for (ig_node_t ch = ig_node_first_child(ctx, node);
+         !ig_node_is_null(ch);
+         ch = ig_node_next_sibling(ctx, ch)) {
+        if (!ig_node_is_alive(ctx, ch)) continue;
+        const ig_layout_in_t *cli = ig_node_get_layout(ctx, ch);
+        if (cli && cli->display == IG_DISPLAY_NONE) continue;
+        uint64_t ch_hash = wb_hash_mix64(my_hash, ((uint64_t)vis_idx << 8) | (uint64_t)ig_node_kind(ctx, ch));
+        wb_snap_walk(ctx, ch, depth + 1, stage_r, next_sx, next_sy, ch_hash, my_snap_idx, out);
+        vis_idx++;
+    }
+}
+
+static void wb_ab_capture_snapshot(const wb_host_t *wb, wb_snap_list_t *out) {
+    out->count = 0u;
+    if (!wb || !wb->ctx || !ig_node_is_alive(wb->ctx, wb->stage_node)) return;
+    ig_rect_t sr = ig_node_rect(wb->ctx, wb->stage_node);
+    if (sr.w <= 1.0f || sr.h <= 1.0f) return;
+    wb_snap_walk(wb->ctx, wb->stage_node, 0, sr, 0.0f, 0.0f,
+                 14695981039346656037ULL, UINT32_MAX, out);
+}
+
+static void wb_ab_set_diff_visible(wb_host_t *wb, bool visible) {
+    if (!wb || !wb->ctx || !ig_node_is_alive(wb->ctx, wb->diff_layer)) return;
+    ig_node_set_display(wb->ctx, wb->diff_layer, visible ? IG_DISPLAY_FLEX : IG_DISPLAY_NONE);
+}
+
+static void wb_ab_position_diff_outlines(wb_host_t *wb) {
+    if (!wb || !wb->ctx || !ig_node_is_alive(wb->ctx, wb->diff_layer)) return;
+    bool show_layer = (ig_ab_count(wb->ctx) > 0u && !wb->ab_peeking && wb->drawer_tab == 0);
+    ig_node_set_display(wb->ctx, wb->diff_layer, show_layer ? IG_DISPLAY_FLEX : IG_DISPLAY_NONE);
+    if (!show_layer) return;
+
+    for (uint32_t i = 0u; i < wb->diff_outline_count; i++) {
+        wb_diff_outline_t *ol = &wb->diff_outlines[i];
+        if (!ig_node_is_alive(wb->ctx, ol->box_node)) continue;
+        ig_rect_t nr, clip_r;
+        bool vis = ig_node_is_alive(wb->ctx, ol->target_node) &&
+                   wb_node_visible_clip_rect(wb->ctx, ol->target_node, wb->stage_node, &nr, &clip_r);
+        ig_rect_t vr = { 0.0f, 0.0f, 0.0f, 0.0f };
+        if (vis) {
+            const ig_tokens_t *tok = ig_ctx_tokens(wb->ctx);
+            float pad_x = tok ? ig_rem_px(tok, 0.38f) : 6.0f;
+            float pad_y = tok ? ig_rem_px(tok, 0.26f) : 4.0f;
+            ig_rect_t padded = {
+                nr.x - pad_x,
+                nr.y - pad_y,
+                nr.w + 2.0f * pad_x,
+                nr.h + 2.0f * pad_y,
+            };
+            vr = ig_rect_intersect(padded, clip_r);
+            if (vr.w <= 2.0f || vr.h <= 2.0f) vis = false;
+        }
+        if (vis != ol->last_vis ||
+            (vis && (fabsf(vr.x - ol->last_x) > 0.5f || fabsf(vr.y - ol->last_y) > 0.5f ||
+                     fabsf(vr.w - ol->last_w) > 0.5f || fabsf(vr.h - ol->last_h) > 0.5f))) {
+            ig_layout_in_t li = *ig_node_get_layout(wb->ctx, ol->box_node);
+            li.display = vis ? IG_DISPLAY_FLEX : IG_DISPLAY_NONE;
+            li.pos     = IG_POS_ABSOLUTE;
+            if (vis) {
+                li.inset_x = ig_px(vr.x);
+                li.inset_y = ig_px(vr.y);
+                li.width   = ig_px(vr.w);
+                li.height  = ig_px(vr.h);
+            }
+            ig_node_set_layout(wb->ctx, ol->box_node, &li);
+            ol->last_vis = vis;
+            ol->last_x   = vr.x;
+            ol->last_y   = vr.y;
+            ol->last_w   = vr.w;
+            ol->last_h   = vr.h;
+        }
+    }
+}
+
+static void wb_ab_rebuild_diff_outlines(wb_host_t *wb) {
+    if (!wb || !wb->ctx || !ig_node_is_alive(wb->ctx, wb->diff_layer)) return;
+    if (!ig_scope_is_null(wb->diff_scope)) {
+        ig_scope_dispose(wb->ctx, wb->diff_scope);
+        wb->diff_scope = IG_SCOPE_NULL;
+    }
+    ig_node_clear_children(wb->ctx, wb->diff_layer);
+    if (wb->diff_outline_count == 0u) {
+        wb_ab_position_diff_outlines(wb);
+        return;
+    }
+
+    const ig_tokens_t *tok = ig_ctx_tokens(wb->ctx);
+    wb->diff_scope = ig_scope_create(wb->ctx, ig_scope_current(wb->ctx));
+    ig_scope_push(wb->ctx, wb->diff_scope);
+    IG_MOUNT(wb->ctx, wb->diff_layer) {
+        for (uint32_t i = 0u; i < wb->diff_outline_count; i++) {
+            wb_diff_outline_t *ol = &wb->diff_outlines[i];
+            ig_color_tok_t btok = IG_TOK_ACCENT_FG;
+            float fill_alpha = 0.07f;
+            if (ol->kind == WB_DIFF_ADDED) {
+                btok = IG_TOK_SUCCESS_FG;
+            } else if (ol->kind == WB_DIFF_MOVED) {
+                btok = IG_TOK_WARNING_FG;
+            } else if (ol->kind == WB_DIFF_SPOTLIGHT) {
+                btok = IG_TOK_ACCENT_FG;
+                fill_alpha = 0.04f;
+            }
+            ig_rgba_t tint = tok ? ig_rgba_a(ig_tok_color(tok, btok), fill_alpha)
+                                 : ig_rgba_a(ig_tok_color(tok, IG_TOK_ACCENT_FG), fill_alpha);
+            ig_node_t box = ig_build_box(wb->ctx, &(ig_box_t){
+                .style = {
+                    .bg_color   = tint,
+                    .border_tok = btok,
+                    .border_w   = 1.5f,
+                    .radius_rem = 0.38f,
+                },
+            });
+            ig_layout_in_t li = ig_layout_in_default();
+            li.display = IG_DISPLAY_NONE;
+            li.pos     = IG_POS_ABSOLUTE;
+            ig_node_set_layout(wb->ctx, box, &li);
+            ig_node_set_pointer_events(wb->ctx, box, IG_PE_NONE);
+            ol->box_node = box;
+            ol->last_vis = false;
+        }
+    }
+    ig_scope_pop(wb->ctx);
+    wb_ab_position_diff_outlines(wb);
+}
+
+static bool wb_ab_geom_changed(const wb_snap_node_t *a, const wb_snap_node_t *b) {
+    float dx = fabsf(a->cx - b->cx);
+    float dw = fabsf(a->w  - b->w);
+    float dh = fabsf(a->h  - b->h);
+    /* Suppress pure vertical document-flow push-downs (only dy changed while x/w/h stayed constant) */
+    return dx > 2.0f || dw > 2.0f || dh > 2.0f;
+}
+
+static bool wb_ab_base_cache_valid(const wb_host_t *wb, const ig_ab_item_info_t *cur, const char *cur_route) {
+    if (!wb || !wb->ab_base_valid || !cur) return false;
+    ig_rect_t sr = ig_node_rect(wb->ctx, wb->stage_node);
+    const ig_tokens_t *tok = ig_ctx_tokens(wb->ctx);
+    int32_t sw = (int32_t)lroundf(sr.w);
+    int32_t sh = (int32_t)lroundf(sr.h);
+    int32_t rx = tok ? (int32_t)lroundf(tok->rem_px * 10.0f) : 140;
+    bool    dk = tok ? tok->is_dark : true;
+    int32_t pr = (int32_t)ig_theme_get_preset(wb->ctx);
+
+    return strcmp(wb->ab_base_item_id, cur->id) == 0 &&
+           strcmp(wb->ab_base_route, cur_route) == 0 &&
+           wb->ab_base_stage_w == sw &&
+           wb->ab_base_stage_h == sh &&
+           wb->ab_base_rem_x10 == rx &&
+           wb->ab_base_dark == dk &&
+           wb->ab_base_preset == pr &&
+           wb->ab_base_reload_gen == wb->reload_gen;
+}
+
+static void wb_ab_store_base_cache_key(wb_host_t *wb, const ig_ab_item_info_t *cur, const char *cur_route) {
+    ig_rect_t sr = ig_node_rect(wb->ctx, wb->stage_node);
+    const ig_tokens_t *tok = ig_ctx_tokens(wb->ctx);
+    snprintf(wb->ab_base_item_id, sizeof(wb->ab_base_item_id), "%s", cur->id);
+    snprintf(wb->ab_base_route, sizeof(wb->ab_base_route), "%s", cur_route);
+    wb->ab_base_stage_w    = (int32_t)lroundf(sr.w);
+    wb->ab_base_stage_h    = (int32_t)lroundf(sr.h);
+    wb->ab_base_rem_x10    = tok ? (int32_t)lroundf(tok->rem_px * 10.0f) : 140;
+    wb->ab_base_dark       = tok ? tok->is_dark : true;
+    wb->ab_base_preset     = (int32_t)ig_theme_get_preset(wb->ctx);
+    wb->ab_base_reload_gen = wb->reload_gen;
+    wb->ab_base_valid      = true;
+}
+
+static void wb_ab_compute_diff(wb_host_t *wb) {
+    if (!wb || !wb->ctx || wb->in_layout_cb) return;
+    wb->diff_outline_count = 0u;
+    wb->ab_diff_modified   = 0u;
+    wb->ab_diff_added      = 0u;
+    wb->ab_diff_moved      = 0u;
+    wb->ab_text_diff_count = 0u;
+    wb->ab_diff_summary[0] = '\0';
+
+    uint32_t ab_n = ig_ab_count(wb->ctx);
+    int32_t  ai   = ig_ab_active_idx(wb->ctx);
+    ig_ab_item_info_t cur;
+    if (ab_n == 0u || ai < 0 || !ig_ab_item_info(wb->ctx, (uint32_t)ai, &cur)) {
+        wb_ab_rebuild_diff_outlines(wb);
+        return;
+    }
+
+    char cur_route[128];
+    wb_current_route(wb, cur_route, sizeof(cur_route));
+
+    /* Option 0 (Original): cache baseline directly & draw subtle spotlight on target */
+    if (cur.selected_idx == 0) {
+        wb_ab_capture_snapshot(wb, &wb->ab_base_snap);
+        wb_ab_store_base_cache_key(wb, &cur, cur_route);
+        snprintf(wb->ab_diff_summary, sizeof(wb->ab_diff_summary), "Original");
+        ig_node_t tgt = wb_ab_find_target_node(wb, &cur);
+        if (!ig_node_is_null(tgt)) {
+            wb->diff_outlines[0].target_node = tgt;
+            wb->diff_outlines[0].kind        = WB_DIFF_SPOTLIGHT;
+            wb->diff_outline_count           = 1u;
+        }
+        wb_ab_rebuild_diff_outlines(wb);
+        return;
+    }
+
+    /* Candidate Option > 0: lazily capture Baseline (Option 0) synchronously with 0 visible flash */
+    if (!wb_ab_base_cache_valid(wb, &cur, cur_route) && !ig_sig_is_null(cur.sig)) {
+        int32_t saved_opt = cur.selected_idx;
+        (void)ig_ab_preview_set_now(wb->ctx, cur.sig, 0);
+        ig_layout_solve(wb->ctx, wb->win);
+        wb_ab_capture_snapshot(wb, &wb->ab_base_snap);
+        wb_ab_store_base_cache_key(wb, &cur, cur_route);
+
+        (void)ig_ab_preview_set_now(wb->ctx, cur.sig, saved_opt);
+        ig_layout_solve(wb->ctx, wb->win);
+    }
+
+    wb_snap_list_t cand;
+    memset(&cand, 0, sizeof(cand));
+    wb_ab_capture_snapshot(wb, &cand);
+
+    uint32_t bn = wb->ab_base_snap.count;
+    uint32_t cn = cand.count;
+    if (cn == 0u) {
+        free(cand.nodes);
+        snprintf(wb->ab_diff_summary, sizeof(wb->ab_diff_summary), "Matches Original");
+        wb_ab_rebuild_diff_outlines(wb);
+        return;
+    }
+
+    uint8_t *base_used  = (uint8_t *)calloc(bn ? bn : 1u, 1u);
+    int32_t *cand_match = (int32_t *)malloc((size_t)cn * sizeof(int32_t));
+    uint8_t *cand_diff  = (uint8_t *)calloc(cn, 1u);
+    if (!base_used || !cand_match || !cand_diff) {
+        free(base_used); free(cand_match); free(cand_diff); free(cand.nodes);
+        return;
+    }
+    for (uint32_t ci = 0u; ci < cn; ci++) cand_match[ci] = -1;
+
+    /* Pass 1: exact (path_hash, kind, text_hash, style_hash) */
+    for (uint32_t ci = 0u; ci < cn; ci++) {
+        const wb_snap_node_t *c = &cand.nodes[ci];
+        for (uint32_t bi = 0u; bi < bn; bi++) {
+            if (base_used[bi]) continue;
+            const wb_snap_node_t *b = &wb->ab_base_snap.nodes[bi];
+            if (b->path_hash == c->path_hash && b->kind == c->kind &&
+                b->text_hash == c->text_hash && b->style_hash == c->style_hash) {
+                base_used[bi]  = 1u;
+                cand_match[ci] = (int32_t)bi;
+                cand_diff[ci]  = wb_ab_geom_changed(c, b) ? (uint8_t)WB_DIFF_MOVED : (uint8_t)WB_DIFF_NONE;
+                break;
+            }
+        }
+    }
+
+    /* Pass 2: relocated unchanged text nodes (same kind, non-empty text_hash, style_hash, nearest) */
+    for (uint32_t ci = 0u; ci < cn; ci++) {
+        if (cand_match[ci] >= 0) continue;
+        const wb_snap_node_t *c = &cand.nodes[ci];
+        if (c->kind != (uint8_t)IG_NODE_TEXT || !c->text[0]) continue;
+        int32_t best_bi = -1;
+        float best_d = 1e9f;
+        for (uint32_t bi = 0u; bi < bn; bi++) {
+            if (base_used[bi]) continue;
+            const wb_snap_node_t *b = &wb->ab_base_snap.nodes[bi];
+            if (b->kind == c->kind && b->text_hash == c->text_hash && b->style_hash == c->style_hash) {
+                float d = hypotf(c->cx - b->cx, c->cy - b->cy);
+                if (d < best_d) { best_d = d; best_bi = (int32_t)bi; }
+            }
+        }
+        if (best_bi >= 0) {
+            base_used[best_bi] = 1u;
+            cand_match[ci]     = best_bi;
+            cand_diff[ci]      = wb_ab_geom_changed(c, &wb->ab_base_snap.nodes[best_bi])
+                               ? (uint8_t)WB_DIFF_MOVED : (uint8_t)WB_DIFF_NONE;
+        }
+    }
+
+    /* Pass 3: same (path_hash, kind) -> modified text/style or resized/moved */
+    for (uint32_t ci = 0u; ci < cn; ci++) {
+        if (cand_match[ci] >= 0) continue;
+        const wb_snap_node_t *c = &cand.nodes[ci];
+        for (uint32_t bi = 0u; bi < bn; bi++) {
+            if (base_used[bi]) continue;
+            const wb_snap_node_t *b = &wb->ab_base_snap.nodes[bi];
+            if (b->path_hash == c->path_hash && b->kind == c->kind) {
+                base_used[bi]  = 1u;
+                cand_match[ci] = (int32_t)bi;
+                bool mod = (b->text_hash != c->text_hash || b->style_hash != c->style_hash);
+                if (mod)                         cand_diff[ci] = (uint8_t)WB_DIFF_MODIFIED;
+                else if (wb_ab_geom_changed(c, b)) cand_diff[ci] = (uint8_t)WB_DIFF_MOVED;
+                else                             cand_diff[ci] = (uint8_t)WB_DIFF_NONE;
+                break;
+            }
+        }
+    }
+
+    /* Pass 4: shifted text nodes near same vertical band -> modified text */
+    for (uint32_t ci = 0u; ci < cn; ci++) {
+        if (cand_match[ci] >= 0) continue;
+        const wb_snap_node_t *c = &cand.nodes[ci];
+        if (c->kind != (uint8_t)IG_NODE_TEXT || !c->text[0]) continue;
+        int32_t best_bi = -1;
+        float best_d = 96.0f;
+        for (uint32_t bi = 0u; bi < bn; bi++) {
+            if (base_used[bi]) continue;
+            const wb_snap_node_t *b = &wb->ab_base_snap.nodes[bi];
+            if (b->kind == (uint8_t)IG_NODE_TEXT && b->text[0] && b->role == c->role) {
+                float d = hypotf(c->cx - b->cx, c->cy - b->cy);
+                if (d < best_d) { best_d = d; best_bi = (int32_t)bi; }
+            }
+        }
+        if (best_bi >= 0) {
+            base_used[best_bi] = 1u;
+            cand_match[ci]     = best_bi;
+            cand_diff[ci]      = (uint8_t)WB_DIFF_MODIFIED;
+        }
+    }
+
+    /* Pass 5: remaining unmatched nodes are Added */
+    for (uint32_t ci = 0u; ci < cn; ci++) {
+        if (cand_match[ci] < 0) {
+            cand_diff[ci] = (uint8_t)WB_DIFF_ADDED;
+        }
+    }
+
+    /* Propagate flagged descendants bottom-up in O(N) (pre-order guarantees parent_snap_idx < ci) */
+    uint8_t *desc_changed = (uint8_t *)calloc(cn, 1u);
+    if (desc_changed) {
+        for (uint32_t ci = cn; ci-- > 0u; ) {
+            if (cand_diff[ci] != (uint8_t)WB_DIFF_NONE || desc_changed[ci]) {
+                uint32_t p = cand.nodes[ci].parent_snap_idx;
+                if (p != UINT32_MAX && p < cn) desc_changed[p] = 1u;
+            }
+        }
+    }
+
+    /* Suppress flow-ripple wrappers & redundant nested outlines, then gather summary + word diffs */
+    uint8_t *emit_flag = (uint8_t *)calloc(cn, 1u);
+    if (emit_flag) {
+        ig_rect_t sr = ig_node_rect(wb->ctx, wb->stage_node);
+        for (uint32_t ci = 0u; ci < cn; ci++) {
+            uint8_t dk = cand_diff[ci];
+            if (dk == (uint8_t)WB_DIFF_NONE) continue;
+            const wb_snap_node_t *c = &cand.nodes[ci];
+
+            /* Skip full-stage / page-tall transparent scroll-content wrapper noise */
+            if (dk == (uint8_t)WB_DIFF_MOVED && c->kind == (uint8_t)IG_NODE_BOX) {
+                if (c->w >= sr.w - 4.0f && c->h >= sr.h - 4.0f) continue;
+                if (!c->has_chrome && desc_changed && desc_changed[ci]) continue;
+            }
+
+            /* Suppress passive ancestor height-ripple containers (own style, x, and width
+             * unchanged; height only grew/shrank because a flagged descendant changed) */
+            if (dk == (uint8_t)WB_DIFF_MOVED && c->kind == (uint8_t)IG_NODE_BOX &&
+                cand_match[ci] >= 0 && desc_changed && desc_changed[ci]) {
+                const wb_snap_node_t *b = &wb->ab_base_snap.nodes[cand_match[ci]];
+                if (fabsf(c->cx - b->cx) <= 2.0f && fabsf(c->w - b->w) <= 2.0f) {
+                    continue;
+                }
+            }
+
+            /* Suppress passive flex/grid stretch-ripple siblings (e.g. adjacent card or
+             * accent bar stretched vertically only because a sibling in the same row grew) */
+            if (dk == (uint8_t)WB_DIFF_MOVED && c->kind == (uint8_t)IG_NODE_BOX &&
+                cand_match[ci] >= 0 && c->parent_snap_idx != UINT32_MAX && c->parent_snap_idx < cn) {
+                uint32_t p = c->parent_snap_idx;
+                if (desc_changed && desc_changed[p] && cand_match[p] >= 0) {
+                    const wb_snap_node_t *b  = &wb->ab_base_snap.nodes[cand_match[ci]];
+                    const wb_snap_node_t *pc = &cand.nodes[p];
+                    const wb_snap_node_t *pb = &wb->ab_base_snap.nodes[cand_match[p]];
+                    float dh  = c->h  - b->h;
+                    float pdh = pc->h - pb->h;
+                    if (fabsf(c->cx - b->cx) <= 2.0f && fabsf(c->w - b->w) <= 2.0f &&
+                        fabsf(dh - pdh) <= 2.5f && fabsf(pdh) > 2.0f) {
+                        bool sib_changed = false;
+                        for (uint32_t si = 0u; si < cn; si++) {
+                            if (si != ci && cand.nodes[si].parent_snap_idx == p &&
+                                (cand_diff[si] == (uint8_t)WB_DIFF_MODIFIED ||
+                                 cand_diff[si] == (uint8_t)WB_DIFF_ADDED ||
+                                 desc_changed[si])) {
+                                sib_changed = true;
+                                break;
+                            }
+                        }
+                        if (sib_changed) continue;
+                    }
+                }
+            }
+
+            /* Suppress child ADDED outlines inside an already-ADDED ancestor */
+            if (dk == (uint8_t)WB_DIFF_ADDED) {
+                bool anc_added = false;
+                uint32_t p = c->parent_snap_idx;
+                while (p != UINT32_MAX && p < cn) {
+                    if (cand_diff[p] == (uint8_t)WB_DIFF_ADDED) { anc_added = true; break; }
+                    p = cand.nodes[p].parent_snap_idx;
+                }
+                if (anc_added) continue;
+            }
+
+            /* Deduplicate child MOVED outlines already explained by an emitted MOVED ancestor */
+            if (dk == (uint8_t)WB_DIFF_MOVED && cand_match[ci] >= 0) {
+                const wb_snap_node_t *b = &wb->ab_base_snap.nodes[cand_match[ci]];
+                float dx = c->cx - b->cx;
+                float dw = c->w  - b->w,  dh = c->h  - b->h;
+                bool anc_explained = false;
+                uint32_t p = c->parent_snap_idx;
+                while (p != UINT32_MAX && p < cn) {
+                    if (emit_flag[p] == (uint8_t)WB_DIFF_MOVED && cand_match[p] >= 0) {
+                        const wb_snap_node_t *pc = &cand.nodes[p];
+                        const wb_snap_node_t *pb = &wb->ab_base_snap.nodes[cand_match[p]];
+                        float pdx = pc->cx - pb->cx;
+                        float pdw = pc->w  - pb->w, pdh = pc->h - pb->h;
+                        if (fabsf(dx - pdx) <= 2.5f &&
+                            (fabsf(dw) <= 2.0f || fabsf(dw - pdw) <= 2.5f) &&
+                            (fabsf(dh) <= 2.0f || fabsf(dh - pdh) <= 2.5f)) {
+                            anc_explained = true;
+                            break;
+                        }
+                    }
+                    p = cand.nodes[p].parent_snap_idx;
+                }
+                if (anc_explained) continue;
+            }
+
+            emit_flag[ci] = dk;
+            if (dk == (uint8_t)WB_DIFF_MODIFIED) {
+                wb->ab_diff_modified++;
+                if (c->kind == (uint8_t)IG_NODE_TEXT && cand_match[ci] >= 0 &&
+                    wb->ab_text_diff_count < WB_DIFF_MAX_TEXTS) {
+                    const wb_snap_node_t *b = &wb->ab_base_snap.nodes[cand_match[ci]];
+                    if (b->text[0] && c->text[0] && strcmp(b->text, c->text) != 0) {
+                        bool dup = false;
+                        for (uint32_t ti = 0u; ti < wb->ab_text_diff_count; ti++) {
+                            if (strcmp(wb->ab_text_diffs[ti].old_text, b->text) == 0 &&
+                                strcmp(wb->ab_text_diffs[ti].new_text, c->text) == 0) {
+                                dup = true; break;
+                            }
+                        }
+                        if (!dup) {
+                            wb_text_diff_t *td = &wb->ab_text_diffs[wb->ab_text_diff_count++];
+                            snprintf(td->old_text, sizeof(td->old_text), "%s", b->text);
+                            snprintf(td->new_text, sizeof(td->new_text), "%s", c->text);
+                        }
+                    }
+                }
+            } else if (dk == (uint8_t)WB_DIFF_ADDED) {
+                wb->ab_diff_added++;
+            } else if (dk == (uint8_t)WB_DIFF_MOVED) {
+                wb->ab_diff_moved++;
+            }
+        }
+
+        /* Prioritize MODIFIED -> ADDED -> MOVED for stage diff outlines */
+        static const uint8_t k_prio[3] = {
+            (uint8_t)WB_DIFF_MODIFIED, (uint8_t)WB_DIFF_ADDED, (uint8_t)WB_DIFF_MOVED
+        };
+        for (int pass = 0; pass < 3 && wb->diff_outline_count < WB_DIFF_MAX_OUTLINES; pass++) {
+            for (uint32_t ci = 0u; ci < cn && wb->diff_outline_count < WB_DIFF_MAX_OUTLINES; ci++) {
+                if (emit_flag[ci] != k_prio[pass]) continue;
+                wb_diff_outline_t *ol = &wb->diff_outlines[wb->diff_outline_count++];
+                memset(ol, 0, sizeof(*ol));
+                ol->target_node = cand.nodes[ci].node;
+                ol->kind        = (wb_diff_kind_t)emit_flag[ci];
+            }
+        }
+        free(emit_flag);
+    }
+    free(desc_changed);
+
+    /* Format 1-line summary */
+    size_t pos = 0u;
+    if (wb->ab_diff_modified > 0u) {
+        pos += (size_t)snprintf(wb->ab_diff_summary + pos, sizeof(wb->ab_diff_summary) - pos,
+                                "%u modified", wb->ab_diff_modified);
+    }
+    if (wb->ab_diff_added > 0u) {
+        pos += (size_t)snprintf(wb->ab_diff_summary + pos, sizeof(wb->ab_diff_summary) - pos,
+                                "%s%u added", pos ? " \xC2\xB7 " : "", wb->ab_diff_added);
+    }
+    if (wb->ab_diff_moved > 0u) {
+        pos += (size_t)snprintf(wb->ab_diff_summary + pos, sizeof(wb->ab_diff_summary) - pos,
+                                "%s%u moved/resized", pos ? " \xC2\xB7 " : "", wb->ab_diff_moved);
+    }
+    if (pos == 0u) {
+        snprintf(wb->ab_diff_summary, sizeof(wb->ab_diff_summary), "Matches Original");
+    }
+
+    free(base_used);
+    free(cand_match);
+    free(cand_diff);
+    free(cand.nodes);
+    wb_ab_rebuild_diff_outlines(wb);
+}
+
+/* ==================== Pure-C11 Word-Level LCS Diff for Sidebar ==================== */
+
+typedef struct {
+    const char *ptr;
+    uint32_t    len;
+} wb_word_slice_t;
+
+static uint32_t wb_split_words(const char *s, wb_word_slice_t *out, uint32_t max_w) {
+    uint32_t n = 0u;
+    const char *p = s ? s : "";
+    while (*p && n < max_w) {
+        while (*p && isspace((unsigned char)*p)) p++;
+        if (!*p) break;
+        const char *st = p;
+        while (*p && !isspace((unsigned char)*p)) p++;
+        out[n].ptr = st;
+        out[n].len = (uint32_t)(p - st);
+        n++;
+    }
+    return n;
+}
+
+static bool wb_word_eq(wb_word_slice_t a, wb_word_slice_t b) {
+    return a.len == b.len && memcmp(a.ptr, b.ptr, a.len) == 0;
+}
+
+typedef struct {
+    uint8_t         op; /* 0 = EQ, 1 = DEL, 2 = INS */
+    wb_word_slice_t w;
+} wb_diff_tok_t;
+
+static void wb_build_word_diff(const char *old_s, const char *new_s,
+                               char *out_txt, size_t out_cap,
+                               ig_text_span_t *out_spans, uint32_t *out_span_count,
+                               uint32_t max_spans) {
+    out_txt[0] = '\0';
+    *out_span_count = 0u;
+
+    wb_word_slice_t ow[WB_DIFF_MAX_WORDS], nw[WB_DIFF_MAX_WORDS];
+    uint32_t m = wb_split_words(old_s, ow, WB_DIFF_MAX_WORDS);
+    uint32_t n = wb_split_words(new_s, nw, WB_DIFF_MAX_WORDS);
+
+    uint32_t cols = n + 1u;
+    uint16_t *dp = (uint16_t *)calloc((size_t)(m + 1u) * cols, sizeof(uint16_t));
+    wb_diff_tok_t *ops = (wb_diff_tok_t *)malloc((size_t)(m + n + 1u) * sizeof(wb_diff_tok_t));
+    if (!dp || !ops) {
+        free(dp); free(ops);
+        snprintf(out_txt, out_cap, "%s", new_s ? new_s : "");
+        return;
+    }
+
+    for (uint32_t i = m; i > 0u; i--) {
+        for (uint32_t j = n; j > 0u; j--) {
+            if (wb_word_eq(ow[i - 1u], nw[j - 1u])) {
+                dp[(i - 1u) * cols + (j - 1u)] = (uint16_t)(dp[i * cols + j] + 1u);
+            } else {
+                uint16_t a = dp[i * cols + (j - 1u)];
+                uint16_t b = dp[(i - 1u) * cols + j];
+                dp[(i - 1u) * cols + (j - 1u)] = (a >= b) ? a : b;
+            }
+        }
+    }
+
+    uint32_t oc = 0u;
+    uint32_t i = 0u, j = 0u;
+    while (i < m || j < n) {
+        if (i < m && j < n && wb_word_eq(ow[i], nw[j])) {
+            ops[oc].op = 0u; ops[oc].w = ow[i]; oc++;
+            i++; j++;
+        } else if (i < m && (j == n || dp[(i + 1u) * cols + j] >= dp[i * cols + (j + 1u)])) {
+            ops[oc].op = 1u; ops[oc].w = ow[i]; oc++;
+            i++;
+        } else {
+            ops[oc].op = 2u; ops[oc].w = nw[j]; oc++;
+            j++;
+        }
+    }
+
+    /* Emit merged EQ / [-DEL] / [+INS] segments */
+    size_t pos = 0u;
+    uint32_t sp_n = 0u;
+    uint32_t k = 0u;
+    while (k < oc && pos + 8u < out_cap) {
+        uint8_t op = ops[k].op;
+        uint32_t k_end = k + 1u;
+        while (k_end < oc && ops[k_end].op == op) k_end++;
+
+        if (pos > 0u && pos + 2u < out_cap) out_txt[pos++] = ' ';
+        uint32_t span_start = (uint32_t)pos;
+        if (op == 1u && pos + 3u < out_cap) { out_txt[pos++] = '['; out_txt[pos++] = '-'; }
+        else if (op == 2u && pos + 3u < out_cap) { out_txt[pos++] = '['; out_txt[pos++] = '+'; }
+
+        for (uint32_t t = k; t < k_end; t++) {
+            if (t > k && pos + 2u < out_cap) out_txt[pos++] = ' ';
+            uint32_t wlen = ops[t].w.len;
+            if (pos + wlen + 6u >= out_cap) {
+                if (pos + 4u < out_cap) {
+                    memcpy(out_txt + pos, "...", 3u);
+                    pos += 3u;
+                }
+                break;
+            }
+            memcpy(out_txt + pos, ops[t].w.ptr, wlen);
+            pos += wlen;
+        }
+        if ((op == 1u || op == 2u) && pos + 2u < out_cap) out_txt[pos++] = ']';
+
+        uint32_t span_len = (uint32_t)pos - span_start;
+        if ((op == 1u || op == 2u) && span_len > 0u && sp_n < max_spans) {
+            ig_text_span_t *sp = &out_spans[sp_n++];
+            memset(sp, 0, sizeof(*sp));
+            sp->start  = span_start;
+            sp->len    = span_len;
+            sp->fg_tok = (op == 1u) ? IG_TOK_DANGER_FG : IG_TOK_SUCCESS_FG;
+            sp->bold   = (op == 2u);
+        }
+        k = k_end;
+    }
+    out_txt[pos] = '\0';
+    *out_span_count = sp_n;
+
+    free(dp);
+    free(ops);
+}
+
+/* ==================== A/B Review Interactive Handlers & Async Sync ==================== */
+
+static void wb_on_async_ab_sync(ig_ctx_t *ctx, void *payload, void *ud) {
+    (void)payload;
+    wb_host_t *wb = (wb_host_t *)ud;
+    if (!wb || !ctx || ig_win_is_null(wb->win)) return;
+    bool want_diff   = wb->ab_sync_want_diff;
+    bool want_scroll = wb->ab_sync_want_scroll;
+    bool want_drawer = wb->ab_sync_want_drawer;
+    wb->ab_sync_posted      = false;
+    wb->ab_sync_want_diff   = false;
+    wb->ab_sync_want_scroll = false;
+    wb->ab_sync_want_drawer = false;
+
+    if (ig_ab_count(ctx) == 0u) return;
+    if (!wb->in_layout_cb) {
+        ig_frame_begin(ctx);
+        ig_layout_solve(ctx, wb->win);
+        ig_frame_end(ctx);
+    }
+    if (want_scroll) wb_ab_scroll_to_active(wb);
+    if (want_diff)   wb_ab_compute_diff(wb);
+    wb_comments_rebuild_pins(wb);
+    wb_ab_update_review_pill(wb);
+    if (want_drawer && wb->drawer_open && wb->drawer_tab == 0) {
+        wb_comments_rebuild_drawer(wb);
+    }
+}
+
+static void wb_ab_schedule_sync(wb_host_t *wb, bool want_diff, bool want_scroll, bool want_drawer) {
+    if (!wb || !wb->ctx) return;
+    if (want_diff)   wb->ab_sync_want_diff   = true;
+    if (want_scroll) wb->ab_sync_want_scroll = true;
+    if (want_drawer) wb->ab_sync_want_drawer = true;
+    if (!wb->ab_sync_posted) {
+        wb->ab_sync_posted = ig_async_post(wb->ctx, wb_on_async_ab_sync, NULL, wb);
+    }
+}
+
+static void wb_ab_jump_to(wb_host_t *wb, uint32_t item_idx, int32_t opt_idx_or_neg1, bool open_review) {
+    if (!wb || !wb->ctx) return;
+    uint32_t n = ig_ab_count(wb->ctx);
+    if (n == 0u || item_idx >= n) return;
+    if (wb->ab_peeking) wb_ab_end_peek(wb);
+
+    ig_ab_set_active_idx(wb->ctx, (int32_t)item_idx);
+    if (opt_idx_or_neg1 >= 0) {
+        (void)ig_ab_set_option(wb->ctx, item_idx, opt_idx_or_neg1);
+    }
+
+    ig_ab_item_info_t info;
+    if (!ig_ab_item_info(wb->ctx, item_idx, &info)) return;
+
+    if (open_review) {
+        wb->drawer_tab = 0;
+        if (!ig_sig_is_null(wb->drawer_tab_sig)) ig_sig_set_i32(wb->ctx, wb->drawer_tab_sig, 0);
+        if (!wb->drawer_open) wb_comments_set_drawer_open(wb, true);
+    }
+
+    if (info.route[0]) {
+        char cur_r[128];
+        wb_current_route(wb, cur_r, sizeof(cur_r));
+        if (!wb_routes_equal(cur_r, info.route)) {
+            wb_navigate_to_route(wb, info.route);
+        }
+    }
+    (void)wb_ab_save(wb);
+    wb_ab_update_review_pill(wb);
+    wb_ab_schedule_sync(wb, true, true, true);
+}
+
+static void wb_ab_end_peek(wb_host_t *wb) {
+    if (!wb || !wb->ctx || !wb->ab_peeking) return;
+    wb->ab_peeking = false;
+    int32_t ai = ig_ab_active_idx(wb->ctx);
+    ig_ab_item_info_t info;
+    if (ai >= 0 && ig_ab_item_info(wb->ctx, (uint32_t)ai, &info) && !ig_sig_is_null(info.sig)) {
+        ig_sig_set_i32(wb->ctx, info.sig, info.selected_idx);
+    }
+    wb_ab_set_diff_visible(wb, wb->drawer_tab == 0);
+    wb_comments_rebuild_pins(wb);
+    wb_ab_position_diff_outlines(wb);
+}
+
+static void wb_ab_on_peek_down(ig_ev_t *ev, void *ud) {
+    (void)ev;
+    wb_host_t *wb = (wb_host_t *)ud;
+    if (!wb || !wb->ctx) return;
+    int32_t ai = ig_ab_active_idx(wb->ctx);
+    ig_ab_item_info_t info;
+    if (ai < 0 || !ig_ab_item_info(wb->ctx, (uint32_t)ai, &info)) return;
+    if (info.selected_idx <= 0 || ig_sig_is_null(info.sig)) return;
+    wb->ab_peeking = true;
+    ig_sig_set_i32(wb->ctx, info.sig, 0);
+    wb_ab_set_diff_visible(wb, false);
+    wb_comments_rebuild_pins(wb);
+}
+
+static void wb_ab_on_peek_up(ig_ev_t *ev, void *ud) {
+    (void)ev;
+    wb_ab_end_peek((wb_host_t *)ud);
+}
+
+static void wb_ab_on_opt_click(ig_ev_t *ev, void *ud) {
+    (void)ev;
+    wb_ab_opt_cb_ud_t *ou = (wb_ab_opt_cb_ud_t *)ud;
+    if (!ou || !ou->wb) return;
+    wb_host_t *wb = ou->wb;
+    if (wb->ab_peeking) wb_ab_end_peek(wb);
+    (void)ig_ab_set_option(wb->ctx, ou->item_idx, ou->option_idx);
+    (void)wb_ab_save(wb);
+    wb_ab_update_review_pill(wb);
+    wb_ab_schedule_sync(wb, true, false, true);
+}
+
+static void wb_ab_on_prev_btn(ig_ev_t *ev, void *ud) {
+    (void)ev;
+    wb_host_t *wb = (wb_host_t *)ud;
+    if (!wb || !wb->ctx) return;
+    uint32_t n = ig_ab_count(wb->ctx);
+    if (n <= 1u) return;
+    int32_t ai = ig_ab_active_idx(wb->ctx);
+    uint32_t prev = (ai <= 0) ? (n - 1u) : (uint32_t)(ai - 1);
+    wb_ab_jump_to(wb, prev, -1, true);
+}
+
+static void wb_ab_on_next_btn(ig_ev_t *ev, void *ud) {
+    (void)ev;
+    wb_host_t *wb = (wb_host_t *)ud;
+    if (!wb || !wb->ctx) return;
+    uint32_t n = ig_ab_count(wb->ctx);
+    if (n <= 1u) return;
+    int32_t ai = ig_ab_active_idx(wb->ctx);
+    uint32_t next = ((uint32_t)(ai + 1)) % n;
+    wb_ab_jump_to(wb, next, -1, true);
+}
+
+static void wb_ab_on_pick_btn(ig_ev_t *ev, void *ud) {
+    (void)ev;
+    wb_host_t *wb = (wb_host_t *)ud;
+    if (!wb || !wb->ctx) return;
+    uint32_t n = ig_ab_count(wb->ctx);
+    int32_t ai = ig_ab_active_idx(wb->ctx);
+    ig_ab_item_info_t info;
+    if (n == 0u || ai < 0 || !ig_ab_item_info(wb->ctx, (uint32_t)ai, &info)) return;
+    if (wb->ab_peeking) wb_ab_end_peek(wb);
+
+    (void)ig_ab_pick_option(wb->ctx, (uint32_t)ai, info.selected_idx);
+    (void)wb_ab_save(wb);
+
+    /* Advance to next unpicked item, or next item in queue */
+    uint32_t next_idx = (uint32_t)ai;
+    if (n > 1u) {
+        bool found_unpicked = false;
+        for (uint32_t step = 1u; step < n; step++) {
+            uint32_t cand = ((uint32_t)ai + step) % n;
+            ig_ab_item_info_t ci;
+            if (ig_ab_item_info(wb->ctx, cand, &ci) && ci.picked_idx < 0) {
+                next_idx = cand;
+                found_unpicked = true;
+                break;
+            }
+        }
+        if (!found_unpicked) {
+            next_idx = ((uint32_t)ai + 1u) % n;
+        }
+    }
+    if (next_idx != (uint32_t)ai) {
+        wb_ab_jump_to(wb, next_idx, -1, true);
+    } else {
+        wb_ab_update_review_pill(wb);
+        wb_comments_rebuild_drawer(wb);
+    }
+}
+
+static void wb_ab_on_pin_btn(ig_ev_t *ev, void *ud) {
+    (void)ev;
+    wb_host_t *wb = (wb_host_t *)ud;
+    if (!wb || !wb->ctx) return;
+    wb->ab_pin_tag_mode         = true;
+    wb->reopen_review_after_pin = true;
+    wb_set_comment_mode(wb, true);
+}
+
+static void wb_on_drawer_tab_change(ig_ctx_t *ctx, int32_t idx, void *ud) {
+    (void)ctx;
+    wb_host_t *wb = (wb_host_t *)ud;
+    if (!wb) return;
+    wb->drawer_tab = (idx == 0) ? 0 : 1;
+    wb_ab_set_diff_visible(wb, wb->drawer_tab == 0 && !wb->ab_peeking && ig_ab_count(wb->ctx) > 0u);
+    wb_ab_update_review_pill(wb);
+    wb_comments_update_pins_badge(wb);
+    wb_comments_rebuild_drawer(wb);
+}
+
+static void wb_ab_toggle_review_sidebar(wb_host_t *wb) {
+    if (!wb || !wb->ctx || ig_ab_count(wb->ctx) == 0u) return;
+    if (wb->drawer_open && wb->drawer_tab == 0) {
+        wb_comments_set_drawer_open(wb, false);
+    } else {
+        wb->drawer_tab = 0;
+        if (!ig_sig_is_null(wb->drawer_tab_sig)) ig_sig_set_i32(wb->ctx, wb->drawer_tab_sig, 0);
+        wb_comments_set_drawer_open(wb, true);
+        wb_ab_schedule_sync(wb, true, false, true);
+    }
+    wb_ab_update_review_pill(wb);
+}
+
+static void wb_on_review_btn(ig_ev_t *ev, void *ud) {
+    (void)ev;
+    wb_ab_toggle_review_sidebar((wb_host_t *)ud);
+}
+
+static void wb_sync_ab_effect(ig_ctx_t *ctx, void *ud) {
+    wb_host_t *wb = (wb_host_t *)ud;
+    if (!ctx || !wb) return;
+    ig_sig_t vs = ig_ab_version_signal(ctx);
+    if (!ig_sig_is_null(vs)) (void)ig_sig_get_i32(ctx, vs);
+    (void)ig_sig_get_i32(ctx, ig_theme_signal(ctx));
+    wb_ab_update_review_pill(wb);
+    if (wb->diff_outline_count > 0u) {
+        wb_ab_rebuild_diff_outlines(wb);
+    }
+}
+
+static void wb_render_review_tab(wb_host_t *wb, float list_max_h) {
+    uint32_t n      = ig_ab_count(wb->ctx);
+    uint32_t picked = wb_ab_count_picked(wb->ctx);
+    int32_t  ai     = ig_ab_active_idx(wb->ctx);
+    ig_ab_item_info_t info;
+    if (n == 0u || ai < 0 || !ig_ab_item_info(wb->ctx, (uint32_t)ai, &info)) return;
+
+    ig_node_t sc = ig_build_scroll(wb->ctx, &(ig_scroll_t){
+        .scroll_y = true, .w = ig_pct(100.0f),
+    });
+    {
+        ig_layout_in_t sli = *ig_node_get_layout(wb->ctx, sc);
+        sli.max_h = ig_px(list_max_h);
+        ig_node_set_layout(wb->ctx, sc, &sli);
+    }
+
+    IG_MOUNT(wb->ctx, sc) {
+        IG_COL(&(ig_col_t){ .gap = ig_rem(0.60f), .w = ig_pct(100.0f) }) {
+            /* All-picked ready banner */
+            if (picked == n) {
+                char ready_txt[96];
+                snprintf(ready_txt, sizeof(ready_txt), "All %u picked \xE2\x80\x94 ready for agent", n);
+                IG_BOX(&(ig_box_t){
+                    .layout = { .dir = IG_DIR_ROW, .align_y = IG_CENTER, .gap = ig_rem(0.45f),
+                                .w = ig_pct(100.0f), .pad = ig_pad_xy_rem(0.65f, 0.45f) },
+                    .style  = { .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_SUCCESS_FG,
+                                .border_w = 1.0f, .radius_rem = 0.55f },
+                }) {
+                    IG_ICON(IG_ICON_CHECK, &(ig_icon_spec_t){ .size_rem = 0.95f, .fg_tok = IG_TOK_SUCCESS_FG });
+                    IG_TEXT(ready_txt, &(ig_text_t){
+                        .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_SUCCESS_FG, .wrap = true, .non_selectable = true,
+                    });
+                }
+            }
+
+            /* 1. Queue Header: < Prev | 1 / N · Title | Next > */
+            char q_hdr[144];
+            snprintf(q_hdr, sizeof(q_hdr), "%d / %u \xC2\xB7 %s", ai + 1, n, info.title);
+            IG_ROW(&(ig_row_t){ .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER, .gap = ig_rem(0.35f), .w = ig_pct(100.0f) }) {
+                IG_ICON_BUTTON(&(ig_icon_btn_t){
+                    .icon = IG_ICON_CHEVRON_LEFT, .a11y_label = "Previous review item",
+                    .variant = IG_BTN_SURFACE, .disabled = (n <= 1u),
+                    .on_click = wb_ab_on_prev_btn, .ud = wb,
+                });
+                IG_BOX(&(ig_box_t){
+                    .layout = { .dir = IG_DIR_COL, .w = ig_grow(1.0f), .gap = ig_rem(0.18f), .align_x = IG_CENTER },
+                }) {
+                    IG_TEXT(q_hdr, &(ig_text_t){
+                        .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_PRIMARY,
+                        .wrap = true, .align = IG_TEXT_CENTER, .non_selectable = true,
+                    });
+                    if (info.picked_idx >= 0) {
+                        IG_BADGE(&(ig_badge_t){ .text = "Picked", .tone = IG_TONE_SUCCESS });
+                    }
+                }
+                IG_ICON_BUTTON(&(ig_icon_btn_t){
+                    .icon = IG_ICON_CHEVRON_RIGHT, .a11y_label = "Next review item",
+                    .variant = IG_BTN_SURFACE, .disabled = (n <= 1u),
+                    .on_click = wb_ab_on_next_btn, .ud = wb,
+                });
+            }
+            if (info.description[0]) {
+                IG_TEXT(info.description, &(ig_text_t){
+                    .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true, .non_selectable = true,
+                });
+            }
+
+            /* 2. Option Cards Stack */
+            IG_COL(&(ig_col_t){ .gap = ig_rem(0.40f), .w = ig_pct(100.0f) }) {
+                for (uint32_t oi = 0u; oi < info.option_count; oi++) {
+                    bool is_sel    = ((int32_t)oi == info.selected_idx);
+                    bool is_picked = ((int32_t)oi == info.picked_idx);
+                    wb_ab_opt_cb_ud_t *ou = (wb_ab_opt_cb_ud_t *)ig_scope_alloc(
+                        wb->ctx, sizeof(wb_ab_opt_cb_ud_t));
+                    if (ou) { ou->wb = wb; ou->item_idx = (uint32_t)ai; ou->option_idx = (int32_t)oi; }
+
+                    char opt_a11y[128];
+                    snprintf(opt_a11y, sizeof(opt_a11y), "Option %u: %s%s",
+                             oi + 1u, info.options[oi], is_picked ? " (picked)" : "");
+
+                    ig_node_t card = ig_build_box(wb->ctx, &(ig_box_t){
+                        .layout = { .dir = IG_DIR_COL, .w = ig_pct(100.0f), .min_h = ig_rem(2.3f),
+                                    .pad = ig_pad_xy_rem(0.68f, 0.52f), .gap = ig_rem(0.22f) },
+                        .style  = { .bg_tok = is_sel ? IG_TOK_SURFACE_TINTED : IG_TOK_SURFACE_BASE,
+                                    .border_tok = is_sel ? IG_TOK_ACCENT_FG : IG_TOK_NONE,
+                                    .border_w = is_sel ? 1.5f : 0.0f,
+                                    .inner_rim = is_sel ? 0.12f : 0.0f,
+                                    .radius_rem = 0.55f },
+                        .role   = IG_A11Y_ROLE_BUTTON, .a11y_label = opt_a11y,
+                    });
+                    {
+                        ig_style_t cst = *ig_node_get_style(wb->ctx, card);
+                        cst.cursor = IG_CURSOR_POINTER;
+                        ig_node_set_style(wb->ctx, card, &cst);
+                    }
+                    ig_a11y_set_states(wb->ctx, card, IG_A11Y_STATE_FOCUSABLE, true);
+                    ig_a11y_set_states(wb->ctx, card, IG_A11Y_STATE_PRESSED, is_sel);
+                    ig_node_on(wb->ctx, card, IG_EV_CLICK, false, wb_ab_on_opt_click, ou);
+
+                    IG_INTO(card) {
+                        IG_ROW(&(ig_row_t){ .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER, .gap = ig_rem(0.35f), .w = ig_pct(100.0f) }) {
+                            IG_TEXT(info.options[oi], &(ig_text_t){
+                                .role = IG_TYPE_SMALL,
+                                .fg_tok = is_sel ? IG_TOK_ACCENT_FG : IG_TOK_FG_PRIMARY,
+                                .wrap = true, .non_selectable = true,
+                            });
+                            IG_ROW(&(ig_row_t){ .align_y = IG_CENTER, .gap = ig_rem(0.25f) }) {
+                                if (is_picked) {
+                                    IG_ICON(IG_ICON_CHECK, &(ig_icon_spec_t){
+                                        .size_rem = 0.85f, .fg_tok = IG_TOK_SUCCESS_FG,
+                                    });
+                                } else if (oi == 0u) {
+                                    IG_TEXT("Base", &(ig_text_t){
+                                        .role = IG_TYPE_CODE_SM, .fg_tok = IG_TOK_FG_TERTIARY, .non_selectable = true,
+                                    });
+                                }
+                            }
+                        }
+                        if (info.option_notes[oi][0]) {
+                            IG_TEXT(info.option_notes[oi], &(ig_text_t){
+                                .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY,
+                                .wrap = true, .non_selectable = true,
+                            });
+                        }
+                    }
+                }
+            }
+
+            /* 3. Action Row: Peek Original | Pick | Pin */
+            IG_ROW(&(ig_row_t){ .gap = ig_rem(0.35f), .wrap = true, .align_y = IG_CENTER, .w = ig_pct(100.0f) }) {
+                ig_node_t peek_btn = IG_BUTTON(&(ig_btn_t){
+                    .label = "Peek Original",
+                    .a11y_label = "Hold to peek Original baseline",
+                    .icon = IG_ICON_EYE,
+                    .variant = IG_BTN_SURFACE,
+                    .disabled = (info.selected_idx == 0),
+                });
+                if (info.selected_idx > 0 && ig_node_is_alive(wb->ctx, peek_btn)) {
+                    ig_node_on(wb->ctx, peek_btn, IG_EV_POINTER_DOWN,  false, wb_ab_on_peek_down, wb);
+                    ig_node_on(wb->ctx, peek_btn, IG_EV_POINTER_UP,    false, wb_ab_on_peek_up,   wb);
+                    ig_node_on(wb->ctx, peek_btn, IG_EV_POINTER_LEAVE, false, wb_ab_on_peek_up,   wb);
+                }
+                IG_BUTTON(&(ig_btn_t){
+                    .label = "Pick",
+                    .a11y_label = "Pick active option and advance",
+                    .icon = IG_ICON_CHECK,
+                    .variant = IG_BTN_SOLID,
+                    .on_click = wb_ab_on_pick_btn, .ud = wb,
+                });
+                IG_BUTTON(&(ig_btn_t){
+                    .label = "Pin",
+                    .a11y_label = "Drop review pin on active option",
+                    .icon = IG_ICON_MESSAGE,
+                    .variant = IG_BTN_SURFACE,
+                    .on_click = wb_ab_on_pin_btn, .ud = wb,
+                });
+            }
+
+            /* 4. Automatic Rich Diff Section (when viewing candidate > 0) */
+            if (info.selected_idx > 0) {
+                IG_BOX(&(ig_box_t){
+                    .layout = { .dir = IG_DIR_COL, .w = ig_pct(100.0f),
+                                .pad = ig_pad_xy_rem(0.68f, 0.55f), .gap = ig_rem(0.38f) },
+                    .style  = { .bg_tok = IG_TOK_SURFACE_BASE, .radius_rem = 0.55f },
+                }) {
+                    IG_ROW(&(ig_row_t){ .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER, .gap = ig_rem(0.35f), .w = ig_pct(100.0f), .wrap = true }) {
+                        IG_TEXT("Diff vs Original", &(ig_text_t){
+                            .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY, .non_selectable = true,
+                        });
+                        IG_TEXT(wb->ab_diff_summary[0] ? wb->ab_diff_summary : "Matches Original", &(ig_text_t){
+                            .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_ACCENT_FG, .non_selectable = true,
+                        });
+                    }
+                    if (wb->ab_diff_modified > 0u || wb->ab_diff_added > 0u || wb->ab_diff_moved > 0u) {
+                        IG_ROW(&(ig_row_t){ .gap = ig_rem(0.55f), .wrap = true, .align_y = IG_CENTER }) {
+                            if (wb->ab_diff_modified > 0u) {
+                                IG_TEXT("\xE2\x97\x8F Modified", &(ig_text_t){
+                                    .role = IG_TYPE_CODE_SM, .fg_tok = IG_TOK_ACCENT_FG, .non_selectable = true,
+                                });
+                            }
+                            if (wb->ab_diff_added > 0u) {
+                                IG_TEXT("\xE2\x97\x8F Added", &(ig_text_t){
+                                    .role = IG_TYPE_CODE_SM, .fg_tok = IG_TOK_SUCCESS_FG, .non_selectable = true,
+                                });
+                            }
+                            if (wb->ab_diff_moved > 0u) {
+                                IG_TEXT("\xE2\x97\x8F Moved/Resized", &(ig_text_t){
+                                    .role = IG_TYPE_CODE_SM, .fg_tok = IG_TOK_WARNING_FG, .non_selectable = true,
+                                });
+                            }
+                        }
+                    }
+                    for (uint32_t ti = 0u; ti < wb->ab_text_diff_count; ti++) {
+                        char diff_buf[512];
+                        ig_text_span_t spans[WB_DIFF_MAX_SPANS];
+                        uint32_t sp_n = 0u;
+                        wb_build_word_diff(wb->ab_text_diffs[ti].old_text,
+                                           wb->ab_text_diffs[ti].new_text,
+                                           diff_buf, sizeof(diff_buf),
+                                           spans, &sp_n, WB_DIFF_MAX_SPANS);
+                        if (diff_buf[0]) {
+                            ig_node_t tn = ig_build_text(wb->ctx, diff_buf, &(ig_text_t){
+                                .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true,
+                            });
+                            if (sp_n > 0u) ig_node_set_text_spans(wb->ctx, tn, spans, sp_n);
+                        }
+                    }
+                }
+            }
+
+            /* 5. Option-Scoped Pins & Sibling Option Pin Badges */
+            uint32_t cur_pin_n = 0u;
+            for (uint32_t ci = 0u; ci < wb->comment_count; ci++) {
+                const wb_comment_t *c = &wb->comments[ci];
+                if (strcmp(c->ab_id, info.id) == 0 && c->ab_option_idx == info.selected_idx &&
+                    (!c->resolved || wb->show_resolved)) {
+                    cur_pin_n++;
+                }
+            }
+
+            bool has_sib_pins = false;
+            for (uint32_t oi = 0u; oi < info.option_count; oi++) {
+                if ((int32_t)oi != info.selected_idx && wb_ab_count_option_pins(wb, info.id, (int32_t)oi) > 0u) {
+                    has_sib_pins = true;
+                    break;
+                }
+            }
+
+            if (cur_pin_n > 0u || has_sib_pins) {
+                IG_COL(&(ig_col_t){ .gap = ig_rem(0.38f), .w = ig_pct(100.0f) }) {
+                    char pin_hdr[96];
+                    snprintf(pin_hdr, sizeof(pin_hdr), "Pins on %s (%u)",
+                             info.options[info.selected_idx], cur_pin_n);
+                    IG_TEXT(pin_hdr, &(ig_text_t){
+                        .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .non_selectable = true,
+                    });
+
+                    for (uint32_t ci = 0u; ci < wb->comment_count; ci++) {
+                        const wb_comment_t *c = &wb->comments[ci];
+                        if (strcmp(c->ab_id, info.id) != 0 || c->ab_option_idx != info.selected_idx) continue;
+                        if (c->resolved && !wb->show_resolved) continue;
+
+                        wb_comment_cb_ud_t *cu = (wb_comment_cb_ud_t *)ig_scope_alloc(
+                            wb->ctx, sizeof(wb_comment_cb_ud_t));
+                        if (cu) { cu->wb = wb; cu->comment_id = c->id; }
+
+                        char pid[24], j_a11y[96], r_a11y[64];
+                        snprintf(pid, sizeof(pid), c->resolved ? "#%u Done" : "#%u", c->id);
+                        snprintf(j_a11y, sizeof(j_a11y), "Jump to option pin #%u", c->id);
+                        snprintf(r_a11y, sizeof(r_a11y), "%s option pin #%u", c->resolved ? "Reopen" : "Resolve", c->id);
+
+                        IG_BOX(&(ig_box_t){
+                            .layout = { .dir = IG_DIR_COL, .w = ig_pct(100.0f),
+                                        .pad = ig_pad_xy_rem(0.60f, 0.48f), .gap = ig_rem(0.28f) },
+                            .style  = { .bg_tok = IG_TOK_SURFACE_BASE, .radius_rem = 0.50f },
+                        }) {
+                            IG_ROW(&(ig_row_t){ .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER, .gap = ig_rem(0.30f), .w = ig_pct(100.0f) }) {
+                                IG_BADGE(&(ig_badge_t){
+                                    .text = pid,
+                                    .tone = c->resolved ? IG_TONE_SUCCESS : IG_TONE_WARNING,
+                                });
+                                IG_ROW(&(ig_row_t){ .gap = ig_rem(0.25f), .align_y = IG_CENTER }) {
+                                    IG_BUTTON(&(ig_btn_t){
+                                        .label = "Jump", .a11y_label = j_a11y,
+                                        .variant = IG_BTN_TINTED,
+                                        .on_click = wb_on_drawer_jump_btn, .ud = cu,
+                                    });
+                                    IG_BUTTON(&(ig_btn_t){
+                                        .label = c->resolved ? "Reopen" : "Resolve", .a11y_label = r_a11y,
+                                        .variant = IG_BTN_SURFACE,
+                                        .on_click = wb_on_thread_resolve_btn, .ud = cu,
+                                    });
+                                }
+                            }
+                            IG_TEXT(c->text, &(ig_text_t){
+                                .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true,
+                            });
+                        }
+                    }
+
+                    if (has_sib_pins) {
+                        IG_ROW(&(ig_row_t){ .gap = ig_rem(0.30f), .wrap = true, .align_y = IG_CENTER }) {
+                            for (uint32_t oi = 0u; oi < info.option_count; oi++) {
+                                if ((int32_t)oi == info.selected_idx) continue;
+                                uint32_t sp = wb_ab_count_option_pins(wb, info.id, (int32_t)oi);
+                                if (sp == 0u) continue;
+                                wb_ab_opt_cb_ud_t *ou = (wb_ab_opt_cb_ud_t *)ig_scope_alloc(
+                                    wb->ctx, sizeof(wb_ab_opt_cb_ud_t));
+                                if (ou) { ou->wb = wb; ou->item_idx = (uint32_t)ai; ou->option_idx = (int32_t)oi; }
+                                char slbl[96], sa11y[128];
+                                snprintf(slbl, sizeof(slbl), "%s (%u pin%s)", info.options[oi], sp, sp == 1u ? "" : "s");
+                                snprintf(sa11y, sizeof(sa11y), "Switch to %s with %u open pin%s",
+                                         info.options[oi], sp, sp == 1u ? "" : "s");
+                                IG_BUTTON(&(ig_btn_t){
+                                    .label = slbl, .a11y_label = sa11y,
+                                    .variant = IG_BTN_TINTED,
+                                    .on_click = wb_ab_on_opt_click, .ud = ou,
+                                });
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 static void wb_comments_rebuild_drawer(wb_host_t *wb) {
     if (!wb || !wb->ctx || !ig_node_is_alive(wb->ctx, wb->drawer_body)) return;
     if (!ig_scope_is_null(wb->drawer_scope)) {
@@ -2153,6 +3930,12 @@ static void wb_comments_rebuild_drawer(wb_host_t *wb) {
     float min_y = wb_toolbar_bottom_y(wb);
     float list_max_h = fmaxf(rem * 8.0f, wh - min_y - rem * 6.5f);
 
+    uint32_t ab_n = ig_ab_count(wb->ctx);
+    if (ab_n == 0u) wb->drawer_tab = 1;
+    if (!ig_sig_is_null(wb->drawer_tab_sig)) {
+        ig_sig_set_i32(wb->ctx, wb->drawer_tab_sig, wb->drawer_tab);
+    }
+
     wb->drawer_scope = ig_scope_create(wb->ctx, ig_scope_current(wb->ctx));
     ig_scope_push(wb->ctx, wb->drawer_scope);
 
@@ -2160,105 +3943,134 @@ static void wb_comments_rebuild_drawer(wb_host_t *wb) {
     char summary[64];
     snprintf(summary, sizeof(summary), "Comments (%u open)", open_n);
 
+    static const char *const k_drawer_tabs[2] = { "Review", "Pins" };
+
     IG_MOUNT(wb->ctx, wb->drawer_body) {
-        IG_ROW(&(ig_row_t){ .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER, .gap = ig_rem(0.4f), .w = ig_pct(100.0f), .wrap = true }) {
-            IG_TEXT(summary, &(ig_text_t){
-                .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_PRIMARY, .non_selectable = true,
-            });
-            IG_ROW(&(ig_row_t){ .align_y = IG_CENTER, .gap = ig_rem(0.25f) }) {
-                IG_BUTTON(&(ig_btn_t){
-                    .label = wb->show_resolved ? "Hide Done" : "Show Done",
-                    .a11y_label = wb->show_resolved ? "Hide resolved pins on canvas" : "Show resolved pins on canvas",
-                    .variant = IG_BTN_GHOST,
-                    .on_click = wb_on_drawer_toggle_resolved, .ud = wb,
+        if (ab_n > 0u) {
+            IG_ROW(&(ig_row_t){ .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER, .gap = ig_rem(0.4f), .w = ig_pct(100.0f), .wrap = true }) {
+                IG_SEGMENTED(&(ig_segmented_t){
+                    .labels = k_drawer_tabs, .count = 2u,
+                    .active = wb->drawer_tab_sig,
+                    .a11y_label = "Studio sidebar tab",
+                    .on_change = wb_on_drawer_tab_change, .ud = wb,
                 });
                 IG_ICON_BUTTON(&(ig_icon_btn_t){
-                    .icon = IG_ICON_CLOSE, .a11y_label = "Close comments drawer",
+                    .icon = IG_ICON_CLOSE, .a11y_label = "Close studio sidebar",
                     .variant = IG_BTN_GHOST, .on_click = wb_on_drawer_close_btn, .ud = wb,
                 });
             }
         }
 
-        ig_node_t sc = ig_build_scroll(wb->ctx, &(ig_scroll_t){
-            .scroll_y = true, .w = ig_pct(100.0f),
-        });
-        {
-            ig_layout_in_t sli = *ig_node_get_layout(wb->ctx, sc);
-            sli.max_h = ig_px(list_max_h);
-            ig_node_set_layout(wb->ctx, sc, &sli);
-        }
+        if (ab_n > 0u && wb->drawer_tab == 0) {
+            wb_render_review_tab(wb, list_max_h);
+        } else {
+            IG_ROW(&(ig_row_t){ .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER, .gap = ig_rem(0.4f), .w = ig_pct(100.0f), .wrap = true }) {
+                IG_TEXT(summary, &(ig_text_t){
+                    .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_PRIMARY, .non_selectable = true,
+                });
+                IG_ROW(&(ig_row_t){ .align_y = IG_CENTER, .gap = ig_rem(0.25f) }) {
+                    IG_BUTTON(&(ig_btn_t){
+                        .label = wb->show_resolved ? "Hide Done" : "Show Done",
+                        .a11y_label = wb->show_resolved ? "Hide resolved pins on canvas" : "Show resolved pins on canvas",
+                        .variant = IG_BTN_GHOST,
+                        .on_click = wb_on_drawer_toggle_resolved, .ud = wb,
+                    });
+                    if (ab_n == 0u) {
+                        IG_ICON_BUTTON(&(ig_icon_btn_t){
+                            .icon = IG_ICON_CLOSE, .a11y_label = "Close comments drawer",
+                            .variant = IG_BTN_GHOST, .on_click = wb_on_drawer_close_btn, .ud = wb,
+                        });
+                    }
+                }
+            }
 
-        IG_INTO(sc) {
-            IG_COL(&(ig_col_t){ .gap = ig_rem(0.50f), .w = ig_pct(100.0f) }) {
-                if (wb->comment_count == 0u) {
-                    IG_TEXT("No review comments yet. Click Comment (Ctrl+Shift+C) and click any element to drop a pin.",
-                             &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true });
-                } else {
-                    /* Render open comments first, then resolved comments */
-                    for (int pass = 0; pass < 2; pass++) {
-                        bool want_res = (pass == 1);
-                        for (uint32_t i = 0u; i < wb->comment_count; i++) {
-                            const wb_comment_t *c = &wb->comments[i];
-                            if (c->resolved != want_res) continue;
+            ig_node_t sc = ig_build_scroll(wb->ctx, &(ig_scroll_t){
+                .scroll_y = true, .w = ig_pct(100.0f),
+            });
+            {
+                ig_layout_in_t sli = *ig_node_get_layout(wb->ctx, sc);
+                sli.max_h = ig_px(list_max_h);
+                ig_node_set_layout(wb->ctx, sc, &sli);
+            }
 
-                            wb_comment_cb_ud_t *cu = (wb_comment_cb_ud_t *)ig_scope_alloc(
-                                wb->ctx, sizeof(wb_comment_cb_ud_t));
-                            if (cu) { cu->wb = wb; cu->comment_id = c->id; }
+            IG_INTO(sc) {
+                IG_COL(&(ig_col_t){ .gap = ig_rem(0.50f), .w = ig_pct(100.0f) }) {
+                    if (wb->comment_count == 0u) {
+                        IG_TEXT("No review comments yet. Click Comment (Ctrl+Shift+C) and click any element to drop a pin.",
+                                 &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true });
+                    } else {
+                        /* Render open comments first, then resolved comments */
+                        for (int pass = 0; pass < 2; pass++) {
+                            bool want_res = (pass == 1);
+                            for (uint32_t i = 0u; i < wb->comment_count; i++) {
+                                const wb_comment_t *c = &wb->comments[i];
+                                if (c->resolved != want_res) continue;
 
-                            char pid[24], meta[160], j_a11y[176], r_a11y[64], d_a11y[64];
-                            snprintf(pid, sizeof(pid), c->resolved ? "#%u Done" : "#%u", c->id);
-                            wb_format_target_header(c->target_kind, c->target_role, c->target_label,
-                                                    c->target_rect[2], c->target_rect[3], meta, sizeof(meta));
-                            snprintf(j_a11y, sizeof(j_a11y), "Jump to comment #%u on %s", c->id, c->route);
-                            snprintf(r_a11y, sizeof(r_a11y), "%s comment #%u", c->resolved ? "Reopen" : "Resolve", c->id);
-                            snprintf(d_a11y, sizeof(d_a11y), "Delete comment #%u", c->id);
+                                wb_comment_cb_ud_t *cu = (wb_comment_cb_ud_t *)ig_scope_alloc(
+                                    wb->ctx, sizeof(wb_comment_cb_ud_t));
+                                if (cu) { cu->wb = wb; cu->comment_id = c->id; }
 
-                            IG_BOX(&(ig_box_t){
-                                .layout = { .dir = IG_DIR_COL, .w = ig_pct(100.0f),
-                                            .pad = ig_pad_xy_rem(0.70f, 0.58f), .gap = ig_rem(0.32f) },
-                                .style  = { .bg_tok = IG_TOK_SURFACE_BASE,
-                                            .border_tok = IG_TOK_NONE, .border_w = 0.0f,
-                                            .radius_rem = 0.55f },
-                            }) {
-                                IG_ROW(&(ig_row_t){ .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER, .gap = ig_rem(0.35f), .w = ig_pct(100.0f), .wrap = true }) {
-                                    IG_BADGE(&(ig_badge_t){
-                                        .text = pid,
-                                        .tone = c->resolved ? IG_TONE_SUCCESS : IG_TONE_WARNING,
-                                    });
-                                    IG_TEXT(c->route, &(ig_text_t){
+                                char pid[24], meta[160], j_a11y[176], r_a11y[64], d_a11y[64];
+                                snprintf(pid, sizeof(pid), c->resolved ? "#%u Done" : "#%u", c->id);
+                                wb_format_target_header(c->target_kind, c->target_role, c->target_label,
+                                                        c->target_rect[2], c->target_rect[3], meta, sizeof(meta));
+                                snprintf(j_a11y, sizeof(j_a11y), "Jump to comment #%u on %s", c->id, c->route);
+                                snprintf(r_a11y, sizeof(r_a11y), "%s comment #%u", c->resolved ? "Reopen" : "Resolve", c->id);
+                                snprintf(d_a11y, sizeof(d_a11y), "Delete comment #%u", c->id);
+
+                                IG_BOX(&(ig_box_t){
+                                    .layout = { .dir = IG_DIR_COL, .w = ig_pct(100.0f),
+                                                .pad = ig_pad_xy_rem(0.70f, 0.58f), .gap = ig_rem(0.32f) },
+                                    .style  = { .bg_tok = IG_TOK_SURFACE_BASE,
+                                                .border_tok = IG_TOK_NONE, .border_w = 0.0f,
+                                                .radius_rem = 0.55f },
+                                }) {
+                                    IG_ROW(&(ig_row_t){ .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER, .gap = ig_rem(0.35f), .w = ig_pct(100.0f), .wrap = true }) {
+                                        IG_BADGE(&(ig_badge_t){
+                                            .text = pid,
+                                            .tone = c->resolved ? IG_TONE_SUCCESS : IG_TONE_WARNING,
+                                        });
+                                        IG_TEXT(c->route, &(ig_text_t){
+                                            .role = IG_TYPE_CODE, .fg_tok = IG_TOK_FG_SECONDARY, .monospace = true,
+                                        });
+                                    }
+                                    if (c->ab_id[0]) {
+                                        char ab_tag[160];
+                                        snprintf(ab_tag, sizeof(ab_tag), "A/B: %.64s \xC2\xB7 %.56s",
+                                                 c->ab_id, c->ab_option_label[0] ? c->ab_option_label : "Option");
+                                        IG_BADGE(&(ig_badge_t){ .text = ab_tag, .tone = IG_TONE_ACCENT });
+                                    }
+                                    IG_TEXT(meta, &(ig_text_t){
                                         .role = IG_TYPE_CODE, .fg_tok = IG_TOK_FG_SECONDARY, .monospace = true,
+                                        .overflow = IG_TEXT_ELLIPSIS, .non_selectable = true,
                                     });
-                                }
-                                IG_TEXT(meta, &(ig_text_t){
-                                    .role = IG_TYPE_CODE, .fg_tok = IG_TOK_FG_SECONDARY, .monospace = true,
-                                    .overflow = IG_TEXT_ELLIPSIS, .non_selectable = true,
-                                });
-                                IG_TEXT(c->text, &(ig_text_t){
-                                    .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true,
-                                });
-                                if (c->reply[0]) {
-                                    char rep_line[540];
-                                    snprintf(rep_line, sizeof(rep_line), "Reply: %.500s", c->reply);
-                                    IG_TEXT(rep_line, &(ig_text_t){
-                                        .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_ACCENT_FG, .wrap = true,
+                                    IG_TEXT(c->text, &(ig_text_t){
+                                        .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true,
                                     });
-                                }
-                                IG_ROW(&(ig_row_t){ .gap = ig_rem(0.30f), .wrap = true, .align_y = IG_CENTER }) {
-                                    IG_BUTTON(&(ig_btn_t){
-                                        .label = "Jump", .a11y_label = j_a11y,
-                                        .variant = IG_BTN_TINTED,
-                                        .on_click = wb_on_drawer_jump_btn, .ud = cu,
-                                    });
-                                    IG_BUTTON(&(ig_btn_t){
-                                        .label = c->resolved ? "Reopen" : "Resolve", .a11y_label = r_a11y,
-                                        .variant = IG_BTN_SURFACE,
-                                        .on_click = wb_on_thread_resolve_btn, .ud = cu,
-                                    });
-                                    IG_BUTTON(&(ig_btn_t){
-                                        .label = "Delete", .a11y_label = d_a11y,
-                                        .variant = IG_BTN_GHOST, .tone = IG_TONE_DANGER,
-                                        .on_click = wb_on_thread_delete_btn, .ud = cu,
-                                    });
+                                    if (c->reply[0]) {
+                                        char rep_line[540];
+                                        snprintf(rep_line, sizeof(rep_line), "Reply: %.500s", c->reply);
+                                        IG_TEXT(rep_line, &(ig_text_t){
+                                            .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_ACCENT_FG, .wrap = true,
+                                        });
+                                    }
+                                    IG_ROW(&(ig_row_t){ .gap = ig_rem(0.30f), .wrap = true, .align_y = IG_CENTER }) {
+                                        IG_BUTTON(&(ig_btn_t){
+                                            .label = "Jump", .a11y_label = j_a11y,
+                                            .variant = IG_BTN_TINTED,
+                                            .on_click = wb_on_drawer_jump_btn, .ud = cu,
+                                        });
+                                        IG_BUTTON(&(ig_btn_t){
+                                            .label = c->resolved ? "Reopen" : "Resolve", .a11y_label = r_a11y,
+                                            .variant = IG_BTN_SURFACE,
+                                            .on_click = wb_on_thread_resolve_btn, .ud = cu,
+                                        });
+                                        IG_BUTTON(&(ig_btn_t){
+                                            .label = "Delete", .a11y_label = d_a11y,
+                                            .variant = IG_BTN_GHOST, .tone = IG_TONE_DANGER,
+                                            .on_click = wb_on_thread_delete_btn, .ud = cu,
+                                        });
+                                    }
                                 }
                             }
                         }
@@ -2296,6 +4108,8 @@ static void wb_comments_set_drawer_open(wb_host_t *wb, bool open) {
         wb->drawer_last_open = false;
     }
     wb_comments_update_pins_badge(wb);
+    wb_ab_update_review_pill(wb);
+    wb_ab_set_diff_visible(wb, ig_ab_count(wb->ctx) > 0u && !wb->ab_peeking && wb->drawer_tab == 0);
 }
 
 static void wb_comments_position_pins(wb_host_t *wb) {
@@ -2364,6 +4178,19 @@ static void wb_comments_rebuild_pins(wb_host_t *wb) {
             const wb_comment_t *c = &wb->comments[i];
             if (!wb_routes_equal(c->route, cur_route)) continue;
             if (c->resolved && !wb->show_resolved) continue;
+            if (c->ab_id[0]) {
+                uint32_t ab_n = ig_ab_count(wb->ctx);
+                int32_t  ab_i = ig_ab_active_idx(wb->ctx);
+                ig_ab_item_info_t cur_ab;
+                if (ab_n == 0u || ab_i < 0 || (uint32_t)ab_i >= ab_n ||
+                    !ig_ab_item_info(wb->ctx, (uint32_t)ab_i, &cur_ab)) {
+                    continue;
+                }
+                int32_t vis_opt = wb->ab_peeking ? 0 : cur_ab.selected_idx;
+                if (strcmp(c->ab_id, cur_ab.id) != 0 || c->ab_option_idx != vis_opt) {
+                    continue;
+                }
+            }
 
             wb_comment_cb_ud_t *cu = (wb_comment_cb_ud_t *)ig_scope_alloc(
                 wb->ctx, sizeof(wb_comment_cb_ud_t));
@@ -2502,6 +4329,7 @@ static void wb_on_stage_layout(ig_ctx_t *ctx, ig_node_t node, ig_rect_t rect, vo
     wb->in_layout_cb = true;
     wb->tree_change_gen++;
     wb_comments_sync_route(wb, false);
+    if (wb->diff_outline_count > 0u) wb_ab_position_diff_outlines(wb);
     wb->in_layout_cb = false;
 }
 
@@ -2510,6 +4338,9 @@ static void wb_on_stage_scroll_cap(ig_ev_t *ev, void *ud) {
     wb_host_t *wb = (wb_host_t *)ud;
     if (wb && wb->pin_view_count > 0u) {
         wb_comments_position_pins(wb);
+    }
+    if (wb && wb->diff_outline_count > 0u) {
+        wb_ab_position_diff_outlines(wb);
     }
 }
 
@@ -2540,7 +4371,14 @@ static void wb_on_comment_btn(ig_ev_t *ev, void *ud) {
 static void wb_on_pins_btn(ig_ev_t *ev, void *ud) {
     (void)ev;
     wb_host_t *wb = (wb_host_t *)ud;
-    if (wb) wb_comments_set_drawer_open(wb, !wb->drawer_open);
+    if (!wb) return;
+    if (wb->drawer_open && wb->drawer_tab == 1) {
+        wb_comments_set_drawer_open(wb, false);
+    } else {
+        wb->drawer_tab = 1;
+        if (!ig_sig_is_null(wb->drawer_tab_sig)) ig_sig_set_i32(wb->ctx, wb->drawer_tab_sig, 1);
+        wb_comments_set_drawer_open(wb, true);
+    }
 }
 
 static void wb_sync_comment_effect(ig_ctx_t *ctx, void *ud) {
@@ -2577,8 +4415,10 @@ static void wb_on_ptr_down_cap(ig_ev_t *ev, void *ud) {
         wb_comments_close_thread(wb);
     }
     if (wb->drawer_open &&
+        !(wb->drawer_tab == 0 && ig_ab_count(wb->ctx) > 0u) &&
         !wb_node_is_descendant(ev->ctx, ev->target, wb->drawer_box) &&
-        !wb_node_is_descendant(ev->ctx, ev->target, wb->pins_btn)) {
+        !wb_node_is_descendant(ev->ctx, ev->target, wb->pins_btn) &&
+        !wb_node_is_descendant(ev->ctx, ev->target, wb->review_btn)) {
         wb_comments_set_drawer_open(wb, false);
     }
 
@@ -2588,6 +4428,12 @@ static void wb_on_ptr_down_cap(ig_ev_t *ev, void *ud) {
         ev->stop_propagation = true;
         ev->prevent_default  = true;
     }
+}
+
+static void wb_on_ptr_up_cap(ig_ev_t *ev, void *ud) {
+    (void)ev;
+    wb_host_t *wb = (wb_host_t *)ud;
+    if (wb && wb->ab_peeking) wb_ab_end_peek(wb);
 }
 
 static void wb_on_ptr_leave(ig_ev_t *ev, void *ud) {
@@ -2632,6 +4478,8 @@ static void wb_on_backend_ready(ig_wl_backend_t *be, ig_ctx_t *ctx, ig_win_t win
     }
     wb_comments_sync_route(wb, true);
     wb_comments_update_pins_badge(wb);
+    wb_ab_update_review_pill(wb);
+    wb_ab_set_diff_visible(wb, ig_ab_count(wb->ctx) > 0u && !wb->ab_peeking && wb->drawer_tab == 0);
 }
 
 static void wb_on_reload_btn(ig_ev_t *ev, void *ud) {
@@ -2761,6 +4609,10 @@ static void wb_sync_viewport_effect(ig_ctx_t *ctx, void *ud) {
         wb->pins_need_sync_frames = 2u;
         wb_schedule_pin_sync(wb, false, true, 0u);
     }
+    if (ig_ab_count(ctx) > 0u) {
+        wb->ab_base_valid = false;
+        wb_ab_schedule_sync(wb, true, false, wb->drawer_open && wb->drawer_tab == 0);
+    }
 }
 
 static void wb_on_key_cap(ig_ev_t *ev, void *ud) {
@@ -2772,6 +4624,44 @@ static void wb_on_key_cap(ig_ev_t *ev, void *ud) {
         ev->stop_propagation = true;
         ev->prevent_default  = true;
         return;
+    }
+    if (!ig_focus_is_text_input(ev->ctx)) {
+        if ((ev->mods & IG_MOD_CTRL) != 0u && (ev->mods & IG_MOD_SHIFT) != 0u && ch == 'a') {
+            if (ig_ab_count(ev->ctx) > 0u) {
+                wb_ab_toggle_review_sidebar(wb);
+                ev->stop_propagation = true;
+                ev->prevent_default  = true;
+                return;
+            }
+        }
+        if ((ev->mods & IG_MOD_ALT) != 0u && (ev->mods & (IG_MOD_CTRL | IG_MOD_SUPER)) == 0u &&
+            ig_ab_count(ev->ctx) > 0u) {
+            if (ch >= '1' && ch <= '6') {
+                int32_t opt = (int32_t)(ch - '1');
+                int32_t ai  = ig_ab_active_idx(ev->ctx);
+                ig_ab_item_info_t info;
+                if (ai >= 0 && ig_ab_item_info(ev->ctx, (uint32_t)ai, &info) && (uint32_t)opt < info.option_count) {
+                    if (wb->ab_peeking) wb_ab_end_peek(wb);
+                    (void)ig_ab_set_option(ev->ctx, (uint32_t)ai, opt);
+                    (void)wb_ab_save(wb);
+                    wb_ab_update_review_pill(wb);
+                    wb_ab_schedule_sync(wb, true, false, true);
+                    ev->stop_propagation = true;
+                    ev->prevent_default  = true;
+                    return;
+                }
+            } else if (ch == '[') {
+                wb_ab_on_prev_btn(ev, wb);
+                ev->stop_propagation = true;
+                ev->prevent_default  = true;
+                return;
+            } else if (ch == ']') {
+                wb_ab_on_next_btn(ev, wb);
+                ev->stop_propagation = true;
+                ev->prevent_default  = true;
+                return;
+            }
+        }
     }
     if (ev->key == IG_KEY_ESCAPE) {
         if (wb->composer_open) {
@@ -2815,6 +4705,47 @@ static void wb_on_key_cap(ig_ev_t *ev, void *ud) {
     }
 }
 
+static void wb_compact_toolbar_btn(ig_ctx_t *ctx, ig_node_t btn, ig_color_tok_t fg_tok) {
+    if (!ctx || !ig_node_is_alive(ctx, btn)) return;
+    ig_layout_in_t li = *ig_node_get_layout(ctx, btn);
+    li.gap_x = ig_rem(0.30f);
+    li.pad   = ig_pad_xy_rem(0.52f, 0.16f);
+    li.min_w = ig_rem(2.02f); /* >= 24.2px at 12px font (WCAG 2.5.8) */
+    li.min_h = ig_rem(2.02f);
+    ig_node_set_layout(ctx, btn, &li);
+    for (ig_node_t ch = ig_node_first_child(ctx, btn);
+         !ig_node_is_null(ch);
+         ch = ig_node_next_sibling(ctx, ch)) {
+        ig_node_kind_t k = ig_node_kind(ctx, ch);
+        if (k == IG_NODE_TEXT) {
+            ig_node_set_text_style(ctx, ch, IG_TYPE_SMALL, fg_tok,
+                                   ig_rgba(0.0f, 0.0f, 0.0f, 0.0f), true);
+        } else if (k == IG_NODE_VECTOR) {
+            ig_layout_in_t vli = *ig_node_get_layout(ctx, ch);
+            vli.width  = ig_rem(0.88f);
+            vli.height = ig_rem(0.88f);
+            ig_node_set_layout(ctx, ch, &vli);
+        }
+    }
+}
+
+static void wb_compact_toolbar_seg(ig_ctx_t *ctx, ig_node_t seg) {
+    if (!ctx || !ig_node_is_alive(ctx, seg)) return;
+    ig_layout_in_t sli = *ig_node_get_layout(ctx, seg);
+    sli.pad   = ig_pad_rem(0.12f);
+    sli.gap_x = ig_rem(0.10f);
+    ig_node_set_layout(ctx, seg, &sli);
+    for (ig_node_t ch = ig_node_first_child(ctx, seg);
+         !ig_node_is_null(ch);
+         ch = ig_node_next_sibling(ctx, ch)) {
+        ig_layout_in_t bli = *ig_node_get_layout(ctx, ch);
+        bli.pad   = ig_pad_xy_rem(0.50f, 0.14f);
+        bli.min_w = ig_rem(2.02f); /* >= 24.2px at 12px font (WCAG 2.5.8) */
+        bli.min_h = ig_rem(2.02f);
+        ig_node_set_layout(ctx, ch, &bli);
+    }
+}
+
 static void wb_mount(ig_ctx_t *ctx, ig_win_t win, void *ud) {
     wb_host_t *wb = (wb_host_t *)ud;
     wb->ctx               = ctx;
@@ -2835,9 +4766,14 @@ static void wb_mount(ig_ctx_t *ctx, ig_win_t win, void *ud) {
     wb->comment_label_sig = ig_sig_str(ctx, "Comment");
     wb->pins_label_sig    = ig_sig_str(ctx, "Pins (0)");
     wb->composer_ctx_sig  = ig_sig_str(ctx, "");
+    wb->composer_ab_sig   = ig_sig_str(ctx, "");
+    wb->drawer_tab_sig    = ig_sig_i32(ctx, 0);
+    wb->review_label_sig  = ig_sig_str(ctx, "Review 0/0");
     wb->composer_doc      = ig_doc_create(ctx, "");
     snprintf(wb->last_route, sizeof(wb->last_route), "#/");
 
+    ig_ab_enable(ctx, true);
+    wb_ab_load(wb);
     wb_comments_load(wb);
 
     static const char *const k_bp_labels[5]   = { "Full", "XS", "SM", "MD", "LG" };
@@ -2851,44 +4787,63 @@ static void wb_mount(ig_ctx_t *ctx, ig_win_t win, void *ud) {
             .style  = { .bg_tok = IG_TOK_SURFACE_BASE },
             .role   = IG_A11Y_ROLE_REGION, .a11y_label = "Igni Workbench",
         }) {
-            /* Top Workbench Toolbar (single crisp row at 1280px; wraps cleanly on narrow windows) */
+            /* Top Workbench Toolbar (slim single crisp row at 1280px; wraps cleanly on narrow windows) */
             IG_BOX(&(ig_box_t){
                 .layout = { .dir = IG_DIR_ROW, .wrap = true, .align_x = IG_SPACE_BETWEEN,
-                            .align_y = IG_CENTER, .gap = ig_rem(0.45f),
-                            .pad = ig_pad_xy_rem(0.75f, 0.38f), .w = ig_pct(100.0f), .no_shrink = true },
+                            .align_y = IG_CENTER, .gap = ig_rem(0.32f),
+                            .pad = ig_pad_xy_rem(0.60f, 0.22f), .w = ig_pct(100.0f), .no_shrink = true },
                 .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_BORDER_SUBTLE, .border_w = 1.0f },
                 .role   = IG_A11Y_ROLE_TOOLBAR, .a11y_label = "Workbench toolbar",
             }) {
                 wb->toolbar_node = ig_builder_parent(ctx);
-                IG_ROW(&(ig_row_t){ .gap = ig_rem(0.45f), .align_y = IG_CENTER, .wrap = true }) {
-                    IG_BADGE(&(ig_badge_t){ .text = "WORKBENCH", .tone = IG_TONE_ACCENT });
+                IG_ROW(&(ig_row_t){ .gap = ig_rem(0.35f), .align_y = IG_CENTER, .wrap = true }) {
+                    ig_node_t wb_badge = IG_BADGE(&(ig_badge_t){ .text = "WORKBENCH", .tone = IG_TONE_ACCENT });
+                    if (ig_node_is_alive(ctx, wb_badge)) {
+                        ig_layout_in_t bli = *ig_node_get_layout(ctx, wb_badge);
+                        bli.pad = ig_pad_xy_rem(0.42f, 0.12f);
+                        ig_node_set_layout(ctx, wb_badge, &bli);
+                    }
                     IG_TEXT_BIND(wb->status_sig, &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY });
                 }
-                IG_ROW(&(ig_row_t){ .gap = ig_rem(0.35f), .wrap = true, .align_y = IG_CENTER }) {
-                    IG_SEGMENTED(&(ig_segmented_t){
+                IG_ROW(&(ig_row_t){ .gap = ig_rem(0.24f), .wrap = true, .align_y = IG_CENTER }) {
+                    ig_node_t bp_seg = IG_SEGMENTED(&(ig_segmented_t){
                         .labels = k_bp_labels, .count = 5u,
                         .active = wb->bp_sig,
                         .a11y_label = "Viewport preview width",
                     });
-                    IG_SEGMENTED(&(ig_segmented_t){
+                    wb_compact_toolbar_seg(ctx, bp_seg);
+                    ig_node_t zm_seg = IG_SEGMENTED(&(ig_segmented_t){
                         .labels = k_zoom_labels, .count = 3u,
                         .active = wb->zoom_sig,
                         .a11y_label = "Font scale",
                         .on_change = wb_on_zoom_change, .ud = wb,
                     });
-                    IG_BUTTON(&(ig_btn_t){ .label = "Reload", .icon = IG_ICON_ZAP, .variant = IG_BTN_SOLID, .on_click = wb_on_reload_btn, .ud = wb });
+                    wb_compact_toolbar_seg(ctx, zm_seg);
+                    ig_node_t reload_btn = IG_BUTTON(&(ig_btn_t){ .label = "Reload", .icon = IG_ICON_ZAP, .variant = IG_BTN_SOLID, .on_click = wb_on_reload_btn, .ud = wb });
+                    wb_compact_toolbar_btn(ctx, reload_btn, IG_TOK_ACCENT_ON);
                     wb->insp_btn = IG_BUTTON(&(ig_btn_t){ .label_sig = wb->insp_label_sig, .icon = IG_ICON_EYE, .variant = IG_BTN_SURFACE, .on_click = wb_on_insp_btn, .ud = wb });
+                    wb_compact_toolbar_btn(ctx, wb->insp_btn, IG_TOK_FG_PRIMARY);
                     wb->comment_btn = IG_BUTTON(&(ig_btn_t){
                         .label_sig = wb->comment_label_sig, .a11y_label = "Comment (Ctrl+Shift+C)",
                         .icon = IG_ICON_MESSAGE, .variant = IG_BTN_SURFACE,
                         .on_click = wb_on_comment_btn, .ud = wb,
                     });
+                    wb_compact_toolbar_btn(ctx, wb->comment_btn, IG_TOK_FG_PRIMARY);
+                    wb->review_btn = IG_BUTTON(&(ig_btn_t){
+                        .label_sig = wb->review_label_sig, .a11y_label = "A/B Review mode (Ctrl+Shift+A)",
+                        .icon = IG_ICON_LAYERS, .variant = IG_BTN_SURFACE,
+                        .on_click = wb_on_review_btn, .ud = wb,
+                    });
+                    wb_compact_toolbar_btn(ctx, wb->review_btn, IG_TOK_FG_PRIMARY);
+                    ig_node_set_display(ctx, wb->review_btn, IG_DISPLAY_NONE);
                     wb->pins_btn = IG_BUTTON(&(ig_btn_t){
                         .label_sig = wb->pins_label_sig, .a11y_label = "Review comments list",
                         .variant = IG_BTN_SURFACE,
                         .on_click = wb_on_pins_btn, .ud = wb,
                     });
-                    IG_BUTTON(&(ig_btn_t){ .label = "Theme", .icon = IG_ICON_SUN_MOON, .variant = IG_BTN_GHOST, .on_click = wb_on_theme_btn });
+                    wb_compact_toolbar_btn(ctx, wb->pins_btn, IG_TOK_FG_PRIMARY);
+                    ig_node_t theme_btn = IG_BUTTON(&(ig_btn_t){ .label = "Theme", .icon = IG_ICON_SUN_MOON, .variant = IG_BTN_GHOST, .on_click = wb_on_theme_btn });
+                    wb_compact_toolbar_btn(ctx, theme_btn, IG_TOK_FG_PRIMARY);
                 }
             }
 
@@ -2998,6 +4953,20 @@ static void wb_mount(ig_ctx_t *ctx, ig_win_t win, void *ud) {
                 ig_node_set_pointer_events(ctx, pt, IG_PE_NONE);
             }
 
+            /* 3b. Automatic A/B Scene-Graph Diff Outlines Layer (non-blocking IG_PE_NONE, below pins & drawer) */
+            wb->diff_layer = ig_build_box(ctx, &(ig_box_t){ 0 });
+            {
+                ig_layout_in_t dli = ig_layout_in_default();
+                dli.display = IG_DISPLAY_NONE;
+                dli.pos     = IG_POS_ABSOLUTE;
+                dli.inset_x = ig_px(0.0f);
+                dli.inset_y = ig_px(0.0f);
+                dli.width   = ig_pct(100.0f);
+                dli.height  = ig_pct(100.0f);
+                ig_node_set_layout(ctx, wb->diff_layer, &dli);
+                ig_node_set_pointer_events(ctx, wb->diff_layer, IG_PE_NONE);
+            }
+
             /* 4. Anchored numbered pin bubbles container */
             wb->pins_layer = ig_build_box(ctx, &(ig_box_t){ 0 });
             {
@@ -3038,6 +5007,13 @@ static void wb_mount(ig_ctx_t *ctx, ig_win_t win, void *ud) {
                     .role = IG_TYPE_CODE, .fg_tok = IG_TOK_FG_SECONDARY, .monospace = true,
                     .overflow = IG_TEXT_ELLIPSIS, .non_selectable = true,
                 });
+                wb->composer_ab_row = ig_build_row(ctx, &(ig_row_t){
+                    .align_y = IG_CENTER, .gap = ig_rem(0.35f), .w = ig_pct(100.0f),
+                });
+                ig_node_set_display(ctx, wb->composer_ab_row, IG_DISPLAY_NONE);
+                IG_INTO(wb->composer_ab_row) {
+                    IG_BADGE(&(ig_badge_t){ .label_sig = wb->composer_ab_sig, .tone = IG_TONE_ACCENT });
+                }
                 wb->composer_tf = IG_TEXTAREA(&(ig_textarea_t){
                     .doc             = wb->composer_doc,
                     .placeholder     = "Add a review note...",
@@ -3117,6 +5093,7 @@ static void wb_mount(ig_ctx_t *ctx, ig_win_t win, void *ud) {
     (void)ig_effect_create(ctx, wb_sync_viewport_effect, wb);
     (void)ig_effect_create(ctx, wb_sync_insp_effect,     wb);
     (void)ig_effect_create(ctx, wb_sync_comment_effect,  wb);
+    (void)ig_effect_create(ctx, wb_sync_ab_effect,       wb);
     ig_node_on_layout(ctx, wb->stage_node, wb_on_stage_layout, wb);
     ig_node_on(ctx, wb->stage_node, IG_EV_SCROLL,  true,  wb_on_stage_scroll_cap,   wb);
     ig_node_on(ctx, wb->stage_node, IG_EV_CLICK,   true,  wb_on_stage_click_cap,    wb);
@@ -3125,12 +5102,15 @@ static void wb_mount(ig_ctx_t *ctx, ig_win_t win, void *ud) {
     ig_node_on(ctx, root, IG_EV_KEY_DOWN,      true,  wb_on_key_cap,           wb);
     ig_node_on(ctx, root, IG_EV_POINTER_MOVE,  true,  wb_on_ptr_move_cap,      wb);
     ig_node_on(ctx, root, IG_EV_POINTER_DOWN,  true,  wb_on_ptr_down_cap,      wb);
+    ig_node_on(ctx, root, IG_EV_POINTER_UP,    true,  wb_on_ptr_up_cap,        wb);
     ig_node_on(ctx, root, IG_EV_POINTER_LEAVE, false, wb_on_ptr_leave,         wb);
     ig_node_on(ctx, root, IG_EV_NAV_BACK,      false, wb_on_win_nav_bubble,    wb);
     ig_node_on(ctx, root, IG_EV_NAV_FORWARD,   false, wb_on_win_nav_bubble,    wb);
     wb_init_inotify(wb);
     (void)wb_load_module(wb, false);
     wb_comments_update_pins_badge(wb);
+    wb_ab_update_review_pill(wb);
+    wb_ab_set_diff_visible(wb, ig_ab_count(wb->ctx) > 0u && !wb->ab_peeking && wb->drawer_tab == 0);
 }
 
 static void wb_json_escape(ig_str_buf_t *out, const char *s) {
@@ -3186,6 +5166,215 @@ static void wb_settle_now(wb_host_t *wb) {
 static bool wb_on_ctl_cmd(ig_ctx_t *ctx, const char *line, ig_str_buf_t *resp, void *ud) {
     wb_host_t *wb = (wb_host_t *)ud;
     if (!wb || !line) return false;
+
+    if (strcmp(line, "ab") == 0 || strcmp(line, "ab --pending") == 0) {
+        bool only_pending = (strstr(line, "--pending") != NULL);
+        wb_settle_now(wb);
+        if (ig_ab_count(ctx) > 0u) wb_ab_compute_diff(wb);
+
+        uint32_t total  = ig_ab_count(ctx);
+        uint32_t picked = wb_ab_count_picked(ctx);
+        uint32_t pend   = (total >= picked) ? (total - picked) : 0u;
+        int32_t  act    = ig_ab_active_idx(ctx);
+
+        char head[192];
+        snprintf(head, sizeof(head),
+                 "{\"ok\":true,\"count\":%u,\"picked_count\":%u,\"pending_count\":%u,\"active_idx\":%d,\"items\":[",
+                 total, picked, pend, act);
+        ig_str_buf_set_cstr(resp, head);
+
+        uint32_t written = 0u;
+        for (uint32_t i = 0u; i < total; i++) {
+            ig_ab_item_info_t info;
+            if (!ig_ab_item_info(ctx, i, &info)) continue;
+            if (only_pending && info.picked_idx >= 0) continue;
+            if (written > 0u) ig_str_buf_append_cstr(resp, ",");
+            written++;
+
+            char ibuf[128];
+            snprintf(ibuf, sizeof(ibuf), "{\"idx\":%u,\"id\":", i);
+            ig_str_buf_append_cstr(resp, ibuf);
+            wb_json_escape(resp, info.id);
+            ig_str_buf_append_cstr(resp, ",\"title\":");
+            wb_json_escape(resp, info.title);
+            ig_str_buf_append_cstr(resp, ",\"description\":");
+            wb_json_escape(resp, info.description);
+            ig_str_buf_append_cstr(resp, ",\"route\":");
+            wb_json_escape(resp, info.route);
+            ig_str_buf_append_cstr(resp, ",\"scroll_to\":");
+            wb_json_escape(resp, info.scroll_to);
+
+            const char *sel_lbl = (info.selected_idx >= 0 && (uint32_t)info.selected_idx < info.option_count)
+                                ? info.options[info.selected_idx] : "";
+            const char *pk_lbl  = (info.picked_idx >= 0 && (uint32_t)info.picked_idx < info.option_count)
+                                ? info.options[info.picked_idx] : "";
+            snprintf(ibuf, sizeof(ibuf), ",\"selected_idx\":%d,\"selected_label\":", info.selected_idx);
+            ig_str_buf_append_cstr(resp, ibuf);
+            wb_json_escape(resp, sel_lbl);
+            snprintf(ibuf, sizeof(ibuf), ",\"picked_idx\":%d,\"picked_label\":", info.picked_idx);
+            ig_str_buf_append_cstr(resp, ibuf);
+            wb_json_escape(resp, pk_lbl);
+
+            const char *ds = ((int32_t)i == act) ? wb->ab_diff_summary
+                           : (info.selected_idx == 0 ? "Original" : "");
+            ig_str_buf_append_cstr(resp, ",\"diff_summary\":");
+            wb_json_escape(resp, ds);
+
+            if ((int32_t)i == act) {
+                snprintf(ibuf, sizeof(ibuf),
+                         ",\"diff\":{\"modified\":%u,\"added\":%u,\"moved\":%u,\"text_diffs\":%u}",
+                         wb->ab_diff_modified, wb->ab_diff_added, wb->ab_diff_moved, wb->ab_text_diff_count);
+                ig_str_buf_append_cstr(resp, ibuf);
+            }
+
+            ig_str_buf_append_cstr(resp, ",\"options\":[");
+            for (uint32_t oi = 0u; oi < info.option_count; oi++) {
+                if (oi > 0u) ig_str_buf_append_cstr(resp, ",");
+                uint32_t pins_n = wb_ab_count_option_pins(wb, info.id, (int32_t)oi);
+                snprintf(ibuf, sizeof(ibuf), "{\"idx\":%u,\"label\":", oi);
+                ig_str_buf_append_cstr(resp, ibuf);
+                wb_json_escape(resp, info.options[oi]);
+                ig_str_buf_append_cstr(resp, ",\"note\":");
+                wb_json_escape(resp, info.option_notes[oi]);
+                snprintf(ibuf, sizeof(ibuf), ",\"pin_count\":%u}", pins_n);
+                ig_str_buf_append_cstr(resp, ibuf);
+            }
+            ig_str_buf_append_cstr(resp, "]}");
+        }
+        ig_str_buf_append_cstr(resp, "]}\n");
+        return true;
+    }
+
+    if (strncmp(line, "ab-select ", 10) == 0) {
+        const char *p = line + 10;
+        while (*p && isspace((unsigned char)*p)) p++;
+        char tok1[128] = "", tok2[64] = "";
+        size_t t1 = 0u;
+        while (*p && !isspace((unsigned char)*p) && t1 + 1u < sizeof(tok1)) tok1[t1++] = *p++;
+        tok1[t1] = '\0';
+        while (*p && isspace((unsigned char)*p)) p++;
+        size_t t2 = 0u;
+        while (*p && !isspace((unsigned char)*p) && t2 + 1u < sizeof(tok2)) tok2[t2++] = *p++;
+        tok2[t2] = '\0';
+
+        int32_t idx = wb_ab_resolve_id_or_idx(ctx, tok1);
+        if (idx < 0) {
+            ig_str_buf_set_cstr(resp, "{\"ok\":false,\"error\":\"A/B item not found\"}\n");
+            return true;
+        }
+        ig_ab_item_info_t info;
+        (void)ig_ab_item_info(ctx, (uint32_t)idx, &info);
+        int32_t opt_idx = -1;
+        if (tok2[0]) {
+            char *ep = NULL;
+            long v = strtol(tok2, &ep, 10);
+            if (!ep || ep == tok2 || *ep != '\0' || v < 0L || (uint32_t)v >= info.option_count) {
+                ig_str_buf_set_cstr(resp, "{\"ok\":false,\"error\":\"invalid option_idx\"}\n");
+                return true;
+            }
+            opt_idx = (int32_t)v;
+        }
+
+        if (wb->ab_peeking) wb_ab_end_peek(wb);
+        ig_ab_set_active_idx(ctx, idx);
+        if (opt_idx >= 0) (void)ig_ab_set_option(ctx, (uint32_t)idx, opt_idx);
+        (void)ig_ab_item_info(ctx, (uint32_t)idx, &info);
+
+        wb->drawer_tab = 0;
+        if (!ig_sig_is_null(wb->drawer_tab_sig)) ig_sig_set_i32(ctx, wb->drawer_tab_sig, 0);
+        if (!wb->drawer_open) wb_comments_set_drawer_open(wb, true);
+        if (info.route[0]) {
+            char cur_r[128];
+            wb_current_route(wb, cur_r, sizeof(cur_r));
+            if (!wb_routes_equal(cur_r, info.route)) wb_navigate_to_route(wb, info.route);
+        }
+        wb_settle_now(wb);
+        wb_ab_scroll_to_active(wb);
+        wb_ab_compute_diff(wb);
+        wb_comments_rebuild_pins(wb);
+        wb_ab_update_review_pill(wb);
+        wb_comments_rebuild_drawer(wb);
+        wb_settle_now(wb);
+        (void)wb_ab_save(wb);
+
+        char head[192];
+        snprintf(head, sizeof(head),
+                 "{\"ok\":true,\"idx\":%d,\"id\":", idx);
+        ig_str_buf_set_cstr(resp, head);
+        wb_json_escape(resp, info.id);
+        snprintf(head, sizeof(head), ",\"selected_idx\":%d,\"selected_label\":", info.selected_idx);
+        ig_str_buf_append_cstr(resp, head);
+        wb_json_escape(resp, info.options[info.selected_idx]);
+        ig_str_buf_append_cstr(resp, ",\"diff_summary\":");
+        wb_json_escape(resp, wb->ab_diff_summary);
+        snprintf(head, sizeof(head),
+                 ",\"modified\":%u,\"added\":%u,\"moved\":%u,\"text_diffs\":%u}\n",
+                 wb->ab_diff_modified, wb->ab_diff_added, wb->ab_diff_moved, wb->ab_text_diff_count);
+        ig_str_buf_append_cstr(resp, head);
+        return true;
+    }
+
+    if (strncmp(line, "ab-pick ", 8) == 0) {
+        const char *p = line + 8;
+        while (*p && isspace((unsigned char)*p)) p++;
+        char tok1[128] = "", tok2[64] = "";
+        size_t t1 = 0u;
+        while (*p && !isspace((unsigned char)*p) && t1 + 1u < sizeof(tok1)) tok1[t1++] = *p++;
+        tok1[t1] = '\0';
+        while (*p && isspace((unsigned char)*p)) p++;
+        size_t t2 = 0u;
+        while (*p && !isspace((unsigned char)*p) && t2 + 1u < sizeof(tok2)) tok2[t2++] = *p++;
+        tok2[t2] = '\0';
+
+        int32_t idx = wb_ab_resolve_id_or_idx(ctx, tok1);
+        if (idx < 0) {
+            ig_str_buf_set_cstr(resp, "{\"ok\":false,\"error\":\"A/B item not found\"}\n");
+            return true;
+        }
+        ig_ab_item_info_t info;
+        (void)ig_ab_item_info(ctx, (uint32_t)idx, &info);
+        int32_t opt_idx = info.selected_idx;
+        if (tok2[0]) {
+            char *ep = NULL;
+            long v = strtol(tok2, &ep, 10);
+            if (!ep || ep == tok2 || *ep != '\0' || v < 0L || (uint32_t)v >= info.option_count) {
+                ig_str_buf_set_cstr(resp, "{\"ok\":false,\"error\":\"invalid option_idx\"}\n");
+                return true;
+            }
+            opt_idx = (int32_t)v;
+        }
+        if (wb->ab_peeking) wb_ab_end_peek(wb);
+        (void)ig_ab_pick_option(ctx, (uint32_t)idx, opt_idx);
+        (void)wb_ab_save(wb);
+        (void)ig_ab_item_info(ctx, (uint32_t)idx, &info);
+        wb_ab_update_review_pill(wb);
+        if (wb->drawer_open && wb->drawer_tab == 0) wb_comments_rebuild_drawer(wb);
+        wb_settle_now(wb);
+
+        char head[160];
+        snprintf(head, sizeof(head), "{\"ok\":true,\"idx\":%d,\"id\":", idx);
+        ig_str_buf_set_cstr(resp, head);
+        wb_json_escape(resp, info.id);
+        snprintf(head, sizeof(head), ",\"picked_idx\":%d,\"picked_label\":", info.picked_idx);
+        ig_str_buf_append_cstr(resp, head);
+        wb_json_escape(resp, (info.picked_idx >= 0) ? info.options[info.picked_idx] : "");
+        snprintf(head, sizeof(head), ",\"picked_count\":%u,\"count\":%u}\n",
+                 wb_ab_count_picked(ctx), ig_ab_count(ctx));
+        ig_str_buf_append_cstr(resp, head);
+        return true;
+    }
+
+    if (strcmp(line, "ab-clear") == 0) {
+        ig_ab_clear_picks(ctx);
+        (void)wb_ab_save(wb);
+        wb_ab_update_review_pill(wb);
+        if (wb->drawer_open && wb->drawer_tab == 0) wb_comments_rebuild_drawer(wb);
+        wb_settle_now(wb);
+        char out[96];
+        snprintf(out, sizeof(out), "{\"ok\":true,\"picked_count\":0,\"count\":%u}\n", ig_ab_count(ctx));
+        ig_str_buf_set_cstr(resp, out);
+        return true;
+    }
 
     if (strcmp(line, "comments") == 0 || strcmp(line, "comments --open") == 0) {
         bool only_open = (strstr(line, "--open") != NULL);
@@ -3360,6 +5549,11 @@ static bool wb_on_ctl_cmd(ig_ctx_t *ctx, const char *line, ig_str_buf_t *resp, v
             ig_frame_begin(ctx);
             ig_layout_solve(ctx, wb->win);
             ig_frame_end(ctx);
+            if (ig_ab_count(ctx) > 0u) {
+                wb_ab_compute_diff(wb);
+                if (wb->drawer_open && wb->drawer_tab == 0) wb_comments_rebuild_drawer(wb);
+                wb_settle_now(wb);
+            }
         }
         const char *err = wb->build_err[0] ? wb->build_err : wb->last_err;
         char head[128];
@@ -3395,6 +5589,10 @@ static void wb_on_route(ig_ctx_t *ctx, const char *hash, void *ud) {
     }
     wb_comments_sync_route(wb, true);
     wb_schedule_pin_sync(wb, true, true, 0u);
+    if (ig_ab_count(wb->ctx) > 0u) {
+        wb->ab_base_valid = false;
+        wb_ab_schedule_sync(wb, true, false, wb->drawer_open && wb->drawer_tab == 0);
+    }
 }
 
 static bool wb_tick(ig_ctx_t *ctx, float dt_sec, void *ud) {
@@ -3403,6 +5601,9 @@ static bool wb_tick(ig_ctx_t *ctx, float dt_sec, void *ud) {
     bool wants = false;
     if (wb->mod && wb->mod->on_tick) {
         wants = wb->mod->on_tick(ctx, dt_sec, wb->mod_state);
+    }
+    if (wb->diff_outline_count > 0u) {
+        wb_ab_position_diff_outlines(wb);
     }
     if (wb->comment_count > 0u) {
         char cur[128];
@@ -3431,6 +5632,7 @@ int igni_cmd_workbench(int argc, char **argv) {
     wb.inotify_fd      = -1;
     wb.next_comment_id = 1u;
     snprintf(wb.comments_file, sizeof(wb.comments_file), ".igni-comments.json");
+    snprintf(wb.ab_file, sizeof(wb.ab_file), ".igni-ab.json");
 
     char *extra_argv[128];
     int eff_argc = 0;
@@ -3450,16 +5652,21 @@ int igni_cmd_workbench(int argc, char **argv) {
             snprintf(wb.ctl_sock, sizeof(wb.ctl_sock), "%s", argv[++i]);
         } else if (strcmp(argv[i], "--comments-file") == 0 && i + 1 < argc) {
             snprintf(wb.comments_file, sizeof(wb.comments_file), "%s", argv[++i]);
+        } else if (strcmp(argv[i], "--ab-file") == 0 && i + 1 < argc) {
+            snprintf(wb.ab_file, sizeof(wb.ab_file), "%s", argv[++i]);
         } else if (strcmp(argv[i], "--live") == 0) {
             live_shorthand = true;
         } else if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0) {
             printf("Usage: igni workbench --module <path.so> [--watch <file_or_dir> ... --build-cmd \"<cmd>\"]\n"
-                   "       [--comments-file PATH] [--ctl-sock PATH | --live] [--headless]\n"
+                   "       [--comments-file PATH] [--ab-file PATH] [--ctl-sock PATH | --live] [--headless]\n"
                    "       [--size WxH] [--font-size N] [--dark|--light]\n"
                    "\nShortcuts:\n"
                    "  Ctrl+R         Rebuild & hot-reload .so in-place\n"
                    "  Ctrl+Shift+I   Toggle Element Inspector\n"
                    "  Ctrl+Shift+C   Toggle Inline Visual Review Comments mode\n"
+                   "  Ctrl+Shift+A   Toggle A/B Review sidebar\n"
+                   "  Alt+1..Alt+6   Flip active A/B item option 1..6\n"
+                   "  Alt+[ / Alt+]  Previous / Next A/B review item\n"
                    "\nLive collaboration commands over --ctl-sock (via `igni ctl`):\n"
                    "  workbench-status                  Report loaded .so module, watch count, idle timers, reload count & errors\n"
                    "  reload                            Rebuild (if --build-cmd set) and hot-reload .so in-place\n"
@@ -3470,6 +5677,10 @@ int igni_cmd_workbench(int argc, char **argv) {
                    "  comment-reopen <id>               Reopen resolved review comment #id\n"
                    "  comment-delete <id>               Delete review comment #id\n"
                    "  comment-clear                     Clear all review comments\n"
+                   "  ab [--pending]                    List registered A/B review items, options, picks, diffs & pin counts\n"
+                   "  ab-select <id_or_idx> [opt_idx]   Open Review tab, jump to item/route/scroll target & switch option\n"
+                   "  ab-pick <id_or_idx> [opt_idx]     Record winning option pick & save .igni-ab.json\n"
+                   "  ab-clear                          Clear all saved A/B review picks\n"
                    "  + all standard `igni ctl` discovery, input, visual & assertion commands\n");
             return 0;
         }
@@ -3508,6 +5719,7 @@ int igni_cmd_workbench(int argc, char **argv) {
     if (wb.loaded_copy[0]) unlink(wb.loaded_copy);
     free(wb.comments);
     free(wb.pin_views);
+    free(wb.ab_base_snap.nodes);
     free(wb.mod_state);
     return rc;
 }
