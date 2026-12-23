@@ -129,6 +129,26 @@ static uint32_t parse_api_sym_count(void) {
     return count;
 }
 
+static uint32_t parse_doc_chapter_count(void) {
+    FILE *fp = fopen("examples/flagship_site/site_nav_meta.h", "r");
+    if (!fp) return 15u;
+    char line[512];
+    uint32_t count = 15u;
+    while (fgets(line, (int)sizeof(line), fp)) {
+        const char *p = strstr(line, "#define SITE_DOC_COUNT");
+        if (p) {
+            p += strlen("#define SITE_DOC_COUNT");
+            while (*p == ' ' || *p == '\t') p++;
+            if (isdigit((unsigned char)*p)) {
+                count = (uint32_t)strtoul(p, NULL, 10);
+            }
+            break;
+        }
+    }
+    fclose(fp);
+    return count;
+}
+
 static void fmt_short_k(uint64_t lines, char *out, size_t cap) {
     double k = (double)lines / 1000.0;
     snprintf(out, cap, "~%.1fk", k);
@@ -1067,6 +1087,7 @@ int main(int argc, char **argv) {
     uint32_t icon_count = count_builtin_icons();
     uint32_t skill_count = count_agent_skills();
     uint32_t api_sym_count = parse_api_sym_count();
+    uint32_t doc_chapter_count = parse_doc_chapter_count();
     uint32_t matrix_cases = 864u;
 
     if (igni_bin) {
@@ -1566,6 +1587,8 @@ int main(int argc, char **argv) {
         "#define IG_BENCH_SKILL_COUNT_STR       \"%u\"\n"
         "#define IG_BENCH_API_SYM_COUNT         %uu\n"
         "#define IG_BENCH_API_SYM_COUNT_STR     \"%u\"\n"
+        "#define IG_BENCH_DOC_CHAPTER_COUNT     %uu\n"
+        "#define IG_BENCH_DOC_CHAPTER_COUNT_STR \"%u\"\n"
         "#define IG_BENCH_MATRIX_CASES          %uu\n"
         "#define IG_BENCH_MATRIX_CASES_STR      \"%u\"\n"
         "\n"
@@ -1596,6 +1619,7 @@ int main(int argc, char **argv) {
         icon_count, icon_count,
         skill_count, skill_count,
         api_sym_count, api_sym_count,
+        doc_chapter_count, doc_chapter_count,
         matrix_cases, matrix_cases,
         (unsigned long long)loc.headers,   loc_hdr_s,
         (unsigned long long)loc.core,      loc_core_s,

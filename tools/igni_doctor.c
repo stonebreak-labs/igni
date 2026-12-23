@@ -1132,11 +1132,13 @@ static void check_live_metrics_and_docs(const char *root, uint32_t schema_comp_c
 
     char musl_str[32] = "";
     uint32_t bench_comps = 0u, bench_icons = 0u, bench_skills = 0u, bench_api_syms = 0u, bench_tools = 0u;
+    uint32_t bench_doc_chapters = 0u;
     (void)doc_parse_define_str(bench_txt, "IG_BENCH_IGNI_MUSL_STR", musl_str, sizeof(musl_str));
     (void)doc_parse_define_u32(bench_txt, "IG_BENCH_COMPONENT_COUNT", &bench_comps);
     (void)doc_parse_define_u32(bench_txt, "IG_BENCH_ICON_COUNT", &bench_icons);
     (void)doc_parse_define_u32(bench_txt, "IG_BENCH_SKILL_COUNT", &bench_skills);
     (void)doc_parse_define_u32(bench_txt, "IG_BENCH_API_SYM_COUNT", &bench_api_syms);
+    (void)doc_parse_define_u32(bench_txt, "IG_BENCH_DOC_CHAPTER_COUNT", &bench_doc_chapters);
     (void)doc_parse_define_u32(bench_txt, "IG_BENCH_TOOL_COUNT", &bench_tools);
     free(bench_txt);
 
@@ -1182,6 +1184,15 @@ static void check_live_metrics_and_docs(const char *root, uint32_t schema_comp_c
                              cat_max, schema_comp_count);
                     add_drift(used_path, 0, "METRIC_DRIFT", msg);
                 }
+            }
+            uint32_t live_docs = 0u;
+            if (doc_parse_define_u32(st_txt, "SITE_DOC_COUNT", &live_docs) &&
+                bench_doc_chapters != live_docs) {
+                char msg[256];
+                snprintf(msg, sizeof(msg),
+                         "IG_BENCH_DOC_CHAPTER_COUNT (%u) != SITE_DOC_COUNT (%u) — run `make update-benchmarks`",
+                         bench_doc_chapters, live_docs);
+                add_drift(bench_path, 0, "METRIC_DRIFT", msg);
             }
             free(st_txt);
         }

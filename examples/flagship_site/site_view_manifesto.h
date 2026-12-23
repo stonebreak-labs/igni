@@ -1460,6 +1460,7 @@ static void manifesto_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
 
                     /* ── CHAPTER 06: AGENT-NATIVE CLI TOOLING (+ 5-Row Monospace igni Strip) ── */
                     IG_COL(&(ig_col_t){ .gap = ig_rem(1.20f), .align_x = IG_CENTER, .w = ig_pct(100.0f) }) {
+                        ig_router_set_anchor(ctx, ig_builder_parent(ctx), "agent-tooling");
                         IG_BOX(&(ig_box_t){
                             .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.65f),
                                         .w = ig_pct(100.0f), .max_w = ig_rem(44.0f) },

@@ -20,6 +20,40 @@ typedef struct {
     int32_t                idx;
 } home_igni_agent_hover_ud_t;
 
+typedef struct {
+    site_app_t *app;
+    const char *skill;
+} home_igni_skill_ud_t;
+
+static const char k_home_agent_prompt[] =
+    "Read https://igni.stonebreak.dev/llms.txt, then help me scaffold and build my first Igni pure-C11 app "
+    "using igni init, <igni/short.h>, live igni workbench hot-reload, and igni lint/verify/audit.";
+
+static void home_igni_copy_prompt_(ig_ev_t *ev, void *ud) {
+    site_app_t *app = (site_app_t *)ud;
+    if (!ev || !ev->ctx) return;
+    ig_clipboard_set(ev->ctx, k_home_agent_prompt, sizeof(k_home_agent_prompt) - 1u);
+    if (app && app->toasts) {
+        ig_toast_push(app->toasts, "Copied agent prompt to clipboard", IG_TONE_ACCENT, 1800u);
+    }
+}
+
+static void home_igni_open_skill_(ig_ev_t *ev, void *ud) {
+    home_igni_skill_ud_t *su = (home_igni_skill_ud_t *)ud;
+    if (!ev || !ev->ctx || !su || !su->skill) return;
+    char url[192];
+    int n = snprintf(url, sizeof(url),
+                     "https://github.com/stonebreak-labs/igni/blob/main/skills/%s/SKILL.md",
+                     su->skill);
+    if (n <= 0 || (size_t)n >= sizeof(url)) return;
+    if (!ig_open_url(ev->ctx, url)) {
+        ig_clipboard_set(ev->ctx, url, (size_t)n);
+        if (su->app && su->app->toasts) {
+            ig_toast_push(su->app->toasts, "Copied skill URL to clipboard", IG_TONE_ACCENT, 1800u);
+        }
+    }
+}
+
 static void home_igni_agent_on_enter_(ig_ev_t *ev, void *ud) {
     home_igni_agent_hover_ud_t *h = (home_igni_agent_hover_ud_t *)ud;
     if (!ev || !ev->ctx || !h || !h->rt) return;
@@ -248,6 +282,39 @@ static void home_igni_agents_sync_(ig_ctx_t *ctx, void *ud) {
     }
 }
 
+static ig_node_t site_home_mount_ext_link(ig_ctx_t *ctx, const char *label, const char *a11y_label,
+                                          ig_btn_variant_t variant, bool monospace,
+                                          ig_ev_fn on_click, void *ud) {
+    ig_ctx_t *_ig_ctx = ctx;
+    ig_node_t btn = IG_BUTTON(&(ig_btn_t){
+        .a11y_label = a11y_label,
+        .variant    = variant,
+        .tone       = IG_TONE_ACCENT,
+        .on_click   = on_click,
+        .ud         = ud,
+    });
+    ig_layout_in_t fli = *ig_node_get_layout(ctx, btn);
+    fli.pad           = ig_pad_xy_rem(0.48f, monospace ? 0.22f : 0.16f);
+    fli.gap_x         = ig_rem(0.28f);
+    fli.align_items   = IG_CENTER;
+    fli.min_w         = ig_rem(2.05f);
+    fli.min_h         = ig_rem(2.05f);
+    fli.max_w         = ig_pct(100.0f);
+    fli.clip_overflow = true;
+    ig_node_set_layout(ctx, btn, &fli);
+    IG_INTO(btn) {
+        IG_TEXT(label, &(ig_text_t){
+            .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_ACCENT_FG,
+            .monospace = monospace, .overflow = IG_TEXT_ELLIPSIS,
+            .non_selectable = true,
+        });
+        IG_ICON(IG_ICON_EXTERNAL_LINK, &(ig_icon_spec_t){
+            .size_rem = 0.74f, .fg_tok = IG_TOK_ACCENT_FG,
+        });
+    }
+    return btn;
+}
+
 static ig_node_t site_home_mount_igni_agents(ig_ctx_t *ctx, site_app_t *app, ig_node_t parent, bool compact) {
     static const char *const k_skills[5] = {
         "igni-craft",
@@ -294,19 +361,58 @@ static ig_node_t site_home_mount_igni_agents(ig_ctx_t *ctx, site_app_t *app, ig_
                     &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true });
             }
 
+            IG_BOX(&(ig_box_t){
+                .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.45f),
+                            .pad = ig_pad_xy_rem(0.80f, 0.62f), .w = ig_pct(100.0f) },
+                .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
+                            .border_w = 0.0f, .radius_rem = 0.50f,
+                            .elev = IG_ELEV_1, .inner_rim = 0.14f },
+                .role   = IG_A11Y_ROLE_GROUP, .a11y_label = "Copyable AI agent prompt",
+            }) {
+                IG_ROW(&(ig_row_t){
+                    .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER,
+                    .gap = ig_rem(0.45f), .wrap = true, .w = ig_pct(100.0f),
+                }) {
+                    IG_TEXT("AGENT PROMPT  \xC2\xB7  llms.txt", &(ig_text_t){
+                        .role = IG_TYPE_CODE_SM, .fg_tok = IG_TOK_ACCENT_FG,
+                        .monospace = true, .wrap = true, .non_selectable = true,
+                    });
+                    IG_BUTTON(&(ig_btn_t){
+                        .label      = "Copy prompt",
+                        .a11y_label = "Copy AI agent prompt pointing to llms.txt",
+                        .icon       = IG_ICON_COPY,
+                        .variant    = IG_BTN_TINTED,
+                        .tone       = IG_TONE_ACCENT,
+                        .on_click   = home_igni_copy_prompt_,
+                        .ud         = app,
+                    });
+                }
+                IG_BOX(&(ig_box_t){
+                    .layout = { .dir = IG_DIR_COL, .w = ig_pct(100.0f), .scroll_x = true },
+                }) {
+                    IG_TEXT(k_home_agent_prompt, &(ig_text_t){
+                        .role = IG_TYPE_CODE_SM, .fg_tok = IG_TOK_FG_PRIMARY,
+                        .monospace = true, .wrap = true, .selectable = true,
+                    });
+                }
+            }
+
             IG_ROW(&(ig_row_t){ .gap = ig_rem(0.40f), .wrap = true, .align_y = IG_CENTER, .w = ig_pct(100.0f) }) {
+                home_igni_skill_ud_t *suds = (home_igni_skill_ud_t *)ig_scope_calloc(
+                    ctx, (size_t)(sizeof(k_skills) / sizeof(k_skills[0])), sizeof(home_igni_skill_ud_t));
                 for (uint32_t s = 0u; s < (uint32_t)(sizeof(k_skills) / sizeof(k_skills[0])); s++) {
-                    IG_BOX(&(ig_box_t){
-                        .layout = { .pad = ig_pad_xy_rem(0.48f, 0.22f), .max_w = ig_pct(100.0f),
-                                    .clip_overflow = true },
-                        .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
-                                    .border_w = 0.0f, .radius_rem = 0.35f,
-                                    .elev = IG_ELEV_1, .inner_rim = 0.14f },
-                    }) {
-                        IG_TEXT(k_skills[s], &(ig_text_t){
-                            .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_ACCENT_FG,
-                            .monospace = true, .overflow = IG_TEXT_ELLIPSIS,
-                        });
+                    char tip_buf[96];
+                    snprintf(tip_buf, sizeof(tip_buf), "Open skills/%s/SKILL.md on GitHub", k_skills[s]);
+                    if (suds) {
+                        suds[s].app   = app;
+                        suds[s].skill = k_skills[s];
+                    }
+                    ig_node_t skill_link = site_home_mount_ext_link(
+                        ctx, k_skills[s], tip_buf, IG_BTN_SURFACE, true,
+                        home_igni_open_skill_, suds ? &suds[s] : NULL);
+                    ig_a11y_set_role(ctx, skill_link, IG_A11Y_ROLE_LINK);
+                    if (app && app->tooltips) {
+                        ig_tooltip_attach(app->tooltips, skill_link, tip_buf);
                     }
                 }
             }

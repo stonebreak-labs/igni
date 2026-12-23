@@ -50,6 +50,8 @@ typedef struct {
     float            last_bar_tw;
     float            last_rail_w;
     float            last_drs_w;
+    float            last_stage_h_px;
+    float            last_rem_px;
     int32_t          last_beat;
     int32_t          last_styled_beat;
     int32_t          last_pct;
@@ -60,12 +62,14 @@ typedef struct {
     bool             last_epi_vis;
     bool             syncing_scroll;
     bool             compact;
+    bool             is_tight;
 
     ig_node_t        scroll_box;
     ig_node_t        runway_box;
     ig_node_t        stage_box;
     ig_node_t        stage_inner;
     ig_node_t        content_col;
+    ig_node_t        rows_col;
     ig_node_t        canvas_node;
 
     /* Real UI elements driven by gravitational transforms (0 layout passes!) */
@@ -142,8 +146,8 @@ static const char *const k_bh_fp_badges[SITE_BH_ROW_COUNT] = {
     IG_BENCH_SITE_WASM_BR_STR " br + " IG_BENCH_SITE_CHUNK_MIN_BR_STR "-" IG_BENCH_SITE_CHUNK_MAX_BR_STR " chunks",
     "single native binary",
     "Rust + Blade",
-    "123\xC3\x97 larger",
-    "739\xC3\x97 larger \xC2\xB7 Chromium + V8",
+    "",
+    "",
 };
 
 static const char *const k_bh_fp_sizes[SITE_BH_ROW_COUNT] = {
@@ -458,7 +462,7 @@ static void site_bh_sync_visuals(ig_ctx_t *ctx, site_bh_rt_t *rt, float t) {
         ig_node_set_opacity(ctx, rt->dock_box, dock_op);
         if (!reduced) {
             ig_affine2d_t dtf = ig_affine_identity();
-            dtf.ty = (1.0f - site_bh_smooth(0.0f, 1.0f, app_disp)) * 8.0f + exit_ease * 6.0f;
+            dtf.ty = (1.0f - site_bh_smooth(0.0f, 1.0f, app_disp)) * 5.0f + exit_ease * 4.0f;
             ig_node_set_transform(ctx, rt->dock_box, dtf);
         } else {
             ig_node_set_transform(ctx, rt->dock_box, ig_affine_identity());
@@ -809,6 +813,64 @@ static void site_bh_sync_effect(ig_ctx_t *ctx, void *ud) {
     site_bh_sync_visuals(ctx, rt, rt->t_display);
 }
 
+static void site_bh_set_col_gap(ig_ctx_t *ctx, ig_node_t n, float rem_val) {
+    if (!ig_node_is_alive(ctx, n)) return;
+    ig_layout_in_t li = *ig_node_get_layout(ctx, n);
+    li.gap_x = ig_rem(rem_val);
+    li.gap_y = li.gap_x;
+    ig_node_set_layout(ctx, n, &li);
+}
+
+static void site_bh_set_node_h(ig_ctx_t *ctx, ig_node_t n, float rem_val) {
+    if (!ig_node_is_alive(ctx, n)) return;
+    ig_layout_in_t li = *ig_node_get_layout(ctx, n);
+    li.height = ig_rem(rem_val);
+    li.min_h  = li.height;
+    ig_node_set_layout(ctx, n, &li);
+}
+
+static void site_bh_sync_stage_height(ig_ctx_t *ctx, site_bh_rt_t *rt, ig_rect_t scroll_rect) {
+    if (!ctx || !rt || scroll_rect.h < 120.0f) return;
+    float rem_px = ig_ctx_tokens(ctx)->rem_px;
+    if (rem_px < 10.0f) rem_px = 14.0f;
+
+    float avail_h_rem = scroll_rect.h / rem_px;
+    bool  tight       = (!rt->compact && avail_h_rem < 39.5f);
+    float min_stage   = rt->compact ? 28.5f : (tight ? 32.5f : 38.0f);
+    float stage_h_rem = (avail_h_rem > min_stage) ? avail_h_rem : min_stage;
+    if (stage_h_rem > 76.0f) stage_h_rem = 76.0f;
+    float target_h_px = stage_h_rem * rem_px;
+
+    if (!rt->compact && tight != rt->is_tight) {
+        rt->is_tight = tight;
+        if (ig_node_is_alive(ctx, rt->stage_inner)) {
+            ig_layout_in_t li = *ig_node_get_layout(ctx, rt->stage_inner);
+            li.pad = tight ? ig_pad_trbl_rem(0.85f, 1.85f, 0.85f, 1.85f)
+                           : ig_pad_trbl_rem(1.85f, 1.85f, 1.50f, 1.85f);
+            ig_node_set_layout(ctx, rt->stage_inner, &li);
+        }
+        site_bh_set_col_gap(ctx, rt->content_col, tight ? 0.55f : 1.15f);
+        site_bh_set_col_gap(ctx, rt->rows_col,    tight ? 0.30f : 0.68f);
+    }
+
+    if (fabsf(target_h_px - rt->last_stage_h_px) > 1.0f ||
+        fabsf(rem_px - rt->last_rem_px) > 0.25f) {
+        rt->last_stage_h_px = target_h_px;
+        rt->last_rem_px     = rem_px;
+        site_bh_set_node_h(ctx, rt->stage_box,  stage_h_rem);
+        site_bh_set_node_h(ctx, rt->runway_box, stage_h_rem * (rt->compact ? 3.2f : 4.2f));
+        rt->last_pin_y = -1.0f;
+        site_bh_apply_sticky_pin(ctx, rt, false);
+    }
+}
+
+static void site_bh_on_scroll_layout(ig_ctx_t *ctx, ig_node_t node, ig_rect_t rect, void *ud) {
+    (void)node;
+    site_bh_rt_t *rt = (site_bh_rt_t *)ud;
+    if (!rt) return;
+    site_bh_sync_stage_height(ctx, rt, rect);
+}
+
 static void site_bh_on_stage_layout(ig_ctx_t *ctx, ig_node_t node, ig_rect_t rect, void *ud) {
     (void)node;
     site_bh_rt_t *rt = (site_bh_rt_t *)ud;
@@ -1113,7 +1175,7 @@ static void site_mount_blackhole_runway(ig_ctx_t *ctx, site_app_t *app,
     float rem_px = ig_ctx_tokens(ctx)->rem_px;
     if (rem_px < 10.0f) rem_px = 14.0f;
     float avail_h_rem   = (win_h / rem_px) - 4.0f;
-    float min_stage_rem = compact ? 37.5f : 38.0f;
+    float min_stage_rem = compact ? 28.5f : 38.0f;
     float stage_h_rem   = (avail_h_rem > min_stage_rem) ? avail_h_rem : min_stage_rem;
     if (stage_h_rem > 76.0f) stage_h_rem = 76.0f;
     float runway_h_rem  = stage_h_rem * (compact ? 3.2f : 4.2f);
@@ -1175,6 +1237,8 @@ static void site_mount_blackhole_runway(ig_ctx_t *ctx, site_app_t *app,
         brt->last_bar_tw      = -1.0f;
         brt->last_rail_w      = -1.0f;
         brt->last_drs_w       = -1.0f;
+        brt->last_stage_h_px  = stage_h_rem * rem_px;
+        brt->last_rem_px      = rem_px;
         brt->last_beat        = -1;
         brt->last_styled_beat = -1;
         brt->last_pct         = -1;
@@ -1317,6 +1381,15 @@ static void site_mount_blackhole_runway(ig_ctx_t *ctx, site_app_t *app,
                     }
 
                     IG_COL(&(ig_col_t){ .gap = ig_rem(compact ? 0.24f : 0.68f), .w = ig_pct(100.0f) }) {
+                        if (brt) brt->rows_col = ig_builder_parent(ctx);
+                        char qt_badge_buf[32], elec_badge_buf[48];
+                        {
+                            const double hello_b = (double)IG_BENCH_HELLO_WASM_RAW_BYTES;
+                            unsigned qt_m   = (unsigned)((25.0 * 1024.0 * 1024.0) / hello_b + 0.5);
+                            unsigned elec_m = (unsigned)((150.0 * 1024.0 * 1024.0) / hello_b + 0.5);
+                            snprintf(qt_badge_buf,   sizeof(qt_badge_buf),   "%u\xC3\x97 larger", qt_m);
+                            snprintf(elec_badge_buf, sizeof(elec_badge_buf), "%u\xC3\x97 larger \xC2\xB7 Chromium + V8", elec_m);
+                        }
                         for (int bi = 0; bi < SITE_BH_ROW_COUNT; bi++) {
                             if (bi == 4) {
                                 ig_node_t dn = ig_build_box(ctx, &(ig_box_t){
@@ -1355,7 +1428,9 @@ static void site_mount_blackhole_runway(ig_ctx_t *ctx, site_app_t *app,
                                             .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.28f,
                                                         .elev = IG_ELEV_1, .inner_rim = 0.14f },
                                         }) {
-                                            IG_TEXT(k_bh_fp_badges[bi], &(ig_text_t){
+                                            const char *badge_txt = (bi == 5) ? qt_badge_buf
+                                                                  : ((bi == 6) ? elec_badge_buf : k_bh_fp_badges[bi]);
+                                            IG_TEXT(badge_txt, &(ig_text_t){
                                                 .role = IG_TYPE_CODE_SM,
                                                 .fg_tok = (bi == 6) ? IG_TOK_WARNING_FG : IG_TOK_FG_TERTIARY,
                                                 .monospace = true, .non_selectable = true,
@@ -1412,7 +1487,7 @@ static void site_mount_blackhole_runway(ig_ctx_t *ctx, site_app_t *app,
                             .role = compact ? IG_TYPE_BODY : IG_TYPE_H3,
                             .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true, .non_selectable = true,
                         });
-                        IG_TEXT("Scroll up to undo, or keep scrolling \xE2\x86\x93", &(ig_text_t){
+                        IG_TEXT("Scroll back up to replay, or keep reading \xE2\x86\x93", &(ig_text_t){
                             .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY,
                             .wrap = true, .non_selectable = true,
                         });
@@ -1590,6 +1665,7 @@ static void site_mount_blackhole_runway(ig_ctx_t *ctx, site_app_t *app,
         ig_effect_create(ctx, site_bh_sync_effect, brt);
         if (!ig_node_is_null(scroll_node)) {
             ig_node_on(ctx, scroll_node, IG_EV_SCROLL, false, site_bh_on_scroll, brt);
+            ig_node_on_layout(ctx, scroll_node, site_bh_on_scroll_layout, brt);
         }
     }
 }

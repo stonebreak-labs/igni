@@ -499,7 +499,7 @@ static void test_m4_live_journey(void) {
     proc_res_free(&r);
     r = ctl_va(sock, "click-label", "Igni", NULL, NULL, NULL); proc_res_free(&r);
     r = ctl_va(sock, "wait", "650", NULL, NULL, NULL); proc_res_free(&r);
-    r = ctl_va(sock, "scroll-to-label", "Zero runtime native & web UI.", NULL, NULL, NULL); proc_res_free(&r);
+    r = ctl_va(sock, "scroll-to-label", "Modern UI. Native speed. Zero deps.", NULL, NULL, NULL); proc_res_free(&r);
     r = ctl_va(sock, "scroll", "640", "400", "0", "-800"); proc_res_free(&r);
 
     /* B. Dark -> Light -> Dark 0.0000% Roundtrip Pixel-Diff + 3x Steady Frame-Hash (0 flicker) */
@@ -779,7 +779,7 @@ static void test_m4_live_journey(void) {
     r = ctl_va(sock, "scroll", "600", "400", "0", "180");
     CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "post-Studio wheel scroll succeeds"); proc_res_free(&r);
     r = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
-    CHECK(r.rc == 0 && r.out && strstr(r.out, "Zero runtime native & web UI."),
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "Modern UI. Native speed. Zero deps."),
           "Command Palette navigated cleanly back to Home");
     proc_res_free(&r);
 
@@ -1435,7 +1435,7 @@ static void test_examples_showcase_journeys(void) {
         "--bin", "./bin/igni-site",
         "--size", "1280x820",
         "--cmd",
-        "click-label \"Explore Examples\"; "
+        "click-label --exact \"Examples\"; "
         "assert-visible \"HARDWARE TOPOLOGY\"; "
         "assert-visible \"Direct Bypass Active\"; "
         "assert-visible \"2 Apps Saving Gaming GPU\"; "
