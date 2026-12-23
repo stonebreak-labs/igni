@@ -1,0 +1,666 @@
+#include <igni/igni.h>
+
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static int g_pass = 0;
+static int g_fail = 0;
+
+#define CHECK(cond) do { \
+    if (cond) { g_pass++; } \
+    else { \
+        g_fail++; \
+        fprintf(stderr, "FAIL [%s:%d]: %s\n", __FILE__, __LINE__, #cond); \
+    } \
+} while (0)
+
+static bool rgba_near(ig_rgba_t a, ig_rgba_t b, float eps) {
+    return fabsf(a.r - b.r) <= eps && fabsf(a.g - b.g) <= eps &&
+           fabsf(a.b - b.b) <= eps && fabsf(a.a - b.a) <= eps;
+}
+
+typedef struct {
+    uint32_t total_amber;
+    uint32_t total_cyan;
+    uint32_t amber_for_node;
+    uint32_t cyan_for_node;
+    ig_rect_t last_cyan_rect;
+    ig_rect_t last_amber_rect;
+} hl_counts_t;
+
+static hl_counts_t count_find_highlights(const ig_ctx_t *ctx, const ig_render_plan_t *plan,
+                                         ig_node_t filter_node) {
+    hl_counts_t out;
+    memset(&out, 0, sizeof(out));
+    const ig_tokens_t *tok = ig_ctx_tokens(ctx);
+    ig_rgba_t want_amber = ig_rgba_a(tok->warning_bg, tok->is_dark ? 0.34f : 0.28f);
+    ig_rgba_t want_cyan  = ig_rgba_a(tok->accent,     tok->is_dark ? 0.46f : 0.36f);
+
+    for (uint32_t i = 0u; i < plan->cmd_count; i++) {
+        const ig_render_cmd_t *c = &plan->cmds[i];
+        if (c->kind != IG_CMD_RECT || c->bg_kind != IG_BG_SOLID) continue;
+        if (rgba_near(c->color, want_amber, 0.02f) && c->border_w < 0.1f) {
+            out.total_amber++;
+            out.last_amber_rect = c->rect;
+            if (!ig_node_is_null(filter_node) && ig_node_eq(c->node, filter_node)) {
+                out.amber_for_node++;
+            }
+        } else if (rgba_near(c->color, want_cyan, 0.02f) && c->border_w >= 0.9f) {
+            out.total_cyan++;
+            out.last_cyan_rect = c->rect;
+            if (!ig_node_is_null(filter_node) && ig_node_eq(c->node, filter_node)) {
+                out.cyan_for_node++;
+            }
+        }
+    }
+    return out;
+}
+
+/* ==================== 1. Core Search, Case Sensitivity, Navigation & Esc ==================== */
+
+static void test_search_types_and_navigation(void) {
+    ig_ctx_t *ctx = ig_ctx_create();
+    CHECK(ctx != NULL);
+    ig_win_t win = ig_win_create(ctx, "Find Test", 1040.0f, 700.0f, 1.0f);
+    ig_win_t win2 = ig_win_create(ctx, "No Find Win", 400.0f, 300.0f, 1.0f);
+
+    /* Before opting in: backend queries must report false */
+    CHECK(!ig_ctx_has_find_win(ctx, win));
+    CHECK(!ig_ctx_find_is_open(ctx, win));
+    CHECK(ig_win_find_peek(ctx, win) == NULL);
+
+    ig_doc_t tf_doc = ig_doc_create(ctx, "alpha Igni textfield");
+    ig_doc_t ta_doc = ig_doc_create(ctx, "line one\nsecond IGNI line\nthird igni line");
+    ig_doc_t ed_doc = ig_doc_create(ctx, "int igni_main(void) {\n    // Igni editor\n    return 0;\n}");
+
+    ig_node_t btn_before = IG_NODE_NULL;
+    ig_node_t plain_txt  = IG_NODE_NULL;
+    ig_node_t wrap_txt   = IG_NODE_NULL;
+    ig_node_t prose_txt  = IG_NODE_NULL;
+    ig_node_t hidden_txt = IG_NODE_NULL;
+    ig_node_t tf_node    = IG_NODE_NULL;
+    ig_node_t ta_node    = IG_NODE_NULL;
+    ig_node_t ed_node    = IG_NODE_NULL;
+
+    IG_MOUNT(ctx, ig_win_root(ctx, win)) {
+        IG_BOX(&(ig_box_t){
+            .layout = { .fill = true, .dir = IG_DIR_COL, .gap = ig_rem(0.75f), .pad = ig_pad_rem(1.0f),
+                        .scroll_y = true, .auto_gutter = true },
+            .style  = { .bg_tok = IG_TOK_SURFACE_BASE },
+        }) {
+            btn_before = IG_BUTTON(&(ig_btn_t){ .label = "Start Action", .variant = IG_BTN_SOLID });
+            plain_txt  = IG_TEXT("Hello Igni world — cafe\xC3\xA9 igni!", &(ig_text_t){ .role = IG_TYPE_H2 });
+            wrap_txt   = IG_TEXT("This is a long wrapped paragraph that repeats igni early and later mentions IGNI on a wrapped second line inside the narrow column.",
+                                 &(ig_text_t){ .role = IG_TYPE_BODY, .wrap = true });
+            prose_txt  = IG_PROSE(&(ig_prose_t){
+                .text = "Call `ig_win_find` in Igni to search inline `igni_chip` tokens.",
+            });
+            hidden_txt = IG_TEXT("Hidden igni should never match", &(ig_text_t){ .role = IG_TYPE_BODY });
+            ig_node_set_display(ctx, hidden_txt, IG_DISPLAY_NONE);
+
+            tf_node = IG_TEXTFIELD(&(ig_textfield_t){ .doc = tf_doc, .a11y_label = "Sample input" });
+            ta_node = IG_TEXTAREA(&(ig_textarea_t){ .doc = ta_doc, .a11y_label = "Sample notes" });
+            ed_node = IG_CODE_EDITOR(&(ig_editor_t){ .doc = ed_doc, .lang = IG_LANG_C11, .a11y_label = "Sample code" });
+        }
+    }
+
+    /* Opt in on win only (not win2) */
+    ig_find_t *f = ig_win_find(ctx, win);
+    CHECK(f != NULL);
+    CHECK(ig_win_find(ctx, win) == f);
+    CHECK(ig_win_find_peek(ctx, win) == f);
+    CHECK(ig_ctx_has_find_win(ctx, win));
+    CHECK(!ig_ctx_has_find_win(ctx, win2));
+    CHECK(!ig_ctx_find_is_open(ctx, win));
+    CHECK(!ig_find_is_open(f));
+
+    ig_layout_solve(ctx, win);
+
+    /* Focus a page button before pressing Ctrl+F */
+    ig_focus_set(ctx, btn_before);
+    CHECK(ig_node_eq(ig_focus_get(ctx), btn_before));
+
+    /* Ctrl+F opens Find bar and focuses query input */
+    ig_input_key(ctx, win, IG_KEY_CHAR + 'f', IG_MOD_CTRL, true, 100u);
+    CHECK(ig_find_is_open(f));
+    CHECK(ig_ctx_find_is_open(ctx, win));
+    CHECK(!ig_node_eq(ig_focus_get(ctx), btn_before));
+    CHECK(ig_focus_is_text_input(ctx));
+
+    /* Set query "igni" (case-insensitive by default) */
+    ig_find_set_query(f, "igni");
+    /* Expected matches:
+     * plain_txt: "Igni", "igni" (2)
+     * wrap_txt:  "igni", "IGNI" (2)
+     * prose_txt: "Igni", "igni" inside `igni_chip` (2)
+     * hidden_txt: 0 (skipped!)
+     * tf_node:   "Igni" (1)
+     * ta_node:   "IGNI", "igni" (2)
+     * ed_node:   "igni", "Igni" (2)
+     * Total = 11 matches! (Find bar's own query input must NOT match!)
+     */
+    CHECK(ig_find_match_count(f) == 11u);
+    CHECK(ig_find_active_index(f) == 0);
+
+    ig_find_match_t m0;
+    CHECK(ig_find_get_match(f, 0u, &m0));
+    CHECK(ig_node_eq(m0.node, plain_txt));
+    CHECK(m0.start_byte == 6u && m0.end_byte == 10u);
+
+    /* Verify prose inline code chip match was found */
+    bool found_prose_chip = false;
+    bool found_tf = false, found_ta = false, found_ed = false;
+    for (uint32_t i = 0u; i < ig_find_match_count(f); i++) {
+        ig_find_match_t m;
+        CHECK(ig_find_get_match(f, i, &m));
+        CHECK(!ig_node_eq(m.node, hidden_txt));
+        if (ig_node_eq(m.node, prose_txt) && m.start_byte > 30u) found_prose_chip = true;
+        if (ig_node_eq(m.node, tf_node)) found_tf = true;
+        if (ig_node_eq(m.node, ta_node)) found_ta = true;
+        if (ig_node_eq(m.node, ed_node)) found_ed = true;
+    }
+    CHECK(found_prose_chip);
+    CHECK(found_tf);
+    CHECK(found_ta);
+    CHECK(found_ed);
+
+    /* Repeat Ctrl+F selects existing query text and keeps restore_focus intact */
+    ig_input_key(ctx, win, IG_KEY_CHAR + 'f', IG_MOD_CTRL, true, 120u);
+    CHECK(ig_find_is_open(f));
+    ig_node_t focused_inp = ig_focus_get(ctx);
+    ig_doc_t qdoc = ig_node_get_doc(ctx, focused_inp);
+    CHECK(!ig_doc_is_null(qdoc));
+    uint32_t slo = 0u, shi = 0u;
+    ig_doc_get_selection(ctx, qdoc, &slo, &shi);
+    CHECK(slo == 0u && shi == 4u);
+
+    /* Layout once, then verify Next/Prev wrap-around with 0 layout passes! */
+    ig_layout_solve(ctx, win);
+    ig_render_plan_t plan;
+    ig_render_plan_init(&plan, ig_alloc_default());
+    CHECK(ig_render_plan_compile(ctx, win, &plan, true));
+
+    hl_counts_t hc0 = count_find_highlights(ctx, &plan, plain_txt);
+    CHECK(hc0.total_cyan == 1u);
+    CHECK(hc0.cyan_for_node == 1u);
+    CHECK(hc0.amber_for_node == 1u);
+    CHECK(hc0.total_amber >= 9u); /* all other visible matches highlighted warm amber */
+    hl_counts_t hc_wrap = count_find_highlights(ctx, &plan, wrap_txt);
+    CHECK(hc_wrap.amber_for_node == 2u);
+    hl_counts_t hc_prose = count_find_highlights(ctx, &plan, prose_txt);
+    CHECK(hc_prose.amber_for_node == 2u);
+
+    uint32_t lp_before = ig_layout_pass_count(ctx);
+
+    /* Enter steps Next */
+    ig_input_key(ctx, win, IG_KEY_ENTER, 0u, true, 140u);
+    CHECK(ig_find_active_index(f) == 1);
+    /* F3 steps Next */
+    ig_input_key(ctx, win, IG_KEY_F3, 0u, true, 160u);
+    CHECK(ig_find_active_index(f) == 2);
+    /* Shift+Enter steps Prev */
+    ig_input_key(ctx, win, IG_KEY_ENTER, IG_MOD_SHIFT, true, 180u);
+    CHECK(ig_find_active_index(f) == 1);
+    /* Shift+F3 steps Prev back to 0 */
+    ig_input_key(ctx, win, IG_KEY_F3, IG_MOD_SHIFT, true, 200u);
+    CHECK(ig_find_active_index(f) == 0);
+    /* Prev from 0 wraps around to last match (10) */
+    ig_input_key(ctx, win, IG_KEY_F3, IG_MOD_SHIFT, true, 220u);
+    CHECK(ig_find_active_index(f) == 10);
+    /* Next from 10 wraps around to 0 */
+    ig_input_key(ctx, win, IG_KEY_F3, 0u, true, 240u);
+    CHECK(ig_find_active_index(f) == 0);
+
+    /* Solve & compile: MUST be 0 layout passes on Next/Prev! */
+    (void)ig_layout_solve(ctx, win);
+    CHECK(ig_layout_pass_count(ctx) == lp_before);
+
+    /* Step to match 1 (still on plain_txt) and verify cyan highlight moved horizontally */
+    ig_find_next(f);
+    CHECK(ig_find_active_index(f) == 1);
+    (void)ig_layout_solve(ctx, win);
+    CHECK(ig_layout_pass_count(ctx) == lp_before);
+    CHECK(ig_render_plan_compile(ctx, win, &plan, false));
+    hl_counts_t hc1 = count_find_highlights(ctx, &plan, plain_txt);
+    CHECK(hc1.total_cyan == 1u);
+    CHECK(hc1.cyan_for_node == 1u);
+    CHECK(hc1.last_cyan_rect.x > hc0.last_cyan_rect.x + 10.0f);
+
+    /* Case-sensitive toggle ("Igni" matches ONLY exact-case "Igni": plain, prose, tf, ed = 4) */
+    ig_find_set_query(f, "Igni");
+    ig_find_set_case_sensitive(f, true);
+    CHECK(ig_find_case_sensitive(f));
+    CHECK(ig_find_match_count(f) == 4u);
+
+    /* Query with zero matches */
+    ig_find_set_query(f, "nonexistent_token_xyz");
+    CHECK(ig_find_match_count(f) == 0u);
+    CHECK(ig_find_active_index(f) == -1);
+    CHECK(ig_render_plan_compile(ctx, win, &plan, true));
+    hl_counts_t hc_empty = count_find_highlights(ctx, &plan, IG_NODE_NULL);
+    CHECK(hc_empty.total_amber == 0u && hc_empty.total_cyan == 0u);
+
+    /* Restore query, then test Esc dismissal: clears highlights & restores focus to btn_before! */
+    ig_find_set_case_sensitive(f, false);
+    ig_find_set_query(f, "igni");
+    CHECK(ig_find_match_count(f) == 11u);
+    ig_input_key(ctx, win, IG_KEY_ESCAPE, 0u, true, 300u);
+    CHECK(!ig_find_is_open(f));
+    CHECK(!ig_ctx_find_is_open(ctx, win));
+    CHECK(ig_find_match_count(f) == 0u);
+    CHECK(ig_node_eq(ig_focus_get(ctx), btn_before));
+
+    ig_layout_solve(ctx, win);
+    CHECK(ig_render_plan_compile(ctx, win, &plan, true));
+    hl_counts_t hc_closed = count_find_highlights(ctx, &plan, IG_NODE_NULL);
+    CHECK(hc_closed.total_amber == 0u && hc_closed.total_cyan == 0u);
+
+    /* Cmd+F (IG_MOD_SUPER) opens Find identically (macOS parity) */
+    ig_input_key(ctx, win, IG_KEY_CHAR + 'f', IG_MOD_SUPER, true, 320u);
+    CHECK(ig_find_is_open(f));
+    CHECK(ig_find_match_count(f) == 11u); /* re-indexed preserved query on reopen */
+
+    /* Overlay hierarchy: Palette on top of Find -> first Esc closes Palette, second closes Find */
+    ig_palette_t *pal = ig_win_palette(ctx, win);
+    ig_palette_open(pal);
+    CHECK(ig_palette_is_open(pal));
+    ig_input_key(ctx, win, IG_KEY_ESCAPE, 0u, true, 340u);
+    CHECK(!ig_palette_is_open(pal));
+    CHECK(ig_find_is_open(f));
+    ig_input_key(ctx, win, IG_KEY_ESCAPE, 0u, true, 360u);
+    CHECK(!ig_find_is_open(f));
+
+    ig_render_plan_free(&plan);
+    ig_doc_destroy(ctx, tf_doc);
+    ig_doc_destroy(ctx, ta_doc);
+    ig_doc_destroy(ctx, ed_doc);
+    ig_ctx_destroy(ctx);
+}
+
+/* ==================== 2. Live Deletion / Mutation & Generational Handle Safety ==================== */
+
+static void test_live_mutation_and_uaf_safety(void) {
+    ig_ctx_t *ctx = ig_ctx_create();
+    ig_win_t win = ig_win_create(ctx, "Mutation Safety", 800.0f, 600.0f, 1.0f);
+
+    ig_sig_bool_t show_sec = ig_tsig_bool(ctx, true);
+    ig_doc_t ed_doc = ig_doc_create(ctx, "first needle\nsecond needle");
+    ig_node_t dynamic_node = IG_NODE_NULL;
+
+    IG_MOUNT(ctx, ig_win_root(ctx, win)) {
+        IG_BOX(&(ig_box_t){
+            .layout = { .fill = true, .dir = IG_DIR_COL, .gap = ig_rem(0.5f), .pad = ig_pad_rem(1.0f) },
+            .style  = { .bg_tok = IG_TOK_SURFACE_BASE },
+        }) {
+            IG_TEXT("Static needle one", &(ig_text_t){ .role = IG_TYPE_BODY });
+            dynamic_node = IG_TEXT("Dynamic needle two", &(ig_text_t){ .role = IG_TYPE_BODY });
+            IG_CODE_EDITOR(&(ig_editor_t){ .doc = ed_doc, .a11y_label = "Live doc" });
+        }
+    }
+    (void)show_sec;
+
+    ig_find_t *f = ig_win_find(ctx, win);
+    ig_layout_solve(ctx, win);
+    ig_find_open(f);
+    ig_find_set_query(f, "needle");
+    CHECK(ig_find_match_count(f) == 4u);
+
+    /* Destroy dynamic_node while Find is open and holds its handle! */
+    ig_node_destroy(ctx, dynamic_node);
+    CHECK(!ig_node_is_alive(ctx, dynamic_node));
+
+    /* Compile render plan immediately -> auto re-indexes & drops dead handle safely (0 UAF!) */
+    ig_layout_solve(ctx, win);
+    ig_render_plan_t plan;
+    ig_render_plan_init(&plan, ig_alloc_default());
+    CHECK(ig_render_plan_compile(ctx, win, &plan, true));
+    CHECK(ig_find_match_count(f) == 3u);
+
+    /* Mutate doc while Find is open -> auto re-indexes on next compile / navigation */
+    ig_doc_set_text(ctx, ed_doc, "only one needle now", 19u);
+    ig_layout_solve(ctx, win);
+    CHECK(ig_render_plan_compile(ctx, win, &plan, true));
+    CHECK(ig_find_match_count(f) == 2u);
+
+    ig_find_next(f);
+    CHECK(ig_find_active_index(f) >= 0 && ig_find_active_index(f) < 2);
+
+    /* Destroy window while Find is still open -> clean teardown with 0 leaks under ASan+LSan */
+    ig_win_destroy(ctx, win);
+    CHECK(!ig_ctx_has_find_win(ctx, win));
+
+    ig_render_plan_free(&plan);
+    ig_doc_destroy(ctx, ed_doc);
+    ig_ctx_destroy(ctx);
+}
+
+/* ==================== 3. Nested Vertical + Horizontal Scroll-to-Match & Virtualized Editor ==================== */
+
+static void test_nested_scroll_into_view(void) {
+    ig_ctx_t *ctx = ig_ctx_create();
+    ig_win_t win = ig_win_create(ctx, "Scroll Test", 640.0f, 360.0f, 1.0f);
+
+    ig_node_t outer_scroll = IG_NODE_NULL;
+    ig_node_t inner_vscroll = IG_NODE_NULL;
+    ig_node_t inner_hscroll = IG_NODE_NULL;
+    ig_node_t deep_v_target = IG_NODE_NULL;
+    ig_node_t deep_h_target = IG_NODE_NULL;
+    ig_node_t ed_node = IG_NODE_NULL;
+
+    /* Build a 60-line document with a unique target on line 52 */
+    ig_str_buf_t big_doc_s;
+    ig_str_buf_init(&big_doc_s, ig_alloc_default());
+    for (int i = 0; i < 60; i++) {
+        if (i == 52) ig_str_buf_append_cstr(&big_doc_s, "    int deep_editor_beacon = 42;\n");
+        else         ig_str_buf_append_cstr(&big_doc_s, "    int filler_line_value = 0;\n");
+    }
+    ig_doc_t ed_doc = ig_doc_create(ctx, ig_str_buf_cstr(&big_doc_s));
+    ig_str_buf_free(&big_doc_s);
+
+    IG_MOUNT(ctx, ig_win_root(ctx, win)) {
+        IG_BOX(&(ig_box_t){
+            .layout = { .fill = true, .dir = IG_DIR_COL, .gap = ig_rem(1.0f), .pad = ig_pad_rem(1.0f),
+                        .scroll_y = true, .clip_overflow = true, .auto_gutter = true },
+            .style  = { .bg_tok = IG_TOK_SURFACE_BASE },
+        }) {
+            outer_scroll = ig_builder_parent(ctx);
+            /* Tall top spacer pushing everything below fold */
+            for (int i = 0; i < 16; i++) {
+                IG_BOX(&(ig_box_t){
+                    .layout = { .w = ig_pct(100.0f), .h = ig_rem(2.5f), .no_shrink = true },
+                    .style  = { .bg_tok = IG_TOK_SURFACE_CARD },
+                }) {
+                    IG_TEXT("Filler row above fold", &(ig_text_t){ .role = IG_TYPE_BODY });
+                }
+            }
+
+            /* Nested inner vertical scroll container */
+            IG_BOX(&(ig_box_t){
+                .layout = { .w = ig_pct(100.0f), .h = ig_rem(10.0f), .dir = IG_DIR_COL, .gap = ig_rem(0.5f),
+                            .scroll_y = true, .clip_overflow = true, .no_shrink = true },
+                .style  = { .bg_tok = IG_TOK_SURFACE_CARD },
+            }) {
+                inner_vscroll = ig_builder_parent(ctx);
+                for (int i = 0; i < 14; i++) {
+                    IG_TEXT("Inner vertical filler", &(ig_text_t){ .role = IG_TYPE_BODY, .no_shrink = true });
+                }
+                deep_v_target = IG_TEXT("Found nested_vertical_beacon here!", &(ig_text_t){ .role = IG_TYPE_BODY, .no_shrink = true });
+            }
+
+            /* Nested horizontal scroll container */
+            IG_BOX(&(ig_box_t){
+                .layout = { .w = ig_pct(100.0f), .h = ig_rem(4.0f), .dir = IG_DIR_ROW, .gap = ig_rem(1.0f),
+                            .scroll_x = true, .clip_overflow = true, .no_shrink = true },
+                .style  = { .bg_tok = IG_TOK_SURFACE_CARD },
+            }) {
+                inner_hscroll = ig_builder_parent(ctx);
+                IG_BOX(&(ig_box_t){ .layout = { .w = ig_rem(70.0f), .h = ig_rem(2.0f), .no_shrink = true } }) {
+                    IG_TEXT("Wide left spacer", &(ig_text_t){ .role = IG_TYPE_BODY });
+                }
+                deep_h_target = IG_TEXT("nested_horizontal_beacon", &(ig_text_t){ .role = IG_TYPE_BODY, .no_shrink = true });
+            }
+
+            /* Virtualized 60-line Code Editor */
+            ed_node = IG_CODE_EDITOR(&(ig_editor_t){
+                .doc = ed_doc, .lang = IG_LANG_C11, .h = ig_rem(10.0f), .a11y_label = "Big editor",
+            });
+        }
+    }
+
+    ig_find_t *f = ig_win_find(ctx, win);
+    ig_layout_solve(ctx, win);
+
+    /* 1. Verify nested vertical scroll-to-match scrolls BOTH outer and inner scroll boxes */
+    ig_find_open(f);
+    ig_find_set_query(f, "nested_vertical_beacon");
+    CHECK(ig_find_match_count(f) == 1u);
+
+    ig_rect_t outer_r = ig_node_rect(ctx, outer_scroll);
+    ig_rect_t inner_vr = ig_node_rect(ctx, inner_vscroll);
+    ig_rect_t v_tgt_r = ig_node_rect(ctx, deep_v_target);
+    CHECK(v_tgt_r.y >= inner_vr.y - 1.0f && (v_tgt_r.y + v_tgt_r.h) <= inner_vr.y + inner_vr.h + 1.0f);
+    CHECK(v_tgt_r.y >= outer_r.y - 1.0f && (v_tgt_r.y + v_tgt_r.h) <= outer_r.y + outer_r.h + 1.0f);
+
+    /* 2. Verify nested horizontal scroll-to-match scrolls BOTH outer vertical AND inner horizontal */
+    ig_find_set_query(f, "nested_horizontal_beacon");
+    CHECK(ig_find_match_count(f) == 1u);
+    ig_rect_t inner_hr = ig_node_rect(ctx, inner_hscroll);
+    ig_rect_t h_tgt_r = ig_node_rect(ctx, deep_h_target);
+    CHECK(h_tgt_r.x >= inner_hr.x - 1.0f && h_tgt_r.x < inner_hr.x + inner_hr.w);
+    CHECK(inner_hr.y >= outer_r.y - 1.0f && inner_hr.y < outer_r.y + outer_r.h);
+
+    /* 3. Verify off-screen line 52 inside virtualized IG_CODE_EDITOR scrolls into view & highlights! */
+    ig_find_set_query(f, "deep_editor_beacon");
+    CHECK(ig_find_match_count(f) == 1u);
+    ig_find_match_t edm;
+    CHECK(ig_find_get_match(f, 0u, &edm));
+    CHECK(ig_node_eq(edm.node, ed_node) && edm.line_idx == 52u);
+
+    ig_layout_solve(ctx, win);
+    ig_render_plan_t plan;
+    ig_render_plan_init(&plan, ig_alloc_default());
+    CHECK(ig_render_plan_compile(ctx, win, &plan, true));
+    hl_counts_t ed_hc = count_find_highlights(ctx, &plan, IG_NODE_NULL);
+    CHECK(ed_hc.total_cyan == 1u);
+
+    ig_render_plan_free(&plan);
+    ig_doc_destroy(ctx, ed_doc);
+    ig_ctx_destroy(ctx);
+}
+
+/* ==================== 4. External Virtualized Search Source Hook (IG_VLIST ready) ==================== */
+
+typedef struct {
+    ig_node_t host;
+    uint32_t  reveal_calls;
+    uint32_t  last_revealed_item;
+} mock_vlist_src_t;
+
+static void mock_vlist_search(ig_ctx_t *ctx, const char *query, uint32_t query_len,
+                              bool case_sensitive, ig_find_emit_fn emit, void *emit_ud, void *ud) {
+    (void)ctx; (void)case_sensitive;
+    mock_vlist_src_t *s = (mock_vlist_src_t *)ud;
+    if (query_len == 4u && memcmp(query, "item", 4u) == 0) {
+        emit(NULL, s->host, 0u, 4u, 100u, emit_ud);
+    }
+}
+
+static void mock_vlist_search_ok(ig_ctx_t *ctx, const char *query, uint32_t query_len,
+                                 bool case_sensitive, ig_find_emit_fn emit, void *emit_ud, void *ud) {
+    (void)ctx; (void)case_sensitive;
+    mock_vlist_src_t *s = (mock_vlist_src_t *)ud;
+    ig_find_t *f = ig_win_find_peek(ctx, ig_node_window(ctx, s->host));
+    if (query_len == 4u && memcmp(query, "item", 4u) == 0) {
+        emit(f, s->host, 0u, 4u, 10u, emit_ud);
+        emit(f, s->host, 0u, 4u, 500u, emit_ud);
+        emit(f, s->host, 0u, 4u, 9999u, emit_ud);
+    }
+}
+
+static void mock_vlist_reveal(ig_ctx_t *ctx, const ig_find_match_t *m, void *ud) {
+    (void)ctx;
+    mock_vlist_src_t *s = (mock_vlist_src_t *)ud;
+    s->reveal_calls++;
+    s->last_revealed_item = m->line_idx;
+}
+
+static void test_virtual_source_hook(void) {
+    (void)mock_vlist_search;
+    ig_ctx_t *ctx = ig_ctx_create();
+    ig_win_t win = ig_win_create(ctx, "VList Source", 800.0f, 600.0f, 1.0f);
+    ig_node_t host = IG_NODE_NULL;
+
+    IG_MOUNT(ctx, ig_win_root(ctx, win)) {
+        IG_BOX(&(ig_box_t){
+            .layout = { .fill = true, .pad = ig_pad_rem(1.0f) },
+            .style  = { .bg_tok = IG_TOK_SURFACE_BASE },
+        }) {
+            host = ig_builder_parent(ctx);
+            IG_TEXT("Header item zero", &(ig_text_t){ .role = IG_TYPE_BODY });
+        }
+    }
+
+    ig_find_t *f = ig_win_find(ctx, win);
+    mock_vlist_src_t ms = { .host = host, .reveal_calls = 0u, .last_revealed_item = 0u };
+    uint32_t sid = ig_find_register_source(f, &(ig_find_source_t){
+        .search = mock_vlist_search_ok,
+        .reveal = mock_vlist_reveal,
+        .ud     = &ms,
+    });
+    CHECK(sid != 0u);
+
+    ig_layout_solve(ctx, win);
+    ig_find_open(f);
+    ig_find_set_query(f, "item");
+    /* 1 scene match + 3 virtualized matches = 4 */
+    CHECK(ig_find_match_count(f) == 4u);
+
+    ig_find_next(f);
+    CHECK(ms.reveal_calls == 1u && ms.last_revealed_item == 10u);
+    ig_find_next(f);
+    CHECK(ms.reveal_calls == 2u && ms.last_revealed_item == 500u);
+    ig_find_next(f);
+    CHECK(ms.reveal_calls == 3u && ms.last_revealed_item == 9999u);
+
+    ig_find_unregister_source(f, sid);
+    CHECK(ig_find_match_count(f) == 1u);
+
+    ig_ctx_destroy(ctx);
+}
+
+/* ==================== 5. Portal-Root Containment & WCAG / Overflow Matrix ==================== */
+
+static void test_portal_containment_and_wcag_matrix(void) {
+    static const float k_vw[] = { 310.0f, 450.0f, 760.0f, 1040.0f, 1280.0f };
+    static const float k_vh[] = { 620.0f, 540.0f, 620.0f,  700.0f,  760.0f };
+    static const float k_fs[] = { 12.0f, 14.0f, 20.0f };
+
+    for (int theme_i = 0; theme_i < 2; theme_i++) {
+        for (size_t fi = 0u; fi < 3u; fi++) {
+            for (size_t vi = 0u; vi < 5u; vi++) {
+                ig_ctx_t *ctx = ig_ctx_create();
+                ig_theme_set_dark(ctx, theme_i == 0);
+                ig_theme_set_base_font(ctx, k_fs[fi]);
+                ig_win_t win = ig_win_create(ctx, "Audit Matrix", k_vw[vi], k_vh[vi], 1.0f);
+
+                IG_MOUNT(ctx, ig_win_root(ctx, win)) {
+                    IG_BOX(&(ig_box_t){
+                        .layout = { .fill = true, .dir = IG_DIR_COL, .gap = ig_rem(0.75f), .pad = ig_pad_rem(1.0f),
+                                    .scroll_y = true, .auto_gutter = true },
+                        .style  = { .bg_tok = IG_TOK_SURFACE_BASE },
+                    }) {
+                        IG_TEXT("Igni Find Bar Audit Page", &(ig_text_t){ .role = IG_TYPE_H2, .wrap = true });
+                        IG_PROSE(&(ig_prose_t){
+                            .text = "Testing responsive `ig_win_find` overlay across dark and light presets.",
+                        });
+                    }
+                }
+
+                ig_find_t *f = ig_win_find(ctx, win);
+                ig_find_open(f);
+                ig_find_set_query(f, "igni");
+                ig_layout_solve(ctx, win);
+
+                ig_audit_report_t rep;
+                ig_audit_report_init(&rep, ig_alloc_default());
+                bool ok = ig_audit_window(ctx, win, &rep);
+                if (!ok || rep.count != 0u) {
+                    fprintf(stderr, "AUDIT FAIL (dark=%d fs=%.0f vp=%.0fx%.0f query='igni'): ok=%d count=%u\n",
+                            theme_i == 0 ? 1 : 0, (double)k_fs[fi], (double)k_vw[vi], (double)k_vh[vi], ok ? 1 : 0, rep.count);
+                    for (uint32_t di = 0u; di < rep.count; di++) {
+                        fprintf(stderr, "  code=%d node=%u: %s\n",
+                                (int)rep.issues[di].code, rep.issues[di].node.raw, rep.issues[di].detail);
+                    }
+                }
+                CHECK(ok && rep.count == 0u);
+                ig_audit_report_free(&rep);
+
+                /* Also audit "No matches" + Case-Sensitive active state! */
+                ig_find_set_case_sensitive(f, true);
+                ig_find_set_query(f, "zzzz_no_hit");
+                ig_layout_solve(ctx, win);
+                ig_audit_report_init(&rep, ig_alloc_default());
+                bool ok2 = ig_audit_window(ctx, win, &rep);
+                if (!ok2 || rep.count != 0u) {
+                    fprintf(stderr, "AUDIT FAIL (dark=%d fs=%.0f vp=%.0fx%.0f no-match): ok=%d count=%u\n",
+                            theme_i == 0 ? 1 : 0, (double)k_fs[fi], (double)k_vw[vi], (double)k_vh[vi], ok2 ? 1 : 0, rep.count);
+                    for (uint32_t di = 0u; di < rep.count; di++) {
+                        fprintf(stderr, "  code=%d node=%u: %s\n",
+                                (int)rep.issues[di].code, rep.issues[di].node.raw, rep.issues[di].detail);
+                    }
+                }
+                CHECK(ok2 && rep.count == 0u);
+                ig_audit_report_free(&rep);
+
+                ig_ctx_destroy(ctx);
+            }
+        }
+    }
+
+    /* Workbench-style nested portal_root containment test */
+    {
+        ig_ctx_t *ctx = ig_ctx_create();
+        ig_win_t win = ig_win_create(ctx, "Workbench Portal Host", 1280.0f, 760.0f, 1.0f);
+        ig_node_t stage = IG_NODE_NULL;
+        ig_find_t *f = NULL;
+
+        IG_MOUNT(ctx, ig_win_root(ctx, win)) {
+            IG_ROW(&(ig_row_t){ .fill = true }) {
+                IG_BOX(&(ig_box_t){
+                    .layout = { .w = ig_rem(16.0f), .h = ig_pct(100.0f), .pad = ig_pad_rem(0.75f), .no_shrink = true },
+                    .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .inner_rim = 0.14f },
+                }) {
+                    IG_TEXT("Workbench chrome portal_token should NOT be searched",
+                            &(ig_text_t){ .role = IG_TYPE_BODY, .wrap = true });
+                }
+                IG_BOX(&(ig_box_t){
+                    .layout = { .w = ig_rem(28.0f), .h = ig_rem(32.0f), .pad = ig_pad_rem(1.0f),
+                                .clip_overflow = true, .portal_root = true },
+                    .style  = { .bg_tok = IG_TOK_SURFACE_BASE },
+                    .role   = IG_A11Y_ROLE_REGION, .a11y_label = "Preview Stage",
+                }) {
+                    stage = ig_builder_parent(ctx);
+                    IG_TEXT("Preview portal_token inside stage", &(ig_text_t){ .role = IG_TYPE_BODY, .wrap = true });
+                    f = ig_win_find(ctx, win);
+                }
+            }
+        }
+
+        CHECK(f != NULL);
+        ig_find_open(f);
+        ig_find_set_query(f, "portal_token");
+        ig_layout_solve(ctx, win);
+
+        /* Must match ONLY inside stage (1 match), NEVER the Workbench sidebar chrome! */
+        CHECK(ig_find_match_count(f) == 1u);
+
+        /* Audit confirms zero portal-root escape! */
+        ig_audit_report_t rep;
+        ig_audit_report_init(&rep, ig_alloc_default());
+        bool pok = ig_audit_window(ctx, win, &rep);
+        if (!pok || rep.count != 0u) {
+            for (uint32_t di = 0u; di < rep.count; di++) {
+                fprintf(stderr, "PORTAL AUDIT FAIL: code=%d node=%u: %s\n",
+                        (int)rep.issues[di].code, rep.issues[di].node.raw, rep.issues[di].detail);
+            }
+        }
+        CHECK(pok && rep.count == 0u);
+        ig_audit_report_free(&rep);
+        (void)stage;
+
+        ig_ctx_destroy(ctx);
+    }
+}
+
+int main(void) {
+    test_search_types_and_navigation();
+    test_live_mutation_and_uaf_safety();
+    test_nested_scroll_into_view();
+    test_virtual_source_hook();
+    test_portal_containment_and_wcag_matrix();
+
+    printf("test_find: %d passed, %d failed\n", g_pass, g_fail);
+    return g_fail == 0 ? 0 : 1;
+}

@@ -81,6 +81,10 @@ void                        ig_ctx_router_dispatch_external(ig_ctx_t *ctx, const
 void                        ig_ctx_router_dispatch_chunk_ready(ig_ctx_t *ctx, const char *chunk, ig_mount_fn fn);
 void                        ig_ctx_router_dispatch_chunk_error(ig_ctx_t *ctx, const char *chunk, const char *err);
 
+/* Zero-cost backend->find queries (dead-code strips ig_find.c when unused) */
+bool                        ig_ctx_has_find_win(const ig_ctx_t *ctx, ig_win_t win);
+bool                        ig_ctx_find_is_open(const ig_ctx_t *ctx, ig_win_t win);
+
 #ifdef __cplusplus
 }
 #endif

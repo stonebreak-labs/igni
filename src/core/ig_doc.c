@@ -2827,6 +2827,8 @@ static void ig_ed_sync(ig_ctx_t *ctx, ig_ed_rt_t *rt, bool scroll_to_caret) {
             ig_str_buf_append(&vis, pre, pre_len);
             if (ins < seg_len) ig_str_buf_append(&vis, seg_ptr + ins, seg_len - ins);
             ig_node_set_text_n(ctx, sl->code_txt, vis.data, vis.len);
+            ig_node_set_user_id(ctx, sl->code_txt,
+                ((uint64_t)1u << 63) | ((uint64_t)(line_i & 0x7FFFFFFFu) << 32) | (uint64_t)(ls + b0));
             ig_text_span_t psp;
             memset(&psp, 0, sizeof(psp));
             psp.start     = ins;
@@ -2838,6 +2840,8 @@ static void ig_ed_sync(ig_ctx_t *ctx, ig_ed_rt_t *rt, bool scroll_to_caret) {
             ig_str_buf_free(&vis);
         } else {
             ig_node_set_text_n(ctx, sl->code_txt, seg_ptr, seg_len);
+            ig_node_set_user_id(ctx, sl->code_txt,
+                ((uint64_t)1u << 63) | ((uint64_t)(line_i & 0x7FFFFFFFu) << 32) | (uint64_t)(ls + b0));
             if (cached_span_cnt > 0u && seg_len > 0u) {
                 if (rt->wrap) {
                     uint32_t rcnt = ed_slice_spans(line_spans, cached_span_cnt, b0, b1, row_spans, 96u);
@@ -3281,6 +3285,7 @@ ig_node_t ig_build_code_editor(ig_ctx_t *ctx, const ig_editor_t *spec) {
 
 ig_doc_t ig_node_get_doc(const ig_ctx_t *ctx, ig_node_t node) {
     uint64_t uid = ig_node_user_id(ctx, node);
+    if ((uid >> 63) != 0u) return IG_DOC_NULL;
     ig_doc_t d = { (uint32_t)uid };
     return ig_doc_is_alive(ctx, d) ? d : IG_DOC_NULL;
 }

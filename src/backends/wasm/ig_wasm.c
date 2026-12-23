@@ -1654,8 +1654,8 @@ void ig_wasm_touch_cancel(int32_t touch_id, double now_ms) {
 }
 
 __attribute__((export_name("ig_wasm_key")))
-void ig_wasm_key(uint32_t key, uint32_t mods, int pressed, const char *txt, uint32_t txt_len, double now_ms) {
-    if (!g_ctx) return;
+int ig_wasm_key(uint32_t key, uint32_t mods, int pressed, const char *txt, uint32_t txt_len, double now_ms) {
+    if (!g_ctx) return 0;
     g_last_resize_ms = 0.0; /* keyboard interaction flushes any deferred resize ARIA sync immediately */
     /* Option 1 (Core-First Crisp Zoom): Igni owns Ctrl/Cmd++ and Ctrl/Cmd+- rem reflow zoom
      * identically across Safari/WebKit, Zen, Chrome, and Native desktop. Ctrl+0 / Cmd+0 is never
@@ -1667,22 +1667,32 @@ void ig_wasm_key(uint32_t key, uint32_t mods, int pressed, const char *txt, uint
             ig_theme_set_zoom(g_ctx, ig_clampf(z + 0.10f, 0.6f, 2.2f));
             g_force_redraw = true;
             g_a11y_force_sync = true;
-            return;
+            return 0;
         }
         if (key == IG_KEY_MINUS) {
             ig_theme_set_zoom(g_ctx, ig_clampf(z - 0.10f, 0.6f, 2.2f));
             g_force_redraw = true;
             g_a11y_force_sync = true;
-            return;
+            return 0;
         }
         if (key == IG_KEY_0) {
             ig_theme_set_zoom(g_ctx, 1.0f);
             g_force_redraw = true;
             g_a11y_force_sync = true;
-            return;
+            return 0;
         }
     }
     ig_win_t target_win = wasm_active_input_win();
+    bool find_consumed = false;
+    if (pressed && ((mods & IG_MOD_ALT) == 0u)) {
+        uint32_t ch = (key >= IG_KEY_CHAR) ? (key - IG_KEY_CHAR) : 0u;
+        if (ch >= 'A' && ch <= 'Z') ch = ch - 'A' + 'a';
+        if (((mods & (IG_MOD_CTRL | IG_MOD_SUPER)) != 0u) && ((mods & IG_MOD_SHIFT) == 0u) && ch == 'f') {
+            find_consumed = ig_ctx_has_find_win(g_ctx, target_win);
+        } else if (key == IG_KEY_F3) {
+            find_consumed = ig_ctx_find_is_open(g_ctx, target_win);
+        }
+    }
     ig_node_t trap_before  = ig_focus_trap_current(g_ctx);
     ig_node_t focus_before = ig_focus_get(g_ctx);
     uint32_t   wins_before  = wasm_count_active_wins();
@@ -1702,7 +1712,7 @@ void ig_wasm_key(uint32_t key, uint32_t mods, int pressed, const char *txt, uint
                     if (g_wins[i].active && !ig_win_eq(g_wins[i].handle, g_primary_win) &&
                         g_wins[i].is_popup == want_popup) {
                         ig_win_destroy(g_ctx, g_wins[i].handle);
-                        return;
+                        return 0;
                     }
                 }
             }
@@ -1714,6 +1724,7 @@ void ig_wasm_key(uint32_t key, uint32_t mods, int pressed, const char *txt, uint
         memcpy(buf, txt, n); buf[n] = '\0';
         ig_input_text(g_ctx, wasm_active_input_win(), buf, (uint64_t)now_ms);
     }
+    return find_consumed ? 1 : 0;
 }
 
 __attribute__((export_name("ig_wasm_input_text")))

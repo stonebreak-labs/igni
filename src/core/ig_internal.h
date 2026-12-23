@@ -554,10 +554,11 @@ typedef enum {
     IG_OVL_PALETTE = 2,
     IG_OVL_MENU = 3,
     IG_OVL_SELECT = 4,
-    IG_OVL_MODAL = 5,
-    IG_OVL_DRAWER = 6,
-    IG_OVL_POPOVER = 7,
-    IG_OVL_COUNT = 8
+    IG_OVL_FIND = 5,
+    IG_OVL_MODAL = 6,
+    IG_OVL_DRAWER = 7,
+    IG_OVL_POPOVER = 8,
+    IG_OVL_COUNT = 9
 } ig_overlay_layer_t;
 
 typedef struct ig_doc_rec ig_doc_rec_t;
@@ -895,6 +896,13 @@ struct ig_ctx {
     void               (*router_handle_external)(ig_ctx_t *ctx, const char *raw);
     void               (*router_on_chunk_ready)(ig_ctx_t *ctx, const char *chunk, ig_mount_fn fn);
     void               (*router_on_chunk_error)(ig_ctx_t *ctx, const char *chunk, const char *err);
+
+    /* Optional Core-First Find-in-Page Service (NULL when unused: dead-code strips ig_find.c!) */
+    void                *find_head;
+    void               (*find_pre_compile)(ig_ctx_t *ctx, ig_win_t win);
+    void               (*find_emit_highlights)(ig_ctx_t *ctx, uint32_t node_idx, ig_render_plan_t *plan);
+    bool               (*find_has_win)(const ig_ctx_t *ctx, ig_win_t win);
+    bool               (*find_is_open_win)(const ig_ctx_t *ctx, ig_win_t win);
 };
 
 /* ==================== Internal Cross-Module Helpers ==================== */
@@ -1236,6 +1244,12 @@ void  ig_layout_shutdown_ctx(ig_ctx_t *ctx);
 void  ig_trace_record(ig_ctx_t *ctx, ig_trace_kind_t kind, uint32_t handle_raw,
                        uint32_t a, uint32_t b, uint64_t c);
 void  ig_trace_shutdown_ctx(ig_ctx_t *ctx);
+
+/* Optional Find-in-Page LTO dead-code-strip gate & render-plan quad helper */
+extern uint32_t g_ig_find_hooks_registered;
+void  ig_render_plan_push_highlight_rect(ig_render_plan_t *plan, ig_node_t node,
+                                         ig_rect_t rect, float radius,
+                                         ig_rgba_t fill, float border_w, ig_rgba_t border);
 
 char *ig_strdup_alloc(const ig_alloc_t *a, const char *s);
 char *ig_strndup_alloc(const ig_alloc_t *a, const char *s, size_t len);

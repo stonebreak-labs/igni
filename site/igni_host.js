@@ -540,7 +540,7 @@ const KEY_MAP = {
   Tab: 1, Enter: 2, Escape: 3, " ": 4, Backspace: 5, Delete: 6,
   ArrowLeft: 7, ArrowRight: 8, ArrowUp: 9, ArrowDown: 10,
   Home: 11, End: 12, PageUp: 13, PageDown: 14,
-  "+": 15, "=": 15, "-": 16, "0": 17
+  "+": 15, "=": 15, "-": 16, "0": 17, F3: 18
 };
 
 function mapDomKey(ev) {
@@ -3321,7 +3321,10 @@ export async function mountIgni(canvas, opts = {}) {
       new Uint8Array(mem.buffer, scratchPtr, b.length).set(b);
       tlen = b.length;
     }
-    wasm.ig_wasm_key(k, m, 1, scratchPtr, tlen, performance.now());
+    const consumed = wasm.ig_wasm_key(k, m, 1, scratchPtr, tlen, performance.now());
+    if (consumed && ((((m & (2 | 8)) !== 0) && !(m & (1 | 4)) && (ev.key === "f" || ev.key === "F")) || k === 18)) {
+      ev.preventDefault();
+    }
     schedule();
   });
   window.addEventListener("keyup", (ev) => {
