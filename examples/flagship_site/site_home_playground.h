@@ -1119,10 +1119,10 @@ static void site_home_mount_playground(ig_ctx_t *ctx, site_app_t *app, ig_node_t
                 .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.24f),
                             .flex_shrink_set = true, .flex_shrink = 1.0f },
             }) {
-                IG_TEXT("LIVE C11 COMPILER", &(ig_text_t){
+                IG_TEXT("LIVE PLAYGROUND", &(ig_text_t){
                     .role = IG_TYPE_CODE_SM, .fg_tok = IG_TOK_ACCENT_FG, .monospace = true,
                 });
-                ig_node_t h2 = IG_TEXT("Try Pure C11 Live", &(ig_text_t){
+                ig_node_t h2 = IG_TEXT("Try Pure C Live", &(ig_text_t){
                     .role = compact ? IG_TYPE_H2 : IG_TYPE_H1,
                     .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true,
                 });
