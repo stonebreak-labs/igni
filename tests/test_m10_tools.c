@@ -2365,6 +2365,21 @@ static void test_minipng_mem_and_verify_wasm(void) {
     }
 }
 
+static char *read_file_text(const char *path) {
+    FILE *fp = fopen(path, "rb");
+    if (!fp) return NULL;
+    if (fseek(fp, 0, SEEK_END) != 0) { fclose(fp); return NULL; }
+    long sz = ftell(fp);
+    if (sz < 0) { fclose(fp); return NULL; }
+    rewind(fp);
+    char *buf = (char *)malloc((size_t)sz + 1u);
+    if (!buf) { fclose(fp); return NULL; }
+    size_t rd = sz > 0 ? fread(buf, 1u, (size_t)sz, fp) : 0u;
+    fclose(fp);
+    buf[rd] = '\0';
+    return buf;
+}
+
 static void test_igni_shader_cli(void) {
     const char *dir = "/tmp/ig_m10_shader_test";
     char *rm_av[] = { "rm", "-rf", (char *)dir, NULL };
@@ -2455,7 +2470,7 @@ static void test_igni_shader_cli(void) {
         }
     }
 
-    /* 4. Check all 5 flagship shaders pass `igni shader check --json` */
+    /* 4. Check all 6 flagship shaders pass `igni shader check --json` */
     {
         char *av[] = {
             "./bin/igni", "shader", "check", "--json",
@@ -2464,13 +2479,124 @@ static void test_igni_shader_cli(void) {
             "examples/flagship_site/shaders/nocturne_hero.frag",
             "examples/flagship_site/shaders/music_viz.frag",
             "examples/flagship_site/shaders/scale_blackhole.frag",
+            "examples/flagship_site/shaders/playground_waves.frag",
             NULL
         };
         proc_res_t r = run_exec(av);
         CHECK(r.rc == 0 && r.out && is_valid_json(r.out) &&
-              strstr(r.out, "\"ok\":true") != NULL && strstr(r.out, "\"files\":5") != NULL,
-              "igni shader check --json passes on all 5 flagship shaders");
+              strstr(r.out, "\"ok\":true") != NULL && strstr(r.out, "\"files\":6") != NULL,
+              "igni shader check --json passes on all 6 flagship shaders");
         proc_free(&r);
+    }
+
+    /* 4b. --embed-source and --wasm-from-glsl options */
+    {
+        char f_emb[256], f_wfg[256], f_wfg_c[256], f_wfg_bin[256], f_bad_out[256];
+        snprintf(f_emb,     sizeof(f_emb),     "%s/starter_emb.h",   dir);
+        snprintf(f_wfg,     sizeof(f_wfg),     "%s/starter_wfg.h",   dir);
+        snprintf(f_wfg_c,   sizeof(f_wfg_c),   "%s/smoke_wfg.c",     dir);
+        snprintf(f_wfg_bin, sizeof(f_wfg_bin), "%s/smoke_wfg_bin",   dir);
+        snprintf(f_bad_out, sizeof(f_bad_out), "%s/broken_wfg.h",    dir);
+
+        char *emb_av[] = {
+            "./bin/igni", "shader", "compile", "--json", f_init,
+            "--out", f_emb, "--prefix", "starter_emb", "--embed-source", NULL
+        };
+        proc_res_t er = run_exec(emb_av);
+        char *emb_txt = read_file_text(f_emb);
+        CHECK(er.rc == 0 && er.out && is_valid_json(er.out) &&
+              strstr(er.out, "\"embed_source\":true") != NULL &&
+              strstr(er.out, "\"wasm_from_glsl\":false") != NULL &&
+              emb_txt != NULL &&
+              strstr(emb_txt, "k_starter_emb_glsl450") != NULL &&
+              strstr(emb_txt, ".glsl450_src") != NULL &&
+              strstr(emb_txt, "k_starter_emb_wgsl") != NULL &&
+              strstr(emb_txt, "k_starter_emb_webgl2") != NULL,
+              "igni shader compile --embed-source embeds glsl450_src alongside WGSL/WebGL2");
+        free(emb_txt);
+        proc_free(&er);
+
+        char *wfg_av[] = {
+            "./bin/igni", "shader", "compile", "--json", f_init,
+            "--out", f_wfg, "--prefix", "starter_wfg", "--wasm-from-glsl", NULL
+        };
+        proc_res_t wr = run_exec(wfg_av);
+        char *wfg_txt = read_file_text(f_wfg);
+        CHECK(wr.rc == 0 && wr.out && is_valid_json(wr.out) &&
+              strstr(wr.out, "\"embed_source\":true") != NULL &&
+              strstr(wr.out, "\"wasm_from_glsl\":true") != NULL &&
+              wfg_txt != NULL &&
+              strstr(wfg_txt, "k_starter_wfg_glsl450") != NULL &&
+              strstr(wfg_txt, ".glsl450_src") != NULL &&
+              strstr(wfg_txt, "k_starter_wfg_wgsl") == NULL &&
+              strstr(wfg_txt, "k_starter_wfg_webgl2") == NULL,
+              "igni shader compile --wasm-from-glsl omits WGSL/WebGL2 arrays and keeps glsl450_src");
+        free(wfg_txt);
+        proc_free(&wr);
+
+        /* Compile & run C11 consumer using ig_shader_register_glsl() on --wasm-from-glsl header */
+        FILE *fp = fopen(f_wfg_c, "wb");
+        if (fp) {
+            fprintf(fp,
+                    "#include <igni/igni.h>\n"
+                    "#include <string.h>\n"
+                    "#include \"starter_wfg.h\"\n"
+                    "int main(void) {\n"
+                    "    ig_ctx_t *ctx = ig_ctx_create();\n"
+                    "    ig_shader_desc_t d = ig_shader_desc_starter_wfg(\"test.wfg\");\n"
+                    "    char err[128] = \"\";\n"
+                    "    ig_shader_t sh = ig_shader_register_glsl(ctx, &d, err, sizeof(err));\n"
+                    "    const ig_shader_desc_t *got = ig_shader_get_desc(ctx, sh);\n"
+                    "    int ok = (got && got->glsl450_src && strstr(got->glsl450_src, \"#version 450\") != NULL &&\n"
+                    "              got->spirv_words && got->spirv_word_count > 10u && got->spirv_words[0] == 0x07230203u);\n"
+                    "    ig_ctx_destroy(ctx);\n"
+                    "    return ok ? 0 : 1;\n"
+                    "}\n");
+            fclose(fp);
+        }
+        char inc_dir[280];
+        snprintf(inc_dir, sizeof(inc_dir), "-I%s", dir);
+        char *cc_av[] = {
+            "gcc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+            "-Iinclude", "-Iinclude/igni/core", inc_dir,
+            f_wfg_c, "build/libigni_core.a", "-o", f_wfg_bin, "-lm", NULL
+        };
+        proc_res_t cr = run_exec(cc_av);
+        CHECK(cr.rc == 0 && file_exists(f_wfg_bin),
+              "--wasm-from-glsl header compiles cleanly under -std=c11 -Werror with ig_shader_register_glsl()");
+        proc_free(&cr);
+        if (file_exists(f_wfg_bin)) {
+            char *rv[] = { f_wfg_bin, NULL };
+            proc_res_t rr = run_exec(rv);
+            CHECK(rr.rc == 0,
+                  "--wasm-from-glsl header exposes embedded glsl450_src + valid SPIR-V natively");
+            proc_free(&rr);
+        }
+
+        /* Verify --wasm-from-glsl still fails build mechanically on invalid GLSL */
+        char *bad_wfg_av[] = {
+            "./bin/igni", "shader", "compile", "--json", f_bad,
+            "--out", f_bad_out, "--prefix", "broken_wfg", "--wasm-from-glsl", "--no-spv", NULL
+        };
+        FILE *bfp = fopen(f_bad, "wb");
+        if (bfp) {
+            fputs("#version 450\n"
+                  "layout(std140, set = 0, binding = 0) uniform IgShaderUbo {\n"
+                  "    vec4 u_rect_px; vec4 u_clip_rect; vec4 u_clip_radii; vec4 u_radii;\n"
+                  "    vec4 u_time_dpi; vec4 u_flags; vec4 u_theme_bg; vec4 u_theme_accent; vec4 u_params[24];\n"
+                  "};\n"
+                  "layout(location = 0) in vec2 v_uv;\n"
+                  "layout(location = 0) out vec4 out_color;\n"
+                  "void main() { float x = 1; out_color = vec4(x, 0.0, 0.0, 1.0); }\n", bfp);
+            fclose(bfp);
+        }
+        proc_res_t br = run_exec(bad_wfg_av);
+        CHECK(br.rc == 1 && br.out && is_valid_json(br.out) &&
+              strstr(br.out, "\"ok\":false") != NULL &&
+              strstr(br.out, "\"SH006\"") != NULL &&
+              !file_exists(f_bad_out),
+              "igni shader compile --wasm-from-glsl still rejects invalid GLSL (SH006) at build time");
+        proc_free(&br);
     }
 
     /* 5. Intentional portability errors caught with exact JSON codes & hints */

@@ -519,7 +519,10 @@ static ig_pg_state_t *pg_begin_build(ig_ctx_t *ctx, ig_node_t parent,
     }
 
     const char *init_src = (spec && spec->initial_src && spec->initial_src[0])
-                           ? spec->initial_src : k_pg_default_glsl;
+                           ? spec->initial_src
+                           : ((init_desc && init_desc->glsl450_src && init_desc->glsl450_src[0])
+                              ? init_desc->glsl450_src
+                              : k_pg_default_glsl);
     st->initial_src_copy = pg_strdup(&st->alloc, init_src);
     ig_on_cleanup(ctx, pg_cleanup, st);
     if (spec && !ig_doc_is_null(spec->doc) && ig_doc_is_alive(ctx, spec->doc)) {

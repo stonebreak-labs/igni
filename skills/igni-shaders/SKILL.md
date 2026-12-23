@@ -28,7 +28,11 @@ Every custom fragment shader in Igni (`IG_SHADER_CANVAS` / `<igni/short.h>` `SHA
 ./bin/igni shader check --json shaders/my_fx.frag
 
 # 3. Transpile, minify, DEFLATE-pack SPIR-V for native (plain minified WGSL/WebGL2 for Brotli-served WASM),
-#    and emit one target-guarded C11 header (pass `--deflate-wasm` to DEFLATE-pack web targets too, or `--no-deflate`)
+#    and emit one target-guarded C11 header (pass `--deflate-wasm` to DEFLATE-pack web targets too, or `--no-deflate`).
+#    For apps already shipping `IG_SHADER_PLAYGROUND` / the live transpiler, pass `--wasm-from-glsl` (implies
+#    `--embed-source`) to embed ONLY canonical `glsl450_src` on WASM (still validated at build time!) and
+#    register via `ig_shader_register_glsl(ctx, &desc, err, sizeof(err))` — zero duplicate WGSL/WebGL2 strings
+#    and automatic editor source loading when passing `.initial_shader`.
 ./bin/igni shader compile shaders/my_fx.frag --out build/shaders/my_fx.h --prefix my_fx
 ```
 

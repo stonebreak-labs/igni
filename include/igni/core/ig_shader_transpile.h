@@ -1,6 +1,8 @@
 #ifndef IGNI_SHADER_TRANSPILE_H
 #define IGNI_SHADER_TRANSPILE_H
 
+#include "ig_shader.h"
+
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -46,6 +48,12 @@ bool ig_shader_transpile_glsl(const char *src, size_t src_len,
                               ig_shader_transpile_result_t *out);
 
 void ig_shader_transpile_result_free(ig_shader_transpile_result_t *res);
+
+/* Register a custom fragment shader from canonical GLSL 450 source when precompiled
+ * backend payloads are absent (transpiles on demand to WGSL + WebGL2 ES 3.00 and
+ * deduplicates by name to avoid redundant re-transpilation on remounts). */
+ig_shader_t ig_shader_register_glsl(ig_ctx_t *ctx, const ig_shader_desc_t *desc,
+                                    char *err_buf, size_t err_cap);
 
 #ifdef __cplusplus
 }

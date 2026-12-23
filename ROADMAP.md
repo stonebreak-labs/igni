@@ -4,10 +4,17 @@
 
 ---
 
-## Active Phase: `v0.2.0` Release Ready ([igni.stonebreak.dev](https://igni.stonebreak.dev/)) — Next Up: GPU Image Pipeline (M13)
+## Active Phase: `v0.3.0` Release Ready ([igni.stonebreak.dev](https://igni.stonebreak.dev/)) — Next Up: GPU Image Pipeline (M13)
 
 > **Architecture Specification:** See [docs/architecture-v1.md](docs/architecture-v1.md) for the locked DOD Retained Scene Graph, Solid-style Signals, Post-FX & Vector GPU pipeline, and verification gates.
-> **Release & Stability Snapshot:** **`v0.2.0`** (**Igni** rebrand, canonical `IG_*`/`ig_*` C11 ABI, struct-free `<igni/short.h>`, **`42` components**, **`11` CLI subcommands**, **`15` Docs Handbook chapters**, **`365` auto-generated API docs**, and **`466 KB`** static `bin/musl/igni` — building on **`v0.1.2`**, **`v0.1.1`**, and **`v0.1.0`**) under the MIT License ([`v0.2.0`](https://github.com/stonebreak-labs/igni/releases/tag/v0.2.0) · [`v0.1.2`](https://github.com/stonebreak-labs/igni/releases/tag/v0.1.2) · [`v0.1.1`](https://github.com/stonebreak-labs/igni/releases/tag/v0.1.1) · [`v0.1.0`](https://github.com/stonebreak-labs/igni/releases/tag/v0.1.0) · [Live Site](https://igni.stonebreak.dev/)) with native `linux-x86_64` and `linux-arm64` artifacts. Pre-rewrite Clay `v0.3.0` is permanently archived at **`legacy-clay-v0.3.0`** for existing Ogreland consumers (`Multicast`, `Sentry Ward`, `Swampbox`, `ogre-bar`). *(Never `git push` without explicit user approval.)*
+> **Release & Stability Snapshot:** **`v0.3.0`** (Single-source `igni shader` + `--wasm-from-glsl`, declarative `IG_ROUTER` + zero-bundler lazy WASM chunks, live `IG_SHADER_PLAYGROUND` (#42), Workbench A/B Review + `--shader`, 18-rule design-system audit/lint gate, multi-route `igni verify --wasm --routes`, exact-pixel zoom, **`42` components**, **`11` CLI subcommands**, **`15` Docs Handbook chapters**, **`367` auto-generated API docs**, and **`474 KB`** static `bin/musl/igni` — building on **`v0.2.0`**, **`v0.1.2`**, **`v0.1.1`**, and **`v0.1.0`**) under the MIT License ([`v0.3.0`](https://github.com/stonebreak-labs/igni/releases/tag/v0.3.0) · [`v0.2.0`](https://github.com/stonebreak-labs/igni/releases/tag/v0.2.0) · [`v0.1.2`](https://github.com/stonebreak-labs/igni/releases/tag/v0.1.2) · [`v0.1.1`](https://github.com/stonebreak-labs/igni/releases/tag/v0.1.1) · [`v0.1.0`](https://github.com/stonebreak-labs/igni/releases/tag/v0.1.0) · [Live Site](https://igni.stonebreak.dev/)) with native `linux-x86_64` and `linux-arm64` artifacts. Pre-rewrite Clay `v0.3.0` is permanently archived at **`legacy-clay-v0.3.0`** for existing Ogreland consumers (`Multicast`, `Sentry Ward`, `Swampbox`, `ogre-bar`). *(Never `git push` without explicit user approval.)*
+
+### `v0.3.0` Release
+- **Single-Source Shaders, Zero-Bundler Lazy WASM Chunks, `IG_SHADER_PLAYGROUND`, Workbench A/B & `--shader`, Multi-Route WASM Verifier, Security Hardening & SEO/ARD *(Done — Independently Verified)*:**
+  - Shipped pure-C11 single-source **`igni shader`** (`init`, `check`, `compile`, `--wasm-from-glsl`) and runtime **`ig_shader_register_glsl()`**, transpiling one canonical GLSL 450 fragment shader into Vulkan SPIR-V, WebGPU WGSL, and WebGL2 GLSL ES 3.00 with zero hand-ported shader duplicates.
+  - Shipped declarative **`IG_ROUTER`** (`:param` matching, `#anchor` scrolling, unified browser/native Back/Forward history) paired with **zero-bundler lazy WASM route chunks** (`site/chunks/igni_site_*.wasm`), parallel streaming WASM boot, and chunk-local **`IG_SHADER_PLAYGROUND`** (#42) with live interactive GLSL editing.
+  - Added native **Workbench A/B Review** (`Ctrl+Shift+A`, scene-graph diffs, red/green word diffs, `igni ctl ab`) and live shader studio mode (**`igni workbench --shader`**), plus an **18-rule mechanical design-system audit/lint gate** (`SURFACE_UNSEPARATED`, `CARD_CRAFT`, `THEME_LADDER`, `CARD_RAW_BORDER`).
+  - Shipped pure-C11 multi-route **`igni verify --wasm --routes`** (WebGPU, WebGL2, Zen Browser & Native Vulkan parity), exact `device-pixel-content-box` canvas sizing & Option 1 crisp browser zoom, **2 rounds of adversarial security/memory hardening**, and evergreen SEO/ARD discovery (`site/llms.txt`, `site/.well-known/ard.json`, `robots.txt`, `sitemap.xml`, `og-image.png`, JSON-LD).
 
 ### `v0.2.0` Release
 - **Igni Rebrand, Canonical `IG_*`/`ig_*` C11 ABI, Opt-In Struct-Free `<igni/short.h>`, `365` API Docs & `igni.stonebreak.dev` *(Done — Independently Verified)*:**
@@ -95,14 +102,14 @@
 
 ---
 
-## Upcoming `v0.3.0+` Roadmap (Grounded in Stonebreak Labs Philosophy)
+## Upcoming `v0.4.0+` Roadmap (Grounded in Stonebreak Labs Philosophy)
 
 > **Guiding Principle ([Stonebreak Labs](https://github.com/stonebreak-labs)):** *"Handmade shouldn't take years, modern shouldn't be bloated, strict shouldn't be slow, and AI shouldn't be slop."* Zero third-party windowing middleware, hard performance/footprint budgets enforced in CI, and pure ISO C11 core isolation.
 >
 > **Protecting the Moat (Ruthless Leanness & Hard Budgets on Every Milestone):** Speed, tiny binaries, and instant tooling are Igni's defining advantage—and the easiest thing to quietly erode as features grow toward `1.0`. Every milestone below is gated by strict engineering discipline:
 > - **Zero cost for unused features:** New subsystems (images, i18n/BiDi, observability/replay, FSMs, extra widgets, dev-only hooks) must dead-code-strip cleanly (`--gc-sections` / `wasm-opt`) in apps that do not call them, never bloat hot per-node SoA slabs, and stay verified by a CI 0-byte dead-code-strip check against `igni_hello.wasm`; in multi-chunk WebAssembly builds, heavy widgets used by only one lazy route belong in that chunk rather than the initial shell.
 > - **Non-negotiable CI budgets:** Enforce hard caps on `core-wasm`, `Hello` (native & WASM), static `bin/musl/igni` CLI size, `100k`-node mount/layout/paint/scroll timings, CLI latency, `<10s` fast-check feedback loops, `0%` idle CPU, and `0 MiB` idle dGPU VRAM—failing the build on silent creep.
-> - **Delete & trim as a habit:** Pair every feature expansion with intentional simplification and footprint audits so Igni arrives at `1.0` just as lean, readable, and fast as `v0.2.0`.
+> - **Delete & trim as a habit:** Pair every feature expansion with intentional simplification and footprint audits so Igni arrives at `1.0` just as lean, readable, and fast as `v0.3.0`.
 
 1. **M12 — Hot/Cold SoA Split, Hard Performance Budgets & `<10s` Fast Loop *(Done — Independently Verified)*:**
    - Split sparse/cold node fields (`content_pool`, `a11y_pool`, `style_ext_pool`, `layout_ext_pool`, `grid_pool`, `meta_pool`) out of the contiguous 64-byte-aligned `hot_slab` (`ig_layout_hot_t` 64 B, `ig_style_hot_t` 40 B) + `ig_nodes_reserve()`, restoring **`10.90–14.39 ms` 100k-node mounts** (`268.5 B/node`, `25.63 MiB` live, >3× RAM reduction).

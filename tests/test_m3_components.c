@@ -4768,6 +4768,67 @@ static void test_shader_playground_component(void) {
         ig_render_plan_free(&plan);
         ig_ctx_destroy(ctx);
     }
+
+    /* 5. Single-source fallback: initial_src == NULL auto-loads desc->glsl450_src from initial_shader */
+    {
+        ig_ctx_t *ctx = ig_ctx_create();
+        ig_win_t  win = ig_win_create(ctx, "ShaderPGAutoSrc", 1280.0f, 760.0f, 1.0f);
+        ig_shader_desc_t auto_desc = {
+            .name        = "test.pg.auto_glsl",
+            .glsl450_src = k_init_glsl,
+        };
+        char err[128] = "";
+        ig_shader_t auto_sh = ig_shader_register_glsl(ctx, &auto_desc, err, sizeof(err));
+        CHECK(!ig_shader_is_null(auto_sh) && err[0] == '\0',
+              "shader_pg(auto_glsl): ig_shader_register_glsl registers single-source shader");
+
+        ig_scope_t sc = ig_scope_create(ctx, IG_SCOPE_NULL);
+        ig_scope_push(ctx, sc);
+        IG_MOUNT(ctx, ig_win_root(ctx, win)) {
+            IG_BOX(&(ig_box_t){
+                .layout = { .dir = IG_DIR_COL, .pad = ig_pad_rem(0.75f),
+                            .w = ig_pct(100.0f), .h = ig_pct(100.0f),
+                            .scroll_y = true, .auto_gutter = true },
+                .style  = { .bg_tok = IG_TOK_SURFACE_BASE },
+            }) {
+                (void)IG_SHADER_PLAYGROUND(&(ig_shader_playground_t){
+                    .title          = "Auto GLSL Fallback",
+                    .shader_name    = "test.pg.auto_glsl",
+                    .initial_shader = auto_sh,
+                    .w              = ig_pct(100.0f),
+                    .h              = ig_rem(22.0f),
+                });
+            }
+        }
+        ig_scope_pop(ctx);
+        ig_layout_solve(ctx, win);
+
+        ig_node_t ed = ig_a11y_find_by_label_exact(ctx, win, "Shader GLSL source editor");
+        ig_doc_t doc = ig_node_get_doc(ctx, ed);
+        CHECK(!ig_node_is_null(ed) && !ig_doc_is_null(doc),
+              "shader_pg(auto_glsl): code editor mounted cleanly");
+        ig_str_buf_t sb;
+        ig_str_buf_init(&sb, ig_alloc_default());
+        (void)ig_doc_get_text(ctx, doc, &sb);
+        CHECK(sb.data && strcmp(sb.data, k_init_glsl) == 0,
+              "shader_pg(auto_glsl): initial_src == NULL auto-loads desc->glsl450_src from initial_shader");
+
+        /* Mutate editor then click Reset -> restores desc->glsl450_src verbatim */
+        (void)ig_doc_set_text(ctx, doc, "// edited\n", 10u);
+        ig_node_t rbtn = ig_a11y_find_by_label_exact(ctx, win, "Reset");
+        CHECK(!ig_node_is_null(rbtn), "shader_pg(auto_glsl): Reset button discoverable");
+        ig_rect_t rr = ig_node_rect(ctx, rbtn);
+        ig_input_pointer_down(ctx, win, rr.x + rr.w * 0.5f, rr.y + rr.h * 0.5f, 0u, 10u);
+        ig_input_pointer_up(ctx, win, rr.x + rr.w * 0.5f, rr.y + rr.h * 0.5f, 0u, 20u);
+        ig_layout_solve(ctx, win);
+        (void)ig_doc_get_text(ctx, doc, &sb);
+        CHECK(sb.data && strcmp(sb.data, k_init_glsl) == 0,
+              "shader_pg(auto_glsl): Reset restores auto-loaded desc->glsl450_src verbatim");
+        ig_str_buf_free(&sb);
+
+        ig_scope_dispose(ctx, sc);
+        ig_ctx_destroy(ctx);
+    }
 }
 
 /* ==================== Round 2 Synchronous Callback Scope-Disposal UAF Regressions (P0-2) ==================== */

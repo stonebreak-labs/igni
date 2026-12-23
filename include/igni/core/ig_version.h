@@ -5,7 +5,7 @@
  * Makefile, libigni, igni CLI, examples, tests, and the WASM host
  * all derive their version automatically from these three integers. */
 #define IGNI_VERSION_MAJOR 0
-#define IGNI_VERSION_MINOR 2
+#define IGNI_VERSION_MINOR 3
 #define IGNI_VERSION_PATCH 0
 
 #define IG_VER_STR_(x) #x

@@ -517,7 +517,7 @@ $(MUSL_TOOL_OBJ_DIR)/igni_shader.o: tools/igni_shader.c $(IGNI_HDR) include/igni
 	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) -Iinclude -Iinclude/igni/core -c $< -o $@
 
 $(MUSL_TOOL_OBJ_DIR)/ig_shader_transpile.o: src/core/ig_shader_transpile.c include/igni/core/ig_shader_transpile.h | $(MUSL_TOOL_OBJ_DIR)
-	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) -Iinclude -Iinclude/igni/core -c $< -o $@
+	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) -DIGNI_SHADER_TRANSPILE_ONLY -Iinclude -Iinclude/igni/core -c $< -o $@
 
 $(MUSL_TOOL_OBJ_DIR)/igni_verify.o: tools/igni_verify.c $(IGNI_HDR) tools/ig_minipng.h tools/ig_cdp_bridge.h tools/ig_wasm_verify.h | $(MUSL_TOOL_OBJ_DIR)
 	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) -pthread -c $< -o $@
@@ -593,11 +593,15 @@ SITE_SHADER_HDRS := \
 	$(SHADER_OUT)/music_viz.h \
 	$(SHADER_OUT)/stonebreak_bg.h \
 	$(SHADER_OUT)/stage_dots.h \
-	$(SHADER_OUT)/scale_blackhole.h
+	$(SHADER_OUT)/scale_blackhole.h \
+	$(SHADER_OUT)/playground_waves.h
 
 M2_TEST_SHADER_HDRS := \
 	$(SHADER_OUT)/music_viz.h \
 	$(SHADER_OUT)/nocturne_hero.h
+
+$(SHADER_OUT)/playground_waves.h: examples/flagship_site/shaders/playground_waves.frag $(SHADER_TOOL_BIN) | $(SHADER_OUT)
+	./$(SHADER_TOOL_BIN) compile $< --out $@ --prefix playground_waves --wasm-from-glsl $(SHADER_SPV_FLAG)
 
 $(SHADER_OUT)/%.h: examples/flagship_site/shaders/%.frag $(SHADER_TOOL_BIN) | $(SHADER_OUT)
 	./$(SHADER_TOOL_BIN) compile $< --out $@ --prefix $* $(SHADER_SPV_FLAG)
@@ -968,8 +972,8 @@ ig_frame_begin|ig_frame_end|\
 ig_async_set_hooks|ig_async_drain|ig_timers_tick|ig_timers_next_wake_ms|ig_anim_tick|\
 ig_ctx_has_active_frame_cbs|ig_ctx_report_frame_ms|ig_ctx_tick_frames|ig_ctx_set_gpu_tier|\
 ig_layout_set_measurer|ig_layout_set_measurer_w|\
-ig_shader_dynamic_scale_can_step_down|ig_shader_get_desc|ig_shader_get_version|\
-ig_shader_transpile_.*|ig_build_shader_playground.*|\
+ig_shader_dynamic_scale_can_step_down|ig_shader_get_version|\
+ig_shader_transpile_.*|ig_shader_register_glsl|ig_build_shader_playground.*|\
 ig_win_resize|\
 ig_theme_commit_pending|ig_theme_set_loader|ig_theme_load_with|ig_theme_init_defaults|\
 ig_find_primary_scroll_y|ig_find_primary_scroll_rec|\

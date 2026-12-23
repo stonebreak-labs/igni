@@ -358,6 +358,8 @@ static const curated_meta_t k_curated[] = {
     { "ig_shader_playground_t",  "Rendering", "rendering", "Configuration spec for Shader Playground (initial source, external canvas, editor-only drawer mode, split ratio)." },
     { "ig_shader_transpile_glsl","Rendering", "rendering", "Pure ISO C11 in-memory GLSL 450 parser, SH001..SH010 portability checker, and WGSL/WebGL2 transpiler." },
     { "ig_shader_transpile_result_free", "Rendering", "rendering", "Releases WGSL, WebGL2, and diagnostic buffers inside a shader transpile result." },
+    { "ig_shader_register_glsl", "Rendering", "rendering", "Registers a single-source GLSL 450 shader, forwarding precompiled SPIR-V on native and transpiling glsl450_src to WGSL/WebGL2 on demand with name deduplication." },
+    { "ig_shader_find",          "Rendering", "rendering", "Looks up an alive registered custom shader handle by its unique registry name." },
 
     { "ig_theme_toggle",       "Rendering", "rendering", "Atomically flips between Dark and Light themes between frames (0 layout passes, 0.0000% drift)." },
     { "ig_theme_apply_preset", "Rendering", "rendering", "Applies one of the 4 built-in theme presets atomically with 0 layout passes." },

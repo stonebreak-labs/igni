@@ -9,7 +9,7 @@ SolidJS-style fine-grained signals, scope-owned memory, Flexbox & CSS Grid, and 
 
 [![ISO C11](https://img.shields.io/badge/ISO_C11-pure_core-00a3d9?style=flat-square)](#architecture-docs)
 [![Platforms](https://img.shields.io/badge/Wayland%2BVulkan_%7C_WebGPU_%7C_WebGL2-272a2f?style=flat-square)](BACKEND-GUIDE.md)
-[![Version](https://img.shields.io/badge/v0.2.0-191c21?style=flat-square)](ROADMAP.md)
+[![Version](https://img.shields.io/badge/v0.3.0-191c21?style=flat-square)](ROADMAP.md)
 [![License](https://img.shields.io/badge/MIT-2ea043?style=flat-square)](LICENSE)
 
 **[⚡ Live WASM Demo & Studio →](https://igni.stonebreak.dev/)** · **[Quick Start](#quick-start)** · **[Benchmarks](#benchmarks)** · **[AI Agent Skills](#ai-agents)** · **[Docs](#architecture-docs)**
@@ -25,10 +25,11 @@ SolidJS-style fine-grained signals, scope-owned memory, Flexbox & CSS Grid, and 
 | **Standalone Native Desktop Notes (`./bin/igni-notes`)** | **Live Controls in Stonebreak Light (`#/components/sliders`)** |
 | File-backed UTF-8 gap-buffer editor, sidebar search & `Ctrl+K` palette | Horizontal/vertical sliders, bars & vector ring synced to one signal |
 
-## 🖥️ Platform Support & `v0.2.0` Status
+## 🖥️ Platform Support & `v0.3.0` Status
 
 - **Works today:** Linux desktop (Wayland + Vulkan 1.1+) and modern browsers (freestanding WebAssembly + WebGPU with automatic WebGL2 fallback).
-- **In progress (`v0.3.0` / `1.0`):** Native Windows (Win32 + Vulkan/D3D12), macOS (Cocoa + Metal), GPU raster image widget (`IMAGE`), and native OS screen-reader bridges (AT-SPI2 / UIA / NSAccessibility). See [ROADMAP.md](ROADMAP.md).
+- **New in `v0.3.0`:** Single-source GLSL 450 `igni shader` (with `--wasm-from-glsl` / `ig_shader_register_glsl`), declarative `IG_ROUTER` + zero-bundler lazy WASM route chunks, live `IG_SHADER_PLAYGROUND` (#42), Workbench A/B Review + `--shader`, multi-route `igni verify --wasm --routes`, exact-pixel browser zoom, and `llms.txt` / ARD SEO.
+- **In progress (`v0.4.0` / `1.0`):** Native Windows (Win32 + Vulkan/D3D12), macOS (Cocoa + Metal), GPU raster image widget (`IMAGE`), and native OS screen-reader bridges (AT-SPI2 / UIA / NSAccessibility). See [ROADMAP.md](ROADMAP.md).
 
 ## ⚡ What Makes It Different
 
@@ -127,9 +128,9 @@ APP_MAIN(.title = "Igni", .default_w = 480.0f, .default_h = 320.0f, .on_mount = 
 Additional repo build targets:
 
 ```bash
-make -j release       # Stripped native Linux binaries (301 KB Hello, 1.0 MB Site)
+make -j release       # Stripped native Linux binaries (302 KB Hello, 1.0 MB Site)
 make -j wasm          # Freestanding clang --target=wasm32 -nostdlib (no Emscripten, no npm)
-make -j musl-tools    # Static zero-dependency CLI -> bin/musl/igni (466 KB)
+make -j musl-tools    # Static zero-dependency CLI -> bin/musl/igni (474 KB)
 ```
 
 <a id="ai-agents"></a>
@@ -142,7 +143,7 @@ Start by reading the 5 bundled engineering skills in `skills/`:
 - **[igni-testing](skills/igni-testing/SKILL.md)** — zero-browser `igni` CLI loop (`verify --dpi`, native `touch-swipe`, `ctl`, Workbench review pins & A/B review, WASM chunk checks)
 - **[igni-backends](skills/igni-backends/SKILL.md)** — Thin-Host law, `ig_backend_vtable_t`, GPU capability tiering, porting
 
-All live studio, shader compiler, documentation, and verification commands ship inside one `466 KB` static C11 binary (`igni`) with machine-readable `--json` output — zero browser, zero Node, zero Playwright, and zero Python required.
+All live studio, shader compiler, documentation, and verification commands ship inside one `474 KB` static C11 binary (`igni`) with machine-readable `--json` output — zero browser, zero Node, zero Playwright, and zero Python required.
 
 ### Workbench-First 3-Step Workflow
 
@@ -186,20 +187,20 @@ igni doctor --check-drift --json
 <a id="benchmarks"></a>
 ## 📊 Performance & Footprint
 
-Measured on **AMD Ryzen 9 8940HX**, `gcc -O2`, Linux `x86_64` via `make update-benchmarks` (`8b42497`, `2026-12-22`).
+Measured on **AMD Ryzen 9 8940HX**, `gcc -O2`, Linux `x86_64` via `make update-benchmarks` (`df92670`, `2026-12-23`).
 
 | Metric | Measured | Notes |
 | :--- | :---: | :--- |
-| **100,000-Node SoA Mount** | `11.6 ms` | `25.6 MB` live RAM (`268.5 B/node`) |
-| **Paint-Only Signal Update (100k tree)** | `41 ns` | `0` layout passes (`IG_DIRTY_PAINT` only) |
+| **100,000-Node SoA Mount** | `10.4 ms` | `25.6 MB` live RAM (`268.5 B/node`) |
+| **Paint-Only Signal Update (100k tree)** | `43 ns` | `0` layout passes (`IG_DIRTY_PAINT` only) |
 | **Dirty-Subtree Layout (100k tree)** | `0.03 ms` | `3` nodes visited via intrinsic measure cache |
-| **100,000-Row Virtualized Scroll** | `3.26 µs/frame` | `O(visible)`, `27` row scopes mounted |
+| **100,000-Row Virtualized Scroll** | `3.31 µs/frame` | `O(visible)`, `27` row scopes mounted |
 | **Headless Core WASM** | `78 KB` (`31 KB` Br) | Freestanding `wasm32`, `-nostdlib` |
-| **Hello App (WASM)** | `204 KB` (`82 KB` Br) | `114 KB` Br total incl. `igni_host.js` + shaders |
-| **Hello App (Native Linux)** | `301 KB` | Stripped Wayland + Vulkan + embedded SPIR-V |
-| **Static `igni` CLI (`musl`)** | `466 KB` | All 11 dev, shader, audit & test tools (`0` `.so` deps) |
+| **Hello App (WASM)** | `204 KB` (`82 KB` Br) | `117 KB` Br total incl. `igni_host.js` + shaders |
+| **Hello App (Native Linux)** | `302 KB` | Stripped Wayland + Vulkan + embedded SPIR-V |
+| **Static `igni` CLI (`musl`)** | `474 KB` | All 11 dev, shader, audit & test tools (`0` `.so` deps) |
 
-Native Linux binaries dynamically link system Wayland, Vulkan, FreeType, HarfBuzz, Fontconfig, and xkbcommon; WebAssembly builds are freestanding (no Emscripten or libc runtime; browser shell + shaders add `32 KB` Brotli).
+Native Linux binaries dynamically link system Wayland, Vulkan, FreeType, HarfBuzz, Fontconfig, and xkbcommon; WebAssembly builds are freestanding (no Emscripten or libc runtime; browser shell + shaders add `36 KB` Brotli).
 
 See [examples/flagship_site/site_benchmarks_data.h](examples/flagship_site/site_benchmarks_data.h) or the live [`#/benchmarks` view](https://igni.stonebreak.dev/#/benchmarks) for full toolkit comparisons (GPUI, Qt 6, Electron) and exact codebase line counts.
 

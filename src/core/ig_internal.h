@@ -582,6 +582,7 @@ typedef struct {
     uint32_t          spirv_word_count;
     char             *wgsl_src;
     char             *glsl_es300_src;
+    char             *glsl450_src;
     uint64_t          spv_z_hash;
     uint32_t          spv_z_size;
     uint64_t          wgsl_z_hash;

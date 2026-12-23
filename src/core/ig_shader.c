@@ -24,11 +24,13 @@ static void ig_shader_rec_free_payload(const ig_alloc_t *a, ig_shader_rec_t *r) 
     ig_mem_free(a, r->spirv_words);
     ig_mem_free(a, r->wgsl_src);
     ig_mem_free(a, r->glsl_es300_src);
+    ig_mem_free(a, r->glsl450_src);
     r->name             = NULL;
     r->spirv_words      = NULL;
     r->spirv_word_count = 0u;
     r->wgsl_src         = NULL;
     r->glsl_es300_src   = NULL;
+    r->glsl450_src      = NULL;
     r->spv_z_hash       = 0u;
     r->spv_z_size       = 0u;
     r->wgsl_z_hash      = 0u;
@@ -459,12 +461,25 @@ static bool ig_shader_store_desc(const ig_alloc_t *a, ig_shader_rec_t *r,
         webgl2_zs = desc->webgl2_deflate_size;
     }
 
+    char *nglsl450 = NULL;
+    if (desc->glsl450_src) {
+        nglsl450 = ig_strdup_alloc(a, desc->glsl450_src);
+        if (!nglsl450) {
+            ig_mem_free(a, nname);
+            ig_mem_free(a, nspv);
+            ig_mem_free(a, nwgsl);
+            ig_mem_free(a, nglsl);
+            return false;
+        }
+    }
+
     ig_shader_rec_free_payload(a, r);
     r->name                  = nname;
     r->spirv_words           = nspv;
     r->spirv_word_count      = nspv ? nspv_words : 0u;
     r->wgsl_src              = nwgsl;
     r->glsl_es300_src        = nglsl;
+    r->glsl450_src           = nglsl450;
     r->spv_z_hash            = spv_zh;
     r->spv_z_size            = spv_zs;
     r->wgsl_z_hash           = wgsl_zh;
@@ -476,6 +491,7 @@ static bool ig_shader_store_desc(const ig_alloc_t *a, ig_shader_rec_t *r,
     r->desc.spirv_word_count = r->spirv_word_count;
     r->desc.wgsl_src         = r->wgsl_src;
     r->desc.glsl_es300_src   = r->glsl_es300_src;
+    r->desc.glsl450_src      = r->glsl450_src;
     return true;
 }
 
@@ -519,6 +535,13 @@ static bool ig_shader_desc_eq(const ig_shader_rec_t *r, const ig_shader_desc_t *
         }
     } else {
         if (r->glsl_es300_src && r->glsl_es300_src[0] != '\0') return false;
+    }
+
+    if (desc->glsl450_src) {
+        const char *s0 = r->glsl450_src ? r->glsl450_src : "";
+        if (strcmp(s0, desc->glsl450_src) != 0) return false;
+    } else {
+        if (r->glsl450_src && r->glsl450_src[0] != '\0') return false;
     }
 
     return true;
@@ -609,6 +632,18 @@ void ig_shader_unregister(ig_ctx_t *ctx, ig_shader_t sh) {
 
 bool ig_shader_is_alive(const ig_ctx_t *ctx, ig_shader_t sh) {
     return ig_shader_resolve(ctx, sh, NULL);
+}
+
+ig_shader_t ig_shader_find(const ig_ctx_t *ctx, const char *name) {
+    if (!ctx || !name || name[0] == '\0') return IG_SHADER_NULL;
+    for (uint32_t i = 0u; i < ctx->shaders.count; i++) {
+        const ig_shader_rec_t *r = &ctx->shaders.items[i];
+        if (r->alive && r->name && strcmp(r->name, name) == 0) {
+            ig_shader_t h = { ig_handle_make(i, r->generation) };
+            return h;
+        }
+    }
+    return IG_SHADER_NULL;
 }
 
 const ig_shader_desc_t *ig_shader_get_desc(const ig_ctx_t *ctx, ig_shader_t sh) {

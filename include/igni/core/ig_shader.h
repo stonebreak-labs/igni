@@ -42,6 +42,7 @@ typedef struct {
     uint32_t        spirv_word_count;
     const char     *wgsl_src;
     const char     *glsl_es300_src;
+    const char     *glsl450_src;
     /* Optional RFC 1951 raw DEFLATE compressed payloads (inflated transparently on register) */
     const uint8_t  *spv_deflate;
     uint32_t        spv_deflate_size;
@@ -63,6 +64,7 @@ bool ig_inflate_raw(const uint8_t *src, size_t src_len,
 ig_shader_t             ig_shader_register(ig_ctx_t *ctx, const ig_shader_desc_t *desc);
 void                     ig_shader_unregister(ig_ctx_t *ctx, ig_shader_t sh);
 bool                     ig_shader_is_alive(const ig_ctx_t *ctx, ig_shader_t sh);
+ig_shader_t             ig_shader_find(const ig_ctx_t *ctx, const char *name);
 const ig_shader_desc_t *ig_shader_get_desc(const ig_ctx_t *ctx, ig_shader_t sh);
 uint32_t                 ig_shader_get_version(const ig_ctx_t *ctx, ig_shader_t sh);
 

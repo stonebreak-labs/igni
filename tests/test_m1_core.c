@@ -5467,6 +5467,144 @@ static void test_round2_core_memory_safety_reentrancy_and_transpiler(void) {
     }
 }
 
+static void test_shader_register_glsl_single_source(void) {
+    static const char *const k_glsl_v1 =
+        "#version 450\n"
+        "layout(std140, set = 0, binding = 0) uniform IgShaderUbo {\n"
+        "    vec4 u_rect_px; vec4 u_clip_rect; vec4 u_clip_radii; vec4 u_radii;\n"
+        "    vec4 u_time_dpi; vec4 u_flags; vec4 u_theme_bg; vec4 u_theme_accent; vec4 u_params[24];\n"
+        "};\n"
+        "layout(location = 0) in vec2 v_uv;\n"
+        "layout(location = 1) in vec2 v_local_px;\n"
+        "layout(location = 2) in vec2 v_screen_px;\n"
+        "layout(location = 0) out vec4 out_color;\n"
+        "void main() {\n"
+        "    out_color = vec4(v_uv.x, v_uv.y, 0.25, 1.0);\n"
+        "}\n";
+    static const char *const k_glsl_v2 =
+        "#version 450\n"
+        "layout(std140, set = 0, binding = 0) uniform IgShaderUbo {\n"
+        "    vec4 u_rect_px; vec4 u_clip_rect; vec4 u_clip_radii; vec4 u_radii;\n"
+        "    vec4 u_time_dpi; vec4 u_flags; vec4 u_theme_bg; vec4 u_theme_accent; vec4 u_params[24];\n"
+        "};\n"
+        "layout(location = 0) in vec2 v_uv;\n"
+        "layout(location = 1) in vec2 v_local_px;\n"
+        "layout(location = 2) in vec2 v_screen_px;\n"
+        "layout(location = 0) out vec4 out_color;\n"
+        "void main() {\n"
+        "    out_color = vec4(v_uv.y, v_uv.x, 0.75, 1.0);\n"
+        "}\n";
+    static const char *const k_glsl_bad =
+        "#version 450\n"
+        "layout(std140, set = 0, binding = 0) uniform IgShaderUbo {\n"
+        "    vec4 u_rect_px; vec4 u_clip_rect; vec4 u_clip_radii; vec4 u_radii;\n"
+        "    vec4 u_time_dpi; vec4 u_flags; vec4 u_theme_bg; vec4 u_theme_accent; vec4 u_params[24];\n"
+        "};\n"
+        "layout(location = 0) in vec2 v_uv;\n"
+        "layout(location = 0) out vec4 out_color;\n"
+        "void main() {\n"
+        "    float bad = v_uv.x + 2;\n"
+        "    out_color = vec4(bad, 0.0, 0.0, 1.0);\n"
+        "}\n";
+
+    ig_ctx_t *ctx = ig_ctx_create();
+    char err[256] = "stale";
+
+    /* 1. Null ctx / desc validation */
+    ig_shader_t bad_h = ig_shader_register_glsl(NULL, NULL, err, sizeof(err));
+    CHECK(ig_shader_is_null(bad_h) && err[0] != '\0',
+          "ig_shader_register_glsl: rejects NULL ctx/desc and populates err_buf");
+
+    /* 2. Transpile success + deep copy of glsl450_src */
+    char *heap_src = (char *)malloc(strlen(k_glsl_v1) + 1u);
+    CHECK(heap_src != NULL, "ig_shader_register_glsl: alloc temp glsl buffer");
+    memcpy(heap_src, k_glsl_v1, strlen(k_glsl_v1) + 1u);
+
+    ig_shader_desc_t d1 = {
+        .name        = "test.single_source.fx",
+        .glsl450_src = heap_src,
+    };
+    err[0] = 'X';
+    ig_shader_t sh1 = ig_shader_register_glsl(ctx, &d1, err, sizeof(err));
+    memset(heap_src, 'Z', strlen(k_glsl_v1));
+    free(heap_src);
+
+    CHECK(!ig_shader_is_null(sh1) && ig_shader_is_alive(ctx, sh1) && err[0] == '\0',
+          "ig_shader_register_glsl: transpiles glsl450_src-only desc and clears err_buf");
+    const ig_shader_desc_t *got1 = ig_shader_get_desc(ctx, sh1);
+    CHECK(got1 != NULL && got1->glsl450_src != NULL && strcmp(got1->glsl450_src, k_glsl_v1) == 0 &&
+          got1->wgsl_src != NULL && got1->wgsl_src[0] != '\0' &&
+          got1->glsl_es300_src != NULL && got1->glsl_es300_src[0] != '\0',
+          "ig_shader_register_glsl: deep-copies glsl450_src and stores transpiled WGSL + WebGL2");
+
+    ig_shader_t found = ig_shader_find(ctx, "test.single_source.fx");
+    CHECK(found.raw == sh1.raw && ig_shader_is_null(ig_shader_find(ctx, "test.nonexistent")),
+          "ig_shader_find: locates alive shader by name and returns NULL for unknown name");
+
+    /* 3. Deduplication on remount (same name + same glsl450_src -> same handle, same version) */
+    uint32_t ver1 = ig_shader_get_version(ctx, sh1);
+    ig_shader_desc_t d1_dup = {
+        .name        = "test.single_source.fx",
+        .glsl450_src = k_glsl_v1,
+    };
+    ig_shader_t sh1_dup = ig_shader_register_glsl(ctx, &d1_dup, err, sizeof(err));
+    CHECK(sh1_dup.raw == sh1.raw && ig_shader_get_version(ctx, sh1_dup) == ver1,
+          "ig_shader_register_glsl: deduplicates unchanged glsl450_src without bumping version");
+
+    /* 4. Source change updates in-place and increments version */
+    ig_shader_desc_t d2 = {
+        .name        = "test.single_source.fx",
+        .glsl450_src = k_glsl_v2,
+    };
+    ig_shader_t sh2 = ig_shader_register_glsl(ctx, &d2, err, sizeof(err));
+    const ig_shader_desc_t *got2 = ig_shader_get_desc(ctx, sh2);
+    CHECK(sh2.raw == sh1.raw && ig_shader_get_version(ctx, sh2) == ver1 + 1u &&
+          got2 && got2->glsl450_src && strcmp(got2->glsl450_src, k_glsl_v2) == 0 &&
+          got2->wgsl_src && strstr(got2->wgsl_src, "0.75") != NULL,
+          "ig_shader_register_glsl: modified glsl450_src re-transpiles and bumps version");
+
+    /* 5. Invalid GLSL returns IG_SHADER_NULL with SH006 diagnostic and keeps existing shader intact */
+    ig_shader_desc_t dbad = {
+        .name        = "test.single_source.fx",
+        .glsl450_src = k_glsl_bad,
+    };
+    ig_shader_t sh_bad = ig_shader_register_glsl(ctx, &dbad, err, sizeof(err));
+    CHECK(ig_shader_is_null(sh_bad) && strstr(err, "SH006") != NULL,
+          "ig_shader_register_glsl: invalid GLSL fails cleanly with SH006 error message");
+    const ig_shader_desc_t *still_ok = ig_shader_get_desc(ctx, sh2);
+    CHECK(still_ok && still_ok->glsl450_src && strcmp(still_ok->glsl450_src, k_glsl_v2) == 0,
+          "ig_shader_register_glsl: failed transpile leaves previously registered shader intact");
+
+    /* 6. Native precompiled SPIR-V fast-path + glsl450_src equality check */
+    static const uint32_t k_fake_spv[5] = { 0x07230203u, 0x00010000u, 0u, 1u, 0u };
+    ig_shader_desc_t dspv = {
+        .name             = "test.native_spv.fx",
+        .spirv_words      = k_fake_spv,
+        .spirv_word_count = 5u,
+        .glsl450_src      = k_glsl_v1,
+    };
+    ig_shader_t sh_spv = ig_shader_register_glsl(ctx, &dspv, err, sizeof(err));
+    const ig_shader_desc_t *got_spv = ig_shader_get_desc(ctx, sh_spv);
+    uint32_t spv_ver = ig_shader_get_version(ctx, sh_spv);
+    CHECK(!ig_shader_is_null(sh_spv) && got_spv &&
+          got_spv->spirv_word_count == 5u && got_spv->spirv_words[0] == 0x07230203u &&
+          got_spv->glsl450_src && strcmp(got_spv->glsl450_src, k_glsl_v1) == 0,
+          "ig_shader_register_glsl: native SPIR-V fast-path forwards desc and preserves glsl450_src");
+    ig_shader_t sh_spv_same = ig_shader_register_glsl(ctx, &dspv, err, sizeof(err));
+    CHECK(sh_spv_same.raw == sh_spv.raw && ig_shader_get_version(ctx, sh_spv_same) == spv_ver,
+          "ig_shader_register_glsl: SPIR-V + matching glsl450_src deduplicates with same version");
+    dspv.glsl450_src = k_glsl_v2;
+    ig_shader_t sh_spv_upd = ig_shader_register_glsl(ctx, &dspv, err, sizeof(err));
+    CHECK(sh_spv_upd.raw == sh_spv.raw && ig_shader_get_version(ctx, sh_spv_upd) == spv_ver + 1u,
+          "ig_shader_register_glsl: changing glsl450_src on SPIR-V shader bumps version cleanly");
+
+    /* 7. Clean unregister & ctx_destroy (verified 0 leaks under ASan+LSan) */
+    ig_shader_unregister(ctx, sh2);
+    CHECK(!ig_shader_is_alive(ctx, sh2) && ig_shader_is_null(ig_shader_find(ctx, "test.single_source.fx")),
+          "ig_shader_unregister: frees glsl450_src payload cleanly");
+    ig_ctx_destroy(ctx);
+}
+
 int main(void) {
     test_dod_packed_descriptors_and_const_macros();
     test_scene_generational_soa();
@@ -5505,6 +5643,7 @@ int main(void) {
     test_mechanical_design_system_checks();
     test_round1_core_security_and_memory_safety();
     test_round2_core_memory_safety_reentrancy_and_transpiler();
+    test_shader_register_glsl_single_source();
 
     printf("test_m1_core: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;

@@ -3749,3 +3749,102 @@ void ig_shader_transpile_result_free(ig_shader_transpile_result_t *res) {
     free(res->diags);
     memset(res, 0, sizeof(*res));
 }
+
+#if !defined(IGNI_SHADER_STANDALONE) && !defined(IGNI_SHADER_TRANSPILE_ONLY)
+ig_shader_t ig_shader_register_glsl(ig_ctx_t *ctx, const ig_shader_desc_t *desc,
+                                    char *err_buf, size_t err_cap) {
+    if (err_buf && err_cap > 0u) err_buf[0] = '\0';
+    if (!ctx || !desc) {
+        if (err_buf && err_cap > 0u) {
+            snprintf(err_buf, err_cap, "Invalid shader context or descriptor");
+        }
+        return IG_SHADER_NULL;
+    }
+
+    bool has_spv = (desc->spirv_words != NULL && desc->spirv_word_count > 0u) ||
+                   (desc->spv_deflate != NULL && desc->spv_deflate_size > 0u);
+    bool has_web = (desc->wgsl_src != NULL) ||
+                   (desc->wgsl_deflate != NULL && desc->wgsl_deflate_size > 0u) ||
+                   (desc->glsl_es300_src != NULL) ||
+                   (desc->webgl2_deflate != NULL && desc->webgl2_deflate_size > 0u);
+
+#if defined(__wasm__)
+    (void)has_spv;
+    bool needs_transpile = (!has_web && desc->glsl450_src != NULL);
+#else
+    bool needs_transpile = (!has_spv && !has_web && desc->glsl450_src != NULL);
+#endif
+
+    /* Deduplicate by name before transpiling so route remounts never re-transpile. */
+    if (needs_transpile && desc->name && desc->name[0] != '\0') {
+        ig_shader_t existing = ig_shader_find(ctx, desc->name);
+        if (!ig_shader_is_null(existing)) {
+            const ig_shader_desc_t *ed = ig_shader_get_desc(ctx, existing);
+            if (ed) {
+                bool glsl_matches = (ed->glsl450_src != NULL &&
+                                     strcmp(ed->glsl450_src, desc->glsl450_src) == 0);
+                bool existing_has_web = (ed->wgsl_src != NULL && ed->wgsl_src[0] != '\0') &&
+                                        (ed->glsl_es300_src != NULL && ed->glsl_es300_src[0] != '\0');
+#if defined(__wasm__)
+                bool existing_ready = existing_has_web;
+#else
+                bool existing_has_spv = (ed->spirv_words != NULL && ed->spirv_word_count > 0u);
+                bool existing_ready   = existing_has_spv || existing_has_web;
+#endif
+                if (glsl_matches && existing_ready) {
+                    return existing;
+                }
+            }
+        }
+    }
+
+    if (!needs_transpile) {
+        return ig_shader_register(ctx, desc);
+    }
+
+    ig_shader_transpile_result_t tres;
+    memset(&tres, 0, sizeof(tres));
+    const char *fname = (desc->name && desc->name[0]) ? desc->name : "<shader>";
+    bool ok = ig_shader_transpile_glsl(desc->glsl450_src, strlen(desc->glsl450_src),
+                                       fname, true, &tres);
+    if (!ok || tres.error_count > 0u || !tres.wgsl || !tres.webgl2) {
+        if (err_buf && err_cap > 0u) {
+            const ig_shader_diag_t *first_err = NULL;
+            for (uint32_t i = 0u; i < tres.diag_count; i++) {
+                if (!tres.diags[i].is_warning) {
+                    first_err = &tres.diags[i];
+                    break;
+                }
+            }
+            if (!first_err && tres.diag_count > 0u) first_err = &tres.diags[0];
+            if (first_err) {
+                snprintf(err_buf, err_cap, "%s (%u:%u): %s",
+                         first_err->code[0] ? first_err->code : "SH000",
+                         (unsigned)first_err->line, (unsigned)first_err->col,
+                         first_err->message);
+            } else {
+                snprintf(err_buf, err_cap, "GLSL 450 transpilation failed");
+            }
+        }
+        ig_shader_transpile_result_free(&tres);
+        return IG_SHADER_NULL;
+    }
+
+    ig_shader_desc_t tmp    = *desc;
+    tmp.wgsl_src            = tres.wgsl;
+    tmp.wgsl_deflate        = NULL;
+    tmp.wgsl_deflate_size   = 0u;
+    tmp.wgsl_raw_size       = 0u;
+    tmp.glsl_es300_src      = tres.webgl2;
+    tmp.webgl2_deflate      = NULL;
+    tmp.webgl2_deflate_size = 0u;
+    tmp.webgl2_raw_size     = 0u;
+
+    ig_shader_t sh = ig_shader_register(ctx, &tmp);
+    ig_shader_transpile_result_free(&tres);
+    if (ig_shader_is_null(sh) && err_buf && err_cap > 0u) {
+        snprintf(err_buf, err_cap, "Failed to register transpiled shader");
+    }
+    return sh;
+}
+#endif /* !IGNI_SHADER_STANDALONE && !IGNI_SHADER_TRANSPILE_ONLY */

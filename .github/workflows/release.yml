@@ -79,7 +79,17 @@ jobs:
           test -f site/.nojekyll
           test -s site/index.html
           test -s site/igni_host.js
-          ls -lh site/igni_site.wasm
+          for chunk in manifesto components examples docs benchmarks studio; do
+            test -s "site/chunks/igni_site_${chunk}.wasm"
+          done
+          ./bin/musl/igni doctor --check-wasm-chunks
+          ./bin/musl/igni shader check examples/flagship_site/shaders/*.frag
+          test -s site/llms.txt
+          test -s site/robots.txt
+          test -s site/sitemap.xml
+          test -s site/og-image.png
+          test -s site/.well-known/ard.json
+          ls -lh site/igni_site.wasm site/chunks/igni_site_*.wasm
 
       - name: Upload GitHub Pages site/ artifact
         uses: actions/upload-pages-artifact@v3
