@@ -2003,7 +2003,7 @@ static void home_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                                         });
                                         IG_BADGE(&(ig_badge_t){ .text = "Sample Rig", .tone = IG_TONE_MUTED });
                                     }
-                                    IG_TEXT("Interactive demo of a Linux multi-GPU routing app using simulated workstation data — live Bezier ribbons, VRAM bars, and per-app affinity inspector.", &(ig_text_t){
+                                    IG_TEXT("Interactive Linux multi-GPU routing demo with simulated workstation data, live Bezier ribbons, VRAM bars, and a per-app affinity inspector.", &(ig_text_t){
                                         .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true,
                                     });
                                 }
@@ -2083,7 +2083,7 @@ static void home_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                                     IG_TEXT("Music Player", &(ig_text_t){
                                         .role = IG_TYPE_H3, .fg_tok = IG_TOK_FG_PRIMARY,
                                     });
-                                    IG_TEXT("Atmospheric desktop player with CD wheel, 3-mode GPU spectrum visualizer, and frosted drawers.", &(ig_text_t){
+                                    IG_TEXT("Desktop audio player with a spinning CD wheel, live 3-mode GPU spectrum visualizer, and frosted EQ, queue, and lyrics drawers.", &(ig_text_t){
                                         .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true,
                                     });
                                 }
@@ -2202,7 +2202,7 @@ static void home_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                                     gls = ig_builder_parent(ctx);
                                     IG_TEXT("Layered Surfaces",
                                              &(ig_text_t){ .role = IG_TYPE_H3, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true });
-                                    IG_TEXT("Kawase backdrop blur & analytical drop shadows over crisp geometry.",
+                                    IG_TEXT("Frosted glass blur and soft drop shadows over live vector geometry.",
                                              &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true });
                                 }
                             }
@@ -2219,7 +2219,7 @@ static void home_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                                 }
                             }
                             IG_TEXT(
-                                "Single-pass analytical drop shadows and multi-pass Kawase backdrop blur composite in linear light so frosted overlays stay crisp over live scrolling content.",
+                                "GPU-accelerated drop shadows and frosted backdrop blur composite in linear light so overlays stay sharp over live scrolling content.",
                                 &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true });
                         }
 
@@ -2273,7 +2273,7 @@ static void home_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                                 }
                             }
                             IG_TEXT(
-                                IG_BENCH_ICON_COUNT_STR " resolution-independent icons drawn straight from C path commands — no icon font files or sprite sheets to bundle.",
+                                IG_BENCH_ICON_COUNT_STR " resolution-independent icons drawn directly from C path commands, with no icon fonts or sprite sheets to bundle.",
                                 &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true });
                         }
                     }
@@ -2291,7 +2291,9 @@ static void home_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                             ig_a11y_set_role(ctx, h2, IG_A11Y_ROLE_HEADING);
                             ig_a11y_set_heading_level(ctx, h2, 2u);
                             IG_TEXT(
-                                "Compiles itself from scratch in " IG_BENCH_IGNI_BUILD_S_STR " into a completely static, zero-dependency " IG_BENCH_IGNI_MUSL_STR " single binary \xE2\x80\x94 replacing your bundler, Storybook, linter, Playwright, and axe-core with zero Python and zero Node.",
+                                "Compiles itself from scratch in " IG_BENCH_IGNI_BUILD_S_STR
+                                " into a completely static, zero-dependency " IG_BENCH_IGNI_MUSL_STR
+                                " single binary \xE2\x80\x94 replacing your bundler, Storybook, linter, Playwright, and axe-core with zero Python and zero Node.",
                                 &(ig_text_t){ .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true });
                         }
 

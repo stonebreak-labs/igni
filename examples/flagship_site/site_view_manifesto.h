@@ -227,18 +227,14 @@ static void manifesto_cite_sync(ig_ctx_t *ctx, void *ud) {
     }
 }
 
-/* Build a wrapped paragraph and automatically highlight every inline UTF-8
-   "§N" section-symbol citation as a clickable, bold, underlined accent link span. */
-static ig_node_t manifesto_build_cited_text_ex(ig_ctx_t *ctx, manifesto_cite_rt_t *crt,
-                                                const char *text, ig_type_role_t role,
-                                                ig_color_tok_t fg_tok) {
-    ig_node_t n = ig_build_text(ctx, text, &(ig_text_t){
-        .role       = role,
-        .fg_tok     = fg_tok,
-        .wrap       = true,
-        .selectable = true,
-    });
-    if (!text) return n;
+/* Apply inline UTF-8 "§N" section-symbol citation spans to an existing text node. */
+static void manifesto_apply_cited_spans(ig_ctx_t *ctx, manifesto_cite_rt_t *crt,
+                                        ig_node_t n, const char *text) {
+    if (!ctx || ig_node_is_null(n)) return;
+    if (!text) {
+        ig_node_set_text_spans(ctx, n, NULL, 0u);
+        return;
+    }
 
     ig_text_span_t spans[16];
     uint32_t count = 0u;
@@ -266,12 +262,25 @@ static ig_node_t manifesto_build_cited_text_ex(ig_ctx_t *ctx, manifesto_cite_rt_
             pos++;
         }
     }
-    if (count > 0u) {
-        ig_node_set_text_spans(ctx, n, spans, count);
-        if (crt) {
-            ig_node_set_span_click(ctx, n, manifesto_on_inline_cite_click, crt);
-        }
+    ig_node_set_text_spans(ctx, n, count > 0u ? spans : NULL, count);
+    if (count > 0u && crt) {
+        ig_node_set_span_click(ctx, n, manifesto_on_inline_cite_click, crt);
     }
+}
+
+/* Build a wrapped paragraph and automatically highlight every inline UTF-8
+   "§N" section-symbol citation as a clickable, bold, underlined accent link span. */
+static ig_node_t manifesto_build_cited_text_ex(ig_ctx_t *ctx, manifesto_cite_rt_t *crt,
+                                                const char *text, ig_type_role_t role,
+                                                ig_color_tok_t fg_tok) {
+    ig_node_t n = ig_build_text(ctx, text, &(ig_text_t){
+        .role       = role,
+        .fg_tok     = fg_tok,
+        .wrap       = true,
+        .selectable = true,
+    });
+    if (!text) return n;
+    manifesto_apply_cited_spans(ctx, crt, n, text);
     return n;
 }
 
@@ -852,7 +861,7 @@ static void manifesto_build_igni_strip(ig_ctx_t *ctx) {
     }
 }
 
-/* ── Breakout Visual (Ch 07): Shipping in current release vs. Next in v0.2.0 Strip (56rem) ── */
+/* ── Breakout Visual (Ch 07): Shipping in current release vs. Next in v0.3.0 Strip (56rem) ── */
 static void manifesto_build_status_strip(ig_ctx_t *ctx, ig_bp_t bp) {
     ig_ctx_t *_ig_ctx = ctx;
     static const char *const k_shipped[4] = {
@@ -903,14 +912,14 @@ static void manifesto_build_status_strip(ig_ctx_t *ctx, ig_bp_t bp) {
             }
         }
 
-        /* Right card: Next in v0.2.0 */
+        /* Right card: Next release status */
         IG_BOX(&(ig_box_t){
             .layout = { .dir = IG_DIR_COL, .pad = ig_pad_xy_rem(1.00f, 0.90f),
                         .gap = ig_rem(0.50f), .w = ig_pct(100.0f) },
             .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
                         .border_w = 0.0f, .radius_rem = 0.60f, .elev = IG_ELEV_1 },
         }) {
-            IG_TEXT("Next in v0.2.0", &(ig_text_t){
+            IG_TEXT("Next in v0.3.0", &(ig_text_t){
                 .role = IG_TYPE_H3, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true,
             });
             for (int ni = 0; ni < 4; ni++) {
@@ -1125,10 +1134,10 @@ static void manifesto_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                             "01 \xC2\xB7 STACK COLLAPSE & WHY NATIVE WINS",
                             "Native is going to eat the stack again");
                         (void)manifesto_build_cited_text(ctx, cite_rt,
-                            "Web stacks did not win desktop software because HTML, JavaScript, bundlers, and 150 MB "
-                            "browser runtimes were great engineering. They won because instant URL delivery over the "
-                            "wire beat native installers, and maintaining separate Win32, Cocoa, GTK, and browser "
-                            "codebases cost more than the Electron tax. That moat is collapsing from both ends:");
+                            "Web stacks did not win desktop software because HTML, JavaScript bundlers, and 150 MB "
+                            "browser runtimes were ideal engineering. They won because instant URL delivery beat installers, "
+                            "and maintaining separate Win32, Cocoa, GTK, and web codebases cost more than the Electron overhead. "
+                            "Today, that trade-off is shifting:");
 
                         /* 4-row evidence card with uniform IG_TOK_ACCENT_FG left bars */
                         static const char *const k_sc_titles[4] = {
@@ -1141,7 +1150,7 @@ static void manifesto_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                             "Bun 1.5 \xC2\xA7" "1 compiles JS and TypeScript straight to native executables, cutting real production tool CPU and memory by roughly 40%.",
                             "Figma \xC2\xA7" "2 and Adobe Photoshop on the Web \xC2\xA7" "3 proved real C++ engines can ship directly into browser tabs via WebAssembly and GPU rendering.",
                             "Phoenix LiveView Native \xC2\xA7" "4 pioneered pushing lightweight UI updates over the wire to real native views instead of sluggish WebViews.",
-                            "Native GPU-accelerated tools like Ghostty \xC2\xA7" "5 crush Electron on input latency, memory footprint, and frame pacing.",
+                            "Native GPU-accelerated tools like Ghostty \xC2\xA7" "5 consistently beat Electron on input latency, memory usage, and frame pacing.",
                         };
                         IG_BOX(&(ig_box_t){
                             .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.60f),
@@ -1170,11 +1179,10 @@ static void manifesto_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                         }
 
                         (void)manifesto_build_cited_text(ctx, cite_rt,
-                            "WebAssembly turns the browser into a zero-install delivery target for compiled native code. "
-                            "AI-assisted engineering cuts the cost of targeting real platform APIs directly. "
-                            "Decades of defensive abstraction layers no longer pay for themselves. "
-                            "When one plain C11 codebase renders at 144 Hz on Vulkan and ships over HTTP in kilobytes of "
-                            "WebAssembly and WebGPU, the multi-layer JavaScript stack in between collapses. Native absorbs everything.");
+                            "WebAssembly turns the browser into a zero-install target for compiled native code, and better "
+                            "tooling lowers the cost of targeting real platform APIs directly. When one plain C11 codebase "
+                            "renders at 144 Hz on Vulkan and ships over HTTP in kilobytes of WebAssembly and WebGPU, "
+                            "the heavy JavaScript stack in between is no longer necessary.");
                     }
 
                     manifesto_build_divider(ctx);
@@ -1256,8 +1264,45 @@ static void manifesto_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                                             .role = IG_TYPE_H3, .fg_tok = IG_TOK_ACCENT_FG, .wrap = true,
                                         });
                                         IG_TEXT(
-                                            IG_BENCH_CORE_WASM_RAW_STR " freestanding WebAssembly core (" IG_BENCH_CORE_WASM_BR_STR " Brotli), ~0.5 ms shared-library hot-reloading, direct C ABI for any language, and 0-layout leaf signals.",
+                                            IG_BENCH_CORE_WASM_RAW_STR " freestanding WebAssembly core (" IG_BENCH_CORE_WASM_BR_STR
+                                            " Brotli), ~0.5 ms shared-library hot-reloading, direct C ABI for any language, and 0-layout leaf signals.",
                                             &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true });
+                                    }
+                                }
+                            }
+                            {
+                                static const struct { const char *title; const char *body; } k_c11_xp[3] = {
+                                    {
+                                        "Every OS speaks C",
+                                        "Linux, Windows, macOS, mobile, embedded targets, and freestanding WebAssembly all run C natively with no runtime VM or bridge layer.",
+                                    },
+                                    {
+                                        "Flat ABI for any language",
+                                        "A plain C11 ABI lets teams call Igni directly from Rust, Zig, C++, Odin, Swift, or Python without wrapper runtimes or ecosystem lock-in.",
+                                    },
+                                    {
+                                        "Toolchains that last decades",
+                                        "Standard C11 compiles in milliseconds across x86_64, arm64, RISC-V, and wasm32 without edition churn or breaking package trees.",
+                                    },
+                                };
+                                IG_GRID(&(ig_grid_t){
+                                    .cols = (bp <= IG_BP_SM) ? "1fr" : "repeat(auto-fit, minmax(15rem, 1fr))",
+                                    .gap  = ig_rem(0.75f),
+                                }) {
+                                    for (uint32_t xi = 0u; xi < 3u; xi++) {
+                                        IG_BOX(&(ig_box_t){
+                                            .layout = { .dir = IG_DIR_COL, .pad = ig_pad_xy_rem(1.00f, 0.85f),
+                                                        .gap = ig_rem(0.35f), .w = ig_pct(100.0f) },
+                                            .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
+                                                        .border_w = 0.0f, .radius_rem = 0.55f, .elev = IG_ELEV_1 },
+                                        }) {
+                                            IG_TEXT(k_c11_xp[xi].title, &(ig_text_t){
+                                                .role = IG_TYPE_H3, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true,
+                                            });
+                                            IG_TEXT(k_c11_xp[xi].body, &(ig_text_t){
+                                                .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true,
+                                            });
+                                        }
                                     }
                                 }
                             }
@@ -1304,7 +1349,7 @@ static void manifesto_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                                     .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_ACCENT_FG, .wrap = true,
                                 });
                                 IG_TEXT(
-                                    "The same refusal to pile on abstraction shapes the GPU renderer. Instead of multi-pass shadow atlases or brittle subpixel hacks, two closed-form techniques handle depth and typography.",
+                                    "The GPU renderer follows the same principle: skip multi-pass shadow atlases and fragile subpixel hacks, and handle depth and typography directly in two focused passes.",
                                     &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true, .selectable = true });
                             }
 
@@ -1391,17 +1436,17 @@ static void manifesto_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                                 "06 \xC2\xB7 AGENT-NATIVE CLI TOOLING",
                                 "Built for humans and AI agents from the terminal up");
                             (void)manifesto_build_cited_text(ctx, cite_rt,
-                                "AI coding agents struggle with UI mostly because existing toolchains starve them of fast, "
-                                "structured feedback. Slow browser harnesses, brittle GUI clicking, and sprawling tool "
-                                "schemas turn every layout tweak into guesswork.");
+                                "Coding agents struggle with UI mainly because existing tools give them slow, noisy feedback. "
+                                "Heavy browser harnesses, fragile click scripts, and bloated tool schemas turn small layout "
+                                "changes into trial and error.");
                             (void)manifesto_build_cited_text(ctx, cite_rt,
                                 "Both Armin Ronacher \xC2\xA7" "15 and Anthropic's agent engineering team \xC2\xA7" "16 "
-                                "reached the same conclusion: composable command-line tools beat bloated GUI wrappers and "
-                                "heavy MCP plumbing on token cost, speed, and reliability. Text in, JSON out, self-describing "
-                                "via --help, and scriptable from any shell. Igni compiles its entire toolchain into one "
-                                IG_BENCH_IGNI_MUSL_STR " static executable, igni (" IG_BENCH_TOOL_COUNT_STR " subcommands), "
-                                "wired directly into the scene graph so humans and agents share the exact same deterministic "
-                                "terminal loop.");
+                                "noted that composable CLI tools beat heavy GUI wrappers and bloated MCP plumbing on token "
+                                "cost, speed, and reliability: text in, JSON out, self-describing via --help, and scriptable "
+                                "from any shell. Igni packs its entire toolchain into one " IG_BENCH_IGNI_MUSL_STR
+                                " static executable (igni) centered around igni workbench\xE2\x80\x94"
+                                "a live hot-reloading studio where humans and AI agents co-design in the same window with "
+                                "sub-2 ms reloads, live A/B scene-tree diffing, and inline review pins.");
                         }
 
                         manifesto_build_igni_strip(ctx);
@@ -1428,7 +1473,7 @@ static void manifesto_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                                         .w = ig_pct(100.0f), .max_w = ig_rem(44.0f) },
                         }) {
                             IG_TEXT(
-                                "Software does not need a gigabyte of runtime scaffolding to feel fast, legible, and accessible. Plain C11, direct GPU math, and build-time verification are enough to ship native software that runs everywhere.",
+                                "Fast, readable, accessible software does not need hundreds of megabytes of runtime overhead. Plain C11, direct GPU rendering, and build-time checks are enough to ship native desktop and web apps from one codebase.",
                                 &(ig_text_t){ .role = IG_TYPE_H3, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true, .selectable = true });
                             IG_TEXT(
                                 "Stonebreak Labs \xC2\xB7 Igni " IGNI_VERSION_TAG,
