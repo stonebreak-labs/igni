@@ -2031,6 +2031,7 @@ static void test_minipng_mem_and_verify_wasm(void) {
         proc_res_t r = run_exec(av);
         CHECK(r.rc == 0 && r.out &&
               strstr(r.out, "--wasm") != NULL &&
+              strstr(r.out, "--routes") != NULL &&
               strstr(r.out, "--browser") != NULL &&
               strstr(r.out, "--settled-hash") != NULL &&
               strstr(r.out, "--max-rect-delta") != NULL &&
@@ -2038,7 +2039,7 @@ static void test_minipng_mem_and_verify_wasm(void) {
               strstr(r.out, "--max-region-mae") != NULL &&
               strstr(r.out, "--no-zoom-out") != NULL &&
               strstr(r.out, "1-to-1") != NULL,
-              "igni verify --help documents all --wasm parity flags & 1-to-1 viewport/DPI rule");
+              "igni verify --help documents all --wasm & --routes parity flags & 1-to-1 viewport/DPI rule");
         proc_free(&r);
     }
     {
@@ -2107,6 +2108,87 @@ static void test_minipng_mem_and_verify_wasm(void) {
         CHECK(r.rc == 2 && r.out && strstr(r.out, "invalid @DPR") != NULL,
               "P2.3: igni verify rejects invalid @DPR suffix with exit code 2");
         proc_free(&r);
+    }
+    /* Zero-browser CLI validation for `--routes` alongside `--wasm` */
+    {
+        char *av1[] = {
+            "./bin/igni", "verify", "--bin", "./bin/igni-site",
+            "--view", "home:", "--routes", "/,#/manifesto", NULL
+        };
+        proc_res_t r1 = run_exec(av1);
+        CHECK(r1.rc == 2 && r1.out && strstr(r1.out, "--routes requires --wasm") != NULL,
+              "igni verify rejects --routes without --wasm with exit code 2");
+        proc_free(&r1);
+
+        char *av2[] = {
+            "./bin/igni", "verify", "--bin", "./bin/igni-site",
+            "--wasm", "./site", "--routes", NULL
+        };
+        proc_res_t r2 = run_exec(av2);
+        CHECK(r2.rc == 2 && r2.out && strstr(r2.out, "requires a value") != NULL,
+              "igni verify rejects missing --routes value with exit code 2");
+        proc_free(&r2);
+
+        char *av3[] = {
+            "./bin/igni", "verify", "--bin", "./bin/igni-site",
+            "--wasm", "./site", "--routes", " , , ", NULL
+        };
+        proc_res_t r3 = run_exec(av3);
+        CHECK(r3.rc == 2 && r3.out && strstr(r3.out, "at least one non-empty route") != NULL,
+              "igni verify rejects empty --routes CSV with exit code 2");
+        proc_free(&r3);
+
+        /* Verify HTTP server request logging & chunk hit detection (0 browser) */
+        const char *hdir = "/tmp/ig_m10_http_chunk_log";
+        char *rm_h[] = { "rm", "-rf", (char *)hdir, NULL };
+        proc_res_t rmh1 = run_exec(rm_h); proc_free(&rmh1);
+        char cdir[256], cfile[300];
+        snprintf(cdir, sizeof(cdir), "%s/chunks", hdir);
+        snprintf(cfile, sizeof(cfile), "%s/igni_site_docs.wasm", cdir);
+        (void)mkdir(hdir, 0755);
+        (void)mkdir(cdir, 0755);
+        FILE *cfp = fopen(cfile, "wb");
+        if (cfp) {
+            static const uint8_t k_wasm_hdr[8] = { 0x00u, 'a', 's', 'm', 0x01u, 0x00u, 0x00u, 0x00u };
+            (void)fwrite(k_wasm_hdr, 1u, sizeof(k_wasm_hdr), cfp);
+            fclose(cfp);
+        }
+
+        ig_http_srv_t hsrv;
+        bool hok = ig_http_srv_start(&hsrv, hdir);
+        CHECK(hok && hsrv.port > 0u, "loopback HTTP server starts for chunk-log unit test");
+        if (hok) {
+            const char *reqs[2] = {
+                "GET /chunks/igni_site_docs.wasm HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n",
+                "GET /chunks/missing.wasm HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n"
+            };
+            for (int qi = 0; qi < 2; qi++) {
+                int sfd = socket(AF_INET, SOCK_STREAM, 0);
+                struct sockaddr_in sa;
+                memset(&sa, 0, sizeof(sa));
+                sa.sin_family = AF_INET;
+                sa.sin_port = htons(hsrv.port);
+                sa.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+                if (sfd >= 0 && connect(sfd, (struct sockaddr *)&sa, sizeof(sa)) == 0) {
+                    (void)send(sfd, reqs[qi], strlen(reqs[qi]), 0);
+                    char rbuf[512];
+                    while (recv(sfd, rbuf, sizeof(rbuf), 0) > 0) {}
+                }
+                if (sfd >= 0) close(sfd);
+            }
+            int ok200 = 0, cerr = 0;
+            ig_http_srv_count_chunk_hits(&hsrv, 0, &ok200, &cerr);
+            char chunks[4][96];
+            int nc = ig_http_srv_copy_unique_chunks(&hsrv, chunks, 4);
+            char ferr[256] = "";
+            bool has_fe = ig_http_srv_first_error(&hsrv, 0, ferr, sizeof(ferr));
+            CHECK(ok200 == 1 && cerr == 1 && ig_http_srv_error_count(&hsrv) == 1 &&
+                  nc == 1 && strcmp(chunks[0], "igni_site_docs.wasm") == 0 &&
+                  has_fe && strstr(ferr, "404") != NULL && strstr(ferr, "missing.wasm") != NULL,
+                  "loopback HTTP server accurately logs 200 chunk hits, unique chunk names & 404 chunk errors");
+            ig_http_srv_stop(&hsrv);
+        }
+        proc_res_t rmh2 = run_exec(rm_h); proc_free(&rmh2);
     }
 
     /* 3. Live `igni verify --wasm` parity test on igni-site when Chromium & site WASM exist */

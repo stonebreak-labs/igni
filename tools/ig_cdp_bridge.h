@@ -588,15 +588,123 @@ static inline const char *cdp_j_obj_find(const char *obj, const char *key) {
 
 /* ==================== 4. Ephemeral 127.0.0.1:0 Static HTTP/1.1 Server ==================== */
 
+#define CDP_HTTP_MAX_LOG 1024
+
 typedef struct {
-    int       listen_fd;
-    int       stop_pipe[2];
-    uint16_t  port;
-    char      root_real[PATH_MAX];
-    size_t    root_len;
-    pthread_t thread;
-    bool      running;
+    char   path[256];
+    int    status;
+    size_t bytes;
+} ig_http_log_entry_t;
+
+typedef struct {
+    int                 listen_fd;
+    int                 stop_pipe[2];
+    uint16_t            port;
+    char                root_real[PATH_MAX];
+    size_t              root_len;
+    pthread_t           thread;
+    bool                running;
+    pthread_mutex_t     log_mu;
+    bool                log_mu_init;
+    ig_http_log_entry_t log[CDP_HTTP_MAX_LOG];
+    int                 log_count;
+    int                 log_total;
+    int                 error_count;
 } ig_http_srv_t;
+
+static inline bool cdp_http_path_is_chunk_wasm(const char *path) {
+    if (!path || !path[0]) return false;
+    size_t len = strlen(path);
+    if (len < 6u || strcmp(path + len - 5u, ".wasm") != 0) return false;
+    return (strstr(path, "/chunks/") != NULL) || (strncmp(path, "chunks/", 7u) == 0);
+}
+
+static inline void cdp_http_log_add(ig_http_srv_t *srv, const char *path, int status, size_t bytes) {
+    if (!srv || !srv->log_mu_init) return;
+    pthread_mutex_lock(&srv->log_mu);
+    if (srv->log_count < CDP_HTTP_MAX_LOG) {
+        ig_http_log_entry_t *e = &srv->log[srv->log_count++];
+        snprintf(e->path, sizeof(e->path), "%.255s", (path && path[0]) ? path : "/");
+        e->status = status;
+        e->bytes  = bytes;
+    }
+    srv->log_total++;
+    if (status >= 400) srv->error_count++;
+    pthread_mutex_unlock(&srv->log_mu);
+}
+
+static inline int ig_http_srv_log_count(ig_http_srv_t *srv) {
+    if (!srv || !srv->log_mu_init) return 0;
+    pthread_mutex_lock(&srv->log_mu);
+    int c = srv->log_count;
+    pthread_mutex_unlock(&srv->log_mu);
+    return c;
+}
+
+static inline int ig_http_srv_error_count(ig_http_srv_t *srv) {
+    if (!srv || !srv->log_mu_init) return 0;
+    pthread_mutex_lock(&srv->log_mu);
+    int c = srv->error_count;
+    pthread_mutex_unlock(&srv->log_mu);
+    return c;
+}
+
+static inline void ig_http_srv_count_chunk_hits(ig_http_srv_t *srv, int from_idx,
+                                                int *out_ok_200, int *out_err) {
+    int ok_c = 0, err_c = 0;
+    if (srv && srv->log_mu_init) {
+        pthread_mutex_lock(&srv->log_mu);
+        int start = from_idx > 0 ? from_idx : 0;
+        for (int i = start; i < srv->log_count; i++) {
+            if (!cdp_http_path_is_chunk_wasm(srv->log[i].path)) continue;
+            if (srv->log[i].status >= 200 && srv->log[i].status < 300) ok_c++;
+            else if (srv->log[i].status >= 400) err_c++;
+        }
+        pthread_mutex_unlock(&srv->log_mu);
+    }
+    if (out_ok_200) *out_ok_200 = ok_c;
+    if (out_err)    *out_err    = err_c;
+}
+
+static inline int ig_http_srv_copy_unique_chunks(ig_http_srv_t *srv, char out[][96], int max_out) {
+    int n = 0;
+    if (!srv || !srv->log_mu_init || !out || max_out <= 0) return 0;
+    pthread_mutex_lock(&srv->log_mu);
+    for (int i = 0; i < srv->log_count && n < max_out; i++) {
+        if (srv->log[i].status < 200 || srv->log[i].status >= 300) continue;
+        if (!cdp_http_path_is_chunk_wasm(srv->log[i].path)) continue;
+        const char *base = strrchr(srv->log[i].path, '/');
+        base = base ? (base + 1) : srv->log[i].path;
+        bool dup = false;
+        for (int j = 0; j < n; j++) {
+            if (strcmp(out[j], base) == 0) { dup = true; break; }
+        }
+        if (!dup) {
+            snprintf(out[n++], 96u, "%.95s", base);
+        }
+    }
+    pthread_mutex_unlock(&srv->log_mu);
+    return n;
+}
+
+static inline bool ig_http_srv_first_error(ig_http_srv_t *srv, int from_idx, char *out, size_t cap) {
+    if (out && cap > 0u) out[0] = '\0';
+    if (!srv || !srv->log_mu_init) return false;
+    bool found = false;
+    pthread_mutex_lock(&srv->log_mu);
+    int start = from_idx > 0 ? from_idx : 0;
+    for (int i = start; i < srv->log_count; i++) {
+        if (srv->log[i].status >= 400) {
+            if (out && cap > 0u) {
+                snprintf(out, cap, "HTTP %d %.190s", srv->log[i].status, srv->log[i].path);
+            }
+            found = true;
+            break;
+        }
+    }
+    pthread_mutex_unlock(&srv->log_mu);
+    return found;
+}
 
 static inline const char *cdp_mime_for_path(const char *path) {
     const char *dot = strrchr(path, '.');
@@ -664,7 +772,7 @@ static inline void cdp_url_decode(const char *src, size_t slen, char *dst, size_
     dst[op] = '\0';
 }
 
-static inline void cdp_http_handle_client(const ig_http_srv_t *srv, int cfd) {
+static inline void cdp_http_handle_client(ig_http_srv_t *srv, int cfd) {
     (void)fcntl(cfd, F_SETFL, O_NONBLOCK);
     int stop_fd = srv->stop_pipe[0];
 
@@ -700,6 +808,7 @@ static inline void cdp_http_handle_client(const ig_http_srv_t *srv, int cfd) {
         if (memchr(req + rlen, '\0', (size_t)n) != NULL) {
             const char *m400 = "HTTP/1.1 400 Bad Request\r\nCache-Control: no-store\r\nContent-Length: 11\r\nConnection: close\r\n\r\nBad request";
             (void)cdp_send_all_stop(cfd, stop_fd, m400, strlen(m400));
+            cdp_http_log_add(srv, "<nul-byte>", 400, 0u);
             return;
         }
         rlen += (size_t)n;
@@ -712,6 +821,7 @@ static inline void cdp_http_handle_client(const ig_http_srv_t *srv, int cfd) {
     if (!got_end && rlen + 1u >= sizeof(req)) {
         const char *m431 = "HTTP/1.1 431 Request Header Fields Too Large\r\nCache-Control: no-store\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
         (void)cdp_send_all_stop(cfd, stop_fd, m431, strlen(m431));
+        cdp_http_log_add(srv, "<headers-too-large>", 431, 0u);
         return;
     }
     if (rlen < 5u) return;
@@ -721,6 +831,7 @@ static inline void cdp_http_handle_client(const ig_http_srv_t *srv, int cfd) {
     if (!is_get && !is_head) {
         const char *m405 = "HTTP/1.1 405 Method Not Allowed\r\nCache-Control: no-store\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
         (void)cdp_send_all_stop(cfd, stop_fd, m405, strlen(m405));
+        cdp_http_log_add(srv, "<method-not-allowed>", 405, 0u);
         return;
     }
 
@@ -731,6 +842,7 @@ static inline void cdp_http_handle_client(const ig_http_srv_t *srv, int cfd) {
     if (!sp) {
         const char *m400 = "HTTP/1.1 400 Bad Request\r\nCache-Control: no-store\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
         (void)cdp_send_all_stop(cfd, stop_fd, m400, strlen(m400));
+        cdp_http_log_add(srv, "<bad-request-line>", 400, 0u);
         return;
     }
     const char *q = (const char *)memchr(p, '?', (size_t)(sp - p));
@@ -749,6 +861,7 @@ static inline void cdp_http_handle_client(const ig_http_srv_t *srv, int cfd) {
     if (cn <= 0 || (size_t)cn >= sizeof(cand)) {
         const char *m404 = "HTTP/1.1 404 Not Found\r\nCache-Control: no-store\r\nContent-Length: 9\r\nConnection: close\r\n\r\nNot found";
         (void)cdp_send_all_stop(cfd, stop_fd, m404, strlen(m404));
+        cdp_http_log_add(srv, decoded, 404, 0u);
         return;
     }
 
@@ -756,6 +869,7 @@ static inline void cdp_http_handle_client(const ig_http_srv_t *srv, int cfd) {
     if (!realpath(cand, resolved)) {
         const char *m404 = "HTTP/1.1 404 Not Found\r\nCache-Control: no-store\r\nContent-Length: 9\r\nConnection: close\r\n\r\nNot found";
         (void)cdp_send_all_stop(cfd, stop_fd, m404, strlen(m404));
+        cdp_http_log_add(srv, decoded, 404, 0u);
         return;
     }
 
@@ -768,6 +882,7 @@ static inline void cdp_http_handle_client(const ig_http_srv_t *srv, int cfd) {
     if (!in_root || stat(resolved, &st) != 0 || !S_ISREG(st.st_mode)) {
         const char *m404 = "HTTP/1.1 404 Not Found\r\nCache-Control: no-store\r\nContent-Length: 9\r\nConnection: close\r\n\r\nNot found";
         (void)cdp_send_all_stop(cfd, stop_fd, m404, strlen(m404));
+        cdp_http_log_add(srv, decoded, 404, 0u);
         return;
     }
 
@@ -778,6 +893,7 @@ static inline void cdp_http_handle_client(const ig_http_srv_t *srv, int cfd) {
         if (ffd >= 0) close(ffd);
         const char *m404 = "HTTP/1.1 404 Not Found\r\nCache-Control: no-store\r\nContent-Length: 9\r\nConnection: close\r\n\r\nNot found";
         (void)cdp_send_all_stop(cfd, stop_fd, m404, strlen(m404));
+        cdp_http_log_add(srv, decoded, 404, 0u);
         return;
     }
 
@@ -799,6 +915,7 @@ static inline void cdp_http_handle_client(const ig_http_srv_t *srv, int cfd) {
             if (!cdp_send_all_stop(cfd, stop_fd, chunk, rd)) break;
         }
     }
+    cdp_http_log_add(srv, decoded, 200, (size_t)st.st_size);
     fclose(fp);
 }
 
@@ -885,8 +1002,18 @@ static inline bool ig_http_srv_start(ig_http_srv_t *srv, const char *site_dir) {
     }
     srv->listen_fd = lfd;
     srv->port      = ntohs(sin.sin_port);
+    if (pthread_mutex_init(&srv->log_mu, NULL) != 0) {
+        close(lfd);
+        close(srv->stop_pipe[0]); close(srv->stop_pipe[1]);
+        srv->stop_pipe[0] = srv->stop_pipe[1] = -1;
+        srv->listen_fd = -1;
+        return false;
+    }
+    srv->log_mu_init = true;
 
     if (pthread_create(&srv->thread, NULL, cdp_http_thread_main, srv) != 0) {
+        pthread_mutex_destroy(&srv->log_mu);
+        srv->log_mu_init = false;
         close(lfd);
         close(srv->stop_pipe[0]); close(srv->stop_pipe[1]);
         srv->stop_pipe[0] = srv->stop_pipe[1] = -1;
@@ -909,6 +1036,7 @@ static inline void ig_http_srv_stop(ig_http_srv_t *srv) {
     if (srv->listen_fd >= 0)    { close(srv->listen_fd);    srv->listen_fd = -1; }
     if (srv->stop_pipe[0] >= 0) { close(srv->stop_pipe[0]); srv->stop_pipe[0] = -1; }
     if (srv->stop_pipe[1] >= 0) { close(srv->stop_pipe[1]); srv->stop_pipe[1] = -1; }
+    if (srv->log_mu_init)       { pthread_mutex_destroy(&srv->log_mu); srv->log_mu_init = false; }
 }
 
 /* ==================== 5. RFC 6455 Masked WebSocket Client (AF_INET Loopback) ==================== */

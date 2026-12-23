@@ -3124,6 +3124,7 @@ export async function mountIgni(canvas, opts = {}) {
   }, { passive: true });
 
   canvas.addEventListener("wheel", (ev) => {
+    if (ev.ctrlKey || ev.metaKey) return;
     ev.preventDefault();
     flushPendingPtr();
     const [x, y] = relPos(ev);
@@ -3150,12 +3151,11 @@ export async function mountIgni(canvas, opts = {}) {
       if (vkComposing || ev.isComposing || ev.key === "Unidentified" || ev.keyCode === 229) return;
       if (!(m & (2 | 4 | 8)) && ((ev.key && ev.key.length === 1) || k === 5 || k === 6 || k === 2)) return;
     }
-    if ((m & 2) && (k === 15 || k === 16 || k === 17)) ev.preventDefault();
     if ((m & 2) && k === 2) ev.preventDefault(); // Ctrl+Enter -> Studio Compile & Run
     if ((m & 2) && !(m & 1) && (ev.key === "k" || ev.key === "K" || ev.key === "j" || ev.key === "J")) {
       ev.preventDefault();
     }
-    if (k === 1) ev.preventDefault();
+    if (k === 1 && !(m & (2 | 4 | 8))) ev.preventDefault();
     const scratchPtr = wasm.ig_wasm_scratch_ptr();
     let tlen = 0;
     if (ev.key && ev.key.length === 1 && !(m & (2 | 4 | 8))) {

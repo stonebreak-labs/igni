@@ -2360,11 +2360,32 @@ static void docs_mount_page_content(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
 
 typedef struct {
     site_app_t *app;
+    ig_node_t  sb_scroll;
     ig_node_t  btns[SITE_DOC_COUNT];
     ig_node_t  lbls[SITE_DOC_COUNT];
     ig_node_t  bars[SITE_DOC_COUNT];
     ig_node_t  chevs[SITE_DOC_COUNT];
+    int32_t    last_scrolled_idx;
 } docs_sb_rt_t;
+
+static void docs_sb_scroll_active_if_ready(ig_ctx_t *ctx, docs_sb_rt_t *rt, int32_t active) {
+    if (!ctx || !rt || active < 0 || (uint32_t)active >= SITE_DOC_COUNT) return;
+    if (active == rt->last_scrolled_idx) return;
+    ig_node_t btn = rt->btns[active];
+    if (!ig_node_is_alive(ctx, rt->sb_scroll) || !ig_node_is_alive(ctx, btn)) return;
+    ig_rect_t sr = ig_node_rect(ctx, rt->sb_scroll);
+    ig_rect_t br = ig_node_rect(ctx, btn);
+    if (sr.h <= 1.0f || br.h <= 1.0f) return;
+    (void)ig_node_scroll_into_view(ctx, btn, NULL);
+    rt->last_scrolled_idx = active;
+}
+
+static void docs_sb_on_scroll_layout(ig_ctx_t *ctx, ig_node_t node, ig_rect_t rect, void *ud) {
+    (void)node; (void)rect;
+    docs_sb_rt_t *rt = (docs_sb_rt_t *)ud;
+    if (!rt || !rt->app) return;
+    docs_sb_scroll_active_if_ready(ctx, rt, ig_sig_get_i32(ctx, rt->app->doc_idx_sig));
+}
 
 static void docs_on_select_page_key(ig_ev_t *ev, void *ud) {
     if (!ev || (ev->key != IG_KEY_ENTER && ev->key != IG_KEY_SPACE)) return;
@@ -2398,6 +2419,9 @@ static void docs_sidebar_sync_active(ig_ctx_t *ctx, void *ud) {
         if (ig_node_is_alive(ctx, rt->chevs[i])) {
             ig_node_set_opacity(ctx, rt->chevs[i], sel ? 1.0f : 0.0f);
         }
+    }
+    IG_UNTRACK(ctx) {
+        docs_sb_scroll_active_if_ready(ctx, rt, active);
     }
 }
 
@@ -2446,7 +2470,10 @@ static void docs_mount_sidebar(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
     ig_node_t sb_scroll = IG_NODE_NULL;
 
     docs_sb_rt_t *sb_rt = (docs_sb_rt_t *)ig_scope_calloc(ctx, 1u, sizeof(docs_sb_rt_t));
-    if (sb_rt) sb_rt->app = app;
+    if (sb_rt) {
+        sb_rt->app               = app;
+        sb_rt->last_scrolled_idx = -1;
+    }
 
     IG_MOUNT(ctx, parent) {
         IG_BOX(&(ig_box_t){
@@ -2564,6 +2591,10 @@ static void docs_mount_sidebar(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
     }
 
     if (sb_rt) {
+        sb_rt->sb_scroll = sb_scroll;
+        if (ig_node_is_alive(ctx, sb_scroll)) {
+            ig_node_on_layout(ctx, sb_scroll, docs_sb_on_scroll_layout, sb_rt);
+        }
         (void)ig_effect_create(ctx, docs_sidebar_sync_active, sb_rt);
     }
     docs_sb_bp_rt_t *bprt = (docs_sb_bp_rt_t *)ig_scope_calloc(ctx, 1u, sizeof(docs_sb_bp_rt_t));

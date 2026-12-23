@@ -396,7 +396,8 @@ static char *wb_read_shader_file(const char *path, size_t *out_len) {
 static void wb_update_status(wb_host_t *wb) {
     char buf[256];
     if (wb->build_err[0]) {
-        snprintf(buf, sizeof(buf), "BUILD ERR | Gen #%u", wb->reload_gen);
+        snprintf(buf, sizeof(buf), "%s | Gen #%u",
+                 wb->shader_path[0] ? "SHADER ERR" : "BUILD ERR", wb->reload_gen);
         ig_sig_set_bool(wb->ctx, wb->has_err_sig, true);
         ig_sig_set_str(wb->ctx, wb->err_txt_sig, wb->build_err);
     } else if (wb->last_err[0]) {
@@ -597,6 +598,31 @@ static bool wb_load_module(wb_host_t *wb, bool is_reload) {
     return true;
 }
 
+static void wb_on_shader_status(ig_ctx_t *ctx, bool ok, const char *err_code,
+                                const char *err_msg, void *ud) {
+    (void)ctx;
+    wb_host_t *wb = (wb_host_t *)ud;
+    if (!wb) return;
+    if (ok) {
+        wb->build_err[0] = '\0';
+        wb->last_err[0]  = '\0';
+    } else {
+        if (err_code && err_code[0] && err_msg && err_msg[0]) {
+            snprintf(wb->build_err, sizeof(wb->build_err), "%s %s", err_code, err_msg);
+        } else if (err_msg && err_msg[0]) {
+            snprintf(wb->build_err, sizeof(wb->build_err), "%s", err_msg);
+        } else if (err_code && err_code[0]) {
+            snprintf(wb->build_err, sizeof(wb->build_err), "%s", err_code);
+        } else {
+            snprintf(wb->build_err, sizeof(wb->build_err), "Shader compilation failed");
+        }
+        for (size_t i = 0u; wb->build_err[i]; i++) {
+            if (wb->build_err[i] == '\r' || wb->build_err[i] == '\n') wb->build_err[i] = ' ';
+        }
+    }
+    wb_update_status(wb);
+}
+
 static bool wb_load_shader(wb_host_t *wb, bool is_reload) {
     if (!wb || !wb->ctx || !wb->shader_path[0]) return false;
     double t0 = wb_now_ms();
@@ -655,6 +681,8 @@ static bool wb_load_shader(wb_host_t *wb, bool is_reload) {
                 .shader_name  = sh_name,
                 .initial_src  = src,
                 .animate_sig  = wb->shader_animate_sig,
+                .on_status    = wb_on_shader_status,
+                .on_status_ud = wb,
                 .auto_compile = true,
                 .w            = ig_pct(100.0f),
                 .h            = ig_pct(100.0f),

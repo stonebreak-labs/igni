@@ -109,6 +109,11 @@ When shipping a freestanding WebAssembly bundle (`site/`), run the built-in pure
 # Generic parity gate on any Igni app (1280x720@1x, 2048x1152@1.25x, 390x844@2x + zoom-out)
 ./bin/igni verify --bin ./bin/igni-site --wasm ./site --json
 
+# Multi-route lazy WASM chunk verification across Chromium (WebGL2 + WebGPU) & Zen in one warm session
+./bin/igni verify --bin ./bin/igni-site --wasm ./site \
+  --routes "/,#/manifesto,#/components/shader-canvas,#/components/shader-playground,#/docs/igni-cli,#/benchmarks,#/examples,#/studio" \
+  --json
+
 # Custom viewports, DPIs, deterministic settled hash, and strict browser flags
 ./bin/igni verify --bin ./bin/my-app --wasm ./site \
   --viewports 1280x720,2048x1152,390x844 --dpi 1.0,1.25,2.0 \
@@ -121,6 +126,7 @@ When shipping a freestanding WebAssembly bundle (`site/`), run the built-in pure
 2. **Zoom-Out DPR Guard:** Verifies `5800x3200 @ 0.375x` keeps canvas backing dimensions within `ceil(w*dpr)+4 x ceil(h*dpr)+4` (disable only with `--no-zoom-out`).
 3. **Visual Pixel Parity:** Decodes both native and browser PNG screenshots purely in RAM (`ig_minipng_read_rgba_mem`), checking full-frame RGB MAE (`<= 9.0`) and largest content region/card RGB MAE (`<= 7.0`).
 4. **Zero-Error Runtime:** Fails on any console error, uncaught exception, WebGL/WGSL/Gecko warning, or `gpuBusyDeferrals` ratio `>= 10%`.
+5. **Multi-Route Lazy-Chunk Sweep (`--routes`):** Reuses the same warm browser sessions across every listed route, mechanically proving via the loopback HTTP/1.1 request log that `/` fetches `0` eager `/chunks/*.wasm` modules, every lazy chunk loads on demand with HTTP `200` (`0` HTTP 4xx/5xx), every route compiles/renders with `0` JS/WebGL2/WGSL errors, and every route maintains native-vs-browser geometry lockstep.
 
 ---
 

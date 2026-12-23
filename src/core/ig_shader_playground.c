@@ -96,6 +96,9 @@ typedef struct {
     ig_sig_t              has_hint_sig;
     ig_shader_compile_fn  on_compile;
     void                 *on_compile_ud;
+    void                (*on_status)(ig_ctx_t *ctx, bool ok, const char *err_code,
+                                     const char *err_msg, void *ud);
+    void                 *on_status_ud;
     bool                  auto_compile;
     bool                  owns_doc;
     bool                  persist_shader_on_unmount;
@@ -144,15 +147,20 @@ static void pg_bind_shader_targets(ig_pg_state_t *st, ig_shader_t sh) {
 static void pg_set_error(ig_pg_state_t *st, const char *code,
                          const char *msg, const char *hint) {
     ig_ctx_t *ctx = st->ctx;
+    const char *ec = (code && code[0]) ? code : "ERROR";
+    const char *em = (msg && msg[0])   ? msg  : "Shader compilation failed";
     ig_batch_begin(ctx);
-    ig_sig_set_str(ctx, st->err_code_sig, (code && code[0]) ? code : "ERROR");
-    ig_sig_set_str(ctx, st->err_msg_sig,  (msg && msg[0])   ? msg  : "Shader compilation failed");
+    ig_sig_set_str(ctx, st->err_code_sig, ec);
+    ig_sig_set_str(ctx, st->err_msg_sig,  em);
     ig_sig_set_str(ctx, st->err_hint_sig, (hint && hint[0]) ? hint : "");
     ig_sig_set_bool(ctx, st->has_hint_sig, hint && hint[0] != '\0');
     ig_sig_set_bool(ctx, st->has_error_sig, true);
     ig_sig_set_str(ctx, st->status_label_sig, "Error");
     ig_sig_set_i32(ctx, st->status_tone_sig, (int32_t)IG_TONE_DANGER);
     ig_batch_end(ctx);
+    if (st->on_status) {
+        st->on_status(ctx, false, ec, em, st->on_status_ud);
+    }
 }
 
 static bool pg_compile_now(ig_pg_state_t *st) {
@@ -268,6 +276,9 @@ static bool pg_compile_now(ig_pg_state_t *st) {
     ig_sig_set_str(ctx, st->status_label_sig, status_buf);
     ig_sig_set_i32(ctx, st->status_tone_sig, (int32_t)IG_TONE_SUCCESS);
     ig_batch_end(ctx);
+    if (st->on_status) {
+        st->on_status(ctx, true, "", "", st->on_status_ud);
+    }
     return true;
 }
 
@@ -312,6 +323,9 @@ static void pg_on_reset_click(ig_ev_t *ev, void *ud) {
         ig_sig_set_str(ctx, st->status_label_sig, "Ready");
         ig_sig_set_i32(ctx, st->status_tone_sig, (int32_t)IG_TONE_DEFAULT);
         ig_batch_end(ctx);
+        if (st->on_status) {
+            st->on_status(ctx, true, "", "", st->on_status_ud);
+        }
     } else if (st->auto_compile) {
         (void)pg_compile_now(st);
     } else {
@@ -321,6 +335,9 @@ static void pg_on_reset_click(ig_ev_t *ev, void *ud) {
         ig_sig_set_str(ctx, st->status_label_sig, "Ready");
         ig_sig_set_i32(ctx, st->status_tone_sig, (int32_t)IG_TONE_DEFAULT);
         ig_batch_end(ctx);
+        if (st->on_status) {
+            st->on_status(ctx, true, "", "", st->on_status_ud);
+        }
     }
 }
 
@@ -409,6 +426,8 @@ static ig_pg_state_t *pg_begin_build(ig_ctx_t *ctx, ig_node_t parent,
     st->external_canvas           = spec ? spec->external_canvas : IG_NODE_NULL;
     st->on_compile                = spec ? spec->on_compile : NULL;
     st->on_compile_ud             = spec ? spec->on_compile_ud : NULL;
+    st->on_status                 = spec ? spec->on_status : NULL;
+    st->on_status_ud              = spec ? spec->on_status_ud : NULL;
     st->auto_compile              = spec ? spec->auto_compile : false;
     st->persist_shader_on_unmount = spec ? spec->persist_shader_on_unmount : false;
     if (spec && spec->param_count > 0u) {

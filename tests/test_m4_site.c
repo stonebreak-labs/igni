@@ -2399,6 +2399,65 @@ static void test_shader_canvas_playground_pins_38_to_41(void) {
     }
 }
 
+static bool locator_has_visible_selected(const char *json, const char *label) {
+    if (!json || !label) return false;
+    char needle[160];
+    snprintf(needle, sizeof(needle), "\"label\":\"%s\"", label);
+    const char *p = json;
+    while ((p = strstr(p, needle)) != NULL) {
+        const char *end = strchr(p, '}');
+        if (!end) break;
+        size_t len = (size_t)(end - p);
+        char obj[512];
+        if (len >= sizeof(obj)) len = sizeof(obj) - 1u;
+        memcpy(obj, p, len);
+        obj[len] = '\0';
+        if (strstr(obj, "\"in_viewport\":true") && strstr(obj, "\"checked\":true")) {
+            return true;
+        }
+        p = end + 1;
+    }
+    return false;
+}
+
+static void test_sidebar_deep_link_scroll_into_view(void) {
+    /* 1. Bottom docs route (#/docs/igni-cli) auto-scrolls active sidebar button into view */
+    {
+        char *argv[] = {
+            "./bin/igni", "ctl", "run",
+            "--bin", "./bin/igni-site",
+            "--size", "1280x760",
+            "--route", "#/docs/igni-cli",
+            "--cmd", "locators interactive; assert-audit",
+            NULL
+        };
+        proc_res_t r = run_exec_capture(argv);
+        CHECK(r.rc == 0 && r.out && strstr(r.out, "\"failures\":0") &&
+              locator_has_visible_selected(r.out, "The igni CLI, Workbench & Agent Workflow"),
+              "deep-link #/docs/igni-cli scrolls active docs sidebar item into viewport with 0 audit issues");
+        if (r.rc != 0 && r.out) fprintf(stderr, "docs deep-link out=%s\n", r.out);
+        proc_res_free(&r);
+    }
+
+    /* 2. Bottom components route (#/components/shader-playground) auto-scrolls active sidebar item into view */
+    {
+        char *argv[] = {
+            "./bin/igni", "ctl", "run",
+            "--bin", "./bin/igni-site",
+            "--size", "1280x760",
+            "--route", "#/components/shader-playground",
+            "--cmd", "locators interactive; assert-audit",
+            NULL
+        };
+        proc_res_t r = run_exec_capture(argv);
+        CHECK(r.rc == 0 && r.out && strstr(r.out, "\"failures\":0") &&
+              locator_has_visible_selected(r.out, "Shader Playground"),
+              "deep-link #/components/shader-playground scrolls active components sidebar item into viewport with 0 audit issues");
+        if (r.rc != 0 && r.out) fprintf(stderr, "components deep-link out=%s\n", r.out);
+        proc_res_free(&r);
+    }
+}
+
 int main(void) {
     test_smooth_scroll_and_latching();
     test_theme_presets_wcag();
@@ -2418,6 +2477,7 @@ int main(void) {
     test_topology_interactive_dnd_and_inspectors();
     test_docs_quickdoc_and_api_reference();
     test_shader_canvas_playground_pins_38_to_41();
+    test_sidebar_deep_link_scroll_into_view();
     printf("test_m4_site: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;
 }

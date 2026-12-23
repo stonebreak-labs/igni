@@ -118,7 +118,7 @@ WASM_OPT_FLAGS   := -Oz --enable-bulk-memory --enable-sign-ext --enable-nontrapp
         m2 test-m2 test-m3 test-m3-unit test-m3-journeys \
         test-m4 test-m10 pkgconfig install check clean clean-core
 
-all: core tools examples
+all: core tools examples $(FULL_LIB) pkgconfig
 
 core: $(CORE_LIB)
 
@@ -314,10 +314,11 @@ $(CORE_OBJ_DIR)/ig_vk.o: src/backends/vulkan/ig_vk.c include/igni/backends/vulka
 $(CORE_OBJ_DIR)/ig_wayland.o: src/backends/wayland/ig_wayland.c include/igni/backends/wayland/ig_wayland.h include/igni/backends/vulkan/ig_vk.h include/igni/backends/vulkan/ig_text_atlas.h $(PROTO_HDRS) $(CORE_HEADERS) | $(CORE_OBJ_DIR)
 	$(CC) $(NATIVE_CFLAGS) -c $< -o $@
 
-NATIVE_LIB := $(BUILD_DIR)/libigni_native.a
-FULL_LIB   := $(BUILD_DIR)/libigni.a
-PC_FILE    := $(BUILD_DIR)/igni.pc
-NATIVE_OBJS := $(CORE_OBJ_DIR)/ig_text_atlas.o $(CORE_OBJ_DIR)/ig_vk.o $(CORE_OBJ_DIR)/ig_wayland.o $(PROTO_OBJS)
+NATIVE_LIB          := $(BUILD_DIR)/libigni_native.a
+FULL_LIB            := $(BUILD_DIR)/libigni.a
+PC_FILE             := $(BUILD_DIR)/igni.pc
+PC_UNINSTALLED_FILE := $(BUILD_DIR)/igni-uninstalled.pc
+NATIVE_OBJS         := $(CORE_OBJ_DIR)/ig_text_atlas.o $(CORE_OBJ_DIR)/ig_vk.o $(CORE_OBJ_DIR)/ig_wayland.o $(PROTO_OBJS)
 
 $(NATIVE_LIB): $(NATIVE_OBJS) | $(BUILD_DIR)
 	rm -f $@ && ar rcs $@ $(NATIVE_OBJS)
@@ -339,7 +340,21 @@ $(PC_FILE): Makefile include/igni/core/ig_version.h | $(BUILD_DIR)
 		'Libs: -L$${libdir} -ligni -lm -ldl' \
 		'Cflags: -I$${includedir}' > $@
 
-pkgconfig: $(PC_FILE)
+$(PC_UNINSTALLED_FILE): Makefile include/igni/core/ig_version.h | $(BUILD_DIR)
+	@printf '%s\n' \
+		'prefix=$${pcfiledir}/..' \
+		'exec_prefix=$${prefix}' \
+		'libdir=$${pcfiledir}' \
+		'includedir=$${pcfiledir}/../include' \
+		'' \
+		'Name: igni' \
+		'Description: Pure ISO C11 Data-Oriented Retained UI Framework (Stonebreak Labs, uninstalled)' \
+		'Version: $(VERSION)' \
+		'Requires: $(WL_PKGS)' \
+		'Libs: -L$${libdir} -ligni -lm -ldl' \
+		'Cflags: -I$${includedir}' > $@
+
+pkgconfig: $(PC_FILE) $(PC_UNINSTALLED_FILE)
 
 # ── M12c: Unified Pure-C11 `igni` CLI (All 10 Commands in ONE Executable) ────
 IGNI_BIN       := $(BIN_DIR)/igni
@@ -1023,7 +1038,7 @@ TEST_M10_BIN := $(BIN_DIR)/test_m10_tools
 $(TEST_M10_BIN): tests/test_m10_tools.c tools/ig_minipng.c tools/ig_minipng.h tools/ig_cdp_bridge.h $(CORE_LIB) $(CORE_HEADERS) | $(BIN_DIR)
 	$(CC) $(STRICT_C11) $(OPT) -pthread -Iinclude -Iinclude/igni/core tests/test_m10_tools.c tools/ig_minipng.c $(CORE_LIB) -o $@ -lm
 
-test-m10: tools examples $(FULL_LIB) $(PC_FILE) $(GEN_API_DOCS_BIN) $(GEN_BENCH_BIN) $(TEST_M10_BIN)
+test-m10: tools examples $(FULL_LIB) $(PC_FILE) $(PC_UNINSTALLED_FILE) $(GEN_API_DOCS_BIN) $(GEN_BENCH_BIN) $(TEST_M10_BIN)
 	./$(TEST_M10_BIN)
 
 # ── M12: Blazing-Fast (<10s incremental) Parallel Developer Feedback Loop ────

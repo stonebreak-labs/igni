@@ -1805,8 +1805,29 @@ static void cw_on_select_page_key(ig_ev_t *ev, void *ud) {
 }
 
 /* ── Left Categorized Sidebar with Live Search Filter ── */
+typedef struct {
+    site_app_t *app;
+    ig_node_t   host;
+    ig_node_t   sb_scroll;
+    ig_scope_t  parent_scope;
+    ig_scope_t  child_scope;
+    int32_t     last_scrolled_idx;
+} cw_sb_list_rt_t;
+
+static void cw_sb_on_active_layout(ig_ctx_t *ctx, ig_node_t node, ig_rect_t rect, void *ud) {
+    cw_sb_list_rt_t *rt = (cw_sb_list_rt_t *)ud;
+    if (!ctx || !rt || !rt->app || rect.h <= 1.0f) return;
+    int32_t active = ig_sig_get_i32(ctx, rt->app->comp_idx_sig);
+    if (active == rt->last_scrolled_idx) return;
+    if (!ig_node_is_alive(ctx, rt->sb_scroll)) return;
+    ig_rect_t sr = ig_node_rect(ctx, rt->sb_scroll);
+    if (sr.h <= 1.0f) return;
+    (void)ig_node_scroll_into_view(ctx, node, NULL);
+    rt->last_scrolled_idx = active;
+}
+
 static void cw_sidebar_list_sync(ig_ctx_t *ctx, void *ud) {
-    cw_slot_rt_t *rt = (cw_slot_rt_t *)ud;
+    cw_sb_list_rt_t *rt = (cw_sb_list_rt_t *)ud;
     site_app_t *app = rt->app;
     int32_t active = ig_sig_get_i32(ctx, app->comp_idx_sig);
     const char *q  = ig_sig_get_str(ctx, app->cw_search_sig);
@@ -1880,6 +1901,9 @@ static void cw_sidebar_list_sync(ig_ctx_t *ctx, void *ud) {
                 }
                 ig_node_on(ctx, b, IG_EV_CLICK,    false, cw_on_select_page,     &g_cw_nav_uds[i]);
                 ig_node_on(ctx, b, IG_EV_KEY_DOWN, false, cw_on_select_page_key, &g_cw_nav_uds[i]);
+                if (sel) {
+                    ig_node_on_layout(ctx, b, cw_sb_on_active_layout, rt);
+                }
             }
             if (shown == 0u) {
                 IG_TEXT("No matching pages", &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY, .wrap = true });
@@ -1991,13 +2015,13 @@ static void cw_mount_sidebar(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                 }) {
                     sb_scroll = ig_builder_parent(ctx);
                     ig_node_t list_col = ig_build_col(ctx, &(ig_col_t){ .gap = ig_rem(0.20f), .w = ig_pct(100.0f) });
-                    ig_alloc_t a = ig_alloc_default();
-                    cw_slot_rt_t *rt = (cw_slot_rt_t *)ig_mem_calloc(&a, 1u, sizeof(cw_slot_rt_t));
+                    cw_sb_list_rt_t *rt = (cw_sb_list_rt_t *)ig_scope_calloc(ctx, 1u, sizeof(cw_sb_list_rt_t));
                     if (rt) {
-                        rt->app          = app;
-                        rt->host         = list_col;
-                        rt->parent_scope = ig_scope_current(ctx);
-                        ig_on_cleanup(ctx, cw_slot_free, rt);
+                        rt->app               = app;
+                        rt->host              = list_col;
+                        rt->sb_scroll         = sb_scroll;
+                        rt->parent_scope      = ig_scope_current(ctx);
+                        rt->last_scrolled_idx = -1;
                         ig_effect_create(ctx, cw_sidebar_list_sync, rt);
                     }
                 }

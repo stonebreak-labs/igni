@@ -939,6 +939,9 @@ static void emit_wasm_rt_json(const wv_runtime_res_t *rt) {
                rt->geom.matched_nodes, rt->geom.missing_required,
                rt->geom.max_rect_delta, rt->geom.ok ? "true" : "false");
     }
+    if (rt->routes_checked > 0) {
+        printf(",\"routes_checked\":%d", rt->routes_checked);
+    }
     printf(",\"ok\":%s}", rt->ok ? "true" : "false");
 }
 
@@ -1010,7 +1013,49 @@ static void emit_wasm_parity_json(const wv_config_t *wcfg, const wv_report_t *wr
     emit_wasm_rt_json(&wrep->chr_webgpu);
     printf(",\"zen\":");
     emit_wasm_rt_json(&wrep->zen);
-    printf("}}");
+    putchar('}');
+
+    if (wrep->nroutes > 0) {
+        const wv_vp_t *rvp = &wcfg->vps[wv_route_vp_idx(wcfg)];
+        printf(",\"routes_checked\":%d,\"root_eager_chunks\":%d,\"total_http_errors\":%d,\"chunks_loaded\":[",
+               wrep->nroutes, wrep->root_eager_chunks, wrep->total_http_errors);
+        for (int c = 0; c < wrep->nchunks_loaded; c++) {
+            if (c > 0) putchar(',');
+            json_str(wrep->chunks_loaded[c]);
+        }
+        printf("],\"routes\":{\"ok\":%s,\"viewport\":", wrep->routes_ok ? "true" : "false");
+        json_str(rvp->name);
+        printf(",\"routes_checked\":%d,\"root_eager_chunks\":%d,\"http_errors\":%d,\"entries\":[",
+               wrep->nroutes, wrep->root_eager_chunks, wrep->total_http_errors);
+        for (int r = 0; r < wrep->nroutes; r++) {
+            const wv_route_res_t *rr = &wrep->routes[r];
+            if (r > 0) putchar(',');
+            printf("{\"route\":"); json_str(rr->route);
+            printf(",\"ok\":%s,\"console_errors\":%d,\"warnings\":%d,\"http_errors\":%d,"
+                   "\"matched_nodes\":%d,\"missing_required\":%d,\"geom_max_delta_px\":%.2f,"
+                   "\"canvas\":[%d,%d],\"a11y_count\":%d,\"elapsed_ms\":%.1f",
+                   rr->ok ? "true" : "false", rr->console_errors, rr->warnings, rr->http_errors,
+                   rr->matched_nodes, rr->missing_required, rr->geom_max_delta_px,
+                   rr->canvas_w, rr->canvas_h, rr->a11y_count, rr->elapsed_ms);
+            if (rr->nchunks_added > 0) {
+                printf(",\"chunks\":[");
+                for (int c = 0; c < rr->nchunks_added; c++) {
+                    if (c > 0) putchar(',');
+                    json_str(rr->chunks_added[c]);
+                }
+                putchar(']');
+            }
+            if (rr->worst_node[0]) {
+                printf(",\"worst_node\":"); json_str(rr->worst_node);
+            }
+            if (rr->error[0]) {
+                printf(",\"error\":"); json_str(rr->error);
+            }
+            putchar('}');
+        }
+        printf("]}");
+    }
+    putchar('}');
 }
 
 static void emit_wasm_failures_into_array(const wv_report_t *wrep, bool *first_f) {
@@ -1068,6 +1113,39 @@ static void emit_wasm_failures_into_array(const wv_report_t *wrep, bool *first_f
         json_str(msg);
         putchar('}');
     }
+    if (wrep->nroutes > 0) {
+        if (wrep->root_eager_chunks > 0) {
+            if (!*first_f) putchar(',');
+            *first_f = false;
+            char msg[192];
+            snprintf(msg, sizeof(msg), "initial '/' eagerly fetched %d lazy .wasm chunk(s)",
+                     wrep->root_eager_chunks);
+            printf("{\"id\":\"wasm_root_eager_chunks\",\"rc\":1,\"rule\":\"WASM_EAGER_CHUNK\",\"message\":");
+            json_str(msg);
+            putchar('}');
+        }
+        if (wrep->total_http_errors > 0) {
+            if (!*first_f) putchar(',');
+            *first_f = false;
+            char msg[256];
+            snprintf(msg, sizeof(msg), "%d HTTP 4xx/5xx error(s)%s%.200s",
+                     wrep->total_http_errors,
+                     wrep->first_http_error[0] ? ": " : "",
+                     wrep->first_http_error);
+            printf("{\"id\":\"wasm_http_errors\",\"rc\":1,\"rule\":\"WASM_HTTP_ERROR\",\"message\":");
+            json_str(msg);
+            putchar('}');
+        }
+        for (int r = 0; r < wrep->nroutes; r++) {
+            if (wrep->routes[r].ok) continue;
+            if (!*first_f) putchar(',');
+            *first_f = false;
+            printf("{\"id\":"); json_str(wrep->routes[r].route);
+            printf(",\"rc\":1,\"rule\":\"WASM_ROUTE_FAIL\",\"message\":");
+            json_str(wrep->routes[r].error[0] ? wrep->routes[r].error : "route verification failed");
+            putchar('}');
+        }
+    }
 }
 
 static void print_wasm_parity_human(const wv_config_t *wcfg, const wv_report_t *wrep) {
@@ -1115,6 +1193,9 @@ static void print_wasm_parity_human(const wv_config_t *wcfg, const wv_report_t *
             if (rts[r]->has_geom) {
                 printf(" geom_delta=%.2fpx", rts[r]->geom.max_rect_delta);
             }
+            if (rts[r]->routes_checked > 0) {
+                printf(" routes=%d", rts[r]->routes_checked);
+            }
             printf(" [%s]\n", rts[r]->ok ? "PASS" : "FAIL");
             int en = rts[r]->error_count < WV_MAX_LOGS ? rts[r]->error_count : WV_MAX_LOGS;
             for (int e = 0; e < en; e++) fprintf(stderr, "          err: %s\n", rts[r]->errors[e]);
@@ -1123,6 +1204,34 @@ static void print_wasm_parity_human(const wv_config_t *wcfg, const wv_report_t *
             if (rts[r]->has_geom && !rts[r]->geom.ok && rts[r]->geom.error[0]) {
                 fprintf(stderr, "          geom: %s\n", rts[r]->geom.error);
             }
+        }
+    }
+    if (wrep->nroutes > 0) {
+        printf("  [%s] Multi-Route Lazy-Chunk Sweep (%d routes, root_eager_chunks=%d, http_errors=%d, chunks_loaded=%d):\n",
+               wrep->routes_ok ? "PASS" : "FAIL",
+               wrep->nroutes, wrep->root_eager_chunks, wrep->total_http_errors, wrep->nchunks_loaded);
+        if (wrep->nchunks_loaded > 0) {
+            printf("        chunks_loaded:");
+            for (int c = 0; c < wrep->nchunks_loaded; c++) {
+                printf(" %s", wrep->chunks_loaded[c]);
+            }
+            putchar('\n');
+        }
+        if (wrep->root_eager_chunks > 0) {
+            fprintf(stderr, "          -> FAIL: initial '/' eagerly fetched %d lazy .wasm chunk(s)\n",
+                    wrep->root_eager_chunks);
+        }
+        if (wrep->total_http_errors > 0) {
+            fprintf(stderr, "          -> FAIL: %d HTTP 4xx/5xx error(s): %s\n",
+                    wrep->total_http_errors, wrep->first_http_error);
+        }
+        for (int r = 0; r < wrep->nroutes; r++) {
+            const wv_route_res_t *rr = &wrep->routes[r];
+            printf("        %-32s matched=%-3d missing=%d max_delta=%.2fpx console_err=%d http_err=%d %.0fms [%s]\n",
+                   rr->route, rr->matched_nodes, rr->missing_required, rr->geom_max_delta_px,
+                   rr->console_errors, rr->http_errors, rr->elapsed_ms,
+                   rr->ok ? "PASS" : "FAIL");
+            if (!rr->ok && rr->error[0]) fprintf(stderr, "          -> %s\n", rr->error);
         }
     }
 }
@@ -1192,6 +1301,7 @@ int igni_cmd_verify(int argc, char **argv) {
     const char *theme_csv = "dark,light";
     const char *out_dir = "";
     const char *wasm_dir = NULL;
+    const char *routes_csv = NULL;
     const char *settled_hash = "";
     wv_browser_mode_t browser_mode = WV_BROWSER_AUTO;
     double max_rect_delta = 4.0;
@@ -1254,6 +1364,9 @@ int igni_cmd_verify(int argc, char **argv) {
         } else if (strcmp(argv[i], "--wasm") == 0) {
             wasm_dir = need_opt_val(argc, argv, &i, "--wasm");
             if (!wasm_dir) return 2;
+        } else if (strcmp(argv[i], "--routes") == 0) {
+            routes_csv = need_opt_val(argc, argv, &i, "--routes");
+            if (!routes_csv) return 2;
         } else if (strcmp(argv[i], "--browser") == 0) {
             const char *bm = need_opt_val(argc, argv, &i, "--browser");
             if (!bm) return 2;
@@ -1328,6 +1441,9 @@ int igni_cmd_verify(int argc, char **argv) {
                    "  --one-shot              Force cold one-shot --audit-json workers\n\n"
                    "Native-vs-Browser WASM Mechanical Parity Gate:\n"
                    "  --wasm <site_dir>       Verify native Vulkan vs browser WASM geometry, DPR, MAE & runtime\n"
+                   "  --routes <r1,r2,...>    Comma-separated routes to sweep warm in --wasm mode (verifies lazy\n"
+                   "                          .wasm chunks, 0 eager chunk fetch on '/', 0 HTTP/console/shader\n"
+                   "                          errors, and native-vs-browser geometry lockstep on every route)\n"
                    "  --browser <mode>        auto|chromium|zen|all (default: auto)\n"
                    "  --settled-hash <hash>   Optional URL hash for deterministic settled state (e.g. #settled)\n"
                    "  --max-rect-delta <px>   Max native-vs-browser a11y rect delta in px (default: 4.0)\n"
@@ -1348,6 +1464,10 @@ int igni_cmd_verify(int argc, char **argv) {
 
     if (!bin_path || (nviews == 0 && !wasm_dir)) {
         fprintf(stderr, "igni verify: --bin and at least one --view (or --wasm <site_dir>) are required\n");
+        return 2;
+    }
+    if (routes_csv && !wasm_dir) {
+        fprintf(stderr, "igni verify: --routes requires --wasm <site_dir> (use --view for native matrix)\n");
         return 2;
     }
 
@@ -1477,6 +1597,37 @@ int igni_cmd_verify(int argc, char **argv) {
         wcfg.check_zoom_out = check_zoom_out;
         wcfg.require_webgpu = require_webgpu;
         wcfg.require_zen    = require_zen || (browser_mode == WV_BROWSER_ZEN);
+
+        if (routes_csv) {
+            const char *rp = routes_csv;
+            while (*rp) {
+                while (*rp && (isspace((unsigned char)*rp) || *rp == ',')) rp++;
+                if (!*rp) break;
+                const char *rq = rp;
+                while (*rq && *rq != ',') rq++;
+                size_t rlen = (size_t)(rq - rp);
+                while (rlen > 0u && isspace((unsigned char)rp[rlen - 1u])) rlen--;
+                if (rlen > 0u) {
+                    if (wcfg.nroutes >= WV_MAX_ROUTES) {
+                        fprintf(stderr, "igni verify: too many --routes entries (max %d)\n", WV_MAX_ROUTES);
+                        return 2;
+                    }
+                    if (rlen >= sizeof(wcfg.routes[0])) {
+                        fprintf(stderr, "igni verify: route entry too long (max %zu chars)\n",
+                                sizeof(wcfg.routes[0]) - 1u);
+                        return 2;
+                    }
+                    memcpy(wcfg.routes[wcfg.nroutes], rp, rlen);
+                    wcfg.routes[wcfg.nroutes][rlen] = '\0';
+                    wcfg.nroutes++;
+                }
+                rp = *rq ? rq + 1 : rq;
+            }
+            if (wcfg.nroutes == 0) {
+                fprintf(stderr, "igni verify: --routes requires at least one non-empty route\n");
+                return 2;
+            }
+        }
 
         if (!vp_csv_set && !dpi_csv_set) {
             /* Default canonical WASM parity matrix: desktop 1x, HiDPI 1.25x, mobile 2x */

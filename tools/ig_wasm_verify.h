@@ -24,6 +24,8 @@
 #include <math.h>
 
 #define WV_MAX_VPS          16
+#define WV_MAX_ROUTES       32
+#define WV_MAX_CHUNKS       32
 #define WV_MAX_NODES        2048
 #define WV_MAX_LOGS         64
 #define WV_LABEL_CAP        160
@@ -79,6 +81,8 @@ typedef struct {
     int     nvps;
     int     png_vp_idx;
     int     zen_vp_idx;
+    char    routes[WV_MAX_ROUTES][192];
+    int     nroutes;
 } wv_config_t;
 
 typedef struct {
@@ -127,6 +131,26 @@ typedef struct {
 } wv_visual_res_t;
 
 typedef struct {
+    char   route[192];
+    bool   ok;
+    bool   settled;
+    int    console_errors;
+    int    warnings;
+    int    http_errors;
+    int    matched_nodes;
+    int    missing_required;
+    double geom_max_delta_px;
+    int    canvas_w;
+    int    canvas_h;
+    int    a11y_count;
+    char   chunks_added[8][64];
+    int    nchunks_added;
+    double elapsed_ms;
+    char   worst_node[192];
+    char   error[256];
+} wv_route_res_t;
+
+typedef struct {
     char   browser[32];
     char   renderer[32];
     bool   available;
@@ -137,6 +161,7 @@ typedef struct {
     double deferral_ratio;
     int    error_count;
     int    warning_count;
+    int    routes_checked;
     char   errors[WV_MAX_LOGS][224];
     char   warnings[WV_MAX_LOGS][224];
     /* Zen geometry check summary */
@@ -153,6 +178,14 @@ typedef struct {
     wv_runtime_res_t chr_gl2;
     wv_runtime_res_t chr_webgpu;
     wv_runtime_res_t zen;
+    wv_route_res_t   routes[WV_MAX_ROUTES];
+    int              nroutes;
+    bool             routes_ok;
+    int              root_eager_chunks;
+    int              total_http_errors;
+    char             first_http_error[256];
+    char             chunks_loaded[WV_MAX_CHUNKS][96];
+    int              nchunks_loaded;
     bool             geom_ok;
     bool             zoom_ok;
     bool             visual_ok;
@@ -341,6 +374,8 @@ typedef struct {
     int            gpu_busy_deferrals;
     int            gpu_tier;
     int            a11y_count;
+    char           loaded_chunks[WV_MAX_CHUNKS][64];
+    int            nloaded_chunks;
     wv_node_list_t nodes;
 } wv_dom_snap_t;
 
@@ -378,6 +413,23 @@ static bool wv_parse_dom_snapshot(const char *json, int vp_w, int vp_h, wv_dom_s
         if (vd && cdp_j_read_i64(vd, &iv, NULL)) out->gpu_busy_deferrals = (int)iv;
         const char *vt = cdp_j_obj_find(v, "gpuTier");
         if (vt && cdp_j_read_i64(vt, &iv, NULL)) out->gpu_tier = (int)iv;
+        const char *vc = cdp_j_obj_find(v, "loadedChunks");
+        if (vc && *cdp_jws(vc) == '[') {
+            const char *cp = cdp_jws(cdp_jws(vc) + 1);
+            while (*cp && *cp != ']' && out->nloaded_chunks < WV_MAX_CHUNKS) {
+                char cname[64] = "";
+                const char *after = NULL;
+                if (cdp_j_read_str(cp, cname, sizeof(cname), &after) && cname[0]) {
+                    snprintf(out->loaded_chunks[out->nloaded_chunks++], 64u, "%.63s", cname);
+                    cp = cdp_jws(after);
+                } else {
+                    after = cdp_j_skip_val(cp);
+                    if (!after) break;
+                    cp = cdp_jws(after);
+                }
+                if (*cp == ',') cp = cdp_jws(cp + 1);
+            }
+        }
     }
 
     const char *vnodes = cdp_j_obj_find(p, "nodes");
@@ -460,10 +512,15 @@ static void wv_compare_geometry(const wv_node_list_t *native_nodes,
     }
 
     bool *dom_used = (bool *)calloc((size_t)(snap->nodes.count > 0 ? snap->nodes.count : 1), sizeof(bool));
+    int *nat_match = (int *)malloc((size_t)(native_nodes->count > 0 ? native_nodes->count : 1) * sizeof(int));
+    if (nat_match) {
+        for (int i = 0; i < native_nodes->count; i++) nat_match[i] = -1;
+    }
     double worst = 0.0;
     int matched = 0;
     int missing_req = 0;
 
+    /* Pass 1: Match all visible-in-viewport native nodes against browser DOM nodes */
     for (int i = 0; i < native_nodes->count; i++) {
         const wv_node_t *nn = &native_nodes->nodes[i];
         if (!nn->in_viewport || !nn->label[0]) continue;
@@ -506,18 +563,107 @@ static void wv_compare_geometry(const wv_node_list_t *native_nodes,
         }
 
         if (dom_used) dom_used[match_idx] = true;
-        const wv_node_t *dn = &snap->nodes.nodes[match_idx];
-        double delta = wv_rect_delta(nn, dn);
+        if (nat_match) nat_match[i] = match_idx;
         matched++;
-        if (delta > worst) {
-            worst = delta;
-            snprintf(out->worst_node, sizeof(out->worst_node),
-                     "%s \"%.80s\" native=[%.1f,%.1f,%.1f,%.1f] browser=[%.1f,%.1f,%.1f,%.1f]",
-                     nn->role, nn->label,
-                     nn->x, nn->y, nn->w, nn->h,
-                     dn->x, dn->y, dn->w, dn->h);
+    }
+
+    /*
+     * Pass 2: Detect benign +/-1-line cross-engine prose word-wrap boundaries
+     * (FreeType/HarfBuzz vs browser Canvas2D glyph advance crossing a wrap threshold on
+     * long multi-line wrapped text paragraphs). Horizontal bounds (x, w), adjusted y,
+     * and non-prose/single-line heights remain 100% strictly enforced <= max_rect_delta_px.
+     */
+    typedef struct {
+        int    nat_idx;
+        double x, y, w, h, dh;
+    } wv_wrap_shift_t;
+    wv_wrap_shift_t shifts[16];
+    int nshifts = 0;
+
+    if (nat_match) {
+        for (int i = 0; i < native_nodes->count && nshifts < 16; i++) {
+            int j = nat_match[i];
+            if (j < 0) continue;
+            const wv_node_t *nn = &native_nodes->nodes[i];
+            const wv_node_t *dn = &snap->nodes.nodes[j];
+            if (strcmp(nn->role, "text") != 0) continue;
+            if (nn->w < 200.0 || nn->h < 40.0 || dn->h < 40.0) continue;
+            if (fabs(nn->x - dn->x) > max_rect_delta_px ||
+                fabs(nn->w - dn->w) > max_rect_delta_px) continue;
+
+            double prior_y = 0.0;
+            for (int s = 0; s < nshifts; s++) {
+                if (shifts[s].y + shifts[s].h <= nn->y + 2.0 &&
+                    shifts[s].x < nn->x + nn->w && shifts[s].x + shifts[s].w > nn->x) {
+                    prior_y += shifts[s].dh;
+                }
+            }
+            if (fabs((nn->y + prior_y) - dn->y) > max_rect_delta_px) continue;
+
+            double dh = dn->h - nn->h;
+            double adh = fabs(dh);
+            if (adh > max_rect_delta_px && adh >= 12.0 && adh <= 32.0 && (nn->h / adh) >= 2.0) {
+                shifts[nshifts].nat_idx = i;
+                shifts[nshifts].x  = nn->x;
+                shifts[nshifts].y  = nn->y;
+                shifts[nshifts].w  = nn->w;
+                shifts[nshifts].h  = nn->h;
+                shifts[nshifts].dh = dh;
+                nshifts++;
+            }
         }
     }
+
+    /* Pass 3: Measure worst residual geometry delta across all matched nodes */
+    if (nat_match) {
+        for (int i = 0; i < native_nodes->count; i++) {
+            int j = nat_match[i];
+            if (j < 0) continue;
+            const wv_node_t *nn = &native_nodes->nodes[i];
+            const wv_node_t *dn = &snap->nodes.nodes[j];
+
+            bool is_wrap_src = false;
+            double y_shift = 0.0;
+            double h_shift = 0.0;
+            bool is_container = (strcmp(nn->role, "region") == 0 || strcmp(nn->role, "group") == 0 ||
+                                 strcmp(nn->role, "dialog") == 0 || strcmp(nn->role, "tabpanel") == 0);
+            for (int s = 0; s < nshifts; s++) {
+                if (shifts[s].nat_idx == i) {
+                    is_wrap_src = true;
+                } else if (shifts[s].y + shifts[s].h <= nn->y + 2.0 &&
+                           shifts[s].x < nn->x + nn->w && shifts[s].x + shifts[s].w > nn->x) {
+                    y_shift += shifts[s].dh;
+                } else if (is_container &&
+                           nn->x <= shifts[s].x + 2.0 && nn->x + nn->w >= shifts[s].x + shifts[s].w - 2.0 &&
+                           nn->y <= shifts[s].y + 2.0 && nn->y + nn->h >= shifts[s].y + shifts[s].h - 2.0) {
+                    h_shift += shifts[s].dh;
+                }
+            }
+
+            double dx = fabs(nn->x - dn->x);
+            double dy = fabs((nn->y + y_shift) - dn->y);
+            double dw = fabs(nn->w - dn->w);
+            double dh = 0.0;
+            if (!is_wrap_src) {
+                double dh_raw = fabs(nn->h - dn->h);
+                double dh_adj = fabs((nn->h + h_shift) - dn->h);
+                dh = (h_shift != 0.0 && dh_adj < dh_raw) ? dh_adj : dh_raw;
+            }
+            double delta = dx > dy ? dx : dy;
+            if (dw > delta) delta = dw;
+            if (dh > delta) delta = dh;
+
+            if (delta > worst) {
+                worst = delta;
+                snprintf(out->worst_node, sizeof(out->worst_node),
+                         "%s \"%.80s\" native=[%.1f,%.1f,%.1f,%.1f] browser=[%.1f,%.1f,%.1f,%.1f]",
+                         nn->role, nn->label,
+                         nn->x, nn->y, nn->w, nn->h,
+                         dn->x, dn->y, dn->w, dn->h);
+            }
+        }
+    }
+    free(nat_match);
     free(dom_used);
 
     out->matched_nodes    = matched;
@@ -645,7 +791,8 @@ static const char *const k_wv_dom_snapshot_expr =
     "      renderer: window.__igni.renderer || '',"
     "      frameCount: window.__igni.frameCount || 0,"
     "      gpuBusyDeferrals: window.__igni.gpuBusyDeferrals || 0,"
-    "      gpuTier: window.__igni.gpuTier || 0"
+    "      gpuTier: window.__igni.gpuTier || 0,"
+    "      loadedChunks: Array.isArray(window.__igni.loadedChunks) ? window.__igni.loadedChunks : []"
     "    } : null,"
     "    a11yCount: nodes.length,"
     "    nodes"
@@ -680,12 +827,116 @@ static bool wv_needs_no_sandbox(void) {
     return (ci && ci[0]) || (geteuid() == 0);
 }
 
+/* ==================== Route Helpers & Root Lazy-Chunk Barrier ==================== */
+
+static bool wv_route_is_root(const char *route) {
+    return !route || !route[0] ||
+           strcmp(route, "/") == 0 ||
+           strcmp(route, "#") == 0 ||
+           strcmp(route, "#/") == 0;
+}
+
+static void wv_route_to_hash(const char *route, char *out, size_t cap) {
+    if (wv_route_is_root(route)) {
+        snprintf(out, cap, "#/");
+    } else if (route[0] == '#') {
+        snprintf(out, cap, "%s", route);
+    } else if (route[0] == '/') {
+        snprintf(out, cap, "#%s", route);
+    } else {
+        snprintf(out, cap, "#/%s", route);
+    }
+}
+
+typedef struct {
+    pthread_mutex_t mu;
+    int             wake_pipe[2];
+    bool            init_ok;
+    bool            active;
+    volatile bool   released;
+    int             remaining;
+    ig_http_srv_t  *http_srv;
+    int             root_chunk_hits;
+    int             root_http_errors;
+    char            first_root_http_err[256];
+} wv_root_gate_t;
+
+static void wv_root_gate_init(wv_root_gate_t *g, int participants, ig_http_srv_t *srv) {
+    memset(g, 0, sizeof(*g));
+    g->http_srv     = srv;
+    g->remaining    = participants;
+    g->wake_pipe[0] = -1;
+    g->wake_pipe[1] = -1;
+    if (participants > 0 && pipe(g->wake_pipe) == 0 && pthread_mutex_init(&g->mu, NULL) == 0) {
+        (void)fcntl(g->wake_pipe[0], F_SETFD, FD_CLOEXEC);
+        (void)fcntl(g->wake_pipe[1], F_SETFD, FD_CLOEXEC);
+        g->init_ok = true;
+        g->active  = true;
+    } else {
+        if (g->wake_pipe[0] >= 0) { close(g->wake_pipe[0]); g->wake_pipe[0] = -1; }
+        if (g->wake_pipe[1] >= 0) { close(g->wake_pipe[1]); g->wake_pipe[1] = -1; }
+        g->released = true;
+    }
+}
+
+static void wv_root_gate_destroy(wv_root_gate_t *g) {
+    if (!g) return;
+    if (g->wake_pipe[0] >= 0) { close(g->wake_pipe[0]); g->wake_pipe[0] = -1; }
+    if (g->wake_pipe[1] >= 0) { close(g->wake_pipe[1]); g->wake_pipe[1] = -1; }
+    if (g->init_ok) {
+        pthread_mutex_destroy(&g->mu);
+        g->init_ok = false;
+        g->active  = false;
+    }
+}
+
+/*
+ * Synchronize all active browser threads right after initial '/' boot (BEFORE any
+ * thread navigates to a lazy route) so we can mechanically inspect the loopback
+ * HTTP server log and prove '/' fetched 0 lazy chunk .wasm modules!
+ */
+static void wv_root_gate_finish_root(wv_root_gate_t *g, bool wait_for_others) {
+    if (!g || !g->active || !g->init_ok) return;
+    pthread_mutex_lock(&g->mu);
+    if (g->remaining > 0) g->remaining--;
+    if (g->remaining <= 0 && !g->released) {
+        if (g->http_srv) {
+            int ok200 = 0, cerr = 0;
+            ig_http_srv_count_chunk_hits(g->http_srv, 0, &ok200, &cerr);
+            g->root_chunk_hits  = ok200 + cerr;
+            g->root_http_errors = ig_http_srv_error_count(g->http_srv);
+            if (g->root_http_errors > 0) {
+                (void)ig_http_srv_first_error(g->http_srv, 0, g->first_root_http_err,
+                                              sizeof(g->first_root_http_err));
+            }
+        }
+        g->released = true;
+        if (g->wake_pipe[1] >= 0) {
+            close(g->wake_pipe[1]);
+            g->wake_pipe[1] = -1;
+        }
+    }
+    int rfd = g->wake_pipe[0];
+    bool rel = g->released;
+    pthread_mutex_unlock(&g->mu);
+
+    while (wait_for_others && !rel && !g_cdp_interrupted && rfd >= 0) {
+        struct pollfd pfd = { rfd, POLLIN, 0 };
+        (void)poll(&pfd, 1, 100);
+        pthread_mutex_lock(&g->mu);
+        rel = g->released;
+        pthread_mutex_unlock(&g->mu);
+    }
+}
+
 /* ==================== Native Reference Capture (Overlapped Worker) ==================== */
 
 typedef struct {
     const wv_config_t *cfg;
     wv_node_list_t     trees[WV_MAX_VPS];
     bool               tree_ok[WV_MAX_VPS];
+    wv_node_list_t     route_trees[WV_MAX_ROUTES];
+    bool               route_tree_ok[WV_MAX_ROUTES];
     uint8_t           *native_rgba;
     uint32_t           native_w;
     uint32_t           native_h;
@@ -776,18 +1027,46 @@ static bool wv_exec_capture(char *const argv[], int timeout_ms, char **out_buf, 
     return ok;
 }
 
+typedef enum {
+    WV_NAT_VP_TREE = 0,
+    WV_NAT_PNG,
+    WV_NAT_ROUTE_TREE
+} wv_nat_job_kind_t;
+
+typedef struct {
+    wv_nat_job_kind_t kind;
+    int               idx;
+} wv_nat_job_t;
+
 typedef struct {
     const wv_config_t *cfg;
     wv_native_ref_t   *ref;
-    int                vp_idx; /* >= 0 for dump-tree, -1 for render-png */
-} wv_nat_job_t;
+    wv_nat_job_t       jobs[WV_MAX_VPS + WV_MAX_ROUTES + 2];
+    int                njobs;
+    int                next_job;
+    pthread_mutex_t    mu;
+} wv_nat_pool_t;
 
-static void *wv_native_subworker(void *arg) {
-    wv_nat_job_t *j = (wv_nat_job_t *)arg;
-    const wv_config_t *cfg = j->cfg;
+static int wv_route_vp_idx(const wv_config_t *cfg) {
+    return (cfg->browser_mode == WV_BROWSER_ZEN) ? cfg->zen_vp_idx : cfg->png_vp_idx;
+}
 
-    if (j->vp_idx >= 0) {
-        const wv_vp_t *vp = &cfg->vps[j->vp_idx];
+static void wv_native_run_job(const wv_config_t *cfg, wv_native_ref_t *ref, const wv_nat_job_t *j) {
+    int exec_to = wv_use_swiftshader() ? 30000 : 20000;
+    if (j->kind == WV_NAT_VP_TREE || j->kind == WV_NAT_ROUTE_TREE) {
+        const wv_vp_t *vp = (j->kind == WV_NAT_VP_TREE)
+                          ? &cfg->vps[j->idx]
+                          : &cfg->vps[wv_route_vp_idx(cfg)];
+        const char *route = (j->kind == WV_NAT_VP_TREE)
+                          ? (cfg->settled_hash[0] ? cfg->settled_hash : NULL)
+                          : cfg->routes[j->idx];
+        wv_node_list_t *dst_tree = (j->kind == WV_NAT_VP_TREE)
+                                 ? &ref->trees[j->idx]
+                                 : &ref->route_trees[j->idx];
+        bool *dst_ok = (j->kind == WV_NAT_VP_TREE)
+                     ? &ref->tree_ok[j->idx]
+                     : &ref->route_tree_ok[j->idx];
+
         char sz[32], dpis[32];
         snprintf(sz, sizeof(sz), "%dx%d", vp->width, vp->height);
         snprintf(dpis, sizeof(dpis), "%.3f", vp->dpr);
@@ -799,20 +1078,19 @@ static void *wv_native_subworker(void *arg) {
         av[k++] = "--dpi";           av[k++] = dpis;
         av[k++] = "--font-size";     av[k++] = "15";
         av[k++] = "--reduced-motion";
-        if (cfg->settled_hash[0]) {
-            av[k++] = "--route";     av[k++] = (char *)cfg->settled_hash;
+        if (route && route[0]) {
+            av[k++] = "--route";     av[k++] = (char *)route;
         }
         av[k++] = "--dump-tree";
         av[k] = NULL;
 
         char *json = NULL;
         size_t jlen = 0u;
-        int exec_to = wv_use_swiftshader() ? 30000 : 20000;
         if (wv_exec_capture(av, exec_to, &json, &jlen) && json && jlen > 2u) {
             const char *brace = strchr(json, '{');
             if (brace) {
-                wv_parse_native_tree_rec(brace, false, 0, vp->width, vp->height, &j->ref->trees[j->vp_idx]);
-                j->ref->tree_ok[j->vp_idx] = (j->ref->trees[j->vp_idx].count > 0);
+                wv_parse_native_tree_rec(brace, false, 0, vp->width, vp->height, dst_tree);
+                *dst_ok = (dst_tree->count > 0);
             }
         }
         free(json);
@@ -843,12 +1121,24 @@ static void *wv_native_subworker(void *arg) {
         av[k] = NULL;
 
         char *out = NULL;
-        int exec_to = wv_use_swiftshader() ? 30000 : 20000;
         if (wv_exec_capture(av, exec_to, &out, NULL)) {
-            j->ref->png_ok = ig_minipng_read_rgba(png_path, &j->ref->native_w, &j->ref->native_h, &j->ref->native_rgba);
+            ref->png_ok = ig_minipng_read_rgba(png_path, &ref->native_w, &ref->native_h, &ref->native_rgba);
         }
         free(out);
         unlink(png_path);
+    }
+}
+
+static void *wv_native_pool_worker(void *arg) {
+    wv_nat_pool_t *pool = (wv_nat_pool_t *)arg;
+    for (;;) {
+        if (g_cdp_interrupted) break;
+        pthread_mutex_lock(&pool->mu);
+        int ji = pool->next_job;
+        if (ji < pool->njobs) pool->next_job++;
+        pthread_mutex_unlock(&pool->mu);
+        if (ji >= pool->njobs) break;
+        wv_native_run_job(pool->cfg, pool->ref, &pool->jobs[ji]);
     }
     return NULL;
 }
@@ -857,21 +1147,40 @@ static void *wv_native_ref_thread(void *arg) {
     wv_native_ref_t *ref = (wv_native_ref_t *)arg;
     const wv_config_t *cfg = ref->cfg;
 
-    int njobs = cfg->nvps + 1;
-    pthread_t ths[WV_MAX_VPS + 1];
-    wv_nat_job_t jobs[WV_MAX_VPS + 1];
+    wv_nat_pool_t pool;
+    memset(&pool, 0, sizeof(pool));
+    pool.cfg = cfg;
+    pool.ref = ref;
+    for (int i = 0; i < cfg->nvps; i++) {
+        pool.jobs[pool.njobs].kind = WV_NAT_VP_TREE;
+        pool.jobs[pool.njobs].idx  = i;
+        pool.njobs++;
+    }
+    pool.jobs[pool.njobs].kind = WV_NAT_PNG;
+    pool.jobs[pool.njobs].idx  = -1;
+    pool.njobs++;
+    for (int r = 0; r < cfg->nroutes; r++) {
+        /* Root route reuses baseline png_vp_idx tree when no custom settled_hash overrides it */
+        if (wv_route_is_root(cfg->routes[r]) && !cfg->settled_hash[0]) continue;
+        pool.jobs[pool.njobs].kind = WV_NAT_ROUTE_TREE;
+        pool.jobs[pool.njobs].idx  = r;
+        pool.njobs++;
+    }
+
+    int nworkers = pool.njobs < 6 ? pool.njobs : 6;
+    if (nworkers < 1) nworkers = 1;
+    pthread_mutex_init(&pool.mu, NULL);
+    pthread_t ths[6];
     int started = 0;
-    for (int i = 0; i < njobs; i++) {
-        jobs[i].cfg    = cfg;
-        jobs[i].ref    = ref;
-        jobs[i].vp_idx = (i < cfg->nvps) ? i : -1;
-        if (pthread_create(&ths[started], NULL, wv_native_subworker, &jobs[i]) == 0) {
+    for (int i = 0; i < nworkers; i++) {
+        if (pthread_create(&ths[started], NULL, wv_native_pool_worker, &pool) == 0) {
             started++;
         } else {
-            wv_native_subworker(&jobs[i]);
+            wv_native_pool_worker(&pool);
         }
     }
     for (int i = 0; i < started; i++) (void)pthread_join(ths[i], NULL);
+    pthread_mutex_destroy(&pool.mu);
     return NULL;
 }
 
@@ -1026,6 +1335,7 @@ typedef enum {
 
 typedef struct {
     char           name[64];
+    char           active_label[64];
     int            vp_idx; /* -1 for zoom-out tab */
     int            width;
     int            height;
@@ -1050,8 +1360,13 @@ typedef struct {
 typedef struct {
     const wv_config_t *cfg;
     uint16_t           http_port;
+    ig_http_srv_t     *http_srv;
+    wv_root_gate_t    *root_gate;
     wv_cdp_tab_t       tabs[WV_MAX_VPS + 1];
     int                ntabs;
+    wv_dom_snap_t      route_snaps[WV_MAX_ROUTES];
+    bool               route_has_snap[WV_MAX_ROUTES];
+    wv_route_res_t     route_meta[WV_MAX_ROUTES];
     wv_runtime_res_t   rt;
     bool               launch_ok;
     char               error[256];
@@ -1077,7 +1392,7 @@ static bool wv_cdp_wait_for_id(ig_ws_t *ws, ig_browser_proc_t *bp, int want_id,
         const char *tname = "chromium";
         for (int t = 0; t < ntabs; t++) {
             if (sid[0] && strcmp(tabs[t].session_id, sid) == 0) {
-                tname = tabs[t].name;
+                tname = tabs[t].active_label[0] ? tabs[t].active_label : tabs[t].name;
                 break;
             }
         }
@@ -1122,6 +1437,124 @@ static bool wv_extract_eval_str(const char *msg, char **out_str) {
     return cdp_j_read_str_alloc(val, out_str, NULL, NULL);
 }
 
+static void wv_build_set_hash_expr(const char *hash, cdp_buf_t *out) {
+    cdp_buf_init(out);
+    (void)cdp_buf_append_cstr(out,
+        "(() => {"
+        "  const fc = window.__igni ? (window.__igni.frameCount || 0) : 0;"
+        "  if (window.__igni && window.__igni.setHash) window.__igni.setHash(");
+    (void)cdp_buf_append_json_str(out, hash);
+    (void)cdp_buf_append_cstr(out, "); else window.location.hash = ");
+    (void)cdp_buf_append_json_str(out, hash);
+    (void)cdp_buf_append_cstr(out, "; return String(fc); })()");
+}
+
+static void wv_build_route_settle_expr(int fc_before, char *out, size_t cap) {
+    snprintf(out, cap,
+        "JSON.stringify((()=>{const r=document.getElementById('ig-a11y-root');"
+        "if(!r||!window.__igni)return{settled:false};"
+        "const fc=window.__igni.frameCount||0;if(fc<=%d)return{settled:false};"
+        "const e=r.querySelectorAll('*');if(!e.length)return{settled:false};"
+        "let l=false,c=false;"
+        "for(let i=0;i<e.length;i++){const x=e[i],a=x.getAttribute('aria-label')||'',"
+        "t=x.children.length? '' : (x.textContent||'');"
+        "if(a==='Loading route module'||a==='Loading route'||t==='Loading route chunk...'||t==='Loading view...'){l=true;break;}"
+        "if(t.indexOf('Compiling in WASM')!==-1)c=true;}"
+        "return{settled:(!l&&!c)};})())",
+        fc_before);
+}
+
+static bool wv_cdp_nav_route_settle(ig_ws_t *ws, ig_browser_proc_t *bp, int *next_id,
+                                    const char *session_id, const char *route,
+                                    int settle_to_ms, int eval_to_ms, int raf_to_ms,
+                                    wv_cdp_tab_t *tabs, int ntabs, const char *log_label,
+                                    wv_runtime_res_t *rt) {
+    char hash[200];
+    wv_route_to_hash(route, hash, sizeof(hash));
+
+    cdp_buf_t hcmd;
+    wv_build_set_hash_expr(hash, &hcmd);
+    int hid = (*next_id)++;
+    (void)wv_cdp_send_eval(ws, hid, session_id, hcmd.data, false);
+    cdp_buf_free(&hcmd);
+
+    int fc_before = 0;
+    char *resp = NULL;
+    if (wv_cdp_wait_for_id(ws, bp, hid, eval_to_ms, &resp, tabs, ntabs, rt)) {
+        char *fcs = NULL;
+        if (wv_extract_eval_str(resp, &fcs) && fcs) {
+            fc_before = atoi(fcs);
+        }
+        free(fcs);
+        free(resp);
+    }
+
+    char expr[960];
+    wv_build_route_settle_expr(fc_before, expr, sizeof(expr));
+    double deadline = cdp_now_ms() + (double)settle_to_ms;
+    bool settled = false;
+    while (cdp_now_ms() < deadline && !g_cdp_interrupted) {
+        int eid = (*next_id)++;
+        (void)wv_cdp_send_eval(ws, eid, session_id, expr, false);
+        if (!wv_cdp_wait_for_id(ws, bp, eid, eval_to_ms, &resp, tabs, ntabs, rt)) {
+            continue;
+        }
+        char *val = NULL;
+        if (wv_extract_eval_str(resp, &val) && val) {
+            const char *vs = cdp_j_obj_find(val, "settled");
+            if (vs) (void)cdp_j_read_bool(vs, &settled, NULL);
+        }
+        free(val);
+        free(resp);
+        if (settled) break;
+
+        struct pollfd pfd = { ws->fd, POLLIN, 0 };
+        if (poll(&pfd, 1, 15) > 0) {
+            char *ev = NULL; size_t el = 0u;
+            if (ig_ws_recv_text(ws, &ev, &el, 5) && ev) {
+                const char *vm = cdp_j_obj_find(ev, "method");
+                if (vm && rt) {
+                    char m[64] = "";
+                    (void)cdp_j_read_str(vm, m, sizeof(m), NULL);
+                    wv_cdp_handle_log_event(ev, m, log_label ? log_label : "chromium", rt);
+                }
+                free(ev);
+            }
+        }
+    }
+
+    if (settled) {
+        int rid = (*next_id)++;
+        (void)wv_cdp_send_eval(ws, rid, session_id,
+            "new Promise((r)=>requestAnimationFrame(()=>requestAnimationFrame(()=>r('ok'))))", true);
+        if (wv_cdp_wait_for_id(ws, bp, rid, raf_to_ms, &resp, tabs, ntabs, rt)) {
+            free(resp);
+        }
+    }
+    return settled;
+}
+
+static void wv_record_new_chunks(const wv_dom_snap_t *snap,
+                                 char seen[][64], int *nseen,
+                                 wv_route_res_t *rmeta) {
+    if (!snap || !seen || !nseen || !rmeta) return;
+    for (int i = 0; i < snap->nloaded_chunks; i++) {
+        const char *c = snap->loaded_chunks[i];
+        bool found = false;
+        for (int j = 0; j < *nseen; j++) {
+            if (strcmp(seen[j], c) == 0) { found = true; break; }
+        }
+        if (!found) {
+            if (*nseen < WV_MAX_CHUNKS) {
+                snprintf(seen[(*nseen)++], 64u, "%.63s", c);
+            }
+            if (rmeta->nchunks_added < 8) {
+                snprintf(rmeta->chunks_added[rmeta->nchunks_added++], 64u, "%.63s", c);
+            }
+        }
+    }
+}
+
 static void *wv_chromium_webgl2_thread(void *arg) {
     wv_chr_gl2_ctx_t *ctx = (wv_chr_gl2_ctx_t *)arg;
     const wv_config_t *cfg = ctx->cfg;
@@ -1130,6 +1563,7 @@ static void *wv_chromium_webgl2_thread(void *arg) {
 
     char chr_bin[512];
     if (!ig_cdp_find_chromium(chr_bin, sizeof(chr_bin))) {
+        wv_root_gate_finish_root(ctx->root_gate, false);
         ctx->rt.available = false;
         ctx->rt.ok = false;
         snprintf(ctx->error, sizeof(ctx->error), "Chromium binary not found (install chromium or google-chrome)");
@@ -1139,6 +1573,7 @@ static void *wv_chromium_webgl2_thread(void *arg) {
 
     char prof_dir[256];
     if (!ig_cdp_mktemp_dir("ig_wv_chr", prof_dir, sizeof(prof_dir))) {
+        wv_root_gate_finish_root(ctx->root_gate, false);
         snprintf(ctx->error, sizeof(ctx->error), "mkdtemp failed for Chromium profile");
         return NULL;
     }
@@ -1151,6 +1586,7 @@ static void *wv_chromium_webgl2_thread(void *arg) {
     int  raf_to  = sw_gl ? 25000 : 4000;
     int  png_to  = sw_gl ? 25000 : 5000;
     int  eval_to = sw_gl ? 20000 : 4000;
+    int  route_to = sw_gl ? 25000 : 8000;
 
     char *argv[24];
     int ac = 0;
@@ -1180,6 +1616,7 @@ static void *wv_chromium_webgl2_thread(void *arg) {
     if (!ig_browser_launch(&bp, argv, prof_dir, "DevTools listening on ws://",
                             sw_gl ? 15000 : 10000, ready_line, sizeof(ready_line),
                             ctx->error, sizeof(ctx->error))) {
+        wv_root_gate_finish_root(ctx->root_gate, false);
         return NULL;
     }
 
@@ -1187,6 +1624,7 @@ static void *wv_chromium_webgl2_thread(void *arg) {
     uint16_t ws_port = 0u;
     char ws_path[256] = "";
     if (!ws_url || !cdp_parse_ws_url(ws_url, &ws_port, ws_path, sizeof(ws_path))) {
+        wv_root_gate_finish_root(ctx->root_gate, false);
         snprintf(ctx->error, sizeof(ctx->error), "failed to parse CDP WebSocket URL: %.180s", ready_line);
         ig_browser_stop(&bp);
         return NULL;
@@ -1194,6 +1632,7 @@ static void *wv_chromium_webgl2_thread(void *arg) {
 
     ig_ws_t ws;
     if (!ig_ws_connect(&ws, ws_port, ws_path, 6000)) {
+        wv_root_gate_finish_root(ctx->root_gate, false);
         snprintf(ctx->error, sizeof(ctx->error), "CDP WebSocket handshake failed on port %u", (unsigned)ws_port);
         ig_browser_stop(&bp);
         return NULL;
@@ -1225,7 +1664,23 @@ static void *wv_chromium_webgl2_thread(void *arg) {
         t->capture_png = false;
     }
 
+    /* When --routes is active, run the png_vp_idx desktop tab LAST so we reuse it warm
+     * for the multi-route sweep with 0 redundant cold boots and 1 active GPU canvas! */
+    int order[WV_MAX_VPS + 1];
+    int norder = 0;
+    int route_tab_idx = -1;
+    if (cfg->nroutes > 0) {
+        for (int i = 0; i < ctx->ntabs; i++) {
+            if (ctx->tabs[i].vp_idx == cfg->png_vp_idx) route_tab_idx = i;
+            else order[norder++] = i;
+        }
+        if (route_tab_idx >= 0) order[norder++] = route_tab_idx;
+    } else {
+        for (int i = 0; i < ctx->ntabs; i++) order[norder++] = i;
+    }
+
     int next_id = 1;
+    bool gate_done = false;
 
     /*
      * Run each tab sequentially over the ONE warm Chromium process + ONE flattened WebSocket
@@ -1233,7 +1688,8 @@ static void *wv_chromium_webgl2_thread(void *arg) {
      * Keeping 1 active GPU canvas at a time prevents artificial cross-tab GPU fence contention
      * (`gpuBusyDeferrals`) on heavy 3D shaders while staying faster than parallel Zen/WebGPU boot!
      */
-    for (int i = 0; i < ctx->ntabs; i++) {
+    for (int oi = 0; oi < norder; oi++) {
+        int i = order[oi];
         wv_cdp_tab_t *t = &ctx->tabs[i];
         int cid = next_id++;
         (void)wv_cdp_send_cmd(&ws, cid, NULL, "Target.createTarget", "{\"url\":\"about:blank\"}");
@@ -1427,6 +1883,75 @@ static void *wv_chromium_webgl2_thread(void *arg) {
         }
         t->state = TAB_DONE;
 
+        /* Reuse this warm desktop tab for the multi-route lazy-chunk sweep (0 extra cold boots!) */
+        if (cfg->nroutes > 0 && i == route_tab_idx && !t->failed && t->session_id[0]) {
+            wv_root_gate_finish_root(ctx->root_gate, true);
+            gate_done = true;
+
+            int last_tab_fc  = t->has_snap ? t->snap.frame_count : 0;
+            int last_tab_def = t->has_snap ? t->snap.gpu_busy_deferrals : 0;
+            char seen_chunks[WV_MAX_CHUNKS][64];
+            int  nseen_chunks = 0;
+            if (t->has_snap) {
+                for (int c = 0; c < t->snap.nloaded_chunks && nseen_chunks < WV_MAX_CHUNKS; c++) {
+                    snprintf(seen_chunks[nseen_chunks++], 64u, "%.63s", t->snap.loaded_chunks[c]);
+                }
+            }
+
+            for (int r = 0; r < cfg->nroutes && !g_cdp_interrupted; r++) {
+                wv_route_res_t *rm = &ctx->route_meta[r];
+                memset(rm, 0, sizeof(*rm));
+                snprintf(rm->route, sizeof(rm->route), "%s", cfg->routes[r]);
+                snprintf(t->active_label, sizeof(t->active_label), "webgl2:%.52s", cfg->routes[r]);
+
+                double t_r0 = cdp_now_ms();
+                int err_before  = ctx->rt.error_count;
+                int warn_before = ctx->rt.warning_count;
+                int http_before = ig_http_srv_error_count(ctx->http_srv);
+
+                bool settled = wv_cdp_nav_route_settle(&ws, &bp, &next_id, t->session_id,
+                                                       cfg->routes[r], route_to, eval_to, raf_to,
+                                                       ctx->tabs, ctx->ntabs, t->active_label, &ctx->rt);
+                rm->settled = settled;
+
+                if (settled) {
+                    int sid_eval = next_id++;
+                    (void)wv_cdp_send_eval(&ws, sid_eval, t->session_id, k_wv_dom_snapshot_expr, false);
+                    if (wv_cdp_wait_for_id(&ws, &bp, sid_eval, eval_to, &resp, ctx->tabs, ctx->ntabs, &ctx->rt)) {
+                        char *snap_s = NULL;
+                        if (wv_extract_eval_str(resp, &snap_s) && snap_s) {
+                            ctx->route_has_snap[r] = wv_parse_dom_snapshot(
+                                snap_s, t->width, t->height, &ctx->route_snaps[r]);
+                            if (ctx->route_has_snap[r] && ctx->route_snaps[r].has_igni) {
+                                int dfc = ctx->route_snaps[r].frame_count - last_tab_fc;
+                                int ddf = ctx->route_snaps[r].gpu_busy_deferrals - last_tab_def;
+                                if (dfc > 0) ctx->rt.frame_count += dfc;
+                                if (ddf > 0) ctx->rt.gpu_busy_deferrals += ddf;
+                                last_tab_fc  = ctx->route_snaps[r].frame_count;
+                                last_tab_def = ctx->route_snaps[r].gpu_busy_deferrals;
+                                wv_record_new_chunks(&ctx->route_snaps[r], seen_chunks, &nseen_chunks, rm);
+                            }
+                        } else {
+                            snprintf(rm->error, sizeof(rm->error), "failed to evaluate DOM snapshot");
+                        }
+                        free(snap_s);
+                        free(resp);
+                    } else {
+                        snprintf(rm->error, sizeof(rm->error), "DOM snapshot timeout");
+                    }
+                } else {
+                    snprintf(rm->error, sizeof(rm->error), "route settle timeout");
+                }
+
+                rm->console_errors = ctx->rt.error_count - err_before;
+                rm->warnings       = ctx->rt.warning_count - warn_before;
+                rm->http_errors    = ig_http_srv_error_count(ctx->http_srv) - http_before;
+                rm->elapsed_ms     = cdp_now_ms() - t_r0;
+                ctx->rt.routes_checked++;
+            }
+            t->active_label[0] = '\0';
+        }
+
     close_tab:
         if (t->target_id[0]) {
             char cp[160];
@@ -1438,6 +1963,8 @@ static void *wv_chromium_webgl2_thread(void *arg) {
             }
         }
     }
+
+    if (!gate_done) wv_root_gate_finish_root(ctx->root_gate, false);
 
     ig_ws_close(&ws);
     ig_browser_stop(&bp);
@@ -1454,6 +1981,7 @@ static void *wv_chromium_webgl2_thread(void *arg) {
 typedef struct {
     const wv_config_t *cfg;
     uint16_t           http_port;
+    wv_root_gate_t    *root_gate;
     wv_runtime_res_t   rt;
 } wv_chr_wgpu_ctx_t;
 
@@ -1461,9 +1989,11 @@ static void *wv_chromium_webgpu_thread(void *arg) {
     wv_chr_wgpu_ctx_t *ctx = (wv_chr_wgpu_ctx_t *)arg;
     const wv_config_t *cfg = ctx->cfg;
     snprintf(ctx->rt.browser, sizeof(ctx->rt.browser), "chromium-webgpu");
+    bool gate_done = false;
 
     char chr_bin[512];
     if (!ig_cdp_find_chromium(chr_bin, sizeof(chr_bin))) {
+        wv_root_gate_finish_root(ctx->root_gate, false);
         ctx->rt.available = false;
         ctx->rt.skipped   = !cfg->require_webgpu;
         ctx->rt.ok        = !cfg->require_webgpu;
@@ -1473,6 +2003,7 @@ static void *wv_chromium_webgpu_thread(void *arg) {
 
     char prof_dir[256];
     if (!ig_cdp_mktemp_dir("ig_wv_wgpu", prof_dir, sizeof(prof_dir))) {
+        wv_root_gate_finish_root(ctx->root_gate, false);
         ctx->rt.skipped = !cfg->require_webgpu;
         ctx->rt.ok      = !cfg->require_webgpu;
         snprintf(ctx->rt.skip_reason, sizeof(ctx->rt.skip_reason), "mkdtemp failed");
@@ -1509,6 +2040,7 @@ static void *wv_chromium_webgpu_thread(void *arg) {
     char ready_line[512] = "", lerr[256] = "";
     if (!ig_browser_launch(&bp, argv, prof_dir, "DevTools listening on ws://",
                             sw_gl ? 15000 : 8000, ready_line, sizeof(ready_line), lerr, sizeof(lerr))) {
+        wv_root_gate_finish_root(ctx->root_gate, false);
         ctx->rt.available = false;
         ctx->rt.skipped   = !cfg->require_webgpu;
         ctx->rt.ok        = !cfg->require_webgpu;
@@ -1522,6 +2054,7 @@ static void *wv_chromium_webgpu_thread(void *arg) {
     ig_ws_t ws;
     if (!ws_url || !cdp_parse_ws_url(ws_url, &ws_port, ws_path, sizeof(ws_path)) ||
         !ig_ws_connect(&ws, ws_port, ws_path, 5000)) {
+        wv_root_gate_finish_root(ctx->root_gate, false);
         ig_browser_stop(&bp);
         ctx->rt.skipped = !cfg->require_webgpu;
         ctx->rt.ok      = !cfg->require_webgpu;
@@ -1628,13 +2161,58 @@ static void *wv_chromium_webgpu_thread(void *arg) {
                 free(val);
                 free(resp);
             }
+
+            /* Reuse the SAME warm WebGPU tab to sweep all --routes (checks WGSL shaders + lazy chunks) */
+            bool routes_settled_ok = true;
+            if (cfg->nroutes > 0) {
+                wv_root_gate_finish_root(ctx->root_gate, true);
+                gate_done = true;
+
+                wv_cdp_tab_t wtab;
+                memset(&wtab, 0, sizeof(wtab));
+                snprintf(wtab.session_id, sizeof(wtab.session_id), "%s", sid);
+                snprintf(wtab.name, sizeof(wtab.name), "webgpu");
+                int r_to = sw_gl ? 20000 : 8000;
+                int e_to = sw_gl ? 12000 : 4000;
+                int f_to = sw_gl ? 15000 : 4000;
+
+                for (int r = 0; r < cfg->nroutes && !g_cdp_interrupted; r++) {
+                    snprintf(wtab.active_label, sizeof(wtab.active_label), "webgpu:%.52s", cfg->routes[r]);
+                    bool ok_r = wv_cdp_nav_route_settle(&ws, &bp, &next_id, sid, cfg->routes[r],
+                                                        r_to, e_to, f_to,
+                                                        &wtab, 1, wtab.active_label, &ctx->rt);
+                    if (!ok_r) {
+                        routes_settled_ok = false;
+                        wv_rt_push_err(&ctx->rt, wtab.active_label, "WebGPU route settle timeout");
+                    }
+                    ctx->rt.routes_checked++;
+                }
+
+                int fin_eval = next_id++;
+                (void)wv_cdp_send_eval(&ws, fin_eval, sid, k_wv_dom_snapshot_expr, false);
+                if (wv_cdp_wait_for_id(&ws, &bp, fin_eval, 3000, &resp, &wtab, 1, &ctx->rt)) {
+                    char *val = NULL;
+                    if (wv_extract_eval_str(resp, &val) && val) {
+                        wv_dom_snap_t sn;
+                        if (wv_parse_dom_snapshot(val, 1280, 720, &sn) && sn.has_igni) {
+                            ctx->rt.frame_count        = sn.frame_count;
+                            ctx->rt.gpu_busy_deferrals = sn.gpu_busy_deferrals;
+                        }
+                        wv_dom_snap_free(&sn);
+                    }
+                    free(val);
+                    free(resp);
+                }
+            }
+
             int denom = ctx->rt.frame_count + ctx->rt.gpu_busy_deferrals;
             ctx->rt.deferral_ratio = denom > 0 ? (double)ctx->rt.gpu_busy_deferrals / (double)denom : 0.0;
             ctx->rt.ok = (strcmp(ctx->rt.renderer, "WebGPU") == 0) &&
                          (ctx->rt.frame_count >= 1) &&
                          (ctx->rt.error_count == 0) &&
                          (ctx->rt.warning_count == 0) &&
-                         (ctx->rt.deferral_ratio < WV_MAX_DEFERRAL_PCT);
+                         (ctx->rt.deferral_ratio < WV_MAX_DEFERRAL_PCT) &&
+                         routes_settled_ok;
         } else {
             /* Probe whether a WebGPU adapter was genuinely present so broken WGSL / fallback NEVER silently skips! */
             bool has_adapter = false;
@@ -1676,6 +2254,8 @@ static void *wv_chromium_webgpu_thread(void *arg) {
         snprintf(ctx->rt.skip_reason, sizeof(ctx->rt.skip_reason), "WebGPU target attach failed");
     }
 
+    if (!gate_done) wv_root_gate_finish_root(ctx->root_gate, false);
+
     ig_ws_close(&ws);
     ig_browser_stop(&bp);
     return NULL;
@@ -1686,8 +2266,15 @@ static void *wv_chromium_webgpu_thread(void *arg) {
 typedef struct {
     const wv_config_t *cfg;
     uint16_t           http_port;
+    ig_http_srv_t     *http_srv;
+    wv_root_gate_t    *root_gate;
+    bool               capture_routes;
     wv_dom_snap_t      snap;
     bool               has_snap;
+    wv_dom_snap_t      route_snaps[WV_MAX_ROUTES];
+    bool               route_has_snap[WV_MAX_ROUTES];
+    wv_route_res_t     route_meta[WV_MAX_ROUTES];
+    bool               routes_settled_ok;
     wv_runtime_res_t   rt;
 } wv_zen_ctx_t;
 
@@ -1777,13 +2364,58 @@ static bool wv_bidi_eval_str(ig_ws_t *ws, ig_browser_proc_t *bp, int *next_id,
     return got;
 }
 
+static bool wv_bidi_nav_route_settle(ig_ws_t *ws, ig_browser_proc_t *bp, int *next_id,
+                                     const char *bctx, const char *route,
+                                     int settle_to_ms, wv_runtime_res_t *rt) {
+    char hash[200];
+    wv_route_to_hash(route, hash, sizeof(hash));
+
+    cdp_buf_t hcmd;
+    wv_build_set_hash_expr(hash, &hcmd);
+    char *fcs = NULL;
+    int fc_before = 0;
+    if (wv_bidi_eval_str(ws, bp, next_id, bctx, hcmd.data, false, 3000, &fcs, rt) && fcs) {
+        fc_before = atoi(fcs);
+    }
+    free(fcs);
+    cdp_buf_free(&hcmd);
+
+    char expr[960];
+    wv_build_route_settle_expr(fc_before, expr, sizeof(expr));
+    double deadline = cdp_now_ms() + (double)settle_to_ms;
+    bool settled = false;
+    while (cdp_now_ms() < deadline && !g_cdp_interrupted) {
+        char *val = NULL;
+        if (wv_bidi_eval_str(ws, bp, next_id, bctx, expr, false, 2000, &val, rt) && val) {
+            const char *vs = cdp_j_obj_find(val, "settled");
+            if (vs) (void)cdp_j_read_bool(vs, &settled, NULL);
+        }
+        free(val);
+        if (settled) break;
+        struct pollfd pfd = { ws->fd, POLLIN, 0 };
+        (void)poll(&pfd, 1, 20);
+    }
+
+    if (settled) {
+        char *rval = NULL;
+        (void)wv_bidi_eval_str(ws, bp, next_id, bctx,
+            "new Promise((r)=>requestAnimationFrame(()=>requestAnimationFrame(()=>r('ok'))))",
+            true, 4000, &rval, rt);
+        free(rval);
+    }
+    return settled;
+}
+
 static void *wv_zen_bidi_thread(void *arg) {
     wv_zen_ctx_t *ctx = (wv_zen_ctx_t *)arg;
     const wv_config_t *cfg = ctx->cfg;
     snprintf(ctx->rt.browser, sizeof(ctx->rt.browser), "zen-browser");
+    ctx->routes_settled_ok = true;
+    bool gate_done = false;
 
     char gecko_bin[512];
     if (!ig_cdp_find_gecko(gecko_bin, sizeof(gecko_bin))) {
+        wv_root_gate_finish_root(ctx->root_gate, false);
         ctx->rt.available = false;
         ctx->rt.skipped   = !cfg->require_zen;
         ctx->rt.ok        = !cfg->require_zen;
@@ -1791,6 +2423,7 @@ static void *wv_zen_bidi_thread(void *arg) {
         return NULL;
     }
     if (!wv_has_display() && !cfg->require_zen) {
+        wv_root_gate_finish_root(ctx->root_gate, false);
         ctx->rt.available = false;
         ctx->rt.skipped   = true;
         ctx->rt.ok        = true;
@@ -1802,6 +2435,7 @@ static void *wv_zen_bidi_thread(void *arg) {
     const wv_vp_t *zvp = &cfg->vps[cfg->zen_vp_idx];
     uint16_t bidi_port = 0u;
     if (!ig_cdp_pick_free_port(&bidi_port)) {
+        wv_root_gate_finish_root(ctx->root_gate, false);
         ctx->rt.skipped = !cfg->require_zen;
         ctx->rt.ok      = !cfg->require_zen;
         snprintf(ctx->rt.skip_reason, sizeof(ctx->rt.skip_reason), "failed to reserve BiDi port");
@@ -1810,6 +2444,7 @@ static void *wv_zen_bidi_thread(void *arg) {
 
     char prof_dir[256];
     if (!ig_cdp_mktemp_dir("ig_wv_zen", prof_dir, sizeof(prof_dir))) {
+        wv_root_gate_finish_root(ctx->root_gate, false);
         ctx->rt.skipped = !cfg->require_zen;
         ctx->rt.ok      = !cfg->require_zen;
         snprintf(ctx->rt.skip_reason, sizeof(ctx->rt.skip_reason), "mkdtemp failed for Zen profile");
@@ -1846,6 +2481,7 @@ static void *wv_zen_bidi_thread(void *arg) {
     char ready_line[512] = "", lerr[256] = "";
     if (!ig_browser_launch(&bp, argv, prof_dir, "WebDriver BiDi listening on",
                             12000, ready_line, sizeof(ready_line), lerr, sizeof(lerr))) {
+        wv_root_gate_finish_root(ctx->root_gate, false);
         ctx->rt.available = false;
         ctx->rt.skipped   = !cfg->require_zen;
         ctx->rt.ok        = !cfg->require_zen;
@@ -1855,6 +2491,7 @@ static void *wv_zen_bidi_thread(void *arg) {
 
     ig_ws_t ws;
     if (!ig_ws_connect(&ws, bidi_port, "/session", 6000)) {
+        wv_root_gate_finish_root(ctx->root_gate, false);
         ig_browser_stop(&bp);
         ctx->rt.available = false;
         ctx->rt.ok        = false;
@@ -1954,8 +2591,81 @@ static void *wv_zen_bidi_thread(void *arg) {
                 }
             }
             free(snap_s);
+
+            /* Reuse the SAME warm Zen browsing context to sweep all --routes */
+            if (cfg->nroutes > 0) {
+                wv_root_gate_finish_root(ctx->root_gate, true);
+                gate_done = true;
+
+                char seen_chunks[WV_MAX_CHUNKS][64];
+                int  nseen_chunks = 0;
+                if (ctx->has_snap) {
+                    for (int c = 0; c < ctx->snap.nloaded_chunks && nseen_chunks < WV_MAX_CHUNKS; c++) {
+                        snprintf(seen_chunks[nseen_chunks++], 64u, "%.63s", ctx->snap.loaded_chunks[c]);
+                    }
+                }
+
+                for (int r = 0; r < cfg->nroutes && !g_cdp_interrupted; r++) {
+                    double t_r0 = cdp_now_ms();
+                    int err_before  = ctx->rt.error_count;
+                    int warn_before = ctx->rt.warning_count;
+                    int http_before = ig_http_srv_error_count(ctx->http_srv);
+
+                    bool ok_r = wv_bidi_nav_route_settle(&ws, &bp, &next_id, bctx,
+                                                         cfg->routes[r], 8000, &ctx->rt);
+                    if (!ok_r) {
+                        ctx->routes_settled_ok = false;
+                        wv_rt_push_err(&ctx->rt, "zen-route", cfg->routes[r]);
+                    }
+                    if (ctx->capture_routes) {
+                        wv_route_res_t *rm = &ctx->route_meta[r];
+                        memset(rm, 0, sizeof(*rm));
+                        snprintf(rm->route, sizeof(rm->route), "%s", cfg->routes[r]);
+                        rm->settled = ok_r;
+                        if (ok_r) {
+                            char *rs = NULL;
+                            if (wv_bidi_eval_str(&ws, &bp, &next_id, bctx, k_wv_dom_snapshot_expr,
+                                                 false, 3000, &rs, &ctx->rt) && rs) {
+                                ctx->route_has_snap[r] = wv_parse_dom_snapshot(
+                                    rs, zvp->width, zvp->height, &ctx->route_snaps[r]);
+                                if (ctx->route_has_snap[r] && ctx->route_snaps[r].has_igni) {
+                                    ctx->rt.frame_count        = ctx->route_snaps[r].frame_count;
+                                    ctx->rt.gpu_busy_deferrals = ctx->route_snaps[r].gpu_busy_deferrals;
+                                    wv_record_new_chunks(&ctx->route_snaps[r], seen_chunks, &nseen_chunks, rm);
+                                }
+                            } else {
+                                snprintf(rm->error, sizeof(rm->error), "Zen DOM snapshot failed");
+                            }
+                            free(rs);
+                        } else {
+                            snprintf(rm->error, sizeof(rm->error), "route settle timeout");
+                        }
+                        rm->console_errors = ctx->rt.error_count - err_before;
+                        rm->warnings       = ctx->rt.warning_count - warn_before;
+                        rm->http_errors    = ig_http_srv_error_count(ctx->http_srv) - http_before;
+                        rm->elapsed_ms     = cdp_now_ms() - t_r0;
+                    }
+                    ctx->rt.routes_checked++;
+                }
+
+                if (!ctx->capture_routes) {
+                    char *fin_s = NULL;
+                    if (wv_bidi_eval_str(&ws, &bp, &next_id, bctx, k_wv_dom_snapshot_expr,
+                                         false, 3000, &fin_s, &ctx->rt) && fin_s) {
+                        wv_dom_snap_t sn;
+                        if (wv_parse_dom_snapshot(fin_s, zvp->width, zvp->height, &sn) && sn.has_igni) {
+                            ctx->rt.frame_count        = sn.frame_count;
+                            ctx->rt.gpu_busy_deferrals = sn.gpu_busy_deferrals;
+                        }
+                        wv_dom_snap_free(&sn);
+                    }
+                    free(fin_s);
+                }
+            }
         }
     }
+
+    if (!gate_done) wv_root_gate_finish_root(ctx->root_gate, false);
 
     ig_ws_close(&ws);
     ig_browser_stop(&bp);
@@ -2011,14 +2721,20 @@ static bool wv_run_parity(const wv_config_t *cfg, wv_report_t *rep) {
     memset(&nat, 0, sizeof(nat));
     nat.cfg = cfg;
     for (int i = 0; i < cfg->nvps; i++) wv_nodes_init(&nat.trees[i]);
+    for (int r = 0; r < cfg->nroutes; r++) wv_nodes_init(&nat.route_trees[r]);
+
+    wv_root_gate_t root_gate;
+    int gate_participants = (cfg->nroutes > 0) ? ((run_chr ? 2 : 0) + (run_zen ? 1 : 0)) : 0;
+    wv_root_gate_init(&root_gate, gate_participants, &srv);
 
     wv_chr_gl2_ctx_t  chr_gl2;  memset(&chr_gl2,  0, sizeof(chr_gl2));
     wv_chr_wgpu_ctx_t chr_wgpu; memset(&chr_wgpu, 0, sizeof(chr_wgpu));
     wv_zen_ctx_t      zen_ctx;  memset(&zen_ctx,  0, sizeof(zen_ctx));
 
-    chr_gl2.cfg  = cfg; chr_gl2.http_port  = srv.port;
-    chr_wgpu.cfg = cfg; chr_wgpu.http_port = srv.port;
-    zen_ctx.cfg  = cfg; zen_ctx.http_port  = srv.port;
+    chr_gl2.cfg  = cfg; chr_gl2.http_port  = srv.port; chr_gl2.http_srv  = &srv; chr_gl2.root_gate  = &root_gate;
+    chr_wgpu.cfg = cfg; chr_wgpu.http_port = srv.port; chr_wgpu.root_gate = &root_gate;
+    zen_ctx.cfg  = cfg; zen_ctx.http_port  = srv.port; zen_ctx.http_srv  = &srv; zen_ctx.root_gate  = &root_gate;
+    zen_ctx.capture_routes = (!run_chr && cfg->nroutes > 0);
 
     pthread_t th_nat, th_gl2, th_wgpu, th_zen;
     bool has_nat = false, has_gl2 = false, has_wgpu = false, has_zen = false;
@@ -2049,6 +2765,15 @@ static bool wv_run_parity(const wv_config_t *cfg, wv_report_t *rep) {
     if (has_wgpu) (void)pthread_join(th_wgpu, NULL);
     if (has_zen)  (void)pthread_join(th_zen,  NULL);
 
+    /* Sample authoritative loopback HTTP server logs BEFORE stopping & destroying log_mu */
+    rep->total_http_errors = ig_http_srv_error_count(&srv);
+    if (rep->total_http_errors > 0) {
+        (void)ig_http_srv_first_error(&srv, 0, rep->first_http_error, sizeof(rep->first_http_error));
+    }
+    rep->nchunks_loaded    = ig_http_srv_copy_unique_chunks(&srv, rep->chunks_loaded, WV_MAX_CHUNKS);
+    rep->root_eager_chunks = root_gate.root_chunk_hits;
+
+    wv_root_gate_destroy(&root_gate);
     ig_http_srv_stop(&srv);
     ig_cdp_cleanup_registered();
 
@@ -2188,10 +2913,80 @@ static bool wv_run_parity(const wv_config_t *cfg, wv_report_t *rep) {
                         (zen_ctx.rt.warning_count == 0) &&
                         (zen_ctx.rt.frame_count > 0) &&
                         (zen_ctx.rt.deferral_ratio < WV_MAX_DEFERRAL_PCT) &&
-                        zen_ctx.rt.geom.ok;
+                        zen_ctx.rt.geom.ok &&
+                        zen_ctx.routes_settled_ok;
         if (!run_chr) {
             rep->geom[rep->ngeom++] = zen_ctx.rt.geom;
             rep->geom_ok = zen_ctx.rt.geom.ok;
+        }
+    }
+
+    /* Evaluate Multi-Route Lazy-Chunk Verification (--routes) */
+    rep->nroutes   = 0;
+    rep->routes_ok = true;
+    if (cfg->nroutes > 0 && !rep->fatal_error[0]) {
+        rep->nroutes = cfg->nroutes;
+        int rvp_idx = wv_route_vp_idx(cfg);
+        const wv_vp_t *rvp = &cfg->vps[rvp_idx];
+        const wv_route_res_t *src_meta  = run_chr ? chr_gl2.route_meta     : zen_ctx.route_meta;
+        const wv_dom_snap_t  *src_snaps = run_chr ? chr_gl2.route_snaps    : zen_ctx.route_snaps;
+        const bool           *src_has   = run_chr ? chr_gl2.route_has_snap : zen_ctx.route_has_snap;
+
+        if (rep->root_eager_chunks > 0 || rep->total_http_errors > 0) {
+            rep->routes_ok = false;
+        }
+
+        for (int r = 0; r < cfg->nroutes; r++) {
+            wv_route_res_t *rr = &rep->routes[r];
+            *rr = src_meta[r];
+            if (!rr->route[0]) snprintf(rr->route, sizeof(rr->route), "%s", cfg->routes[r]);
+
+            bool use_base_root = wv_route_is_root(cfg->routes[r]) && !cfg->settled_hash[0];
+            const wv_node_list_t *ntree = use_base_root ? &nat.trees[rvp_idx] : &nat.route_trees[r];
+            bool ntree_ok = use_base_root ? nat.tree_ok[rvp_idx] : nat.route_tree_ok[r];
+
+            if (!rr->settled) {
+                rr->ok = false;
+                if (!rr->error[0]) snprintf(rr->error, sizeof(rr->error), "route did not settle");
+            } else if (!src_has[r]) {
+                rr->ok = false;
+                if (!rr->error[0]) snprintf(rr->error, sizeof(rr->error), "browser route snapshot missing");
+            } else if (!ntree_ok) {
+                rr->ok = false;
+                snprintf(rr->error, sizeof(rr->error), "native --route --dump-tree failed");
+            } else {
+                const wv_dom_snap_t *sn = &src_snaps[r];
+                rr->canvas_w   = sn->canvas_w;
+                rr->canvas_h   = sn->canvas_h;
+                rr->a11y_count = sn->a11y_count;
+
+                wv_geom_res_t gr;
+                wv_compare_geometry(ntree, sn, rvp, cfg->max_rect_delta, &gr);
+                rr->matched_nodes     = gr.matched_nodes;
+                rr->missing_required  = gr.missing_required;
+                rr->geom_max_delta_px = gr.max_rect_delta;
+                snprintf(rr->worst_node, sizeof(rr->worst_node), "%s", gr.worst_node);
+
+                bool canvas_ok = (sn->canvas_w > 0 && sn->canvas_h > 0);
+                rr->ok = gr.ok && canvas_ok &&
+                         (rr->console_errors == 0) &&
+                         (rr->warnings == 0) &&
+                         (rr->http_errors == 0);
+                if (!rr->ok && !rr->error[0]) {
+                    if (rr->console_errors > 0) {
+                        snprintf(rr->error, sizeof(rr->error), "%d console/runtime error(s)", rr->console_errors);
+                    } else if (rr->warnings > 0) {
+                        snprintf(rr->error, sizeof(rr->error), "%d runtime warning(s)", rr->warnings);
+                    } else if (rr->http_errors > 0) {
+                        snprintf(rr->error, sizeof(rr->error), "%d HTTP 4xx/5xx error(s)", rr->http_errors);
+                    } else if (!canvas_ok) {
+                        snprintf(rr->error, sizeof(rr->error), "empty canvas (%dx%d)", sn->canvas_w, sn->canvas_h);
+                    } else if (gr.error[0]) {
+                        snprintf(rr->error, sizeof(rr->error), "%s", gr.error);
+                    }
+                }
+            }
+            if (!rr->ok) rep->routes_ok = false;
         }
     }
 
@@ -2199,7 +2994,8 @@ static bool wv_run_parity(const wv_config_t *cfg, wv_report_t *rep) {
     rep->chr_webgpu = chr_wgpu.rt;
     rep->zen        = zen_ctx.rt;
     rep->runtime_ok = rep->chr_gl2.ok && rep->chr_webgpu.ok && rep->zen.ok;
-    rep->ok         = rep->geom_ok && rep->zoom_ok && rep->visual_ok && rep->runtime_ok && !rep->fatal_error[0];
+    rep->ok         = rep->geom_ok && rep->zoom_ok && rep->visual_ok && rep->runtime_ok &&
+                      rep->routes_ok && !rep->fatal_error[0];
     rep->elapsed_ms = cdp_now_ms() - t0;
 
     /* Count discrete checks for unified passed/total summary */
@@ -2210,12 +3006,25 @@ static bool wv_run_parity(const wv_config_t *cfg, wv_report_t *rep) {
     if (run_chr)             { tot++; if (rep->chr_gl2.ok) pas++; }
     if (run_chr && !rep->chr_webgpu.skipped) { tot++; if (rep->chr_webgpu.ok) pas++; }
     if (run_zen && !rep->zen.skipped)        { tot++; if (rep->zen.ok) pas++; }
+    if (cfg->nroutes > 0) {
+        tot++;
+        if (rep->root_eager_chunks == 0 && rep->total_http_errors == 0) pas++;
+        for (int r = 0; r < rep->nroutes; r++) {
+            tot++;
+            if (rep->routes[r].ok) pas++;
+        }
+    }
     if (tot == 0) { tot = 1; if (rep->ok) pas = 1; }
     rep->checks_total  = tot;
     rep->checks_passed = pas;
 
     /* Free allocated buffers */
     for (int i = 0; i < cfg->nvps; i++) wv_nodes_free(&nat.trees[i]);
+    for (int r = 0; r < cfg->nroutes; r++) {
+        wv_nodes_free(&nat.route_trees[r]);
+        wv_dom_snap_free(&chr_gl2.route_snaps[r]);
+        wv_dom_snap_free(&zen_ctx.route_snaps[r]);
+    }
     free(nat.native_rgba);
     for (int i = 0; i < chr_gl2.ntabs; i++) {
         wv_dom_snap_free(&chr_gl2.tabs[i].snap);

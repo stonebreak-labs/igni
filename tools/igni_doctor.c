@@ -506,6 +506,69 @@ static const char *find_js_method_body(const char *js, const char *name,
     return NULL;
 }
 
+static const char *find_js_listener_body(const char *js, const char *event_name,
+                                         const char **out_body_end) {
+    size_t elen = strlen(event_name);
+    const char *p = strstr(js, "addEventListener(");
+    while (p) {
+        if (!pos_in_js_line_comment(js, p)) {
+            const char *q = p + 17;
+            while (*q == ' ' || *q == '\t' || *q == '\r' || *q == '\n') q++;
+            if ((*q == '"' || *q == '\'') &&
+                strncmp(q + 1, event_name, elen) == 0 &&
+                q[1 + elen] == *q) {
+                const char *brace = strchr(q + 2 + elen, '{');
+                if (brace) {
+                    int depth = 0;
+                    const char *cur = brace;
+                    while (*cur) {
+                        if (*cur == '/' && cur[1] == '/') {
+                            cur += 2;
+                            while (*cur && *cur != '\n') cur++;
+                            continue;
+                        }
+                        if (*cur == '"' || *cur == '\'' || *cur == '`') {
+                            char quote = *cur++;
+                            while (*cur && *cur != quote) {
+                                if (*cur == '\\' && cur[1]) cur += 2;
+                                else cur++;
+                            }
+                            if (*cur == quote) cur++;
+                            continue;
+                        }
+                        if (*cur == '{') {
+                            depth++;
+                        } else if (*cur == '}') {
+                            depth--;
+                            if (depth == 0) {
+                                if (out_body_end) *out_body_end = cur + 1;
+                                return brace;
+                            }
+                        }
+                        cur++;
+                    }
+                    return NULL;
+                }
+            }
+        }
+        p = strstr(p + 1, "addEventListener(");
+    }
+    return NULL;
+}
+
+static const char *find_code_substr(const char *buf, const char *end, const char *needle) {
+    size_t nlen = strlen(needle);
+    if (nlen == 0u || !buf || !end || end <= buf) return NULL;
+    const char *p = buf;
+    while (p + nlen <= end) {
+        if (memcmp(p, needle, nlen) == 0 && !pos_in_js_line_comment(buf, p)) {
+            return p;
+        }
+        p++;
+    }
+    return NULL;
+}
+
 static bool has_fontcss_logical_px(const char *src) {
     const char *p = strstr(src, "fontCss(");
     while (p) {
@@ -620,6 +683,55 @@ static void check_web_shell_hygiene(const char *root) {
                            ? mom_fn_line : mom_raf_line;
                 add_drift(js_path, line, "WEB_JS_TOUCH_PHYSICS",
                           "Duplicated JS touch momentum physics (startTouchMomentum/momentumRaf) violates Thin-Host law; move to C11 core");
+            }
+        }
+
+        /* 6. Zero browser zoom hijacking: never preventDefault Ctrl++/Ctrl+-/Ctrl+0 or Ctrl+Wheel */
+        {
+            const char *kd_end = NULL;
+            const char *kd_body = find_js_listener_body(js, "keydown", &kd_end);
+            if (kd_body && kd_end && kd_end > kd_body) {
+                static const char *const kZoomKeyPats[] = {
+                    "k === 15", "k === 16", "k === 17",
+                    "k == 15",  "k == 16",  "k == 17",
+                    "IG_KEY_0", "IG_KEY_PLUS", "IG_KEY_MINUS"
+                };
+                for (size_t pi = 0u; pi < sizeof(kZoomKeyPats) / sizeof(kZoomKeyPats[0]); pi++) {
+                    const char *hit = find_code_substr(kd_body, kd_end, kZoomKeyPats[pi]);
+                    if (!hit) continue;
+                    const char *stmt_end = hit;
+                    int brace_depth = 0;
+                    while (stmt_end < kd_end) {
+                        if (*stmt_end == '{') brace_depth++;
+                        else if (*stmt_end == '}') {
+                            if (brace_depth == 0) break;
+                            brace_depth--;
+                            if (brace_depth == 0) { stmt_end++; break; }
+                        } else if (*stmt_end == ';' && brace_depth == 0) {
+                            stmt_end++;
+                            break;
+                        }
+                        stmt_end++;
+                    }
+                    if (find_code_substr(hit, stmt_end, "preventDefault") != NULL) {
+                        add_drift(js_path, line_number_at(js, hit), "WEB_ZOOM_KEY_HIJACK",
+                                  "keydown listener calls preventDefault() on browser zoom shortcut (Ctrl++/Ctrl+-/Ctrl+0)");
+                        break;
+                    }
+                }
+            }
+
+            const char *wh_end = NULL;
+            const char *wh_body = find_js_listener_body(js, "wheel", &wh_end);
+            if (wh_body && wh_end && wh_end > wh_body) {
+                const char *pd = find_code_substr(wh_body, wh_end, "preventDefault");
+                if (pd) {
+                    const char *ctrl_guard = find_code_substr(wh_body, pd, "ctrlKey");
+                    if (!ctrl_guard) {
+                        add_drift(js_path, line_number_at(js, pd), "WEB_ZOOM_WHEEL_HIJACK",
+                                  "wheel listener calls preventDefault() without checking ev.ctrlKey (blocks native browser zoom/pinch)");
+                    }
+                }
             }
         }
 

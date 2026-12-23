@@ -363,6 +363,9 @@ typedef struct {
     uint32_t              param_count;    /* number of active entries in param_sigs (0..4) */
     ig_shader_compile_fn  on_compile;     /* optional custom compiler override (NULL = built-in GLSL 450 transpiler + backend SPIR-V) */
     void                 *on_compile_ud;
+    void                (*on_status)(ig_ctx_t *ctx, bool ok, const char *err_code,
+                                     const char *err_msg, void *ud); /* optional compile status hook (ok=true on success/reset, ok=false on error) */
+    void                 *on_status_ud;
     void                (*header_extra)(ig_ctx_t *ctx, ig_node_t actions_row, void *ud); /* optional extra buttons mounted into toolbar actions row */
     void                 *header_extra_ud;
     ig_len_t              w;

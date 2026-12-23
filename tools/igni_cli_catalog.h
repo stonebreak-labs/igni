@@ -39,8 +39,8 @@
       "Token-aware static design-system & core-isolation C11 linter", \
       "Catch raw pixels, hardcoded colors, and OS leaks") \
     X(verify, \
-      "verify --bin <app> [--view \"name:args\" ...] [--dpi S,...] [--wasm <site_dir>]", \
-      "Parallel warm-worker WCAG/overflow matrix (--dpi) & Native-vs-Browser WASM parity (--wasm)", \
+      "verify --bin <app> [--view \"name:args\" ...] [--dpi S,...] [--wasm <site_dir> [--routes r1,r2]]", \
+      "Parallel warm-worker WCAG/overflow matrix (--dpi) & multi-route Native-vs-Browser WASM parity (--wasm --routes)", \
       "Test viewports, DPI, fonts, themes & WASM parity") \
     X(audit, \
       "audit --bin <app> [--explore] [--routes ...]", \
