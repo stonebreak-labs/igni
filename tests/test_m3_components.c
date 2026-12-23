@@ -4770,6 +4770,229 @@ static void test_shader_playground_component(void) {
     }
 }
 
+/* ==================== Round 2 Synchronous Callback Scope-Disposal UAF Regressions (P0-2) ==================== */
+
+typedef struct {
+    ig_scope_t scope;
+    int        calls;
+    int32_t    last_idx;
+    uint32_t   last_id;
+    uint32_t   last_from;
+    uint32_t   last_to;
+    bool       last_expanded;
+} r2_cb_dispose_ud_t;
+
+static void r2_on_i32_dispose(ig_ctx_t *ctx, int32_t idx, void *ud) {
+    r2_cb_dispose_ud_t *st = (r2_cb_dispose_ud_t *)ud;
+    st->calls++;
+    st->last_idx = idx;
+    ig_scope_dispose(ctx, st->scope);
+}
+
+static void r2_on_tree_toggle_dispose(ig_ctx_t *ctx, uint32_t item_id, bool expanded, void *ud) {
+    r2_cb_dispose_ud_t *st = (r2_cb_dispose_ud_t *)ud;
+    st->calls++;
+    st->last_id = item_id;
+    st->last_expanded = expanded;
+    ig_scope_dispose(ctx, st->scope);
+}
+
+static void r2_on_tree_activate_dispose(ig_ctx_t *ctx, uint32_t item_id, void *ud) {
+    r2_cb_dispose_ud_t *st = (r2_cb_dispose_ud_t *)ud;
+    st->calls++;
+    st->last_id = item_id;
+    ig_scope_dispose(ctx, st->scope);
+}
+
+static void r2_on_dnd_reorder_dispose(ig_ctx_t *ctx, uint32_t from, uint32_t to, void *ud) {
+    r2_cb_dispose_ud_t *st = (r2_cb_dispose_ud_t *)ud;
+    st->calls++;
+    st->last_from = from;
+    st->last_to   = to;
+    ig_scope_dispose(ctx, st->scope);
+}
+
+static void test_round2_callback_scope_disposal_no_uaf(void) {
+    /* 1. Tabs (ig_tab_key): on_change disposes owning scope -> 0 UAF / 0 leaks */
+    {
+        ig_ctx_t *ctx = ig_ctx_create();
+        ig_win_t  win = ig_win_create(ctx, "TabsDispose", 640.0f, 400.0f, 1.0f);
+        ig_scope_t sc = ig_scope_create(ctx, ig_scope_current(ctx));
+        r2_cb_dispose_ud_t ud;
+        memset(&ud, 0, sizeof(ud));
+        ud.scope = sc;
+        const char *labels[3] = { "Alpha", "Beta", "Gamma" };
+        ig_node_t tabs = IG_NODE_NULL;
+
+        ig_scope_push(ctx, sc);
+        IG_MOUNT(ctx, ig_win_root(ctx, win)) {
+            tabs = IG_TABS(&(ig_tabs_t){
+                .labels    = labels,
+                .count     = 3u,
+                .on_change = r2_on_i32_dispose,
+                .ud        = &ud,
+            });
+        }
+        ig_scope_pop(ctx);
+        ig_layout_solve(ctx, win);
+
+        ig_node_t tab0 = ig_node_first_child(ctx, tabs);
+        ig_focus_set(ctx, tab0);
+        ig_input_key(ctx, win, IG_KEY_RIGHT, 0u, true, 10u);
+        CHECK(ud.calls == 1 && ud.last_idx == 1 && !ig_scope_is_alive(ctx, sc),
+              "R2 P0-2: Tabs ig_tab_key self-disposing on_change has 0 UAF/leaks");
+        ig_ctx_destroy(ctx);
+    }
+
+    /* 2. Radio Group (ig_radio_on_key): on_change disposes owning scope -> 0 UAF / 0 leaks */
+    {
+        ig_ctx_t *ctx = ig_ctx_create();
+        ig_win_t  win = ig_win_create(ctx, "RadioDispose", 640.0f, 400.0f, 1.0f);
+        ig_scope_t sc = ig_scope_create(ctx, ig_scope_current(ctx));
+        r2_cb_dispose_ud_t ud;
+        memset(&ud, 0, sizeof(ud));
+        ud.scope = sc;
+        const char *opts[3] = { "Opt A", "Opt B", "Opt C" };
+        ig_node_t radio = IG_NODE_NULL;
+
+        ig_scope_push(ctx, sc);
+        IG_MOUNT(ctx, ig_win_root(ctx, win)) {
+            radio = IG_RADIO_GROUP(&(ig_radio_group_t){
+                .options   = opts,
+                .count     = 3u,
+                .on_change = r2_on_i32_dispose,
+                .ud        = &ud,
+            });
+        }
+        ig_scope_pop(ctx);
+        ig_layout_solve(ctx, win);
+
+        ig_node_t row0 = ig_node_first_child(ctx, radio);
+        ig_focus_set(ctx, row0);
+        ig_input_key(ctx, win, IG_KEY_DOWN, 0u, true, 10u);
+        CHECK(ud.calls == 1 && ud.last_idx == 1 && !ig_scope_is_alive(ctx, sc),
+              "R2 P0-2: Radio ig_radio_on_key self-disposing on_change has 0 UAF/leaks");
+        ig_ctx_destroy(ctx);
+    }
+
+    /* 3. Tree (chev_click, row_click toggle/activate, key Right/Left/Enter toggle & Enter activate) */
+    for (int mode = 0; mode < 7; mode++) {
+        ig_ctx_t *ctx = ig_ctx_create();
+        ig_win_t  win = ig_win_create(ctx, "TreeDispose", 640.0f, 480.0f, 1.0f);
+        ig_scope_t sc = ig_scope_create(ctx, ig_scope_current(ctx));
+        r2_cb_dispose_ud_t ud;
+        memset(&ud, 0, sizeof(ud));
+        ud.scope = sc;
+        bool start_expanded = (mode != 3); /* mode 3 tests IG_KEY_RIGHT expanding collapsed folder */
+        ig_tree_item_t items[2] = {
+            { .id = 1u, .parent_id = 0u, .label = "Folder", .has_children = true, .expanded = start_expanded },
+            { .id = 2u, .parent_id = 1u, .label = "Leaf",   .has_children = false },
+        };
+        ig_sig_t sel_sig = ig_sig_i32(ctx, (mode == 6) ? 2 : 1);
+        ig_node_t tree = IG_NODE_NULL;
+
+        ig_scope_push(ctx, sc);
+        IG_MOUNT(ctx, ig_win_root(ctx, win)) {
+            tree = IG_TREE(&(ig_tree_t){
+                .items       = items,
+                .count       = 2u,
+                .selected_id = sel_sig,
+                .h           = ig_rem(12.0f),
+                .on_toggle   = r2_on_tree_toggle_dispose,
+                .on_activate = r2_on_tree_activate_dispose,
+                .ud          = &ud,
+            });
+        }
+        ig_scope_pop(ctx);
+        ig_layout_solve(ctx, win);
+
+        if (mode == 0) {
+            /* Chevron click on Folder */
+            ig_node_t folder_row = ig_a11y_find_by_label_exact(ctx, win, "Folder");
+            ig_node_t chev = ig_node_first_child(ctx, folder_row);
+            ig_rect_t cr = ig_node_rect(ctx, chev);
+            ig_input_pointer_down(ctx, win, cr.x + cr.w * 0.5f, cr.y + cr.h * 0.5f, 0u, 10u);
+            ig_input_pointer_up(ctx, win, cr.x + cr.w * 0.5f, cr.y + cr.h * 0.5f, 0u, 15u);
+        } else if (mode == 1) {
+            /* Row click on Folder (toggle) */
+            ig_node_t folder_row = ig_a11y_find_by_label_exact(ctx, win, "Folder");
+            ig_rect_t rr = ig_node_rect(ctx, folder_row);
+            ig_input_pointer_down(ctx, win, rr.x + rr.w * 0.75f, rr.y + rr.h * 0.5f, 0u, 10u);
+            ig_input_pointer_up(ctx, win, rr.x + rr.w * 0.75f, rr.y + rr.h * 0.5f, 0u, 15u);
+        } else if (mode == 2) {
+            /* Row click on Leaf (activate) */
+            ig_node_t leaf_row = ig_a11y_find_by_label_exact(ctx, win, "Leaf");
+            ig_rect_t rr = ig_node_rect(ctx, leaf_row);
+            ig_input_pointer_down(ctx, win, rr.x + rr.w * 0.5f, rr.y + rr.h * 0.5f, 0u, 10u);
+            ig_input_pointer_up(ctx, win, rr.x + rr.w * 0.5f, rr.y + rr.h * 0.5f, 0u, 15u);
+        } else if (mode == 3) {
+            /* Key RIGHT on collapsed Folder */
+            ig_focus_set(ctx, tree);
+            ig_input_key(ctx, win, IG_KEY_RIGHT, 0u, true, 10u);
+        } else if (mode == 4) {
+            /* Key LEFT on expanded Folder */
+            ig_focus_set(ctx, tree);
+            ig_input_key(ctx, win, IG_KEY_LEFT, 0u, true, 10u);
+        } else if (mode == 5) {
+            /* Key ENTER on Folder (toggle) */
+            ig_focus_set(ctx, tree);
+            ig_input_key(ctx, win, IG_KEY_ENTER, 0u, true, 10u);
+        } else {
+            /* Key ENTER on Leaf (activate) */
+            ig_focus_set(ctx, tree);
+            ig_input_key(ctx, win, IG_KEY_ENTER, 0u, true, 10u);
+        }
+
+        CHECK(ud.calls == 1 && !ig_scope_is_alive(ctx, sc),
+              "R2 P0-2: Tree chev_click/row_click/key self-disposing on_toggle/on_activate has 0 UAF/leaks");
+        ig_ctx_destroy(ctx);
+    }
+
+    /* 4. DnD Reorderable List (ig_dnd_row_key AND ig_dnd_on_end): on_reorder disposes owning scope -> 0 UAF / 0 leaks */
+    for (int mode = 0; mode < 2; mode++) {
+        ig_ctx_t *ctx = ig_ctx_create();
+        ig_win_t  win = ig_win_create(ctx, "DndDispose", 640.0f, 480.0f, 1.0f);
+        ig_scope_t sc = ig_scope_create(ctx, ig_scope_current(ctx));
+        r2_cb_dispose_ud_t ud;
+        memset(&ud, 0, sizeof(ud));
+        ud.scope = sc;
+        const char *items[3] = { "Row A", "Row B", "Row C" };
+        ig_node_t dnd = IG_NODE_NULL;
+
+        ig_scope_push(ctx, sc);
+        IG_MOUNT(ctx, ig_win_root(ctx, win)) {
+            dnd = IG_DND_LIST(&(ig_dnd_list_t){
+                .items      = items,
+                .count      = 3u,
+                .on_reorder = r2_on_dnd_reorder_dispose,
+                .ud         = &ud,
+                .a11y_label = "Reorderable",
+            });
+        }
+        ig_scope_pop(ctx);
+        ig_layout_solve(ctx, win);
+
+        ig_node_t row0 = ig_node_first_child(ctx, dnd);
+        ig_node_t row1 = ig_node_next_sibling(ctx, row0);
+        if (mode == 0) {
+            /* Keyboard Alt+Down reorder via ig_dnd_row_key */
+            ig_focus_set(ctx, row0);
+            ig_input_key(ctx, win, IG_KEY_DOWN, IG_MOD_ALT, true, 10u);
+        } else {
+            /* Pointer drag row0 -> row1 release via ig_dnd_on_end */
+            ig_rect_t r0 = ig_node_rect(ctx, row0);
+            ig_rect_t r1 = ig_node_rect(ctx, row1);
+            ig_input_pointer_down(ctx, win, r0.x + r0.w * 0.5f, r0.y + r0.h * 0.5f, 0u, 10u);
+            ig_input_pointer_move(ctx, win, r1.x + r1.w * 0.5f, r1.y + r1.h * 0.5f, 20u);
+            ig_input_pointer_up(ctx, win, r1.x + r1.w * 0.5f, r1.y + r1.h * 0.5f, 0u, 30u);
+        }
+
+        CHECK(ud.calls == 1 && ud.last_from == 0u && ud.last_to == 1u && !ig_scope_is_alive(ctx, sc),
+              "R2 P0-2: DnD row_key & on_end self-disposing on_reorder has 0 UAF/leaks");
+        ig_ctx_destroy(ctx);
+    }
+}
+
 int main(void) {
     test_doc_megabyte_and_lines();
     test_doc_editing_ime_clipboard_undo();
@@ -4798,6 +5021,7 @@ int main(void) {
     test_inspector_hud_close_button();
     test_short_names_opt_in_header();
     test_shader_playground_component();
+    test_round2_callback_scope_disposal_no_uaf();
 
     printf("test_m3_components: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;

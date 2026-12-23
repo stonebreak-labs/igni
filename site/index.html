@@ -11,9 +11,38 @@
   <meta property="og:title" content="Igni — Pure ISO C11 Native & Web UI Framework" />
   <meta property="og:description" content="Zero-runtime pure ISO C11 UI framework with Solid-style fine-grained signals, owned Flexbox/Grid layout, and 4x MSAA Vulkan + WebGPU/WebGL2 rendering." />
   <meta property="og:url" content="https://igni.stonebreak.dev/" />
-  <meta name="twitter:card" content="summary" />
+  <meta property="og:image" content="https://igni.stonebreak.dev/og-image.png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="Igni — Pure ISO C11 Native & Web UI Framework by Stonebreak Labs" />
+  <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="Igni — Pure ISO C11 Native & Web UI Framework" />
   <meta name="twitter:description" content="Zero-runtime pure ISO C11 UI framework by Stonebreak Labs. Compiles to native Wayland+Vulkan and freestanding WebAssembly." />
+  <meta name="twitter:image" content="https://igni.stonebreak.dev/og-image.png" />
+  <link rel="ard" href="/.well-known/ard.json" />
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": ["SoftwareApplication", "SoftwareSourceCode"],
+    "name": "Igni",
+    "alternateName": "libigni",
+    "description": "Pure ISO C11 Data-Oriented Retained UI Framework with fine-grained signals, owned Flexbox/Grid layout, and 4x MSAA Vulkan + WebGPU/WebGL2 rendering.",
+    "url": "https://igni.stonebreak.dev/",
+    "codeRepository": "https://github.com/stonebreak-labs/igni",
+    "license": "https://opensource.org/licenses/MIT",
+    "programmingLanguage": "C",
+    "applicationCategory": "DeveloperApplication",
+    "operatingSystem": "Linux, WebAssembly",
+    "image": "https://igni.stonebreak.dev/og-image.png",
+    "author": {
+      "@type": "Organization",
+      "name": "Stonebreak Labs",
+      "url": "https://stonebreak.dev/"
+    }
+  }
+  </script>
+  <link rel="modulepreload" href="./igni_host.js" />
+  <link rel="preload" href="./igni_site.wasm" as="fetch" crossorigin fetchpriority="high" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230e1117'/%3E%3Cpath d='M5.6 15.6L9.8 11.8L12.8 17.2L13.6 24.4L8.2 23.6L5.2 19.2ZM26.4 15.6L22.2 11.8L19.2 17.2L18.4 24.4L23.8 23.6L26.8 19.2Z' fill='%232a3038'/%3E%3Cpath d='M5.6 15.6L9.8 11.8L11.4 15.4L8.5 17.2L6.7 16.5ZM26.4 15.6L22.2 11.8L20.6 15.4L23.5 17.2L25.3 16.5Z' fill='%23485360'/%3E%3Cpath d='M4 18Q9 29.2 16 29.4Q23 29.2 28 18Q23.2 24.8 18.4 25.2L16 22L13.6 25.2Q8.8 24.8 4 18Z' fill='%23ff6d00'/%3E%3Cpath d='M11 25.8L14 26.8L16 23.5L18 26.8L21 25.8L16 28.6Z' fill='%23ffb22e'/%3E%3Cpath d='M11.9 3.4L15.2 6.6V13L13.4 15.4L15.4 18V25.6L13.8 18.6L11.2 15.4L13.4 12.2L13.6 7.4Z' fill='%23ff8c1a'/%3E%3Cpath d='M20.1 3.4L18.4 7.4L18.6 12.4L16 16.4L14.7 15.2L16.8 12.2V6.6Z' fill='%2300d4ff'/%3E%3Cpath d='M19.4 13.6L20.8 15.3L18.2 18.6L16.6 25.6V17.8Z' fill='%2300a3d9'/%3E%3C/svg%3E" />
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -46,6 +75,21 @@
     <div id="ig-a11y-root" class="ig-a11y-overlay"></div>
     <div id="igni-status" role="status" aria-live="polite">Loading Igni (Freestanding WebAssembly)…</div>
   </main>
+  <noscript>
+    <div style="position:fixed;inset:0;z-index:10;overflow:auto;padding:2rem;background:#0b0e13;color:#f1f3fa;font:400 16px/1.6 system-ui,sans-serif;">
+      <div style="max-width:44rem;margin:0 auto;">
+        <h1 style="font-size:1.75rem;margin-bottom:0.75rem;">Igni — Pure ISO C11 Native &amp; Web UI Framework</h1>
+        <p style="margin-bottom:1rem;color:#c9d1e0;">Igni by Stonebreak Labs is a zero-runtime pure ISO C11 data-oriented retained UI framework with Solid-style fine-grained signals, owned Flexbox/Grid layout, and 4x MSAA Vulkan + WebGPU/WebGL2 rendering. One pure C11 codebase compiles cleanly to native Linux Wayland+Vulkan and freestanding WebAssembly with zero bundlers or runtime VMs.</p>
+        <p style="margin-bottom:1rem;color:#9aa7bd;">Enable JavaScript and WebAssembly to run the interactive Igni website, live C11 Studio, and component playgrounds.</p>
+        <ul style="list-style:none;display:flex;gap:1.25rem;flex-wrap:wrap;">
+          <li><a href="https://github.com/stonebreak-labs/igni" style="color:#38bdf8;">GitHub (MIT)</a></li>
+          <li><a href="https://igni.stonebreak.dev/llms.txt" style="color:#38bdf8;">llms.txt</a></li>
+          <li><a href="https://igni.stonebreak.dev/.well-known/ard.json" style="color:#38bdf8;">ARD Manifest</a></li>
+          <li><a href="https://stonebreak.dev/" style="color:#38bdf8;">Stonebreak Labs</a></li>
+        </ul>
+      </div>
+    </div>
+  </noscript>
   <script type="module">
     import { mountIgni } from "./igni_host.js";
     const canvas = document.getElementById("igni-canvas");

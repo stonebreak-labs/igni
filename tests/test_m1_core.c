@@ -5152,6 +5152,321 @@ static void test_round1_core_security_and_memory_safety(void) {
     }
 }
 
+/* ==================== Round 2 Core Memory Safety, Re-Entrancy & Transpiler Regressions ==================== */
+
+typedef struct {
+    ig_scope_t scope;
+    ig_sig_t   dep;
+    bool       armed;
+    int        calls;
+} r2_pg_memo_ud_t;
+
+static bool r2_pg_anim_memo_dispose(ig_ctx_t *ctx, void *ud) {
+    r2_pg_memo_ud_t *st = (r2_pg_memo_ud_t *)ud;
+    (void)ig_sig_get_i32(ctx, st->dep);
+    if (st->armed) {
+        st->calls++;
+        ig_scope_dispose(ctx, st->scope);
+    }
+    return true;
+}
+
+static float r2_pg_param_memo_dispose(ig_ctx_t *ctx, void *ud) {
+    r2_pg_memo_ud_t *st = (r2_pg_memo_ud_t *)ud;
+    (void)ig_sig_get_i32(ctx, st->dep);
+    if (st->armed) {
+        st->calls++;
+        ig_scope_dispose(ctx, st->scope);
+    }
+    return 0.5f;
+}
+
+static void r2_pg_header_extra_dispose(ig_ctx_t *ctx, ig_node_t actions_row, void *ud) {
+    (void)actions_row;
+    r2_pg_memo_ud_t *st = (r2_pg_memo_ud_t *)ud;
+    st->calls++;
+    ig_scope_dispose(ctx, st->scope);
+}
+
+typedef struct {
+    ig_scope_t owner_scope;
+    ig_sig_t   watch_sig;
+    bool       armed;
+    bool       dispose_mode;
+    int        effect_hits;
+    int        redirect_mounts;
+} r2_rt_hist_ud_t;
+
+static void r2_rt_mount_page(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
+    (void)ud;
+    IG_MOUNT(ctx, parent) {
+        IG_TEXT("Page", &(ig_text_t){ .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_PRIMARY });
+    }
+}
+
+static void r2_rt_mount_redirect(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
+    r2_rt_hist_ud_t *st = (r2_rt_hist_ud_t *)ud;
+    st->redirect_mounts++;
+    IG_MOUNT(ctx, parent) {
+        IG_TEXT("Redirected", &(ig_text_t){ .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_PRIMARY });
+    }
+}
+
+static void r2_rt_hist_effect(ig_ctx_t *ctx, void *ud) {
+    r2_rt_hist_ud_t *st = (r2_rt_hist_ud_t *)ud;
+    (void)ig_sig_get_bool(ctx, st->watch_sig);
+    if (!st->armed) return;
+    st->armed = false;
+    st->effect_hits++;
+    if (st->dispose_mode) {
+        ig_scope_dispose(ctx, st->owner_scope);
+    } else {
+        ig_router_go(ctx, "/redirect");
+    }
+}
+
+static void test_round2_core_memory_safety_reentrancy_and_transpiler(void) {
+    /* 1. P0-1a: IG_SHADER_PLAYGROUND animate_sig memo disposes owner_scope during build -> 0 UAF / 0 leak */
+    {
+        ig_ctx_t *ctx = ig_ctx_create();
+        ig_win_t  win = ig_win_create(ctx, "PGAnimMemo", 960.0f, 640.0f, 1.0f);
+        r2_pg_memo_ud_t ud;
+        memset(&ud, 0, sizeof(ud));
+        ud.dep   = ig_sig_i32(ctx, 1);
+        ud.armed = false;
+        ig_sig_t anim_memo = ig_memo_bool(ctx, r2_pg_anim_memo_dispose, &ud);
+        ig_scope_t sc = ig_scope_create(ctx, ig_scope_current(ctx));
+        ud.scope = sc;
+        ud.armed = true;
+        ig_sig_set_i32(ctx, ud.dep, 2); /* dirty memo so pg_begin_build triggers recompute */
+
+        ig_scope_push(ctx, sc);
+        ig_node_t pg = ig_build_shader_playground(ctx, ig_win_root(ctx, win), &(ig_shader_playground_t){
+            .title       = "AnimMemoDispose",
+            .animate_sig = anim_memo,
+        });
+        ig_scope_pop(ctx);
+
+        CHECK(ig_node_is_null(pg) && ud.calls == 1 && !ig_scope_is_alive(ctx, sc),
+              "R2 P0-1a: IG_SHADER_PLAYGROUND animate_sig memo disposing owner_scope returns NULL with 0 UAF/leaks");
+        ig_ctx_destroy(ctx);
+    }
+
+    /* 2. P0-1b: IG_SHADER_PLAYGROUND header_extra disposes owner_scope -> pops builder stack cleanly, 0 UAF/leaks */
+    {
+        ig_ctx_t *ctx = ig_ctx_create();
+        ig_win_t  win = ig_win_create(ctx, "PGHeaderExtra", 960.0f, 640.0f, 1.0f);
+        ig_node_t wroot = ig_win_root(ctx, win);
+        r2_pg_memo_ud_t ud;
+        memset(&ud, 0, sizeof(ud));
+        ig_scope_t sc = ig_scope_create(ctx, ig_scope_current(ctx));
+        ud.scope = sc;
+
+        ig_node_t parent_before = ig_builder_parent(ctx);
+        ig_scope_push(ctx, sc);
+        ig_node_t pg = ig_build_shader_playground(ctx, wroot, &(ig_shader_playground_t){
+            .title           = "HeaderExtraDispose",
+            .header_extra    = r2_pg_header_extra_dispose,
+            .header_extra_ud = &ud,
+        });
+        ig_scope_pop(ctx);
+        ig_node_t parent_after = ig_builder_parent(ctx);
+
+        CHECK(ig_node_is_null(pg) && ud.calls == 1 && !ig_scope_is_alive(ctx, sc) &&
+              parent_before.raw == parent_after.raw,
+              "R2 P0-1b: IG_SHADER_PLAYGROUND header_extra disposing owner_scope restores builder stack with 0 UAF/leaks");
+        ig_ctx_destroy(ctx);
+    }
+
+    /* 3. P0-1c: IG_SHADER_PLAYGROUND param_sigs memo disposes owner_scope in pg_push_params / pg_bind_shader_targets */
+    for (int mode = 0; mode < 2; mode++) {
+        ig_ctx_t *ctx = ig_ctx_create();
+        ig_win_t  win = ig_win_create(ctx, "PGParamMemo", 960.0f, 640.0f, 1.0f);
+        ig_shader_desc_t init_desc = {
+            .name           = "r2.param.memo",
+            .wgsl_src       = "@fragment fn fs_main(_i:IgShaderOut)->@location(0) vec4<f32>{return vec4<f32>(1.0);}",
+            .glsl_es300_src = "#version 300 es\nprecision highp float;out vec4 out_color;void main(){out_color=vec4(1.0);}",
+        };
+        ig_shader_t init_sh = (mode == 0) ? ig_shader_register(ctx, &init_desc) : IG_SHADER_NULL;
+        r2_pg_memo_ud_t ud;
+        memset(&ud, 0, sizeof(ud));
+        ud.dep   = ig_sig_i32(ctx, 1);
+        ud.armed = false;
+        ig_sig_t param_memo = ig_memo_f32(ctx, r2_pg_param_memo_dispose, &ud);
+        ig_scope_t sc = ig_scope_create(ctx, ig_scope_current(ctx));
+        ud.scope = sc;
+        ud.armed = true;
+        ig_sig_set_i32(ctx, ud.dep, 2); /* dirty memo so pg_push_params triggers recompute */
+
+        ig_scope_push(ctx, sc);
+        ig_node_t pg = ig_build_shader_playground(ctx, ig_win_root(ctx, win), &(ig_shader_playground_t){
+            .title          = "ParamMemoDispose",
+            .initial_shader = init_sh,
+            .auto_compile   = (mode == 1),
+            .param_sigs     = { param_memo },
+            .param_count    = 1u,
+        });
+        ig_scope_pop(ctx);
+
+        CHECK(ig_node_is_null(pg) && ud.calls == 1 && !ig_scope_is_alive(ctx, sc),
+              "R2 P0-1c: IG_SHADER_PLAYGROUND param_sigs memo disposing owner_scope returns NULL with 0 UAF/leaks");
+        ig_ctx_destroy(ctx);
+    }
+
+    /* 4. P2-A1: ig_router_back / ig_router_forward with re-entrant can_back_sig / can_forward_sig effects */
+    for (int sub = 0; sub < 4; sub++) {
+        bool test_forward = (sub >= 2);
+        bool dispose_mode = ((sub & 1) == 1);
+        ig_ctx_t *ctx = ig_ctx_create();
+        ig_win_t  win = ig_win_create(ctx, "RouterHistReent", 640.0f, 480.0f, 1.0f);
+        ig_scope_t sc = ig_scope_create(ctx, ig_scope_current(ctx));
+        r2_rt_hist_ud_t ud;
+        memset(&ud, 0, sizeof(ud));
+        ud.owner_scope  = sc;
+        ud.dispose_mode = dispose_mode;
+
+        const ig_route_t routes[] = {
+            { "/",         "Home",     r2_rt_mount_page,     &ud, NULL, NULL, false },
+            { "/a",        "A",        r2_rt_mount_page,     &ud, NULL, NULL, false },
+            { "/b",        "B",        r2_rt_mount_page,     &ud, NULL, NULL, false },
+            { "/redirect", "Redirect", r2_rt_mount_redirect, &ud, NULL, NULL, false },
+        };
+        ig_scope_push(ctx, sc);
+        IG_MOUNT(ctx, ig_win_root(ctx, win)) {
+            IG_ROUTER(&(ig_router_t){
+                .routes       = routes,
+                .count        = 4u,
+                .mode         = IG_ROUTE_HASH,
+                .initial_path = "/",
+            });
+        }
+        ig_scope_pop(ctx);
+
+        ig_router_go(ctx, "/a");
+        if (test_forward) {
+            ig_router_go(ctx, "/b");
+            CHECK(ig_router_back(ctx), "R2 P2-A1: setup back to /a before forward re-entrancy test");
+            /* Now at /a with /b ahead; ig_router_forward flips can_forward_sig true->false */
+            ud.watch_sig = ig_router_can_forward_sig(ctx);
+        } else {
+            /* Now at /a with / behind; ig_router_back flips can_back_sig true->false */
+            ud.watch_sig = ig_router_can_back_sig(ctx);
+        }
+
+        /* Register effect on root scope so it survives/observes signal flip cleanly */
+        ig_effect_create(ctx, r2_rt_hist_effect, &ud);
+        ud.armed = true;
+
+        bool ok = test_forward ? ig_router_forward(ctx) : ig_router_back(ctx);
+        if (dispose_mode) {
+            CHECK(!ok && ud.effect_hits == 1 && !ig_scope_is_alive(ctx, sc) && !ig_ctx_has_router(ctx),
+                  "R2 P2-A1: router back/forward re-entrant scope disposal unwinds cleanly with 0 UAF/leaks");
+        } else {
+            CHECK(ok && ud.effect_hits == 1 && ud.redirect_mounts == 1 &&
+                  strcmp(ig_router_path(ctx), "/redirect") == 0,
+                  "R2 P2-A1: router back/forward re-entrant ig_router_go drains pending redirect cleanly");
+        }
+        ig_ctx_destroy(ctx);
+    }
+
+    /* 5. P3-B2 & P3-A2: shader transpiler SH003 hint backtick, uninitialized const rejection, u_params[uint] */
+    {
+        /* 5a: SH003 hint backtick */
+        static const char *const k_bad_ubo =
+            "#version 450\n"
+            "layout(std140, set = 1, binding = 0) uniform IgShaderUbo {\n"
+            "    vec4 u_rect_px; vec4 u_clip_rect; vec4 u_clip_radii; vec4 u_radii;\n"
+            "    vec4 u_time_dpi; vec4 u_flags; vec4 u_theme_bg; vec4 u_theme_accent; vec4 u_params[24];\n"
+            "};\n"
+            "layout(location = 0) out vec4 out_color;\n"
+            "void main() { out_color = vec4(1.0); }\n";
+        ig_shader_transpile_result_t r_hint;
+        bool ok_hint = ig_shader_transpile_glsl(k_bad_ubo, strlen(k_bad_ubo), "bad_ubo.frag", false, &r_hint);
+        bool hint_ok = false;
+        for (uint32_t i = 0u; i < r_hint.diag_count; i++) {
+            if (strcmp(r_hint.diags[i].code, "SH003") == 0 &&
+                strstr(r_hint.diags[i].hint, "(run `igni shader init` to see the exact template)") != NULL) {
+                hint_ok = true;
+                break;
+            }
+        }
+        CHECK(!ok_hint && hint_ok,
+              "R2 P3-B2: SH003 hint has balanced backticks around `igni shader init`");
+        ig_shader_transpile_result_free(&r_hint);
+
+        /* 5b: uninitialized global & local const rejected cleanly */
+        static const char *const k_uninit_global_const =
+            "#version 450\n"
+            "layout(std140, set = 0, binding = 0) uniform IgShaderUbo {\n"
+            "    vec4 u_rect_px; vec4 u_clip_rect; vec4 u_clip_radii; vec4 u_radii;\n"
+            "    vec4 u_time_dpi; vec4 u_flags; vec4 u_theme_bg; vec4 u_theme_accent; vec4 u_params[24];\n"
+            "};\n"
+            "layout(location = 0) out vec4 out_color;\n"
+            "const float g;\n"
+            "void main() { out_color = vec4(g); }\n";
+        ig_shader_transpile_result_t r_gc;
+        bool ok_gc = ig_shader_transpile_glsl(k_uninit_global_const, strlen(k_uninit_global_const), "uninit_gc.frag", true, &r_gc);
+        CHECK(!ok_gc && r_gc.error_count > 0u && r_gc.wgsl == NULL,
+              "R2 P3-A2: uninitialized global `const float g;` is rejected with diagnostic");
+        ig_shader_transpile_result_free(&r_gc);
+
+        static const char *const k_uninit_local_const =
+            "#version 450\n"
+            "layout(std140, set = 0, binding = 0) uniform IgShaderUbo {\n"
+            "    vec4 u_rect_px; vec4 u_clip_rect; vec4 u_clip_radii; vec4 u_radii;\n"
+            "    vec4 u_time_dpi; vec4 u_flags; vec4 u_theme_bg; vec4 u_theme_accent; vec4 u_params[24];\n"
+            "};\n"
+            "layout(location = 0) out vec4 out_color;\n"
+            "void main() { const float x; out_color = vec4(x); }\n";
+        ig_shader_transpile_result_t r_lc;
+        bool ok_lc = ig_shader_transpile_glsl(k_uninit_local_const, strlen(k_uninit_local_const), "uninit_lc.frag", true, &r_lc);
+        CHECK(!ok_lc && r_lc.error_count > 0u && r_lc.wgsl == NULL,
+              "R2 P3-A2: uninitialized local `const float x;` is rejected with diagnostic");
+        ig_shader_transpile_result_free(&r_lc);
+
+        /* 5c: u_params[0u] literal & dynamic uint indexing emit valid WebGL2 + WGSL */
+        static const char *const k_uint_params =
+            "#version 450\n"
+            "layout(std140, set = 0, binding = 0) uniform IgShaderUbo {\n"
+            "    vec4 u_rect_px; vec4 u_clip_rect; vec4 u_clip_radii; vec4 u_radii;\n"
+            "    vec4 u_time_dpi; vec4 u_flags; vec4 u_theme_bg; vec4 u_theme_accent; vec4 u_params[24];\n"
+            "};\n"
+            "layout(location = 0) out vec4 out_color;\n"
+            "void main() {\n"
+            "    uint idx = 1u;\n"
+            "    out_color = u_params[0u] + u_params[idx];\n"
+            "}\n";
+        ig_shader_transpile_result_t r_up;
+        bool ok_up = ig_shader_transpile_glsl(k_uint_params, strlen(k_uint_params), "uint_params.frag", true, &r_up);
+        CHECK(ok_up && r_up.error_count == 0u &&
+              r_up.webgl2 != NULL && strstr(r_up.webgl2, "u_ubo[8]") != NULL &&
+              strstr(r_up.webgl2, "u_ubo[8+int(idx)]") != NULL &&
+              r_up.wgsl != NULL && strstr(r_up.wgsl, "ubo.u_params[0u]") != NULL &&
+              strstr(r_up.wgsl, "ubo.u_params[idx]") != NULL,
+              "R2 P3-A2: u_params[0u] and dynamic uint u_params[idx] emit valid WebGL2 + WGSL");
+        ig_shader_transpile_result_free(&r_up);
+
+        /* 5d: out-of-bounds u_params[24u] rejected with SH009 */
+        static const char *const k_oob_uint_params =
+            "#version 450\n"
+            "layout(std140, set = 0, binding = 0) uniform IgShaderUbo {\n"
+            "    vec4 u_rect_px; vec4 u_clip_rect; vec4 u_clip_radii; vec4 u_radii;\n"
+            "    vec4 u_time_dpi; vec4 u_flags; vec4 u_theme_bg; vec4 u_theme_accent; vec4 u_params[24];\n"
+            "};\n"
+            "layout(location = 0) out vec4 out_color;\n"
+            "void main() { out_color = u_params[24u]; }\n";
+        ig_shader_transpile_result_t r_oob;
+        bool ok_oob = ig_shader_transpile_glsl(k_oob_uint_params, strlen(k_oob_uint_params), "oob_uint.frag", true, &r_oob);
+        bool saw_sh009 = false;
+        for (uint32_t i = 0u; i < r_oob.diag_count; i++) {
+            if (strcmp(r_oob.diags[i].code, "SH009") == 0) { saw_sh009 = true; break; }
+        }
+        CHECK(!ok_oob && saw_sh009,
+              "R2 P3-A2: out-of-bounds uint literal u_params[24u] is rejected with SH009");
+        ig_shader_transpile_result_free(&r_oob);
+    }
+}
+
 int main(void) {
     test_dod_packed_descriptors_and_const_macros();
     test_scene_generational_soa();
@@ -5189,6 +5504,7 @@ int main(void) {
     test_declarative_router_and_wasm_chunks();
     test_mechanical_design_system_checks();
     test_round1_core_security_and_memory_safety();
+    test_round2_core_memory_safety_reentrancy_and_transpiler();
 
     printf("test_m1_core: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;

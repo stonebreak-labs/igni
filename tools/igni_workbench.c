@@ -10,6 +10,7 @@
 #include <fcntl.h>
 #include <math.h>
 #include <poll.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -146,6 +147,8 @@ typedef struct {
     char                          comments_file[512];
     char                          ab_file[512];
     int                           inotify_fd;
+    int                           sig_pipe[2];
+    bool                          sig_reinstalled;
     ig_timer_t                   debounce_timer;
     bool                          pending_src_rebuild;
     bool                          pending_so_reload;
@@ -322,6 +325,38 @@ static void wb_ab_end_peek(wb_host_t *wb);
 static void wb_ab_toggle_review_sidebar(wb_host_t *wb);
 static int32_t wb_ab_resolve_id_or_idx(const ig_ctx_t *ctx, const char *tok);
 
+static volatile sig_atomic_t g_wb_quit       = 0;
+static volatile int          g_wb_sig_pipe_w = -1;
+
+static void wb_sig_handler(int sig) {
+    (void)sig;
+    g_wb_quit = 1;
+    int fd = g_wb_sig_pipe_w;
+    if (fd >= 0) {
+        char b = 1;
+        ssize_t nw = write(fd, &b, 1u);
+        (void)nw;
+    }
+}
+
+static void wb_install_sig_handlers(struct sigaction *old_int, struct sigaction *old_term) {
+    struct sigaction sa;
+    memset(&sa, 0, sizeof(sa));
+    sa.sa_handler = wb_sig_handler;
+    sigemptyset(&sa.sa_mask);
+    sa.sa_flags = 0;
+    (void)sigaction(SIGINT, &sa, old_int);
+    (void)sigaction(SIGTERM, &sa, old_term);
+}
+
+static void wb_on_sig_pipe(int fd, short revents, void *ud) {
+    (void)revents;
+    char buf[32];
+    while (read(fd, buf, sizeof(buf)) > 0) {}
+    wb_host_t *wb = (wb_host_t *)ud;
+    if (wb && wb->be) wb->be->running = false;
+}
+
 static double wb_now_ms(void) {
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
@@ -335,7 +370,8 @@ static bool wb_ensure_stage_dir(wb_host_t *wb) {
     const char *xdg = getenv("XDG_RUNTIME_DIR");
     if (xdg && xdg[0] == '/') {
         struct stat st;
-        if (stat(xdg, &st) == 0 && S_ISDIR(st.st_mode) && st.st_uid == geteuid()) {
+        if (lstat(xdg, &st) == 0 && S_ISDIR(st.st_mode) &&
+            st.st_uid == geteuid() && (st.st_mode & 0077) == 0) {
             char tmpl[256];
             size_t xlen = strlen(xdg);
             while (xlen > 1u && xdg[xlen - 1u] == '/') xlen--;
@@ -1265,6 +1301,36 @@ static void wb_append_comment_json(ig_str_buf_t *out, const wb_comment_t *c) {
     ig_str_buf_append_cstr(out, "}");
 }
 
+static bool wb_write_file_atomic(const char *path, const char *data, size_t len) {
+    if (!path || !path[0]) return false;
+    char tmp_path[576];
+    int wn = snprintf(tmp_path, sizeof(tmp_path), "%s.XXXXXX", path);
+    if (wn <= 0 || (size_t)wn >= sizeof(tmp_path)) return false;
+
+    int fd = mkstemp(tmp_path);
+    if (fd < 0) return false;
+
+    FILE *fp = fdopen(fd, "wb");
+    if (!fp) {
+        close(fd);
+        unlink(tmp_path);
+        return false;
+    }
+
+    size_t w = (len > 0u) ? fwrite(data, 1u, len, fp) : 0u;
+    bool ok = (w == len) && (fflush(fp) == 0) && !ferror(fp);
+    if (fclose(fp) != 0) ok = false;
+    if (ok) {
+        if (rename(tmp_path, path) != 0) {
+            unlink(tmp_path);
+            ok = false;
+        }
+    } else {
+        unlink(tmp_path);
+    }
+    return ok;
+}
+
 static bool wb_comments_save(const wb_host_t *wb) {
     if (!wb || !wb->comments_file[0]) return false;
     ig_str_buf_t out;
@@ -1280,29 +1346,7 @@ static bool wb_comments_save(const wb_host_t *wb) {
     }
     ig_str_buf_append_cstr(&out, "]}\n");
 
-    char tmp_path[576];
-    snprintf(tmp_path, sizeof(tmp_path), "%s.%ld.tmp", wb->comments_file, (long)getpid());
-    FILE *fp = fopen(tmp_path, "wb");
-    bool ok = false;
-    if (fp) {
-        size_t w = fwrite(ig_str_buf_cstr(&out), 1u, out.len, fp);
-        ok = (w == out.len) && (fclose(fp) == 0);
-        if (ok) {
-            if (rename(tmp_path, wb->comments_file) != 0) {
-                unlink(tmp_path);
-                ok = false;
-            }
-        } else {
-            unlink(tmp_path);
-        }
-    }
-    if (!ok) {
-        FILE *fp2 = fopen(wb->comments_file, "wb");
-        if (fp2) {
-            size_t w = fwrite(ig_str_buf_cstr(&out), 1u, out.len, fp2);
-            ok = (w == out.len) && (fclose(fp2) == 0);
-        }
-    }
+    bool ok = wb_write_file_atomic(wb->comments_file, ig_str_buf_cstr(&out), out.len);
     ig_str_buf_free(&out);
     return ok;
 }
@@ -2667,29 +2711,7 @@ static bool wb_ab_save(const wb_host_t *wb) {
     }
     ig_str_buf_append_cstr(&out, "]}\n");
 
-    char tmp_path[576];
-    snprintf(tmp_path, sizeof(tmp_path), "%s.%ld.tmp", wb->ab_file, (long)getpid());
-    FILE *fp = fopen(tmp_path, "wb");
-    bool ok = false;
-    if (fp) {
-        size_t w = fwrite(ig_str_buf_cstr(&out), 1u, out.len, fp);
-        ok = (w == out.len) && (fclose(fp) == 0);
-        if (ok) {
-            if (rename(tmp_path, wb->ab_file) != 0) {
-                unlink(tmp_path);
-                ok = false;
-            }
-        } else {
-            unlink(tmp_path);
-        }
-    }
-    if (!ok) {
-        FILE *fp2 = fopen(wb->ab_file, "wb");
-        if (fp2) {
-            size_t w = fwrite(ig_str_buf_cstr(&out), 1u, out.len, fp2);
-            ok = (w == out.len) && (fclose(fp2) == 0);
-        }
-    }
+    bool ok = wb_write_file_atomic(wb->ab_file, ig_str_buf_cstr(&out), out.len);
     ig_str_buf_free(&out);
     return ok;
 }
@@ -4741,6 +4763,12 @@ static void wb_on_backend_ready(ig_wl_backend_t *be, ig_ctx_t *ctx, ig_win_t win
     if (be && wb->inotify_fd >= 0) {
         (void)ig_wl_backend_add_fd(be, wb->inotify_fd, POLLIN, wb_on_inotify_fd, wb);
     }
+    if (be && wb->sig_pipe[0] >= 0) {
+        (void)ig_wl_backend_add_fd(be, wb->sig_pipe[0], POLLIN, wb_on_sig_pipe, wb);
+    }
+    if (be && g_wb_quit) {
+        be->running = false;
+    }
     if (wb->comment_count > 0u) {
         wb->pins_need_sync_frames = 2u;
         wb_schedule_pin_sync(wb, true, true, 0u);
@@ -5882,6 +5910,14 @@ static void wb_on_route(ig_ctx_t *ctx, const char *hash, void *ud) {
 static bool wb_tick(ig_ctx_t *ctx, float dt_sec, void *ud) {
     wb_host_t *wb = (wb_host_t *)ud;
     if (!wb) return false;
+    if (!wb->sig_reinstalled) {
+        wb->sig_reinstalled = true;
+        wb_install_sig_handlers(NULL, NULL);
+    }
+    if (g_wb_quit) {
+        if (wb->be) wb->be->running = false;
+        return false;
+    }
     bool wants = false;
     if (wb->mod && wb->mod->on_tick) {
         wants = wb->mod->on_tick(ctx, dt_sec, wb->mod_state);
@@ -5914,6 +5950,8 @@ int igni_cmd_workbench(int argc, char **argv) {
     wb_host_t wb;
     memset(&wb, 0, sizeof(wb));
     wb.inotify_fd      = -1;
+    wb.sig_pipe[0]     = -1;
+    wb.sig_pipe[1]     = -1;
     wb.next_comment_id = 1u;
     snprintf(wb.comments_file, sizeof(wb.comments_file), ".igni-comments.json");
     snprintf(wb.ab_file, sizeof(wb.ab_file), ".igni-ab.json");
@@ -6018,8 +6056,24 @@ int igni_cmd_workbench(int argc, char **argv) {
         .on_ctl_cmd       = wb_on_ctl_cmd,
         .ud               = &wb,
     };
+    g_wb_quit       = 0;
+    g_wb_sig_pipe_w = -1;
+    if (pipe2(wb.sig_pipe, O_NONBLOCK | O_CLOEXEC) == 0) {
+        g_wb_sig_pipe_w = wb.sig_pipe[1];
+    } else {
+        wb.sig_pipe[0] = -1;
+        wb.sig_pipe[1] = -1;
+    }
+    struct sigaction old_int, old_term;
+    wb_install_sig_handlers(&old_int, &old_term);
+
     int rc = ig_wl_app_run(&desc, eff_argc, extra_argv);
 
+    g_wb_sig_pipe_w = -1;
+    (void)sigaction(SIGINT, &old_int, NULL);
+    (void)sigaction(SIGTERM, &old_term, NULL);
+    if (wb.sig_pipe[0] >= 0) close(wb.sig_pipe[0]);
+    if (wb.sig_pipe[1] >= 0) close(wb.sig_pipe[1]);
     if (wb.inotify_fd >= 0) close(wb.inotify_fd);
     if (wb.dl_handle) dlclose(wb.dl_handle);
     if (wb.loaded_copy[0]) unlink(wb.loaded_copy);

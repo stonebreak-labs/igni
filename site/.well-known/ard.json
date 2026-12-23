@@ -1,0 +1,78 @@
+{
+  "@context": [
+    "https://schema.org",
+    "https://agenticresourcediscovery.org/ns/v1.0"
+  ],
+  "specVersion": "1.0",
+  "host": {
+    "displayName": "Igni — Stonebreak Labs",
+    "identifier": "igni.stonebreak.dev"
+  },
+  "entries": [
+    {
+      "identifier": "urn:air:igni.stonebreak.dev:skill:igni-craft",
+      "displayName": "Igni Craft",
+      "description": "Primary pure-C11 UI engineering gate for Igni covering igni workbench live hot-reload co-development, DOD retained scene graph and typed signals, CSS rem responsive design, universal portal-root containment, WCAG 2.2 AA+ accessibility, OLED 4-phase CIE L* typography, and the pure-C11 CLI verification loop.",
+      "type": "application/agent-skills+md",
+      "url": "https://raw.githubusercontent.com/stonebreak-labs/igni/main/skills/igni-craft/SKILL.md",
+      "representativeQueries": [
+        "How do I design and build a responsive pure-C11 Igni interface using rem breakpoints and signals?",
+        "What is the igni workbench live hot-reload and A/B review workflow?",
+        "What WCAG 2.2 AA contrast, focus, and portal containment rules does Igni enforce?",
+        "How does Igni keep layout and paint updates zero-churn with IG_MOUNT and ig_scope_alloc?"
+      ]
+    },
+    {
+      "identifier": "urn:air:igni.stonebreak.dev:skill:igni-components",
+      "displayName": "Igni Components",
+      "description": "Composition playbook for Igni's retained pure-C11 component library including layout containers, controls, IG_PROSE, IG_TEXTAREA, IG_CODE_EDITOR, IG_ROUTER, IG_VLIST, overlays, IG_SHADER_PLAYGROUND, signal bindings, scope ownership safety, and WCAG/keyboard contracts.",
+      "type": "application/agent-skills+md",
+      "url": "https://raw.githubusercontent.com/stonebreak-labs/igni/main/skills/igni-components/SKILL.md",
+      "representativeQueries": [
+        "How do I compose Igni retained components with IG_* macros or <igni/short.h>?",
+        "How do I wire IG_ROUTER, IG_VLIST, IG_PROSE, or IG_CODE_EDITOR with typed signals?",
+        "How do Igni modals, popovers, and drawers obey portal-root containment and focus trapping?",
+        "Which component props are paint-only versus layout-affecting in Igni?"
+      ]
+    },
+    {
+      "identifier": "urn:air:igni.stonebreak.dev:skill:igni-shaders",
+      "displayName": "Igni Shaders",
+      "description": "Single-source cross-backend GPU fragment shader playbook for IG_SHADER_CANVAS using igni shader init, check, and compile to target Vulkan SPIR-V, WebGPU WGSL, and WebGL2 GLSL ES 3.00 from one portable GLSL 450 source with linear-light compositing, DRS, and 0% idle CPU pacing.",
+      "type": "application/agent-skills+md",
+      "url": "https://raw.githubusercontent.com/stonebreak-labs/igni/main/skills/igni-shaders/SKILL.md",
+      "representativeQueries": [
+        "How do I author and compile a single-source GLSL 450 fragment shader with igni shader?",
+        "What is the 512-byte IgShaderUbo ABI and SH001..SH010 lint rules for IG_SHADER_CANVAS?",
+        "How do I configure Dynamic Resolution Scaling (DRS) and prefers-reduced-motion in Igni shaders?",
+        "How do I debug custom shaders live with igni workbench --shader?"
+      ]
+    },
+    {
+      "identifier": "urn:air:igni.stonebreak.dev:skill:igni-testing",
+      "displayName": "Igni Testing",
+      "description": "Zero-browser, zero-Python pure-C11 testing and verification playbook centering on igni workbench, igni lint, multi-DPI and WASM igni verify, igni audit --explore, Playwright-grade igni ctl automation, igni learn, and igni doctor --check-drift.",
+      "type": "application/agent-skills+md",
+      "url": "https://raw.githubusercontent.com/stonebreak-labs/igni/main/skills/igni-testing/SKILL.md",
+      "representativeQueries": [
+        "How do I verify an Igni app across viewports, fractional DPI scales, fonts, and themes with igni verify?",
+        "How do I script interactive clicks, drags, touch swipes, and screenshots using igni ctl?",
+        "How do I run automated WCAG, overflow, theme roundtrip, and flicker audits with igni audit?",
+        "How do I check repository, web shell, and WASM chunk invariants with igni doctor?"
+      ]
+    },
+    {
+      "identifier": "urn:air:igni.stonebreak.dev:skill:igni-backends",
+      "displayName": "Igni Backends",
+      "description": "Systems engineering guide for Igni platform and GPU backends covering the Thin-Host / Core-First Law, ig_backend_vtable_t, ig_render_plan_t, 4x MSAA linear RGBA16F compositing, OLED 4-phase physical-pixel typography parity, Wayland+Vulkan, freestanding WASM, and porting to new platforms.",
+      "type": "application/agent-skills+md",
+      "url": "https://raw.githubusercontent.com/stonebreak-labs/igni/main/skills/igni-backends/SKILL.md",
+      "representativeQueries": [
+        "How does ig_backend_vtable_t separate pure ISO C11 core from Wayland, Vulkan, and WASM hosts?",
+        "What is Igni's Thin-Host / Core-First Law and Physical-Pixel Text Parity contract?",
+        "How does ig_render_plan_t submit rects, SDF shadows, Kawase blur, vectors, and custom shaders?",
+        "How would I port Igni to a new native backend such as macOS Metal or Windows D3D12/Vulkan?"
+      ]
+    }
+  ]
+}

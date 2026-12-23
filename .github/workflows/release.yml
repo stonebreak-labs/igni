@@ -115,7 +115,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            build-essential pkg-config clang musl-tools \
+            build-essential pkg-config clang lld musl-tools \
             libwayland-dev libwayland-bin wayland-protocols \
             libvulkan-dev glslc libxkbcommon-dev \
             libfreetype-dev libharfbuzz-dev libfontconfig-dev libpng-dev
@@ -124,8 +124,7 @@ jobs:
         run: |
           VER="${{ steps.meta.outputs.version }}"
           ARCH="${{ matrix.arch }}"
-          make -j$(nproc) bin/test_m1_core bin/test_m3_components musl-tools all release tools \
-            build/wasm/wasm_libc.o build/wasm/wasm_core_unity.o build/wasm/wasm_backend.o
+          make -j$(nproc) bin/test_m1_core bin/test_m3_components musl-tools all release tools wasm-sdk-objs
           ./bin/test_m1_core
           ./bin/test_m3_components
           mkdir -p dist/sdk-stage dist/demos-stage/bin dist/out

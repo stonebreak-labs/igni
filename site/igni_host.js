@@ -704,6 +704,33 @@ function parseGpuTierParam() {
   return null;
 }
 
+async function fetchText(url) {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error(`HTTP ${r.status} fetching ${url}`);
+  return r.text();
+}
+
+async function loadWasmModule(wasmUrl) {
+  const resp = await fetch(wasmUrl, { credentials: "same-origin" });
+  if (!resp.ok) throw new Error(`HTTP ${resp.status} fetching ${wasmUrl}`);
+  if (typeof WebAssembly.compileStreaming === "function") {
+    const ct = (resp.headers.get("content-type") || "").toLowerCase();
+    if (ct.includes("application/wasm")) {
+      try {
+        const mod = await WebAssembly.compileStreaming(resp.clone());
+        if (resp.body && typeof resp.body.cancel === "function") {
+          resp.body.cancel().catch(() => {});
+        }
+        return mod;
+      } catch {
+        // Fall through to arrayBuffer + WebAssembly.compile
+      }
+    }
+  }
+  const bytes = await resp.arrayBuffer();
+  return await WebAssembly.compile(bytes);
+}
+
 // ==================== WebGPU Renderer (WGSL Primary, Linear RGBA16F + Kawase Blur) ====================
 
 async function createWebGPURenderer(canvas, baseUrl, skipProbe = false, gpuTierOverride = null) {
@@ -711,6 +738,13 @@ async function createWebGPURenderer(canvas, baseUrl, skipProbe = false, gpuTierO
   let adapter = null;
   try { adapter = await navigator.gpu.requestAdapter(); } catch { return null; }
   if (!adapter) return null;
+  // Start WGSL shader fetches immediately in parallel with requestDevice() + swapchain probe
+  const wgslPromise = Promise.all([
+    fetchText(`${baseUrl}/webgpu/ui_sdf.wgsl`),
+    fetchText(`${baseUrl}/webgpu/ui_vector.wgsl`),
+    fetchText(`${baseUrl}/webgpu/ui_blur.wgsl`),
+  ]);
+  wgslPromise.catch(() => {});
   const adapterInfo = adapter.info || {};
   const isFallbackAdapter = Boolean(
     adapterInfo.isFallbackAdapter ||
@@ -784,24 +818,21 @@ async function createWebGPURenderer(canvas, baseUrl, skipProbe = false, gpuTierO
   if (!ctx) return null;
   ctx.configure({ device, format: swapFormat, alphaMode: "premultiplied" });
 
-  const [sdfSrc, vecSrc, blurSrc] = await Promise.all([
-    fetch(`${baseUrl}/webgpu/ui_sdf.wgsl`).then(r => r.text()),
-    fetch(`${baseUrl}/webgpu/ui_vector.wgsl`).then(r => r.text()),
-    fetch(`${baseUrl}/webgpu/ui_blur.wgsl`).then(r => r.text()),
-  ]);
+  const [sdfSrc, vecSrc, blurSrc] = await wgslPromise;
 
   const sdfMod  = device.createShaderModule({ code: sdfSrc });
   const vecMod  = device.createShaderModule({ code: vecSrc });
   const blurMod = device.createShaderModule({ code: blurSrc });
 
-  for (const [name, mod] of [["ui_sdf.wgsl", sdfMod], ["ui_vector.wgsl", vecMod], ["ui_blur.wgsl", blurMod]]) {
-    if (mod.getCompilationInfo) {
-      const info = await mod.getCompilationInfo();
-      const errs = info.messages.filter(m => m.type === "error");
-      if (errs.length > 0) {
-        console.error(`WGSL compile error in ${name}:`, errs.map(e => `${e.lineNum}:${e.linePos} ${e.message}`).join("\n"));
-        return null;
-      }
+  const shaderMods = [["ui_sdf.wgsl", sdfMod], ["ui_vector.wgsl", vecMod], ["ui_blur.wgsl", blurMod]];
+  const compInfos = await Promise.all(shaderMods.map(([, mod]) => mod.getCompilationInfo ? mod.getCompilationInfo() : null));
+  for (let i = 0; i < shaderMods.length; i++) {
+    const info = compInfos[i];
+    if (!info) continue;
+    const errs = info.messages.filter(m => m.type === "error");
+    if (errs.length > 0) {
+      console.error(`WGSL compile error in ${shaderMods[i][0]}:`, errs.map(e => `${e.lineNum}:${e.linePos} ${e.message}`).join("\n"));
+      return null;
     }
   }
 
@@ -1372,14 +1403,16 @@ struct IgShaderOut {
 // ==================== WebGL2 Fallback Renderer (GLSL ES 3.00, Full Post-FX Parity) ====================
 
 async function createWebGL2Renderer(canvas, baseUrl, onRestored = null, gpuTierOverride = null) {
-  const [sdfVs, sdfFs, vecVs, vecFs, blVs, blFs] = await Promise.all([
-    fetch(`${baseUrl}/webgl2/ui_sdf.vert`).then(r => r.text()),
-    fetch(`${baseUrl}/webgl2/ui_sdf.frag`).then(r => r.text()),
-    fetch(`${baseUrl}/webgl2/ui_vector.vert`).then(r => r.text()),
-    fetch(`${baseUrl}/webgl2/ui_vector.frag`).then(r => r.text()),
-    fetch(`${baseUrl}/webgl2/ui_blur.vert`).then(r => r.text()),
-    fetch(`${baseUrl}/webgl2/ui_blur.frag`).then(r => r.text()),
+  // Overlap GLSL shader fetches in parallel with the software-caveat probe and WebGL2 context creation
+  const glslPromise = Promise.all([
+    fetchText(`${baseUrl}/webgl2/ui_sdf.vert`),
+    fetchText(`${baseUrl}/webgl2/ui_sdf.frag`),
+    fetchText(`${baseUrl}/webgl2/ui_vector.vert`),
+    fetchText(`${baseUrl}/webgl2/ui_vector.frag`),
+    fetchText(`${baseUrl}/webgl2/ui_blur.vert`),
+    fetchText(`${baseUrl}/webgl2/ui_blur.frag`),
   ]);
+  glslPromise.catch(() => {});
 
   // Probe failIfMajorPerformanceCaveat on a tiny throwaway canvas to detect CPU software WebGL2
   let majorCaveat = false;
@@ -1411,6 +1444,8 @@ async function createWebGL2Renderer(canvas, baseUrl, onRestored = null, gpuTierO
   const detectedGpuTier = (majorCaveat || isSoftwareRendererStr(glRendererStr)) ? 0 : 2;
   let gpuTier = (gpuTierOverride !== null) ? gpuTierOverride : detectedGpuTier;
   if (!gl) throw new Error("Neither WebGPU nor WebGL2 is available");
+
+  const [sdfVs, sdfFs, vecVs, vecFs, blVs, blFs] = await glslPromise;
 
   function link(vsSrc, fsSrc) {
     const compile = (type, src) => {
@@ -1975,6 +2010,9 @@ void main() {
 export async function mountIgni(canvas, opts = {}) {
   const wasmUrl       = opts.wasmUrl    || "./igni_site.wasm";
   const shadersUrl    = opts.shadersUrl || "./shaders";
+  // Start WASM fetch + streaming compilation immediately in parallel with GPU adapter/shader init
+  const wasmModulePromise = loadWasmModule(wasmUrl);
+  wasmModulePromise.catch(() => {});
   const rendererParam = new URLSearchParams(location.search).get("renderer");
   const forceGl2      = rendererParam === "webgl2";
   const forceWebGpu   = rendererParam === "webgpu";
@@ -2624,10 +2662,9 @@ export async function mountIgni(canvas, opts = {}) {
     },
   };
 
-  const resp = await fetch(wasmUrl);
-  const bytes = await resp.arrayBuffer();
-  const inst = await WebAssembly.instantiate(bytes, imports);
-  wasm = inst.instance.exports;
+  const mod  = await wasmModulePromise;
+  const inst = await WebAssembly.instantiate(mod, imports);
+  wasm = inst.exports;
   mem  = wasm.memory;
   const readCString = (ptr) => {
     if (!ptr || !mem) return "";

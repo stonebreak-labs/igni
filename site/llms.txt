@@ -1,0 +1,40 @@
+# Igni — Pure ISO C11 Native & Web UI Framework (Stonebreak Labs)
+
+> Zero-runtime pure ISO C11 Data-Oriented Retained UI Framework with SolidJS-inspired fine-grained signals, owned Flexbox/Grid layout, and 4× MSAA Vulkan + WebGPU/WebGL2 rendering.
+
+Igni compiles one pure `.c` application (`#include <igni/igni.h>` + optional struct-free `<igni/short.h>`) to native Linux Wayland+Vulkan and freestanding WebAssembly (`clang --target=wasm32 -nostdlib`, zero Emscripten, zero JS frameworks, zero bundlers, `0` runtime VMs).
+
+## Key Architecture & Durable Guarantees
+
+- **Pure ISO C11 Core Isolation:** `libigni_core.a` compiles strictly under `-std=c11 -Wall -Wextra -Werror -Wpedantic -Wshadow` with zero OS, POSIX, GPU, font, or image headers across `gcc`, `clang`, static `musl-gcc`, ASan+UBSan+LSan, and freestanding `wasm32`.
+- **DOD Retained Scene Graph & Fine-Grained Reactivity:** Contiguous Struct-of-Arrays (SoA) nodes addressed by 32-bit generational handles, scope-owned allocations (`ig_scope_alloc`), diamond-glitch-free `_Generic` typed signals (`ig_get` / `ig_set`), `IG_BATCH`, `IG_SHOW`, `IG_SWITCH`, `IG_REACTIVE_SLOT`, keyed `IG_FOR`, `O(visible)` `IG_VLIST`, and `0` layout passes on paint-only signal updates.
+- **Built-In Retained Library & WCAG 2.2 AA+:** Complete retained component set (layout, controls, `IG_PROSE`, `IG_TEXTAREA`, `IG_CODE_EDITOR`, `IG_ROUTER`, `IG_VLIST`, overlays, `IG_SHADER_CANVAS`, and `IG_SHADER_PLAYGROUND`) with universal portal-root containment, keyboard navigation, and mechanical WCAG 2.2 AA+ auditing.
+- **Unified Pure-C11 CLI (`igni`):** Single compiled pure-C11 binary (`bin/igni` and static zero-dependency `bin/musl/igni`) shipping `init`, `workbench`, `lint`, `verify`, `audit`, `ctl`, `doc`, `doctor`, `schema`, `shader`, and `learn` with offline compressed docs and single-source GLSL 450 → Vulkan SPIR-V / WebGPU WGSL / WebGL2 GLSL ES 3.00 transpilation.
+- **Linear-Light GPU & OLED Typography Parity:** `RGBA16F` 4× MSAA rendering, OLED 4-phase CIE L* grayscale typography with shared physical-pixel rounding, analytical `erf` SDF shadows, Dual Kawase frosted crystal glass, and adaptive Bezier 2D vectors across Vulkan, WebGPU, and WebGL2.
+
+## Documentation & Live WebAssembly Site
+
+- [Igni Interactive Home & Live Playground](https://igni.stonebreak.dev/): Pure-C11 WebAssembly site (`0` HTML UI nodes) with interactive playground and theme switcher.
+- [Docs Handbook](https://igni.stonebreak.dev/#/docs): Complete pure-C11 guide covering Quick Start, `<igni/short.h>`, signals, layout, rendering, text engine, routing, WCAG 2.2 AA, backends, shaders, and CLI tooling.
+- [Declarative C11 & `<igni/short.h>`](https://igni.stonebreak.dev/#/docs/short-syntax): Opt-in struct-free C11 builder macros with zero DSL or codegen.
+- [Component Wiki](https://igni.stonebreak.dev/#/components): Interactive playgrounds, props tables, and copyable C11 snippets for every retained widget.
+- [API Reference](https://igni.stonebreak.dev/#/docs/api): Auto-generated C11 symbol index matching `igni doc api <symbol>`.
+- [Unified `igni` CLI Reference](https://igni.stonebreak.dev/#/docs/igni-cli): `workbench`, `lint`, `verify --dpi`, `audit --explore`, `ctl`, `shader`, `doc`, `doctor`, `schema`, `init`, and `learn`.
+- [Live Benchmarks](https://igni.stonebreak.dev/#/benchmarks): Measured 100k-node timings, binary footprints, and toolchain speeds.
+- [Live In-Browser C11 Studio](https://igni.stonebreak.dev/#/studio): Compile and inspect live Igni C11 apps directly in WebAssembly.
+- [Architectural Manifesto](https://igni.stonebreak.dev/#/manifesto): Why pure ISO C11, retained SoA memory, and zero-runtime verification matter.
+- [App Examples Showcase](https://igni.stonebreak.dev/#/examples): Hardware Topology and Music Player apps running natively and in WebAssembly.
+
+## Agentic Resource Discovery (ARD) & Official Agent Skills
+
+- [ARD v1.0 Manifest (`/.well-known/ard.json`)](https://igni.stonebreak.dev/.well-known/ard.json): Machine-readable Agentic Resource Discovery catalog for all official Igni agent skills.
+- [`igni-craft` Skill](https://raw.githubusercontent.com/stonebreak-labs/igni/main/skills/igni-craft/SKILL.md): Workbench-first co-development, DOD retained scene graph, responsive `rem` layout, WCAG 2.2 AA+, and OLED typography craft.
+- [`igni-components` Skill](https://raw.githubusercontent.com/stonebreak-labs/igni/main/skills/igni-components/SKILL.md): Retained component composition, signal bindings, scope safety, and overlay containment.
+- [`igni-shaders` Skill](https://raw.githubusercontent.com/stonebreak-labs/igni/main/skills/igni-shaders/SKILL.md): Single-source GLSL 450 fragment shader authoring with `igni shader` and `IG_SHADER_CANVAS`.
+- [`igni-testing` Skill](https://raw.githubusercontent.com/stonebreak-labs/igni/main/skills/igni-testing/SKILL.md): Zero-browser pure-C11 testing via `igni workbench`, `lint`, `verify`, `audit`, `ctl`, and `doctor`.
+- [`igni-backends` Skill](https://raw.githubusercontent.com/stonebreak-labs/igni/main/skills/igni-backends/SKILL.md): Thin-Host / Core-First Law, `ig_backend_vtable_t`, `ig_render_plan_t`, Wayland+Vulkan, and freestanding WASM.
+
+## Source & Organization
+
+- [Igni on GitHub (MIT License)](https://github.com/stonebreak-labs/igni): Full source code, release binaries (`linux-x86_64` and `linux-arm64`), and C11 SDK tarballs.
+- [Stonebreak Labs](https://stonebreak.dev/): Creators of Igni.

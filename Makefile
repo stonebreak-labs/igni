@@ -17,8 +17,9 @@ GCC_DIR    := $(BUILD_DIR)/gcc
 CLANG_DIR  := $(BUILD_DIR)/clang
 MUSL_DIR   := $(BUILD_DIR)/musl
 ASAN_DIR   := $(BUILD_DIR)/asan
-WASM_DIR   := $(BUILD_DIR)/wasm
-SHADER_OUT := $(BUILD_DIR)/shaders
+WASM_DIR     := $(BUILD_DIR)/wasm
+WASM_SDK_DIR := $(WASM_DIR)/sdk
+SHADER_OUT   := $(BUILD_DIR)/shaders
 PROTO_OUT  := $(BUILD_DIR)/protocols
 
 # Per-toolchain object dir for $(CC) so gcc / clang / musl / asan / wasm NEVER clobber each other
@@ -101,10 +102,11 @@ CORE_OBJS       := $(addprefix $(CORE_OBJ_DIR)/,$(CORE_BASES))
 GCC_CORE_OBJS   := $(addprefix $(GCC_DIR)/,$(CORE_BASES))
 CLANG_CORE_OBJS := $(addprefix $(CLANG_DIR)/,$(CORE_BASES))
 
-WASM_CORE_CFLAGS := --target=wasm32 -std=c11 -Oz -ffunction-sections -fdata-sections -flto \
+WASM_SDK_CFLAGS  := --target=wasm32 -std=c11 -Oz -ffunction-sections -fdata-sections \
                     -fmerge-all-constants -nostdlib -fno-builtin -ffreestanding \
                     -Wall -Wextra -Werror -Wshadow -Wstrict-prototypes \
                     -Isrc/backends/wasm/wasm_libc -Iinclude -Iinclude/igni/core
+WASM_CORE_CFLAGS := $(WASM_SDK_CFLAGS) -flto
 WASM_OPT_LDFLAGS := --no-entry --allow-undefined --gc-sections --strip-all \
                     --compress-relocations --merge-data-segments -O2 --lto-O2
 WASM_OPT_FLAGS   := -Oz --enable-bulk-memory --enable-sign-ext --enable-nontrapping-float-to-int \
@@ -112,7 +114,7 @@ WASM_OPT_FLAGS   := -Oz --enable-bulk-memory --enable-sign-ext --enable-nontrapp
 
 .PHONY: all core core-musl core-wasm tools musl-tools tools-musl bench-tools \
         update-api-docs update-benchmarks update-benchmarks-ci examples release flagship-mod \
-        wasm wasm-hello wasm-m2 wasm-m3 wasm-site studio-sdk \
+        wasm wasm-hello wasm-m2 wasm-m3 wasm-site wasm-sdk-objs studio-sdk \
         test-m1 bench-m1 check-m1 check-fast check-explore \
         check-explore-hello check-explore-notes check-explore-sysmon check-explore-site \
         m2 test-m2 test-m3 test-m3-unit test-m3-journeys \
@@ -122,7 +124,7 @@ all: core tools examples $(FULL_LIB) pkgconfig
 
 core: $(CORE_LIB)
 
-$(BUILD_DIR) $(BIN_DIR) $(GCC_DIR) $(CLANG_DIR) $(MUSL_DIR) $(ASAN_DIR) $(WASM_DIR) $(SHADER_OUT) $(PROTO_OUT):
+$(BUILD_DIR) $(BIN_DIR) $(GCC_DIR) $(CLANG_DIR) $(MUSL_DIR) $(ASAN_DIR) $(WASM_DIR) $(WASM_SDK_DIR) $(SHADER_OUT) $(PROTO_OUT):
 	@mkdir -p $@
 
 # ── M1: Pure ISO C11 DOD Retained Core (per-toolchain isolated object dirs) ─
@@ -173,6 +175,21 @@ $(WASM_DIR)/wasm_core_unity.o: src/core/ig_core_unity.c $(CORE_SRCS) $(CORE_HEAD
 
 $(WASM_DIR)/wasm_backend.o: src/backends/wasm/ig_wasm.c include/igni/backends/wasm/ig_wasm.h $(CORE_HEADERS) | $(WASM_DIR)
 	$(CLANG) $(WASM_CORE_CFLAGS) -c $< -o $@
+
+# Dedicated ABI-stable non-LTO wasm32 relocatable objects for `make install` SDK tarballs
+# (true WebAssembly binary modules, NOT LLVM-version-locked IR bitcode)
+WASM_SDK_OBJS := $(WASM_SDK_DIR)/wasm_libc.o $(WASM_SDK_DIR)/wasm_core_unity.o $(WASM_SDK_DIR)/wasm_backend.o
+
+wasm-sdk-objs: $(WASM_SDK_OBJS)
+
+$(WASM_SDK_DIR)/wasm_libc.o: src/backends/wasm/wasm_libc.c | $(WASM_SDK_DIR)
+	$(CLANG) $(WASM_SDK_CFLAGS) -c $< -o $@
+
+$(WASM_SDK_DIR)/wasm_core_unity.o: src/core/ig_core_unity.c $(CORE_SRCS) $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_SDK_DIR)
+	$(CLANG) $(WASM_SDK_CFLAGS) -c $< -o $@
+
+$(WASM_SDK_DIR)/wasm_backend.o: src/backends/wasm/ig_wasm.c include/igni/backends/wasm/ig_wasm.h $(CORE_HEADERS) | $(WASM_SDK_DIR)
+	$(CLANG) $(WASM_SDK_CFLAGS) -c $< -o $@
 
 $(WASM_CORE_OUT): $(WASM_DIR)/wasm_libc.o $(WASM_DIR)/wasm_core_unity.o tests/wasm_core_smoke.c | $(WASM_DIR) $(BUILD_DIR)
 	@test -n "$(WASM_LD)" || { echo "ERROR: wasm-ld / rust-lld not found"; exit 1; }
@@ -1038,8 +1055,8 @@ install: $(CORE_LIB) $(NATIVE_LIB) $(FULL_LIB) $(PC_FILE) $(IGNI_BIN)
 	@install -m 644 shaders/webgpu/*.wgsl $(DESTDIR)$(PREFIX)/share/igni/wasm/shaders/webgpu/
 	@install -m 644 shaders/webgl2/*.vert shaders/webgl2/*.frag $(DESTDIR)$(PREFIX)/share/igni/wasm/shaders/webgl2/
 	@for obj in wasm_libc.o wasm_core_unity.o wasm_backend.o; do \
-		if [ -f "$(WASM_DIR)/$$obj" ]; then \
-			install -m 644 "$(WASM_DIR)/$$obj" "$(DESTDIR)$(PREFIX)/share/igni/wasm/"; \
+		if [ -f "$(WASM_SDK_DIR)/$$obj" ]; then \
+			install -m 644 "$(WASM_SDK_DIR)/$$obj" "$(DESTDIR)$(PREFIX)/share/igni/wasm/"; \
 		fi; \
 	done
 

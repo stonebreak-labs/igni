@@ -105,13 +105,26 @@ typedef struct {
     bool                  persist_shader_on_unmount;
 } ig_pg_state_t;
 
+static bool pg_is_alive(const ig_ctx_t *ctx, ig_scope_t owner_scope, ig_node_t root_node) {
+    if (!ctx || !ig_scope_is_alive(ctx, owner_scope)) return false;
+    if (!ig_node_is_null(root_node) && !ig_node_is_alive(ctx, root_node)) return false;
+    return true;
+}
+
 static void pg_push_params(ig_ctx_t *ctx, ig_pg_state_t *st) {
-    if (!ctx || !st || st->param_count == 0u) return;
-    float vals[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+    if (!ctx || !st) return;
+    ig_scope_t owner_scope = st->owner_scope;
+    ig_node_t  root_node   = st->root_node;
+    if (!pg_is_alive(ctx, owner_scope, root_node)) return;
     uint32_t n = st->param_count > 4u ? 4u : st->param_count;
+    if (n == 0u) return;
+    ig_sig_t sigs[4];
+    for (uint32_t i = 0u; i < n; i++) sigs[i] = st->param_sigs[i];
+    float vals[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
     for (uint32_t i = 0u; i < n; i++) {
-        if (!ig_sig_is_null(st->param_sigs[i])) {
-            vals[i] = ig_sig_get_f32(ctx, st->param_sigs[i]);
+        if (!ig_sig_is_null(sigs[i])) {
+            vals[i] = ig_sig_get_f32(ctx, sigs[i]);
+            if (!pg_is_alive(ctx, owner_scope, root_node)) return;
         }
     }
     if (!ig_node_is_null(st->external_canvas) && ig_node_is_alive(ctx, st->external_canvas)) {
@@ -143,12 +156,6 @@ static void pg_bind_shader_targets(ig_pg_state_t *st, ig_shader_t sh) {
         ig_shader_canvas_set_shader(ctx, st->canvas_narrow, sh);
     }
     pg_push_params(ctx, st);
-}
-
-static bool pg_is_alive(const ig_ctx_t *ctx, ig_scope_t owner_scope, ig_node_t root_node) {
-    if (!ctx || !ig_scope_is_alive(ctx, owner_scope)) return false;
-    if (!ig_node_is_null(root_node) && !ig_node_is_alive(ctx, root_node)) return false;
-    return true;
 }
 
 static void pg_set_error(ig_pg_state_t *st, const char *code,
@@ -301,6 +308,9 @@ static bool pg_compile_now(ig_pg_state_t *st) {
     st->owned_shader  = sh;
     st->active_shader = sh;
     pg_bind_shader_targets(st, sh);
+    if (!pg_is_alive(ctx, owner_scope, root_node)) {
+        return false;
+    }
 
     double elapsed_ms = ig_now_ms_f64(ctx) - t0;
     if (elapsed_ms < 0.0) elapsed_ms = 0.0;
@@ -322,7 +332,11 @@ static bool pg_compile_now(ig_pg_state_t *st) {
 static void pg_sync_play_label(ig_ctx_t *ctx, void *ud) {
     ig_pg_state_t *st = (ig_pg_state_t *)ud;
     if (!st || ig_sig_is_null(st->animate_sig)) return;
+    ig_scope_t owner_scope = st->owner_scope;
+    ig_node_t  root_node   = st->root_node;
+    if (!pg_is_alive(ctx, owner_scope, root_node)) return;
     bool playing = ig_sig_get_bool(ctx, st->animate_sig);
+    if (!pg_is_alive(ctx, owner_scope, root_node)) return;
     ig_batch_begin(ctx);
     ig_sig_set_str(ctx, st->play_label_sig, playing ? "Pause" : "Play");
     ig_sig_set_i32(ctx, st->play_tone_sig,
@@ -333,8 +347,14 @@ static void pg_sync_play_label(ig_ctx_t *ctx, void *ud) {
 static void pg_on_play_click(ig_ev_t *ev, void *ud) {
     ig_pg_state_t *st = (ig_pg_state_t *)ud;
     if (!st || !ev || !ev->ctx) return;
-    bool cur = ig_sig_get_bool(ev->ctx, st->animate_sig);
-    ig_sig_set_bool(ev->ctx, st->animate_sig, !cur);
+    ig_ctx_t  *ctx         = ev->ctx;
+    ig_scope_t owner_scope = st->owner_scope;
+    ig_node_t  root_node   = st->root_node;
+    if (!pg_is_alive(ctx, owner_scope, root_node)) return;
+    ig_sig_t anim_sig = st->animate_sig;
+    bool cur = ig_sig_get_bool(ctx, anim_sig);
+    if (!pg_is_alive(ctx, owner_scope, root_node)) return;
+    ig_sig_set_bool(ctx, anim_sig, !cur);
 }
 
 static void pg_on_compile_click(ig_ev_t *ev, void *ud) {
@@ -361,6 +381,7 @@ static void pg_on_reset_click(ig_ev_t *ev, void *ud) {
     if (!ig_shader_is_null(st->initial_shader) && ig_shader_is_alive(ctx, st->initial_shader)) {
         st->active_shader = st->initial_shader;
         pg_bind_shader_targets(st, st->initial_shader);
+        if (!pg_is_alive(ctx, owner_scope, root_node)) return;
         ig_batch_begin(ctx);
         ig_sig_set_bool(ctx, st->has_error_sig, false);
         ig_sig_set_bool(ctx, st->has_hint_sig, false);
@@ -388,15 +409,20 @@ static void pg_on_reset_click(ig_ev_t *ev, void *ud) {
 static void pg_on_copy_click(ig_ev_t *ev, void *ud) {
     ig_pg_state_t *st = (ig_pg_state_t *)ud;
     if (!st || !ev || !ev->ctx) return;
-    ig_ctx_t *ctx = ev->ctx;
+    ig_ctx_t  *ctx         = ev->ctx;
+    ig_scope_t owner_scope = st->owner_scope;
+    ig_node_t  root_node   = st->root_node;
+    if (!pg_is_alive(ctx, owner_scope, root_node)) return;
     ig_str_buf_t sb;
     ig_str_buf_init(&sb, st->alloc);
     if (ig_doc_get_text(ctx, st->doc, &sb)) {
         ig_clipboard_set(ctx, sb.data ? sb.data : "", sb.len);
-        ig_batch_begin(ctx);
-        ig_sig_set_str(ctx, st->status_label_sig, "Copied");
-        ig_sig_set_i32(ctx, st->status_tone_sig, (int32_t)IG_TONE_ACCENT);
-        ig_batch_end(ctx);
+        if (pg_is_alive(ctx, owner_scope, root_node)) {
+            ig_batch_begin(ctx);
+            ig_sig_set_str(ctx, st->status_label_sig, "Copied");
+            ig_sig_set_i32(ctx, st->status_tone_sig, (int32_t)IG_TONE_ACCENT);
+            ig_batch_end(ctx);
+        }
     }
     ig_str_buf_free(&sb);
 }
@@ -495,6 +521,7 @@ static ig_pg_state_t *pg_begin_build(ig_ctx_t *ctx, ig_node_t parent,
     const char *init_src = (spec && spec->initial_src && spec->initial_src[0])
                            ? spec->initial_src : k_pg_default_glsl;
     st->initial_src_copy = pg_strdup(&st->alloc, init_src);
+    ig_on_cleanup(ctx, pg_cleanup, st);
     if (spec && !ig_doc_is_null(spec->doc) && ig_doc_is_alive(ctx, spec->doc)) {
         st->doc      = spec->doc;
         st->owns_doc = false;
@@ -503,14 +530,19 @@ static ig_pg_state_t *pg_begin_build(ig_ctx_t *ctx, ig_node_t parent,
         st->owns_doc = true;
     }
     if (ig_doc_is_null(st->doc)) {
+        st->owns_doc = false;
         ig_mem_free(&st->alloc, st->initial_src_copy);
         st->initial_src_copy = NULL;
         return NULL;
     }
 
+    ig_scope_t owner_scope = st->owner_scope;
     st->animate_sig = (spec && !ig_sig_is_null(spec->animate_sig))
                       ? spec->animate_sig : ig_sig_bool(ctx, true);
     bool init_playing = ig_sig_get_bool(ctx, st->animate_sig);
+    if (!pg_is_alive(ctx, owner_scope, IG_NODE_NULL)) {
+        return NULL;
+    }
     st->play_label_sig   = ig_sig_str(ctx, init_playing ? "Pause" : "Play");
     st->play_tone_sig    = ig_sig_i32(ctx, (int32_t)(init_playing ? IG_TONE_ACCENT : IG_TONE_DEFAULT));
     st->status_label_sig = ig_sig_str(ctx, "Ready");
@@ -521,8 +553,10 @@ static ig_pg_state_t *pg_begin_build(ig_ctx_t *ctx, ig_node_t parent,
     st->err_msg_sig      = ig_sig_str(ctx, "");
     st->err_hint_sig     = ig_sig_str(ctx, "");
 
-    ig_on_cleanup(ctx, pg_cleanup, st);
     ig_effect_create(ctx, pg_sync_play_label, st);
+    if (!pg_is_alive(ctx, owner_scope, IG_NODE_NULL)) {
+        return NULL;
+    }
 
     bool     has_explicit_h = (spec && spec->h.unit != IG_LEN_AUTO);
     ig_len_t root_w         = (spec && spec->w.unit != IG_LEN_AUTO) ? spec->w : ig_pct(100.0f);
@@ -638,7 +672,15 @@ static ig_pg_state_t *pg_begin_build(ig_ctx_t *ctx, ig_node_t parent,
                     .ud       = st,
                 });
                 if (spec && spec->header_extra) {
+                    ig_node_t root_node = root;
                     spec->header_extra(ctx, actions, spec->header_extra_ud);
+                    if (!pg_is_alive(ctx, owner_scope, root_node)) {
+                        ig_builder_pop(ctx); /* actions */
+                        ig_builder_pop(ctx); /* hdr */
+                        ig_builder_pop(ctx); /* root */
+                        if (pushed_parent) ig_builder_pop(ctx);
+                        return NULL;
+                    }
                 }
                 ig_builder_pop(ctx);
             }
@@ -769,6 +811,9 @@ static ig_node_t pg_finish_build(ig_ctx_t *ctx, ig_pg_state_t *st, bool pushed_p
             pg_push_params(ctx, st);
         } else {
             pg_bind_shader_targets(st, st->initial_shader);
+        }
+        if (!pg_is_alive(ctx, owner_scope, root_node)) {
+            return IG_NODE_NULL;
         }
     }
     if (st->param_count > 0u) {

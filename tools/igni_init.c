@@ -24,8 +24,9 @@
 
 static bool mkdir_p(const char *path) {
     char tmp[512];
-    snprintf(tmp, sizeof(tmp), "%s", path);
-    size_t len = strlen(tmp);
+    int n = snprintf(tmp, sizeof(tmp), "%s", path);
+    if (n < 0 || (size_t)n >= sizeof(tmp)) return false;
+    size_t len = (size_t)n;
     while (len > 1u && tmp[len - 1u] == '/') tmp[--len] = '\0';
     for (char *p = tmp + 1; *p; p++) {
         if (*p == '/') {
@@ -54,6 +55,16 @@ static bool is_valid_app_name(const char *s) {
     if (!s || !s[0] || s[0] == '-') return false;
     for (const unsigned char *p = (const unsigned char *)s; *p; p++) {
         if (!isalnum(*p) && *p != '_' && *p != '-') return false;
+    }
+    return true;
+}
+
+static bool is_safe_make_path(const char *s) {
+    if (!s || !s[0]) return false;
+    for (const unsigned char *p = (const unsigned char *)s; *p; p++) {
+        unsigned char c = *p;
+        if (c < 0x20u || c == 0x7fu) return false;
+        if (strchr("$`\"'\\;|&<>()*?[]#", (int)c) != NULL) return false;
     }
     return true;
 }
@@ -457,6 +468,8 @@ static void write_makefile(FILE *fp, const char *app_name, const char *igni_dir)
         "                  --enable-mutable-globals --enable-multivalue --enable-reference-types\n"
         "IGNI_WASM_DIR := $(if $(wildcard $(IGNI_DIR)/share/igni/wasm/wasm_core_unity.o),$(IGNI_DIR)/share/igni/wasm,$(if $(wildcard $(IGNI_DIR)/build/wasm/wasm_core_unity.o),$(IGNI_DIR)/build/wasm,))\n"
         "IGNI_WASM_INC := $(firstword $(wildcard $(IGNI_DIR)/share/igni/wasm/wasm_libc $(IGNI_DIR)/include/igni/backends/wasm/wasm_libc $(IGNI_DIR)/src/backends/wasm/wasm_libc))\n"
+        "IGNI_HOST_JS  := $(firstword $(wildcard $(IGNI_DIR)/share/igni/wasm/igni_host.js $(IGNI_DIR)/site/igni_host.js))\n"
+        "IGNI_SHADERS  := $(firstword $(wildcard $(IGNI_DIR)/share/igni/wasm/shaders $(IGNI_DIR)/shaders))\n"
         "\n"
         ".PHONY: all release wasm lint verify audit clean\n"
         "\n"
@@ -471,6 +484,8 @@ static void write_makefile(FILE *fp, const char *app_name, const char *igni_dir)
         "\t$(REL_CC) $(STRICT_C11) $(REL_FLAGS) $(IGNI_CFLAGS) main.c $(REL_LDFLAGS) -o $@ $(IGNI_LIBS)\n"
         "\n"
         "wasm: $(APP).wasm\n"
+        "\t@if [ -n \"$(IGNI_HOST_JS)\" ]; then cp -f \"$(IGNI_HOST_JS)\" ./igni_host.js; fi\n"
+        "\t@if [ -n \"$(IGNI_SHADERS)\" ]; then mkdir -p shaders/webgpu shaders/webgl2 && cp -f \"$(IGNI_SHADERS)\"/webgpu/*.wgsl shaders/webgpu/ && cp -f \"$(IGNI_SHADERS)\"/webgl2/*.vert \"$(IGNI_SHADERS)\"/webgl2/*.frag shaders/webgl2/; fi\n"
         "\n"
         "$(APP).wasm: main.c\n"
         "\t@test -n \"$(WASM_LD)\" || { echo \"ERROR: wasm-ld / rust-lld not found\"; exit 1; }\n"
@@ -495,8 +510,53 @@ static void write_makefile(FILE *fp, const char *app_name, const char *igni_dir)
         "\t$(IGNI_BIN) audit --bin ./$(APP) --size 1280x760 --json\n"
         "\n"
         "clean:\n"
-        "\trm -f $(APP) $(APP)-release $(APP).wasm $(APP).wasm.o\n",
+        "\trm -rf $(APP) $(APP)-release $(APP).wasm $(APP).wasm.o igni_host.js shaders\n",
         app_name, igni_dir, app_name);
+}
+
+static void write_index_html(FILE *fp, const char *app_name) {
+    fprintf(fp,
+        "<!DOCTYPE html>\n"
+        "<html lang=\"en\">\n"
+        "<head>\n"
+        "  <meta charset=\"utf-8\" />\n"
+        "  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1, viewport-fit=cover\" />\n"
+        "  <title>%s — Igni</title>\n"
+        "  <link rel=\"modulepreload\" href=\"./igni_host.js\" />\n"
+        "  <link rel=\"preload\" href=\"./%s.wasm\" as=\"fetch\" crossorigin fetchpriority=\"high\" />\n"
+        "  <link rel=\"icon\" href=\"data:,\" />\n"
+        "  <style>\n"
+        "    * { box-sizing: border-box; margin: 0; padding: 0; }\n"
+        "    html, body { width: 100%%; height: 100%%; height: 100dvh; overflow: hidden; overscroll-behavior: none; background: #0b0e13; }\n"
+        "    #igni-main { position: fixed; inset: 0; width: 100%%; height: 100%%; overflow: hidden; }\n"
+        "    #igni-canvas { display: block; width: 100%%; height: 100%%; outline: none; touch-action: none; }\n"
+        "    .ig-a11y-overlay { position: fixed; inset: 0; width: 100%%; height: 100%%; pointer-events: none; overflow: hidden; margin: 0; padding: 0; border: 0; }\n"
+        "    #igni-status { position: fixed; right: 12px; bottom: 10px; font: 500 12px/1 system-ui, sans-serif; color: #f1f3fa; background: #191c21; border: 1px solid rgba(255,255,255,0.12); padding: 6px 10px; border-radius: 6px; pointer-events: none; transition: opacity 0.25s ease; }\n"
+        "    #igni-status.ready { opacity: 0; visibility: hidden; }\n"
+        "  </style>\n"
+        "</head>\n"
+        "<body>\n"
+        "  <main id=\"igni-main\" aria-label=\"%s\">\n"
+        "    <canvas id=\"igni-canvas\" tabindex=\"0\" role=\"application\" aria-label=\"%s interactive canvas\" aria-owns=\"ig-a11y-root\"></canvas>\n"
+        "    <div id=\"ig-a11y-root\" class=\"ig-a11y-overlay\"></div>\n"
+        "    <div id=\"igni-status\" role=\"status\" aria-live=\"polite\">Loading %s…</div>\n"
+        "  </main>\n"
+        "  <script type=\"module\">\n"
+        "    import { mountIgni } from \"./igni_host.js\";\n"
+        "    const canvas = document.getElementById(\"igni-canvas\");\n"
+        "    const status = document.getElementById(\"igni-status\");\n"
+        "    try {\n"
+        "      const app = await mountIgni(canvas, { wasmUrl: \"./%s.wasm\", shadersUrl: \"./shaders\" });\n"
+        "      status.textContent = `%s · Igni · ${app.renderer}`;\n"
+        "      status.classList.add(\"ready\");\n"
+        "    } catch (err) {\n"
+        "      status.textContent = `Boot failed: ${err.message}`;\n"
+        "      console.error(err);\n"
+        "    }\n"
+        "  </script>\n"
+        "</body>\n"
+        "</html>\n",
+        app_name, app_name, app_name, app_name, app_name, app_name, app_name);
 }
 
 static bool has_igni_headers(const char *prefix) {
@@ -607,28 +667,54 @@ int igni_cmd_init(int argc, char **argv) {
         init_emit_error(json, "invalid app name (allowed: [A-Za-z0-9_-])");
         return 2;
     }
-    if (igni_dir && (strchr(igni_dir, '\n') || strchr(igni_dir, '\r'))) {
-        init_emit_error(json, "invalid --igni-dir");
-        return 2;
+    char detected_igni[512];
+    if (igni_dir) {
+        if (!is_safe_make_path(igni_dir)) {
+            init_emit_error(json, "invalid --igni-dir (contains forbidden Make/shell metacharacters or control characters)");
+            return 2;
+        }
+        int id_n = snprintf(detected_igni, sizeof(detected_igni), "%s", igni_dir);
+        if (id_n < 0 || (size_t)id_n >= sizeof(detected_igni)) {
+            init_emit_error(json, "--igni-dir path too long");
+            return 2;
+        }
+    } else {
+        detect_igni_prefix(detected_igni, sizeof(detected_igni));
+        if (!is_safe_make_path(detected_igni)) {
+            init_emit_error(json, "detected Igni path contains forbidden Make/shell metacharacters or control characters");
+            return 2;
+        }
     }
 
-    char detected_igni[512];
-    if (igni_dir && igni_dir[0]) snprintf(detected_igni, sizeof(detected_igni), "%s", igni_dir);
-    else                         detect_igni_prefix(detected_igni, sizeof(detected_igni));
-
     char target_dir[512];
-    if (out_dir && out_dir[0]) snprintf(target_dir, sizeof(target_dir), "%s", out_dir);
-    else                       snprintf(target_dir, sizeof(target_dir), "./%s", app_name);
+    int td_n = (out_dir && out_dir[0])
+        ? snprintf(target_dir, sizeof(target_dir), "%s", out_dir)
+        : snprintf(target_dir, sizeof(target_dir), "./%s", app_name);
+    if (td_n < 0 || (size_t)td_n >= sizeof(target_dir)) {
+        init_emit_error(json, "target directory path too long");
+        return 2;
+    }
 
     if (!mkdir_p(target_dir)) {
         init_emit_error(json, "failed to create target directory");
         return 1;
     }
 
-    char main_path[640], mk_path[640], gi_path[640];
-    snprintf(main_path, sizeof(main_path), "%.500s/main.c", target_dir);
-    snprintf(mk_path,   sizeof(mk_path),   "%.500s/Makefile", target_dir);
-    snprintf(gi_path,   sizeof(gi_path),   "%.500s/.gitignore", target_dir);
+    char main_path[sizeof(target_dir) + 64u];
+    char mk_path[sizeof(target_dir) + 64u];
+    char html_path[sizeof(target_dir) + 64u];
+    char gi_path[sizeof(target_dir) + 64u];
+    int n_main = snprintf(main_path, sizeof(main_path), "%s/main.c", target_dir);
+    int n_mk   = snprintf(mk_path,   sizeof(mk_path),   "%s/Makefile", target_dir);
+    int n_html = snprintf(html_path, sizeof(html_path), "%s/index.html", target_dir);
+    int n_gi   = snprintf(gi_path,   sizeof(gi_path),   "%s/.gitignore", target_dir);
+    if (n_main < 0 || (size_t)n_main >= sizeof(main_path) ||
+        n_mk   < 0 || (size_t)n_mk   >= sizeof(mk_path)   ||
+        n_html < 0 || (size_t)n_html >= sizeof(html_path) ||
+        n_gi   < 0 || (size_t)n_gi   >= sizeof(gi_path)) {
+        init_emit_error(json, "target file path too long");
+        return 2;
+    }
 
     FILE *fm = fopen(main_path, "wb");
     if (!fm) {
@@ -648,10 +734,18 @@ int igni_cmd_init(int argc, char **argv) {
     write_makefile(fmk, app_name, detected_igni);
     fclose(fmk);
 
+    FILE *fhtml = fopen(html_path, "wb");
+    if (!fhtml) {
+        init_emit_error(json, "failed to open index.html for writing");
+        return 1;
+    }
+    write_index_html(fhtml, app_name);
+    fclose(fhtml);
+
     FILE *fgi = fopen(gi_path, "wb");
     bool gi_ok = false;
     if (fgi) {
-        fprintf(fgi, "%s\n%s-release\n%s.wasm\n%s.wasm.o\n*.o\n",
+        fprintf(fgi, "%s\n%s-release\n%s.wasm\n%s.wasm.o\nigni_host.js\nshaders/\n*.o\n",
                 app_name, app_name, app_name, app_name);
         gi_ok = (fclose(fgi) == 0);
     }
@@ -670,7 +764,7 @@ int igni_cmd_init(int argc, char **argv) {
             fprintf(stdout, ",\"%s\":", kv[i][0]);
             init_json_escape_fputs(stdout, kv[i][1]);
         }
-        fputs(",\"files\":[\"main.c\",\"Makefile\",\".gitignore\"]}\n", stdout);
+        fputs(",\"files\":[\"main.c\",\"Makefile\",\"index.html\",\".gitignore\"]}\n", stdout);
     } else {
         printf("Scaffolded Igni " IGNI_VERSION_TAG " project '%s' (%s) in %s\n"
                "  Next: cd %s && make && make lint && make audit\n",

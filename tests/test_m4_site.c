@@ -2458,6 +2458,154 @@ static void test_sidebar_deep_link_scroll_into_view(void) {
     }
 }
 
+static void test_narrow_to_wide_live_grid_reflow(void) {
+    const char *sock = "/tmp/ig_m4_narrow_to_wide_grid.sock";
+    const char *err_log = "/tmp/ig_m4_narrow_to_wide_grid.log";
+    unlink(sock);
+    unlink(err_log);
+
+    pid_t pid = fork();
+    CHECK(pid >= 0, "fork igni-site narrow-to-wide resize regression server");
+    if (pid < 0) return;
+
+    if (pid == 0) {
+        (void)prctl(PR_SET_PDEATHSIG, SIGTERM);
+        int efd = open(err_log, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+        if (efd >= 0) { (void)dup2(efd, STDERR_FILENO); close(efd); }
+        char *argv[] = {
+            "./bin/igni-site", "--headless", "--size", "360x760",
+            "--font-size", "16", "--dark", "--route", "#/",
+            "--ctl-sock", (char *)sock, NULL
+        };
+        execvp(argv[0], argv);
+        _exit(127);
+    }
+
+    bool ready = false;
+    for (int i = 0; i < 100; i++) {
+        struct stat st;
+        if (stat(sock, &st) == 0) {
+            proc_res_t pr = ctl_va(sock, "ping", NULL, NULL, NULL, NULL);
+            if (pr.rc == 0 && pr.out && strstr(pr.out, "\"ok\":true")) {
+                ready = true;
+                proc_res_free(&pr);
+                break;
+            }
+            proc_res_free(&pr);
+        }
+        sleep_ms(30);
+    }
+    CHECK(ready, "narrow-to-wide resize regression socket ready");
+    if (!ready) {
+        kill(pid, SIGTERM);
+        (void)waitpid(pid, NULL, 0);
+        unlink(sock);
+        unlink(err_log);
+        return;
+    }
+
+    /* 1. Home mounted at narrow 360x760 (IG_BP_SM, compact == true): Craft Pillars stacked vertically */
+    {
+        proc_res_t tr = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
+        proc_res_t ar = ctl_va(sock, "audit", NULL, NULL, NULL, NULL);
+        float x0 = 0.0f, y0 = 0.0f, x1 = 0.0f, y1 = 0.0f, x2 = 0.0f, y2 = 0.0f;
+        bool got = tr.out &&
+                   extract_rect_xywh_for_label(tr.out, "Frosted Glass & Shadows",     &x0, &y0, NULL, NULL) &&
+                   extract_rect_xywh_for_label(tr.out, "Crisp Text on OLED Displays", &x1, &y1, NULL, NULL) &&
+                   extract_rect_xywh_for_label(tr.out, "Built-In Vector Icons",       &x2, &y2, NULL, NULL);
+        bool stacked = got && fabsf(x0 - x1) < 2.0f && fabsf(x1 - x2) < 2.0f && y0 < y1 && y1 < y2;
+        bool audit_ok = ar.rc == 0 && ar.out && strstr(ar.out, "\"issue_count\":0") != NULL;
+        CHECK(stacked && audit_ok,
+              "narrow->wide home(360x760): Craft Pillars cards start stacked vertically with 0 audit issues");
+        if (!stacked || !audit_ok) {
+            fprintf(stderr, "home(360x760) FAIL: got=%d c0=(%.1f,%.1f) c1=(%.1f,%.1f) c2=(%.1f,%.1f) audit=%s\n",
+                    got, (double)x0, (double)y0, (double)x1, (double)y1, (double)x2, (double)y2,
+                    ar.out ? ar.out : "");
+        }
+        proc_res_free(&tr);
+        proc_res_free(&ar);
+    }
+
+    /* 2. Intermediate desktop resize (1000x900) passes audit cleanly */
+    {
+        proc_res_t rz = ctl_va(sock, "resize", "1000", "900", NULL, NULL);
+        proc_res_t ar = ctl_va(sock, "audit", NULL, NULL, NULL, NULL);
+        bool ok = rz.rc == 0 && ar.rc == 0 && ar.out && strstr(ar.out, "\"issue_count\":0") != NULL;
+        CHECK(ok, "narrow->wide home(1000x900): live resize passes audit with 0 issues");
+        if (!ok) fprintf(stderr, "home(1000x900) FAIL: audit=%s\n", ar.out ? ar.out : "");
+        proc_res_free(&rz);
+        proc_res_free(&ar);
+    }
+
+    /* 3. Live ig_win_resize -> 1280x760 (NO remount!): Craft Pillars reflow side-by-side with 0 audit issues */
+    {
+        proc_res_t rz = ctl_va(sock, "resize", "1280", "760", NULL, NULL);
+        proc_res_t tr = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
+        proc_res_t ar = ctl_va(sock, "audit", NULL, NULL, NULL, NULL);
+        float x0 = 0.0f, y0 = 0.0f, x1 = 0.0f, y1 = 0.0f, x2 = 0.0f, y2 = 0.0f;
+        bool got = tr.out &&
+                   extract_rect_xywh_for_label(tr.out, "Frosted Glass & Shadows",     &x0, &y0, NULL, NULL) &&
+                   extract_rect_xywh_for_label(tr.out, "Crisp Text on OLED Displays", &x1, &y1, NULL, NULL) &&
+                   extract_rect_xywh_for_label(tr.out, "Built-In Vector Icons",       &x2, &y2, NULL, NULL);
+        bool side_by_side = got &&
+                            fabsf(y0 - y1) < 2.0f && fabsf(y1 - y2) < 2.0f &&
+                            (x0 + 100.0f < x1) && (x1 + 100.0f < x2);
+        bool audit_ok = rz.rc == 0 && ar.rc == 0 && ar.out && strstr(ar.out, "\"issue_count\":0") != NULL;
+        CHECK(side_by_side && audit_ok,
+              "narrow->wide home(1280x760 no remount): Craft Pillars reflow side-by-side (same y, distinct x) with 0 audit issues");
+        if (!side_by_side || !audit_ok) {
+            fprintf(stderr, "home(1280x760) FAIL: got=%d c0=(%.1f,%.1f) c1=(%.1f,%.1f) c2=(%.1f,%.1f) audit=%s\n",
+                    got, (double)x0, (double)y0, (double)x1, (double)y1, (double)x2, (double)y2,
+                    ar.out ? ar.out : "");
+        }
+        proc_res_free(&rz);
+        proc_res_free(&tr);
+        proc_res_free(&ar);
+    }
+
+    /* 4. Component Wiki (#/components/buttons) mounted narrow (360x760) -> resized wide (1280x760, NO remount!) */
+    {
+        proc_res_t r1 = ctl_va(sock, "resize", "360", "760", NULL, NULL);
+        proc_res_t rt = ctl_va(sock, "route", "#/components/buttons", NULL, NULL, NULL);
+        proc_res_t t1 = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
+        proc_res_t a1 = ctl_va(sock, "audit", NULL, NULL, NULL, NULL);
+        float nx0 = 0.0f, ny0 = 0.0f, nx1 = 0.0f, ny1 = 0.0f;
+        bool got_n = t1.out &&
+                     extract_rect_xywh_for_label(t1.out, "All Button Variants",   &nx0, &ny0, NULL, NULL) &&
+                     extract_rect_xywh_for_label(t1.out, "Icon Buttons & Badges", &nx1, &ny1, NULL, NULL);
+        bool n_ok = r1.rc == 0 && rt.rc == 0 && got_n &&
+                    fabsf(nx0 - nx1) < 2.0f && ny0 < ny1 &&
+                    a1.rc == 0 && a1.out && strstr(a1.out, "\"issue_count\":0") != NULL;
+
+        proc_res_t r2 = ctl_va(sock, "resize", "1280", "760", NULL, NULL);
+        proc_res_t t2 = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
+        proc_res_t a2 = ctl_va(sock, "audit", NULL, NULL, NULL, NULL);
+        float wx0 = 0.0f, wy0 = 0.0f, wx1 = 0.0f, wy1 = 0.0f;
+        bool got_w = t2.out &&
+                     extract_rect_xywh_for_label(t2.out, "All Button Variants",   &wx0, &wy0, NULL, NULL) &&
+                     extract_rect_xywh_for_label(t2.out, "Icon Buttons & Badges", &wx1, &wy1, NULL, NULL);
+        bool w_ok = r2.rc == 0 && got_w &&
+                    fabsf(wy0 - wy1) < 2.0f && (wx0 + 100.0f < wx1) &&
+                    a2.rc == 0 && a2.out && strstr(a2.out, "\"issue_count\":0") != NULL;
+
+        CHECK(n_ok && w_ok,
+              "narrow->wide #/components/buttons(360x760 -> 1280x760 no remount): cards stack narrow & reflow side-by-side wide with 0 audit issues");
+        if (!n_ok || !w_ok) {
+            fprintf(stderr, "comp-buttons narrow->wide FAIL: n=(%.1f,%.1f)-(%.1f,%.1f) w=(%.1f,%.1f)-(%.1f,%.1f) a1=%s a2=%s\n",
+                    (double)nx0, (double)ny0, (double)nx1, (double)ny1,
+                    (double)wx0, (double)wy0, (double)wx1, (double)wy1,
+                    a1.out ? a1.out : "", a2.out ? a2.out : "");
+        }
+        proc_res_free(&r1); proc_res_free(&rt); proc_res_free(&t1); proc_res_free(&a1);
+        proc_res_free(&r2); proc_res_free(&t2); proc_res_free(&a2);
+    }
+
+    kill(pid, SIGTERM);
+    (void)waitpid(pid, NULL, 0);
+    unlink(sock);
+    unlink(err_log);
+}
+
 int main(void) {
     test_smooth_scroll_and_latching();
     test_theme_presets_wcag();
@@ -2478,6 +2626,7 @@ int main(void) {
     test_docs_quickdoc_and_api_reference();
     test_shader_canvas_playground_pins_38_to_41();
     test_sidebar_deep_link_scroll_into_view();
+    test_narrow_to_wide_live_grid_reflow();
     printf("test_m4_site: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;
 }

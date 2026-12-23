@@ -352,11 +352,14 @@ static void ig_router_sync_backend_url(ig_router_rt_t *rt, bool replace) {
 
 static void ig_router_sync_hist_sigs(ig_router_rt_t *rt) {
     if (!rt || !rt->ctx) return;
+    ig_ctx_t *ctx = rt->ctx;
     bool cb = (rt->hist_cursor > 0);
     bool cf = (rt->hist_cursor >= 0 && (uint32_t)(rt->hist_cursor + 1) < rt->hist_count);
-    IG_BATCH(rt->ctx) {
-        if (!ig_sig_is_null(rt->can_back_sig))    ig_sig_set_bool(rt->ctx, rt->can_back_sig, cb);
-        if (!ig_sig_is_null(rt->can_forward_sig)) ig_sig_set_bool(rt->ctx, rt->can_forward_sig, cf);
+    ig_sig_t back_sig = rt->can_back_sig;
+    ig_sig_t fwd_sig  = rt->can_forward_sig;
+    IG_BATCH(ctx) {
+        if (!ig_sig_is_null(back_sig)) ig_sig_set_bool(ctx, back_sig, cb);
+        if (!ig_sig_is_null(fwd_sig))  ig_sig_set_bool(ctx, fwd_sig, cf);
     }
 }
 
@@ -950,15 +953,23 @@ bool ig_router_back(ig_ctx_t *ctx) {
     if (rt->hist_cursor <= 0) return false;
     ig_router_capture_scroll(rt);
     rt->hist_cursor--;
-    ig_router_sync_hist_sigs(rt);
-    if (ctx->router_ptr != rt || rt->destroyed) return false;
 
     char full[IG_ROUTER_PATH_CAP + IG_ROUTER_ANCHOR_CAP + 4u];
     const ig_router_hist_entry_t *he = &rt->hist[rt->hist_cursor];
     if (he->anchor[0]) snprintf(full, sizeof(full), "%s#%s", he->path, he->anchor);
     else               snprintf(full, sizeof(full), "%s", he->path);
+    float sx = he->scroll_x;
+    float sy = he->scroll_y;
 
-    ig_router_navigate_internal(rt, full, false, false, true, true, true, he->scroll_x, he->scroll_y);
+    rt->nav_in_progress = true;
+    ig_router_sync_hist_sigs(rt);
+    if (ctx->router_ptr != rt || rt->destroyed) {
+        ig_router_finish_nav(rt, false);
+        return false;
+    }
+
+    ig_router_navigate_once(rt, full, false, false, true, true, true, sx, sy);
+    ig_router_finish_nav(rt, false);
     return true;
 }
 
@@ -969,15 +980,23 @@ bool ig_router_forward(ig_ctx_t *ctx) {
     if (rt->hist_cursor < 0 || (uint32_t)(rt->hist_cursor + 1) >= rt->hist_count) return false;
     ig_router_capture_scroll(rt);
     rt->hist_cursor++;
-    ig_router_sync_hist_sigs(rt);
-    if (ctx->router_ptr != rt || rt->destroyed) return false;
 
     char full[IG_ROUTER_PATH_CAP + IG_ROUTER_ANCHOR_CAP + 4u];
     const ig_router_hist_entry_t *he = &rt->hist[rt->hist_cursor];
     if (he->anchor[0]) snprintf(full, sizeof(full), "%s#%s", he->path, he->anchor);
     else               snprintf(full, sizeof(full), "%s", he->path);
+    float sx = he->scroll_x;
+    float sy = he->scroll_y;
 
-    ig_router_navigate_internal(rt, full, false, false, true, true, true, he->scroll_x, he->scroll_y);
+    rt->nav_in_progress = true;
+    ig_router_sync_hist_sigs(rt);
+    if (ctx->router_ptr != rt || rt->destroyed) {
+        ig_router_finish_nav(rt, false);
+        return false;
+    }
+
+    ig_router_navigate_once(rt, full, false, false, true, true, true, sx, sy);
+    ig_router_finish_nav(rt, false);
     return true;
 }
 

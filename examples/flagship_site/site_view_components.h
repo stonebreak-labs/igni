@@ -501,10 +501,7 @@ static void cw_overview_catalog_sync(ig_ctx_t *ctx, void *ud) {
     site_app_t *app = rt->app;
     const char *q = ig_sig_get_str(ctx, app->cw_search_sig);
     int32_t cat = ig_sig_get_i32(ctx, app->cw_cat_filter);
-    (void)ig_sig_get_i32(ctx, ig_win_bp_signal(ctx, app->win));
     if (!ig_node_is_alive(ctx, rt->host)) return;
-
-    bool compact = (ig_node_breakpoint(ctx, rt->host) <= IG_BP_SM);
 
     IG_UNTRACK(ctx) {
         if (!ig_scope_is_null(rt->child_scope)) {
@@ -520,7 +517,7 @@ static void cw_overview_catalog_sync(ig_ctx_t *ctx, void *ud) {
 
         IG_MOUNT(ctx, rt->host) {
             IG_GRID(&(ig_grid_t){
-                .cols = compact ? "1fr" : "repeat(auto-fit, minmax(14.5rem, 1fr))",
+                .cols = "repeat(auto-fit, minmax(14.5rem, 1fr))",
                 .gap  = ig_rem(0.75f),
             }) {
                 for (uint32_t i = 0u; i < count; i++) {
@@ -849,7 +846,7 @@ static void cw_mount_playground(ig_ctx_t *ctx, site_app_t *app, uint32_t idx, bo
             }
 
             IG_GRID(&(ig_grid_t){
-                .cols = compact ? "1fr" : "repeat(auto-fit, minmax(15rem, 1fr))",
+                .cols = "repeat(auto-fit, minmax(15rem, 1fr))",
                 .gap  = ig_rem(0.85f),
             }) {
                 IG_CARD(&(ig_card_t){ .title = "All Button Variants", .elev = IG_ELEV_1, .gap = ig_rem(0.55f) }) {
@@ -908,7 +905,7 @@ static void cw_mount_playground(ig_ctx_t *ctx, site_app_t *app, uint32_t idx, bo
                 }
 
                 IG_GRID(&(ig_grid_t){
-                    .cols = compact ? "1fr" : "repeat(auto-fit, minmax(15rem, 1fr))",
+                    .cols = "repeat(auto-fit, minmax(15rem, 1fr))",
                     .gap  = ig_rem(0.90f),
                 }) {
                     IG_COL(&(ig_col_t){ .gap = ig_rem(0.65f) }) {
@@ -984,7 +981,7 @@ static void cw_mount_playground(ig_ctx_t *ctx, site_app_t *app, uint32_t idx, bo
                 }
 
                 IG_GRID(&(ig_grid_t){
-                    .cols = compact ? "1fr" : "repeat(auto-fit, minmax(14rem, 1fr))",
+                    .cols = "repeat(auto-fit, minmax(14rem, 1fr))",
                     .gap  = ig_rem(1.0f),
                 }) {
                     IG_COL(&(ig_col_t){ .gap = ig_rem(0.75f) }) {
@@ -1301,7 +1298,7 @@ static void cw_mount_playground(ig_ctx_t *ctx, site_app_t *app, uint32_t idx, bo
 
         case 8u: { /* data-views */
             IG_GRID(&(ig_grid_t){
-                .cols = compact ? "1fr" : "repeat(auto-fit, minmax(16rem, 1fr))",
+                .cols = "repeat(auto-fit, minmax(16rem, 1fr))",
                 .gap  = ig_rem(0.85f),
             }) {
                 IG_CARD(&(ig_card_t){ .title = "Key-Value Telemetry Rows", .elev = IG_ELEV_1, .gap = ig_rem(0.45f) }) {
@@ -1378,7 +1375,7 @@ static void cw_mount_playground(ig_ctx_t *ctx, site_app_t *app, uint32_t idx, bo
             }
 
             IG_GRID(&(ig_grid_t){
-                .cols = compact ? "1fr" : "repeat(auto-fit, minmax(16rem, 1fr))",
+                .cols = "repeat(auto-fit, minmax(16rem, 1fr))",
                 .gap  = ig_rem(0.85f),
             }) {
                 IG_CARD(&(ig_card_t){ .title = "Collapsible Tree View", .elev = IG_ELEV_1, .gap = ig_rem(0.50f) }) {
@@ -1557,7 +1554,7 @@ static void cw_mount_playground(ig_ctx_t *ctx, site_app_t *app, uint32_t idx, bo
                 }
 
                 IG_GRID(&(ig_grid_t){
-                    .cols = compact ? "1fr" : "repeat(auto-fit, minmax(11.5rem, 1fr))",
+                    .cols = "repeat(auto-fit, minmax(11.5rem, 1fr))",
                     .gap  = ig_rem(0.85f),
                 }) {
                     IG_SLIDER(&(ig_slider_t){
@@ -1607,7 +1604,7 @@ static void cw_mount_playground(ig_ctx_t *ctx, site_app_t *app, uint32_t idx, bo
                 });
 
                 IG_GRID(&(ig_grid_t){
-                    .cols = compact ? "1fr" : "repeat(auto-fit, minmax(11.5rem, 1fr))",
+                    .cols = "repeat(auto-fit, minmax(11.5rem, 1fr))",
                     .gap  = ig_rem(0.85f),
                 }) {
                     IG_SLIDER(&(ig_slider_t){
@@ -1631,20 +1628,22 @@ static void cw_mount_playground(ig_ctx_t *ctx, site_app_t *app, uint32_t idx, bo
 
 typedef struct {
     site_app_t *app;
-    ig_node_t  contract_grid;
+    ig_node_t   scroll_node;
+    bool        is_compact;
 } cw_page_bp_rt_t;
 
 static void cw_page_bp_effect(ig_ctx_t *ctx, void *ud) {
     cw_page_bp_rt_t *rt = (cw_page_bp_rt_t *)ud;
-    if (!rt || !rt->app) return;
-    (void)ig_sig_get_i32(ctx, ig_win_bp_signal(ctx, rt->app->win));
+    if (!rt || !rt->app || !ig_node_is_alive(ctx, rt->scroll_node)) return;
+    (void)ig_sig_get_i32(ctx, ig_win_size_signal(ctx, rt->app->win));
     (void)ig_sig_get_i32(ctx, ig_theme_signal(ctx));
-    if (!ig_node_is_alive(ctx, rt->contract_grid)) return;
-    bool compact = (ig_node_breakpoint(ctx, rt->contract_grid) <= IG_BP_SM);
-    ig_layout_in_t gli = *ig_node_get_layout(ctx, rt->contract_grid);
-    ig_grid_parse_tracks(compact ? "1fr" : "repeat(auto-fit, minmax(16rem, 1fr))",
-                          gli.grid_cols, &gli.grid_col_count, &gli.grid_auto_fit, &gli.grid_auto_fit_track);
-    ig_node_set_layout(ctx, rt->contract_grid, &gli);
+    bool compact = (ig_node_breakpoint(ctx, rt->scroll_node) <= IG_BP_SM);
+    if (compact == rt->is_compact) return;
+    rt->is_compact = compact;
+    ig_layout_in_t sli = *ig_node_get_layout(ctx, rt->scroll_node);
+    sli.pad = compact ? ig_pad_trbl_rem(0.75f, 0.45f, 1.5f, 0.45f)
+                      : ig_pad_trbl_rem(0.25f, 1.25f, 2.0f, 1.25f);
+    ig_node_set_layout(ctx, rt->scroll_node, &sli);
 }
 
 typedef struct {
@@ -1666,7 +1665,7 @@ static void cw_mount_page_content(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
     uint32_t idx = (idx_i >= 0 && (uint32_t)idx_i < SITE_COMP_COUNT) ? (uint32_t)idx_i : 0u;
     const site_comp_page_t *pg = site_get_comp_page(idx);
     bool compact = (ig_node_breakpoint(ctx, parent) <= IG_BP_SM);
-    ig_node_t contract_grid = IG_NODE_NULL;
+    ig_node_t scroll_node = IG_NODE_NULL;
     ig_node_t cat_btn = IG_NODE_NULL;
 
     IG_MOUNT(ctx, parent) {
@@ -1675,6 +1674,7 @@ static void cw_mount_page_content(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
             .pad = compact ? ig_pad_trbl_rem(0.75f, 0.45f, 1.5f, 0.45f)
                            : ig_pad_trbl_rem(0.25f, 1.25f, 2.0f, 1.25f),
         }) {
+            scroll_node = ig_builder_parent(ctx);
             IG_COL(&(ig_col_t){ .gap = ig_rem(1.00f), .align_x = IG_CENTER, .w = ig_pct(100.0f) }) {
                 IG_BOX(&(ig_box_t){
                     .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.95f),
@@ -1746,10 +1746,9 @@ static void cw_mount_page_content(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
 
                     /* Keyboard & WCAG 2.2 AA+ Contract */
                     IG_GRID(&(ig_grid_t){
-                        .cols = compact ? "1fr" : "repeat(auto-fit, minmax(16rem, 1fr))",
+                        .cols = "repeat(auto-fit, minmax(16rem, 1fr))",
                         .gap  = ig_rem(0.85f),
                     }) {
-                        contract_grid = ig_builder_parent(ctx);
                         IG_CARD(&(ig_card_t){ .title = "Keyboard Contract", .elev = IG_ELEV_1, .gap = ig_rem(0.45f) }) {
                             IG_TEXT(pg->kb_contract, &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true, .selectable = true });
                         }
@@ -1785,8 +1784,9 @@ static void cw_mount_page_content(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
     }
     cw_page_bp_rt_t *bprt = (cw_page_bp_rt_t *)ig_scope_calloc(ctx, 1u, sizeof(cw_page_bp_rt_t));
     if (bprt) {
-        bprt->app           = app;
-        bprt->contract_grid = contract_grid;
+        bprt->app         = app;
+        bprt->scroll_node = scroll_node;
+        bprt->is_compact  = compact;
         (void)ig_effect_create(ctx, cw_page_bp_effect, bprt);
     }
     cw_cat_btn_rt_t *crt = (cw_cat_btn_rt_t *)ig_scope_calloc(ctx, 1u, sizeof(cw_cat_btn_rt_t));

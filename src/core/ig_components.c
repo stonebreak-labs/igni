@@ -244,10 +244,16 @@ static void ig_chip_sync_effect(ig_ctx_t *ctx, void *ud) {
 
 static void ig_chip_on_click(ig_ev_t *ev, void *ud) {
     ig_chip_item_ud_t *ci = (ig_chip_item_ud_t *)ud;
-    if (!ig_sig_is_null(ci->rt->active_sig)) {
-        ig_sig_set_i32(ev->ctx, ci->rt->active_sig, ci->idx);
+    ig_chip_rt_t *rt = ci->rt;
+    int32_t idx = ci->idx;
+    if (idx < 0 || (uint32_t)idx >= rt->count) return;
+    ig_node_t chip_node = rt->chips[idx];
+    void (*on_select)(ig_ctx_t *, int32_t, void *) = rt->on_select;
+    void *cb_ud = rt->ud;
+    if (!ig_sig_is_null(rt->active_sig)) {
+        ig_sig_set_i32(ev->ctx, rt->active_sig, idx);
     }
-    if (ci->rt->on_select) ci->rt->on_select(ev->ctx, ci->idx, ci->rt->ud);
+    if (on_select && ig_node_is_alive(ev->ctx, chip_node)) on_select(ev->ctx, idx, cb_ud);
 }
 
 ig_node_t ig_build_chip_flow(ig_ctx_t *ctx, const ig_chip_flow_t *spec) {
@@ -365,9 +371,14 @@ static void ig_cb_sync(ig_ctx_t *ctx, void *ud) {
 static void ig_cb_toggle(ig_ev_t *ev, void *ud) {
     ig_cb_rt_t *rt = (ig_cb_rt_t *)ud;
     if (rt->disabled || ig_sig_is_null(rt->checked)) return;
-    bool nxt = !ig_sig_get_bool(ev->ctx, rt->checked);
-    ig_sig_set_bool(ev->ctx, rt->checked, nxt);
-    if (rt->on_change) rt->on_change(ev->ctx, nxt, rt->ud);
+    ig_node_t root = rt->root;
+    ig_sig_t checked = rt->checked;
+    void (*on_change)(ig_ctx_t *, bool, void *) = rt->on_change;
+    void *cb_ud = rt->ud;
+    bool nxt = !ig_sig_get_bool(ev->ctx, checked);
+    if (!ig_node_is_alive(ev->ctx, root)) return;
+    ig_sig_set_bool(ev->ctx, checked, nxt);
+    if (on_change && ig_node_is_alive(ev->ctx, root)) on_change(ev->ctx, nxt, cb_ud);
 }
 
 ig_node_t ig_build_checkbox(ig_ctx_t *ctx, const ig_checkbox_t *spec) {
@@ -485,9 +496,14 @@ static void ig_sw_sync(ig_ctx_t *ctx, void *ud) {
 static void ig_sw_toggle(ig_ev_t *ev, void *ud) {
     ig_sw_rt_t *rt = (ig_sw_rt_t *)ud;
     if (rt->disabled || ig_sig_is_null(rt->checked)) return;
-    bool nxt = !ig_sig_get_bool(ev->ctx, rt->checked);
-    ig_sig_set_bool(ev->ctx, rt->checked, nxt);
-    if (rt->on_change) rt->on_change(ev->ctx, nxt, rt->ud);
+    ig_node_t root = rt->root;
+    ig_sig_t checked = rt->checked;
+    void (*on_change)(ig_ctx_t *, bool, void *) = rt->on_change;
+    void *cb_ud = rt->ud;
+    bool nxt = !ig_sig_get_bool(ev->ctx, checked);
+    if (!ig_node_is_alive(ev->ctx, root)) return;
+    ig_sig_set_bool(ev->ctx, checked, nxt);
+    if (on_change && ig_node_is_alive(ev->ctx, root)) on_change(ev->ctx, nxt, cb_ud);
 }
 
 ig_node_t ig_build_switch(ig_ctx_t *ctx, const ig_switch_t *spec) {
@@ -601,17 +617,23 @@ static void ig_radio_sync(ig_ctx_t *ctx, void *ud) {
     }
 }
 
-static void ig_radio_pick(ig_ctx_t *ctx, ig_radio_rt_t *rt, int32_t idx) {
+static void ig_radio_pick(ig_ctx_t *ctx, ig_radio_rt_t *rt, int32_t idx, bool move_focus) {
     if (idx < 0 || (uint32_t)idx >= rt->count) return;
+    void (*on_change)(ig_ctx_t *, int32_t, void *) = rt->on_change;
+    void *cb_ud = rt->ud;
+    ig_node_t target_row = rt->rows[idx];
     rt->local_selected = idx;
     if (!ig_sig_is_null(rt->selected)) ig_sig_set_i32(ctx, rt->selected, idx);
     else ig_radio_sync(ctx, rt);
-    if (rt->on_change) rt->on_change(ctx, idx, rt->ud);
+    if (move_focus && ig_node_is_alive(ctx, target_row)) {
+        ig_focus_set(ctx, target_row);
+    }
+    if (on_change && ig_node_is_alive(ctx, target_row)) on_change(ctx, idx, cb_ud);
 }
 
 static void ig_radio_on_click(ig_ev_t *ev, void *ud) {
     ig_radio_item_ud_t *it = (ig_radio_item_ud_t *)ud;
-    ig_radio_pick(ev->ctx, it->rt, it->idx);
+    ig_radio_pick(ev->ctx, it->rt, it->idx, false);
 }
 
 static void ig_radio_on_key(ig_ev_t *ev, void *ud) {
@@ -623,9 +645,8 @@ static void ig_radio_on_key(ig_ev_t *ev, void *ud) {
     else if (ev->key == IG_KEY_HOME) nxt = 0;
     else if (ev->key == IG_KEY_END)  nxt = (int32_t)it->rt->count - 1;
     else return;
-    ig_radio_pick(ev->ctx, it->rt, nxt);
-    ig_focus_set(ev->ctx, it->rt->rows[nxt]);
     ev->prevent_default = true;
+    ig_radio_pick(ev->ctx, it->rt, nxt, true);
 }
 
 ig_node_t ig_build_radio_group(ig_ctx_t *ctx, const ig_radio_group_t *spec) {
@@ -1039,17 +1060,23 @@ static void ig_tabs_sync(ig_ctx_t *ctx, void *ud) {
     }
 }
 
-static void ig_tabs_select(ig_ctx_t *ctx, ig_tabs_rt_t *rt, int32_t idx) {
+static void ig_tabs_select(ig_ctx_t *ctx, ig_tabs_rt_t *rt, int32_t idx, bool move_focus) {
     if (idx < 0 || (uint32_t)idx >= rt->count) return;
+    void (*on_change)(ig_ctx_t *, int32_t, void *) = rt->on_change;
+    void *cb_ud = rt->ud;
+    ig_node_t target_btn = rt->btns[idx];
     rt->local_active = idx;
     if (!ig_sig_is_null(rt->active)) ig_sig_set_i32(ctx, rt->active, idx);
     else ig_tabs_sync(ctx, rt);
-    if (rt->on_change) rt->on_change(ctx, idx, rt->ud);
+    if (move_focus && ig_node_is_alive(ctx, target_btn)) {
+        ig_focus_set(ctx, target_btn);
+    }
+    if (on_change && ig_node_is_alive(ctx, target_btn)) on_change(ctx, idx, cb_ud);
 }
 
 static void ig_tab_click(ig_ev_t *ev, void *ud) {
     ig_tab_item_ud_t *it = (ig_tab_item_ud_t *)ud;
-    ig_tabs_select(ev->ctx, it->rt, it->idx);
+    ig_tabs_select(ev->ctx, it->rt, it->idx, false);
 }
 
 static void ig_tab_key(ig_ev_t *ev, void *ud) {
@@ -1061,9 +1088,8 @@ static void ig_tab_key(ig_ev_t *ev, void *ud) {
     else if (ev->key == IG_KEY_HOME)  nxt = 0;
     else if (ev->key == IG_KEY_END)   nxt = (int32_t)it->rt->count - 1;
     else return;
-    ig_tabs_select(ev->ctx, it->rt, nxt);
-    ig_focus_set(ev->ctx, it->rt->btns[nxt]);
     ev->prevent_default = true;
+    ig_tabs_select(ev->ctx, it->rt, nxt, true);
 }
 
 static ig_node_t build_tabs_impl(ig_ctx_t *ctx, const char *const *labels, uint32_t count,
@@ -1305,11 +1331,19 @@ static void ig_select_opt_enter(ig_ev_t *ev, void *ud) {
 
 static void ig_select_choose(ig_ctx_t *ctx, ig_select_rt_t *rt, int32_t idx) {
     if (idx < 0 || (uint32_t)idx >= rt->count) return;
+    ig_node_t trigger = rt->trigger;
+    ig_sig_t open_sig = rt->open_sig;
+    void (*on_change)(ig_ctx_t *, int32_t, void *) = rt->on_change;
+    void *cb_ud = rt->ud;
     rt->hi_idx = idx;
     if (!ig_sig_is_null(rt->selected)) ig_sig_set_i32(ctx, rt->selected, idx);
-    ig_sig_set_bool(ctx, rt->open_sig, false);
-    ig_focus_set(ctx, rt->trigger);
-    if (rt->on_change) rt->on_change(ctx, idx, rt->ud);
+    if (ig_node_is_alive(ctx, trigger)) {
+        ig_sig_set_bool(ctx, open_sig, false);
+    }
+    if (ig_node_is_alive(ctx, trigger)) {
+        ig_focus_set(ctx, trigger);
+    }
+    if (on_change && ig_node_is_alive(ctx, trigger)) on_change(ctx, idx, cb_ud);
 }
 
 static void ig_select_trig_click(ig_ev_t *ev, void *ud) {
@@ -2077,19 +2111,26 @@ static void ig_nav_menu_on_item_click(ig_ev_t *ev, void *ud) {
     ig_nav_menu_rt_t *rt = iu->rt;
     uint32_t idx = iu->index;
     if (idx >= rt->item_count) return;
+    ig_node_t host = rt->host;
     ig_ev_fn fn   = rt->items[idx].on_select;
     void     *cbud = rt->items[idx].ud;
-    const char *ppath = rt->items[idx].prefetch_path;
-    ig_sig_t asig = rt->active_sig;
-    if (iu->from_menu && !ig_sig_is_null(rt->open_sig)) {
-        rt->skip_restore_once = false;
-        ig_sig_set_bool(ev->ctx, rt->open_sig, false);
+    char ppath_buf[256];
+    ppath_buf[0] = '\0';
+    if (rt->items[idx].prefetch_path && rt->items[idx].prefetch_path[0]) {
+        snprintf(ppath_buf, sizeof(ppath_buf), "%s", rt->items[idx].prefetch_path);
     }
-    if (!ig_sig_is_null(asig)) {
+    ig_sig_t asig = rt->active_sig;
+    ig_sig_t osig = rt->open_sig;
+    bool from_menu = iu->from_menu;
+    if (from_menu && !ig_sig_is_null(osig)) {
+        rt->skip_restore_once = false;
+        ig_sig_set_bool(ev->ctx, osig, false);
+    }
+    if (!ig_sig_is_null(asig) && ig_node_is_alive(ev->ctx, host)) {
         ig_sig_set_i32(ev->ctx, asig, (int32_t)idx);
     }
-    if (fn) fn(ev, cbud);
-    else if (ppath && ppath[0] && ev->ctx->router_go) ev->ctx->router_go(ev->ctx, ppath);
+    if (fn && ig_node_is_alive(ev->ctx, host)) fn(ev, cbud);
+    else if (ppath_buf[0] && ev->ctx->router_go) ev->ctx->router_go(ev->ctx, ppath_buf);
 }
 
 static void ig_nav_menu_on_item_prefetch(ig_ev_t *ev, void *ud) {
@@ -3219,8 +3260,11 @@ static void ig_table_row_click(ig_ev_t *ev, void *ud) {
     ig_tbl_ud_t *u = (ig_tbl_ud_t *)ud;
     if (u->idx >= u->rt->row_count) return;
     int32_t orig = (int32_t)u->rt->order[u->idx];
+    ig_node_t row_node = u->rt->row_nodes[u->idx];
+    void (*on_select)(ig_ctx_t *, int32_t, void *) = u->rt->on_select;
+    void *cb_ud = u->rt->ud;
     ig_sig_set_i32(ev->ctx, u->rt->sel_sig, orig);
-    if (u->rt->on_select) u->rt->on_select(ev->ctx, orig, u->rt->ud);
+    if (on_select && ig_node_is_alive(ev->ctx, row_node)) on_select(ev->ctx, orig, cb_ud);
 }
 
 static void ig_table_row_key(ig_ev_t *ev, void *ud) {
@@ -3229,9 +3273,12 @@ static void ig_table_row_key(ig_ev_t *ev, void *ud) {
     if (ev->key == IG_KEY_ENTER || ev->key == IG_KEY_SPACE) {
         if (u->idx < u->rt->row_count) {
             int32_t orig = (int32_t)u->rt->order[u->idx];
-            ig_sig_set_i32(ev->ctx, u->rt->sel_sig, orig);
-            if (u->rt->on_select) u->rt->on_select(ev->ctx, orig, u->rt->ud);
+            ig_node_t row_node = u->rt->row_nodes[u->idx];
+            void (*on_select)(ig_ctx_t *, int32_t, void *) = u->rt->on_select;
+            void *cb_ud = u->rt->ud;
             ev->prevent_default = true;
+            ig_sig_set_i32(ev->ctx, u->rt->sel_sig, orig);
+            if (on_select && ig_node_is_alive(ev->ctx, row_node)) on_select(ev->ctx, orig, cb_ud);
         }
         return;
     }
@@ -3242,10 +3289,15 @@ static void ig_table_row_key(ig_ev_t *ev, void *ud) {
     else if (ev->key == IG_KEY_END)  nxt = (int32_t)u->rt->row_count - 1;
     else return;
     int32_t orig = (int32_t)u->rt->order[nxt];
-    ig_sig_set_i32(ev->ctx, u->rt->sel_sig, orig);
-    ig_focus_set(ev->ctx, u->rt->row_nodes[nxt]);
-    if (u->rt->on_select) u->rt->on_select(ev->ctx, orig, u->rt->ud);
+    ig_node_t target_row = u->rt->row_nodes[nxt];
+    void (*on_select)(ig_ctx_t *, int32_t, void *) = u->rt->on_select;
+    void *cb_ud = u->rt->ud;
     ev->prevent_default = true;
+    ig_sig_set_i32(ev->ctx, u->rt->sel_sig, orig);
+    if (ig_node_is_alive(ev->ctx, target_row)) {
+        ig_focus_set(ev->ctx, target_row);
+    }
+    if (on_select && ig_node_is_alive(ev->ctx, target_row)) on_select(ev->ctx, orig, cb_ud);
 }
 
 ig_node_t ig_build_table(ig_ctx_t *ctx, const ig_table_t *spec) {
@@ -3753,11 +3805,12 @@ static void tree_rebuild_visible(ig_ctx_t *ctx, ig_tree_rt_t *rt) {
         }
         tree_flatten_rec(rt, 0u, 0u);
     }
+    ig_node_t scroll_box = rt->scroll_box;
     IG_BATCH(ctx) {
         ig_sig_set_i32(ctx, rt->vis_count_sig, (int32_t)rt->vis_count);
         ig_sig_set_i32(ctx, rt->rev_sig, ig_sig_get_i32(ctx, rt->rev_sig) + 1);
     }
-    if (rt->vl) ig_virtual_list_sync(ctx, rt->vl);
+    if (ig_node_is_alive(ctx, scroll_box) && rt->vl) ig_virtual_list_sync(ctx, rt->vl);
 }
 
 static uint64_t tree_virt_key(uint32_t index, void *ud) {
@@ -3773,27 +3826,49 @@ static uint64_t tree_virt_key(uint32_t index, void *ud) {
 
 static void tree_on_chev_click(ig_ev_t *ev, void *ud) {
     ig_tree_row_ud_t *u = (ig_tree_row_ud_t *)ud;
-    ig_tree_item_t *it = &u->rt->items[u->item_idx];
+    ig_tree_rt_t *rt = u->rt;
+    ig_tree_item_t *it = &rt->items[u->item_idx];
+    ev->stop_propagation = true;
     if (it->has_children) {
         it->expanded = !it->expanded;
-        if (u->rt->on_toggle) u->rt->on_toggle(ev->ctx, it->id, it->expanded, u->rt->ud);
-        tree_rebuild_visible(ev->ctx, u->rt);
+        uint32_t item_id = it->id;
+        bool expanded = it->expanded;
+        void (*on_toggle)(ig_ctx_t *, uint32_t, bool, void *) = rt->on_toggle;
+        void *cb_ud = rt->ud;
+        ig_node_t scroll_box = rt->scroll_box;
+        tree_rebuild_visible(ev->ctx, rt);
+        if (on_toggle && ig_node_is_alive(ev->ctx, scroll_box)) {
+            on_toggle(ev->ctx, item_id, expanded, cb_ud);
+        }
     }
-    ev->stop_propagation = true;
 }
 
 static void tree_on_row_click(ig_ev_t *ev, void *ud) {
     ig_tree_row_ud_t *u = (ig_tree_row_ud_t *)ud;
-    ig_tree_item_t *it = &u->rt->items[u->item_idx];
-    ig_sig_set_i32(ev->ctx, u->rt->sel_id_sig, (int32_t)it->id);
-    if (it->has_children) {
+    ig_tree_rt_t *rt = u->rt;
+    ig_tree_item_t *it = &rt->items[u->item_idx];
+    uint32_t item_id = it->id;
+    bool has_children = it->has_children;
+    bool expanded = it->expanded;
+    void (*on_toggle)(ig_ctx_t *, uint32_t, bool, void *) = rt->on_toggle;
+    void (*on_activate)(ig_ctx_t *, uint32_t, void *)     = rt->on_activate;
+    void *cb_ud = rt->ud;
+    ig_node_t scroll_box = rt->scroll_box;
+    if (has_children) {
         it->expanded = !it->expanded;
-        if (u->rt->on_toggle) u->rt->on_toggle(ev->ctx, it->id, it->expanded, u->rt->ud);
-    } else if (u->rt->on_activate) {
-        u->rt->on_activate(ev->ctx, it->id, u->rt->ud);
+        expanded = it->expanded;
     }
-    tree_rebuild_visible(ev->ctx, u->rt);
-    ig_focus_set(ev->ctx, u->rt->scroll_box);
+    ig_sig_set_i32(ev->ctx, rt->sel_id_sig, (int32_t)item_id);
+    if (!ig_node_is_alive(ev->ctx, scroll_box)) return;
+    tree_rebuild_visible(ev->ctx, rt);
+    if (!ig_node_is_alive(ev->ctx, scroll_box)) return;
+    ig_focus_set(ev->ctx, scroll_box);
+    if (!ig_node_is_alive(ev->ctx, scroll_box)) return;
+    if (has_children) {
+        if (on_toggle) on_toggle(ev->ctx, item_id, expanded, cb_ud);
+    } else if (on_activate) {
+        on_activate(ev->ctx, item_id, cb_ud);
+    }
 }
 
 static void tree_mount_row(ig_ctx_t *ctx, ig_node_t row_container, uint32_t index, uint64_t key, void *ud) {
@@ -3866,47 +3941,67 @@ static void tree_on_key(ig_ev_t *ev, void *ud) {
     uint32_t ii = rt->vis[cur_v].item_idx;
     ig_tree_item_t *it = &rt->items[ii];
 
+    ig_node_t scroll_box = rt->scroll_box;
     if (ev->key == IG_KEY_DOWN) {
         if (cur_v + 1 < (int32_t)rt->vis_count) {
             ig_sig_set_i32(ev->ctx, rt->sel_id_sig, (int32_t)rt->items[rt->vis[cur_v + 1].item_idx].id);
-            tree_rebuild_visible(ev->ctx, rt);
+            if (ig_node_is_alive(ev->ctx, scroll_box)) tree_rebuild_visible(ev->ctx, rt);
         }
         ev->prevent_default = true;
     } else if (ev->key == IG_KEY_UP) {
         if (cur_v > 0) {
             ig_sig_set_i32(ev->ctx, rt->sel_id_sig, (int32_t)rt->items[rt->vis[cur_v - 1].item_idx].id);
-            tree_rebuild_visible(ev->ctx, rt);
+            if (ig_node_is_alive(ev->ctx, scroll_box)) tree_rebuild_visible(ev->ctx, rt);
         }
         ev->prevent_default = true;
     } else if (ev->key == IG_KEY_RIGHT) {
+        ev->prevent_default = true;
         if (it->has_children && !it->expanded) {
+            uint32_t item_id = it->id;
+            void (*on_toggle)(ig_ctx_t *, uint32_t, bool, void *) = rt->on_toggle;
+            void *cb_ud = rt->ud;
             it->expanded = true;
-            if (rt->on_toggle) rt->on_toggle(ev->ctx, it->id, true, rt->ud);
             tree_rebuild_visible(ev->ctx, rt);
+            if (on_toggle && ig_node_is_alive(ev->ctx, scroll_box)) {
+                on_toggle(ev->ctx, item_id, true, cb_ud);
+            }
         } else if (cur_v + 1 < (int32_t)rt->vis_count && rt->vis[cur_v + 1].depth > rt->vis[cur_v].depth) {
             ig_sig_set_i32(ev->ctx, rt->sel_id_sig, (int32_t)rt->items[rt->vis[cur_v + 1].item_idx].id);
-            tree_rebuild_visible(ev->ctx, rt);
+            if (ig_node_is_alive(ev->ctx, scroll_box)) tree_rebuild_visible(ev->ctx, rt);
         }
-        ev->prevent_default = true;
     } else if (ev->key == IG_KEY_LEFT) {
+        ev->prevent_default = true;
         if (it->has_children && it->expanded) {
+            uint32_t item_id = it->id;
+            void (*on_toggle)(ig_ctx_t *, uint32_t, bool, void *) = rt->on_toggle;
+            void *cb_ud = rt->ud;
             it->expanded = false;
-            if (rt->on_toggle) rt->on_toggle(ev->ctx, it->id, false, rt->ud);
             tree_rebuild_visible(ev->ctx, rt);
+            if (on_toggle && ig_node_is_alive(ev->ctx, scroll_box)) {
+                on_toggle(ev->ctx, item_id, false, cb_ud);
+            }
         } else if (it->parent_id != 0u) {
             ig_sig_set_i32(ev->ctx, rt->sel_id_sig, (int32_t)it->parent_id);
-            tree_rebuild_visible(ev->ctx, rt);
+            if (ig_node_is_alive(ev->ctx, scroll_box)) tree_rebuild_visible(ev->ctx, rt);
         }
-        ev->prevent_default = true;
     } else if (ev->key == IG_KEY_ENTER) {
-        if (it->has_children) {
-            it->expanded = !it->expanded;
-            if (rt->on_toggle) rt->on_toggle(ev->ctx, it->id, it->expanded, rt->ud);
-            tree_rebuild_visible(ev->ctx, rt);
-        } else if (rt->on_activate) {
-            rt->on_activate(ev->ctx, it->id, rt->ud);
-        }
         ev->prevent_default = true;
+        if (it->has_children) {
+            uint32_t item_id = it->id;
+            it->expanded = !it->expanded;
+            bool expanded = it->expanded;
+            void (*on_toggle)(ig_ctx_t *, uint32_t, bool, void *) = rt->on_toggle;
+            void *cb_ud = rt->ud;
+            tree_rebuild_visible(ev->ctx, rt);
+            if (on_toggle && ig_node_is_alive(ev->ctx, scroll_box)) {
+                on_toggle(ev->ctx, item_id, expanded, cb_ud);
+            }
+        } else if (rt->on_activate) {
+            uint32_t item_id = it->id;
+            void (*on_activate)(ig_ctx_t *, uint32_t, void *) = rt->on_activate;
+            void *cb_ud = rt->ud;
+            on_activate(ev->ctx, item_id, cb_ud);
+        }
     }
 }
 
@@ -4034,9 +4129,12 @@ static void ig_dnd_refresh_labels(ig_ctx_t *ctx, ig_dnd_rt_t *rt) {
     }
 }
 
-static void ig_dnd_move_item(ig_ctx_t *ctx, ig_dnd_rt_t *rt, int32_t from, int32_t to) {
+static void ig_dnd_move_item(ig_ctx_t *ctx, ig_dnd_rt_t *rt, int32_t from, int32_t to, bool focus_dst) {
     if (from < 0 || to < 0 || from == to ||
         (uint32_t)from >= rt->count || (uint32_t)to >= rt->count) return;
+    void (*on_reorder)(ig_ctx_t *, uint32_t, uint32_t, void *) = rt->on_reorder;
+    void *cb_ud = rt->ud;
+    ig_node_t dst_row = rt->rows[to];
     const char *moved = rt->items[from];
     if (from < to) {
         for (int32_t i = from; i < to; i++) rt->items[i] = rt->items[i + 1];
@@ -4044,7 +4142,13 @@ static void ig_dnd_move_item(ig_ctx_t *ctx, ig_dnd_rt_t *rt, int32_t from, int32
         for (int32_t i = from; i > to; i--) rt->items[i] = rt->items[i - 1];
     }
     rt->items[to] = moved;
-    if (rt->on_reorder) rt->on_reorder(ctx, (uint32_t)from, (uint32_t)to, rt->ud);
+    ig_dnd_refresh_labels(ctx, rt);
+    if (focus_dst && ig_node_is_alive(ctx, dst_row)) {
+        ig_focus_set(ctx, dst_row);
+    }
+    if (on_reorder && ig_node_is_alive(ctx, dst_row)) {
+        on_reorder(ctx, (uint32_t)from, (uint32_t)to, cb_ud);
+    }
 }
 
 static void ig_dnd_row_key(ig_ev_t *ev, void *ud) {
@@ -4075,16 +4179,14 @@ static void ig_dnd_row_key(ig_ev_t *ev, void *ud) {
             return;
         }
         bool reorder = ((ev->mods & IG_MOD_ALT) != 0u) || (rt->kb_grab_idx == slot);
+        ev->prevent_default  = true;
+        ev->stop_propagation = true;
         if (reorder) {
             if (rt->kb_grab_idx == slot) rt->kb_grab_idx = dst;
-            ig_dnd_move_item(ev->ctx, rt, slot, dst);
-            ig_dnd_refresh_labels(ev->ctx, rt);
-            ig_focus_set(ev->ctx, rt->rows[dst]);
+            ig_dnd_move_item(ev->ctx, rt, slot, dst, true);
         } else {
             ig_focus_set(ev->ctx, rt->rows[dst]);
         }
-        ev->prevent_default  = true;
-        ev->stop_propagation = true;
     }
 }
 
@@ -4187,16 +4289,10 @@ static void ig_dnd_on_end(ig_ev_t *ev, void *ud) {
 
     if (from >= 0 && to >= 0 && from != to &&
         (uint32_t)from < rt->count && (uint32_t)to < rt->count) {
-        const char *moved = rt->items[from];
-        if (from < to) {
-            for (int32_t i = from; i < to; i++) rt->items[i] = rt->items[i + 1];
-        } else {
-            for (int32_t i = from; i > to; i--) rt->items[i] = rt->items[i - 1];
-        }
-        rt->items[to] = moved;
-        if (rt->on_reorder) rt->on_reorder(ev->ctx, (uint32_t)from, (uint32_t)to, rt->ud);
+        ig_dnd_move_item(ev->ctx, rt, from, to, false);
+    } else {
+        ig_dnd_refresh_labels(ev->ctx, rt);
     }
-    ig_dnd_refresh_labels(ev->ctx, rt);
 }
 
 ig_node_t ig_build_dnd_list(ig_ctx_t *ctx, const ig_dnd_list_t *spec) {
@@ -6050,9 +6146,10 @@ static void pal_row_enter(ig_ev_t *ev, void *ud) {
 
 static void pal_execute_row(ig_palette_t *p, uint32_t row_idx) {
     if (row_idx >= p->match_count) return;
+    ig_ctx_t *ctx = p->ctx;
     ig_pal_cmd_t c = p->cmds[p->matches[row_idx].cmd_idx];
     ig_palette_close(p);
-    if (c.fn) c.fn(p->ctx, c.id, c.ud);
+    if (c.fn) c.fn(ctx, c.id, c.ud);
 }
 
 static void pal_on_query_change(ig_ctx_t *ctx, ig_doc_t doc, void *ud) {
@@ -7497,10 +7594,12 @@ static void shader_canvas_key_cb(ig_ev_t *ev, void *ud) {
     if (!ev || !ud) return;
     if (ev->key == IG_KEY_ENTER || ev->key == IG_KEY_SPACE) {
         sc_key_box_t *box = (sc_key_box_t *)ud;
-        if (box->fn) {
-            box->fn(ev, box->ud);
+        ig_ev_fn fn = box->fn;
+        void *cb_ud = box->ud;
+        if (fn) {
             ev->stop_propagation = true;
             ev->prevent_default  = true;
+            fn(ev, cb_ud);
         }
     }
 }
@@ -8364,6 +8463,11 @@ static void ig_ta_move_vert(ig_ctx_t *ctx, ig_ta_rt_t *rt, int delta_rows, bool 
 static void ig_ta_on_key(ig_ev_t *ev, void *ud) {
     ig_ta_rt_t *rt = (ig_ta_rt_t *)ud;
     if (rt->disabled) return;
+    ig_node_t box = rt->box;
+    ig_doc_t  doc = rt->doc;
+    ig_text_change_fn on_change = rt->on_change;
+    ig_text_change_fn on_submit = rt->on_submit;
+    void *cb_ud = rt->ud;
     bool shift = (ev->mods & IG_MOD_SHIFT) != 0u;
     bool ctrl  = (ev->mods & IG_MOD_CTRL)  != 0u;
     uint32_t k = ev->key;
@@ -8371,7 +8475,7 @@ static void ig_ta_on_key(ig_ev_t *ev, void *ud) {
     if (ch >= 'A' && ch <= 'Z') ch = ch - 'A' + 'a';
 
     if (k == IG_KEY_ESCAPE) {
-        ig_doc_clear_preedit(ev->ctx, rt->doc);
+        ig_doc_clear_preedit(ev->ctx, doc);
         ig_focus_clear(ev->ctx);
         ev->prevent_default = true;
         return;
@@ -8379,45 +8483,49 @@ static void ig_ta_on_key(ig_ev_t *ev, void *ud) {
     if (k == IG_KEY_ENTER) {
         bool do_submit = rt->submit_on_enter ? (!shift) : ctrl;
         if (do_submit) {
-            if (rt->on_submit) rt->on_submit(ev->ctx, rt->doc, rt->ud);
             ev->prevent_default = true;
+            if (on_submit) on_submit(ev->ctx, doc, cb_ud);
             return;
         }
         if (!rt->read_only) {
             rt->has_pref_x = false;
-            if (ig_doc_insert_at_cursor(ev->ctx, rt->doc, "\n", 1u, ev->time_ms) && rt->on_change) {
-                rt->on_change(ev->ctx, rt->doc, rt->ud);
-            }
             ev->prevent_default = true;
+            if (ig_doc_insert_at_cursor(ev->ctx, doc, "\n", 1u, ev->time_ms) &&
+                on_change && ig_node_is_alive(ev->ctx, box)) {
+                on_change(ev->ctx, doc, cb_ud);
+            }
         }
         return;
     }
     if (ctrl) {
-        if (ch == 'a') { rt->has_pref_x = false; ig_doc_select_all(ev->ctx, rt->doc); ev->prevent_default = true; return; }
-        if (ch == 'c') { (void)ig_doc_copy(ev->ctx, rt->doc); ev->prevent_default = true; return; }
+        if (ch == 'a') { rt->has_pref_x = false; ig_doc_select_all(ev->ctx, doc); ev->prevent_default = true; return; }
+        if (ch == 'c') { (void)ig_doc_copy(ev->ctx, doc); ev->prevent_default = true; return; }
         if (ch == 'x' && !rt->read_only) {
             rt->has_pref_x = false;
-            if (ig_doc_cut(ev->ctx, rt->doc, ev->time_ms) && rt->on_change) rt->on_change(ev->ctx, rt->doc, rt->ud);
             ev->prevent_default = true;
+            if (ig_doc_cut(ev->ctx, doc, ev->time_ms) &&
+                on_change && ig_node_is_alive(ev->ctx, box)) on_change(ev->ctx, doc, cb_ud);
             return;
         }
         if (ch == 'v' && !rt->read_only) {
             rt->has_pref_x = false;
-            if (ig_doc_paste(ev->ctx, rt->doc, ev->time_ms) && rt->on_change) rt->on_change(ev->ctx, rt->doc, rt->ud);
             ev->prevent_default = true;
+            if (ig_doc_paste(ev->ctx, doc, ev->time_ms) &&
+                on_change && ig_node_is_alive(ev->ctx, box)) on_change(ev->ctx, doc, cb_ud);
             return;
         }
         if (ch == 'z' && !rt->read_only) {
             rt->has_pref_x = false;
-            bool ok = shift ? ig_doc_redo(ev->ctx, rt->doc) : ig_doc_undo(ev->ctx, rt->doc);
-            if (ok && rt->on_change) rt->on_change(ev->ctx, rt->doc, rt->ud);
             ev->prevent_default = true;
+            bool ok = shift ? ig_doc_redo(ev->ctx, doc) : ig_doc_undo(ev->ctx, doc);
+            if (ok && on_change && ig_node_is_alive(ev->ctx, box)) on_change(ev->ctx, doc, cb_ud);
             return;
         }
         if (ch == 'y' && !rt->read_only) {
             rt->has_pref_x = false;
-            if (ig_doc_redo(ev->ctx, rt->doc) && rt->on_change) rt->on_change(ev->ctx, rt->doc, rt->ud);
             ev->prevent_default = true;
+            if (ig_doc_redo(ev->ctx, doc) &&
+                on_change && ig_node_is_alive(ev->ctx, box)) on_change(ev->ctx, doc, cb_ud);
             return;
         }
     }
@@ -8425,12 +8533,12 @@ static void ig_ta_on_key(ig_ev_t *ev, void *ud) {
     switch (k) {
         case IG_KEY_LEFT:
             rt->has_pref_x = false;
-            ig_doc_move_left(ev->ctx, rt->doc, ctrl, shift);
+            ig_doc_move_left(ev->ctx, doc, ctrl, shift);
             ev->prevent_default = true;
             return;
         case IG_KEY_RIGHT:
             rt->has_pref_x = false;
-            ig_doc_move_right(ev->ctx, rt->doc, ctrl, shift);
+            ig_doc_move_right(ev->ctx, doc, ctrl, shift);
             ev->prevent_default = true;
             return;
         case IG_KEY_UP:
@@ -8452,36 +8560,38 @@ static void ig_ta_on_key(ig_ev_t *ev, void *ud) {
         case IG_KEY_HOME:
             rt->has_pref_x = false;
             if (ctrl || rt->line_count == 0u) {
-                ig_doc_move_home(ev->ctx, rt->doc, ctrl, shift);
+                ig_doc_move_home(ev->ctx, doc, ctrl, shift);
             } else {
-                uint32_t vr = ta_pos_to_vrow(rt, ig_doc_cursor(ev->ctx, rt->doc));
-                ig_doc_set_cursor(ev->ctx, rt->doc, rt->lines[vr].byte_start, shift);
+                uint32_t vr = ta_pos_to_vrow(rt, ig_doc_cursor(ev->ctx, doc));
+                ig_doc_set_cursor(ev->ctx, doc, rt->lines[vr].byte_start, shift);
             }
             ev->prevent_default = true;
             return;
         case IG_KEY_END:
             rt->has_pref_x = false;
             if (ctrl || rt->line_count == 0u) {
-                ig_doc_move_end(ev->ctx, rt->doc, ctrl, shift);
+                ig_doc_move_end(ev->ctx, doc, ctrl, shift);
             } else {
-                uint32_t vr = ta_pos_to_vrow(rt, ig_doc_cursor(ev->ctx, rt->doc));
-                ig_doc_set_cursor(ev->ctx, rt->doc, rt->lines[vr].byte_end, shift);
+                uint32_t vr = ta_pos_to_vrow(rt, ig_doc_cursor(ev->ctx, doc));
+                ig_doc_set_cursor(ev->ctx, doc, rt->lines[vr].byte_end, shift);
             }
             ev->prevent_default = true;
             return;
         case IG_KEY_BACKSPACE:
             rt->has_pref_x = false;
-            if (!rt->read_only && ig_doc_backspace(ev->ctx, rt->doc, ctrl, ev->time_ms) && rt->on_change) {
-                rt->on_change(ev->ctx, rt->doc, rt->ud);
-            }
             ev->prevent_default = true;
+            if (!rt->read_only && ig_doc_backspace(ev->ctx, doc, ctrl, ev->time_ms) &&
+                on_change && ig_node_is_alive(ev->ctx, box)) {
+                on_change(ev->ctx, doc, cb_ud);
+            }
             return;
         case IG_KEY_DELETE:
             rt->has_pref_x = false;
-            if (!rt->read_only && ig_doc_delete_forward(ev->ctx, rt->doc, ctrl, ev->time_ms) && rt->on_change) {
-                rt->on_change(ev->ctx, rt->doc, rt->ud);
-            }
             ev->prevent_default = true;
+            if (!rt->read_only && ig_doc_delete_forward(ev->ctx, doc, ctrl, ev->time_ms) &&
+                on_change && ig_node_is_alive(ev->ctx, box)) {
+                on_change(ev->ctx, doc, cb_ud);
+            }
             return;
         default:
             /* Leave Tab unhandled so WCAG 2.1.2 keyboard navigation moves cleanly to sibling controls */
@@ -8492,6 +8602,10 @@ static void ig_ta_on_key(ig_ev_t *ev, void *ud) {
 static void ig_ta_on_text(ig_ev_t *ev, void *ud) {
     ig_ta_rt_t *rt = (ig_ta_rt_t *)ud;
     if (rt->disabled || rt->read_only || !ev->text[0]) return;
+    ig_node_t box = rt->box;
+    ig_doc_t  doc = rt->doc;
+    ig_text_change_fn on_change = rt->on_change;
+    void *cb_ud = rt->ud;
     rt->has_pref_x = false;
     ig_str_buf_t norm;
     ig_str_buf_init(&norm, ev->ctx->alloc);
@@ -8503,9 +8617,9 @@ static void ig_ta_on_text(ig_ev_t *ev, void *ud) {
         }
     }
     if (norm.len > 0u) {
-        ig_doc_commit_preedit(ev->ctx, rt->doc, ig_str_buf_cstr(&norm), ev->time_ms);
-        if (rt->on_change) rt->on_change(ev->ctx, rt->doc, rt->ud);
+        ig_doc_commit_preedit(ev->ctx, doc, ig_str_buf_cstr(&norm), ev->time_ms);
         ev->prevent_default = true;
+        if (on_change && ig_node_is_alive(ev->ctx, box)) on_change(ev->ctx, doc, cb_ud);
     }
     ig_str_buf_free(&norm);
 }

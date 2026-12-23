@@ -1219,6 +1219,101 @@ static void home_hero_sync_effect(ig_ctx_t *ctx, void *ud) {
     }
 }
 
+typedef struct {
+    site_app_t *app;
+    ig_node_t   scroll_node;
+    ig_node_t   outer_col;
+    ig_node_t   hero_glass;
+    ig_node_t   eyebrow_pill;
+    ig_node_t   sb_link;
+    ig_node_t   hero_title_col;
+    ig_node_t   editorial_col;
+    ig_node_t   cli_card;
+    ig_node_t   agents_card;
+    ig_node_t   footer_row;
+    ig_node_t   section_h2[4];
+    bool        is_compact;
+} home_bp_rt_t;
+
+static void home_bp_sync_effect(ig_ctx_t *ctx, void *ud) {
+    home_bp_rt_t *rt = (home_bp_rt_t *)ud;
+    if (!ctx || !rt || !rt->app || !ig_node_is_alive(ctx, rt->scroll_node)) return;
+    (void)ig_sig_get_i32(ctx, ig_win_size_signal(ctx, rt->app->win));
+    (void)ig_sig_get_i32(ctx, ig_theme_signal(ctx));
+    bool compact = (ig_node_breakpoint(ctx, rt->scroll_node) <= IG_BP_SM);
+    if (compact == rt->is_compact) return;
+    rt->is_compact = compact;
+
+    {
+        ig_layout_in_t li = *ig_node_get_layout(ctx, rt->scroll_node);
+        li.pad = compact ? ig_pad_trbl_rem(1.0f, 0.55f, 2.0f, 0.55f)
+                         : ig_pad_trbl_rem(2.0f, 1.50f, 3.25f, 1.50f);
+        ig_node_set_layout(ctx, rt->scroll_node, &li);
+    }
+    if (ig_node_is_alive(ctx, rt->outer_col)) {
+        ig_layout_in_t li = *ig_node_get_layout(ctx, rt->outer_col);
+        li.gap_x = ig_rem(compact ? 2.0f : 3.25f);
+        li.gap_y = li.gap_x;
+        ig_node_set_layout(ctx, rt->outer_col, &li);
+    }
+    if (ig_node_is_alive(ctx, rt->hero_glass)) {
+        ig_layout_in_t li = *ig_node_get_layout(ctx, rt->hero_glass);
+        li.pad   = compact ? ig_pad_xy_rem(1.10f, 1.45f)
+                           : ig_pad_trbl_rem(2.30f, 3.00f, 1.85f, 3.00f);
+        li.gap_x = ig_rem(compact ? 0.95f : 1.25f);
+        li.gap_y = li.gap_x;
+        ig_node_set_layout(ctx, rt->hero_glass, &li);
+    }
+    if (ig_node_is_alive(ctx, rt->eyebrow_pill)) {
+        ig_layout_in_t li = *ig_node_get_layout(ctx, rt->eyebrow_pill);
+        li.gap_x = ig_rem(compact ? 0.26f : 0.40f);
+        li.gap_y = li.gap_x;
+        li.pad   = compact ? ig_pad_trbl_rem(0.18f, 0.25f, 0.18f, 0.52f)
+                           : ig_pad_trbl_rem(0.22f, 0.35f, 0.22f, 0.72f);
+        ig_node_set_layout(ctx, rt->eyebrow_pill, &li);
+    }
+    if (ig_node_is_alive(ctx, rt->sb_link)) {
+        ig_layout_in_t li = *ig_node_get_layout(ctx, rt->sb_link);
+        li.pad = ig_pad_xy_rem(compact ? 0.30f : 0.42f, 0.12f);
+        ig_node_set_layout(ctx, rt->sb_link, &li);
+    }
+    if (ig_node_is_alive(ctx, rt->hero_title_col)) {
+        ig_layout_in_t li = *ig_node_get_layout(ctx, rt->hero_title_col);
+        li.gap_x = ig_rem(compact ? 0.35f : 0.50f);
+        li.gap_y = li.gap_x;
+        ig_node_set_layout(ctx, rt->hero_title_col, &li);
+    }
+    if (ig_node_is_alive(ctx, rt->editorial_col)) {
+        ig_layout_in_t li = *ig_node_get_layout(ctx, rt->editorial_col);
+        li.gap_x = ig_rem(compact ? 2.0f : 3.25f);
+        li.gap_y = li.gap_x;
+        ig_node_set_layout(ctx, rt->editorial_col, &li);
+    }
+    if (ig_node_is_alive(ctx, rt->cli_card)) {
+        ig_layout_in_t li = *ig_node_get_layout(ctx, rt->cli_card);
+        li.pad = ig_pad_rem(compact ? 1.0f : 1.35f);
+        ig_node_set_layout(ctx, rt->cli_card, &li);
+    }
+    if (ig_node_is_alive(ctx, rt->agents_card)) {
+        ig_layout_in_t li = *ig_node_get_layout(ctx, rt->agents_card);
+        li.pad = ig_pad_xy_rem(compact ? 0.65f : 1.05f, compact ? 0.75f : 0.95f);
+        ig_node_set_layout(ctx, rt->agents_card, &li);
+    }
+    if (ig_node_is_alive(ctx, rt->footer_row)) {
+        ig_layout_in_t li = *ig_node_get_layout(ctx, rt->footer_row);
+        li.gap_x = ig_rem(compact ? 0.55f : 0.90f);
+        li.gap_y = li.gap_x;
+        ig_node_set_layout(ctx, rt->footer_row, &li);
+    }
+    for (uint32_t i = 0u; i < 4u; i++) {
+        if (ig_node_is_alive(ctx, rt->section_h2[i])) {
+            ig_node_set_text_style(ctx, rt->section_h2[i],
+                                   compact ? IG_TYPE_H2 : IG_TYPE_H1,
+                                   IG_TOK_FG_PRIMARY, ig_rgba(0.0f, 0.0f, 0.0f, 0.0f), true);
+        }
+    }
+}
+
 static void home_on_link_enter(ig_ev_t *ev, void *ud) {
     (void)ud;
     if (!ev || !ev->ctx || !ig_node_is_alive(ev->ctx, ev->current_target)) return;
@@ -1531,6 +1626,11 @@ static void home_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
 
     static const char *const k_peer_opts[4] = { "vs. GPUI", "vs. Qt 6", "vs. React", "vs. SolidJS" };
     ig_node_t play_card_node = IG_NODE_NULL;
+    home_bp_rt_t *bp_rt = (home_bp_rt_t *)ig_scope_calloc(ctx, 1u, sizeof(home_bp_rt_t));
+    if (bp_rt) {
+        bp_rt->app        = app;
+        bp_rt->is_compact = compact;
+    }
 
     IG_MOUNT(ctx, parent) {
         IG_SCROLL(&(ig_scroll_t){
@@ -1538,7 +1638,9 @@ static void home_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
             .pad = compact ? ig_pad_trbl_rem(1.0f, 0.55f, 2.0f, 0.55f)
                            : ig_pad_trbl_rem(2.0f, 1.50f, 3.25f, 1.50f),
         }) {
+            if (bp_rt) bp_rt->scroll_node = ig_builder_parent(ctx);
             IG_COL(&(ig_col_t){ .gap = ig_rem(compact ? 2.0f : 3.25f), .align_x = IG_CENTER, .w = ig_pct(100.0f) }) {
+                if (bp_rt) bp_rt->outer_col = ig_builder_parent(ctx);
 
                 /* ── 1. CENTERED FLOATING FROSTED HERO CARD (1:1 Stonebreak Core Stitch) ── */
                 home_hero_rt_t *hero_rt = (home_hero_rt_t *)ig_scope_calloc(ctx, 1u, sizeof(home_hero_rt_t));
@@ -1557,6 +1659,7 @@ static void home_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                     .role   = IG_A11Y_ROLE_REGION, .a11y_label = "Igni Hero",
                 }) {
                     if (hero_rt) hero_rt->hero_glass = ig_builder_parent(ctx);
+                    if (bp_rt)   bp_rt->hero_glass   = ig_builder_parent(ctx);
 
                     /* Centered Liquid-Glass Eyebrow Pill + Subtle Motion Toggle */
                     IG_BOX(&(ig_box_t){
@@ -1569,6 +1672,7 @@ static void home_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                                     .border_w = 0.0f, .radius_rem = 9.0f, .elev = IG_ELEV_1,
                                     .inner_rim = 0.18f, .tactile_sheen = true },
                     }) {
+                        if (bp_rt) bp_rt->eyebrow_pill = ig_builder_parent(ctx);
                         IG_BOX(&(ig_box_t){
                             .layout = { .w = ig_rem(0.42f), .h = ig_rem(0.42f), .no_shrink = true },
                             .style  = { .bg_tok = IG_TOK_ACCENT, .radius_rem = 0.25f },
@@ -1580,6 +1684,7 @@ static void home_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                             .on_click   = home_on_open_stonebreak,
                             .ud         = app,
                         });
+                        if (bp_rt) bp_rt->sb_link = sb_link;
                         {
                             ig_layout_in_t sbli = *ig_node_get_layout(ctx, sb_link);
                             sbli.pad           = ig_pad_xy_rem(compact ? 0.30f : 0.42f, 0.12f);
@@ -1655,6 +1760,7 @@ static void home_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                                     .gap = ig_rem(compact ? 0.35f : 0.50f),
                                     .w = ig_pct(100.0f), .max_w = ig_rem(58.0f) },
                     }) {
+                        if (bp_rt) bp_rt->hero_title_col = ig_builder_parent(ctx);
                         static const char k_hero_h1[] = "Zero runtime native & web UI.";
 
                         ig_node_t h_title_lg = IG_TEXT(
@@ -1868,6 +1974,7 @@ static void home_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                                 .role = compact ? IG_TYPE_H2 : IG_TYPE_H1,
                                 .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true,
                             });
+                            if (bp_rt) bp_rt->section_h2[0] = h2;
                             ig_a11y_set_role(ctx, h2, IG_A11Y_ROLE_HEADING);
                             ig_a11y_set_heading_level(ctx, h2, 2u);
                             IG_TEXT("A real C11 compiler runs locally right here \xE2\x80\x94 edit the code below to compile and hot-swap live GPU UI in milliseconds, with zero server.",
@@ -1944,6 +2051,7 @@ static void home_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                     .layout = { .dir = IG_DIR_COL, .gap = ig_rem(compact ? 2.0f : 3.25f),
                                 .w = ig_pct(100.0f), .max_w = ig_rem(66.0f) },
                 }) {
+                    if (bp_rt) bp_rt->editorial_col = ig_builder_parent(ctx);
 
                     /* ── 3. ARCHITECTURE BENCHMARKS / HOW IGNI COMPARES (Right-Aligned Pill Segmented) ── */
                     IG_COL(&(ig_col_t){ .gap = ig_rem(1.10f), .w = ig_pct(100.0f) }) {
@@ -1959,6 +2067,7 @@ static void home_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                                     .role = compact ? IG_TYPE_H2 : IG_TYPE_H1,
                                     .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true,
                                 });
+                                if (bp_rt) bp_rt->section_h2[1] = h2;
                                 ig_a11y_set_role(ctx, h2, IG_A11Y_ROLE_HEADING);
                                 ig_a11y_set_heading_level(ctx, h2, 2u);
                             }
@@ -1981,6 +2090,7 @@ static void home_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                                 .role = compact ? IG_TYPE_H2 : IG_TYPE_H1,
                                 .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true,
                             });
+                            if (bp_rt) bp_rt->section_h2[2] = h2;
                             ig_a11y_set_role(ctx, h2, IG_A11Y_ROLE_HEADING);
                             ig_a11y_set_heading_level(ctx, h2, 2u);
                         }
@@ -2156,7 +2266,7 @@ static void home_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
 
                     /* ── 5. CRAFT PILLARS (Borderless Translucent Cards over Ambient Backdrop) ── */
                     IG_GRID(&(ig_grid_t){
-                        .cols = compact ? "1fr" : "repeat(auto-fit, minmax(18rem, 1fr))",
+                        .cols = "repeat(auto-fit, minmax(18rem, 1fr))",
                         .gap  = ig_rem(1.10f),
                     }) {
                         IG_CARD(&(ig_card_t){
@@ -2295,6 +2405,7 @@ static void home_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                                 .role = compact ? IG_TYPE_H2 : IG_TYPE_H1,
                                 .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true,
                             });
+                            if (bp_rt) bp_rt->section_h2[3] = h2;
                             ig_a11y_set_role(ctx, h2, IG_A11Y_ROLE_HEADING);
                             ig_a11y_set_heading_level(ctx, h2, 2u);
                             IG_TEXT(
@@ -2313,6 +2424,7 @@ static void home_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                                         .backdrop_blur = 20.0f },
                             .role   = IG_A11Y_ROLE_REGION, .a11y_label = "Unified igni CLI showcase",
                         }) {
+                            if (bp_rt) bp_rt->cli_card = ig_builder_parent(ctx);
                             IG_ROW(&(ig_row_t){
                                 .w = ig_pct(100.0f), .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER,
                                 .wrap = true, .gap = ig_rem(0.65f),
@@ -2344,7 +2456,7 @@ static void home_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                             }
 
                             IG_GRID(&(ig_grid_t){
-                                .cols = compact ? "1fr" : "1fr 1fr",
+                                .cols = "repeat(auto-fit, minmax(16rem, 1fr))",
                                 .gap  = ig_rem(0.45f),
                             }) {
                                 #define HOME_CLI_CMD_(name, usage, cli_sum, site_sum)  "igni " #name,
@@ -2383,6 +2495,7 @@ static void home_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                                 extern void site_home_mount_igni_agents_(ig_ctx_t *c, site_app_t *a,
                                                                          ig_node_t p, bool is_compact);
                                 site_home_mount_igni_agents_(ctx, app, ig_builder_parent(ctx), compact);
+                                if (bp_rt) bp_rt->agents_card = ig_node_last_child(ctx, ig_builder_parent(ctx));
                             }
 
                             site_build_code_card_lang(ctx, app, "Quickstart Workflow",
@@ -2412,6 +2525,7 @@ static void home_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                             .wrap = true, .align_x = IG_CENTER, .align_y = IG_CENTER,
                             .w = ig_pct(100.0f),
                         }) {
+                            if (bp_rt) bp_rt->footer_row = ig_builder_parent(ctx);
                             IG_TEXT("\xC2\xA9 2026 Stonebreak Labs", &(ig_text_t){
                                 .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY,
                                 .wrap = true, .align = IG_TEXT_CENTER,
@@ -2485,6 +2599,9 @@ static void home_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
     }
     if (play_rt) {
         (void)ig_effect_create(ctx, home_play_layout_sync, play_rt);
+    }
+    if (bp_rt) {
+        (void)ig_effect_create(ctx, home_bp_sync_effect, bp_rt);
     }
 }
 

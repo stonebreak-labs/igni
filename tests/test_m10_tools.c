@@ -608,6 +608,53 @@ static void test_init_templates(void) {
         proc_res_t rmq2 = run_exec(rm_q); proc_free(&rmq2);
         proc_res_t rm2  = run_exec(rm_b); proc_free(&rm2);
     }
+
+    /* Round 2 P1-1: Block Makefile/shell command injection via --igni-dir & reject overlong target_dir */
+    {
+        const char *pwn_dir  = "/tmp/ig_m10_pwn_out";
+        const char *pwn_file = "/tmp/ig_pwn_test";
+        char *rm_pwn[] = { "rm", "-rf", (char *)pwn_dir, (char *)pwn_file, NULL };
+        proc_res_t rm1 = run_exec(rm_pwn); proc_free(&rm1);
+
+        char *av_inj[] = {
+            "./bin/igni", "init", "hello", (char *)pwn_dir,
+            "--igni-dir", "$(shell touch /tmp/ig_pwn_test)",
+            "--json", NULL
+        };
+        proc_res_t ri = run_exec(av_inj);
+        CHECK(ri.rc != 0 && ri.out && is_valid_json(ri.out) &&
+              strstr(ri.out, "\"ok\":false") != NULL &&
+              !file_exists(pwn_file) &&
+              !file_exists("/tmp/ig_m10_pwn_out/Makefile"),
+              "P1-1: igni init rejects --igni-dir '$(shell touch /tmp/ig_pwn_test)' cleanly with 0 pwn file created");
+        if (ri.rc == 0 && ri.out) fprintf(stderr, "init injection output:\n%s\n", ri.out);
+        proc_free(&ri);
+
+        char *av_semi[] = {
+            "./bin/igni", "init", "hello", (char *)pwn_dir,
+            "--igni-dir", "/tmp/bad;touch /tmp/ig_pwn_test",
+            "--json", NULL
+        };
+        proc_res_t rs = run_exec(av_semi);
+        CHECK(rs.rc != 0 && rs.out && is_valid_json(rs.out) &&
+              strstr(rs.out, "\"ok\":false") != NULL &&
+              !file_exists(pwn_file),
+              "P1-1: igni init rejects semicolon metacharacter in --igni-dir");
+        proc_free(&rs);
+
+        char long_dir[600];
+        memcpy(long_dir, "/tmp/ig_long_", 13u);
+        memset(long_dir + 13u, 'a', 520u);
+        long_dir[533] = '\0';
+        char *av_long[] = { "./bin/igni", "init", "hello", long_dir, "--json", NULL };
+        proc_res_t rl = run_exec(av_long);
+        CHECK(rl.rc != 0 && rl.out && is_valid_json(rl.out) &&
+              strstr(rl.out, "\"ok\":false") != NULL,
+              "P1-1: igni init rejects >511-byte target_dir instead of silently truncating");
+        proc_free(&rl);
+
+        proc_res_t rm2 = run_exec(rm_pwn); proc_free(&rm2);
+    }
 }
 
 /* ==================== 5. ignite-ui-audit ==================== */

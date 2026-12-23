@@ -1,0 +1,5 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://igni.stonebreak.dev/sitemap.xml
+Agentmap: https://igni.stonebreak.dev/.well-known/ard.json

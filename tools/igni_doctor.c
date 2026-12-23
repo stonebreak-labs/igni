@@ -527,6 +527,12 @@ static const char *find_js_listener_body(const char *js, const char *event_name,
                             while (*cur && *cur != '\n') cur++;
                             continue;
                         }
+                        if (*cur == '/' && cur[1] == '*') {
+                            cur += 2;
+                            while (*cur && !(cur[0] == '*' && cur[1] == '/')) cur++;
+                            if (*cur) cur += 2;
+                            continue;
+                        }
                         if (*cur == '"' || *cur == '\'' || *cur == '`') {
                             char quote = *cur++;
                             while (*cur && *cur != quote) {
@@ -556,13 +562,180 @@ static const char *find_js_listener_body(const char *js, const char *event_name,
     return NULL;
 }
 
+static const char *js_skip_ws(const char *p, const char *end) {
+    while (p < end && (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n')) p++;
+    return p;
+}
+
+static bool js_skip_trivia(const char **pp, const char *end) {
+    const char *p = *pp;
+    if (p + 1 < end && p[0] == '/' && p[1] == '/') {
+        p += 2;
+        while (p < end && *p != '\n') p++;
+        *pp = p;
+        return true;
+    }
+    if (p + 1 < end && p[0] == '/' && p[1] == '*') {
+        p += 2;
+        while (p + 1 < end && !(p[0] == '*' && p[1] == '/')) p++;
+        if (p + 1 < end) p += 2;
+        else p = end;
+        *pp = p;
+        return true;
+    }
+    if (p < end && (*p == '"' || *p == '\'' || *p == '`')) {
+        char q = *p++;
+        while (p < end && *p != q) {
+            if (*p == '\\' && p + 1 < end) p += 2;
+            else p++;
+        }
+        if (p < end && *p == q) p++;
+        *pp = p;
+        return true;
+    }
+    return false;
+}
+
 static const char *find_code_substr(const char *buf, const char *end, const char *needle) {
     size_t nlen = strlen(needle);
     if (nlen == 0u || !buf || !end || end <= buf) return NULL;
+    bool left_id  = is_ident_c(needle[0]);
+    bool right_id = is_ident_c(needle[nlen - 1u]);
     const char *p = buf;
-    while (p + nlen <= end) {
-        if (memcmp(p, needle, nlen) == 0 && !pos_in_js_line_comment(buf, p)) {
-            return p;
+    while (p < end) {
+        if (js_skip_trivia(&p, end)) continue;
+        if (p + nlen <= end && memcmp(p, needle, nlen) == 0) {
+            bool lb = !left_id  || (p == buf) || !is_ident_c(p[-1]);
+            bool rb = !right_id || (p + nlen == end) || !is_ident_c(p[nlen]);
+            if (lb && rb) return p;
+        }
+        p++;
+    }
+    return NULL;
+}
+
+static const char *js_match_eq_op(const char *p, const char *end) {
+    p = js_skip_ws(p, end);
+    if (p + 3 <= end && p[0] == '=' && p[1] == '=' && p[2] == '=') return p + 3;
+    if (p + 2 <= end && p[0] == '=' && p[1] == '=' && (p + 2 == end || p[2] != '=')) return p + 2;
+    return NULL;
+}
+
+static const char *js_match_ident_tok(const char *p, const char *end, const char *tok) {
+    p = js_skip_ws(p, end);
+    size_t tlen = strlen(tok);
+    if (p + tlen <= end && memcmp(p, tok, tlen) == 0 &&
+        (p + tlen == end || !is_ident_c(p[tlen]))) {
+        return p + tlen;
+    }
+    return NULL;
+}
+
+static const char *js_match_quoted_lit(const char *p, const char *end, const char *lit) {
+    p = js_skip_ws(p, end);
+    size_t llen = strlen(lit);
+    if (p + llen + 2u <= end && (*p == '"' || *p == '\'')) {
+        char q = *p;
+        if (memcmp(p + 1, lit, llen) == 0 && p[1 + llen] == q) {
+            return p + llen + 2u;
+        }
+    }
+    return NULL;
+}
+
+static const char *find_js_zoom_reset_cond(const char *buf, const char *end, const char **out_next) {
+    if (!buf || !end || end <= buf) return NULL;
+    const char *p = buf;
+    while (p < end) {
+        if (js_skip_trivia(&p, end)) continue;
+        if (is_ident_c(*p) && (p == buf || !is_ident_c(p[-1]))) {
+            const char *m = NULL;
+            /* 1. IG_KEY_0 symbol */
+            if ((m = js_match_ident_tok(p, end, "IG_KEY_0")) != NULL) {
+                if (out_next) *out_next = m;
+                return p;
+            }
+            /* 2. k === 17 / k == 17 (whitespace-tolerant, strict digit boundary so 170 never matches) */
+            if ((m = js_match_ident_tok(p, end, "k")) != NULL) {
+                const char *eq = js_match_eq_op(m, end);
+                const char *rhs = eq ? js_match_ident_tok(eq, end, "17") : NULL;
+                if (rhs) {
+                    if (out_next) *out_next = rhs;
+                    return p;
+                }
+            }
+            /* 2b. Reversed 17 === k / 17 == k */
+            if ((m = js_match_ident_tok(p, end, "17")) != NULL) {
+                const char *eq = js_match_eq_op(m, end);
+                const char *rhs = eq ? js_match_ident_tok(eq, end, "k") : NULL;
+                if (rhs) {
+                    if (out_next) *out_next = rhs;
+                    return p;
+                }
+            }
+            /* 3. keyCode === 48 / which === 48 (whitespace-tolerant, digit boundary) */
+            if ((m = js_match_ident_tok(p, end, "keyCode")) != NULL ||
+                (m = js_match_ident_tok(p, end, "which")) != NULL) {
+                const char *eq = js_match_eq_op(m, end);
+                const char *rhs = eq ? js_match_ident_tok(eq, end, "48") : NULL;
+                if (rhs) {
+                    if (out_next) *out_next = rhs;
+                    return p;
+                }
+            }
+            /* 3b. Reversed 48 === ev.keyCode / 48 === keyCode */
+            if ((m = js_match_ident_tok(p, end, "48")) != NULL) {
+                const char *eq = js_match_eq_op(m, end);
+                if (eq) {
+                    const char *q = js_skip_ws(eq, end);
+                    while (q < end && (is_ident_c(*q) || *q == '.')) {
+                        const char *rhs = js_match_ident_tok(q, end, "keyCode");
+                        if (!rhs) rhs = js_match_ident_tok(q, end, "which");
+                        if (rhs) {
+                            if (out_next) *out_next = rhs;
+                            return p;
+                        }
+                        if (*q == '.') q++;
+                        else { while (q < end && is_ident_c(*q)) q++; }
+                    }
+                }
+            }
+            /* 4. key === "0" / key == '0' (whitespace-tolerant) */
+            if ((m = js_match_ident_tok(p, end, "key")) != NULL) {
+                const char *eq = js_match_eq_op(m, end);
+                const char *rhs = eq ? js_match_quoted_lit(eq, end, "0") : NULL;
+                if (rhs) {
+                    if (out_next) *out_next = rhs;
+                    return p;
+                }
+            }
+            /* 5. code === "Digit0" / "Numpad0" (whitespace-tolerant) */
+            if ((m = js_match_ident_tok(p, end, "code")) != NULL) {
+                const char *eq = js_match_eq_op(m, end);
+                const char *rhs = NULL;
+                if (eq) {
+                    rhs = js_match_quoted_lit(eq, end, "Digit0");
+                    if (!rhs) rhs = js_match_quoted_lit(eq, end, "Numpad0");
+                }
+                if (rhs) {
+                    if (out_next) *out_next = rhs;
+                    return p;
+                }
+            }
+            /* 6. switch case "Digit0" / "Numpad0" / "0" / 17 / 48 */
+            if ((m = js_match_ident_tok(p, end, "case")) != NULL) {
+                const char *rhs = js_match_quoted_lit(m, end, "Digit0");
+                if (!rhs) rhs = js_match_quoted_lit(m, end, "Numpad0");
+                if (!rhs) rhs = js_match_quoted_lit(m, end, "0");
+                if (!rhs) rhs = js_match_ident_tok(m, end, "17");
+                if (!rhs) rhs = js_match_ident_tok(m, end, "48");
+                if (rhs) {
+                    if (out_next) *out_next = rhs;
+                    return p;
+                }
+            }
+            while (p < end && is_ident_c(*p)) p++;
+            continue;
         }
         p++;
     }
@@ -586,6 +759,17 @@ static bool has_fontcss_logical_px(const char *src) {
             }
         }
         p = strstr(p + 1, "fontCss(");
+    }
+    return false;
+}
+
+static bool has_md_http_link(const char *s) {
+    const char *p = s;
+    while ((p = strstr(p, "](http")) != NULL) {
+        const char *lb = p;
+        while (lb > s && *lb != '\n' && *lb != '[') lb--;
+        if (*lb == '[' && lb + 1 < p) return true;
+        p += 6;
     }
     return false;
 }
@@ -692,38 +876,31 @@ static void check_web_shell_hygiene(const char *root) {
             const char *kd_end = NULL;
             const char *kd_body = find_js_listener_body(js, "keydown", &kd_end);
             if (kd_body && kd_end && kd_end > kd_body) {
-                static const char *const kZoomResetPats[] = {
-                    "k === 17", "k == 17", "IG_KEY_0",
-                    "ev.key === \"0\"", "ev.key === '0'",
-                    "ev.key == \"0\"",  "ev.key == '0'"
-                };
-                bool flagged = false;
-                for (size_t pi = 0u; !flagged && pi < sizeof(kZoomResetPats) / sizeof(kZoomResetPats[0]); pi++) {
-                    const char *scan = kd_body;
-                    const char *hit = NULL;
-                    while ((hit = find_code_substr(scan, kd_end, kZoomResetPats[pi])) != NULL) {
-                        const char *stmt_end = hit;
-                        int brace_depth = 0;
-                        while (stmt_end < kd_end) {
-                            if (*stmt_end == '{') brace_depth++;
-                            else if (*stmt_end == '}') {
-                                if (brace_depth == 0) break;
-                                brace_depth--;
-                                if (brace_depth == 0) { stmt_end++; break; }
-                            } else if (*stmt_end == ';' && brace_depth == 0) {
-                                stmt_end++;
-                                break;
-                            }
+                const char *scan = kd_body;
+                const char *hit = NULL;
+                const char *next_scan = NULL;
+                while ((hit = find_js_zoom_reset_cond(scan, kd_end, &next_scan)) != NULL) {
+                    const char *stmt_end = next_scan ? next_scan : (hit + 1);
+                    int brace_depth = 0;
+                    while (stmt_end < kd_end) {
+                        if (js_skip_trivia(&stmt_end, kd_end)) continue;
+                        if (*stmt_end == '{') brace_depth++;
+                        else if (*stmt_end == '}') {
+                            if (brace_depth == 0) break;
+                            brace_depth--;
+                            if (brace_depth == 0) { stmt_end++; break; }
+                        } else if (*stmt_end == ';' && brace_depth == 0) {
                             stmt_end++;
-                        }
-                        if (find_code_substr(hit, stmt_end, "preventDefault") != NULL) {
-                            add_drift(js_path, line_number_at(js, hit), "WEB_ZOOM_RESET_HIJACK",
-                                      "keydown listener calls preventDefault() on Ctrl+0/Cmd+0 zoom reset (traps saved browser zoom)");
-                            flagged = true;
                             break;
                         }
-                        scan = hit + 1;
+                        stmt_end++;
                     }
+                    if (find_code_substr(next_scan ? next_scan : hit, stmt_end, "preventDefault") != NULL) {
+                        add_drift(js_path, line_number_at(js, hit), "WEB_ZOOM_RESET_HIJACK",
+                                  "keydown listener calls preventDefault() on Ctrl+0/Cmd+0 zoom reset (traps saved browser zoom)");
+                        break;
+                    }
+                    scan = next_scan ? next_scan : (hit + 1);
                 }
             }
 
@@ -742,6 +919,59 @@ static void check_web_shell_hygiene(const char *root) {
         }
 
         free(js);
+    }
+
+    /* 7. Discovery hygiene: evergreen site/llms.txt + ARD v1.0 manifest matching skills/igni-* */
+    {
+        char llms_path[512];
+        snprintf(llms_path, sizeof(llms_path), "%s/site/llms.txt", root);
+        char *llms = read_file_text(llms_path);
+        if (!llms) {
+            add_drift(llms_path, 0, "WEB_LLMS_MISSING", "Missing site/llms.txt");
+        } else {
+            bool has_h1 = (strncmp(llms, "# ", 2u) == 0) || (strstr(llms, "\n# ") != NULL);
+            if (strlen(llms) <= 50u || !has_h1 || !has_md_http_link(llms)) {
+                add_drift(llms_path, 0, "WEB_LLMS_INVALID",
+                          "site/llms.txt must be >50 bytes with '# ' H1 and a Markdown [text](http...) link");
+            }
+            free(llms);
+        }
+
+        char ard_path[512];
+        snprintf(ard_path, sizeof(ard_path), "%s/site/.well-known/ard.json", root);
+        char *ard = read_file_text(ard_path);
+        if (!ard) {
+            add_drift(ard_path, 0, "WEB_ARD_MISSING", "Missing site/.well-known/ard.json");
+        } else {
+            if (!strstr(ard, "\"specVersion\"") || !strstr(ard, "\"urn:air:igni.stonebreak.dev:skill:")) {
+                add_drift(ard_path, 0, "WEB_ARD_INVALID",
+                          "site/.well-known/ard.json missing \"specVersion\" or \"urn:air:igni.stonebreak.dev:skill:\"");
+            }
+            char sk_dir[512];
+            snprintf(sk_dir, sizeof(sk_dir), "%s/skills", root);
+            DIR *sd = opendir(sk_dir);
+            if (sd) {
+                struct dirent *ent;
+                while ((ent = readdir(sd)) != NULL) {
+                    if (strncmp(ent->d_name, "igni-", 5u) != 0) continue;
+                    char sp[768];
+                    snprintf(sp, sizeof(sp), "%.460s/%.200s", sk_dir, ent->d_name);
+                    struct stat st;
+                    if (stat(sp, &st) != 0 || !S_ISDIR(st.st_mode)) continue;
+                    char urn[160];
+                    snprintf(urn, sizeof(urn), "\"urn:air:igni.stonebreak.dev:skill:%.100s\"", ent->d_name);
+                    if (!strstr(ard, urn)) {
+                        char msg[256];
+                        snprintf(msg, sizeof(msg),
+                                 "site/.well-known/ard.json missing entry for skills/%.64s",
+                                 ent->d_name);
+                        add_drift(ard_path, 0, "WEB_ARD_SKILL_DRIFT", msg);
+                    }
+                }
+                closedir(sd);
+            }
+            free(ard);
+        }
     }
 }
 

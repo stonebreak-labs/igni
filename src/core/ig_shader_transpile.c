@@ -1243,6 +1243,11 @@ static sht_decl_t *sht_parse_decl_list(sht_parser_t *p, bool consume_semi) {
         d->col      = nm->col;
         if (sht_match(p, SHT_TK_EQ)) {
             d->init = sht_parse_expr(p);
+        } else if (is_const) {
+            char msg[160];
+            snprintf(msg, sizeof(msg), "`const` declaration `%s` must have an initializer", d->name);
+            sht_diag_add(p->diags, p->lx->file, d->line, d->col, false, "SH004", msg,
+                         "Initialize every `const` variable at declaration (e.g. `const float k = 1.0;`).");
         }
         if (!head) head = tail = d;
         else { tail->next = d; tail = d; }
@@ -1432,7 +1437,7 @@ static bool sht_parse_layout_decl(sht_parser_t *p, sht_prog_t *prog) {
         if (!has_std140 || set_val != 0 || bind_val != 0) {
             sht_diag_add(p->diags, p->lx->file, lt->line, lt->col, false, "SH003",
                      "uniform block must use `layout(std140, set = 0, binding = 0)`",
-                     "Use Igni's standard 512-byte UBO contract (`run igni shader init` to see the exact template).");
+                     "Use Igni's standard 512-byte UBO contract (run `igni shader init` to see the exact template).");
         }
         if (sht_pk(p, 0u)->kind == SHT_TK_IDENT) sht_adv(p); /* IgShaderUbo */
         sht_expect(p, SHT_TK_LBRACE, "'{'");
@@ -2394,6 +2399,25 @@ static sht_type_t sht_check_expr(sht_sema_t *s, sht_expr_t *e, bool allow_stmt_s
                         sht_diag_add(s->diags, s->file, e->line, e->col, false, "SH009", msg,
                                  "Igni's UBO provides 24 custom vec4 slots (`u_params[0..23]` = 96 floats).");
                     }
+                } else if (e->u.idx.index->kind == SHT_EX_UINT) {
+                    unsigned long uv = e->u.idx.index->u.lit_u.val;
+                    if (uv >= 24UL) {
+                        char msg[128];
+                        snprintf(msg, sizeof(msg), "`u_params[%luu]` is out of bounds (valid range: 0..23)", uv);
+                        sht_diag_add(s->diags, s->file, e->line, e->col, false, "SH009", msg,
+                                 "Igni's UBO provides 24 custom vec4 slots (`u_params[0..23]` = 96 floats).");
+                    }
+                } else if (e->u.idx.index->kind == SHT_EX_UNARY &&
+                           e->u.idx.index->u.unary.op == SHT_TK_MINUS &&
+                           e->u.idx.index->u.unary.operand &&
+                           e->u.idx.index->u.unary.operand->kind == SHT_EX_INT) {
+                    long iv = -e->u.idx.index->u.unary.operand->u.lit_i.val;
+                    if (iv < 0 || iv >= 24) {
+                        char msg[128];
+                        snprintf(msg, sizeof(msg), "`u_params[%ld]` is out of bounds (valid range: 0..23)", iv);
+                        sht_diag_add(s->diags, s->file, e->line, e->col, false, "SH009", msg,
+                                 "Igni's UBO provides 24 custom vec4 slots (`u_params[0..23]` = 96 floats).");
+                    }
                 }
                 e->type = SHT_TY_VEC4;
                 ret_ty = SHT_TY_VEC4;
@@ -2543,6 +2567,12 @@ static void sht_check_stmt(sht_sema_t *s, sht_stmt_t *st) {
                     }
                     uni = uni && d->init->is_uniform;
                 } else {
+                    if (d->is_const) {
+                        char msg[160];
+                        snprintf(msg, sizeof(msg), "`const` declaration `%s` must have an initializer", d->name);
+                        sht_diag_add(s->diags, s->file, d->line, d->col, false, "SH004", msg,
+                                     "Initialize every `const` variable at declaration (e.g. `const float k = 1.0;`).");
+                    }
                     d->mutated = true; /* uninitialized decl must be `var` in WGSL */
                 }
                 d->is_uniform = uni;
@@ -2661,6 +2691,12 @@ static bool sht_sema_check(sht_prog_t *prog, const char *file, sht_diags_t *diag
                          sht_ty_glsl_name(g->type), g->name, sht_ty_glsl_name(it));
                 sht_diag_add(diags, file, g->line, g->col, false, "SH006", msg, "");
             }
+        } else {
+            char msg[160];
+            snprintf(msg, sizeof(msg), "global `const %s %s` must have an initializer",
+                     sht_ty_glsl_name(g->type), g->name);
+            sht_diag_add(diags, file, g->line, g->col, false, "SH004", msg,
+                         "Initialize every global `const` at declaration (e.g. `const float k = 1.0;`).");
         }
         g->is_uniform = true;
         sht_sema_add(&s, (sht_sym_t){
@@ -2864,7 +2900,16 @@ static void sht_wgsl_expr(sht_wgsl_em_t *em, const sht_expr_t *e, int parent_pre
     em->depth++;
     switch (e->kind) {
         case SHT_EX_INT:   sht_sb_puts(em->sb, e->u.lit_i.text); break;
-        case SHT_EX_UINT:  sht_sb_puts(em->sb, e->u.lit_u.text); break;
+        case SHT_EX_UINT: {
+            size_t ulen = strlen(e->u.lit_u.text);
+            if (ulen > 0u && e->u.lit_u.text[ulen - 1u] == 'U') {
+                sht_sb_putn(em->sb, e->u.lit_u.text, ulen - 1u);
+                sht_sb_putc(em->sb, 'u');
+            } else {
+                sht_sb_puts(em->sb, e->u.lit_u.text);
+            }
+            break;
+        }
         case SHT_EX_FLOAT: sht_sb_puts(em->sb, e->u.lit_f.text); break;
         case SHT_EX_BOOL:  sht_sb_puts(em->sb, e->u.lit_b.val ? "true" : "false"); break;
         case SHT_EX_IDENT:
@@ -3370,7 +3415,16 @@ static void sht_gl2_expr(sht_gl2_em_t *em, const sht_expr_t *e, int parent_prec)
     em->depth++;
     switch (e->kind) {
         case SHT_EX_INT:   sht_sb_puts(em->sb, e->u.lit_i.text); break;
-        case SHT_EX_UINT:  sht_sb_puts(em->sb, e->u.lit_u.text); break;
+        case SHT_EX_UINT: {
+            size_t ulen = strlen(e->u.lit_u.text);
+            if (ulen > 0u && e->u.lit_u.text[ulen - 1u] == 'U') {
+                sht_sb_putn(em->sb, e->u.lit_u.text, ulen - 1u);
+                sht_sb_putc(em->sb, 'u');
+            } else {
+                sht_sb_puts(em->sb, e->u.lit_u.text);
+            }
+            break;
+        }
         case SHT_EX_FLOAT: sht_sb_puts(em->sb, e->u.lit_f.text); break;
         case SHT_EX_BOOL:  sht_sb_puts(em->sb, e->u.lit_b.val ? "true" : "false"); break;
         case SHT_EX_IDENT:
@@ -3398,6 +3452,12 @@ static void sht_gl2_expr(sht_gl2_em_t *em, const sht_expr_t *e, int parent_prec)
             if (e->u.idx.base->kind == SHT_EX_IDENT && e->u.idx.base->u.ident.ubo_slot == 8) {
                 if (e->u.idx.index->kind == SHT_EX_INT) {
                     sht_sb_printf(em->sb, "u_ubo[%ld]", 8L + e->u.idx.index->u.lit_i.val);
+                } else if (e->u.idx.index->kind == SHT_EX_UINT) {
+                    sht_sb_printf(em->sb, "u_ubo[%lu]", 8UL + e->u.idx.index->u.lit_u.val);
+                } else if (e->u.idx.index->type == SHT_TY_UINT) {
+                    sht_sb_puts(em->sb, "u_ubo[8+int(");
+                    sht_gl2_expr(em, e->u.idx.index, 0);
+                    sht_sb_puts(em->sb, ")]");
                 } else {
                     sht_sb_puts(em->sb, "u_ubo[8+(");
                     sht_gl2_expr(em, e->u.idx.index, 0);
