@@ -9,7 +9,7 @@ SolidJS-style fine-grained signals, scope-owned memory, Flexbox & CSS Grid, and 
 
 [![ISO C11](https://img.shields.io/badge/ISO_C11-pure_core-00a3d9?style=flat-square)](#architecture-docs)
 [![Platforms](https://img.shields.io/badge/Wayland%2BVulkan_%7C_WebGPU_%7C_WebGL2-272a2f?style=flat-square)](BACKEND-GUIDE.md)
-[![Version](https://img.shields.io/badge/v0.3.0-191c21?style=flat-square)](ROADMAP.md)
+[![Version](https://img.shields.io/badge/v0.3.1-191c21?style=flat-square)](ROADMAP.md)
 [![License](https://img.shields.io/badge/MIT-2ea043?style=flat-square)](LICENSE)
 
 **[⚡ Live WASM Demo & Studio →](https://igni.stonebreak.dev/)** · **[Quick Start](#quick-start)** · **[Benchmarks](#benchmarks)** · **[AI Agent Skills](#ai-agents)** · **[Docs](#architecture-docs)**
@@ -25,10 +25,11 @@ SolidJS-style fine-grained signals, scope-owned memory, Flexbox & CSS Grid, and 
 | **Standalone Native Desktop Notes (`./bin/igni-notes`)** | **Live Controls in Stonebreak Light (`#/components/sliders`)** |
 | File-backed UTF-8 gap-buffer editor, sidebar search & `Ctrl+K` palette | Horizontal/vertical sliders, bars & vector ring synced to one signal |
 
-## 🖥️ Platform Support & `v0.3.0` Status
+## 🖥️ Platform Support & `v0.3.1` Status
 
-- **Works today:** Linux desktop (Wayland + Vulkan 1.1+) and modern browsers (freestanding WebAssembly + WebGPU with automatic WebGL2 fallback).
-- **New in `v0.3.0`:** Single-source GLSL 450 `igni shader` (with `--wasm-from-glsl` / `ig_shader_register_glsl`), declarative `IG_ROUTER` + zero-bundler lazy WASM route chunks, live `IG_SHADER_PLAYGROUND` (#42), Workbench A/B Review + `--shader`, multi-route `igni verify --wasm --routes`, exact-pixel browser zoom, and `llms.txt` / ARD SEO.
+- **Works today:** Linux desktop (Wayland + Vulkan 1.1+, including optional `wlr-layer-shell-unstable-v1`, `wl_output` v4 hotplug, and opt-in premultiplied transparent swapchains) and modern browsers (freestanding WebAssembly + WebGPU with automatic WebGL2 fallback).
+- **New in `v0.3.1`:** Optional Wayland `wlr-layer-shell-unstable-v1` multi-monitor desktop shell support + opt-in transparent Vulkan windows (`0 B` added to core/WASM); 12-item Browser Compatibility & native web ergonomics sweep (synchronous native clipboard, incremental interactive ARIA bridge + landmarks, real link `href` / `Ctrl/Cmd+Click` / middle-click / context menus, `Tab` escape + Skip to Main Content, macOS `Cmd` chords, keyboard scrolling, `prefers-color-scheme` sync, persistent crisp zoom, and opt-in dead-code-stripped core `Ctrl+F` Find bar `ig_win_find()`); and Flagship Site reorganization.
+- **In `v0.3.0`:** Single-source GLSL 450 `igni shader` (with `--wasm-from-glsl` / `ig_shader_register_glsl`), declarative `IG_ROUTER` + zero-bundler lazy WASM route chunks, live `IG_SHADER_PLAYGROUND` (#42), Workbench A/B Review + `--shader`, multi-route `igni verify --wasm --routes`, exact-pixel browser zoom, and `llms.txt` / ARD SEO.
 - **In progress (`v0.4.0` / `1.0`):** Native Windows (Win32 + Vulkan/D3D12), macOS (Cocoa + Metal), GPU raster image widget (`IMAGE`), and native OS screen-reader bridges (AT-SPI2 / UIA / NSAccessibility). See [ROADMAP.md](ROADMAP.md).
 
 ## ⚡ What Makes It Different
