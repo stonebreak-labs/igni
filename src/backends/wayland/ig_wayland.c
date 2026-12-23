@@ -1274,6 +1274,165 @@ static bool wl_vtable_open_url(void *ud, const char *url) {
     return true;
 }
 
+static bool wl_vtable_compile_glsl_spv(void *ud, const char *glsl_src, size_t glsl_len,
+                                       uint32_t **out_words, uint32_t *out_word_count,
+                                       char *err_buf, size_t err_cap) {
+    (void)ud;
+    if (out_words) *out_words = NULL;
+    if (out_word_count) *out_word_count = 0u;
+    if (err_buf && err_cap > 0u) err_buf[0] = '\0';
+    if (!glsl_src || glsl_len == 0u || !out_words || !out_word_count) {
+        if (err_buf && err_cap > 0u) snprintf(err_buf, err_cap, "empty GLSL source");
+        return false;
+    }
+
+    char tmp_in[]  = "/tmp/igni-live-in-XXXXXX";
+    char tmp_spv[] = "/tmp/igni-live-spv-XXXXXX";
+    int in_fd = mkstemp(tmp_in);
+    if (in_fd < 0) {
+        if (err_buf && err_cap > 0u) snprintf(err_buf, err_cap, "mkstemp failed for GLSL input");
+        return false;
+    }
+    size_t written = 0u;
+    while (written < glsl_len) {
+        ssize_t w = write(in_fd, glsl_src + written, glsl_len - written);
+        if (w < 0) {
+            if (errno == EINTR) continue;
+            close(in_fd);
+            unlink(tmp_in);
+            if (err_buf && err_cap > 0u) snprintf(err_buf, err_cap, "failed to write temp GLSL input");
+            return false;
+        }
+        written += (size_t)w;
+    }
+    close(in_fd);
+
+    int spv_fd = mkstemp(tmp_spv);
+    if (spv_fd < 0) {
+        unlink(tmp_in);
+        if (err_buf && err_cap > 0u) snprintf(err_buf, err_cap, "mkstemp failed for SPIR-V output");
+        return false;
+    }
+    close(spv_fd);
+
+    int err_pipe[2] = { -1, -1 };
+    if (pipe(err_pipe) != 0) {
+        unlink(tmp_in);
+        unlink(tmp_spv);
+        if (err_buf && err_cap > 0u) snprintf(err_buf, err_cap, "pipe failed for glslc");
+        return false;
+    }
+
+    pid_t pid = fork();
+    if (pid < 0) {
+        close(err_pipe[0]); close(err_pipe[1]);
+        unlink(tmp_in);
+        unlink(tmp_spv);
+        if (err_buf && err_cap > 0u) snprintf(err_buf, err_cap, "fork failed for glslc");
+        return false;
+    }
+    if (pid == 0) {
+        close(err_pipe[0]);
+        (void)dup2(err_pipe[1], STDERR_FILENO);
+        (void)dup2(err_pipe[1], STDOUT_FILENO);
+        close(err_pipe[1]);
+        const char *glslc = getenv("GLSLC");
+        if (!glslc || !glslc[0]) glslc = "glslc";
+        char *const argv_exec[] = {
+            (char *)glslc, "-fshader-stage=frag", "-Os", tmp_in, "-o", tmp_spv, NULL
+        };
+        execvp(glslc, argv_exec);
+        _exit(127);
+    }
+
+    close(err_pipe[1]);
+    size_t elen = 0u;
+    char rbuf[256];
+    for (;;) {
+        ssize_t r = read(err_pipe[0], rbuf, sizeof(rbuf));
+        if (r > 0) {
+            if (err_buf && err_cap > 1u && elen + 1u < err_cap) {
+                size_t cp = (size_t)r;
+                if (cp > err_cap - 1u - elen) cp = err_cap - 1u - elen;
+                memcpy(err_buf + elen, rbuf, cp);
+                elen += cp;
+                err_buf[elen] = '\0';
+            }
+        } else if (r == 0 || errno != EINTR) {
+            break;
+        }
+    }
+    close(err_pipe[0]);
+
+    int status = 0;
+    while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
+    unlink(tmp_in);
+
+    int code = WIFEXITED(status) ? WEXITSTATUS(status) : 1;
+    if (code != 0) {
+        unlink(tmp_spv);
+        if (err_buf && err_cap > 0u) {
+            if (code == 127) {
+                snprintf(err_buf, err_cap, "glslc not found in PATH");
+            } else if (elen == 0u) {
+                snprintf(err_buf, err_cap, "glslc failed with exit code %d", code);
+            } else {
+                for (char *q = err_buf; *q; q++) {
+                    if (*q == '\n' || *q == '\r') *q = ' ';
+                }
+            }
+        }
+        return false;
+    }
+
+    FILE *fp = fopen(tmp_spv, "rb");
+    if (!fp) {
+        unlink(tmp_spv);
+        if (err_buf && err_cap > 0u) snprintf(err_buf, err_cap, "failed to open compiled SPIR-V");
+        return false;
+    }
+    if (fseek(fp, 0, SEEK_END) != 0) {
+        fclose(fp); unlink(tmp_spv);
+        return false;
+    }
+    long sz = ftell(fp);
+    if (sz < 20L || (sz & 3L) != 0L || sz > 8L * 1024L * 1024L) {
+        fclose(fp); unlink(tmp_spv);
+        if (err_buf && err_cap > 0u) snprintf(err_buf, err_cap, "invalid SPIR-V output size");
+        return false;
+    }
+    rewind(fp);
+    uint8_t *raw = (uint8_t *)malloc((size_t)sz);
+    if (!raw) {
+        fclose(fp); unlink(tmp_spv);
+        return false;
+    }
+    size_t rd = fread(raw, 1u, (size_t)sz, fp);
+    fclose(fp);
+    unlink(tmp_spv);
+    if (rd != (size_t)sz) {
+        free(raw);
+        if (err_buf && err_cap > 0u) snprintf(err_buf, err_cap, "short read on SPIR-V output");
+        return false;
+    }
+
+    uint32_t wcnt = (uint32_t)((size_t)sz / 4u);
+    uint32_t *words = (uint32_t *)malloc((size_t)wcnt * sizeof(uint32_t));
+    if (!words) {
+        free(raw);
+        return false;
+    }
+    for (uint32_t i = 0u; i < wcnt; i++) {
+        const uint8_t *p = raw + (size_t)i * 4u;
+        words[i] = (uint32_t)p[0] | ((uint32_t)p[1] << 8) |
+                   ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+    }
+    free(raw);
+    *out_words      = words;
+    *out_word_count = wcnt;
+    return true;
+}
+
 static void wl_vtable_load_system_theme(ig_theme_t *theme, void *ud) {
     ig_wl_backend_t *be = (ig_wl_backend_t *)ud;
     if (be && theme && be->atlas.desktop_base_font_px >= 10.0f) {
@@ -1429,6 +1588,7 @@ bool ig_wl_backend_init_ex(ig_wl_backend_t *be, ig_ctx_t *ctx, bool headless,
         .open_url          = wl_vtable_open_url,
         .load_system_theme = wl_vtable_load_system_theme,
         .sync_a11y_changes = wl_vtable_sync_a11y,
+        .compile_glsl_spv  = wl_vtable_compile_glsl_spv,
     };
     ig_ctx_set_backend(ctx, &vt);
     return true;

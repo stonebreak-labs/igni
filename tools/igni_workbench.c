@@ -27,6 +27,7 @@
  * Usage:
  *   igni workbench --module build/demo_mod.so
  *                  [--watch <file_or_dir> ... --build-cmd "make build/demo_mod.so"]
+ *   igni workbench --shader shaders/my_fx.frag [--live]
  *                  [--ctl-sock /tmp/wb.sock] [--headless]
  *                  [--size WxH] [--font-size N] [--dark|--light]
  *                  [--audit-json] [--dump-tree] [--trace-json] [--render-png PATH]
@@ -40,6 +41,7 @@ typedef struct {
     char base[256]; /* empty when watching an entire directory for .c/.h edits */
     bool is_dir;
     bool is_so;
+    bool is_shader;
     int  wd;
 } wb_watch_entry_t;
 
@@ -134,6 +136,7 @@ typedef struct {
 
 typedef struct {
     char                          so_path[512];
+    char                          shader_path[512];
     char                          loaded_copy[512];
     wb_watch_entry_t              watches[WB_MAX_WATCHES];
     uint32_t                      watch_count;
@@ -145,6 +148,8 @@ typedef struct {
     ig_timer_t                   debounce_timer;
     bool                          pending_src_rebuild;
     bool                          pending_so_reload;
+    bool                          pending_shader_reload;
+    ig_sig_t                      shader_animate_sig;
 
     void                         *dl_handle;
     const ig_workbench_module_t *mod;
@@ -365,6 +370,29 @@ static int split_cmd_words(char *s, char **argv, int max_n) {
     return n;
 }
 
+static const char *wb_path_base(const char *path) {
+    if (!path || !path[0]) return "Workbench";
+    const char *slash = strrchr(path, '/');
+    return (slash && slash[1]) ? (slash + 1) : path;
+}
+
+static char *wb_read_shader_file(const char *path, size_t *out_len) {
+    if (out_len) *out_len = 0u;
+    FILE *fp = fopen(path, "rb");
+    if (!fp) return NULL;
+    if (fseek(fp, 0, SEEK_END) != 0) { fclose(fp); return NULL; }
+    long sz = ftell(fp);
+    if (sz < 0L || sz > 4L * 1024L * 1024L) { fclose(fp); return NULL; }
+    rewind(fp);
+    char *buf = (char *)malloc((size_t)sz + 1u);
+    if (!buf) { fclose(fp); return NULL; }
+    size_t nr = (sz > 0L) ? fread(buf, 1u, (size_t)sz, fp) : 0u;
+    fclose(fp);
+    buf[nr] = '\0';
+    if (out_len) *out_len = nr;
+    return buf;
+}
+
 static void wb_update_status(wb_host_t *wb) {
     char buf[256];
     if (wb->build_err[0]) {
@@ -376,9 +404,10 @@ static void wb_update_status(wb_host_t *wb) {
         ig_sig_set_bool(wb->ctx, wb->has_err_sig, true);
         ig_sig_set_str(wb->ctx, wb->err_txt_sig, wb->last_err);
     } else {
-        snprintf(buf, sizeof(buf), "%s  |  Gen #%u (%.2f ms)",
-                 (wb->mod && wb->mod->title) ? wb->mod->title : "Workbench",
-                 wb->reload_gen, wb->last_reload_ms);
+        const char *title = (wb->mod && wb->mod->title) ? wb->mod->title
+                          : (wb->shader_path[0] ? wb_path_base(wb->shader_path) : "Workbench");
+        snprintf(buf, sizeof(buf), "%.120s  |  Gen #%u (%.2f ms)",
+                 title, wb->reload_gen, wb->last_reload_ms);
         ig_sig_set_bool(wb->ctx, wb->has_err_sig, false);
         ig_sig_set_str(wb->ctx, wb->err_txt_sig, "");
     }
@@ -568,6 +597,101 @@ static bool wb_load_module(wb_host_t *wb, bool is_reload) {
     return true;
 }
 
+static bool wb_load_shader(wb_host_t *wb, bool is_reload) {
+    if (!wb || !wb->ctx || !wb->shader_path[0]) return false;
+    double t0 = wb_now_ms();
+
+    struct stat st;
+    if (stat(wb->shader_path, &st) != 0 || st.st_size <= 0) {
+        snprintf(wb->last_err, sizeof(wb->last_err), "Waiting for %.200s", wb->shader_path);
+        wb_update_status(wb);
+        return false;
+    }
+
+    size_t src_len = 0u;
+    char *src = wb_read_shader_file(wb->shader_path, &src_len);
+    if (!src || src_len == 0u) {
+        free(src);
+        snprintf(wb->last_err, sizeof(wb->last_err), "Failed to read %.200s", wb->shader_path);
+        wb_update_status(wb);
+        return false;
+    }
+
+    if (!ig_scope_is_null(wb->mod_scope)) {
+        ig_scope_dispose(wb->ctx, wb->mod_scope);
+        wb->mod_scope = IG_SCOPE_NULL;
+    }
+    ig_node_clear_children(wb->ctx, wb->stage_node);
+
+    if (ig_sig_is_null(wb->shader_animate_sig)) {
+        wb->shader_animate_sig = ig_sig_bool(wb->ctx, true);
+    }
+
+    wb->last_mtime = st.st_mtim;
+    wb->reload_gen++;
+    wb->last_err[0]  = '\0';
+    wb->build_err[0] = '\0';
+
+    const char *fname = wb_path_base(wb->shader_path);
+    char pg_title[160];
+    snprintf(pg_title, sizeof(pg_title), "Shader — %.120s", fname);
+    char sh_name[128];
+    snprintf(sh_name, sizeof(sh_name), "wb.shader.%u", wb->reload_gen);
+
+    wb->mod_scope = ig_scope_create(wb->ctx, ig_scope_current(wb->ctx));
+    ig_scope_push(wb->ctx, wb->mod_scope);
+    IG_MOUNT(wb->ctx, wb->stage_node) {
+        IG_BOX(&(ig_box_t){
+            .layout = {
+                .dir = IG_DIR_COL,
+                .pad = ig_pad_rem(0.75f),
+                .w   = ig_pct(100.0f),
+                .h   = ig_pct(100.0f),
+            },
+            .style = { .bg_tok = IG_TOK_SURFACE_BASE },
+        }) {
+            (void)IG_SHADER_PLAYGROUND(&(ig_shader_playground_t){
+                .title        = pg_title,
+                .shader_name  = sh_name,
+                .initial_src  = src,
+                .animate_sig  = wb->shader_animate_sig,
+                .auto_compile = true,
+                .w            = ig_pct(100.0f),
+                .h            = ig_pct(100.0f),
+                .radius_rem   = 0.65f,
+                .a11y_label   = "Workbench live shader playground",
+            });
+        }
+    }
+    ig_scope_pop(wb->ctx);
+    free(src);
+
+    wb->last_reload_ms = wb_now_ms() - t0;
+
+    if (wb->inspector && ig_inspector_is_enabled(wb->inspector)) {
+        ig_node_t pin = ig_inspector_pinned(wb->inspector);
+        if (!ig_node_is_null(pin) && !ig_node_is_alive(wb->ctx, pin)) {
+            ig_inspector_pin(wb->inspector, IG_NODE_NULL);
+        }
+    }
+
+    if (is_reload && !ig_node_is_null(wb->comment_overlay)) {
+        wb->tree_change_gen++;
+        wb->pins_need_sync_frames = 2u;
+        wb_comments_rebuild_pins(wb);
+        wb_schedule_pin_sync(wb, true, true, 0u);
+    }
+
+    wb_update_status(wb);
+    return true;
+}
+
+static bool wb_reload_active(wb_host_t *wb, bool is_reload) {
+    if (!wb) return false;
+    if (wb->shader_path[0]) return wb_load_shader(wb, is_reload);
+    return wb_load_module(wb, is_reload);
+}
+
 static bool wb_name_is_c_or_h(const char *name) {
     if (!name || !name[0] || name[0] == '.') return false;
     size_t n = strlen(name);
@@ -575,12 +699,13 @@ static bool wb_name_is_c_or_h(const char *name) {
     return (name[n - 2u] == '.' && (name[n - 1u] == 'c' || name[n - 1u] == 'h'));
 }
 
-static void wb_add_watch_entry(wb_host_t *wb, const char *path, bool is_so) {
+static void wb_add_watch_entry(wb_host_t *wb, const char *path, bool is_so, bool is_shader) {
     if (!wb || !path || !path[0] || wb->watch_count >= WB_MAX_WATCHES) return;
     wb_watch_entry_t *e = &wb->watches[wb->watch_count++];
     memset(e, 0, sizeof(*e));
-    e->wd    = -1;
-    e->is_so = is_so;
+    e->wd        = -1;
+    e->is_so     = is_so;
+    e->is_shader = is_shader;
     snprintf(e->path, sizeof(e->path), "%s", path);
 }
 
@@ -588,13 +713,14 @@ static void wb_init_inotify(wb_host_t *wb) {
     wb->inotify_fd = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
     if (wb->inotify_fd < 0) return;
 
-    /* Always also watch the output .so file's parent directory for external rebuilds */
-    if (wb->so_path[0]) wb_add_watch_entry(wb, wb->so_path, true);
+    /* Watch output .so or live .frag parent directory (catches atomic vim/neovim/helix saves) */
+    if (wb->so_path[0])     wb_add_watch_entry(wb, wb->so_path, true, false);
+    if (wb->shader_path[0]) wb_add_watch_entry(wb, wb->shader_path, false, true);
 
     for (uint32_t i = 0u; i < wb->watch_count; i++) {
         wb_watch_entry_t *e = &wb->watches[i];
         struct stat st;
-        if (!e->is_so && stat(e->path, &st) == 0 && S_ISDIR(st.st_mode)) {
+        if (!e->is_so && !e->is_shader && stat(e->path, &st) == 0 && S_ISDIR(st.st_mode)) {
             e->is_dir = true;
             snprintf(e->dir, sizeof(e->dir), "%s", e->path);
             size_t dl = strlen(e->dir);
@@ -632,12 +758,18 @@ static void wb_debounce_fire(ig_ctx_t *ctx, void *ud) {
     wb->debounce_timer = IG_TIMER_NULL;
     bool do_build  = wb->pending_src_rebuild;
     bool do_reload = wb->pending_so_reload;
-    wb->pending_src_rebuild = false;
-    wb->pending_so_reload   = false;
+    bool do_shader = wb->pending_shader_reload;
+    wb->pending_src_rebuild   = false;
+    wb->pending_so_reload     = false;
+    wb->pending_shader_reload = false;
 
+    if (do_shader && wb->shader_path[0]) {
+        (void)wb_load_shader(wb, wb->reload_gen > 0u);
+        return;
+    }
     if (do_build) {
         if (wb_run_build_cmd(wb)) {
-            (void)wb_load_module(wb, wb->mod != NULL);
+            (void)wb_reload_active(wb, wb->mod != NULL || wb->reload_gen > 0u);
         }
         wb_drain_inotify_discard(wb);
         return;
@@ -673,7 +805,12 @@ static void wb_on_inotify_fd(int fd, short revents, void *ud) {
                 for (uint32_t i = 0u; i < wb->watch_count; i++) {
                     const wb_watch_entry_t *e = &wb->watches[i];
                     if (e->wd < 0 || e->wd != ev->wd) continue;
-                    if (e->is_so) {
+                    if (e->is_shader) {
+                        if (strcmp(ev->name, e->base) == 0) {
+                            wb->pending_shader_reload = true;
+                            matched = true;
+                        }
+                    } else if (e->is_so) {
                         if (strcmp(ev->name, e->base) == 0) {
                             wb->pending_so_reload = true;
                             matched = true;
@@ -699,8 +836,9 @@ static void wb_on_inotify_fd(int fd, short revents, void *ud) {
         } else {
             ig_timer_cancel(wb->ctx, wb->debounce_timer);
         }
-        /* Short 40ms one-shot debounce on actual file save only -> 0 timers & 0% CPU at idle! */
-        wb->debounce_timer = ig_timer_after(wb->ctx, 40u, wb_debounce_fire, wb);
+        /* Short one-shot debounce on actual file save only -> 0 timers & 0% CPU at idle! */
+        uint32_t delay_ms = wb->pending_shader_reload ? 10u : 40u;
+        wb->debounce_timer = ig_timer_after(wb->ctx, delay_ms, wb_debounce_fire, wb);
     }
 }
 
@@ -4527,7 +4665,7 @@ static void wb_on_reload_btn(ig_ev_t *ev, void *ud) {
     (void)ev;
     wb_host_t *wb = (wb_host_t *)ud;
     if (wb->build_cmd[0] && !wb_run_build_cmd(wb)) return;
-    (void)wb_load_module(wb, true);
+    (void)wb_reload_active(wb, true);
 }
 
 static void wb_on_theme_btn(ig_ev_t *ev, void *ud) {
@@ -4733,7 +4871,7 @@ static void wb_on_key_cap(ig_ev_t *ev, void *ud) {
     }
     if ((ev->mods & IG_MOD_CTRL) != 0u && (ev->mods & IG_MOD_SHIFT) == 0u && ch == 'r') {
         if (!wb->build_cmd[0] || wb_run_build_cmd(wb)) {
-            (void)wb_load_module(wb, true);
+            (void)wb_reload_active(wb, true);
         }
         ev->prevent_default = true;
         return;
@@ -5157,7 +5295,7 @@ static void wb_mount(ig_ctx_t *ctx, ig_win_t win, void *ud) {
     ig_node_on(ctx, root, IG_EV_NAV_BACK,      false, wb_on_win_nav_bubble,    wb);
     ig_node_on(ctx, root, IG_EV_NAV_FORWARD,   false, wb_on_win_nav_bubble,    wb);
     wb_init_inotify(wb);
-    (void)wb_load_module(wb, false);
+    (void)wb_reload_active(wb, false);
     wb_comments_update_pins_badge(wb);
     wb_ab_update_review_pill(wb);
     wb_ab_set_diff_visible(wb, ig_ab_count(wb->ctx) > 0u && !wb->ab_peeking && wb->drawer_tab == 0);
@@ -5572,12 +5710,16 @@ static bool wb_on_ctl_cmd(ig_ctx_t *ctx, const char *line, ig_str_buf_t *resp, v
                 user_watches++;
             }
         }
+        const char *st_title = (wb->mod && wb->mod->title) ? wb->mod->title
+                             : (wb->shader_path[0] ? wb_path_base(wb->shader_path) : "");
         ig_str_buf_set_cstr(resp, "{\"ok\":true,\"module\":");
         wb_json_escape(resp, wb->so_path);
+        ig_str_buf_append_cstr(resp, ",\"shader\":");
+        wb_json_escape(resp, wb->shader_path);
         ig_str_buf_append_cstr(resp, ",\"watch\":");
         wb_json_escape(resp, first_watch);
         ig_str_buf_append_cstr(resp, ",\"title\":");
-        wb_json_escape(resp, (wb->mod && wb->mod->title) ? wb->mod->title : "");
+        wb_json_escape(resp, st_title);
         ig_str_buf_append_cstr(resp, ",\"ctl_sock\":");
         wb_json_escape(resp, wb->ctl_sock);
         char nums[224];
@@ -5594,7 +5736,7 @@ static bool wb_on_ctl_cmd(ig_ctx_t *ctx, const char *line, ig_str_buf_t *resp, v
     if (strcmp(line, "reload") == 0) {
         bool ok = true;
         if (wb->build_cmd[0]) ok = wb_run_build_cmd(wb);
-        if (ok) ok = wb_load_module(wb, true);
+        if (ok) ok = wb_reload_active(wb, true);
         if (ctx && !ig_win_is_null(wb->win)) {
             ig_frame_begin(ctx);
             ig_layout_solve(ctx, wb->win);
@@ -5606,12 +5748,14 @@ static bool wb_on_ctl_cmd(ig_ctx_t *ctx, const char *line, ig_str_buf_t *resp, v
             }
         }
         const char *err = wb->build_err[0] ? wb->build_err : wb->last_err;
+        const char *rl_title = (wb->mod && wb->mod->title) ? wb->mod->title
+                             : (wb->shader_path[0] ? wb_path_base(wb->shader_path) : "");
         char head[128];
         snprintf(head, sizeof(head),
                  "{\"ok\":%s,\"reload_gen\":%u,\"last_reload_ms\":%.3f,\"title\":",
                  ok ? "true" : "false", wb->reload_gen, wb->last_reload_ms);
         ig_str_buf_set_cstr(resp, head);
-        wb_json_escape(resp, (wb->mod && wb->mod->title) ? wb->mod->title : "");
+        wb_json_escape(resp, rl_title);
         if (!ok) {
             ig_str_buf_append_cstr(resp, ",\"error\":");
             wb_json_escape(resp, (err && err[0]) ? err : "reload failed");
@@ -5694,8 +5838,14 @@ int igni_cmd_workbench(int argc, char **argv) {
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--module") == 0 && i + 1 < argc) {
             snprintf(wb.so_path, sizeof(wb.so_path), "%s", argv[++i]);
+        } else if (strcmp(argv[i], "--shader") == 0) {
+            if (i + 1 >= argc || !argv[i + 1][0] || argv[i + 1][0] == '-') {
+                fprintf(stderr, "igni workbench: --shader requires a <path.frag> argument\n");
+                return 2;
+            }
+            snprintf(wb.shader_path, sizeof(wb.shader_path), "%s", argv[++i]);
         } else if (strcmp(argv[i], "--watch") == 0 && i + 1 < argc) {
-            wb_add_watch_entry(&wb, argv[++i], false);
+            wb_add_watch_entry(&wb, argv[++i], false, false);
         } else if (strcmp(argv[i], "--build-cmd") == 0 && i + 1 < argc) {
             snprintf(wb.build_cmd, sizeof(wb.build_cmd), "%s", argv[++i]);
         } else if (strcmp(argv[i], "--ctl-sock") == 0 && i + 1 < argc) {
@@ -5707,19 +5857,20 @@ int igni_cmd_workbench(int argc, char **argv) {
         } else if (strcmp(argv[i], "--live") == 0) {
             live_shorthand = true;
         } else if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0) {
-            printf("Usage: igni workbench --module <path.so> [--watch <file_or_dir> ... --build-cmd \"<cmd>\"]\n"
+            printf("Usage: igni workbench (--module <path.so> | --shader <path.frag>) [--watch <file_or_dir> ... --build-cmd \"<cmd>\"]\n"
                    "       [--comments-file PATH] [--ab-file PATH] [--ctl-sock PATH | --live] [--headless]\n"
                    "       [--size WxH] [--font-size N] [--dark|--light]\n"
                    "\nShortcuts:\n"
-                   "  Ctrl+R         Rebuild & hot-reload .so in-place\n"
+                   "  Ctrl+R         Rebuild & hot-reload .so or shader file in-place\n"
+                   "  Ctrl+Enter     Compile & run edited GLSL 450 inside --shader playground\n"
                    "  Ctrl+Shift+I   Toggle Element Inspector\n"
                    "  Ctrl+Shift+C   Toggle Inline Visual Review Comments mode\n"
                    "  Ctrl+Shift+A   Toggle A/B Review sidebar\n"
                    "  Alt+1..Alt+6   Flip active A/B item option 1..6\n"
                    "  Alt+[ / Alt+]  Previous / Next A/B review item\n"
                    "\nLive collaboration commands over --ctl-sock (via `igni ctl`):\n"
-                   "  workbench-status                  Report loaded .so module, watch count, idle timers, reload count & errors\n"
-                   "  reload                            Rebuild (if --build-cmd set) and hot-reload .so in-place\n"
+                   "  workbench-status                  Report loaded .so/shader, watch count, idle timers, reload count & errors\n"
+                   "  reload                            Rebuild (if --build-cmd set) and hot-reload .so or shader in-place\n"
                    "  route [hash]                      Read or navigate route inside hot-reloaded module\n"
                    "  comments [--open]                 List visual review comments & target element metadata as JSON\n"
                    "  comment-add <x> <y> <text...>     Drop a numbered review pin at (x, y) on the hosted element\n"
@@ -5735,8 +5886,16 @@ int igni_cmd_workbench(int argc, char **argv) {
             return 0;
         }
     }
-    if (!wb.so_path[0]) {
-        fprintf(stderr, "igni workbench: --module <path.so> is required\n");
+    if (!wb.so_path[0] && !wb.shader_path[0]) {
+        fprintf(stderr, "igni workbench: --module <path.so> or --shader <path.frag> is required\n");
+        return 2;
+    }
+    if (wb.so_path[0] && wb.shader_path[0]) {
+        fprintf(stderr, "igni workbench: --module and --shader are mutually exclusive\n");
+        return 2;
+    }
+    if (wb.shader_path[0] && access(wb.shader_path, R_OK) != 0) {
+        fprintf(stderr, "igni workbench: shader file not readable: %s\n", wb.shader_path);
         return 2;
     }
     if (live_shorthand && !wb.ctl_sock[0] && eff_argc + 2 < 128) {
@@ -5746,12 +5905,19 @@ int igni_cmd_workbench(int argc, char **argv) {
     }
     extra_argv[eff_argc] = NULL;
     if (wb.ctl_sock[0]) {
-        fprintf(stderr, "[igni workbench] live ctl socket: %s (module: %s)\n",
-                wb.ctl_sock, wb.so_path);
+        if (wb.shader_path[0]) {
+            fprintf(stderr, "[igni workbench] live ctl socket: %s (shader: %s)\n",
+                    wb.ctl_sock, wb.shader_path);
+        } else {
+            fprintf(stderr, "[igni workbench] live ctl socket: %s (module: %s)\n",
+                    wb.ctl_sock, wb.so_path);
+        }
     }
 
     ig_wl_app_desc_t desc = {
-        .title            = "Igni " IGNI_VERSION_TAG " — Hot-Reload Workbench",
+        .title            = wb.shader_path[0]
+                              ? "Igni " IGNI_VERSION_TAG " — Live Shader Workbench"
+                              : "Igni " IGNI_VERSION_TAG " — Hot-Reload Workbench",
         .app_id           = "igni-workbench",
         .default_w        = 960.0f,
         .default_h        = 680.0f,

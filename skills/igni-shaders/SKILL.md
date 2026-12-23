@@ -122,6 +122,6 @@ Igni composites into linear-light **`RGBA16F`** with **4× MSAA** across Vulkan,
 
 ## 5. Workbench Live Review & Cross-Backend Verification
 
-1. **Iterate live in `igni workbench`:** Rebuild your shader header + `.so` and hot-reload inside `igni workbench --live` (`< 2 ms` route-preserving reload), flipping Dark/Light themes, breakpoints, and `100%/125%/150%` zoom live.
+1. **Iterate live in `igni workbench` or `IG_SHADER_PLAYGROUND`:** Embed `SHADER_PLAYGROUND` (`IG_SHADER_PLAYGROUND`) for live in-app GLSL 450 editing & compilation across native Vulkan (SPIR-V) and freestanding WASM (WebGPU WGSL + WebGL2 via `ig_shader_transpile_glsl()`), supporting both standalone split-pane previews and `.editor_only` + `.external_canvas` drawer overlays — or rebuild shader headers + `.so` and hot-reload inside `igni workbench --live` (`< 2 ms` route-preserving reload), flipping Dark/Light themes, breakpoints, and `100%/125%/150%` zoom live.
 2. **Static portability gate (zero browser):** Run `./bin/igni shader check --json shaders/*.frag` (0 errors across all `SH001..SH010` rules) and `./bin/igni audit --bin ./bin/<app> --size 1280x760 --json` (`0.0000%` Dark↔Light roundtrip, `0` steady-cursor flicker).
 3. **Cross-backend Vulkan / WebGPU / WebGL2 parity:** Before release, spot-check real browser GPU engines with `./bin/igni verify --bin ./bin/<app> --wasm ./site --browser all --require-webgpu` (zero WGSL/GLSL compile warnings, zero console errors, visual parity across Chromium WebGPU, Chromium WebGL2, and Zen Browser).

@@ -4186,6 +4186,8 @@ static void test_short_names_opt_in_header(void) {
                         SPARKLINE(.samples = k_spark, .count = 3u, .a11y_label = "Spk");
                         SHADER_CANVAS(.w = rem(4.0f), .h = rem(2.0f), .decorative = true);
                         SHADER_CANVAS_IN(ctx2, ig_builder_parent(ctx2), .w = rem(4.0f), .h = rem(2.0f), .decorative = true);
+                        SHADER_PLAYGROUND(.title = "PG", .editor_only = true);
+                        SHADER_PLAYGROUND_IN(ctx2, ig_builder_parent(ctx2), .title = "PG2", .editor_only = true);
                         (void)VLIST(.total_count = st->vcount.sig, .h = rem(6.0f), .key_fn = short_vl_key, .mount_row = short_vl_row);
                         TREE(.items = st->tree_items, .count = 1u, .h = rem(4.0f), .a11y_label = "Tree");
                         DND_LIST(.items = st->dnd_items, .count = 2u, .a11y_label = "DnD");
@@ -4207,6 +4209,223 @@ static void test_short_names_opt_in_header(void) {
     ig_layout_solve(ctx2, win2);
     CHECK(ig_node_is_alive(ctx2, anchor), "short.h: all 40+ macros & 8-level nesting mounted and solved cleanly");
     ig_ctx_destroy(ctx2);
+}
+
+static void test_shader_playground_component(void) {
+    static const char *const k_init_glsl =
+        "#version 450\n"
+        "layout(std140, set = 0, binding = 0) uniform IgShaderUbo {\n"
+        "    vec4 u_rect_px; vec4 u_clip_rect; vec4 u_clip_radii; vec4 u_radii;\n"
+        "    vec4 u_time_dpi; vec4 u_flags; vec4 u_theme_bg; vec4 u_theme_accent; vec4 u_params[24];\n"
+        "};\n"
+        "layout(location = 0) in vec2 v_uv;\n"
+        "layout(location = 1) in vec2 v_local_px;\n"
+        "layout(location = 2) in vec2 v_screen_px;\n"
+        "layout(location = 0) out vec4 out_color;\n"
+        "void main() {\n"
+        "    out_color = vec4(v_uv.x, v_uv.y, 0.5, 1.0);\n"
+        "}\n";
+    static const char *const k_bad_glsl =
+        "#version 450\n"
+        "layout(std140, set = 0, binding = 0) uniform IgShaderUbo {\n"
+        "    vec4 u_rect_px; vec4 u_clip_rect; vec4 u_clip_radii; vec4 u_radii;\n"
+        "    vec4 u_time_dpi; vec4 u_flags; vec4 u_theme_bg; vec4 u_theme_accent; vec4 u_params[24];\n"
+        "};\n"
+        "layout(location = 0) in vec2 v_uv;\n"
+        "layout(location = 0) out vec4 out_color;\n"
+        "void main() {\n"
+        "    float bad = v_uv.x + 2;\n"
+        "    out_color = vec4(bad, 0.0, 0.0, 1.0);\n"
+        "}\n";
+
+    /* 1. Standalone split-pane / responsive stacked playground + interactive compile/error/reset/play-pause */
+    {
+        ig_ctx_t *ctx = ig_ctx_create();
+        ig_win_t win = ig_win_create(ctx, "ShaderPG", 1280.0f, 760.0f, 1.0f);
+        ig_sig_t anim = ig_sig_bool(ctx, true);
+
+        ig_scope_t pg_scope = ig_scope_create(ctx, IG_SCOPE_NULL);
+        ig_scope_push(ctx, pg_scope);
+        ig_node_t pg = IG_NODE_NULL;
+        IG_MOUNT(ctx, ig_win_root(ctx, win)) {
+            IG_BOX(&(ig_box_t){
+                .layout = { .dir = IG_DIR_COL, .pad = ig_pad_rem(0.75f),
+                            .w = ig_pct(100.0f), .h = ig_pct(100.0f),
+                            .scroll_y = true, .auto_gutter = true },
+                .style  = { .bg_tok = IG_TOK_SURFACE_BASE },
+            }) {
+                pg = IG_SHADER_PLAYGROUND(&(ig_shader_playground_t){
+                    .title       = "Live GLSL Playground",
+                    .shader_name = "test.pg.main",
+                    .initial_src = k_init_glsl,
+                    .animate_sig = anim,
+                    .w           = ig_pct(100.0f),
+                    .h           = ig_rem(24.0f),
+                });
+            }
+        }
+        ig_scope_pop(ctx);
+        ig_layout_solve(ctx, win);
+
+        CHECK(!ig_node_is_null(pg), "shader_pg: mounts standalone playground cleanly");
+        CHECK(ig_ctx_has_active_frame_cbs(ctx), "shader_pg: frame callback active while playing");
+
+        /* Click Compile & Run on valid GLSL */
+        ig_node_t compile_btn = ig_a11y_find_by_label_exact(ctx, win, "Compile & Run");
+        CHECK(!ig_node_is_null(compile_btn), "shader_pg: Compile & Run button discoverable via a11y");
+        ig_rect_t cr = ig_node_rect(ctx, compile_btn);
+        ig_input_pointer_down(ctx, win, cr.x + cr.w * 0.5f, cr.y + cr.h * 0.5f, 0u, 10u);
+        ig_input_pointer_up(ctx, win, cr.x + cr.w * 0.5f, cr.y + cr.h * 0.5f, 0u, 20u);
+        ig_layout_solve(ctx, win);
+        CHECK(!ig_node_is_null(ig_a11y_find_by_label(ctx, win, "Compiled in")),
+              "shader_pg: valid Compile & Run updates status badge to 'Compiled in ... ms'");
+
+        /* Edit doc to invalid GLSL and trigger compile via Ctrl+Enter */
+        ig_node_t ed = ig_a11y_find_by_label_exact(ctx, win, "Shader GLSL source editor");
+        ig_doc_t doc = ig_node_get_doc(ctx, ed);
+        CHECK(!ig_node_is_null(ed) && !ig_doc_is_null(doc), "shader_pg: code editor exposes live ig_doc_t");
+        (void)ig_doc_set_text(ctx, doc, k_bad_glsl, strlen(k_bad_glsl));
+        ig_focus_set(ctx, ed);
+        ig_input_key(ctx, win, IG_KEY_ENTER, IG_MOD_CTRL, true, 30u);
+        ig_layout_solve(ctx, win);
+        CHECK(!ig_node_is_null(ig_a11y_find_by_label_exact(ctx, win, "Error")),
+              "shader_pg: invalid GLSL via Ctrl+Enter updates status badge to Error");
+        CHECK(!ig_node_is_null(ig_a11y_find_by_label(ctx, win, "SH006")),
+              "shader_pg: inline diagnostic banner displays SH006 line:col error");
+
+        /* Click Reset -> restores initial GLSL and clears error banner */
+        ig_node_t reset_btn = ig_a11y_find_by_label_exact(ctx, win, "Reset");
+        CHECK(!ig_node_is_null(reset_btn), "shader_pg: Reset button discoverable");
+        ig_rect_t rr = ig_node_rect(ctx, reset_btn);
+        ig_input_pointer_down(ctx, win, rr.x + rr.w * 0.5f, rr.y + rr.h * 0.5f, 0u, 40u);
+        ig_input_pointer_up(ctx, win, rr.x + rr.w * 0.5f, rr.y + rr.h * 0.5f, 0u, 50u);
+        ig_layout_solve(ctx, win);
+        ig_str_buf_t sb;
+        ig_str_buf_init(&sb, ig_alloc_default());
+        (void)ig_doc_get_text(ctx, doc, &sb);
+        CHECK(sb.data && strcmp(sb.data, k_init_glsl) == 0,
+              "shader_pg: Reset restores initial GLSL source verbatim");
+        CHECK(ig_node_is_null(ig_a11y_find_by_label(ctx, win, "SH006")),
+              "shader_pg: Reset hides inline diagnostic banner");
+        ig_str_buf_free(&sb);
+
+        /* Click Play/Pause -> pauses frame callback (0% idle CPU) */
+        ig_node_t play_btn = ig_a11y_find_by_label_exact(ctx, win, "Toggle shader animation");
+        CHECK(!ig_node_is_null(play_btn), "shader_pg: Play/Pause toggle discoverable");
+        ig_rect_t pr = ig_node_rect(ctx, play_btn);
+        ig_input_pointer_down(ctx, win, pr.x + pr.w * 0.5f, pr.y + pr.h * 0.5f, 0u, 60u);
+        ig_input_pointer_up(ctx, win, pr.x + pr.w * 0.5f, pr.y + pr.h * 0.5f, 0u, 70u);
+        CHECK(!ig_sig_get_bool(ctx, anim) && !ig_ctx_has_active_frame_cbs(ctx),
+              "shader_pg: clicking Pause stops frame callbacks (0% idle CPU)");
+
+        /* Responsive audit across 1280x760 and 310x620 in Dark & Light themes */
+        ig_audit_report_t rep;
+        ig_audit_report_init(&rep, ig_alloc_default());
+        const float widths[2]  = { 1280.0f, 310.0f };
+        const float heights[2] = { 760.0f,  620.0f };
+        for (int vi = 0; vi < 2; vi++) {
+            ig_win_resize(ctx, win, widths[vi], heights[vi], 1.0f);
+            for (int th = 0; th < 2; th++) {
+                ig_theme_apply_preset(ctx, th == 0 ? IG_PRESET_STONEBREAK_DARK : IG_PRESET_STONEBREAK_LIGHT);
+                ig_layout_solve(ctx, win);
+                (void)ig_audit_window(ctx, win, &rep);
+                char msg[128];
+                snprintf(msg, sizeof(msg), "shader_pg: 0 audit defects at %.0fx%.0f (%s)",
+                         widths[vi], heights[vi], th == 0 ? "dark" : "light");
+                if (rep.count != 0u) {
+                    for (uint32_t di = 0u; di < rep.count; di++) {
+                        fprintf(stderr, "  audit[%u]: code=%u %s\n", di, (unsigned)rep.issues[di].code, rep.issues[di].detail);
+                    }
+                }
+                CHECK(rep.count == 0u, msg);
+            }
+        }
+        ig_audit_report_free(&rep);
+
+        /* Scope disposal reclaims ig_doc_t, owned shader & allocations cleanly (0 ASan+LSan leaks) */
+        ig_scope_dispose(ctx, pg_scope);
+        CHECK(!ig_doc_is_alive(ctx, doc), "shader_pg: scope disposal destroys internal ig_doc_t");
+        ig_ctx_destroy(ctx);
+    }
+
+    /* 2. editor_only + external_canvas mode (hero drawer pattern) */
+    {
+        ig_ctx_t *ctx = ig_ctx_create();
+        ig_win_t win = ig_win_create(ctx, "ExternalCanvasPG", 960.0f, 640.0f, 1.0f);
+        ig_shader_desc_t init_desc = {
+            .name           = "test.hero.initial",
+            .wgsl_src       = "@fragment fn fs_main(_i:IgShaderOut)->@location(0) vec4<f32>{return vec4<f32>(0.0,0.0,0.0,1.0);}",
+            .glsl_es300_src = "#version 300 es\nprecision highp float;out vec4 out_color;void main(){out_color=vec4(0.0,0.0,0.0,1.0);}",
+        };
+        ig_shader_t init_sh = ig_shader_register(ctx, &init_desc);
+        ig_node_t hero_cv = IG_NODE_NULL;
+
+        IG_MOUNT(ctx, ig_win_root(ctx, win)) {
+            IG_BOX(&(ig_box_t){
+                .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.75f), .pad = ig_pad_rem(0.75f),
+                            .w = ig_pct(100.0f), .h = ig_pct(100.0f) },
+                .style  = { .bg_tok = IG_TOK_SURFACE_BASE },
+            }) {
+                hero_cv = IG_SHADER_CANVAS(&(ig_shader_canvas_spec_t){
+                    .shader = init_sh, .w = ig_pct(100.0f), .h = ig_rem(8.0f), .a11y_label = "Hero canvas",
+                });
+            }
+        }
+
+        ig_scope_t drawer_scope = ig_scope_create(ctx, IG_SCOPE_NULL);
+        ig_scope_push(ctx, drawer_scope);
+        IG_MOUNT(ctx, ig_node_first_child(ctx, ig_win_root(ctx, win))) {
+            (void)IG_SHADER_PLAYGROUND(&(ig_shader_playground_t){
+                .title           = "Hero Shader Drawer",
+                .shader_name     = "test.hero.live",
+                .initial_src     = k_init_glsl,
+                .initial_shader  = init_sh,
+                .external_canvas = hero_cv,
+                .editor_only     = true,
+                .auto_compile    = false,
+                .w               = ig_pct(100.0f),
+                .h               = ig_grow(1.0f),
+            });
+        }
+        ig_scope_pop(ctx);
+        ig_layout_solve(ctx, win);
+
+        /* Verify no internal preview canvas was created in editor_only mode */
+        CHECK(ig_node_is_null(ig_a11y_find_by_label_exact(ctx, win, "Live shader preview")),
+              "shader_pg(editor_only): omits internal preview canvas");
+
+        /* Compile drives external_canvas cleanly */
+        ig_node_t cbtn = ig_a11y_find_by_label_exact(ctx, win, "Compile & Run");
+        ig_rect_t cr = ig_node_rect(ctx, cbtn);
+        ig_input_pointer_down(ctx, win, cr.x + cr.w * 0.5f, cr.y + cr.h * 0.5f, 0u, 10u);
+        ig_input_pointer_up(ctx, win, cr.x + cr.w * 0.5f, cr.y + cr.h * 0.5f, 0u, 20u);
+        ig_layout_solve(ctx, win);
+        CHECK(!ig_node_is_null(ig_a11y_find_by_label(ctx, win, "Compiled in")),
+              "shader_pg(editor_only): compiles & updates external_canvas");
+
+        ig_render_plan_t plan;
+        ig_render_plan_init(&plan, ig_alloc_default());
+        ig_render_plan_compile(ctx, win, &plan, true);
+        uint32_t bound_sh = 0u;
+        for (uint32_t i = 0u; i < plan.cmd_count; i++) {
+            if (plan.cmds[i].kind == IG_CMD_SHADER) bound_sh = plan.cmds[i].shader_id;
+        }
+        CHECK(bound_sh != 0u && bound_sh != init_sh.raw,
+              "shader_pg(editor_only): external_canvas renders with newly compiled shader handle");
+
+        /* Dispose drawer scope -> restores initial_shader on external_canvas & cleans up owned shader */
+        ig_scope_dispose(ctx, drawer_scope);
+        ig_layout_solve(ctx, win);
+        ig_render_plan_compile(ctx, win, &plan, true);
+        uint32_t restored_sh = 0u;
+        for (uint32_t i = 0u; i < plan.cmd_count; i++) {
+            if (plan.cmds[i].kind == IG_CMD_SHADER) restored_sh = plan.cmds[i].shader_id;
+        }
+        CHECK(restored_sh == init_sh.raw,
+              "shader_pg(editor_only): scope disposal restores external_canvas to initial_shader");
+        ig_render_plan_free(&plan);
+        ig_ctx_destroy(ctx);
+    }
 }
 
 int main(void) {
@@ -4236,6 +4455,7 @@ int main(void) {
     test_code_editor_fractional_dpi_lockstep();
     test_inspector_hud_close_button();
     test_short_names_opt_in_header();
+    test_shader_playground_component();
 
     printf("test_m3_components: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;

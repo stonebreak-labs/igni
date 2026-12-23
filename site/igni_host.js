@@ -966,8 +966,12 @@ struct IgShaderOut {
     }
     const src = shaderCtx.getWgsl(shaderId);
     if (!src) return null;
+    let pushedScope = false;
     try {
-      if (typeof device.pushErrorScope === "function") device.pushErrorScope("validation");
+      if (typeof device.pushErrorScope === "function") {
+        device.pushErrorScope("validation");
+        pushedScope = true;
+      }
       const mod = (cached && cached.ver === ver && cached.mod)
         ? cached.mod
         : device.createShaderModule({ code: WGSL_SHADER_VS + "\n" + src });
@@ -978,7 +982,8 @@ struct IgShaderOut {
         primitive: { topology: "triangle-list" },
         multisample: { count: forDrs1x ? 1 : sceneSampleCount },
       });
-      if (typeof device.popErrorScope === "function") {
+      if (pushedScope) {
+        pushedScope = false;
         device.popErrorScope().then((gpuErr) => {
           if (gpuErr) {
             console.error("WebGPU custom shader validation error:", gpuErr.message || gpuErr);
@@ -996,6 +1001,9 @@ struct IgShaderOut {
       shaderPipes.set(shaderId, entry);
       return pipe;
     } catch (err) {
+      if (pushedScope) {
+        device.popErrorScope().catch(() => {});
+      }
       console.error("WebGPU custom shader error:", err);
       shaderPipes.set(shaderId, { ver, mod: null, pipe: null, pipe1x: null, failed: true });
       return null;

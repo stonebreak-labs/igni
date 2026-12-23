@@ -7,7 +7,7 @@
 #include <string.h>
 
 /*
- * igni schema — Machine-Readable Queryable JSON Design System & 41-Component Catalog
+ * igni schema — Machine-Readable Queryable JSON Design System & 42-Component Catalog
  *
  * Emits strict RFC 8259 JSON for AI coding agents, IDEs, and automated tooling.
  *
@@ -28,7 +28,7 @@ typedef struct {
     const char *summary;
 } schema_comp_t;
 
-static const schema_comp_t k_catalog[41] = {
+static const schema_comp_t k_catalog[42] = {
     { "Button",            "IG_BUTTON",              "Controls",     "buttons",      "button",      "6 semantic variants with WCAG auto-ink, reactive label_sig/tone_sig/disabled_sig & tactile states" },
     { "Icon Button",       "IG_ICON_BUTTON",         "Controls",     "buttons",      "button",      "Square icon action enforcing WCAG 2.5.8 target sizing and mandatory a11y_label" },
     { "Badge",             "IG_BADGE",               "Controls",     "buttons",      "text",        "Semantic tone pill supporting static text or reactive label_sig/tone_sig bindings" },
@@ -69,7 +69,8 @@ static const schema_comp_t k_catalog[41] = {
     { "Command Palette",   "ig_win_palette",         "Overlays",     "overlays-nav", "dialog",      "Fuzzy-search Ctrl+K global launcher indexing routes, docs & actions" },
     { "Vimium Hints",      "ig_win_hints",           "Overlays",     "overlays-nav", "region",      "Keyboard-only Ctrl+J interactive hint overlay for mouse-free navigation" },
     { "Element Inspector", "ig_win_inspector",       "Overlays",     "overlays-nav", "dialog",      "Live Ctrl+Shift+I box-model, layout & WCAG contrast overlay inspector" },
-    { "Shader Canvas",     "IG_SHADER_CANVAS",       "GPU Shaders",  "shader-canvas","image",       "First-class custom fragment shader surface (512B std140 UBO, 4x MSAA RGBA16F, Vulkan SPIR-V / WebGPU WGSL / WebGL2, 0-layout paint updates, display-rate ig_on_frame / 0% idle CPU)" }
+    { "Shader Canvas",     "IG_SHADER_CANVAS",       "GPU Shaders",  "shader-canvas","image",       "First-class custom fragment shader surface (512B std140 UBO, 4x MSAA RGBA16F, Vulkan SPIR-V / WebGPU WGSL / WebGL2, 0-layout paint updates, display-rate ig_on_frame / 0% idle CPU)" },
+    { "Shader Playground", "IG_SHADER_PLAYGROUND",   "GPU Shaders",  "shader-canvas","region",      "Interactive live GLSL 450 shader playground with syntax-highlighted editor, in-memory WGSL/WebGL2 transpiler, native SPIR-V hook, inline line:col diagnostics, responsive split/stacked preview & external_canvas mode" }
 };
 
 static const char *const k_tokens_json =
@@ -132,8 +133,8 @@ static const char *const k_cli_json =
     "    {\"name\": \"igni audit\", \"summary\": \"1-command multi-route headless audit + Dark<->Light roundtrip + anti-flicker + --explore zero-script stateful WCAG 2.2 AA UI explorer\"},\n"
     "    {\"name\": \"igni ctl\", \"summary\": \"Playwright-grade pure-C11 live driver & one-command headless runner (run, dpi, locators, hover-label, move-sweep, drag-label, touch-down/move/up/cancel, touch-tap, touch-swipe, wait, screenshot-node, screenshot-full, comments, assertions, trace, PNG diff/filmstrip)\"},\n"
     "    {\"name\": \"igni workbench\", \"summary\": \"Primary igni workbench-first live hot-reload co-development studio (<2ms .so reloads, inotify auto-rebuild, breakpoint/zoom/theme toggles, Element Inspector, inline review comments & live --ctl-sock collaboration)\"},\n"
-    "    {\"name\": \"igni doc\", \"summary\": \"<2ms terminal reference for docs, all 41 components & all 5 agent skills (list, api, show, search, skills)\"},\n"
-    "    {\"name\": \"igni schema\", \"summary\": \"Queryable RFC 8259 JSON schema & 41-component catalog (--component, --tokens, --cli, --audit-rules, --compact)\"},\n"
+    "    {\"name\": \"igni doc\", \"summary\": \"<2ms terminal reference for docs, all 42 components & all 5 agent skills (list, api, show, search, skills)\"},\n"
+    "    {\"name\": \"igni schema\", \"summary\": \"Queryable RFC 8259 JSON schema & 42-component catalog (--component, --tokens, --cli, --audit-rules, --compact)\"},\n"
     "    {\"name\": \"igni doctor\", \"summary\": \"Local toolchain diagnostics, --check-drift zero-Clay/zero-drift auditor & Web-Shell structural hygiene checks (100dvh, visualViewport, overscroll-behavior, physPx text parity, Thin-Host touch law)\"},\n"
     "    {\"name\": \"igni learn\", \"summary\": \"Failure-to-guardrail JSONL ledger (ingest, propose) generating SKILL.md & test proposals\"}\n"
     "  ]\n"
@@ -192,14 +193,14 @@ static const char *const k_full_head_parts[] = {
     "    {\"id\": \"IG_PRESET_STONEBREAK_LIGHT\", \"alias\": \"IG_PRESET_ALABASTER_LIGHT\", \"name\": \"Stonebreak Light\", \"mode\": \"light\", \"base\": \"#f8f9ff\", \"card\": \"#ffffff\", \"elevated\": \"#e6e8ef\", \"accent\": \"#006689\", \"description\": \"Cool Alabaster surfaces with Deep Cyan & Burnt Amber accents (default light)\"},\n"
     "    {\"id\": \"IG_PRESET_WARM_PAPER\", \"name\": \"Warm Paper\", \"mode\": \"light\", \"base\": \"#f5f2eb\", \"card\": \"#fffdf9\", \"elevated\": \"#ede8de\", \"accent\": \"#b43e14\", \"description\": \"Editorial warm ivory surfaces with terracotta ink\"}\n"
     "  ],\n"
-    "  \"component_count\": 41,\n"
+    "  \"component_count\": 42,\n"
     "  \"components\": {\n"
     "    \"containers\": [\"IG_BOX\", \"IG_ROW\", \"IG_COL\", \"IG_GRID\", \"IG_SCROLL\", \"IG_CARD\", \"IG_ACCORDION\", \"IG_SPLIT_PANE\"],\n"
     "    \"controls\": [\"IG_BUTTON\", \"IG_ICON_BUTTON\", \"IG_BADGE\", \"IG_CHIP_FLOW\", \"IG_CHECKBOX\", \"IG_TOGGLE_SWITCH\", \"IG_RADIO_GROUP\", \"IG_SLIDER\", \"IG_SLIDER_V\", \"IG_ROUTER\", \"IG_NAV_MENU\", \"IG_TABS\", \"IG_SEGMENTED\", \"IG_SELECT\", \"IG_PROGRESS_BAR\", \"IG_PROGRESS_RING\", \"IG_BREADCRUMBS\"],\n"
     "    \"text\": [\"IG_TEXTFIELD\", \"IG_TEXTAREA\", \"IG_CODE_EDITOR\", \"IG_CODE_BLOCK\", \"IG_SHELL_CMD\", \"IG_PROSE\"],\n"
     "    \"data\": [\"IG_KV_ROW\", \"IG_TABLE\", \"IG_SPARKLINE\", \"IG_VLIST\", \"IG_TREE\", \"IG_DND_LIST\"],\n"
     "    \"overlays_nav\": [\"IG_MODAL\", \"IG_DRAWER\", \"IG_POPOVER\", \"ig_win_menu\", \"ig_win_tooltips\", \"ig_win_toasts\", \"ig_win_palette\", \"ig_win_hints\", \"ig_win_inspector\"],\n"
-    "    \"gpu_shaders\": [\"IG_SHADER_CANVAS\", \"ig_shader_register\", \"ig_shader_canvas_set_params\", \"ig_on_frame\"]\n"
+    "    \"gpu_shaders\": [\"IG_SHADER_CANVAS\", \"IG_SHADER_PLAYGROUND\", \"ig_shader_register\", \"ig_shader_transpile_glsl\", \"ig_shader_canvas_set_params\", \"ig_on_frame\"]\n"
     "  },\n"
     "  \"catalog\": [\n"
 };

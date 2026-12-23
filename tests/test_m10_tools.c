@@ -2354,6 +2354,92 @@ static void test_igni_shader_cli(void) {
     proc_free(&rm2);
 }
 
+/* ==================== 18. Workbench --shader Live Mode & WASM Chunk Contract ==================== */
+
+static void test_workbench_shader_and_wasm_chunks(void) {
+    /* 1. Help documents --shader <path.frag> */
+    {
+        char *av[] = { "./bin/igni", "workbench", "--help", NULL };
+        proc_res_t r = run_exec(av);
+        CHECK(r.rc == 0 && r.out && strstr(r.out, "--shader <path.frag>") != NULL &&
+              strstr(r.out, "Ctrl+Enter") != NULL,
+              "igni workbench --help documents --shader <path.frag> and Ctrl+Enter");
+        proc_free(&r);
+    }
+
+    /* 2. CLI validation: missing shader file & mutually exclusive --module + --shader */
+    {
+        char *av_missing[] = { "./bin/igni", "workbench", "--shader", "/tmp/ig_nonexistent_shader_999.frag", NULL };
+        proc_res_t r = run_exec(av_missing);
+        CHECK(r.rc == 2 && r.out && strstr(r.out, "not readable") != NULL,
+              "igni workbench --shader rejects missing file cleanly (rc=2)");
+        proc_free(&r);
+
+        char *av_both[] = {
+            "./bin/igni", "workbench",
+            "--module", "build/flagship_site_mod.so",
+            "--shader", "/tmp/ig_nonexistent_shader_999.frag", NULL
+        };
+        r = run_exec(av_both);
+        CHECK(r.rc == 2 && r.out && strstr(r.out, "mutually exclusive") != NULL,
+              "igni workbench rejects mutually exclusive --module and --shader (rc=2)");
+        proc_free(&r);
+    }
+
+    /* 3. Live headless igni workbench --shader <file.frag>: mounts IG_SHADER_PLAYGROUND,
+     *    passes audit, reloads via ctl & atomic rename inotify save */
+    {
+        const char *dir = "/tmp/ig_m10_wb_shader";
+        char *rm_av[] = { "rm", "-rf", (char *)dir, NULL };
+        proc_res_t rm1 = run_exec(rm_av);
+        proc_free(&rm1);
+        (void)mkdir(dir, 0755);
+
+        char frag_path[256];
+        snprintf(frag_path, sizeof(frag_path), "%s/live.frag", dir);
+        char *init_av[] = { "./bin/igni", "shader", "init", frag_path, NULL };
+        proc_res_t ir = run_exec(init_av);
+        CHECK(ir.rc == 0 && file_exists(frag_path), "igni shader init creates starter .frag for workbench --shader test");
+        proc_free(&ir);
+
+        if (file_exists(frag_path)) {
+            char *wb_av[] = {
+                "./bin/igni", "ctl", "run",
+                "--bin", "./bin/igni",
+                "--subcmd", "workbench",
+                "--size", "1280x760",
+                "--cmd", "workbench-status; assert-audit; reload; workbench-status",
+                "--", "--shader", frag_path,
+                NULL
+            };
+            proc_res_t wr = run_exec(wb_av);
+            CHECK(wr.rc == 0 && wr.out &&
+                  strstr(wr.out, "\"shader\":\"/tmp/ig_m10_wb_shader/live.frag\"") != NULL &&
+                  strstr(wr.out, "\"reload_gen\":1") != NULL &&
+                  strstr(wr.out, "\"reload_gen\":2") != NULL &&
+                  strstr(wr.out, "\"failures\":0") != NULL,
+                  "igni workbench --shader mounts live playground, audits with 0 issues & reloads cleanly");
+            if (wr.rc != 0 || !wr.out || strstr(wr.out, "\"reload_gen\":2") == NULL) {
+                fprintf(stderr, "workbench --shader output:\n%s\n", wr.out ? wr.out : "(null)");
+            }
+            proc_free(&wr);
+        }
+
+        proc_res_t rm2 = run_exec(rm_av);
+        proc_free(&rm2);
+    }
+
+    /* 4. WASM chunk contract check when site/igni_site.wasm is built */
+    if (file_exists("site/igni_site.wasm")) {
+        char *av[] = { "./bin/igni", "doctor", "--check-wasm-chunks", "--json", NULL };
+        proc_res_t r = run_exec(av);
+        CHECK(r.rc == 0 && r.out && is_valid_json(r.out) && strstr(r.out, "\"ok\":true") != NULL,
+              "igni doctor --check-wasm-chunks --json PASSES with chunk-local shader playground");
+        if (r.rc != 0 && r.out) fprintf(stderr, "check-wasm-chunks output:\n%s\n", r.out);
+        proc_free(&r);
+    }
+}
+
 int main(void) {
     printf("=== Igni " IGNI_VERSION_TAG " M10 Unified `igni` CLI Toolchain & SDK Packaging Suite ===\n");
     test_igni_unified_dispatch();
@@ -2375,6 +2461,7 @@ int main(void) {
     test_wcag22_mechanical_and_explorer();
     test_gen_benchmarks();
     test_minipng_mem_and_verify_wasm();
+    test_workbench_shader_and_wasm_chunks();
 
     printf("=== M10 Result: %d passed, %d failed ===\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;

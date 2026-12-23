@@ -343,6 +343,36 @@ typedef struct {
 ig_node_t ig_build_shader_canvas(ig_ctx_t *ctx, ig_node_t parent,
                                    const ig_shader_canvas_spec_t *spec);
 
+/* Interactive Live GLSL 450 Shader Playground (Editor + Transpiler + Live Canvas / External Canvas) */
+typedef bool (*ig_shader_compile_fn)(ig_ctx_t *ctx, const char *src, size_t src_len,
+                                     ig_shader_desc_t *out_desc,
+                                     char *err_buf, size_t err_cap, void *ud);
+
+typedef struct {
+    const char           *title;          /* optional header title (default "Shader Playground") */
+    const char           *shader_name;    /* base name for registered shaders (default "app.playground") */
+    const char           *initial_src;    /* initial GLSL 450 source shown in CODE_EDITOR */
+    ig_shader_t           initial_shader; /* optional precompiled shader for instant frame-1 render */
+    ig_node_t             external_canvas;/* optional existing SHADER_CANVAS node to drive (e.g. full-bleed hero) */
+    ig_frame_cb_t         on_frame;       /* optional per-frame uniform callback for internal canvas */
+    void                 *on_frame_ud;
+    ig_sig_t              animate_sig;    /* optional external bool play/pause signal (creates internal bool sig if null) */
+    ig_sig_t              param_sigs[4];  /* optional f32 signals pushed to u_params[0].xyzw (0 layout passes) */
+    uint32_t              param_count;    /* number of active entries in param_sigs (0..4) */
+    ig_shader_compile_fn  on_compile;     /* optional custom compiler override (NULL = built-in GLSL 450 transpiler + backend SPIR-V) */
+    void                 *on_compile_ud;
+    ig_len_t              w;
+    ig_len_t              h;
+    float                 split_ratio;    /* default 0.48f when split; stacks cleanly on compact viewports (< 44rem) */
+    float                 radius_rem;
+    bool                  editor_only;    /* true = omit internal canvas preview (ideal when driving external_canvas inside a drawer!) */
+    bool                  auto_compile;   /* if true, compile initial_src on mount when initial_shader is null */
+    const char           *a11y_label;
+} ig_shader_playground_t;
+
+ig_node_t ig_build_shader_playground(ig_ctx_t *ctx, ig_node_t parent,
+                                     const ig_shader_playground_t *spec);
+
 /* 100k-row Virtualized List wrapper with wheel & keyboard navigation */
 typedef struct {
     ig_sig_t             total_count;
@@ -553,8 +583,10 @@ ig_inspector_t    *ig_win_inspector(ig_ctx_t *ctx, ig_win_t win);
 #define IG_KV_ROW(...)        ig_build_kv_row(_ig_ctx, (__VA_ARGS__))
 #define IG_TABLE(...)         ig_build_table(_ig_ctx, (__VA_ARGS__))
 #define IG_SPARKLINE(...)     ig_build_sparkline(_ig_ctx, (__VA_ARGS__))
-#define IG_SHADER_CANVAS(...)                 ig_build_shader_canvas(_ig_ctx, ig_builder_parent(_ig_ctx), (__VA_ARGS__))
-#define IG_SHADER_CANVAS_IN(ctx, parent, ...) ig_build_shader_canvas((ctx), (parent), (__VA_ARGS__))
+#define IG_SHADER_CANVAS(...)                     ig_build_shader_canvas(_ig_ctx, ig_builder_parent(_ig_ctx), (__VA_ARGS__))
+#define IG_SHADER_CANVAS_IN(ctx, parent, ...)     ig_build_shader_canvas((ctx), (parent), (__VA_ARGS__))
+#define IG_SHADER_PLAYGROUND(...)                 ig_build_shader_playground(_ig_ctx, ig_builder_parent(_ig_ctx), (__VA_ARGS__))
+#define IG_SHADER_PLAYGROUND_IN(ctx, parent, ...) ig_build_shader_playground((ctx), (parent), (__VA_ARGS__))
 #define IG_VLIST(...)         ig_build_vlist(_ig_ctx, (__VA_ARGS__))
 #define IG_TREE(...)          ig_build_tree(_ig_ctx, (__VA_ARGS__))
 #define IG_DND_LIST(...)      ig_build_dnd_list(_ig_ctx, (__VA_ARGS__))

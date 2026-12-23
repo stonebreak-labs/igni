@@ -35,7 +35,7 @@
 #define IGNI_FLAGSHIP_SITE_STATE_H
 #define SITE_NAV_COUNT         7u
 #define SITE_COMP_COUNT        11u
-#define SITE_COMP_CATALOG_MAX  41u
+#define SITE_COMP_CATALOG_MAX  42u
 #define SITE_DOC_COUNT         15u
 #define SITE_STUDIO_FILE_COUNT 5u
 

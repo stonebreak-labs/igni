@@ -1,0 +1,791 @@
+/*
+ * src/core/ig_shader_playground.c — Reusable Live GLSL 450 Shader Playground (Component #42)
+ *
+ * Pure ISO C11 design-system component combining:
+ *   - Syntax-highlighted GLSL 450 IG_CODE_EDITOR (with Ctrl+Enter compile chord)
+ *   - Live in-memory GLSL 450 -> WGSL + WebGL2 transpiler + optional native SPIR-V backend hook
+ *   - Standalone responsive Split-Pane / Stacked preview OR editor-only mode driving an external_canvas
+ *   - Inline line:col SH001..SH010 diagnostics banner with fix hints
+ *   - Scope-owned lifecycle cleanup (0 leaks under ASan+LSan, 0 B when dead-code stripped)
+ *
+ * Zero OS, POSIX, Vulkan, Wayland, or file I/O headers.
+ */
+#include <igni/igni.h>
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static char *pg_strdup(const ig_alloc_t *a, const char *s) {
+    if (!s) return NULL;
+    size_t n = strlen(s);
+    char *copy = (char *)ig_mem_calloc(a, 1u, n + 1u);
+    if (!copy) return NULL;
+    memcpy(copy, s, n + 1u);
+    return copy;
+}
+
+static const char *const k_pg_default_glsl =
+    "#version 450\n"
+    "\n"
+    "layout(std140, set = 0, binding = 0) uniform IgShaderUbo {\n"
+    "    vec4 u_rect_px;\n"
+    "    vec4 u_clip_rect;\n"
+    "    vec4 u_clip_radii;\n"
+    "    vec4 u_radii;\n"
+    "    vec4 u_time_dpi;\n"
+    "    vec4 u_flags;\n"
+    "    vec4 u_theme_bg;\n"
+    "    vec4 u_theme_accent;\n"
+    "    vec4 u_params[24];\n"
+    "};\n"
+    "\n"
+    "layout(location = 0) in vec2 v_uv;\n"
+    "layout(location = 1) in vec2 v_local_px;\n"
+    "layout(location = 2) in vec2 v_screen_px;\n"
+    "layout(location = 0) out vec4 out_color;\n"
+    "\n"
+    "float sd_rbox(vec2 p, vec2 b, vec4 r) {\n"
+    "    float rad = (p.x > 0.0) ? ((p.y > 0.0) ? r.z : r.y)\n"
+    "                            : ((p.y > 0.0) ? r.w : r.x);\n"
+    "    rad = min(rad, min(b.x, b.y));\n"
+    "    vec2 q = abs(p) - b + vec2(rad);\n"
+    "    return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - rad;\n"
+    "}\n"
+    "\n"
+    "void main() {\n"
+    "    vec2 clip_c = 0.5 * (u_clip_rect.xy + u_clip_rect.zw);\n"
+    "    vec2 clip_h = max(0.5 * (u_clip_rect.zw - u_clip_rect.xy), vec2(0.0));\n"
+    "    float m_clip = 1.0 - smoothstep(-0.6, 0.6, sd_rbox(v_screen_px - clip_c, clip_h, u_clip_radii));\n"
+    "    vec2 sz = max(u_rect_px.zw, vec2(1.0));\n"
+    "    float m_own = 1.0 - smoothstep(-0.6, 0.6, sd_rbox(v_local_px - 0.5 * sz, 0.5 * sz, u_radii));\n"
+    "    float mask = m_clip * m_own * clamp(u_flags.x, 0.0, 1.0);\n"
+    "    if (mask <= 0.001) discard;\n"
+    "\n"
+    "    float tm = u_time_dpi.x;\n"
+    "    vec2 p = v_uv - vec2(0.5 + 0.14 * sin(tm * 0.8), 0.5 + 0.10 * cos(tm * 0.6));\n"
+    "    float glow = exp(-dot(p, p) * 6.5);\n"
+    "    vec3 col = mix(u_theme_bg.rgb * 0.12, u_theme_accent.rgb, clamp(glow * 0.65, 0.0, 1.0));\n"
+    "    out_color = vec4(col * mask, mask);\n"
+    "}\n";
+
+typedef struct {
+    ig_ctx_t             *ctx;
+    ig_alloc_t            alloc;
+    char                 *initial_src_copy;
+    char                  shader_name[96];
+    ig_doc_t              doc;
+    ig_node_t             root_node;
+    ig_node_t             canvas_wide;
+    ig_node_t             canvas_narrow;
+    ig_node_t             external_canvas;
+    ig_shader_t           initial_shader;
+    ig_shader_t           active_shader;
+    ig_shader_t           owned_shader;
+    ig_sig_t              animate_sig;
+    ig_sig_t              param_sigs[4];
+    uint32_t              param_count;
+    ig_sig_t              play_label_sig;
+    ig_sig_t              status_label_sig;
+    ig_sig_t              status_tone_sig;
+    ig_sig_t              has_error_sig;
+    ig_sig_t              err_code_sig;
+    ig_sig_t              err_msg_sig;
+    ig_sig_t              err_hint_sig;
+    ig_sig_t              has_hint_sig;
+    ig_shader_compile_fn  on_compile;
+    void                 *on_compile_ud;
+    bool                  auto_compile;
+} ig_pg_state_t;
+
+static void pg_push_params(ig_ctx_t *ctx, ig_pg_state_t *st) {
+    if (!ctx || !st || st->param_count == 0u) return;
+    float vals[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+    uint32_t n = st->param_count > 4u ? 4u : st->param_count;
+    for (uint32_t i = 0u; i < n; i++) {
+        if (!ig_sig_is_null(st->param_sigs[i])) {
+            vals[i] = ig_sig_get_f32(ctx, st->param_sigs[i]);
+        }
+    }
+    if (!ig_node_is_null(st->external_canvas) && ig_node_is_alive(ctx, st->external_canvas)) {
+        ig_shader_canvas_set_params(ctx, st->external_canvas, vals, n);
+    }
+    if (!ig_node_is_null(st->canvas_wide) && ig_node_is_alive(ctx, st->canvas_wide)) {
+        ig_shader_canvas_set_params(ctx, st->canvas_wide, vals, n);
+    }
+    if (!ig_node_is_null(st->canvas_narrow) && ig_node_is_alive(ctx, st->canvas_narrow)) {
+        ig_shader_canvas_set_params(ctx, st->canvas_narrow, vals, n);
+    }
+}
+
+static void pg_sync_params_effect(ig_ctx_t *ctx, void *ud) {
+    ig_pg_state_t *st = (ig_pg_state_t *)ud;
+    pg_push_params(ctx, st);
+}
+
+static void pg_bind_shader_targets(ig_pg_state_t *st, ig_shader_t sh) {
+    if (!st || !st->ctx) return;
+    ig_ctx_t *ctx = st->ctx;
+    if (!ig_node_is_null(st->external_canvas) && ig_node_is_alive(ctx, st->external_canvas)) {
+        ig_shader_canvas_set_shader(ctx, st->external_canvas, sh);
+    }
+    if (!ig_node_is_null(st->canvas_wide) && ig_node_is_alive(ctx, st->canvas_wide)) {
+        ig_shader_canvas_set_shader(ctx, st->canvas_wide, sh);
+    }
+    if (!ig_node_is_null(st->canvas_narrow) && ig_node_is_alive(ctx, st->canvas_narrow)) {
+        ig_shader_canvas_set_shader(ctx, st->canvas_narrow, sh);
+    }
+    pg_push_params(ctx, st);
+}
+
+static void pg_set_error(ig_pg_state_t *st, const char *code,
+                         const char *msg, const char *hint) {
+    ig_ctx_t *ctx = st->ctx;
+    ig_batch_begin(ctx);
+    ig_sig_set_str(ctx, st->err_code_sig, (code && code[0]) ? code : "ERROR");
+    ig_sig_set_str(ctx, st->err_msg_sig,  (msg && msg[0])   ? msg  : "Shader compilation failed");
+    ig_sig_set_str(ctx, st->err_hint_sig, (hint && hint[0]) ? hint : "");
+    ig_sig_set_bool(ctx, st->has_hint_sig, hint && hint[0] != '\0');
+    ig_sig_set_bool(ctx, st->has_error_sig, true);
+    ig_sig_set_str(ctx, st->status_label_sig, "Error");
+    ig_sig_set_i32(ctx, st->status_tone_sig, (int32_t)IG_TONE_DANGER);
+    ig_batch_end(ctx);
+}
+
+static bool pg_compile_now(ig_pg_state_t *st) {
+    if (!st || !st->ctx || ig_doc_is_alive(st->ctx, st->doc) == false) return false;
+    ig_ctx_t *ctx = st->ctx;
+
+    ig_str_buf_t src_buf;
+    ig_str_buf_init(&src_buf, st->alloc);
+    if (!ig_doc_get_text(ctx, st->doc, &src_buf)) {
+        ig_str_buf_free(&src_buf);
+        pg_set_error(st, "SH000", "Unable to read shader source from editor", "");
+        return false;
+    }
+
+    const char *src     = src_buf.data ? src_buf.data : "";
+    size_t      src_len = src_buf.len;
+    double      t0      = ig_now_ms_f64(ctx);
+
+    ig_shader_desc_t desc;
+    memset(&desc, 0, sizeof(desc));
+    char err_buf[512];
+    err_buf[0] = '\0';
+
+    ig_shader_transpile_result_t tres;
+    memset(&tres, 0, sizeof(tres));
+    uint32_t *spv_words      = NULL;
+    uint32_t  spv_word_count = 0u;
+    bool      used_builtin   = false;
+
+    if (st->on_compile) {
+        if (!st->on_compile(ctx, src, src_len, &desc, err_buf, sizeof(err_buf), st->on_compile_ud)) {
+            ig_str_buf_free(&src_buf);
+            pg_set_error(st, "COMPILE", err_buf[0] ? err_buf : "Custom shader compiler returned an error", "");
+            return false;
+        }
+        if (!desc.name || !desc.name[0]) desc.name = st->shader_name;
+    } else {
+        used_builtin = true;
+        bool ok = ig_shader_transpile_glsl(src, src_len, "playground.frag", true, &tres);
+        if (!ok || tres.error_count > 0u) {
+            char code_loc[48];
+            const char *msg  = "GLSL 450 compilation error";
+            const char *hint = "";
+            if (tres.diags && tres.diag_count > 0u) {
+                const ig_shader_diag_t *d = &tres.diags[0];
+                for (uint32_t i = 0u; i < tres.diag_count; i++) {
+                    if (!tres.diags[i].is_warning) { d = &tres.diags[i]; break; }
+                }
+                snprintf(code_loc, sizeof(code_loc), "%s %u:%u", d->code, (unsigned)d->line, (unsigned)d->col);
+                msg  = d->message;
+                hint = d->hint;
+            } else {
+                snprintf(code_loc, sizeof(code_loc), "SH004");
+            }
+            pg_set_error(st, code_loc, msg, hint);
+            ig_shader_transpile_result_free(&tres);
+            ig_str_buf_free(&src_buf);
+            return false;
+        }
+
+#if !defined(__wasm__)
+        const ig_backend_vtable_t *be = ig_ctx_backend(ctx);
+        if (be && be->compile_glsl_spv) {
+            if (!be->compile_glsl_spv(be->ud, src, src_len, &spv_words, &spv_word_count,
+                                      err_buf, sizeof(err_buf))) {
+                pg_set_error(st, "SH021",
+                             err_buf[0] ? err_buf : "Native SPIR-V compilation failed",
+                             "Fix the GLSL 450 error reported by glslc.");
+                free(spv_words);
+                ig_shader_transpile_result_free(&tres);
+                ig_str_buf_free(&src_buf);
+                return false;
+            }
+        }
+#endif
+
+        desc.name             = st->shader_name;
+        desc.spirv_words      = spv_words;
+        desc.spirv_word_count = spv_word_count;
+        desc.wgsl_src         = tres.wgsl;
+        desc.glsl_es300_src   = tres.webgl2;
+    }
+
+    ig_shader_t sh = ig_shader_register(ctx, &desc);
+    if (used_builtin) {
+        free(spv_words);
+        ig_shader_transpile_result_free(&tres);
+    }
+    ig_str_buf_free(&src_buf);
+
+    if (ig_shader_is_null(sh)) {
+        pg_set_error(st, "SH000", "Failed to register compiled shader", "");
+        return false;
+    }
+
+    if (!ig_shader_is_null(st->owned_shader) &&
+        st->owned_shader.raw != sh.raw &&
+        st->owned_shader.raw != st->initial_shader.raw) {
+        ig_shader_unregister(ctx, st->owned_shader);
+    }
+    st->owned_shader  = sh;
+    st->active_shader = sh;
+    pg_bind_shader_targets(st, sh);
+
+    double elapsed_ms = ig_now_ms_f64(ctx) - t0;
+    if (elapsed_ms < 0.0) elapsed_ms = 0.0;
+    char status_buf[48];
+    snprintf(status_buf, sizeof(status_buf), "Compiled in %.1f ms", elapsed_ms);
+
+    ig_batch_begin(ctx);
+    ig_sig_set_bool(ctx, st->has_error_sig, false);
+    ig_sig_set_bool(ctx, st->has_hint_sig, false);
+    ig_sig_set_str(ctx, st->status_label_sig, status_buf);
+    ig_sig_set_i32(ctx, st->status_tone_sig, (int32_t)IG_TONE_SUCCESS);
+    ig_batch_end(ctx);
+    return true;
+}
+
+static void pg_sync_play_label(ig_ctx_t *ctx, void *ud) {
+    ig_pg_state_t *st = (ig_pg_state_t *)ud;
+    if (!st || ig_sig_is_null(st->animate_sig)) return;
+    bool playing = ig_sig_get_bool(ctx, st->animate_sig);
+    ig_sig_set_str(ctx, st->play_label_sig, playing ? "Pause" : "Play");
+}
+
+static void pg_on_play_click(ig_ev_t *ev, void *ud) {
+    ig_pg_state_t *st = (ig_pg_state_t *)ud;
+    if (!st || !ev || !ev->ctx) return;
+    bool cur = ig_sig_get_bool(ev->ctx, st->animate_sig);
+    ig_sig_set_bool(ev->ctx, st->animate_sig, !cur);
+}
+
+static void pg_on_compile_click(ig_ev_t *ev, void *ud) {
+    (void)ev;
+    ig_pg_state_t *st = (ig_pg_state_t *)ud;
+    if (st) (void)pg_compile_now(st);
+}
+
+static void pg_on_reset_click(ig_ev_t *ev, void *ud) {
+    ig_pg_state_t *st = (ig_pg_state_t *)ud;
+    if (!st || !ev || !ev->ctx) return;
+    ig_ctx_t *ctx = ev->ctx;
+    const char *orig = st->initial_src_copy ? st->initial_src_copy : k_pg_default_glsl;
+    (void)ig_doc_set_text(ctx, st->doc, orig, strlen(orig));
+    ig_doc_set_cursor(ctx, st->doc, 0u, false);
+
+    if (!ig_shader_is_null(st->initial_shader) && ig_shader_is_alive(ctx, st->initial_shader)) {
+        st->active_shader = st->initial_shader;
+        pg_bind_shader_targets(st, st->initial_shader);
+        ig_batch_begin(ctx);
+        ig_sig_set_bool(ctx, st->has_error_sig, false);
+        ig_sig_set_bool(ctx, st->has_hint_sig, false);
+        ig_sig_set_str(ctx, st->status_label_sig, "Ready");
+        ig_sig_set_i32(ctx, st->status_tone_sig, (int32_t)IG_TONE_DEFAULT);
+        ig_batch_end(ctx);
+    } else if (st->auto_compile) {
+        (void)pg_compile_now(st);
+    } else {
+        ig_batch_begin(ctx);
+        ig_sig_set_bool(ctx, st->has_error_sig, false);
+        ig_sig_set_bool(ctx, st->has_hint_sig, false);
+        ig_sig_set_str(ctx, st->status_label_sig, "Ready");
+        ig_sig_set_i32(ctx, st->status_tone_sig, (int32_t)IG_TONE_DEFAULT);
+        ig_batch_end(ctx);
+    }
+}
+
+static void pg_on_copy_click(ig_ev_t *ev, void *ud) {
+    ig_pg_state_t *st = (ig_pg_state_t *)ud;
+    if (!st || !ev || !ev->ctx) return;
+    ig_ctx_t *ctx = ev->ctx;
+    ig_str_buf_t sb;
+    ig_str_buf_init(&sb, st->alloc);
+    if (ig_doc_get_text(ctx, st->doc, &sb)) {
+        ig_clipboard_set(ctx, sb.data ? sb.data : "", sb.len);
+        ig_batch_begin(ctx);
+        ig_sig_set_str(ctx, st->status_label_sig, "Copied");
+        ig_sig_set_i32(ctx, st->status_tone_sig, (int32_t)IG_TONE_ACCENT);
+        ig_batch_end(ctx);
+    }
+    ig_str_buf_free(&sb);
+}
+
+static void pg_editor_key_cb(ig_ev_t *ev, void *ud) {
+    ig_pg_state_t *st = (ig_pg_state_t *)ud;
+    if (!st || !ev) return;
+    if (ev->key == IG_KEY_ENTER && (ev->mods & IG_MOD_CTRL) != 0u) {
+        (void)pg_compile_now(st);
+        ev->stop_propagation = true;
+        ev->prevent_default  = true;
+    }
+}
+
+static void pg_default_frame_cb(ig_ctx_t *ctx, double now_ms, double dt_sec, void *ud) {
+    (void)now_ms;
+    (void)dt_sec;
+    ig_pg_state_t *st = (ig_pg_state_t *)ud;
+    if (!st || !ctx) return;
+    if (!ig_node_is_null(st->canvas_wide) && ig_node_is_alive(ctx, st->canvas_wide)) {
+        ig_node_mark_dirty(ctx, st->canvas_wide, IG_DIRTY_PAINT);
+    }
+    if (!ig_node_is_null(st->canvas_narrow) && ig_node_is_alive(ctx, st->canvas_narrow)) {
+        ig_node_mark_dirty(ctx, st->canvas_narrow, IG_DIRTY_PAINT);
+    }
+}
+
+static void pg_cleanup(void *ud) {
+    ig_pg_state_t *st = (ig_pg_state_t *)ud;
+    if (!st) return;
+    ig_ctx_t *ctx = st->ctx;
+    if (ctx) {
+        if (!ig_node_is_null(st->external_canvas) && ig_node_is_alive(ctx, st->external_canvas) &&
+            !ig_shader_is_null(st->initial_shader) && ig_shader_is_alive(ctx, st->initial_shader) &&
+            st->active_shader.raw != st->initial_shader.raw) {
+            ig_shader_canvas_set_shader(ctx, st->external_canvas, st->initial_shader);
+        }
+        if (!ig_shader_is_null(st->owned_shader) &&
+            st->owned_shader.raw != st->initial_shader.raw) {
+            ig_shader_unregister(ctx, st->owned_shader);
+        }
+        if (!ig_doc_is_null(st->doc)) {
+            ig_doc_destroy(ctx, st->doc);
+        }
+    }
+    ig_mem_free(&st->alloc, st->initial_src_copy);
+    st->initial_src_copy = NULL;
+}
+
+static ig_node_t pg_mount_editor(ig_ctx_t *ctx, ig_pg_state_t *st, ig_len_t h_len, bool fill_h) {
+    ig_node_t ed = ig_build_code_editor(ctx, &(ig_editor_t){
+        .doc          = st->doc,
+        .lang         = IG_LANG_C11,
+        .line_numbers = true,
+        .compact      = true,
+        .flush        = true,
+        .wrap         = true,
+        .a11y_label   = "Shader GLSL source editor",
+        .w            = ig_pct(100.0f),
+        .h            = h_len,
+        .fill         = fill_h,
+    });
+    if (!ig_node_is_null(ed)) {
+        (void)ig_node_on(ctx, ed, IG_EV_KEY_DOWN, true, pg_editor_key_cb, st);
+    }
+    return ed;
+}
+
+ig_node_t ig_build_shader_playground(ig_ctx_t *ctx, ig_node_t parent,
+                                     const ig_shader_playground_t *spec) {
+    if (!ctx) return IG_NODE_NULL;
+
+    ig_pg_state_t *st = (ig_pg_state_t *)ig_scope_calloc(ctx, 1u, sizeof(ig_pg_state_t));
+    if (!st) return IG_NODE_NULL;
+    st->ctx            = ctx;
+    st->alloc          = ig_alloc_default();
+    st->initial_shader = spec ? spec->initial_shader : IG_SHADER_NULL;
+    st->active_shader  = st->initial_shader;
+    st->owned_shader   = IG_SHADER_NULL;
+    st->external_canvas = spec ? spec->external_canvas : IG_NODE_NULL;
+    st->on_compile     = spec ? spec->on_compile : NULL;
+    st->on_compile_ud  = spec ? spec->on_compile_ud : NULL;
+    st->auto_compile   = spec ? spec->auto_compile : false;
+    if (spec && spec->param_count > 0u) {
+        uint32_t pc = spec->param_count > 4u ? 4u : spec->param_count;
+        st->param_count = pc;
+        for (uint32_t i = 0u; i < pc; i++) st->param_sigs[i] = spec->param_sigs[i];
+    }
+
+    const char *base_name = (spec && spec->shader_name && spec->shader_name[0])
+                            ? spec->shader_name : "app.playground";
+    snprintf(st->shader_name, sizeof(st->shader_name), "%s", base_name);
+
+    const char *init_src = (spec && spec->initial_src && spec->initial_src[0])
+                           ? spec->initial_src : k_pg_default_glsl;
+    st->initial_src_copy = pg_strdup(&st->alloc, init_src);
+    st->doc              = ig_doc_create(ctx, init_src);
+    if (ig_doc_is_null(st->doc)) {
+        ig_mem_free(&st->alloc, st->initial_src_copy);
+        st->initial_src_copy = NULL;
+        return IG_NODE_NULL;
+    }
+
+    st->animate_sig = (spec && !ig_sig_is_null(spec->animate_sig))
+                      ? spec->animate_sig : ig_sig_bool(ctx, true);
+    bool init_playing = ig_sig_get_bool(ctx, st->animate_sig);
+    st->play_label_sig   = ig_sig_str(ctx, init_playing ? "Pause" : "Play");
+    st->status_label_sig = ig_sig_str(ctx, "Ready");
+    st->status_tone_sig  = ig_sig_i32(ctx, (int32_t)IG_TONE_DEFAULT);
+    st->has_error_sig    = ig_sig_bool(ctx, false);
+    st->has_hint_sig     = ig_sig_bool(ctx, false);
+    st->err_code_sig     = ig_sig_str(ctx, "");
+    st->err_msg_sig      = ig_sig_str(ctx, "");
+    st->err_hint_sig     = ig_sig_str(ctx, "");
+
+    ig_on_cleanup(ctx, pg_cleanup, st);
+    ig_effect_create(ctx, pg_sync_play_label, st);
+
+    bool     has_explicit_h = (spec && spec->h.unit != IG_LEN_AUTO);
+    ig_len_t root_w         = (spec && spec->w.unit != IG_LEN_AUTO) ? spec->w : ig_pct(100.0f);
+    ig_len_t root_h         = has_explicit_h ? spec->h : ig_fit();
+    float    rad_rem        = (spec && spec->radius_rem > 0.0f) ? spec->radius_rem : 0.75f;
+    bool     editor_only    = spec ? spec->editor_only : false;
+    float    split_ratio    = (spec && spec->split_ratio > 0.15f && spec->split_ratio < 0.85f)
+                              ? spec->split_ratio : 0.48f;
+    const char *title       = (spec && spec->title && spec->title[0]) ? spec->title : "Shader Playground";
+    const char *a11y        = (spec && spec->a11y_label && spec->a11y_label[0]) ? spec->a11y_label : title;
+
+    bool pushed_parent = false;
+    if (!ig_node_is_null(parent) && parent.raw != ig_builder_parent(ctx).raw) {
+        ig_builder_push(ctx, parent);
+        pushed_parent = true;
+    }
+
+    ig_node_t root = ig_build_box(ctx, &(ig_box_t){
+        .layout = {
+            .dir           = IG_DIR_COL,
+            .gap           = ig_rem(0.65f),
+            .pad           = ig_pad_rem(0.75f),
+            .w             = root_w,
+            .h             = root_h,
+            .clip_overflow = true,
+        },
+        .style = {
+            .bg_tok     = IG_TOK_SURFACE_CARD,
+            .radius_rem = rad_rem,
+            .inner_rim  = 0.145f,
+        },
+        .role       = IG_A11Y_ROLE_REGION,
+        .a11y_label = a11y,
+    });
+    st->root_node = root;
+    if (ig_node_is_null(root)) {
+        if (pushed_parent) ig_builder_pop(ctx);
+        return IG_NODE_NULL;
+    }
+
+    ig_builder_push(ctx, root);
+
+    /* 1. Responsive Toolbar Header */
+    ig_node_t hdr = ig_build_row(ctx, &(ig_row_t){
+        .align_x = IG_SPACE_BETWEEN,
+        .align_y = IG_CENTER,
+        .gap     = ig_rem(0.50f),
+        .wrap    = true,
+        .w       = ig_pct(100.0f),
+    });
+    if (!ig_node_is_null(hdr)) {
+        ig_builder_push(ctx, hdr);
+
+        ig_node_t left = ig_build_row(ctx, &(ig_row_t){
+            .align_y = IG_CENTER,
+            .gap     = ig_rem(0.50f),
+            .wrap    = true,
+        });
+        if (!ig_node_is_null(left)) {
+            ig_builder_push(ctx, left);
+            ig_build_text(ctx, title, &(ig_text_t){
+                .role   = IG_TYPE_H3,
+                .fg_tok = IG_TOK_FG_PRIMARY,
+                .wrap   = true,
+            });
+            ig_build_badge(ctx, &(ig_badge_t){
+                .label_sig = st->status_label_sig,
+                .tone_sig  = st->status_tone_sig,
+            });
+            ig_builder_pop(ctx);
+        }
+
+        ig_node_t actions = ig_build_row(ctx, &(ig_row_t){
+            .align_y = IG_CENTER,
+            .gap     = ig_rem(0.35f),
+            .wrap    = true,
+        });
+        if (!ig_node_is_null(actions)) {
+            ig_builder_push(ctx, actions);
+            ig_build_button(ctx, &(ig_btn_t){
+                .label_sig  = st->play_label_sig,
+                .a11y_label = "Toggle shader animation",
+                .variant    = IG_BTN_SURFACE,
+                .on_click   = pg_on_play_click,
+                .ud         = st,
+            });
+            ig_build_button(ctx, &(ig_btn_t){
+                .label    = "Copy",
+                .variant  = IG_BTN_SURFACE,
+                .on_click = pg_on_copy_click,
+                .ud       = st,
+            });
+            ig_build_button(ctx, &(ig_btn_t){
+                .label    = "Reset",
+                .variant  = IG_BTN_SURFACE,
+                .on_click = pg_on_reset_click,
+                .ud       = st,
+            });
+            ig_build_button(ctx, &(ig_btn_t){
+                .label    = "Compile & Run",
+                .variant  = IG_BTN_SOLID,
+                .on_click = pg_on_compile_click,
+                .ud       = st,
+            });
+            ig_builder_pop(ctx);
+        }
+
+        ig_builder_pop(ctx);
+    }
+
+    /* 2. Inline Line:Col Diagnostic Banner (visible only on compile error) */
+    ig_node_t diag_box = ig_build_box(ctx, &(ig_box_t){
+        .layout = {
+            .dir = IG_DIR_COL,
+            .gap = ig_rem(0.25f),
+            .pad = ig_pad_xy_rem(0.65f, 0.50f),
+            .w   = ig_pct(100.0f),
+        },
+        .style = {
+            .bg_tok      = IG_TOK_SURFACE_ELEVATED,
+            .radius_rem  = 0.45f,
+            .inner_rim   = 0.08f,
+            .visible_sig = st->has_error_sig,
+        },
+        .role        = IG_A11Y_ROLE_ALERT,
+        .a11y_label  = "Shader compilation diagnostics",
+    });
+    if (!ig_node_is_null(diag_box)) {
+        ig_builder_push(ctx, diag_box);
+        ig_node_t diag_hdr = ig_build_row(ctx, &(ig_row_t){
+            .align_y = IG_CENTER,
+            .gap     = ig_rem(0.45f),
+            .wrap    = true,
+            .w       = ig_pct(100.0f),
+        });
+        if (!ig_node_is_null(diag_hdr)) {
+            ig_builder_push(ctx, diag_hdr);
+            ig_build_badge(ctx, &(ig_badge_t){
+                .label_sig = st->err_code_sig,
+                .tone      = IG_TONE_DANGER,
+            });
+            ig_build_text_bind(ctx, st->err_msg_sig, &(ig_text_t){
+                .role   = IG_TYPE_SMALL,
+                .fg_tok = IG_TOK_DANGER_FG,
+                .wrap   = true,
+            });
+            ig_builder_pop(ctx);
+        }
+        ig_node_t hint_wrap = ig_build_box(ctx, &(ig_box_t){
+            .layout = { .dir = IG_DIR_COL, .w = ig_pct(100.0f) },
+            .style  = { .visible_sig = st->has_hint_sig },
+        });
+        if (!ig_node_is_null(hint_wrap)) {
+            ig_builder_push(ctx, hint_wrap);
+            ig_build_text_bind(ctx, st->err_hint_sig, &(ig_text_t){
+                .role   = IG_TYPE_SMALL,
+                .fg_tok = IG_TOK_FG_SECONDARY,
+                .wrap   = true,
+            });
+            ig_builder_pop(ctx);
+        }
+        ig_builder_pop(ctx);
+    }
+
+    /* 3. Workspace Body: Editor-Only OR Responsive Split-Pane (>= LG) + Stacked (<= MD) */
+    if (editor_only) {
+        ig_node_t ed_wrap = ig_build_box(ctx, &(ig_box_t){
+            .layout = {
+                .dir           = IG_DIR_COL,
+                .w             = ig_pct(100.0f),
+                .h             = has_explicit_h ? ig_grow(1.0f) : ig_rem(16.0f),
+                .min_h         = ig_rem(8.0f),
+                .clip_overflow = true,
+            },
+            .style = {
+                .bg_tok     = IG_TOK_SURFACE_BASE,
+                .radius_rem = 0.45f,
+                .inner_rim  = 0.06f,
+            },
+        });
+        if (!ig_node_is_null(ed_wrap)) {
+            ig_builder_push(ctx, ed_wrap);
+            (void)pg_mount_editor(ctx, st, ig_grow(1.0f), true);
+            ig_builder_pop(ctx);
+        }
+    } else {
+        /* Wide viewports (>= IG_BP_LG): draggable horizontal IG_SPLIT_PANE */
+        ig_node_t wide_wrap = ig_build_box(ctx, &(ig_box_t){
+            .layout = {
+                .dir          = IG_DIR_COL,
+                .w            = ig_pct(100.0f),
+                .h            = has_explicit_h ? ig_grow(1.0f) : ig_rem(20.0f),
+                .min_h        = ig_rem(10.0f),
+                .show_from_bp = IG_FROM_BP(IG_BP_LG),
+            },
+        });
+        if (!ig_node_is_null(wide_wrap)) {
+            ig_builder_push(ctx, wide_wrap);
+            ig_sig_t ratio_sig = ig_sig_f32(ctx, split_ratio);
+            ig_split_nodes_t sp = ig_build_split_pane(ctx, &(ig_split_pane_t){
+                .vertical      = false,
+                .ratio         = ratio_sig,
+                .default_ratio = split_ratio,
+                .min_ratio     = 0.25f,
+                .max_ratio     = 0.75f,
+                .w             = ig_pct(100.0f),
+                .h             = ig_pct(100.0f),
+                .fill          = true,
+                .a11y_label    = "Shader editor and preview split divider",
+            });
+            if (!ig_node_is_null(sp.pane_a)) {
+                ig_builder_push(ctx, sp.pane_a);
+                ig_node_t ed_card = ig_build_box(ctx, &(ig_box_t){
+                    .layout = {
+                        .dir           = IG_DIR_COL,
+                        .w             = ig_pct(100.0f),
+                        .h             = ig_pct(100.0f),
+                        .clip_overflow = true,
+                    },
+                    .style = {
+                        .bg_tok     = IG_TOK_SURFACE_BASE,
+                        .radius_rem = 0.45f,
+                        .inner_rim  = 0.06f,
+                    },
+                });
+                if (!ig_node_is_null(ed_card)) {
+                    ig_builder_push(ctx, ed_card);
+                    (void)pg_mount_editor(ctx, st, ig_grow(1.0f), true);
+                    ig_builder_pop(ctx);
+                }
+                ig_builder_pop(ctx);
+            }
+            if (!ig_node_is_null(sp.pane_b)) {
+                ig_builder_push(ctx, sp.pane_b);
+                ig_node_t cv_card = ig_build_box(ctx, &(ig_box_t){
+                    .layout = {
+                        .dir           = IG_DIR_COL,
+                        .w             = ig_pct(100.0f),
+                        .h             = ig_pct(100.0f),
+                        .clip_overflow = true,
+                    },
+                    .style = {
+                        .bg_tok     = IG_TOK_SURFACE_BASE,
+                        .radius_rem = 0.45f,
+                        .inner_rim  = 0.06f,
+                    },
+                });
+                if (!ig_node_is_null(cv_card)) {
+                    st->canvas_wide = ig_build_shader_canvas(ctx, cv_card, &(ig_shader_canvas_spec_t){
+                        .shader     = st->active_shader,
+                        .w          = ig_pct(100.0f),
+                        .h          = ig_pct(100.0f),
+                        .radius_rem = 0.45f,
+                        .a11y_label = "Live shader preview",
+                    });
+                }
+                ig_builder_pop(ctx);
+            }
+            ig_builder_pop(ctx);
+        }
+
+        /* Compact viewports (<= IG_BP_MD, incl. 310x620): cleanly stacked column */
+        ig_node_t narrow_wrap = ig_build_box(ctx, &(ig_box_t){
+            .layout = {
+                .dir           = IG_DIR_COL,
+                .gap           = ig_rem(0.60f),
+                .w             = ig_pct(100.0f),
+                .h             = has_explicit_h ? ig_grow(1.0f) : ig_fit(),
+                .show_until_bp = IG_UNTIL_BP(IG_BP_MD),
+            },
+        });
+        if (!ig_node_is_null(narrow_wrap)) {
+            ig_builder_push(ctx, narrow_wrap);
+
+            ig_node_t cv_card = ig_build_box(ctx, &(ig_box_t){
+                .layout = {
+                    .dir           = IG_DIR_COL,
+                    .w             = ig_pct(100.0f),
+                    .h             = has_explicit_h ? ig_grow(0.42f) : ig_rem(10.0f),
+                    .min_h         = ig_rem(5.0f),
+                    .clip_overflow = true,
+                },
+                .style = {
+                    .bg_tok     = IG_TOK_SURFACE_BASE,
+                    .radius_rem = 0.45f,
+                    .inner_rim  = 0.06f,
+                },
+            });
+            if (!ig_node_is_null(cv_card)) {
+                st->canvas_narrow = ig_build_shader_canvas(ctx, cv_card, &(ig_shader_canvas_spec_t){
+                    .shader     = st->active_shader,
+                    .w          = ig_pct(100.0f),
+                    .h          = ig_pct(100.0f),
+                    .radius_rem = 0.45f,
+                    .a11y_label = "Live shader preview",
+                });
+            }
+
+            ig_node_t ed_card = ig_build_box(ctx, &(ig_box_t){
+                .layout = {
+                    .dir           = IG_DIR_COL,
+                    .w             = ig_pct(100.0f),
+                    .h             = has_explicit_h ? ig_grow(0.58f) : ig_rem(13.0f),
+                    .min_h         = ig_rem(6.0f),
+                    .clip_overflow = true,
+                },
+                .style = {
+                    .bg_tok     = IG_TOK_SURFACE_BASE,
+                    .radius_rem = 0.45f,
+                    .inner_rim  = 0.06f,
+                },
+            });
+            if (!ig_node_is_null(ed_card)) {
+                ig_builder_push(ctx, ed_card);
+                (void)pg_mount_editor(ctx, st, ig_grow(1.0f), true);
+                ig_builder_pop(ctx);
+            }
+
+            ig_builder_pop(ctx);
+        }
+
+        /* Single scope-owned frame subscription (0% idle CPU when animate_sig is false) */
+        if (spec && spec->on_frame) {
+            (void)ig_on_frame(ctx, st->animate_sig, spec->on_frame, spec->on_frame_ud);
+        } else {
+            (void)ig_on_frame(ctx, st->animate_sig, pg_default_frame_cb, st);
+        }
+    }
+
+    ig_builder_pop(ctx);
+    if (pushed_parent) ig_builder_pop(ctx);
+
+    if (st->auto_compile && ig_shader_is_null(st->initial_shader)) {
+        (void)pg_compile_now(st);
+    } else if (!ig_shader_is_null(st->initial_shader)) {
+        pg_bind_shader_targets(st, st->initial_shader);
+    }
+    if (st->param_count > 0u) {
+        ig_effect_create(ctx, pg_sync_params_effect, st);
+    }
+
+    return root;
+}

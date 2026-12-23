@@ -366,10 +366,11 @@ static void test_schema_catalog(void) {
         json_skip_ws(&p);
         CHECK(valid && *p == '\0', "igni schema output is strictly valid RFC 8259 JSON");
 
-        /* Verify all 41 components in catalog (including IG_PROSE, IG_TEXTAREA, IG_ROUTER, Shader Canvas & Responsive Nav Menu) */
-        CHECK(strstr(sr.out, "\"component_count\": 41") != NULL, "schema declares component_count: 41");
-        CHECK(count_substr(sr.out, "\"wiki_slug\":") == 41u, "schema catalog exposes exact 41 retained components");
+        /* Verify all 42 components in catalog (including IG_PROSE, IG_TEXTAREA, IG_ROUTER, Shader Canvas, Shader Playground & Responsive Nav Menu) */
+        CHECK(strstr(sr.out, "\"component_count\": 42") != NULL, "schema declares component_count: 42");
+        CHECK(count_substr(sr.out, "\"wiki_slug\":") == 42u, "schema catalog exposes exact 42 retained components");
         CHECK(strstr(sr.out, "\"IG_SHADER_CANVAS\"") != NULL, "schema exposes IG_SHADER_CANVAS");
+        CHECK(strstr(sr.out, "\"IG_SHADER_PLAYGROUND\"") != NULL, "schema exposes IG_SHADER_PLAYGROUND");
         CHECK(strstr(sr.out, "\"IG_ROUTER\"") != NULL, "schema exposes IG_ROUTER");
         CHECK(strstr(sr.out, "\"IG_NAV_MENU\"") != NULL, "schema exposes IG_NAV_MENU");
         CHECK(strstr(sr.out, "\"IG_PROSE\"") != NULL, "schema exposes IG_PROSE");

@@ -4555,6 +4555,91 @@ static void test_dod_packed_descriptors_and_const_macros(void) {
           "dod: static const ig_pad_trbl_rem() and ig_pad_px() evaluate accurately");
 }
 
+static void test_shader_transpile_glsl_in_memory(void) {
+    static const char *const k_valid_glsl =
+        "#version 450\n"
+        "layout(std140, set = 0, binding = 0) uniform IgShaderUbo {\n"
+        "    vec4 u_rect_px;\n"
+        "    vec4 u_clip_rect;\n"
+        "    vec4 u_clip_radii;\n"
+        "    vec4 u_radii;\n"
+        "    vec4 u_time_dpi;\n"
+        "    vec4 u_flags;\n"
+        "    vec4 u_theme_bg;\n"
+        "    vec4 u_theme_accent;\n"
+        "    vec4 u_params[24];\n"
+        "};\n"
+        "layout(location = 0) in vec2 v_uv;\n"
+        "layout(location = 1) in vec2 v_local_px;\n"
+        "layout(location = 2) in vec2 v_screen_px;\n"
+        "layout(location = 0) out vec4 out_color;\n"
+        "void main() {\n"
+        "    float pulse = 0.5 + 0.5 * sin(u_time_dpi.x + v_uv.x * 6.28318);\n"
+        "    vec3 col = mix(u_theme_bg.rgb, u_theme_accent.rgb, pulse);\n"
+        "    out_color = vec4(col, 1.0);\n"
+        "}\n";
+
+    ig_shader_transpile_result_t res;
+    bool ok = ig_shader_transpile_glsl(k_valid_glsl, strlen(k_valid_glsl), "valid.frag", true, &res);
+    CHECK(ok && res.ok && res.error_count == 0u,
+          "transpile: valid GLSL 450 compiles with 0 errors");
+    CHECK(res.wgsl != NULL && res.wgsl_len > 20u && strstr(res.wgsl, "@fragment fn fs_main") != NULL,
+          "transpile: emits valid minified WebGPU WGSL entrypoint");
+    CHECK(res.webgl2 != NULL && res.webgl2_len > 20u && strstr(res.webgl2, "#version 300 es") != NULL,
+          "transpile: emits valid minified WebGL2 GLSL ES 3.00");
+    ig_shader_transpile_result_free(&res);
+    CHECK(res.wgsl == NULL && res.webgl2 == NULL && res.diags == NULL,
+          "transpile: result_free clears all buffers cleanly");
+
+    /* Check-only mode (emit_backends = false) skips codegen */
+    ok = ig_shader_transpile_glsl(k_valid_glsl, strlen(k_valid_glsl), "check.frag", false, &res);
+    CHECK(ok && res.ok && res.wgsl == NULL && res.webgl2 == NULL,
+          "transpile: emit_backends=false validates without allocating backend strings");
+    ig_shader_transpile_result_free(&res);
+
+    /* SH006: implicit int-to-float conversion with exact line:col + hint */
+    static const char *const k_bad_type =
+        "#version 450\n"
+        "layout(std140, set = 0, binding = 0) uniform IgShaderUbo {\n"
+        "    vec4 u_rect_px; vec4 u_clip_rect; vec4 u_clip_radii; vec4 u_radii;\n"
+        "    vec4 u_time_dpi; vec4 u_flags; vec4 u_theme_bg; vec4 u_theme_accent; vec4 u_params[24];\n"
+        "};\n"
+        "layout(location = 0) in vec2 v_uv;\n"
+        "layout(location = 0) out vec4 out_color;\n"
+        "void main() {\n"
+        "    float x = v_uv.x + 1;\n"
+        "    out_color = vec4(x, 0.0, 0.0, 1.0);\n"
+        "}\n";
+    ok = ig_shader_transpile_glsl(k_bad_type, strlen(k_bad_type), "bad_type.frag", true, &res);
+    CHECK(!ok && !res.ok && res.error_count >= 1u && res.wgsl == NULL && res.webgl2 == NULL,
+          "transpile: invalid GLSL fails cleanly without emitting backends");
+    CHECK(res.diag_count >= 1u && strcmp(res.diags[0].code, "SH006") == 0 &&
+          res.diags[0].line == 9u && res.diags[0].col > 0u && res.diags[0].hint[0] != '\0',
+          "transpile: reports exact SH006 diagnostic with line 9, col > 0, and non-empty hint");
+    ig_shader_transpile_result_free(&res);
+
+    /* SH001: missing #version 450 */
+    static const char *const k_no_ver = "void main() {}\n";
+    ok = ig_shader_transpile_glsl(k_no_ver, strlen(k_no_ver), "nover.frag", false, &res);
+    CHECK(!ok && res.diag_count >= 1u && strcmp(res.diags[0].code, "SH001") == 0,
+          "transpile: missing #version 450 reports SH001");
+    ig_shader_transpile_result_free(&res);
+
+    /* SH009: out-of-bounds u_params[24] */
+    static const char *const k_oob =
+        "#version 450\n"
+        "layout(std140, set = 0, binding = 0) uniform IgShaderUbo {\n"
+        "    vec4 u_rect_px; vec4 u_clip_rect; vec4 u_clip_radii; vec4 u_radii;\n"
+        "    vec4 u_time_dpi; vec4 u_flags; vec4 u_theme_bg; vec4 u_theme_accent; vec4 u_params[24];\n"
+        "};\n"
+        "layout(location = 0) out vec4 out_color;\n"
+        "void main() { out_color = u_params[24]; }\n";
+    ok = ig_shader_transpile_glsl(k_oob, strlen(k_oob), "oob.frag", true, &res);
+    CHECK(!ok && res.diag_count >= 1u && strcmp(res.diags[0].code, "SH009") == 0,
+          "transpile: u_params[24] out-of-bounds reports SH009");
+    ig_shader_transpile_result_free(&res);
+}
+
 int main(void) {
     test_dod_packed_descriptors_and_const_macros();
     test_scene_generational_soa();
@@ -4574,6 +4659,7 @@ int main(void) {
     test_m12_hot_cold_reserve_and_recycling();
     test_focus_architecture_overhaul();
     test_custom_shader_canvas_and_frame_pacing();
+    test_shader_transpile_glsl_in_memory();
     test_declarative_breakpoints_and_scopes();
     test_systems_hardening_regressions();
     test_round4_audit_blind_spots_and_font_ceiling();

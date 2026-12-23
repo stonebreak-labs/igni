@@ -4,7 +4,7 @@
 #include "site_state.h"
 #include "site_benchmarks_data.h"
 
-/* ==================== Searchable 41-Component Retained Catalog ==================== */
+/* ==================== Searchable 42-Component Retained Catalog ==================== */
 
 static const site_comp_catalog_item_t g_comp_catalog[SITE_COMP_CATALOG_MAX] = {
     /* Controls (Page 1: buttons) */
@@ -56,6 +56,7 @@ static const site_comp_catalog_item_t g_comp_catalog[SITE_COMP_CATALOG_MAX] = {
     { "Element Inspector", "Overlays",      9u, "Ctrl+Shift+I","Live interactive box-model, layout & WCAG contrast inspector overlay.",       IG_ICON_EYE },
     /* Custom GPU Shaders (Page 10: shader-canvas) */
     { "Shader Canvas",     "GPU Shaders",  10u, "SPIR-V+WGSL", "First-class custom fragment shader surface (512B UBO, 0-layout, 144Hz/0% idle).", IG_ICON_SPARKLES },
+    { "Shader Playground", "GPU Shaders",  10u, "Live GLSL",   "Interactive GLSL 450 editor, in-memory WGSL/WebGL2 transpiler, inline diagnostics & split/external preview.", IG_ICON_CODE },
 };
 
 /* ==================== Per-Page API Options Tables ==================== */

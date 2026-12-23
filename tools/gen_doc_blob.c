@@ -2,7 +2,7 @@
  * tools/gen_doc_blob.c — Pure ISO C11 Build-Time DEFLATE Docs Blob Packer
  *
  * Compiles directly against examples/flagship_site/site_{docs,components,api}_data.h
- * (single source of truth), packs every guide, 41-component wiki page/catalog/prop table,
+ * (single source of truth), packs every guide, 42-component wiki page/catalog/prop table,
  * and 237+ auto-generated C11 API symbols into ONE flat offset-indexed POD binary blob,
  * compresses it with a self-contained pure-C11 RFC 1951 DEFLATE encoder (LZ77 + Dynamic
  * Huffman, zero external host deps such as zlib), roundtrip-verifies via
@@ -27,7 +27,7 @@
 
 #define IGNI_FLAGSHIP_SITE_STATE_H
 #define SITE_COMP_COUNT        11u
-#define SITE_COMP_CATALOG_MAX  41u
+#define SITE_COMP_CATALOG_MAX  42u
 #define SITE_DOC_COUNT         15u
 #define SITE_STUDIO_FILE_COUNT 5u
 

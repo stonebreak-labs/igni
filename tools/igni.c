@@ -29,7 +29,7 @@ typedef struct {
 int igni_cmd_workbench(int argc, char **argv) {
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0) {
-            printf("Usage: igni workbench --module <path.so> [--watch <file_or_dir> ... --build-cmd \"<cmd>\"]\n"
+            printf("Usage: igni workbench (--module <path.so> | --shader <path.frag>) [--watch <file_or_dir> ... --build-cmd \"<cmd>\"]\n"
                    "       [--ctl-sock PATH | --live] [--headless] [--size WxH] [--font-size N] [--dark|--light]\n\n"
                    "Note: `igni workbench` requires the native Wayland+Vulkan build (bin/igni).\n"
                    "      Build it with `make tools`.\n");

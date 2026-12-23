@@ -1,15 +1,15 @@
 ---
 name: igni-components
 description: >-
-  Composition playbook for all 41 retained Igni pure-C11 components (including
-  IG_PROSE, IG_TEXTAREA, and IG_ROUTER), signal bindings, scope ownership safety, universal
+  Composition playbook for all 42 retained Igni pure-C11 components (including
+  IG_PROSE, IG_TEXTAREA, IG_ROUTER, and IG_SHADER_PLAYGROUND), signal bindings, scope ownership safety, universal
   portal-root containment, custom GPU shaders, and WCAG/keyboard contracts.
   Backed directly by igni doc and igni schema.
 ---
 
 # Igni Component Composition Skill
 
-Igni ships **41 retained pure-C11 components** backed by contiguous SoA pools and 32-bit generational handles. Every component mounts once inside `IG_MOUNT(ctx, root)` (or struct-free `STATE(ctx, T)`, `MOUNT_WIN(ctx, win)`, `BOX`, `ROW`, `COL()`, `DIVIDER()`, `BUTTON(.label = "Go", .on_click = on_go)`, `APP_MAIN(...)` syntax via opt-in `#include <igni/short.h>` / `#define IG_SHORT_NAMES` in view `.c` files, automatically wrapping each `&(ig_*_t){ ... }` compound literal in pure ISO C11) and updates reactively through typed signals with zero parent re-execution.
+Igni ships **42 retained pure-C11 components** backed by contiguous SoA pools and 32-bit generational handles. Every component mounts once inside `IG_MOUNT(ctx, root)` (or struct-free `STATE(ctx, T)`, `MOUNT_WIN(ctx, win)`, `BOX`, `ROW`, `COL()`, `DIVIDER()`, `BUTTON(.label = "Go", .on_click = on_go)`, `APP_MAIN(...)` syntax via opt-in `#include <igni/short.h>` / `#define IG_SHORT_NAMES` in view `.c` files, automatically wrapping each `&(ig_*_t){ ... }` compound literal in pure ISO C11) and updates reactively through typed signals with zero parent re-execution.
 
 Query live options, snippets, and contracts anytime from the terminal:
 ```bash
@@ -20,7 +20,7 @@ Query live options, snippets, and contracts anytime from the terminal:
 
 ---
 
-## 1. Component Map (41 Retained Components across 9 Categories)
+## 1. Component Map (42 Retained Components across 9 Categories)
 
 | Category | Macros / Builders | Signal / Binding Contract |
 | :--- | :--- | :--- |
@@ -32,7 +32,7 @@ Query live options, snippets, and contracts anytime from the terminal:
 | **Navigation & Chips** | `IG_ROUTER`, `IG_NAV_MENU`, `IG_TABS`, `IG_BREADCRUMBS`, `IG_CHIP_FLOW` | `IG_ROUTER` (`ROUTER(...)` in `<igni/short.h>`) matches `:param` paths and `#anchor` targets, syncs Hash (`#/`) or HTML5 History (`/`) URLs + `document.title`, manages unified Back/Forward history with per-entry scroll restoration, disposes outgoing route scopes cleanly, and lazy-loads shared-memory side `.wasm` chunks on web (zero overhead on native). `IG_NAV_MENU` renders borderless inline tabs on wide viewports, collapses automatically to a Hamburger popover below `collapse_rem`, and prefetches route chunks on hover/focus via `.prefetch_path`. `IG_TABS` drives `IG_SWITCH`/`IG_MATCH` cleanly. `IG_CHIP_FLOW` flex-wraps with zero horizontal overflow. |
 | **Data & Virtualization** | `IG_KV_ROW`, `IG_TABLE`, `IG_SPARKLINE`, `IG_VLIST`, `IG_TREE`, `IG_DND_LIST` | `IG_VLIST` mounts only $O(\text{visible})$ row scopes (100k rows at `< 4 µs/frame`). `IG_SPARKLINE` updates via `.version_sig` in normalized viewBox vectors. |
 | **Overlays & Services** | `IG_MODAL`, `IG_DRAWER`, `IG_POPOVER`, `ig_win_menu`, `ig_win_tooltips`, `ig_win_toasts`, `ig_win_palette`, `ig_win_hints`, `ig_win_inspector` | Kawase frosted backdrop blur, analytical `erf` SDF shadows, universal containment & flip-clamping inside the nearest `ig_node_is_portal_root()` ancestor (enforced by `ig_audit_window()`), modal `Tab` traps, and `Esc` dismissal hierarchy. |
-| **Custom GPU Shaders** | `IG_SHADER_CANVAS`, `ig_shader_register`, `ig_shader_canvas_set_params`, `ig_on_frame` | Single-source GLSL 450 workflow via `igni shader init` -> `igni shader check --json` -> `igni shader compile` (see `skills/igni-shaders/SKILL.md` for full optical, ABI, DRS, and portability craft). 512 B `std140` UBO (96 custom floats), 0-layout param updates, scope-owned `.animate_sig` pacing (`0%` idle CPU when paused). |
+| **Custom GPU Shaders** | `IG_SHADER_CANVAS`, `IG_SHADER_PLAYGROUND`, `ig_shader_register`, `ig_shader_transpile_glsl`, `ig_shader_canvas_set_params`, `ig_on_frame` | Single-source GLSL 450 workflow via `igni shader init` -> `igni shader check --json` -> `igni shader compile`, plus reusable live `IG_SHADER_PLAYGROUND` (`SHADER_PLAYGROUND`) with in-memory GLSL 450 -> WGSL/WebGL2 transpilation, native SPIR-V compilation, inline `line:col` diagnostics, responsive split/stacked preview, and `.editor_only` + `.external_canvas` drawer driving (see `skills/igni-shaders/SKILL.md`). 512 B `std140` UBO (96 custom floats), 0-layout param updates, scope-owned `.animate_sig` pacing (`0%` idle CPU when paused). |
 
 ---
 

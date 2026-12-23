@@ -131,6 +131,9 @@
 #define SHADER_CANVAS(...)  IG_SHADER_CANVAS(IG_SH_SPEC(ig_shader_canvas_spec_t, __VA_ARGS__))
 #define SHADER_CANVAS_IN(ctx, parent, ...) \
     IG_SHADER_CANVAS_IN((ctx), (parent), IG_SH_SPEC(ig_shader_canvas_spec_t, __VA_ARGS__))
+#define SHADER_PLAYGROUND(...) IG_SHADER_PLAYGROUND(IG_SH_SPEC(ig_shader_playground_t, __VA_ARGS__))
+#define SHADER_PLAYGROUND_IN(ctx, parent, ...) \
+    IG_SHADER_PLAYGROUND_IN((ctx), (parent), IG_SH_SPEC(ig_shader_playground_t, __VA_ARGS__))
 #define VLIST(...)          IG_VLIST(IG_SH_SPEC(ig_vlist_t, __VA_ARGS__))
 #define TREE(...)           IG_TREE(IG_SH_SPEC(ig_tree_t, __VA_ARGS__))
 #define DND_LIST(...)       IG_DND_LIST(IG_SH_SPEC(ig_dnd_list_t, __VA_ARGS__))

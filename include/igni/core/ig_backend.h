@@ -61,6 +61,11 @@ typedef struct ig_backend_vtable {
                             const char *title, uint8_t mode, bool replace);
     void (*chunk_prefetch)(void *ud, const char *chunk, const char *entry);
     bool (*chunk_request)(void *ud, const char *chunk, const char *entry, ig_mount_fn *out_fn);
+
+    /* Optional native GLSL 450 -> SPIR-V compiler hook (e.g. direct glslc fork/exec on Wayland+Vulkan) */
+    bool (*compile_glsl_spv)(void *ud, const char *glsl_src, size_t glsl_len,
+                             uint32_t **out_words, uint32_t *out_word_count,
+                             char *err_buf, size_t err_cap);
 } ig_backend_vtable_t;
 
 void                        ig_ctx_set_backend(ig_ctx_t *ctx, const ig_backend_vtable_t *backend);

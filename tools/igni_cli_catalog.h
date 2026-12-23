@@ -31,9 +31,9 @@
       "Scaffold a pure-C11 Igni project (hello, dashboard, or editor)", \
       "Scaffold a hello, dashboard, or editor project") \
     X(workbench, \
-      "workbench --module <mod.so> [--watch <dir>]", \
-      "Sub-second .so hot-reload studio with Inspector, pins & A/B review", \
-      "Live hot-reload studio with Inspector, pins & A/B review") \
+      "workbench (--module <mod.so> | --shader <file.frag>) [--watch <dir>]", \
+      "Sub-second .so & live GLSL 450 shader hot-reload studio with Inspector, pins & A/B review", \
+      "Live .so & GLSL shader hot-reload studio with Inspector & pins") \
     X(lint, \
       "lint [--json] <files...>", \
       "Token-aware static design-system & core-isolation C11 linter", \

@@ -66,6 +66,7 @@ CORE_HEADERS := \
 	include/igni/core/ig_builder.h \
 	include/igni/core/ig_doc.h \
 	include/igni/core/ig_shader.h \
+	include/igni/core/ig_shader_transpile.h \
 	include/igni/core/ig_components.h \
 	include/igni/core/ig_router.h \
 	include/igni/core/ig_trace.h \
@@ -89,7 +90,9 @@ CORE_SRCS := \
 	src/core/ig_builder.c \
 	src/core/ig_doc.c \
 	src/core/ig_shader.c \
+	src/core/ig_shader_transpile.c \
 	src/core/ig_components.c \
+	src/core/ig_shader_playground.c \
 	src/core/ig_router.c \
 	src/core/ig_trace.c
 
@@ -391,8 +394,8 @@ $(IGNI_OBJ_DIR)/igni_init.o: tools/igni_init.c $(IGNI_HDR) | $(IGNI_OBJ_DIR)
 $(IGNI_OBJ_DIR)/igni_lint.o: tools/igni_lint.c $(IGNI_HDR) | $(IGNI_OBJ_DIR)
 	$(CC) $(STRICT_C11) $(OPT) -c $< -o $@
 
-$(IGNI_OBJ_DIR)/igni_shader.o: tools/igni_shader.c $(IGNI_HDR) tools/ig_deflate.h tools/ig_minipng.h | $(IGNI_OBJ_DIR)
-	$(CC) $(STRICT_C11) $(OPT) -c $< -o $@
+$(IGNI_OBJ_DIR)/igni_shader.o: tools/igni_shader.c $(IGNI_HDR) include/igni/core/ig_shader_transpile.h tools/ig_deflate.h tools/ig_minipng.h | $(IGNI_OBJ_DIR)
+	$(CC) $(STRICT_C11) $(OPT) -Iinclude -Iinclude/igni/core -c $< -o $@
 
 $(IGNI_OBJ_DIR)/igni_verify.o: tools/igni_verify.c $(IGNI_HDR) tools/ig_minipng.h tools/ig_cdp_bridge.h tools/ig_wasm_verify.h | $(IGNI_OBJ_DIR)
 	$(CC) $(STRICT_C11) $(OPT) -pthread -c $< -o $@
@@ -451,6 +454,7 @@ MUSL_IGNI_OBJS := \
 	$(MUSL_TOOL_OBJ_DIR)/igni_init.o \
 	$(MUSL_TOOL_OBJ_DIR)/igni_lint.o \
 	$(MUSL_TOOL_OBJ_DIR)/igni_shader.o \
+	$(MUSL_TOOL_OBJ_DIR)/ig_shader_transpile.o \
 	$(MUSL_TOOL_OBJ_DIR)/igni_verify.o \
 	$(MUSL_TOOL_OBJ_DIR)/igni_audit.o \
 	$(MUSL_TOOL_OBJ_DIR)/igni_ctl.o \
@@ -477,8 +481,11 @@ $(MUSL_TOOL_OBJ_DIR)/igni_init.o: tools/igni_init.c $(IGNI_HDR) | $(MUSL_TOOL_OB
 $(MUSL_TOOL_OBJ_DIR)/igni_lint.o: tools/igni_lint.c $(IGNI_HDR) | $(MUSL_TOOL_OBJ_DIR)
 	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) -c $< -o $@
 
-$(MUSL_TOOL_OBJ_DIR)/igni_shader.o: tools/igni_shader.c $(IGNI_HDR) tools/ig_deflate.h tools/ig_minipng.h | $(MUSL_TOOL_OBJ_DIR)
-	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) -c $< -o $@
+$(MUSL_TOOL_OBJ_DIR)/igni_shader.o: tools/igni_shader.c $(IGNI_HDR) include/igni/core/ig_shader_transpile.h tools/ig_deflate.h tools/ig_minipng.h | $(MUSL_TOOL_OBJ_DIR)
+	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) -Iinclude -Iinclude/igni/core -c $< -o $@
+
+$(MUSL_TOOL_OBJ_DIR)/ig_shader_transpile.o: src/core/ig_shader_transpile.c include/igni/core/ig_shader_transpile.h | $(MUSL_TOOL_OBJ_DIR)
+	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) -Iinclude -Iinclude/igni/core -c $< -o $@
 
 $(MUSL_TOOL_OBJ_DIR)/igni_verify.o: tools/igni_verify.c $(IGNI_HDR) tools/ig_minipng.h tools/ig_cdp_bridge.h tools/ig_wasm_verify.h | $(MUSL_TOOL_OBJ_DIR)
 	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) -pthread -c $< -o $@
@@ -547,8 +554,8 @@ SHADER_TOOL_BIN := $(BIN_DIR)/ig-shader
 HAS_GLSLC       := $(shell command -v $(GLSLC) >/dev/null 2>&1 && echo 1 || echo 0)
 SHADER_SPV_FLAG := $(if $(filter 1,$(HAS_GLSLC)),,--no-spv)
 
-$(SHADER_TOOL_BIN): tools/igni_shader.c tools/ig_deflate.c tools/ig_deflate.h tools/ig_minipng.c tools/ig_minipng.h $(IGNI_HDR) | $(BIN_DIR)
-	$(CC) $(STRICT_C11) -O2 -DIGNI_SHADER_STANDALONE tools/igni_shader.c tools/ig_deflate.c tools/ig_minipng.c -o $@
+$(SHADER_TOOL_BIN): tools/igni_shader.c src/core/ig_shader_transpile.c include/igni/core/ig_shader_transpile.h tools/ig_deflate.c tools/ig_deflate.h tools/ig_minipng.c tools/ig_minipng.h $(IGNI_HDR) | $(BIN_DIR)
+	$(CC) $(STRICT_C11) -O2 -DIGNI_SHADER_STANDALONE -Iinclude -Iinclude/igni/core tools/igni_shader.c src/core/ig_shader_transpile.c tools/ig_deflate.c tools/ig_minipng.c -o $@
 
 SITE_SHADER_HDRS := \
 	$(SHADER_OUT)/music_viz.h \
@@ -931,6 +938,7 @@ ig_async_set_hooks|ig_async_drain|ig_timers_tick|ig_timers_next_wake_ms|ig_anim_
 ig_ctx_has_active_frame_cbs|ig_ctx_report_frame_ms|ig_ctx_tick_frames|ig_ctx_set_gpu_tier|\
 ig_layout_set_measurer|ig_layout_set_measurer_w|\
 ig_shader_dynamic_scale_can_step_down|ig_shader_get_desc|ig_shader_get_version|\
+ig_shader_transpile_.*|ig_build_shader_playground|\
 ig_win_resize|\
 ig_theme_commit_pending|ig_theme_set_loader|ig_theme_load_with|ig_theme_init_defaults|\
 ig_find_primary_scroll_y|ig_find_primary_scroll_rec|\
@@ -957,6 +965,22 @@ $(WASM_SITE_OUT): $(WASM_DIR)/wasm_libc.o $(WASM_DIR)/wasm_core_unity.o $(WASM_D
 		-z stack-size=1048576 --initial-memory=33554432 --max-memory=67108864 \
 		$(WASM_DIR)/wasm_libc.o $(WASM_DIR)/wasm_core_unity.o \
 		$(WASM_DIR)/wasm_backend.o $(WASM_DIR)/wasm_site.o -o $@
+	@if command -v wasm-opt >/dev/null 2>&1; then wasm-opt $(WASM_OPT_FLAGS) "$@" -o "$@.opt" && mv "$@.opt" "$@"; fi
+
+$(WASM_DIR)/chunk_shader_transpile.o: src/core/ig_shader_transpile.c include/igni/core/ig_shader_transpile.h | $(WASM_DIR)
+	$(CLANG) $(WASM_CHUNK_CFLAGS) -c $< -o $@
+
+$(WASM_DIR)/chunk_shader_playground.o: src/core/ig_shader_playground.c $(CORE_HEADERS) | $(WASM_DIR)
+	$(CLANG) $(WASM_CHUNK_CFLAGS) -c $< -o $@
+
+site/chunks/igni_site_components.wasm: examples/flagship_site/chunks/chunk_components.c \
+                                       $(WASM_DIR)/chunk_shader_transpile.o $(WASM_DIR)/chunk_shader_playground.o \
+                                       $(SITE_SRCS) $(SITE_SHADER_HDRS) $(SITE_DATA_BLOB_HDRS) $(CORE_HEADERS) | $(WASM_DIR)
+	@test -n "$(WASM_LD)" || { echo "ERROR: wasm-ld / rust-lld not found"; exit 1; }
+	@mkdir -p site/chunks
+	$(CLANG) $(WASM_CHUNK_CFLAGS) -c $< -o $(WASM_DIR)/chunk_components.o
+	$(WASM_LD) $(WASM_CHUNK_LDFLAGS) $(WASM_DIR)/chunk_components.o \
+		$(WASM_DIR)/chunk_shader_transpile.o $(WASM_DIR)/chunk_shader_playground.o -o $@
 	@if command -v wasm-opt >/dev/null 2>&1; then wasm-opt $(WASM_OPT_FLAGS) "$@" -o "$@.opt" && mv "$@.opt" "$@"; fi
 
 site/chunks/igni_site_%.wasm: examples/flagship_site/chunks/chunk_%.c $(SITE_SRCS) $(SITE_SHADER_HDRS) $(SITE_DATA_BLOB_HDRS) $(CORE_HEADERS) | $(WASM_DIR)

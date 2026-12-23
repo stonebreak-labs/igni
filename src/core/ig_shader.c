@@ -629,7 +629,6 @@ void ig_shader_canvas_set_shader(ig_ctx_t *ctx, ig_node_t node, ig_shader_t shad
     if (!ig_node_resolve(ctx, node, &idx)) return;
     ig_node_content_t *c = ig_node_content_ensure(ctx, idx);
     if (!c) return;
-    if (c->shader.raw == shader.raw) return;
     c->shader = shader;
     ig_node_mark_dirty(ctx, node, IG_DIRTY_PAINT);
 }
