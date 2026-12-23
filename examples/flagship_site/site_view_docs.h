@@ -149,78 +149,25 @@ static void docs_on_api_span_click(ig_ctx_t *ctx, ig_node_t node, uint32_t link_
     ig_set(ctx, drt->qd_sym_idx, (int32_t)(link_id - 1u));
 }
 
-static void docs_apply_prose(ig_ctx_t *ctx, ig_node_t tnode, const char *text, docs_rt_t *drt) {
-    if (!ctx || ig_node_is_null(tnode) || !text) return;
-
-    char clean[2048];
-    ig_text_span_t spans[48];
-    uint32_t out_len = 0u;
-    uint32_t sp_cnt  = 0u;
-    bool has_api_link = false;
-
-    const char *p = text;
-    while (*p && out_len + 1u < sizeof(clean)) {
-        if (*p == '`') {
-            const char *close = strchr(p + 1, '`');
-            if (close && close > p + 1) {
-                const char *tok_s = p + 1;
-                size_t tok_len = (size_t)(close - tok_s);
-                uint32_t sp_start = out_len;
-                for (size_t k = 0u; k < tok_len && out_len + 1u < sizeof(clean); k++) {
-                    clean[out_len++] = tok_s[k];
-                }
-                uint32_t sp_len = out_len - sp_start;
-                if (sp_len > 0u && sp_cnt < 48u) {
-                    int32_t sym_idx = docs_api_find_sym(tok_s, tok_len);
-                    ig_text_span_t sp;
-                    memset(&sp, 0, sizeof(sp));
-                    sp.start     = sp_start;
-                    sp.len       = sp_len;
-                    sp.monospace = true;
-                    if (sym_idx >= 0) {
-                        sp.fg_tok    = IG_TOK_ACCENT_FG;
-                        sp.bg_tok    = IG_TOK_SURFACE_TINTED;
-                        sp.underline = true;
-                        sp.link_id   = (uint32_t)(sym_idx + 1);
-                        has_api_link = true;
-                    } else {
-                        sp.fg_tok    = IG_TOK_FG_PRIMARY;
-                        sp.bg_tok    = IG_TOK_SURFACE_ELEVATED;
-                        sp.underline = false;
-                        sp.link_id   = 0u;
-                    }
-                    spans[sp_cnt++] = sp;
-                }
-                p = close + 1;
-                continue;
-            }
-        }
-        clean[out_len++] = *p++;
-    }
-    clean[out_len] = '\0';
-
-    ig_node_set_text(ctx, tnode, clean);
-    ig_node_set_text_spans(ctx, tnode, sp_cnt > 0u ? spans : NULL, sp_cnt);
-    if (has_api_link && drt) {
-        ig_node_set_span_click(ctx, tnode, docs_on_api_span_click, drt);
-    } else {
-        ig_node_set_span_click(ctx, tnode, NULL, NULL);
-    }
+static uint32_t docs_resolve_api_link(const char *sym, uint32_t len, void *ud) {
+    (void)ud;
+    int32_t sym_idx = docs_api_find_sym(sym, (size_t)len);
+    return (sym_idx >= 0) ? (uint32_t)(sym_idx + 1) : 0u;
 }
 
 static ig_node_t docs_mount_prose(ig_ctx_t *ctx, const char *text,
                                    ig_type_role_t role, ig_color_tok_t fg_tok) {
     ig_ctx_t *_ig_ctx = ctx;
     if (!text) return IG_NODE_NULL;
-
-    ig_node_t tnode = IG_TEXT("", &(ig_text_t){
-        .role = role, .fg_tok = fg_tok, .wrap = true, .selectable = true,
+    docs_rt_t *drt = (docs_rt_t *)ig_use_context(ctx, docs_rt_ctx_key());
+    return IG_PROSE(&(ig_prose_t){
+        .text          = text,
+        .role          = role,
+        .fg_tok        = fg_tok,
+        .resolve_link  = drt ? docs_resolve_api_link : NULL,
+        .on_link_click = drt ? docs_on_api_span_click : NULL,
+        .ud            = drt,
     });
-    if (!ig_node_is_null(tnode)) {
-        docs_rt_t *drt = (docs_rt_t *)ig_use_context(ctx, docs_rt_ctx_key());
-        docs_apply_prose(ctx, tnode, text, drt);
-    }
-    return tnode;
 }
 
 /* ── Quick-Doc Frosted Popover Actions & Renderer ── */

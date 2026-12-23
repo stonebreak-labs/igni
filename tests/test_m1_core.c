@@ -3382,8 +3382,9 @@ static void test_prose_chips_and_weighted_measurer(void) {
                   s1->bg_tok == IG_TOK_SURFACE_TINTED && s1->bg_color.a > 0.01f,
                   "prose: clickable API chip 1 gets link_id=102 + surface_tinted");
             CHECK(s2->monospace && s2->link_id == 0u && !s2->underline &&
-                  s2->fg_tok == IG_TOK_FG_PRIMARY && s2->bg_tok == IG_TOK_SURFACE_ELEVATED && s2->bg_color.a > 0.01f,
-                  "prose: neutral code chip 2 (`rem`) gets fg_primary + surface_elevated without underline");
+                  s2->fg_tok == IG_TOK_FG_PRIMARY && s2->bg_tok == IG_TOK_SURFACE_HIGHEST &&
+                  s2->bg_radius_px == 2.5f && s2->bg_color.a > 0.99f,
+                  "prose: neutral code chip 2 (`rem`) gets fg_primary + borderless surface_highest (2.5px radius) without underline");
 
             ig_rgba_t dark_bg0 = s0->bg_color;
             ig_rgba_t dark_bg2 = s2->bg_color;

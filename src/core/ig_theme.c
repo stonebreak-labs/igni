@@ -199,6 +199,8 @@ void ig_tokens_build(ig_tokens_t *tok, const ig_theme_t *th,
                                         : ig_rgba_a(th->bg_card, 0.90f);
     tok->surface_elevated = th->is_dark ? ig_rgba_a(th->bg_elevated, 0.88f)
                                         : ig_rgba_a(th->bg_elevated, 0.94f);
+    tok->surface_highest  = ig_rgba_a(ig_rgba_mix(th->bg_elevated, th->fg,
+                                                  th->is_dark ? 0.09f : 0.05f), 1.0f);
     tok->surface_popover  = th->is_dark ? ig_rgba_a(th->bg_elevated, 0.96f)
                                         : ig_rgba_a(th->bg_card, 0.97f);
     tok->surface_hover    = ig_rgba_a(th->fg_bright, th->is_dark ? 0.075f : 0.055f);
@@ -281,6 +283,7 @@ ig_rgba_t ig_tok_color(const ig_tokens_t *tok, ig_color_tok_t id) {
         case IG_TOK_SURFACE_BASE:     return tok->surface_base;
         case IG_TOK_SURFACE_CARD:     return tok->surface_card;
         case IG_TOK_SURFACE_ELEVATED: return tok->surface_elevated;
+        case IG_TOK_SURFACE_HIGHEST:  return tok->surface_highest;
         case IG_TOK_SURFACE_POPOVER:  return tok->surface_popover;
         case IG_TOK_SURFACE_HOVER:    return tok->surface_hover;
         case IG_TOK_SURFACE_TINTED:   return tok->surface_tinted;

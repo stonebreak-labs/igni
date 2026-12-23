@@ -53,6 +53,7 @@ typedef struct {
     ig_rgba_t surface_base;
     ig_rgba_t surface_card;
     ig_rgba_t surface_elevated;
+    ig_rgba_t surface_highest;
     ig_rgba_t surface_popover;
     ig_rgba_t surface_hover;
     ig_rgba_t surface_tinted;

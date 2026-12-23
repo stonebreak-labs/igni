@@ -2661,10 +2661,11 @@ ig_node_t ig_build_shell_cmd(ig_ctx_t *ctx, const ig_shell_cmd_t *spec) {
     ig_node_t outer = IG_NODE_NULL;
     if (desc) {
         outer = ig_build_box(ctx, &(ig_box_t){
-            .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.38f),
-                        .pad = ig_pad_xy_rem(0.60f, 0.52f), .w = ig_pct(100.0f) },
-            .style  = { .bg_tok = IG_TOK_SURFACE_ELEVATED, .border_tok = IG_TOK_NONE,
-                        .border_w = 0.0f, .radius_rem = 0.45f },
+            .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.45f),
+                        .pad = ig_pad_xy_rem(0.75f, 0.60f), .w = ig_pct(100.0f) },
+            .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
+                        .border_w = 0.0f, .radius_rem = 0.65f, .elev = IG_ELEV_1,
+                        .inner_rim = 0.14f },
         });
         if (ig_node_is_null(outer)) {
             ig_shell_cmd_free(rt);
@@ -2675,9 +2676,9 @@ ig_node_t ig_build_shell_cmd(ig_ctx_t *ctx, const ig_shell_cmd_t *spec) {
 
     ig_node_t bar = ig_build_box(ctx, &(ig_box_t){
         .layout = { .dir = IG_DIR_ROW, .align_y = IG_CENTER, .gap = ig_rem(0.40f),
-                    .pad = ig_pad_trbl_rem(0.10f, 0.22f, 0.10f, 0.60f), .w = ig_pct(100.0f) },
+                    .pad = ig_pad_trbl_rem(0.22f, 0.30f, 0.22f, 0.65f), .w = ig_pct(100.0f) },
         .style  = { .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_NONE,
-                    .border_w = 0.0f, .radius_rem = 0.28f },
+                    .border_w = 0.0f, .radius_rem = 0.35f },
         .role   = IG_A11Y_ROLE_REGION, .a11y_label = cmd[0] ? cmd : "Shell command",
     });
     if (ig_node_is_null(bar)) {
@@ -7599,13 +7600,15 @@ ig_node_t ig_build_prose(ig_ctx_t *ctx, const ig_prose_t *spec) {
                     uint32_t lid = (spec && spec->resolve_link)
                                  ? spec->resolve_link(sym, sym_len, spec->ud) : 0u;
                     if (lid != 0u) {
-                        sp->fg_tok    = IG_TOK_ACCENT_FG;
-                        sp->bg_tok    = IG_TOK_SURFACE_TINTED;
-                        sp->underline = true;
-                        sp->link_id   = lid;
+                        sp->fg_tok       = IG_TOK_ACCENT_FG;
+                        sp->bg_tok       = IG_TOK_SURFACE_TINTED;
+                        sp->bg_radius_px = 2.5f;
+                        sp->underline    = true;
+                        sp->link_id      = lid;
                     } else {
-                        sp->fg_tok    = IG_TOK_FG_PRIMARY;
-                        sp->bg_tok    = IG_TOK_SURFACE_ELEVATED;
+                        sp->fg_tok       = IG_TOK_FG_PRIMARY;
+                        sp->bg_tok       = IG_TOK_SURFACE_HIGHEST;
+                        sp->bg_radius_px = 2.5f;
                     }
                 }
                 i = close_pos + 1u;

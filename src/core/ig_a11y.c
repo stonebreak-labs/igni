@@ -318,6 +318,7 @@ static bool ig_tok_is_neutral_surface(uint8_t bg_tok) {
         case IG_TOK_SURFACE_BASE:
         case IG_TOK_SURFACE_CARD:
         case IG_TOK_SURFACE_ELEVATED:
+        case IG_TOK_SURFACE_HIGHEST:
         case IG_TOK_SURFACE_POPOVER:
         case IG_TOK_SURFACE_HOVER:
         case IG_TOK_SURFACE_TINTED:
