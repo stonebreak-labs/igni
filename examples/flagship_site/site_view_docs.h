@@ -487,8 +487,8 @@ static void docs_mount_quickdoc_slot(ig_ctx_t *ctx, ig_node_t parent, void *ud) 
                         .max_h = ig_rem(h_rem),
                         .scroll_y = true, .auto_gutter = true, .clip_overflow = true },
             .style  = { .bg_tok = IG_TOK_SURFACE_POPOVER,
-                        .border_tok = IG_TOK_BORDER_SUBTLE, .border_w = 1.0f,
-                        .radius_rem = 0.75f, .elev = IG_ELEV_3,
+                        .border_tok = IG_TOK_NONE, .border_w = 0.0f,
+                        .radius_rem = 0.65f, .elev = IG_ELEV_3,
                         .inner_rim = 0.155f, .backdrop_blur = 20.0f,
                         .z_index = 580 },
             .role   = IG_A11Y_ROLE_DIALOG, .a11y_label = "Quick API Documentation",
@@ -1570,7 +1570,8 @@ static void docs_mount_embedded_demo_ex(ig_ctx_t *ctx, site_app_t *app, uint32_t
                                     .w = narrow_stage ? ig_pct(100.0f) : ig_pct(74.0f),
                                     .max_w = ig_rem(32.0f) },
                         .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
-                                    .border_w = 0.0f, .radius_rem = 0.70f, .elev = IG_ELEV_2, .backdrop_blur = 18.0f },
+                                    .border_w = 0.0f, .radius_rem = 0.65f, .elev = IG_ELEV_2,
+                                    .inner_rim = 0.14f, .backdrop_blur = 18.0f },
                     }) {
                         crd = ig_builder_parent(ctx);
                         IG_ICON(IG_ICON_SPARKLES, &(ig_icon_spec_t){ .size_rem = 1.45f, .fg_tok = IG_TOK_ACCENT_FG });
@@ -1814,7 +1815,9 @@ static void docs_api_mount_results(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                 IG_BOX(&(ig_box_t){
                     .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.60f),
                                 .pad = ig_pad_xy_rem(1.15f, 1.00f), .w = ig_pct(100.0f) },
-                    .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.65f, .elev = IG_ELEV_1 },
+                    .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
+                                .border_w = 0.0f, .radius_rem = 0.65f, .elev = IG_ELEV_1,
+                                .inner_rim = 0.14f },
                 }) {
                     IG_TEXT("No symbols matched your filter.", &(ig_text_t){
                         .role = IG_TYPE_H3, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true,
@@ -1867,8 +1870,8 @@ static void docs_api_mount_results(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                                             .pad = compact ? ig_pad_xy_rem(0.85f, 0.75f)
                                                            : ig_pad_xy_rem(1.10f, 0.85f) },
                                 .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
-                                            .border_w = 0.0f, .radius_rem = 0.60f,
-                                            .elev = IG_ELEV_1, .inner_rim = 0.075f },
+                                            .border_w = 0.0f, .radius_rem = 0.65f,
+                                            .elev = IG_ELEV_1, .inner_rim = 0.145f },
                             }) {
                                 /* Card header: Name + Kind badge on line 1, subtle Header path on line 2 */
                                 IG_COL(&(ig_col_t){ .gap = ig_rem(0.18f), .w = ig_pct(100.0f) }) {
@@ -2234,7 +2237,8 @@ static void docs_mount_chapter_body(ig_ctx_t *ctx, site_app_t *app, uint32_t idx
                         .pad = compact ? ig_pad_xy_rem(0.45f, 0.65f)
                                        : ig_pad_xy_rem(1.05f, 0.85f) },
             .style  = { .bg_tok = IG_TOK_SURFACE_ELEVATED, .border_tok = IG_TOK_NONE,
-                        .border_w = 0.0f, .radius_rem = 0.55f },
+                        .border_w = 0.0f, .radius_rem = 0.65f, .elev = IG_ELEV_1,
+                        .inner_rim = 0.14f },
         }) {
             IG_BOX(&(ig_box_t){
                 .layout = { .w = ig_px(2.0f), .min_h = ig_rem(1.5f), .no_shrink = true },
@@ -2457,7 +2461,7 @@ static void docs_mount_sidebar(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                             .max_h = compact ? ig_auto() : ig_rem(44.0f),
                             .pad = ig_pad_xy_rem(0.85f, 0.90f), .gap = ig_rem(0.45f) },
                 .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
-                            .border_w = 0.0f, .radius_rem = 0.75f, .elev = IG_ELEV_2,
+                            .border_w = 0.0f, .radius_rem = 0.65f, .elev = IG_ELEV_2,
                             .inner_rim = 0.145f,
                             .backdrop_blur = 20.0f },
                 .role   = IG_A11Y_ROLE_REGION, .a11y_label = "Documentation Navigation",

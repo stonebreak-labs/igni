@@ -1726,7 +1726,7 @@ static void bench_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                                     .layout = { .dir = IG_DIR_ROW, .align_y = IG_CENTER,
                                                 .pad = ig_pad_xy_rem(0.75f, 0.36f) },
                                     .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .inner_rim = 0.145f,
-                                                .radius_rem = 0.45f, .elev = IG_ELEV_1 },
+                                                .radius_rem = 0.50f, .elev = IG_ELEV_1 },
                                 });
                                 if (brt) brt->hdr_stat_pill = sp;
                                 IG_INTO(sp) {
@@ -1928,7 +1928,7 @@ static void bench_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                                 .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.22f),
                                             .pad = ig_pad_xy_rem(0.85f, 0.58f), .max_w = ig_rem(28.0f) },
                                 .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .inner_rim = 0.145f,
-                                            .radius_rem = 0.55f, .elev = IG_ELEV_2 },
+                                            .radius_rem = 0.65f, .elev = IG_ELEV_2 },
                             });
                             ig_node_set_pointer_events(ctx, epi, IG_PE_NONE);
                             ig_node_set_display(ctx, epi, IG_DISPLAY_NONE);
@@ -1957,7 +1957,7 @@ static void bench_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                                             .w = compact ? ig_pct(100.0f) : ig_rem(29.8f),
                                             .pad = ig_pad_xy_rem(0.50f, 0.36f) },
                                 .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .inner_rim = 0.145f,
-                                            .radius_rem = 0.58f, .elev = IG_ELEV_2 },
+                                            .radius_rem = 0.65f, .elev = IG_ELEV_2 },
                                 .role   = IG_A11Y_ROLE_TOOLBAR,
                                 .a11y_label = "App size scale progression controls",
                             });
@@ -2072,8 +2072,9 @@ static void bench_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                             ig_node_t chip = ig_build_box(ctx, &(ig_box_t){
                                 .layout = { .dir = IG_DIR_ROW, .align_y = IG_CENTER, .gap = ig_rem(0.32f),
                                             .pad = ig_pad_xy_rem(0.62f, 0.32f) },
-                                .style  = { .bg_tok = IG_TOK_SURFACE_ELEVATED, .radius_rem = 0.40f,
-                                            .elev = IG_ELEV_2, .z_index = 3 },
+                                .style  = { .bg_tok = IG_TOK_SURFACE_ELEVATED, .border_tok = IG_TOK_NONE,
+                                            .border_w = 0.0f, .radius_rem = 0.50f,
+                                            .elev = IG_ELEV_2, .inner_rim = 0.14f, .z_index = 3 },
                             });
                             ig_layout_in_t cli = *ig_node_get_layout(ctx, chip);
                             cli.pos     = IG_POS_ABSOLUTE;

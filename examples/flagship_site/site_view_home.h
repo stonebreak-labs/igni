@@ -389,7 +389,8 @@ static void home_play_grid_mount(ig_ctx_t *ctx, ig_win_t win, ig_node_t root, vo
                 IG_BOX(&(ig_box_t){
                     .layout = { .pad = ig_pad_xy_rem(0.70f, 0.50f) },
                     .style  = { .bg_tok = IG_TOK_SURFACE_ELEVATED, .border_tok = IG_TOK_NONE,
-                                .border_w = 0.0f, .radius_rem = 0.45f },
+                                .border_w = 0.0f, .radius_rem = 0.50f,
+                                .elev = IG_ELEV_1, .inner_rim = 0.14f },
                 }) {
                     s->cards[i] = ig_builder_parent(ctx);
                     IG_TEXT(k_lbl[i], &(ig_text_t){
@@ -695,8 +696,8 @@ static void home_play_mount_diag(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                         .max_h = ig_rem(7.5f), .gap = ig_rem(0.45f),
                         .pad = ig_pad_xy_rem(0.65f, 0.45f), .align_y = IG_STRETCH,
                         .scroll_y = true, .auto_gutter = true },
-            .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_BORDER_SUBTLE,
-                        .border_w = 1.0f, .radius_rem = 0.45f },
+            .style  = { .bg_tok = IG_TOK_SURFACE_ELEVATED, .border_tok = IG_TOK_NONE,
+                        .border_w = 0.0f, .radius_rem = 0.50f, .inner_rim = 0.12f },
         }) {
             IG_BOX(&(ig_box_t){
                 .layout = { .w = ig_px(3.0f), .no_shrink = true },
@@ -2307,7 +2308,7 @@ static void home_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                                         .pad = ig_pad_rem(compact ? 1.0f : 1.35f), .w = ig_pct(100.0f) },
                             .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
                                         .border_w = 0.0f, .radius_rem = 0.75f, .elev = IG_ELEV_2,
-                                        .inner_rim = 0.08f,
+                                        .inner_rim = 0.145f,
                                         .backdrop_blur = 20.0f },
                             .role   = IG_A11Y_ROLE_REGION, .a11y_label = "Unified igni CLI showcase",
                         }) {
@@ -2762,7 +2763,8 @@ void site_home_mount_igni_agents_(ig_ctx_t *ctx, site_app_t *app, ig_node_t pare
                         .pad = ig_pad_xy_rem(compact ? 0.65f : 1.05f, compact ? 0.75f : 0.95f),
                         .w = ig_pct(100.0f) },
             .style  = { .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_NONE,
-                        .border_w = 0.0f, .radius_rem = 0.55f },
+                        .border_w = 0.0f, .radius_rem = 0.50f,
+                        .elev = IG_ELEV_1, .inner_rim = 0.14f },
             .role   = IG_A11Y_ROLE_REGION, .a11y_label = "AI coding agents and bundled skills",
         }) {
             IG_COL(&(ig_col_t){ .gap = ig_rem(0.22f), .w = ig_pct(100.0f) }) {
@@ -2780,7 +2782,8 @@ void site_home_mount_igni_agents_(ig_ctx_t *ctx, site_app_t *app, ig_node_t pare
                         .layout = { .pad = ig_pad_xy_rem(0.48f, 0.22f), .max_w = ig_pct(100.0f),
                                     .clip_overflow = true },
                         .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
-                                    .border_w = 0.0f, .radius_rem = 0.35f },
+                                    .border_w = 0.0f, .radius_rem = 0.35f,
+                                    .elev = IG_ELEV_1, .inner_rim = 0.14f },
                     }) {
                         IG_TEXT(k_skills[s], &(ig_text_t){
                             .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_ACCENT_FG,
@@ -2802,7 +2805,8 @@ void site_home_mount_igni_agents_(ig_ctx_t *ctx, site_app_t *app, ig_node_t pare
                                     .min_w = ig_rem(2.15f), .min_h = ig_rem(2.15f),
                                     .no_shrink = true, .align_x = IG_CENTER, .align_y = IG_CENTER },
                         .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
-                                    .border_w = 0.0f, .radius_rem = 0.45f },
+                                    .border_w = 0.0f, .radius_rem = 0.50f,
+                                    .elev = IG_ELEV_1, .inner_rim = 0.14f },
                         .role   = IG_A11Y_ROLE_IMAGE, .a11y_label = k_agents[i],
                     }) {
                         chip = ig_builder_parent(ctx);

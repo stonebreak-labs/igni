@@ -3170,10 +3170,12 @@ ig_node_t ig_build_code_editor(ig_ctx_t *ctx, const ig_editor_t *spec) {
             .min_h = ig_rem(6.0f),
         },
         .style = {
-            .bg_tok     = IG_TOK_SURFACE_BASE,
+            .bg_tok     = is_flush ? IG_TOK_SURFACE_BASE : IG_TOK_SURFACE_CARD,
             .border_tok = IG_TOK_NONE,
             .border_w   = 0.0f,
             .radius_rem = is_flush ? 0.0f : 0.45f,
+            .elev       = is_flush ? IG_ELEV_0 : IG_ELEV_1,
+            .inner_rim  = is_flush ? 0.0f : 0.14f,
         },
         .role       = IG_A11Y_ROLE_TEXTBOX,
         .a11y_label = (spec && spec->a11y_label) ? spec->a11y_label : "Code editor",

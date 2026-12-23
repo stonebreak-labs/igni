@@ -545,7 +545,7 @@ static void cw_overview_catalog_sync(ig_ctx_t *ctx, void *ud) {
                                     .pad = ig_pad_rem(0.95f), .gap = ig_rem(0.50f),
                                     .w = ig_pct(100.0f), .cursor = IG_CURSOR_POINTER },
                         .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
-                                    .border_w = 0.0f, .radius_rem = 0.60f, .elev = IG_ELEV_1,
+                                    .border_w = 0.0f, .radius_rem = 0.65f, .elev = IG_ELEV_1,
                                     .inner_rim = 0.145f },
                         .role   = IG_A11Y_ROLE_BUTTON, .a11y_label = open_a11y,
                     });
@@ -572,7 +572,8 @@ static void cw_overview_catalog_sync(ig_ctx_t *ctx, void *ud) {
                     .layout = { .dir = IG_DIR_COL, .pad = ig_pad_rem(1.25f), .gap = ig_rem(0.65f),
                                 .align_x = IG_CENTER, .w = ig_pct(100.0f) },
                     .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
-                                .border_w = 0.0f, .radius_rem = 0.55f, .elev = IG_ELEV_1 },
+                                .border_w = 0.0f, .radius_rem = 0.65f, .elev = IG_ELEV_1,
+                                .inner_rim = 0.14f },
                 }) {
                     IG_TEXT("No components matched your filter.", &(ig_text_t){ .role = IG_TYPE_H3, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true });
                     IG_BUTTON(&(ig_btn_t){
@@ -1785,7 +1786,7 @@ static void cw_mount_sidebar(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                             .h = narrow ? ig_auto() : ig_pct(100.0f),
                             .pad = ig_pad_xy_rem(0.85f, 0.90f), .gap = ig_rem(0.45f) },
                 .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
-                            .border_w = 0.0f, .radius_rem = 0.75f, .elev = IG_ELEV_2,
+                            .border_w = 0.0f, .radius_rem = 0.65f, .elev = IG_ELEV_2,
                             .inner_rim = 0.145f,
                             .backdrop_blur = 20.0f },
                 .role   = IG_A11Y_ROLE_REGION, .a11y_label = "Component Wiki Navigation",

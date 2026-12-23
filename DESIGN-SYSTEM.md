@@ -28,7 +28,7 @@ Tokens are deterministically computed from scratch via `ig_tokens_build(&tok, &t
 
 **Stonebreak Core Surface Language:**
 - **Stepped Tonal Tiers Over Boxy Borders:** Separate regions by stepping `SURFACE_BASE` -> `SURFACE_CARD` -> `SURFACE_ELEVATED` -> `SURFACE_POPOVER` instead of wrapping every card in 4-sided strokes.
-- **Analytical Curved Top Specular Rims (`.inner_rim`):** Cards and recessed panels catch light with a smooth 1 px analytical curved inner top specular rim (`inner_rim = 0.075f` default on `IG_CARD`; `< 0` disables) shaded directly in `ui_sdf`.
+- **Analytical Curved Top Specular Rims (`.inner_rim`):** Cards and recessed panels catch light with a smooth 1 px analytical curved inner top specular rim (`inner_rim = 0.145f` default on `IG_CARD`; `< 0` disables) shaded directly in `ui_sdf`.
 - **Crisp Geometry & Frosted Overlays:** `4–8 px` radii on interactive controls, `9999 px` liquid-glass pill tracks on `IG_SEGMENTED`, Electric Cyan 2 px hairline underlines on `IG_TABS`/`IG_NAV_MENU`, and frosted Dual Kawase crystal overlays on modals, drawers, popovers, context menus, and Command Palette.
 
 ### 2.1 Semantic Color Tokens (`ig_color_tok_t`)

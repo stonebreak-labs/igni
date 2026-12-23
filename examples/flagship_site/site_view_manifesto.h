@@ -598,7 +598,8 @@ static void manifesto_build_pipeline_card(ig_ctx_t *ctx, site_app_t *app,
                                     .align_y = IG_CENTER },
                         .style  = { .bg_tok = IG_TOK_SURFACE_ELEVATED,
                                     .border_tok = IG_TOK_NONE,
-                                    .border_w = 0.0f, .radius_rem = 0.50f },
+                                    .border_w = 0.0f, .radius_rem = 0.50f,
+                                    .elev = IG_ELEV_1, .inner_rim = 0.14f },
                     }) {
                         stage_cards[i] = ig_builder_parent(ctx);
                         IG_TEXT(k_stage_titles[i], &(ig_text_t){
@@ -622,7 +623,8 @@ static void manifesto_build_pipeline_card(ig_ctx_t *ctx, site_app_t *app,
                                     .gap = ig_rem(0.15f), .w = ig_pct(100.0f) },
                         .style  = { .bg_tok = IG_TOK_SURFACE_ELEVATED,
                                     .border_tok = IG_TOK_NONE,
-                                    .border_w = 0.0f, .radius_rem = 0.50f },
+                                    .border_w = 0.0f, .radius_rem = 0.50f,
+                                    .elev = IG_ELEV_1, .inner_rim = 0.14f },
                     }) {
                         stage_cards[i] = ig_builder_parent(ctx);
                         IG_TEXT(k_stage_titles[i], &(ig_text_t){
@@ -700,7 +702,8 @@ static void manifesto_build_audit_section(ig_ctx_t *ctx, site_app_t *app, ig_bp_
                                     .gap = ig_rem(0.15f) },
                         .style  = { .bg_tok = IG_TOK_SURFACE_ELEVATED,
                                     .border_tok = IG_TOK_NONE,
-                                    .border_w = 0.0f, .radius_rem = 0.50f },
+                                    .border_w = 0.0f, .radius_rem = 0.50f,
+                                    .elev = IG_ELEV_1, .inner_rim = 0.14f },
                     }) {
                         IG_TEXT_BIND(k_sigs[m], &(ig_text_t){
                             .role = IG_TYPE_H2,
@@ -779,7 +782,7 @@ static void manifesto_build_igni_strip(ig_ctx_t *ctx) {
         .layout = { .dir = IG_DIR_COL, .w = ig_pct(100.0f), .clip_overflow = true },
         .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
                     .border_w = 0.0f, .radius_rem = 0.65f, .elev = IG_ELEV_1,
-                    .backdrop_blur = 20.0f },
+                    .inner_rim = 0.14f, .backdrop_blur = 20.0f },
     }) {
         /* Header strip */
         IG_BOX(&(ig_box_t){
@@ -887,7 +890,8 @@ static void manifesto_build_status_strip(ig_ctx_t *ctx, ig_bp_t bp) {
             .layout = { .dir = IG_DIR_ROW, .pad = ig_pad_xy_rem(1.00f, 0.90f),
                         .gap = ig_rem(0.75f), .w = ig_pct(100.0f), .align_y = IG_STRETCH },
             .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
-                        .border_w = 0.0f, .radius_rem = 0.60f, .elev = IG_ELEV_1 },
+                        .border_w = 0.0f, .radius_rem = 0.65f, .elev = IG_ELEV_1,
+                        .inner_rim = 0.14f },
         }) {
             IG_BOX(&(ig_box_t){
                 .layout = { .w = ig_px(3.0f), .no_shrink = true },
@@ -918,7 +922,8 @@ static void manifesto_build_status_strip(ig_ctx_t *ctx, ig_bp_t bp) {
             .layout = { .dir = IG_DIR_COL, .pad = ig_pad_xy_rem(1.00f, 0.90f),
                         .gap = ig_rem(0.50f), .w = ig_pct(100.0f) },
             .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
-                        .border_w = 0.0f, .radius_rem = 0.60f, .elev = IG_ELEV_1 },
+                        .border_w = 0.0f, .radius_rem = 0.65f, .elev = IG_ELEV_1,
+                        .inner_rim = 0.14f },
         }) {
             IG_TEXT("Next in v0.3.0", &(ig_text_t){
                 .role = IG_TYPE_H3, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true,
@@ -974,7 +979,8 @@ static void manifesto_build_sources_grid(ig_ctx_t *ctx, site_app_t *app,
                     .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.40f),
                                 .pad = ig_pad_xy_rem(0.85f, 0.72f), .w = ig_pct(100.0f) },
                     .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
-                                .border_w = 0.0f, .radius_rem = 0.60f, .elev = IG_ELEV_1 },
+                                .border_w = 0.0f, .radius_rem = 0.65f, .elev = IG_ELEV_1,
+                                .inner_rim = 0.14f },
                 }) {
                     if (cite_rt) cite_rt->ref_cards[r] = ig_builder_parent(ctx);
 
@@ -1125,8 +1131,8 @@ static void manifesto_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                             .layout = { .dir = IG_DIR_ROW, .w = ig_pct(100.0f), .gap = ig_rem(0.95f),
                                         .pad = ig_pad_xy_rem(1.05f, 0.95f), .align_y = IG_STRETCH },
                             .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
-                                        .border_w = 0.0f, .radius_rem = 0.70f, .elev = IG_ELEV_1,
-                                        .backdrop_blur = 20.0f },
+                                        .border_w = 0.0f, .radius_rem = 0.65f, .elev = IG_ELEV_1,
+                                        .inner_rim = 0.14f, .backdrop_blur = 20.0f },
                         }) {
                             IG_BOX(&(ig_box_t){
                                 .layout = { .w = ig_px(3.0f), .no_shrink = true },
@@ -1176,7 +1182,8 @@ static void manifesto_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                             .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.60f),
                                         .pad = ig_pad_xy_rem(0.95f, 0.85f), .w = ig_pct(100.0f) },
                             .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
-                                        .border_w = 0.0f, .radius_rem = 0.60f, .elev = IG_ELEV_1 },
+                                        .border_w = 0.0f, .radius_rem = 0.65f, .elev = IG_ELEV_1,
+                                        .inner_rim = 0.14f },
                         }) {
                             for (int bi = 0; bi < 4; bi++) {
                                 IG_BOX(&(ig_box_t){
@@ -1260,7 +1267,8 @@ static void manifesto_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                                     .layout = { .dir = IG_DIR_COL, .pad = ig_pad_xy_rem(1.00f, 0.85f),
                                                 .gap = ig_rem(0.35f), .w = ig_pct(100.0f) },
                                     .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
-                                                .border_w = 0.0f, .radius_rem = 0.55f, .elev = IG_ELEV_1 },
+                                                .border_w = 0.0f, .radius_rem = 0.65f, .elev = IG_ELEV_1,
+                                                .inner_rim = 0.14f },
                                 }) {
                                     IG_TEXT("Where GPUI leads today", &(ig_text_t){
                                         .role = IG_TYPE_H3, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true,
@@ -1273,7 +1281,8 @@ static void manifesto_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                                     .layout = { .dir = IG_DIR_ROW, .pad = ig_pad_xy_rem(1.00f, 0.85f),
                                                 .gap = ig_rem(0.75f), .w = ig_pct(100.0f), .align_y = IG_STRETCH },
                                     .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
-                                                .border_w = 0.0f, .radius_rem = 0.55f, .elev = IG_ELEV_1 },
+                                                .border_w = 0.0f, .radius_rem = 0.65f, .elev = IG_ELEV_1,
+                                                .inner_rim = 0.14f },
                                 }) {
                                     IG_BOX(&(ig_box_t){
                                         .layout = { .w = ig_px(3.0f), .no_shrink = true },
@@ -1314,7 +1323,8 @@ static void manifesto_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                                             .layout = { .dir = IG_DIR_COL, .pad = ig_pad_xy_rem(1.00f, 0.85f),
                                                         .gap = ig_rem(0.35f), .w = ig_pct(100.0f) },
                                             .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
-                                                        .border_w = 0.0f, .radius_rem = 0.55f, .elev = IG_ELEV_1 },
+                                                        .border_w = 0.0f, .radius_rem = 0.65f, .elev = IG_ELEV_1,
+                                                        .inner_rim = 0.14f },
                                         }) {
                                             IG_TEXT(k_c11_xp[xi].title, &(ig_text_t){
                                                 .role = IG_TYPE_H3, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true,
@@ -1381,7 +1391,8 @@ static void manifesto_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                                     .layout = { .dir = IG_DIR_ROW, .pad = ig_pad_xy_rem(1.00f, 0.85f),
                                                 .gap = ig_rem(0.75f), .w = ig_pct(100.0f), .align_y = IG_STRETCH },
                                     .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
-                                                .border_w = 0.0f, .radius_rem = 0.55f, .elev = IG_ELEV_1 },
+                                                .border_w = 0.0f, .radius_rem = 0.65f, .elev = IG_ELEV_1,
+                                                .inner_rim = 0.14f },
                                 }) {
                                     IG_BOX(&(ig_box_t){
                                         .layout = { .w = ig_px(2.0f), .no_shrink = true },
@@ -1401,7 +1412,8 @@ static void manifesto_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                                     .layout = { .dir = IG_DIR_ROW, .pad = ig_pad_xy_rem(1.00f, 0.85f),
                                                 .gap = ig_rem(0.75f), .w = ig_pct(100.0f), .align_y = IG_STRETCH },
                                     .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
-                                                .border_w = 0.0f, .radius_rem = 0.55f, .elev = IG_ELEV_1 },
+                                                .border_w = 0.0f, .radius_rem = 0.65f, .elev = IG_ELEV_1,
+                                                .inner_rim = 0.14f },
                                 }) {
                                     IG_BOX(&(ig_box_t){
                                         .layout = { .w = ig_px(2.0f), .no_shrink = true },

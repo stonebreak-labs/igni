@@ -674,18 +674,20 @@ static void test_theme_anim_async_a11y_render_plan(void) {
     CHECK(ig_wcag_contrast(dark_snap.fg_primary, dark_snap.surface_card) >= 7.0f, "Stonebreak Dark AAA primary contrast");
     CHECK(ig_wcag_contrast(dark_snap.accent_fg,  dark_snap.surface_card) >= 4.5f, "Stonebreak Dark AA accent contrast");
 
-    /* Verify WCAG 2.2 AA+ contrast across ALL 4 presets & stepped surfaces (base, card, elevated) */
+    /* Verify WCAG 2.2 AA+ contrast across ALL 4 presets & stepped surfaces (base, card, elevated, highest, popover) */
     for (int pi = 0; pi < 4; pi++) {
         ig_theme_t pth;
         ig_tokens_t ptok;
         ig_theme_init_preset(&pth, (ig_theme_preset_t)pi);
         ig_tokens_build(&ptok, &pth, NULL);
-        ig_rgba_t surfs[3] = {
+        ig_rgba_t surfs[5] = {
             ig_rgba_a(ptok.surface_base, 1.0f),
             ig_rgba_over(ptok.surface_card, ig_rgba_a(ptok.surface_base, 1.0f)),
-            ig_rgba_over(ptok.surface_elevated, ig_rgba_a(ptok.surface_base, 1.0f))
+            ig_rgba_over(ptok.surface_elevated, ig_rgba_a(ptok.surface_base, 1.0f)),
+            ig_rgba_a(ptok.surface_highest, 1.0f),
+            ig_rgba_over(ptok.surface_popover, ig_rgba_a(ptok.surface_card, 1.0f))
         };
-        for (int si = 0; si < 3; si++) {
+        for (int si = 0; si < 5; si++) {
             ig_rgba_t bg = surfs[si];
             CHECK(ig_wcag_contrast(ig_rgba_over(ptok.fg_primary, bg), bg) >= 7.0f, "4-preset fg_primary >= 7.0:1");
             CHECK(ig_wcag_contrast(ig_rgba_over(ptok.fg_secondary, bg), bg) >= 4.5f, "4-preset fg_secondary >= 4.5:1");
@@ -694,11 +696,23 @@ static void test_theme_anim_async_a11y_render_plan(void) {
             CHECK(ig_wcag_contrast(ig_rgba_over(ptok.success_fg, bg), bg) >= 4.5f, "4-preset success_fg >= 4.5:1");
             CHECK(ig_wcag_contrast(ig_rgba_over(ptok.warning_fg, bg), bg) >= 4.5f, "4-preset warning_fg >= 4.5:1");
             CHECK(ig_wcag_contrast(ig_rgba_over(ptok.danger_fg, bg), bg) >= 4.5f, "4-preset danger_fg >= 4.5:1");
-            CHECK(ig_wcag_contrast(ig_rgba_over(ptok.border_strong, bg), bg) >= 3.0f, "4-preset border_strong >= 3.0:1");
+            if (si < 3) {
+                CHECK(ig_wcag_contrast(ig_rgba_over(ptok.border_strong, bg), bg) >= 3.0f, "4-preset border_strong >= 3.0:1");
+            }
             CHECK(ig_wcag_contrast(ig_rgba_over(ptok.focus_ring, bg), bg) >= 3.0f, "4-preset focus_ring >= 3.0:1");
         }
         CHECK(ig_wcag_contrast(ptok.accent_on, ptok.accent) >= 4.5f, "4-preset accent_on >= 4.5:1 on accent");
         CHECK(ig_wcag_contrast(ptok.danger_on, ptok.danger_bg) >= 4.5f, "4-preset danger_on >= 4.5:1 on danger_bg");
+        /* Stonebreak Dark recessed bg_dark must be strictly darker than bg; Light popover must step away from white card */
+        if (pi == IG_PRESET_STONEBREAK_DARK) {
+            CHECK(ig_wcag_luma(pth.bg_dark) < ig_wcag_luma(pth.bg),
+                  "Stonebreak Dark bg_dark is deeper than bg so recessed controls never invert");
+            CHECK(fabsf(ptok.surface_card.a - 0.86f) < 0.005f, "Stonebreak Dark surface_card alpha == 0.86");
+            CHECK(fabsf(ptok.border_subtle.a - 0.048f) < 0.002f, "Stonebreak Dark border_subtle alpha == 0.048");
+        } else if (pi == IG_PRESET_STONEBREAK_LIGHT) {
+            CHECK(ig_wcag_luma(ptok.surface_popover) < ig_wcag_luma(ptok.surface_card) - 0.04f,
+                  "Stonebreak Light surface_popover steps cleanly away from white surface_card");
+        }
     }
 
     ig_layout_stats_t l_before = ig_layout_stats(ctx);
@@ -3381,10 +3395,11 @@ static void test_prose_chips_and_weighted_measurer(void) {
             CHECK(s1->monospace && s1->link_id == 102u && s1->underline &&
                   s1->bg_tok == IG_TOK_SURFACE_TINTED && s1->bg_color.a > 0.01f,
                   "prose: clickable API chip 1 gets link_id=102 + surface_tinted");
+            float expect_chip_rad = fmaxf(2.0f, roundf(ig_ctx_tokens(ctx)->rem_px * 0.18f));
             CHECK(s2->monospace && s2->link_id == 0u && !s2->underline &&
                   s2->fg_tok == IG_TOK_FG_PRIMARY && s2->bg_tok == IG_TOK_SURFACE_HIGHEST &&
-                  s2->bg_radius_px == 2.5f && s2->bg_color.a > 0.99f,
-                  "prose: neutral code chip 2 (`rem`) gets fg_primary + borderless surface_highest (2.5px radius) without underline");
+                  s2->bg_radius_px == expect_chip_rad && s2->bg_color.a > 0.99f,
+                  "prose: neutral code chip 2 (`rem`) gets fg_primary + borderless surface_highest (rem-scaled radius) without underline");
 
             ig_rgba_t dark_bg0 = s0->bg_color;
             ig_rgba_t dark_bg2 = s2->bg_color;

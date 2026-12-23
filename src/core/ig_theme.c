@@ -63,10 +63,10 @@ void ig_theme_init_preset(ig_theme_t *t, ig_theme_preset_t preset) {
             /* Stonebreak Core Light: Airy Alabaster + stepped tonal depth + Deep Cyan + Warm Amber */
             t->is_dark     = false;
             t->popup_alpha = 0.97f;
-            t->bg          = ig_rgba_hex("#f4f7fa", 1.0f);
-            t->bg_dark     = ig_rgba_hex("#edf1f6", 1.0f);
+            t->bg          = ig_rgba_hex("#f8f9ff", 1.0f);
+            t->bg_dark     = ig_rgba_hex("#eef0f7", 1.0f);
             t->bg_card     = ig_rgba_hex("#ffffff", 1.0f);
-            t->bg_elevated = ig_rgba_hex("#e8edf4", 1.0f);
+            t->bg_elevated = ig_rgba_hex("#e6e8ef", 1.0f);
             t->fg          = ig_rgba_hex("#191c21", 1.0f);
             t->fg_muted    = ig_rgba_hex("#3e484f", 1.0f);
             t->fg_bright   = ig_rgba_hex("#14171c", 1.0f);
@@ -79,13 +79,13 @@ void ig_theme_init_preset(ig_theme_t *t, ig_theme_preset_t preset) {
 
         case IG_PRESET_STONEBREAK_DARK:
         default:
-            /* Stonebreak Core Dark: Deep OLED Obsidian + Electric Cyan + Warm Peach-Amber */
+            /* Stonebreak Core Dark: Basalt Obsidian + Electric Cyan + Warm Peach-Amber */
             t->is_dark     = true;
             t->popup_alpha = 0.94f;
-            t->bg          = ig_rgba_hex("#090b0f", 1.0f);
-            t->bg_dark     = ig_rgba_hex("#0d1117", 1.0f);
-            t->bg_card     = ig_rgba_hex("#13171f", 1.0f);
-            t->bg_elevated = ig_rgba_hex("#1f242e", 1.0f);
+            t->bg          = ig_rgba_hex("#0b0e13", 1.0f);
+            t->bg_dark     = ig_rgba_hex("#07090d", 1.0f);
+            t->bg_card     = ig_rgba_hex("#191c21", 1.0f);
+            t->bg_elevated = ig_rgba_hex("#272a2f", 1.0f);
             t->fg          = ig_rgba_hex("#e1e2e9", 1.0f);
             t->fg_muted    = ig_rgba_hex("#87929a", 1.0f);
             t->fg_bright   = ig_rgba_hex("#e6e8f0", 1.0f);
@@ -195,26 +195,31 @@ void ig_tokens_build(ig_tokens_t *tok, const ig_theme_t *th,
     accent.a = 1.0f;
 
     tok->surface_base     = ig_rgba_a(th->bg, 1.0f);
-    tok->surface_card     = th->is_dark ? ig_rgba_a(th->bg_card, 0.76f)
+    tok->surface_card     = th->is_dark ? ig_rgba_a(th->bg_card, 0.86f)
                                         : ig_rgba_a(th->bg_card, 0.90f);
     tok->surface_elevated = th->is_dark ? ig_rgba_a(th->bg_elevated, 0.88f)
                                         : ig_rgba_a(th->bg_elevated, 0.94f);
     tok->surface_highest  = ig_rgba_a(ig_rgba_mix(th->bg_elevated, th->fg,
-                                                  th->is_dark ? 0.09f : 0.05f), 1.0f);
+                                                  th->is_dark ? 0.06f : 0.028f), 1.0f);
     tok->surface_popover  = th->is_dark ? ig_rgba_a(th->bg_elevated, 0.96f)
-                                        : ig_rgba_a(th->bg_card, 0.97f);
+                                        : ig_rgba_a(th->bg_dark, 0.97f);
     tok->surface_hover    = ig_rgba_a(th->fg_bright, th->is_dark ? 0.075f : 0.055f);
     tok->surface_tinted   = ig_rgba_a(ig_rgba_mix(th->bg_card, accent, th->is_dark ? 0.14f : 0.10f), 0.90f);
     tok->surface_scrim    = ig_rgba(0.0f, 0.0f, 0.0f, th->is_dark ? 0.58f : 0.36f);
 
-    /* Adapt semantic foregrounds against the hardest surface (elevated/tinted) so AA+ holds everywhere */
+    /* Adapt semantic foregrounds against the hardest surface (elevated/highest/tinted/popover) so AA+ holds everywhere */
     ig_rgba_t ref_bg = th->bg_elevated;
     ref_bg.a = 1.0f;
+    ig_rgba_t high_op   = ig_rgba_a(tok->surface_highest, 1.0f);
     ig_rgba_t tinted_op = ig_rgba_over(tok->surface_tinted, th->bg_card);
+    ig_rgba_t pop_op    = ig_rgba_over(tok->surface_popover, th->bg_card);
     if (th->is_dark) {
+        if (ig_wcag_luma(high_op)   > ig_wcag_luma(ref_bg)) ref_bg = high_op;
         if (ig_wcag_luma(tinted_op) > ig_wcag_luma(ref_bg)) ref_bg = tinted_op;
     } else {
+        if (ig_wcag_luma(high_op)   < ig_wcag_luma(ref_bg)) ref_bg = high_op;
         if (ig_wcag_luma(tinted_op) < ig_wcag_luma(ref_bg)) ref_bg = tinted_op;
+        if (ig_wcag_luma(pop_op)    < ig_wcag_luma(ref_bg)) ref_bg = pop_op;
     }
 
     /* Never dim fg_muted for readable copy — derive hierarchy from fg_bright */
@@ -222,8 +227,8 @@ void ig_tokens_build(ig_tokens_t *tok, const ig_theme_t *th,
     tok->fg_secondary = ig_rgba_a(th->fg_bright, th->is_dark ? 0.82f : 0.84f);
     tok->fg_tertiary  = ig_rgba_a(th->fg_bright, th->is_dark ? 0.68f : 0.66f);
 
-    /* Whisper-quiet hairlines calibrated for RGBA16F linear-light compositing (~7% sRGB Dark / ~7% Light) */
-    tok->border_subtle = ig_rgba_a(th->fg_bright, th->is_dark ? 0.022f : 0.072f);
+    /* Whisper-quiet hairlines calibrated for RGBA16F linear-light compositing (~13% sRGB Dark / ~7% Light) */
+    tok->border_subtle = ig_rgba_a(th->fg_bright, th->is_dark ? 0.048f : 0.072f);
     tok->accent        = accent;
     tok->accent_fg     = ig_wcag_adapt_fg(accent, ref_bg, th, th->is_dark ? 6.0f : 5.0f);
     tok->accent_on     = ig_wcag_on_color(accent);

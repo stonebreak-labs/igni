@@ -999,6 +999,11 @@ static void ig_tab_item_free(void *ud) {
 
 static void ig_tabs_sync(ig_ctx_t *ctx, void *ud) {
     ig_tabs_rt_t *rt = (ig_tabs_rt_t *)ud;
+    if (rt->segmented) (void)ig_sig_get_i32(ctx, ig_theme_signal(ctx));
+    const ig_tokens_t *tok = ig_ctx_tokens(ctx);
+    uint8_t seg_active_bg = (tok && !tok->is_dark)
+                          ? (uint8_t)IG_TOK_SURFACE_CARD
+                          : (uint8_t)IG_TOK_SURFACE_HIGHEST;
     int32_t cur = ig_sig_is_null(rt->active) ? rt->local_active : ig_sig_get_i32(ctx, rt->active);
     int32_t tab_stop = (cur >= 0 && (uint32_t)cur < rt->count) ? cur : 0;
     for (uint32_t i = 0u; i < rt->count; i++) {
@@ -1011,7 +1016,7 @@ static void ig_tabs_sync(ig_ctx_t *ctx, void *ud) {
             uint32_t bidx = 0u;
             if (ig_node_resolve(ctx, rt->btns[i], &bidx)) {
                 ctx->nodes.style_hot[bidx].bg_kind     = sel ? (uint8_t)IG_BG_SOLID : (uint8_t)IG_BG_NONE;
-                ctx->nodes.style_hot[bidx].bg_tok      = sel ? (uint8_t)IG_TOK_SURFACE_ELEVATED : (uint8_t)IG_TOK_NONE;
+                ctx->nodes.style_hot[bidx].bg_tok      = sel ? seg_active_bg : (uint8_t)IG_TOK_NONE;
                 ctx->nodes.style_hot[bidx].elev        = sel ? (uint8_t)IG_ELEV_1 : (uint8_t)IG_ELEV_0;
                 ctx->nodes.style_hot[bidx].inner_rim_q = sel ? 48u : 0u;
                 if (sel) ctx->nodes.style_hot[bidx].flags |= IG_SH_TACTILE_SHEEN;
@@ -1070,11 +1075,11 @@ static ig_node_t build_tabs_impl(ig_ctx_t *ctx, const char *const *labels, uint3
                     .max_w = ig_pct(100.0f),
                     .gap = ig_rem(segmented ? 0.18f : 0.25f),
                     .pad = segmented ? ig_pad_rem(0.22f) : ig_pad_rem(0.0f) },
-        .style  = { .bg_tok = segmented ? IG_TOK_SURFACE_BASE : IG_TOK_NONE,
+        .style  = { .bg_tok = segmented ? IG_TOK_SURFACE_ELEVATED : IG_TOK_NONE,
                     .border_tok = IG_TOK_NONE,
                     .border_w = 0.0f,
                     .elev = IG_ELEV_0,
-                    .inner_rim = 0.0f,
+                    .inner_rim = segmented ? 0.12f : 0.0f,
                     .radius_rem = segmented ? 9.0f : 0.0f },
         .role   = IG_A11Y_ROLE_TABLIST,
         .a11y_label = a11y_label ? a11y_label : (segmented ? "Segmented control" : "Tabs"),
@@ -1700,8 +1705,9 @@ ig_node_t ig_build_accordion(ig_ctx_t *ctx, const ig_accordion_t *spec) {
     const char *title = (spec && spec->title) ? spec->title : "Section";
     ig_node_t card = ig_build_box(ctx, &(ig_box_t){
         .layout = { .dir = IG_DIR_COL, .w = ig_pct(100.0f) },
-        .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_BORDER_SUBTLE,
-                    .border_w = 1.0f, .radius_rem = 0.55f },
+        .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
+                    .border_w = 0.0f, .radius_rem = 0.65f, .elev = IG_ELEV_1,
+                    .inner_rim = 0.14f },
     });
     if (ig_node_is_null(card)) return card;
 
@@ -2677,8 +2683,11 @@ ig_node_t ig_build_shell_cmd(ig_ctx_t *ctx, const ig_shell_cmd_t *spec) {
     ig_node_t bar = ig_build_box(ctx, &(ig_box_t){
         .layout = { .dir = IG_DIR_ROW, .align_y = IG_CENTER, .gap = ig_rem(0.40f),
                     .pad = ig_pad_trbl_rem(0.22f, 0.30f, 0.22f, 0.65f), .w = ig_pct(100.0f) },
-        .style  = { .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_NONE,
-                    .border_w = 0.0f, .radius_rem = 0.35f },
+        .style  = { .bg_tok = desc ? IG_TOK_SURFACE_BASE : IG_TOK_SURFACE_CARD,
+                    .border_tok = IG_TOK_NONE, .border_w = 0.0f,
+                    .radius_rem = desc ? 0.35f : 0.65f,
+                    .elev = desc ? IG_ELEV_0 : IG_ELEV_1,
+                    .inner_rim = desc ? 0.0f : 0.14f },
         .role   = IG_A11Y_ROLE_REGION, .a11y_label = cmd[0] ? cmd : "Shell command",
     });
     if (ig_node_is_null(bar)) {
@@ -3472,8 +3481,9 @@ ig_node_t ig_build_sparkline(ig_ctx_t *ctx, const ig_sparkline_t *spec) {
             .w = (spec && spec->w.unit != IG_LEN_AUTO) ? spec->w : ig_pct(100.0f),
             .h = (spec && spec->h.unit != IG_LEN_AUTO) ? spec->h : ig_rem(4.0f),
         },
-        .style  = { .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_NONE,
-                    .border_w = 0.0f, .radius_rem = 0.50f },
+        .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
+                    .border_w = 0.0f, .radius_rem = 0.50f, .elev = IG_ELEV_1,
+                    .inner_rim = 0.14f },
         .role   = IG_A11Y_ROLE_IMAGE,
         .a11y_label = (spec && spec->a11y_label) ? spec->a11y_label : "Sparkline chart",
     });
@@ -3572,8 +3582,9 @@ ig_vlist_nodes_t ig_build_vlist(ig_ctx_t *ctx, const ig_vlist_t *spec) {
             .h    = (spec->h.unit != IG_LEN_AUTO) ? spec->h
                   : (spec->fill ? ig_grow(1.0f) : ig_rem(14.0f)),
         },
-        .style = { .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_NONE,
-                   .border_w = 0.0f, .radius_rem = 0.55f },
+        .style = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
+                   .border_w = 0.0f, .radius_rem = 0.55f, .elev = IG_ELEV_1,
+                   .inner_rim = 0.14f },
         .role  = IG_A11Y_ROLE_LIST,
         .a11y_label = spec->a11y_label ? spec->a11y_label : "Virtual list",
     });
@@ -3891,8 +3902,9 @@ ig_node_t ig_build_tree(ig_ctx_t *ctx, const ig_tree_t *spec) {
             .h    = (spec && spec->h.unit != IG_LEN_AUTO) ? spec->h
                   : ((spec && spec->fill) ? ig_grow(1.0f) : ig_rem(14.0f)),
         },
-        .style = { .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_NONE,
-                   .border_w = 0.0f, .radius_rem = 0.55f },
+        .style = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
+                   .border_w = 0.0f, .radius_rem = 0.55f, .elev = IG_ELEV_1,
+                   .inner_rim = 0.14f },
         .role  = IG_A11Y_ROLE_TREE,
         .a11y_label = (spec && spec->a11y_label) ? spec->a11y_label : "Tree view",
     });
@@ -3995,10 +4007,11 @@ static void ig_dnd_refresh_labels(ig_ctx_t *ctx, ig_dnd_rt_t *rt) {
         uint32_t ridx = 0u;
         if (ig_node_resolve(ctx, rt->rows[i], &ridx)) {
             ig_style_hot_t *sh = &ctx->nodes.style_hot[ridx];
-            sh->bg_kind    = (uint8_t)IG_BG_SOLID;
-            sh->bg_tok     = (uint8_t)((is_dst || is_grab) ? IG_TOK_SURFACE_TINTED : IG_TOK_SURFACE_ELEVATED);
-            sh->border_w   = is_grab ? 2.0f : 1.0f;
-            sh->border_tok = (uint8_t)(is_grab ? IG_TOK_ACCENT : IG_TOK_BORDER_SUBTLE);
+            sh->bg_kind     = (uint8_t)IG_BG_SOLID;
+            sh->bg_tok      = (uint8_t)((is_dst || is_grab) ? IG_TOK_SURFACE_TINTED : IG_TOK_SURFACE_CARD);
+            sh->border_w    = is_grab ? 2.0f : 0.0f;
+            sh->border_tok  = (uint8_t)(is_grab ? IG_TOK_ACCENT : IG_TOK_NONE);
+            sh->inner_rim_q = (uint8_t)(0.12f * 255.0f + 0.5f);
             ig_node_mark_dirty(ctx, rt->rows[i], IG_DIRTY_PAINT);
         }
         ig_a11y_set_states(ctx, rt->rows[i], IG_A11Y_STATE_SELECTED, is_grab);
@@ -4233,8 +4246,8 @@ ig_node_t ig_build_dnd_list(ig_ctx_t *ctx, const ig_dnd_list_t *spec) {
         ig_node_t r = ig_build_box(ctx, &(ig_box_t){
             .layout = { .dir = IG_DIR_ROW, .align_y = IG_CENTER, .gap = ig_rem(0.55f),
                         .pad = ig_pad_xy_rem(0.75f, 0.45f), .w = ig_pct(100.0f), .min_h = ig_rem(2.35f) },
-            .style  = { .bg_tok = IG_TOK_SURFACE_ELEVATED, .border_tok = IG_TOK_BORDER_SUBTLE,
-                        .border_w = 1.0f, .radius_rem = 0.45f },
+            .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
+                        .border_w = 0.0f, .radius_rem = 0.50f, .inner_rim = 0.12f },
             .role   = IG_A11Y_ROLE_LISTITEM, .a11y_label = lbl,
         });
         uint32_t ridx = 0u;
@@ -7597,18 +7610,19 @@ ig_node_t ig_build_prose(ig_ctx_t *ctx, const ig_prose_t *spec) {
                     sp->start     = sp_start;
                     sp->len       = sym_len;
                     sp->monospace = true;
+                    float chip_rad = fmaxf(2.0f, roundf(ctx->tokens.rem_px * 0.18f));
                     uint32_t lid = (spec && spec->resolve_link)
                                  ? spec->resolve_link(sym, sym_len, spec->ud) : 0u;
                     if (lid != 0u) {
                         sp->fg_tok       = IG_TOK_ACCENT_FG;
                         sp->bg_tok       = IG_TOK_SURFACE_TINTED;
-                        sp->bg_radius_px = 2.5f;
+                        sp->bg_radius_px = chip_rad;
                         sp->underline    = true;
                         sp->link_id      = lid;
                     } else {
                         sp->fg_tok       = IG_TOK_FG_PRIMARY;
                         sp->bg_tok       = IG_TOK_SURFACE_HIGHEST;
-                        sp->bg_radius_px = 2.5f;
+                        sp->bg_radius_px = chip_rad;
                     }
                 }
                 i = close_pos + 1u;

@@ -742,15 +742,22 @@ static void ex_mc_style_chrome_pill(ig_ctx_t *ctx, ig_node_t btn, ig_node_t txt,
                                     ig_rgba_t tint, bool active) {
     if (!ig_node_is_alive(ctx, btn)) return;
     ig_rgba_t bg  = ex_col_pill_bg(tok, tint, active);
-    ig_rgba_t brd = ex_col_pill_border(th, tok, tint, active);
     ig_rgba_t fg  = active ? ex_col_pill_fg(th, tint, bg) : tok->fg_secondary;
     ig_style_t st = *ig_node_get_style(ctx, btn);
-    st.bg_kind      = IG_BG_SOLID;
-    st.bg_tok       = IG_TOK_NONE;
-    st.bg_color     = bg;
-    st.border_tok   = IG_TOK_NONE;
-    st.border_color = brd;
-    st.border_w     = 1.0f;
+    st.bg_kind    = IG_BG_SOLID;
+    st.elev       = IG_ELEV_1;
+    st.inner_rim  = 0.14f;
+    if (active) {
+        st.bg_tok       = IG_TOK_NONE;
+        st.bg_color     = bg;
+        st.border_tok   = IG_TOK_NONE;
+        st.border_color = ex_col_pill_border(th, tok, tint, true);
+        st.border_w     = 1.25f;
+    } else {
+        st.bg_tok       = IG_TOK_SURFACE_ELEVATED;
+        st.border_tok   = IG_TOK_NONE;
+        st.border_w     = 0.0f;
+    }
     ig_node_set_style(ctx, btn, &st);
     if (ig_node_is_alive(ctx, txt)) {
         ig_node_set_fg_color(ctx, txt, fg);
@@ -1105,14 +1112,16 @@ static void ex_mc_sync_card_visuals(ig_ctx_t *ctx, ex_mc_ws_t *ws) {
 
         ig_style_t st = *ig_node_get_style(ctx, hw_cards[hi]);
         st.bg_kind    = IG_BG_SOLID;
-        st.bg_tok     = IG_TOK_NONE;
         st.border_tok = IG_TOK_NONE;
+        st.elev       = IG_ELEV_1;
+        st.inner_rim  = 0.14f;
 
         if (is_drop_zone) {
             /* Unmistakable glowing cyan (GPU) / amber (CCD) drop-zone highlight — 100% paint-only! */
             ig_rgba_t dcol = (did <= 1) ? c_cyan : c_amber;
             float mix_amt = is_drop_active ? (tok->is_dark ? 0.28f : 0.19f)
                                            : (tok->is_dark ? 0.14f : 0.09f);
+            st.bg_tok       = IG_TOK_NONE;
             st.bg_color     = ig_rgba_mix(tok->surface_card, dcol, mix_amt);
             st.border_color = ig_wcag_adapt_fg(dcol, tok->surface_base, th, 4.6f);
             st.border_w     = is_drop_active ? 2.5f : 2.0f;
@@ -1122,14 +1131,15 @@ static void ex_mc_sync_card_visuals(ig_ctx_t *ctx, ex_mc_ws_t *ws) {
             st.shadow.blur    = is_drop_active ? 16.0f : 8.0f;
             st.shadow.spread  = is_drop_active ? 2.0f  : 0.5f;
             st.shadow.color   = ig_rgba_a(dcol, is_drop_active ? 0.42f : 0.22f);
+        } else if (hsel) {
+            st.bg_tok         = IG_TOK_NONE;
+            st.bg_color       = ig_rgba_mix(tok->surface_card, hw_cols[hi], tok->is_dark ? 0.16f : 0.10f);
+            st.border_color   = ig_wcag_adapt_fg(hw_cols[hi], tok->surface_base, th, 4.5f);
+            st.border_w       = 2.0f;
+            st.shadow.enabled = false;
         } else {
-            st.bg_color = hsel
-                ? ig_rgba_mix(tok->surface_card, hw_cols[hi], tok->is_dark ? 0.16f : 0.10f)
-                : tok->surface_card;
-            st.border_color = hsel
-                ? ig_wcag_adapt_fg(hw_cols[hi], tok->surface_base, th, 4.5f)
-                : ig_wcag_adapt_fg(tok->border_strong, tok->surface_base, th, 3.6f);
-            st.border_w       = hsel ? 2.0f : 1.0f;
+            st.bg_tok         = IG_TOK_SURFACE_CARD;
+            st.border_w       = 0.0f;
             st.shadow.enabled = false;
         }
         ig_node_set_style(ctx, hw_cards[hi], &st);
@@ -1143,15 +1153,18 @@ static void ex_mc_sync_card_visuals(ig_ctx_t *ctx, ex_mc_ws_t *ws) {
         ig_style_t st = *ig_node_get_style(ctx, ws->app_cards[i]);
         st.opacity      = is_dragged ? 0.52f : 1.0f;
         st.bg_kind      = IG_BG_SOLID;
-        st.bg_tok       = IG_TOK_NONE;
-        st.bg_color     = is_sel
-            ? ig_rgba_mix(tok->surface_card, tok->accent, tok->is_dark ? 0.14f : 0.08f)
-            : tok->surface_card;
         st.border_tok   = IG_TOK_NONE;
-        st.border_color = is_sel
-            ? ig_wcag_adapt_fg(tok->accent, tok->surface_base, th, 4.5f)
-            : ig_wcag_adapt_fg(tok->border_strong, tok->surface_base, th, 3.6f);
-        st.border_w     = is_sel ? 2.0f : 1.0f;
+        st.elev         = IG_ELEV_1;
+        st.inner_rim    = 0.14f;
+        if (is_sel) {
+            st.bg_tok       = IG_TOK_NONE;
+            st.bg_color     = ig_rgba_mix(tok->surface_card, tok->accent, tok->is_dark ? 0.14f : 0.08f);
+            st.border_color = ig_wcag_adapt_fg(tok->accent, tok->surface_base, th, 4.5f);
+            st.border_w     = 2.0f;
+        } else {
+            st.bg_tok       = IG_TOK_SURFACE_CARD;
+            st.border_w     = 0.0f;
+        }
         ig_node_set_style(ctx, ws->app_cards[i], &st);
         ig_a11y_set_states(ctx, ws->app_cards[i], IG_A11Y_STATE_SELECTED, is_sel);
     }
@@ -1486,8 +1499,9 @@ static void ex_mc_ws_sync_effect(ig_ctx_t *ctx, void *ud) {
         st.bg_tok       = IG_TOK_NONE;
         st.bg_color     = bg;
         st.border_tok   = IG_TOK_NONE;
-        st.border_color = ig_wcag_adapt_fg(tint, tok->surface_base, th, 3.0f);
-        st.border_w     = 1.0f;
+        st.border_w     = 0.0f;
+        st.elev         = IG_ELEV_1;
+        st.inner_rim    = 0.14f;
         ig_node_set_style(ctx, ws->ov_bypass_box, &st);
         if (ig_node_is_alive(ctx, ws->ov_bypass_title)) {
             ig_node_set_fg_color(ctx, ws->ov_bypass_title, ig_wcag_adapt_fg(tint, bg, th, 4.8f));
@@ -1500,8 +1514,9 @@ static void ex_mc_ws_sync_effect(ig_ctx_t *ctx, void *ud) {
         st.bg_tok       = IG_TOK_NONE;
         st.bg_color     = bg;
         st.border_tok   = IG_TOK_NONE;
-        st.border_color = ig_wcag_adapt_fg(c_cyan, tok->surface_base, th, 3.0f);
-        st.border_w     = 1.0f;
+        st.border_w     = 0.0f;
+        st.elev         = IG_ELEV_1;
+        st.inner_rim    = 0.14f;
         ig_node_set_style(ctx, ws->ov_saving_box, &st);
         if (ig_node_is_alive(ctx, ws->ov_saving_title)) {
             ig_node_set_fg_color(ctx, ws->ov_saving_title, ig_wcag_adapt_fg(c_cyan, bg, th, 4.8f));
@@ -1548,8 +1563,9 @@ static ig_node_t ex_mc_mount_chrome_pill(ig_ctx_t *ctx, void *cb_ud, ig_icon_t i
         .layout = { .dir = IG_DIR_ROW, .align_y = IG_CENTER, .gap = ig_rem(0.35f),
                     .pad = ig_pad_xy_rem(0.62f, 0.34f), .min_h = ig_rem(2.05f),
                     .no_shrink = true, .cursor = IG_CURSOR_POINTER },
-        .style  = { .bg_tok = IG_TOK_SURFACE_ELEVATED, .border_tok = IG_TOK_BORDER_STRONG,
-                    .border_w = 1.0f, .radius_rem = 0.42f },
+        .style  = { .bg_tok = IG_TOK_SURFACE_ELEVATED, .border_tok = IG_TOK_NONE,
+                    .border_w = 0.0f, .radius_rem = 0.50f,
+                    .elev = IG_ELEV_1, .inner_rim = 0.14f },
         .role   = IG_A11Y_ROLE_BUTTON, .a11y_label = a11y_label,
     });
     IG_MOUNT(ctx, btn) {
@@ -1648,8 +1664,9 @@ static void ex_mc_mount_proc_cards(ig_ctx_t *ctx, site_app_t *app, ex_mc_ws_t *w
         IG_BOX(&(ig_box_t){
             .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.36f), .pad = ig_pad_xy_rem(0.72f, 0.62f),
                         .w = ig_pct(100.0f), .no_shrink = true, .cursor = IG_CURSOR_POINTER },
-            .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_BORDER_SUBTLE,
-                        .border_w = 1.0f, .radius_rem = 0.50f },
+            .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
+                        .border_w = 0.0f, .radius_rem = 0.65f,
+                        .elev = IG_ELEV_1, .inner_rim = 0.14f },
             .role   = IG_A11Y_ROLE_BUTTON, .a11y_label = "Inspect Core Group 1 CPU domain",
         }) {
             ws->card_ccd1 = ig_builder_parent(ctx);
@@ -1667,8 +1684,9 @@ static void ex_mc_mount_proc_cards(ig_ctx_t *ctx, site_app_t *app, ex_mc_ws_t *w
         IG_BOX(&(ig_box_t){
             .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.36f), .pad = ig_pad_xy_rem(0.72f, 0.62f),
                         .w = ig_pct(100.0f), .no_shrink = true, .cursor = IG_CURSOR_POINTER },
-            .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_BORDER_SUBTLE,
-                        .border_w = 1.0f, .radius_rem = 0.50f },
+            .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
+                        .border_w = 0.0f, .radius_rem = 0.65f,
+                        .elev = IG_ELEV_1, .inner_rim = 0.14f },
             .role   = IG_A11Y_ROLE_BUTTON, .a11y_label = "Inspect Core Group 2 CPU domain",
         }) {
             ws->card_ccd2 = ig_builder_parent(ctx);
@@ -1686,8 +1704,9 @@ static void ex_mc_mount_proc_cards(ig_ctx_t *ctx, site_app_t *app, ex_mc_ws_t *w
         IG_BOX(&(ig_box_t){
             .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.36f), .pad = ig_pad_xy_rem(0.72f, 0.62f),
                         .w = ig_pct(100.0f), .no_shrink = true, .cursor = IG_CURSOR_POINTER },
-            .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_BORDER_SUBTLE,
-                        .border_w = 1.0f, .radius_rem = 0.50f },
+            .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
+                        .border_w = 0.0f, .radius_rem = 0.65f,
+                        .elev = IG_ELEV_1, .inner_rim = 0.14f },
             .role   = IG_A11Y_ROLE_BUTTON, .a11y_label = "Inspect System RAM usage",
         }) {
             ws->card_ram = ig_builder_parent(ctx);
@@ -1749,8 +1768,9 @@ static void ex_mc_mount_apps_col(ig_ctx_t *ctx, site_app_t *app, ex_mc_ws_t *ws,
                     .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.38f),
                                 .pad = ig_pad_xy_rem(0.75f, 0.58f), .w = ig_pct(100.0f),
                                 .min_h = ig_rem(4.0f), .cursor = IG_CURSOR_GRAB },
-                    .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_BORDER_SUBTLE,
-                                .border_w = 1.0f, .radius_rem = 0.50f },
+                    .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
+                                .border_w = 0.0f, .radius_rem = 0.65f,
+                                .elev = IG_ELEV_1, .inner_rim = 0.14f },
                     .role   = IG_A11Y_ROLE_BUTTON, .a11y_label = a11y,
                 });
                 IG_INTO(card) {
@@ -1792,8 +1812,9 @@ static void ex_mc_mount_gpu_cards(ig_ctx_t *ctx, site_app_t *app, ex_mc_ws_t *ws
         IG_BOX(&(ig_box_t){
             .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.42f), .pad = ig_pad_xy_rem(0.76f, 0.68f),
                         .w = ig_pct(100.0f), .cursor = IG_CURSOR_POINTER },
-            .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_BORDER_SUBTLE,
-                        .border_w = 1.0f, .radius_rem = 0.50f },
+            .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
+                        .border_w = 0.0f, .radius_rem = 0.65f,
+                        .elev = IG_ELEV_1, .inner_rim = 0.14f },
             .role   = IG_A11Y_ROLE_BUTTON, .a11y_label = "Inspect RTX 5060 Gaming GPU",
         }) {
             ws->card_rtx = ig_builder_parent(ctx);
@@ -1815,8 +1836,9 @@ static void ex_mc_mount_gpu_cards(ig_ctx_t *ctx, site_app_t *app, ex_mc_ws_t *ws
         IG_BOX(&(ig_box_t){
             .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.42f), .pad = ig_pad_xy_rem(0.76f, 0.68f),
                         .w = ig_pct(100.0f), .cursor = IG_CURSOR_POINTER },
-            .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_BORDER_SUBTLE,
-                        .border_w = 1.0f, .radius_rem = 0.50f },
+            .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
+                        .border_w = 0.0f, .radius_rem = 0.65f,
+                        .elev = IG_ELEV_1, .inner_rim = 0.14f },
             .role   = IG_A11Y_ROLE_BUTTON, .a11y_label = "Inspect Radeon 610M Integrated GPU",
         }) {
             ws->card_apu = ig_builder_parent(ctx);
@@ -1861,8 +1883,9 @@ static void ex_mc_mount_monitor_cards(ig_ctx_t *ctx, ex_mc_ws_t *ws) {
         IG_BOX(&(ig_box_t){
             .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.34f), .pad = ig_pad_xy_rem(0.72f, 0.62f),
                         .w = ig_pct(100.0f), .cursor = IG_CURSOR_POINTER },
-            .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_BORDER_SUBTLE,
-                        .border_w = 1.0f, .radius_rem = 0.50f },
+            .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
+                        .border_w = 0.0f, .radius_rem = 0.65f,
+                        .elev = IG_ELEV_1, .inner_rim = 0.14f },
             .role   = IG_A11Y_ROLE_BUTTON, .a11y_label = "Inspect DISP-EXT-1 External Monitor",
         }) {
             ws->card_ext = ig_builder_parent(ctx);
@@ -1880,8 +1903,9 @@ static void ex_mc_mount_monitor_cards(ig_ctx_t *ctx, ex_mc_ws_t *ws) {
         IG_BOX(&(ig_box_t){
             .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.34f), .pad = ig_pad_xy_rem(0.72f, 0.62f),
                         .w = ig_pct(100.0f), .cursor = IG_CURSOR_POINTER },
-            .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_BORDER_SUBTLE,
-                        .border_w = 1.0f, .radius_rem = 0.50f },
+            .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
+                        .border_w = 0.0f, .radius_rem = 0.65f,
+                        .elev = IG_ELEV_1, .inner_rim = 0.14f },
             .role   = IG_A11Y_ROLE_BUTTON, .a11y_label = "Inspect DISP-INT-1 Internal Display",
         }) {
             ws->card_int = ig_builder_parent(ctx);
@@ -2033,8 +2057,9 @@ static void ex_mc_mount_inspector_slot(ig_ctx_t *ctx, ig_node_t parent, void *ud
                                     .pad = ig_pad_xy_rem(0.55f, 0.42f),
                                     .w = ig_pct(100.0f), .min_h = ig_rem(2.50f),
                                     .cursor = IG_CURSOR_POINTER },
-                        .style  = { .bg_tok = IG_TOK_SURFACE_ELEVATED, .border_tok = IG_TOK_BORDER_SUBTLE,
-                                    .border_w = 1.0f, .radius_rem = 0.40f },
+                        .style  = { .bg_tok = IG_TOK_SURFACE_ELEVATED, .border_tok = IG_TOK_NONE,
+                                    .border_w = 0.0f, .radius_rem = 0.50f,
+                                    .elev = IG_ELEV_1, .inner_rim = 0.14f },
                         .role   = IG_A11Y_ROLE_BUTTON, .a11y_label = a11y,
                     });
                     IG_INTO(row) {
@@ -2096,8 +2121,9 @@ static void ex_mc_mount_inspector_slot(ig_ctx_t *ctx, ig_node_t parent, void *ud
                     IG_BOX(&(ig_box_t){
                         .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.32f),
                                     .pad = ig_pad_xy_rem(0.55f, 0.45f), .w = ig_pct(100.0f) },
-                        .style  = { .bg_tok = IG_TOK_SURFACE_ELEVATED, .border_tok = IG_TOK_BORDER_SUBTLE,
-                                    .border_w = 1.0f, .radius_rem = 0.42f },
+                        .style  = { .bg_tok = IG_TOK_SURFACE_ELEVATED, .border_tok = IG_TOK_NONE,
+                                    .border_w = 0.0f, .radius_rem = 0.50f,
+                                    .elev = IG_ELEV_1, .inner_rim = 0.14f },
                     }) {
                         IG_ROW(&(ig_row_t){ .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER,
                                               .gap = ig_rem(0.30f), .w = ig_pct(100.0f) }) {
@@ -2188,8 +2214,9 @@ static void ex_mc_mount_overview_and_smooth(ig_ctx_t *ctx, site_app_t *app, ex_m
                 IG_BOX(&(ig_box_t){
                     .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.25f), .pad = ig_pad_xy_rem(0.75f, 0.65f),
                                 .w = ig_pct(100.0f), .no_shrink = true },
-                    .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_BORDER_SUBTLE,
-                                .border_w = 1.0f, .radius_rem = 0.50f },
+                    .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
+                                .border_w = 0.0f, .radius_rem = 0.65f,
+                                .elev = IG_ELEV_1, .inner_rim = 0.14f },
                 }) {
                     ws->ov_bypass_box = ig_builder_parent(ctx);
                     ws->ov_bypass_title = IG_TEXT_BIND(app->ex_mc_bypass_title, &(ig_text_t){
@@ -2204,8 +2231,9 @@ static void ex_mc_mount_overview_and_smooth(ig_ctx_t *ctx, site_app_t *app, ex_m
                 IG_BOX(&(ig_box_t){
                     .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.25f), .pad = ig_pad_xy_rem(0.75f, 0.65f),
                                 .w = ig_pct(100.0f), .no_shrink = true },
-                    .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_BORDER_SUBTLE,
-                                .border_w = 1.0f, .radius_rem = 0.50f },
+                    .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
+                                .border_w = 0.0f, .radius_rem = 0.65f,
+                                .elev = IG_ELEV_1, .inner_rim = 0.14f },
                 }) {
                     ws->ov_saving_box = ig_builder_parent(ctx);
                     ws->ov_saving_title = IG_TEXT_BIND(app->ex_mc_saving_title, &(ig_text_t){
@@ -2220,8 +2248,9 @@ static void ex_mc_mount_overview_and_smooth(ig_ctx_t *ctx, site_app_t *app, ex_m
                 IG_BOX(&(ig_box_t){
                     .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.50f), .pad = ig_pad_xy_rem(0.75f, 0.68f),
                                 .w = ig_pct(100.0f), .no_shrink = true },
-                    .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_BORDER_STRONG,
-                                .border_w = 1.0f, .radius_rem = 0.50f },
+                    .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
+                                .border_w = 0.0f, .radius_rem = 0.65f,
+                                .elev = IG_ELEV_1, .inner_rim = 0.14f },
                     .role   = IG_A11Y_ROLE_REGION, .a11y_label = "Selected hardware and app routing inspector",
                 }) {
                     IG_TEXT_BIND(app->ex_mc_insp_kicker, &(ig_text_t){
@@ -2247,8 +2276,9 @@ static void ex_mc_mount_overview_and_smooth(ig_ctx_t *ctx, site_app_t *app, ex_m
                 IG_BOX(&(ig_box_t){
                     .layout = { .w = ig_pct(100.0f), .h = ig_rem(3.6f), .pad = ig_pad_xy_rem(0.30f, 0.25f),
                                 .clip_overflow = true },
-                    .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_BORDER_SUBTLE,
-                                .border_w = 1.0f, .radius_rem = 0.45f },
+                    .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
+                                .border_w = 0.0f, .radius_rem = 0.50f,
+                                .elev = IG_ELEV_1, .inner_rim = 0.14f },
                 }) {
                     ig_node_t wave = ig_node_create(ctx, IG_NODE_VECTOR);
                     ig_node_append(ctx, ig_builder_parent(ctx), wave);
@@ -2467,8 +2497,9 @@ static void ex_mc_mount_ws_medium(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                     .layout = { .dir = IG_DIR_ROW, .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER,
                                 .wrap = true, .gap = ig_rem(0.65f),
                                 .pad = ig_pad_xy_rem(0.78f, 0.48f), .w = ig_pct(100.0f) },
-                    .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_BORDER_SUBTLE,
-                                .border_w = 1.0f, .radius_rem = 0.50f },
+                    .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
+                                .border_w = 0.0f, .radius_rem = 0.65f,
+                                .elev = IG_ELEV_1, .inner_rim = 0.14f },
                 }) {
                     IG_ROW(&(ig_row_t){ .gap = ig_rem(0.50f), .align_y = IG_CENTER, .wrap = true }) {
                         IG_ROW(&(ig_row_t){ .gap = ig_rem(0.35f), .align_y = IG_CENTER }) {
@@ -2697,8 +2728,8 @@ static void ex_mount_multicast(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                             .wrap = true, .gap = ig_rem(0.45f),
                             .pad = ig_pad_xy_rem(0.75f, 0.42f),
                             .w = ig_pct(100.0f), .no_shrink = true },
-                .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_BORDER_SUBTLE,
-                            .border_w = 1.0f },
+                .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
+                            .border_w = 0.0f, .elev = IG_ELEV_1, .inner_rim = 0.14f },
                 .role   = IG_A11Y_ROLE_TOOLBAR, .a11y_label = "Hardware topology scanout controls",
             }) {
                 /* Left: Emblem + HARDWARE TOPOLOGY + responsive hardware telemetry */
@@ -2707,8 +2738,8 @@ static void ex_mount_multicast(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                         .layout = { .w = ig_rem(1.85f), .h = ig_rem(1.85f),
                                     .align_x = IG_CENTER, .align_y = IG_CENTER, .no_shrink = true,
                                     .show_from_bp = IG_FROM_BP(IG_BP_SM) },
-                        .style  = { .bg_tok = IG_TOK_SURFACE_TINTED, .border_tok = IG_TOK_BORDER_STRONG,
-                                    .border_w = 1.0f, .radius_rem = 0.45f },
+                        .style  = { .bg_tok = IG_TOK_SURFACE_TINTED, .border_tok = IG_TOK_NONE,
+                                    .border_w = 0.0f, .radius_rem = 0.50f, .inner_rim = 0.14f },
                     }) {
                         IG_ICON(IG_ICON_LAYERS, &(ig_icon_spec_t){ .size_rem = 0.95f, .fg_tok = IG_TOK_ACCENT_FG });
                     }
@@ -3569,8 +3600,8 @@ static void ex_swamp_sync_effect(ig_ctx_t *ctx, void *ud) {
         st.grad_stops[1]   = (ig_grad_stop_t){ ig_rgba_mix(th->bg_dark, sec, 0.36f), 0.58f };
         st.grad_stops[2]   = (ig_grad_stop_t){ th->bg, 1.0f };
         st.border_tok      = IG_TOK_NONE;
-        st.border_color    = ig_rgba_a(tok->fg_primary, th->is_dark ? 0.24f : 0.20f);
-        st.border_w        = 1.0f;
+        st.border_w        = 0.0f;
+        st.inner_rim       = 0.14f;
         ig_node_set_style(ctx, rt->art_box, &st);
     }
     ex_swamp_draw_art_layers(ctx, ti, rt->art_l0, rt->art_l1, rt->art_l2, th);
@@ -3583,17 +3614,22 @@ static void ex_swamp_sync_effect(ig_ctx_t *ctx, void *ud) {
             ig_rgba_t da = ex_swamp_track_accent(th, d);
             ig_style_t st = *ig_node_get_style(ctx, rt->disc_btns[slot]);
             st.bg_kind      = IG_BG_SOLID;
-            st.bg_tok       = IG_TOK_NONE;
-            st.bg_color     = ig_rgba_mix(tok->surface_card, da, 0.35f);
             st.border_tok   = IG_TOK_NONE;
-            st.border_color = active
-                ? ig_wcag_adapt_fg(acc, eff_canvas_bg, th, 4.0f)
-                : ig_wcag_adapt_fg(tok->border_strong, eff_canvas_bg, th, 3.8f);
-            st.border_w     = active ? 2.5f : 1.0f;
-            float rpx       = cf ? ig_rem_px(tok, 0.45f) : ig_rem_px(tok, 2.0f);
+            st.inner_rim    = 0.14f;
+            if (active) {
+                st.bg_tok       = IG_TOK_NONE;
+                st.bg_color     = ig_rgba_mix(tok->surface_card, da, 0.35f);
+                st.border_color = ig_wcag_adapt_fg(acc, eff_canvas_bg, th, 4.0f);
+                st.border_w     = 2.5f;
+                st.elev         = IG_ELEV_2;
+            } else {
+                st.bg_tok       = IG_TOK_SURFACE_CARD;
+                st.border_w     = 0.0f;
+                st.elev         = IG_ELEV_1;
+            }
+            float rpx       = cf ? ig_rem_px(tok, 0.50f) : ig_rem_px(tok, 2.0f);
             st.radius       = ig_radii_all(rpx);
             st.opacity      = 1.0f;
-            st.elev         = active ? IG_ELEV_2 : IG_ELEV_0;
             ig_node_set_style(ctx, rt->disc_btns[slot], &st);
             ig_a11y_set_states(ctx, rt->disc_btns[slot], IG_A11Y_STATE_SELECTED, active);
         }
@@ -3813,8 +3849,9 @@ static void ex_swamp_mount_drawer_slot(ig_ctx_t *ctx, ig_node_t parent, void *ud
                 }
                 IG_BOX(&(ig_box_t){
                     .layout = { .w = ig_pct(100.0f), .h = ig_rem(4.2f), .pad = ig_pad_xy_rem(0.35f, 0.25f) },
-                    .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_BORDER_SUBTLE,
-                                .border_w = 1.0f, .radius_rem = 0.45f },
+                    .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
+                                .border_w = 0.0f, .radius_rem = 0.65f,
+                                .elev = IG_ELEV_1, .inner_rim = 0.14f },
                 }) {
                     ex_swamp_eq_rt_t *ert = (ex_swamp_eq_rt_t *)ig_scope_calloc(ctx, 1u, sizeof(ex_swamp_eq_rt_t));
                     if (ert) {
@@ -3875,8 +3912,9 @@ static void ex_swamp_mount_drawer_slot(ig_ctx_t *ctx, ig_node_t parent, void *ud
                                         .gap = ig_rem(0.50f), .pad = ig_pad_xy_rem(0.68f, 0.45f),
                                         .w = ig_pct(100.0f), .min_h = ig_rem(2.35f), .cursor = IG_CURSOR_POINTER },
                             .style  = { .bg_tok = cur ? IG_TOK_SURFACE_TINTED : IG_TOK_SURFACE_CARD,
-                                        .border_tok = cur ? IG_TOK_ACCENT : IG_TOK_BORDER_SUBTLE,
-                                        .border_w = 1.0f, .radius_rem = 0.45f },
+                                        .border_tok = cur ? IG_TOK_ACCENT : IG_TOK_NONE,
+                                        .border_w = cur ? 1.5f : 0.0f, .radius_rem = 0.50f,
+                                        .elev = IG_ELEV_1, .inner_rim = 0.14f },
                             .role   = IG_A11Y_ROLE_BUTTON, .a11y_label = qa11y,
                         });
                         IG_INTO(row) {
@@ -3918,8 +3956,9 @@ static void ex_swamp_mount_drawer_slot(ig_ctx_t *ctx, ig_node_t parent, void *ud
                                         .min_h = ig_rem(2.15f), .align_y = IG_CENTER,
                                         .cursor = IG_CURSOR_POINTER },
                             .style  = { .bg_tok = (li == 2u) ? IG_TOK_SURFACE_TINTED : IG_TOK_SURFACE_CARD,
-                                        .border_tok = (li == 2u) ? IG_TOK_ACCENT : IG_TOK_BORDER_SUBTLE,
-                                        .border_w = 1.0f, .radius_rem = 0.42f },
+                                        .border_tok = (li == 2u) ? IG_TOK_ACCENT : IG_TOK_NONE,
+                                        .border_w = (li == 2u) ? 1.5f : 0.0f, .radius_rem = 0.50f,
+                                        .elev = IG_ELEV_1, .inner_rim = 0.14f },
                             .role   = IG_A11Y_ROLE_BUTTON, .a11y_label = la11y,
                         });
                         IG_INTO(lbtn) {
@@ -4153,8 +4192,9 @@ static void ex_mount_swampbox(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                         rt->cd_stage = ig_builder_parent(ctx);
                         IG_BOX(&(ig_box_t){
                             .layout = { .w = ig_rem(9.4f), .h = ig_rem(9.4f), .clip_overflow = true },
-                            .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_BORDER_STRONG,
-                                        .border_w = 1.0f, .radius_rem = 0.85f, .elev = IG_ELEV_3 },
+                            .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
+                                        .border_w = 0.0f, .radius_rem = 0.65f, .elev = IG_ELEV_3,
+                                        .inner_rim = 0.14f },
                         }) {
                             rt->art_box = ig_builder_parent(ctx);
                             rt->art_l0  = ex_mc_add_abs_vec(ctx, rt->art_box);
@@ -4181,8 +4221,9 @@ static void ex_mount_swampbox(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                                 ig_node_t db = ig_build_box(ctx, &(ig_box_t){
                                     .layout = { .w = ig_rem(drem), .h = ig_rem(drem),
                                                 .clip_overflow = true, .cursor = IG_CURSOR_POINTER },
-                                    .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_BORDER_STRONG,
-                                                .border_w = 1.0f, .radius_rem = 1.50f },
+                                    .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
+                                                .border_w = 0.0f, .radius_rem = 1.50f,
+                                                .elev = IG_ELEV_1, .inner_rim = 0.14f },
                                     .role   = IG_A11Y_ROLE_BUTTON, .a11y_label = k_slot_a11y[d],
                                 });
                                 rt->disc_btns[d] = db;
@@ -4201,9 +4242,9 @@ static void ex_mount_swampbox(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                         .layout = { .dir = IG_DIR_COL, .align_x = IG_CENTER, .align_y = IG_CENTER,
                                     .w = ig_pct(100.0f), .max_w = ig_rem(34.0f),
                                     .h = ig_rem(12.5f), .clip_overflow = true },
-                        .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_BORDER_STRONG,
-                                    .border_w = 1.0f, .radius_rem = 0.90f, .elev = IG_ELEV_2,
-                                    .backdrop_blur = 14.0f },
+                        .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
+                                    .border_w = 0.0f, .radius_rem = 0.65f, .elev = IG_ELEV_2,
+                                    .inner_rim = 0.14f, .backdrop_blur = 14.0f },
                     }) {
                         rt->showcase_stage = ig_builder_parent(ctx);
                         rt->showcase_shader = IG_SHADER_CANVAS(&(ig_shader_canvas_spec_t){
@@ -4213,7 +4254,7 @@ static void ex_mount_swampbox(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                             .inset_top   = ig_px(0.0f),
                             .w           = ig_pct(100.0f),
                             .h           = ig_pct(100.0f),
-                            .radius_rem  = 0.85f,
+                            .radius_rem  = 0.65f,
                             .a11y_label  = "Showcase GPU Audio Visualizer (click to cycle Spectrum, Waveform, Radial)",
                             .on_click    = ex_swamp_on_cycle_stage_viz,
                             .on_click_ud = app,
@@ -4261,8 +4302,9 @@ static void ex_mount_swampbox(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                             IG_ROW(&(ig_row_t){ .gap = ig_rem(0.32f), .align_y = IG_CENTER }) {
                                 IG_BOX(&(ig_box_t){
                                     .layout = { .pad = ig_pad_xy_rem(0.46f, 0.14f), .align_y = IG_CENTER },
-                                    .style  = { .bg_tok = IG_TOK_SURFACE_ELEVATED, .border_tok = IG_TOK_BORDER_SUBTLE,
-                                                .border_w = 1.0f, .radius_rem = 0.35f },
+                                    .style  = { .bg_tok = IG_TOK_SURFACE_ELEVATED, .border_tok = IG_TOK_NONE,
+                                                .border_w = 0.0f, .radius_rem = 0.50f,
+                                                .elev = IG_ELEV_1, .inner_rim = 0.14f },
                                 }) {
                                     rt->codec_pill = ig_builder_parent(ctx);
                                     rt->codec_txt  = IG_TEXT_BIND(app->ex_swamp_codec_txt, &(ig_text_t){
@@ -4271,8 +4313,9 @@ static void ex_mount_swampbox(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                                 }
                                 IG_BOX(&(ig_box_t){
                                     .layout = { .pad = ig_pad_xy_rem(0.46f, 0.14f), .align_y = IG_CENTER },
-                                    .style  = { .bg_tok = IG_TOK_SURFACE_ELEVATED, .border_tok = IG_TOK_BORDER_SUBTLE,
-                                                .border_w = 1.0f, .radius_rem = 0.35f },
+                                    .style  = { .bg_tok = IG_TOK_SURFACE_ELEVATED, .border_tok = IG_TOK_NONE,
+                                                .border_w = 0.0f, .radius_rem = 0.50f,
+                                                .elev = IG_ELEV_1, .inner_rim = 0.14f },
                                 }) {
                                     rt->offline_pill = ig_builder_parent(ctx);
                                     rt->offline_txt  = IG_TEXT("OFFLINE", &(ig_text_t){
@@ -4351,7 +4394,8 @@ static void ex_mount_swampbox(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                 .layout = { .dir = IG_DIR_COL, .align_x = IG_CENTER,
                             .w = ig_pct(100.0f), .no_shrink = true,
                             .pad = ig_pad_xy_rem(0.65f, 0.45f) },
-                .style  = { .border_tok = IG_TOK_BORDER_SUBTLE, .border_w = 1.0f },
+                .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
+                            .border_w = 0.0f, .elev = IG_ELEV_1, .inner_rim = 0.14f },
                 .role   = IG_A11Y_ROLE_TOOLBAR, .a11y_label = "Music player utility drawers",
             }) {
                 IG_BOX(&(ig_box_t){
@@ -4381,8 +4425,9 @@ static void ex_mount_swampbox(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                                 .layout = { .dir = IG_DIR_ROW, .align_x = IG_CENTER, .align_y = IG_CENTER,
                                             .gap = ig_rem(0.32f), .pad = ig_pad_xy_rem(0.50f, 0.40f),
                                             .w = ig_pct(100.0f), .min_h = ig_rem(2.15f), .cursor = IG_CURSOR_POINTER },
-                                .style  = { .bg_tok = IG_TOK_SURFACE_POPOVER, .border_tok = IG_TOK_BORDER_STRONG,
-                                            .border_w = 1.0f, .radius_rem = 0.48f, .backdrop_blur = 14.0f },
+                                .style  = { .bg_tok = IG_TOK_SURFACE_POPOVER, .border_tok = IG_TOK_NONE,
+                                            .border_w = 0.0f, .radius_rem = 0.50f, .elev = IG_ELEV_1,
+                                            .inner_rim = 0.14f, .backdrop_blur = 14.0f },
                                 .role   = IG_A11Y_ROLE_BUTTON, .a11y_label = k_dock_a11y[k],
                             });
                             IG_INTO(db) {

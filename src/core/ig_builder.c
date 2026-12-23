@@ -256,9 +256,10 @@ ig_node_t ig_build_card(ig_ctx_t *ctx, const ig_card_t *spec) {
         }
         if (spec->badge) {
             ig_node_t b = ig_build_box(ctx, &(ig_box_t){
-                .layout = { .pad = ig_pad_xy_rem(0.45f, 0.16f), .align_x = IG_CENTER, .align_y = IG_CENTER },
+                .layout = { .dir = IG_DIR_ROW, .pad = ig_pad_xy_rem(0.26f, 0.12f),
+                            .align_x = IG_CENTER, .align_y = IG_CENTER, .no_shrink = true },
                 .style  = { .bg_tok = IG_TOK_SURFACE_TINTED, .border_tok = IG_TOK_NONE,
-                            .border_w = 0.0f, .radius_rem = 0.22f }
+                            .border_w = 0.0f, .radius_rem = 0.45f, .inner_rim = 0.08f }
             });
             ig_builder_push(ctx, b);
             ig_build_text(ctx, spec->badge, &(ig_text_t){
