@@ -445,47 +445,6 @@ static void site_app_mount_into(ig_ctx_t *ctx, ig_win_t win, ig_node_t mount_roo
     }
 #endif
 
-    /* Lazy Per-Window Services (M9 Ergonomics — shared seamlessly with IG_CODE_BLOCK copy toasts) */
-    app->cmenu     = ig_win_menu(ctx, win);
-    app->tooltips  = ig_win_tooltips(ctx, win);
-    app->toasts    = ig_win_toasts(ctx, win);
-    app->palette   = ig_win_palette(ctx, win);
-    app->hints     = ig_win_hints(ctx, win);
-    app->inspector = ig_win_inspector(ctx, win);
-    app->find      = ig_win_find(ctx, win);
-
-    /* Clear any prior commands on hot-reload before indexing routes, examples, components, docs & theme presets */
-    ig_palette_clear_cmds(app->palette);
-    ig_palette_add_cmd(app->palette, (uint32_t)SITE_ROUTE_HOME,       "Navigate", "Home — Overview",            "#/",           site_on_palette_cmd, app);
-    ig_palette_add_cmd(app->palette, (uint32_t)SITE_ROUTE_MANIFESTO,  "Navigate", "Engineering Manifesto",      "#/manifesto",  site_on_palette_cmd, app);
-    ig_palette_add_cmd(app->palette, (uint32_t)SITE_ROUTE_COMPONENTS, "Navigate", "Component Wiki (" IG_BENCH_COMPONENT_COUNT_STR ")", "#/components", site_on_palette_cmd, app);
-    ig_palette_add_cmd(app->palette, (uint32_t)SITE_ROUTE_DOCS,       "Navigate", "Documentation Wiki",         "#/docs",       site_on_palette_cmd, app);
-    ig_palette_add_cmd(app->palette, (uint32_t)SITE_ROUTE_BENCHMARKS, "Navigate", "Live Benchmarks & Stress",   "#/benchmarks", site_on_palette_cmd, app);
-    ig_palette_add_cmd(app->palette, (uint32_t)SITE_ROUTE_STUDIO,     "Navigate", "Developer Studio",           "#/studio",     site_on_palette_cmd, app);
-    ig_palette_add_cmd(app->palette, (uint32_t)SITE_ROUTE_EXAMPLES,   "Navigate", "Real App Examples (2)",      "#/examples",   site_on_palette_cmd, app);
-    for (uint32_t i = 0u; i < SITE_EX_COUNT; i++) {
-        ig_palette_add_cmd(app->palette, 400u + i, "Examples", k_site_ex_meta[i].short_label, k_site_ex_meta[i].slug, site_on_palette_cmd, app);
-    }
-    for (uint32_t i = 0u; i < SITE_COMP_COUNT; i++) {
-        ig_palette_add_cmd(app->palette, 300u + i, "Components", k_site_comp_meta[i].title, k_site_comp_meta[i].slug, site_on_palette_cmd, app);
-    }
-    for (uint32_t i = 0u; i < SITE_DOC_COUNT; i++) {
-        ig_palette_add_cmd(app->palette, 100u + i, "Docs", k_site_doc_meta[i].title, k_site_doc_meta[i].slug, site_on_palette_cmd, app);
-    }
-    ig_palette_add_cmd(app->palette, 200u, "Theme", "Toggle Dark / Light Theme",        "T",            site_on_palette_cmd, app);
-    ig_palette_add_cmd(app->palette, 201u, "Theme", "Preset: Stonebreak Dark",          "Stonebreak",   site_on_palette_cmd, app);
-    ig_palette_add_cmd(app->palette, 202u, "Theme", "Preset: Studio Indigo (Dark)",     "Indigo",       site_on_palette_cmd, app);
-    ig_palette_add_cmd(app->palette, 203u, "Theme", "Preset: Stonebreak Light",         "Light",        site_on_palette_cmd, app);
-    ig_palette_add_cmd(app->palette, 204u, "Theme", "Preset: Warm Paper (Light)",       "Paper",        site_on_palette_cmd, app);
-    ig_palette_add_cmd(app->palette, 210u, "Zoom",  "Font Scale 100%",                  "Ctrl+0",       site_on_palette_cmd, app);
-    ig_palette_add_cmd(app->palette, 211u, "Zoom",  "Font Scale 125%",                  "125%",         site_on_palette_cmd, app);
-    ig_palette_add_cmd(app->palette, 212u, "Zoom",  "Font Scale 150%",                  "150%",         site_on_palette_cmd, app);
-    ig_palette_add_cmd(app->palette, 220u, "DevTools", "Toggle Vimium Hints",           "Ctrl+J",       site_on_palette_cmd, app);
-    ig_palette_add_cmd(app->palette, 221u, "DevTools", "Toggle Element Inspector",      "Ctrl+Shift+I", site_on_palette_cmd, app);
-    ig_palette_add_cmd(app->palette, 224u, "Search",   "Find in Page",                  "Ctrl+F",       site_on_palette_cmd, app);
-    ig_palette_add_cmd(app->palette, 222u, "Links",    "Open GitHub Repository",               "GitHub",         site_on_palette_cmd, app);
-    ig_palette_add_cmd(app->palette, 223u, "Links",    "Open Stonebreak Labs (stonebreak.dev)", "stonebreak.dev", site_on_palette_cmd, app);
-
     const ig_nav_item_t nav_items[SITE_NAV_COUNT] = {
         { .label = "Home",       .icon = IG_ICON_WINDOW,   .on_select = nav_on_home,       .ud = app, .prefetch_path = "/"           },
         { .label = "Manifesto",  .icon = IG_ICON_INFO,     .on_select = nav_on_manifesto,  .ud = app, .prefetch_path = "/manifesto"  },
@@ -512,6 +471,47 @@ static void site_app_mount_into(ig_ctx_t *ctx, ig_win_t win, ig_node_t mount_roo
 
     ig_node_t root = !ig_node_is_null(mount_root) ? mount_root : ig_win_root(ctx, win);
     IG_MOUNT(ctx, root) {
+        /* Lazy Per-Window Services (mounted inside `root` so they inherit any enclosing portal_root!) */
+        app->cmenu     = ig_win_menu(ctx, win);
+        app->tooltips  = ig_win_tooltips(ctx, win);
+        app->toasts    = ig_win_toasts(ctx, win);
+        app->palette   = ig_win_palette(ctx, win);
+        app->hints     = ig_win_hints(ctx, win);
+        app->inspector = ig_win_inspector(ctx, win);
+        app->find      = ig_win_find(ctx, win);
+
+        /* Clear any prior commands on hot-reload before indexing routes, examples, components, docs & theme presets */
+        ig_palette_clear_cmds(app->palette);
+        ig_palette_add_cmd(app->palette, (uint32_t)SITE_ROUTE_HOME,       "Navigate", "Home — Overview",            "#/",           site_on_palette_cmd, app);
+        ig_palette_add_cmd(app->palette, (uint32_t)SITE_ROUTE_MANIFESTO,  "Navigate", "Engineering Manifesto",      "#/manifesto",  site_on_palette_cmd, app);
+        ig_palette_add_cmd(app->palette, (uint32_t)SITE_ROUTE_COMPONENTS, "Navigate", "Component Wiki (" IG_BENCH_COMPONENT_COUNT_STR ")", "#/components", site_on_palette_cmd, app);
+        ig_palette_add_cmd(app->palette, (uint32_t)SITE_ROUTE_DOCS,       "Navigate", "Documentation Wiki",         "#/docs",       site_on_palette_cmd, app);
+        ig_palette_add_cmd(app->palette, (uint32_t)SITE_ROUTE_BENCHMARKS, "Navigate", "Live Benchmarks & Stress",   "#/benchmarks", site_on_palette_cmd, app);
+        ig_palette_add_cmd(app->palette, (uint32_t)SITE_ROUTE_STUDIO,     "Navigate", "Developer Studio",           "#/studio",     site_on_palette_cmd, app);
+        ig_palette_add_cmd(app->palette, (uint32_t)SITE_ROUTE_EXAMPLES,   "Navigate", "Real App Examples (2)",      "#/examples",   site_on_palette_cmd, app);
+        for (uint32_t i = 0u; i < SITE_EX_COUNT; i++) {
+            ig_palette_add_cmd(app->palette, 400u + i, "Examples", k_site_ex_meta[i].short_label, k_site_ex_meta[i].slug, site_on_palette_cmd, app);
+        }
+        for (uint32_t i = 0u; i < SITE_COMP_COUNT; i++) {
+            ig_palette_add_cmd(app->palette, 300u + i, "Components", k_site_comp_meta[i].title, k_site_comp_meta[i].slug, site_on_palette_cmd, app);
+        }
+        for (uint32_t i = 0u; i < SITE_DOC_COUNT; i++) {
+            ig_palette_add_cmd(app->palette, 100u + i, "Docs", k_site_doc_meta[i].title, k_site_doc_meta[i].slug, site_on_palette_cmd, app);
+        }
+        ig_palette_add_cmd(app->palette, 200u, "Theme", "Toggle Dark / Light Theme",        "T",            site_on_palette_cmd, app);
+        ig_palette_add_cmd(app->palette, 201u, "Theme", "Preset: Stonebreak Dark",          "Stonebreak",   site_on_palette_cmd, app);
+        ig_palette_add_cmd(app->palette, 202u, "Theme", "Preset: Studio Indigo (Dark)",     "Indigo",       site_on_palette_cmd, app);
+        ig_palette_add_cmd(app->palette, 203u, "Theme", "Preset: Stonebreak Light",         "Light",        site_on_palette_cmd, app);
+        ig_palette_add_cmd(app->palette, 204u, "Theme", "Preset: Warm Paper (Light)",       "Paper",        site_on_palette_cmd, app);
+        ig_palette_add_cmd(app->palette, 210u, "Zoom",  "Font Scale 100%",                  "Ctrl+0",       site_on_palette_cmd, app);
+        ig_palette_add_cmd(app->palette, 211u, "Zoom",  "Font Scale 125%",                  "125%",         site_on_palette_cmd, app);
+        ig_palette_add_cmd(app->palette, 212u, "Zoom",  "Font Scale 150%",                  "150%",         site_on_palette_cmd, app);
+        ig_palette_add_cmd(app->palette, 220u, "DevTools", "Toggle Vimium Hints",           "Ctrl+J",       site_on_palette_cmd, app);
+        ig_palette_add_cmd(app->palette, 221u, "DevTools", "Toggle Element Inspector",      "Ctrl+Shift+I", site_on_palette_cmd, app);
+        ig_palette_add_cmd(app->palette, 224u, "Search",   "Find in Page",                  "Ctrl+F",       site_on_palette_cmd, app);
+        ig_palette_add_cmd(app->palette, 222u, "Links",    "Open GitHub Repository",               "GitHub",         site_on_palette_cmd, app);
+        ig_palette_add_cmd(app->palette, 223u, "Links",    "Open Stonebreak Labs (stonebreak.dev)", "stonebreak.dev", site_on_palette_cmd, app);
+
         IG_BOX(&(ig_box_t){
             .layout = { .dir = IG_DIR_COL, .fill = true },
             .style  = { .bg_tok = IG_TOK_SURFACE_BASE },

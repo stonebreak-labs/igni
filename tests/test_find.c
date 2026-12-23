@@ -654,12 +654,226 @@ static void test_portal_containment_and_wcag_matrix(void) {
     }
 }
 
+/* ==================== 6. Workbench Stage+Content Portal Containment, Reload & Sibling Audit ==================== */
+
+static ig_node_t find_node_by_a11y_label(const ig_ctx_t *ctx, ig_node_t node, const char *want) {
+    if (!ctx || ig_node_is_null(node) || !ig_node_is_alive(ctx, node) || !want) return IG_NODE_NULL;
+    ig_a11y_info_t ai;
+    memset(&ai, 0, sizeof(ai));
+    if (ig_a11y_get_info(ctx, node, &ai) && ai.label && strcmp(ai.label, want) == 0) {
+        return node;
+    }
+    for (ig_node_t ch = ig_node_first_child(ctx, node);
+         !ig_node_is_null(ch);
+         ch = ig_node_next_sibling(ctx, ch)) {
+        ig_node_t found = find_node_by_a11y_label(ctx, ch, want);
+        if (!ig_node_is_null(found)) return found;
+    }
+    return IG_NODE_NULL;
+}
+
+static void test_workbench_stage_containment_and_siblings(void) {
+    ig_ctx_t *ctx = ig_ctx_create();
+    ig_win_t win = ig_win_create(ctx, "Workbench Stage Portal Containment", 1280.0f, 760.0f, 1.0f);
+    ig_node_t wroot = ig_win_root(ctx, win);
+
+    /* Simulate services touched BEFORE entering portal_root (must rebind cleanly once mounted inside stage_content!) */
+    ig_find_t         *f_pre    = ig_win_find(ctx, win);
+    ig_palette_t      *pal_pre  = ig_win_palette(ctx, win);
+    ig_toast_mgr_t    *tst_pre  = ig_win_toasts(ctx, win);
+    ig_context_menu_t *menu_pre = ig_win_menu(ctx, win);
+    ig_tooltip_mgr_t  *tip_pre  = ig_win_tooltips(ctx, win);
+    ig_hints_t        *hnt_pre  = ig_win_hints(ctx, win);
+    CHECK(f_pre && pal_pre && tst_pre && menu_pre && tip_pre && hnt_pre);
+
+    ig_node_t toolbar       = IG_NODE_NULL;
+    ig_node_t stage_node    = IG_NODE_NULL;
+    ig_node_t stage_content = IG_NODE_NULL;
+    ig_node_t stage_btn     = IG_NODE_NULL;
+
+    IG_MOUNT(ctx, wroot) {
+        IG_BOX(&(ig_box_t){
+            .layout = { .fill = true, .dir = IG_DIR_COL },
+            .style  = { .bg_tok = IG_TOK_SURFACE_BASE },
+        }) {
+            /* Workbench top toolbar at y = 0..48 */
+            IG_BOX(&(ig_box_t){
+                .layout = { .dir = IG_DIR_ROW, .w = ig_pct(100.0f), .h = ig_rem(3.0f),
+                            .pad = ig_pad_xy_rem(0.75f, 0.25f), .gap = ig_rem(0.5f),
+                            .align_y = IG_CENTER, .no_shrink = true },
+                .style  = { .bg_tok = IG_TOK_SURFACE_CARD },
+                .role   = IG_A11Y_ROLE_TOOLBAR, .a11y_label = "Workbench toolbar",
+            }) {
+                toolbar = ig_builder_parent(ctx);
+                IG_TEXT("WORKBENCH toolbar_probe label", &(ig_text_t){ .role = IG_TYPE_SMALL });
+                IG_BUTTON(&(ig_btn_t){ .label = "Toolbar Action", .variant = IG_BTN_GHOST });
+            }
+
+            /* Hosted application preview stage (portal_root = true) below toolbar */
+            stage_node = ig_build_box(ctx, &(ig_box_t){
+                .layout = { .fill = true, .dir = IG_DIR_COL,
+                            .w = ig_pct(100.0f), .h = ig_grow(1.0f),
+                            .clip_overflow = true, .portal_root = true },
+                .style  = { .bg_tok = IG_TOK_SURFACE_BASE },
+                .role   = IG_A11Y_ROLE_REGION, .a11y_label = "Hosted application preview",
+            });
+            ig_node_set_portal_root(ctx, stage_node, true);
+            IG_INTO(stage_node) {
+                stage_content = ig_build_box(ctx, &(ig_box_t){
+                    .layout = { .fill = true, .dir = IG_DIR_COL,
+                                .w = ig_pct(100.0f), .h = ig_pct(100.0f),
+                                .clip_overflow = true },
+                });
+            }
+        }
+    }
+
+    /* Mount hosted module into stage_content (with builder parent pushed, just like wb_load_module) */
+    ig_find_t         *f    = NULL;
+    ig_palette_t      *pal  = NULL;
+    ig_toast_mgr_t    *tst  = NULL;
+    ig_context_menu_t *menu = NULL;
+    ig_tooltip_mgr_t  *tip  = NULL;
+    ig_hints_t        *hnt  = NULL;
+
+    IG_MOUNT(ctx, stage_content) {
+        f    = ig_win_find(ctx, win);
+        pal  = ig_win_palette(ctx, win);
+        tst  = ig_win_toasts(ctx, win);
+        menu = ig_win_menu(ctx, win);
+        tip  = ig_win_tooltips(ctx, win);
+        hnt  = ig_win_hints(ctx, win);
+
+        IG_BOX(&(ig_box_t){
+            .layout = { .fill = true, .dir = IG_DIR_COL, .gap = ig_rem(0.75f), .pad = ig_pad_rem(1.0f) },
+            .style  = { .bg_tok = IG_TOK_SURFACE_BASE },
+        }) {
+            IG_TEXT("Hosted page stage_probe content", &(ig_text_t){ .role = IG_TYPE_H2, .wrap = true });
+            stage_btn = IG_BUTTON(&(ig_btn_t){ .label = "Hosted Action", .variant = IG_BTN_SOLID });
+        }
+    }
+
+    CHECK(f == f_pre && pal == pal_pre && tst == tst_pre && menu == menu_pre && tip == tip_pre && hnt == hnt_pre);
+    ig_layout_solve(ctx, win);
+
+    ig_rect_t tb_r = ig_node_rect(ctx, toolbar);
+    ig_rect_t st_r = ig_node_rect(ctx, stage_node);
+    CHECK(tb_r.h >= 36.0f);
+    CHECK(st_r.y >= tb_r.y + tb_r.h - 0.5f);
+
+    /* 1. Find bar must stay strictly inside stage_node and NEVER match toolbar text */
+    ig_find_open(f);
+    ig_find_set_query(f, "toolbar_probe");
+    CHECK(ig_find_match_count(f) == 0u);
+    ig_find_set_query(f, "stage_probe");
+    CHECK(ig_find_match_count(f) == 1u);
+    ig_layout_solve(ctx, win);
+
+    ig_node_t find_card = find_node_by_a11y_label(ctx, stage_node, "Find in page");
+    CHECK(!ig_node_is_null(find_card));
+    ig_rect_t fc_r = ig_node_rect(ctx, find_card);
+    CHECK(fc_r.y >= st_r.y - 0.5f);
+    CHECK(fc_r.x >= st_r.x - 0.5f);
+    CHECK(fc_r.x + fc_r.w <= st_r.x + st_r.w + 0.5f);
+
+    /* Calling ig_win_find outside IG_MOUNT (e.g. click handler) must NOT un-portal it back to wroot! */
+    CHECK(ig_win_find(ctx, win) == f);
+    ig_layout_solve(ctx, win);
+    fc_r = ig_node_rect(ctx, find_card);
+    CHECK(fc_r.y >= st_r.y - 0.5f);
+
+    {
+        ig_audit_report_t rep;
+        ig_audit_report_init(&rep, ig_alloc_default());
+        bool ok = ig_audit_window(ctx, win, &rep);
+        CHECK(ok && rep.count == 0u);
+        ig_audit_report_free(&rep);
+    }
+
+    /* 2. Simulated hot-reload: clear ONLY stage_content, remount new content -> Find survives inside stage_node! */
+    ig_node_clear_children(ctx, stage_content);
+    IG_MOUNT(ctx, stage_content) {
+        CHECK(ig_win_find(ctx, win) == f);
+        IG_BOX(&(ig_box_t){
+            .layout = { .fill = true, .dir = IG_DIR_COL, .gap = ig_rem(0.75f), .pad = ig_pad_rem(1.0f) },
+            .style  = { .bg_tok = IG_TOK_SURFACE_BASE },
+        }) {
+            IG_TEXT("Reloaded page reloaded_probe content", &(ig_text_t){ .role = IG_TYPE_H2, .wrap = true });
+            stage_btn = IG_BUTTON(&(ig_btn_t){ .label = "Reloaded Action", .variant = IG_BTN_SOLID });
+        }
+    }
+    ig_find_set_query(f, "toolbar_probe");
+    CHECK(ig_find_match_count(f) == 0u);
+    ig_find_set_query(f, "reloaded_probe");
+    CHECK(ig_find_match_count(f) == 1u);
+    ig_layout_solve(ctx, win);
+
+    find_card = find_node_by_a11y_label(ctx, stage_node, "Find in page");
+    CHECK(!ig_node_is_null(find_card));
+    fc_r = ig_node_rect(ctx, find_card);
+    CHECK(fc_r.y >= st_r.y - 0.5f);
+    ig_find_close(f);
+
+    /* 3. Sibling services containment audit inside stage_node */
+    /* 3a. Command Palette */
+    ig_palette_add_cmd(pal, 1u, "Test", "Stage Command", "Ctrl+1", NULL, NULL);
+    ig_palette_open(pal);
+    ig_layout_solve(ctx, win);
+    ig_node_t pal_card = find_node_by_a11y_label(ctx, stage_node, "Command Palette");
+    CHECK(!ig_node_is_null(pal_card));
+    CHECK(ig_node_rect(ctx, pal_card).y >= st_r.y - 0.5f);
+    ig_palette_close(pal);
+
+    /* 3b. Vimium Hints: must target ONLY Hosted button (1), NEVER Toolbar Action! */
+    ig_hints_open(hnt);
+    ig_layout_solve(ctx, win);
+    CHECK(ig_hints_count(hnt) == 1u);
+    {
+        ig_audit_report_t rep;
+        ig_audit_report_init(&rep, ig_alloc_default());
+        bool ok = ig_audit_window(ctx, win, &rep);
+        CHECK(ok && rep.count == 0u);
+        ig_audit_report_free(&rep);
+    }
+    ig_hints_close(hnt);
+
+    /* 3c. Toasts */
+    ig_toast_push(tst, "Stage toast notification", IG_TONE_ACCENT, 0u);
+    ig_layout_solve(ctx, win);
+    ig_node_t tst_card = find_node_by_a11y_label(ctx, stage_node, "Stage toast notification");
+    CHECK(!ig_node_is_null(tst_card));
+    CHECK(ig_node_rect(ctx, tst_card).y >= st_r.y - 0.5f);
+
+    /* 3d. Context Menu */
+    const ig_menu_item_t mitems[1] = { { .label = "Stage Menu Item" } };
+    ig_context_menu_open(menu, st_r.x + 24.0f, st_r.y + 4.0f, mitems, 1u);
+    ig_layout_solve(ctx, win);
+    ig_node_t menu_panel = find_node_by_a11y_label(ctx, stage_node, "Context menu");
+    CHECK(!ig_node_is_null(menu_panel));
+    CHECK(ig_node_rect(ctx, menu_panel).y >= st_r.y - 0.5f);
+    ig_context_menu_close(menu);
+
+    /* 3e. Tooltips */
+    ig_tooltip_mgr_set_delay_ms(tip, 0u);
+    ig_tooltip_attach(tip, stage_btn, "Stage button tooltip");
+    ig_rect_t btn_r = ig_node_rect(ctx, stage_btn);
+    ig_input_pointer_move(ctx, win, btn_r.x + btn_r.w * 0.5f, btn_r.y + btn_r.h * 0.5f, 100u);
+    ig_layout_solve(ctx, win);
+    CHECK(ig_tooltip_is_visible(tip));
+    ig_rect_t tip_r = ig_tooltip_active_rect(tip);
+    CHECK(tip_r.y >= st_r.y - 0.5f);
+    ig_input_pointer_move(ctx, win, st_r.x + 2.0f, st_r.y + st_r.h - 2.0f, 120u);
+
+    ig_ctx_destroy(ctx);
+}
+
 int main(void) {
     test_search_types_and_navigation();
     test_live_mutation_and_uaf_safety();
     test_nested_scroll_into_view();
     test_virtual_source_hook();
     test_portal_containment_and_wcag_matrix();
+    test_workbench_stage_containment_and_siblings();
 
     printf("test_find: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;

@@ -172,6 +172,7 @@ typedef struct {
     ig_node_t                    toolbar_node;
     ig_node_t                    stage_wrap;
     ig_node_t                    stage_node;
+    ig_node_t                    stage_content;
     ig_scope_t                   mod_scope;
     ig_sig_t                     status_sig;
     ig_sig_t                     has_err_sig;
@@ -604,7 +605,7 @@ static bool wb_load_module(wb_host_t *wb, bool is_reload) {
         ig_scope_dispose(wb->ctx, wb->mod_scope);
         wb->mod_scope = IG_SCOPE_NULL;
     }
-    ig_node_clear_children(wb->ctx, wb->stage_node);
+    ig_node_clear_children(wb->ctx, wb->stage_content);
 
     if (wb->dl_handle) {
         dlclose(wb->dl_handle);
@@ -633,7 +634,11 @@ static bool wb_load_module(wb_host_t *wb, bool is_reload) {
     ig_ab_begin_reload(wb->ctx);
     if (fresh_state && m->on_init) m->on_init(wb->ctx, wb->mod_state);
     if (is_reload && m->on_reload) m->on_reload(wb->ctx, wb->mod_state, wb->reload_gen);
-    if (m->on_mount)               m->on_mount(wb->ctx, wb->stage_node, wb->mod_state);
+    if (m->on_mount) {
+        ig_builder_push(wb->ctx, wb->stage_content);
+        m->on_mount(wb->ctx, wb->stage_content, wb->mod_state);
+        ig_builder_pop(wb->ctx);
+    }
     ig_scope_pop(wb->ctx);
     ig_ab_end_reload(wb->ctx);
 
@@ -738,7 +743,7 @@ static bool wb_load_shader(wb_host_t *wb, bool is_reload) {
         ig_scope_dispose(wb->ctx, wb->mod_scope);
         wb->mod_scope = IG_SCOPE_NULL;
     }
-    ig_node_clear_children(wb->ctx, wb->stage_node);
+    ig_node_clear_children(wb->ctx, wb->stage_content);
 
     if (ig_sig_is_null(wb->shader_animate_sig)) {
         wb->shader_animate_sig = ig_sig_bool(wb->ctx, true);
@@ -763,7 +768,7 @@ static bool wb_load_shader(wb_host_t *wb, bool is_reload) {
         wb->shader_doc = empty_doc;
         ig_on_cleanup(wb->ctx, wb_shader_doc_cleanup, wb);
     }
-    IG_MOUNT(wb->ctx, wb->stage_node) {
+    IG_MOUNT(wb->ctx, wb->stage_content) {
         IG_BOX(&(ig_box_t){
             .layout = {
                 .dir = IG_DIR_COL,
@@ -1115,7 +1120,7 @@ static ig_node_t wb_resolve_semantic_target(const wb_host_t *wb, ig_node_t hit) 
 
     ig_node_t cur = ig_node_parent(wb->ctx, hit);
     for (int hop = 0; hop < 3 && !ig_node_is_null(cur); hop++) {
-        if (ig_node_eq(cur, wb->stage_node)) break;
+        if (ig_node_eq(cur, wb->stage_content) || ig_node_eq(cur, wb->stage_node)) break;
         memset(&ai, 0, sizeof(ai));
         if (ig_a11y_get_info(wb->ctx, cur, &ai) && wb_role_is_interactive_target(ai.role)) {
             return cur;
@@ -5170,6 +5175,13 @@ static void wb_mount(ig_ctx_t *ctx, ig_win_t win, void *ud) {
                     .role   = IG_A11Y_ROLE_REGION, .a11y_label = "Hosted application preview",
                 });
                 ig_node_set_portal_root(ctx, wb->stage_node, true);
+                IG_INTO(wb->stage_node) {
+                    wb->stage_content = ig_build_box(ctx, &(ig_box_t){
+                        .layout = { .fill = true, .dir = IG_DIR_COL,
+                                    .w = ig_pct(100.0f), .h = ig_pct(100.0f),
+                                    .clip_overflow = true },
+                    });
+                }
             }
         }
 

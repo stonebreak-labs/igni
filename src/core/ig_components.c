@@ -52,6 +52,13 @@ static ig_node_t find_portal_root_for_node(const ig_ctx_t *ctx, ig_node_t node) 
     return find_win_root_for_node(ctx, node);
 }
 
+static ig_node_t resolve_builder_portal_root(const ig_ctx_t *ctx, ig_node_t fallback_wroot) {
+    ig_node_t bpar = ig_builder_parent(ctx);
+    if (ig_node_is_null(bpar)) return IG_NODE_NULL;
+    ig_node_t pr = find_portal_root_for_node(ctx, bpar);
+    return ig_node_is_alive(ctx, pr) ? pr : fallback_wroot;
+}
+
 static ig_rect_t portal_bounds_for_node(const ig_ctx_t *ctx, ig_win_t win, ig_node_t proot) {
     if (ctx && ig_node_is_alive(ctx, proot)) {
         ig_rect_t pr = ig_node_rect(ctx, proot);
@@ -4885,6 +4892,7 @@ struct ig_context_menu {
     ig_ctx_t              *ctx;
     ig_win_t               win;
     ig_node_t              win_root;
+    ig_node_t              portal_root;
     ig_node_t              prev_focus;
     uint32_t                down_lid;
     uint32_t                key_lid;
@@ -5058,7 +5066,7 @@ static void cmenu_open_level(ig_context_menu_t *m, uint32_t lvl, float x, float 
     ig_scope_t sc = ig_scope_create(ctx, ctx->root_scope);
     ig_scope_push(ctx, sc);
 
-    ig_node_t proot = m->win_root;
+    ig_node_t proot = ig_node_is_alive(ctx, m->portal_root) ? m->portal_root : m->win_root;
     if (!ig_node_is_null(anchor_row)) {
         ig_node_t pr = find_portal_root_for_node(ctx, anchor_row);
         if (ig_node_is_alive(ctx, pr)) proot = pr;
@@ -5344,11 +5352,14 @@ ig_context_menu_t *ig_context_menu_create(ig_ctx_t *ctx, ig_win_t win) {
     if (ig_node_is_null(wroot)) return NULL;
     ig_context_menu_t *m = (ig_context_menu_t *)ig_mem_calloc(&ctx->alloc, 1u, sizeof(ig_context_menu_t));
     if (!m) return NULL;
-    m->alloc    = ctx->alloc;
-    m->ctx      = ctx;
-    m->win      = win;
-    m->win_root = wroot;
-    m->down_lid = ig_node_on(ctx, wroot, IG_EV_POINTER_DOWN, true, cmenu_outside_down, m);
+    ig_node_t proot = find_portal_root_for_node(ctx, ig_builder_parent(ctx));
+    if (!ig_node_is_alive(ctx, proot)) proot = wroot;
+    m->alloc       = ctx->alloc;
+    m->ctx         = ctx;
+    m->win         = win;
+    m->win_root    = wroot;
+    m->portal_root = proot;
+    m->down_lid    = ig_node_on(ctx, wroot, IG_EV_POINTER_DOWN, true, cmenu_outside_down, m);
     m->key_lid  = ig_node_on(ctx, wroot, IG_EV_KEY_DOWN,     true, cmenu_key_cap,      m);
     ig_on_cleanup(ctx, cmenu_cleanup, m);
     return m;
@@ -5379,6 +5390,7 @@ struct ig_tooltip_mgr {
     ig_ctx_t  *ctx;
     ig_win_t   win;
     ig_node_t  win_root;
+    ig_node_t  portal_root;
     ig_node_t  tip_box;
     ig_node_t  tip_txt;
     ig_node_t  active_target;
@@ -5454,9 +5466,10 @@ static void tip_schedule_show(ig_tooltip_mgr_t *m, ig_node_t target, const char 
     if (!ig_node_is_null(m->active_target) && !ig_node_eq(m->active_target, target)) {
         m->active_target = IG_NODE_NULL;
         ig_node_set_display(m->ctx, m->tip_box, IG_DISPLAY_NONE);
-        if (ig_node_is_alive(m->ctx, m->tip_box) && ig_node_is_alive(m->ctx, m->win_root) &&
-            !ig_node_eq(ig_node_parent(m->ctx, m->tip_box), m->win_root)) {
-            ig_node_append(m->ctx, m->win_root, m->tip_box);
+        ig_node_t park = ig_node_is_alive(m->ctx, m->portal_root) ? m->portal_root : m->win_root;
+        if (ig_node_is_alive(m->ctx, m->tip_box) && ig_node_is_alive(m->ctx, park) &&
+            !ig_node_eq(ig_node_parent(m->ctx, m->tip_box), park)) {
+            ig_node_append(m->ctx, park, m->tip_box);
         }
     }
     m->pending_target = target;
@@ -5544,12 +5557,15 @@ ig_tooltip_mgr_t *ig_tooltip_mgr_create(ig_ctx_t *ctx, ig_win_t win) {
     if (ig_node_is_null(wroot)) return NULL;
     ig_tooltip_mgr_t *m = (ig_tooltip_mgr_t *)ig_mem_calloc(&ctx->alloc, 1u, sizeof(ig_tooltip_mgr_t));
     if (!m) return NULL;
-    m->alloc    = ctx->alloc;
-    m->ctx      = ctx;
-    m->win      = win;
-    m->win_root = wroot;
-    m->delay_ms = 450u;
-    (void)tip_ensure_nodes(m, wroot);
+    ig_node_t proot = find_portal_root_for_node(ctx, ig_builder_parent(ctx));
+    if (!ig_node_is_alive(ctx, proot)) proot = wroot;
+    m->alloc       = ctx->alloc;
+    m->ctx         = ctx;
+    m->win         = win;
+    m->win_root    = wroot;
+    m->portal_root = proot;
+    m->delay_ms    = 450u;
+    (void)tip_ensure_nodes(m, proot);
     ig_on_cleanup(ctx, tip_mgr_cleanup, m);
     return m;
 }
@@ -5583,9 +5599,10 @@ void ig_tooltip_hide_for(ig_tooltip_mgr_t *mgr, ig_node_t target) {
     if (ig_node_eq(mgr->active_target, target)) {
         mgr->active_target = IG_NODE_NULL;
         ig_node_set_display(mgr->ctx, mgr->tip_box, IG_DISPLAY_NONE);
-        if (ig_node_is_alive(mgr->ctx, mgr->tip_box) && ig_node_is_alive(mgr->ctx, mgr->win_root) &&
-            !ig_node_eq(ig_node_parent(mgr->ctx, mgr->tip_box), mgr->win_root)) {
-            ig_node_append(mgr->ctx, mgr->win_root, mgr->tip_box);
+        ig_node_t park = ig_node_is_alive(mgr->ctx, mgr->portal_root) ? mgr->portal_root : mgr->win_root;
+        if (ig_node_is_alive(mgr->ctx, mgr->tip_box) && ig_node_is_alive(mgr->ctx, park) &&
+            !ig_node_eq(ig_node_parent(mgr->ctx, mgr->tip_box), park)) {
+            ig_node_append(mgr->ctx, park, mgr->tip_box);
         }
     }
 }
@@ -5800,9 +5817,14 @@ static void toast_mgr_cleanup(void *ud) {
 static bool toast_ensure_stack(ig_toast_mgr_t *m) {
     if (!m || !m->ctx) return false;
     ig_ctx_t *ctx = m->ctx;
-    if (ig_node_is_alive(ctx, m->stack)) return true;
     ig_node_t host = ig_node_is_alive(ctx, m->host_root) ? m->host_root : m->win_root;
     if (!ig_node_is_alive(ctx, host)) return false;
+    if (ig_node_is_alive(ctx, m->stack)) {
+        if (!ig_node_eq(ig_node_parent(ctx, m->stack), host)) {
+            ig_node_append(ctx, host, m->stack);
+        }
+        return true;
+    }
     ig_scope_t sc = ctx->root_scope;
     uint32_t widx = 0u;
     if (ig_win_resolve(ctx, m->win, &widx) &&
@@ -5936,6 +5958,7 @@ struct ig_palette {
     ig_ctx_t       *ctx;
     ig_win_t        win;
     ig_node_t       win_root;
+    ig_node_t       portal_root;
     ig_node_t       scrim;
     ig_node_t       card;
     ig_node_t       results_list;
@@ -6274,11 +6297,12 @@ ig_palette_t *ig_palette_create(ig_ctx_t *ctx, ig_win_t win) {
     if (!ig_node_is_alive(ctx, proot)) proot = wroot;
     ig_palette_t *p = (ig_palette_t *)ig_mem_calloc(&ctx->alloc, 1u, sizeof(ig_palette_t));
     if (!p) return NULL;
-    p->alloc     = ctx->alloc;
-    p->ctx       = ctx;
-    p->win       = win;
-    p->win_root  = wroot;
-    p->query_doc = ig_doc_create(ctx, "");
+    p->alloc       = ctx->alloc;
+    p->ctx         = ctx;
+    p->win         = win;
+    p->win_root    = wroot;
+    p->portal_root = proot;
+    p->query_doc   = ig_doc_create(ctx, "");
 
     p->scrim = ig_node_create(ctx, IG_NODE_BOX);
     ig_node_append(ctx, proot, p->scrim);
@@ -6495,6 +6519,7 @@ struct ig_hints {
     ig_ctx_t       *ctx;
     ig_win_t        win;
     ig_node_t       win_root;
+    ig_node_t       portal_root;
     ig_node_t       layer;
     uint32_t         key_lid;
     ig_hint_entry_t entries[IG_HINTS_MAX];
@@ -6536,14 +6561,17 @@ static void hints_rebuild_badges(ig_hints_t *h) {
     h->typed[0]  = '\0';
     h->typed_len = 0u;
 
-    float ww = 800.0f, wh = 600.0f;
-    ig_win_size(h->ctx, h->win, &ww, &wh);
-    ig_rect_t win_r = { 0.0f, 0.0f, ww, wh };
+    ig_node_t proot = ig_node_is_alive(h->ctx, h->portal_root) ? h->portal_root : h->win_root;
+    if (ig_node_is_alive(h->ctx, h->layer) && ig_node_is_alive(h->ctx, proot) &&
+        !ig_node_eq(ig_node_parent(h->ctx, h->layer), proot)) {
+        ig_node_append(h->ctx, proot, h->layer);
+    }
+    ig_rect_t bounds = portal_bounds_for_node(h->ctx, h->win, proot);
 
     ig_node_t scope = ig_focus_trap_current(h->ctx);
-    if (ig_node_is_null(scope)) scope = h->win_root;
+    if (ig_node_is_null(scope)) scope = proot;
     uint32_t ridx = 0u;
-    if (ig_node_resolve(h->ctx, scope, &ridx)) hints_collect_rec(h, ridx, win_r);
+    if (ig_node_resolve(h->ctx, scope, &ridx)) hints_collect_rec(h, ridx, bounds);
 
     float rem = (h->ctx->tokens.rem_px > 1.0f) ? h->ctx->tokens.rem_px : 14.0f;
     bool two_char = (h->count > 9u);
@@ -6559,8 +6587,8 @@ static void hints_rebuild_badges(ig_hints_t *h) {
             h->entries[i].keys[2] = '\0';
         }
         ig_rect_t vr = h->entries[i].vis_rect;
-        float bx = ig_clampf(vr.x, 2.0f, fmaxf(2.0f, ww - est_bw - 2.0f));
-        float by = ig_clampf(vr.y, 2.0f, fmaxf(2.0f, wh - est_bh - 2.0f));
+        float bx = ig_clampf(vr.x - bounds.x, 2.0f, fmaxf(2.0f, bounds.w - est_bw - 2.0f));
+        float by = ig_clampf(vr.y - bounds.y, 2.0f, fmaxf(2.0f, bounds.h - est_bh - 2.0f));
         ig_node_t b = ig_node_create(h->ctx, IG_NODE_BOX);
         ig_node_append(h->ctx, h->layer, b);
         {
@@ -6682,14 +6710,17 @@ ig_hints_t *ig_hints_create(ig_ctx_t *ctx, ig_win_t win) {
     if (!ctx) return NULL;
     ig_node_t wroot = ig_win_root(ctx, win);
     if (ig_node_is_null(wroot)) return NULL;
+    ig_node_t proot = find_portal_root_for_node(ctx, ig_builder_parent(ctx));
+    if (!ig_node_is_alive(ctx, proot)) proot = wroot;
     ig_hints_t *h = (ig_hints_t *)ig_mem_calloc(&ctx->alloc, 1u, sizeof(ig_hints_t));
     if (!h) return NULL;
-    h->alloc    = ctx->alloc;
-    h->ctx      = ctx;
-    h->win      = win;
-    h->win_root = wroot;
-    h->layer    = ig_node_create(ctx, IG_NODE_BOX);
-    ig_node_append(ctx, wroot, h->layer);
+    h->alloc       = ctx->alloc;
+    h->ctx         = ctx;
+    h->win         = win;
+    h->win_root    = wroot;
+    h->portal_root = proot;
+    h->layer       = ig_node_create(ctx, IG_NODE_BOX);
+    ig_node_append(ctx, proot, h->layer);
     {
         ig_layout_in_t li = ig_layout_in_default();
         li.display = IG_DISPLAY_NONE;
@@ -7519,7 +7550,17 @@ static ig_scope_t ig_win_ensure_svc_scope(ig_ctx_t *ctx, uint32_t widx) {
 ig_toast_mgr_t *ig_win_toasts(ig_ctx_t *ctx, ig_win_t win) {
     uint32_t widx = 0u;
     if (!ig_win_resolve(ctx, win, &widx)) return NULL;
-    if (ctx->wins.svc_toasts[widx]) return (ig_toast_mgr_t *)ctx->wins.svc_toasts[widx];
+    if (ctx->wins.svc_toasts[widx]) {
+        ig_toast_mgr_t *m = (ig_toast_mgr_t *)ctx->wins.svc_toasts[widx];
+        ig_node_t proot = resolve_builder_portal_root(ctx, m->win_root);
+        if (!ig_node_is_null(proot) && ig_node_is_alive(ctx, proot)) {
+            m->host_root = proot;
+            if (ig_node_is_alive(ctx, m->stack) && !ig_node_eq(ig_node_parent(ctx, m->stack), proot)) {
+                ig_node_append(ctx, proot, m->stack);
+            }
+        }
+        return m;
+    }
     ig_scope_t sc = ig_win_ensure_svc_scope(ctx, widx);
     ig_node_t saved_last = ctx->build_last;
     ig_scope_push(ctx, sc);
@@ -7533,7 +7574,18 @@ ig_toast_mgr_t *ig_win_toasts(ig_ctx_t *ctx, ig_win_t win) {
 ig_tooltip_mgr_t *ig_win_tooltips(ig_ctx_t *ctx, ig_win_t win) {
     uint32_t widx = 0u;
     if (!ig_win_resolve(ctx, win, &widx)) return NULL;
-    if (ctx->wins.svc_tooltips[widx]) return (ig_tooltip_mgr_t *)ctx->wins.svc_tooltips[widx];
+    if (ctx->wins.svc_tooltips[widx]) {
+        ig_tooltip_mgr_t *m = (ig_tooltip_mgr_t *)ctx->wins.svc_tooltips[widx];
+        ig_node_t proot = resolve_builder_portal_root(ctx, m->win_root);
+        if (!ig_node_is_null(proot) && ig_node_is_alive(ctx, proot)) {
+            m->portal_root = proot;
+            if (ig_node_is_null(m->active_target) && ig_node_is_alive(ctx, m->tip_box) &&
+                !ig_node_eq(ig_node_parent(ctx, m->tip_box), proot)) {
+                ig_node_append(ctx, proot, m->tip_box);
+            }
+        }
+        return m;
+    }
     ig_scope_t sc = ig_win_ensure_svc_scope(ctx, widx);
     ig_node_t saved_last = ctx->build_last;
     ig_scope_push(ctx, sc);
@@ -7553,7 +7605,17 @@ ig_tooltip_mgr_t *ig_win_tooltips_peek(const ig_ctx_t *ctx, ig_win_t win) {
 ig_palette_t *ig_win_palette(ig_ctx_t *ctx, ig_win_t win) {
     uint32_t widx = 0u;
     if (!ig_win_resolve(ctx, win, &widx)) return NULL;
-    if (ctx->wins.svc_palette[widx]) return (ig_palette_t *)ctx->wins.svc_palette[widx];
+    if (ctx->wins.svc_palette[widx]) {
+        ig_palette_t *p = (ig_palette_t *)ctx->wins.svc_palette[widx];
+        ig_node_t proot = resolve_builder_portal_root(ctx, p->win_root);
+        if (!ig_node_is_null(proot) && ig_node_is_alive(ctx, proot)) {
+            p->portal_root = proot;
+            if (ig_node_is_alive(ctx, p->scrim) && !ig_node_eq(ig_node_parent(ctx, p->scrim), proot)) {
+                ig_node_append(ctx, proot, p->scrim);
+            }
+        }
+        return p;
+    }
     ig_scope_t sc = ig_win_ensure_svc_scope(ctx, widx);
     ig_node_t saved_last = ctx->build_last;
     ig_scope_push(ctx, sc);
@@ -7567,7 +7629,14 @@ ig_palette_t *ig_win_palette(ig_ctx_t *ctx, ig_win_t win) {
 ig_context_menu_t *ig_win_menu(ig_ctx_t *ctx, ig_win_t win) {
     uint32_t widx = 0u;
     if (!ig_win_resolve(ctx, win, &widx)) return NULL;
-    if (ctx->wins.svc_menu[widx]) return (ig_context_menu_t *)ctx->wins.svc_menu[widx];
+    if (ctx->wins.svc_menu[widx]) {
+        ig_context_menu_t *m = (ig_context_menu_t *)ctx->wins.svc_menu[widx];
+        ig_node_t proot = resolve_builder_portal_root(ctx, m->win_root);
+        if (!ig_node_is_null(proot) && ig_node_is_alive(ctx, proot)) {
+            m->portal_root = proot;
+        }
+        return m;
+    }
     ig_scope_t sc = ig_win_ensure_svc_scope(ctx, widx);
     ig_node_t saved_last = ctx->build_last;
     ig_scope_push(ctx, sc);
@@ -7703,7 +7772,17 @@ bool ig_default_context_menu_for_node(ig_ctx_t *ctx, ig_win_t win, float x, floa
 ig_hints_t *ig_win_hints(ig_ctx_t *ctx, ig_win_t win) {
     uint32_t widx = 0u;
     if (!ig_win_resolve(ctx, win, &widx)) return NULL;
-    if (ctx->wins.svc_hints[widx]) return (ig_hints_t *)ctx->wins.svc_hints[widx];
+    if (ctx->wins.svc_hints[widx]) {
+        ig_hints_t *h = (ig_hints_t *)ctx->wins.svc_hints[widx];
+        ig_node_t proot = resolve_builder_portal_root(ctx, h->win_root);
+        if (!ig_node_is_null(proot) && ig_node_is_alive(ctx, proot)) {
+            h->portal_root = proot;
+            if (ig_node_is_alive(ctx, h->layer) && !ig_node_eq(ig_node_parent(ctx, h->layer), proot)) {
+                ig_node_append(ctx, proot, h->layer);
+            }
+        }
+        return h;
+    }
     ig_scope_t sc = ig_win_ensure_svc_scope(ctx, widx);
     ig_node_t saved_last = ctx->build_last;
     ig_scope_push(ctx, sc);

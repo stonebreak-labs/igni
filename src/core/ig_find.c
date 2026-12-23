@@ -1252,32 +1252,16 @@ static void find_cleanup(void *ud) {
 
 /* ==================== Construction & Lazy Service Entry ==================== */
 
-static ig_find_t *ig_find_create_internal(ig_ctx_t *ctx, ig_win_t win) {
-    if (!ctx) return NULL;
-    ig_node_t wroot = ig_win_root(ctx, win);
-    if (ig_node_is_null(wroot)) return NULL;
-    ig_node_t proot = find_portal_root(ctx, ig_builder_parent(ctx), wroot);
-    if (!ig_node_is_alive(ctx, proot)) proot = wroot;
-
-    ig_find_t *f = (ig_find_t *)ig_mem_calloc(&ctx->alloc, 1u, sizeof(ig_find_t));
-    if (!f) return NULL;
-    f->alloc          = ctx->alloc;
-    f->ctx            = ctx;
-    f->win            = win;
-    f->win_root       = wroot;
-    f->portal_root    = proot;
-    f->active_idx     = -1;
-    f->next_source_id = 1u;
-    f->query_doc      = ig_doc_create(ctx, "");
-    ig_str_buf_init(&f->scratch_buf, ctx->alloc);
-    find_store_query(f, "", 0u);
+static void find_build_overlay(ig_find_t *f, ig_node_t proot) {
+    if (!f || !f->ctx || !ig_node_is_alive(f->ctx, proot)) return;
+    ig_ctx_t *ctx = f->ctx;
 
     /* Non-blocking top-right portal-contained anchor wrapper */
     f->overlay_root = ig_node_create(ctx, IG_NODE_BOX);
     ig_node_append(ctx, proot, f->overlay_root);
     {
         ig_layout_in_t li = ig_layout_in_default();
-        li.display     = IG_DISPLAY_NONE;
+        li.display     = f->open ? IG_DISPLAY_FLEX : IG_DISPLAY_NONE;
         li.pos         = IG_POS_ABSOLUTE;
         li.inset_x     = ig_px(0.0f);
         li.inset_y     = ig_px(0.0f);
@@ -1472,6 +1456,67 @@ static ig_find_t *ig_find_create_internal(ig_ctx_t *ctx, ig_win_t win) {
         ig_builder_pop(ctx); /* card */
     }
 
+    find_sync_case_btn(f);
+    if (f->open) find_update_counter(f, false);
+}
+
+static bool find_ensure_overlay(ig_find_t *f, ig_node_t target_proot) {
+    if (!f || !f->ctx) return false;
+    ig_ctx_t *ctx = f->ctx;
+    if (!ig_node_is_alive(ctx, target_proot)) {
+        target_proot = ig_node_is_alive(ctx, f->portal_root) ? f->portal_root : f->win_root;
+    }
+    if (!ig_node_is_alive(ctx, target_proot)) return false;
+
+    if (!ig_node_is_alive(ctx, f->overlay_root)) {
+        uint32_t widx = 0u;
+        ig_scope_t sc = ctx->root_scope;
+        if (ig_win_resolve(ctx, f->win, &widx)) {
+            if (ig_scope_is_null(ctx->wins.svc_scope[widx]) ||
+                !ig_scope_is_alive(ctx, ctx->wins.svc_scope[widx])) {
+                ctx->wins.svc_scope[widx] = ig_scope_create(ctx, ctx->root_scope);
+            }
+            sc = ctx->wins.svc_scope[widx];
+        }
+        ig_node_t saved_last = ctx->build_last;
+        ig_scope_push(ctx, sc);
+        f->portal_root = target_proot;
+        find_build_overlay(f, target_proot);
+        ig_scope_pop(ctx);
+        ctx->build_last = saved_last;
+        return ig_node_is_alive(ctx, f->overlay_root);
+    }
+
+    if (!ig_node_eq(f->portal_root, target_proot) ||
+        !ig_node_eq(ig_node_parent(ctx, f->overlay_root), target_proot)) {
+        ig_node_append(ctx, target_proot, f->overlay_root);
+        f->portal_root = target_proot;
+    }
+    return true;
+}
+
+static ig_find_t *ig_find_create_internal(ig_ctx_t *ctx, ig_win_t win) {
+    if (!ctx) return NULL;
+    ig_node_t wroot = ig_win_root(ctx, win);
+    if (ig_node_is_null(wroot)) return NULL;
+    ig_node_t proot = find_portal_root(ctx, ig_builder_parent(ctx), wroot);
+    if (!ig_node_is_alive(ctx, proot)) proot = wroot;
+
+    ig_find_t *f = (ig_find_t *)ig_mem_calloc(&ctx->alloc, 1u, sizeof(ig_find_t));
+    if (!f) return NULL;
+    f->alloc          = ctx->alloc;
+    f->ctx            = ctx;
+    f->win            = win;
+    f->win_root       = wroot;
+    f->portal_root    = proot;
+    f->active_idx     = -1;
+    f->next_source_id = 1u;
+    f->query_doc      = ig_doc_create(ctx, "");
+    ig_str_buf_init(&f->scratch_buf, ctx->alloc);
+    find_store_query(f, "", 0u);
+
+    find_build_overlay(f, proot);
+
     f->key_lid = ig_node_on(ctx, wroot, IG_EV_KEY_DOWN, true, find_key_cap, f);
     ig_on_cleanup(ctx, find_cleanup, f);
 
@@ -1489,8 +1534,22 @@ static ig_find_t *ig_find_create_internal(ig_ctx_t *ctx, ig_win_t win) {
 ig_find_t *ig_win_find(ig_ctx_t *ctx, ig_win_t win) {
     uint32_t widx = 0u;
     if (!ig_win_resolve(ctx, win, &widx)) return NULL;
+    ig_node_t wroot = ig_win_root(ctx, win);
+    if (ig_node_is_null(wroot)) return NULL;
+
     ig_find_t *existing = find_for_win(ctx, win);
-    if (existing) return existing;
+    if (existing) {
+        ig_node_t bpar = ig_builder_parent(ctx);
+        ig_node_t target_proot = IG_NODE_NULL;
+        if (!ig_node_is_null(bpar)) {
+            target_proot = find_portal_root(ctx, bpar, wroot);
+            if (!ig_node_is_alive(ctx, target_proot)) target_proot = wroot;
+        } else {
+            target_proot = ig_node_is_alive(ctx, existing->portal_root) ? existing->portal_root : wroot;
+        }
+        (void)find_ensure_overlay(existing, target_proot);
+        return existing;
+    }
 
     if (ig_scope_is_null(ctx->wins.svc_scope[widx]) ||
         !ig_scope_is_alive(ctx, ctx->wins.svc_scope[widx])) {
@@ -1514,6 +1573,7 @@ ig_find_t *ig_win_find_peek(const ig_ctx_t *ctx, ig_win_t win) {
 void ig_find_open(ig_find_t *find) {
     if (!find) return;
     ig_ctx_t *ctx = find->ctx;
+    if (!find_ensure_overlay(find, find->portal_root)) return;
     bool was_open = find->open;
     if (!was_open) {
         ig_node_t cur_focus = ig_focus_get(ctx);
