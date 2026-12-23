@@ -864,7 +864,7 @@ static void manifesto_build_igni_strip(ig_ctx_t *ctx) {
     }
 }
 
-/* ── Breakout Visual (Ch 07): Shipping in current release vs. Next in v0.3.0 Strip (56rem) ── */
+/* ── Breakout Visual (Ch 07): Shipping in current release vs. Next in v0.4.0+ Strip (56rem) ── */
 static void manifesto_build_status_strip(ig_ctx_t *ctx, ig_bp_t bp) {
     ig_ctx_t *_ig_ctx = ctx;
     static const char *const k_shipped[5] = {
@@ -925,7 +925,7 @@ static void manifesto_build_status_strip(ig_ctx_t *ctx, ig_bp_t bp) {
                         .border_w = 0.0f, .radius_rem = 0.65f, .elev = IG_ELEV_1,
                         .inner_rim = 0.14f },
         }) {
-            IG_TEXT("Next in v0.3.0", &(ig_text_t){
+            IG_TEXT("Next in v0.4.0+", &(ig_text_t){
                 .role = IG_TYPE_H3, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true,
             });
             for (int ni = 0; ni < 4; ni++) {

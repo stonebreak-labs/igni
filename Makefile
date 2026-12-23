@@ -655,6 +655,10 @@ SITE_SRCS := \
 	examples/flagship_site/site_components_data.h \
 	examples/flagship_site/site_studio_templates.h \
 	examples/flagship_site/site_studio_compiler.h \
+	examples/flagship_site/site_home_playground.h \
+	examples/flagship_site/site_home_agents.h \
+	examples/flagship_site/site_widget_blackhole.h \
+	examples/flagship_site/site_widget_peer_table.h \
 	examples/flagship_site/site_view_home.h \
 	tools/igni_cli_catalog.h \
 	examples/flagship_site/site_view_manifesto.h \

@@ -422,14 +422,13 @@ static void site_app_mount_into(ig_ctx_t *ctx, ig_win_t win, ig_node_t mount_roo
     app->bg_sim_sec         = SITE_STONEBREAK_BG_INIT_SEC;
     (void)ig_effect_create(ctx, site_bg_tier_guard_effect, app);
 
-    /* Home Inline "Try Pure C11 Live" Playground & Peer Comparison */
+    /* Home Inline "Try Pure C11 Live" Playground */
     app->home_play_doc       = ig_doc_create(ctx, k_home_play_default_src);
     app->home_play_status    = ig_sig_str(ctx, "Ready");
     app->home_play_tone      = ig_sig_i32(ctx, (int32_t)IG_TONE_ACCENT);
     app->home_play_telemetry = ig_sig_str(ctx, "WCAG 2.2 AA");
     app->home_play_has_err   = ig_sig_bool(ctx, false);
     app->home_play_diag      = ig_sig_str(ctx, "");
-    app->home_peer_idx       = ig_sig_i32(ctx, 0);
 
     ig_on_cleanup(ctx, site_app_cleanup_docs, app);
 
@@ -457,10 +456,10 @@ static void site_app_mount_into(ig_ctx_t *ctx, ig_win_t win, ig_node_t mount_roo
     ig_palette_add_cmd(app->palette, (uint32_t)SITE_ROUTE_HOME,       "Navigate", "Home — Overview",            "#/",           site_on_palette_cmd, app);
     ig_palette_add_cmd(app->palette, (uint32_t)SITE_ROUTE_MANIFESTO,  "Navigate", "Engineering Manifesto",      "#/manifesto",  site_on_palette_cmd, app);
     ig_palette_add_cmd(app->palette, (uint32_t)SITE_ROUTE_COMPONENTS, "Navigate", "Component Wiki (" IG_BENCH_COMPONENT_COUNT_STR ")", "#/components", site_on_palette_cmd, app);
-    ig_palette_add_cmd(app->palette, (uint32_t)SITE_ROUTE_EXAMPLES,   "Navigate", "Real App Examples (2)",      "#/examples",   site_on_palette_cmd, app);
     ig_palette_add_cmd(app->palette, (uint32_t)SITE_ROUTE_DOCS,       "Navigate", "Documentation Wiki",         "#/docs",       site_on_palette_cmd, app);
     ig_palette_add_cmd(app->palette, (uint32_t)SITE_ROUTE_BENCHMARKS, "Navigate", "Live Benchmarks & Stress",   "#/benchmarks", site_on_palette_cmd, app);
     ig_palette_add_cmd(app->palette, (uint32_t)SITE_ROUTE_STUDIO,     "Navigate", "Developer Studio",           "#/studio",     site_on_palette_cmd, app);
+    ig_palette_add_cmd(app->palette, (uint32_t)SITE_ROUTE_EXAMPLES,   "Navigate", "Real App Examples (2)",      "#/examples",   site_on_palette_cmd, app);
     for (uint32_t i = 0u; i < SITE_EX_COUNT; i++) {
         ig_palette_add_cmd(app->palette, 400u + i, "Examples", k_site_ex_meta[i].short_label, k_site_ex_meta[i].slug, site_on_palette_cmd, app);
     }
@@ -487,10 +486,10 @@ static void site_app_mount_into(ig_ctx_t *ctx, ig_win_t win, ig_node_t mount_roo
         { .label = "Home",       .icon = IG_ICON_WINDOW,   .on_select = nav_on_home,       .ud = app, .prefetch_path = "/"           },
         { .label = "Manifesto",  .icon = IG_ICON_INFO,     .on_select = nav_on_manifesto,  .ud = app, .prefetch_path = "/manifesto"  },
         { .label = "Components", .icon = IG_ICON_LAYERS,   .on_select = nav_on_components, .ud = app, .prefetch_path = "/components" },
-        { .label = "Examples",   .icon = IG_ICON_SPARKLES, .on_select = nav_on_examples,   .ud = app, .prefetch_path = "/examples"   },
         { .label = "Docs",       .icon = IG_ICON_FILE,     .on_select = nav_on_docs,       .ud = app, .prefetch_path = "/docs"       },
         { .label = "Benchmarks", .icon = IG_ICON_ZAP,      .on_select = nav_on_benchmarks, .ud = app, .prefetch_path = "/benchmarks" },
         { .label = "Studio",     .icon = IG_ICON_TERMINAL, .on_select = nav_on_studio,     .ud = app, .prefetch_path = "/studio"     },
+        { .label = "Examples",   .icon = IG_ICON_SPARKLES, .on_select = nav_on_examples,   .ud = app, .prefetch_path = "/examples"   },
     };
 
     const ig_route_t site_routes[] = {

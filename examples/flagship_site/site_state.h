@@ -21,10 +21,10 @@ typedef enum {
     SITE_ROUTE_HOME = 0,
     SITE_ROUTE_MANIFESTO,
     SITE_ROUTE_COMPONENTS,
-    SITE_ROUTE_EXAMPLES,
     SITE_ROUTE_DOCS,
     SITE_ROUTE_BENCHMARKS,
-    SITE_ROUTE_STUDIO
+    SITE_ROUTE_STUDIO,
+    SITE_ROUTE_EXAMPLES
 } site_route_t;
 
 #define EX_MC_APP_COUNT        5u
@@ -146,7 +146,7 @@ typedef struct site_app {
     ig_sig_t           comp_sidebar_sig; /* bool: component wiki sidebar expanded */
     ig_sig_t           docs_sidebar_sig; /* bool: docs sidebar expanded */
 
-    /* Section 1 — Home Inline "Try Pure C11 Live" Playground & Peer Comparison */
+    /* Section 1 — Home Inline "Try Pure C11 Live" Playground */
     ig_doc_t           home_play_doc;
     ig_sig_t           home_play_status;       /* str: live compile/preview status pill */
     ig_sig_t           home_play_tone;         /* i32: ig_tone_t */
@@ -158,7 +158,6 @@ typedef struct site_app {
     ig_node_t          home_play_status_dot;
     ig_scope_t         home_play_host_scope;
     uint64_t            home_layout_base;
-    ig_sig_t           home_peer_idx;          /* i32: 0=GPUI, 1=Qt 6, 2=React, 3=SolidJS */
 
     /* Section 2 — Manifesto Pipeline & Live Self-Auditor State */
     ig_sig_t           man_pipe_mode;       /* i32: 0=Paint-Only, 1=Layout-Affecting */
@@ -357,7 +356,8 @@ typedef struct site_app {
     /* Doc 7: Accessibility live WCAG ratios */
     ig_sig_t           doc7_wcag_txt;
 
-    /* Section 5 — Live Stress Benchmarks */
+    /* Section 5 — Live Stress Benchmarks & Peer Comparison */
+    ig_sig_t           bench_peer_idx;         /* i32: 0=GPUI, 1=Qt 6, 2=React, 3=SolidJS */
     ig_sig_t           bench_sig_status;
     ig_sig_t           bench_node_status;
     ig_sig_t           bench_spark_ver;

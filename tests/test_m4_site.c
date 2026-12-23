@@ -485,24 +485,22 @@ static void test_m4_live_journey(void) {
     CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Home: Reset restores zero-latency default preview");
     proc_res_free(&r);
 
-    /* Switch peer comparison tabs cleanly */
-    r = ctl_va(sock, "scroll", "640", "400", "0", "420"); proc_res_free(&r);
-    r = ctl_va(sock, "click-label", "vs. Qt 6", NULL, NULL, NULL);
-    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Home: switch peer comparison to vs. Qt 6");
+    /* Exercise Home Black Hole Scale Visual beats cleanly, then return to top */
+    r = ctl_va(sock, "scroll-to-label", "App Size, To Scale", NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Home: scroll Black Hole Scale Visual into view");
     proc_res_free(&r);
+    r = ctl_va(sock, "click-label", "node_modules", NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Home: jump Black Hole Scale Visual to node_modules beat");
+    proc_res_free(&r);
+    r = ctl_va(sock, "wait", "650", NULL, NULL, NULL); proc_res_free(&r);
     r = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
-    CHECK(r.rc == 0 && r.out && strstr(r.out, "Where Qt 6 is ahead"),
-          "Home: vs. Qt 6 comparison table mounted reactively");
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "App Size, To Scale") && strstr(r.out, "node_modules (500+ MB)"),
+          "Home: Black Hole Scale Visual mounted on Home with node_modules epilogue");
     proc_res_free(&r);
-    r = ctl_va(sock, "click-label", "vs. SolidJS", NULL, NULL, NULL);
-    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Home: switch peer comparison to vs. SolidJS");
-    proc_res_free(&r);
-    r = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
-    CHECK(r.rc == 0 && r.out && strstr(r.out, "Where SolidJS is ahead"),
-          "Home: vs. SolidJS comparison table mounted reactively");
-    proc_res_free(&r);
-    r = ctl_va(sock, "click-label", "vs. GPUI", NULL, NULL, NULL); proc_res_free(&r);
-    r = ctl_va(sock, "scroll", "640", "400", "0", "-740"); proc_res_free(&r);
+    r = ctl_va(sock, "click-label", "Igni", NULL, NULL, NULL); proc_res_free(&r);
+    r = ctl_va(sock, "wait", "650", NULL, NULL, NULL); proc_res_free(&r);
+    r = ctl_va(sock, "scroll-to-label", "Zero runtime native & web UI.", NULL, NULL, NULL); proc_res_free(&r);
+    r = ctl_va(sock, "scroll", "640", "400", "0", "-800"); proc_res_free(&r);
 
     /* B. Dark -> Light -> Dark 0.0000% Roundtrip Pixel-Diff + 3x Steady Frame-Hash (0 flicker) */
     r = ctl_va(sock, "hover", "10", "10", NULL, NULL); proc_res_free(&r);
@@ -679,6 +677,26 @@ static void test_m4_live_journey(void) {
     CHECK(r.rc == 0 && r.out && !strstr(r.out, "Row #000000"),
           "Benchmarks: 100k virtual list scrolled smoothly past Row #000000");
     proc_res_free(&r);
+
+    /* Switch peer comparison tabs hosted directly on #/benchmarks */
+    r = ctl_va(sock, "scroll-to-label", "How Igni Compares", NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Benchmarks: scroll How Igni Compares into view");
+    proc_res_free(&r);
+    r = ctl_va(sock, "click-label", "vs. Qt 6", NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Benchmarks: switch peer comparison to vs. Qt 6");
+    proc_res_free(&r);
+    r = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "Where Qt 6 is ahead"),
+          "Benchmarks: vs. Qt 6 comparison table mounted reactively");
+    proc_res_free(&r);
+    r = ctl_va(sock, "click-label", "vs. SolidJS", NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Benchmarks: switch peer comparison to vs. SolidJS");
+    proc_res_free(&r);
+    r = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "Where SolidJS is ahead"),
+          "Benchmarks: vs. SolidJS comparison table mounted reactively");
+    proc_res_free(&r);
+    r = ctl_va(sock, "click-label", "vs. GPUI", NULL, NULL, NULL); proc_res_free(&r);
 
     /* F. Navigate to Real Live C11 Studio + Compile/Run All 4 Templates + Syntax Error + Live WCAG Bug Audit */
     r = ctl_va(sock, "click-label", "Studio", NULL, NULL, NULL);
@@ -1101,6 +1119,10 @@ static void test_m4_verify_and_lint(void) {
         "examples/flagship_site/site_state.h",
         "examples/flagship_site/site_docs_data.h",
         "examples/flagship_site/site_components_data.h",
+        "examples/flagship_site/site_home_playground.h",
+        "examples/flagship_site/site_home_agents.h",
+        "examples/flagship_site/site_widget_blackhole.h",
+        "examples/flagship_site/site_widget_peer_table.h",
         "examples/flagship_site/site_view_home.h",
         "examples/flagship_site/site_view_manifesto.h",
         "examples/flagship_site/site_view_components.h",
@@ -1361,18 +1383,18 @@ static void test_keyboard_wcag_live_journeys(void) {
             "--bin", "./bin/igni-site",
             "--size", "1280x760",
             "--cmd",
-            "scroll-to-label \"How Igni Compares\"; "
-            "click-label \"How Igni Compares\"; "
+            "scroll-to-label \"See What Pure C11 Can Do\"; "
+            "click-label \"See What Pure C11 Can Do\"; "
             "key Tab; focus; assert-audit",
             NULL
         };
         proc_res_t r = run_exec_capture(argv);
         CHECK(r.rc == 0 && r.out &&
               strstr(r.out, "\"failures\":0") != NULL &&
-              strstr(r.out, "\"label\":\"vs. GPUI\"") != NULL &&
+              strstr(r.out, "\"label\":\"Launch Full C11 Studio from Next Steps\"") != NULL &&
               strstr(r.out, "\"label\":\"Igni\"") == NULL &&
               strstr(r.out, "\"keyboard_mode\":true") != NULL,
-              "kb_live: Home mid-page heading click anchors Tab directly into that section (vs. GPUI, never top-left)");
+              "kb_live: Home mid-page heading click anchors Tab directly into that section (Launch Full Studio, never top-left)");
         if (r.rc != 0 && r.out) fprintf(stderr, "%s\n", r.out);
         proc_res_free(&r);
     }
@@ -1413,8 +1435,7 @@ static void test_examples_showcase_journeys(void) {
         "--bin", "./bin/igni-site",
         "--size", "1280x820",
         "--cmd",
-        "scroll-to-label \"Built With Igni\"; "
-        "click-label \"Launch Hardware Topology interactive app example\"; "
+        "click-label \"Explore Examples\"; "
         "assert-visible \"HARDWARE TOPOLOGY\"; "
         "assert-visible \"Direct Bypass Active\"; "
         "assert-visible \"2 Apps Saving Gaming GPU\"; "
@@ -1546,7 +1567,7 @@ static void test_responsive_topbar_and_hamburger_nav(void) {
             "tree; "
             "click-label \"Navigation menu\"; "
             "assert-audit; "
-            "key Down; key Down; key Down; key Enter; "
+            "key Down; key Down; key Down; key Down; key Down; key Down; key Enter; "
             "route; focus; assert-visible \"HARDWARE TOPOLOGY\"; assert-audit",
             NULL
         };
@@ -2510,9 +2531,9 @@ static void test_narrow_to_wide_live_grid_reflow(void) {
         proc_res_t ar = ctl_va(sock, "audit", NULL, NULL, NULL, NULL);
         float x0 = 0.0f, y0 = 0.0f, x1 = 0.0f, y1 = 0.0f, x2 = 0.0f, y2 = 0.0f;
         bool got = tr.out &&
-                   extract_rect_xywh_for_label(tr.out, "Frosted Glass & Shadows",     &x0, &y0, NULL, NULL) &&
-                   extract_rect_xywh_for_label(tr.out, "Crisp Text on OLED Displays", &x1, &y1, NULL, NULL) &&
-                   extract_rect_xywh_for_label(tr.out, "Built-In Vector Icons",       &x2, &y2, NULL, NULL);
+                   extract_rect_xywh_for_label(tr.out, "Layered Surfaces",        &x0, &y0, NULL, NULL) &&
+                   extract_rect_xywh_for_label(tr.out, "OLED 4-Phase Typography", &x1, &y1, NULL, NULL) &&
+                   extract_rect_xywh_for_label(tr.out, "Fine-Grained Signals",    &x2, &y2, NULL, NULL);
         bool stacked = got && fabsf(x0 - x1) < 2.0f && fabsf(x1 - x2) < 2.0f && y0 < y1 && y1 < y2;
         bool audit_ok = ar.rc == 0 && ar.out && strstr(ar.out, "\"issue_count\":0") != NULL;
         CHECK(stacked && audit_ok,
@@ -2544,9 +2565,9 @@ static void test_narrow_to_wide_live_grid_reflow(void) {
         proc_res_t ar = ctl_va(sock, "audit", NULL, NULL, NULL, NULL);
         float x0 = 0.0f, y0 = 0.0f, x1 = 0.0f, y1 = 0.0f, x2 = 0.0f, y2 = 0.0f;
         bool got = tr.out &&
-                   extract_rect_xywh_for_label(tr.out, "Frosted Glass & Shadows",     &x0, &y0, NULL, NULL) &&
-                   extract_rect_xywh_for_label(tr.out, "Crisp Text on OLED Displays", &x1, &y1, NULL, NULL) &&
-                   extract_rect_xywh_for_label(tr.out, "Built-In Vector Icons",       &x2, &y2, NULL, NULL);
+                   extract_rect_xywh_for_label(tr.out, "Layered Surfaces",        &x0, &y0, NULL, NULL) &&
+                   extract_rect_xywh_for_label(tr.out, "OLED 4-Phase Typography", &x1, &y1, NULL, NULL) &&
+                   extract_rect_xywh_for_label(tr.out, "Fine-Grained Signals",    &x2, &y2, NULL, NULL);
         bool side_by_side = got &&
                             fabsf(y0 - y1) < 2.0f && fabsf(y1 - y2) < 2.0f &&
                             (x0 + 100.0f < x1) && (x1 + 100.0f < x2);
