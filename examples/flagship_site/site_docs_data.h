@@ -21,8 +21,8 @@ static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
         .badge        = "Ch. 01",
         .lead         = "Every Igni program follows the same rhythm: build the widget tree once inside `on_mount()`, store changing state in signals, and let the engine update only the nodes that read those signals. There is no templating syntax, no code generator, and no virtual DOM.",
         .body_a       = "Every highlighted identifier in this handbook (like `ig_app_run()` or `ig_scope_alloc()`) opens an inline Quick-Doc popover with its header-extracted signature and parameters.",
-        .heading_b    = "A Complete 56-Line Reactive App",
-        .body_b       = "This example uses `#include <igni/short.h>` (or `#define IG_SHORT_NAMES` before `#include <igni/igni.h>`), which automatically wraps each designated-initializer compound literal (`MOUNT`, `BOX`, `CARD`, `BUTTON`, `rem()`). For reusable headers and large C/C++ codebases, include `<igni/igni.h>` alone for the 100% collision-free `IG_*` / `ig_*` ABI. Calling `ig_app_run()` links Wayland+Vulkan on Linux or WebGPU/WebGL2 in WebAssembly automatically.",
+        .heading_b    = "A Complete 45-Line Reactive App",
+        .body_b       = "This example uses `<igni/short.h>` (covered in Ch. 02) and `APP_MAIN(...)`, which calls `ig_app_run()` to link Wayland+Vulkan on Linux or WebGPU/WebGL2 in WebAssembly automatically.",
         .code_title   = "main.c",
         .code_snippet =
             "#include <igni/short.h>\n"
@@ -50,12 +50,12 @@ static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
             "\n"
             "static void on_mount(ig_ctx_t *ctx, ig_win_t win, void *ud) {\n"
             "    (void)ud;\n"
-            "    app_t *a   = (app_t *)ig_scope_alloc(ctx, sizeof(app_t));\n"
+            "    app_t *a   = STATE(ctx, app_t);\n"
             "    a->win     = win;\n"
             "    a->clicks  = ig_tsig_i32(ctx, 1);\n"
             "    a->opacity = ig_tsig_f32(ctx, 0.72f);\n"
             "    a->label   = ig_tmemo_str(ctx, fmt_label, a);\n"
-            "    MOUNT(ctx, ig_win_root(ctx, win)) {\n"
+            "    MOUNT_WIN(ctx, win) {\n"
             "        BOX(.layout = { .fill = true, .align_x = IG_CENTER, .align_y = IG_CENTER,\n"
             "                        .pad = pad_rem(1.0f), .scroll_y = true, .auto_gutter = true },\n"
             "            .style  = { .bg_tok = IG_TOK_SURFACE_BASE }) {\n"
@@ -69,13 +69,7 @@ static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
             "    }\n"
             "}\n"
             "\n"
-            "int main(int argc, char **argv) {\n"
-            "    ig_app_desc_t d = {\n"
-            "        .title = \"Hello\", .default_w = 560.0f, .default_h = 420.0f,\n"
-            "        .on_mount = on_mount,\n"
-            "    };\n"
-            "    return ig_app_run(&d, argc, argv);\n"
-            "}",
+            "APP_MAIN(.title = \"Hello\", .default_w = 560.0f, .default_h = 420.0f, .on_mount = on_mount)",
         .demo_title   = "Try It Live: Your First Reactive Card",
         .demo_caption = "Click Increment or drag the slider. Only the bound summary updates while the card stays mounted.",
     },
@@ -85,10 +79,10 @@ static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
         .slug         = "short-syntax",
         .section      = "Getting Started",
         .title        = "Declarative C11 & <igni/short.h>",
-        .subtitle     = "How Igni writes readable reactive UI trees in 100% pure ISO C11 — zero custom DSL, zero templates, zero codegen.",
+        .subtitle     = "Using `<igni/igni.h>` in headers and `<igni/short.h>` in view files.",
         .badge        = "Ch. 02",
-        .lead         = "Most native UI toolkits force a false choice: verbose builder boilerplate in C/C++, or a bespoke markup compiler bolted onto your build graph. Igni uses standard ISO C11 compound literals and designated initializers directly so your existing C compiler is the only parser you ever need.",
-        .body_a       = "By default, `<igni/igni.h>` exports only collision-free `IG_*` and `ig_*` names — safe to include in shared headers and large C/C++ codebases. In view `.c` files, opt in to `<igni/short.h>` (or `#define IG_SHORT_NAMES` before `<igni/igni.h>`) to drop every `&(ig_*_t){ ... }` wrapper and unlock `STATE`, `MOUNT_WIN`, `DIVIDER()`, and `APP_MAIN`.",
+        .lead         = "Igni builds UI trees with standard C11 compound literals\xE2\x80\x94so the C compiler you've had for decades is the only parser you need.",
+        .body_a       = "Include `<igni/igni.h>` in headers when you want every symbol prefixed (`IG_*` / `ig_*`). Include `<igni/short.h>` in `.c` view files when you want to drop the `&(ig_*_t){ ... }` wrappers and write `BOX()`, `ROW()`, `BUTTON()`, `STATE()`, `MOUNT_WIN()`, and `APP_MAIN()` directly.",
         .heading_b    = "Struct-Free Pure ISO C11 (Zero GNU Extensions)",
         .body_b       = "Every macro in `<igni/short.h>` expands straight to its canonical `<igni/igni.h>` builder (`IG_BOX`, `IG_ROW`, `IG_BUTTON`, `IG_TEXT`) using standard C11 empty-argument dispatch — zero GNU `##__VA_ARGS__`, zero `-Woverride-init` warnings under `-Wall -Wextra -Werror -Wpedantic`, and identical output in `gcc`, `clang`, static `musl-gcc`, and in-browser `cc.wasm`.",
         .code_title   = "short_syntax/card.c",
@@ -142,7 +136,7 @@ static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
         .lead         = "In Igni, your mount function runs once when a view opens. Every update after that writes a signal and touches only the exact nodes subscribed to it.",
         .body_a       = "Immediate-mode toolkits rebuild every widget on every frame; Virtual DOM libraries re-run component functions and diff two trees to guess what changed. Fine-grained reactivity skips both by keeping the retained tree alive and wiring data straight to node properties.",
         .heading_b    = "Paint-Only Writes vs. Structural Branches",
-        .body_b       = "Notice the two buttons below. Clicking `Dim Card` writes `.opacity_sig` and skips the layout solver completely; clicking `Toggle Note` flips `IG_SHOW`, which mounts or disposes a child scope and re-measures only its ancestor chain.",
+        .body_b       = "Notice the two buttons below. Clicking `Dim Card` writes `.opacity_sig` and skips the layout solver completely; clicking `Toggle Note` flips `SHOW`, which mounts or disposes a child scope and re-measures only its ancestor chain.",
         .code_title   = "mental_model/trace_click.c",
         .code_snippet =
             "typedef struct {\n"
@@ -163,27 +157,25 @@ static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
             "\n"
             "static void mount_note(ig_ctx_t *ctx, ig_node_t parent, void *ud) {\n"
             "    (void)ud;\n"
-            "    IG_MOUNT(ctx, parent) {\n"
-            "        IG_TEXT(\"Mounted only while show_note is true.\", &(ig_text_t){ .wrap = true });\n"
+            "    MOUNT(ctx, parent) {\n"
+            "        TEXT(\"Mounted only while show_note is true.\", .wrap = true);\n"
             "    }\n"
             "}\n"
             "\n"
             "static void mount_panel(ig_ctx_t *ctx, ig_node_t root, void *ud) {\n"
             "    (void)ud;\n"
-            "    card_state_t *s = (card_state_t *)ig_scope_alloc(ctx, sizeof(card_state_t));\n"
+            "    card_state_t *s = STATE(ctx, card_state_t);\n"
             "    s->opacity   = ig_tsig_f32(ctx, 1.0f);\n"
             "    s->show_note = ig_tsig_bool(ctx, false);\n"
-            "    IG_MOUNT(ctx, root) {\n"
-            "        IG_BOX(&(ig_box_t){\n"
-            "            .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.6f), .pad = ig_pad_rem(1.0f) },\n"
-            "            .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .opacity_sig = s->opacity.sig },\n"
-            "        }) {\n"
-            "            IG_ROW(&(ig_row_t){ .gap = ig_rem(0.5f), .wrap = true }) {\n"
-            "                IG_BUTTON(&(ig_btn_t){ .label = \"Dim Card (0 Layout)\", .on_click = on_dim, .ud = s });\n"
-            "                IG_BUTTON(&(ig_btn_t){ .label = \"Toggle Note\", .variant = IG_BTN_SURFACE,\n"
-            "                                         .on_click = on_toggle_note, .ud = s });\n"
+            "    MOUNT(ctx, root) {\n"
+            "        BOX(.layout = { .dir = IG_DIR_COL, .gap = rem(0.6f), .pad = pad_rem(1.0f) },\n"
+            "            .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .opacity_sig = s->opacity.sig }) {\n"
+            "            ROW(.gap = rem(0.5f), .wrap = true) {\n"
+            "                BUTTON(.label = \"Dim Card (0 Layout)\", .on_click = on_dim, .ud = s);\n"
+            "                BUTTON(.label = \"Toggle Note\", .variant = IG_BTN_SURFACE,\n"
+            "                       .on_click = on_toggle_note, .ud = s);\n"
             "            }\n"
-            "            IG_SHOW(s->show_note.sig, mount_note, NULL, s);\n"
+            "            SHOW(s->show_note.sig, mount_note, NULL, s);\n"
             "        }\n"
             "    }\n"
             "}",
@@ -201,7 +193,7 @@ static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
         .lead         = "Classic C and C++ toolkits allocate every widget separately with `malloc()` and link them with raw pointers. Close a panel while a callback or timer still holds a pointer to a child label, and the next tick corrupts memory or crashes.",
         .body_a       = "Igni replaces raw widget pointers with two primitives: flat growable arrays split by execution phase, and 32-bit generational handles owned by reactive scopes (`ig_scope_t`).",
         .heading_b    = "Under the Hood: Manual Scope Teardown & Cleanup",
-        .body_b       = "Most views never call `ig_scope_create()` directly because `IG_SHOW`, `IG_SWITCH`, and `IG_MODAL` manage scopes for you. Here is what they do under the hood, including `ig_on_cleanup()` for releasing external resources.",
+        .body_b       = "Most views never call `ig_scope_create()` directly because `SHOW`, `SWITCH`, and `MODAL` manage scopes for you. Here is what they do under the hood, including `ig_on_cleanup()` for releasing external resources.",
         .code_title   = "core/generational_scopes.c",
         .code_snippet =
             "typedef struct {\n"
@@ -216,7 +208,7 @@ static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
             "}\n"
             "\n"
             "static void demo_temp_scope(ig_ctx_t *ctx, ig_node_t parent) {\n"
-            "    /* What IG_SHOW and IG_MODAL do under the hood */\n"
+            "    /* What SHOW and MODAL do under the hood */\n"
             "    ig_scope_t sc = ig_scope_create(ctx, ig_scope_current(ctx));\n"
             "    ig_scope_push(ctx, sc);\n"
             "\n"
@@ -247,8 +239,8 @@ static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
         .badge        = "Ch. 05",
         .lead         = "A signal holds one changing value: a boolean, integer, float, string, color, or pointer. Whenever a memo or effect reads a signal, Igni records that dependency on an internal observer stack so you never write manual subscribe or unsubscribe calls.",
         .body_a       = "When a value changes, downstream memos evaluate in topological order so derived values never expose half-updated intermediate state, and equal outputs short-circuit before touching the UI.",
-        .heading_b    = "A Reactive Cart With Memos & `IG_BATCH`",
-        .body_b       = "Watch how `mount_cart()` wires `ig_tmemo_i32()` and `ig_tmemo_str()` straight to `IG_TEXT_BIND`, while `apply_bundle()` groups two writes inside `IG_BATCH` so both memos recompute once.",
+        .heading_b    = "A Reactive Cart With Memos & `BATCH`",
+        .body_b       = "Watch how `mount_cart()` wires `ig_tmemo_i32()` and `ig_tmemo_str()` straight to `TEXT_BIND`, while `apply_bundle()` groups two writes inside `BATCH` so both memos recompute once.",
         .code_title   = "core/signals_and_memos.c",
         .code_snippet =
             "typedef struct {\n"
@@ -271,25 +263,25 @@ static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
             "\n"
             "static void apply_bundle(ig_ev_t *ev, void *ud) {\n"
             "    cart_t *c = (cart_t *)ud;\n"
-            "    IG_BATCH(ev->ctx) {\n"
+            "    BATCH(ev->ctx) {\n"
             "        ig_set(ev->ctx, c->price, 15);\n"
             "        ig_set(ev->ctx, c->qty,   4);\n"
             "    }\n"
             "}\n"
             "\n"
             "static void mount_cart(ig_ctx_t *ctx, ig_node_t root) {\n"
-            "    cart_t *c   = (cart_t *)ig_scope_alloc(ctx, sizeof(cart_t));\n"
+            "    cart_t *c   = STATE(ctx, cart_t);\n"
             "    c->price    = ig_tsig_i32(ctx, 12);\n"
             "    c->qty      = ig_tsig_i32(ctx, 2);\n"
             "    c->subtotal = ig_tmemo_i32(ctx, calc_subtotal, c);\n"
             "    c->summary  = ig_tmemo_str(ctx, fmt_summary, c);\n"
-            "    IG_MOUNT(ctx, root) {\n"
-            "        IG_TEXT_BIND(c->summary.sig, &(ig_text_t){ .role = IG_TYPE_H3, .fixed_box = true });\n"
-            "        IG_BUTTON(&(ig_btn_t){ .label = \"Apply Bundle\", .on_click = apply_bundle, .ud = c });\n"
+            "    MOUNT(ctx, root) {\n"
+            "        TEXT_BIND(c->summary.sig, .role = IG_TYPE_H3, .fixed_box = true);\n"
+            "        BUTTON(.label = \"Apply Bundle\", .on_click = apply_bundle, .ud = c);\n"
             "    }\n"
             "}",
-        .demo_title   = "Try It Live: Price x Qty Cart Memo & IG_BATCH",
-        .demo_caption = "Bump Price or Qty individually, then click Apply Bundle to write both inside IG_BATCH and watch the subtotal memo run once with 0 layout passes.",
+        .demo_title   = "Try It Live: Price x Qty Cart Memo & BATCH",
+        .demo_caption = "Bump Price or Qty individually, then click Apply Bundle to write both inside BATCH and watch the subtotal memo run once with 0 layout passes.",
     },
 
     /* 04: control-flow */
@@ -300,12 +292,12 @@ static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
         .subtitle     = "Swap branches, tabs, 64-bit keyed lists, and 100,000-row virtualized viewports with exact callback signatures.",
         .badge        = "Ch. 06",
         .lead         = "Because `on_mount()` runs once at startup, an ordinary C `if` statement or `for` loop only decides initial structure. To add, swap, or reorder widgets when signals change later, Igni provides five scope-owned structural primitives.",
-        .body_a       = "Pick the narrowest tool for the job: `IG_SHOW` for booleans, `IG_SWITCH` for tabs and routes, `IG_REACTIVE_SLOT` for compact remounting slices, keyed `IG_FOR` for dynamic lists, and `IG_VLIST` for thousands of rows.",
-        .heading_b    = "Exact Callback Signatures for `IG_FOR` & `IG_VLIST`",
-        .body_b       = "Notice the difference: `IG_FOR` passes a reactive `index_sig` to each keyed row so moving a row never remounts it, while `IG_VLIST` passes `(uint32_t index, uint64_t key)` directly for only the visible viewport slice.",
+        .body_a       = "Pick the narrowest tool for the job: `SHOW` for booleans, `SWITCH` for tabs and routes, `REACTIVE_SLOT` for compact remounting slices, keyed `FOR` for dynamic lists, and `VLIST` for thousands of rows.",
+        .heading_b    = "Exact Callback Signatures for `FOR` & `VLIST`",
+        .body_b       = "Notice the difference: `FOR` passes a reactive `index_sig` to each keyed row so moving a row never remounts it, while `VLIST` passes `(uint32_t index, uint64_t key)` directly for only the visible viewport slice.",
         .code_title   = "core/control_flow.c",
         .code_snippet =
-            "/* IG_FOR callbacks: mutate array in place, then call ig_sig_notify(ctx, list_sig) */\n"
+            "/* FOR callbacks: mutate array in place, then call ig_sig_notify(ctx, list_sig) */\n"
             "static uint32_t task_count(const void *ptr, void *ud) {\n"
             "    (void)ud;\n"
             "    return ((const task_list_t *)ptr)->count;\n"
@@ -318,28 +310,26 @@ static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
             "                           uint64_t key, ig_sig_t index_sig, void *ud) {\n"
             "    (void)index_sig;\n"
             "    task_list_t *list = (task_list_t *)ud;\n"
-            "    IG_MOUNT(ctx, parent) {\n"
-            "        IG_TEXT(find_task_label(list, key), &(ig_text_t){ .wrap = true });\n"
+            "    MOUNT(ctx, parent) {\n"
+            "        TEXT(find_task_label(list, key), .wrap = true);\n"
             "    }\n"
             "}\n"
             "\n"
-            "/* IG_VLIST callbacks: mounts only ~" IG_BENCH_VSCROLL_MOUNTED_STR " visible rows out of 100k */\n"
+            "/* VLIST callbacks: mounts only ~" IG_BENCH_VSCROLL_MOUNTED_STR " visible rows out of 100k */\n"
             "static uint64_t log_key(uint32_t idx, void *ud) { (void)ud; return (uint64_t)idx + 1u; }\n"
             "static void mount_log_row(ig_ctx_t *ctx, ig_node_t row_box,\n"
             "                          uint32_t idx, uint64_t key, void *ud) {\n"
             "    (void)key; (void)ud;\n"
             "    char line[48];\n"
             "    snprintf(line, sizeof(line), \"Log entry #%u\", (unsigned)idx);\n"
-            "    IG_MOUNT(ctx, row_box) { IG_TEXT(line, &(ig_text_t){ .monospace = true }); }\n"
+            "    MOUNT(ctx, row_box) { TEXT(line, .monospace = true); }\n"
             "}\n"
             "\n"
             "/* Inside your view mount function: */\n"
-            "IG_FOR(state->list_sig, task_count, task_key, mount_task_row, &state->tasks);\n"
-            "IG_VLIST(&(ig_vlist_t){\n"
-            "    .total_count = state->log_count.sig, .row_height_rem = 2.25f,\n"
-            "    .key_fn = log_key, .mount_row = mount_log_row, .ud = state, .h = ig_rem(16.0f),\n"
-            "});",
-        .demo_title   = "Try It Live: IG_SHOW & 64-Bit Keyed IG_FOR",
+            "FOR(state->list_sig, task_count, task_key, mount_task_row, &state->tasks);\n"
+            "VLIST(.total_count = state->log_count.sig, .row_height_rem = 2.25f,\n"
+            "      .key_fn = log_key, .mount_row = mount_log_row, .ud = state, .h = rem(16.0f));",
+        .demo_title   = "Try It Live: SHOW & 64-Bit Keyed FOR",
         .demo_caption = "Toggle the conditional branch, add rows, or rotate keys. Existing keyed rows stay mounted and keep their identity.",
     },
 
@@ -353,30 +343,24 @@ static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
         .lead         = "Reliable UI layout describes constraints rather than guessing pixel coordinates. Igni includes its own Flexbox, multi-line Flex-Wrap, and CSS Grid solver with first-class `rem` units so one layout scales cleanly from 310px tiles to 200% font zoom.",
         .body_a       = "Every node caches its measurement for `(avail_w, avail_h, rem_px)`. Editing one label inside a 100,000-node tree re-measures only its ancestor chain (" IG_BENCH_SUBTREE_VISITS_STR " visits in " IG_BENCH_SUBTREE_MS_STR ") while clean branches return in O(1).",
         .heading_b    = "Responsive Grid, Breakpoint Stacking & Bounded Scroll",
-        .body_b       = "Combine `IG_GRID` with `.stack_below_bp` and `.show_from_bp` for adaptive layouts, and always place `IG_SCROLL` inside a bounded height (like `.h = ig_rem(14.0f)` or a `.fill = true` parent) so it has a viewport to scroll against.",
+        .body_b       = "Combine `GRID` with `.stack_below_bp` and `.show_from_bp` for adaptive layouts, and always place `SCROLL` inside a bounded height (like `.h = rem(14.0f)` or a `.fill = true` parent) so it has a viewport to scroll against.",
         .code_title   = "layout/responsive_grid.c",
         .code_snippet =
             "/* Header row stacks into a column automatically below 34rem (IG_BP_MD) */\n"
-            "IG_ROW(&(ig_row_t){\n"
-            "    .gap = ig_rem(0.75f), .w = ig_pct(100.0f),\n"
-            "    .stack_below_bp = IG_BELOW_BP(IG_BP_MD),\n"
-            "}) {\n"
-            "    IG_TEXT(\"Storage Overview\", &(ig_text_t){ .role = IG_TYPE_H2, .wrap = true });\n"
-            "    IG_BUTTON(&(ig_btn_t){ .label = \"Export\", .show_from_bp = IG_FROM_BP(IG_BP_SM) });\n"
+            "ROW(.gap = rem(0.75f), .w = pct(100.0f), .stack_below_bp = BELOW_BP(IG_BP_MD)) {\n"
+            "    TEXT(\"Storage Overview\", .role = IG_TYPE_H2, .wrap = true);\n"
+            "    BUTTON(.label = \"Export\", .show_from_bp = FROM_BP(IG_BP_SM));\n"
             "}\n"
             "\n"
             "/* Auto-fit CSS Grid: multi-column on desktop, 1-column stack at 310px */\n"
-            "IG_GRID(&(ig_grid_t){\n"
-            "    .cols = \"repeat(auto-fit, minmax(14rem, 1fr))\",\n"
-            "    .gap  = ig_rem(0.85f),\n"
-            "}) {\n"
-            "    IG_CARD(&(ig_card_t){ .title = \"Panel A\", .elev = IG_ELEV_1 }) {\n"
-            "        IG_TEXT(\"Sizes scale automatically with 1rem.\", &(ig_text_t){ .wrap = true });\n"
+            "GRID(.cols = \"repeat(auto-fit, minmax(14rem, 1fr))\", .gap = rem(0.85f)) {\n"
+            "    CARD(.title = \"Panel A\", .elev = IG_ELEV_1) {\n"
+            "        TEXT(\"Sizes scale automatically with 1rem.\", .wrap = true);\n"
             "    }\n"
             "    /* Bounded scroll viewport: reserves pill scrollbar gutter automatically */\n"
-            "    IG_SCROLL(&(ig_scroll_t){ .scroll_y = true, .w = ig_pct(100.0f), .h = ig_rem(12.0f) }) {\n"
-            "        IG_COL(&(ig_col_t){ .gap = ig_rem(0.4f), .w = ig_pct(100.0f) }) {\n"
-            "            IG_TEXT(\"Scrollable list content...\", &(ig_text_t){ .wrap = true });\n"
+            "    SCROLL(.scroll_y = true, .w = pct(100.0f), .h = rem(12.0f)) {\n"
+            "        COL(.gap = rem(0.4f), .w = pct(100.0f)) {\n"
+            "            TEXT(\"Scrollable list content...\", .wrap = true);\n"
             "        }\n"
             "    }\n"
             "}",
@@ -392,7 +376,7 @@ static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
         .subtitle     = "Semantic tokens, all 4 theme presets, host palette loaders, frosted glass, vectors, and custom fragment shaders.",
         .badge        = "Ch. 08",
         .lead         = "Native Linux (Vulkan) and WebAssembly (WebGPU/WebGL2) consume the exact same compiled render plan. Blending runs in linear light so anti-aliased edges stay clean, and 4-phase grayscale text matches physical-pixel sizing across OLED panels and fractional DPI scales (`1.25x`, `1.5x`).",
-        .body_a       = "Use semantic tokens for automatic Dark and Light parity, add depth with analytical shadows and frosted glass, draw resolution-independent vectors with `ig_path_t`, or attach your own cross-backend fragment shader with `IG_SHADER_CANVAS`.",
+        .body_a       = "Use semantic tokens for automatic Dark and Light parity, add depth with analytical shadows and frosted glass, draw resolution-independent vectors with `ig_path_t`, or attach your own cross-backend fragment shader with `SHADER_CANVAS`.",
         .heading_b    = "Registering a Custom GPU Fragment Shader",
         .body_b       = "Pair SPIR-V, WGSL, and GLSL ES 3.00 inside `ig_shader_desc_t`, register it once with `ig_shader_register()`, and push up to 96 custom floats per frame into the shared 512-byte `u_ubo` block from your frame callback.",
         .code_title   = "render/optical_and_shader.c",
@@ -415,12 +399,12 @@ static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
             "\n"
             "/* Mount a frosted surface and an idle-gated GPU shader canvas */\n"
             "ig_shader_t sh = ig_shader_register(ctx, &k_viz_shader);\n"
-            "v->canvas_node = IG_SHADER_CANVAS(&(ig_shader_canvas_spec_t){\n"
-            "    .shader      = sh, .w = ig_pct(100.0f), .h = ig_rem(10.0f),\n"
+            "v->canvas_node = SHADER_CANVAS(\n"
+            "    .shader      = sh, .w = pct(100.0f), .h = rem(10.0f),\n"
             "    .radius_rem  = 0.65f, .animate_sig = v->playing.sig,\n"
             "    .on_frame    = on_shader_frame, .on_frame_ud = v,\n"
             "    .a11y_label  = \"Audio spectrum visualizer\",\n"
-            "});",
+            ");",
         .demo_title   = "Try It Live: Shadows, Blur & Gradient Explorer",
         .demo_caption = "Adjust shadow elevation, frosted blur radius, and gradient mode live over crisp vectors.",
     },
@@ -432,8 +416,8 @@ static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
         .title        = "Text, Forms & Code Editing",
         .subtitle     = "Growable UTF-8 gap-buffer documents, multi-line text areas, inline prose chips, syntax highlighters, and mobile IME.",
         .badge        = "Ch. 09",
-        .lead         = "Single-line fields (`IG_TEXTFIELD`), multi-line prose inputs (`IG_TEXTAREA`), and code editors (`IG_CODE_EDITOR`) share one growable UTF-8 gap-buffer document (`ig_doc_t`) built directly into core. There is no 4 KB text ceiling: documents grow to megabytes with an incremental line index, UTF-8 word and line selection, IME preedit, and grouped undo/redo.",
-        .body_a       = "For documentation and mixed copy, `IG_PROSE` renders backtick spans as optically scaled inline code chips (88% body size with breathing insets so punctuation never crowds pill edges) and audits every chip's pill contrast automatically. Built-in tokenizers cover C11 (`IG_LANG_C11`), JSON (`IG_LANG_JSON`), and Shell (`IG_LANG_SH`).",
+        .lead         = "Single-line fields (`TEXTFIELD`), multi-line prose inputs (`TEXTAREA`), and code editors (`CODE_EDITOR`) share one growable UTF-8 gap-buffer document (`ig_doc_t`) built directly into core. There is no 4 KB text ceiling: documents grow to megabytes with an incremental line index, UTF-8 word and line selection, IME preedit, and grouped undo/redo.",
+        .body_a       = "For documentation and mixed copy, `PROSE` renders backtick spans as optically scaled inline code chips (88% body size with breathing insets so punctuation never crowds pill edges) and audits every chip's pill contrast automatically. Built-in tokenizers cover C11 (`IG_LANG_C11`), JSON (`IG_LANG_JSON`), and Shell (`IG_LANG_SH`).",
         .heading_b    = "Leak-Free Document Lifecycle & Live Version Memo",
         .body_b       = "Notice two critical habits below: register `ig_doc_destroy()` inside `ig_on_cleanup()` so closing the view never leaks the document, and read `ig_doc_version_sig()` with `ig_sig_get_i32()` because it returns an untyped `ig_sig_t`.",
         .code_title   = "text/form_and_editor.c",
@@ -459,19 +443,17 @@ static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
             "}\n"
             "\n"
             "static void mount_editor(ig_ctx_t *ctx, ig_node_t root) {\n"
-            "    editor_t *e = (editor_t *)ig_scope_alloc(ctx, sizeof(editor_t));\n"
+            "    editor_t *e = STATE(ctx, editor_t);\n"
             "    e->ctx    = ctx;\n"
             "    e->query  = ig_tsig_str(ctx, \"\");\n"
             "    e->doc    = ig_doc_create(ctx, \"int main(void) { return 0; }\\n\");\n"
             "    e->status = ig_tmemo_str(ctx, fmt_doc_stats, e);\n"
             "    ig_on_cleanup(ctx, cleanup_editor_doc, e);\n"
             "\n"
-            "    IG_MOUNT(ctx, root) {\n"
-            "        IG_TEXT_BIND(e->status.sig, &(ig_text_t){ .role = IG_TYPE_SMALL });\n"
-            "        IG_CODE_EDITOR(&(ig_editor_t){\n"
-            "            .doc = e->doc, .lang = IG_LANG_C11, .line_numbers = true, .wrap = true,\n"
-            "            .w = ig_pct(100.0f), .h = ig_rem(12.0f), .a11y_label = \"Source editor\",\n"
-            "        });\n"
+            "    MOUNT(ctx, root) {\n"
+            "        TEXT_BIND(e->status.sig, .role = IG_TYPE_SMALL);\n"
+            "        CODE_EDITOR(.doc = e->doc, .lang = IG_LANG_C11, .line_numbers = true, .wrap = true,\n"
+            "                    .w = pct(100.0f), .h = rem(12.0f), .a11y_label = \"Source editor\");\n"
             "    }\n"
             "}",
         .demo_title   = "Try It Live: Editable C11 Gap-Buffer Editor",
@@ -492,25 +474,23 @@ static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
         .code_title   = "components/overlays_and_events.c",
         .code_snippet =
             "/* Attach a scope-owned listener to the active container node */\n"
-            "IG_BOX(&(ig_box_t){\n"
-            "    .layout = { .pad = ig_pad_rem(0.75f), .cursor = IG_CURSOR_POINTER },\n"
-            "    .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.5f },\n"
-            "}) {\n"
+            "BOX(.layout = { .pad = pad_rem(0.75f), .cursor = IG_CURSOR_POINTER },\n"
+            "    .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.5f }) {\n"
             "    ig_node_t card_node = ig_builder_parent(ctx);\n"
             "    ig_node_on(ctx, card_node, IG_EV_CLICK, false, on_card_click, state);\n"
-            "    IG_TEXT(\"Click anywhere on this card\", &(ig_text_t){ .wrap = true });\n"
+            "    TEXT(\"Click anywhere on this card\", .wrap = true);\n"
             "}\n"
             "\n"
             "/* Standard controls wired directly to typed signals */\n"
-            "IG_TABS(&(ig_tabs_t){ .labels = tabs, .count = 3u, .active = state->tab.sig });\n"
-            "IG_SELECT(&(ig_select_t){ .label = \"Target\", .options = opts, .count = 3u, .selected = state->sel.sig });\n"
-            "IG_TOGGLE_SWITCH(&(ig_switch_t){ .label = \"Smooth Scroll\", .checked = state->smooth.sig });\n"
+            "TABS(.labels = tabs, .count = 3u, .active = state->tab.sig);\n"
+            "SELECT(.label = \"Target\", .options = opts, .count = 3u, .selected = state->sel.sig);\n"
+            "TOGGLE(.label = \"Smooth Scroll\", .checked = state->smooth.sig);\n"
             "\n"
             "/* Frosted modal with automatic Tab focus trap & Escape dismissal */\n"
-            "IG_MODAL(&(ig_modal_t){ .title = \"Confirm Deploy\", .open = state->modal_open.sig }) {\n"
-            "    IG_TEXT(\"Publish static WebAssembly bundle?\", &(ig_text_t){ .wrap = true });\n"
-            "    IG_BUTTON(&(ig_btn_t){ .label = \"Publish\", .variant = IG_BTN_SOLID,\n"
-            "                             .on_click = on_publish, .ud = state });\n"
+            "MODAL(.title = \"Confirm Deploy\", .open = state->modal_open.sig) {\n"
+            "    TEXT(\"Publish static WebAssembly bundle?\", .wrap = true);\n"
+            "    BUTTON(.label = \"Publish\", .variant = IG_BTN_SOLID,\n"
+            "           .on_click = on_publish, .ud = state);\n"
             "}\n"
             "\n"
             "/* Lazy per-window toast notification */\n"
@@ -526,7 +506,7 @@ static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
         .title        = "Routing, History & Navigation",
         .subtitle     = "Route signals, browser URL hash sync, native Linux Back/Forward events, and Command Palette indexing.",
         .badge        = "Ch. 11",
-        .lead         = "Multi-screen apps stay predictable when the active page is a single integer signal feeding `IG_SWITCH`. Navigating away disposes the outgoing page's scope before mounting the destination.",
+        .lead         = "Multi-screen apps stay predictable when the active page is a single integer signal feeding `SWITCH`. Navigating away disposes the outgoing page's scope before mounting the destination.",
         .body_a       = "Keep browser URLs and desktop history aligned with `ig_ctx_history_push()` and `ig_win_set_route()`. In WebAssembly, browser Back/Forward fires `ig_app_desc_t`'s `on_route`; on desktop Linux, attach listeners for `IG_EV_NAV_BACK` and `IG_EV_NAV_FORWARD` on the window root.",
         .heading_b    = "Unified Browser Hash & Linux Back/Forward Routing",
         .body_b       = "Share your static or heap `app_t` through `ig_app_desc_t`'s `.ud` field so `on_mount` and `on_route` see the same state, guard replays with `replaying_history`, and wire toolbar Back/Forward buttons to the reactive history signals.",
@@ -736,11 +716,11 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
             },
             {
                 .num        = "02",
-                .title      = "Choose collision-free `IG_*` or opt-in `<igni/short.h>`",
-                .body       = "Include `<igni/igni.h>` alone in shared headers and large C/C++ codebases for the 100% collision-free `IG_*` / `ig_*` ABI. In view `.c` files, include `<igni/short.h>` (or `#define IG_SHORT_NAMES`) — every macro wraps its `&(ig_*_t){ ... }` compound literal automatically in pure ISO C11.",
+                .title      = "Use `<igni/short.h>` in views, `<igni/igni.h>` in headers",
+                .body       = "View `.c` files include `<igni/short.h>` for concise declarative builders, while shared `.h` headers include `<igni/igni.h>` for the prefixed `IG_*` ABI (see Ch. 02 for the full comparison).",
                 .code_title = "view.c",
                 .code       =
-                    "#include <igni/short.h> /* or #define IG_SHORT_NAMES + <igni/igni.h> */\n"
+                    "#include <igni/short.h>\n"
                     "MOUNT(ctx, root) {\n"
                     "    ROW(.gap = rem(0.5f)) { BUTTON(.label = \"Go\"); }\n"
                     "}",
@@ -748,10 +728,10 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
             {
                 .num        = "03",
                 .title      = "Allocate scope-owned state inside `on_mount()`",
-                .body       = "Inside `on_mount()`, allocate per-window state with `ig_scope_alloc()`, create typed signals (`ig_tsig_i32()`, `ig_tsig_f32()`), derive display strings with `ig_tmemo_str()`, and mount your widgets once inside `MOUNT` / `IG_MOUNT`.",
+                .body       = "Inside `on_mount()`, allocate per-window state with `STATE` (`ig_scope_calloc()`), create typed signals (`ig_tsig_i32()`, `ig_tsig_f32()`), derive display strings with `ig_tmemo_str()`, and mount your widgets once inside `MOUNT_WIN`.",
                 .code_title = "mount_state.c",
                 .code       =
-                    "app_t *a   = (app_t *)ig_scope_alloc(ctx, sizeof(app_t));\n"
+                    "app_t *a   = STATE(ctx, app_t);\n"
                     "a->clicks  = ig_tsig_i32(ctx, 1);\n"
                     "a->opacity = ig_tsig_f32(ctx, 0.72f);\n"
                     "a->label   = ig_tmemo_str(ctx, fmt_label, a);",
@@ -789,8 +769,8 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
             },
             {
                 .num        = "02",
-                .title      = "Canonical `<igni/igni.h>` in headers, `<igni/short.h>` in views",
-                .body       = "Keep `<igni/igni.h>` (`IG_*` / `ig_*`) in shared `.h` files and large multi-library codebases so zero unprefixed symbols leak into callers. In UI view `.c` files, `#include <igni/short.h>` (or `#define IG_SHORT_NAMES` before `<igni/igni.h>`) wraps every `&(ig_*_t){ ... }` automatically and adds `STATE(ctx, T)`, `MOUNT_WIN(ctx, win)`, `DIVIDER()`, and `APP_MAIN(...)`.",
+                .title      = "Canonical `<igni/igni.h>` vs. `<igni/short.h>` side by side",
+                .body       = "Both styles compile to the exact same canonical `IG_*` calls with zero runtime cost — choose prefixed `IG_*` in shared headers and `<igni/short.h>` in view `.c` files.",
                 .code_title = "compare_syntax.c",
                 .code       =
                     "/* Canonical (<igni/igni.h>) — 100% collision-free in headers */\n"
@@ -807,8 +787,8 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
             },
             {
                 .num        = "03",
-                .title      = "Zero-arg containers & optional specs in strict ISO C11",
-                .body       = "Inside `<igni/short.h>`, empty containers (`COL()`, `ROW()`, `BOX()`) and plain leaf calls (`TEXT(\"Hello\")`, `ICON(IG_ICON_ZAP)`) dispatch cleanly to `&(ig_*_t){ 0 }` via pure ISO C11 variadic macro expansion — no GNU `##__VA_ARGS__` and zero `-Woverride-init` warnings. Function-like length macros (`rem()`, `px()`, `pct()`, `pad_rem()`) only expand before `(`, so local variables named `rem` or `px` never collide.",
+                .title      = "Zero-arg containers & collision-safe length helpers",
+                .body       = "Empty containers (`COL()`, `ROW()`, `BOX()`) and plain leaf calls (`TEXT(\"Hello\")`, `ICON(IG_ICON_ZAP)`) zero-initialize their spec structs automatically. Function-like length macros (`rem()`, `px()`, `pct()`, `pad_rem()`) only expand before `(`, so local variables named `rem` or `px` never collide.",
             },
             {
                 .num        = "04",
@@ -833,7 +813,7 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
             {
                 .num        = "01",
                 .title      = "Follow a counter click from 1 to 2",
-                .body       = "When the user clicks `Increment`, Igni hit-tests the live scene, runs `on_inc()`, and `ig_set()` writes `2` to `a->clicks`. That write wakes only `fmt_label()` (`ig_tmemo_str()`), which formats `\"Clicks: 2\"` and patches the single `IG_TEXT_BIND` node. Your `on_mount()` function and sibling controls never run again.",
+                .body       = "When the user clicks `Increment`, Igni hit-tests the live scene, runs `on_inc()`, and `ig_set()` writes `2` to `a->clicks`. That write wakes only `fmt_label()` (`ig_tmemo_str()`), which formats `\"Clicks: 2\"` and patches the single `TEXT_BIND` node. Your `on_mount()` function and sibling controls never run again.",
                 .code_title = "click_update.c",
                 .code       =
                     "/* Only readers of a->clicks wake up; on_mount() never re-executes */\n"
@@ -852,7 +832,7 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
             },
         },
         .gotcha_title = "Don't call your mount function again to refresh numbers",
-        .gotcha_body  = "If you are coming from React or immediate-mode UI, your first instinct might be to call `mount_panel()` inside a click handler to show a new value. Calling a mount function twice appends a second copy of the panel! Put changing values in signals and bind them once with `IG_TEXT_BIND` during `on_mount()`.",
+        .gotcha_body  = "If you are coming from React or immediate-mode UI, your first instinct might be to call `mount_panel()` inside a click handler to show a new value. Calling a mount function twice appends a second copy of the panel! Put changing values in signals and bind them once with `TEXT_BIND` during `on_mount()`.",
     },
 
     /* 02: architecture */
@@ -929,19 +909,19 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
             },
             {
                 .num   = "03",
-                .title = "Coalesce multi-signal writes with `IG_BATCH`",
-                .body  = "Whenever one action updates multiple signals (such as changing both price and quantity), wrap those writes in `IG_BATCH`. Memos and effects wait until the closing brace and flush once.",
+                .title = "Coalesce multi-signal writes with `BATCH`",
+                .body  = "Whenever one action updates multiple signals (such as changing both price and quantity), wrap those writes in `BATCH`. Memos and effects wait until the closing brace and flush once.",
             },
             {
                 .num        = "04",
-                .title      = "Run custom side effects with `IG_UNTRACK`",
-                .body       = "Prefer direct widget bindings (`.opacity_sig`, `.bg_sig`, `.disabled_sig`, `.tone_sig`, or `IG_TEXT_BIND` with `.fixed_box = true`). When you need custom imperative sync, create a scope-owned effect with `ig_effect_create()` and wrap non-subscribing reads in `IG_UNTRACK`.",
+                .title      = "Run custom side effects with `UNTRACK`",
+                .body       = "Prefer direct widget bindings (`.opacity_sig`, `.bg_sig`, `.disabled_sig`, `.tone_sig`, or `TEXT_BIND` with `.fixed_box = true`). When you need custom imperative sync, create a scope-owned effect with `ig_effect_create()` and wrap non-subscribing reads in `UNTRACK`.",
                 .code_title = "effect_untrack.c",
                 .code       =
                     "static void sync_badge(ig_ctx_t *ctx, void *ud) {\n"
                     "    cart_t *c = (cart_t *)ud;\n"
                     "    int32_t total = ig_get(ctx, c->subtotal); /* Subscribes to subtotal */\n"
-                    "    IG_UNTRACK(ctx) {\n"
+                    "    UNTRACK(ctx) {\n"
                     "        /* Reads qty for logging without subscribing this effect to qty */\n"
                     "        int32_t n = ig_get(ctx, c->qty);\n"
                     "        if (total > 100) log_large_order(n, total);\n"
@@ -952,7 +932,7 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
             },
         },
         .gotcha_title = "Watch for effect loops and unintended text re-layout",
-        .gotcha_body  = "Writing to a signal inside an `ig_effect_create()` callback that also reads that same signal can loop unless guarded by equality or `IG_UNTRACK`. Also note that `IG_TEXT_BIND` triggers layout whenever text length changes unless you set `.fixed_box = true` on fast-changing counters.",
+        .gotcha_body  = "Writing to a signal inside an `ig_effect_create()` callback that also reads that same signal can loop unless guarded by equality or `UNTRACK`. Also note that `TEXT_BIND` triggers layout whenever text length changes unless you set `.fixed_box = true` on fast-changing counters.",
     },
 
     /* 04: control-flow */
@@ -966,41 +946,41 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
         .steps = {
             {
                 .num   = "01",
-                .title = "Toggle optional subtrees with `IG_SHOW`",
-                .body  = "Pass a boolean signal and a mount callback to `IG_SHOW`. Nothing allocates while false; when the signal flips true, Igni pushes a child scope and mounts the branch, then disposes it cleanly when the signal flips back.",
+                .title = "Toggle optional subtrees with `SHOW`",
+                .body  = "Pass a boolean signal and a mount callback to `SHOW`. Nothing allocates while false; when the signal flips true, Igni pushes a child scope and mounts the branch, then disposes it cleanly when the signal flips back.",
             },
             {
                 .num        = "02",
-                .title      = "Switch tabs with `IG_SWITCH` or remount slices with `IG_REACTIVE_SLOT`",
-                .body       = "Use `IG_SWITCH` with `IG_MATCH` and `IG_MATCH_DEFAULT` for tabs and routed pages. When a compact panel genuinely needs to rebuild whenever a filter or selection signal changes, wrap just that slice in `IG_REACTIVE_SLOT`.",
+                .title      = "Switch tabs with `SWITCH` or remount slices with `REACTIVE_SLOT`",
+                .body       = "Use `SWITCH` with `MATCH` and `MATCH_DEFAULT` for tabs and routed pages. When a compact panel genuinely needs to rebuild whenever a filter or selection signal changes, wrap just that slice in `REACTIVE_SLOT`.",
                 .code_title = "switch_and_slot.c",
                 .code       =
-                    "IG_SWITCH(state->tab.sig) {\n"
-                    "    IG_MATCH(0, mount_overview, state);\n"
-                    "    IG_MATCH(1, mount_metrics,  state);\n"
-                    "    IG_MATCH_DEFAULT(mount_overview, state);\n"
+                    "SWITCH(state->tab.sig) {\n"
+                    "    MATCH(0, mount_overview, state);\n"
+                    "    MATCH(1, mount_metrics,  state);\n"
+                    "    MATCH_DEFAULT(mount_overview, state);\n"
                     "}\n"
                     "\n"
                     "/* Disposes prior child scope & remounts whenever filter_rev changes */\n"
-                    "IG_REACTIVE_SLOT(state->filter_rev.sig, mount_filtered_cards, state);",
+                    "REACTIVE_SLOT(state->filter_rev.sig, mount_filtered_cards, state);",
             },
             {
                 .num        = "03",
-                .title      = "Preserve row identity with `ig_sig_ptr()` & 64-bit keyed `IG_FOR`",
-                .body       = "Store your list pointer in `ig_sig_ptr()`. After mutating your C array in place, call `ig_sig_notify()` so `IG_FOR` moves existing mounted rows by their stable 64-bit key instead of recreating widgets or dropping keyboard focus.",
+                .title      = "Preserve row identity with `ig_sig_ptr()` & 64-bit keyed `FOR`",
+                .body       = "Store your list pointer in `ig_sig_ptr()`. After mutating your C array in place, call `ig_sig_notify()` so `FOR` moves existing mounted rows by their stable 64-bit key instead of recreating widgets or dropping keyboard focus.",
                 .code_title = "notify_for.c",
                 .code       =
-                    "/* Mutate C array in place, then notify keyed IG_FOR reconciler */\n"
+                    "/* Mutate C array in place, then notify keyed FOR reconciler */\n"
                     "list->items[list->count++] = (task_t){ .id = next_id++, .label = \"Ship\" };\n"
                     "ig_sig_notify(ctx, state->list_sig);",
             },
             {
                 .num   = "04",
-                .title = "Virtualize massive datasets with `IG_VLIST`",
-                .body  = "Mounting 100,000 rows up front wastes memory when only ~25 fit on screen. `IG_VLIST` mounts only the visible viewport plus overscan (~" IG_BENCH_VSCROLL_MOUNTED_STR " live nodes, " IG_BENCH_VSCROLL_US_STR " per scroll frame) with full wheel and keyboard navigation.",
+                .title = "Virtualize massive datasets with `VLIST`",
+                .body  = "Mounting 100,000 rows up front wastes memory when only ~25 fit on screen. `VLIST` mounts only the visible viewport plus overscan (~" IG_BENCH_VSCROLL_MOUNTED_STR " live nodes, " IG_BENCH_VSCROLL_US_STR " per scroll frame) with full wheel and keyboard navigation.",
             },
         },
-        .gotcha_title = "Never return the array index as your `IG_FOR` key",
+        .gotcha_title = "Never return the array index as your `FOR` key",
         .gotcha_body  = "If your key callback returns `idx` (`0, 1, 2`) and you delete the first item, every remaining item shifts index and inherits the wrong row's widgets and focus. Always return a stable 64-bit ID stored on each record, or hash a unique string with `ig_hash_str()`.",
     },
 
@@ -1015,31 +995,31 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
         .steps = {
             {
                 .num        = "01",
-                .title      = "Know when to use `.fill`, `ig_grow()`, and `ig_pct()`",
-                .body       = "Express spacing and caps in `ig_rem()` and `ig_pad_rem()` (reserve `ig_px()` for `<= 6px` hairlines and focus rings). Pick the right fill unit: `.fill = true` expands a container on both axes, `ig_grow()` claims remaining space along a flex row or column beside siblings, and `ig_pct()` matches the parent's inner axis directly.",
+                .title      = "Know when to use `.fill`, `grow()`, and `pct()`",
+                .body       = "Express spacing and caps in `rem()` and `pad_rem()` (reserve `px()` for `<= 6px` hairlines and focus rings). Pick the right fill unit: `.fill = true` expands a container on both axes, `grow()` claims remaining space along a flex row or column beside siblings, and `pct()` matches the parent's inner axis directly.",
                 .code_title = "sizing_units.c",
                 .code       =
                     "/* Full-width row inside a column: w = 100% */\n"
-                    "IG_ROW(&(ig_row_t){ .w = ig_pct(100.0f), .gap = ig_rem(0.5f) }) {\n"
+                    "ROW(.w = pct(100.0f), .gap = rem(0.5f)) {\n"
                     "    /* Search input takes remaining horizontal space beside the button */\n"
-                    "    IG_TEXTFIELD(&(ig_textfield_t){ .w = ig_grow(1.0f), .a11y_label = \"Search\" });\n"
-                    "    IG_BUTTON(&(ig_btn_t){ .label = \"Go\" });\n"
+                    "    TEXTFIELD(.w = grow(1.0f), .a11y_label = \"Search\");\n"
+                    "    BUTTON(.label = \"Go\");\n"
                     "}",
             },
             {
                 .num   = "02",
                 .title = "Use Flexbox for toolbars and CSS Grid for multi-column cards",
-                .body  = "`IG_ROW` and `IG_COL` handle headers, action strips, and vertical stacks (add `.wrap = true` on button rows so narrow screens never overflow). For dashboards and galleries, `IG_GRID` parses `rem`, `fr`, `minmax()`, and `repeat(auto-fit, ...)` directly.",
+                .body  = "`ROW` and `COL` handle headers, action strips, and vertical stacks (add `.wrap = true` on button rows so narrow screens never overflow). For dashboards and galleries, `GRID` parses `rem`, `fr`, `minmax()`, and `repeat(auto-fit, ...)` directly.",
             },
             {
                 .num   = "03",
                 .title = "Attach `rem` breakpoints directly to widget specs",
-                .body  = "Igni classifies widths via `ig_breakpoint()` into `IG_BP_XS` (`<24rem`), `IG_BP_SM` (`<34rem`), `IG_BP_MD` (`<48rem`), `IG_BP_LG` (`<64rem`), and `IG_BP_XL` (`>=64rem`). Attach `IG_BELOW_BP`, `IG_FROM_BP`, or `IG_UNTIL_BP` on any container or control; hidden nodes leave layout, Tab order, and accessibility automatically.",
+                .body  = "Igni classifies widths via `ig_breakpoint()` into `IG_BP_XS` (`<24rem`), `IG_BP_SM` (`<34rem`), `IG_BP_MD` (`<48rem`), `IG_BP_LG` (`<64rem`), and `IG_BP_XL` (`>=64rem`). Attach `BELOW_BP`, `FROM_BP`, or `UNTIL_BP` on any container or control; hidden nodes leave layout, Tab order, and accessibility automatically.",
             },
             {
                 .num   = "04",
                 .title = "Bound scroll containers and cap line length on wide monitors",
-                .body  = "`IG_SCROLL` needs a bounded height (an explicit `ig_rem()` height or a `.fill = true` ancestor chain) to compute overflow, and reserves its scrollbar gutter automatically. On wide screens, cap prose width via `.max_w` with `ig_rem()` centered inside a full-bleed base surface.",
+                .body  = "`SCROLL` needs a bounded height (an explicit `rem()` height or a `.fill = true` ancestor chain) to compute overflow, and reserves its scrollbar gutter automatically. On wide screens, cap prose width via `.max_w` with `rem()` centered inside a full-bleed base surface.",
             },
         },
         .gotcha_title = "Forgetting `.wrap = true` causes most narrow-screen overflows",
@@ -1075,12 +1055,12 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
             {
                 .num   = "02",
                 .title = "Add depth with SDF shadows, frosted glass & 2D vectors",
-                .body  = "Shadow tiers (`ig_elev_t`: `IG_ELEV_1`, `IG_ELEV_2`, `IG_ELEV_3`) render analytical Gaussian falloff in a single quad pass. Set `.backdrop_blur` for frosted glass over live content, and use `ig_path_t` or `IG_ICON` for 4x MSAA resolution-independent vector graphics.",
+                .body  = "Shadow tiers (`ig_elev_t`: `IG_ELEV_1`, `IG_ELEV_2`, `IG_ELEV_3`) render analytical Gaussian falloff in a single quad pass. Set `.backdrop_blur` for frosted glass over live content, and use `ig_path_t` or `ICON` for 4x MSAA resolution-independent vector graphics.",
             },
             {
                 .num   = "03",
                 .title = "Drive custom GPU fragment shaders at display refresh rate",
-                .body  = "`IG_SHADER_CANVAS` binds a fixed 512-byte `u_ubo` across Vulkan SPIR-V, WebGPU WGSL, and WebGL2 GLSL ES 3.00 (8 standard `vec4`s for rect, clip, time, DPI, and theme + 24 custom `vec4`s). Gate `ig_on_frame()` with `.animate_sig` so paused visualizers drop back to idle.",
+                .body  = "`SHADER_CANVAS` binds a fixed 512-byte `u_ubo` across Vulkan SPIR-V, WebGPU WGSL, and WebGL2 GLSL ES 3.00 (8 standard `vec4`s for rect, clip, time, DPI, and theme + 24 custom `vec4`s). Gate `ig_on_frame()` with `.animate_sig` so paused visualizers drop back to idle.",
             },
             {
                 .num   = "04",
@@ -1108,8 +1088,8 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
             },
             {
                 .num        = "02",
-                .title      = "Wire forms (`IG_TEXTFIELD`) & multi-line prose (`IG_TEXTAREA`)",
-                .body       = "Use `IG_TEXTFIELD` with `.value_sig` and `.on_submit` for single-line forms and search bars, or `IG_TEXTAREA` for proportional multi-line notes and comments with full selection, undo, and scroll gutters. Read committed UTF-8 text cleanly with `ig_doc_get_text()`.",
+                .title      = "Wire forms (`TEXTFIELD`) & multi-line prose (`TEXTAREA`)",
+                .body       = "Use `TEXTFIELD` with `.value_sig` and `.on_submit` for single-line forms and search bars, or `TEXTAREA` for proportional multi-line notes and comments with full selection, undo, and scroll gutters. Read committed UTF-8 text cleanly with `ig_doc_get_text()`.",
                 .code_title = "form_submit.c",
                 .code       =
                     "static void on_search_submit(ig_ctx_t *ctx, ig_doc_t doc, void *ud) {\n"
@@ -1120,16 +1100,14 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
                     "    ig_str_buf_free(&buf);\n"
                     "}\n"
                     "\n"
-                    "IG_TEXTFIELD(&(ig_textfield_t){\n"
-                    "    .value_sig = s->query.sig, .placeholder = \"Filter files...\",\n"
-                    "    .a11y_label = \"Search files\", .w = ig_pct(100.0f),\n"
-                    "    .on_submit = on_search_submit, .ud = s,\n"
-                    "});",
+                    "TEXTFIELD(.value_sig = s->query.sig, .placeholder = \"Filter files...\",\n"
+                    "          .a11y_label = \"Search files\", .w = pct(100.0f),\n"
+                    "          .on_submit = on_search_submit, .ud = s);",
             },
             {
                 .num   = "03",
-                .title = "Format inline chips (`IG_PROSE`), soft wrap & highlighters",
-                .body  = "Use `IG_PROSE` for paragraphs with optically scaled inline code chips (pill contrast checked by `ig_audit_window()`), `IG_CODE_BLOCK` for copyable snippets, `IG_SHELL_CMD` for terminal commands, and `IG_CODE_EDITOR` for code editing. Enable `.wrap = true` on `IG_CODE_EDITOR` to soft-wrap long lines with blank continuation gutters and zero horizontal scroll, or pair `.compact = true` (`IG_TYPE_CODE_SM`) and `.flush = true` for dense edge-to-edge embedded cards. Set `.lang =` `IG_LANG_C11`, `IG_LANG_JSON`, or `IG_LANG_SH`, or pass `.lang_name` for custom highlighters.",
+                .title = "Format inline chips (`PROSE`), soft wrap & highlighters",
+                .body  = "Use `PROSE` for paragraphs with optically scaled inline code chips (pill contrast checked by `ig_audit_window()`), `CODE_BLOCK` for copyable snippets, `SHELL_CMD` for terminal commands, and `CODE_EDITOR` for code editing. Enable `.wrap = true` on `CODE_EDITOR` to soft-wrap long lines with blank continuation gutters and zero horizontal scroll, or pair `.compact = true` (`IG_TYPE_CODE_SM`) and `.flush = true` for dense edge-to-edge embedded cards. Set `.lang =` `IG_LANG_C11`, `IG_LANG_JSON`, or `IG_LANG_SH`, or pass `.lang_name` for custom highlighters.",
             },
             {
                 .num   = "04",
@@ -1158,22 +1136,20 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
             {
                 .num        = "02",
                 .title      = "Write reusable custom C11 components",
-                .body       = "A custom component is just a C function taking `(ig_ctx_t *ctx, ...)` that mounts inside the active parent (or calls `IG_MOUNT` on an explicit parent). Capture the current box with `ig_builder_parent()` when wiring custom click or hover listeners; check `#/components` for all " IG_BENCH_COMPONENT_COUNT_STR " built-in widgets.",
+                .body       = "A custom component is just a C function taking `(ig_ctx_t *ctx, ...)` that mounts inside the active parent (or calls `MOUNT` on an explicit parent). Capture the current box with `ig_builder_parent()` when wiring custom click or hover listeners; check `#/components` for all " IG_BENCH_COMPONENT_COUNT_STR " built-in widgets.",
                 .code_title = "custom_metric_tile.c",
                 .code       =
                     "static void mount_metric_tile(ig_ctx_t *ctx, ig_node_t parent,\n"
                     "                              const char *title, ig_sig_str_t val_sig,\n"
                     "                              ig_ev_fn on_click, void *ud) {\n"
-                    "    IG_MOUNT(ctx, parent) {\n"
-                    "        IG_BOX(&(ig_box_t){\n"
-                    "            .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.25f),\n"
-                    "                        .pad = ig_pad_rem(0.85f), .cursor = IG_CURSOR_POINTER },\n"
-                    "            .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.55f, .elev = IG_ELEV_1 },\n"
-                    "        }) {\n"
+                    "    MOUNT(ctx, parent) {\n"
+                    "        BOX(.layout = { .dir = IG_DIR_COL, .gap = rem(0.25f),\n"
+                    "                        .pad = pad_rem(0.85f), .cursor = IG_CURSOR_POINTER },\n"
+                    "            .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.55f, .elev = IG_ELEV_1 }) {\n"
                     "            ig_node_t tile = ig_builder_parent(ctx);\n"
                     "            if (on_click) ig_node_on(ctx, tile, IG_EV_CLICK, false, on_click, ud);\n"
-                    "            IG_TEXT(title, &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY });\n"
-                    "            IG_TEXT_BIND(val_sig.sig, &(ig_text_t){ .role = IG_TYPE_H2, .fixed_box = true });\n"
+                    "            TEXT(title, .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY);\n"
+                    "            TEXT_BIND(val_sig.sig, .role = IG_TYPE_H2, .fixed_box = true);\n"
                     "        }\n"
                     "    }\n"
                     "}",
@@ -1186,11 +1162,11 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
             {
                 .num   = "04",
                 .title = "Rely on one Escape stack, focus traps & portal containment",
-                .body  = "Pressing `Escape` closes the topmost floating layer in predictable order: Hints or Command Palette -> Context Menu -> `IG_MODAL` -> `IG_DRAWER` -> `IG_POPOVER`. Modals trap `Tab` and restore focus on close, and every overlay clamps inside its nearest `.portal_root` container.",
+                .body  = "Pressing `Escape` closes the topmost floating layer in predictable order: Hints or Command Palette -> Context Menu -> `MODAL` -> `DRAWER` -> `POPOVER`. Modals trap `Tab` and restore focus on close, and every overlay clamps inside its nearest `.portal_root` container.",
             },
         },
         .gotcha_title = "Never add tooltips that just repeat visible button text",
-        .gotcha_body  = "Pointer tooltips attached with `ig_tooltip_attach()` wait behind a 450 ms desktop hover delay and should reveal extra context like a shortcut or full truncated path. Always provide `.a11y_label` on every `IG_ICON_BUTTON` so screen readers and `igni lint` can identify icon-only actions.",
+        .gotcha_body  = "Pointer tooltips attached with `ig_tooltip_attach()` wait behind a 450 ms desktop hover delay and should reveal extra context like a shortcut or full truncated path. Always provide `.a11y_label` on every `ICON_BUTTON` so screen readers and `igni lint` can identify icon-only actions.",
     },
 
     /* 09: routing */
@@ -1205,7 +1181,7 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
             {
                 .num   = "01",
                 .title = "Model your active screen as one integer signal",
-                .body  = "Store your top-level route in an `ig_sig_i32_t` and mount each page inside `IG_SWITCH`. Pass your static or heap `app_t` via `ig_app_desc_t`'s `.ud` pointer so `on_mount()` and `on_route()` share the exact same struct cleanly.",
+                .body  = "Store your top-level route in an `ig_sig_i32_t` and mount each page inside `SWITCH`. Pass your static or heap `app_t` via `ig_app_desc_t`'s `.ud` pointer so `on_mount()` and `on_route()` share the exact same struct cleanly.",
             },
             {
                 .num        = "02",
@@ -1221,8 +1197,8 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
             },
             {
                 .num   = "03",
-                .title = "Keep top bars single-row with `IG_NAV_MENU` & roving focus",
-                .body  = "`IG_NAV_MENU` renders horizontal links on desktop and collapses into a hamburger drawer on narrow windows. `IG_TABS`, `IG_SEGMENTED`, and `IG_RADIO_GROUP` use roving focus so arrow keys step within the bar while `Tab` moves on to page content.",
+                .title = "Keep top bars single-row with `NAV_MENU` & roving focus",
+                .body  = "`NAV_MENU` renders horizontal links on desktop and collapses into a hamburger drawer on narrow windows. `TABS`, `SEGMENTED`, and `RADIO_GROUP` use roving focus so arrow keys step within the bar while `Tab` moves on to page content.",
             },
             {
                 .num   = "04",
@@ -1404,8 +1380,8 @@ static const site_studio_file_t g_studio_files[SITE_STUDIO_FILE_COUNT] = {
         .path   = "examples/hello_app/main.c",
         .badge  = "C11",
         .source =
-            "/* Igni — Unified Native + WASM Hello App (M9 Ergonomics) */\n"
-            "#include <igni/igni.h>\n"
+            "/* Igni — Unified Native + WASM Hello App */\n"
+            "#include <igni/short.h>\n"
             "\n"
             "typedef struct {\n"
             "    ig_win_t      win;\n"
@@ -1429,30 +1405,25 @@ static const site_studio_file_t g_studio_files[SITE_STUDIO_FILE_COUNT] = {
             "\n"
             "static void mount_hello(ig_ctx_t *ctx, ig_win_t win, void *ud) {\n"
             "    (void)ud;\n"
-            "    hello_state_t *s = (hello_state_t *)ig_scope_alloc(ctx, sizeof(hello_state_t));\n"
+            "    hello_state_t *s = STATE(ctx, hello_state_t);\n"
             "    s->win        = win;\n"
             "    s->count      = ig_tsig_i32(ctx, 1);\n"
             "    s->opacity    = ig_tsig_f32(ctx, 0.72f);\n"
             "    s->status_txt = ig_tmemo_str(ctx, compute_status, s);\n"
             "\n"
-            "    IG_MOUNT(ctx, ig_win_root(ctx, win)) {\n"
-            "        IG_BOX(&(ig_box_t){\n"
-            "            .layout = { .fill = true, .align_x = IG_CENTER, .align_y = IG_CENTER, .pad = ig_pad_rem(1.0f) },\n"
-            "            .style  = { .bg_tok = IG_TOK_SURFACE_BASE },\n"
-            "        }) {\n"
-            "            IG_CARD(&(ig_card_t){ .title = \"Igni " IGNI_VERSION_TAG "\", .max_w = ig_rem(32.0f), .elev = IG_ELEV_2 }) {\n"
-            "                IG_TEXT_BIND(s->status_txt.sig, &(ig_text_t){ .role = IG_TYPE_H3, .wrap = true });\n"
-            "                IG_SLIDER(&(ig_slider_t){ .label = \"Opacity\", .value = s->opacity.sig });\n"
-            "                IG_BUTTON(&(ig_btn_t){ .label = \"Increment\", .variant = IG_BTN_SOLID, .on_click = on_inc, .ud = s });\n"
+            "    MOUNT_WIN(ctx, win) {\n"
+            "        BOX(.layout = { .fill = true, .align_x = IG_CENTER, .align_y = IG_CENTER, .pad = pad_rem(1.0f) },\n"
+            "            .style  = { .bg_tok = IG_TOK_SURFACE_BASE }) {\n"
+            "            CARD(.title = \"Igni " IGNI_VERSION_TAG "\", .max_w = rem(32.0f), .elev = IG_ELEV_2) {\n"
+            "                TEXT_BIND(s->status_txt.sig, .role = IG_TYPE_H3, .wrap = true);\n"
+            "                SLIDER(.label = \"Opacity\", .value = s->opacity.sig);\n"
+            "                BUTTON(.label = \"Increment\", .variant = IG_BTN_SOLID, .on_click = on_inc, .ud = s);\n"
             "            }\n"
             "        }\n"
             "    }\n"
             "}\n"
             "\n"
-            "int main(int argc, char **argv) {\n"
-            "    ig_app_desc_t d = { .title = \"Igni " IGNI_VERSION_TAG " — Hello\", .default_w = 560.0f, .default_h = 460.0f, .on_mount = mount_hello };\n"
-            "    return ig_app_run(&d, argc, argv);\n"
-            "}\n",
+            "APP_MAIN(.title = \"Igni " IGNI_VERSION_TAG " — Hello\", .default_w = 560.0f, .default_h = 460.0f, .on_mount = mount_hello)\n",
     },
     {
         .id     = 3u,
@@ -1461,7 +1432,7 @@ static const site_studio_file_t g_studio_files[SITE_STUDIO_FILE_COUNT] = {
         .badge  = "Linux",
         .source =
             "/* Igni — Linux System Monitor (/proc/stat, /proc/meminfo, /proc/<pid>) */\n"
-            "#include <igni/igni.h>\n"
+            "#include <igni/short.h>\n"
             "\n"
             "static void on_sample_timer(ig_ctx_t *ctx, void *ud) {\n"
             "    sysmon_t *s = (sysmon_t *)ud;\n"
@@ -1470,7 +1441,7 @@ static const site_studio_file_t g_studio_files[SITE_STUDIO_FILE_COUNT] = {
             "    float mem = read_proc_mem_pct(s);\n"
             "    push_ring(s->cpu_hist, 32u, cpu);\n"
             "    push_ring(s->mem_hist, 32u, mem);\n"
-            "    IG_BATCH(ctx) {\n"
+            "    BATCH(ctx) {\n"
             "        ig_set(ctx, s->cpu_pct, cpu / 100.0f);\n"
             "        ig_set(ctx, s->mem_pct, mem / 100.0f);\n"
             "        ig_set(ctx, s->spark_ver, ig_get(ctx, s->spark_ver) + 1);\n"
@@ -1479,7 +1450,7 @@ static const site_studio_file_t g_studio_files[SITE_STUDIO_FILE_COUNT] = {
             "\n"
             "/* Inside mount_sysmon(): scope-owned 1000ms timer & zero-layout sparkline updates */\n"
             "/* ig_timer_every(ctx, 1000u, on_sample_timer, s); */\n"
-            "/* IG_SPARKLINE(&(ig_sparkline_t){ .samples = s->cpu_hist, .count = 32u, .version_sig = s->spark_ver.sig }); */\n",
+            "/* SPARKLINE(.samples = s->cpu_hist, .count = 32u, .version_sig = s->spark_ver.sig); */\n",
     },
     {
         .id     = 4u,
@@ -1488,7 +1459,7 @@ static const site_studio_file_t g_studio_files[SITE_STUDIO_FILE_COUNT] = {
         .badge  = "App",
         .source =
             "/* Igni — File-Backed Gap-Buffer Notes Editor */\n"
-            "#include <igni/igni.h>\n"
+            "#include <igni/short.h>\n"
             "\n"
             "static void compute_stats(ig_ctx_t *ctx, ig_str_buf_t *out, void *ud) {\n"
             "    notes_t *n = (notes_t *)ud;\n"
@@ -1499,8 +1470,8 @@ static const site_studio_file_t g_studio_files[SITE_STUDIO_FILE_COUNT] = {
             "                count_words(ctx, doc), ig_doc_line_count(ctx, doc), ig_doc_len(ctx, doc));\n"
             "}\n"
             "\n"
-            "/* Scope-owned note lifecycle + IG_REACTIVE_SLOT editor switching + --file load/save */\n"
-            "/* IG_CODE_EDITOR(&(ig_editor_t){ .doc = note->body_doc, .line_numbers = true, .fill = true }); */\n",
+            "/* Scope-owned note lifecycle + REACTIVE_SLOT editor switching + --file load/save */\n"
+            "/* CODE_EDITOR(.doc = note->body_doc, .line_numbers = true, .fill = true); */\n",
     },
     {
         .id     = 5u,
@@ -1509,7 +1480,7 @@ static const site_studio_file_t g_studio_files[SITE_STUDIO_FILE_COUNT] = {
         .badge  = "Signals",
         .source =
             "/* SolidJS-Inspired Glitch-Free Signals, Memos & Causal Tracing in Pure ISO C11 */\n"
-            "#include <igni/igni.h>\n"
+            "#include <igni/short.h>\n"
             "\n"
             "typedef struct { ig_sig_i32_t a, b, sum, doubled; } diamond_t;\n"
             "\n"
@@ -1520,13 +1491,13 @@ static const site_studio_file_t g_studio_files[SITE_STUDIO_FILE_COUNT] = {
             "\n"
             "static int32_t compute_doubled(ig_ctx_t *ctx, void *ud) {\n"
             "    diamond_t *d = (diamond_t *)ud;\n"
-            "    /* Topological flush guarantees this runs ONCE per IG_BATCH */\n"
+            "    /* Topological flush guarantees this runs ONCE per BATCH */\n"
             "    return ig_get(ctx, d->sum) * 2;\n"
             "}\n"
             "\n"
             "void update_atomic(ig_ctx_t *ctx, diamond_t *d, int32_t x, int32_t y) {\n"
             "    ig_trace_set_enabled(ctx, true);\n"
-            "    IG_BATCH(ctx) {\n"
+            "    BATCH(ctx) {\n"
             "        ig_set(ctx, d->a, x);\n"
             "        ig_set(ctx, d->b, y);\n"
             "    }\n"

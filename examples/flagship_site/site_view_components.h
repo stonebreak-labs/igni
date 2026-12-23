@@ -927,7 +927,7 @@ static void cw_mount_playground(ig_ctx_t *ctx, site_app_t *app, uint32_t idx, bo
         case 4u: { /* text-inputs */
             IG_CARD(&(ig_card_t){
                 .title    = "Single-Line TextField (UTF-8 Gap Buffer)",
-                .subtitle = "Click to place the 2px analytical SDF caret, type, select words, or press Clear.",
+                .subtitle = "Click anywhere to place the cursor, type, select words, or press Clear.",
                 .elev     = IG_ELEV_2,
                 .gap      = ig_rem(0.65f),
             }) {
@@ -1006,7 +1006,7 @@ static void cw_mount_playground(ig_ctx_t *ctx, site_app_t *app, uint32_t idx, bo
 
         case 5u: { /* prose */
             IG_CARD(&(ig_card_t){
-                .title    = "Live Inline Code-Chip Prose (IG_PROSE)",
+                .title    = "Live Inline Code-Chip Prose (PROSE)",
                 .subtitle = "Backticked tokens render at 88% optical scale with reserved pill insets. Click any linked chip below to inspect its signature.",
                 .elev     = IG_ELEV_2,
                 .gap      = ig_rem(0.75f),
@@ -1036,7 +1036,7 @@ static void cw_mount_playground(ig_ctx_t *ctx, site_app_t *app, uint32_t idx, bo
 
         case 6u: { /* textarea */
             IG_CARD(&(ig_card_t){
-                .title    = "Live Multi-Line Soft-Wrapping TextArea (IG_TEXTAREA)",
+                .title    = "Live Multi-Line Soft-Wrapping TextArea (TEXTAREA)",
                 .subtitle = "Proportional UTF-8 gap-buffer input growing smoothly from 3 to 6 rows before scrolling. Press Ctrl+Enter to submit.",
                 .elev     = IG_ELEV_2,
                 .gap      = ig_rem(0.65f),
@@ -1256,7 +1256,7 @@ static void cw_mount_playground(ig_ctx_t *ctx, site_app_t *app, uint32_t idx, bo
 
             IG_CARD(&(ig_card_t){
                 .title    = "100,000-Row Virtualized List",
-                .subtitle = "Scroll freely through 100,000 rows — only visible rows exist in the SoA scene graph.",
+                .subtitle = "Scroll through 100,000 rows while Igni mounts only the rows currently on screen.",
                 .elev     = IG_ELEV_1,
                 .gap      = ig_rem(0.55f),
             }) {
@@ -1393,7 +1393,7 @@ static void cw_mount_playground(ig_ctx_t *ctx, site_app_t *app, uint32_t idx, bo
             /* Forward-declared static helpers live just above cw_mount_playground */
             IG_CARD(&(ig_card_t){
                 .title    = "Live Custom GPU Shader Playground",
-                .subtitle = "Real 4x MSAA RGBA16F fragment shader running across Vulkan SPIR-V, WebGPU WGSL, and WebGL2. Click the stage to cycle modes; toggle Play for display-rate pacing (0 layout passes).",
+                .subtitle = "Live GPU audio visualizer sharing one C11 host across native Vulkan and browser WebGPU/WebGL2. Click the stage to cycle modes, or pause Motion to drop to 0% idle CPU.",
                 .elev     = IG_ELEV_2,
                 .gap      = ig_rem(0.85f),
             }) {

@@ -642,9 +642,9 @@ static void test_m4_live_journey(void) {
     CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "navigate to Docs Wiki"); proc_res_free(&r);
     r = ctl_va(sock, "click-label", "Signals, Memos & Effects", NULL, NULL, NULL);
     CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "open Signals docs page"); proc_res_free(&r);
-    r = ctl_va(sock, "scroll-to-label", "Apply Bundle (IG_BATCH)", NULL, NULL, NULL);
+    r = ctl_va(sock, "scroll-to-label", "Apply Bundle (BATCH)", NULL, NULL, NULL);
     CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "scroll embedded Signals Cart Memo demo into view"); proc_res_free(&r);
-    r = ctl_va(sock, "click-label", "Apply Bundle (IG_BATCH)", NULL, NULL, NULL);
+    r = ctl_va(sock, "click-label", "Apply Bundle (BATCH)", NULL, NULL, NULL);
     CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "trigger embedded Signals Cart Memo IG_BATCH"); proc_res_free(&r);
     r = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
     CHECK(r.rc == 0 && r.out && strstr(r.out, "Subtotal: $60") &&
@@ -2179,11 +2179,11 @@ static void test_docs_quickdoc_and_api_reference(void) {
             /* Jump straight to #/docs/api pre-filtered to that symbol */
             "click-label \"Open symbol in API Reference\"; "
             "assert-visible \"C11 API Reference\"; "
-            "assert-visible \"Showing 1 of 237 symbols\"; "
+            "assert-visible \"Showing 1 of 317 symbols\"; "
             "assert-audit; "
-            /* Clear filter -> verify full 237-symbol catalog */
+            /* Clear filter -> verify full 317-symbol catalog */
             "click-label \"Clear API search filter\"; "
-            "assert-visible \"Showing 237 of 237 symbols\"; "
+            "assert-visible \"Showing 317 of 317 symbols\"; "
             "assert-audit; "
             /* Filter by category chip */
             "click-label --exact \"Signals\"; "

@@ -260,7 +260,9 @@ static const curated_meta_t k_curated[] = {
     { "ig_rem",          "Layout", "layout", "Creates a length scaled by the active root font size (1rem = base_font_px * zoom)." },
     { "ig_px",           "Layout", "layout", "Creates a fixed logical pixel length (reserve for <= 6px hairlines and focus rings)." },
     { "ig_pct",          "Layout", "layout", "Creates a percentage length relative to the parent container's inner axis." },
+    { "ig_fr",           "Layout", "layout", "Creates a CSS Grid fractional track length (e.g. 1fr, 2fr)." },
     { "ig_grow",         "Layout", "layout", "Creates a flexible length with the given flex-grow weight to fill remaining space." },
+    { "ig_fit",          "Layout", "layout", "Creates a fit-content length shrinking tightly around child content." },
     { "ig_pad_rem",      "Layout", "layout", "Creates uniform rem padding on all four edges." },
     { "ig_pad_xy_rem",   "Layout", "layout", "Creates symmetric horizontal (x) and vertical (y) rem padding." },
     { "ig_pad_trbl_rem", "Layout", "layout", "Creates individual top, right, bottom, and left padding extents in rem." },
@@ -284,6 +286,7 @@ static const curated_meta_t k_curated[] = {
     { "IG_TOGGLE_SWITCH", "Components", "components", "Tactile sliding toggle switch bound to a bool signal (paint-only spring motion)." },
     { "IG_RADIO_GROUP",   "Components", "components", "Roving-tabindex radio option group bound to an integer index signal." },
     { "IG_SLIDER",    "Components", "components", "Horizontal tactile slider with circular thumb, live value readout, keyboard stepping, and 0-layout drag." },
+    { "IG_SLIDER_V",  "Components", "components", "Vertical tactile slider fader with Up/Down stepping bound to a float signal." },
     { "IG_TABS",      "Components", "components", "Horizontal tab bar with electric-cyan active underline and roving Left/Right keyboard focus." },
     { "IG_SEGMENTED", "Components", "components", "Compact pill segmented control with roving arrow navigation bound to an integer signal." },
     { "IG_SELECT",    "Components", "components", "Accessible dropdown select button with flip-clamped floating option menu and Escape dismissal." },
@@ -293,6 +296,7 @@ static const curated_meta_t k_curated[] = {
     { "IG_BREADCRUMBS",   "Components", "routing",    "Clickable hierarchical breadcrumb trail for nested views and docs navigation." },
     { "IG_NAV_MENU",      "Components", "routing",    "Responsive top navigation bar that collapses automatically into a hamburger drawer on narrow screens." },
     { "IG_SPLIT_PANE",    "Components", "components", "Draggable horizontal or vertical split pane bound to a float ratio signal (double-click resets)." },
+    { "IG_KV_ROW",        "Components", "components", "Aligned key-value telemetry row with optional reactive value_sig and semantic tone." },
     { "IG_TABLE",         "Components", "components", "Spacious hairline-divided table with unit-aware column sorting and row selection." },
     { "IG_SPARKLINE",     "Components", "components", "Normalized-viewBox 4x MSAA vector sparkline chart updated via a paint-only version signal." },
     { "IG_VLIST",         "Components", "control-flow", "Ergonomic wrapper mounting an O(visible) 100k-row virtualized list with wheel and keyboard navigation." },
@@ -302,6 +306,7 @@ static const curated_meta_t k_curated[] = {
     { "IG_DRAWER",        "Components", "components", "Slide-in left or right frosted side drawer with Escape and scrim dismissal." },
     { "IG_POPOVER",       "Components", "components", "Flip-clamped anchored frosted popover with click-outside and Escape dismissal." },
     { "IG_ICON",          "Components", "rendering",  "Renders one of 34 built-in 24x24 crisp 4x MSAA vector icons scaled in rem." },
+    { "IG_IMAGE",         "Components", "rendering",  "Mounts a retained image node referencing a registered GPU texture handle." },
 
     { "ig_win_toasts",    "Components", "components", "Lazily fetches the window's built-in toast notification manager (auto-cleaned on window destroy)." },
     { "ig_win_tooltips",  "Components", "components", "Lazily fetches the window's viewport-clamped hover tooltip manager (450 ms desktop hover delay)." },
@@ -344,7 +349,8 @@ static const curated_meta_t k_curated[] = {
     { "ig_tokens_t",       "Rendering", "rendering", "Deterministically computed WCAG 2.2 AA+ semantic colors, 7-step type sizes, and spatial tokens." },
     { "ig_path_t",         "Rendering", "rendering", "Growable pure-C11 2D vector path builder supporting lines, quadratics, cubics, arcs, and shapes." },
     { "ig_shader_desc_t",  "Rendering", "rendering", "Cross-backend fragment shader bundle pairing Vulkan SPIR-V words, WebGPU WGSL, and WebGL2 GLSL ES 3.00." },
-    { "IG_SHADER_CANVAS",  "Rendering", "rendering", "Mounts a custom GPU fragment shader surface with a shared 512-byte uniform block and idle-gated animation." },
+    { "IG_SHADER_CANVAS",    "Rendering", "rendering", "Mounts a custom GPU fragment shader surface with a shared 512-byte uniform block and idle-gated animation." },
+    { "IG_SHADER_CANVAS_IN", "Rendering", "rendering", "Mounts a custom GPU fragment shader surface explicitly inside a given parent node." },
 
     { "ig_theme_toggle",       "Rendering", "rendering", "Atomically flips between Dark and Light themes between frames (0 layout passes, 0.0000% drift)." },
     { "ig_theme_apply_preset", "Rendering", "rendering", "Applies one of the 4 built-in theme presets atomically with 0 layout passes." },
@@ -403,39 +409,79 @@ static const curated_meta_t k_curated[] = {
     { "ig_trace_write_json","App & Events","igni-cli",    "Serializes captured causal trace events to JSON for --trace-json and Studio diagnostics." },
 
     /* ---- Opt-In Short Declarative Syntax (<igni/short.h>) ---- */
-    { "MOUNT",        "Components",  "short-syntax", "Short alias for IG_MOUNT: enters a declarative builder scope binding children under root." },
-    { "MOUNT_WIN",    "Components",  "short-syntax", "Mounts directly into a window root container via IG_MOUNT and ig_win_root." },
-    { "INTO",         "Components",  "short-syntax", "Short alias for IG_INTO: temporarily pushes an existing container node onto the builder stack." },
-    { "STATE",        "Signals",     "short-syntax", "Allocates zero-initialized scope-owned state of type T via ig_scope_calloc." },
-    { "DIVIDER",      "Components",  "short-syntax", "Mounts a 1px full-width semantic hairline divider box; statement-safe in if/else." },
-    { "APP_MAIN",     "App & Events","short-syntax", "Generates main(argc, argv) wrapping ig_app_run with ig_app_desc_t designated initializers." },
-    { "BOX",          "Layout",      "short-syntax", "Struct-free IG_BOX container scope wrapping ig_box_t; accepts 0 args or layout/style fields." },
-    { "ROW",          "Layout",      "short-syntax", "Struct-free IG_ROW horizontal flex container wrapping ig_row_t; accepts 0 args or fields." },
-    { "COL",          "Layout",      "short-syntax", "Struct-free IG_COL vertical flex container wrapping ig_col_t; accepts 0 args or fields." },
-    { "GRID",         "Layout",      "short-syntax", "Struct-free IG_GRID CSS Grid container wrapping ig_grid_t with rem, fr, and auto-fit tracks." },
-    { "CARD",         "Components",  "short-syntax", "Struct-free IG_CARD elevated tonal surface card container wrapping ig_card_t." },
-    { "TEXT",         "Components",  "short-syntax", "Struct-free IG_TEXT leaf text node wrapping ig_text_t; trailing options are optional." },
-    { "TEXT_BIND",    "Components",  "short-syntax", "Struct-free IG_TEXT_BIND reactive text node wrapping ig_text_t; trailing options are optional." },
-    { "PROSE",        "Text",        "short-syntax", "Struct-free IG_PROSE proportional prose wrapping ig_prose_t with 88% optical inline code chips." },
-    { "ICON",         "Components",  "short-syntax", "Struct-free IG_ICON 4x MSAA vector icon wrapping ig_icon_spec_t; trailing options are optional." },
-    { "BUTTON",       "Components",  "short-syntax", "Struct-free IG_BUTTON accessible tactile button wrapping ig_btn_t automatically." },
-    { "ICON_BUTTON",  "Components",  "short-syntax", "Struct-free IG_ICON_BUTTON icon button wrapping ig_icon_btn_t (requires .a11y_label)." },
-    { "SLIDER",       "Components",  "short-syntax", "Struct-free IG_SLIDER paint-only tactile horizontal slider wrapping ig_slider_t." },
-    { "TOGGLE",       "Components",  "short-syntax", "Struct-free IG_TOGGLE_SWITCH spring-animated toggle switch wrapping ig_switch_t." },
-    { "BADGE",        "Components",  "short-syntax", "Struct-free IG_BADGE compact semantic pill badge wrapping ig_badge_t." },
-    { "SHOW",         "Signals",     "short-syntax", "Short alias for IG_SHOW: scope-owned boolean conditional branch." },
-    { "SWITCH",       "Signals",     "short-syntax", "Short alias for IG_SWITCH: declarative multi-branch switcher paired with MATCH cases." },
-    { "MATCH",        "Signals",     "short-syntax", "Short alias for IG_MATCH: declares a scope-owned branch inside a SWITCH block." },
-    { "FOR",          "Signals",     "short-syntax", "Short alias for IG_FOR: 64-bit keyed list reconciler." },
-    { "BATCH",        "Signals",     "short-syntax", "Short alias for IG_BATCH: coalesces multiple signal writes into one topological flush." },
-    { "UNTRACK",      "Signals",     "short-syntax", "Short alias for IG_UNTRACK: reads signals inside memos or effects without subscribing." },
-    { "rem",          "Layout",      "short-syntax", "Function-like alias for ig_rem: scales with root font size; never collides with local variables." },
-    { "px",           "Layout",      "short-syntax", "Function-like alias for ig_px: fixed logical pixels (reserve for <= 6px hairlines)." },
-    { "pct",          "Layout",      "short-syntax", "Function-like alias for ig_pct: percentage extent relative to parent container inner axis." },
-    { "grow",         "Layout",      "short-syntax", "Function-like alias for ig_grow: flexible length filling remaining space with weight w." },
-    { "pad_rem",      "Layout",      "short-syntax", "Function-like alias for ig_pad_rem: uniform rem padding on all four edges." },
-    { "pad_xy_rem",   "Layout",      "short-syntax", "Function-like alias for ig_pad_xy_rem: symmetric horizontal (x) and vertical (y) rem padding." },
-    { "pad_trbl_rem", "Layout",      "short-syntax", "Function-like alias for ig_pad_trbl_rem: per-edge top, right, bottom, and left padding in rem." },
+    { "MOUNT",            "Components",  "short-syntax", "Short alias for IG_MOUNT: enters a declarative builder scope binding children under root." },
+    { "MOUNT_WIN",        "Components",  "short-syntax", "Mounts directly into a window root container via IG_MOUNT and ig_win_root." },
+    { "INTO",             "Components",  "short-syntax", "Short alias for IG_INTO: temporarily pushes an existing container node onto the builder stack." },
+    { "STATE",            "Signals",     "short-syntax", "Allocates zero-initialized scope-owned state of type T via ig_scope_calloc." },
+    { "DIVIDER",          "Components",  "short-syntax", "Mounts a 1px full-width semantic hairline divider box; statement-safe in if/else." },
+    { "SPACER",           "Layout",      "short-syntax", "Short alias for IG_SPACER: flexible empty spacer pushing siblings apart inside a row or column." },
+    { "APP_MAIN",         "App & Events","short-syntax", "Generates main(argc, argv) wrapping ig_app_run with ig_app_desc_t designated initializers." },
+    { "BOX",              "Layout",      "short-syntax", "Struct-free IG_BOX container scope wrapping ig_box_t; accepts 0 args or layout/style fields." },
+    { "ROW",              "Layout",      "short-syntax", "Struct-free IG_ROW horizontal flex container wrapping ig_row_t; accepts 0 args or fields." },
+    { "COL",              "Layout",      "short-syntax", "Struct-free IG_COL vertical flex container wrapping ig_col_t; accepts 0 args or fields." },
+    { "GRID",             "Layout",      "short-syntax", "Struct-free IG_GRID CSS Grid container wrapping ig_grid_t with rem, fr, and auto-fit tracks." },
+    { "SCROLL",           "Layout",      "short-syntax", "Struct-free IG_SCROLL smooth-scrolling viewport wrapping ig_scroll_t with automatic gutter reservation." },
+    { "CARD",             "Components",  "short-syntax", "Struct-free IG_CARD elevated tonal surface card container wrapping ig_card_t." },
+    { "ACCORDION",        "Components",  "short-syntax", "Struct-free IG_ACCORDION collapsible disclosure panel wrapping ig_accordion_t." },
+    { "MODAL",            "Components",  "short-syntax", "Struct-free IG_MODAL frosted focus-trapped dialog wrapping ig_modal_t." },
+    { "DRAWER",           "Components",  "short-syntax", "Struct-free IG_DRAWER frosted slide-in side drawer wrapping ig_drawer_t." },
+    { "POPOVER",          "Components",  "short-syntax", "Struct-free IG_POPOVER flip-clamped anchored popover wrapping ig_popover_t." },
+    { "TEXT",             "Components",  "short-syntax", "Struct-free IG_TEXT leaf text node wrapping ig_text_t; trailing options are optional." },
+    { "TEXT_BIND",        "Components",  "short-syntax", "Struct-free IG_TEXT_BIND reactive text node wrapping ig_text_t; trailing options are optional." },
+    { "PROSE",            "Text",        "short-syntax", "Struct-free IG_PROSE proportional prose wrapping ig_prose_t with 88% optical inline code chips." },
+    { "ICON",             "Components",  "short-syntax", "Struct-free IG_ICON 4x MSAA vector icon wrapping ig_icon_spec_t; trailing options are optional." },
+    { "IMAGE",            "Components",  "short-syntax", "Struct-free IG_IMAGE retained image node wrapping ig_image_spec_t; trailing options are optional." },
+    { "BUTTON",           "Components",  "short-syntax", "Struct-free IG_BUTTON accessible tactile button wrapping ig_btn_t automatically." },
+    { "ICON_BUTTON",      "Components",  "short-syntax", "Struct-free IG_ICON_BUTTON icon button wrapping ig_icon_btn_t (requires .a11y_label)." },
+    { "BADGE",            "Components",  "short-syntax", "Struct-free IG_BADGE compact semantic pill badge wrapping ig_badge_t." },
+    { "CHIP_FLOW",        "Components",  "short-syntax", "Struct-free IG_CHIP_FLOW wrapping filter chip strip wrapping ig_chip_flow_t." },
+    { "CHECKBOX",         "Components",  "short-syntax", "Struct-free IG_CHECKBOX spring-animated checkbox wrapping ig_checkbox_t." },
+    { "TOGGLE_SWITCH",    "Components",  "short-syntax", "Struct-free IG_TOGGLE_SWITCH spring-animated toggle switch wrapping ig_switch_t." },
+    { "TOGGLE",           "Components",  "short-syntax", "Concise struct-free alias for IG_TOGGLE_SWITCH wrapping ig_switch_t." },
+    { "RADIO_GROUP",      "Components",  "short-syntax", "Struct-free IG_RADIO_GROUP roving-tabindex radio option group wrapping ig_radio_group_t." },
+    { "SLIDER",           "Components",  "short-syntax", "Struct-free IG_SLIDER paint-only tactile horizontal slider wrapping ig_slider_t." },
+    { "SLIDER_V",         "Components",  "short-syntax", "Struct-free IG_SLIDER_V vertical tactile slider fader wrapping ig_slider_v_t." },
+    { "TABS",             "Components",  "short-syntax", "Struct-free IG_TABS horizontal tab bar wrapping ig_tabs_t with roving arrow focus." },
+    { "SEGMENTED",        "Components",  "short-syntax", "Struct-free IG_SEGMENTED compact pill segmented control wrapping ig_segmented_t." },
+    { "SELECT",           "Components",  "short-syntax", "Struct-free IG_SELECT accessible dropdown select wrapping ig_select_t." },
+    { "PROGRESS_BAR",     "Components",  "short-syntax", "Struct-free IG_PROGRESS_BAR paint-only horizontal progress bar wrapping ig_progress_t." },
+    { "PROGRESS_RING",    "Components",  "short-syntax", "Struct-free IG_PROGRESS_RING 4x MSAA vector progress ring wrapping ig_progress_ring_t." },
+    { "BREADCRUMBS",      "Components",  "short-syntax", "Struct-free IG_BREADCRUMBS clickable breadcrumb trail wrapping ig_breadcrumbs_t." },
+    { "NAV_MENU",         "Components",  "short-syntax", "Struct-free IG_NAV_MENU responsive top navigation bar wrapping ig_nav_menu_spec_t." },
+    { "TEXTFIELD",        "Text",        "short-syntax", "Struct-free IG_TEXTFIELD single-line UTF-8 gap-buffer input wrapping ig_textfield_t." },
+    { "TEXTAREA",         "Text",        "short-syntax", "Struct-free IG_TEXTAREA soft-wrapping multi-line text area wrapping ig_textarea_t." },
+    { "CODE_EDITOR",      "Text",        "short-syntax", "Struct-free IG_CODE_EDITOR virtualized syntax-highlighted editor wrapping ig_editor_t." },
+    { "CODE_BLOCK",       "Text",        "short-syntax", "Struct-free IG_CODE_BLOCK copyable syntax-highlighted code viewer wrapping ig_code_block_t." },
+    { "SHELL_CMD",        "Text",        "short-syntax", "Struct-free IG_SHELL_CMD copyable shell command strip wrapping ig_shell_cmd_t." },
+    { "SPLIT_PANE",       "Components",  "short-syntax", "Struct-free IG_SPLIT_PANE draggable horizontal or vertical split pane wrapping ig_split_pane_t." },
+    { "KV_ROW",           "Components",  "short-syntax", "Struct-free IG_KV_ROW aligned key-value telemetry row wrapping ig_kv_row_t." },
+    { "TABLE",            "Components",  "short-syntax", "Struct-free IG_TABLE sortable hairline-divided table wrapping ig_table_t." },
+    { "SPARKLINE",        "Components",  "short-syntax", "Struct-free IG_SPARKLINE 4x MSAA vector sparkline chart wrapping ig_sparkline_t." },
+    { "SHADER_CANVAS",    "Rendering",   "short-syntax", "Struct-free IG_SHADER_CANVAS custom GPU fragment shader surface wrapping ig_shader_canvas_spec_t." },
+    { "SHADER_CANVAS_IN", "Rendering",   "short-syntax", "Struct-free IG_SHADER_CANVAS_IN mounting a custom shader canvas inside an explicit parent node." },
+    { "VLIST",            "Components",  "short-syntax", "Struct-free IG_VLIST O(visible) 100k-row virtualized list wrapping ig_vlist_t." },
+    { "TREE",             "Components",  "short-syntax", "Struct-free IG_TREE collapsible hierarchical tree view wrapping ig_tree_t." },
+    { "DND_LIST",         "Components",  "short-syntax", "Struct-free IG_DND_LIST drag-and-drop reorderable list wrapping ig_dnd_list_t." },
+    { "SHOW",             "Signals",     "short-syntax", "Short alias for IG_SHOW: scope-owned boolean conditional branch." },
+    { "REACTIVE_SLOT",    "Signals",     "short-syntax", "Short alias for IG_REACTIVE_SLOT: disposes and remounts a compact slice when a signal changes." },
+    { "SWITCH",           "Signals",     "short-syntax", "Short alias for IG_SWITCH: declarative multi-branch switcher paired with MATCH cases." },
+    { "MATCH",            "Signals",     "short-syntax", "Short alias for IG_MATCH: declares a scope-owned branch inside a SWITCH block." },
+    { "MATCH_DEFAULT",    "Signals",     "short-syntax", "Short alias for IG_MATCH_DEFAULT: fallback branch inside a SWITCH block." },
+    { "FOR",              "Signals",     "short-syntax", "Short alias for IG_FOR: 64-bit keyed list reconciler." },
+    { "BATCH",            "Signals",     "short-syntax", "Short alias for IG_BATCH: coalesces multiple signal writes into one topological flush." },
+    { "UNTRACK",          "Signals",     "short-syntax", "Short alias for IG_UNTRACK: reads signals inside memos or effects without subscribing." },
+    { "FROM_BP",          "Layout",      "short-syntax", "Short alias for IG_FROM_BP: show node only when viewport breakpoint >= bp." },
+    { "UNTIL_BP",         "Layout",      "short-syntax", "Short alias for IG_UNTIL_BP: show node only when viewport breakpoint <= bp." },
+    { "BELOW_BP",         "Layout",      "short-syntax", "Short alias for IG_BELOW_BP: stack a horizontal row into a column when breakpoint < bp." },
+    { "rem",              "Layout",      "short-syntax", "Function-like alias for ig_rem: scales with root font size; never collides with local variables." },
+    { "px",               "Layout",      "short-syntax", "Function-like alias for ig_px: fixed logical pixels (reserve for <= 6px hairlines)." },
+    { "pct",              "Layout",      "short-syntax", "Function-like alias for ig_pct: percentage extent relative to parent container inner axis." },
+    { "fr",               "Layout",      "short-syntax", "Function-like alias for ig_fr: CSS Grid fractional track length." },
+    { "grow",             "Layout",      "short-syntax", "Function-like alias for ig_grow: flexible length filling remaining space with weight w." },
+    { "fit",              "Layout",      "short-syntax", "Function-like alias for ig_fit: fit-content length shrinking tightly around child content." },
+    { "pad_rem",          "Layout",      "short-syntax", "Function-like alias for ig_pad_rem: uniform rem padding on all four edges." },
+    { "pad_xy_rem",       "Layout",      "short-syntax", "Function-like alias for ig_pad_xy_rem: symmetric horizontal (x) and vertical (y) rem padding." },
+    { "pad_trbl_rem",     "Layout",      "short-syntax", "Function-like alias for ig_pad_trbl_rem: per-edge top, right, bottom, and left padding in rem." },
 };
 
 static const int k_curated_count = (int)(sizeof(k_curated) / sizeof(k_curated[0]));
@@ -842,7 +888,8 @@ static const char *friendly_variadic_params(const char *mname) {
     if (strcmp(mname, "IG_KV_ROW") == 0)    return "const ig_kv_row_t *spec";
     if (strcmp(mname, "IG_TABLE") == 0)     return "const ig_table_t *spec";
     if (strcmp(mname, "IG_SPARKLINE") == 0) return "const ig_sparkline_t *spec";
-    if (strcmp(mname, "IG_SHADER_CANVAS") == 0) return "const ig_shader_canvas_spec_t *spec";
+    if (strcmp(mname, "IG_SHADER_CANVAS") == 0)    return "const ig_shader_canvas_spec_t *spec";
+    if (strcmp(mname, "IG_SHADER_CANVAS_IN") == 0) return "ig_ctx_t *ctx, ig_node_t parent, const ig_shader_canvas_spec_t *spec";
     if (strcmp(mname, "IG_VLIST") == 0)     return "const ig_vlist_t *spec";
     if (strcmp(mname, "IG_TREE") == 0)      return "const ig_tree_t *spec";
     if (strcmp(mname, "IG_DND_LIST") == 0)  return "const ig_dnd_list_t *spec";
@@ -851,27 +898,61 @@ static const char *friendly_variadic_params(const char *mname) {
     if (strcmp(mname, "IG_POPOVER") == 0)   return "const ig_popover_t *spec";
     if (strcmp(mname, "IG_TEXTFIELD") == 0) return "const ig_textfield_t *spec";
     if (strcmp(mname, "IG_CODE_EDITOR") == 0) return "const ig_editor_t *spec";
-    if (strcmp(mname, "APP_MAIN") == 0)     return "ig_app_desc_t fields";
-    if (strcmp(mname, "BOX") == 0)          return "ig_box_t fields";
-    if (strcmp(mname, "ROW") == 0)          return "ig_row_t fields";
-    if (strcmp(mname, "COL") == 0)          return "ig_col_t fields";
-    if (strcmp(mname, "GRID") == 0)         return "ig_grid_t fields";
-    if (strcmp(mname, "CARD") == 0)         return "ig_card_t fields";
-    if (strcmp(mname, "TEXT") == 0)         return "const char *str, ig_text_t fields";
-    if (strcmp(mname, "TEXT_BIND") == 0)    return "ig_sig_t str_sig, ig_text_t fields";
-    if (strcmp(mname, "PROSE") == 0)        return "ig_prose_t fields";
-    if (strcmp(mname, "ICON") == 0)         return "ig_icon_t icon, ig_icon_spec_t fields";
-    if (strcmp(mname, "BUTTON") == 0)       return "ig_btn_t fields";
-    if (strcmp(mname, "ICON_BUTTON") == 0)  return "ig_icon_btn_t fields";
-    if (strcmp(mname, "SLIDER") == 0)       return "ig_slider_t fields";
-    if (strcmp(mname, "TOGGLE") == 0)       return "ig_switch_t fields";
-    if (strcmp(mname, "BADGE") == 0)        return "ig_badge_t fields";
-    if (strcmp(mname, "SHOW") == 0)         return "ig_sig_t cond_sig, ig_mount_fn mount_then, ig_mount_fn mount_else, void *ud";
-    if (strcmp(mname, "SWITCH") == 0)       return "ig_sig_t key_sig";
-    if (strcmp(mname, "MATCH") == 0)        return "int32_t val, ig_mount_fn mount_fn, void *ud";
-    if (strcmp(mname, "FOR") == 0)          return "ig_sig_t list_sig, ig_list_count_fn count_fn, ig_list_key_fn key_fn, ig_list_mount_fn mount_row, void *ud";
-    if (strcmp(mname, "BATCH") == 0)        return "ig_ctx_t *ctx";
-    if (strcmp(mname, "UNTRACK") == 0)      return "ig_ctx_t *ctx";
+    if (strcmp(mname, "APP_MAIN") == 0)          return "ig_app_desc_t fields";
+    if (strcmp(mname, "BOX") == 0)               return "ig_box_t fields";
+    if (strcmp(mname, "ROW") == 0)               return "ig_row_t fields";
+    if (strcmp(mname, "COL") == 0)               return "ig_col_t fields";
+    if (strcmp(mname, "GRID") == 0)              return "ig_grid_t fields";
+    if (strcmp(mname, "SCROLL") == 0)            return "ig_scroll_t fields";
+    if (strcmp(mname, "CARD") == 0)              return "ig_card_t fields";
+    if (strcmp(mname, "ACCORDION") == 0)         return "ig_accordion_t fields";
+    if (strcmp(mname, "MODAL") == 0)             return "ig_modal_t fields";
+    if (strcmp(mname, "DRAWER") == 0)            return "ig_drawer_t fields";
+    if (strcmp(mname, "POPOVER") == 0)           return "ig_popover_t fields";
+    if (strcmp(mname, "TEXT") == 0)              return "const char *str, ig_text_t fields";
+    if (strcmp(mname, "TEXT_BIND") == 0)         return "ig_sig_t str_sig, ig_text_t fields";
+    if (strcmp(mname, "PROSE") == 0)             return "ig_prose_t fields";
+    if (strcmp(mname, "ICON") == 0)              return "ig_icon_t icon, ig_icon_spec_t fields";
+    if (strcmp(mname, "IMAGE") == 0)             return "uint32_t img_id, ig_image_spec_t fields";
+    if (strcmp(mname, "BUTTON") == 0)            return "ig_btn_t fields";
+    if (strcmp(mname, "ICON_BUTTON") == 0)       return "ig_icon_btn_t fields";
+    if (strcmp(mname, "BADGE") == 0)             return "ig_badge_t fields";
+    if (strcmp(mname, "CHIP_FLOW") == 0)         return "ig_chip_flow_t fields";
+    if (strcmp(mname, "CHECKBOX") == 0)          return "ig_checkbox_t fields";
+    if (strcmp(mname, "TOGGLE_SWITCH") == 0)     return "ig_switch_t fields";
+    if (strcmp(mname, "TOGGLE") == 0)            return "ig_switch_t fields";
+    if (strcmp(mname, "RADIO_GROUP") == 0)       return "ig_radio_group_t fields";
+    if (strcmp(mname, "SLIDER") == 0)            return "ig_slider_t fields";
+    if (strcmp(mname, "SLIDER_V") == 0)          return "ig_slider_v_t fields";
+    if (strcmp(mname, "TABS") == 0)              return "ig_tabs_t fields";
+    if (strcmp(mname, "SEGMENTED") == 0)         return "ig_segmented_t fields";
+    if (strcmp(mname, "SELECT") == 0)            return "ig_select_t fields";
+    if (strcmp(mname, "PROGRESS_BAR") == 0)      return "ig_progress_t fields";
+    if (strcmp(mname, "PROGRESS_RING") == 0)     return "ig_progress_ring_t fields";
+    if (strcmp(mname, "BREADCRUMBS") == 0)       return "ig_breadcrumbs_t fields";
+    if (strcmp(mname, "NAV_MENU") == 0)          return "ig_nav_menu_spec_t fields";
+    if (strcmp(mname, "TEXTFIELD") == 0)         return "ig_textfield_t fields";
+    if (strcmp(mname, "TEXTAREA") == 0)          return "ig_textarea_t fields";
+    if (strcmp(mname, "CODE_EDITOR") == 0)       return "ig_editor_t fields";
+    if (strcmp(mname, "CODE_BLOCK") == 0)        return "ig_code_block_t fields";
+    if (strcmp(mname, "SHELL_CMD") == 0)         return "ig_shell_cmd_t fields";
+    if (strcmp(mname, "SPLIT_PANE") == 0)        return "ig_split_pane_t fields";
+    if (strcmp(mname, "KV_ROW") == 0)            return "ig_kv_row_t fields";
+    if (strcmp(mname, "TABLE") == 0)             return "ig_table_t fields";
+    if (strcmp(mname, "SPARKLINE") == 0)         return "ig_sparkline_t fields";
+    if (strcmp(mname, "SHADER_CANVAS") == 0)     return "ig_shader_canvas_spec_t fields";
+    if (strcmp(mname, "SHADER_CANVAS_IN") == 0)  return "ig_ctx_t *ctx, ig_node_t parent, ig_shader_canvas_spec_t fields";
+    if (strcmp(mname, "VLIST") == 0)             return "ig_vlist_t fields";
+    if (strcmp(mname, "TREE") == 0)              return "ig_tree_t fields";
+    if (strcmp(mname, "DND_LIST") == 0)          return "ig_dnd_list_t fields";
+    if (strcmp(mname, "SHOW") == 0)              return "ig_sig_t cond_sig, ig_mount_fn mount_then, ig_mount_fn mount_else, void *ud";
+    if (strcmp(mname, "REACTIVE_SLOT") == 0)     return "ig_sig_t dep_sig, ig_mount_fn mount_fn, void *ud";
+    if (strcmp(mname, "SWITCH") == 0)            return "ig_sig_t key_sig";
+    if (strcmp(mname, "MATCH") == 0)             return "int32_t val, ig_mount_fn mount_fn, void *ud";
+    if (strcmp(mname, "MATCH_DEFAULT") == 0)     return "ig_mount_fn mount_fn, void *ud";
+    if (strcmp(mname, "FOR") == 0)               return "ig_sig_t list_sig, ig_list_count_fn count_fn, ig_list_key_fn key_fn, ig_list_mount_fn mount_row, void *ud";
+    if (strcmp(mname, "BATCH") == 0)             return "ig_ctx_t *ctx";
+    if (strcmp(mname, "UNTRACK") == 0)           return "ig_ctx_t *ctx";
     return NULL;
 }
 
@@ -1234,39 +1315,79 @@ static int find_sym_idx(const char *name) {
 
 static void link_related_symbols(void) {
     static const struct { const char *short_name; const char *canon_a; const char *canon_b; } k_short_links[] = {
-        { "MOUNT",        "IG_MOUNT",         "MOUNT_WIN" },
-        { "MOUNT_WIN",    "IG_MOUNT",         "ig_win_root" },
-        { "INTO",         "IG_INTO",          "MOUNT" },
-        { "STATE",        "ig_scope_calloc",  "ig_scope_alloc" },
-        { "DIVIDER",      "IG_BOX",           "BOX" },
-        { "APP_MAIN",     "ig_app_run",       "ig_app_desc_t" },
-        { "BOX",          "IG_BOX",           "ROW" },
-        { "ROW",          "IG_ROW",           "COL" },
-        { "COL",          "IG_COL",           "ROW" },
-        { "GRID",         "IG_GRID",          "BOX" },
-        { "CARD",         "IG_CARD",          "BOX" },
-        { "TEXT",         "IG_TEXT",          "TEXT_BIND" },
-        { "TEXT_BIND",    "IG_TEXT_BIND",     "TEXT" },
-        { "PROSE",        "IG_PROSE",         "TEXT" },
-        { "ICON",         "IG_ICON",          "ICON_BUTTON" },
-        { "BUTTON",       "IG_BUTTON",        "ICON_BUTTON" },
-        { "ICON_BUTTON",  "IG_ICON_BUTTON",   "BUTTON" },
-        { "SLIDER",       "IG_SLIDER",        "TOGGLE" },
-        { "TOGGLE",       "IG_TOGGLE_SWITCH", "SLIDER" },
-        { "BADGE",        "IG_BADGE",         "CARD" },
-        { "SHOW",         "IG_SHOW",          "SWITCH" },
-        { "SWITCH",       "IG_SWITCH",        "MATCH" },
-        { "MATCH",        "IG_MATCH",         "SWITCH" },
-        { "FOR",          "IG_FOR",           "SHOW" },
-        { "BATCH",        "IG_BATCH",         "UNTRACK" },
-        { "UNTRACK",      "IG_UNTRACK",       "BATCH" },
-        { "rem",          "ig_rem",           "pad_rem" },
-        { "px",           "ig_px",            "rem" },
-        { "pct",          "ig_pct",           "rem" },
-        { "grow",         "ig_grow",          "pct" },
-        { "pad_rem",      "ig_pad_rem",       "pad_xy_rem" },
-        { "pad_xy_rem",   "ig_pad_xy_rem",    "pad_trbl_rem" },
-        { "pad_trbl_rem", "ig_pad_trbl_rem",  "pad_rem" },
+        { "MOUNT",            "IG_MOUNT",             "MOUNT_WIN" },
+        { "MOUNT_WIN",        "IG_MOUNT",             "ig_win_root" },
+        { "INTO",             "IG_INTO",              "MOUNT" },
+        { "STATE",            "ig_scope_calloc",      "ig_scope_alloc" },
+        { "DIVIDER",          "IG_BOX",               "BOX" },
+        { "SPACER",           "IG_SPACER",            "ROW" },
+        { "APP_MAIN",         "ig_app_run",           "ig_app_desc_t" },
+        { "BOX",              "IG_BOX",               "ROW" },
+        { "ROW",              "IG_ROW",               "COL" },
+        { "COL",              "IG_COL",               "ROW" },
+        { "GRID",             "IG_GRID",              "BOX" },
+        { "SCROLL",           "IG_SCROLL",            "BOX" },
+        { "CARD",             "IG_CARD",              "BOX" },
+        { "ACCORDION",        "IG_ACCORDION",         "CARD" },
+        { "MODAL",            "IG_MODAL",             "DRAWER" },
+        { "DRAWER",           "IG_DRAWER",            "MODAL" },
+        { "POPOVER",          "IG_POPOVER",           "MODAL" },
+        { "TEXT",             "IG_TEXT",              "TEXT_BIND" },
+        { "TEXT_BIND",        "IG_TEXT_BIND",         "TEXT" },
+        { "PROSE",            "IG_PROSE",             "TEXT" },
+        { "ICON",             "IG_ICON",              "ICON_BUTTON" },
+        { "IMAGE",            "IG_IMAGE",             "ICON" },
+        { "BUTTON",           "IG_BUTTON",            "ICON_BUTTON" },
+        { "ICON_BUTTON",      "IG_ICON_BUTTON",       "BUTTON" },
+        { "BADGE",            "IG_BADGE",             "CARD" },
+        { "CHIP_FLOW",        "IG_CHIP_FLOW",         "BADGE" },
+        { "CHECKBOX",         "IG_CHECKBOX",          "TOGGLE" },
+        { "TOGGLE_SWITCH",    "IG_TOGGLE_SWITCH",     "TOGGLE" },
+        { "TOGGLE",           "IG_TOGGLE_SWITCH",     "SLIDER" },
+        { "RADIO_GROUP",      "IG_RADIO_GROUP",       "SEGMENTED" },
+        { "SLIDER",           "IG_SLIDER",            "SLIDER_V" },
+        { "SLIDER_V",         "IG_SLIDER_V",          "SLIDER" },
+        { "TABS",             "IG_TABS",              "SEGMENTED" },
+        { "SEGMENTED",        "IG_SEGMENTED",         "TABS" },
+        { "SELECT",           "IG_SELECT",            "POPOVER" },
+        { "PROGRESS_BAR",     "IG_PROGRESS_BAR",      "PROGRESS_RING" },
+        { "PROGRESS_RING",    "IG_PROGRESS_RING",     "PROGRESS_BAR" },
+        { "BREADCRUMBS",      "IG_BREADCRUMBS",       "NAV_MENU" },
+        { "NAV_MENU",         "IG_NAV_MENU",          "TABS" },
+        { "TEXTFIELD",        "IG_TEXTFIELD",         "TEXTAREA" },
+        { "TEXTAREA",         "IG_TEXTAREA",          "TEXTFIELD" },
+        { "CODE_EDITOR",      "IG_CODE_EDITOR",       "CODE_BLOCK" },
+        { "CODE_BLOCK",       "IG_CODE_BLOCK",        "SHELL_CMD" },
+        { "SHELL_CMD",        "IG_SHELL_CMD",         "CODE_BLOCK" },
+        { "SPLIT_PANE",       "IG_SPLIT_PANE",        "SCROLL" },
+        { "KV_ROW",           "IG_KV_ROW",            "TABLE" },
+        { "TABLE",            "IG_TABLE",             "VLIST" },
+        { "SPARKLINE",        "IG_SPARKLINE",         "TABLE" },
+        { "SHADER_CANVAS",    "IG_SHADER_CANVAS",     "ig_shader_register" },
+        { "SHADER_CANVAS_IN", "IG_SHADER_CANVAS_IN",  "SHADER_CANVAS" },
+        { "VLIST",            "IG_VLIST",             "FOR" },
+        { "TREE",             "IG_TREE",              "DND_LIST" },
+        { "DND_LIST",         "IG_DND_LIST",          "TREE" },
+        { "SHOW",             "IG_SHOW",              "SWITCH" },
+        { "REACTIVE_SLOT",    "IG_REACTIVE_SLOT",     "SHOW" },
+        { "SWITCH",           "IG_SWITCH",            "MATCH" },
+        { "MATCH",            "IG_MATCH",             "MATCH_DEFAULT" },
+        { "MATCH_DEFAULT",    "IG_MATCH_DEFAULT",     "SWITCH" },
+        { "FOR",              "IG_FOR",               "VLIST" },
+        { "BATCH",            "IG_BATCH",             "UNTRACK" },
+        { "UNTRACK",          "IG_UNTRACK",           "BATCH" },
+        { "FROM_BP",          "IG_FROM_BP",           "UNTIL_BP" },
+        { "UNTIL_BP",         "IG_UNTIL_BP",          "FROM_BP" },
+        { "BELOW_BP",         "IG_BELOW_BP",          "FROM_BP" },
+        { "rem",              "ig_rem",               "pad_rem" },
+        { "px",               "ig_px",                "rem" },
+        { "pct",              "ig_pct",               "rem" },
+        { "fr",               "ig_fr",                "rem" },
+        { "grow",             "ig_grow",              "pct" },
+        { "fit",              "ig_fit",               "grow" },
+        { "pad_rem",          "ig_pad_rem",           "pad_xy_rem" },
+        { "pad_xy_rem",       "ig_pad_xy_rem",        "pad_trbl_rem" },
+        { "pad_trbl_rem",     "ig_pad_trbl_rem",      "pad_rem" },
     };
     const int n_sl = (int)(sizeof(k_short_links) / sizeof(k_short_links[0]));
 

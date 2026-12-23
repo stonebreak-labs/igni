@@ -28,14 +28,14 @@ SolidJS-style fine-grained signals, scope-owned memory, Flexbox & CSS Grid, and 
 ## 🖥️ Platform Support & `v0.2.0` Status
 
 - **Works today:** Linux desktop (Wayland + Vulkan 1.1+) and modern browsers (freestanding WebAssembly + WebGPU with automatic WebGL2 fallback).
-- **In progress (`v0.2.0` / `1.0`):** Native Windows (Win32 + Vulkan/D3D12), macOS (Cocoa + Metal), GPU raster image widget (`IG_IMAGE`), and native OS screen-reader bridges (AT-SPI2 / UIA / NSAccessibility). See [ROADMAP.md](ROADMAP.md).
+- **In progress (`v0.3.0` / `1.0`):** Native Windows (Win32 + Vulkan/D3D12), macOS (Cocoa + Metal), GPU raster image widget (`IMAGE`), and native OS screen-reader bridges (AT-SPI2 / UIA / NSAccessibility). See [ROADMAP.md](ROADMAP.md).
 
 ## ⚡ What Makes It Different
 
 - **Fine-grained retained signals instead of per-frame rebuilds:** Unlike immediate-mode libraries (Dear ImGui, Raylib) that re-run layout and widget construction every frame, Igni mounts views once into flat Struct-of-Arrays pools. Updating a slider, progress fill, color, or theme mutates only the affected leaf with zero layout passes.
-- **Scope-owned memory (`ig_scope_alloc`):** Every window, conditional branch (`IG_SHOW`), and keyed list row (`IG_FOR`) owns a reactive scope. Unmounting a view frees its nodes, signals, memos, event listeners, and `ig_scope_alloc` state in one sweep via 32-bit generational handles — no per-widget `free()` and no dangling callbacks.
-- **One `.c` file to native Linux and freestanding WASM (Thin-Host law):** Write one `main()` with `ig_app_run()` and zero `#ifdef __wasm__` guards. Both Wayland+Vulkan and browser WebGPU/WebGL2 share one pure-C11 core for touch drag & inertial scroll momentum (`ig_input_touch_*`), physical-pixel fractional-DPI text parity, and universal portal-root containment.
-- **Batteries included in plain C11:** Owned Flexbox, Flex-Wrap, and CSS Grid layout in `rem`; 40 retained widgets (including `IG_PROSE` optically scaled inline code chips and proportional `IG_TEXTAREA`); growable UTF-8 gap-buffer text/code editor; 100k-row virtualized list; OLED-calibrated grayscale typography (HarfBuzz + FreeType); custom GPU fragment shaders (`IG_SHADER_CANVAS`); and built-in WCAG/overflow/portal auditing.
+- **Scope-owned memory (`STATE` / `ig_scope_alloc`):** Every window, conditional branch (`SHOW`), and keyed list row (`FOR`) owns a reactive scope. Unmounting a view frees its nodes, signals, memos, event listeners, and scope-allocated state in one sweep via 32-bit generational handles — no per-widget `free()` and no dangling callbacks.
+- **One `.c` file to native Linux and freestanding WASM (Thin-Host law):** Write one `main()` with `APP_MAIN(...)` / `ig_app_run()` and zero `#ifdef __wasm__` guards. Both Wayland+Vulkan and browser WebGPU/WebGL2 share one pure-C11 core for touch drag & inertial scroll momentum (`ig_input_touch_*`), physical-pixel fractional-DPI text parity, and universal portal-root containment.
+- **Batteries included in plain C11:** Owned Flexbox, Flex-Wrap, and CSS Grid layout in `rem`; 40 retained widgets (including `PROSE` optically scaled inline code chips and proportional `TEXTAREA`); growable UTF-8 gap-buffer text/code editor; 100k-row virtualized list; OLED-calibrated grayscale typography (HarfBuzz + FreeType); custom GPU fragment shaders (`SHADER_CANVAS`); and built-in WCAG/overflow/portal auditing.
 
 <a id="quick-start"></a>
 ## 🚀 Quick Start
@@ -84,7 +84,7 @@ PKG_CONFIG_PATH="$HOME/.local/lib/pkgconfig" \
 
 ### Minimal Pure-C11 App (Native Linux & WebAssembly)
 
-*Uses the opt-in `<igni/short.h>` struct-free syntax (`STATE`, `MOUNT_WIN`, `BOX`, `COL`, `SLIDER`, `DIVIDER()`, `BUTTON`, `APP_MAIN`, `rem()`, `pad_rem()` — automatically wrapping `&(ig_*_t){ ... }` in pure ISO C11). Include `<igni/igni.h>` alone in headers for the 100% collision-free `IG_*` / `ig_*` ABI, or `#define IG_SHORT_NAMES` before `#include <igni/igni.h>`.*
+*Uses `<igni/short.h>` for view code; include `<igni/igni.h>` in shared headers for the prefixed `IG_*` ABI.*
 
 ```c
 #include <igni/short.h>
@@ -137,7 +137,7 @@ make -j musl-tools    # Static zero-dependency CLI -> bin/musl/igni (354 KB)
 
 Start by reading the 4 bundled engineering skills in `skills/`:
 - **[igni-craft](skills/igni-craft/SKILL.md)** — `igni workbench`-first co-development, reactive signals, `rem` layout, portal containment, WCAG 2.2 AA+, OLED physical-pixel typography
-- **[igni-components](skills/igni-components/SKILL.md)** — all 40 widgets (`IG_PROSE`, `IG_TEXTAREA`, custom shaders, keyboard contracts)
+- **[igni-components](skills/igni-components/SKILL.md)** — all 40 widgets (`PROSE`, `TEXTAREA`, custom shaders, keyboard contracts)
 - **[igni-testing](skills/igni-testing/SKILL.md)** — zero-browser `igni` CLI loop (`verify --dpi`, native `touch-swipe`, `ctl`, Workbench review pins)
 - **[igni-backends](skills/igni-backends/SKILL.md)** — Thin-Host law, `ig_backend_vtable_t`, GPU capability tiering, porting
 

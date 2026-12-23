@@ -31,7 +31,7 @@ static const site_comp_catalog_item_t g_comp_catalog[SITE_COMP_CATALOG_MAX] = {
     { "TextArea",          "Text & Code",   6u, "Soft-Wrap",  "Soft-wrapping proportional multi-line text area backed by growable UTF-8 gap-buffer ig_doc_t.", IG_ICON_CODE },
     /* Layout & Navigation (Page 7: layout-nav) */
     { "Responsive Nav Menu","Layout & Nav", 7u, "Hamburger",  "Single-row inline nav tabs that swap cleanly to an accessible Hamburger menu below collapse_rem.", IG_ICON_MENU },
-    { "Tabs",              "Layout & Nav",  7u, "ARIA Tabs",  "Active-indicator tab bar switching IG_SWITCH scopes cleanly on selection.",   IG_ICON_LAYERS },
+    { "Tabs",              "Layout & Nav",  7u, "ARIA Tabs",  "Active-indicator tab bar switching SWITCH scopes cleanly on selection.",   IG_ICON_LAYERS },
     { "Breadcrumbs",       "Layout & Nav",  7u, "Path Trail", "Interactive hierarchical path strip with click callbacks per segment.",        IG_ICON_CHEVRON_RIGHT },
     { "Accordion",         "Layout & Nav",  7u, "Scope-Safe", "Collapsible disclosure panel backed by a bool signal and clean scope swap.",   IG_ICON_CHEVRON_DOWN },
     { "Chip Flow",         "Layout & Nav",  7u, "Flex-Wrap",  "Variable-count wrapping filter pill strip with zero horizontal overflow.",     IG_ICON_MENU },
@@ -61,7 +61,7 @@ static const site_comp_catalog_item_t g_comp_catalog[SITE_COMP_CATALOG_MAX] = {
 
 static const site_comp_prop_t g_props_buttons[] = {
     { "label",      "const char *",      "NULL",            "Visible button text (also used as default a11y label)." },
-    { "a11y_label", "const char *",      "label",           "Explicit accessibility name; required for IG_ICON_BUTTON." },
+    { "a11y_label", "const char *",      "label",           "Explicit accessibility name; required for ICON_BUTTON." },
     { "variant",    "ig_btn_variant_t", "IG_BTN_SURFACE", "SOLID, TINTED, SURFACE, OUTLINE, GHOST, or DANGER." },
     { "icon",       "ig_icon_t",        "IG_ICON_NONE",   "Optional crisp 2D vector icon rendered beside the label." },
     { "disabled",   "bool",              "false",           "Blocks pointer/keyboard activation and sets A11Y_DISABLED." },
@@ -124,12 +124,12 @@ static const site_comp_prop_t g_props_textarea[] = {
 };
 
 static const site_comp_prop_t g_props_layout[] = {
-    { "items",          "const ig_nav_item_t *","required",      "Navigation entries (label, icon, optional shortcut, on_select) for IG_NAV_MENU." },
-    { "collapse_rem",   "float",                "0 (uses bp)",    "Exact rem threshold below which IG_NAV_MENU swaps to Hamburger (e.g. 72.0f)." },
-    { "show_from_bp",   "ig_bp_rule_t",        "IG_BP_ANY",     "IG_FROM_BP(bp) / IG_UNTIL_BP(bp) / IG_BELOW_BP(bp) declarative responsive rules." },
+    { "items",          "const ig_nav_item_t *","required",      "Navigation entries (label, icon, optional shortcut, on_select) for NAV_MENU." },
+    { "collapse_rem",   "float",                "0 (uses bp)",    "Exact rem threshold below which NAV_MENU swaps to Hamburger (e.g. 72.0f)." },
+    { "show_from_bp",   "ig_bp_rule_t",        "IG_BP_ANY",     "FROM_BP(bp) / UNTIL_BP(bp) / BELOW_BP(bp) declarative responsive rules." },
     { "labels",         "const char *const*",   "required",       "Array of labels for Tabs or Chip Flow." },
     { "active",         "ig_sig_t (i32)",      "required",       "Reactive active index for Nav Menu / Tabs / Chip Flow." },
-    { "open",           "ig_sig_t (bool)",     "auto-created",   "Reactive disclosure state for IG_ACCORDION." },
+    { "open",           "ig_sig_t (bool)",     "auto-created",   "Reactive disclosure state for ACCORDION." },
     { "ratio",          "ig_sig_t (f32)",      "0.5f",           "Reactive split ratio clamped within [min_ratio..max_ratio]." },
     { "scroll_y",       "bool",                 "true",           "Enables 144Hz smooth scrolling with zero layout passes." },
 };
@@ -180,13 +180,11 @@ static const site_comp_page_t g_comp_pages[SITE_COMP_COUNT] = {
         .code_snippet =
             "/* Mount once using C11 _Generic typed signals */\n"
             "ig_sig_f32_t gain = ig_tsig_f32(ctx, 0.72f);\n"
-            "IG_CARD(&(ig_card_t){ .title = \"Controls\", .elev = IG_ELEV_1 }) {\n"
-            "    IG_SLIDER(&(ig_slider_t){ .label = \"Gain\", .value = gain.sig });\n"
-            "    IG_PROGRESS_RING(&(ig_progress_ring_t){ .label = \"Load\", .value = gain.sig });\n"
-            "    IG_BUTTON(&(ig_btn_t){\n"
-            "        .label = \"Apply\", .icon = IG_ICON_ZAP,\n"
-            "        .variant = IG_BTN_SOLID, .on_click = on_apply, .ud = app,\n"
-            "    });\n"
+            "CARD(.title = \"Controls\", .elev = IG_ELEV_1) {\n"
+            "    SLIDER(.label = \"Gain\", .value = gain.sig);\n"
+            "    PROGRESS_RING(.label = \"Load\", .value = gain.sig);\n"
+            "    BUTTON(.label = \"Apply\", .icon = IG_ICON_ZAP,\n"
+            "           .variant = IG_BTN_SOLID, .on_click = on_apply, .ud = app);\n"
             "}",
         .kb_contract  = "Tab / Shift+Tab traverses all controls in strict visual reading order. Ctrl+K opens Command Palette, Ctrl+J toggles Vimium Hints, and Ctrl+Shift+I toggles the live Element Inspector.",
         .wcag_contract= "All " IG_BENCH_COMPONENT_COUNT_STR " components satisfy WCAG 2.2 AA+: >= 4.5:1 text contrast (linearized IEC 61966-2-1), >= 24x24 px interactive hit targets, visible 2px keyboard focus rings, and non-empty accessible labels.",
@@ -201,20 +199,16 @@ static const site_comp_page_t g_comp_pages[SITE_COMP_COUNT] = {
         .short_label  = "Buttons & Badges",
         .subtitle     = "Six semantic button variants, square icon actions with mandatory labels, and reactive status badges.",
         .badge        = "6 Variants",
-        .overview     = "IG_BUTTON computes foreground ink automatically via ig_wcag_on_color() across every theme preset. "
-                        "IG_ICON_BUTTON enforces WCAG 2.5.8 minimum target sizing and accessible naming, while IG_BADGE binds directly to static or reactive strings.",
+        .overview     = "BUTTON computes foreground ink automatically via ig_wcag_on_color() across every theme preset. "
+                        "ICON_BUTTON enforces WCAG 2.5.8 minimum target sizing and accessible naming, while BADGE binds directly to static or reactive strings.",
         .code_title   = "components/buttons_example.c",
         .code_snippet =
-            "IG_ROW(&(ig_row_t){ .gap = ig_rem(0.5f), .wrap = true }) {\n"
-            "    IG_BUTTON(&(ig_btn_t){\n"
-            "        .label = \"Publish\", .icon = IG_ICON_ZAP,\n"
-            "        .variant = IG_BTN_SOLID, .on_click = on_publish, .ud = app,\n"
-            "    });\n"
-            "    IG_ICON_BUTTON(&(ig_icon_btn_t){\n"
-            "        .icon = IG_ICON_COPY, .a11y_label = \"Copy snippet\",\n"
-            "        .variant = IG_BTN_SURFACE, .on_click = on_copy, .ud = app,\n"
-            "    });\n"
-            "    IG_BADGE(&(ig_badge_t){ .text = \"ISO C11\", .tone = IG_TONE_SUCCESS });\n"
+            "ROW(.gap = rem(0.5f), .wrap = true) {\n"
+            "    BUTTON(.label = \"Publish\", .icon = IG_ICON_ZAP,\n"
+            "           .variant = IG_BTN_SOLID, .on_click = on_publish, .ud = app);\n"
+            "    ICON_BUTTON(.icon = IG_ICON_COPY, .a11y_label = \"Copy snippet\",\n"
+            "                .variant = IG_BTN_SURFACE, .on_click = on_copy, .ud = app);\n"
+            "    BADGE(.text = \"ISO C11\", .tone = IG_TONE_SUCCESS);\n"
             "}",
         .kb_contract  = "Tab focuses button; Enter or Space triggers on_click. Disabled buttons are skipped during keyboard activation and expose IG_A11Y_STATE_DISABLED.",
         .wcag_contract= "Solid/Danger ink uses exact linear luminance crossover (L ~ 0.19) for >= 4.5:1 contrast. Icon buttons enforce >= 24x24 px hit area and require a11y_label.",
@@ -234,15 +228,11 @@ static const site_comp_page_t g_comp_pages[SITE_COMP_COUNT] = {
         .code_title   = "components/selection_example.c",
         .code_snippet =
             "static const char *const k_modes[3] = { \"Vulkan\", \"WebGPU\", \"Static musl\" };\n"
-            "IG_CHECKBOX(&(ig_checkbox_t){ .label = \"4x MSAA Vectors\", .checked = msaa_sig });\n"
-            "IG_TOGGLE_SWITCH(&(ig_switch_t){ .label = \"OLED Grayscale\", .checked = oled_sig });\n"
-            "IG_RADIO_GROUP(&(ig_radio_group_t){\n"
-            "    .options = k_modes, .count = 3u, .selected = mode_sig, .horizontal = true,\n"
-            "});\n"
-            "IG_SEGMENTED(&(ig_segmented_t){ .labels = k_modes, .count = 3u, .active = seg_sig });\n"
-            "IG_SELECT(&(ig_select_t){\n"
-            "    .label = \"Target\", .options = k_modes, .count = 3u, .selected = sel_sig,\n"
-            "});",
+            "CHECKBOX(.label = \"4x MSAA Vectors\", .checked = msaa_sig);\n"
+            "TOGGLE(.label = \"OLED Grayscale\", .checked = oled_sig);\n"
+            "RADIO_GROUP(.options = k_modes, .count = 3u, .selected = mode_sig, .horizontal = true);\n"
+            "SEGMENTED(.labels = k_modes, .count = 3u, .active = seg_sig);\n"
+            "SELECT(.label = \"Target\", .options = k_modes, .count = 3u, .selected = sel_sig);",
         .kb_contract  = "Space/Enter toggles Checkbox & Switch; Left/Right or Up/Down navigates Radio Group and Segmented Control; Enter/Space opens Select popup and Escape dismisses it.",
         .wcag_contract= "Exposes CHECKBOX, SWITCH, RADIO, TAB, and COMBOBOX roles with live CHECKED, SELECTED, and EXPANDED accessibility state flags.",
         .props        = g_props_selection,
@@ -261,14 +251,10 @@ static const site_comp_page_t g_comp_pages[SITE_COMP_COUNT] = {
         .code_title   = "components/sliders_example.c",
         .code_snippet =
             "ig_sig_f32_t level = ig_tsig_f32(ctx, 0.68f);\n"
-            "IG_SLIDER(&(ig_slider_t){ .label = \"Master Gain\", .value = level.sig, .step = 0.05f });\n"
-            "IG_SLIDER_V(&(ig_slider_v_t){ .label = \"Fader\", .value = level.sig, .h = ig_rem(8.0f) });\n"
-            "IG_PROGRESS_BAR(&(ig_progress_t){\n"
-            "    .label = \"Output\", .value = level.sig, .tone = IG_TONE_ACCENT,\n"
-            "});\n"
-            "IG_PROGRESS_RING(&(ig_progress_ring_t){\n"
-            "    .label = \"Ring\", .value = level.sig, .size_rem = 4.2f,\n"
-            "});",
+            "SLIDER(.label = \"Master Gain\", .value = level.sig, .step = 0.05f);\n"
+            "SLIDER_V(.label = \"Fader\", .value = level.sig, .h = rem(8.0f));\n"
+            "PROGRESS_BAR(.label = \"Output\", .value = level.sig, .tone = IG_TONE_ACCENT);\n"
+            "PROGRESS_RING(.label = \"Ring\", .value = level.sig, .size_rem = 4.2f);",
         .kb_contract  = "Horizontal Slider responds to Left/Right, PageUp/PageDown, Home/End. Vertical Slider responds to Up/Down, Home/End. Dragging captures pointer until release.",
         .wcag_contract= "Publishes SLIDER and PROGRESSBAR roles with live numeric value_num, value_min, and value_max ranges plus >= 3:1 track/indicator contrast.",
         .props        = g_props_sliders,
@@ -284,27 +270,19 @@ static const site_comp_page_t g_comp_pages[SITE_COMP_COUNT] = {
         .badge        = "Gap Buffer",
         .overview     = "Powered by ig_doc_t — a growable UTF-8 gap buffer (no 4 KB cap) with incremental line indexing, mouse drag/word/line "
                         "selection, 2px analytical SDF caret (zero '|' string hacks), IME preedit underline, clipboard, and coalesced Undo/Redo. "
-                        "IG_CODE_EDITOR supports .wrap = true (soft line wrapping with blank continuation gutters and zero horizontal scrollbar), "
+                        "CODE_EDITOR supports .wrap = true (soft line wrapping with blank continuation gutters and zero horizontal scrollbar), "
                         ".compact = true (IG_TYPE_CODE_SM 0.785rem density, 1.38x line height, slim 2-digit gutter), and .flush = true (zero-radius edge-to-edge card embedding).",
         .code_title   = "components/text_inputs_example.c",
         .code_snippet =
-            "IG_TEXTFIELD(&(ig_textfield_t){\n"
-            "    .doc = field_doc, .value_sig = query.sig,\n"
-            "    .placeholder = \"Filter components...\", .a11y_label = \"Search input\",\n"
-            "});\n"
-            "IG_CODE_EDITOR(&(ig_editor_t){\n"
-            "    .doc = src_doc, .lang = IG_LANG_C11, .line_numbers = true,\n"
-            "    .wrap = true, .compact = true, .flush = true,\n"
-            "    .w = ig_pct(100.0f), .h = ig_rem(11.0f), .a11y_label = \"C11 editor\",\n"
-            "});\n"
-            "IG_CODE_BLOCK(&(ig_code_block_t){\n"
-            "    .title = \"snippet.c\", .code = src, .lang = IG_LANG_C11,\n"
-            "    .copy_button = true, .show_copy_toast = true,\n"
-            "});\n"
-            "IG_SHELL_CMD(&(ig_shell_cmd_t){\n"
-            "    .cmd = \"igni verify --bin ./app --view default:\",\n"
-            "    .desc = \"Run parallel viewport & WCAG verification matrix.\",\n"
-            "});",
+            "TEXTFIELD(.doc = field_doc, .value_sig = query.sig,\n"
+            "          .placeholder = \"Filter components...\", .a11y_label = \"Search input\");\n"
+            "CODE_EDITOR(.doc = src_doc, .lang = IG_LANG_C11, .line_numbers = true,\n"
+            "            .wrap = true, .compact = true, .flush = true,\n"
+            "            .w = pct(100.0f), .h = rem(11.0f), .a11y_label = \"C11 editor\");\n"
+            "CODE_BLOCK(.title = \"snippet.c\", .code = src, .lang = IG_LANG_C11,\n"
+            "           .copy_button = true, .show_copy_toast = true);\n"
+            "SHELL_CMD(.cmd = \"igni verify --bin ./app --view default:\",\n"
+            "          .desc = \"Run parallel viewport & WCAG verification matrix.\");",
         .kb_contract  = "Arrows, Ctrl+Left/Right word jump, Shift+Arrows selection, Home/End, Ctrl+A/C/X/V, Ctrl+Z/Y undo/redo, double-click word & triple-click line select. Single-key app shortcuts auto-suppress while focused.",
         .wcag_contract= "All C11 syntax token colors are calibrated per theme to >= 4.5:1 contrast. Crisp 2px SDF caret renders on physical pixel boundaries with zero color fringing.",
         .props        = g_props_text,
@@ -315,22 +293,20 @@ static const site_comp_page_t g_comp_pages[SITE_COMP_COUNT] = {
         .slug         = "prose",
         .category     = "Text & Code",
         .title        = "Prose (Inline Code Chips)",
-        .short_label  = "Prose (IG_PROSE)",
+        .short_label  = "Prose (PROSE)",
         .subtitle     = "Proportional UTF-8 prose with 88% optical inline backtick code chips, reserved pill insets, and clickable Quick-Doc links.",
         .badge        = "88% Chips",
-        .overview     = "IG_PROSE parses inline `backtick` tokens in pure C11 with zero templating DSL, rendering monospace chips at 88% optical scale "
+        .overview     = "PROSE parses inline `backtick` tokens in pure C11 with zero templating DSL, rendering monospace chips at 88% optical scale "
                         "(ig_span_font_px) with reserved inner padding plus outer breathing gaps (ig_span_pill_insets) so adjacent punctuation "
                         "never collides with pill edges. Optional resolve_link / on_link_click callbacks wire clickable API Quick-Doc popovers.",
         .code_title   = "components/prose_example.c",
         .code_snippet =
-            "IG_PROSE(&(ig_prose_t){\n"
-            "    .text          = \"Call `ig_scope_alloc()` inside `on_mount()` for zero-leak state.\",\n"
-            "    .role          = IG_TYPE_BODY,\n"
-            "    .fg_tok        = IG_TOK_FG_SECONDARY,\n"
-            "    .resolve_link  = resolve_api_symbol,\n"
-            "    .on_link_click = open_quick_doc,\n"
-            "    .ud            = app,\n"
-            "});",
+            "PROSE(.text          = \"Call `ig_scope_alloc()` inside `on_mount()` for zero-leak state.\",\n"
+            "      .role          = IG_TYPE_BODY,\n"
+            "      .fg_tok        = IG_TOK_FG_SECONDARY,\n"
+            "      .resolve_link  = resolve_api_symbol,\n"
+            "      .on_link_click = open_quick_doc,\n"
+            "      .ud            = app);",
         .kb_contract  = "Drag-selectable and copyable by default (Ctrl+C). Clickable code chips expose pointer cursor and invoke on_link_click with their resolved link_id.",
         .wcag_contract= "ig_audit_window() checks every inline code-chip span for >= 4.5:1 WCAG AA contrast against its pill background across all Dark and Light presets.",
         .props        = g_props_prose,
@@ -341,24 +317,22 @@ static const site_comp_page_t g_comp_pages[SITE_COMP_COUNT] = {
         .slug         = "textarea",
         .category     = "Text & Code",
         .title        = "TextArea (Soft-Wrapping Multi-Line Input)",
-        .short_label  = "TextArea (IG_TEXTAREA)",
+        .short_label  = "TextArea (TEXTAREA)",
         .subtitle     = "Proportional multi-line soft-wrapping text area backed by growable UTF-8 gap-buffer ig_doc_t.",
         .badge        = "Soft-Wrap",
-        .overview     = "IG_TEXTAREA provides soft-wrapping multi-line text editing for comments, notes, and prompts without fixed 4 KB caps. "
+        .overview     = "TEXTAREA provides soft-wrapping multi-line text editing for comments, notes, and prompts without fixed 4 KB caps. "
                         "It grows smoothly between min_rows and max_rows before scrolling, shares ig_doc_t undo/redo, clipboard, IME preedit, "
                         "and crisp 2px physical-pixel SDF carets, and auto-owns its document when .doc is omitted.",
         .code_title   = "components/textarea_example.c",
         .code_snippet =
-            "IG_TEXTAREA(&(ig_textarea_t){\n"
-            "    .value_sig       = note_sig.sig,\n"
-            "    .placeholder     = \"Write review feedback...\",\n"
-            "    .a11y_label      = \"Review comment\",\n"
-            "    .min_rows        = 3u,\n"
-            "    .max_rows        = 6u,\n"
-            "    .submit_on_enter = true,\n"
-            "    .on_submit       = on_post_comment,\n"
-            "    .ud              = app,\n"
-            "});",
+            "TEXTAREA(.value_sig       = note_sig.sig,\n"
+            "         .placeholder     = \"Write review feedback...\",\n"
+            "         .a11y_label      = \"Review comment\",\n"
+            "         .min_rows        = 3u,\n"
+            "         .max_rows        = 6u,\n"
+            "         .submit_on_enter = true,\n"
+            "         .on_submit       = on_post_comment,\n"
+            "         .ud              = app);",
         .kb_contract  = "Arrows, Shift+Arrows, Ctrl+Left/Right word jump, Home/End, Ctrl+A/C/X/V, Ctrl+Z/Y undo/redo. Enter submits and Shift+Enter inserts a newline when submit_on_enter=true; otherwise Enter inserts a newline and Ctrl+Enter submits.",
         .wcag_contract= "Exposes IG_A11Y_ROLE_TEXTBOX with required a11y_label, visible 2px focus ring, >= 4.5:1 text contrast, and physical-pixel caret alignment at 1.0x/1.25x/1.5x DPI.",
         .props        = g_props_textarea,
@@ -373,21 +347,19 @@ static const site_comp_page_t g_comp_pages[SITE_COMP_COUNT] = {
         .subtitle     = "Responsive Hamburger Nav Menu, Declarative Breakpoints, Tabs, Breadcrumbs, Accordions, Chip Flow, Split Panes & Scroll.",
         .badge        = "Flex + Grid",
         .overview     = "Built directly atop Igni's owned DOD Flexbox, Flex-Wrap, and CSS Grid solver. Declarative breakpoint rules "
-                        "(IG_FROM_BP / IG_UNTIL_BP / IG_BELOW_BP) and IG_NAV_MENU adapt live across 310px..2560px viewports and 100%..200% zoom.",
+                        "(FROM_BP / UNTIL_BP / BELOW_BP) and NAV_MENU adapt live across 310px..2560px viewports and 100%..200% zoom.",
         .code_title   = "components/layout_nav_example.c",
         .code_snippet =
-            "IG_NAV_MENU(&(ig_nav_menu_spec_t){\n"
-            "    .items = nav_items, .item_count = 4u, .active_sig = tab_sig,\n"
-            "    .collapse_rem = 58.0f, .show_active_pill = true,\n"
-            "});\n"
-            "IG_BADGE(&(ig_badge_t){ .text = \"MD+\", .show_from_bp = IG_FROM_BP(IG_BP_MD) });\n"
-            "IG_ROW(&(ig_row_t){ .gap = ig_rem(0.75f), .stack_below_bp = IG_BELOW_BP(IG_BP_MD) }) { ... }\n"
-            "IG_TABS(&(ig_tabs_t){ .labels = tabs, .count = 3u, .active = tab_sig });\n"
-            "IG_BREADCRUMBS(&(ig_breadcrumbs_t){ .items = crumbs, .count = 3u, .on_click = on_crumb });\n"
-            "IG_ACCORDION(&(ig_accordion_t){ .title = \"Details\", .open = acc_sig }) {\n"
-            "    IG_TEXT(\"Scope-owned disclosure body.\", &(ig_text_t){ .wrap = true });\n"
+            "NAV_MENU(.items = nav_items, .item_count = 4u, .active_sig = tab_sig,\n"
+            "         .collapse_rem = 58.0f, .show_active_pill = true);\n"
+            "BADGE(.text = \"MD+\", .show_from_bp = FROM_BP(IG_BP_MD));\n"
+            "ROW(.gap = rem(0.75f), .stack_below_bp = BELOW_BP(IG_BP_MD)) { /* ... */ }\n"
+            "TABS(.labels = tabs, .count = 3u, .active = tab_sig);\n"
+            "BREADCRUMBS(.items = crumbs, .count = 3u, .on_click = on_crumb);\n"
+            "ACCORDION(.title = \"Details\", .open = acc_sig) {\n"
+            "    TEXT(\"Scope-owned disclosure body.\", .wrap = true);\n"
             "}",
-        .kb_contract  = "IG_NAV_MENU supports Enter/Space/Down to open Hamburger menu, Up/Down/Home/End inside menu, Escape to close & restore focus, and non-modal Tab-out. Left/Right moves between Tabs.",
+        .kb_contract  = "NAV_MENU supports Enter/Space/Down to open Hamburger menu, Up/Down/Home/End inside menu, Escape to close & restore focus, and non-modal Tab-out. Left/Right moves between Tabs.",
         .wcag_contract= "Breakpoint-hidden nodes are excluded from layout, painting, hit-testing, Tab traversal, and ARIA so zero hidden focus traps can ever exist.",
         .props        = g_props_layout,
         .prop_count   = (uint32_t)(sizeof(g_props_layout) / sizeof(g_props_layout[0])),
@@ -404,15 +376,11 @@ static const site_comp_page_t g_comp_pages[SITE_COMP_COUNT] = {
                         "(" IG_BENCH_VSCROLL_US_STR " scroll), while Sparklines render crisp normalized-viewBox 2D vectors and Tables sort live in pure C11.",
         .code_title   = "components/data_views_example.c",
         .code_snippet =
-            "IG_KV_ROW(&(ig_kv_row_t){ .key = \"Core WASM\", .value = \"" IG_BENCH_CORE_WASM_RAW_STR " (" IG_BENCH_CORE_WASM_BR_STR " br)\", .tone = IG_TONE_SUCCESS });\n"
-            "IG_TABLE(&(ig_table_t){\n"
-            "    .cols = cols, .col_count = 3u, .cells = cells, .row_count = 4u,\n"
-            "    .sort_col = sort_sig, .sort_asc = asc_sig, .selected_row = sel_sig,\n"
-            "});\n"
-            "IG_SPARKLINE(&(ig_sparkline_t){\n"
-            "    .samples = ring, .count = 16u, .version_sig = ver_sig, .area_fill = true,\n"
-            "});\n"
-            "ig_build_vlist(ctx, &(ig_vlist_t){ .total_count = count_100k, .mount_row = mount_row });",
+            "KV_ROW(.key = \"Core WASM\", .value = \"" IG_BENCH_CORE_WASM_RAW_STR " (" IG_BENCH_CORE_WASM_BR_STR " br)\", .tone = IG_TONE_SUCCESS);\n"
+            "TABLE(.cols = cols, .col_count = 3u, .cells = cells, .row_count = 4u,\n"
+            "      .sort_col = sort_sig, .sort_asc = asc_sig, .selected_row = sel_sig);\n"
+            "SPARKLINE(.samples = ring, .count = 16u, .version_sig = ver_sig, .area_fill = true);\n"
+            "VLIST(.total_count = count_100k, .mount_row = mount_row);",
         .kb_contract  = "Click or Enter on sortable Table headers toggles sort direction; Up/Down navigates Virtual List and Tree rows; Space/Enter expands Tree branches; drag reorders DnD items.",
         .wcag_contract= "Data tables wrap cleanly in horizontal scroll viewports on narrow screens so cells never clip or overlap at 310px @ 20px font.",
         .props        = g_props_data,
@@ -430,12 +398,12 @@ static const site_comp_page_t g_comp_pages[SITE_COMP_COUNT] = {
                         "viewport flip-clamping, Escape dismissal hierarchy, and deterministic scope cleanup.",
         .code_title   = "components/overlays_example.c",
         .code_snippet =
-            "IG_MODAL(&(ig_modal_t){ .title = \"Confirm Action\", .open = modal.sig }) {\n"
-            "    IG_TEXT(\"Focus is trapped inside until Escape or Close.\", &(ig_text_t){ .wrap = true });\n"
-            "    IG_BUTTON(&(ig_btn_t){ .label = \"Close\", .variant = IG_BTN_SOLID, .on_click = close_fn });\n"
+            "MODAL(.title = \"Confirm Action\", .open = modal.sig) {\n"
+            "    TEXT(\"Focus is trapped inside until Escape or Close.\", .wrap = true);\n"
+            "    BUTTON(.label = \"Close\", .variant = IG_BTN_SOLID, .on_click = close_fn);\n"
             "}\n"
-            "IG_DRAWER(&(ig_drawer_t){ .title = \"Inspector Drawer\", .open = drawer.sig }) { /* ... */ }\n"
-            "IG_POPOVER(&(ig_popover_t){ .anchor = btn_node, .open = pop.sig }) { /* ... */ }\n"
+            "DRAWER(.title = \"Inspector Drawer\", .open = drawer.sig) { /* ... */ }\n"
+            "POPOVER(.anchor = btn_node, .open = pop.sig) { /* ... */ }\n"
             "ig_toast_push(ig_win_toasts(ctx, win), \"Saved cleanly\", IG_TONE_SUCCESS, 2000u);",
         .kb_contract  = "Escape follows strict dismissal hierarchy (Hints/Palette -> Context Menu -> Modal -> Drawer -> Popover). Tab traps strictly inside open Modals and restores focus on close.",
         .wcag_contract= "Tooltips and Popovers clamp inside viewport margins automatically; Modals expose IG_A11Y_ROLE_DIALOG + IG_A11Y_STATE_MODAL; Toasts expose IG_A11Y_ROLE_ALERT.",
@@ -448,9 +416,9 @@ static const site_comp_page_t g_comp_pages[SITE_COMP_COUNT] = {
         .category     = "GPU Shaders",
         .title        = "Shader Canvas (Custom GPU Shaders)",
         .short_label  = "Shader Canvas",
-        .subtitle     = "First-class custom fragment shaders running in 4x MSAA linear RGBA16F across Vulkan SPIR-V, WebGPU WGSL, and WebGL2 GLSL ES 3.00.",
+        .subtitle     = "Run custom GPU fragment shaders directly inside any layout container across Vulkan, WebGPU, and WebGL2.",
         .badge        = "144Hz / 0% Idle",
-        .overview     = "IG_SHADER_CANVAS mounts any custom fragment shader directly into the retained scene graph in exact Z-order with "
+        .overview     = "SHADER_CANVAS mounts any custom fragment shader directly into the retained scene graph in exact Z-order with "
                         "Dual Kawase glass, rounded-rect clipping, and 2D affine layers. Uniforms use a locked 512-byte std140 block "
                         "(8 standard vec4s + 24 custom vec4s = 96 floats) updated paint-only via ig_shader_canvas_set_params() with "
                         "layout_passes_delta == 0. Display-rate pacing via ig_on_frame() arms Wayland wl_surface_frame or Browser rAF "
@@ -465,14 +433,14 @@ static const site_comp_page_t g_comp_pages[SITE_COMP_COUNT] = {
             "    .glsl_es300_src   = k_viz_webgl2,\n"
             "});\n"
             "\n"
-            "ig_node_t cv = IG_SHADER_CANVAS(&(ig_shader_canvas_spec_t){\n"
+            "ig_node_t cv = SHADER_CANVAS(\n"
             "    .shader      = sh,\n"
-            "    .w           = ig_pct(100.0f), .h = ig_rem(14.0f),\n"
+            "    .w           = pct(100.0f), .h = rem(14.0f),\n"
             "    .radius_rem  = 0.75f,\n"
             "    .animate_sig = playing_sig,\n"
             "    .on_frame    = on_viz_frame, .on_frame_ud = viz_state,\n"
             "    .a11y_label  = \"Live GPU audio visualizer\",\n"
-            "});\n"
+            ");\n"
             "/* Inside on_viz_frame: paint-only update (layout_passes_delta == 0!) */\n"
             "ig_shader_canvas_set_params(ctx, cv, params_96f, 96u);",
         .kb_contract  = "Decorative canvases (decorative = true) are skipped in Tab order and pointer-transparent (IG_PE_NONE). Interactive canvases with on_click expose IG_A11Y_ROLE_BUTTON, focus ring, and Enter/Space activation.",

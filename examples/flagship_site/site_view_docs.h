@@ -149,10 +149,8 @@ static void docs_on_api_span_click(ig_ctx_t *ctx, ig_node_t node, uint32_t link_
     ig_set(ctx, drt->qd_sym_idx, (int32_t)(link_id - 1u));
 }
 
-static ig_node_t docs_mount_prose(ig_ctx_t *ctx, const char *text,
-                                   ig_type_role_t role, ig_color_tok_t fg_tok) {
-    ig_ctx_t *_ig_ctx = ctx;
-    if (!text) return IG_NODE_NULL;
+static void docs_apply_prose(ig_ctx_t *ctx, ig_node_t tnode, const char *text, docs_rt_t *drt) {
+    if (!ctx || ig_node_is_null(tnode) || !text) return;
 
     char clean[2048];
     ig_text_span_t spans[48];
@@ -201,15 +199,26 @@ static ig_node_t docs_mount_prose(ig_ctx_t *ctx, const char *text,
     }
     clean[out_len] = '\0';
 
-    ig_node_t tnode = IG_TEXT(clean, &(ig_text_t){
+    ig_node_set_text(ctx, tnode, clean);
+    ig_node_set_text_spans(ctx, tnode, sp_cnt > 0u ? spans : NULL, sp_cnt);
+    if (has_api_link && drt) {
+        ig_node_set_span_click(ctx, tnode, docs_on_api_span_click, drt);
+    } else {
+        ig_node_set_span_click(ctx, tnode, NULL, NULL);
+    }
+}
+
+static ig_node_t docs_mount_prose(ig_ctx_t *ctx, const char *text,
+                                   ig_type_role_t role, ig_color_tok_t fg_tok) {
+    ig_ctx_t *_ig_ctx = ctx;
+    if (!text) return IG_NODE_NULL;
+
+    ig_node_t tnode = IG_TEXT("", &(ig_text_t){
         .role = role, .fg_tok = fg_tok, .wrap = true, .selectable = true,
     });
-    if (!ig_node_is_null(tnode) && sp_cnt > 0u) {
-        ig_node_set_text_spans(ctx, tnode, spans, sp_cnt);
-        if (has_api_link) {
-            docs_rt_t *drt = (docs_rt_t *)ig_use_context(ctx, docs_rt_ctx_key());
-            if (drt) ig_node_set_span_click(ctx, tnode, docs_on_api_span_click, drt);
-        }
+    if (!ig_node_is_null(tnode)) {
+        docs_rt_t *drt = (docs_rt_t *)ig_use_context(ctx, docs_rt_ctx_key());
+        docs_apply_prose(ctx, tnode, text, drt);
     }
     return tnode;
 }
@@ -910,7 +919,7 @@ static void doc2_show_branch(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                         .border_w = 0.0f, .radius_rem = 0.45f },
         }) {
             IG_ICON(IG_ICON_CHECK, &(ig_icon_spec_t){ .size_rem = 1.0f, .fg_tok = IG_TOK_SUCCESS_FG });
-            IG_TEXT("IG_SHOW branch mounted in its own owned scope (auto-disposed when hidden).",
+            IG_TEXT("SHOW branch mounted in its own owned scope (auto-disposed when hidden).",
                      &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true });
         }
     }
@@ -1460,7 +1469,7 @@ static void docs_mount_embedded_demo(ig_ctx_t *ctx, site_app_t *app, uint32_t id
                             .role = IG_TYPE_H3, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true,
                         });
                         docs_mount_prose(ctx,
-                            "Toggle Tint flips only this box's color token (`0` layout). Toggle Extra Row swaps an `IG_SHOW` child scope.",
+                            "Toggle Tint flips only this box's color token (`0` layout). Toggle Extra Row swaps a `SHOW` child scope.",
                             IG_TYPE_SMALL, IG_TOK_FG_SECONDARY);
                         IG_SHOW(rt->show_row.sig, doc_mm_mount_extra, NULL, rt);
                     }
@@ -1500,8 +1509,8 @@ static void docs_mount_embedded_demo(ig_ctx_t *ctx, site_app_t *app, uint32_t id
                             .on_click = doc_cart_on_inc_qty, .ud = c,
                         });
                         IG_BUTTON(&(ig_btn_t){
-                            .label = compact ? "Apply Bundle" : "Apply Bundle (IG_BATCH)",
-                            .a11y_label = "Apply Bundle (IG_BATCH)", .icon = IG_ICON_ZAP,
+                            .label = compact ? "Apply Bundle" : "Apply Bundle (BATCH)",
+                            .a11y_label = "Apply Bundle (BATCH)", .icon = IG_ICON_ZAP,
                             .variant = IG_BTN_SOLID, .on_click = doc_cart_on_bundle, .ud = c,
                         });
                         IG_BUTTON(&(ig_btn_t){
@@ -1515,7 +1524,7 @@ static void docs_mount_embedded_demo(ig_ctx_t *ctx, site_app_t *app, uint32_t id
 
             case 5u: /* Ch. 06: control-flow */
                 IG_ROW(&(ig_row_t){ .gap = ig_rem(0.45f), .wrap = true }) {
-                    IG_BUTTON(&(ig_btn_t){ .label = "Toggle IG_SHOW", .variant = IG_BTN_SOLID,
+                    IG_BUTTON(&(ig_btn_t){ .label = "Toggle SHOW", .variant = IG_BTN_SOLID,
                                              .on_click = doc2_on_toggle_show, .ud = app });
                     IG_BUTTON(&(ig_btn_t){ .label = "Add Keyed Row", .icon = IG_ICON_PLUS,
                                              .variant = IG_BTN_SURFACE, .on_click = doc2_on_add_row, .ud = app });
