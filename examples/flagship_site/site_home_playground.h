@@ -1136,6 +1136,7 @@ static void site_home_mount_playground(ig_ctx_t *ctx, site_app_t *app, ig_node_t
             ig_node_t hdr_studio_btn = IG_BUTTON(&(ig_btn_t){
                 .label      = "Open Full Studio \xE2\x86\x92",
                 .a11y_label = "Open Full C11 Studio workspace",
+                .href       = "#/studio",
                 .variant    = IG_BTN_GHOST,
                 .on_click   = home_play_on_open_studio,
                 .ud         = app,

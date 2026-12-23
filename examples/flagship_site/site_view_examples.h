@@ -4548,6 +4548,20 @@ static void ex_on_switch_app(ig_ctx_t *ctx, int32_t idx, void *ud) {
     site_navigate_example((site_app_t *)ud, idx);
 }
 
+static void ex_wire_switcher_hrefs(ig_ctx_t *ctx, ig_node_t seg) {
+    uint32_t ti = 0u;
+    for (ig_node_t ch = ig_node_first_child(ctx, seg);
+         !ig_node_is_null(ch) && ti < SITE_EX_COUNT;
+         ch = ig_node_next_sibling(ctx, ch)) {
+        ig_a11y_info_t info;
+        if (ig_a11y_get_info(ctx, ch, &info) && info.role == IG_A11Y_ROLE_TAB) {
+            char ex_href[48];
+            snprintf(ex_href, sizeof(ex_href), "#/examples/%s", k_site_ex_meta[ti++].slug);
+            ig_a11y_set_href(ctx, ch, ex_href);
+        }
+    }
+}
+
 static void examples_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
     site_app_t *app = (site_app_t *)ud;
     if (!app->examples_inited) {
@@ -4584,7 +4598,7 @@ static void examples_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                 .role   = IG_A11Y_ROLE_TOOLBAR, .a11y_label = "Example application switcher",
             }) {
                 IG_BOX(&(ig_box_t){ .layout = { .show_from_bp = IG_FROM_BP(IG_BP_MD) } }) {
-                    IG_SEGMENTED(&(ig_segmented_t){
+                    ig_node_t seg_wide = IG_SEGMENTED(&(ig_segmented_t){
                         .labels     = k_app_labels_wide,
                         .count      = SITE_EX_COUNT,
                         .active     = app->ex_idx_sig,
@@ -4592,9 +4606,10 @@ static void examples_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                         .on_change  = ex_on_switch_app,
                         .ud         = app,
                     });
+                    ex_wire_switcher_hrefs(ctx, seg_wide);
                 }
                 IG_BOX(&(ig_box_t){ .layout = { .show_until_bp = IG_UNTIL_BP(IG_BP_SM) } }) {
-                    IG_SEGMENTED(&(ig_segmented_t){
+                    ig_node_t seg_compact = IG_SEGMENTED(&(ig_segmented_t){
                         .labels     = k_app_labels_compact,
                         .count      = SITE_EX_COUNT,
                         .active     = app->ex_idx_sig,
@@ -4602,6 +4617,7 @@ static void examples_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                         .on_change  = ex_on_switch_app,
                         .ud         = app,
                     });
+                    ex_wire_switcher_hrefs(ctx, seg_compact);
                 }
             }
 

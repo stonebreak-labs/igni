@@ -266,6 +266,15 @@ static void bench_mount_footnote_with_link(ig_ctx_t *ctx, const char *text, bool
                         .wrap = true, .non_selectable = true,
                     });
                 }
+                {
+                    char link_href[96];
+                    if (link_path[0] == '/') {
+                        snprintf(link_href, sizeof(link_href), "#%s", link_path);
+                    } else {
+                        snprintf(link_href, sizeof(link_href), "%s", link_path);
+                    }
+                    ig_a11y_set_href(ctx, lnk, link_href);
+                }
                 ig_a11y_set_states(ctx, lnk, IG_A11Y_STATE_FOCUSABLE, true);
                 ig_node_on(ctx, lnk, IG_EV_CLICK,         false, bench_on_go_backends,     NULL);
                 ig_node_on(ctx, lnk, IG_EV_KEY_DOWN,      false, bench_on_go_backends_key, NULL);
