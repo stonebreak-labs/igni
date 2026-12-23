@@ -23,17 +23,112 @@ struct wp_cursor_shape_manager_v1;
 struct wp_cursor_shape_device_v1;
 struct zwp_text_input_manager_v3;
 struct zwp_text_input_v3;
+struct zwlr_layer_shell_v1;
+struct zwlr_layer_surface_v1;
+struct wl_shm;
+struct wl_shm_pool;
+struct wl_buffer;
+struct wl_output;
 struct xkb_context;
 struct xkb_keymap;
 struct xkb_state;
 
 #define IG_WL_MAX_WINDOWS   32u
+#define IG_WL_MAX_OUTPUTS   16u
 #define IG_WL_MAX_EXTRA_FDS  8u
 #define IG_WL_CLIP_CAP      8192u
 
-typedef struct ig_wl_backend ig_wl_backend_t;
+typedef struct ig_wl_backend          ig_wl_backend_t;
+typedef struct ig_wl_dismiss_backdrop ig_wl_dismiss_backdrop_t;
 
 typedef void (*ig_wl_fd_fn)(int fd, short revents, void *ud);
+typedef void (*ig_wl_dismiss_fn)(ig_wl_backend_t *be, ig_wl_dismiss_backdrop_t *bd, void *ud);
+
+/* ==================== Monitor Tracking (wl_output v4) ==================== */
+
+typedef struct {
+    bool              active;
+    bool              done;
+    uint32_t          global_name;
+    uint32_t          version;
+    struct wl_output *wl_out;
+    char              name[64];
+    char              description[128];
+    int32_t           scale;
+    int32_t           width;
+    int32_t           height;
+    int32_t           refresh_mhz;
+    int32_t           phys_width_mm;
+    int32_t           phys_height_mm;
+    int32_t           logical_w;
+    int32_t           logical_h;
+    int32_t           x;
+    int32_t           y;
+    int32_t           transform;
+    ig_wl_backend_t  *be;
+} ig_wl_output_info_t;
+
+typedef void (*ig_wl_output_fn)(ig_wl_backend_t *be, const ig_wl_output_info_t *info, void *ud);
+
+/* ==================== Optional wlr-layer-shell-unstable-v1 ==================== */
+
+typedef enum {
+    IG_WL_LAYER_BACKGROUND = 0,
+    IG_WL_LAYER_BOTTOM     = 1,
+    IG_WL_LAYER_TOP        = 2,
+    IG_WL_LAYER_OVERLAY    = 3
+} ig_wl_layer_t;
+
+enum {
+    IG_WL_ANCHOR_NONE   = 0u,
+    IG_WL_ANCHOR_TOP    = 1u << 0,
+    IG_WL_ANCHOR_BOTTOM = 1u << 1,
+    IG_WL_ANCHOR_LEFT   = 1u << 2,
+    IG_WL_ANCHOR_RIGHT  = 1u << 3
+};
+
+typedef enum {
+    IG_WL_KB_NONE      = 0,
+    IG_WL_KB_EXCLUSIVE = 1,
+    IG_WL_KB_ON_DEMAND = 2
+} ig_wl_kb_mode_t;
+
+typedef struct {
+    const char     *output_name;            /* NULL = compositor active monitor */
+    ig_wl_layer_t   layer;                  /* BACKGROUND, BOTTOM, TOP, OVERLAY */
+    uint32_t        anchor;                 /* bitmask of IG_WL_ANCHOR_* */
+    uint32_t        width;                  /* logical px; 0 allowed for stretched axes */
+    uint32_t        height;                 /* logical px; 0 allowed for stretched axes */
+    int32_t         margin_top;
+    int32_t         margin_right;
+    int32_t         margin_bottom;
+    int32_t         margin_left;
+    int32_t         exclusive_zone;         /* -1 allowed */
+    ig_wl_kb_mode_t keyboard_interactivity; /* NONE, EXCLUSIVE, ON_DEMAND */
+    const char     *namespace_name;         /* optional layer namespace (default "igni") */
+    bool            transparent;            /* default false (opaque) */
+    void          (*on_closed)(ig_wl_backend_t *be, ig_win_t win, void *ud);
+    void           *on_closed_ud;
+} ig_wl_layer_desc_t;
+
+struct ig_wl_dismiss_backdrop {
+    bool                           active;
+    bool                           configured;
+    ig_wl_backend_t               *be;
+    struct wl_surface             *wl_surf;
+    struct zwlr_layer_surface_v1  *layer_surf;
+    struct wp_viewport            *viewport;
+    struct wl_shm_pool            *shm_pool;
+    struct wl_buffer              *shm_buf;
+    void                          *shm_map;
+    size_t                         shm_size;
+    int                            shm_fd;
+    uint32_t                       width;
+    uint32_t                       height;
+    ig_wl_dismiss_fn               on_dismiss;
+    void                          *ud;
+    struct ig_wl_dismiss_backdrop *next;
+};
 
 typedef struct {
     int          fd;
@@ -45,6 +140,8 @@ typedef struct {
 typedef struct {
     bool                           active;
     bool                           is_popup;
+    bool                           is_layer;
+    bool                           transparent;
     bool                           configured;
     bool                           needs_resize;
     bool                           close_requested;
@@ -56,9 +153,22 @@ typedef struct {
     struct xdg_surface            *xdg_surf;
     struct xdg_toplevel           *xdg_top;
     struct xdg_popup              *xdg_pop;
+    struct zwlr_layer_surface_v1  *layer_surf;
     struct wp_viewport            *viewport;
     struct wp_fractional_scale_v1 *frac_scale;
     struct wl_callback            *frame_cb;
+
+    uint32_t                       layer_req_w;
+    uint32_t                       layer_req_h;
+    uint32_t                       layer_anchor;
+    int32_t                        layer_margin_top;
+    int32_t                        layer_margin_right;
+    int32_t                        layer_margin_bottom;
+    int32_t                        layer_margin_left;
+    int32_t                        layer_exclusive_zone;
+    ig_wl_kb_mode_t                layer_kb_mode;
+    void                         (*on_layer_closed)(ig_wl_backend_t *be, ig_win_t win, void *ud);
+    void                          *on_layer_closed_ud;
 
     float                          logical_w;
     float                          logical_h;
@@ -85,14 +195,33 @@ struct ig_wl_backend {
     struct wl_display                     *dpy;
     struct wl_registry                    *reg;
     struct wl_compositor                  *comp;
+    struct wl_shm                         *shm;
     struct wl_seat                        *seat;
     struct wl_pointer                     *ptr;
     struct wl_keyboard                    *kbd;
     struct xdg_wm_base                    *xdg_base;
+    struct zwlr_layer_shell_v1            *layer_shell;
+    uint32_t                               layer_shell_ver;
     struct wp_viewporter                  *viewporter;
     struct wp_fractional_scale_manager_v1 *frac_mgr;
     struct wp_cursor_shape_manager_v1     *cursor_mgr;
     struct wp_cursor_shape_device_v1      *cursor_dev;
+
+    /* Tracked wl_output monitors (v4 hotplug support) */
+    ig_wl_output_info_t                   outputs[IG_WL_MAX_OUTPUTS];
+    uint32_t                               output_count;
+    ig_wl_output_fn                        on_output_added;
+    ig_wl_output_fn                        on_output_removed;
+    void                                  *on_output_ud;
+
+    /* Zero-VRAM 1x1 wl_shm click-outside dismiss backdrops */
+    ig_wl_dismiss_backdrop_t              *dismiss_backdrops;
+    ig_wl_dismiss_backdrop_t              *ptr_dismiss;
+
+    /* Internal creation handoff for layer-shell & opt-in transparent windows */
+    const ig_wl_layer_desc_t              *pending_layer_desc;
+    bool                                   pending_win_transparent;
+    bool                                   pending_win_create_ok;
 
     /* Clipboard */
     struct wl_data_device_manager         *data_mgr;
@@ -203,6 +332,7 @@ typedef struct {
     const char *app_id;
     float       default_w;
     float       default_h;
+    bool        transparent;    /* opt-in transparent window background (default false = opaque) */
     void      (*on_mount)(ig_ctx_t *ctx, ig_win_t win, void *ud);
     void      (*on_backend_ready)(ig_wl_backend_t *be, ig_ctx_t *ctx, ig_win_t win, void *ud);
     bool      (*on_tick)(ig_ctx_t *ctx, float dt_sec, void *ud);
@@ -236,6 +366,39 @@ bool ig_wl_backend_render_win(ig_wl_backend_t *be, ig_win_t win, bool force_comp
 /* Query window physical pixel dimensions */
 bool ig_wl_backend_win_phys_size(const ig_wl_backend_t *be, ig_win_t win,
                                   uint32_t *out_w, uint32_t *out_h);
+
+/* Query tracked seat modifier bitmask (IG_MOD_SHIFT/CTRL/ALT/SUPER; works on KB_NONE layer bars) */
+uint32_t ig_wl_backend_mods(const ig_wl_backend_t *be);
+
+/* Monitor enumeration & hotplug callbacks (wl_output v4) */
+uint32_t                   ig_wl_backend_output_count(const ig_wl_backend_t *be);
+const ig_wl_output_info_t *ig_wl_backend_output_get(const ig_wl_backend_t *be, uint32_t index);
+const ig_wl_output_info_t *ig_wl_backend_find_output_by_name(const ig_wl_backend_t *be, const char *name);
+void                       ig_wl_backend_set_output_callbacks(ig_wl_backend_t *be,
+                                                              ig_wl_output_fn on_added,
+                                                              ig_wl_output_fn on_removed,
+                                                              void *ud);
+
+/* Multi-surface wlr-layer-shell-unstable-v1 lifecycle & live updates */
+bool     ig_wl_backend_has_layer_shell(const ig_wl_backend_t *be);
+ig_win_t ig_wl_layer_create(ig_wl_backend_t *be, const ig_wl_layer_desc_t *desc);
+void     ig_wl_win_destroy(ig_wl_backend_t *be, ig_win_t win);
+bool     ig_wl_win_set_transparent(ig_wl_backend_t *be, ig_win_t win, bool transparent);
+
+bool ig_wl_layer_set_size(ig_wl_backend_t *be, ig_win_t win, uint32_t width, uint32_t height);
+bool ig_wl_layer_set_anchor(ig_wl_backend_t *be, ig_win_t win, uint32_t anchor);
+bool ig_wl_layer_set_margin(ig_wl_backend_t *be, ig_win_t win,
+                            int32_t top, int32_t right, int32_t bottom, int32_t left);
+bool ig_wl_layer_set_exclusive_zone(ig_wl_backend_t *be, ig_win_t win, int32_t zone);
+bool ig_wl_layer_set_keyboard_interactivity(ig_wl_backend_t *be, ig_win_t win, ig_wl_kb_mode_t mode);
+
+/* Zero-VRAM 1x1 transparent wl_shm click-outside dismiss backdrop (0 B Vulkan/dGPU VRAM) */
+ig_wl_dismiss_backdrop_t *ig_wl_dismiss_backdrop_create(ig_wl_backend_t *be,
+                                                         const char *output_name,
+                                                         ig_wl_layer_t layer,
+                                                         ig_wl_dismiss_fn on_dismiss,
+                                                         void *ud);
+void ig_wl_dismiss_backdrop_destroy(ig_wl_dismiss_backdrop_t *bd);
 
 #ifdef __cplusplus
 }

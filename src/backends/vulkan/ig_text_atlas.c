@@ -78,7 +78,10 @@ static bool parse_desktop_font_spec(const char *raw, char *out_family, size_t fa
     }
 
     if (out_family && fam_cap > 0u && s[0] != '\0') {
-        snprintf(out_family, fam_cap, "%s", s);
+        size_t slen = strlen(s);
+        if (slen >= fam_cap) slen = fam_cap - 1u;
+        memcpy(out_family, s, slen);
+        out_family[slen] = '\0';
     }
     if (out_pt && pt >= 6.0f && pt <= 32.0f) {
         *out_pt = pt;
@@ -169,8 +172,12 @@ static bool query_gtk_settings_ini(const char *rel_path, char *out, size_t cap) 
         while (*p && isspace((unsigned char)*p)) p++;
         if (strncmp(p, "gtk-font-name", 13) == 0) {
             char *eq = strchr(p, '=');
-            if (eq) {
-                snprintf(out, cap, "%s", eq + 1);
+            if (eq && out && cap > 0u) {
+                const char *val = eq + 1;
+                size_t vlen = strlen(val);
+                if (vlen >= cap) vlen = cap - 1u;
+                memcpy(out, val, vlen);
+                out[vlen] = '\0';
                 found = true;
                 break;
             }

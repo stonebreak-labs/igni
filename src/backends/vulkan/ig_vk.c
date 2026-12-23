@@ -1164,10 +1164,26 @@ bool ig_vk_surf_resize(ig_vk_t *v, ig_vk_surf_t *s, uint32_t w, uint32_t h) {
     if (img_count > IG_VK_MAX_SWAP_IMAGES) img_count = IG_VK_MAX_SWAP_IMAGES;
 
     VkCompositeAlphaFlagBitsKHR alpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
-    if (caps.supportedCompositeAlpha & VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR) {
-        alpha = VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR;
-    } else if (caps.supportedCompositeAlpha & VK_COMPOSITE_ALPHA_POST_MULTIPLIED_BIT_KHR) {
-        alpha = VK_COMPOSITE_ALPHA_POST_MULTIPLIED_BIT_KHR;
+    if (s->transparent) {
+        if (caps.supportedCompositeAlpha & VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR) {
+            alpha = VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR;
+        } else if (caps.supportedCompositeAlpha & VK_COMPOSITE_ALPHA_POST_MULTIPLIED_BIT_KHR) {
+            alpha = VK_COMPOSITE_ALPHA_POST_MULTIPLIED_BIT_KHR;
+        } else if (caps.supportedCompositeAlpha & VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR) {
+            alpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
+        } else if (caps.supportedCompositeAlpha & VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR) {
+            alpha = VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR;
+        }
+    } else {
+        if (caps.supportedCompositeAlpha & VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR) {
+            alpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
+        } else if (caps.supportedCompositeAlpha & VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR) {
+            alpha = VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR;
+        } else if (caps.supportedCompositeAlpha & VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR) {
+            alpha = VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR;
+        } else if (caps.supportedCompositeAlpha & VK_COMPOSITE_ALPHA_POST_MULTIPLIED_BIT_KHR) {
+            alpha = VK_COMPOSITE_ALPHA_POST_MULTIPLIED_BIT_KHR;
+        }
     }
 
     VkPresentModeKHR pm = VK_PRESENT_MODE_FIFO_KHR;
@@ -1238,12 +1254,13 @@ bool ig_vk_surf_resize(ig_vk_t *v, ig_vk_surf_t *s, uint32_t w, uint32_t h) {
     return true;
 }
 
-bool ig_vk_surf_init_wayland(ig_vk_t *v, ig_vk_surf_t *s,
-                              struct wl_display *wl_dpy, struct wl_surface *wl_surf,
-                              uint32_t phys_w, uint32_t phys_h) {
+bool ig_vk_surf_init_wayland_ex(ig_vk_t *v, ig_vk_surf_t *s,
+                                 struct wl_display *wl_dpy, struct wl_surface *wl_surf,
+                                 uint32_t phys_w, uint32_t phys_h, bool transparent) {
     if (!v || !s || !wl_dpy || !wl_surf) return false;
     memset(s, 0, sizeof(*s));
-    s->headless = false;
+    s->headless    = false;
+    s->transparent = transparent;
     VkWaylandSurfaceCreateInfoKHR wci = {
         .sType = VK_STRUCTURE_TYPE_WAYLAND_SURFACE_CREATE_INFO_KHR,
         .display = wl_dpy,
@@ -1253,11 +1270,23 @@ bool ig_vk_surf_init_wayland(ig_vk_t *v, ig_vk_surf_t *s,
     return ig_vk_surf_resize(v, s, phys_w, phys_h);
 }
 
-bool ig_vk_surf_init_headless(ig_vk_t *v, ig_vk_surf_t *s, uint32_t phys_w, uint32_t phys_h) {
+bool ig_vk_surf_init_wayland(ig_vk_t *v, ig_vk_surf_t *s,
+                              struct wl_display *wl_dpy, struct wl_surface *wl_surf,
+                              uint32_t phys_w, uint32_t phys_h) {
+    return ig_vk_surf_init_wayland_ex(v, s, wl_dpy, wl_surf, phys_w, phys_h, false);
+}
+
+bool ig_vk_surf_init_headless_ex(ig_vk_t *v, ig_vk_surf_t *s,
+                                  uint32_t phys_w, uint32_t phys_h, bool transparent) {
     if (!v || !s) return false;
     memset(s, 0, sizeof(*s));
-    s->headless = true;
+    s->headless    = true;
+    s->transparent = transparent;
     return ig_vk_surf_resize(v, s, phys_w, phys_h);
+}
+
+bool ig_vk_surf_init_headless(ig_vk_t *v, ig_vk_surf_t *s, uint32_t phys_w, uint32_t phys_h) {
+    return ig_vk_surf_init_headless_ex(v, s, phys_w, phys_h, false);
 }
 
 void ig_vk_surf_destroy(ig_vk_t *v, ig_vk_surf_t *s) {
@@ -2685,12 +2714,19 @@ bool ig_vk_render_plan(ig_vk_t *v, ig_vk_surf_t *s, const ig_render_plan_t *plan
         v->atlas_inited = true;
     }
 
-    /* Begin linear RGBA16F scene pass (clear in linear light!) */
+    /* Begin linear RGBA16F scene pass (clear in linear light; transparent surfaces clear to 0,0,0,0) */
     VkClearValue cv;
-    cv.color.float32[0] = srgb_to_lin_f(clear_srgb[0]) * clear_srgb[3];
-    cv.color.float32[1] = srgb_to_lin_f(clear_srgb[1]) * clear_srgb[3];
-    cv.color.float32[2] = srgb_to_lin_f(clear_srgb[2]) * clear_srgb[3];
-    cv.color.float32[3] = clear_srgb[3];
+    if (s->transparent || !clear_srgb) {
+        cv.color.float32[0] = 0.0f;
+        cv.color.float32[1] = 0.0f;
+        cv.color.float32[2] = 0.0f;
+        cv.color.float32[3] = 0.0f;
+    } else {
+        cv.color.float32[0] = srgb_to_lin_f(clear_srgb[0]) * clear_srgb[3];
+        cv.color.float32[1] = srgb_to_lin_f(clear_srgb[1]) * clear_srgb[3];
+        cv.color.float32[2] = srgb_to_lin_f(clear_srgb[2]) * clear_srgb[3];
+        cv.color.float32[3] = clear_srgb[3];
+    }
 
     VkViewport vp = { 0.0f, 0.0f, (float)s->width, (float)s->height, 0.0f, 1.0f };
     VkRect2D   sc = { { 0, 0 }, { s->width, s->height } };
