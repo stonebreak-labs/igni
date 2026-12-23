@@ -233,6 +233,7 @@ static void bench_mount_footnote_with_link(ig_ctx_t *ctx, const char *text, bool
                     .w = ig_pct(100.0f) },
         .style  = { .bg_tok = fn_bg, .border_tok = fn_bd,
                     .border_w = on_card ? 1.0f : 0.0f, .radius_rem = 0.35f,
+                    .elev = on_card ? IG_ELEV_0 : IG_ELEV_1,
                     .inner_rim = on_card ? 0.0f : 0.14f },
     }) {
         IG_BOX(&(ig_box_t){
@@ -439,7 +440,7 @@ static void bench_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                         }
                     }
 
-                    /* 3. How Igni Compares (Interactive Peer Comparison vs. GPUI / Qt 6 / React / SolidJS) */
+                    /* 3. How Igni Compares (Interactive 8-Peer Comparison: GPUI / Qt 6 / GTK 4 / COSMIC / Tauri / Flutter / React / SolidJS) */
                     site_mount_peer_comparison(ctx, app, compact);
 
                     /* 4. Core Benchmark Suite Table + Methodology & Brotli Details */

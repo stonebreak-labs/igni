@@ -777,7 +777,7 @@ static void home_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                                 .gap = ig_rem(0.65f), .wrap = true, .align_x = IG_CENTER, .align_y = IG_CENTER,
                                 .w = ig_pct(100.0f),
                             }) {
-                                IG_TEXT("This entire site is pure C11 \xE2\x80\x94 Wayland + Vulkan & WebAssembly", &(ig_text_t){
+                                IG_TEXT("Yes, even this website is pure C.", &(ig_text_t){
                                     .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY, .wrap = true, .align = IG_TEXT_CENTER,
                                 });
                                 ig_node_t insp_pill = ig_build_box(ctx, &(ig_box_t){

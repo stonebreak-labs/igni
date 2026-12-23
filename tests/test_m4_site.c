@@ -678,25 +678,53 @@ static void test_m4_live_journey(void) {
           "Benchmarks: 100k virtual list scrolled smoothly past Row #000000");
     proc_res_free(&r);
 
-    /* Switch peer comparison tabs hosted directly on #/benchmarks */
+    /* Switch 8-peer comparison pills hosted directly on #/benchmarks */
     r = ctl_va(sock, "scroll-to-label", "How Igni Compares", NULL, NULL, NULL);
     CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Benchmarks: scroll How Igni Compares into view");
     proc_res_free(&r);
-    r = ctl_va(sock, "click-label", "vs. Qt 6", NULL, NULL, NULL);
-    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Benchmarks: switch peer comparison to vs. Qt 6");
+    r = ctl_va(sock, "click-label", "Compare Igni against Qt 6", NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Benchmarks: switch peer comparison to Qt 6");
     proc_res_free(&r);
     r = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
     CHECK(r.rc == 0 && r.out && strstr(r.out, "Where Qt 6 is ahead"),
-          "Benchmarks: vs. Qt 6 comparison table mounted reactively");
+          "Benchmarks: Qt 6 comparison table mounted reactively");
     proc_res_free(&r);
-    r = ctl_va(sock, "click-label", "vs. SolidJS", NULL, NULL, NULL);
-    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Benchmarks: switch peer comparison to vs. SolidJS");
+    r = ctl_va(sock, "click-label", "Compare Igni against GTK 4", NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Benchmarks: switch peer comparison to GTK 4");
+    proc_res_free(&r);
+    r = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "Where GTK 4 is ahead"),
+          "Benchmarks: GTK 4 comparison table mounted reactively");
+    proc_res_free(&r);
+    r = ctl_va(sock, "click-label", "Compare Igni against COSMIC / Iced", NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Benchmarks: switch peer comparison to COSMIC / Iced");
+    proc_res_free(&r);
+    r = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "Where COSMIC / Iced is ahead"),
+          "Benchmarks: COSMIC / Iced comparison table mounted reactively");
+    proc_res_free(&r);
+    r = ctl_va(sock, "click-label", "Compare Igni against Tauri", NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Benchmarks: switch peer comparison to Tauri");
+    proc_res_free(&r);
+    r = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "Where Tauri is ahead"),
+          "Benchmarks: Tauri comparison table mounted reactively");
+    proc_res_free(&r);
+    r = ctl_va(sock, "click-label", "Compare Igni against Flutter", NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Benchmarks: switch peer comparison to Flutter");
+    proc_res_free(&r);
+    r = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "Where Flutter is ahead"),
+          "Benchmarks: Flutter comparison table mounted reactively");
+    proc_res_free(&r);
+    r = ctl_va(sock, "click-label", "Compare Igni against SolidJS", NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Benchmarks: switch peer comparison to SolidJS");
     proc_res_free(&r);
     r = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
     CHECK(r.rc == 0 && r.out && strstr(r.out, "Where SolidJS is ahead"),
-          "Benchmarks: vs. SolidJS comparison table mounted reactively");
+          "Benchmarks: SolidJS comparison table mounted reactively");
     proc_res_free(&r);
-    r = ctl_va(sock, "click-label", "vs. GPUI", NULL, NULL, NULL); proc_res_free(&r);
+    r = ctl_va(sock, "click-label", "Compare Igni against GPUI", NULL, NULL, NULL); proc_res_free(&r);
 
     /* F. Navigate to Real Live C11 Studio + Compile/Run All 4 Templates + Syntax Error + Live WCAG Bug Audit */
     r = ctl_va(sock, "click-label", "Studio", NULL, NULL, NULL);
