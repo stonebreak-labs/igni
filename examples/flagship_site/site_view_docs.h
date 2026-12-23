@@ -2038,8 +2038,8 @@ static void docs_mount_api_reference_page(ig_ctx_t *ctx, ig_node_t parent, site_
     IG_MOUNT(ctx, parent) {
         IG_SCROLL(&(ig_scroll_t){
             .scroll_y = true, .fill = true,
-            .pad = compact ? ig_pad_trbl_rem(0.75f, 0.55f, 1.5f, 0.55f)
-                           : ig_pad_trbl_rem(0.25f, 1.0f, 2.25f, 0.35f),
+            .pad = compact ? ig_pad_trbl_rem(0.75f, 0.85f, 1.5f, 0.85f)
+                           : ig_pad_trbl_rem(0.25f, 1.25f, 2.25f, 1.25f),
         }) {
             IG_COL(&(ig_col_t){ .gap = ig_rem(1.15f), .align_x = IG_CENTER, .w = ig_pct(100.0f) }) {
                 IG_BOX(&(ig_box_t){
@@ -2290,8 +2290,8 @@ static void docs_mount_page_content(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
     IG_MOUNT(ctx, parent) {
         IG_SCROLL(&(ig_scroll_t){
             .scroll_y = true, .fill = true,
-            .pad = compact ? ig_pad_trbl_rem(0.75f, 0.55f, 1.5f, 0.55f)
-                           : ig_pad_trbl_rem(0.25f, 1.0f, 2.25f, 0.35f),
+            .pad = compact ? ig_pad_trbl_rem(0.75f, 0.85f, 1.5f, 0.85f)
+                           : ig_pad_trbl_rem(0.25f, 1.25f, 2.25f, 1.25f),
         }) {
             IG_COL(&(ig_col_t){ .gap = ig_rem(1.35f), .align_x = IG_CENTER, .w = ig_pct(100.0f) }) {
                 IG_BOX(&(ig_box_t){

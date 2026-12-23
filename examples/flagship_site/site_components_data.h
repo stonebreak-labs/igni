@@ -156,19 +156,22 @@ static const site_comp_prop_t g_props_overlays[] = {
 };
 
 static const site_comp_prop_t g_props_shader_canvas[] = {
-    { "shader",          "ig_shader_t",   "required",        "Generational handle from ig_shader_register() (SPIR-V, WGSL & GLSL ES 3.00)." },
-    { "w / h",           "ig_len_t",      "auto",            "Canvas dimensions in rem, pct, or px; auto-fills 100% when IG_POS_ABSOLUTE." },
-    { "radius / _rem",   "float",          "0.0f",            "Rounded-rect SDF corner radius passed to u_radii in physical pixels." },
-    { "position",        "ig_pos_mode_t", "IG_POS_RELATIVE", "Use IG_POS_ABSOLUTE for full-bleed ambient backdrops behind frosted chrome." },
-    { "animate_sig",     "ig_sig_t",      "IG_SIG_NULL",     "Bool signal gating per-canvas local clock & frame ticks (false -> frozen, 0% idle CPU)." },
-    { "on_frame",        "ig_frame_cb_t", "NULL",            "Scope-owned display-rate callback (wl_surface_frame / rAF) with clamped dt." },
-    { "initial_params",  "const float *",  "NULL",            "Up to 96 custom floats (24 x vec4 u_params) updated paint-only (0 layout)." },
-    { "decorative",      "bool",           "false",           "Marks ambient backdrops IG_A11Y_STATE_HIDDEN + IG_PE_NONE; on_click makes button." },
-    { "external_canvas", "ig_node_t",      "IG_NODE_NULL",    "SHADER_PLAYGROUND: drive any live hero/background SHADER_CANVAS from a drawer or panel." },
-    { "editor_only",     "bool",           "false",           "SHADER_PLAYGROUND: omit built-in preview when editing external_canvas." },
-    { "frameless",       "bool",           "false",           "SHADER_PLAYGROUND: strip outer card bg/padding/rim for seamless embedding in CARD/DRAWER/MODAL." },
-    { "stacked",         "bool",           "false",           "SHADER_PLAYGROUND: force vertical preview-above-editor layout (ideal for sidebars/docks)." },
-    { "param_sigs[4]",   "ig_sig_t[4]",   "IG_SIG_NULL",     "SHADER_PLAYGROUND: bind up to 4 f32 slider signals directly to u_params[0].xyzw (0 layout)." },
+    { "shader",                    "ig_shader_t",   "required",        "SHADER_CANVAS: generational handle from ig_shader_register() (SPIR-V, WGSL & GLSL ES 3.00)." },
+    { "w / h",                     "ig_len_t",      "auto",            "Canvas or playground dimensions in rem, pct, or px; auto-fills 100% when IG_POS_ABSOLUTE." },
+    { "radius / _rem",             "float",          "0.0f",            "Rounded-rect SDF corner radius passed to u_radii in physical pixels." },
+    { "position",                  "ig_pos_mode_t", "IG_POS_RELATIVE", "SHADER_CANVAS: use IG_POS_ABSOLUTE for full-bleed ambient backdrops behind frosted chrome." },
+    { "animate_sig",               "ig_sig_t",      "IG_SIG_NULL",     "Bool signal gating per-canvas local clock & frame ticks (false -> frozen, 0% idle CPU)." },
+    { "on_frame",                  "ig_frame_cb_t", "NULL",            "Scope-owned display-rate callback (wl_surface_frame / rAF) with clamped dt." },
+    { "initial_params",            "const float *",  "NULL",            "SHADER_CANVAS: up to 96 custom floats (24 x vec4 u_params) updated paint-only (0 layout)." },
+    { "decorative",                "bool",           "false",           "SHADER_CANVAS: marks ambient backdrops hidden & pointer-transparent; on_click makes button." },
+    { "external_canvas",           "ig_node_t",      "IG_NODE_NULL",    "SHADER_PLAYGROUND: drive any live hero/background SHADER_CANVAS from a drawer or panel." },
+    { "editor_only / _EDITOR",     "bool / macro",   "false",           "Omit internal preview; use SHADER_PLAYGROUND_EDITOR to dead-code-strip SPLIT_PANE in WASM." },
+    { "frameless",                 "bool",           "false",           "SHADER_PLAYGROUND: strip outer card bg/padding/rim for seamless embedding in CARD/DRAWER/MODAL." },
+    { "stacked",                   "bool",           "false",           "SHADER_PLAYGROUND: force vertical preview-above-editor layout (ideal for sidebars/docks)." },
+    { "header_extra / hide_title", "callback / bool","NULL / false",    "SHADER_PLAYGROUND: mount host buttons (e.g. Wide/Close) directly inside the single toolbar row." },
+    { "doc",                       "ig_doc_t",       "IG_DOC_NULL",     "SHADER_PLAYGROUND: reuse a caller-owned ig_doc_t across drawer close/reopen without destroying it." },
+    { "persist_shader_on_unmount", "bool",           "false",           "SHADER_PLAYGROUND: keep compiled shader live on external_canvas when a SHOW drawer closes." },
+    { "param_sigs[4]",             "ig_sig_t[4]",   "IG_SIG_NULL",     "SHADER_PLAYGROUND: bind up to 4 f32 slider signals directly to u_params[0].xyzw (0 layout)." },
 };
 
 /* ==================== 11 Dedicated Component Wiki Pages ==================== */
@@ -301,7 +304,7 @@ static const site_comp_page_t g_comp_pages[SITE_COMP_COUNT] = {
         .slug         = "prose",
         .category     = "Text & Code",
         .title        = "Prose (Inline Code Chips)",
-        .short_label  = "Prose (PROSE)",
+        .short_label  = "Prose",
         .subtitle     = "Proportional UTF-8 prose with 88% optical inline backtick code chips, reserved pill insets, and clickable Quick-Doc links.",
         .badge        = "88% Chips",
         .overview     = "PROSE parses inline `backtick` tokens in pure C11 with zero templating DSL, rendering monospace chips at 88% optical scale "
@@ -325,7 +328,7 @@ static const site_comp_page_t g_comp_pages[SITE_COMP_COUNT] = {
         .slug         = "textarea",
         .category     = "Text & Code",
         .title        = "TextArea (Soft-Wrapping Multi-Line Input)",
-        .short_label  = "TextArea (TEXTAREA)",
+        .short_label  = "TextArea",
         .subtitle     = "Proportional multi-line soft-wrapping text area backed by growable UTF-8 gap-buffer ig_doc_t.",
         .badge        = "Soft-Wrap",
         .overview     = "TEXTAREA provides soft-wrapping multi-line text editing for comments, notes, and prompts without fixed 4 KB caps. "
@@ -424,11 +427,11 @@ static const site_comp_page_t g_comp_pages[SITE_COMP_COUNT] = {
     {
         .slug         = "shader-canvas",
         .category     = "GPU Shaders",
-        .title        = "Shader Canvas (Custom GPU Shaders)",
-        .short_label  = "Shader Canvas",
-        .subtitle     = "Custom GPU fragment shaders inside any layout container.",
+        .title        = "Shader Canvas & Playground",
+        .short_label  = "Shaders & Playground",
+        .subtitle     = "Mount compiled GLSL 450 fragment shaders with SHADER_CANVAS or embed live in-app GLSL editing with SHADER_PLAYGROUND.",
         .badge        = "144Hz / 0% Idle",
-        .overview     = "Write one GLSL 450 shader, pack all backends with igni shader compile, and mount it directly in your scene with rounded clipping and Z-order. Frame callbacks update uniforms without triggering layout and drop to 0% idle CPU when paused.",
+        .overview     = "Write one GLSL 450 shader, compile all backends with igni shader compile, and place it in exact scene Z-order via SHADER_CANVAS with rounded clipping and 0% idle CPU when paused. Drop in SHADER_PLAYGROUND (or SHADER_PLAYGROUND_EDITOR for leaner editor-only WASM drawers) to add live GLSL 450 editing, in-memory WGSL/WebGL2 + native glslc SPIR-V compilation, inline line:col diagnostics, and non-destructive drawer close/reopen.",
         .code_title   = "components/shader_canvas_and_playground.c",
         .code_snippet =
             "/* 1. Single-source SHADER_CANVAS (compile once via igni shader compile) */\n"
@@ -458,19 +461,24 @@ static const site_comp_page_t g_comp_pages[SITE_COMP_COUNT] = {
             "    .auto_compile = true,\n"
             ");\n"
             "\n"
-            "/* 3. Flexible custom placement: frameless editor inside a frosted gliding DRAWER */\n"
-            "DRAWER(.open = drawer_open, .title = \"Edit Hero Shader\", .w = rem(30.0f)) {\n"
-            "    SHADER_PLAYGROUND(\n"
-            "        .title           = \"Hero Shader\",\n"
-            "        .initial_src     = k_hero_glsl,\n"
-            "        .initial_shader  = sh,\n"
-            "        .external_canvas = hero_cv,   /* live-patches the full-bleed hero canvas */\n"
-            "        .animate_sig     = playing_sig,\n"
-            "        .editor_only     = true,      /* omit duplicate preview inside drawer */\n"
-            "        .frameless       = true,      /* zero duplicate card bg / border / rim */\n"
-            "        .h               = grow(1.0f),\n"
-            "    );\n"
-            "}",
+            "/* 3. Lean SHOW drawer: SHADER_PLAYGROUND_EDITOR strips SPLIT_PANE in WASM,\n"
+            " *    mounts Wide/Close into the single toolbar row, and keeps edits on close. */\n"
+            "SHOW(drawer_open, mount_hero_drawer, NULL, app);\n"
+            "/* Inside mount_hero_drawer(): */\n"
+            "SHADER_PLAYGROUND_EDITOR(\n"
+            "    .shader_name               = \"app.audio_viz\", /* auto-suffixed .live for safe Reset */\n"
+            "    .initial_src               = k_hero_glsl,\n"
+            "    .doc                       = app->hero_doc,   /* caller-owned: survives close/reopen */\n"
+            "    .initial_shader            = sh,\n"
+            "    .external_canvas           = hero_cv,         /* live-patches the full-bleed hero */\n"
+            "    .animate_sig               = playing_sig,\n"
+            "    .frameless                 = true,\n"
+            "    .hide_title                = true,\n"
+            "    .header_extra              = mount_drawer_btns,\n"
+            "    .header_extra_ud           = app,\n"
+            "    .persist_shader_on_unmount = true,\n"
+            "    .h                         = grow(1.0f),\n"
+            ");",
         .kb_contract  = "Decorative canvases (decorative = true) are skipped in Tab order and pointer-transparent (IG_PE_NONE). Interactive canvases with on_click expose IG_A11Y_ROLE_BUTTON, focus ring, and Enter/Space activation.",
         .wcag_contract= "Display-rate frame subscriptions automatically respect prefers-reduced-motion, pausing animations cleanly. Ambient backdrops must keep foreground text contrast >= 4.5:1 across all Dark and Light presets.",
         .props        = g_props_shader_canvas,

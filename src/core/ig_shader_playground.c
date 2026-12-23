@@ -97,6 +97,8 @@ typedef struct {
     ig_shader_compile_fn  on_compile;
     void                 *on_compile_ud;
     bool                  auto_compile;
+    bool                  owns_doc;
+    bool                  persist_shader_on_unmount;
 } ig_pg_state_t;
 
 static void pg_push_params(ig_ctx_t *ctx, ig_pg_state_t *st) {
@@ -353,16 +355,18 @@ static void pg_cleanup(void *ud) {
     if (!st) return;
     ig_ctx_t *ctx = st->ctx;
     if (ctx) {
-        if (!ig_node_is_null(st->external_canvas) && ig_node_is_alive(ctx, st->external_canvas) &&
-            !ig_shader_is_null(st->initial_shader) && ig_shader_is_alive(ctx, st->initial_shader) &&
-            st->active_shader.raw != st->initial_shader.raw) {
-            ig_shader_canvas_set_shader(ctx, st->external_canvas, st->initial_shader);
+        if (!st->persist_shader_on_unmount) {
+            if (!ig_node_is_null(st->external_canvas) && ig_node_is_alive(ctx, st->external_canvas) &&
+                !ig_shader_is_null(st->initial_shader) && ig_shader_is_alive(ctx, st->initial_shader) &&
+                st->active_shader.raw != st->initial_shader.raw) {
+                ig_shader_canvas_set_shader(ctx, st->external_canvas, st->initial_shader);
+            }
+            if (!ig_shader_is_null(st->owned_shader) &&
+                st->owned_shader.raw != st->initial_shader.raw) {
+                ig_shader_unregister(ctx, st->owned_shader);
+            }
         }
-        if (!ig_shader_is_null(st->owned_shader) &&
-            st->owned_shader.raw != st->initial_shader.raw) {
-            ig_shader_unregister(ctx, st->owned_shader);
-        }
-        if (!ig_doc_is_null(st->doc)) {
+        if (st->owns_doc && !ig_doc_is_null(st->doc)) {
             ig_doc_destroy(ctx, st->doc);
         }
     }
@@ -389,21 +393,24 @@ static ig_node_t pg_mount_editor(ig_ctx_t *ctx, ig_pg_state_t *st, ig_len_t h_le
     return ed;
 }
 
-ig_node_t ig_build_shader_playground(ig_ctx_t *ctx, ig_node_t parent,
-                                     const ig_shader_playground_t *spec) {
-    if (!ctx) return IG_NODE_NULL;
+static ig_pg_state_t *pg_begin_build(ig_ctx_t *ctx, ig_node_t parent,
+                                     const ig_shader_playground_t *spec,
+                                     bool *out_pushed_parent,
+                                     bool *out_has_explicit_h) {
+    if (!ctx) return NULL;
 
     ig_pg_state_t *st = (ig_pg_state_t *)ig_scope_calloc(ctx, 1u, sizeof(ig_pg_state_t));
-    if (!st) return IG_NODE_NULL;
-    st->ctx            = ctx;
-    st->alloc          = ig_alloc_default();
-    st->initial_shader = spec ? spec->initial_shader : IG_SHADER_NULL;
-    st->active_shader  = st->initial_shader;
-    st->owned_shader   = IG_SHADER_NULL;
-    st->external_canvas = spec ? spec->external_canvas : IG_NODE_NULL;
-    st->on_compile     = spec ? spec->on_compile : NULL;
-    st->on_compile_ud  = spec ? spec->on_compile_ud : NULL;
-    st->auto_compile   = spec ? spec->auto_compile : false;
+    if (!st) return NULL;
+    st->ctx                       = ctx;
+    st->alloc                     = ig_alloc_default();
+    st->initial_shader            = spec ? spec->initial_shader : IG_SHADER_NULL;
+    st->active_shader             = st->initial_shader;
+    st->owned_shader              = IG_SHADER_NULL;
+    st->external_canvas           = spec ? spec->external_canvas : IG_NODE_NULL;
+    st->on_compile                = spec ? spec->on_compile : NULL;
+    st->on_compile_ud             = spec ? spec->on_compile_ud : NULL;
+    st->auto_compile              = spec ? spec->auto_compile : false;
+    st->persist_shader_on_unmount = spec ? spec->persist_shader_on_unmount : false;
     if (spec && spec->param_count > 0u) {
         uint32_t pc = spec->param_count > 4u ? 4u : spec->param_count;
         st->param_count = pc;
@@ -412,16 +419,29 @@ ig_node_t ig_build_shader_playground(ig_ctx_t *ctx, ig_node_t parent,
 
     const char *base_name = (spec && spec->shader_name && spec->shader_name[0])
                             ? spec->shader_name : "app.playground";
-    snprintf(st->shader_name, sizeof(st->shader_name), "%s", base_name);
+    const ig_shader_desc_t *init_desc = (!ig_shader_is_null(st->initial_shader))
+                                        ? ig_shader_get_desc(ctx, st->initial_shader) : NULL;
+    if (init_desc && init_desc->name && init_desc->name[0] &&
+        strcmp(base_name, init_desc->name) == 0) {
+        snprintf(st->shader_name, sizeof(st->shader_name), "%.90s.live", base_name);
+    } else {
+        snprintf(st->shader_name, sizeof(st->shader_name), "%s", base_name);
+    }
 
     const char *init_src = (spec && spec->initial_src && spec->initial_src[0])
                            ? spec->initial_src : k_pg_default_glsl;
     st->initial_src_copy = pg_strdup(&st->alloc, init_src);
-    st->doc              = ig_doc_create(ctx, init_src);
+    if (spec && !ig_doc_is_null(spec->doc) && ig_doc_is_alive(ctx, spec->doc)) {
+        st->doc      = spec->doc;
+        st->owns_doc = false;
+    } else {
+        st->doc      = ig_doc_create(ctx, init_src);
+        st->owns_doc = true;
+    }
     if (ig_doc_is_null(st->doc)) {
         ig_mem_free(&st->alloc, st->initial_src_copy);
         st->initial_src_copy = NULL;
-        return IG_NODE_NULL;
+        return NULL;
     }
 
     st->animate_sig = (spec && !ig_sig_is_null(spec->animate_sig))
@@ -444,12 +464,9 @@ ig_node_t ig_build_shader_playground(ig_ctx_t *ctx, ig_node_t parent,
     ig_len_t root_w         = (spec && spec->w.unit != IG_LEN_AUTO) ? spec->w : ig_pct(100.0f);
     ig_len_t root_h         = has_explicit_h ? spec->h : ig_fit();
     float    rad_rem        = (spec && spec->radius_rem > 0.0f) ? spec->radius_rem : 0.75f;
-    bool     editor_only    = spec ? spec->editor_only : false;
     bool     frameless      = spec ? spec->frameless : false;
-    bool     stacked        = spec ? spec->stacked : false;
     bool     hide_header    = spec ? spec->hide_header : false;
-    float    split_ratio    = (spec && spec->split_ratio > 0.15f && spec->split_ratio < 0.85f)
-                              ? spec->split_ratio : 0.48f;
+    bool     hide_title     = spec ? spec->hide_title : false;
     const char *title       = (spec && spec->title && spec->title[0]) ? spec->title : "Shader Playground";
     const char *subtitle    = (spec && spec->subtitle && spec->subtitle[0]) ? spec->subtitle : NULL;
     const char *a11y        = (spec && spec->a11y_label && spec->a11y_label[0]) ? spec->a11y_label : title;
@@ -480,7 +497,7 @@ ig_node_t ig_build_shader_playground(ig_ctx_t *ctx, ig_node_t parent,
     st->root_node = root;
     if (ig_node_is_null(root)) {
         if (pushed_parent) ig_builder_pop(ctx);
-        return IG_NODE_NULL;
+        return NULL;
     }
 
     ig_builder_push(ctx, root);
@@ -504,11 +521,13 @@ ig_node_t ig_build_shader_playground(ig_ctx_t *ctx, ig_node_t parent,
             });
             if (!ig_node_is_null(left)) {
                 ig_builder_push(ctx, left);
-                ig_build_text(ctx, title, &(ig_text_t){
-                    .role   = frameless ? IG_TYPE_BODY : IG_TYPE_H3,
-                    .fg_tok = IG_TOK_FG_PRIMARY,
-                    .wrap   = true,
-                });
+                if (!hide_title) {
+                    ig_build_text(ctx, title, &(ig_text_t){
+                        .role   = frameless ? IG_TYPE_BODY : IG_TYPE_H3,
+                        .fg_tok = IG_TOK_FG_PRIMARY,
+                        .wrap   = true,
+                    });
+                }
                 ig_build_badge(ctx, &(ig_badge_t){
                     .label_sig = st->status_label_sig,
                     .tone_sig  = st->status_tone_sig,
@@ -554,6 +573,9 @@ ig_node_t ig_build_shader_playground(ig_ctx_t *ctx, ig_node_t parent,
                     .on_click = pg_on_compile_click,
                     .ud       = st,
                 });
+                if (spec && spec->header_extra) {
+                    spec->header_extra(ctx, actions, spec->header_extra_ud);
+                }
                 ig_builder_pop(ctx);
             }
 
@@ -623,31 +645,91 @@ ig_node_t ig_build_shader_playground(ig_ctx_t *ctx, ig_node_t parent,
         ig_builder_pop(ctx);
     }
 
+    *out_pushed_parent  = pushed_parent;
+    *out_has_explicit_h = has_explicit_h;
+    return st;
+}
+
+static void pg_mount_editor_body(ig_ctx_t *ctx, ig_pg_state_t *st,
+                                 const ig_shader_playground_t *spec,
+                                 bool has_explicit_h) {
+    ig_node_t ed_wrap = ig_build_box(ctx, &(ig_box_t){
+        .layout = {
+            .dir           = IG_DIR_COL,
+            .w             = ig_pct(100.0f),
+            .h             = has_explicit_h ? ig_grow(1.0f) : ig_rem(16.0f),
+            .min_h         = ig_rem(8.0f),
+            .clip_overflow = true,
+        },
+        .style = {
+            .bg_tok     = IG_TOK_SURFACE_BASE,
+            .radius_rem = 0.45f,
+            .inner_rim  = 0.06f,
+        },
+    });
+    if (!ig_node_is_null(ed_wrap)) {
+        ig_builder_push(ctx, ed_wrap);
+        (void)pg_mount_editor(ctx, st, ig_grow(1.0f), true);
+        ig_builder_pop(ctx);
+    }
+    if (spec && spec->on_frame) {
+        (void)ig_on_frame(ctx, st->animate_sig, spec->on_frame, spec->on_frame_ud);
+    }
+}
+
+static ig_node_t pg_finish_build(ig_ctx_t *ctx, ig_pg_state_t *st, bool pushed_parent) {
+    ig_builder_pop(ctx);
+    if (pushed_parent) ig_builder_pop(ctx);
+
+    if (st->auto_compile && ig_shader_is_null(st->initial_shader)) {
+        (void)pg_compile_now(st);
+    } else if (!ig_shader_is_null(st->initial_shader)) {
+        if (st->persist_shader_on_unmount && !ig_node_is_null(st->external_canvas)) {
+            if (!ig_node_is_null(st->canvas_wide) && ig_node_is_alive(ctx, st->canvas_wide)) {
+                ig_shader_canvas_set_shader(ctx, st->canvas_wide, st->initial_shader);
+            }
+            if (!ig_node_is_null(st->canvas_narrow) && ig_node_is_alive(ctx, st->canvas_narrow)) {
+                ig_shader_canvas_set_shader(ctx, st->canvas_narrow, st->initial_shader);
+            }
+            pg_push_params(ctx, st);
+        } else {
+            pg_bind_shader_targets(st, st->initial_shader);
+        }
+    }
+    if (st->param_count > 0u) {
+        ig_effect_create(ctx, pg_sync_params_effect, st);
+    }
+
+    return st->root_node;
+}
+
+ig_node_t ig_build_shader_playground_editor(ig_ctx_t *ctx, ig_node_t parent,
+                                            const ig_shader_playground_t *spec) {
+    bool pushed_parent  = false;
+    bool has_explicit_h = false;
+    ig_pg_state_t *st = pg_begin_build(ctx, parent, spec, &pushed_parent, &has_explicit_h);
+    if (!st) return IG_NODE_NULL;
+
+    pg_mount_editor_body(ctx, st, spec, has_explicit_h);
+    return pg_finish_build(ctx, st, pushed_parent);
+}
+
+ig_node_t ig_build_shader_playground(ig_ctx_t *ctx, ig_node_t parent,
+                                     const ig_shader_playground_t *spec) {
+    bool pushed_parent  = false;
+    bool has_explicit_h = false;
+    ig_pg_state_t *st = pg_begin_build(ctx, parent, spec, &pushed_parent, &has_explicit_h);
+    if (!st) return IG_NODE_NULL;
+
+    bool  editor_only = spec ? spec->editor_only : false;
+    bool  stacked     = spec ? spec->stacked : false;
+    float split_ratio = (spec && spec->split_ratio > 0.15f && spec->split_ratio < 0.85f)
+                        ? spec->split_ratio : 0.48f;
+
     /* 3. Workspace Body: Editor-Only OR Stacked OR Responsive Split-Pane (>= LG) + Stacked (<= MD) */
     ig_sig_t canvas_clock_sig = (spec && spec->on_frame) ? IG_SIG_NULL : st->animate_sig;
     if (editor_only) {
-        ig_node_t ed_wrap = ig_build_box(ctx, &(ig_box_t){
-            .layout = {
-                .dir           = IG_DIR_COL,
-                .w             = ig_pct(100.0f),
-                .h             = has_explicit_h ? ig_grow(1.0f) : ig_rem(16.0f),
-                .min_h         = ig_rem(8.0f),
-                .clip_overflow = true,
-            },
-            .style = {
-                .bg_tok     = IG_TOK_SURFACE_BASE,
-                .radius_rem = 0.45f,
-                .inner_rim  = 0.06f,
-            },
-        });
-        if (!ig_node_is_null(ed_wrap)) {
-            ig_builder_push(ctx, ed_wrap);
-            (void)pg_mount_editor(ctx, st, ig_grow(1.0f), true);
-            ig_builder_pop(ctx);
-        }
-        if (spec && spec->on_frame) {
-            (void)ig_on_frame(ctx, st->animate_sig, spec->on_frame, spec->on_frame_ud);
-        }
+        pg_mount_editor_body(ctx, st, spec, has_explicit_h);
     } else {
         if (!stacked) {
             /* Wide viewports (>= IG_BP_LG): draggable horizontal IG_SPLIT_PANE */
@@ -794,17 +876,5 @@ ig_node_t ig_build_shader_playground(ig_ctx_t *ctx, ig_node_t parent,
         }
     }
 
-    ig_builder_pop(ctx);
-    if (pushed_parent) ig_builder_pop(ctx);
-
-    if (st->auto_compile && ig_shader_is_null(st->initial_shader)) {
-        (void)pg_compile_now(st);
-    } else if (!ig_shader_is_null(st->initial_shader)) {
-        pg_bind_shader_targets(st, st->initial_shader);
-    }
-    if (st->param_count > 0u) {
-        ig_effect_create(ctx, pg_sync_params_effect, st);
-    }
-
-    return root;
+    return pg_finish_build(ctx, st, pushed_parent);
 }

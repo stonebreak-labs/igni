@@ -938,7 +938,7 @@ ig_async_set_hooks|ig_async_drain|ig_timers_tick|ig_timers_next_wake_ms|ig_anim_
 ig_ctx_has_active_frame_cbs|ig_ctx_report_frame_ms|ig_ctx_tick_frames|ig_ctx_set_gpu_tier|\
 ig_layout_set_measurer|ig_layout_set_measurer_w|\
 ig_shader_dynamic_scale_can_step_down|ig_shader_get_desc|ig_shader_get_version|\
-ig_shader_transpile_.*|ig_build_shader_playground|\
+ig_shader_transpile_.*|ig_build_shader_playground.*|\
 ig_win_resize|\
 ig_theme_commit_pending|ig_theme_set_loader|ig_theme_load_with|ig_theme_init_defaults|\
 ig_find_primary_scroll_y|ig_find_primary_scroll_rec|\

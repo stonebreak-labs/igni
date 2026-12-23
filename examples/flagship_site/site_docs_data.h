@@ -376,7 +376,7 @@ static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
         .subtitle     = "Semantic themes, frosted surfaces, vector graphics, and single-source GPU shaders.",
         .badge        = "Ch. 08",
         .lead         = "Native Vulkan and browser WebGPU/WebGL2 render the exact same scene plan in linear light. Text renders at rounded physical pixel sizes so fractional DPI scales (`1.25x`, `1.5x`) and OLED panels stay sharp.",
-        .body_a       = "Bind UI colors to semantic tokens for instant Dark and Light switching, layer depth with analytical shadows and frosted glass, draw crisp vectors with `ig_path_t`, or embed custom fragment shaders with `SHADER_CANVAS`.",
+        .body_a       = "Bind UI colors to semantic tokens for instant Dark and Light switching, layer depth with analytical shadows and frosted glass, draw crisp vectors with `ig_path_t`, embed custom fragment shaders with `SHADER_CANVAS`, or drop in a live in-app GLSL editor with `SHADER_PLAYGROUND`.",
         .heading_b    = "Registering a Custom Shader",
         .body_b       = "Include the header emitted by `igni shader compile`, register the descriptor once with `ig_shader_register()`, and mount a `SHADER_CANVAS`. Push per-frame floats into `u_params` inside `ig_on_frame()` with zero layout passes.",
         .code_title   = "render/single_source_shader.c",
@@ -673,7 +673,7 @@ static const site_doc_page_t *site_get_doc_page(uint32_t idx) {
  */
 #ifdef SITE_NAV_COUNT
 
-#define SITE_DOC_MAX_STEPS 5u
+#define SITE_DOC_MAX_STEPS 6u
 
 typedef struct {
     const char *num;
@@ -1030,7 +1030,7 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
         .shell_cmd     = NULL,
         .shell_desc    = NULL,
         .steps_heading = "Core Concepts",
-        .step_count    = 5u,
+        .step_count    = 6u,
         .steps = {
             {
                 .num        = "01",
@@ -1069,6 +1069,28 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
                 .num   = "05",
                 .title = "Scale effects cleanly on low-power hardware",
                 .body  = "Gate `ig_on_frame()` with `.animate_sig` so paused shaders drop to 0% idle CPU. Inspect `ig_gpu_tier_t` or enable dynamic resolution scaling so heavy fragment effects step down cleanly while UI text stays at native DPI.",
+            },
+            {
+                .num        = "06",
+                .title      = "Embed live GLSL editing with `SHADER_PLAYGROUND`",
+                .body       = "Mount `SHADER_PLAYGROUND` to let users edit and recompile GLSL 450 inside your app with inline `SH001..SH010` diagnostics and `Ctrl+Enter` rebuilds. In the browser, the built-in pure-C11 transpiler compiles GLSL directly to WebGPU WGSL and WebGL2 in memory; on native Vulkan, it invokes `glslc` for SPIR-V. For drawers or modals that patch an existing hero `SHADER_CANVAS`, use `SHADER_PLAYGROUND_EDITOR` (which dead-code-strips `SPLIT_PANE` from WASM) with `.external_canvas`, `.frameless = true`, `.hide_title = true`, `.header_extra`, a caller-owned `.doc`, and `.persist_shader_on_unmount = true` so edits survive closing the drawer. During local development, you can also watch any `.frag` file on disk with `igni workbench --shader <file.frag>` for instant live reloads.",
+                .shell_cmd  = "igni workbench --shader shaders/fx.frag",
+                .code_title = "shader_drawer_playground.c",
+                .code       =
+                    "SHADER_PLAYGROUND_EDITOR(\n"
+                    "    .shader_name               = \"app.hero\",      /* auto-suffixed .live for safe Reset */\n"
+                    "    .initial_src               = k_hero_glsl,\n"
+                    "    .doc                       = app->hero_doc,   /* kept alive across drawer close/reopen */\n"
+                    "    .initial_shader            = app->hero_sh,\n"
+                    "    .external_canvas           = app->hero_cv,\n"
+                    "    .animate_sig               = app->playing.sig,\n"
+                    "    .frameless                 = true,\n"
+                    "    .hide_title                = true,\n"
+                    "    .header_extra              = mount_drawer_actions,\n"
+                    "    .header_extra_ud           = app,\n"
+                    "    .persist_shader_on_unmount = true,\n"
+                    "    .h                         = grow(1.0f),\n"
+                    ");",
             },
         },
         .gotcha_title = "Reserve backdrop blur for floating chrome",

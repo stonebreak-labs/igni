@@ -351,9 +351,10 @@ typedef bool (*ig_shader_compile_fn)(ig_ctx_t *ctx, const char *src, size_t src_
 typedef struct {
     const char           *title;          /* optional header title (default "Shader Playground") */
     const char           *subtitle;       /* optional concise subtitle shown below title in header */
-    const char           *shader_name;    /* base name for registered shaders (default "app.playground") */
+    const char           *shader_name;    /* base name for registered shaders (default "app.playground"); auto-suffixed ".live" if matching initial_shader */
     const char           *initial_src;    /* initial GLSL 450 source shown in CODE_EDITOR */
-    ig_shader_t           initial_shader; /* optional precompiled shader for instant frame-1 render */
+    ig_doc_t              doc;            /* optional caller-owned ig_doc_t (reused across close/reopen; not destroyed on unmount) */
+    ig_shader_t           initial_shader; /* optional precompiled shader for instant frame-1 render & clean Reset */
     ig_node_t             external_canvas;/* optional existing SHADER_CANVAS node to drive (e.g. full-bleed hero) */
     ig_frame_cb_t         on_frame;       /* optional per-frame uniform callback for internal canvas */
     void                 *on_frame_ud;
@@ -362,6 +363,8 @@ typedef struct {
     uint32_t              param_count;    /* number of active entries in param_sigs (0..4) */
     ig_shader_compile_fn  on_compile;     /* optional custom compiler override (NULL = built-in GLSL 450 transpiler + backend SPIR-V) */
     void                 *on_compile_ud;
+    void                (*header_extra)(ig_ctx_t *ctx, ig_node_t actions_row, void *ud); /* optional extra buttons mounted into toolbar actions row */
+    void                 *header_extra_ud;
     ig_len_t              w;
     ig_len_t              h;
     float                 split_ratio;    /* default 0.48f when split; stacks cleanly on compact viewports (< 44rem) */
@@ -370,12 +373,16 @@ typedef struct {
     bool                  frameless;      /* true = omit outer card bg/padding/rim (seamless inside IG_CARD, IG_DRAWER, IG_MODAL) */
     bool                  stacked;        /* true = force vertical preview-above-editor layout at all viewport widths */
     bool                  hide_header;    /* true = omit built-in toolbar row when host renders custom chrome */
+    bool                  hide_title;     /* true = omit title text while keeping status badge & actions in one toolbar row */
+    bool                  persist_shader_on_unmount; /* true = keep external_canvas shader & compiled shader alive on unmount */
     bool                  auto_compile;   /* if true, compile initial_src on mount when initial_shader is null */
     const char           *a11y_label;
 } ig_shader_playground_t;
 
 ig_node_t ig_build_shader_playground(ig_ctx_t *ctx, ig_node_t parent,
                                      const ig_shader_playground_t *spec);
+ig_node_t ig_build_shader_playground_editor(ig_ctx_t *ctx, ig_node_t parent,
+                                            const ig_shader_playground_t *spec);
 
 /* 100k-row Virtualized List wrapper with wheel & keyboard navigation */
 typedef struct {
@@ -589,8 +596,10 @@ ig_inspector_t    *ig_win_inspector(ig_ctx_t *ctx, ig_win_t win);
 #define IG_SPARKLINE(...)     ig_build_sparkline(_ig_ctx, (__VA_ARGS__))
 #define IG_SHADER_CANVAS(...)                     ig_build_shader_canvas(_ig_ctx, ig_builder_parent(_ig_ctx), (__VA_ARGS__))
 #define IG_SHADER_CANVAS_IN(ctx, parent, ...)     ig_build_shader_canvas((ctx), (parent), (__VA_ARGS__))
-#define IG_SHADER_PLAYGROUND(...)                 ig_build_shader_playground(_ig_ctx, ig_builder_parent(_ig_ctx), (__VA_ARGS__))
-#define IG_SHADER_PLAYGROUND_IN(ctx, parent, ...) ig_build_shader_playground((ctx), (parent), (__VA_ARGS__))
+#define IG_SHADER_PLAYGROUND(...)                        ig_build_shader_playground(_ig_ctx, ig_builder_parent(_ig_ctx), (__VA_ARGS__))
+#define IG_SHADER_PLAYGROUND_IN(ctx, parent, ...)        ig_build_shader_playground((ctx), (parent), (__VA_ARGS__))
+#define IG_SHADER_PLAYGROUND_EDITOR(...)                 ig_build_shader_playground_editor(_ig_ctx, ig_builder_parent(_ig_ctx), (__VA_ARGS__))
+#define IG_SHADER_PLAYGROUND_EDITOR_IN(ctx, parent, ...) ig_build_shader_playground_editor((ctx), (parent), (__VA_ARGS__))
 #define IG_VLIST(...)         ig_build_vlist(_ig_ctx, (__VA_ARGS__))
 #define IG_TREE(...)          ig_build_tree(_ig_ctx, (__VA_ARGS__))
 #define IG_DND_LIST(...)      ig_build_dnd_list(_ig_ctx, (__VA_ARGS__))

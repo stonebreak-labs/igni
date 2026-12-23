@@ -1010,7 +1010,7 @@ static void cw_mount_playground(ig_ctx_t *ctx, site_app_t *app, uint32_t idx, bo
 
         case 5u: { /* prose */
             IG_CARD(&(ig_card_t){
-                .title    = "Live Inline Code-Chip Prose (PROSE)",
+                .title    = "Live Inline Code-Chip Prose",
                 .subtitle = "Backticked tokens render at 88% optical scale with reserved pill insets. Click any linked chip below to inspect its signature.",
                 .elev     = IG_ELEV_2,
                 .gap      = ig_rem(0.75f),
@@ -1040,7 +1040,7 @@ static void cw_mount_playground(ig_ctx_t *ctx, site_app_t *app, uint32_t idx, bo
 
         case 6u: { /* textarea */
             IG_CARD(&(ig_card_t){
-                .title    = "Live Multi-Line Soft-Wrapping TextArea (TEXTAREA)",
+                .title    = "Live Multi-Line Soft-Wrapping TextArea",
                 .subtitle = "Proportional UTF-8 gap-buffer input growing smoothly from 3 to 6 rows before scrolling. Press Ctrl+Enter to submit.",
                 .elev     = IG_ELEV_2,
                 .gap      = ig_rem(0.65f),
@@ -1479,8 +1479,8 @@ static void cw_mount_page_content(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
     IG_MOUNT(ctx, parent) {
         IG_SCROLL(&(ig_scroll_t){
             .scroll_y = true, .fill = true,
-            .pad = compact ? ig_pad_trbl_rem(0.75f, 0.45f, 1.5f, 0.45f)
-                           : ig_pad_trbl_rem(0.25f, 1.0f, 2.0f, 0.35f),
+            .pad = compact ? ig_pad_trbl_rem(0.75f, 0.85f, 1.5f, 0.85f)
+                           : ig_pad_trbl_rem(0.25f, 1.25f, 2.0f, 1.25f),
         }) {
             IG_COL(&(ig_col_t){ .gap = ig_rem(1.00f), .align_x = IG_CENTER, .w = ig_pct(100.0f) }) {
                 IG_BOX(&(ig_box_t){

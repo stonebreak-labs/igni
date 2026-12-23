@@ -4188,6 +4188,8 @@ static void test_short_names_opt_in_header(void) {
                         SHADER_CANVAS_IN(ctx2, ig_builder_parent(ctx2), .w = rem(4.0f), .h = rem(2.0f), .decorative = true);
                         SHADER_PLAYGROUND(.title = "PG", .editor_only = true);
                         SHADER_PLAYGROUND_IN(ctx2, ig_builder_parent(ctx2), .title = "PG2", .editor_only = true);
+                        SHADER_PLAYGROUND_EDITOR(.title = "PGE");
+                        SHADER_PLAYGROUND_EDITOR_IN(ctx2, ig_builder_parent(ctx2), .title = "PGE2");
                         (void)VLIST(.total_count = st->vcount.sig, .h = rem(6.0f), .key_fn = short_vl_key, .mount_row = short_vl_row);
                         TREE(.items = st->tree_items, .count = 1u, .h = rem(4.0f), .a11y_label = "Tree");
                         DND_LIST(.items = st->dnd_items, .count = 2u, .a11y_label = "DnD");
@@ -4214,6 +4216,29 @@ static void test_short_names_opt_in_header(void) {
 static void short_test_noop_frame_cb(ig_ctx_t *ctx, double now_ms, double dt_sec, void *ud) {
     (void)ctx; (void)now_ms; (void)dt_sec;
     if (ud) (*(uint32_t *)ud)++;
+}
+
+static void pg_test_extra_click(ig_ev_t *ev, void *ud) {
+    (void)ev;
+    uint32_t *hits = (uint32_t *)ud;
+    if (hits) (*hits)++;
+}
+
+static void pg_test_mount_header_extra(ig_ctx_t *ctx, ig_node_t actions_row, void *ud) {
+    IG_MOUNT(ctx, actions_row) {
+        IG_BUTTON(&(ig_btn_t){
+            .label    = "Wide",
+            .variant  = IG_BTN_SURFACE,
+            .on_click = pg_test_extra_click,
+            .ud       = ud,
+        });
+        IG_BUTTON(&(ig_btn_t){
+            .label    = "Close Drawer",
+            .variant  = IG_BTN_GHOST,
+            .on_click = pg_test_extra_click,
+            .ud       = ud,
+        });
+    }
 }
 
 static void test_shader_playground_component(void) {
@@ -4537,6 +4562,209 @@ static void test_shader_playground_component(void) {
         CHECK(fabsf(t_repaused - t_playing) < 0.0001f,
               "shader_pg(clock): re-paused playground freezes u_time_dpi.x despite ambient ticks");
 
+        ig_render_plan_free(&plan);
+        ig_ctx_destroy(ctx);
+    }
+
+    /* 4. Ergonomics wins: auto-.live Reset protection, .header_extra + .hide_title,
+     *    caller-owned .doc + .persist_shader_on_unmount across SHOW close/reopen,
+     *    and IG_SHADER_PLAYGROUND_EDITOR decoupled from IG_SPLIT_PANE. */
+    {
+        static const char *const k_edited_glsl =
+            "#version 450\n"
+            "layout(std140, set = 0, binding = 0) uniform IgShaderUbo {\n"
+            "    vec4 u_rect_px; vec4 u_clip_rect; vec4 u_clip_radii; vec4 u_radii;\n"
+            "    vec4 u_time_dpi; vec4 u_flags; vec4 u_theme_bg; vec4 u_theme_accent; vec4 u_params[24];\n"
+            "};\n"
+            "layout(location = 0) in vec2 v_uv;\n"
+            "layout(location = 1) in vec2 v_local_px;\n"
+            "layout(location = 2) in vec2 v_screen_px;\n"
+            "layout(location = 0) out vec4 out_color;\n"
+            "void main() {\n"
+            "    out_color = vec4(0.9, v_uv.y, 0.25, 1.0);\n"
+            "}\n";
+        static const char *const k_init_wgsl =
+            "@fragment fn fs_main(_i:IgShaderOut)->@location(0) vec4<f32>{return vec4<f32>(0.11,0.22,0.33,1.0);}";
+
+        ig_ctx_t *ctx = ig_ctx_create();
+        ig_win_t win = ig_win_create(ctx, "ErgonomicsPG", 960.0f, 640.0f, 1.0f);
+        ig_shader_desc_t init_desc = {
+            .name           = "test.stonebreak.hero",
+            .wgsl_src       = k_init_wgsl,
+            .glsl_es300_src = "#version 300 es\nprecision highp float;out vec4 out_color;void main(){out_color=vec4(0.11,0.22,0.33,1.0);}",
+        };
+        ig_shader_t init_sh = ig_shader_register(ctx, &init_desc);
+        ig_doc_t user_doc   = ig_doc_create(ctx, k_init_glsl);
+        ig_node_t hero_cv   = IG_NODE_NULL;
+        ig_node_t host_box  = IG_NODE_NULL;
+        uint32_t extra_hits = 0u;
+
+        IG_MOUNT(ctx, ig_win_root(ctx, win)) {
+            IG_BOX(&(ig_box_t){
+                .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.75f), .pad = ig_pad_rem(0.75f),
+                            .w = ig_pct(100.0f), .h = ig_pct(100.0f) },
+                .style  = { .bg_tok = IG_TOK_SURFACE_BASE },
+            }) {
+                host_box = ig_builder_parent(ctx);
+                hero_cv = IG_SHADER_CANVAS(&(ig_shader_canvas_spec_t){
+                    .shader = init_sh, .w = ig_pct(100.0f), .h = ig_rem(8.0f), .a11y_label = "Hero canvas",
+                });
+            }
+        }
+
+        /* Mount drawer #1 using IG_SHADER_PLAYGROUND_EDITOR + same shader_name as initial_shader */
+        ig_scope_t drawer_scope_1 = ig_scope_create(ctx, IG_SCOPE_NULL);
+        ig_scope_push(ctx, drawer_scope_1);
+        IG_MOUNT(ctx, host_box) {
+            (void)IG_SHADER_PLAYGROUND_EDITOR(&(ig_shader_playground_t){
+                .title                     = "Should Be Hidden",
+                .a11y_label                = "Hero Editor Region",
+                .shader_name               = "test.stonebreak.hero", /* exact match -> auto .live suffix */
+                .initial_src               = k_init_glsl,
+                .doc                       = user_doc,
+                .initial_shader            = init_sh,
+                .external_canvas           = hero_cv,
+                .header_extra              = pg_test_mount_header_extra,
+                .header_extra_ud           = &extra_hits,
+                .frameless                 = true,
+                .hide_title                = true,
+                .persist_shader_on_unmount = true,
+                .w                         = ig_pct(100.0f),
+                .h                         = ig_grow(1.0f),
+            });
+        }
+        ig_scope_pop(ctx);
+        ig_layout_solve(ctx, win);
+
+        /* Verify editor-only omits internal preview, hide_title omits title text, header_extra mounts in actions row */
+        CHECK(ig_node_is_null(ig_a11y_find_by_label_exact(ctx, win, "Live shader preview")),
+              "shader_pg_editor: omits internal preview canvas cleanly");
+        CHECK(ig_node_is_null(ig_a11y_find_by_label_exact(ctx, win, "Should Be Hidden")),
+              "shader_pg(hide_title): omits header title text while preserving status badge & toolbar");
+        ig_node_t compile_btn = ig_a11y_find_by_label_exact(ctx, win, "Compile & Run");
+        ig_node_t wide_btn    = ig_a11y_find_by_label_exact(ctx, win, "Wide");
+        ig_node_t close_btn   = ig_a11y_find_by_label_exact(ctx, win, "Close Drawer");
+        CHECK(!ig_node_is_null(wide_btn) && !ig_node_is_null(close_btn),
+              "shader_pg(header_extra): mounts custom buttons cleanly");
+        CHECK(!ig_node_is_null(compile_btn) &&
+              ig_node_parent(ctx, wide_btn).raw == ig_node_parent(ctx, compile_btn).raw &&
+              ig_node_parent(ctx, close_btn).raw == ig_node_parent(ctx, compile_btn).raw,
+              "shader_pg(header_extra): custom controls live inside the single toolbar actions row");
+
+        /* Click custom header_extra button */
+        ig_rect_t wr = ig_node_rect(ctx, wide_btn);
+        ig_input_pointer_down(ctx, win, wr.x + wr.w * 0.5f, wr.y + wr.h * 0.5f, 0u, 10u);
+        ig_input_pointer_up(ctx, win, wr.x + wr.w * 0.5f, wr.y + wr.h * 0.5f, 0u, 20u);
+        CHECK(extra_hits == 1u, "shader_pg(header_extra): custom button click handler fires");
+
+        /* Edit caller-owned doc & compile -> must auto-suffix .live and NOT overwrite init_sh */
+        (void)ig_doc_set_text(ctx, user_doc, k_edited_glsl, strlen(k_edited_glsl));
+        ig_rect_t cr = ig_node_rect(ctx, compile_btn);
+        ig_input_pointer_down(ctx, win, cr.x + cr.w * 0.5f, cr.y + cr.h * 0.5f, 0u, 30u);
+        ig_input_pointer_up(ctx, win, cr.x + cr.w * 0.5f, cr.y + cr.h * 0.5f, 0u, 40u);
+        ig_layout_solve(ctx, win);
+
+        ig_render_plan_t plan;
+        ig_render_plan_init(&plan, ig_alloc_default());
+        ig_render_plan_compile(ctx, win, &plan, true);
+        uint32_t compiled_sh_raw = 0u;
+        for (uint32_t i = 0u; i < plan.cmd_count; i++) {
+            if (plan.cmds[i].kind == IG_CMD_SHADER) compiled_sh_raw = plan.cmds[i].shader_id;
+        }
+        ig_shader_t compiled_sh = { compiled_sh_raw };
+        const ig_shader_desc_t *init_after     = ig_shader_get_desc(ctx, init_sh);
+        const ig_shader_desc_t *compiled_desc  = ig_shader_get_desc(ctx, compiled_sh);
+        CHECK(compiled_sh_raw != 0u && compiled_sh_raw != init_sh.raw,
+              "shader_pg(auto-.live): compiling with matching shader_name allocates distinct shader handle");
+        CHECK(compiled_desc && compiled_desc->name &&
+              strcmp(compiled_desc->name, "test.stonebreak.hero.live") == 0,
+              "shader_pg(auto-.live): suffixes .live onto shader_name when matching initial_shader");
+        CHECK(init_after && init_after->wgsl_src && strcmp(init_after->wgsl_src, k_init_wgsl) == 0,
+              "shader_pg(auto-.live): original initial_shader descriptor remains untouched");
+
+        /* Dispose drawer #1 -> external .doc AND compiled shader on hero_cv MUST persist! */
+        ig_scope_dispose(ctx, drawer_scope_1);
+        ig_layout_solve(ctx, win);
+        CHECK(ig_doc_is_alive(ctx, user_doc),
+              "shader_pg(doc): caller-owned ig_doc_t survives scope disposal");
+        CHECK(ig_shader_is_alive(ctx, compiled_sh),
+              "shader_pg(persist_shader_on_unmount): compiled shader stays registered after unmount");
+        ig_render_plan_compile(ctx, win, &plan, true);
+        uint32_t after_close_sh = 0u;
+        for (uint32_t i = 0u; i < plan.cmd_count; i++) {
+            if (plan.cmds[i].kind == IG_CMD_SHADER) after_close_sh = plan.cmds[i].shader_id;
+        }
+        CHECK(after_close_sh == compiled_sh_raw,
+              "shader_pg(persist_shader_on_unmount): external_canvas keeps compiled shader on drawer close");
+
+        /* Reopen drawer #2 with same doc + persist_shader_on_unmount -> keeps edits & live shader! */
+        ig_scope_t drawer_scope_2 = ig_scope_create(ctx, IG_SCOPE_NULL);
+        ig_scope_push(ctx, drawer_scope_2);
+        IG_MOUNT(ctx, host_box) {
+            (void)IG_SHADER_PLAYGROUND_EDITOR(&(ig_shader_playground_t){
+                .title                     = "Should Be Hidden",
+                .a11y_label                = "Hero Editor Region",
+                .shader_name               = "test.stonebreak.hero",
+                .initial_src               = k_init_glsl,
+                .doc                       = user_doc,
+                .initial_shader            = init_sh,
+                .external_canvas           = hero_cv,
+                .frameless                 = true,
+                .hide_title                = true,
+                .persist_shader_on_unmount = true,
+                .w                         = ig_pct(100.0f),
+                .h                         = ig_grow(1.0f),
+            });
+        }
+        ig_scope_pop(ctx);
+        ig_layout_solve(ctx, win);
+
+        ig_str_buf_t reopened_txt;
+        ig_str_buf_init(&reopened_txt, ig_alloc_default());
+        (void)ig_doc_get_text(ctx, user_doc, &reopened_txt);
+        CHECK(reopened_txt.data && strcmp(reopened_txt.data, k_edited_glsl) == 0,
+              "shader_pg(doc): reopening drawer preserves user GLSL edits verbatim");
+        ig_str_buf_free(&reopened_txt);
+
+        ig_render_plan_compile(ctx, win, &plan, true);
+        uint32_t after_reopen_sh = 0u;
+        for (uint32_t i = 0u; i < plan.cmd_count; i++) {
+            if (plan.cmds[i].kind == IG_CMD_SHADER) after_reopen_sh = plan.cmds[i].shader_id;
+        }
+        CHECK(after_reopen_sh == compiled_sh_raw,
+              "shader_pg(persist_shader_on_unmount): reopening drawer does not clobber live shader");
+
+        /* Click Reset inside reopened drawer -> restores initial_src AND untouched initial_shader! */
+        ig_node_t rbtn = ig_a11y_find_by_label_exact(ctx, win, "Reset");
+        CHECK(!ig_node_is_null(rbtn), "shader_pg_editor: Reset button discoverable on reopen");
+        ig_rect_t rr = ig_node_rect(ctx, rbtn);
+        ig_input_pointer_down(ctx, win, rr.x + rr.w * 0.5f, rr.y + rr.h * 0.5f, 0u, 50u);
+        ig_input_pointer_up(ctx, win, rr.x + rr.w * 0.5f, rr.y + rr.h * 0.5f, 0u, 60u);
+        ig_layout_solve(ctx, win);
+
+        ig_str_buf_t reset_txt;
+        ig_str_buf_init(&reset_txt, ig_alloc_default());
+        (void)ig_doc_get_text(ctx, user_doc, &reset_txt);
+        CHECK(reset_txt.data && strcmp(reset_txt.data, k_init_glsl) == 0,
+              "shader_pg(auto-.live): Reset restores initial_src into caller-owned doc");
+        ig_str_buf_free(&reset_txt);
+
+        ig_render_plan_compile(ctx, win, &plan, true);
+        uint32_t after_reset_sh = 0u;
+        for (uint32_t i = 0u; i < plan.cmd_count; i++) {
+            if (plan.cmds[i].kind == IG_CMD_SHADER) after_reset_sh = plan.cmds[i].shader_id;
+        }
+        CHECK(after_reset_sh == init_sh.raw,
+              "shader_pg(auto-.live): Reset cleanly restores original untouched initial_shader");
+
+        ig_audit_report_t rep;
+        ig_audit_report_init(&rep, ig_alloc_default());
+        (void)ig_audit_window(ctx, win, &rep);
+        CHECK(rep.count == 0u, "shader_pg_editor: 0 audit defects in drawer layout");
+        ig_audit_report_free(&rep);
+
+        ig_scope_dispose(ctx, drawer_scope_2);
+        ig_doc_destroy(ctx, user_doc);
         ig_render_plan_free(&plan);
         ig_ctx_destroy(ctx);
     }
