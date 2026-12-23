@@ -84,11 +84,11 @@ const A11Y_NATIVE_TAGS = {
 function sanitizeHref(raw) {
   if (!raw || typeof raw !== "string") return "";
   const s = raw.trim();
-  if (!s) return "";
-  if (/^https?:\/\/[^\s"'<>`\\]+$/.test(s)) return s;
-  if (/^mailto:[^\s@"'<>`\\?]+@[^\s@"'<>`\\?.]+(?:\.[^\s@"'<>`\\?.]+)+(?:\?[^\s"'<>`\\]*)?$/.test(s)) return s;
-  if (/^#[^\s"'<>`\\]*$/.test(s)) return s;
-  if (/^\/(?!\/)[^\s"'<>`\\]*$/.test(s)) return s;
+  if (!s || s.length > 2048 || /[\x00-\x20\x7f"'<>`\\]/.test(s)) return "";
+  if (/^https?:\/\/[^/?#]+/.test(s)) return s;
+  if (/^mailto:[^@?]+@[^@?.]+(?:\.[^@?.]+)+(?:\?.*)?$/.test(s)) return s;
+  if (/^#/.test(s)) return s;
+  if (/^\/(?!\/)/.test(s)) return s;
   return "";
 }
 
@@ -111,6 +111,7 @@ class AriaBridge {
     this.stagedById = new Map();
     this.domByKey = new Map();
     this.liveIds = new Set();
+    this._inertEls = new Set();
     this.pendingFocus = 0;
     this.pendingKbMode = false;
     this.lastFocusId = 0;
@@ -666,15 +667,15 @@ class AriaBridge {
   }
 
   _syncModalIsolation(modalElements) {
-    // Reset any prior inert/aria-hidden markers across root children
-    const resetSubtree = (container) => {
-      for (const ch of container.children) {
-        if (ch.inert) ch.inert = false;
-        if (ch.getAttribute("aria-hidden") === "true") ch.removeAttribute("aria-hidden");
+    // Clear ALL previously isolated elements (including those inside nested portal roots)
+    for (const el of this._inertEls) {
+      if (el) {
+        if (el.inert) el.inert = false;
+        if (el.getAttribute("aria-hidden") === "true") el.removeAttribute("aria-hidden");
       }
-    };
+    }
+    this._inertEls.clear();
     if (!modalElements || modalElements.length === 0) {
-      resetSubtree(this.root);
       return;
     }
     const activeModal = modalElements[modalElements.length - 1];
@@ -689,6 +690,7 @@ class AriaBridge {
         } else {
           sib.inert = true;
           sib.setAttribute("aria-hidden", "true");
+          this._inertEls.add(sib);
         }
       }
       cur = parent;
@@ -2910,12 +2912,11 @@ export async function mountIgni(canvas, opts = {}) {
         return 0;
       },
       ig_wasm_js_open_url: (ptr, len) => {
-        const url = dec.decode(new Uint8Array(mem.buffer, ptr, len)).trim();
-        const isHttp = /^https?:\/\/[^\s"'<>`\\]+$/.test(url);
-        const isMail = /^mailto:[^\s@"'<>`\\?]+@[^\s@"'<>`\\?.]+(?:\.[^\s@"'<>`\\?.]+)+(?:\?[^\s"'<>`\\]*)?$/.test(url);
-        const isHash = /^#[^\s"'<>`\\]*$/.test(url);
-        const isRel  = /^\/(?!\/)[^\s"'<>`\\]*$/.test(url);
-        if (!isHttp && !isMail && !isHash && !isRel) return 0;
+        const url = sanitizeHref(dec.decode(new Uint8Array(mem.buffer, ptr, len)));
+        if (!url) return 0;
+        const isMail = url.startsWith("mailto:");
+        const isHash = url.startsWith("#");
+        const isRel  = url.startsWith("/");
         let targetUrl = url;
         if (isHash || isRel) {
           try { targetUrl = new URL(url, window.location.href).href; } catch { return 0; }
@@ -3698,11 +3699,17 @@ export async function mountIgni(canvas, opts = {}) {
     const text = ev.clipboardData ? ev.clipboardData.getData("text/plain") : "";
     const bytes = enc.encode(text || "");
     if (wasm.ig_wasm_clipboard_alloc && wasm.ig_wasm_clipboard_set_incoming) {
-      if (bytes.length > 0) {
-        const ptr = wasm.ig_wasm_clipboard_alloc(bytes.length);
+      const MAX_CLIP_BYTES = 4 * 1024 * 1024;
+      let n = bytes.length;
+      if (n > MAX_CLIP_BYTES) {
+        n = MAX_CLIP_BYTES;
+        while (n > 0 && (bytes[n] & 0xC0) === 0x80) n--;
+      }
+      if (n > 0) {
+        const ptr = wasm.ig_wasm_clipboard_alloc(n);
         if (ptr) {
-          new Uint8Array(mem.buffer, ptr, bytes.length).set(bytes);
-          wasm.ig_wasm_clipboard_set_incoming(ptr, bytes.length);
+          new Uint8Array(mem.buffer, ptr, n).set(bytes.subarray(0, n));
+          wasm.ig_wasm_clipboard_set_incoming(ptr, n);
         }
       } else {
         wasm.ig_wasm_clipboard_set_incoming(0, 0);

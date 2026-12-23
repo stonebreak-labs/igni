@@ -264,6 +264,7 @@ typedef struct {
     int32_t     phys_h;
     int32_t     refresh;
     uint32_t    max_ver;
+    struct wl_resource *last_res;
 } mock_out_cfg_t;
 
 static void mock_out_release(struct wl_client *client, struct wl_resource *res) {
@@ -275,11 +276,17 @@ static const struct wl_output_interface k_mock_out_impl = {
     .release = mock_out_release,
 };
 
+static void mock_out_destroy(struct wl_resource *res) {
+    mock_out_cfg_t *cfg = (mock_out_cfg_t *)wl_resource_get_user_data(res);
+    if (cfg && cfg->last_res == res) cfg->last_res = NULL;
+}
+
 static void mock_out_bind(struct wl_client *client, void *data, uint32_t ver, uint32_t id) {
-    const mock_out_cfg_t *cfg = (const mock_out_cfg_t *)data;
+    mock_out_cfg_t *cfg = (mock_out_cfg_t *)data;
     struct wl_resource *res = wl_resource_create(client, &wl_output_interface, (int)ver, id);
     if (!res) return;
-    wl_resource_set_implementation(res, &k_mock_out_impl, NULL, NULL);
+    cfg->last_res = res;
+    wl_resource_set_implementation(res, &k_mock_out_impl, cfg, mock_out_destroy);
     wl_output_send_geometry(res, 0, 0, cfg->phys_w, cfg->phys_h, WL_OUTPUT_SUBPIXEL_UNKNOWN,
                             "Stonebreak", cfg->name ? cfg->name : "Legacy", cfg->transform);
     wl_output_send_mode(res, WL_OUTPUT_MODE_CURRENT | WL_OUTPUT_MODE_PREFERRED,
@@ -336,6 +343,10 @@ static void *mock_srv_thread(void *arg) {
             if (nr <= 0 || cmd == 'Q') break;
             if (cmd == 'A' && !s->g_hdmi) {
                 s->g_hdmi = wl_global_create(s->dpy, &wl_output_interface, 4, &s->cfg_hdmi, mock_out_bind);
+            } else if (cmd == 'U' && s->cfg_hdmi.last_res) {
+                /* Runtime monitor scale/mode update re-sends wl_output.done on existing monitor */
+                wl_output_send_scale(s->cfg_hdmi.last_res, 2);
+                wl_output_send_done(s->cfg_hdmi.last_res);
             } else if (cmd == 'R' && s->g_dp1) {
                 wl_global_destroy(s->g_dp1);
                 s->g_dp1 = NULL;
@@ -382,10 +393,10 @@ static void test_wl_output_hotplug_wire(void) {
     srv.dpy = wl_display_create();
     CHECK(srv.dpy != NULL, "mock wl_display created");
 
-    srv.cfg_dp1  = (mock_out_cfg_t){ "DP-1", "Stonebreak 4K OLED", 3840, 2160, 2, WL_OUTPUT_TRANSFORM_NORMAL, 600, 340, 144000, 4 };
-    srv.cfg_dp2  = (mock_out_cfg_t){ "DP-2", "Vertical Side Panel", 2560, 1440, 1, WL_OUTPUT_TRANSFORM_90, 530, 300, 60000, 4 };
-    srv.cfg_v2   = (mock_out_cfg_t){ NULL, NULL, 1280, 720, 1, WL_OUTPUT_TRANSFORM_NORMAL, 300, 170, 60000, 2 };
-    srv.cfg_hdmi = (mock_out_cfg_t){ "HDMI-A-1", "Hotplugged Monitor", 1920, 1080, 1, WL_OUTPUT_TRANSFORM_NORMAL, 480, 270, 120000, 4 };
+    srv.cfg_dp1  = (mock_out_cfg_t){ "DP-1", "Stonebreak 4K OLED", 3840, 2160, 2, WL_OUTPUT_TRANSFORM_NORMAL, 600, 340, 144000, 4, NULL };
+    srv.cfg_dp2  = (mock_out_cfg_t){ "DP-2", "Vertical Side Panel", 2560, 1440, 1, WL_OUTPUT_TRANSFORM_90, 530, 300, 60000, 4, NULL };
+    srv.cfg_v2   = (mock_out_cfg_t){ NULL, NULL, 1280, 720, 1, WL_OUTPUT_TRANSFORM_NORMAL, 300, 170, 60000, 2, NULL };
+    srv.cfg_hdmi = (mock_out_cfg_t){ "HDMI-A-1", "Hotplugged Monitor", 1920, 1080, 1, WL_OUTPUT_TRANSFORM_NORMAL, 480, 270, 120000, 4, NULL };
 
     srv.g_dp1 = wl_global_create(srv.dpy, &wl_output_interface, 4, &srv.cfg_dp1, mock_out_bind);
     srv.g_dp2 = wl_global_create(srv.dpy, &wl_output_interface, 4, &srv.cfg_dp2, mock_out_bind);
@@ -451,6 +462,17 @@ static void test_wl_output_hotplug_wire(void) {
               ig_wl_backend_find_output_by_name(&be, "HDMI-A-1") != NULL,
               "hotplugged HDMI-A-1 enumerable and findable by name");
 
+        /* P2-5: Runtime wl_output.scale + done update must NOT re-fire on_output_added */
+        char cmd_upd = 'U';
+        ssize_t wu = write(srv.ctrl_fds[1], &cmd_upd, 1);
+        (void)wu;
+        wl_display_roundtrip(be.dpy);
+        wl_display_roundtrip(be.dpy);
+        const ig_wl_output_info_t *hdmi_u = ig_wl_backend_find_output_by_name(&be, "HDMI-A-1");
+        CHECK(hlog.added_cnt == 1 && hdmi_u != NULL &&
+              hdmi_u->scale == 2 && hdmi_u->logical_w == 960 && hdmi_u->logical_h == 540,
+              "P2-5: runtime wl_output.done updates scale/logical size without re-firing on_output_added");
+
         char cmd_rem = 'R';
         ssize_t wr = write(srv.ctrl_fds[1], &cmd_rem, 1);
         (void)wr;
@@ -485,6 +507,267 @@ static void test_wl_output_hotplug_wire(void) {
     wl_display_destroy(srv.dpy);
     close(srv.ctrl_fds[0]);
     close(srv.ctrl_fds[1]);
+}
+
+/* ==================== Test 3b: Dismiss Backdrop Safety (P0-4 & P1-7) + Wayland open_url (P0-2) ==================== */
+
+extern const struct wl_interface zwlr_layer_shell_v1_interface;
+extern const struct wl_interface zwlr_layer_surface_v1_interface;
+extern const struct wl_interface wp_viewporter_interface;
+extern const struct wl_interface wp_viewport_interface;
+
+typedef struct {
+    struct wl_display  *dpy;
+    int                 ctrl_fds[2];
+    bool                close_on_commit;
+    struct wl_resource *last_layer_surf;
+} mock_bd_srv_t;
+
+static int mock_viewport_dispatch(const void *impl, void *target, uint32_t opcode,
+                                  const struct wl_message *msg, union wl_argument *args) {
+    (void)impl; (void)msg; (void)args;
+    struct wl_resource *res = (struct wl_resource *)target;
+    if (opcode == 0u) wl_resource_destroy(res);
+    return 0;
+}
+
+static int mock_viewporter_dispatch(const void *impl, void *target, uint32_t opcode,
+                                    const struct wl_message *msg, union wl_argument *args) {
+    (void)impl; (void)msg;
+    struct wl_resource *res = (struct wl_resource *)target;
+    if (opcode == 0u) {
+        wl_resource_destroy(res);
+    } else if (opcode == 1u) {
+        struct wl_resource *vp = wl_resource_create(
+            wl_resource_get_client(res), &wp_viewport_interface, 1, args[0].n);
+        if (vp) wl_resource_set_dispatcher(vp, mock_viewport_dispatch, NULL, NULL, NULL);
+    }
+    return 0;
+}
+
+static void mock_viewporter_bind(struct wl_client *cli, void *data, uint32_t ver, uint32_t id) {
+    (void)data;
+    struct wl_resource *res = wl_resource_create(cli, &wp_viewporter_interface, (int)ver, id);
+    if (res) wl_resource_set_dispatcher(res, mock_viewporter_dispatch, NULL, NULL, NULL);
+}
+
+static void mock_layer_surf_destroy_cb(struct wl_resource *res) {
+    mock_bd_srv_t *s = (mock_bd_srv_t *)wl_resource_get_user_data(res);
+    if (s && s->last_layer_surf == res) s->last_layer_surf = NULL;
+}
+
+static int mock_layer_surf_dispatch(const void *impl, void *target, uint32_t opcode,
+                                    const struct wl_message *msg, union wl_argument *args) {
+    (void)impl; (void)msg; (void)args;
+    struct wl_resource *res = (struct wl_resource *)target;
+    if (opcode == 7u) wl_resource_destroy(res);
+    return 0;
+}
+
+static int mock_layer_shell_dispatch(const void *impl, void *target, uint32_t opcode,
+                                     const struct wl_message *msg, union wl_argument *args) {
+    (void)impl; (void)msg;
+    struct wl_resource *res = (struct wl_resource *)target;
+    mock_bd_srv_t *s = (mock_bd_srv_t *)wl_resource_get_user_data(res);
+    if (opcode == 0u) {
+        struct wl_resource *ls = wl_resource_create(
+            wl_resource_get_client(res), &zwlr_layer_surface_v1_interface, 1, args[0].n);
+        if (ls) {
+            wl_resource_set_dispatcher(ls, mock_layer_surf_dispatch, NULL, s, mock_layer_surf_destroy_cb);
+            if (s) s->last_layer_surf = ls;
+        }
+    } else if (opcode == 1u) {
+        wl_resource_destroy(res);
+    }
+    return 0;
+}
+
+static void mock_layer_shell_bind(struct wl_client *cli, void *data, uint32_t ver, uint32_t id) {
+    struct wl_resource *res = wl_resource_create(cli, &zwlr_layer_shell_v1_interface, (int)ver, id);
+    if (res) wl_resource_set_dispatcher(res, mock_layer_shell_dispatch, NULL, data, NULL);
+}
+
+static void mock_surf_destroy(struct wl_client *cli, struct wl_resource *res) {
+    (void)cli; wl_resource_destroy(res);
+}
+static void mock_surf_attach(struct wl_client *cli, struct wl_resource *res,
+                             struct wl_resource *buf, int32_t x, int32_t y) {
+    (void)cli; (void)res; (void)buf; (void)x; (void)y;
+}
+static void mock_surf_damage(struct wl_client *cli, struct wl_resource *res,
+                             int32_t x, int32_t y, int32_t w, int32_t h) {
+    (void)cli; (void)res; (void)x; (void)y; (void)w; (void)h;
+}
+static void mock_surf_frame(struct wl_client *cli, struct wl_resource *res, uint32_t cb) {
+    (void)cli; (void)res; (void)cb;
+}
+static void mock_surf_set_opaque(struct wl_client *cli, struct wl_resource *res, struct wl_resource *reg) {
+    (void)cli; (void)res; (void)reg;
+}
+static void mock_surf_set_input(struct wl_client *cli, struct wl_resource *res, struct wl_resource *reg) {
+    (void)cli; (void)res; (void)reg;
+}
+static void mock_surf_commit(struct wl_client *cli, struct wl_resource *res) {
+    (void)cli;
+    mock_bd_srv_t *s = (mock_bd_srv_t *)wl_resource_get_user_data(res);
+    if (s && s->close_on_commit && s->last_layer_surf) {
+        /* Opcode 1 on zwlr_layer_surface_v1 = closed() */
+        wl_resource_post_event(s->last_layer_surf, 1u);
+    }
+}
+
+static const struct wl_surface_interface k_mock_surf_impl = {
+    .destroy           = mock_surf_destroy,
+    .attach            = mock_surf_attach,
+    .damage            = mock_surf_damage,
+    .frame             = mock_surf_frame,
+    .set_opaque_region = mock_surf_set_opaque,
+    .set_input_region  = mock_surf_set_input,
+    .commit            = mock_surf_commit,
+};
+
+static void mock_comp_create_surface(struct wl_client *cli, struct wl_resource *res, uint32_t id) {
+    mock_bd_srv_t *s = (mock_bd_srv_t *)wl_resource_get_user_data(res);
+    struct wl_resource *sr = wl_resource_create(cli, &wl_surface_interface, 4, id);
+    if (sr) wl_resource_set_implementation(sr, &k_mock_surf_impl, s, NULL);
+}
+static void mock_comp_create_region(struct wl_client *cli, struct wl_resource *res, uint32_t id) {
+    (void)res;
+    struct wl_resource *rr = wl_resource_create(cli, &wl_region_interface, 1, id);
+    (void)rr;
+}
+static const struct wl_compositor_interface k_mock_comp_impl = {
+    .create_surface = mock_comp_create_surface,
+    .create_region  = mock_comp_create_region,
+};
+static void mock_comp_bind(struct wl_client *cli, void *data, uint32_t ver, uint32_t id) {
+    uint32_t bv = ver > 4u ? 4u : ver;
+    struct wl_resource *res = wl_resource_create(cli, &wl_compositor_interface, (int)bv, id);
+    if (res) wl_resource_set_implementation(res, &k_mock_comp_impl, data, NULL);
+}
+
+static void *mock_bd_srv_thread(void *arg) {
+    mock_bd_srv_t *s = (mock_bd_srv_t *)arg;
+    struct wl_event_loop *loop = wl_display_get_event_loop(s->dpy);
+    int loop_fd = wl_event_loop_get_fd(loop);
+    for (;;) {
+        wl_display_flush_clients(s->dpy);
+        struct pollfd pfds[2] = {
+            { .fd = loop_fd,        .events = POLLIN },
+            { .fd = s->ctrl_fds[0], .events = POLLIN },
+        };
+        int pr = poll(pfds, 2, 50);
+        if (pr > 0 && (pfds[0].revents & POLLIN)) {
+            wl_event_loop_dispatch(loop, 0);
+        }
+        if (pr > 0 && (pfds[1].revents & POLLIN)) {
+            char cmd = 0;
+            ssize_t nr = read(s->ctrl_fds[0], &cmd, 1);
+            if (nr <= 0 || cmd == 'Q') break;
+        }
+    }
+    return NULL;
+}
+
+static void on_dismiss_destructive(ig_wl_backend_t *be, ig_wl_dismiss_backdrop_t *bd, void *ud) {
+    (void)be;
+    int *calls = (int *)ud;
+    (*calls)++;
+    ig_wl_dismiss_backdrop_destroy(bd);
+}
+
+static void run_dismiss_backdrop_wire_case(bool advertise_viewporter, bool close_on_commit) {
+    int sv[2] = { -1, -1 };
+    CHECK(socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, sv) == 0, "socketpair for mock backdrop server");
+    if (sv[0] < 0) return;
+
+    mock_bd_srv_t srv;
+    memset(&srv, 0, sizeof(srv));
+    srv.close_on_commit = close_on_commit;
+    CHECK(pipe(srv.ctrl_fds) == 0, "ctrl pipe for mock backdrop server");
+    srv.dpy = wl_display_create();
+    wl_display_init_shm(srv.dpy);
+    struct wl_global *g_comp  = wl_global_create(srv.dpy, &wl_compositor_interface, 4, &srv, mock_comp_bind);
+    struct wl_global *g_layer = wl_global_create(srv.dpy, &zwlr_layer_shell_v1_interface, 4, &srv, mock_layer_shell_bind);
+    struct wl_global *g_vp    = advertise_viewporter
+        ? wl_global_create(srv.dpy, &wp_viewporter_interface, 1, &srv, mock_viewporter_bind)
+        : NULL;
+    struct wl_client *cli = wl_client_create(srv.dpy, sv[0]);
+    CHECK(cli != NULL, "mock backdrop client attached");
+
+    pthread_t th;
+    pthread_create(&th, NULL, mock_bd_srv_thread, &srv);
+
+    char saved_dpy[256] = "";
+    const char *old_dpy = getenv("WAYLAND_DISPLAY");
+    if (old_dpy) snprintf(saved_dpy, sizeof(saved_dpy), "%s", old_dpy);
+    char sock_str[32];
+    snprintf(sock_str, sizeof(sock_str), "%d", sv[1]);
+    setenv("WAYLAND_SOCKET", sock_str, 1);
+    unsetenv("WAYLAND_DISPLAY");
+
+    ig_ctx_t *ctx = ig_ctx_create();
+    ig_wl_backend_t be;
+    bool ok = ig_wl_backend_init(&be, ctx, false, "test-bd-safety");
+    unsetenv("WAYLAND_SOCKET");
+    if (saved_dpy[0]) setenv("WAYLAND_DISPLAY", saved_dpy, 1);
+
+    CHECK(ok, "mock backdrop Wayland backend initialized");
+    if (ok) {
+        int dismiss_calls = 0;
+        ig_wl_dismiss_backdrop_t *bd = ig_wl_dismiss_backdrop_create(
+            &be, NULL, IG_WL_LAYER_TOP, on_dismiss_destructive, &dismiss_calls);
+        if (!advertise_viewporter) {
+            CHECK(bd == NULL && dismiss_calls == 0 && be.dismiss_backdrops == NULL,
+                  "P1-7: dismiss_backdrop_create returns NULL cleanly when wp_viewporter is absent");
+        } else if (close_on_commit) {
+            CHECK(bd == NULL && dismiss_calls == 0 && be.dismiss_backdrops == NULL,
+                  "P0-4: dismiss_backdrop_create guards creating=true on immediate closed (0 UAF, 0 leaks, NULL return)");
+        }
+        ig_ctx_destroy(ctx);
+        ig_wl_backend_destroy(&be);
+    } else {
+        close(sv[1]);
+        ig_ctx_destroy(ctx);
+    }
+
+    char cmd_q = 'Q';
+    ssize_t wq = write(srv.ctrl_fds[1], &cmd_q, 1);
+    (void)wq;
+    pthread_join(th, NULL);
+    if (g_vp)    wl_global_destroy(g_vp);
+    if (g_layer) wl_global_destroy(g_layer);
+    if (g_comp)  wl_global_destroy(g_comp);
+    wl_display_destroy(srv.dpy);
+    close(srv.ctrl_fds[0]);
+    close(srv.ctrl_fds[1]);
+}
+
+static void test_dismiss_backdrop_safety_and_wl_open_url(void) {
+    /* P1-7: Without wp_viewporter, ig_wl_dismiss_backdrop_create returns NULL cleanly */
+    run_dismiss_backdrop_wire_case(false, false);
+    /* P0-4: With wp_viewporter, immediate zwlr_layer_surface_v1.closed during roundtrip -> no UAF, returns NULL */
+    run_dismiss_backdrop_wire_case(true, true);
+
+    /* P0-2: Wayland wl_vtable_open_url strictly enforces http/https/mailto (never #/ or / paths to xdg-open) */
+    ig_ctx_t *ctx = ig_ctx_create();
+    ig_wl_backend_t be;
+    bool ok = ig_wl_backend_init(&be, ctx, true, "test-wl-open-url");
+    CHECK(ok, "headless Wayland backend initialized for open_url guard test");
+    if (ok) {
+        CHECK(ig_open_url(ctx, "https://igni.stonebreak.dev/docs"),
+              "P0-2(wl): Wayland open_url allows https://");
+        CHECK(ig_open_url(ctx, "mailto:hi@stonebreak.dev"),
+              "P0-2(wl): Wayland open_url allows mailto:");
+        CHECK(!ig_open_url(ctx, "#/docs") &&
+              !ig_open_url(ctx, "/etc/passwd") &&
+              !ig_open_url(ctx, "//evil.com"),
+              "P0-2(wl): Wayland open_url strictly rejects #/, /etc/passwd, //evil.com (never sent to xdg-open)");
+        ig_ctx_destroy(ctx);
+        ig_wl_backend_destroy(&be);
+    } else {
+        ig_ctx_destroy(ctx);
+    }
 }
 
 /* ==================== Test 4 (Optional --live): Real Wayland Compositor Smoke ==================== */
@@ -594,6 +877,7 @@ int main(int argc, char **argv) {
     test_headless_layer_lifecycle();
     test_transparent_pixel_proof();
     test_wl_output_hotplug_wire();
+    test_dismiss_backdrop_safety_and_wl_open_url();
     if (run_live) {
         test_live_compositor_smoke();
     }

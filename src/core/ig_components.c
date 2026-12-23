@@ -2150,7 +2150,12 @@ static void ig_nav_menu_on_item_prefetch(ig_ev_t *ev, void *ud) {
 }
 
 static void ig_nav_menu_on_item_key(ig_ev_t *ev, void *ud) {
-    if (!ev || (ev->key != IG_KEY_ENTER && ev->key != IG_KEY_SPACE)) return;
+    ig_nav_item_ud_t *iu = (ig_nav_item_ud_t *)ud;
+    if (!ev) return;
+    bool is_link = (iu && iu->rt && iu->index < iu->rt->item_count &&
+                    iu->rt->items[iu->index].prefetch_path &&
+                    iu->rt->items[iu->index].prefetch_path[0] != '\0');
+    if (ev->key != IG_KEY_ENTER && (is_link || ev->key != IG_KEY_SPACE)) return;
     ev->stop_propagation = true;
     ev->prevent_default  = true;
     ig_nav_menu_on_item_click(ev, ud);
@@ -2418,6 +2423,7 @@ ig_node_t ig_build_nav_menu(ig_ctx_t *ctx, const ig_nav_menu_spec_t *spec) {
             rt->item_uds[udi].from_menu = true;
 
             const char *lbl = rt->items[i].label ? rt->items[i].label : "";
+            const char *pp  = rt->items[i].prefetch_path;
             ig_node_t row = ig_build_box(ctx, &(ig_box_t){
                 .layout = { .dir = IG_DIR_ROW, .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER,
                             .gap = ig_rem(0.65f), .pad = ig_pad_xy_rem(0.65f, 0.40f),
@@ -2427,6 +2433,15 @@ ig_node_t ig_build_nav_menu(ig_ctx_t *ctx, const ig_nav_menu_spec_t *spec) {
                 .a11y_label = lbl,
             });
             ig_a11y_set_states(ctx, row, IG_A11Y_STATE_FOCUSABLE, true);
+            if (pp && pp[0]) {
+                if (pp[0] == '/') {
+                    char hbuf[264];
+                    snprintf(hbuf, sizeof(hbuf), "#%s", pp);
+                    ig_a11y_set_href(ctx, row, hbuf);
+                } else {
+                    ig_a11y_set_href(ctx, row, pp);
+                }
+            }
             ig_builder_push(ctx, row);
             {
                 ig_node_t lhs = ig_build_row(ctx, &(ig_row_t){ .gap = ig_rem(0.50f), .align_y = IG_CENTER });
@@ -7652,6 +7667,15 @@ bool ig_win_has_open_menu(const ig_ctx_t *ctx, ig_win_t win) {
     if (!ig_win_resolve(ctx, win, &widx)) return false;
     const ig_context_menu_t *m = (const ig_context_menu_t *)ctx->wins.svc_menu[widx];
     return m && m->open;
+}
+
+void ig_win_close_open_menu(ig_ctx_t *ctx, ig_win_t win) {
+    uint32_t widx = 0u;
+    if (!ig_win_resolve(ctx, win, &widx)) return;
+    ig_context_menu_t *m = (ig_context_menu_t *)ctx->wins.svc_menu[widx];
+    if (m && m->open) {
+        ig_context_menu_close(m);
+    }
 }
 
 static void ig_def_cmenu_doc_cut(ig_ctx_t *ctx, void *ud) {

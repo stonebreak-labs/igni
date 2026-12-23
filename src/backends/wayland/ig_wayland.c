@@ -304,6 +304,10 @@ static void ptr_button(void *data, struct wl_pointer *p, uint32_t serial, uint32
     if (be->ptr_dismiss) {
         if (state == WL_POINTER_BUTTON_STATE_PRESSED) {
             ig_wl_dismiss_backdrop_t *bd = be->ptr_dismiss;
+            if (bd->creating) {
+                bd->active = false;
+                return;
+            }
             ig_wl_dismiss_fn fn = bd->on_dismiss;
             void *ud = bd->ud;
             if (fn) fn(be, bd, ud);
@@ -881,10 +885,11 @@ static void wl_output_recompute_logical(ig_wl_output_info_t *o) {
 
 static void wl_output_commit_done(ig_wl_output_info_t *o) {
     if (!o || !o->active) return;
+    bool was_done = o->done;
     wl_output_recompute_logical(o);
     o->done = true;
     ig_wl_backend_t *be = o->be;
-    if (be && be->on_output_added) {
+    if (!was_done && be && be->on_output_added) {
         be->on_output_added(be, o, be->on_output_ud);
     }
 }
@@ -1584,13 +1589,8 @@ static bool wl_vtable_clip_set(void *ud, const char *utf8, size_t len) {
 
 static bool wl_vtable_open_url(void *ud, const char *url) {
     ig_wl_backend_t *be = (ig_wl_backend_t *)ud;
-    if (!be || !url || !url[0]) return false;
-    /* Strict allowlist: only http://, https://, and mailto: schemes with no control/whitespace characters */
-    if (strncmp(url, "https://", 8) != 0 && strncmp(url, "http://", 7) != 0 &&
-        strncmp(url, "mailto:", 7) != 0) return false;
-    for (const unsigned char *p = (const unsigned char *)url; *p; p++) {
-        if (*p <= 0x20u || *p == 0x7Fu) return false;
-    }
+    /* Strict external allowlist: http://, https://, and mailto: ONLY (never #/ or / paths to xdg-open) */
+    if (!be || !ig_url_is_safe(url)) return false;
     if (be->headless) return true; /* safe no-op for CI / headless tests */
 
     char ubuf[2049];
@@ -2341,6 +2341,7 @@ static void dismiss_layer_closed(void *data, struct zwlr_layer_surface_v1 *ls) {
     bd->active = false;
     ig_wl_backend_t *be = bd->be;
     if (be && be->ptr_dismiss == bd) be->ptr_dismiss = NULL;
+    if (bd->creating) return;
     ig_wl_dismiss_fn fn = bd->on_dismiss;
     void *ud = bd->ud;
     if (fn) fn(be, bd, ud);
@@ -2357,7 +2358,7 @@ ig_wl_dismiss_backdrop_t *ig_wl_dismiss_backdrop_create(ig_wl_backend_t *be,
                                                          ig_wl_dismiss_fn on_dismiss,
                                                          void *ud) {
     if (!be) return NULL;
-    if (!be->headless && (!be->comp || !be->layer_shell || !be->shm)) return NULL;
+    if (!be->headless && (!be->comp || !be->layer_shell || !be->shm || !be->viewporter)) return NULL;
 
     struct wl_output *target_out = NULL;
     if (output_name && output_name[0]) {
@@ -2416,12 +2417,17 @@ ig_wl_dismiss_backdrop_t *ig_wl_dismiss_backdrop_create(ig_wl_backend_t *be,
     zwlr_layer_surface_v1_set_keyboard_interactivity(
         bd->layer_surf, ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_NONE);
 
-    if (be->viewporter) {
-        bd->viewport = wp_viewporter_get_viewport(be->viewporter, bd->wl_surf);
-    }
+    bd->viewport = wp_viewporter_get_viewport(be->viewporter, bd->wl_surf);
+    if (!bd->viewport) { ig_wl_dismiss_backdrop_destroy(bd); return NULL; }
 
+    bd->creating = true;
     wl_surface_commit(bd->wl_surf);
     wl_display_roundtrip(be->dpy);
+    bd->creating = false;
+    if (!bd->active) {
+        ig_wl_dismiss_backdrop_destroy(bd);
+        return NULL;
+    }
     return bd;
 }
 

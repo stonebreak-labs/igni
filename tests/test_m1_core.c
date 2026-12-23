@@ -6043,6 +6043,375 @@ static void test_track2a_browser_compat_core(void) {
     }
 }
 
+/* ==================== Adversarial QA Round 1 Regressions ==================== */
+
+typedef struct {
+    int  clicks;
+    int  dblclicks;
+    int  tripleclicks;
+    int  last_click_count;
+    int  open_calls;
+    char last_url[256];
+    int  sync_calls;
+    bool last_sync_replace;
+    char last_sync_url[256];
+} qa_r1_state_t;
+
+static void qa_r1_on_click(ig_ev_t *ev, void *ud) {
+    qa_r1_state_t *st = (qa_r1_state_t *)ud;
+    st->clicks++;
+    st->last_click_count = (int)ev->click_count;
+}
+static void qa_r1_on_dbl(ig_ev_t *ev, void *ud) {
+    (void)ev;
+    ((qa_r1_state_t *)ud)->dblclicks++;
+}
+static void qa_r1_on_triple(ig_ev_t *ev, void *ud) {
+    (void)ev;
+    ((qa_r1_state_t *)ud)->tripleclicks++;
+}
+static bool qa_r1_mock_open_url(void *ud, const char *url) {
+    qa_r1_state_t *st = (qa_r1_state_t *)ud;
+    st->open_calls++;
+    snprintf(st->last_url, sizeof(st->last_url), "%s", url ? url : "");
+    return true;
+}
+static void qa_r1_mock_router_sync(void *ud, ig_win_t win, const char *url,
+                                    const char *title, uint8_t mode, bool replace) {
+    (void)win; (void)title; (void)mode;
+    qa_r1_state_t *st = (qa_r1_state_t *)ud;
+    st->sync_calls++;
+    st->last_sync_replace = replace;
+    snprintf(st->last_sync_url, sizeof(st->last_sync_url), "%s", url ? url : "");
+}
+
+typedef struct {
+    ig_node_t sidebar_sc;
+    ig_node_t article_sc;
+} qa_r1_split_t;
+
+static void qa_r1_mount_split_route(ig_ctx_t *ctx, ig_node_t outlet, void *ud) {
+    qa_r1_split_t *sp = (qa_r1_split_t *)ud;
+    IG_MOUNT(ctx, outlet) {
+        IG_BOX(&(ig_box_t){ .layout = { .dir = IG_DIR_ROW, .w = ig_pct(100.0f), .h = ig_pct(100.0f) } }) {
+            /* Narrow left sidebar comes FIRST in tree order */
+            IG_BOX(&(ig_box_t){
+                .layout = { .dir = IG_DIR_COL, .w = ig_px(160.0f), .h = ig_pct(100.0f), .scroll_y = true },
+            }) {
+                if (sp) sp->sidebar_sc = ig_builder_parent(ctx);
+                IG_BOX(&(ig_box_t){ .layout = { .w = ig_pct(100.0f), .h = ig_px(900.0f) } }) {}
+            }
+            /* Wide main article comes SECOND in tree order */
+            IG_BOX(&(ig_box_t){
+                .layout = { .dir = IG_DIR_COL, .w = ig_grow(1.0f), .h = ig_pct(100.0f), .scroll_y = true },
+            }) {
+                if (sp) sp->article_sc = ig_builder_parent(ctx);
+                IG_BOX(&(ig_box_t){ .layout = { .w = ig_pct(100.0f), .h = ig_px(1400.0f) } }) {}
+            }
+        }
+    }
+}
+
+static void qa_r1_mount_simple_route(ig_ctx_t *ctx, ig_node_t outlet, void *ud) {
+    (void)ud;
+    IG_MOUNT(ctx, outlet) {
+        IG_BOX(&(ig_box_t){ .layout = { .dir = IG_DIR_COL, .w = ig_pct(100.0f), .h = ig_pct(100.0f), .scroll_y = true } }) {
+            IG_BOX(&(ig_box_t){ .layout = { .w = ig_pct(100.0f), .h = ig_px(1000.0f) } }) {}
+        }
+    }
+}
+
+static void test_adversarial_qa_r1_regressions(void) {
+    /* P0-2: ig_open_url allows same-origin #/ and / while blocking //, javascript:, file:; ig_url_is_safe stays strict */
+    {
+        ig_ctx_t *ctx = ig_ctx_create();
+        qa_r1_state_t st;
+        memset(&st, 0, sizeof(st));
+        ig_backend_vtable_t vt;
+        memset(&vt, 0, sizeof(vt));
+        vt.ud       = &st;
+        vt.open_url = qa_r1_mock_open_url;
+        ig_ctx_set_backend(ctx, &vt);
+
+        CHECK(ig_url_is_safe("https://igni.stonebreak.dev/") &&
+              ig_url_is_safe("http://example.com") &&
+              ig_url_is_safe("mailto:hi@stonebreak.dev"),
+              "qa-r1(P0-2): ig_url_is_safe accepts https://, http://, mailto:");
+        CHECK(!ig_url_is_safe("#/docs") && !ig_url_is_safe("/docs") &&
+              !ig_url_is_safe("/etc/passwd") && !ig_url_is_safe("//evil.com") &&
+              !ig_url_is_safe("javascript:alert(1)") && !ig_url_is_safe("file:///etc/passwd"),
+              "qa-r1(P0-2): ig_url_is_safe strictly rejects #/, /, //, javascript:, file: for OS launchers");
+
+        CHECK(ig_open_url(ctx, "#/docs") && st.open_calls == 1 && strcmp(st.last_url, "#/docs") == 0,
+              "qa-r1(P0-2): ig_open_url allows same-origin #/docs");
+        CHECK(ig_open_url(ctx, "/docs/getting-started?v=1#top") && st.open_calls == 2,
+              "qa-r1(P0-2): ig_open_url allows single-slash root-relative /docs/...");
+        CHECK(ig_open_url(ctx, "/") && ig_open_url(ctx, "#") && st.open_calls == 4,
+              "qa-r1(P0-2): ig_open_url allows root / and bare #");
+        CHECK(!ig_open_url(ctx, "//evil.com/phish") &&
+              !ig_open_url(ctx, "///etc/passwd") &&
+              !ig_open_url(ctx, "javascript:alert(1)") &&
+              !ig_open_url(ctx, "data:text/html,<h1>x</h1>") &&
+              !ig_open_url(ctx, "file:///etc/passwd") &&
+              !ig_open_url(ctx, "vbscript:msgbox(1)") &&
+              !ig_open_url(ctx, "#/docs bad") &&
+              !ig_open_url(ctx, "/docs\nfoo") &&
+              !ig_open_url(ctx, "/docs\"x") &&
+              !ig_open_url(ctx, "/docs\\evil") &&
+              !ig_open_url(ctx, "/docs<script>") &&
+              st.open_calls == 4,
+              "qa-r1(P0-2): ig_open_url blocks //, javascript:, data:, file:, vbscript:, whitespace, quotes, backslash, angle brackets");
+        ig_ctx_destroy(ctx);
+    }
+
+    /* P0-3: Right-click & middle-click NEVER dispatch IG_EV_CLICK / DBLCLICK / TRIPLECLICK */
+    {
+        ig_ctx_t *ctx = ig_ctx_create();
+        qa_r1_state_t st;
+        memset(&st, 0, sizeof(st));
+        ig_backend_vtable_t vt;
+        memset(&vt, 0, sizeof(vt));
+        vt.ud       = &st;
+        vt.open_url = qa_r1_mock_open_url;
+        ig_ctx_set_backend(ctx, &vt);
+
+        ig_win_t win = ig_win_create(ctx, "QA_R1_MouseBtns", 400.0f, 300.0f, 1.0f);
+        ig_node_t btn = IG_NODE_NULL, link = IG_NODE_NULL;
+        IG_MOUNT(ctx, ig_win_root(ctx, win)) {
+            IG_COL(&(ig_col_t){ .gap = ig_px(12.0f), .pad = ig_pad_px(12.0f) }) {
+                btn  = IG_BUTTON(&(ig_btn_t){ .label = "ActionBtn" });
+                link = IG_BUTTON(&(ig_btn_t){ .label = "DocsLink", .href = "#/docs" });
+            }
+        }
+        ig_node_on(ctx, btn,  IG_EV_CLICK,       false, qa_r1_on_click,  &st);
+        ig_node_on(ctx, btn,  IG_EV_DBLCLICK,    false, qa_r1_on_dbl,    &st);
+        ig_node_on(ctx, btn,  IG_EV_TRIPLECLICK, false, qa_r1_on_triple, &st);
+        ig_node_on(ctx, link, IG_EV_CLICK,       false, qa_r1_on_click,  &st);
+        ig_node_on(ctx, link, IG_EV_DBLCLICK,    false, qa_r1_on_dbl,    &st);
+        ig_node_on(ctx, link, IG_EV_TRIPLECLICK, false, qa_r1_on_triple, &st);
+        ig_layout_solve(ctx, win);
+
+        ig_rect_t br = ig_node_rect(ctx, btn);
+        float bx = br.x + br.w * 0.5f, by = br.y + br.h * 0.5f;
+        /* 3 rapid right-clicks on button */
+        for (uint64_t i = 0u; i < 3u; i++) {
+            ig_input_pointer_down(ctx, win, bx, by, IG_MOUSE_RIGHT, 100u + i * 20u);
+            ig_input_pointer_up(ctx, win, bx, by, IG_MOUSE_RIGHT, 110u + i * 20u);
+        }
+        /* 3 rapid middle-clicks on non-href button */
+        for (uint64_t i = 0u; i < 3u; i++) {
+            ig_input_pointer_down(ctx, win, bx, by, IG_MOUSE_MIDDLE, 200u + i * 20u);
+            ig_input_pointer_up(ctx, win, bx, by, IG_MOUSE_MIDDLE, 210u + i * 20u);
+        }
+        CHECK(st.clicks == 0 && st.dblclicks == 0 && st.tripleclicks == 0,
+              "qa-r1(P0-3): right-click & non-href middle-click NEVER dispatch CLICK/DBLCLICK/TRIPLECLICK");
+
+        /* Right-click on internal href link also never fires CLICK or open_url */
+        ig_rect_t lr = ig_node_rect(ctx, link);
+        float lx = lr.x + lr.w * 0.5f, ly = lr.y + lr.h * 0.5f;
+        ig_input_pointer_down(ctx, win, lx, ly, IG_MOUSE_RIGHT, 300u);
+        ig_input_pointer_up(ctx, win, lx, ly, IG_MOUSE_RIGHT, 310u);
+        CHECK(st.clicks == 0 && st.open_calls == 0,
+              "qa-r1(P0-3): right-click on link fires neither CLICK nor open_url");
+
+        /* Middle-click & Ctrl+Click on internal #/docs link open in new tab without CLICK */
+        ig_input_pointer_down(ctx, win, lx, ly, IG_MOUSE_MIDDLE, 320u);
+        ig_input_pointer_up(ctx, win, lx, ly, IG_MOUSE_MIDDLE, 330u);
+        CHECK(st.open_calls == 1 && strcmp(st.last_url, "#/docs") == 0 && st.clicks == 0,
+              "qa-r1(P0-2/P0-3): middle-click on #/docs link opens new tab with 0 CLICK events");
+
+        ig_input_set_mods(ctx, IG_MOD_CTRL);
+        ig_input_pointer_down(ctx, win, lx, ly, IG_MOUSE_LEFT, 340u);
+        ig_input_pointer_up(ctx, win, lx, ly, IG_MOUSE_LEFT, 350u);
+        ig_input_set_mods(ctx, 0u);
+        CHECK(st.open_calls == 2 && strcmp(st.last_url, "#/docs") == 0 && st.clicks == 0,
+              "qa-r1(P0-2): Ctrl+Click on #/docs link opens new tab with 0 CLICK events");
+
+        /* Left-click right after right/middle clicks starts cleanly at click_count == 1 */
+        ig_input_pointer_down(ctx, win, bx, by, IG_MOUSE_LEFT, 360u);
+        ig_input_pointer_up(ctx, win, bx, by, IG_MOUSE_LEFT, 370u);
+        CHECK(st.clicks == 1 && st.last_click_count == 1 && st.dblclicks == 0,
+              "qa-r1(P0-3): left-click after right/middle clicks starts fresh click_streak=1");
+
+        ig_ctx_destroy(ctx);
+    }
+
+    /* P1-3: Enter activates .href-only links; Space does NOT activate links (scrolls page instead) */
+    {
+        ig_ctx_t *ctx = ig_ctx_create();
+        qa_r1_state_t st;
+        memset(&st, 0, sizeof(st));
+        ig_backend_vtable_t vt;
+        memset(&vt, 0, sizeof(vt));
+        vt.ud       = &st;
+        vt.open_url = qa_r1_mock_open_url;
+        ig_ctx_set_backend(ctx, &vt);
+
+        ig_win_t win = ig_win_create(ctx, "QA_R1_HrefKeys", 640.0f, 240.0f, 1.0f);
+        static const ig_route_t k_r[] = {
+            { .path = "/",       .title = "Home",   .mount = qa_r1_mount_simple_route },
+            { .path = "/target", .title = "Target", .mount = qa_r1_mount_simple_route },
+        };
+        ig_node_t sc = IG_NODE_NULL, int_link = IG_NODE_NULL, ext_link = IG_NODE_NULL;
+        IG_MOUNT(ctx, ig_win_root(ctx, win)) {
+            IG_BOX(&(ig_box_t){ .layout = { .dir = IG_DIR_COL, .w = ig_pct(100.0f), .h = ig_pct(100.0f) } }) {
+                IG_BOX(&(ig_box_t){ .layout = { .dir = IG_DIR_COL, .w = ig_pct(100.0f), .h = ig_px(180.0f), .scroll_y = true } }) {
+                    sc = ig_builder_parent(ctx);
+                    int_link = IG_BUTTON(&(ig_btn_t){ .label = "GoTarget", .href = "#/target" });
+                    ext_link = IG_BUTTON(&(ig_btn_t){ .label = "GoExt",    .href = "https://stonebreak.dev/" });
+                    IG_BOX(&(ig_box_t){ .layout = { .w = ig_pct(100.0f), .h = ig_px(900.0f) } }) {}
+                }
+                IG_ROUTER(&(ig_router_t){ .routes = k_r, .count = 2u, .mode = IG_ROUTE_HASH, .initial_path = "/" });
+            }
+        }
+        ig_layout_solve(ctx, win);
+
+        /* Focus .href-only internal link and press Space -> MUST scroll, NOT navigate! */
+        ig_focus_set(ctx, int_link);
+        ig_input_key(ctx, win, IG_KEY_SPACE, 0u, true, 10u);
+        for (int i = 0; i < 60; i++) (void)ig_anim_tick(ctx, 0.016f);
+        CHECK(strcmp(ig_router_path(ctx), "/") == 0 && st.open_calls == 0 &&
+              ig_node_get_rect_out(ctx, sc)->scroll_y > 100.0f,
+              "qa-r1(P1-3): Space on focused link scrolls page instead of navigating");
+
+        /* Press Enter on .href-only internal link -> MUST navigate via router! */
+        ig_focus_set(ctx, int_link);
+        ig_input_key(ctx, win, IG_KEY_ENTER, 0u, true, 20u);
+        CHECK(strcmp(ig_router_path(ctx), "/target") == 0 && st.open_calls == 0,
+              "qa-r1(P1-3): Enter on .href-only internal link navigates router to /target");
+
+        /* Press Enter on .href-only external link -> MUST call ig_open_url! */
+        ig_focus_set(ctx, ext_link);
+        ig_input_key(ctx, win, IG_KEY_ENTER, 0u, true, 30u);
+        CHECK(st.open_calls == 1 && strcmp(st.last_url, "https://stonebreak.dev/") == 0,
+              "qa-r1(P1-3): Enter on .href-only external link invokes ig_open_url");
+
+        ig_ctx_destroy(ctx);
+    }
+
+    /* P1-1 & P2-4: ig_router picks largest visible scroll container (article, not sidebar) & replaces URL on mount */
+    {
+        ig_ctx_t *ctx = ig_ctx_create();
+        qa_r1_state_t st;
+        memset(&st, 0, sizeof(st));
+        ig_backend_vtable_t vt;
+        memset(&vt, 0, sizeof(vt));
+        vt.ud              = &st;
+        vt.router_sync_url = qa_r1_mock_router_sync;
+        ig_ctx_set_backend(ctx, &vt);
+
+        ig_win_t win = ig_win_create(ctx, "QA_R1_SplitScroll", 800.0f, 400.0f, 1.0f);
+        qa_r1_split_t sp;
+        memset(&sp, 0, sizeof(sp));
+        const ig_route_t routes[2] = {
+            { .path = "/docs",  .title = "Docs",  .mount = qa_r1_mount_split_route,  .ud = &sp },
+            { .path = "/other", .title = "Other", .mount = qa_r1_mount_simple_route, .ud = NULL },
+        };
+        IG_MOUNT(ctx, ig_win_root(ctx, win)) {
+            IG_ROUTER(&(ig_router_t){
+                .routes       = routes,
+                .count        = 2u,
+                .mode         = IG_ROUTE_HASH,
+                .initial_path = "/docs/",
+            });
+        }
+        ig_layout_solve(ctx, win);
+
+        CHECK(st.sync_calls == 1 && st.last_sync_replace && strcmp(st.last_sync_url, "#/docs") == 0,
+              "qa-r1(P2-4): initial router mount normalization uses url_replace=true (#/docs/ -> #/docs)");
+
+        /* Scroll narrow left sidebar to 40px and wide main article to 320px */
+        ig_node_set_scroll(ctx, sp.sidebar_sc, 0.0f, 40.0f);
+        ig_node_set_scroll(ctx, sp.article_sc, 0.0f, 320.0f);
+
+        ig_router_go(ctx, "/other");
+        ig_layout_solve(ctx, win);
+        sp.sidebar_sc = IG_NODE_NULL;
+        sp.article_sc = IG_NODE_NULL;
+
+        /* Back via browser popstate/hashchange restores main article to 320px (not sidebar's 40px!) */
+        ig_router_handle_external(ctx, "#/docs");
+        ig_layout_solve(ctx, win);
+        CHECK(!ig_node_is_null(sp.article_sc) &&
+              fabsf(ig_node_get_rect_out(ctx, sp.article_sc)->scroll_y - 320.0f) < 1.0f &&
+              fabsf(ig_node_get_rect_out(ctx, sp.sidebar_sc)->scroll_y) < 1.0f,
+              "qa-r1(P1-1): router Back/Forward restores largest scroll container (main article 320px, not sidebar)");
+        ig_ctx_destroy(ctx);
+    }
+
+    /* P1-5 & P2-3: Hover URL preview pill stays strictly inside portal_root + always appends "..." on truncation */
+    {
+        ig_ctx_t *ctx = ig_ctx_create();
+        ig_win_t win = ig_win_create(ctx, "QA_R1_HoverPortal", 800.0f, 600.0f, 1.0f);
+        ig_node_t proot = IG_NODE_NULL, link = IG_NODE_NULL;
+        IG_MOUNT(ctx, ig_win_root(ctx, win)) {
+            IG_BOX(&(ig_box_t){
+                .layout = { .w = ig_px(130.0f), .h = ig_px(220.0f), .dir = IG_DIR_COL, .pad = ig_pad_px(8.0f) },
+            }) {
+                proot = ig_builder_parent(ctx);
+                link = IG_BUTTON(&(ig_btn_t){
+                    .label = "LongLink",
+                    .href  = "https://igni.stonebreak.dev/docs/extremely-long-path-name-that-must-truncate",
+                });
+            }
+        }
+        {
+            ig_layout_in_t pli = *ig_node_get_layout(ctx, proot);
+            pli.pos     = IG_POS_ABSOLUTE;
+            pli.inset_x = ig_px(200.0f);
+            pli.inset_y = ig_px(100.0f);
+            ig_node_set_layout(ctx, proot, &pli);
+            ig_node_set_portal_root(ctx, proot, true);
+        }
+        ig_layout_solve(ctx, win);
+
+        ig_rect_t pr = ig_node_rect(ctx, proot);
+        ig_rect_t lr = ig_node_rect(ctx, link);
+        ig_input_pointer_move(ctx, win, lr.x + lr.w * 0.5f, lr.y + lr.h * 0.5f, 50u);
+
+        ig_render_plan_t rp;
+        ig_render_plan_init(&rp, ig_alloc_default());
+        ig_render_plan_compile(ctx, win, &rp, true);
+
+        bool found_clip = false, found_bg = false, found_txt = false, ends_ellipsis = false;
+        ig_rect_t bg_r = { 0, 0, 0, 0 };
+        for (uint32_t i = 0u; i < rp.cmd_count; i++) {
+            const ig_render_cmd_t *c = &rp.cmds[i];
+            if (c->kind == IG_CMD_CLIP_PUSH &&
+                fabsf(c->rect.x - pr.x) < 1.0f && fabsf(c->rect.y - pr.y) < 1.0f &&
+                fabsf(c->rect.w - pr.w) < 1.0f && fabsf(c->rect.h - pr.h) < 1.0f) {
+                found_clip = true;
+            }
+            if (c->kind == IG_CMD_TEXT && c->text_len >= 3u && rp.text_arena != NULL) {
+                const char *s = rp.text_arena + c->text_offset;
+                if (strncmp(s, "http", 4u) == 0 || strcmp(s, "...") == 0) {
+                    found_txt = true;
+                    if (c->text_len >= 3u &&
+                        s[c->text_len - 3u] == '.' &&
+                        s[c->text_len - 2u] == '.' &&
+                        s[c->text_len - 1u] == '.') {
+                        ends_ellipsis = true;
+                    }
+                    if (i > 0u && rp.cmds[i - 1u].kind == IG_CMD_RECT) {
+                        found_bg = true;
+                        bg_r = rp.cmds[i - 1u].rect;
+                    }
+                }
+            }
+        }
+        CHECK(found_clip && found_bg && found_txt,
+              "qa-r1(P1-5): hover URL preview pill emits portal_root clip + rect + text");
+        CHECK(bg_r.x >= pr.x - 0.5f && bg_r.x + bg_r.w <= pr.x + pr.w + 0.5f &&
+              bg_r.y >= pr.y - 0.5f && bg_r.y + bg_r.h <= pr.y + pr.h + 0.5f,
+              "qa-r1(P1-5): hover URL preview pill stays strictly contained inside portal_root rect");
+        CHECK(ends_ellipsis,
+              "qa-r1(P2-3): truncated hover URL preview pill always includes trailing \"...\" on narrow widths");
+
+        ig_render_plan_free(&rp);
+        ig_ctx_destroy(ctx);
+    }
+}
+
 int main(void) {
     test_dod_packed_descriptors_and_const_macros();
     test_scene_generational_soa();
@@ -6083,6 +6452,7 @@ int main(void) {
     test_round2_core_memory_safety_reentrancy_and_transpiler();
     test_shader_register_glsl_single_source();
     test_track2a_browser_compat_core();
+    test_adversarial_qa_r1_regressions();
 
     printf("test_m1_core: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;

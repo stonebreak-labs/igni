@@ -5369,6 +5369,143 @@ static void test_track2a_macos_shortcuts_context_menu_and_web_flags(void) {
     }
 }
 
+/* ==================== Adversarial QA Round 1 Component Regressions ==================== */
+
+typedef struct {
+    int  open_calls;
+    char last_url[256];
+} qa_r1_comp_mock_t;
+
+static bool qa_r1_comp_open_url(void *ud, const char *url) {
+    qa_r1_comp_mock_t *m = (qa_r1_comp_mock_t *)ud;
+    m->open_calls++;
+    snprintf(m->last_url, sizeof(m->last_url), "%s", url ? url : "");
+    return true;
+}
+
+static void qa_r1_comp_dummy_route(ig_ctx_t *ctx, ig_node_t outlet, void *ud) {
+    (void)ud;
+    IG_MOUNT(ctx, outlet) {
+        IG_TEXT("Route", &(ig_text_t){ .role = IG_TYPE_BODY });
+    }
+}
+
+static void qa_r1_find_menuitem_hrefs(const ig_ctx_t *ctx, ig_node_t node, int *count,
+                                      char out_hrefs[4][64]) {
+    if (ig_node_is_null(node) || !ig_node_is_alive(ctx, node)) return;
+    ig_a11y_info_t info;
+    if (ig_a11y_get_info(ctx, node, &info) && info.role == IG_A11Y_ROLE_MENUITEM &&
+        info.href && info.href[0] && *count < 4) {
+        snprintf(out_hrefs[*count], 64u, "%s", info.href);
+        (*count)++;
+    }
+    for (ig_node_t c = ig_node_first_child(ctx, node); !ig_node_is_null(c);
+         c = ig_node_next_sibling(ctx, c)) {
+        qa_r1_find_menuitem_hrefs(ctx, c, count, out_hrefs);
+    }
+}
+
+static void test_adversarial_qa_r1_components(void) {
+    /* P1-4: Stale open context menu closes before hit-test, returns false on empty canvas,
+     * switches cleanly to a second target, and closes on route transitions. */
+    {
+        ig_ctx_t *ctx = ig_ctx_create();
+        qa_r1_comp_mock_t mock;
+        memset(&mock, 0, sizeof(mock));
+        ig_backend_vtable_t vt;
+        memset(&vt, 0, sizeof(vt));
+        vt.ud       = &mock;
+        vt.open_url = qa_r1_comp_open_url;
+        ig_ctx_set_backend(ctx, &vt);
+
+        ig_win_t win = ig_win_create(ctx, "QA_R1_CtxMenu", 800.0f, 500.0f, 1.0f);
+        static const ig_route_t k_r[] = {
+            { .path = "/a", .title = "A", .mount = qa_r1_comp_dummy_route },
+            { .path = "/b", .title = "B", .mount = qa_r1_comp_dummy_route },
+        };
+        ig_node_t link_a = IG_NODE_NULL, link_b = IG_NODE_NULL;
+        IG_MOUNT(ctx, ig_win_root(ctx, win)) {
+            IG_BOX(&(ig_box_t){ .layout = { .dir = IG_DIR_COL, .w = ig_pct(100.0f), .h = ig_pct(100.0f), .pad = ig_pad_px(16.0f), .gap = ig_px(16.0f) } }) {
+                IG_ROW(&(ig_row_t){ .gap = ig_px(40.0f) }) {
+                    link_a = IG_BUTTON(&(ig_btn_t){ .label = "Alpha", .href = "#/alpha" });
+                    link_b = IG_BUTTON(&(ig_btn_t){ .label = "Beta",  .href = "#/beta" });
+                }
+                IG_ROUTER(&(ig_router_t){ .routes = k_r, .count = 2u, .mode = IG_ROUTE_HASH, .initial_path = "/a" });
+            }
+        }
+        ig_layout_solve(ctx, win);
+
+        ig_rect_t ra = ig_node_rect(ctx, link_a);
+        ig_rect_t rb = ig_node_rect(ctx, link_b);
+        ig_context_menu_t *menu = ig_win_menu(ctx, win);
+
+        /* 1. Right-click Link A opens its menu */
+        bool h1 = ig_input_context_menu(ctx, win, ra.x + ra.w * 0.5f, ra.y + ra.h * 0.5f, 0u, 10u);
+        ig_layout_solve(ctx, win);
+        CHECK(h1 && ig_context_menu_is_open(menu),
+              "qa-r1(P1-4): right-clicking Link A opens context menu");
+
+        /* 2. Right-click empty canvas closes Link A's menu AND returns false (native browser menu allowed!) */
+        bool h2 = ig_input_context_menu(ctx, win, 700.0f, 450.0f, 0u, 20u);
+        CHECK(!h2 && !ig_context_menu_is_open(menu),
+              "qa-r1(P1-4): right-clicking empty canvas closes stale menu and returns false");
+
+        /* 3. Right-click Link A, then right-click Link B while Link A's menu is still open */
+        bool h3 = ig_input_context_menu(ctx, win, ra.x + ra.w * 0.5f, ra.y + ra.h * 0.5f, 0u, 30u);
+        ig_layout_solve(ctx, win);
+        bool h4 = ig_input_context_menu(ctx, win, rb.x + rb.w * 0.5f, rb.y + rb.h * 0.5f, 0u, 40u);
+        ig_layout_solve(ctx, win);
+        CHECK(h3 && h4 && ig_context_menu_is_open(menu),
+              "qa-r1(P1-4): right-clicking Link B while Link A menu is open opens Link B fresh menu");
+
+        /* Activate first item ("Open in new tab") via Down+Enter and verify it opens #/beta (not #/alpha)! */
+        ig_input_key(ctx, win, IG_KEY_DOWN,  0u, true, 50u);
+        ig_input_key(ctx, win, IG_KEY_ENTER, 0u, true, 60u);
+        CHECK(mock.open_calls == 1 && strcmp(mock.last_url, "#/beta") == 0,
+              "qa-r1(P1-4/P0-2): fresh Link B context menu 'Open in new tab' opens #/beta");
+
+        /* 4. Route transition closes any open context menu */
+        bool h5 = ig_input_context_menu(ctx, win, ra.x + ra.w * 0.5f, ra.y + ra.h * 0.5f, 0u, 70u);
+        CHECK(h5 && ig_context_menu_is_open(menu), "qa-r1(P1-4): menu reopened before route nav");
+        ig_router_go(ctx, "/b");
+        CHECK(!ig_context_menu_is_open(menu),
+              "qa-r1(P1-4): ig_router_go closes any open context menu across route transition");
+
+        ig_ctx_destroy(ctx);
+    }
+
+    /* P1-2: IG_NAV_MENU mobile dropdown rows carry matching .href values */
+    {
+        ig_ctx_t *ctx = ig_ctx_create();
+        ig_win_t win = ig_win_create(ctx, "QA_R1_NavMenuHref", 360.0f, 600.0f, 1.0f);
+        ig_sig_t active_sig = ig_sig_i32(ctx, 0);
+        const ig_nav_item_t items[2] = {
+            { .label = "Docs",      .prefetch_path = "/docs" },
+            { .label = "Manifesto", .prefetch_path = "/manifesto" },
+        };
+        IG_MOUNT(ctx, ig_win_root(ctx, win)) {
+            IG_NAV_MENU(&(ig_nav_menu_spec_t){
+                .items          = items,
+                .item_count     = 2u,
+                .active_sig     = active_sig,
+                .collapse_below = IG_BP_MD,
+            });
+        }
+        ig_layout_solve(ctx, win);
+
+        char found_hrefs[4][64];
+        memset(found_hrefs, 0, sizeof(found_hrefs));
+        int cnt = 0;
+        qa_r1_find_menuitem_hrefs(ctx, ig_win_root(ctx, win), &cnt, found_hrefs);
+        CHECK(cnt == 2 &&
+              strcmp(found_hrefs[0], "#/docs") == 0 &&
+              strcmp(found_hrefs[1], "#/manifesto") == 0,
+              "qa-r1(P1-2): IG_NAV_MENU mobile hamburger dropdown rows set #/docs & #/manifesto hrefs");
+
+        ig_ctx_destroy(ctx);
+    }
+}
+
 int main(void) {
     test_doc_megabyte_and_lines();
     test_doc_editing_ime_clipboard_undo();
@@ -5399,6 +5536,7 @@ int main(void) {
     test_shader_playground_component();
     test_round2_callback_scope_disposal_no_uaf();
     test_track2a_macos_shortcuts_context_menu_and_web_flags();
+    test_adversarial_qa_r1_components();
 
     printf("test_m3_components: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;

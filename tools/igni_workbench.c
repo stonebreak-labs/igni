@@ -1885,7 +1885,8 @@ static bool wb_compute_pin_screen_pos(const wb_host_t *wb, const wb_comment_t *c
             int best_score = 0;
             float best_dist = 1e9f;
             uint32_t laid_out_seen = 0u;
-            wb_find_anchor_walk(wb->ctx, wb->stage_node, 0, c, &best, &best_score, &best_dist, &laid_out_seen);
+            ig_node_t walk_root = ig_node_is_alive(wb->ctx, wb->stage_content) ? wb->stage_content : wb->stage_node;
+            wb_find_anchor_walk(wb->ctx, walk_root, 0, c, &best, &best_score, &best_dist, &laid_out_seen);
             if (!ig_node_is_null(best) && best_score >= 150) {
                 anchor = best;
             }
@@ -2931,7 +2932,8 @@ static ig_node_t wb_ab_find_target_node(const wb_host_t *wb, const ig_ab_item_in
     if (info->scroll_to[0]) {
         ig_node_t best = IG_NODE_NULL;
         int best_score = 0;
-        wb_ab_find_scroll_walk(wb->ctx, wb->stage_node, 0, info->scroll_to, &best, &best_score);
+        ig_node_t walk_root = ig_node_is_alive(wb->ctx, wb->stage_content) ? wb->stage_content : wb->stage_node;
+        wb_ab_find_scroll_walk(wb->ctx, walk_root, 0, info->scroll_to, &best, &best_score);
         if (!ig_node_is_null(best)) return best;
     }
     return IG_NODE_NULL;
@@ -3043,7 +3045,8 @@ static void wb_ab_capture_snapshot(const wb_host_t *wb, wb_snap_list_t *out) {
     if (!wb || !wb->ctx || !ig_node_is_alive(wb->ctx, wb->stage_node)) return;
     ig_rect_t sr = ig_node_rect(wb->ctx, wb->stage_node);
     if (sr.w <= 1.0f || sr.h <= 1.0f) return;
-    wb_snap_walk(wb->ctx, wb->stage_node, 0, sr, 0.0f, 0.0f,
+    ig_node_t walk_root = ig_node_is_alive(wb->ctx, wb->stage_content) ? wb->stage_content : wb->stage_node;
+    wb_snap_walk(wb->ctx, walk_root, 0, sr, 0.0f, 0.0f,
                  14695981039346656037ULL, UINT32_MAX, out);
 }
 
@@ -5094,7 +5097,7 @@ static void wb_mount(ig_ctx_t *ctx, ig_win_t win, void *ud) {
                 .layout = { .dir = IG_DIR_ROW, .wrap = true, .align_x = IG_SPACE_BETWEEN,
                             .align_y = IG_CENTER, .gap = ig_rem(0.32f),
                             .pad = ig_pad_xy_rem(0.60f, 0.22f), .w = ig_pct(100.0f), .no_shrink = true },
-                .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_BORDER_SUBTLE, .border_w = 1.0f },
+                .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .inner_rim = 0.145f },
                 .role   = IG_A11Y_ROLE_TOOLBAR, .a11y_label = "Workbench toolbar",
             }) {
                 wb->toolbar_node = ig_builder_parent(ctx);

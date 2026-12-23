@@ -522,8 +522,8 @@ static bool wasm_clipboard_get(void *ud, ig_str_buf_t *out) {
 
 __attribute__((export_name("ig_wasm_clipboard_alloc")))
 char *ig_wasm_clipboard_alloc(uint32_t len) {
-    size_t n = len > WASM_CLIPBOARD_MAX_BYTES ? (size_t)WASM_CLIPBOARD_MAX_BYTES : (size_t)len;
-    if (!wasm_clipboard_ensure(n + 1u)) return NULL;
+    if (len > (uint32_t)WASM_CLIPBOARD_MAX_BYTES) return NULL;
+    if (!wasm_clipboard_ensure((size_t)len + 1u)) return NULL;
     return g_clipboard_buf;
 }
 
@@ -560,7 +560,7 @@ uint32_t ig_wasm_clipboard_read_len(void) {
 
 static bool wasm_open_url(void *ud, const char *url) {
     (void)ud;
-    if (!url || !url[0]) return false;
+    if (!ig_url_is_safe_href(url)) return false;
     return ig_wasm_js_open_url(url, (uint32_t)strlen(url)) != 0u;
 }
 
@@ -1878,9 +1878,10 @@ uint32_t ig_wasm_key(uint32_t key, uint32_t mods, int pressed, const char *txt, 
     if (pressed && ((mods & IG_MOD_ALT) == 0u)) {
         uint32_t ch = (key >= IG_KEY_CHAR) ? (key - IG_KEY_CHAR) : 0u;
         if (ch >= 'A' && ch <= 'Z') ch = ch - 'A' + 'a';
-        if (((mods & (IG_MOD_CTRL | IG_MOD_SUPER)) != 0u) && ((mods & IG_MOD_SHIFT) == 0u) && ch == 'f') {
+        bool mod_cmd = (mods & (IG_MOD_CTRL | IG_MOD_SUPER)) != 0u;
+        if (mod_cmd && ((mods & IG_MOD_SHIFT) == 0u) && ch == 'f') {
             find_consumed = ig_ctx_has_find_win(g_ctx, target_win);
-        } else if (key == IG_KEY_F3) {
+        } else if (key == IG_KEY_F3 || (mod_cmd && ch == 'g')) {
             find_consumed = ig_ctx_find_is_open(g_ctx, target_win);
         }
     }
@@ -1923,7 +1924,7 @@ uint32_t ig_wasm_key(uint32_t key, uint32_t mods, int pressed, const char *txt, 
         g_a11y_dirty_pending = true;
     }
     uint32_t ret = consumed ? 1u : 0u;
-    if (find_consumed) ret |= 3u; /* bit 0 = consumed, bit 1 = preventDefault (Ctrl/Cmd+F, F3) */
+    if (find_consumed && consumed) ret |= 3u; /* bit 0 = consumed, bit 1 = preventDefault (Ctrl/Cmd+F, F3, Ctrl/Cmd+G) */
     return ret;
 }
 

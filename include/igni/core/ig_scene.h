@@ -437,6 +437,8 @@ void        ig_node_set_text_align(ig_ctx_t *ctx, ig_node_t node, ig_text_align_
 bool        ig_node_is_text_truncated(const ig_ctx_t *ctx, ig_node_t node);
 void        ig_node_set_text_spans(ig_ctx_t *ctx, ig_node_t node, const ig_text_span_t *spans, uint32_t count);
 void        ig_node_set_span_click(ig_ctx_t *ctx, ig_node_t node, ig_span_click_fn fn, void *ud);
+bool        ig_url_is_safe(const char *url);
+bool        ig_url_is_safe_href(const char *url);
 bool        ig_open_url(ig_ctx_t *ctx, const char *url);
 void        ig_node_set_text_selectable(ig_ctx_t *ctx, ig_node_t node, bool selectable);
 void        ig_node_set_text_selection(ig_ctx_t *ctx, ig_node_t node, uint32_t start, uint32_t end);

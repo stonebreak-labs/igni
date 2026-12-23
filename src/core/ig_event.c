@@ -1434,18 +1434,6 @@ void ig_input_pointer_up(ig_ctx_t *ctx, ig_win_t win, float x, float y, uint8_t 
             }
         }
         if (!ig_node_is_null(click_target)) {
-            float ddx = x - ctx->last_click_x;
-            float ddy = y - ctx->last_click_y;
-            bool within_multi = ig_node_eq(click_target, ctx->last_click_target) &&
-                                (time_ms >= ctx->last_click_ms) &&
-                                (time_ms - ctx->last_click_ms <= 400u) &&
-                                (ddx * ddx + ddy * ddy <= 36.0f);
-            ctx->click_streak      = within_multi ? (uint8_t)(ctx->click_streak + 1u) : 1u;
-            ctx->last_click_target = click_target;
-            ctx->last_click_ms     = time_ms;
-            ctx->last_click_x      = x;
-            ctx->last_click_y      = y;
-
             const char *href_url = NULL;
             ig_node_t href_node = ig_find_href_node(ctx, click_target, &href_url);
             bool open_new_tab = (href_url && href_url[0]) &&
@@ -1455,7 +1443,19 @@ void ig_input_pointer_up(ig_ctx_t *ctx, ig_win_t win, float x, float y, uint8_t 
 
             if (open_new_tab) {
                 (void)ig_open_url(ctx, href_url);
-            } else {
+            } else if (button == IG_MOUSE_LEFT) {
+                float ddx = x - ctx->last_click_x;
+                float ddy = y - ctx->last_click_y;
+                bool within_multi = ig_node_eq(click_target, ctx->last_click_target) &&
+                                    (time_ms >= ctx->last_click_ms) &&
+                                    (time_ms - ctx->last_click_ms <= 400u) &&
+                                    (ddx * ddx + ddy * ddy <= 36.0f);
+                ctx->click_streak      = within_multi ? (uint8_t)(ctx->click_streak + 1u) : 1u;
+                ctx->last_click_target = click_target;
+                ctx->last_click_ms     = time_ms;
+                ctx->last_click_x      = x;
+                ctx->last_click_y      = y;
+
                 bool had_click_l = (!ig_node_is_null(href_node))
                                  ? ig_node_has_click_listener_in_chain(ctx, click_target, href_node)
                                  : false;
@@ -1475,17 +1475,20 @@ void ig_input_pointer_up(ig_ctx_t *ctx, ig_win_t win, float x, float y, uint8_t 
                 clk.time_ms     = time_ms;
                 ig_event_dispatch(ctx, &clk);
 
-                if (button == IG_MOUSE_LEFT && !clk.prevent_default && !had_click_l &&
-                    href_url && href_url[0]) {
-                    if ((href_url[0] == '#' || href_url[0] == '/') && ctx->router_go) {
-                        ctx->router_go(ctx, href_url);
-                    } else {
-                        (void)ig_open_url(ctx, href_url);
+                if (!clk.prevent_default && !had_click_l && !ig_node_is_null(href_node) &&
+                    ig_node_is_alive(ctx, href_node)) {
+                    const char *live_href = ig_a11y_get_href(ctx, href_node);
+                    if (live_href && live_href[0]) {
+                        if ((live_href[0] == '#' || live_href[0] == '/') && ctx->router_go) {
+                            ctx->router_go(ctx, live_href);
+                        } else {
+                            (void)ig_open_url(ctx, live_href);
+                        }
                     }
                 }
 
                 /* Inline rich-text clickable span activation (left-click without drag selection) */
-                if (button == 0u && !clk.prevent_default && ctx->click_streak == 1u) {
+                if (!clk.prevent_default && ctx->click_streak == 1u) {
                     uint32_t cidx = 0u;
                     if (ig_node_resolve(ctx, click_target, &cidx) &&
                         ctx->nodes.kind[cidx] == IG_NODE_TEXT) {
@@ -1828,11 +1831,12 @@ bool ig_touch_momentum_tick(ig_ctx_t *ctx, float dt_sec) {
     return true;
 }
 
-static bool ig_node_is_kb_activatable_role(ig_a11y_role_t role) {
+static bool ig_node_is_kb_activatable_role(ig_a11y_role_t role, uint32_t key) {
+    if (role == IG_A11Y_ROLE_LINK) return key == IG_KEY_ENTER;
     return role == IG_A11Y_ROLE_BUTTON || role == IG_A11Y_ROLE_TAB ||
            role == IG_A11Y_ROLE_SWITCH || role == IG_A11Y_ROLE_CHECKBOX ||
            role == IG_A11Y_ROLE_RADIO  || role == IG_A11Y_ROLE_COMBOBOX ||
-           role == IG_A11Y_ROLE_MENUITEM || role == IG_A11Y_ROLE_LINK;
+           role == IG_A11Y_ROLE_MENUITEM;
 }
 
 static bool ig_node_can_scroll_y_any(const ig_ctx_t *ctx, uint32_t idx) {
@@ -1927,6 +1931,9 @@ uint32_t ig_ctx_shortcut_flags(const ig_ctx_t *ctx) {
 bool ig_input_context_menu(ig_ctx_t *ctx, ig_win_t win, float x, float y, uint32_t mods, uint64_t time_ms) {
     if (!ctx) return false;
     ctx->input_mods = mods;
+    /* Close any stale open context menu BEFORE hit-testing so it never blocks new menus
+     * or suppresses the native browser menu on empty canvas. */
+    ig_win_close_open_menu(ctx, win);
     ig_vec2_t local = { 0.0f, 0.0f };
     ig_node_t target = ig_hit_test(ctx, win, x, y, &local);
     ig_node_t dispatch_target = !ig_node_is_null(target) ? target : ig_win_root(ctx, win);
@@ -1959,11 +1966,11 @@ void ig_input_key(ig_ctx_t *ctx, ig_win_t win, uint32_t key, uint32_t mods,
     ctx->last_key_consumed   = false;
     ctx->key_entered_kb_mode = false;
 
-    bool focus_is_activatable = false;
+    bool focus_is_space_activatable = false;
     if (ig_node_is_alive(ctx, ctx->focus_node)) {
         uint32_t fidx = 0u;
         if (ig_node_resolve(ctx, ctx->focus_node, &fidx)) {
-            focus_is_activatable = ig_node_is_kb_activatable_role(ig_node_a11y_role(ctx, fidx));
+            focus_is_space_activatable = ig_node_is_kb_activatable_role(ig_node_a11y_role(ctx, fidx), IG_KEY_SPACE);
         }
     }
 
@@ -1971,7 +1978,7 @@ void ig_input_key(ig_ctx_t *ctx, ig_win_t win, uint32_t key, uint32_t mods,
                     ((key == IG_KEY_LEFT || key == IG_KEY_RIGHT) && (mods & IG_MOD_ALT) == 0u) ||
                     key == IG_KEY_ESCAPE ||
                     (key == IG_KEY_ENTER && !ig_focus_is_text_input(ctx)) ||
-                    (key == IG_KEY_SPACE && focus_is_activatable && !ig_focus_is_text_input(ctx)))) {
+                    (key == IG_KEY_SPACE && focus_is_space_activatable && !ig_focus_is_text_input(ctx)))) {
         bool was_kb = ctx->keyboard_mode;
         ig_focus_enter_keyboard_mode(ctx);
         ctx->key_entered_kb_mode = !was_kb;
@@ -2042,18 +2049,39 @@ void ig_input_key(ig_ctx_t *ctx, ig_win_t win, uint32_t key, uint32_t mods,
             if ((key == IG_KEY_ENTER || key == IG_KEY_SPACE) &&
                 (mods & (IG_MOD_CTRL | IG_MOD_ALT | IG_MOD_SUPER | IG_MOD_SHIFT)) == 0u &&
                 ig_node_is_alive(ctx, ctx->focus_node)) {
-                /* Standard WCAG 2.1.1 keyboard activation for focused button/tab/switch/radio/combobox/link */
+                /* Standard WCAG 2.1.1 / WAI-ARIA keyboard activation:
+                 * Enter activates controls & links; Space activates controls (never links -> scrolls page). */
                 uint32_t fidx = 0u;
                 if (ig_node_resolve(ctx, ctx->focus_node, &fidx) &&
-                    ig_node_is_kb_activatable_role(ig_node_a11y_role(ctx, fidx))) {
+                    ig_node_is_kb_activatable_role(ig_node_a11y_role(ctx, fidx), key)) {
+                    ig_node_t act_node = ctx->focus_node;
+                    const char *href_url = NULL;
+                    ig_node_t href_node = ig_find_href_node(ctx, act_node, &href_url);
+                    bool had_click_l = (!ig_node_is_null(href_node))
+                                     ? ig_node_has_click_listener_in_chain(ctx, act_node, href_node)
+                                     : false;
+
                     ig_ev_t clk;
                     memset(&clk, 0, sizeof(clk));
                     clk.win         = win;
                     clk.type        = IG_EV_CLICK;
-                    clk.target      = ctx->focus_node;
+                    clk.target      = act_node;
+                    clk.button      = IG_MOUSE_LEFT;
                     clk.click_count = 1u;
                     clk.time_ms     = time_ms;
                     ig_event_dispatch(ctx, &clk);
+
+                    if (!clk.prevent_default && !had_click_l && !ig_node_is_null(href_node) &&
+                        ig_node_is_alive(ctx, href_node)) {
+                        const char *live_href = ig_a11y_get_href(ctx, href_node);
+                        if (live_href && live_href[0]) {
+                            if ((live_href[0] == '#' || live_href[0] == '/') && ctx->router_go) {
+                                ctx->router_go(ctx, live_href);
+                            } else {
+                                (void)ig_open_url(ctx, live_href);
+                            }
+                        }
+                    }
                     activated = true;
                     ctx->last_key_consumed = true;
                 }

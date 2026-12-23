@@ -114,6 +114,7 @@ typedef struct {
 struct ig_wl_dismiss_backdrop {
     bool                           active;
     bool                           configured;
+    bool                           creating;
     ig_wl_backend_t               *be;
     struct wl_surface             *wl_surf;
     struct zwlr_layer_surface_v1  *layer_surf;

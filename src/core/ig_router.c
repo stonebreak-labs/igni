@@ -235,20 +235,44 @@ static int32_t ig_router_find_route(const ig_router_rt_t *rt, const char *path,
 
 /* ==================== Scroll Discovery, Restoration & #anchor Jump ==================== */
 
+static void ig_router_find_scroll_walk(const ig_ctx_t *ctx, uint32_t idx, uint32_t depth,
+                                       ig_node_t *best_y, float *best_y_area,
+                                       ig_node_t *best_any, float *best_any_area) {
+    if (!ctx || idx >= ctx->nodes.count || !ctx->nodes.alive[idx] || depth > 48u) return;
+    if (ig_node_is_display_hidden(ctx, idx)) return;
+    if (ig_node_a11y_states(ctx, idx) & IG_A11Y_STATE_HIDDEN) return;
+    if (ctx->nodes.style_hot[idx].opacity <= 0.001f) return;
+
+    uint32_t fl = ctx->nodes.layout_hot[idx].flags;
+    if ((fl & (IG_LH_SCROLL_Y | IG_LH_SCROLL_X)) != 0u) {
+        const ig_layout_out_t *lo = &ctx->nodes.layout_out[idx];
+        float area = (lo->rect.w > 1.0f && lo->rect.h > 1.0f) ? (lo->rect.w * lo->rect.h) : 0.0f;
+        if ((fl & IG_LH_SCROLL_Y) != 0u && area > 0.0f && lo->content_h > lo->rect.h + 1.0f) {
+            if (area > *best_y_area) {
+                *best_y_area = area;
+                *best_y      = ig_node_from_idx(ctx, idx);
+            }
+        }
+        if (area > *best_any_area) {
+            *best_any_area = area;
+            *best_any      = ig_node_from_idx(ctx, idx);
+        } else if (ig_node_is_null(*best_any)) {
+            *best_any = ig_node_from_idx(ctx, idx);
+        }
+    }
+    for (uint32_t c = ctx->nodes.first_child[idx]; c != IG_INVALID_IDX; c = ctx->nodes.next_sib[c]) {
+        ig_router_find_scroll_walk(ctx, c, depth + 1u, best_y, best_y_area, best_any, best_any_area);
+    }
+}
+
 static ig_node_t ig_router_find_scroll_rec(const ig_ctx_t *ctx, ig_node_t node, uint32_t depth) {
-    if (!ctx || ig_node_is_null(node) || depth > 24u) return IG_NODE_NULL;
-    uint32_t idx = 0u;
-    if (!ig_node_resolve(ctx, node, &idx)) return IG_NODE_NULL;
-    if ((ctx->nodes.layout_hot[idx].flags & (IG_LH_SCROLL_Y | IG_LH_SCROLL_X)) != 0u) {
-        return node;
-    }
-    for (ig_node_t c = ig_node_first_child(ctx, node);
-         !ig_node_is_null(c);
-         c = ig_node_next_sibling(ctx, c)) {
-        ig_node_t found = ig_router_find_scroll_rec(ctx, c, depth + 1u);
-        if (!ig_node_is_null(found)) return found;
-    }
-    return IG_NODE_NULL;
+    (void)depth;
+    uint32_t ridx = 0u;
+    if (!ctx || !ig_node_resolve(ctx, node, &ridx)) return IG_NODE_NULL;
+    ig_node_t best_y = IG_NODE_NULL, best_any = IG_NODE_NULL;
+    float best_y_area = 0.0f, best_any_area = 0.0f;
+    ig_router_find_scroll_walk(ctx, ridx, 0u, &best_y, &best_y_area, &best_any, &best_any_area);
+    return !ig_node_is_null(best_y) ? best_y : best_any;
 }
 
 static ig_node_t ig_router_find_scroll_ancestor(const ig_ctx_t *ctx, ig_node_t node) {
@@ -657,6 +681,11 @@ static void ig_router_navigate_once(ig_router_rt_t *rt, const char *raw_path,
         if (ctx->router_ptr != rt || rt->destroyed) return;
     }
 
+    /* Dismiss any open context menu before transitioning to a new route */
+    if (!ig_win_is_null(rt->win)) {
+        ig_win_close_open_menu(ctx, rt->win);
+    }
+
     /* Dispose outgoing route scope BEFORE updating path_sig / calling on_change so
      * outgoing effects/slots never wastefully re-run right before teardown. */
     if (!keep_shell) {
@@ -932,7 +961,7 @@ ig_node_t ig_router(ig_ctx_t *ctx, ig_node_t parent, const ig_router_t *spec) {
     }
 
     const char *init_p = (spec->initial_path && spec->initial_path[0]) ? spec->initial_path : "/";
-    ig_router_navigate_internal(rt, init_p, true, false, true, false, false, 0.0f, 0.0f);
+    ig_router_navigate_internal(rt, init_p, true, false, true, true, false, 0.0f, 0.0f);
 
     ctx->build_last = outlet;
     return outlet;

@@ -230,7 +230,6 @@ bool ig_a11y_perform_action(ig_ctx_t *ctx, ig_node_t node, ig_a11y_action_t acti
         if (!ig_node_resolve(ctx, node, &idx)) return true;
 
         ig_rect_t rc = ctx->nodes.layout_out[idx].rect;
-        const char *href = ig_a11y_get_href(ctx, node);
         bool had_click_l = ig_a11y_node_has_click_listener(ctx, idx);
 
         ig_ev_t clk;
@@ -247,11 +246,14 @@ bool ig_a11y_perform_action(ig_ctx_t *ctx, ig_node_t node, ig_a11y_action_t acti
         clk.time_ms     = (uint64_t)ig_now_ms_f64(ctx);
         ig_event_dispatch(ctx, &clk);
 
-        if (!clk.prevent_default && !had_click_l && href && href[0]) {
-            if ((href[0] == '#' || href[0] == '/') && ctx->router_go) {
-                ctx->router_go(ctx, href);
-            } else {
-                (void)ig_open_url(ctx, href);
+        if (!clk.prevent_default && !had_click_l && ig_node_is_alive(ctx, node)) {
+            const char *live_href = ig_a11y_get_href(ctx, node);
+            if (live_href && live_href[0]) {
+                if ((live_href[0] == '#' || live_href[0] == '/') && ctx->router_go) {
+                    ctx->router_go(ctx, live_href);
+                } else {
+                    (void)ig_open_url(ctx, live_href);
+                }
             }
         }
         return true;

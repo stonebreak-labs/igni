@@ -1041,14 +1041,31 @@ bool ig_render_plan_compile(ig_ctx_t *ctx, ig_win_t win, ig_render_plan_t *plan,
         const char *href = ig_a11y_get_href(ctx, ctx->hover_href_node);
         float win_w = ctx->wins.w[widx];
         float win_h = ctx->wins.h[widx];
-        if (href && href[0] && win_w > 120.0f && win_h > 64.0f) {
+        ig_rect_t bounds = { 0.0f, 0.0f, win_w, win_h };
+        bool has_portal_clip = false;
+        /* Universal Portal-Root Containment: anchor & clip inside nearest portal_root ancestor */
+        for (ig_node_t cur = ctx->hover_href_node; !ig_node_is_null(cur); cur = ig_node_parent(ctx, cur)) {
+            if (ig_node_is_portal_root(ctx, cur)) {
+                uint32_t pidx = 0u;
+                if (ig_node_resolve(ctx, cur, &pidx)) {
+                    ig_rect_t pr = ctx->nodes.layout_out[pidx].rect;
+                    if (pr.w > 1.0f && pr.h > 1.0f) {
+                        bounds = pr;
+                        has_portal_clip = true;
+                        break;
+                    }
+                }
+            }
+        }
+        if (href && href[0] && bounds.w > 120.0f && bounds.h > 64.0f) {
             float fpx    = ctx->tokens.fs_small > 8.0f ? ctx->tokens.fs_small : 12.0f;
             float line_h = ceilf(fpx * 1.38f);
             float pad_x  = 9.0f;
             float pad_y  = 4.0f;
-            float max_w  = fminf(win_w * 0.65f, 440.0f);
-            if (max_w < 80.0f) max_w = 80.0f;
-            float max_tw = max_w - 2.0f * pad_x;
+            float max_w  = fminf(bounds.w * 0.65f, 440.0f);
+            if (max_w < 80.0f) max_w = fminf(80.0f, fmaxf(24.0f, bounds.w - 16.0f));
+            if (max_w > bounds.w - 16.0f) max_w = fmaxf(24.0f, bounds.w - 16.0f);
+            float max_tw = fmaxf(0.0f, max_w - 2.0f * pad_x);
 
             size_t hlen = strlen(href);
             char disp[260];
@@ -1057,21 +1074,27 @@ bool ig_render_plan_compile(ig_ctx_t *ctx, ig_win_t win, ig_render_plan_t *plan,
             disp[dlen] = '\0';
 
             float tw = ig_measure_advance_px(ctx, disp, dlen, fpx, false);
-            if (tw > max_tw && dlen > 4u) {
-                while (dlen > 4u) {
-                    dlen--;
-                    while (dlen > 1u && (((uint8_t)disp[dlen] & 0xC0u) == 0x80u)) dlen--;
-                    disp[dlen] = '.'; disp[dlen + 1u] = '.'; disp[dlen + 2u] = '.'; disp[dlen + 3u] = '\0';
-                    tw = ig_measure_advance_px(ctx, disp, dlen + 3u, fpx, false);
-                    if (tw <= max_tw) { dlen += 3u; break; }
+            if (tw > max_tw && dlen > 0u) {
+                size_t keep = dlen;
+                while (keep > 0u) {
+                    keep--;
+                    while (keep > 0u && (((uint8_t)disp[keep] & 0xC0u) == 0x80u)) keep--;
+                    disp[keep] = '.'; disp[keep + 1u] = '.'; disp[keep + 2u] = '.'; disp[keep + 3u] = '\0';
+                    tw = ig_measure_advance_px(ctx, disp, keep + 3u, fpx, false);
+                    if (tw <= max_tw) break;
                 }
+                dlen = keep + 3u;
             }
             float pill_w = fminf(max_w, ceilf(tw) + 2.0f * pad_x);
             float pill_h = line_h + 2.0f * pad_y;
-            float px     = 8.0f;
-            float py     = win_h - pill_h - 8.0f;
+            float px     = bounds.x + 8.0f;
+            float py     = bounds.y + bounds.h - pill_h - 8.0f;
             ig_node_t root_h = ctx->wins.root[widx];
 
+            if (has_portal_clip) {
+                ig_render_cmd_t *cp = ig_plan_push_cmd(plan, IG_CMD_CLIP_PUSH, root_h);
+                if (cp) cp->rect = bounds;
+            }
             ig_render_cmd_t *bg = ig_plan_push_cmd(plan, IG_CMD_RECT, root_h);
             if (bg) {
                 bg->rect         = (ig_rect_t){ px, py, pill_w, pill_h };
@@ -1088,6 +1111,9 @@ bool ig_render_plan_compile(ig_ctx_t *ctx, ig_win_t win, ig_render_plan_t *plan,
                 tc->font_px     = fpx;
                 tc->text_offset = ig_plan_copy_text(plan, disp, (uint32_t)dlen);
                 tc->text_len    = (uint32_t)dlen;
+            }
+            if (has_portal_clip) {
+                (void)ig_plan_push_cmd(plan, IG_CMD_CLIP_POP, root_h);
             }
         }
     }

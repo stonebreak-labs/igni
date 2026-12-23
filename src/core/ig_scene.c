@@ -668,7 +668,7 @@ double ig_now_ms_f64(ig_ctx_t *ctx) {
     return (double)ctx->now_ms;
 }
 
-static bool ig_url_is_safe(const char *url) {
+static bool ig_url_chars_safe(const char *url, size_t *out_len) {
     if (!url) return false;
     size_t len = strlen(url);
     if (len == 0u || len > 2048u) return false;
@@ -678,6 +678,13 @@ static bool ig_url_is_safe(const char *url) {
         if (c <= 0x20u || c >= 0x7Fu) return false;
         if (c == '"' || c == '\'' || c == '`' || c == '\\' || c == '<' || c == '>') return false;
     }
+    if (out_len) *out_len = len;
+    return true;
+}
+
+bool ig_url_is_safe(const char *url) {
+    size_t len = 0u;
+    if (!ig_url_chars_safe(url, &len)) return false;
 
     if (strncmp(url, "https://", 8u) == 0 || strncmp(url, "http://", 7u) == 0) {
         size_t scheme_len = (url[4] == 's') ? 8u : 7u;
@@ -715,8 +722,18 @@ static bool ig_url_is_safe(const char *url) {
     return false;
 }
 
+bool ig_url_is_safe_href(const char *url) {
+    if (ig_url_is_safe(url)) return true;
+    size_t len = 0u;
+    if (!ig_url_chars_safe(url, &len)) return false;
+    /* Allow same-origin fragment (#...) and single-slash root-relative (/..., never //...) */
+    if (url[0] == '#') return true;
+    if (url[0] == '/' && (len == 1u || url[1] != '/')) return true;
+    return false;
+}
+
 bool ig_open_url(ig_ctx_t *ctx, const char *url) {
-    if (!ig_url_is_safe(url)) return false;
+    if (!ig_url_is_safe_href(url)) return false;
     if (ctx && ctx->has_backend && ctx->backend.open_url) {
         return ctx->backend.open_url(ctx->backend.ud, url);
     }

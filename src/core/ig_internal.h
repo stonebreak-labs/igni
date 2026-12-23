@@ -1246,6 +1246,7 @@ bool  ig_default_context_menu_for_node(ig_ctx_t *ctx, ig_win_t win, float x, flo
                                        ig_node_t target);
 ig_node_t ig_find_href_node(const ig_ctx_t *ctx, ig_node_t start, const char **out_href);
 bool  ig_win_has_open_menu(const ig_ctx_t *ctx, ig_win_t win);
+void  ig_win_close_open_menu(ig_ctx_t *ctx, ig_win_t win);
 
 void  ig_theme_init_ctx(ig_ctx_t *ctx);
 void  ig_win_sync_breakpoints(ig_ctx_t *ctx);
