@@ -651,20 +651,32 @@ $(SITE_APP_BIN): $(SITE_SRCS) $(SITE_SHADER_HDRS) $(SITE_DATA_BLOB_HDRS) $(CORE_
 REL_DIR        := $(BUILD_DIR)/release
 REL_BIN_DIR    := $(BIN_DIR)/release
 REL_OPT        := -Oz
-REL_CORE_FLAGS := $(STRICT_C11) $(REL_OPT) -flto=auto -ffunction-sections -fdata-sections \
+HAS_CLANG_LLD  := $(shell echo 'int main(void){return 0;}' | $(CLANG) -x c - $(REL_OPT) -flto -fuse-ld=lld -Wl,--icf=safe -mllvm -enable-machine-outliner -Wl,-mllvm,-enable-machine-outliner -o /dev/null 2>/dev/null && echo 1 || echo 0)
+ifeq ($(HAS_CLANG_LLD),1)
+REL_CC         := $(CLANG)
+REL_LTO        := -flto
+REL_XCFLAGS    := -mllvm -enable-machine-outliner
+REL_XLDFLAGS   := -fuse-ld=lld -Wl,--icf=safe -Wl,-mllvm,-enable-machine-outliner
+else
+REL_CC         := $(CC)
+REL_LTO        := -flto=auto
+REL_XCFLAGS    :=
+REL_XLDFLAGS   :=
+endif
+REL_CORE_FLAGS := $(STRICT_C11) $(REL_OPT) $(REL_LTO) -ffunction-sections -fdata-sections \
                   -fno-asynchronous-unwind-tables -fno-unwind-tables -fmerge-all-constants -fomit-frame-pointer \
-                  -Iinclude -Iinclude/igni/core
-REL_NAT_FLAGS  := $(STRICT_C11) $(REL_OPT) -flto=auto -ffunction-sections -fdata-sections -fvisibility=hidden \
+                  $(REL_XCFLAGS) -Iinclude -Iinclude/igni/core
+REL_NAT_FLAGS  := $(STRICT_C11) $(REL_OPT) $(REL_LTO) -ffunction-sections -fdata-sections -fvisibility=hidden \
                   -fno-asynchronous-unwind-tables -fno-unwind-tables -fmerge-all-constants -fomit-frame-pointer -DIG_NO_CTL \
-                  -Iinclude -Iinclude/igni/core \
+                  $(REL_XCFLAGS) -Iinclude -Iinclude/igni/core \
                   -Iinclude/igni/backends/vulkan -Iinclude/igni/backends/wayland \
                   -I$(BUILD_DIR) -I$(PROTO_OUT) $(WL_NO_PNG_CFLAGS)
-HAS_PACK_RELR  := $(shell echo 'int main(void){return 0;}' | $(CC) -x c - -Wl,-z,pack-relative-relocs -o /dev/null 2>/dev/null && echo 1 || echo 0)
+HAS_PACK_RELR  := $(shell echo 'int main(void){return 0;}' | $(REL_CC) -x c - $(REL_XLDFLAGS) -Wl,-z,pack-relative-relocs -o /dev/null 2>/dev/null && echo 1 || echo 0)
 REL_RELR_FLAG  :=
 ifeq ($(HAS_PACK_RELR),1)
 REL_RELR_FLAG  := -Wl,-z,pack-relative-relocs
 endif
-REL_LDFLAGS    := $(REL_OPT) -flto=auto -Wl,--gc-sections -Wl,--as-needed -Wl,--build-id=none $(REL_RELR_FLAG) $(ARM64_PAGE_LDFLAG) -s
+REL_LDFLAGS    := $(REL_OPT) $(REL_LTO) $(REL_XLDFLAGS) -Wl,--gc-sections -Wl,--as-needed -Wl,--build-id=none $(REL_RELR_FLAG) $(ARM64_PAGE_LDFLAG) -s
 
 REL_PROTO_OBJS := $(patsubst $(PROTO_OUT)/%.c,$(REL_DIR)/%.o,$(PROTO_SRCS))
 REL_CORE_OBJ   := $(REL_DIR)/ig_core_unity.o
@@ -675,26 +687,28 @@ REL_SITE_BIN   := $(REL_BIN_DIR)/igni-site
 REL_NOTES_BIN  := $(REL_BIN_DIR)/igni-notes
 REL_SYSMON_BIN := $(REL_BIN_DIR)/igni-sysmon
 
+WASM_SITE_EXPORTS := $(WASM_DIR)/site_exports.rsp
+
 $(REL_DIR) $(REL_BIN_DIR):
 	@mkdir -p $@
 
 $(REL_DIR)/%-protocol.o: $(PROTO_OUT)/%-protocol.c $(PROTO_HDRS) | $(REL_DIR)
-	$(CC) -std=c11 $(REL_OPT) -flto=auto -ffunction-sections -fdata-sections -fvisibility=hidden -fno-asynchronous-unwind-tables -fno-unwind-tables -I$(PROTO_OUT) $(WL_NO_PNG_CFLAGS) -c $< -o $@
+	$(REL_CC) -std=c11 $(REL_OPT) $(REL_LTO) -ffunction-sections -fdata-sections -fvisibility=hidden -fno-asynchronous-unwind-tables -fno-unwind-tables $(REL_XCFLAGS) -I$(PROTO_OUT) $(WL_NO_PNG_CFLAGS) -c $< -o $@
 
 $(REL_CORE_OBJ): src/core/ig_core_unity.c $(CORE_SRCS) $(CORE_HEADERS) $(CORE_INTERNAL) | $(REL_DIR)
-	$(CC) $(REL_CORE_FLAGS) -c $< -o $@
+	$(REL_CC) $(REL_CORE_FLAGS) -c $< -o $@
 
 $(REL_DIR)/ig_text_atlas.o: src/backends/vulkan/ig_text_atlas.c include/igni/backends/vulkan/ig_text_atlas.h $(CORE_HEADERS) | $(REL_DIR)
-	$(CC) $(REL_NAT_FLAGS) -c $< -o $@
+	$(REL_CC) $(REL_NAT_FLAGS) -c $< -o $@
 
 $(REL_DIR)/ig_vk.o: src/backends/vulkan/ig_vk.c include/igni/backends/vulkan/ig_vk.h include/igni/backends/vulkan/ig_text_atlas.h $(M2_SPV_HEADERS) $(CORE_HEADERS) | $(REL_DIR)
-	$(CC) $(REL_NAT_FLAGS) -c $< -o $@
+	$(REL_CC) $(REL_NAT_FLAGS) -c $< -o $@
 
 $(REL_DIR)/ig_wayland.o: src/backends/wayland/ig_wayland.c include/igni/backends/wayland/ig_wayland.h include/igni/backends/vulkan/ig_vk.h include/igni/backends/vulkan/ig_text_atlas.h $(PROTO_HDRS) $(CORE_HEADERS) | $(REL_DIR)
-	$(CC) $(REL_NAT_FLAGS) -c $< -o $@
+	$(REL_CC) $(REL_NAT_FLAGS) -c $< -o $@
 
 $(REL_HELLO_BIN): examples/hello_app/main.c $(REL_CORE_OBJ) $(REL_NAT_OBJS) | $(REL_BIN_DIR)
-	$(CC) $(REL_NAT_FLAGS) $< $(REL_NAT_OBJS) $(REL_CORE_OBJ) $(REL_LDFLAGS) -o $@ $(WL_NO_PNG_LIBS)
+	$(REL_CC) $(REL_NAT_FLAGS) $< $(REL_NAT_OBJS) $(REL_CORE_OBJ) $(REL_LDFLAGS) -o $@ $(WL_NO_PNG_LIBS)
 
 REL_SITE_DYNSYM := $(REL_DIR)/site_dynsym.list
 
@@ -706,13 +720,13 @@ $(REL_SITE_DYNSYM): $(WASM_SITE_EXPORTS) | $(REL_DIR)
 	} > $@.tmp && mv $@.tmp $@
 
 $(REL_SITE_BIN): $(SITE_SRCS) $(SITE_SHADER_HDRS) $(SITE_DATA_BLOB_HDRS) $(REL_SITE_DYNSYM) $(REL_CORE_OBJ) $(REL_NAT_OBJS) | $(REL_BIN_DIR)
-	$(CC) $(REL_NAT_FLAGS) examples/flagship_site/main.c $(REL_NAT_OBJS) $(REL_CORE_OBJ) $(REL_LDFLAGS) -Wl,--dynamic-list=$(REL_SITE_DYNSYM) -o $@ $(WL_NO_PNG_LIBS) -ldl
+	$(REL_CC) $(REL_NAT_FLAGS) examples/flagship_site/main.c $(REL_NAT_OBJS) $(REL_CORE_OBJ) $(REL_LDFLAGS) -Wl,--dynamic-list=$(REL_SITE_DYNSYM) -o $@ $(WL_NO_PNG_LIBS) -ldl
 
 $(REL_NOTES_BIN): examples/notes/main.c $(REL_CORE_OBJ) $(REL_NAT_OBJS) | $(REL_BIN_DIR)
-	$(CC) $(REL_NAT_FLAGS) $< $(REL_NAT_OBJS) $(REL_CORE_OBJ) $(REL_LDFLAGS) -o $@ $(WL_NO_PNG_LIBS)
+	$(REL_CC) $(REL_NAT_FLAGS) $< $(REL_NAT_OBJS) $(REL_CORE_OBJ) $(REL_LDFLAGS) -o $@ $(WL_NO_PNG_LIBS)
 
 $(REL_SYSMON_BIN): examples/sysmon/main.c $(REL_CORE_OBJ) $(REL_NAT_OBJS) | $(REL_BIN_DIR)
-	$(CC) $(REL_NAT_FLAGS) $< $(REL_NAT_OBJS) $(REL_CORE_OBJ) $(REL_LDFLAGS) -o $@ $(WL_NO_PNG_LIBS)
+	$(REL_CC) $(REL_NAT_FLAGS) $< $(REL_NAT_OBJS) $(REL_CORE_OBJ) $(REL_LDFLAGS) -o $@ $(WL_NO_PNG_LIBS)
 
 REL_HELLO_MAX_BYTES := 358400
 REL_SITE_MAX_BYTES  := 1136640
@@ -892,7 +906,6 @@ $(WASM_M3_OUT): $(WASM_DIR)/wasm_libc.o $(WASM_DIR)/wasm_core_unity.o $(WASM_DIR
 # Explicit export list for site/igni_site.wasm: enables --gc-sections dead-code stripping
 # while preserving 100% of public Studio SDK C11 APIs + freestanding libc (host ig_wasm_*
 # entry points are already exported via __attribute__((export_name(...))) in ig_wasm.c).
-WASM_SITE_EXPORTS := $(WASM_DIR)/site_exports.rsp
 WASM_STUDIO_LIBC_EXPORTS := \
 	abs atoi calloc free getenv malloc memchr memcmp memcpy memmove memset \
 	qsort realloc snprintf strchr strcmp strlen strncmp strstr strtoul vsnprintf

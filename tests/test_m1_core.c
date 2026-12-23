@@ -4501,7 +4501,46 @@ static void test_declarative_router_and_wasm_chunks(void) {
     }
 }
 
+static void test_dod_packed_descriptors_and_const_macros(void) {
+    _Static_assert(sizeof(ig_len_t) == 8u, "ig_len_t must be 8 bytes");
+    _Static_assert(sizeof(ig_edges_t) == 32u, "ig_edges_t must be 32 bytes");
+    static const ig_box_t k_cfg = {
+        .layout = {
+            .dir = IG_DIR_COL,
+            .gap = ig_rem(0.5f),
+            .pad = ig_pad_rem(1.0f),
+            .margin = ig_pad_xy_rem(0.75f, 0.25f),
+            .w = ig_pct(100.0f),
+            .h = ig_grow(0.0f),
+            .min_w = ig_px(2.0f),
+            .max_w = ig_fit(),
+            .min_h = ig_auto(),
+            .max_h = ig_fr(2.0f),
+        },
+        .style = { .bg_tok = IG_TOK_SURFACE_CARD },
+    };
+    static const ig_edges_t k_trbl = ig_pad_trbl_rem(0.1f, 0.2f, 0.3f, 0.4f);
+    static const ig_edges_t k_ppx  = ig_pad_px(2.0f);
+
+    CHECK(sizeof(ig_len_t) == 8u && sizeof(ig_edges_t) == 32u,
+          "dod: ig_len_t is 8 B and ig_edges_t is 32 B");
+    CHECK(k_cfg.layout.gap.unit == IG_LEN_REM && fabsf(k_cfg.layout.gap.val - 0.5f) < 1e-5f,
+          "dod: static const ig_box_t ig_rem() compiles cleanly");
+    CHECK(k_cfg.layout.pad.top.unit == IG_LEN_REM && fabsf(k_cfg.layout.pad.left.val - 1.0f) < 1e-5f &&
+          fabsf(k_cfg.layout.margin.top.val - 0.25f) < 1e-5f && fabsf(k_cfg.layout.margin.right.val - 0.75f) < 1e-5f,
+          "dod: static const ig_pad_rem() and ig_pad_xy_rem() populate edges accurately");
+    CHECK(k_cfg.layout.h.unit == IG_LEN_GROW && fabsf(k_cfg.layout.h.val - 1.0f) < 1e-5f &&
+          k_cfg.layout.max_w.unit == IG_LEN_FIT && k_cfg.layout.min_h.unit == IG_LEN_AUTO &&
+          k_cfg.layout.max_h.unit == IG_LEN_FR && fabsf(k_cfg.layout.max_h.val - 2.0f) < 1e-5f,
+          "dod: static const ig_grow/ig_fit/ig_auto/ig_fr evaluate accurately");
+    CHECK(fabsf(k_trbl.top.val - 0.1f) < 1e-5f && fabsf(k_trbl.right.val - 0.2f) < 1e-5f &&
+          fabsf(k_trbl.bottom.val - 0.3f) < 1e-5f && fabsf(k_trbl.left.val - 0.4f) < 1e-5f &&
+          k_ppx.top.unit == IG_LEN_PX && fabsf(k_ppx.left.val - 2.0f) < 1e-5f,
+          "dod: static const ig_pad_trbl_rem() and ig_pad_px() evaluate accurately");
+}
+
 int main(void) {
+    test_dod_packed_descriptors_and_const_macros();
     test_scene_generational_soa();
     test_signals_memos_scopes_context();
     test_control_flow_and_virtual_list();

@@ -121,7 +121,6 @@ typedef struct {
 typedef struct {
     ig_display_t  display;
     ig_flex_dir_t dir;
-    bool           wrap;
     ig_align_t    justify;
     ig_align_t    align_items;
     ig_align_t    align_self;
@@ -144,16 +143,9 @@ typedef struct {
     ig_len_t      gap_y;
 
     /* CSS Grid */
-    uint8_t          grid_col_count;
-    uint8_t          grid_row_count;
-    bool             grid_auto_fit;
     ig_grid_track_t grid_auto_fit_track;
     ig_grid_track_t grid_cols[IG_GRID_MAX_TRACKS];
     ig_grid_track_t grid_rows[IG_GRID_MAX_TRACKS];
-    uint8_t          grid_col_start; /* 0 = auto, 1-based */
-    uint8_t          grid_row_start; /* 0 = auto, 1-based */
-    uint8_t          grid_col_span;  /* 0 or 1 = 1 */
-    uint8_t          grid_row_span;  /* 0 or 1 = 1 */
 
     /* Positioning & Anchored Floating */
     ig_pos_mode_t pos;
@@ -163,16 +155,22 @@ typedef struct {
     ig_side_t     anchor_side;
     ig_align_t    anchor_align;
     float          anchor_offset_px;
-    bool           flip_clamp;
 
-    /* Scroll & Clip */
-    bool           scroll_x;
-    bool           scroll_y;
-    bool           clip_overflow;
-    bool           auto_gutter; /* auto-reserve right/bottom gutter when overflowing */
-
-    /* Declarative Responsive Breakpoints (0 = unset/any; use IG_FROM_BP / IG_UNTIL_BP / IG_BELOW_BP) */
-    ig_bp_rule_t  show_from_bp;
+    /* Packed 1-byte flags, grid indices & responsive breakpoints (16 B exact, 0 padding) */
+    bool          wrap;
+    uint8_t       grid_col_count;
+    uint8_t       grid_row_count;
+    bool          grid_auto_fit;
+    uint8_t       grid_col_start;   /* 0 = auto, 1-based */
+    uint8_t       grid_row_start;   /* 0 = auto, 1-based */
+    uint8_t       grid_col_span;    /* 0 or 1 = 1 */
+    uint8_t       grid_row_span;    /* 0 or 1 = 1 */
+    bool          flip_clamp;
+    bool          scroll_x;
+    bool          scroll_y;
+    bool          clip_overflow;
+    bool          auto_gutter;      /* auto-reserve right/bottom gutter when overflowing */
+    ig_bp_rule_t  show_from_bp;     /* 0 = unset/any; use IG_FROM_BP / IG_UNTIL_BP / IG_BELOW_BP */
     ig_bp_rule_t  show_until_bp;
     ig_bp_rule_t  stack_below_bp;
 } ig_layout_in_t;

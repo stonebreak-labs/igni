@@ -17,83 +17,83 @@ extern "C" {
  */
 
 typedef struct {
-    ig_align_t align_x;
-    ig_align_t align_y;
-    ig_edges_t pad;
-    ig_edges_t margin;
-    ig_len_t   w;
-    ig_len_t   h;
-    ig_len_t   min_w;
-    ig_len_t   max_w;
-    ig_len_t   min_h;
-    ig_len_t   max_h;
+    ig_edges_t    pad;
+    ig_edges_t    margin;
+    ig_len_t      w;
+    ig_len_t      h;
+    ig_len_t      min_w;
+    ig_len_t      max_w;
+    ig_len_t      min_h;
+    ig_len_t      max_h;
     ig_len_t      gap;
-    bool           fill;
-    bool           wrap;
+    ig_align_t    align_x;
+    ig_align_t    align_y;
     ig_flex_dir_t dir;
-    bool           scroll_x;
-    bool           scroll_y;
-    bool           clip_overflow;
-    bool           auto_gutter;
-    bool           portal_root;     /* if true, marks node as overlay portal containment boundary */
-    bool           no_shrink;       /* if true, flex_shrink = 0.0f */
-    bool           flex_shrink_set; /* if true, honors flex_shrink even when 0.0f */
-    float          flex_shrink;     /* 0 default preserves 1.0f unless no_shrink or flex_shrink_set */
+    float         flex_shrink;      /* 0 default preserves 1.0f unless no_shrink or flex_shrink_set */
     ig_cursor_t   cursor;
-    ig_bp_rule_t  show_from_bp;    /* IG_FROM_BP(bp): visible when cur_bp >= bp */
-    ig_bp_rule_t  show_until_bp;   /* IG_UNTIL_BP(bp): visible when cur_bp <= bp */
-    ig_bp_rule_t  stack_below_bp;  /* IG_BELOW_BP(bp): switch ROW->COL when cur_bp < bp */
+    bool          fill;
+    bool          wrap;
+    bool          scroll_x;
+    bool          scroll_y;
+    bool          clip_overflow;
+    bool          auto_gutter;
+    bool          portal_root;      /* if true, marks node as overlay portal containment boundary */
+    bool          no_shrink;        /* if true, flex_shrink = 0.0f */
+    bool          flex_shrink_set;  /* if true, honors flex_shrink even when 0.0f */
+    ig_bp_rule_t  show_from_bp;     /* IG_FROM_BP(bp): visible when cur_bp >= bp */
+    ig_bp_rule_t  show_until_bp;    /* IG_UNTIL_BP(bp): visible when cur_bp <= bp */
+    ig_bp_rule_t  stack_below_bp;   /* IG_BELOW_BP(bp): switch ROW->COL when cur_bp < bp */
 } ig_box_layout_spec_t;
 
 typedef struct {
-    ig_color_tok_t bg_tok;
     ig_rgba_t      bg_color;
+    ig_color_tok_t bg_tok;
     ig_color_tok_t border_tok;
-    float           border_w;
-    float           radius_rem;
     ig_elev_t      elev;
-    float           inner_rim;   /* 0 = off; >0 = analytical curved 1px inner top specular rim (0..1) */
-    bool            tactile_sheen; /* subtle vertical studio-light bevel sheen */
-    float           backdrop_blur;
-    bool            glass_crystal;
-    float           glass_bevel_px;
-    float           opacity;     /* 0 = default 1.0f */
-    int16_t         z_index;
-    ig_sig_t       bg_sig;      /* optional reactive rgba signal -> paint-only (0 layout!) */
-    ig_sig_t       opacity_sig; /* optional reactive f32 signal  -> paint-only (0 layout!) */
-    ig_sig_t       visible_sig; /* optional reactive bool signal -> toggles DISPLAY_NONE */
+    float          border_w;
+    float          radius_rem;
+    float          inner_rim;       /* 0 = off; >0 = analytical curved 1px inner top specular rim (0..1) */
+    float          backdrop_blur;
+    float          glass_bevel_px;
+    float          opacity;         /* 0 = default 1.0f */
+    ig_sig_t       bg_sig;          /* optional reactive rgba signal -> paint-only (0 layout!) */
+    ig_sig_t       opacity_sig;     /* optional reactive f32 signal  -> paint-only (0 layout!) */
+    ig_sig_t       visible_sig;     /* optional reactive bool signal -> toggles DISPLAY_NONE */
+    int16_t        z_index;
+    bool           tactile_sheen;   /* subtle vertical studio-light bevel sheen */
+    bool           glass_crystal;
 } ig_box_style_spec_t;
 
 typedef struct {
-    ig_box_layout_spec_t layout;
-    ig_box_style_spec_t  style;
-    ig_a11y_role_t       role;
     const char           *a11y_label;
     uint64_t              user_id;
+    ig_box_layout_spec_t  layout;
+    ig_box_style_spec_t   style;
+    ig_a11y_role_t        role;
 } ig_box_t;
 
 typedef struct {
-    ig_len_t     gap;
     ig_edges_t   pad;
-    ig_align_t   align_x;
-    ig_align_t   align_y;
+    ig_len_t     gap;
     ig_len_t     w;
     ig_len_t     h;
-    bool          wrap;
-    bool          fill;
+    ig_align_t   align_x;
+    ig_align_t   align_y;
+    bool         wrap;
+    bool         fill;
     ig_bp_rule_t show_from_bp;
     ig_bp_rule_t show_until_bp;
     ig_bp_rule_t stack_below_bp;
 } ig_row_t;
 
 typedef struct {
-    ig_len_t     gap;
     ig_edges_t   pad;
-    ig_align_t   align_x;
-    ig_align_t   align_y;
+    ig_len_t     gap;
     ig_len_t     w;
     ig_len_t     h;
-    bool          fill;
+    ig_align_t   align_x;
+    ig_align_t   align_y;
+    bool         fill;
     ig_bp_rule_t show_from_bp;
     ig_bp_rule_t show_until_bp;
 } ig_col_t;
@@ -101,50 +101,50 @@ typedef struct {
 typedef struct {
     const char *cols;   /* CSS Grid track spec, e.g. "16rem 1fr" or "repeat(auto-fit, minmax(14rem, 1fr))" */
     const char *rows;
-    ig_len_t   gap;
-    ig_len_t   gap_x;
-    ig_len_t   gap_y;
-    ig_edges_t pad;
+    ig_edges_t  pad;
+    ig_len_t    gap;
+    ig_len_t    gap_x;
+    ig_len_t    gap_y;
     bool        fill;
 } ig_grid_t;
 
 typedef struct {
-    bool        scroll_x;
-    bool        scroll_y;
-    bool        fill;
-    bool        no_auto_gutter; /* false = auto-reserve right/bottom gutter when overflowing */
+    ig_edges_t pad;
     ig_len_t   w;
     ig_len_t   h;
-    ig_edges_t pad;
+    bool       scroll_x;
+    bool       scroll_y;
+    bool       fill;
+    bool       no_auto_gutter; /* false = auto-reserve right/bottom gutter when overflowing */
 } ig_scroll_t;
 
 typedef struct {
     const char *title;
     const char *subtitle;
     const char *badge;
-    ig_tone_t  tone;
-    ig_len_t   max_w;
-    ig_elev_t  elev;
+    ig_len_t    max_w;
+    ig_len_t    gap;
+    ig_tone_t   tone;
+    ig_elev_t   elev;
     float       inner_rim;       /* 0 = default (0.075f); <0 = explicitly disabled */
     float       backdrop_blur;
-    bool        glass_crystal;
     float       glass_bevel_px;
-    ig_len_t   gap;
+    bool        glass_crystal;
 } ig_card_t;
 
 typedef struct {
+    ig_rgba_t          fg_color;
     ig_type_role_t     role;
     ig_color_tok_t     fg_tok;
-    ig_rgba_t          fg_color;
-    bool                wrap;
-    bool                monospace;
-    bool                selectable;
-    bool                non_selectable;
-    bool                no_shrink;
-    bool                fixed_box;  /* paint-only text updates when new text fits existing box (0 layout!) */
     ig_text_overflow_t overflow;
     ig_text_align_t    align;
     ig_sig_t           fg_sig; /* optional reactive rgba signal -> paint-only (0 layout!) */
+    bool               wrap;
+    bool               monospace;
+    bool               selectable;
+    bool               non_selectable;
+    bool               no_shrink;
+    bool               fixed_box;  /* paint-only text updates when new text fits existing box (0 layout!) */
     ig_bp_rule_t       show_from_bp;
     ig_bp_rule_t       show_until_bp;
 } ig_text_t;
@@ -161,17 +161,17 @@ typedef enum {
 typedef struct {
     const char       *label;
     const char       *a11y_label;
-    ig_icon_t        icon;
-    ig_btn_variant_t variant;
-    ig_tone_t        tone;
-    bool              disabled;
-    ig_sig_t         disabled_sig; /* optional reactive bool signal -> paint-only (0 layout!) */
-    ig_sig_t         label_sig;    /* optional reactive str signal */
-    ig_sig_t         tone_sig;     /* optional reactive i32 (ig_tone_t) signal -> paint-only! */
-    ig_ev_fn         on_click;
+    ig_ev_fn          on_click;
     void             *ud;
-    ig_bp_rule_t     show_from_bp;
-    ig_bp_rule_t     show_until_bp;
+    ig_icon_t         icon;
+    ig_btn_variant_t  variant;
+    ig_tone_t         tone;
+    ig_sig_t          disabled_sig; /* optional reactive bool signal -> paint-only (0 layout!) */
+    ig_sig_t          label_sig;    /* optional reactive str signal */
+    ig_sig_t          tone_sig;     /* optional reactive i32 (ig_tone_t) signal -> paint-only! */
+    bool              disabled;
+    ig_bp_rule_t      show_from_bp;
+    ig_bp_rule_t      show_until_bp;
 } ig_btn_t;
 
 typedef struct {
@@ -191,13 +191,13 @@ typedef struct {
 } ig_icon_spec_t;
 
 typedef struct {
-    ig_len_t       w;
-    ig_len_t       h;
-    float           radius_rem;
-    ig_rgba_t      tint;
-    ig_image_fit_t fit;
-    bool            dimmed;
     const char     *a11y_label;
+    ig_rgba_t       tint;
+    ig_len_t        w;
+    ig_len_t        h;
+    float           radius_rem;
+    ig_image_fit_t  fit;
+    bool            dimmed;
 } ig_image_spec_t;
 
 /* Builder stack state (instance-owned inside ig_ctx_t — zero static globals!) */

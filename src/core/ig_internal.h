@@ -1008,7 +1008,7 @@ static inline bool ig_node_has_transform(const ig_ctx_t *ctx, uint32_t idx) {
 }
 
 static inline ig_len_t ig_lh_len(float val, uint8_t unit) {
-    ig_len_t l = { (ig_len_unit_t)unit, val, 0.0f, 0u };
+    ig_len_t l = { (ig_len_unit_t)unit, val };
     return l;
 }
 

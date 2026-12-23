@@ -189,9 +189,11 @@ typedef enum {
 typedef struct {
     ig_len_unit_t unit;
     float          val;
-    float          max_val;     /* used by IG_LEN_MINMAX */
-    uint8_t        max_unit;    /* ig_len_unit_t for upper bound of MINMAX */
 } ig_len_t;
+
+#if defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L && !defined(__cplusplus)
+_Static_assert(sizeof(ig_len_t) == 8u, "ig_len_t must remain 8 bytes");
+#endif
 
 typedef struct {
     ig_len_t top;
@@ -200,41 +202,34 @@ typedef struct {
     ig_len_t left;
 } ig_edges_t;
 
-static inline ig_len_t ig_auto(void)         { ig_len_t l = { IG_LEN_AUTO, 0.0f, 0.0f, 0u }; return l; }
-static inline ig_len_t ig_px(float v)        { ig_len_t l = { IG_LEN_PX, v, 0.0f, 0u }; return l; }
-static inline ig_len_t ig_rem(float v)       { ig_len_t l = { IG_LEN_REM, v, 0.0f, 0u }; return l; }
-static inline ig_len_t ig_pct(float v)       { ig_len_t l = { IG_LEN_PCT, v, 0.0f, 0u }; return l; }
-static inline ig_len_t ig_fr(float v)        { ig_len_t l = { IG_LEN_FR, v, 0.0f, 0u }; return l; }
-static inline ig_len_t ig_grow(float w)      { ig_len_t l = { IG_LEN_GROW, w > 0.0f ? w : 1.0f, 0.0f, 0u }; return l; }
-static inline ig_len_t ig_fit(void)          { ig_len_t l = { IG_LEN_FIT, 0.0f, 0.0f, 0u }; return l; }
+/* Pure ISO C11 compile-time constant length & padding builders */
+#define IG_LEN_INIT_(u, v)          { .unit = (u), .val = (float)(v) }
+#define ig_auto()                   ((ig_len_t)IG_LEN_INIT_(IG_LEN_AUTO, 0.0f))
+#define ig_px(v)                    ((ig_len_t)IG_LEN_INIT_(IG_LEN_PX,   v))
+#define ig_rem(v)                   ((ig_len_t)IG_LEN_INIT_(IG_LEN_REM,  v))
+#define ig_pct(v)                   ((ig_len_t)IG_LEN_INIT_(IG_LEN_PCT,  v))
+#define ig_fr(v)                    ((ig_len_t)IG_LEN_INIT_(IG_LEN_FR,   v))
+#define ig_grow(w)                  ((ig_len_t)IG_LEN_INIT_(IG_LEN_GROW, ((float)(w) > 0.0f ? (float)(w) : 1.0f)))
+#define ig_fit()                    ((ig_len_t)IG_LEN_INIT_(IG_LEN_FIT,  0.0f))
+
 static inline ig_len_t ig_minmax(ig_len_t mn, ig_len_t mx) {
-    ig_len_t l = { IG_LEN_MINMAX, mn.val, mx.val, (uint8_t)mx.unit };
-    if (mn.unit == IG_LEN_REM) l.val = -mn.val; /* negative encodes rem min vs positive px min; see ig_minmax_rem */
+    (void)mx;
+    ig_len_t l = { IG_LEN_MINMAX, mn.unit == IG_LEN_REM ? -mn.val : mn.val };
     return l;
 }
 
-static inline ig_edges_t ig_pad_rem(float all) {
-    ig_len_t v = ig_rem(all);
-    ig_edges_t e = { v, v, v, v };
-    return e;
-}
-
-static inline ig_edges_t ig_pad_xy_rem(float x, float y) {
-    ig_len_t vx = ig_rem(x), vy = ig_rem(y);
-    ig_edges_t e = { vy, vx, vy, vx };
-    return e;
-}
-
-static inline ig_edges_t ig_pad_trbl_rem(float t, float r, float b, float l) {
-    ig_edges_t e = { ig_rem(t), ig_rem(r), ig_rem(b), ig_rem(l) };
-    return e;
-}
-
-static inline ig_edges_t ig_pad_px(float all) {
-    ig_len_t v = ig_px(all);
-    ig_edges_t e = { v, v, v, v };
-    return e;
-}
+#define ig_pad_rem(all) \
+    ((ig_edges_t){ .top = IG_LEN_INIT_(IG_LEN_REM, all), .right = IG_LEN_INIT_(IG_LEN_REM, all), \
+                   .bottom = IG_LEN_INIT_(IG_LEN_REM, all), .left = IG_LEN_INIT_(IG_LEN_REM, all) })
+#define ig_pad_xy_rem(x, y) \
+    ((ig_edges_t){ .top = IG_LEN_INIT_(IG_LEN_REM, y), .right = IG_LEN_INIT_(IG_LEN_REM, x), \
+                   .bottom = IG_LEN_INIT_(IG_LEN_REM, y), .left = IG_LEN_INIT_(IG_LEN_REM, x) })
+#define ig_pad_trbl_rem(t, r, b, l) \
+    ((ig_edges_t){ .top = IG_LEN_INIT_(IG_LEN_REM, t), .right = IG_LEN_INIT_(IG_LEN_REM, r), \
+                   .bottom = IG_LEN_INIT_(IG_LEN_REM, b), .left = IG_LEN_INIT_(IG_LEN_REM, l) })
+#define ig_pad_px(all) \
+    ((ig_edges_t){ .top = IG_LEN_INIT_(IG_LEN_PX, all), .right = IG_LEN_INIT_(IG_LEN_PX, all), \
+                   .bottom = IG_LEN_INIT_(IG_LEN_PX, all), .left = IG_LEN_INIT_(IG_LEN_PX, all) })
 
 /* 5-regime responsive viewport breakpoints (strictly in rem) */
 typedef enum {
