@@ -2578,17 +2578,19 @@ export async function mountIgni(canvas, opts = {}) {
 
   const maxTexDim = renderer.maxTexDim || 8192;
   const mainEl = document.getElementById("igni-main");
+  let observedPhysW = 0;
+  let observedPhysH = 0;
   const syncVisualViewport = () => {
     if (!mainEl || !window.visualViewport) return;
     const vv = window.visualViewport;
     const isPinchZoom = (vv.scale || 1) > 1.01;
-    const vw = Math.round(vv.width || 0);
-    const vh = Math.round(vv.height || 0);
-    const layoutW = Math.round(document.documentElement.clientWidth || window.innerWidth || vw);
-    const layoutH = Math.round(document.documentElement.clientHeight || window.innerHeight || vh);
-    const top = Math.max(0, Math.round(vv.offsetTop || 0));
-    const left = Math.max(0, Math.round(vv.offsetLeft || 0));
-    if (!isPinchZoom && vw > 0 && vh > 0 && (vh < layoutH - 1 || vw < layoutW - 1 || top > 0 || left > 0)) {
+    const vw = vv.width || 0;
+    const vh = vv.height || 0;
+    const layoutW = document.documentElement.clientWidth || window.innerWidth || vw;
+    const layoutH = document.documentElement.clientHeight || window.innerHeight || vh;
+    const top = Math.max(0, vv.offsetTop || 0);
+    const left = Math.max(0, vv.offsetLeft || 0);
+    if (!isPinchZoom && vw > 0 && vh > 0 && (vh < layoutH - 1.5 || vw < layoutW - 1.5 || top > 1 || left > 1)) {
       mainEl.style.top = `${top}px`;
       mainEl.style.left = `${left}px`;
       mainEl.style.right = "auto";
@@ -2610,22 +2612,46 @@ export async function mountIgni(canvas, opts = {}) {
     const curDpr = Math.max(0.25, window.devicePixelRatio || 1);
     const vv = window.visualViewport;
     const isPinchZoom = Boolean(vv && (vv.scale || 1) > 1.01);
-    const vvW = (vv && !isPinchZoom && vv.width > 0) ? Math.round(vv.width) : 0;
-    const vvH = (vv && !isPinchZoom && vv.height > 0) ? Math.round(vv.height) : 0;
-    let rawW = Math.round(r.width || canvas.clientWidth || vvW || window.innerWidth || 0);
-    let rawH = Math.round(r.height || canvas.clientHeight || vvH || window.innerHeight || 0);
-    if (vvW > 0 && rawW > vvW) rawW = vvW;
-    if (vvH > 0 && rawH > vvH) rawH = vvH;
-    return { w: rawW, h: rawH, dpr: curDpr };
+    const vvW = (vv && !isPinchZoom && vv.width > 0) ? vv.width : 0;
+    const vvH = (vv && !isPinchZoom && vv.height > 0) ? vv.height : 0;
+    let cssW = r.width || canvas.clientWidth || vvW || window.innerWidth || 0;
+    let cssH = r.height || canvas.clientHeight || vvH || window.innerHeight || 0;
+    if (vvW > 0 && cssW > vvW + 1) cssW = vvW;
+    if (vvH > 0 && cssH > vvH + 1) cssH = vvH;
+    if (cssW < 1 || cssH < 1) {
+      return { w: 0, h: 0, physW: 0, physH: 0, dpr: curDpr };
+    }
+    const fallbackPhysW = Math.round(cssW * curDpr);
+    const fallbackPhysH = Math.round(cssH * curDpr);
+    const rawPhysW = (observedPhysW > 0 && Math.abs(observedPhysW - fallbackPhysW) <= 2)
+      ? observedPhysW : fallbackPhysW;
+    const rawPhysH = (observedPhysH > 0 && Math.abs(observedPhysH - fallbackPhysH) <= 2)
+      ? observedPhysH : fallbackPhysH;
+    const physW = Math.max(1, Math.min(maxTexDim, rawPhysW));
+    const physH = Math.max(1, Math.min(maxTexDim, rawPhysH));
+    const w = (rawPhysW <= maxTexDim) ? (physW / curDpr) : cssW;
+    const h = (rawPhysH <= maxTexDim) ? (physH / curDpr) : cssH;
+    return { w, h, physW, physH, dpr: curDpr };
   };
 
   let initVp = measureViewport();
   let dpr = initVp.dpr;
-  let logicalW = Math.max(1, initVp.w || window.innerWidth || 1280);
-  let logicalH = Math.max(1, initVp.h || window.innerHeight || 800);
-  const clampPhys = (logPx, scale) => Math.max(1, Math.min(maxTexDim, Math.round(logPx * scale)));
-  canvas.width  = clampPhys(logicalW, dpr);
-  canvas.height = clampPhys(logicalH, dpr);
+  let logicalW = initVp.w;
+  let logicalH = initVp.h;
+  let initPhysW = initVp.physW;
+  let initPhysH = initVp.physH;
+  if (logicalW < 1 || logicalH < 1 || initPhysW < 1 || initPhysH < 1) {
+    logicalW = Math.max(1, window.innerWidth || 1280);
+    logicalH = Math.max(1, window.innerHeight || 800);
+    const rawW = Math.round(logicalW * dpr);
+    const rawH = Math.round(logicalH * dpr);
+    initPhysW = Math.max(1, Math.min(maxTexDim, rawW));
+    initPhysH = Math.max(1, Math.min(maxTexDim, rawH));
+    if (rawW <= maxTexDim) logicalW = initPhysW / dpr;
+    if (rawH <= maxTexDim) logicalH = initPhysH / dpr;
+  }
+  canvas.width  = initPhysW;
+  canvas.height = initPhysH;
 
   if (wasm.ig_wasm_on_hash_change) {
     const initHash = (routerMode === 1)
@@ -2679,19 +2705,18 @@ export async function mountIgni(canvas, opts = {}) {
     if (resizeDirty) {
       resizeDirty = false;
       const vp = measureViewport();
-      if (vp.w < 1 || vp.h < 1) {
+      if (vp.w < 1 || vp.h < 1 || vp.physW < 1 || vp.physH < 1) {
         return; // Tab hidden / collapsed to 0x0 — skip work cleanly until visible
       }
-      const nextPhysW = clampPhys(vp.w, vp.dpr);
-      const nextPhysH = clampPhys(vp.h, vp.dpr);
-      const changed = (vp.w !== logicalW || vp.h !== logicalH || Math.abs(vp.dpr - dpr) > 0.001 ||
-                       canvas.width !== nextPhysW || canvas.height !== nextPhysH);
+      const changed = (Math.abs(vp.w - logicalW) > 1e-3 || Math.abs(vp.h - logicalH) > 1e-3 ||
+                       Math.abs(vp.dpr - dpr) > 1e-4 ||
+                       canvas.width !== vp.physW || canvas.height !== vp.physH);
       if (changed) {
         logicalW = vp.w;
         logicalH = vp.h;
         dpr = vp.dpr;
-        canvas.width  = nextPhysW;
-        canvas.height = nextPhysH;
+        canvas.width  = vp.physW;
+        canvas.height = vp.physH;
         wasm.ig_wasm_resize(logicalW, logicalH, dpr);
         allowRtShrink = false;
         if (resizeSettleId) clearTimeout(resizeSettleId);
@@ -2886,6 +2911,23 @@ export async function mountIgni(canvas, opts = {}) {
   if (typeof ResizeObserver === "function") {
     const ro = new ResizeObserver(markResize);
     ro.observe(canvas);
+    try {
+      const dpRo = new ResizeObserver((entries) => {
+        for (const entry of entries) {
+          const dpList = entry.devicePixelContentBoxSize;
+          const dp = dpList && dpList[0];
+          if (dp && Number.isFinite(dp.inlineSize) && dp.inlineSize > 0 &&
+              Number.isFinite(dp.blockSize) && dp.blockSize > 0) {
+            observedPhysW = Math.round(dp.inlineSize);
+            observedPhysH = Math.round(dp.blockSize);
+          }
+        }
+        markResize();
+      });
+      dpRo.observe(canvas, { box: "device-pixel-content-box" });
+    } catch {
+      /* Older WebKit/Safari throw TypeError on device-pixel-content-box; fallback uses unrounded CSS * DPR */
+    }
   }
 
   const relPos = (ev) => {
