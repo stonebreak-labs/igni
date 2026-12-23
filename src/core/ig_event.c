@@ -173,6 +173,8 @@ void ig_event_on_node_destroyed(ig_ctx_t *ctx, uint32_t node_idx, ig_node_t hand
     if (ig_node_eq(ctx->sb_hover_node, handle))        ctx->sb_hover_node        = IG_NODE_NULL;
     if (ig_node_eq(ctx->sb_drag_node, handle))         ctx->sb_drag_node         = IG_NODE_NULL;
     if (ig_node_eq(ctx->last_wheel_node, handle))      ctx->last_wheel_node      = IG_NODE_NULL;
+    if (ig_node_eq(ctx->hover_href_node, handle))      ctx->hover_href_node      = IG_NODE_NULL;
+    if (ig_node_eq(ctx->cmenu_node, handle))           ctx->cmenu_node           = IG_NODE_NULL;
 
     for (uint32_t i = 0; i < ctx->hover_chain_len; i++) {
         if (ig_node_eq(ctx->hover_chain[i], handle)) ctx->hover_chain[i] = IG_NODE_NULL;
@@ -478,8 +480,48 @@ static bool ig_chain_contains(const ig_node_t *chain, uint32_t len, ig_node_t no
     return false;
 }
 
+ig_node_t ig_find_href_node(const ig_ctx_t *ctx, ig_node_t start, const char **out_href) {
+    if (out_href) *out_href = NULL;
+    if (!ctx) return IG_NODE_NULL;
+    ig_node_t cur = start;
+    while (!ig_node_is_null(cur)) {
+        const char *href = ig_a11y_get_href(ctx, cur);
+        if (href && href[0]) {
+            if (out_href) *out_href = href;
+            return cur;
+        }
+        cur = ig_node_parent(ctx, cur);
+    }
+    return IG_NODE_NULL;
+}
+
+static bool ig_node_has_click_listener_in_chain(const ig_ctx_t *ctx, ig_node_t target, ig_node_t stop_anc) {
+    ig_node_t cur = target;
+    while (!ig_node_is_null(cur)) {
+        uint32_t idx = 0u;
+        if (ig_node_resolve(ctx, cur, &idx)) {
+            for (uint32_t l = ctx->nodes.ev_head[idx]; l != IG_INVALID_IDX; l = ctx->listeners[l].next) {
+                if (ctx->listeners[l].alive && ctx->listeners[l].type == IG_EV_CLICK) return true;
+            }
+        }
+        if (ig_node_eq(cur, stop_anc)) break;
+        cur = ig_node_parent(ctx, cur);
+    }
+    return false;
+}
+
 static void ig_update_hover(ig_ctx_t *ctx, ig_win_t win, ig_node_t new_hit,
                              float x, float y, uint64_t time_ms) {
+    /* Update subtle bottom-left hover URL preview hint (paint-only, 0 layout passes) */
+    ig_node_t next_href = ig_find_href_node(ctx, new_hit, NULL);
+    if (!ig_node_eq(ctx->hover_href_node, next_href)) {
+        ctx->hover_href_node = next_href;
+        ig_node_t wroot = ig_win_root(ctx, win);
+        if (ig_node_is_alive(ctx, wroot)) {
+            ig_node_mark_dirty(ctx, wroot, IG_DIRTY_PAINT);
+        }
+    }
+
     ig_node_t stack_new[32];
     ig_node_t *heap_new = NULL;
     uint32_t new_len = ig_node_is_null(new_hit)
@@ -1104,7 +1146,9 @@ void ig_input_pointer_down(ig_ctx_t *ctx, ig_win_t win, float x, float y, uint8_
     if (!ctx) return;
     ig_touch_cancel_momentum(ctx);
     if (button == IG_MOUSE_BACK || button == IG_MOUSE_FORWARD) {
-        ig_input_nav(ctx, win, button == IG_MOUSE_FORWARD, time_ms);
+        if (!ctx->host_owns_nav_shortcuts) {
+            ig_input_nav(ctx, win, button == IG_MOUSE_FORWARD, time_ms);
+        }
         return;
     }
     ctx->hover_x       = x;
@@ -1271,6 +1315,7 @@ void ig_input_pointer_down(ig_ctx_t *ctx, ig_win_t win, float x, float y, uint8_
         ev.local_x = local.x;
         ev.local_y = local.y;
         ev.button  = button;
+        ev.mods    = ctx->input_mods;
         ev.time_ms = time_ms;
         ig_event_dispatch(ctx, &ev);
     }
@@ -1367,6 +1412,7 @@ void ig_input_pointer_up(ig_ctx_t *ctx, ig_win_t win, float x, float y, uint8_t 
         up.local_x = local.x;
         up.local_y = local.y;
         up.button  = button;
+        up.mods    = ctx->input_mods;
         up.time_ms = time_ms;
         ig_event_dispatch(ctx, &up);
     }
@@ -1400,74 +1446,99 @@ void ig_input_pointer_up(ig_ctx_t *ctx, ig_win_t win, float x, float y, uint8_t 
             ctx->last_click_x      = x;
             ctx->last_click_y      = y;
 
-            ig_ev_t clk;
-            memset(&clk, 0, sizeof(clk));
-            clk.win         = win;
-            clk.type        = IG_EV_CLICK;
-            clk.target      = click_target;
-            clk.x           = x;
-            clk.y           = y;
-            clk.local_x     = local.x;
-            clk.local_y     = local.y;
-            clk.button      = button;
-            clk.click_count = ctx->click_streak;
-            clk.time_ms     = time_ms;
-            ig_event_dispatch(ctx, &clk);
+            const char *href_url = NULL;
+            ig_node_t href_node = ig_find_href_node(ctx, click_target, &href_url);
+            bool open_new_tab = (href_url && href_url[0]) &&
+                                (button == IG_MOUSE_MIDDLE ||
+                                 (button == IG_MOUSE_LEFT &&
+                                  (ctx->input_mods & (IG_MOD_CTRL | IG_MOD_SUPER)) != 0u));
 
-            /* Inline rich-text clickable span activation (left-click without drag selection) */
-            if (button == 0u && !clk.prevent_default && ctx->click_streak == 1u) {
-                uint32_t cidx = 0u;
-                if (ig_node_resolve(ctx, click_target, &cidx) &&
-                    ctx->nodes.kind[cidx] == IG_NODE_TEXT) {
-                    const ig_node_content_t *cn = ig_node_content_ro(ctx, cidx);
-                    if (cn) {
-                        bool has_drag_sel = ig_node_is_text_selectable(ctx, cidx) &&
-                                            (cn->sel_anchor != cn->sel_cursor);
-                        if (!has_drag_sel && cn->span_click_fn && cn->span_count > 0u) {
-                            uint32_t lid = ig_text_hit_span_link(ctx, cidx, x, y);
-                            if (lid != 0u && ig_text_hit_span_link(ctx, cidx, ctx->press_x, ctx->press_y) == lid) {
-                                ig_span_click_fn fn = cn->span_click_fn;
-                                void             *ud = cn->span_click_ud;
-                                fn(ctx, click_target, lid, ud);
+            if (open_new_tab) {
+                (void)ig_open_url(ctx, href_url);
+            } else {
+                bool had_click_l = (!ig_node_is_null(href_node))
+                                 ? ig_node_has_click_listener_in_chain(ctx, click_target, href_node)
+                                 : false;
+
+                ig_ev_t clk;
+                memset(&clk, 0, sizeof(clk));
+                clk.win         = win;
+                clk.type        = IG_EV_CLICK;
+                clk.target      = click_target;
+                clk.x           = x;
+                clk.y           = y;
+                clk.local_x     = local.x;
+                clk.local_y     = local.y;
+                clk.button      = button;
+                clk.mods        = ctx->input_mods;
+                clk.click_count = ctx->click_streak;
+                clk.time_ms     = time_ms;
+                ig_event_dispatch(ctx, &clk);
+
+                if (button == IG_MOUSE_LEFT && !clk.prevent_default && !had_click_l &&
+                    href_url && href_url[0]) {
+                    if ((href_url[0] == '#' || href_url[0] == '/') && ctx->router_go) {
+                        ctx->router_go(ctx, href_url);
+                    } else {
+                        (void)ig_open_url(ctx, href_url);
+                    }
+                }
+
+                /* Inline rich-text clickable span activation (left-click without drag selection) */
+                if (button == 0u && !clk.prevent_default && ctx->click_streak == 1u) {
+                    uint32_t cidx = 0u;
+                    if (ig_node_resolve(ctx, click_target, &cidx) &&
+                        ctx->nodes.kind[cidx] == IG_NODE_TEXT) {
+                        const ig_node_content_t *cn = ig_node_content_ro(ctx, cidx);
+                        if (cn) {
+                            bool has_drag_sel = ig_node_is_text_selectable(ctx, cidx) &&
+                                                (cn->sel_anchor != cn->sel_cursor);
+                            if (!has_drag_sel && cn->span_click_fn && cn->span_count > 0u) {
+                                uint32_t lid = ig_text_hit_span_link(ctx, cidx, x, y);
+                                if (lid != 0u && ig_text_hit_span_link(ctx, cidx, ctx->press_x, ctx->press_y) == lid) {
+                                    ig_span_click_fn fn = cn->span_click_fn;
+                                    void             *ud = cn->span_click_ud;
+                                    fn(ctx, click_target, lid, ud);
+                                }
                             }
                         }
                     }
                 }
-            }
 
-            if (ctx->click_streak == 2u) {
-                /* Double-click word selection on readable selectable text node */
-                uint32_t cidx = 0u;
-                ig_node_content_t *cn = NULL;
-                if (ig_node_resolve(ctx, click_target, &cidx) &&
-                    ig_node_is_text_selectable(ctx, cidx) &&
-                    (cn = ig_node_content_mut_if(ctx, cidx)) != NULL &&
-                    cn->text_len > 0u) {
-                    uint32_t pos = ev_text_node_hit_offset(ctx, cidx, x, y);
-                    if (pos >= cn->text_len) pos = cn->text_len - 1u;
-                    if (cn->text[pos] == '\n' && pos > 0u) pos--;
-                    bool w = ev_is_word_ch((uint8_t)cn->text[pos]);
-                    uint32_t lo = pos, hi = pos + 1u;
-                    while (lo > 0u && ev_is_word_ch((uint8_t)cn->text[lo - 1u]) == w && cn->text[lo - 1u] != '\n') lo--;
-                    while (hi < cn->text_len && ev_is_word_ch((uint8_t)cn->text[hi]) == w && cn->text[hi] != '\n') hi++;
-                    ig_node_set_text_selection(ctx, click_target, lo, hi);
+                if (ctx->click_streak == 2u) {
+                    /* Double-click word selection on readable selectable text node */
+                    uint32_t cidx = 0u;
+                    ig_node_content_t *cn = NULL;
+                    if (ig_node_resolve(ctx, click_target, &cidx) &&
+                        ig_node_is_text_selectable(ctx, cidx) &&
+                        (cn = ig_node_content_mut_if(ctx, cidx)) != NULL &&
+                        cn->text_len > 0u) {
+                        uint32_t pos = ev_text_node_hit_offset(ctx, cidx, x, y);
+                        if (pos >= cn->text_len) pos = cn->text_len - 1u;
+                        if (cn->text[pos] == '\n' && pos > 0u) pos--;
+                        bool w = ev_is_word_ch((uint8_t)cn->text[pos]);
+                        uint32_t lo = pos, hi = pos + 1u;
+                        while (lo > 0u && ev_is_word_ch((uint8_t)cn->text[lo - 1u]) == w && cn->text[lo - 1u] != '\n') lo--;
+                        while (hi < cn->text_len && ev_is_word_ch((uint8_t)cn->text[hi]) == w && cn->text[hi] != '\n') hi++;
+                        ig_node_set_text_selection(ctx, click_target, lo, hi);
+                    }
+                    clk.type = IG_EV_DBLCLICK;
+                    clk.stop_propagation = false;
+                    clk.prevent_default  = false;
+                    ig_event_dispatch(ctx, &clk);
+                } else if (ctx->click_streak >= 3u) {
+                    uint32_t cidx = 0u;
+                    const ig_node_content_t *cn = NULL;
+                    if (ig_node_resolve(ctx, click_target, &cidx) &&
+                        ig_node_is_text_selectable(ctx, cidx) &&
+                        (cn = ig_node_content_ro(ctx, cidx)) != NULL) {
+                        ig_node_set_text_selection(ctx, click_target, 0u, cn->text_len);
+                    }
+                    clk.type = IG_EV_TRIPLECLICK;
+                    clk.stop_propagation = false;
+                    clk.prevent_default  = false;
+                    ig_event_dispatch(ctx, &clk);
                 }
-                clk.type = IG_EV_DBLCLICK;
-                clk.stop_propagation = false;
-                clk.prevent_default  = false;
-                ig_event_dispatch(ctx, &clk);
-            } else if (ctx->click_streak >= 3u) {
-                uint32_t cidx = 0u;
-                const ig_node_content_t *cn = NULL;
-                if (ig_node_resolve(ctx, click_target, &cidx) &&
-                    ig_node_is_text_selectable(ctx, cidx) &&
-                    (cn = ig_node_content_ro(ctx, cidx)) != NULL) {
-                    ig_node_set_text_selection(ctx, click_target, 0u, cn->text_len);
-                }
-                clk.type = IG_EV_TRIPLECLICK;
-                clk.stop_propagation = false;
-                clk.prevent_default  = false;
-                ig_event_dispatch(ctx, &clk);
             }
         }
     }
@@ -1757,16 +1828,150 @@ bool ig_touch_momentum_tick(ig_ctx_t *ctx, float dt_sec) {
     return true;
 }
 
+static bool ig_node_is_kb_activatable_role(ig_a11y_role_t role) {
+    return role == IG_A11Y_ROLE_BUTTON || role == IG_A11Y_ROLE_TAB ||
+           role == IG_A11Y_ROLE_SWITCH || role == IG_A11Y_ROLE_CHECKBOX ||
+           role == IG_A11Y_ROLE_RADIO  || role == IG_A11Y_ROLE_COMBOBOX ||
+           role == IG_A11Y_ROLE_MENUITEM || role == IG_A11Y_ROLE_LINK;
+}
+
+static bool ig_node_can_scroll_y_any(const ig_ctx_t *ctx, uint32_t idx) {
+    if (!ctx || idx >= ctx->nodes.count || !ctx->nodes.alive[idx]) return false;
+    if (ig_node_is_display_hidden(ctx, idx)) return false;
+    if ((ctx->nodes.layout_hot[idx].flags & IG_LH_SCROLL_Y) == 0u) return false;
+    const ig_layout_out_t *lo = &ctx->nodes.layout_out[idx];
+    return lo->rect.w > 1.0f && lo->rect.h > 1.0f && lo->content_h > lo->rect.h + 1.0f;
+}
+
+static void ig_find_largest_scroll_y_rec(const ig_ctx_t *ctx, uint32_t idx, uint32_t depth,
+                                         ig_node_t *best_node, float *best_area) {
+    if (!ctx || idx >= ctx->nodes.count || !ctx->nodes.alive[idx] || depth > 48u) return;
+    if (ig_node_is_display_hidden(ctx, idx)) return;
+    if (ig_node_a11y_states(ctx, idx) & IG_A11Y_STATE_HIDDEN) return;
+    if (ctx->nodes.style_hot[idx].opacity <= 0.001f) return;
+    if (ig_node_can_scroll_y_any(ctx, idx)) {
+        const ig_layout_out_t *lo = &ctx->nodes.layout_out[idx];
+        float area = lo->rect.w * lo->rect.h;
+        if (area > *best_area) {
+            *best_area = area;
+            *best_node = ig_node_from_idx(ctx, idx);
+        }
+    }
+    for (uint32_t c = ctx->nodes.first_child[idx]; c != IG_INVALID_IDX; c = ctx->nodes.next_sib[c]) {
+        ig_find_largest_scroll_y_rec(ctx, c, depth + 1u, best_node, best_area);
+    }
+}
+
+static ig_node_t ig_find_kb_scroll_container(const ig_ctx_t *ctx, ig_win_t win) {
+    if (!ctx) return IG_NODE_NULL;
+    ig_node_t scope_root = ig_focus_trap_current(ctx);
+    if (ig_node_is_null(scope_root)) scope_root = ig_win_root(ctx, win);
+    uint32_t ridx = 0u;
+    if (!ig_node_resolve(ctx, scope_root, &ridx)) return IG_NODE_NULL;
+
+    /* 1. Nearest scrollable ancestor of focused node or focus anchor inside scope_root */
+    ig_node_t seeds[2] = { ctx->focus_node, ctx->focus_anchor_node };
+    for (int s = 0; s < 2; s++) {
+        ig_node_t cur = seeds[s];
+        if (ig_node_is_null(cur) || !ig_node_is_alive(ctx, cur)) continue;
+        if (!ig_node_is_ancestor_or_eq(ctx, scope_root, cur)) continue;
+        while (!ig_node_is_null(cur)) {
+            uint32_t idx = 0u;
+            if (ig_node_resolve(ctx, cur, &idx) && ig_node_can_scroll_y_any(ctx, idx)) {
+                return cur;
+            }
+            if (ig_node_eq(cur, scope_root)) break;
+            cur = ig_node_parent(ctx, cur);
+        }
+    }
+
+    /* 2. Primary (largest visible) vertical scroll container inside scope_root */
+    ig_node_t best = IG_NODE_NULL;
+    float best_area = 0.0f;
+    ig_find_largest_scroll_y_rec(ctx, ridx, 0u, &best, &best_area);
+    return best;
+}
+
+void ig_input_set_mods(ig_ctx_t *ctx, uint32_t mods) {
+    if (ctx) ctx->input_mods = mods;
+}
+
+bool ig_input_key_consumed(const ig_ctx_t *ctx) {
+    return ctx ? ctx->last_key_consumed : false;
+}
+
+void ig_ctx_set_tab_yield_at_boundary(ig_ctx_t *ctx, bool enable) {
+    if (ctx) ctx->tab_yield_at_boundary = enable;
+}
+
+bool ig_ctx_tab_yield_at_boundary(const ig_ctx_t *ctx) {
+    return ctx ? ctx->tab_yield_at_boundary : false;
+}
+
+void ig_ctx_set_host_owns_nav_shortcuts(ig_ctx_t *ctx, bool enable) {
+    if (ctx) ctx->host_owns_nav_shortcuts = enable;
+}
+
+bool ig_ctx_host_owns_nav_shortcuts(const ig_ctx_t *ctx) {
+    return ctx ? ctx->host_owns_nav_shortcuts : false;
+}
+
+void ig_ctx_set_shortcut_flags(ig_ctx_t *ctx, uint32_t flags) {
+    if (ctx) ctx->shortcut_flags = flags;
+}
+
+uint32_t ig_ctx_shortcut_flags(const ig_ctx_t *ctx) {
+    return ctx ? ctx->shortcut_flags : 0u;
+}
+
+bool ig_input_context_menu(ig_ctx_t *ctx, ig_win_t win, float x, float y, uint32_t mods, uint64_t time_ms) {
+    if (!ctx) return false;
+    ctx->input_mods = mods;
+    ig_vec2_t local = { 0.0f, 0.0f };
+    ig_node_t target = ig_hit_test(ctx, win, x, y, &local);
+    ig_node_t dispatch_target = !ig_node_is_null(target) ? target : ig_win_root(ctx, win);
+    if (ig_node_is_null(dispatch_target)) return false;
+
+    ig_ev_t ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.win     = win;
+    ev.type    = IG_EV_CONTEXT_MENU;
+    ev.target  = dispatch_target;
+    ev.x       = x;
+    ev.y       = y;
+    ev.local_x = local.x;
+    ev.local_y = local.y;
+    ev.button  = IG_MOUSE_RIGHT;
+    ev.mods    = mods;
+    ev.time_ms = time_ms;
+    ig_event_dispatch(ctx, &ev);
+
+    if (ev.prevent_default || ev.stop_propagation || ig_win_has_open_menu(ctx, win)) {
+        return true;
+    }
+    return ig_default_context_menu_for_node(ctx, win, x, y, target);
+}
+
 void ig_input_key(ig_ctx_t *ctx, ig_win_t win, uint32_t key, uint32_t mods,
                    bool pressed, uint64_t time_ms) {
     if (!ctx) return;
+    ctx->input_mods          = mods;
+    ctx->last_key_consumed   = false;
     ctx->key_entered_kb_mode = false;
+
+    bool focus_is_activatable = false;
+    if (ig_node_is_alive(ctx, ctx->focus_node)) {
+        uint32_t fidx = 0u;
+        if (ig_node_resolve(ctx, ctx->focus_node, &fidx)) {
+            focus_is_activatable = ig_node_is_kb_activatable_role(ig_node_a11y_role(ctx, fidx));
+        }
+    }
+
     if (pressed && (key == IG_KEY_TAB || key == IG_KEY_UP || key == IG_KEY_DOWN ||
                     ((key == IG_KEY_LEFT || key == IG_KEY_RIGHT) && (mods & IG_MOD_ALT) == 0u) ||
-                    key == IG_KEY_HOME || key == IG_KEY_END ||
-                    key == IG_KEY_PAGE_UP || key == IG_KEY_PAGE_DOWN ||
                     key == IG_KEY_ESCAPE ||
-                    ((key == IG_KEY_ENTER || key == IG_KEY_SPACE) && !ig_focus_is_text_input(ctx)))) {
+                    (key == IG_KEY_ENTER && !ig_focus_is_text_input(ctx)) ||
+                    (key == IG_KEY_SPACE && focus_is_activatable && !ig_focus_is_text_input(ctx)))) {
         bool was_kb = ctx->keyboard_mode;
         ig_focus_enter_keyboard_mode(ctx);
         ctx->key_entered_kb_mode = !was_kb;
@@ -1788,9 +1993,14 @@ void ig_input_key(ig_ctx_t *ctx, ig_win_t win, uint32_t key, uint32_t mods,
     ev.mods    = mods;
     ev.time_ms = time_ms;
     bool prevented = ig_event_dispatch(ctx, &ev);
+    if (prevented || ev.stop_propagation) {
+        ctx->last_key_consumed = true;
+    }
 
     if (pressed && !prevented) {
-        if ((mods & IG_MOD_CTRL) != 0u && ig_node_is_alive(ctx, ctx->active_text_sel_node)) {
+        if ((mods & (IG_MOD_CTRL | IG_MOD_SUPER)) != 0u &&
+            (mods & IG_MOD_ALT) == 0u &&
+            ig_node_is_alive(ctx, ctx->active_text_sel_node)) {
             uint32_t ch = (key >= IG_KEY_CHAR) ? (key - IG_KEY_CHAR) : 0u;
             if (ch >= 'A' && ch <= 'Z') ch = ch - 'A' + 'a';
             if (ch == 'c') {
@@ -1798,6 +2008,7 @@ void ig_input_key(ig_ctx_t *ctx, ig_win_t win, uint32_t key, uint32_t mods,
                 ig_str_buf_init(&sb, ctx->alloc);
                 if (ig_node_get_selected_text(ctx, ctx->active_text_sel_node, &sb) && sb.len > 0u) {
                     ig_clipboard_set(ctx, sb.data, sb.len);
+                    ctx->last_key_consumed = true;
                 }
                 ig_str_buf_free(&sb);
                 ctx->key_entered_kb_mode = false;
@@ -1808,29 +2019,33 @@ void ig_input_key(ig_ctx_t *ctx, ig_win_t win, uint32_t key, uint32_t mods,
                     const ig_node_content_t *cn = ig_node_content_ro(ctx, sidx);
                     if (cn) ig_node_set_text_selection(ctx, ctx->active_text_sel_node, 0u, cn->text_len);
                 }
+                ctx->last_key_consumed = true;
                 ctx->key_entered_kb_mode = false;
                 return;
             }
         }
-        if ((mods & IG_MOD_ALT) != 0u && (mods & (IG_MOD_CTRL | IG_MOD_SHIFT | IG_MOD_SUPER)) == 0u &&
+        if (!ctx->host_owns_nav_shortcuts &&
+            (mods & IG_MOD_ALT) != 0u && (mods & (IG_MOD_CTRL | IG_MOD_SHIFT | IG_MOD_SUPER)) == 0u &&
             (key == IG_KEY_LEFT || key == IG_KEY_RIGHT)) {
             ig_input_nav(ctx, win, key == IG_KEY_RIGHT, time_ms);
+            ctx->last_key_consumed = true;
             ctx->key_entered_kb_mode = false;
             return;
         }
-        if (key == IG_KEY_TAB) {
-            if (mods & IG_MOD_SHIFT) ig_focus_prev(ctx, win);
-            else                      ig_focus_next(ctx, win);
-        } else if ((key == IG_KEY_ENTER || key == IG_KEY_SPACE) &&
-                   ig_node_is_alive(ctx, ctx->focus_node)) {
-            /* Standard WCAG 2.1.1 keyboard activation for focused button/tab/switch/radio/combobox */
-            uint32_t fidx = 0u;
-            if (ig_node_resolve(ctx, ctx->focus_node, &fidx)) {
-                ig_a11y_role_t role = ig_node_a11y_role(ctx, fidx);
-                if (role == IG_A11Y_ROLE_BUTTON || role == IG_A11Y_ROLE_TAB ||
-                    role == IG_A11Y_ROLE_SWITCH || role == IG_A11Y_ROLE_CHECKBOX ||
-                    role == IG_A11Y_ROLE_RADIO  || role == IG_A11Y_ROLE_COMBOBOX ||
-                    role == IG_A11Y_ROLE_MENUITEM || role == IG_A11Y_ROLE_LINK) {
+        if (key == IG_KEY_TAB && (mods & (IG_MOD_CTRL | IG_MOD_ALT | IG_MOD_SUPER)) == 0u) {
+            bool tab_consumed = false;
+            (void)ig_focus_step_ex(ctx, win, (mods & IG_MOD_SHIFT) ? -1 : +1,
+                                   ctx->tab_yield_at_boundary, &tab_consumed);
+            ctx->last_key_consumed = tab_consumed;
+        } else {
+            bool activated = false;
+            if ((key == IG_KEY_ENTER || key == IG_KEY_SPACE) &&
+                (mods & (IG_MOD_CTRL | IG_MOD_ALT | IG_MOD_SUPER | IG_MOD_SHIFT)) == 0u &&
+                ig_node_is_alive(ctx, ctx->focus_node)) {
+                /* Standard WCAG 2.1.1 keyboard activation for focused button/tab/switch/radio/combobox/link */
+                uint32_t fidx = 0u;
+                if (ig_node_resolve(ctx, ctx->focus_node, &fidx) &&
+                    ig_node_is_kb_activatable_role(ig_node_a11y_role(ctx, fidx))) {
                     ig_ev_t clk;
                     memset(&clk, 0, sizeof(clk));
                     clk.win         = win;
@@ -1839,6 +2054,40 @@ void ig_input_key(ig_ctx_t *ctx, ig_win_t win, uint32_t key, uint32_t mods,
                     clk.click_count = 1u;
                     clk.time_ms     = time_ms;
                     ig_event_dispatch(ctx, &clk);
+                    activated = true;
+                    ctx->last_key_consumed = true;
+                }
+            }
+            if (!activated && !ig_focus_is_text_input(ctx) &&
+                (mods & (IG_MOD_CTRL | IG_MOD_ALT | IG_MOD_SUPER)) == 0u) {
+                bool is_page_key = ((key == IG_KEY_PAGE_DOWN || key == IG_KEY_PAGE_UP ||
+                                     key == IG_KEY_HOME || key == IG_KEY_END) &&
+                                    (mods & IG_MOD_SHIFT) == 0u) ||
+                                   (key == IG_KEY_SPACE);
+                if (is_page_key) {
+                    ig_node_t sc = ig_find_kb_scroll_container(ctx, win);
+                    uint32_t sidx = 0u;
+                    if (!ig_node_is_null(sc) && ig_node_resolve(ctx, sc, &sidx)) {
+                        const ig_layout_out_t *lo = &ctx->nodes.layout_out[sidx];
+                        float vp_h  = lo->rect.h;
+                        float max_y = lo->content_h > lo->rect.h ? (lo->content_h - lo->rect.h) : 0.0f;
+                        float cur_y = lo->scroll_anim_active ? lo->scroll_target_y : lo->scroll_y;
+                        float step  = fmaxf(64.0f, vp_h * 0.85f);
+                        float dy    = 0.0f;
+                        if (key == IG_KEY_PAGE_DOWN || (key == IG_KEY_SPACE && (mods & IG_MOD_SHIFT) == 0u)) {
+                            dy = step;
+                        } else if (key == IG_KEY_PAGE_UP || (key == IG_KEY_SPACE && (mods & IG_MOD_SHIFT) != 0u)) {
+                            dy = -step;
+                        } else if (key == IG_KEY_HOME) {
+                            dy = -cur_y;
+                        } else if (key == IG_KEY_END) {
+                            dy = max_y - cur_y;
+                        }
+                        if (fabsf(dy) > 0.5f) {
+                            (void)ig_scroll_by_smooth(ctx, sc, 0.0f, dy);
+                        }
+                        ctx->last_key_consumed = true;
+                    }
                 }
             }
         }
@@ -2280,10 +2529,13 @@ static bool ig_focus_pick_by_anchor(const ig_ctx_t *ctx, uint32_t root_idx, ig_n
     return true;
 }
 
-static ig_node_t ig_focus_step(ig_ctx_t *ctx, ig_win_t win, int dir) {
+ig_node_t ig_focus_step_ex(ig_ctx_t *ctx, ig_win_t win, int dir,
+                           bool yield_at_boundary, bool *out_consumed) {
+    if (out_consumed) *out_consumed = false;
     if (!ctx) return IG_NODE_NULL;
-    ig_node_t scope_root = ig_focus_trap_current(ctx);
-    if (ig_node_is_null(scope_root)) scope_root = ig_win_root(ctx, win);
+    ig_node_t trap_root  = ig_focus_trap_current(ctx);
+    bool      has_trap   = !ig_node_is_null(trap_root);
+    ig_node_t scope_root = has_trap ? trap_root : ig_win_root(ctx, win);
     uint32_t ridx = 0u;
     if (!ig_node_resolve(ctx, scope_root, &ridx)) return IG_NODE_NULL;
 
@@ -2292,6 +2544,10 @@ static ig_node_t ig_focus_step(ig_ctx_t *ctx, ig_win_t win, int dir) {
     ig_event_collect_focusables(ctx, ridx, true, &list, &count, &cap);
     if (count == 0u) {
         ig_mem_free(&ctx->alloc, list);
+        if (yield_at_boundary && !has_trap) {
+            ig_focus_clear(ctx);
+            ctx->focus_anchor_node = IG_NODE_NULL;
+        }
         return IG_NODE_NULL;
     }
 
@@ -2302,8 +2558,19 @@ static ig_node_t ig_focus_step(ig_ctx_t *ctx, ig_win_t win, int dir) {
 
     uint32_t next_pos = 0u;
     if (cur_pos >= 0) {
-        if (dir >= 0) next_pos = (uint32_t)((cur_pos + 1) % (int)count);
-        else          next_pos = (uint32_t)((cur_pos - 1 + (int)count) % (int)count);
+        if (yield_at_boundary && !has_trap) {
+            if ((dir >= 0 && cur_pos + 1 >= (int)count) || (dir < 0 && cur_pos <= 0)) {
+                ig_mem_free(&ctx->alloc, list);
+                ig_focus_clear(ctx);
+                ctx->focus_anchor_node = IG_NODE_NULL;
+                if (out_consumed) *out_consumed = false;
+                return IG_NODE_NULL;
+            }
+            next_pos = (uint32_t)(cur_pos + (dir >= 0 ? 1 : -1));
+        } else {
+            if (dir >= 0) next_pos = (uint32_t)((cur_pos + 1) % (int)count);
+            else          next_pos = (uint32_t)((cur_pos - 1 + (int)count) % (int)count);
+        }
     } else {
         bool picked = false;
         /* Priority 1: recorded click/destruction DOM focus anchor inside scope_root */
@@ -2348,11 +2615,32 @@ static ig_node_t ig_focus_step(ig_ctx_t *ctx, ig_win_t win, int dir) {
 
     ig_focus_enter_keyboard_mode(ctx);
     ig_focus_set(ctx, chosen);
+    if (out_consumed) *out_consumed = true;
     return chosen;
 }
 
-ig_node_t ig_focus_next(ig_ctx_t *ctx, ig_win_t win) { return ig_focus_step(ctx, win, +1); }
-ig_node_t ig_focus_prev(ig_ctx_t *ctx, ig_win_t win) { return ig_focus_step(ctx, win, -1); }
+ig_node_t ig_focus_next(ig_ctx_t *ctx, ig_win_t win) {
+    return ig_focus_step_ex(ctx, win, +1, false, NULL);
+}
+
+ig_node_t ig_focus_prev(ig_ctx_t *ctx, ig_win_t win) {
+    return ig_focus_step_ex(ctx, win, -1, false, NULL);
+}
+
+bool ig_focus_skip_to_main(ig_ctx_t *ctx, ig_win_t win) {
+    if (!ctx) return false;
+    ig_node_t main_n = ig_a11y_find_landmark(ctx, win, IG_A11Y_ROLE_MAIN);
+    if (ig_node_is_null(main_n)) main_n = ig_win_root(ctx, win);
+    if (ig_node_is_null(main_n)) return false;
+
+    ig_focus_enter_keyboard_mode(ctx);
+    (void)ig_node_scroll_into_view(ctx, main_n, NULL);
+    ig_node_t first = ig_focus_first_in(ctx, main_n);
+    if (!ig_node_is_null(first)) return true;
+
+    ctx->focus_anchor_node = main_n;
+    return true;
+}
 
 ig_node_t ig_focus_first_in(ig_ctx_t *ctx, ig_node_t root) {
     if (!ctx) return IG_NODE_NULL;

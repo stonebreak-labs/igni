@@ -32,7 +32,8 @@ typedef enum {
     IG_EV_DRAG_END,
     IG_EV_SCROLL,
     IG_EV_NAV_BACK,
-    IG_EV_NAV_FORWARD
+    IG_EV_NAV_FORWARD,
+    IG_EV_CONTEXT_MENU
 } ig_ev_type_t;
 
 typedef enum {
@@ -141,6 +142,9 @@ void ig_input_text(ig_ctx_t *ctx, ig_win_t win, const char *utf8_text, uint64_t 
 void ig_input_ime_preedit(ig_ctx_t *ctx, ig_win_t win, const char *utf8_preedit,
                            uint32_t cursor_byte, uint64_t time_ms);
 void ig_input_nav(ig_ctx_t *ctx, ig_win_t win, bool forward, uint64_t time_ms);
+void ig_input_set_mods(ig_ctx_t *ctx, uint32_t mods);
+bool ig_input_context_menu(ig_ctx_t *ctx, ig_win_t win, float x, float y, uint32_t mods, uint64_t time_ms);
+bool ig_input_key_consumed(const ig_ctx_t *ctx);
 
 /* Portable clipboard access (routes to backend vtable or core fallback buffer) */
 void ig_clipboard_set(ig_ctx_t *ctx, const char *utf8, size_t len);
@@ -177,7 +181,25 @@ bool       ig_focus_is_keyboard_mode(const ig_ctx_t *ctx);
 bool       ig_focus_is_text_input(const ig_ctx_t *ctx);
 ig_node_t ig_focus_next(ig_ctx_t *ctx, ig_win_t win);
 ig_node_t ig_focus_prev(ig_ctx_t *ctx, ig_win_t win);
+ig_node_t ig_focus_step_ex(ig_ctx_t *ctx, ig_win_t win, int dir,
+                           bool yield_at_boundary, bool *out_consumed);
 ig_node_t ig_focus_first_in(ig_ctx_t *ctx, ig_node_t root);
+bool      ig_focus_skip_to_main(ig_ctx_t *ctx, ig_win_t win);
+
+/* Host input policy flags (0 = Native Desktop defaults; browser WASM sets web-safe defaults) */
+#define IG_SHORTCUT_NATIVE_DEFAULTS     0u
+#define IG_SHORTCUT_INSPECTOR_ALT_SHIFT (1u << 0) /* Alt+Shift+I instead of Ctrl+Shift+I */
+#define IG_SHORTCUT_DISABLE_CTRL_J      (1u << 1) /* Do not hijack browser Ctrl+J Downloads */
+#define IG_SHORTCUT_DISABLE_BARE_KEYS   (1u << 2) /* Disable bare 'f' / ':' (WCAG 2.1.4) */
+#define IG_SHORTCUT_WEB_DEFAULTS \
+    (IG_SHORTCUT_INSPECTOR_ALT_SHIFT | IG_SHORTCUT_DISABLE_CTRL_J | IG_SHORTCUT_DISABLE_BARE_KEYS)
+
+void     ig_ctx_set_tab_yield_at_boundary(ig_ctx_t *ctx, bool enable);
+bool     ig_ctx_tab_yield_at_boundary(const ig_ctx_t *ctx);
+void     ig_ctx_set_host_owns_nav_shortcuts(ig_ctx_t *ctx, bool enable);
+bool     ig_ctx_host_owns_nav_shortcuts(const ig_ctx_t *ctx);
+void     ig_ctx_set_shortcut_flags(ig_ctx_t *ctx, uint32_t flags);
+uint32_t ig_ctx_shortcut_flags(const ig_ctx_t *ctx);
 
 void       ig_focus_trap_push(ig_ctx_t *ctx, ig_node_t modal_root, ig_node_t restore_focus);
 void       ig_focus_trap_pop(ig_ctx_t *ctx);

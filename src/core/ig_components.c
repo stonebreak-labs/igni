@@ -2223,6 +2223,8 @@ ig_node_t ig_build_nav_menu(ig_ctx_t *ctx, const ig_nav_menu_spec_t *spec) {
     if (ig_node_is_null(proot)) proot = wroot;
     ig_win_t  win   = find_win_handle_for_node(ctx, host);
     const char *mlbl = (spec->menu_label && spec->menu_label[0]) ? spec->menu_label : "Navigation menu";
+    ig_a11y_set_role(ctx, host, IG_A11Y_ROLE_NAVIGATION);
+    ig_a11y_set_label(ctx, host, "Primary");
 
     ig_nav_menu_rt_t *rt = (ig_nav_menu_rt_t *)ig_mem_calloc(&ctx->alloc, 1u, sizeof(ig_nav_menu_rt_t));
     if (!rt) return host;
@@ -2281,16 +2283,27 @@ ig_node_t ig_build_nav_menu(ig_ctx_t *ctx, const ig_nav_menu_spec_t *spec) {
         rt->item_uds[i].index     = i;
         rt->item_uds[i].from_menu = false;
         const char *lbl = rt->items[i].label ? rt->items[i].label : "";
+        const char *pp  = rt->items[i].prefetch_path;
+        bool is_route_link = (pp && pp[0]);
         ig_node_t nb = ig_build_box(ctx, &(ig_box_t){
             .layout = { .dir = IG_DIR_ROW, .align_x = IG_CENTER, .align_y = IG_CENTER,
                         .pad = ig_pad_xy_rem(0.62f, 0.34f),
                         .min_h = ig_rem(2.15f), .no_shrink = true, .cursor = IG_CURSOR_POINTER },
             .style  = { .bg_tok = IG_TOK_NONE, .border_tok = IG_TOK_NONE,
                         .border_w = 0.0f, .radius_rem = 9.0f },
-            .role   = IG_A11Y_ROLE_BUTTON,
+            .role   = is_route_link ? IG_A11Y_ROLE_LINK : IG_A11Y_ROLE_BUTTON,
             .a11y_label = lbl,
         });
         ig_a11y_set_states(ctx, nb, IG_A11Y_STATE_FOCUSABLE, true);
+        if (is_route_link) {
+            if (pp[0] == '/') {
+                char hbuf[264];
+                snprintf(hbuf, sizeof(hbuf), "#%s", pp);
+                ig_a11y_set_href(ctx, nb, hbuf);
+            } else {
+                ig_a11y_set_href(ctx, nb, pp);
+            }
+        }
         ig_builder_push(ctx, nb);
         rt->inline_lbls[i] = ig_build_text(ctx, lbl, &(ig_text_t){
             .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_SECONDARY,
@@ -6189,13 +6202,15 @@ static void pal_key_cap(ig_ev_t *ev, void *ud) {
     uint32_t ch = (ev->key >= IG_KEY_CHAR) ? (ev->key - IG_KEY_CHAR) : 0u;
     if (ch >= 'A' && ch <= 'Z') ch = ch - 'A' + 'a';
 
-    if ((ev->mods & IG_MOD_CTRL) != 0u && ch == 'k') {
+    uint32_t sflags = ig_ctx_shortcut_flags(ev->ctx);
+    if ((ev->mods & (IG_MOD_CTRL | IG_MOD_SUPER)) != 0u && (ev->mods & IG_MOD_ALT) == 0u && ch == 'k') {
         if (p->open) ig_palette_close(p);
         else         ig_palette_open(p);
         ev->stop_propagation = true; ev->prevent_default = true;
         return;
     }
-    if (!p->open && ch == ':' && (ev->mods & (IG_MOD_CTRL | IG_MOD_ALT)) == 0u &&
+    if (!p->open && !(sflags & IG_SHORTCUT_DISABLE_BARE_KEYS) &&
+        ch == ':' && (ev->mods & (IG_MOD_CTRL | IG_MOD_ALT | IG_MOD_SUPER)) == 0u &&
         !ig_focus_is_text_input(ev->ctx) &&
         !ovl_higher_open(ev->ctx, IG_OVL_COUNT)) {
         ig_palette_open(p);
@@ -6579,12 +6594,15 @@ static void hints_key_cap(ig_ev_t *ev, void *ud) {
     uint32_t ch = (ev->key >= IG_KEY_CHAR) ? (ev->key - IG_KEY_CHAR) : 0u;
     if (ch >= 'A' && ch <= 'Z') ch = ch - 'A' + 'a';
 
-    if ((ev->mods & IG_MOD_CTRL) != 0u && ch == 'j') {
+    uint32_t sflags = ig_ctx_shortcut_flags(ev->ctx);
+    if (!(sflags & IG_SHORTCUT_DISABLE_CTRL_J) &&
+        (ev->mods & IG_MOD_CTRL) != 0u && ch == 'j') {
         ig_hints_toggle(h);
         ev->stop_propagation = true; ev->prevent_default = true;
         return;
     }
-    if (!h->open && ch == 'f' && (ev->mods & (IG_MOD_CTRL | IG_MOD_ALT | IG_MOD_SUPER)) == 0u &&
+    if (!h->open && !(sflags & IG_SHORTCUT_DISABLE_BARE_KEYS) &&
+        ch == 'f' && (ev->mods & (IG_MOD_CTRL | IG_MOD_ALT | IG_MOD_SUPER)) == 0u &&
         !ig_focus_is_text_input(ev->ctx) &&
         !ovl_higher_open(ev->ctx, IG_OVL_COUNT)) {
         ig_hints_open(h);
@@ -7095,7 +7113,12 @@ static void insp_key_cap(ig_ev_t *ev, void *ud) {
     if (ev->stop_propagation || ev->prevent_default) return;
     uint32_t ch = (ev->key >= IG_KEY_CHAR) ? (ev->key - IG_KEY_CHAR) : 0u;
     if (ch >= 'A' && ch <= 'Z') ch = ch - 'A' + 'a';
-    if ((ev->mods & IG_MOD_CTRL) != 0u && (ev->mods & IG_MOD_SHIFT) != 0u && ch == 'i') {
+    uint32_t sflags = ig_ctx_shortcut_flags(ev->ctx);
+    bool toggle_insp = (sflags & IG_SHORTCUT_INSPECTOR_ALT_SHIFT)
+        ? ((ev->mods & IG_MOD_ALT) != 0u && (ev->mods & IG_MOD_SHIFT) != 0u &&
+           (ev->mods & (IG_MOD_CTRL | IG_MOD_SUPER)) == 0u && ch == 'i')
+        : ((ev->mods & IG_MOD_CTRL) != 0u && (ev->mods & IG_MOD_SHIFT) != 0u && ch == 'i');
+    if (toggle_insp) {
         ig_inspector_toggle(in);
         ev->stop_propagation = true; ev->prevent_default = true;
     } else if (in->enabled && ev->key == IG_KEY_ESCAPE &&
@@ -7553,6 +7576,128 @@ ig_context_menu_t *ig_win_menu(ig_ctx_t *ctx, ig_win_t win) {
     ctx->build_last = saved_last;
     ctx->wins.svc_menu[widx] = svc;
     return svc;
+}
+
+bool ig_win_has_open_menu(const ig_ctx_t *ctx, ig_win_t win) {
+    uint32_t widx = 0u;
+    if (!ig_win_resolve(ctx, win, &widx)) return false;
+    const ig_context_menu_t *m = (const ig_context_menu_t *)ctx->wins.svc_menu[widx];
+    return m && m->open;
+}
+
+static void ig_def_cmenu_doc_cut(ig_ctx_t *ctx, void *ud) {
+    (void)ud;
+    if (!ctx || ctx->cmenu_doc_read_only || !ig_doc_is_alive(ctx, ctx->cmenu_doc)) return;
+    if (ig_doc_cut(ctx, ctx->cmenu_doc, (uint64_t)ig_now_ms_f64(ctx)) && ctx->cmenu_doc_on_change) {
+        ctx->cmenu_doc_on_change(ctx, ctx->cmenu_doc, ctx->cmenu_doc_ud);
+    }
+}
+
+static void ig_def_cmenu_doc_copy(ig_ctx_t *ctx, void *ud) {
+    (void)ud;
+    if (!ctx || !ig_doc_is_alive(ctx, ctx->cmenu_doc)) return;
+    (void)ig_doc_copy(ctx, ctx->cmenu_doc);
+}
+
+static void ig_def_cmenu_doc_paste(ig_ctx_t *ctx, void *ud) {
+    (void)ud;
+    if (!ctx || ctx->cmenu_doc_read_only || !ig_doc_is_alive(ctx, ctx->cmenu_doc)) return;
+    if (ig_doc_paste(ctx, ctx->cmenu_doc, (uint64_t)ig_now_ms_f64(ctx)) && ctx->cmenu_doc_on_change) {
+        ctx->cmenu_doc_on_change(ctx, ctx->cmenu_doc, ctx->cmenu_doc_ud);
+    }
+}
+
+static void ig_def_cmenu_doc_select_all(ig_ctx_t *ctx, void *ud) {
+    (void)ud;
+    if (!ctx || !ig_doc_is_alive(ctx, ctx->cmenu_doc)) return;
+    ig_doc_select_all(ctx, ctx->cmenu_doc);
+}
+
+bool ig_default_context_menu_for_doc(ig_ctx_t *ctx, ig_win_t win, float x, float y,
+                                     ig_doc_t doc, bool read_only,
+                                     ig_text_change_fn on_change, void *ud) {
+    if (!ctx || !ig_doc_is_alive(ctx, doc)) return false;
+    ig_context_menu_t *menu = ig_win_menu(ctx, win);
+    if (!menu) return false;
+    ctx->cmenu_doc           = doc;
+    ctx->cmenu_doc_read_only = read_only;
+    ctx->cmenu_doc_on_change = on_change;
+    ctx->cmenu_doc_ud        = ud;
+
+    bool has_sel = ig_doc_has_selection(ctx, doc);
+    bool has_txt = ig_doc_len(ctx, doc) > 0u;
+    const ig_menu_item_t items[5] = {
+        { .label = "Cut",        .shortcut = "Ctrl+X", .disabled = read_only || !has_sel, .on_select = ig_def_cmenu_doc_cut },
+        { .label = "Copy",       .shortcut = "Ctrl+C", .disabled = !has_sel,              .on_select = ig_def_cmenu_doc_copy },
+        { .label = "Paste",      .shortcut = "Ctrl+V", .disabled = read_only,             .on_select = ig_def_cmenu_doc_paste },
+        { .separator = true },
+        { .label = "Select All", .shortcut = "Ctrl+A", .disabled = !has_txt,              .on_select = ig_def_cmenu_doc_select_all },
+    };
+    ig_context_menu_open(menu, x, y, items, 5u);
+    return ig_context_menu_is_open(menu);
+}
+
+static void ig_def_cmenu_link_open(ig_ctx_t *ctx, void *ud) {
+    (void)ud;
+    if (!ctx || !ctx->cmenu_href[0]) return;
+    (void)ig_open_url(ctx, ctx->cmenu_href);
+}
+
+static void ig_def_cmenu_link_copy(ig_ctx_t *ctx, void *ud) {
+    (void)ud;
+    if (!ctx || !ctx->cmenu_href[0]) return;
+    ig_clipboard_set(ctx, ctx->cmenu_href, strlen(ctx->cmenu_href));
+}
+
+static void ig_def_cmenu_text_copy(ig_ctx_t *ctx, void *ud) {
+    (void)ud;
+    if (!ctx || !ig_node_is_alive(ctx, ctx->cmenu_node)) return;
+    ig_str_buf_t sb;
+    ig_str_buf_init(&sb, ctx->alloc);
+    if (ig_node_get_selected_text(ctx, ctx->cmenu_node, &sb) && sb.len > 0u) {
+        ig_clipboard_set(ctx, sb.data, sb.len);
+    }
+    ig_str_buf_free(&sb);
+}
+
+bool ig_default_context_menu_for_node(ig_ctx_t *ctx, ig_win_t win, float x, float y,
+                                      ig_node_t target) {
+    if (!ctx || ig_node_is_null(target)) return false;
+
+    /* 1. Node or ancestor with href -> Link context menu */
+    const char *href = NULL;
+    ig_node_t hnode = ig_find_href_node(ctx, target, &href);
+    if (!ig_node_is_null(hnode) && href && href[0]) {
+        ig_context_menu_t *menu = ig_win_menu(ctx, win);
+        if (!menu) return false;
+        snprintf(ctx->cmenu_href, sizeof(ctx->cmenu_href), "%s", href);
+        const ig_menu_item_t items[2] = {
+            { .label = "Open in new tab",   .on_select = ig_def_cmenu_link_open },
+            { .label = "Copy link address", .on_select = ig_def_cmenu_link_copy },
+        };
+        ig_context_menu_open(menu, x, y, items, 2u);
+        return ig_context_menu_is_open(menu);
+    }
+
+    /* 2. Selected static text node -> Copy menu */
+    if (ig_node_is_alive(ctx, ctx->active_text_sel_node) &&
+        ig_node_eq(target, ctx->active_text_sel_node)) {
+        uint32_t sidx = 0u;
+        if (ig_node_resolve(ctx, target, &sidx)) {
+            const ig_node_content_t *cn = ig_node_content_ro(ctx, sidx);
+            if (cn && cn->sel_anchor != cn->sel_cursor) {
+                ig_context_menu_t *menu = ig_win_menu(ctx, win);
+                if (!menu) return false;
+                ctx->cmenu_node = target;
+                const ig_menu_item_t items[1] = {
+                    { .label = "Copy", .shortcut = "Ctrl+C", .on_select = ig_def_cmenu_text_copy },
+                };
+                ig_context_menu_open(menu, x, y, items, 1u);
+                return ig_context_menu_is_open(menu);
+            }
+        }
+    }
+    return false;
 }
 
 ig_hints_t *ig_win_hints(ig_ctx_t *ctx, ig_win_t win) {
@@ -8468,8 +8613,11 @@ static void ig_ta_on_key(ig_ev_t *ev, void *ud) {
     ig_text_change_fn on_change = rt->on_change;
     ig_text_change_fn on_submit = rt->on_submit;
     void *cb_ud = rt->ud;
-    bool shift = (ev->mods & IG_MOD_SHIFT) != 0u;
-    bool ctrl  = (ev->mods & IG_MOD_CTRL)  != 0u;
+    bool shift   = (ev->mods & IG_MOD_SHIFT) != 0u;
+    bool ctrl    = (ev->mods & IG_MOD_CTRL)  != 0u;
+    bool alt     = (ev->mods & IG_MOD_ALT)   != 0u;
+    bool super   = (ev->mods & IG_MOD_SUPER) != 0u;
+    bool primary = ctrl || super;
     uint32_t k = ev->key;
     uint32_t ch = (k >= IG_KEY_CHAR) ? (k - IG_KEY_CHAR) : 0u;
     if (ch >= 'A' && ch <= 'Z') ch = ch - 'A' + 'a';
@@ -8481,7 +8629,7 @@ static void ig_ta_on_key(ig_ev_t *ev, void *ud) {
         return;
     }
     if (k == IG_KEY_ENTER) {
-        bool do_submit = rt->submit_on_enter ? (!shift) : ctrl;
+        bool do_submit = rt->submit_on_enter ? (!shift) : primary;
         if (do_submit) {
             ev->prevent_default = true;
             if (on_submit) on_submit(ev->ctx, doc, cb_ud);
@@ -8497,7 +8645,7 @@ static void ig_ta_on_key(ig_ev_t *ev, void *ud) {
         }
         return;
     }
-    if (ctrl) {
+    if (primary && !alt) {
         if (ch == 'a') { rt->has_pref_x = false; ig_doc_select_all(ev->ctx, doc); ev->prevent_default = true; return; }
         if (ch == 'c') { (void)ig_doc_copy(ev->ctx, doc); ev->prevent_default = true; return; }
         if (ch == 'x' && !rt->read_only) {
@@ -8533,20 +8681,38 @@ static void ig_ta_on_key(ig_ev_t *ev, void *ud) {
     switch (k) {
         case IG_KEY_LEFT:
             rt->has_pref_x = false;
-            ig_doc_move_left(ev->ctx, doc, ctrl, shift);
+            if (super && !ctrl && !alt) {
+                if (rt->line_count == 0u) ig_doc_move_home(ev->ctx, doc, false, shift);
+                else {
+                    uint32_t vr = ta_pos_to_vrow(rt, ig_doc_cursor(ev->ctx, doc));
+                    ig_doc_set_cursor(ev->ctx, doc, rt->lines[vr].byte_start, shift);
+                }
+            } else {
+                ig_doc_move_left(ev->ctx, doc, ctrl || alt, shift);
+            }
             ev->prevent_default = true;
             return;
         case IG_KEY_RIGHT:
             rt->has_pref_x = false;
-            ig_doc_move_right(ev->ctx, doc, ctrl, shift);
+            if (super && !ctrl && !alt) {
+                if (rt->line_count == 0u) ig_doc_move_end(ev->ctx, doc, false, shift);
+                else {
+                    uint32_t vr = ta_pos_to_vrow(rt, ig_doc_cursor(ev->ctx, doc));
+                    ig_doc_set_cursor(ev->ctx, doc, rt->lines[vr].byte_end, shift);
+                }
+            } else {
+                ig_doc_move_right(ev->ctx, doc, ctrl || alt, shift);
+            }
             ev->prevent_default = true;
             return;
         case IG_KEY_UP:
-            ig_ta_move_vert(ev->ctx, rt, -1, shift);
+            if (super && !ctrl && !alt) { rt->has_pref_x = false; ig_doc_move_home(ev->ctx, doc, true, shift); }
+            else                        ig_ta_move_vert(ev->ctx, rt, -1, shift);
             ev->prevent_default = true;
             return;
         case IG_KEY_DOWN:
-            ig_ta_move_vert(ev->ctx, rt, 1, shift);
+            if (super && !ctrl && !alt) { rt->has_pref_x = false; ig_doc_move_end(ev->ctx, doc, true, shift); }
+            else                        ig_ta_move_vert(ev->ctx, rt, 1, shift);
             ev->prevent_default = true;
             return;
         case IG_KEY_PAGE_UP:
@@ -8559,8 +8725,8 @@ static void ig_ta_on_key(ig_ev_t *ev, void *ud) {
             return;
         case IG_KEY_HOME:
             rt->has_pref_x = false;
-            if (ctrl || rt->line_count == 0u) {
-                ig_doc_move_home(ev->ctx, doc, ctrl, shift);
+            if (primary || rt->line_count == 0u) {
+                ig_doc_move_home(ev->ctx, doc, primary, shift);
             } else {
                 uint32_t vr = ta_pos_to_vrow(rt, ig_doc_cursor(ev->ctx, doc));
                 ig_doc_set_cursor(ev->ctx, doc, rt->lines[vr].byte_start, shift);
@@ -8569,8 +8735,8 @@ static void ig_ta_on_key(ig_ev_t *ev, void *ud) {
             return;
         case IG_KEY_END:
             rt->has_pref_x = false;
-            if (ctrl || rt->line_count == 0u) {
-                ig_doc_move_end(ev->ctx, doc, ctrl, shift);
+            if (primary || rt->line_count == 0u) {
+                ig_doc_move_end(ev->ctx, doc, primary, shift);
             } else {
                 uint32_t vr = ta_pos_to_vrow(rt, ig_doc_cursor(ev->ctx, doc));
                 ig_doc_set_cursor(ev->ctx, doc, rt->lines[vr].byte_end, shift);
@@ -8580,7 +8746,7 @@ static void ig_ta_on_key(ig_ev_t *ev, void *ud) {
         case IG_KEY_BACKSPACE:
             rt->has_pref_x = false;
             ev->prevent_default = true;
-            if (!rt->read_only && ig_doc_backspace(ev->ctx, doc, ctrl, ev->time_ms) &&
+            if (!rt->read_only && ig_doc_backspace(ev->ctx, doc, ctrl || alt, ev->time_ms) &&
                 on_change && ig_node_is_alive(ev->ctx, box)) {
                 on_change(ev->ctx, doc, cb_ud);
             }
@@ -8588,7 +8754,7 @@ static void ig_ta_on_key(ig_ev_t *ev, void *ud) {
         case IG_KEY_DELETE:
             rt->has_pref_x = false;
             ev->prevent_default = true;
-            if (!rt->read_only && ig_doc_delete_forward(ev->ctx, doc, ctrl, ev->time_ms) &&
+            if (!rt->read_only && ig_doc_delete_forward(ev->ctx, doc, ctrl || alt, ev->time_ms) &&
                 on_change && ig_node_is_alive(ev->ctx, box)) {
                 on_change(ev->ctx, doc, cb_ud);
             }
@@ -8629,6 +8795,16 @@ static void ig_ta_on_ime(ig_ev_t *ev, void *ud) {
     if (rt->disabled || rt->read_only) return;
     ig_doc_set_preedit(ev->ctx, rt->doc, ev->ime_preedit, ev->ime_cursor);
     ev->prevent_default = true;
+}
+
+static void ig_ta_on_context_menu(ig_ev_t *ev, void *ud) {
+    ig_ta_rt_t *rt = (ig_ta_rt_t *)ud;
+    if (!rt || rt->disabled || ev->prevent_default) return;
+    ig_focus_set(ev->ctx, rt->box);
+    if (ig_default_context_menu_for_doc(ev->ctx, ev->win, ev->x, ev->y, rt->doc,
+                                        rt->read_only, rt->on_change, rt->ud)) {
+        ev->prevent_default = true;
+    }
 }
 
 static void ig_ta_on_focus_blur(ig_ev_t *ev, void *ud) {
@@ -8792,8 +8968,9 @@ ig_node_t ig_build_textarea(ig_ctx_t *ctx, const ig_textarea_t *spec) {
     ig_node_on(ctx, box, IG_EV_IME_PREEDIT,   false, ig_ta_on_ime,        rt);
     ig_node_on(ctx, box, IG_EV_FOCUS,         false, ig_ta_on_focus_blur, rt);
     ig_node_on(ctx, box, IG_EV_BLUR,          false, ig_ta_on_focus_blur, rt);
-    ig_node_on(ctx, box, IG_EV_POINTER_ENTER, false, ig_ta_on_hover,      rt);
-    ig_node_on(ctx, box, IG_EV_POINTER_LEAVE, false, ig_ta_on_hover,      rt);
+    ig_node_on(ctx, box, IG_EV_POINTER_ENTER, false, ig_ta_on_hover,        rt);
+    ig_node_on(ctx, box, IG_EV_POINTER_LEAVE, false, ig_ta_on_hover,        rt);
+    ig_node_on(ctx, box, IG_EV_CONTEXT_MENU,  false, ig_ta_on_context_menu, rt);
     ig_node_on_layout(ctx, box, ig_ta_on_layout, rt);
 
     ctx->build_last = box;

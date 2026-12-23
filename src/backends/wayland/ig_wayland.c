@@ -316,8 +316,12 @@ static void ptr_button(void *data, struct wl_pointer *p, uint32_t serial, uint32
     else if (btn == BTN_SIDE  || btn == BTN_BACK)       b = IG_MOUSE_BACK;
     else if (btn == BTN_EXTRA || btn == BTN_FORWARD)    b = IG_MOUSE_FORWARD;
     uint64_t now = wl_now_ms(be);
+    ig_input_set_mods(be->ctx, be->mods);
     if (state == WL_POINTER_BUTTON_STATE_PRESSED) {
         ig_input_pointer_down(be->ctx, be->ptr_win, be->ptr_x, be->ptr_y, b, now);
+        if (b == IG_MOUSE_RIGHT) {
+            (void)ig_input_context_menu(be->ctx, be->ptr_win, be->ptr_x, be->ptr_y, be->mods, now);
+        }
     } else {
         ig_input_pointer_up(be->ctx, be->ptr_win, be->ptr_x, be->ptr_y, b, now);
     }
@@ -461,6 +465,7 @@ static void kbd_mods(void *data, struct wl_keyboard *k, uint32_t serial,
     if (xkb_state_mod_name_is_active(be->xkb_state, XKB_MOD_NAME_ALT,   XKB_STATE_MODS_EFFECTIVE) > 0) m |= IG_MOD_ALT;
     if (xkb_state_mod_name_is_active(be->xkb_state, XKB_MOD_NAME_LOGO,  XKB_STATE_MODS_EFFECTIVE) > 0) m |= IG_MOD_SUPER;
     be->mods = m;
+    if (be->ctx) ig_input_set_mods(be->ctx, m);
 }
 
 static void kbd_repeat_info(void *data, struct wl_keyboard *k, int32_t rate, int32_t delay) {

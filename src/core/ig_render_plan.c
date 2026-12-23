@@ -1011,6 +1011,64 @@ bool ig_render_plan_compile(ig_ctx_t *ctx, ig_win_t win, ig_render_plan_t *plan,
     ig_vec_mesh_clear(&plan->vec_mesh);
 
     ig_compile_node(ctx, ridx, plan, false);
+
+    /* Lightweight paint-only bottom-left hover URL preview pill (0 nodes, 0 layout passes) */
+    if (!ig_node_is_null(ctx->hover_href_node) && ig_node_is_alive(ctx, ctx->hover_href_node) &&
+        ig_win_eq(ig_node_window(ctx, ctx->hover_href_node), win)) {
+        const char *href = ig_a11y_get_href(ctx, ctx->hover_href_node);
+        float win_w = ctx->wins.w[widx];
+        float win_h = ctx->wins.h[widx];
+        if (href && href[0] && win_w > 120.0f && win_h > 64.0f) {
+            float fpx    = ctx->tokens.fs_small > 8.0f ? ctx->tokens.fs_small : 12.0f;
+            float line_h = ceilf(fpx * 1.38f);
+            float pad_x  = 9.0f;
+            float pad_y  = 4.0f;
+            float max_w  = fminf(win_w * 0.65f, 440.0f);
+            if (max_w < 80.0f) max_w = 80.0f;
+            float max_tw = max_w - 2.0f * pad_x;
+
+            size_t hlen = strlen(href);
+            char disp[260];
+            size_t dlen = hlen < 255u ? hlen : 255u;
+            memcpy(disp, href, dlen);
+            disp[dlen] = '\0';
+
+            float tw = ig_measure_advance_px(ctx, disp, dlen, fpx, false);
+            if (tw > max_tw && dlen > 4u) {
+                while (dlen > 4u) {
+                    dlen--;
+                    while (dlen > 1u && (((uint8_t)disp[dlen] & 0xC0u) == 0x80u)) dlen--;
+                    disp[dlen] = '.'; disp[dlen + 1u] = '.'; disp[dlen + 2u] = '.'; disp[dlen + 3u] = '\0';
+                    tw = ig_measure_advance_px(ctx, disp, dlen + 3u, fpx, false);
+                    if (tw <= max_tw) { dlen += 3u; break; }
+                }
+            }
+            float pill_w = fminf(max_w, ceilf(tw) + 2.0f * pad_x);
+            float pill_h = line_h + 2.0f * pad_y;
+            float px     = 8.0f;
+            float py     = win_h - pill_h - 8.0f;
+            ig_node_t root_h = ctx->wins.root[widx];
+
+            ig_render_cmd_t *bg = ig_plan_push_cmd(plan, IG_CMD_RECT, root_h);
+            if (bg) {
+                bg->rect         = (ig_rect_t){ px, py, pill_w, pill_h };
+                bg->radius       = ig_radii_all(ctx->tokens.rad_sm);
+                bg->bg_kind      = IG_BG_SOLID;
+                bg->color        = ig_rgba_a(ctx->tokens.surface_popover, 0.94f);
+                bg->border_w     = 1.0f;
+                bg->border_color = ctx->tokens.border_subtle;
+            }
+            ig_render_cmd_t *tc = ig_plan_push_cmd(plan, IG_CMD_TEXT, root_h);
+            if (tc) {
+                tc->rect        = (ig_rect_t){ px + pad_x, py + pad_y, pill_w - 2.0f * pad_x, line_h };
+                tc->color       = ctx->tokens.fg_secondary;
+                tc->font_px     = fpx;
+                tc->text_offset = ig_plan_copy_text(plan, disp, (uint32_t)dlen);
+                tc->text_len    = (uint32_t)dlen;
+            }
+        }
+    }
+
     plan->compile_count++;
     if (ctx->trace_enabled) {
         ig_trace_record(ctx, IG_TRACE_RENDER_COMPILE, win.raw,

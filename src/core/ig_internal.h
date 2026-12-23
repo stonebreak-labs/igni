@@ -220,6 +220,7 @@ typedef struct {
     char           *label;
     char           *desc;
     char           *value_str;
+    char           *href;
     float           value_num;
     float           value_min;
     float           value_max;
@@ -767,11 +768,17 @@ struct ig_ctx {
 
     ig_node_t           focus_node;
     ig_node_t           focus_anchor_node;
-    bool                 keyboard_mode;
-    bool                 key_entered_kb_mode;
+    ig_node_t           hover_href_node;
+    uint32_t            input_mods;
+    uint32_t            shortcut_flags;
+    bool                tab_yield_at_boundary;
+    bool                host_owns_nav_shortcuts;
+    bool                last_key_consumed;
+    bool                keyboard_mode;
+    bool                key_entered_kb_mode;
     ig_focus_trap_t    *focus_traps;
-    uint32_t             focus_trap_len;
-    uint32_t             focus_trap_cap;
+    uint32_t            focus_trap_len;
+    uint32_t            focus_trap_cap;
 
     /* Selectable static/rich text drag-highlight state */
     ig_node_t           active_text_sel_node;
@@ -895,6 +902,14 @@ struct ig_ctx {
     void               (*router_handle_external)(ig_ctx_t *ctx, const char *raw);
     void               (*router_on_chunk_ready)(ig_ctx_t *ctx, const char *chunk, ig_mount_fn fn);
     void               (*router_on_chunk_error)(ig_ctx_t *ctx, const char *chunk, const char *err);
+
+    /* Built-in default context menu target snapshot (zero heap allocs, generation-handle safe) */
+    ig_doc_t             cmenu_doc;
+    ig_node_t            cmenu_node;
+    ig_text_change_fn    cmenu_doc_on_change;
+    void                *cmenu_doc_ud;
+    bool                 cmenu_doc_read_only;
+    char                 cmenu_href[512];
 };
 
 /* ==================== Internal Cross-Module Helpers ==================== */
@@ -1214,8 +1229,15 @@ float      ig_measure_advance_px(const ig_ctx_t *ctx, const char *s, size_t len,
 bool       ig_text_node_is_truncated(const ig_ctx_t *ctx, uint32_t idx);
 void       ig_tooltip_show_for(ig_tooltip_mgr_t *mgr, ig_node_t target, const char *text);
 void       ig_tooltip_hide_for(ig_tooltip_mgr_t *mgr, ig_node_t target);
-void       ig_ellipsis_wire_tooltip(ig_ctx_t *ctx, ig_node_t node);
-bool       ig_inspector_should_intercept(const ig_ctx_t *ctx, ig_node_t target);
+void  ig_ellipsis_wire_tooltip(ig_ctx_t *ctx, ig_node_t node);
+bool  ig_inspector_should_intercept(const ig_ctx_t *ctx, ig_node_t target);
+bool  ig_default_context_menu_for_doc(ig_ctx_t *ctx, ig_win_t win, float x, float y,
+                                      ig_doc_t doc, bool read_only,
+                                      ig_text_change_fn on_change, void *ud);
+bool  ig_default_context_menu_for_node(ig_ctx_t *ctx, ig_win_t win, float x, float y,
+                                       ig_node_t target);
+ig_node_t ig_find_href_node(const ig_ctx_t *ctx, ig_node_t start, const char **out_href);
+bool  ig_win_has_open_menu(const ig_ctx_t *ctx, ig_win_t win);
 
 void  ig_theme_init_ctx(ig_ctx_t *ctx);
 void  ig_win_sync_breakpoints(ig_ctx_t *ctx);

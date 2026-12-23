@@ -5054,6 +5054,321 @@ static void test_round2_callback_scope_disposal_no_uaf(void) {
     }
 }
 
+/* ==================== Track 2A: macOS Cmd Chords, Selective Context Menus & Web Shortcut Flags ==================== */
+
+typedef struct {
+    int  custom_ctx_calls;
+    int  open_url_calls;
+    char last_url[128];
+} t2a_m3_ud_t;
+
+static void t2a_custom_ctx_handler(ig_ev_t *ev, void *ud) {
+    t2a_m3_ud_t *u = (t2a_m3_ud_t *)ud;
+    u->custom_ctx_calls++;
+    ev->prevent_default = true;
+}
+
+static bool t2a_m3_open_url(void *ud, const char *url) {
+    t2a_m3_ud_t *u = (t2a_m3_ud_t *)ud;
+    u->open_url_calls++;
+    if (url) {
+        size_t n = strlen(url);
+        if (n >= sizeof(u->last_url)) n = sizeof(u->last_url) - 1u;
+        memcpy(u->last_url, url, n);
+        u->last_url[n] = '\0';
+    }
+    return true;
+}
+
+static void t2a_m3_dummy_pal_cmd(ig_ctx_t *ctx, uint32_t cmd_id, void *ud) {
+    (void)ctx; (void)cmd_id; (void)ud;
+}
+
+static void test_track2a_macos_shortcuts_context_menu_and_web_flags(void) {
+    /* 1. macOS IG_MOD_SUPER chords across TextField, TextArea, CodeEditor, Static Text & Palette */
+    {
+        ig_ctx_t *ctx = ig_ctx_create();
+        ig_win_t  win = ig_win_create(ctx, "T2A_MacOS", 800.0f, 600.0f, 1.0f);
+        ig_doc_t  d_tf = ig_doc_create(ctx, "hello world");
+        ig_doc_t  d_ta = ig_doc_create(ctx, "alpha beta");
+        ig_doc_t  d_ed = ig_doc_create(ctx, "int x = 1;");
+        ig_node_t n_tf = IG_NODE_NULL, n_ta = IG_NODE_NULL, n_ed = IG_NODE_NULL, n_txt = IG_NODE_NULL;
+
+        IG_MOUNT(ctx, ig_win_root(ctx, win)) {
+            n_tf = IG_TEXTFIELD(&(ig_textfield_t){ .doc = d_tf, .a11y_label = "TF" });
+            n_ta = IG_TEXTAREA(&(ig_textarea_t){ .doc = d_ta, .a11y_label = "TA" });
+            n_ed = IG_CODE_EDITOR(&(ig_editor_t){ .doc = d_ed, .h = ig_rem(6.0f), .a11y_label = "ED" });
+            n_txt = IG_TEXT("static copy text", &(ig_text_t){ .selectable = true });
+        }
+        ig_palette_t *pal = ig_win_palette(ctx, win);
+        ig_palette_add_cmd(pal, 1u, "Test", "Run", "Cmd+K", t2a_m3_dummy_pal_cmd, NULL);
+        ig_layout_solve(ctx, win);
+
+        ig_str_buf_t cb;
+        ig_str_buf_init(&cb, ig_alloc_default());
+
+        /* TextField: Cmd+A, Cmd+C, Cmd+X, Cmd+V, Cmd+Z, Cmd+Shift+Z, Cmd+Left/Right, Alt+Left */
+        ig_focus_set(ctx, n_tf);
+        ig_input_key(ctx, win, IG_KEY_CHAR + 'a', IG_MOD_SUPER, true, 10u);
+        ig_input_key(ctx, win, IG_KEY_CHAR + 'c', IG_MOD_SUPER, true, 20u);
+        cb.len = 0u;
+        CHECK(ig_clipboard_get(ctx, &cb) && strcmp(cb.data, "hello world") == 0,
+              "t2a(macOS): TextField Cmd+A + Cmd+C copies entire value");
+
+        ig_input_key(ctx, win, IG_KEY_CHAR + 'x', IG_MOD_SUPER, true, 30u);
+        CHECK(ig_doc_len(ctx, d_tf) == 0u,
+              "t2a(macOS): TextField Cmd+X cuts selection");
+
+        ig_input_key(ctx, win, IG_KEY_CHAR + 'v', IG_MOD_SUPER, true, 40u);
+        CHECK(ig_doc_len(ctx, d_tf) == 11u,
+              "t2a(macOS): TextField Cmd+V pastes clipboard");
+
+        ig_input_key(ctx, win, IG_KEY_CHAR + 'z', IG_MOD_SUPER, true, 50u);
+        CHECK(ig_doc_len(ctx, d_tf) == 0u,
+              "t2a(macOS): TextField Cmd+Z undoes paste");
+
+        ig_input_key(ctx, win, IG_KEY_CHAR + 'z', IG_MOD_SUPER | IG_MOD_SHIFT, true, 60u);
+        CHECK(ig_doc_len(ctx, d_tf) == 11u,
+              "t2a(macOS): TextField Cmd+Shift+Z redoes paste");
+
+        ig_input_key(ctx, win, IG_KEY_LEFT, IG_MOD_SUPER, true, 70u);
+        CHECK(ig_doc_cursor(ctx, d_tf) == 0u,
+              "t2a(macOS): TextField Cmd+Left jumps to line start");
+        ig_input_key(ctx, win, IG_KEY_RIGHT, IG_MOD_SUPER, true, 80u);
+        CHECK(ig_doc_cursor(ctx, d_tf) == 11u,
+              "t2a(macOS): TextField Cmd+Right jumps to line end");
+        ig_input_key(ctx, win, IG_KEY_LEFT, IG_MOD_ALT, true, 90u);
+        CHECK(ig_doc_cursor(ctx, d_tf) == 6u,
+              "t2a(macOS): TextField Alt+Left jumps by word");
+
+        /* TextArea: Cmd+A, Cmd+C, Cmd+X, Cmd+V, Cmd+Z, Cmd+Shift+Z, Cmd+Left/Right */
+        ig_focus_set(ctx, n_ta);
+        ig_input_key(ctx, win, IG_KEY_CHAR + 'a', IG_MOD_SUPER, true, 100u);
+        ig_input_key(ctx, win, IG_KEY_CHAR + 'c', IG_MOD_SUPER, true, 110u);
+        cb.len = 0u;
+        CHECK(ig_clipboard_get(ctx, &cb) && strcmp(cb.data, "alpha beta") == 0,
+              "t2a(macOS): TextArea Cmd+A + Cmd+C copies entire value");
+        ig_input_key(ctx, win, IG_KEY_CHAR + 'x', IG_MOD_SUPER, true, 120u);
+        CHECK(ig_doc_len(ctx, d_ta) == 0u,
+              "t2a(macOS): TextArea Cmd+X cuts selection");
+        ig_input_key(ctx, win, IG_KEY_CHAR + 'v', IG_MOD_SUPER, true, 130u);
+        CHECK(ig_doc_len(ctx, d_ta) == 10u,
+              "t2a(macOS): TextArea Cmd+V pastes");
+        ig_input_key(ctx, win, IG_KEY_CHAR + 'z', IG_MOD_SUPER, true, 140u);
+        CHECK(ig_doc_len(ctx, d_ta) == 0u,
+              "t2a(macOS): TextArea Cmd+Z undoes");
+        ig_input_key(ctx, win, IG_KEY_CHAR + 'z', IG_MOD_SUPER | IG_MOD_SHIFT, true, 150u);
+        CHECK(ig_doc_len(ctx, d_ta) == 10u,
+              "t2a(macOS): TextArea Cmd+Shift+Z redoes");
+        ig_input_key(ctx, win, IG_KEY_LEFT, IG_MOD_SUPER, true, 160u);
+        CHECK(ig_doc_cursor(ctx, d_ta) == 0u,
+              "t2a(macOS): TextArea Cmd+Left jumps to line start");
+
+        /* CodeEditor: Cmd+A, Cmd+C, Cmd+Left/Right */
+        ig_focus_set(ctx, n_ed);
+        ig_input_key(ctx, win, IG_KEY_CHAR + 'a', IG_MOD_SUPER, true, 170u);
+        ig_input_key(ctx, win, IG_KEY_CHAR + 'c', IG_MOD_SUPER, true, 180u);
+        cb.len = 0u;
+        CHECK(ig_clipboard_get(ctx, &cb) && strcmp(cb.data, "int x = 1;") == 0,
+              "t2a(macOS): CodeEditor Cmd+A + Cmd+C copies code");
+
+        /* Static selectable text: click to activate text selection, then Cmd+A + Cmd+C */
+        ig_rect_t rtxt = ig_node_rect(ctx, n_txt);
+        ig_input_pointer_down(ctx, win, rtxt.x + 8.0f, rtxt.y + rtxt.h * 0.5f, IG_MOUSE_LEFT, 185u);
+        ig_input_pointer_up(ctx, win, rtxt.x + 8.0f, rtxt.y + rtxt.h * 0.5f, IG_MOUSE_LEFT, 188u);
+        ig_input_key(ctx, win, IG_KEY_CHAR + 'a', IG_MOD_SUPER, true, 190u);
+        ig_input_key(ctx, win, IG_KEY_CHAR + 'c', IG_MOD_SUPER, true, 200u);
+        cb.len = 0u;
+        CHECK(ig_clipboard_get(ctx, &cb) && strcmp(cb.data, "static copy text") == 0,
+              "t2a(macOS): static selectable text Cmd+A + Cmd+C copies text");
+
+        /* Palette: Cmd+K opens and toggles */
+        ig_focus_clear(ctx);
+        ig_input_key(ctx, win, IG_KEY_CHAR + 'k', IG_MOD_SUPER, true, 210u);
+        CHECK(ig_palette_is_open(pal),
+              "t2a(macOS): Cmd+K opens Command Palette");
+        ig_input_key(ctx, win, IG_KEY_CHAR + 'k', IG_MOD_SUPER, true, 220u);
+        CHECK(!ig_palette_is_open(pal),
+              "t2a(macOS): Cmd+K toggles Command Palette closed");
+
+        ig_str_buf_free(&cb);
+        ig_ctx_destroy(ctx);
+    }
+
+    /* 2. Selective contextmenu pass-through & built-in default right-click menus */
+    {
+        ig_ctx_t *ctx = ig_ctx_create();
+        t2a_m3_ud_t u;
+        memset(&u, 0, sizeof(u));
+        ig_backend_vtable_t bv;
+        memset(&bv, 0, sizeof(bv));
+        bv.name     = "t2a_m3_mock";
+        bv.ud       = &u;
+        bv.open_url = t2a_m3_open_url;
+        ig_ctx_set_backend(ctx, &bv);
+
+        ig_win_t  win = ig_win_create(ctx, "T2A_CtxMenu", 800.0f, 600.0f, 1.0f);
+        ig_doc_t  d_tf = ig_doc_create(ctx, "edit me");
+        ig_doc_t  d_ta = ig_doc_create(ctx, "area text");
+        ig_doc_t  d_ed = ig_doc_create(ctx, "void f(void) {}");
+        ig_node_t n_plain = IG_NODE_NULL, n_tf = IG_NODE_NULL, n_ta = IG_NODE_NULL;
+        ig_node_t n_ed = IG_NODE_NULL, n_link = IG_NODE_NULL, n_txt = IG_NODE_NULL, n_custom = IG_NODE_NULL;
+
+        IG_MOUNT(ctx, ig_win_root(ctx, win)) {
+            IG_BOX(&(ig_box_t){ .layout = { .w = ig_px(200.0f), .h = ig_px(32.0f) } }) {
+                n_plain = ig_builder_parent(ctx);
+            }
+            n_tf     = IG_TEXTFIELD(&(ig_textfield_t){ .doc = d_tf, .a11y_label = "CtxTF" });
+            n_ta     = IG_TEXTAREA(&(ig_textarea_t){ .doc = d_ta, .a11y_label = "CtxTA" });
+            n_ed     = IG_CODE_EDITOR(&(ig_editor_t){ .doc = d_ed, .h = ig_rem(5.0f), .a11y_label = "CtxED" });
+            n_link   = IG_BUTTON(&(ig_btn_t){ .label = "Igni Home", .href = "https://igni.stonebreak.dev" });
+            n_txt    = IG_TEXT("selectable phrase", &(ig_text_t){ .selectable = true });
+            IG_BOX(&(ig_box_t){ .layout = { .w = ig_px(200.0f), .h = ig_px(32.0f) } }) {
+                n_custom = ig_builder_parent(ctx);
+            }
+        }
+        ig_node_on(ctx, n_custom, IG_EV_CONTEXT_MENU, false, t2a_custom_ctx_handler, &u);
+        ig_layout_solve(ctx, win);
+
+        ig_context_menu_t *menu = ig_win_menu(ctx, win);
+
+        /* Plain box -> returns false (browser native context menu passes through) */
+        ig_rect_t rp = ig_node_rect(ctx, n_plain);
+        CHECK(!ig_input_context_menu(ctx, win, rp.x + 10.0f, rp.y + 10.0f, 0u, 10u) &&
+              !ig_context_menu_is_open(menu),
+              "t2a(ctxmenu): plain box returns false so browser native menu passes through");
+
+        /* TextField -> returns true and opens built-in edit menu */
+        ig_rect_t rtf = ig_node_rect(ctx, n_tf);
+        CHECK(ig_input_context_menu(ctx, win, rtf.x + 10.0f, rtf.y + 10.0f, 0u, 20u) &&
+              ig_context_menu_is_open(menu),
+              "t2a(ctxmenu): TextField returns true and opens built-in Cut/Copy/Paste/Select All menu");
+        ig_context_menu_close(menu);
+
+        /* TextArea -> returns true and opens built-in edit menu */
+        ig_rect_t rta = ig_node_rect(ctx, n_ta);
+        CHECK(ig_input_context_menu(ctx, win, rta.x + 10.0f, rta.y + 10.0f, 0u, 30u) &&
+              ig_context_menu_is_open(menu),
+              "t2a(ctxmenu): TextArea returns true and opens built-in edit menu");
+        ig_context_menu_close(menu);
+
+        /* CodeEditor -> returns true and opens built-in edit menu */
+        ig_rect_t red = ig_node_rect(ctx, n_ed);
+        CHECK(ig_input_context_menu(ctx, win, red.x + 40.0f, red.y + 12.0f, 0u, 40u) &&
+              ig_context_menu_is_open(menu),
+              "t2a(ctxmenu): CodeEditor returns true and opens built-in edit menu");
+        ig_context_menu_close(menu);
+
+        /* Link -> returns true, opens link menu ("Open in new tab", "Copy link address"), and action works */
+        ig_rect_t rl = ig_node_rect(ctx, n_link);
+        CHECK(ig_input_context_menu(ctx, win, rl.x + 10.0f, rl.y + 10.0f, 0u, 50u) &&
+              ig_context_menu_is_open(menu),
+              "t2a(ctxmenu): href link returns true and opens built-in link menu");
+        ig_layout_solve(ctx, win);
+        ig_node_t copy_mi = ig_a11y_find_by_label_exact(ctx, win, "Copy link address");
+        CHECK(!ig_node_is_null(copy_mi), "t2a(ctxmenu): link menu contains 'Copy link address'");
+        if (!ig_node_is_null(copy_mi)) {
+            ig_a11y_perform_action(ctx, copy_mi, IG_A11Y_ACTION_ACTIVATE);
+            ig_str_buf_t cb;
+            ig_str_buf_init(&cb, ig_alloc_default());
+            CHECK(ig_clipboard_get(ctx, &cb) && strcmp(cb.data, "https://igni.stonebreak.dev") == 0,
+                  "t2a(ctxmenu): 'Copy link address' copies href to clipboard");
+            ig_str_buf_free(&cb);
+        }
+        ig_context_menu_close(menu);
+
+        /* Static text without selection -> returns false; WITH selection -> returns true + Copy menu */
+        ig_rect_t rt = ig_node_rect(ctx, n_txt);
+        CHECK(!ig_input_context_menu(ctx, win, rt.x + 10.0f, rt.y + 10.0f, 0u, 60u) &&
+              !ig_context_menu_is_open(menu),
+              "t2a(ctxmenu): unselected static text returns false (pass-through)");
+        ig_input_pointer_down(ctx, win, rt.x + 6.0f, rt.y + rt.h * 0.5f, IG_MOUSE_LEFT, 62u);
+        ig_input_pointer_up(ctx, win, rt.x + 6.0f, rt.y + rt.h * 0.5f, IG_MOUSE_LEFT, 64u);
+        ig_input_key(ctx, win, IG_KEY_CHAR + 'a', IG_MOD_CTRL, true, 65u);
+        CHECK(ig_input_context_menu(ctx, win, rt.x + 10.0f, rt.y + 10.0f, 0u, 70u) &&
+              ig_context_menu_is_open(menu),
+              "t2a(ctxmenu): selected static text returns true and opens Copy menu");
+        ig_context_menu_close(menu);
+
+        /* Custom app IG_EV_CONTEXT_MENU handler calling prevent_default returns true without opening built-in menu */
+        ig_rect_t rc = ig_node_rect(ctx, n_custom);
+        CHECK(ig_input_context_menu(ctx, win, rc.x + 10.0f, rc.y + 10.0f, 0u, 80u) &&
+              u.custom_ctx_calls == 1 && !ig_context_menu_is_open(menu),
+              "t2a(ctxmenu): custom IG_EV_CONTEXT_MENU handler takes precedence over built-in menus");
+
+        ig_ctx_destroy(ctx);
+    }
+
+    /* 3. Web-Friendly Shortcut Defaults (IG_SHORTCUT_WEB_DEFAULTS vs IG_SHORTCUT_NATIVE_DEFAULTS) */
+    {
+        ig_ctx_t *ctx = ig_ctx_create();
+        ig_win_t  win = ig_win_create(ctx, "T2A_WebShortcuts", 800.0f, 600.0f, 1.0f);
+        IG_MOUNT(ctx, ig_win_root(ctx, win)) {
+            IG_BUTTON(&(ig_btn_t){ .label = "HintTarget" });
+        }
+        ig_palette_t   *pal  = ig_win_palette(ctx, win);
+        ig_hints_t     *hnt  = ig_win_hints(ctx, win);
+        ig_inspector_t *insp = ig_win_inspector(ctx, win);
+        ig_palette_add_cmd(pal, 1u, "Test", "Cmd", "", t2a_m3_dummy_pal_cmd, NULL);
+        ig_layout_solve(ctx, win);
+        ig_focus_clear(ctx);
+
+        /* Web defaults: Ctrl+Shift+I ignored, Alt+Shift+I toggles inspector, Ctrl+J & bare f/: ignored, Ctrl+K works */
+        ig_ctx_set_shortcut_flags(ctx, IG_SHORTCUT_WEB_DEFAULTS);
+
+        ig_input_key(ctx, win, IG_KEY_CHAR + 'i', IG_MOD_CTRL | IG_MOD_SHIFT, true, 10u);
+        CHECK(!ig_inspector_is_enabled(insp),
+              "t2a(web-shortcuts): Ctrl+Shift+I does NOT hijack browser DevTools in web mode");
+
+        ig_input_key(ctx, win, IG_KEY_CHAR + 'i', IG_MOD_ALT | IG_MOD_SHIFT, true, 20u);
+        CHECK(ig_inspector_is_enabled(insp),
+              "t2a(web-shortcuts): Alt+Shift+I toggles Element Inspector in web mode");
+        ig_inspector_set_enabled(insp, false);
+
+        ig_input_key(ctx, win, IG_KEY_CHAR + 'j', IG_MOD_CTRL, true, 30u);
+        CHECK(!ig_hints_is_open(hnt),
+              "t2a(web-shortcuts): Ctrl+J does NOT hijack browser Downloads in web mode");
+
+        ig_input_key(ctx, win, IG_KEY_CHAR + 'f', 0u, true, 40u);
+        CHECK(!ig_hints_is_open(hnt),
+              "t2a(web-shortcuts): bare 'f' disabled in web mode (WCAG 2.1.4)");
+
+        ig_input_key(ctx, win, IG_KEY_CHAR + ':', 0u, true, 50u);
+        CHECK(!ig_palette_is_open(pal),
+              "t2a(web-shortcuts): bare ':' disabled in web mode (WCAG 2.1.4)");
+
+        ig_input_key(ctx, win, IG_KEY_CHAR + 'k', IG_MOD_CTRL, true, 60u);
+        CHECK(ig_palette_is_open(pal),
+              "t2a(web-shortcuts): Ctrl+K still opens Command Palette in web mode");
+        ig_palette_close(pal);
+
+        /* Native defaults (0u): Ctrl+Shift+I, Ctrl+J, bare 'f', bare ':' all remain active */
+        ig_ctx_set_shortcut_flags(ctx, IG_SHORTCUT_NATIVE_DEFAULTS);
+
+        ig_input_key(ctx, win, IG_KEY_CHAR + 'i', IG_MOD_CTRL | IG_MOD_SHIFT, true, 70u);
+        CHECK(ig_inspector_is_enabled(insp),
+              "t2a(native-shortcuts): Ctrl+Shift+I toggles Element Inspector in native mode");
+        ig_inspector_set_enabled(insp, false);
+
+        ig_input_key(ctx, win, IG_KEY_CHAR + 'j', IG_MOD_CTRL, true, 80u);
+        CHECK(ig_hints_is_open(hnt),
+              "t2a(native-shortcuts): Ctrl+J opens hints in native mode");
+        ig_hints_close(hnt);
+
+        ig_input_key(ctx, win, IG_KEY_CHAR + 'f', 0u, true, 90u);
+        CHECK(ig_hints_is_open(hnt),
+              "t2a(native-shortcuts): bare 'f' opens hints in native mode");
+        ig_hints_close(hnt);
+
+        ig_input_key(ctx, win, IG_KEY_CHAR + ':', 0u, true, 100u);
+        CHECK(ig_palette_is_open(pal),
+              "t2a(native-shortcuts): bare ':' opens palette in native mode");
+        ig_palette_close(pal);
+
+        ig_ctx_destroy(ctx);
+    }
+}
+
 int main(void) {
     test_doc_megabyte_and_lines();
     test_doc_editing_ime_clipboard_undo();
@@ -5083,6 +5398,7 @@ int main(void) {
     test_short_names_opt_in_header();
     test_shader_playground_component();
     test_round2_callback_scope_disposal_no_uaf();
+    test_track2a_macos_shortcuts_context_menu_and_web_flags();
 
     printf("test_m3_components: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;

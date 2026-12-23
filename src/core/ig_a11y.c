@@ -50,9 +50,11 @@ void ig_a11y_free_node_strings(ig_ctx_t *ctx, uint32_t node_idx) {
     ig_mem_free(&ctx->alloc, a->label);
     ig_mem_free(&ctx->alloc, a->desc);
     ig_mem_free(&ctx->alloc, a->value_str);
+    ig_mem_free(&ctx->alloc, a->href);
     a->label     = NULL;
     a->desc      = NULL;
     a->value_str = NULL;
+    a->href      = NULL;
 }
 
 void ig_a11y_shutdown_ctx(ig_ctx_t *ctx) {
@@ -148,6 +150,115 @@ void ig_a11y_set_heading_level(ig_ctx_t *ctx, ig_node_t node, uint8_t level) {
     ig_a11y_push_change(ctx, IG_A11Y_CHG_UPDATED, node, ig_node_parent(ctx, node), a->role, a->states);
 }
 
+void ig_a11y_set_href(ig_ctx_t *ctx, ig_node_t node, const char *href) {
+    uint32_t idx = 0u;
+    if (!ig_node_resolve(ctx, node, &idx)) return;
+    const char *v = (href && href[0]) ? href : NULL;
+    ig_node_a11y_t *a = v ? ig_node_a11y_ensure(ctx, idx) : ig_node_a11y_mut_if(ctx, idx);
+    if (!a) return;
+    if (a->href && v && strcmp(a->href, v) == 0) return;
+    if (!a->href && !v) return;
+    ig_mem_free(&ctx->alloc, a->href);
+    a->href = v ? ig_strdup_alloc(&ctx->alloc, v) : NULL;
+    ctx->nodes.dirty[idx] |= IG_DIRTY_A11Y;
+    ig_a11y_push_change(ctx, IG_A11Y_CHG_UPDATED, node, ig_node_parent(ctx, node), a->role, a->states);
+}
+
+const char *ig_a11y_get_href(const ig_ctx_t *ctx, ig_node_t node) {
+    uint32_t idx = 0u;
+    if (!ig_node_resolve(ctx, node, &idx)) return NULL;
+    const ig_node_a11y_t *a = ig_node_a11y_ro(ctx, idx);
+    return (a && a->href && a->href[0]) ? a->href : NULL;
+}
+
+static ig_node_t ig_a11y_find_landmark_rec(const ig_ctx_t *ctx, uint32_t idx, ig_a11y_role_t role) {
+    const ig_nodes_soa_t *n = &ctx->nodes;
+    if (!n->alive[idx] || ig_node_is_display_hidden(ctx, idx)) return IG_NODE_NULL;
+    if (ig_node_a11y_states(ctx, idx) & IG_A11Y_STATE_HIDDEN) return IG_NODE_NULL;
+    if (n->style_hot[idx].opacity <= 0.001f) return IG_NODE_NULL;
+    if (ig_node_a11y_role(ctx, idx) == role) return ig_node_from_idx(ctx, idx);
+    for (uint32_t c = n->first_child[idx]; c != IG_INVALID_IDX; c = n->next_sib[c]) {
+        ig_node_t f = ig_a11y_find_landmark_rec(ctx, c, role);
+        if (!ig_node_is_null(f)) return f;
+    }
+    return IG_NODE_NULL;
+}
+
+ig_node_t ig_a11y_find_landmark(const ig_ctx_t *ctx, ig_win_t win, ig_a11y_role_t landmark_role) {
+    uint32_t widx = 0u, ridx = 0u;
+    if (!ig_win_resolve(ctx, win, &widx)) return IG_NODE_NULL;
+    if (!ig_node_resolve(ctx, ctx->wins.root[widx], &ridx)) return IG_NODE_NULL;
+    return ig_a11y_find_landmark_rec(ctx, ridx, landmark_role);
+}
+
+static bool ig_a11y_node_has_click_listener(const ig_ctx_t *ctx, uint32_t idx) {
+    for (uint32_t l = ctx->nodes.ev_head[idx]; l != IG_INVALID_IDX; l = ctx->listeners[l].next) {
+        if (ctx->listeners[l].alive && ctx->listeners[l].type == IG_EV_CLICK) return true;
+    }
+    return false;
+}
+
+bool ig_a11y_perform_action(ig_ctx_t *ctx, ig_node_t node, ig_a11y_action_t action) {
+    uint32_t idx = 0u;
+    if (!ig_node_resolve(ctx, node, &idx)) return false;
+    if (!ig_node_is_effectively_visible(ctx, node)) return false;
+
+    uint32_t states = ig_node_a11y_states(ctx, idx);
+    if ((states & IG_A11Y_STATE_DISABLED) != 0u) return false;
+
+    if (action == IG_A11Y_ACTION_SCROLL_INTO_VIEW) {
+        (void)ig_node_scroll_into_view(ctx, node, NULL);
+        return true;
+    }
+
+    if (action == IG_A11Y_ACTION_FOCUS) {
+        if ((states & IG_A11Y_STATE_FOCUSABLE) == 0u) return false;
+        ig_focus_enter_keyboard_mode(ctx);
+        ig_focus_set(ctx, node);
+        return true;
+    }
+
+    if (action == IG_A11Y_ACTION_ACTIVATE) {
+        ig_win_t win = ig_node_window(ctx, node);
+        ig_a11y_role_t role = ig_node_a11y_role(ctx, idx);
+        (void)ig_node_scroll_into_view(ctx, node, NULL);
+        if ((states & IG_A11Y_STATE_FOCUSABLE) != 0u) {
+            ig_focus_enter_keyboard_mode(ctx);
+            ig_focus_set(ctx, node);
+        }
+        if (role == IG_A11Y_ROLE_TEXTBOX) return true;
+        if (!ig_node_resolve(ctx, node, &idx)) return true;
+
+        ig_rect_t rc = ctx->nodes.layout_out[idx].rect;
+        const char *href = ig_a11y_get_href(ctx, node);
+        bool had_click_l = ig_a11y_node_has_click_listener(ctx, idx);
+
+        ig_ev_t clk;
+        memset(&clk, 0, sizeof(clk));
+        clk.win         = win;
+        clk.type        = IG_EV_CLICK;
+        clk.target      = node;
+        clk.x           = rc.x + rc.w * 0.5f;
+        clk.y           = rc.y + rc.h * 0.5f;
+        clk.local_x     = rc.w * 0.5f;
+        clk.local_y     = rc.h * 0.5f;
+        clk.button      = IG_MOUSE_LEFT;
+        clk.click_count = 1u;
+        clk.time_ms     = (uint64_t)ig_now_ms_f64(ctx);
+        ig_event_dispatch(ctx, &clk);
+
+        if (!clk.prevent_default && !had_click_l && href && href[0]) {
+            if ((href[0] == '#' || href[0] == '/') && ctx->router_go) {
+                ctx->router_go(ctx, href);
+            } else {
+                (void)ig_open_url(ctx, href);
+            }
+        }
+        return true;
+    }
+    return false;
+}
+
 bool ig_a11y_get_info(const ig_ctx_t *ctx, ig_node_t node, ig_a11y_info_t *out) {
     uint32_t idx = 0u;
     if (!out || !ig_node_resolve(ctx, node, &idx)) return false;
@@ -159,6 +270,7 @@ bool ig_a11y_get_info(const ig_ctx_t *ctx, ig_node_t node, ig_a11y_info_t *out) 
     out->label         = (a && a->label) ? a->label : (txt ? txt : "");
     out->description   = (a && a->desc) ? a->desc : "";
     out->value_str     = (a && a->value_str) ? a->value_str : "";
+    out->href          = (a && a->href) ? a->href : "";
     out->value_num     = a ? a->value_num : 0.0f;
     out->value_min     = a ? a->value_min : 0.0f;
     out->value_max     = a ? a->value_max : 0.0f;
@@ -206,6 +318,11 @@ const char *ig_a11y_role_name(ig_a11y_role_t role) {
         case IG_A11Y_ROLE_COMBOBOX:    return "combobox";
         case IG_A11Y_ROLE_TOOLTIP:     return "tooltip";
         case IG_A11Y_ROLE_SEPARATOR:   return "separator";
+        case IG_A11Y_ROLE_MAIN:        return "main";
+        case IG_A11Y_ROLE_NAVIGATION:  return "navigation";
+        case IG_A11Y_ROLE_BANNER:      return "banner";
+        case IG_A11Y_ROLE_CONTENTINFO: return "contentinfo";
+        case IG_A11Y_ROLE_SEARCH:      return "search";
         case IG_A11Y_ROLE_NONE:
         default:                        return "none";
     }
@@ -1495,6 +1612,13 @@ static void ig_a11y_dump_node_rec(const ig_ctx_t *ctx, uint32_t idx, ig_str_buf_
              (double)r.x, (double)r.y, (double)r.w, (double)r.h);
     ig_str_buf_append_cstr(out, buf);
     ig_json_append_escaped(out, label);
+    {
+        const ig_node_a11y_t *a = ig_node_a11y_ro(ctx, idx);
+        if (a && a->href && a->href[0]) {
+            ig_str_buf_append_cstr(out, ",\"href\":");
+            ig_json_append_escaped(out, a->href);
+        }
+    }
     ig_str_buf_append_cstr(out, ",\"children\":[");
 
     bool first = true;

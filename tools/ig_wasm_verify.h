@@ -244,7 +244,9 @@ static bool wv_role_is_interactive_or_landmark(const char *r) {
            strcmp(r, "menuitem") == 0 || strcmp(r, "treeitem") == 0 ||
            strcmp(r, "combobox") == 0 || strcmp(r, "region") == 0 ||
            strcmp(r, "toolbar") == 0 || strcmp(r, "dialog") == 0 ||
-           strcmp(r, "heading") == 0;
+           strcmp(r, "heading") == 0 || strcmp(r, "main") == 0 ||
+           strcmp(r, "navigation") == 0 || strcmp(r, "banner") == 0 ||
+           strcmp(r, "contentinfo") == 0 || strcmp(r, "search") == 0;
 }
 
 static bool wv_roles_compatible(const char *native_r, const char *dom_r) {
@@ -453,8 +455,17 @@ static bool wv_parse_dom_snapshot(const char *json, int vp_w, int vp_h, wv_dom_s
 
                 if (!hidden) {
                     const char *norm_role = role;
-                    if (!role[0] && strcmp(tag, "SPAN") == 0) norm_role = "text";
-                    else if (strcmp(role, "img") == 0) norm_role = "image";
+                    if (!role[0]) {
+                        if (strcmp(tag, "SPAN") == 0) norm_role = "text";
+                        else if (strcmp(tag, "BUTTON") == 0) norm_role = "button";
+                        else if (strcmp(tag, "A") == 0) norm_role = "link";
+                        else if (tag[0] == 'H' && tag[1] >= '1' && tag[1] <= '6' && tag[2] == '\0') norm_role = "heading";
+                        else if (strcmp(tag, "MAIN") == 0) norm_role = "main";
+                        else if (strcmp(tag, "NAV") == 0) norm_role = "navigation";
+                        else if (strcmp(tag, "HEADER") == 0) norm_role = "banner";
+                        else if (strcmp(tag, "FOOTER") == 0) norm_role = "contentinfo";
+                        else if (strcmp(tag, "SEARCH") == 0) norm_role = "search";
+                    } else if (strcmp(role, "img") == 0) norm_role = "image";
                     else if (strcmp(role, "status") == 0) norm_role = "alert";
                     if (norm_role[0]) {
                         (void)wv_nodes_push(&out->nodes, norm_role, label,
@@ -1745,7 +1756,8 @@ static void *wv_chromium_webgl2_thread(void *arg) {
                  t->width, t->height, t->dpr, t->mobile ? "true" : "false");
         (void)wv_cdp_send_cmd(&ws, next_id++, t->session_id, "Emulation.setDeviceMetricsOverride", metrics);
         (void)wv_cdp_send_cmd(&ws, next_id++, t->session_id, "Emulation.setEmulatedMedia",
-                              "{\"features\":[{\"name\":\"prefers-reduced-motion\",\"value\":\"reduce\"}]}");
+                              "{\"features\":[{\"name\":\"prefers-reduced-motion\",\"value\":\"reduce\"},"
+                              "{\"name\":\"prefers-color-scheme\",\"value\":\"dark\"}]}");
 
         char nav[256];
         snprintf(nav, sizeof(nav), "{\"url\":\"http://127.0.0.1:%u/?renderer=webgl2\"}",
@@ -2094,7 +2106,8 @@ static void *wv_chromium_webgpu_thread(void *arg) {
         (void)wv_cdp_send_cmd(&ws, next_id++, sid, "Emulation.setDeviceMetricsOverride",
                               "{\"width\":1280,\"height\":720,\"deviceScaleFactor\":1.0,\"mobile\":false}");
         (void)wv_cdp_send_cmd(&ws, next_id++, sid, "Emulation.setEmulatedMedia",
-                              "{\"features\":[{\"name\":\"prefers-reduced-motion\",\"value\":\"reduce\"}]}");
+                              "{\"features\":[{\"name\":\"prefers-reduced-motion\",\"value\":\"reduce\"},"
+                              "{\"name\":\"prefers-color-scheme\",\"value\":\"dark\"}]}");
         char nav[256];
         snprintf(nav, sizeof(nav), "{\"url\":\"http://127.0.0.1:%u/?renderer=webgpu\"}",
                  (unsigned)ctx->http_port);

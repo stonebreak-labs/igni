@@ -46,6 +46,11 @@ const A11Y_ROLES = [
   "combobox",    // 30 COMBOBOX
   "tooltip",     // 31 TOOLTIP
   "separator",   // 32 SEPARATOR
+  "main",        // 33 MAIN
+  "navigation",  // 34 NAVIGATION
+  "banner",      // 35 BANNER
+  "contentinfo", // 36 CONTENTINFO
+  "search",      // 37 SEARCH
 ];
 
 const A11Y_STATE_FOCUSABLE = 1 << 0;
@@ -67,25 +72,95 @@ const A11Y_DISABLED_ALLOWED = new Set([
   "group", "radiogroup", "tablist", "menu", "toolbar", "tree", "grid", "listbox",
 ]);
 
+const A11Y_NATIVE_TAGS = {
+  button: "button",
+  main: "main",
+  navigation: "nav",
+  banner: "header",
+  contentinfo: "footer",
+  search: "search",
+};
+
+function sanitizeHref(raw) {
+  if (!raw || typeof raw !== "string") return "";
+  const s = raw.trim();
+  if (!s) return "";
+  if (/^https?:\/\/[^\s"'<>`\\]+$/.test(s)) return s;
+  if (/^mailto:[^\s@"'<>`\\?]+@[^\s@"'<>`\\?.]+(?:\.[^\s@"'<>`\\?.]+)+(?:\?[^\s"'<>`\\]*)?$/.test(s)) return s;
+  if (/^#[^\s"'<>`\\]*$/.test(s)) return s;
+  if (/^\/(?!\/)[^\s"'<>`\\]*$/.test(s)) return s;
+  return "";
+}
+
+function setAttrIfChanged(el, name, val) {
+  if (val === null || val === undefined || val === "") {
+    if (el.hasAttribute(name)) el.removeAttribute(name);
+  } else {
+    const s = String(val);
+    if (el.getAttribute(name) !== s) el.setAttribute(name, s);
+  }
+}
+
 class AriaBridge {
-  constructor(canvas, rootEl) {
+  constructor(canvas, rootEl, mainEl, callbacks) {
     this.canvas = canvas;
     this.root = rootEl;
+    this.mainEl = mainEl || null;
+    this.callbacks = callbacks || {};
     this.staged = [];
     this.stagedById = new Map();
+    this.domByKey = new Map();
     this.liveIds = new Set();
     this.pendingFocus = 0;
+    this.pendingKbMode = false;
+    this.lastFocusId = 0;
+    this.lastKbMode = false;
+    this.syncingFocus = false;
     this.synthSeq = 1;
+    this.bootAnnounced = false;
+    this.lastAnnouncedTitle = "";
+
+    const annParent = (mainEl || (rootEl && rootEl.parentElement) || document.body);
+    let ann = document.getElementById("ig-a11y-announcer");
+    if (!ann && annParent) {
+      ann = document.createElement("div");
+      ann.id = "ig-a11y-announcer";
+      ann.setAttribute("role", "status");
+      ann.setAttribute("aria-live", "polite");
+      ann.setAttribute("aria-atomic", "true");
+      ann.style.cssText =
+        "position:fixed;left:0;top:0;width:1px;height:1px;opacity:0;pointer-events:none;" +
+        "overflow:hidden;clip-path:inset(50%);margin:0;padding:0;border:0;";
+      annParent.appendChild(ann);
+    }
+    this.announcer = ann;
   }
 
-  begin(focusedRaw) {
+  announce(title) {
+    const t = (title || "").trim();
+    if (!t) return;
+    if (!this.bootAnnounced) {
+      this.bootAnnounced = true;
+      this.lastAnnouncedTitle = t;
+      return;
+    }
+    if (t === this.lastAnnouncedTitle) return;
+    this.lastAnnouncedTitle = t;
+    if (this.announcer) {
+      this.announcer.textContent = "";
+      this.announcer.textContent = t;
+    }
+  }
+
+  begin(focusedRaw, kbMode) {
     this.staged.length = 0;
     this.stagedById.clear();
     this.pendingFocus = focusedRaw >>> 0;
+    this.pendingKbMode = Boolean(kbMode);
     this.synthSeq = 1;
   }
 
-  pushNode(nodeRaw, parentRaw, roleIdx, states, headingLevel, valNow, valMin, valMax, label, valStr, x, y, w, h) {
+  pushNode(nodeRaw, parentRaw, roleIdx, states, headingLevel, valNow, valMin, valMax, label, valStr, href, x, y, w, h) {
     const id = nodeRaw >>> 0;
     const parentId = parentRaw >>> 0;
     const role = A11Y_ROLES[roleIdx] || "";
@@ -101,6 +176,7 @@ class AriaBridge {
       valMax,
       label: (label || "").trim(),
       valStr: (valStr || "").trim(),
+      href: sanitizeHref(href),
       x: Number.isFinite(x) ? x : 0,
       y: Number.isFinite(y) ? y : 0,
       w: Number.isFinite(w) ? w : 0,
@@ -136,6 +212,7 @@ class AriaBridge {
       valMax: 0,
       label: label || "",
       valStr: "",
+      href: "",
       x: valid ? x0 : 0,
       y: valid ? y0 : 0,
       w: valid ? (x1 - x0) : 1,
@@ -157,9 +234,12 @@ class AriaBridge {
     const top  = Math.max(0, Math.min(ch - 1, Math.round(oy + rawY)));
     const width  = Math.max(1, Math.min(cw - left, Math.round(rawW)));
     const height = Math.max(1, Math.min(ch - top,  Math.round(rawH)));
-    el.style.cssText =
+    const css =
       `position:fixed;left:${left}px;top:${top}px;width:${width}px;height:${height}px;` +
       `opacity:0;pointer-events:none;overflow:hidden;margin:0;padding:0;border:0;font-size:1px;line-height:1;`;
+    if (el.style.cssText !== css) {
+      el.style.cssText = css;
+    }
   }
 
   _normalizeChildren(list, parentRole, inInteractive) {
@@ -176,7 +256,6 @@ class AriaBridge {
       if (r === "tab" && parentRole !== "tablist") {
         r = node.label ? "button" : "";
       } else if (r === "menuitem" && parentRole !== "menu" && parentRole !== "menubar") {
-        // Keep as menuitem temporarily if sibling menuitems will be grouped below, else demote
         if (parentRole !== "__menu_group__") {
           r = node.label ? "button" : "";
         }
@@ -215,8 +294,6 @@ class AriaBridge {
       const childInInteractive = inInteractive || A11Y_INTERACTIVE.has(r);
       let normKids = [];
       if (node.children.length > 0) {
-        // If a dialog/region/group directly contains menuitem children (e.g. Command Palette / Theme Popover),
-        // group those menuitems inside a semantic role="menu" wrapper!
         const hasDirectMenuItems = (r === "dialog" || r === "region" || r === "group" || r === "") &&
           node.children.some(c => c.role === "menuitem");
         if (hasDirectMenuItems) {
@@ -323,134 +400,299 @@ class AriaBridge {
     return out;
   }
 
-  _buildDomNode(node, ctx) {
+  _acquireElement(key, tag, nodeId) {
+    let el = this.domByKey.get(key);
+    if (!el || el.tagName.toLowerCase() !== tag) {
+      el = document.createElement(tag);
+      if (tag === "button") el.type = "button";
+      if (nodeId) {
+        el.dataset.igNodeId = String(nodeId);
+        el.addEventListener("click", (ev) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          const nid = Number(el.dataset.igNodeId || 0);
+          if (nid && this.callbacks.onActivate) this.callbacks.onActivate(nid);
+        });
+        el.addEventListener("focus", () => {
+          if (this.syncingFocus) return;
+          const nid = Number(el.dataset.igNodeId || 0);
+          if (nid && this.callbacks.onFocus) this.callbacks.onFocus(nid);
+        });
+      }
+    } else if (nodeId && el.dataset.igNodeId !== String(nodeId)) {
+      el.dataset.igNodeId = String(nodeId);
+    }
+    return el;
+  }
+
+  _reconcileChildren(parentEl, desired) {
+    const wantSet = new Set(desired);
+    // Remove stale children not in desired
+    for (let i = parentEl.childNodes.length - 1; i >= 0; i--) {
+      const ch = parentEl.childNodes[i];
+      if (!wantSet.has(ch)) {
+        parentEl.removeChild(ch);
+      }
+    }
+    // Insert/reorder only out-of-place nodes (0 DOM churn when unchanged!)
+    for (let i = 0; i < desired.length; i++) {
+      const target = desired[i];
+      const cur = parentEl.childNodes[i] || null;
+      if (cur !== target) {
+        parentEl.insertBefore(target, cur);
+      }
+    }
+  }
+
+  _reconcileNode(node, parentKey, idxInParent, ctx, nextDomByKey) {
     const r = node.role;
 
     // Plain text leaf (never role="paragraph" + aria-label!)
     if (r === "text" || (r === "" && node.children.length === 0)) {
       if (!node.label) return null;
-      const span = document.createElement("span");
+      const key = node.id ? `n:${node.id}` : `s:${parentKey}:text:${idxInParent}`;
+      const span = this._acquireElement(key, "span", node.id);
+      nextDomByKey.set(key, span);
       if (node.id) {
-        span.id = `ig-node-${node.id}`;
+        setAttrIfChanged(span, "id", `ig-node-${node.id}`);
         this.liveIds.add(node.id);
       }
       this._applyRect(span, node, ctx);
-      span.textContent = node.label;
+      if (span.textContent !== node.label) span.textContent = node.label;
       return span;
     }
 
-    const el = document.createElement("div");
+    let finalRole = r;
+
+    // Landmark uniqueness: unnamed or duplicate region/toolbar/main/banner/contentinfo/nav
+    if (finalRole === "region") {
+      const rk = node.label.toLowerCase();
+      if (!rk || ctx.seenRegions.has(rk)) {
+        finalRole = "group";
+      } else {
+        ctx.seenRegions.add(rk);
+      }
+    } else if (finalRole === "toolbar") {
+      const lbl = node.label || "Toolbar";
+      const tk = lbl.toLowerCase();
+      if (ctx.seenToolbars.has(tk)) {
+        finalRole = "group";
+      } else {
+        ctx.seenToolbars.add(tk);
+        node.label = lbl;
+      }
+    } else if (finalRole === "main") {
+      if (ctx.seenMain) finalRole = "group";
+      else ctx.seenMain = true;
+    } else if (finalRole === "banner") {
+      if (ctx.seenBanner) finalRole = "group";
+      else ctx.seenBanner = true;
+    } else if (finalRole === "contentinfo") {
+      if (ctx.seenContentInfo) finalRole = "group";
+      else ctx.seenContentInfo = true;
+    }
+
+    // Choose native semantic HTML tag where applicable
+    let tag = "div";
+    let implicitRole = "";
+    if (finalRole === "heading") {
+      const lvl = Math.max(1, Math.min(6, node.effectiveHeadingLevel || 2));
+      tag = `h${lvl}`;
+      implicitRole = "heading";
+    } else if (finalRole === "link" && node.href) {
+      tag = "a";
+      implicitRole = "link";
+    } else if (A11Y_NATIVE_TAGS[finalRole]) {
+      tag = A11Y_NATIVE_TAGS[finalRole];
+      implicitRole = finalRole;
+    }
+
+    const key = node.id ? `n:${node.id}` : `s:${parentKey}:${finalRole || "box"}:${idxInParent}`;
+    const el = this._acquireElement(key, tag, node.id);
+    nextDomByKey.set(key, el);
+
     if (node.id) {
-      el.id = `ig-node-${node.id}`;
+      setAttrIfChanged(el, "id", `ig-node-${node.id}`);
       this.liveIds.add(node.id);
     }
     this._applyRect(el, node, ctx);
 
-    let finalRole = r;
-
-    // Landmark uniqueness: unnamed or duplicate region/toolbar -> group
-    if (finalRole === "region") {
-      const key = node.label.toLowerCase();
-      if (!key || ctx.seenRegions.has(key)) {
-        finalRole = "group";
-      } else {
-        ctx.seenRegions.add(key);
-      }
-    } else if (finalRole === "toolbar") {
-      const lbl = node.label || "Toolbar";
-      const key = lbl.toLowerCase();
-      if (ctx.seenToolbars.has(key)) {
-        finalRole = "group";
-      } else {
-        ctx.seenToolbars.add(key);
-        node.label = lbl;
-      }
-    }
-
     // Alert -> status/polite live region
     if (finalRole === "alert") {
-      el.setAttribute("role", "status");
-      el.setAttribute("aria-live", "polite");
-      el.textContent = node.label;
+      setAttrIfChanged(el, "role", "status");
+      setAttrIfChanged(el, "aria-live", "polite");
+      if (el.textContent !== node.label) el.textContent = node.label;
       return el;
     }
 
-    if (finalRole) {
-      el.setAttribute("role", finalRole);
+    // Role attribute (omit redundant explicit role on native HTML5 semantic elements)
+    if (finalRole && finalRole !== implicitRole) {
+      setAttrIfChanged(el, "role", finalRole);
+    } else if (finalRole === "search" && tag === "search") {
+      setAttrIfChanged(el, "role", "search");
+    } else {
+      setAttrIfChanged(el, "role", null);
     }
 
-    // Heading: aria-level (1..6) + textContent
+    // Native <a href="...">
+    if (tag === "a" && node.href) {
+      setAttrIfChanged(el, "href", node.href);
+    } else {
+      setAttrIfChanged(el, "href", null);
+    }
+
+    // Heading: native <h1>..<h6> with textContent
     if (finalRole === "heading") {
-      el.setAttribute("aria-level", String(node.effectiveHeadingLevel || 2));
-      el.textContent = node.label;
+      setAttrIfChanged(el, "aria-level", null);
+      setAttrIfChanged(el, "aria-label", null);
+      if (el.textContent !== node.label) el.textContent = node.label;
       return el;
+    }
+
+    // Make focusable/interactive elements programmatically focusable without entering sequential Tab order
+    const wantTabIndex = Boolean((node.states & A11Y_STATE_FOCUSABLE) || A11Y_INTERACTIVE.has(finalRole));
+    if (wantTabIndex) {
+      setAttrIfChanged(el, "tabindex", "-1");
+    } else {
+      setAttrIfChanged(el, "tabindex", null);
     }
 
     // Role-specific required ARIA attributes
     if (finalRole === "checkbox" || finalRole === "switch" || finalRole === "radio") {
       const checked = (node.states & (A11Y_STATE_CHECKED | A11Y_STATE_SELECTED)) !== 0;
-      el.setAttribute("aria-checked", checked ? "true" : "false");
-    } else if (finalRole === "tab") {
+      setAttrIfChanged(el, "aria-checked", checked ? "true" : "false");
+    } else {
+      setAttrIfChanged(el, "aria-checked", null);
+    }
+
+    if (finalRole === "tab") {
       const selected = (node.states & A11Y_STATE_SELECTED) !== 0;
-      el.setAttribute("aria-selected", selected ? "true" : "false");
-    } else if (finalRole === "slider" || finalRole === "progressbar") {
+      setAttrIfChanged(el, "aria-selected", selected ? "true" : "false");
+    } else {
+      setAttrIfChanged(el, "aria-selected", null);
+    }
+
+    if (finalRole === "slider" || finalRole === "progressbar") {
       const mn = Number.isFinite(node.valMin) ? node.valMin : 0;
       const mx = (Number.isFinite(node.valMax) && node.valMax > mn) ? node.valMax : (mn + 100);
       const nw = Number.isFinite(node.valNow) ? Math.min(mx, Math.max(mn, node.valNow)) : mn;
-      el.setAttribute("aria-valuemin", String(Math.round(mn * 100) / 100));
-      el.setAttribute("aria-valuemax", String(Math.round(mx * 100) / 100));
-      el.setAttribute("aria-valuenow", String(Math.round(nw * 100) / 100));
-    } else if (finalRole === "combobox") {
+      setAttrIfChanged(el, "aria-valuemin", String(Math.round(mn * 100) / 100));
+      setAttrIfChanged(el, "aria-valuemax", String(Math.round(mx * 100) / 100));
+      setAttrIfChanged(el, "aria-valuenow", String(Math.round(nw * 100) / 100));
+    } else {
+      setAttrIfChanged(el, "aria-valuemin", null);
+      setAttrIfChanged(el, "aria-valuemax", null);
+      setAttrIfChanged(el, "aria-valuenow", null);
+    }
+
+    if (finalRole === "combobox") {
       const expanded = (node.states & A11Y_STATE_EXPANDED) !== 0;
-      el.setAttribute("aria-expanded", expanded ? "true" : "false");
+      setAttrIfChanged(el, "aria-expanded", expanded ? "true" : "false");
+      const lbKey = `aux:cb:${node.id || node.synthId}`;
       const lbId = `ig-cb-list-${node.id || node.synthId}`;
-      el.setAttribute("aria-controls", lbId);
-      const lb = document.createElement("div");
-      lb.id = lbId;
-      lb.setAttribute("role", "listbox");
-      lb.setAttribute("aria-label", `${node.label || "Select"} options`);
+      setAttrIfChanged(el, "aria-controls", lbId);
+      const lb = this._acquireElement(lbKey, "div", 0);
+      nextDomByKey.set(lbKey, lb);
+      setAttrIfChanged(lb, "id", lbId);
+      setAttrIfChanged(lb, "role", "listbox");
+      setAttrIfChanged(lb, "aria-label", `${node.label || "Select"} options`);
       lb.hidden = true;
       ctx.auxElements.push(lb);
-    } else if (finalRole === "dialog") {
-      if (node.states & A11Y_STATE_MODAL) {
-        el.setAttribute("aria-modal", "true");
-      }
-    } else if (finalRole === "button") {
-      if (node.states & A11Y_STATE_PRESSED) {
-        el.setAttribute("aria-pressed", "true");
-      }
+    } else {
+      setAttrIfChanged(el, "aria-expanded", null);
+      setAttrIfChanged(el, "aria-controls", null);
+    }
+
+    if (finalRole === "dialog" && (node.states & A11Y_STATE_MODAL)) {
+      setAttrIfChanged(el, "aria-modal", "true");
+      ctx.modalElements.push(el);
+    } else {
+      setAttrIfChanged(el, "aria-modal", null);
+    }
+
+    if (finalRole === "button" && (node.states & A11Y_STATE_PRESSED)) {
+      setAttrIfChanged(el, "aria-pressed", "true");
+    } else {
+      setAttrIfChanged(el, "aria-pressed", null);
     }
 
     if ((node.states & A11Y_STATE_DISABLED) && A11Y_DISABLED_ALLOWED.has(finalRole)) {
-      el.setAttribute("aria-disabled", "true");
+      setAttrIfChanged(el, "aria-disabled", "true");
+    } else {
+      setAttrIfChanged(el, "aria-disabled", null);
     }
 
-    // Accessible name vs child content
     const hasKids = node.children.length > 0;
     if (finalRole === "cell" || finalRole === "columnheader" || finalRole === "listitem") {
+      setAttrIfChanged(el, "aria-label", null);
       if (hasKids) {
-        for (const ch of node.children) {
-          const domCh = this._buildDomNode(ch, ctx);
-          if (domCh) el.appendChild(domCh);
+        const childDoms = [];
+        for (let i = 0; i < node.children.length; i++) {
+          const domCh = this._reconcileNode(node.children[i], key, i, ctx, nextDomByKey);
+          if (domCh) childDoms.push(domCh);
         }
-      } else if (node.label) {
-        el.textContent = node.label;
+        this._reconcileChildren(el, childDoms);
+      } else {
+        if (el.textContent !== node.label) el.textContent = node.label;
       }
       return el;
     }
 
-    if (node.label && finalRole) {
-      el.setAttribute("aria-label", node.label);
-    }
-    if (finalRole === "textbox" && node.valStr && !hasKids) {
-      el.textContent = node.valStr;
+    // Leaf native <button> / <a href> use textContent (natural screen-reader name, no redundant aria-label)
+    if (!hasKids && (tag === "button" || tag === "a") && node.label) {
+      setAttrIfChanged(el, "aria-label", null);
+      if (el.textContent !== node.label) el.textContent = node.label;
+      return el;
     }
 
-    for (const ch of node.children) {
-      const domCh = this._buildDomNode(ch, ctx);
-      if (domCh) el.appendChild(domCh);
+    if (node.label && finalRole) {
+      setAttrIfChanged(el, "aria-label", node.label);
+    } else {
+      setAttrIfChanged(el, "aria-label", null);
     }
+
+    if (finalRole === "textbox" && !hasKids) {
+      if (el.textContent !== node.valStr) el.textContent = node.valStr;
+      return el;
+    }
+
+    const childDoms = [];
+    for (let i = 0; i < node.children.length; i++) {
+      const domCh = this._reconcileNode(node.children[i], key, i, ctx, nextDomByKey);
+      if (domCh) childDoms.push(domCh);
+    }
+    this._reconcileChildren(el, childDoms);
     return el;
+  }
+
+  _syncModalIsolation(modalElements) {
+    // Reset any prior inert/aria-hidden markers across root children
+    const resetSubtree = (container) => {
+      for (const ch of container.children) {
+        if (ch.inert) ch.inert = false;
+        if (ch.getAttribute("aria-hidden") === "true") ch.removeAttribute("aria-hidden");
+      }
+    };
+    if (!modalElements || modalElements.length === 0) {
+      resetSubtree(this.root);
+      return;
+    }
+    const activeModal = modalElements[modalElements.length - 1];
+    // Walk from activeModal up to this.root, marking all non-ancestor siblings inert + aria-hidden
+    let cur = activeModal;
+    while (cur && cur !== this.root && cur.parentElement) {
+      const parent = cur.parentElement;
+      for (const sib of parent.children) {
+        if (sib === cur) {
+          if (sib.inert) sib.inert = false;
+          if (sib.getAttribute("aria-hidden") === "true") sib.removeAttribute("aria-hidden");
+        } else {
+          sib.inert = true;
+          sib.setAttribute("aria-hidden", "true");
+        }
+      }
+      cur = parent;
+    }
   }
 
   end() {
@@ -499,37 +741,65 @@ class AriaBridge {
     const ctx = {
       seenRegions: new Set(),
       seenToolbars: new Set(),
+      seenMain: false,
+      seenBanner: false,
+      seenContentInfo: false,
       auxElements: [],
+      modalElements: [],
       canvasLeft: cRect.left || 0,
       canvasTop: cRect.top || 0,
       canvasWidth: cRect.width || window.innerWidth || 1280,
       canvasHeight: cRect.height || window.innerHeight || 800,
     };
     this.liveIds.clear();
-    const frag = document.createDocumentFragment();
+    const nextDomByKey = new Map();
+    const topDoms = [];
+
     if (!hasH1) {
-      const h1 = document.createElement("h1");
-      h1.id = "ig-page-h1";
-      h1.textContent = document.title || "Igni";
+      const h1 = this._acquireElement("aux:page-h1", "h1", 0);
+      nextDomByKey.set("aux:page-h1", h1);
+      setAttrIfChanged(h1, "id", "ig-page-h1");
+      const ttl = document.title || "Igni";
+      if (h1.textContent !== ttl) h1.textContent = ttl;
       this._applyRect(h1, { x: 0, y: 0, w: 1, h: 1 }, ctx);
-      frag.appendChild(h1);
+      topDoms.push(h1);
     }
-    for (const r of tree) {
-      const dom = this._buildDomNode(r, ctx);
-      if (dom) frag.appendChild(dom);
+    for (let i = 0; i < tree.length; i++) {
+      const dom = this._reconcileNode(tree[i], "root", i, ctx, nextDomByKey);
+      if (dom) topDoms.push(dom);
     }
     for (const aux of ctx.auxElements) {
-      frag.appendChild(aux);
+      topDoms.push(aux);
     }
 
-    this.root.replaceChildren(frag);
-    this.setFocus(this.pendingFocus);
+    this._reconcileChildren(this.root, topDoms);
+    this.domByKey = nextDomByKey;
+
+    // Avoid duplicate <main> landmark when app emits explicit IG_A11Y_ROLE_MAIN
+    if (this.mainEl && this.mainEl.tagName.toLowerCase() !== "main") {
+      setAttrIfChanged(this.mainEl, "role", ctx.seenMain ? null : "main");
+    }
+
+    this._syncModalIsolation(ctx.modalElements);
+    this.setFocus(this.pendingFocus, this.pendingKbMode);
   }
 
-  setFocus(focusedRaw) {
+  setFocus(focusedRaw, kbMode) {
     const id = focusedRaw >>> 0;
+    this.lastFocusId = id;
+    this.lastKbMode = Boolean(kbMode);
     if (id !== 0 && this.liveIds.has(id)) {
-      this.canvas.setAttribute("aria-activedescendant", `ig-node-${id}`);
+      const el = this.domByKey.get(`n:${id}`);
+      if (kbMode && el && typeof el.focus === "function") {
+        this.canvas.removeAttribute("aria-activedescendant");
+        if (document.activeElement !== el) {
+          this.syncingFocus = true;
+          try { el.focus({ preventScroll: true }); } catch { try { el.focus(); } catch {} }
+          this.syncingFocus = false;
+        }
+      } else {
+        this.canvas.setAttribute("aria-activedescendant", `ig-node-${id}`);
+      }
     } else {
       this.canvas.removeAttribute("aria-activedescendant");
     }
@@ -2023,7 +2293,7 @@ export async function mountIgni(canvas, opts = {}) {
   canvas.style.touchAction = "none";
 
   // Hidden hierarchical WAI-ARIA accessibility mirror synced from C11 core
-  const hostParent = canvas.closest("main") || canvas.parentElement || document.body;
+  const hostParent = document.getElementById("igni-main") || canvas.closest("main") || canvas.parentElement || document.body;
   let a11yRoot = document.getElementById("ig-a11y-root");
   if (!a11yRoot) {
     a11yRoot = document.createElement("div");
@@ -2032,7 +2302,30 @@ export async function mountIgni(canvas, opts = {}) {
     a11yRoot.style.cssText = "position:fixed;inset:0;width:100%;height:100%;pointer-events:none;overflow:hidden;margin:0;padding:0;border:0;";
     hostParent.appendChild(a11yRoot);
   }
-  const a11yBridge = new AriaBridge(canvas, a11yRoot);
+  const skipLink = document.getElementById("ig-skip-to-main");
+  let wasm = null;
+  let scheduleFn = () => {};
+  let inNativeClipboardEvent = false;
+  let clipWriteSeq = 0;
+  let hasUserThemeOverride = false;
+  const storageGet = (k) => { try { return window.localStorage ? window.localStorage.getItem(k) : null; } catch { return null; } };
+  const storageSet = (k, v) => { try { if (window.localStorage) window.localStorage.setItem(k, v); } catch {} };
+  const storageDel = (k) => { try { if (window.localStorage) window.localStorage.removeItem(k); } catch {} };
+
+  const a11yBridge = new AriaBridge(canvas, a11yRoot, document.getElementById("igni-main"), {
+    onActivate: (nodeId) => {
+      if (wasm && wasm.ig_wasm_a11y_activate) {
+        wasm.ig_wasm_a11y_activate(nodeId >>> 0);
+        scheduleFn();
+      }
+    },
+    onFocus: (nodeId) => {
+      if (wasm && wasm.ig_wasm_a11y_focus) {
+        wasm.ig_wasm_a11y_focus(nodeId >>> 0);
+        scheduleFn();
+      }
+    },
+  });
 
   // Visually hidden accessible mobile virtual keyboard proxy (never focused on desktop mice)
   let vkProxy = document.getElementById("ig-vk-proxy");
@@ -2054,7 +2347,6 @@ export async function mountIgni(canvas, opts = {}) {
   }
 
   let atlas = null;
-  let scheduleFn = () => {};
 
   let renderer = null;
   if (!forceGl2) {
@@ -2081,7 +2373,6 @@ export async function mountIgni(canvas, opts = {}) {
   // so no probe or fallback can poison Canvas2D SharedImage state.
   atlas = new GlyphAtlas();
 
-  let wasm = null;
   let mem  = null;
   let studioTableBase = 0;
   const studioTableReserve = 512;
@@ -2486,8 +2777,9 @@ export async function mountIgni(canvas, opts = {}) {
       ig_wasm_js_now_ms: () => performance.now(),
       ig_wasm_js_clipboard_set: (ptr, len) => {
         const str = dec.decode(new Uint8Array(mem.buffer, ptr, len));
+        clipWriteSeq++;
         window.__igniLastClipboard = str;
-        if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+        if (!inNativeClipboardEvent && navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
           navigator.clipboard.writeText(str).catch(() => {});
         }
       },
@@ -2504,13 +2796,19 @@ export async function mountIgni(canvas, opts = {}) {
       },
       ig_wasm_js_set_title: (ptr, len) => {
         const t = dec.decode(new Uint8Array(mem.buffer, ptr, len));
-        if (t) document.title = t;
+        if (t) {
+          document.title = t;
+          a11yBridge.announce(t);
+        }
       },
       ig_wasm_js_router_sync: (urlPtr, urlLen, titlePtr, titleLen, mode, replace) => {
         routerMode = mode | 0;
         const nextUrl = urlLen > 0 ? dec.decode(new Uint8Array(mem.buffer, urlPtr, urlLen)) : (routerMode === 1 ? "/" : "#/");
         const title   = titleLen > 0 ? dec.decode(new Uint8Array(mem.buffer, titlePtr, titleLen)) : "";
-        if (title) document.title = title;
+        if (title) {
+          document.title = title;
+          a11yBridge.announce(title);
+        }
         if (routerMode === 1) {
           const cur = window.location.pathname + window.location.hash;
           if (cur !== nextUrl) {
@@ -2612,22 +2910,28 @@ export async function mountIgni(canvas, opts = {}) {
         return 0;
       },
       ig_wasm_js_open_url: (ptr, len) => {
-        const url = dec.decode(new Uint8Array(mem.buffer, ptr, len));
+        const url = dec.decode(new Uint8Array(mem.buffer, ptr, len)).trim();
         const isHttp = /^https?:\/\/[^\s"'<>`\\]+$/.test(url);
         const isMail = /^mailto:[^\s@"'<>`\\?]+@[^\s@"'<>`\\?.]+(?:\.[^\s@"'<>`\\?.]+)+(?:\?[^\s"'<>`\\]*)?$/.test(url);
-        if (!isHttp && !isMail) return 0;
-        window.__igniLastOpenedUrl = url;
+        const isHash = /^#[^\s"'<>`\\]*$/.test(url);
+        const isRel  = /^\/(?!\/)[^\s"'<>`\\]*$/.test(url);
+        if (!isHttp && !isMail && !isHash && !isRel) return 0;
+        let targetUrl = url;
+        if (isHash || isRel) {
+          try { targetUrl = new URL(url, window.location.href).href; } catch { return 0; }
+        }
+        window.__igniLastOpenedUrl = targetUrl;
         try {
           if (isMail) {
             const a = document.createElement("a");
-            a.href = url;
+            a.href = targetUrl;
             a.style.display = "none";
             document.body.appendChild(a);
             a.click();
             a.remove();
             return 1;
           }
-          window.open(url, "_blank", "noopener,noreferrer");
+          window.open(targetUrl, "_blank", "noopener,noreferrer");
           return 1;
         } catch {
           return 0;
@@ -2645,19 +2949,32 @@ export async function mountIgni(canvas, opts = {}) {
           run.u0, run.v0, run.u1, run.v1, r, g, b, a, stemDark
         );
       },
-      ig_wasm_js_a11y_begin: (focusedRaw) => {
-        a11yBridge.begin(focusedRaw);
+      ig_wasm_js_a11y_begin: (focusedRaw, kbMode) => {
+        a11yBridge.begin(focusedRaw, kbMode);
       },
-      ig_wasm_js_a11y_node: (nodeRaw, parentRaw, role, states, headingLevel, valNow, valMin, valMax, labelPtr, labelLen, valStrPtr, valStrLen, x, y, w, h) => {
-        const label = labelLen > 0 ? dec.decode(new Uint8Array(mem.buffer, labelPtr, labelLen)) : "";
+      ig_wasm_js_a11y_node: (nodeRaw, parentRaw, role, states, headingLevel, valNow, valMin, valMax, labelPtr, labelLen, valStrPtr, valStrLen, hrefPtr, hrefLen, x, y, w, h) => {
+        const label  = labelLen > 0 ? dec.decode(new Uint8Array(mem.buffer, labelPtr, labelLen)) : "";
         const valStr = valStrLen > 0 ? dec.decode(new Uint8Array(mem.buffer, valStrPtr, valStrLen)) : "";
-        a11yBridge.pushNode(nodeRaw, parentRaw, role, states, headingLevel, valNow, valMin, valMax, label, valStr, x, y, w, h);
+        const href   = hrefLen > 0 ? dec.decode(new Uint8Array(mem.buffer, hrefPtr, hrefLen)) : "";
+        a11yBridge.pushNode(nodeRaw, parentRaw, role, states, headingLevel, valNow, valMin, valMax, label, valStr, href, x, y, w, h);
       },
       ig_wasm_js_a11y_end: () => {
         a11yBridge.end();
       },
-      ig_wasm_js_a11y_focus: (focusedRaw) => {
-        a11yBridge.setFocus(focusedRaw);
+      ig_wasm_js_a11y_focus: (focusedRaw, kbMode) => {
+        a11yBridge.setFocus(focusedRaw, kbMode);
+      },
+      ig_wasm_js_on_theme_change: (preset, isDark) => {
+        hasUserThemeOverride = true;
+        storageSet("igni:theme-preset", String(preset >>> 0));
+        if (document.body) {
+          document.body.style.background = isDark ? "#0b0e13" : "#f5f7fa";
+        }
+      },
+      ig_wasm_js_on_zoom_change: (zoom) => {
+        if (!Number.isFinite(zoom)) return;
+        if (Math.abs(zoom - 1.0) < 0.005) storageDel("igni:zoom");
+        else storageSet("igni:zoom", zoom.toFixed(2));
       },
     },
   };
@@ -2780,6 +3097,27 @@ export async function mountIgni(canvas, opts = {}) {
   const rmQuery = window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
   if (rmQuery && wasm.ig_wasm_set_reduced_motion) {
     wasm.ig_wasm_set_reduced_motion(rmQuery.matches ? 1 : 0);
+  }
+  const lightMql = window.matchMedia ? window.matchMedia("(prefers-color-scheme: light)") : null;
+  const savedPresetRaw = storageGet("igni:theme-preset");
+  const savedPreset = savedPresetRaw !== null ? Number.parseInt(savedPresetRaw, 10) : NaN;
+  if (Number.isInteger(savedPreset) && savedPreset >= 0 && savedPreset <= 3 && wasm.ig_wasm_set_preset) {
+    hasUserThemeOverride = true;
+    wasm.ig_wasm_set_preset(savedPreset);
+    if (document.body) {
+      document.body.style.background = (savedPreset === 0 || savedPreset === 1) ? "#0b0e13" : "#f5f7fa";
+    }
+  } else if (lightMql && wasm.ig_wasm_set_color_scheme) {
+    const isDark = !lightMql.matches;
+    wasm.ig_wasm_set_color_scheme(isDark ? 1 : 0);
+    if (document.body) {
+      document.body.style.background = isDark ? "#0b0e13" : "#f5f7fa";
+    }
+  }
+  const savedZoomRaw = storageGet("igni:zoom");
+  const savedZoom = savedZoomRaw !== null ? Number.parseFloat(savedZoomRaw) : NaN;
+  if (Number.isFinite(savedZoom) && savedZoom >= 0.6 && savedZoom <= 2.2 && wasm.ig_wasm_set_zoom) {
+    wasm.ig_wasm_set_zoom(savedZoom);
   }
   if (!wasm.ig_wasm_init(logicalW, logicalH, dpr)) {
     throw new Error("ig_wasm_init failed");
@@ -2957,6 +3295,30 @@ export async function mountIgni(canvas, opts = {}) {
     } else if (rmQuery.addListener) {
       rmQuery.addListener(onRmChange);
     }
+  }
+  if (lightMql && wasm.ig_wasm_set_color_scheme) {
+    const onColorSchemeChange = (ev) => {
+      if (hasUserThemeOverride) return;
+      const isDark = !ev.matches;
+      wasm.ig_wasm_set_color_scheme(isDark ? 1 : 0);
+      if (document.body) {
+        document.body.style.background = isDark ? "#0b0e13" : "#f5f7fa";
+      }
+      schedule();
+    };
+    if (lightMql.addEventListener) {
+      lightMql.addEventListener("change", onColorSchemeChange);
+    } else if (lightMql.addListener) {
+      lightMql.addListener(onColorSchemeChange);
+    }
+  }
+  if (skipLink) {
+    skipLink.addEventListener("click", (ev) => {
+      ev.preventDefault();
+      if (wasm.ig_wasm_skip_to_main) wasm.ig_wasm_skip_to_main();
+      try { canvas.focus({ preventScroll: true }); } catch { canvas.focus(); }
+      schedule();
+    });
   }
 
   let cachedRect = null;
@@ -3178,9 +3540,12 @@ export async function mountIgni(canvas, opts = {}) {
       return;
     }
     const [x, y] = relPos(ev);
+    // Let browser native Back/Forward history own mouse side buttons (3/4) to avoid double-navigation!
+    if (ev.button === 3 || ev.button === 4) return;
     lastInputWasTouch = false;
     if (document.activeElement === vkProxy) vkProxy.blur();
     canvas.focus();
+    if (wasm.ig_wasm_set_mods) wasm.ig_wasm_set_mods(domMods(ev));
     wasm.ig_wasm_pointer_button(x, y, ev.button, 1, performance.now());
     schedule();
   });
@@ -3197,6 +3562,8 @@ export async function mountIgni(canvas, opts = {}) {
       }
       return;
     }
+    if (ev.button === 3 || ev.button === 4) return;
+    if (wasm.ig_wasm_set_mods) wasm.ig_wasm_set_mods(domMods(ev));
     wasm.ig_wasm_pointer_button(x, y, ev.button, 0, performance.now());
     schedule();
   });
@@ -3209,9 +3576,13 @@ export async function mountIgni(canvas, opts = {}) {
     }
   });
 
-  // Prevent synthetic touch-compatibility mousedown from stealing focus away from mobile virtual keyboard proxy
+  // Prevent synthetic touch-compatibility mousedown from stealing focus away from mobile virtual keyboard proxy,
+  // and suppress Linux/Windows middle-click autoscroll icon when middle-clicking a link.
   canvas.addEventListener("mousedown", (ev) => {
     if (lastInputWasTouch && document.activeElement === vkProxy) {
+      ev.preventDefault();
+    }
+    if (ev.button === 1 && wasm.ig_wasm_hovered_href_len && wasm.ig_wasm_hovered_href_len() > 0) {
       ev.preventDefault();
     }
   });
@@ -3291,29 +3662,146 @@ export async function mountIgni(canvas, opts = {}) {
     schedule();
   }, { passive: false });
 
+  // Selective contextmenu pass-through: suppress browser menu ONLY when an Igni node/menu handles it.
   canvas.addEventListener("contextmenu", (ev) => {
+    flushPendingPtr();
+    const [x, y] = relPos(ev);
+    const handled = wasm.ig_wasm_context_menu
+      ? wasm.ig_wasm_context_menu(x, y, domMods(ev), performance.now())
+      : 0;
+    if (handled !== 0) {
+      ev.preventDefault();
+      schedule();
+    }
+  });
+
+  // Synchronous native clipboard bridge (zero permission prompts across Chrome, Firefox/Zen, Safari)
+  const isAppTarget = (t) => {
+    if (!t || t === window || t === document || t === document.body || t === document.documentElement) return true;
+    if (t === canvas || t === vkProxy || t === a11yRoot) return true;
+    return Boolean(a11yRoot && a11yRoot.contains(t));
+  };
+  const readWasmClipboardText = () => {
+    if (!wasm.ig_wasm_clipboard_read_ptr || !wasm.ig_wasm_clipboard_read_len) return "";
+    const ptr = wasm.ig_wasm_clipboard_read_ptr();
+    const len = wasm.ig_wasm_clipboard_read_len();
+    if (!ptr || len === 0) return "";
+    return dec.decode(new Uint8Array(mem.buffer, ptr, len));
+  };
+  let lastKeyCopyMs = -1000;
+  let lastKeyCopyWrote = false;
+  let lastKeyCutMs = -1000;
+  let lastKeyCutWrote = false;
+
+  window.addEventListener("paste", (ev) => {
+    if (!isAppTarget(ev.target)) return;
+    const text = ev.clipboardData ? ev.clipboardData.getData("text/plain") : "";
+    const bytes = enc.encode(text || "");
+    if (wasm.ig_wasm_clipboard_alloc && wasm.ig_wasm_clipboard_set_incoming) {
+      if (bytes.length > 0) {
+        const ptr = wasm.ig_wasm_clipboard_alloc(bytes.length);
+        if (ptr) {
+          new Uint8Array(mem.buffer, ptr, bytes.length).set(bytes);
+          wasm.ig_wasm_clipboard_set_incoming(ptr, bytes.length);
+        }
+      } else {
+        wasm.ig_wasm_clipboard_set_incoming(0, 0);
+      }
+    }
+    if (ev.target === vkProxy) vkProxy.value = "";
+    const now = performance.now();
+    wasm.ig_wasm_key(0x100 + 0x76, 2, 1, 0, 0, now);
+    wasm.ig_wasm_key(0x100 + 0x76, 2, 0, 0, 0, now);
     ev.preventDefault();
+    schedule();
+  });
+
+  window.addEventListener("copy", (ev) => {
+    if (!isAppTarget(ev.target)) return;
+    const now = performance.now();
+    let wrote = (now - lastKeyCopyMs <= 50) && lastKeyCopyWrote;
+    if (now - lastKeyCopyMs > 50) {
+      const seqBefore = clipWriteSeq;
+      inNativeClipboardEvent = true;
+      wasm.ig_wasm_key(0x100 + 0x63, 2, 1, 0, 0, now);
+      wasm.ig_wasm_key(0x100 + 0x63, 2, 0, 0, 0, now);
+      inNativeClipboardEvent = false;
+      wrote = clipWriteSeq !== seqBefore;
+    }
+    if (wrote && ev.clipboardData) {
+      ev.clipboardData.setData("text/plain", readWasmClipboardText());
+      ev.preventDefault();
+    }
+    schedule();
+  });
+
+  window.addEventListener("cut", (ev) => {
+    if (!isAppTarget(ev.target)) return;
+    const now = performance.now();
+    let wrote = (now - lastKeyCutMs <= 50) && lastKeyCutWrote;
+    if (now - lastKeyCutMs > 50) {
+      const seqBefore = clipWriteSeq;
+      inNativeClipboardEvent = true;
+      wasm.ig_wasm_key(0x100 + 0x78, 2, 1, 0, 0, now);
+      wasm.ig_wasm_key(0x100 + 0x78, 2, 0, 0, 0, now);
+      inNativeClipboardEvent = false;
+      wrote = clipWriteSeq !== seqBefore;
+    }
+    if (wrote && ev.clipboardData) {
+      ev.clipboardData.setData("text/plain", readWasmClipboardText());
+      ev.preventDefault();
+    }
+    schedule();
   });
 
   window.addEventListener("keydown", (ev) => {
+    if (skipLink && ev.target === skipLink) return;
+    if (!isAppTarget(ev.target)) return;
     const k = mapDomKey(ev);
     const m = domMods(ev);
+    const keyLower = (ev.key && ev.key.length === 1) ? ev.key.toLowerCase() : "";
+    const hasPrimary = (m & (2 | 8)) !== 0;
+
     // When mobile virtual keyboard proxy is focused, let beforeinput/input/compositionend own text & Backspace/Enter
     if (ev.target === vkProxy) {
       if (vkComposing || ev.isComposing || ev.key === "Unidentified" || ev.keyCode === 229) return;
       if (!(m & (2 | 4 | 8)) && ((ev.key && ev.key.length === 1) || k === 5 || k === 6 || k === 2)) return;
     }
-    if ((m & 2) && k === 2) ev.preventDefault(); // Ctrl+Enter -> Studio Compile & Run
-    if ((m & 2) && !(m & 1) && (ev.key === "k" || ev.key === "K" || ev.key === "j" || ev.key === "J")) {
+
+    // Native clipboard chords: never preventDefault so browser fires synchronous paste/copy/cut!
+    if (hasPrimary && !(m & 4) && !(m & 1)) {
+      if (keyLower === "v") {
+        // Defer to synchronous native "paste" event so external system clipboard is read with 0 prompts
+        return;
+      }
+      if (keyLower === "c" || keyLower === "x") {
+        const now = performance.now();
+        const seqBefore = clipWriteSeq;
+        wasm.ig_wasm_key(k, m, 1, 0, 0, now);
+        const wrote = clipWriteSeq !== seqBefore;
+        if (keyLower === "c") { lastKeyCopyMs = now; lastKeyCopyWrote = wrote; }
+        else                  { lastKeyCutMs  = now; lastKeyCutWrote  = wrote; }
+        schedule();
+        return;
+      }
+    }
+
+    if (hasPrimary && k === 2) ev.preventDefault(); // Ctrl/Cmd+Enter -> submit / Studio Compile & Run
+    if (hasPrimary && !(m & 1) && !(m & 4) && keyLower === "k") {
+      ev.preventDefault(); // Ctrl/Cmd+K -> Command Palette (never hijack Ctrl+J Downloads!)
+    }
+    if ((m & 4) && (m & 1) && !hasPrimary && keyLower === "i") {
+      ev.preventDefault(); // Alt+Shift+I -> Web Element Inspector (leaves Ctrl+Shift+I for DevTools!)
+    }
+    if (hasPrimary && !(m & 1) && !(m & 4) && keyLower === "a") {
+      ev.preventDefault(); // Prevent selecting hidden 1px #ig-a11y-root mirror nodes
+    }
+    // Option 1 (Core-First Crisp Zoom): intercept Ctrl/Cmd++ and Ctrl/Cmd+- directly;
+    // Ctrl/Cmd+0 conditionally prevents default via WASM bit 1 when Igni zoom != 100% (never traps saved browser zoom).
+    if (hasPrimary && !(m & 4) && (k === 15 || k === 16)) {
       ev.preventDefault();
     }
-    // Option 1 (Core-First Crisp Zoom): intercept Ctrl/Cmd++ and Ctrl/Cmd+- so Igni owns crisp
-    // rem reflow zoom identically across Safari/WebKit, Zen, Chrome, and Native desktop.
-    // Never preventDefault on Ctrl/Cmd+0 so browser zoom and Igni zoom both reset to 100%.
-    if (((m & (2 | 8)) !== 0) && !(m & 4) && (k === 15 || k === 16)) {
-      ev.preventDefault();
-    }
-    if (k === 1 && !(m & (2 | 4 | 8))) ev.preventDefault();
+
     const scratchPtr = wasm.ig_wasm_scratch_ptr();
     let tlen = 0;
     if (ev.key && ev.key.length === 1 && !(m & (2 | 4 | 8))) {
@@ -3321,10 +3809,28 @@ export async function mountIgni(canvas, opts = {}) {
       new Uint8Array(mem.buffer, scratchPtr, b.length).set(b);
       tlen = b.length;
     }
-    wasm.ig_wasm_key(k, m, 1, scratchPtr, tlen, performance.now());
+    const consumed = wasm.ig_wasm_key(k, m, 1, scratchPtr, tlen, performance.now());
+    if ((consumed & 2) !== 0) {
+      ev.preventDefault();
+    }
+
+    // Tab boundary escape: only preventDefault when WASM consumed Tab internally!
+    if (k === 1 && !(m & (2 | 4 | 8))) {
+      if ((consumed & 1) !== 0) {
+        ev.preventDefault();
+      } else if (ev.shiftKey && document.activeElement !== canvas) {
+        a11yBridge.syncingFocus = true;
+        try { canvas.focus({ preventScroll: true }); } catch { canvas.focus(); }
+        a11yBridge.syncingFocus = false;
+      }
+    } else if ((consumed & 1) !== 0 && !(m & (2 | 4 | 8)) && (k === 4 || k === 11 || k === 12 || k === 13 || k === 14)) {
+      ev.preventDefault();
+    }
     schedule();
   });
   window.addEventListener("keyup", (ev) => {
+    if (skipLink && ev.target === skipLink) return;
+    if (!isAppTarget(ev.target)) return;
     if (ev.target === vkProxy && (vkComposing || ev.isComposing || ev.key === "Unidentified" || ev.keyCode === 229)) return;
     wasm.ig_wasm_key(mapDomKey(ev), domMods(ev), 0, 0, 0, performance.now());
     schedule();

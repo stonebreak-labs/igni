@@ -514,9 +514,11 @@ ig_node_t ig_build_button(ig_ctx_t *ctx, const ig_btn_t *spec) {
     ig_btn_resolve_tactile(var, init_disabled, &st.elev, &st.inner_rim, &st.tactile_sheen);
     ig_node_set_style(ctx, node, &st);
 
-    ig_a11y_set_role(ctx, node, IG_A11Y_ROLE_BUTTON);
+    bool has_href = (spec && spec->href && spec->href[0]);
+    ig_a11y_set_role(ctx, node, has_href ? IG_A11Y_ROLE_LINK : IG_A11Y_ROLE_BUTTON);
     ig_a11y_set_states(ctx, node, IG_A11Y_STATE_FOCUSABLE, !init_disabled);
     if (init_disabled) ig_a11y_set_states(ctx, node, IG_A11Y_STATE_DISABLED, true);
+    if (has_href) ig_a11y_set_href(ctx, node, spec->href);
     if (spec && spec->a11y_label) ig_a11y_set_label(ctx, node, spec->a11y_label);
     else if (spec && spec->label) ig_a11y_set_label(ctx, node, spec->label);
 
