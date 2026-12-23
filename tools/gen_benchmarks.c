@@ -145,15 +145,13 @@ static void fmt_ms_clean(double ms, char *out, size_t cap) {
     else                snprintf(out, cap, "%.0f ms", ms);
 }
 
-static float log_bar_pct(uint64_t bytes) {
-    /* True logarithmic scale: 64 KB floor -> 150 MB Electron reference = 100.0% */
-    const double lo = log10(65536.0);
-    const double hi = log10(150.0 * 1024.0 * 1024.0);
-    double v = (bytes > 1024u) ? (double)bytes : 1024.0;
-    double pct = 100.0 * (log10(v) - lo) / (hi - lo);
-    if (pct < 6.0) pct = 6.0;
+static float linear_bar_pct(uint64_t bytes) {
+    /* True 1:1 linear scale against 150 MB Electron reference = 100.00% */
+    const double hi = 150.0 * 1024.0 * 1024.0;
+    double pct = 100.0 * ((double)bytes / hi);
+    if (pct < 0.01) pct = 0.01;
     if (pct > 100.0) pct = 100.0;
-    return (float)(floor(pct * 10.0 + 0.5) / 10.0);
+    return (float)(floor(pct * 100.0 + 0.5) / 100.0);
 }
 
 /* ==================== Direct POSIX Process & FS Helpers ==================== */
@@ -1277,12 +1275,12 @@ int main(int argc, char **argv) {
     snprintf(build_s_str, sizeof(build_s_str), "%.2f s", igni_build_s);
     snprintf(build_cell,  sizeof(build_cell),  "%.2f s cold build (%s, 0 deps)", igni_build_s, igni_musl_s);
 
-    float bar_hello_w = log_bar_pct(hello_wasm_raw);
-    float bar_hello_l = log_bar_pct(hello_linux);
-    float bar_site_w  = log_bar_pct(site_wasm_raw);
-    float bar_site_l  = log_bar_pct(site_linux);
-    float bar_gpui    = log_bar_pct(20u * 1024u * 1024u);
-    float bar_qt6     = log_bar_pct(25u * 1024u * 1024u);
+    float bar_hello_w = linear_bar_pct(hello_wasm_raw);
+    float bar_hello_l = linear_bar_pct(hello_linux);
+    float bar_site_w  = linear_bar_pct(site_wasm_raw);
+    float bar_site_l  = linear_bar_pct(site_linux);
+    float bar_gpui    = linear_bar_pct(20u * 1024u * 1024u);
+    float bar_qt6     = linear_bar_pct(25u * 1024u * 1024u);
     float bar_elec    = 100.0f;
 
     /* 7. Atomic Write of Pure ISO C11 Header */
@@ -1383,14 +1381,14 @@ int main(int argc, char **argv) {
         "#define IG_BENCH_HELLO_PAIR_STR        IG_BENCH_HELLO_WASM_FULL_STR \" / \" IG_BENCH_HELLO_LINUX_STR\n"
         "#define IG_BENCH_SITE_PAIR_STR         IG_BENCH_SITE_WASM_FULL_STR \" / \" IG_BENCH_SITE_LINUX_STR\n"
         "\n"
-        "/* Logarithmic footprint bar widths (64 KB floor -> 150 MB Electron reference = 100%%) */\n"
-        "#define IG_BENCH_BAR_HELLO_WASM_PCT    %.1ff\n"
-        "#define IG_BENCH_BAR_HELLO_LINUX_PCT   %.1ff\n"
-        "#define IG_BENCH_BAR_SITE_WASM_PCT     %.1ff\n"
-        "#define IG_BENCH_BAR_SITE_LINUX_PCT    %.1ff\n"
-        "#define IG_BENCH_BAR_GPUI_PCT          %.1ff\n"
-        "#define IG_BENCH_BAR_QT6_PCT           %.1ff\n"
-        "#define IG_BENCH_BAR_ELECTRON_PCT      %.1ff\n"
+        "/* True 1:1 linear footprint bar widths (150 MB Electron reference = 100%%) */\n"
+        "#define IG_BENCH_BAR_HELLO_WASM_PCT    %.2ff\n"
+        "#define IG_BENCH_BAR_HELLO_LINUX_PCT   %.2ff\n"
+        "#define IG_BENCH_BAR_SITE_WASM_PCT     %.2ff\n"
+        "#define IG_BENCH_BAR_SITE_LINUX_PCT    %.2ff\n"
+        "#define IG_BENCH_BAR_GPUI_PCT          %.2ff\n"
+        "#define IG_BENCH_BAR_QT6_PCT           %.2ff\n"
+        "#define IG_BENCH_BAR_ELECTRON_PCT      %.2ff\n"
         "\n",
         ci_mode ? "make update-benchmarks-ci" : "make update-benchmarks",
         ci_mode ? "ci" : "local",
@@ -1550,35 +1548,7 @@ int main(int argc, char **argv) {
         (unsigned long long)loc.tools,     loc_tools_s,
         (unsigned long long)loc.combined,  loc_comb_s, loc_comb_short);
 
-    fprintf(fp,
-        "/* ==================== 7. Methodology & Provenance Footnotes ==================== */\n"
-        "#define IG_BENCH_FOOTNOTE_FOOTPRINT \\\n"
-        "    \"Native Linux binaries embed Wayland protocol glue, the Vulkan GPU renderer, and SPIR-V shaders while dynamically linking system Wayland, Vulkan, FreeType, and HarfBuzz libraries. \" \\\n"
-        "    \"Browser WebAssembly apps also load igni_host.js + GPU shaders (\" IG_BENCH_WEB_SHELL_RAW_STR \" raw / \" IG_BENCH_WEB_SHELL_BR_STR \" Brotli), bringing full first-load transfer to \" \\\n"
-        "    IG_BENCH_HELLO_WEB_TOTAL_BR_STR \" Brotli (Hello) or \" IG_BENCH_SITE_WEB_TOTAL_BR_STR \" Brotli (Full Site). \" \\\n"
-        "    \"Headless core engine: \" IG_BENCH_CORE_WASM_PAIR_STR \" WASM; lazy Studio C11 compiler (xcc + headers): \" IG_BENCH_STUDIO_TOTAL_BR_STR \" Brotli. \" \\\n"
-        "    \"%s\"\n"
-        "\n"
-        "#define IG_BENCH_FOOTNOTE_CORE \\\n"
-        "    \"Core timings are the median of 3 runs of bench_m1_core (gcc -O2). \" IG_BENCH_CI_STAMP_STR \".\"\n"
-        "\n"
-        "#define IG_BENCH_FOOTNOTE_TOOLCHAIN \\\n"
-        "    \"Methodology: igni CLI timings are measured live (cold parallel static musl build, median-of-3 lint, doc, schema, and doctor). \" \\\n"
-        "    \"%s\" \\\n"
-        "    \"Typical Stack ranges reflect documented ecosystem norms for Playwright + Chromium, ESLint/Stylelint, Vite HMR, Storybook, and Cargo. \" \\\n"
-        "    \"CLI/WASM: \" IG_BENCH_CI_STAMP_STR \".\"\n"
-        "\n"
-        "#define IG_BENCH_FOOTNOTE_CODEBASE \\\n"
-        "    \"Framework + complete unified igni CLI toolchain combined: \" IG_BENCH_LOC_COMBINED_SHORT \" lines (\" IG_BENCH_LOC_COMBINED_STR \" exact lines across include/, src/, framework shaders/, site/igni_host.js, and tools/ — excluding example apps, example shaders, and test suites). \" \\\n"
-        "    \"Counted directly in pure C11 with zero external scripts. \" IG_BENCH_CI_STAMP_STR \".\"\n"
-        "\n"
-        "#endif /* IGNI_FLAGSHIP_SITE_BENCHMARKS_DATA_H */\n",
-        native_live
-            ? "All WASM, CLI, and Native Linux release footprints: \" IG_BENCH_HW_STAMP_STR \"."
-            : "WASM & CLI footprints: \" IG_BENCH_CI_STAMP_STR \". Native Linux release sizes carried from baseline: \" IG_BENCH_HW_STAMP_STR \".",
-        gpu_timings_live
-            ? "Responsive verify & stateful 17-route audit rows were timed live on local Wayland+Vulkan (\" IG_BENCH_HW_STAMP_STR \"). "
-            : "GPU-dependent verify & audit rows were carried from the last local Wayland+Vulkan baseline (\" IG_BENCH_HW_STAMP_STR \") because this headless CI runner has no Vulkan GPU. ");
+    fprintf(fp, "#endif /* IGNI_FLAGSHIP_SITE_BENCHMARKS_DATA_H */\n");
 
     if (fclose(fp) != 0) {
         fprintf(stderr, "ERROR: failed closing %s: %s\n", tmp_path, strerror(errno));

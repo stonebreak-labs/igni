@@ -86,14 +86,14 @@
 #define IG_BENCH_HELLO_PAIR_STR        IG_BENCH_HELLO_WASM_FULL_STR " / " IG_BENCH_HELLO_LINUX_STR
 #define IG_BENCH_SITE_PAIR_STR         IG_BENCH_SITE_WASM_FULL_STR " / " IG_BENCH_SITE_LINUX_STR
 
-/* Logarithmic footprint bar widths (64 KB floor -> 150 MB Electron reference = 100%) */
-#define IG_BENCH_BAR_HELLO_WASM_PCT    15.1f
-#define IG_BENCH_BAR_HELLO_LINUX_PCT   21.9f
-#define IG_BENCH_BAR_SITE_WASM_PCT     35.1f
-#define IG_BENCH_BAR_SITE_LINUX_PCT    38.4f
-#define IG_BENCH_BAR_GPUI_PCT          74.1f
-#define IG_BENCH_BAR_QT6_PCT           77.0f
-#define IG_BENCH_BAR_ELECTRON_PCT      100.0f
+/* True 1:1 linear footprint bar widths (150 MB Electron reference = 100%) */
+#define IG_BENCH_BAR_HELLO_WASM_PCT    0.14f
+#define IG_BENCH_BAR_HELLO_LINUX_PCT   0.23f
+#define IG_BENCH_BAR_SITE_WASM_PCT     0.64f
+#define IG_BENCH_BAR_SITE_LINUX_PCT    0.83f
+#define IG_BENCH_BAR_GPUI_PCT          13.33f
+#define IG_BENCH_BAR_QT6_PCT           16.67f
+#define IG_BENCH_BAR_ELECTRON_PCT      100.00f
 
 /* ==================== 3. Core Engine Benchmarks (bench_m1_core, median of 3) ==================== */
 #define IG_BENCH_MOUNT_MS              12.05f
@@ -162,8 +162,8 @@
 #define IG_BENCH_ICON_COUNT_STR        "33"
 #define IG_BENCH_SKILL_COUNT           4u
 #define IG_BENCH_SKILL_COUNT_STR       "4"
-#define IG_BENCH_API_SYM_COUNT         271u
-#define IG_BENCH_API_SYM_COUNT_STR     "271"
+#define IG_BENCH_API_SYM_COUNT         317u
+#define IG_BENCH_API_SYM_COUNT_STR     "317"
 #define IG_BENCH_MATRIX_CASES          864u
 #define IG_BENCH_MATRIX_CASES_STR      "864"
 
@@ -187,26 +187,5 @@
 #define IG_BENCH_LOC_COMBINED_TOTAL    71511u
 #define IG_BENCH_LOC_COMBINED_STR      "71,511"
 #define IG_BENCH_LOC_COMBINED_SHORT    "~71.5k"
-
-/* ==================== 7. Methodology & Provenance Footnotes ==================== */
-#define IG_BENCH_FOOTNOTE_FOOTPRINT \
-    "Native Linux binaries embed Wayland protocol glue, the Vulkan GPU renderer, and SPIR-V shaders while dynamically linking system Wayland, Vulkan, FreeType, and HarfBuzz libraries. " \
-    "Browser WebAssembly apps also load igni_host.js + GPU shaders (" IG_BENCH_WEB_SHELL_RAW_STR " raw / " IG_BENCH_WEB_SHELL_BR_STR " Brotli), bringing full first-load transfer to " \
-    IG_BENCH_HELLO_WEB_TOTAL_BR_STR " Brotli (Hello) or " IG_BENCH_SITE_WEB_TOTAL_BR_STR " Brotli (Full Site). " \
-    "Headless core engine: " IG_BENCH_CORE_WASM_PAIR_STR " WASM; lazy Studio C11 compiler (xcc + headers): " IG_BENCH_STUDIO_TOTAL_BR_STR " Brotli. " \
-    "All WASM, CLI, and Native Linux release footprints: " IG_BENCH_HW_STAMP_STR "."
-
-#define IG_BENCH_FOOTNOTE_CORE \
-    "Core timings are the median of 3 runs of bench_m1_core (gcc -O2). " IG_BENCH_CI_STAMP_STR "."
-
-#define IG_BENCH_FOOTNOTE_TOOLCHAIN \
-    "Methodology: igni CLI timings are measured live (cold parallel static musl build, median-of-3 lint, doc, schema, and doctor). " \
-    "Responsive verify & stateful 17-route audit rows were timed live on local Wayland+Vulkan (" IG_BENCH_HW_STAMP_STR "). " \
-    "Typical Stack ranges reflect documented ecosystem norms for Playwright + Chromium, ESLint/Stylelint, Vite HMR, Storybook, and Cargo. " \
-    "CLI/WASM: " IG_BENCH_CI_STAMP_STR "."
-
-#define IG_BENCH_FOOTNOTE_CODEBASE \
-    "Framework + complete unified igni CLI toolchain combined: " IG_BENCH_LOC_COMBINED_SHORT " lines (" IG_BENCH_LOC_COMBINED_STR " exact lines across include/, src/, framework shaders/, site/igni_host.js, and tools/ — excluding example apps, example shaders, and test suites). " \
-    "Counted directly in pure C11 with zero external scripts. " IG_BENCH_CI_STAMP_STR "."
 
 #endif /* IGNI_FLAGSHIP_SITE_BENCHMARKS_DATA_H */

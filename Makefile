@@ -519,12 +519,14 @@ $(EMBED_STR_BIN): tools/ig_embed_str.c | $(BIN_DIR)
 SITE_NATIVE_SHADER_HDRS := \
 	$(SHADER_OUT)/music_viz.frag.spv.h \
 	$(SHADER_OUT)/stonebreak_bg.frag.spv.h \
-	$(SHADER_OUT)/stage_dots.frag.spv.h
+	$(SHADER_OUT)/stage_dots.frag.spv.h \
+	$(SHADER_OUT)/scale_blackhole.frag.spv.h
 
 SITE_WASM_SHADER_HDRS := \
 	$(SHADER_OUT)/music_viz_web.h \
 	$(SHADER_OUT)/stonebreak_bg_web.h \
-	$(SHADER_OUT)/stage_dots_web.h
+	$(SHADER_OUT)/stage_dots_web.h \
+	$(SHADER_OUT)/scale_blackhole_web.h
 
 M2_TEST_SHADER_HDRS := \
 	$(SHADER_OUT)/music_viz.frag.spv.h \
@@ -554,6 +556,12 @@ $(SHADER_OUT)/stage_dots.frag.spv.h: examples/flagship_site/shaders/stage_dots.f
 $(SHADER_OUT)/stage_dots_web.h: $(EMBED_STR_BIN) examples/flagship_site/shaders/stage_dots.wgsl examples/flagship_site/shaders/stage_dots_webgl2.frag | $(SHADER_OUT)
 	./$(EMBED_STR_BIN) $@ k_stage_dots_wgsl examples/flagship_site/shaders/stage_dots.wgsl k_stage_dots_webgl2 examples/flagship_site/shaders/stage_dots_webgl2.frag
 
+$(SHADER_OUT)/scale_blackhole.frag.spv.h: examples/flagship_site/shaders/scale_blackhole.frag | $(SHADER_OUT)
+	$(GLSLC) -Os -mfmt=c $< -o $@
+
+$(SHADER_OUT)/scale_blackhole_web.h: $(EMBED_STR_BIN) examples/flagship_site/shaders/scale_blackhole.wgsl examples/flagship_site/shaders/scale_blackhole_webgl2.frag | $(SHADER_OUT)
+	./$(EMBED_STR_BIN) $@ k_scale_blackhole_wgsl examples/flagship_site/shaders/scale_blackhole.wgsl k_scale_blackhole_webgl2 examples/flagship_site/shaders/scale_blackhole_webgl2.frag
+
 SITE_SRCS := \
 	examples/flagship_site/main.c \
 	examples/flagship_site/site_state.h \
@@ -561,6 +569,7 @@ SITE_SRCS := \
 	examples/flagship_site/site_nocturne.h \
 	examples/flagship_site/site_stonebreak_bg.h \
 	examples/flagship_site/site_stage_dots.h \
+	examples/flagship_site/site_scale_blackhole.h \
 	examples/flagship_site/site_docs_data.h \
 	examples/flagship_site/site_api_data.h \
 	examples/flagship_site/site_components_data.h \
