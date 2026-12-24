@@ -744,7 +744,7 @@ static const site_doc_page_t *site_get_doc_page(uint32_t idx) {
  */
 #ifdef SITE_NAV_COUNT
 
-#define SITE_DOC_MAX_STEPS 6u
+#define SITE_DOC_MAX_STEPS 7u
 
 typedef struct {
     const char *num;
@@ -1405,7 +1405,7 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
         .shell_cmd     = "igni check examples/flagship_site --stress-text --screenshots-dir /tmp/chk --json",
         .shell_desc    = "Build the app, run strict lint rules, stress-test text, audit every route and overlay, and write one labeled contact sheet.",
         .steps_heading = IG_BENCH_TOOL_COUNT_STR " Commands & Everyday Engineering Workflow",
-        .step_count    = 6u,
+        .step_count    = 7u,
         .steps = {
             {
                 .num       = "01",
@@ -1444,14 +1444,20 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
             },
             {
                 .num       = "05",
-                .title     = "Code Hygiene & Offline Reference (`lint`, `doc`, `schema`, `doctor`)",
-                .body      = "Enable strict hygiene in `igni lint` to keep view files under 1,000 lines, `mount_*` functions under 220 lines, and dynamic text explicitly bounded while preserving fast incremental builds. Pair it with `igni ctl` for live window automation, `igni doc` and `igni schema` for offline API lookup in under 3 ms, `igni doctor` for project health checks, and `igni learn`.",
+                .title     = "Code Hygiene & Offline Reference (`lint`, `ctl`, `doc`, `schema`, `doctor`)",
+                .body      = "Enable strict hygiene in `igni lint` to keep view files under 1,000 lines, `mount_*` functions under 220 lines, and dynamic text explicitly bounded while preserving fast incremental builds. Pair it with `igni ctl` for live window automation, `igni doc` and `igni schema` for offline API lookup in under 3 ms, and `igni doctor` for project health checks.",
                 .shell_cmd = "igni lint --strict-hygiene --json examples/flagship_site/site_view_home.h",
             },
             {
-                .num        = "06",
+                .num       = "06",
+                .title     = "Turn Recurring Failures into Guardrails (`igni learn`)",
+                .body      = "Pipe structured JSON findings from `igni lint`, `igni verify`, `igni audit`, or `igni check` into `igni learn ingest` to append and deduplicate failures in a local JSONL ledger (`.igni-learn.jsonl` by default, or `--ledger <path>`). Run `igni learn propose` whenever you want concrete `SKILL.md` rule updates and regression test proposals derived from the failure classes your team or agents actually hit.",
+                .shell_cmd = "igni check examples/flagship_site --json | igni learn ingest - && igni learn propose --json",
+            },
+            {
+                .num        = "07",
                 .title      = "Agent Harness Tips & `PreToolUse` Hook",
-                .body       = "Add a small `PreToolUse` hook to your coding agent setup so agents automatically reach for `igni index`, `igni build`, and `igni check` instead of broad recursive searches, custom app Makefiles, or ad-hoc screenshot scripts.",
+                .body       = "Add a small `PreToolUse` hook to your coding agent setup so agents automatically reach for `igni index`, `igni build`, and `igni check` instead of broad recursive searches, custom app Makefiles, or throwaway browser scripts.",
                 .code_title = "hooks/igni_pretool.sh",
                 .code       =
                     "#!/usr/bin/env bash\n"
@@ -1461,6 +1467,8 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
                     "    echo \"Use 'igni index <subdir> --json', 'outline', or 'find' (<15ms) first.\" >&2; exit 2 ;;\n"
                     "  *\"make \"*app*|*\"make wasm-site\"*|*\"ctl run\"*\"screenshot\"*)\n"
                     "    echo \"Use 'igni build <app> [--mod|--wasm]' and 'igni check <app> --stress-text --screenshots-dir /tmp/chk'.\" >&2; exit 2 ;;\n"
+                    "  *playwright*|*puppeteer*|*\"node \"*\".mjs\"*)\n"
+                    "    echo \"Stay native-first: use 'igni check', 'igni ctl', C11 tests, or 'igni verify --wasm'.\" >&2; exit 2 ;;\n"
                     "esac",
             },
         },
