@@ -589,73 +589,7 @@ static void ig_update_hover(ig_ctx_t *ctx, ig_win_t win, ig_node_t new_hit,
 
 /* ==================== Selectable Text Drag-Highlight Helpers ==================== */
 
-static float ev_measure_text_px(const ig_ctx_t *ctx, const char *s, size_t len, float fpx, bool mono) {
-    return ig_measure_advance_px(ctx, s, len, fpx, mono);
-}
-
-static const ig_text_span_t *ev_span_at(const ig_text_span_t *spans, uint32_t span_count,
-                                         uint32_t pos, uint32_t limit, uint32_t *out_end) {
-    uint32_t next_start = limit;
-    for (uint32_t si = 0u; si < span_count; si++) {
-        uint32_t s0 = spans[si].start;
-        uint32_t s1 = s0 + spans[si].len;
-        if (s1 <= s0) continue;
-        if (pos >= s0 && pos < s1) {
-            *out_end = (s1 < limit) ? s1 : limit;
-            return &spans[si];
-        }
-        if (s0 > pos && s0 < next_start) next_start = s0;
-    }
-    *out_end = next_start;
-    return NULL;
-}
-
-static uint8_t ev_role_weight(ig_type_role_t role) {
-    switch (role) {
-        case IG_TYPE_DISPLAY:
-        case IG_TYPE_H1:      return 3u;
-        case IG_TYPE_H2:      return 2u;
-        case IG_TYPE_H3:      return 1u;
-        default:               return 0u;
-    }
-}
-
-static float ev_measure_run_px(const ig_ctx_t *ctx, const char *s, size_t len,
-                               float fpx, bool mono, uint8_t wt) {
-    if (!s || len == 0u) return 0.0f;
-    if (wt == 0u || mono) {
-        return ig_measure_advance_px(ctx, s, len, fpx, mono);
-    }
-    if (ctx && ctx->measure_text_w) {
-        float w = ctx->measure_text_w(s, len, fpx, mono, wt, false, 1e6f, ctx->measure_text_ud).x;
-        return w > 1.0f ? (w - 1.0f) : w;
-    }
-    float wscale = (wt == 1u) ? 1.03f : ((wt == 2u) ? 1.06f : 1.09f);
-    return ig_measure_advance_px(ctx, s, len, fpx, mono) * wscale;
-}
-
-static float ev_measure_spanned_range(const ig_ctx_t *ctx, const char *txt,
-                                      const ig_text_span_t *spans, uint32_t span_count,
-                                      float fpx, bool base_mono, uint8_t base_wt,
-                                      uint32_t r0, uint32_t r1) {
-    float total = 0.0f;
-    uint32_t p = r0;
-    while (p < r1) {
-        uint32_t run_end = r1;
-        const ig_text_span_t *sp = ev_span_at(spans, span_count, p, r1, &run_end);
-        bool rmono = base_mono || (sp != NULL && sp->monospace);
-        uint8_t rwt = (sp != NULL && sp->bold) ? 3u : base_wt;
-        float rfpx = ig_span_font_px(sp, fpx, base_mono);
-        ig_span_pill_insets_t ins = ig_span_pill_insets(sp, p, run_end, rfpx);
-        total += ins.left_outer + ins.left_inner
-               + ev_measure_run_px(ctx, txt + p, (size_t)(run_end - p), rfpx, rmono, rwt)
-               + ins.right_inner + ins.right_outer;
-        p = run_end;
-    }
-    return total;
-}
-
-/* Identical line-by-line spanned word wrapping to ig_layout.c, ig_vk.c, and ig_wasm.c */
+/* Identical line-by-line word/break-word wrapping via shared core ig_text_next_line() */
 static bool ev_spanned_find_line(const ig_ctx_t *ctx, const ig_node_content_t *cn,
                                  float fpx, bool base_mono, uint8_t base_wt, float max_w,
                                  int target_line, bool clamp_last,
@@ -664,61 +598,17 @@ static bool ev_spanned_find_line(const ig_ctx_t *ctx, const ig_node_content_t *c
     float last_lw = 0.0f;
     int cur_line = 0;
     uint32_t pos = 0u;
-    while (pos < cn->text_len) {
-        if (cn->text[pos] == '\n') {
-            last_ls = pos; last_le = pos; last_lw = 0.0f;
-            if (cur_line == target_line) {
-                *out_ls = pos; *out_le = pos; *out_lw = 0.0f;
-                return clamp_last;
-            }
-            cur_line++;
-            pos++;
-            continue;
-        }
-        uint32_t s = pos, e = pos;
-        float lw = 0.0f;
-        if (!cn->wrap) {
-            while (pos < cn->text_len && cn->text[pos] != '\n') pos++;
-            e = pos;
-            if (e > s && cn->text[e - 1u] == '\r') e--;
-            lw = ev_measure_spanned_range(ctx, cn->text, cn->spans, cn->span_count,
-                                          fpx, base_mono, base_wt, s, e);
-        } else {
-            while (pos < cn->text_len && cn->text[pos] == ' ') pos++;
-            s = pos;
-            e = pos;
-            float pending_sp_w = 0.0f;
-            while (pos < cn->text_len && cn->text[pos] != '\n') {
-                if (cn->text[pos] == ' ') {
-                    uint32_t sp0 = pos;
-                    while (pos < cn->text_len && cn->text[pos] == ' ') pos++;
-                    if (lw > 0.0f) {
-                        pending_sp_w += ev_measure_spanned_range(
-                            ctx, cn->text, cn->spans, cn->span_count, fpx, base_mono, base_wt, sp0, pos);
-                    }
-                    continue;
-                }
-                uint32_t ws = pos;
-                while (pos < cn->text_len && cn->text[pos] != ' ' && cn->text[pos] != '\n') pos++;
-                float ww = ev_measure_spanned_range(ctx, cn->text, cn->spans, cn->span_count,
-                                                    fpx, base_mono, base_wt, ws, pos);
-                float need = lw + pending_sp_w + ww;
-                if (lw > 0.0f && max_w > fpx * 1.5f && need > max_w + 0.5f) {
-                    pos = ws;
-                    break;
-                }
-                lw = need;
-                e = pos;
-                pending_sp_w = 0.0f;
-            }
-        }
-        last_ls = s; last_le = e; last_lw = lw;
+    ig_text_line_t ln;
+    while (ig_text_next_line(ctx, cn->text, cn->text_len, cn->spans, cn->span_count,
+                             fpx, base_mono, base_wt, cn->wrap, max_w, pos, &ln)) {
+        last_ls = ln.start; last_le = ln.end; last_lw = ln.width;
         if (cur_line == target_line) {
-            *out_ls = s; *out_le = e; *out_lw = lw;
-            return true;
+            *out_ls = ln.start; *out_le = ln.end; *out_lw = ln.width;
+            return (ln.end > ln.start) || clamp_last;
         }
         cur_line++;
-        if (pos < cn->text_len && cn->text[pos] == '\n') pos++;
+        pos = ln.next_pos;
+        if (cn->wrap && cn->max_lines > 0u && cur_line >= (int)cn->max_lines) break;
     }
     if (clamp_last) {
         *out_ls = last_ls; *out_le = last_le; *out_lw = last_lw;
@@ -734,72 +624,26 @@ static uint32_t ev_text_node_hit_offset(const ig_ctx_t *ctx, uint32_t idx, float
 
     float fpx = ig_tok_font_px(&ctx->tokens, cn->type_role);
     bool mono = cn->monospace || ig_type_role_is_mono(cn->type_role);
+    uint8_t base_wt = ig_type_role_weight(cn->type_role);
     float line_h = ceilf(fpx * 1.38f);
     float max_w = r.w > 1.0f ? r.w : 1e6f;
     int target_line = (wy > r.y) ? (int)floorf((wy - r.y) / line_h) : 0;
     if (target_line < 0) target_line = 0;
-
-    if (cn->spans && cn->span_count > 0u) {
-        uint8_t base_wt = ev_role_weight(cn->type_role);
-        uint32_t ls = 0u, le = 0u;
-        float line_w = 0.0f;
-        (void)ev_spanned_find_line(ctx, cn, fpx, mono, base_wt, max_w, target_line, true,
-                                   &ls, &le, &line_w);
-        float dx = 0.0f;
-        if (cn->text_align == (uint8_t)IG_TEXT_CENTER) {
-            dx = fmaxf(0.0f, (r.w - line_w) * 0.5f);
-        } else if (cn->text_align == (uint8_t)IG_TEXT_RIGHT) {
-            dx = fmaxf(0.0f, r.w - line_w);
-        }
-        float lx = wx - (r.x + dx);
-        if (lx <= 0.0f) return ls;
-        uint32_t best = ls;
-        float best_d = lx;
-        uint32_t p = ls;
-        while (p < le) {
-            p++;
-            while (p < le && (((uint8_t)cn->text[p] & 0xC0u) == 0x80u)) p++;
-            float w = ev_measure_spanned_range(ctx, cn->text, cn->spans, cn->span_count,
-                                               fpx, mono, base_wt, ls, p);
-            float d = fabsf(w - lx);
-            if (d < best_d) { best_d = d; best = p; }
-            if (w > lx + fpx) break;
-        }
-        return best;
+    if (cn->wrap && cn->max_lines > 0u && target_line >= (int)cn->max_lines) {
+        target_line = (int)cn->max_lines - 1;
     }
 
-    float space_w = ev_measure_text_px(ctx, " ", 1u, fpx, mono);
     uint32_t ls = 0u, le = 0u;
-    int cur_line = 0;
-    uint32_t i = 0u;
-    while (i < cn->text_len) {
-        uint32_t s = i, e = i;
-        if (cn->text[i] == '\n') {
-            s = i; e = i; i++;
-        } else if (!cn->wrap) {
-            while (i < cn->text_len && cn->text[i] != '\n') i++;
-            e = i;
-            if (i < cn->text_len && cn->text[i] == '\n') i++;
-        } else {
-            float cur_w = 0.0f;
-            while (i < cn->text_len && cn->text[i] != '\n') {
-                uint32_t ws = i;
-                while (i < cn->text_len && cn->text[i] != ' ' && cn->text[i] != '\n') i++;
-                uint32_t wl = i - ws;
-                float ww = wl > 0u ? ev_measure_text_px(ctx, cn->text + ws, wl, fpx, mono) : 0.0f;
-                if (cur_w > 0.0f && cur_w + ww > max_w + 1.5f) { i = ws; break; }
-                cur_w += ww;
-                e = i;
-                if (i < cn->text_len && cn->text[i] == ' ') { cur_w += space_w; i++; }
-            }
-            if (i < cn->text_len && cn->text[i] == '\n') i++;
-        }
-        ls = s; le = e;
-        if (cur_line == target_line) break;
-        cur_line++;
+    float line_w = 0.0f;
+    (void)ev_spanned_find_line(ctx, cn, fpx, mono, base_wt, max_w, target_line, true,
+                               &ls, &le, &line_w);
+    float dx = 0.0f;
+    if (cn->text_align == (uint8_t)IG_TEXT_CENTER) {
+        dx = fmaxf(0.0f, (r.w - line_w) * 0.5f);
+    } else if (cn->text_align == (uint8_t)IG_TEXT_RIGHT) {
+        dx = fmaxf(0.0f, r.w - line_w);
     }
-
-    float lx = wx - r.x;
+    float lx = wx - (r.x + dx);
     if (lx <= 0.0f) return ls;
     uint32_t best = ls;
     float best_d = lx;
@@ -807,7 +651,8 @@ static uint32_t ev_text_node_hit_offset(const ig_ctx_t *ctx, uint32_t idx, float
     while (p < le) {
         p++;
         while (p < le && (((uint8_t)cn->text[p] & 0xC0u) == 0x80u)) p++;
-        float w = ev_measure_text_px(ctx, cn->text + ls, (size_t)(p - ls), fpx, mono);
+        float w = ig_layout_measure_range_exact(ctx, cn->text, cn->spans, cn->span_count,
+                                                fpx, mono, base_wt, ls, p);
         float d = fabsf(w - lx);
         if (d < best_d) { best_d = d; best = p; }
         if (w > lx + fpx) break;
@@ -832,7 +677,7 @@ static uint32_t ig_text_hit_span_link(const ig_ctx_t *ctx, uint32_t idx, float w
 
     float fpx = ig_tok_font_px(&ctx->tokens, cn->type_role);
     bool base_mono = cn->monospace || ig_type_role_is_mono(cn->type_role);
-    uint8_t base_wt = ev_role_weight(cn->type_role);
+    uint8_t base_wt = ig_type_role_weight(cn->type_role);
     float line_h = ceilf(fpx * 1.38f);
     float max_w = r.w > 1.0f ? r.w : 1e6f;
     int target_line = (int)floorf((wy - r.y) / line_h);
@@ -857,13 +702,13 @@ static uint32_t ig_text_hit_span_link(const ig_ctx_t *ctx, uint32_t idx, float w
     uint32_t p = ls;
     while (p < le) {
         uint32_t run_end = le;
-        const ig_text_span_t *sp = ev_span_at(cn->spans, cn->span_count, p, le, &run_end);
+        const ig_text_span_t *sp = ig_layout_span_at(cn->spans, cn->span_count, p, le, &run_end);
         bool rmono = base_mono || (sp != NULL && sp->monospace);
         uint8_t rwt = (sp != NULL && sp->bold) ? 3u : base_wt;
         float rfpx = ig_span_font_px(sp, fpx, base_mono);
         ig_span_pill_insets_t ins = ig_span_pill_insets(sp, p, run_end, rfpx);
         float text_x = pen_x + ins.left_outer + ins.left_inner;
-        float adv = ev_measure_run_px(ctx, cn->text + p, (size_t)(run_end - p), rfpx, rmono, rwt);
+        float adv = ig_layout_measure_run_exact(ctx, cn->text + p, (size_t)(run_end - p), rfpx, rmono, rwt);
         if (sp && sp->link_id != 0u) {
             float hit_l = ig_span_has_pill(sp)
                         ? (text_x - (ins.left_inner > 0.0f ? ins.left_inner : 2.0f))

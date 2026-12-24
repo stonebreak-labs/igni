@@ -156,7 +156,9 @@ typedef struct {
     bool                non_selectable;
     bool                fixed_box;
     ig_text_overflow_t overflow;
+    uint16_t            max_lines;
     uint8_t             text_align;
+    uint8_t             text_dyn_flags; /* IG_TEXT_DYN_BOUND | IG_TEXT_DYN_RUNTIME */
     bool                is_truncated;
     bool                ellipsis_tip_wired;
     uint32_t            sel_anchor;
@@ -1268,12 +1270,44 @@ bool       ig_scroll_apply_offset(ig_ctx_t *ctx, uint32_t idx, float nx, float n
 bool       ig_scroll_tick_all(ig_ctx_t *ctx, float dt_sec);
 bool       ig_sb_compute_geom(const ig_ctx_t *ctx, uint32_t idx, bool horiz,
                                ig_rect_t *out_track, ig_rect_t *out_thumb);
+#define IG_TEXT_DYN_BOUND   (1u << 0)
+#define IG_TEXT_DYN_RUNTIME (1u << 1)
+
+typedef struct {
+    uint32_t start;
+    uint32_t end;
+    uint32_t next_pos;
+    float    width;
+    bool     hard_break;
+    bool     mid_word_break;
+} ig_text_line_t;
+
 ig_vec2_t ig_layout_measure_text_node(const ig_ctx_t *ctx, uint32_t idx, float max_w);
+uint8_t    ig_type_role_weight(ig_type_role_t role);
+const ig_text_span_t *ig_layout_span_at(const ig_text_span_t *spans, uint32_t span_count,
+                                        uint32_t pos, uint32_t limit, uint32_t *out_end);
+float      ig_layout_measure_run_exact(const ig_ctx_t *ctx, const char *s, size_t len,
+                                       float fpx, bool mono, uint8_t wt);
+float      ig_layout_measure_range_exact(const ig_ctx_t *ctx, const char *txt,
+                                         const ig_text_span_t *spans, uint32_t span_count,
+                                         float fpx, bool mono, uint8_t wt,
+                                         uint32_t r0, uint32_t r1);
+bool       ig_text_next_line(const ig_ctx_t *ctx, const char *txt, uint32_t len,
+                             const ig_text_span_t *spans, uint32_t span_count,
+                             float fpx, bool mono, uint8_t wt, bool wrap, float max_w,
+                             uint32_t pos, ig_text_line_t *out);
+uint32_t   ig_text_fit_utf8_prefix(const ig_ctx_t *ctx, const char *txt,
+                                   const ig_text_span_t *spans, uint32_t span_count,
+                                   float fpx, bool mono, uint8_t wt,
+                                   uint32_t start, uint32_t end, float max_w,
+                                   bool allow_empty, float *out_w);
 float      ig_measure_str_px_w(const ig_ctx_t *ctx, const char *s, size_t len,
                                 float font_px, bool mono, uint8_t weight);
 float      ig_measure_advance_px(const ig_ctx_t *ctx, const char *s, size_t len,
                                   float font_px, bool mono);
 bool       ig_text_node_is_truncated(const ig_ctx_t *ctx, uint32_t idx);
+void       ig_node_set_text_initial_(ig_ctx_t *ctx, ig_node_t node, const char *text);
+void       ig_node_set_text_raw_n_(ig_ctx_t *ctx, uint32_t idx, const char *text, size_t len);
 void       ig_tooltip_show_for(ig_tooltip_mgr_t *mgr, ig_node_t target, const char *text);
 void       ig_tooltip_hide_for(ig_tooltip_mgr_t *mgr, ig_node_t target);
 void  ig_ellipsis_wire_tooltip(ig_ctx_t *ctx, ig_node_t node);

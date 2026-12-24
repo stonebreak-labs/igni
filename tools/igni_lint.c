@@ -25,6 +25,7 @@
 
 #include <ctype.h>
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -35,23 +36,37 @@
 typedef struct {
     char file[256];
     int  line;
+    bool is_warning;
     char rule[40];
     char message[256];
     char fix[256];
 } lint_finding_t;
 
 static lint_finding_t g_findings[MAX_FINDINGS];
-static int            g_finding_count = 0;
+static int            g_finding_count  = 0;
+static int            g_error_count    = 0;
+static int            g_warning_count  = 0;
+static bool           g_strict_hygiene = false;
+static int            g_max_file_lines = 1000;
+static int            g_max_fn_lines   = 220;
 
-static void add_finding(const char *file, int line, const char *rule,
-                        const char *message, const char *fix) {
+static void add_finding_ex(const char *file, int line, const char *rule,
+                           const char *message, const char *fix, bool is_warning) {
     if (g_finding_count >= MAX_FINDINGS) return;
     lint_finding_t *f = &g_findings[g_finding_count++];
     snprintf(f->file, sizeof(f->file), "%s", file);
-    f->line = line;
+    f->line       = line;
+    f->is_warning = is_warning;
     snprintf(f->rule, sizeof(f->rule), "%s", rule);
     snprintf(f->message, sizeof(f->message), "%s", message);
     snprintf(f->fix, sizeof(f->fix), "%s", fix);
+    if (is_warning) g_warning_count++;
+    else            g_error_count++;
+}
+
+static void add_finding(const char *file, int line, const char *rule,
+                        const char *message, const char *fix) {
+    add_finding_ex(file, line, rule, message, fix, false);
 }
 
 static bool is_core_path(const char *path) {
@@ -97,6 +112,7 @@ typedef struct {
     size_t   cap;
     bool    *ok_lines;
     int      max_line;
+    int      total_lines;
 } lex_result_t;
 
 static void lex_push(lex_result_t *lr, tok_kind_t kind, int line, const char *start, size_t len) {
@@ -274,6 +290,7 @@ static void lex_c11(const char *src, lex_result_t *lr) {
         lex_push(lr, TOK_PUNCT, line, p, 1u);
         p++;
     }
+    lr->total_lines = (src && src[0]) ? ((p > src && p[-1] == '\n') ? (line - 1) : line) : 0;
 }
 
 static void lex_free(lex_result_t *lr) {
@@ -302,49 +319,62 @@ static void check_pp_line(const char *path, bool core_file, const lex_result_t *
     }
     if (!core_file) return;
 
-    static const char *const k_banned[] = {
-        "<unistd.h>", "<fcntl.h>", "<pthread.h>", "<dlfcn.h>", "<poll.h>",
-        "<signal.h>", "<dirent.h>", "<errno.h>", "<sys/", "<linux/",
-        "<wayland", "<vulkan", "<xkbcommon", "<ft2build", "<freetype",
-        "<hb.h>", "<fontconfig", "<png.h>", "<jpeglib.h>", "<webp/"
-    };
-    for (size_t i = 0u; i < sizeof(k_banned) / sizeof(k_banned[0]); i++) {
-        if (strstr(p, k_banned[i]) != NULL) {
-            char msg[256];
-            snprintf(msg, sizeof(msg), "Forbidden non-ISO-C11 header '%s' in pure core file", k_banned[i]);
-            add_finding(path, t->line, "CORE_ISOLATION", msg,
-                        "Keep include/igni/core/ and src/core/ 100% pure ISO C11; route OS/GPU via ig_backend_vtable_t.");
-            return;
+    static const char k_banned[] =
+        "<unistd.h> <fcntl.h> <pthread.h> <dlfcn.h> <poll.h> "
+        "<signal.h> <dirent.h> <errno.h> <sys/ <linux/ "
+        "<wayland <vulkan <xkbcommon <ft2build <freetype "
+        "<hb.h> <fontconfig <png.h> <jpeglib.h> <webp/";
+    for (const char *b = k_banned; *b; ) {
+        while (*b == ' ') b++;
+        const char *e = b;
+        while (*e && *e != ' ') e++;
+        char pat[32];
+        size_t pl = (size_t)(e - b);
+        if (pl > 0u && pl < sizeof(pat)) {
+            memcpy(pat, b, pl);
+            pat[pl] = '\0';
+            if (strstr(p, pat) != NULL) {
+                char msg[256];
+                snprintf(msg, sizeof(msg), "Forbidden non-ISO-C11 header '%s' in pure core file", pat);
+                add_finding(path, t->line, "CORE_ISOLATION", msg,
+                            "Keep include/igni/core/ and src/core/ 100% pure ISO C11; route OS/GPU via ig_backend_vtable_t.");
+                return;
+            }
         }
+        b = e;
     }
+}
+
+static bool tok_in_list(const token_t *t, const char *words) {
+    for (const char *p = words; *p; ) {
+        while (*p == ' ') p++;
+        const char *q = p;
+        while (*q && *q != ' ') q++;
+        if ((size_t)(q - p) == t->len && memcmp(t->start, p, t->len) == 0) return true;
+        p = q;
+    }
+    return false;
+}
+
+static size_t find_matching_delim(const lex_result_t *lr, size_t start, char open_c, char close_c, int step) {
+    int depth = 0;
+    for (size_t i = start; i < lr->count; i = (size_t)((ptrdiff_t)i + step)) {
+        if (lr->items[i].kind == TOK_PUNCT && lr->items[i].len == 1u) {
+            char ch = lr->items[i].start[0];
+            if (ch == open_c) depth++;
+            else if (ch == close_c && --depth == 0) return i;
+        }
+        if (step < 0 && i == 0u) break;
+    }
+    return lr->count;
 }
 
 static size_t find_matching_paren(const lex_result_t *lr, size_t open_idx) {
-    int depth = 0;
-    for (size_t i = open_idx; i < lr->count; i++) {
-        if (lr->items[i].kind == TOK_PUNCT) {
-            if (tok_eq(&lr->items[i], "(")) depth++;
-            else if (tok_eq(&lr->items[i], ")")) {
-                depth--;
-                if (depth == 0) return i;
-            }
-        }
-    }
-    return lr->count;
+    return find_matching_delim(lr, open_idx, '(', ')', 1);
 }
 
 static size_t find_matching_brace(const lex_result_t *lr, size_t open_idx) {
-    int depth = 0;
-    for (size_t i = open_idx; i < lr->count; i++) {
-        if (lr->items[i].kind == TOK_PUNCT) {
-            if (tok_eq(&lr->items[i], "{")) depth++;
-            else if (tok_eq(&lr->items[i], "}")) {
-                depth--;
-                if (depth == 0) return i;
-            }
-        }
-    }
-    return lr->count;
+    return find_matching_delim(lr, open_idx, '{', '}', 1);
 }
 
 static bool range_has_ok(const lex_result_t *lr, int l0, int l1) {
@@ -352,6 +382,136 @@ static bool range_has_ok(const lex_result_t *lr, int l0, int l1) {
         if (line_is_ok(lr, ln)) return true;
     }
     return false;
+}
+
+static size_t find_matching_open_paren(const lex_result_t *lr, size_t close_idx) {
+    return find_matching_delim(lr, close_idx, ')', '(', -1);
+}
+
+static bool is_c_control_kw(const token_t *t) {
+    return tok_in_list(t, "if for while switch else do return sizeof typedef struct enum union");
+}
+
+static bool is_pure_str_expr(const lex_result_t *lr, size_t a0, size_t a1) {
+    if (a0 >= a1) return true;
+    bool ok = true, has_str = false;
+    int depth = 0;
+    size_t q_idx = a1, c_idx = a1;
+    for (size_t j = a0; j < a1; j++) {
+        const token_t *tj = &lr->items[j];
+        if (tj->kind == TOK_STRING) {
+            has_str = true;
+        } else if (tj->kind == TOK_IDENT && tj->len > 0u) {
+            bool caps = true;
+            for (size_t k = 0u; k < tj->len; k++) {
+                unsigned char ch = (unsigned char)tj->start[k];
+                if (islower(ch)) { caps = false; break; }
+            }
+            if (!caps) ok = false;
+        } else {
+            ok = false;
+            if (tj->kind == TOK_PUNCT) {
+                char ch = tj->start[0];
+                if (ch == '(' || ch == '{' || ch == '[') depth++;
+                else if ((ch == ')' || ch == '}' || ch == ']') && depth > 0) depth--;
+                else if (depth == 0 && ch == '?' && q_idx == a1) q_idx = j;
+                else if (depth == 0 && ch == ':' && q_idx < a1 && c_idx == a1) c_idx = j;
+            }
+        }
+    }
+    if (ok && has_str) return true;
+    if (q_idx < c_idx && c_idx + 1u < a1) {
+        return is_pure_str_expr(lr, q_idx + 1u, c_idx) && is_pure_str_expr(lr, c_idx + 1u, a1);
+    }
+    return false;
+}
+
+static void check_dynamic_text_call(const char *path, const lex_result_t *lr,
+                                    size_t call_idx, bool is_bind) {
+    const token_t *t = &lr->items[call_idx];
+    size_t open_p = call_idx + 1u;
+    size_t close_p = find_matching_paren(lr, open_p);
+    if (close_p >= lr->count || range_has_ok(lr, t->line, lr->items[close_p].line)) return;
+
+    int depth = 0;
+    size_t arg0_end = close_p, spec_start = close_p;
+    for (size_t j = open_p + 1u; j < close_p; j++) {
+        const token_t *tj = &lr->items[j];
+        if (tj->kind == TOK_PUNCT) {
+            char ch = tj->start[0];
+            if (ch == '(' || ch == '{' || ch == '[') depth++;
+            else if ((ch == ')' || ch == '}' || ch == ']') && depth > 0) depth--;
+            else if (depth == 0 && ch == ',') { arg0_end = j; spec_start = j + 1u; break; }
+        }
+    }
+    if (!is_bind && is_pure_str_expr(lr, open_p + 1u, arg0_end)) return;
+
+    bool has_spec = (spec_start < close_p);
+    bool has_lit  = (spec_start + 1u == close_p && tok_eq(&lr->items[spec_start], "NULL"));
+    bool bounded  = false;
+    for (size_t j = spec_start; j < close_p; j++) {
+        const token_t *tj = &lr->items[j];
+        if (tj->kind == TOK_PUNCT && (tok_eq(tj, "{") || tok_eq(tj, "."))) has_lit = true;
+        if (j + 3u < close_p && tok_eq(tj, ".") && lr->items[j + 1u].kind == TOK_IDENT &&
+            tok_eq(&lr->items[j + 2u], "=")) {
+            const token_t *f = &lr->items[j + 1u], *v = &lr->items[j + 3u];
+            if ((tok_eq(f, "overflow") && tok_eq(v, "IG_TEXT_ELLIPSIS")) ||
+                ((tok_eq(f, "wrap") || tok_eq(f, "fixed_box")) && (tok_eq(v, "true") || tok_eq(v, "1")))) {
+                bounded = true;
+                break;
+            }
+        }
+    }
+    if (has_spec && !has_lit) return;
+    if (!bounded) {
+        add_finding_ex(path, t->line, "DYNAMIC_TEXT_UNBOUNDED",
+                       "Dynamic text missing .overflow = IG_TEXT_ELLIPSIS or .wrap = true",
+                       "Add .overflow = IG_TEXT_ELLIPSIS or .wrap = true, or /* ig-lint-ok: <reason> */.",
+                       !g_strict_hygiene);
+    }
+}
+
+static void check_hygiene_limits(const char *path, const lex_result_t *lr) {
+    char msg[160], fix[160];
+    if (g_max_file_lines > 0 && lr->total_lines > g_max_file_lines && !range_has_ok(lr, 1, 10)) {
+        snprintf(msg, sizeof(msg), "File has %d lines (> %d)", lr->total_lines, g_max_file_lines);
+        snprintf(fix, sizeof(fix), "Split file <= %d lines or add /* ig-lint-ok: <reason> */ in top 10 lines.",
+                 g_max_file_lines);
+        add_finding_ex(path, 1, "FILE_TOO_LARGE", msg, fix, !g_strict_hygiene);
+    }
+    if (g_max_fn_lines <= 0) return;
+    int bdepth = 0;
+    for (size_t i = 0u; i < lr->count; i++) {
+        const token_t *t = &lr->items[i];
+        if (t->kind != TOK_PUNCT) continue;
+        if (tok_eq(t, "}")) { if (bdepth > 0) bdepth--; continue; }
+        if (!tok_eq(t, "{")) continue;
+        if (bdepth == 0 && i >= 2u) {
+            size_t cb = find_matching_brace(lr, i);
+            size_t pe = i - 1u;
+            while (pe >= 2u && tok_eq(&lr->items[pe], ")")) {
+                size_t op = find_matching_open_paren(lr, pe);
+                if (op < lr->count && op >= 2u && tok_eq(&lr->items[op - 1u], "__attribute__")) {
+                    pe = op - 2u;
+                    continue;
+                }
+                if (op < lr->count && op >= 1u && lr->items[op - 1u].kind == TOK_IDENT &&
+                    !is_c_control_kw(&lr->items[op - 1u]) && cb < lr->count) {
+                    const token_t *fn = &lr->items[op - 1u];
+                    int flines = lr->items[cb].line - fn->line + 1;
+                    if (flines > g_max_fn_lines && !range_has_ok(lr, fn->line > 1 ? fn->line - 1 : 1, t->line)) {
+                        snprintf(msg, sizeof(msg), "Function '%.*s' has %d lines (> %d)",
+                                 (int)(fn->len < 48u ? fn->len : 48u), fn->start, flines, g_max_fn_lines);
+                        snprintf(fix, sizeof(fix), "Split function <= %d lines or add /* ig-lint-ok: <reason> */.",
+                                 g_max_fn_lines);
+                        add_finding_ex(path, fn->line, "FUNCTION_TOO_LARGE", msg, fix, !g_strict_hygiene);
+                    }
+                }
+                break;
+            }
+        }
+        bdepth++;
+    }
 }
 
 static void check_card_raw_border_brace(const char *path, const lex_result_t *lr,
@@ -400,12 +560,11 @@ static double parse_tok_double(const token_t *t) {
 }
 
 static bool is_bp_var(const token_t *t) {
-    return tok_eq(t, "avail_w") || tok_eq(t, "win_w") || tok_eq(t, "content_w") ||
-           tok_eq(t, "panel_w") || tok_eq(t, "width") || tok_eq(t, "height");
+    return tok_in_list(t, "avail_w win_w content_w panel_w width height");
 }
 
 static bool is_cmp_op(const token_t *t) {
-    return tok_eq(t, "<") || tok_eq(t, "<=") || tok_eq(t, ">") || tok_eq(t, ">=");
+    return tok_in_list(t, "< <= > >=");
 }
 
 static void lint_file(const char *path) {
@@ -431,6 +590,7 @@ static void lint_file(const char *path) {
 
     lex_result_t lr;
     lex_c11(src, &lr);
+    check_hygiene_limits(path, &lr);
 
     for (size_t i = 0u; i < lr.count; i++) {
         const token_t *t = &lr.items[i];
@@ -463,8 +623,7 @@ static void lint_file(const char *path) {
 
         /* 1. Zero legacy Clay leftovers */
         if (!line_is_ok(&lr, t->line) &&
-            (tok_eq(t, "CLAY") || tok_eq(t, "CLAY_ID") || tok_eq(t, "CLAY_TEXT") ||
-             tok_eq(t, "Clay_Layout") || tok_eq(t, "iui_w_button") || tok_eq(t, "ig_w_button"))) {
+            tok_in_list(t, "CLAY CLAY_ID CLAY_TEXT Clay_Layout iui_w_button ig_w_button")) {
             add_finding(path, t->line, "NO_LEGACY_CLAY",
                         "Legacy v0.3.0 Clay or immediate-mode API reference detected",
                         "Migrate cleanly onto " IGNI_VERSION_TAG " DOD retained builder API (IG_BOX, IG_CARD, IG_BUTTON, etc.).");
@@ -527,6 +686,19 @@ static void lint_file(const char *path) {
         }
 
         if (internal_file) continue;
+
+        /* 2d. Unconstrained dynamic text (IG_TEXT / IG_TEXT_BIND / TEXT / TEXT_BIND) */
+        if (i + 1u < lr.count && tok_eq(&lr.items[i + 1u], "(")) {
+            bool is_ig_text      = tok_eq(t, "IG_TEXT");
+            bool is_ig_text_bind = tok_eq(t, "IG_TEXT_BIND") || tok_eq(t, "IG_TEXT_SIG");
+            bool is_short_text      = has_short_names && tok_eq(t, "TEXT");
+            bool is_short_text_bind = has_short_names && (tok_eq(t, "TEXT_BIND") || tok_eq(t, "TEXT_SIG"));
+            if (is_ig_text || is_short_text) {
+                check_dynamic_text_call(path, &lr, i, false);
+            } else if (is_ig_text_bind || is_short_text_bind) {
+                check_dynamic_text_call(path, &lr, i, true);
+            }
+        }
 
         /* 3. IG_ICON_BUTTON / ICON_BUTTON / ig_build_icon_button missing .a11y_label */
         if ((tok_eq(t, "IG_ICON_BUTTON") || tok_eq(t, "ig_build_icon_button") ||
@@ -627,21 +799,64 @@ static void print_json_escaped(const char *s) {
     putchar('"');
 }
 
+static bool parse_pos_int(const char *s, int *out) {
+    if (!s || !s[0]) return false;
+    char *end = NULL;
+    long v = strtol(s, &end, 10);
+    if (!end || *end != '\0' || v < 1L || v > 1000000L) return false;
+    *out = (int)v;
+    return true;
+}
+
 int igni_cmd_lint(int argc, char **argv) {
-    g_finding_count = 0;
-    bool json_mode = false;
+    g_finding_count  = 0;
+    g_error_count    = 0;
+    g_warning_count  = 0;
+    g_strict_hygiene = false;
+    g_max_file_lines = 1000;
+    g_max_fn_lines   = 220;
+    bool json_mode   = false;
     int files_checked = 0;
 
+    /* Pass 1: parse options */
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--json") == 0) {
             json_mode = true;
+        } else if (strcmp(argv[i], "--strict-hygiene") == 0) {
+            g_strict_hygiene = true;
+        } else if (strcmp(argv[i], "--max-file-lines") == 0) {
+            if (i + 1 >= argc || !parse_pos_int(argv[++i], &g_max_file_lines)) {
+                fprintf(stderr, "igni lint: --max-file-lines requires a positive integer\n");
+                return 2;
+            }
+        } else if (strcmp(argv[i], "--max-fn-lines") == 0) {
+            if (i + 1 >= argc || !parse_pos_int(argv[++i], &g_max_fn_lines)) {
+                fprintf(stderr, "igni lint: --max-fn-lines requires a positive integer\n");
+                return 2;
+            }
         } else if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0) {
-            printf("Usage: igni lint [--json] <file1.c> [file2.c ...]\n");
+            printf("Usage: igni lint [--json] [--strict-hygiene] [--max-file-lines N] [--max-fn-lines N] <files...>\n"
+                   "  --strict-hygiene    Fail on DYNAMIC_TEXT_UNBOUNDED / FILE_TOO_LARGE / FUNCTION_TOO_LARGE\n"
+                   "  --max-file-lines N  File line limit (default: 1000)\n"
+                   "  --max-fn-lines N    Function line limit (default: 220)\n");
             return 0;
-        } else {
-            lint_file(argv[i]);
-            files_checked++;
+        } else if (argv[i][0] == '-') {
+            fprintf(stderr, "igni lint: unknown option '%s'\n", argv[i]);
+            return 2;
         }
+    }
+
+    /* Pass 2: lint input files */
+    for (int i = 1; i < argc; i++) {
+        if (strcmp(argv[i], "--json") == 0 || strcmp(argv[i], "--strict-hygiene") == 0) {
+            continue;
+        }
+        if (strcmp(argv[i], "--max-file-lines") == 0 || strcmp(argv[i], "--max-fn-lines") == 0) {
+            i++;
+            continue;
+        }
+        lint_file(argv[i]);
+        files_checked++;
     }
 
     if (files_checked == 0) {
@@ -649,13 +864,15 @@ int igni_cmd_lint(int argc, char **argv) {
         return 2;
     }
 
+    bool ok = (g_error_count == 0);
     if (json_mode) {
-        printf("{\"ok\":%s,\"files\":%d,\"findings\":[",
-               g_finding_count == 0 ? "true" : "false", files_checked);
+        printf("{\"ok\":%s,\"files\":%d,\"errors\":%d,\"warnings\":%d,\"findings\":[",
+               ok ? "true" : "false", files_checked, g_error_count, g_warning_count);
         for (int i = 0; i < g_finding_count; i++) {
             if (i > 0) putchar(',');
             printf("{\"file\":"); print_json_escaped(g_findings[i].file);
-            printf(",\"line\":%d,\"rule\":", g_findings[i].line);
+            printf(",\"line\":%d,\"severity\":\"%s\",\"rule\":",
+                   g_findings[i].line, g_findings[i].is_warning ? "warning" : "error");
             print_json_escaped(g_findings[i].rule);
             printf(",\"message\":"); print_json_escaped(g_findings[i].message);
             printf(",\"fix\":"); print_json_escaped(g_findings[i].fix);
@@ -664,13 +881,20 @@ int igni_cmd_lint(int argc, char **argv) {
         printf("]}\n");
     } else {
         for (int i = 0; i < g_finding_count; i++) {
-            fprintf(stderr, "%s:%d: [%s] %s\n  Fix: %s\n",
-                    g_findings[i].file, g_findings[i].line, g_findings[i].rule,
+            fprintf(stderr, "%s:%d: [%s%s] %s\n  Fix: %s\n",
+                    g_findings[i].file, g_findings[i].line,
+                    g_findings[i].is_warning ? "WARN:" : "",
+                    g_findings[i].rule,
                     g_findings[i].message, g_findings[i].fix);
         }
-        printf("igni lint: %s (%d files, %d findings)\n",
-               g_finding_count == 0 ? "PASS" : "FAIL", files_checked, g_finding_count);
+        if (g_warning_count > 0) {
+            printf("igni lint: %s (%d files, %d findings, %d warnings)\n",
+                   ok ? "PASS" : "FAIL", files_checked, g_error_count, g_warning_count);
+        } else {
+            printf("igni lint: %s (%d files, %d findings)\n",
+                   ok ? "PASS" : "FAIL", files_checked, g_error_count);
+        }
     }
 
-    return g_finding_count == 0 ? 0 : 1;
+    return ok ? 0 : 1;
 }

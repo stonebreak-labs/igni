@@ -143,7 +143,8 @@ typedef enum {
     IG_AUDIT_CARD_CRAFT,
     IG_AUDIT_THEME_LADDER,
     IG_AUDIT_FORM_LABEL_UNBOUND,
-    IG_AUDIT_IMAGE_ALT_MISSING
+    IG_AUDIT_IMAGE_ALT_MISSING,
+    IG_AUDIT_OVERLAY_UNBOUNDED
 } ig_audit_code_t;
 
 typedef struct {
@@ -165,6 +166,7 @@ typedef struct {
 void ig_audit_report_init(ig_audit_report_t *rep, ig_alloc_t alloc);
 void ig_audit_report_free(ig_audit_report_t *rep);
 bool ig_audit_window(const ig_ctx_t *ctx, ig_win_t win, ig_audit_report_t *rep);
+bool ig_audit_stress_text_window(ig_ctx_t *ctx, ig_win_t win, ig_audit_report_t *rep);
 bool ig_a11y_check_focus_obscured(const ig_ctx_t *ctx, ig_win_t win,
                                    ig_node_t node, ig_node_t *out_obscuring_node);
 const char *ig_audit_code_name(ig_audit_code_t code);
