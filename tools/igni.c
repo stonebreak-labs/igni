@@ -2,7 +2,7 @@
  * bin/igni — Unified Pure-C11 Igni CLI Toolchain (Stonebreak Labs)
  *
  * Single native executable (plus static zero-dependency `bin/musl/igni`)
- * dispatching all 11 developer, shader, verification & agent-native commands directly
+ * dispatching all 15 developer, indexing, shader, verification & agent-native commands directly
  * in-process — zero wrapper shims, zero Python, zero shell delegation.
  */
 #define _POSIX_C_SOURCE 200809L
@@ -38,7 +38,7 @@ int igni_cmd_workbench(int argc, char **argv) {
     }
     fprintf(stderr,
             "igni workbench: requires the native Wayland+Vulkan build (bin/igni).\n"
-            "This static musl binary (bin/musl/igni) ships all 10 headless CLI commands.\n"
+            "This static musl binary (bin/musl/igni) ships all 14 headless CLI commands.\n"
             "Build the native binary with: make tools\n");
     return 1;
 }
@@ -52,31 +52,13 @@ static const igni_cmd_entry_t k_cmds[] = {
 };
 #undef IGNI_CLI_ENTRY_
 
-_Static_assert(sizeof(k_cmds) / sizeof(k_cmds[0]) == IG_BENCH_TOOL_COUNT,
-               "k_cmds must stay in sync with IG_BENCH_TOOL_COUNT");
+_Static_assert(sizeof(k_cmds) / sizeof(k_cmds[0]) == 15u,
+               "k_cmds must match the 15-command Igni CLI catalog");
 
 static const size_t k_cmd_count = sizeof(k_cmds) / sizeof(k_cmds[0]);
 
-int igni_cmd_check(int argc, char **argv);
-static const igni_cmd_entry_t k_check_cmd = {
-    "check",
-    "check <app-dir-or-bin> [--routes <list>] [--wasm <site-dir>] [--stress-text] [--screenshots-dir <dir>] [--contact-sheet <path.png>] [--release] [--sdk <dir>] [--json]",
-    "One-command gate: build + lint + verify + audit --explore + contact sheet",
-    igni_cmd_check
-};
-
-extern int igni_cmd_index(int argc, char **argv);
-static const igni_cmd_entry_t k_index_cmd = {
-    "index",
-    "index [outline <file>|find <query>] [dir] [--json]",
-    "Sub-15ms pure-C11 codebase map, outline, route, shader & UI-label lookup",
-    igni_cmd_index
-};
-
 static const igni_cmd_entry_t *find_cmd(const char *name) {
     if (!name || !name[0]) return NULL;
-    if (strcmp(name, k_check_cmd.name) == 0) return &k_check_cmd;
-    if (strcmp(name, k_index_cmd.name) == 0) return &k_index_cmd;
     for (size_t i = 0u; i < k_cmd_count; i++) {
         if (strcmp(k_cmds[i].name, name) == 0) return &k_cmds[i];
     }
@@ -98,8 +80,6 @@ static void print_help(void) {
     for (size_t i = 0u; i < k_cmd_count; i++) {
         printf("  %-11s %s\n", k_cmds[i].name, k_cmds[i].summary);
     }
-    printf("  %-11s %s\n", k_check_cmd.name, k_check_cmd.summary);
-    printf("  %-11s %s\n", k_index_cmd.name, k_index_cmd.summary);
     printf("\nRun `igni help <command>` or `igni <command> --help` for detailed flags.\n");
 }
 

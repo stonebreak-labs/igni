@@ -76,8 +76,11 @@ make -j all examples
 # 1. Install headers, libigni.a, igni.pc, igni, and bundled skills
 make install PREFIX="$HOME/.local"
 
-# 2. Scaffold a standalone pure-C11 app (hello, dashboard, or editor)
-igni init hello my-app && make -C my-app
+# 2. Scaffold, build (< 1s -O0), run, and verify a pure-C11 app via `igni`
+igni init hello my-app
+igni run my-app              # Native Wayland+Vulkan (or: igni run my-app --wasm)
+igni workbench my-app --live # Zero-config sub-second .so hot-reload studio
+igni check my-app --stress-text --screenshots-dir /tmp/chk --json
 
 # 3. Or compile a single .c file directly via pkg-config
 PKG_CONFIG_PATH="$HOME/.local/lib/pkgconfig" \
@@ -135,51 +138,53 @@ make -j musl-tools    # Static zero-dependency CLI -> bin/musl/igni (478 KB)
 ```
 
 <a id="ai-agents"></a>
-## 🤖 Workbench-First Workflow & AI Coding Agents
+## 🤖 15-Command Pure-C11 CLI & AI Agent Loop
 
 Start by reading the 5 bundled engineering skills in `skills/`:
-- **[igni-craft](skills/igni-craft/SKILL.md)** — `igni workbench`-first co-development, reactive signals, `rem` layout, portal containment, WCAG 2.2 AA+, OLED physical-pixel typography
-- **[igni-components](skills/igni-components/SKILL.md)** — all 42 widgets (`PROSE`, `TEXTAREA`, `ROUTER` + lazy WASM chunks, `SHADER_PLAYGROUND`, keyboard contracts)
+- **[igni-craft](skills/igni-craft/SKILL.md)** — Golden 3-command agent loop (`index -> build -> check`), `igni workbench`-first live dev, clean-code hygiene (`--strict-hygiene`), reactive signals, `rem` layout, portal containment, WCAG 2.2 AA+, OLED physical-pixel typography
+- **[igni-components](skills/igni-components/SKILL.md)** — all 56 widgets (`.max_lines` clamp + auto-tooltip, `IG_ICON_BUTTON` `.tooltip`, `PROSE`, `TEXTAREA`, `ROUTER` + auto WASM chunks, `SHADER_PLAYGROUND`, keyboard contracts)
 - **[igni-shaders](skills/igni-shaders/SKILL.md)** — single-source GLSL 450 shaders (`igni shader`), portable ABI (`SH001..SH010`), linear-light craft, DRS & GPU tiering
-- **[igni-testing](skills/igni-testing/SKILL.md)** — zero-browser `igni` CLI loop (`verify --dpi`, native `touch-swipe`, `ctl`, Workbench review pins & A/B review, WASM chunk checks)
+- **[igni-testing](skills/igni-testing/SKILL.md)** — one-command `igni check --stress-text` + Contact-Sheet PNG, `--strict-hygiene`, `verify --dpi`, native `touch-swipe`, `ctl`, Workbench review pins & A/B review, WASM chunk checks
 - **[igni-backends](skills/igni-backends/SKILL.md)** — Thin-Host law, `ig_backend_vtable_t`, GPU capability tiering, porting
 
-All live studio, shader compiler, documentation, and verification commands ship inside one `478 KB` static C11 binary (`igni`) with machine-readable `--json` output — zero browser, zero Node, zero Playwright, and zero Python required.
+All 15 indexing, build, live studio, shader compiler, documentation, and verification commands ship inside one `478 KB` static C11 binary (`igni`, zero external runtime deps) with machine-readable `--json` output — zero browser, zero Node, zero Playwright, and zero Python required.
 
-### Workbench-First 3-Step Workflow
+### Golden 3-Command Agent Loop
 
 ```bash
-# 1. Start in live Workbench (< 2 ms .so hot-reloads, breakpoints, zoom, Inspector, review pins)
-igni workbench --module build/flagship_site_mod.so --live
-igni ctl --sock /tmp/igni-workbench.sock comments --open
+# 1. Orient in < 15 ms (~700–3k tokens — no blind grep or file pagination)
+igni index examples/my-app --json
+igni index outline examples/my-app/main.c --json
+igni index find "Settings" examples/my-app --json
 
-# 2. Query exact widget APIs and tokens offline in < 2 ms (no web search needed)
-igni doc list && igni doc show button
-igni schema --compact
+# 2. Build (< 1 s -O0) & hot-reload live in Workbench (auto shaders/*.frag & WASM chunks/*.c)
+igni build examples/my-app --mod
+igni build examples/my-app --wasm
+igni workbench examples/my-app --live
 
-# 3. Lock results with pure-C11 verification (fractional DPI, touch, WCAG, WASM parity, drift)
-igni lint --json main.c
-igni verify --json --bin ./my-app --view "default:" \
-  --viewports 310x620,760x620,1280x760 --dpi 1.0,1.25,1.5 --fonts 12,16,20 --themes dark,light
-igni verify --bin ./my-app --wasm ./site --json
-igni audit --bin ./my-app --size 1280x760 --explore --json
-igni doctor --check-drift --json
+# 3. Verify in 1 shot + inspect 1 labeled contact_sheet.png
+#    Chains build + lint (--strict-hygiene) + verify (--stress-text) + audit --explore (all overlays)
+igni check examples/my-app --stress-text --screenshots-dir /tmp/chk --json
 ```
 
 <details>
-<summary>All 11 <code>igni</code> subcommands</summary>
+<summary>All 15 <code>igni</code> subcommands</summary>
 
 | Command | Purpose |
 | :--- | :--- |
-| `igni init <hello\|dashboard\|editor> <dir>` | Scaffold a standalone pure-C11 app with `Makefile` and lint/verify targets |
-| `igni workbench --module <mod.so> --live` | Sub-2 ms `.so` hot-reload studio with breakpoints, zoom, Dark/Light, Inspector, pins & A/B review |
-| `igni lint [--json] <files...>` | Token-aware C11 linter (`rem` sizing, tokens, `.a11y_label`, core isolation) |
-| `igni verify [--json] --bin <app> [--dpi ...] [--wasm <site_dir>]` | Parallel viewport × fractional DPI × font × theme matrix + pure-C11 Native-vs-Browser WASM parity gate |
-| `igni audit --bin <app> [--explore] [--json]` | Headless audit, `0.0000%` Dark↔Light roundtrip, anti-flicker, stateful crawl |
+| `igni index [outline <file>\|find <q>] [dir] [--json]` | Sub-15 ms pure-C11 codebase map, file outline, route, shader & UI-label lookup |
+| `igni init <hello\|dashboard\|editor> <dir>` | Scaffold a standalone pure-C11 app ready for `igni build`, `igni run`, and `igni check` |
+| `igni build [path] [--release\|--mod\|--wasm]` | Fast `-O0` native, release, `.so` Workbench module, or auto-chunked freestanding WASM builder |
+| `igni run [path] [--release\|--wasm]` | Incrementally build and launch a native app directly or serve `--wasm` on localhost |
+| `igni workbench <app> --live` | Zero-config `< 2 ms` `.so` & live GLSL 450 hot-reload studio with breakpoints, zoom, Inspector, pins & A/B review |
+| `igni check <app> [--stress-text] [--screenshots-dir <dir>]` | One-command gate: `build` + `lint --strict-hygiene` + `verify --stress-text` + `audit --explore` + single `contact_sheet.png` |
+| `igni lint [--strict-hygiene] [--json] <files...>` | Token-aware C11 linter (`rem` sizing, tokens, `.a11y_label`, file/function size caps, `DYNAMIC_TEXT_UNBOUNDED`, core isolation) |
+| `igni verify [--stress-text] --bin <app> [--dpi ...] [--wasm <site_dir>]` | Parallel viewport × fractional DPI × font × theme × hostile dynamic-text matrix + Native-vs-Browser WASM parity |
+| `igni audit --bin <app> [--explore] [--screenshots-dir <dir>]` | Headless audit, `0.0000%` Dark↔Light roundtrip, anti-flicker, stateful crawl with opened-overlay capture & semantic defect paths |
 | `igni ctl run --bin <app> --cmd '...'` | Zero-browser driver (pointer, native `touch-swipe`, keyboard, screenshots, PNG diffs) |
-| `igni doc [list\|show\|search\|skills]` | Offline terminal docs for every widget, guide, and agent skill |
+| `igni doc [list\|api\|show\|search\|skills]` | Offline `< 2 ms` terminal docs for all 56 widgets, API symbols, guides, and 5 agent skills |
 | `igni doctor [--check-drift] [--json]` | Toolchain diagnostics and header, doc, skill, schema, web-shell & WASM chunk drift checks |
-| `igni schema [--component\|--tokens\|--compact]` | RFC 8259 JSON catalog of all 42 widgets, theme tokens, and audit rules |
+| `igni schema [--component\|--tokens\|--cli\|--compact]` | RFC 8259 JSON catalog of all 56 widgets, theme tokens, CLI tools, and audit rules |
 | `igni shader <init\|check\|compile>` | Single-source GLSL 450 linter, WGSL/WebGL2/SPIR-V transpiler & DEFLATE header packer |
 | `igni learn <ingest\|propose>` | Failure-to-guardrail JSONL ledger generating skill and test proposals |
 
@@ -199,7 +204,7 @@ Measured on **AMD Ryzen 9 8940HX**, `gcc -O2`, Linux `x86_64` via `make update-b
 | **Headless Core WASM** | `78 KB` (`31 KB` Br) | Freestanding `wasm32`, `-nostdlib` |
 | **Hello App (WASM)** | `204 KB` (`82 KB` Br) | `117 KB` Br total incl. `igni_host.js` + shaders |
 | **Hello App (Native Linux)** | `302 KB` | Stripped Wayland + Vulkan + embedded SPIR-V |
-| **Static `igni` CLI (`musl`)** | `478 KB` | All 13 build, run, dev, shader, audit & test tools (`0` `.so` deps) |
+| **Static `igni` CLI (`musl`)** | `478 KB` | All 15 index, build, run, check, dev, shader, audit & test tools (`0` `.so` deps) |
 
 Native Linux binaries dynamically link system Wayland, Vulkan, FreeType, HarfBuzz, Fontconfig, and xkbcommon; WebAssembly builds are freestanding (no Emscripten or libc runtime; browser shell + shaders add `36 KB` Brotli).
 

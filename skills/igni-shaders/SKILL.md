@@ -18,21 +18,27 @@ Every custom fragment shader in Igni (`IG_SHADER_CANVAS` / `<igni/short.h>` `SHA
 
 ---
 
-## 1. Single-Source Authoring Loop (`igni shader`)
+## 1. Single-Source Authoring Loop (`igni shader` + `igni build`)
+
+`igni build <app>` (native, `--mod`, and `--wasm`) **automatically compiles `shaders/*.frag`** into target-guarded C11 headers on every incremental build — or run `igni shader` directly for standalone scaffolding and linting:
 
 ```bash
+# 0. Orient: list all shaders and where they are mounted in < 15 ms
+./bin/igni index <app> --json
+
 # 1. Scaffold a portable starter fragment shader with the locked 512-byte ABI
-./bin/igni shader init shaders/my_fx.frag
+./bin/igni shader init <app>/shaders/my_fx.frag
 
 # 2. Lint portability, types, and uniform-flow derivatives (exact line:col fix hints)
-./bin/igni shader check --json shaders/my_fx.frag
+./bin/igni shader check --json <app>/shaders/my_fx.frag
 
-# 3. Transpile, minify, DEFLATE-pack SPIR-V for native (plain minified WGSL/WebGL2 for Brotli-served WASM),
-#    and emit one target-guarded C11 header (pass `--deflate-wasm` to DEFLATE-pack web targets too, or `--no-deflate`).
-#    For apps already shipping `IG_SHADER_PLAYGROUND` / the live transpiler, pass `--wasm-from-glsl` (implies
-#    `--embed-source`) to embed ONLY canonical `glsl450_src` on WASM (still validated at build time!) and
-#    register via `ig_shader_register_glsl(ctx, &desc, err, sizeof(err))` — zero duplicate WGSL/WebGL2 strings
-#    and automatic editor source loading when passing `.initial_shader`.
+# 3. Build app (auto-compiles shaders/*.frag -> SPIR-V / WGSL / WebGL2 C11 headers)
+./bin/igni build <app> --mod      # Fast -O0 .so for Workbench (~0.8 s)
+./bin/igni build <app> --wasm     # Freestanding WASM + auto chunks (~0.22 s incremental)
+
+# 3b. Manual header emission (when customizing --prefix, --deflate-wasm, or --wasm-from-glsl):
+#     For apps already shipping `IG_SHADER_PLAYGROUND`, pass `--wasm-from-glsl` (implies `--embed-source`)
+#     to embed ONLY canonical `glsl450_src` on WASM and register via `ig_shader_register_glsl(...)`.
 ./bin/igni shader compile shaders/my_fx.frag --out build/shaders/my_fx.h --prefix my_fx
 ```
 
@@ -124,13 +130,13 @@ Igni composites into linear-light **`RGBA16F`** with **4× MSAA** across Vulkan,
 
 ---
 
-## 5. Workbench Live Review (`igni workbench --shader`) & Cross-Backend Verification
+## 5. Workbench Live Review (`igni workbench --shader`) & One-Shot Verification
 
 1. **Standalone live shader hot-reload (`igni workbench --shader <path.frag>`):** Launch any `.frag` file directly inside Workbench's native GLSL 450 shader studio without compiling a host app:
    ```bash
    ./bin/igni workbench --shader shaders/my_fx.frag --live
    ```
    Edit GLSL live inside the studio (press `Ctrl+Enter` to compile & run on the spot) or save externally to hot-reload automatically, toggling Dark/Light themes, breakpoints, `100%/125%/150%` zoom, Element Inspector (`Ctrl+Shift+I`), and `--ctl-sock` automation live.
-2. **In-app playground or `.so` module hot-reload:** Embed `SHADER_PLAYGROUND` (`IG_SHADER_PLAYGROUND`) for live in-app GLSL 450 editing & compilation across native Vulkan (SPIR-V) and freestanding WASM (WebGPU WGSL + WebGL2 via `ig_shader_transpile_glsl()`), supporting both standalone split-pane previews and `.editor_only` + `.external_canvas` drawer overlays — or rebuild shader headers + `.so` and hot-reload inside `igni workbench --module <mod.so> --live` (`< 2 ms` route-preserving reload).
-3. **Static portability gate (zero browser):** Run `./bin/igni shader check --json shaders/*.frag` (0 errors across all `SH001..SH010` rules) and `./bin/igni audit --bin ./bin/<app> --size 1280x760 --json` (`0.0000%` Dark↔Light roundtrip, `0` steady-cursor flicker).
-4. **Cross-backend Vulkan / WebGPU / WebGL2 parity:** Before release, spot-check real browser GPU engines with `./bin/igni verify --bin ./bin/<app> --wasm ./site --browser all --require-webgpu` (zero WGSL/GLSL compile warnings, zero console errors, visual parity across Chromium WebGPU, Chromium WebGL2, and Zen Browser).
+2. **In-app playground or zero-config `.so` hot-reload:** Embed `SHADER_PLAYGROUND` (`IG_SHADER_PLAYGROUND`) for live in-app GLSL 450 editing & compilation across native Vulkan (SPIR-V) and freestanding WASM (WebGPU WGSL + WebGL2 via `ig_shader_transpile_glsl()`), or run `./bin/igni workbench <app> --live` (auto-compiles `shaders/*.frag` and reloads `.so` in `< 2 ms`, preserving route & state).
+3. **One-shot portability & visual gate (zero browser):** Run `./bin/igni shader check --json shaders/*.frag` (0 errors across `SH001..SH010`) and `./bin/igni check <app> --stress-text --screenshots-dir /tmp/chk --json` (verifying `0.0000%` Dark↔Light roundtrip, `0` steady-cursor flicker, and inspecting the single `/tmp/chk/contact_sheet.png`).
+4. **Cross-backend Vulkan / WebGPU / WebGL2 parity (pre-release sign-off):** Build `--wasm --release` via `./bin/igni build <app> --wasm --release` and verify real browser GPU engines with `./bin/igni verify --bin ./bin/<app> --wasm ./site --browser all --require-webgpu` (zero WGSL/GLSL compile warnings, zero console errors, visual parity across Chromium WebGPU, Chromium WebGL2, and Zen Browser).
