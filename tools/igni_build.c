@@ -636,6 +636,98 @@ static int64_t bld_max_hdr_mtime(const char *dir) {
     return bld_max_ext_mtime(dir, ".h");
 }
 
+static int64_t bld_max_tree_mtime(const char *dir, const char *ext,
+                                  const char *skip1, const char *skip2, int depth) {
+    if (!dir || !dir[0] || depth > 8) return -1;
+    int64_t best = -1;
+    DIR *dp = opendir(dir);
+    if (!dp) return best;
+    struct dirent *de;
+    while ((de = readdir(dp)) != NULL) {
+        if (de->d_name[0] == '.') continue;
+        char full[BLD_PATH_CAP];
+        int n = snprintf(full, sizeof(full), "%s/%s", dir, de->d_name);
+        if (n <= 0 || (size_t)n >= sizeof(full)) continue;
+        struct stat st;
+        if (stat(full, &st) != 0) continue;
+        if (S_ISDIR(st.st_mode)) {
+            if ((skip1 && strcmp(de->d_name, skip1) == 0) ||
+                (skip2 && strcmp(de->d_name, skip2) == 0)) continue;
+            int64_t sub = bld_max_tree_mtime(full, ext, skip1, skip2, depth + 1);
+            if (sub > best) best = sub;
+        } else if (S_ISREG(st.st_mode) && bld_has_ext(de->d_name, ext)) {
+            int64_t m = (int64_t)st.st_mtim.tv_sec * 1000000000LL + (int64_t)st.st_mtim.tv_nsec;
+            if (m > best) best = m;
+        }
+    }
+    closedir(dp);
+    return best;
+}
+
+static bool bld_check_inrepo_native_sdk_fresh(const bld_sdk_t *sdk, bool is_native, bool uses_wb,
+                                              char *err_buf, size_t err_cap) {
+    if (!sdk || !sdk->root[0]) return true;
+    char core_src_dir[BLD_PATH_CAP], be_src_dir[BLD_PATH_CAP], inc_igni_dir[BLD_PATH_CAP];
+    snprintf(core_src_dir, sizeof(core_src_dir), "%.900s/src/core", sdk->root);
+    snprintf(be_src_dir,   sizeof(be_src_dir),   "%.900s/src/backends", sdk->root);
+    snprintf(inc_igni_dir, sizeof(inc_igni_dir), "%.900s/include/igni", sdk->root);
+    if (!bld_dir_exists(core_src_dir) || !bld_dir_exists(be_src_dir)) return true;
+
+    int64_t hdr_newest = bld_max_tree_mtime(inc_igni_dir, ".h", "wasm", "workbench", 0);
+
+    if (is_native) {
+        int64_t core_newest = hdr_newest;
+        int64_t m = bld_max_ext_mtime(core_src_dir, ".c");
+        if (m > core_newest) core_newest = m;
+        m = bld_max_ext_mtime(core_src_dir, ".h");
+        if (m > core_newest) core_newest = m;
+
+        int64_t be_newest = hdr_newest;
+        m = bld_max_tree_mtime(be_src_dir, ".c", "wasm", NULL, 0);
+        if (m > be_newest) be_newest = m;
+        m = bld_max_tree_mtime(be_src_dir, ".h", "wasm", NULL, 0);
+        if (m > be_newest) be_newest = m;
+
+        int64_t all_newest = core_newest > be_newest ? core_newest : be_newest;
+        if (sdk->lib_file[0]) {
+            int64_t lib_m = bld_mtime_ns(sdk->lib_file);
+            if (all_newest > 0 && lib_m < all_newest) {
+                snprintf(err_buf, err_cap,
+                         "in-repo build/libigni.a is stale — run 'make build/libigni.a' first");
+                return false;
+            }
+        } else if (sdk->core_lib[0] && sdk->native_lib[0]) {
+            int64_t cm = bld_mtime_ns(sdk->core_lib);
+            int64_t nm = bld_mtime_ns(sdk->native_lib);
+            if ((core_newest > 0 && cm < core_newest) || (be_newest > 0 && nm < be_newest)) {
+                snprintf(err_buf, err_cap,
+                         "in-repo build/libigni.a is stale — run 'make build/libigni.a' first");
+                return false;
+            }
+        }
+    }
+
+    if (uses_wb && sdk->wb_ui_obj[0]) {
+        char wb_src_dir[BLD_PATH_CAP], wb_inc_dir[BLD_PATH_CAP];
+        snprintf(wb_src_dir, sizeof(wb_src_dir), "%.900s/src/workbench", sdk->root);
+        snprintf(wb_inc_dir, sizeof(wb_inc_dir), "%.900s/include/igni/workbench", sdk->root);
+        int64_t wb_newest = hdr_newest;
+        int64_t m = bld_max_ext_mtime(wb_inc_dir, ".h");
+        if (m > wb_newest) wb_newest = m;
+        m = bld_max_ext_mtime(wb_src_dir, ".c");
+        if (m > wb_newest) wb_newest = m;
+        m = bld_max_ext_mtime(wb_src_dir, ".h");
+        if (m > wb_newest) wb_newest = m;
+        int64_t wb_m = bld_mtime_ns(sdk->wb_ui_obj);
+        if (wb_newest > 0 && wb_m < wb_newest) {
+            snprintf(err_buf, err_cap,
+                     "in-repo ig_workbench_ui.o is stale — run 'make bin/igni' first");
+            return false;
+        }
+    }
+    return true;
+}
+
 static bool bld_check_inrepo_wasm_sdk_fresh(const bld_sdk_t *sdk, const char *wasm_obj_dir,
                                             char *err_buf, size_t err_cap) {
     if (!sdk || !sdk->root[0] || !wasm_obj_dir || !wasm_obj_dir[0]) return true;
@@ -1640,6 +1732,11 @@ static int bld_run_build(const bld_opts_t *opts, bld_result_t *res) {
 
     /* 3. Incremental timestamp check for Native / --mod */
     bool uses_wb = bld_project_uses_workbench(proj_dir, &srcs);
+    if (!bld_check_inrepo_native_sdk_fresh(&sdk, opts->target == BLD_TARGET_NATIVE, uses_wb,
+                                           res->error, sizeof(res->error))) {
+        res->elapsed_ms = bld_now_ms() - t0;
+        return 1;
+    }
     for (size_t i = 0u; i < srcs.count; i++) {
         int64_t m = bld_mtime_ns(srcs.items[i]);
         if (m > max_in_m) max_in_m = m;

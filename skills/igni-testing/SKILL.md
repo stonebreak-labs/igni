@@ -156,6 +156,7 @@ Key `igni ctl` commands:
 - **Workbench Collab:** `workbench-status`, `reload`, `comments [--open]`, `comment-add`, `comment-resolve`, `ab`, `ab-select`, `ab-pick`, `ab-clear`.
 - **Human Input:** `hover`/`hover-label`, `move-sweep`, `click`/`rclick`/`mclick`/`dblclick`, `drag`/`drag-label`/`drag-between`, native C11 core touch (`touch-down/move/up/cancel`, `touch-tap`, `touch-swipe`), `scroll`/`scroll-to-label`, `key`, `type`, `ime-preedit`, `wait <ms> [step_ms]`, `resize`, `dpi <scale>`, `font <px>`, `theme`.
 - **Visual & Assertions:** `screenshot`, `screenshot-node <label> <out.png> [pad]`, `screenshot-full <out.png>`, `diff <a.png> <b.png>`, `filmstrip`, `assert-visible`, `assert-cursor`, `assert-tooltip-hidden`/`visible`, `assert-pixel-changed`, `assert-audit`, `check-flicker`, `roundtrip-theme`, `assert-zero-layout`.
+- **Async Waits:** `wait-visible [--exact] <label> [timeout_ms]` (`wait-for`) and `wait-hidden [--exact] <label> [timeout_ms]` (`wait-gone`) poll visible locators every `50 ms` while pumping headless timers and `ig_async_drain` (default `10000 ms`, crisp JSON result/timeout).
 - **Causal Tracing:** Run `./bin/<app> --trace-json --size 800x600` to inspect exact `signal_write -> node_dirty -> layout_solve -> render_compile` causality.
 
 ---
