@@ -16,21 +16,21 @@ static void manifesto_build_igni_strip(ig_ctx_t *ctx) {
     } igni_row_t;
 
     static const igni_row_t k_rows[5] = {
-        { "igni index",
-          "Live pure-C11 codebase map, outlines, routes, shaders & UI labels (zero cache)",
-          "< 15 ms" },
-        { "igni build",
-          "Sub-second -O0 unity native, .so modules & auto-chunked WASM (chunks/*.c, shaders/*.frag)",
-          "< 1 s" },
-        { "igni workbench",
-          "Zero-config live .so & GLSL shader hot-reload studio with Inspector, pins & A/B diffs",
-          "< 2 ms" },
-        { "igni check",
-          "1-shot gate: build + --strict-hygiene lint + --stress-text verify + --explore + 1 contact sheet",
+        { "igni lint",
+          "Token-aware static lint and pure-C11 core isolation check (" IG_BENCH_LINT_FILES_STR " files)",
+          IG_BENCH_LINT_MS_STR },
+        { "igni verify",
+          "Parallel viewport, font-size, and Dark/Light WCAG + overflow matrix",
+          IG_BENCH_VERIFY_FAST_S_STR },
+        { "igni audit",
+          "Stateful multi-route exploration, 0.0000% roundtrip diff, and anti-flicker",
           IG_BENCH_AUDIT_EXPLORE_S_STR },
         { "igni ctl",
-          "Playwright-grade live window automation, touch swipes, assertions & PNG diffs over a socket",
+          "Playwright-grade live window automation and inspection over a local socket",
           "< 1 ms" },
+        { "igni workbench",
+          "Live inotify shared-library hot-reload host with route preservation",
+          "~0.5 ms" },
     };
 
     IG_BOX(&(ig_box_t){
@@ -66,7 +66,7 @@ static void manifesto_build_igni_strip(ig_ctx_t *ctx) {
                 }) {
                     IG_TEXT(k_rows[r].cmd, &(ig_text_t){
                         .role = IG_TYPE_CODE, .fg_tok = IG_TOK_ACCENT_FG,
-                        .monospace = true, .overflow = IG_TEXT_ELLIPSIS, .selectable = true,
+                        .monospace = true, .selectable = true,
                     });
                 }
                 IG_BOX(&(ig_box_t){
@@ -84,7 +84,7 @@ static void manifesto_build_igni_strip(ig_ctx_t *ctx) {
                 }) {
                     IG_TEXT(k_rows[r].timing, &(ig_text_t){
                         .role = IG_TYPE_CODE, .fg_tok = IG_TOK_SUCCESS_FG,
-                        .monospace = true, .overflow = IG_TEXT_ELLIPSIS, .no_shrink = true,
+                        .monospace = true, .no_shrink = true,
                     });
                 }
             }
@@ -98,7 +98,7 @@ static void manifesto_build_igni_strip(ig_ctx_t *ctx) {
                                       .gap = ig_rem(0.45f), .wrap = true, .w = ig_pct(100.0f) }) {
                     IG_TEXT(k_rows[r].cmd, &(ig_text_t){
                         .role = IG_TYPE_CODE, .fg_tok = IG_TOK_ACCENT_FG,
-                        .monospace = true, .overflow = IG_TEXT_ELLIPSIS, .selectable = true,
+                        .monospace = true, .selectable = true,
                     });
                     IG_BOX(&(ig_box_t){
                         .layout = { .pad = ig_pad_xy_rem(0.45f, 0.14f), .no_shrink = true },
@@ -106,7 +106,7 @@ static void manifesto_build_igni_strip(ig_ctx_t *ctx) {
                     }) {
                         IG_TEXT(k_rows[r].timing, &(ig_text_t){
                             .role = IG_TYPE_CODE, .fg_tok = IG_TOK_SUCCESS_FG,
-                            .monospace = true, .overflow = IG_TEXT_ELLIPSIS, .no_shrink = true,
+                            .monospace = true, .no_shrink = true,
                         });
                     }
                 }
@@ -119,21 +119,21 @@ static void manifesto_build_igni_strip(ig_ctx_t *ctx) {
     }
 }
 
-/* ── Breakout Visual (Ch 07): Shipping Today vs. Next on the Roadmap Strip (56rem) ── */
+/* ── Breakout Visual (Ch 07): Shipping in current release vs. Next in v0.4.0+ Strip (56rem) ── */
 static void manifesto_build_status_strip(ig_ctx_t *ctx, ig_bp_t bp) {
     ig_ctx_t *_ig_ctx = ctx;
     static const char *const k_shipped[5] = {
-        "Linux Wayland + Vulkan and freestanding WebAssembly (WebGPU + WebGL2) with GPU raster images & OS portals",
-        "Zero-bundler lazy WASM chunks (chunks/*.c + auto wasm_exports.rsp) and single-source igni shader compilation",
+        "Linux Wayland + Vulkan and freestanding WebAssembly (WebGPU + WebGL2)",
+        "Zero-bundler lazy WebAssembly route chunks and single-source igni shader compilation",
         IG_BENCH_COMPONENT_COUNT_STR " retained components, growable UTF-8 editor, 2D vectors, and custom GPU shaders",
         IG_BENCH_AUDIT_RULE_COUNT_STR " deterministic WCAG 2.2 AA and geometric audit rules built into the runtime",
-        "Unified igni CLI (" IG_BENCH_TOOL_COUNT_STR " subcommands in a single " IG_BENCH_IGNI_MUSL_STR " static musl binary: index, build, workbench, check)",
+        "Unified igni CLI (" IG_BENCH_TOOL_COUNT_STR " subcommands in a single " IG_BENCH_IGNI_MUSL_STR " static musl binary)",
     };
     static const char *const k_next[4] = {
         "Direct native macOS (Cocoa + Metal) and Windows (Win32 + D3D12 / Vulkan) backends",
+        "Direct-to-metal GPU raster image pipeline and native OS file open/save portals",
         "Native OS screen-reader bridges (Linux AT-SPI2, Windows UIA, macOS NSAccessibility)",
         "Built-in i18n, BiDi/RTL layout mirroring, CJK/emoji typography, and centralized copy catalogs",
-        "Optional local-AI semantic audit pass (igni audit --semantic) for the 1.0 WCAG 2.2 AA gate",
     };
 
     IG_GRID(&(ig_grid_t){
@@ -180,7 +180,7 @@ static void manifesto_build_status_strip(ig_ctx_t *ctx, ig_bp_t bp) {
                         .border_w = 0.0f, .radius_rem = 0.65f, .elev = IG_ELEV_1,
                         .inner_rim = 0.14f },
         }) {
-            IG_TEXT("Next on the Roadmap", &(ig_text_t){
+            IG_TEXT("Next in v0.4.0+", &(ig_text_t){
                 .role = IG_TYPE_H3, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true,
             });
             for (int ni = 0; ni < 4; ni++) {
@@ -250,8 +250,7 @@ static void manifesto_build_sources_grid(ig_ctx_t *ctx, site_app_t *app,
                         }) {
                             if (cite_rt) cite_rt->ref_badges[r] = ig_builder_parent(ctx);
                             ig_node_t bt = IG_TEXT(k_manifesto_refs[r].sym, &(ig_text_t){
-                                .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_ACCENT_FG,
-                                .overflow = IG_TEXT_ELLIPSIS, .no_shrink = true,
+                                .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_ACCENT_FG, .no_shrink = true,
                             });
                             if (cite_rt) cite_rt->ref_badge_txts[r] = bt;
                             {
@@ -326,11 +325,41 @@ static void manifesto_ensure_init(ig_ctx_t *ctx, site_app_t *app) {
     app->manifesto_inited = true;
 }
 
-static void manifesto_mount_early_chapters(ig_ctx_t *ctx, site_app_t *app,
-                                           manifesto_pipe_rt_t *pipe_rt,
-                                           manifesto_cite_rt_t *cite_rt,
-                                           ig_bp_t bp, bool compact) {
-    ig_ctx_t *_ig_ctx = ctx;
+static void manifesto_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
+    site_app_t *app = (site_app_t *)ud;
+    manifesto_ensure_init(ctx, app);
+    float win_w = 1280.0f, win_h = 800.0f;
+    ig_win_size(ctx, app->win, &win_w, &win_h);
+    ig_bp_t bp = ig_breakpoint(ig_ctx_tokens(ctx), win_w);
+    bool compact = (bp <= IG_BP_MD);
+    ig_len_t ch_gap = (bp <= IG_BP_SM) ? ig_rem(1.05f) : ig_rem(1.35f); /* 2.70rem rhythm across dividers */
+
+    manifesto_pipe_rt_t *pipe_rt = (manifesto_pipe_rt_t *)ig_scope_calloc(ctx, 1u, sizeof(manifesto_pipe_rt_t));
+    if (pipe_rt) {
+        pipe_rt->app         = app;
+        pipe_rt->pulse_sig   = ig_sig_f32(ctx, -1.0f);
+        pipe_rt->pulse_timer = IG_TIMER_NULL;
+    }
+
+    manifesto_cite_rt_t *cite_rt = (manifesto_cite_rt_t *)ig_scope_calloc(ctx, 1u, sizeof(manifesto_cite_rt_t));
+    if (cite_rt) {
+        cite_rt->app        = app;
+        cite_rt->active_ref = ig_sig_i32(ctx, -1);
+    }
+
+    IG_MOUNT(ctx, parent) {
+        IG_SCROLL(&(ig_scroll_t){
+            .scroll_y = true, .fill = true,
+            .pad = (bp <= IG_BP_SM) ? ig_pad_trbl_rem(0.95f, 0.95f, 2.00f, 0.45f)
+                                     : ig_pad_trbl_rem(2.00f, 1.25f, 3.25f, 1.25f),
+        }) {
+            IG_COL(&(ig_col_t){ .gap = ig_rem(1.5f), .align_x = IG_CENTER, .w = ig_pct(100.0f) }) {
+                /* 56rem visual breakout stage with centered 44rem editorial prose tracks inside */
+                IG_BOX(&(ig_box_t){
+                    .layout = { .dir = IG_DIR_COL, .gap = ch_gap, .align_x = IG_CENTER,
+                                .w = ig_pct(100.0f), .max_w = ig_rem(56.0f) },
+                    .role   = IG_A11Y_ROLE_REGION, .a11y_label = "Igni Manifesto",
+                }) {
                     /* ── HERO & STONEBREAK LABS PULL-QUOTE (44rem editorial track) ── */
                     IG_BOX(&(ig_box_t){
                         .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.95f),
@@ -462,11 +491,9 @@ static void manifesto_mount_early_chapters(ig_ctx_t *ctx, site_app_t *app,
 
                         manifesto_build_pipeline_card(ctx, app, pipe_rt, bp, compact);
                     }
-}
 
-static void manifesto_mount_middle_chapters(ig_ctx_t *ctx, site_app_t *app,
-                                            manifesto_cite_rt_t *cite_rt, ig_bp_t bp) {
-    ig_ctx_t *_ig_ctx = ctx;
+                    manifesto_build_divider(ctx);
+
                     /* ── CHAPTER 03: C11 VS. RUST & GPUI (+ 2-Col Comparison Breakout) ── */
                     IG_COL(&(ig_col_t){ .gap = ig_rem(1.15f), .align_x = IG_CENTER, .w = ig_pct(100.0f) }) {
                         IG_BOX(&(ig_box_t){
@@ -661,12 +688,9 @@ static void manifesto_mount_middle_chapters(ig_ctx_t *ctx, site_app_t *app,
                             }
                         }
                     }
-}
 
-static void manifesto_mount_late_chapters(ig_ctx_t *ctx, site_app_t *app,
-                                          manifesto_cite_rt_t *cite_rt,
-                                          ig_bp_t bp, bool compact) {
-    ig_ctx_t *_ig_ctx = ctx;
+                    manifesto_build_divider(ctx);
+
                     /* ── CHAPTER 05: BUILT-IN VERIFICATION (+ Live Self-Auditor & verify_window.c) ── */
                     IG_COL(&(ig_col_t){ .gap = ig_rem(1.25f), .align_x = IG_CENTER, .w = ig_pct(100.0f) }) {
                         IG_BOX(&(ig_box_t){
@@ -711,11 +735,10 @@ static void manifesto_mount_late_chapters(ig_ctx_t *ctx, site_app_t *app,
                                 "Both Armin Ronacher \xC2\xA7" "15 and Anthropic's agent engineering team \xC2\xA7" "16 "
                                 "noted that composable CLI tools beat heavy GUI wrappers and bloated MCP plumbing on token "
                                 "cost, speed, and reliability: text in, JSON out, self-describing via --help, and scriptable "
-                                "from any shell. Igni packs all " IG_BENCH_TOOL_COUNT_STR " commands into one " IG_BENCH_IGNI_MUSL_STR
-                                " static executable (igni) built around the Golden 3-Command Agent Loop: orient in < 15 ms with "
-                                "igni index, build or live-reload in igni build / igni workbench --live (< 2 ms .so swap, "
-                                "live A/B diffs, inline pins), and gate every route and overlay with igni check --stress-text "
-                                "and one labeled contact_sheet.png.");
+                                "from any shell. Igni packs its entire toolchain into one " IG_BENCH_IGNI_MUSL_STR
+                                " static executable (igni) centered around igni workbench\xE2\x80\x94"
+                                "a live hot-reloading studio where humans and AI agents co-design in the same window with "
+                                "sub-2 ms reloads, live A/B scene-tree diffing, and inline review pins.");
                         }
 
                         manifesto_build_igni_strip(ctx);
@@ -779,48 +802,6 @@ static void manifesto_mount_late_chapters(ig_ctx_t *ctx, site_app_t *app,
                             .variant = IG_BTN_SURFACE, .on_click = manifesto_on_go_bench, .ud = app,
                         });
                     }
-}
-
-static void manifesto_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
-    site_app_t *app = (site_app_t *)ud;
-    manifesto_ensure_init(ctx, app);
-    float win_w = 1280.0f, win_h = 800.0f;
-    ig_win_size(ctx, app->win, &win_w, &win_h);
-    ig_bp_t bp = ig_breakpoint(ig_ctx_tokens(ctx), win_w);
-    bool compact = (bp <= IG_BP_MD);
-    ig_len_t ch_gap = (bp <= IG_BP_SM) ? ig_rem(1.05f) : ig_rem(1.35f); /* 2.70rem rhythm across dividers */
-
-    manifesto_pipe_rt_t *pipe_rt = (manifesto_pipe_rt_t *)ig_scope_calloc(ctx, 1u, sizeof(manifesto_pipe_rt_t));
-    if (pipe_rt) {
-        pipe_rt->app         = app;
-        pipe_rt->pulse_sig   = ig_sig_f32(ctx, -1.0f);
-        pipe_rt->pulse_timer = IG_TIMER_NULL;
-    }
-
-    manifesto_cite_rt_t *cite_rt = (manifesto_cite_rt_t *)ig_scope_calloc(ctx, 1u, sizeof(manifesto_cite_rt_t));
-    if (cite_rt) {
-        cite_rt->app        = app;
-        cite_rt->active_ref = ig_sig_i32(ctx, -1);
-    }
-
-    IG_MOUNT(ctx, parent) {
-        IG_SCROLL(&(ig_scroll_t){
-            .scroll_y = true, .fill = true,
-            .pad = (bp <= IG_BP_SM) ? ig_pad_trbl_rem(0.95f, 0.95f, 2.00f, 0.45f)
-                                     : ig_pad_trbl_rem(2.00f, 1.25f, 3.25f, 1.25f),
-        }) {
-            IG_COL(&(ig_col_t){ .gap = ig_rem(1.5f), .align_x = IG_CENTER, .w = ig_pct(100.0f) }) {
-                /* 56rem visual breakout stage with centered 44rem editorial prose tracks inside */
-                IG_BOX(&(ig_box_t){
-                    .layout = { .dir = IG_DIR_COL, .gap = ch_gap, .align_x = IG_CENTER,
-                                .w = ig_pct(100.0f), .max_w = ig_rem(56.0f) },
-                    .role   = IG_A11Y_ROLE_REGION, .a11y_label = "Igni Manifesto",
-                }) {
-                    manifesto_mount_early_chapters(ctx, app, pipe_rt, cite_rt, bp, compact);
-                    manifesto_build_divider(ctx);
-                    manifesto_mount_middle_chapters(ctx, app, cite_rt, bp);
-                    manifesto_build_divider(ctx);
-                    manifesto_mount_late_chapters(ctx, app, cite_rt, bp, compact);
                 }
             }
         }
