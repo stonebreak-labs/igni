@@ -1069,6 +1069,10 @@ export async function mountIgni(canvas, opts = {}) {
     fetchText,
     isSoftwareRendererStr,
     srgbToLin,
+    onShaderReady: () => {
+      forcePresent = true;
+      scheduleFn();
+    },
   };
   let webOsMod = null;
   let webOsModPromise = null;
@@ -2204,10 +2208,11 @@ export async function mountIgni(canvas, opts = {}) {
   let gpuBusyDeferrals = 0;
   let frameCount = 0;
   let presentedFrameCount = 0;
-  let slowFrameStreak = 0;
+  let slowFrameScore = 0;
   let lastActiveFrameMs = 0;
   let lastInteractionMs = 0;
   let lastScrollInputMs = 0;
+  let lastFrameAnim = false;
 
   function renderFrame(now) {
     rafId = 0;
@@ -2322,9 +2327,10 @@ export async function mountIgni(canvas, opts = {}) {
     }
     syncVirtualKeyboard(false);
     const wantsFrame = wasm.ig_wasm_wants_frame ? (wasm.ig_wasm_wants_frame() !== 0) : false;
+    lastFrameAnim = Boolean(anim || wantsFrame);
 
     // Report live animated / continuous drag-scroll frame interval to C11 DRS controller + LOW_POWER watchdog.
-    // Skipped clean frames (e.g. 30 Hz throttled shaders) and idle/background frames must not inflate slowFrameStreak.
+    // Skipped clean frames (e.g. 30 Hz throttled shaders) and idle/background frames must not inflate slowFrameScore.
     const isVisible = !document.hidden && (!document.visibilityState || document.visibilityState === "visible");
     const isScrollInteraction = lastScrollInputMs > 0 && (stepNow - lastScrollInputMs) < 150.0;
     const isContinuousFrame = Boolean(anim || wantsFrame || isScrollInteraction);
@@ -2339,32 +2345,35 @@ export async function mountIgni(canvas, opts = {}) {
       }
       if (gpuTierOverride === null && currentGpuTier === 2) {
         const drsCanStep = Boolean(wasm.ig_wasm_drs_can_step_down && wasm.ig_wasm_drs_can_step_down() !== 0);
-        if (drsCanStep) {
-          slowFrameStreak = 0;
-        } else if (validGap > 28.0 || renderMs > 28.0) {
-          slowFrameStreak++;
-          if (slowFrameStreak >= 20) {
-            currentGpuTier = 1;
-            slowFrameStreak = 0;
-            if (wasm.ig_wasm_set_gpu_tier) wasm.ig_wasm_set_gpu_tier(1);
-            if (renderer.setGpuTier) renderer.setGpuTier(1);
-            if (window.__igni) window.__igni.gpuTier = 1;
-            forcePresent = true;
+        if (validGap > 28.0 || renderMs > 28.0) {
+          if (isScrollInteraction || !drsCanStep) {
+            slowFrameScore += 2;
+            if (slowFrameScore >= 24) {
+              currentGpuTier = 1;
+              slowFrameScore = 0;
+              if (wasm.ig_wasm_set_gpu_tier) wasm.ig_wasm_set_gpu_tier(1);
+              if (renderer.setGpuTier) renderer.setGpuTier(1);
+              if (window.__igni) window.__igni.gpuTier = 1;
+              forcePresent = true;
+            }
           }
         } else {
-          slowFrameStreak = 0;
+          slowFrameScore = Math.max(0, slowFrameScore - 1);
         }
       }
     } else if (!isVisible) {
       lastActiveFrameMs = 0;
-      slowFrameStreak = 0;
+      slowFrameScore = 0;
     } else if (!frameDirty) {
       lastActiveFrameMs = 0;
     } else {
+      if (lastActiveFrameMs > 0 && slowFrameScore > 0) {
+        slowFrameScore = Math.max(0, slowFrameScore - 1);
+      }
       lastActiveFrameMs = 0;
-      slowFrameStreak = 0;
     }
-    if (deferredPresent || anim || wantsFrame) {
+    const pendingShaders = Boolean(renderer.hasPendingShaders && renderer.hasPendingShaders());
+    if (deferredPresent || anim || wantsFrame || pendingShaders) {
       schedule();
     } else if (wasm.ig_wasm_next_timer_ms) {
       const nextMs = wasm.ig_wasm_next_timer_ms();
@@ -2462,11 +2471,15 @@ export async function mountIgni(canvas, opts = {}) {
   let pendingPtrX = 0.0;
   let pendingPtrY = 0.0;
   let pendingPtrMs = 0.0;
-  let pendingTouchDirty = false;
-  let pendingTouchId = -1;
-  let pendingTouchX = 0.0;
-  let pendingTouchY = 0.0;
-  let pendingTouchMs = 0.0;
+  const MAX_PENDING_TOUCH = 16;
+  const pendingTouchQueue = [];
+
+  function queuePendingTouch(id, x, y, ms) {
+    if (pendingTouchQueue.length >= MAX_PENDING_TOUCH) {
+      pendingTouchQueue.splice(1, 1);
+    }
+    pendingTouchQueue.push({ id, x, y, ms });
+  }
 
   function flushPendingPtr() {
     if (!pendingPtrDirty) return;
@@ -2475,11 +2488,15 @@ export async function mountIgni(canvas, opts = {}) {
   }
 
   function flushPendingTouch() {
-    if (!pendingTouchDirty) return;
-    pendingTouchDirty = false;
+    const n = pendingTouchQueue.length;
+    if (n === 0) return;
     if (wasm.ig_wasm_touch_move) {
-      wasm.ig_wasm_touch_move(pendingTouchId, pendingTouchX, pendingTouchY, pendingTouchMs);
+      for (let i = 0; i < n; i++) {
+        const s = pendingTouchQueue[i];
+        wasm.ig_wasm_touch_move(s.id, s.x, s.y, s.ms);
+      }
     }
+    pendingTouchQueue.length = 0;
   }
 
   let watchDprFn = () => {};
@@ -2499,7 +2516,7 @@ export async function mountIgni(canvas, opts = {}) {
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState !== "visible") {
       lastActiveFrameMs = 0;
-      slowFrameStreak = 0;
+      slowFrameScore = 0;
       gpuBusySinceMs = 0;
     }
   });
@@ -2800,12 +2817,8 @@ export async function mountIgni(canvas, opts = {}) {
         const ts = performance.now();
         lastInteractionMs = ts;
         lastScrollInputMs = ts;
-        /* Coalesce 120-360Hz touchmove bursts to 1 WASM dispatch per rAF (preserving exact ts) */
-        pendingTouchId = ev.pointerId;
-        pendingTouchX = x;
-        pendingTouchY = y;
-        pendingTouchMs = ts;
-        pendingTouchDirty = true;
+        /* Queue raw touchmove samples per frame for fling velocity while coalescing rendering to 1 rAF */
+        queuePendingTouch(ev.pointerId, x, y, ts);
         schedule();
       }
       return;
@@ -2830,7 +2843,7 @@ export async function mountIgni(canvas, opts = {}) {
     armIdleChunkPreloader();
     if (ev.pointerType === "touch") {
       if (activeTouchMode === "none") {
-        pendingTouchDirty = false;
+        pendingTouchQueue.length = 0;
         cachedRect = canvas.getBoundingClientRect();
         const [x, y] = relPos(ev);
         try { inputSurface.setPointerCapture(ev.pointerId); } catch {}
@@ -2882,7 +2895,7 @@ export async function mountIgni(canvas, opts = {}) {
   });
   window.addEventListener("pointercancel", (ev) => {
     if (ev.pointerType === "touch" && activeTouchMode === "pointer" && ev.pointerId === activeTouchId) {
-      pendingTouchDirty = false;
+      pendingTouchQueue.length = 0;
       activeTouchMode = "none";
       activeTouchId = -1;
       if (wasm.ig_wasm_touch_cancel) wasm.ig_wasm_touch_cancel(ev.pointerId, performance.now());
@@ -2904,7 +2917,7 @@ export async function mountIgni(canvas, opts = {}) {
   // TouchEvent fallback (older Safari/WebKit & synthetic TouchEvents)
   inputSurface.addEventListener("touchstart", (ev) => {
     if (activeTouchMode !== "none" || !ev.touches || ev.touches.length !== 1) return;
-    pendingTouchDirty = false;
+    pendingTouchQueue.length = 0;
     cachedRect = canvas.getBoundingClientRect();
     const t = ev.touches[0];
     const [x, y] = relPos(t);
@@ -2927,11 +2940,7 @@ export async function mountIgni(canvas, opts = {}) {
         const ts = performance.now();
         lastInteractionMs = ts;
         lastScrollInputMs = ts;
-        pendingTouchId = t.identifier;
-        pendingTouchX = x;
-        pendingTouchY = y;
-        pendingTouchMs = ts;
-        pendingTouchDirty = true;
+        queuePendingTouch(t.identifier, x, y, ts);
         schedule();
         break;
       }
@@ -2968,7 +2977,7 @@ export async function mountIgni(canvas, opts = {}) {
     for (let i = 0; i < ev.changedTouches.length; i++) {
       const t = ev.changedTouches[i];
       if (t.identifier === activeTouchId) {
-        pendingTouchDirty = false;
+        pendingTouchQueue.length = 0;
         activeTouchMode = "none";
         activeTouchId = -1;
         if (wasm.ig_wasm_touch_cancel) wasm.ig_wasm_touch_cancel(t.identifier, performance.now());
@@ -3267,7 +3276,9 @@ export async function mountIgni(canvas, opts = {}) {
       if (destroyed || !shouldIdlePreloadChunks()) return;
       const now = performance.now();
       if (document.hidden || (document.visibilityState && document.visibilityState !== "visible") ||
-          activeTouchMode !== "none" || (lastInteractionMs > 0 && (now - lastInteractionMs) < 600)) {
+          activeTouchMode !== "none" || lastFrameAnim ||
+          (lastInteractionMs > 0 && (now - lastInteractionMs) < 1000)) {
+        if (preloadPauseTimerId) clearTimeout(preloadPauseTimerId);
         preloadPauseTimerId = setTimeout(() => {
           preloadPauseTimerId = 0;
           scheduleNext();
@@ -3282,7 +3293,12 @@ export async function mountIgni(canvas, opts = {}) {
         prefetchRouteChunk(name)
           .catch(() => {})
           .finally(() => {
-            if (!destroyed) scheduleNext();
+            if (destroyed || cursor >= queue.length) return;
+            if (preloadPauseTimerId) clearTimeout(preloadPauseTimerId);
+            preloadPauseTimerId = setTimeout(() => {
+              preloadPauseTimerId = 0;
+              scheduleNext();
+            }, 900);
           });
         return;
       }
@@ -3373,6 +3389,7 @@ export async function mountIgni(canvas, opts = {}) {
     get pinchScale() { return settledPinchScale; },
     setGpuTier: (t) => {
       currentGpuTier = Math.max(0, Math.min(2, t | 0));
+      slowFrameScore = 0;
       if (wasm.ig_wasm_set_gpu_tier) wasm.ig_wasm_set_gpu_tier(currentGpuTier);
       if (renderer.setGpuTier) renderer.setGpuTier(currentGpuTier);
       window.__igni.gpuTier = currentGpuTier;
