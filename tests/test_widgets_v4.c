@@ -258,7 +258,7 @@ static void on_cb_multi(ig_ctx_t *ctx, const bool *flags, uint32_t count, void *
 
 static void test_combobox(void) {
     ig_ctx_t *ctx = ig_ctx_create();
-    ig_win_t win = ig_win_create(ctx, "Combobox", 800.0f, 600.0f, 1.0f);
+    ig_win_t win = ig_win_create(ctx, "Combobox", 1280.0f, 760.0f, 1.0f);
 
     static const char *const k_opts[] = { "Vulkan", "WebGPU", "WebGL2", "Metal", "Wayland" };
     ig_sig_t sel = ig_sig_i32(ctx, 0);
@@ -274,28 +274,37 @@ static void test_combobox(void) {
         }) {
             stage = ig_build_box(ctx, &(ig_box_t){
                 .layout = { .dir = IG_DIR_COL, .pad = ig_pad_rem(1.0f), .gap = ig_rem(0.75f),
-                            .w = ig_rem(28.0f), .h = ig_rem(24.0f), .portal_root = true },
+                            .w = ig_pct(100.0f), .h = ig_rem(24.0f), .portal_root = true },
                 .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .elev = IG_ELEV_1, .inner_rim = 0.145f, .radius_rem = 0.5f },
             });
             IG_INTO(stage) {
-                cb_single = IG_COMBOBOX(&(ig_combobox_t){
-                    .label = "Backend", .options = k_opts, .count = 5u,
-                    .selected = sel, .on_change = on_cb_single, .ud = &tr,
-                });
-                cb_multi = IG_COMBOBOX(&(ig_combobox_t){
-                    .label = "Targets", .options = k_opts, .count = 5u,
-                    .multi = true, .selected_flags = mflags, .version_sig = mver,
-                    .on_multi_change = on_cb_multi, .ud = &tr,
-                });
+                IG_BOX(&(ig_box_t){ .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.75f), .w = ig_rem(20.0f) } }) {
+                    cb_single = IG_COMBOBOX(&(ig_combobox_t){
+                        .label = "Backend", .options = k_opts, .count = 5u,
+                        .selected = sel, .on_change = on_cb_single, .ud = &tr,
+                    });
+                    cb_multi = IG_COMBOBOX(&(ig_combobox_t){
+                        .label = "Targets", .options = k_opts, .count = 5u,
+                        .multi = true, .selected_flags = mflags, .version_sig = mver,
+                        .on_multi_change = on_cb_multi, .ud = &tr,
+                    });
+                }
             }
         }
     }
     ig_layout_solve(ctx, win);
 
-    /* Single-select filter + Enter */
+    /* Single-select filter + Enter + compact popup width check (never explodes to 1138px!) */
     ig_focus_set(ctx, cb_single);
     ig_input_text(ctx, win, "web", 10u);
     ig_layout_solve(ctx, win);
+    {
+        ig_node_t opt_n = ig_a11y_find_by_label_exact(ctx, win, "WebGPU");
+        ig_node_t menu_n = !ig_node_is_null(opt_n) ? ig_node_parent(ctx, opt_n) : IG_NODE_NULL;
+        ig_rect_t mr = ig_node_rect(ctx, menu_n);
+        CHECK(!ig_node_is_null(menu_n) && mr.w >= 140.0f && mr.w < 380.0f,
+              "open Combobox popup width stays compact (< 380px on 1280px viewport)");
+    }
     CHECK(audit_zero(ctx, win, "Combobox open inside portal_root"), "open Combobox portal-contained with 0 audit issues");
     ig_input_key(ctx, win, IG_KEY_DOWN, 0u, true, 12u);  /* WebGPU -> WebGL2 */
     ig_input_key(ctx, win, IG_KEY_ENTER, 0u, true, 14u);
@@ -493,6 +502,18 @@ static void test_date_picker(void) {
     CHECK(ig_sig_get_i32(ctx, r_start) == 20260515 && ig_sig_get_i32(ctx, r_end) == 20260520,
           "Range mode auto-ordered start=2026-05-15 .. end=2026-05-20");
 
+    /* Reopen range mode and verify 0 SURFACE_UNSEPARATED / contrast defects in Dark & Light */
+    click_node(ctx, win, dp_rng, 42u);
+    ig_layout_solve(ctx, win);
+    CHECK(audit_zero(ctx, win, "DatePicker range open (Dark)"),
+          "open DatePicker range mode passes audit with 0 SURFACE_UNSEPARATED in Dark");
+    ig_theme_apply_preset(ctx, IG_PRESET_STONEBREAK_LIGHT);
+    ig_layout_solve(ctx, win);
+    CHECK(audit_zero(ctx, win, "DatePicker range open (Light)"),
+          "open DatePicker range mode passes audit with 0 SURFACE_UNSEPARATED in Light");
+    ig_theme_apply_preset(ctx, IG_PRESET_STONEBREAK_DARK);
+    ig_layout_solve(ctx, win);
+
     ig_ctx_destroy(ctx);
 }
 
@@ -510,7 +531,7 @@ static void on_mb_toggle(ig_ctx_t *ctx, bool ck, void *ud) { (void)ctx; (void)ck
 
 static void test_menu_bar(void) {
     ig_ctx_t *ctx = ig_ctx_create();
-    ig_win_t win = ig_win_create(ctx, "MenuBar", 800.0f, 600.0f, 1.0f);
+    ig_win_t win = ig_win_create(ctx, "MenuBar", 1280.0f, 760.0f, 1.0f);
 
     ig_sig_t wrap_sig = ig_sig_bool(ctx, false);
     mb_track_t tr = { 0, 0, 0 };
@@ -547,7 +568,14 @@ static void test_menu_bar(void) {
     CHECK(!ig_node_is_null(file_btn) && !ig_node_is_null(view_btn), "found File and View triggers");
     click_node(ctx, win, file_btn, 10u);
     ig_layout_solve(ctx, win);
-    CHECK(!ig_node_is_null(ig_a11y_find_by_label_exact(ctx, win, "Save")), "File dropdown opened");
+    {
+        ig_node_t save_it = ig_a11y_find_by_label_exact(ctx, win, "Save");
+        ig_node_t pop_n = !ig_node_is_null(save_it) ? ig_node_parent(ctx, save_it) : IG_NODE_NULL;
+        ig_rect_t pr = ig_node_rect(ctx, pop_n);
+        CHECK(!ig_node_is_null(save_it), "File dropdown opened");
+        CHECK(!ig_node_is_null(pop_n) && pr.w >= 160.0f && pr.w < 380.0f,
+              "MenuBar File popup width stays compact (< 380px on 1280px viewport)");
+    }
     CHECK(audit_zero(ctx, win, "MenuBar open"), "MenuBar open dropdown passes audit");
 
     /* Disabled item ignores click */
@@ -690,10 +718,26 @@ static void test_image_and_avatar(void) {
     CHECK(!ig_node_is_null(n_av_img) && !ig_node_is_null(n_av_init) && !ig_node_is_null(n_av_icon),
           "all 3 avatar modes mounted");
 
+    /* Pin #67 regression: when avatar displays an image, backing circle must be transparent
+     * with inner_rim == 0 and no redundant clip_overflow (prevents halo & double-AA pinching). */
+    {
+        ig_node_t av_circle = ig_node_first_child(ctx, n_av_img);
+        const ig_style_t *cst = ig_node_get_style(ctx, av_circle);
+        const ig_layout_in_t *cli = ig_node_get_layout(ctx, av_circle);
+        CHECK(cst && cst->bg_kind == IG_BG_NONE && cst->inner_rim < 0.001f && cli && !cli->clip_overflow,
+              "IG_AVATAR with image keeps backing circle transparent with 0 inner_rim and no double clip");
+    }
+
     /* Reactive image_sig -> NULL switches avatar cleanly to fallback */
     ig_sig_set_i32(ctx, img_sig, (int32_t)IG_IMAGE_NULL);
     ig_sig_set_i32(ctx, st_sig, (int32_t)IG_AVATAR_STATUS_AWAY);
     ig_layout_solve(ctx, win);
+    {
+        ig_node_t av_circle = ig_node_first_child(ctx, n_av_img);
+        const ig_style_t *cst = ig_node_get_style(ctx, av_circle);
+        CHECK(cst && cst->bg_kind == IG_BG_SOLID && cst->inner_rim > 0.05f,
+              "IG_AVATAR restores solid backing circle + inner_rim when image becomes NULL");
+    }
     CHECK(audit_zero(ctx, win, "Image & Avatar"), "IG_IMAGE + IG_AVATAR pass audit with 0 issues");
 
     /* WCAG 1.1.1: non-decorative IG_IMAGE missing alt/a11y_label MUST fail IG_AUDIT_IMAGE_ALT_MISSING,
@@ -856,6 +900,40 @@ static void test_all_widgets_matrix_audit(void) {
     }
 }
 
+static void test_code_editor_resize_scroll_clamp(void) {
+    ig_ctx_t *ctx = ig_ctx_create();
+    ig_win_t win = ig_win_create(ctx, "EditorResizeClamp", 640.0f, 200.0f, 1.0f);
+    ig_doc_t doc = ig_doc_create(ctx,
+        "line 01\nline 02\nline 03\nline 04\nline 05\n"
+        "line 06\nline 07\nline 08\nline 09\nline 10\n"
+        "line 11\nline 12\nline 13\nline 14\nline 15\n"
+        "line 16\nline 17\nline 18\nline 19\nline 20\n");
+    ig_node_t ed = IG_NODE_NULL;
+    IG_MOUNT(ctx, ig_win_root(ctx, win)) {
+        IG_BOX(&(ig_box_t){
+            .layout = { .dir = IG_DIR_COL, .w = ig_pct(100.0f), .h = ig_pct(100.0f) },
+            .style  = { .bg_tok = IG_TOK_SURFACE_BASE },
+        }) {
+            ed = IG_CODE_EDITOR(&(ig_editor_t){
+                .doc = doc, .w = ig_pct(100.0f), .h = ig_pct(100.0f), .line_numbers = true,
+            });
+        }
+    }
+    ig_layout_solve(ctx, win);
+    /* Scroll near the bottom while viewport is short (200px) */
+    ig_node_set_scroll(ctx, ed, 0.0f, 300.0f);
+    ig_layout_solve(ctx, win);
+    const ig_layout_out_t *lo_before = ig_node_get_rect_out(ctx, ed);
+    CHECK(lo_before && lo_before->scroll_y > 40.0f, "CodeEditor scrolled down while viewport was short");
+
+    /* Grow viewport taller than total document height -> scroll_y must clamp cleanly to 0 */
+    ig_win_resize(ctx, win, 640.0f, 900.0f, 1.0f);
+    ig_layout_solve(ctx, win);
+    const ig_layout_out_t *lo_after = ig_node_get_rect_out(ctx, ed);
+    CHECK(lo_after && lo_after->scroll_y <= 0.5f, "CodeEditor clamped scroll_y to 0 when viewport grew taller than content");
+    ig_ctx_destroy(ctx);
+}
+
 int main(void) {
     test_temporal_math();
     test_form_field_and_audit();
@@ -867,6 +945,7 @@ int main(void) {
     test_image_and_avatar();
     test_chart();
     test_all_widgets_matrix_audit();
+    test_code_editor_resize_scroll_clamp();
 
     printf("test_widgets_v4: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;

@@ -2636,20 +2636,22 @@ static void ig_ed_sync(ig_ctx_t *ctx, ig_ed_rt_t *rt, bool scroll_to_caret) {
         tot_w = content_w_needed + sb_pad;
     }
 
+    float h_sb = needs_hscroll ? sb_pad : 0.0f;
     float tot_h = ((dpi >= 0.5f)
                     ? ((pad_y_phys * 2.0f + (float)total_vrows * lh_phys) / dpi)
                     : (pad_y_phys * 2.0f + (float)total_vrows * lh_phys))
-                + (needs_hscroll ? sb_pad : 0.0f);
+                + h_sb;
     ig_len_t want_w = needs_hscroll ? ig_px(tot_w) : ig_pct(100.0f);
+    ig_layout_hot_t *spli = &ctx->nodes.layout_hot[spidx];
     const ig_layout_ext_t *splx_ro = ig_node_layout_ext_ro(ctx, spidx);
-    if (ctx->nodes.layout_hot[spidx].height_u != (uint8_t)IG_LEN_PX ||
-        fabsf(ctx->nodes.layout_hot[spidx].height_val - tot_h) > 0.01f ||
-        ctx->nodes.layout_hot[spidx].width_u != (uint8_t)want_w.unit ||
-        fabsf(ctx->nodes.layout_hot[spidx].width_val - want_w.val) > 0.5f ||
+    if (spli->height_u != (uint8_t)IG_LEN_PX ||
+        fabsf(spli->height_val - tot_h) > 0.01f ||
+        spli->width_u != (uint8_t)want_w.unit ||
+        fabsf(spli->width_val - want_w.val) > 0.5f ||
         !splx_ro || splx_ro->min_w.unit != IG_LEN_PCT ||
         fabsf(splx_ro->min_w.val - 100.0f) > 0.5f) {
-        ig_lh_set_h(&ctx->nodes.layout_hot[spidx], ig_px(tot_h));
-        ig_lh_set_w(&ctx->nodes.layout_hot[spidx], want_w);
+        ig_lh_set_h(spli, ig_px(tot_h));
+        ig_lh_set_w(spli, want_w);
         ig_layout_ext_t *splx = ig_node_layout_ext_ensure(ctx, spidx);
         if (splx) splx->min_w = ig_pct(100.0f);
         ig_node_mark_dirty(ctx, rt->spacer_box, IG_DIRTY_LAYOUT | IG_DIRTY_PAINT);
@@ -2663,36 +2665,30 @@ static void ig_ed_sync(ig_ctx_t *ctx, ig_ed_rt_t *rt, bool scroll_to_caret) {
     ig_doc_get_selection(ctx, rt->doc, &sel_lo, &sel_hi);
     bool focused = ig_node_eq(ig_focus_get(ctx), rt->scroll_box);
     {
+        ig_style_hot_t *ssh = &ctx->nodes.style_hot[sidx];
         uint8_t want_bd = (uint8_t)(focused ? IG_TOK_ACCENT_FG : IG_TOK_NONE);
         float   want_bw = focused ? 1.5f : 0.0f;
-        if (ctx->nodes.style_hot[sidx].border_tok != want_bd ||
-            fabsf(ctx->nodes.style_hot[sidx].border_w - want_bw) > 0.01f) {
-            ctx->nodes.style_hot[sidx].border_tok = want_bd;
-            ctx->nodes.style_hot[sidx].border_w   = want_bw;
+        if (ssh->border_tok != want_bd || fabsf(ssh->border_w - want_bw) > 0.01f) {
+            ssh->border_tok = want_bd;
+            ssh->border_w   = want_bw;
             ig_node_mark_dirty(ctx, rt->scroll_box, IG_DIRTY_PAINT);
         }
     }
 
-    float raw_view_h = ctx->nodes.layout_out[sidx].rect.h;
-    float view_h = raw_view_h;
-    if (view_h < line_h * 4.0f) view_h = line_h * 16.0f;
-    float scroll_y = ctx->nodes.layout_out[sidx].scroll_y;
+    ig_layout_out_t *slo = &ctx->nodes.layout_out[sidx];
+    float view_h = (slo->rect.h > 1.0f) ? slo->rect.h : (line_h * 16.0f);
+    float scroll_y = slo->scroll_y;
+    float max_sy   = fmaxf(0.0f, tot_h - view_h);
 
     if (scroll_to_caret) {
-        float h_sb_reserve = needs_hscroll ? sb_pad : 0.0f;
-        float eff_view_h = (view_h > h_sb_reserve + line_h) ? (view_h - h_sb_reserve) : view_h;
+        float eff_view_h = (view_h > h_sb + line_h) ? (view_h - h_sb) : view_h;
         float cy0 = ed_row_y(pad_y_phys, lh_phys, dpi, caret_vi);
         float cy1 = cy0 + line_h;
         if (cy0 < scroll_y) scroll_y = cy0;
         else if (cy1 > scroll_y + eff_view_h) scroll_y = cy1 - eff_view_h;
-        float max_sy = tot_h > view_h ? (tot_h - view_h) : 0.0f;
-        scroll_y = ig_clampf(scroll_y, 0.0f, max_sy);
-        ctx->nodes.layout_out[sidx].scroll_y = scroll_y;
-
-        if (rt->wrap || cloc.col_bytes == 0u) {
-            ctx->nodes.layout_out[sidx].scroll_x = 0.0f;
-        }
+        if (rt->wrap || cloc.col_bytes == 0u) slo->scroll_x = 0.0f;
     }
+    ig_node_set_scroll(ctx, rt->scroll_box, slo->scroll_x, ig_clampf(scroll_y, 0.0f, max_sy));
 
     uint32_t first_vrow = 0u, vis_count = 0u;
     ed_compute_visible_window(ctx, sidx, pad_y, line_h, total_vrows, &first_vrow, &vis_count);
@@ -2957,7 +2953,7 @@ static void ig_ed_sync(ig_ctx_t *ctx, ig_ed_rt_t *rt, bool scroll_to_caret) {
     rt->last_fs_code    = fpx;
     rt->last_dpi        = dpi;
     rt->last_view_w     = raw_view_w;
-    rt->last_view_h     = raw_view_h;
+    rt->last_view_h     = slo->rect.h;
     rt->last_first_vrow = first_vrow;
     rt->last_vis_count  = vis_count;
 
@@ -3153,11 +3149,9 @@ static void ig_ed_on_layout(ig_ctx_t *ctx, ig_node_t node, ig_rect_t rect, void 
     ig_ed_rt_t *rt = (ig_ed_rt_t *)ud;
     if (!ctx || !rt || rect.h <= 0.0f) return;
     float dpi = ig_node_dpi_scale(ctx, rt->scroll_box);
-    float line_h = ed_line_height(ctx, ig_ctx_tokens(ctx), rt);
-    float w_thresh = rt->wrap ? 1.0f : 8.0f;
     if (fabsf(dpi - rt->last_dpi) > 0.005f ||
-        fabsf(rect.h - rt->last_view_h) > line_h * 0.5f ||
-        fabsf(rect.w - rt->last_view_w) > w_thresh) {
+        fabsf(rect.h - rt->last_view_h) > 0.5f ||
+        fabsf(rect.w - rt->last_view_w) > (rt->wrap ? 1.0f : 8.0f)) {
         ig_ed_sync(ctx, rt, false);
     }
 }

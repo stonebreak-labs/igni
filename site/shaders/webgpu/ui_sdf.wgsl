@@ -196,8 +196,10 @@ fn fs_main(in : VsOut) -> @location(0) vec4<f32> {
     let d = sdRoundBox4(p, half_sz, q.radii);
     let det = abs(q.xform_mat.x * q.xform_mat.w - q.xform_mat.y * q.xform_mat.z);
     let px_local = inverseSqrt(max(det, 1e-4));
-    let grad_d = vec2<f32>(dpdx(d), dpdy(d));
-    let aa = clamp(length(grad_d), 0.85 * px_local, 1.15 * px_local);
+    let g_out = sdRoundBox4Grad(p, half_sz, q.radii);
+    let g_scr_d = vec2<f32>(q.xform_mat.w * g_out.x - q.xform_mat.z * g_out.y,
+                           -q.xform_mat.y * g_out.x + q.xform_mat.x * g_out.y);
+    let aa = max((abs(g_scr_d.x) + abs(g_scr_d.y)) / max(det, 1e-4), 1e-4);
 
     let oriented_clip = (q.extra0.x < -0.5);
     let clip_pt  = select(in.v_frag_px, in.v_world_px, oriented_clip);
@@ -215,7 +217,13 @@ fn fs_main(in : VsOut) -> @location(0) vec4<f32> {
         let c_half = max((q.clip_rect.zw - q.clip_rect.xy) * 0.5, vec2<f32>(0.5, 0.5));
         let c_pt   = clip_pt - (q.clip_rect.xy + c_half);
         let d_clip = sdRoundBox4(c_pt, c_half, clip_rad);
-        clip_mask = smoothstep(0.5 * clip_aa, -0.5 * clip_aa, d_clip);
+        let cg_out = sdRoundBox4Grad(c_pt, c_half, clip_rad);
+        let cg_scr = vec2<f32>(q.xform_mat.w * cg_out.x - q.xform_mat.z * cg_out.y,
+                              -q.xform_mat.y * cg_out.x + q.xform_mat.x * cg_out.y);
+        let c_aa = select(max(abs(cg_out.x) + abs(cg_out.y), 1.0),
+                          max((abs(cg_scr.x) + abs(cg_scr.y)) / max(det, 1e-4), 1e-4),
+                          oriented_clip);
+        clip_mask = clamp(0.5 - d_clip / c_aa, 0.0, 1.0);
         if (clip_mask <= 0.001) { discard; }
     } else if (clip_pt.x < q.clip_rect.x || clip_pt.y < q.clip_rect.y ||
                clip_pt.x > q.clip_rect.z || clip_pt.y > q.clip_rect.w) {
@@ -252,7 +260,7 @@ fn fs_main(in : VsOut) -> @location(0) vec4<f32> {
         return vec4<f32>(lin * a, a);
     }
 
-    let outer_cov = smoothstep(0.5 * aa, -0.5 * aa, d);
+    let outer_cov = clamp(0.5 - d / aa, 0.0, 1.0);
     if (outer_cov <= 0.001) { discard; }
 
     if (kind == 3) {
@@ -473,7 +481,7 @@ fn fs_main(in : VsOut) -> @location(0) vec4<f32> {
 
     let bw = q.params.y;
     if (bw > 0.01 && q.border_rgba.a > 0.001) {
-        let inner_cov = smoothstep(0.5 * aa, -0.5 * aa, d + bw);
+        let inner_cov = clamp(0.5 - (d + bw) / aa, 0.0, 1.0);
         let border_t  = clamp(1.0 - inner_cov, 0.0, 1.0);
         let b_a       = q.border_rgba.a * border_t;
         let b_pm      = srgbToLin(q.border_rgba.rgb) * b_a;

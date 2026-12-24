@@ -134,10 +134,12 @@ void main() {
     vec2 clip_pt    = oriented_clip ? v_world_px : v_frag_px;
     vec4 clip_radii = oriented_clip ? max(-raw_cr - vec4(1.0), vec4(0.0)) : raw_cr;
     float clip_aa   = 1.0;
+    vec4  clip_xm   = vec4(1.0, 0.0, 0.0, 1.0);
+    float clip_det  = 1.0;
     if (oriented_clip) {
-        vec4 xm = fetchField(v_idx, 7);
-        float det_c = abs(xm.x * xm.w - xm.y * xm.z);
-        clip_aa = inversesqrt(max(det_c, 1e-4));
+        clip_xm  = fetchField(v_idx, 7);
+        clip_det = abs(clip_xm.x * clip_xm.w - clip_xm.y * clip_xm.z);
+        clip_aa  = inversesqrt(max(clip_det, 1e-4));
     }
     if (clip_pt.x < clip_rect.x - clip_aa || clip_pt.y < clip_rect.y - clip_aa ||
         clip_pt.x > clip_rect.z + clip_aa || clip_pt.y > clip_rect.w + clip_aa) {
@@ -150,7 +152,12 @@ void main() {
         vec2 c_half = max((clip_rect.zw - clip_rect.xy) * 0.5, vec2(0.5));
         vec2 c_pt   = clip_pt - (clip_rect.xy + c_half);
         float d_clip = sdRoundBox4(c_pt, c_half, clip_radii);
-        clip_mask = smoothstep(0.5 * clip_aa, -0.5 * clip_aa, d_clip);
+        vec2 cg_out  = sdRoundBox4Grad(c_pt, c_half, clip_radii);
+        float c_aa = oriented_clip
+                   ? max((abs(clip_xm.w * cg_out.x - clip_xm.z * cg_out.y) +
+                          abs(-clip_xm.y * cg_out.x + clip_xm.x * cg_out.y)) / max(clip_det, 1e-4), 1e-4)
+                   : max(abs(cg_out.x) + abs(cg_out.y), 1.0);
+        clip_mask = clamp(0.5 - d_clip / c_aa, 0.0, 1.0);
         if (clip_mask <= 0.001) discard;
     } else if (clip_pt.x < clip_rect.x || clip_pt.y < clip_rect.y ||
                clip_pt.x > clip_rect.z || clip_pt.y > clip_rect.w) {
@@ -205,10 +212,11 @@ void main() {
     vec4 xform_mat   = fetchField(v_idx, 7);
     float d = sdRoundBox4(p, half_sz, radii);
     float det = abs(xform_mat.x * xform_mat.w - xform_mat.y * xform_mat.z);
-    float px_local = inversesqrt(max(det, 1e-4));
-    vec2 grad_d = vec2(dFdx(d), dFdy(d));
-    float aa = clamp(length(grad_d), 0.85 * px_local, 1.15 * px_local);
-    float outer_cov = smoothstep(0.5 * aa, -0.5 * aa, d);
+    vec2 g_out = sdRoundBox4Grad(p, half_sz, radii);
+    vec2 g_scr_d = vec2(xform_mat.w * g_out.x - xform_mat.z * g_out.y,
+                       -xform_mat.y * g_out.x + xform_mat.x * g_out.y);
+    float aa = max((abs(g_scr_d.x) + abs(g_scr_d.y)) / max(det, 1e-4), 1e-4);
+    float outer_cov = clamp(0.5 - d / aa, 0.0, 1.0);
     if (outer_cov <= 0.001) discard;
 
     if (kind == 3) {
@@ -430,7 +438,7 @@ void main() {
 
     float bw = params.y;
     if (bw > 0.01 && border_rgba.a > 0.001) {
-        float inner_cov = smoothstep(0.5 * aa, -0.5 * aa, d + bw);
+        float inner_cov = clamp(0.5 - (d + bw) / aa, 0.0, 1.0);
         float border_t  = clamp(1.0 - inner_cov, 0.0, 1.0);
         float b_a       = border_rgba.a * border_t;
         vec3  b_pm      = encodeOut(border_rgba.rgb) * b_a;

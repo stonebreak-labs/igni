@@ -210,13 +210,15 @@ static inline ig_image_t site_art_create_album_cover(ig_ctx_t *ctx, int32_t styl
     return img;
 }
 
-/* Crisp 96x96 procedural GPU Avatar emblem (Stonebreak Obsidian + Electric Cyan / Amber prism) */
+/* Crisp 256x256 procedural GPU Avatar emblem (Stonebreak Obsidian + Electric Cyan / Amber prism) */
 static inline ig_image_t site_art_create_avatar(ig_ctx_t *ctx) {
     if (!ctx) return IG_IMAGE_NULL;
-    const uint32_t W = 96u;
-    const uint32_t H = 96u;
+    const uint32_t W = 256u;
+    const uint32_t H = 256u;
     uint8_t *px = (uint8_t *)malloc((size_t)W * (size_t)H * 4u);
     if (!px) return IG_IMAGE_NULL;
+
+    const float aa_uv = 1.5f / (float)W;
 
     for (uint32_t y = 0u; y < H; y++) {
         float v = ((float)y + 0.5f) / (float)H;
@@ -231,16 +233,18 @@ static inline ig_image_t site_art_create_avatar(ig_ctx_t *ctx) {
             float ld = sqrtf(lx * lx + ly * ly);
             site_art_mix3(&r, &g, &b, 0.10f, 0.76f, 0.94f, expf(-ld * 2.8f) * 0.65f);
 
-            /* Minimal stylized silhouette (head + shoulders) */
+            /* Minimal stylized silhouette (head + shoulders) with analytical AA */
             float hx = u - 0.50f, hy = v - 0.38f;
             float hd = sqrtf(hx * hx + hy * hy);
-            float head = 1.0f - site_art_smoothstep(0.165f, 0.185f, hd);
-            site_art_mix3(&r, &g, &b, 0.95f, 0.97f, 1.00f, head * 0.94f);
+            float head = 1.0f - site_art_smoothstep(0.175f - aa_uv, 0.175f + aa_uv, hd);
+            site_art_mix3(&r, &g, &b, 0.95f, 0.97f, 1.00f, head * 0.95f);
 
             float sx = (u - 0.50f) / 0.33f, sy = (v - 0.84f) / 0.26f;
             float sd = sqrtf(sx * sx + sy * sy);
-            float shld = 1.0f - site_art_smoothstep(0.92f, 1.02f, sd);
-            site_art_mix3(&r, &g, &b, 0.92f, 0.95f, 0.99f, shld * 0.92f);
+            float sgrad = sqrtf((sx / 0.33f) * (sx / 0.33f) + (sy / 0.26f) * (sy / 0.26f));
+            float sd_uv = (sgrad > 1e-4f) ? ((sd - 0.98f) / sgrad) : (sd - 0.98f);
+            float shld = 1.0f - site_art_smoothstep(-aa_uv, aa_uv, sd_uv);
+            site_art_mix3(&r, &g, &b, 0.92f, 0.95f, 0.99f, shld * 0.93f);
 
             /* Subtle molten-amber accent rim */
             float rx = u - 0.72f, ry = v - 0.74f;

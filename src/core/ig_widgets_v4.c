@@ -565,11 +565,17 @@ static void w4_cb_sync(ig_ctx_t *ctx, void *ud) {
         ig_rect_t tr = ig_node_rect(ctx, rt->trigger);
         uint32_t midx = 0u;
         if (tr.w > 1.0f && ig_node_resolve(ctx, rt->menu, &midx)) {
+            const ig_tokens_t *tok = ig_ctx_tokens(ctx);
+            float lo_w = ig_rem_px(tok, 11.0f);
+            float hi_w = ig_rem_px(tok, 24.0f);
+            float target_w = ig_clampf(tr.w, lo_w, hi_w);
+            ig_lh_set_w(&ctx->nodes.layout_hot[midx], ig_px(target_w));
             ig_layout_ext_t *mlx = ig_node_layout_ext_ensure(ctx, midx);
             if (mlx) {
-                mlx->min_w = ig_px(tr.w);
-                ig_node_mark_dirty(ctx, rt->menu, IG_DIRTY_LAYOUT);
+                mlx->min_w = ig_px(0.0f);
+                mlx->max_w = ig_pct(90.0f);
             }
+            ig_node_mark_dirty(ctx, rt->menu, IG_DIRTY_LAYOUT);
         }
     }
     ig_node_set_display(ctx, rt->menu, open ? IG_DISPLAY_FLEX : IG_DISPLAY_NONE);
@@ -974,7 +980,7 @@ ig_node_t ig_build_combobox(ig_ctx_t *ctx, const ig_combobox_t *spec) {
         li.dir              = IG_DIR_COL;
         li.pad              = ig_pad_rem(0.35f);
         li.gap_y            = ig_rem(0.15f);
-        li.width            = ig_auto();
+        li.width            = ig_rem(16.0f);
         li.min_w            = ig_rem(11.0f);
         li.max_w            = ig_pct(90.0f);
         li.max_h            = ig_rem(14.0f);
@@ -1584,6 +1590,7 @@ static void w4_dp_sync(ig_ctx_t *ctx, void *ud) {
     w4_dp_rt_t *rt = (w4_dp_rt_t *)ud;
     if (!rt || !ig_node_is_alive(ctx, rt->trigger)) return;
     (void)ig_sig_get_i32(ctx, ig_theme_signal(ctx));
+    const ig_tokens_t *tok = ig_ctx_tokens(ctx);
     bool open = ig_sig_get_bool(ctx, rt->open_sig);
 
     /* Guarantee >= 24x24px WCAG 2.5.8 target size across 12..20px fonts while fitting 310px viewports */
@@ -1677,21 +1684,26 @@ static void w4_dp_sync(ig_ctx_t *ctx, void *ud) {
             bool is_tod = (ig_date_compare(d, rt->today) == 0);
 
             ig_style_t st = *ig_node_get_style(ctx, cn);
+            ig_rgba_t rng_bg = ig_rgba_a(
+                ig_rgba_mix(tok->surface_popover, tok->accent, tok->is_dark ? 0.24f : 0.17f), 1.0f);
             if (is_sel) {
                 st.bg_kind    = IG_BG_SOLID;
                 st.bg_tok     = IG_TOK_ACCENT;
+                st.bg_color   = ig_rgba(0.0f, 0.0f, 0.0f, 0.0f);
                 st.border_w   = 2.0f;
                 st.border_tok = IG_TOK_FG_PRIMARY;
                 st.elev       = IG_ELEV_1;
             } else if (in_rng || is_cur) {
                 st.bg_kind    = IG_BG_SOLID;
-                st.bg_tok     = IG_TOK_SURFACE_TINTED;
-                st.border_w   = (is_cur || is_tod) ? 2.0f : 0.0f;
-                st.border_tok = (is_cur || is_tod) ? IG_TOK_ACCENT_FG : IG_TOK_NONE;
+                st.bg_tok     = IG_TOK_NONE;
+                st.bg_color   = rng_bg;
+                st.border_w   = (is_cur || is_tod) ? 2.0f : 1.0f;
+                st.border_tok = IG_TOK_ACCENT_FG;
                 st.elev       = IG_ELEV_0;
             } else {
                 st.bg_kind    = IG_BG_NONE;
                 st.bg_tok     = IG_TOK_NONE;
+                st.bg_color   = ig_rgba(0.0f, 0.0f, 0.0f, 0.0f);
                 st.border_w   = is_tod ? 2.0f : 0.0f;
                 st.border_tok = is_tod ? IG_TOK_ACCENT_FG : IG_TOK_NONE;
                 st.elev       = IG_ELEV_0;
@@ -1703,7 +1715,16 @@ static void w4_dp_sync(ig_ctx_t *ctx, void *ud) {
             char db[8], al[24];
             snprintf(db, sizeof(db), "%u", (unsigned)day);
             ig_date_format_iso(d, al, sizeof(al));
-            ig_color_tok_t day_fg = is_sel ? IG_TOK_ACCENT_ON : (is_tod ? IG_TOK_ACCENT_FG : IG_TOK_FG_PRIMARY);
+            ig_color_tok_t day_fg = IG_TOK_FG_PRIMARY;
+            if (is_sel) {
+                day_fg = IG_TOK_ACCENT_ON;
+            } else if (is_tod) {
+                if ((in_rng || is_cur) && ig_wcag_contrast(tok->accent_fg, rng_bg) < 4.6f) {
+                    day_fg = IG_TOK_FG_PRIMARY;
+                } else {
+                    day_fg = IG_TOK_ACCENT_FG;
+                }
+            }
             ig_node_set_text_style(ctx, tn, IG_TYPE_SMALL, day_fg, ig_rgba(0, 0, 0, 0), false);
             ig_node_set_text(ctx, tn, db);
             if (is_sel || is_tod || is_cur) {
@@ -2657,6 +2678,15 @@ ig_node_t ig_build_menu_bar(ig_ctx_t *ctx, const ig_menubar_t *spec) {
         mn->popup = ig_node_create(ctx, IG_NODE_BOX);
         ig_node_append(ctx, proot, mn->popup);
         {
+            size_t max_chars = 10u;
+            for (uint32_t i = 0u; i < ms->item_count && ms->items; i++) {
+                if (ms->items[i].separator) continue;
+                size_t ll = ms->items[i].label ? strlen(ms->items[i].label) : 6u;
+                size_t sl = ms->items[i].shortcut ? strlen(ms->items[i].shortcut) + 2u : 0u;
+                if (ll + sl > max_chars) max_chars = ll + sl;
+            }
+            float pop_w_rem = ig_clampf(5.5f + (float)max_chars * 0.52f, 13.5f, 18.5f);
+
             ig_layout_in_t li = ig_layout_in_default();
             li.display          = IG_DISPLAY_NONE;
             li.pos              = IG_POS_ANCHORED;
@@ -2667,7 +2697,8 @@ ig_node_t ig_build_menu_bar(ig_ctx_t *ctx, const ig_menubar_t *spec) {
             li.dir              = IG_DIR_COL;
             li.pad              = ig_pad_rem(0.35f);
             li.gap_y            = ig_rem(0.12f);
-            li.min_w            = ig_rem(12.5f);
+            li.width            = ig_rem(pop_w_rem);
+            li.min_w            = ig_rem(12.0f);
             li.max_w            = ig_pct(90.0f);
             ig_node_set_layout(ctx, mn->popup, &li);
 
@@ -3562,33 +3593,49 @@ ig_node_t ig_build_color_picker(ig_ctx_t *ctx, const ig_color_picker_t *spec) {
     }
 
     ig_node_t sw_row = ig_build_row(ctx, &(ig_row_t){
-        .gap = ig_rem(0.35f), .wrap = true, .w = ig_pct(100.0f),
+        .gap = ig_rem(0.32f), .wrap = true, .w = ig_pct(100.0f),
     });
     ig_builder_push(ctx, sw_row);
-    for (uint32_t s = 0u; s < sw_cnt; s++) {
-        char shx[16], slbl[40];
-        ig_color_format_hex(sws[s], false, shx, sizeof(shx));
-        snprintf(slbl, sizeof(slbl), "Swatch %s", shx);
-        ig_node_t sw = ig_build_box(ctx, &(ig_box_t){
-            .layout = { .w = ig_rem(2.05f), .h = ig_rem(2.05f),
-                        .min_w = ig_rem(2.05f), .min_h = ig_rem(2.05f), .no_shrink = true,
-                        .cursor = IG_CURSOR_POINTER },
-            .style  = { .bg_color = sws[s], .border_tok = IG_TOK_FG_SECONDARY,
-                        .border_w = 1.0f, .radius_rem = 0.30f },
-            .role       = IG_A11Y_ROLE_BUTTON,
-            .a11y_label = slbl,
-        });
-        ig_a11y_set_states(ctx, sw, IG_A11Y_STATE_FOCUSABLE, true);
-        if (rt) {
-            w4_cp_sw_ud_t *su = (w4_cp_sw_ud_t *)ig_mem_calloc(&ctx->alloc, 1u, sizeof(w4_cp_sw_ud_t));
-            if (su) {
-                su->alloc = ctx->alloc;
-                su->rt    = rt;
-                su->col   = sws[s];
-                ig_on_cleanup(ctx, w4_cp_sw_free, su);
-                ig_node_on(ctx, sw, IG_EV_CLICK,    false, w4_cp_sw_click, su);
-                ig_node_on(ctx, sw, IG_EV_KEY_DOWN, false, w4_cp_sw_key,   su);
+    bool split_halves = (sw_cnt >= 6u && (sw_cnt % 2u) == 0u);
+    uint32_t half_cnt = split_halves ? (sw_cnt / 2u) : sw_cnt;
+    uint32_t grp_cnt  = split_halves ? 2u : 1u;
+    for (uint32_t g = 0u; g < grp_cnt; g++) {
+        uint32_t s_start = g * half_cnt;
+        uint32_t s_end   = s_start + half_cnt;
+        if (split_halves) {
+            ig_node_t grp = ig_build_row(ctx, &(ig_row_t){
+                .gap = ig_rem(0.32f), .wrap = true,
+            });
+            ig_builder_push(ctx, grp);
+        }
+        for (uint32_t s = s_start; s < s_end; s++) {
+            char shx[16], slbl[40];
+            ig_color_format_hex(sws[s], false, shx, sizeof(shx));
+            snprintf(slbl, sizeof(slbl), "Swatch %s", shx);
+            ig_node_t sw = ig_build_box(ctx, &(ig_box_t){
+                .layout = { .w = ig_rem(2.05f), .h = ig_rem(2.05f),
+                            .min_w = ig_rem(2.05f), .min_h = ig_rem(2.05f), .no_shrink = true,
+                            .cursor = IG_CURSOR_POINTER },
+                .style  = { .bg_color = sws[s], .border_tok = IG_TOK_FG_SECONDARY,
+                            .border_w = 1.0f, .radius_rem = 0.30f },
+                .role       = IG_A11Y_ROLE_BUTTON,
+                .a11y_label = slbl,
+            });
+            ig_a11y_set_states(ctx, sw, IG_A11Y_STATE_FOCUSABLE, true);
+            if (rt) {
+                w4_cp_sw_ud_t *su = (w4_cp_sw_ud_t *)ig_mem_calloc(&ctx->alloc, 1u, sizeof(w4_cp_sw_ud_t));
+                if (su) {
+                    su->alloc = ctx->alloc;
+                    su->rt    = rt;
+                    su->col   = sws[s];
+                    ig_on_cleanup(ctx, w4_cp_sw_free, su);
+                    ig_node_on(ctx, sw, IG_EV_CLICK,    false, w4_cp_sw_click, su);
+                    ig_node_on(ctx, sw, IG_EV_KEY_DOWN, false, w4_cp_sw_key,   su);
+                }
             }
+        }
+        if (split_halves) {
+            ig_builder_pop(ctx);
         }
     }
     ig_builder_pop(ctx);
@@ -3695,7 +3742,21 @@ static void w4_av_sync(ig_ctx_t *ctx, void *ud) {
 
     ig_rgba_t bg = w4_tone_solid_bg(tok, rt->tone);
     ig_rgba_t fg = ig_wcag_on_color(bg);
-    ig_node_set_bg_color(ctx, rt->circle, bg);
+    {
+        ig_style_t cst = *ig_node_get_style(ctx, rt->circle);
+        if (has_img) {
+            cst.bg_kind   = IG_BG_NONE;
+            cst.bg_tok    = IG_TOK_NONE;
+            cst.bg_color  = ig_rgba(0.0f, 0.0f, 0.0f, 0.0f);
+            cst.inner_rim = 0.0f;
+        } else {
+            cst.bg_kind   = IG_BG_SOLID;
+            cst.bg_tok    = IG_TOK_NONE;
+            cst.bg_color  = bg;
+            cst.inner_rim = 0.14f;
+        }
+        ig_node_set_style(ctx, rt->circle, &cst);
+    }
 
     if (ig_node_is_alive(ctx, rt->img_node)) {
         ig_node_set_display(ctx, rt->img_node, has_img ? IG_DISPLAY_FLEX : IG_DISPLAY_NONE);
@@ -3752,7 +3813,7 @@ ig_node_t ig_build_avatar(ig_ctx_t *ctx, const ig_avatar_t *spec) {
     ig_node_t circle = ig_build_box(ctx, &(ig_box_t){
         .layout = {
             .dir = IG_DIR_ROW, .align_x = IG_CENTER, .align_y = IG_CENTER,
-            .w = ig_pct(100.0f), .h = ig_pct(100.0f), .clip_overflow = true,
+            .w = ig_pct(100.0f), .h = ig_pct(100.0f),
         },
         .style = {
             .bg_tok = IG_TOK_ACCENT, .radius_rem = rad_rem,
