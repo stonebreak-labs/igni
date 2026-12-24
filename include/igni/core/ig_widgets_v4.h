@@ -189,7 +189,9 @@ typedef struct {
     ig_tone_t          tone;          /* fallback badge tone (default IG_TONE_ACCENT) */
     ig_avatar_status_t status;        /* optional online/busy/away/offline status dot */
     ig_sig_t           status_sig;    /* optional reactive i32 signal (ig_avatar_status_t) */
-    const char        *a11y_label;    /* defaults to name or "Avatar" */
+    const char        *alt;           /* accessible alt text (takes precedence over a11y_label/name) */
+    bool               decorative;    /* true = purely decorative (aria-hidden, exempt from WCAG 1.1.1) */
+    const char        *a11y_label;    /* defaults to alt, name, or "Avatar" */
 } ig_avatar_t;
 
 ig_node_t ig_build_avatar(ig_ctx_t *ctx, const ig_avatar_t *spec);

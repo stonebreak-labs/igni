@@ -7,7 +7,7 @@
 #include <string.h>
 
 /*
- * igni schema — Machine-Readable Queryable JSON Design System & 42-Component Catalog
+ * igni schema — Machine-Readable Queryable JSON Design System & 56-Component Catalog
  *
  * Emits strict RFC 8259 JSON for AI coding agents, IDEs, and automated tooling.
  *
@@ -28,7 +28,7 @@ typedef struct {
     const char *summary;
 } schema_comp_t;
 
-static const schema_comp_t k_catalog[42] = {
+static const schema_comp_t k_catalog[56] = {
     { "Button",            "IG_BUTTON",              "Controls",     "buttons",      "button",      "6 semantic variants with WCAG auto-ink, reactive label_sig/tone_sig/disabled_sig & tactile states" },
     { "Icon Button",       "IG_ICON_BUTTON",         "Controls",     "buttons",      "button",      "Square icon action enforcing WCAG 2.5.8 target sizing and mandatory a11y_label" },
     { "Badge",             "IG_BADGE",               "Controls",     "buttons",      "text",        "Semantic tone pill supporting static text or reactive label_sig/tone_sig bindings" },
@@ -70,7 +70,21 @@ static const schema_comp_t k_catalog[42] = {
     { "Vimium Hints",      "ig_win_hints",           "Overlays",     "overlays-nav", "region",      "Keyboard-only Ctrl+J interactive hint overlay for mouse-free navigation" },
     { "Element Inspector", "ig_win_inspector",       "Overlays",     "overlays-nav", "dialog",      "Live Ctrl+Shift+I box-model, layout & WCAG contrast overlay inspector" },
     { "Shader Canvas",     "IG_SHADER_CANVAS",       "GPU Shaders",  "shader-canvas",     "image",       "First-class custom fragment shader surface (512B std140 UBO, 4x MSAA RGBA16F, Vulkan SPIR-V / WebGPU WGSL / WebGL2, 0-layout paint updates, display-rate ig_on_frame / 0% idle CPU)" },
-    { "Shader Playground", "IG_SHADER_PLAYGROUND",   "GPU Shaders",  "shader-playground", "region",      "Interactive live GLSL 450 shader playground (or lean IG_SHADER_PLAYGROUND_EDITOR drawer variant) with syntax-highlighted editor, in-memory WGSL/WebGL2 transpiler, native SPIR-V hook, inline line:col diagnostics, responsive split/stacked preview & external_canvas mode" }
+    { "Shader Playground", "IG_SHADER_PLAYGROUND",   "GPU Shaders",  "shader-playground", "region",      "Interactive live GLSL 450 shader playground (or lean IG_SHADER_PLAYGROUND_EDITOR drawer variant) with syntax-highlighted editor, in-memory WGSL/WebGL2 transpiler, native SPIR-V hook, inline line:col diagnostics, responsive split/stacked preview & external_canvas mode" },
+    { "DataGrid",          "IG_DATA_GRID",           "Data Views",   "data-grid",         "grid",        "O(visible) virtualized 100k-row data grid with sticky sortable headers, drag & Alt+Arrow column resizing, horizontal scroll, cell ellipsis tooltips & WCAG keyboard navigation" },
+    { "Skeleton",          "IG_SKELETON",            "Feedback",     "feedback",          "none",        "Paint-only loading placeholder (text, rect, circle) that defaults to decorative a11y hiding and freezes calmly under prefers-reduced-motion" },
+    { "Spinner",           "IG_SPINNER",             "Feedback",     "feedback",          "status",      "4x MSAA vector arc loading indicator with polite STATUS live-region semantics and reduced-motion freeze" },
+    { "Alert",             "IG_ALERT",               "Feedback",     "feedback",          "alert",       "Inline semantic status banner (Info/Success polite STATUS, Warning/Error assertive ALERT) with icon, wrapping copy & optional dismiss" },
+    { "Empty State",       "IG_EMPTY_STATE",         "Feedback",     "feedback",          "region",      "Centered zero-data guidance panel with icon medallion, title, description & primary/secondary action buttons" },
+    { "Form Field",        "IG_FORM_FIELD",          "Forms",        "forms",             "group",       "Accessible form wrapper pairing label, required marker, input control, helper text & icon-backed ALERT validation error (WCAG 3.3.1-3.3.3)" },
+    { "Combobox",          "IG_COMBOBOX",            "Forms",        "forms",             "combobox",    "Filterable single/multi-select autocomplete with removable token chips, portal-contained popover, arrow navigation & Esc focus restore" },
+    { "Number Input",      "IG_NUMBER_INPUT",        "Forms",        "forms",             "spinbutton",  "Numeric input with >=24x24px +/- stepper buttons, Up/Down keyboard stepping, optional unit badge & single-pointer drag-to-scrub (WCAG 2.5.7)" },
+    { "Date Picker",       "IG_DATE_PICKER",         "Forms",        "forms",             "dialog",      "Pure-C11 civil-calendar date/time picker built on ig_temporal with >=24x24px day cells, non-color-only today/selected rings, Esc focus restore & portal clamping" },
+    { "Menu Bar",          "IG_MENU_BAR",            "Layout & Nav", "menu-bar",          "menubar",     "Desktop horizontal menu bar (File/Edit/View) with hover-scrub switching, shortcut hints, checkable/disabled items, portal containment & Esc/Tab dismissal" },
+    { "Color Picker",      "IG_COLOR_PICKER",        "Forms",        "color-picker",      "dialog",      "HSV/Hex/Alpha color picker with dual-ring >=3:1 high-contrast thumbs, keyboard sliders, swatches & portal-contained popover" },
+    { "GPU Image",         "IG_IMAGE",               "Media",        "media",             "image",       "Hardware-accelerated GPU RGBA8/external texture node with contain/cover/fill fit, aspect ratio, mipmaps & WCAG 1.1.1 alt/decorative enforcement" },
+    { "Avatar",            "IG_AVATAR",              "Media",        "media",             "image",       "Circular user avatar supporting GPU images, deterministic initials, icon fallback, presence status dot & WCAG 1.1.1 alt/decorative semantics" },
+    { "Chart",             "IG_CHART",               "Data Views",   "charts",            "image",       "4x MSAA multi-series Line, Area, Bar & Pie vector chart with WCAG >=3:1 auto-adapted series colors, interactive legend & hover/keyboard numeric readouts" }
 };
 
 static const char *const k_tokens_json =
@@ -99,7 +113,7 @@ static const char *const k_tokens_json =
 static const char *const k_audit_rules_json =
     "{\n"
     "  \"version\": \"" IGNI_VERSION "\",\n"
-    "  \"audit_rule_count\": 18,\n"
+    "  \"audit_rule_count\": 20,\n"
     "  \"audit_rules\": [\n"
     "    {\"code\": \"OVERFLOW_X\", \"category\": \"geometry\", \"description\": \"Element extends beyond window horizontal viewport bounds\"},\n"
     "    {\"code\": \"CHILD_OVERFLOW_X\", \"category\": \"geometry\", \"description\": \"Child extends past non-scrollable parent horizontal bounds\"},\n"
@@ -118,7 +132,9 @@ static const char *const k_audit_rules_json =
     "    {\"code\": \"DUPLICATE_LABEL\", \"category\": \"wcag\", \"description\": \"Duplicate identical interactive sibling label in same container without disambiguation (WCAG 2.4.6)\"},\n"
     "    {\"code\": \"SURFACE_UNSEPARATED\", \"category\": \"design-system\", \"description\": \"Distinct surface container or inline text pill blends into its resolved ancestor background without CIE L* >= 3.0 tonal step, elevation shadow, visible border, or Light-mode light_perim\"},\n"
     "    {\"code\": \"CARD_CRAFT\", \"category\": \"design-system\", \"description\": \"Resting SURFACE_CARD violates Stonebreak Core discipline (boxy BORDER_SUBTLE stroke, missing inner_rim, or divergent sibling card radii/rims)\"},\n"
-    "    {\"code\": \"THEME_LADDER\", \"category\": \"design-system\", \"description\": \"Resolved ig_tokens_t surface ladder breaks monotonic CIE L* steps, popover/card separation, or strictly darker recessed bg_dark\"}\n"
+    "    {\"code\": \"THEME_LADDER\", \"category\": \"design-system\", \"description\": \"Resolved ig_tokens_t surface ladder breaks monotonic CIE L* steps, popover/card separation, or strictly darker recessed bg_dark\"},\n"
+    "    {\"code\": \"FORM_LABEL_UNBOUND\", \"category\": \"wcag\", \"description\": \"IG_FORM_FIELD label is not programmatically linked to an interactive descendant control (WCAG 1.3.1 / 3.3.2)\"},\n"
+    "    {\"code\": \"IMAGE_ALT_MISSING\", \"category\": \"wcag\", \"description\": \"Visible non-decorative image or avatar lacks accessible alt text (WCAG 1.1.1)\"}\n"
     "  ]\n"
     "}\n";
 
@@ -136,8 +152,8 @@ static const char *const k_cli_json =
     "    {\"name\": \"igni audit\", \"summary\": \"1-command multi-route headless audit + Dark<->Light roundtrip + anti-flicker + --explore zero-script stateful WCAG 2.2 AA UI explorer\"},\n"
     "    {\"name\": \"igni ctl\", \"summary\": \"Playwright-grade pure-C11 live driver & one-command headless runner (run, dpi, route, locators, hover-label, move-sweep, drag-label, touch-down/move/up/cancel, touch-tap, touch-swipe, wait, screenshot-node, screenshot-full, comments, ab, ab-select, ab-pick, ab-clear, assertions, trace, PNG diff/filmstrip)\"},\n"
     "    {\"name\": \"igni workbench\", \"summary\": \"Primary igni workbench-first live hot-reload co-development studio (<2ms .so reloads, --shader live GLSL 450 playground, inotify auto-rebuild, breakpoint/zoom/theme toggles, Element Inspector, inline review comments, native A/B review & live --ctl-sock collaboration)\"},\n"
-    "    {\"name\": \"igni doc\", \"summary\": \"<2ms terminal reference for docs, all 42 components & all 5 agent skills (list, api, show, search, skills)\"},\n"
-    "    {\"name\": \"igni schema\", \"summary\": \"Queryable RFC 8259 JSON schema & 42-component catalog (--component, --tokens, --cli, --audit-rules, --compact)\"},\n"
+    "    {\"name\": \"igni doc\", \"summary\": \"<2ms terminal reference for docs, components & all 5 agent skills (list, api, show, search, skills)\"},\n"
+    "    {\"name\": \"igni schema\", \"summary\": \"Queryable RFC 8259 JSON schema & 56-component catalog (--component, --tokens, --cli, --audit-rules, --compact)\"},\n"
     "    {\"name\": \"igni doctor\", \"summary\": \"Local toolchain diagnostics, --check-drift zero-Clay/zero-drift auditor, --check-wasm-chunks binary chunk contract checker & Web-Shell structural hygiene checks (100dvh, visualViewport, overscroll-behavior, physPx text parity, Thin-Host touch law)\"},\n"
     "    {\"name\": \"igni learn\", \"summary\": \"Failure-to-guardrail JSONL ledger (ingest, propose) generating SKILL.md & test proposals\"}\n"
     "  ]\n"
@@ -151,7 +167,7 @@ static const char *const k_full_head_parts[] = {
     "  \"language\": \"ISO C11\",\n"
     "  \"authoring_model\": \"100% pure .c files (zero templating DSL, zero external codegen, zero Python)\",\n"
     "  \"backends\": [\"wayland+vulkan\", \"vulkan-headless\", \"wasm+webgpu\", \"wasm+webgl2\"],\n"
-    "  \"handles\": [\"ig_node_t\", \"ig_scope_t\", \"ig_sig_t\", \"ig_effect_t\", \"ig_win_t\", \"ig_doc_t\", \"ig_timer_t\", \"ig_anim_t\"],\n"
+    "  \"handles\": [\"ig_node_t\", \"ig_scope_t\", \"ig_sig_t\", \"ig_effect_t\", \"ig_win_t\", \"ig_doc_t\", \"ig_timer_t\", \"ig_anim_t\", \"ig_shader_t\", \"ig_image_t\", \"ig_resource_t\", \"ig_prefs_t\", \"ig_tray_t\"],\n"
     "  \"dx_ergonomics\": {\n"
     "    \"entry_point\": \"ig_app_run\",\n"
     "    \"scope_memory\": [\"ig_scope_alloc\", \"ig_scope_calloc\"],\n"
@@ -196,12 +212,21 @@ static const char *const k_full_head_parts[] = {
     "    {\"id\": \"IG_PRESET_STONEBREAK_LIGHT\", \"alias\": \"IG_PRESET_ALABASTER_LIGHT\", \"name\": \"Stonebreak Light\", \"mode\": \"light\", \"base\": \"#f8f9ff\", \"card\": \"#ffffff\", \"elevated\": \"#e6e8ef\", \"accent\": \"#006689\", \"description\": \"Cool Alabaster surfaces with Deep Cyan & Burnt Amber accents (default light)\"},\n"
     "    {\"id\": \"IG_PRESET_WARM_PAPER\", \"name\": \"Warm Paper\", \"mode\": \"light\", \"base\": \"#f5f2eb\", \"card\": \"#fffdf9\", \"elevated\": \"#ede8de\", \"accent\": \"#b43e14\", \"description\": \"Editorial warm ivory surfaces with terracotta ink\"}\n"
     "  ],\n"
-    "  \"component_count\": 42,\n"
+    "  \"v0_4_subsystems\": {\n"
+    "    \"temporal\": [\"ig_plain_date_t\", \"ig_plain_time_t\", \"ig_plain_datetime_t\", \"ig_instant_t\", \"ig_duration_t\", \"ig_date_from_epoch_days\", \"ig_date_add_days\", \"ig_date_add_months\", \"ig_date_format_iso\", \"ig_date_parse_iso\", \"ig_temporal_today\", \"ig_temporal_now\"],\n"
+    "    \"gpu_images\": [\"ig_image_t\", \"ig_image_create_rgba8\", \"ig_image_update_rgba8\", \"ig_image_create_external\", \"ig_image_destroy\", \"ig_image_own_in_scope\", \"ig_image_compute_fit\", \"ig_shader_canvas_set_image\"],\n"
+    "    \"async_resource\": [\"ig_resource_t\", \"ig_resource_create\", \"ig_resource_state_sig\", \"ig_resource_loading_sig\", \"ig_resource_error_sig\", \"ig_resource_version_sig\", \"ig_resource_refetch\", \"ig_resource_resolve\", \"ig_resource_reject\"],\n"
+    "    \"os_plumbing\": [\"ig_os_capabilities\", \"ig_os_file_open\", \"ig_os_file_save\", \"ig_os_on_file_drop\", \"ig_win_set_decoration\", \"ig_win_set_maximized\", \"ig_win_set_fullscreen\", \"ig_os_notify\", \"ig_os_tray_create\", \"ig_os_open_url\", \"ig_prefs_open\", \"ig_prefs_flush\"]\n"
+    "  },\n"
+    "  \"component_count\": 56,\n"
     "  \"components\": {\n"
     "    \"containers\": [\"IG_BOX\", \"IG_ROW\", \"IG_COL\", \"IG_GRID\", \"IG_SCROLL\", \"IG_CARD\", \"IG_ACCORDION\", \"IG_SPLIT_PANE\"],\n"
-    "    \"controls\": [\"IG_BUTTON\", \"IG_ICON_BUTTON\", \"IG_BADGE\", \"IG_CHIP_FLOW\", \"IG_CHECKBOX\", \"IG_TOGGLE_SWITCH\", \"IG_RADIO_GROUP\", \"IG_SLIDER\", \"IG_SLIDER_V\", \"IG_ROUTER\", \"IG_NAV_MENU\", \"IG_TABS\", \"IG_SEGMENTED\", \"IG_SELECT\", \"IG_PROGRESS_BAR\", \"IG_PROGRESS_RING\", \"IG_BREADCRUMBS\"],\n"
+    "    \"controls\": [\"IG_BUTTON\", \"IG_ICON_BUTTON\", \"IG_BADGE\", \"IG_CHIP_FLOW\", \"IG_CHECKBOX\", \"IG_TOGGLE_SWITCH\", \"IG_RADIO_GROUP\", \"IG_SLIDER\", \"IG_SLIDER_V\", \"IG_ROUTER\", \"IG_NAV_MENU\", \"IG_MENU_BAR\", \"IG_TABS\", \"IG_SEGMENTED\", \"IG_SELECT\", \"IG_PROGRESS_BAR\", \"IG_PROGRESS_RING\", \"IG_BREADCRUMBS\"],\n"
+    "    \"forms\": [\"IG_FORM_FIELD\", \"IG_COMBOBOX\", \"IG_NUMBER_INPUT\", \"IG_DATE_PICKER\", \"IG_COLOR_PICKER\"],\n"
+    "    \"feedback\": [\"IG_SKELETON\", \"IG_SPINNER\", \"IG_ALERT\", \"IG_EMPTY_STATE\"],\n"
+    "    \"media\": [\"IG_IMAGE\", \"IG_AVATAR\"],\n"
     "    \"text\": [\"IG_TEXTFIELD\", \"IG_TEXTAREA\", \"IG_CODE_EDITOR\", \"IG_CODE_BLOCK\", \"IG_SHELL_CMD\", \"IG_PROSE\"],\n"
-    "    \"data\": [\"IG_KV_ROW\", \"IG_TABLE\", \"IG_SPARKLINE\", \"IG_VLIST\", \"IG_TREE\", \"IG_DND_LIST\"],\n"
+    "    \"data\": [\"IG_KV_ROW\", \"IG_TABLE\", \"IG_DATA_GRID\", \"IG_SPARKLINE\", \"IG_CHART\", \"IG_VLIST\", \"IG_TREE\", \"IG_DND_LIST\"],\n"
     "    \"overlays_nav\": [\"IG_MODAL\", \"IG_DRAWER\", \"IG_POPOVER\", \"ig_win_menu\", \"ig_win_tooltips\", \"ig_win_toasts\", \"ig_win_palette\", \"ig_win_hints\", \"ig_win_inspector\"],\n"
     "    \"gpu_shaders\": [\"IG_SHADER_CANVAS\", \"IG_SHADER_PLAYGROUND\", \"IG_SHADER_PLAYGROUND_EDITOR\", \"ig_shader_register\", \"ig_shader_transpile_glsl\", \"ig_shader_canvas_set_params\", \"ig_on_frame\"]\n"
     "  },\n"
@@ -210,7 +235,7 @@ static const char *const k_full_head_parts[] = {
 
 static const char *const k_full_tail =
     "  ],\n"
-    "  \"audit_rule_count\": 18,\n"
+    "  \"audit_rule_count\": 20,\n"
     "  \"audit_rules\": [\n"
     "    {\"code\": \"OVERFLOW_X\", \"category\": \"geometry\", \"description\": \"Element extends beyond window horizontal viewport bounds\"},\n"
     "    {\"code\": \"CHILD_OVERFLOW_X\", \"category\": \"geometry\", \"description\": \"Child extends past non-scrollable parent horizontal bounds\"},\n"
@@ -229,7 +254,9 @@ static const char *const k_full_tail =
     "    {\"code\": \"DUPLICATE_LABEL\", \"category\": \"wcag\", \"description\": \"Duplicate identical interactive sibling label in same container without disambiguation (WCAG 2.4.6)\"},\n"
     "    {\"code\": \"SURFACE_UNSEPARATED\", \"category\": \"design-system\", \"description\": \"Distinct surface container or inline text pill blends into its resolved ancestor background without CIE L* >= 3.0 tonal step, elevation shadow, visible border, or Light-mode light_perim\"},\n"
     "    {\"code\": \"CARD_CRAFT\", \"category\": \"design-system\", \"description\": \"Resting SURFACE_CARD violates Stonebreak Core discipline (boxy BORDER_SUBTLE stroke, missing inner_rim, or divergent sibling card radii/rims)\"},\n"
-    "    {\"code\": \"THEME_LADDER\", \"category\": \"design-system\", \"description\": \"Resolved ig_tokens_t surface ladder breaks monotonic CIE L* steps, popover/card separation, or strictly darker recessed bg_dark\"}\n"
+    "    {\"code\": \"THEME_LADDER\", \"category\": \"design-system\", \"description\": \"Resolved ig_tokens_t surface ladder breaks monotonic CIE L* steps, popover/card separation, or strictly darker recessed bg_dark\"},\n"
+    "    {\"code\": \"FORM_LABEL_UNBOUND\", \"category\": \"wcag\", \"description\": \"IG_FORM_FIELD label is not programmatically linked to an interactive descendant control (WCAG 1.3.1 / 3.3.2)\"},\n"
+    "    {\"code\": \"IMAGE_ALT_MISSING\", \"category\": \"wcag\", \"description\": \"Visible non-decorative image or avatar lacks accessible alt text (WCAG 1.1.1)\"}\n"
     "  ],\n"
     "  \"cli\": \"igni\",\n"
     "  \"cli_flags\": [\"--size WxH\", \"--font-size N\", \"--zoom F\", \"--reduced-motion\", \"--dark\", \"--light\", \"--theme dark|light\", \"--dpi S\", \"--route HASH\", \"--headless\", \"--audit-json\", \"--dump-tree\", \"--trace-json\", \"--render-png PATH\", \"--ctl-sock PATH\"],\n"
@@ -247,7 +274,18 @@ static bool str_icontains(const char *hay, const char *needle) {
         }
         if (i == nlen) return true;
     }
-    return false;
+    /* Also match ignoring spaces, underscores, and hyphens (e.g. DatePicker -> Date Picker) */
+    char hnorm[256], nnorm[128];
+    size_t hl = 0u, nl = 0u;
+    for (const char *p = hay; *p && hl + 1u < sizeof(hnorm); p++) {
+        if (*p != ' ' && *p != '_' && *p != '-') hnorm[hl++] = (char)tolower((unsigned char)*p);
+    }
+    hnorm[hl] = '\0';
+    for (const char *p = needle; *p && nl + 1u < sizeof(nnorm); p++) {
+        if (*p != ' ' && *p != '_' && *p != '-') nnorm[nl++] = (char)tolower((unsigned char)*p);
+    }
+    nnorm[nl] = '\0';
+    return nl > 0u && strstr(hnorm, nnorm) != NULL;
 }
 
 static void emit_text(const char *s, bool compact) {
@@ -327,7 +365,7 @@ int igni_cmd_schema(int argc, char **argv) {
     }
     const int n_cat = (int)(sizeof(k_catalog) / sizeof(k_catalog[0]));
     if (comp_q) {
-        int matches[64];
+        int matches[128];
         int nm = 0;
         for (int i = 0; i < n_cat; i++) {
             if (str_icontains(k_catalog[i].name, comp_q) ||

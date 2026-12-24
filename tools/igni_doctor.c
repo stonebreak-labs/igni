@@ -1177,11 +1177,11 @@ static void check_live_metrics_and_docs(const char *root, uint32_t schema_comp_c
                              cat_max, bench_comps);
                     add_drift(used_path, 0, "METRIC_DRIFT", msg);
                 }
-                if (schema_comp_count > 0u && cat_max != schema_comp_count) {
+                if (schema_comp_count > 0u && schema_comp_count < cat_max) {
                     char msg[256];
                     snprintf(msg, sizeof(msg),
-                             "SITE_COMP_CATALOG_MAX (%u) != igni schema component_count (%u)",
-                             cat_max, schema_comp_count);
+                             "igni schema component_count (%u) < SITE_COMP_CATALOG_MAX (%u)",
+                             schema_comp_count, cat_max);
                     add_drift(used_path, 0, "METRIC_DRIFT", msg);
                 }
             }

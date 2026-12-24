@@ -51,6 +51,7 @@ const A11Y_ROLES = [
   "banner",      // 35 BANNER
   "contentinfo", // 36 CONTENTINFO
   "search",      // 37 SEARCH
+  "status",      // 38 STATUS
 ];
 
 const A11Y_STATE_FOCUSABLE = 1 << 0;
@@ -276,7 +277,7 @@ class AriaBridge {
         r = "";
       } else if (r === "img" && !node.label) {
         r = "";
-      } else if ((r === "alert" || r === "tooltip") && !node.label) {
+      } else if ((r === "alert" || r === "status" || r === "tooltip") && !node.label) {
         r = "";
       } else if (r === "dialog" && !node.label) {
         node.label = "Dialog";
@@ -518,10 +519,10 @@ class AriaBridge {
     }
     this._applyRect(el, node, ctx);
 
-    // Alert -> status/polite live region
-    if (finalRole === "alert") {
-      setAttrIfChanged(el, "role", "status");
-      setAttrIfChanged(el, "aria-live", "polite");
+    // Alert / Status -> live region
+    if (finalRole === "alert" || finalRole === "status") {
+      setAttrIfChanged(el, "role", finalRole === "alert" ? "alert" : "status");
+      setAttrIfChanged(el, "aria-live", finalRole === "alert" ? "assertive" : "polite");
       if (el.textContent !== node.label) el.textContent = node.label;
       return el;
     }

@@ -46,7 +46,8 @@ typedef enum {
     IG_A11Y_ROLE_NAVIGATION,
     IG_A11Y_ROLE_BANNER,
     IG_A11Y_ROLE_CONTENTINFO,
-    IG_A11Y_ROLE_SEARCH
+    IG_A11Y_ROLE_SEARCH,
+    IG_A11Y_ROLE_STATUS
 } ig_a11y_role_t;
 
 /* Semantic state flags */
@@ -141,7 +142,8 @@ typedef enum {
     IG_AUDIT_SURFACE_UNSEPARATED,
     IG_AUDIT_CARD_CRAFT,
     IG_AUDIT_THEME_LADDER,
-    IG_AUDIT_FORM_LABEL_UNBOUND
+    IG_AUDIT_FORM_LABEL_UNBOUND,
+    IG_AUDIT_IMAGE_ALT_MISSING
 } ig_audit_code_t;
 
 typedef struct {

@@ -256,7 +256,8 @@ static void ig_vec_cache_store(ig_ctx_t *ctx, ig_node_content_t *cn,
     cn->vec_cache_valid     = true;
 }
 
-static void ig_compile_node(ig_ctx_t *ctx, uint32_t idx, ig_render_plan_t *plan, bool in_xform) {
+static void ig_compile_node(ig_ctx_t *ctx, uint32_t idx, ig_render_plan_t *plan, bool in_xform,
+                            float slide_dx, float slide_dy) {
     ig_nodes_soa_t *n = &ctx->nodes;
     if (!n->alive[idx]) return;
     if (ig_node_is_display_hidden(ctx, idx)) {
@@ -276,6 +277,10 @@ static void ig_compile_node(ig_ctx_t *ctx, uint32_t idx, ig_render_plan_t *plan,
 
     /* Compute paint-only modulated rect (zero-layout slider fills/thumbs & progress bars) */
     ig_rect_t eff_rect = lo->rect;
+    eff_rect.x += slide_dx;
+    eff_rect.y += slide_dy;
+    float child_dx = slide_dx;
+    float child_dy = slide_dy;
     if (stx) {
         if (stx->use_paint_frac) {
             float wf = ig_clampf(stx->paint_w_frac, 0.0f, 1.0f);
@@ -292,8 +297,12 @@ static void ig_compile_node(ig_ctx_t *ctx, uint32_t idx, ig_render_plan_t *plan,
                 const ig_rect_t pr = n->layout_out[pidx].rect;
                 float travel_x = pr.w > eff_rect.w ? (pr.w - eff_rect.w) : 0.0f;
                 float travel_y = pr.h > eff_rect.h ? (pr.h - eff_rect.h) : 0.0f;
-                eff_rect.x += ig_clampf(stx->paint_slide_x, 0.0f, 1.0f) * travel_x;
-                eff_rect.y -= ig_clampf(stx->paint_slide_y, 0.0f, 1.0f) * travel_y;
+                float dx = ig_clampf(stx->paint_slide_x, 0.0f, 1.0f) * travel_x;
+                float dy = -ig_clampf(stx->paint_slide_y, 0.0f, 1.0f) * travel_y;
+                eff_rect.x += dx;
+                eff_rect.y += dy;
+                child_dx   += dx;
+                child_dy   += dy;
             }
         }
     }
@@ -912,7 +921,7 @@ static void ig_compile_node(ig_ctx_t *ctx, uint32_t idx, ig_render_plan_t *plan,
         if (!any_nonzero_z) {
             /* Fast path (99% of containers): O(C), 0 allocations — direct forward DOM order */
             for (uint32_t c = n->first_child[idx]; c != IG_INVALID_IDX; c = n->next_sib[c]) {
-                ig_compile_node(ctx, c, plan, child_xform);
+                ig_compile_node(ctx, c, plan, child_xform, child_dx, child_dy);
             }
         } else {
             uint32_t cc = n->child_count[idx];
@@ -931,7 +940,7 @@ static void ig_compile_node(ig_ctx_t *ctx, uint32_t idx, ig_render_plan_t *plan,
                 }
                 ig_sort_paint_children(arr, k);
                 for (uint32_t i = 0; i < k; i++) {
-                    ig_compile_node(ctx, arr[i].idx, plan, child_xform);
+                    ig_compile_node(ctx, arr[i].idx, plan, child_xform, child_dx, child_dy);
                 }
                 if (arr != stack_buf) ig_mem_free(&ctx->alloc, arr);
             }
@@ -1048,7 +1057,7 @@ bool ig_render_plan_compile(ig_ctx_t *ctx, ig_win_t win, ig_render_plan_t *plan,
         ctx->find_pre_compile(ctx, win);
     }
 
-    ig_compile_node(ctx, ridx, plan, false);
+    ig_compile_node(ctx, ridx, plan, false, 0.0f, 0.0f);
 
     /* Lightweight paint-only bottom-left hover URL preview pill (0 nodes, 0 layout passes) */
     if (!ig_node_is_null(ctx->hover_href_node) && ig_node_is_alive(ctx, ctx->hover_href_node) &&

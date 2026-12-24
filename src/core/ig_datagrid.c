@@ -7,6 +7,7 @@
 /* ==================== 100k-Row Virtualized Reactive DataGrid ==================== */
 
 typedef struct {
+    char            title[64];
     bool            fixed;          /* true = explicit width_rem; false = flex */
     float           width_rem;      /* current width in rem when fixed */
     float           flex;           /* flex weight when !fixed */
@@ -549,9 +550,21 @@ static void ig_dg_sync_sort_icons(ig_ctx_t *ctx, void *ud) {
     int32_t scol = ig_sig_get_i32(ctx, dg->sort_col_sig);
     bool    sasc = ig_sig_get_bool(ctx, dg->sort_asc_sig);
     for (uint32_t c = 0u; c < dg->col_count; c++) {
+        bool active = ((int32_t)c == scol);
+        if (dg->cols[c].sortable && ig_node_is_alive(ctx, dg->cols[c].hdr_btn)) {
+            char albl[96];
+            if (active) {
+                snprintf(albl, sizeof(albl), "%s, sorted %s",
+                         dg->cols[c].title, sasc ? "ascending" : "descending");
+                ig_a11y_set_value_str(ctx, dg->cols[c].hdr_btn, sasc ? "ascending" : "descending");
+            } else {
+                snprintf(albl, sizeof(albl), "%s, sortable", dg->cols[c].title);
+                ig_a11y_set_value_str(ctx, dg->cols[c].hdr_btn, "none");
+            }
+            ig_a11y_set_label(ctx, dg->cols[c].hdr_btn, albl);
+        }
         ig_node_t ic = dg->cols[c].hdr_icon;
         if (!ig_node_is_alive(ctx, ic)) continue;
-        bool active = ((int32_t)c == scol);
         ig_node_set_display(ctx, ic, active ? IG_DISPLAY_FLEX : IG_DISPLAY_NONE);
         if (active) {
             ig_node_set_icon(ctx, ic, sasc ? IG_ICON_CHEVRON_UP : IG_ICON_CHEVRON_DOWN,
@@ -583,8 +596,21 @@ static void ig_dg_hdr_click(ig_ev_t *ev, void *ud) {
 }
 
 static void ig_dg_hdr_key(ig_ev_t *ev, void *ud) {
+    ig_dg_idx_ud_t *u = (ig_dg_idx_ud_t *)ud;
     if (ev->key == IG_KEY_ENTER || ev->key == IG_KEY_SPACE) {
         ig_dg_hdr_click(ev, ud);
+        ev->prevent_default = true;
+    } else if (u && u->dg && u->idx < u->dg->col_count && u->dg->cols[u->idx].resizable &&
+               (ev->mods & IG_MOD_ALT) != 0u &&
+               (ev->key == IG_KEY_LEFT || ev->key == IG_KEY_RIGHT)) {
+        float rem = ev->ctx->tokens.rem_px > 1.0f ? ev->ctx->tokens.rem_px : 14.0f;
+        ig_rect_t hr = ig_node_rect(ev->ctx, u->dg->cols[u->idx].hdr_cell);
+        float cur_rem = (hr.w > 1.0f) ? (hr.w / rem) : u->dg->cols[u->idx].width_rem;
+        float delta = (ev->key == IG_KEY_RIGHT) ? 1.5f : -1.5f;
+        ig_data_grid_set_col_width_rem(ev->ctx, u->dg, u->idx, cur_rem + delta);
+        if (u->dg->on_col_resize) {
+            u->dg->on_col_resize(ev->ctx, u->idx, u->dg->cols[u->idx].width_rem, u->dg->ud);
+        }
         ev->prevent_default = true;
     }
 }
@@ -834,6 +860,8 @@ ig_data_grid_nodes_t ig_build_data_grid(ig_ctx_t *ctx, const ig_data_grid_spec_t
         return out;
     }
     for (uint32_t c = 0u; c < spec->col_count; c++) {
+        const char *ctitle = (spec->cols[c].title && spec->cols[c].title[0]) ? spec->cols[c].title : "Column";
+        snprintf(dg->cols[c].title, sizeof(dg->cols[c].title), "%s", ctitle);
         float mn = spec->cols[c].min_width_rem > 1.5f ? spec->cols[c].min_width_rem : 4.5f;
         float mx = spec->cols[c].max_width_rem > mn ? spec->cols[c].max_width_rem : 48.0f;
         dg->cols[c].min_width_rem = mn;

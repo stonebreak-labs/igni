@@ -195,6 +195,7 @@ typedef struct {
 typedef struct {
     const char     *a11y_label;
     const char     *alt;            /* accessible alt text (takes precedence over a11y_label when set) */
+    bool            decorative;     /* true = purely decorative (aria-hidden, exempt from WCAG 1.1.1 alt) */
     ig_sig_t        image_sig;      /* optional reactive i32 signal storing an ig_image_t handle */
     ig_rgba_t       tint;
     ig_len_t        w;
