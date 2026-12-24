@@ -1,3 +1,4 @@
+/* ig-lint-ok: generated data */
 #ifndef IGNI_FLAGSHIP_SITE_DOCS_DATA_H
 #define IGNI_FLAGSHIP_SITE_DOCS_DATA_H
 

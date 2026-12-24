@@ -95,6 +95,7 @@ CORE_HEADERS := \
 	include/igni/core/ig_workbench.h
 
 CORE_INTERNAL := src/core/ig_internal.h
+WORKBENCH_SRCS := src/workbench/ig_workbench_ui.c $(sort $(wildcard src/workbench/wb_*.h))
 
 CORE_SRCS := \
 	src/core/ig_types.c \
@@ -270,7 +271,7 @@ $(WASM_SDK_DIR)/chunk_shader_transpile.o: src/core/ig_shader_transpile.c include
 $(WASM_SDK_DIR)/chunk_shader_playground.o: src/core/ig_shader_playground.c $(CORE_HEADERS) | $(WASM_SDK_DIR)
 	$(CLANG) $(WASM_SDK_PIC_CFLAGS) -c $< -o $@
 
-$(WASM_SDK_DIR)/chunk_workbench_ui.o: src/workbench/ig_workbench_ui.c include/igni/workbench/ig_workbench.h $(CORE_HEADERS) | $(WASM_SDK_DIR)
+$(WASM_SDK_DIR)/chunk_workbench_ui.o: $(WORKBENCH_SRCS) include/igni/workbench/ig_workbench.h $(CORE_HEADERS) | $(WASM_SDK_DIR)
 	$(CLANG) $(WASM_SDK_PIC_CFLAGS) -c $< -o $@
 
 $(WASM_SDK_DIR)/libigni_wasm_pic.a: $(WASM_SDK_PIC_OBJS) | $(WASM_SDK_DIR)
@@ -594,7 +595,7 @@ NATIVE_HEADERS := \
 
 WORKBENCH_HDR := include/igni/workbench/ig_workbench.h
 
-$(IGNI_OBJ_DIR)/ig_workbench_ui.o: src/workbench/ig_workbench_ui.c $(WORKBENCH_HDR) $(CORE_HEADERS) | $(IGNI_OBJ_DIR)
+$(IGNI_OBJ_DIR)/ig_workbench_ui.o: $(WORKBENCH_SRCS) $(WORKBENCH_HDR) $(CORE_HEADERS) | $(IGNI_OBJ_DIR)
 	$(CC) $(CORE_CFLAGS) -c $< -o $@
 
 $(IGNI_OBJ_DIR)/igni_workbench.o: tools/igni_workbench.c $(IGNI_HDR) $(WORKBENCH_HDR) $(CORE_HEADERS) $(NATIVE_HEADERS) | $(IGNI_OBJ_DIR)
@@ -801,37 +802,8 @@ $(SITE_DATA_BLOB_HDRS): $(SITE_DATA_DIR)/.stamp
 
 SITE_SRCS := \
 	examples/flagship_site/main.c \
-	examples/flagship_site/site_nav_meta.h \
-	examples/flagship_site/site_chunk_loading.h \
-	examples/flagship_site/site_state.h \
-	examples/flagship_site/site_art_gen.h \
-	examples/flagship_site/site_music_viz.h \
-	examples/flagship_site/site_stonebreak_bg.h \
-	examples/flagship_site/site_stage_dots.h \
-	examples/flagship_site/site_scale_blackhole.h \
-	examples/flagship_site/site_docs_data.h \
-	examples/flagship_site/site_api_data.h \
-	examples/flagship_site/site_components_data.h \
-	examples/flagship_site/site_studio_templates.h \
-	examples/flagship_site/site_studio_demos.h \
-	examples/flagship_site/site_studio_ai.h \
-	examples/flagship_site/site_studio_compiler.h \
-	examples/flagship_site/site_home_playground.h \
-	examples/flagship_site/site_home_agents.h \
-	examples/flagship_site/site_widget_blackhole.h \
-	examples/flagship_site/site_widget_peer_table.h \
-	examples/flagship_site/site_view_home.h \
 	tools/igni_cli_catalog.h \
-	examples/flagship_site/site_view_manifesto.h \
-	examples/flagship_site/site_view_components_v4.h \
-	examples/flagship_site/site_view_components.h \
-	examples/flagship_site/site_view_examples.h \
-	examples/flagship_site/site_view_docs_v4.h \
-	examples/flagship_site/site_view_docs.h \
-	examples/flagship_site/site_benchmarks_data.h \
-	examples/flagship_site/site_view_benchmarks.h \
-	examples/flagship_site/site_view_studio.h \
-	examples/flagship_site/site_scene.h
+	$(sort $(wildcard examples/flagship_site/site_*.h))
 
 examples: $(HELLO_APP_BIN) $(SYSMON_APP_BIN) $(NOTES_APP_BIN) $(DEMO_MOD_SO) $(FLAGSHIP_MOD_SO) $(M2_SHOWCASE_BIN) $(M3_SHOWCASE_BIN) $(SITE_APP_BIN)
 
@@ -944,7 +916,7 @@ $(REL_SITE_DYNSYM): $(WASM_SITE_OUT) | $(REL_DIR)
 		echo '};'; \
 	} > $@.tmp && mv $@.tmp $@
 
-$(REL_DIR)/ig_workbench_ui.o: src/workbench/ig_workbench_ui.c $(WORKBENCH_HDR) $(CORE_HEADERS) | $(REL_DIR)
+$(REL_DIR)/ig_workbench_ui.o: $(WORKBENCH_SRCS) $(WORKBENCH_HDR) $(CORE_HEADERS) | $(REL_DIR)
 	$(REL_CC) $(REL_CORE_FLAGS) -fvisibility=hidden -c $< -o $@
 
 $(REL_SITE_BIN): $(SITE_SRCS) $(SITE_SHADER_HDRS) $(SITE_DATA_BLOB_HDRS) $(WORKBENCH_HDR) $(REL_DIR)/ig_workbench_ui.o $(REL_SITE_DYNSYM) $(REL_CORE_OBJ) $(REL_NAT_OBJS) $(REL_OS_LIB) | $(REL_BIN_DIR)
@@ -996,7 +968,7 @@ update-benchmarks-ci: $(GEN_BENCH_BIN) $(BENCH_M1_BIN) $(MUSL_IGNI_BIN) \
 $(TEST_M4_BIN): tests/test_m4_site.c $(CORE_LIB) $(CORE_HEADERS) | $(BIN_DIR)
 	$(CC) $(STRICT_C11) $(OPT) -Iinclude -Iinclude/igni/core $(PNG_CFLAGS) $< $(CORE_LIB) -o $@ $(PNG_LIBS) -lm
 
-$(ASAN_DIR)/ig_workbench_ui.o: src/workbench/ig_workbench_ui.c $(WORKBENCH_HDR) $(CORE_HEADERS) | $(ASAN_DIR)
+$(ASAN_DIR)/ig_workbench_ui.o: $(WORKBENCH_SRCS) $(WORKBENCH_HDR) $(CORE_HEADERS) | $(ASAN_DIR)
 	$(CLANG) $(ASAN_CFLAGS) -c $< -o $@
 
 $(TEST_SITE_ASAN): tests/test_site_churn_asan.c $(SITE_SRCS) $(SITE_SHADER_HDRS) $(SITE_DATA_BLOB_HDRS) $(WORKBENCH_HDR) $(ASAN_DIR)/ig_workbench_ui.o $(ASAN_CORE_OBJ) $(CORE_HEADERS) | $(BIN_DIR)
@@ -1287,10 +1259,10 @@ $(WASM_M3_OUT): $(WASM_DIR)/wasm_libc.o $(WASM_DIR)/wasm_core_unity.o $(WASM_DIR
 		$(WASM_DIR)/wasm_backend.o $(WASM_DIR)/wasm_m3_showcase.o $(WASM_DIR)/libigni_wasm_os.a -o $@
 	@if command -v wasm-opt >/dev/null 2>&1; then wasm-opt $(WASM_OPT_FLAGS) "$@" -o "$@.opt" && mv "$@.opt" "$@"; fi
 
-$(WASM_DIR)/ig_workbench_ui.o: src/workbench/ig_workbench_ui.c $(WORKBENCH_HDR) $(CORE_HEADERS) | $(WASM_DIR)
+$(WASM_DIR)/ig_workbench_ui.o: $(WORKBENCH_SRCS) $(WORKBENCH_HDR) $(CORE_HEADERS) | $(WASM_DIR)
 	$(CLANG) $(WASM_CORE_CFLAGS) -c $< -o $@
 
-$(WASM_DIR)/chunk_workbench_ui.o: src/workbench/ig_workbench_ui.c $(WORKBENCH_HDR) $(CORE_HEADERS) | $(WASM_DIR)
+$(WASM_DIR)/chunk_workbench_ui.o: $(WORKBENCH_SRCS) $(WORKBENCH_HDR) $(CORE_HEADERS) | $(WASM_DIR)
 	$(CLANG) $(WASM_CHUNK_CFLAGS) -c $< -o $@
 
 workbench-wasm-obj: $(WASM_DIR)/ig_workbench_ui.o $(WASM_DIR)/chunk_workbench_ui.o
@@ -1378,16 +1350,16 @@ TEST_WB_CLANG := $(BIN_DIR)/test_workbench_shared_clang
 TEST_WB_MUSL  := $(BIN_DIR)/test_workbench_shared_musl
 TEST_WB_ASAN  := $(BIN_DIR)/test_workbench_shared_asan
 
-$(TEST_WB_BIN): tests/test_workbench_shared.c src/workbench/ig_workbench_ui.c $(WORKBENCH_HDR) $(GCC_CORE_LIB) $(CORE_HEADERS) | $(BIN_DIR)
+$(TEST_WB_BIN): tests/test_workbench_shared.c $(WORKBENCH_SRCS) $(WORKBENCH_HDR) $(GCC_CORE_LIB) $(CORE_HEADERS) | $(BIN_DIR)
 	gcc $(STRICT_C11) $(OPT) -Iinclude -Iinclude/igni/core tests/test_workbench_shared.c src/workbench/ig_workbench_ui.c $(GCC_CORE_LIB) -o $@ -lm
 
-$(TEST_WB_CLANG): tests/test_workbench_shared.c src/workbench/ig_workbench_ui.c $(WORKBENCH_HDR) $(CLANG_CORE_LIB) $(CORE_HEADERS) | $(BIN_DIR)
+$(TEST_WB_CLANG): tests/test_workbench_shared.c $(WORKBENCH_SRCS) $(WORKBENCH_HDR) $(CLANG_CORE_LIB) $(CORE_HEADERS) | $(BIN_DIR)
 	$(CLANG) $(STRICT_C11) $(OPT) -Iinclude -Iinclude/igni/core tests/test_workbench_shared.c src/workbench/ig_workbench_ui.c $(CLANG_CORE_LIB) -o $@ -lm
 
-$(TEST_WB_MUSL): tests/test_workbench_shared.c src/workbench/ig_workbench_ui.c $(WORKBENCH_HDR) $(MUSL_CORE_OBJ) $(CORE_HEADERS) | $(BIN_DIR)
+$(TEST_WB_MUSL): tests/test_workbench_shared.c $(WORKBENCH_SRCS) $(WORKBENCH_HDR) $(MUSL_CORE_OBJ) $(CORE_HEADERS) | $(BIN_DIR)
 	$(MUSL_CC) $(STRICT_C11) -O2 -static -Iinclude -Iinclude/igni/core tests/test_workbench_shared.c src/workbench/ig_workbench_ui.c $(MUSL_CORE_OBJ) -o $@ -lm
 
-$(TEST_WB_ASAN): tests/test_workbench_shared.c src/workbench/ig_workbench_ui.c $(WORKBENCH_HDR) $(ASAN_CORE_OBJ) $(CORE_HEADERS) | $(BIN_DIR)
+$(TEST_WB_ASAN): tests/test_workbench_shared.c $(WORKBENCH_SRCS) $(WORKBENCH_HDR) $(ASAN_CORE_OBJ) $(CORE_HEADERS) | $(BIN_DIR)
 	$(CLANG) $(ASAN_CFLAGS) tests/test_workbench_shared.c src/workbench/ig_workbench_ui.c $(ASAN_CORE_OBJ) -o $@ -lm
 
 test-workbench-shared: $(TEST_WB_BIN) $(TEST_WB_CLANG) $(TEST_WB_MUSL) $(TEST_WB_ASAN) $(WASM_DIR)/ig_workbench_ui.o $(WASM_DIR)/chunk_workbench_ui.o
