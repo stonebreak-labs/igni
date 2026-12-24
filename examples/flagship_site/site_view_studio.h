@@ -14,7 +14,7 @@
  *         (expandable read-only syntax-highlighted C11 IG_CODE_BLOCK, zero permanent editor!)
  *       * Mode-adaptive footer:
  *           - Demo threads: ONE contextual CTA at checkpoints (Bake Option X / Fix N pins)
- *             + sleek 1-line Stream (tok/s) strip (10 | 100 | 1k) + 'Local AI ->'
+ *             + sleek 1-line Speed strip (10/s | 100/s | 1k/s) + 'Local AI ->'
  *           - Local AI Chat: real multi-turn tool-calling prompt composer + Model Picker IG_POPOVER
  *   - Right (~66% on >= LG): 100% REAL shared Igni Workbench (`ig_wb_mount`, embedded=true)
  *   - Narrow / Mobile (< LG): Clean 2-tab top switcher (`Agent` | `Workbench · ...`)
@@ -28,8 +28,9 @@
 
 /* Forward declarations shared across studio unity headers */
 static void studio_compile_source(studio_wb_t *st, const char *src, uint32_t turn_idx, uint32_t step_idx);
-static void studio_execute_step_action(studio_wb_t *st, studio_step_action_t action,
-                                       uint32_t turn_idx, uint32_t step_idx);
+static void studio_execute_step_action_src(studio_wb_t *st, studio_step_action_t action,
+                                           const char *src_override,
+                                           uint32_t turn_idx, uint32_t step_idx);
 static void studio_start_guided_step(studio_wb_t *st, uint32_t step_idx, bool auto_continue);
 static void studio_schedule_next_guided_step(studio_wb_t *st);
 static void studio_cancel_step_timer(studio_wb_t *st);
@@ -102,6 +103,16 @@ static void studio_chat_maybe_autoscroll(studio_wb_t *st) {
     float max_y = ro->content_h - ro->rect.h;
     if (max_y < 0.0f) max_y = 0.0f;
     ig_node_set_scroll(st->ctx, st->chat_scroll, 0.0f, max_y);
+}
+
+static void studio_code_maybe_autoscroll(studio_wb_t *st) {
+    if (!st || !st->ctx) return;
+    if (!ig_node_is_alive(st->ctx, st->streamer.code_scroll)) return;
+    const ig_layout_out_t *ro = ig_node_get_rect_out(st->ctx, st->streamer.code_scroll);
+    if (!ro) return;
+    float max_y = ro->content_h - ro->rect.h;
+    if (max_y < 0.0f) max_y = 0.0f;
+    ig_node_set_scroll(st->ctx, st->streamer.code_scroll, 0.0f, max_y);
 }
 
 static void studio_on_chat_scroll(ig_ev_t *ev, void *ud) {
@@ -384,6 +395,7 @@ static void studio_unmount_cleanup(void *ud) {
     }
     ig_str_buf_free(&st->streamer.script_buf);
     ig_str_buf_free(&st->streamer.buf);
+    ig_str_buf_free(&st->streamer.code_buf);
     ig_str_buf_free(&st->current_src);
 
     if (ctx) {
@@ -407,7 +419,7 @@ static void studio_init_signals(ig_ctx_t *ctx, site_app_t *app, ig_node_t parent
 
     st->session_sig           = ig_sig_i32(ctx, (int32_t)STUDIO_SESS_BUILD_AUDIT);
     st->is_guided_sig         = ig_sig_bool(ctx, true);
-    st->rate_sig              = ig_sig_i32(ctx, (int32_t)STUDIO_RATE_100);
+    st->rate_sig              = ig_sig_i32(ctx, (int32_t)STUDIO_RATE_10);
     st->stream_active_sig     = ig_sig_bool(ctx, false);
     st->telemetry_visible_sig = ig_sig_bool(ctx, false);
     st->telemetry_sig         = ig_sig_str(ctx, "");
@@ -576,6 +588,7 @@ static void studio_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
     st->last_compile_ok    = true;
     ig_str_buf_init(&st->streamer.script_buf, ig_alloc_default());
     ig_str_buf_init(&st->streamer.buf,        ig_alloc_default());
+    ig_str_buf_init(&st->streamer.code_buf,   ig_alloc_default());
     ig_str_buf_init(&st->current_src,         ig_alloc_default());
 
     app->studio_wb         = st;

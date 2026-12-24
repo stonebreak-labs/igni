@@ -314,12 +314,13 @@ int main(void) {
         CHECK(st != NULL && st->real_wb != NULL, "Studio mounted with live studio_wb_t & real shared Workbench");
 
         if (st) {
-            /* 1b. Guided demos NEVER auto-play on mount or selection + speed presets are strictly 10 | 100 | 1k */
+            /* 1b. Guided demos NEVER auto-play on mount or selection + default speed 10/s (10/s | 100/s | 1k/s) */
             CHECK(sizeof(k_studio_rate_labels) / sizeof(k_studio_rate_labels[0]) == 3u &&
-                  strcmp(k_studio_rate_labels[0], "10") == 0 &&
-                  strcmp(k_studio_rate_labels[1], "100") == 0 &&
-                  strcmp(k_studio_rate_labels[2], "1k") == 0,
-                  "Stream speed presets are strictly 10 | 100 | 1k (no 10k)");
+                  strcmp(k_studio_rate_labels[0], "10/s") == 0 &&
+                  strcmp(k_studio_rate_labels[1], "100/s") == 0 &&
+                  strcmp(k_studio_rate_labels[2], "1k/s") == 0 &&
+                  ig_sig_get_i32(ctx, st->rate_sig) == (int32_t)STUDIO_RATE_10,
+                  "Stream speed presets are 10/s | 100/s | 1k/s and default to 10/s");
             CHECK(st->turn_count == 0u && !st->streamer.streaming && !st->guided_auto &&
                   ig_timer_is_null(st->step_timer),
                   "Build & Audit (Demo) boots fresh with zero auto-play and zero active timers");
@@ -334,18 +335,68 @@ int main(void) {
                   ig_timer_is_null(st->step_timer),
                   "Review Pins (Demo) opens fresh with zero auto-play and zero active timers");
 
-            /* Start Demo triggers cleanly, and Replay resets back cleanly to fresh ready state */
+            /* Start Demo streams prose -> token-by-token C11 code BEFORE compile, respects live rate switch, & Replay resets cleanly */
             {
                 site_studio_compile_fn saved_cmp = app.studio_compile_fn;
                 app.studio_compile_fn = mock_studio_compile;
+                g_mock_compile_calls  = 0u;
+                studio_on_thread_select_change(ctx, (int32_t)STUDIO_SESS_BUILD_AUDIT, st);
+
                 ig_ev_t ev0;
                 memset(&ev0, 0, sizeof(ev0));
                 ev0.ctx = ctx;
                 studio_on_start_demo_click(&ev0, st);
-                CHECK(st->turn_count >= 2u, "Start Demo launches guided workflow turns");
+                CHECK(st->turn_count == 2u && st->streamer.streaming &&
+                      st->streamer.phase == STUDIO_STREAM_PROSE && g_mock_compile_calls == 0u,
+                      "Start Demo streams intro prose first before compiling");
+
+                /* Advance frames at 10/s until code phase activates and partial C11 code streams in */
+                double sim_ms = 1000.0;
+                for (int f = 0; f < 400 && st->streamer.streaming && st->streamer.phase == STUDIO_STREAM_PROSE; f++) {
+                    sim_ms += 16.0;
+                    studio_stream_on_frame(ctx, sim_ms, 0.016, st);
+                }
+                CHECK(st->streamer.streaming && st->streamer.phase == STUDIO_STREAM_CODE &&
+                      g_mock_compile_calls == 0u,
+                      "prose completion opens live C11 code streaming phase BEFORE compile triggers");
+
+                /* Emit a few tokens at 10/s -> verify partial C11 code visible in reactive signal */
+                for (int f = 0; f < 30 && st->streamer.streaming; f++) {
+                    sim_ms += 16.0;
+                    studio_stream_on_frame(ctx, sim_ms, 0.016, st);
+                }
+                uint32_t csidx = st->streamer.code_step_idx;
+                const char *partial_code = (csidx < st->turns[1].step_count)
+                    ? ig_sig_get_str(ctx, st->turns[1].steps[csidx].code_text_sig) : "";
+                CHECK(st->streamer.streaming && st->streamer.code_pos > 0u &&
+                      st->streamer.code_pos < st->streamer.code_len &&
+                      partial_code && strstr(partial_code, "#include") != NULL &&
+                      ig_sig_get_bool(ctx, st->turns[1].steps[csidx].code_open_sig) &&
+                      ig_sig_get_bool(ctx, st->turns[1].steps[csidx].code_live_sig) &&
+                      g_mock_compile_calls == 0u,
+                      "partial C11 code streams token-by-token into live expanded code box before compile");
+
+                /* Layout + render + audit while live code box is streaming */
+                ig_layout_solve(ctx, win);
+                (void)ig_render_plan_compile(ctx, win, &plan, true);
+
+                /* Switch live mid-stream to 1k/s and watch it finish streaming & trigger compile */
+                ig_sig_set_i32(ctx, st->rate_sig, (int32_t)STUDIO_RATE_1K);
+                studio_on_rate_change(ctx, (int32_t)STUDIO_RATE_1K, st);
+                for (int f = 0; f < 40 && st->streamer.streaming; f++) {
+                    sim_ms += 16.0;
+                    studio_stream_on_frame(ctx, sim_ms, 0.016, st);
+                }
+                CHECK(!st->streamer.streaming && g_mock_compile_calls == 1u &&
+                      !ig_sig_get_bool(ctx, st->turns[1].steps[csidx].code_live_sig) &&
+                      ig_sig_get_i32(ctx, st->turns[1].steps[csidx].status_sig) == (int32_t)STUDIO_STEP_DONE,
+                      "switching to 1k/s mid-stream finishes C11 code quickly, marks DONE, and triggers compile");
+
                 studio_on_replay_click(&ev0, st);
-                CHECK(st->turn_count == 0u && !st->streamer.streaming && ig_timer_is_null(st->step_timer),
-                      "Replay button resets guided demo cleanly back to fresh ready state");
+                CHECK(st->turn_count == 0u && !st->streamer.streaming &&
+                      !ig_sig_get_bool(ctx, st->stream_active_sig) && ig_timer_is_null(st->step_timer),
+                      "Replay button resets guided demo cleanly back to fresh ready state with 0% idle CPU");
+                ig_sig_set_i32(ctx, st->rate_sig, (int32_t)STUDIO_RATE_10);
                 app.studio_compile_fn = saved_cmp;
             }
 

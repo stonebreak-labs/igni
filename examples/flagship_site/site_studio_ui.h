@@ -60,9 +60,8 @@ static void studio_on_rate_change(ig_ctx_t *ctx, int32_t idx, void *ud) {
     if (!ctx || !st) return;
     /* Seamlessly adapt mid-stream pacing and tok/s window to the new speed! */
     if (st->streamer.streaming && !st->streamer.is_live_sse) {
-        double now = site_now_ms_f64(ctx);
-        st->streamer.t0_ms          = now;
-        st->streamer.last_ms        = now;
+        st->streamer.t0_ms          = 0.0;
+        st->streamer.last_ms        = 0.0;
         st->streamer.tokens_emitted = 0.0;
         st->streamer.token_accum    = 0.0;
         char pill[64];
@@ -111,15 +110,12 @@ static void studio_on_ctx_action_click(ig_ev_t *ev, void *ud) {
 
         const char *target_src = (sid == (int32_t)STUDIO_SESS_REVIEW_PINS)
                                ? k_studio_pins_after : k_studio_build_clean;
+        studio_collapse_open_code_steps(st);
         (void)studio_turn_append(st, STUDIO_ROLE_USER, user_msg);
         uint32_t tidx = studio_turn_append(st, STUDIO_ROLE_AGENT, "");
-        (void)studio_turn_add_step(st, tidx, STUDIO_STEP_DONE,
-                                   "Patch studio.c", NULL, "studio.c", target_src, NULL);
-        uint32_t status_sidx = studio_turn_add_step(st, tidx, STUDIO_STEP_ACTIVE,
-                                                    "Compiling & resolving pins...", "...", NULL, NULL, NULL);
-        st->compile_pending_pins_fix = true;
-        studio_compile_source(st, target_src, tidx, status_sidx);
-        studio_begin_scripted_stream(st, tidx, status_sidx, reply_msg, STUDIO_ACT_NONE);
+        studio_begin_scripted_stream(st, tidx, reply_msg, "studio.c", "Patch studio.c",
+                                     target_src, STUDIO_ACT_COMPILE_PINS_FIX_XS,
+                                     "Compiling & resolving pins...");
         return;
     }
 
@@ -146,14 +142,12 @@ static void studio_on_ctx_action_click(ig_ev_t *ev, void *ud) {
         st->wb_ab_baked = true;
         ig_wb_set_sidebar_tab(st->real_wb, IG_WB_TAB_NONE);
 
+        studio_collapse_open_code_steps(st);
         (void)studio_turn_append(st, STUDIO_ROLE_USER, user_msg);
         uint32_t tidx = studio_turn_append(st, STUDIO_ROLE_AGENT, "");
-        (void)studio_turn_add_step(st, tidx, STUDIO_STEP_DONE,
-                                   step_lbl, NULL, "studio.c", baked, NULL);
-        uint32_t status_sidx = studio_turn_add_step(st, tidx, STUDIO_STEP_ACTIVE,
-                                                    "Compiling clean C11...", "...", NULL, NULL, NULL);
-        studio_compile_source(st, baked, tidx, status_sidx);
-        studio_begin_scripted_stream(st, tidx, status_sidx, reply_msg, STUDIO_ACT_NONE);
+        studio_begin_scripted_stream(st, tidx, reply_msg, "studio.c", step_lbl,
+                                     baked, STUDIO_ACT_COMPILE_CUSTOM_CLEAN,
+                                     "Compiling clean C11...");
         return;
     }
 
@@ -162,19 +156,14 @@ static void studio_on_ctx_action_click(ig_ev_t *ev, void *ud) {
             studio_send_ai_prompt(st, "Fix all compiler and WCAG stage audit issues while preserving functionality.", true);
             return;
         }
+        studio_collapse_open_code_steps(st);
         (void)studio_turn_append(st, STUDIO_ROLE_USER, "Fix all WCAG stage audit issues.");
         uint32_t tidx = studio_turn_append(st, STUDIO_ROLE_AGENT, "");
-        (void)studio_turn_add_step(st, tidx, STUDIO_STEP_DONE,
-                                   "Patch studio.c", NULL, "studio.c", k_studio_build_clean, NULL);
-        uint32_t status_sidx = studio_turn_add_step(st, tidx, STUDIO_STEP_ACTIVE,
-                                                    "Re-auditing & checking XS...", "...", NULL, NULL, NULL);
-        st->compile_pending_fix_xs       = true;
-        st->compile_pending_restore_full = true;
-        studio_compile_source(st, k_studio_build_clean, tidx, status_sidx);
         studio_begin_scripted_stream(
-            st, tidx, status_sidx,
+            st, tidx,
             "Applied semantic Stonebreak tokens and >= 24px wrapping controls; live stage audit now reports 0 WCAG issues across XS and Full widths.",
-            STUDIO_ACT_NONE);
+            "studio.c", "Patch studio.c", k_studio_build_clean,
+            STUDIO_ACT_COMPILE_AUTOFIX_FULL, "Re-auditing & checking XS...");
     }
 }
 
@@ -318,7 +307,57 @@ static void studio_mount_step_chevron(ig_ctx_t *ctx, ig_node_t parent, void *ud)
     }
 }
 
-static void studio_mount_step_code(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
+static void studio_mount_step_code_live(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
+    studio_step_ud_t *u = (studio_step_ud_t *)ud;
+    if (!u || !u->st || u->turn_idx >= u->st->turn_count) return;
+    const studio_turn_t *t = &u->st->turns[u->turn_idx];
+    if (u->step_idx >= t->step_count) return;
+    const studio_tool_step_t *sp = &t->steps[u->step_idx];
+    IG_MOUNT(ctx, parent) {
+        IG_BOX(&(ig_box_t){
+            .layout = { .dir = IG_DIR_COL, .w = ig_pct(100.0f), .clip_overflow = true },
+            .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.65f,
+                        .elev = IG_ELEV_1, .inner_rim = 0.14f },
+            .role   = IG_A11Y_ROLE_REGION, .a11y_label = "Streaming C11 source",
+        }) {
+            IG_ROW(&(ig_row_t){ .w = ig_pct(100.0f), .align_x = IG_SPACE_BETWEEN,
+                                .align_y = IG_CENTER, .wrap = true, .gap = ig_rem(0.35f),
+                                .pad = ig_pad_xy_rem(0.75f, 0.36f) }) {
+                IG_TEXT(sp->code_title[0] ? sp->code_title : "studio.c", &(ig_text_t){
+                    .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY,
+                    .monospace = true, .overflow = IG_TEXT_ELLIPSIS,
+                });
+                IG_TEXT("Streaming...", &(ig_text_t){
+                    .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_ACCENT_FG,
+                });
+            }
+            studio_hairline(ctx);
+            ig_node_t sc = ig_build_box(ctx, &(ig_box_t){
+                .layout = { .dir = IG_DIR_COL, .w = ig_pct(100.0f), .max_h = ig_rem(14.5f),
+                            .pad = ig_pad_trbl_rem(0.55f, 0.70f, 0.70f, 0.70f),
+                            .scroll_y = true, .auto_gutter = true, .clip_overflow = true },
+                .style  = { .bg_tok = IG_TOK_SURFACE_BASE },
+            });
+            if (!ig_node_is_null(sc)) {
+                if (u->st->streamer.streaming &&
+                    u->st->streamer.turn_idx == u->turn_idx &&
+                    u->st->streamer.code_step_idx == u->step_idx) {
+                    u->st->streamer.code_scroll = sc;
+                }
+                IG_INTO(sc) {
+                    IG_TEXT_BIND(sp->code_text_sig, &(ig_text_t){
+                        .role      = IG_TYPE_CODE,
+                        .fg_tok    = IG_TOK_FG_PRIMARY,
+                        .monospace = true,
+                        .wrap      = true,
+                    });
+                }
+            }
+        }
+    }
+}
+
+static void studio_mount_step_code_final(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
     studio_step_ud_t *u = (studio_step_ud_t *)ud;
     if (!u || !u->st || u->turn_idx >= u->st->turn_count) return;
     const studio_turn_t *t = &u->st->turns[u->turn_idx];
@@ -335,6 +374,91 @@ static void studio_mount_step_code(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
             .copy_button     = true,
             .show_copy_toast = true,
         });
+    }
+}
+
+static void studio_mount_step_code(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
+    studio_step_ud_t *u = (studio_step_ud_t *)ud;
+    if (!u || !u->st || u->turn_idx >= u->st->turn_count) return;
+    const studio_turn_t *t = &u->st->turns[u->turn_idx];
+    if (u->step_idx >= t->step_count) return;
+    const studio_tool_step_t *sp = &t->steps[u->step_idx];
+    IG_MOUNT(ctx, parent) {
+        ig_node_t sw = IG_SHOW(sp->code_live_sig, studio_mount_step_code_live,
+                               studio_mount_step_code_final, u);
+        if (!ig_node_is_null(sw)) {
+            ig_layout_in_t li = *ig_node_get_layout(ctx, sw);
+            li.width = ig_pct(100.0f);
+            ig_node_set_layout(ctx, sw, &li);
+        }
+    }
+}
+
+static void studio_mount_tool_step_row(ig_ctx_t *ctx, ig_node_t parent, studio_wb_t *st,
+                                       uint32_t tidx, uint32_t si) {
+    const studio_tool_step_t *sp = &st->turns[tidx].steps[si];
+    studio_step_ud_t *su = (studio_step_ud_t *)ig_scope_calloc(ctx, 1u, sizeof(*su));
+    if (su) { su->st = st; su->turn_idx = tidx; su->step_idx = si; }
+
+    IG_MOUNT(ctx, parent) {
+        if (sp->has_code) {
+            char a11y[96];
+            const char *lbl_now = ig_sig_get_str(ctx, sp->label_sig);
+            snprintf(a11y, sizeof(a11y), "Toggle C11 code for %s",
+                     (lbl_now && lbl_now[0]) ? lbl_now : "studio.c");
+            ig_node_t row = ig_build_box(ctx, &(ig_box_t){
+                .layout = { .dir = IG_DIR_ROW, .align_x = IG_SPACE_BETWEEN,
+                            .align_y = IG_CENTER, .wrap = true, .gap = ig_rem(0.35f),
+                            .pad = ig_pad_xy_rem(0.50f, 0.28f),
+                            .w = ig_pct(100.0f), .min_h = ig_rem(2.05f) },
+                .style  = { .bg_tok = IG_TOK_SURFACE_ELEVATED, .radius_rem = 0.42f },
+                .role   = IG_A11Y_ROLE_BUTTON,
+                .a11y_label = a11y,
+            });
+            if (!ig_node_is_null(row)) {
+                ig_style_t rsty = *ig_node_get_style(ctx, row);
+                rsty.cursor = IG_CURSOR_POINTER;
+                ig_node_set_style(ctx, row, &rsty);
+                ig_a11y_set_states(ctx, row, IG_A11Y_STATE_FOCUSABLE, true);
+                ig_node_on(ctx, row, IG_EV_CLICK,    false, studio_on_toggle_step_code, su);
+                ig_node_on(ctx, row, IG_EV_KEY_DOWN, false, studio_on_step_code_key,    su);
+                IG_INTO(row) {
+                    IG_ROW(&(ig_row_t){ .gap = ig_rem(0.32f), .align_y = IG_CENTER, .wrap = true }) {
+                        (void)IG_REACTIVE_SLOT(sp->code_open_sig, studio_mount_step_chevron, su);
+                        (void)IG_REACTIVE_SLOT(sp->status_sig, studio_mount_step_icon, su);
+                        IG_TEXT_BIND(sp->label_sig, &(ig_text_t){
+                            .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY,
+                            .monospace = true, .wrap = true,
+                        });
+                    }
+                    IG_TEXT_BIND(sp->metric_sig, &(ig_text_t){
+                        .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_ACCENT_FG,
+                        .overflow = IG_TEXT_ELLIPSIS,
+                    });
+                }
+            }
+            ig_node_t code_slot = IG_SHOW(sp->code_open_sig, studio_mount_step_code, NULL, su);
+            if (!ig_node_is_null(code_slot)) {
+                ig_layout_in_t cli = *ig_node_get_layout(ctx, code_slot);
+                cli.width = ig_pct(100.0f);
+                ig_node_set_layout(ctx, code_slot, &cli);
+            }
+        } else {
+            IG_ROW(&(ig_row_t){ .w = ig_pct(100.0f), .align_x = IG_SPACE_BETWEEN,
+                                .align_y = IG_CENTER, .wrap = true, .gap = ig_rem(0.35f),
+                                .pad = ig_pad_xy_rem(0.35f, 0.14f) }) {
+                IG_ROW(&(ig_row_t){ .gap = ig_rem(0.38f), .align_y = IG_CENTER, .wrap = true }) {
+                    (void)IG_REACTIVE_SLOT(sp->status_sig, studio_mount_step_icon, su);
+                    IG_TEXT_BIND(sp->label_sig, &(ig_text_t){
+                        .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true,
+                    });
+                }
+                IG_TEXT_BIND(sp->metric_sig, &(ig_text_t){
+                    .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY,
+                    .monospace = true, .overflow = IG_TEXT_ELLIPSIS,
+                });
+            }
+        }
     }
 }
 
@@ -375,10 +499,7 @@ static void studio_mount_chat_turns(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                     });
                 }
             }
-            return;
-        }
-
-        if (st->turn_count == 0u && sid == (int32_t)STUDIO_SESS_NEW_CHAT) {
+        } else if (st->turn_count == 0u && sid == (int32_t)STUDIO_SESS_NEW_CHAT) {
             /* Calm borderless empty state for Local AI Chat */
             IG_COL(&(ig_col_t){ .gap = ig_rem(0.65f), .pad = ig_pad_xy_rem(0.25f, 0.45f), .w = ig_pct(100.0f) }) {
                 IG_TEXT("Start a local AI chat", &(ig_text_t){
@@ -400,10 +521,8 @@ static void studio_mount_chat_turns(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                     }
                 }
             }
-            return;
-        }
-
-        for (uint32_t i = 0u; i < st->turn_count; i++) {
+        } else {
+            for (uint32_t i = 0u; i < st->turn_count; i++) {
             const studio_turn_t *t = &st->turns[i];
             if (t->role == STUDIO_ROLE_USER) {
                 /* Unmistakably right-aligned compact user bubble (zero loud 'YOU' header!) */
@@ -443,68 +562,14 @@ static void studio_mount_chat_turns(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                                         .pad = ig_pad_trbl_rem(0.08f, 0.0f, 0.0f, 0.65f),
                                         .w = ig_pct(100.0f) },
                         }) {
+                            ig_node_t steps_box = ig_builder_parent(ctx);
                             for (uint32_t si = 0u; si < t->step_count; si++) {
-                                const studio_tool_step_t *sp = &t->steps[si];
-                                studio_step_ud_t *su = (studio_step_ud_t *)ig_scope_calloc(ctx, 1u, sizeof(*su));
-                                if (su) { su->st = st; su->turn_idx = i; su->step_idx = si; }
-
-                                if (sp->has_code) {
-                                    /* Clickable expandable code tool-step row (>= 24px even at 12px font!) */
-                                    char a11y[96];
-                                    const char *lbl_now = ig_sig_get_str(ctx, sp->label_sig);
-                                    snprintf(a11y, sizeof(a11y), "Toggle C11 code for %s",
-                                             (lbl_now && lbl_now[0]) ? lbl_now : "studio.c");
-                                    ig_node_t row = ig_build_box(ctx, &(ig_box_t){
-                                        .layout = { .dir = IG_DIR_ROW, .align_x = IG_SPACE_BETWEEN,
-                                                    .align_y = IG_CENTER, .wrap = true, .gap = ig_rem(0.35f),
-                                                    .pad = ig_pad_xy_rem(0.50f, 0.28f),
-                                                    .w = ig_pct(100.0f), .min_h = ig_rem(2.05f) },
-                                        .style  = { .bg_tok = IG_TOK_SURFACE_ELEVATED, .radius_rem = 0.42f },
-                                        .role   = IG_A11Y_ROLE_BUTTON,
-                                        .a11y_label = a11y,
-                                    });
-                                    if (!ig_node_is_null(row)) {
-                                        ig_style_t rsty = *ig_node_get_style(ctx, row);
-                                        rsty.cursor = IG_CURSOR_POINTER;
-                                        ig_node_set_style(ctx, row, &rsty);
-                                        ig_a11y_set_states(ctx, row, IG_A11Y_STATE_FOCUSABLE, true);
-                                        ig_node_on(ctx, row, IG_EV_CLICK,    false, studio_on_toggle_step_code, su);
-                                        ig_node_on(ctx, row, IG_EV_KEY_DOWN, false, studio_on_step_code_key,    su);
-                                        IG_INTO(row) {
-                                            IG_ROW(&(ig_row_t){ .gap = ig_rem(0.35f), .align_y = IG_CENTER, .wrap = true }) {
-                                                (void)IG_REACTIVE_SLOT(sp->code_open_sig, studio_mount_step_chevron, su);
-                                                IG_TEXT_BIND(sp->label_sig, &(ig_text_t){
-                                                    .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY,
-                                                    .monospace = true, .wrap = true,
-                                                });
-                                            }
-                                            IG_TEXT("Code", &(ig_text_t){
-                                                .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_ACCENT_FG,
-                                            });
-                                        }
-                                    }
-                                    (void)IG_SHOW(sp->code_open_sig, studio_mount_step_code, NULL, su);
-                                } else {
-                                    /* Crisp 1-line Workbench tool status row */
-                                    IG_ROW(&(ig_row_t){ .w = ig_pct(100.0f), .align_x = IG_SPACE_BETWEEN,
-                                                        .align_y = IG_CENTER, .wrap = true, .gap = ig_rem(0.35f),
-                                                        .pad = ig_pad_xy_rem(0.35f, 0.14f) }) {
-                                        IG_ROW(&(ig_row_t){ .gap = ig_rem(0.38f), .align_y = IG_CENTER, .wrap = true }) {
-                                            (void)IG_REACTIVE_SLOT(sp->status_sig, studio_mount_step_icon, su);
-                                            IG_TEXT_BIND(sp->label_sig, &(ig_text_t){
-                                                .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true,
-                                            });
-                                        }
-                                        IG_TEXT_BIND(sp->metric_sig, &(ig_text_t){
-                                            .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY,
-                                            .monospace = true, .overflow = IG_TEXT_ELLIPSIS,
-                                        });
-                                    }
-                                }
+                                studio_mount_tool_step_row(ctx, steps_box, st, i, si);
                             }
                         }
                     }
                 }
+            }
             }
         }
     }
@@ -683,33 +748,36 @@ static void studio_mount_demo_footer(ig_ctx_t *ctx, ig_node_t parent, void *ud) 
                 }
             }
             studio_hairline(ctx);
-            /* Self-explanatory Demo Footer: Stream (tok/s) [10 | 100 | 1k] + live tok/s pill + Local AI -> */
+            /* Clean Demo Footer: Speed [10/s | 100/s | 1k/s] + live tok/s pill + Local AI -> */
             IG_ROW(&(ig_row_t){ .w = ig_pct(100.0f), .align_x = IG_SPACE_BETWEEN,
-                                .align_y = IG_CENTER, .wrap = true, .gap = ig_rem(0.32f) }) {
-                IG_ROW(&(ig_row_t){ .gap = ig_rem(0.32f), .align_y = IG_CENTER, .wrap = true }) {
-                    ig_node_t lbl_full = IG_TEXT("Stream (tok/s)", &(ig_text_t){
+                                .align_y = IG_CENTER, .wrap = true, .gap = ig_rem(0.28f) }) {
+                IG_ROW(&(ig_row_t){ .gap = ig_rem(0.28f), .align_y = IG_CENTER, .wrap = true }) {
+                    ig_node_t lbl_speed = IG_TEXT("Speed", &(ig_text_t){
                         .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY,
-                        .show_from_bp = IG_FROM_BP(IG_BP_SM),
-                    });
-                    ig_node_t lbl_short = IG_TEXT("tok/s", &(ig_text_t){
-                        .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY,
-                        .show_until_bp = IG_UNTIL_BP(IG_BP_XS),
                     });
                     ig_node_t rate_seg = IG_SEGMENTED(&(ig_segmented_t){
                         .labels     = k_studio_rate_labels,
                         .count      = 3u,
                         .active     = st->rate_sig,
-                        .a11y_label = "Simulated live SSE token stream speed",
+                        .a11y_label = "Token streaming speed",
                         .on_change  = studio_on_rate_change,
                         .ud         = st,
                     });
+                    if (!ig_node_is_null(rate_seg)) {
+                        for (ig_node_t ch = ig_node_first_child(ctx, rate_seg);
+                             !ig_node_is_null(ch);
+                             ch = ig_node_next_sibling(ctx, ch)) {
+                            ig_layout_in_t cli = *ig_node_get_layout(ctx, ch);
+                            cli.pad = ig_pad_xy_rem(0.38f, 0.28f);
+                            ig_node_set_layout(ctx, ch, &cli);
+                        }
+                    }
                     ig_tooltip_mgr_t *tt = (st->app && st->app->tooltips)
                         ? st->app->tooltips : (st->app ? ig_win_tooltips(ctx, st->app->win) : NULL);
                     if (tt) {
-                        const char *tip = "Simulates live SSE token streaming speed so you can see Igni's retained UI stay smooth up to 1,000 tok/s.";
+                        const char *tip = "Token streaming speed (tokens/sec) \xE2\x80\x94 switch live mid-stream to test Igni at 1,000 tok/s.";
                         if (!ig_node_is_null(rate_seg))  ig_tooltip_attach(tt, rate_seg,  tip);
-                        if (!ig_node_is_null(lbl_full))  ig_tooltip_attach(tt, lbl_full,  tip);
-                        if (!ig_node_is_null(lbl_short)) ig_tooltip_attach(tt, lbl_short, tip);
+                        if (!ig_node_is_null(lbl_speed)) ig_tooltip_attach(tt, lbl_speed, tip);
                     }
                     (void)IG_SHOW(st->telemetry_visible_sig, studio_mount_telemetry_pill, NULL, st);
                 }
@@ -723,7 +791,7 @@ static void studio_mount_demo_footer(ig_ctx_t *ctx, ig_node_t parent, void *ud) 
                 });
                 if (!ig_node_is_null(try_btn)) {
                     ig_layout_in_t tli = *ig_node_get_layout(ctx, try_btn);
-                    tli.pad = ig_pad_xy_rem(0.40f, 0.28f);
+                    tli.pad = ig_pad_xy_rem(0.36f, 0.26f);
                     ig_node_set_layout(ctx, try_btn, &tli);
                 }
             }

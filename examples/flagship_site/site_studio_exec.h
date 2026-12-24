@@ -26,7 +26,9 @@ static bool studio_action_is_async_compile(studio_step_action_t action) {
            action == STUDIO_ACT_COMPILE_FIX_AT_XS ||
            action == STUDIO_ACT_COMPILE_AB_OPEN_REVIEW ||
            action == STUDIO_ACT_COMPILE_AND_DROP_PINS ||
-           action == STUDIO_ACT_COMPILE_PINS_FIX_XS;
+           action == STUDIO_ACT_COMPILE_PINS_FIX_XS ||
+           action == STUDIO_ACT_COMPILE_CUSTOM_CLEAN ||
+           action == STUDIO_ACT_COMPILE_AUTOFIX_FULL;
 }
 
 static void studio_on_compile_failed(ig_ctx_t *ctx, studio_wb_t *st, double compile_ms, const char *diag) {
@@ -386,9 +388,21 @@ static void studio_cancel_step_timer(studio_wb_t *st) {
 
 static void studio_stop_stream(studio_wb_t *st, const char *status_lbl, ig_tone_t tone, bool show_pill) {
     if (!st || !st->ctx) return;
-    st->streamer.streaming      = false;
-    st->streamer.is_live_sse    = false;
-    st->streamer.pending_action = STUDIO_ACT_NONE;
+    studio_streamer_t *sm = &st->streamer;
+    if (sm->streaming && sm->phase == STUDIO_STREAM_CODE &&
+        sm->turn_idx < st->turn_count && sm->code_step_idx < st->turns[sm->turn_idx].step_count) {
+        studio_tool_step_t *sp = &st->turns[sm->turn_idx].steps[sm->code_step_idx];
+        if (!ig_sig_is_null(sp->code_live_sig)) ig_sig_set_bool(st->ctx, sp->code_live_sig, false);
+    }
+    sm->streaming      = false;
+    sm->is_live_sse    = false;
+    sm->phase          = STUDIO_STREAM_PROSE;
+    sm->has_code_phase = false;
+    sm->code_src       = NULL;
+    sm->code_len       = 0u;
+    sm->code_pos       = 0u;
+    sm->code_scroll    = IG_NODE_NULL;
+    sm->pending_action = STUDIO_ACT_NONE;
     IG_BATCH(st->ctx) {
         ig_sig_set_bool(st->ctx, st->stream_active_sig, false);
         ig_sig_set_bool(st->ctx, st->telemetry_visible_sig, show_pill);
@@ -453,8 +467,9 @@ static void studio_schedule_next_guided_step(studio_wb_t *st) {
     st->step_timer = ig_timer_after(st->ctx, delay_ms, studio_step_timer_cb, st);
 }
 
-static void studio_execute_step_action(studio_wb_t *st, studio_step_action_t action,
-                                       uint32_t turn_idx, uint32_t step_idx) {
+static void studio_execute_step_action_src(studio_wb_t *st, studio_step_action_t action,
+                                           const char *src_override,
+                                           uint32_t turn_idx, uint32_t step_idx) {
     if (!st || !st->ctx || !st->real_wb) return;
     switch (action) {
         case STUDIO_ACT_COMPILE_AND_AUDIT_XS:
@@ -503,12 +518,55 @@ static void studio_execute_step_action(studio_wb_t *st, studio_step_action_t act
             break;
         case STUDIO_ACT_COMPILE_PINS_FIX_XS:
             st->compile_pending_pins_fix = true;
-            studio_compile_source(st, k_studio_pins_after, turn_idx, step_idx);
+            studio_compile_source(st, (src_override && src_override[0]) ? src_override : k_studio_pins_after,
+                                  turn_idx, step_idx);
+            break;
+        case STUDIO_ACT_COMPILE_CUSTOM_CLEAN:
+            studio_compile_source(st, (src_override && src_override[0]) ? src_override : k_studio_build_clean,
+                                  turn_idx, step_idx);
+            break;
+        case STUDIO_ACT_COMPILE_AUTOFIX_FULL:
+            st->compile_pending_fix_xs       = true;
+            st->compile_pending_restore_full = true;
+            studio_compile_source(st, k_studio_build_clean, turn_idx, step_idx);
             break;
         case STUDIO_ACT_NONE:
         default:
             break;
     }
+}
+
+static void studio_stream_enter_code_phase(studio_wb_t *st) {
+    if (!st || !st->ctx) return;
+    studio_streamer_t *sm = &st->streamer;
+    if (!sm->has_code_phase || !sm->code_src || sm->code_len == 0u) return;
+    if (sm->turn_idx >= st->turn_count) return;
+
+    uint32_t sidx = studio_turn_add_step(
+        st, sm->turn_idx, STUDIO_STEP_ACTIVE,
+        sm->code_active_lbl[0] ? sm->code_active_lbl : "Writing studio.c...",
+        "live",
+        sm->code_title[0] ? sm->code_title : "studio.c",
+        sm->code_src, NULL);
+    if (sidx >= STUDIO_MAX_TOOL_STEPS) return;
+
+    studio_tool_step_t *sp = &st->turns[sm->turn_idx].steps[sidx];
+    ig_str_buf_set_cstr(&sm->code_buf, "");
+    sm->phase         = STUDIO_STREAM_CODE;
+    sm->code_step_idx = sidx;
+    sm->code_pos      = 0u;
+    sm->code_scroll   = IG_NODE_NULL;
+
+    IG_BATCH(st->ctx) {
+        ig_sig_set_str(st->ctx, sp->code_text_sig, "");
+        ig_sig_set_bool(st->ctx, sp->code_live_sig, true);
+        ig_sig_set_bool(st->ctx, sp->code_open_sig, true);
+    }
+    if (st->real_wb) {
+        ig_wb_set_status(st->real_wb,
+                         sm->code_active_lbl[0] ? sm->code_active_lbl : "Writing studio.c...", NULL);
+    }
+    studio_chat_maybe_autoscroll(st);
 }
 
 static void studio_stream_finish_scripted(studio_wb_t *st, bool schedule_next) {
@@ -518,6 +576,8 @@ static void studio_stream_finish_scripted(studio_wb_t *st, bool schedule_next) {
         studio_stop_stream(st, NULL, IG_TONE_DEFAULT, false);
         return;
     }
+
+    /* 1. Flush any remaining prose bytes */
     const char *src_c = ig_str_buf_cstr(&sm->script_buf);
     size_t src_len = sm->script_buf.len;
     if (src_c && sm->script_pos < src_len) {
@@ -530,6 +590,44 @@ static void studio_stream_finish_scripted(studio_wb_t *st, bool schedule_next) {
         }
     }
 
+    /* 2. Finalize or instantly mount code tool step (e.g. reduced-motion flush) */
+    const char *custom_src = sm->code_src;
+    if (sm->has_code_phase && sm->code_src && sm->code_len > 0u && sm->turn_idx < st->turn_count) {
+        uint32_t csidx = sm->code_step_idx;
+        if (sm->phase == STUDIO_STREAM_PROSE) {
+            csidx = studio_turn_add_step(
+                st, sm->turn_idx, STUDIO_STEP_DONE,
+                sm->code_final_lbl[0] ? sm->code_final_lbl : "Write studio.c",
+                "Code",
+                sm->code_title[0] ? sm->code_title : "studio.c",
+                sm->code_src, NULL);
+            if (csidx < st->turns[sm->turn_idx].step_count) {
+                studio_tool_step_t *sp = &st->turns[sm->turn_idx].steps[csidx];
+                IG_BATCH(st->ctx) {
+                    ig_sig_set_str(st->ctx, sp->code_text_sig, sm->code_src);
+                    ig_sig_set_bool(st->ctx, sp->code_live_sig, false);
+                    ig_sig_set_bool(st->ctx, sp->code_open_sig, true);
+                }
+            }
+        } else if (csidx < st->turns[sm->turn_idx].step_count) {
+            if (sm->code_pos < sm->code_len) {
+                size_t rem = sm->code_len - sm->code_pos;
+                ig_str_buf_append(&sm->code_buf, sm->code_src + sm->code_pos, rem);
+                sm->code_pos = sm->code_len;
+                sm->tokens_emitted += (double)rem / 4.0;
+            }
+            studio_tool_step_t *sp = &st->turns[sm->turn_idx].steps[csidx];
+            IG_BATCH(st->ctx) {
+                ig_sig_set_str(st->ctx, sp->code_text_sig, ig_str_buf_cstr(&sm->code_buf));
+                ig_sig_set_i32(st->ctx, sp->status_sig, (int32_t)STUDIO_STEP_DONE);
+                ig_sig_set_str(st->ctx, sp->label_sig,
+                               sm->code_final_lbl[0] ? sm->code_final_lbl : "Write studio.c");
+                ig_sig_set_str(st->ctx, sp->metric_sig, "Code");
+                ig_sig_set_bool(st->ctx, sp->code_live_sig, false);
+            }
+        }
+    }
+
     int32_t rate = ig_sig_get_i32(st->ctx, st->rate_sig);
     double tok_s = sm->measured_tok_s > 1.0 ? sm->measured_tok_s : studio_rate_target_tok_s(rate);
     double fms   = sm->last_frame_ms > 0.05 ? sm->last_frame_ms : 0.4;
@@ -538,16 +636,24 @@ static void studio_stream_finish_scripted(studio_wb_t *st, bool schedule_next) {
 
     studio_step_action_t act = sm->pending_action;
     uint32_t tidx            = sm->turn_idx;
-    uint32_t sidx            = st->compile_step_idx;
-    studio_stop_stream(st, pill, IG_TONE_SUCCESS, true);
-    studio_chat_maybe_autoscroll(st);
+    char status_lbl[64];
+    snprintf(status_lbl, sizeof(status_lbl), "%s",
+             sm->status_active_lbl[0] ? sm->status_active_lbl : studio_action_active_label(act));
 
-    if (act != STUDIO_ACT_NONE) {
-        studio_execute_step_action(st, act, tidx, sidx);
+    studio_stop_stream(st, pill, IG_TONE_SUCCESS, true);
+
+    /* 3. Now add the compile/audit status step and execute the real Workbench action! */
+    if (act != STUDIO_ACT_NONE && tidx < st->turn_count) {
+        uint32_t status_sidx = studio_turn_add_step(st, tidx, STUDIO_STEP_ACTIVE,
+                                                    status_lbl, "...", NULL, NULL, NULL);
+        st->guided_wait_compile = false;
+        studio_execute_step_action_src(st, act, custom_src, tidx, status_sidx);
         if (studio_action_is_async_compile(act) && st->compile_in_flight) {
             st->guided_wait_compile = true;
         }
     }
+    studio_chat_maybe_autoscroll(st);
+
     if (schedule_next && st->guided_auto) {
         if (st->compile_in_flight) {
             st->guided_wait_compile = true;
@@ -589,79 +695,130 @@ static void studio_stream_on_frame(ig_ctx_t *ctx, double now_ms, double dt_sec, 
     }
 
     int32_t rate = ig_sig_get_i32(ctx, st->rate_sig);
-    if (dt_sec < 0.001) dt_sec = 0.016;
-    if (dt_sec > 0.050) dt_sec = 0.050;
+    double step_s = dt_sec;
+    if (sm->last_ms <= 0.0) {
+        sm->t0_ms   = now_ms;
+        sm->last_ms = now_ms;
+    } else if (now_ms > sm->last_ms) {
+        double wall_s = (now_ms - sm->last_ms) * 0.001;
+        if (wall_s > step_s) step_s = wall_s;
+        sm->last_ms = now_ms;
+    }
+    if (step_s < 0.001) step_s = 0.016;
+    if (step_s > 0.250) step_s = 0.250;
     double target = studio_rate_target_tok_s(rate);
-    sm->token_accum += dt_sec * target;
+    sm->token_accum += step_s * target;
 
     uint32_t emit_toks = (uint32_t)sm->token_accum;
     if (emit_toks == 0u) return;
     sm->token_accum -= (double)emit_toks;
 
-    const char *src_c = ig_str_buf_cstr(&sm->script_buf);
-    size_t src_len    = sm->script_buf.len;
+    bool is_code = (sm->phase == STUDIO_STREAM_CODE);
+    const char *src_c = is_code ? sm->code_src : ig_str_buf_cstr(&sm->script_buf);
+    size_t src_len    = is_code ? sm->code_len : sm->script_buf.len;
+    size_t cur_pos    = is_code ? sm->code_pos : sm->script_pos;
 
     /* Convert tokens (~4 UTF-8 bytes/token) to clean UTF-8 byte boundary */
     size_t want_bytes = (size_t)emit_toks * 4u;
-    size_t next_pos   = sm->script_pos + want_bytes;
+    size_t next_pos   = cur_pos + want_bytes;
     if (next_pos > src_len) next_pos = src_len;
-    while (next_pos < src_len && ((unsigned char)src_c[next_pos] & 0xC0u) == 0x80u) {
+    while (src_c && next_pos < src_len && ((unsigned char)src_c[next_pos] & 0xC0u) == 0x80u) {
         next_pos++;
     }
 
-    if (next_pos > sm->script_pos) {
-        size_t chunk = next_pos - sm->script_pos;
-        ig_str_buf_append(&sm->buf, src_c + sm->script_pos, chunk);
-        sm->script_pos = next_pos;
+    if (src_c && next_pos > cur_pos) {
+        size_t chunk = next_pos - cur_pos;
+        if (is_code) {
+            ig_str_buf_append(&sm->code_buf, src_c + cur_pos, chunk);
+            sm->code_pos = next_pos;
+        } else {
+            ig_str_buf_append(&sm->buf, src_c + cur_pos, chunk);
+            sm->script_pos = next_pos;
+        }
         sm->tokens_emitted += (double)chunk / 4.0;
     }
 
-    double wall_ms   = (sm->last_ms > 0.0 && now_ms > sm->last_ms) ? (now_ms - sm->last_ms) : (dt_sec * 1000.0);
-    double elapsed_s = (now_ms > sm->t0_ms) ? ((now_ms - sm->t0_ms) * 0.001) : dt_sec;
+    double frame_ms  = dt_sec * 1000.0;
+    double elapsed_s = (now_ms > sm->t0_ms) ? ((now_ms - sm->t0_ms) * 0.001) : step_s;
     double meas_tok  = (elapsed_s > 0.02) ? (sm->tokens_emitted / elapsed_s) : target;
     if (elapsed_s < 0.08 && meas_tok > target * 1.35) meas_tok = target * 1.02;
     sm->measured_tok_s = meas_tok;
-    sm->last_frame_ms  = wall_ms > 0.1 ? (wall_ms < 25.0 ? wall_ms : 16.6) : 0.4;
-    sm->last_ms        = now_ms;
+    sm->last_frame_ms  = frame_ms > 0.1 ? (frame_ms < 25.0 ? frame_ms : 16.6) : 0.4;
 
     char pill[64];
     studio_format_tok_rate(sm->measured_tok_s, sm->last_frame_ms, false, pill, sizeof(pill));
 
     IG_BATCH(ctx) {
-        if (sm->turn_idx < st->turn_count) {
+        if (is_code) {
+            if (sm->turn_idx < st->turn_count &&
+                sm->code_step_idx < st->turns[sm->turn_idx].step_count) {
+                ig_sig_set_str(ctx, st->turns[sm->turn_idx].steps[sm->code_step_idx].code_text_sig,
+                               ig_str_buf_cstr(&sm->code_buf));
+            }
+        } else if (sm->turn_idx < st->turn_count) {
             ig_sig_set_str(ctx, st->turns[sm->turn_idx].text_sig, ig_str_buf_cstr(&sm->buf));
         }
         ig_sig_set_bool(ctx, st->telemetry_visible_sig, true);
         ig_sig_set_str(ctx, st->telemetry_sig, pill);
         ig_sig_set_i32(ctx, st->telemetry_tone_sig, (int32_t)IG_TONE_ACCENT);
     }
+    if (is_code) studio_code_maybe_autoscroll(st);
     studio_chat_maybe_autoscroll(st);
 
-    if (sm->script_pos >= src_len) {
-        studio_stream_finish_scripted(st, st->guided_auto);
+    if (is_code) {
+        if (sm->code_pos >= sm->code_len) {
+            studio_stream_finish_scripted(st, st->guided_auto);
+        }
+    } else if (sm->script_pos >= src_len) {
+        if (sm->has_code_phase && sm->code_src && sm->code_len > 0u) {
+            studio_stream_enter_code_phase(st);
+        } else {
+            studio_stream_finish_scripted(st, st->guided_auto);
+        }
     }
 }
 
-static void studio_begin_scripted_stream(studio_wb_t *st, uint32_t turn_idx, uint32_t status_step_idx,
-                                         const char *text, studio_step_action_t action) {
-    if (!st || !st->ctx || !text) return;
+static void studio_begin_scripted_stream(studio_wb_t *st, uint32_t turn_idx,
+                                         const char *prose,
+                                         const char *code_title,
+                                         const char *code_tool_label,
+                                         const char *code_src,
+                                         studio_step_action_t action,
+                                         const char *status_active_lbl) {
+    if (!st || !st->ctx || !prose) return;
     studio_streamer_t *sm = &st->streamer;
-    /* Copy into owned script_buf so stack-formatted strings never dangle across frames! */
-    ig_str_buf_set_cstr(&sm->script_buf, text);
+    /* Copy prose into owned script_buf so stack-formatted strings never dangle across frames! */
+    ig_str_buf_set_cstr(&sm->script_buf, prose);
     ig_str_buf_set_cstr(&sm->buf, "");
-    sm->streaming        = true;
-    sm->is_live_sse      = false;
-    sm->turn_idx         = turn_idx;
-    sm->session_gen      = st->session_gen;
-    sm->script_pos       = 0u;
-    sm->t0_ms            = site_now_ms_f64(st->ctx);
-    sm->last_ms          = sm->t0_ms;
-    sm->token_accum      = 0.0;
-    sm->tokens_emitted   = 0.0;
-    sm->last_frame_ms    = 0.4;
-    sm->measured_tok_s   = 0.0;
-    sm->pending_action   = action;
-    st->compile_step_idx = status_step_idx;
+    ig_str_buf_set_cstr(&sm->code_buf, "");
+    sm->streaming      = true;
+    sm->is_live_sse    = false;
+    sm->phase          = STUDIO_STREAM_PROSE;
+    sm->turn_idx       = turn_idx;
+    sm->code_step_idx  = STUDIO_MAX_TOOL_STEPS;
+    sm->session_gen    = st->session_gen;
+    sm->script_pos     = 0u;
+    sm->code_src       = (code_src && code_src[0]) ? code_src : NULL;
+    sm->code_len       = sm->code_src ? strlen(sm->code_src) : 0u;
+    sm->code_pos       = 0u;
+    sm->code_scroll    = IG_NODE_NULL;
+    sm->has_code_phase = (sm->code_src != NULL && sm->code_len > 0u);
+    snprintf(sm->code_title, sizeof(sm->code_title), "%s",
+             (code_title && code_title[0]) ? code_title : "studio.c");
+    snprintf(sm->code_final_lbl, sizeof(sm->code_final_lbl), "%s",
+             (code_tool_label && code_tool_label[0]) ? code_tool_label : "Write studio.c");
+    snprintf(sm->code_active_lbl, sizeof(sm->code_active_lbl), "%s",
+             studio_active_code_label(sm->code_final_lbl));
+    snprintf(sm->status_active_lbl, sizeof(sm->status_active_lbl), "%s",
+             (status_active_lbl && status_active_lbl[0]) ? status_active_lbl
+                                                         : studio_action_active_label(action));
+    sm->t0_ms          = 0.0;
+    sm->last_ms        = 0.0;
+    sm->token_accum    = 0.0;
+    sm->tokens_emitted = 0.0;
+    sm->last_frame_ms  = 0.4;
+    sm->measured_tok_s = 0.0;
+    sm->pending_action = action;
 
     if (ig_theme_reduced_motion(st->ctx)) {
         studio_stream_finish_scripted(st, st->guided_auto);
@@ -693,6 +850,9 @@ static void studio_start_guided_step(studio_wb_t *st, uint32_t step_idx, bool au
     st->guided_auto = auto_continue;
     if ((uint32_t)sid == STUDIO_SESS_BUILD_AUDIT) st->build_audit_ran = true;
 
+    /* Collapse any previously expanded code block cleanly when starting the next step */
+    studio_collapse_open_code_steps(st);
+
     /* Append subsequent steps of the same guided turn cleanly into the active Agent turn */
     uint32_t tidx;
     if (step_idx > 0u && st->turn_count > 0u && st->turns[st->turn_count - 1u].role == STUDIO_ROLE_AGENT) {
@@ -701,28 +861,9 @@ static void studio_start_guided_step(studio_wb_t *st, uint32_t step_idx, bool au
         tidx = studio_turn_append(st, STUDIO_ROLE_AGENT, "");
     }
 
-    if (sp->code_src && sp->code_src[0]) {
-        (void)studio_turn_add_step(st, tidx, STUDIO_STEP_DONE,
-                                   sp->tool_label, NULL, sp->code_title, sp->code_src, NULL);
-    }
-    const char *active_lbl = (sp->action == STUDIO_ACT_COMPILE_AND_AUDIT_XS)   ? "Compiling & narrowing to XS..."
-                           : (sp->action == STUDIO_ACT_COMPILE_FIX_AT_XS)      ? "Patching & re-auditing at XS..."
-                           : (sp->action == STUDIO_ACT_RESTORE_FULL_BP)        ? "Restoring Full breakpoint..."
-                           : (sp->action == STUDIO_ACT_COMPILE_AB_OPEN_REVIEW) ? "Opening Workbench A/B Review..."
-                           : (sp->action == STUDIO_ACT_AB_SELECT_A)            ? "Switching to Option A..."
-                           : (sp->action == STUDIO_ACT_AB_SELECT_B)            ? "Switching to Option B..."
-                           : (sp->action == STUDIO_ACT_COMPILE_AND_DROP_PINS)  ? "Anchoring 2 review pins..."
-                           : "Compiling studio.c...";
-    uint32_t status_sidx = studio_turn_add_step(st, tidx, STUDIO_STEP_ACTIVE,
-                                                active_lbl, "...", NULL, NULL, NULL);
-
-    /* Execute Workbench action immediately so the right Workbench visibly updates while prose streams! */
-    st->guided_wait_compile = false;
-    studio_execute_step_action(st, sp->action, tidx, status_sidx);
-    if (studio_action_is_async_compile(sp->action) && st->compile_in_flight) {
-        st->guided_wait_compile = true;
-    }
-    studio_begin_scripted_stream(st, tidx, status_sidx, sp->prompt_or_reply, STUDIO_ACT_NONE);
+    studio_begin_scripted_stream(st, tidx, sp->prompt_or_reply,
+                                 sp->code_title, sp->tool_label, sp->code_src,
+                                 sp->action, studio_action_active_label(sp->action));
 }
 
 static void studio_select_session(studio_wb_t *st, uint32_t session_idx, bool auto_play, bool preserve_stage) {
@@ -807,6 +948,7 @@ static void studio_select_session(studio_wb_t *st, uint32_t session_idx, bool au
 
     if (is_guided) {
         if (auto_play) {
+            ig_wb_set_status(st->real_wb, "Drafting studio.c...", NULL);
             (void)studio_turn_append(st, STUDIO_ROLE_USER, sess->user_prompt);
             studio_start_guided_step(st, 0u, true);
         } else {
