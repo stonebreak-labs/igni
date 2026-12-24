@@ -315,8 +315,8 @@ static void home_mount_cli_section(ig_ctx_t *ctx, site_app_t *app, home_bp_rt_t 
             IG_TEXT(
                 "Compiles from scratch in " IG_BENCH_IGNI_BUILD_S_STR
                 " into one static, zero-dependency " IG_BENCH_IGNI_MUSL_STR
-                " binary \xE2\x80\x94 replacing your indexer, bundler, Storybook, linter, Playwright, and axe-core with zero Node and zero Python. "
-                "Map code in < 15 ms, build and hot-reload in < 1 s, and verify every route and overlay in one command so humans stay in flow and fast AI agents never stall.",
+                " binary \xE2\x80\x94 replacing separate indexers, bundlers, Storybook, linters, Playwright, and axe-core with zero Node and zero Python. "
+                "Index projects in milliseconds, build and hot-reload views in place, and verify every route and overlay in one command.",
                 &(ig_text_t){ .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true });
         }
 
@@ -395,7 +395,7 @@ static void home_mount_cli_section(ig_ctx_t *ctx, site_app_t *app, home_bp_rt_t 
                 }
             }
 
-            /* Golden 3-Command Agent Loop Highlights (Rich IG_PROSE Chips + Accent Metrics) */
+            /* Core Workflow Highlights (Rich IG_PROSE Chips + Accent Metrics) */
             IG_GRID(&(ig_grid_t){
                 .cols = "repeat(auto-fit, minmax(15.5rem, 1fr))",
                 .gap  = ig_rem(0.65f),
@@ -407,22 +407,22 @@ static void home_mount_cli_section(ig_ctx_t *ctx, site_app_t *app, home_bp_rt_t 
                     const char    *body;
                 } k_cli_loops[3] = {
                     {
-                        "1. Orient (igni index)",
+                        "Instant Indexing",
                         "< 15 ms",
                         IG_TOK_ACCENT_FG,
-                        "`igni index` maps C11 files, outlines, routes, shaders, and UI labels in ~700-3k tokens with zero cache or daemon — replacing blind grep archaeology.",
+                        "`igni index` maps source files, routes, shaders, and visible UI labels straight from disk with no daemon or cache, so humans and agents jump straight to the right code.",
                     },
                     {
-                        "2. Build & Live Studio",
-                        "< 1 s / < 2 ms",
+                        "Fast Builds & Live Studio",
+                        "< 2 ms reload",
                         IG_TOK_WARNING_FG,
-                        "`igni build` compiles `-O0` unity native, `.so` hot-reload (`igni workbench --live`), and ~0.22 s incremental WASM with auto `chunks/*.c`, `shaders/*.frag`, and `wasm_exports.rsp`.",
+                        "`igni build` compiles native apps and freestanding WebAssembly in under a second, while `igni workbench` hot-reloads views in place with live breakpoints, review pins, and A/B diffs.",
                     },
                     {
-                        "3. 1-Shot Gate (igni check)",
-                        "1 contact sheet",
+                        "One-Command Verification",
+                        "0.0000% drift",
                         IG_TOK_SUCCESS_FG,
-                        "`igni check` chains build, `--strict-hygiene` lint, `--stress-text` hostile-text verify, and `--explore` overlay audit into JSON defect paths and one `contact_sheet.png`.",
+                        "`igni check` runs build, lint, text-stress tests, and multi-route WCAG audits in one command, returning structured JSON and a single labeled contact sheet.",
                     },
                 };
                 for (uint32_t li = 0u; li < 3u; li++) {

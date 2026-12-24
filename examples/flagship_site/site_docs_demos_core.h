@@ -597,16 +597,16 @@ static void doc_cli_mount_slot(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
         "igni check my_app --stress-text --screenshots-dir /tmp/chk --json",
     };
     static const char *const k_descs[4] = {
-        "Scaffolds a standalone pure-C11 app and maps files, outlines, routes, shaders, and UI labels in < 15 ms (zero cache). Static musl igni: " IG_BENCH_IGNI_MUSL_STR ".",
-        "Runs sub-second -O0 unity native builds and ~0.22 s incremental WASM with auto chunks/*.c, shaders/*.frag, and wasm_exports.rsp — zero Makefile boilerplate.",
-        "Zero-config live studio: auto-builds .so views on save with < 2 ms hot-reload, breakpoints, Inspector, inline pins, and side-by-side A/B review.",
-        "1-shot gate: chains build, --strict-hygiene lint (" IG_BENCH_LINT_MS_STR "), --stress-text verify, and --explore overlay audit into JSON paths + 1 contact_sheet.png.",
+        "Scaffolds a standalone pure-C11 app and maps source files, routes, shaders, and visible UI labels straight from disk in under 15 ms. Static musl binary: " IG_BENCH_IGNI_MUSL_STR ".",
+        "Compiles native Linux apps and freestanding WebAssembly in under a second, discovering lazy route chunks and custom shaders automatically with no Makefile.",
+        "Launches Live Studio and hot-reloads compiled views on save in under 2 ms, with responsive breakpoints, Element Inspector, review pins, and side-by-side A/B diffs.",
+        "Runs build, lint (" IG_BENCH_LINT_MS_STR "), text-stress tests, and multi-route WCAG audits in one command, returning structured JSON and a single labeled contact sheet.",
     };
     static const char *const k_badges[4] = {
         "< 15 ms index",
-        "< 1 s / auto WASM",
-        "< 2 ms .so reload",
-        "1 contact_sheet.png",
+        "< 1 s build",
+        "< 2 ms reload",
+        "1 contact sheet",
     };
     uint32_t idx = (m >= 0 && m < 4) ? (uint32_t)m : 0u;
     IG_MOUNT(ctx, parent) {
@@ -619,7 +619,7 @@ static void doc_cli_mount_slot(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
             });
             IG_ROW(&(ig_row_t){ .gap = ig_rem(0.45f), .align_y = IG_CENTER, .wrap = true }) {
                 IG_BADGE(&(ig_badge_t){ .text = k_badges[idx], .tone = IG_TONE_ACCENT });
-                IG_TEXT("All " IG_BENCH_TOOL_COUNT_STR " commands ship in one static C11 binary — zero Python, zero Node, structured --json.",
+                IG_TEXT("All " IG_BENCH_TOOL_COUNT_STR " commands ship in one static C11 binary \xE2\x80\x94 zero Python, zero Node, and structured JSON output.",
                          &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true });
             }
         }

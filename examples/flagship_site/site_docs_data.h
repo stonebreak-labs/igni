@@ -592,17 +592,17 @@ static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
         .lead         = "Igni builds with standard system tools: `cc`/`clang` + `lld` (`pkg-config --cflags --libs igni`) on Linux, static `musl` for the " IG_BENCH_IGNI_MUSL_STR " `igni` CLI, and freestanding `clang --target=wasm32 -nostdlib` + `wasm-ld` for WebAssembly — zero Emscripten and zero bundler.",
         .body_a       = "Linker dead-code stripping (`--gc-sections` + LTO) automatically strips unused widgets: Core is " IG_BENCH_CORE_WASM_BR_STR " Brotli, Hello is " IG_BENCH_HELLO_WASM_BR_STR " Brotli (" IG_BENCH_HELLO_LINUX_STR " Linux), and multi-page apps split routes into " IG_BENCH_SITE_CHUNK_MIN_BR_STR "-" IG_BENCH_SITE_CHUNK_MAX_BR_STR " Brotli `.wasm` chunks via `ROUTER`.",
         .heading_b    = "Quick Build & Verify Commands",
-        .body_b       = "Use `igni build` for every app (native Linux, `.so` hot-reload, or auto-chunked WebAssembly with automatic `shaders/*.frag` and `wasm_exports.rsp`), and `igni check` to verify.",
+        .body_b       = "Use `igni build` for every app target — native Linux, live hot-reload modules, or freestanding WebAssembly with automatic shaders and route chunks — and `igni check` to verify.",
         .code_title   = "deploy/build_user_app.sh",
         .code_snippet =
-            "# 1. Fast -O0 native dev build (< 1 s) & optimized release binary\n"
+            "# 1. Fast native dev build (< 1 s) & optimized release binary\n"
             "igni build my_app && igni run my_app\n"
             "igni build my_app --release\n"
             "\n"
-            "# 2. Freestanding WebAssembly (auto chunks/*.c, shaders/*.frag, wasm_exports.rsp)\n"
+            "# 2. Freestanding WebAssembly (discovers route chunks and shaders automatically)\n"
             "igni build my_app --wasm --release   # deploy: index.html, igni_host.js, shaders/, .wasm\n"
             "\n"
-            "# 3. One-command gate: build + --strict-hygiene lint + --stress-text verify + contact_sheet.png\n"
+            "# 3. Run build, lint, text-stress, and multi-route WCAG checks in one command\n"
             "igni check my_app --stress-text --screenshots-dir /tmp/chk --json",
         .demo_title   = "Targets & Measured Sizes",
         .demo_caption = "Live linker-stripped sizes pulled directly from build telemetry.",
@@ -615,27 +615,27 @@ static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
         .title        = "The igni CLI, Workbench & Agent Workflow",
         .subtitle     = "All " IG_BENCH_TOOL_COUNT_STR " pure-C11 indexing, build, shader, and verification commands in one " IG_BENCH_IGNI_MUSL_STR " static binary.",
         .badge        = "Ch. 14",
-        .lead         = "One zero-dependency C11 executable ships all " IG_BENCH_TOOL_COUNT_STR " commands: `index`, `init`, `build`, `run`, `workbench`, `check`, `lint`, `verify`, `audit`, `ctl`, `doc`, `doctor`, `schema`, `shader`, and `learn`. Follow the Golden 3-Command Agent Loop: orient in < 15 ms with `igni index`, build or hot-reload live with `igni build` / `igni workbench --live`, and verify every route and overlay with `igni check --stress-text`.",
-        .body_a       = "`igni build` runs sub-second `-O0` single-TU unity builds, auto-compiles `shaders/*.frag`, auto-discovers `chunks/*.c` lazy WASM modules, and auto-generates `wasm_exports.rsp` from chunk imports in pure C11. Every subcommand emits `--json` with zero Python, Node, or browser install, so humans in Workbench and coding agents share the exact same live window and mechanical gates.",
-        .heading_b    = "The Golden 3-Command Agent Loop",
-        .body_b       = "Index in milliseconds, build native or WASM (zero `Makefile` boilerplate), edit live in Workbench, and close the loop with `igni check` + 1 `contact_sheet.png`.",
+        .lead         = "One zero-dependency C11 executable ships all " IG_BENCH_TOOL_COUNT_STR " commands: `index`, `init`, `build`, `run`, `workbench`, `check`, `lint`, `verify`, `audit`, `ctl`, `doc`, `doctor`, `schema`, `shader`, and `learn`. Map your codebase in under 15 ms with `igni index`, build or iterate live with `igni build` and `igni workbench`, and verify every route and overlay in one command with `igni check`.",
+        .body_a       = "`igni build` compiles native apps and freestanding WebAssembly in under a second, compiling custom fragment shaders and discovering lazy route chunks automatically without hand-maintained export lists. Every subcommand supports structured JSON output with zero Python, Node, or browser install, so humans in Workbench and coding agents share the exact same live window and verification checks.",
+        .heading_b    = "Everyday Index, Build & Check Workflow",
+        .body_b       = "Map files in milliseconds, build native or WebAssembly with no Makefile boilerplate, iterate live in Workbench, and verify every route with `igni check`.",
         .code_title   = "tools/agent_workbench_loop.sh",
         .code_snippet =
-            "# 1. ORIENT (< 15 ms, ~700-3k tokens, zero cache/daemon — scope to a subdir!)\n"
+            "# 1. Map files, outlines, routes, shaders, and UI labels straight from disk\n"
             "igni index examples/flagship_site --json\n"
             "igni index outline examples/flagship_site/site_view_home.h --json\n"
             "igni index find \"Quickstart\" examples/flagship_site --json\n"
             "\n"
-            "# 2. BUILD & HOT-RELOAD (< 1 s -O0 unity; auto chunks/*.c, shaders/*.frag, wasm_exports.rsp)\n"
+            "# 2. Build native or WebAssembly, or launch Live Studio with hot-reload\n"
             "igni build examples/flagship_site\n"
             "igni build examples/flagship_site --wasm --release --out site/igni_site.wasm\n"
             "igni workbench examples/flagship_site --live\n"
             "\n"
-            "# 3. 1-SHOT GATE (build + --strict-hygiene + --stress-text + --explore -> 1 contact_sheet.png)\n"
+            "# 3. Run build, lint, text-stress, and multi-route WCAG checks in one command\n"
             "igni check examples/flagship_site --stress-text --screenshots-dir /tmp/chk --json\n"
             "igni doctor --check-drift --json",
         .demo_title   = "Try It Live: igni Workflow Explorer",
-        .demo_caption = "Pick a stage of the Golden 3-Command Loop to inspect ready-to-copy commands and live timings.",
+        .demo_caption = "Pick a workflow stage below to inspect ready-to-copy commands and live timings.",
     },
 
     /* 14: async-data */
@@ -773,14 +773,14 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
         .chapter_num   = "01",
         .sidebar_label = "01. Quick Start",
         .shell_cmd     = "igni init hello my_app && igni run my_app",
-        .shell_desc    = "Scaffold, incrementally build, and launch a standalone pure-C11 app in one command.",
+        .shell_desc    = "Scaffold, build, and launch a standalone pure-C11 app in one command.",
         .steps_heading = "From Empty Folder to Running Everywhere",
         .step_count    = 5u,
         .steps = {
             {
                 .num   = "01",
                 .title = "Scaffold and run a standalone C11 project",
-                .body  = "Running `igni init hello my_app` writes plain `my_app/main.c` with zero package manager, zero `node_modules`, and zero `Makefile` boilerplate. Run `igni build my_app` (or `igni run my_app`) for a sub-second `-O0` incremental native build, or `igni workbench my_app --live` for `< 2 ms` `.so` hot-reloads.",
+                .body  = "Running `igni init hello my_app` creates a plain `my_app/main.c` with no package manager, no `node_modules`, and no `Makefile` boilerplate. Use `igni build my_app` or `igni run my_app` for sub-second incremental native builds, or `igni workbench my_app --live` to hot-reload views in place in under 2 ms.",
             },
             {
                 .num        = "02",
@@ -807,13 +807,13 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
             {
                 .num       = "04",
                 .title     = "Compile the exact same file to WebAssembly",
-                .body      = "Run `igni build my_app --wasm` (add `--release` for `wasm-opt -Oz`, or `igni run my_app --wasm` to serve locally). Because `my_app/main.c` never includes OS headers, it produces a freestanding `.wasm` bundle with zero `#ifdef __wasm__` blocks, auto-compiled `shaders/*.frag`, and auto-split `chunks/*.c`.",
+                .body      = "Run `igni build my_app --wasm` (add `--release` for size optimization, or `igni run my_app --wasm` to serve locally). Because `my_app/main.c` never includes OS headers, it compiles into a freestanding `.wasm` bundle with zero `#ifdef __wasm__` blocks while discovering custom shaders and lazy route chunks automatically.",
                 .shell_cmd = "igni build my_app --wasm",
             },
             {
                 .num       = "05",
-                .title     = "Gate every edit in one shot with `igni check`",
-                .body      = "Run `igni check` to chain incremental build, `--strict-hygiene` lint, `--stress-text` hostile-text & viewport verification, and `--explore` overlay audit into JSON defect paths plus one labeled `contact_sheet.png`.",
+                .title     = "Verify every edit in one command with `igni check`",
+                .body      = "Run `igni check` to build your app, enforce lint rules, stress-test layouts against long unbroken strings across screen sizes, and audit every route and overlay — returning structured JSON diagnostics and a single labeled contact sheet.",
                 .shell_cmd = "igni check my_app --stress-text --screenshots-dir /tmp/chk --json",
             },
         },
@@ -860,8 +860,8 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
             },
             {
                 .num        = "04",
-                .title      = "Identical `igni lint --strict-hygiene` enforcement on both styles",
-                .body       = "`igni lint --strict-hygiene` tracks `#include <igni/short.h>` and `#define IG_SHORT_NAMES` automatically, catching missing `.a11y_label` on `ICON_BUTTON`, unbounded dynamic text, oversize views (`> 1000` lines) or `mount_*` functions (`> 220` lines), and hardcoded `px(16)` layout dimensions.",
+                .title      = "Identical `igni lint` enforcement on both styles",
+                .body       = "`igni lint` tracks `<igni/short.h>` and `IG_SHORT_NAMES` automatically, catching missing `.a11y_label` on `ICON_BUTTON`, unbounded dynamic text, hardcoded `px(16)` layout sizes, and (with strict hygiene enabled) oversized view files over 1,000 lines or `mount_*` functions over 220 lines.",
                 .shell_cmd  = "igni lint --strict-hygiene --json examples/hello_app/main.c",
             },
         },
@@ -1091,7 +1091,7 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
             },
         },
         .gotcha_title = "Bound every dynamic string with `.wrap`, `.max_lines`, or `IG_TEXT_ELLIPSIS`",
-        .gotcha_body  = "A 310px phone or narrow tile is only ~19 `rem` wide. Core layout applies `overflow-wrap: break-word` automatically when `.wrap = true` so unbroken URLs, SHA hashes, and file paths never blow out horizontally under `--stress-text`. Pair `.wrap = true` with `.max_lines = N` on card previews (or `.overflow = IG_TEXT_ELLIPSIS` on single-line labels) to clamp cleanly and auto-attach a hover/focus tooltip revealing the full text whenever truncated.",
+        .gotcha_body  = "A 310px phone or narrow tile is only about 19 `rem` wide. When `.wrap = true` is set, core layout breaks long unbroken strings like URLs, hashes, and file paths at character boundaries so layouts never overflow horizontally. Pair `.wrap = true` with `.max_lines` on card previews (or `.overflow = IG_TEXT_ELLIPSIS` on single-line labels) to clamp cleanly and automatically attach a hover and focus tooltip showing the full text whenever it is truncated.",
     },
 
     /* 06: rendering */
@@ -1203,7 +1203,7 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
             {
                 .num   = "03",
                 .title = "Format inline chips (`PROSE`), `.max_lines` clamps & highlighters",
-                .body  = "Use `PROSE` for paragraphs with optically scaled inline code chips (pill contrast checked by `ig_audit_window()`), `.wrap = true` (core `overflow-wrap: break-word`) + `.max_lines` for clamped multi-line previews with automatic truncation tooltips, `CODE_BLOCK` for copyable snippets, `SHELL_CMD` for terminal commands, and `CODE_EDITOR` for code editing. Enable `.wrap = true` on `CODE_EDITOR` to soft-wrap long lines with blank continuation gutters and zero horizontal scroll, or pair `.compact = true` (`IG_TYPE_CODE_SM`) and `.flush = true` for dense edge-to-edge embedded cards. Set `.lang =` `IG_LANG_C11`, `IG_LANG_JSON`, or `IG_LANG_SH`, or pass `.lang_name` for custom highlighters.",
+                .body  = "Use `PROSE` for paragraphs with optically scaled inline code chips whose contrast is audited automatically by `ig_audit_window()`. Combine `.wrap = true` (which breaks long unbroken words cleanly in core) with `.max_lines` for clamped multi-line previews that attach a tooltip whenever truncated. Use `CODE_BLOCK` for copyable snippets, `SHELL_CMD` for terminal commands, and `CODE_EDITOR` for code editing — with optional `.wrap = true` for soft-wrapping long lines, `.compact = true` and `.flush = true` for dense embedded cards, and `.lang` (`IG_LANG_C11`, `IG_LANG_JSON`, `IG_LANG_SH`) or `.lang_name` for syntax highlighting.",
             },
             {
                 .num   = "04",
@@ -1261,8 +1261,8 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
                 .body  = "Pressing `Escape` closes the topmost floating layer in predictable order: Hints or Command Palette -> Context Menu -> `MODAL` -> `DRAWER` -> `POPOVER`. Modals trap `Tab` and restore focus on close, and every overlay clamps inside its nearest `.portal_root` container.",
             },
         },
-        .gotcha_title = "Wire `ICON_BUTTON` tooltips & never repeat visible button text",
-        .gotcha_body  = "Every `ICON_BUTTON` requires `.a11y_label` (enforced by `igni lint` and `ig_audit_window()`) and automatically surfaces a delayed hover/focus visual tooltip — override or add a shortcut hint with `.tooltip = \"Toggle theme (Ctrl+D)\"`. For buttons that already show text, reserve `ig_tooltip_attach()` for genuinely extra context like shortcuts or full truncated paths.",
+        .gotcha_title = "Label every `ICON_BUTTON` & keep tooltips useful",
+        .gotcha_body  = "Every `ICON_BUTTON` requires `.a11y_label` (checked by `igni lint` and `ig_audit_window()`) and automatically shows a delayed hover and focus tooltip. Pass `.tooltip = \"Toggle theme (Ctrl+D)\"` when you want custom wording or a shortcut hint, and on text buttons reserve `ig_tooltip_attach()` for extra context rather than repeating the visible label.",
     },
 
     /* 09: routing */
@@ -1293,7 +1293,7 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
             {
                 .num        = "03",
                 .title      = "Split heavy web routes into side `.wasm` chunks with zero bundler",
-                .body       = "Set `.chunk = \"docs\"` on any `ig_route_t` entry and drop its entry file into `chunks/*.c`. Running `igni build <app> --wasm` auto-discovers `chunks/*.c`, compiles each position-independent side module (`clang --target=wasm32 -fPIC` + `wasm-ld --experimental-pic --shared`), and parses chunk imports in pure C11 to auto-generate `wasm_exports.rsp` — zero Webpack, zero Vite, and zero hand-maintained export lists. Native builds ignore `.chunk` and link directly.",
+                .body       = "Set `.chunk = \"docs\"` on any `ig_route_t` entry and place its source file in your app's `chunks/` directory. Running `igni build <app> --wasm` discovers each chunk automatically, compiles it as a position-independent side module sharing the main linear memory, and inspects its imports to export only the needed symbols — with no Webpack, no Vite, and no hand-maintained export list. Native builds ignore `.chunk` and link everything directly.",
                 .code_title = "chunk_docs.c",
                 .code       =
                     "__attribute__((visibility(\"default\"), export_name(\"ig_chunk_docs_mount\")))\n"
@@ -1316,7 +1316,7 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
         .chapter_num   = "12",
         .sidebar_label = "12. Accessibility",
         .shell_cmd     = "igni check examples/flagship_site --routes \"/,#/docs/wcag\" --stress-text --screenshots-dir /tmp/chk --json",
-        .shell_desc    = "Run build, --strict-hygiene lint, --stress-text hostile-text verify, --explore overlay audit, and emit 1 contact_sheet.png.",
+        .shell_desc    = "Build the app, run strict lint rules, stress-test text across screen sizes, audit every route and overlay, and write a single labeled contact sheet.",
         .steps_heading = "Automatic WCAG 2.2 AA Built Straight Into the Runtime",
         .step_count    = 4u,
         .steps = {
@@ -1337,8 +1337,8 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
             },
             {
                 .num        = "04",
-                .title      = "Gate every edit in 1 shot with `igni check --stress-text`",
-                .body       = "Use `igni check <app> --stress-text --screenshots-dir /tmp/chk --json` to run `igni build`, `igni lint --strict-hygiene` (" IG_BENCH_LINT_MS_STR "), `igni verify --stress-text` (" IG_BENCH_VERIFY_FAST_S_STR " across viewports, hostile unbroken URLs, uncapped overlays, and `--dpi 1.0,1.25,1.5`), and `igni audit --explore` (" IG_BENCH_AUDIT_EXPLORE_S_STR " covering every route, opened overlay, and `--reduced-motion`) — producing one labeled `contact_sheet.png`.",
+                .title      = "Verify every edit in one command with `igni check`",
+                .body       = "Run `igni check` to chain compilation, static hygiene checks (" IG_BENCH_LINT_MS_STR "), viewport and text-stress verification (" IG_BENCH_VERIFY_FAST_S_STR " across screen sizes, long unbroken strings, floating overlays, and fractional DPI), and stateful exploration (" IG_BENCH_AUDIT_EXPLORE_S_STR " covering every route, opened overlay, and reduced motion) — outputting structured JSON and one labeled contact sheet.",
                 .shell_cmd  = "igni check my_app --stress-text --screenshots-dir /tmp/chk --json && igni verify --bin ./my_app/my_app --dpi 1.0,1.25,1.5 --wcag-200",
                 .code_title = "reduced_motion.c",
                 .code       =
@@ -1356,7 +1356,7 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
         .chapter_num   = "13",
         .sidebar_label = "13. Linux & WASM",
         .shell_cmd     = "igni build my_app --release && igni build my_app --wasm --release",
-        .shell_desc    = "Build a stripped, tree-shaken Linux binary and freestanding WebAssembly bundle with zero Makefile boilerplate.",
+        .shell_desc    = "Build a stripped, tree-shaken Linux binary and freestanding WebAssembly bundle with no Makefile required.",
         .steps_heading = "How Targets Build & Stay Small",
         .step_count    = 4u,
         .steps = {
@@ -1367,13 +1367,13 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
             },
             {
                 .num   = "02",
-                .title = "Pay Only for What You Call + Zero-Config Chunks & Shaders",
-                .body  = "With `--gc-sections` and LTO, unused widgets strip to zero (`Core` " IG_BENCH_CORE_WASM_BR_STR " -> `Hello` " IG_BENCH_HELLO_WASM_BR_STR " Brotli / " IG_BENCH_HELLO_LINUX_STR " Linux). `igni build` automatically compiles `shaders/*.frag`, discovers `chunks/*.c` lazy `.wasm` modules (" IG_BENCH_SITE_CHUNK_MIN_BR_STR "-" IG_BENCH_SITE_CHUNK_MAX_BR_STR " Brotli each), and generates `wasm_exports.rsp` from chunk imports.",
+                .title = "Pay Only for What You Call + Automatic Chunks & Shaders",
+                .body  = "With linker dead-code stripping and LTO, unused widgets cost zero bytes (`Core` " IG_BENCH_CORE_WASM_BR_STR " -> `Hello` " IG_BENCH_HELLO_WASM_BR_STR " Brotli / " IG_BENCH_HELLO_LINUX_STR " Linux). `igni build` compiles custom fragment shaders, discovers lazy WebAssembly route chunks (" IG_BENCH_SITE_CHUNK_MIN_BR_STR "-" IG_BENCH_SITE_CHUNK_MAX_BR_STR " Brotli each), and exports only the symbols those chunks import.",
             },
             {
                 .num   = "03",
-                .title = "Hard Boundary: `igni` for Every App, `make` for the SDK Only",
-                .body  = "Use `igni build`, `igni run`, `igni workbench --live`, and `igni check` for every app build, `.so` hot-reload, WASM bundle, and audit — never write custom app `Makefile` targets or mix `make` with `igni`. Reserve `make` strictly for building the Igni SDK (`libigni`, `bin/igni`, `bin/musl/igni`) and `make check` inside Igni's own repository (or link via `pkg-config --cflags --libs igni` when embedding inside an existing C/CMake workspace).",
+                .title = "Use `igni` for Apps, and `make` Only for the SDK",
+                .body  = "Use `igni build`, `igni run`, `igni workbench`, and `igni check` for every app target — native builds, live hot-reload modules, WebAssembly bundles, and audits — instead of maintaining custom app Makefiles. Reserve `make` for building the Igni SDK itself (`libigni`, `bin/igni`, and core unit tests), or link via `pkg-config --cflags --libs igni` when embedding Igni inside an existing C or CMake workspace.",
             },
             {
                 .num        = "04",
@@ -1403,26 +1403,26 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
         .chapter_num   = "14",
         .sidebar_label = "14. igni CLI & Agents",
         .shell_cmd     = "igni check examples/flagship_site --stress-text --screenshots-dir /tmp/chk --json",
-        .shell_desc    = "Run build, --strict-hygiene lint, --stress-text verify, --explore overlay audit, and emit one contact_sheet.png.",
-        .steps_heading = IG_BENCH_TOOL_COUNT_STR " Commands & The Golden 3-Command Agent Loop",
+        .shell_desc    = "Build the app, run strict lint rules, stress-test text, audit every route and overlay, and write one labeled contact sheet.",
+        .steps_heading = IG_BENCH_TOOL_COUNT_STR " Commands & Everyday Engineering Workflow",
         .step_count    = 6u,
         .steps = {
             {
                 .num       = "01",
-                .title     = "Orient in < 15 ms (`igni index`)",
-                .body      = "`igni index` scans C11 functions, structs, routes, shaders, and UI labels in < 15 ms with zero cache and zero daemon. Pro tip: always scope `igni index` to a `<subdir>` (~3k tokens) or call `find` / `outline` (~700-2k tokens) instead of dumping a full monorepo root or running blind `grep`/`sed`.",
+                .title     = "Instant Codebase Indexing (`igni index`)",
+                .body      = "`igni index` maps C11 files, outlines, routes, shaders, and visible UI labels straight from disk in under 15 ms with no cache or background daemon. Scope it to a subdirectory, or use `outline` and `find` to jump straight to a symbol or label without scanning an entire repository.",
                 .shell_cmd = "igni index outline examples/flagship_site/site_view_home.h --json",
             },
             {
                 .num       = "02",
-                .title     = "Sub-Second Builds & Auto WASM Chunks (`igni build`, `run`)",
-                .body      = "`igni build` compiles `-O0` single-TU unity apps in `< 1 s`, auto-compiles `shaders/*.frag`, auto-discovers `chunks/*.c` lazy WASM modules, and parses chunk imports in pure C11 to auto-generate `wasm_exports.rsp` (`~0.22 s` incremental `--wasm`). Hard boundary: `make` is SDK-only (`libigni`, `bin/igni`, `make check`); every app build goes through `igni`.",
+                .title     = "Sub-Second Native & WebAssembly Builds (`igni build`, `run`)",
+                .body      = "`igni build` compiles incremental native apps in under a second and incremental WebAssembly in around 0.2 s, automatically compiling custom shaders, discovering lazy route chunks, and generating export lists from chunk imports. Use `igni` for every app build and reserve `make` for the Igni SDK and its core unit tests.",
                 .shell_cmd = "igni build examples/flagship_site --wasm --release --out site/igni_site.wasm",
             },
             {
                 .num        = "03",
                 .title      = "Live Workbench, Shaders & Side-by-Side A/B (`workbench`, `shader`)",
-                .body       = "Launch `igni workbench <app_dir> --live` for zero-config `< 2 ms` `.so` hot-reloads, Inspector (`Ctrl+Shift+I`), inline pins (`Ctrl+Shift+C`), and A/B Review (`Ctrl+Shift+A` via `ig_ab_register()`). Author one GLSL 450 `.frag` file and let `igni build` or `igni shader` transpile SPIR-V, WGSL, and WebGL2 automatically.",
+                .body       = "Launch `igni workbench` with `--live` to rebuild and hot-reload compiled views in place in under 2 ms, with responsive breakpoints, Element Inspector (`Ctrl+Shift+I`), inline review pins (`Ctrl+Shift+C`), and side-by-side A/B diffs (`Ctrl+Shift+A` via `ig_ab_register()`). Author one GLSL 450 fragment shader and let `igni build` or `igni shader` generate SPIR-V, WGSL, and WebGL2 automatically.",
                 .code_title = "my_view_mod.c",
                 .code       =
                     "/* Build & run live: igni workbench my_app --live */\n"
@@ -1438,24 +1438,24 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
             },
             {
                 .num       = "04",
-                .title     = "1-Shot Gate & Hostile Stress Text (`check`, `verify`, `audit`)",
-                .body      = "`igni check` chains `build -> lint --strict-hygiene -> verify --stress-text -> audit --explore -> contact_sheet.png`. Never write ad-hoc bash or `ctl` screenshot loops — run `igni check --screenshots-dir /tmp/chk` and inspect the single `contact_sheet.png`; `--stress-text` injects unbroken URLs and checks uncapped floating overlays locally in milliseconds.",
+                .title     = "One-Command Verification & Text Stress Testing (`check`, `verify`, `audit`)",
+                .body      = "`igni check` runs compilation, strict lint rules, layout and text-stress verification, and multi-route overlay exploration in a single command, producing structured JSON and one labeled contact sheet. Instead of writing custom screenshot scripts, inspect that single contact sheet while text-stress mode catches overflowing URLs and uncapped overlays locally in milliseconds.",
                 .shell_cmd = "igni check examples/flagship_site --stress-text --screenshots-dir /tmp/chk --json",
             },
             {
                 .num       = "05",
-                .title     = "Strict Modular Hygiene & Offline Reference (`lint`, `doc`, `schema`, `doctor`)",
-                .body      = "Pass `igni lint --strict-hygiene` to enforce `<= 1,000`-line modules, `<= 220`-line `mount_*` functions, and bounded dynamic text (`DYNAMIC_TEXT_UNBOUNDED`) while keeping fast single-TU `-O0` unity builds. Pair with `igni ctl` for live automation, `igni doc` / `schema` (< 3 ms offline lookup), `igni doctor --check-drift`, and `igni learn`.",
+                .title     = "Code Hygiene & Offline Reference (`lint`, `doc`, `schema`, `doctor`)",
+                .body      = "Enable strict hygiene in `igni lint` to keep view files under 1,000 lines, `mount_*` functions under 220 lines, and dynamic text explicitly bounded while preserving fast incremental builds. Pair it with `igni ctl` for live window automation, `igni doc` and `igni schema` for offline API lookup in under 3 ms, `igni doctor` for project health checks, and `igni learn`.",
                 .shell_cmd = "igni lint --strict-hygiene --json examples/flagship_site/site_view_home.h",
             },
             {
                 .num        = "06",
-                .title      = "Agent Harness Pro Tips & `PreToolUse` Hook",
-                .body       = "Wire a lightweight `PreToolUse` hook in your coding agent harness so agents automatically follow the Golden 3-Command Loop (`igni index` -> `igni build` -> `igni check`) instead of blind `grep`/`sed`, mixed `make` app builds, or ad-hoc screenshot loops.",
+                .title      = "Agent Harness Tips & `PreToolUse` Hook",
+                .body       = "Add a small `PreToolUse` hook to your coding agent setup so agents automatically reach for `igni index`, `igni build`, and `igni check` instead of broad recursive searches, custom app Makefiles, or ad-hoc screenshot scripts.",
                 .code_title = "hooks/igni_pretool.sh",
                 .code       =
                     "#!/usr/bin/env bash\n"
-                    "# PreToolUse hook enforcing Igni's Golden 3-Command Agent Loop\n"
+                    "# PreToolUse hook guiding agents to Igni's index, build, and check commands\n"
                     "case \"$TOOL_CMD\" in\n"
                     "  *\"grep -r\"*|*\"rg \"*|*\"sed -n\"*)\n"
                     "    echo \"Use 'igni index <subdir> --json', 'outline', or 'find' (<15ms) first.\" >&2; exit 2 ;;\n"
@@ -1464,8 +1464,8 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
                     "esac",
             },
         },
-        .gotcha_title = "Agent Harness Pitfalls to Avoid",
-        .gotcha_body  = "Never dump a whole monorepo root with `igni index` (scope to `<subdir>` or `find`/`outline`), never mix `make` and `igni` for apps, stay on `-O0` dev builds during inner loops, never script `ctl` screenshot loops (read 1 `contact_sheet.png` from `igni check`), always enable `--stress-text`, and pass `igni lint --strict-hygiene`.",
+        .gotcha_title = "Common Agent Workflow Pitfalls",
+        .gotcha_body  = "Scope `igni index` to a subdirectory or use `find` and `outline` instead of indexing an entire repository root. Use `igni build` rather than `make` for apps, stay on fast default dev builds while iterating, rely on the single contact sheet from `igni check` instead of custom screenshot loops, and keep text-stress checks and strict lint hygiene turned on.",
     },
 
     /* 14: async-data */
@@ -1747,7 +1747,7 @@ static const site_studio_file_t g_studio_files[SITE_STUDIO_FILE_COUNT] = {
             "app: main.c\n"
             "    cc $(STRICT_C11) main.c $$(pkg-config --cflags --libs igni) -o app\n"
             "\n"
-            "# 2. Native Linux Wayland + Vulkan app (fast -O0 dev build)\n"
+            "# 2. Native Linux Wayland + Vulkan app (fast incremental dev build)\n"
             "igni build examples/flagship_site\n"
             "\n"
             "# 3. Freestanding wasm32 (Zero Emscripten, WebGPU WGSL + WebGL2)\n"
