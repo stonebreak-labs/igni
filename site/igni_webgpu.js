@@ -287,7 +287,7 @@ struct IgShaderOut {
 `;
   const shaderPipes = new Map();
   function getShaderPipe(shaderId, shaderCtx, forDrs1x = false) {
-    if (!shaderCtx || !shaderId) return null;
+    if (!shaderCtx || !shaderId || deviceLost) return null;
     const ver = shaderCtx.getVer(shaderId);
     if (!ver) return null;
     const cached = shaderPipes.get(shaderId);
@@ -295,8 +295,9 @@ struct IgShaderOut {
       if (cached.failed) return null;
       const existing = forDrs1x ? cached.pipe1x : cached.pipe;
       if (existing) return existing;
+      if (forDrs1x ? cached.pending1x : cached.pending) return null;
     }
-    if (!cached && shaderPipes.size >= 64) {
+    if ((!cached || cached.ver !== ver) && shaderPipes.size >= 64) {
       for (const [k] of shaderPipes) {
         if (shaderCtx.getVer(k) === 0) shaderPipes.delete(k);
       }
@@ -305,48 +306,129 @@ struct IgShaderOut {
         if (oldest !== undefined) shaderPipes.delete(oldest);
       }
     }
-    const src = shaderCtx.getWgsl(shaderId);
-    if (!src) return null;
+    let mod = (cached && cached.ver === ver && cached.mod) ? cached.mod : null;
+    if (!mod) {
+      const src = shaderCtx.getWgsl(shaderId);
+      if (!src) return null;
+      let pushedModScope = false;
+      try {
+        if (typeof device.pushErrorScope === "function") {
+          device.pushErrorScope("validation");
+          pushedModScope = true;
+        }
+        mod = device.createShaderModule({ code: WGSL_SHADER_VS + "\n" + src });
+        if (pushedModScope) {
+          pushedModScope = false;
+          device.popErrorScope().then((gpuErr) => {
+            if (gpuErr) {
+              console.error("WebGPU custom shader validation error:", gpuErr.message || gpuErr);
+              const cur = shaderPipes.get(shaderId);
+              if (cur && cur.ver === ver) {
+                cur.mod = null;
+                cur.pipe = null;
+                cur.pipe1x = null;
+                cur.pending = false;
+                cur.pending1x = false;
+                cur.failed = true;
+              }
+            }
+          }).catch(() => {});
+        }
+      } catch (err) {
+        if (pushedModScope) device.popErrorScope().catch(() => {});
+        console.error("WebGPU custom shader error:", err);
+        shaderPipes.set(shaderId, { ver, mod: null, pipe: null, pipe1x: null, pending: false, pending1x: false, failed: true });
+        return null;
+      }
+    }
+
+    const targetSamples = forDrs1x ? 1 : sceneSampleCount;
+    const desc = {
+      layout: shaderPL,
+      vertex: { module: mod, entryPoint: "vs_main" },
+      fragment: { module: mod, entryPoint: "fs_main", targets: [{ format: sceneFormat, blend: premulBlend }] },
+      primitive: { topology: "triangle-list" },
+      multisample: { count: targetSamples },
+    };
+    const entry = (cached && cached.ver === ver)
+      ? cached
+      : { ver, mod, pipe: null, pipe1x: null, pending: false, pending1x: false, failed: false };
+    entry.mod = mod;
+    shaderPipes.set(shaderId, entry);
+
+    if (typeof device.createRenderPipelineAsync === "function") {
+      if (forDrs1x) entry.pending1x = true;
+      else entry.pending = true;
+      try {
+        device.createRenderPipelineAsync(desc).then((pipe) => {
+          if (deviceLost || entry.failed || shaderPipes.get(shaderId) !== entry || entry.ver !== ver || (!forDrs1x && targetSamples !== sceneSampleCount)) {
+            return;
+          }
+          if (forDrs1x) {
+            entry.pipe1x = pipe;
+            entry.pending1x = false;
+          } else {
+            entry.pipe = pipe;
+            entry.pending = false;
+          }
+          if (typeof helpers.onShaderReady === "function") {
+            helpers.onShaderReady();
+          }
+        }, (err) => {
+          console.error("WebGPU custom shader error:", err);
+          if (shaderPipes.get(shaderId) === entry && entry.ver === ver) {
+            if (forDrs1x) entry.pending1x = false;
+            else entry.pending = false;
+            entry.failed = true;
+          }
+        });
+      } catch (err) {
+        console.error("WebGPU custom shader error:", err);
+        if (forDrs1x) entry.pending1x = false;
+        else entry.pending = false;
+        entry.failed = true;
+      }
+      return null;
+    }
+
     let pushedScope = false;
     try {
       if (typeof device.pushErrorScope === "function") {
         device.pushErrorScope("validation");
         pushedScope = true;
       }
-      const mod = (cached && cached.ver === ver && cached.mod)
-        ? cached.mod
-        : device.createShaderModule({ code: WGSL_SHADER_VS + "\n" + src });
-      const pipe = device.createRenderPipeline({
-        layout: shaderPL,
-        vertex: { module: mod, entryPoint: "vs_main" },
-        fragment: { module: mod, entryPoint: "fs_main", targets: [{ format: sceneFormat, blend: premulBlend }] },
-        primitive: { topology: "triangle-list" },
-        multisample: { count: forDrs1x ? 1 : sceneSampleCount },
-      });
+      const pipe = device.createRenderPipeline(desc);
       if (pushedScope) {
         pushedScope = false;
         device.popErrorScope().then((gpuErr) => {
           if (gpuErr) {
             console.error("WebGPU custom shader validation error:", gpuErr.message || gpuErr);
             const cur = shaderPipes.get(shaderId);
-            if (cur && cur.ver === ver) shaderPipes.set(shaderId, { ver, mod: null, pipe: null, pipe1x: null, failed: true });
+            if (cur && cur.ver === ver) {
+              cur.mod = null;
+              cur.pipe = null;
+              cur.pipe1x = null;
+              cur.pending = false;
+              cur.pending1x = false;
+              cur.failed = true;
+            }
           }
         }).catch(() => {});
       }
-      const entry = (cached && cached.ver === ver)
-        ? cached
-        : { ver, mod, pipe: null, pipe1x: null, failed: false };
-      entry.mod = mod;
       if (forDrs1x) entry.pipe1x = pipe;
       else entry.pipe = pipe;
-      shaderPipes.set(shaderId, entry);
       return pipe;
     } catch (err) {
       if (pushedScope) {
         device.popErrorScope().catch(() => {});
       }
       console.error("WebGPU custom shader error:", err);
-      shaderPipes.set(shaderId, { ver, mod: null, pipe: null, pipe1x: null, failed: true });
+      entry.mod = null;
+      entry.pipe = null;
+      entry.pipe1x = null;
+      entry.pending = false;
+      entry.pending1x = false;
+      entry.failed = true;
       return null;
     }
   }
@@ -605,6 +687,13 @@ struct MipOut { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32> };
     },
     isGpuBusy() {
       return !deviceLost && inFlight >= 2;
+    },
+    hasPendingShaders() {
+      if (deviceLost) return false;
+      for (const v of shaderPipes.values()) {
+        if (v && (v.pending || v.pending1x)) return true;
+      }
+      return false;
     },
     createImageRgba8(id, pixels, w, h, flags) {
       if (deviceLost) return;

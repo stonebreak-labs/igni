@@ -111,14 +111,18 @@ export async function createWebGL2Renderer(canvas, baseUrl, onRestored = null, g
   let uVecVp, uVecXm, uVecXt, uVecCl, uVecLn;
   let uBlSrc, uBlTs, uBlUm, uBlOff, uBlMod, uBlLn;
   const glShaderProgs = new Map();
+  let parallelExt = null;
   let resourcesReady = false;
 
   function initGlResources() {
     if (gl.isContextLost()) {
+      parallelExt = null;
+      glShaderProgs.clear();
       resourcesReady = false;
       return false;
     }
     const useFloat = Boolean(gl.getExtension("EXT_color_buffer_float") || gl.getExtension("EXT_color_buffer_half_float"));
+    parallelExt = gl.getExtension("KHR_parallel_shader_compile") || null;
     linearRt = useFloat ? 1 : 0;
     maxTexDim = Math.min(8192, gl.getParameter(gl.MAX_TEXTURE_SIZE) || 4096);
 
@@ -213,6 +217,8 @@ export async function createWebGL2Renderer(canvas, baseUrl, onRestored = null, g
   canvas.addEventListener("webglcontextlost", (ev) => {
     ev.preventDefault();
     resourcesReady = false;
+    parallelExt = null;
+    glShaderProgs.clear();
   });
   canvas.addEventListener("webglcontextrestored", () => {
     try {
@@ -300,11 +306,26 @@ export async function createWebGL2Renderer(canvas, baseUrl, onRestored = null, g
     }
   }
 
-  function resolveMsaa(w, h) {
+  function resolveMsaa(w, h, rect = null, invalidate = false) {
     if (!sceneMsaaFbo) return;
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, sceneMsaaFbo);
     gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, sceneRT.fbo);
-    gl.blitFramebuffer(0, 0, w, h, 0, 0, w, h, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+    if (rect && rect[2] > rect[0] && rect[3] > rect[1]) {
+      const cx0 = Math.max(0, Math.min(w, Math.floor(rect[0])));
+      const cy0 = Math.max(0, Math.min(h, Math.floor(rect[1])));
+      const cx1 = Math.max(0, Math.min(w, Math.ceil(rect[2])));
+      const cy1 = Math.max(0, Math.min(h, Math.ceil(rect[3])));
+      if (cx1 > cx0 && cy1 > cy0) {
+        const gy0 = h - cy1;
+        const gy1 = h - cy0;
+        gl.blitFramebuffer(cx0, gy0, cx1, gy1, cx0, gy0, cx1, gy1, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+      }
+    } else {
+      gl.blitFramebuffer(0, 0, w, h, 0, 0, w, h, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+    }
+    if (invalidate && typeof gl.invalidateFramebuffer === "function") {
+      gl.invalidateFramebuffer(gl.READ_FRAMEBUFFER, [gl.COLOR_ATTACHMENT0]);
+    }
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   }
 
@@ -337,36 +358,109 @@ void main() {
   v_screen_px = (u_xform_t.w > 0.5) ? world_px : screen_px;
 }
 `;
+  function deleteGlShaderEntry(v) {
+    if (!v || gl.isContextLost()) return;
+    if (v.vs) { gl.deleteShader(v.vs); v.vs = null; }
+    if (v.fs) { gl.deleteShader(v.fs); v.fs = null; }
+    if (v.prog) { gl.deleteProgram(v.prog); v.prog = null; }
+  }
+
+  function finalizeGlShaderEntry(entry) {
+    if (!entry || !entry.pending) return false;
+    if (!parallelExt || !entry.prog) {
+      deleteGlShaderEntry(entry);
+      entry.pending = false;
+      return false;
+    }
+    if (!gl.getProgramParameter(entry.prog, parallelExt.COMPLETION_STATUS_KHR)) {
+      return false;
+    }
+    const linked = gl.getProgramParameter(entry.prog, gl.LINK_STATUS);
+    if (!linked) {
+      const vsLog = (entry.vs && !gl.getShaderParameter(entry.vs, gl.COMPILE_STATUS)) ? (gl.getShaderInfoLog(entry.vs) || "") : "";
+      const fsLog = (entry.fs && !gl.getShaderParameter(entry.fs, gl.COMPILE_STATUS)) ? (gl.getShaderInfoLog(entry.fs) || "") : "";
+      const pLog  = gl.getProgramInfoLog(entry.prog) || "";
+      console.error("WebGL2 custom shader error:", vsLog || fsLog || pLog || "program link failed");
+      deleteGlShaderEntry(entry);
+      entry.pending = false;
+      return false;
+    }
+    if (entry.vs) { gl.deleteShader(entry.vs); entry.vs = null; }
+    if (entry.fs) { gl.deleteShader(entry.fs); entry.fs = null; }
+    entry.uUbo = gl.getUniformLocation(entry.prog, "u_ubo");
+    entry.uVp  = gl.getUniformLocation(entry.prog, "u_vp_extra");
+    entry.uXm  = gl.getUniformLocation(entry.prog, "u_xform_mat");
+    entry.uXt  = gl.getUniformLocation(entry.prog, "u_xform_t");
+    entry.uLn  = gl.getUniformLocation(entry.prog, "u_linear_rt");
+    entry.uImg = gl.getUniformLocation(entry.prog, "u_image");
+    entry.pending = false;
+    return true;
+  }
+
   function getGlShaderProg(shaderId, shaderCtx) {
     if (!shaderCtx || !shaderId) return null;
     const ver = shaderCtx.getVer(shaderId);
     if (!ver) return null;
     const cached = glShaderProgs.get(shaderId);
-    if (cached && cached.ver === ver) return cached.prog ? cached : null;
+    if (cached && cached.ver === ver) {
+      if (cached.pending) {
+        finalizeGlShaderEntry(cached);
+        if (cached.pending) return null;
+      }
+      return cached.prog ? cached : null;
+    }
     if (glShaderProgs.size >= 64) {
       for (const [k, v] of glShaderProgs) {
         if (shaderCtx.getVer(k) === 0) {
-          if (v && v.prog) gl.deleteProgram(v.prog);
+          deleteGlShaderEntry(v);
           glShaderProgs.delete(k);
         }
       }
       if (glShaderProgs.size >= 64) {
         const oldest = glShaderProgs.keys().next().value;
         if (oldest !== undefined) {
-          const ov = glShaderProgs.get(oldest);
-          if (ov && ov.prog) gl.deleteProgram(ov.prog);
+          deleteGlShaderEntry(glShaderProgs.get(oldest));
           glShaderProgs.delete(oldest);
         }
       }
     }
     const fsSrc = shaderCtx.getGlsl(shaderId);
     if (!fsSrc) return null;
-    if (cached && cached.prog) gl.deleteProgram(cached.prog);
+    if (cached) {
+      deleteGlShaderEntry(cached);
+      glShaderProgs.delete(shaderId);
+    }
+    if (parallelExt) {
+      let vs = null, fs = null, prog = null;
+      try {
+        vs = gl.createShader(gl.VERTEX_SHADER);
+        fs = gl.createShader(gl.FRAGMENT_SHADER);
+        prog = gl.createProgram();
+        if (!vs || !fs || !prog) throw new Error("WebGL2 shader/program creation failed");
+        gl.shaderSource(vs, GLSL_SHADER_VS);
+        gl.compileShader(vs);
+        gl.shaderSource(fs, fsSrc);
+        gl.compileShader(fs);
+        gl.attachShader(prog, vs);
+        gl.attachShader(prog, fs);
+        gl.linkProgram(prog);
+        glShaderProgs.set(shaderId, { ver, prog, pending: true, vs, fs });
+        return null;
+      } catch (err) {
+        if (vs) gl.deleteShader(vs);
+        if (fs) gl.deleteShader(fs);
+        if (prog) gl.deleteProgram(prog);
+        console.error("WebGL2 custom shader error:", err);
+        glShaderProgs.set(shaderId, { ver, prog: null, pending: false });
+        return null;
+      }
+    }
     try {
       const prog = link(GLSL_SHADER_VS, fsSrc);
       const entry = {
         ver,
         prog,
+        pending: false,
         uUbo: gl.getUniformLocation(prog, "u_ubo"),
         uVp:  gl.getUniformLocation(prog, "u_vp_extra"),
         uXm:  gl.getUniformLocation(prog, "u_xform_mat"),
@@ -378,7 +472,7 @@ void main() {
       return entry;
     } catch (err) {
       console.error("WebGL2 custom shader error:", err);
-      glShaderProgs.set(shaderId, { ver, prog: null });
+      glShaderProgs.set(shaderId, { ver, prog: null, pending: false });
       return null;
     }
   }
@@ -432,6 +526,21 @@ void main() {
         if (sceneMsaaFbo) { gl.deleteFramebuffer(sceneMsaaFbo); sceneMsaaFbo = null; }
         if (sceneMsaaRb)  { gl.deleteRenderbuffer(sceneMsaaRb); sceneMsaaRb = null; }
       }
+    },
+    hasPendingShaders() {
+      if (gl.isContextLost() || !resourcesReady) return false;
+      let anyPending = false;
+      let anyReady = false;
+      for (const v of glShaderProgs.values()) {
+        if (v && v.pending) {
+          if (finalizeGlShaderEntry(v)) anyReady = true;
+          if (v.pending) anyPending = true;
+        }
+      }
+      if (anyReady && typeof helpers.onShaderReady === "function") {
+        helpers.onShaderReady();
+      }
+      return anyPending || anyReady;
     },
     // WebGL2 is naturally backpressured by requestAnimationFrame + browser compositor swapchain;
     // manual gl.fenceSync / getSyncParameter polling triggers 50-90ms cross-process IPC stalls on
@@ -607,11 +716,16 @@ void main() {
           glDrewSinceBlur = true;
         } else if (kind === 2 && gpuTier >= 2) {
           if (!glDrewSinceBlur) continue;
-          resolveMsaa(drawW, drawH);
           const bx0 = opView.getFloat32(base + 32, true);
           const by0 = opView.getFloat32(base + 36, true);
           const bx1 = opView.getFloat32(base + 40, true);
           const by1 = opView.getFloat32(base + 44, true);
+          let resolveRect = null;
+          if (bx1 > bx0 && by1 > by0) {
+            const pad = Math.ceil(Math.max(0, blurPx) * 3 + 16);
+            resolveRect = [bx0 - pad, by0 - pad, bx1 + pad, by1 + pad];
+          }
+          resolveMsaa(drawW, drawH, resolveRect);
           const scH = scaleBlurScissor(bx0, by0, bx1, by1, drawW, drawH, hw, hh);
           const scQ = scaleBlurScissor(bx0, by0, bx1, by1, drawW, drawH, qw, qh);
           const rad = Math.min(3.0, Math.max(0.75, blurPx / 10.0));
@@ -693,7 +807,7 @@ void main() {
       }
 
       // Final Present pass -> canvas backbuffer
-      resolveMsaa(drawW, drawH);
+      resolveMsaa(drawW, drawH, null, true);
       runBlur(null, drawW, drawH, sceneRT.tex, sceneRT.w, sceneRT.h, sceneUvX, sceneUvY, 1.0, 2);
     },
   };
