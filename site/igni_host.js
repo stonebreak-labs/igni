@@ -1051,6 +1051,11 @@ async function createWebGPURenderer(canvas, baseUrl, skipProbe = false, gpuTierO
   let device = null;
   try { device = await adapter.requestDevice(); } catch { return null; }
   const swapFormat = navigator.gpu.getPreferredCanvasFormat();
+  const failWebGpu = (pCtx) => {
+    try { if (pCtx) pCtx.unconfigure(); } catch {}
+    try { device.destroy(); } catch {}
+    return null;
+  };
 
   // Probe swapchain backing & actual pixel presentation on a throwaway canvas first
   // so main canvas stays clean for deterministic WebGL2 fallback if WebGPU fails or presents black.
@@ -1058,7 +1063,7 @@ async function createWebGPURenderer(canvas, baseUrl, skipProbe = false, gpuTierO
     const probe = document.createElement("canvas");
     probe.width = 16; probe.height = 16;
     const probeCtx = probe.getContext("webgpu");
-    if (!probeCtx) return null;
+    if (!probeCtx) return failWebGpu(null);
     const safePopScope = async () => {
       try { return await device.popErrorScope(); } catch { return new Error("webgpu device lost"); }
     };
@@ -1066,7 +1071,7 @@ async function createWebGPURenderer(canvas, baseUrl, skipProbe = false, gpuTierO
       device.pushErrorScope("validation");
       probeCtx.configure({ device, format: swapFormat, alphaMode: "premultiplied" });
       const pt = probeCtx.getCurrentTexture();
-      if (!pt || pt.width === 0) { await safePopScope(); return null; }
+      if (!pt || pt.width === 0) { await safePopScope(); return failWebGpu(probeCtx); }
       const penc = device.createCommandEncoder();
       const pp = penc.beginRenderPass({
         colorAttachments: [{
@@ -1081,23 +1086,24 @@ async function createWebGPURenderer(canvas, baseUrl, skipProbe = false, gpuTierO
       await device.queue.onSubmittedWorkDone();
     } catch {
       await safePopScope();
-      return null;
+      return failWebGpu(probeCtx);
     }
     const probeErr = await safePopScope();
-    if (probeErr) return null;
+    if (probeErr) return failWebGpu(probeCtx);
 
     try {
       const readback = document.createElement("canvas");
       readback.width = 4; readback.height = 4;
       const rctx = readback.getContext("2d", { willReadFrequently: true });
-      if (!rctx) return null;
+      if (!rctx) return failWebGpu(probeCtx);
       rctx.clearRect(0, 0, 4, 4);
       rctx.drawImage(probe, 0, 0, 4, 4);
       const px = rctx.getImageData(2, 2, 1, 1).data;
-      if (!(px[1] > 128 && px[3] > 128)) return null;
+      if (!(px[1] > 128 && px[3] > 128)) return failWebGpu(probeCtx);
     } catch {
-      return null;
+      return failWebGpu(probeCtx);
     }
+    try { probeCtx.unconfigure(); } catch {}
   }
 
   let deviceLost = false;
@@ -1107,7 +1113,7 @@ async function createWebGPURenderer(canvas, baseUrl, skipProbe = false, gpuTierO
   device.lost.then(() => { deviceLost = true; }).catch(() => { deviceLost = true; });
 
   const ctx = canvas.getContext("webgpu");
-  if (!ctx) return null;
+  if (!ctx) return failWebGpu(null);
   ctx.configure({ device, format: swapFormat, alphaMode: "premultiplied" });
 
   const [sdfSrc, vecSrc, blurSrc] = await wgslPromise;
@@ -1124,7 +1130,7 @@ async function createWebGPURenderer(canvas, baseUrl, skipProbe = false, gpuTierO
     const errs = info.messages.filter(m => m.type === "error");
     if (errs.length > 0) {
       console.error(`WGSL compile error in ${shaderMods[i][0]}:`, errs.map(e => `${e.lineNum}:${e.linePos} ${e.message}`).join("\n"));
-      return null;
+      return failWebGpu(ctx);
     }
   }
 
@@ -1965,7 +1971,6 @@ async function createWebGL2Renderer(canvas, baseUrl, onRestored = null, gpuTierO
   let uVecVp, uVecXm, uVecXt, uVecCl, uVecLn;
   let uBlSrc, uBlTs, uBlUm, uBlOff, uBlMod, uBlLn;
   const glShaderProgs = new Map();
-  const pendingSyncs = [];
   let resourcesReady = false;
 
   function initGlResources() {
@@ -2061,7 +2066,6 @@ async function createWebGL2Renderer(canvas, baseUrl, onRestored = null, gpuTierO
     uBlLn  = gl.getUniformLocation(blurProg, "u_linear_rt");
 
     glShaderProgs.clear();
-    pendingSyncs.length = 0;
     resourcesReady = true;
     return true;
   }
@@ -2069,7 +2073,6 @@ async function createWebGL2Renderer(canvas, baseUrl, onRestored = null, gpuTierO
   canvas.addEventListener("webglcontextlost", (ev) => {
     ev.preventDefault();
     resourcesReady = false;
-    pendingSyncs.length = 0;
   });
   canvas.addEventListener("webglcontextrestored", () => {
     try {
@@ -2290,29 +2293,9 @@ void main() {
         if (sceneMsaaRb)  { gl.deleteRenderbuffer(sceneMsaaRb); sceneMsaaRb = null; }
       }
     },
-    isGpuBusy() {
-      if (gl.isContextLost() || !resourcesReady) {
-        pendingSyncs.length = 0;
-        return false;
-      }
-      while (pendingSyncs.length > 0) {
-        const status = gl.getSyncParameter(pendingSyncs[0], gl.SYNC_STATUS);
-        if (status === gl.SIGNALED) {
-          gl.deleteSync(pendingSyncs.shift());
-        } else {
-          break;
-        }
-      }
-      // WebGL2 is already naturally backpressured by rAF + browser compositor swapchain;
-      // cross-process getSyncParameter IPC can lag 50-90ms even on fast frames, so only
-      // defer at >= 4 unsignaled syncs (true runaway GPU backlog, never 2-frame IPC jitter).
-      return pendingSyncs.length >= 4;
-    },
-    dropOldestSync() {
-      if (pendingSyncs.length > 0) {
-        gl.deleteSync(pendingSyncs.shift());
-      }
-    },
+    // WebGL2 is naturally backpressured by requestAnimationFrame + browser compositor swapchain;
+    // manual gl.fenceSync / getSyncParameter polling triggers 50-90ms cross-process IPC stalls on
+    // Chromium and freezes high-refresh (120-360 Hz) displays.
     createImageRgba8(id, pixels, w, h, flags) {
       if (gl.isContextLost() || !resourcesReady) return;
       const prev = glImages.get(id);
@@ -2571,13 +2554,6 @@ void main() {
       // Final Present pass -> canvas backbuffer
       resolveMsaa(drawW, drawH);
       runBlur(null, drawW, drawH, sceneRT.tex, sceneRT.w, sceneRT.h, sceneUvX, sceneUvY, 1.0, 2);
-      if (pendingSyncs.length < 4) {
-        const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
-        if (sync) {
-          gl.flush();
-          pendingSyncs.push(sync);
-        }
-      }
     },
   };
 }
@@ -4440,19 +4416,6 @@ export async function mountIgni(canvas, opts = {}) {
 
   function renderFrame(now) {
     rafId = 0;
-    if (renderer.isGpuBusy && renderer.isGpuBusy()) {
-      gpuBusyDeferrals++;
-      if (window.__igni) window.__igni.gpuBusyDeferrals = gpuBusyDeferrals;
-      const busyNow = performance.now();
-      if (!gpuBusySinceMs) gpuBusySinceMs = busyNow;
-      if (busyNow - gpuBusySinceMs < 500.0) {
-        schedule();
-        return;
-      }
-      gpuBusySinceMs = 0;
-      if (renderer.dropOldestSync) renderer.dropOldestSync();
-    }
-    gpuBusySinceMs = 0;
     if (resizeDirty) {
       resizeDirty = false;
       const vp = measureViewport();
@@ -4501,7 +4464,23 @@ export async function mountIgni(canvas, opts = {}) {
       Boolean(atlas && atlas.dirty);
 
     let renderMs = 0;
-    if (frameDirty) {
+    let deferredPresent = false;
+    if (frameDirty && renderer.isGpuBusy && renderer.isGpuBusy()) {
+      gpuBusyDeferrals++;
+      if (window.__igni) window.__igni.gpuBusyDeferrals = gpuBusyDeferrals;
+      const busyNow = performance.now();
+      if (!gpuBusySinceMs) gpuBusySinceMs = busyNow;
+      if (busyNow - gpuBusySinceMs < 500.0) {
+        forcePresent = true;
+        deferredPresent = true;
+      } else {
+        gpuBusySinceMs = 0;
+        if (renderer.dropOldestSync) renderer.dropOldestSync();
+      }
+    } else if (frameDirty) {
+      gpuBusySinceMs = 0;
+    }
+    if (frameDirty && !deferredPresent) {
       forcePresent = false;
       const clearPtr = wasm.ig_wasm_clear_rgba_ptr();
       const clearRgba = new Float32Array(mem.buffer, clearPtr, 4);
@@ -4581,7 +4560,7 @@ export async function mountIgni(canvas, opts = {}) {
       lastActiveFrameMs = 0;
       slowFrameStreak = 0;
     }
-    if (anim || wantsFrame) {
+    if (deferredPresent || anim || wantsFrame) {
       schedule();
     } else if (wasm.ig_wasm_next_timer_ms) {
       const nextMs = wasm.ig_wasm_next_timer_ms();
