@@ -21,6 +21,8 @@
 #include "ig_shader.c"
 #include "ig_shader_transpile.c"
 #include "ig_components.c"
+#include "ig_datagrid.c"
+#include "ig_resource.c"
 #include "ig_find.c"
 #include "ig_shader_playground.c"
 #include "ig_router.c"

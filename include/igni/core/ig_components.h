@@ -29,6 +29,7 @@ typedef struct {
     void             *ud;
     ig_bp_rule_t     show_from_bp;
     ig_bp_rule_t     show_until_bp;
+    ig_sig_t         icon_sig;   /* optional reactive i32 (ig_icon_t) signal -> paint-only (0 layout!) */
 } ig_icon_btn_t;
 
 typedef struct {
@@ -162,6 +163,18 @@ typedef struct {
 } ig_nav_menu_spec_t;
 
 ig_node_t ig_build_icon_button(ig_ctx_t *ctx, const ig_icon_btn_t *spec);
+ig_node_t ig_build_icon_button_plain_(ig_ctx_t *ctx, const ig_icon_btn_t *spec);
+
+#if defined(__GNUC__) || defined(__clang__)
+static inline __attribute__((always_inline)) ig_node_t ig_build_icon_button_dispatch_(ig_ctx_t *ctx, const ig_icon_btn_t *spec) {
+#else
+static inline ig_node_t ig_build_icon_button_dispatch_(ig_ctx_t *ctx, const ig_icon_btn_t *spec) {
+#endif
+    if (spec && !ig_sig_is_null(spec->icon_sig)) {
+        return ig_build_icon_button(ctx, spec);
+    }
+    return ig_build_icon_button_plain_(ctx, spec);
+}
 ig_node_t ig_build_badge(ig_ctx_t *ctx, const ig_badge_t *spec);
 ig_node_t ig_build_chip_flow(ig_ctx_t *ctx, const ig_chip_flow_t *spec);
 ig_node_t ig_build_checkbox(ig_ctx_t *ctx, const ig_checkbox_t *spec);
@@ -284,6 +297,7 @@ typedef struct {
     const ig_table_col_t *cols;
     uint32_t               col_count;
     const char *const     *cells;        /* row-major [row * col_count + col] */
+    const ig_sig_t        *cell_sigs;    /* optional row-major [row * col_count + col] str signals (0 node churn!) */
     uint32_t               row_count;
     ig_sig_t              selected_row; /* optional i32 signal (-1 = none) */
     ig_sig_t              sort_col;     /* optional i32 signal (-1 = none) */
@@ -294,6 +308,22 @@ typedef struct {
 } ig_table_t;
 
 ig_node_t ig_build_table(ig_ctx_t *ctx, const ig_table_t *spec);
+ig_node_t ig_build_table_plain_(ig_ctx_t *ctx, const ig_table_t *spec);
+
+#if defined(__GNUC__) || defined(__clang__)
+static inline __attribute__((always_inline)) ig_node_t ig_build_table_dispatch_(ig_ctx_t *ctx, const ig_table_t *spec) {
+#else
+static inline ig_node_t ig_build_table_dispatch_(ig_ctx_t *ctx, const ig_table_t *spec) {
+#endif
+    if (spec && spec->cell_sigs != NULL) {
+        return ig_build_table(ctx, spec);
+    }
+    return ig_build_table_plain_(ctx, spec);
+}
+
+/* Bind or replace a fine-grained reactive str signal on a single table cell (0 node churn!) */
+bool      ig_table_set_cell_sig(ig_ctx_t *ctx, ig_node_t table_node,
+                                uint32_t orig_row, uint32_t col, ig_sig_t str_sig);
 
 typedef struct {
     const float *samples;
@@ -576,7 +606,7 @@ ig_inspector_t    *ig_win_inspector(ig_ctx_t *ctx, ig_win_t win);
 
 /* -------------------- Ergonomic Declarative Macros -------------------- */
 
-#define IG_ICON_BUTTON(...)   ig_build_icon_button(_ig_ctx, (__VA_ARGS__))
+#define IG_ICON_BUTTON(...)   ig_build_icon_button_dispatch_(_ig_ctx, (__VA_ARGS__))
 #define IG_BADGE(...)         ig_build_badge(_ig_ctx, (__VA_ARGS__))
 #define IG_CHIP_FLOW(...)     ig_build_chip_flow(_ig_ctx, (__VA_ARGS__))
 #define IG_CHECKBOX(...)      ig_build_checkbox(_ig_ctx, (__VA_ARGS__))
@@ -596,7 +626,7 @@ ig_inspector_t    *ig_win_inspector(ig_ctx_t *ctx, ig_win_t win);
 #define IG_TEXTAREA(...)      ig_build_textarea(_ig_ctx, (__VA_ARGS__))
 #define IG_SPLIT_PANE(...)    ig_build_split_pane(_ig_ctx, (__VA_ARGS__))
 #define IG_KV_ROW(...)        ig_build_kv_row(_ig_ctx, (__VA_ARGS__))
-#define IG_TABLE(...)         ig_build_table(_ig_ctx, (__VA_ARGS__))
+#define IG_TABLE(...)         ig_build_table_dispatch_(_ig_ctx, (__VA_ARGS__))
 #define IG_SPARKLINE(...)     ig_build_sparkline(_ig_ctx, (__VA_ARGS__))
 #define IG_SHADER_CANVAS(...)                     ig_build_shader_canvas(_ig_ctx, ig_builder_parent(_ig_ctx), (__VA_ARGS__))
 #define IG_SHADER_CANVAS_IN(ctx, parent, ...)     ig_build_shader_canvas((ctx), (parent), (__VA_ARGS__))

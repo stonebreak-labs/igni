@@ -1247,6 +1247,97 @@ ig_sig_t ig_memo_ptr(ig_ctx_t *ctx, ig_memo_ptr_fn fn, void *ud) {
     return h;
 }
 
+/* ==================== Lightweight Reactive String Formatting Memos ==================== */
+
+typedef struct {
+    ig_sig_t      src;
+    ig_val_kind_t kind;
+    bool          has_bool_pair;
+    char          fmt[96];
+    char          alt[64];
+} ig_fmt_memo_t;
+
+static void ig_fmt_memo_copy(char *dst, size_t cap, const char *src) {
+    if (!dst || cap == 0u) return;
+    if (!src) { dst[0] = '\0'; return; }
+    size_t n = strlen(src);
+    if (n >= cap) n = cap - 1u;
+    if (n > 0u) memcpy(dst, src, n);
+    dst[n] = '\0';
+}
+
+static void ig_fmt_memo_run(ig_ctx_t *ctx, ig_str_buf_t *out, void *ud) {
+    ig_fmt_memo_t *m = (ig_fmt_memo_t *)ud;
+    if (!m || !out) return;
+    switch (m->kind) {
+        case IG_VAL_I32: {
+            int32_t v = ig_sig_get_i32(ctx, m->src);
+            ig_str_fmt(out, m->fmt[0] ? m->fmt : "%d", (int)v);
+            break;
+        }
+        case IG_VAL_F32: {
+            float v = ig_sig_get_f32(ctx, m->src);
+            ig_str_fmt(out, m->fmt[0] ? m->fmt : "%.2f", (double)v);
+            break;
+        }
+        case IG_VAL_BOOL: {
+            bool v = ig_sig_get_bool(ctx, m->src);
+            if (m->has_bool_pair) {
+                ig_str_buf_set_cstr(out, v ? m->fmt : m->alt);
+            } else if (m->fmt[0]) {
+                ig_str_fmt(out, m->fmt, v ? "true" : "false");
+            } else {
+                ig_str_buf_set_cstr(out, v ? "true" : "false");
+            }
+            break;
+        }
+        case IG_VAL_STR: {
+            const char *s = ig_sig_get_str(ctx, m->src);
+            if (m->fmt[0]) ig_str_fmt(out, m->fmt, s ? s : "");
+            else           ig_str_buf_set_cstr(out, s ? s : "");
+            break;
+        }
+        default:
+            ig_str_buf_set_cstr(out, "");
+            break;
+    }
+}
+
+static ig_sig_t ig_fmt_memo_create(ig_ctx_t *ctx, ig_sig_t src_sig, ig_val_kind_t kind,
+                                   const char *fmt, const char *alt, bool bool_pair) {
+    if (!ctx || !ig_sig_is_alive(ctx, src_sig)) return IG_SIG_NULL;
+    ig_fmt_memo_t *m = (ig_fmt_memo_t *)ig_scope_alloc(ctx, sizeof(ig_fmt_memo_t));
+    if (!m) return IG_SIG_NULL;
+    m->src           = src_sig;
+    m->kind          = kind;
+    m->has_bool_pair = bool_pair;
+    ig_fmt_memo_copy(m->fmt, sizeof(m->fmt), fmt);
+    ig_fmt_memo_copy(m->alt, sizeof(m->alt), alt);
+    return ig_memo_str(ctx, ig_fmt_memo_run, m);
+}
+
+ig_sig_t ig_memo_fmt_i32(ig_ctx_t *ctx, ig_sig_t i32_sig, const char *fmt) {
+    return ig_fmt_memo_create(ctx, i32_sig, IG_VAL_I32, fmt, NULL, false);
+}
+
+ig_sig_t ig_memo_fmt_f32(ig_ctx_t *ctx, ig_sig_t f32_sig, const char *fmt) {
+    return ig_fmt_memo_create(ctx, f32_sig, IG_VAL_F32, fmt, NULL, false);
+}
+
+ig_sig_t ig_memo_fmt_bool(ig_ctx_t *ctx, ig_sig_t bool_sig,
+                          const char *true_str, const char *false_str) {
+    return ig_fmt_memo_create(ctx, bool_sig, IG_VAL_BOOL,
+                              true_str ? true_str : "true",
+                              false_str ? false_str : "false", true);
+}
+
+ig_sig_t ig_fmt_sig(ig_ctx_t *ctx, ig_sig_t src_sig, const char *fmt) {
+    uint32_t sidx = 0u;
+    if (!ig_sig_resolve(ctx, src_sig, &sidx)) return IG_SIG_NULL;
+    ig_val_kind_t k = (ig_val_kind_t)ctx->sigs.kind[sidx];
+    return ig_fmt_memo_create(ctx, src_sig, k, fmt, NULL, false);
+}
+
 /* ==================== Getters & Setters ==================== */
 
 bool ig_sig_get_bool(ig_ctx_t *ctx, ig_sig_t sig) {
@@ -1538,6 +1629,37 @@ ig_effect_t ig_bind_rotate(ig_ctx_t *ctx, ig_node_t node, ig_sig_t sig)      { r
 ig_effect_t ig_bind_width_rem(ig_ctx_t *ctx, ig_node_t node, ig_sig_t sig)   { return ig_bind_create(ctx, node, sig, IG_BIND_W_REM); }
 ig_effect_t ig_bind_height_rem(ig_ctx_t *ctx, ig_node_t node, ig_sig_t sig)  { return ig_bind_create(ctx, node, sig, IG_BIND_H_REM); }
 ig_effect_t ig_bind_visible(ig_ctx_t *ctx, ig_node_t node, ig_sig_t sig)     { return ig_bind_create(ctx, node, sig, IG_BIND_VISIBLE); }
+
+typedef struct {
+    ig_node_t node;
+    ig_sig_t  sig;
+} ig_icon_bind_t;
+
+static void ig_bind_icon_run(ig_ctx_t *ctx, void *ud) {
+    ig_icon_bind_t *b = (ig_icon_bind_t *)ud;
+    if (!b || !ig_node_is_alive(ctx, b->node)) return;
+    ig_icon_t ic = (ig_icon_t)ig_sig_get_i32(ctx, b->sig);
+    uint32_t idx = 0u;
+    if (!ig_node_resolve(ctx, b->node, &idx)) return;
+    ig_node_content_t *c = ig_node_content_ensure(ctx, idx);
+    if (!c) return;
+    if (c->icon != ic) {
+        c->icon = ic;
+        c->vec_path_gen++;
+        c->vec_cache_valid = false;
+        ig_node_mark_dirty(ctx, b->node, IG_DIRTY_PAINT);
+    }
+}
+
+ig_effect_t ig_bind_icon(ig_ctx_t *ctx, ig_node_t node, ig_sig_t i32_sig) {
+    if (!ctx || !ig_node_is_alive(ctx, node) || ig_node_kind(ctx, node) != IG_NODE_ICON ||
+        !ig_sig_is_alive(ctx, i32_sig)) return IG_EFFECT_NULL;
+    ig_icon_bind_t *b = (ig_icon_bind_t *)ig_scope_alloc(ctx, sizeof(ig_icon_bind_t));
+    if (!b) return IG_EFFECT_NULL;
+    b->node = node;
+    b->sig  = i32_sig;
+    return ig_effect_create(ctx, ig_bind_icon_run, b);
+}
 
 /* ==================== Solid-Style Control Flow: IG_SHOW ==================== */
 

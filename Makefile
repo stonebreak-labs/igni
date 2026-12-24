@@ -51,6 +51,10 @@ TEST_IMAGES_CLANG    := $(BIN_DIR)/test_images_clang
 TEST_IMAGES_MUSL     := $(BIN_DIR)/test_images_musl
 TEST_IMAGES_ASAN     := $(BIN_DIR)/test_images_asan
 TEST_IMAGES_VK_BIN   := $(BIN_DIR)/test_images_vk
+TEST_DG_BIN          := $(BIN_DIR)/test_datagrid_async
+TEST_DG_CLANG        := $(BIN_DIR)/test_datagrid_async_clang
+TEST_DG_MUSL         := $(BIN_DIR)/test_datagrid_async_musl
+TEST_DG_ASAN         := $(BIN_DIR)/test_datagrid_async_asan
 BENCH_M1_BIN         := $(BIN_DIR)/bench_m1_core
 
 CORE_HEADERS := \
@@ -76,6 +80,8 @@ CORE_HEADERS := \
 	include/igni/core/ig_shader.h \
 	include/igni/core/ig_shader_transpile.h \
 	include/igni/core/ig_components.h \
+	include/igni/core/ig_datagrid.h \
+	include/igni/core/ig_resource.h \
 	include/igni/core/ig_find.h \
 	include/igni/core/ig_router.h \
 	include/igni/core/ig_trace.h \
@@ -102,6 +108,8 @@ CORE_SRCS := \
 	src/core/ig_shader.c \
 	src/core/ig_shader_transpile.c \
 	src/core/ig_components.c \
+	src/core/ig_datagrid.c \
+	src/core/ig_resource.c \
 	src/core/ig_find.c \
 	src/core/ig_shader_playground.c \
 	src/core/ig_router.c \
@@ -128,7 +136,7 @@ WASM_OPT_FLAGS   := -Oz --enable-bulk-memory --enable-sign-ext --enable-nontrapp
         wasm wasm-hello wasm-m2 wasm-m3 wasm-site wasm-sdk-objs studio-sdk \
         test-m1 bench-m1 check-m1 check-fast check-explore \
         check-explore-hello check-explore-notes check-explore-sysmon check-explore-site \
-        m2 test-m2 test-wayland-layer test-m3 test-m3-unit test-m3-journeys test-find test-os-plumbing test-images \
+        m2 test-m2 test-wayland-layer test-m3 test-m3-unit test-m3-journeys test-find test-os-plumbing test-images test-datagrid-async \
         test-m4 test-m10 pkgconfig install check clean clean-core
 
 all: core tools examples $(FULL_LIB) pkgconfig
@@ -1021,6 +1029,25 @@ test-images: $(TEST_IMAGES_BIN) $(TEST_IMAGES_CLANG) $(TEST_IMAGES_MUSL) $(TEST_
 	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 ./$(TEST_IMAGES_ASAN)
 	./$(TEST_IMAGES_VK_BIN)
 
+# ── Phase 2A-1: Zero-Churn Reactive DataGrid, Async Resource & DX Suite ──────
+$(TEST_DG_BIN): tests/test_datagrid_async.c $(GCC_CORE_LIB) $(CORE_HEADERS) | $(BIN_DIR)
+	gcc $(STRICT_C11) $(OPT) -Iinclude -Iinclude/igni/core $< $(GCC_CORE_LIB) -o $@ -lm
+
+$(TEST_DG_CLANG): tests/test_datagrid_async.c $(CLANG_CORE_LIB) $(CORE_HEADERS) | $(BIN_DIR)
+	$(CLANG) $(STRICT_C11) $(OPT) -Iinclude -Iinclude/igni/core $< $(CLANG_CORE_LIB) -o $@ -lm
+
+$(TEST_DG_MUSL): tests/test_datagrid_async.c $(MUSL_CORE_OBJ) $(CORE_HEADERS) | $(BIN_DIR)
+	$(MUSL_CC) $(STRICT_C11) -O2 -static -Iinclude -Iinclude/igni/core $< $(MUSL_CORE_OBJ) -o $@ -lm
+
+$(TEST_DG_ASAN): tests/test_datagrid_async.c $(ASAN_CORE_OBJ) $(CORE_HEADERS) | $(BIN_DIR)
+	$(CLANG) $(ASAN_CFLAGS) $< $(ASAN_CORE_OBJ) -o $@ -lm
+
+test-datagrid-async: $(TEST_DG_BIN) $(TEST_DG_CLANG) $(TEST_DG_MUSL) $(TEST_DG_ASAN)
+	./$(TEST_DG_BIN)
+	./$(TEST_DG_CLANG)
+	./$(TEST_DG_MUSL)
+	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 ./$(TEST_DG_ASAN)
+
 # ── Freestanding wasm32 Showcases (WebGPU WGSL + WebGL2 GLSL ES 3.00) ────────
 WASM_HELLO_OUT := site/igni_hello.wasm
 WASM_M2_OUT    := site/igni_m2.wasm
@@ -1151,6 +1178,11 @@ ig_win_resize|\
 ig_theme_commit_pending|ig_theme_set_loader|ig_theme_load_with|ig_theme_init_defaults|\
 ig_find_primary_scroll_y|ig_find_primary_scroll_rec|\
 ig_win_tooltips_peek|ig_tooltip_is_visible|ig_tooltip_active_text|ig_tooltip_active_rect|ig_tooltip_active_target|\
+ig_build_button_dispatch_|ig_build_icon_button_dispatch_|ig_build_table_dispatch_|\
+ig_build_table|ig_table_set_cell_sig|\
+ig_build_data_grid|ig_data_grid_.*|\
+ig_resource_.*|ig_build_skeleton|ig_build_spinner|ig_build_alert|ig_build_empty_state|\
+ig_memo_fmt_.*|ig_fmt_sig|ig_doc_create_in_scope|ig_bind_icon|\
 ig_vec_tessellate_fill|ig_vec_tessellate_stroke\
 )$$)
 
@@ -1253,7 +1285,7 @@ LINT_FAST_FILES := \
 	examples/hello_app/main.c examples/sysmon/main.c examples/notes/main.c \
 	$(SITE_SRCS)
 
-check-fast: core $(NATIVE_LIB) tools $(SITE_APP_BIN) $(TEST_M1_BIN) $(TEST_WASM_ALLOC_BIN) $(BENCH_M1_BIN) $(TEST_M3_BIN) $(TEST_FIND_BIN) $(TEST_OS_BIN) $(TEST_OS_NATIVE_BIN) $(TEST_IMAGES_BIN)
+check-fast: core $(NATIVE_LIB) tools $(SITE_APP_BIN) $(TEST_M1_BIN) $(TEST_WASM_ALLOC_BIN) $(BENCH_M1_BIN) $(TEST_M3_BIN) $(TEST_FIND_BIN) $(TEST_OS_BIN) $(TEST_OS_NATIVE_BIN) $(TEST_IMAGES_BIN) $(TEST_DG_BIN)
 	./$(TEST_M1_BIN)
 	./$(TEST_WASM_ALLOC_BIN)
 	./$(BENCH_M1_BIN) --check-budgets
@@ -1262,6 +1294,7 @@ check-fast: core $(NATIVE_LIB) tools $(SITE_APP_BIN) $(TEST_M1_BIN) $(TEST_WASM_
 	./$(TEST_OS_BIN)
 	./$(TEST_OS_NATIVE_BIN)
 	./$(TEST_IMAGES_BIN)
+	./$(TEST_DG_BIN)
 	./$(IGNI_BIN) lint $(LINT_FAST_FILES)
 	./$(IGNI_BIN) doctor --check-drift
 	./$(IGNI_BIN) verify --bin ./$(SITE_APP_BIN) \
@@ -1284,7 +1317,7 @@ check-explore-site: $(IGNI_BIN) $(SITE_APP_BIN)
 
 check-explore: check-explore-hello check-explore-notes check-explore-sysmon check-explore-site
 
-check: check-m1 test-m2 test-m3 test-find test-os-plumbing test-images test-m4 test-m10 check-explore wasm
+check: check-m1 test-m2 test-m3 test-find test-os-plumbing test-images test-datagrid-async test-m4 test-m10 check-explore wasm
 
 clean-core:
 	rm -rf $(GCC_DIR) $(CLANG_DIR) $(MUSL_DIR) $(ASAN_DIR) $(CORE_LIB) \
@@ -1293,7 +1326,8 @@ clean-core:
 		$(TEST_FIND_BIN) $(TEST_FIND_CLANG) $(TEST_FIND_MUSL) $(TEST_FIND_ASAN) \
 		$(TEST_OS_BIN) $(TEST_OS_CLANG) $(TEST_OS_MUSL) $(TEST_OS_ASAN) \
 		$(TEST_OS_NATIVE_BIN) $(TEST_OS_NATIVE_ASAN) \
-		$(TEST_IMAGES_BIN) $(TEST_IMAGES_CLANG) $(TEST_IMAGES_MUSL) $(TEST_IMAGES_ASAN) $(TEST_IMAGES_VK_BIN)
+		$(TEST_IMAGES_BIN) $(TEST_IMAGES_CLANG) $(TEST_IMAGES_MUSL) $(TEST_IMAGES_ASAN) $(TEST_IMAGES_VK_BIN) \
+		$(TEST_DG_BIN) $(TEST_DG_CLANG) $(TEST_DG_MUSL) $(TEST_DG_ASAN)
 
 clean:
 	rm -rf $(BUILD_DIR) $(BIN_DIR)

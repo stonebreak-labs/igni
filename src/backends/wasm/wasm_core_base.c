@@ -20,6 +20,8 @@
 #include "../../core/ig_shader.c"
 #include "../../core/ig_shader_transpile.c"
 #include "../../core/ig_components.c"
+#include "../../core/ig_datagrid.c"
+#include "../../core/ig_resource.c"
 #include "../../core/ig_find.c"
 #include "../../core/ig_shader_playground.c"
 #include "../../core/ig_router.c"

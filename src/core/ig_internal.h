@@ -928,6 +928,10 @@ struct ig_ctx {
 
     /* Optional Core-First Find-in-Page Service (NULL when unused: dead-code strips ig_find.c!) */
     void                *find_head;
+    /* Optional Reactive Table Runtime List (NULL when unused: dead-code strips ig_table!) */
+    void                *table_head;
+    /* Monotonic ID counter for scope-owned async resources (ig_resource.c) */
+    uint64_t             next_res_id;
     void               (*find_pre_compile)(ig_ctx_t *ctx, ig_win_t win);
     void               (*find_emit_highlights)(ig_ctx_t *ctx, uint32_t node_idx, ig_render_plan_t *plan);
     bool               (*find_has_win)(const ig_ctx_t *ctx, ig_win_t win);

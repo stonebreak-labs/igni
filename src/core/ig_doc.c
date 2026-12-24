@@ -465,6 +465,40 @@ ig_doc_t ig_doc_create(ig_ctx_t *ctx, const char *initial_utf8) {
     return handle;
 }
 
+typedef struct {
+    ig_ctx_t   *ctx;
+    ig_doc_t    doc;
+    ig_alloc_t  alloc;
+} ig_doc_scoped_cleanup_t;
+
+static void ig_doc_scoped_cleanup_fn(void *ud) {
+    ig_doc_scoped_cleanup_t *c = (ig_doc_scoped_cleanup_t *)ud;
+    if (!c) return;
+    ig_ctx_t   *ctx = c->ctx;
+    ig_doc_t    doc = c->doc;
+    ig_alloc_t  a   = c->alloc;
+    ig_mem_free(&a, c);
+    if (ctx && ig_doc_is_alive(ctx, doc)) {
+        ig_doc_destroy(ctx, doc);
+    }
+}
+
+ig_doc_t ig_doc_create_in_scope(ig_ctx_t *ctx, const char *initial_utf8) {
+    if (!ctx) return IG_DOC_NULL;
+    ig_doc_t doc = ig_doc_create(ctx, initial_utf8);
+    if (ig_doc_is_null(doc)) return doc;
+    ig_doc_scoped_cleanup_t *c = (ig_doc_scoped_cleanup_t *)ig_mem_calloc(&ctx->alloc, 1u, sizeof(*c));
+    if (!c) {
+        ig_doc_destroy(ctx, doc);
+        return IG_DOC_NULL;
+    }
+    c->ctx   = ctx;
+    c->doc   = doc;
+    c->alloc = ctx->alloc;
+    ig_on_cleanup(ctx, ig_doc_scoped_cleanup_fn, c);
+    return doc;
+}
+
 void ig_doc_destroy(ig_ctx_t *ctx, ig_doc_t doc) {
     uint32_t idx = 0u;
     ig_doc_rec_t *d = ig_doc_resolve(ctx, doc, &idx);

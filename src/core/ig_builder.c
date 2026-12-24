@@ -479,7 +479,7 @@ static void ig_btn_guarded_click(ig_ev_t *ev, void *ud) {
     rt->on_click(ev, rt->ud);
 }
 
-ig_node_t ig_build_button(ig_ctx_t *ctx, const ig_btn_t *spec) {
+ig_node_t ig_build_button_plain_(ig_ctx_t *ctx, const ig_btn_t *spec) {
     ig_node_t node = ig_attach_new(ctx, IG_NODE_BOX);
     if (ig_node_is_null(node)) return node;
 
@@ -557,6 +557,18 @@ ig_node_t ig_build_button(ig_ctx_t *ctx, const ig_btn_t *spec) {
     }
     ctx->build_last = node;
     return node;
+}
+
+ig_node_t ig_build_button(ig_ctx_t *ctx, const ig_btn_t *spec) {
+    if (!spec || ig_sig_is_null(spec->icon_sig)) {
+        return ig_build_button_plain_(ctx, spec);
+    }
+    ig_btn_t copy = *spec;
+    ig_icon_t ic = (ig_icon_t)ig_sig_get_i32(ctx, spec->icon_sig);
+    copy.icon = (ic != IG_ICON_NONE) ? ic : IG_ICON_PLUS;
+    ig_node_t btn = ig_build_button_plain_(ctx, &copy);
+    ig_bind_icon(ctx, ig_node_first_child(ctx, btn), spec->icon_sig);
+    return btn;
 }
 
 typedef struct {
