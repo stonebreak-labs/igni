@@ -12,6 +12,7 @@
  *              [--force] [--verbose] [--json] [-- app_args...]
  */
 #define _POSIX_C_SOURCE 200809L
+#define _XOPEN_SOURCE   700
 
 #include "igni_cmds.h"
 
@@ -20,6 +21,7 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <netinet/in.h>
 #include <signal.h>
 #include <stdbool.h>
@@ -40,11 +42,10 @@
 #define BLD_PATH_CAP    1024u
 
 typedef enum {
-    BLD_MODE_NATIVE = 0,
-    BLD_MODE_RELEASE,
-    BLD_MODE_MOD,
-    BLD_MODE_WASM
-} bld_mode_t;
+    BLD_TARGET_NATIVE = 0,
+    BLD_TARGET_MOD,
+    BLD_TARGET_WASM
+} bld_target_t;
 
 typedef struct {
     char  *items[BLD_MAX_ARGS];
@@ -59,25 +60,34 @@ typedef struct {
 typedef struct {
     char root[BLD_PATH_CAP];
     char inc_dir[BLD_PATH_CAP];
+    char build_inc[BLD_PATH_CAP];
     char lib_file[BLD_PATH_CAP];
-    char wasm_obj_dir[BLD_PATH_CAP];
+    char wb_ui_obj[BLD_PATH_CAP];
+    char wb_ui_src[BLD_PATH_CAP];
+    char wasm_dev_dir[BLD_PATH_CAP];
+    char wasm_lto_dir[BLD_PATH_CAP];
+    char wasm_dev_pic[BLD_PATH_CAP];
+    char wasm_lto_pic[BLD_PATH_CAP];
     char wasm_libc_inc[BLD_PATH_CAP];
     char wasm_host_js[BLD_PATH_CAP];
     char wasm_shaders_dir[BLD_PATH_CAP];
-    bool wasm_uses_lto;
     bool from_pkg_config;
 } bld_sdk_t;
 
 typedef struct {
-    const char *input_path;
-    const char *out_path;
-    const char *sdk_override;
-    bld_mode_t  mode;
-    bool        force;
-    bool        verbose;
-    bool        json;
-    int         port;
-    bool        serve_once;
+    const char  *input_path;
+    const char  *out_path;
+    const char  *sdk_override;
+    const char  *exports_file;
+    const char  *extra_incs[16];
+    size_t       extra_inc_count;
+    bld_target_t target;
+    bool         release;
+    bool         force;
+    bool         verbose;
+    bool         json;
+    int          port;
+    bool         serve_once;
 } bld_opts_t;
 
 typedef struct {
@@ -88,6 +98,8 @@ typedef struct {
     char   app_name[128];
     char   error[512];
     uint32_t shaders_compiled;
+    uint32_t chunks_built;
+    uint32_t chunks_skipped;
     double elapsed_ms;
     bld_argv_t last_cmd;
 } bld_result_t;
@@ -270,10 +282,41 @@ static bool bld_find_in_path(const char *prog, char *out, size_t cap) {
     return false;
 }
 
+static uint8_t *bld_read_file_all(const char *path, size_t max_bytes, size_t *out_len) {
+    if (out_len) *out_len = 0u;
+    FILE *fp = fopen(path, "rb");
+    if (!fp) return NULL;
+    if (fseek(fp, 0, SEEK_END) != 0) { fclose(fp); return NULL; }
+    long sz = ftell(fp);
+    if (sz < 0L || (size_t)sz > max_bytes) { fclose(fp); return NULL; }
+    rewind(fp);
+    uint8_t *buf = (uint8_t *)malloc((size_t)sz + 1u);
+    if (!buf) { fclose(fp); return NULL; }
+    size_t rd = (sz > 0L) ? fread(buf, 1u, (size_t)sz, fp) : 0u;
+    fclose(fp);
+    buf[rd] = '\0';
+    if (out_len) *out_len = rd;
+    return buf;
+}
+
+static bool bld_file_contains(const char *path, const char *needle) {
+    size_t len = 0u;
+    uint8_t *buf = bld_read_file_all(path, 2u * 1024u * 1024u, &len);
+    if (!buf) return false;
+    bool found = (strstr((const char *)buf, needle) != NULL);
+    free(buf);
+    return found;
+}
+
 static bool bld_copy_file(const char *src, const char *dst) {
-    int64_t ms = bld_mtime_ns(src);
-    int64_t md = bld_mtime_ns(dst);
-    if (ms > 0 && md >= ms) return true;
+    struct stat ss, sd;
+    if (stat(src, &ss) != 0) return false;
+    if (stat(dst, &sd) == 0) {
+        if (ss.st_dev == sd.st_dev && ss.st_ino == sd.st_ino) return true;
+        int64_t ms = (int64_t)ss.st_mtim.tv_sec * 1000000000LL + (int64_t)ss.st_mtim.tv_nsec;
+        int64_t md = (int64_t)sd.st_mtim.tv_sec * 1000000000LL + (int64_t)sd.st_mtim.tv_nsec;
+        if (md >= ms) return true;
+    }
     FILE *fi = fopen(src, "rb");
     if (!fi) return false;
     FILE *fo = fopen(dst, "wb");
@@ -418,6 +461,9 @@ static bool bld_try_sdk_dir(const char *dir, bld_sdk_t *sdk) {
     snprintf(sdk->inc_dir, sizeof(sdk->inc_dir), "%.900s/include", dir);
 
     char cand[BLD_PATH_CAP];
+    snprintf(cand, sizeof(cand), "%.900s/build", dir);
+    if (bld_dir_exists(cand)) snprintf(sdk->build_inc, sizeof(sdk->build_inc), "%s", cand);
+
     snprintf(cand, sizeof(cand), "%.900s/build/libigni.a", dir);
     if (bld_file_exists(cand)) {
         snprintf(sdk->lib_file, sizeof(sdk->lib_file), "%s", cand);
@@ -426,19 +472,37 @@ static bool bld_try_sdk_dir(const char *dir, bld_sdk_t *sdk) {
         if (bld_file_exists(cand)) snprintf(sdk->lib_file, sizeof(sdk->lib_file), "%s", cand);
     }
 
-    /* Locate WASM SDK objects & libc headers */
-    static const char *const k_wasm_dirs[3] = {
-        "build/wasm/sdk", "share/igni/wasm", "build/wasm"
+    static const char *const k_wb_objs[4] = {
+        "build/ig_workbench_ui.o",
+        "build/clang/tools/ig_workbench_ui.o",
+        "build/gcc/tools/ig_workbench_ui.o",
+        "lib/ig_workbench_ui.o"
     };
-    for (int i = 0; i < 3; i++) {
-        char probe[BLD_PATH_CAP];
-        snprintf(probe, sizeof(probe), "%.800s/%s/wasm_core_unity.o", dir, k_wasm_dirs[i]);
-        if (bld_file_exists(probe)) {
-            snprintf(sdk->wasm_obj_dir, sizeof(sdk->wasm_obj_dir), "%.800s/%s", dir, k_wasm_dirs[i]);
-            sdk->wasm_uses_lto = (i == 2);
+    for (int i = 0; i < 4; i++) {
+        snprintf(cand, sizeof(cand), "%.850s/%s", dir, k_wb_objs[i]);
+        if (bld_file_exists(cand)) { snprintf(sdk->wb_ui_obj, sizeof(sdk->wb_ui_obj), "%s", cand); break; }
+    }
+    snprintf(cand, sizeof(cand), "%.850s/src/workbench/ig_workbench_ui.c", dir);
+    if (bld_file_exists(cand)) snprintf(sdk->wb_ui_src, sizeof(sdk->wb_ui_src), "%s", cand);
+
+    /* Locate non-LTO WASM SDK objects & LTO WASM objects + optional PIC archives */
+    static const char *const k_dev_dirs[2] = { "build/wasm/sdk", "share/igni/wasm" };
+    for (int i = 0; i < 2; i++) {
+        snprintf(cand, sizeof(cand), "%.800s/%s/wasm_core_unity.o", dir, k_dev_dirs[i]);
+        if (bld_file_exists(cand)) {
+            snprintf(sdk->wasm_dev_dir, sizeof(sdk->wasm_dev_dir), "%.800s/%s", dir, k_dev_dirs[i]);
+            snprintf(cand, sizeof(cand), "%.850s/libigni_wasm_pic.a", sdk->wasm_dev_dir);
+            if (bld_file_exists(cand)) snprintf(sdk->wasm_dev_pic, sizeof(sdk->wasm_dev_pic), "%s", cand);
             break;
         }
     }
+    snprintf(cand, sizeof(cand), "%.800s/build/wasm/wasm_core_unity.o", dir);
+    if (bld_file_exists(cand)) {
+        snprintf(sdk->wasm_lto_dir, sizeof(sdk->wasm_lto_dir), "%.800s/build/wasm", dir);
+        snprintf(cand, sizeof(cand), "%.850s/libigni_wasm_pic.a", sdk->wasm_lto_dir);
+        if (bld_file_exists(cand)) snprintf(sdk->wasm_lto_pic, sizeof(sdk->wasm_lto_pic), "%s", cand);
+    }
+
     snprintf(cand, sizeof(cand), "%.850s/src/backends/wasm/wasm_libc/stdint.h", dir);
     if (bld_file_exists(cand)) {
         snprintf(sdk->wasm_libc_inc, sizeof(sdk->wasm_libc_inc), "%.850s/src/backends/wasm/wasm_libc", dir);
@@ -556,7 +620,34 @@ static int64_t bld_max_hdr_mtime(const char *dir) {
     return best;
 }
 
-static bool bld_discover_sources(const char *input, char *proj_dir, size_t proj_cap,
+static bool bld_dir_headers_contain(const char *dir, const char *needle) {
+    DIR *dp = opendir(dir);
+    if (!dp) return false;
+    struct dirent *de;
+    bool hit = false;
+    while (!hit && (de = readdir(dp)) != NULL) {
+        if (de->d_name[0] == '.' || !bld_has_ext(de->d_name, ".h")) continue;
+        char full[BLD_PATH_CAP];
+        int n = snprintf(full, sizeof(full), "%s/%s", dir, de->d_name);
+        if (n > 0 && (size_t)n < sizeof(full) && bld_file_contains(full, needle)) hit = true;
+    }
+    closedir(dp);
+    return hit;
+}
+
+static bool bld_project_uses_workbench(const char *proj_dir, const bld_paths_t *srcs) {
+    static const char *const k_inc = "igni/workbench/ig_workbench.h";
+    for (size_t i = 0u; i < srcs->count; i++) {
+        if (bld_file_contains(srcs->items[i], k_inc)) return true;
+    }
+    if (bld_dir_headers_contain(proj_dir, k_inc)) return true;
+    char sd[BLD_PATH_CAP];
+    snprintf(sd, sizeof(sd), "%.900s/src", proj_dir);
+    return bld_dir_exists(sd) && bld_dir_headers_contain(sd, k_inc);
+}
+
+static bool bld_discover_sources(const char *input, bld_target_t target,
+                                 char *proj_dir, size_t proj_cap,
                                  char *app_name, size_t name_cap, bld_paths_t *srcs) {
     srcs->count = 0u;
     const char *in = (input && input[0]) ? input : ".";
@@ -572,10 +663,26 @@ static bool bld_discover_sources(const char *input, char *proj_dir, size_t proj_
     while (pl > 1u && proj_dir[pl - 1u] == '/') proj_dir[--pl] = '\0';
     bld_derive_name(proj_dir, app_name, name_cap);
 
-    char main_c[BLD_PATH_CAP];
-    snprintf(main_c, sizeof(main_c), "%s/main.c", proj_dir);
-    if (bld_file_exists(main_c)) {
-        snprintf(srcs->items[srcs->count++], BLD_PATH_CAP, "%s", main_c);
+    if (target == BLD_TARGET_MOD) {
+        bld_paths_t all_c;
+        all_c.count = 0u;
+        bld_scan_ext(proj_dir, ".c", true, &all_c);
+        for (size_t i = 0u; i < all_c.count && srcs->count == 0u; i++) {
+            if (bld_has_ext(all_c.items[i], "_mod.c")) {
+                memcpy(srcs->items[srcs->count++], all_c.items[i], BLD_PATH_CAP);
+            }
+        }
+        for (size_t i = 0u; i < all_c.count && srcs->count == 0u; i++) {
+            if (bld_file_contains(all_c.items[i], "ig_workbench_entry")) {
+                memcpy(srcs->items[srcs->count++], all_c.items[i], BLD_PATH_CAP);
+            }
+        }
+    } else {
+        char main_c[BLD_PATH_CAP];
+        snprintf(main_c, sizeof(main_c), "%s/main.c", proj_dir);
+        if (bld_file_exists(main_c)) {
+            snprintf(srcs->items[srcs->count++], BLD_PATH_CAP, "%s", main_c);
+        }
     }
     char src_dir[BLD_PATH_CAP];
     snprintf(src_dir, sizeof(src_dir), "%s/src", proj_dir);
@@ -590,7 +697,8 @@ static bool bld_discover_sources(const char *input, char *proj_dir, size_t proj_
 
 /* ==================== Built-In Single-Source Shader Auto-Compile ==================== */
 
-static bool bld_compile_project_shaders(const char *proj_dir, const bld_opts_t *opts,
+static bool bld_compile_project_shaders(const char *proj_dir, const bld_sdk_t *sdk,
+                                        const bld_opts_t *opts,
                                         bool *has_shader_dir, int64_t *max_hdr_m,
                                         uint32_t *compiled_out, char *err_buf, size_t err_cap) {
     *has_shader_dir = false;
@@ -606,13 +714,7 @@ static bool bld_compile_project_shaders(const char *proj_dir, const bld_opts_t *
 
     char out_dir[BLD_PATH_CAP];
     snprintf(out_dir, sizeof(out_dir), "%s/build/shaders", proj_dir);
-    if (!bld_mkdir_p(out_dir)) {
-        snprintf(err_buf, err_cap, "failed to create shader output dir: %.400s", out_dir);
-        return false;
-    }
-    *has_shader_dir = true;
-
-    bool have_glslc = (opts->mode != BLD_MODE_WASM) && bld_find_in_path("glslc", NULL, 0u);
+    bool have_glslc = (opts->target != BLD_TARGET_WASM) && bld_find_in_path("glslc", NULL, 0u);
 
     for (size_t i = 0u; i < frags.count; i++) {
         const char *frag = frags.items[i];
@@ -623,13 +725,32 @@ static bool bld_compile_project_shaders(const char *proj_dir, const bld_opts_t *
         char *dot = strrchr(stem, '.');
         if (dot) *dot = '\0';
 
+        int64_t mf = bld_mtime_ns(frag);
+        /* If repo SDK build/shaders/<stem>.h already exists and is up-to-date, reuse it without shadowing */
+        if (sdk->build_inc[0]) {
+            char sdk_h[BLD_PATH_CAP];
+            snprintf(sdk_h, sizeof(sdk_h), "%.880s/shaders/%.120s.h", sdk->build_inc, stem);
+            int64_t msh = bld_mtime_ns(sdk_h);
+            if (msh >= mf && msh > 0) {
+                if (msh > *max_hdr_m) *max_hdr_m = msh;
+                continue;
+            }
+        }
+
+        if (!*has_shader_dir) {
+            if (!bld_mkdir_p(out_dir)) {
+                snprintf(err_buf, err_cap, "failed to create shader output dir: %.400s", out_dir);
+                return false;
+            }
+            *has_shader_dir = true;
+        }
+
         char pfx[128];
         bld_sanitize_ident(stem, pfx, sizeof(pfx));
 
         char out_h[BLD_PATH_CAP];
         snprintf(out_h, sizeof(out_h), "%.880s/%.120s.h", out_dir, stem);
 
-        int64_t mf = bld_mtime_ns(frag);
         int64_t mh = bld_mtime_ns(out_h);
         if (!opts->force && mh >= mf && mh > 0) {
             if (mh > *max_hdr_m) *max_hdr_m = mh;
@@ -676,6 +797,207 @@ static bool bld_compile_project_shaders(const char *proj_dir, const bld_opts_t *
         if (nh > *max_hdr_m) *max_hdr_m = nh;
     }
     return true;
+}
+
+/* ==================== Incremental .d Depfile & WASM Import Section Parser ==================== */
+
+static bool bld_depfile_uptodate(const char *dep_path, const char *obj_path) {
+    int64_t om = bld_mtime_ns(obj_path);
+    if (om <= 0) return false;
+    size_t len = 0u;
+    uint8_t *raw = bld_read_file_all(dep_path, 2u * 1024u * 1024u, &len);
+    if (!raw) return false;
+
+    const char *p = (const char *)raw;
+    const char *end = p + len;
+    /* Skip target up to unescaped ':' */
+    while (p < end) {
+        if (*p == '\\' && p + 1 < end) { p += 2; continue; }
+        if (*p == ':') { p++; break; }
+        p++;
+    }
+    if (p >= end) { free(raw); return false; }
+
+    bool ok = true;
+    char tok[BLD_PATH_CAP];
+    while (p < end && ok) {
+        while (p < end) {
+            if (*p == '\\' && p + 1 < end && (p[1] == '\n' || (p[1] == '\r' && p + 2 < end && p[2] == '\n'))) {
+                p += (p[1] == '\r') ? 3 : 2;
+            } else if (isspace((unsigned char)*p)) {
+                p++;
+            } else {
+                break;
+            }
+        }
+        if (p >= end) break;
+        size_t n = 0u;
+        while (p < end && !isspace((unsigned char)*p)) {
+            if (*p == '\\' && p + 1 < end && (p[1] == '\n' || p[1] == '\r')) break;
+            if (*p == '\\' && p + 1 < end && (p[1] == ' ' || p[1] == '#' || p[1] == '\\')) p++;
+            else if (*p == '$' && p + 1 < end && p[1] == '$') p++;
+            if (n + 1u < sizeof(tok)) tok[n++] = *p;
+            p++;
+        }
+        tok[n] = '\0';
+        if (n > 0u) {
+            int64_t dm = bld_mtime_ns(tok);
+            if (dm < 0 || dm > om) ok = false;
+        }
+    }
+    free(raw);
+    return ok;
+}
+
+typedef struct {
+    char **items;
+    size_t count;
+    size_t cap;
+} bld_symlist_t;
+
+static void bld_symlist_free(bld_symlist_t *sl) {
+    for (size_t i = 0u; i < sl->count; i++) free(sl->items[i]);
+    free(sl->items);
+    sl->items = NULL;
+    sl->count = sl->cap = 0u;
+}
+
+static bool bld_symlist_add(bld_symlist_t *sl, const char *s, size_t n) {
+    if (!s || n == 0u) return true;
+    for (size_t i = 0u; i < sl->count; i++) {
+        if (strlen(sl->items[i]) == n && memcmp(sl->items[i], s, n) == 0) return true;
+    }
+    if (sl->count >= sl->cap) {
+        size_t nc = sl->cap ? sl->cap * 2u : 64u;
+        char **ni = (char **)realloc(sl->items, nc * sizeof(char *));
+        if (!ni) return false;
+        sl->items = ni;
+        sl->cap   = nc;
+    }
+    char *cp = (char *)malloc(n + 1u);
+    if (!cp) return false;
+    memcpy(cp, s, n);
+    cp[n] = '\0';
+    sl->items[sl->count++] = cp;
+    return true;
+}
+
+static int bld_cmp_cstr_ptr(const void *a, const void *b) {
+    return strcmp(*(const char *const *)a, *(const char *const *)b);
+}
+
+static bool bld_wasm_uleb(const uint8_t *b, size_t len, size_t *pos, uint32_t *out) {
+    uint32_t v = 0u;
+    unsigned sh = 0u;
+    while (*pos < len && sh < 35u) {
+        uint8_t x = b[(*pos)++];
+        if (sh == 28u && (x & 0xF0u) != 0u) return false;
+        v |= (uint32_t)(x & 0x7fu) << sh;
+        if ((x & 0x80u) == 0u) { *out = v; return true; }
+        sh += 7u;
+    }
+    return false;
+}
+
+static bool bld_wasm_skip_limits(const uint8_t *b, size_t len, size_t *pos) {
+    if (*pos >= len) return false;
+    uint8_t fl = b[(*pos)++];
+    uint32_t d = 0u;
+    if (!bld_wasm_uleb(b, len, pos, &d)) return false;
+    return ((fl & 1u) == 0u) || bld_wasm_uleb(b, len, pos, &d);
+}
+
+static bool bld_is_js_host_sym(const char *s, size_t n) {
+    if (n >= 11u && memcmp(s, "ig_wasm_js_", 11u) == 0) return true;
+    if (n >= 10u && memcmp(s, "ig_studio_", 10u) == 0)  return true;
+    static const char *const k_skip[] = {
+        "memory", "__indirect_function_table", "__stack_pointer",
+        "__memory_base", "__table_base",
+        "ig_wasm_sinf", "ig_wasm_cosf", "ig_wasm_atan2f", "ig_wasm_expf", "ig_wasm_powf"
+    };
+    for (size_t i = 0u; i < sizeof(k_skip) / sizeof(k_skip[0]); i++) {
+        if (strlen(k_skip[i]) == n && memcmp(s, k_skip[i], n) == 0) return true;
+    }
+    return false;
+}
+
+static bool bld_wasm_parse_imports(const char *wasm_path, bld_symlist_t *syms) {
+    size_t len = 0u;
+    uint8_t *buf = bld_read_file_all(wasm_path, 32u * 1024u * 1024u, &len);
+    if (!buf || len < 8u || memcmp(buf, "\0asm\1\0\0\0", 8u) != 0) {
+        free(buf);
+        return false;
+    }
+    size_t pos = 8u;
+    bool ok = true;
+    while (pos < len && ok) {
+        uint8_t sec_id = buf[pos++];
+        uint32_t sec_sz = 0u;
+        if (!bld_wasm_uleb(buf, len, &pos, &sec_sz) || sec_sz > len - pos) { ok = false; break; }
+        size_t sec_end = pos + (size_t)sec_sz;
+        if (sec_id == 2u) {
+            uint32_t cnt = 0u;
+            if (!bld_wasm_uleb(buf, sec_end, &pos, &cnt)) { ok = false; break; }
+            for (uint32_t i = 0u; i < cnt && ok; i++) {
+                uint32_t ml = 0u, nl = 0u, idx = 0u;
+                if (!bld_wasm_uleb(buf, sec_end, &pos, &ml) || ml > sec_end - pos) { ok = false; break; }
+                const char *mp = (const char *)(buf + pos); pos += ml;
+                if (!bld_wasm_uleb(buf, sec_end, &pos, &nl) || nl > sec_end - pos) { ok = false; break; }
+                const char *np = (const char *)(buf + pos); pos += nl;
+                if (pos >= sec_end) { ok = false; break; }
+                uint8_t kind = buf[pos++];
+                if (kind == 0u)      ok = bld_wasm_uleb(buf, sec_end, &pos, &idx);
+                else if (kind == 1u) ok = (pos < sec_end) && (++pos, bld_wasm_skip_limits(buf, sec_end, &pos));
+                else if (kind == 2u) ok = bld_wasm_skip_limits(buf, sec_end, &pos);
+                else if (kind == 3u) { ok = (pos + 2u <= sec_end); pos += 2u; }
+                else if (kind == 4u) ok = (pos < sec_end) && (++pos, bld_wasm_uleb(buf, sec_end, &pos, &idx));
+                else ok = false;
+                if (!ok) break;
+                bool is_env = (ml == 3u && memcmp(mp, "env", 3u) == 0 && (kind == 0u || kind == 3u));
+                bool is_got = (ml == 8u && memcmp(mp, "GOT.func", 8u) == 0) ||
+                              (ml == 7u && memcmp(mp, "GOT.mem", 7u) == 0);
+                if ((is_env || is_got) && !bld_is_js_host_sym(np, nl)) {
+                    if (!bld_symlist_add(syms, np, nl)) ok = false;
+                }
+            }
+            break;
+        }
+        pos = sec_end;
+    }
+    free(buf);
+    return ok;
+}
+
+static void bld_symlist_load_file(const char *path, bld_symlist_t *syms) {
+    size_t len = 0u;
+    uint8_t *buf = bld_read_file_all(path, 512u * 1024u, &len);
+    if (!buf) return;
+    const char *p = (const char *)buf;
+    const char *end = p + len;
+    while (p < end) {
+        while (p < end && isspace((unsigned char)*p)) p++;
+        if (p < end && *p == '#') { while (p < end && *p != '\n') p++; continue; }
+        const char *s = p;
+        while (p < end && !isspace((unsigned char)*p)) p++;
+        if (p > s) (void)bld_symlist_add(syms, s, (size_t)(p - s));
+    }
+    free(buf);
+}
+
+static void bld_compute_cache_dir(const bld_sdk_t *sdk, const char *proj_dir,
+                                  const char *app_stem, const char *cfg,
+                                  char *out, size_t cap) {
+    char rp[PATH_MAX], rs[PATH_MAX];
+    bool in_sdk = false;
+    if (sdk->build_inc[0] && realpath(proj_dir, rp) && realpath(sdk->root, rs)) {
+        size_t sl = strlen(rs);
+        if (strncmp(rp, rs, sl) == 0 && (rp[sl] == '/' || rp[sl] == '\0')) in_sdk = true;
+    }
+    if (in_sdk) {
+        snprintf(out, cap, "%.700s/igni_cache/%.120s/%.32s", sdk->build_inc, app_stem, cfg);
+    } else {
+        snprintf(out, cap, "%.700s/build/igni_cache/%.120s/%.32s", proj_dir, app_stem, cfg);
+    }
 }
 
 /* ==================== WASM Asset Staging Helper ==================== */
@@ -765,16 +1087,86 @@ static bool bld_find_wasm_ld(char *prog_out, size_t cap, bool *need_flavor_wasm)
 
 /* ==================== Core Build Engine ==================== */
 
+static void bld_run_wasm_opt(const char *wasm_path) {
+    if (!bld_find_in_path("wasm-opt", NULL, 0u)) return;
+    char opt_tmp[BLD_PATH_CAP];
+    snprintf(opt_tmp, sizeof(opt_tmp), "%.950s.opt", wasm_path);
+    char *oav[] = {
+        (char *)"wasm-opt", (char *)"-Oz",
+        (char *)"--enable-bulk-memory", (char *)"--enable-sign-ext",
+        (char *)"--enable-nontrapping-float-to-int", (char *)"--enable-mutable-globals",
+        (char *)"--enable-multivalue", (char *)"--enable-reference-types",
+        (char *)wasm_path, (char *)"-o", opt_tmp, NULL
+    };
+    if (bld_exec_tool(oav, true, NULL, 0u) == 0) (void)rename(opt_tmp, wasm_path);
+    else (void)unlink(opt_tmp);
+}
+
+static void bld_push_common_incs(bld_argv_t *a, const bld_sdk_t *sdk, const bld_opts_t *opts,
+                                 bool has_sh_dir, const char *build_inc, const char *sh_inc) {
+    if (sdk->inc_dir[0]) {
+        char core_inc[BLD_PATH_CAP];
+        snprintf(core_inc, sizeof(core_inc), "%.900s/igni/core", sdk->inc_dir);
+        bld_argv_push_fmt(a, "-I", sdk->inc_dir);
+        bld_argv_push_fmt(a, "-I", core_inc);
+    }
+    if (sdk->build_inc[0]) bld_argv_push_fmt(a, "-I", sdk->build_inc);
+    if (has_sh_dir) {
+        bld_argv_push_fmt(a, "-I", build_inc);
+        bld_argv_push_fmt(a, "-I", sh_inc);
+    }
+    for (size_t i = 0u; i < opts->extra_inc_count; i++) {
+        bld_argv_push_fmt(a, "-I", opts->extra_incs[i]);
+    }
+}
+
+static int bld_wasm_compile_tu(const char *clang, const char *src, const char *obj, const char *dep,
+                               bool is_chunk, bool release, bool use_lto,
+                               const bld_sdk_t *sdk, const bld_opts_t *opts,
+                               bool has_sh_dir, const char *build_inc, const char *sh_inc,
+                               char *err_buf, size_t err_cap) {
+    bld_argv_t cc;
+    memset(&cc, 0, sizeof(cc));
+    static const char *const k_wcc[] = {
+        "--target=wasm32", "-std=c11",
+        "-ffunction-sections", "-fdata-sections", "-fmerge-all-constants",
+        "-nostdlib", "-fno-builtin", "-ffreestanding"
+    };
+    bld_argv_push(&cc, clang);
+    bld_argv_push_many(&cc, k_wcc, sizeof(k_wcc) / sizeof(k_wcc[0]));
+    bld_argv_push(&cc, release ? "-Oz" : "-O1");
+    if (use_lto) bld_argv_push(&cc, "-flto");
+    if (is_chunk) { bld_argv_push(&cc, "-fPIC"); bld_argv_push(&cc, "-fvisibility=hidden"); }
+    bld_argv_push_fmt(&cc, "-I", sdk->wasm_libc_inc);
+    bld_push_common_incs(&cc, sdk, opts, has_sh_dir, build_inc, sh_inc);
+    bld_argv_push(&cc, "-MMD");
+    bld_argv_push(&cc, "-MF");
+    bld_argv_push(&cc, dep);
+    bld_argv_push(&cc, "-c");
+    bld_argv_push(&cc, src);
+    bld_argv_push(&cc, "-o");
+    bld_argv_push(&cc, obj);
+    if (opts->verbose) bld_argv_print(&cc, stderr);
+    char cerr[512];
+    int rc = bld_exec_tool(cc.items, opts->json, cerr, sizeof(cerr));
+    bld_argv_free(&cc);
+    if (rc != 0) {
+        snprintf(err_buf, err_cap, "wasm compile failed for %.200s%s%.240s",
+                 src, cerr[0] ? ": " : "", cerr);
+    }
+    return rc;
+}
+
 static int bld_run_build(const bld_opts_t *opts, bld_result_t *res) {
     memset(res, 0, sizeof(*res));
     double t0 = bld_now_ms();
 
     char proj_dir[BLD_PATH_CAP];
     bld_paths_t srcs;
-    if (!bld_discover_sources(opts->input_path, proj_dir, sizeof(proj_dir),
+    if (!bld_discover_sources(opts->input_path, opts->target, proj_dir, sizeof(proj_dir),
                               res->app_name, sizeof(res->app_name), &srcs)) {
         snprintf(res->error, sizeof(res->error),
-                 "no C source files found in '%s' (expected main.c, src/*.c, or a .c file)",
+                 "no C source files found in '%s' (expected main.c, *_mod.c, src/*.c, or a .c file)",
                  opts->input_path ? opts->input_path : ".");
         res->elapsed_ms = bld_now_ms() - t0;
         return 1;
@@ -791,12 +1183,12 @@ static int bld_run_build(const bld_opts_t *opts, bld_result_t *res) {
     /* Resolve output path */
     if (opts->out_path && opts->out_path[0]) {
         snprintf(res->out_path, sizeof(res->out_path), "%s", opts->out_path);
-    } else if (opts->mode == BLD_MODE_RELEASE) {
-        snprintf(res->out_path, sizeof(res->out_path), "%.850s/%.120s-release", proj_dir, res->app_name);
-    } else if (opts->mode == BLD_MODE_MOD) {
+    } else if (opts->target == BLD_TARGET_MOD) {
         snprintf(res->out_path, sizeof(res->out_path), "%.850s/%.120s.so", proj_dir, res->app_name);
-    } else if (opts->mode == BLD_MODE_WASM) {
+    } else if (opts->target == BLD_TARGET_WASM) {
         snprintf(res->out_path, sizeof(res->out_path), "%.850s/%.120s.wasm", proj_dir, res->app_name);
+    } else if (opts->release) {
+        snprintf(res->out_path, sizeof(res->out_path), "%.850s/%.120s-release", proj_dir, res->app_name);
     } else {
         snprintf(res->out_path, sizeof(res->out_path), "%.850s/%.120s", proj_dir, res->app_name);
     }
@@ -806,50 +1198,43 @@ static int bld_run_build(const bld_opts_t *opts, bld_result_t *res) {
     /* 1. Auto-compile project .frag shaders if present */
     bool has_sh_dir = false;
     int64_t max_in_m = -1;
-    if (!bld_compile_project_shaders(proj_dir, opts, &has_sh_dir, &max_in_m,
+    if (!bld_compile_project_shaders(proj_dir, &sdk, opts, &has_sh_dir, &max_in_m,
                                      &res->shaders_compiled, res->error, sizeof(res->error))) {
         res->elapsed_ms = bld_now_ms() - t0;
         return 1;
-    }
-
-    /* 2. Incremental timestamp check */
-    for (size_t i = 0u; i < srcs.count; i++) {
-        int64_t m = bld_mtime_ns(srcs.items[i]);
-        if (m > max_in_m) max_in_m = m;
-    }
-    int64_t mh = bld_max_hdr_mtime(proj_dir);
-    if (mh > max_in_m) max_in_m = mh;
-    {
-        char sd[BLD_PATH_CAP];
-        snprintf(sd, sizeof(sd), "%.900s/src", proj_dir);
-        if (bld_dir_exists(sd)) {
-            int64_t ms = bld_max_hdr_mtime(sd);
-            if (ms > max_in_m) max_in_m = ms;
-        }
-    }
-    if ((opts->mode == BLD_MODE_NATIVE || opts->mode == BLD_MODE_RELEASE) && sdk.lib_file[0]) {
-        int64_t ml = bld_mtime_ns(sdk.lib_file);
-        if (ml > max_in_m) max_in_m = ml;
-    }
-
-    int64_t out_m = bld_mtime_ns(res->out_path);
-    if (!opts->force && out_m > 0 && max_in_m > 0 && out_m >= max_in_m) {
-        if (opts->mode == BLD_MODE_WASM) bld_stage_wasm_assets(&sdk, res->out_dir, res->app_name, res->out_path);
-        res->ok         = true;
-        res->skipped    = true;
-        res->elapsed_ms = bld_now_ms() - t0;
-        return 0;
     }
 
     char build_inc[BLD_PATH_CAP], sh_inc[BLD_PATH_CAP];
     snprintf(build_inc, sizeof(build_inc), "%.900s/build", proj_dir);
     snprintf(sh_inc, sizeof(sh_inc), "%.900s/build/shaders", proj_dir);
 
-    /* 3. Execute mode-specific build */
-    if (opts->mode == BLD_MODE_WASM) {
-        if (!sdk.wasm_obj_dir[0] || !sdk.wasm_libc_inc[0]) {
+    /* 2. Freestanding WASM build (automatic chunk discovery, .d depfiles & import parser) */
+    if (opts->target == BLD_TARGET_WASM) {
+        const char *wasm_obj_dir = NULL;
+        const char *pic_lib      = NULL;
+        bool use_lto = false;
+        if (opts->release) {
+            if (sdk.wasm_lto_dir[0]) {
+                wasm_obj_dir = sdk.wasm_lto_dir;
+                use_lto      = true;
+                pic_lib      = sdk.wasm_lto_pic[0] ? sdk.wasm_lto_pic : sdk.wasm_dev_pic;
+            } else if (sdk.wasm_dev_dir[0]) {
+                wasm_obj_dir = sdk.wasm_dev_dir;
+                pic_lib      = sdk.wasm_dev_pic;
+            }
+        } else {
+            if (sdk.wasm_dev_dir[0]) {
+                wasm_obj_dir = sdk.wasm_dev_dir;
+                pic_lib      = sdk.wasm_dev_pic[0] ? sdk.wasm_dev_pic : sdk.wasm_lto_pic;
+            } else if (sdk.wasm_lto_dir[0]) {
+                wasm_obj_dir = sdk.wasm_lto_dir;
+                use_lto      = true;
+                pic_lib      = sdk.wasm_lto_pic;
+            }
+        }
+        if (!wasm_obj_dir || !sdk.wasm_libc_inc[0]) {
             snprintf(res->error, sizeof(res->error),
-                     "WASM SDK objects not found under '%s' (run `make wasm-sdk-objs` or `make wasm` in Igni)",
+                     "WASM SDK objects not found under '%.350s' (run `make wasm-sdk-objs` or `make wasm` in Igni)",
                      sdk.root);
             res->elapsed_ms = bld_now_ms() - t0;
             return 1;
@@ -869,126 +1254,333 @@ static int bld_run_build(const bld_opts_t *opts, bld_result_t *res) {
             return 1;
         }
 
-        char obj_dir[BLD_PATH_CAP];
-        snprintf(obj_dir, sizeof(obj_dir), "%.900s/build/wasm_obj", proj_dir);
-        if (!bld_mkdir_p(obj_dir)) {
-            snprintf(res->error, sizeof(res->error), "failed to create %.400s", obj_dir);
+        /* Derive app_stem from output .wasm filename */
+        char app_stem[128];
+        {
+            const char *b = strrchr(res->out_path, '/');
+            b = b ? b + 1 : res->out_path;
+            snprintf(app_stem, sizeof(app_stem), "%s", b);
+            size_t sl = strlen(app_stem);
+            if (sl > 5u && strcmp(app_stem + sl - 5u, ".wasm") == 0) app_stem[sl - 5u] = '\0';
+        }
+
+        const char *wasm_cfg = opts->release ? "wasm_rel" : "wasm_dev";
+        char cache_dir[BLD_PATH_CAP];
+        bld_compute_cache_dir(&sdk, proj_dir, app_stem, wasm_cfg, cache_dir, sizeof(cache_dir));
+        if (!bld_mkdir_p(cache_dir)) {
+            snprintf(res->error, sizeof(res->error), "failed to create %.400s", cache_dir);
             res->elapsed_ms = bld_now_ms() - t0;
             return 1;
         }
+        /* Detect dev <-> release switches targeting the same output path so outputs re-link cleanly */
+        char prof_file[BLD_PATH_CAP], prof_tag[BLD_PATH_CAP + 48u];
+        {
+            char cache_parent[BLD_PATH_CAP];
+            bld_dirname(cache_dir, cache_parent, sizeof(cache_parent));
+            snprintf(prof_file, sizeof(prof_file), "%.900s/last_profile.txt", cache_parent);
+            snprintf(prof_tag, sizeof(prof_tag), "%s|%s", wasm_cfg, res->out_path);
+        }
+        bool prof_switched = false;
+        {
+            size_t plen = 0u;
+            uint8_t *oldp = bld_read_file_all(prof_file, 2048u, &plen);
+            if (!oldp || plen != strlen(prof_tag) || memcmp(oldp, prof_tag, plen) != 0) {
+                prof_switched = true;
+            }
+            free(oldp);
+        }
 
+        /* 2a. Auto-discover & incrementally build chunk sources */
+        bld_paths_t chunk_srcs;
+        chunk_srcs.count = 0u;
+        {
+            char chunks_src_dir[BLD_PATH_CAP];
+            snprintf(chunks_src_dir, sizeof(chunks_src_dir), "%.900s/chunks", proj_dir);
+            if (bld_dir_exists(chunks_src_dir)) bld_scan_ext(chunks_src_dir, ".c", true, &chunk_srcs);
+        }
+
+        bld_paths_t chunk_wasms;
+        chunk_wasms.count = 0u;
+        bool has_chunks = (chunk_srcs.count > 0u);
+        if (has_chunks) {
+            char chunks_out_dir[BLD_PATH_CAP];
+            snprintf(chunks_out_dir, sizeof(chunks_out_dir), "%.900s/chunks", res->out_dir);
+            if (!bld_mkdir_p(chunks_out_dir)) {
+                snprintf(res->error, sizeof(res->error), "failed to create %.400s", chunks_out_dir);
+                res->elapsed_ms = bld_now_ms() - t0;
+                return 1;
+            }
+            int64_t pic_m = (pic_lib && pic_lib[0]) ? bld_mtime_ns(pic_lib) : -1;
+            bool chunk_lto = opts->release && use_lto;
+
+            for (size_t i = 0u; i < chunk_srcs.count; i++) {
+                const char *csrc = chunk_srcs.items[i];
+                const char *cb = strrchr(csrc, '/');
+                cb = cb ? cb + 1 : csrc;
+                char cstem[128];
+                snprintf(cstem, sizeof(cstem), "%s", cb);
+                char *dot = strrchr(cstem, '.');
+                if (dot) *dot = '\0';
+                const char *cname = (strncmp(cstem, "chunk_", 6u) == 0 && cstem[6]) ? (cstem + 6) : cstem;
+
+                char c_obj[BLD_PATH_CAP], c_dep[BLD_PATH_CAP], c_wasm[BLD_PATH_CAP];
+                snprintf(c_obj, sizeof(c_obj), "%.850s/chunk_%.120s.o", cache_dir, cname);
+                snprintf(c_dep, sizeof(c_dep), "%.850s/chunk_%.120s.d", cache_dir, cname);
+                snprintf(c_wasm, sizeof(c_wasm), "%.780s/%.100s_%.100s.wasm", chunks_out_dir, app_stem, cname);
+                snprintf(chunk_wasms.items[chunk_wasms.count++], BLD_PATH_CAP, "%s", c_wasm);
+
+                bool obj_rebuilt = false;
+                if (opts->force || !bld_depfile_uptodate(c_dep, c_obj)) {
+                    int rc = bld_wasm_compile_tu(clang, csrc, c_obj, c_dep, true, opts->release, chunk_lto,
+                                                 &sdk, opts, has_sh_dir, build_inc, sh_inc,
+                                                 res->error, sizeof(res->error));
+                    if (rc != 0) { res->elapsed_ms = bld_now_ms() - t0; return rc; }
+                    obj_rebuilt = true;
+                }
+                int64_t cm = bld_mtime_ns(c_wasm);
+                int64_t om = bld_mtime_ns(c_obj);
+                if (!opts->force && !prof_switched && !obj_rebuilt && cm > 0 && cm >= om && (pic_m <= 0 || cm >= pic_m)) {
+                    res->chunks_skipped++;
+                    continue;
+                }
+
+                bld_argv_t cld;
+                memset(&cld, 0, sizeof(cld));
+                static const char *const k_cld[] = {
+                    "--experimental-pic", "--shared", "--no-entry", "--allow-undefined",
+                    "--gc-sections", "--strip-all"
+                };
+                bld_argv_push(&cld, wasm_ld);
+                if (need_flavor) { bld_argv_push(&cld, "-flavor"); bld_argv_push(&cld, "wasm"); }
+                bld_argv_push_many(&cld, k_cld, sizeof(k_cld) / sizeof(k_cld[0]));
+                if (opts->release) {
+                    bld_argv_push(&cld, "--compress-relocations");
+                    bld_argv_push(&cld, "--merge-data-segments");
+                    bld_argv_push(&cld, "-O2");
+                    if (chunk_lto) bld_argv_push(&cld, "--lto-O2");
+                } else {
+                    bld_argv_push(&cld, "-O0");
+                }
+                bld_argv_push(&cld, c_obj);
+                if (pic_lib && pic_lib[0]) bld_argv_push(&cld, pic_lib);
+                bld_argv_push(&cld, "-o");
+                bld_argv_push(&cld, c_wasm);
+
+                if (opts->verbose) bld_argv_print(&cld, stderr);
+                char lerr[512];
+                int rc = bld_exec_tool(cld.items, opts->json, lerr, sizeof(lerr));
+                bld_argv_free(&cld);
+                if (rc != 0) {
+                    snprintf(res->error, sizeof(res->error), "wasm chunk link failed for %.180s%s%.240s",
+                             c_wasm, lerr[0] ? ": " : "", lerr);
+                    res->elapsed_ms = bld_now_ms() - t0;
+                    return rc;
+                }
+                if (opts->release) bld_run_wasm_opt(c_wasm);
+                res->chunks_built++;
+            }
+        }
+
+        /* 2b. Parse chunk WASM Import Sections -> deduplicated auto_exports.rsp */
+        char rsp_path[BLD_PATH_CAP] = "";
+        bool exports_changed = false;
+        if (has_chunks) {
+            bld_symlist_t syms;
+            memset(&syms, 0, sizeof(syms));
+            (void)bld_symlist_add(&syms, "malloc", 6u);
+            for (size_t i = 0u; i < chunk_wasms.count; i++) {
+                if (!bld_wasm_parse_imports(chunk_wasms.items[i], &syms)) {
+                    bld_symlist_free(&syms);
+                    snprintf(res->error, sizeof(res->error),
+                             "failed to parse WASM imports from %.300s", chunk_wasms.items[i]);
+                    res->elapsed_ms = bld_now_ms() - t0;
+                    return 1;
+                }
+            }
+            {
+                char proj_exp[BLD_PATH_CAP];
+                snprintf(proj_exp, sizeof(proj_exp), "%.900s/chunks/exports.txt", proj_dir);
+                if (bld_file_exists(proj_exp)) bld_symlist_load_file(proj_exp, &syms);
+                if (opts->exports_file && opts->exports_file[0]) bld_symlist_load_file(opts->exports_file, &syms);
+            }
+            if (syms.count > 1u) qsort(syms.items, syms.count, sizeof(char *), bld_cmp_cstr_ptr);
+
+            size_t total_len = 0u;
+            for (size_t i = 0u; i < syms.count; i++) total_len += strlen(syms.items[i]) + 22u;
+            char *rsp_buf = (char *)malloc(total_len + 1u);
+            if (!rsp_buf) { bld_symlist_free(&syms); return 1; }
+            size_t wp = 0u;
+            for (size_t i = 0u; i < syms.count; i++) {
+                int n = snprintf(rsp_buf + wp, total_len + 1u - wp, "--export-if-defined=%s\n", syms.items[i]);
+                if (n > 0) wp += (size_t)n;
+            }
+            rsp_buf[wp] = '\0';
+            bld_symlist_free(&syms);
+
+            snprintf(rsp_path, sizeof(rsp_path), "%.900s/auto_exports.rsp", cache_dir);
+            size_t old_len = 0u;
+            uint8_t *old_rsp = bld_read_file_all(rsp_path, 2u * 1024u * 1024u, &old_len);
+            if (!old_rsp || old_len != wp || memcmp(old_rsp, rsp_buf, wp) != 0) {
+                exports_changed = true;
+                FILE *fp = fopen(rsp_path, "wb");
+                if (!fp || fwrite(rsp_buf, 1u, wp, fp) != wp || fclose(fp) != 0) {
+                    free(old_rsp); free(rsp_buf);
+                    snprintf(res->error, sizeof(res->error), "failed to write %.400s", rsp_path);
+                    res->elapsed_ms = bld_now_ms() - t0;
+                    return 1;
+                }
+            }
+            free(old_rsp);
+            free(rsp_buf);
+        }
+
+        /* 2c. Incrementally compile main shell sources via .d depfiles */
         bld_paths_t objs;
         objs.count = 0u;
+        bool main_obj_rebuilt = false;
         for (size_t i = 0u; i < srcs.count; i++) {
-            char obj_path[BLD_PATH_CAP];
-            snprintf(obj_path, sizeof(obj_path), "%.900s/u_%zu.o", obj_dir, i);
-
-            bld_argv_t cc;
-            memset(&cc, 0, sizeof(cc));
-            static const char *const k_wcc[] = {
-                "--target=wasm32", "-std=c11", "-Oz",
-                "-ffunction-sections", "-fdata-sections", "-fmerge-all-constants",
-                "-nostdlib", "-fno-builtin", "-ffreestanding"
-            };
-            bld_argv_push(&cc, clang);
-            bld_argv_push_many(&cc, k_wcc, sizeof(k_wcc) / sizeof(k_wcc[0]));
-            if (sdk.wasm_uses_lto) bld_argv_push(&cc, "-flto");
-            bld_argv_push_fmt(&cc, "-I", sdk.wasm_libc_inc);
-            bld_argv_push_fmt(&cc, "-I", sdk.inc_dir);
-            {
-                char core_inc[BLD_PATH_CAP];
-                snprintf(core_inc, sizeof(core_inc), "%.900s/igni/core", sdk.inc_dir);
-                bld_argv_push_fmt(&cc, "-I", core_inc);
-            }
-            if (has_sh_dir) {
-                bld_argv_push_fmt(&cc, "-I", build_inc);
-                bld_argv_push_fmt(&cc, "-I", sh_inc);
-            }
-            bld_argv_push(&cc, "-c");
-            bld_argv_push(&cc, srcs.items[i]);
-            bld_argv_push(&cc, "-o");
-            bld_argv_push(&cc, obj_path);
-
-            if (opts->verbose) bld_argv_print(&cc, stderr);
-            char cerr[512];
-            int rc = bld_exec_tool(cc.items, opts->json, cerr, sizeof(cerr));
-            bld_argv_free(&cc);
-            if (rc != 0) {
-                snprintf(res->error, sizeof(res->error), "wasm compile failed for %.200s%s%.240s",
-                         srcs.items[i], cerr[0] ? ": " : "", cerr);
-                res->elapsed_ms = bld_now_ms() - t0;
-                return rc;
+            char obj_path[BLD_PATH_CAP], dep_path[BLD_PATH_CAP];
+            snprintf(obj_path, sizeof(obj_path), "%.900s/u_%zu.o", cache_dir, i);
+            snprintf(dep_path, sizeof(dep_path), "%.900s/u_%zu.d", cache_dir, i);
+            if (opts->force || !bld_depfile_uptodate(dep_path, obj_path)) {
+                int rc = bld_wasm_compile_tu(clang, srcs.items[i], obj_path, dep_path, false,
+                                             opts->release, use_lto, &sdk, opts, has_sh_dir,
+                                             build_inc, sh_inc, res->error, sizeof(res->error));
+                if (rc != 0) { res->elapsed_ms = bld_now_ms() - t0; return rc; }
+                main_obj_rebuilt = true;
             }
             snprintf(objs.items[objs.count++], BLD_PATH_CAP, "%s", obj_path);
         }
 
-        bld_argv_t ld;
-        memset(&ld, 0, sizeof(ld));
-        static const char *const k_wld[] = {
-            "--no-entry", "--allow-undefined", "--gc-sections", "--strip-all",
-            "--compress-relocations", "--merge-data-segments", "-O2",
-            "-z", "stack-size=1048576", "--initial-memory=25165824", "--max-memory=67108864"
-        };
-        bld_argv_push(&ld, wasm_ld);
-        if (need_flavor) { bld_argv_push(&ld, "-flavor"); bld_argv_push(&ld, "wasm"); }
-        bld_argv_push_many(&ld, k_wld, sizeof(k_wld) / sizeof(k_wld[0]));
-        if (sdk.wasm_uses_lto) bld_argv_push(&ld, "--lto-O2");
-
+        /* 2d. Check whether main shell .wasm needs re-linking */
         static const char *const k_sdk_objs[3] = {
             "wasm_libc.o", "wasm_core_unity.o", "wasm_backend.o"
         };
-        for (int i = 0; i < 3; i++) {
-            char p[BLD_PATH_CAP];
-            snprintf(p, sizeof(p), "%.900s/%s", sdk.wasm_obj_dir, k_sdk_objs[i]);
-            bld_argv_push(&ld, p);
+        int64_t out_m = bld_mtime_ns(res->out_path);
+        bool need_link = opts->force || prof_switched || out_m <= 0 || main_obj_rebuilt || exports_changed;
+        for (size_t i = 0u; !need_link && i < objs.count; i++) {
+            if (bld_mtime_ns(objs.items[i]) > out_m) need_link = true;
         }
-        for (size_t i = 0u; i < objs.count; i++) bld_argv_push(&ld, objs.items[i]);
+        for (int i = 0; !need_link && i < 3; i++) {
+            char p[BLD_PATH_CAP];
+            snprintf(p, sizeof(p), "%.900s/%s", wasm_obj_dir, k_sdk_objs[i]);
+            if (bld_mtime_ns(p) > out_m) need_link = true;
+        }
         {
             char opt_os[BLD_PATH_CAP], opt_img[BLD_PATH_CAP];
-            snprintf(opt_os, sizeof(opt_os), "%.900s/libigni_wasm_os.a", sdk.wasm_obj_dir);
-            if (bld_file_exists(opt_os)) bld_argv_push(&ld, opt_os);
-            snprintf(opt_img, sizeof(opt_img), "%.900s/wasm_image_load.o", sdk.wasm_obj_dir);
-            if (bld_file_exists(opt_img)) bld_argv_push(&ld, opt_img);
-        }
-        bld_argv_push(&ld, "-o");
-        bld_argv_push(&ld, res->out_path);
-
-        if (opts->verbose) bld_argv_print(&ld, stderr);
-        char lerr[512];
-        int rc = bld_exec_tool(ld.items, opts->json, lerr, sizeof(lerr));
-        res->last_cmd = ld; /* transfer ownership for JSON output */
-        if (rc != 0) {
-            snprintf(res->error, sizeof(res->error), "wasm link failed%s%.450s", lerr[0] ? ": " : "", lerr);
-            res->elapsed_ms = bld_now_ms() - t0;
-            return rc;
+            snprintf(opt_os, sizeof(opt_os), "%.900s/libigni_wasm_os.a", wasm_obj_dir);
+            snprintf(opt_img, sizeof(opt_img), "%.900s/wasm_image_load.o", wasm_obj_dir);
+            if (!need_link && bld_mtime_ns(opt_os) > out_m) need_link = true;
+            if (!need_link && bld_mtime_ns(opt_img) > out_m) need_link = true;
         }
 
-        /* Optional wasm-opt -Oz pass */
-        if (bld_find_in_path("wasm-opt", NULL, 0u)) {
-            char opt_tmp[BLD_PATH_CAP];
-            snprintf(opt_tmp, sizeof(opt_tmp), "%.950s.opt", res->out_path);
-            char *oav[] = {
-                (char *)"wasm-opt", (char *)"-Oz",
-                (char *)"--enable-bulk-memory", (char *)"--enable-sign-ext",
-                (char *)"--enable-nontrapping-float-to-int", (char *)"--enable-mutable-globals",
-                (char *)"--enable-multivalue", (char *)"--enable-reference-types",
-                res->out_path, (char *)"-o", opt_tmp, NULL
-            };
-            if (bld_exec_tool(oav, true, NULL, 0u) == 0) {
-                (void)rename(opt_tmp, res->out_path);
+        if (need_link) {
+            bld_argv_t ld;
+            memset(&ld, 0, sizeof(ld));
+            bld_argv_push(&ld, wasm_ld);
+            if (need_flavor) { bld_argv_push(&ld, "-flavor"); bld_argv_push(&ld, "wasm"); }
+            bld_argv_push(&ld, "--no-entry");
+            bld_argv_push(&ld, "--allow-undefined");
+            bld_argv_push(&ld, "--gc-sections");
+            bld_argv_push(&ld, "--strip-all");
+            if (opts->release) {
+                bld_argv_push(&ld, "--compress-relocations");
+                bld_argv_push(&ld, "--merge-data-segments");
+                bld_argv_push(&ld, "-O2");
+                if (use_lto) bld_argv_push(&ld, "--lto-O2");
             } else {
-                (void)unlink(opt_tmp);
+                bld_argv_push(&ld, "-O0");
             }
+            if (has_chunks) {
+                bld_argv_push_fmt(&ld, "@", rsp_path);
+                bld_argv_push(&ld, "--export=__stack_pointer");
+                bld_argv_push(&ld, "--export-table");
+                bld_argv_push(&ld, "--growable-table");
+            }
+            bld_argv_push(&ld, "-z");
+            bld_argv_push(&ld, "stack-size=1048576");
+            bld_argv_push(&ld, has_chunks ? "--initial-memory=33554432" : "--initial-memory=25165824");
+            bld_argv_push(&ld, "--max-memory=67108864");
+
+            for (int i = 0; i < 3; i++) {
+                char p[BLD_PATH_CAP];
+                snprintf(p, sizeof(p), "%.900s/%s", wasm_obj_dir, k_sdk_objs[i]);
+                bld_argv_push(&ld, p);
+            }
+            for (size_t i = 0u; i < objs.count; i++) bld_argv_push(&ld, objs.items[i]);
+            {
+                char opt_os[BLD_PATH_CAP], opt_img[BLD_PATH_CAP];
+                snprintf(opt_os, sizeof(opt_os), "%.900s/libigni_wasm_os.a", wasm_obj_dir);
+                if (bld_file_exists(opt_os)) bld_argv_push(&ld, opt_os);
+                snprintf(opt_img, sizeof(opt_img), "%.900s/wasm_image_load.o", wasm_obj_dir);
+                if (bld_file_exists(opt_img)) bld_argv_push(&ld, opt_img);
+            }
+            bld_argv_push(&ld, "-o");
+            bld_argv_push(&ld, res->out_path);
+
+            if (opts->verbose) bld_argv_print(&ld, stderr);
+            char lerr[512];
+            int rc = bld_exec_tool(ld.items, opts->json, lerr, sizeof(lerr));
+            res->last_cmd = ld; /* transfer ownership for JSON output */
+            if (rc != 0) {
+                snprintf(res->error, sizeof(res->error), "wasm link failed%s%.450s", lerr[0] ? ": " : "", lerr);
+                res->elapsed_ms = bld_now_ms() - t0;
+                return rc;
+            }
+            if (opts->release) bld_run_wasm_opt(res->out_path);
+        }
+
+        if (prof_switched) {
+            FILE *pf = fopen(prof_file, "wb");
+            if (pf) { (void)fwrite(prof_tag, 1u, strlen(prof_tag), pf); fclose(pf); }
         }
         bld_stage_wasm_assets(&sdk, res->out_dir, res->app_name, res->out_path);
         res->ok         = true;
+        res->skipped    = (!need_link && res->chunks_built == 0u && res->shaders_compiled == 0u);
         res->elapsed_ms = bld_now_ms() - t0;
         return 0;
     }
 
-    /* Native / Release / Workbench Module (.so) build */
+    /* 3. Incremental timestamp check for Native / --mod */
+    bool uses_wb = bld_project_uses_workbench(proj_dir, &srcs);
+    for (size_t i = 0u; i < srcs.count; i++) {
+        int64_t m = bld_mtime_ns(srcs.items[i]);
+        if (m > max_in_m) max_in_m = m;
+    }
+    int64_t mh = bld_max_hdr_mtime(proj_dir);
+    if (mh > max_in_m) max_in_m = mh;
+    {
+        char sd[BLD_PATH_CAP];
+        snprintf(sd, sizeof(sd), "%.900s/src", proj_dir);
+        if (bld_dir_exists(sd)) {
+            int64_t ms = bld_max_hdr_mtime(sd);
+            if (ms > max_in_m) max_in_m = ms;
+        }
+    }
+    if (opts->target == BLD_TARGET_NATIVE && sdk.lib_file[0]) {
+        int64_t ml = bld_mtime_ns(sdk.lib_file);
+        if (ml > max_in_m) max_in_m = ml;
+    }
+    if (uses_wb && sdk.wb_ui_obj[0]) {
+        int64_t mw = bld_mtime_ns(sdk.wb_ui_obj);
+        if (mw > max_in_m) max_in_m = mw;
+    }
+
+    int64_t out_m = bld_mtime_ns(res->out_path);
+    if (!opts->force && out_m > 0 && max_in_m > 0 && out_m >= max_in_m) {
+        res->ok         = true;
+        res->skipped    = true;
+        res->elapsed_ms = bld_now_ms() - t0;
+        return 0;
+    }
+
+    /* 4. Native / Release / Workbench Module (.so) build */
     const char *cc = getenv("CC");
-    if (!cc || !cc[0]) cc = bld_find_in_path("gcc", NULL, 0u) ? "gcc" : "cc";
+    if (!cc || !cc[0]) {
+        if (bld_find_in_path("clang", NULL, 0u))    cc = "clang";
+        else if (bld_find_in_path("gcc", NULL, 0u)) cc = "gcc";
+        else                                        cc = "cc";
+    }
     if (!bld_find_in_path(cc, NULL, 0u)) {
         snprintf(res->error, sizeof(res->error), "C compiler '%s' not found on PATH", cc);
         res->elapsed_ms = bld_now_ms() - t0;
@@ -1002,36 +1594,31 @@ static int bld_run_build(const bld_opts_t *opts, bld_result_t *res) {
     bld_argv_push(&cmd, "-Wall");
     bld_argv_push(&cmd, "-Wextra");
 
-    if (opts->mode == BLD_MODE_RELEASE) {
+    if (opts->release) {
         bld_argv_push(&cmd, "-Os");
-        bld_argv_push(&cmd, "-flto=auto");
+        bld_argv_push(&cmd, strstr(cc, "clang") ? "-flto" : "-flto=auto");
         bld_argv_push(&cmd, "-ffunction-sections");
         bld_argv_push(&cmd, "-fdata-sections");
     } else {
-        bld_argv_push(&cmd, "-O2");
+        bld_argv_push(&cmd, "-O0");
         bld_argv_push(&cmd, "-g");
     }
-    if (opts->mode == BLD_MODE_MOD) {
+    if (opts->target == BLD_TARGET_MOD) {
         bld_argv_push(&cmd, "-fPIC");
         bld_argv_push(&cmd, "-shared");
     }
 
-    if (sdk.inc_dir[0]) {
-        char core_inc[BLD_PATH_CAP];
-        snprintf(core_inc, sizeof(core_inc), "%.900s/igni/core", sdk.inc_dir);
-        bld_argv_push_fmt(&cmd, "-I", sdk.inc_dir);
-        bld_argv_push_fmt(&cmd, "-I", core_inc);
-    }
-    if (has_sh_dir) {
-        bld_argv_push_fmt(&cmd, "-I", build_inc);
-        bld_argv_push_fmt(&cmd, "-I", sh_inc);
-    }
+    bld_push_common_incs(&cmd, &sdk, opts, has_sh_dir, build_inc, sh_inc);
 
     for (size_t i = 0u; i < srcs.count; i++) {
         bld_argv_push(&cmd, srcs.items[i]);
     }
+    if (uses_wb) {
+        if (sdk.wb_ui_obj[0])      bld_argv_push(&cmd, sdk.wb_ui_obj);
+        else if (sdk.wb_ui_src[0]) bld_argv_push(&cmd, sdk.wb_ui_src);
+    }
 
-    if (opts->mode == BLD_MODE_MOD) {
+    if (opts->target == BLD_TARGET_MOD) {
         bld_argv_push(&cmd, "-o");
         bld_argv_push(&cmd, res->out_path);
         bld_argv_push(&cmd, "-lm");
@@ -1044,7 +1631,7 @@ static int bld_run_build(const bld_opts_t *opts, bld_result_t *res) {
                 "freetype2", "harfbuzz", "fontconfig", "libpng"
             };
             (void)bld_pkg_config_append(&cmd, "--cflags", k_wl_pkgs, 7u);
-            if (opts->mode == BLD_MODE_RELEASE) {
+            if (opts->release) {
                 bld_argv_push(&cmd, "-Wl,--gc-sections");
                 bld_argv_push(&cmd, "-s");
             }
@@ -1071,7 +1658,7 @@ static int bld_run_build(const bld_opts_t *opts, bld_result_t *res) {
         } else if (sdk.from_pkg_config) {
             const char *p = "igni";
             (void)bld_pkg_config_append(&cmd, "--cflags", &p, 1u);
-            if (opts->mode == BLD_MODE_RELEASE) {
+            if (opts->release) {
                 bld_argv_push(&cmd, "-Wl,--gc-sections");
                 bld_argv_push(&cmd, "-s");
             }
@@ -1081,7 +1668,7 @@ static int bld_run_build(const bld_opts_t *opts, bld_result_t *res) {
         } else {
             bld_argv_free(&cmd);
             snprintf(res->error, sizeof(res->error),
-                     "libigni.a not found under '%s' (run `make` in Igni repo first)", sdk.root);
+                     "libigni.a not found under '%.350s' (run `make` in Igni repo first)", sdk.root);
             res->elapsed_ms = bld_now_ms() - t0;
             return 1;
         }
@@ -1101,13 +1688,10 @@ static int bld_run_build(const bld_opts_t *opts, bld_result_t *res) {
     return 0;
 }
 
-static const char *bld_mode_name(bld_mode_t m) {
-    switch (m) {
-        case BLD_MODE_RELEASE: return "release";
-        case BLD_MODE_MOD:     return "mod";
-        case BLD_MODE_WASM:    return "wasm";
-        default:               return "native";
-    }
+static const char *bld_mode_name(const bld_opts_t *opts) {
+    if (opts->target == BLD_TARGET_MOD)  return "mod";
+    if (opts->target == BLD_TARGET_WASM) return opts->release ? "wasm-release" : "wasm";
+    return opts->release ? "release" : "native";
 }
 
 static void bld_print_result(const bld_opts_t *opts, const bld_result_t *res) {
@@ -1115,11 +1699,12 @@ static void bld_print_result(const bld_opts_t *opts, const bld_result_t *res) {
         fputs("{\"ok\":", stdout);
         fputs(res->ok ? "true" : "false", stdout);
         fputs(",\"mode\":", stdout);
-        bld_json_str(stdout, bld_mode_name(opts->mode));
+        bld_json_str(stdout, bld_mode_name(opts));
         fputs(",\"out\":", stdout);
         bld_json_str(stdout, res->out_path);
-        fprintf(stdout, ",\"skipped\":%s,\"shaders_compiled\":%u,\"elapsed_ms\":%.2f",
-                res->skipped ? "true" : "false", res->shaders_compiled, res->elapsed_ms);
+        fprintf(stdout, ",\"skipped\":%s,\"shaders_compiled\":%u,\"chunks_built\":%u,\"chunks_skipped\":%u,\"elapsed_ms\":%.2f",
+                res->skipped ? "true" : "false", res->shaders_compiled,
+                res->chunks_built, res->chunks_skipped, res->elapsed_ms);
         if (res->last_cmd.count > 0u) {
             fputs(",\"cmd\":[", stdout);
             for (size_t i = 0u; i < res->last_cmd.count; i++) {
@@ -1145,9 +1730,12 @@ static void bld_print_result(const bld_opts_t *opts, const bld_result_t *res) {
         struct stat st;
         long long sz = (stat(res->out_path, &st) == 0) ? (long long)st.st_size : 0LL;
         printf("igni build: %s (%s, %lld B, %.1f ms",
-               res->out_path, bld_mode_name(opts->mode), sz, res->elapsed_ms);
+               res->out_path, bld_mode_name(opts), sz, res->elapsed_ms);
         if (res->shaders_compiled > 0u) {
             printf(", %u shader%s", res->shaders_compiled, res->shaders_compiled == 1u ? "" : "s");
+        }
+        if (res->chunks_built > 0u || res->chunks_skipped > 0u) {
+            printf(", %u/%u chunks", res->chunks_built, res->chunks_built + res->chunks_skipped);
         }
         printf(")\n");
     }
@@ -1272,33 +1860,40 @@ static int bld_serve_wasm(const char *root_dir, int port, bool serve_once) {
 
 static void bld_print_build_help(void) {
     fputs("Usage: igni build [path] [options]\n\n"
-          "Build a pure-C11 Igni project (single .c file or directory with main.c / src/ + shaders/).\n"
-          "Automatically checks & compiles shaders/*.frag via `igni shader` when newer than headers.\n\n"
+          "Build a pure-C11 Igni project (fast -O0 dev builds by default; auto shaders/*.frag & WASM chunks/*.c).\n\n"
           "Options:\n"
-          "  --release       Size/speed optimized native build (-Os -flto -Wl,--gc-sections -s)\n"
-          "  --mod           Build hot-reloadable shared .so module for `igni workbench`\n"
-          "  --wasm          Build freestanding wasm32 module (clang --target=wasm32 + wasm-ld)\n"
-          "  --out, -o PATH  Explicit output file path\n"
-          "  --sdk DIR       Explicit Igni SDK root (auto-detects local repo or pkg-config igni)\n"
-          "  --force, -f     Force rebuild even if output is up-to-date\n"
-          "  --verbose, -v   Print exact compiler & linker commands\n"
-          "  --json          Emit machine-readable RFC 8259 JSON summary\n"
-          "  -h, --help      Show this help\n", stdout);
+          "  --release        Optimized build (native -Os -flto -s; WASM -Oz -flto + wasm-opt)\n"
+          "  --mod            Build hot-reloadable shared .so module for `igni workbench`\n"
+          "  --wasm           Build freestanding wasm32 module + auto chunks/*.c\n"
+          "  --out, -o PATH   Explicit output file path\n"
+          "  --sdk DIR        Explicit Igni SDK root\n"
+          "  --include, -I D  Additional include directory\n"
+          "  --exports FILE   Optional extra WASM export symbols file\n"
+          "  --force, -f      Force rebuild even if up-to-date\n"
+          "  --verbose, -v    Print compiler & linker commands\n"
+          "  --json           Emit RFC 8259 JSON summary\n"
+          "  -h, --help       Show this help\n", stdout);
 }
 
 static void bld_print_run_help(void) {
     fputs("Usage: igni run [path] [options] [-- app_args...]\n\n"
-          "Incrementally build via `igni build` (skipping recompile when up-to-date)\n"
-          "and execute the built native binary directly (or serve --wasm on localhost).\n\n"
+          "Incrementally build via `igni build` and run native binary (or serve --wasm on localhost).\n\n"
           "Options:\n"
-          "  --release       Build & run optimized release binary\n"
-          "  --wasm          Build & serve WebAssembly app on http://127.0.0.1:<port>/\n"
-          "  --port N        Port for --wasm loopback server (default: 8080, 0 = auto)\n"
-          "  --out, -o PATH  Explicit output file path\n"
-          "  --sdk DIR       Explicit Igni SDK root\n"
-          "  --force, -f     Force rebuild before running\n"
-          "  --verbose, -v   Print exact compiler & linker commands\n"
-          "  -h, --help      Show this help\n", stdout);
+          "  --release        Build & run optimized release binary\n"
+          "  --wasm           Build & serve WebAssembly app on http://127.0.0.1:<port>/\n"
+          "  --port N         Port for --wasm loopback server (default: 8080, 0 = auto)\n"
+          "  --out, -o PATH   Explicit output file path\n"
+          "  --sdk DIR        Explicit Igni SDK root\n"
+          "  --include, -I D  Additional include directory\n"
+          "  --force, -f      Force rebuild before running\n"
+          "  --verbose, -v    Print compiler & linker commands\n"
+          "  -h, --help       Show this help\n", stdout);
+}
+
+static void bld_add_inc(bld_opts_t *opts, const char *dir) {
+    if (dir && dir[0] && opts->extra_inc_count < 16u) {
+        opts->extra_incs[opts->extra_inc_count++] = dir;
+    }
 }
 
 int igni_cmd_build(int argc, char **argv) {
@@ -1311,15 +1906,21 @@ int igni_cmd_build(int argc, char **argv) {
             bld_print_build_help();
             return 0;
         } else if (strcmp(argv[i], "--release") == 0) {
-            opts.mode = BLD_MODE_RELEASE;
+            opts.release = true;
         } else if (strcmp(argv[i], "--mod") == 0) {
-            opts.mode = BLD_MODE_MOD;
+            opts.target = BLD_TARGET_MOD;
         } else if (strcmp(argv[i], "--wasm") == 0) {
-            opts.mode = BLD_MODE_WASM;
+            opts.target = BLD_TARGET_WASM;
         } else if ((strcmp(argv[i], "--out") == 0 || strcmp(argv[i], "-o") == 0) && i + 1 < argc) {
             opts.out_path = argv[++i];
         } else if (strcmp(argv[i], "--sdk") == 0 && i + 1 < argc) {
             opts.sdk_override = argv[++i];
+        } else if ((strcmp(argv[i], "--include") == 0 || strcmp(argv[i], "-I") == 0) && i + 1 < argc) {
+            bld_add_inc(&opts, argv[++i]);
+        } else if (strncmp(argv[i], "-I", 2u) == 0 && argv[i][2]) {
+            bld_add_inc(&opts, argv[i] + 2);
+        } else if (strcmp(argv[i], "--exports") == 0 && i + 1 < argc) {
+            opts.exports_file = argv[++i];
         } else if (strcmp(argv[i], "--force") == 0 || strcmp(argv[i], "-f") == 0) {
             opts.force = true;
         } else if (strcmp(argv[i], "--verbose") == 0 || strcmp(argv[i], "-v") == 0) {
@@ -1356,9 +1957,9 @@ int igni_cmd_run(int argc, char **argv) {
             bld_print_run_help();
             return 0;
         } else if (strcmp(argv[i], "--release") == 0) {
-            opts.mode = BLD_MODE_RELEASE;
+            opts.release = true;
         } else if (strcmp(argv[i], "--wasm") == 0) {
-            opts.mode = BLD_MODE_WASM;
+            opts.target = BLD_TARGET_WASM;
         } else if (strcmp(argv[i], "--port") == 0 && i + 1 < argc) {
             opts.port = atoi(argv[++i]);
         } else if (strcmp(argv[i], "--serve-once") == 0) {
@@ -1367,6 +1968,10 @@ int igni_cmd_run(int argc, char **argv) {
             opts.out_path = argv[++i];
         } else if (strcmp(argv[i], "--sdk") == 0 && i + 1 < argc) {
             opts.sdk_override = argv[++i];
+        } else if ((strcmp(argv[i], "--include") == 0 || strcmp(argv[i], "-I") == 0) && i + 1 < argc) {
+            bld_add_inc(&opts, argv[++i]);
+        } else if (strncmp(argv[i], "-I", 2u) == 0 && argv[i][2]) {
+            bld_add_inc(&opts, argv[i] + 2);
         } else if (strcmp(argv[i], "--force") == 0 || strcmp(argv[i], "-f") == 0) {
             opts.force = true;
         } else if (strcmp(argv[i], "--verbose") == 0 || strcmp(argv[i], "-v") == 0) {
@@ -1391,7 +1996,7 @@ int igni_cmd_run(int argc, char **argv) {
     }
     bld_argv_free(&res.last_cmd);
 
-    if (opts.mode == BLD_MODE_WASM) {
+    if (opts.target == BLD_TARGET_WASM) {
         return bld_serve_wasm(res.out_dir, opts.port, opts.serve_once);
     }
 

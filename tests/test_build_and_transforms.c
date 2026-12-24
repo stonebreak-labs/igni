@@ -809,11 +809,237 @@ static void test_cli_build_adversarial(void) {
     (void)run_cmd_capture(av_rm, NULL, 0u);
 }
 
+/* ==================== 5. Multi-Chunk `igni build --wasm` & `.d` Depfile + Import Parser ==================== */
+
+static void test_cli_build_wasm_auto_chunks(void) {
+    char tmpdir[] = "/tmp/igni-chunks-XXXXXX";
+    CHECK(mkdtemp(tmpdir) != NULL, "mkdtemp for multi-chunk wasm build test");
+    if (!tmpdir[0]) return;
+
+    char app_dir[256], chunks_dir[300], out_dir[300];
+    snprintf(app_dir,    sizeof(app_dir),    "%s/app", tmpdir);
+    snprintf(chunks_dir, sizeof(chunks_dir), "%s/chunks", app_dir);
+    snprintf(out_dir,    sizeof(out_dir),    "%s/dist", tmpdir);
+    mkdir(app_dir, 0755);
+    mkdir(chunks_dir, 0755);
+    mkdir(out_dir, 0755);
+
+    char main_c[320], hdr_h[320], ch_demo[340], ch_other[340];
+    snprintf(main_c,   sizeof(main_c),   "%s/main.c", app_dir);
+    snprintf(hdr_h,    sizeof(hdr_h),    "%s/demo_hdr.h", app_dir);
+    snprintf(ch_demo,  sizeof(ch_demo),  "%s/chunk_demo.c", chunks_dir);
+    snprintf(ch_other, sizeof(ch_other), "%s/chunk_other.c", chunks_dir);
+
+    FILE *fp = fopen(hdr_h, "wb");
+    if (fp) { fputs("#define DEMO_BADGE_TXT \"Chunk v1\"\n", fp); fclose(fp); }
+
+    fp = fopen(main_c, "wb");
+    if (fp) {
+        fputs("#include <igni/igni.h>\n"
+              "#ifdef __wasm__\n"
+              "#include <igni/backends/wasm/ig_wasm.h>\n"
+              "static void on_m(ig_ctx_t *ctx, ig_win_t win, void *ud) {\n"
+              "    (void)ud;\n"
+              "    IG_MOUNT(ctx, ig_win_root(ctx, win)) { IG_TEXT(\"Shell\", NULL); }\n"
+              "}\n"
+              "void ig_wasm_app_entry(void) {\n"
+              "    ig_wasm_app_t a = { .title = \"ChunkTest\", .on_mount = on_m };\n"
+              "    ig_wasm_register_v1_app(&a);\n"
+              "}\n"
+              "#else\n"
+              "int main(void) { return 0; }\n"
+              "#endif\n", fp);
+        fclose(fp);
+    }
+
+    /* chunk_demo calls ig_build_badge + ig_theme_toggle (not called by main.c!) and includes demo_hdr.h */
+    fp = fopen(ch_demo, "wb");
+    if (fp) {
+        fputs("#include <igni/igni.h>\n"
+              "#include \"../demo_hdr.h\"\n"
+              "__attribute__((visibility(\"default\"), export_name(\"ig_chunk_demo_mount\")))\n"
+              "void ig_chunk_demo_mount(ig_ctx_t *ctx, ig_node_t parent, void *ud) {\n"
+              "    (void)ud;\n"
+              "    ig_theme_toggle(ctx);\n"
+              "    IG_MOUNT(ctx, parent) { IG_BADGE(&(ig_badge_t){ .text = DEMO_BADGE_TXT }); }\n"
+              "}\n", fp);
+        fclose(fp);
+    }
+
+    /* chunk_other does NOT include demo_hdr.h */
+    fp = fopen(ch_other, "wb");
+    if (fp) {
+        fputs("#include <igni/igni.h>\n"
+              "__attribute__((visibility(\"default\"), export_name(\"ig_chunk_other_mount\")))\n"
+              "void ig_chunk_other_mount(ig_ctx_t *ctx, ig_node_t parent, void *ud) {\n"
+              "    (void)ud;\n"
+              "    IG_MOUNT(ctx, parent) { IG_TEXT(\"Other\", NULL); }\n"
+              "}\n", fp);
+        fclose(fp);
+    }
+
+    char out_wasm[340], w_demo[360], w_other[360], rsp_p[380];
+    snprintf(out_wasm, sizeof(out_wasm), "%s/demoapp.wasm", out_dir);
+    snprintf(w_demo,   sizeof(w_demo),   "%s/chunks/demoapp_demo.wasm", out_dir);
+    snprintf(w_other,  sizeof(w_other),  "%s/chunks/demoapp_other.wasm", out_dir);
+    snprintf(rsp_p,    sizeof(rsp_p),    "%s/build/igni_cache/demoapp/wasm_dev/auto_exports.rsp", app_dir);
+
+    char out[8192];
+    /* 1. Initial dev --wasm build discovers both chunks and generates auto_exports.rsp */
+    {
+        char *av[] = { "./bin/igni", "build", app_dir, "--wasm", "--out", out_wasm, "--sdk", ".", "--json", NULL };
+        int rc = run_cmd_capture(av, out, sizeof(out));
+        CHECK(rc == 0 && strstr(out, "\"ok\":true") && strstr(out, "\"chunks_built\":2"),
+              "multi-chunk igni build --wasm discovers and builds both chunks");
+        CHECK(file_exists(out_wasm) && file_exists(w_demo) && file_exists(w_other),
+              "multi-chunk build emits main .wasm and chunks/demoapp_{demo,other}.wasm");
+        CHECK(file_exists(rsp_p), "pure-C11 WASM import parser writes auto_exports.rsp");
+        if (file_exists(rsp_p)) {
+            FILE *rf = fopen(rsp_p, "rb");
+            char rbuf[4096] = "";
+            if (rf) { size_t n = fread(rbuf, 1u, sizeof(rbuf) - 1u, rf); rbuf[n] = '\0'; fclose(rf); }
+            CHECK(strstr(rbuf, "--export-if-defined=ig_build_badge") != NULL &&
+                  strstr(rbuf, "--export-if-defined=ig_theme_toggle") != NULL &&
+                  strstr(rbuf, "--export-if-defined=malloc") != NULL,
+                  "auto_exports.rsp auto-exports chunk imports (ig_build_badge, ig_theme_toggle, malloc)");
+        }
+    }
+
+    long long dev_wasm_sz = file_size(out_wasm);
+
+    /* 2. Re-run with no edits skips everything */
+    {
+        char *av[] = { "./bin/igni", "build", app_dir, "--wasm", "--out", out_wasm, "--sdk", ".", "--json", NULL };
+        int rc = run_cmd_capture(av, out, sizeof(out));
+        CHECK(rc == 0 && strstr(out, "\"skipped\":true") && strstr(out, "\"chunks_built\":0") && strstr(out, "\"chunks_skipped\":2"),
+              "unchanged multi-chunk build skips all chunks and main shell via .d depfiles");
+    }
+
+    /* 3. Modify demo_hdr.h (future mtime) -> ONLY chunk_demo rebuilds; chunk_other is skipped! */
+    {
+        struct timespec ts[2];
+        clock_gettime(CLOCK_REALTIME, &ts[0]);
+        ts[0].tv_sec += 2;
+        ts[1] = ts[0];
+        fp = fopen(hdr_h, "wb");
+        if (fp) { fputs("#define DEMO_BADGE_TXT \"Chunk v2\"\n", fp); fclose(fp); }
+        (void)utimensat(AT_FDCWD, hdr_h, ts, 0);
+
+        char *av[] = { "./bin/igni", "build", app_dir, "--wasm", "--out", out_wasm, "--sdk", ".", "--json", NULL };
+        int rc = run_cmd_capture(av, out, sizeof(out));
+        CHECK(rc == 0 && strstr(out, "\"chunks_built\":1") && strstr(out, "\"chunks_skipped\":1"),
+              "editing demo_hdr.h rebuilds ONLY chunk_demo and skips unchanged chunk_other via .d depfile");
+    }
+
+    /* 4. --wasm --release runs -Oz and produces a smaller optimized binary */
+    {
+        char *av[] = { "./bin/igni", "build", app_dir, "--wasm", "--release", "--out", out_wasm, "--sdk", ".", "--verbose", "--json", NULL };
+        int rc = run_cmd_capture(av, out, sizeof(out));
+        long long rel_wasm_sz = file_size(out_wasm);
+        CHECK(rc == 0 && strstr(out, "\"ok\":true") && strstr(out, "\"mode\":\"wasm-release\"") && strstr(out, "\"chunks_built\":2"),
+              "igni build --wasm --release builds all chunks and main shell");
+        CHECK(strstr(out, "-Oz") != NULL, "igni build --wasm --release compiles with -Oz");
+        CHECK(rel_wasm_sz > 0 && rel_wasm_sz < dev_wasm_sz,
+              "igni build --wasm --release produces smaller .wasm than -O1 dev build");
+    }
+
+    rm_rf_tmp(tmpdir);
+}
+
+/* ==================== 6. `igni workbench <app_dir>` Zero-Config Auto-Build ==================== */
+
+static void test_workbench_app_dir_auto_build(void) {
+    char out[16384];
+
+    /* 1. Positional <app_dir> with zero --module / --build-cmd passes headless WCAG audit */
+    {
+        char *av[] = {
+            (char *)"./bin/igni", (char *)"workbench", (char *)"examples/workbench_demo",
+            (char *)"--size", (char *)"1040x700", (char *)"--audit-json", NULL
+        };
+        int rc = run_cmd_capture(av, out, sizeof(out));
+        CHECK(rc == 0 && strstr(out, "\"ok\":true") != NULL && strstr(out, "\"issue_count\":0") != NULL,
+              "igni workbench <app_dir> auto-builds -O0 .so and passes headless WCAG audit");
+    }
+
+    /* 2. --watch <app_dir> without --module or --build-cmd also auto-builds cleanly */
+    {
+        char *av[] = {
+            (char *)"./bin/igni", (char *)"workbench", (char *)"--watch", (char *)"examples/workbench_demo",
+            (char *)"--size", (char *)"1040x700", (char *)"--audit-json", NULL
+        };
+        int rc = run_cmd_capture(av, out, sizeof(out));
+        CHECK(rc == 0 && strstr(out, "\"ok\":true") != NULL && strstr(out, "\"issue_count\":0") != NULL,
+              "igni workbench --watch <app_dir> auto-builds without --build-cmd");
+    }
+
+    /* 3. Live ctl reload over `igni workbench <app_dir> --headless --ctl-sock ...` */
+    char sock[128];
+    snprintf(sock, sizeof(sock), "/tmp/igni-wb-auto-%d.sock", (int)getpid());
+    unlink(sock);
+
+    pid_t wb_pid = fork();
+    CHECK(wb_pid >= 0, "fork igni workbench <app_dir>");
+    if (wb_pid == 0) {
+        int dn = open("/dev/null", O_WRONLY);
+        if (dn >= 0) { dup2(dn, STDOUT_FILENO); dup2(dn, STDERR_FILENO); close(dn); }
+        char *av[] = {
+            (char *)"./bin/igni", (char *)"workbench", (char *)"examples/workbench_demo",
+            (char *)"--headless", (char *)"--size", (char *)"1040x700",
+            (char *)"--ctl-sock", sock, NULL
+        };
+        execv("./bin/igni", av);
+        _exit(127);
+    }
+
+    bool ready = false;
+    for (int i = 0; i < 100; i++) {
+        if (access(sock, F_OK) == 0) {
+            char *pav[] = { (char *)"./bin/igni", (char *)"ctl", (char *)"--sock", sock, (char *)"ping", NULL };
+            if (run_cmd_capture(pav, out, sizeof(out)) == 0 && strstr(out, "\"ok\":true") != NULL) {
+                ready = true;
+                break;
+            }
+        }
+        struct timespec ts = { 0, 50000000L };
+        nanosleep(&ts, NULL);
+    }
+    CHECK(ready, "igni workbench <app_dir> ctl socket ready");
+
+    if (ready) {
+        char *av_st[] = { (char *)"./bin/igni", (char *)"ctl", (char *)"--sock", sock, (char *)"workbench-status", NULL };
+        int rc = run_cmd_capture(av_st, out, sizeof(out));
+        CHECK(rc == 0 && strstr(out, "\"reload_gen\":1") != NULL && strstr(out, "\"has_error\":false") != NULL &&
+              strstr(out, "Hot-Reload Demo") != NULL,
+              "igni workbench <app_dir> initially auto-builds and loads module (reload_gen:1)");
+
+        char *av_rl[] = { (char *)"./bin/igni", (char *)"ctl", (char *)"--sock", sock, (char *)"reload", NULL };
+        rc = run_cmd_capture(av_rl, out, sizeof(out));
+        CHECK(rc == 0 && strstr(out, "\"ok\":true") != NULL && strstr(out, "\"reload_gen\":2") != NULL,
+              "igni ctl reload triggers auto-build and hot-reloads to reload_gen:2");
+
+        char *av_q[] = { (char *)"./bin/igni", (char *)"ctl", (char *)"--sock", sock, (char *)"quit", NULL };
+        (void)run_cmd_capture(av_q, out, sizeof(out));
+    }
+
+    int st = 0;
+    for (int i = 0; i < 40; i++) {
+        if (waitpid(wb_pid, &st, WNOHANG) == wb_pid) break;
+        struct timespec ts = { 0, 25000000L };
+        nanosleep(&ts, NULL);
+    }
+    kill(wb_pid, SIGTERM);
+    while (waitpid(wb_pid, &st, 0) < 0 && errno == EINTR) {}
+    unlink(sock);
+}
+
 int main(void) {
     (void)signal(SIGPIPE, SIG_IGN);
     test_shader_enum_api();
     test_cli_build_and_run();
     test_cli_build_adversarial();
+    test_cli_build_wasm_auto_chunks();
+    test_workbench_app_dir_auto_build();
     test_workbench_shaders_tab();
     test_vulkan_affine_shader_and_clip();
     printf("test_build_and_transforms: %d passed, %d failed\n", g_pass, g_fail);
