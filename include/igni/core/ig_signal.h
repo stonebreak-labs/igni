@@ -161,6 +161,24 @@ static inline ig_sig_rgba_t ig_tmemo_rgba(ig_ctx_t *ctx, ig_memo_rgba_fn fn, voi
     ig_sig_rgba_t s = { ig_memo_rgba(ctx, fn, ud) }; return s;
 }
 
+/* Lightweight zero-churn reactive string formatting memos (reuses memo ig_str_buf_t) */
+ig_sig_t ig_memo_fmt_i32(ig_ctx_t *ctx, ig_sig_t i32_sig, const char *fmt);
+ig_sig_t ig_memo_fmt_f32(ig_ctx_t *ctx, ig_sig_t f32_sig, const char *fmt);
+ig_sig_t ig_memo_fmt_bool(ig_ctx_t *ctx, ig_sig_t bool_sig,
+                          const char *true_str, const char *false_str);
+ig_sig_t ig_fmt_sig(ig_ctx_t *ctx, ig_sig_t src_sig, const char *fmt);
+
+static inline ig_sig_str_t ig_tmemo_fmt_i32(ig_ctx_t *ctx, ig_sig_i32_t s, const char *fmt) {
+    ig_sig_str_t out = { ig_memo_fmt_i32(ctx, s.sig, fmt) }; return out;
+}
+static inline ig_sig_str_t ig_tmemo_fmt_f32(ig_ctx_t *ctx, ig_sig_f32_t s, const char *fmt) {
+    ig_sig_str_t out = { ig_memo_fmt_f32(ctx, s.sig, fmt) }; return out;
+}
+static inline ig_sig_str_t ig_tmemo_fmt_bool(ig_ctx_t *ctx, ig_sig_bool_t s,
+                                             const char *true_str, const char *false_str) {
+    ig_sig_str_t out = { ig_memo_fmt_bool(ctx, s.sig, true_str, false_str) }; return out;
+}
+
 /* ==================== Reactive Effects, Batching & Untracking ==================== */
 
 typedef void (*ig_effect_fn)(ig_ctx_t *ctx, void *ud);
@@ -205,6 +223,7 @@ ig_effect_t ig_bind_rotate(ig_ctx_t *ctx, ig_node_t node, ig_sig_t f32_sig);
 ig_effect_t ig_bind_width_rem(ig_ctx_t *ctx, ig_node_t node, ig_sig_t f32_sig);
 ig_effect_t ig_bind_height_rem(ig_ctx_t *ctx, ig_node_t node, ig_sig_t f32_sig);
 ig_effect_t ig_bind_visible(ig_ctx_t *ctx, ig_node_t node, ig_sig_t bool_sig);
+ig_effect_t ig_bind_icon(ig_ctx_t *ctx, ig_node_t node, ig_sig_t i32_sig);
 
 /* ==================== Solid-Style Control Flow ==================== */
 

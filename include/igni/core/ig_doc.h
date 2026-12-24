@@ -32,6 +32,11 @@ typedef struct {
 
 /* Lifecycle (documents are tracked by generational ig_doc_t handle) */
 ig_doc_t ig_doc_create(ig_ctx_t *ctx, const char *initial_utf8);
+/* Scope-owned document: automatically destroyed when active mount scope disposes (0 leaks) */
+ig_doc_t ig_doc_create_in_scope(ig_ctx_t *ctx, const char *initial_utf8);
+static inline ig_doc_t ig_doc_create_scoped(ig_ctx_t *ctx, const char *initial_utf8) {
+    return ig_doc_create_in_scope(ctx, initial_utf8);
+}
 void      ig_doc_destroy(ig_ctx_t *ctx, ig_doc_t doc);
 bool      ig_doc_is_alive(const ig_ctx_t *ctx, ig_doc_t doc);
 

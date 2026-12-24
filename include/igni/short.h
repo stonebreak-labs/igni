@@ -93,6 +93,7 @@
 /* ==================== Core Leaf & Component Builders ==================== */
 #define TEXT(...)           IG_SH_2ARG(IG_TEXT, ig_text_t, __VA_ARGS__)
 #define TEXT_BIND(...)      IG_SH_2ARG(IG_TEXT_BIND, ig_text_t, __VA_ARGS__)
+#define TEXT_SIG(...)       IG_SH_2ARG(IG_TEXT_SIG, ig_text_t, __VA_ARGS__)
 #define ICON(...)           IG_SH_2ARG(IG_ICON, ig_icon_spec_t, __VA_ARGS__)
 #define IMAGE(...)          IG_SH_2ARG(IG_IMAGE, ig_image_spec_t, __VA_ARGS__)
 #define SPACER()            IG_SPACER()
@@ -127,6 +128,11 @@
 #define SPLIT_PANE(...)     IG_SPLIT_PANE(IG_SH_SPEC(ig_split_pane_t, __VA_ARGS__))
 #define KV_ROW(...)         IG_KV_ROW(IG_SH_SPEC(ig_kv_row_t, __VA_ARGS__))
 #define TABLE(...)          IG_TABLE(IG_SH_SPEC(ig_table_t, __VA_ARGS__))
+#define DATA_GRID(...)      IG_DATA_GRID(IG_SH_SPEC(ig_data_grid_spec_t, __VA_ARGS__))
+#define SKELETON(...)       IG_SKELETON(IG_SH_SPEC(ig_skeleton_t, __VA_ARGS__))
+#define SPINNER(...)        IG_SPINNER(IG_SH_SPEC(ig_spinner_t, __VA_ARGS__))
+#define ALERT(...)          IG_ALERT(IG_SH_SPEC(ig_alert_t, __VA_ARGS__))
+#define EMPTY_STATE(...)    IG_EMPTY_STATE(IG_SH_SPEC(ig_empty_state_t, __VA_ARGS__))
 #define SPARKLINE(...)      IG_SPARKLINE(IG_SH_SPEC(ig_sparkline_t, __VA_ARGS__))
 #define SHADER_CANVAS(...)  IG_SHADER_CANVAS(IG_SH_SPEC(ig_shader_canvas_spec_t, __VA_ARGS__))
 #define SHADER_CANVAS_IN(ctx, parent, ...) \

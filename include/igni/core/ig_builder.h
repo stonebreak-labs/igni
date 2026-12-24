@@ -173,6 +173,7 @@ typedef struct {
     bool              disabled;
     ig_bp_rule_t      show_from_bp;
     ig_bp_rule_t      show_until_bp;
+    ig_sig_t          icon_sig;     /* optional reactive i32 (ig_icon_t) signal -> paint-only (0 layout!) */
 } ig_btn_t;
 
 typedef struct {
@@ -222,6 +223,19 @@ ig_node_t ig_build_card(ig_ctx_t *ctx, const ig_card_t *spec);
 ig_node_t ig_build_text(ig_ctx_t *ctx, const char *str, const ig_text_t *spec);
 ig_node_t ig_build_text_bind(ig_ctx_t *ctx, ig_sig_t str_sig, const ig_text_t *spec);
 ig_node_t ig_build_button(ig_ctx_t *ctx, const ig_btn_t *spec);
+ig_node_t ig_build_button_plain_(ig_ctx_t *ctx, const ig_btn_t *spec);
+
+#if defined(__GNUC__) || defined(__clang__)
+static inline __attribute__((always_inline)) ig_node_t ig_build_button_dispatch_(ig_ctx_t *ctx, const ig_btn_t *spec)
+#else
+static inline ig_node_t ig_build_button_dispatch_(ig_ctx_t *ctx, const ig_btn_t *spec)
+#endif
+{
+    if (spec && !ig_sig_is_null(spec->icon_sig)) {
+        return ig_build_button(ctx, spec);
+    }
+    return ig_build_button_plain_(ctx, spec);
+}
 ig_node_t ig_build_slider(ig_ctx_t *ctx, const ig_slider_t *spec);
 ig_node_t ig_build_icon(ig_ctx_t *ctx, ig_icon_t icon, const ig_icon_spec_t *spec);
 ig_node_t ig_build_image(ig_ctx_t *ctx, uint32_t img_id, const ig_image_spec_t *spec);
@@ -262,7 +276,8 @@ void       ig_builder_switch_end(ig_ctx_t *ctx);
 
 #define IG_TEXT(str, ...)          ig_build_text(_ig_ctx, (str), (__VA_ARGS__))
 #define IG_TEXT_BIND(str_sig, ...) ig_build_text_bind(_ig_ctx, (str_sig), (__VA_ARGS__))
-#define IG_BUTTON(...)             ig_build_button(_ig_ctx, (__VA_ARGS__))
+#define IG_TEXT_SIG(str_sig, ...)  ig_build_text_bind(_ig_ctx, (str_sig), (__VA_ARGS__))
+#define IG_BUTTON(...)             ig_build_button_dispatch_(_ig_ctx, (__VA_ARGS__))
 #define IG_SLIDER(...)             ig_build_slider(_ig_ctx, (__VA_ARGS__))
 #define IG_ICON(ic, ...)           ig_build_icon(_ig_ctx, (ic), (__VA_ARGS__))
 #define IG_IMAGE(id, ...)          ig_build_image(_ig_ctx, (id), (__VA_ARGS__))

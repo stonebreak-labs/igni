@@ -533,8 +533,11 @@ void ig_theme_set_corner_radius(ig_ctx_t *ctx, float radius_px) {
 }
 
 void ig_theme_set_reduced_motion(ig_ctx_t *ctx, bool enabled) {
-    if (!ctx) return;
+    if (!ctx || ctx->calm_motion == enabled) return;
     ctx->calm_motion = enabled;
+    if (!ig_sig_is_null(ctx->theme_ver_sig)) {
+        ig_sig_set_i32(ctx, ctx->theme_ver_sig, ig_sig_get_i32(ctx, ctx->theme_ver_sig) + 1);
+    }
 }
 
 bool ig_theme_reduced_motion(const ig_ctx_t *ctx) {

@@ -20,7 +20,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define MAX_SYMS      512
+#define MAX_SYMS      2048
 #define MAX_PARAMS    6
 #define MAX_SIG_LEN   384
 #define MAX_DESC_LEN  280

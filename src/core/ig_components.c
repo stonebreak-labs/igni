@@ -109,7 +109,7 @@ static bool ovl_higher_open(const ig_ctx_t *ctx, ig_overlay_layer_t my_layer) {
 
 /* ==================== 1. Icon Button ==================== */
 
-ig_node_t ig_build_icon_button(ig_ctx_t *ctx, const ig_icon_btn_t *spec) {
+ig_node_t ig_build_icon_button_plain_(ig_ctx_t *ctx, const ig_icon_btn_t *spec) {
     ig_btn_t bs;
     memset(&bs, 0, sizeof(bs));
     bs.icon       = spec ? spec->icon : IG_ICON_NONE;
@@ -120,7 +120,7 @@ ig_node_t ig_build_icon_button(ig_ctx_t *ctx, const ig_icon_btn_t *spec) {
     bs.ud         = spec ? spec->ud : NULL;
     bs.show_from_bp  = spec ? spec->show_from_bp : IG_BP_ANY;
     bs.show_until_bp = spec ? spec->show_until_bp : IG_BP_ANY;
-    ig_node_t btn = ig_build_button(ctx, &bs);
+    ig_node_t btn = ig_build_button_plain_(ctx, &bs);
     uint32_t idx = 0u;
     if (ig_node_resolve(ctx, btn, &idx)) {
         ig_lh_set_pad(&ctx->nodes.layout_hot[idx], ig_pad_rem(0.45f));
@@ -132,6 +132,18 @@ ig_node_t ig_build_icon_button(ig_ctx_t *ctx, const ig_icon_btn_t *spec) {
         if (spec && spec->tooltip) ig_a11y_set_description(ctx, btn, spec->tooltip);
         ig_node_mark_dirty(ctx, btn, IG_DIRTY_LAYOUT | IG_DIRTY_PAINT);
     }
+    return btn;
+}
+
+ig_node_t ig_build_icon_button(ig_ctx_t *ctx, const ig_icon_btn_t *spec) {
+    if (!spec || ig_sig_is_null(spec->icon_sig)) {
+        return ig_build_icon_button_plain_(ctx, spec);
+    }
+    ig_icon_btn_t copy = *spec;
+    ig_icon_t ic = (ig_icon_t)ig_sig_get_i32(ctx, spec->icon_sig);
+    copy.icon = (ic != IG_ICON_NONE) ? ic : IG_ICON_PLUS;
+    ig_node_t btn = ig_build_icon_button_plain_(ctx, &copy);
+    ig_bind_icon(ctx, ig_node_first_child(ctx, btn), spec->icon_sig);
     return btn;
 }
 
@@ -3036,24 +3048,37 @@ ig_node_t ig_build_kv_row(ig_ctx_t *ctx, const ig_kv_row_t *spec) {
 
 /* ==================== 17. Selectable / Sortable Data Table ==================== */
 
-typedef struct {
-    ig_alloc_t  alloc;
-    uint32_t     col_count;
-    uint32_t     row_count;
-    bool         interactive_rows;
-    int32_t      hover_vr;
-    char       **cells;
-    uint32_t    *order;
-    ig_node_t  *hdr_btns;
-    ig_node_t  *hdr_icons;
-    ig_node_t  *row_nodes;
-    ig_node_t  *cell_nodes;
-    ig_sig_t    sel_sig;
-    ig_sig_t    sort_col_sig;
-    ig_sig_t    sort_asc_sig;
-    void       (*on_select)(ig_ctx_t *ctx, int32_t orig_row, void *ud);
-    void        *ud;
+typedef struct ig_table_rt {
+    ig_alloc_t          alloc;
+    ig_ctx_t           *ctx;
+    ig_node_t           tbl_node;
+    ig_scope_t          owner_scope;
+    struct ig_table_rt *next;
+    uint32_t            col_count;
+    uint32_t            row_count;
+    bool                interactive_rows;
+    int32_t             hover_vr;
+    char              **cells;
+    ig_sig_t           *cell_sigs;
+    ig_effect_t        *cell_effs;
+    const char       *(*cell_str_fn)(ig_ctx_t *ctx, const struct ig_table_rt *rt, uint32_t orig_row, uint32_t col);
+    uint32_t           *order;
+    ig_node_t          *hdr_btns;
+    ig_node_t          *hdr_icons;
+    ig_node_t          *row_nodes;
+    ig_node_t          *cell_nodes;
+    ig_sig_t            sel_sig;
+    ig_sig_t            sort_col_sig;
+    ig_sig_t            sort_asc_sig;
+    void              (*on_select)(ig_ctx_t *ctx, int32_t orig_row, void *ud);
+    void               *ud;
 } ig_table_rt_t;
+
+typedef struct {
+    ig_table_rt_t *rt;
+    uint32_t       orig_row;
+    uint32_t       col;
+} ig_tbl_cell_ud_t;
 
 typedef struct {
     ig_alloc_t     alloc;
@@ -3064,15 +3089,111 @@ typedef struct {
 static void ig_table_free(void *ud) {
     ig_table_rt_t *rt = (ig_table_rt_t *)ud;
     if (!rt) return;
+    if (rt->ctx) {
+        ig_table_rt_t **pp = (ig_table_rt_t **)&rt->ctx->table_head;
+        while (*pp) {
+            if (*pp == rt) { *pp = rt->next; break; }
+            pp = &(*pp)->next;
+        }
+    }
     ig_alloc_t a = rt->alloc;
     for (uint32_t i = 0u; i < rt->row_count * rt->col_count; i++) ig_mem_free(&a, rt->cells[i]);
     ig_mem_free(&a, rt->cells);
+    ig_mem_free(&a, rt->cell_sigs);
+    ig_mem_free(&a, rt->cell_effs);
     ig_mem_free(&a, rt->order);
     ig_mem_free(&a, rt->hdr_btns);
     ig_mem_free(&a, rt->hdr_icons);
     ig_mem_free(&a, rt->row_nodes);
     ig_mem_free(&a, rt->cell_nodes);
     ig_mem_free(&a, rt);
+}
+
+static const char *ig_table_cell_str_untracked(ig_ctx_t *ctx, const ig_table_rt_t *rt,
+                                               uint32_t orig_row, uint32_t col) {
+    uint32_t flat = orig_row * rt->col_count + col;
+    if (rt->cell_sigs && !ig_sig_is_null(rt->cell_sigs[flat])) {
+        ig_untrack_begin(ctx);
+        const char *s = ig_sig_get_str(ctx, rt->cell_sigs[flat]);
+        ig_untrack_end(ctx);
+        return s ? s : "";
+    }
+    return (rt->cells && rt->cells[flat]) ? rt->cells[flat] : "";
+}
+
+static void ig_table_cell_sig_sync(ig_ctx_t *ctx, void *ud) {
+    ig_tbl_cell_ud_t *cu = (ig_tbl_cell_ud_t *)ud;
+    if (!cu || !cu->rt) return;
+    ig_table_rt_t *rt = cu->rt;
+    uint32_t flat = cu->orig_row * rt->col_count + cu->col;
+    if (!rt->cell_sigs || ig_sig_is_null(rt->cell_sigs[flat])) return;
+    const char *txt = ig_sig_get_str(ctx, rt->cell_sigs[flat]);
+    /* Find current visual row corresponding to orig_row (handles sorted tables) */
+    uint32_t vr = cu->orig_row;
+    for (uint32_t i = 0u; i < rt->row_count; i++) {
+        if (rt->order[i] == cu->orig_row) { vr = i; break; }
+    }
+    if (vr < rt->row_count) {
+        ig_node_t tn = rt->cell_nodes[vr * rt->col_count + cu->col];
+        if (ig_node_is_alive(ctx, tn)) {
+            ig_node_set_text(ctx, tn, txt ? txt : "");
+        }
+    }
+}
+
+static bool ig_table_wire_cell_sig(ig_ctx_t *ctx, ig_table_rt_t *rt,
+                                   uint32_t orig_row, uint32_t col, ig_sig_t str_sig) {
+    if (!ctx || !rt || orig_row >= rt->row_count || col >= rt->col_count) return false;
+    uint32_t total = rt->row_count * rt->col_count;
+    if (!rt->cell_sigs) {
+        rt->cell_sigs = (ig_sig_t *)ig_mem_calloc(&rt->alloc, total, sizeof(ig_sig_t));
+        if (!rt->cell_sigs) return false;
+    }
+    if (!rt->cell_effs) {
+        rt->cell_effs = (ig_effect_t *)ig_mem_calloc(&rt->alloc, total, sizeof(ig_effect_t));
+        if (!rt->cell_effs) return false;
+    }
+    uint32_t flat = orig_row * rt->col_count + col;
+    if (!ig_effect_is_null(rt->cell_effs[flat])) {
+        ig_effect_dispose(ctx, rt->cell_effs[flat]);
+        rt->cell_effs[flat] = IG_EFFECT_NULL;
+    }
+    rt->cell_sigs[flat] = str_sig;
+    rt->cell_str_fn     = ig_table_cell_str_untracked;
+    if (ig_sig_is_null(str_sig)) return true;
+
+    /* Enable paint-only fixed_box fast path on every visual row cell in this column */
+    for (uint32_t vr = 0u; vr < rt->row_count; vr++) {
+        ig_node_t tn = rt->cell_nodes[vr * rt->col_count + col];
+        uint32_t tidx = 0u;
+        if (ig_node_resolve(ctx, tn, &tidx)) {
+            ig_node_set_text_fixed_box(ctx, tn, true);
+            ig_lh_set_w(&ctx->nodes.layout_hot[tidx], ig_pct(100.0f));
+            ig_node_mark_dirty(ctx, tn, IG_DIRTY_LAYOUT | IG_DIRTY_PAINT);
+        }
+    }
+
+    ig_scope_push(ctx, rt->owner_scope);
+    ig_tbl_cell_ud_t *cu = (ig_tbl_cell_ud_t *)ig_scope_alloc(ctx, sizeof(ig_tbl_cell_ud_t));
+    if (cu) {
+        cu->rt       = rt;
+        cu->orig_row = orig_row;
+        cu->col      = col;
+        rt->cell_effs[flat] = ig_effect_create(ctx, ig_table_cell_sig_sync, cu);
+    }
+    ig_scope_pop(ctx);
+    return cu != NULL;
+}
+
+bool ig_table_set_cell_sig(ig_ctx_t *ctx, ig_node_t table_node,
+                           uint32_t orig_row, uint32_t col, ig_sig_t str_sig) {
+    if (!ctx || !ig_node_is_alive(ctx, table_node)) return false;
+    for (ig_table_rt_t *rt = (ig_table_rt_t *)ctx->table_head; rt; rt = rt->next) {
+        if (ig_node_eq(rt->tbl_node, table_node)) {
+            return ig_table_wire_cell_sig(ctx, rt, orig_row, col, str_sig);
+        }
+    }
+    return false;
 }
 
 static void ig_tbl_ud_free(void *ud) {
@@ -3191,10 +3312,13 @@ static void ig_table_sync(ig_ctx_t *ctx, void *ud) {
     if (scol >= 0 && (uint32_t)scol < rt->col_count) {
         for (uint32_t i = 1u; i < rt->row_count; i++) {
             uint32_t key = rt->order[i];
-            const char *ks = rt->cells[key * rt->col_count + (uint32_t)scol];
+            const char *ks = rt->cell_str_fn ? rt->cell_str_fn(ctx, rt, key, (uint32_t)scol)
+                                             : rt->cells[key * rt->col_count + (uint32_t)scol];
             uint32_t j = i;
             while (j > 0u) {
-                const char *ps = rt->cells[rt->order[j - 1u] * rt->col_count + (uint32_t)scol];
+                uint32_t prev = rt->order[j - 1u];
+                const char *ps = rt->cell_str_fn ? rt->cell_str_fn(ctx, rt, prev, (uint32_t)scol)
+                                                 : rt->cells[prev * rt->col_count + (uint32_t)scol];
                 int cmp = ig_table_compare_cells(ps, ks);
                 if (sasc ? (cmp <= 0) : (cmp >= 0)) break;
                 rt->order[j] = rt->order[j - 1u];
@@ -3222,8 +3346,12 @@ static void ig_table_sync(ig_ctx_t *ctx, void *ud) {
         ig_table_paint_row_bg(ctx, rt, vr, is_sel);
         ig_a11y_set_states(ctx, rt->row_nodes[vr], IG_A11Y_STATE_SELECTED, is_sel);
         if (rt->interactive_rows && rt->col_count > 0u) {
-            const char *c0 = rt->cells[orig * rt->col_count + 0u];
-            const char *c1 = (rt->col_count > 1u) ? rt->cells[orig * rt->col_count + 1u] : NULL;
+            const char *c0 = rt->cell_str_fn ? rt->cell_str_fn(ctx, rt, orig, 0u)
+                                             : rt->cells[orig * rt->col_count + 0u];
+            const char *c1 = (rt->col_count > 1u)
+                           ? (rt->cell_str_fn ? rt->cell_str_fn(ctx, rt, orig, 1u)
+                                              : rt->cells[orig * rt->col_count + 1u])
+                           : NULL;
             char row_lbl[160];
             if (c0 && c0[0] && c1 && c1[0]) {
                 snprintf(row_lbl, sizeof(row_lbl), "%.72s %.72s", c0, c1);
@@ -3235,7 +3363,8 @@ static void ig_table_sync(ig_ctx_t *ctx, void *ud) {
             ig_a11y_set_label(ctx, rt->row_nodes[vr], row_lbl);
         }
         for (uint32_t c = 0u; c < rt->col_count; c++) {
-            const char *txt = rt->cells[orig * rt->col_count + c];
+            const char *txt = rt->cell_str_fn ? rt->cell_str_fn(ctx, rt, orig, c)
+                                              : rt->cells[orig * rt->col_count + c];
             ig_node_set_text(ctx, rt->cell_nodes[vr * rt->col_count + c], txt ? txt : "");
         }
     }
@@ -3335,7 +3464,7 @@ static void ig_table_row_key(ig_ev_t *ev, void *ud) {
     if (on_select && ig_node_is_alive(ev->ctx, target_row)) on_select(ev->ctx, orig, cb_ud);
 }
 
-ig_node_t ig_build_table(ig_ctx_t *ctx, const ig_table_t *spec) {
+ig_node_t ig_build_table_plain_(ig_ctx_t *ctx, const ig_table_t *spec) {
     ig_node_t tbl = ig_build_box(ctx, &(ig_box_t){
         .layout = { .dir = IG_DIR_COL, .w = ig_pct(100.0f) },
         .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
@@ -3357,6 +3486,11 @@ ig_node_t ig_build_table(ig_ctx_t *ctx, const ig_table_t *spec) {
     ig_table_rt_t *rt = (ig_table_rt_t *)ig_mem_calloc(&ctx->alloc, 1u, sizeof(ig_table_rt_t));
     if (!rt) return tbl;
     rt->alloc            = ctx->alloc;
+    rt->ctx              = ctx;
+    rt->tbl_node         = tbl;
+    rt->owner_scope      = ig_scope_current(ctx);
+    rt->next             = (ig_table_rt_t *)ctx->table_head;
+    ctx->table_head      = rt;
     rt->col_count        = spec->col_count;
     rt->row_count        = spec->row_count;
     rt->interactive_rows = interactive_rows;
@@ -3503,6 +3637,21 @@ ig_node_t ig_build_table(ig_ctx_t *ctx, const ig_table_t *spec) {
     ig_on_cleanup(ctx, ig_table_free, rt);
     ig_effect_create(ctx, ig_table_sync, rt);
     ctx->build_last = tbl;
+    return tbl;
+}
+
+ig_node_t ig_build_table(ig_ctx_t *ctx, const ig_table_t *spec) {
+    ig_node_t tbl = ig_build_table_plain_(ctx, spec);
+    if (!ig_node_is_null(tbl) && spec && spec->cell_sigs) {
+        for (uint32_t r = 0u; r < spec->row_count; r++) {
+            for (uint32_t c = 0u; c < spec->col_count; c++) {
+                ig_sig_t cs = spec->cell_sigs[r * spec->col_count + c];
+                if (!ig_sig_is_null(cs)) {
+                    ig_table_set_cell_sig(ctx, tbl, r, c, cs);
+                }
+            }
+        }
+    }
     return tbl;
 }
 
@@ -5934,7 +6083,7 @@ void ig_toast_push(ig_toast_mgr_t *mgr, const char *message, ig_tone_t tone, uin
                           : (tone == IG_TONE_WARNING ? IG_ICON_WARNING : IG_ICON_INFO),
                        &(ig_icon_spec_t){ .size_rem = 1.0f, .fg_tok = tone_fg_tok(tone) });
         ig_build_text(ctx, message, &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true });
-        ig_build_icon_button(ctx, &(ig_icon_btn_t){
+        ig_build_icon_button_plain_(ctx, &(ig_icon_btn_t){
             .icon = IG_ICON_CLOSE, .a11y_label = "Dismiss notification", .variant = IG_BTN_GHOST,
             .on_click = toast_close_cb, .ud = it,
         });
@@ -7382,7 +7531,7 @@ ig_inspector_t *ig_inspector_create(ig_ctx_t *ctx, ig_win_t win) {
                 if (tlx) tlx->min_w = ig_px(0.0f);
             }
         }
-        in->hud_close_btn = ig_build_icon_button(ctx, &(ig_icon_btn_t){
+        in->hud_close_btn = ig_build_icon_button_plain_(ctx, &(ig_icon_btn_t){
             .icon       = IG_ICON_CLOSE,
             .a11y_label = "Close Element Inspector",
             .variant    = IG_BTN_GHOST,
