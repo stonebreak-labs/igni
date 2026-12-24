@@ -376,6 +376,7 @@ static inline bool site_app_tick(ig_ctx_t *ctx, float dt_sec, void *ud) {
 static void site_app_cleanup_docs(void *ud) {
     site_app_t *app = (site_app_t *)ud;
     if (!app || !app->ctx) return;
+    site_studio_shutdown_async(app->ctx, app);
     if (!ig_timer_is_null(app->ex_swamp_timer)) {
         ig_timer_cancel(app->ctx, app->ex_swamp_timer);
         app->ex_swamp_timer = IG_TIMER_NULL;

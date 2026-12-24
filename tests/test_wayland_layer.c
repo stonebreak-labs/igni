@@ -868,6 +868,126 @@ static void test_live_compositor_smoke(void) {
     ig_wl_backend_destroy(&be);
 }
 
+static void on_normal_stop_timer(ig_ctx_t *ctx, void *ud) {
+    (void)ctx;
+    ig_wl_backend_t *be = (ig_wl_backend_t *)ud;
+    if (be) be->running = false;
+}
+
+typedef struct {
+    struct wl_display *dpy;
+    struct wl_client  *cli;
+    int                ctrl_fds[2];
+    bool               post_proto_err;
+} mock_disc_srv_t;
+
+static void *mock_disc_srv_thread(void *arg) {
+    mock_disc_srv_t *s = (mock_disc_srv_t *)arg;
+    struct wl_event_loop *loop = wl_display_get_event_loop(s->dpy);
+    int loop_fd = wl_event_loop_get_fd(loop);
+    for (;;) {
+        wl_display_flush_clients(s->dpy);
+        struct pollfd pfds[2] = {
+            { .fd = loop_fd,        .events = POLLIN },
+            { .fd = s->ctrl_fds[0], .events = POLLIN },
+        };
+        int pr = poll(pfds, 2, 50);
+        if (pr > 0 && (pfds[0].revents & POLLIN)) {
+            wl_event_loop_dispatch(loop, 0);
+        }
+        if (pr > 0 && (pfds[1].revents & POLLIN)) {
+            char cmd = 0;
+            ssize_t nr = read(s->ctrl_fds[0], &cmd, 1);
+            if (nr <= 0 || cmd == 'Q') break;
+            if (cmd == 'D' && s->cli) {
+                if (s->post_proto_err) {
+                    wl_client_post_implementation_error(s->cli, "simulated compositor buffer overflow");
+                    wl_display_flush_clients(s->dpy);
+                }
+                wl_client_destroy(s->cli);
+                s->cli = NULL;
+            }
+        }
+    }
+    return NULL;
+}
+
+static void on_trigger_disconnect_timer(ig_ctx_t *ctx, void *ud) {
+    (void)ctx;
+    int *fd = (int *)ud;
+    if (fd && *fd >= 0) {
+        char cmd_d = 'D';
+        ssize_t wd = write(*fd, &cmd_d, 1);
+        (void)wd;
+    }
+}
+
+static void run_disconnect_case(bool trigger_disconnect, bool post_proto_err, const char *label) {
+    int sv[2] = { -1, -1 };
+    CHECK(socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, sv) == 0, "socketpair for disconnect test");
+    if (sv[0] < 0) return;
+
+    mock_disc_srv_t srv;
+    memset(&srv, 0, sizeof(srv));
+    srv.post_proto_err = post_proto_err;
+    CHECK(pipe(srv.ctrl_fds) == 0, "ctrl pipe for disconnect test");
+    srv.dpy = wl_display_create();
+    srv.cli = wl_client_create(srv.dpy, sv[0]);
+    CHECK(srv.cli != NULL, "mock disconnect client attached");
+
+    pthread_t th;
+    pthread_create(&th, NULL, mock_disc_srv_thread, &srv);
+
+    char saved_dpy[256] = "";
+    const char *old_dpy = getenv("WAYLAND_DISPLAY");
+    if (old_dpy) snprintf(saved_dpy, sizeof(saved_dpy), "%s", old_dpy);
+    char sock_str[32];
+    snprintf(sock_str, sizeof(sock_str), "%d", sv[1]);
+    setenv("WAYLAND_SOCKET", sock_str, 1);
+    unsetenv("WAYLAND_DISPLAY");
+
+    ig_ctx_t *ctx = ig_ctx_create();
+    ig_wl_backend_t be;
+    bool ok = ig_wl_backend_init(&be, ctx, false, "test-wl-disc");
+    unsetenv("WAYLAND_SOCKET");
+    if (saved_dpy[0]) setenv("WAYLAND_DISPLAY", saved_dpy, 1);
+
+    CHECK(ok, "mock disconnect Wayland backend initialized");
+    if (ok) {
+        if (trigger_disconnect) {
+            (void)ig_timer_after(ctx, 25u, on_trigger_disconnect_timer, &srv.ctrl_fds[1]);
+            (void)ig_timer_after(ctx, 2000u, on_normal_stop_timer, &be);
+        } else {
+            (void)ig_timer_after(ctx, 25u, on_normal_stop_timer, &be);
+        }
+        ig_wl_backend_run(&be, IG_WIN_NULL);
+        if (trigger_disconnect) {
+            CHECK(be.wl_error_exit == true, label);
+        } else {
+            CHECK(be.wl_error_exit == false, label);
+        }
+        ig_ctx_destroy(ctx);
+        ig_wl_backend_destroy(&be);
+    } else {
+        close(sv[1]);
+        ig_ctx_destroy(ctx);
+    }
+
+    char cmd_q = 'Q';
+    ssize_t wq = write(srv.ctrl_fds[1], &cmd_q, 1);
+    (void)wq;
+    pthread_join(th, NULL);
+    wl_display_destroy(srv.dpy);
+    close(srv.ctrl_fds[0]);
+    close(srv.ctrl_fds[1]);
+}
+
+static void test_wayland_disconnect_error_exit(void) {
+    run_disconnect_case(false, false, "normal stop leaves wl_error_exit == false (exit 0)");
+    run_disconnect_case(true,  false, "unexpected POLLHUP compositor disconnect sets wl_error_exit == true");
+    run_disconnect_case(true,  true,  "EPROTO protocol error disconnect sets wl_error_exit == true");
+}
+
 int main(int argc, char **argv) {
     bool run_live = false;
     for (int i = 1; i < argc; i++) {
@@ -878,6 +998,7 @@ int main(int argc, char **argv) {
     test_transparent_pixel_proof();
     test_wl_output_hotplug_wire();
     test_dismiss_backdrop_safety_and_wl_open_url();
+    test_wayland_disconnect_error_exit();
     if (run_live) {
         test_live_compositor_smoke();
     }

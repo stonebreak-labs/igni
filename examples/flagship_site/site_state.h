@@ -422,6 +422,7 @@ typedef struct site_app {
     float               studio_prev_zoom;
     bool                studio_syncing_zoom;
     void               *studio_dl_handle;
+    void               *studio_async;
 
     /* Global Overlays & Managers */
     ig_context_menu_t *cmenu;

@@ -332,6 +332,8 @@ static void studio_compile_source(studio_wb_t *st, const char *src, uint32_t tur
     ig_ab_begin_reload(st->ctx);
 #ifdef __wasm__
     ig_wb_set_status(st->real_wb, "Compiling studio.c via cc.wasm...", NULL);
+#else
+    ig_wb_set_status(st->real_wb, "Compiling studio.c...", NULL);
 #endif
     if (st->app->studio_compile_fn) {
         st->app->studio_compile_fn(st->ctx, st->app, st->app->studio_host_scope, stage,

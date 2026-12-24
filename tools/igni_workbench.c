@@ -9,6 +9,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
+#include <pthread.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -43,6 +44,13 @@ typedef struct {
 } wb_watch_entry_t;
 
 typedef struct {
+    char build_cmd[512];
+    char auto_build_path[512];
+    char self_exe[512];
+    char so_path[512];
+} wb_build_req_t;
+
+typedef struct {
     char                          so_path[512];
     char                          shader_path[512];
     char                          stage_dir[256];
@@ -65,6 +73,18 @@ typedef struct {
     bool                          pending_shader_reload;
     ig_sig_t                      shader_animate_sig;
     ig_doc_t                      shader_doc;
+
+    pthread_mutex_t               build_mu;
+    bool                          build_mu_inited;
+    pthread_t                     build_thread;
+    bool                          build_thread_active;
+    bool                          build_in_flight;
+    bool                          build_pending_retrigger;
+    bool                          build_shutting_down;
+    wb_build_req_t                build_req;
+    bool                          build_res_ready;
+    bool                          build_res_ok;
+    char                          build_res_err[512];
 
     void                         *dl_handle;
     const ig_workbench_module_t  *mod;
@@ -300,7 +320,10 @@ static int split_cmd_words(char *s, char **argv, int max_n) {
 static void wb_update_status(wb_cli_t *cli) {
     if (!cli || !cli->wb) return;
     char buf[256];
-    if (cli->build_err[0]) {
+    if (cli->build_in_flight) {
+        snprintf(buf, sizeof(buf), "Rebuilding...  |  Gen #%u", cli->reload_gen);
+        ig_wb_set_status(cli->wb, buf, NULL);
+    } else if (cli->build_err[0]) {
         snprintf(buf, sizeof(buf), "%s | Gen #%u",
                  cli->shader_path[0] ? "SHADER ERR" : "BUILD ERR", cli->reload_gen);
         ig_wb_set_status(cli->wb, buf, cli->build_err);
@@ -316,33 +339,44 @@ static void wb_update_status(wb_cli_t *cli) {
     }
 }
 
-static bool wb_run_build_cmd(wb_cli_t *cli) {
-    if (!cli->build_cmd[0] && !cli->auto_build_path[0]) return true;
+static bool wb_exec_build(const wb_build_req_t *req, char *err_out, size_t err_cap) {
+    if (err_out && err_cap > 0u) err_out[0] = '\0';
+    if (!req || (!req->build_cmd[0] && !req->auto_build_path[0])) return true;
+
     char cmd_copy[512];
     char *argv[32];
-    if (cli->build_cmd[0]) {
-        snprintf(cmd_copy, sizeof(cmd_copy), "%s", cli->build_cmd);
+    if (req->build_cmd[0]) {
+        snprintf(cmd_copy, sizeof(cmd_copy), "%s", req->build_cmd);
         if (split_cmd_words(cmd_copy, argv, 32) == 0) return true;
     } else {
         int k = 0;
-        argv[k++] = cli->self_exe[0] ? cli->self_exe : (char *)"igni";
+        argv[k++] = (char *)(req->self_exe[0] ? req->self_exe : "igni");
         argv[k++] = (char *)"build";
-        argv[k++] = cli->auto_build_path;
+        argv[k++] = (char *)req->auto_build_path;
         argv[k++] = (char *)"--mod";
         argv[k++] = (char *)"--out";
-        argv[k++] = cli->so_path;
+        argv[k++] = (char *)req->so_path;
         argv[k++] = (char *)"--force";
         argv[k]   = NULL;
     }
 
     int pfd[2];
-    if (pipe(pfd) != 0) return false;
+    if (pipe2(pfd, O_CLOEXEC) != 0) {
+        if (err_out && err_cap > 0u) snprintf(err_out, err_cap, "Compile failed: pipe2() error");
+        return false;
+    }
     pid_t pid = fork();
-    if (pid < 0) { close(pfd[0]); close(pfd[1]); return false; }
+    if (pid < 0) {
+        close(pfd[0]);
+        close(pfd[1]);
+        if (err_out && err_cap > 0u) snprintf(err_out, err_cap, "Compile failed: fork() error");
+        return false;
+    }
     if (pid == 0) {
         (void)dup2(pfd[1], STDOUT_FILENO);
         (void)dup2(pfd[1], STDERR_FILENO);
-        close(pfd[0]); close(pfd[1]);
+        close(pfd[0]);
+        close(pfd[1]);
         execvp(argv[0], argv);
         _exit(127);
     }
@@ -354,6 +388,7 @@ static bool wb_run_build_cmd(wb_cli_t *cli) {
     for (;;) {
         char tmp[256];
         ssize_t r = read(pfd[0], tmp, sizeof(tmp));
+        if (r < 0 && errno == EINTR) continue;
         if (r <= 0) break;
         if (len + 1u < sizeof(out)) {
             size_t cp = (size_t)r;
@@ -366,14 +401,37 @@ static bool wb_run_build_cmd(wb_cli_t *cli) {
     close(pfd[0]);
 
     int st = 0;
-    (void)waitpid(pid, &st, 0);
+    while (waitpid(pid, &st, 0) < 0 && errno == EINTR) {}
     int rc = WIFEXITED(st) ? WEXITSTATUS(st) : 128;
     if (rc != 0) {
         for (size_t i = 0u; out[i]; i++) {
             if (out[i] == '\r') out[i] = ' ';
         }
-        snprintf(cli->build_err, sizeof(cli->build_err), "Compile failed (rc=%d): %.440s",
-                 rc, out[0] ? out : (cli->build_cmd[0] ? cli->build_cmd : cli->auto_build_path));
+        if (err_out && err_cap > 0u) {
+            snprintf(err_out, err_cap, "Compile failed (rc=%d): %.440s",
+                     rc, out[0] ? out : (req->build_cmd[0] ? req->build_cmd : req->auto_build_path));
+        }
+        return false;
+    }
+    return true;
+}
+
+static void wb_fill_build_req(const wb_cli_t *cli, wb_build_req_t *req) {
+    memset(req, 0, sizeof(*req));
+    if (!cli) return;
+    snprintf(req->build_cmd, sizeof(req->build_cmd), "%s", cli->build_cmd);
+    snprintf(req->auto_build_path, sizeof(req->auto_build_path), "%s", cli->auto_build_path);
+    snprintf(req->self_exe, sizeof(req->self_exe), "%s", cli->self_exe);
+    snprintf(req->so_path, sizeof(req->so_path), "%s", cli->so_path);
+}
+
+static bool wb_run_build_cmd(wb_cli_t *cli) {
+    if (!cli || (!cli->build_cmd[0] && !cli->auto_build_path[0])) return true;
+    wb_build_req_t req;
+    wb_fill_build_req(cli, &req);
+    char err[512];
+    if (!wb_exec_build(&req, err, sizeof(err))) {
+        snprintf(cli->build_err, sizeof(cli->build_err), "%s", err);
         wb_update_status(cli);
         return false;
     }
@@ -599,6 +657,222 @@ static bool wb_reload_active(wb_cli_t *cli, bool is_reload) {
     return wb_load_module(cli, is_reload);
 }
 
+/* ==================== Non-Blocking Background Build Worker (Wayland-Safe) ==================== */
+
+static bool wb_name_is_c_or_h(const char *name);
+static bool wb_start_async_build(wb_cli_t *cli);
+
+static void wb_drain_inotify_after_build(wb_cli_t *cli) {
+    if (!cli || cli->inotify_fd < 0) return;
+    _Alignas(struct inotify_event) char evbuf[4096];
+    for (;;) {
+        ssize_t len = read(cli->inotify_fd, evbuf, sizeof(evbuf));
+        if (len <= 0) break;
+        ssize_t off = 0;
+        while (off + (ssize_t)sizeof(struct inotify_event) <= len) {
+            const struct inotify_event *ev = (const struct inotify_event *)(const void *)(evbuf + off);
+            size_t avail = (size_t)(len - off) - sizeof(struct inotify_event);
+            if (ev->len > avail) break;
+            if (ev->len > 0u) {
+                for (uint32_t i = 0u; i < cli->watch_count; i++) {
+                    const wb_watch_entry_t *e = &cli->watches[i];
+                    if (e->wd < 0 || e->wd != ev->wd) continue;
+                    if (e->is_so || e->is_shader) continue;
+                    if (e->is_dir) {
+                        if (wb_name_is_c_or_h(ev->name)) cli->build_pending_retrigger = true;
+                    } else if (strcmp(ev->name, e->base) == 0) {
+                        cli->build_pending_retrigger = true;
+                    }
+                }
+            }
+            off += (ssize_t)(sizeof(struct inotify_event) + ev->len);
+        }
+    }
+}
+
+static void wb_on_async_build_done(ig_ctx_t *ctx, void *payload, void *ud) {
+    (void)ctx;
+    (void)payload;
+    wb_cli_t *cli = (wb_cli_t *)ud;
+    if (!cli || !cli->build_mu_inited) return;
+
+    bool shutting_down = false;
+    bool ready = false;
+    bool ok = false;
+    char err_buf[512];
+    err_buf[0] = '\0';
+
+    pthread_mutex_lock(&cli->build_mu);
+    shutting_down = cli->build_shutting_down;
+    ready         = cli->build_res_ready;
+    if (ready) {
+        ok = cli->build_res_ok;
+        snprintf(err_buf, sizeof(err_buf), "%s", cli->build_res_err);
+        cli->build_res_ready = false;
+    }
+    pthread_mutex_unlock(&cli->build_mu);
+
+    if (shutting_down || !ready) return;
+
+    if (cli->build_thread_active) {
+        (void)pthread_join(cli->build_thread, NULL);
+        cli->build_thread_active = false;
+    }
+
+    if (ok) {
+        cli->build_err[0] = '\0';
+        wb_drain_inotify_after_build(cli);
+        cli->build_in_flight = false;
+        (void)wb_reload_active(cli, cli->mod != NULL || cli->reload_gen > 0u);
+    } else {
+        snprintf(cli->build_err, sizeof(cli->build_err), "%s", err_buf);
+        cli->build_in_flight = false;
+        wb_update_status(cli);
+    }
+
+    if (cli->build_pending_retrigger && !cli->build_shutting_down) {
+        cli->build_pending_retrigger = false;
+        (void)wb_start_async_build(cli);
+    }
+}
+
+static void *wb_build_worker(void *arg) {
+    wb_cli_t *cli = (wb_cli_t *)arg;
+    char err_buf[512];
+    bool ok = wb_exec_build(&cli->build_req, err_buf, sizeof(err_buf));
+
+    pthread_mutex_lock(&cli->build_mu);
+    cli->build_res_ok = ok;
+    snprintf(cli->build_res_err, sizeof(cli->build_res_err), "%s", err_buf);
+    cli->build_res_ready = true;
+    bool shutting_down = cli->build_shutting_down;
+    ig_ctx_t *ctx = cli->ctx;
+    pthread_mutex_unlock(&cli->build_mu);
+
+    if (!shutting_down && ctx) {
+        (void)ig_async_post(ctx, wb_on_async_build_done, NULL, cli);
+    }
+    return NULL;
+}
+
+static bool wb_start_async_build(wb_cli_t *cli) {
+    if (!cli) return false;
+    if (!cli->build_cmd[0] && !cli->auto_build_path[0]) {
+        return wb_reload_active(cli, cli->mod != NULL || cli->reload_gen > 0u);
+    }
+    if (cli->build_in_flight) {
+        cli->build_pending_retrigger = true;
+        return true;
+    }
+    if (cli->build_thread_active) {
+        (void)pthread_join(cli->build_thread, NULL);
+        cli->build_thread_active = false;
+    }
+    if (!cli->build_mu_inited || !cli->ctx) {
+        if (!wb_run_build_cmd(cli)) return false;
+        return wb_reload_active(cli, cli->mod != NULL || cli->reload_gen > 0u);
+    }
+
+    wb_fill_build_req(cli, &cli->build_req);
+    pthread_mutex_lock(&cli->build_mu);
+    cli->build_res_ready  = false;
+    cli->build_res_ok     = false;
+    cli->build_res_err[0] = '\0';
+    pthread_mutex_unlock(&cli->build_mu);
+
+    cli->build_in_flight         = true;
+    cli->build_pending_retrigger = false;
+    wb_update_status(cli);
+
+    if (pthread_create(&cli->build_thread, NULL, wb_build_worker, cli) != 0) {
+        cli->build_in_flight = false;
+        snprintf(cli->build_err, sizeof(cli->build_err), "Failed to spawn background build thread");
+        wb_update_status(cli);
+        return false;
+    }
+    cli->build_thread_active = true;
+    return true;
+}
+
+static void wb_join_build_thread(wb_cli_t *cli) {
+    if (!cli) return;
+    if (cli->build_mu_inited) {
+        pthread_mutex_lock(&cli->build_mu);
+        cli->build_shutting_down = true;
+        pthread_mutex_unlock(&cli->build_mu);
+    }
+    if (cli->build_thread_active) {
+        (void)pthread_join(cli->build_thread, NULL);
+        cli->build_thread_active = false;
+    }
+    cli->build_in_flight         = false;
+    cli->build_pending_retrigger = false;
+}
+
+static void wb_on_cleanup(void *ud) {
+    wb_join_build_thread((wb_cli_t *)ud);
+}
+
+static void wb_pump_wl_while_building(wb_cli_t *cli) {
+    if (!cli || !cli->be || !cli->ctx) return;
+    ig_wl_backend_t *be = cli->be;
+    int wl_fd = (!be->headless && be->dpy) ? wl_display_get_fd(be->dpy) : -1;
+
+    while (cli->build_in_flight && !g_wb_quit && be->running) {
+        (void)ig_async_drain(cli->ctx);
+        if (!cli->build_in_flight) break;
+
+        if (wl_fd >= 0 && be->dpy) {
+            if (wl_display_get_error(be->dpy) != 0) break;
+            while (wl_display_prepare_read(be->dpy) != 0) {
+                if (wl_display_dispatch_pending(be->dpy) < 0) {
+                    be->running = false;
+                    return;
+                }
+            }
+            bool need_out = false;
+            if (wl_display_flush(be->dpy) < 0) {
+                if (errno == EAGAIN) need_out = true;
+                else { wl_display_cancel_read(be->dpy); break; }
+            }
+            struct pollfd pfds[2] = {
+                { .fd = wl_fd,       .events = (short)(POLLIN | (need_out ? POLLOUT : 0)), .revents = 0 },
+                { .fd = be->wake_fd, .events = POLLIN,                                    .revents = 0 },
+            };
+            int pr = poll(pfds, 2, 16);
+            if (pr > 0 && (pfds[0].revents & POLLIN)) {
+                if (wl_display_read_events(be->dpy) < 0 ||
+                    wl_display_dispatch_pending(be->dpy) < 0) {
+                    be->running = false;
+                    break;
+                }
+            } else {
+                wl_display_cancel_read(be->dpy);
+            }
+            if (pr > 0 && (pfds[0].revents & (POLLHUP | POLLERR | POLLNVAL))) {
+                break;
+            }
+            if (pr > 0 && (pfds[0].revents & POLLOUT)) {
+                if (wl_display_flush(be->dpy) < 0 && errno != EAGAIN) break;
+            }
+            if (pr > 0 && be->wake_fd >= 0 && (pfds[1].revents & POLLIN)) {
+                uint64_t exp = 0u;
+                ssize_t nr = read(be->wake_fd, &exp, sizeof(exp));
+                (void)nr;
+            }
+        } else {
+            struct pollfd pfd = { .fd = be->wake_fd, .events = POLLIN, .revents = 0 };
+            int pr = poll(&pfd, 1, 16);
+            if (pr > 0 && be->wake_fd >= 0 && (pfd.revents & POLLIN)) {
+                uint64_t exp = 0u;
+                ssize_t nr = read(be->wake_fd, &exp, sizeof(exp));
+                (void)nr;
+            }
+        }
+    }
+    (void)ig_async_drain(cli->ctx);
+}
+
 /* ==================== Host Adapter Callbacks for Shared Workbench UI ==================== */
 
 static const char *wb_ops_get_route(void *ud) {
@@ -617,7 +891,9 @@ static void wb_ops_navigate_route(const char *route, void *ud) {
 static bool wb_ops_reload_request(void *ud) {
     wb_cli_t *cli = (wb_cli_t *)ud;
     if (!cli) return false;
-    if ((cli->build_cmd[0] || cli->auto_build_path[0]) && !wb_run_build_cmd(cli)) return false;
+    if (cli->build_cmd[0] || cli->auto_build_path[0]) {
+        return wb_start_async_build(cli);
+    }
     return wb_reload_active(cli, true);
 }
 
@@ -764,12 +1040,6 @@ static void wb_init_inotify(wb_cli_t *cli) {
     }
 }
 
-static void wb_drain_inotify_discard(wb_cli_t *cli) {
-    if (!cli || cli->inotify_fd < 0) return;
-    _Alignas(struct inotify_event) char evbuf[4096];
-    while (read(cli->inotify_fd, evbuf, sizeof(evbuf)) > 0) {}
-}
-
 static void wb_debounce_fire(ig_ctx_t *ctx, void *ud) {
     (void)ctx;
     wb_cli_t *cli = (wb_cli_t *)ud;
@@ -787,13 +1057,11 @@ static void wb_debounce_fire(ig_ctx_t *ctx, void *ud) {
         return;
     }
     if (do_build) {
-        if (wb_run_build_cmd(cli)) {
-            (void)wb_reload_active(cli, cli->mod != NULL || cli->reload_gen > 0u);
-        }
-        wb_drain_inotify_discard(cli);
+        (void)wb_start_async_build(cli);
         return;
     }
     if (do_reload && cli->so_path[0]) {
+        if (cli->build_in_flight) return;
         struct stat st;
         if (stat(cli->so_path, &st) == 0 && st.st_size >= 1024) {
             if (!cli->mod ||
@@ -830,7 +1098,7 @@ static void wb_on_inotify_fd(int fd, short revents, void *ud) {
                             matched = true;
                         }
                     } else if (e->is_so) {
-                        if (strcmp(ev->name, e->base) == 0) {
+                        if (!cli->build_in_flight && strcmp(ev->name, e->base) == 0) {
                             cli->pending_so_reload = true;
                             matched = true;
                         }
@@ -888,6 +1156,7 @@ static void wb_on_mount(ig_ctx_t *ctx, ig_win_t win, void *ud) {
     if (cli->wb) {
         (void)ig_wb_mount_into(cli->wb, ctx, win, ig_win_root(ctx, win));
     }
+    ig_on_cleanup(ctx, wb_on_cleanup, cli);
 
     wb_init_inotify(cli);
     if (cli->auto_build_path[0]) {
@@ -985,8 +1254,25 @@ static bool wb_on_ctl_cmd(ig_ctx_t *ctx, const char *line, ig_str_buf_t *resp, v
 
     if (strcmp(line, "reload") == 0) {
         bool ok = true;
-        if (cli->build_cmd[0] || cli->auto_build_path[0]) ok = wb_run_build_cmd(cli);
-        if (ok) ok = wb_reload_active(cli, true);
+        bool has_build = (cli->build_cmd[0] != '\0' || cli->auto_build_path[0] != '\0');
+        bool is_live_wl = (cli->be && !cli->be->headless && cli->be->dpy != NULL);
+        if (has_build && is_live_wl) {
+            uint32_t gen_before = cli->reload_gen;
+            if (!cli->build_in_flight) {
+                ok = wb_start_async_build(cli);
+            }
+            if (ok) {
+                wb_pump_wl_while_building(cli);
+                ok = (cli->build_err[0] == '\0' && cli->last_err[0] == '\0' &&
+                      cli->reload_gen > gen_before);
+            }
+        } else {
+            if (cli->build_in_flight) {
+                wb_pump_wl_while_building(cli);
+            }
+            if (has_build) ok = wb_run_build_cmd(cli);
+            if (ok) ok = wb_reload_active(cli, true);
+        }
         if (ctx && !ig_win_is_null(cli->win)) {
             ig_frame_begin(ctx);
             ig_layout_solve(ctx, cli->win);
@@ -1055,6 +1341,9 @@ int igni_cmd_workbench(int argc, char **argv) {
     cli.inotify_fd  = -1;
     cli.sig_pipe[0] = -1;
     cli.sig_pipe[1] = -1;
+    if (pthread_mutex_init(&cli.build_mu, NULL) == 0) {
+        cli.build_mu_inited = true;
+    }
     snprintf(cli.comments_file, sizeof(cli.comments_file), ".igni-comments.json");
     snprintf(cli.ab_file, sizeof(cli.ab_file), ".igni-ab.json");
     {
@@ -1229,6 +1518,11 @@ int igni_cmd_workbench(int argc, char **argv) {
 
     int rc = ig_wl_app_run(&desc, eff_argc, extra_argv);
 
+    wb_join_build_thread(&cli);
+    if (cli.build_mu_inited) {
+        pthread_mutex_destroy(&cli.build_mu);
+        cli.build_mu_inited = false;
+    }
     g_wb_sig_pipe_w = -1;
     (void)sigaction(SIGINT, &old_int, NULL);
     (void)sigaction(SIGTERM, &old_term, NULL);

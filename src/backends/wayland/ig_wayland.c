@@ -4406,12 +4406,39 @@ void ig_wl_backend_remove_fd(ig_wl_backend_t *be, int fd) {
     }
 }
 
+static void wl_report_disconnect(ig_wl_backend_t *be, const char *where, int saved_errno, short revents) {
+    if (!be || be->wl_error_exit) return;
+    be->wl_error_exit = true;
+    be->running = false;
+    int wl_err = be->dpy ? wl_display_get_error(be->dpy) : 0;
+    if (wl_err == EPROTO && be->dpy) {
+        const struct wl_interface *iface = NULL;
+        uint32_t obj_id = 0u;
+        uint32_t proto_code = wl_display_get_protocol_error(be->dpy, &iface, &obj_id);
+        fprintf(stderr,
+                "[igni wayland] compositor disconnected (wl_err=%d, errno=%d): %s — protocol error %u on %s@%u\n",
+                wl_err, saved_errno, where ? where : "event loop",
+                proto_code, (iface && iface->name) ? iface->name : "unknown", obj_id);
+    } else {
+        int err_code = wl_err ? wl_err : saved_errno;
+        const char *reason = err_code ? strerror(err_code)
+                           : ((revents & POLLHUP) ? "compositor hung up (POLLHUP)"
+                           : ((revents & POLLERR) ? "socket error (POLLERR)"
+                           : ((revents & POLLNVAL) ? "invalid fd (POLLNVAL)"
+                           : "unexpected socket disconnect")));
+        fprintf(stderr,
+                "[igni wayland] compositor disconnected (wl_err=%d, errno=%d): %s — %s\n",
+                wl_err, saved_errno, where ? where : "event loop", reason);
+    }
+}
+
 void ig_wl_backend_run(ig_wl_backend_t *be, ig_win_t primary_win) {
     if (!be || !be->ctx) return;
     if (!be->headless && !be->dpy) return;
     if (be->headless && be->ctl_fd < 0 && be->extra_fd_count == 0u) return;
 
     be->primary_win = primary_win;
+    be->wl_error_exit = false;
     be->running = true;
     g_wl_sig_stop = 0;
     signal(SIGINT, wl_sig_handler);
@@ -4515,13 +4542,13 @@ void ig_wl_backend_run(ig_wl_backend_t *be, ig_win_t primary_win) {
         bool wl_need_pollout = false;
         if (!be->headless && be->dpy) {
             if (wl_display_get_error(be->dpy) != 0) {
-                be->running = false;
+                wl_report_disconnect(be, "display error", errno, 0);
                 break;
             }
             bool dispatched = false;
             while (wl_display_prepare_read(be->dpy) != 0) {
                 if (wl_display_dispatch_pending(be->dpy) < 0) {
-                    be->running = false;
+                    wl_report_disconnect(be, "dispatch_pending", errno, 0);
                     break;
                 }
                 dispatched = true;
@@ -4531,8 +4558,9 @@ void ig_wl_backend_run(ig_wl_backend_t *be, ig_win_t primary_win) {
                 if (errno == EAGAIN) {
                     wl_need_pollout = true;
                 } else {
+                    int se = errno;
                     wl_display_cancel_read(be->dpy);
-                    be->running = false;
+                    wl_report_disconnect(be, "display_flush", se, 0);
                     break;
                 }
             }
@@ -4568,42 +4596,56 @@ void ig_wl_backend_run(ig_wl_backend_t *be, ig_win_t primary_win) {
         int timeout_ms = (anim_active || tick_wants || any_needs_resize) ? 7 : -1;
         int pr = poll(pfds, 5u + n_extra, timeout_ms);
         if (!be->headless && be->dpy) {
-            if (pr > 0 && (pfds[0].revents & (POLLHUP | POLLERR | POLLNVAL))) {
-                wl_display_cancel_read(be->dpy);
-                be->running = false;
-                break;
-            }
             if (pr > 0 && (pfds[0].revents & POLLIN)) {
-                if (wl_display_read_events(be->dpy) < 0 ||
-                    wl_display_dispatch_pending(be->dpy) < 0 ||
-                    wl_display_get_error(be->dpy) != 0) {
-                    be->running = false;
+                if (wl_display_read_events(be->dpy) < 0) {
+                    wl_report_disconnect(be, "read_events", errno, pfds[0].revents);
+                    break;
+                }
+                if (wl_display_dispatch_pending(be->dpy) < 0) {
+                    wl_report_disconnect(be, "dispatch_pending", errno, pfds[0].revents);
+                    break;
+                }
+                if (wl_display_get_error(be->dpy) != 0) {
+                    wl_report_disconnect(be, "display error", errno, pfds[0].revents);
+                    break;
+                }
+                if (pfds[0].revents & (POLLHUP | POLLERR | POLLNVAL)) {
+                    wl_report_disconnect(be, "poll", 0, pfds[0].revents);
                     break;
                 }
                 /* Coalesce any burst Wayland events already queued in socket buffer before presenting */
                 for (int drain = 0; drain < 8; drain++) {
                     if (wl_display_prepare_read(be->dpy) != 0) {
                         if (wl_display_dispatch_pending(be->dpy) < 0) {
-                            be->running = false;
+                            wl_report_disconnect(be, "dispatch_pending", errno, 0);
                             break;
                         }
                         continue;
                     }
                     struct pollfd wlp = { .fd = wl_fd, .events = POLLIN, .revents = 0 };
                     int wpr = poll(&wlp, 1, 0);
-                    if (wpr > 0 && (wlp.revents & (POLLHUP | POLLERR | POLLNVAL))) {
-                        wl_display_cancel_read(be->dpy);
-                        be->running = false;
-                        break;
-                    }
                     if (wpr > 0 && (wlp.revents & POLLIN)) {
-                        if (wl_display_read_events(be->dpy) < 0 ||
-                            wl_display_dispatch_pending(be->dpy) < 0) {
-                            be->running = false;
+                        if (wl_display_read_events(be->dpy) < 0) {
+                            wl_report_disconnect(be, "read_events", errno, wlp.revents);
+                            break;
+                        }
+                        if (wl_display_dispatch_pending(be->dpy) < 0) {
+                            wl_report_disconnect(be, "dispatch_pending", errno, wlp.revents);
+                            break;
+                        }
+                        if (wl_display_get_error(be->dpy) != 0) {
+                            wl_report_disconnect(be, "display error", errno, wlp.revents);
+                            break;
+                        }
+                        if (wlp.revents & (POLLHUP | POLLERR | POLLNVAL)) {
+                            wl_report_disconnect(be, "poll", 0, wlp.revents);
                             break;
                         }
                     } else {
                         wl_display_cancel_read(be->dpy);
+                        if (wpr > 0 && (wlp.revents & (POLLHUP | POLLERR | POLLNVAL))) {
+                            wl_report_disconnect(be, "poll", 0, wlp.revents);
+                        }
                         break;
                     }
                 }
@@ -4611,15 +4653,19 @@ void ig_wl_backend_run(ig_wl_backend_t *be, ig_win_t primary_win) {
                 wl_flush_pending_motion(be);
             } else {
                 wl_display_cancel_read(be->dpy);
+                if (pr > 0 && (pfds[0].revents & (POLLHUP | POLLERR | POLLNVAL))) {
+                    wl_report_disconnect(be, "poll", 0, pfds[0].revents);
+                    break;
+                }
             }
             if (pr > 0 && (pfds[0].revents & POLLOUT)) {
                 if (wl_display_flush(be->dpy) < 0 && errno != EAGAIN) {
-                    be->running = false;
+                    wl_report_disconnect(be, "display_flush", errno, pfds[0].revents);
                     break;
                 }
             }
             if (wl_display_get_error(be->dpy) != 0) {
-                be->running = false;
+                wl_report_disconnect(be, "display error", errno, pfds[0].revents);
                 break;
             }
         }
@@ -4871,10 +4917,12 @@ int ig_wl_app_run(const ig_wl_app_desc_t *desc, int argc, char **argv) {
         }
     } else {
         ig_wl_backend_run(&be, win);
+        if (be.wl_error_exit) rc = 1;
     }
 #else
     int rc = 0;
     ig_wl_backend_run(&be, win);
+    if (be.wl_error_exit) rc = 1;
 #endif
 
     /* Destroy core context BEFORE backend so win_destroy callbacks run while Vulkan/Wayland are alive */

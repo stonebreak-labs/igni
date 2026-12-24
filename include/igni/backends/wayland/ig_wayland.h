@@ -194,6 +194,7 @@ struct ig_wl_backend {
     ig_ctx_t                             *ctx;
     bool                                   headless;
     bool                                   running;
+    bool                                   wl_error_exit;
     bool                                   frame_cb_fired;
     ig_win_t                              primary_win;
 

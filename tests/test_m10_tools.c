@@ -1588,13 +1588,42 @@ static void test_m12_workbench_dir_watch_and_pinned_state(void) {
             proc_free(&ar);
         }
 
+        /* 2b. Coalesce rapid back-to-back saves while async background build is in flight */
+        {
+            FILE *hf3 = fopen(hdr, "wb");
+            if (hf3) { fputs("#define M12_BANNER_TEXT \"DirWatch V3\"\n", hf3); fclose(hf3); }
+            sleep_ms(55); /* debounce (40ms) fires -> background build starts */
+            FILE *hf4 = fopen(hdr, "wb");
+            if (hf4) { fputs("#define M12_BANNER_TEXT \"DirWatch V4\"\n", hf4); fclose(hf4); }
+
+            bool saw_v4 = false;
+            bool idle_ok = false;
+            for (int i = 0; i < 80; i++) {
+                sleep_ms(50);
+                char *av[] = { "./bin/igni", "ctl", "--sock", sock, "assert-visible", "DirWatch V4", NULL };
+                proc_res_t ar = run_exec(av);
+                if (ar.rc == 0 && ar.out && strstr(ar.out, "\"ok\":true") != NULL) {
+                    saw_v4 = true;
+                    proc_free(&ar);
+                    char *sv[] = { "./bin/igni", "ctl", "--sock", sock, "workbench-status", NULL };
+                    proc_res_t sr = run_exec(sv);
+                    idle_ok = (sr.rc == 0 && sr.out && strstr(sr.out, "\"idle_timers\":0") != NULL);
+                    proc_free(&sr);
+                    break;
+                }
+                proc_free(&ar);
+            }
+            CHECK(saw_v4, "m12: mid-build save coalesces cleanly into follow-up async rebuild rendering DirWatch V4");
+            CHECK(idle_ok, "m12: workbench returns to idle_timers=0 after coalesced async rebuild");
+        }
+
         /* 3. Pin an element with Inspector and verify `state` JSON includes `"pinned":{...}` */
         {
             char *iv[] = { "./bin/igni", "ctl", "--sock", sock, "click-label", "Inspector", NULL };
             proc_res_t ir = run_exec(iv);
             proc_free(&ir);
 
-            char *pv[] = { "./bin/igni", "ctl", "--sock", sock, "click-label", "DirWatch V2", NULL };
+            char *pv[] = { "./bin/igni", "ctl", "--sock", sock, "click-label", "DirWatch V4", NULL };
             proc_res_t pr = run_exec(pv);
             proc_free(&pr);
 

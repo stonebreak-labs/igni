@@ -9,9 +9,49 @@
 
 #include "../examples/flagship_site/site_scene.h"
 
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
+
+static void test_async_lock(void *ud)   { pthread_mutex_lock((pthread_mutex_t *)ud); }
+static void test_async_unlock(void *ud) { pthread_mutex_unlock((pthread_mutex_t *)ud); }
+
+typedef struct {
+    bool     done;
+    bool     ok;
+    uint32_t calls;
+    uint32_t last_tag;
+    double   compile_ms;
+    char     diag[256];
+} async_compile_probe_t;
+
+static void test_async_compile_cb(ig_ctx_t *ctx, site_app_t *app, bool ok,
+                                  double compile_ms, uint32_t bin_bytes,
+                                  uint32_t lint_warnings, const char *diag, void *ud) {
+    (void)ctx; (void)app; (void)bin_bytes; (void)lint_warnings;
+    async_compile_probe_t *p = (async_compile_probe_t *)ud;
+    if (!p) return;
+    p->calls++;
+    p->done       = true;
+    p->ok         = ok;
+    p->compile_ms = compile_ms;
+    snprintf(p->diag, sizeof(p->diag), "%s", diag ? diag : "");
+}
+
+static bool test_pump_async_until(ig_ctx_t *ctx, const volatile bool *flag, uint32_t timeout_ms) {
+    uint32_t waited = 0u;
+    while (waited < timeout_ms) {
+        (void)ig_async_drain(ctx);
+        if (*flag) return true;
+        struct timespec ts = { 0, 5000000L }; /* 5 ms */
+        (void)nanosleep(&ts, NULL);
+        waited += 5u;
+    }
+    (void)ig_async_drain(ctx);
+    return *flag;
+}
 
 static int g_pass = 0;
 static int g_fail = 0;
@@ -175,6 +215,9 @@ static bool asan_json_is_valid(const char *s) {
 int main(void) {
     ig_ctx_t *ctx = ig_ctx_create();
     CHECK(ctx != NULL, "create ig_ctx_t");
+    pthread_mutex_t async_mu;
+    pthread_mutex_init(&async_mu, NULL);
+    ig_async_set_hooks(ctx, NULL, NULL, test_async_lock, test_async_unlock, &async_mu);
     ig_theme_set_base_font(ctx, 15.0f);
     ig_win_t win = ig_win_create(ctx, "Igni ASan Churn", 1280.0f, 800.0f, 1.0f);
     CHECK(!ig_win_is_null(win), "create headless window");
@@ -1165,6 +1208,79 @@ int main(void) {
                 app.studio_compile_fn = saved_cmp;
             }
 
+            /* 10. Real non-blocking async native Studio compile + stale-generation cancellation (0 leaks/UAF) */
+            {
+                site_apply_hash(&app, "#/studio/local-ai");
+                ig_layout_solve(ctx, win);
+                st = studio_wb_get(&app);
+                ig_node_t stage = st && st->real_wb ? ig_wb_stage_root(st->real_wb) : IG_NODE_NULL;
+                CHECK(st != NULL && ig_node_is_alive(ctx, stage),
+                      "async native compile test: Studio stage is live");
+
+                static const char k_async_src_v1[] =
+                    "#include <igni/short.h>\n"
+                    "void on_mount(ig_ctx_t *ctx, ig_win_t win, ig_node_t root, void *ud) {\n"
+                    "    (void)win; (void)ud;\n"
+                    "    MOUNT(ctx, root) {\n"
+                    "        CARD(.title = \"Async Native V1\") { TEXT(\"Mounted from background pthread\"); }\n"
+                    "    }\n"
+                    "}\n";
+                static const char k_async_src_v2[] =
+                    "#include <igni/short.h>\n"
+                    "void on_mount(ig_ctx_t *ctx, ig_win_t win, ig_node_t root, void *ud) {\n"
+                    "    (void)win; (void)ud;\n"
+                    "    MOUNT(ctx, root) {\n"
+                    "        CARD(.title = \"Async Native V2\") { TEXT(\"Latest generation wins\"); }\n"
+                    "    }\n"
+                    "}\n";
+
+                /* 10a: Single real async compile completes via ig_async_drain(ctx) without blocking UI */
+                async_compile_probe_t p1;
+                memset(&p1, 0, sizeof(p1));
+                site_studio_compile_and_mount(ctx, &app, app.studio_host_scope, stage,
+                                              k_async_src_v1, strlen(k_async_src_v1),
+                                              test_async_compile_cb, &p1);
+                CHECK(!p1.done, "site_studio_compile_and_mount returns immediately without blocking UI thread");
+                bool got_p1 = test_pump_async_until(ctx, &p1.done, 10000u);
+                CHECK(got_p1 && p1.ok && p1.calls == 1u && app.studio_dl_handle != NULL &&
+                      site_studio_count_subtree_nodes(ctx, stage) > 0u,
+                      "async native Studio compile completes via ig_async_drain, mounts live nodes & holds dl_handle");
+                if (!got_p1 || !p1.ok) {
+                    fprintf(stderr, "async compile p1 failed: done=%d ok=%d diag=%s\n",
+                            (int)p1.done, (int)p1.ok, p1.diag);
+                }
+
+                /* 10b: Rapid superseding compile cancels stale generation & dlcloses stale .so cleanly */
+                async_compile_probe_t p_stale, p_fresh;
+                memset(&p_stale, 0, sizeof(p_stale));
+                memset(&p_fresh, 0, sizeof(p_fresh));
+                site_studio_compile_and_mount(ctx, &app, app.studio_host_scope, stage,
+                                              k_async_src_v1, strlen(k_async_src_v1),
+                                              test_async_compile_cb, &p_stale);
+                site_studio_compile_and_mount(ctx, &app, app.studio_host_scope, stage,
+                                              k_async_src_v2, strlen(k_async_src_v2),
+                                              test_async_compile_cb, &p_fresh);
+                bool got_fresh = test_pump_async_until(ctx, &p_fresh.done, 10000u);
+                CHECK(got_fresh && p_fresh.ok && p_fresh.calls == 1u && p_stale.calls == 0u,
+                      "superseded async native compile is discarded cleanly while latest generation mounts");
+
+                /* 10c: Route unmount / detach while a compile is in flight cancels cleanly with 0 UAF/leaks */
+                async_compile_probe_t p_cancel;
+                memset(&p_cancel, 0, sizeof(p_cancel));
+                site_studio_compile_and_mount(ctx, &app, app.studio_host_scope, stage,
+                                              k_async_src_v1, strlen(k_async_src_v1),
+                                              test_async_compile_cb, &p_cancel);
+                site_apply_hash(&app, "#/");
+                ig_layout_solve(ctx, win);
+                for (int i = 0; i < 10; i++) {
+                    (void)ig_async_drain(ctx);
+                    struct timespec ts = { 0, 5000000L };
+                    (void)nanosleep(&ts, NULL);
+                }
+                CHECK(p_cancel.calls == 0u,
+                      "in-flight async native compile is cleanly cancelled on route unmount without firing callback");
+            }
+
             app.studio_http_post_fn   = saved_post;
             app.studio_http_cancel_fn = saved_cancel;
         }
@@ -1172,6 +1288,7 @@ int main(void) {
 
     ig_render_plan_free(&plan);
     ig_ctx_destroy(ctx);
+    pthread_mutex_destroy(&async_mu);
 
     printf("test_site_churn_asan: %d passed, %d failed (%d route mounts/disposals)\n",
            g_pass, g_fail, 3 * SITE_CHURN_ROUTE_COUNT);
