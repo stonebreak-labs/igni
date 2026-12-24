@@ -1498,7 +1498,7 @@ static int bld_run_build(const bld_opts_t *opts, bld_result_t *res) {
         {
             const char *b = strrchr(res->out_path, '/');
             b = b ? b + 1 : res->out_path;
-            snprintf(app_stem, sizeof(app_stem), "%s", b);
+            snprintf(app_stem, sizeof(app_stem), "%.127s", b);
             size_t sl = strlen(app_stem);
             if (sl > 5u && strcmp(app_stem + sl - 5u, ".wasm") == 0) app_stem[sl - 5u] = '\0';
         }
@@ -2121,7 +2121,7 @@ static int bld_serve_wasm(const char *root_dir, int port, bool serve_once) {
             }
             if (!fp) {
                 const char *r404 = "HTTP/1.1 404 Not Found\r\nContent-Length: 9\r\nConnection: close\r\n\r\nNot Found";
-                (void)write(cfd, r404, strlen(r404));
+                if (write(cfd, r404, strlen(r404)) < 0) {}
             } else {
                 fseek(fp, 0, SEEK_END);
                 long sz = ftell(fp);
@@ -2131,8 +2131,7 @@ static int bld_serve_wasm(const char *root_dir, int port, bool serve_once) {
                     "HTTP/1.1 200 OK\r\nContent-Type: %s\r\nContent-Length: %ld\r\n"
                     "Cache-Control: no-store\r\nConnection: close\r\n\r\n",
                     bld_mime_for(full), sz > 0 ? sz : 0L);
-                (void)write(cfd, hdr, (size_t)hlen);
-                if (strncmp(req, "HEAD ", 5) != 0) {
+                if (hlen > 0 && write(cfd, hdr, (size_t)hlen) > 0 && strncmp(req, "HEAD ", 5) != 0) {
                     uint8_t buf[8192];
                     size_t rd;
                     while ((rd = fread(buf, 1u, sizeof(buf), fp)) > 0u) {
