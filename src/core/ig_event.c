@@ -170,7 +170,9 @@ void ig_event_on_node_destroyed(ig_ctx_t *ctx, uint32_t node_idx, ig_node_t hand
     if (ig_node_eq(ctx->drag_source, handle))     { ctx->drag_source = IG_NODE_NULL; ctx->drag_active = false; ctx->drag_candidate = false; }
     if (ig_node_eq(ctx->drag_over, handle))            ctx->drag_over            = IG_NODE_NULL;
     if (ig_node_eq(ctx->active_text_sel_node, handle)) { ctx->active_text_sel_node = IG_NODE_NULL; ctx->text_sel_dragging = false; }
+    if (ig_node_eq(ctx->text_sel_scope_root, handle))  { ctx->text_sel_scope_root  = IG_NODE_NULL; ctx->text_sel_multi = false; ctx->text_sel_dragging = false; }
     if (ig_node_eq(ctx->text_sel_fallback_hit, handle)) { ctx->text_sel_fallback_hit = IG_NODE_NULL; ctx->text_sel_fallback_pending = false; }
+    if (ig_node_eq(ctx->ime_caret_node, handle))        { ctx->ime_caret_node        = IG_NODE_NULL; }
     if (ig_node_eq(ctx->sb_hover_node, handle))        ctx->sb_hover_node        = IG_NODE_NULL;
     if (ig_node_eq(ctx->sb_drag_node, handle))         ctx->sb_drag_node         = IG_NODE_NULL;
     if (ig_node_eq(ctx->last_wheel_node, handle))      ctx->last_wheel_node      = IG_NODE_NULL;
@@ -928,22 +930,166 @@ static bool ev_is_word_ch(uint8_t b) {
     return b >= 0x80u || (b >= 'A' && b <= 'Z') || (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9') || b == '_';
 }
 
+static void ev_set_node_sel_idx(ig_ctx_t *ctx, uint32_t idx, uint32_t a, uint32_t c) {
+    ig_node_content_t *cn = ig_node_content_mut_if(ctx, idx);
+    if (cn && (cn->sel_anchor != a || cn->sel_cursor != c)) {
+        cn->sel_anchor = a;
+        cn->sel_cursor = c;
+        ig_node_mark_dirty(ctx, ig_node_from_idx(ctx, idx), IG_DIRTY_PAINT);
+    }
+}
+
+static void ev_clear_sel_walk(ig_ctx_t *ctx, uint32_t idx, uint32_t depth) {
+    if (!ctx || idx >= ctx->nodes.count || !ctx->nodes.alive[idx] || depth > 64u) return;
+    if (ctx->nodes.kind[idx] == IG_NODE_TEXT) ev_set_node_sel_idx(ctx, idx, 0u, 0u);
+    for (uint32_t c = ctx->nodes.first_child[idx]; c != IG_INVALID_IDX; c = ctx->nodes.next_sib[c]) {
+        ev_clear_sel_walk(ctx, c, depth + 1u);
+    }
+}
+
 static void ev_clear_active_text_sel(ig_ctx_t *ctx) {
-    if (!ctx || ig_node_is_null(ctx->active_text_sel_node)) return;
+    if (!ctx) return;
     uint32_t idx = 0u;
-    if (ig_node_resolve(ctx, ctx->active_text_sel_node, &idx)) {
-        ig_node_content_t *cn = ig_node_content_mut_if(ctx, idx);
-        if (cn && (cn->sel_anchor != 0u || cn->sel_cursor != 0u)) {
-            cn->sel_anchor = 0u;
-            cn->sel_cursor = 0u;
-            ig_node_mark_dirty(ctx, ctx->active_text_sel_node, IG_DIRTY_PAINT);
-        }
+    if (ctx->text_sel_multi && ig_node_resolve(ctx, ctx->text_sel_scope_root, &idx)) {
+        ev_clear_sel_walk(ctx, idx, 0u);
+    } else if (ig_node_resolve(ctx, ctx->active_text_sel_node, &idx)) {
+        ev_set_node_sel_idx(ctx, idx, 0u, 0u);
     }
     ctx->active_text_sel_node = IG_NODE_NULL;
+    ctx->text_sel_anchor_off  = 0u;
+    ctx->text_sel_scope_root  = IG_NODE_NULL;
+    ctx->text_sel_multi       = false;
     ctx->text_sel_dragging    = false;
 }
 
 static bool ig_node_is_ancestor_or_eq(const ig_ctx_t *ctx, ig_node_t anc, ig_node_t desc);
+
+static ig_node_t ev_find_text_sel_scope(const ig_ctx_t *ctx, ig_win_t win, ig_node_t anchor) {
+    ig_node_t limit = ig_win_root(ctx, win);
+    if (ctx->focus_trap_len > 0u) {
+        ig_node_t tr = ctx->focus_traps[ctx->focus_trap_len - 1u].modal_root;
+        if (ig_node_is_ancestor_or_eq(ctx, tr, anchor)) limit = tr;
+    }
+    ig_node_t cur = ig_node_parent(ctx, anchor);
+    while (!ig_node_is_null(cur)) {
+        uint32_t idx = 0u;
+        if (ig_node_resolve(ctx, cur, &idx) &&
+            ((ctx->nodes.layout_hot[idx].flags & IG_LH_SCROLL_Y) != 0u || ig_node_is_portal_root(ctx, cur))) {
+            return cur;
+        }
+        if (ig_node_eq(cur, limit)) break;
+        cur = ig_node_parent(ctx, cur);
+    }
+    return limit;
+}
+
+typedef struct { uint32_t *idxs; uint32_t count, cap; bool heap; } ev_sel_list_t;
+
+static void ev_collect_sel_text_walk(const ig_ctx_t *ctx, uint32_t idx, uint32_t depth,
+                                     uint32_t anchor_idx, ev_sel_list_t *out) {
+    if (!ctx || idx >= ctx->nodes.count || !ctx->nodes.alive[idx] || depth > 64u) return;
+    if (ig_node_is_display_hidden(ctx, idx) || ctx->nodes.style_hot[idx].opacity <= 0.01f ||
+        (ig_node_a11y_states(ctx, idx) & IG_A11Y_STATE_HIDDEN)) return;
+    if (ctx->nodes.kind[idx] == IG_NODE_TEXT && ig_node_is_text_selectable(ctx, idx)) {
+        const ig_rect_t rc = ctx->nodes.layout_out[idx].rect;
+        if ((rc.w > 0.5f && rc.h > 0.5f) || idx == anchor_idx) {
+            if (out->count >= out->cap) {
+                uint32_t ncap = out->cap * 2u;
+                uint32_t *nx = (uint32_t *)ig_mem_realloc(&ctx->alloc, out->heap ? out->idxs : NULL,
+                                                          (size_t)ncap * sizeof(uint32_t));
+                if (!nx) return;
+                if (!out->heap) memcpy(nx, out->idxs, (size_t)out->count * sizeof(uint32_t));
+                out->idxs = nx; out->cap = ncap; out->heap = true;
+            }
+            out->idxs[out->count++] = idx;
+        }
+    }
+    for (uint32_t c = ctx->nodes.first_child[idx]; c != IG_INVALID_IDX; c = ctx->nodes.next_sib[c]) {
+        ev_collect_sel_text_walk(ctx, c, depth + 1u, anchor_idx, out);
+    }
+}
+
+static void ev_update_text_sel_drag(ig_ctx_t *ctx, float x, float y) {
+    uint32_t aidx = 0u;
+    if (!ctx || !ig_node_resolve(ctx, ctx->active_text_sel_node, &aidx)) return;
+
+    /* O(1) fast path while dragging within the anchor node and not yet multi-node */
+    const ig_rect_t arc = ctx->nodes.layout_out[aidx].rect;
+    if (!ctx->text_sel_multi && y >= arc.y && y <= arc.y + arc.h) {
+        ev_set_node_sel_idx(ctx, aidx, ctx->text_sel_anchor_off, ev_text_node_hit_offset(ctx, aidx, x, y));
+        return;
+    }
+
+    uint32_t root_idx = 0u;
+    if (!ig_node_resolve(ctx, ctx->text_sel_scope_root, &root_idx)) {
+        ctx->text_sel_scope_root = ev_find_text_sel_scope(ctx, ctx->text_sel_win, ctx->active_text_sel_node);
+    }
+
+    uint32_t stack_buf[128];
+    ev_sel_list_t list = { stack_buf, 0u, 128u, false };
+    if (ig_node_resolve(ctx, ctx->text_sel_scope_root, &root_idx)) {
+        ev_collect_sel_text_walk(ctx, root_idx, 0u, aidx, &list);
+    }
+
+    int32_t ai = -1;
+    for (uint32_t i = 0u; i < list.count; i++) {
+        if (list.idxs[i] == aidx) { ai = (int32_t)i; break; }
+    }
+    if (ai < 0) { list.idxs[0] = aidx; list.count = 1u; ai = 0; }
+
+    int32_t  fi = ai, hit_i = -1, band_i = -1, above_i = -1, below_i = -1;
+    float    band_dx = 1e30f, above_bot = -1e30f, below_top = 1e30f;
+    uint32_t focus_off = ctx->text_sel_anchor_off;
+
+    for (uint32_t i = 0u; i < list.count; i++) {
+        const ig_rect_t rc = ctx->nodes.layout_out[list.idxs[i]].rect;
+        float bot = rc.y + rc.h;
+        if (y >= rc.y && y <= bot) {
+            float dx = fabsf(x - ig_clampf(x, rc.x, rc.x + rc.w));
+            if (dx <= 0.0f) { hit_i = (int32_t)i; break; }
+            if (band_i < 0 || dx < band_dx) { band_i = (int32_t)i; band_dx = dx; }
+        } else if (bot < y && bot > above_bot) {
+            above_i = (int32_t)i; above_bot = bot;
+        } else if (rc.y > y && rc.y < below_top) {
+            below_i = (int32_t)i; below_top = rc.y;
+        }
+    }
+
+    int32_t exact_i = (hit_i >= 0) ? hit_i : band_i;
+    if (exact_i >= 0) {
+        fi        = exact_i;
+        focus_off = ev_text_node_hit_offset(ctx, list.idxs[exact_i], x, y);
+    } else if (above_i >= 0 && (below_i < 0 || above_i >= ai ||
+                                (below_i > ai && (y - above_bot) <= (below_top - y)))) {
+        const ig_node_content_t *acn = ig_node_content_ro(ctx, list.idxs[above_i]);
+        fi = above_i; focus_off = acn ? acn->text_len : 0u;
+    } else if (below_i >= 0) {
+        fi = below_i; focus_off = 0u;
+    }
+
+    uint32_t lo_i = (uint32_t)(ai < fi ? ai : fi);
+    uint32_t hi_i = (uint32_t)(ai < fi ? fi : ai);
+    ctx->text_sel_multi = (lo_i != hi_i);
+
+    for (uint32_t k = 0u; k < list.count; k++) {
+        uint32_t nidx = list.idxs[k];
+        if (k < lo_i || k > hi_i) {
+            ev_set_node_sel_idx(ctx, nidx, 0u, 0u);
+            continue;
+        }
+        const ig_node_content_t *cn = ig_node_content_ro(ctx, nidx);
+        uint32_t tlen = cn ? cn->text_len : 0u;
+        uint32_t aoff = ctx->text_sel_anchor_off <= tlen ? ctx->text_sel_anchor_off : tlen;
+        uint32_t foff = focus_off <= tlen ? focus_off : tlen;
+        uint32_t nanc = 0u, ncur = tlen;
+        if (ai == fi)     { nanc = aoff; ncur = foff; }
+        else if (ai < fi) { if ((int32_t)k == ai) nanc = aoff; else if ((int32_t)k == fi) ncur = foff; }
+        else              { nanc = tlen; ncur = 0u; if ((int32_t)k == fi) ncur = foff; else if ((int32_t)k == ai) nanc = aoff; }
+        ev_set_node_sel_idx(ctx, nidx, nanc, ncur);
+    }
+
+    if (list.heap) ig_mem_free(&ctx->alloc, list.idxs);
+}
 
 static bool ev_node_or_ancestor_is_interactive(const ig_ctx_t *ctx, ig_node_t node) {
     if (!ctx || ig_node_is_null(node)) return false;
@@ -1289,24 +1435,19 @@ void ig_input_pointer_move(ig_ctx_t *ctx, ig_win_t win, float x, float y, uint64
                 scn->sel_anchor = anc;
                 scn->sel_cursor = cur;
                 ctx->active_text_sel_node = near_txt;
+                ctx->text_sel_anchor_off  = anc;
+                ctx->text_sel_win         = ctx->text_sel_fallback_win;
+                ctx->text_sel_scope_root  = ev_find_text_sel_scope(ctx, ctx->text_sel_fallback_win, near_txt);
                 ctx->text_sel_dragging    = true;
                 ig_pointer_capture(ctx, near_txt);
                 ig_node_mark_dirty(ctx, near_txt, IG_DIRTY_PAINT);
+                ev_update_text_sel_drag(ctx, x, y);
             }
         }
     }
 
     if (ctx->text_sel_dragging && !ig_node_is_null(ctx->active_text_sel_node)) {
-        uint32_t sidx = 0u;
-        if (ig_node_resolve(ctx, ctx->active_text_sel_node, &sidx)) {
-            ig_node_content_t *cn = ig_node_content_mut_if(ctx, sidx);
-            uint32_t pos = ev_text_node_hit_offset(ctx, sidx, x, y);
-            if (cn && cn->sel_cursor != pos) {
-                cn->sel_cursor = pos;
-                /* Paint-only update: ZERO layout passes while dragging text selection! */
-                ig_node_mark_dirty(ctx, ctx->active_text_sel_node, IG_DIRTY_PAINT);
-            }
-        }
+        ev_update_text_sel_drag(ctx, x, y);
     }
 
     if (!ig_node_is_null(target)) {
@@ -1489,13 +1630,14 @@ void ig_input_pointer_down(ig_ctx_t *ctx, ig_win_t win, float x, float y, uint8_
             ev_clear_active_text_sel(ctx);
         } else {
             direct_sel_txt = true;
-            if (!ig_node_eq(ctx->active_text_sel_node, target)) {
-                ev_clear_active_text_sel(ctx);
-            }
+            ev_clear_active_text_sel(ctx);
             uint32_t pos = ev_text_node_hit_offset(ctx, tidx, x, y);
             tcn->sel_anchor = pos;
             tcn->sel_cursor = pos;
             ctx->active_text_sel_node = target;
+            ctx->text_sel_anchor_off  = pos;
+            ctx->text_sel_win         = win;
+            ctx->text_sel_scope_root  = ev_find_text_sel_scope(ctx, win, target);
             ctx->text_sel_dragging    = true;
             ig_pointer_capture(ctx, target);
             ig_node_mark_dirty(ctx, target, IG_DIRTY_PAINT);
@@ -1733,6 +1875,7 @@ void ig_input_pointer_up(ig_ctx_t *ctx, ig_win_t win, float x, float y, uint8_t 
                         uint32_t lo = pos, hi = pos + 1u;
                         while (lo > 0u && ev_is_word_ch((uint8_t)cn->text[lo - 1u]) == w && cn->text[lo - 1u] != '\n') lo--;
                         while (hi < cn->text_len && ev_is_word_ch((uint8_t)cn->text[hi]) == w && cn->text[hi] != '\n') hi++;
+                        ev_clear_active_text_sel(ctx);
                         ig_node_set_text_selection(ctx, click_target, lo, hi);
                     }
                     clk.type = IG_EV_DBLCLICK;
@@ -1745,7 +1888,9 @@ void ig_input_pointer_up(ig_ctx_t *ctx, ig_win_t win, float x, float y, uint8_t 
                     if (ig_node_resolve(ctx, click_target, &cidx) &&
                         ig_node_is_text_selectable(ctx, cidx) &&
                         (cn = ig_node_content_ro(ctx, cidx)) != NULL) {
-                        ig_node_set_text_selection(ctx, click_target, 0u, cn->text_len);
+                        uint32_t full_len = cn->text_len;
+                        ev_clear_active_text_sel(ctx);
+                        ig_node_set_text_selection(ctx, click_target, 0u, full_len);
                     }
                     clk.type = IG_EV_TRIPLECLICK;
                     clk.stop_propagation = false;
@@ -2217,13 +2362,13 @@ void ig_input_key(ig_ctx_t *ctx, ig_win_t win, uint32_t key, uint32_t mods,
     if (pressed && !prevented) {
         if ((mods & (IG_MOD_CTRL | IG_MOD_SUPER)) != 0u &&
             (mods & IG_MOD_ALT) == 0u &&
-            ig_node_is_alive(ctx, ctx->active_text_sel_node)) {
+            (ig_ctx_has_text_selection(ctx) || ig_node_is_alive(ctx, ctx->active_text_sel_node))) {
             uint32_t ch = (key >= IG_KEY_CHAR) ? (key - IG_KEY_CHAR) : 0u;
             if (ch >= 'A' && ch <= 'Z') ch = ch - 'A' + 'a';
             if (ch == 'c') {
                 ig_str_buf_t sb;
                 ig_str_buf_init(&sb, ctx->alloc);
-                if (ig_node_get_selected_text(ctx, ctx->active_text_sel_node, &sb) && sb.len > 0u) {
+                if (ig_ctx_get_selected_text(ctx, &sb) && sb.len > 0u) {
                     ig_clipboard_set(ctx, sb.data, sb.len);
                     ctx->last_key_consumed = true;
                 }
@@ -2234,7 +2379,12 @@ void ig_input_key(ig_ctx_t *ctx, ig_win_t win, uint32_t key, uint32_t mods,
                 uint32_t sidx = 0u;
                 if (ig_node_resolve(ctx, ctx->active_text_sel_node, &sidx)) {
                     const ig_node_content_t *cn = ig_node_content_ro(ctx, sidx);
-                    if (cn) ig_node_set_text_selection(ctx, ctx->active_text_sel_node, 0u, cn->text_len);
+                    if (cn) {
+                        uint32_t full_len = cn->text_len;
+                        ig_node_t target_sel = ctx->active_text_sel_node;
+                        ev_clear_active_text_sel(ctx);
+                        ig_node_set_text_selection(ctx, target_sel, 0u, full_len);
+                    }
                 }
                 ctx->last_key_consumed = true;
                 ctx->key_entered_kb_mode = false;
@@ -2550,7 +2700,8 @@ void ig_focus_set(ig_ctx_t *ctx, ig_node_t node) {
     ig_node_t prev = ctx->focus_node;
     ig_node_t next = ig_node_is_alive(ctx, node) ? node : IG_NODE_NULL;
     /* Update focus_node BEFORE dispatching BLUR so blur listeners see ig_focus_get() != prev! */
-    ctx->focus_node = next;
+    ctx->focus_node     = next;
+    ctx->ime_caret_node = IG_NODE_NULL;
     if (!ig_node_is_null(next)) {
         ctx->focus_anchor_node = next;
     }
@@ -2602,6 +2753,22 @@ bool ig_focus_is_text_input(const ig_ctx_t *ctx) {
     uint32_t idx = 0u;
     if (!ig_node_resolve(ctx, ctx->focus_node, &idx)) return false;
     return ig_node_a11y_role(ctx, idx) == IG_A11Y_ROLE_TEXTBOX;
+}
+
+bool ig_focus_caret_rect(const ig_ctx_t *ctx, ig_rect_t *out_rect) {
+    uint32_t idx = 0u;
+    if (!ctx || !out_rect || !ig_focus_is_text_input(ctx)) return false;
+    if (ig_node_resolve(ctx, ctx->ime_caret_node, &idx) &&
+        !ig_node_is_display_hidden(ctx, idx) &&
+        ctx->nodes.layout_out[idx].rect.h > 1.0f) {
+        *out_rect = ctx->nodes.layout_out[idx].rect;
+        return true;
+    }
+    if (!ig_node_resolve(ctx, ctx->focus_node, &idx)) return false;
+    const ig_rect_t r = ctx->nodes.layout_out[idx].rect;
+    if (r.w <= 0.5f || r.h <= 0.5f) return false;
+    *out_rect = (ig_rect_t){ r.x + 8.0f, r.y + 4.0f, 2.0f, fmaxf(14.0f, r.h - 8.0f) };
+    return true;
 }
 
 static void ig_collect_focusables_rec(const ig_ctx_t *ctx, uint32_t idx,

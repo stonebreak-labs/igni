@@ -336,6 +336,18 @@ static void ig_router_apply_anchor_now(ig_router_rt_t *rt, const char *anchor) {
     (void)ig_router_apply_anchor_ex(rt, anchor, false);
 }
 
+static void ig_router_prune_dead_anchors(ig_router_rt_t *rt) {
+    if (!rt || !rt->ctx || rt->anchor_count == 0u) return;
+    uint32_t wr = 0u;
+    for (uint32_t i = 0u; i < rt->anchor_count; i++) {
+        if (ig_node_is_alive(rt->ctx, rt->anchors[i].node)) {
+            if (wr != i) rt->anchors[wr] = rt->anchors[i];
+            wr++;
+        }
+    }
+    rt->anchor_count = wr;
+}
+
 static void ig_router_post_layout(ig_ctx_t *ctx) {
     if (!ctx || !ctx->router_ptr) return;
     ig_router_rt_t *rt = (ig_router_rt_t *)ctx->router_ptr;
@@ -346,8 +358,12 @@ static void ig_router_post_layout(ig_ctx_t *ctx) {
             ig_node_set_scroll(ctx, sn, rt->pending_scroll_x, rt->pending_scroll_y);
         }
     } else if (rt->pending_anchor_scroll && rt->pending_anchor[0]) {
-        rt->pending_anchor_scroll = false;
-        ig_router_apply_anchor_now(rt, rt->pending_anchor);
+        /* Clear pending only once the anchor actually resolved (or when no lazy chunk is waiting),
+         * so anchors mounted by reactive slots or async chunks always scroll accurately on layout! */
+        bool applied = ig_router_apply_anchor_ex(rt, rt->pending_anchor, false);
+        if (applied || rt->waiting_chunk[0] == '\0') {
+            rt->pending_anchor_scroll = false;
+        }
     }
 }
 
@@ -762,6 +778,7 @@ static void ig_router_navigate_once(ig_router_rt_t *rt, const char *raw_path,
     }
 
     if (keep_shell) {
+        ig_router_prune_dead_anchors(rt);
         if (restore_scroll) {
             rt->pending_scroll_restore = true;
             rt->pending_scroll_x       = saved_sx;
@@ -772,6 +789,11 @@ static void ig_router_navigate_once(ig_router_rt_t *rt, const char *raw_path,
             rt->pending_scroll_restore = false;
             rt->pending_anchor_scroll  = true;
             snprintf(rt->pending_anchor, sizeof(rt->pending_anchor), "%s", norm_anchor);
+        } else if (ig_node_is_alive(ctx, rt->outlet)) {
+            rt->pending_scroll_restore = false;
+            rt->pending_anchor_scroll  = false;
+            ig_node_t sn = ig_router_find_scroll_rec(ctx, rt->outlet, 0u);
+            if (!ig_node_is_null(sn)) ig_node_set_scroll(ctx, sn, 0.0f, 0.0f);
         }
         return;
     }
@@ -1127,6 +1149,7 @@ void ig_router_set_title(ig_ctx_t *ctx, const char *title) {
 void ig_router_set_anchor(ig_ctx_t *ctx, ig_node_t node, const char *anchor) {
     if (!ctx || !ctx->router_ptr || ig_node_is_null(node) || !anchor || !anchor[0]) return;
     ig_router_rt_t *rt = (ig_router_rt_t *)ctx->router_ptr;
+    ig_router_prune_dead_anchors(rt);
     for (uint32_t i = 0u; i < rt->anchor_count; i++) {
         if (strcmp(rt->anchors[i].name, anchor) == 0) {
             rt->anchors[i].node = node;

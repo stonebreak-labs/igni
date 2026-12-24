@@ -458,6 +458,7 @@ class AriaBridge {
         this.liveIds.add(node.id);
       }
       this._applyRect(span, node, ctx);
+      setAttrIfChanged(span, "data-ig-code", node.label.includes("\n") ? "1" : null);
       if (span.textContent !== node.label) span.textContent = node.label;
       return span;
     }
@@ -791,6 +792,14 @@ class AriaBridge {
     this.lastKbMode = Boolean(kbMode);
     if (id !== 0 && this.liveIds.has(id)) {
       const el = this.domByKey.get(`n:${id}`);
+      const isTextInput = Boolean(this.callbacks.isTextInputFocused && this.callbacks.isTextInputFocused());
+      if (isTextInput) {
+        if (this.callbacks.onTextInputLabel && el) {
+          this.callbacks.onTextInputLabel(el.getAttribute("aria-label") || "");
+        }
+        this.canvas.setAttribute("aria-activedescendant", `ig-node-${id}`);
+        return;
+      }
       if (kbMode && el && typeof el.focus === "function") {
         this.canvas.removeAttribute("aria-activedescendant");
         if (document.activeElement !== el) {
@@ -2652,6 +2661,7 @@ export async function mountIgni(canvas, opts = {}) {
   const storageSet = (k, v) => { try { if (window.localStorage) window.localStorage.setItem(k, v); } catch {} };
   const storageDel = (k) => { try { if (window.localStorage) window.localStorage.removeItem(k); } catch {} };
 
+  let vkProxy = null;
   const a11yBridge = new AriaBridge(inputSurface, a11yRoot, document.getElementById("igni-main"), {
     onActivate: (nodeId) => {
       if (wasm && wasm.ig_wasm_a11y_activate) {
@@ -2665,15 +2675,19 @@ export async function mountIgni(canvas, opts = {}) {
         scheduleFn();
       }
     },
+    isTextInputFocused: () => Boolean(wasm && wasm.ig_wasm_focus_is_text_input && wasm.ig_wasm_focus_is_text_input() !== 0),
+    onTextInputLabel: (lbl) => {
+      if (vkProxy && lbl) vkProxy.setAttribute("aria-label", lbl);
+    },
   });
 
-  // Visually hidden accessible mobile virtual keyboard proxy (never focused on desktop mice)
-  let vkProxy = document.getElementById("ig-vk-proxy");
+  // Synchronized transparent IME / dead-key / mobile virtual-keyboard proxy (desktop + mobile)
+  vkProxy = document.getElementById("ig-vk-proxy");
   if (!vkProxy) {
     vkProxy = document.createElement("textarea");
     vkProxy.id = "ig-vk-proxy";
     vkProxy.tabIndex = -1;
-    vkProxy.setAttribute("aria-label", "Mobile text input");
+    vkProxy.setAttribute("aria-label", "Text input");
     vkProxy.setAttribute("autocapitalize", "off");
     vkProxy.setAttribute("autocorrect", "off");
     vkProxy.setAttribute("autocomplete", "off");
@@ -3650,6 +3664,9 @@ export async function mountIgni(canvas, opts = {}) {
   const mainEl = document.getElementById("igni-main");
   let observedPhysW = 0;
   let observedPhysH = 0;
+  let settledPinchScale = 1.0;
+  let pinchSettleId = 0;
+  let lastWatchedDpr = Math.max(0.25, window.devicePixelRatio || 1);
   const syncVisualViewport = () => {
     if (!mainEl || !window.visualViewport) return;
     const vv = window.visualViewport;
@@ -3679,7 +3696,7 @@ export async function mountIgni(canvas, opts = {}) {
   const measureViewport = () => {
     syncVisualViewport();
     const r = canvas.getBoundingClientRect();
-    const curDpr = Math.max(0.25, window.devicePixelRatio || 1);
+    const baseDpr = Math.max(0.25, window.devicePixelRatio || 1);
     const vv = window.visualViewport;
     const isPinchZoom = Boolean(vv && (vv.scale || 1) > 1.01);
     const vvW = (vv && !isPinchZoom && vv.width > 0) ? vv.width : 0;
@@ -3689,14 +3706,21 @@ export async function mountIgni(canvas, opts = {}) {
     if (vvW > 0 && cssW > vvW + 1) cssW = vvW;
     if (vvH > 0 && cssH > vvH + 1) cssH = vvH;
     if (cssW < 1 || cssH < 1) {
-      return { w: 0, h: 0, physW: 0, physH: 0, dpr: curDpr };
+      return { w: 0, h: 0, physW: 0, physH: 0, dpr: baseDpr };
     }
+    const pinchScale = settledPinchScale > 1.01 ? settledPinchScale : 1.0;
+    const maxDprForTex = Math.min(maxTexDim / Math.max(1, cssW), maxTexDim / Math.max(1, cssH));
+    const maxSafeDpr = Math.max(baseDpr, Math.min(4.0, maxDprForTex));
+    const curDpr = Math.max(0.25, pinchScale > 1.01
+      ? Math.min(baseDpr * pinchScale, maxSafeDpr, maxDprForTex)
+      : baseDpr);
     const fallbackPhysW = Math.round(cssW * curDpr);
     const fallbackPhysH = Math.round(cssH * curDpr);
-    const rawPhysW = (observedPhysW > 0 && Math.abs(observedPhysW - fallbackPhysW) <= 2)
-      ? observedPhysW : fallbackPhysW;
-    const rawPhysH = (observedPhysH > 0 && Math.abs(observedPhysH - fallbackPhysH) <= 2)
-      ? observedPhysH : fallbackPhysH;
+    const useObserved = (pinchScale <= 1.01) &&
+      observedPhysW > 0 && Math.abs(observedPhysW - fallbackPhysW) <= 2 &&
+      observedPhysH > 0 && Math.abs(observedPhysH - fallbackPhysH) <= 2;
+    const rawPhysW = useObserved ? observedPhysW : fallbackPhysW;
+    const rawPhysH = useObserved ? observedPhysH : fallbackPhysH;
     const physW = Math.max(1, Math.min(maxTexDim, rawPhysW));
     const physH = Math.max(1, Math.min(maxTexDim, rawPhysH));
     const w = (rawPhysW <= maxTexDim) ? (physW / curDpr) : cssW;
@@ -3740,6 +3764,12 @@ export async function mountIgni(canvas, opts = {}) {
   const rmQuery = window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
   if (rmQuery && wasm.ig_wasm_set_reduced_motion) {
     wasm.ig_wasm_set_reduced_motion(rmQuery.matches ? 1 : 0);
+  }
+  const contrastMql = window.matchMedia ? window.matchMedia("(prefers-contrast: more)") : null;
+  const forcedColorsMql = window.matchMedia ? window.matchMedia("(forced-colors: active)") : null;
+  const queryHighContrast = () => Boolean((contrastMql && contrastMql.matches) || (forcedColorsMql && forcedColorsMql.matches));
+  if (wasm.ig_wasm_set_high_contrast && queryHighContrast()) {
+    wasm.ig_wasm_set_high_contrast(1);
   }
   const lightMql = window.matchMedia ? window.matchMedia("(prefers-color-scheme: light)") : null;
   const savedPresetRaw = storageGet("igni:theme-preset");
@@ -3873,6 +3903,7 @@ export async function mountIgni(canvas, opts = {}) {
       lastCursorStr = curStr;
       inputSurface.style.cursor = curStr;
     }
+    syncVirtualKeyboard(false);
     const wantsFrame = wasm.ig_wasm_wants_frame ? (wasm.ig_wasm_wants_frame() !== 0) : false;
 
     // Report live animated frame interval to C11 DRS controller + gate LOW_POWER watchdog
@@ -3955,6 +3986,35 @@ export async function mountIgni(canvas, opts = {}) {
       lightMql.addListener(onColorSchemeChange);
     }
   }
+  if (wasm.ig_wasm_set_high_contrast && (contrastMql || forcedColorsMql)) {
+    const onHighContrastChange = () => {
+      wasm.ig_wasm_set_high_contrast(queryHighContrast() ? 1 : 0);
+      schedule();
+    };
+    for (const mq of [contrastMql, forcedColorsMql]) {
+      if (!mq) continue;
+      if (mq.addEventListener) mq.addEventListener("change", onHighContrastChange);
+      else if (mq.addListener) mq.addListener(onHighContrastChange);
+    }
+  }
+  if (wasm.ig_wasm_set_print_mode) {
+    let printModeActive = false;
+    const setPrintMode = (on) => {
+      const want = Boolean(on);
+      if (want === printModeActive) return;
+      printModeActive = want;
+      wasm.ig_wasm_set_print_mode(want ? 1 : 0);
+      if (!want) schedule();
+    };
+    window.addEventListener("beforeprint", () => setPrintMode(true));
+    window.addEventListener("afterprint", () => setPrintMode(false));
+    const printMql = window.matchMedia ? window.matchMedia("print") : null;
+    if (printMql) {
+      const onPrintMql = (ev) => setPrintMode(ev.matches);
+      if (printMql.addEventListener) printMql.addEventListener("change", onPrintMql);
+      else if (printMql.addListener) printMql.addListener(onPrintMql);
+    }
+  }
   if (skipLink) {
     skipLink.addEventListener("click", (ev) => {
       ev.preventDefault();
@@ -3977,8 +4037,16 @@ export async function mountIgni(canvas, opts = {}) {
     wasm.ig_wasm_pointer_move(pendingPtrX, pendingPtrY, pendingPtrMs);
   }
 
+  let watchDprFn = () => {};
   const markResize = () => {
     cachedRect = null;
+    const nowDpr = Math.max(0.25, window.devicePixelRatio || 1);
+    if (Math.abs(nowDpr - lastWatchedDpr) > 1e-4) {
+      lastWatchedDpr = nowDpr;
+      observedPhysW = 0;
+      observedPhysH = 0;
+      watchDprFn();
+    }
     resizeDirty = true;
     schedule();
   };
@@ -3994,6 +4062,22 @@ export async function mountIgni(canvas, opts = {}) {
   if (window.visualViewport) {
     const onVisualViewport = () => {
       cachedRect = null;
+      const vv = window.visualViewport;
+      const curScale = (vv && Number.isFinite(vv.scale) && vv.scale > 1.01) ? vv.scale : 1.0;
+      if (Math.abs(curScale - settledPinchScale) > 0.015) {
+        if (pinchSettleId) clearTimeout(pinchSettleId);
+        pinchSettleId = setTimeout(() => {
+          pinchSettleId = 0;
+          const latest = window.visualViewport;
+          const nextScale = (latest && Number.isFinite(latest.scale) && latest.scale > 1.01) ? latest.scale : 1.0;
+          if (Math.abs(nextScale - settledPinchScale) > 0.015) {
+            settledPinchScale = nextScale;
+            observedPhysW = 0;
+            observedPhysH = 0;
+            markResize();
+          }
+        }, 120);
+      }
       markResize();
     };
     window.visualViewport.addEventListener("resize", onVisualViewport);
@@ -4014,6 +4098,7 @@ export async function mountIgni(canvas, opts = {}) {
         }
       }
       const cur = window.devicePixelRatio || 1;
+      lastWatchedDpr = Math.max(0.25, cur);
       dprMql = window.matchMedia(`(resolution: ${cur}dppx)`);
       if (typeof dprMql.addEventListener === "function") {
         dprMql.addEventListener("change", onDprChange, { once: true });
@@ -4021,6 +4106,7 @@ export async function mountIgni(canvas, opts = {}) {
         dprMql.addListener(onDprChange);
       }
     };
+    watchDprFn = watchDpr;
     watchDpr();
   }
   if (typeof ResizeObserver === "function") {
@@ -4050,10 +4136,29 @@ export async function mountIgni(canvas, opts = {}) {
     return [ev.clientX - cachedRect.left, ev.clientY - cachedRect.top];
   };
 
-  // ==================== Thin-Host Touch Forwarder & Virtual Keyboard Bridge ====================
+  // ==================== Thin-Host Touch Forwarder & Desktop/Mobile IME Bridge ====================
   const isCoarsePointer = () => Boolean(window.matchMedia && window.matchMedia("(pointer: coarse)").matches);
   let lastInputWasTouch = false;
   let vkComposing = false;
+  let vkWasFocused = false;
+  let vkLastCss = "";
+
+  function sendImePreeditToWasm(text, cursorByte) {
+    if (!wasm.ig_wasm_ime_preedit) return;
+    const now = performance.now();
+    const bytes = text ? enc.encode(text) : new Uint8Array(0);
+    const sp = wasm.ig_wasm_scratch_ptr();
+    let n = Math.min(126, bytes.length);
+    if (n < bytes.length) {
+      while (n > 1 && (bytes[n] & 0xC0) === 0x80) n--;
+    }
+    const view = new Uint8Array(mem.buffer, sp, n + 1);
+    if (n > 0) view.set(bytes.subarray(0, n));
+    view[n] = 0;
+    const cur = Number.isFinite(cursorByte) ? Math.min(n, Math.max(0, cursorByte | 0)) : n;
+    wasm.ig_wasm_ime_preedit(sp, n, cur, now);
+    schedule();
+  }
 
   function sendTextToWasm(text) {
     if (!text) return;
@@ -4084,40 +4189,98 @@ export async function mountIgni(canvas, opts = {}) {
     schedule();
   }
 
-  function sendSpecialKey(code) {
+  function sendSpecialKey(code, mods = 0) {
     const now = performance.now();
-    wasm.ig_wasm_key(code, 0, 1, 0, 0, now);
-    wasm.ig_wasm_key(code, 0, 0, 0, 0, now);
+    wasm.ig_wasm_key(code, mods, 1, 0, 0, now);
+    wasm.ig_wasm_key(code, mods, 0, 0, 0, now);
     schedule();
+  }
+
+  function positionVkProxy(active) {
+    if (!active) {
+      const hiddenCss =
+        "position:fixed;left:0;top:0;width:1px;height:1px;opacity:0;pointer-events:none;" +
+        "border:0;padding:0;margin:0;overflow:hidden;clip-path:inset(50%);font-size:16px;" +
+        "color:#f1f3fa;background:#0b0e13;resize:none;";
+      if (vkLastCss !== hiddenCss) {
+        vkProxy.style.cssText = hiddenCss;
+        vkLastCss = hiddenCss;
+      }
+      return;
+    }
+    let left = 0, top = 0, width = 2, height = 18;
+    if (wasm.ig_wasm_update_caret_rect && wasm.ig_wasm_caret_rect_ptr && wasm.ig_wasm_update_caret_rect() !== 0) {
+      const cr = new Float32Array(mem.buffer, wasm.ig_wasm_caret_rect_ptr(), 4);
+      if (!cachedRect) cachedRect = canvas.getBoundingClientRect();
+      const vw = window.innerWidth || 1280;
+      const vh = window.innerHeight || 800;
+      left = Math.max(0, Math.min(vw - 2, Math.round((cachedRect ? cachedRect.left : 0) + cr[0])));
+      top  = Math.max(0, Math.min(vh - 2, Math.round((cachedRect ? cachedRect.top : 0) + cr[1])));
+      width  = Math.max(2, Math.min(24, Math.round(cr[2] || 2)));
+      height = Math.max(16, Math.min(48, Math.round(cr[3] || 18)));
+    }
+    const activeCss =
+      `position:fixed;left:${left}px;top:${top}px;width:${width}px;height:${height}px;` +
+      `opacity:0;pointer-events:none;border:0;padding:0;margin:0;overflow:hidden;` +
+      `font-size:16px;line-height:1;color:#f1f3fa;background:#0b0e13;resize:none;`;
+    if (vkLastCss !== activeCss) {
+      vkProxy.style.cssText = activeCss;
+      vkLastCss = activeCss;
+    }
   }
 
   function syncVirtualKeyboard(allowFocus) {
     const wantVk = Boolean(wasm.ig_wasm_focus_is_text_input && wasm.ig_wasm_focus_is_text_input() !== 0);
-    if (wantVk && allowFocus && (lastInputWasTouch || isCoarsePointer())) {
-      vkProxy.value = "";
-      if (document.activeElement !== vkProxy) {
+    if (wantVk) {
+      positionVkProxy(true);
+      const transitioned = !vkWasFocused;
+      vkWasFocused = true;
+      if ((allowFocus || transitioned) && document.activeElement !== vkProxy) {
+        if (!vkComposing) vkProxy.value = "";
         try { vkProxy.focus({ preventScroll: true }); } catch { vkProxy.focus(); }
       }
-    } else if (!wantVk && document.activeElement === vkProxy) {
-      vkProxy.blur();
-      try { inputSurface.focus({ preventScroll: true }); } catch { inputSurface.focus(); }
+    } else {
+      if (vkComposing) {
+        vkComposing = false;
+        sendImePreeditToWasm("", 0);
+      }
+      vkWasFocused = false;
+      positionVkProxy(false);
+      if (document.activeElement === vkProxy) {
+        vkProxy.value = "";
+        vkProxy.blur();
+        try { inputSurface.focus({ preventScroll: true }); } catch { inputSurface.focus(); }
+      }
     }
   }
 
   vkProxy.addEventListener("compositionstart", () => {
     vkComposing = true;
   });
+  vkProxy.addEventListener("compositionupdate", (ev) => {
+    vkComposing = true;
+    const pre = (ev && typeof ev.data === "string") ? ev.data : vkProxy.value;
+    sendImePreeditToWasm(pre || "", pre ? enc.encode(pre).length : 0);
+  });
   vkProxy.addEventListener("compositionend", (ev) => {
     vkComposing = false;
     const txt = (ev && typeof ev.data === "string" && ev.data.length > 0) ? ev.data : vkProxy.value;
     vkProxy.value = "";
-    if (txt) sendTextToWasm(txt);
+    if (txt) {
+      sendTextToWasm(txt);
+    } else {
+      sendImePreeditToWasm("", 0);
+    }
   });
   vkProxy.addEventListener("beforeinput", (ev) => {
     if (vkComposing || ev.isComposing) return;
+    if (ev.inputType === "insertFromPaste") return;
     if (ev.inputType === "deleteContentBackward") {
       ev.preventDefault();
       sendSpecialKey(5); // IG_KEY_BACKSPACE
+    } else if (ev.inputType === "deleteWordBackward") {
+      ev.preventDefault();
+      sendSpecialKey(5, 2); // Ctrl+Backspace
     } else if (ev.inputType === "deleteContentForward") {
       ev.preventDefault();
       sendSpecialKey(6); // IG_KEY_DELETE
@@ -4128,6 +4291,10 @@ export async function mountIgni(canvas, opts = {}) {
   });
   vkProxy.addEventListener("input", (ev) => {
     if (vkComposing || (ev && ev.isComposing)) return;
+    if (ev && ev.inputType === "insertFromPaste") {
+      vkProxy.value = "";
+      return;
+    }
     if (ev && ev.inputType === "deleteContentBackward") {
       vkProxy.value = "";
       sendSpecialKey(5);
@@ -4210,10 +4377,17 @@ export async function mountIgni(canvas, opts = {}) {
     // Let browser native Back/Forward history own mouse side buttons (3/4) to avoid double-navigation!
     if (ev.button === 3 || ev.button === 4) return;
     lastInputWasTouch = false;
-    if (document.activeElement === vkProxy) vkProxy.blur();
-    inputSurface.focus();
     if (wasm.ig_wasm_set_mods) wasm.ig_wasm_set_mods(domMods(ev));
     wasm.ig_wasm_pointer_button(x, y, ev.button, 1, performance.now());
+    const wantVk = Boolean(wasm.ig_wasm_focus_is_text_input && wasm.ig_wasm_focus_is_text_input() !== 0);
+    if (wantVk) {
+      // Prevent default mousedown focus shift onto canvas so vkProxy keeps desktop IME focus!
+      ev.preventDefault();
+      syncVirtualKeyboard(true);
+    } else {
+      syncVirtualKeyboard(false);
+      try { inputSurface.focus({ preventScroll: true }); } catch { inputSurface.focus(); }
+    }
     schedule();
   });
   window.addEventListener("pointerup", (ev) => {
@@ -4232,6 +4406,7 @@ export async function mountIgni(canvas, opts = {}) {
     if (ev.button === 3 || ev.button === 4) return;
     if (wasm.ig_wasm_set_mods) wasm.ig_wasm_set_mods(domMods(ev));
     wasm.ig_wasm_pointer_button(x, y, ev.button, 0, performance.now());
+    syncVirtualKeyboard(true);
     schedule();
   });
   window.addEventListener("pointercancel", (ev) => {
@@ -4288,11 +4463,14 @@ export async function mountIgni(canvas, opts = {}) {
           activeTouchMode = "none";
           activeTouchId = -1;
           if (wasm.ig_wasm_touch_up) wasm.ig_wasm_touch_up(t.identifier, x, y, performance.now());
-          syncVirtualKeyboard(true);
           schedule();
           break;
         }
       }
+    }
+    // iOS Safari requires synchronous .focus() directly inside touchend (not pointerup) to open virtual keyboard!
+    if (lastInputWasTouch || isCoarsePointer()) {
+      syncVirtualKeyboard(true);
     }
     // Suppress browser compatibility mousedown/focus on inputSurface whenever vkProxy is active
     if (document.activeElement === vkProxy) {
@@ -4436,10 +4614,16 @@ export async function mountIgni(canvas, opts = {}) {
     const keyLower = (ev.key && ev.key.length === 1) ? ev.key.toLowerCase() : "";
     const hasPrimary = (m & (2 | 8)) !== 0;
 
-    // When mobile virtual keyboard proxy is focused, let beforeinput/input/compositionend own text & Backspace/Enter
+    // When IME / virtual-keyboard proxy is focused, let browser composition & input events own
+    // dead keys, CJK IME preedit, and printable characters, while window.keydown owns shortcuts & nav!
     if (ev.target === vkProxy) {
-      if (vkComposing || ev.isComposing || ev.key === "Unidentified" || ev.keyCode === 229) return;
-      if (!(m & (2 | 4 | 8)) && ((ev.key && ev.key.length === 1) || k === 5 || k === 6 || k === 2)) return;
+      if (vkComposing || ev.isComposing || ev.key === "Dead" || ev.key === "Process" ||
+          ev.key === "Unidentified" || ev.keyCode === 229) {
+        return;
+      }
+      if (!(m & (2 | 4 | 8)) && ev.key && ev.key.length === 1) {
+        return;
+      }
     }
 
     // Native clipboard chords: never preventDefault so browser fires synchronous paste/copy/cut!
@@ -4470,9 +4654,16 @@ export async function mountIgni(canvas, opts = {}) {
     if (hasPrimary && !(m & 1) && !(m & 4) && keyLower === "a") {
       ev.preventDefault(); // Prevent selecting hidden 1px #ig-a11y-root mirror nodes
     }
+    if (hasPrimary && !(m & 4) && (keyLower === "z" || keyLower === "y")) {
+      ev.preventDefault(); // Prevent <textarea>'s empty undo stack from swallowing Igni Undo/Redo
+    }
     // Option 1 (Core-First Crisp Zoom): intercept Ctrl/Cmd++ and Ctrl/Cmd+- directly;
     // Ctrl/Cmd+0 conditionally prevents default via WASM bit 1 when Igni zoom != 100% (never traps saved browser zoom).
     if (hasPrimary && !(m & 4) && (k === 15 || k === 16)) {
+      ev.preventDefault();
+    }
+    // When vkProxy is focused, prevent native <textarea> Enter/Backspace/Delete mutations so beforeinput won't double-fire
+    if (ev.target === vkProxy && (k === 2 || k === 5 || k === 6)) {
       ev.preventDefault();
     }
 
@@ -4497,15 +4688,19 @@ export async function mountIgni(canvas, opts = {}) {
         try { inputSurface.focus({ preventScroll: true }); } catch { inputSurface.focus(); }
         a11yBridge.syncingFocus = false;
       }
-    } else if ((consumed & 1) !== 0 && !(m & (2 | 4 | 8)) && (k === 4 || k === 11 || k === 12 || k === 13 || k === 14)) {
+    } else if ((consumed & 1) !== 0 && !(m & (2 | 4 | 8)) &&
+               (k === 2 || k === 4 || k === 11 || k === 12 || k === 13 || k === 14)) {
+      // Prevent native <a href>/<button> Enter/Space click synthesis so mirrored DOM links activate ONCE!
       ev.preventDefault();
     }
+    syncVirtualKeyboard(true);
     schedule();
   });
   window.addEventListener("keyup", (ev) => {
     if (skipLink && ev.target === skipLink) return;
     if (!isAppTarget(ev.target)) return;
-    if (ev.target === vkProxy && (vkComposing || ev.isComposing || ev.key === "Unidentified" || ev.keyCode === 229)) return;
+    if (ev.target === vkProxy && (vkComposing || ev.isComposing || ev.key === "Dead" ||
+        ev.key === "Process" || ev.key === "Unidentified" || ev.keyCode === 229)) return;
     wasm.ig_wasm_key(mapDomKey(ev), domMods(ev), 0, 0, 0, performance.now());
     schedule();
   });
@@ -4544,6 +4739,15 @@ export async function mountIgni(canvas, opts = {}) {
     vkProxy,
     inputSurface,
     isTextInputFocused: () => Boolean(wasm.ig_wasm_focus_is_text_input && wasm.ig_wasm_focus_is_text_input() !== 0),
+    isHighContrast: () => Boolean(wasm.ig_wasm_get_high_contrast && wasm.ig_wasm_get_high_contrast() !== 0),
+    setHighContrast: (on) => {
+      if (wasm.ig_wasm_set_high_contrast) {
+        wasm.ig_wasm_set_high_contrast(on ? 1 : 0);
+        schedule();
+      }
+    },
+    get effectiveDpr() { return dpr; },
+    get pinchScale() { return settledPinchScale; },
     setGpuTier: (t) => {
       currentGpuTier = Math.max(0, Math.min(2, t | 0));
       if (wasm.ig_wasm_set_gpu_tier) wasm.ig_wasm_set_gpu_tier(currentGpuTier);

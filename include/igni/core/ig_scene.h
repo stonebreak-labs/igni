@@ -440,10 +440,13 @@ void        ig_node_set_span_click(ig_ctx_t *ctx, ig_node_t node, ig_span_click_
 bool        ig_url_is_safe(const char *url);
 bool        ig_url_is_safe_href(const char *url);
 bool        ig_open_url(ig_ctx_t *ctx, const char *url);
+bool        ig_resolve_url(ig_ctx_t *ctx, const char *url, char *out_buf, uint32_t out_cap);
 void        ig_node_set_text_selectable(ig_ctx_t *ctx, ig_node_t node, bool selectable);
 void        ig_node_set_text_selection(ig_ctx_t *ctx, ig_node_t node, uint32_t start, uint32_t end);
 bool        ig_node_get_text_selection(const ig_ctx_t *ctx, ig_node_t node, uint32_t *out_lo, uint32_t *out_hi);
 bool        ig_node_get_selected_text(const ig_ctx_t *ctx, ig_node_t node, ig_str_buf_t *out);
+bool        ig_ctx_has_text_selection(const ig_ctx_t *ctx);
+bool        ig_ctx_get_selected_text(const ig_ctx_t *ctx, ig_str_buf_t *out);
 
 void        ig_node_set_icon(ig_ctx_t *ctx, ig_node_t node, ig_icon_t icon, float size_rem,
                               ig_color_tok_t fg_tok, ig_rgba_t fg_color);

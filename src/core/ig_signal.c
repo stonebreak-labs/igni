@@ -7,11 +7,8 @@
 
 #define IG_SIG_GROW(alloc, ptr, old_cap, new_cap, type) \
     do { \
-        type *_np = (type *)ig_mem_realloc((alloc), (ptr), (size_t)(new_cap) * sizeof(type)); \
+        type *_np = (type *)ig_grow_array_raw((alloc), (ptr), (old_cap), (new_cap), sizeof(type)); \
         if (!_np) return false; \
-        if ((new_cap) > (old_cap)) { \
-            memset(_np + (old_cap), 0, (size_t)((new_cap) - (old_cap)) * sizeof(type)); \
-        } \
         (ptr) = _np; \
     } while (0)
 

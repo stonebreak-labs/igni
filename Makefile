@@ -128,7 +128,7 @@ WASM_OPT_FLAGS   := -Oz --enable-bulk-memory --enable-sign-ext --enable-nontrapp
         wasm wasm-hello wasm-m2 wasm-m3 wasm-site wasm-sdk-objs studio-sdk \
         test-m1 bench-m1 check-m1 check-fast check-explore \
         check-explore-hello check-explore-notes check-explore-sysmon check-explore-site \
-        m2 test-m2 test-wayland-layer test-m3 test-m3-unit test-m3-journeys test-find test-os-plumbing test-images \
+        m2 test-m2 test-wayland-layer test-m3 test-m3-unit test-m3-journeys test-find test-os-plumbing test-images test-browser-polish \
         test-m4 test-m10 pkgconfig install check clean clean-core
 
 all: core tools examples $(FULL_LIB) pkgconfig
@@ -640,6 +640,10 @@ TEST_FIND_BIN   := $(BIN_DIR)/test_find
 TEST_FIND_CLANG := $(BIN_DIR)/test_find_clang
 TEST_FIND_MUSL  := $(BIN_DIR)/test_find_musl
 TEST_FIND_ASAN  := $(BIN_DIR)/test_find_asan
+TEST_BP_BIN     := $(BIN_DIR)/test_browser_polish
+TEST_BP_CLANG   := $(BIN_DIR)/test_browser_polish_clang
+TEST_BP_MUSL    := $(BIN_DIR)/test_browser_polish_musl
+TEST_BP_ASAN    := $(BIN_DIR)/test_browser_polish_asan
 TEST_M3_J_BIN   := $(BIN_DIR)/test_m3_journeys
 TEST_M4_BIN     := $(BIN_DIR)/test_m4_site
 TEST_SITE_ASAN  := $(BIN_DIR)/test_site_churn_asan
@@ -1021,6 +1025,25 @@ test-images: $(TEST_IMAGES_BIN) $(TEST_IMAGES_CLANG) $(TEST_IMAGES_MUSL) $(TEST_
 	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 ./$(TEST_IMAGES_ASAN)
 	./$(TEST_IMAGES_VK_BIN)
 
+# ── Phase 1C Browser & Input Polish Suite (gcc, clang, musl, ASan) ───────────
+$(TEST_BP_BIN): tests/test_browser_polish.c $(GCC_CORE_LIB) $(CORE_HEADERS) | $(BIN_DIR)
+	gcc $(STRICT_C11) $(OPT) -Iinclude -Iinclude/igni/core $< $(GCC_CORE_LIB) -o $@ -lm
+
+$(TEST_BP_CLANG): tests/test_browser_polish.c $(CLANG_CORE_LIB) $(CORE_HEADERS) | $(BIN_DIR)
+	$(CLANG) $(STRICT_C11) $(OPT) -Iinclude -Iinclude/igni/core $< $(CLANG_CORE_LIB) -o $@ -lm
+
+$(TEST_BP_MUSL): tests/test_browser_polish.c $(MUSL_CORE_OBJ) $(CORE_HEADERS) | $(BIN_DIR)
+	$(MUSL_CC) $(STRICT_C11) -O2 -static -Iinclude -Iinclude/igni/core $< $(MUSL_CORE_OBJ) -o $@ -lm
+
+$(TEST_BP_ASAN): tests/test_browser_polish.c $(ASAN_CORE_OBJ) $(CORE_HEADERS) | $(BIN_DIR)
+	$(CLANG) $(ASAN_CFLAGS) $< $(ASAN_CORE_OBJ) -o $@ -lm
+
+test-browser-polish: $(TEST_BP_BIN) $(TEST_BP_CLANG) $(TEST_BP_MUSL) $(TEST_BP_ASAN)
+	./$(TEST_BP_BIN)
+	./$(TEST_BP_CLANG)
+	./$(TEST_BP_MUSL)
+	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 ./$(TEST_BP_ASAN)
+
 # ── Freestanding wasm32 Showcases (WebGPU WGSL + WebGL2 GLSL ES 3.00) ────────
 WASM_HELLO_OUT := site/igni_hello.wasm
 WASM_M2_OUT    := site/igni_m2.wasm
@@ -1127,7 +1150,7 @@ ig_app_run|\
 ig_ab_.*|\
 ig_ctx_has_router|ig_ctx_router_dispatch_.*|\
 ig_ctx_has_find_win|ig_ctx_find_is_open|\
-ig_ctx_has_images|ig_image_drain_pending|ig_image_create_external|ig_image_is_external|\
+ig_ctx_has_images|ig_image_.*|ig_focus_caret_rect|\
 ig_router_handle_external|ig_router_on_chunk_ready|ig_router_on_chunk_error|\
 ig_a11y_dump_json|ig_a11y_dump_locators_json|ig_a11y_dump_scroll_info_json|\
 ig_a11y_find_by_label|ig_a11y_find_by_label_exact|ig_a11y_find_focusable_by_label|\
@@ -1253,7 +1276,7 @@ LINT_FAST_FILES := \
 	examples/hello_app/main.c examples/sysmon/main.c examples/notes/main.c \
 	$(SITE_SRCS)
 
-check-fast: core $(NATIVE_LIB) tools $(SITE_APP_BIN) $(TEST_M1_BIN) $(TEST_WASM_ALLOC_BIN) $(BENCH_M1_BIN) $(TEST_M3_BIN) $(TEST_FIND_BIN) $(TEST_OS_BIN) $(TEST_OS_NATIVE_BIN) $(TEST_IMAGES_BIN)
+check-fast: core $(NATIVE_LIB) tools $(SITE_APP_BIN) $(TEST_M1_BIN) $(TEST_WASM_ALLOC_BIN) $(BENCH_M1_BIN) $(TEST_M3_BIN) $(TEST_FIND_BIN) $(TEST_OS_BIN) $(TEST_OS_NATIVE_BIN) $(TEST_IMAGES_BIN) $(TEST_BP_BIN)
 	./$(TEST_M1_BIN)
 	./$(TEST_WASM_ALLOC_BIN)
 	./$(BENCH_M1_BIN) --check-budgets
@@ -1262,6 +1285,7 @@ check-fast: core $(NATIVE_LIB) tools $(SITE_APP_BIN) $(TEST_M1_BIN) $(TEST_WASM_
 	./$(TEST_OS_BIN)
 	./$(TEST_OS_NATIVE_BIN)
 	./$(TEST_IMAGES_BIN)
+	./$(TEST_BP_BIN)
 	./$(IGNI_BIN) lint $(LINT_FAST_FILES)
 	./$(IGNI_BIN) doctor --check-drift
 	./$(IGNI_BIN) verify --bin ./$(SITE_APP_BIN) \
@@ -1284,7 +1308,7 @@ check-explore-site: $(IGNI_BIN) $(SITE_APP_BIN)
 
 check-explore: check-explore-hello check-explore-notes check-explore-sysmon check-explore-site
 
-check: check-m1 test-m2 test-m3 test-find test-os-plumbing test-images test-m4 test-m10 check-explore wasm
+check: check-m1 test-m2 test-m3 test-find test-os-plumbing test-images test-browser-polish test-m4 test-m10 check-explore wasm
 
 clean-core:
 	rm -rf $(GCC_DIR) $(CLANG_DIR) $(MUSL_DIR) $(ASAN_DIR) $(CORE_LIB) \
@@ -1293,7 +1317,8 @@ clean-core:
 		$(TEST_FIND_BIN) $(TEST_FIND_CLANG) $(TEST_FIND_MUSL) $(TEST_FIND_ASAN) \
 		$(TEST_OS_BIN) $(TEST_OS_CLANG) $(TEST_OS_MUSL) $(TEST_OS_ASAN) \
 		$(TEST_OS_NATIVE_BIN) $(TEST_OS_NATIVE_ASAN) \
-		$(TEST_IMAGES_BIN) $(TEST_IMAGES_CLANG) $(TEST_IMAGES_MUSL) $(TEST_IMAGES_ASAN) $(TEST_IMAGES_VK_BIN)
+		$(TEST_IMAGES_BIN) $(TEST_IMAGES_CLANG) $(TEST_IMAGES_MUSL) $(TEST_IMAGES_ASAN) $(TEST_IMAGES_VK_BIN) \
+		$(TEST_BP_BIN) $(TEST_BP_CLANG) $(TEST_BP_MUSL) $(TEST_BP_ASAN)
 
 clean:
 	rm -rf $(BUILD_DIR) $(BIN_DIR)

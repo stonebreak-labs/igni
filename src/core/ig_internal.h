@@ -737,6 +737,8 @@ struct ig_ctx {
     bool                 pending_theme_change;
     bool                 pending_theme_layout_dirty;
     bool                 pending_dark;
+    bool                 high_contrast;
+    bool                 pending_high_contrast;
     float                pending_base_font;
     float                pending_zoom;
     float                pending_corner_radius;
@@ -792,12 +794,17 @@ struct ig_ctx {
     uint32_t            focus_trap_len;
     uint32_t            focus_trap_cap;
 
-    /* Selectable static/rich text drag-highlight state */
+    /* Selectable static/rich text drag-highlight state (single & cross-paragraph multi-node, 0 heap allocs) */
     ig_node_t           active_text_sel_node;
-    bool                 text_sel_dragging;
-    bool                 text_sel_fallback_pending;
+    uint32_t            text_sel_anchor_off;
+    ig_win_t            text_sel_win;
+    ig_node_t           text_sel_scope_root;
+    bool                text_sel_multi;
+    bool                text_sel_dragging;
+    bool                text_sel_fallback_pending;
     ig_win_t            text_sel_fallback_win;
     ig_node_t           text_sel_fallback_hit;
+    ig_node_t           ime_caret_node;
 
     /* Interactive scrollbar hover/drag + anti-scroll-hijack latching */
     ig_node_t           sb_hover_node;
@@ -1234,6 +1241,7 @@ bool  ig_touch_momentum_tick(ig_ctx_t *ctx, float dt_sec);
 void  ig_touch_cancel_momentum(ig_ctx_t *ctx);
 bool  ig_node_is_tactile(const ig_ctx_t *ctx, uint32_t node_idx);
 bool  ig_node_is_text_selectable(const ig_ctx_t *ctx, uint32_t idx);
+bool  ig_ctx_node_in_text_selection(const ig_ctx_t *ctx, ig_node_t node);
 bool  ig_node_is_effectively_visible(const ig_ctx_t *ctx, ig_node_t node);
 void  ig_focus_enter_keyboard_mode(ig_ctx_t *ctx);
 void  ig_event_collect_focusables(const ig_ctx_t *ctx, uint32_t root_idx, bool respect_roving,
@@ -1301,6 +1309,7 @@ void  ig_render_plan_push_highlight_rect(ig_render_plan_t *plan, ig_node_t node,
 
 char *ig_strdup_alloc(const ig_alloc_t *a, const char *s);
 char *ig_strndup_alloc(const ig_alloc_t *a, const char *s, size_t len);
+void *ig_grow_array_raw(const ig_alloc_t *a, void *ptr, uint32_t old_cap, uint32_t new_cap, size_t elem_sz);
 bool  ig_u32_vec_push(const ig_alloc_t *a, ig_u32_vec_t *v, uint32_t val);
 void  ig_u32_vec_remove_swap(ig_u32_vec_t *v, uint32_t val);
 

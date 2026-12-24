@@ -1848,6 +1848,7 @@ static void ig_tf_sync_view(ig_ctx_t *ctx, ig_tf_rt_t *rt) {
     uint32_t cidx = 0u;
     if (ig_node_resolve(ctx, rt->caret_node, &cidx)) {
         if (focused && !rt->disabled) {
+            ctx->ime_caret_node = rt->caret_node;
             float bx = pad_x + caret_x - 0.8f;
             if (bx < pad_x - 0.8f) bx = pad_x - 0.8f;
             ig_layout_hot_t *cli = &ctx->nodes.layout_hot[cidx];
@@ -2877,6 +2878,7 @@ static void ig_ed_sync(ig_ctx_t *ctx, ig_ed_rt_t *rt, bool scroll_to_caret) {
     uint32_t cidx = 0u;
     if (ig_node_resolve(ctx, rt->caret_box, &cidx)) {
         if (focused && !rt->read_only) {
+            ctx->ime_caret_node = rt->caret_box;
             (void)ig_doc_line_copy(ctx, rt->doc, cloc.line, &lb);
             uint32_t cb0 = 0u, cb1 = (uint32_t)lb.len;
             if (rt->wrap && caret_vi < rt->vrow_count) {

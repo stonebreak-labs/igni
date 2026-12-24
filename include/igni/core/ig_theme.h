@@ -14,6 +14,7 @@ extern "C" {
  */
 typedef struct {
     bool       is_dark;
+    bool       high_contrast;   /* WCAG AAA high-contrast boost (prefers-contrast: more / forced-colors) */
     float      popup_alpha;
     float      corner_radius;
     float      base_font_px;    /* 10.0 .. 28.0 px (WCAG 1.4.4 200% scaling) */
@@ -36,6 +37,7 @@ typedef struct {
 
 typedef struct {
     bool       is_dark;
+    bool       high_contrast;
     float      rem_px;          /* base_font_px * zoom (uncapped 1rem) */
     float      font_scale;      /* rem_px / 14.0f */
 
@@ -149,6 +151,8 @@ void                ig_theme_set_zoom(ig_ctx_t *ctx, float zoom);
 void                ig_theme_set_corner_radius(ig_ctx_t *ctx, float radius_px);
 void                ig_theme_set_reduced_motion(ig_ctx_t *ctx, bool enabled);
 bool                ig_theme_reduced_motion(const ig_ctx_t *ctx);
+void                ig_theme_set_high_contrast(ig_ctx_t *ctx, bool enabled);
+bool                ig_theme_high_contrast(const ig_ctx_t *ctx);
 void                ig_theme_set_loader(ig_ctx_t *ctx, ig_theme_loader_fn loader, void *ud);
 void                ig_theme_reload(ig_ctx_t *ctx);
 void                ig_theme_commit_pending(ig_ctx_t *ctx);
