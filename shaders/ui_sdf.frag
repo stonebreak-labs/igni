@@ -179,12 +179,7 @@ void main() {
         vec2 c_half = max((q.clip_rect.zw - q.clip_rect.xy) * 0.5, vec2(0.5));
         vec2 c_pt   = clip_pt - (q.clip_rect.xy + c_half);
         float d_clip = sdRoundBox4(c_pt, c_half, clip_rad);
-        vec2 cg_out  = sdRoundBox4Grad(c_pt, c_half, clip_rad);
-        float c_aa = oriented_clip
-                   ? max((abs(q.xform_mat.w * cg_out.x - q.xform_mat.z * cg_out.y) +
-                          abs(-q.xform_mat.y * cg_out.x + q.xform_mat.x * cg_out.y)) / max(det_c, 1e-4), 1e-4)
-                   : max(abs(cg_out.x) + abs(cg_out.y), 1.0);
-        clip_mask = clamp(0.5 - d_clip / c_aa, 0.0, 1.0);
+        clip_mask = smoothstep(0.5 * clip_aa, -0.5 * clip_aa, d_clip);
         if (clip_mask <= 0.001) discard;
     } else if (clip_pt.x < q.clip_rect.x || clip_pt.y < q.clip_rect.y ||
                clip_pt.x > q.clip_rect.z || clip_pt.y > q.clip_rect.w) {
@@ -239,6 +234,7 @@ void main() {
 
     float d = sdRoundBox4(p, half_sz, q.radii);
     float det = abs(q.xform_mat.x * q.xform_mat.w - q.xform_mat.y * q.xform_mat.z);
+    float px_local = inversesqrt(max(det, 1e-4));
     vec2 g_out = sdRoundBox4Grad(p, half_sz, q.radii);
     vec2 g_scr_d = vec2(q.xform_mat.w * g_out.x - q.xform_mat.z * g_out.y,
                        -q.xform_mat.y * g_out.x + q.xform_mat.x * g_out.y);
@@ -472,7 +468,7 @@ void main() {
     float bw = q.params.y;
     if (bw > 0.01 && q.border_rgba.a > 0.001) {
         /* Composite straight border over straight fill BEFORE outer silhouette mask -> 0 corner halo! */
-        float inner_cov = clamp(0.5 - (d + bw) / aa, 0.0, 1.0);
+        float inner_cov = smoothstep(0.5 * px_local, -0.5 * px_local, d + bw);
         float border_t  = clamp(1.0 - inner_cov, 0.0, 1.0);
         float b_a       = q.border_rgba.a * border_t;
         vec3  b_pm      = srgbToLin(q.border_rgba.rgb) * b_a;

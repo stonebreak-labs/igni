@@ -1143,6 +1143,28 @@ static void test_code_editor_resize_scroll_clamp(void) {
     const ig_layout_out_t *lo_after = ig_node_get_rect_out(ctx, ed);
     CHECK(lo_after && lo_after->scroll_y <= 0.5f, "CodeEditor clamped scroll_y to 0 when viewport grew taller than content");
     ig_ctx_destroy(ctx);
+
+    /* Regression: force SoA node-pool reallocation INSIDE ig_ed_sync -> ig_ed_ensure_slots (0 UAF!) */
+    {
+        ig_ctx_t *ctx2 = ig_ctx_create();
+        ig_win_t win2 = ig_win_create(ctx2, "EditorPoolGrow", 640.0f, 400.0f, 1.0f);
+        ig_doc_t doc2 = ig_doc_create(ctx2,
+            "l01\nl02\nl03\nl04\nl05\nl06\nl07\nl08\nl09\nl10\n"
+            "l11\nl12\nl13\nl14\nl15\nl16\nl17\nl18\nl19\nl20\n"
+            "l21\nl22\nl23\nl24\nl25\nl26\nl27\nl28\nl29\nl30\n");
+        IG_MOUNT(ctx2, ig_win_root(ctx2, win2)) {
+            /* Pre-populate nodes right up to the initial pool capacity so ig_ed_ensure_slots triggers realloc */
+            for (int n = 0; n < 245; n++) {
+                (void)ig_node_create(ctx2, IG_NODE_BOX);
+            }
+            ig_node_t ed2 = IG_CODE_EDITOR(&(ig_editor_t){
+                .doc = doc2, .w = ig_pct(100.0f), .h = ig_pct(100.0f), .line_numbers = true,
+            });
+            CHECK(!ig_node_is_null(ed2), "CodeEditor survives SoA node-pool realloc inside ig_ed_sync (0 UAF)");
+        }
+        ig_layout_solve(ctx2, win2);
+        ig_ctx_destroy(ctx2);
+    }
 }
 
 int main(void) {

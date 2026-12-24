@@ -598,11 +598,12 @@ static void studio_begin_scripted_stream(studio_wb_t *st, uint32_t turn_idx,
     if (!st || !st->ctx || !text) return;
     studio_streamer_t *sm = &st->streamer;
     ig_str_buf_set_cstr(&sm->buf, "");
+    ig_str_buf_set_cstr(&sm->script_buf, text);
     sm->streaming      = true;
     sm->is_live_sse    = false;
     sm->turn_idx       = turn_idx;
-    sm->script_src     = text;
-    sm->script_len     = strlen(text);
+    sm->script_src     = ig_str_buf_cstr(&sm->script_buf);
+    sm->script_len     = sm->script_buf.len;
     sm->script_pos     = 0u;
     sm->t0_ms          = site_now_ms_f64(st->ctx);
     sm->last_ms        = sm->t0_ms;
@@ -1128,6 +1129,14 @@ static void studio_on_ctx_pill_click(ig_ev_t *ev, void *ud) {
     if (!ev || !ev->ctx || !st || !st->real_wb) return;
     int32_t sid = ig_sig_get_i32(ev->ctx, st->session_sig);
     bool is_new_chat = (sid == (int32_t)STUDIO_SESS_NEW_CHAT);
+
+    studio_cancel_step_timer(st);
+    st->guided_auto   = false;
+    st->guided_paused = false;
+    IG_BATCH(ev->ctx) {
+        ig_sig_set_bool(ev->ctx, st->playing_sig, false);
+        ig_sig_set_str(ev->ctx, st->play_label_sig, "Play");
+    }
 
     if (st->ctx_kind == STUDIO_CTX_PINS) {
         if (is_new_chat) {
@@ -1714,6 +1723,7 @@ static void studio_unmount_cleanup(void *ud) {
         free(st->turns[i].code_owned);
         st->turns[i].code_owned = NULL;
     }
+    ig_str_buf_free(&st->streamer.script_buf);
     ig_str_buf_free(&st->streamer.buf);
     ig_str_buf_free(&st->current_src);
 
@@ -1742,6 +1752,7 @@ static void studio_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
     st->chat_pinned_bottom = true;
     st->wb_ab_picked       = -1;
     st->last_compile_ok    = true;
+    ig_str_buf_init(&st->streamer.script_buf, ig_alloc_default());
     ig_str_buf_init(&st->streamer.buf, ig_alloc_default());
     ig_str_buf_init(&st->current_src,  ig_alloc_default());
 

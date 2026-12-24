@@ -197,6 +197,110 @@ int main(void) {
     }
     CHECK(resize_ok, "216 rapid breakpoint resizes across 6 routes produce valid render plans with 0 leaks/UAF/UB");
 
+    /* Adversarial Agentic Studio stress: rapid session switches, 10k tok/s streaming + Dark/Light +
+     * Breakpoints + Context Pill clicks (stack-use-after-return regression!) + mid-stream route leave */
+    {
+        site_apply_hash(&app, "#/studio");
+        ig_layout_solve(ctx, win);
+        (void)ig_render_plan_compile(ctx, win, &plan, true);
+        studio_wb_t *st = studio_wb_get(&app);
+        CHECK(st != NULL && st->real_wb != NULL, "Studio mounted with real shared Workbench");
+
+        if (st && st->real_wb) {
+            /* 1. Rapidly switch across all 3 guided sessions + + New Chat at 10k tok/s */
+            ig_sig_set_i32(ctx, st->rate_sig, (int32_t)STUDIO_RATE_10K);
+            double fms = 2000.0;
+            static const ig_wb_bp_t k_bps[5] = {
+                IG_WB_BP_XS, IG_WB_BP_SM, IG_WB_BP_MD, IG_WB_BP_LG, IG_WB_BP_FULL
+            };
+            for (int iter = 0; iter < 12; iter++) {
+                uint32_t sess_i = (uint32_t)(iter % (int)STUDIO_SESSION_COUNT);
+                studio_select_session(st, sess_i, sess_i < STUDIO_GUIDED_COUNT);
+                ig_layout_solve(ctx, win);
+                for (int f = 0; f < 6; f++) {
+                    fms += 16.0;
+                    ig_ctx_tick_frames(ctx, fms);
+                    (void)ig_timers_tick(ctx, (uint64_t)fms);
+                    (void)ig_async_drain(ctx);
+                    if (app.studio_tick_fn && app.studio_real_wb) {
+                        (void)app.studio_tick_fn(app.studio_real_wb, 0.016f);
+                    }
+                    if ((f & 1) == 0) ig_theme_toggle(ctx);
+                    ig_wb_set_breakpoint(st->real_wb, k_bps[(iter + f) % 5]);
+                    ig_layout_solve(ctx, win);
+                    (void)ig_render_plan_compile(ctx, win, &plan, false);
+                }
+            }
+
+            /* 2. Context-pill click during non-instant stream (Pin #2 stack-use-after-return regression!) */
+            ig_sig_set_i32(ctx, st->rate_sig, (int32_t)STUDIO_RATE_120);
+            studio_select_session(st, STUDIO_SESS_REVIEW_PINS, false);
+            studio_jump_to_guided_step(st, 0u);
+            ig_layout_solve(ctx, win);
+            (void)ig_wb_add_comment(st->real_wb, "Deploy", 0.0f, 0.0f, "Adversarial QA pin test");
+            studio_sync_context_and_mobile(st);
+            CHECK(st->ctx_kind == STUDIO_CTX_PINS, "Studio surfaces open Workbench pin in bidirectional context pill");
+            {
+                ig_ev_t fake_ev;
+                memset(&fake_ev, 0, sizeof(fake_ev));
+                fake_ev.ctx = ctx;
+                studio_on_ctx_pill_click(&fake_ev, st);
+            }
+            for (int f = 0; f < 40; f++) {
+                fms += 16.0;
+                ig_ctx_tick_frames(ctx, fms);
+                (void)ig_timers_tick(ctx, (uint64_t)fms);
+                (void)ig_async_drain(ctx);
+                ig_layout_solve(ctx, win);
+            }
+
+            /* Also exercise A/B Bake Winner context pill at non-instant rate */
+            studio_select_session(st, STUDIO_SESS_AB_REVIEW, false);
+            studio_jump_to_guided_step(st, 1u);
+            ig_layout_solve(ctx, win);
+            studio_sync_context_and_mobile(st);
+            if (st->ctx_kind == STUDIO_CTX_AB_BAKE) {
+                ig_ev_t fake_ev;
+                memset(&fake_ev, 0, sizeof(fake_ev));
+                fake_ev.ctx = ctx;
+                studio_on_ctx_pill_click(&fake_ev, st);
+                for (int f = 0; f < 40; f++) {
+                    fms += 16.0;
+                    ig_ctx_tick_frames(ctx, fms);
+                    (void)ig_timers_tick(ctx, (uint64_t)fms);
+                    (void)ig_async_drain(ctx);
+                    ig_layout_solve(ctx, win);
+                }
+            }
+
+            /* 3. Leave #/studio MID-STREAM at 10k tok/s and verify 0 orphaned frame callbacks / 0 UAF */
+            ig_sig_set_bool(ctx, app.bg_anim_sig, false);
+            ig_sig_set_i32(ctx, st->rate_sig, (int32_t)STUDIO_RATE_10K);
+            studio_select_session(st, STUDIO_SESS_BUILD_AUDIT, true);
+            ig_layout_solve(ctx, win);
+            CHECK(ig_ctx_has_active_frame_cbs(ctx),
+                  "Studio 10k tok/s stream activates frame callback while running");
+            fms += 8.0;
+            ig_ctx_tick_frames(ctx, fms);
+            /* Leave route abruptly while streaming + timer active */
+            site_apply_hash(&app, "#/benchmarks");
+            ig_layout_solve(ctx, win);
+            (void)ig_render_plan_compile(ctx, win, &plan, true);
+            CHECK(app.studio_wb == NULL && app.studio_real_wb == NULL && app.studio_tick_fn == NULL,
+                  "leaving #/studio mid-stream detaches all Studio & Workbench pointers cleanly");
+            for (int f = 0; f < 10; f++) {
+                fms += 50.0;
+                ig_ctx_tick_frames(ctx, fms);
+                (void)ig_timers_tick(ctx, (uint64_t)fms);
+                (void)ig_async_drain(ctx);
+                ig_layout_solve(ctx, win);
+                (void)ig_render_plan_compile(ctx, win, &plan, false);
+            }
+            CHECK(!ig_ctx_has_active_frame_cbs(ctx),
+                  "leaving #/studio mid-stream leaves ZERO orphaned active frame callbacks (0% idle CPU)");
+        }
+    }
+
     ig_render_plan_free(&plan);
     ig_ctx_destroy(ctx);
 

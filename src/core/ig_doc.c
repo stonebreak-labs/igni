@@ -2608,6 +2608,7 @@ static void ig_ed_sync(ig_ctx_t *ctx, ig_ed_rt_t *rt, bool scroll_to_caret) {
 
     float sb_pad = fmaxf(16.0f, tok->gutter_sb + 4.0f);
     float raw_view_w = ctx->nodes.layout_out[sidx].rect.w;
+    float raw_view_h = ctx->nodes.layout_out[sidx].rect.h;
     bool needs_hscroll = false;
     float tot_w = 0.0f;
     uint32_t total_vrows = total_lines;
@@ -2675,20 +2676,22 @@ static void ig_ed_sync(ig_ctx_t *ctx, ig_ed_rt_t *rt, bool scroll_to_caret) {
         }
     }
 
-    ig_layout_out_t *slo = &ctx->nodes.layout_out[sidx];
-    float view_h = (slo->rect.h > 1.0f) ? slo->rect.h : (line_h * 16.0f);
-    float scroll_y = slo->scroll_y;
-    float max_sy   = fmaxf(0.0f, tot_h - view_h);
+    {
+        ig_layout_out_t *slo = &ctx->nodes.layout_out[sidx];
+        float view_h   = (raw_view_h > 1.0f) ? raw_view_h : (line_h * 16.0f);
+        float scroll_y = slo->scroll_y;
+        float max_sy   = fmaxf(0.0f, tot_h - view_h);
 
-    if (scroll_to_caret) {
-        float eff_view_h = (view_h > h_sb + line_h) ? (view_h - h_sb) : view_h;
-        float cy0 = ed_row_y(pad_y_phys, lh_phys, dpi, caret_vi);
-        float cy1 = cy0 + line_h;
-        if (cy0 < scroll_y) scroll_y = cy0;
-        else if (cy1 > scroll_y + eff_view_h) scroll_y = cy1 - eff_view_h;
-        if (rt->wrap || cloc.col_bytes == 0u) slo->scroll_x = 0.0f;
+        if (scroll_to_caret) {
+            float eff_view_h = (view_h > h_sb + line_h) ? (view_h - h_sb) : view_h;
+            float cy0 = ed_row_y(pad_y_phys, lh_phys, dpi, caret_vi);
+            float cy1 = cy0 + line_h;
+            if (cy0 < scroll_y) scroll_y = cy0;
+            else if (cy1 > scroll_y + eff_view_h) scroll_y = cy1 - eff_view_h;
+            if (rt->wrap || cloc.col_bytes == 0u) slo->scroll_x = 0.0f;
+        }
+        ig_node_set_scroll(ctx, rt->scroll_box, slo->scroll_x, ig_clampf(scroll_y, 0.0f, max_sy));
     }
-    ig_node_set_scroll(ctx, rt->scroll_box, slo->scroll_x, ig_clampf(scroll_y, 0.0f, max_sy));
 
     uint32_t first_vrow = 0u, vis_count = 0u;
     ed_compute_visible_window(ctx, sidx, pad_y, line_h, total_vrows, &first_vrow, &vis_count);
@@ -2953,7 +2956,7 @@ static void ig_ed_sync(ig_ctx_t *ctx, ig_ed_rt_t *rt, bool scroll_to_caret) {
     rt->last_fs_code    = fpx;
     rt->last_dpi        = dpi;
     rt->last_view_w     = raw_view_w;
-    rt->last_view_h     = slo->rect.h;
+    rt->last_view_h     = raw_view_h;
     rt->last_first_vrow = first_vrow;
     rt->last_vis_count  = vis_count;
 

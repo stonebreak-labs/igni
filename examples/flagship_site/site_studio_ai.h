@@ -95,6 +95,7 @@ typedef struct {
     const char          *script_src;
     size_t               script_len;
     size_t               script_pos;
+    ig_str_buf_t         script_buf;
     ig_str_buf_t         buf;
     double               t0_ms;
     double               last_ms;
@@ -266,6 +267,8 @@ static inline uint32_t studio_turn_append(studio_wb_t *st, studio_turn_role_t ro
         st->turns[st->turn_count].tool_badge_sig = reuse_tbg;
         st->turns[st->turn_count].tool_tone_sig  = reuse_ttn;
         st->turns[st->turn_count].code_open_sig  = reuse_copen;
+        if (st->streamer.turn_idx > 0u) st->streamer.turn_idx--;
+        if (st->compile_turn_idx > 0u)  st->compile_turn_idx--;
     }
     uint32_t idx = st->turn_count++;
     studio_turn_t *t = &st->turns[idx];
