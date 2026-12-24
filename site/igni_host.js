@@ -3121,16 +3121,17 @@ export async function mountIgni(canvas, opts = {}) {
    * Activated ONLY when the user explicitly clicks Generate (Local Server) or Load Local WebGPU Model.
    */
   const STUDIO_AI_SYSTEM_PROMPT = [
-    "You write pure ISO C11 UI code for the Igni framework using `#include <igni/short.h>`.",
-    "Output ONLY one valid C11 code block (no prose outside the block) defining:",
+    "You are an Igni pure-ISO-C11 UI coding agent paired with the live Igni Workbench.",
+    "Write a concise 1-2 sentence explanation followed by a fenced ```c ... ``` code block defining:",
     "  void on_mount(ig_ctx_t *ctx, ig_win_t win, ig_node_t root, void *ud)",
     "Rules:",
     "- Start with `#include <igni/short.h>`.",
     "- Allocate state via `my_state_t *s = STATE(ctx, my_state_t);` (never static mutable UI state).",
     "- Use typed signals `ig_tsig_i32`, `ig_tsig_f32`, `ig_tsig_bool`, `ig_get(ctx, s->x)`, `ig_set(ctx, s->x, v)`, `ig_memo_str(ctx, fn, s)`, `ig_memo_i32(ctx, fn, s)`, `ig_str_fmt(out, ...)`.",
-    "- Allowed widgets inside `MOUNT(ctx, root) { ... }`: CARD, BOX, ROW, COL, GRID, TEXT, TEXT_BIND, BADGE, BUTTON, SLIDER, TOGGLE_SWITCH, CHECKBOX, PROGRESS_BAR, PROGRESS_RING, SEGMENTED, SELECT, DIVIDER, SHOW.",
+    "- Allowed widgets inside `MOUNT(ctx, root) { ... }`: CARD, BOX, ROW, COL, GRID, TEXT, TEXT_BIND, BADGE, BUTTON, SLIDER, TOGGLE_SWITCH, CHECKBOX, PROGRESS_BAR, PROGRESS_RING, SEGMENTED, SELECT, DIVIDER, SHOW, SWITCH.",
     "- Responsive craft: use `rem()`, `pct(100.0f)`, `pad_rem()`, `.wrap = true` on rows and body text, semantic tokens (`IG_TOK_SURFACE_ELEVATED`, `IG_TOK_SURFACE_TINTED`, `IG_TOK_FG_PRIMARY`, `IG_TOK_FG_SECONDARY`, `IG_TOK_ACCENT_FG`).",
     "- Never use raw colors or `px(>6)` for layout, never put `border_tok = IG_TOK_BORDER_SUBTLE` on CARD, never include OS/POSIX headers.",
+    "- Optional Workbench tool directives outside the code block: [tool:set_breakpoint=xs|sm|md|lg|full], [tool:open_ab_review], [tool:resolve_pins], [tool:switch_theme=dark|light].",
   ].join("\n");
 
   const studioAiState = {
@@ -3225,7 +3226,7 @@ export async function mountIgni(canvas, opts = {}) {
     studioAiState.lastError = "";
     studioAiState.fetchCount++;
 
-    sendStudioAiEvent(1, 15, `Requesting ${model} at ${endpoint}...`);
+    sendStudioAiEvent(1, 15, `Streaming ${model} from ${endpoint}...`);
     try {
       const resp = await fetch(endpoint, {
         method: "POST",
@@ -3235,24 +3236,57 @@ export async function mountIgni(canvas, opts = {}) {
           model,
           messages: buildStudioAiMessages(prompt, curCode, errCtx),
           temperature: 0.2,
-          stream: false,
+          stream: true,
         }),
       });
       if (!resp.ok) {
         const body = (await resp.text().catch(() => "")).slice(0, 220);
         throw new Error(`HTTP ${resp.status} from ${endpoint}${body ? ": " + body : ""}`);
       }
-      sendStudioAiEvent(1, 80, "Parsing C11 response...");
-      const data = await resp.json();
-      const raw = (data && data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content)
-               || (data && data.message && data.message.content)
-               || (data && data.response)
-               || "";
-      const code = extractC11CodeBlock(raw);
-      if (!code || !code.includes("on_mount")) {
-        throw new Error("Model response did not contain a complete `void on_mount(...)` Igni C11 function.");
+      const ctype = (resp.headers.get("content-type") || "").toLowerCase();
+      let fullText = "";
+      if (resp.body && typeof resp.body.getReader === "function" &&
+          (ctype.includes("text/event-stream") || ctype.includes("ndjson") || !ctype.includes("application/json"))) {
+        const reader = resp.body.getReader();
+        const streamDec = new TextDecoder();
+        let lineBuf = "";
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          lineBuf += streamDec.decode(value, { stream: true });
+          let nlIdx;
+          while ((nlIdx = lineBuf.indexOf("\n")) !== -1) {
+            const rawLine = lineBuf.slice(0, nlIdx).trim();
+            lineBuf = lineBuf.slice(nlIdx + 1);
+            if (!rawLine || rawLine.startsWith(":")) continue;
+            const jsonStr = rawLine.startsWith("data:") ? rawLine.slice(5).trim() : rawLine;
+            if (!jsonStr || jsonStr === "[DONE]") continue;
+            try {
+              const obj = JSON.parse(jsonStr);
+              const delta = (obj && obj.choices && obj.choices[0] && obj.choices[0].delta && obj.choices[0].delta.content)
+                         || (obj && obj.choices && obj.choices[0] && obj.choices[0].message && obj.choices[0].message.content)
+                         || (obj && obj.message && obj.message.content)
+                         || (obj && obj.response)
+                         || "";
+              if (delta) {
+                fullText += delta;
+                sendStudioAiEvent(5, 50, delta);
+              }
+            } catch {}
+          }
+        }
+      } else {
+        const data = await resp.json();
+        fullText = (data && data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content)
+                || (data && data.message && data.message.content)
+                || (data && data.response)
+                || "";
+        if (fullText) sendStudioAiEvent(5, 80, fullText);
       }
-      sendStudioAiEvent(3, 100, code);
+      if (!fullText.trim()) {
+        throw new Error("Local server returned an empty response.");
+      }
+      sendStudioAiEvent(3, 100, fullText);
     } catch (err) {
       if (err && err.name === "AbortError") {
         sendStudioAiEvent(4, 0, "AI generation cancelled.");
@@ -3329,19 +3363,26 @@ export async function mountIgni(canvas, opts = {}) {
       return;
     }
     studioAiState.backend = "webgpu";
-    sendStudioAiEvent(1, 25, `Generating C11 with ${modelId} on WebGPU...`);
+    sendStudioAiEvent(1, 25, `Streaming C11 with ${modelId} on WebGPU...`);
     try {
-      const reply = await studioWebllmEngine.chat.completions.create({
+      const stream = await studioWebllmEngine.chat.completions.create({
         messages: buildStudioAiMessages(prompt, curCode, errCtx),
         temperature: 0.2,
         max_tokens: 1200,
+        stream: true,
       });
-      const raw = (reply && reply.choices && reply.choices[0] && reply.choices[0].message && reply.choices[0].message.content) || "";
-      const code = extractC11CodeBlock(raw);
-      if (!code || !code.includes("on_mount")) {
-        throw new Error("WebGPU model did not return a complete `void on_mount(...)` function.");
+      let fullText = "";
+      for await (const chunk of stream) {
+        const delta = (chunk && chunk.choices && chunk.choices[0] && chunk.choices[0].delta && chunk.choices[0].delta.content) || "";
+        if (delta) {
+          fullText += delta;
+          sendStudioAiEvent(5, 50, delta);
+        }
       }
-      sendStudioAiEvent(3, 100, code);
+      if (!fullText.trim()) {
+        throw new Error("WebGPU model returned an empty response.");
+      }
+      sendStudioAiEvent(3, 100, fullText);
     } catch (err) {
       const msg = (err && err.message) ? err.message : String(err);
       studioAiState.lastError = msg;

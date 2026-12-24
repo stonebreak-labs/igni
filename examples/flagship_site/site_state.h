@@ -124,6 +124,7 @@ typedef void (*site_studio_ai_cb_fn)(uint32_t kind, uint32_t progress_pct,
                                      const char *text, uint32_t len, void *ud);
 typedef void (*site_studio_ai_reg_fn)(site_studio_ai_cb_fn cb, void *ud);
 typedef void (*site_studio_ai_send_fn)(uint32_t op, const char *payload, uint32_t len);
+typedef bool (*site_studio_tick_fn)(void *wb, float dt_sec);
 
 typedef struct site_app {
     ig_ctx_t          *ctx;
@@ -142,6 +143,8 @@ typedef struct site_app {
     site_studio_detach_fn  studio_detach_fn;
     site_studio_ai_reg_fn  studio_ai_reg_fn;
     site_studio_ai_send_fn studio_ai_send_fn;
+    site_studio_tick_fn    studio_tick_fn;
+    void                  *studio_real_wb;
     void                  *studio_wb;
 
     /* Navigation & Browser Routing Signals */

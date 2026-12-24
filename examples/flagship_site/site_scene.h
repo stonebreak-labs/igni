@@ -94,7 +94,7 @@ static void site_on_route_change(ig_ctx_t *ctx, const char *path, void *ud) {
         snprintf(win_title, sizeof(win_title), "Benchmarks — Igni " IGNI_VERSION_TAG);
     } else if (strncmp(path, "/studio", 7) == 0) {
         route = SITE_ROUTE_STUDIO;
-        snprintf(win_title, sizeof(win_title), "Developer Studio — Igni " IGNI_VERSION_TAG);
+        snprintf(win_title, sizeof(win_title), "Agentic Studio — Igni " IGNI_VERSION_TAG);
     } else {
         route = SITE_ROUTE_HOME;
         snprintf(win_title, sizeof(win_title), "Igni " IGNI_VERSION_TAG " — Native & WebAssembly UI in Plain C11");
@@ -345,7 +345,11 @@ static void site_on_palette_cmd(ig_ctx_t *ctx, uint32_t id, void *ud) {
 }
 
 static inline bool site_app_tick(ig_ctx_t *ctx, float dt_sec, void *ud) {
-    (void)ctx; (void)dt_sec; (void)ud;
+    (void)ctx;
+    site_app_t *app = (site_app_t *)ud;
+    if (app && app->studio_tick_fn && app->studio_real_wb) {
+        return app->studio_tick_fn(app->studio_real_wb, dt_sec);
+    }
     return false; /* 0% idle CPU when no spring or smooth-scroll animation is active! */
 }
 
@@ -466,7 +470,7 @@ static void site_app_mount_into(ig_ctx_t *ctx, ig_win_t win, ig_node_t mount_roo
         { "/docs",             "Docs — Igni " IGNI_VERSION_TAG,                                    SITE_NATIVE_MOUNT(docs_mount_section),       app, "docs",       "ig_chunk_docs_mount",       true  },
         { "/docs/:slug",       "Docs — Igni " IGNI_VERSION_TAG,                                    SITE_NATIVE_MOUNT(docs_mount_section),       app, "docs",       "ig_chunk_docs_mount",       true  },
         { "/benchmarks",       "Benchmarks — Igni " IGNI_VERSION_TAG,                              SITE_NATIVE_MOUNT(bench_mount_section),      app, "benchmarks", "ig_chunk_benchmarks_mount", false },
-        { "/studio",           "Developer Studio — Igni " IGNI_VERSION_TAG,                        SITE_NATIVE_MOUNT(studio_mount_section),     app, "studio",     "ig_chunk_studio_mount",     false },
+        { "/studio",           "Agentic Studio — Igni " IGNI_VERSION_TAG,                          SITE_NATIVE_MOUNT(studio_mount_section),     app, "studio",     "ig_chunk_studio_mount",     false },
     };
 
     ig_node_t root = !ig_node_is_null(mount_root) ? mount_root : ig_win_root(ctx, win);
@@ -487,7 +491,7 @@ static void site_app_mount_into(ig_ctx_t *ctx, ig_win_t win, ig_node_t mount_roo
         ig_palette_add_cmd(app->palette, (uint32_t)SITE_ROUTE_COMPONENTS, "Navigate", "Component Wiki (" IG_BENCH_COMPONENT_COUNT_STR ")", "#/components", site_on_palette_cmd, app);
         ig_palette_add_cmd(app->palette, (uint32_t)SITE_ROUTE_DOCS,       "Navigate", "Documentation Wiki",         "#/docs",       site_on_palette_cmd, app);
         ig_palette_add_cmd(app->palette, (uint32_t)SITE_ROUTE_BENCHMARKS, "Navigate", "Live Benchmarks & Stress",   "#/benchmarks", site_on_palette_cmd, app);
-        ig_palette_add_cmd(app->palette, (uint32_t)SITE_ROUTE_STUDIO,     "Navigate", "Developer Studio",           "#/studio",     site_on_palette_cmd, app);
+        ig_palette_add_cmd(app->palette, (uint32_t)SITE_ROUTE_STUDIO,     "Navigate", "Agentic UI Studio",          "#/studio",     site_on_palette_cmd, app);
         ig_palette_add_cmd(app->palette, (uint32_t)SITE_ROUTE_EXAMPLES,   "Navigate", "Real App Examples (2)",      "#/examples",   site_on_palette_cmd, app);
         for (uint32_t i = 0u; i < SITE_EX_COUNT; i++) {
             ig_palette_add_cmd(app->palette, 400u + i, "Examples", k_site_ex_meta[i].short_label, k_site_ex_meta[i].slug, site_on_palette_cmd, app);
