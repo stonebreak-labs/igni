@@ -42,7 +42,7 @@ static void studio_compact_compile_errors(const char *diag, char *out, size_t ca
     if (studio_mem_has(diag, dlen, "_Generic") ||
         (studio_mem_has(diag, dlen, "ig_sig_t") && studio_mem_has(diag, dlen, "has no member named"))) {
         static const char k_ghint[] =
-            "Hint: change struct field from ig_sig_t to ig_sig_i32_t/ig_sig_f32_t/ig_sig_bool_t/ig_sig_str_t (from ig_tsig_*); pass s->x to ig_get/ig_set, s->x.sig to widgets.";
+            "Hint: use plain ig_sig_t with ig_sig_f32/i32/bool/str and ig_sig_get_*/ig_sig_set_*; pass s->x directly to widgets (no .sig).";
         studio_diag_push(out, cap, &pos, k_ghint, sizeof(k_ghint) - 1u);
     }
     for (const char *p = diag; *p && pos + 20u < cap; ) {
@@ -189,47 +189,41 @@ static void studio_on_compile_failed(ig_ctx_t *ctx, studio_wb_t *st, double comp
     studio_sync_context_and_mobile(st);
 }
 
-static void studio_on_compile_guided_post(ig_ctx_t *ctx, studio_wb_t *st, const char *ms_buf) {
+static void studio_on_compile_guided_post(ig_ctx_t *ctx, studio_wb_t *st, double compile_ms,
+                                          const ig_wb_audit_summary_t *init_aud, const char *ms_buf) {
     ig_wb_audit_summary_t aud;
     memset(&aud, 0, sizeof(aud));
     uint32_t tidx = st->compile_turn_idx;
     uint32_t sidx = st->compile_step_idx;
+    ig_str_buf_t jb;
+    ig_str_buf_init(&jb, ig_alloc_default());
+    char bjson[128];
+    snprintf(bjson, sizeof(bjson), "{\"ok\":true,\"file\":\"studio.c\",\"compile_ms\":%.1f,\"reload_gen\":%u}",
+             compile_ms, (unsigned)st->reload_gen);
 
     if (st->compile_pending_audit_xs) {
         st->compile_pending_audit_xs = false;
         ig_wb_set_breakpoint(st->real_wb, IG_WB_BP_XS);
         if (ig_wb_run_stage_audit(st->real_wb, &aud)) st->last_audit_issues = aud.total_issues;
-        if (st->agent && tidx != STUDIO_STEP_NONE && sidx != STUDIO_STEP_NONE) {
-            ig_agent_update_step(ctx, st->agent, tidx, sidx, IG_AGENT_STEP_DONE,
-                                 "igni build --mod && igni ctl reload", ms_buf);
-        }
+        studio_format_audit_json(&aud, "xs", &jb);
         if (st->agent && tidx != STUDIO_STEP_NONE) {
-            (void)ig_agent_add_step(ctx, st->agent, tidx, IG_AGENT_STEP_DONE,
-                                    "igni ctl resize 310 620", "XS", NULL, NULL);
-            if (st->last_audit_issues > 0u) {
-                char aud_lbl[72];
-                snprintf(aud_lbl, sizeof(aud_lbl), "igni ctl audit -> %u WCAG %s",
-                         (unsigned)st->last_audit_issues,
-                         st->last_audit_issues == 1u ? "issue" : "issues");
-                (void)ig_agent_add_step(ctx, st->agent, tidx, IG_AGENT_STEP_WARN,
-                                        aud_lbl, "WCAG 2.2", NULL, NULL);
-            } else {
-                (void)ig_agent_add_step(ctx, st->agent, tidx, IG_AGENT_STEP_DONE,
-                                        "igni ctl audit -> 0 issues", "clean", NULL, NULL);
-            }
+            studio_replace_step_code(ctx, st->agent, tidx, sidx, IG_AGENT_STEP_DONE,
+                                     "igni build --mod && igni ctl reload", ms_buf, "json", bjson);
+            studio_add_resize_step(ctx, st->agent, tidx, STUDIO_STEP_NONE, IG_WB_BP_XS, "XS");
+            studio_add_audit_step(ctx, st->agent, tidx, st->last_audit_issues, ig_str_buf_cstr(&jb));
         }
     } else if (st->compile_pending_fix_xs) {
         st->compile_pending_fix_xs = false;
         ig_wb_set_breakpoint(st->real_wb, IG_WB_BP_XS);
         if (ig_wb_run_stage_audit(st->real_wb, &aud)) st->last_audit_issues = aud.total_issues;
-        if (st->agent && tidx != STUDIO_STEP_NONE && sidx != STUDIO_STEP_NONE) {
+        studio_format_audit_json(&aud, "xs", &jb);
+        if (st->agent && tidx != STUDIO_STEP_NONE) {
             char bp_lbl[80];
             snprintf(bp_lbl, sizeof(bp_lbl), "igni check --stress-text -> %u %s",
-                     (unsigned)st->last_audit_issues,
-                     st->last_audit_issues == 1u ? "issue" : "issues");
-            ig_agent_update_step(ctx, st->agent, tidx, sidx,
-                                 st->last_audit_issues == 0u ? IG_AGENT_STEP_DONE : IG_AGENT_STEP_WARN,
-                                 bp_lbl, ms_buf);
+                     (unsigned)st->last_audit_issues, st->last_audit_issues == 1u ? "issue" : "issues");
+            studio_replace_step_code(ctx, st->agent, tidx, sidx,
+                                     st->last_audit_issues == 0u ? IG_AGENT_STEP_DONE : IG_AGENT_STEP_WARN,
+                                     bp_lbl, ms_buf, "json", ig_str_buf_cstr(&jb));
         }
         if (st->compile_pending_restore_full) {
             st->compile_pending_restore_full = false;
@@ -246,9 +240,10 @@ static void studio_on_compile_guided_post(ig_ctx_t *ctx, studio_wb_t *st, const 
         ig_wb_set_sidebar_tab(st->real_wb, IG_WB_TAB_REVIEW);
         (void)ig_wb_ab_select(st->real_wb, "edge_card_redesign", 0);
         st->wb_ab_selected = 0;
-        if (st->agent && tidx != STUDIO_STEP_NONE && sidx != STUDIO_STEP_NONE) {
-            ig_agent_update_step(ctx, st->agent, tidx, sidx, IG_AGENT_STEP_DONE,
-                                 "igni ctl ab (Original)", ms_buf);
+        studio_wb_json(st->real_wb, true, false, &jb);
+        if (st->agent && tidx != STUDIO_STEP_NONE) {
+            studio_replace_step_code(ctx, st->agent, tidx, sidx, IG_AGENT_STEP_DONE,
+                                     "igni ctl ab (Original)", ms_buf, "json", ig_str_buf_cstr(&jb));
         }
     } else if (st->compile_pending_drop_pins) {
         st->compile_pending_drop_pins = false;
@@ -261,18 +256,17 @@ static void studio_on_compile_guided_post(ig_ctx_t *ctx, studio_wb_t *st, const 
         if (p1 > 0u) st->pin_ids[st->pin_id_count++] = p1;
         if (p2 > 0u) st->pin_ids[st->pin_id_count++] = p2;
         ig_wb_set_sidebar_tab(st->real_wb, IG_WB_TAB_COMMENTS);
-        if (st->agent && tidx != STUDIO_STEP_NONE && sidx != STUDIO_STEP_NONE) {
-            ig_agent_update_step(ctx, st->agent, tidx, sidx, IG_AGENT_STEP_WARN,
-                                 "igni ctl comments --open (2 pins)", ms_buf);
+        studio_wb_json(st->real_wb, false, true, &jb);
+        if (st->agent && tidx != STUDIO_STEP_NONE) {
+            studio_replace_step_code(ctx, st->agent, tidx, sidx, IG_AGENT_STEP_WARN,
+                                     "igni ctl comments --open (2 pins)", ms_buf, "json", ig_str_buf_cstr(&jb));
         }
     } else if (st->compile_pending_pins_fix) {
         st->compile_pending_pins_fix = false;
         ig_wb_set_breakpoint(st->real_wb, IG_WB_BP_XS);
         (void)ig_wb_run_stage_audit(st->real_wb, &aud);
         st->last_audit_issues = aud.total_issues;
-
-        uint32_t resolved_n = 0u;
-        uint32_t total = ig_wb_comment_count(st->real_wb);
+        uint32_t resolved_n = 0u, total = ig_wb_comment_count(st->real_wb);
         for (uint32_t i = 0u; i < total; i++) {
             ig_wb_comment_summary_t cs;
             if (ig_wb_get_comment_summary(st->real_wb, i, &cs) && !cs.resolved) {
@@ -283,21 +277,21 @@ static void studio_on_compile_guided_post(ig_ctx_t *ctx, studio_wb_t *st, const 
             }
         }
         ig_wb_set_sidebar_tab(st->real_wb, IG_WB_TAB_COMMENTS);
-
-        if (st->agent && tidx != STUDIO_STEP_NONE && sidx != STUDIO_STEP_NONE) {
+        studio_format_audit_json(&aud, "xs", &jb);
+        if (st->agent && tidx != STUDIO_STEP_NONE) {
             char comp_lbl[64], res_lbl[72];
             snprintf(comp_lbl, sizeof(comp_lbl), "igni check --stress-text -> %u %s",
-                     (unsigned)st->last_audit_issues,
-                     st->last_audit_issues == 1u ? "issue" : "issues");
-            ig_agent_update_step(ctx, st->agent, tidx, sidx,
-                                 st->last_audit_issues == 0u ? IG_AGENT_STEP_DONE : IG_AGENT_STEP_WARN,
-                                 comp_lbl, ms_buf);
-            (void)ig_agent_add_step(ctx, st->agent, tidx, IG_AGENT_STEP_DONE,
-                                    "igni ctl resize 310 620", "XS", NULL, NULL);
+                     (unsigned)st->last_audit_issues, st->last_audit_issues == 1u ? "issue" : "issues");
+            studio_replace_step_code(ctx, st->agent, tidx, sidx,
+                                     st->last_audit_issues == 0u ? IG_AGENT_STEP_DONE : IG_AGENT_STEP_WARN,
+                                     comp_lbl, ms_buf, "json", ig_str_buf_cstr(&jb));
+            studio_add_resize_step(ctx, st->agent, tidx, STUDIO_STEP_NONE, IG_WB_BP_XS, "XS");
             if (resolved_n == 2u)      snprintf(res_lbl, sizeof(res_lbl), "igni ctl comment-resolve 1 2");
             else if (resolved_n > 0u)  snprintf(res_lbl, sizeof(res_lbl), "igni ctl comment-resolve (%u)", (unsigned)resolved_n);
             else                       snprintf(res_lbl, sizeof(res_lbl), "igni ctl comments --open");
-            (void)ig_agent_add_step(ctx, st->agent, tidx, IG_AGENT_STEP_DONE, res_lbl, "0 open", NULL, NULL);
+            studio_wb_json(st->real_wb, false, false, &jb);
+            (void)ig_agent_add_step(ctx, st->agent, tidx, IG_AGENT_STEP_DONE, res_lbl, "0 open",
+                                    "json", ig_str_buf_cstr(&jb));
         }
         st->pending_restore_full_bp = true;
         int32_t rate = ig_sig_get_i32(ctx, st->rate_sig);
@@ -306,19 +300,12 @@ static void studio_on_compile_guided_post(ig_ctx_t *ctx, studio_wb_t *st, const 
         st->timer_session_gen = st->session_gen;
         st->step_timer = ig_timer_after(ctx, hold_ms, studio_step_timer_cb, st);
     } else if (st->agent && tidx != STUDIO_STEP_NONE && sidx != STUDIO_STEP_NONE) {
-        ig_agent_update_step(ctx, st->agent, tidx, sidx, IG_AGENT_STEP_DONE,
-                             "igni build --mod && igni ctl reload", ms_buf);
-        if (st->last_audit_issues > 0u) {
-            char aud_lbl[64];
-            snprintf(aud_lbl, sizeof(aud_lbl), "igni ctl audit -> %u WCAG %s",
-                     (unsigned)st->last_audit_issues,
-                     st->last_audit_issues == 1u ? "issue" : "issues");
-            (void)ig_agent_add_step(ctx, st->agent, tidx, IG_AGENT_STEP_WARN, aud_lbl, "WCAG 2.2", NULL, NULL);
-        } else {
-            (void)ig_agent_add_step(ctx, st->agent, tidx, IG_AGENT_STEP_DONE,
-                                    "igni ctl audit -> 0 issues", "clean", NULL, NULL);
-        }
+        studio_format_audit_json(init_aud, "full", &jb);
+        studio_replace_step_code(ctx, st->agent, tidx, sidx, IG_AGENT_STEP_DONE,
+                                 "igni build --mod && igni ctl reload", ms_buf, "json", bjson);
+        studio_add_audit_step(ctx, st->agent, tidx, st->last_audit_issues, ig_str_buf_cstr(&jb));
     }
+    ig_str_buf_free(&jb);
 }
 
 static void studio_on_compile_result(ig_ctx_t *ctx, site_app_t *app, bool ok,
@@ -360,14 +347,8 @@ static void studio_on_compile_result(ig_ctx_t *ctx, site_app_t *app, bool ok,
         bool is_patch = st->pending_tool_is_patch;
         st->pending_tool_active = false;
         if (st->compile_turn_idx != STUDIO_STEP_NONE && st->compile_step_idx != STUDIO_STEP_NONE) {
-            char tlbl[96];
-            snprintf(tlbl, sizeof(tlbl), "%s studio.c \xC2\xB7 %.0f ms \xC2\xB7 %u %s",
-                     is_patch ? "Patch" : "Write", compile_ms,
-                     (unsigned)st->last_audit_issues,
-                     st->last_audit_issues == 1u ? "issue" : "issues");
             ig_agent_update_step(ctx, st->agent, st->compile_turn_idx, st->compile_step_idx,
-                                 st->last_audit_issues == 0u ? IG_AGENT_STEP_DONE : IG_AGENT_STEP_WARN,
-                                 tlbl, ms_buf);
+                                 IG_AGENT_STEP_DONE, is_patch ? "Patch studio.c" : "Write studio.c", ms_buf);
         }
         char wb_st[128];
         snprintf(wb_st, sizeof(wb_st), "studio.c \xC2\xB7 %.0f ms \xC2\xB7 %u %s",
@@ -398,6 +379,7 @@ static void studio_on_compile_result(ig_ctx_t *ctx, site_app_t *app, bool ok,
         ig_str_buf_append_cstr(&rj, "],\"first_issue\":");
         (void)ig_agent_json_append_escaped(&rj, st->last_audit_err);
         ig_str_buf_append_cstr(&rj, "}");
+        studio_add_audit_step(ctx, st->agent, st->compile_turn_idx, st->last_audit_issues, ig_str_buf_cstr(&rj));
         studio_sync_context_and_mobile(st);
         ig_agent_tool_finish(ctx, st->agent, cid, ig_str_buf_cstr(&rj));
         ig_str_buf_free(&rj);
@@ -405,7 +387,7 @@ static void studio_on_compile_result(ig_ctx_t *ctx, site_app_t *app, bool ok,
     }
     st->pending_tool_active = false;
 
-    studio_on_compile_guided_post(ctx, st, ms_buf);
+    studio_on_compile_guided_post(ctx, st, compile_ms, &aud, ms_buf);
 
     char wb_st[128];
     snprintf(wb_st, sizeof(wb_st), "studio.c \xC2\xB7 %.0f ms \xC2\xB7 %u %s",
@@ -490,8 +472,7 @@ static void studio_step_timer_cb(ig_ctx_t *ctx, void *ud) {
         ig_agent_turn_info_t ti;
         if (st->agent && tidx != STUDIO_STEP_NONE &&
             ig_agent_turn_info(st->agent, tidx, &ti) && ti.role == IG_AGENT_ASSISTANT) {
-            (void)ig_agent_add_step(st->ctx, st->agent, tidx, IG_AGENT_STEP_DONE,
-                                    "igni ctl resize 1280 720", "Full", NULL, NULL);
+            studio_add_resize_step(st->ctx, st->agent, tidx, STUDIO_STEP_NONE, IG_WB_BP_FULL, "Full");
         }
         studio_sync_context_and_mobile(st);
         return;
@@ -541,10 +522,7 @@ static void studio_execute_step_action_src(studio_wb_t *st, studio_step_action_t
             break;
         case STUDIO_ACT_RESTORE_FULL_BP:
             ig_wb_set_breakpoint(st->real_wb, IG_WB_BP_FULL);
-            if (st->agent && turn_idx != STUDIO_STEP_NONE && step_idx != STUDIO_STEP_NONE) {
-                ig_agent_update_step(st->ctx, st->agent, turn_idx, step_idx,
-                                     IG_AGENT_STEP_DONE, "igni ctl resize 1280 720", "Full");
-            }
+            studio_add_resize_step(st->ctx, st->agent, turn_idx, step_idx, IG_WB_BP_FULL, "Full");
             studio_sync_context_and_mobile(st);
             break;
         case STUDIO_ACT_COMPILE_AB_OPEN_REVIEW:
@@ -552,25 +530,21 @@ static void studio_execute_step_action_src(studio_wb_t *st, studio_step_action_t
             studio_compile_source(st, k_studio_ab_live, turn_idx, step_idx);
             break;
         case STUDIO_ACT_AB_SELECT_A:
+        case STUDIO_ACT_AB_SELECT_B: {
+            int32_t opt = (action == STUDIO_ACT_AB_SELECT_A) ? 1 : 2;
             ig_wb_set_sidebar_tab(st->real_wb, IG_WB_TAB_REVIEW);
-            (void)ig_wb_ab_select(st->real_wb, "edge_card_redesign", 1);
-            st->wb_ab_selected = 1;
-            if (st->agent && turn_idx != STUDIO_STEP_NONE && step_idx != STUDIO_STEP_NONE) {
-                ig_agent_update_step(st->ctx, st->agent, turn_idx, step_idx,
-                                     IG_AGENT_STEP_DONE, "igni ctl ab-select 0 1", "Option A");
-            }
+            (void)ig_wb_ab_select(st->real_wb, "edge_card_redesign", opt);
+            st->wb_ab_selected = opt;
+            ig_str_buf_t aj;
+            ig_str_buf_init(&aj, ig_alloc_default());
+            studio_wb_json(st->real_wb, true, false, &aj);
+            studio_replace_step_code(st->ctx, st->agent, turn_idx, step_idx, IG_AGENT_STEP_DONE,
+                                     opt == 1 ? "igni ctl ab-select 0 1" : "igni ctl ab-select 0 2",
+                                     opt == 1 ? "Option A" : "Option B", "json", ig_str_buf_cstr(&aj));
+            ig_str_buf_free(&aj);
             studio_sync_context_and_mobile(st);
             break;
-        case STUDIO_ACT_AB_SELECT_B:
-            ig_wb_set_sidebar_tab(st->real_wb, IG_WB_TAB_REVIEW);
-            (void)ig_wb_ab_select(st->real_wb, "edge_card_redesign", 2);
-            st->wb_ab_selected = 2;
-            if (st->agent && turn_idx != STUDIO_STEP_NONE && step_idx != STUDIO_STEP_NONE) {
-                ig_agent_update_step(st->ctx, st->agent, turn_idx, step_idx,
-                                     IG_AGENT_STEP_DONE, "igni ctl ab-select 0 2", "Option B");
-            }
-            studio_sync_context_and_mobile(st);
-            break;
+        }
         case STUDIO_ACT_COMPILE_AND_DROP_PINS:
             st->compile_pending_drop_pins = true;
             studio_compile_source(st, k_studio_pins_before, turn_idx, step_idx);

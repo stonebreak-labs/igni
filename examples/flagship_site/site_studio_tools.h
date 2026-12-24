@@ -75,7 +75,10 @@ static void studio_tool_read_code_fn(ig_ctx_t *ctx, ig_agent_t *agent,
     char metric[32];
     snprintf(metric, sizeof(metric), "%u lines", (unsigned)line_no);
     if (tidx != STUDIO_STEP_NONE) {
-        (void)ig_agent_add_step(ctx, agent, tidx, IG_AGENT_STEP_DONE, "Read studio.c", metric, NULL, NULL);
+        bool has_src = (numbered.len > 0u);
+        (void)ig_agent_add_step(ctx, agent, tidx, IG_AGENT_STEP_DONE, "Read studio.c", metric,
+                                has_src ? "studio.c" : NULL,
+                                has_src ? ig_str_buf_cstr(&numbered) : NULL);
     }
     char head[64];
     snprintf(head, sizeof(head), "{\"ok\":true,\"lines\":%u,\"code\":", (unsigned)line_no);
@@ -174,18 +177,20 @@ static void studio_tool_set_bp_fn(ig_ctx_t *ctx, ig_agent_t *agent,
     (void)ig_agent_json_get_str(args_json, "breakpoint", &bp_b);
     const char *bs = ig_str_buf_cstr(&bp_b);
     ig_wb_bp_t bp = IG_WB_BP_FULL;
-    const char *bp_disp = "Full", *bp_slug = "full", *bp_dim = "Full";
     bool valid = true;
-    if (site_str_icontains(bs, "xs"))        { bp = IG_WB_BP_XS;   bp_disp = "XS";   bp_slug = "xs";   bp_dim = "310px"; }
-    else if (site_str_icontains(bs, "sm"))   { bp = IG_WB_BP_SM;   bp_disp = "SM";   bp_slug = "sm";   bp_dim = "450px"; }
-    else if (site_str_icontains(bs, "md"))   { bp = IG_WB_BP_MD;   bp_disp = "MD";   bp_slug = "md";   bp_dim = "760px"; }
-    else if (site_str_icontains(bs, "lg"))   { bp = IG_WB_BP_LG;   bp_disp = "LG";   bp_slug = "lg";   bp_dim = "1040px"; }
-    else if (site_str_icontains(bs, "full")) { bp = IG_WB_BP_FULL; bp_disp = "Full"; bp_slug = "full"; bp_dim = "Full"; }
+    if (site_str_icontains(bs, "xs"))        bp = IG_WB_BP_XS;
+    else if (site_str_icontains(bs, "sm"))   bp = IG_WB_BP_SM;
+    else if (site_str_icontains(bs, "md"))   bp = IG_WB_BP_MD;
+    else if (site_str_icontains(bs, "lg"))   bp = IG_WB_BP_LG;
+    else if (site_str_icontains(bs, "full")) bp = IG_WB_BP_FULL;
     else valid = false;
 
     if (!valid) {
         ig_str_buf_set_cstr(&res_json, "{\"ok\":false,\"error\":\"invalid breakpoint; use full, xs, sm, md, or lg\"}");
     } else {
+        const char *bp_cmd = NULL, *bp_slug = NULL, *bp_dim = NULL;
+        uint32_t bp_w = 1280u, bp_h = 720u;
+        studio_bp_cli_cmd(bp, &bp_cmd, &bp_slug, &bp_dim, &bp_w, &bp_h);
         ig_wb_set_breakpoint(st->real_wb, bp);
         ig_wb_audit_summary_t aud;
         memset(&aud, 0, sizeof(aud));
@@ -196,8 +201,14 @@ static void studio_tool_set_bp_fn(ig_ctx_t *ctx, ig_agent_t *agent,
         } else {
             st->last_audit_err[0] = '\0';
         }
-        char step_lbl[64], met[32];
-        snprintf(step_lbl, sizeof(step_lbl), "Workbench: Breakpoint -> %s", bp_disp);
+        char head[160];
+        snprintf(head, sizeof(head),
+                 "{\"ok\":true,\"breakpoint\":\"%s\",\"width\":%u,\"height\":%u,\"audit_issues\":%u,\"first_issue\":",
+                 bp_slug, (unsigned)bp_w, (unsigned)bp_h, (unsigned)st->last_audit_issues);
+        ig_str_buf_set_cstr(&res_json, head);
+        (void)ig_agent_json_append_escaped(&res_json, st->last_audit_err);
+        ig_str_buf_append_cstr(&res_json, "}");
+        char met[32];
         if (st->last_audit_issues > 0u) {
             snprintf(met, sizeof(met), "%u %s", (unsigned)st->last_audit_issues,
                      st->last_audit_issues == 1u ? "issue" : "issues");
@@ -207,14 +218,8 @@ static void studio_tool_set_bp_fn(ig_ctx_t *ctx, ig_agent_t *agent,
         if (tidx != STUDIO_STEP_NONE) {
             (void)ig_agent_add_step(ctx, agent, tidx,
                                     st->last_audit_issues == 0u ? IG_AGENT_STEP_DONE : IG_AGENT_STEP_WARN,
-                                    step_lbl, met, NULL, NULL);
+                                    bp_cmd, met, "json", ig_str_buf_cstr(&res_json));
         }
-        char head[128];
-        snprintf(head, sizeof(head), "{\"ok\":true,\"breakpoint\":\"%s\",\"audit_issues\":%u,\"first_issue\":",
-                 bp_slug, (unsigned)st->last_audit_issues);
-        ig_str_buf_set_cstr(&res_json, head);
-        (void)ig_agent_json_append_escaped(&res_json, st->last_audit_err);
-        ig_str_buf_append_cstr(&res_json, "}");
     }
     ig_str_buf_free(&bp_b);
     studio_sync_context_and_mobile(st);
@@ -229,21 +234,14 @@ static void studio_tool_get_pins_fn(ig_ctx_t *ctx, ig_agent_t *agent,
     if (!st || !ctx || !agent || !st->real_wb) return;
     uint32_t tidx = studio_tool_begin_step(st, false);
     uint32_t open_n = ig_wb_comment_open_count(st->real_wb);
-    char step_lbl[64];
-    snprintf(step_lbl, sizeof(step_lbl), "Workbench: Read %u open %s",
-             (unsigned)open_n, open_n == 1u ? "pin" : "pins");
-    if (tidx != STUDIO_STEP_NONE) {
-        (void)ig_agent_add_step(ctx, agent, tidx, IG_AGENT_STEP_DONE, step_lbl, "pins", NULL, NULL);
-    }
     ig_str_buf_t res_json;
     ig_str_buf_init(&res_json, ig_alloc_default());
-    if (!ig_wb_comments_to_json(st->real_wb, true, &res_json)) {
-        ig_str_buf_set_cstr(&res_json, "{\"ok\":true,\"count\":0,\"open_count\":0,\"comments\":[]}");
-    } else {
-        while (res_json.len > 0u &&
-               (res_json.data[res_json.len - 1u] == '\n' || res_json.data[res_json.len - 1u] == '\r')) {
-            res_json.data[--res_json.len] = '\0';
-        }
+    studio_wb_json(st->real_wb, false, true, &res_json);
+    if (tidx != STUDIO_STEP_NONE) {
+        char met[24];
+        snprintf(met, sizeof(met), "%u open", (unsigned)open_n);
+        (void)ig_agent_add_step(ctx, agent, tidx, IG_AGENT_STEP_DONE,
+                                "igni ctl comments --open", met, "json", ig_str_buf_cstr(&res_json));
     }
     ig_agent_tool_finish(ctx, agent, call_id, ig_str_buf_cstr(&res_json));
     ig_str_buf_free(&res_json);
@@ -263,17 +261,15 @@ static void studio_tool_resolve_pin_fn(ig_ctx_t *ctx, ig_agent_t *agent,
     bool ok = (has_id && pid > 0) ? ig_wb_resolve_comment(st->real_wb, (uint32_t)pid, reply) : false;
     st->wb_open_pins = ig_wb_comment_open_count(st->real_wb);
 
-    char step_lbl[64];
-    if (ok) snprintf(step_lbl, sizeof(step_lbl), "Workbench: Resolved pin #%d", (int)pid);
-    else    snprintf(step_lbl, sizeof(step_lbl), "Workbench: Pin #%d not found", (int)pid);
+    char step_lbl[64], jbuf[128];
+    snprintf(step_lbl, sizeof(step_lbl), "igni ctl comment-resolve %d", (int)pid);
+    snprintf(jbuf, sizeof(jbuf), "{\"ok\":%s,\"id\":%d,\"open_pins\":%u}",
+             ok ? "true" : "false", (int)pid, (unsigned)st->wb_open_pins);
     if (tidx != STUDIO_STEP_NONE) {
         (void)ig_agent_add_step(ctx, agent, tidx,
                                 ok ? IG_AGENT_STEP_DONE : IG_AGENT_STEP_WARN,
-                                step_lbl, ok ? "resolved" : "miss", NULL, NULL);
+                                step_lbl, ok ? "resolved" : "miss", "json", jbuf);
     }
-    char jbuf[128];
-    snprintf(jbuf, sizeof(jbuf), "{\"ok\":%s,\"id\":%d,\"open_pins\":%u}",
-             ok ? "true" : "false", (int)pid, (unsigned)st->wb_open_pins);
     ig_str_buf_free(&rep_b);
     studio_sync_context_and_mobile(st);
     ig_agent_tool_finish(ctx, agent, call_id, jbuf);
@@ -291,21 +287,22 @@ static void studio_tool_open_ab_fn(ig_ctx_t *ctx, ig_agent_t *agent,
         (void)ig_wb_ab_select(st->real_wb, "0", opt);
         st->wb_ab_selected = opt;
     }
-    char step_lbl[64];
-    if (has_opt && opt >= 0) snprintf(step_lbl, sizeof(step_lbl), "Workbench: Open A/B Review (Option %d)", (int)opt);
-    else                     snprintf(step_lbl, sizeof(step_lbl), "Workbench: Open A/B Review");
-    if (tidx != STUDIO_STEP_NONE) {
-        (void)ig_agent_add_step(ctx, agent, tidx, IG_AGENT_STEP_DONE, step_lbl, "A/B", NULL, NULL);
-    }
     ig_str_buf_t res_json;
     ig_str_buf_init(&res_json, ig_alloc_default());
-    if (!ig_wb_ab_to_json(st->real_wb, false, &res_json)) {
-        ig_str_buf_set_cstr(&res_json, "{\"ok\":true,\"count\":0,\"items\":[]}");
+    studio_wb_json(st->real_wb, true, false, &res_json);
+    char step_lbl[64];
+    const char *met = "A/B";
+    if (has_opt && opt >= 0) {
+        snprintf(step_lbl, sizeof(step_lbl), "igni ctl ab-select 0 %d", (int)opt);
+        if (opt == 0)      met = "Original";
+        else if (opt == 1) met = "Option A";
+        else if (opt == 2) met = "Option B";
     } else {
-        while (res_json.len > 0u &&
-               (res_json.data[res_json.len - 1u] == '\n' || res_json.data[res_json.len - 1u] == '\r')) {
-            res_json.data[--res_json.len] = '\0';
-        }
+        snprintf(step_lbl, sizeof(step_lbl), "igni ctl ab");
+    }
+    if (tidx != STUDIO_STEP_NONE) {
+        (void)ig_agent_add_step(ctx, agent, tidx, IG_AGENT_STEP_DONE,
+                                step_lbl, met, "json", ig_str_buf_cstr(&res_json));
     }
     studio_sync_context_and_mobile(st);
     ig_agent_tool_finish(ctx, agent, call_id, ig_str_buf_cstr(&res_json));
@@ -322,15 +319,17 @@ static void studio_agent_send_http(ig_ctx_t *ctx, ig_agent_t *agent, uint64_t re
     if (!st || !ctx || !agent) return;
     st->active_req_token = req_token;
 
-    if (!st->ai_turn_used_tools && st->ai_status_step_idx == STUDIO_STEP_NONE) {
-        uint32_t tidx = studio_active_turn_idx(st);
-        if (tidx != STUDIO_STEP_NONE) {
-            st->ai_status_step_idx = ig_agent_add_step(
-                ctx, agent, tidx, IG_AGENT_STEP_ACTIVE,
-                "Streaming from local model...", "SSE", NULL, NULL);
-            st->compile_turn_idx = tidx;
-            st->compile_step_idx = st->ai_status_step_idx;
-        }
+    uint32_t tidx = studio_active_turn_idx(st);
+    if (st->ai_status_step_idx == STUDIO_STEP_NONE && st->ai_stream_step_idx == STUDIO_STEP_NONE &&
+        tidx != STUDIO_STEP_NONE) {
+        st->ai_status_step_idx = ig_agent_add_step(
+            ctx, agent, tidx, IG_AGENT_STEP_ACTIVE,
+            st->ai_turn_used_tools ? "Streaming next step..." : "Streaming from local model...",
+            "SSE", NULL, NULL);
+    }
+    if (!st->ai_turn_used_tools && tidx != STUDIO_STEP_NONE && st->ai_status_step_idx != STUDIO_STEP_NONE) {
+        st->compile_turn_idx = tidx;
+        st->compile_step_idx = st->ai_status_step_idx;
     }
 
     if (st->app && st->app->studio_http_post_fn) {
@@ -354,22 +353,32 @@ static void studio_agent_on_status(ig_ctx_t *ctx, ig_agent_t *agent, const char 
     studio_wb_t *st = (studio_wb_t *)ud;
     if (!st || !ctx || !agent || !status || !status[0]) return;
     uint32_t tidx = studio_active_turn_idx(st);
-    if (!st->ai_turn_used_tools && tidx != STUDIO_STEP_NONE && st->ai_status_step_idx != STUDIO_STEP_NONE &&
-        ig_sig_get_bool(ctx, ig_agent_busy_sig(agent))) {
+    if (tidx == STUDIO_STEP_NONE || st->ai_stream_step_idx != STUDIO_STEP_NONE) return;
+    if (!ig_sig_get_bool(ctx, ig_agent_busy_sig(agent))) return;
+    if (st->ai_status_step_idx != STUDIO_STEP_NONE) {
         ig_agent_update_step(ctx, agent, tidx, st->ai_status_step_idx,
                              IG_AGENT_STEP_ACTIVE, status, NULL);
+    } else {
+        st->ai_status_step_idx = ig_agent_add_step(
+            ctx, agent, tidx, IG_AGENT_STEP_ACTIVE, status, "SSE", NULL, NULL);
     }
 }
 
 static const char *studio_tool_stream_label(const char *tool_name) {
-    if (!tool_name || !tool_name[0]) return "Preparing tool call...";
-    if (strcmp(tool_name, "write_studio_code") == 0)        return "Writing studio.c...";
-    if (strcmp(tool_name, "patch_studio_code") == 0)        return "Patching studio.c...";
-    if (strcmp(tool_name, "read_studio_code") == 0)         return "Reading studio.c...";
-    if (strcmp(tool_name, "workbench_set_breakpoint") == 0) return "Resizing Workbench stage...";
-    if (strcmp(tool_name, "workbench_get_pins") == 0)       return "Reading Workbench review pins...";
-    if (strcmp(tool_name, "workbench_resolve_pin") == 0)    return "Resolving Workbench review pin...";
-    if (strcmp(tool_name, "workbench_open_ab") == 0)        return "Opening Workbench A/B Review...";
+    static const char *const k_map[7][2] = {
+        { "write_studio_code",        "Writing studio.c..." },
+        { "patch_studio_code",        "Patching studio.c..." },
+        { "read_studio_code",         "Reading studio.c..." },
+        { "workbench_set_breakpoint", "igni ctl resize..." },
+        { "workbench_get_pins",       "igni ctl comments --open..." },
+        { "workbench_resolve_pin",    "igni ctl comment-resolve..." },
+        { "workbench_open_ab",        "igni ctl ab..." },
+    };
+    if (tool_name && tool_name[0]) {
+        for (uint32_t i = 0u; i < 7u; i++) {
+            if (strcmp(tool_name, k_map[i][0]) == 0) return k_map[i][1];
+        }
+    }
     return "Preparing tool call...";
 }
 
@@ -453,6 +462,11 @@ static void studio_agent_on_turn_done(ig_ctx_t *ctx, ig_agent_t *agent,
     }
 
     if (st->ai_turn_used_tools) {
+        if (st->ai_status_step_idx != STUDIO_STEP_NONE) {
+            (void)ig_agent_pop_step(ctx, agent, turn_idx, st->ai_status_step_idx);
+            if (st->compile_step_idx == st->ai_status_step_idx) st->compile_step_idx = STUDIO_STEP_NONE;
+            st->ai_status_step_idx = STUDIO_STEP_NONE;
+        }
         if (!final_text || !final_text[0]) {
             ig_agent_set_turn_text(ctx, agent, turn_idx,
                                    st->last_compile_ok
@@ -542,60 +556,61 @@ static ig_agent_t *studio_create_agent(ig_ctx_t *ctx, studio_wb_t *st) {
     const ig_agent_tool_t tools[7] = {
         {
             .name        = "read_studio_code",
-            .description = "Read the current live studio.c source code with 1-based line numbers.",
+            .description = "Read live studio.c with line numbers.",
             .params_json = "{\"type\":\"object\",\"properties\":{},\"required\":[]}",
             .execute     = studio_tool_read_code_fn,
             .ud          = st,
         },
         {
             .name        = "patch_studio_code",
-            .description = "Apply a targeted in-place replacement in studio.c, compile live, and run the WCAG/layout stage auditor.",
-            .params_json = "{\"type\":\"object\",\"properties\":{\"search\":{\"type\":\"string\",\"description\":\"Exact existing snippet in studio.c to replace.\"},\"replace\":{\"type\":\"string\",\"description\":\"Replacement C11 snippet.\"}},\"required\":[\"search\",\"replace\"]}",
+            .description = "Replace snippet in studio.c, compile, and run WCAG audit.",
+            .params_json = "{\"type\":\"object\",\"properties\":{\"search\":{\"type\":\"string\"},\"replace\":{\"type\":\"string\"}},\"required\":[\"search\",\"replace\"]}",
             .execute     = studio_tool_patch_code_fn,
             .ud          = st,
         },
         {
             .name        = "write_studio_code",
-            .description = "Write a complete studio.c file defining void on_mount(...), compile live, and run the WCAG/layout stage auditor.",
-            .params_json = "{\"type\":\"object\",\"properties\":{\"code\":{\"type\":\"string\",\"description\":\"Complete pure ISO C11 studio.c source starting with #include <igni/short.h>.\"}},\"required\":[\"code\"]}",
+            .description = "Write complete pure-C11 studio.c defining void on_mount(...), compile, and audit.",
+            .params_json = "{\"type\":\"object\",\"properties\":{\"code\":{\"type\":\"string\"}},\"required\":[\"code\"]}",
             .execute     = studio_tool_write_code_fn,
             .ud          = st,
         },
         {
             .name        = "workbench_set_breakpoint",
-            .description = "Switch the real Igni Workbench viewport breakpoint and run the stage auditor.",
-            .params_json = "{\"type\":\"object\",\"properties\":{\"breakpoint\":{\"type\":\"string\",\"enum\":[\"full\",\"xs\",\"sm\",\"md\",\"lg\"],\"description\":\"Target Workbench breakpoint.\"}},\"required\":[\"breakpoint\"]}",
+            .description = "Set Workbench viewport breakpoint and run stage audit.",
+            .params_json = "{\"type\":\"object\",\"properties\":{\"breakpoint\":{\"type\":\"string\",\"enum\":[\"full\",\"xs\",\"sm\",\"md\",\"lg\"]}},\"required\":[\"breakpoint\"]}",
             .execute     = studio_tool_set_bp_fn,
             .ud          = st,
         },
         {
             .name        = "workbench_get_pins",
-            .description = "Read all open user Review Pins anchored on the Workbench stage as JSON.",
+            .description = "Read open Workbench review pins as JSON.",
             .params_json = "{\"type\":\"object\",\"properties\":{},\"required\":[]}",
             .execute     = studio_tool_get_pins_fn,
             .ud          = st,
         },
         {
             .name        = "workbench_resolve_pin",
-            .description = "Resolve an open Workbench Review Pin by ID with a concise verification reply.",
-            .params_json = "{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"integer\",\"description\":\"Numeric Review Pin ID.\"},\"reply\":{\"type\":\"string\",\"description\":\"Short resolution note describing what was fixed.\"}},\"required\":[\"id\"]}",
+            .description = "Resolve an open review pin by ID with a short reply.",
+            .params_json = "{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"integer\"},\"reply\":{\"type\":\"string\"}},\"required\":[\"id\"]}",
             .execute     = studio_tool_resolve_pin_fn,
             .ud          = st,
         },
         {
             .name        = "workbench_open_ab",
-            .description = "Open the Workbench A/B Review sidebar and optionally select variant index 0, 1, or 2.",
-            .params_json = "{\"type\":\"object\",\"properties\":{\"option\":{\"type\":\"integer\",\"description\":\"Optional A/B option index (0=Original, 1=Option A, 2=Option B).\"}},\"required\":[]}",
+            .description = "Open Workbench A/B Review and optionally select option 0..2.",
+            .params_json = "{\"type\":\"object\",\"properties\":{\"option\":{\"type\":\"integer\"}},\"required\":[]}",
             .execute     = studio_tool_open_ab_fn,
             .ud          = st,
         },
     };
     const ig_agent_desc_t desc = {
-        .system_prompt  = k_studio_ai_system_prompt,
-        .endpoint       = "http://localhost:11434/v1/chat/completions",
-        .model          = "qwen2.5-coder:7b",
-        .temperature    = 0.2f,
-        .max_steps      = 6u,
+        .system_prompt   = k_studio_ai_system_prompt,
+        .endpoint        = "http://localhost:11434/v1/chat/completions",
+        .model           = "qwen2.5-coder:14b",
+        .temperature     = 0.0f,
+        .has_temperature = true,
+        .max_steps       = 6u,
         .tools          = tools,
         .tool_count     = 7u,
         .send_request   = studio_agent_send_http,
@@ -641,7 +656,7 @@ static void studio_send_ai_prompt_internal(studio_wb_t *st, const char *prompt_o
     const char *ep  = ig_str_buf_cstr(&ep_b);
     const char *mdl = ig_str_buf_cstr(&mdl_b);
     ig_agent_set_endpoint(st->ctx, st->agent, (ep && ep[0]) ? ep : "http://localhost:11434/v1/chat/completions");
-    ig_agent_set_model(st->ctx, st->agent, (mdl && mdl[0]) ? mdl : "qwen2.5-coder:7b");
+    ig_agent_set_model(st->ctx, st->agent, (mdl && mdl[0]) ? mdl : "qwen2.5-coder:14b");
 
     if (include_wb_ctx && st->real_wb) {
         if (st->last_compile_err[0]) {

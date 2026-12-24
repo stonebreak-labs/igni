@@ -491,6 +491,12 @@ static void ag_thread_mount_turns(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                                              st.has_code ? "Toggle code" : "Tool step",
                                              (sl && sl[0]) ? sl : "step",
                                              (unsigned)(ti + 1u), (unsigned)(si + 1u));
+                                    ig_lang_t step_lang = rt->code_lang;
+                                    if (st.code_title &&
+                                        (strcmp(st.code_title, "json") == 0 ||
+                                         strstr(st.code_title, ".json") != NULL)) {
+                                        step_lang = IG_LANG_JSON;
+                                    }
                                     IG_TOOL_STEP(&(ig_tool_step_t){
                                         .state_sig     = st.state_sig,
                                         .label_sig     = st.label_sig,
@@ -499,7 +505,7 @@ static void ag_thread_mount_turns(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                                         .code_sig      = st.has_code ? st.code_sig : IG_SIG_NULL,
                                         .expanded_sig  = st.has_code ? st.expanded_sig : IG_SIG_NULL,
                                         .streaming_sig = st.has_code ? st.streaming_sig : IG_SIG_NULL,
-                                        .lang          = rt->code_lang,
+                                        .lang          = step_lang,
                                         .a11y_label    = a11y,
                                     });
                                 }

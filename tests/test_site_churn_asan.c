@@ -406,6 +406,14 @@ int main(void) {
                       !ig_sig_get_bool(ctx, sinfo.streaming_sig) &&
                       ig_sig_get_i32(ctx, sinfo.state_sig) == (int32_t)IG_AGENT_STEP_DONE,
                       "switching to 1k/s mid-stream finishes C11 code quickly, marks DONE, and triggers compile");
+                ig_agent_step_info_t gs1, gs2, gs3;
+                CHECK(ig_agent_step_info(st->agent, 1u, 1u, &gs1) && gs1.has_code &&
+                      asan_json_is_valid(ig_sig_get_str(ctx, gs1.code_sig)) &&
+                      ig_agent_step_info(st->agent, 1u, 2u, &gs2) && gs2.has_code &&
+                      asan_json_is_valid(ig_sig_get_str(ctx, gs2.code_sig)) &&
+                      ig_agent_step_info(st->agent, 1u, 3u, &gs3) && gs3.has_code &&
+                      asan_json_is_valid(ig_sig_get_str(ctx, gs3.code_sig)),
+                      "guided demo igni CLI rows attach expandable valid JSON output");
 
                 studio_on_replay_click(&ev0, st);
                 CHECK(ig_agent_turn_count(st->agent) == 0u && !st->streamer.streaming &&
@@ -566,8 +574,9 @@ int main(void) {
                 studio_send_ai_prompt(st, "Inspect, patch, test XS, resolve pins & open A/B", false);
                 CHECK(g_mock_http_post_calls == 1u && asan_json_is_valid(g_mock_http_last_body) &&
                       strstr(g_mock_http_last_body, "\"write_studio_code\"") != NULL &&
-                      strstr(g_mock_http_last_body, "\"workbench_resolve_pin\"") != NULL,
-                      "ig_agent_send builds valid OpenAI JSON request with all 7 Workbench tools");
+                      strstr(g_mock_http_last_body, "\"workbench_resolve_pin\"") != NULL &&
+                      strstr(g_mock_http_last_body, "\"temperature\":0.0") != NULL,
+                      "ig_agent_send builds valid OpenAI JSON request with all 7 tools and temperature:0.0");
                 uint32_t tool_tidx = ig_agent_turn_count(st->agent) - 1u;
 
                 /* Step 1: issue 5 Workbench tools via native delta.tool_calls */
@@ -598,6 +607,14 @@ int main(void) {
                 CHECK(asan_json_is_valid(g_mock_http_last_body) &&
                       strstr(g_mock_http_last_body, "open_pin_ids") != NULL,
                       "step 2 OpenAI POST body is valid RFC 8259 JSON containing open_pin_ids");
+
+                /* Step 1+ live status updates stay visible while streaming next turn, then pop cleanly */
+                studio_agent_on_status(ctx, st->agent, "Streaming retry step...", st);
+                ig_agent_step_info_t status_s;
+                CHECK(st->ai_status_step_idx != STUDIO_STEP_NONE &&
+                      ig_agent_step_info(st->agent, tool_tidx, st->ai_status_step_idx, &status_s) &&
+                      strcmp(ig_sig_get_str(ctx, status_s.label_sig), "Streaming retry step...") == 0,
+                      "studio_agent_on_status updates live active status row on Step 1+ retries");
 
                 /* Step 2: register a live A/B item on the compiled stage & invoke workbench_open_ab */
                 {
@@ -635,25 +652,34 @@ int main(void) {
                 ig_agent_turn_info_t ft;
                 CHECK(!ig_sig_get_bool(ctx, ig_agent_busy_sig(st->agent)) &&
                       ig_agent_turn_info(st->agent, tool_tidx, &ft) &&
-                      ft.step_count == 6u &&
+                      ft.step_count == 7u &&
                       strcmp(ft.text, "Patched and verified cleanly.") == 0,
-                      "multi-turn tool loop finishes cleanly with 6 chronological IG_TOOL_STEP rows");
+                      "multi-turn tool loop finishes cleanly with 7 chronological IG_TOOL_STEP rows");
 
-                ig_agent_step_info_t st0, st1, st2, st3, st4, st5;
+                ig_agent_step_info_t st0, st1, st2, st3, st4, st5, st6;
                 bool got_all = ig_agent_step_info(st->agent, tool_tidx, 0u, &st0) &&
                                ig_agent_step_info(st->agent, tool_tidx, 1u, &st1) &&
                                ig_agent_step_info(st->agent, tool_tidx, 2u, &st2) &&
                                ig_agent_step_info(st->agent, tool_tidx, 3u, &st3) &&
                                ig_agent_step_info(st->agent, tool_tidx, 4u, &st4) &&
-                               ig_agent_step_info(st->agent, tool_tidx, 5u, &st5);
+                               ig_agent_step_info(st->agent, tool_tidx, 5u, &st5) &&
+                               ig_agent_step_info(st->agent, tool_tidx, 6u, &st6);
                 CHECK(got_all &&
                       strstr(ig_sig_get_str(ctx, st0.label_sig), "Read studio.c") != NULL &&
                       strstr(ig_sig_get_str(ctx, st1.label_sig), "Patch studio.c") != NULL &&
-                      strstr(ig_sig_get_str(ctx, st2.label_sig), "Workbench: Breakpoint -> XS") != NULL &&
-                      strstr(ig_sig_get_str(ctx, st3.label_sig), "Workbench: Read 2 open pins") != NULL &&
-                      strstr(ig_sig_get_str(ctx, st4.label_sig), "Workbench: Resolved pin #") != NULL &&
-                      strstr(ig_sig_get_str(ctx, st5.label_sig), "Workbench: Open A/B Review") != NULL,
-                      "all 6 live Workbench IG_TOOL_STEP rows appear strictly chronologically top-to-bottom");
+                      strstr(ig_sig_get_str(ctx, st2.label_sig), "igni ctl audit -> 0 issues") != NULL &&
+                      strstr(ig_sig_get_str(ctx, st3.label_sig), "igni ctl resize 310 620") != NULL &&
+                      strstr(ig_sig_get_str(ctx, st4.label_sig), "igni ctl comments --open") != NULL &&
+                      strstr(ig_sig_get_str(ctx, st5.label_sig), "igni ctl comment-resolve ") != NULL &&
+                      strstr(ig_sig_get_str(ctx, st6.label_sig), "igni ctl ab-select 0 1") != NULL,
+                      "all 7 live Workbench IG_TOOL_STEP rows use real igni CLI labels in chronological order");
+                CHECK(got_all && st1.has_code &&
+                      st2.has_code && asan_json_is_valid(ig_sig_get_str(ctx, st2.code_sig)) &&
+                      st3.has_code && asan_json_is_valid(ig_sig_get_str(ctx, st3.code_sig)) &&
+                      st4.has_code && asan_json_is_valid(ig_sig_get_str(ctx, st4.code_sig)) &&
+                      st5.has_code && asan_json_is_valid(ig_sig_get_str(ctx, st5.code_sig)) &&
+                      st6.has_code && asan_json_is_valid(ig_sig_get_str(ctx, st6.code_sig)),
+                      "every igni CLI tool step attaches expandable valid RFC 8259 JSON output");
 
                 ig_layout_solve(ctx, win);
                 (void)ig_render_plan_compile(ctx, win, &plan, true);

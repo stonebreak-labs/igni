@@ -50,93 +50,76 @@ typedef struct {
 } studio_server_preset_t;
 
 static const studio_server_preset_t k_studio_server_presets[STUDIO_SERVER_PRESET_COUNT] = {
-    { "Ollama",    "http://localhost:11434/v1/chat/completions", "qwen2.5-coder:7b" },
-    { "llama.cpp", "http://localhost:8080/v1/chat/completions",  "qwen2.5-coder-7b" },
-    { "LM Studio", "http://localhost:1234/v1/chat/completions",  "qwen2.5-coder-7b-instruct" },
+    { "Ollama",    "http://localhost:11434/v1/chat/completions", "qwen2.5-coder:14b" },
+    { "llama.cpp", "http://localhost:8080/v1/chat/completions",  "qwen2.5-coder-14b-instruct" },
+    { "LM Studio", "http://localhost:1234/v1/chat/completions",  "qwen2.5-coder-14b-instruct" },
 };
 
-/* Live-proven system prompt + <igni/short.h> cheatsheet (0 bytes in JS!) */
+/* Live-proven system prompt + single-type ig_sig_t <igni/short.h> cheatsheet (0 bytes in JS!) */
 static const char k_studio_ai_system_prompt[] =
     "You are an Igni pure-ISO-C11 UI coding agent paired with the live Igni Workbench.\n"
-    "Workflow (STRICT):\n"
-    "- ALWAYS use Workbench tools: write_studio_code({ code }) for new UIs, or read_studio_code() then patch_studio_code({ search, replace }) for edits.\n"
-    "- NEVER emit ```c fences, raw JSON, or <tool_response> tags in replies; keep replies to 1-2 plain-English sentences.\n"
-    "- write/patch compiles live and audits WCAG ({ ok, compile_ms, error, audit_issues, open_pins, open_pin_ids, first_issue }). Fix any error or audit_issues > 0 before finishing.\n"
-    "- If open_pins > 0: FIRST patch/write studio.c so it compiles, THEN call workbench_resolve_pin({ id, reply }) for each ID in open_pin_ids before replying.\n"
-    "- Optionally test narrow layout with workbench_set_breakpoint({ breakpoint: \"xs\" }) then \"full\".\n"
-    "Igni Pure ISO C11 (<igni/short.h>) Exact API Cheat Sheet:\n"
-    "- Required header: `#include <igni/short.h>` (ZERO OS/POSIX/stdio/stdlib headers!).\n"
-    "- Required entry point: `void on_mount(ig_ctx_t *ctx, ig_win_t win, ig_node_t root, void *ud)`.\n"
-    "- State allocation: `my_t *s = STATE(ctx, my_t);` (never mutable static UI globals).\n"
-    "- Writable signals (init with `ig_tsig_*`, NEVER `ig_sig_*`!): `ig_sig_i32_t plan = ig_tsig_i32(ctx, 0);`, `ig_sig_f32_t temp = ig_tsig_f32(ctx, 75.0f);`, `ig_sig_bool_t on = ig_tsig_bool(ctx, true);`, `ig_sig_str_t txt = ig_tsig_str(ctx, \"\");` (`ig_sig_t` is ONLY for `ig_memo_*`!).\n"
-    "- `ig_get(ctx, s->plan)` / `ig_set(ctx, s->plan, 1)` ONLY accept typed `ig_sig_i32_t`/`ig_sig_f32_t`/`ig_sig_bool_t`/`ig_sig_str_t`; pass `.sig` to widgets (`.value = s->temp.sig`, `.checked = s->on.sig`, `.active = s->plan.sig`).\n"
-    "- Computed reactive strings/values: `ig_sig_t lbl = ig_memo_str(ctx, fmt_fn, s);` (`static void fmt_fn(ig_ctx_t *c, ig_str_buf_t *b, void *u) { ig_str_fmt(b, \"...\"); }`), `ig_sig_t frac = ig_memo_f32(ctx, frac_fn, s);`, `ig_sig_t tone = ig_memo_i32(ctx, tone_fn, s);`. Memos are ALREADY `ig_sig_t` (pass `s->lbl`, NOT `s->lbl.sig`!).\n"
-    "- CRITICAL: Every widget macro takes NAMED C11 designated initializers (`.field = val`), NEVER positional args (except `TEXT(\"literal\", ...)` and `TEXT_BIND(sig, ...)`):\n"
-    "  * `MOUNT(ctx, root) { ... }`\n"
-    "  * `CARD(.title = \"...\", .elev = IG_ELEV_1, .gap = rem(0.6f)) { ... }`\n"
-    "  * `BOX(.layout = { .dir = IG_DIR_COL, .gap = rem(0.5f), .pad = pad_rem(0.75f), .w = pct(100.0f) }, .style = { .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.5f }) { ... }`\n"
-    "  * `ROW(.gap = rem(0.5f), .wrap = true, .align_y = IG_CENTER) { ... }`\n"
-    "  * `COL(.gap = rem(0.5f)) { ... }`\n"
-    "  * `GRID(.cols = \"repeat(auto-fit, minmax(14rem, 1fr))\", .gap = rem(0.75f)) { ... }`\n"
-    "  * `TEXT(\"Static text\", .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true)`\n"
-    "  * `TEXT_BIND(s->lbl, .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_PRIMARY, .overflow = IG_TEXT_ELLIPSIS)` (or `.wrap = true`)\n"
-    "  * `SLIDER(.label = \"CPU Temp\", .value = s->temp.sig, .min_val = 30.0f, .max_val = 100.0f, .step = 1.0f)` (fields are `.min_val`/`.max_val`, NOT `.min`/`.max`!)\n"
-    "  * `TOGGLE(.label = \"Fan Boost\", .checked = s->on.sig)` / `CHECKBOX(.label = \"...\", .checked = s->ok.sig)`\n"
-    "  * `BUTTON(.label = \"Reset\", .variant = IG_BTN_SOLID, .on_click = on_reset, .ud = s)` (variants: `IG_BTN_SOLID`, `IG_BTN_SURFACE`, `IG_BTN_GHOST`, `IG_BTN_DANGER`). Handlers: `static void on_foo(ig_ev_t *ev, void *ud)` -- `ig_ctx_t` is opaque (NEVER deref `ev->ctx->...`) and `ev` has NO `ev->data`; use separate handlers (`on_starter`/`on_pro`/`on_team`) calling `ig_set(ev->ctx, s->plan, 0)`.\n"
-    "  * `SEGMENTED(.labels = (const char *const[]){\"Starter\",\"Pro\",\"Team\"}, .count = 3, .active = s->plan.sig);` (leaf widget, auto-updates `s->plan` on click with NO handler!).\n"
-    "  * `BADGE(.text = \"Nominal\", .tone = IG_TONE_SUCCESS)` or `BADGE(.label_sig = s->b_txt, .tone_sig = s->b_tone)` (tones: `IG_TONE_DEFAULT`, `IG_TONE_ACCENT`, `IG_TONE_SUCCESS`, `IG_TONE_WARNING`, `IG_TONE_DANGER`, `IG_TONE_MUTED`)\n"
-    "  * `PROGRESS_BAR(.label = \"Thermal Load\", .value = s->norm_sig, .tone = IG_TONE_ACCENT)` (`.value` MUST be normalized `[0.0f..1.0f]`; NO `.max` field!)\n"
-    "- Use ONLY standard ASCII (`->`, write `C` not degree symbol), define all `static` helpers BEFORE `on_mount`, and use semantic tokens (`IG_TOK_SURFACE_CARD`, `IG_TOK_SURFACE_ELEVATED`, `IG_TOK_SURFACE_TINTED`, `IG_TOK_FG_PRIMARY`, `IG_TOK_FG_SECONDARY`).\n"
-    "- Minimal compiling example:\n"
+    "Workflow:\n"
+    "- ALWAYS use Workbench tools: write_studio_code({ code }) for new UIs, or read_studio_code() then patch_studio_code({ search, replace }) for small edits.\n"
+    "- NEVER emit ```c fences, raw JSON, or <tool_response> tags; reply in 1-2 plain-English sentences.\n"
+    "- write/patch compiles live and audits WCAG ({ ok, compile_ms, error, audit_issues, open_pins, open_pin_ids, first_issue }). If ok is false or audit_issues > 0, you MUST call write_studio_code with a fixed complete file before replying (never loop patch_studio_code).\n"
+    "- If open_pins > 0: FIRST fix studio.c, THEN call workbench_resolve_pin({ id, reply }) for each ID in open_pin_ids.\n"
+    "Igni C11 (<igni/short.h>) API:\n"
+    "- Header: `#include <igni/short.h>` (ZERO OS/POSIX/stdio/stdlib/math.h headers; no log10f/powf -- use simple arithmetic like `dB = -60 + (int)(v * 0.6f)`). Entry: `void on_mount(ig_ctx_t *ctx, ig_win_t win, ig_node_t root, void *ud)`. State: `my_t *s = STATE(ctx, my_t);`.\n"
+    "- Signals & Memos (ONE uniform type `ig_sig_t` everywhere -- NEVER use `ig_tsig_*`, `ig_sig_*_t`, `.sig`, or `ig_get`/`ig_set`!):\n"
+    "  * Create: `ig_sig_f32(ctx, 55.0f)`, `ig_sig_i32(ctx, 0)`, `ig_sig_bool(ctx, false)`, `ig_sig_str(ctx, \"Starter\")`.\n"
+    "  * Get/Set: `ig_sig_get_f32`/`ig_sig_set_f32`, `ig_sig_get_i32`/`ig_sig_set_i32`, `ig_sig_get_bool`/`ig_sig_set_bool`, `ig_sig_get_str`/`ig_sig_set_str`.\n"
+    "  * Memos (same `ig_sig_t`; userdata param MUST be `void *u`!): `ig_memo_str(ctx, fn, s)` (`void fn(ig_ctx_t *c, ig_str_buf_t *b, void *u)`), `ig_memo_f32(ctx, fn, s)` (`float fn(ig_ctx_t *c, void *u)`), `ig_memo_i32(ctx, fn, s)` (`int32_t fn(ig_ctx_t *c, void *u)`).\n"
+    "  * Widget props: pass `s->field` directly (`.value = s->temp`, `.checked = s->boost`, `.active = s->plan`, `.label_sig = s->b_txt`, `.tone_sig = s->b_tone`, `TEXT_BIND(s->ro, ...)`).\n"
+    "- Macros take NAMED `.field = val` args (except `TEXT(\"lit\", ...)` and `TEXT_BIND(sig, ...)`). SLIDER/TOGGLE/CHECKBOX/SEGMENTED auto-update their ig_sig_t directly and have NO `.on_click` (only BUTTON has `.on_click`!):\n"
+    "  * `MOUNT(ctx, root) {}`, `CARD(.title = \"...\", .elev = IG_ELEV_1, .gap = rem(0.6f)) {}`\n"
+    "  * `BOX(.layout = { .dir = IG_DIR_COL, .gap = rem(0.5f), .pad = pad_rem(0.75f), .w = pct(100.0f) }, .style = { .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.5f }) {}`\n"
+    "  * `ROW(.gap = rem(0.5f), .wrap = true, .align_y = IG_CENTER) {}`, `COL(.gap = rem(0.5f)) {}`, `GRID(.cols = \"repeat(auto-fit, minmax(14rem, 1fr))\", .gap = rem(0.75f)) {}`\n"
+    "  * `TEXT(\"...\", .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true)` / `TEXT_BIND(s->ro, .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true)`\n"
+    "  * `SLIDER(.label = \"Temp\", .value = s->temp, .min_val = 30.0f, .max_val = 100.0f, .step = 1.0f)` (`.min_val`/`.max_val`, NOT `.min`/`.max`!)\n"
+    "  * `TOGGLE(.label = \"Boost\", .checked = s->boost)` / `CHECKBOX(.label = \"...\", .checked = s->ok)`\n"
+    "  * `BUTTON(.label = \"Reset\", .variant = IG_BTN_SOLID, .on_click = on_reset, .ud = s)` (`IG_BTN_SOLID`/`SURFACE`/`GHOST`/`DANGER`; `static void on_foo(ig_ev_t *ev, void *ud)`; `ig_ctx_t` opaque, NO `ev->data` -- use separate handlers calling `ig_sig_set_i32(ev->ctx, s->plan, 0)`)\n"
+    "  * `SEGMENTED(.labels = (const char *const[]){\"Starter\",\"Pro\",\"Team\"}, .count = 3, .active = s->plan);`\n"
+    "  * `BADGE(.text = \"Nominal\", .tone = IG_TONE_SUCCESS)` or `BADGE(.label_sig = s->b_txt, .tone_sig = s->b_tone)` (`IG_TONE_DEFAULT`/`ACCENT`/`SUCCESS`/`WARNING`/`DANGER`/`MUTED`)\n"
+    "  * `PROGRESS_BAR(.label = \"Load\", .value = s->norm, .tone = IG_TONE_ACCENT)` (`.value` in `[0.0f..1.0f]`, NO `.max`!)\n"
+    "- ASCII only (`->`, write `C`), define ALL `static` helpers ABOVE `on_mount`, tokens: `IG_TOK_SURFACE_CARD`/`ELEVATED`/`TINTED`, `IG_TOK_FG_PRIMARY`/`SECONDARY`.\n"
+    "- Example:\n"
     "```c\n"
     "#include <igni/short.h>\n"
-    "typedef struct {\n"
-    "    ig_sig_f32_t  temp;\n"
-    "    ig_sig_bool_t boost;\n"
-    "    ig_sig_t      readout;\n"
-    "    ig_sig_t      norm;\n"
-    "    ig_sig_t      b_txt;\n"
-    "    ig_sig_t      b_tone;\n"
-    "} cpu_card_t;\n"
+    "typedef struct { ig_sig_t temp, boost, readout, norm, b_txt, b_tone; } cpu_t;\n"
     "static void on_reset(ig_ev_t *ev, void *ud) {\n"
-    "    cpu_card_t *s = (cpu_card_t *)ud;\n"
-    "    BATCH(ev->ctx) { ig_set(ev->ctx, s->temp, 55.0f); ig_set(ev->ctx, s->boost, false); }\n"
+    "    cpu_t *s = (cpu_t *)ud;\n"
+    "    BATCH(ev->ctx) { ig_sig_set_f32(ev->ctx, s->temp, 55.0f); ig_sig_set_bool(ev->ctx, s->boost, false); }\n"
     "}\n"
     "static void fmt_ro(ig_ctx_t *c, ig_str_buf_t *b, void *u) {\n"
-    "    cpu_card_t *s = (cpu_card_t *)u;\n"
-    "    ig_str_fmt(b, \"CPU: %d C | Fan Boost: %s\", (int)(ig_get(c, s->temp) + 0.5f), ig_get(c, s->boost) ? \"On\" : \"Off\");\n"
+    "    cpu_t *s = (cpu_t *)u;\n"
+    "    ig_str_fmt(b, \"CPU: %d C | Boost: %s\", (int)(ig_sig_get_f32(c, s->temp) + 0.5f), ig_sig_get_bool(c, s->boost) ? \"On\" : \"Off\");\n"
     "}\n"
     "static float calc_norm(ig_ctx_t *c, void *u) {\n"
-    "    float t = ig_get(c, ((cpu_card_t *)u)->temp);\n"
-    "    float n = (t - 30.0f) / 70.0f;\n"
+    "    float n = (ig_sig_get_f32(c, ((cpu_t *)u)->temp) - 30.0f) / 70.0f;\n"
     "    return n < 0.0f ? 0.0f : (n > 1.0f ? 1.0f : n);\n"
     "}\n"
     "static void fmt_badge(ig_ctx_t *c, ig_str_buf_t *b, void *u) {\n"
-    "    float t = ig_get(c, ((cpu_card_t *)u)->temp);\n"
-    "    ig_str_fmt(b, t >= 80.0f ? \"Hot\" : \"Nominal\");\n"
+    "    ig_str_fmt(b, ig_sig_get_f32(c, ((cpu_t *)u)->temp) >= 80.0f ? \"Hot\" : \"Nominal\");\n"
     "}\n"
     "static int32_t calc_tone(ig_ctx_t *c, void *u) {\n"
-    "    return ig_get(c, ((cpu_card_t *)u)->temp) >= 80.0f ? (int32_t)IG_TONE_WARNING : (int32_t)IG_TONE_SUCCESS;\n"
+    "    return ig_sig_get_f32(c, ((cpu_t *)u)->temp) >= 80.0f ? (int32_t)IG_TONE_WARNING : (int32_t)IG_TONE_SUCCESS;\n"
     "}\n"
     "void on_mount(ig_ctx_t *ctx, ig_win_t win, ig_node_t root, void *ud) {\n"
     "    (void)win; (void)ud;\n"
-    "    cpu_card_t *s = STATE(ctx, cpu_card_t);\n"
-    "    s->temp    = ig_tsig_f32(ctx, 55.0f);\n"
-    "    s->boost   = ig_tsig_bool(ctx, false);\n"
-    "    s->readout = ig_memo_str(ctx, fmt_ro, s);\n"
-    "    s->norm    = ig_memo_f32(ctx, calc_norm, s);\n"
-    "    s->b_txt   = ig_memo_str(ctx, fmt_badge, s);\n"
-    "    s->b_tone  = ig_memo_i32(ctx, calc_tone, s);\n"
+    "    cpu_t *s = STATE(ctx, cpu_t);\n"
+    "    s->temp = ig_sig_f32(ctx, 55.0f); s->boost = ig_sig_bool(ctx, false);\n"
+    "    s->readout = ig_memo_str(ctx, fmt_ro, s); s->norm = ig_memo_f32(ctx, calc_norm, s);\n"
+    "    s->b_txt = ig_memo_str(ctx, fmt_badge, s); s->b_tone = ig_memo_i32(ctx, calc_tone, s);\n"
     "    MOUNT(ctx, root) {\n"
-    "        CARD(.title = \"CPU Thermal Monitor\", .elev = IG_ELEV_1, .gap = rem(0.6f)) {\n"
+    "        CARD(.title = \"CPU Thermal\", .elev = IG_ELEV_1, .gap = rem(0.6f)) {\n"
     "            ROW(.gap = rem(0.5f), .wrap = true, .align_y = IG_CENTER) {\n"
     "                TEXT_BIND(s->readout, .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true);\n"
     "                BADGE(.label_sig = s->b_txt, .tone_sig = s->b_tone);\n"
     "            }\n"
-    "            SLIDER(.label = \"Temperature (30-100 C)\", .value = s->temp.sig, .min_val = 30.0f, .max_val = 100.0f, .step = 1.0f);\n"
+    "            SLIDER(.label = \"Temp (30-100 C)\", .value = s->temp, .min_val = 30.0f, .max_val = 100.0f, .step = 1.0f);\n"
     "            PROGRESS_BAR(.label = \"Thermal Load\", .value = s->norm, .tone = IG_TONE_ACCENT);\n"
     "            ROW(.gap = rem(0.6f), .wrap = true, .align_y = IG_CENTER) {\n"
-    "                TOGGLE(.label = \"Fan Boost\", .checked = s->boost.sig);\n"
+    "                TOGGLE(.label = \"Fan Boost\", .checked = s->boost);\n"
     "                BUTTON(.label = \"Reset\", .variant = IG_BTN_SOLID, .on_click = on_reset, .ud = s);\n"
     "            }\n"
     "        }\n"
@@ -321,6 +304,95 @@ static inline const char *studio_action_active_label(studio_step_action_t action
         case STUDIO_ACT_NONE:
         default:                                return "igni build --mod...";
     }
+}
+
+/* ==================== Shared CLI Step Output Helpers ==================== */
+
+static void studio_trim_trailing_nl(ig_str_buf_t *b) {
+    while (b && b->len > 0u &&
+           (b->data[b->len - 1u] == '\n' || b->data[b->len - 1u] == '\r')) {
+        b->data[--b->len] = '\0';
+    }
+}
+
+static void studio_replace_step_code(ig_ctx_t *ctx, ig_agent_t *agent,
+                                     uint32_t tidx, uint32_t sidx,
+                                     ig_agent_step_state_t state,
+                                     const char *label, const char *metric,
+                                     const char *code_title, const char *code_text) {
+    if (!ctx || !agent || tidx == STUDIO_STEP_NONE) return;
+    IG_BATCH(ctx) {
+        if (sidx != STUDIO_STEP_NONE) (void)ig_agent_pop_step(ctx, agent, tidx, sidx);
+        (void)ig_agent_add_step(ctx, agent, tidx, state, label, metric, code_title, code_text);
+    }
+}
+
+static void studio_add_audit_step(ig_ctx_t *ctx, ig_agent_t *agent, uint32_t tidx,
+                                  uint32_t issues, const char *json) {
+    if (!ctx || !agent || tidx == STUDIO_STEP_NONE) return;
+    char lbl[72];
+    if (issues > 0u) {
+        snprintf(lbl, sizeof(lbl), "igni ctl audit -> %u WCAG %s",
+                 (unsigned)issues, issues == 1u ? "issue" : "issues");
+        (void)ig_agent_add_step(ctx, agent, tidx, IG_AGENT_STEP_WARN, lbl, "WCAG 2.2", "json", json);
+    } else {
+        (void)ig_agent_add_step(ctx, agent, tidx, IG_AGENT_STEP_DONE, "igni ctl audit -> 0 issues",
+                                "clean", "json", json);
+    }
+}
+
+static void studio_format_audit_json(const ig_wb_audit_summary_t *aud,
+                                     const char *bp_slug, ig_str_buf_t *out) {
+    if (!out) return;
+    uint32_t tot = aud ? aud->total_issues : 0u;
+    char head[192];
+    snprintf(head, sizeof(head),
+             "{\"ok\":%s,\"breakpoint\":\"%s\",\"audit_issues\":%u,\"overflow\":%u,\"contrast\":%u,\"a11y\":%u,\"nodes_checked\":%u,\"first_issue\":",
+             tot == 0u ? "true" : "false", (bp_slug && bp_slug[0]) ? bp_slug : "full",
+             (unsigned)tot, (unsigned)(aud ? aud->overflow_issues : 0u),
+             (unsigned)(aud ? aud->contrast_issues : 0u), (unsigned)(aud ? aud->a11y_issues : 0u),
+             (unsigned)(aud ? aud->nodes_checked : 0u));
+    ig_str_buf_set_cstr(out, head);
+    (void)ig_agent_json_append_escaped(out, (aud && aud->first_issue[0]) ? aud->first_issue : "");
+    ig_str_buf_append_cstr(out, "}");
+}
+
+static void studio_bp_cli_cmd(ig_wb_bp_t bp, const char **out_cmd,
+                              const char **out_slug, const char **out_dim,
+                              uint32_t *out_w, uint32_t *out_h) {
+    static const char *const k_cmds[5]  = {
+        "igni ctl resize 1280 720", "igni ctl resize 310 620",
+        "igni ctl resize 450 540",  "igni ctl resize 760 620", "igni ctl resize 1040 700",
+    };
+    static const char *const k_slugs[5] = { "full", "xs", "sm", "md", "lg" };
+    static const char *const k_dims[5]  = { "Full", "310px", "450px", "760px", "1040px" };
+    static const uint16_t k_ws[5]       = { 1280u, 310u, 450u, 760u, 1040u };
+    static const uint16_t k_hs[5]       = { 720u,  620u, 540u, 620u, 700u };
+    uint32_t i = (bp >= IG_WB_BP_FULL && bp <= IG_WB_BP_LG) ? (uint32_t)bp : 0u;
+    if (out_cmd)  *out_cmd  = k_cmds[i];
+    if (out_slug) *out_slug = k_slugs[i];
+    if (out_dim)  *out_dim  = k_dims[i];
+    if (out_w)    *out_w    = k_ws[i];
+    if (out_h)    *out_h    = k_hs[i];
+}
+
+static void studio_wb_json(ig_wb_t *wb, bool is_ab, bool only_open, ig_str_buf_t *out) {
+    bool ok = wb && (is_ab ? ig_wb_ab_to_json(wb, only_open, out)
+                           : ig_wb_comments_to_json(wb, only_open, out));
+    if (!ok) ig_str_buf_set_cstr(out, is_ab ? "{\"ok\":true,\"items\":[]}" : "{\"ok\":true,\"comments\":[]}");
+    else     studio_trim_trailing_nl(out);
+}
+
+static void studio_add_resize_step(ig_ctx_t *ctx, ig_agent_t *agent, uint32_t tidx,
+                                   uint32_t replace_sidx, ig_wb_bp_t bp, const char *metric) {
+    const char *cmd = NULL, *slug = NULL, *dim = NULL;
+    uint32_t w = 1280u, h = 720u;
+    studio_bp_cli_cmd(bp, &cmd, &slug, &dim, &w, &h);
+    char rj[96];
+    snprintf(rj, sizeof(rj), "{\"ok\":true,\"breakpoint\":\"%s\",\"width\":%u,\"height\":%u}",
+             slug, (unsigned)w, (unsigned)h);
+    studio_replace_step_code(ctx, agent, tidx, replace_sidx, IG_AGENT_STEP_DONE,
+                             cmd, metric ? metric : dim, "json", rj);
 }
 
 /* ==================== Mobile Tab & Unified Contextual Action Sync ==================== */

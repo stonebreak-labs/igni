@@ -487,19 +487,22 @@ static void studio_mount_local_ai_composer(ig_ctx_t *ctx, ig_node_t parent, void
                         .doc = st->endpoint_doc, .placeholder = "http://localhost:11434/v1/chat/completions",
                         .a11y_label = "Local AI endpoint URL",
                     });
-                    IG_TEXT("Model name (7B+ tool-calling recommended)", &(ig_text_t){
+                    IG_TEXT("Model name", &(ig_text_t){
                         .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true,
                     });
                     IG_TEXTFIELD(&(ig_textfield_t){
-                        .doc = st->model_doc, .placeholder = "qwen2.5-coder:7b",
+                        .doc = st->model_doc, .placeholder = "qwen2.5-coder:14b",
                         .a11y_label = "Local AI model name",
                         .on_change = studio_on_model_doc_change, .ud = st,
+                    });
+                    IG_TEXT("Recommended: 14B+ coding model (or qwen2.5-coder:7b on 8 GB GPUs).", &(ig_text_t){
+                        .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY, .wrap = true,
                     });
                     IG_TEXT("Quick start (Ollama with CORS):", &(ig_text_t){
                         .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY, .wrap = true,
                     });
                     IG_SHELL_CMD(&(ig_shell_cmd_t){
-                        .cmd = "OLLAMA_ORIGINS=\"*\" ollama serve && ollama pull qwen2.5-coder:7b",
+                        .cmd = "OLLAMA_ORIGINS=\"*\" ollama serve && ollama pull qwen2.5-coder:14b",
                         .a11y_label = "Copy Ollama setup command", .show_copy_toast = true,
                     });
                 }

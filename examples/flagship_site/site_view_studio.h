@@ -403,7 +403,7 @@ static void studio_init_signals(ig_ctx_t *ctx, site_app_t *app, ig_node_t parent
 
     st->prompt_doc            = ig_doc_create(ctx, "");
     st->endpoint_doc          = ig_doc_create(ctx, "http://localhost:11434/v1/chat/completions");
-    st->model_doc             = ig_doc_create(ctx, "qwen2.5-coder:7b");
+    st->model_doc             = ig_doc_create(ctx, "qwen2.5-coder:14b");
     st->model_pop_open        = ig_sig_bool(ctx, false);
     st->model_btn_label       = ig_sig_str(ctx, "qwen2.5");
 }
